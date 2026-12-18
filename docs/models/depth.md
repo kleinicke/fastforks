@@ -16,10 +16,10 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`any2full-l`](#any2full) | no | – | 42.3, 6.4x | 1254, 0.45x |
 | [`any2full-s`](#any2full) | yes | – | 8.10, 5.9x | 290, 0.43x |
 | [`da3-giant-1.1`](#depth_anything_3) | no | 0.0397 | 45.1 | 2702 |
-| [`da3-large-1.1`](#depth_anything_3) | no | 0.0468 | 17.0 | 924 |
+| [`da3-large-1.1`](#depth_anything_3) | no | 0.0468 | 16.1 | 848 |
 | [`da3metric-large`](#depth_anything_3) | yes | 0.0398 | 14.4 | 868 |
 | [`da3mono-large`](#depth_anything_3) | yes | 0.0402 | 14.4 | 868 |
-| [`da3nested-giant-large-1.1`](#depth_anything_3) | no | 0.0387 | 59.3 | 3346 |
+| [`da3nested-giant-large-1.1`](#depth_anything_3) | no | 0.0387 | 53.7 | 3178 |
 | [`depth-anything-v2-b`](#depth_anything_v2) | no | 0.0462 | 10.6, 6.0x | 450, 0.48x |
 | [`depth-anything-v2-l`](#depth_anything_v2) | no | 0.0439 | 31.7, 4.4x | 1034, 0.44x |
 | [`depth-anything-v2-metric-hypersim-b`](#depth_anything_v2) | no | 0.0549 | 10.7 | 444 |
@@ -46,7 +46,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`moge-2-vitb-normal`](#moge) | no | 0.0404 | 35.8 | 992 |
 | [`moge-2-vitl-normal`](#moge) | no | 0.0357 | 70.8, 2.4x | 1456, 0.6x |
 | [`moge-2-vits-normal`](#moge) | no | 0.0484 | 26.9 | 860 |
-| [`moge-3-vitl`](#moge) | no | 0.0356 | 138 | 1374 |
+| [`moge-3-vitl`](#moge) | no | 0.0356 | 137 | 1262 |
 | [`omni-dc`](#omni_dc) | no | – | 246, 3.6x | 4052, 0.6x |
 | [`pointdit-b-512`](#pointdit) | yes | 0.0453 | 18.4 | 520 |
 | [`pointdit-l-512`](#pointdit) | yes | 0.0410 | 56.3 | 1608 |
@@ -149,9 +149,9 @@ Commercial use: `da3mono-large`, `da3metric-large`: yes; `da3-large-1.1`, `da3-g
 |---|---|---|---|---|
 | `da3mono-large` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 127<br>85.2<br>24.1<br>14.4<br>21.2<br>14.4 | 2419 / 2450<br>2997 / 3052<br>814 / 868<br>782 / 868<br>792 / 828<br>1463 / 1520 |
 | `da3metric-large` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 128<br>85.1<br>24.3<br>14.4<br>21.2<br>14.4 | 2418 / 2450<br>2996 / 3050<br>811 / 868<br>779 / 868<br>792 / 828<br>1465 / 1502 |
-| `da3-large-1.1` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 208<br>166<br>30.0<br>17.0<br>26.5<br>13.8 | 2797 / 2872<br>3374 / 3472<br>988 / 1088<br>829 / 924<br>841 / 868<br>1562 / 1622 |
+| `da3-large-1.1` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 208<br>166<br>30.0<br>16.1<br>26.5<br>13.8 | 2797 / 2872<br>3374 / 3472<br>988 / 1088<br>824 / 848<br>841 / 868<br>1562 / 1622 |
 | `da3-giant-1.1` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 410<br>227<br>71.5<br>45.1<br>64.3<br>37.2 | 6428 / 6496<br>8590 / 8718<br>2634 / 2728<br>2491 / 2702<br>2487 / 2528<br>4795 / 4842 |
-| `da3nested-giant-large-1.1` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 533<br>308<br>92.5<br>59.3<br>85.4<br>51.9 | 7702 / 7760<br>10332 / 10402<br>3118 / 3194<br>3138 / 3346<br>3124 / 3194<br>6152 / 6226 |
+| `da3nested-giant-large-1.1` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 533<br>308<br>92.5<br>53.7<br>85.4<br>51.9 | 7702 / 7760<br>10332 / 10402<br>3118 / 3194<br>3112 / 3178<br>3124 / 3194<br>6152 / 6226 |
 
 <details><summary>Details</summary>
 
@@ -978,7 +978,7 @@ Commercial use: **no** (weights: CC-BY-NC-SA-4.0).
 | `moge-2-vits-normal` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 162<br>82.6<br>56.3<br>26.9<br>43.9<br>24.5 | 1491 / 1628<br>1193 / 1268<br>536 / 814<br>713 / 860<br>836 / 992<br>768 / 852 |
 | `moge-2-vitb-normal` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 237<br>102<br>74.4<br>35.8<br>60.9<br>35.5 | 1773 / 1876<br>1469 / 1596<br>694 / 990<br>870 / 992<br>972 / 1172<br>1044 / 1092 |
 | `moge-2-vitl-normal` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 501<br>171<br>136<br>70.8<br>124<br>75.6 | 2646 / 2818<br>2339 / 2438<br>1138 / 1492<br>1316 / 1456<br>1411 / 1634<br>1882 / 1936 |
-| `moge-3-vitl` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 843<br>486<br>326<br>138<br>311<br>public API unavailable | 2812 / 2990<br>2505 / 2630<br>1364 / 1738<br>1183 / 1374<br>1500 / 1724<br>– |
+| `moge-3-vitl` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 843<br>486<br>326<br>137<br>311<br>public API unavailable | 2812 / 2990<br>2505 / 2630<br>1364 / 1738<br>1176 / 1262<br>1500 / 1724<br>– |
 
 <details><summary>Details</summary>
 

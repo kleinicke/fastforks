@@ -125,7 +125,7 @@ AbsRel here measures relative depth after aligning scale and shift per image. Th
 | [`prompt-depth-anything-s`](models/depth.md#prompt-depth-anything) | yes | – | 74.2 (994x1482) | 17.5 | 10.7 | – | 248 |
 | [`da3metric-large`](models/depth.md#depth-anything-3) | yes | 0.0398 | 85.1 (994x1482) | 24.3 | 14.4 | 1.7x vs portable | 779 |
 | [`da3mono-large`](models/depth.md#depth-anything-3) | yes | 0.0402 | 85.2 (994x1482) | 24.1 | 14.4 | 1.7x vs portable | 782 |
-| [`da3-large-1.1`](models/depth.md#depth-anything-3) | no | 0.0468 | 165.6 (994x1482) | 30.0 | 17.0 | 1.8x vs portable | 829 |
+| [`da3-large-1.1`](models/depth.md#depth-anything-3) | no | 0.0468 | 165.6 (994x1482) | 30.0 | 16.1 | 1.9x vs portable | 824 |
 | [`any2full-b`](models/depth.md#any2full) | no | – | 108.3 (994x1482) | 26.8 | 17.2 | 6.3x vs original (994x1482) | 442 |
 | [`pointdit-b-512`](models/depth.md#pointdit) | yes | 0.0453 | 48.7 (994x1482) | 31.1 | 18.4 | 1.7x vs portable | 446 |
 | [`moge-2-vits-normal`](models/depth.md#moge) | no | 0.0484 | 82.6 (994x1482) | 56.3 | 26.9 | 2.1x vs portable | 713 |
@@ -139,8 +139,8 @@ AbsRel here measures relative depth after aligning scale and shift per image. Th
 | [`video-depth-anything-metric-s`](models/depth.md#video-depth-anything) | yes | – | 1437.5 (994x1482) | 159.7 | 48.3 | 3.3x vs portable | 691 |
 | [`video-depth-anything-s`](models/depth.md#video-depth-anything) | yes | – | 1440.9 (994x1482) | 159.6 | 48.3 | 3.3x vs portable | 691 |
 | [`midas-dpt-beit-large-512`](models/depth.md#midas-v31) | yes | 0.0487 | 333.2 (994x1482) | 78.8 | 50.2 | 6.6x vs original (994x1482) | 979 |
+| [`da3nested-giant-large-1.1`](models/depth.md#depth-anything-3) | no | 0.0387 | 308.2 (994x1482) | 92.5 | 53.7 | 1.7x vs portable | 3112 |
 | [`pointdit-l-512`](models/depth.md#pointdit) | yes | 0.0410 | 112.0 (994x1482) | 94.6 | 56.3 | 1.7x vs portable | 1318 |
-| [`da3nested-giant-large-1.1`](models/depth.md#depth-anything-3) | no | 0.0387 | 308.2 (994x1482) | 92.5 | 59.3 | 1.6x vs portable | 3138 |
 | [`prompt-depth-anything-l`](models/depth.md#prompt-depth-anything) | no | – | 380.8 (994x1482) | 111.9 | 61.6 | – | 1084 |
 | [`unidepth-v2-vitl14`](models/depth.md#unidepth-v2) | no | 0.0355 | 132.0 (994x1482) | 99.8 | 62.2 | – | 994 |
 | [`unik3d-vitl`](models/depth.md#unik3d) | no | 0.0346 | 133.7 (994x1482) | 106.7 | 63.0 | 2.1x vs original (994x1482) | 994 |
@@ -152,7 +152,7 @@ AbsRel here measures relative depth after aligning scale and shift per image. Th
 | [`lotus-normal-g-v1-1`](models/depth.md#lotus-normals) | yes | – | 344.1 (994x1482) | 268.7 | 114.5 | 3.0x vs original (994x1482) | 2446 |
 | [`marigold-normals-lcm-v0-1`](models/depth.md#marigold-normals-lcm) | yes | – | 279.5 (994x1482) | 272.6 | 118.2 | 2.4x vs original (994x1482) | 2345 |
 | [`stablenormal-turbo`](models/depth.md#stablenormal-turbo) | yes | – | 299.2 (994x1482) | 290.2 | 128.1 | 2.3x vs original (994x1482) | 3028 |
-| [`moge-3-vitl`](models/depth.md#moge) | no | 0.0356 | 485.6 (994x1482) | 326.4 | 137.8 | 2.4x vs portable | 1183 |
+| [`moge-3-vitl`](models/depth.md#moge) | no | 0.0356 | 485.6 (994x1482) | 326.4 | 137.1 | 2.4x vs portable | 1176 |
 | [`lingbot-depth`](models/depth.md#lingbot-depth) | yes | – | 297.1 (994x1482) | 280.3 | 160.1 | 1.9x vs original (994x1482) | 1243 |
 | [`lingbot-depth-dc`](models/depth.md#lingbot-depth) | yes | – | 297.2 (994x1482) | 280.7 | 160.2 | 1.9x vs original (994x1482) | 1243 |
 | [`marigold-depth-v1-1`](models/depth.md#marigold) | yes | 0.0561 | 439.2 (994x1482) | 410.1 | 187.5 | 2.2x vs portable | 2448 |
@@ -374,10 +374,10 @@ AbsRel here measures relative depth after aligning scale and shift per image. Th
 | [`efficientvit-sam-xl0`](models/promptable_segmentation.md#efficientvit-sam) | yes | 28.2 (1024x1024) | 19.0 | 9.7 | 2.9x vs original (1024x1024) | 401 |
 | [`sam2.1-hiera-small`](models/promptable_segmentation.md#segment-anything-21-sam-21) | yes | 41.8 (1024x1024) | 17.9 | 11.0 | 3.8x vs original (1024x1024) | 277 |
 | [`efficientvit-sam-xl1`](models/promptable_segmentation.md#efficientvit-sam) | yes | 40.9 (1024x1024) | 28.9 | 15.3 | 2.7x vs original (1024x1024) | 569 |
-| [`sam2.1-hiera-base-plus`](models/promptable_segmentation.md#segment-anything-21-sam-21) | yes | 47.2 (1024x1024) | 31.1 | 17.2 | 2.7x vs original (1024x1024) | 367 |
+| [`sam2.1-hiera-base-plus`](models/promptable_segmentation.md#segment-anything-21-sam-21) | yes | 47.2 (1024x1024) | 31.1 | 17.1 | 2.8x vs original (1024x1024) | 365 |
 | [`sam-vit-b`](models/promptable_segmentation.md#segment-anything-sam) | yes | 98.2 (1024x1024) | 44.1 | 22.2 | 4.4x vs original (1024x1024) | 343 |
 | [`sam-hq-vit-b`](models/promptable_segmentation.md#hq-sam) | yes | 102.9 (1024x1024) | 46.2 | 24.4 | 4.2x vs original (1024x1024) | 356 |
-| [`sam2.1-hiera-large`](models/promptable_segmentation.md#segment-anything-21-sam-21) | yes | 86.4 (1024x1024) | 67.4 | 38.1 | 2.3x vs original (1024x1024) | 689 |
+| [`sam2.1-hiera-large`](models/promptable_segmentation.md#segment-anything-21-sam-21) | yes | 86.4 (1024x1024) | 67.4 | 38.0 | 2.3x vs original (1024x1024) | 685 |
 | [`sam-vit-l`](models/promptable_segmentation.md#segment-anything-sam) | yes | 197.2 (1024x1024) | 109.5 | 56.9 | 3.5x vs original (1024x1024) | 781 |
 | [`sam-hq-vit-l`](models/promptable_segmentation.md#hq-sam) | yes | 201.9 (1024x1024) | 111.7 | 59.3 | 3.4x vs original (1024x1024) | 794 |
 | [`sam3.1`](models/promptable_segmentation.md#segment-anything-3-sam-3-image--video-tracker) | yes | 259.0 (1024x1024) | 166.5 | 93.7 | 2.8x vs original (1024x1024) | 1796 |

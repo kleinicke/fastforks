@@ -953,10 +953,10 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | any2full-l | 994x1482 | – | 269 | 67.7 | 42.3 | 6.4x | 1.6x | 2436 / 2788 | 1178 / 1250 | 1042 / 1254 |
 | any2full-s | 994x1482 | – | 47.5 | 12.4 | 8.10 | 5.9x | 1.5x | 646 / 670 | 274 / 312 | 192 / 290 |
 | da3-giant-1.1 | 994x1482 | – | – | 71.5 | 45.1 | – | 1.6x | – | 2634 / 2728 | 2491 / 2702 |
-| da3-large-1.1 | 994x1482 | – | – | 30.0 | 17.0 | – | 1.8x | – | 988 / 1088 | 829 / 924 |
+| da3-large-1.1 | 994x1482 | – | – | 30.0 | 16.1 | – | 1.9x | – | 988 / 1088 | 824 / 848 |
 | da3metric-large | 994x1482 | – | – | 24.3 | 14.4 | – | 1.7x | – | 811 / 868 | 779 / 868 |
 | da3mono-large | 994x1482 | – | – | 24.1 | 14.4 | – | 1.7x | – | 814 / 868 | 782 / 868 |
-| da3nested-giant-large-1.1 | 994x1482 | – | – | 92.5 | 59.3 | – | 1.6x | – | 3118 / 3194 | 3138 / 3346 |
+| da3nested-giant-large-1.1 | 994x1482 | – | – | 92.5 | 53.7 | – | 1.7x | – | 3118 / 3194 | 3112 / 3178 |
 | depth-anything-v2-b | 518x770 | 88.8 | 53.8 | 18.5 | 10.6 | 5.1x | 1.8x | 928 / 1026 | 441 / 550 | 317 / 434 |
 | depth-anything-v2-l | 518x770 | 240 | 136 | 54.7 | 31.2 | 4.3x | 1.8x | 2560 / 2654 | 1013 / 1176 | 864 / 1016 |
 | depth-anything-v2-metric-hypersim-b | 994x1482 | – | – | 18.9 | 10.7 | – | 1.8x | – | 454 / 550 | 330 / 444 |
@@ -983,7 +983,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | moge-2-vitb-normal | 994x1482 | – | – | 74.4 | 35.8 | – | 2.1x | – | 694 / 990 | 870 / 992 |
 | moge-2-vitl-normal | 518x770 | 500 | 169 | 136 | 70.4 | 2.4x | 1.9x | 2326 / 2418 | 1121 / 1476 | 1187 / 1316 |
 | moge-2-vits-normal | 994x1482 | – | – | 56.3 | 26.9 | – | 2.1x | – | 536 / 814 | 713 / 860 |
-| moge-3-vitl | 994x1482 | – | – | 326 | 138 | – | 2.4x | – | 1364 / 1738 | 1183 / 1374 |
+| moge-3-vitl | 994x1482 | – | – | 326 | 137 | – | 2.4x | – | 1364 / 1738 | 1176 / 1262 |
 | omni-dc | 994x1482 | – | 875 | 396 | 246 | 3.6x | 1.6x | 5966 / 6732 | 2680 / 4998 | 2607 / 4052 |
 | pointdit-b-512 | 994x1482 | – | – | 31.1 | 18.4 | – | 1.7x | – | 446 / 504 | 446 / 520 |
 | pointdit-l-512 | 994x1482 | – | – | 94.6 | 56.3 | – | 1.7x | – | 1297 / 1430 | 1318 / 1608 |
@@ -1273,8 +1273,8 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | sam-vit-b | 168 | 98.2 | 44.1 | 22.2 | 4.4x | 2.0x | 1769 / 1802 | 364 / 482 | 343 / 378 |
 | sam-vit-h | 734 | 306 | 207 | 122 | 2.5x | 1.7x | 5295 / 5404 | 1453 / 1692 | 1458 / 1686 |
 | sam-vit-l | 406 | 197 | 110 | 56.9 | 3.5x | 1.9x | 3411 / 3464 | 806 / 980 | 781 / 860 |
-| sam2.1-hiera-base-plus | 107 | 47.2 | 31.1 | 17.2 | 2.7x | 1.8x | 823 / 870 | 403 / 558 | 367 / 462 |
-| sam2.1-hiera-large | 242 | 86.4 | 67.4 | 38.1 | 2.3x | 1.8x | 1656 / 1724 | 733 / 948 | 689 / 836 |
+| sam2.1-hiera-base-plus | 107 | 47.2 | 31.1 | 17.1 | 2.8x | 1.8x | 823 / 870 | 403 / 558 | 365 / 404 |
+| sam2.1-hiera-large | 242 | 86.4 | 67.4 | 38.0 | 2.3x | 1.8x | 1656 / 1724 | 733 / 948 | 685 / 710 |
 | sam2.1-hiera-small | 74.8 | 41.8 | 17.9 | 11.0 | 3.8x | 1.6x | 618 / 662 | 307 / 422 | 277 / 334 |
 | sam2.1-hiera-tiny | 66.3 | 38.0 | 15.8 | 9.69 | 3.9x | 1.6x | 577 / 636 | 293 / 410 | 263 / 322 |
 | sam3 | 695 | 254 | 172 | 98.7 | 2.6x | 1.7x | 2052 / 2124 | 1849 / 2030 | 1896 / 2014 |
@@ -2496,10 +2496,10 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | any2full-l | 994x1482 | 67.7 ms | 63.8 ms | 40.2 ms | 42.3 ms | 33.9 s | 79.0 s | 1178 / 1250 | 987 / 1092 | 1042 / 1254 | 1860 / 1928 |
 | any2full-s | 994x1482 | 12.4 ms | 9.88 ms | 6.72 ms | 8.10 ms | 26.4 s | 59.0 s | 274 / 312 | 223 / 294 | 192 / 290 | 366 / 398 |
 | da3-giant-1.1 | 994x1482 | 71.5 ms | 64.3 ms | 37.2 ms | 45.1 ms | 47.2 s | 84.1 s | 2634 / 2728 | 2487 / 2528 | 2491 / 2702 | 4795 / 4842 |
-| da3-large-1.1 | 994x1482 | 30.0 ms | 26.5 ms | 13.8 ms | 17.0 ms | 45.4 s | 62.6 s | 988 / 1088 | 841 / 868 | 829 / 924 | 1562 / 1622 |
+| da3-large-1.1 | 994x1482 | 30.0 ms | 26.5 ms | 13.8 ms | 16.1 ms | 45.4 s | 62.6 s | 988 / 1088 | 841 / 868 | 824 / 848 | 1562 / 1622 |
 | da3metric-large | 994x1482 | 24.3 ms | 21.2 ms | 14.4 ms | 14.4 ms | 26.6 s | 58.2 s | 811 / 868 | 792 / 828 | 779 / 868 | 1465 / 1502 |
 | da3mono-large | 994x1482 | 24.1 ms | 21.2 ms | 14.4 ms | 14.4 ms | 25.0 s | 52.3 s | 814 / 868 | 792 / 828 | 782 / 868 | 1463 / 1520 |
-| da3nested-giant-large-1.1 | 994x1482 | 92.5 ms | 85.4 ms | 51.9 ms | 59.3 ms | 60.0 s | 154 s | 3118 / 3194 | 3124 / 3194 | 3138 / 3346 | 6152 / 6226 |
+| da3nested-giant-large-1.1 | 994x1482 | 92.5 ms | 85.4 ms | 51.9 ms | 53.7 ms | 60.0 s | 154 s | 3118 / 3194 | 3124 / 3194 | 3112 / 3178 | 6152 / 6226 |
 | depth-anything-v2-b | 994x1482 | 18.7 ms | 17.0 ms | 10.9 ms | 10.6 ms | 14.2 s | 32.7 s | 459 / 550 | 340 / 394 | 334 / 450 | 539 / 596 |
 | depth-anything-v2-l | 994x1482 | 54.8 ms | 51.7 ms | 32.4 ms | 31.7 ms | 20.6 s | 43.5 s | 1030 / 1180 | 850 / 952 | 879 / 1034 | 1579 / 1634 |
 | depth-anything-v2-metric-hypersim-b | 994x1482 | 18.9 ms | 17.0 ms | 10.8 ms | 10.7 ms | 16.0 s | 32.0 s | 454 / 550 | 340 / 394 | 330 / 444 | 539 / 614 |
@@ -2528,7 +2528,7 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | moge-2-vitb-normal | 994x1482 | 74.4 ms | 60.9 ms | 35.5 ms | 35.8 ms | 133 s | 127 s | 694 / 990 | 972 / 1172 | 870 / 992 | 1044 / 1092 |
 | moge-2-vitl-normal | 994x1482 | 136 ms | 124 ms | 75.6 ms | 70.8 ms | 152 s | 173 s | 1138 / 1492 | 1411 / 1634 | 1316 / 1456 | 1882 / 1936 |
 | moge-2-vits-normal | 994x1482 | 56.3 ms | 43.9 ms | 24.5 ms | 26.9 ms | 124 s | 131 s | 536 / 814 | 836 / 992 | 713 / 860 | 768 / 852 |
-| moge-3-vitl | 994x1482 | 326 ms | 311 ms | public API unavailable | 138 ms | 136 s | – | 1364 / 1738 | 1500 / 1724 | 1183 / 1374 | – |
+| moge-3-vitl | 994x1482 | 326 ms | 311 ms | public API unavailable | 137 ms | 136 s | – | 1364 / 1738 | 1500 / 1724 | 1176 / 1262 | – |
 | moge-3-vitl | 480x640 | 356 ms | – | fails: unsupported: torch.export stops at a data-dependent grid size in the sparse level selection (moge/sparse.py:142, GuardOnDataDependentSymNode) | – | – | – | 1376 / 1734 | – | – | – |
 | omni-dc | 994x1482 | 396 ms | 411 ms | public API unavailable | 246 ms | 137 s | – | 2680 / 4998 | 4201 / 5932 | 2607 / 4052 | – |
 | omni-dc | 480x640 | 134 ms | – | fails: unsupported: torch.export stops at the data-dependent convergence test of the iterative solver (omni_dc/net.py:626, if bool(st.done), GuardOnDataDependentSymNode) | – | – | – | 1346 / 1940 | – | – | – |
@@ -2735,8 +2735,8 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | sam-vit-b | 1024x1024 | 44.1 ms | 40.9 ms | 27.3 ms (image encoder only) | 22.2 ms | 14.5 s | 36.4 s | 364 / 482 | 362 / 400 | 343 / 378 | 545 / 582 |
 | sam-vit-h | 1024x1024 | 207 ms | 188 ms | 124 ms (image encoder only) | 122 ms | 42.6 s | 69.7 s | 1453 / 1692 | 1436 / 1484 | 1458 / 1686 | 2744 / 2784 |
 | sam-vit-l | 1024x1024 | 110 ms | 97.2 ms | 67.5 ms (image encoder only) | 56.9 ms | 32.9 s | 53.4 s | 806 / 980 | 793 / 862 | 781 / 860 | 1453 / 1520 |
-| sam2.1-hiera-base-plus | 1024x1024 | 31.1 ms | 26.4 ms | 16.7 ms (image encoder only) | 17.2 ms | 28.3 s | 43.7 s | 403 / 558 | 365 / 404 | 367 / 462 | 588 / 620 |
-| sam2.1-hiera-large | 1024x1024 | 67.4 ms | 59.5 ms | 38.1 ms (image encoder only) | 38.1 ms | 38.9 s | 55.3 s | 733 / 948 | 678 / 748 | 689 / 836 | 1212 / 1232 |
+| sam2.1-hiera-base-plus | 1024x1024 | 31.1 ms | 26.4 ms | 16.7 ms (image encoder only) | 17.1 ms | 28.3 s | 43.7 s | 403 / 558 | 365 / 404 | 365 / 404 | 588 / 620 |
+| sam2.1-hiera-large | 1024x1024 | 67.4 ms | 59.5 ms | 38.1 ms (image encoder only) | 38.0 ms | 38.9 s | 55.3 s | 733 / 948 | 678 / 748 | 685 / 710 | 1212 / 1232 |
 | sam2.1-hiera-small | 1024x1024 | 17.9 ms | 14.9 ms | 9.93 ms (image encoder only) | 11.0 ms | 24.5 s | 40.2 s | 307 / 422 | 283 / 326 | 277 / 334 | 429 / 452 |
 | sam2.1-hiera-tiny | 1024x1024 | 15.8 ms | 14.2 ms | 8.56 ms (image encoder only) | 9.69 ms | 13.4 s | 34.1 s | 293 / 410 | 270 / 322 | 263 / 322 | 414 / 446 |
 | sam3 | 1024x1024 | 172 ms | 167 ms | 89.5 ms (image encoder only) | 98.7 ms | 66.6 s | 54.2 s | 1849 / 2030 | 1863 / 1944 | 1896 / 2014 | 2926 / 2944 |
