@@ -1562,7 +1562,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | anysplat | 8x512x640 | 2365 | 948 | 640 | 392 | 2.4x | 1.6x | 9122 / 9656 | 4356 / 4554 | 4363 / 4574 |
 | depthsplat-small-re10k | 8x512x640 | 235 | 175 | 117 | 71.6 | 2.4x | 1.6x | 7139 / 7372 | 969 / 1106 | 681 / 836 |
 | lingbot-map | 8x512x640 | 3299 | 1076 | 790 | 490 | 2.2x | 1.6x | 7043 / 7594 | 3979 / 4050 | 3953 / 4110 |
-| loopmap | 8x512x640 | 8977 | 2878 | 2563 | – | – | – | 5544 / 5632 | 3813 / 3912 | – |
+| loopmap | 8x512x640 | 8977 | 2878 | 2561 | – | – | – | 5544 / 5632 | 3493 / 3610 | – |
 | mapanything-apache | 8x512x640 | 3344 | 2203 | 735 | 447 | 4.9x | 1.6x | 10609 / 11394 | 3486 / 3930 | 3373 / 3868 |
 | mvsanywhere | 8x512x640 | 315 | 232 | 114 | 41.6 | 5.6x | 2.7x | 1561 / 1654 | 764 / 924 | 630 / 700 |
 | mvsplat-re10k | 8x512x640 | 470 | 371 | 144 | 88.6 | 4.2x | 1.6x | 3711 / 3782 | 1195 / 1440 | 1169 / 1440 |
@@ -2962,7 +2962,7 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | depthsplat-small-re10k | 8x512x640 | 117 ms | 95.7 ms | 39.6 ms (full exported module, 8 views) | 71.6 ms | 95.2 s | 196 s | 969 / 1106 | 723 / 816 | 681 / 836 | 1224 / 1234 |
 | lingbot-map | 480x640 | 735 ms | 657 ms | 489 ms | 452 ms | 71.0 s | 181 s | 3902 / 5222 | 3339 / 3468 | 3868 / 4050 | 6280 / 6338 |
 | lingbot-map | 8x512x640 | 790 ms | 717 ms | 531 ms (full exported module, 8 views) | 490 ms | 56.4 s | 168 s | 3979 / 4050 | 3385 / 3508 | 3953 / 4110 | 3696 / 3708 |
-| loopmap | 8x512x640 | 2563 ms | 2055 ms | fails: unsupported: adaptive stopping depends on latent features (torch.export cannot guard the data-dependent refinement decision) | – | 137 s | – | 3813 / 3912 | 3546 / 3870 | – | – |
+| loopmap | 8x512x640 | 2561 ms | 2055 ms | 2544 ms, fp32 engine (standalone FP32 depth decoder only) | – | 137 s | 22.1 s | 3493 / 3610 | 3546 / 3870 | – | 3860 / 3974 |
 | mapanything-apache | 336x518 | 637 ms | 596 ms | 367 ms | 388 ms | 46.2 s | 137 s | 3252 / 3652 | 3347 / 3792 | 3177 / 3814 | 6220 / 6248 |
 | mapanything-apache | 8x512x640 | 735 ms | 684 ms | 421 ms (full exported module, 8 views) | 447 ms | 38.9 s | 120 s | 3486 / 3930 | 3610 / 4190 | 3373 / 3868 | 4333 / 4352 |
 | mvsanywhere | 448x672 | 92.5 ms | 70.8 ms | 75.4 ms (standalone build) | 33.8 ms | 153 s | 217 s | 735 / 1118 | 818 / 860 | 618 / 726 | 1581 / 1658 |

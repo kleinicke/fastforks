@@ -224,7 +224,7 @@ Commercial use: **no** (code: LicenseRef-FAIR-Noncommercial-Research (noncommerc
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `loopmap` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 8977<br>2878<br>2563<br>no kernels<br>2055<br>fails: unsupported: adaptive stopping depends on latent features (torch.export cannot guard the data-dependent refinement decision) | 5544 / 5652<br>5544 / 5632<br>3813 / 3912<br>no kernels<br>3546 / 3870<br>– |
+| `loopmap` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 8977<br>2878<br>2561<br>no kernels<br>2055<br>2544 (standalone FP32 depth decoder only) | 5544 / 5652<br>5544 / 5632<br>3493 / 3610<br>no kernels<br>3546 / 3870<br>3860 / 3974 |
 
 <details><summary>Details</summary>
 
@@ -240,10 +240,9 @@ Commercial use: **no** (code: LicenseRef-FAIR-Noncommercial-Research (noncommerc
 - Input size: any H x W >= 1, resized or padded inside the model
 - Tested up to (portable, bf16, RTX 5060 Ti 16 GB): `loopmap` 3000x4000 (4.9 GiB peak allocated, 5.5 reserved)
 - no kernels: The LoopMap rotary and projection CUDA kernels are not distributed with this version. Use portable mode.
-- `loopmap` 8x512x640, first call: portable + torch.compile 137 s (cold Inductor cache).
+- `loopmap` 8x512x640, first call: portable + torch.compile 137 s (cold Inductor cache), TensorRT fp32 22 s (ONNX + engine).
 - `loopmap` original (fp32) 8x512x640: facebookresearch/loopmap@c9000a8307de, FP32 control with both CUDA autocasts disabled, adaptive stopping, long side 512 (8x512x640 float RGB profile)
 - `loopmap` original 8x512x640: the authors' mixed-precision option (bfloat16); facebookresearch/loopmap@c9000a8307de, default CUDA BF16 autocast, adaptive stopping, long side 512 (8x512x640 float RGB profile)
-- `loopmap` portable 8x512x640: Measured on the candidate merged as 7850b9a7f.
 - `loopmap` load / first call: original 35.0 s / 3.38 s, portable 3.99 s / 2.948 s
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
@@ -251,11 +250,11 @@ Commercial use: **no** (code: LicenseRef-FAIR-Noncommercial-Research (noncommerc
 
 640x512 crops, the 7 most co-visible views as sources. Ground truth is depth rendered from the structured-light points. AbsRel / delta1 over GT pixels, after per-image median scaling unless the model takes the cameras (calibrated MVS, error in mm). PatchMatchNet, DepthSplat, MVSplat and ReSplat receive the 425-935 mm depth range. MVSAnywhere derives its range from the camera baselines. Original = the original code named under Details, same checkpoint and protocol.
 
-| variant | dataset | original fp32 | original half | portable | portable fp32 | portable + torch.compile | note |
-|---|---|---|---|---|---|---|---|
-| `loopmap` | DTU scans 1, 9, 24, 33, 75, view 24 + 7 sources, AbsRel / delta1 % | 0.0051 / 99.89 | 0.0051 / 99.89 | 0.0050 / 99.90 | 0.0051 / 99.89 | 0.0050 / 99.90 |  |
+| variant | dataset | original fp32 | original half | portable | portable fp32 | portable + torch.compile | TensorRT | note |
+|---|---|---|---|---|---|---|---|---|
+| `loopmap` | DTU scans 1, 9, 24, 33, 75, view 24 + 7 sources, AbsRel / delta1 % | 0.0051 / 99.89 | 0.0051 / 99.89 | 0.0050 / 99.90 | 0.0051 / 99.89 | 0.0050 / 99.90 | 0.0050 / 99.90 |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 7850b9a7f, 2026-12-16; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 12c801074, 2026-12-15; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks d2ca679b6, 2026-12-16.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 7850b9a7f, 2026-12-16; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 12c801074, 2026-12-15; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks d2ca679b6, 2026-12-16; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 8cf2d8a95, 2026-12-18.
 
 ### Parity
 
@@ -268,6 +267,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, portable bfloat16: mean 
 ### Limitations
 
 - The official checkpoint requires approved access to facebook/loopmap on Hugging Face. The reference uses the released checkpoint and the default adaptive stopping rule.
+- The standalone TensorRT benchmark times the full eight-view call. TensorRT decodes depth in two groups of four views. PyTorch runs the encoder, adaptive loop and camera head. The full model uses data-dependent stopping. See tools/trt_debug/loopmap_depth.py.
 - CUDA defaults to the upstream BF16 autocast. For large scenes, set chunk_tokens to at least 8192 to bound temporary work on the device. Smaller chunks can change rounding.
 - offload=True also moves cached features to host memory. With chunk_tokens=0 (default), offload uses 65536 tokens and ordinary inference runs without chunking. Both memory-saving modes disable cross-scene feature reuse.
 

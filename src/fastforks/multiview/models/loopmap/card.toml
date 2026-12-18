@@ -6,6 +6,7 @@ uses = ["rope2d", "sine_position"]
 outputs = ["depth", "intrinsics", "cam_to_world"]
 limitations = [
   "The official checkpoint requires approved access to facebook/loopmap on Hugging Face. The reference uses the released checkpoint and the default adaptive stopping rule.",
+  "The standalone TensorRT benchmark times the full eight-view call. TensorRT decodes depth in two groups of four views. PyTorch runs the encoder, adaptive loop and camera head. The full model uses data-dependent stopping. See tools/trt_debug/loopmap_depth.py.",
   "CUDA defaults to the upstream BF16 autocast. For large scenes, set chunk_tokens to at least 8192 to bound temporary work on the device. Smaller chunks can change rounding.",
   "offload=True also moves cached features to host memory. With chunk_tokens=0 (default), offload uses 65536 tokens and ordinary inference runs without chunking. Both memory-saving modes disable cross-scene feature reuse.",
 ]
