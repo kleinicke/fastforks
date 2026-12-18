@@ -29,6 +29,7 @@ from fastforks._core.tracing import in_onnx_export
 from fastforks._core.upload import device_tensor
 from fastforks.depth._runner import Runner
 from fastforks.shared.sd2 import EMPTY_PROMPT_77, LATENT_SCALE
+from fastforks.shared.sd2.graph import DiffusionStage
 from fastforks.shared.torch_cpu_np import linear_matrix
 
 if TYPE_CHECKING:
@@ -167,7 +168,7 @@ def _decoder_conv_class() -> type:
     return _DecoderConv
 
 
-class Portable(Runner):
+class Portable(DiffusionStage, Runner):
     """Plain PyTorch (SDPA attention): float32, or float16 weights and activations."""
 
     dtypes = ("float32", "float16")
@@ -188,12 +189,12 @@ class Portable(Runner):
                 resnet.conv2.__class__ = _decoder_conv_class()
         self.noise = Noise(ctx.params.seed)
 
-    def _run(self, image: torch.Tensor) -> torch.Tensor:
+    def _forward_crop(self, image: torch.Tensor) -> torch.Tensor:
         return infer(self.both.net, self.both.control, image, self.ctx.params, self.noise)
 
     def __call__(self, image: torch.Tensor, intrinsics: torch.Tensor | None) -> dict[str, torch.Tensor]:  # noqa: ARG002 - unused
         """Surface normals of one image."""
-        return {"normals": self._run(image)}
+        return {"normals": self._net(image)}
 
     def module(self) -> torch.nn.Module:
         """The networks with their input handling: `[1, 3, H, W]` in `[0, 1]` -> normals `[1, H, W, 3]`.
@@ -202,10 +203,10 @@ class Portable(Runner):
         """
         from fastforks.depth._runner import Forward  # noqa: PLC0415 - a torch class, made at first use
 
-        return Forward(self.both, lambda _net, image: self._run(image))
+        return Forward(self.both, lambda _net, image: self._forward_crop(image))
 
 
-class Kernels(Runner):
+class Kernels(DiffusionStage, Runner):
     """float16 channels-last, cuDNN fp16-accumulate convs, constants of the prompt and the timestep computed once."""
 
     batch = 1
@@ -226,16 +227,21 @@ class Kernels(Runner):
         with torch.inference_mode():
             self.fast = Fast(self.net.unet, text, [TIMESTEP])
             self.fast_control = Fast(control, text, [TIMESTEP])
+            self.fast.release_constant_projections()
+            self.fast_control.release_constant_projections()
         self.noise = Noise(ctx.params.seed)
 
     def __call__(self, image: torch.Tensor, intrinsics: torch.Tensor | None) -> dict[str, torch.Tensor]:  # noqa: ARG002 - unused
         """Surface normals of one image."""
+        return {"normals": self._net(image)}
+
+    def _forward_crop(self, image: torch.Tensor) -> torch.Tensor:
         f = self.fast
         x, pad = prepare(image, self.ctx.params.long_side)
         rgb = f.encode_mean(self.net.vae, x.half()) * LATENT_SCALE
         (z,) = self.noise(rgb.shape, rgb.device, torch.float16)
         pred = f.unet_forward(z, TIMESTEP, self.fast_control.control(rgb, TIMESTEP))
-        return {"normals": finish(f.decode(self.net.vae, pred / LATENT_SCALE), pad, image.shape[-2:])}
+        return finish(f.decode(self.net.vae, pred / LATENT_SCALE), pad, image.shape[-2:])
 
 
 class MlxPortable(Runner):

@@ -172,6 +172,19 @@ class Fast:
             e = F.silu(e)
             self.temb[t] = {r: r.conv1.bias + r.time_emb_proj(e)[0] for r in resnets}  # conv1 bias + projection
 
+    def release_constant_projections(self) -> None:
+        """Drop weights used only to compute the fixed prompt and timestep tables.
+
+        Only for a kernels runner that owns this UNet exclusively. The original
+        UNet forward can no longer be used after the projections are removed.
+        """
+        for block in self.kv:
+            del block.attn2.to_k, block.attn2.to_v
+        for r in next(iter(self.temb.values())):
+            r.time_emb_proj = None
+        del self.unet.time_embedding
+        self.unet.class_embedding = None
+
     def conv(self, x: torch.Tensor, c: torch.nn.Conv2d, bias: torch.Tensor | None = None) -> torch.Tensor:
         """A 2-D conv as a cuDNN fp16-accumulate graph (bias, default `c.bias`, in the same plan), channels-last out."""
         return cudnn_hacc.conv_half_acc(

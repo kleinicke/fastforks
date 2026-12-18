@@ -24,6 +24,7 @@ from fastforks._core.lazy import lazy
 from fastforks._core.upload import device_tensor
 from fastforks.depth._runner import Runner
 from fastforks.shared.sd2 import EMPTY_PROMPT, LATENT_SCALE
+from fastforks.shared.sd2.graph import DiffusionStage
 from fastforks.shared.torch_cpu_np import linear_matrix
 
 if TYPE_CHECKING:
@@ -97,7 +98,7 @@ def infer(net: SD2Net, image: torch.Tensor, params: Params, noise: Noise, lcm: L
     return finish(net.vae.decode(z / LATENT_SCALE), pad, image.shape[-2:])
 
 
-class Portable(Runner):
+class Portable(DiffusionStage, Runner):
     """Plain PyTorch (SDPA attention): float32, or float16 weights and activations."""
 
     dtypes = ("float32", "float16")
@@ -118,12 +119,12 @@ class Portable(Runner):
         with torch.inference_mode(False):  # noqa: FBT003 - constants of the traced module(); positional (dynamo)
             self.lcm = LCM(ctx.params.steps)
 
-    def _run(self, image: torch.Tensor) -> torch.Tensor:
+    def _forward_crop(self, image: torch.Tensor) -> torch.Tensor:
         return infer(self.net, image, self.ctx.params, self.noise, self.lcm)
 
     def __call__(self, image: torch.Tensor, intrinsics: torch.Tensor | None) -> dict[str, torch.Tensor]:  # noqa: ARG002 - unused
         """Surface normals of one image."""
-        return {"normals": self._run(image)}
+        return {"normals": self._net(image)}
 
     def module(self) -> torch.nn.Module:
         """The network with its input handling: `[1, 3, H, W]` in `[0, 1]` -> normals `[1, H, W, 3]`.
@@ -132,10 +133,10 @@ class Portable(Runner):
         """
         from fastforks.depth._runner import Forward  # noqa: PLC0415 - a torch class, made at first use
 
-        return Forward(self.net, lambda _net, image: self._run(image))
+        return Forward(self.net, lambda _net, image: self._forward_crop(image))
 
 
-class Kernels(Runner):
+class Kernels(DiffusionStage, Runner):
     """float16 channels-last, cuDNN fp16-accumulate convs, constants of the prompt and the timesteps computed once."""
 
     batch = 1
@@ -155,10 +156,14 @@ class Kernels(Runner):
         self.lcm = LCM(ctx.params.steps)
         with torch.inference_mode():
             self.fast = Fast(self.net.unet, self.net.empty_text.half(), self.lcm.timesteps)
+            self.fast.release_constant_projections()
         self.noise = Noise(ctx.params.seed, draws=ctx.params.steps)
 
     def __call__(self, image: torch.Tensor, intrinsics: torch.Tensor | None) -> dict[str, torch.Tensor]:  # noqa: ARG002 - unused
         """Surface normals of one image."""
+        return {"normals": self._net(image)}
+
+    def _forward_crop(self, image: torch.Tensor) -> torch.Tensor:
         p, f = self.ctx.params, self.fast
         x, pad = prepare(image, p.long_side)
         rgb = f.encode_mean(self.net.vae, x.half()) * LATENT_SCALE
@@ -166,7 +171,7 @@ class Kernels(Runner):
         for i, t in enumerate(self.lcm.timesteps):
             v = f.unet_forward(torch.cat([rgb, z], dim=1), t)
             z = self.lcm.step(v, t, z, step_noise[i] if i < len(step_noise) else None)
-        return {"normals": finish(f.decode(self.net.vae, z / LATENT_SCALE), pad, image.shape[-2:])}
+        return finish(f.decode(self.net.vae, z / LATENT_SCALE), pad, image.shape[-2:])
 
 
 def lcm_coefficients(steps: int) -> list[tuple[int, tuple[float, ...]]]:
