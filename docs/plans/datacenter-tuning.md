@@ -729,3 +729,28 @@ A separate rendering check compared held-out image PSNR before and after the cha
 It used the same PyTorch Gaussian renderer with each model's spherical harmonic degree
 on 264 DTU pairs and 96 pairs from two RealEstate10K videos. The largest absolute
 change was below 0.004 dB. This checks sensitivity to the optimization on those scenes.
+
+## ReSplat point transformer
+
+ReSplat now processes 8,192 points at a time through LayerNorm and both MLP projections.
+The existing `vit_gemm` kernel applies the first bias and exact GELU in the projection.
+The second projection rounds to FP16 before the residual addition. Folding the residual
+into the second projection saved a little more time but changed the predicted Gaussians.
+
+The RTX 5060 Ti results below compare `be71fdf88` to `33b7f85f1` with eight views in kernels
+mode. Both peak allocated and peak reserved memory stayed unchanged.
+
+| Model | Input per view | Before / after (ms) | Allocated (MiB) | Reserved (MiB) |
+| --- | --- | --- | --- | --- |
+| ReSplat Small | 512 × 640 | 332.54 / 303.19 | 1,180 | 1,310 |
+| ReSplat Small | 480 × 640 | 296.57 / 270.30 | 1,089 | 1,210 |
+| ReSplat Base | 512 × 640 | 1,213.85 / 1,074.39 | 4,369 | 5,014 |
+| ReSplat Base | 480 × 640 | 1,114.73 / 987.15 | 4,068 | 4,594 |
+
+All ten tensor outputs matched exactly across 34 paired calls. Each model ran on five
+synthetic inputs with two to eight views, two RealEstate10K scenes and five DTU scans
+with both four and eight views. To repeat the timings on each revision, run
+
+```sh
+python tools/speed_check.py run --only resplat-small-dl3dv resplat-base-re10k --sides lib --modes kernels --no-profile --check --out kernels.jsonl
+```

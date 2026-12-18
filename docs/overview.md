@@ -664,14 +664,14 @@ AbsRel here measures relative depth after aligning scale and shift per image. Th
 | [`depthsplat-small-re10k`](models/multiview.md#depthsplat) | yes | 175.4 (8x512x640) | 117.4 | 71.6 | 2.4x vs original (8x512x640) | 681 |
 | [`triposr`](models/multiview.md#triposr) | yes | 1628.1 (512x512) | 359.4 | 80.9 (512x512) | 4.4x vs portable | 1048 |
 | [`mvsplat-re10k`](models/multiview.md#mvsplat) | yes | 370.6 (8x512x640) | 144.3 | 88.6 | 4.2x vs original (8x512x640) | 1169 |
-| [`resplat-small-dl3dv`](models/multiview.md#resplat) | yes | 557.0 (8x512x640) | 906.4 | 335.4 | 1.7x vs original (8x512x640) | 1179 |
+| [`resplat-small-dl3dv`](models/multiview.md#resplat) | yes | 557.0 (8x512x640) | 906.4 | 303.2 | 1.8x vs original (8x512x640) | 1180 |
 | [`vggt-omega-1b-512`](models/multiview.md#vggt-omega) | no | 913.5 (8x512x640) | 697.3 | 384.4 | 2.4x vs original (8x512x640) | 2987 |
 | [`anysplat`](models/multiview.md#anysplat) | no | 947.9 (8x512x640) | 639.9 | 392.0 | 2.4x vs original (8x512x640) | 4363 |
 | [`mapanything-apache`](models/multiview.md#mapanything) | yes | 2202.6 (8x512x640) | 735.4 | 447.0 | 4.9x vs original (8x512x640) | 3373 |
 | [`lingbot-map`](models/multiview.md#lingbot-map) | yes | 1076.3 (8x512x640) | 790.2 | 489.6 | 2.2x vs original (8x512x640) | 3953 |
 | [`pi3`](models/multiview.md#pi3) | no | 1019.0 (8x512x640) | 820.5 | 512.6 | 2.0x vs original (8x512x640) | 2232 |
 | [`vggt-1b`](models/multiview.md#vggt) | no | 1253.6 (8x512x640) | 854.5 | 541.2 | 2.3x vs original (8x512x640) | 3733 |
-| [`resplat-base-re10k`](models/multiview.md#resplat) | no | 2834.0 (8x512x640) | 2418.7 | 1217.6 | 2.3x vs original (8x512x640) | 4368 |
+| [`resplat-base-re10k`](models/multiview.md#resplat) | no | 2834.0 (8x512x640) | 2418.7 | 1074.4 | 2.6x vs original (8x512x640) | 4369 |
 | [`pi3x`](models/multiview.md#pi3x) | no | 1389.3 (8x512x640) | 1334.1 | – | – | – |
 | [`loopmap`](models/multiview.md#loopmap) | no | 2878.0 (8x512x640) | 2563.3 | – | – | – |
 

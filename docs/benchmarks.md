@@ -1569,8 +1569,8 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | patchmatchnet | 8x512x640 | 71.4 | 67.2 | 45.8 | 9.50 | 7.1x | 4.8x | 307 / 396 | 291 / 372 | 237 / 292 |
 | pi3 | 8x512x640 | 3622 | 1019 | 820 | 513 | 2.0x | 1.6x | 5937 / 6016 | 2224 / 2274 | 2232 / 2314 |
 | pi3x | 8x512x640 | 3995 | 1389 | 1334 | – | – | – | 9406 / 9636 | 5000 / 5134 | – |
-| resplat-base-re10k | 8x512x640 | OOM | 2834 | 2419 | 1218 | 2.3x | 2.0x | 10902 / 13684 | 4457 / 5874 | 4368 / 5084 |
-| resplat-small-dl3dv | 8x512x640 | 942 | 557 | 906 | 335 | 1.7x | 2.7x | 5623 / 5858 | 1195 / 1340 | 1179 / 1308 |
+| resplat-base-re10k | 8x512x640 | OOM | 2834 | 2419 | 1074 | 2.6x | 2.3x | 10902 / 13684 | 4457 / 5874 | 4369 / 5014 |
+| resplat-small-dl3dv | 8x512x640 | 942 | 557 | 906 | 303 | 1.8x | 3.0x | 5623 / 5858 | 1195 / 1340 | 1180 / 1310 |
 | triposr | 512x512 | – | – | 359 | 80.9 | – | 4.4x | – | 1626 / 1906 | 1048 / 1156 |
 | vggt-1b | 8x512x640 | 3446 | 1254 | 855 | 541 | 2.3x | 1.6x | 9231 / 9818 | 3726 / 3952 | 3733 / 3972 |
 | vggt-omega-1b-512 | 8x512x640 | 2680 | 914 | 697 | 384 | 2.4x | 1.8x | 7515 / 7674 | 3146 / 3312 | 2987 / 3030 |
@@ -2975,11 +2975,11 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | pi3 | 8x512x640 | 820 ms | 766 ms | 558 ms (RGB tensor to depth, confidence, points and camera outputs, 8 views) | 513 ms | 48.9 s | 146 s | 2224 / 2274 | 2220 / 2314 | 2232 / 2314 | 2244 / 2266 |
 | pi3 | 8x336x518 | 826 ms | – | 556 ms (RGB tensor to depth, confidence, points and camera outputs, 8 views) | – | – | 141 s | 2210 / 2326 | – | – | 2168 / 2188 |
 | pi3x | 8x512x640 | 1334 ms | 1056 ms | 1030 ms, bf16 engine (RGB tensor to depth, confidence, points and camera outputs, 8 views) | – | 106 s | 308 s | 5000 / 5134 | 5019 / 5814 | – | 3792 / 3814 |
-| resplat-base-re10k | 480x640 | 2273 ms | 7098 ms (standalone Gaussian initialization and recurrent refinement heads, eager rendering and geometry) | fails: unsupported: the full model cannot be exported (the Gaussian pruning in the renderer reads data-dependent counts with .tolist(), torch.export raises GuardOnDataDependentSymNode) | 1117 ms | 12.6 s | – | 4150 / 5794 | 4656 / 7630 | 4078 / 5946 | – |
-| resplat-base-re10k | 8x512x640 | 2419 ms | 1798 ms | 2392 ms (Gaussian initialization and refinement heads with eager depth, kNN and rendering) | 1218 ms | 171 s | 29.0 s | 4457 / 5874 | 4770 / 5494 | 4368 / 5084 | 5381 / 6860 |
+| resplat-base-re10k | 480x640 | 2273 ms | 7098 ms (standalone Gaussian initialization and recurrent refinement heads, eager rendering and geometry) | fails: unsupported: the full model cannot be exported (the Gaussian pruning in the renderer reads data-dependent counts with .tolist(), torch.export raises GuardOnDataDependentSymNode) | 987 ms | 12.6 s | – | 4150 / 5794 | 4656 / 7630 | 4068 / 4594 | – |
+| resplat-base-re10k | 8x512x640 | 2419 ms | 1798 ms | 2392 ms (Gaussian initialization and refinement heads with eager depth, kNN and rendering) | 1074 ms | 171 s | 29.0 s | 4457 / 5874 | 4770 / 5494 | 4369 / 5014 | 5381 / 6860 |
 | resplat-base-re10k | 256x256 | 1049 ms | – | 1028 ms (Gaussian initialization and refinement heads with eager depth and rendering) | – | – | – | 1863 / 2680 | – | – | 2173 / 2988 |
-| resplat-small-dl3dv | 480x640 | 824 ms | 1538 ms | public API unavailable | 299 ms | 243 s | – | 1103 / 1238 | 4995 / 5138 | 1102 / 2088 | – |
-| resplat-small-dl3dv | 8x512x640 | 906 ms | 500 ms | 904 ms (Gaussian initialization and refinement heads with eager depth, kNN and rendering) | 335 ms | 152 s | 33.8 s | 1195 / 1340 | 1059 / 1158 | 1179 / 1308 | 1412 / 1560 |
+| resplat-small-dl3dv | 480x640 | 824 ms | 1538 ms | public API unavailable | 270 ms | 243 s | – | 1103 / 1238 | 4995 / 5138 | 1089 / 1210 | – |
+| resplat-small-dl3dv | 8x512x640 | 906 ms | 500 ms | 904 ms (Gaussian initialization and refinement heads with eager depth, kNN and rendering) | 303 ms | 152 s | 33.8 s | 1195 / 1340 | 1059 / 1158 | 1180 / 1310 | 1412 / 1560 |
 | resplat-small-dl3dv | 256x448 | 1254 ms | – | 1362 ms (Gaussian initialization and refinement heads with eager depth and rendering) | – | – | – | 902 / 1568 | – | – | 1367 / 1800 |
 | triposr | 512x512 | 359 ms | 279 ms | 43.1 ms | 80.9 ms | 46.9 s | 74.5 s | 1626 / 1906 | 1768 / 1844 | 1048 / 1156 | 1810 / 1834 |
 | vggt-1b | 336x518 | 655 ms | 557 ms | 424 ms | 406 ms | 74.3 s | 199 s | 3510 / 4106 | 3611 / 3856 | 3507 / 3694 | 6421 / 6472 |
