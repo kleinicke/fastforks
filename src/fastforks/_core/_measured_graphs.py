@@ -3828,6 +3828,167 @@ for _ref, (_resources, _counts) in _LOMA_PAIRS.items():
         )
 
 
+# Stereo depth, contiguous CUDA RGB pairs. Check exact outputs across streams and require lower
+# warm and 15-call latency including capture in both orders. RTX 5060 Ti, eight Torch threads.
+# SHA-256 06871f06b855c28ee8750ad053d39641eaca28f1ef79a3d7ea17d477f5092061.
+_STEREO_SIZES: dict[str, tuple[_Resources, tuple[tuple[int, int], ...]]] = {
+    "c-fast-foundationstereo@1": (
+        (
+            (
+                "cfs@ef8fd8e49913:sm_120",
+                "cudnn_hacc@cudnn92400",
+                "cutlass_conv@988138e042cb:sm_120",
+                "fastbb@7d058322634d:sm_120",
+                "ffs_cutlass@645e15d6e6ee:sm_120",
+                "fs@f6f8de2cca1e:sm_120",
+                "fs_cutlass@de5f3c10aa1b:sm_120",
+                "igev@9e0975f1e04d:sm_120",
+                "stereo_ops@899b54f4a755:sm_120",
+            ),
+            ("7aee85948373da62b0503c2542507129a3e7cab9d97d10e6790d89512a7db214",),
+        ),
+        ((192, 384), (256, 512), (384, 640), (375, 1242)),
+    ),
+    "c-foundationstereo-s@1": (
+        (
+            (
+                "cfs@ef8fd8e49913:sm_120",
+                "cudnn_hacc@cudnn92400",
+                "cutlass_conv@988138e042cb:sm_120",
+                "fastbb@7d058322634d:sm_120",
+                "ffs_cutlass@645e15d6e6ee:sm_120",
+                "fs@f6f8de2cca1e:sm_120",
+                "fs_cutlass@de5f3c10aa1b:sm_120",
+                "igev@9e0975f1e04d:sm_120",
+                "stereo_ops@899b54f4a755:sm_120",
+            ),
+            ("5e578fdf1105b2b111d7da6e40a0fdd514958557ffc0066d76743ae4c0678f0c",),
+        ),
+        ((192, 384),),
+    ),
+    "defom-stereo-vitl-sceneflow@1": (
+        (
+            (
+                "cudnn_hacc@cudnn92400",
+                "cutlass_conv@988138e042cb:sm_120",
+                "dpt_fused@48e0065bb7cf:sm_120",
+                "fastbb@7d058322634d:sm_120",
+                "igev@9e0975f1e04d:sm_120",
+            ),
+            ("0be5c5ddd25e26d6077cdeed2ffcec1cd0d664aee2159c92d98c65832e1a8f3d",),
+        ),
+        ((192, 384),),
+    ),
+    "dlnr-middlebury@1": (
+        (
+            (
+                "cudnn_hacc@cudnn92400",
+                "cutlass_conv@988138e042cb:sm_120",
+                "fastbb@7d058322634d:sm_120",
+                "igev@9e0975f1e04d:sm_120",
+                "raft@9524a68234cc:sm_120",
+            ),
+            ("57e46b8fed66b685f732b730ebffd71998dcabea49f8443ca77e015419f6ae18",),
+        ),
+        ((192, 384), (256, 512), (384, 640)),
+    ),
+    "dlnr-sceneflow@1": (
+        (
+            (
+                "cudnn_hacc@cudnn92400",
+                "cutlass_conv@988138e042cb:sm_120",
+                "fastbb@7d058322634d:sm_120",
+                "igev@9e0975f1e04d:sm_120",
+                "raft@9524a68234cc:sm_120",
+            ),
+            ("76e5e66694919133db9cfc8f663cde540b4edf339db37040631befc6fb046e52",),
+        ),
+        ((192, 384), (256, 512), (384, 640)),
+    ),
+    "fast-foundationstereo@1": (
+        (
+            (
+                "cfs@ef8fd8e49913:sm_120",
+                "cudnn_hacc@cudnn92400",
+                "cutlass_conv@988138e042cb:sm_120",
+                "fastbb@7d058322634d:sm_120",
+                "ffs_cutlass@645e15d6e6ee:sm_120",
+                "fs@f6f8de2cca1e:sm_120",
+                "fs_cutlass@de5f3c10aa1b:sm_120",
+                "igev@9e0975f1e04d:sm_120",
+                "stereo_ops@899b54f4a755:sm_120",
+            ),
+            ("af0658f289ec840b292645f8d5538978f06e8cabaa1fd31e84acc91af268e990",),
+        ),
+        ((192, 384), (256, 512), (384, 640), (375, 1242)),
+    ),
+    "foundationstereo-vit-s@1": (
+        (
+            (
+                "cudnn_hacc@cudnn92400",
+                "fastbb@7d058322634d:sm_120",
+                "fs@f6f8de2cca1e:sm_120",
+                "fs_cutlass@de5f3c10aa1b:sm_120",
+                "stereo_ops@899b54f4a755:sm_120",
+            ),
+            ("8d7850b9dc68d1366722a02a39745704b1db41471211be6abd93ef463727e6be",),
+        ),
+        ((192, 384), (256, 512)),
+    ),
+    "monster-mix-all@1": (
+        (
+            (
+                "cudnn_hacc@cudnn92400",
+                "cutlass_conv@988138e042cb:sm_120",
+                "dpt_fused@48e0065bb7cf:sm_120",
+                "fastbb@7d058322634d:sm_120",
+                "igev@9e0975f1e04d:sm_120",
+                "stereo_ops@899b54f4a755:sm_120",
+                "stereo_warp@5da764f89213:sm_120",
+            ),
+            ("fe0f25eacc4d937da3a380366f9530904c730e646062609beedb9267898872c0",),
+        ),
+        ((192, 384),),
+    ),
+    "monster-plusplus-mix-all@1": (
+        (
+            (
+                "cudnn_hacc@cudnn92400",
+                "cutlass_conv@988138e042cb:sm_120",
+                "dpt_fused@48e0065bb7cf:sm_120",
+                "fastbb@7d058322634d:sm_120",
+                "igev@9e0975f1e04d:sm_120",
+                "igevpp@df1bb4dbe09a:sm_120",
+                "stereo_ops@899b54f4a755:sm_120",
+                "stereo_warp@5da764f89213:sm_120",
+            ),
+            ("e86dede921dcd4a169aae0fb32d07293583ea1daff3d5536f59724eeeaa602d9",),
+        ),
+        ((192, 384),),
+    ),
+    "monster-sceneflow@1": (
+        (
+            (
+                "cudnn_hacc@cudnn92400",
+                "cutlass_conv@988138e042cb:sm_120",
+                "dpt_fused@48e0065bb7cf:sm_120",
+                "fastbb@7d058322634d:sm_120",
+                "igev@9e0975f1e04d:sm_120",
+                "stereo_ops@899b54f4a755:sm_120",
+                "stereo_warp@5da764f89213:sm_120",
+            ),
+            ("ece58ae6f8ffdacce1e6d4871eaab3432f86a81c78216b07bb5d258ee3e6e1ae",),
+        ),
+        ((192, 384),),
+    ),
+}
+for _ref, (_resources, _stereo_sizes) in _STEREO_SIZES.items():
+    for _height, _width in _stereo_sizes:
+        _view = ("f32-bchw-contiguous", (1, 3, _height, _width))
+        _stereo_key: MeasuredKey = (_ref, "kernels", "float16", "stereo-pair", (_view, _view))
+        APPROVED[_stereo_key] = _profiles(_resources, _TORCH_214_NATIVE_OMP_UNSET_THREADS_8)
+
+
 # Classifiers share a crop size across input layouts. Check the original image size and layout
 # individually, including the cost of capture over 15 calls. Linux RTX 5060 Ti, eight Torch threads.
 # SHA-256 09717017eb6f84492dc2772c8dd7f31177afeb891952be57d43ad2ac67bf3a4a.
