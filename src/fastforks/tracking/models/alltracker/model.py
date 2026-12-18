@@ -26,6 +26,7 @@ from torch.nn.attention import SDPBackend, sdpa_kernel
 from fastforks._core.checkpoint import check_fits
 from fastforks._core.half import fp16_accumulate, half_weights
 from fastforks._core.mlx_cast import to_float32
+from fastforks._core.sampling import correlation_grid
 from fastforks._core.upload import device_tensor
 from fastforks.shared import mlx_wrap
 from fastforks.tracking._runner import Forward, Runner
@@ -329,6 +330,23 @@ def _cnblock1d(m: CNBlock1d) -> Callable[[torch.Tensor, int], torch.Tensor]:
     return forward
 
 
+def _sample_windows(pyramid: CorrPyramid, coords: torch.Tensor, padding: int) -> torch.Tensor:
+    """Sample in the stored dtype, appending zero channels before the motion encoder's first convolution."""
+    n, _, h, w = coords.shape
+    centres = coords.permute(0, 2, 3, 1).reshape(-1, 2)
+    offsets = pyramid.delta[:, 0, 0]
+    windows = []
+    for level, corr in enumerate(pyramid.levels):
+        grid = correlation_grid(
+            centres / 2**level, offsets, (corr.shape[-2], corr.shape[-1]), multiply=True, dtype=corr.dtype
+        )
+        values = F.grid_sample(corr, grid, align_corners=True, padding_mode="border")
+        windows.append(values.view(n, h, w, -1))
+    if padding:
+        windows.append(windows[0].new_zeros(n, h, w, padding))
+    return torch.cat(windows, -1).half().permute(0, 3, 1, 2)
+
+
 class _Update:
     """`UpdateBlock` + flow / visibility heads of one window step on the fused-conv kernels (NHWC fp16).
 
@@ -393,8 +411,7 @@ class _Update:
         pad = flows8.new_zeros(s, self.cmp.shape[1] - 2 * DIM - 2, h, w, dtype=torch.float16)
         zeros6 = flows8.new_zeros(s, 6, h, w, dtype=torch.float16)
         for _ in range(iters):
-            corr = corr_fn(coords1 + flows8).half()
-            corr = F.pad(corr, (0, 0, 0, 0, 0, self.ccp - self.cc))
+            corr = _sample_windows(corr_fn, coords1 + flows8, self.ccp - self.cc)
             fl = flows8.half()
             cor = self.c(self.c(corr, self.c1, RELU), self.c2, RELU)
             flo = self.c(self.c(torch.cat([fl, zeros6], 1), self.f1, RELU), self.f2, RELU)

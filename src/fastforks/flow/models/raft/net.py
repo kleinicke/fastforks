@@ -28,7 +28,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.export_sampling import export_bilinear
-from fastforks._core.sampling import grid_sample
+from fastforks._core.sampling import correlation_grid, grid_sample, separable_windows
 from fastforks._core.tracing import in_onnx_export
 from fastforks.flow._raft import convex_upsample, coords_grid, volume_wont_fit, window_lookup
 from fastforks.flow._raft import pooled_pyramid as _pyramid
@@ -266,8 +266,11 @@ def _lookup(pyramid: list[torch.Tensor], coords: torch.Tensor, radius: int) -> t
     """Correlation windows around `coords` `[B, 2, h, w]` on every level -> `[B, levels * (2r + 1)^2, h, w]`."""
     side = 2 * radius + 1
     d = torch.linspace(-radius, radius, side, device=coords.device)
-    di, dj = torch.meshgrid(d, d, indexing="ij")
-    delta = torch.stack([di, dj], dim=-1).view(1, side, side, 2)  # as torchvision: (di, dj) offsets (x, y)
+    separate = separable_windows(coords, radius) and pyramid[-1].shape[-2] > 1
+    delta = None
+    if not separate:
+        di, dj = torch.meshgrid(d, d, indexing="ij")
+        delta = torch.stack([di, dj], dim=-1).view(1, side, side, 2)  # as torchvision: (di, dj) offsets (x, y)
     b, _, h, w = coords.shape
     centroids = coords.permute(0, 2, 3, 1).reshape(b * h * w, 1, 1, 2)
     out = []
@@ -279,12 +282,15 @@ def _lookup(pyramid: list[torch.Tensor], coords: torch.Tensor, radius: int) -> t
     channels = side * side
     for level, corr in enumerate(pyramid):
         ch, cw = corr.shape[-2:]
-        grid = centroids + delta
-        gx, gy = grid.split([1, 1], dim=-1)
-        gx = 2 * gx / (cw - 1) - 1
-        if ch > 1:
-            gy = 2 * gy / (ch - 1) - 1
-        normalized = torch.cat([gx, gy], dim=-1)
+        if delta is None:
+            normalized = correlation_grid(centroids, d, (ch, cw))
+        else:
+            grid = centroids + delta
+            gx, gy = grid.split([1, 1], dim=-1)
+            gx = 2 * gx / (cw - 1) - 1
+            if ch > 1:
+                gy = 2 * gy / (ch - 1) - 1
+            normalized = torch.cat([gx, gy], dim=-1)
         # TensorRT can miscompile the repeated GridSample layers in the exported update loop.
         sampled = (
             export_bilinear(corr, normalized, align_corners=True)

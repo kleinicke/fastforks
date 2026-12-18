@@ -42,6 +42,45 @@ def cudnn_max_rows(channels: int, h_out: int, w_out: int) -> int:
     return _GRID_Y_MAX * max(1, 1024 // (-(-channels // 4) * 4 * (-(-w_out // 4) * 4)))
 
 
+# RTX 5060 Ti. At 7488 centres, splitting the axes saved time for 9 x 9 windows but
+# cost 0.7 ms per RAFT Small call at 7 x 7. A 720p 7 x 7 lookup benefits too.
+_MIN_WINDOW_SAMPLES = 512 * 1024
+
+
+def separable_windows(coords: torch.Tensor, radius: int) -> bool:
+    """Use axis-wise normalization in eager CUDA lookups. Keep traced and exported sampler graphs unchanged."""
+    if not coords.is_cuda or torch.compiler.is_compiling() or torch.jit.is_tracing() or in_onnx_export():
+        return False
+    return coords.numel() // 2 * (2 * radius + 1) ** 2 >= _MIN_WINDOW_SAMPLES
+
+
+def correlation_grid(
+    centres: torch.Tensor,
+    offsets: torch.Tensor,
+    size: tuple[int, int],
+    *,
+    multiply: bool = False,
+    dtype: torch.dtype | None = None,
+) -> torch.Tensor:
+    """Normalized square windows for align_corners=True, with x offsets on the first window axis.
+
+    Each row in centres is an (x, y) pair. For a side of nine, normalize 18 coordinates per centre
+    and expand only at the final stack. AllTracker multiplies by a reciprocal and rounds the grid
+    to the correlation dtype. RAFT divides after doubling. Preserve each order at pixel boundaries.
+    """
+    h, w = size
+    x, y = (centres.reshape(-1, 2, 1) + offsets).unbind(1)
+    if multiply:
+        x = x * (2 / max(w - 1, 1)) - 1
+        y = y * (2 / max(h - 1, 1)) - 1
+    else:
+        x = 2 * x / (w - 1) - 1
+        y = 2 * y / (h - 1) - 1
+    if dtype is not None:
+        x, y = x.to(dtype), y.to(dtype)
+    return torch.stack(torch.broadcast_tensors(x[:, :, None], y[:, None, :]), dim=-1)
+
+
 def grid_sample(
     input: torch.Tensor,  # noqa: A002 (the name of F.grid_sample's argument)
     grid: torch.Tensor,

@@ -32,7 +32,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.mlx_cast import float32_call, to_float32
-from fastforks._core.sampling import grid_sample
+from fastforks._core.sampling import correlation_grid, grid_sample, separable_windows
 from fastforks._core.tracing import in_onnx_export
 
 if TYPE_CHECKING:
@@ -298,10 +298,13 @@ def _lookup(corr: torch.Tensor, flow: torch.Tensor) -> torch.Tensor:
     """
     b, _, h, w = flow.shape
     r = torch.linspace(-RADIUS, RADIUS, 2 * RADIUS + 1, device=flow.device, dtype=flow.dtype)
-    delta = torch.stack(torch.meshgrid(r, r, indexing="ij"), dim=-1)
-    coords = (_grid(flow) + flow).permute(0, 2, 3, 1).reshape(b * h * w, 1, 1, 2) + delta
-    x, y = coords.unbind(-1)
-    grid = torch.stack([2 * x / (w - 1) - 1, 2 * y / (h - 1) - 1], dim=-1)
+    centres = (_grid(flow) + flow).permute(0, 2, 3, 1).reshape(b * h * w, 1, 1, 2)
+    if separable_windows(flow, RADIUS):
+        grid = correlation_grid(centres, r, (h, w))
+    else:
+        delta = torch.stack(torch.meshgrid(r, r, indexing="ij"), dim=-1)
+        x, y = (centres + delta).unbind(-1)
+        grid = torch.stack([2 * x / (w - 1) - 1, 2 * y / (h - 1) - 1], dim=-1)
     out = grid_sample(corr, grid, align_corners=True)
     return out.view(b, h, w, -1).permute(0, 3, 1, 2)
 

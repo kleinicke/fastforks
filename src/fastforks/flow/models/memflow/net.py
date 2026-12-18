@@ -31,7 +31,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.export_sampling import export_bilinear
-from fastforks._core.sampling import grid_sample
+from fastforks._core.sampling import correlation_grid, grid_sample, separable_windows
 from fastforks._core.tracing import in_onnx_export
 from fastforks.flow._raft import coords_grid, pooled_pyramid, volume_wont_fit, window_lookup
 from fastforks.shared.cuda_softmax import softmax_rows_
@@ -190,10 +190,14 @@ class CorrBlock:
         centre = coords.permute(0, 2, 3, 1).reshape(b * h * w, 1, 1, 2)
         out = []
         exporting = in_onnx_export()
+        separate = separable_windows(coords, RADIUS)
         for i, corr in enumerate(self.pyramid):
-            xy = centre / 2**i + self.delta
             hh, ww = corr.shape[-2:]
-            grid = torch.cat([2 * xy[..., :1] / (ww - 1) - 1, 2 * xy[..., 1:] / (hh - 1) - 1], dim=-1)
+            if separate:
+                grid = correlation_grid(centre / 2**i, self.delta[0, :, 0, 0], (hh, ww))
+            else:
+                xy = centre / 2**i + self.delta
+                grid = torch.cat([2 * xy[..., :1] / (ww - 1) - 1, 2 * xy[..., 1:] / (hh - 1) - 1], dim=-1)
             sampled = (
                 export_bilinear(corr, grid, align_corners=True)
                 if exporting

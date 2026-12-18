@@ -21,7 +21,7 @@ from torch import nn
 
 from fastforks._core.export_sampling import export_bilinear
 from fastforks._core.memory import fits_free_memory
-from fastforks._core.sampling import grid_sample
+from fastforks._core.sampling import correlation_grid, grid_sample, separable_windows
 from fastforks._core.tracing import in_onnx_export
 from fastforks.shared.bn_fold import fold_bn
 
@@ -75,15 +75,21 @@ def corr_lookup(pyramid: list[torch.Tensor], coords: torch.Tensor, radius: int) 
     """Correlation windows around `coords` `[B, 2, h, w]` on every level -> `[B, levels * (2r + 1)^2, h, w]`."""
     side = 2 * radius + 1
     d = torch.linspace(-radius, radius, side, device=coords.device)
-    dy, dx = torch.meshgrid(d, d, indexing="ij")
-    delta = torch.stack([dy, dx], dim=-1).view(1, side, side, 2)  # as upstream: (dy, dx) offsets (x, y)
+    separate = separable_windows(coords, radius)
+    delta = None
+    if not separate:
+        dy, dx = torch.meshgrid(d, d, indexing="ij")
+        delta = torch.stack([dy, dx], dim=-1).view(1, side, side, 2)  # as upstream: (dy, dx) offsets (x, y)
     b, _, h, w = coords.shape
     centroids = coords.permute(0, 2, 3, 1).reshape(b * h * w, 1, 1, 2)
     out = []
     for i, corr in enumerate(pyramid):
         ch, cw = corr.shape[-2:]
-        gx, gy = (centroids / 2**i + delta).split([1, 1], dim=-1)
-        grid = torch.cat([2 * gx / (cw - 1) - 1, 2 * gy / (ch - 1) - 1], dim=-1)
+        if delta is None:
+            grid = correlation_grid(centroids / 2**i, d, (ch, cw))
+        else:
+            gx, gy = (centroids / 2**i + delta).split([1, 1], dim=-1)
+            grid = torch.cat([2 * gx / (cw - 1) - 1, 2 * gy / (ch - 1) - 1], dim=-1)
         # A compact pyramid stores half values. Gather only the four neighbours before
         # interpolating in the grid's float32 precision. Casting the whole volume defeats the saving.
         sample = export_bilinear if corr.dtype != grid.dtype else grid_sample
@@ -130,6 +136,8 @@ def _window_grid(xy: torch.Tensor, radius: int, size: tuple[int, int]) -> torch.
     """`corr_lookup`'s sampling grid around `xy` `[..., 2]` on a `size` (h, w) map -> `[..., k, 2]`, align_corners."""
     side = 2 * radius + 1
     d = torch.linspace(-radius, radius, side, device=xy.device, dtype=xy.dtype)
+    if xy.dtype == torch.float32 and separable_windows(xy, radius):
+        return correlation_grid(xy, d, size, multiply=True).view(*xy.shape[:-1], side * side, 2)
     da, db = torch.meshgrid(d, d, indexing="ij")
     delta = torch.stack([da, db], dim=-1).view(side * side, 2)  # corr_lookup's window order
     # a 1-pixel axis: any finite coordinate samples its one row / column (RAFT leaves it unnormalised)
