@@ -12,7 +12,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 
 | model | commercial | DIS-VD MAE ↓ | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|---|
-| [`ben2`](#ben2) | yes | 0.0403 | 68.5, 2.9x | 1176, 0.42x |
+| [`ben2`](#ben2) | yes | 0.0403 | 54.2, 3.7x | 1032, 0.37x |
 | [`birefnet`](#birefnet) | yes | 0.0325 | 81.8, 2.9x | 1294, 0.67x |
 | [`birefnet-lite`](#birefnet) | yes | – | 35.5, 2.1x | 846, 0.87x |
 | [`inspyrenet`](#inspyrenet) | yes | – | 47.1, 5.1x | 1524, 0.47x |
@@ -37,7 +37,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `ben2` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 201<br>109<br>68.5<br>103<br>58.2 | 2466 / 2772<br>1177 / 1830<br>958 / 1176<br>813 / 916<br>1280 / 1326 |
+| `ben2` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 201<br>109<br>54.2<br>103<br>58.2 | 2466 / 2772<br>1177 / 1830<br>693 / 1032<br>813 / 916<br>1280 / 1326 |
 
 <details><summary>Details</summary>
 
@@ -47,7 +47,7 @@ Commercial use: yes.
 - Licence evidence: https://huggingface.co/PramaLLC/BEN2/blob/e48a20765fb421d19dcdb0bf3cc61e802ca5ec8f/README.md ; https://github.com/PramaLLC/BEN2/blob/2c99a5da477b5523585bfa5c893888a6e818a8f6/LICENSE
 - Training data: DIS5K (dichotomous image segmentation), Prama LLC proprietary segmentation data (BEN2 card: "BEN2 was trained on the DIS5k and our 22K proprietary segmentation dataset"; it implies DIS-VD stayed out of training ("RMBG 2.0 did not preserve the DIS 5k validation dataset"). Only the weights licence (MIT) counts for the commercial flag.)
 - Options: `cuda_graphs` = False (speed only)
-- Kernel libraries: `cudnn_hacc`, `igev`, `cutlass_conv`, `window_norm`, `vit_gemm`, `swin_attn`, `bilinear_cl`
+- Kernel libraries: `cudnn_hacc`, `igev`, `cutlass_conv`, `window_norm`, `vit_gemm`, `swin_attn`, `bilinear_cl`, `attn128` (linux:sm_120)
 - Variants: `ben2`
 - Outputs: alpha
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -74,7 +74,7 @@ CPU, float32: max |diff| <= 3.5e-06 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `ben2` | 2e-05 / 0.00016 | RTX 5060 Ti, torch 2.14.1+cu130 | `bilinear_cl@3306a46992a1:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `swin_attn@b555019b2ea8:sm_120`, `vit_gemm@e24d9aff88e4:sm_120`, `window_norm@acfae19bd347:sm_120` |
+| `ben2` | 2e-05 / 0.00016 | RTX 5060 Ti, torch 2.14.1+cu130 | `attn128@2d2f24c4513e:sm_120`, `bilinear_cl@3306a46992a1:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `swin_attn@b555019b2ea8:sm_120`, `vit_gemm@e24d9aff88e4:sm_120`, `window_norm@acfae19bd347:sm_120` |
 
 </details>
 

@@ -316,7 +316,7 @@ AbsRel here measures relative depth after aligning scale and shift per image. Th
 
 - Fastest: [`u2netp`](models/matting.md#u²-net) (2.5 ms).
 - Most accurate: [`birefnet`](models/matting.md#birefnet) (81.8 ms, error 0.0325).
-- Best trade-off: [`ben2`](models/matting.md#ben2) (68.5 ms, error 0.0403).
+- Best trade-off: [`ben2`](models/matting.md#ben2) (54.2 ms, error 0.0403).
 - Fastest commercially usable: [`u2netp`](models/matting.md#u²-net) (2.5 ms).
 - Most accurate commercially usable: [`birefnet`](models/matting.md#birefnet) (81.8 ms, error 0.0325).
 
@@ -331,7 +331,7 @@ AbsRel here measures relative depth after aligning scale and shift per image. Th
 | [`birefnet-lite`](models/matting.md#birefnet) | yes | – | 75.1 (1080x1920) | 51.5 | 35.5 | 2.1x vs original (1080x1920) | 608 |
 | [`inspyrenet`](models/matting.md#inspyrenet) | yes | – | 240.9 (1080x1920) | 107.3 | 47.1 | 5.1x vs original (1080x1920) | 1077 |
 | [`vitmatte-s`](models/matting.md#vitmatte) | yes | – | 140.2 (1080x1920) | 98.2 | 47.2 | 3.0x vs original (1080x1920) | 595 |
-| [`ben2`](models/matting.md#ben2) | yes | 0.0403 | 200.6 (1080x1920) | 108.8 | 68.5 | 2.9x vs original (1080x1920) | 958 |
+| [`ben2`](models/matting.md#ben2) | yes | 0.0403 | 200.6 (1080x1920) | 108.8 | 54.2 | 3.7x vs original (1080x1920) | 693 |
 | [`vitmatte-b`](models/matting.md#vitmatte) | yes | – | 257.3 (1080x1920) | 178.4 | 75.3 | 3.4x vs original (1080x1920) | 731 |
 | [`birefnet`](models/matting.md#birefnet) | yes | 0.0325 | 234.4 (1080x1920) | 119.2 | 81.8 | 2.9x vs original (1080x1920) | 1077 |
 | [`rmbg-2.0`](models/matting.md#birefnet) | no | – | 149.0 (1080x1920) | 119.2 | 82.0 | 1.8x vs original (1080x1920) | 1077 |
@@ -769,8 +769,8 @@ AbsRel here measures relative depth after aligning scale and shift per image. Th
 | [`loma-l`](models/matching.md#loma) | yes | 393.4 (768x1024) | 318.1 | 193.4 | 2.0x vs original (768x1024) | 1207 |
 | [`romav1`](models/matching.md#roma) | yes | 385.8 (768x1024) | 377.2 | 200.9 | 1.9x vs original (768x1024) | 1601 |
 | [`loma-g`](models/matching.md#loma) | yes | 432.7 (768x1024) | 357.4 | 229.4 | 1.9x vs original (768x1024) | 1477 |
+| [`romav2`](models/matching.md#roma-v2) | yes | 740.9 (768x1024) | 550.2 | 327.2 | 2.3x vs original (768x1024) | 1582 |
 | [`dedode-v2-g`](models/matching.md#dedode-v2) | yes | 665.5 (768x1024) | 379.2 | 331.9 | 2.0x vs original (768x1024) | 1787 |
-| [`romav2`](models/matching.md#roma-v2) | yes | 740.9 (768x1024) | 550.2 | 349.6 | 2.1x vs original (768x1024) | 1890 |
 
 ## Tracking
 

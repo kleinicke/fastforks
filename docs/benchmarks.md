@@ -1220,7 +1220,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 
 | model | time (ms): original | portable | kernels | kernels speed-up: vs original | vs portable | peak memory (MiB, allocated / reserved): original | portable | kernels |
 |---|---|---|---|---|---|---|---|---|
-| ben2 | 201 | 109 | 68.5 | 2.9x | 1.6x | 2466 / 2772 | 1177 / 1830 | 958 / 1176 |
+| ben2 | 201 | 109 | 54.2 | 3.7x | 2.0x | 2466 / 2772 | 1177 / 1830 | 693 / 1032 |
 | birefnet | 234 | 119 | 81.8 | 2.9x | 1.5x | 1666 / 1930 | 1010 / 1284 | 1077 / 1294 |
 | birefnet-lite | 75.1 | 51.5 | 35.5 | 2.1x | 1.4x | 913 / 974 | 582 / 780 | 608 / 846 |
 | inspyrenet | 241 | 107 | 47.1 | 5.1x | 2.3x | 3240 / 3262 | 1159 / 1876 | 1077 / 1524 |
@@ -1664,7 +1664,7 @@ Each depth model receives eight 512 x 640 RGB images and may resize them interna
 | loma-l | 1088 | 393 | 318 | 193 | 2.0x | 1.6x | 1993 / 3628 | 1685 / 2680 | 1207 / 1282 |
 | loma-r | 1036 | 383 | 308 | 183 | 2.1x | 1.7x | 1853 / 3494 | 1547 / 2546 | 1139 / 1230 |
 | romav1 | – | 386 | 377 | 201 | 1.9x | 1.9x | 3887 / 4094 | 1597 / 1738 | 1601 / 1738 |
-| romav2 | 1412 | 741 | 550 | 350 | 2.1x | 1.6x | 9881 / 10124 | 1989 / 2476 | 1890 / 2460 |
+| romav2 | 1412 | 741 | 550 | 327 | 2.3x | 1.7x | 9881 / 10124 | 1989 / 2476 | 1582 / 1696 |
 | xfeat | – | 8.89 | 8.14 | 6.59 | 1.3x | 1.2x | 128 / 174 | 122 / 154 | 132 / 152 |
 | xfeat-lighterglue | – | 23.6 | 21.8 | 19.8 | 1.2x | 1.1x | 448 / 478 | 445 / 508 | 445 / 478 |
 
@@ -2696,7 +2696,7 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | segnext-mscan-l-ade20k | 1024x2048 | 43.3 ms | 63.6 ms | 32.3 ms | 20.8 ms | 34.9 s | 82.2 s | 328 / 430 | 532 / 578 | 279 / 312 | 1634 / 1694 |
 | segnext-mscan-s-ade20k | 1024x2048 | 18.9 ms | 24.9 ms | 18.0 ms | 8.12 ms | 17.2 s | 56.6 s | 260 / 322 | 465 / 482 | 167 / 206 | 1493 / 1544 |
 | segnext-mscan-t-ade20k | 1024x2048 | 16.2 ms | 16.6 ms | 16.0 ms | 5.82 ms | 19.1 s | 59.6 s | 242 / 280 | 446 / 480 | 118 / 166 | 1476 / 1498 |
-| ben2 | 1080x1920 | 109 ms | 103 ms | 58.2 ms | 68.5 ms | 70.8 s | 140 s | 1177 / 1830 | 813 / 916 | 958 / 1176 | 1280 / 1326 |
+| ben2 | 1080x1920 | 109 ms | 103 ms | 58.2 ms | 54.2 ms | 70.8 s | 140 s | 1177 / 1830 | 813 / 916 | 693 / 1032 | 1280 / 1326 |
 | birefnet | 1080x1920 | 119 ms | 138 ms | 87.8 ms | 81.8 ms | 93.8 s | 201 s | 1010 / 1284 | 1874 / 1932 | 1077 / 1294 | 1753 / 1814 |
 | birefnet-lite | 1080x1920 | 51.5 ms | 50.2 ms | 49.0 ms | 35.5 ms | 75.1 s | 156 s | 582 / 780 | 1469 / 1552 | 608 / 846 | 874 / 934 |
 | inspyrenet | 1080x1920 | 107 ms | 85.8 ms | 51.1 ms | 47.1 ms | 70.8 s | 133 s | 1159 / 1876 | 913 / 1018 | 1077 / 1524 | 1181 / 1252 |
@@ -3076,7 +3076,7 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | loma-l | 768x1024 | 318 ms | 298 ms | 336 ms, bf16 engine (standalone build) | 193 ms | 134 s | 157 s | 1685 / 2680 | 3006 / 3194 | 1207 / 1282 | 2042 / 2066 |
 | loma-r | 768x1024 | 308 ms | 287 ms | 326 ms, bf16 engine | 183 ms | 142 s | 175 s | 1547 / 2546 | 2870 / 3256 | 1139 / 1230 | 1986 / 2010 |
 | romav1 | 768x1024 | 377 ms | 247 ms | public API unavailable | 201 ms | 698 s | – | 1597 / 1738 | 1348 / 1476 | 1601 / 1738 | – |
-| romav2 | 768x1024 | 550 ms | 723 ms | 353 ms | 350 ms | 360 s | 185 s | 1989 / 2476 | 3030 / 3144 | 1890 / 2460 | 6694 / 6740 |
+| romav2 | 768x1024 | 550 ms | 723 ms | 353 ms | 327 ms | 360 s | 185 s | 1989 / 2476 | 3030 / 3144 | 1582 / 1696 | 6694 / 6740 |
 | xfeat | 768x1024 | 8.14 ms | 5.65 ms | 5.50 ms, fp32 engine (standalone image CNN, eager keypoint selection and matching) | 6.59 ms | 30.8 s | 11.8 s | 122 / 154 | 186 / 212 | 132 / 152 | 268 / 416 |
 | xfeat-lighterglue | 768x1024 | 21.8 ms | 16.2 ms | public API unavailable | 19.8 ms | 39.7 s | – | 445 / 508 | 262 / 278 | 445 / 478 | – |
 | alltracker | 480x854 | 385 ms | 284 ms | 228 ms (standalone 16-frame refinement windows only) | 191 ms | 105 s | 52.5 s | 885 / 998 | 1273 / 1358 | 842 / 936 | 1658 / 1922 |

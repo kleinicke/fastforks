@@ -26,7 +26,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`loma-l`](#loma) | yes | 193, 2.0x | 1282, 0.35x |
 | [`loma-r`](#loma) | yes | 183, 2.1x | 1230, 0.35x |
 | [`romav1`](#romav1) | yes | 201, 1.9x | 1738, 0.42x |
-| [`romav2`](#romav2) | yes | 350, 2.1x | 2460, 0.24x |
+| [`romav2`](#romav2) | yes | 327, 2.3x | 1696, 0.17x |
 | [`xfeat`](#xfeat) | yes | 6.59, 1.3x | 152, 0.87x |
 | [`xfeat-lighterglue`](#xfeat) | yes | 19.8, 1.2x | 478, 1.0x |
 
@@ -500,7 +500,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `romav2` | synthetic (768x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1412<br>741<br>550<br>350<br>723<br>353 | 11159 / 11606<br>9881 / 10124<br>1989 / 2476<br>1890 / 2460<br>3030 / 3144<br>6694 / 6740 |
+| `romav2` | synthetic (768x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1412<br>741<br>550<br>327<br>723<br>353 | 11159 / 11606<br>9881 / 10124<br>1989 / 2476<br>1582 / 1696<br>3030 / 3144<br>6694 / 6740 |
 
 <details><summary>Details</summary>
 

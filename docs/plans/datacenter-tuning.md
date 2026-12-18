@@ -798,6 +798,32 @@ clip. At 288 × 512 the image and clip medians changed by less than 1 ms.
 The alpha, decoder logits and recurrent state matched exactly at those two
 sizes, 337 × 595 and 720 × 1280.
 
+## BEN2 decoder attention and RoMa v2 refinement
+
+Linux SM120, RTX 5060 Ti 16 GB, PyTorch 2.14.1+cu130, commit `29c886db1`.
+Reproduce the warmed synthetic medians with `python tools/speed_check.py run --only ben2 romav2 --sides lib --modes kernels --no-profile --check --out kernels.jsonl`.
+
+| Model | Input | Kernels median (ms) | Peak allocated (MiB) | Peak reserved (MiB) |
+| --- | --- | ---: | ---: | ---: |
+| BEN2 | 1080 × 1920 | 54.224 | 693 | 1032 |
+| RoMa v2 | 768 × 1024 pair | 327.194 | 1582 | 1696 |
+
+BEN2 uses `attn128` for the decoder's single-head cross-attention on Linux SM120.
+On the same machine, `52170bfc3` took 57.400 ms at 693 MiB allocated and
+1030 MiB reserved. The kernel changes rounding. On DIS-VD (470 images) MAE
+went from 0.04031347 to 0.04031350 and maximum F-beta from 0.899951 to 0.899952.
+On AIM-500 the unknown-region MSE went from 0.03829059 to 0.03829073.
+The largest per-pixel alpha difference across the two sets was 0.0213 on a 0–1 scale.
+The other CUDA targets retain their previous attention implementation.
+
+RoMa v2 keeps the original projection tile sizes and writes each tile directly
+to its destination. It computes the original four confidence channels and carries
+only overlap through refinement. In a separate alternating comparison on three
+MegaDepth pairs, the default 800 and 1280 stages took 328.61 ms together with
+the rest of the public call, down from 333.02 ms. Peak allocation with the three
+pairs resident fell from 1657.49 to 1647.84 MiB. Warps and overlap were identical
+across eight size combinations.
+
 ## Florence-2
 
 On the RTX 5060 Ti with Linux, PyTorch 2.14.1+cu130, Transformers 5.19.0
