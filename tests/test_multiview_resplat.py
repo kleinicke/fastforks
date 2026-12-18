@@ -7,6 +7,7 @@ import pytest
 import torch
 
 from fastforks._core import registry
+from fastforks._core.half import fp16_accumulate
 from fastforks.kernels import gsraster, knn_attention
 from fastforks.multiview.models.resplat import model, render
 from fastforks.multiview.models.resplat.net.point_transformer import KNNAttention, knn_query
@@ -192,6 +193,25 @@ def test_indexed_attention_matches_gather(k: int) -> None:
         want = KNNAttention._attend(q, keys, values, indices, 0.125)
         got = knn_attention.attention(qkv, indices)
     torch.testing.assert_close(got, want, rtol=0.001, atol=0.0002)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("channels", [256, 512])
+@torch.inference_mode()
+def test_tiled_point_block(channels: int) -> None:
+    """Compare normalization, exact GELU and the final short tile to the unfused point MLP."""
+    from fastforks.multiview.models.resplat.net.point_transformer import TransformerBlock  # noqa: PLC0415
+
+    torch.manual_seed(715)
+    n = model._POINT_TILE + 128
+    block = TransformerBlock(channels, knn_samples=8, attn_proj_channels=64).half().cuda().eval()
+    x = torch.randn(n, channels, device="cuda", dtype=torch.float16)
+    points = torch.randn(n, 3, device="cuda")
+    indices = torch.randint(n, (n, 8), device="cuda")
+    with fp16_accumulate(), torch.autocast("cuda", dtype=torch.float16):
+        want = block((points, x, None), knn_idx=indices)
+        got = model._point_block(block, (points, x, None), indices)
+    torch.testing.assert_close(got, want, atol=0.005, rtol=0.005)
 
 
 def test_chunked_point_mlp(monkeypatch: pytest.MonkeyPatch) -> None:

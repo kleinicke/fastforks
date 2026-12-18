@@ -51,7 +51,7 @@ mps_dtypes = ["float32"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["fastbb", "cudnn_hacc", "gsraster", "depthsplat_corr", "knn_attention"]
+kernels = ["fastbb", "cudnn_hacc", "gsraster", "depthsplat_corr", "knn_attention", "vit_gemm"]
 
 [[papers]]
 title = "ReSplat: Learning Recurrent Gaussian Splats"
