@@ -41,6 +41,14 @@ _MEASURED_VRAM_CLASS = 15 << 30  # visible capacity of the measured 16 GiB board
 _BOARD_VRAM_CLASS = {"Orin": 7 << 30}
 
 
+class VisionDecode(NamedTuple):
+    """Task prompt and search settings, after the image has been encoded."""
+
+    task: str
+    beams: int
+    limit: int
+
+
 class CachedMatch(NamedTuple):
     """Fixed number of keypoints on each side of a cached sparse match."""
 
@@ -313,6 +321,8 @@ def _prompt_key(head: tuple[str, str, str], call: PromptDecode, device: torch.de
 
 def _call_key(head: tuple[str, str, str], task: str, call: object, device: torch.device) -> MeasuredKey | None:
     """Workloads described by a task-specific combination of arguments."""
+    if isinstance(call, VisionDecode) and task == "vision_language":
+        return *head, f"decode-{call.task}", (("beams", (call.beams,)), ("limit", (call.limit,)))
     if isinstance(call, CachedMatch):
         signature = (("keypoints", (call.keypoints,)), ("min-pairs", (call.min_pairs,)))
         return (*head, "cached-match", signature) if task == "matching" else None
@@ -341,7 +351,7 @@ def _workload_key(model: Model, call: object, device: torch.device) -> MeasuredK
     if isinstance(call, ImageGuide) and (route := GUIDE_ROUTES.get((task, call.keyword))) is not None:
         args = _guided_inputs(call, device)
         return None if args is None else (ref, mode, dtype, route, args)
-    if isinstance(call, TextBatch | PromptDecode | ConceptDecode | CachedMatch) or (
+    if isinstance(call, TextBatch | PromptDecode | ConceptDecode | CachedMatch | VisionDecode) or (
         task == "pose" and isinstance(call, PoseBoxes | torch.Tensor)
     ):
         return _call_key((ref, mode, dtype), task, call, device)

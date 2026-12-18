@@ -15,7 +15,7 @@ from torch.nn import functional as F
 from fastforks._core.errors import CheckpointMismatchError, InputError
 from fastforks._core.runner import Forward, host
 from fastforks.kernels import torch_ln
-from fastforks.shared.cuda_graphs import SmallShapeGraphs
+from fastforks.shared.cuda_graphs import SmallShapeGraphs, graph_replay_allowed
 from fastforks.vision_language._runner import Runner
 
 from .params import Params
@@ -139,7 +139,7 @@ class Portable(Runner):
             raise InputError(msg)
         return task, ids.to(self.ctx.device)
 
-    def _processors(self) -> dict[str, object]:
+    def _processors(self, encoded: torch.Tensor, beams: int) -> dict[str, object]:  # noqa: ARG002 - kernels hook
         return {}
 
     @host
@@ -166,7 +166,7 @@ class Portable(Runner):
             attention_mask=mask,
             num_beams=beams,
             max_new_tokens=limit,
-            **self._processors(),
+            **self._processors(encoder.last_hidden_state, beams),
         )[0]
         text = self.processor.tokenizer.decode(ids.tolist(), skip_special_tokens=False)
         parsed = self.processor.post_process_generation(text, task=task, image_size=size)
@@ -183,11 +183,25 @@ class Kernels(Portable):
         """Load the checkpoint and configure the vision encoder."""
         super().__init__(ctx)
         torch_ln.patch(self.net.model.vision_tower)
+        self.decoder_graph = None
 
-    def _processors(self) -> dict[str, object]:
+    def release_graphs(self) -> None:
+        """Release both the vision and the recurrent decoder buffers."""
+        super().release_graphs()
+        if self.decoder_graph is not None:
+            self.decoder_graph.release()
+
+    def _processors(self, encoded: torch.Tensor, beams: int) -> dict[str, object]:
+        options: dict[str, object] = {}
         if self.net.generation_config.no_repeat_ngram_size == _TRIGRAM:
-            return {"logits_processor": [_NoRepeatTrigram()], "no_repeat_ngram_size": 0}
-        return {}
+            options.update(logits_processor=[_NoRepeatTrigram()], no_repeat_ngram_size=0)
+        if sys.platform == "linux" and self.ctx.params.cuda_graphs and graph_replay_allowed():
+            from .decoder import DecoderGraph  # noqa: PLC0415 - varlen requires the measured torch build
+
+            if self.decoder_graph is None:
+                self.decoder_graph = DecoderGraph(self.net)
+            options.update(self.decoder_graph.prepare(encoded, beams))
+        return options
 
 
 RUNNERS = {"portable": Portable, "kernels": Kernels}

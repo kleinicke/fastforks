@@ -439,6 +439,7 @@ def _profiles(resources: _Resources, *runtimes: _HostRuntime) -> tuple[_Profile,
 # These providers supply the forward definition used to construct the measured graph.
 # The measured graph route uses the loaded provider version from the paired replay checks.
 BUILDER_VERSIONS: dict[str, tuple[str, str]] = {
+    "florence-2-base@1": ("transformers", "5.19.0"),
     "bioclip-2-text@1": ("transformers", "5.19.0"),
     "bioclip-2@1": ("timm", "1.0.30"),
     "bioclip-text@1": ("transformers", "5.19.0"),
@@ -6884,3 +6885,49 @@ for _key, _orin in _ORIN_NANO.items():
     if BUILDER_VERSIONS.get(_key[0], ("",))[0] == "torchvision":
         for _profile in _orin:
             PROFILE_BUILDERS[_key[0], _profile] = ("torchvision", "0.26.0")
+
+
+# Only the decoder step replays. The vision tower stays eager. Use one graph
+# per loaded model and capture after a repeat of the same beam and source shape.
+_FLORENCE_RESOURCES: _Resources = (
+    ("torch_ln@14774effda82:sm_120",),
+    (
+        "1d75deda84dfa81fb6c09301f3fed00f9695059568bbb1403a6bf299cd84fc37",
+        "2a4dfe9885d183da121f239ada734bd700ee6908b650a7a25ab32eb104fe1d7a",
+        "0251459c49cc358ac033b5d4b8569e61ac22bde5d76be404b97a44cfb33fb12e",
+        "1ce1664773c50f3e0cc8842619a93edc4624525b728b188a9e0be33b7726adc5",
+        "62f3e696da74f8869a68ddb529a9b3e14eb25b21c592cb3dea6179bf944df6a0",
+        "1396ec5a0a7adfe1c04fb777b09e8ba753be6dbb5868212ab3c3ef39d91fe031",
+        "cd0e3bf41a39b1276503fbd273bc03b9afc70d7a15ea681a92a1b4b77f858ee6",
+        "72ff172dc769bc1551b1b4211628ce3271643bc60379e4da45d85a9be9332c39",
+        "3ad7001f773409abe6bba33eac92662611a73d72f459bda2f00d2a221dd31ce4",
+        "cb5f80bd9afa767bb1bb798ee5f0a79eae45239b8e72506166b4218175a16723",
+        "ed19656ea1707df69134c4af35c8ceda2cc9860bf2c3495026153a133670ab5e",
+    ),
+)
+for _prompt in (
+    "<CAPTION>",
+    "<CAPTION_TO_PHRASE_GROUNDING>",
+    "<DENSE_REGION_CAPTION>",
+    "<DETAILED_CAPTION>",
+    "<MORE_DETAILED_CAPTION>",
+    "<OCR>",
+    "<OCR_WITH_REGION>",
+    "<OD>",
+    "<OPEN_VOCABULARY_DETECTION>",
+    "<REFERRING_EXPRESSION_SEGMENTATION>",
+    "<REGION_PROPOSAL>",
+    "<REGION_TO_CATEGORY>",
+    "<REGION_TO_DESCRIPTION>",
+    "<REGION_TO_OCR>",
+    "<REGION_TO_SEGMENTATION>",
+):
+    for _beams in (1, 3):
+        _decode_key: MeasuredKey = (
+            "florence-2-base@1",
+            "kernels",
+            "float16",
+            f"decode-{_prompt}",
+            (("beams", (_beams,)), ("limit", (1024,))),
+        )
+        APPROVED[_decode_key] = _profiles(_FLORENCE_RESOURCES, _TORCH_214_NATIVE_OMP_UNSET_THREADS_8)

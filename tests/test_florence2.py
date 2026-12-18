@@ -62,3 +62,38 @@ def test_prompts_and_reuse():
     wrong = fastforks.vision_language.EncodedImage(enc.size, enc.features, object())
     with pytest.raises(InputError, match="same model"):
         m(wrong)
+
+
+@pytest.mark.model
+@pytest.mark.gpu
+def test_replay_preserves_beams_and_refreshes_the_image():
+    """Only measured hosts replay. Change source image, beam count and stream between calls."""
+    if not torch.cuda.is_available():
+        pytest.skip("CUDA required")
+
+    from fastforks._core.linux_graph_defaults import VisionDecode, allows  # noqa: PLC0415
+    from fastforks.shared.cuda_graphs import count_replays, graph_request  # noqa: PLC0415
+
+    pytest.importorskip("transformers")
+    m = fastforks.load("florence-2-base", device="cuda", mode="kernels")
+    if not allows(m, VisionDecode("<CAPTION>", 3, 1024)):
+        pytest.skip("No measured decoder profile for this runtime")
+    inputs = [m.encode_image(image(seed=i)) for i in range(2)]
+    stream = torch.cuda.Stream()
+    for beams in (3, 1, 3):
+        with graph_request(allow_replay=False):
+            expected = [m(x, num_beams=beams).token_ids for x in inputs]
+        m(inputs[0], num_beams=beams)
+        with count_replays() as n:
+            held = m(inputs[0], num_beams=beams)
+            stream.wait_stream(torch.cuda.current_stream())
+            with torch.cuda.stream(stream):
+                changed = m(inputs[1], num_beams=beams)
+            torch.cuda.current_stream().wait_stream(stream)
+        assert n[0] > 0
+        assert torch.equal(held.token_ids, expected[0])
+        assert torch.equal(changed.token_ids, expected[1])
+    m.release_graphs()
+    with count_replays() as n:
+        m(inputs[0], num_beams=3)
+    assert n[0] == 0

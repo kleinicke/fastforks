@@ -11,6 +11,7 @@ from fastforks._core.bench import input_device, synthetic_image
 from fastforks._core.errors import InputError
 from fastforks._core.image import ImageLike, is_batch, to_rgb_batch
 from fastforks._core.lazy import lazy
+from fastforks._core.linux_graph_defaults import VisionDecode
 from fastforks._core.outputs import NumpyOutputs
 
 if TYPE_CHECKING:
@@ -108,16 +109,20 @@ class VisionLanguageModel(core.Model):
             if item.owner is not self._runner.identity:
                 msg = "Use the same model instance that encoded this image"
                 raise InputError(msg)
-            ids, text, parsed = self._runner(item.features, item.size, prompt, num_beams, max_new_tokens)
+            request = VisionDecode(prompt.partition(">")[0] + ">", num_beams, max_new_tokens)
+            with self._session(graph_input=request):
+                ids, text, parsed = self._runner(item.features, item.size, prompt, num_beams, max_new_tokens)
             return VisionLanguageResult(ids, text, parsed, self.variant.ref, self.backend, self.options)
 
         if isinstance(image, EncodedImage):
-            with self._session():
-                return decode(image)
+            return decode(image)
         x = _pixels(image)
         self._check_size(x)
-        with self._session(graph_input=image):
-            results = [decode(self._encode(x[i : i + 1])) for i in range(x.shape[0])]
+        results = []
+        for i in range(x.shape[0]):
+            with self._session(graph_input=image):
+                item = self._encode(x[i : i + 1])
+            results.append(decode(item))
         return results if is_batch(image) else results[0]
 
 

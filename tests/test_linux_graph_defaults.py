@@ -1132,3 +1132,24 @@ def test_guided_profiles_pin_weights_and_both_input_shapes() -> None:
     images = (("f32-bchw-contiguous", (1, 3, 288, 512)), ("f32-b1hw-cuda-contiguous", (1, 1, 288, 512)))
     assert (*masked, "matting-mask", images) in measured.APPROVED
     assert (*masked, "matting-trimap", images) not in measured.APPROVED
+
+
+def test_florence_decode_replay_is_specific_to_task_search_and_weights() -> None:
+    from fastforks import vision_language  # noqa: PLC0415
+    from fastforks._core import _measured_graphs as measured  # noqa: PLC0415
+
+    variant = vision_language.model_card("florence-2-base").variants[0]
+    head = (variant.ref, "kernels", "float16")
+
+    def allowed(task: str, beams: int, limit: int) -> bool:
+        call = linux_graph_defaults.VisionDecode(task, beams, limit)
+        key = linux_graph_defaults._call_key(head, "vision_language", call, torch.device("cuda"))
+        return key is not None and key in measured.APPROVED
+
+    assert allowed("<CAPTION>", 3, 1024)
+    assert allowed("<OCR>", 1, 1024)
+    assert not allowed("<CAPTION>", 2, 1024)
+    assert not allowed("<CAPTION>", 3, 16)
+    assert not allowed("<CHAT>", 3, 1024)
+    assert measured._FLORENCE_RESOURCES[1] == tuple(w.sha256 for w in variant.weights)
+    assert measured.BUILDER_VERSIONS[variant.ref] == ("transformers", "5.19.0")

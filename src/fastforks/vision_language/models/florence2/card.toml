@@ -5,6 +5,7 @@ tier = "experimental"
 outputs = ["token_ids", "text", "parsed"]
 uses = ["cuda_graphs"]
 limitations = [
+  "On a measured Linux CUDA setup, repeated greedy and three-beam calls with the default token limit can replay decoder steps. This retains extra GPU memory. Pass cuda_graphs=False when loading to disable capture, or call release_graphs() to free the buffers.",
   "Use one of the 15 Florence task prompts. This checkpoint does not support free-form chat. The default is <CAPTION> with three beams. Set num_beams=1 for greedy decoding.",
   "An image is resized to 768 by 768. Location prompts use four <loc_N> tokens with N between 0 and 999 in left, top, right, bottom order. Parsed coordinates refer to the original image.",
   "The portable module exports the image encoder only. Generation is autoregressive and can change with precision. A short max_new_tokens can truncate structured answers.",
