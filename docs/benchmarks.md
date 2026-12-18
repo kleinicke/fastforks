@@ -2981,7 +2981,7 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | resplat-small-dl3dv | 480x640 | 824 ms | 1538 ms | public API unavailable | 270 ms | 243 s | – | 1103 / 1238 | 4995 / 5138 | 1089 / 1210 | – |
 | resplat-small-dl3dv | 8x512x640 | 906 ms | 500 ms | 904 ms (standalone Gaussian initialization and refinement heads only) | 303 ms | 152 s | 33.8 s | 1195 / 1340 | 1059 / 1158 | 1180 / 1310 | 1412 / 1560 |
 | resplat-small-dl3dv | 256x448 | 1254 ms | – | 1362 ms (Gaussian initialization and refinement heads with eager depth and rendering) | – | – | – | 902 / 1568 | – | – | 1367 / 1800 |
-| triposr | 512x512 | 359 ms | 279 ms | 43.1 ms | 80.9 ms | 46.9 s | 74.5 s | 1626 / 1906 | 1768 / 1844 | 1048 / 1156 | 1810 / 1834 |
+| triposr | 512x512 | 359 ms | 279 ms | 43.1 ms (triplane generation only) | 80.9 ms | 46.9 s | 74.5 s | 1626 / 1906 | 1768 / 1844 | 1048 / 1156 | 1810 / 1834 |
 | vggt-1b | 336x518 | 655 ms | 557 ms | 424 ms | 406 ms | 74.3 s | 199 s | 3510 / 4106 | 3611 / 3856 | 3507 / 3694 | 6421 / 6472 |
 | vggt-1b | 8x512x640 | 855 ms | 753 ms | 564 ms (full exported module, 8 views) | 541 ms | 70.1 s | 188 s | 3726 / 3952 | 3852 / 4170 | 3733 / 3972 | 3984 / 3996 |
 | vggt-omega-1b-512 | 336x518 | 729 ms | 589 ms | 377 ms | 382 ms | 65.7 s | 187 s | 3140 / 3572 | 3082 / 3154 | 2996 / 3090 | 5657 / 5766 |

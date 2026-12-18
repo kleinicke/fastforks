@@ -745,7 +745,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `triposr` | 512x512 | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1628 (TripoSR example chair)<br>359 (synthetic)<br>80.9 (synthetic)<br>279 (synthetic)<br>43.1 (synthetic) | 2557 / 3230<br>1626 / 1906<br>1048 / 1156<br>1768 / 1844<br>1810 / 1834 |
+| `triposr` | 512x512 | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1628 (TripoSR example chair)<br>359 (synthetic)<br>80.9 (synthetic)<br>279 (synthetic)<br>43.1 (synthetic) (triplane generation only) | 2557 / 3230<br>1626 / 1906<br>1048 / 1156<br>1768 / 1844<br>1810 / 1834 |
 
 <details><summary>Details</summary>
 

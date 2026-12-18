@@ -878,6 +878,7 @@ def _orig(fp16: dict | None, fp32: dict | None) -> dict | None:
 _COMPILE_LABEL = {"compile": "portable + torch.compile", "tensorrt": "TensorRT fp16"}  # speed_compile.jsonl modes
 _ENGINE_PRECISION = {"float32": "fp32", "bfloat16": "bf16"}
 _ENGINE_PART = {
+    "triposr": "triplane generation",
     "promptable_segmentation": "image encoder",
     "clipseg": "segmentation network on a normalized 352x352 image and precomputed text embedding",
     "rcnn": "backbone + FPN",
@@ -1136,6 +1137,8 @@ def _scene_compatible(a: dict | None, b: dict | None) -> bool:
 
 
 _SCOPE_LABELS = {
+    "image-to-triplane": "Image to triplane, excluding mesh extraction",
+    "image-to-mesh": "Image to coloured mesh",
     "cpu-ct-to-cpu-labels": "CPU CT to CPU labels",
     "cpu-ct-to-cpu-labels-nnunet-resampling": "CPU CT to CPU labels with nnU-Net cubic resampling",
     "cpu-ct-to-cpu-labels-totalseg218": "CPU CT to CPU labels with TotalSegmentator 2.18 resampling",
@@ -1183,6 +1186,15 @@ def _legacy_comparison_scope(row: dict) -> str:
     note = (row.get("note") or "").casefold()
     if ref.startswith("totalsegmentator-") and size == "200x200":
         return _legacy_ct_scope(row, mode, note)
+    if ref == "triposr" and not row.get("standalone_build"):
+        # The public and compiled calls extract the coloured mesh. The ONNX module returns only the triplane.
+        return "image-to-triplane" if mode == "tensorrt" else "image-to-mesh"
+    return _legacy_image_scope(row, mode, note)
+
+
+def _legacy_image_scope(row: dict, mode: str, note: str) -> str:
+    """Identify differences in preprocessing and output decoding for older image rows."""
+    ref, size = row.get("ref"), row.get("input")
     if row.get("task") == "edges" and size == "1080x1920":
         if "huggingface/controlnet_aux@" in note and "host opencv resize" in note:
             return "cuda-rgb-to-cpu-edge-map"

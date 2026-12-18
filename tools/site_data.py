@@ -260,6 +260,8 @@ def _backend_speed_row(row: dict[str, Any], task: str) -> dict[str, Any]:
         **_speed_metadata(row),
         **({"compare_to_original": False} if row.get("compare_to_original") is False else {}),
     }
+    if timing.get("comparison_scope") == "image-to-triplane":
+        timing["compare_to_original"] = False
     if not engine:
         timing.update(dtype=_devices.dtype_of(row), load_s=row.get("load_s"))
     if engine and task == "volume" and row.get("net_input"):

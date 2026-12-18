@@ -652,6 +652,29 @@ def test_selected_backend_timings_and_notes_survive_scope_mismatch(monkeypatch):
     assert overview["speedup"] == (2.0, "portable")
 
 
+def test_triposr_engine_excludes_mesh_extraction(monkeypatch):
+    card, variant = registry.resolve_any("triposr")
+    row = {"ref": variant.id, "task": card.task, "input": "512x512", "scene": "synthetic"}
+    original = row | {"mode": "upstream", "ms": 100}
+    kernels = row | {"mode": "kernels", "ms": 50}
+    compiled = row | {"mode": "compile", "ms": 80}
+    engine = row | {"mode": "tensorrt", "ms": 25}
+    monkeypatch.setattr(site_data.g, "_oom", set)
+    monkeypatch.setattr(
+        site_data.g,
+        "_compile_rows",
+        lambda: {(variant.id, r["mode"], r["input"]): r for r in (compiled, engine)},
+    )
+    result = site_data._speed(variant, card.task, {variant.id: [original, kernels]})["inputs"][0]
+    assert result["mixed_scopes"]
+    assert result["compile"]["comparison_scope"] == result["modes"]["kernels"]["comparison_scope"] == "image-to-mesh"
+    assert result["tensorrt"]["part"] == "triplane generation only"
+    assert result["tensorrt"]["compare_to_original"] is False
+    assert g._ratio(original, kernels) == "2.0x"
+    assert g._ratio(original, engine) == g.DASH
+    assert g._ratio(kernels, engine) == g.DASH
+
+
 def test_legacy_native_edges_and_parseq_output_boundaries():
     rgb = {"task": "edges", "input": "1080x1920", "scene": "synthetic"}
     original = rgb | {
