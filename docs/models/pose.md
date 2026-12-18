@@ -466,8 +466,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `mediapipe-face-landmarker` | face photo (mediapipe-assets portrait.jpg) (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.86<br>0.996<br>no kernels<br>8.61<br>0.588 (network on person crops only) | –<br>28 / 74<br>no kernels<br>71 / 108<br>38 / 100 |
-| `mediapipe-face-landmarker` | face photo (mediapipe-assets portrait.jpg) (256x256) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.60<br>2.88<br>no kernels<br>2.54<br>fails: unsupported: the ONNX export traces the 128x128 net input to a 1x1 feature map for a 2x2 kernel (RuntimeError: kernel size can't be greater than actual input size), so no engine can be built | –<br>7 / 52<br>no kernels<br>38 / 94<br>– |
+| `mediapipe-face-landmarker` | 1080x1920 | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.86 (face photo (mediapipe-assets portrait.jpg))<br>0.996 (synthetic)<br>no kernels<br>8.61 (synthetic)<br>0.588 (synthetic) (network on person crops only) | –<br>28 / 74<br>no kernels<br>71 / 108<br>38 / 100 |
+| `mediapipe-face-landmarker` | 256x256 | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.60 (face photo (mediapipe-assets portrait.jpg))<br>2.88 (synthetic)<br>no kernels<br>2.54 (synthetic)<br>fails: unsupported: the ONNX export traces the 128x128 net input to a 1x1 feature map for a 2x2 kernel (RuntimeError: kernel size can't be greater than actual input size), so no engine can be built | –<br>7 / 52<br>no kernels<br>38 / 94<br>– |
 
 <details><summary>Details</summary>
 
@@ -525,8 +525,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `mediapipe-hand-landmarker` | hand photo (mediapipe-assets woman_hands.jpg (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 27.8<br>1.42<br>no kernels<br>4.89<br>0.263 (network on person crops only) | –<br>33 / 38<br>no kernels<br>117 / 130<br>108 / 138 |
-| `mediapipe-hand-landmarker` | hand photo (mediapipe-assets woman_hands.jpg (640x960) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 28.4<br>1.39<br>no kernels<br>1.18<br>fails: unsupported: torch.export of the generic tflite executor fails (Constant net.lifted_tensor_0 is mutated in the forward method), so no ONNX / engine can be built | –<br>17 / 34<br>no kernels<br>50 / 134<br>– |
+| `mediapipe-hand-landmarker` | 1080x1920 | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 27.8 (hand photo (mediapipe-assets woman_hands.jpg, two hands))<br>1.42 (synthetic)<br>no kernels<br>4.89 (synthetic)<br>0.263 (synthetic) (network on person crops only) | –<br>33 / 38<br>no kernels<br>117 / 130<br>108 / 138 |
+| `mediapipe-hand-landmarker` | 640x960 | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 28.4 (hand photo (mediapipe-assets woman_hands.jpg, two hands))<br>1.39 (synthetic)<br>no kernels<br>1.18 (synthetic)<br>fails: unsupported: torch.export of the generic tflite executor fails (Constant net.lifted_tensor_0 is mutated in the forward method), so no ONNX / engine can be built | –<br>17 / 34<br>no kernels<br>50 / 134<br>– |
 
 <details><summary>Details</summary>
 
@@ -895,8 +895,8 @@ Commercial use: unclear (treat as no) (weights: other).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `sapiens2-pose-0.4b` | COCO val2017 000000013291.jpg (335x500) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 690<br>294<br>126<br>59.5<br>103<br>61.5 (network on person crops only) | 2014 / 2436<br>2754 / 2930<br>1095 / 1324<br>955 / 1100<br>1034 / 1082<br>2005 / 2052 |
-| `sapiens2-pose-1b` | COCO val2017 000000013291.jpg (335x500) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1749<br>556<br>350<br>173<br>300<br>184 (network on person crops only) | 6337 / 6898<br>9093 / 9696<br>3230 / 3508<br>3091 / 3494<br>3168 / 3246<br>6246 / 6272 |
+| `sapiens2-pose-0.4b` | 335x500 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 690 (COCO val2017 000000013291.jpg)<br>294 (COCO val2017 000000013291.jpg)<br>126 (COCO val2017 000000013291.jpg)<br>59.5 (COCO val2017 000000013291.jpg)<br>103 (COCO val2017 000000013291.jpg)<br>61.5 (synthetic) (network on person crops only) | 2014 / 2436<br>2754 / 2930<br>1095 / 1324<br>955 / 1100<br>1034 / 1082<br>2005 / 2052 |
+| `sapiens2-pose-1b` | 335x500 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1749 (COCO val2017 000000013291.jpg)<br>556 (COCO val2017 000000013291.jpg)<br>350 (COCO val2017 000000013291.jpg)<br>173 (COCO val2017 000000013291.jpg)<br>300 (COCO val2017 000000013291.jpg)<br>184 (synthetic) (network on person crops only) | 6337 / 6898<br>9093 / 9696<br>3230 / 3508<br>3091 / 3494<br>3168 / 3246<br>6246 / 6272 |
 
 <details><summary>Details</summary>
 

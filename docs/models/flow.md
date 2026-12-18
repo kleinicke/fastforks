@@ -230,9 +230,9 @@ Commercial use: yes.
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
 | `gmflow-scale1-things` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1245<br>750<br>442<br>160<br>375<br>191 | 8384 / 8458<br>8360 / 8468<br>1957 / 2566<br>545 / 738<br>2289 / 2480<br>3490 / 3490 |
-| `gmflow-scale1-things` | 1088x1920 | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>–<br>–<br>187 (fixed 1088x1920 source pair) | –<br>–<br>–<br>4333 / 4390 |
+| `gmflow-scale1-things` | synthetic (1088x1920) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>–<br>–<br>187 (fixed 1088x1920 source pair) | –<br>–<br>–<br>4333 / 4390 |
 | `gmflow-scale1-mixdata` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1246<br>750<br>442<br>160<br>373<br>190 | 8384 / 8538<br>8360 / 8448<br>1957 / 2566<br>545 / 618<br>2289 / 2500<br>3490 / 3490 |
-| `gmflow-scale1-mixdata` | 1088x1920 | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>–<br>–<br>187 (fixed 1088x1920 source pair) | –<br>–<br>–<br>4333 / 4390 |
+| `gmflow-scale1-mixdata` | synthetic (1088x1920) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>–<br>–<br>187 (fixed 1088x1920 source pair) | –<br>–<br>–<br>4333 / 4390 |
 | `gmflow-scale2-things` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2537<br>1599<br>887<br>390<br>765<br>425 | 8512 / 8742<br>8425 / 8552<br>2838 / 3652<br>1249 / 1426<br>10865 / 10904<br>7078 / 7078 |
 | `gmflow-scale2-things` | synthetic (384x1248) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>109<br>–<br>212 (standalone feature CNN, eager transformer and flow update) | –<br>501 / 1020<br>–<br>1616 / 2560 |
 | `gmflow-scale2-sintel` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2541<br>1607<br>888<br>390<br>765<br>426 | 8512 / 8742<br>8425 / 8552<br>2838 / 3652<br>1249 / 1426<br>10865 / 10904<br>7078 / 7078 |
@@ -529,7 +529,7 @@ Commercial use: yes.
 | `memfof-sintel` | synthetic (375x1242) | original<br>portable<br>kernels<br>portable + torch.compile | 894<br>322<br>195<br>258 | 1968 / 2176<br>1336 / 1762<br>655 / 844<br>2041 / 2226 |
 | `memfof-sintel` | synthetic (384x1248) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>330<br>–<br>1334 (ResNet encoders with eager correlation, flow update and upsampling) | –<br>1371 / 1816<br>–<br>4252 / 5692 |
 | `memfof-spring` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1035<br>365<br>216<br>310<br>161 | 2340 / 2676<br>1570 / 1956<br>755 / 960<br>2452 / 2666<br>2108 / 2162 |
-| `memfof-spring` | 1088x1920 | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>–<br>–<br>160 (fixed 1088x1920 source pair) | –<br>–<br>–<br>2070 / 2112 |
+| `memfof-spring` | synthetic (1088x1920) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>–<br>–<br>160 (fixed 1088x1920 source pair) | –<br>–<br>–<br>2070 / 2112 |
 
 <details><summary>Details</summary>
 
@@ -689,13 +689,13 @@ Commercial use: yes.
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
 | `raft-large` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 480<br>567<br>277<br>63.5<br>195<br>155 | 13489 / 13798<br>7164 / 10928<br>5721 / 5758<br>330 / 402<br>5886 / 5924<br>12672 / 12672 |
-| `raft-large` | synthetic (384x1248) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>46.3<br>–<br>58.9 (KITTI 2015) | –<br>423 / 506<br>–<br>873 / 918 |
+| `raft-large` | 384x1248 | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>46.3 (synthetic)<br>–<br>58.9 (KITTI 2015) | –<br>423 / 506<br>–<br>873 / 918 |
 | `raft-large-things` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 481<br>566<br>277<br>63.4<br>195<br>156 | 13489 / 13798<br>7164 / 10928<br>5721 / 5758<br>330 / 402<br>5886 / 5924<br>12672 / 12672 |
-| `raft-large-things` | synthetic (384x1248) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>46.2<br>–<br>59.0 (KITTI 2015) | –<br>423 / 506<br>–<br>873 / 918 |
+| `raft-large-things` | 384x1248 | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>46.2 (synthetic)<br>–<br>59.0 (KITTI 2015) | –<br>423 / 506<br>–<br>873 / 918 |
 | `raft-large-kitti` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 480<br>567<br>278<br>63.2<br>195<br>155 | 13489 / 13818<br>7164 / 10928<br>5721 / 5758<br>330 / 402<br>5886 / 5924<br>12672 / 12672 |
-| `raft-large-kitti` | synthetic (384x1248) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>46.2<br>–<br>19.8 (KITTI 2015) | –<br>423 / 506<br>–<br>845 / 856 |
+| `raft-large-kitti` | 384x1248 | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>46.2 (synthetic)<br>–<br>19.8 (KITTI 2015) | –<br>423 / 506<br>–<br>845 / 856 |
 | `raft-small` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 196<br>395<br>137<br>36.5<br>110<br>98.1 | 13441 / 13686<br>7032 / 10888<br>5601 / 5648<br>208 / 220<br>5704 / 5728<br>12416 / 12416 |
-| `raft-small` | synthetic (384x1248) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>24.4<br>–<br>20.7 (KITTI 2015) | –<br>385 / 434<br>–<br>803 / 820 |
+| `raft-small` | 384x1248 | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>24.4 (synthetic)<br>–<br>20.7 (KITTI 2015) | –<br>385 / 434<br>–<br>803 / 820 |
 
 <details><summary>Details</summary>
 
@@ -850,12 +850,12 @@ Commercial use: yes.
 | `sea-raft-m` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 504<br>367<br>247<br>67.3<br>191<br>132 | 8503 / 8580<br>7385 / 8570<br>5792 / 5876<br>336 / 358<br>5869 / 5920<br>11110 / 11130 |
 | `sea-raft-m-kitti` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 504<br>367<br>247<br>67.1<br>191<br>132 | 8503 / 8580<br>7385 / 8570<br>5792 / 5876<br>336 / 358<br>5869 / 5920<br>11110 / 11130 |
 | `sea-raft-m-spring` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 96.1<br>56.7<br>41.3<br>21.7<br>35.7<br>20.9 | 759 / 858<br>761 / 812<br>548 / 578<br>149 / 166<br>624 / 642<br>960 / 1008 |
-| `sea-raft-m-spring` | 544x960 | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>–<br>–<br>4.43 (fixed 544x960 source pair with the checkpoint's internal half resize) | –<br>–<br>–<br>291 / 318 |
+| `sea-raft-m-spring` | synthetic (544x960) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>–<br>–<br>4.43 (fixed 544x960 source pair with the checkpoint's internal half resize) | –<br>–<br>–<br>291 / 318 |
 | `sea-raft-m-things` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 504<br>367<br>247<br>67.2<br>192<br>132 | 8503 / 8580<br>7385 / 8570<br>5792 / 5876<br>336 / 358<br>5869 / 5920<br>11110 / 11130 |
 | `sea-raft-s` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 365<br>300<br>195<br>44.0<br>150<br>108 | 8462 / 8554<br>7323 / 8502<br>5772 / 5874<br>314 / 336<br>5828 / 5876<br>11043 / 11078 |
 | `sea-raft-s-kitti` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 365<br>299<br>195<br>43.9<br>150<br>108 | 8462 / 8554<br>7323 / 8502<br>5772 / 5874<br>314 / 336<br>5828 / 5876<br>11043 / 11078 |
 | `sea-raft-s-spring` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 67.1<br>42.4<br>29.3<br>14.5<br>25.1<br>15.0 | 718 / 814<br>699 / 764<br>527 / 556<br>128 / 144<br>582 / 596<br>909 / 954 |
-| `sea-raft-s-spring` | 544x960 | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>–<br>–<br>3.01 (fixed 544x960 source pair with the checkpoint's internal half resize) | –<br>–<br>–<br>215 / 278 |
+| `sea-raft-s-spring` | synthetic (544x960) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>–<br>–<br>3.01 (fixed 544x960 source pair with the checkpoint's internal half resize) | –<br>–<br>–<br>215 / 278 |
 
 <details><summary>Details</summary>
 

@@ -955,6 +955,21 @@ def _setup_seconds(row: dict | None) -> float | None:
     return export + build if export is not None and build is not None else None
 
 
+def _shared_scene(model_id: str, size: str, cells: list[dict | None]) -> str:
+    """Name the input once only if every timed backend used the same scene."""
+    compiled = [_compile_rows().get((model_id, mode, size)) for mode in _COMPILE_LABEL]
+    scenes = {_scene(r.get("scene", "")) for r in (*cells, *compiled) if r and r.get("ms") is not None}
+    return scenes.pop() if len(scenes) == 1 else ""
+
+
+def _scene_time(row: dict, shared_scene: str) -> str:
+    """Keep the numeric time first for the website importer."""
+    ms = _ms_str(row["ms"])
+    if not shared_scene and (scene := _scene(row.get("scene", ""))):
+        return f"{ms} ({scene})"
+    return ms
+
+
 def _compile_lines(model_id: str, size: str, scene: str) -> tuple[list[tuple[str, str, str]], list[str]]:
     """The compile / TensorRT cell lines (label, time, memory) of one variant and input, and their one-time setup."""
     lines, setup = [], []
@@ -967,9 +982,7 @@ def _compile_lines(model_id: str, size: str, scene: str) -> tuple[list[tuple[str
             continue
         precision = _ENGINE_PRECISION.get(r.get("engine_dtype", ""))
         name = f"TensorRT {precision}" if mode == "tensorrt" and precision else label
-        ms = _ms_str(r["ms"]) + _backend_part(r)
-        if scene == "synthetic" and (source := _scene(r.get("scene", ""))) and source != scene:
-            ms += f" ({source})"
+        ms = _scene_time(r, scene) + _backend_part(r)
         lines.append((name, ms, _trt_peak(r) if mode == "tensorrt" else _peak(r)))
         first = _setup_seconds(r)
         if first is not None:
@@ -1208,7 +1221,13 @@ def _scene(scene: str) -> str:
         return "Middlebury 2014 half"
     if scene.startswith("synthetic"):
         return "synthetic"
-    return scene.split(",", maxsplit=1)[0]
+    # A comma inside a photo caption precedes the size notes, e.g. "(woman_hands.jpg, two hands), scaled ...".
+    depth = 0
+    for i, char in enumerate(scene):
+        if char == "," and not depth:
+            return scene[:i]
+        depth += (char == "(") - (char == ")")
+    return scene
 
 
 def _pixels(size: str) -> int:
@@ -1350,14 +1369,14 @@ def _speed(
             oom = {m for m in _SPEED_MODES if (v.id, m, size) in _oom()}
             modes = [m for m in _SPEED_MODES if m in by or m in oom or m in ("upstream", "portable", "kernels")]
             cells = [by.get(m) for m in modes]
-            scene = _scene(next(iter(by.values())).get("scene", "")) if by else ""
+            scene = _shared_scene(v.id, size, cells)
             inp = f"{scene} ({size})" if scene else size
             extra, setup = _compile_lines(v.id, size, scene)
             names = "<br>".join([*(_label(m) for m in modes), *(e[0] for e in extra)])
             ms = "<br>".join(
                 [
                     *(
-                        _ms_str(r["ms"]) if r else "OOM" if m in oom else _NOK if m == "kernels" and nok else DASH
+                        _scene_time(r, scene) if r else "OOM" if m in oom else _NOK if m == "kernels" and nok else DASH
                         for m, r in zip(modes, cells, strict=True)
                     )
                 ]

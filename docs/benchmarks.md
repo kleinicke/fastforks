@@ -1450,7 +1450,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 |---|---|---|---|
 | mediapipe-face-landmarker | 7.86 | 3.04 | 35 / 98 |
 
-### Pose, hand photo (mediapipe-assets woman_hands.jpg, 1080x1920
+### Pose, hand photo (mediapipe-assets woman_hands.jpg, two hands), 1080x1920
 
 | model | time (ms): original | portable | peak memory (MiB, allocated / reserved): portable |
 |---|---|---|---|

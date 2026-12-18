@@ -89,8 +89,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `cellpose-sam` | Cellpose test images (2048x2048) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 9313<br>5948<br>2519<br>1454<br>2319<br>55.4 | 3072 / 5315<br>1577 / 2939<br>1424 / 1922<br>1418 / 1820<br>1443 / 1572<br>1372 / 1384 |
-| `cellpose-sam` | Cellpose test images (383x512) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 492<br>294<br>170<br>102<br>144<br>fails: unsupported: torch.export stops at a data-dependent tensor comparison (DataDependentOutputException: aten.equal.default) in the network graph | 2570 / 5315<br>1300 / 2683<br>801 / 922<br>735 / 792<br>803 / 832<br>– |
+| `cellpose-sam` | 2048x2048 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 9313 (Cellpose test images)<br>5948 (Cellpose test images)<br>2519 (synthetic)<br>1454 (synthetic)<br>2319 (synthetic)<br>55.4 (synthetic) | 3072 / 5315<br>1577 / 2939<br>1424 / 1922<br>1418 / 1820<br>1443 / 1572<br>1372 / 1384 |
+| `cellpose-sam` | 383x512 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 492 (Cellpose test images)<br>294 (Cellpose test images)<br>170 (synthetic)<br>102 (synthetic)<br>144 (synthetic)<br>fails: unsupported: torch.export stops at a data-dependent tensor comparison (DataDependentOutputException: aten.equal.default) in the network graph | 2570 / 5315<br>1300 / 2683<br>801 / 922<br>735 / 792<br>803 / 832<br>– |
 
 <details><summary>Details</summary>
 
@@ -482,11 +482,11 @@ Commercial use: yes.
 | `grounding-dino-tiny` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 199<br>95.1<br>72.1<br>111<br>116 (fixed 80-class text prompt) | 2541 / 2716<br>865 / 926<br>865 / 926<br>2550 / 2664<br>883 / 888 |
 | `grounding-dino-tiny` | synthetic (320x320) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>60.4<br>46.8<br>13.6 (network with fixed COCO prompts, standalone build) | –<br>739 / 786<br>739 / 786<br>387 / 406 |
 | `grounding-dino-base` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 230<br>118<br>94.3<br>131<br>159 (fixed 80-class text prompt) | 2895 / 3094<br>1009 / 1122<br>1009 / 1122<br>2669 / 2800<br>1153 / 1160 |
-| `grounding-dino-base` | 320x320 | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>–<br>–<br>17.6 (fixed 80-class text prompt) | –<br>–<br>–<br>609 / 628 |
+| `grounding-dino-base` | synthetic (320x320) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>–<br>–<br>17.6 (fixed 80-class text prompt) | –<br>–<br>–<br>609 / 628 |
 | `mm-grounding-dino-tiny` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 202<br>95.1<br>72.1<br>111<br>116 (fixed 80-class text prompt) | 2541 / 2716<br>866 / 928<br>866 / 928<br>2555 / 2666<br>883 / 890 |
 | `mm-grounding-dino-tiny` | synthetic (320x320) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>60.6<br>46.9<br>13.8 (network with fixed COCO prompts, standalone build) | –<br>741 / 788<br>741 / 788<br>387 / 408 |
 | `mm-grounding-dino-base` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 232<br>125<br>103<br>132<br>158 (fixed 80-class text prompt) | 2895 / 3094<br>1113 / 1564<br>1113 / 1564<br>2669 / 2800<br>1153 / 1160 |
-| `mm-grounding-dino-base` | 320x320 | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>–<br>–<br>17.7 (fixed 80-class text prompt) | –<br>–<br>–<br>641 / 662 |
+| `mm-grounding-dino-base` | synthetic (320x320) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>–<br>–<br>17.7 (fixed 80-class text prompt) | –<br>–<br>–<br>641 / 662 |
 | `mm-grounding-dino-large` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1226<br>851<br>452<br>343<br>359<br>378 | 8849 / 10696<br>9382 / 11462<br>2508 / 3624<br>2508 / 3624<br>3285 / 3488<br>2915 / 2964 |
 | `llmdet-tiny` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 274<br>200<br>103<br>80.5<br>80.1<br>82.4 | 2313 / 2744<br>2565 / 3086<br>994 / 1324<br>994 / 1324<br>1186 / 1226<br>1113 / 1166 |
 | `llmdet-base` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 342<br>228<br>126<br>103<br>98.7<br>95.0 | 2552 / 3166<br>2923 / 3504<br>1113 / 1564<br>1113 / 1564<br>1304 / 1344<br>1339 / 1372 |

@@ -68,6 +68,24 @@ def test_overview_prefers_default_portable_to_portable32():
     assert next(r["error"] for r in overview if r["id"] == "gmflow-scale1-things") == 1.0
 
 
+def test_mixed_scene_timings_keep_each_input_and_engine_scope(monkeypatch):
+    photo = {"scene": "Middlebury 2014 trainingH Motorcycle", "ms": 123.0}
+    synthetic = {"scene": "synthetic (fastforks bench)", "ms": 456.0}
+    engine = {**synthetic, "mode": "tensorrt", "engine_dtype": "float32", "backend_part": "encoder only"}
+    rows = {("demo", "tensorrt", "994x1482"): engine}
+    monkeypatch.setattr(gen_docs, "_compile_rows", lambda: rows)
+    for cells in ([photo], [photo, synthetic], [synthetic, photo]):
+        scene = gen_docs._shared_scene("demo", "994x1482", cells)
+        assert not scene
+        assert gen_docs._scene_time(photo, scene) == "123 (Middlebury 2014 half)"
+        lines, _ = gen_docs._compile_lines("demo", "994x1482", scene)
+        assert lines[0][1] == "456 (synthetic) (encoder only)"
+    scene = gen_docs._shared_scene("demo", "994x1482", [None, synthetic])
+    assert scene == "synthetic"
+    assert gen_docs._scene_time(synthetic, scene) == "456"
+    assert gen_docs._scene("hand photo (left, right), scaled to 1080p") == "hand photo (left, right)"
+
+
 def test_nnfoundation_engine_labels_preprocessing_scope():
     assert (
         gen_docs._engine_part("nnfoundation-cnn") == " (encoder on a normalized, padded volume only; memory estimated)"

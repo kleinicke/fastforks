@@ -175,7 +175,7 @@ Commercial use: **no** (code: CC-BY-NC-4.0 (noncommercial); weights: CC-BY-NC-4.
 |---|---|---|---|---|
 | `cotracker3-offline` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 244<br>159<br>132<br>135<br>163 (24 frames with 256 queries) | 2221 / 2480<br>756 / 1014<br>666 / 1124<br>755 / 902<br>871 / 874 |
 | `cotracker3-online` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 328<br>180<br>150<br>159<br>181 (24 frames with 256 queries) | 1659 / 1886<br>756 / 1018<br>666 / 968<br>701 / 846<br>877 / 880 |
-| `cotracker3-online` | Synthetic video (8x256x256) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>97.2<br>–<br>50.3 (fixed eight-frame graph with 16 queries) | –<br>936 / 1298<br>–<br>456 / 472 |
+| `cotracker3-online` | 8x256x256 | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>97.2 (Synthetic video)<br>–<br>50.3 (synthetic) (fixed eight-frame graph with 16 queries) | –<br>936 / 1298<br>–<br>456 / 472 |
 
 <details><summary>Details</summary>
 

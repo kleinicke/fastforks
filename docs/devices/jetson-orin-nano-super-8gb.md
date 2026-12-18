@@ -388,7 +388,7 @@ Note: the card has no kernels mode.
 |---|---|---|---|
 | [`sam-3d-body-dinov3-h`](../models/pose.md#sam3dbody) | OOM | 3202 | 2305 / 2652 |
 
-### Pose, hand photo (mediapipe-assets woman_hands.jpg, 640x960
+### Pose, hand photo (mediapipe-assets woman_hands.jpg, two hands), 640x960
 
 | model | time (ms): portable fp16 | peak memory (MiB, allocated / reserved, fastest dtype): portable |
 |---|---|---|
