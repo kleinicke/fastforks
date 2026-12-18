@@ -780,6 +780,29 @@ the `build`, `portable`, `time` and `davis` steps. The engine is specific to the
 checkpoint, fixed window and hardware. Keep the engine local and load only trusted
 plans. The public tracker still accepts query groups dynamically.
 
+## FILM frame interpolation
+
+On a Linux RTX 5060 Ti with Torch 2.14.1+cu130, commit `964d88603` uses RAFT's
+vectorized 2×2 average pooling for large channels-last feature maps. The decoder
+packs warped RGB, flow and padding into short bands before writing the 16 adjacent
+channels together. This avoids five passes over widely spaced addresses.
+Neither change requires a new binary.
+
+| Input | Kernels median (ms) | Peak allocated (MiB) | Peak reserved (MiB) |
+| --- | ---: | ---: | ---: |
+| 480 × 854 | 39.309 | 584 | 672 |
+| 1080 × 1920 | 181.309 | 1961 | 2612 |
+
+These are single-frame public calls with the synthetic benchmark pair. Run
+`python tools/speed_check.py run --only film --sides lib --modes kernels --no-profile --check --out kernels.jsonl`
+to repeat the three rounds of five timed calls at each size.
+
+In a separate comparison against `139f1c0f2`, alternating the two versions
+for 16 timed calls each, median 1080p latency fell from 196.39 to 182.16 ms.
+Peak allocation above the loaded models and prepared inputs was 1,821 MiB
+for both versions. The predicted frames matched exactly at five sizes and
+three interpolation times. These measurements cover the RTX 5060 Ti only.
+
 ## MemFOF at 1080 × 1920
 
 The KITTI and Sintel checkpoints double the height and width before computing flow. On an RTX 5060 Ti,

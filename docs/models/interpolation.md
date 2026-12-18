@@ -16,7 +16,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`ema-vfi-small`](#ema_vfi) | yes | 47.5, 2.6x | 1638, 0.69x |
 | [`ema-vfi-small-t`](#ema_vfi) | yes | 47.5, 2.4x | 1638, 0.69x |
 | [`ema-vfi-t`](#ema_vfi) | yes | 126, 2.3x | 2560, 0.6x |
-| [`film`](#film) | yes | 201, 2.3x | 3454, 0.97x |
+| [`film`](#film) | yes | 181, 2.6x | 2612, 0.73x |
 | [`gimm-vfi-r`](#gimm_vfi) | no | 850 | 4956 |
 | [`gimm-vfi-r-p`](#gimm_vfi) | no | 851 | 4956 |
 | [`rife-4.25`](#rife) | yes | 18.3, 1.3x | 686, 0.59x |
@@ -105,7 +105,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `film` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 464<br>412<br>201<br>332<br>189 | 2953 / 3556<br>2397 / 2702<br>1966 / 3454<br>2666 / 3192<br>2658 / 2658 |
+| `film` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 464<br>412<br>181<br>332<br>189 | 2953 / 3556<br>2397 / 2702<br>1961 / 2612<br>2666 / 3192<br>2658 / 2658 |
 
 <details><summary>Details</summary>
 

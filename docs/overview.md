@@ -799,7 +799,7 @@ AbsRel here measures relative depth after aligning scale and shift per image. Th
 | [`ema-vfi-small-t`](models/interpolation.md#ema-vfi) | yes | 113.9 (1080x1920) | 85.7 | 47.5 | 2.4x vs original (1080x1920) | 1010 |
 | [`ema-vfi`](models/interpolation.md#ema-vfi) | yes | 296.2 (1080x1920) | 224.6 | 125.4 | 2.4x vs original (1080x1920) | 1610 |
 | [`ema-vfi-t`](models/interpolation.md#ema-vfi) | yes | 286.9 (1080x1920) | 224.6 | 125.5 | 2.3x vs original (1080x1920) | 1610 |
-| [`film`](models/interpolation.md#film) | yes | 463.8 (1080x1920) | 411.6 | 200.5 | 2.3x vs original (1080x1920) | 1966 |
+| [`film`](models/interpolation.md#film) | yes | 463.8 (1080x1920) | 411.6 | 181.3 | 2.6x vs original (1080x1920) | 1961 |
 | [`gimm-vfi-r`](models/interpolation.md#gimm-vfi) | no | OOM (1080x1920) | 2509.3 | 849.5 | 3.0x vs portable | 3330 |
 | [`gimm-vfi-r-p`](models/interpolation.md#gimm-vfi) | no | OOM (1080x1920) | 2509.6 | 850.6 | 3.0x vs portable | 3330 |
 

@@ -1695,7 +1695,7 @@ Each depth model receives eight 512 x 640 RGB images and may resize them interna
 | ema-vfi-small | 121 | 85.8 | 47.5 | 2.6x | 1.8x | 2272 / 2384 | 1022 / 1904 | 1010 / 1638 |
 | ema-vfi-small-t | 114 | 85.7 | 47.5 | 2.4x | 1.8x | 2272 / 2384 | 1022 / 1904 | 1010 / 1638 |
 | ema-vfi-t | 287 | 225 | 126 | 2.3x | 1.8x | 3940 / 4290 | 1681 / 3300 | 1610 / 2560 |
-| film | 464 | 412 | 201 | 2.3x | 2.1x | 2953 / 3556 | 2397 / 2702 | 1966 / 3454 |
+| film | 464 | 412 | 181 | 2.6x | 2.3x | 2953 / 3556 | 2397 / 2702 | 1961 / 2612 |
 | gimm-vfi-r | OOM | 2509 | 850 | – | 3.0x | – | 5409 / 6224 | 3330 / 4956 |
 | gimm-vfi-r-p | OOM | 2510 | 851 | – | 3.0x | – | 5409 / 6224 | 3330 / 4956 |
 | rife-4.25 | 24.5 | 23.4 | 18.3 | 1.3x | 1.3x | 987 / 1154 | 610 / 654 | 581 / 686 |
@@ -3096,7 +3096,7 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | ema-vfi-small | 1080x1920 | 85.8 ms | 59.6 ms | 43.7 ms | 47.5 ms | 78.5 s | 67.6 s | 1022 / 1904 | 1809 / 1890 | 1010 / 1638 | 1018 / 1110 |
 | ema-vfi-small-t | 1080x1920 | 85.7 ms | 59.8 ms | 43.4 ms | 47.5 ms | 77.9 s | 68.8 s | 1022 / 1904 | 1809 / 1890 | 1010 / 1638 | 1018 / 1110 |
 | ema-vfi-t | 1080x1920 | 225 ms | 165 ms | 125 ms | 126 ms | 84.6 s | 91.5 s | 1681 / 3300 | 3325 / 3702 | 1610 / 2560 | 1719 / 1766 |
-| film | 1080x1920 | 412 ms | 332 ms | 189 ms | 201 ms | 41.1 s | 203 s | 2397 / 2702 | 2666 / 3192 | 1966 / 3454 | 2658 / 2658 |
+| film | 1080x1920 | 412 ms | 332 ms | 189 ms | 181 ms | 41.1 s | 203 s | 2397 / 2702 | 2666 / 3192 | 1961 / 2612 | 2658 / 2658 |
 | gimm-vfi-r | 1080x1920 | 2509 ms | 1498 ms | public API unavailable | 850 ms | 307 s | – | 5409 / 6224 | 12051 / 12880 | 3330 / 4956 | – |
 | gimm-vfi-r | 480x854 | 382 ms | – | fails: unsupported: the TensorRT 11 ONNX parser rejects the node_scatter_add operator (ScatterElements with reduction add) in the flow warping | 164 ms | – | – | 1330 / 2282 | – | 1253 / 1690 | – |
 | gimm-vfi-r-p | 1080x1920 | 2510 ms | 1498 ms | fails: unsupported: the exported graph has a scatter_add node (reduction) that the TensorRT 11 ONNX parser rejects (same limit as gimm-vfi-r) | 851 ms | 307 s | – | 5409 / 6224 | 12051 / 12880 | 3330 / 4956 | – |
