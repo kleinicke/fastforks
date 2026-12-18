@@ -45,6 +45,8 @@ if TYPE_CHECKING:
     from fastforks.matting._runner import Context
     from fastforks.shared.swin_v1.net.swin_v1 import BasicLayer
 
+    from .net.inspyrenet import InSPyReNet
+
 
 def _conv_relu(lib: sr_conv.SrConvs, m: Conv2d, x: torch.Tensor, out: torch.Tensor | None = None) -> torch.Tensor:
     """`relu(conv(x) + bias)` of a folded 3x3 `Conv2d` block in one `sr_conv` pass (fp16 NHWC in and out)."""
@@ -53,6 +55,18 @@ def _conv_relu(lib: sr_conv.SrConvs, m: Conv2d, x: torch.Tensor, out: torch.Tens
         k = m.conv.out_channels
         out = torch.empty((n, k, h, w), device=x.device, dtype=x.dtype, memory_format=torch.channels_last)
     return lib.conv(x, m.conv.weight, cast("torch.Tensor", m.conv.bias), out, scale=0.0)
+
+
+def _packed_query(m: SICA, sr: sr_conv.SrConvs, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """Project the input from the left side of the buffer that will also hold conv_out1."""
+    b, _, h, w = x.shape
+    packed = torch.empty(
+        (b, x.shape[1] + m.depth, h, w), device=x.device, dtype=x.dtype, memory_format=torch.channels_last
+    )
+    view = packed[:, : x.shape[1]].copy_(x)
+    query = _conv_relu(sr, cast("Conv2d", m.conv_query[0]), view)
+    query = _conv_relu(sr, cast("Conv2d", m.conv_query[1]), query)
+    return packed, query.permute(0, 2, 3, 1).reshape(b, h * w, m.depth)
 
 
 def _sica(
@@ -98,12 +112,7 @@ def _sica(
     del f, pr, prob
     sr = m.__dict__.get(SR_ATTR) if nhwc else None
     if sr is not None:  # x and conv_out1's output side by side in one NHWC buffer: conv_out2 reads it, no cat
-        packed = torch.empty(
-            (b, x.shape[1] + m.depth, h, w), device=x.device, dtype=x.dtype, memory_format=torch.channels_last
-        )
-        x = packed[:, : x.shape[1]].copy_(x)
-        query = _conv_relu(sr, m.conv_query[1], _conv_relu(sr, m.conv_query[0], x))
-        query = query.permute(0, 2, 3, 1).reshape(b, h * w, m.depth)
+        x, query = _packed_query(m, sr, x)
     elif nhwc:
         x = x.contiguous(memory_format=torch.channels_last)
         query = m.conv_query(x).permute(0, 2, 3, 1).reshape(b, h * w, m.depth)  # a view of the NHWC output
@@ -119,7 +128,7 @@ def _sica(
         context = torch.bmm(sim, value).permute(0, 2, 1).contiguous().view(b, -1, h, w)
     del sim, value
     if sr is not None:
-        return _sica_out(m, sr, packed, context)
+        return _sica_out(m, sr, x, context)
     x = torch.cat([x, m.conv_out1(context)], dim=1)
     del context
     x = m.conv_out3(m.conv_out2(x))
@@ -434,10 +443,11 @@ class Kernels(Portable):
             self.net.attention0.__dict__[UNUSED_X_ATTR] = True
         if sr_size and self.paa_nhwc:
             _paa_nhwc(self.net, ctx.device)
-            self.net.backbone._out_channels_last = True  # noqa: SLF001 - the context modules read the Swin outputs channels-last
+            net = cast("InSPyReNet", self.net)
+            net.backbone._out_channels_last = True  # noqa: SLF001 - the context modules read the Swin outputs channels-last
             # the channels-last resizes on `bilinear_cl` (same bits as F.interpolate)
             bilinear_cl.load(ctx.device)
-            self.net.res = _res_cl
+            net.res = _res_cl
         self.mean = torch.tensor(IMAGENET_MEAN, device=ctx.device)
         self.std = torch.tensor(IMAGENET_STD, device=ctx.device)
         policy = ctx.params.cuda_graph_policy
@@ -453,7 +463,7 @@ class Kernels(Portable):
         )
         self._prepared_geometry: tuple[object, int] | None = None
         self.graphs = SmallShapeGraphs(
-            super()._net, pixels=2**21, enabled=enabled, capture_warmup=self._needs_network_warmup
+            self._forward_crop, pixels=2**21, enabled=enabled, capture_warmup=self._needs_network_warmup
         )
 
     def _needs_network_warmup(self, image: torch.Tensor) -> bool:
