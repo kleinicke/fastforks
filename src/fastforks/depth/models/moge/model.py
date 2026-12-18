@@ -34,6 +34,7 @@ from fastforks._core.patch import base_type, override
 from fastforks._core.upload import to_device
 from fastforks.depth._runner import Forward, Runner
 from fastforks.kernels import sparse_conv
+from fastforks.shared.cuda_graphs import TunableImageStage
 from fastforks.shared.depth_anything_v2 import fold_layer_scale, sdpa_attention
 
 from .net import PATCH, ConvStack, MoGeNet, Resampler
@@ -283,7 +284,20 @@ def _upsample_rep_conv(self: Resampler, x: torch.Tensor) -> torch.Tensor:
     return F.conv2d(out, conv.weight, conv.bias, conv.stride, 0, conv.dilation, conv.groups)
 
 
-class Portable(Runner):
+_Trunk = tuple[torch.Tensor, torch.Tensor, torch.Tensor | None, torch.Tensor, torch.Tensor | None]
+
+
+class _Dense(TunableImageStage[_Trunk], Runner):
+    """Capture only the regular grid. Sparse voxels and the camera fit depend on each prediction."""
+
+    def _stage_pixels(self, image: torch.Tensor) -> int:
+        b, _, h, w = image.shape
+        rows, cols = grid(h, w, self.ctx.params.resolution_level)
+        # Bound both the resized network and its static RGB input (up to one 4K frame).
+        return max(b * rows * cols * PATCH**2, (b * h * w + 7) // 8)
+
+
+class Portable(_Dense):
     """The upstream modules with fused SDPA attention: float32, or fp16 autocast.
 
     In float16 the point / normal output convs, the metric-scale MLP and the post-processing stay in float32, and so
@@ -321,16 +335,15 @@ class Portable(Runner):
 
     def _forward(self, image: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor | None, torch.Tensor]:
         """Network outputs at its size (see `finish`) and the metric scale `[B]`."""
-        coords, mask, normal, scale, enc = self._trunk(image)
+        coords, mask, normal, scale, enc = self._net(image)
         net = self.net
         if net.refiner is not None:  # data-dependent sparse voxels: never part of an exported graph
+            assert enc is not None  # noqa: S101 - the trunk returns encoder features for every refiner
             rdt = next(net.refiner.parameters()).dtype
             coords = _refine_eager(net.refiner, coords, enc.float(), rdt)
         return coords, mask, normal, scale
 
-    def _trunk(
-        self, image: torch.Tensor
-    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor | None, torch.Tensor, torch.Tensor]:
+    def _forward_crop(self, image: torch.Tensor) -> _Trunk:
         """Encoder, neck and heads: coords, mask, normal, scale and the encoder features the refiner reads."""
         net, p = self.net, self.ctx.params
         b, _, h, w = image.shape
@@ -349,7 +362,7 @@ class Portable(Runner):
             normal = net.normal_head(levels, fp32_out=True)[-1].float() if p.normals else None
         with torch.autocast(image.device.type, enabled=False):
             scale = net.scale_head(cls.float())[:, 0].exp()
-        return coords, mask, normal, scale, enc
+        return coords, mask, normal, scale, enc if net.refiner is not None else None
 
     def _run(self, image: torch.Tensor, k: torch.Tensor | None) -> dict[str, torch.Tensor]:
         return finish(*self._forward(image), image.shape[-2:], k)
@@ -655,7 +668,7 @@ def uv_tables(
     return out
 
 
-class Kernels(Runner):
+class Kernels(_Dense):
     """`dpt_fused` kernels: fused-epilogue CUTLASS GEMMs / convs (fp16 accumulation), flash attention, NHWC fp16 neck.
 
     The input resize (bilinear, antialiased) and the metric-scale MLP run in PyTorch (fp32); the encoder's output
@@ -693,9 +706,18 @@ class Kernels(Runner):
     @torch.inference_mode()
     def __call__(self, image: torch.Tensor, intrinsics: torch.Tensor | None) -> dict[str, torch.Tensor]:
         """Depth, points, mask, intrinsics (and normals) of a batch."""
+        h, w = image.shape[-2:]
+        check_camera(intrinsics, h, w)
+        coords, mask, normal, scale, enc = self._net(image)
+        if self.refiner is not None:
+            assert enc is not None  # noqa: S101 - the trunk returns encoder features for every refiner
+            with torch.autocast("cuda", enabled=False):
+                coords = refine(self.refiner, coords, enc, torch.float16)
+        return finish(coords, mask, normal, scale, (h, w), intrinsics)
+
+    def _forward_crop(self, image: torch.Tensor) -> _Trunk:
         k, p = self.k, self.ctx.params
         b, _, h, w = image.shape
-        check_camera(intrinsics, h, w)
         rows, cols = grid(h, w, p.resolution_level)
         a = w / h
         size = (rows * PATCH, cols * PATCH)
@@ -715,11 +737,11 @@ class Kernels(Runner):
             normal = self.heads["normal_head"].head(levels).permute(0, 3, 1, 2) if p.normals else None
             del levels
             scale = self.scale_head(cls.float())[:, 0].exp()
+            enc = None
             if self.refiner is not None:
                 uv0 = view_plane_uv(cols, rows, a, image.device).permute(2, 0, 1)[None].expand(b, -1, -1, -1)
                 enc = torch.cat([f0.view(b, rows, cols, -1).permute(0, 3, 1, 2), uv0.half()], 1)
-                coords = refine(self.refiner, coords, enc, torch.float16)
-        return finish(coords, mask, normal, scale, (h, w), intrinsics)
+        return coords, mask, normal, scale, enc
 
 
 # ----------------------------------------------------------------------------------------------- kernels, MPS

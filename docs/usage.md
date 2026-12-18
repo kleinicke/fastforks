@@ -822,6 +822,11 @@ FlowSeek, MegaFlow, MemFOF and SEA-RAFT kernels retain at most one pair graph. T
 1,048,576 pixels of network input per batch, accounting for padding and resizing. The other kernels
 keep their family-specific limits. Adjacent-frame batches retain their separate feature reuse path.
 
+Depth Anything 3 and MoGe accept `model.tune_cuda_graphs_for(frame)` in both portable and
+kernels mode on Linux CUDA. Only the dense network can replay. MoGe still fits the camera and
+refines sparse geometry for each image. Depth Anything 3 runs eagerly with `stream=True`.
+A change in network input geometry releases the previous graph.
+
 For stereo, use `model.tune_cuda_graphs_for(left, right)` with a rectified tensor pair in the
 order used for prediction. C-FoundationStereo, FoundationStereo, DEFOM-Stereo, DLNR, MonSter,
 MonSter++ and RAFT-Stereo support this in both portable and kernels modes. MonSter and MonSter++

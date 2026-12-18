@@ -254,6 +254,8 @@ def free_captured(e: BaseException, *, collect: bool = True) -> None:
 
 def _copy(out: Any) -> Any:  # noqa: ANN401 - a tensor or a list / tuple / dict of them
     """Fresh copies of a graph's output, in the same structure."""
+    if out is None:
+        return None
     if isinstance(out, torch.Tensor):
         return out.clone()
     if isinstance(out, dict):
@@ -264,7 +266,8 @@ def _copy(out: Any) -> Any:  # noqa: ANN401 - a tensor or a list / tuple / dict 
 class GraphCache:
     """Replays `forward(*static inputs)` from a CUDA graph per key (see the module docstring).
 
-    `forward` returns a tensor or a list / tuple / dict of tensors; `run` returns the same structure of fresh copies.
+    `forward` returns a tensor or nested lists, tuples and dicts of optional tensors.
+    `run` returns the same structure with fresh copies.
     """
 
     def __init__(  # noqa: PLR0913 - cache sizing, reuse and capture policy
@@ -618,7 +621,7 @@ class SmallShapeGraphs(Generic[_Output]):
             self.cache.release()
 
 
-class TunableImageGraph(abc.ABC):
+class TunableImageStage(abc.ABC, Generic[_Output]):
     """A runner with one fixed-resolution image stage eligible for local Linux CUDA calibration.
 
     Implement `_forward_crop` and pass the transformed input to `_net`. Keep preprocessing, dynamic
@@ -626,23 +629,40 @@ class TunableImageGraph(abc.ABC):
     """
 
     tune_portable_graphs = True
-    _graphs: SmallShapeGraphs[torch.Tensor] | None = None
+    _graphs: SmallShapeGraphs[_Output] | None = None
 
     @abc.abstractmethod
-    def _forward_crop(self, image: torch.Tensor, /) -> torch.Tensor:
+    def _forward_crop(self, image: torch.Tensor, /) -> _Output:
         """Compute the fixed-resolution network output from the transformed image."""
 
-    def _net(self, x: torch.Tensor) -> torch.Tensor:
-        if sys.platform != "linux" or not x.is_cuda or torch.compiler.is_compiling() or not graph_replay_allowed():
+    def _stage_pixels(self, image: torch.Tensor, /) -> int:
+        return image.shape[0] * image.shape[-2] * image.shape[-1]
+
+    def _make_graphs(self) -> SmallShapeGraphs[_Output]:
+        return SmallShapeGraphs(
+            self._forward_crop, pixels=1024**2, one_shape=True, capture_warmup=False, size=self._stage_pixels
+        )
+
+    def _net(self, x: torch.Tensor) -> _Output:
+        if sys.platform != "linux" or torch.compiler.is_compiling() or not x.is_cuda:
             return self._forward_crop(x)
         if self._graphs is None:
-            self._graphs = SmallShapeGraphs(self._forward_crop, pixels=1024**2, graphs=1)
+            if not graph_replay_allowed():
+                return self._forward_crop(x)
+            self._graphs = self._make_graphs()
         return self._graphs(x)
 
     def release_graphs(self) -> None:
         """Release the network graph and its private device memory."""
         if self._graphs is not None:
             self._graphs.release()
+
+
+class TunableImageGraph(TunableImageStage["torch.Tensor"]):
+    """Keep the original warm-up and cache policy for fixed classifier and matting crops."""
+
+    def _make_graphs(self) -> SmallShapeGraphs[torch.Tensor]:
+        return SmallShapeGraphs(self._forward_crop, pixels=1024**2, graphs=1)
 
 
 class TunablePairStage(abc.ABC, Generic[_Output]):

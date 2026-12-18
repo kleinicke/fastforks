@@ -36,6 +36,7 @@ from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
 from fastforks.depth._runner import Forward, Runner, scale
 from fastforks.shared import mlx_wrap
+from fastforks.shared.cuda_graphs import TunableImageStage
 from fastforks.shared.cv2_resize import cv2_resize
 from fastforks.shared.depth_anything_v2.fused import Fusion, _conv, _linear_1x1, _resize
 from fastforks.shared.host_blocks import StreamedModuleList
@@ -326,7 +327,14 @@ def _half_branch(br: _Branch) -> None:
             getattr(s, name)[-1].float()
 
 
-class Portable(Runner):
+class _Dense(TunableImageStage[list[dict[str, torch.Tensor]]], Runner):
+    """Keep weight transfers and data-dependent camera and sky processing outside replay."""
+
+    def _branches_for(self, x: torch.Tensor) -> list[dict[str, torch.Tensor]]:
+        return self._forward_crop(x) if self.ctx.params.stream else self._net(x)
+
+
+class Portable(_Dense):
     """The upstream modules with fused SDPA attention: float32, or float16 (channels-last head; last convs float32)."""
 
     dtypes = ("float32", "float16")
@@ -390,9 +398,12 @@ class Portable(Runner):
                 res["fov"] = br.cam_dec(out[-1][1].float())[:, 0, 7:9]  # (fov_h, fov_w) of the pose encoding
         return res
 
+    def _forward_crop(self, x: torch.Tensor) -> list[dict[str, torch.Tensor]]:
+        return [self._branch(br, x) for br in self._branches()]
+
     def _run(self, image: torch.Tensor, k: torch.Tensor | None) -> dict[str, torch.Tensor]:
         x = _prepare(self.ctx, image)
-        outs = [self._branch(br, x) for br in self._branches()]
+        outs = self._branches_for(x)
         return _finish(self.arch, outs, k, image.shape[-2:], x.shape[-2:])
 
     def __call__(self, image: torch.Tensor, intrinsics: torch.Tensor | None) -> dict[str, torch.Tensor]:
@@ -691,7 +702,7 @@ class _FusedHead(Fusion):
         return _activate(self.dual, maps[0], None if self.dual else maps[1])
 
 
-class Kernels(Runner):
+class Kernels(_Dense):
     """`dpt_fused` kernels: fused-epilogue CUTLASS GEMMs / convs (fp16 accumulation), flash attention, NHWC fp16 head.
 
     The 1x1 output convs, activations and camera decoder run in fp32.
@@ -732,6 +743,10 @@ class Kernels(Runner):
     def __call__(self, image: torch.Tensor, intrinsics: torch.Tensor | None) -> dict[str, torch.Tensor]:
         """Depth (and mask / confidence / intrinsics) of a batch."""
         x = _prepare(self.ctx, image)
+        outs = self._branches_for(x)
+        return _finish(self.arch, outs, intrinsics, image.shape[-2:], x.shape[-2:])
+
+    def _forward_crop(self, x: torch.Tensor) -> list[dict[str, torch.Tensor]]:
         ph, pw = x.shape[-2] // PATCH, x.shape[-1] // PATCH
         outs = []
         for cam_dec, vit, head in self.parts:
@@ -741,7 +756,7 @@ class Kernels(Runner):
                 if cam_dec is not None and cam is not None:
                     res["fov"] = cam_dec(cam[:, None].float())[:, 0, 7:9]
             outs.append(res)
-        return _finish(self.arch, outs, intrinsics, image.shape[-2:], x.shape[-2:])
+        return outs
 
 
 # after the portable part: kernels-only dependencies

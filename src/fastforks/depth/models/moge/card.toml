@@ -3,7 +3,7 @@ name = "MoGe"
 summary = "MoGe-2 / MoGe-3 (Wang et al., Microsoft): monocular metric geometry; a DINOv2 ViT with conv heads predicts an affine point map, a validity mask, normals and a metric scale, and the focal length and shift are recovered from the points (MoGe-3 adds a sparse 3-D refiner)."
 tier = "stable"
 outputs = ["depth", "points", "intrinsics", "mask", "normals"]  # intrinsics: the camera of the points (given ones: only fx is used; fy != fx or an off-centre principal point raise); normals: option `normals`
-uses = ["depth_anything_v2", "mlx_bilinear", "mlx_resize", "mlx_vit"]  # fastforks.shared modules this family imports
+uses = ["cuda_graphs", "depth_anything_v2", "mlx_bilinear", "mlx_resize", "mlx_vit"]  # fastforks.shared modules this family imports
 limitations = [
   "The MoGe-3 standalone FP32 TensorRT benchmark uses DINOv2 and its projections only. PyTorch runs the decoder and sparse refinement. On iBims-1, 99 of 29 million valid pixels changed by over 10 cm versus portable FP32, up to 1.21 m. The largest change at output resolution was 1.51 m.",
   "MoGe-3 compiles the dense network and leaves sparse voxel refinement eager. Its 100-image iBims-1 comparison used the default CUDA float16 mode.",
