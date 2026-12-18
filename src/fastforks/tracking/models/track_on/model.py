@@ -36,6 +36,7 @@ if TYPE_CHECKING:
     from fastforks.tracking._runner import Context
 
 
+_COMPACT_PROFILE = ((12, 0), 20, 72)  # measured CUDA capability, support grid and memory length
 FRAME_CHUNK = 8  # fixed: memory chunking of the feature pass, not an architecture value
 MPS_FRAME_CHUNK = 4  # fixed: on MPS, 22 % less peak memory for about 1 % more time
 VIS_SHIFT = math.log(0.8 / 0.2)  # fixed: maps upstream's 0.8 visibility threshold to 0.5
@@ -82,6 +83,7 @@ def track(  # noqa: PLR0913, PLR0917 - the runner call's arguments plus params a
     amp: torch.dtype | None,
     *,
     features: Callable[[torch.Tensor], Iterable[Frame]],
+    compact_history: bool = False,
     step: Callable[[torch.Tensor, torch.Tensor, torch.Tensor, Frame], tuple[torch.Tensor, ...]] | None = None,
 ) -> dict[str, torch.Tensor]:
     """`{"tracks": [T, Q, 2], "visibility": [T, Q]}` of frames `frames(t)` `[1, 3, H, W]` in `[0, 1]`."""
@@ -102,8 +104,10 @@ def track(  # noqa: PLR0913, PLR0917 - the runner call's arguments plus params a
     tracks = queries.new_zeros(n, total, 2)
     logits = queries.new_full((n, total), -math.inf)
     q_init = queries.new_zeros(total, D)
-    memory = queries.new_zeros(total, params.memory, D)
-    mask = torch.ones(total, params.memory, dtype=torch.bool, device=dev)
+    # No point can have a history before the first prompt. While the window fills, append in place.
+    slots = min(params.memory, n - 1) if compact_history else params.memory
+    memory = queries.new_zeros(total, slots, D)
+    mask = torch.ones(total, slots, dtype=torch.bool, device=dev)
     region = torch.autocast(dev.type, amp) if amp is not None else contextlib.nullcontext()
     active = 0
     step = step or net.step
@@ -118,10 +122,15 @@ def track(  # noqa: PLR0913, PLR0917 - the runner call's arguments plus params a
                 if new > active:
                     q_init[active:new] = net.sample(frame, xy_sorted[active:new]).float()
                     active = new
-                p, v, q = step(q_init[:active], mask[:active], memory[:active], frame)
+                used = min(t - qt_sorted[0], slots) if compact_history else slots
+                p, v, q = step(q_init[:active], mask[:active, :used], memory[:active, :used], frame)
                 tracks[t, :active], logits[t, :active] = p.float() * scale, v.float()
-                memory[:active] = torch.cat([memory[:active, 1:], q.float()[:, None]], 1)
-                mask[:active] = torch.cat([mask[:active, 1:], mask.new_zeros(active, 1)], 1)
+                if used < slots:
+                    memory[:active, used] = q.float()
+                    mask[:active, used] = False
+                elif t + 1 < n:
+                    memory[:active] = torch.cat([memory[:active, 1:], q.float()[:, None]], 1)
+                    mask[:active] = torch.cat([mask[:active, 1:], mask.new_zeros(active, 1)], 1)
                 del frame
             # Release the current features before the next encoder call allocates its workspace.
             del feats
@@ -140,6 +149,7 @@ class Portable(Runner):
     dtypes = ("float32", "float16")
     Params = Params
     compiled_methods = ("_features",)
+    _compact_history = False
 
     def __init__(self, ctx: Context) -> None:
         """Build the network."""
@@ -181,6 +191,7 @@ class Portable(Runner):
             self.amp,
             features=self._features,
             step=self._frame_step,
+            compact_history=self._compact_history and torch.backends.cuda.matmul.allow_fp16_accumulation,
         )
 
     def module(self) -> torch.nn.Module:
@@ -208,12 +219,24 @@ class Kernels(Portable):
         from .kernels import install  # noqa: PLC0415 - loads the fastbb / dpt_fused kernels (kernels mode only)
 
         install(self.net)
+        # Smaller projection batches and FP32 accumulation can change cuBLAS rounding.
+        profile = (torch.cuda.get_device_capability(ctx.device), ctx.params.support_grid, ctx.params.memory)
+        self._compact_history = profile == _COMPACT_PROFILE
         # the rest of the network kept fp32 weights (requires_grad=False: no autocast weight cache), cast to fp16 by
         # every conv / Linear of every frame; stored in fp16 the outputs are bit-identical (480 x 854: 1128 -> 1101 ms)
         half_weights(self.net, channels_last=False)
 
     def _features(self, video: torch.Tensor) -> Iterable[Frame]:
         return self.net.iter_features(video)
+
+    def _frame_step(
+        self, q_init: torch.Tensor, mask: torch.Tensor, memory: torch.Tensor, frame: Frame
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        if memory.shape[1] == self.ctx.params.memory:
+            return self.net.step(q_init, mask, memory, frame)
+        from .kernels import compact_step  # noqa: PLC0415 - only the CUDA runner needs the kernel module
+
+        return compact_step(self.net, q_init, mask, memory, frame)
 
     def __call__(
         self, frames: Callable[[int], torch.Tensor], n: int, size: tuple[int, int], queries: torch.Tensor

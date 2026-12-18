@@ -177,6 +177,58 @@ def _msda_sample(value: torch.Tensor, shapes: Shapes, loc: torch.Tensor, weights
     return cast("torch.Tensor", out).view(b, h * dh, q).transpose(1, 2)
 
 
+def _memory_block(
+    block: MHABlock, x: torch.Tensor, values: torch.Tensor, valid: torch.Tensor, *, newest: bool
+) -> torch.Tensor:
+    """Project only live slots. Keep key positions fixed in SDPA to preserve its reduction order."""
+    mha = block.mha
+    w, b = mha.in_proj_weight, mha.in_proj_bias
+    if newest:
+        residual = x[:, -1:]
+        query = F.linear(residual, w[:D], b[:D])
+        key = F.linear(x, w[D : 2 * D], b[D : 2 * D])
+    else:
+        residual = x
+        query, key = F.linear(x, w[: 2 * D], b[: 2 * D]).chunk(2, -1)
+    value = F.linear(values, w[2 * D :], b[2 * D :])
+    padding = (0, 0, valid.shape[-1] - x.shape[1], 0)
+    q, k, v = (
+        t.unflatten(-1, (mha.heads, -1)).transpose(1, 2) for t in (query, F.pad(key, padding), F.pad(value, padding))
+    )
+    out = F.scaled_dot_product_attention(q, k, v, attn_mask=valid)
+    update = mha.out_proj(out.transpose(1, 2).flatten(2))
+    return _mlp(block, block.norm1(residual + update))
+
+
+def compact_step(
+    net: TrackOn2, q_init: torch.Tensor, mask: torch.Tensor, memory: torch.Tensor, frame: Frame
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """TrackOn2.step while the history fills. Late queries keep their individual missing-slot masks."""
+    live = memory.shape[1]
+    pad = net.t_embedding.shape[1] - live - 1
+    valid = F.pad(~mask, (pad, 1), value=False)
+    valid[:, -1] = True
+    q = q_init[None]
+    history = memory
+    for fa, qa, ma in zip(net.feature_attention, net.query_attention, net.memory_attention, strict=True):
+        q = fa(q, frame.fused, frame.fused)
+        q = qa(q, q, q)
+        values = torch.cat((history[:, :live], q.transpose(0, 1).to(history.dtype)), 1)
+        history = _memory_block(
+            cast("MHABlock", ma),
+            values + net.t_embedding[:, pad:],
+            values,
+            valid[:, None, None],
+            newest=ma is net.memory_attention[-1],
+        )
+        q = history[:, -1][None]
+    q = net.projection1(q[0])
+    q = net.projection2(net.rerank(q, frame, net.correlation(q, frame)))
+    patch = net.coords(net.correlation(q, frame).argmax(-1))
+    offset, vis = net.head(q, frame, patch)
+    return patch + offset, vis, q
+
+
 def _newest_row_forward(
     self: MHABlock, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, mask: torch.Tensor | None = None
 ) -> torch.Tensor:
