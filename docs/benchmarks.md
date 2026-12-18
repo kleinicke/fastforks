@@ -984,7 +984,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | moge-2-vitl-normal | 518x770 | 500 | 169 | 136 | 70.4 | 2.4x | 1.9x | 2326 / 2418 | 1121 / 1476 | 1187 / 1316 |
 | moge-2-vits-normal | 994x1482 | – | – | 56.3 | 26.9 | – | 2.1x | – | 536 / 814 | 713 / 860 |
 | moge-3-vitl | 994x1482 | – | – | 326 | 139 | – | 2.3x | – | 1364 / 1738 | 1425 / 1548 |
-| omni-dc | 994x1482 | – | 875 | 396 | 320 | 2.7x | 1.2x | 5966 / 6732 | 2680 / 4998 | 2650 / 4138 |
+| omni-dc | 994x1482 | – | 875 | 396 | 246 | 3.6x | 1.6x | 5966 / 6732 | 2680 / 4998 | 2607 / 4052 |
 | pointdit-b-512 | 994x1482 | – | – | 31.1 | 18.4 | – | 1.7x | – | 446 / 504 | 446 / 520 |
 | pointdit-l-512 | 994x1482 | – | – | 94.6 | 56.3 | – | 1.7x | – | 1297 / 1430 | 1318 / 1608 |
 | prompt-depth-anything-l | 994x1482 | 572 | 381 | 112 | 61.6 | – | – | 2544 / 3268 | 1091 / 1390 | 1084 / 1336 |
@@ -2530,7 +2530,7 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | moge-2-vits-normal | 994x1482 | 56.3 ms | 43.9 ms | 24.5 ms | 26.9 ms | 124 s | 131 s | 536 / 814 | 836 / 992 | 713 / 860 | 768 / 852 |
 | moge-3-vitl | 994x1482 | 326 ms | 311 ms | public API unavailable | 139 ms | 136 s | – | 1364 / 1738 | 1500 / 1724 | 1425 / 1548 | – |
 | moge-3-vitl | 480x640 | 356 ms | – | fails: unsupported: torch.export stops at a data-dependent grid size in the sparse level selection (moge/sparse.py:142, GuardOnDataDependentSymNode) | – | – | – | 1376 / 1734 | – | – | – |
-| omni-dc | 994x1482 | 396 ms | 411 ms | public API unavailable | 320 ms | 137 s | – | 2680 / 4998 | 4201 / 5932 | 2650 / 4138 | – |
+| omni-dc | 994x1482 | 396 ms | 411 ms | public API unavailable | 246 ms | 137 s | – | 2680 / 4998 | 4201 / 5932 | 2607 / 4052 | – |
 | omni-dc | 480x640 | 134 ms | – | fails: unsupported: torch.export stops at the data-dependent convergence test of the iterative solver (omni_dc/net.py:626, if bool(st.done), GuardOnDataDependentSymNode) | – | – | – | 1346 / 1940 | – | – | – |
 | pointdit-b-512 | 994x1482 | 31.1 ms | 23.7 ms | 15.5 ms | 18.4 ms | 33.6 s | 86.5 s | 446 / 504 | 465 / 524 | 446 / 520 | 795 / 898 |
 | pointdit-l-512 | 994x1482 | 94.6 ms | 76.0 ms | 49.1 ms | 56.3 ms | 57.3 s | 150 s | 1297 / 1430 | 1316 / 1430 | 1318 / 1608 | 2474 / 2626 |

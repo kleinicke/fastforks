@@ -47,7 +47,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`moge-2-vitl-normal`](#moge) | no | 0.0357 | 70.8, 2.4x | 1456, 0.6x |
 | [`moge-2-vits-normal`](#moge) | no | 0.0484 | 26.9 | 860 |
 | [`moge-3-vitl`](#moge) | no | 0.0356 | 139 | 1548 |
-| [`omni-dc`](#omni_dc) | no | – | 320, 2.7x | 4138, 0.61x |
+| [`omni-dc`](#omni_dc) | no | – | 246, 3.6x | 4052, 0.6x |
 | [`pointdit-b-512`](#pointdit) | yes | 0.0453 | 18.4 | 520 |
 | [`pointdit-l-512`](#pointdit) | yes | 0.0410 | 56.3 | 1608 |
 | [`prompt-depth-anything-l`](#prompt_depth_anything) | no | – | 61.6 | 1336 |
@@ -991,7 +991,7 @@ Commercial use: **no** (weights: CC-BY-NC-SA-4.0).
 - Options: `resolution_level` = 9 (0 to 9), `normals` = False
 - Kernel libraries: `fastbb`, `dpt_fused`, `sparse_conv`, `pad_conv`
 - Variants: `moge-2-vits-normal`, `moge-2-vitb-normal`, `moge-2-vitl-normal`, `moge-3-vitl`
-- Public ONNX / TensorRT export is unavailable for `moge-3-vitl` (torch.export fails (TorchExportError, step 1/3 of the ONNX export)).
+- Public ONNX / TensorRT export is unavailable for `moge-3-vitl` (Sparse refinement builds voxel groups and neighbor lists from predicted depth. The encoder-only benchmark keeps refinement in PyTorch).
 - Outputs: depth, points, intrinsics, mask, normals; kind: `metric`
 - Input size:
   - `moge-2-vits-normal`, `moge-2-vitl-normal`, `moge-3-vitl`: any H x W >= 8, resized or padded inside the model (ViT patch 14)
@@ -1068,7 +1068,7 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `omni-dc` | synthetic (994x1482) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 875<br>396<br>320<br>411<br>public API unavailable | 5966 / 6732<br>2680 / 4998<br>2650 / 4138<br>4201 / 5932<br>– |
+| `omni-dc` | synthetic (994x1482) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 875<br>396<br>246<br>411<br>public API unavailable | 5966 / 6732<br>2680 / 4998<br>2607 / 4052<br>4201 / 5932<br>– |
 
 <details><summary>Details</summary>
 
@@ -1080,7 +1080,7 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 - Options: `cuda_graphs` = True (speed only)
 - Kernel libraries: `fastbb`, `dpt_fused`, `omni_cg`
 - Variants: `omni-dc`
-- Public ONNX / TensorRT export is unavailable for `omni-dc` (torch.export fails (TorchExportError, step 1/3 of the ONNX export)).
+- Public ONNX / TensorRT export is unavailable for `omni-dc` (The conjugate-gradient solve stops on an input-dependent convergence test. The monocular benchmark keeps prompt fusion and the solver in PyTorch).
 - Outputs: depth; kind: `metric`
 - Input size: any H x W >= 1, resized or padded inside the model (ViT patch 16)
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `omni-dc` 1024x2048 (6.4 GiB peak allocated, 9.2 reserved)
@@ -1099,7 +1099,7 @@ Aligned depth scores fit scale and shift by least squares, in disparity space fo
 | `omni-dc` | NYUv2 test (164 images at 480 x 640), metric AbsRel / delta1 |  |  | 0.0236 / 0.9964 |  | 0.0236 / 0.9964 |  |
 | `omni-dc` | iBims-1 (100 images) with a 192x256 depth prompt, AbsRel / delta1 (metric) | 0.0253 / 0.9910 | 0.0254 / 0.9910 | 0.0254 / 0.9910 | 0.0254 / 0.9910 |  |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 68b2f345, 2026-11-16; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 7efc02b9 / cb0976da7, 2026-11-18; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 68b2f345, 2026-11-16; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 7efc02b9, 2026-11-18.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 68b2f345, 2026-11-16; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 7efc02b9 / cb0976da7, 2026-11-18; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 68b2f345 / c02da01bb, 2026-11-16 to 2026-12-18; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 7efc02b9, 2026-11-18.
 
 ### Parity
 

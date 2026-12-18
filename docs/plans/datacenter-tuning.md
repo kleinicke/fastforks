@@ -628,3 +628,23 @@ aggregation remains active. Across the 200 resized KITTI pairs, mean endpoint er
 0.00032 px for the KITTI checkpoint and 0.00264 px for Sintel. The largest single-pair change was
 0.127 px on pair 63 for Sintel. To repeat the accuracy run, use `tools/eval_flow.py` with
 `--refs memfof-kitti,memfof-sintel --modes kernels --resize 1080x1920` on both revisions.
+
+## Omni-DC at 994 × 1482
+
+On the RTX 5060 Ti, kernels latency fell from 319.16 ms (`f85ecf030`) to 245.86 ms (`c02da01bb`).
+Peak allocated memory fell from 2,650 to 2,607 MiB and reserved memory from 4,066 to 4,052 MiB.
+These measurements include the depth prompt, iterative solver and propagation.
+
+PVT residual values reached 29 million in the test input, beyond the range of FP16. Keep that
+stream in FP32 and convert only the attention and MLP branches after LayerNorm. In the first
+two ResNet stages, cuDNN accumulates the fused convolution, bias, skip addition and ReLU in FP32.
+The FP16-accumulating alternative took 232 ms in a trial, but its maximum depth change on iBims-1
+was 37 cm, compared with 5 cm for the selected path. Recheck this tradeoff on full-rate devices.
+
+The 164 NYUv2 and 100 iBims-1 images retained the same rounded AbsRel and delta1 scores.
+To repeat the measurements on both revisions, run
+
+```sh
+python tools/speed_check.py run --only omni-dc --sides lib --modes kernels --no-profile --check --out kernels.jsonl
+python tools/eval_prompt_depth.py --ref omni-dc --tiers kernels --out depth.jsonl
+```
