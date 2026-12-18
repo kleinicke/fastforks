@@ -358,6 +358,56 @@
     ]
    }
   },
+  "bioclip-2-text@1": {
+   "auto": [
+    "portable",
+    "float16"
+   ],
+   "dtypes": {
+    "float16": "portable",
+    "float32": "portable"
+   },
+   "mlx_default": [
+    "portable",
+    "float16"
+   ],
+   "mlx": {
+    "float16": "portable",
+    "float32": "portable"
+   },
+   "mps_dtype": "float16",
+   "passed": {
+    "portable": [
+     "float16",
+     "float32"
+    ]
+   }
+  },
+  "bioclip-text@1": {
+   "auto": [
+    "portable",
+    "float16"
+   ],
+   "dtypes": {
+    "float16": "portable",
+    "float32": "portable"
+   },
+   "mlx_default": [
+    "portable",
+    "float16"
+   ],
+   "mlx": {
+    "float16": "portable",
+    "float32": "portable"
+   },
+   "mps_dtype": "float16",
+   "passed": {
+    "portable": [
+     "float16",
+     "float32"
+    ]
+   }
+  },
   "birefnet-lite@1": {
    "auto": [
     "portable",
@@ -2252,6 +2302,49 @@
    }
   },
   "dedode-v2-g@1": {
+   "auto": [
+    "portable",
+    "float16"
+   ],
+   "mlx_default": [
+    "portable",
+    "float16"
+   ],
+   "mlx": {
+    "float16": "portable",
+    "float32": "portable"
+   },
+   "passed": {
+    "portable": [
+     "float16",
+     "float32"
+    ]
+   }
+  },
+  "deepforest-bird@1": {
+   "auto": [
+    "portable",
+    "float16"
+   ],
+   "dtypes": {
+    "float32": "portable"
+   },
+   "mlx_default": [
+    "portable",
+    "float16"
+   ],
+   "mlx": {
+    "float16": "portable",
+    "float32": "portable"
+   },
+   "passed": {
+    "portable": [
+     "float16",
+     "float32"
+    ]
+   }
+  },
+  "deepforest-tree@1": {
    "auto": [
     "portable",
     "float16"
@@ -4875,6 +4968,9 @@
      "float32"
     ]
    }
+  },
+  "florence-2-base@1": {
+   "mps_dtype": "float16"
   },
   "flowformer-small-chairs@1": {
    "auto": [
@@ -11988,6 +12084,31 @@
     ]
    }
   },
+  "sam3.1@1": {
+   "auto": [
+    "portable",
+    "float16"
+   ],
+   "dtypes": {
+    "float16": "portable",
+    "float32": "portable"
+   },
+   "mlx_default": [
+    "portable",
+    "float16"
+   ],
+   "mlx": {
+    "float16": "portable",
+    "float32": "portable"
+   },
+   "mps_dtype": "float16",
+   "passed": {
+    "portable": [
+     "float16",
+     "float32"
+    ]
+   }
+  },
   "sam3@1": {
    "auto": [
     "portable",
@@ -13599,6 +13720,81 @@
     "float16": "portable",
     "float32": "portable"
    },
+   "passed": {
+    "portable": [
+     "float16",
+     "float32"
+    ]
+   }
+  },
+  "tatr-detection@1": {
+   "auto": [
+    "portable",
+    "float16"
+   ],
+   "dtypes": {
+    "float16": "portable",
+    "float32": "portable"
+   },
+   "mlx_default": [
+    "portable",
+    "float16"
+   ],
+   "mlx": {
+    "float16": "portable",
+    "float32": "portable"
+   },
+   "mps_dtype": "float16",
+   "passed": {
+    "portable": [
+     "float16",
+     "float32"
+    ]
+   }
+  },
+  "tatr-structure-v1.1@1": {
+   "auto": [
+    "portable",
+    "float16"
+   ],
+   "dtypes": {
+    "float16": "portable",
+    "float32": "portable"
+   },
+   "mlx_default": [
+    "portable",
+    "float16"
+   ],
+   "mlx": {
+    "float16": "portable",
+    "float32": "portable"
+   },
+   "mps_dtype": "float16",
+   "passed": {
+    "portable": [
+     "float16",
+     "float32"
+    ]
+   }
+  },
+  "tatr-structure@1": {
+   "auto": [
+    "portable",
+    "float16"
+   ],
+   "dtypes": {
+    "float16": "portable",
+    "float32": "portable"
+   },
+   "mlx_default": [
+    "portable",
+    "float16"
+   ],
+   "mlx": {
+    "float16": "portable",
+    "float32": "portable"
+   },
+   "mps_dtype": "float16",
    "passed": {
     "portable": [
      "float16",
