@@ -39,8 +39,8 @@ there on MPS). The spring variants are faster by design: they halve the input fi
 | hardware | 16-core GPU |
 | software | macOS 27, torch 2.14 |
 | torch (rows) | 2.14.1 |
-| measured | 2026-11-06 to 2026-12-17 |
-| rows | 2419 in `docs/data/speed/apple-m1-pro-16gb.jsonl` |
+| measured | 2026-11-06 to 2026-12-18 |
+| rows | 2421 in `docs/data/speed/apple-m1-pro-16gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -820,6 +820,12 @@ Note: no Metal kernels for this family (card mps_kernels).
 | [`patchmatchnet`](../models/multiview.md#patchmatchnet) | 875 | 1008 | 1019 | unsupported | 3724 | 3614 |
 
 Note: no Metal kernels for this family (card mps_kernels).
+
+### Multiview, synthetic, 8x512x640
+
+| model | time (ms): portable fp32 | portable fp16 | peak memory (MiB, process footprint, fastest dtype): portable |
+|---|---|---|---|
+| [`pi3x`](../models/multiview.md#pi3x) | 59777 | 19972 | 11781 |
 
 ## Flow
 

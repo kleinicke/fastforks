@@ -44,8 +44,8 @@ These terms apply to every device:
 
 ## Other devices
 
-- [Apple M1 Pro 16 GB](devices/apple-m1-pro-16gb.md) (mps): 627 models, 2419 rows, measured 2026-11-06 to 2026-12-17.
-- [Apple M1 Pro 16 GB (MLX, fp16)](devices/apple-m1-pro-mlx-16gb.md) (mlx): 627 models, 1931 rows, measured 2026-11-19 to 2026-12-17.
+- [Apple M1 Pro 16 GB](devices/apple-m1-pro-16gb.md) (mps): 628 models, 2421 rows, measured 2026-11-06 to 2026-12-18.
+- [Apple M1 Pro 16 GB (MLX, fp16)](devices/apple-m1-pro-mlx-16gb.md) (mlx): 628 models, 1933 rows, measured 2026-11-19 to 2026-12-18.
 - [NVIDIA L4](devices/l4-22gb.md) (cuda): 577 models, 1154 rows, measured 2026-11-07 to 2026-11-29.
 - [NVIDIA L40S](devices/l40s-44gb.md) (cuda): 577 models, 1154 rows, measured 2026-11-07 to 2026-11-30.
 - [NVIDIA A10](devices/a10-22gb.md) (cuda): 577 models, 1154 rows, measured 2026-11-07 to 2026-11-30.
@@ -581,6 +581,12 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 |---|---|---|---|---|---|---|
 | [`anycalib-pinhole`](models/calibration.md#anycalib) | 266 ms · portable fp32 | 212 ms · portable fp16 | 47.7 ms · portable fp16 | 33.5 ms · portable fp16 | 27.2 ms · portable fp16 | 128 ms · kernels fp16 |
 | [`geocalib-pinhole`](models/calibration.md#geocalib) | 427 ms · portable fp16 | 212 ms · portable fp16 | 76.6 ms · portable fp16 | 56.0 ms · portable fp16 | 35.0 ms · kernels fp16 | 213 ms · kernels fp16 |
+
+#### Multiview, 8x512x640
+
+| model | Apple M1 Pro 16 GB | Apple M1 Pro 16 GB (MLX, fp16) |
+|---|---|---|
+| [`pi3x`](models/multiview.md#pi3x) | 19972 ms · portable fp16 | 9560 ms · portable fp16 |
 
 #### Flow, 1080x1920
 

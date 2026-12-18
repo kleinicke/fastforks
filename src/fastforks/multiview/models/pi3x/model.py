@@ -1,7 +1,5 @@
 """Portable Pi3X runner with optional geometric conditioning."""
 
-from dataclasses import dataclass
-
 import torch
 import torch.nn.functional as F
 
@@ -14,14 +12,7 @@ from fastforks.shared.pi3.resize import PATCH, network_size
 from fastforks.shared.rope2d import eager_rotation, rotate_halves_
 
 from .net.pi3x import Pi3X
-
-
-@dataclass(frozen=True)
-class Params:
-    """Network pixel budget and dense head batch size."""
-
-    pixel_limit: int
-    head_chunk_size: int
+from .params import Params
 
 
 def _grid_rotation(layer: RotaryPositionEmbedding2D, tokens: torch.Tensor, positions: torch.Tensor) -> torch.Tensor:
@@ -110,8 +101,9 @@ class Portable(Runner):
             poses[:, :3, 3] -= cam_to_world[0, :3, 3]
             poses = poses.float()[None]
         device = images.device
-        enabled = device.type == "cuda" and self.ctx.dtype == "bfloat16"
-        with torch.autocast(device.type, dtype=torch.bfloat16, enabled=enabled):
+        half = device.type == "mps" and self.ctx.dtype == "float16"  # weights stay float32: autocast, heads outside
+        enabled = (device.type == "cuda" and self.ctx.dtype == "bfloat16") or half
+        with torch.autocast(device.type, dtype=torch.float16 if half else torch.bfloat16, enabled=enabled):
             if intrinsics is None and poses is None and depths is None:
                 pred = self.net(images[None])
             else:

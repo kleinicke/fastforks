@@ -2,7 +2,7 @@ schema = 2
 name = "Pi3X"
 summary = "Pi3X reconstructs approximate metric geometry from RGB views, with optional camera and depth priors. The model predicts per-view point maps, confidences and camera poses."
 tier = "experimental"
-uses = ["pi3", "rope2d"]
+uses = ["depth_anything_v2", "mlx_flow", "mlx_resize", "mlx_vggt", "mlx_vit", "pi3", "rope2d"]  # shared modules imported directly by this family (the MLX network: Pi3's trunk with conv heads)
 outputs = ["depth", "confidence", "world_points", "intrinsics", "cam_to_world"]
 limitations = ["Metric scale is a learned estimate. On 22 DTU scans, the upstream checkpoint and FastForks both required scene rescaling for accurate absolute depth. Camera poses are conditioning inputs and the model refines them."]
 [output]
@@ -25,6 +25,8 @@ pixel_limit = { default = 255000, min = 196 }
 head_chunk_size = { default = 64, min = 1, effect = "speed" }
 [modes.portable]
 cuda_dtype = "bfloat16"
+mps_dtypes = ["float32", "float16"]
+mlx_dtypes = ["float32", "float16"]
 [modes.kernels]
 status = "none"
 reason = "The Pi3X rotary and dense head CUDA kernels are not distributed with this version. Use portable mode."

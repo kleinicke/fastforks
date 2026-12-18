@@ -420,7 +420,7 @@ class Pi3X(nn.Module):
         # decode conf
         ret_conf = self.conf_decoder(hidden, xpos=pos)
 
-        with torch.amp.autocast(device_type='cuda', enabled=False):
+        with torch.amp.autocast(device_type=hidden.device.type, enabled=False):
             point_feat = ret_point[:, self.patch_start_idx:].float()
             xy, z = self._chunked_conv_head(self.point_head, point_feat, patch_h, patch_w)
             del point_feat

@@ -237,7 +237,7 @@ def _inputs(model: Any, job: dict[str, Any]) -> tuple[tuple[Any, ...], dict[str,
     """Call arguments of the job: the floor's real scene where it exists locally, else the synthetic bench inputs."""
     from fastforks._core.bench import BenchSize, bench_inputs  # noqa: PLC0415
 
-    h, w = (int(v) for v in job["input"].split("x"))
+    h, w = (int(v) for v in job["input"].split("x")[-2:])  # "VxHxW" (views, height, width) or "HxW"
     if job["ref"] in SWAPPED:
         h, w = w, h
     args, kw = bench_inputs(model, BenchSize(h, w, VIEWS.get(job["ref"], 8)))
@@ -263,7 +263,7 @@ def _second_shape(model: Any, job: dict[str, Any]) -> dict[str, Any]:  # noqa: A
 
     from fastforks._core.bench import BenchSize, bench_inputs  # noqa: PLC0415
 
-    h, w = (max(64, int(v) * 3 // 4 // 32 * 32) for v in job["input"].split("x"))
+    h, w = (max(64, int(v) * 3 // 4 // 32 * 32) for v in job["input"].split("x")[-2:])
     if job["ref"] in SWAPPED:
         h, w = w, h
     try:
