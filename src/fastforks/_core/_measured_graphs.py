@@ -4392,6 +4392,157 @@ _CLASSIFIER_LAYOUTS = ("f32-bchw-contiguous", "u8-bchw-contiguous", "u8-chw-rgb-
 PROFILE_BUILDERS: dict[tuple[str, tuple[object, ...]], tuple[str, str]] = {}
 
 
+# Portable image encoder results for all seven layouts. Sides per _IMAGE_HOSTS entry (8, 1, 2 threads).
+# Paired trials SHA-256 e1a3ea397c228c2b389c1455acc5cb586254682ad2b0ab4f981fbb8f08df1671.
+_PortableSides: TypeAlias = tuple[tuple[int, ...], tuple[int, ...], tuple[int, ...]]
+_PORTABLE_FEATURES: dict[str, tuple[str, tuple[str, str] | None, _PortableSides, _PortableSides]] = {
+    "bioclip@1": (
+        "e380384f0c30d425d8c6c40f24471f9dd497fbdfa734a89c461a94aee95f0ef4",
+        ("timm", "1.0.30"),
+        ((224, 256), (224, 256), (224, 256)),
+        ((), (), ()),
+    ),
+    "c-radio-v3-b@1": (
+        "27881c65f10ab2a16d4b2bda2d6f52ddc8410b0980837fc96914e72a7d190b9b",
+        ("timm", "1.0.30"),
+        ((224, 256), (224, 256), (224, 256)),
+        ((), (), ()),
+    ),
+    "clip-b16-laion2b@1": (
+        "35fcf20089626ce1534aa3d4d8d97a02ca79e171a1735d0c8d58e150eded9ad5",
+        ("timm", "1.0.30"),
+        ((224, 256), (224, 256), (224, 256)),
+        ((), (), ()),
+    ),
+    "clip-b16-openai@1": (
+        "4b8699299b1e8997753c64b052ba32031449d5d853f55a039148560ee02b820f",
+        ("timm", "1.0.30"),
+        ((224, 256), (224, 256), (224, 256)),
+        ((), (), ()),
+    ),
+    "dinov2-vitb14@1": (
+        "0b8b82f85de91b424aded121c7e1dcc2b7bc6d0adeea651bf73a13307fad8c73",
+        None,
+        ((), (224,), (224,)),
+        ((), (), ()),
+    ),
+    "dinov2-vits14-reg@1": (
+        "f433177089a681826f849f194ece3bb48f4d63fb38d32fc837e3dc7a4e5641fb",
+        None,
+        ((224, 256, 336, 384), (224, 256, 336, 384), (224, 256, 336, 384)),
+        ((), (), ()),
+    ),
+    "dinov2-vits14@1": (
+        "b938bf1bc15cd2ec0feacfe3a1bb553fe8ea9ca46a7e1d8d00217f29aef60cd9",
+        None,
+        ((224, 256, 336, 384), (224, 256, 336, 384), (224, 256, 336, 384)),
+        ((), (), ()),
+    ),
+    "dinov3-vitb16@1": (
+        "9a21ac3df0c63839d62612dda6f454d816c25611cc7a52966ed5a5a94921dc8b",
+        None,
+        ((224, 256), (224, 256), (224, 256)),
+        ((), (), ()),
+    ),
+    "dinov3-vitl16@1": (
+        "dcb2e45127cccbf1601e5f42fef165eea275c8e5213197e8dcf3f48822718179",
+        None,
+        ((), (224,), (224,)),
+        ((), (), ()),
+    ),
+    "dinov3-vits16@1": (
+        "4610ad75edef83e75afdebf162d148dc628045ea6cbb83d67d4708c709c4f91d",
+        None,
+        ((224, 256, 336, 384, 448), (224, 256, 336, 384, 448), (224, 256, 336, 384, 448)),
+        ((), (), ()),
+    ),
+    "pe-core-b16-224@1": (
+        "802a8c86fed61c32573767f5b64c2476151fdb5c36f1ec0f2c9d0540c075530c",
+        ("timm", "1.0.30"),
+        ((224, 256, 336), (224, 256, 336), (224, 256, 336)),
+        ((), (), ()),
+    ),
+    "pe-core-l14-336@1": (
+        "35edcdb68eb43329192fc1530c246191e8a72f9a3dae01e2c7cccf05338d4cac",
+        ("timm", "1.0.30"),
+        ((224,), (224,), (224,)),
+        ((), (), ()),
+    ),
+    "pe-core-s16-384@1": (
+        "b07ccd4489dcef7e1d2f3878a8232eb2457ba5b2d2086bd1512def4644cbfdda",
+        ("timm", "1.0.30"),
+        ((224, 256, 336, 384, 448, 512), (224, 256, 336, 384, 448, 512), (224, 256, 336, 384, 448, 512)),
+        ((224,), (224, 256), (224, 256)),
+    ),
+    "pe-core-t16-384@1": (
+        "d97f3436c9bf0cf067d92954d868012df87b74d438d153e386a4d2295166c253",
+        ("timm", "1.0.30"),
+        ((224, 256, 336, 384, 448, 512), (224, 256, 336, 384, 448, 512), (224, 256, 336, 384, 448, 512)),
+        ((224, 256, 336, 384), (224, 256, 336, 384), (224, 256, 336, 384)),
+    ),
+    "pe-spatial-b16-512@1": (
+        "aa56bd9f500f5c5dc3ae1daf9c600c3cd1c347baaf92047ba5ed9db2d53778ab",
+        ("timm", "1.0.30"),
+        ((224, 256, 336), (224, 256, 336), (224, 256, 336)),
+        ((), (), ()),
+    ),
+    "pe-spatial-l14-448@1": (
+        "c21925194deea04a30e1e7c40f84f4ce9649bc379463fa81617a6cfa295f3927",
+        ("timm", "1.0.30"),
+        ((224,), (224,), (224,)),
+        ((), (), ()),
+    ),
+    "pe-spatial-s16-512@1": (
+        "ed334e352f8490867ca875ce13f8db766497f32a30f88b3a6c87da89a2649229",
+        ("timm", "1.0.30"),
+        ((224, 256, 336, 384, 448), (224, 256, 336, 384, 448, 512), (224, 256, 336, 384, 448, 512)),
+        ((224, 256), (224, 256), (224, 256)),
+    ),
+    "pe-spatial-t16-512@1": (
+        "7242055f36d8973c569cfdd1c26ebdef0f4c00e8e4acdad1a7ffc6e94fa8043a",
+        ("timm", "1.0.30"),
+        ((224, 256, 336, 384, 448, 512), (224, 256, 336, 384, 448, 512), (224, 256, 336, 384, 448, 512)),
+        ((224, 256, 336, 384), (224, 256, 336, 384), (224, 256, 336, 384)),
+    ),
+    "siglip2-b16-256@1": (
+        "13ab9d238865f89b14005c5e92a099add04cbfab331a64245acab813509cb2b0",
+        ("timm", "1.0.30"),
+        ((224, 256), (224, 256), (224, 256)),
+        ((), (), ()),
+    ),
+    "siglip2-b16-512@1": (
+        "dc3df9f40f64583d3f037fd8f08bf55768f520f3ee7db954d965f55f8b2ac7a2",
+        ("timm", "1.0.30"),
+        ((224,), (256,), (224, 256)),
+        ((), (), ()),
+    ),
+    "tipsv2-b14@1": (
+        "c19aec1a777c381cc3d351b4882c56fc3041505c8f5b97535816a92dce3d20c5",
+        None,
+        ((224,), (224,), (224,)),
+        ((), (), ()),
+    ),
+}
+
+
+def _register_portable_features(
+    ref: str, digest: str, provider: tuple[str, str] | None, half: _PortableSides, single: _PortableSides
+) -> None:
+    for dtype, sizes in (("float16", half), ("float32", single)):
+        for host, sides in zip(_IMAGE_HOSTS, sizes, strict=True):
+            profile: _Profile = (*host, (), (digest,))
+            if provider and sides:
+                PROFILE_BUILDERS[ref, profile] = provider
+            for side in sides:
+                for layout in (*_FEATURE_GPU_BYTES, *_HOST_RGB, "f32-bchw-contiguous"):
+                    key: MeasuredKey = (ref, "portable", dtype, layout, (side, side))
+                    APPROVED[key] = (*APPROVED.get(key, ()), profile)
+
+
+for _ref, _portable_features in _PORTABLE_FEATURES.items():
+    _register_portable_features(_ref, *_portable_features)
+
+
 def _register_classifiers(
     provider: tuple[str, str],
     libraries: tuple[str, ...],

@@ -337,6 +337,41 @@ Source: `src/fastforks/promptable_segmentation/models/mobile_sam/` (`model.py`, 
 - **Where tuned numbers are stored.** Per-family notes live in card comments (`card.toml`) and in agent reports; this
   file is the collection point.
 
+## Portable image encoder replay
+
+On an RTX 5060 Ti 16 GB with Linux, PyTorch 2.14.1+cu130 and the native
+allocator, 1,512 configurations across 21 variants qualified for automatic
+replay. The policy checks the model revision, weight hashes, precision,
+layout, input size and host settings. It also checks timm 1.0.30 for encoders
+that use it. Tests covered one and eight Torch threads with OMP unset and two
+threads with `OMP_NUM_THREADS=2`. The admitted square sides range from 224 to
+512 pixels and vary by model, precision and host.
+
+Each trial alternated three COCO images over 15 synchronized public calls,
+including capture, and used the final eight for warm latency. Both execution
+orders ran twice, first with a local tuning result and then through automatic
+dispatch. All seven layouts had to save at least 5% on both metrics in both
+orders in each sweep. Separate checks compared retained outputs and a second
+CUDA stream against eager inference. Outputs matched exactly. Releasing
+the graphs freed the extra live allocations.
+
+Across qualifying configurations the median reduction was 29.1% over 15
+calls and 47.7% warm. Median peak allocated memory rose by 48.75 MiB and
+peak reserved memory by 57 MiB. The following examples use FP16 inference
+with contiguous 224 × 224 float32 BCHW inputs and eight Torch threads.
+Times are medians across the four trials, in milliseconds.
+
+| Encoder | Warm eager | Warm replay | 15 eager | 15 including capture |
+| --- | ---: | ---: | ---: | ---: |
+| DINOv2 ViT-S/14 | 3.07 | 1.31 | 46.49 | 28.82 |
+| DINOv3 ViT-S/16 | 3.63 | 1.18 | 54.96 | 28.55 |
+| CLIP B/16 OpenAI | 3.46 | 2.28 | 52.41 | 44.16 |
+| SigLIP 2 B/16 256 | 3.45 | 2.31 | 52.22 | 44.07 |
+
+Streamed encoders and hidden-state requests bypass this replay path.
+Depth Anything V2 also supports local tuning, but the pilot at 480 × 640
+did not show consistent savings that justified an automatic default.
+
 ## Portable top-down pose replay
 
 On Linux SM120 with an RTX 5060 Ti 16 GB, PyTorch 2.14.1+cu130, eight Torch threads,

@@ -205,20 +205,24 @@ def test_host_rgb_profiles_use_only_measured_desktop_runtimes() -> None:
         ("rtmdet-nano-person@1", "u8-pillow-rgb", (720, 1280)),
     }
     detectors = measured._DFINE_WEIGHTS.keys() | measured._RTDETRV2_WEIGHTS.keys() | measured._RTMDET_WEIGHTS.keys()
-    classifiers = {ref for ref, _ in measured.PROFILE_BUILDERS}
+    classifiers = {ref for ref, _ in measured.PROFILE_BUILDERS} - measured._PORTABLE_FEATURES.keys()
     for (ref, mode, dtype, layout, size), profiles in measured.APPROVED.items():
         if layout not in layouts:
             continue
         hosts = [measured._TORCH_214_NATIVE_OMP_UNSET_THREADS_8]
-        if ref in classifiers:
+        if mode == "portable" and ref in measured._PORTABLE_FEATURES:
+            _, _, half, single = measured._PORTABLE_FEATURES[ref]
+            sides = half if dtype == "float16" else single
+            hosts = [h for h, widths in zip(measured._IMAGE_HOSTS, sides, strict=True) if size[0] in widths]
+        elif ref in classifiers:
             hosts = [h for h in measured._IMAGE_HOSTS if (h, ref, layout, size) not in measured._CLASSIFIER_EXCLUDED]
         elif ref in measured._FEATURE_BYTES or ref in detectors or ref in measured._TATR_MODELS:
             hosts.append(measured._TORCH_214_NATIVE_OMP_UNSET_THREADS_1)
             if (ref, layout, size) not in excluded_two:
                 hosts.append(measured._TORCH_214_NATIVE_OMP_2_THREADS_2)
         assert [p[:-2] for p in profiles] == hosts
-        for runtime in profiles:
-            assert runtime in measured.APPROVED[ref, mode, dtype, "u8-chw-rgb-interleaved", size]
+        interleaved = measured.APPROVED[ref, mode, dtype, "u8-chw-rgb-interleaved", size]
+        assert set(profiles) <= set(interleaved)
         covered.add((ref, layout))
     for ref in ("dinov3-vits16", "dfine-s-coco", "tatr-structure", "hgnetv2_b4.ssld_stage2_ft_in1k"):
         for layout in layouts:
@@ -236,6 +240,8 @@ def test_classification_profiles_check_the_model_provider_and_checkpoint() -> No
     profiles = measured.PROFILE_BUILDERS
     assert any(ref == "efficientvit_b2.r288_in1k@1" for ref, _ in profiles)
     for (ref, profile), (provider, _) in profiles.items():
+        if ref in measured._PORTABLE_FEATURES:
+            continue
         card = classification.model_card(ref.split("@")[0])
         assert provider == card.params["library"]
         variant = next(v for v in card.variants if v.ref == ref)
@@ -316,6 +322,26 @@ def test_feature_byte_profiles_pin_the_checkpoint_and_allocator() -> None:
                 assert others == [(*host, *profile[-2:]) for host in hosts]
                 float_key = (ref, "kernels", "float16", "f32-bchw-contiguous", (side, side))
                 assert all(p in linux_graph_defaults.APPROVED[float_key] for p in others)
+
+
+def test_portable_features_pin_layout_precision_provider_and_weights() -> None:
+    from fastforks import features  # noqa: PLC0415
+    from fastforks._core import _measured_graphs as measured  # noqa: PLC0415
+
+    assert {"dinov3-vits16@1", "siglip2-b16-256@1"} <= measured._PORTABLE_FEATURES.keys()
+    for ref, (digest, provider, half, single) in measured._PORTABLE_FEATURES.items():
+        card = features.model_card(ref.split("@")[0])
+        variant = next(v for v in card.variants if v.ref == ref)
+        assert (digest,) == tuple(w.sha256 for w in variant.weights)
+        for dtype, sizes in (("float16", half), ("float32", single)):
+            for host, sides in zip(measured._IMAGE_HOSTS, sizes, strict=True):
+                profile = (*host, (), (digest,))
+                for side in sides:
+                    if provider is not None:
+                        assert measured.PROFILE_BUILDERS[ref, profile] == provider
+                    for layout in (*measured._FEATURE_GPU_BYTES, *measured._HOST_RGB, "f32-bchw-contiguous"):
+                        key = (ref, "portable", dtype, layout, (side, side))
+                        assert profile in measured.APPROVED[key]
 
 
 def test_one_stage_pose_graph_key_preserves_measured_image_layouts() -> None:
