@@ -23,7 +23,7 @@ from fastforks.flow._runner import Forward, Runner
 from fastforks.kernels import cudnn_hacc, dpt_fused, dw_conv, flow_upsample, recover_motion
 from fastforks.shared import mlx_wrap
 from fastforks.shared.bn_fold import fold_conv_bn
-from fastforks.shared.cuda_graphs import SmallShapeGraphs
+from fastforks.shared.cuda_graphs import SmallShapeGraphs, TunablePairGraph
 
 from .net import BasicBlock, CNBlock, InvertedResidual, ReCoVEr, ResNetFPN, SqueezeExcitation
 from .params import Params
@@ -249,7 +249,7 @@ def _fvm_mobilenet(net: ReCoVEr) -> int:
     return n
 
 
-class Portable(Runner):
+class Portable(TunablePairGraph, Runner):
     """Plain PyTorch: float32, or on CUDA the fp16 network (see the module docstring)."""
 
     dtypes = ("float32", "float16")
@@ -278,7 +278,7 @@ class Portable(Runner):
         """fp16-accumulate GEMMs for kernels."""
         return fp16_accumulate() if self.gacc else contextlib.nullcontext()
 
-    def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
+    def _forward_pair(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
         """Flow of a padded batch."""
         if not self.gacc:
             image1, image2 = (x.contiguous(memory_format=self.layout) for x in (image1, image2))

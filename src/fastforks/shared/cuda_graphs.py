@@ -645,6 +645,41 @@ class TunableImageGraph(abc.ABC):
             self._graphs.release()
 
 
+class TunablePairGraph(abc.ABC):
+    """Offer a fixed pair of padded images for local Linux CUDA graph calibration.
+
+    Size the guard on the actual network inputs after any upscaling. Keep one shape and leave
+    stateful adjacent-frame processing, export and unmeasured public calls eager.
+    """
+
+    tune_portable_graphs = True
+    _pair_graphs: SmallShapeGraphs[dict[str, torch.Tensor]] | None = None
+
+    def _pair_pixels(self, image1: torch.Tensor, _image2: torch.Tensor, /) -> int:
+        return image1.shape[0] * image1.shape[-2] * image1.shape[-1]
+
+    @abc.abstractmethod
+    def _forward_pair(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
+        """Run the stateless network on a padded pair."""
+
+    def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
+        """Run the pair with optional replay."""
+        if sys.platform != "linux" or torch.compiler.is_compiling() or not image1.is_cuda:
+            return self._forward_pair(image1, image2)
+        if self._pair_graphs is None:
+            if not graph_replay_allowed():
+                return self._forward_pair(image1, image2)
+            self._pair_graphs = SmallShapeGraphs(
+                self._forward_pair, pixels=1024**2, one_shape=True, capture_warmup=False, size=self._pair_pixels
+            )
+        return self._pair_graphs(image1, image2)
+
+    def release_graphs(self) -> None:
+        """Release the pair graph and its private device memory."""
+        if self._pair_graphs is not None:
+            self._pair_graphs.release()
+
+
 @functools.cache
 def _captured_module() -> type[CapturedModule]:
     class CapturedModule(torch.nn.Module):

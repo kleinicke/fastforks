@@ -10,8 +10,7 @@ import torch
 from fastforks import flow
 from fastforks._core import registry
 from fastforks._core.bench import synthetic_pair
-from fastforks.flow.models.waft.kernels.inference import graph_pixels
-from fastforks.flow.models.waft.model import _net
+from fastforks.flow.models.waft.model import _net, graph_pixels
 from fastforks.shared.timm_blocks import resnet_layers
 
 if TYPE_CHECKING:

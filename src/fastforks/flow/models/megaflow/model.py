@@ -34,6 +34,7 @@ from fastforks.flow._raft import coords_grid
 from fastforks.flow._runner import Forward, Runner
 from fastforks.kernels import vggt_rotary
 from fastforks.shared import mlx_wrap
+from fastforks.shared.cuda_graphs import TunablePairGraph
 from fastforks.shared.depth_anything_v2 import FastViT, vit_large
 from fastforks.shared.qk_affine import cached_qk_affine, qk_rotate, rotary_block
 from fastforks.shared.sine_position import add_uv_position_, eager_uv
@@ -134,7 +135,7 @@ def _temporal(blk: Any, x: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - vend
     return t.permute(0, 3, 1, 2)
 
 
-class _Fast(Runner):
+class _Fast(TunablePairGraph, Runner):
     """float32: the upstream modules; float16: the fused fp16 path (see the module docstring)."""
 
     dtypes = ("float32", "float16")
@@ -147,6 +148,8 @@ class _Fast(Runner):
         super().__init__(ctx)
         self.net = net = _net(ctx)
         self.fp16 = ctx.dtype == "float16"
+        # The upstream FP32 loop empties the CUDA allocator cache during refinement.
+        self.tune_portable_graphs = self.fp16
         a: Any = net.frame_blocks[0].attn  # vendored attention (head_dim, rope)
         u = net.refine
         if (
@@ -291,7 +294,12 @@ class _Fast(Runner):
                 return self.fast(image1, image2, iters)
         return self.net(torch.stack([image1, image2], 1), num_reg_refine=iters)["flow_preds"][-1][:, 0]
 
-    def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
+    def _pair_pixels(self, image1: torch.Tensor, _image2: torch.Tensor) -> int:
+        b, _, h, w = image1.shape
+        rh = round(h * WIDTH / w / PATCH) * PATCH
+        return b * max(h * w, rh * WIDTH)
+
+    def _forward_pair(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
         """Flow of a padded batch."""
         return {"flow": self.forward(image1, image2)}
 

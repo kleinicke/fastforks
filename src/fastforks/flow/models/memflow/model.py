@@ -14,7 +14,7 @@ from fastforks._core.patch import override
 from fastforks.flow._runner import Forward, Runner
 from fastforks.kernels import dw_conv
 from fastforks.shared import mlx_wrap
-from fastforks.shared.cuda_graphs import SmallShapeGraphs
+from fastforks.shared.cuda_graphs import SmallShapeGraphs, TunablePairGraph
 
 from .net import LEVELS, MemFlowNet, PCBlock, convert
 from .params import Params
@@ -34,7 +34,7 @@ def _net(ctx: Context) -> MemFlowNet:
     return net.eval().to(ctx.device)
 
 
-class Portable(Runner):
+class Portable(TunablePairGraph, Runner):
     """Plain PyTorch; on CUDA in fp16 the encoders and the update block run under autocast, the correlation in fp32."""
 
     dtypes = ("float32", "float16")
@@ -50,7 +50,7 @@ class Portable(Runner):
     def _flow(self, image1: torch.Tensor, image2: torch.Tensor) -> torch.Tensor:
         return self.net.forward_pair(image1, image2, self.ctx.params.iters, fp16=self.fp16)
 
-    def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
+    def _forward_pair(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
         """Flow of a padded batch."""
         return {"flow": self._flow(image1, image2)}
 
@@ -337,8 +337,9 @@ class Kernels(Portable):
             image1, image2, iters, corr_fn=self.lookup, fp16=True, matrix_bytes=ATTENTION_MATRIX_BYTES
         )
 
-    def _flow(self, image1: torch.Tensor, image2: torch.Tensor) -> torch.Tensor:
-        return self._graphs(image1, image2)
+    def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
+        """Use the kernels runner's own capture policy."""
+        return {"flow": self._graphs(image1, image2)}
 
     def release_graphs(self) -> None:
         """Free the CUDA graph and its memory pool."""

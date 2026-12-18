@@ -18,7 +18,7 @@ from fastforks._core.volume_ops import corr_windows
 from fastforks.flow._runner import Forward, Runner
 from fastforks.kernels import fastbb, flow_upsample, raft_flow
 from fastforks.shared import libnet, mlx_wrap
-from fastforks.shared.cuda_graphs import SmallShapeGraphs
+from fastforks.shared.cuda_graphs import SmallShapeGraphs, TunablePairGraph
 from fastforks.shared.cuda_softmax import softmax_rows_
 from fastforks.shared.instance_norm import RELU, instance_norm, is_in_resblock, resblock_forward
 
@@ -49,7 +49,7 @@ def _forward(net: torch.nn.Module, image1: torch.Tensor, image2: torch.Tensor, *
         return net(image1, image2)[0]
 
 
-class Portable(Runner):
+class Portable(TunablePairGraph, Runner):
     """Upstream inference with torch-only reshape helpers; on MPS without the all-pairs volume (`_defer_volume`)."""
 
     dtypes = ("float32", "float16")
@@ -81,11 +81,16 @@ class Portable(Runner):
             # The float32 volume and its patch embeddings (twice its size) won't fit: the memory-bound forms from
             # now on (Orin Nano, 1080 x 1920: a 4.2 GB volume)
             if not fits_free_memory(3 * 4 * image1.shape[0] * cells * cells, image1.device):
+                self.release_graphs()
                 _defer_volume(self.net)
                 # the windows gathered in pixel blocks: the generic lookup copies its float16 neighbours to float32
                 # (Orin, 1080 x 1920: 78 -> 35 s with the contiguous GMA operands of `_gma_attention_mlx`)
                 override(self.net.memory_decoder, _windows, "encode_flow_token")
                 self.deferred = True
+        return super().__call__(image1, image2)
+
+    def _forward_pair(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
+        # Keep the free-memory check and any change of volume implementation outside capture.
         return {"flow": _forward(self.net, image1, image2, fp16=self.fp16)}
 
     def module(self) -> torch.nn.Module:

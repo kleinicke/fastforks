@@ -15,6 +15,7 @@ from fastforks.flow._raft import BasicBlock, BasicUpdateBlock, ConvNextBlock, fo
 from fastforks.flow._runner import Forward, Runner
 from fastforks.kernels import cudnn_hacc, dpt_fused, dw_conv, flow_upsample, flowseek_corr, raft_flow
 from fastforks.shared import cnn_kernels, mlx_wrap
+from fastforks.shared.cuda_graphs import TunablePairGraph
 from fastforks.shared.depth_anything_v2 import sdpa_attention, use_fast_vit
 
 from .net import FlowSeek
@@ -27,7 +28,7 @@ if TYPE_CHECKING:
     from fastforks.flow._runner import Context
 
 
-class Portable(Runner):
+class Portable(TunablePairGraph, Runner):
     """Plain PyTorch; on CUDA in fp16 the networks run under autocast, motion bases and correlation in fp32.
 
     The card says `pad = "none"`: the network pads itself (upstream pads after Depth Anything has seen the unpadded
@@ -62,7 +63,7 @@ class Portable(Runner):
             # 166.1 -> 161.9 ms, peak 939 -> 602 MB over resident, kernels, RTX 5060 Ti; results/kgap_trt/flowseek_epi)
             self.net.half_resize = True
 
-    def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
+    def _forward_pair(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
         """Flow of a batch."""
         return {"flow": self.net(image1, image2, self.ctx.params.iters)}
 
@@ -234,7 +235,7 @@ class Kernels(Portable):
                 override(block, _refine_fused)
         override(self.net.update_block, _update_half)
 
-    def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
+    def _forward_pair(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
         """Flow of a batch, with on-demand correlation."""
         return {
             "flow": self.net(

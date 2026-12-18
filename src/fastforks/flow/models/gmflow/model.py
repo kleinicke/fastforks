@@ -31,7 +31,7 @@ from fastforks.kernels import fastbb, flow_upsample, gmflow, gmflow_match, raft_
 from fastforks.shared import mlx_wrap
 from fastforks.shared.activations import InplaceGELU
 from fastforks.shared.cnn_kernels import CL
-from fastforks.shared.cuda_graphs import SmallShapeGraphs
+from fastforks.shared.cuda_graphs import SmallShapeGraphs, TunablePairGraph
 from fastforks.shared.instance_norm import RELU, instance_norm, is_in_resblock, resblock_forward
 from fastforks.shared.sine_position import add_window_grid, window_grid
 
@@ -347,7 +347,7 @@ def _decode(  # noqa: PLR0913, PLR0915 - original per-scale decoder
     return upsample(flow, mask.float(), upsample_factor=net.upsample_factor)
 
 
-class Portable(Runner):
+class Portable(TunablePairGraph, Runner):
     """Plain PyTorch; see the module docstring for what runs in fp16 on CUDA."""
 
     dtypes = ("float32", "float16")
@@ -371,7 +371,7 @@ class Portable(Runner):
     def _flow(self, image1: torch.Tensor, image2: torch.Tensor) -> torch.Tensor:
         return forward(self.net, image1, image2, self.ctx.params, fp16=self.fp16, fused=self.fused_upsample)
 
-    def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
+    def _forward_pair(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
         """Flow of a padded batch."""
         return {"flow": self._flow(image1, image2)}
 
@@ -671,8 +671,9 @@ class Kernels(Portable):
             super()._flow, pixels=_GRAPH_PIXELS, graphs=_GRAPHS, enabled=ctx.params.cuda_graphs
         )
 
-    def _flow(self, image1: torch.Tensor, image2: torch.Tensor) -> torch.Tensor:
-        return self._graphs(image1, image2)
+    def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
+        """Use the kernels runner's own capture policy."""
+        return {"flow": self._graphs(image1, image2)}
 
     def adjacent(self, frames: Iterable[torch.Tensor]) -> Iterator[torch.Tensor]:
         """Only the multi-scale backbone is independent of the other frame."""

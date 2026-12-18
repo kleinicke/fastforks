@@ -36,21 +36,12 @@ from fastforks.shared.timm_blocks.flash import use_flash_attention
 
 from ..net.utils import Padder, coords_grid
 from ..net.waft_a1 import resconv
+from ..params import PAD_MULTIPLE
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator
 
     from ..net import ViTWarpV8
-
-PAD_MULTIPLE = 112  # fixed: the combined patch-size constraint of the two ViTs
-
-
-def graph_pixels(image: torch.Tensor, _other: torch.Tensor) -> int:
-    """Padded work of one pair batch, including Padder's extra margin on each axis."""
-    padder = Padder(image.shape, factor=PAD_MULTIPLE)
-    left, right, top, bottom = padder._pad
-    b, _, h, w = image.shape
-    return b * (h + top + bottom) * (w + left + right)
 
 
 def _resconv_forward(self: nn.Module, x: torch.Tensor, *, consume_input: bool = False) -> torch.Tensor:

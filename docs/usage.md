@@ -807,6 +807,21 @@ representative image. They run eagerly until a calibration succeeds. Only the ne
 is captured. A model keeps at most one graph, and `model.release_graphs()` frees it. Exported modules keep
 their ordinary PyTorch forward.
 
+For optical flow, calibrate with two separate CUDA images of the same size, for example contiguous
+float32 RGB tensors shaped `[1, 3, 256, 448]` on the same GPU.
+
+```python
+flow = fastforks.load("sea-raft-s", mode="portable", device="cuda", dtype="float16")
+qualified = flow.tune_cuda_graphs_for(first, second)
+prediction = flow(first, second)
+```
+
+All optical flow families have a calibration path on Linux CUDA. Portable MegaFlow requires FP16
+for replay because its FP32 refinement loop clears the allocator cache. Portable runners and the
+FlowSeek, MegaFlow, MemFOF and SEA-RAFT kernels retain at most one pair graph. They limit capture to
+1,048,576 pixels of network input per batch, accounting for padding and resizing. The other kernels
+keep their family-specific limits. Adjacent-frame batches retain their separate feature reuse path.
+
 Table Transformer supports this check in portable mode. For example, call `model.tune_cuda_graphs(1169, 827)`
 on `tatr-detection` for repeated 1169-pixel-high pages supplied as contiguous CUDA uint8 RGB tensors of shape
 `[3, 1169, 827]`. The model keeps one network size at a time. Resizing and filtering detections stay eager.

@@ -10,7 +10,7 @@ from fastforks._core.half import half_weights
 from fastforks._core.patch import override
 from fastforks.flow._runner import Forward, Runner
 from fastforks.shared import mlx_wrap
-from fastforks.shared.cuda_graphs import SmallShapeGraphs
+from fastforks.shared.cuda_graphs import SmallShapeGraphs, TunablePairGraph
 
 from .net import ConvBlock, NeuFlow
 from .params import Params
@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from fastforks.flow._runner import Context
 
 
-class Portable(Runner):
+class Portable(TunablePairGraph, Runner):
     """Plain PyTorch; in fp16 the convolutions and the cross-attention run under autocast, the volume is fp16."""
 
     dtypes = ("float32", "float16")
@@ -50,7 +50,7 @@ class Portable(Runner):
             # in half between calls, leaving normalization and the flow updates in float32.
             half_weights(self.net)
 
-    def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
+    def _forward_pair(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
         """Flow of a padded batch."""
         return {"flow": self.net(image1, image2, self.ctx.params.iters)}
 

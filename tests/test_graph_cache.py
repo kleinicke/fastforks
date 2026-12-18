@@ -14,7 +14,7 @@ import pytest
 import torch
 
 from fastforks._core.upload import retain_for_cuda_graph
-from fastforks.shared.cuda_graphs import GraphCache, TunableImageGraph, count_replays, graph_request
+from fastforks.shared.cuda_graphs import GraphCache, TunableImageGraph, TunablePairGraph, count_replays, graph_request
 
 pytestmark = [pytest.mark.gpu, pytest.mark.usefixtures("graph_lifecycle")]
 
@@ -438,3 +438,35 @@ def test_tunable_crop_bypasses_capture_for_compiled_modules() -> None:
             assert torch.equal(runner._net(x), x.square())
         assert replays[0] == 2
     runner.release_graphs()
+
+
+def test_tunable_pair_requires_admission_and_preserves_returned_tensors() -> None:
+    if sys.platform != "linux" or not torch.cuda.is_available() or torch.version.hip:
+        pytest.skip("local graph calibration requires Linux CUDA")
+
+    class Pair(TunablePairGraph):
+        def _forward_pair(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
+            return {"flow": image1 - image2}
+
+    runner = Pair()
+    x, y = torch.randn(2, 1, 3, 32, 32, device="cuda")
+    with graph_request(allow_replay=False):
+        for _ in range(3):
+            assert torch.equal(runner(x, y)["flow"], x - y)
+        assert runner._pair_graphs is None
+
+    with count_replays() as replays:
+        for _ in range(2):
+            first = runner(x, y)["flow"]
+        second = runner(y, x)["flow"]
+        with graph_request(allow_replay=False):
+            assert torch.equal(runner(x, x)["flow"], x - x)
+        assert replays[0] == 2
+        # A different eager size releases the old pool. Returning to the original pair warms up again.
+        with graph_request(allow_replay=False):
+            runner(x[..., :-1], y[..., :-1])
+        assert torch.equal(runner(x, y)["flow"], x - y)
+        assert replays[0] == 2
+    runner.release_graphs()
+    assert torch.equal(first, x - y)
+    assert torch.equal(second, y - x)

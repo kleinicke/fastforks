@@ -23,6 +23,7 @@ from fastforks.kernels import cudnn_hacc, dpt_fused, fs, raft_flow
 from fastforks.kernels.flow_upsample import convex
 from fastforks.shared import mlx_wrap, precise_conv
 from fastforks.shared.bn_fold import fold_bn
+from fastforks.shared.cuda_graphs import TunablePairGraph
 
 from .net.corr import CorrBlock
 from .net.gma import Aggregate, Attention, rearrange
@@ -190,7 +191,7 @@ def _basic_block(block: BasicBlock, x: torch.Tensor) -> torch.Tensor:
 _HACC_PREFIX = ("init_conv", "upsample_weight.0", "flow_head.0", "fnet.resnet.layer1", "fnet.resnet.layer2")
 
 
-class _Scaled(Runner):
+class _Scaled(TunablePairGraph, Runner):
     """Upstream `scale_and_forward_flow`: the network sees the pair resized by `2^scale`, the flow is resized back."""
 
     def __init__(self, ctx: Context) -> None:
@@ -266,7 +267,7 @@ class Portable(_Scaled):
             return self.net.forward_pair(image1, image2, self.ctx.params.iters, corr_fn=corr_fn, fp16=self.fp16)
         return self.net.forward_pair(image1, image2, self.ctx.params.iters, fp16=self.fp16)
 
-    def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
+    def _forward_pair(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
         """Flow of a padded batch."""
         return {"flow": self._flow(image1, image2)}
 
@@ -293,7 +294,7 @@ class Portable(_Scaled):
         # Shadow the child on the shallow copy. Its module registry and weights are shared.
         local.net.__dict__["fnet"] = encode
         for previous, current in pairwise(frames):
-            yield local(previous, current)["flow"][0]
+            yield local._forward_pair(previous, current)["flow"][0]  # noqa: SLF001 - bypass the copied graph cache
 
     def module(self) -> torch.nn.Module:
         """The network; returns the flow."""
@@ -441,7 +442,7 @@ class Kernels(Portable):
         head.weight = torch.nn.Parameter(head.weight[forward_channels:].detach().clone(), requires_grad=False)
         head.bias = torch.nn.Parameter(head.bias[forward_channels:].detach().clone(), requires_grad=False)
 
-    def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
+    def _forward_pair(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
         """Flow of a padded batch."""
         iters = self.ctx.params.iters
         return {
