@@ -686,26 +686,26 @@ AbsRel here measures relative depth after aligning scale and shift per image. Th
 
 | model | commercial use | KITTI 2015 train EPE (px) | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
 |---|---|---|---|---|---|---|---|
-| [`sea-raft-s-spring`](models/flow.md#sea-raft) | yes | 7.757 † | 42.4 (1080x1920) | 32.5 | 14.5 | 2.9x vs original (1080x1920) | 128 |
-| [`sea-raft-m-spring`](models/flow.md#sea-raft) | yes | 6.783 † | 56.7 (1080x1920) | 46.3 | 21.7 | 2.6x vs original (1080x1920) | 149 |
+| [`sea-raft-s-spring`](models/flow.md#sea-raft) | yes | 7.757 † | 42.4 (1080x1920) | 29.3 | 14.5 | 2.9x vs original (1080x1920) | 128 |
+| [`sea-raft-m-spring`](models/flow.md#sea-raft) | yes | 6.783 † | 56.7 (1080x1920) | 41.3 | 21.7 | 2.6x vs original (1080x1920) | 149 |
 | [`recover-mn`](models/flow.md#recover) | yes | 1.681 † | 102.7 (1080x1920) | 44.4 | 22.5 | 4.6x vs original (1080x1920) | 284 |
 | [`recover-rn`](models/flow.md#recover) | yes | 1.292 † | 130.3 (1080x1920) | 62.8 | 30.7 | 4.2x vs original (1080x1920) | 398 |
-| [`raft-small`](models/flow.md#raft) | yes | 7.834 | 196.1 (1080x1920) | 140.5 | 36.5 | 5.4x vs original (1080x1920) | 208 |
-| [`sea-raft-s-kitti`](models/flow.md#sea-raft) | yes | 0.935 † | 299.0 (1080x1920) | 208.8 | 43.9 | 6.8x vs original (1080x1920) | 314 |
-| [`sea-raft-s`](models/flow.md#sea-raft) | yes | 1.054 † | 299.6 (1080x1920) | 208.9 | 44.0 | 6.8x vs original (1080x1920) | 314 |
+| [`raft-small`](models/flow.md#raft) | yes | 7.834 | 196.1 (1080x1920) | 137.3 | 36.5 | 5.4x vs original (1080x1920) | 208 |
+| [`sea-raft-s-kitti`](models/flow.md#sea-raft) | yes | 0.935 † | 299.0 (1080x1920) | 195.2 | 43.9 | 6.8x vs original (1080x1920) | 314 |
+| [`sea-raft-s`](models/flow.md#sea-raft) | yes | 1.054 † | 299.6 (1080x1920) | 195.2 | 44.0 | 6.8x vs original (1080x1920) | 314 |
 | [`recover-cx`](models/flow.md#recover) | yes | 1.043 † | 178.6 (1080x1920) | 103.3 | 52.4 | 3.4x vs original (1080x1920) | 566 |
 | [`neuflow-v2-sintel`](models/flow.md#neuflow-v2) | yes | 1.566 † | 75.7 (1080x1920) | 71.3 | 56.5 | 1.3x vs original (1080x1920) | 491 |
 | [`neuflow-v2-things`](models/flow.md#neuflow-v2) | yes | 4.095 | 75.8 (1080x1920) | 71.4 | 56.8 | 1.3x vs original (1080x1920) | 491 |
 | [`neuflow-v2`](models/flow.md#neuflow-v2) | yes | 1.577 † | 75.6 (1080x1920) | 72.0 | 56.9 | 1.3x vs original (1080x1920) | 491 |
-| [`raft-large-kitti`](models/flow.md#raft) | yes | 0.614 † | 479.6 (1080x1920) | 285.1 | 63.2 | 7.6x vs original (1080x1920) | 330 |
-| [`raft-large-things`](models/flow.md#raft) | yes | 4.834 | 480.5 (1080x1920) | 284.8 | 63.4 | 7.6x vs original (1080x1920) | 330 |
-| [`raft-large`](models/flow.md#raft) | yes | 1.526 † | 479.5 (1080x1920) | 285.2 | 63.5 | 7.6x vs original (1080x1920) | 330 |
-| [`sea-raft-m-kitti`](models/flow.md#sea-raft) | yes | 0.808 † | 367.3 (1080x1920) | 268.9 | 67.1 | 5.5x vs original (1080x1920) | 336 |
-| [`sea-raft-m-things`](models/flow.md#sea-raft) | yes | 4.307 | 367.3 (1080x1920) | 268.7 | 67.2 | 5.5x vs original (1080x1920) | 336 |
-| [`sea-raft-m`](models/flow.md#sea-raft) | yes | 0.880 † | 366.9 (1080x1920) | 268.8 | 67.3 | 5.5x vs original (1080x1920) | 336 |
-| [`flowseek-t`](models/flow.md#flowseek) | yes | 1.348 † | 457.0 (1080x1920) | 394.8 | 143.0 | 3.2x vs original (1080x1920) | 770 |
-| [`flowseek-t-things`](models/flow.md#flowseek) | yes | 4.141 | 457.7 (1080x1920) | 394.9 | 143.0 | 3.2x vs original (1080x1920) | 770 |
-| [`flowseek-t-things-notartan`](models/flow.md#flowseek) | yes | 3.937 | 457.6 (1080x1920) | 394.9 | 143.1 | 3.2x vs original (1080x1920) | 770 |
+| [`raft-large-kitti`](models/flow.md#raft) | yes | 0.614 † | 479.6 (1080x1920) | 277.6 | 63.2 | 7.6x vs original (1080x1920) | 330 |
+| [`raft-large-things`](models/flow.md#raft) | yes | 4.834 | 480.5 (1080x1920) | 277.3 | 63.4 | 7.6x vs original (1080x1920) | 330 |
+| [`raft-large`](models/flow.md#raft) | yes | 1.526 † | 479.5 (1080x1920) | 277.4 | 63.5 | 7.6x vs original (1080x1920) | 330 |
+| [`sea-raft-m-kitti`](models/flow.md#sea-raft) | yes | 0.808 † | 367.3 (1080x1920) | 247.2 | 67.1 | 5.5x vs original (1080x1920) | 336 |
+| [`sea-raft-m-things`](models/flow.md#sea-raft) | yes | 4.307 | 367.3 (1080x1920) | 247.1 | 67.2 | 5.5x vs original (1080x1920) | 336 |
+| [`sea-raft-m`](models/flow.md#sea-raft) | yes | 0.880 † | 366.9 (1080x1920) | 247.2 | 67.3 | 5.5x vs original (1080x1920) | 336 |
+| [`flowseek-t`](models/flow.md#flowseek) | yes | 1.348 † | 457.0 (1080x1920) | 390.7 | 143.0 | 3.2x vs original (1080x1920) | 770 |
+| [`flowseek-t-things`](models/flow.md#flowseek) | yes | 4.141 | 457.7 (1080x1920) | 390.7 | 143.0 | 3.2x vs original (1080x1920) | 770 |
+| [`flowseek-t-things-notartan`](models/flow.md#flowseek) | yes | 3.937 | 457.6 (1080x1920) | 390.9 | 143.1 | 3.2x vs original (1080x1920) | 770 |
 | [`gmflow-scale1-things`](models/flow.md#gmflow) | yes | 10.346 | 750.3 (1080x1920) | 441.9 | 160.4 | 4.7x vs original (1080x1920) | 545 |
 | [`gmflow-scale1-mixdata`](models/flow.md#gmflow) | yes | 3.697 ? | 750.1 (1080x1920) | 441.9 | 160.4 | 4.7x vs original (1080x1920) | 545 |
 | [`memfof-spring`](models/flow.md#memfof) | yes | 10.780 † | 1034.8 (1080x1920) | 365.3 | 216.5 | 4.8x vs original (1080x1920) | 755 |
@@ -716,9 +716,9 @@ AbsRel here measures relative depth after aligning scale and shift per image. Th
 | [`gmflow-scale2-mixdata`](models/flow.md#gmflow) | yes | 2.390 ? | 1607.7 (1080x1920) | 888.0 | 389.5 | 4.1x vs original (1080x1920) | 1249 |
 | [`gmflow-scale2-sintel`](models/flow.md#gmflow) | yes | 1.975 † | 1606.7 (1080x1920) | 887.8 | 389.6 | 4.1x vs original (1080x1920) | 1249 |
 | [`gmflow-scale2-things`](models/flow.md#gmflow) | yes | 6.746 | 1598.6 (1080x1920) | 886.8 | 389.6 | 4.1x vs original (1080x1920) | 1249 |
-| [`memflow-kitti`](models/flow.md#memflow) | yes | 0.600 † | 3247.3 (1080x1920) | 963.5 | 504.1 | 6.4x vs original (1080x1920) | 1779 |
-| [`memflow`](models/flow.md#memflow) | yes | 4.103 | 3115.6 (1080x1920) | 963.1 | 504.4 | 6.2x vs original (1080x1920) | 1779 |
-| [`memflow-sintel`](models/flow.md#memflow) | yes | 1.218 † | 3214.2 (1080x1920) | 963.5 | 504.4 | 6.4x vs original (1080x1920) | 1779 |
+| [`memflow-kitti`](models/flow.md#memflow) | yes | 0.600 † | 3247.3 (1080x1920) | 954.9 | 504.1 | 6.4x vs original (1080x1920) | 1779 |
+| [`memflow`](models/flow.md#memflow) | yes | 4.103 | 3115.6 (1080x1920) | 954.7 | 504.4 | 6.2x vs original (1080x1920) | 1779 |
+| [`memflow-sintel`](models/flow.md#memflow) | yes | 1.218 † | 3214.2 (1080x1920) | 954.7 | 504.4 | 6.4x vs original (1080x1920) | 1779 |
 | [`megaflow`](models/flow.md#megaflow) | yes | 1.714 † | 1588.5 (1080x1920) | 1022.3 | 609.9 | 2.6x vs original (1080x1920) | 2642 |
 | [`gmflow-scale2-regrefine6-things`](models/flow.md#gmflow) | yes | 4.915 | 2175.1 (1080x1920) | 1359.9 | 692.6 | 3.1x vs original (1080x1920) | 1252 |
 | [`gmflow-scale2-regrefine6-mixdata`](models/flow.md#gmflow) | yes | 1.315 ? | 2187.5 (1080x1920) | 1359.8 | 692.8 | 3.2x vs original (1080x1920) | 1254 |
@@ -776,8 +776,8 @@ AbsRel here measures relative depth after aligning scale and shift per image. Th
 | [`bootstapir`](models/tracking.md#tapir) | yes | 242.5 (480x854) | 226.1 | 118.0 | 2.1x vs original (480x854) | 508 |
 | [`cotracker3-offline`](models/tracking.md#cotracker3) | no | 243.5 (480x854) | 159.0 | 131.5 | 1.9x vs original (480x854) | 666 |
 | [`cotracker3-online`](models/tracking.md#cotracker3) | no | 327.7 (480x854) | 179.9 | 150.2 | 2.2x vs original (480x854) | 666 |
-| [`alltracker`](models/tracking.md#alltracker) | yes | 485.3 (480x854) | 384.9 | 213.4 | 2.3x vs original (480x854) | 967 |
-| [`alltracker-tiny`](models/tracking.md#alltracker) | yes | 424.2 (480x854) | 329.9 | 217.2 | 2.0x vs original (480x854) | 978 |
+| [`alltracker-tiny`](models/tracking.md#alltracker) | yes | 424.2 (480x854) | 329.9 | 186.4 | 2.3x vs original (480x854) | 841 |
+| [`alltracker`](models/tracking.md#alltracker) | yes | 485.3 (480x854) | 384.9 | 190.6 | 2.5x vs original (480x854) | 842 |
 | [`tapnext`](models/tracking.md#tapnext) | yes | 908.8 (480x854) | 528.4 | 324.4 | 2.8x vs original (480x854) | 804 |
 | [`tapnext-pp`](models/tracking.md#tapnext) | yes | 1492.8 (480x854) | 529.3 | 381.6 | 3.9x vs original (480x854) | 1013 |
 | [`track-on-r`](models/tracking.md#track-on2) | yes | 2021.8 (480x854) | 1149.5 | 618.4 | 3.3x vs original (480x854) | 872 |

@@ -720,22 +720,38 @@ Earlier encoder trials moved some visible points by 315 px and 126 px despite
 similar average Jaccard. Even replacing only the feature pyramid moved some
 visible points by 32 px and 100 px. Neither upstream stage is used in these timings.
 
+### Correlation windows in tracking and flow
+
+A 9 × 9 search window contains nine distinct x and nine distinct y coordinates.
+Normalize those 18 values before expanding them to 81 pairs. AllTracker keeps
+the half-precision windows in their original layout and appends the motion
+encoder's three zero channels before the concatenation. This avoids converting
+the whole result to float32 and back. The two trackers matched every track and
+visibility value on the 30 fixed DAVIS clips, the synthetic input and seven
+shorter or differently sized sequences each.
+
+For optical flow, splitting the axes costs more at small sizes. Eager CUDA calls
+use it from 524,288 samples per level. The smaller RAFT Small and half-resolution
+Spring trials at 384 × 1248 kept the original grid. Tracing and export also keep
+the original grid. Across 20 flow checkpoints, 1080p portable call time dropped
+by 0.9–3.6% in paired trials. All measured flows matched bit for bit at both
+test sizes and on an additional 375 × 1242 image pair. NeuFlow V2 used FP32 for
+this test because its FP16 path already gathers the four neighbours directly.
+
 ### AllTracker refinement windows
 
 On the RTX 5060 Ti, TensorRT 11.4 runs the four refinement steps of each 16-frame
 window. Portable PyTorch encodes frames, groups queries by their start frame, passes
 state between windows, handles two-frame flow and samples the tracks. The numbers
-below measure the full call on 24 frames at 480 × 854 with 256 queries. All three
-modes were measured together. The main benchmark tables retain earlier portable
-and kernels runs.
+below measure the full call on 24 frames at 480 × 854 with 256 queries.
 
-| Model | Portable ms / MiB | Kernels ms / MiB | Standalone TensorRT windows ms / MiB |
-|---|---:|---:|---:|
-| AllTracker | 400.0 / 853 | 229.1 / 936 | 227.8 / 1658 |
-| AllTracker Tiny | 339.0 / 841 | 224.9 / 898 | 168.1 / 1743 |
+| Model | Portable ms / MiB | Earlier kernels ms / MiB | Current kernels ms / MiB | Standalone TensorRT windows ms / MiB |
+|---|---:|---:|---:|---:|
+| AllTracker | 400.0 / 853 | 229.1 / 936 | 190.6 / 842 | 227.8 / 1658 |
+| AllTracker Tiny | 339.0 / 841 | 224.9 / 898 | 186.4 / 841 | 168.1 / 1743 |
 
-Tiny saved 57 ms versus kernels and used 845 MiB more peak memory. On full
-AllTracker the difference was 1.3 ms and kernels saved 722 MiB. TensorRT memory
+Kernels now save 37 ms over the TensorRT window on AllTracker. On Tiny the
+TensorRT window saves 18 ms but uses 902 MiB more peak memory. TensorRT memory
 includes resident engine allocations. Export and build took about 51–53 seconds.
 
 Each engine changed 14 of 40,287 post-prompt visibility decisions on the 30 DAVIS

@@ -1590,9 +1590,9 @@ Each depth model receives eight 512 x 640 RGB images and may resize them interna
 | flowformer-small-chairs | OOM | OOM | 4006 | 1361 | – | 2.9x | – | 8780 / 8960 | 1213 / 1786 |
 | flowformer-small-sintel | OOM | OOM | 4003 | 1361 | – | 2.9x | – | 8780 / 8960 | 1213 / 1786 |
 | flowformer-small-things | OOM | OOM | 4003 | 1362 | – | 2.9x | – | 8780 / 8960 | 1213 / 1786 |
-| flowseek-t | 650 | 457 | 395 | 143 | 3.2x | 2.8x | 8693 / 9880 | 6051 / 6410 | 770 / 1246 |
-| flowseek-t-things | 650 | 458 | 395 | 143 | 3.2x | 2.8x | 8693 / 9820 | 6051 / 6410 | 770 / 1246 |
-| flowseek-t-things-notartan | 651 | 458 | 395 | 143 | 3.2x | 2.8x | 8693 / 9820 | 6051 / 6410 | 770 / 1246 |
+| flowseek-t | 650 | 457 | 391 | 143 | 3.2x | 2.7x | 8693 / 9880 | 5964 / 6114 | 770 / 1246 |
+| flowseek-t-things | 650 | 458 | 391 | 143 | 3.2x | 2.7x | 8693 / 9820 | 5964 / 6114 | 770 / 1246 |
+| flowseek-t-things-notartan | 651 | 458 | 391 | 143 | 3.2x | 2.7x | 8693 / 9820 | 5964 / 6114 | 770 / 1246 |
 | gmflow-scale1-mixdata | 1246 | 750 | 442 | 160 | 4.7x | 2.8x | 8360 / 8448 | 1957 / 2566 | 545 / 618 |
 | gmflow-scale1-things | 1245 | 750 | 442 | 160 | 4.7x | 2.8x | 8360 / 8468 | 1957 / 2566 | 545 / 738 |
 | gmflow-scale2-mixdata | 2544 | 1608 | 888 | 389 | 4.1x | 2.3x | 8425 / 8572 | 2838 / 3652 | 1249 / 1426 |
@@ -1603,9 +1603,9 @@ Each depth model receives eight 512 x 640 RGB images and may resize them interna
 | gmflow-scale2-sintel | 2541 | 1607 | 888 | 390 | 4.1x | 2.3x | 8425 / 8552 | 2838 / 3652 | 1249 / 1426 |
 | gmflow-scale2-things | 2537 | 1599 | 887 | 390 | 4.1x | 2.3x | 8425 / 8552 | 2838 / 3652 | 1249 / 1426 |
 | megaflow | – | 1588 | 1022 | 610 | 2.6x | 1.7x | 8230 / 8786 | 2633 / 3050 | 2642 / 2726 |
-| memflow | – | 3116 | 963 | 504 | 6.2x | 1.9x | 15061 / 15594 | 5988 / 6254 | 1779 / 2324 |
-| memflow-kitti | – | 3247 | 964 | 504 | 6.4x | 1.9x | 15061 / 15594 | 5988 / 6254 | 1779 / 2324 |
-| memflow-sintel | – | 3214 | 964 | 504 | 6.4x | 1.9x | 15061 / 15634 | 5988 / 6254 | 1779 / 2324 |
+| memflow | – | 3116 | 955 | 504 | 6.2x | 1.9x | 15061 / 15594 | 5985 / 6082 | 1779 / 2324 |
+| memflow-kitti | – | 3247 | 955 | 504 | 6.4x | 1.9x | 15061 / 15594 | 5985 / 6082 | 1779 / 2324 |
+| memflow-sintel | – | 3214 | 955 | 504 | 6.4x | 1.9x | 15061 / 15634 | 5985 / 6082 | 1779 / 2324 |
 | memfof | – | 531 | 365 | 217 | 2.5x | 1.7x | 2003 / 2144 | 1569 / 1988 | 755 / 992 |
 | memfof-kitti | OOM | OOM | 2223 | 974 | – | 2.3x | – | 14125 / 14488 | 3822 / 4096 |
 | memfof-sintel | – | OOM | 2223 | 975 | – | 2.3x | – | 14125 / 14488 | 3822 / 4096 |
@@ -1613,20 +1613,20 @@ Each depth model receives eight 512 x 640 RGB images and may resize them interna
 | neuflow-v2 | 171 | 75.6 | 72.0 | 56.9 | 1.3x | 1.3x | 4367 / 4556 | 2327 / 2398 | 491 / 678 |
 | neuflow-v2-sintel | 171 | 75.7 | 71.3 | 56.5 | 1.3x | 1.3x | 4367 / 4576 | 2366 / 2398 | 491 / 678 |
 | neuflow-v2-things | 172 | 75.8 | 71.4 | 56.8 | 1.3x | 1.3x | 4374 / 4720 | 2366 / 2398 | 491 / 678 |
-| raft-large | 480 | 567 | 285 | 63.5 | 7.6x | 4.5x | 7164 / 10928 | 5723 / 6030 | 330 / 402 |
-| raft-large-kitti | 480 | 567 | 285 | 63.2 | 7.6x | 4.5x | 7164 / 10928 | 5723 / 6030 | 330 / 402 |
-| raft-large-things | 481 | 566 | 285 | 63.4 | 7.6x | 4.5x | 7164 / 10928 | 5723 / 6030 | 330 / 402 |
-| raft-small | 196 | 395 | 140 | 36.5 | 5.4x | 3.8x | 7032 / 10888 | 5603 / 5908 | 208 / 220 |
+| raft-large | 480 | 567 | 277 | 63.5 | 7.6x | 4.4x | 7164 / 10928 | 5721 / 5758 | 330 / 402 |
+| raft-large-kitti | 480 | 567 | 278 | 63.2 | 7.6x | 4.4x | 7164 / 10928 | 5721 / 5758 | 330 / 402 |
+| raft-large-things | 481 | 566 | 277 | 63.4 | 7.6x | 4.4x | 7164 / 10928 | 5721 / 5758 | 330 / 402 |
+| raft-small | 196 | 395 | 137 | 36.5 | 5.4x | 3.8x | 7032 / 10888 | 5601 / 5648 | 208 / 220 |
 | recover-cx | – | 179 | 103 | 52.4 | 3.4x | 2.0x | 1066 / 1168 | 738 / 1012 | 566 / 718 |
 | recover-mn | – | 103 | 44.4 | 22.5 | 4.6x | 2.0x | 921 / 1036 | 548 / 872 | 284 / 424 |
 | recover-rn | – | 130 | 62.8 | 30.7 | 4.2x | 2.0x | 950 / 1046 | 559 / 896 | 398 / 480 |
-| sea-raft-m | 504 | 367 | 269 | 67.3 | 5.5x | 4.0x | 7385 / 8570 | 5835 / 6554 | 336 / 358 |
-| sea-raft-m-kitti | 504 | 367 | 269 | 67.1 | 5.5x | 4.0x | 7385 / 8570 | 5835 / 6554 | 336 / 358 |
-| sea-raft-m-spring | 96.1 | 56.7 | 46.3 | 21.7 | 2.6x | 2.1x | 761 / 812 | 589 / 788 | 149 / 166 |
-| sea-raft-m-things | 504 | 367 | 269 | 67.2 | 5.5x | 4.0x | 7385 / 8570 | 5835 / 6554 | 336 / 358 |
-| sea-raft-s | 365 | 300 | 209 | 44.0 | 6.8x | 4.8x | 7323 / 8502 | 5793 / 6508 | 314 / 336 |
-| sea-raft-s-kitti | 365 | 299 | 209 | 43.9 | 6.8x | 4.8x | 7323 / 8502 | 5793 / 6508 | 314 / 336 |
-| sea-raft-s-spring | 67.1 | 42.4 | 32.5 | 14.5 | 2.9x | 2.2x | 699 / 764 | 547 / 742 | 128 / 144 |
+| sea-raft-m | 504 | 367 | 247 | 67.3 | 5.5x | 3.7x | 7385 / 8570 | 5792 / 5876 | 336 / 358 |
+| sea-raft-m-kitti | 504 | 367 | 247 | 67.1 | 5.5x | 3.7x | 7385 / 8570 | 5792 / 5876 | 336 / 358 |
+| sea-raft-m-spring | 96.1 | 56.7 | 41.3 | 21.7 | 2.6x | 1.9x | 761 / 812 | 548 / 578 | 149 / 166 |
+| sea-raft-m-things | 504 | 367 | 247 | 67.2 | 5.5x | 3.7x | 7385 / 8570 | 5792 / 5876 | 336 / 358 |
+| sea-raft-s | 365 | 300 | 195 | 44.0 | 6.8x | 4.4x | 7323 / 8502 | 5772 / 5874 | 314 / 336 |
+| sea-raft-s-kitti | 365 | 299 | 195 | 43.9 | 6.8x | 4.4x | 7323 / 8502 | 5772 / 5874 | 314 / 336 |
+| sea-raft-s-spring | 67.1 | 42.4 | 29.3 | 14.5 | 2.9x | 2.0x | 699 / 764 | 527 / 556 | 128 / 144 |
 | waft-a1 | – | 1533 | 742 | 358 | 4.3x | 2.1x | 5537 / 5916 | 1837 / 2916 | 1155 / 2392 |
 | waft-a1-kitti | – | 1533 | 741 | 357 | 4.3x | 2.1x | 5537 / 5936 | 1837 / 2916 | 1155 / 2392 |
 | waft-a1-sintel | – | 1533 | 741 | 357 | 4.3x | 2.1x | 5537 / 5916 | 1837 / 2916 | 1155 / 2392 |
@@ -1666,8 +1666,8 @@ Each depth model receives eight 512 x 640 RGB images and may resize them interna
 
 | model | time (ms): original | portable | kernels | kernels speed-up: vs original | vs portable | peak memory (MiB, allocated / reserved): original | portable | kernels |
 |---|---|---|---|---|---|---|---|---|
-| alltracker | 485 | 385 | 213 | 2.3x | 1.8x | 2100 / 2318 | 885 / 998 | 967 / 1068 |
-| alltracker-tiny | 424 | 330 | 217 | 2.0x | 1.5x | 1995 / 2200 | 919 / 1178 | 978 / 1166 |
+| alltracker | 485 | 385 | 191 | 2.5x | 2.0x | 2100 / 2318 | 885 / 998 | 842 / 936 |
+| alltracker-tiny | 424 | 330 | 186 | 2.3x | 1.8x | 1995 / 2200 | 919 / 1178 | 841 / 996 |
 | bootstapir | 243 | 226 | 118 | 2.1x | 1.9x | 639 / 774 | 507 / 768 | 508 / 676 |
 | cotracker3-offline | 244 | 159 | 132 | 1.9x | 1.2x | 2221 / 2480 | 756 / 1014 | 666 / 1124 |
 | cotracker3-online | 328 | 180 | 150 | 2.2x | 1.2x | 1659 / 1886 | 756 / 1018 | 666 / 968 |
@@ -2992,9 +2992,9 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | flowformer-small-sintel | 375x1242 | 336 ms | 250 ms | 196 ms, fp32 engine | 139 ms | 98.9 s | 180 s | 1404 / 1698 | 2438 / 3196 | 299 / 462 | 1080 / 1086 |
 | flowformer-small-things | 1080x1920 | 4003 ms | 3501 ms | 2123 ms, fp32 engine | 1362 ms | 104 s | 270 s | 8780 / 8960 | 10137 / 10216 | 1213 / 1786 | 12488 / 12488 |
 | flowformer-small-things | 375x1242 | 337 ms | 250 ms | 197 ms, fp32 engine | 139 ms | 99.3 s | 182 s | 1404 / 1698 | 2438 / 3196 | 299 / 462 | 1080 / 1086 |
-| flowseek-t | 1080x1920 | 395 ms | 258 ms | 168 ms | 143 ms | 54.2 s | 107 s | 6051 / 6410 | 6126 / 6212 | 770 / 1246 | 11328 / 11350 |
-| flowseek-t-things | 1080x1920 | 395 ms | 258 ms | 168 ms | 143 ms | 54.6 s | 102 s | 6051 / 6410 | 6126 / 6212 | 770 / 1246 | 11330 / 11352 |
-| flowseek-t-things-notartan | 1080x1920 | 395 ms | 258 ms | 168 ms | 143 ms | 54.3 s | 97.5 s | 6051 / 6410 | 6126 / 6212 | 770 / 1246 | 11328 / 11350 |
+| flowseek-t | 1080x1920 | 391 ms | 258 ms | 168 ms | 143 ms | 54.2 s | 107 s | 5964 / 6114 | 6126 / 6212 | 770 / 1246 | 11328 / 11350 |
+| flowseek-t-things | 1080x1920 | 391 ms | 258 ms | 168 ms | 143 ms | 54.6 s | 102 s | 5964 / 6114 | 6126 / 6212 | 770 / 1246 | 11330 / 11352 |
+| flowseek-t-things-notartan | 1080x1920 | 391 ms | 258 ms | 168 ms | 143 ms | 54.3 s | 97.5 s | 5964 / 6114 | 6126 / 6212 | 770 / 1246 | 11328 / 11350 |
 | gmflow-scale1-mixdata | 1080x1920 | 442 ms | 373 ms | 190 ms | 160 ms | 26.7 s | 63.7 s | 1957 / 2566 | 2289 / 2500 | 545 / 618 | 3490 / 3490 |
 | gmflow-scale1-mixdata | 1088x1920 | – | – | 187 ms (fixed 1088x1920 source pair) | – | – | 67.3 s | – | – | – | 4333 / 4390 |
 | gmflow-scale1-things | 1080x1920 | 442 ms | 375 ms | 191 ms | 160 ms | 31.4 s | 68.8 s | 1957 / 2566 | 2289 / 2480 | 545 / 738 | 3490 / 3490 |
@@ -3014,11 +3014,11 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | gmflow-scale2-things | 1080x1920 | 887 ms | 765 ms | 425 ms | 390 ms | 46.7 s | 113 s | 2838 / 3652 | 10865 / 10904 | 1249 / 1426 | 7078 / 7078 |
 | gmflow-scale2-things | 384x1248 | 109 ms | – | 212 ms, fp32 engine (standalone feature CNN, eager transformer and flow update) | – | – | 13.6 s | 501 / 1020 | – | – | 1616 / 2560 |
 | megaflow | 1080x1920 | 1022 ms | 917 ms | 677 ms | 610 ms | 102 s | 214 s | 2633 / 3050 | 2611 / 2886 | 2642 / 2726 | 9265 / 9300 |
-| memflow | 1080x1920 | 963 ms | 1642 ms | 780 ms | 504 ms | 78.9 s | 264 s | 5988 / 6254 | 6813 / 6946 | 1779 / 2324 | 12698 / 12698 |
+| memflow | 1080x1920 | 955 ms | 1642 ms | 780 ms | 504 ms | 78.9 s | 264 s | 5985 / 6082 | 6813 / 6946 | 1779 / 2324 | 12698 / 12698 |
 | memflow | 384x1248 | 143 ms | – | 178 ms, fp32 engine (full fixed-shape flow network, standalone trace export and build) | – | – | 99.3 s | 487 / 560 | – | – | 1171 / 1176 |
-| memflow-kitti | 1080x1920 | 964 ms | 1644 ms | 780 ms | 504 ms | 72.6 s | 265 s | 5988 / 6254 | 6813 / 6946 | 1779 / 2324 | 12698 / 12698 |
+| memflow-kitti | 1080x1920 | 955 ms | 1644 ms | 780 ms | 504 ms | 72.6 s | 265 s | 5985 / 6082 | 6813 / 6946 | 1779 / 2324 | 12698 / 12698 |
 | memflow-kitti | 384x1248 | 142 ms | – | 135 ms (full fixed-shape flow network, standalone engine build) | – | – | 330 s | 488 / 544 | – | – | 859 / 864 |
-| memflow-sintel | 1080x1920 | 964 ms | 1640 ms | 780 ms | 504 ms | 76.0 s | 266 s | 5988 / 6254 | 6813 / 6946 | 1779 / 2324 | 12698 / 12698 |
+| memflow-sintel | 1080x1920 | 955 ms | 1640 ms | 780 ms | 504 ms | 76.0 s | 266 s | 5985 / 6082 | 6813 / 6946 | 1779 / 2324 | 12698 / 12698 |
 | memflow-sintel | 384x1248 | 143 ms | – | 137 ms (full fixed-shape flow network, standalone trace export and build) | – | – | 140 s | 487 / 560 | – | – | 887 / 892 |
 | memfof | 1080x1920 | 365 ms | 291 ms | 160 ms | 217 ms | 50.5 s | 110 s | 1569 / 1988 | 2452 / 2666 | 755 / 992 | 2070 / 2132 |
 | memfof-kitti | 375x1242 | 322 ms | 258 ms | fails: unsupported: engine build needs more than the 16 GB of this GPU (CUDA OOM in the builder) | 195 ms | 48.7 s | – | 1336 / 1762 | 2041 / 2226 | 655 / 844 | – |
@@ -3032,25 +3032,25 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | neuflow-v2 | 1080x1920 | 72.0 ms | 91.4 ms | 65.0 ms | 56.9 ms | 28.5 s | 104 s | 2327 / 2398 | 4529 / 4558 | 491 / 678 | 8710 / 8748 |
 | neuflow-v2-sintel | 1080x1920 | 71.3 ms | 91.4 ms | 64.9 ms | 56.5 ms | 28.5 s | 102 s | 2366 / 2398 | 4529 / 4558 | 491 / 678 | 8710 / 8748 |
 | neuflow-v2-things | 1080x1920 | 71.4 ms | 91.5 ms | 65.0 ms | 56.8 ms | 28.8 s | 104 s | 2366 / 2398 | 4529 / 4558 | 491 / 678 | 8710 / 8748 |
-| raft-large | 1080x1920 | 285 ms | 195 ms | 155 ms | 63.5 ms | 41.3 s | 149 s | 5723 / 6030 | 5886 / 5924 | 330 / 402 | 12672 / 12672 |
+| raft-large | 1080x1920 | 277 ms | 195 ms | 155 ms | 63.5 ms | 41.3 s | 149 s | 5721 / 5758 | 5886 / 5924 | 330 / 402 | 12672 / 12672 |
 | raft-large | 384x1248 | 46.3 ms | – | 58.9 ms, fp32 engine | – | – | 147 s | 423 / 506 | – | – | 873 / 918 |
-| raft-large-kitti | 1080x1920 | 285 ms | 195 ms | 155 ms | 63.2 ms | 39.3 s | 150 s | 5723 / 6030 | 5886 / 5924 | 330 / 402 | 12672 / 12672 |
+| raft-large-kitti | 1080x1920 | 278 ms | 195 ms | 155 ms | 63.2 ms | 39.3 s | 150 s | 5721 / 5758 | 5886 / 5924 | 330 / 402 | 12672 / 12672 |
 | raft-large-kitti | 384x1248 | 46.2 ms | – | 19.8 ms | – | – | 173 s | 423 / 506 | – | – | 845 / 856 |
-| raft-large-things | 1080x1920 | 285 ms | 195 ms | 156 ms | 63.4 ms | 39.4 s | 152 s | 5723 / 6030 | 5886 / 5924 | 330 / 402 | 12672 / 12672 |
+| raft-large-things | 1080x1920 | 277 ms | 195 ms | 156 ms | 63.4 ms | 39.4 s | 152 s | 5721 / 5758 | 5886 / 5924 | 330 / 402 | 12672 / 12672 |
 | raft-large-things | 384x1248 | 46.2 ms | – | 59.0 ms, fp32 engine | – | – | 161 s | 423 / 506 | – | – | 873 / 918 |
-| raft-small | 1080x1920 | 140 ms | 110 ms | 98.1 ms | 36.5 ms | 37.0 s | 122 s | 5603 / 5908 | 5704 / 5728 | 208 / 220 | 12416 / 12416 |
+| raft-small | 1080x1920 | 137 ms | 110 ms | 98.1 ms | 36.5 ms | 37.0 s | 122 s | 5601 / 5648 | 5704 / 5728 | 208 / 220 | 12416 / 12416 |
 | raft-small | 384x1248 | 24.4 ms | – | 20.7 ms, fp32 engine | – | – | 178 s | 385 / 434 | – | – | 803 / 820 |
 | recover-cx | 1080x1920 | 103 ms | 89.9 ms | 47.5 ms | 52.4 ms | 13.9 s | 41.6 s | 738 / 1012 | 504 / 572 | 566 / 718 | 603 / 632 |
 | recover-mn | 1080x1920 | 44.4 ms | 32.2 ms | 21.2 ms | 22.5 ms | 14.4 s | 56.9 s | 548 / 872 | 365 / 416 | 284 / 424 | 425 / 466 |
 | recover-rn | 1080x1920 | 62.8 ms | 48.8 ms | 28.9 ms | 30.7 ms | 9.34 s | 34.1 s | 559 / 896 | 375 / 432 | 398 / 480 | 419 / 466 |
-| sea-raft-m | 1080x1920 | 269 ms | 191 ms | 132 ms | 67.3 ms | 34.3 s | 70.0 s | 5835 / 6554 | 5869 / 5920 | 336 / 358 | 11110 / 11130 |
-| sea-raft-m-kitti | 1080x1920 | 269 ms | 191 ms | 132 ms | 67.1 ms | 34.9 s | 69.7 s | 5835 / 6554 | 5869 / 5920 | 336 / 358 | 11110 / 11130 |
-| sea-raft-m-spring | 1080x1920 | 46.3 ms | 35.7 ms | 20.9 ms | 21.7 ms | 24.1 s | 53.5 s | 589 / 788 | 624 / 642 | 149 / 166 | 960 / 1008 |
+| sea-raft-m | 1080x1920 | 247 ms | 191 ms | 132 ms | 67.3 ms | 34.3 s | 70.0 s | 5792 / 5876 | 5869 / 5920 | 336 / 358 | 11110 / 11130 |
+| sea-raft-m-kitti | 1080x1920 | 247 ms | 191 ms | 132 ms | 67.1 ms | 34.9 s | 69.7 s | 5792 / 5876 | 5869 / 5920 | 336 / 358 | 11110 / 11130 |
+| sea-raft-m-spring | 1080x1920 | 41.3 ms | 35.7 ms | 20.9 ms | 21.7 ms | 24.1 s | 53.5 s | 548 / 578 | 624 / 642 | 149 / 166 | 960 / 1008 |
 | sea-raft-m-spring | 544x960 | – | – | 4.43 ms (fixed 544x960 source pair with the checkpoint's internal half resize) | – | – | 47.1 s | – | – | – | 291 / 318 |
-| sea-raft-m-things | 1080x1920 | 269 ms | 192 ms | 132 ms | 67.2 ms | 34.9 s | 73.6 s | 5835 / 6554 | 5869 / 5920 | 336 / 358 | 11110 / 11130 |
-| sea-raft-s | 1080x1920 | 209 ms | 150 ms | 108 ms | 44.0 ms | 35.4 s | 68.0 s | 5793 / 6508 | 5828 / 5876 | 314 / 336 | 11043 / 11078 |
-| sea-raft-s-kitti | 1080x1920 | 209 ms | 150 ms | 108 ms | 43.9 ms | 31.8 s | 67.3 s | 5793 / 6508 | 5828 / 5876 | 314 / 336 | 11043 / 11078 |
-| sea-raft-s-spring | 1080x1920 | 32.5 ms | 25.1 ms | 15.0 ms | 14.5 ms | 18.7 s | 45.6 s | 547 / 742 | 582 / 596 | 128 / 144 | 909 / 954 |
+| sea-raft-m-things | 1080x1920 | 247 ms | 192 ms | 132 ms | 67.2 ms | 34.9 s | 73.6 s | 5792 / 5876 | 5869 / 5920 | 336 / 358 | 11110 / 11130 |
+| sea-raft-s | 1080x1920 | 195 ms | 150 ms | 108 ms | 44.0 ms | 35.4 s | 68.0 s | 5772 / 5874 | 5828 / 5876 | 314 / 336 | 11043 / 11078 |
+| sea-raft-s-kitti | 1080x1920 | 195 ms | 150 ms | 108 ms | 43.9 ms | 31.8 s | 67.3 s | 5772 / 5874 | 5828 / 5876 | 314 / 336 | 11043 / 11078 |
+| sea-raft-s-spring | 1080x1920 | 29.3 ms | 25.1 ms | 15.0 ms | 14.5 ms | 18.7 s | 45.6 s | 527 / 556 | 582 / 596 | 128 / 144 | 909 / 954 |
 | sea-raft-s-spring | 544x960 | – | – | 3.01 ms (fixed 544x960 source pair with the checkpoint's internal half resize) | – | – | 38.8 s | – | – | – | 215 / 278 |
 | waft-a1 | 1080x1920 | 742 ms | 610 ms | 343 ms | 358 ms | 84.7 s | 166 s | 1837 / 2916 | 3479 / 3638 | 1155 / 2392 | 1625 / 1672 |
 | waft-a1-kitti | 1080x1920 | 741 ms | 610 ms | 343 ms | 357 ms | 84.1 s | 168 s | 1837 / 2916 | 3479 / 3758 | 1155 / 2392 | 1625 / 1672 |
@@ -3072,9 +3072,9 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | romav2 | 768x1024 | 550 ms | 723 ms | 353 ms | 350 ms | 360 s | 185 s | 1989 / 2476 | 3030 / 3144 | 1890 / 2460 | 6694 / 6740 |
 | xfeat | 768x1024 | 8.14 ms | 5.65 ms | 5.50 ms, fp32 engine (standalone image CNN, eager keypoint selection and matching) | 6.59 ms | 30.8 s | 11.8 s | 122 / 154 | 186 / 212 | 132 / 152 | 268 / 416 |
 | xfeat-lighterglue | 768x1024 | 21.8 ms | 16.2 ms | public API unavailable | 19.8 ms | 39.7 s | – | 445 / 508 | 262 / 278 | 445 / 478 | – |
-| alltracker | 480x854 | 385 ms | 284 ms | 228 ms (standalone 16-frame refinement windows only) | 213 ms | 105 s | 52.5 s | 885 / 998 | 1273 / 1358 | 967 / 1068 | 1658 / 1922 |
+| alltracker | 480x854 | 385 ms | 284 ms | 228 ms (standalone 16-frame refinement windows only) | 191 ms | 105 s | 52.5 s | 885 / 998 | 1273 / 1358 | 842 / 936 | 1658 / 1922 |
 | alltracker | 16x256x256 | 412 ms | – | fails: unsupported: torch.export stops at the data-dependent loop over the unique query start frames (alltracker/model.py:205, queries[:, 0].long().unique().tolist(), GuardOnDataDependentSymNode) | – | – | – | 1438 / 2512 | – | – | – |
-| alltracker-tiny | 480x854 | 330 ms | 229 ms | 168 ms (standalone 16-frame refinement windows only) | 217 ms | 103 s | 51.2 s | 919 / 1178 | 1198 / 1338 | 978 / 1166 | 1743 / 1834 |
+| alltracker-tiny | 480x854 | 330 ms | 229 ms | 168 ms (standalone 16-frame refinement windows only) | 186 ms | 103 s | 51.2 s | 919 / 1178 | 1198 / 1338 | 841 / 996 | 1743 / 1834 |
 | alltracker-tiny | 16x256x256 | 302 ms | – | fails: unsupported: torch.export stops at the data-dependent loop over the unique query start frames (alltracker/model.py:205, queries[:, 0].long().unique().tolist(), GuardOnDataDependentSymNode) | – | – | – | 1364 / 2548 | – | – | – |
 | bootstapir | 480x854 | 226 ms | 183 ms | 99.4 ms (24 frames with 256 queries) | 118 ms | 207 s | 248 s | 507 / 768 | 758 / 832 | 508 / 676 | 905 / 908 |
 | cotracker3-offline | 480x854 | 159 ms | 135 ms | 163 ms (24 frames with 256 queries) | 132 ms | 36.5 s | 193 s | 756 / 1014 | 755 / 902 | 666 / 1124 | 871 / 874 |
