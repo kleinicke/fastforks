@@ -4095,6 +4095,21 @@ _ORIN_NANO: dict[MeasuredKey, tuple[_Profile, ...]] = {
         ),
         _TORCH_211_ORIN,
     ),
+    # siglip2-b16-512 224x224 (12-18): 19.352 -> 8.407 ms (2.30x, bit-identical), peak reserved 208 -> 234 MiB.
+    ("siglip2-b16-512@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn90300",
+                "fvm_conv@ceb960b5dd29:sm_87",
+                "fvm_extra@f4ed85605d3f:sm_87",
+                "fvm_mb@055dee27c530:sm_87",
+                "fvm_r3@f82678bf82e5:sm_87",
+                "torch_ln@3b6bb6d1c902:sm_87",
+            ),
+            ("dc3df9f40f64583d3f037fd8f08bf55768f520f3ee7db954d965f55f8b2ac7a2",),
+        ),
+        _TORCH_211_ORIN,
+    ),
     # clip-b16-openai 224x224 (12-13): 15.879 -> 8.066 ms (1.97x), peak reserved 208 -> 234 MiB.
     ("clip-b16-openai@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (
