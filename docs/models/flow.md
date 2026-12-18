@@ -31,10 +31,10 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`memflow`](#memflow) | yes | 4.103 | 504, 6.2x | 2324, 0.15x |
 | [`memflow-kitti`](#memflow) | yes | 0.600 † | 504, 6.4x | 2324, 0.15x |
 | [`memflow-sintel`](#memflow) | yes | 1.218 † | 504, 6.4x | 2324, 0.15x |
-| [`memfof`](#memfof) | yes | 10.891 † | 217, 2.5x | 992, 0.46x |
-| [`memfof-kitti`](#memfof) | yes | 15.577 † | 974 | 4096 |
-| [`memfof-sintel`](#memfof) | yes | 2.978 † | 975 | 4096 |
-| [`memfof-spring`](#memfof) | yes | 10.780 † | 216, 4.8x | 960, 0.36x |
+| [`memfof`](#memfof) | yes | 10.891 † | 208, 2.5x | 736, 0.34x |
+| [`memfof-kitti`](#memfof) | yes | 15.577 † | 939 | 3496 |
+| [`memfof-sintel`](#memfof) | yes | 2.978 † | 939 | 3496 |
+| [`memfof-spring`](#memfof) | yes | 10.780 † | 208, 5.0x | 716, 0.27x |
 | [`neuflow-v2`](#neuflow_v2) | yes | 1.577 † | 56.9, 1.3x | 678, 0.15x |
 | [`neuflow-v2-sintel`](#neuflow_v2) | yes | 1.566 † | 56.5, 1.3x | 678, 0.15x |
 | [`neuflow-v2-things`](#neuflow_v2) | yes | 4.095 | 56.8, 1.3x | 678, 0.14x |
@@ -521,14 +521,14 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `memfof` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 531<br>365<br>217<br>291<br>160 | 2003 / 2144<br>1569 / 1988<br>755 / 992<br>2452 / 2666<br>2070 / 2132 |
-| `memfof-kitti` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>OOM<br>2223<br>974<br>1951 (full flow inference with expandable CUDA segments)<br>961 | –<br>–<br>14125 / 14488<br>3822 / 4096<br>14294 / 14654<br>11454 / 11454 |
-| `memfof-kitti` | synthetic (375x1242) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 927<br>322<br>195<br>258<br>fails: unsupported: engine build needs more than the 16 GB of this GPU (CUDA OOM in the builder) | 1968 / 2276<br>1336 / 1762<br>655 / 844<br>2041 / 2226<br>– |
+| `memfof` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 531<br>365<br>208<br>291<br>160 | 2003 / 2144<br>1569 / 1988<br>621 / 736<br>2452 / 2666<br>2070 / 2132 |
+| `memfof-kitti` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>OOM<br>2223<br>939<br>1951 (full flow inference with expandable CUDA segments)<br>961 | –<br>–<br>14125 / 14488<br>3309 / 3496<br>14294 / 14654<br>11454 / 11454 |
+| `memfof-kitti` | synthetic (375x1242) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 927<br>322<br>188<br>258<br>fails: unsupported: engine build needs more than the 16 GB of this GPU (CUDA OOM in the builder) | 1968 / 2276<br>1336 / 1762<br>532 / 614<br>2041 / 2226<br>– |
 | `memfof-kitti` | synthetic (384x1248) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>330<br>–<br>1335 (ResNet encoders with eager correlation, flow update and upsampling) | –<br>1371 / 1816<br>–<br>4252 / 5692 |
-| `memfof-sintel` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>2223<br>975<br>1949<br>960 | –<br>14125 / 14488<br>3822 / 4096<br>14294 / 14636<br>11454 / 11454 |
-| `memfof-sintel` | synthetic (375x1242) | original<br>portable<br>kernels<br>portable + torch.compile | 894<br>322<br>195<br>258 | 1968 / 2176<br>1336 / 1762<br>655 / 844<br>2041 / 2226 |
+| `memfof-sintel` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>2223<br>939<br>1949<br>960 | –<br>14125 / 14488<br>3309 / 3496<br>14294 / 14636<br>11454 / 11454 |
+| `memfof-sintel` | synthetic (375x1242) | original<br>portable<br>kernels<br>portable + torch.compile | 894<br>322<br>188<br>258 | 1968 / 2176<br>1336 / 1762<br>532 / 614<br>2041 / 2226 |
 | `memfof-sintel` | synthetic (384x1248) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>330<br>–<br>1334 (ResNet encoders with eager correlation, flow update and upsampling) | –<br>1371 / 1816<br>–<br>4252 / 5692 |
-| `memfof-spring` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1035<br>365<br>216<br>310<br>161 | 2340 / 2676<br>1570 / 1956<br>755 / 960<br>2452 / 2666<br>2108 / 2162 |
+| `memfof-spring` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1035<br>365<br>208<br>310<br>161 | 2340 / 2676<br>1570 / 1956<br>621 / 716<br>2452 / 2666<br>2108 / 2162 |
 | `memfof-spring` | synthetic (1088x1920) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>–<br>–<br>160 (fixed 1088x1920 source pair) | –<br>–<br>–<br>2070 / 2112 |
 
 <details><summary>Details</summary>

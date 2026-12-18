@@ -790,10 +790,10 @@ with FP32 coordinates and interpolation. Eager inference and dynamic profiles ke
 
 | Checkpoint | Kernels ms | Kernels MiB | TensorRT ms | TensorRT MiB |
 |---|---:|---:|---:|---:|
-| memfof-kitti | 974.285 | 3822 | 961.022 | 11454 |
-| memfof-sintel | 975.306 | 3822 | 960.275 | 11454 |
+| memfof-kitti | 938.774 | 3309 | 961.022 | 11454 |
+| memfof-sintel | 938.910 | 3309 | 960.275 | 11454 |
 
-At this size TensorRT saves 13–15 ms and requires about three times the memory of kernels.
+At this size kernels saves 21–22 ms and requires less than a third of the memory of TensorRT.
 The resized KITTI protocol above gave high absolute endpoint error for both backends. On the KITTI
 checkpoint, portable FP16 averaged 34.134 px and TensorRT 34.137 px. On the Sintel checkpoint the
 corresponding means were 17.323 and 17.280 px. Use the separate native-resolution table for accuracy
@@ -804,12 +804,19 @@ and sums them in FP32. Processing 4,096 query rows at a time bounds the partial 
 The recurrent updates reuse the same attention matrix. Recomputing it with SDPA used less memory
 but took 1,878 ms in the KITTI checkpoint trial.
 
-Compared with `a0130adb5`, latency dropped from 1,036.55 and 1,037.71 ms to the values above.
+Compared with `a0130adb5`, latency dropped from 1,036.55 and 1,037.71 ms to 974.285 and 975.306 ms.
 Both versions peaked at 3,822 MiB allocated and 4,096 MiB reserved. At 375 × 1242 the original
 aggregation remains active. Across the 200 resized KITTI pairs, mean endpoint error increased by
 0.00032 px for the KITTI checkpoint and 0.00264 px for Sintel. The largest single-pair change was
 0.127 px on pair 63 for Sintel. To repeat the accuracy run, use `tools/eval_flow.py` with
 `--refs memfof-kitti,memfof-sintel --modes kernels --resize 1080x1920` on both revisions.
+
+The subsequent refinement change in `6ffeec1ea` packs context, local motion and global motion
+once per update. Only the hidden state changes between blocks. Aggregation still sees the original
+FP32 flow channels. Across the four checkpoints, 20 comparisons with the previous implementation
+gave exactly equal flow tensors, including odd sizes and batches of two. Peak allocated memory
+for KITTI and Sintel fell from 3,822 to 3,309 MiB and reserved memory from 4,096 to 3,496 MiB.
+For Spring the median fell from 216.488 to 208.071 ms and peak allocation from 755 to 621 MiB.
 
 ## Omni-DC at 994 × 1482
 
