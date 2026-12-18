@@ -78,7 +78,7 @@ def test_cost_map_dispatch_and_half_accumulation() -> None:
         assert not _plane_sweep.use_cost_maps(large, 128, fused=True)
         assert _plane_sweep.use_cost_maps(large, 128)
         before = torch.backends.cuda.matmul.allow_fp16_accumulation
-        got = _plane_sweep.sample_costs(q, q, grid)
+        got = _plane_sweep.sample_costs(q, q, grid, fast_tiles=True)
         assert torch.backends.cuda.matmul.allow_fp16_accumulation == before
     torch.testing.assert_close(got, torch.full((4, 2, 8, 8), 128.0, device="cuda"))
 

@@ -302,6 +302,23 @@ class _Base(_Common):
             return self.net(x[None], k[None], c2w[None], near, far)
 
 
+def _sample_neighbors(  # noqa: PLR0913 - features, camera geometry and tiling
+    ref: torch.Tensor,
+    targets: torch.Tensor,
+    k: torch.Tensor,
+    poses: torch.Tensor,
+    candidates: torch.Tensor,
+    *,
+    fast_tiles: bool,
+) -> torch.Tensor:
+    _, neighbors, channels, h, w = targets.shape
+    scores = []
+    for i in range(neighbors):
+        grid = projected_grid(k, poses[:, i], candidates, h, w)
+        scores.append(sample_costs(ref, targets[:, i], grid, fast_tiles=fast_tiles) / channels**0.5)
+    return torch.stack(scores, 1).mean(1)
+
+
 def _chunked_cost_volume(  # noqa: PLR0913, PLR0917 - MultiViewUniMatch hook
     _net: MultiViewUniMatch,
     ref: torch.Tensor,
@@ -325,11 +342,7 @@ def _chunked_cost_volume(  # noqa: PLR0913, PLR0917 - MultiViewUniMatch hook
             queries = ref.unsqueeze(1).expand_as(targets).flatten(0, 1)
             costs = sample_costs(queries, targets.flatten(0, 1), grid) / channels**0.5
             return costs.unflatten(0, (b, neighbors)).mean(1)
-        scores = []
-        for i in range(neighbors):
-            grid = projected_grid(k, poses[:, i], candidates, h, w)
-            scores.append(sample_costs(ref, targets[:, i], grid) / channels**0.5)
-        return torch.stack(scores, 1).mean(1)
+        return _sample_neighbors(ref, targets, k, poses, candidates, fast_tiles=False)
     # grid_sample and the subsequent multiply each produce this many bytes per depth plane.
     bytes_per_plane = targets.numel() * targets.element_size()
     chunk = max(1, _PORTABLE_WARP_BYTES // bytes_per_plane)
@@ -386,7 +399,7 @@ def _fused_cost_volume(
         and torch.get_float32_matmul_precision() == "highest"
         and use_cost_maps(ref, candidates.shape[1], fused=True)
     ):
-        return _chunked_cost_volume(_net, ref, targets, k, poses, candidates, _grid_sample_disable_cudnn)
+        return _sample_neighbors(ref, targets, k, poses, candidates, fast_tiles=True)
     ref = ref.contiguous(memory_format=torch.channels_last)
     out = ref.new_empty((b, candidates.shape[1], h, w), dtype=torch.float32)
     for i in range(neighbors):

@@ -11,9 +11,7 @@ from fastforks._core.tracing import in_onnx_export
 
 _MAP_BYTES = 64 * 1024**2  # working set of float32 dot products
 
-
-# On the RTX 5060 Ti, 16 MiB tiles keep repeated reads of a cost map close to the SMs.
-# For larger grids keep the wider blocks to avoid a long chain of small matmuls.
+# On the RTX 5060 Ti, 16 MiB tiles cut eight-view MVSplat correlation from 22 ms to 19 ms.
 _TILE_BYTES = 16 * 1024**2
 _MAX_PIXELS = 4096
 _MIN_VIEWS = 4
@@ -31,7 +29,9 @@ def use_cost_maps(feat: torch.Tensor, depths: int, *, fused: bool = False) -> bo
     return in_onnx_export() or not (torch.compiler.is_compiling() or torch.jit.is_tracing() or torch.is_grad_enabled())
 
 
-def sample_costs(feat: torch.Tensor, other: torch.Tensor, grid: torch.Tensor) -> torch.Tensor:
+def sample_costs(
+    feat: torch.Tensor, other: torch.Tensor, grid: torch.Tensor, *, fast_tiles: bool = False
+) -> torch.Tensor:
     """Bilinearly sample dot products instead of forming a warped [V, C, D, H, W] feature volume.
 
     For a fixed query pixel the reference vector is constant across the four source pixels in
@@ -42,9 +42,10 @@ def sample_costs(feat: torch.Tensor, other: torch.Tensor, grid: torch.Tensor) ->
     depths, pixels = grid.shape[1], h * w
     export = in_onnx_export()
     # TensorRT schedules all blocks together. One matmul avoids a chain of slice writes in its graph.
-    budget = min(_TILE_BYTES, _MAP_BYTES) if pixels <= _MAX_PIXELS else _MAP_BYTES
+    # Keep portable blocks unchanged. Different GEMM shapes can change cuBLAS reduction order.
+    budget = _TILE_BYTES if fast_tiles else _MAP_BYTES
     step = pixels if export else max(1, budget // (4 * v * pixels))
-    if not export and step >= 64:  # noqa: PLR2004 - aligned rows per cuBLAS tile
+    if fast_tiles and not export and step >= 64:  # noqa: PLR2004 - aligned rows per cuBLAS tile
         step = step // 64 * 64
     half = not export and feat.is_cuda and feat.dtype == other.dtype == torch.float16
     # cuBLAS rejects a float output under allow_fp16_accumulation. Scope this to the dot

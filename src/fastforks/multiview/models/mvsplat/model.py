@@ -191,6 +191,9 @@ def correlation(  # noqa: PLR0913 - camera geometry and execution precision
     feat = feat.to(dtype)
     v, c, h, w = feat.shape
     d = disp.shape[1]
+    fast_tiles = fused is cuda_accumulate and use_cost_maps(feat, d, fused=True)
+    if fast_tiles:
+        fused = None
     dev = feat.device
     ys, xs = torch.meshgrid(torch.arange(h, device=dev), torch.arange(w, device=dev), indexing="ij")
     grid = torch.stack((xs, ys, torch.ones_like(xs)), 0).float().view(1, 3, h * w)
@@ -219,8 +222,8 @@ def correlation(  # noqa: PLR0913 - camera geometry and execution precision
             # Points behind the other camera can overflow the half grid. cuDNN interpolates
             # infinite coordinates as NaNs. Beyond ±3 even a two-pixel axis samples only zero.
             g = g.clamp(-4, 4)
-        if scalar_maps:
-            out = out + sample_costs(feat, other, g.to(feat.dtype))
+        if scalar_maps or fast_tiles:
+            out = out + sample_costs(feat, other, g.to(feat.dtype), fast_tiles=fast_tiles)
             continue
         for j in range(0, d, DEPTH_CHUNK):
             gj = g[:, j : j + DEPTH_CHUNK].reshape(v, -1, w, 2).to(feat.dtype)
@@ -268,15 +271,9 @@ class Net(nn.Module):
         lo, hi = 1.0 / far.float(), 1.0 / near.float()
         disp = lo[:, None] + torch.linspace(0.0, 1.0, CANDIDATES, device=feat.device)[None] * (hi - lo)[:, None]
         head: Any = p.depth_head_lowres[0]
-        scalar_maps = use_cost_maps(feat, CANDIDATES, fused=self.fused_correlation is not None)
+        scalar_maps = self.fused_correlation is None and use_cost_maps(feat, CANDIDATES)
         costs = correlation(
-            feat,
-            k,
-            c2w,
-            disp,
-            dtype=head.weight.dtype,
-            fused=None if scalar_maps else self.fused_correlation,
-            scalar_maps=scalar_maps,
+            feat, k, c2w, disp, dtype=head.weight.dtype, fused=self.fused_correlation, scalar_maps=scalar_maps
         )
         corr = torch.cat((to_run_dtype(costs, feat.dtype), feat), 1)  # .to: a no-op in the float32 MLX twin
         del costs
