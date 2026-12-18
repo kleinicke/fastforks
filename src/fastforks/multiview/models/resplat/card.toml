@@ -6,6 +6,7 @@ uses = ["cspnext", "depth_anything_v2", "mlx_flow", "mlx_graph", "mlx_port", "ml
 outputs = ["depth", "confidence", "gaussians"]  # confidence: largest match probability over the depth candidates; gaussians: MultiViewResult.gaussians (not a map)
 
 limitations = [
+  "The standalone TensorRT benchmark times the full eight-view call. TensorRT runs the Gaussian initialization and refinement heads. PyTorch runs depth, kNN and rendering. The complete model still requires input-dependent shapes. See tools/trt_debug/resplat_heads.py.",
   "The held-out RGB scores use the authors’ two released RealEstate10K example scenes. They measure novel-view rendering on those scenes. DTU uses a different scene scale, and its depth scores are specific to the DTU setup.",
   "Portable runs upstream's two CUDA extensions (kNN, gsplat rasteriser) as PyTorch ops: 2.8x (base) / 3.5x (small) slower than the bf16 original at 480x640. Slow: kNN topk ~28 %, compositing cumprod/pow ~30 % of GPU time. Kernels: 2.0x / 1.4x faster.",
   "Apple MLX: hand-written network (UniMatch, DINOv2, cost volume, depth and Gaussian heads) and refinement with Metal kernels, no torch graph. 8 views on an M1 Pro: base 256x256 fp16 11.2 s / 5.3 GB, fp32 19.3 s / 9.5 GB; small 256x448 fp16 1.7 s / 1.5 GB, fp32 2.2 s / 2.5 GB.",

@@ -661,10 +661,10 @@ Commercial use: `resplat-small-dl3dv`: yes; `resplat-base-re10k`: **no** (weight
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `resplat-small-dl3dv` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 942<br>557<br>906<br>335<br>500<br>public API unavailable | 5681 / 5918<br>5623 / 5858<br>1195 / 1340<br>1179 / 1308<br>1059 / 1158<br>– |
+| `resplat-small-dl3dv` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 942<br>557<br>906<br>335<br>500<br>904 (Gaussian initialization and refinement heads with eager depth, kNN and rendering) | 5681 / 5918<br>5623 / 5858<br>1195 / 1340<br>1179 / 1308<br>1059 / 1158<br>1412 / 1560 |
 | `resplat-small-dl3dv` | synthetic (256x448) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>1254<br>–<br>1362 (Gaussian initialization and refinement heads with eager depth and rendering) | –<br>902 / 1568<br>–<br>1367 / 1800 |
 | `resplat-small-dl3dv` | synthetic (480x640) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 493<br>824<br>299<br>1538<br>public API unavailable | 5148 / 5376<br>1103 / 1238<br>1102 / 2088<br>4995 / 5138<br>– |
-| `resplat-base-re10k` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>2834<br>2419<br>1218<br>1798<br>fails: unsupported: renderer needs a data-dependent Gaussian count (torch.export cannot specialize int(cnt.sum()) in resplat/render.py) | –<br>10902 / 13684<br>4457 / 5874<br>4368 / 5084<br>4770 / 5494<br>– |
+| `resplat-base-re10k` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>2834<br>2419<br>1218<br>1798<br>2392 (Gaussian initialization and refinement heads with eager depth, kNN and rendering) | –<br>10902 / 13684<br>4457 / 5874<br>4368 / 5084<br>4770 / 5494<br>5381 / 6860 |
 | `resplat-base-re10k` | synthetic (256x256) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>1049<br>–<br>1028 (Gaussian initialization and refinement heads with eager depth and rendering) | –<br>1863 / 2680<br>–<br>2173 / 2988 |
 | `resplat-base-re10k` | synthetic (480x640) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2521<br>2273<br>1117<br>7098 (standalone Gaussian initialization and recurrent refinement heads, eager rendering and geometry)<br>fails: unsupported: the full model cannot be exported (the Gaussian pruning in the renderer reads data-dependent counts with .tolist(), torch.export raises GuardOnDataDependentSymNode) | 10139 / 12684<br>4150 / 5794<br>4078 / 5946<br>4656 / 7630<br>– |
 
@@ -685,9 +685,9 @@ Commercial use: `resplat-small-dl3dv`: yes; `resplat-base-re10k`: **no** (weight
 - Outputs: depth, confidence, gaussians; kind: `metric`
 - Input size: any H x W >= 1, resized or padded inside the model
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `resplat-small-dl3dv` 3000x4000 (5.9 GiB peak allocated, 7.0 reserved); `resplat-base-re10k` 3000x4000 (7.8 GiB peak allocated, 11.2 reserved)
-- `resplat-small-dl3dv` 8x512x640, first call: portable + torch.compile 152 s (cold Inductor cache).
+- `resplat-small-dl3dv` 8x512x640, first call: portable + torch.compile 152 s (cold Inductor cache), TensorRT fp16 34 s (ONNX + engine).
 - `resplat-small-dl3dv` 480x640, first call: portable + torch.compile 243 s (cold Inductor cache).
-- `resplat-base-re10k` 8x512x640, first call: portable + torch.compile 171 s (cold Inductor cache).
+- `resplat-base-re10k` 8x512x640, first call: portable + torch.compile 171 s (cold Inductor cache), TensorRT fp16 29 s (ONNX + engine).
 - `resplat-base-re10k` 480x640, first call: portable + torch.compile 13 s (cold Inductor cache).
 - `resplat-small-dl3dv` original (fp32) 8x512x640: cvg/resplat@cae7ddc4cdbd EncoderReSplat, pointops + gsplat extensions, 2 refinement steps, float32 (8x512x640 float RGB profile)
 - `resplat-small-dl3dv` original 8x512x640: the authors' mixed-precision option (bfloat16); cvg/resplat@cae7ddc4cdbd EncoderReSplat, pointops + gsplat extensions, 2 refinement steps, released bfloat16 autocast (8x512x640 float RGB profile)
@@ -727,6 +727,7 @@ CPU, float32: max |diff| <= 5e-05 vs the original. GPU, float16 (the default), p
 
 ### Limitations
 
+- The standalone TensorRT benchmark times the full eight-view call. TensorRT runs the Gaussian initialization and refinement heads. PyTorch runs depth, kNN and rendering. The complete model still requires input-dependent shapes. See tools/trt_debug/resplat_heads.py.
 - The held-out RGB scores use the authors’ two released RealEstate10K example scenes. They measure novel-view rendering on those scenes. DTU uses a different scene scale, and its depth scores are specific to the DTU setup.
 - Portable runs upstream's two CUDA extensions (kNN, gsplat rasteriser) as PyTorch ops: 2.8x (base) / 3.5x (small) slower than the bf16 original at 480x640. Slow: kNN topk ~28 %, compositing cumprod/pow ~30 % of GPU time. Kernels: 2.0x / 1.4x faster.
 - Apple MLX: hand-written network (UniMatch, DINOv2, cost volume, depth and Gaussian heads) and refinement with Metal kernels, no torch graph. 8 views on an M1 Pro: base 256x256 fp16 11.2 s / 5.3 GB, fp32 19.3 s / 9.5 GB; small 256x448 fp16 1.7 s / 1.5 GB, fp32 2.2 s / 2.5 GB.
