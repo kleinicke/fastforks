@@ -85,7 +85,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `geocalib-pinhole` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 106<br>53.4<br>29.0<br>73.1<br>public API unavailable | 502 / 558<br>321 / 366<br>282 / 494<br>246 / 300<br>– |
+| `geocalib-pinhole` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 106<br>53.4<br>29.0<br>73.1<br>74.5 (standalone FP32 field predictor only) | 502 / 558<br>321 / 366<br>282 / 494<br>246 / 300<br>540 / 556 |
 | `geocalib-pinhole` | synthetic (1920x1440) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>53.5<br>–<br>109 (field predictor only, standalone build) | –<br>279 / 324<br>–<br>540 / 558 |
 
 <details><summary>Details</summary>
@@ -102,7 +102,7 @@ Commercial use: yes.
 - Outputs: intrinsics, gravity, roll, pitch, vfov
 - Input size: any H x W >= 32, padded to a multiple of 32
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `geocalib-pinhole` 3000x4000 (0.5 GiB peak allocated, 0.6 reserved)
-- `geocalib-pinhole` 1080x1920, first call: portable + torch.compile 28 s (cold Inductor cache).
+- `geocalib-pinhole` 1080x1920, first call: portable + torch.compile 28 s (cold Inductor cache), TensorRT fp32 29 s (ONNX + engine).
 - `geocalib-pinhole` 1920x1440, first call: TensorRT fp32 43 s (ONNX + engine).
 - `geocalib-pinhole` original 1080x1920: torch.autocast(float16) around the call; cvg/GeoCalibdedb29f94fc GeoCalib.calibrate (pinhole), its kornia resize / crop / LM fit
 - `geocalib-pinhole` load / first call: original 1.8 s / 0.841 s, portable 0.27 s / 1.837 s, kernels 0.44 s / 0.745 s
@@ -132,7 +132,7 @@ CPU, float32: max |diff| <= 0.0032 vs the original. GPU, float16 (the default), 
 ### Limitations
 
 - The Levenberg-Marquardt loop branches and logs on its convergence (35 graph breaks: `torch.compile` runs with breaks, no `torch.export`); its damping, singularity check and early stop are batch-wide, as upstream, so a batch is one problem and an image's result can depend on its batch mates.
-- The standalone FP32 TensorRT benchmark accelerates the 416 x 320 field predictor and uses the usual PyTorch camera optimizer. On 97 portrait LaMAR images the largest angle difference was 0.000048 degrees.
+- TensorRT runs the FP32 field predictor only. PyTorch fits the camera. Compared with portable FP32, angle differences stayed below 0.001° on 67 LaMAR landscape photos and 90 DAVIS frames at 1080 x 1920. At 1920 x 1440, the largest difference on 97 LaMAR portraits was 0.000048°.
 
 </details>
 
