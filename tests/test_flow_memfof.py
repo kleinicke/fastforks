@@ -193,3 +193,29 @@ def test_split_attention_preserves_key_order(monkeypatch: pytest.MonkeyPatch) ->
     torch.testing.assert_close(memfof._aggregate_split(agg, attn, fmap), agg(attn, fmap), rtol=0, atol=0.002)
     other = attn.transpose(-1, -2)
     torch.testing.assert_close(memfof._aggregate_split(agg, other, fmap), agg(other, fmap), rtol=0, atol=0)
+
+
+@torch.inference_mode()
+def test_refine_motion_packs_only_after_full_precision_aggregation() -> None:
+    from fastforks.flow.models.memfof.net.update import GMAUpdateBlock  # noqa: PLC0415
+
+    class Aggregate(torch.nn.Module):
+        def forward(self, attention, motion):
+            assert motion.dtype == torch.float32
+            return motion + attention
+
+    class Refine(torch.nn.Module):
+        def forward(self, packed):
+            hidden, context, local, aggregated = packed.half().chunk(4, dim=1)
+            return hidden * context + local - aggregated
+
+    block = GMAUpdateBlock(2, 4, hdim=8, cdim=8)
+    block.aggregator = Aggregate()
+    block.refine = torch.nn.ModuleList([Refine(), Refine()])
+    rng = torch.Generator().manual_seed(7)
+    state, context, motion, attention = (torch.randn(2, 8, 7, 11, generator=rng) for _ in range(4))
+    state, context = state.half(), context.half()
+    expected = block.refine_motion(state, context, motion, attention)
+    actual = memfof._refine_motion(block, state, context, motion, attention)
+    torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+    assert actual.is_contiguous(memory_format=torch.channels_last)

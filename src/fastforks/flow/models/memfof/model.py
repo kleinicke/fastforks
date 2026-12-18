@@ -37,6 +37,8 @@ if TYPE_CHECKING:
     from fastforks._core.kernels import CubinModule
     from fastforks.flow._runner import Context
 
+    from .net.update import GMAUpdateBlock
+
 _REFINE_ROWS = 24  # fixed: rows per pointwise ConvNeXt chunk for large updates (memory bound, not numerics)
 _REFINE_MIN_PIXELS = 16_384  # fixed: update size from which the pointwise work is chunked
 
@@ -367,6 +369,45 @@ def _aggregate_split(agg: Aggregate, attn: torch.Tensor, fmap: torch.Tensor) -> 
     return fmap + agg.gamma * out
 
 
+def _refine_motion(
+    block: GMAUpdateBlock,
+    net: torch.Tensor,
+    inp: torch.Tensor,
+    motion_features: torch.Tensor,
+    attention: torch.Tensor,
+) -> torch.Tensor:
+    """Pack the fixed channels once per motion update. Only the hidden state changes between blocks."""
+    # The four flow channels in motion_features are still float32. Preserve them in the attention residual
+    # before doing the same cast as _refine_fused, directly into the channels-last input of both blocks.
+    global_motion = block.aggregator(attention, motion_features)
+    batch, channels, height, width = net.shape
+    packed = torch.empty(
+        (batch, 4 * channels, height, width), device=net.device, dtype=torch.float16, memory_format=torch.channels_last
+    )
+    hidden, context, local, aggregated = packed.chunk(4, dim=1)
+    context.copy_(inp)
+    local.copy_(motion_features)
+    aggregated.copy_(global_motion)
+    del global_motion
+    for layer in block.refine:
+        hidden.copy_(net)
+        net = layer(packed)
+    return net
+
+
+def _fuse_refinement(update: GMAUpdateBlock) -> None:
+    for block in cast("Iterable[ConvNextBlock]", update.refine):
+        if block.gamma is not None and block.pwconv1.in_features % 8 == 0 and block.pwconv1.out_features % 8 == 0:
+            block.__dict__["_fused"] = (
+                block.norm.weight.detach().half(),
+                block.norm.bias.detach().half(),
+                block.gamma.detach().float().contiguous(),
+            )
+            override(block, _refine_fused)
+    if all("_fused" in block.__dict__ for block in update.refine):
+        override(update, _refine_motion, "refine_motion")
+
+
 class Kernels(Portable):
     """The portable fp16 pass with the correlation windows computed on the fly (`raft_flow`): no all-pairs volume."""
 
@@ -380,14 +421,7 @@ class Kernels(Portable):
             if isinstance(m, torch.nn.Conv2d) and m.kernel_size == (3, 3) and name.startswith(_HACC_PREFIX):
                 override(m, cudnn_hacc.module_conv_fused_bias)
                 m._hacc = True  # noqa: SLF001 - read by `_basic_block`
-        for block in cast("Iterable[ConvNextBlock]", self.net.update_block.refine):
-            if block.gamma is not None and block.pwconv1.in_features % 8 == 0 and block.pwconv1.out_features % 8 == 0:
-                block.__dict__["_fused"] = (
-                    block.norm.weight.detach().half(),
-                    block.norm.bias.detach().half(),
-                    block.gamma.detach().float().contiguous(),
-                )
-                override(block, _refine_fused)
+        _fuse_refinement(self.net.update_block)
         precise = "pad_conv" in ctx.card.kernel_libs_on(ctx.device) and precise_conv.available(ctx.device)
         for m in self.net.modules():
             if isinstance(m, BasicBlock):
