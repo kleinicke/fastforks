@@ -11,7 +11,7 @@
 | software | JetPack 6 (L4T 36.4.7), torch 2.11, CUDA 12.6 kernels, cuDNN 9.3 |
 | torch (rows) | 2.11.0 |
 | measured | 2026-12-13 to 2026-12-18 |
-| rows | 774 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
+| rows | 776 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -440,6 +440,7 @@ Note: the card has no kernels mode.
 | model | time (ms): portable fp16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|
 | [`c-radio-v3-b`](../models/features.md#c_radio) | 14.8 | 8.48 | 1.7x | 223 / 396 | 220 / 256 |
+| [`clip-b16-laion2b`](../models/features.md#clip) | 14.5 | 8.35 | 1.7x | 191 / 368 | 187 / 216 |
 | [`clip-b16-openai`](../models/features.md#clip) | 15.5 | 8.29 | 1.9x | 193 / 368 | 187 / 236 |
 | [`convnext_tiny.fb_in22k`](../models/features.md#convnext_features) | 15.4 | 5.36 | 2.9x | 75 / 130 | 71 / 116 |
 | [`dinov2-vitb14`](../models/features.md#dinov2) | 15.5 | 14.5 | 1.1x | 188 / 208 | 192 / 206 |
@@ -659,7 +660,7 @@ Note: measured with PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True; with the d
 
 ## Random-weight estimates
 
-155 models whose checkpoints were not on this device yet, timed with random weights of the same architecture, shapes and dtypes (`docs/data/speed-random/jetson-orin-nano-super-8gb.jsonl`). Speed and memory only: no golden check, and data-dependent steps (detection post-processing, OCR, matching) may take a different time than on real images with the real weights. A model leaves this section once it is measured with its real checkpoint.
+199 models whose checkpoints were not on this device yet, timed with random weights of the same architecture, shapes and dtypes (`docs/data/speed-random/jetson-orin-nano-super-8gb.jsonl`). Speed and memory only: no golden check, and data-dependent steps (detection post-processing, OCR, matching) may take a different time than on real images with the real weights. A model leaves this section once it is measured with its real checkpoint.
 
 ### Stereo, synthetic, 994x1482, random weights
 
@@ -667,7 +668,10 @@ Note: measured with PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True; with the d
 |---|---|---|---|---|---|
 | [`cas-gwcnet-c-sceneflow`](../models/stereo.md#cas_gwcnet) | 2507 | 1064 | 2.4x | 1675 / 2484 | 1481 / 1856 |
 | [`dlnr-middlebury`](../models/stereo.md#dlnr) | 2148 | 1392 | 1.5x | 1112 / 1768 | 836 / 1104 |
+| [`foundationstereo-vit-s`](../models/stereo.md#foundationstereo) | 15850 | 11876 | 1.3x | 1798 / 3370 | 1643 / 2660 |
 | [`las2-l`](../models/stereo.md#las2) | 466 | 255 | 1.8x | 619 / 674 | 274 / 380 |
+| [`mocha-v2-sceneflow`](../models/stereo.md#mocha_stereo) | 7596 | 3835 | 2.0x | 1603 / 1924 | 1376 / 1744 |
+| [`monster-mix-all`](../models/stereo.md#monster) | 12034 | 4889 | 2.5x | 1923 / 2250 | 1860 / 2192 |
 | [`s2m2-l`](../models/stereo.md#s2m2) | 5662 | 2931 | 1.9x | 3573 / 3832 | 1222 / 1776 |
 | [`s2m2-m`](../models/stereo.md#s2m2) | 3769 | 1954 | 1.9x | 2529 / 2786 | 912 / 1648 |
 | [`s2m2-xl`](../models/stereo.md#s2m2) | – | 5765 | – | – | 1716 / 2260 |
@@ -677,11 +681,16 @@ Note: measured with PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True; with the d
 | model | time (ms): portable fp16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|
 | [`any2full-b`](../models/depth.md#any2full) | 197 | 149 | 1.3x | 533 / 626 | 419 / 554 |
+| [`any2full-l`](../models/depth.md#any2full) | 441 | 342 | 1.3x | 1164 / 1344 | 1019 / 1210 |
 | [`da3-large-1.1`](../models/depth.md#depth_anything_3) | 199 | 143 | 1.4x | 817 / 894 | 805 / 890 |
+| [`da3metric-large`](../models/depth.md#depth_anything_3) | 163 | 111 | 1.5x | 767 / 842 | 755 / 878 |
+| [`depth-anything-v2-l`](../models/depth.md#depth_anything_v2) | 325 | 234 | 1.4x | 1003 / 1158 | 874 / 1030 |
 | [`depth-anything-v2-metric-hypersim-b`](../models/depth.md#depth_anything_v2) | 126 | 77.9 | 1.6x | 431 / 500 | 330 / 440 |
 | [`depth-anything-v2-metric-hypersim-l`](../models/depth.md#depth_anything_v2) | 326 | 234 | 1.4x | 1003 / 1158 | 874 / 1030 |
 | [`depth-anything-v2-metric-vkitti-b`](../models/depth.md#depth_anything_v2) | 126 | 78.7 | 1.6x | 431 / 500 | 330 / 440 |
 | [`depth-anything-v2-metric-vkitti-l`](../models/depth.md#depth_anything_v2) | 326 | 235 | 1.4x | 1003 / 1158 | 874 / 1030 |
+| [`distill-any-depth-b`](../models/depth.md#depth_anything_v2) | 125 | 77.8 | 1.6x | 431 / 500 | 330 / 440 |
+| [`distill-any-depth-l`](../models/depth.md#depth_anything_v2) | 326 | 234 | 1.4x | 1003 / 1158 | 874 / 1030 |
 | [`lingbot-depth-dc`](../models/depth.md#lingbot_depth) | 1617 | 1272 | 1.3x | 1490 / 1738 | 1112 / 1180 |
 | [`moge-2-vitb-normal`](../models/depth.md#moge) | 527 | 297 | 1.8x | 671 / 980 | 626 / 764 |
 | [`moge-2-vitl-normal`](../models/depth.md#moge) | 879 | 561 | 1.6x | 1110 / 1458 | 1064 / 1204 |
@@ -702,15 +711,21 @@ Note: measured with PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True; with the d
 | [`coatnet_rmlp_2_rw_224.sw_in1k`](../models/classification.md#coatnet) | 49.9 | 33.1 | 1.5x | 215 / 248 | 201 / 272 |
 | [`convnext_base.fb_in1k`](../models/classification.md#convnext) | 29.0 | 22.2 | 1.3x | 189 / 272 | 193 / 218 |
 | [`convnext_base.fb_in22k_ft_in1k`](../models/classification.md#convnext) | 28.8 | 20.2 | 1.4x | 189 / 272 | 193 / 218 |
+| [`convnext_base.fb_in22k_ft_in1k_384`](../models/classification.md#convnext) | 34.6 | 24.3 | 1.4x | 207 / 270 | 208 / 236 |
 | [`convnext_large.fb_in1k`](../models/classification.md#convnext) | 27.8 | 21.9 | 1.3x | 408 / 450 | 409 / 444 |
+| [`convnext_large.fb_in22k_ft_in1k`](../models/classification.md#convnext) | 28.0 | 20.6 | 1.4x | 408 / 450 | 409 / 444 |
+| [`convnext_large.fb_in22k_ft_in1k_384`](../models/classification.md#convnext) | 56.9 | 41.6 | 1.4x | 432 / 486 | 432 / 472 |
 | [`convnext_small.fb_in1k`](../models/classification.md#convnext) | 27.6 | 20.3 | 1.4x | 122 / 232 | 118 / 132 |
 | [`convnext_small.fb_in22k_ft_in1k`](../models/classification.md#convnext) | 28.5 | 22.6 | 1.3x | 122 / 232 | 118 / 132 |
 | [`convnext_small.fb_in22k_ft_in1k_384`](../models/classification.md#convnext) | 29.1 | 21.3 | 1.4x | 137 / 234 | 131 / 152 |
+| [`convnext_tiny.fb_in22k_ft_in1k`](../models/classification.md#convnext) | 16.3 | – | – | 77 / 130 | – |
 | [`convnext_tiny.fb_in22k_ft_in1k_384`](../models/classification.md#convnext) | 16.6 | 12.3 | 1.3x | 93 / 132 | 87 / 110 |
+| [`davit_base.msft_in1k`](../models/classification.md#davit) | 51.3 | 46.2 | 1.1x | 196 / 290 | 193 / 286 |
 | [`davit_small.msft_in1k`](../models/classification.md#davit) | 50.7 | 47.1 | 1.1x | 119 / 234 | 116 / 232 |
 | [`efficientformer_l3.snap_dist_in1k`](../models/classification.md#efficientformer) | 27.2 | 21.7 | 1.3x | 80 / 120 | 78 / 120 |
-| [`efficientformer_l7.snap_dist_in1k`](../models/classification.md#efficientformer) | 40.1 | – | – | 186 / 318 | – |
+| [`efficientformer_l7.snap_dist_in1k`](../models/classification.md#efficientformer) | 40.1 | 33.7 | 1.2x | 186 / 318 | 183 / 318 |
 | [`efficientformerv2_l.snap_dist_in1k`](../models/classification.md#efficientformerv2) | 62.7 | 49.9 | 1.3x | 65 / 186 | 66 / 170 |
+| [`focalnet_base_lrf.ms_in1k`](../models/classification.md#focalnet) | 69.1 | 50.9 | 1.4x | 200 / 238 | 204 / 236 |
 | [`focalnet_base_srf.ms_in1k`](../models/classification.md#focalnet) | 63.3 | 50.3 | 1.3x | 199 / 236 | 202 / 234 |
 | [`focalnet_small_lrf.ms_in1k`](../models/classification.md#focalnet) | 69.0 | 51.7 | 1.3x | 117 / 174 | 116 / 182 |
 | [`focalnet_small_srf.ms_in1k`](../models/classification.md#focalnet) | 65.4 | 46.2 | 1.4x | 116 / 174 | 114 / 180 |
@@ -739,14 +754,20 @@ Note: measured with PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True; with the d
 | model | time (ms): portable fp16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|
 | [`segformer-b2-clothes`](../models/segmentation.md#segformer) | 47.7 | 37.2 | 1.3x | 129 / 176 | 104 / 156 |
+| [`segformer-b5-face-parsing`](../models/segmentation.md#segformer) | 107 | 98.5 | 1.1x | 252 / 300 | 242 / 294 |
 
 ### Segmentation, synthetic, 1024x2048, random weights
 
 | model | time (ms): portable fp16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|
+| [`deeplabv3-r101-d8-ade20k`](../models/segmentation.md#mmseg) | 308 | 204 | 1.5x | 414 / 644 | 358 / 386 |
 | [`deeplabv3plus-r101-d8-ade20k`](../models/segmentation.md#mmseg) | 344 | 163 | 2.1x | 400 / 628 | 361 / 440 |
+| [`dinov2-b-linear-ade20k`](../models/segmentation.md#dinov2_linear) | 233 | 174 | 1.3x | 599 / 778 | 607 / 770 |
+| [`dinov2-l-linear-ade20k`](../models/segmentation.md#dinov2_linear) | 538 | 422 | 1.3x | 1007 / 1254 | 1015 / 1240 |
+| [`eomt-l-dinov3-ade20k`](../models/segmentation.md#eomt) | 357 | 302 | 1.2x | 1333 / 1650 | 935 / 1268 |
 | [`hrnet-w48-fcn-ade20k`](../models/segmentation.md#mmseg) | 215 | 101 | 2.1x | 335 / 540 | 268 / 342 |
 | [`pspnet-r101-d8-ade20k`](../models/segmentation.md#mmseg) | 298 | 182 | 1.6x | 353 / 582 | 338 / 396 |
+| [`segformer-b5-ade20k`](../models/segmentation.md#segformer) | 328 | 180 | 1.8x | 422 / 620 | 339 / 468 |
 | [`segnext-mscan-b-ade20k`](../models/segmentation.md#segnext) | 273 | 103 | 2.6x | 262 / 332 | 170 / 214 |
 | [`segnext-mscan-l-ade20k`](../models/segmentation.md#segnext) | 414 | 209 | 2.0x | 305 / 398 | 256 / 300 |
 
@@ -766,8 +787,10 @@ Note: measured with PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True; with the d
 |---|---|---|---|---|---|
 | [`efficientvit-sam-l1`](../models/promptable_segmentation.md#efficientvit_sam) | 58.7 | 49.7 | 1.2x | 164 / 206 | 166 / 194 |
 | [`efficientvit-sam-l2`](../models/promptable_segmentation.md#efficientvit_sam) | 68.7 | 57.0 | 1.2x | 190 / 222 | 192 / 226 |
+| [`efficientvit-sam-xl0`](../models/promptable_segmentation.md#efficientvit_sam) | 114 | 91.6 | 1.3x | 401 / 514 | 348 / 370 |
 | [`efficientvit-sam-xl1`](../models/promptable_segmentation.md#efficientvit_sam) | 177 | 142 | 1.2x | 573 / 664 | 521 / 600 |
 | [`sam-hq-vit-h`](../models/promptable_segmentation.md#sam_hq) | 1246 | 853 | 1.5x | 1446 / 1732 | 1451 / 1670 |
+| [`sam-hq-vit-l`](../models/promptable_segmentation.md#sam_hq) | 725 | 461 | 1.6x | 798 / 1072 | 771 / 862 |
 | [`sam-vit-h`](../models/promptable_segmentation.md#sam) | 1227 | 835 | 1.5x | 1430 / 1676 | 1435 / 1684 |
 | [`sam-vit-l`](../models/promptable_segmentation.md#sam) | 706 | 441 | 1.6x | 783 / 958 | 758 / 862 |
 | [`sam2.1-hiera-base-plus`](../models/promptable_segmentation.md#sam2) | 229 | 146 | 1.6x | 379 / 522 | 344 / 466 |
@@ -782,8 +805,10 @@ Note: measured with PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True; with the d
 | [`dfine-l-coco`](../models/detection.md#dfine) | 81.3 | 63.4 | 1.3x | 122 / 140 | 134 / 148 |
 | [`dfine-x-coco`](../models/detection.md#dfine) | 95.4 | 68.2 | 1.4x | 199 / 236 | 204 / 220 |
 | [`faster-rcnn-r50-fpn-3x-coco`](../models/detection.md#rcnn) | 152 | 114 | 1.3x | 321 / 438 | 334 / 464 |
+| [`grounding-dino-base`](../models/detection.md#grounding_dino) | 960 | 428 | 2.2x | 975 / 1332 | 1055 / 1276 |
 | [`lw-detr-large-coco`](../models/detection.md#lwdetr) | 49.0 | 50.4 | 1.0x | 166 / 198 | 167 / 198 |
 | [`lw-detr-medium-coco`](../models/detection.md#lwdetr) | 41.0 | 43.1 | 0.9x | 102 / 112 | 102 / 112 |
+| [`lw-detr-xlarge-coco`](../models/detection.md#lwdetr) | 82.5 | 74.6 | 1.1x | 313 / 344 | 315 / 336 |
 | [`rf-detr-l-coco`](../models/detection.md#rfdetr) | 50.8 | 50.2 | 1.0x | 130 / 146 | 130 / 148 |
 | [`rf-detr-seg-2xl-coco`](../models/detection.md#rfdetr) | 181 | 100 | 1.8x | 253 / 436 | 251 / 436 |
 | [`rf-detr-seg-l-coco`](../models/detection.md#rfdetr) | 92.5 | 73.5 | 1.3x | 273 / 334 | 275 / 336 |
@@ -793,8 +818,11 @@ Note: measured with PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True; with the d
 | [`rtdetrv2-m-coco`](../models/detection.md#rtdetrv2) | 50.2 | 35.1 | 1.4x | 115 / 146 | 133 / 162 |
 | [`rtdetrv2-ms-coco`](../models/detection.md#rtdetrv2) | 52.3 | 33.1 | 1.6x | 125 / 158 | 140 / 186 |
 | [`rtdetrv2-x-coco`](../models/detection.md#rtdetrv2) | 87.8 | 57.9 | 1.5x | 213 / 252 | 229 / 272 |
+| [`rtdetrv4-l-coco`](../models/detection.md#dfine) | 84.2 | 62.9 | 1.3x | 122 / 140 | 134 / 148 |
 | [`rtdetrv4-m-coco`](../models/detection.md#dfine) | 68.5 | 51.1 | 1.3x | 96 / 124 | 100 / 136 |
 | [`rtdetrv4-x-coco`](../models/detection.md#dfine) | 91.8 | 69.3 | 1.3x | 199 / 236 | 204 / 220 |
+| [`rtmdet-l-coco`](../models/detection.md#rtmdet) | 219 | 210 | 1.0x | 160 / 198 | 143 / 190 |
+| [`rtmdet-x-coco`](../models/detection.md#rtmdet) | 86.8 | 74.4 | 1.2x | 261 / 304 | 237 / 330 |
 | [`yolox-l`](../models/detection.md#yolox) | 42.4 | 37.0 | 1.1x | 152 / 184 | 143 / 168 |
 | [`yolox-x`](../models/detection.md#yolox) | 71.7 | 64.1 | 1.1x | 252 / 288 | 237 / 306 |
 
@@ -817,6 +845,8 @@ Note: measured with PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True; with the d
 | [`rtmw-l-384`](../models/pose.md#rtmpose) | 219 | 147 | 1.5x | 326 / 570 | 287 / 372 |
 | [`rtmw-m`](../models/pose.md#rtmpose) | 78.1 | 44.9 | 1.7x | 159 / 220 | 149 / 202 |
 | [`rtmw-x`](../models/pose.md#rtmpose) | 168 | 110 | 1.5x | 307 / 440 | 285 / 380 |
+| [`rtmw-x-384`](../models/pose.md#rtmpose) | 341 | 238 | 1.4x | 430 / 718 | 410 / 468 |
+| [`vitpose-base`](../models/pose.md#vitpose) | 106 | 85.1 | 1.3x | 283 / 366 | 302 / 372 |
 | [`vitpose-plus-base`](../models/pose.md#vitpose) | 106 | 85.3 | 1.2x | 283 / 366 | 302 / 372 |
 | [`vitpose-plus-huge`](../models/pose.md#vitpose) | 546 | 446 | 1.2x | 1361 / 1526 | 1390 / 1538 |
 | [`vitpose-plus-large`](../models/pose.md#vitpose) | 282 | 243 | 1.2x | 715 / 778 | 738 / 796 |
@@ -830,24 +860,34 @@ Note: measured with PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True; with the d
 | [`c-radio-v3-l`](../models/features.md#c_radio) | 27.3 | 29.5 | 0.9x | 647 / 768 | 646 / 708 |
 | [`c-radio-v4-h`](../models/features.md#c_radio) | – | 44.2 | – | – | 1286 / 1422 |
 | [`c-radio-v4-so400m`](../models/features.md#c_radio) | 33.3 | 33.1 | 1.0x | 879 / 1076 | 872 / 920 |
-| [`clip-b16-laion2b`](../models/features.md#clip) | 14.7 | 16.8 | 0.9x | 191 / 368 | 187 / 208 |
 | [`clip-h14-378-dfn5b`](../models/features.md#clip) | 69.3 | 55.2 | 1.3x | 1252 / 1436 | 1229 / 1360 |
 | [`clip-h14-dfn5b`](../models/features.md#clip) | 69.3 | 55.2 | 1.3x | 1253 / 1540 | 1228 / 1342 |
 | [`clip-h14-laion2b`](../models/features.md#clip) | – | 55.5 | – | – | 1227 / 1344 |
 | [`clip-l14-336-openai`](../models/features.md#clip) | 35.2 | 32.3 | 1.1x | 602 / 704 | 601 / 646 |
+| [`clip-l14-datacompxl`](../models/features.md#clip) | 32.5 | 31.0 | 1.0x | 600 / 706 | 600 / 630 |
 | [`clip-l14-dfn2b`](../models/features.md#clip) | 35.2 | 30.0 | 1.2x | 602 / 706 | 600 / 646 |
+| [`clip-l14-laion2b`](../models/features.md#clip) | 32.5 | 31.4 | 1.0x | 600 / 706 | 600 / 630 |
 | [`clip-l14-openai`](../models/features.md#clip) | 35.3 | 32.0 | 1.1x | 602 / 706 | 600 / 646 |
 | [`convnext_base.fb_in22k`](../models/features.md#convnext_features) | 27.8 | 20.1 | 1.4x | 187 / 272 | 190 / 198 |
 | [`convnext_large.fb_in22k`](../models/features.md#convnext_features) | 28.0 | 21.5 | 1.3x | 405 / 450 | 403 / 444 |
 | [`convnext_small.fb_in22k`](../models/features.md#convnext_features) | 27.9 | 19.9 | 1.4x | 121 / 232 | 115 / 132 |
 | [`dinov2-vitb14-reg`](../models/features.md#dinov2) | 14.5 | 15.4 | 0.9x | 189 / 208 | 192 / 206 |
 | [`dinov2-vitl14-reg`](../models/features.md#dinov2) | 34.8 | 30.2 | 1.2x | 603 / 648 | 606 / 628 |
+| [`dinov3-convnext-base`](../models/features.md#dinov3_convnext) | 24.7 | 15.5 | 1.6x | 187 / 194 | 190 / 198 |
+| [`dinov3-convnext-large`](../models/features.md#dinov3_convnext) | 25.7 | 18.5 | 1.4x | 398 / 440 | 403 / 444 |
 | [`dinov3-convnext-small`](../models/features.md#dinov3_convnext) | 24.4 | 17.1 | 1.4x | 113 / 130 | 115 / 134 |
+| [`dinov3-vitb16`](../models/features.md#dinov3) | 17.2 | 12.1 | 1.4x | 185 / 208 | 173 / 208 |
 | [`dinov3-vith16plus`](../models/features.md#dinov3) | 69.8 | 56.5 | 1.2x | 1656 / 1748 | 1652 / 1750 |
+| [`dinov3-vitl16`](../models/features.md#dinov3) | 33.8 | 25.7 | 1.3x | 594 / 628 | 592 / 648 |
 | [`pe-core-b16-224`](../models/features.md#perception_encoder) | 22.0 | 19.2 | 1.1x | 208 / 348 | 202 / 208 |
 | [`pe-core-l14-336`](../models/features.md#perception_encoder) | 43.3 | 34.2 | 1.3x | 627 / 706 | 627 / 650 |
+| [`pe-spatial-b16-512`](../models/features.md#perception_encoder) | 21.5 | 17.0 | 1.3x | 192 / 348 | 188 / 208 |
+| [`pe-spatial-l14-448`](../models/features.md#perception_encoder) | 42.7 | 31.9 | 1.3x | 602 / 706 | 602 / 630 |
 | [`siglip2-b16-512`](../models/features.md#siglip2) | 15.5 | 17.2 | 0.9x | 206 / 346 | 201 / 208 |
+| [`siglip2-l16-256`](../models/features.md#siglip2) | 27.5 | 31.7 | 0.9x | 620 / 724 | 621 / 648 |
+| [`siglip2-l16-512`](../models/features.md#siglip2) | 28.4 | 31.6 | 0.9x | 624 / 720 | 623 / 648 |
 | [`siglip2-so400m14-224`](../models/features.md#siglip2) | 35.5 | 36.1 | 1.0x | 855 / 1034 | 847 / 870 |
+| [`siglip2-so400m14-378`](../models/features.md#siglip2) | 35.7 | 36.3 | 1.0x | 856 / 1052 | 848 / 870 |
 | [`siglip2-so400m16-256`](../models/features.md#siglip2) | 33.3 | 34.7 | 1.0x | 853 / 1052 | 846 / 870 |
 | [`siglip2-so400m16-512`](../models/features.md#siglip2) | 33.3 | 36.2 | 0.9x | 856 / 1032 | 847 / 868 |
 | [`tipsv2-l14`](../models/features.md#tipsv2) | 33.6 | 30.5 | 1.1x | 599 / 626 | 602 / 628 |
@@ -856,9 +896,11 @@ Note: measured with PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True; with the d
 
 | model | time (ms): portable fp16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|
+| [`clip-b16-openai-text`](../models/retrieval.md#image_text) | 19.4 | 14.6 | 1.3x | 313 / 342 | 310 / 362 |
 | [`lvface-b`](../models/retrieval.md#lvface) | 30.3 | 29.4 | 1.0x | 233 / 250 | 234 / 250 |
 | [`lvface-l`](../models/retrieval.md#lvface) | 30.0 | 30.8 | 1.0x | 517 / 530 | 518 / 530 |
 | [`lvface-s`](../models/retrieval.md#lvface) | 15.7 | 16.8 | 0.9x | 160 / 184 | 161 / 184 |
+| [`siglip2-b16-256-text`](../models/retrieval.md#image_text) | 22.8 | 17.6 | 1.3x | 751 / 764 | 748 / 802 |
 
 ### Flow, synthetic, 1080x1920, random weights
 
@@ -878,6 +920,8 @@ Note: measured with PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True; with the d
 |---|---|---|---|---|---|
 | [`loma-b128`](../models/matching.md#loma) | 1190 | 726 | 1.6x | 857 / 1222 | 463 / 796 |
 | [`loma-g`](../models/matching.md#loma) | 2338 | 1792 | 1.3x | 2200 / 2820 | 1460 / 1736 |
+| [`loma-l`](../models/matching.md#loma) | 2128 | 1593 | 1.3x | 1664 / 2554 | 1194 / 1482 |
+| [`loma-r`](../models/matching.md#loma) | 2075 | 1534 | 1.4x | 1523 / 2420 | 1121 / 1396 |
 
 ### Tracking, synthetic, 480x854, random weights
 
@@ -898,6 +942,7 @@ Note: measured with PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True; with the d
 | model | time (ms): portable fp16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|
 | [`dat-2-x4`](../models/restoration.md#dat) | 7047 | 5220 | 1.3x | 1165 / 2396 | 986 / 1204 |
+| [`drct-l-x4`](../models/restoration.md#drct) | 10853 | 8783 | 1.2x | 1668 / 3598 | 1569 / 2878 |
 | [`nafnet-sidd`](../models/restoration.md#nafnet) | 550 | 190 | 2.9x | 564 / 632 | 444 / 504 |
 | [`real-hat-gan-x4`](../models/restoration.md#hat) | 8734 | 6678 | 1.3x | 1357 / 3082 | 1033 / 1318 |
 | [`restormer-derain`](../models/restoration.md#restormer) | 1434 | 995 | 1.4x | 701 / 886 | 728 / 1328 |
