@@ -58,3 +58,26 @@ def test_missed_by_both_is_still_visible_in_the_annotations() -> None:
     assert (result["visible"], result["visible_max"], result["flips"]) == (18, 0, 0)
     assert (result["labeled_visible"], result["labeled_visible_max"]) == (19, 391)
     assert (result["missed_by_both"], result["missed_by_both_max"], result["max"]) == (1, 391, 501)
+
+
+def test_staged_window_forwards_carried_state_and_keeps_short_windows_eager(monkeypatch: pytest.MonkeyPatch) -> None:
+    from unittest.mock import Mock  # noqa: PLC0415
+
+    monkeypatch.setenv("PYTORCH_CUDA_ALLOC_CONF", "backend:native")
+    from trt_debug.alltracker_window import staged_window  # noqa: PLC0415
+
+    original = Mock()
+    engine = Mock()
+    anchor, frames = torch.ones(3), torch.zeros(16, 3)
+    flow, confidence = torch.ones(16, 2), torch.full((16, 2), 0.5)
+    engine.run.return_value = {"mask": 3, "flow": 1, "conf": 2}
+    predict = staged_window(original, engine)
+    assert predict(anchor, frames, flow, confidence, 4) == (1, 2, 3)
+    engine.run.assert_called_once_with(anchor=anchor, features=frames, flow_in=flow, conf_in=confidence)
+    original.assert_not_called()
+    with pytest.raises(ValueError, match="four iterations"):
+        predict(anchor, frames, flow, confidence, 3)
+    short = (anchor, frames[:1], flow[:1], confidence[:1], 4)
+    assert predict(*short) is original.return_value
+    original.assert_called_once_with(*short)
+    engine.run.assert_called_once()

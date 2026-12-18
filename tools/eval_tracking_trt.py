@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import json
 import statistics
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -102,10 +103,6 @@ def compare(
 @torch.inference_mode()
 def evaluate(ref: str, path: Path, out: Path) -> None:
     """Evaluate the same fixed inputs on a trusted engine and its portable module."""
-    names = sequences(1)
-    if not names:
-        msg = f"no TAP-Vid DAVIS sequences in {ROOT}"
-        raise FileNotFoundError(msg)
     digest = sha256_of(path)
     engine = TensorRTEngine(path)
     expected = ((BENCH_FRAMES, 3, HEIGHT, WIDTH), (COUNT, 3))
@@ -113,6 +110,19 @@ def evaluate(ref: str, path: Path, out: Path) -> None:
         msg = f"expected a tracking engine with shapes {expected}"
         raise ValueError(msg)
     module = tracking.load(ref, mode="portable", device="cuda").module()
+    evaluate_pair(ref, digest, out, module, engine.run)
+
+
+_Predict = Callable[[torch.Tensor, torch.Tensor], dict[str, torch.Tensor]]
+
+
+@torch.inference_mode()
+def evaluate_pair(ref: str, digest: str, out: Path, portable: _Predict, candidate: _Predict) -> None:
+    """Compare a full engine or a staged tracker on exactly the same video and prompt set."""
+    names = sequences(1)
+    if not names:
+        msg = f"no TAP-Vid DAVIS sequences in {ROOT}"
+        raise FileNotFoundError(msg)
     rows: list[dict[str, Any]] = []
     with out.open("x", encoding="utf-8") as file:
         for name in names:
@@ -126,7 +136,7 @@ def evaluate(ref: str, path: Path, out: Path) -> None:
             video = torch.from_numpy(np.stack(images)).permute(0, 3, 1, 2).contiguous().cuda().float() / 255
             queries = grid_queries(HEIGHT, WIDTH, BENCH_GRID, video.device)
             queries[: len(q)] = torch.from_numpy(q).cuda()
-            result = compare(first, occ, gt, module(video, queries), engine.run(video, queries))
+            result = compare(first, occ, gt, portable(video, queries), candidate(video, queries))
             row = {"ref": ref, "dataset": DATASET, "engine": digest, "name": name, **result}
             print(json.dumps(row, allow_nan=False), file=file, flush=True)
             rows.append(row)
