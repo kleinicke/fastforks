@@ -5509,6 +5509,42 @@ _ORIN_NANO: dict[MeasuredKey, tuple[_Profile, ...]] = {
         ),
         _TORCH_211_ORIN,
     ),
+    # convnext_small.fb_in22k 224x224 (12-18, random wts): 20.035 -> 8.346 ms (2.40x, identical), 132 -> 156 MiB.
+    ("convnext_small.fb_in22k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            (
+                "fs@4d5e5a1be799:sm_87",
+                "fvm_conv@ceb960b5dd29:sm_87",
+                "fvm_seg@58079d9f4f49:sm_87",
+            ),
+            ("73a192db2a11f1afd86556fcbcdf589dab94af7d4e5a0fe3d57f492bca5159e1",),
+        ),
+        _TORCH_211_ORIN,
+    ),
+    # dinov3-vitl16 224x224 (12-19, random wts): 24.265 -> 20.514 ms (1.18x, identical), reserved 648 -> 632 MiB.
+    ("dinov3-vitl16@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            (
+                "dpt_fused@ce53793027e8:sm_87",
+                "fastbb@5b37161647d8:sm_87",
+                "vit_gemm@c005aed69b5e:sm_87",
+            ),
+            ("dcb2e45127cccbf1601e5f42fef165eea275c8e5213197e8dcf3f48822718179",),
+        ),
+        _TORCH_211_ORIN,
+    ),
+    # convnext_large.fb_in1k 224x224 (12-18): 20.496 -> 17.674 ms (1.16x, identical), reserved 444 -> 470 MiB.
+    ("convnext_large.fb_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            (
+                "fs@4d5e5a1be799:sm_87",
+                "fvm_conv@ceb960b5dd29:sm_87",
+                "fvm_seg@58079d9f4f49:sm_87",
+            ),
+            ("657d0be988c24d14138f74805c34c69b5e493596a92dadbd3a63e7079ddbe28e",),
+        ),
+        _TORCH_211_ORIN,
+    ),
     # clip-b16-openai 224x224 (12-13): 15.879 -> 8.066 ms (1.97x), peak reserved 208 -> 234 MiB.
     ("clip-b16-openai@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (
