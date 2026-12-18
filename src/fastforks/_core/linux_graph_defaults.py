@@ -30,7 +30,12 @@ _RGB = 3
 _BOX_COORDINATES = 4
 _HOST_RGB_TASKS = {"classification", "detection", "features"}
 _PAIR_TASKS = {"flow", "interpolation", "stereo"}
-_GUIDE_ROUTES = {"matting": "matting-trimap", "restoration": "restoration-mask", "depth": "depth-prompt"}
+GUIDE_ROUTES = {
+    ("matting", "trimap"): "matting-trimap",
+    ("matting", "mask"): "matting-mask",
+    ("restoration", "mask"): "restoration-mask",
+    ("depth", "prompt_depth"): "depth-prompt",
+}
 _MEASURED_VRAM_CLASS = 15 << 30  # visible capacity of the measured 16 GiB board is slightly lower than 16 GiB
 # Boards whose own profiles were measured at a smaller capacity: Jetson Orin Nano 8 GB shows 7.44 GiB (shared memory)
 _BOARD_VRAM_CLASS = {"Orin": 7 << 30}
@@ -65,10 +70,11 @@ class PoseBoxes(NamedTuple):
 
 
 class ImageGuide(NamedTuple):
-    """Original image and float guide map of a request: matting trimap, inpainting mask or depth prompt."""
+    """Original image, float guide map and the public keyword that determines its meaning."""
 
     image: object
     guide: object
+    keyword: str
 
 
 @functools.cache
@@ -245,7 +251,7 @@ def _pose_boxes(boxes: object, device: torch.device) -> TensorSignature | None:
 
 def _guided_inputs(call: ImageGuide, device: torch.device) -> tuple[TensorSignature, TensorSignature] | None:
     """The image and its guide: a `[1, 1, H, W]` map of the image size or a 2-D map of any size (depth prompt)."""
-    image, guide = call
+    image, guide, _ = call
     rgb = _image_tensor(image, device)
     if rgb is None or rgb[0] != "f32-bchw-contiguous" or not isinstance(guide, torch.Tensor):
         return None
@@ -332,9 +338,9 @@ def _workload_key(model: Model, call: object, device: torch.device) -> MeasuredK
     if isinstance(call, VideoQueries) and task == "tracking":
         args = _tracking_inputs(call, device)
         return None if args is None else (ref, mode, dtype, "tracking-video-queries", args)
-    if isinstance(call, ImageGuide) and task in _GUIDE_ROUTES:
+    if isinstance(call, ImageGuide) and (route := GUIDE_ROUTES.get((task, call.keyword))) is not None:
         args = _guided_inputs(call, device)
-        return None if args is None else (ref, mode, dtype, _GUIDE_ROUTES[task], args)
+        return None if args is None else (ref, mode, dtype, route, args)
     if isinstance(call, TextBatch | PromptDecode | ConceptDecode | CachedMatch) or (
         task == "pose" and isinstance(call, PoseBoxes | torch.Tensor)
     ):

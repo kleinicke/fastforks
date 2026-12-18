@@ -113,7 +113,11 @@ class MattingModel(core.Model):
             out = self._runner(chunk, tri)
             return self._check_outputs(out, {"alpha": (chunk.shape[0], *chunk.shape[-2:])})
 
-        graph_input = None if mask is not None else image if trimap is None else ImageGuide(image, trimap)
+        graph_input = image
+        if mask is not None:
+            graph_input = ImageGuide(image, mask, "mask")
+        elif trimap is not None:
+            graph_input = ImageGuide(image, trimap, "trimap")
         maps = unbatch(self._batched(run, x, t, graph_input=graph_input), image)
         return MattingResult(maps["alpha"], self.variant.ref, self.backend, self.options)
 

@@ -36,9 +36,10 @@ def _workload(task: str, inputs: BenchInputs) -> object:
         return None
     if task == "pose" and kwargs.keys() == {"boxes"}:
         return defaults.PoseBoxes(args[0], kwargs["boxes"])
-    guide = {"matting": "trimap", "restoration": "mask", "depth": "prompt_depth"}.get(task)
-    if guide is not None and kwargs.keys() == {guide}:
-        return defaults.ImageGuide(args[0], kwargs[guide])
+    if len(kwargs) == 1:
+        keyword, guide = next(iter(kwargs.items()))
+        if (task, keyword) in defaults.GUIDE_ROUTES:
+            return defaults.ImageGuide(args[0], guide, keyword)
     return None if kwargs else args[0]
 
 

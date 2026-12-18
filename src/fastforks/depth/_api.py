@@ -262,7 +262,7 @@ class DepthModel(core.Model):
                 self._runner, x, k, graph_input=image if intrinsics is None and prompt_depth is None else None
             )
         else:
-            guided = ImageGuide(image, prompt_depth) if intrinsics is None else None
+            guided = ImageGuide(image, prompt_depth, "prompt_depth") if intrinsics is None else None
             maps = self._batched(self._runner, x, k, p, graph_input=guided)
         return self._result(maps, x, k, batched=is_batch(image))
 

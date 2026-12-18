@@ -16,7 +16,8 @@ if TYPE_CHECKING:
 
 
 @pytest.mark.parametrize(
-    ("task", "keyword"), [("matting", "trimap"), ("depth", "prompt_depth"), ("restoration", "mask")]
+    ("task", "keyword"),
+    [("matting", "trimap"), ("matting", "mask"), ("depth", "prompt_depth"), ("restoration", "mask")],
 )
 def test_guided_request_keys_match_public_calls(task: str, keyword: str) -> None:
     image, guide = torch.rand(1, 3, 5, 6), torch.rand(5, 6)
@@ -24,6 +25,7 @@ def test_guided_request_keys_match_public_calls(task: str, keyword: str) -> None
     assert isinstance(key, defaults.ImageGuide)
     assert key.image is image
     assert key.guide is guide
+    assert key.keyword == keyword
     assert tuning._workload(task, ((image,), {keyword: guide, "intrinsics": guide})) is None
 
 

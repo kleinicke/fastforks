@@ -153,12 +153,13 @@ class RestorationModel(core.Model):
         m = self._mask(mask, x)
         if m is not None:
             x = _cat_channels([x, m])
+        graph_input = image if mask is None else ImageGuide(image, mask, "mask")
         try:
             maps = unbatch(
                 self._batched(
                     functools.partial(self._run, tile=tile),
                     x,
-                    graph_input=None if tile is not None else image if mask is None else ImageGuide(image, mask),
+                    graph_input=None if tile is not None else graph_input,
                 ),
                 image,
             )

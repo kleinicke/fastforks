@@ -778,8 +778,8 @@ class Model:
             *images: A representative CUDA image or image pair with visible features, as in an ordinary call.
                 Classification, detection and feature extraction also accept one RGB Pillow image or a
                 C-contiguous NumPy uint8 RGB image in HWC order.
-            **kwargs: Task-specific tensors such as pose `boxes`, a matting `trimap`, an inpainting `mask`
-                or `prompt_depth`.
+            **kwargs: Task-specific tensors such as pose `boxes`, a matting `trimap` or `mask`,
+                an inpainting `mask` or `prompt_depth`.
 
         Returns:
             True if replay qualifies for this layout, model instance and runtime. Unsupported workloads return False.
