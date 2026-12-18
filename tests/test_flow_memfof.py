@@ -178,3 +178,17 @@ def test_compact_lookup_uses_scaled_public_export(weights: Path, monkeypatch: py
     monkeypatch.setattr(memfof, "fixed_onnx_shape", lambda *_: False)
     module(*pair)
     assert calls == [memfof._compact_lookup, None]
+
+
+@torch.inference_mode()
+def test_split_attention_preserves_key_order(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each key group contributes to every query, including the first and last column of each block."""
+    monkeypatch.setattr(memfof, "_GMA_PIXELS", 120)
+    agg = gma.Aggregate(16, 1, 16).half().eval()
+    agg.gamma.fill_(1)
+    rng = torch.Generator().manual_seed(7)
+    fmap = torch.randn(1, 16, 10, 12, generator=rng).half().contiguous(memory_format=torch.channels_last)
+    attn = torch.randn(1, 1, 120, 120, generator=rng).softmax(-1).half()
+    torch.testing.assert_close(memfof._aggregate_split(agg, attn, fmap), agg(attn, fmap), rtol=0, atol=0.002)
+    other = attn.transpose(-1, -2)
+    torch.testing.assert_close(memfof._aggregate_split(agg, other, fmap), agg(other, fmap), rtol=0, atol=0)

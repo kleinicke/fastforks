@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import functools
 import math
+import sys
 from itertools import pairwise
 from typing import TYPE_CHECKING, cast
 
@@ -12,7 +13,7 @@ import torch
 import torch.nn.functional as F
 
 from fastforks._core.checkpoint import check_fits
-from fastforks._core.half import half_weights
+from fastforks._core.half import fp16_accumulate, half_weights
 from fastforks._core.patch import override
 from fastforks._core.tracing import fixed_onnx_shape
 from fastforks._core.volume_ops import corr_windows
@@ -340,6 +341,27 @@ def _fold_batchnorms(net: torch.nn.Module) -> None:
                 setattr(mod, name, torch.nn.Identity())
 
 
+_GMA_PIXELS = 32_400  # 1080 x 1920 with 2x scaling and stride 16
+_GMA_PARTS = 15  # 2160 keys per partial sum
+
+
+def _aggregate_split(agg: Aggregate, attn: torch.Tensor, fmap: torch.Tensor) -> torch.Tensor:
+    """Split the long attention reduction into batched products with a float32 final sum."""
+    b, _, h, w = fmap.shape
+    n = h * w
+    if b != 1 or agg.heads != 1 or n != _GMA_PIXELS or attn.dtype != torch.float16 or not attn.is_contiguous():
+        return Aggregate.forward(agg, attn, fmap)
+    values = agg.to_v(fmap).flatten(2).transpose(1, 2)
+    # Slice the keys by stride. Making these views contiguous would copy 2 GiB at every update.
+    scores = attn.view(n, _GMA_PARTS, -1).transpose(0, 1)
+    with fp16_accumulate():
+        parts = torch.bmm(scores, values.view(_GMA_PARTS, -1, values.shape[-1]))
+    out = parts.sum(0, dtype=torch.float32).half().t().view(1, -1, h, w)
+    if agg.project is not None:
+        out = agg.project(out)
+    return fmap + agg.gamma * out
+
+
 class Kernels(Portable):
     """The portable fp16 pass with the correlation windows computed on the fly (`raft_flow`): no all-pairs volume."""
 
@@ -367,6 +389,8 @@ class Kernels(Portable):
                 override(m, _basic_block)
                 for conv in (m.conv1, m.conv2):
                     conv.__dict__["_precise"] = precise and conv.dilation == (1, 1) and conv.groups == 1
+        if sys.platform == "linux" and torch.cuda.get_device_capability(ctx.device) == (12, 0):
+            override(self.net.update_block.aggregator, _aggregate_split)
         self.lookup = functools.partial(_kernel_lookup, raft_flow.load(ctx.device))
         head = self.net.upsample_weight[-1]
         # Only the second 9 x 16² logits produce the forward flow returned by this task.
