@@ -16,13 +16,14 @@ from fastforks._core.half import half_weights
 from fastforks._core.patch import override
 from fastforks._core.tracing import fixed_onnx_shape
 from fastforks._core.volume_ops import corr_windows
-from fastforks.flow._raft import corr_lookup, corr_pyramid
+from fastforks.flow._raft import corr_lookup
 from fastforks.flow._runner import Forward, Runner
 from fastforks.kernels import cudnn_hacc, dpt_fused, fs, raft_flow
 from fastforks.kernels.flow_upsample import convex
 from fastforks.shared import mlx_wrap, precise_conv
 from fastforks.shared.bn_fold import fold_bn
 
+from .net.corr import CorrBlock
 from .net.gma import Aggregate, Attention, rearrange
 from .net.layer import ConvNextBlock
 from .net.model import MEMFOF
@@ -216,7 +217,10 @@ def _compact_lookup(
     levels: int, radius: int, first: torch.Tensor, second: torch.Tensor
 ) -> Callable[[torch.Tensor], torch.Tensor]:
     """Two directions retain 11.1 GB of correlations at 1080p with 2x scaling. Round only their storage."""
-    pyramid = [x.half() for x in corr_pyramid(first.float(), second.float(), levels)]
+    # Preserve the singleton head through matmul. Flattening it in the shared pyramid
+    # costs an extra 4.8 GiB of TensorRT activation storage at 1080p.
+    block = CorrBlock(first.float(), second.float(), levels, radius)
+    pyramid = [x.half() for x in block.corr_pyramid]
     return lambda coords: corr_lookup(pyramid, coords, radius)
 
 
