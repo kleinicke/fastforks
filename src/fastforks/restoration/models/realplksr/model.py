@@ -21,6 +21,7 @@ from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import is_base, override
 from fastforks.kernels import cudnn_hacc
 from fastforks.restoration._runner import Forward, Runner
+from fastforks.shared.cuda_graphs import TunableUpscaler
 from fastforks.shared.group_norm import fast_group_norms
 
 from .net import realplksr
@@ -51,7 +52,7 @@ def _network(ctx: Context) -> realplksr:
     return net.eval()
 
 
-class Portable(Runner):
+class Portable(TunableUpscaler[realplksr], Runner):
     """Plain PyTorch in the card's dtype, channels-last on CUDA."""
 
     dtypes = ("float32", "float16", "bfloat16")
@@ -67,7 +68,7 @@ class Portable(Runner):
 
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """The upscaled batch."""
-        return {"image": self.net(image.to(getattr(torch, self.ctx.dtype)).contiguous(memory_format=self.fmt))}
+        return {"image": self._net(image.to(getattr(torch, self.ctx.dtype)).contiguous(memory_format=self.fmt))}
 
     def module(self) -> torch.nn.Module:
         """The network in the card's dtype."""
@@ -83,6 +84,7 @@ class Kernels(Portable):
     def __init__(self, ctx: Context) -> None:
         """Build the network and route its convolutions through `cudnn_hacc`."""
         super().__init__(ctx)
+        self._capture_after = cudnn_hacc.capture_after()
         cudnn_hacc.load(ctx.device)
         for m in self.net.modules():
             if is_base(m, torch.nn.Conv2d):
@@ -92,7 +94,7 @@ class Kernels(Portable):
         """The upscaled batch."""
         x = image.to(torch.float16).contiguous(memory_format=self.fmt)
         with fp16_accumulate():
-            return {"image": self.net(x)}
+            return {"image": self._net(x)}
 
 
 RUNNERS = {"portable": Portable, "kernels": Kernels}

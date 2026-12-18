@@ -827,6 +827,11 @@ kernels mode on Linux CUDA. Only the dense network can replay. MoGe still fits t
 refines sparse geometry for each image. Depth Anything 3 runs eagerly with `stream=True`.
 A change in network input geometry releases the previous graph.
 
+Small super-resolution inputs can also benefit from `model.tune_cuda_graphs_for(frame)` on
+Linux CUDA. Compact, DAT, DRCT, HAT, RealPLKSR, SPAN, Swin2SR, SwinIR and portable Real-ESRGAN
+limit replay to 65,536 padded input pixels per batch. Real-ESRGAN kernels use a 49,152-pixel
+limit. Each model retains at most one graph. Explicitly tiled requests run eagerly.
+
 For stereo, use `model.tune_cuda_graphs_for(left, right)` with a rectified tensor pair in the
 order used for prediction. C-FoundationStereo, FoundationStereo, DEFOM-Stereo, DLNR, MonSter,
 MonSter++ and RAFT-Stereo support this in both portable and kernels modes. MonSter and MonSter++

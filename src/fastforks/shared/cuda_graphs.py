@@ -665,6 +665,25 @@ class TunableImageGraph(TunableImageStage["torch.Tensor"]):
         return SmallShapeGraphs(self._forward_crop, pixels=1024**2, graphs=1)
 
 
+_Net = TypeVar("_Net", bound="torch.nn.Module")
+
+
+class TunableUpscaler(TunableImageStage["torch.Tensor"], Generic[_Net]):
+    """Bound replay to one small padded patch. Keep the runner's layout and accumulation policy."""
+
+    net: _Net
+    _capture_after = 1
+
+    def _forward_crop(self, image: torch.Tensor, /) -> torch.Tensor:
+        return self.net(image)
+
+    def _make_graphs(self) -> SmallShapeGraphs[torch.Tensor]:
+        # A 256 x 256 patch already produces a megapixel at 4x. Avoid retaining larger graph pools.
+        return SmallShapeGraphs(
+            self._forward_crop, pixels=256**2, one_shape=True, capture_after=self._capture_after, capture_warmup=False
+        )
+
+
 class TunablePairStage(abc.ABC, Generic[_Output]):
     """Offer a fixed pair of padded images for local Linux CUDA graph calibration.
 

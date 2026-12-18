@@ -33,6 +33,7 @@ from fastforks.kernels import cudnn_hacc
 from fastforks.kernels.shift_windows import rearrange, reverse_residual
 from fastforks.restoration._runner import Crop, Forward, Runner
 from fastforks.shared import mlx_wrap
+from fastforks.shared.cuda_graphs import TunableUpscaler
 from fastforks.shared.sr_layer_norm import fast_layer_norm
 from fastforks.shared.swin_sr import (
     checkpoint_upsampler,
@@ -118,7 +119,7 @@ def _rstb_scaled(m: RSTB, x: torch.Tensor, x_size: tuple[int, int]) -> torch.Ten
     return m.patch_embed(m.conv(m.patch_unembed(m.residual_group(x, x_size), x_size))) + x / _LAST_SCALE
 
 
-class Portable(Runner):
+class Portable(TunableUpscaler[SwinIR], Runner):
     """Plain PyTorch in the card's dtype."""
 
     dtypes = ("float32", "float16", "bfloat16")
@@ -172,7 +173,7 @@ class Portable(Runner):
 
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """The upscaled batch."""
-        return {"image": self.net(image.to(getattr(torch, self.ctx.dtype)))}
+        return {"image": self._net(image.to(getattr(torch, self.ctx.dtype)))}
 
     def module(self) -> torch.nn.Module:
         """The network in the card's dtype."""
@@ -219,6 +220,7 @@ class Kernels(Portable):
     def __init__(self, ctx: Context) -> None:
         """Build the network and route its convolutions through `cudnn_hacc`."""
         super().__init__(ctx)
+        self._capture_after = cudnn_hacc.capture_after()
         cudnn_hacc.load(ctx.device)
         fast_layer_norm(self.net, ctx.device)
         for m in self.net.modules():
@@ -233,7 +235,7 @@ class Kernels(Portable):
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """The upscaled batch."""
         with fp16_accumulate():
-            return {"image": self.net(image.to(torch.float16))}
+            return {"image": self._net(image.to(torch.float16))}
 
 
 def _skeleton(p: Params) -> SwinIR:

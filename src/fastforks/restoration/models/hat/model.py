@@ -34,6 +34,7 @@ from fastforks.kernels import cudnn_hacc, shift_windows
 from fastforks.kernels.shift_windows import rearrange, reverse_residual
 from fastforks.restoration._runner import Crop, Forward, Runner
 from fastforks.shared import mlx_wrap
+from fastforks.shared.cuda_graphs import TunableUpscaler
 from fastforks.shared.sr_layer_norm import fast_layer_norm
 from fastforks.shared.swin_sr import (
     attention,
@@ -236,7 +237,7 @@ def _rhag_scaled(m: RHAG, x: torch.Tensor, x_size: tuple[int, int], params: dict
     return m.patch_embed(m.conv(m.patch_unembed(m.residual_group(x, x_size, params), x_size))) + x / _LAST_SCALE
 
 
-class Portable(Runner):
+class Portable(TunableUpscaler[HAT], Runner):
     """Plain PyTorch in the card's dtype."""
 
     dtypes = ("float32", "float16", "bfloat16")
@@ -273,7 +274,7 @@ class Portable(Runner):
 
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """The upscaled batch."""
-        return {"image": self.net(image.to(getattr(torch, self.ctx.dtype)))}
+        return {"image": self._net(image.to(getattr(torch, self.ctx.dtype)))}
 
     def module(self) -> torch.nn.Module:
         """The network in the card's dtype."""
@@ -446,6 +447,7 @@ class Kernels(Portable):
     def __init__(self, ctx: Context) -> None:
         """Build the network and route its convolutions through `cudnn_hacc`."""
         super().__init__(ctx)
+        self._capture_after = cudnn_hacc.capture_after()
         cudnn_hacc.load(ctx.device)
         fast_layer_norm(self.net, ctx.device)
         for m in list(self.net.modules()):
@@ -471,7 +473,7 @@ class Kernels(Portable):
             shallow_bytes = x.shape[0] * math.prod(x.shape[-2:]) * self.net.conv_first.out_channels * x.element_size()
             if self.net.upsampler == "pixelshuffle" and shallow_bytes >= _SHALLOW_RECOMPUTE_BYTES:
                 return {"image": _forward_recompute_shallow(self.net, x)}
-            return {"image": self.net(x)}
+            return {"image": self._net(x)}
 
 
 def _skeleton(p: Params) -> HAT:

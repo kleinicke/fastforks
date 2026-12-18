@@ -36,6 +36,7 @@ from fastforks.kernels import cudnn_hacc, dat_interaction
 from fastforks.restoration._runner import Crop, Forward, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.bn_fold import fuse_conv_bn
+from fastforks.shared.cuda_graphs import TunableUpscaler
 from fastforks.shared.sr_layer_norm import fast_layer_norm
 from fastforks.shared.swin_sr import attention, checkpoint_upsampler, roll, stripe_pixelshuffle
 
@@ -52,7 +53,7 @@ from .net.dat_arch import (
 from .params import Params
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Mapping, Sequence
 
     from fastforks.restoration._runner import Context
 
@@ -442,7 +443,7 @@ def _prepare(net: DAT) -> None:
         elif isinstance(m, Adaptive_Spatial_Attention | Adaptive_Channel_Attention):
             for seq in (m.dwconv, m.channel_interaction, m.spatial_interaction):
                 i = next(i for i, b in enumerate(seq) if isinstance(b, nn.BatchNorm2d))
-                seq[i - 1], seq[i] = fuse_conv_bn(seq[i - 1], seq[i]), nn.Identity()  # ty: ignore[invalid-argument-type]
+                seq[i - 1], seq[i] = fuse_conv_bn(seq[i - 1], seq[i]), nn.Identity()
             override(m, _spatial_block if isinstance(m, Adaptive_Spatial_Attention) else _channel_block)
             if isinstance(m, Adaptive_Spatial_Attention):
                 override(m, _mask, "calculate_mask")
@@ -493,7 +494,7 @@ def _network(ctx: Context) -> DAT:
     return net.eval()
 
 
-class Portable(Runner):
+class Portable(TunableUpscaler[DAT], Runner):
     """Plain PyTorch in the card's dtype."""
 
     dtypes = ("float32", "float16", "bfloat16")
@@ -521,7 +522,7 @@ class Portable(Runner):
 
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """The upscaled batch."""
-        return {"image": self.net(image.to(getattr(torch, self.ctx.dtype)))}
+        return {"image": self._net(image.to(getattr(torch, self.ctx.dtype)))}
 
     def module(self) -> torch.nn.Module:
         """The network in the card's dtype."""
@@ -580,14 +581,16 @@ class Kernels(Portable):
     def __init__(self, ctx: Context) -> None:
         """Build the network and route its dense convolutions through `cudnn_hacc`."""
         super().__init__(ctx)
+        self._capture_after = cudnn_hacc.capture_after()
         cudnn_hacc.load(ctx.device)
         fast_layer_norm(self.net, ctx.device)
         for m in self.net.modules():
             if isinstance(m, Adaptive_Spatial_Attention):
                 # both branches' windows in one kernel each, straight from the QKV tokens (no window, roll, padding
                 # or output copies)
-                if all(_window_supported(a) for a in m.attns):
-                    for a in m.attns:
+                windows = cast("Sequence[Spatial_Attention]", m.attns)
+                if all(_window_supported(a) for a in windows):
+                    for a in windows:
                         a.register_buffer("table", _position_table(a), persistent=False)
                     override(m, _cuda_spatial)
                 else:
@@ -608,7 +611,7 @@ class Kernels(Portable):
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """The upscaled batch."""
         with fp16_accumulate():
-            return {"image": self.net(image.to(torch.float16))}
+            return {"image": self._net(image.to(torch.float16))}
 
 
 RUNNERS = {

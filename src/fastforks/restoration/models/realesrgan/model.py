@@ -8,6 +8,7 @@ As upstream (`inference_realesrgan.py`, no tiling, `pre_pad` 0): the RGB image i
 from __future__ import annotations
 
 import re
+import sys
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 import torch
@@ -20,7 +21,7 @@ from fastforks._core.patch import is_base, override
 from fastforks.kernels import cudnn_hacc, sr_conv, sr_ops
 from fastforks.restoration._runner import Crop, Forward, Runner
 from fastforks.shared import mlx_wrap
-from fastforks.shared.cuda_graphs import SmallShapeGraphs
+from fastforks.shared.cuda_graphs import SmallShapeGraphs, TunableUpscaler
 from fastforks.shared.up_deconv import parity_weight, up_deconv_weight
 
 from .net import RRDBNet
@@ -127,7 +128,7 @@ def _network(ctx: Context) -> RRDBNet:
     return net.eval()
 
 
-class Portable(Runner):
+class Portable(TunableUpscaler[RRDBNet], Runner):
     """Plain PyTorch in the card's dtype, channels-last on CUDA.
 
     cuDNN's float16 convolutions at 512²: 631 -> 470 ms, 2.2 -> 1.2 GB. On the CPU, channels-last changes the float32
@@ -155,7 +156,10 @@ class Portable(Runner):
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """The upscaled batch."""
         x = image.to(getattr(torch, self.ctx.dtype)).contiguous(memory_format=self.fmt)
-        return {"image": _stripe_forward(self.net, x) if x.is_cuda else self.net(x)}
+        return {"image": self._net(x)}
+
+    def _forward_crop(self, x: torch.Tensor) -> torch.Tensor:
+        return _stripe_forward(self.net, x) if x.is_cuda else self.net(x)
 
     def module(self) -> torch.nn.Module:
         """The network in the card's dtype."""
@@ -274,10 +278,10 @@ class Kernels(Portable):
                 override(m, _rrdb)
             if is_base(m, torch.nn.Conv2d):
                 override(m, cudnn_hacc.module_conv_fused_bias)
-        self._graphs = SmallShapeGraphs(
+        self._upscale_graphs = SmallShapeGraphs(
             self._upscale,
             pixels=self._GRAPH_PIXELS,
-            enabled=ctx.params.cuda_graphs and ctx.params.scale == self._GRAPH_SCALE,
+            enabled=ctx.params.cuda_graphs and (ctx.params.scale == self._GRAPH_SCALE or sys.platform == "linux"),
             capture_after=cudnn_hacc.capture_after(),
             one_shape=True,
         )
@@ -289,11 +293,11 @@ class Kernels(Portable):
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """The upscaled batch."""
         x = image.to(torch.float16).contiguous(memory_format=self.fmt)
-        return {"image": self._graphs(x)}
+        return {"image": self._upscale_graphs(x)}
 
     def release_graphs(self) -> None:
         """Free the CUDA graph and its memory pool."""
-        self._graphs.release()
+        self._upscale_graphs.release()
 
 
 RUNNERS = {
