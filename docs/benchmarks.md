@@ -51,7 +51,7 @@ These terms apply to every device:
 - [NVIDIA A10](devices/a10-22gb.md) (cuda): 577 models, 1154 rows, measured 2026-11-07 to 2026-11-30.
 - [NVIDIA A100-SXM4-40GB](devices/a100-sxm4-40gb.md) (cuda): 116 models, 232 rows, measured 2026-11-07 to 2026-11-08.
 - [NVIDIA RTX PRO 6000](devices/rtx-pro-6000-96gb.md) (cuda): 173 models, 346 rows, measured 2026-11-08 to 2026-11-08.
-- [Jetson Orin Nano Super 8 GB](devices/jetson-orin-nano-super-8gb.md) (cuda): 383 models, 766 rows, measured 2026-12-13 to 2026-12-18.
+- [Jetson Orin Nano Super 8 GB](devices/jetson-orin-nano-super-8gb.md) (cuda): 387 models, 774 rows, measured 2026-12-13 to 2026-12-18.
 
 ### Across devices
 
@@ -144,7 +144,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`da3metric-large`](models/depth.md#depth_anything_3) | 14.7 ms · kernels fp16 | 266 ms · portable fp16 | 243 ms · portable fp16 | 19.5 ms · kernels fp16 | 7.78 ms · kernels fp16 | 18.6 ms · kernels fp16 | – | 6.04 ms · kernels fp16 | – |
 | [`da3mono-large`](models/depth.md#depth_anything_3) | 14.6 ms · kernels fp16 | 265 ms · portable fp16 | 242 ms · portable fp16 | 19.2 ms · kernels fp16 | 7.66 ms · kernels fp16 | 18.5 ms · kernels fp16 | 12.8 ms · kernels fp16 | 5.81 ms · kernels fp16 | 113 ms · kernels fp16 |
 | [`da3nested-giant-large-1.1`](models/depth.md#depth_anything_3) | 58.2 ms · kernels fp16 | 1184 ms · portable fp16 | 884 ms · portable fp16 | 81.9 ms · kernels fp16 | 30.0 ms · kernels fp16 | 78.1 ms · kernels fp16 | – | 19.7 ms · kernels fp16 | – |
-| [`depth-anything-v2-b`](models/depth.md#depth_anything_v2) | 10.5 ms · kernels fp16 | 199 ms · portable fp16 | 169 ms · kernels fp16 | 14.6 ms · kernels fp16 | 4.67 ms · kernels fp16 | 13.7 ms · kernels fp16 | – | 4.00 ms · kernels fp16 | – |
+| [`depth-anything-v2-b`](models/depth.md#depth_anything_v2) | 10.5 ms · kernels fp16 | 199 ms · portable fp16 | 169 ms · kernels fp16 | 14.6 ms · kernels fp16 | 4.67 ms · kernels fp16 | 13.7 ms · kernels fp16 | – | 4.00 ms · kernels fp16 | 78.3 ms · kernels fp16 |
 | [`depth-anything-v2-l`](models/depth.md#depth_anything_v2) | 31.1 ms · kernels fp16 | 579 ms · portable fp16 | 498 ms · kernels fp16 | 42.7 ms · kernels fp16 | 13.6 ms · kernels fp16 | 40.1 ms · kernels fp16 | 16.1 ms · kernels fp16 | 8.61 ms · kernels fp16 | – |
 | [`depth-anything-v2-metric-hypersim-b`](models/depth.md#depth_anything_v2) | – | 199 ms · portable fp16 | 170 ms · kernels fp16 | 18.5 ms · portable fp16 | 6.98 ms · portable fp16 | 16.1 ms · portable fp16 | – | – | – |
 | [`depth-anything-v2-metric-hypersim-l`](models/depth.md#depth_anything_v2) | – | 579 ms · portable fp16 | 546 ms · portable fp16 | 45.2 ms · kernels fp16 | 14.0 ms · kernels fp16 | 39.3 ms · kernels fp16 | – | – | – |
@@ -418,14 +418,14 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`rtdetrv4-s-coco`](models/detection.md#dfine) | – | 40.9 ms · portable fp16 | 17.4 ms · portable fp16 | – | – | – | – | – | 16.2 ms · kernels fp16 |
 | [`rtdetrv4-x-coco`](models/detection.md#dfine) | – | 98.1 ms · portable fp16 | 74.8 ms · portable fp16 | – | – | – | – | – | – |
 | [`rtmdet-l-coco`](models/detection.md#rtmdet) | – | 75.8 ms · portable fp16 | 67.0 ms · portable fp16 | 6.82 ms · kernels fp16 | 3.64 ms · kernels fp16 | 6.46 ms · kernels fp16 | – | – | – |
-| [`rtmdet-m-coco`](models/detection.md#rtmdet) | – | 51.4 ms · portable fp16 | 48.6 ms · portable fp16 | 5.02 ms · kernels fp16 | 3.01 ms · kernels fp16 | 4.77 ms · kernels fp16 | – | – | – |
+| [`rtmdet-m-coco`](models/detection.md#rtmdet) | – | 51.4 ms · portable fp16 | 48.6 ms · portable fp16 | 5.02 ms · kernels fp16 | 3.01 ms · kernels fp16 | 4.77 ms · kernels fp16 | – | – | 28.5 ms · kernels fp16 |
 | [`rtmdet-m-person`](models/detection.md#rtmdet) | – | 48.8 ms · portable fp16 | 43.7 ms · portable fp16 | 4.49 ms · kernels fp16 | 2.56 ms · kernels fp16 | 4.37 ms · kernels fp16 | – | – | 26.9 ms · kernels fp16 |
 | [`rtmdet-nano-person`](models/detection.md#rtmdet) | – | 14.3 ms · portable fp16 | 6.29 ms · portable fp32 | 2.37 ms · kernels fp16 | 1.79 ms · kernels fp16 | 2.11 ms · kernels fp16 | – | – | 6.07 ms · kernels fp16 |
 | [`rtmdet-s-coco`](models/detection.md#rtmdet) | – | 31.0 ms · portable fp16 | 25.1 ms · portable fp16 | 3.24 ms · kernels fp16 | 2.25 ms · kernels fp16 | 3.08 ms · kernels fp16 | – | – | 15.8 ms · kernels fp16 |
 | [`rtmdet-tiny-coco`](models/detection.md#rtmdet) | – | 24.5 ms · portable fp16 | 23.1 ms · portable fp16 | 9.93 ms · portable fp16 | 7.08 ms · portable fp16 | 5.71 ms · portable fp16 | – | – | 14.9 ms · kernels fp16 |
 | [`rtmdet-x-coco`](models/detection.md#rtmdet) | – | 115 ms · portable fp16 | 118 ms · portable fp16 | 12.1 ms · kernels fp16 | 5.04 ms · kernels fp16 | 10.4 ms · kernels fp16 | – | – | – |
 | [`yolox-l`](models/detection.md#yolox) | – | 79.4 ms · portable fp16 | 53.9 ms · kernels fp16 | 5.80 ms · kernels fp16 | 3.25 ms · kernels fp16 | 5.96 ms · kernels fp16 | – | – | – |
-| [`yolox-m`](models/detection.md#yolox) | – | 44.7 ms · portable fp32 | 34.4 ms · kernels fp16 | 7.74 ms · portable fp16 | 7.97 ms · portable fp16 | 5.76 ms · portable fp16 | – | – | – |
+| [`yolox-m`](models/detection.md#yolox) | – | 44.7 ms · portable fp32 | 34.4 ms · kernels fp16 | 7.74 ms · portable fp16 | 7.97 ms · portable fp16 | 5.76 ms · portable fp16 | – | – | 23.6 ms · kernels fp16 |
 | [`yolox-s`](models/detection.md#yolox) | – | 33.4 ms · portable fp32 | 16.1 ms · kernels fp16 | 2.56 ms · kernels fp16 | 1.98 ms · kernels fp16 | 2.81 ms · kernels fp16 | – | – | 13.8 ms · kernels fp16 |
 | [`yolox-tiny`](models/detection.md#yolox) | – | 20.1 ms · portable fp16 | 9.10 ms · kernels fp16 | 8.79 ms · portable fp16 | 6.70 ms · portable fp16 | 4.99 ms · portable fp16 | – | – | 7.87 ms · kernels fp16 |
 | [`yolox-x`](models/detection.md#yolox) | – | 123 ms · portable fp16 | 93.9 ms · kernels fp16 | 10.9 ms · kernels fp16 | 4.64 ms · kernels fp16 | 10.3 ms · portable fp16 | – | – | – |
@@ -518,7 +518,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`convnext_large.fb_in22k`](models/features.md#convnext_features) | – | 38.1 ms · portable fp16 | 27.0 ms · portable fp16 | 4.13 ms · kernels fp16 | 2.27 ms · kernels fp16 | 3.40 ms · kernels fp16 | – | – | – |
 | [`convnext_small.fb_in22k`](models/features.md#convnext_features) | – | 18.7 ms · portable fp16 | 10.6 ms · portable fp16 | 2.16 ms · kernels fp16 | 1.42 ms · kernels fp16 | 1.94 ms · kernels fp16 | – | – | – |
 | [`convnext_tiny.fb_in22k`](models/features.md#convnext_features) | – | 12.1 ms · portable fp16 | 6.91 ms · portable fp16 | 1.46 ms · kernels fp16 | 0.912 ms · kernels fp16 | 1.22 ms · kernels fp16 | – | – | 5.36 ms · kernels fp16 |
-| [`dinov2-vitb14`](models/features.md#dinov2) | – | 21.9 ms · portable fp16 | 18.0 ms · portable fp16 | 2.09 ms · kernels fp16 | 1.18 ms · kernels fp16 | 1.70 ms · kernels fp16 | – | 0.985 ms · kernels fp16 | – |
+| [`dinov2-vitb14`](models/features.md#dinov2) | – | 21.9 ms · portable fp16 | 18.0 ms · portable fp16 | 2.09 ms · kernels fp16 | 1.18 ms · kernels fp16 | 1.70 ms · kernels fp16 | – | 0.985 ms · kernels fp16 | 14.5 ms · kernels fp16 |
 | [`dinov2-vitb14-reg`](models/features.md#dinov2) | – | 46.4 ms · portable fp16 | 18.0 ms · portable fp16 | 2.08 ms · kernels fp16 | 1.18 ms · kernels fp16 | 1.71 ms · kernels fp16 | – | 0.987 ms · kernels fp16 | – |
 | [`dinov2-vitg14`](models/features.md#dinov2) | – | 218 ms · portable fp16 | 197 ms · portable fp16 | 22.4 ms · kernels fp16 | 6.66 ms · kernels fp16 | 18.0 ms · kernels fp16 | 9.51 ms · kernels fp16 | 4.95 ms · kernels fp16 | – |
 | [`dinov2-vitg14-reg`](models/features.md#dinov2) | 13.0 ms · kernels fp16 | 261 ms · portable fp16 | 190 ms · portable fp16 | 23.4 ms · kernels fp16 | 6.61 ms · kernels fp16 | 18.0 ms · kernels fp16 | – | 4.94 ms · kernels fp16 | – |
