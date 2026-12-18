@@ -289,6 +289,45 @@ def test_mobilenet_with_9x9_depthwise_is_not_fused_into_xdw():
 
 
 @pytest.mark.gpu
+@pytest.mark.usefixtures("graph_lifecycle")
+def test_small_pw_measurements_preserve_cutlass_outputs(monkeypatch):
+    dev = _cuda()
+    if not ops._small_pw_device(torch.cuda.current_device()):
+        pytest.skip("small pointwise plans are specific to the measured GPU and PyTorch build")
+    gen = torch.Generator(device=dev).manual_seed(7)
+
+    def inputs(m, c, k):
+        x = torch.randn(1, m, 1, c, dtype=torch.float16, device=dev, generator=gen).permute(0, 3, 1, 2)
+        w = torch.randn(k, c, 1, 1, dtype=torch.float16, device=dev, generator=gen)
+        b = torch.randn(k, dtype=torch.float16, device=dev, generator=gen)
+        return x, w, b
+
+    def unexpected(*_args):
+        pytest.fail("measured cuBLASLt plan fell back to CUTLASS")
+
+    for (bias, act), shapes in ops._SMALL_PW.items():
+        for m, c, k in sorted(shapes):
+            x, w, b = inputs(m, c, k)
+            args = (x, w, b if bias else None, None, act)
+            expected = ops.pw(*args, force=-1)
+            with monkeypatch.context() as trial:
+                trial.setattr(ops, "conv_fused", unexpected)
+                actual = ops.pw(*args)
+            assert torch.equal(actual, expected), (m, c, k, bias, act)
+
+    # A different channel count at the same spatial size can change accumulation order.
+    x, w, b = inputs(196, 192, 64)
+    monkeypatch.setattr(ops, "_lib", unexpected)
+    assert torch.equal(ops.pw(x, w, b, None, 0), ops.pw(x, w, b, None, 0, force=-1))
+    x, w, b = inputs(196, 192, 192)
+    with monkeypatch.context() as eager:
+        eager.setattr(ops, "graph_replay_allowed", lambda: False)
+        assert torch.equal(ops.pw(x, w, b, None, 0), ops.pw(x, w, b, None, 0, force=-1))
+    monkeypatch.setattr(ops, "_small_pw_device", lambda _index: False)
+    assert torch.equal(ops.pw(x, w, b, None, 0), ops.pw(x, w, b, None, 0, force=-1))
+
+
+@pytest.mark.gpu
 def test_pw_bias_is_per_call_under_threads():
     dev = _cuda()
     torch.manual_seed(0)

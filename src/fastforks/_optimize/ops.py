@@ -12,6 +12,8 @@ The ops are plain Python functions (fx `call_function` targets of the rewritten 
 
 from __future__ import annotations
 
+import functools
+import sys
 import threading
 from typing import TYPE_CHECKING
 
@@ -19,6 +21,7 @@ import torch
 
 from fastforks._core.kernels import current_stream, note_fallback
 from fastforks.kernels import fvm_conv, fvm_extra, fvm_mb, fvm_r3
+from fastforks.shared.cuda_graphs import graph_replay_allowed
 
 from .conv_ops import (  # the fvm_conv ops (re-exported: `ops.conv_fused` etc.)
     _CL,
@@ -48,7 +51,7 @@ if TYPE_CHECKING:
 # cuBLASLt workspace of the 1x1 conv (`pw`): PyTorch 2.14's default (`getCUDABlasLtWorkspaceSize`), which the
 # fast-vision-models op used; the algorithm heuristic depends on it.
 PW_WORKSPACE = 1 << 20
-PW_MIN_MACS = 150_000_000  # cuBLASLt 1x1 conv only from this many multiply-adds (smaller: CUTLASS conv)
+PW_MIN_MACS = 150_000_000  # default cuBLASLt threshold in multiply-adds
 PW_MAX_NARROW = 256  # ... and only if min(C, K) <= this
 TC_MAX_C = 48  # small-C KxK convs on the gconv2 kernel (cat2) up to this many input channels
 # gconv2 tiles K by 16 when K % 32 != 0 (48, 80, ...): one A pass per 16 channels; from this much work
@@ -292,6 +295,47 @@ _PW_WS: dict[tuple[int, int], torch.Tensor] = {}
 _PW_LOCK = threading.Lock()
 
 
+# Small 1x1 cuBLASLt plans on the RTX 5060 Ti. (Rows, input channels, output channels) per epilogue.
+# Only contiguous matrices with no residual. The Lt heuristic can split a reduction and change rounding
+# even at a neighbouring shape, so keep the CUTLASS default outside the exact measurements.
+# Each entry matched the fused convolution on real inputs and six random trials and saved >=1.5 us per call.
+# fmt: off
+_SMALL_PW = {
+    (False, 0): {
+        (784, 512, 256), (3136, 256, 128),
+    },
+    (True, 0): {
+        (49, 128, 128), (196, 96, 96), (196, 96, 192), (196, 96, 384), (196, 112, 224), (196, 128, 128),
+        (196, 128, 256), (196, 128, 512), (196, 160, 320), (196, 192, 192), (576, 256, 128), (576, 336, 112),
+        (784, 48, 96), (784, 48, 192), (784, 56, 112), (784, 64, 128), (784, 64, 256), (784, 72, 40), (784, 80, 160),
+        (784, 144, 32), (784, 144, 40), (784, 192, 48), (784, 240, 40), (784, 256, 64), (1296, 192, 96),
+        (2304, 192, 56), (2304, 192, 64), (3136, 24, 96), (3136, 32, 128), (3136, 64, 24), (3136, 64, 256),
+        (3136, 96, 24), (3136, 128, 32), (3136, 144, 24), (5184, 96, 48), (9025, 144, 32), (9025, 192, 32),
+        (9216, 96, 48), (9216, 192, 48), (12544, 32, 16), (36100, 24, 24), (36100, 48, 24),
+    },
+    (True, 1): {
+        (256, 160, 320), (256, 160, 640), (784, 128, 128), (784, 128, 256), (784, 160, 128), (784, 192, 128),
+        (784, 192, 384), (784, 208, 128), (784, 224, 128), (784, 256, 128), (784, 256, 512), (784, 288, 128),
+        (784, 320, 128), (784, 352, 128), (784, 352, 192), (784, 384, 128), (784, 416, 128), (784, 448, 128),
+        (784, 448, 256), (784, 480, 128), (784, 512, 128), (784, 512, 256), (1024, 80, 160), (1024, 80, 480),
+        (3136, 16, 16), (3136, 24, 32), (3136, 32, 48), (3136, 32, 64), (3136, 48, 96), (3136, 64, 32), (3136, 64, 64),
+        (3136, 64, 128), (3136, 96, 128), (3136, 96, 192), (3136, 128, 32), (3136, 128, 128), (3136, 160, 48),
+        (3136, 192, 64), (3136, 192, 128), (3136, 224, 128), (3136, 256, 64), (3136, 256, 128), (3136, 336, 64),
+        (3136, 448, 64), (12544, 32, 224),
+    },
+}
+# fmt: on
+
+
+@functools.lru_cache(maxsize=_MAX_DEVICES)
+def _small_pw_device(index: int) -> bool:
+    return (
+        sys.platform == "linux"
+        and str(torch.__version__) == "2.14.1+cu130"
+        and torch.cuda.get_device_name(index) == "NVIDIA GeForce RTX 5060 Ti"
+    )
+
+
 def _pw_impl(
     x: torch.Tensor,
     w: torch.Tensor,
@@ -305,6 +349,18 @@ def _pw_impl(
     k = w.shape[0]
     m = n * h * wd
     ldx = _cl_slice(x)
+    # Preparing an Lt launch costs more host time here. Use it only when the graph can amortise it.
+    if (
+        force == 0
+        and graph_replay_allowed()
+        and res is None
+        and out is None
+        and n == 1
+        and ldx == c
+        and (m, c, k) in _SMALL_PW.get((bias is not None, act), ())
+        and _small_pw_device(x.get_device())
+    ):
+        force = 1
     use = (
         act in {0, 1}
         and c % 8 == 0
@@ -348,7 +404,7 @@ def _pw_impl(
 def pw(
     x: torch.Tensor, w: torch.Tensor, bias: torch.Tensor | None, res: torch.Tensor | None, act: int, force: int = 0
 ) -> torch.Tensor:
-    """1x1 conv: cuBLASLt with fused bias / relu for big narrow GEMMs (fixed size rule), else `conv_fused`."""
+    """1x1 convolution via cuBLASLt for large narrow or measured small GEMMs, else `conv_fused`."""
     return _pw_impl(x, w, bias, res, act, None, force)
 
 
