@@ -52,8 +52,8 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`pointdit-l-512`](#pointdit) | yes | 0.0410 | 56.3 | 1608 |
 | [`prompt-depth-anything-l`](#prompt_depth_anything) | no | – | 61.6 | 1336 |
 | [`prompt-depth-anything-s`](#prompt_depth_anything) | yes | – | 10.7 | 418 |
-| [`sapiens2-normal-0.4b`](#sapiens2_normal) | unclear | – | 81.3 (2048x1536) | 1518 |
-| [`sapiens2-normal-1b`](#sapiens2_normal) | unclear | – | 192 (2048x1536) | 3546 |
+| [`sapiens2-normal-0.4b`](#sapiens2_normal) | unclear | – | 79.8 (2048x1536) | 1520 |
+| [`sapiens2-normal-1b`](#sapiens2_normal) | unclear | – | 190 (2048x1536) | 3526 |
 | [`stablenormal-turbo`](#stablenormal) | yes | – | 128, 2.3x | 3192, 0.73x |
 | [`unidepth-v2-vitl14`](#unidepth_v2) | no | 0.0355 | 62.2 | 1292 |
 | [`unik3d-vitl`](#unik3d) | no | 0.0346 | 63.0, 2.1x | 1282, 0.36x |
@@ -1274,10 +1274,10 @@ Commercial use: unclear (treat as no) (weights: other).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `sapiens2-normal-0.4b` | 2048x1536 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 659 (COCO val2017 000000003156.jpg (one person) resized to the input size)<br>178 (COCO val2017 000000003156.jpg (one person) resized to the input size)<br>152 (synthetic)<br>81.3 (synthetic)<br>127 (synthetic)<br>285 (synthetic) | 3991 / 4306<br>3234 / 4306<br>1423 / 1500<br>1391 / 1518<br>1349 / 1500<br>2421 / 2436 |
-| `sapiens2-normal-0.4b` | 1024x768 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 658 (COCO val2017 000000003156.jpg (one person) resized to the input size)<br>177 (COCO val2017 000000003156.jpg (one person) resized to the input size)<br>151 (synthetic)<br>80.4 (synthetic)<br>127 (synthetic)<br>280 (synthetic) | 3991 / 4290<br>3235 / 4306<br>1396 / 1460<br>1364 / 1478<br>1322 / 1360<br>2324 / 2360 |
-| `sapiens2-normal-1b` | 2048x1536 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1753 (COCO val2017 000000003156.jpg (one person) resized to the input size)<br>440 (COCO val2017 000000003156.jpg (one person) resized to the input size)<br>370 (synthetic)<br>192 (synthetic)<br>318 (synthetic)<br>399 (synthetic) | 8578 / 9914<br>9461 / 9914<br>3494 / 3564<br>3462 / 3546<br>3421 / 3544<br>6541 / 6568 |
-| `sapiens2-normal-1b` | 1024x768 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1752 (COCO val2017 000000003156.jpg (one person) resized to the input size)<br>439 (COCO val2017 000000003156.jpg (one person) resized to the input size)<br>368 (synthetic)<br>190 (synthetic)<br>318 (synthetic)<br>394 (synthetic) | 8578 / 9276<br>9461 / 9914<br>3467 / 3524<br>3435 / 3506<br>3394 / 3524<br>6444 / 6492 |
+| `sapiens2-normal-0.4b` | 2048x1536 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 659 (COCO val2017 000000003156.jpg (one person) resized to the input size)<br>178 (COCO val2017 000000003156.jpg (one person) resized to the input size)<br>152 (synthetic)<br>79.8 (synthetic)<br>127 (synthetic)<br>285 (synthetic) | 3991 / 4306<br>3234 / 4306<br>1423 / 1500<br>1295 / 1520<br>1349 / 1500<br>2421 / 2436 |
+| `sapiens2-normal-0.4b` | 1024x768 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 658 (COCO val2017 000000003156.jpg (one person) resized to the input size)<br>177 (COCO val2017 000000003156.jpg (one person) resized to the input size)<br>151 (synthetic)<br>78.7 (synthetic)<br>127 (synthetic)<br>280 (synthetic) | 3991 / 4290<br>3235 / 4306<br>1396 / 1460<br>1268 / 1460<br>1322 / 1360<br>2324 / 2360 |
+| `sapiens2-normal-1b` | 2048x1536 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1753 (COCO val2017 000000003156.jpg (one person) resized to the input size)<br>440 (COCO val2017 000000003156.jpg (one person) resized to the input size)<br>370 (synthetic)<br>190 (synthetic)<br>318 (synthetic)<br>399 (synthetic) | 8578 / 9914<br>9461 / 9914<br>3494 / 3564<br>3366 / 3526<br>3421 / 3544<br>6541 / 6568 |
+| `sapiens2-normal-1b` | 1024x768 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1752 (COCO val2017 000000003156.jpg (one person) resized to the input size)<br>439 (COCO val2017 000000003156.jpg (one person) resized to the input size)<br>368 (synthetic)<br>188 (synthetic)<br>318 (synthetic)<br>394 (synthetic) | 8578 / 9276<br>9461 / 9914<br>3467 / 3524<br>3339 / 3546<br>3394 / 3524<br>6444 / 6492 |
 
 <details><summary>Details</summary>
 

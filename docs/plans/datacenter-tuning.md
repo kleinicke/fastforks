@@ -798,6 +798,31 @@ clip. At 288 × 512 the image and clip medians changed by less than 1 ms.
 The alpha, decoder logits and recurrent state matched exactly at those two
 sizes, 337 × 595 and 720 × 1280.
 
+## Sapiens2 surface normals
+
+On Linux with Torch 2.14.1+cu130 and an RTX 5060 Ti, commit `e45e6c60b`
+releases each previous decoder map before pixel shuffle. The kernels path
+also adds the convolution bias while writing the final pixel layout.
+
+| Variant | Input | Kernels median (ms) | Peak allocated (MiB) | Peak reserved (MiB) |
+| --- | --- | ---: | ---: | ---: |
+| sapiens2-normal-0.4b | 1024 × 768 | 78.707 | 1268 | 1460 |
+| sapiens2-normal-0.4b | 2048 × 1536 | 79.757 | 1295 | 1520 |
+| sapiens2-normal-1b | 1024 × 768 | 188.458 | 3339 | 3546 |
+| sapiens2-normal-1b | 2048 × 1536 | 190.114 | 3366 | 3526 |
+
+Reproduce the warmed synthetic benchmarks with
+`python tools/speed_check.py run --only sapiens2-normal-0.4b sapiens2-normal-1b --sides lib --modes kernels --no-profile --check --out kernels.jsonl`.
+
+In a separate paired comparison with `8e42f79d4` on three photos resized
+to 2048 × 1536, peak allocation above the warmed baseline fell from 489 to
+393 MiB in both modes and on both variants. Kernels latency fell from 81.84
+to 80.03 ms on 0.4B and from 192.02 to 190.43 ms on 1B. These are averages
+of two median timings per version, with five calls per baseline trial and
+the last eight of 15 calls per updated trial. Outputs matched exactly.
+Replay remains off by default here. It took longer over the first 15 calls
+including capture.
+
 ## Lineart and Lineart Coarse
 
 On Linux with Torch 2.14.1+cu130 and an RTX 5060 Ti, commit `e9e559bab`
