@@ -303,6 +303,21 @@ class Portable(_LibRunner):
     """Plain PyTorch through `fastforks._optimize` (BatchNorm folding, fused attention, fp16: NHWC CUDA, NCHW MPS)."""
 
     dtypes = ("float32", "float16")
+    tune_portable_graphs = True
+    _graphs: SmallShapeGraphs[torch.Tensor] | None = None
+
+    def release_graphs(self) -> None:
+        """Free the locally calibrated graph and its private device memory."""
+        if self._graphs is not None:
+            self._graphs.release()
+
+    def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
+        """Keep eager execution until a Linux CUDA calibration admits this call."""
+        if sys.platform != "linux" or not image.is_cuda or not graph_replay_allowed() or torch.compiler.is_compiling():
+            return super().__call__(image)
+        if self._graphs is None:
+            self._graphs = SmallShapeGraphs(self.net, pixels=1024**2, graphs=1)
+        return {"logits": self._graphs(image)}
 
     def module(self) -> torch.nn.Module:
         """The optimised network (shared weights): transformed images `[B, 3, h, w]` -> logits.

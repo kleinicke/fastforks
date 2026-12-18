@@ -801,6 +801,11 @@ to `model.tune_cuda_graphs_for(frame)`. The timing includes conversion and uploa
 Pillow images, read-only arrays and writable arrays have separate measurements.
 For a stream of files, `fastforks.read_images(paths)` decodes ahead and supplies NumPy arrays to the model.
 
+Portable classifiers can also use this check on Linux CUDA. Call `model.tune_cuda_graphs_for(frame)` on a
+representative image. They run eagerly until a calibration succeeds. Only the network on the transformed crop
+is captured. A model keeps at most one graph, and `model.release_graphs()` frees it. Exported modules keep
+their ordinary PyTorch forward.
+
 Table Transformer supports this check in portable mode. For example, call `model.tune_cuda_graphs(1169, 827)`
 on `tatr-detection` for repeated 1169-pixel-high pages supplied as contiguous CUDA uint8 RGB tensors of shape
 `[3, 1169, 827]`. The model keeps one network size at a time. Resizing and filtering detections stay eager.
