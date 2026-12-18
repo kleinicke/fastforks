@@ -3,7 +3,7 @@ name = "Table Transformer (table detection / structure recognition)"
 summary = "Table Transformer (TATR, Smock et al., Microsoft): DETR with a ResNet-18 backbone and a pre-norm 6+6 layer transformer that finds tables in document images (detection: 15 queries, classes table and rotated table) and recognises the structure of a cropped table (structure: 125 queries, classes table, column, row, column header, projected row header and spanning cell), as boxes without NMS. The image is resized to a longest edge of 800 (detection) or 1000 (structure) and normalised with the ImageNet mean and std, as the reference; the structure model works best on tightly cropped tables. Written from the reference (no dependency on it). The portable `module()` is the whole network (class logits and normalised boxes)."
 tier = "experimental"
 outputs = ["boxes", "scores", "labels"]
-uses = ["cuda_graphs", "pil_resize", "sine_position"]
+uses = ["cspnext", "cuda_graphs", "mlx_port", "pil_resize", "sine_position", "swin_sr"]
 limitations = [
   "On Linux, measured CUDA workloads can keep one graph for repeated pages of the same network size. Use cuda_graphs=False to stay eager or model.release_graphs() to free the pool.",
   "The detector finds whole tables in a page; the structure models expect a table crop with at most a few pixels of padding and return rows, columns and cells as boxes only.",
@@ -45,6 +45,7 @@ max_detections = { default = 125, min = 1 }
 [modes.portable]
 cuda_dtype = "float16"  # backbone and transformer; heads, softmax and box decoding stay float32
 mps_dtypes = ["float32", "float16"]
+mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
 kernels = ["cudnn_hacc", "fvm_conv", "pil_resample"]

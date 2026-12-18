@@ -113,6 +113,12 @@ CROSS_FAMILY_IMPORTS |= {
 CROSS_FAMILY_IMPORTS["stereo/models/monster_plusplus/kernels/inference.py"] = "fastforks.stereo.models.monster.kernels"
 # HQ-SAM is SAM's ViT-B/L/H with an HQ mask decoder (its encoder returns one more feature): it runs SAM's encoders.
 CROSS_FAMILY_IMPORTS["promptable_segmentation/models/sam_hq/model.py"] = "fastforks.promptable_segmentation.models.sam"
+# Table Transformer is DETR with a ResNet-18 and pre-norm layers: its MLX network reuses DETR's MLX attention and stem.
+CROSS_FAMILY_IMPORTS["detection/models/table_transformer/mlx_net.py"] = "fastforks.detection.models.detr"
+# Pi3X is Pi3 with conv heads and a metric decoder: its MLX network extends Pi3's (trunk, decoders, camera head).
+CROSS_FAMILY_IMPORTS |= {
+    f"multiview/models/pi3x/{file}.py": "fastforks.multiview.models.pi3" for file in ("mlx", "mlx_net")
+}
 TORCH_LOAD = {"depth/models/midas/model.py", "depth/models/zoedepth/model.py"}  # per-family checkpoint loaders
 UNDOCUMENTED_CONSTANTS = {
     ("depth/models/depth_anything_3/model.py", "PATCH"),

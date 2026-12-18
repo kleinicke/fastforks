@@ -624,7 +624,7 @@ CPU, float32: max |diff| <= 0.0005 vs the original. GPU, float16 (the default), 
 - On the RTX 5060 Ti, streaming the same 18-frame, 800 × 600 clip with two objects reduced peak allocated memory from 2,304 to 1,482 MiB portable and 2,047 to 1,224 MiB kernels. The masks and scores matched the corresponding resident run exactly.
 - stream=True stages the image encoder from pinned host memory once per embedded frame. Text and prompt heads remain resident, and further prompts on an existing embedding reuse that frame. Image encoder export requires stream=False.
 - Kernels keep CUDA graphs: their private pool and static outputs stay reserved, so peak reserved is ~300 MiB above portable (peak allocated is not); `cuda_graphs=false` or `release_graphs()` frees it.
-- `sam3.1` reads Meta’s gated native checkpoint. SAM 3.1 video on PyTorch runs forward from the first frame. Interactive edits and backward propagation are unavailable. MLX reads only SAM 3 safetensors.
+- `sam3.1` reads Meta’s gated native checkpoint. SAM 3.1 video on PyTorch runs forward from the first frame. Interactive edits and backward propagation are unavailable. On MLX, SAM 3.1 runs the image detector; its video tracker is PyTorch only.
 
 </details>
 

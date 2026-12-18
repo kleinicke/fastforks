@@ -115,9 +115,7 @@ class MlxPortable(Runner):
         from .net import mlx_net  # noqa: PLC0415 - imports mlx
 
         files = ctx.weights()
-        if files[0].suffix != ".safetensors":
-            msg = f"{ctx.variant.ref} on MLX: the MLX reader takes the transformers safetensors checkpoint only"
-            raise BackendUnavailableError(msg)
+        self.native = files[0].suffix == ".pt"  # SAM 3.1's native file: the image detector only (`mlx_net.source`)
         self.tokenizer = ClipTokenizer(files[1], files[2], CONTEXT)
         self.mnet = mlx_net.Net(ctx)
         levels = np.broadcast_to(np.arange(256, dtype=np.float32) / np.float32(255), (1, 3, 1, 256))
@@ -235,6 +233,9 @@ class MlxPortable(Runner):
 
         from .net import mlx_tracker  # noqa: PLC0415 - imports mlx
 
+        if self.native:
+            msg = f"{self.ctx.variant.ref} video on MLX: the MLX tracker reads SAM 3's transformers checkpoint only"
+            raise BackendUnavailableError(msg)
         if self._mlx_video is None:
             self._mlx_video = mlx_tracker.Tracker(mlx_tracker.cached(self.ctx), self.mnet.dt, self.mnet.pos)
         tracker = self._mlx_video

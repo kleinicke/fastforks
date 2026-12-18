@@ -105,13 +105,51 @@ def _group(key: str) -> str:
     return m.group(1) if m else ".".join(key.split(".")[:3])
 
 
-def read(path: str | Path, prefix: str, dt: mx.Dtype, skip: Sequence[str] = ()) -> dict[str, mx.array]:
+class NativeWeights:
+    """SAM 3.1's native checkpoint (`detector.*` keys, read by torch) as `Weights`' `prefixed` / `take` under the
+    transformers names of `PREFIX` (`native.detector_state`). A conversion-cache miss only: the hit reads MLX files."""
+
+    def __init__(self, state: dict[str, object]) -> None:
+        """`state`: the torch state dict of the native file (`Context.state_dict`)."""
+        from ..native import detector_state  # noqa: PLC0415 - imports torch
+
+        self._t = {PREFIX + k: v for k, v in detector_state(state).items()}
+
+    def prefixed(self, prefix: str) -> list[str]:
+        """The keys not yet taken that start with `prefix`."""
+        return [k for k in self._t if k.startswith(prefix)]
+
+    def take(
+        self, keys: Sequence[str], dtype: mx.Dtype | None, transform: Callable[[str, mx.array], mx.array]
+    ) -> dict[str, mx.array]:
+        """`keys` as float32 (bfloat16 / float16 sources widened) MLX arrays, `transform`ed, evaluated, forgotten."""
+        import torch  # noqa: PLC0415 - a miss only
+
+        out = {}
+        for k in keys:
+            t = self._t.pop(k)
+            a = t.float() if t.is_floating_point() else t  # ty: ignore[unresolved-attribute] - torch tensors
+            out[k] = transform(k, mx.array(a.contiguous().numpy()))
+            if dtype is not None and out[k].dtype != dtype and torch.is_floating_point(a):
+                out[k] = out[k].astype(dtype)
+        mx.eval(out)
+        return out
+
+
+def source(ctx: Context) -> Weights | NativeWeights:
+    """The reader of the variant's checkpoint: the transformers safetensors file, or SAM 3.1's native file."""
+    path = ctx.weights()[0]
+    if path.suffix == ".pt":
+        return NativeWeights(ctx.state_dict(0, strip=""))
+    return Weights(path)
+
+
+def read(src: Weights | NativeWeights, prefix: str, dt: mx.Dtype, skip: Sequence[str] = ()) -> dict[str, mx.array]:
     """The tensors under `prefix` (minus `skip`), prefix removed, laid out and cast group by group.
 
     `detector_model.*` parts run in `dt` or float32 (`_run_dtype`); `tracker_neck.*` in `dt`. q / k / v of the trunk
     and the CLIP layers are packed into one `qkv` projection. Only one group's float32 source is alive at a time.
     """
-    src = Weights(path)
     groups: dict[str, list[str]] = defaultdict(list)
     for k in src.prefixed(prefix):
         if not k.removeprefix(prefix).startswith(tuple(skip)):
@@ -141,7 +179,7 @@ def cached(ctx: Context, prefix: str = PREFIX, skip: Sequence[str] = UNUSED) -> 
     """
 
     def build() -> tuple[dict[str, mx.array], dict[str, object]]:
-        return read(ctx.weights()[0], prefix, DTYPES[ctx.dtype], skip), {}
+        return read(source(ctx), prefix, DTYPES[ctx.dtype], skip), {}
 
     found = convert_cached(
         ctx,
