@@ -3072,9 +3072,9 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | romav2 | 768x1024 | 550 ms | 723 ms | 353 ms | 350 ms | 360 s | 185 s | 1989 / 2476 | 3030 / 3144 | 1890 / 2460 | 6694 / 6740 |
 | xfeat | 768x1024 | 8.14 ms | 5.65 ms | 5.50 ms, fp32 engine (standalone image CNN, eager keypoint selection and matching) | 6.59 ms | 30.8 s | 11.8 s | 122 / 154 | 186 / 212 | 132 / 152 | 268 / 416 |
 | xfeat-lighterglue | 768x1024 | 21.8 ms | 16.2 ms | public API unavailable | 19.8 ms | 39.7 s | – | 445 / 508 | 262 / 278 | 445 / 478 | – |
-| alltracker | 480x854 | 385 ms | 284 ms | public API unavailable | 213 ms | 105 s | – | 885 / 998 | 1273 / 1358 | 967 / 1068 | – |
+| alltracker | 480x854 | 385 ms | 284 ms | 228 ms (standalone 16-frame refinement windows only) | 213 ms | 105 s | 52.5 s | 885 / 998 | 1273 / 1358 | 967 / 1068 | 1658 / 1922 |
 | alltracker | 16x256x256 | 412 ms | – | fails: unsupported: torch.export stops at the data-dependent loop over the unique query start frames (alltracker/model.py:205, queries[:, 0].long().unique().tolist(), GuardOnDataDependentSymNode) | – | – | – | 1438 / 2512 | – | – | – |
-| alltracker-tiny | 480x854 | 330 ms | 229 ms | public API unavailable | 217 ms | 103 s | – | 919 / 1178 | 1198 / 1338 | 978 / 1166 | – |
+| alltracker-tiny | 480x854 | 330 ms | 229 ms | 168 ms (standalone 16-frame refinement windows only) | 217 ms | 103 s | 51.2 s | 919 / 1178 | 1198 / 1338 | 978 / 1166 | 1743 / 1834 |
 | alltracker-tiny | 16x256x256 | 302 ms | – | fails: unsupported: torch.export stops at the data-dependent loop over the unique query start frames (alltracker/model.py:205, queries[:, 0].long().unique().tolist(), GuardOnDataDependentSymNode) | – | – | – | 1364 / 2548 | – | – | – |
 | bootstapir | 480x854 | 226 ms | 183 ms | 99.4 ms (24 frames with 256 queries) | 118 ms | 207 s | 248 s | 507 / 768 | 758 / 832 | 508 / 676 | 905 / 908 |
 | cotracker3-offline | 480x854 | 159 ms | 135 ms | 163 ms (24 frames with 256 queries) | 132 ms | 36.5 s | 193 s | 756 / 1014 | 755 / 902 | 666 / 1124 | 871 / 874 |

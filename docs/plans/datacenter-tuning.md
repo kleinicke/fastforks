@@ -649,6 +649,35 @@ local plan and the same CUDA and TensorRT environment for both steps. Allow abou
 24-frame TAPNext build on an RTX 5060 Ti. The per-frame graph is expensive to export, but in a paired
 trial it used 356 MiB less memory and ran in 251 ms versus 305 ms for a whole-clip graph.
 
+### AllTracker refinement windows
+
+On the RTX 5060 Ti, TensorRT 11.4 runs the four refinement steps of each 16-frame
+window. Portable PyTorch encodes frames, groups queries by their start frame, passes
+state between windows, handles two-frame flow and samples the tracks. The numbers
+below measure the full call on 24 frames at 480 × 854 with 256 queries. All three
+modes were measured together. The main benchmark tables retain earlier portable
+and kernels runs.
+
+| Model | Portable ms / MiB | Kernels ms / MiB | Standalone TensorRT windows ms / MiB |
+|---|---:|---:|---:|
+| AllTracker | 400.0 / 853 | 229.1 / 936 | 227.8 / 1658 |
+| AllTracker Tiny | 339.0 / 841 | 224.9 / 898 | 168.1 / 1743 |
+
+Tiny saved 57 ms versus kernels and used 845 MiB more peak memory. On full
+AllTracker the difference was 1.3 ms and kernels saved 722 MiB. TensorRT memory
+includes resident engine allocations. Export and build took about 51–53 seconds.
+
+Each engine changed 14 of 40,287 post-prompt visibility decisions on the 30 DAVIS
+clips. Average Jaccard changed by less than 0.01 percentage points. The maximum
+displacements for points both versions marked visible were 1.87 px for AllTracker
+and 3.51 px for Tiny. Some labeled points both versions marked occluded moved
+36.01 px and 57.59 px respectively.
+
+Run `tools/trt_debug/alltracker_window.py` with the same model and directory for
+the `build`, `portable`, `time` and `davis` steps. The engine is specific to the
+checkpoint, fixed window and hardware. Keep the engine local and load only trusted
+plans. The public tracker still accepts query groups dynamically.
+
 ## MemFOF at 1080 × 1920
 
 The KITTI and Sintel checkpoints double the height and width before computing flow. On an RTX 5060 Ti,
