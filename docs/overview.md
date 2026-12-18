@@ -481,13 +481,14 @@ AbsRel here measures relative depth after aligning scale and shift per image. Th
 
 ## Vision language
 
-1 models; size 1080x1920.
+1 models; size 480x640.
 
-- No timed model.
+- Fastest: [`florence-2-base`](models/vision_language.md#florence-2) (58.1 ms).
+- Fastest commercially usable: [`florence-2-base`](models/vision_language.md#florence-2) (58.1 ms).
 
-| model | commercial use |
-|---|---|
-| [`florence-2-base`](models/vision_language.md#florence-2) | yes |
+| model | commercial use | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
+|---|---|---|---|---|---|---|
+| [`florence-2-base`](models/vision_language.md#florence-2) | yes | 99.0 (480x640) | 99.5 | 58.1 | 1.7x vs original (480x640) | 787 |
 
 ## Pose
 

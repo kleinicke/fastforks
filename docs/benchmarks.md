@@ -1375,6 +1375,12 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | ppocrv6-small | 1080x1920 | – | 386 | 78.6 | 32.0 | 12.1x | 2.5x | 415 / 1024 | 295 / 584 | 172 / 216 |
 | ppocrv6-tiny | 1080x1920 | – | 203 | 40.9 | 17.6 | 11.5x | 2.3x | 196 / 355 | 263 / 336 | 129 / 146 |
 
+### Vision language, synthetic, 480x640
+
+| model | time (ms): original fp32 | original | portable | kernels | kernels speed-up: vs original | vs portable | peak memory (MiB, allocated / reserved): original | portable | kernels |
+|---|---|---|---|---|---|---|---|---|---|
+| florence-2-base | 129 | 99.0 | 99.5 | 58.1 | 1.7x | 1.7x | 656 / 674 | 662 / 706 | 787 / 864 |
+
 ### Pose, synthetic, 1080x1920
 
 | model | time (ms): original fp32 | original | portable | kernels | kernels speed-up: vs original | vs portable | peak memory (MiB, allocated / reserved): original | portable | kernels |
@@ -2127,6 +2133,7 @@ load: from the load call until the model is on the GPU; first call: the whole fi
 | ppocrv6-medium | 1.16 | 0.26 | 0.25 | 1.09 | 2.33 | 2.15 |
 | ppocrv6-small | 0.87 | 0.15 | 0.15 | 1.16 | 2.24 | 2.11 |
 | ppocrv6-tiny | 0.93 | 0.15 | 0.15 | 1.19 | 2.50 | 2.36 |
+| florence-2-base | 0.87 | 2.93 | 2.93 | 1.59 | 1.07 | 1.12 |
 | dwpose-l | 0.50 | 0.88 | 1.64 | 1.14 | 1.83 | 0.28 |
 | dwpose-l-384 | 0.42 | 0.58 | 1.67 | 0.42 | 1.10 | 0.28 |
 | dwpose-m | 0.26 | 0.24 | 1.51 | 0.60 | 1.10 | 0.29 |

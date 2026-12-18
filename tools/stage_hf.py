@@ -436,6 +436,7 @@ _PIPELINE = {
     "edges": "image-to-image",  # no line-detection pipeline on the Hub
     "volume": "image-segmentation",
     "ocr": "image-to-text",
+    "vision_language": "image-text-to-text",
 }
 _TASK_TAGS = {
     "stereo": ["stereo", "stereo-matching", "disparity"],
@@ -457,6 +458,7 @@ _TASK_TAGS = {
     "restoration": ["super-resolution", "image-upscaling", "image-restoration"],
     "edges": ["edge-detection", "line-art", "controlnet-preprocessor"],
     "volume": ["medical-imaging", "3d-segmentation", "ct-segmentation"],
+    "vision_language": ["image-captioning", "ocr", "object-detection", "phrase-grounding"],
     "ocr": ["ocr", "text-recognition", "text-detection"],
 }
 _SNIPPET = {
@@ -486,6 +488,7 @@ _SNIPPET = {
         "result = model(ct, spacing=spacing)  # ct: [D, H, W] float32 HU volume; spacing: (z, y, x) in mm\n"
         "result.{out}  # [D, H, W] uint8 label per voxel; result.class_names[k] names label k"
     ),
+    "vision_language": 'result = model("photo.jpg", prompt="<CAPTION>")\nprint(result.parsed["<CAPTION>"])',
     "ocr": (
         'result = model("receipt.jpg")\nresult.texts  # the text lines in reading order\n'
         "result.boxes, result.scores  # [N, 4, 2] quads in input pixels, [N] confidences"
@@ -788,7 +791,7 @@ def _speed_section(task: str, variants: list[Variant]) -> list[str]:
     for heading, head, rows in tables:
         size = sized(heading)
         # one standard size per task; a model without a row there keeps its other tables (the size is in the heading)
-        hit = [i for i in rows if i in ids and (not size or std in {gen_docs._OWN, size} or i not in at_std)]
+        hit = [i for i in rows if i in ids and (not size or std == size or i not in at_std)]
         dups = gen_docs.same_as(hit, {i: rows[i] for i in hit})
         shared |= dups
         hit = [i for i in hit if i not in dups]

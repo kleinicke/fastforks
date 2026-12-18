@@ -2025,6 +2025,7 @@ _STD_SIZE = {
     "matting": "1080x1920",
     "tracking": "480x854",
     "retrieval": "480x640",
+    "vision_language": "480x640",
     "calibration": "1080x1920",
     "volume": "200x200",
     "multiview": "8x512x640",

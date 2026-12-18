@@ -798,6 +798,40 @@ clip. At 288 × 512 the image and clip medians changed by less than 1 ms.
 The alpha, decoder logits and recurrent state matched exactly at those two
 sizes, 337 × 595 and 720 × 1280.
 
+## Florence-2
+
+On the RTX 5060 Ti with Linux, PyTorch 2.14.1+cu130, Transformers 5.19.0
+and the native CUDA allocator, commit `3fe0291ba` replays the decoder
+one token at a time. Beam search still runs in Transformers. The graph
+keeps one shape and refreshes the source projections on every request.
+Vision-only capture took longer over 15 calls and stays off by default.
+
+| Default caption, 480 × 640 | Median (ms) | Peak allocated (MiB) |
+| --- | ---: | ---: |
+| Transformers FP32 | 129.45 | 1148 |
+| Transformers FP16 | 98.99 | 656 |
+| Portable FP16 | 99.52 | 662 |
+| Kernels FP16 | 58.13 | 787 |
+
+The input is synthetic CUDA RGB. Each call includes conversion, encoding,
+three-beam generation and parsing. The reference produced 14 new tokens.
+The median covers three rounds of five calls after warmup. In a separate
+paired test, 15 consecutive calls including capture took 926–996 ms
+with decoder replay and 1485–1495 ms without it.
+
+The original is reproducible with `python tools/bench_florence2.py --dtype float16`
+or `--dtype float32`. To reproduce both FastForks modes, set
+`PYTORCH_CUDA_ALLOC_CONF=backend:native` with eight Torch threads and run
+`python tools/speed_check.py run --only florence-2-base --sides lib --modes portable kernels --no-profile --out rows.jsonl`.
+
+For a rendered table with a pre-encoded image, repeated three-beam
+`<OCR_WITH_REGION>` generation took 1458–1460 ms with replay and
+3627–3629 ms without it. This excludes image encoding. On a photograph
+and the table, all 15 task prompts in greedy and three-beam modes matched
+the original FP16 tokens and structured results. Output length, input
+device and search settings affect timing. Use `cuda_graphs=False` at
+load time to avoid retained decoder buffers.
+
 ## Table Transformer and DeepForest
 
 On the RTX 5060 Ti with Linux and PyTorch 2.14.1+cu130, commit `ca321ecdb`

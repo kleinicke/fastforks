@@ -6,13 +6,13 @@
 
 Give an RGB image and a task prompt, such as `<CAPTION>`, `<OCR>` or `<OPEN_VOCABULARY_DETECTION>red car`. The result includes generated token IDs, raw text and a task-keyed answer in `parsed`. Coordinates use the original image size. Reuse an image with `encoded = model.encode_image(image)` and `model(encoded, prompt=...)`. Benchmarks time a complete caption with three beams, including the image encoder. Generation time depends on the answer length.
 
-Measured on RTX 5060 Ti 16 GB; `fastforks bench MODEL --size HxW` measures yours. The summary uses one input, 1080x1920: kernels time with its speed-up over the faster original run, and kernels peak reserved memory with its ratio to the smaller original one. Where measured (one variant per family), a variant's table also lists portable under `torch.compile` and the fp16 TensorRT engine of portable ([export](../export.md); memory: the engine's device memory + torch's peak). – = not measured; no kernels = the family has no kernels backend (reason under its table). Reserved memory is the allocator's cache: kernels (CUDA graphs, cuDNN workspaces) can reserve a few percent to some tens of percent more than portable at the same allocated peak.
+Measured on RTX 5060 Ti, torch 2.14.1+cu130; `fastforks bench MODEL --size HxW` measures yours. The summary uses one input, 480x640: kernels time with its speed-up over the faster original run, and kernels peak reserved memory with its ratio to the smaller original one. Where measured (one variant per family), a variant's table also lists portable under `torch.compile` and the fp16 TensorRT engine of portable ([export](../export.md); memory: the engine's device memory + torch's peak). – = not measured; no kernels = the family has no kernels backend (reason under its table). Reserved memory is the allocator's cache: kernels (CUDA graphs, cuDNN workspaces) can reserve a few percent to some tens of percent more than portable at the same allocated peak.
 
 Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 Pro 16 GB (MLX, fp16)](../devices/apple-m1-pro-mlx-16gb.md), [NVIDIA L4](../devices/l4-22gb.md), [NVIDIA L40S](../devices/l40s-44gb.md), [NVIDIA A10](../devices/a10-22gb.md), [NVIDIA A100-SXM4-40GB](../devices/a100-sxm4-40gb.md), [NVIDIA RTX PRO 6000](../devices/rtx-pro-6000-96gb.md), [Jetson Orin Nano Super 8 GB](../devices/jetson-orin-nano-super-8gb.md); [across devices](../benchmarks.md#other-devices).
 
-| model | commercial |
-|---|---|
-| [`florence-2-base`](#florence2) | yes |
+| model | commercial | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
+|---|---|---|---|
+| [`florence-2-base`](#florence2) | yes | 58.1, 1.7x | 864, 1.3x |
 
 <a id="florence2"></a>
 
@@ -22,7 +22,9 @@ Prompt-driven image understanding with a DaViT vision encoder and an encoder-dec
 
 Commercial use: yes.
 
-Speed and memory not measured for: `florence-2-base`.
+| variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
+|---|---|---|---|---|
+| `florence-2-base` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels | 129<br>99.0<br>99.5<br>58.1 | 1148 / 1326<br>656 / 674<br>662 / 706<br>787 / 864 |
 
 <details><summary>Details</summary>
 
@@ -37,6 +39,10 @@ Speed and memory not measured for: `florence-2-base`.
 - Outputs: token_ids, text, parsed
 - Input size: any H x W >= 32, padded to a multiple of 32
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `florence-2-base` not measured yet
+- `florence-2-base` original (fp32) 480x640: Transformers 5.19.0, three-beam caption, preprocessing through decoding
+- `florence-2-base` original 480x640: Transformers 5.19.0, default caption with three beams, including preprocessing and decoding
+- `florence-2-base` load / first call: original 0.868 s / 1.589 s, portable 2.93 s / 1.073 s, kernels 2.93 s / 1.116 s
+- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
 ### Parity
 
