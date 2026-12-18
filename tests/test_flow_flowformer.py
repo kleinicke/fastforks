@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import pytest
 import torch
 
 from fastforks import flow
 from fastforks.flow.models.flowformer.model import Params
 from fastforks.flow.models.flowformer.net.ffops import rearrange
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 def test_rearrange_matches_explicit_axes() -> None:
@@ -112,7 +117,8 @@ def test_kernels_chunked_encoder_matches_upstream(monkeypatch: pytest.MonkeyPatc
     torch.testing.assert_close(got, want, rtol=1e-4, atol=1e-4)
 
 
-def test_patch_embed_projects_each_chunk(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("export", [False, True])
+def test_patch_embed_projects_each_chunk(monkeypatch: pytest.MonkeyPatch, *, export: bool) -> None:
     """The traced / CPU patch embedding applies the latent projection per chunk, as on the whole batch."""
     pytest.importorskip("timm")
     from fastforks.flow.models.flowformer.net.FlowFormer.LatentCostFormer.transformer import FlowFormer  # noqa: PLC0415
@@ -126,6 +132,11 @@ def test_patch_embed_projects_each_chunk(monkeypatch: pytest.MonkeyPatch) -> Non
         whole, size = m.patch_embed(maps)
         want = project(whole)
         monkeypatch.setattr(m.patch_embed, "chunk", 7)  # several chunks, a ragged last one
+        if export:
+            from fastforks.flow.models.flowformer.net.FlowFormer.LatentCostFormer import encoder  # noqa: PLC0415
+
+            monkeypatch.setattr(encoder, "fixed_onnx_shape", lambda *_: True)
+            monkeypatch.setattr(encoder, "_EXPORT_MAPS", 7)
         got, got_size = m.patch_embed(maps, after_embed=project)
     assert got_size == size
     torch.testing.assert_close(got, want, rtol=1e-5, atol=1e-5)
@@ -192,3 +203,41 @@ def test_patch_blocks_preserve_latent_batch(
     assert grid == shape
     assert calls == blocks
     torch.testing.assert_close(tokens, maps.flatten(2).transpose(1, 2), rtol=0, atol=0)
+
+
+def test_export_attention_keeps_all_keys() -> None:
+    """A partial final chunk must see the same keys and use the same non-default scale."""
+    from fastforks._core.export_attention import export_attention  # noqa: PLC0415
+
+    q = torch.randn(2, 3, 11, 8)
+    k = torch.randn(2, 3, 7, 8)
+    v = torch.randn(2, 3, 7, 4)
+    want = ((q @ k.transpose(-2, -1)) * 0.125).softmax(-1) @ v
+    for budget in (1, 2 * 3 * 7 * 4 * 5, 1 << 20):
+        torch.testing.assert_close(export_attention(q, k, v, scale=0.125, score_bytes=budget), want)
+
+
+def test_broadcast_attention_onnx(tmp_path: Path) -> None:
+    """TensorRT 11.4 accepts a rank-mismatched Einsum here but computes incorrect scores."""
+    onnx = pytest.importorskip("onnx")
+    ort = pytest.importorskip("onnxruntime")
+    pytest.importorskip("onnxscript")
+    from fastforks.flow.models.flowformer.net.FlowFormer.LatentCostFormer.attention import (  # noqa: PLC0415
+        BroadMultiHeadAttention,
+    )
+
+    model = BroadMultiHeadAttention(32, 8).eval()
+    args = (torch.randn(1, 4, 32), torch.randn(5, 13, 32), torch.randn(5, 13, 32))
+    path = tmp_path / "broadcast.onnx"
+    with torch.no_grad():
+        torch.onnx.export(model, args, path, dynamo=True)
+    graph = onnx.load(path).graph
+    assert any(node.op_type == "MatMul" for node in graph.node)
+    assert not any(
+        attr.name == "equation" and attr.s.replace(b" ", b"") == b"hid,bhjd->bhij"
+        for node in graph.node
+        for attr in node.attribute
+    )
+    session = ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
+    feed = {i.name: t.numpy() for i, t in zip(session.get_inputs(), args, strict=True)}
+    torch.testing.assert_close(torch.from_numpy(session.run(None, feed)[0]), model(*args))
