@@ -4892,6 +4892,49 @@ _ORIN_NANO: dict[MeasuredKey, tuple[_Profile, ...]] = {
         ),
         _TORCH_211_ORIN,
     ),
+    # davit_small.msft_in1k 224x224 (12-18, random wts): 48.006 -> 10.445 ms (4.60x, identical), 232 -> 292 MiB.
+    ("davit_small.msft_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn90300",
+                "fvm_conv@ceb960b5dd29:sm_87",
+                "fvm_extra@f4ed85605d3f:sm_87",
+                "fvm_mb@055dee27c530:sm_87",
+                "fvm_r3@f82678bf82e5:sm_87",
+            ),
+            ("cef0f04c734989efdb4a76aef07a4cea8a968cdf74059d8bc15f38b74df25e8f",),
+        ),
+        _TORCH_211_ORIN,
+    ),
+    # clip-l14-336-openai 224x224 (12-18, random wts): 32.194 -> 28.942 ms (1.11x, identical), reserved 646 -> 670 MiB.
+    ("clip-l14-336-openai@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn90300",
+                "fvm_conv@ceb960b5dd29:sm_87",
+                "fvm_extra@f4ed85605d3f:sm_87",
+                "fvm_mb@055dee27c530:sm_87",
+                "fvm_r3@f82678bf82e5:sm_87",
+                "torch_ln@3b6bb6d1c902:sm_87",
+            ),
+            ("18012c7809644a2614981b737de7a550d2bd244751678dad1eaaaffad0c4930a",),
+        ),
+        _TORCH_211_ORIN,
+    ),
+    # coatnet_2_rw_224.sw_in12k_ft_in1k 224x224 (12-18): 42.000 -> 18.492 ms (2.27x, identical), 262 -> 380 MiB.
+    ("coatnet_2_rw_224.sw_in12k_ft_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn90300",
+                "fvm_conv@ceb960b5dd29:sm_87",
+                "fvm_extra@f4ed85605d3f:sm_87",
+                "fvm_mb@055dee27c530:sm_87",
+                "fvm_r3@f82678bf82e5:sm_87",
+            ),
+            ("0a7274e508fc2f2a778ca7abfeadc31544b61424dd1c02624406747ce6caca15",),
+        ),
+        _TORCH_211_ORIN,
+    ),
     # clip-b16-openai 224x224 (12-13): 15.879 -> 8.066 ms (1.97x), peak reserved 208 -> 234 MiB.
     ("clip-b16-openai@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (
