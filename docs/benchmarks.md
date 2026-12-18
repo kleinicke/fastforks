@@ -45,7 +45,7 @@ These terms apply to every device:
 ## Other devices
 
 - [Apple M1 Pro 16 GB](devices/apple-m1-pro-16gb.md) (mps): 638 models, 2438 rows, measured 2026-11-06 to 2026-12-18.
-- [Apple M1 Pro 16 GB (MLX, fp16)](devices/apple-m1-pro-mlx-16gb.md) (mlx): 637 models, 1951 rows, measured 2026-11-19 to 2026-12-18.
+- [Apple M1 Pro 16 GB (MLX, fp16)](devices/apple-m1-pro-mlx-16gb.md) (mlx): 638 models, 1953 rows, measured 2026-11-19 to 2026-12-18.
 - [NVIDIA L4](devices/l4-22gb.md) (cuda): 577 models, 1154 rows, measured 2026-11-07 to 2026-11-29.
 - [NVIDIA L40S](devices/l40s-44gb.md) (cuda): 577 models, 1154 rows, measured 2026-11-07 to 2026-11-30.
 - [NVIDIA A10](devices/a10-22gb.md) (cuda): 577 models, 1154 rows, measured 2026-11-07 to 2026-11-30.
@@ -448,9 +448,9 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 
 #### Vision language, 480x640
 
-| model | Apple M1 Pro 16 GB |
-|---|---|
-| [`florence-2-base`](models/vision_language.md#florence2) | 361 ms · portable fp16 |
+| model | Apple M1 Pro 16 GB | Apple M1 Pro 16 GB (MLX, fp16) |
+|---|---|---|
+| [`florence-2-base`](models/vision_language.md#florence2) | 361 ms · portable fp16 | 236 ms · portable fp16 |
 
 #### Pose, 1080x1920
 

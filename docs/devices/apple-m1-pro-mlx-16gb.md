@@ -11,7 +11,7 @@
 | software | macOS 27, mlx 0.32.4, torch 2.14 |
 | torch (rows) | 2.14.1, 2.15.0 |
 | measured | 2026-11-19 to 2026-12-18 |
-| rows | 1951 in `docs/data/speed/apple-m1-pro-mlx-16gb.jsonl` |
+| rows | 1953 in `docs/data/speed/apple-m1-pro-mlx-16gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -518,6 +518,14 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`ppocrv6-tiny`](../models/ocr.md#ppocrv6) | 130 | 111 | unsupported | 624 |
 
 Note: the MLX port has no kernels mode (card mlx_dtypes).
+
+## Vision language
+
+### Vision language, synthetic, 480x640
+
+| model | time (ms): portable fp32 | portable fp16 | peak memory (MiB, process footprint, fastest dtype): portable |
+|---|---|---|---|
+| [`florence-2-base`](../models/vision_language.md#florence2) | 282 | 236 | 1219 |
 
 ## Pose
 

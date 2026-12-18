@@ -172,6 +172,7 @@ SHAPES = [
     Shape("mobile-sam", (251, 333), tol=2e-3),  # the bench call: one centre point (other prompts: test_mlx_sam_heads)
     Shape("sam-vit-b", (251, 333), tol=2e-3),
     Shape("sam-hq-vit-b", (251, 333), tol=2e-3),
+    Shape("florence-2-base", (251, 333)),  # the generated token ids (a caption of the random bench image)
 ]
 
 

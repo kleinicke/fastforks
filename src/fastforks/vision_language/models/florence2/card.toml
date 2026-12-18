@@ -3,7 +3,7 @@ name = "Florence-2"
 summary = "Prompt-driven image understanding with a DaViT vision encoder and an encoder-decoder language model. Generate captions, read text, find objects, ground phrases, describe regions and predict polygons. Use encode_image once to ask several questions about the same image."
 tier = "experimental"
 outputs = ["token_ids", "text", "parsed"]
-uses = ["cuda_graphs"]
+uses = ["cuda_graphs", "mlx_vit"]
 limitations = [
   "On a measured Linux CUDA setup, repeated greedy and three-beam calls with the default token limit can replay decoder steps. This retains extra GPU memory. Pass cuda_graphs=False when loading to disable capture, or call release_graphs() to free the buffers.",
   "Use one of the 15 Florence task prompts. This checkpoint does not support free-form chat. The default is <CAPTION> with three beams. Set num_beams=1 for greedy decoding.",
@@ -32,6 +32,7 @@ cuda_graphs = { default = true, effect = "speed" }
 [modes.portable]
 cuda_dtype = "float16"
 mps_dtypes = ["float32", "float16"]
+mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
 kernels = ["torch_ln"]

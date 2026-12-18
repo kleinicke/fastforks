@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import re
 import shutil
 import sys
@@ -21,16 +22,17 @@ from fastforks.vision_language._runner import Runner
 from .params import Params
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from fastforks._core.runner import Context
 
 
 _TRIGRAM = 3  # fixed: the device processor implements trigrams only
 
 
-def _load(ctx: Context) -> tuple[Any, Any]:
-    """Assemble pinned files locally without fetching or executing repository code."""
-    from transformers import AutoProcessor, Florence2ForConditionalGeneration  # noqa: PLC0415 - optional dependency
-
+@contextlib.contextmanager
+def _folder(ctx: Context) -> Iterator[str]:
+    """The pinned files linked under their upstream names, for `from_pretrained`."""
     with tempfile.TemporaryDirectory() as folder:
         for spec, path in zip(ctx.variant.weights, ctx.weights(), strict=True):
             target = Path(folder) / spec.name.removeprefix(ctx.variant.id + ".")
@@ -38,7 +40,23 @@ def _load(ctx: Context) -> tuple[Any, Any]:
                 target.symlink_to(path.resolve())
             except OSError:  # Windows without symlink privileges
                 shutil.copyfile(path, target)
-        processor = AutoProcessor.from_pretrained(folder, local_files_only=True, trust_remote_code=False)
+        yield folder
+
+
+def processor(ctx: Context) -> Any:  # noqa: ANN401 - transformers' processor: tokenizer, image processor, post-processing
+    """The checkpoint's processor, assembled locally without fetching or executing repository code."""
+    from transformers import AutoProcessor  # noqa: PLC0415 - optional dependency
+
+    with _folder(ctx) as folder:
+        return AutoProcessor.from_pretrained(folder, local_files_only=True, trust_remote_code=False)
+
+
+def _load(ctx: Context) -> tuple[Any, Any]:
+    """Assemble pinned files locally without fetching or executing repository code."""
+    from transformers import AutoProcessor, Florence2ForConditionalGeneration  # noqa: PLC0415 - optional dependency
+
+    with _folder(ctx) as folder:
+        proc = AutoProcessor.from_pretrained(folder, local_files_only=True, trust_remote_code=False)
         loaded: Any = Florence2ForConditionalGeneration.from_pretrained(
             folder,
             local_files_only=True,
@@ -50,7 +68,35 @@ def _load(ctx: Context) -> tuple[Any, Any]:
         for key in ("missing_keys", "unexpected_keys", "mismatched_keys", "error_msgs"):
             if report.get(key):
                 raise CheckpointMismatchError(ctx.variant.ref, f"{key}: {report[key]}")
-        return processor, net.eval().to(ctx.device)
+        return proc, net.eval().to(ctx.device)
+
+
+def prompt_ids(p: Any, prompt: str, max_length: int) -> tuple[str, torch.Tensor]:  # noqa: ANN401 - the processor
+    """The task token and the tokenised prompt (image placeholders, bos, the task's question, eos) of `prompt`."""
+    tag, sep, argument = prompt.partition(">")
+    task = tag + sep
+    argument = argument.strip()
+    if task in p.task_prompts_without_inputs and not argument:
+        question = p.task_prompts_without_inputs[task]
+    elif task in p.task_prompts_with_input and argument:
+        if task.startswith("<REGION_TO"):
+            if not re.fullmatch(r"(<loc_(?:0|[1-9][0-9]{0,2})>){4}", argument):
+                msg = "Expected four <loc_N> tokens with N between 0 and 999"
+                raise InputError(msg)
+            left, top, right, bottom = map(int, re.findall(r"[0-9]+", argument))
+            if left > right or top > bottom:
+                msg = "Region coordinates must be in left, top, right, bottom order"
+                raise InputError(msg)
+        question = p.task_prompts_with_input[task].format(input=argument)
+    else:
+        msg = f"Unknown task or invalid argument for Florence-2 prompt {task!r}"
+        raise InputError(msg)
+    text = p.image_token * p.num_image_tokens + p.tokenizer.bos_token + question + p.tokenizer.eos_token
+    ids = p.tokenizer(text, return_tensors="pt", add_special_tokens=False).input_ids
+    if ids.shape[1] > max_length or p.image_token in question:
+        msg = "Prompt too long or contains a reserved image token"
+        raise InputError(msg)
+    return task, ids
 
 
 class _NoRepeatTrigram:
@@ -113,30 +159,7 @@ class Portable(Runner):
         return self.vision(x) if self.graphs is None else self.graphs(x)
 
     def _prompt(self, prompt: str) -> tuple[str, torch.Tensor]:
-        p = self.processor
-        tag, sep, argument = prompt.partition(">")
-        task = tag + sep
-        argument = argument.strip()
-        if task in p.task_prompts_without_inputs and not argument:
-            question = p.task_prompts_without_inputs[task]
-        elif task in p.task_prompts_with_input and argument:
-            if task.startswith("<REGION_TO"):
-                if not re.fullmatch(r"(<loc_(?:0|[1-9][0-9]{0,2})>){4}", argument):
-                    msg = "Expected four <loc_N> tokens with N between 0 and 999"
-                    raise InputError(msg)
-                left, top, right, bottom = map(int, re.findall(r"[0-9]+", argument))
-                if left > right or top > bottom:
-                    msg = "Region coordinates must be in left, top, right, bottom order"
-                    raise InputError(msg)
-            question = p.task_prompts_with_input[task].format(input=argument)
-        else:
-            msg = f"Unknown task or invalid argument for Florence-2 prompt {task!r}"
-            raise InputError(msg)
-        text = p.image_token * p.num_image_tokens + p.tokenizer.bos_token + question + p.tokenizer.eos_token
-        ids = p.tokenizer(text, return_tensors="pt", add_special_tokens=False).input_ids
-        if ids.shape[1] > self.max_length or p.image_token in question:
-            msg = "Prompt too long or contains a reserved image token"
-            raise InputError(msg)
+        task, ids = prompt_ids(self.processor, prompt, self.max_length)
         return task, ids.to(self.ctx.device)
 
     def _processors(self, encoded: torch.Tensor, beams: int) -> dict[str, object]:  # noqa: ARG002 - kernels hook
