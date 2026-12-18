@@ -126,8 +126,11 @@ def compare(model, attr, stage, image, kwargs, gt):
     with patch.object(model._runner.net, attr, stage):
         actual = model(image, **kwargs)
     a, b = expected.depth.float(), actual.depth.float()
-    if a.shape != (HEIGHT, WIDTH) or a.shape != b.shape or not torch.isfinite(a).all() or not torch.isfinite(b).all():
-        raise ValueError("Invalid depth")
+    shape = (1, HEIGHT, WIDTH) if image.ndim == 4 else (HEIGHT, WIDTH)
+    if a.shape != shape or b.shape != shape:
+        raise ValueError(f"Expected {shape}, got {tuple(a.shape)} and {tuple(b.shape)}")
+    if not torch.isfinite(a).all() or not torch.isfinite(b).all():
+        raise ValueError("Nonfinite depth")
     diff = (a - b).abs()
     rel = diff / a.abs().clamp(min=1e-3)
     result = dict(mean_rel=rel.mean().item(), p99_rel=torch.quantile(rel, 0.99).item(), max_abs=diff.max().item())
