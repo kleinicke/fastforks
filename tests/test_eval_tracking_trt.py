@@ -81,3 +81,29 @@ def test_staged_window_forwards_carried_state_and_keeps_short_windows_eager(monk
     assert predict(*short) is original.return_value
     original.assert_called_once_with(*short)
     engine.run.assert_called_once()
+
+
+def test_staged_track_on_head_pads_only_inactive_points(monkeypatch: pytest.MonkeyPatch) -> None:
+    from unittest.mock import Mock  # noqa: PLC0415
+
+    monkeypatch.setenv("PYTORCH_CUDA_ALLOC_CONF", "backend:native")
+    from trt_debug.track_on_head import staged_head  # noqa: PLC0415
+
+    engine = Mock()
+    engine.shapes = {"query": (4, 3)}
+    frame = Mock(value=torch.ones(1, 7, 3))
+    engine.run.return_value = {"offset": torch.ones(4, 2), "visibility": torch.arange(4)}
+    predict = staged_head(None, engine)
+    query, patch = torch.ones(2, 3), torch.full((2, 2), 5.0)
+    offset, visibility = predict(query, frame, patch)
+    inputs = engine.run.call_args.kwargs
+    assert inputs["value"] is frame.value
+    for name, original in (("query", query), ("patch", patch)):
+        torch.testing.assert_close(inputs[name][:2], original)
+        assert inputs[name].shape[0] == 4
+        assert not inputs[name][2:].any()
+    assert offset.shape == (2, 2)
+    torch.testing.assert_close(visibility, torch.arange(2))
+    with pytest.raises(ValueError, match="capacity"):
+        predict(torch.ones(5, 3), frame, torch.ones(5, 2))
+    engine.run.assert_called_once()
