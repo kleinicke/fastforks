@@ -2262,3 +2262,28 @@ def test_image_to_3d_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: 
         scene.ImageTo3D().run(image=img.expand(2, -1, -1, -1), format="obj", **kw)
     with pytest.raises(ValueError, match="mask"):
         scene.ImageTo3D().run(image=img, mask=torch.ones(1, 8, 8), format="obj", **kw)
+
+
+def test_vision_language(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    """Each image keeps its own parsed answer and the task parameters."""
+    vision = pack.nodes_vision if hasattr(pack, "nodes_vision") else pack.nodes.nodes_vision
+    monkeypatch.setattr(vision, "each", lambda n, fn: [fn(i) for i in range(n)])
+
+    def caption(x: torch.Tensor, **kwargs: Any) -> SimpleNamespace:
+        assert kwargs == {"prompt": "<CAPTION>", "num_beams": 3, "max_new_tokens": 96}
+        return SimpleNamespace(parsed={"<CAPTION>": "light" if x.mean() > 0 else "dark"})
+
+    monkeypatch.setattr(vision, "load", lambda *_: caption)
+    img = torch.zeros(2, 16, 16, 3)
+    img[1].fill_(1)
+    text, parsed = vision.VisionLanguage().run(
+        image=img,
+        model="florence-2-base",
+        backend="auto",
+        dtype="auto",
+        prompt="<CAPTION>",
+        num_beams=3,
+        max_new_tokens=96,
+    )
+    assert text == "dark\n\nlight"
+    assert json.loads(parsed) == [{"<CAPTION>": "dark"}, {"<CAPTION>": "light"}]

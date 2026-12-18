@@ -217,6 +217,8 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - LaMa (big-lama inpainting): `big-lama`
 - **Restore faces (GFPGAN / CodeFormer)**:
   - GFPGAN: `gfpgan-v1.4`
+- **Vision language**:
+  - Florence-2: `florence-2-base`
 - **Camera calibration**:
   - AnyCalib: `anycalib-pinhole`
   - GeoCalib: `geocalib-pinhole`

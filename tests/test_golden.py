@@ -53,6 +53,7 @@ from fastforks import (
     segmentation,
     stereo,
     tracking,
+    vision_language,
     volume,
 )
 from fastforks._core import kernels, registry
@@ -94,6 +95,7 @@ API: dict[str, Any] = {
     "calibration": calibration,
     "restoration": restoration,
     "tracking": tracking,
+    "vision_language": vision_language,
     "volume": volume,
 }
 SCENE_INPUTS = ("intrinsics", "cam_to_world", "depth_range")  # multiview: passed only where the model requires them
@@ -389,6 +391,9 @@ def forward(m: Any, ref: str, want: dict[str, np.ndarray] | None) -> tuple[dict[
     elif task == "edges":
         r = m(img)
         maps = {"edges": r.edges}
+    elif task == "vision_language":
+        r = m(img)
+        maps = {"token_ids": r.token_ids}
     elif task == "ocr":  # texts as code points (`goldens.text_codes`)
         r = m(img)
         maps = {"boxes": r.boxes, "scores": r.scores, "texts": torch.from_numpy(goldens.text_codes(r.texts))}

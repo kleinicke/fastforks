@@ -70,6 +70,7 @@ _CODE_REQUIRES: Mapping[tuple[str, str], tuple[str, ...]] = MappingProxyType(
         ("segmentation", "eomt"): ("transformers",),
         ("segmentation", "mask2former"): ("transformers", "scipy"),
         ("segmentation", "oneformer"): ("transformers", "scipy"),
+        ("vision_language", "florence2"): ("transformers", "torchvision"),
         ("detection", "grounding_dino"): ("transformers",),
         ("promptable_segmentation", "clipseg"): ("transformers",),
         ("detection", "lwdetr"): ("transformers",),

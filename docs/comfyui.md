@@ -82,6 +82,7 @@ so a ComfyUI folder below ~140 characters needs no long-path setting.
 | Restore faces (GFPGAN / CodeFormer) | IMAGE; optional `faces`: `paste_back` (each face RetinaFace finds is aligned to facexlib's 512 x 512 template, restored and blended back with facexlib's soft mask), `aligned_crops` (512 x 512 FFHQ-aligned crops), `auto` (crops for 512 x 512 images, else paste_back; v0.3.0's `detect and paste back` / `aligned crops` still load); optional `fidelity` (CodeFormer's `w`, 0.5) | IMAGE |
 | Depth completion | Prompt Depth Anything, LingBot-Depth, OMNI-DC, Any2Full: IMAGE, sparse / low-resolution metric depth file (`.npy`, `.npz`, `.tif`, 16-bit `.png`; `unit` `m` or `mm`, default `m`) | IMAGE: completed depth scaled to 0-1 |
 | Camera calibration | GeoCalib, AnyCalib: IMAGE | STRING (JSON intrinsics, vertical field of view, and roll / pitch where the model gives them) |
+| Vision language | Florence-2 IMAGE, task prompt, beam count and output length | STRING (caption, OCR or raw sequence), STRING (JSON answers) |
 | OCR text | PP-OCRv5, PARSeq: IMAGE | STRING (texts), STRING (JSON lines with quads), IMAGE (polygons drawn) |
 | Feature map (PCA) | DINOv2 / v3, CLIP, SigLIP2, RADIO, ...: IMAGE, `size` (shorter side, rounded to the model's patch size) | IMAGE: PCA of the patch features as colours |
 | Text query | CLIP / SigLIP 2 text towers: IMAGE batch, `text` (one query or label per line), `mode` search (top `k` images per query) or zero_shot (`template`) | STRING: JSON ranking (index, score) or label probabilities; IMAGE: the images in the order of the first query |
@@ -190,6 +191,7 @@ STRING outputs with data are JSON. Coordinates are pixels of the input image, `x
 |---|---|---|
 | Detect objects | `detections` | per image a list of `{box, score, label, class_name}` (`label` and `class_name` for models with classes) |
 | Pose | `keypoints` | per image a list of persons `{box, score, keypoints: {name: [x, y, score]}}` |
+| Vision language | `answers_json` | one task-keyed object per image, coordinates in original image pixels |
 | OCR text | `lines` | per image a list of `{text, score, quad}`, `quad` the four corners `[x, y]` clockwise from the top left |
 | Match images | `matches` | per pair `{points1, points2, scores, inliers, inlier_ratio, fundamental, ok, error}`: `points1[i]` in image 1 matches `points2[i]` in image 2; `fundamental` is 3x3 or `null`; with too few matches `ok` is false and `error` says why (`null` otherwise) |
 | Match images | `homography` | per pair `{H, inliers, ok}`: `H` the 3x3 planar transform with `x2 ~ H x1` in pixels (RANSAC on the matches), `inliers` their count |

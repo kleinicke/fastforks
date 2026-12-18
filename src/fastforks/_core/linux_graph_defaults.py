@@ -28,7 +28,7 @@ _CHW = _HWC = 3
 _BCHW = 4
 _RGB = 3
 _BOX_COORDINATES = 4
-_HOST_RGB_TASKS = {"classification", "detection", "features"}
+_HOST_RGB_TASKS = {"classification", "detection", "features", "vision_language"}
 _PAIR_TASKS = {"flow", "interpolation", "stereo"}
 GUIDE_ROUTES = {
     ("matting", "trimap"): "matting-trimap",

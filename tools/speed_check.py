@@ -133,6 +133,7 @@ STANDARD = {  # the task's standard input of docs/benchmarks.md (tools/gen_docs.
     "calibration": "1080x1920",
     "restoration": "512x512",
     "ocr": "1080x1920",
+    "vision_language": "480x640",
     "edges": "1080x1920",
 }
 STD_DEFAULT = "1080x1920"  # tools/gen_docs.py `_STD_DEFAULT`: the standard input of tasks without an entry

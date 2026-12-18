@@ -147,6 +147,9 @@ class fastforks.stereo.photos.PhotoStereo(builtins.object)
 class fastforks.tracking._api.TrackingModel(fastforks._core.model.Model)
 class fastforks.tracking._api.TrackingResult(fastforks._core.outputs.NumpyOutputs)
 class fastforks.tracking.filters.OneEuroFilter(builtins.object)
+class fastforks.vision_language._api.EncodedImage(builtins.object)
+class fastforks.vision_language._api.VisionLanguageModel(fastforks._core.model.Model)
+class fastforks.vision_language._api.VisionLanguageResult(fastforks._core.outputs.NumpyOutputs)
 class fastforks.volume._api.VolumeEncoder(fastforks._core.model.Model)
 class fastforks.volume._api.VolumeFeatures(fastforks._core.outputs.NumpyOutputs)
 class fastforks.volume._api.VolumeInteractive(fastforks._core.model.Model)
@@ -556,6 +559,11 @@ def fastforks.tracking.list_models(filter: 'str | Sequence[str]' = '*', *, exclu
 def fastforks.tracking.load(model: 'str', *, mode: 'ModeArg' = 'auto', device: 'str | torch.device | None' = None, dtype: 'Dtype | torch.dtype | None' = None, weights: 'str | os.PathLike[str] | None' = None, **options: 'object') -> fastforks.tracking._api.TrackingModel
 def fastforks.tracking.model_card(model: 'str') -> 'ModelCard'
 def fastforks.tracking.smooth_path(values: 'torch.Tensor', sigma: 'float', *, mask: 'torch.Tensor | None' = None) -> 'torch.Tensor'
+def fastforks.vision_language._api.VisionLanguageModel.__call__(self, image: 'ImageLike | EncodedImage', *, prompt: 'str' = '<CAPTION>', num_beams: 'int' = 3, max_new_tokens: 'int' = 1024) -> 'VisionLanguageResult | list[VisionLanguageResult]'
+def fastforks.vision_language._api.VisionLanguageModel.encode_image(self, image: 'ImageLike') -> 'EncodedImage'
+def fastforks.vision_language.list_models(filter: 'str | Sequence[str]' = '*', *, exclude_filters: 'str | Sequence[str]' = (), commercial: 'Commercial | None' = None, tier: 'Tier | None' = None, family: 'str | None' = None, runnable: 'bool | None' = None) -> 'list[str]'
+def fastforks.vision_language.load(model: 'str', *, mode: 'ModeArg' = 'auto', device: 'str | torch.device | None' = None, dtype: 'Dtype | torch.dtype | None' = None, weights: 'str | os.PathLike[str] | None' = None, **options: 'object') -> fastforks.vision_language._api.VisionLanguageModel
+def fastforks.vision_language.model_card(model: 'str') -> 'ModelCard'
 def fastforks.volume._api.VolumeEncoder.__call__(self, volume: 'np.ndarray | torch.Tensor') -> 'VolumeFeatures'
 def fastforks.volume._api.VolumeEncoder.example_inputs(self, height: 'int | None' = None, width: 'int | None' = None, *, batch: 'int' = 1) -> 'tuple[torch.Tensor, ...]'
 def fastforks.volume._api.VolumeInteractive.__call__(self, volume: 'np.ndarray | torch.Tensor', *, point: 'Sequence[float] | None' = None, box: 'Sequence[Sequence[float]] | None' = None, scribble: 'np.ndarray | torch.Tensor | None' = None, positive: 'bool' = True) -> 'VolumeMask'
@@ -1200,6 +1208,15 @@ field fastforks.tracking._api.TrackingResult.model: str
 field fastforks.tracking._api.TrackingResult.options: Mapping[str, Any]
 field fastforks.tracking._api.TrackingResult.tracks: torch.Tensor
 field fastforks.tracking._api.TrackingResult.visibility: torch.Tensor | None
+field fastforks.vision_language._api.EncodedImage.features: torch.Tensor
+field fastforks.vision_language._api.EncodedImage.owner: object
+field fastforks.vision_language._api.EncodedImage.size: tuple[int, int]
+field fastforks.vision_language._api.VisionLanguageResult.backend: Backend
+field fastforks.vision_language._api.VisionLanguageResult.model: str
+field fastforks.vision_language._api.VisionLanguageResult.options: Mapping[str, Any]
+field fastforks.vision_language._api.VisionLanguageResult.parsed: dict[str, object]
+field fastforks.vision_language._api.VisionLanguageResult.text: str
+field fastforks.vision_language._api.VisionLanguageResult.token_ids: torch.Tensor
 field fastforks.volume._api.VolumeFeatures.backend: Backend
 field fastforks.volume._api.VolumeFeatures.features: tuple[torch.Tensor, ...]
 field fastforks.volume._api.VolumeFeatures.model: str
@@ -1394,6 +1411,9 @@ name fastforks.stereo.pipeline.Rig
 name fastforks.tracking.OneEuroFilter = class fastforks.tracking.filters.OneEuroFilter
 name fastforks.tracking.TrackingModel = class fastforks.tracking._api.TrackingModel
 name fastforks.tracking.TrackingResult = class fastforks.tracking._api.TrackingResult
+name fastforks.vision_language.EncodedImage = class fastforks.vision_language._api.EncodedImage
+name fastforks.vision_language.VisionLanguageModel = class fastforks.vision_language._api.VisionLanguageModel
+name fastforks.vision_language.VisionLanguageResult = class fastforks.vision_language._api.VisionLanguageResult
 name fastforks.volume.LabelStats = class fastforks.volume._post.LabelStats
 name fastforks.volume.VolumeEncoder = class fastforks.volume._api.VolumeEncoder
 name fastforks.volume.VolumeFeatures = class fastforks.volume._api.VolumeFeatures
@@ -1694,6 +1714,7 @@ option tracking.alltracker.iters
 option tracking.tapnext.cuda_graphs
 option tracking.track_on.memory
 option tracking.track_on.support_grid
+option vision_language.florence2.cuda_graphs
 option volume.nnfoundation.stream
 option volume.totalsegmentator.stream
 property fastforks._core.cards.ModelCard.extras -> tuple[str, ...]

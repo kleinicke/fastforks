@@ -1,0 +1,10 @@
+Florence-2 was developed by Microsoft.
+https://arxiv.org/abs/2311.06242
+
+FastForks uses the native Florence-2 implementation from the separately
+installed Hugging Face Transformers package (Apache License 2.0).
+https://github.com/huggingface/transformers
+
+The checkpoint and processor files are downloaded separately from
+https://huggingface.co/florence-community/Florence-2-base
+The model card identifies the checkpoint licence as MIT.

@@ -344,6 +344,41 @@ Every result has `.to(device)` and `.cpu()` (same type, so `save`, `top`, ... ke
 Load once, call many times: weights and (for `kernels`) kernels are loaded by `load`, so a call only runs the network.
 The rest of this guide uses stereo in its examples; everything applies to every task.
 
+### Caption, read and ground with Florence-2
+
+Install `fastforks-core[transformers,torchvision]` and use the same encoder
+output for multiple prompts on one image.
+
+```python
+import fastforks
+
+model = fastforks.vision_language.load("florence-2-base")
+image = model.encode_image("photo.jpg")
+print(model(image).parsed["<CAPTION>"])
+print(model(image, prompt="<OCR>").parsed["<OCR>"])
+boxes = model(image, prompt="<OPEN_VOCABULARY_DETECTION>red car").parsed
+region = "<loc_10><loc_10><loc_900><loc_900>"
+description = model(image, prompt="<REGION_TO_DESCRIPTION>" + region).parsed
+```
+
+You can also pass the original image directly. Use `num_beams=1` for greedy
+decoding. The default uses three beams and generates up to 1024 new tokens.
+Shorter limits may cut off a box or polygon. The result contains `token_ids`,
+raw `text` including special tokens and the task-keyed `parsed` answer.
+The portable `module()` maps preprocessed 768 × 768 pixels to image features.
+It excludes tokenization and autoregressive generation.
+
+| What to append to the task token | Task tokens |
+| --- | --- |
+| Nothing | `<CAPTION>`, `<DETAILED_CAPTION>`, `<MORE_DETAILED_CAPTION>`, `<OCR>`, `<OCR_WITH_REGION>`, `<OD>`, `<DENSE_REGION_CAPTION>`, `<REGION_PROPOSAL>` |
+| A caption, expression or object name | `<CAPTION_TO_PHRASE_GROUNDING>`, `<REFERRING_EXPRESSION_SEGMENTATION>`, `<OPEN_VOCABULARY_DETECTION>` |
+| Four location tokens | `<REGION_TO_CATEGORY>`, `<REGION_TO_DESCRIPTION>`, `<REGION_TO_OCR>`, `<REGION_TO_SEGMENTATION>` |
+
+Location tokens use values 0 through 999 in left, top, right, bottom order.
+Parsed coordinates are in original image pixels. As in Transformers, resizing
+a CUDA tensor can round pixels differently from resizing a PIL image. Keep the
+input type consistent when comparing generated answers.
+
 ## Calibrated stereo in one call
 
 Raw (unrectified, possibly distorted) pairs with a calibration go in as they are; `rig=` takes a calibration file

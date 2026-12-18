@@ -236,6 +236,8 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
 - **Restore faces (GFPGAN / CodeFormer)**:
   - CodeFormer: `codeformer [non-commercial]`
   - GFPGAN: `gfpgan-v1.4`
+- **Vision language**:
+  - Florence-2: `florence-2-base`
 - **Camera calibration**:
   - AnyCalib: `anycalib-pinhole`
   - GeoCalib: `geocalib-pinhole`

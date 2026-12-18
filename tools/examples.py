@@ -258,6 +258,7 @@ TASK_INPUT = {
     "retrieval": "gallery",
     "calibration": "rocket",
     "ocr": "page",
+    "vision_language": "astronaut",
     "interpolation": "coffee-pan",
     "tracking": "astronaut-pan",
     "volume": "ct-s0013",
@@ -650,6 +651,22 @@ def _matching(model: Any, imgs: list[np.ndarray]) -> tuple[np.ndarray, dict[str,
     certainty = getattr(r, "certainty", None)
     certain = float((_np(certainty) > 0.5).mean()) if certainty is not None else None  # noqa: PLR2004
     return np.asarray(pil), {} if certain is None else {"certain": round(certain, 4)}
+
+
+def _vision_language(model: Any, imgs: list[np.ndarray]) -> tuple[np.ndarray, dict[str, Any]]:  # noqa: ANN401
+    """Draw the caption below its source image."""
+    import textwrap  # noqa: PLC0415
+
+    caption = model(imgs[0]).parsed["<CAPTION>"]
+    image = Image.fromarray(imgs[0])
+    font = _font(17)
+    lines = textwrap.wrap(caption, width=max(1, (image.width - 24) // 11))
+    out = Image.new("RGB", (image.width, image.height + 24 + 24 * len(lines)), (24, 28, 34))
+    out.paste(image)
+    draw = ImageDraw.Draw(out)
+    for i, line in enumerate(lines):
+        draw.text((12, image.height + 10 + 24 * i), line, fill="white", font=font)
+    return np.asarray(out), {"caption": caption}
 
 
 def _classification(model: Any, imgs: list[np.ndarray]) -> tuple[None, dict[str, Any]]:  # noqa: ANN401
@@ -1138,6 +1155,7 @@ RENDER: dict[str, Callable[[Any, list[np.ndarray]], tuple[np.ndarray | None, dic
     "retrieval": _retrieval,
     "calibration": _calibration,
     "ocr": _ocr,
+    "vision_language": _vision_language,
     "interpolation": _interpolation,
     "tracking": _tracking,
     "volume": _volume,

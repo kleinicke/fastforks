@@ -1799,6 +1799,13 @@ TASK_IO = {
         "Input: one RGB image. Output: a line / edge map `[H, W]` in [0, 1] at the input size (1 = line), the "
         "ControlNet preprocessors (line art, HED, PiDiNet, TEED / Anyline); M-LSD also returns straight line segments."
     ),
+    "vision_language": (
+        "Give an RGB image and a task prompt, such as `<CAPTION>`, `<OCR>` or "
+        "`<OPEN_VOCABULARY_DETECTION>red car`. The result includes generated token IDs, raw text and a "
+        "task-keyed answer in `parsed`. Coordinates use the original image size. Reuse an image with "
+        "`encoded = model.encode_image(image)` and `model(encoded, prompt=...)`. Benchmarks time a complete "
+        "caption with three beams, including the image encoder. Generation time depends on the answer length."
+    ),
     "ocr": (
         "Input: one RGB image. Output: the text lines in reading order: a quad `[N, 4, 2]` per line, its text and a "
         "confidence `[N]` (text detector + recogniser; recognisers alone read the whole image as one line)."

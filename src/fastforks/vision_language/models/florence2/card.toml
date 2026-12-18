@@ -1,0 +1,58 @@
+schema = 2
+name = "Florence-2"
+summary = "Prompt-driven image understanding with a DaViT vision encoder and an encoder-decoder language model. Generate captions, read text, find objects, ground phrases, describe regions and predict polygons. Use encode_image once to ask several questions about the same image."
+tier = "experimental"
+outputs = ["token_ids", "text", "parsed"]
+uses = ["cuda_graphs"]
+limitations = [
+  "Use one of the 15 Florence task prompts. This checkpoint does not support free-form chat. The default is <CAPTION> with three beams. Set num_beams=1 for greedy decoding.",
+  "An image is resized to 768 by 768. Location prompts use four <loc_N> tokens with N between 0 and 999 in left, top, right, bottom order. Parsed coordinates refer to the original image.",
+  "The portable module exports the image encoder only. Generation is autoregressive and can change with precision. A short max_new_tokens can truncate structured answers.",
+]
+
+[upstream]
+repo = "https://github.com/huggingface/transformers"
+commit = "c4c4605f961877852b89b97478536bb3a26b6fd1"
+
+[licence]
+code = "Apache-2.0"
+weights = "MIT"
+files = ["NOTICE"]
+training_data = ["fld-5b"]
+training_note = "Florence-2 trained on FLD-5B."
+evidence = "https://huggingface.co/florence-community/Florence-2-base/blob/00921df66db728a9ceb750f5eca43e5c203a2051/README.md"
+
+[io]
+input = "0-1"
+
+[options]
+cuda_graphs = { default = true, effect = "speed" }
+
+[modes.portable]
+cuda_dtype = "float16"
+
+[modes.kernels]
+kernels = ["torch_ln"]
+
+[[papers]]
+title = "Florence-2: Advancing a Unified Representation for a Variety of Vision Tasks"
+url = "https://arxiv.org/abs/2311.06242"
+date = "2023-11-10"
+venue = "CVPR 2024"
+
+[[variants]]
+id = "florence-2-base"
+revision = 1
+weights = [
+    { name = "florence-2-base.added_tokens.json", size = 22430, sha256 = "1d75deda84dfa81fb6c09301f3fed00f9695059568bbb1403a6bf299cd84fc37", url = "https://huggingface.co/florence-community/Florence-2-base/resolve/00921df66db728a9ceb750f5eca43e5c203a2051/added_tokens.json" },
+    { name = "florence-2-base.config.json", size = 2387, sha256 = "2a4dfe9885d183da121f239ada734bd700ee6908b650a7a25ab32eb104fe1d7a", url = "https://huggingface.co/florence-community/Florence-2-base/resolve/00921df66db728a9ceb750f5eca43e5c203a2051/config.json" },
+    { name = "florence-2-base.generation_config.json", size = 292, sha256 = "0251459c49cc358ac033b5d4b8569e61ac22bde5d76be404b97a44cfb33fb12e", url = "https://huggingface.co/florence-community/Florence-2-base/resolve/00921df66db728a9ceb750f5eca43e5c203a2051/generation_config.json" },
+    { name = "florence-2-base.merges.txt", size = 456318, sha256 = "1ce1664773c50f3e0cc8842619a93edc4624525b728b188a9e0be33b7726adc5", url = "https://huggingface.co/florence-community/Florence-2-base/resolve/00921df66db728a9ceb750f5eca43e5c203a2051/merges.txt" },
+    { name = "florence-2-base.model.safetensors", size = 463178864, sha256 = "62f3e696da74f8869a68ddb529a9b3e14eb25b21c592cb3dea6179bf944df6a0", url = "https://huggingface.co/florence-community/Florence-2-base/resolve/00921df66db728a9ceb750f5eca43e5c203a2051/model.safetensors" },
+    { name = "florence-2-base.preprocessor_config.json", size = 603, sha256 = "1396ec5a0a7adfe1c04fb777b09e8ba753be6dbb5868212ab3c3ef39d91fe031", url = "https://huggingface.co/florence-community/Florence-2-base/resolve/00921df66db728a9ceb750f5eca43e5c203a2051/preprocessor_config.json" },
+    { name = "florence-2-base.processor_config.json", size = 2264, sha256 = "cd0e3bf41a39b1276503fbd273bc03b9afc70d7a15ea681a92a1b4b77f858ee6", url = "https://huggingface.co/florence-community/Florence-2-base/resolve/00921df66db728a9ceb750f5eca43e5c203a2051/processor_config.json" },
+    { name = "florence-2-base.special_tokens_map.json", size = 146627, sha256 = "72ff172dc769bc1551b1b4211628ce3271643bc60379e4da45d85a9be9332c39", url = "https://huggingface.co/florence-community/Florence-2-base/resolve/00921df66db728a9ceb750f5eca43e5c203a2051/special_tokens_map.json" },
+    { name = "florence-2-base.tokenizer.json", size = 3748144, sha256 = "3ad7001f773409abe6bba33eac92662611a73d72f459bda2f00d2a221dd31ce4", url = "https://huggingface.co/florence-community/Florence-2-base/resolve/00921df66db728a9ceb750f5eca43e5c203a2051/tokenizer.json" },
+    { name = "florence-2-base.tokenizer_config.json", size = 197922, sha256 = "cb5f80bd9afa767bb1bb798ee5f0a79eae45239b8e72506166b4218175a16723", url = "https://huggingface.co/florence-community/Florence-2-base/resolve/00921df66db728a9ceb750f5eca43e5c203a2051/tokenizer_config.json" },
+    { name = "florence-2-base.vocab.json", size = 798293, sha256 = "ed19656ea1707df69134c4af35c8ceda2cc9860bf2c3495026153a133670ab5e", url = "https://huggingface.co/florence-community/Florence-2-base/resolve/00921df66db728a9ceb750f5eca43e5c203a2051/vocab.json" },
+]

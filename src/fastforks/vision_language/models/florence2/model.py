@@ -1,0 +1,193 @@
+"""Florence-2 with reusable image embeddings and native Transformers generation."""
+
+from __future__ import annotations
+
+import re
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+import torch
+from torch.nn import functional as F
+
+from fastforks._core.errors import CheckpointMismatchError, InputError
+from fastforks._core.runner import Forward, host
+from fastforks.kernels import torch_ln
+from fastforks.shared.cuda_graphs import SmallShapeGraphs
+from fastforks.vision_language._runner import Runner
+
+from .params import Params
+
+if TYPE_CHECKING:
+    from fastforks._core.runner import Context
+
+
+_TRIGRAM = 3  # fixed: the device processor implements trigrams only
+
+
+def _load(ctx: Context) -> tuple[Any, Any]:
+    """Assemble pinned files locally without fetching or executing repository code."""
+    from transformers import AutoProcessor, Florence2ForConditionalGeneration  # noqa: PLC0415 - optional dependency
+
+    with tempfile.TemporaryDirectory() as folder:
+        for spec, path in zip(ctx.variant.weights, ctx.weights(), strict=True):
+            target = Path(folder) / spec.name.removeprefix(ctx.variant.id + ".")
+            try:
+                target.symlink_to(path.resolve())
+            except OSError:  # Windows without symlink privileges
+                shutil.copyfile(path, target)
+        processor = AutoProcessor.from_pretrained(folder, local_files_only=True, trust_remote_code=False)
+        loaded: Any = Florence2ForConditionalGeneration.from_pretrained(
+            folder,
+            local_files_only=True,
+            trust_remote_code=False,
+            output_loading_info=True,
+            dtype=ctx.torch_dtype,
+        )
+        net, report = loaded
+        for key in ("missing_keys", "unexpected_keys", "mismatched_keys", "error_msgs"):
+            if report.get(key):
+                raise CheckpointMismatchError(ctx.variant.ref, f"{key}: {report[key]}")
+        return processor, net.eval().to(ctx.device)
+
+
+class _NoRepeatTrigram:
+    """Ban each earlier completion of the current pair without copying beam histories to the host."""
+
+    def __call__(self, input_ids: torch.Tensor, scores: torch.Tensor) -> torch.Tensor:
+        if input_ids.shape[1] < _TRIGRAM:
+            return scores
+        match = (input_ids[:, :-2] == input_ids[:, -2:-1]) & (input_ids[:, 1:-1] == input_ids[:, -1:])
+        # Nonmatches write into a disposable column so no real token is masked by them.
+        out = F.pad(scores, (0, 1), value=-float("inf"))
+        out.scatter_(1, torch.where(match, input_ids[:, 2:], scores.shape[1]), -float("inf"))
+        return out[:, :-1]
+
+
+class Portable(Runner):
+    """Encode the image separately and combine its projected features with the task prompt."""
+
+    dtypes = ("float32", "float16")
+    Params = Params
+
+    def __init__(self, ctx: Context) -> None:
+        """Load the checkpoint and configure the vision encoder."""
+        super().__init__(ctx)
+        self.identity = object()
+        self.processor, self.net = _load(ctx)
+        self.max_length = self.net.config.text_config.max_position_embeddings
+        self.graphs = None
+        if ctx.device.type == "cuda" and sys.platform == "linux" and ctx.params.cuda_graphs:
+            size = self.processor.image_processor.size
+            self.graphs = SmallShapeGraphs(
+                lambda x: self.vision(x),  # noqa: PLW0108 - resolve after compile() replaces the method
+                pixels=size.height * size.width,
+                one_shape=True,
+            )
+
+    def release_graphs(self) -> None:
+        """Drop the cached vision graph."""
+        if self.graphs is not None:
+            self.graphs.release()
+
+    def vision(self, pixels: torch.Tensor) -> torch.Tensor:
+        """Project the vision features into the language embedding space."""
+        return self.net.get_image_features(pixels).pooler_output
+
+    def module(self) -> torch.nn.Module:
+        """Vision encoder on normalized network-resolution pixels, returning the projected image tokens."""
+        return Forward(
+            self.net,
+            lambda net, x: net.get_image_features(x).pooler_output,
+            output_names=("image_features",),
+        )
+
+    @host
+    def encode(self, image: torch.Tensor) -> torch.Tensor:
+        """Preprocess one RGB image on its input device."""
+        levels = image if image.dtype == torch.uint8 else image.mul(255).round_().to(torch.uint8)
+        pixels = self.processor.image_processor(images=levels[0], return_tensors="pt").pixel_values
+        x = pixels.to(self.ctx.device, self.ctx.torch_dtype)
+        return self.vision(x) if self.graphs is None else self.graphs(x)
+
+    def _prompt(self, prompt: str) -> tuple[str, torch.Tensor]:
+        p = self.processor
+        tag, sep, argument = prompt.partition(">")
+        task = tag + sep
+        argument = argument.strip()
+        if task in p.task_prompts_without_inputs and not argument:
+            question = p.task_prompts_without_inputs[task]
+        elif task in p.task_prompts_with_input and argument:
+            if task.startswith("<REGION_TO"):
+                if not re.fullmatch(r"(<loc_(?:0|[1-9][0-9]{0,2})>){4}", argument):
+                    msg = "Expected four <loc_N> tokens with N between 0 and 999"
+                    raise InputError(msg)
+                left, top, right, bottom = map(int, re.findall(r"[0-9]+", argument))
+                if left > right or top > bottom:
+                    msg = "Region coordinates must be in left, top, right, bottom order"
+                    raise InputError(msg)
+            question = p.task_prompts_with_input[task].format(input=argument)
+        else:
+            msg = f"Unknown task or invalid argument for Florence-2 prompt {task!r}"
+            raise InputError(msg)
+        text = p.image_token * p.num_image_tokens + p.tokenizer.bos_token + question + p.tokenizer.eos_token
+        ids = p.tokenizer(text, return_tensors="pt", add_special_tokens=False).input_ids
+        if ids.shape[1] > self.max_length or p.image_token in question:
+            msg = "Prompt too long or contains a reserved image token"
+            raise InputError(msg)
+        return task, ids.to(self.ctx.device)
+
+    def _processors(self) -> dict[str, object]:
+        return {}
+
+    @host
+    def __call__(
+        self,
+        features: torch.Tensor,
+        size: tuple[int, int],
+        prompt: str,
+        beams: int,
+        limit: int,
+    ) -> tuple[torch.Tensor, str, dict[str, object]]:
+        """Generate and decode a single task response."""
+        if limit > self.max_length:
+            msg = f"max_new_tokens must be at most {self.max_length}"
+            raise InputError(msg)
+        task, x = self._prompt(prompt)
+        words = self.net.get_input_embeddings()(x[:, self.processor.num_image_tokens :])
+        emb = torch.cat([features, words], dim=1)
+        mask = torch.ones_like(x)
+        encoder = self.net.model.language_model.encoder(inputs_embeds=emb, attention_mask=mask)
+        ids = self.net.generate(
+            input_ids=x,
+            encoder_outputs=encoder,
+            attention_mask=mask,
+            num_beams=beams,
+            max_new_tokens=limit,
+            **self._processors(),
+        )[0]
+        text = self.processor.tokenizer.decode(ids.tolist(), skip_special_tokens=False)
+        parsed = self.processor.post_process_generation(text, task=task, image_size=size)
+        return ids, text, parsed
+
+
+class Kernels(Portable):
+    """CUDA LayerNorm for the vision tower and device-side trigram suppression."""
+
+    auto_patch_layer_norm = False
+    module = Runner.module
+
+    def __init__(self, ctx: Context) -> None:
+        """Load the checkpoint and configure the vision encoder."""
+        super().__init__(ctx)
+        torch_ln.patch(self.net.model.vision_tower)
+
+    def _processors(self) -> dict[str, object]:
+        if self.net.generation_config.no_repeat_ngram_size == _TRIGRAM:
+            return {"logits_processor": [_NoRepeatTrigram()], "no_repeat_ngram_size": 0}
+        return {}
+
+
+RUNNERS = {"portable": Portable, "kernels": Kernels}

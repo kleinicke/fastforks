@@ -13,6 +13,55 @@ from . import faces as _faces
 from .nodes import BATCH, _mm, _Node, _out_device, at, common, each, each_result, load, model_id, node_errors
 
 
+class VisionLanguage(_Node):
+    """Run a Florence task prompt on each input image."""
+
+    DESCRIPTION = (
+        "Caption, read, locate or segment objects. Use a task such as <CAPTION>, <OCR>, <OD> or "
+        "<OPEN_VOCABULARY_DETECTION>red car. Parsed coordinates are in input pixels."
+    )
+    RETURN_TYPES = ("STRING", "STRING")
+    RETURN_NAMES = ("text", "answers_json")
+    TASK = "vision_language"
+    DEFAULT = "florence-2-base"
+
+    @classmethod
+    def INPUT_TYPES(cls) -> dict[str, Any]:  # noqa: N802
+        """ComfyUI inputs."""
+        return {
+            "required": {
+                "image": ("IMAGE",),
+                **common(cls),
+                "prompt": ("STRING", {"default": "<CAPTION>", "multiline": True}),
+                "num_beams": ("INT", {"default": 3, "min": 1, "max": 8}),
+                "max_new_tokens": ("INT", {"default": 1024, "min": 1, "max": 1024}),
+            }
+        }
+
+    def run(  # noqa: PLR0913 - ComfyUI widgets
+        self,
+        *,
+        image: torch.Tensor,
+        model: str,
+        backend: str,
+        dtype: str,
+        prompt: str,
+        num_beams: int,
+        max_new_tokens: int,
+    ) -> tuple[str, str]:
+        """Return clean text for caption and OCR prompts and JSON for structured answers."""
+        m = load(model, backend, dtype)
+
+        def one(i: int) -> tuple[str, dict[str, object]]:
+            frame = convert.frame(image, i, image.device)
+            result = m(frame, prompt=prompt.strip(), num_beams=num_beams, max_new_tokens=max_new_tokens)
+            answer = next(iter(result.parsed.values()))
+            return answer if isinstance(answer, str) else result.text, result.parsed
+
+        results = each(image.shape[0], one)
+        return "\n\n".join(text for text, _ in results), convert.to_json([answer for _, answer in results])
+
+
 class Calibrate(_Node):
     """Camera intrinsics (and gravity) of an image: focal length, field of view, roll and pitch."""
 
@@ -353,6 +402,7 @@ class VerifyFaces(_Node):
 
 
 NODES = (
+    ("VisionLanguage", VisionLanguage, "Vision language ({pack})"),
     ("Calibrate", Calibrate, "Camera calibration ({pack})"),
     ("OCR", OCR, "OCR text ({pack})"),
     ("Features", Features, "Feature map (PCA, {pack})"),

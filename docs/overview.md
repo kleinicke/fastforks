@@ -479,6 +479,16 @@ AbsRel here measures relative depth after aligning scale and shift per image. Th
 | [`ppocrv6-medium`](models/ocr.md#pp-ocrv6-tiny--small--medium) | yes | 490.4 (1080x1920) | 215.1 | 70.7 | 6.9x vs original (1080x1920) | 351 |
 | [`ppocrv5-server`](models/ocr.md#pp-ocrv5-server--mobile) | yes | 762.4 (1080x1920) | 241.3 | 85.2 | 8.9x vs original (1080x1920) | 474 |
 
+## Vision language
+
+1 models; size 1080x1920.
+
+- No timed model.
+
+| model | commercial use |
+|---|---|
+| [`florence-2-base`](models/vision_language.md#florence-2) | yes |
+
 ## Pose
 
 54 models; size 1080x1920.

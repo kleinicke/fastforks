@@ -592,3 +592,9 @@ name = "FinTabNet.c (corrected FinTabNet table structure annotations of financia
 licence = "CDLA-Permissive-2.0"  # the dataset card: license: cdla-permissive-2.0; the original FinTabNet is CDLA-Permissive-1.0 (card, "Original license")
 commercial = "yes"
 url = "https://huggingface.co/datasets/bsmock/FinTabNet.c/blob/e5673a90b98d02c4832f9e836d72762f0e8933a0/README.md"
+
+[fld-5b]
+name = "Florence Large-scale Dataset (FLD-5B)"
+licence = "not stated"
+commercial = "unclear"
+url = "https://arxiv.org/abs/2311.06242"

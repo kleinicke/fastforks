@@ -313,6 +313,11 @@ def _outputs(card: ModelCard, v: Variant, uses: Mapping[str, Any]) -> dict[str, 
 
 
 _FIXED_TABLES: dict[str, dict[str, tuple[str, str, str, str]]] = {  # output tables that depend on the task alone
+    "vision_language": {
+        "token_ids": ("[N]", "int64", "generated sequence including decoder start", ""),
+        "text": ("", "str", "raw decoded text including special tokens", ""),
+        "parsed": ("", "dict", "task-keyed decoded answer", "input pixels for spatial outputs"),
+    },
     "stereo": {
         "disparity": ("[B, H, W]", "float32", "pixels of the input, x_left - x_right >= 0", "left view"),
         "confidence": ("[B, H, W]", "float32", "[0, 1]", "left view"),
@@ -467,6 +472,7 @@ def _d(shape: str, dtype: str, unit: str, frame: str, present: str = _ALWAYS) ->
 
 
 _STAGES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
+    "vision_language": (("vision encoder", "projection"), ("resize", "normalise", "prompt", "generation", "decoding")),
     "stereo": (("scale", "pad", "network", "crop"), ("image conversion", "rig= rectification", "depth / points")),
     "flow": (("scale", "pad", "network", "crop"), ("image conversion",)),
     "interpolation": (("scale", "pad", "network", "crop"), ("image conversion",)),

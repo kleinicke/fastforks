@@ -38,6 +38,7 @@ OPTIONAL = {
         "shared/rfdetr/net/utilities/tensors.py",
     },
     "transformers": {  # optional libraries imported only when constructing their networks
+        "vision_language/models/florence2/model.py",
         "shared/seginfer/__init__.py",
         "shared/rfdetr/net/models/backbone/dinov2.py",
         "shared/rfdetr/net/models/backbone/dinov2_with_windowed_attn.py",
