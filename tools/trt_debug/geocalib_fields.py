@@ -33,7 +33,7 @@ import speed_check as bench
 
 from fastforks import calibration
 from fastforks._core.bench import BenchSize, bench_inputs
-from fastforks._core.export import TensorRTEngine, build_tensorrt
+from fastforks._core.export import TensorRTEngine
 from fastforks._core.files import sha256_of
 from fastforks.calibration.models.geocalib.model import preprocess
 
@@ -68,7 +68,24 @@ def build(runner, image, plan):
         output_names=list(names),
     )
     exported = time.monotonic()
-    build_tensorrt(onnx, plan, workspace_gib=2)
+    import tensorrt as trt
+
+    # Timing-based tactic selection changed the final field of view across rebuilds.
+    logger = trt.Logger(trt.Logger.WARNING)
+    builder = trt.Builder(logger)
+    network = builder.create_network(1 << int(trt.NetworkDefinitionCreationFlag.STRONGLY_TYPED))
+    parser = trt.OnnxParser(network, logger)
+    if not parser.parse_from_file(str(onnx)):
+        raise RuntimeError([str(parser.get_error(i)) for i in range(parser.num_errors)])
+    config = builder.create_builder_config()
+    config.set_memory_pool_limit(trt.MemoryPoolType.WORKSPACE, 2 * 2**30)
+    config.builder_optimization_level = 0
+    config.max_aux_streams = 0
+    config.clear_flag(trt.BuilderFlag.TF32)
+    engine = builder.build_serialized_network(network, config)
+    if engine is None:
+        raise RuntimeError("TensorRT field predictor build failed")
+    plan.write_bytes(bytes(engine))
     return dict(
         onnx_export_s=exported - start,
         engine_build_s=time.monotonic() - exported,
