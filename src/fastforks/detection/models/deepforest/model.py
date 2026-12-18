@@ -25,6 +25,7 @@ import torch.nn.functional as F
 from fastforks._core.upload import device_tensor
 from fastforks.detection._ops import cuda_nms, ops
 from fastforks.detection._runner import Forward, Runner
+from fastforks.shared.cuda_graphs import TunableImageStage
 
 from .net import RetinaNet, convert
 from .params import ANCHOR_SIZES, ASPECT_RATIOS, BOX_CLIP, DIVISIBLE, Params, resize_scale
@@ -66,7 +67,7 @@ def decode(deltas: torch.Tensor, boxes: torch.Tensor) -> torch.Tensor:
 
 
 def candidates(
-    pyramid: tuple[list[torch.Tensor], list[torch.Tensor], list[tuple[int, int]]],
+    pyramid: _Pyramid,
     cells: list[torch.Tensor],
     padded_size: tuple[int, int],
     topk_candidates: int,
@@ -93,7 +94,10 @@ def candidates(
     return boxes, score[keep], torch.cat(labels)[keep]
 
 
-class Portable(Runner):
+_Pyramid = tuple[list[torch.Tensor], list[torch.Tensor], list[tuple[int, int]]]
+
+
+class Portable(TunableImageStage[_Pyramid], Runner):
     """Plain PyTorch: float16 network on CUDA, float32 scores, boxes and NMS."""
 
     dtypes = ("float32", "float16")
@@ -111,6 +115,11 @@ class Portable(Runner):
         self.mean = device_tensor(io.mean, device=ctx.device, dtype=torch.float32).view(1, 3, 1, 1)
         self.std = device_tensor(io.std, device=ctx.device, dtype=torch.float32).view(1, 3, 1, 1)
         self.cells = [cell_anchors(s).to(ctx.device) for s in ANCHOR_SIZES]
+
+    _max_graph_pixels = 1344**2  # 1333-pixel long edge padded to a multiple of 32
+
+    def _forward_crop(self, image: torch.Tensor) -> _Pyramid:
+        return self.net(image)
 
     def _normalise(self, image: torch.Tensor) -> torch.Tensor:
         """`[B, 3, H, W]` RGB (uint8 or `[0, 1]`) -> float32, minus the ImageNet mean over its std."""
@@ -130,7 +139,7 @@ class Portable(Runner):
         )
         rh, rw = x.shape[-2:]
         x = F.pad(x, (0, -rw % DIVISIBLE, 0, -rh % DIVISIBLE))
-        pyramid = self.net(x.to(self.ctx.torch_dtype))
+        pyramid = self._net(x.to(self.ctx.torch_dtype))
         boxes, scores, labels = candidates(
             pyramid, self.cells, (x.shape[-2], x.shape[-1]), p.topk_candidates, score_threshold
         )

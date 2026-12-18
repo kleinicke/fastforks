@@ -18,6 +18,7 @@ each a box in image pixels.
 from __future__ import annotations
 
 import math
+import sys
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -37,6 +38,7 @@ from fastforks.kernels import msda
 from fastforks.shared import maskformer, mlx_wrap
 from fastforks.shared.activations import linear_relu as _linear_relu
 from fastforks.shared.bert_tokenizer import BertTokenizer
+from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.seginfer import pretrained
 from fastforks.shared.text_cache import TextCache
 
@@ -200,6 +202,7 @@ class Portable(Runner):
     Params = Params
     uint8_input = True
     open_vocabulary = True
+    tune_portable_graphs = True
     compiled_methods = ("_visual_features", "_condition")  # shared backbone and text-conditioned transformer
 
     def __init__(self, ctx: Context) -> None:
@@ -239,6 +242,17 @@ class Portable(Runner):
         self.max_len = net.config.max_text_len
         self.default = tuple(label_set(ctx.variant.output_info["label_set"]))
         self._text = TextCache[tuple[str, ...], Text](ctx.device, _TEXT_CACHE)
+
+        self.graphs: SmallShapeGraphs[tuple[torch.Tensor, torch.Tensor]] | None = None
+        if sys.platform == "linux" and ctx.device.type == "cuda":
+            # Use explicit inputs for all caption tensors. Equal-length prompts
+            # can share a recording even after eviction from the text cache.
+            self.graphs = SmallShapeGraphs(self.image, pixels=LONG**2, one_shape=True, capture_warmup=False)
+
+    def release_graphs(self) -> None:
+        """Release the image and text network recording for the last shape."""
+        if self.graphs is not None:
+            self.graphs.release()
 
     def caption(self, names: tuple[str, ...]) -> tuple[list[int], torch.Tensor]:
         """Token ids of `" . ".join(names) + " ."` and each name's token map `[C, T]` (rows sum to 1)."""
@@ -379,7 +393,8 @@ class Portable(Runner):
         return logits, boxes
 
     def _image(self, x: torch.Tensor, text: Text) -> tuple[torch.Tensor, torch.Tensor]:
-        return self.image(x, text.features, text.attention, text.positions)
+        run = self.graphs if self.graphs is not None and not torch.compiler.is_compiling() else self.image
+        return run(x, text.features, text.attention, text.positions)
 
     def module(self) -> torch.nn.Module:
         """The network for the card's label set, the text features as constants.

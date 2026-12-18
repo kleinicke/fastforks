@@ -44,6 +44,7 @@ from fastforks._core.kernels import note_fallback
 from fastforks._core.mlx_cast import to_run_dtype
 from fastforks._core.model import eager_in_compile
 from fastforks._core.patch import base_type, override
+from fastforks._core.upload import capture_uploads_active, retain_for_cuda_graph
 from fastforks.kernels import fvm_seg
 from fastforks.shared.activations import linear_relu as _linear_relu
 
@@ -66,6 +67,13 @@ class _Geom(NamedTuple):
     inv: torch.Tensor  # [tokens] window row per token
     inv_k: torch.Tensor
     mask: torch.Tensor | None  # [border windows, T, T] shift mask (0 / -100), float32
+
+    def retain(self, *, fused: bool) -> None:
+        """Keep the geometry read by a recording alive until graph release."""
+        # These tables are shared across models and can be evicted during later requests.
+        retain_for_cuda_graph(*((self.idx_k, self.inv_k) if fused else (self.idx, self.inv)))
+        if self.mask is not None:
+            retain_for_cuda_graph(self.mask)
 
 
 def _interior_first(nh: int, nw: int) -> torch.Tensor:
@@ -149,6 +157,8 @@ def _swin_layer(  # the signature of transformers' `SwinLayer.forward`
     fa = fa if fused and fa is not None and (ws, hd) == (fa.WINDOW, fa.HEAD_DIM) and c % 8 == 0 else None
     geom = _geom.__wrapped__ if torch.compiler.is_compiling() else _geom  # dynamo warns on lru_cache
     g = geom(h, w, ws, s, hidden_states.device, fa is not None)
+    if not torch.compiler.is_compiling() and capture_uploads_active():
+        g.retain(fused=fused)
     if fused:
         win = x.new_empty((g.rows, c))
         args = (x, g.idx_k, ln1.weight, ln1.bias, win, g.rows, c, float(ln1.eps))
@@ -287,6 +297,7 @@ def _msda(
     off = self.sampling_offsets(q)
     logit = self.attention_weights(q)
     shapes, starts = _msda_meta(tuple((int(h), int(w)) for h, w in spatial_shapes_list), value.device)
+    retain_for_cuda_graph(shapes, starts)
     out = torch.empty_like(value)
     n = b * s * nh * (c // nh // 2)
     args = (value, off, logit, shapes, starts, out, b, s, nh, c // nh, levels, points)
