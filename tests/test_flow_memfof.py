@@ -184,6 +184,7 @@ def test_compact_lookup_uses_scaled_public_export(weights: Path, monkeypatch: py
 def test_split_attention_preserves_key_order(monkeypatch: pytest.MonkeyPatch) -> None:
     """Each key group contributes to every query, including the first and last column of each block."""
     monkeypatch.setattr(memfof, "_GMA_PIXELS", 120)
+    monkeypatch.setattr(memfof, "_GMA_ROWS", 37)
     agg = gma.Aggregate(16, 1, 16).half().eval()
     agg.gamma.fill_(1)
     rng = torch.Generator().manual_seed(7)

@@ -342,6 +342,7 @@ def _fold_batchnorms(net: torch.nn.Module) -> None:
 
 
 _GMA_PIXELS = 32_400  # 1080 x 1920 with 2x scaling and stride 16
+_GMA_ROWS = 4096  # up to 60 MiB of half partial products per tile
 _GMA_PARTS = 15  # 2160 keys per partial sum
 
 
@@ -354,9 +355,13 @@ def _aggregate_split(agg: Aggregate, attn: torch.Tensor, fmap: torch.Tensor) -> 
     values = agg.to_v(fmap).flatten(2).transpose(1, 2)
     # Slice the keys by stride. Making these views contiguous would copy 2 GiB at every update.
     scores = attn.view(n, _GMA_PARTS, -1).transpose(0, 1)
+    channels = values.shape[-1]
+    result = values.new_empty(n, channels)
+    blocks = values.view(_GMA_PARTS, -1, channels)
     with fp16_accumulate():
-        parts = torch.bmm(scores, values.view(_GMA_PARTS, -1, values.shape[-1]))
-    out = parts.sum(0, dtype=torch.float32).half().t().view(1, -1, h, w)
+        for rows, dest in zip(scores.split(_GMA_ROWS, 1), result.split(_GMA_ROWS), strict=True):
+            dest.copy_(torch.bmm(rows, blocks).sum(0, dtype=torch.float32))
+    out = result.t().view(1, channels, h, w)
     if agg.project is not None:
         out = agg.project(out)
     return fmap + agg.gamma * out
