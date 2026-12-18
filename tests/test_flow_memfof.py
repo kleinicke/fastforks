@@ -10,7 +10,8 @@ import torch
 from fastforks import flow
 from fastforks._core import registry
 from fastforks._core.bench import synthetic_pair
-from fastforks.flow.models.memfof.model import _kernel_lookup
+from fastforks.flow.models.memfof import model as memfof
+from fastforks.flow.models.memfof.model import _compact_lookup, _kernel_lookup
 from fastforks.flow.models.memfof.net import gma
 from fastforks.flow.models.memfof.net.corr import CorrBlock
 from fastforks.flow.models.memfof.net.model import MEMFOF
@@ -143,3 +144,37 @@ def test_cuda_upsample_forward_flow() -> None:
     mask = torch.randn(2, 9 * 16**2, 5, 7, device="cuda", dtype=torch.float16)
     expected, _ = MEMFOF._upsample_data(None, flow_field, info, mask.float())
     torch.testing.assert_close(convex(flow_field, mask, 16), expected, rtol=1e-5, atol=4e-6)
+
+
+def test_compact_lookup_keeps_fractional_coordinates() -> None:
+    """Only pyramid storage rounds to half. Preserve the float32 grid, borders and offset order."""
+
+    generator = torch.Generator().manual_seed(7)
+    a, b = (torch.randn(2, 32, 17, 21, generator=generator).half() for _ in range(2))
+    coords = torch.randn(2, 2, 17, 21, generator=generator) * 11 + 8
+    block = CorrBlock(a.float(), b.float(), 4, 4)
+    block.corr_pyramid = [x.half().float() for x in block.corr_pyramid]
+    actual = _compact_lookup(4, 4, a, b)(coords)
+    torch.testing.assert_close(actual, block(coords), rtol=0, atol=1e-5)
+
+
+@pytest.mark.slow
+def test_compact_lookup_uses_scaled_public_export(weights: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Check dispatch after scaling without allocating either volume."""
+    module = flow.load("memfof-kitti", weights=weights, device="cpu", iters=1).module()
+    calls = []
+
+    def record(_net, first, _second, _iters, corr_fn=None, **_kwargs):
+        calls.append(getattr(corr_fn, "func", None))
+        return first[:, :2]
+
+    monkeypatch.setattr(MEMFOF, "forward_pair", record)
+    monkeypatch.setattr(module._runner, "fp16", True)
+    monkeypatch.setattr(memfof, "fixed_onnx_shape", lambda *_: True)
+    # A 256 x 256 pair becomes 512 x 512. Its first correlation level grows from 256 KiB to 4 MiB.
+    monkeypatch.setattr(memfof, "_CORR_EXPORT_BYTES", 4 << 20)
+    pair = _pair(256, 256)
+    module(*pair)
+    monkeypatch.setattr(memfof, "fixed_onnx_shape", lambda *_: False)
+    module(*pair)
+    assert calls == [memfof._compact_lookup, None]

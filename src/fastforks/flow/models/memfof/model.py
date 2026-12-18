@@ -14,13 +14,16 @@ import torch.nn.functional as F
 from fastforks._core.checkpoint import check_fits
 from fastforks._core.half import half_weights
 from fastforks._core.patch import override
+from fastforks._core.tracing import fixed_onnx_shape
 from fastforks._core.volume_ops import corr_windows
+from fastforks.flow._raft import corr_lookup
 from fastforks.flow._runner import Forward, Runner
 from fastforks.kernels import cudnn_hacc, dpt_fused, fs, raft_flow
 from fastforks.kernels.flow_upsample import convex
 from fastforks.shared import mlx_wrap, precise_conv
 from fastforks.shared.bn_fold import fold_bn
 
+from .net.corr import CorrBlock
 from .net.gma import Aggregate, Attention, rearrange
 from .net.layer import ConvNextBlock
 from .net.model import MEMFOF
@@ -207,6 +210,20 @@ class _Scaled(Runner):
         return F.interpolate(flow.float(), scale_factor=0.5, mode="bilinear", align_corners=False) * 0.5
 
 
+_CORR_EXPORT_BYTES = 3 << 30  # first correlation level in one direction, float32
+
+
+def _compact_lookup(
+    levels: int, radius: int, first: torch.Tensor, second: torch.Tensor
+) -> Callable[[torch.Tensor], torch.Tensor]:
+    """Two directions retain 11.1 GB of correlations at 1080p with 2x scaling. Round only their storage."""
+    # Preserve the singleton head through matmul. Flattening it in the shared pyramid
+    # costs an extra 4.8 GiB of TensorRT activation storage at 1080p.
+    block = CorrBlock(first.float(), second.float(), levels, radius)
+    pyramid = [x.half() for x in block.corr_pyramid]
+    return lambda coords: corr_lookup(pyramid, coords, radius)
+
+
 class Portable(_Scaled):
     """Plain PyTorch; on CUDA in fp16 the encoders and the update block run under autocast, the correlation in fp32.
 
@@ -234,6 +251,12 @@ class Portable(_Scaled):
 
     def _flow(self, image1: torch.Tensor, image2: torch.Tensor) -> torch.Tensor:
         pixels = image1.shape[-2] * image1.shape[-1] // 256  # of the 1/16 features
+        # The public export calls this runner after scaling and padding. At 2x 1080p,
+        # TensorRT 11.4 requests a 17.1 GB tactic with full-precision correlation storage.
+        batch = image1.shape[0]
+        if self.fp16 and fixed_onnx_shape(batch, *image1.shape[-2:]) and batch * pixels**2 * 4 >= _CORR_EXPORT_BYTES:
+            lookup = functools.partial(_compact_lookup, self.net.corr_levels, self.net.corr_radius)
+            return self.net.forward_pair(image1, image2, self.ctx.params.iters, corr_fn=lookup, fp16=True)
         if image1.device.type == "mps" and pixels**2 * 4 > _GMA_MATRIX_BYTES:
             # a float32 volume per direction would not fit unified memory (2160 x 3840: 4.2 GB each)
             corr_fn = functools.partial(_windows_in_chunks, self.net)

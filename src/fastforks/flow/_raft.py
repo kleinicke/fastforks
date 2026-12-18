@@ -19,6 +19,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
+from fastforks._core.export_sampling import export_bilinear
 from fastforks._core.memory import fits_free_memory
 from fastforks._core.sampling import grid_sample
 from fastforks._core.tracing import in_onnx_export
@@ -83,7 +84,10 @@ def corr_lookup(pyramid: list[torch.Tensor], coords: torch.Tensor, radius: int) 
         ch, cw = corr.shape[-2:]
         gx, gy = (centroids / 2**i + delta).split([1, 1], dim=-1)
         grid = torch.cat([2 * gx / (cw - 1) - 1, 2 * gy / (ch - 1) - 1], dim=-1)
-        out.append(grid_sample(corr, grid, align_corners=True).view(b, h, w, -1))
+        # A compact pyramid stores half values. Gather only the four neighbours before
+        # interpolating in the grid's float32 precision. Casting the whole volume defeats the saving.
+        sample = export_bilinear if corr.dtype != grid.dtype else grid_sample
+        out.append(sample(corr, grid, align_corners=True).view(b, h, w, -1))
     return torch.cat(out, dim=-1).permute(0, 3, 1, 2).contiguous()
 
 
