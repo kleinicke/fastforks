@@ -166,7 +166,7 @@ class Pool:
     level: Level
     parent: torch.Tensor  # [N_child] index into the parent level
     order: torch.Tensor  # children sorted by parent
-    counts: torch.Tensor  # children per parent
+    offsets: torch.Tensor  # [N_parent + 1] boundaries in order, including the end of the last group
 
 
 def pool_level(child: Level, make: Callable[[torch.Tensor, tuple[int, int, int]], Level] = sparse_level) -> Pool:
@@ -174,23 +174,29 @@ def pool_level(child: Level, make: Callable[[torch.Tensor, tuple[int, int, int]]
     h, w, z = child.extent
     ext = ((h + 1) // 2, (w + 1) // 2, (z + 1) // 2)
     c = child.coords
-    pc = torch.cat([c[:, :1], c[:, 1:] // 2], 1)
+    # Shift the three spatial coordinates, leaving the batch index unchanged.
+    pc = c >> device_tensor([0, 1, 1, 1], device=c.device) if c.is_cuda else torch.cat([c[:, :1], c[:, 1:] // 2], 1)
     keys, order = torch.sort(_key(pc, ext), stable=True)
     first = torch.ones_like(keys, dtype=torch.bool)
     first[1:] = keys[1:] != keys[:-1]
     seg = torch.cumsum(first, 0) - 1
     parent = torch.empty_like(seg)
-    parent[order] = seg
-    counts = _sorted_counts(seg, int(seg[-1]) + 1)
-    return Pool(make(pc[order[first]], ext), parent, order, counts)
+    parent.scatter_(0, order, seg)
+    # The first child identifies both the parent coordinate and the start of its reduction.
+    # Reuse the boundaries instead of synchronizing to read seg[-1] and searching for every parent.
+    starts = first.nonzero().flatten()
+    offsets = torch.cat([starts, starts.new_full((1,), keys.numel())])
+    coords = pc.index_select(0, order.index_select(0, starts))
+    return Pool(make(coords, ext), parent, order, offsets)
 
 
 def _segment_mean(x: torch.Tensor, p: Pool) -> torch.Tensor:
     """Mean of the children's features per parent voxel: `[N_parent, C]`."""
     if x.device.type == "mps":  # no segment_reduce kernel there (torch 2.14): sum the children in parent order
-        s = x.new_zeros(len(p.counts), x.shape[1]).index_add_(0, p.parent[p.order], x[p.order])
-        return s / p.counts[:, None].to(x.dtype)
-    return torch.segment_reduce(x[p.order], "mean", lengths=p.counts)  # ty: ignore[unresolved-attribute] - not in the stubs
+        counts = p.offsets.diff()
+        s = x.new_zeros(len(counts), x.shape[1]).index_add_(0, p.parent[p.order], x[p.order])
+        return s / counts[:, None].to(x.dtype)
+    return torch.segment_reduce(x.index_select(0, p.order), "mean", offsets=p.offsets)  # ty: ignore[unresolved-attribute] - not in the stubs
 
 
 def subm_conv(x: torch.Tensor, lv: Level, weight: torch.Tensor, bias: torch.Tensor) -> torch.Tensor:
@@ -399,7 +405,7 @@ class SparseUNet(nn.Module):
         k = self.kern
         levels = [k.grid_level(z) if k else grid_level(z)]
         block = k.block if k else (lambda blk, x, lv: blk(x, lv))
-        pools: list[Pool] = []
+        parents: list[torch.Tensor] = []
         skips: list[torch.Tensor] = []
         x = self.input_proj(x)
         for i, stage in enumerate(self.down_stages):
@@ -408,9 +414,10 @@ class SparseUNet(nn.Module):
             if i < len(self.downsample_blocks):
                 skips.append(x)
                 p = pool_level(levels[i], k.sparse_level if k else sparse_level)
-                pools.append(p)
+                parents.append(p.parent)
                 levels.append(p.level)
                 x = _segment_mean(x, p)
+                del p  # upsampling needs only the parent index, not the permutation or offsets
                 x = self.downsample_blocks[i].get_submodule("linear")(x)
         c = levels[-1].coords
         x = self.fuse_proj(torch.cat([x, self.encoder_fuse(enc[c[:, 0], :, c[:, 1], c[:, 2]].to(x.dtype))], -1))
@@ -418,7 +425,7 @@ class SparseUNet(nn.Module):
             x = block(blk, x, levels[-1])
         for i, (up, stage) in enumerate(zip(self.upsample_blocks, self.up_stages, strict=True)):
             t = len(levels) - 2 - i
-            x = up.get_submodule("linear")(x)[pools[t].parent] + skips[t]
+            x = up.get_submodule("linear")(x).index_select(0, parents.pop()).add_(skips.pop())
             for blk in stage.children():
                 x = block(blk, x, levels[t])
         return self.out_proj(x)
