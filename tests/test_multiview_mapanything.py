@@ -129,3 +129,20 @@ def test_angular_cutoff_preserves_float32_arccos_rounding() -> None:
         "angle_edge", *linear(edges.numel()), normals, edges, 1, 3, edges.numel(), angle, cosine, 1
     )
     torch.testing.assert_close(edges[:, 0, 1], dot.acos() > angle, atol=0, rtol=0)
+
+
+@pytest.mark.gpu
+@torch.inference_mode()
+def test_fp32_projection_writes_partial_chunk_across_views() -> None:
+    rng = torch.Generator(device="cuda").manual_seed(23)
+    pixels = torch.randn(3, 257, 341, 128, device="cuda", generator=rng, dtype=torch.float16)
+    weight = torch.randn(6, 128, device="cuda", generator=rng)
+    bias = torch.randn(6, device="cuda", generator=rng)
+    runner = object.__new__(model.Portable)
+    runner.head_w, runner.head_b = weight, bias
+    rows = pixels.flatten(0, 2)
+    chunks = [torch.nn.functional.linear(chunk.float(), weight, bias) for chunk in rows.split(1 << 18)]
+    expected = torch.cat(chunks).view(3, 257, 341, 6)
+    actual = runner.project_head(pixels.permute(0, 3, 1, 2))
+    assert actual.dtype == torch.float32
+    assert torch.equal(actual, expected)

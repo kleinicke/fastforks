@@ -32,6 +32,7 @@ from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
 from fastforks.matching._runner import Forward, Runner
 from fastforks.shared.bn_fold import fuse_conv_bn
+from fastforks.shared.projection import can_project_fp32, project_fp32
 from fastforks.shared.rope2d import eager_rotation, rotate_halves_
 
 from .net.features import VGG19BN
@@ -273,6 +274,20 @@ class Portable(Runner):
         return Forward(self.net, lambda net, image1, image2: forward(net, image1, image2, params))
 
 
+def _project_features(refiner: ConvRefiner, f: torch.Tensor) -> torch.Tensor:
+    """Write the VGG projections into their final slices with the original 64 MiB input tiles."""
+    batch, _, width, channels = f.shape
+    if batch != 1 or not can_project_fp32(f):
+        return ConvRefiner._project(refiner, f)  # noqa: SLF001 - original projection
+    rows = max(1, 2**24 // (width * channels))
+    return project_fp32(f, refiner.proj.weight, refiner.proj.bias, rows * width)
+
+
+def _overlap(head: nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
+    """Keep the original convolution shape for exact rounding. Only overlap feeds the public result."""
+    return nn.Conv2d.forward(head, x)[:, :1]
+
+
 def _kernel_correlate(
     k: CubinModule, f_a: torch.Tensor, f_b: torch.Tensor, warp: torch.Tensor, radius: int
 ) -> torch.Tensor:
@@ -335,7 +350,10 @@ class Kernels(Portable):
             override(self.net.refiner_features, _cached_features)
             for m in self.net.modules():
                 if isinstance(m, ConvRefiner):
-                    m.cfg = replace(m.cfg, channels_last=True)
+                    # The three covariance channels never feed the next warp or overlap estimate.
+                    m.cfg = replace(m.cfg, channels_last=True, confidence_dim=1)
+                    override(m.confidence_head, _overlap)
+                    override(m, _project_features, "_project")
                 if isinstance(m, Block):  # BatchNorm folded (CUDA), bf16 weights, C a multiple of 8
                     conv = m.conv_depthwise
                     c = conv.weight.shape[0]

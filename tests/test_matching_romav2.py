@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 import torch
 
 from fastforks import matching
 from fastforks._core import registry
 from fastforks._core.errors import WeightsError
+from fastforks._core.patch import override
 from fastforks.kernels import romav2 as lib
 from fastforks.matching.models.romav2 import model as family
 from fastforks.matching.models.romav2.net.geometry import get_normalized_grid
@@ -227,3 +230,25 @@ def test_rotary_projection_keeps_table_precision(prefix: int, precision: torch.d
     actual = family._apply_rope(layer, q, k, (sin, cos))
     assert torch.equal(packed, original)
     assert all(torch.equal(a, b) for a, b in zip(actual, expected, strict=True))
+
+
+@pytest.mark.gpu
+@torch.inference_mode()
+def test_refiner_overlap_is_independent_of_covariance() -> None:
+    cfg = family.ConvRefiner.Cfg(feat_dim=64, proj_dim=12, displacement_emb_dim=8, local_corr_radius=None, patch_size=1)
+    layer = family.ConvRefiner(cfg).eval().cuda()
+    features = torch.randn(1, 21, 33, 64, dtype=torch.bfloat16, device="cuda")
+    confidence = torch.randn(1, 21, 33, 4, device="cuda")
+    args = {
+        "f_A": features,
+        "f_B": features.flip(2),
+        "prev_warp": torch.rand(1, 21, 33, 2, device="cuda"),
+        "scale_factor": torch.ones(2, device="cuda"),
+    }
+    expected = layer(**args, prev_confidence=confidence)
+    layer.cfg = replace(cfg, confidence_dim=1)
+    override(layer.confidence_head, family._overlap)
+    override(layer, family._project_features, "_project")
+    actual = layer(**args, prev_confidence=confidence[..., :1])
+    assert torch.equal(actual["warp"], expected["warp"])
+    assert torch.equal(actual["confidence"], expected["confidence"][..., :1])

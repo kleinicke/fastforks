@@ -44,6 +44,7 @@ from fastforks.kernels import map_geometry, vit_gemm
 from fastforks.multiview._runner import Forward, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.host_blocks import HostBlocks
+from fastforks.shared.projection import can_project_fp32, project_fp32
 
 from .params import PATCH, Params, network_size
 
@@ -631,20 +632,8 @@ class _Base(_Common):
         """Apply the final FP32 six-channel DPT projection in per-pixel layout."""
         pixels = y.permute(0, 2, 3, 1)
         rows_per_chunk = 1 << 18  # 128 MiB of cast workspace for the 128-channel activation
-        if (
-            pixels.is_cuda
-            and pixels.dtype != torch.float32
-            and pixels.is_contiguous()
-            and not (torch.compiler.is_compiling() or torch.jit.is_tracing() or torch.is_grad_enabled())
-            and pixels.numel() // pixels.shape[-1] > rows_per_chunk
-        ):
-            rows = pixels.flatten(0, 2)
-            channels = self.head_w.shape[0]
-            out = rows.new_empty((rows.shape[0], channels), dtype=torch.float32)
-            for start in range(0, rows.shape[0], rows_per_chunk):
-                chunk = slice(start, start + rows_per_chunk)
-                out[chunk] = F.linear(rows[chunk].float(), self.head_w, self.head_b)
-            return out.view(*pixels.shape[:-1], channels)
+        if can_project_fp32(pixels) and pixels.numel() // pixels.shape[-1] > rows_per_chunk:
+            return project_fp32(pixels, self.head_w, self.head_b, rows_per_chunk)
         return F.linear(pixels.float(), self.head_w, self.head_b)
 
     def _project_by_rows(self, y: torch.Tensor, head: torch.nn.Module, rows: int) -> torch.Tensor:
