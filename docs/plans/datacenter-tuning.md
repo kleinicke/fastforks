@@ -597,3 +597,22 @@ Pass the file named after the timing row's `engine_sha256` to `tools/eval_tracki
 local plan and the same CUDA and TensorRT environment for both steps. Allow about an hour for the first
 24-frame TAPNext build on an RTX 5060 Ti. The per-frame graph is expensive to export, but in a paired
 trial it used 356 MiB less memory and ran in 251 ms versus 305 ms for a whole-clip graph.
+
+## MemFOF at 1080 × 1920
+
+The KITTI and Sintel checkpoints double the height and width before computing flow. On an RTX 5060 Ti,
+TensorRT 11.4 built a plan using the flattened correlation matrix but asked for 16,148 MiB just to create
+its execution context. Keeping the original single-head matrix layout brought this down to 11,193 MiB.
+Large fixed FP16 exports store the two correlation pyramids in FP16 and sample their four neighbours
+with FP32 coordinates and interpolation. Eager inference and dynamic profiles keep the original behaviour.
+
+| Checkpoint | Kernels ms | Kernels MiB | TensorRT ms | TensorRT MiB |
+|---|---:|---:|---:|---:|
+| memfof-kitti | 1036.165 | 3823 | 961.022 | 11454 |
+| memfof-sintel | 1036.211 | 3823 | 960.275 | 11454 |
+
+At this size TensorRT saves about 75 ms and requires about three times the memory of kernels.
+The resized KITTI protocol above gave high absolute endpoint error for both backends. On the KITTI
+checkpoint, portable FP16 averaged 34.134 px and TensorRT 34.137 px. On the Sintel checkpoint the
+corresponding means were 17.323 and 17.280 px. Use the separate native-resolution table for accuracy
+on unscaled inputs.

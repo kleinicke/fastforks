@@ -3022,9 +3022,9 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | memflow-sintel | 384x1248 | 143 ms | – | 137 ms (full fixed-shape flow network, standalone trace export and build) | – | – | 140 s | 487 / 560 | – | – | 887 / 892 |
 | memfof | 1080x1920 | 365 ms | 291 ms | 160 ms | 217 ms | 50.5 s | 110 s | 1569 / 1988 | 2452 / 2666 | 755 / 992 | 2070 / 2132 |
 | memfof-kitti | 375x1242 | 322 ms | 258 ms | fails: unsupported: engine build needs more than the 16 GB of this GPU (CUDA OOM in the builder) | 195 ms | 48.7 s | – | 1336 / 1762 | 2041 / 2226 | 655 / 844 | – |
-| memfof-kitti | 1080x1920 | 2223 ms | 1951 ms (full flow inference with expandable CUDA segments) | fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB Myelin buffer for the all-pairs correlation / attention (> 16 GB of this GPU) | 1036 ms | 57.8 s | – | 14125 / 14488 | 14294 / 14654 | 3823 / 4100 | – |
+| memfof-kitti | 1080x1920 | 2223 ms | 1951 ms (full flow inference with expandable CUDA segments) | 961 ms | 1036 ms | 57.8 s | 271 s | 14125 / 14488 | 14294 / 14654 | 3823 / 4100 | 11454 / 11454 |
 | memfof-kitti | 384x1248 | 330 ms | – | 1335 ms, fp32 engine (ResNet encoders with eager correlation, flow update and upsampling) | – | – | 32.0 s | 1371 / 1816 | – | – | 4252 / 5692 |
-| memfof-sintel | 1080x1920 | 2223 ms | 1949 ms | fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB Myelin buffer for the all-pairs correlation / attention (> 16 GB of this GPU) | 1036 ms | 62.2 s | – | 14125 / 14488 | 14294 / 14636 | 3823 / 4100 | – |
+| memfof-sintel | 1080x1920 | 2223 ms | 1949 ms | 960 ms | 1036 ms | 62.2 s | 271 s | 14125 / 14488 | 14294 / 14636 | 3823 / 4100 | 11454 / 11454 |
 | memfof-sintel | 375x1242 | 322 ms | 258 ms | – | 195 ms | 45.0 s | – | 1336 / 1762 | 2041 / 2226 | 655 / 844 | – |
 | memfof-sintel | 384x1248 | 330 ms | – | 1334 ms, fp32 engine (ResNet encoders with eager correlation, flow update and upsampling) | – | – | 31.6 s | 1371 / 1816 | – | – | 4252 / 5692 |
 | memfof-spring | 1080x1920 | 365 ms | 310 ms | 161 ms | 216 ms | 44.3 s | 91.0 s | 1570 / 1956 | 2452 / 2666 | 755 / 960 | 2108 / 2162 |

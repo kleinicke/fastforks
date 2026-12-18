@@ -514,10 +514,10 @@ Commercial use: yes.
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
 | `memfof` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 531<br>365<br>217<br>291<br>160 | 2003 / 2144<br>1569 / 1988<br>755 / 992<br>2452 / 2666<br>2070 / 2132 |
-| `memfof-kitti` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>OOM<br>2223<br>1036<br>1951 (full flow inference with expandable CUDA segments)<br>fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB Myelin buffer for the all-pairs correlation / attention (> 16 GB of this GPU) | –<br>–<br>14125 / 14488<br>3823 / 4100<br>14294 / 14654<br>– |
+| `memfof-kitti` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>OOM<br>2223<br>1036<br>1951 (full flow inference with expandable CUDA segments)<br>961 | –<br>–<br>14125 / 14488<br>3823 / 4100<br>14294 / 14654<br>11454 / 11454 |
 | `memfof-kitti` | synthetic (375x1242) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 927<br>322<br>195<br>258<br>fails: unsupported: engine build needs more than the 16 GB of this GPU (CUDA OOM in the builder) | 1968 / 2276<br>1336 / 1762<br>655 / 844<br>2041 / 2226<br>– |
 | `memfof-kitti` | synthetic (384x1248) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>330<br>–<br>1335 (ResNet encoders with eager correlation, flow update and upsampling) | –<br>1371 / 1816<br>–<br>4252 / 5692 |
-| `memfof-sintel` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>2223<br>1036<br>1949<br>fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB Myelin buffer for the all-pairs correlation / attention (> 16 GB of this GPU) | –<br>14125 / 14488<br>3823 / 4100<br>14294 / 14636<br>– |
+| `memfof-sintel` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>2223<br>1036<br>1949<br>960 | –<br>14125 / 14488<br>3823 / 4100<br>14294 / 14636<br>11454 / 11454 |
 | `memfof-sintel` | synthetic (375x1242) | original<br>portable<br>kernels<br>portable + torch.compile | 894<br>322<br>195<br>258 | 1968 / 2176<br>1336 / 1762<br>655 / 844<br>2041 / 2226 |
 | `memfof-sintel` | synthetic (384x1248) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>330<br>–<br>1334 (ResNet encoders with eager correlation, flow update and upsampling) | –<br>1371 / 1816<br>–<br>4252 / 5692 |
 | `memfof-spring` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1035<br>365<br>216<br>310<br>161 | 2340 / 2676<br>1570 / 1956<br>755 / 960<br>2452 / 2666<br>2108 / 2162 |
@@ -542,10 +542,10 @@ Commercial use: yes.
   - `memfof-kitti`, `memfof-sintel`: any H x W >= 128, padded to a multiple of 16
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `memfof` 1988x2880 (9.0 GiB peak allocated, 10.6 reserved); `memfof-kitti` 1024x1024 (5.2 GiB peak allocated, 6.1 reserved); `memfof-sintel` 1024x1024 (5.2 GiB peak allocated, 6.1 reserved); `memfof-spring` 1988x2880 (9.0 GiB peak allocated, 10.6 reserved)
 - `memfof` 1080x1920, first call: portable + torch.compile 51 s (cold Inductor cache), TensorRT fp16 110 s (ONNX + engine).
-- `memfof-kitti` 1080x1920, first call: portable + torch.compile 58 s (cold Inductor cache).
+- `memfof-kitti` 1080x1920, first call: portable + torch.compile 58 s (cold Inductor cache), TensorRT fp16 271 s (ONNX + engine).
 - `memfof-kitti` 375x1242, first call: portable + torch.compile 49 s (cold Inductor cache).
 - `memfof-kitti` 384x1248, first call: TensorRT fp32 32 s (ONNX + engine).
-- `memfof-sintel` 1080x1920, first call: portable + torch.compile 62 s (cold Inductor cache).
+- `memfof-sintel` 1080x1920, first call: portable + torch.compile 62 s (cold Inductor cache), TensorRT fp16 271 s (ONNX + engine).
 - `memfof-sintel` 375x1242, first call: portable + torch.compile 45 s (cold Inductor cache).
 - `memfof-sintel` 384x1248, first call: TensorRT fp32 32 s (ONNX + engine).
 - `memfof-spring` 1080x1920, first call: portable + torch.compile 44 s (cold Inductor cache), TensorRT fp16 91 s (ONNX + engine).
@@ -562,18 +562,20 @@ Commercial use: yes.
 
 ### Measured
 
-Frames _10 -> _11 at full size against the flow_occ ground truth; EPE = mean of the per-pair mean end-point error, Fl-all = share of all valid pixels with an error > 3 px and > 5 % of the GT magnitude. The fixed-shape comparison pads the bottom and right with edge pixels to 384 x 1248. Metrics use predictions cropped to each original ground-truth grid. Original = the original code named under Details, same checkpoint and protocol.
+Frames _10 -> _11 at full size against the flow_occ ground truth; EPE = mean of the per-pair mean end-point error, Fl-all = share of all valid pixels with an error > 3 px and > 5 % of the GT magnitude. Bilinearly resize both images to 1080 x 1920 for the benchmark. Sample the predicted flow back onto the original pixel grid and scale horizontal and vertical displacements by their respective dimension ratios. Use align_corners=False in both directions. Compare on the 200 training pairs separately from native-resolution KITTI scores. The fixed-shape comparison pads the bottom and right with edge pixels to 384 x 1248. Metrics use predictions cropped to each original ground-truth grid. Original = the original code named under Details, same checkpoint and protocol.
 
 | variant | dataset | original fp32 | original fp16 | portable | portable fp32 | kernels | TensorRT | note |
 |---|---|---|---|---|---|---|---|---|
 | `memfof` | KITTI 2015 train, EPE / Fl-all % | 10.892 / 27.07 | 10.891 / 27.07 | 10.891 / 27.07 | 10.892 / 27.07 | 10.891 / 27.07 |  | trained on this dataset's public images; not a zero-shot result |
 | `memfof-kitti` | KITTI 2015 train, EPE / Fl-all % | 15.584 / 26.39 |  | 15.577 / 26.38 | 15.584 / 26.39 | 15.577 / 26.38 |  | trained on this dataset's public images; not a zero-shot result |
+| `memfof-kitti` | KITTI 2015 train, resized to 1080 x 1920, EPE / Fl-all % |  |  | 34.134 / 63.14 |  |  | 34.136 / 63.00 | trained on this dataset's public images; not a zero-shot result |
 | `memfof-kitti` | KITTI 2015 first 10 train pairs, 384 x 1248, EPE / Fl-all % |  |  |  | 15.538 / 24.32 |  | 15.538 / 24.32 | trained on this dataset's public images; not a zero-shot result |
 | `memfof-sintel` | KITTI 2015 train, EPE / Fl-all % | 2.976 / 7.48 |  | 2.977 / 7.48 | 2.976 / 7.48 | 2.978 / 7.48 |  | trained on this dataset's public images; not a zero-shot result |
+| `memfof-sintel` | KITTI 2015 train, resized to 1080 x 1920, EPE / Fl-all % |  |  | 17.323 / 22.60 |  |  | 17.280 / 22.67 | trained on this dataset's public images; not a zero-shot result |
 | `memfof-sintel` | KITTI 2015 first 10 train pairs, 384 x 1248, EPE / Fl-all % |  |  |  | 2.099 / 6.66 |  | 2.099 / 6.66 | trained on this dataset's public images; not a zero-shot result |
 | `memfof-spring` | KITTI 2015 train, EPE / Fl-all % | 10.780 / 29.07 |  | 10.778 / 29.07 | 10.780 / 29.07 | 10.780 / 29.07 |  | trained on this dataset's public images; not a zero-shot result |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 087f1817+uncommitted / 5f4a908a0, 2026-11-12 to 2026-11-19; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 3bf0bac7 / 6f0a70e1 / 938a6cc7, 2026-11-17 to 2026-11-19; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 087f1817+uncommitted / 374541c1b, 2026-11-12 to 2026-11-20; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 938a6cc7, 2026-11-19.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 087f1817+uncommitted / 5f4a908a0 / 84c855a2e, 2026-11-12 to 2026-12-18; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 3bf0bac7 / 6f0a70e1 / 938a6cc7, 2026-11-17 to 2026-11-19; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 087f1817+uncommitted / 374541c1b, 2026-11-12 to 2026-11-20; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 84c855a2e / 938a6cc7, 2026-11-19 to 2026-12-18.
 
 ### Parity
 
@@ -589,7 +591,8 @@ CPU, float32: max |diff| <= 1e-05 vs the original. GPU, float16 (the default), p
 ### Limitations
 
 - Pairs only: the multi-frame input (a previous frame and the feature cache of upstream's video demo) is not exposed; each pair runs as the first frame of a clip.
-- Full-frame 1080x1920 runs out of memory on the RTX 5060 Ti 16 GB in the upstream original and in portable; only kernels fit (7.2 GB).
+- KITTI and Sintel double each input dimension. At 1080 x 1920 on an RTX 5060 Ti, the original ran out of memory. Portable FP16 used 14,125 MiB, TensorRT 11.4 used 11,454 MiB and kernels used 3,823 MiB.
+- Large static FP16 ONNX exports store correlations in half precision and interpolate in float32. On 200 KITTI pairs resized to 1080 x 1920, the largest per-pair endpoint error difference from portable FP16 was 2.26 px. The native and resized scores use different protocols.
 - At fixed 384 x 1248, the TensorRT ResNet encoders took about 1.33 s versus 1.53 s for paired portable FP32 on the KITTI and Sintel checkpoints. The rest of the flow pipeline ran in PyTorch. The first ten KITTI pairs had at most 0.00002 px of endpoint-error change for either checkpoint.
 
 </details>
