@@ -661,9 +661,9 @@ AbsRel here measures relative depth after aligning scale and shift per image. Th
 |---|---|---|---|---|---|---|
 | [`patchmatchnet`](models/multiview.md#patchmatchnet) | yes | 67.2 (8x512x640) | 45.8 | 9.5 | 7.1x vs original (8x512x640) | 237 |
 | [`mvsanywhere`](models/multiview.md#mvsanywhere) | no | 231.9 (8x512x640) | 113.9 | 41.6 | 5.6x vs original (8x512x640) | 630 |
-| [`depthsplat-small-re10k`](models/multiview.md#depthsplat) | yes | 175.4 (8x512x640) | 117.4 | 75.9 | 2.3x vs original (8x512x640) | 681 |
+| [`depthsplat-small-re10k`](models/multiview.md#depthsplat) | yes | 175.4 (8x512x640) | 117.4 | 71.6 | 2.4x vs original (8x512x640) | 681 |
 | [`triposr`](models/multiview.md#triposr) | yes | 1628.1 (512x512) | 359.4 | 80.9 (512x512) | 4.4x vs portable | 1048 |
-| [`mvsplat-re10k`](models/multiview.md#mvsplat) | yes | 370.6 (8x512x640) | 144.3 | 107.6 | 3.4x vs original (8x512x640) | 1169 |
+| [`mvsplat-re10k`](models/multiview.md#mvsplat) | yes | 370.6 (8x512x640) | 144.3 | 88.6 | 4.2x vs original (8x512x640) | 1169 |
 | [`resplat-small-dl3dv`](models/multiview.md#resplat) | yes | 557.0 (8x512x640) | 906.4 | 335.4 | 1.7x vs original (8x512x640) | 1179 |
 | [`vggt-omega-1b-512`](models/multiview.md#vggt-omega) | no | 913.5 (8x512x640) | 697.3 | 384.4 | 2.4x vs original (8x512x640) | 2987 |
 | [`anysplat`](models/multiview.md#anysplat) | no | 947.9 (8x512x640) | 639.9 | 392.0 | 2.4x vs original (8x512x640) | 4363 |

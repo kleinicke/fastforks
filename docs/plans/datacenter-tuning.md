@@ -697,3 +697,35 @@ To repeat the eight-view benchmark on each revision, run
 ```sh
 python tools/speed_check.py run --only mvsplat-re10k depthsplat-small-re10k --sides lib --modes kernels --no-profile --check --out kernels.jsonl
 ```
+
+## Tiled cost maps for MVSplat and DepthSplat
+
+At the default network size, many depth candidates sample the same source pixels.
+The CUDA kernels runners can compute dot products once and bilinearly sample those
+scalar values for each depth. They use 16 MiB blocks for at least four views and up to
+4,096 feature pixels per view. Smaller view counts and larger feature maps retain the
+fused warp. DepthSplat also retains the warp when FP32 matrix multiplication uses
+reduced precision. Portable mode keeps the previous block dimensions and reduction order.
+
+The table reports the eight-view benchmark above on the RTX 5060 Ti, comparing
+`59c83c0f3` with `1b12a2b02`. Peak allocation stayed constant. The allocator reserved
+4 to 12 MiB more.
+
+| Model | Input per view | Before / after (ms) | Allocated (MiB) | Reserved before / after (MiB) |
+| --- | --- | --- | --- | --- |
+| MVSplat | 512 × 640 | 107.46 / 88.64 | 1,169 | 1,428 / 1,440 |
+| MVSplat | 336 × 518 | 79.06 / 63.67 | 905 | 1,108 / 1,116 |
+| DepthSplat Small | 512 × 640 | 75.83 / 71.62 | 681 | 826 / 836 |
+| DepthSplat Small | 336 × 518 | 56.79 / 53.01 | 541 | 586 / 590 |
+
+Interpolating dot products changes rounding. Across 22 DTU scans and three camera
+selections per scan, the change in mean absolute depth error was below 0.0005 mm
+for each model at four and eight views. Individual predicted depths moved by up to
+16.83 mm for MVSplat and 3.48 mm for DepthSplat. All ten output tensors matched
+exactly in 132 two-view kernels comparisons and 132 portable comparisons across
+two, four and eight views.
+
+A separate rendering check compared held-out image PSNR before and after the change.
+It used the same PyTorch Gaussian renderer with each model's spherical harmonic degree
+on 264 DTU pairs and 96 pairs from two RealEstate10K videos. The largest absolute
+change was below 0.004 dB. This checks sensitivity to the optimization on those scenes.

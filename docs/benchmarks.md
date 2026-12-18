@@ -1560,12 +1560,12 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | model | input | time (ms): original fp32 | original | portable | kernels | kernels speed-up: vs original | vs portable | peak memory (MiB, allocated / reserved): original | portable | kernels |
 |---|---|---|---|---|---|---|---|---|---|---|
 | anysplat | 8x512x640 | 2365 | 948 | 640 | 392 | 2.4x | 1.6x | 9122 / 9656 | 4356 / 4554 | 4363 / 4574 |
-| depthsplat-small-re10k | 8x512x640 | 235 | 175 | 117 | 75.9 | 2.3x | 1.5x | 7139 / 7372 | 969 / 1106 | 681 / 826 |
+| depthsplat-small-re10k | 8x512x640 | 235 | 175 | 117 | 71.6 | 2.4x | 1.6x | 7139 / 7372 | 969 / 1106 | 681 / 836 |
 | lingbot-map | 8x512x640 | 3299 | 1076 | 790 | 490 | 2.2x | 1.6x | 7043 / 7594 | 3979 / 4050 | 3953 / 4110 |
 | loopmap | 8x512x640 | 8977 | 2878 | 2563 | – | – | – | 5544 / 5632 | 3813 / 3912 | – |
 | mapanything-apache | 8x512x640 | 3344 | 2203 | 735 | 447 | 4.9x | 1.6x | 10609 / 11394 | 3486 / 3930 | 3373 / 3868 |
 | mvsanywhere | 8x512x640 | 315 | 232 | 114 | 41.6 | 5.6x | 2.7x | 1561 / 1654 | 764 / 924 | 630 / 700 |
-| mvsplat-re10k | 8x512x640 | 470 | 371 | 144 | 108 | 3.4x | 1.3x | 3711 / 3782 | 1195 / 1440 | 1169 / 1430 |
+| mvsplat-re10k | 8x512x640 | 470 | 371 | 144 | 88.6 | 4.2x | 1.6x | 3711 / 3782 | 1195 / 1440 | 1169 / 1440 |
 | patchmatchnet | 8x512x640 | 71.4 | 67.2 | 45.8 | 9.50 | 7.1x | 4.8x | 307 / 396 | 291 / 372 | 237 / 292 |
 | pi3 | 8x512x640 | 3622 | 1019 | 820 | 513 | 2.0x | 1.6x | 5937 / 6016 | 2224 / 2274 | 2232 / 2314 |
 | pi3x | 8x512x640 | 3995 | 1389 | 1334 | – | – | – | 9406 / 9636 | 5000 / 5134 | – |
@@ -2958,8 +2958,8 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | geocalib-pinhole | 1920x1440 | 53.5 ms | – | 109 ms, fp32 engine (field predictor only, standalone build) | – | – | 42.9 s | 279 / 324 | – | – | 540 / 558 |
 | anysplat | 336x518 | 506 ms | 427 ms | 314 ms | 311 ms | 80.3 s | 215 s | 4041 / 5020 | 4137 / 4694 | 4039 / 4214 | 7629 / 7674 |
 | anysplat | 8x512x640 | 640 ms | 560 ms | 405 ms (full exported module, 8 views) | 392 ms | 106 s | 193 s | 4356 / 4554 | 5212 / 5392 | 4363 / 4574 | 5013 / 5022 |
-| depthsplat-small-re10k | 336x518 | 117 ms | 82.2 ms | 86.4 ms | 56.8 ms | 80.0 s | 224 s | 769 / 1102 | 5432 / 5526 | 541 / 586 | 3148 / 3194 |
-| depthsplat-small-re10k | 8x512x640 | 117 ms | 95.7 ms | 39.6 ms (full exported module, 8 views) | 75.9 ms | 95.2 s | 196 s | 969 / 1106 | 723 / 816 | 681 / 826 | 1224 / 1234 |
+| depthsplat-small-re10k | 336x518 | 117 ms | 82.2 ms | 86.4 ms | 53.0 ms | 80.0 s | 224 s | 769 / 1102 | 5432 / 5526 | 541 / 590 | 3148 / 3194 |
+| depthsplat-small-re10k | 8x512x640 | 117 ms | 95.7 ms | 39.6 ms (full exported module, 8 views) | 71.6 ms | 95.2 s | 196 s | 969 / 1106 | 723 / 816 | 681 / 836 | 1224 / 1234 |
 | lingbot-map | 480x640 | 735 ms | 657 ms | 489 ms | 452 ms | 71.0 s | 181 s | 3902 / 5222 | 3339 / 3468 | 3868 / 4050 | 6280 / 6338 |
 | lingbot-map | 8x512x640 | 790 ms | 717 ms | 531 ms (full exported module, 8 views) | 490 ms | 56.4 s | 168 s | 3979 / 4050 | 3385 / 3508 | 3953 / 4110 | 3696 / 3708 |
 | loopmap | 8x512x640 | 2563 ms | 2055 ms | fails: unsupported: adaptive stopping depends on latent features (torch.export cannot guard the data-dependent refinement decision) | – | 137 s | – | 3813 / 3912 | 3546 / 3870 | – | – |
@@ -2967,8 +2967,8 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | mapanything-apache | 8x512x640 | 735 ms | 684 ms | 421 ms (full exported module, 8 views) | 447 ms | 38.9 s | 120 s | 3486 / 3930 | 3610 / 4190 | 3373 / 3868 | 4333 / 4352 |
 | mvsanywhere | 448x672 | 92.5 ms | 70.8 ms | 75.4 ms (standalone build) | 33.8 ms | 153 s | 217 s | 735 / 1118 | 818 / 860 | 618 / 726 | 1581 / 1658 |
 | mvsanywhere | 8x512x640 | 114 ms | 85.9 ms | 90.1 ms (full exported module, 8 views) | 41.6 ms | 141 s | 193 s | 764 / 924 | 851 / 900 | 630 / 700 | 1745 / 1754 |
-| mvsplat-re10k | 336x518 | 171 ms | 115 ms | 106 ms | 79.2 ms | 102 s | 241 s | 927 / 1516 | 2762 / 2810 | 905 / 1108 | 4953 / 4972 |
-| mvsplat-re10k | 8x512x640 | 144 ms | 146 ms | 61.2 ms (full exported module, 8 views) | 108 ms | 102 s | 204 s | 1195 / 1440 | 2768 / 2810 | 1169 / 1430 | 2952 / 2964 |
+| mvsplat-re10k | 336x518 | 171 ms | 115 ms | 106 ms | 63.7 ms | 102 s | 241 s | 927 / 1516 | 2762 / 2810 | 905 / 1116 | 4953 / 4972 |
+| mvsplat-re10k | 8x512x640 | 144 ms | 146 ms | 61.2 ms (full exported module, 8 views) | 88.6 ms | 102 s | 204 s | 1195 / 1440 | 2768 / 2810 | 1169 / 1440 | 2952 / 2964 |
 | patchmatchnet | 1536x1024 | 201 ms | 175 ms | 51.0 ms | 29.1 ms | 29.4 s | 82.1 s | 1040 / 1478 | 1798 / 1888 | 651 / 754 | 1073 / 1106 |
 | patchmatchnet | 8x512x640 | 45.8 ms | 39.2 ms | 13.1 ms (full exported module, 8 views) | 9.50 ms | 36.5 s | 128 s | 291 / 372 | 478 / 534 | 237 / 292 | 317 / 326 |
 | pi3 | 336x518 | 826 ms | 752 ms | – | 511 ms | 55.6 s | – | 2210 / 2326 | 2205 / 2334 | 2218 / 2346 | – |
