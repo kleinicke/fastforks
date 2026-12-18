@@ -5,7 +5,7 @@ tier = "experimental"
 outputs = ["edges", "lines"]
 uses = ["cnn_kernels", "cuda_graphs", "mlx_conv", "mlx_port", "mlx_wrap", "ranking"]  # fastforks.shared modules this family imports
 limitations = [
-  "A standalone FP32 TensorRT CNN that preserves backbone preactivation outputs matches portable FP32 on all 102 YorkUrban images. The measured path uses PyTorch preprocessing and line decoding.",
+  "The standalone FP32 TensorRT benchmark at 1080p uses ReLU followed by Min for ReLU6 with TF32 disabled. PyTorch handles resizing, line decoding and drawing. All 20,282 segments on 102 resized YorkUrban images matched portable FP32 within 0.036 pixels per coordinate (tools/trt_debug/mlsd.py).",
 ]
 
 [upstream]
@@ -45,6 +45,6 @@ venue = "AAAI 2022"
 
 [[variants]]
 id = "mlsd"
-planned = { tensorrt = "the public graph's CNN outputs diverge from portable FP32. The validated standalone build preserves the MobileNet preactivations as engine outputs" }
+planned = { tensorrt = "the public graph diverges from portable FP32 in TensorRT 11.4. The standalone benchmark uses a separate CNN graph and PyTorch line decoding" }
 revision = 1
 weights = [{ name = "mlsd_large_512_fp32.pth", size = 6341481, sha256 = "5696f168eb2c30d4374bbfd45436f7415bb4d88da29bea97eea0101520fba082", url = "https://raw.githubusercontent.com/lhwcv/mlsd_pytorch/2312205254e66911703decf775f626995d260f17/models/mlsd_large_512_fp32.pth" }]

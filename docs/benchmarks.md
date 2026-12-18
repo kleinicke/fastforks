@@ -2715,7 +2715,7 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | lineart-coarse | 1024x1024 | 9.92 ms | 6.49 ms | 4.80 ms | 5.26 ms | 9.66 s | 10.5 s | 129 / 164 | 117 / 164 | 94 / 168 | 150 / 176 |
 | lineart-coarse | 1080x1920 | 18.3 ms | 10.8 ms | 9.34 ms | 9.91 ms | 12.9 s | 11.2 s | 222 / 284 | 178 / 184 | 161 / 304 | 238 / 256 |
 | mlsd | 1024x1024 | 7.65 ms | 4.61 ms | 5.75 ms, fp32 engine (standalone CNN with eager resize and line decoding) | 6.66 ms | 11.4 s | – | 76 / 112 | 101 / 130 | 77 / 114 | 295 / 310 |
-| mlsd | 1080x1920 | 8.51 ms | 5.18 ms | public API unavailable | 6.69 ms | 12.2 s | – | 133 / 208 | 159 / 208 | 134 / 208 | – |
+| mlsd | 1080x1920 | 8.51 ms | 5.18 ms | 8.56 ms, fp32 engine (standalone CNN with eager resize, line decoding and drawing) | 6.69 ms | 12.2 s | 17.8 s | 133 / 208 | 159 / 208 | 134 / 208 | 320 / 322 |
 | pidinet | 1024x1024 | 6.55 ms | 5.66 ms | 4.50 ms | 4.86 ms | 12.4 s | 20.4 s | 187 / 222 | 166 / 190 | 147 / 180 | 187 / 200 |
 | pidinet | 1080x1920 | 13.0 ms | 10.6 ms | 9.04 ms | 8.78 ms | 16.1 s | 22.6 s | 331 / 388 | 216 / 246 | 259 / 302 | 307 / 312 |
 | teed | 1024x1024 | 2.47 ms | 1.10 ms | 0.799 ms | 1.21 ms | 9.06 s | 12.5 s | 68 / 88 | 71 / 104 | 32 / 46 | 106 / 120 |
