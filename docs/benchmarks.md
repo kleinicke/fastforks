@@ -1607,8 +1607,8 @@ Each depth model receives eight 512 x 640 RGB images and may resize them interna
 | memflow-kitti | – | 3247 | 964 | 504 | 6.4x | 1.9x | 15061 / 15594 | 5988 / 6254 | 1779 / 2324 |
 | memflow-sintel | – | 3214 | 964 | 504 | 6.4x | 1.9x | 15061 / 15634 | 5988 / 6254 | 1779 / 2324 |
 | memfof | – | 531 | 365 | 217 | 2.5x | 1.7x | 2003 / 2144 | 1569 / 1988 | 755 / 992 |
-| memfof-kitti | OOM | OOM | 2223 | 1036 | – | 2.1x | – | 14125 / 14488 | 3823 / 4100 |
-| memfof-sintel | – | OOM | 2223 | 1036 | – | 2.1x | – | 14125 / 14488 | 3823 / 4100 |
+| memfof-kitti | OOM | OOM | 2223 | 974 | – | 2.3x | – | 14125 / 14488 | 3822 / 4096 |
+| memfof-sintel | – | OOM | 2223 | 975 | – | 2.3x | – | 14125 / 14488 | 3822 / 4096 |
 | memfof-spring | – | 1035 | 365 | 216 | 4.8x | 1.7x | 2340 / 2676 | 1570 / 1956 | 755 / 960 |
 | neuflow-v2 | 171 | 75.6 | 72.0 | 56.9 | 1.3x | 1.3x | 4367 / 4556 | 2327 / 2398 | 491 / 678 |
 | neuflow-v2-sintel | 171 | 75.7 | 71.3 | 56.5 | 1.3x | 1.3x | 4367 / 4576 | 2366 / 2398 | 491 / 678 |
@@ -3022,9 +3022,9 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | memflow-sintel | 384x1248 | 143 ms | – | 137 ms (full fixed-shape flow network, standalone trace export and build) | – | – | 140 s | 487 / 560 | – | – | 887 / 892 |
 | memfof | 1080x1920 | 365 ms | 291 ms | 160 ms | 217 ms | 50.5 s | 110 s | 1569 / 1988 | 2452 / 2666 | 755 / 992 | 2070 / 2132 |
 | memfof-kitti | 375x1242 | 322 ms | 258 ms | fails: unsupported: engine build needs more than the 16 GB of this GPU (CUDA OOM in the builder) | 195 ms | 48.7 s | – | 1336 / 1762 | 2041 / 2226 | 655 / 844 | – |
-| memfof-kitti | 1080x1920 | 2223 ms | 1951 ms (full flow inference with expandable CUDA segments) | 961 ms | 1036 ms | 57.8 s | 271 s | 14125 / 14488 | 14294 / 14654 | 3823 / 4100 | 11454 / 11454 |
+| memfof-kitti | 1080x1920 | 2223 ms | 1951 ms (full flow inference with expandable CUDA segments) | 961 ms | 974 ms | 57.8 s | 271 s | 14125 / 14488 | 14294 / 14654 | 3822 / 4096 | 11454 / 11454 |
 | memfof-kitti | 384x1248 | 330 ms | – | 1335 ms, fp32 engine (ResNet encoders with eager correlation, flow update and upsampling) | – | – | 32.0 s | 1371 / 1816 | – | – | 4252 / 5692 |
-| memfof-sintel | 1080x1920 | 2223 ms | 1949 ms | 960 ms | 1036 ms | 62.2 s | 271 s | 14125 / 14488 | 14294 / 14636 | 3823 / 4100 | 11454 / 11454 |
+| memfof-sintel | 1080x1920 | 2223 ms | 1949 ms | 960 ms | 975 ms | 62.2 s | 271 s | 14125 / 14488 | 14294 / 14636 | 3822 / 4096 | 11454 / 11454 |
 | memfof-sintel | 375x1242 | 322 ms | 258 ms | – | 195 ms | 45.0 s | – | 1336 / 1762 | 2041 / 2226 | 655 / 844 | – |
 | memfof-sintel | 384x1248 | 330 ms | – | 1334 ms, fp32 engine (ResNet encoders with eager correlation, flow update and upsampling) | – | – | 31.6 s | 1371 / 1816 | – | – | 4252 / 5692 |
 | memfof-spring | 1080x1920 | 365 ms | 310 ms | 161 ms | 216 ms | 44.3 s | 91.0 s | 1570 / 1956 | 2452 / 2666 | 755 / 960 | 2108 / 2162 |

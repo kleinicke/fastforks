@@ -608,11 +608,23 @@ with FP32 coordinates and interpolation. Eager inference and dynamic profiles ke
 
 | Checkpoint | Kernels ms | Kernels MiB | TensorRT ms | TensorRT MiB |
 |---|---:|---:|---:|---:|
-| memfof-kitti | 1036.165 | 3823 | 961.022 | 11454 |
-| memfof-sintel | 1036.211 | 3823 | 960.275 | 11454 |
+| memfof-kitti | 974.285 | 3822 | 961.022 | 11454 |
+| memfof-sintel | 975.306 | 3822 | 960.275 | 11454 |
 
-At this size TensorRT saves about 75 ms and requires about three times the memory of kernels.
+At this size TensorRT saves 13–15 ms and requires about three times the memory of kernels.
 The resized KITTI protocol above gave high absolute endpoint error for both backends. On the KITTI
 checkpoint, portable FP16 averaged 34.134 px and TensorRT 34.137 px. On the Sintel checkpoint the
 corresponding means were 17.323 and 17.280 px. Use the separate native-resolution table for accuracy
 on unscaled inputs.
+
+On Linux SM120, the kernels runner splits the 32,400-key attention reduction into 15 products
+and sums them in FP32. Processing 4,096 query rows at a time bounds the partial products to 60 MiB.
+The recurrent updates reuse the same attention matrix. Recomputing it with SDPA used less memory
+but took 1,878 ms in the KITTI checkpoint trial.
+
+Compared with `a0130adb5`, latency dropped from 1,036.55 and 1,037.71 ms to the values above.
+Both versions peaked at 3,822 MiB allocated and 4,096 MiB reserved. At 375 × 1242 the original
+aggregation remains active. Across the 200 resized KITTI pairs, mean endpoint error increased by
+0.00032 px for the KITTI checkpoint and 0.00264 px for Sintel. The largest single-pair change was
+0.127 px on pair 63 for Sintel. To repeat the accuracy run, use `tools/eval_flow.py` with
+`--refs memfof-kitti,memfof-sintel --modes kernels --resize 1080x1920` on both revisions.
