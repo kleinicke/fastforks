@@ -3989,6 +3989,103 @@ for _ref, (_resources, _stereo_sizes) in _STEREO_SIZES.items():
         APPROVED[_stereo_key] = _profiles(_resources, _TORCH_214_NATIVE_OMP_UNSET_THREADS_8)
 
 
+# Super-resolution, contiguous CUDA RGB patches. Check exact outputs across streams and require lower
+# warm and 15-call latency including capture in both orders. RTX 5060 Ti, eight Torch threads.
+# SHA-256 a83d4b75fae8a6a00732f27efefce82245c1c5fffe569d87eb8aa1d0f2c9cd41.
+_UPSCALER_SIZES: dict[tuple[str, str], tuple[_Resources, tuple[tuple[int, int], ...]]] = {
+    ("dat-2-x4@1", "kernels"): (
+        (
+            ("cudnn_hacc@cudnn92400", "dat_interaction@d1579fe912bc:sm_120", "sr_norm@3049893632b0:sm_120"),
+            ("05b5c17bb5d1939ec0ec6b9368368d82d8c45b80c134e370f798efec0aeec395",),
+        ),
+        ((64, 64), (96, 128), (128, 128)),
+    ),
+    ("dat-2-x4@1", "portable"): (
+        ((), ("05b5c17bb5d1939ec0ec6b9368368d82d8c45b80c134e370f798efec0aeec395",)),
+        ((64, 64),),
+    ),
+    ("dat-light-x4@1", "kernels"): (
+        (
+            ("cudnn_hacc@cudnn92400", "dat_interaction@d1579fe912bc:sm_120", "sr_norm@3049893632b0:sm_120"),
+            ("e18223fc41500e72e6bd576f2a576eae0818f58fa8cc8646a2233f5faf7d0f74",),
+        ),
+        ((64, 64), (96, 128), (128, 128), (192, 192), (192, 256)),
+    ),
+    ("dat-light-x4@1", "portable"): (
+        ((), ("e18223fc41500e72e6bd576f2a576eae0818f58fa8cc8646a2233f5faf7d0f74",)),
+        ((64, 64), (96, 128), (128, 128)),
+    ),
+    ("dat-x4@1", "kernels"): (
+        (
+            ("cudnn_hacc@cudnn92400", "dat_interaction@d1579fe912bc:sm_120", "sr_norm@3049893632b0:sm_120"),
+            ("391a6ce69899dff5ea3214557e9d585608254579217169faf3d4c353caff049e",),
+        ),
+        ((64, 64), (96, 128)),
+    ),
+    ("dat-x4@1", "portable"): (
+        ((), ("391a6ce69899dff5ea3214557e9d585608254579217169faf3d4c353caff049e",)),
+        ((64, 64),),
+    ),
+    ("realesr-general-x4v3@1", "kernels"): (
+        (
+            ("cudnn_hacc@cudnn92400", "sr_conv@131811dfa1c4:sm_120", "sr_ops@bdc1ebcdeb83:sm_120"),
+            ("8dc7edb9ac80ccdc30c3a5dca6616509367f05fbc184ad95b731f05bece96292",),
+        ),
+        ((64, 64), (96, 128)),
+    ),
+    ("realesr-general-x4v3@1", "portable"): (
+        ((), ("8dc7edb9ac80ccdc30c3a5dca6616509367f05fbc184ad95b731f05bece96292",)),
+        ((64, 64), (96, 128)),
+    ),
+    ("realesrgan-x2plus@1", "portable"): (
+        ((), ("49fafd45f8fd7aa8d31ab2a22d14d91b536c34494a5cfe31eb5d89c2fa266abb",)),
+        ((64, 64), (96, 128), (128, 128), (192, 192)),
+    ),
+    ("realesrgan-x4plus-anime-6b@1", "portable"): (
+        ((), ("f872d837d3c90ed2e05227bed711af5671a6fd1c9f7d7e91c911a61f155e99da",)),
+        ((64, 64),),
+    ),
+    ("realesrgan-x4plus@1", "portable"): (
+        ((), ("4fa0d38905f75ac06eb49a7951b426670021be3018265fd191d2125df9d682f1",)),
+        ((64, 64), (96, 128)),
+    ),
+    ("realplksr-nomoswebphoto-x4@1", "kernels"): (
+        (("cudnn_hacc@cudnn92400",), ("9be0228f98156a100d6636d99b373ed2785b999723f9adc4cca504329ab157f2",)),
+        ((64, 64), (96, 128), (128, 128), (192, 192)),
+    ),
+    ("realplksr-nomoswebphoto-x4@1", "portable"): (
+        ((), ("9be0228f98156a100d6636d99b373ed2785b999723f9adc4cca504329ab157f2",)),
+        ((64, 64), (96, 128), (128, 128)),
+    ),
+    ("span-x2@1", "kernels"): (
+        (
+            ("cudnn_hacc@cudnn92400", "sr_conv@131811dfa1c4:sm_120", "sr_ops@bdc1ebcdeb83:sm_120"),
+            ("561fd5cf419a23d4de1231ce258180f61aee4aa8caa1aaaa783769c7301847bc",),
+        ),
+        ((64, 64), (96, 128)),
+    ),
+    ("span-x2@1", "portable"): (
+        ((), ("561fd5cf419a23d4de1231ce258180f61aee4aa8caa1aaaa783769c7301847bc",)),
+        ((64, 64), (96, 128), (128, 128)),
+    ),
+    ("span-x4@1", "kernels"): (
+        (
+            ("cudnn_hacc@cudnn92400", "sr_conv@131811dfa1c4:sm_120", "sr_ops@bdc1ebcdeb83:sm_120"),
+            ("28fef8c6c845a0169afed9f9f566679990ef4c03fef9885298655fb5e4036402",),
+        ),
+        ((64, 64),),
+    ),
+    ("span-x4@1", "portable"): (
+        ((), ("28fef8c6c845a0169afed9f9f566679990ef4c03fef9885298655fb5e4036402",)),
+        ((64, 64), (96, 128), (128, 128)),
+    ),
+}
+for (_ref, _mode), (_resources, _patch_sizes) in _UPSCALER_SIZES.items():
+    for _patch_size in _patch_sizes:
+        _patch_key: MeasuredKey = (_ref, _mode, "float16", "f32-bchw-contiguous", _patch_size)
+        APPROVED[_patch_key] = _profiles(_resources, _TORCH_214_NATIVE_OMP_UNSET_THREADS_8)
+
+
 # Classifiers share a crop size across input layouts. Check the original image size and layout
 # individually, including the cost of capture over 15 calls. Linux RTX 5060 Ti, eight Torch threads.
 # SHA-256 09717017eb6f84492dc2772c8dd7f31177afeb891952be57d43ad2ac67bf3a4a.

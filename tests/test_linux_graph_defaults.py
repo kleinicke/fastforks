@@ -853,6 +853,26 @@ def test_detector_profiles_pin_the_card_checkpoint(ref: str) -> None:
         assert (*head, layout, (720, 1279)) not in linux_graph_defaults.APPROVED
 
 
+def test_upscaler_profiles_keep_mode_and_patch_geometry_together() -> None:
+    from fastforks._core import _measured_graphs as measured  # noqa: PLC0415
+    from fastforks._core import registry  # noqa: PLC0415
+
+    weights = {v.ref: tuple(w.sha256 for w in v.weights) for _, v in registry.cards("restoration").values()}
+    host = measured._TORCH_214_NATIVE_OMP_UNSET_THREADS_8
+    for (ref, mode), ((kernels, hashes), sizes) in measured._UPSCALER_SIZES.items():
+        assert hashes == weights[ref]
+        assert bool(kernels) == (mode == "kernels")
+        for size in sizes:
+            key = (ref, mode, "float16", "f32-bchw-contiguous", size)
+            assert (*host, kernels, hashes) in measured.APPROVED[key]
+
+    # On this host the same Real-ESRGAN patch pays off only in portable mode.
+    patch = ("float16", "f32-bchw-contiguous", (96, 128))
+    assert ("realesrgan-x2plus@1", "portable", *patch) in measured.APPROVED
+    other = measured.APPROVED.get(("realesrgan-x2plus@1", "kernels", *patch), ())
+    assert all(runtime[:-2] != host for runtime in other)
+
+
 @pytest.mark.parametrize("ref", ["tatr-detection", "tatr-structure", "tatr-structure-v1.1"])
 def test_table_graph_profiles_pin_portable_weights_and_layout(ref: str) -> None:
     from fastforks import detection  # noqa: PLC0415
