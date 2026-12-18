@@ -7,7 +7,7 @@ import pytest
 import torch
 
 from fastforks._core import registry
-from fastforks.kernels import knn_attention
+from fastforks.kernels import gsraster, knn_attention
 from fastforks.multiview.models.resplat import model, render
 from fastforks.multiview.models.resplat.net.point_transformer import KNNAttention, knn_query
 
@@ -130,6 +130,28 @@ def test_render_single_gaussian() -> None:
         32, 32, 0.01, 100.0,
     )  # fmt: skip
     torch.testing.assert_close(img[0, :, 16, 16], torch.tensor([0.7, 0.4, 0.8]) * 0.99, atol=5e-3, rtol=0)
+
+
+@pytest.mark.gpu
+@torch.inference_mode()
+def test_rasterizer_camera_strides() -> None:
+    """The camera stride from an inverse must not change the projected Gaussian centres."""
+    dev = torch.device("cuda")
+    means = torch.tensor([[0.0, 0.0, 2.0]], device=dev)
+    cov = torch.eye(3, device=dev)[None] * 0.01
+    opacity = torch.ones(1, device=dev)
+    sh = torch.zeros(1, 3, 16, device=dev)
+    camera = torch.eye(4, device=dev).repeat(2, 1, 1)
+    camera[:, 0, 3] = torch.tensor([-0.25, 0.25], device=dev)
+    c2w = torch.linalg.inv(camera).mT.contiguous().mT
+    k = torch.tensor([[1.0, 0, 0.5], [0, 1.0, 0.5], [0, 0, 1]], device=dev).expand(2, -1, -1)
+    args = means, cov, opacity, sh
+    mod = gsraster.load(dev)
+    want = render.render(*args, c2w, k, 32, 48, 0.01, 100.0)
+    assert not torch.equal(want[0], want[1])
+    for poses in (c2w, c2w.contiguous()):
+        got = gsraster.render(mod, *args, poses, k, 32, 48, 0.01, 100.0)
+        torch.testing.assert_close(got, want, rtol=1e-4, atol=1e-4)
 
 
 @pytest.mark.gpu
