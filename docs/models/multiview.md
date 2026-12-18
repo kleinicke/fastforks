@@ -13,12 +13,12 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | model | commercial | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|
 | [`anysplat`](#anysplat) | no | 392, 2.4x | 4574, 0.58x |
-| [`depthsplat-small-re10k`](#depthsplat) | yes | 77.8, 2.3x | 846, 0.11x |
+| [`depthsplat-small-re10k`](#depthsplat) | yes | 75.9, 2.3x | 826, 0.11x |
 | [`lingbot-map`](#lingbot_map) | yes | 490, 2.2x | 4110, 0.54x |
 | [`loopmap`](#loopmap) | no | no kernels | no kernels |
 | [`mapanything-apache`](#mapanything) | yes | 447, 4.9x | 3868, 0.42x |
 | [`mvsanywhere`](#mvsanywhere) | no | 41.6, 5.6x | 700, 0.43x |
-| [`mvsplat-re10k`](#mvsplat) | yes | 111, 3.3x | 1440, 0.38x |
+| [`mvsplat-re10k`](#mvsplat) | yes | 108, 3.4x | 1430, 0.38x |
 | [`patchmatchnet`](#patchmatchnet) | yes | 9.50, 7.1x | 292, 0.78x |
 | [`pi3`](#pi3) | no | 513, 2.0x | 2314, 0.52x |
 | [`pi3x`](#pi3x) | no | no kernels | no kernels |
@@ -100,8 +100,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `depthsplat-small-re10k` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 235<br>175<br>117<br>77.8<br>95.7<br>39.6 (full exported module, 8 views) | 7264 / 7556<br>7139 / 7372<br>969 / 1106<br>681 / 846<br>723 / 816<br>1224 / 1234 |
-| `depthsplat-small-re10k` | synthetic (336x518) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 126<br>117<br>58.4<br>82.2<br>86.4 | 5694 / 5892<br>769 / 1102<br>549 / 1074<br>5432 / 5526<br>3148 / 3194 |
+| `depthsplat-small-re10k` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 235<br>175<br>117<br>75.9<br>95.7<br>39.6 (full exported module, 8 views) | 7264 / 7556<br>7139 / 7372<br>969 / 1106<br>681 / 826<br>723 / 816<br>1224 / 1234 |
+| `depthsplat-small-re10k` | synthetic (336x518) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 126<br>117<br>56.8<br>82.2<br>86.4 | 5694 / 5892<br>769 / 1102<br>541 / 586<br>5432 / 5526<br>3148 / 3194 |
 
 <details><summary>Details</summary>
 
@@ -122,7 +122,6 @@ Commercial use: yes.
 - `depthsplat-small-re10k` original (fp32) 8x512x640: cvg/depthsplat@2dad25a7b9ba EncoderDepthSplat, long side 256 (8x512x640 float RGB profile)
 - `depthsplat-small-re10k` original 8x512x640: torch.autocast(float16) around the encoder; cvg/depthsplat@2dad25a7b9ba EncoderDepthSplat, long side 256 (8x512x640 float RGB profile)
 - `depthsplat-small-re10k` portable 8x512x640: Timed before merging 4d759b647, using the same execution path.
-- `depthsplat-small-re10k` kernels 8x512x640: Timed with explicit eight-view inputs as in the b229c95f5 benchmark harness.
 - `depthsplat-small-re10k` original 336x518: the authors' mixed-precision option (float16); cvg/depthsplat@2dad25a7b9ba EncoderDepthSplat, long side 256
 - `depthsplat-small-re10k` load / first call: original 5.02 s / 2.04 s, portable 0.22 s / 0.968 s (336x518), kernels 1.47 s / 0.71 s (336x518)
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
@@ -409,8 +408,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `mvsplat-re10k` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 470<br>371<br>144<br>111<br>146<br>61.2 (full exported module, 8 views) | 3742 / 3782<br>3711 / 3782<br>1195 / 1440<br>1169 / 1440<br>2768 / 2810<br>2952 / 2964 |
-| `mvsplat-re10k` | synthetic (336x518) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 279<br>171<br>81.7<br>115<br>106 | 2889 / 4160<br>927 / 1516<br>905 / 1116<br>2762 / 2810<br>4953 / 4972 |
+| `mvsplat-re10k` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 470<br>371<br>144<br>108<br>146<br>61.2 (full exported module, 8 views) | 3742 / 3782<br>3711 / 3782<br>1195 / 1440<br>1169 / 1430<br>2768 / 2810<br>2952 / 2964 |
+| `mvsplat-re10k` | synthetic (336x518) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 279<br>171<br>79.2<br>115<br>106 | 2889 / 4160<br>927 / 1516<br>905 / 1108<br>2762 / 2810<br>4953 / 4972 |
 
 <details><summary>Details</summary>
 
@@ -431,7 +430,6 @@ Commercial use: yes.
 - `mvsplat-re10k` original (fp32) 8x512x640: donydchen/mvsplat@01f9a28edb5e EncoderCostVolume, long side 256 (8x512x640 float RGB profile)
 - `mvsplat-re10k` original 8x512x640: torch.autocast(float16) around the encoder; donydchen/mvsplat@01f9a28edb5e EncoderCostVolume, long side 256 (8x512x640 float RGB profile)
 - `mvsplat-re10k` portable 8x512x640: Timed before merging 4d759b647, using the same execution path.
-- `mvsplat-re10k` kernels 8x512x640: Timed with explicit eight-view inputs as in the b229c95f5 benchmark harness.
 - `mvsplat-re10k` original 336x518: the authors' mixed-precision option (float16); donydchen/mvsplat@01f9a28edb5e EncoderCostVolume, long side 256
 - `mvsplat-re10k` load / first call: original 5.62 s / 3.527 s, portable 0.15 s / 1.019 s (336x518), kernels 1.27 s / 0.693 s (336x518)
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5

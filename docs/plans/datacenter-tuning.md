@@ -669,3 +669,31 @@ To repeat the speed measurement on both revisions, run
 ```sh
 python tools/speed_check.py run --only moge-3-vitl --sides lib --modes kernels --no-profile --check --out kernels.jsonl
 ```
+
+## Shared MVSplat and DepthSplat window attention
+
+Both models use the same shift for self-attention and cross-view attention within a block.
+Grouping the input once lets the projections keep that layout and the neighbor lookup copy
+whole windows. The shift mask follows the same neighbor order as the keys.
+
+Kernels mode, eight views, RTX 5060 Ti. The before and after revisions are `aabc42d6c` and
+`7b2e5ab7c`. With the benchmark's default expandable segments, peak allocation was unchanged.
+Reserved memory depends on the allocator and the order in which it sees the allocations.
+
+| Model | Input per view | Before / after (ms) | Allocated (MiB) | Reserved before / after (MiB) |
+| --- | --- | --- | --- | --- |
+| MVSplat | 512 × 640 | 110.67 / 107.60 | 1,169 | 1,428 / 1,430 |
+| MVSplat | 336 × 518 | 81.49 / 79.15 | 905 | 1,008 / 1,108 |
+| DepthSplat Small | 512 × 640 | 77.50 / 75.87 | 681 | 746 / 826 |
+| DepthSplat Small | 336 × 518 | 58.44 / 56.79 | 541 | 666 / 586 |
+
+In a separate eager comparison on 22 DTU scans, the depth, confidence, camera data and all
+five Gaussian fields matched exactly. Each model ran on three reference views per scan with
+two, four and eight views per call. The median two-view time fell from 31.19 to 28.03 ms for
+MVSplat and from 30.37 to 27.22 ms for DepthSplat Small.
+
+To repeat the eight-view benchmark on each revision, run
+
+```sh
+python tools/speed_check.py run --only mvsplat-re10k depthsplat-small-re10k --sides lib --modes kernels --no-profile --check --out kernels.jsonl
+```
