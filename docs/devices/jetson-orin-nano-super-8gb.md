@@ -11,7 +11,7 @@
 | software | JetPack 6 (L4T 36.4.7), torch 2.11, CUDA 12.6 kernels, cuDNN 9.3 |
 | torch (rows) | 2.11.0 |
 | measured | 2026-12-13 to 2026-12-18 |
-| rows | 905 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
+| rows | 938 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -142,10 +142,14 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`coatnet_rmlp_1_rw2_224.sw_in12k_ft_in1k`](../models/classification.md#coatnet) | 46.3 | 31.9 | 1.5x | 127 / 152 | 114 / 176 |
 | [`coatnet_rmlp_1_rw_224.sw_in1k`](../models/classification.md#coatnet) | 44.9 | 33.3 | 1.3x | 124 / 150 | 114 / 174 |
 | [`coatnet_rmlp_nano_rw_224.sw_in1k`](../models/classification.md#coatnet) | 31.7 | 5.66 | 5.6x | 60 / 88 | 45 / 94 |
+| [`convnext_small.fb_in1k`](../models/classification.md#convnext) | 28.5 | 20.4 | 1.4x | 122 / 232 | 118 / 132 |
+| [`convnext_small.fb_in22k_ft_in1k`](../models/classification.md#convnext) | 30.8 | 20.4 | 1.5x | 122 / 232 | 118 / 132 |
+| [`convnext_small.fb_in22k_ft_in1k_384`](../models/classification.md#convnext) | 28.0 | 20.3 | 1.4x | 137 / 234 | 131 / 152 |
 | [`convnext_tiny.fb_in1k`](../models/classification.md#convnext) | 15.5 | 5.64 | 2.8x | 77 / 130 | 74 / 116 |
 | [`convnext_tiny.fb_in22k_ft_in1k`](../models/classification.md#convnext) | 15.7 | 11.8 | 1.3x | 77 / 130 | 74 / 90 |
 | [`convnext_tiny.fb_in22k_ft_in1k_384`](../models/classification.md#convnext) | 16.5 | 11.5 | 1.4x | 93 / 132 | 87 / 110 |
 | [`convnextv2_base.fcmae_ft_in22k_in1k`](../models/classification.md#convnextv2) | 50.4 | 14.7 | 3.4x | 190 / 272 | 193 / 298 |
+| [`davit_small.msft_in1k`](../models/classification.md#davit) | 50.6 | 48.0 | 1.1x | 119 / 234 | 116 / 232 |
 | [`davit_tiny.msft_in1k`](../models/classification.md#davit) | 27.4 | 6.76 | 4.1x | 77 / 140 | 74 / 162 |
 | [`deit_base_patch16_224.fb_in1k`](../models/classification.md#deit) | 14.6 | 8.56 | 1.7x | 191 / 348 | 188 / 232 |
 | [`densenet121.tv_in1k`](../models/classification.md#densenet) | 47.0 | 5.11 | 9.2x | 30 / 50 | 28 / 84 |
@@ -163,6 +167,8 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`efficientvit_b2.r288_in1k`](../models/classification.md#efficientvit) | 37.8 | 5.72 | 6.6x | 64 / 86 | 62 / 110 |
 | [`eva02_large_patch14_448.mim_m38m_ft_in22k_in1k`](../models/classification.md#eva02) | 189 | 114 | 1.7x | 637 / 738 | 634 / 818 |
 | [`falconsai-nsfw-vit`](../models/classification.md#nsfw_vit) | 13.9 | 8.38 | 1.7x | 190 / 346 | 186 / 212 |
+| [`focalnet_small_lrf.ms_in1k`](../models/classification.md#focalnet) | 70.3 | 57.9 | 1.2x | 117 / 174 | 116 / 182 |
+| [`focalnet_small_srf.ms_in1k`](../models/classification.md#focalnet) | 64.3 | 49.8 | 1.3x | 116 / 174 | 114 / 180 |
 | [`focalnet_tiny_lrf.ms_in1k`](../models/classification.md#focalnet) | 37.5 | 28.1 | 1.3x | 74 / 100 | 72 / 100 |
 | [`focalnet_tiny_srf.ms_in1k`](../models/classification.md#focalnet) | 33.5 | 7.55 | 4.4x | 74 / 100 | 68 / 124 |
 | [`hgnetv2_b0.ssld_stage2_ft_in1k`](../models/classification.md#hgnetv2) | 18.1 | 2.51 | 7.2x | 25 / 30 | 24 / 54 |
@@ -188,6 +194,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`repvit_m1_5.dist_450e_in1k`](../models/classification.md#repvit) | 42.8 | 4.36 | 9.8x | 39 / 56 | 39 / 58 |
 | [`repvit_m2_3.dist_300e_in1k`](../models/classification.md#repvit) | 53.9 | 7.17 | 7.5x | 57 / 106 | 56 / 130 |
 | [`repvit_m2_3.dist_450e_in1k`](../models/classification.md#repvit) | 54.7 | 7.14 | 7.7x | 57 / 106 | 56 / 130 |
+| [`resnet152.tv2_in1k`](../models/classification.md#resnet) | 43.5 | 20.3 | 2.1x | 133 / 198 | 131 / 198 |
 | [`resnet18.tv_in1k`](../models/classification.md#resnet) | 7.22 | 2.29 | 3.2x | 38 / 74 | 35 / 98 |
 | [`resnet50.tv2_in1k`](../models/classification.md#resnet) | 15.4 | 8.70 | 1.8x | 66 / 78 | 65 / 78 |
 | [`shufflenet_v2_x1_0.tv_in1k`](../models/classification.md#shufflenetv2) | 17.9 | 3.15 | 5.7x | 16 / 28 | 32 / 58 |
@@ -253,6 +260,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 
 | model | time (ms): portable fp16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|
+| [`deeplabv3plus-r101-d8-ade20k`](../models/segmentation.md#mmseg) | 347 | 164 | 2.1x | 400 / 628 | 361 / 440 |
 | [`dinov2-s-linear-ade20k`](../models/segmentation.md#dinov2_linear) | 142 | 104 | 1.4x | 470 / 532 | 473 / 518 |
 | [`eomt-l-dinov2-ade20k`](../models/segmentation.md#eomt) | 309 | 251 | 1.2x | 1335 / 1646 | 936 / 1272 |
 | [`fcn-r101-d8-ade20k`](../models/segmentation.md#mmseg) | 272 | 156 | 1.7x | 330 / 568 | 292 / 362 |
@@ -261,7 +269,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`sapiens-seg-0.3b-goliath`](../models/segmentation.md#sapiens) | 693 | 555 | 1.2x | 1267 / 1540 | 1555 / 1804 |
 | [`segformer-b0-ade20k`](../models/segmentation.md#segformer) | 98.8 | 20.4 | 4.9x | 225 / 266 | 84 / 158 |
 | [`segnext-mscan-b-ade20k`](../models/segmentation.md#segnext) | 275 | 103 | 2.7x | 262 / 332 | 170 / 214 |
-| [`segnext-mscan-l-ade20k`](../models/segmentation.md#segnext) | 414 | – | – | 305 / 398 | – |
+| [`segnext-mscan-l-ade20k`](../models/segmentation.md#segnext) | 414 | 169 | 2.4x | 305 / 398 | 256 / 300 |
 | [`segnext-mscan-s-ade20k`](../models/segmentation.md#segnext) | 178 | 61.9 | 2.9x | 237 / 290 | 142 / 192 |
 | [`segnext-mscan-t-ade20k`](../models/segmentation.md#segnext) | 144 | 48.3 | 3.0x | 217 / 248 | 88 / 114 |
 
@@ -309,6 +317,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`edgetam`](../models/promptable_segmentation.md#edgetam) | 53.5 | 39.6 | 1.4x | 100 / 136 | 99 / 138 |
 | [`efficientvit-sam-l0`](../models/promptable_segmentation.md#efficientvit_sam) | 51.0 (golden fail) | 44.9 | – | – | 140 / 164 |
 | [`efficientvit-sam-l1`](../models/promptable_segmentation.md#efficientvit_sam) | 59.0 | 51.1 | 1.2x | 164 / 206 | 166 / 194 |
+| [`efficientvit-sam-l2`](../models/promptable_segmentation.md#efficientvit_sam) | 69.0 | 58.3 | 1.2x | 190 / 222 | 192 / 226 |
 | [`insid3-vitl16`](../models/promptable_segmentation.md#insid3) | 1502 | 1153 | 1.3x | 963 / 1758 | 963 / 1758 |
 | [`mobile-sam`](../models/promptable_segmentation.md#mobile_sam) | 77.7 | 65.0 | 1.2x | 148 / 196 | 143 / 182 |
 | [`sam-hq-vit-b`](../models/promptable_segmentation.md#sam_hq) | 301 | 203 (golden fail) | – | 350 / 486 | – |
@@ -334,15 +343,17 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`deim-m-coco`](../models/detection.md#dfine) | 70.7 | 25.1 | 2.8x | 96 / 124 | 100 / 140 |
 | [`deim-n-coco`](../models/detection.md#dfine) | 47.4 | 9.90 | 4.8x | 44 / 64 | 41 / 90 |
 | [`deim-s-coco`](../models/detection.md#dfine) | 54.7 | 16.2 | 3.4x | 74 / 104 | 82 / 120 |
+| [`deim-x-coco`](../models/detection.md#dfine) | 95.2 | 71.6 | 1.3x | 199 / 236 | 204 / 220 |
 | [`detr-r101-coco`](../models/detection.md#detr) | 124 | 66.8 | 1.9x | 298 / 358 | 217 / 254 |
 | [`detr-r50-coco`](../models/detection.md#detr) | 87.8 | 42.3 | 2.1x | 261 / 320 | 180 / 218 |
 | [`dfine-l-coco`](../models/detection.md#dfine) | 85.4 | 63.3 | 1.3x | 122 / 140 | 134 / 148 |
 | [`dfine-m-coco`](../models/detection.md#dfine) | 68.1 | 24.9 | 2.7x | 107 / 144 | 100 / 140 |
 | [`dfine-n-coco`](../models/detection.md#dfine) | 48.9 | 9.82 | 5.0x | 69 / 92 | 41 / 90 |
 | [`dfine-s-coco`](../models/detection.md#dfine) | 54.4 | 16.3 | 3.3x | 85 / 126 | 82 / 122 |
+| [`dfine-x-coco`](../models/detection.md#dfine) | 90.8 | 72.4 | 1.3x | 199 / 236 | 204 / 220 |
 | [`faster-rcnn-r50-fpn-3x-coco`](../models/detection.md#rcnn) | 156 | 122 | 1.3x | 311 / 400 | 323 / 426 |
 | [`grounding-dino-tiny`](../models/detection.md#grounding_dino) | 786 | 311 | 2.5x | 844 / 1118 | 847 / 1074 |
-| [`lw-detr-large-coco`](../models/detection.md#lwdetr) | 49.2 | 53.4 | 0.9x | 166 / 198 | 167 / 198 |
+| [`lw-detr-large-coco`](../models/detection.md#lwdetr) | 49.2 | 43.9 | 1.1x | 166 / 198 | 166 / 242 |
 | [`lw-detr-medium-coco`](../models/detection.md#lwdetr) | 42.9 | 29.2 | 1.5x | 102 / 112 | 101 / 156 |
 | [`lw-detr-small-coco`](../models/detection.md#lwdetr) | 41.4 | 20.7 | 2.0x | 77 / 116 | 82 / 140 |
 | [`lw-detr-tiny-coco`](../models/detection.md#lwdetr) | 34.3 (golden fail) | 15.9 | – | – | 77 / 114 |
@@ -475,6 +486,9 @@ Note: the card has no kernels mode.
 | [`rtmpose-t`](../models/pose.md#rtmpose) | 23.1 | 13.5 | 1.7x | 77 / 94 | 82 / 94 |
 | [`rtmpose-t-face6`](../models/pose.md#rtmpose) | 31.1 | 18.7 | 1.7x | 94 / 112 | 98 / 118 |
 | [`rtmpose-t-halpe26`](../models/pose.md#rtmpose) | 23.6 | 13.7 | 1.7x | 78 / 94 | 82 / 94 |
+| [`rtmpose-x-halpe26-384`](../models/pose.md#rtmpose) | 201 | 154 (golden fail) | – | 350 / 462 | – |
+| [`rtmw-l`](../models/pose.md#rtmpose) | 112 | 64.2 | 1.7x | 224 / 324 | 208 / 264 |
+| [`rtmw-l-384`](../models/pose.md#rtmpose) | 220 (golden fail) | 138 | – | – | 287 / 372 |
 | [`rtmw-m`](../models/pose.md#rtmpose) | 77.5 (golden fail) | 43.8 | – | – | 149 / 202 |
 | [`vitpose-base-simple`](../models/pose.md#vitpose) | 118 | 79.6 | 1.5x | 298 / 372 | 296 / 318 |
 | [`vitpose-plus-small`](../models/pose.md#vitpose) | 50.2 | 38.0 | 1.3x | 142 / 190 | 152 / 190 |
@@ -720,12 +734,14 @@ Note: measured with PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True; with the d
 | [`totalsegmentator-total`](../models/volume.md#totalsegmentator) | 12072 | 7925 | 1.5x | 1848 / 2560 | 1190 / 1424 |
 | [`totalsegmentator-total-3mm`](../models/volume.md#totalsegmentator) | 340 | 241 | 1.4x | 903 / 1376 | 900 / 1376 |
 | [`totalsegmentator-total-6mm`](../models/volume.md#totalsegmentator) | 61.7 | 44.0 | 1.4x | 201 / 334 | 200 / 290 |
+| [`totalsegmentator-v3-total-3mm`](../models/volume.md#totalsegmentator) | 715 | 436 | 1.6x | 909 / 1280 | 914 / 1378 |
 | [`totalsegmentator-v3-total-6mm`](../models/volume.md#totalsegmentator) | 376 | 243 | 1.5x | 508 / 610 | 217 / 308 |
 | [`totalsegmentator-v3-total-single`](../models/volume.md#totalsegmentator) | OOM | OOM | – | – | – |
+| [`totalsegmentator-v3-total-small-3mm`](../models/volume.md#totalsegmentator) | 716 | 393 | 1.8x | 1061 / 1234 | 1065 / 1238 |
 
 ## Random-weight estimates
 
-140 models whose checkpoints were not on this device yet, timed with random weights of the same architecture, shapes and dtypes (`docs/data/speed-random/jetson-orin-nano-super-8gb.jsonl`). Speed and memory only: no golden check, and data-dependent steps (detection post-processing, OCR, matching) may take a different time than on real images with the real weights. A model leaves this section once it is measured with its real checkpoint.
+135 models whose checkpoints were not on this device yet, timed with random weights of the same architecture, shapes and dtypes (`docs/data/speed-random/jetson-orin-nano-super-8gb.jsonl`). Speed and memory only: no golden check, and data-dependent steps (detection post-processing, OCR, matching) may take a different time than on real images with the real weights. A model leaves this section once it is measured with its real checkpoint.
 
 ### Stereo, synthetic, 994x1482, random weights
 
@@ -771,18 +787,11 @@ Note: measured with PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True; with the d
 | [`convnext_large.fb_in1k`](../models/classification.md#convnext) | 27.8 | 21.9 | 1.3x | 408 / 450 | 409 / 444 |
 | [`convnext_large.fb_in22k_ft_in1k`](../models/classification.md#convnext) | 28.0 | 20.6 | 1.4x | 408 / 450 | 409 / 444 |
 | [`convnext_large.fb_in22k_ft_in1k_384`](../models/classification.md#convnext) | 56.9 | 41.6 | 1.4x | 432 / 486 | 432 / 472 |
-| [`convnext_small.fb_in1k`](../models/classification.md#convnext) | 27.6 | 20.3 | 1.4x | 122 / 232 | 118 / 132 |
-| [`convnext_small.fb_in22k_ft_in1k`](../models/classification.md#convnext) | 28.5 | 22.6 | 1.3x | 122 / 232 | 118 / 132 |
-| [`convnext_small.fb_in22k_ft_in1k_384`](../models/classification.md#convnext) | 29.1 | 21.3 | 1.4x | 137 / 234 | 131 / 152 |
 | [`davit_base.msft_in1k`](../models/classification.md#davit) | 51.3 | 46.2 | 1.1x | 196 / 290 | 193 / 286 |
-| [`davit_small.msft_in1k`](../models/classification.md#davit) | 50.7 | 47.1 | 1.1x | 119 / 234 | 116 / 232 |
 | [`efficientformer_l7.snap_dist_in1k`](../models/classification.md#efficientformer) | 40.1 | 33.7 | 1.2x | 186 / 318 | 183 / 318 |
 | [`focalnet_base_lrf.ms_in1k`](../models/classification.md#focalnet) | 69.1 | 50.9 | 1.4x | 200 / 238 | 204 / 236 |
 | [`focalnet_base_srf.ms_in1k`](../models/classification.md#focalnet) | 63.3 | 50.3 | 1.3x | 199 / 236 | 202 / 234 |
-| [`focalnet_small_lrf.ms_in1k`](../models/classification.md#focalnet) | 69.0 | 51.7 | 1.3x | 117 / 174 | 116 / 182 |
-| [`focalnet_small_srf.ms_in1k`](../models/classification.md#focalnet) | 65.4 | 46.2 | 1.4x | 116 / 174 | 114 / 180 |
 | [`hgnetv2_b6.ssld_stage2_ft_in1k`](../models/classification.md#hgnetv2) | 46.7 | 28.0 | 1.7x | 168 / 284 | 170 / 284 |
-| [`resnet152.tv2_in1k`](../models/classification.md#resnet) | 41.7 | 18.2 | 2.3x | 133 / 198 | 131 / 198 |
 
 ### Classification, synthetic, 384x384, random weights
 
@@ -809,7 +818,6 @@ Note: measured with PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True; with the d
 | model | time (ms): portable fp16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|
 | [`deeplabv3-r101-d8-ade20k`](../models/segmentation.md#mmseg) | 308 | 204 | 1.5x | 414 / 644 | 358 / 386 |
-| [`deeplabv3plus-r101-d8-ade20k`](../models/segmentation.md#mmseg) | 344 | 163 | 2.1x | 400 / 628 | 361 / 440 |
 | [`dinov2-b-linear-ade20k`](../models/segmentation.md#dinov2_linear) | 233 | 174 | 1.3x | 599 / 778 | 607 / 770 |
 | [`dinov2-l-linear-ade20k`](../models/segmentation.md#dinov2_linear) | 538 | 422 | 1.3x | 1007 / 1254 | 1015 / 1240 |
 | [`eomt-l-dinov3-ade20k`](../models/segmentation.md#eomt) | 357 | 302 | 1.2x | 1333 / 1650 | 935 / 1268 |
@@ -828,7 +836,6 @@ Note: measured with PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True; with the d
 
 | model | time (ms): portable fp16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|
-| [`efficientvit-sam-l2`](../models/promptable_segmentation.md#efficientvit_sam) | 68.7 | 57.0 | 1.2x | 190 / 222 | 192 / 226 |
 | [`efficientvit-sam-xl0`](../models/promptable_segmentation.md#efficientvit_sam) | 114 | 91.6 | 1.3x | 401 / 514 | 348 / 370 |
 | [`efficientvit-sam-xl1`](../models/promptable_segmentation.md#efficientvit_sam) | 177 | 142 | 1.2x | 573 / 664 | 521 / 600 |
 | [`sam-hq-vit-h`](../models/promptable_segmentation.md#sam_hq) | 1246 | 853 | 1.5x | 1446 / 1732 | 1451 / 1670 |
@@ -841,10 +848,15 @@ Note: measured with PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True; with the d
 
 | model | time (ms): portable fp16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|
-| [`deim-x-coco`](../models/detection.md#dfine) | 90.1 | 71.9 | 1.3x | 199 / 236 | 204 / 220 |
-| [`dfine-x-coco`](../models/detection.md#dfine) | 95.4 | 68.2 | 1.4x | 199 / 236 | 204 / 220 |
 | [`grounding-dino-base`](../models/detection.md#grounding_dino) | 960 | 428 | 2.2x | 975 / 1332 | 1055 / 1276 |
+| [`llmdet-base`](../models/detection.md#grounding_dino) | 960 | 428 | 2.2x | 977 / 1334 | 1056 / 1278 |
+| [`llmdet-large`](../models/detection.md#grounding_dino) | 3414 | 1257 | 2.7x | 1984 / 2470 | 2040 / 2774 |
+| [`llmdet-tiny`](../models/detection.md#grounding_dino) | 799 | 311 | 2.6x | 832 / 1106 | 836 / 1062 |
 | [`lw-detr-xlarge-coco`](../models/detection.md#lwdetr) | 82.5 | 74.6 | 1.1x | 313 / 344 | 315 / 336 |
+| [`mm-grounding-dino-base`](../models/detection.md#grounding_dino) | 963 | 428 | 2.2x | 977 / 1334 | 1056 / 1278 |
+| [`mm-grounding-dino-large`](../models/detection.md#grounding_dino) | 3402 | 1254 | 2.7x | 1984 / 2470 | 2039 / 2456 |
+| [`mm-grounding-dino-tiny`](../models/detection.md#grounding_dino) | 791 | 311 | 2.5x | 832 / 1106 | 836 / 1062 |
+| [`owlv2-l14`](../models/detection.md#owlv2) | 826 | 693 | 1.2x | 1014 / 1194 | 1054 / 1180 |
 | [`rtdetrv2-x-coco`](../models/detection.md#rtdetrv2) | 87.8 | 57.9 | 1.5x | 213 / 252 | 229 / 272 |
 | [`rtdetrv4-l-coco`](../models/detection.md#dfine) | 84.2 | 62.9 | 1.3x | 122 / 140 | 134 / 148 |
 | [`rtdetrv4-m-coco`](../models/detection.md#dfine) | 68.5 | 51.1 | 1.3x | 96 / 124 | 100 / 136 |
@@ -860,9 +872,6 @@ Note: measured with PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True; with the d
 |---|---|---|---|---|---|
 | [`hrnet-w48`](../models/pose.md#hrnet) | 186 | 103 | 1.8x | 263 / 304 | 228 / 294 |
 | [`hrnet-w48-384`](../models/pose.md#hrnet) | 402 | 224 | 1.8x | 408 / 466 | 328 / 440 |
-| [`rtmpose-x-halpe26-384`](../models/pose.md#rtmpose) | 207 | 163 | 1.3x | 350 / 462 | 293 / 434 |
-| [`rtmw-l`](../models/pose.md#rtmpose) | 111 | 66.0 | 1.7x | 224 / 324 | 208 / 264 |
-| [`rtmw-l-384`](../models/pose.md#rtmpose) | 219 | 147 | 1.5x | 326 / 570 | 287 / 372 |
 | [`rtmw-x`](../models/pose.md#rtmpose) | 168 | 110 | 1.5x | 307 / 440 | 285 / 380 |
 | [`rtmw-x-384`](../models/pose.md#rtmpose) | 341 | 238 | 1.4x | 430 / 718 | 410 / 468 |
 | [`vitpose-base`](../models/pose.md#vitpose) | 106 | 85.1 | 1.3x | 283 / 366 | 302 / 372 |
@@ -913,10 +922,12 @@ Note: measured with PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True; with the d
 | model | time (ms): portable fp16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|
 | [`clip-b16-openai-text`](../models/retrieval.md#image_text) | 19.4 | 14.6 | 1.3x | 313 / 342 | 310 / 362 |
+| [`clip-l14-openai-text`](../models/retrieval.md#image_text) | 38.2 | 31.4 | 1.2x | 845 / 864 | 846 / 958 |
 | [`lvface-b`](../models/retrieval.md#lvface) | 30.3 | 29.4 | 1.0x | 233 / 250 | 234 / 250 |
 | [`lvface-l`](../models/retrieval.md#lvface) | 30.0 | 30.8 | 1.0x | 517 / 530 | 518 / 530 |
 | [`lvface-s`](../models/retrieval.md#lvface) | 15.7 | 5.82 | 2.7x | 160 / 184 | 161 / 188 |
 | [`siglip2-b16-256-text`](../models/retrieval.md#image_text) | 22.8 | 17.6 | 1.3x | 751 / 764 | 748 / 802 |
+| [`siglip2-l16-256-text`](../models/retrieval.md#image_text) | 37.0 | – | – | 1702 / 1728 | – |
 
 ### Flow, synthetic, 1080x1920, random weights
 
