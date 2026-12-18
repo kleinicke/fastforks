@@ -110,6 +110,7 @@ class DptFused:
         self.lib, self.tag = shared_library(Path(__file__).with_name("manifest.toml"), device)
         props = torch.cuda.get_device_properties(device)
         self.sms = props.multi_processor_count
+        self.capability = (props.major, props.minor)
         self.integrated = bool(props.is_integrated)
         self.full_rate = not half_rate_fp32_acc(device)
         self.gelu = ACT_GELU_TANH if self.full_rate else ACT_GELU
@@ -138,7 +139,14 @@ class DptFused:
         if act == ACT_GELU and self.full_rate and not self.integrated:
             return 2
         return gemm_tile(
-            m, n, k, self.sms, integrated=self.integrated, full_rate=self.full_rate, wide=act != ACT_GELU_TANH
+            m,
+            n,
+            k,
+            self.sms,
+            capability=self.capability,
+            integrated=self.integrated,
+            full_rate=self.full_rate,
+            wide=act != ACT_GELU_TANH,
         )
 
     def conv_cfg(self, m: int, k: int) -> int:

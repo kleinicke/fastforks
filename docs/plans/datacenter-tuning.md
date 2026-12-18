@@ -22,6 +22,30 @@ surveys themselves: [device-survey.md](device-survey.md) and [OTHER_GPUS.md](../
   surveys checked against the golden outputs. The survey numbers mix kernel builds; a full re-run is planned.
   An H100 is not among the surveyed cards.
 
+## Fused projection tiles on the RTX 5060 Ti
+
+On a 36-SM GeForce SM120, `dpt_fused` and `vit_gemm` use the same wave calculation for
+FP16 accumulation. The count is the number of 128-row by 128- or 64-column blocks
+rounded up to a multiple of the SM count, divided by that count. For example, 865 rows by
+1536 outputs give 84 wide blocks (three waves) or 168 narrow blocks (five waves). The
+narrow blocks win for that projection. At 865 by 1024, two wide waves beat four narrow
+waves for a deep reduction. Projections with at most 64 outputs avoid wasting half a block.
+Tiny grids keep the existing 64-row tile.
+
+The Linux sweep took shapes from 37 kernels-mode workloads. For each of 275 configurations,
+compare tile indices 0 through 4 on the same FP16 inputs, bias and epilogue, then time CUDA
+graph replays with events in alternating order. All five produced identical values. The new
+rule changed 24 choices. The median time reduction across those operations was 9.4%.
+An additional 629 nearby shapes and 1,021 distinct randomized configurations checked the
+boundaries. On wide matrices with a partial last column, require K of at least twice the
+output width. Some shallower cases lost time despite the lower wave count.
+
+End-to-end improvements are smaller. Over interleaved calls with graph replay disabled,
+Depth Anything 3 Large went from 16.25 to 16.08 ms and its nested Giant/Large variant from
+54.30 to 53.61 ms at 994x1482. All 14 affected models matched the previous outputs on the
+benchmark input and its horizontal flip. No new binaries or startup measurements are needed.
+Keep the existing rules on integrated GPUs, full-rate cards and other GPU configurations.
+
 ## Optical flow: RAFT, SEA-RAFT
 
 - **Tensor-core (mma) correlation lookup for large channel counts.** It would read f1 once per 8-pixel tile; the

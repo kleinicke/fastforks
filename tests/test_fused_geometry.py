@@ -30,6 +30,30 @@ def test_gemm_tile_depends_on_device_and_epilogue() -> None:
     assert gemm_tile(128, 512, 512, 36, integrated=False, full_rate=False) == 3
 
 
+@pytest.mark.parametrize(
+    ("m", "n", "k", "expected", "base"),
+    [
+        (915712, 32, 32, 2, 0),  # MoGe narrow projection
+        (4096, 576, 2304, 2, 0),  # SAM 2 Hiera-L MLP
+        (865, 1536, 4096, 2, 0),  # three wide waves versus five narrow
+        (865, 1024, 4096, 0, 2),  # two wide waves versus four narrow
+        (2498, 576, 1024, 0, 0),  # a partial column needs a sufficiently deep reduction
+        (2048, 320, 3072, 2, 2),  # below the measured output width
+        (5184, 1024, 4736, 0, 0),  # SAM 3.1 deep projection
+        (128, 32, 32, 3, 3),  # under one wave
+    ],
+)
+def test_consumer_tile_is_scoped_to_measured_gpu(m: int, n: int, k: int, expected: int, base: int) -> None:
+    def tile(capability=None, sms=36, *, full_rate=False, integrated=False):
+        return gemm_tile(m, n, k, sms, capability=capability, integrated=integrated, full_rate=full_rate)
+
+    assert tile((12, 0)) == expected
+    assert tile() == tile((8, 9)) == base
+    assert tile((12, 0), sms=48) == tile(sms=48)
+    assert tile((12, 0), full_rate=True) == tile(full_rate=True)
+    assert tile((12, 0), integrated=True) == tile(integrated=True)
+
+
 @pytest.mark.parametrize("align", [False, True])
 def test_resize_scales_match_fp32_at_the_cuda_boundary(*, align: bool) -> None:
     for src, dst in ((1, 1), (17, 1), (1, 19), (37, 74), (518, 721), (1280, 924), (1919, 127)):

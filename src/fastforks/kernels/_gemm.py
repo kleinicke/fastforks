@@ -23,9 +23,38 @@ def row_stride(t: torch.Tensor, m: int, n: int, what: str, library: str) -> int:
         raise ValueError(msg) from None
 
 
+def _consumer_tile(rows: int, n: int, k: int, sms: int, default: int) -> int:
+    """Compare waves of 128x128 and 128x64 blocks for the measured 36-SM GeForce SM120.
+
+    A 64-wide block avoids a mostly empty last column for narrow projections. For larger
+    projections it has to save enough of the last wave to offset its lower throughput.
+    Above five waves that saving no longer consistently pays. Every tile reduces K in
+    the same order. See docs/plans/datacenter-tuning.md for the sweep.
+    """
+    if n <= 64:  # noqa: PLR2004 - one narrow column
+        return 2
+    if n < 448 or n % 64 or k < 768 or (n % 128 and k < 2 * n):  # noqa: PLR2004 - measured range
+        return default
+    waves = (rows * ((n + 127) // 128) + sms - 1) // sms
+    narrow = (rows * (n // 64) + sms - 1) // sms
+    if default == 0 and waves <= 5 and 3 * narrow <= 5 * waves:  # noqa: PLR2004 - allow for the throughput gap
+        return 2
+    if default == 2 and k >= 1024 and (waves, narrow) == (2, 4):  # noqa: PLR2004 - no wave saving
+        return 0
+    return default
+
+
 @functools.lru_cache(maxsize=256)
 def gemm_tile(  # noqa: PLR0913 - matrix dimensions and device traits
-    m: int, n: int, k: int, sms: int, *, integrated: bool, full_rate: bool, wide: bool = True
+    m: int,
+    n: int,
+    k: int,
+    sms: int,
+    *,
+    integrated: bool,
+    full_rate: bool,
+    wide: bool = True,
+    capability: tuple[int, int] | None = None,
 ) -> int:
     """Common CUTLASS fp16 tile indices. Cache integer geometry only, never tensor or device handles."""
     if integrated:
@@ -33,6 +62,9 @@ def gemm_tile(  # noqa: PLR0913 - matrix dimensions and device traits
     tiles_m = -(-m // 128)
     if full_rate and wide and k >= 1024 and tiles_m * -(-n // 256) >= 4 * sms:  # noqa: PLR2004 - deep GEMMs
         return 4
-    if tiles_m * -(-n // 128) >= 2 * sms:
-        return 0
-    return 2 if tiles_m * -(-n // 64) >= sms else 3
+    if tiles_m * -(-n // 64) < sms:
+        return 3
+    default = 0 if tiles_m * -(-n // 128) >= 2 * sms else 2
+    if capability == (12, 0) and sms == 36 and not full_rate:  # noqa: PLR2004 - RTX 5060 Ti
+        return _consumer_tile(tiles_m, n, k, sms, default)
+    return default

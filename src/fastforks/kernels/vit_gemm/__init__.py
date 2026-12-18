@@ -95,6 +95,7 @@ class VitGemm:
         self.lib, self.tag = shared_library(Path(__file__).with_name("manifest.toml"), device)
         props = torch.cuda.get_device_properties(device)
         self.sms = props.multi_processor_count
+        self.capability = (props.major, props.minor)
         self.integrated = bool(props.is_integrated)
         self.full_rate = not half_rate_fp32_acc(device)
         self.lib.vit_gemm.argtypes = [_I, _I, _I, _I, _P, _I, _P, ctypes.POINTER(EpiArgs), _P]
@@ -105,7 +106,9 @@ class VitGemm:
         On full-rate cards 128x256 for deep (K >= 1024) GEMMs of >= 4 waves of such tiles, else 128x128 for >= 2
         waves, else narrower.
         """
-        return gemm_tile(m, n, k, self.sms, integrated=self.integrated, full_rate=self.full_rate)
+        return gemm_tile(
+            m, n, k, self.sms, capability=self.capability, integrated=self.integrated, full_rate=self.full_rate
+        )
 
     def gemm(  # noqa: PLR0913 - the epilogue terms
         self,
