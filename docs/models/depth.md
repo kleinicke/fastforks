@@ -46,7 +46,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`moge-2-vitb-normal`](#moge) | no | 0.0404 | 35.8 | 992 |
 | [`moge-2-vitl-normal`](#moge) | no | 0.0357 | 70.8, 2.4x | 1456, 0.6x |
 | [`moge-2-vits-normal`](#moge) | no | 0.0484 | 26.9 | 860 |
-| [`moge-3-vitl`](#moge) | no | 0.0356 | 139 | 1548 |
+| [`moge-3-vitl`](#moge) | no | 0.0356 | 138 | 1374 |
 | [`omni-dc`](#omni_dc) | no | – | 246, 3.6x | 4052, 0.6x |
 | [`pointdit-b-512`](#pointdit) | yes | 0.0453 | 18.4 | 520 |
 | [`pointdit-l-512`](#pointdit) | yes | 0.0410 | 56.3 | 1608 |
@@ -978,7 +978,7 @@ Commercial use: **no** (weights: CC-BY-NC-SA-4.0).
 | `moge-2-vits-normal` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 162<br>82.6<br>56.3<br>26.9<br>43.9<br>24.5 | 1491 / 1628<br>1193 / 1268<br>536 / 814<br>713 / 860<br>836 / 992<br>768 / 852 |
 | `moge-2-vitb-normal` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 237<br>102<br>74.4<br>35.8<br>60.9<br>35.5 | 1773 / 1876<br>1469 / 1596<br>694 / 990<br>870 / 992<br>972 / 1172<br>1044 / 1092 |
 | `moge-2-vitl-normal` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 501<br>171<br>136<br>70.8<br>124<br>75.6 | 2646 / 2818<br>2339 / 2438<br>1138 / 1492<br>1316 / 1456<br>1411 / 1634<br>1882 / 1936 |
-| `moge-3-vitl` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 843<br>486<br>326<br>139<br>311<br>public API unavailable | 2812 / 2990<br>2505 / 2630<br>1364 / 1738<br>1425 / 1548<br>1500 / 1724<br>– |
+| `moge-3-vitl` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 843<br>486<br>326<br>138<br>311<br>public API unavailable | 2812 / 2990<br>2505 / 2630<br>1364 / 1738<br>1183 / 1374<br>1500 / 1724<br>– |
 
 <details><summary>Details</summary>
 

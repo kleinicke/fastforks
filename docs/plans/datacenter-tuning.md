@@ -648,3 +648,24 @@ To repeat the measurements on both revisions, run
 python tools/speed_check.py run --only omni-dc --sides lib --modes kernels --no-profile --check --out kernels.jsonl
 python tools/eval_prompt_depth.py --ref omni-dc --tiers kernels --out depth.jsonl
 ```
+
+## MoGe 3 sparse refinement
+
+Kernels mode on an RTX 5060 Ti, measured before (`fa292765f`) and after (`c9b3c74d0`) changing
+the lifetime of the sparse pooling buffers and gathering upsampled features into a fresh buffer for the skip sum.
+
+| Input | Latency before / after (ms) | Peak allocated before / after (MiB) | Peak reserved before / after (MiB) |
+| --- | --- | --- | --- |
+| 518 × 770 | 142.44 / 139.78 | 1,302 / 1,172 | 1,404 / 1,348 |
+| 994 × 1482 | 140.30 / 137.80 | 1,313 / 1,183 | 1,430 / 1,374 |
+
+These are synthetic inputs. Real scenes with more occupied voxels require more work. For example, before
+the change ten Middlebury images resized to 994 × 1482 took 169 to 202 ms. With normals enabled, depth,
+points, mask, intrinsics and normals matched their respective baselines exactly in portable and kernels mode
+on those ten images, a synthetic input, 654 NYUv2 test images and 100 iBims-1 images.
+
+To repeat the speed measurement on both revisions, run
+
+```sh
+python tools/speed_check.py run --only moge-3-vitl --sides lib --modes kernels --no-profile --check --out kernels.jsonl
+```

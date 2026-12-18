@@ -152,7 +152,7 @@ AbsRel here measures relative depth after aligning scale and shift per image. Th
 | [`lotus-normal-g-v1-1`](models/depth.md#lotus-normals) | yes | – | 344.1 (994x1482) | 268.7 | 114.5 | 3.0x vs original (994x1482) | 2446 |
 | [`marigold-normals-lcm-v0-1`](models/depth.md#marigold-normals-lcm) | yes | – | 279.5 (994x1482) | 272.6 | 118.2 | 2.4x vs original (994x1482) | 2345 |
 | [`stablenormal-turbo`](models/depth.md#stablenormal-turbo) | yes | – | 299.2 (994x1482) | 290.2 | 128.1 | 2.3x vs original (994x1482) | 3028 |
-| [`moge-3-vitl`](models/depth.md#moge) | no | 0.0356 | 485.6 (994x1482) | 326.4 | 138.9 | 2.3x vs portable | 1425 |
+| [`moge-3-vitl`](models/depth.md#moge) | no | 0.0356 | 485.6 (994x1482) | 326.4 | 137.8 | 2.4x vs portable | 1183 |
 | [`lingbot-depth`](models/depth.md#lingbot-depth) | yes | – | 297.1 (994x1482) | 280.3 | 160.1 | 1.9x vs original (994x1482) | 1243 |
 | [`lingbot-depth-dc`](models/depth.md#lingbot-depth) | yes | – | 297.2 (994x1482) | 280.7 | 160.2 | 1.9x vs original (994x1482) | 1243 |
 | [`marigold-depth-v1-1`](models/depth.md#marigold) | yes | 0.0561 | 439.2 (994x1482) | 410.1 | 187.5 | 2.2x vs portable | 2448 |
