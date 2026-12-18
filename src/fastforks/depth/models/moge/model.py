@@ -126,25 +126,29 @@ def _solve_shift(uv: torch.Tensor, xyz: torch.Tensor, w: torch.Tensor, focal: to
 
 
 def focal_shift(
-    points: torch.Tensor, mask: torch.Tensor, focal: torch.Tensor | None = None
+    xy: torch.Tensor, z: torch.Tensor, mask: torch.Tensor, focal: torch.Tensor | None = None
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    """Upstream `recover_focal_shift` of affine points `[B, H, W, 3]` (float32) and mask `[B, H, W]` (bool).
+    """Recover the focal length and shift from the same nearest samples as the full affine point map.
 
-    Returns (focal relative to the half diagonal, z shift), `[B]` float32 on the points' device.
+    Only the fit needs affine x and y. Gather the ratios and depth first, then form 64 x 64 points
+    per image. Keep the full resolution depth for the final calibrated point map.
     """
-    b, h, w, _ = points.shape
-    near = lambda t: F.interpolate(t, _FIT, mode="nearest")  # noqa: E731
-    pl = near(points.permute(0, 3, 1, 2)).permute(0, 2, 3, 1).reshape(b, -1, 3)
-    u, v = _plane_axes(w, h, w / h, points.device)  # the uv grid at the nearest samples only, not at every pixel
-    u, v = u[_nearest_index(w, _FIT[1], points.device)], v[_nearest_index(h, _FIT[0], points.device)]
-    ul = torch.stack(torch.meshgrid(u, v, indexing="xy"), -1).reshape(1, -1, 2)
-    ml = near(mask[:, None].float())[:, 0].reshape(b, -1) > 0
-    # one copy to the CPU for all three (each .cpu() is a host sync); cast there: MPS has no float64
-    host = torch.cat((pl.flatten(), ul.flatten(), ml.float().flatten())).cpu().double()
-    pl, ul, wl = (
-        t.view_as(r) for t, r in zip(host.split((pl.numel(), ul.numel(), ml.numel())), (pl, ul, ml), strict=True)
-    )
-    fd = focal.cpu().double() if focal is not None else None
+    b, h, w, _ = z.shape
+    x = _nearest_index(w, _FIT[1], z.device)
+    y = _nearest_index(h, _FIT[0], z.device)
+    zs = z[:, y[:, None], x]
+    pl = torch.cat((xy[:, y[:, None], x] * zs, zs), -1).reshape(b, -1, 3)
+    ml = mask[:, y[:, None], x].reshape(b, -1)
+    u, v = _plane_axes(w, h, w / h, z.device)
+    ul = torch.stack(torch.meshgrid(u[x], v[y], indexing="xy"), -1).reshape(1, -1, 2)
+    # Share the host transfer with a supplied focal length. Cast on the host for MPS.
+    parts = [pl.flatten(), ul.flatten(), ml.float().flatten()]
+    if focal is not None:
+        parts.append(focal.flatten())
+    host = torch.cat(parts).cpu().double()
+    xyz, uv, weights, *given = host.split([part.numel() for part in parts])
+    pl, ul, wl = xyz.view_as(pl), uv.view_as(ul), weights.view_as(ml)
+    fd = given[0] if given else None
     if torch.compiler.is_compiling():
         shift = _solve_shift(ul, pl, wl, fd)
     else:
@@ -164,7 +168,7 @@ def focal_shift(
         f = torch.where(few, 1, f)
     else:
         f = fd.float()
-    f, shift = to_device(torch.stack((f, shift)), points.device)  # one asynchronous upload
+    f, shift = to_device(torch.stack((f, shift)), z.device)  # one asynchronous upload
     return f, shift
 
 
@@ -188,12 +192,11 @@ def finish(  # noqa: PLR0913, PLR0917 - the network outputs
     maps = torch.cat([coords, mask] + ([normal] if normal is not None else []), 1)
     maps = F.interpolate(maps, (h, w), mode="bilinear", align_corners=False).permute(0, 2, 3, 1)
     z = maps[..., 2:3].exp()
-    points = torch.cat([maps[..., :2] * z, z], -1)
     valid = maps[..., 3] > 0  # sigmoid > 0.5
     focal = None if k is None else a / (1 + a * a) ** 0.5 * 2 * k[:, 0, 0] / w  # from fx (upstream fov_x)
-    focal, shift = focal_shift(points, valid, focal)
+    focal, shift = focal_shift(maps[..., :2], z, valid, focal)
     fx, fy = focal / 2 * (1 + a * a) ** 0.5 / a * w, focal / 2 * (1 + a * a) ** 0.5 * h  # pixels
-    depth = points[..., 2] + shift[:, None, None]
+    depth = z[..., 0] + shift[:, None, None]
     valid &= depth > 0
     depth = depth * scale[:, None, None]
     u = (torch.arange(w, device=depth.device) + 0.5 - w / 2)[None, None, :] / fx[:, None, None]
