@@ -1244,3 +1244,24 @@ def test_image_replay_uses_only_measured_shapes_and_resources(
             assert runtime[-1] == weights
             assert sorted(k.split("@")[0] for k in runtime[-2]) == kernels
         assert (*head, layout, (size[0], size[1] + 1)) not in measured.APPROVED
+
+
+def test_tiled_restoration_profiles_track_scene_patch_and_resources() -> None:
+    from fastforks._core import _measured_graphs as measured  # noqa: PLC0415
+    from fastforks._core import registry  # noqa: PLC0415
+
+    cards = {v.ref: (card, v) for card, v in registry.cards("restoration").values()}
+    for ref, ((kernels, hashes), _) in measured._TILED_RESTORATION.items():
+        card, variant = cards[ref]
+        assert hashes == tuple(w.sha256 for w in variant.weights)
+        assert sorted(k.split("@")[0] for k in kernels) == sorted(card.cuda_kernel_libs((12, 0), platform="linux"))
+        request = (("f32-bchw-contiguous", (1, 3, 720, 1280)), ("tile", (128,)))
+        key = (ref, "kernels", "float16", "restoration-tiles", request)
+        assert measured.APPROVED[key] == tuple((*host, kernels, hashes) for host in measured._IMAGE_HOSTS)
+
+        head = (ref, "kernels", "float16", "restoration-tiles")
+        shape = ("f32-bchw-contiguous", (1, 3, 480, 640))
+        assert (*head, (shape, ("tile", (128,)))) in measured.APPROVED
+        assert (*head, (shape, ("tile", (129,)))) not in measured.APPROVED
+        assert (*head, (("u8-chw-rgb-interleaved", (3, 480, 640)), ("tile", (128,)))) in measured.APPROVED
+        assert (*head, (("u8-chw-rgb-planar", (3, 480, 640)), ("tile", (128,)))) not in measured.APPROVED

@@ -3516,6 +3516,23 @@ _DETECTOR_OMP_2_EXCLUDED = {
 # Both trial orders, repeated across all three desktop host settings.
 # Measurement SHA-256 ed8117def597f9403c9d7a4608cd2025ecf9a470dbe49d268da011cfe7b8a9a8.
 _RESTORMER_KERNELS = ("cudnn_hacc@cudnn92400", "fastbb@7d058322634d:sm_120")
+_NAFNET_SIDD: _Resources = (_NAFNET_GOPRO[0], ("cd685efaae01f7c4e9951f2deab05780079c8eb1e49ed664b72f6db04dabb445",))
+_REALPLKSR_NOMOSWEBPHOTO_X4: _Resources = (
+    ("cudnn_hacc@cudnn92400",),
+    ("9be0228f98156a100d6636d99b373ed2785b999723f9adc4cca504329ab157f2",),
+)
+_RESTORMER_DEBLUR: _Resources = (
+    _RESTORMER_KERNELS,
+    ("194e38fb5b607c9dc5a5b3e08e65b2e79ee2bf0ef5048e0612f6b2ff2f79da31",),
+)
+_RESTORMER_DERAIN: _Resources = (
+    _RESTORMER_KERNELS,
+    ("225ed9acf80b3527d7080e5182918f642a23a78ef8593ad700b7e924bd660681",),
+)
+_RESTORMER_SIDD: _Resources = (
+    _RESTORMER_KERNELS,
+    ("4cae18bed8a291b9a5deeeab48756bbe6f61fcf7f31a4cca0969b24608601387",),
+)
 _PATCH_INPUTS = ("f32-bchw-contiguous", "u8-chw-rgb-interleaved")
 _DETR_INPUTS = (*_DETECTOR_LAYOUTS, *_HOST_RGB)
 
@@ -3593,7 +3610,7 @@ _register_image_trials(
 _register_image_trials(
     "nafnet-sidd@1",
     "kernels",
-    (_NAFNET_GOPRO[0], ("cd685efaae01f7c4e9951f2deab05780079c8eb1e49ed664b72f6db04dabb445",)),
+    _NAFNET_SIDD,
     _PATCH_INPUTS,
     (
         (64, 64),
@@ -3611,38 +3628,67 @@ _register_image_trials(
 _register_image_trials(
     "realplksr-nomoswebphoto-x4@1",
     "kernels",
-    (("cudnn_hacc@cudnn92400",), ("9be0228f98156a100d6636d99b373ed2785b999723f9adc4cca504329ab157f2",)),
+    _REALPLKSR_NOMOSWEBPHOTO_X4,
     ("u8-chw-rgb-interleaved",),
     ((64, 64), (128, 128), (192, 192)),
 )
 _register_image_trials(
     "realplksr-nomoswebphoto-x4@1",
     "kernels",
-    (("cudnn_hacc@cudnn92400",), ("9be0228f98156a100d6636d99b373ed2785b999723f9adc4cca504329ab157f2",)),
+    _REALPLKSR_NOMOSWEBPHOTO_X4,
     _PATCH_INPUTS,
     ((96, 96), (144, 192), (160, 160)),
 )
 _register_image_trials(
     "restormer-deblur@1",
     "kernels",
-    (_RESTORMER_KERNELS, ("194e38fb5b607c9dc5a5b3e08e65b2e79ee2bf0ef5048e0612f6b2ff2f79da31",)),
+    _RESTORMER_DEBLUR,
     _PATCH_INPUTS,
     ((64, 64), (96, 96), (128, 128), (144, 192), (160, 160), (192, 192), (192, 256)),
 )
 _register_image_trials(
     "restormer-derain@1",
     "kernels",
-    (_RESTORMER_KERNELS, ("225ed9acf80b3527d7080e5182918f642a23a78ef8593ad700b7e924bd660681",)),
+    _RESTORMER_DERAIN,
     _PATCH_INPUTS,
     ((64, 64), (96, 96), (128, 128), (144, 192), (160, 160), (192, 192), (192, 256)),
 )
 _register_image_trials(
     "restormer-sidd@1",
     "kernels",
-    (_RESTORMER_KERNELS, ("4cae18bed8a291b9a5deeeab48756bbe6f61fcf7f31a4cca0969b24608601387",)),
+    _RESTORMER_SIDD,
     _PATCH_INPUTS,
     ((64, 64), (96, 96), (128, 128), (144, 192), (160, 160), (192, 192), (192, 256)),
 )
+
+
+# Whole images with 32-pixel overlap. Capture and blending count towards the 15-call budget.
+# Paired measurements SHA-256 b087bb9c76fea6a581be63ea084120a5b5cbc3a363445b9f9f31df66e915bdfe.
+_TILED_RESTORATION = {
+    "nafnet-gopro@1": (_NAFNET_GOPRO, (128, 192, 256)),
+    "nafnet-sidd@1": (_NAFNET_SIDD, (128, 192, 256)),
+    "restormer-sidd@1": (_RESTORMER_SIDD, (128, 192)),
+    "restormer-derain@1": (_RESTORMER_DERAIN, (128, 192)),
+    "restormer-deblur@1": (_RESTORMER_DEBLUR, (128, 192)),
+    "realplksr-nomoswebphoto-x4@1": (_REALPLKSR_NOMOSWEBPHOTO_X4, (128, 192)),
+}
+
+
+def _register_tiled_restoration(ref: str, resources: _Resources, tiles: tuple[int, ...]) -> None:
+    sizes = (
+        ((480, 640), (720, 1280)) if ref == "realplksr-nomoswebphoto-x4@1" else ((480, 640), (720, 1280), (1080, 1920))
+    )
+    profiles = _profiles(resources, *_IMAGE_HOSTS)
+    for h, w in sizes:
+        for tile in tiles:
+            for layout in _PATCH_INPUTS:
+                shape = (1, 3, h, w) if layout == "f32-bchw-contiguous" else (3, h, w)
+                request = ((layout, shape), ("tile", (tile,)))
+                APPROVED[ref, "kernels", "float16", "restoration-tiles", request] = profiles
+
+
+for _ref, (_resources, _tiles) in _TILED_RESTORATION.items():
+    _register_tiled_restoration(_ref, _resources, _tiles)
 
 
 def _register_detector(ref: str, mode: str, resources: _Resources, sizes: tuple[tuple[int, int], ...]) -> None:

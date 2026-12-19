@@ -337,6 +337,39 @@ Source: `src/fastforks/promptable_segmentation/models/mobile_sam/` (`model.py`, 
 - **Where tuned numbers are stored.** Per-family notes live in card comments (`card.toml`) and in agent reports; this
   file is the collection point.
 
+## Full images with tiled restoration
+
+On Linux with an RTX 5060 Ti 16 GB, native allocation and PyTorch 2.14.1+cu130,
+240 kernels-mode FP16 configurations qualified. We timed complete calls to
+`model(frame, tile=side)`, including edge tiles, 32-pixel overlap, blending
+and capture. Both arms use the same tile geometry. These comparisons do
+not establish which tile size gives the best quality or whether tiling is
+faster than a single untiled pass.
+
+The paired trials ran 15 calls on three changing photos in both execution
+orders, releasing graphs between arms. We retested automatic dispatch with
+three different photos and checked retained results and a second stream.
+The exact input signatures cover contiguous float32 BCHW and interleaved
+uint8 CHW on CUDA with one or eight Torch threads and OMP unset, or two
+threads with OMP set to two. Median time per image over 15 calls fell 58.1%.
+The median increase was 0.38 MiB in peak allocated memory and 36.5 MiB in
+peak reserved memory. A fresh stream can also allocate a 32 MiB matrix
+multiplication workspace with either execution mode. We repeated the affected
+Restormer tests with the same warmed streams on both sides.
+
+Examples below use the mean time per image across both 15-call trials in
+milliseconds, with eight Torch threads and float32 BCHW input.
+
+| Model | Input | Tile | Eager | Replay | Extra peak allocated |
+| --- | --- | ---: | ---: | ---: | ---: |
+| NAFNet GoPro | 1080 × 1920 | 128 | 2958 | 659 | 0.18 MiB |
+| NAFNet SIDD | 1080 × 1920 | 128 | 2795 | 728 | 0.18 MiB |
+| NAFNet SIDD | 1080 × 1920 | 256 | 586 | 287 | 0.33 MiB |
+| Restormer SIDD | 1080 × 1920 | 128 | 5464 | 1746 | 31.81 MiB |
+| Restormer Derain | 1080 × 1920 | 192 | 2114 | 1158 | 31.98 MiB |
+| Restormer Deblur | 1080 × 1920 | 192 | 2135 | 1159 | 31.98 MiB |
+| RealPLKSR NomosWebPhoto ×4 | 720 × 1280 | 128 | 1757 | 811 | 0.09 MiB |
+
 ## Restoration patches, segmentation, matting and detection
 
 On the RTX 5060 Ti 16 GB with Linux and PyTorch 2.14.1+cu130, 474 more
