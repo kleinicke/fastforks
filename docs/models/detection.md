@@ -167,7 +167,7 @@ Commercial use: yes.
 - Variants: `deepforest-tree`, `deepforest-bird`
 - Outputs: boxes, scores, labels; label_set: `tree-1`
 - Input size: any H x W >= 32, padded to a multiple of 32
-- Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `deepforest-tree` not measured yet; `deepforest-bird` not measured yet
+- Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `deepforest-tree` 3000x4000 (0.5 GiB peak allocated, 0.6 reserved); `deepforest-bird` 3000x4000 (0.5 GiB peak allocated, 0.6 reserved)
 - `deepforest-tree` 800x1344, first call: portable + torch.compile 16 s (cold Inductor cache), TensorRT fp16 23 s (ONNX + engine).
 - `deepforest-bird` 800x1344, first call: portable + torch.compile 15 s (cold Inductor cache), TensorRT fp16 24 s (ONNX + engine).
 - `deepforest-tree` original (fp32) 800x1344: torchvision RetinaNet with the DeepForest weights and configuration, CUDA RGB to detections
@@ -1066,7 +1066,7 @@ Commercial use: yes.
 - Variants: `tatr-detection`, `tatr-structure`, `tatr-structure-v1.1`
 - Outputs: boxes, scores, labels; label_set: `table-structure-6`
 - Input size: any H x W >= 32, padded to a multiple of 32
-- Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `tatr-detection` not measured yet; `tatr-structure` not measured yet; `tatr-structure-v1.1` not measured yet
+- Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `tatr-detection` 3000x4000 (0.5 GiB peak allocated, 0.5 reserved); `tatr-structure` 3000x4000 (0.5 GiB peak allocated, 0.5 reserved); `tatr-structure-v1.1` 3000x4000 (0.5 GiB peak allocated, 0.6 reserved)
 - `tatr-detection` 800x1344, first call: portable + torch.compile 15 s (cold Inductor cache), TensorRT fp16 27 s (ONNX + engine).
 - `tatr-structure` 800x1344, first call: portable + torch.compile 15 s (cold Inductor cache), TensorRT fp16 27 s (ONNX + engine).
 - `tatr-structure-v1.1` 800x1344, first call: portable + torch.compile 15 s (cold Inductor cache), TensorRT fp16 27 s (ONNX + engine).

@@ -101,7 +101,7 @@ Commercial use: yes.
 - Variants: `bioclip`, `bioclip-2`
 - Outputs: last_hidden_state, pooler_output, hidden_states
 - Input size: any H x W >= 1, resized or padded inside the model
-- Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `bioclip` not measured yet; `bioclip-2` not measured yet
+- Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `bioclip` 3000x4000 (1.7 GiB peak allocated, 1.9 reserved); `bioclip-2` 3000x4000 (2.9 GiB peak allocated, 3.3 reserved)
 - `bioclip` 224x224, first call: portable + torch.compile 7 s (cold Inductor cache), TensorRT fp16 24 s (ONNX + engine).
 - `bioclip-2` 224x224, first call: portable + torch.compile 9 s (cold Inductor cache), TensorRT fp16 32 s (ONNX + engine).
 - `bioclip` original (fp32) 224x224, original 224x224: timm CLIP ViT pooled features before projection

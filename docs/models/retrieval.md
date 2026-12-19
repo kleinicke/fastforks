@@ -61,7 +61,7 @@ Commercial use: yes.
 - Variants: `clip-b32-openai-text`, `clip-b16-openai-text`, `clip-l14-openai-text`, `siglip2-b16-256-text`, `siglip2-l16-256-text`, `bioclip-text`, `bioclip-2-text`
 - Outputs: descriptor
 - Input size: any H x W >= 32, padded to a multiple of 32
-- Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `clip-b32-openai-text` 3000x4000 (0.7 GiB peak allocated, 0.7 reserved); `clip-b16-openai-text` 3000x4000 (0.7 GiB peak allocated, 0.7 reserved); `clip-l14-openai-text` 3000x4000 (1.2 GiB peak allocated, 1.3 reserved); `siglip2-b16-256-text` 3000x4000 (1.1 GiB peak allocated, 1.2 reserved); `siglip2-l16-256-text` 3000x4000 (2.1 GiB peak allocated, 2.1 reserved); `bioclip-text` not measured yet; `bioclip-2-text` not measured yet
+- Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `clip-b32-openai-text` 3000x4000 (0.7 GiB peak allocated, 0.7 reserved); `clip-b16-openai-text` 3000x4000 (0.7 GiB peak allocated, 0.7 reserved); `clip-l14-openai-text` 3000x4000 (1.2 GiB peak allocated, 1.3 reserved); `siglip2-b16-256-text` 3000x4000 (1.1 GiB peak allocated, 1.2 reserved); `siglip2-l16-256-text` 3000x4000 (2.1 GiB peak allocated, 2.1 reserved); `bioclip-text` 3000x4000 (0.7 GiB peak allocated, 0.7 reserved); `bioclip-2-text` 3000x4000 (1.2 GiB peak allocated, 1.3 reserved)
 - `clip-b32-openai-text` 480x640, first call: portable + torch.compile 9 s (cold Inductor cache), TensorRT fp16 19 s (ONNX + engine).
 - `clip-b16-openai-text` 480x640, first call: portable + torch.compile 9 s (cold Inductor cache), TensorRT fp16 20 s (ONNX + engine).
 - `clip-l14-openai-text` 480x640, first call: portable + torch.compile 13 s (cold Inductor cache), TensorRT fp16 33 s (ONNX + engine).

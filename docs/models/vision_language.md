@@ -38,7 +38,7 @@ Commercial use: yes.
 - Variants: `florence-2-base`
 - Outputs: token_ids, text, parsed
 - Input size: any H x W >= 32, padded to a multiple of 32
-- Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `florence-2-base` not measured yet
+- Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `florence-2-base` 3000x4000 (0.9 GiB peak allocated, 0.9 reserved)
 - `florence-2-base` original (fp32) 480x640: Transformers 5.19.0, three-beam caption, preprocessing through decoding
 - `florence-2-base` original 480x640: Transformers 5.19.0, default caption with three beams, including preprocessing and decoding
 - `florence-2-base` load / first call: original 0.868 s / 1.589 s, portable 2.93 s / 1.073 s, kernels 2.93 s / 1.116 s
