@@ -132,11 +132,11 @@ class Portable(TunableTopDown):
 
     def __init__(self, ctx: Context) -> None:
         """Build the network with the checkpoint (HF keys converted, BatchNorm folded) on the device."""
-        super().__init__(ctx)
         a: Params = ctx.params
         if a.stream and ctx.device.type != "cuda":
             msg = "ViTPose stream=True requires CUDA for weight transfers"
             raise OptionsError(msg)
+        super().__init__(ctx)
         assign = (
             ctx.device.type == "cuda"
             and not a.stream

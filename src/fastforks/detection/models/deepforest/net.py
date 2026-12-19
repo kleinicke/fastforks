@@ -14,6 +14,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
+from fastforks._core.checkpoint import mismatch_details
 from fastforks._core.errors import CheckpointMismatchError
 from fastforks.shared.bn_fold import fold_conv_bn
 
@@ -170,7 +171,7 @@ def convert(sd: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
     """DeepForest checkpoint (`model.` prefix, torchvision names) -> this network's: BatchNorm folded into the convs.
 
     Raises:
-        CheckpointMismatchError: a BatchNorm without its conv, or a key outside the architecture's patterns.
+        CheckpointMismatchError: a BatchNorm without its conv or with a conv of another channel count.
     """
     sd = {k.removeprefix("model."): v for k, v in sd.items()}
     out: dict[str, torch.Tensor] = {}
@@ -182,11 +183,16 @@ def convert(sd: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
     for bn in norms:
         head, _, tail = bn.rpartition(".")
         conv = f"{head}.{tail.replace('bn', 'conv')}" if tail.startswith("bn") else f"{head}.{int(tail) - 1}"
-        if f"{conv}.weight" not in sd:
-            what, details = "deepforest checkpoint", f"BatchNorm {bn} has no conv {conv}"
-            raise CheckpointMismatchError(what, details)
-        w = sd[f"{conv}.weight"]
         g, b, m, v = (sd[f"{bn}.{n}"] for n in ("weight", "bias", "running_mean", "running_var"))
+        w = sd.get(f"{conv}.weight")
+        if w is None or w.shape[0] != m.shape[0]:
+            what = "deepforest checkpoint"
+            details = (
+                f"the checkpoint has no {conv}.weight (BatchNorm {bn})"
+                if w is None
+                else mismatch_details((), (), [(f"{conv}.weight", str(list(w.shape)), f"[{m.shape[0]}, ...]")])
+            )
+            raise CheckpointMismatchError(what, details)
         out[f"{conv}.weight"], out[f"{conv}.bias"] = fold_conv_bn(
             w, None, g, b, m, v, BN_EPS, dtype=torch.float64, dtype_out=w.dtype
         )

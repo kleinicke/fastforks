@@ -475,6 +475,7 @@ def test_ppocrv5_bn_scale_shift_is_old_code() -> None:
 @pytest.mark.parametrize("bias", [False, True])
 def test_litemla_fold_is_old_code(*, bias: bool) -> None:
     """`FastLiteMLA` proj fold (_optimize/blocks.py, 2026-12-09 on the core): float32 `g / sqrt`, centered, to fp16."""
+    pytest.importorskip("timm")  # not in CI's dev + cpu groups
     from timm.models.efficientvit_mit import LiteMLA  # noqa: PLC0415
 
     from fastforks._optimize.blocks import FastLiteMLA  # noqa: PLC0415
@@ -521,6 +522,7 @@ def test_timm_conv_norm_fuse_is_the_core() -> None:
     import copy  # noqa: PLC0415
     import functools  # noqa: PLC0415
 
+    pytest.importorskip("timm")  # not in CI's dev + cpu groups
     from timm.models.repvit import ConvNorm, RepVggDw  # noqa: PLC0415
 
     from fastforks._optimize.fold import reparam  # noqa: PLC0415

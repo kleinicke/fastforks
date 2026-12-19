@@ -129,6 +129,10 @@ def test_dilate_equals_max_pool() -> None:
         np.testing.assert_array_equal(ops.dilate(m, r), want)
 
 
+@pytest.mark.skipif(
+    tuple(map(int, torch.__version__.split(".")[:2])) < (2, 10),
+    reason="torch < 2.10 rounds its bilinear source index another way: some weights differ by an ulp",
+)
 @pytest.mark.parametrize("align_corners", [False, True])
 def test_linear_matrix_holds_torchs_bilinear_weights(*, align_corners: bool) -> None:
     """Every entry is torch's bilinear weight bit for bit (the copies it replaced were off by an ulp)."""

@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 import torch
 from torch.nn import functional as F
 
+from fastforks._core.checkpoint import mismatch_details
 from fastforks._core.errors import CheckpointMismatchError, InputError
 from fastforks._core.runner import Forward, host
 from fastforks.kernels import torch_ln
@@ -62,12 +63,17 @@ def _load(ctx: Context) -> tuple[Any, Any]:
             local_files_only=True,
             trust_remote_code=False,
             output_loading_info=True,
+            ignore_mismatched_sizes=True,  # reported in `mismatched_keys` and refused below, not a bare RuntimeError
             dtype=ctx.torch_dtype,
         )
         net, report = loaded
-        for key in ("missing_keys", "unexpected_keys", "mismatched_keys", "error_msgs"):
-            if report.get(key):
-                raise CheckpointMismatchError(ctx.variant.ref, f"{key}: {report[key]}")
+        what = f"{ctx.variant.ref} checkpoint"
+        missing, unexpected = sorted(report.get("missing_keys") or ()), sorted(report.get("unexpected_keys") or ())
+        shapes = [(k, str(list(c)), str(list(n))) for k, c, n in sorted(report.get("mismatched_keys") or ())]
+        if missing or unexpected or shapes:
+            raise CheckpointMismatchError(what, mismatch_details(missing, unexpected, shapes))
+        if report.get("error_msgs"):
+            raise CheckpointMismatchError(what, "; ".join(map(str, report["error_msgs"])))
         return proc, net.eval().to(ctx.device)
 
 

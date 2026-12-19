@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import numpy as np
+import PIL
 import pytest
 import torch
 from PIL import Image
@@ -46,7 +47,11 @@ def test_pil_resize_is_bit_exact(size: tuple[int, int], out: tuple[int, int], de
     _cuda(device)
     rgb = np.random.default_rng(sum(size + out)).integers(0, 256, (*size, 3), dtype=np.uint8)
     filt = Image.Resampling.BICUBIC if cubic else Image.Resampling.BILINEAR
-    want = np.asarray(Image.fromarray(rgb).resize(out[::-1], filt))
+    ref = Image.fromarray(rgb)
+    (h, w), (nh, nw) = size, out
+    if int(PIL.__version__.split(".")[0]) < 13 and h - nh > max(0, 2 * (w - nw)) and w != nw:
+        ref = ref.resize((w, nh), filt)  # Pillow 13's pass order (vertical first) on older Pillow
+    want = np.asarray(ref.resize(out[::-1], filt))
     got = (pil_bicubic if cubic else pil_bilinear)(torch.from_numpy(rgb).permute(2, 0, 1)[None].float().to(device), out)
     byte = torch.from_numpy(rgb).permute(2, 0, 1).to(device)
     pair = torch.stack((byte, byte.flip(0)))
