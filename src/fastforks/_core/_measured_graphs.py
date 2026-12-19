@@ -5815,6 +5815,19 @@ _ORIN_NANO: dict[MeasuredKey, tuple[_Profile, ...]] = {
         ),
         _TORCH_211_ORIN,
     ),
+    # rtdetrv4-l-coco 800x1344 (12-19, random wts): 60.664 -> 33.484 ms (1.81x, identical), reserved 154 -> 162 MiB.
+    ("rtdetrv4-l-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn90300",
+                "detr_ops@5548b3f667e8:sm_87",
+                "dw_conv@385f62689c48:sm_87",
+                "fvm_conv@ceb960b5dd29:sm_87",
+            ),
+            ("935c691dbd4f282a6a4ba59a57d77f13ad6963411dbb1b29615a72af2452f6e1",),
+        ),
+        _TORCH_211_ORIN,
+    ),
     # clip-b16-openai 224x224 (12-13): 15.879 -> 8.066 ms (1.97x), peak reserved 208 -> 234 MiB.
     ("clip-b16-openai@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (
