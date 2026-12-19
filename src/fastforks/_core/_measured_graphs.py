@@ -5654,6 +5654,74 @@ _ORIN_NANO: dict[MeasuredKey, tuple[_Profile, ...]] = {
         ),
         _TORCH_211_ORIN,
     ),
+    # efficientformerv2_l.snap_dist_in1k 224x224 (12-19, random wts): 49.995 -> 7.305 ms (6.84x), 170 -> 224 MiB.
+    ("efficientformerv2_l.snap_dist_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn90300",
+                "fvm_conv@ceb960b5dd29:sm_87",
+                "fvm_extra@f4ed85605d3f:sm_87",
+                "fvm_mb@055dee27c530:sm_87",
+                "fvm_r3@f82678bf82e5:sm_87",
+            ),
+            ("a92de90055b116562f85322e596494829e54d86c56471652e3c07ed39957c92a",),
+        ),
+        _TORCH_211_ORIN,
+    ),
+    # focalnet_small_srf.ms_in1k 224x224 (12-19, random wts): 46.908 -> 11.870 ms (3.95x, identical), 180 -> 286 MiB.
+    ("focalnet_small_srf.ms_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn90300",
+                "fvm_conv@ceb960b5dd29:sm_87",
+                "fvm_extra@f4ed85605d3f:sm_87",
+                "fvm_mb@055dee27c530:sm_87",
+                "fvm_r3@f82678bf82e5:sm_87",
+            ),
+            ("2590faabe2cd764757c514e1624ec0db271e2faec3f07f5210a07e696032ad6b",),
+        ),
+        _TORCH_211_ORIN,
+    ),
+    # focalnet_base_srf.ms_in1k 224x224 (12-19, random wts): 48.370 -> 15.212 ms (3.18x, identical), 234 -> 324 MiB.
+    ("focalnet_base_srf.ms_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn90300",
+                "fvm_conv@ceb960b5dd29:sm_87",
+                "fvm_extra@f4ed85605d3f:sm_87",
+                "fvm_mb@055dee27c530:sm_87",
+                "fvm_r3@f82678bf82e5:sm_87",
+            ),
+            ("05a7ff7cda7eeb0e9d37f4949fea9dbda64f754ed55bb7465b929c49b32fb155",),
+        ),
+        _TORCH_211_ORIN,
+    ),
+    # rtdetrv4-m-coco 800x1344 (12-19, random wts): 51.437 -> 25.322 ms (2.03x, identical), reserved 124 -> 170 MiB.
+    ("rtdetrv4-m-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn90300",
+                "detr_ops@5548b3f667e8:sm_87",
+                "dw_conv@385f62689c48:sm_87",
+                "fvm_conv@ceb960b5dd29:sm_87",
+            ),
+            ("8f1bd54437e9a227dc41ff3f65986f15097a4aab27e6a4e944c845e441f27501",),
+        ),
+        _TORCH_211_ORIN,
+    ),
+    # rf-detr-l-coco 800x1344 (12-19, random wts): 51.749 -> 29.433 ms (1.76x, identical), reserved 156 -> 180 MiB.
+    ("rf-detr-l-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
+        (
+            (
+                "fastbb@5b37161647d8:sm_87",
+                "fvm_conv@ceb960b5dd29:sm_87",
+                "rfdetr_input@90cb9c5e35c6:sm_87",
+                "torch_ln@3b6bb6d1c902:sm_87",
+            ),
+            ("0f4e20e19a99c0f8a62b5685f57f6c8b5c371c59081feda6752a0561a79ccf38",),
+        ),
+        _TORCH_211_ORIN,
+    ),
     # clip-b16-openai 224x224 (12-13): 15.879 -> 8.066 ms (1.97x), peak reserved 208 -> 234 MiB.
     ("clip-b16-openai@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (
