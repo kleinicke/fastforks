@@ -273,7 +273,7 @@ def trim_cuda_graph_pool(device_index: int) -> None:
 
 
 # Linux driver branch that first supports a CUDA toolkit (for the remedy in `binary`'s error).
-_MIN_DRIVER = {(12, 8): 570, (12, 9): 575, (13, 0): 580}
+_MIN_DRIVER = {(12, 8): 570, (12, 9): 575, (13, 0): 580, (13, 1): 590}
 
 
 def for_driver(manifest: KernelManifest, driver: tuple[int, int] | None = None) -> KernelManifest:

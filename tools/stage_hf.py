@@ -97,6 +97,18 @@ def _check(src: Path, sha256: str, size: int | None = None) -> None:
         sys.exit(f"{src}: SHA-256 differs from the recorded one")
 
 
+def _check_glibc(path: Path) -> None:
+    """Catch newer glibc imports before staging a Linux desktop build, including on non-Linux hosts."""
+    # The ELF dynamic string table contains the required version names. Check the linked library,
+    # since a newer build host does not necessarily mean any newer symbols were imported.
+    versions = re.findall(rb"GLIBC_(\d+)\.(\d+)(?:\.\d+)?\x00", path.read_bytes())
+    if not versions:
+        sys.exit(f"{path}: missing glibc symbol versions in Linux shared library")
+    major, minor = max((int(a), int(b)) for a, b in versions)
+    if (major, minor) > (2, 34):
+        sys.exit(f"{path}: requires glibc {major}.{minor}, rebuild with a sysroot supporting glibc 2.34")
+
+
 def stage_kernels(srcs: list[Path], out: Path) -> list[str]:
     """Verify all platform builds before creating the staging directory."""
     copies: list[tuple[Path, Path]] = []
@@ -111,6 +123,8 @@ def stage_kernels(srcs: list[Path], out: Path) -> list[str]:
             if src is None:
                 missing.append(str(name))
             else:
+                if manifest.name in {"manifest.toml", "manifest.compat.toml"} and name.suffix == ".so":
+                    _check_glibc(src)
                 copies.append((src, out / name))
         targets = ", ".join(m["files"])
         rows.append(

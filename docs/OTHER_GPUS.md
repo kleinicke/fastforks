@@ -11,10 +11,13 @@ It needs all of the following:
 
 - Linux on x86-64 with glibc 2.34 or newer, Windows x64, or Jetson Orin with its own aarch64 builds.
 - An NVIDIA GPU with compute capability 8.0 or newer.
-- On x86-64 Linux, an NVIDIA driver for CUDA 12.8 or newer (driver 570 or newer). The kernels are built with CUDA 12.8, those of
-  GREAT-IGEV, IGEV++, MoCha-Stereo, S2M2 and `fvm_conv` (all classification families, DINOv3-ConvNeXt, SegFormer)
-  with CUDA 13.0 (driver 580 or newer). These libraries (`fvm_conv`, `igevpp`, `mocha`, `s2m2_cutlass`) also ship
-  their CUDA 12.8 build, which drivers 570-579 load automatically (`fvm_conv`'s is slower: ResNet-50 core 0.76 instead of 0.64 ms).
+- On x86-64 Linux, use a driver reporting CUDA 13.1 or later for the full set of builds
+  ([NVIDIA Linux 590.44.01 or newer](https://docs.nvidia.com/cuda/archive/13.1.0/cuda-toolkit-release-notes/index.html)).
+  FastForks checks the driver against each library's toolkit version. Most libraries need CUDA 13.0
+  (driver 580 series or newer). Some, including `sam_ops` and `detr_ops`, need CUDA 13.1.
+  Drivers reporting CUDA 12.8 or 12.9 can use models whose libraries all have 12.8 builds.
+  FastForks automatically selects the 12.8 compatibility builds of `fvm_conv`, `igevpp`, `mocha` and `s2m2_cutlass`
+  on those drivers. The CUDA version of the installed PyTorch wheel is a separate requirement.
 - On Jetson Orin, use the JetPack 6 builds (CUDA 12.6, cuDNN 9.3). To build locally, run
   `python tools/build_kernels.py --cuda-home /usr/local/cuda` on the board. Other aarch64 hosts
   need their own compatible binaries or can use `portable`.
@@ -306,7 +309,7 @@ export FASTFORKS_CACHE=/path/to/copy FASTFORKS_OFFLINE=1
 | message contains | fix |
 |---|---|
 | `no binary for sm_75` | GPU older than compute capability 8.0: use `mode="portable"` (or `auto`) |
-| `update the NVIDIA driver to >= 570` (or 580) | the kernels need a driver for their CUDA version (12.8, or 13.0) |
+| `update the NVIDIA driver to >= 570` (or 580 or 590) | check the CUDA version reported by the driver against the required version (12.8, 13.0 or 13.1) |
 | `backend API is not usable: ...` | torch's cuDNN 9 (`libcudnn.so.9`) cannot be loaded: reinstall torch |
 | `cannot download ... fastforks download --kernels` | no network: download on another machine, set `FASTFORKS_CACHE` to a copy of the cache (see Offline machines above) |
 | `built for Linux x86-64` / `needs a CUDA device` / `ROCm/HIP` | `portable` only on this host |

@@ -623,6 +623,17 @@ def test_binary_names_the_driver_remedy(monkeypatch, system, machine, manifest_n
         kernels.binary(manifest, torch.device("cuda", 0))
 
 
+def test_linux_cuda_131_driver_remedy(monkeypatch):
+    monkeypatch.setattr(torch.version, "hip", None)
+    monkeypatch.setattr(kernels.sys, "platform", "linux")
+    monkeypatch.setattr(kernels.platform, "machine", lambda: "x86_64")
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(kernels, "driver_version", lambda: (13, 0))
+    manifest = dataclasses.replace(read_manifest(LIBS / "sam_ops" / "manifest.toml"), toolkit=(13, 1))
+    with pytest.raises(KernelUnavailableError, match=r"kernels need >= 13\.1; update the NVIDIA driver to >= 590"):
+        kernels.binary(manifest, torch.device("cuda", 0))
+
+
 def test_cubin_launch_checks_the_current_device(monkeypatch):
     module = object.__new__(kernels.CubinModule)
     module.device = torch.device("cuda", 1)

@@ -83,6 +83,20 @@ def test_find_pinned_takes_the_first_source_with_the_recorded_hash(tmp_path):
     assert stage_hf._find_pinned([a, b], "x@1.npz", good) is None
 
 
+def test_kernel_glibc_floor_checks_linked_versions(tmp_path):
+    lib = tmp_path / "ops.so"
+    lib.write_bytes(b"GLIBC_2.2.5\0")
+    stage_hf._check_glibc(lib)
+    lib.write_bytes(b"GLIBC_2.9\0GLIBC_2.34\0GLIBCXX_3.4.32\0")
+    stage_hf._check_glibc(lib)
+    lib.write_bytes(b"GLIBC_2.2.5\0GLIBC_2.38\0GLIBC_2.34\0")
+    with pytest.raises(SystemExit, match=r"requires glibc 2\.38"):
+        stage_hf._check_glibc(lib)
+    lib.write_bytes(b"")
+    with pytest.raises(SystemExit, match="missing glibc"):
+        stage_hf._check_glibc(lib)
+
+
 def test_stage_kernels_checks_all_platforms_before_copying(tmp_path, monkeypatch):
     import hashlib  # noqa: PLC0415
 
