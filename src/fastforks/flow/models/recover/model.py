@@ -9,7 +9,7 @@ and cuDNN fp16-accumulate convolutions.
 from __future__ import annotations
 
 import contextlib
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
 import torch
 import torch.nn.functional as F
@@ -30,6 +30,15 @@ from .params import Params
 
 if TYPE_CHECKING:
     from fastforks.flow._runner import Context
+
+    class _Norm(recover_motion.LayerNormLike, Protocol):
+        def __call__(self, x: torch.Tensor) -> torch.Tensor: ...
+
+    class _FvmSeq(nn.Sequential):
+        fvm: tuple  # `_fvm_layer`
+
+    # `CNBlock.block`: conv, permute, LayerNorm, Linear, GELU, Linear, permute
+    _CNBlockSeq = tuple[nn.Conv2d, nn.Module, _Norm, nn.Linear, nn.Module, nn.Linear, nn.Module]
 
 
 @torch.no_grad()
@@ -87,7 +96,7 @@ def _mlp_fused(x: torch.Tensor, y: torch.Tensor, fc1: nn.Linear, fc2: nn.Linear)
     return f.gemm(hid, fc2.weight, fc2.bias, res=res).view(b, h, w, c).permute(0, 3, 1, 2)
 
 
-def _dw_norm(conv: nn.Conv2d, norm: nn.Module, x: torch.Tensor) -> torch.Tensor:
+def _dw_norm(conv: nn.Conv2d, norm: _Norm, x: torch.Tensor) -> torch.Tensor:
     """`norm(conv(x).permute(0, 2, 3, 1))`: one `dw_conv` or `recover_motion` kernel for a channels-last fp16 input."""
     w16 = getattr(conv, "dw_w16", None)
     if w16 is not None and x.is_contiguous(memory_format=torch.channels_last) and x.data_ptr() % 16 == 0:
@@ -100,7 +109,8 @@ def _dw_norm(conv: nn.Conv2d, norm: nn.Module, x: torch.Tensor) -> torch.Tensor:
 
 
 def _cn_block_fused(self: CNBlock, x: torch.Tensor) -> torch.Tensor:
-    return _mlp_fused(x, _dw_norm(self.block[0], self.block[2], x), self.block[3], self.block[5])
+    b = cast("_CNBlockSeq", self.block)
+    return _mlp_fused(x, _dw_norm(b[0], b[2], x), b[3], b[5])
 
 
 def _convnext_block_fused(self: ConvNextBlock, x: torch.Tensor) -> torch.Tensor:
@@ -141,7 +151,8 @@ def _fuse_mlps(net: nn.Module, device: torch.device, *, dw: bool = False) -> int
     n = 0
     for m in net.modules():
         if isinstance(m, CNBlock):
-            ok, fn, conv = m.block[3].in_features % 8 == 0, _cn_block_fused, m.block[0]
+            b = cast("_CNBlockSeq", m.block)
+            ok, fn, conv = b[3].in_features % 8 == 0, _cn_block_fused, b[0]
         elif isinstance(m, ConvNextBlock):
             ok = m.pwconv1.in_features % 8 == 0 and m.pwconv1.out_features % 8 == 0
             fn, conv = _convnext_block_fused, m.dwconv
@@ -193,10 +204,10 @@ def _fvm_run(layer: tuple, x: torch.Tensor, res: torch.Tensor | None = None) -> 
 
 
 def _inverted_residual(self: InvertedResidual, x: torch.Tensor) -> torch.Tensor:
-    y, project = x, self.block[-1].fvm
+    y, project = x, cast("_FvmSeq", self.block[-1]).fvm
     for layer in self.block[:-1]:
         if not isinstance(layer, SqueezeExcitation):
-            y = _fvm_run(layer.fvm, y)
+            y = _fvm_run(cast("_FvmSeq", layer).fvm, y)
             continue
         s = F.hardsigmoid(layer.fc2(F.relu(layer.fc1(y.mean((2, 3), keepdim=True)))))
         if y.shape[0] == 1:  # the SE scale folded into the 1 x 1 projection's input channels
@@ -207,7 +218,7 @@ def _inverted_residual(self: InvertedResidual, x: torch.Tensor) -> torch.Tensor:
 
 
 def _cna_fvm(self: nn.Sequential, x: torch.Tensor) -> torch.Tensor:
-    return _fvm_run(self.fvm, x)
+    return _fvm_run(cast("_FvmSeq", self).fvm, x)
 
 
 def _basic_block(self: BasicBlock, x: torch.Tensor) -> torch.Tensor:
@@ -220,11 +231,11 @@ def _basic_block(self: BasicBlock, x: torch.Tensor) -> torch.Tensor:
 
     y = x
     for conv in (self.conv1, self.conv2):
-        y = conv_fused(y, conv.weight, conv.bias, None, conv.padding, conv.stride, 1)
+        y = conv_fused(y, conv.weight, conv.bias, None, cast("tuple[int, int]", conv.padding), conv.stride, 1)
     if self.downsample is None:
         return y.add_(x)
     ds = cast("nn.Conv2d", self.downsample[0])
-    return conv_fused(x, ds.weight, ds.bias, y, ds.padding, ds.stride, 1)
+    return conv_fused(x, ds.weight, ds.bias, y, cast("tuple[int, int]", ds.padding), ds.stride, 1)
 
 
 def _fvm_resnet(net: ReCoVEr) -> None:
@@ -240,7 +251,7 @@ def _fvm_mobilenet(net: ReCoVEr) -> int:
     n = 0
     for m in feats.modules():
         if isinstance(m, nn.Sequential) and isinstance(m[0], nn.Conv2d) and m[0].in_channels % 8 == 0:
-            m.fvm = _fvm_layer(m)
+            cast("_FvmSeq", m).fvm = _fvm_layer(m)
             n += 1
     for m in feats.modules():
         if isinstance(m, InvertedResidual):

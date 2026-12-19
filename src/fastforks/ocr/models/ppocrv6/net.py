@@ -11,7 +11,7 @@ Shape computations (`shape64`, `slice`, `stack`, ...) are small integer tensors 
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import torch
 import torch.nn.functional as F
@@ -225,7 +225,8 @@ def _conv_small(x, w, bias=None, *, strides, paddings, padding_algorithm, act, *
         pad = list(_pad(paddings))
         out = [(n + 2 * p - k) // st + 1 for n, p, k, st in zip(x.shape[2:], pad, w.shape[2:], strides, strict=True)]
     b = None if bias is None else bias.reshape(-1)
-    y = ocr_levels.conv_small(x, w, b, stride=tuple(strides), pad=tuple(pad), out=tuple(out), act=act)
+    pads = cast("tuple[int, int]", tuple(pad))  # two spatial dims
+    y = ocr_levels.conv_small(x, w, b, stride=tuple(strides), pad=pads, out=tuple(out), act=act)
     if y is not None:
         return y
     y = _conv(
@@ -896,11 +897,13 @@ class Program(nn.Module):
         for _, ins, _, _ in self.steps:
             for i in ins:
                 uses[i] = uses.get(i, 0) + 1
-        steps, n, at = [], 0, 0
+        steps: list[_Step] = []
+        n = at = 0
         while at < len(self.steps):
             window = self.steps[at : at + 3]
             if len(window) == 3 and self._se_gate(window, uses):  # noqa: PLR2004 - fc relu, fc, hardsigmoid
-                (_, (m, w1, b1), _, _), (_, (_, w2, b2), _, _), (_, _, attrs, outs) = window
+                (_, fc1, _, _), (_, fc2, _, _), (_, _, attrs, outs) = window
+                (m, w1, b1), (_, w2, b2) = fc1, fc2
                 steps.append(("se_gate", [m, w1, b1, w2, b2], dict(attrs), outs))
                 n, at = n + 1, at + 3
                 continue
@@ -996,7 +999,7 @@ class Program(nn.Module):
             if name != "add" or len(ins) != 2 or any(i in self.bufs or i in self.consts for i in ins):  # noqa: PLR2004
                 continue
             for a, b in (ins, ins[::-1]):
-                step = made.get(a, ("",))
+                step = made.get(a, ("", [], {}))
                 if step[0] == "se_scale" and len(step[1]) == 2 and uses[a] == 1:  # noqa: PLR2004 - map, gate
                     new[outs[0]] = ("se_scale", [*step[1], b], {}, outs)
                     drop.add(a)

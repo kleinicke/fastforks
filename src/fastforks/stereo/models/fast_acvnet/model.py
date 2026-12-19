@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import itertools
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import torch
 import torch.nn.functional as F
@@ -308,7 +308,7 @@ class Kernels(_FastACVRunner):
             raise RuntimeError(msg)
         for m in self.net.modules():  # after prepare_generic, which routes the deconvolutions through cuDNN
             if isinstance(m, BasicConv) and _one_channel_deconv(m.conv):
-                m.conv.forward = _phase_deconv(m.conv)  # ty: ignore[invalid-assignment]  # per-instance override
+                m.conv.forward = _phase_deconv(cast("torch.nn.ConvTranspose3d", m.conv))  # ty: ignore[invalid-assignment]  # per-instance override
         self.net._cl3d = True  # noqa: SLF001  # ty: ignore[invalid-assignment]  # channels-last 3D volumes
         self._graphs = SmallShapeGraphs(
             lambda left, right: forward(self.net, left, right),

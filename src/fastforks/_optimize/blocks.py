@@ -7,7 +7,7 @@ EfficientViT LiteMLA (kernels).
 from __future__ import annotations
 
 import operator
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import torch
 from torch import fx, nn
@@ -418,7 +418,8 @@ def cache_relpos_bias(net: nn.Module) -> int:
         if type(m).__name__ not in {"RelPosMlp", "RelPosBias"} or not hasattr(m, "get_bias"):
             continue
         with torch.no_grad():
-            m.register_buffer("rel_bias_cached", m.get_bias().detach().clone(), persistent=False)
+            get_bias = cast("Callable[[], torch.Tensor]", m.get_bias)  # timm's RelPosMlp / RelPosBias method
+            m.register_buffer("rel_bias_cached", get_bias().detach().clone(), persistent=False)
         cls = type(m)
         m.__class__ = _CACHED_RELPOS.setdefault(
             cls, type(cls.__name__, (cls,), {"get_bias": lambda self: self.rel_bias_cached})

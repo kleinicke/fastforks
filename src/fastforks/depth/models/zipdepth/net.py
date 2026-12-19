@@ -8,6 +8,8 @@ conv + batch-norm pair into one convolution (upstream does the same in `fuse_for
 
 from __future__ import annotations
 
+from typing import cast
+
 import torch
 import torch.nn.functional as F
 from torch import nn
@@ -310,12 +312,12 @@ class _Fused(nn.Module):
 
 def _rep_kernel(m: QARepBlock) -> nn.Conv2d:
     """The block's three branches as one 3x3 convolution."""
-    c3, b3 = m.branch_3x3
-    c1, b1 = m.branch_1x1
+    c3, b3 = cast("tuple[nn.Conv2d, nn.BatchNorm2d]", m.branch_3x3)
+    c1, b1 = cast("tuple[nn.Conv2d, nn.BatchNorm2d]", m.branch_1x1)
     k3 = fuse_conv_bn(c3, b3)
     k1 = fuse_conv_bn(c1, b1)
     weight = k3.weight + F.pad(k1.weight, [1, 1, 1, 1])
-    bias = k3.bias + k1.bias
+    bias = cast("torch.Tensor", k3.bias) + cast("torch.Tensor", k1.bias)  # fused convs are biased
     if m.has_identity:
         idx = torch.arange(weight.shape[0])
         weight[idx, idx, 1, 1] += 1.0
@@ -336,6 +338,7 @@ def fuse(net: nn.Module) -> nn.Module:
             fuse(m)
             if isinstance(m, nn.Sequential):
                 for i in range(len(m) - 1):
-                    if isinstance(m[i], nn.Conv2d) and isinstance(m[i + 1], nn.BatchNorm2d):
-                        m[i], m[i + 1] = fuse_conv_bn(m[i], m[i + 1]), nn.Identity()
+                    conv, bn = m[i], m[i + 1]
+                    if isinstance(conv, nn.Conv2d) and isinstance(bn, nn.BatchNorm2d):
+                        m[i], m[i + 1] = fuse_conv_bn(conv, bn), nn.Identity()
     return net

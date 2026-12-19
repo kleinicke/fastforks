@@ -347,6 +347,7 @@ include = ["src", "tests", "tools", "integrations"]
 # Optional extras the CI lint job does not install, and upstream reference trees put on sys.path at run time.
 allowed-unresolved-imports = [
   "tomllib",  # 3.11 stdlib: tests and tools use it (tests/conftest.py maps it to tomli on 3.10)
+  "tomli",  # its 3.10 backport, a dependency only below 3.11 (the lint env runs a newer Python)
   "timm", "timm.**", "transformers", "transformers.**", "scipy", "scipy.**", "onnx", "onnx_ir", "onnxruntime",
   "tensorrt", "pydicom", "pydicom.**", "nibabel", "nibabel.**", "promptda", "nvidia", "nvidia.**", "promptda.**", "laspy", "lazrs", "pycocotools", "pycocotools.**", "depth_anything_v2.**", "s2m2.**",
   "fvcore.**",  # SPAN's `__main__` FLOP count

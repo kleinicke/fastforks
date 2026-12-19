@@ -7,6 +7,7 @@ Orin Nano: 10.2 ms in PyTorch). Same arithmetic as PyTorch's kernel (fp32 lambda
 
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Any, cast
 
 import numpy as np
 import torch
@@ -50,7 +51,7 @@ def interpolate(
 ) -> torch.Tensor:
     """`F.interpolate`: bilinear resizes of `supported` maps to a `size` on the kernel, everything else in PyTorch."""
     if mode != "bilinear" or size is None or scale_factor is not None or kw or not supported(x):
-        return F.interpolate(x, size, scale_factor, mode, align_corners, **kw)  # type: ignore[arg-type]
+        return F.interpolate(x, size, scale_factor, mode, align_corners, **cast("dict[str, Any]", kw))
     n, c, h, w = x.shape
     oh, ow = (size, size) if isinstance(size, int) else (int(size[0]), int(size[1]))
     if (oh, ow) == (h, w) or oh > 65535:  # noqa: PLR2004 - PyTorch copies a same-size resize; grid.y

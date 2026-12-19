@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import dataclasses
 import sys
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import torch
 import torch.nn.functional as F
@@ -142,6 +142,9 @@ def _bn_affine(bn: torch.nn.BatchNorm2d) -> tuple[torch.Tensor, torch.Tensor]:
 class _FusedConv(torch.nn.Module):
     """`act(conv(x) + bias (+ res))` as one `fvm_conv` kernel (fp16, NHWC; buffers, so `pure_half` converts them)."""
 
+    weight: torch.Tensor
+    bias: torch.Tensor | None
+
     def __init__(
         self,
         weight: torch.Tensor,
@@ -163,7 +166,7 @@ class _FusedConv(torch.nn.Module):
     @classmethod
     def of(cls, conv: torch.nn.Conv2d, act: int) -> _FusedConv:
         """A fused (dense, biased) convolution."""
-        return cls(conv.weight, conv.bias, act, conv.padding, conv.stride)  # ty: ignore[invalid-argument-type]
+        return cls(conv.weight, conv.bias, act, cast("tuple[int, int]", conv.padding), conv.stride)
 
 
 class _Fusion(torch.nn.Module):
@@ -186,6 +189,9 @@ class _Fusion(torch.nn.Module):
 
 class _MultiScale(torch.nn.Module):
     """`MinimalMultiScale` as one depthwise 5x5 conv: the dilated 3x3, the 3x3, the batch norm and the identity."""
+
+    weight: torch.Tensor
+    bias: torch.Tensor
 
     def __init__(self, m: MinimalMultiScale) -> None:
         super().__init__()
@@ -236,16 +242,17 @@ def _kernelize(net: ZipDepth) -> None:
     enc, dec = net.encoder, net.decoder
     stem = enc.stem_half.conv  # 3 input channels, padded to the 8 of `input_nhwc8`
     w = F.pad(stem.weight.detach().float(), (0, 0, 0, 0, 0, 8 - stem.in_channels))
-    enc.stem_half = _FusedConv(w, stem.bias, _RELU, stem.padding, stem.stride)  # ty: ignore[invalid-argument-type]
+    enc.set_submodule("stem_half", _FusedConv(w, stem.bias, _RELU, cast("tuple[int, int]", stem.padding), stem.stride))
     for m in list(net.modules()):
         c, act = getattr(m, "conv", None), getattr(m, "act", None)
         if isinstance(m, _Fused) and isinstance(c, torch.nn.Conv2d) and isinstance(act, torch.nn.ReLU):
-            m.conv, m.act = _FusedConv.of(c, _RELU), torch.nn.Identity()
+            m.set_submodule("conv", _FusedConv.of(c, _RELU))
+            m.act = torch.nn.Identity()
     for i, b in enumerate(enc.stage2):
         if isinstance(b, MinimalMultiScale):
             enc.stage2[i] = _MultiScale(b)
-    enc.spp.m = _MaxPool5()
-    enc.cross_scale = _CrossScale(enc.cross_scale)  # ty: ignore[invalid-argument-type]
+    enc.spp.set_submodule("m", _MaxPool5())
+    enc.set_submodule("cross_scale", _CrossScale(enc.cross_scale))
     for name in ("fuse3", "fuse2", "fuse1", "fuse_half"):
         setattr(dec, name, _Fusion(getattr(dec, name)))
 
@@ -266,7 +273,7 @@ class Kernels(Portable):
         """The fp16 network with the `fvm_conv` blocks; the graph cache."""
         Runner.__init__(self, ctx)
         self.net = _net(ctx).to(ctx.device)
-        _kernelize(self.net)  # ty: ignore[invalid-argument-type]
+        _kernelize(self.net)
         densify_grouped(self.net)
         pure_half(self.net)
         self.graphs = GraphCache(self._run, graphs=2, capture_warmup=sys.platform != "linux")

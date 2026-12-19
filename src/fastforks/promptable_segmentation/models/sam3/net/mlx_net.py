@@ -128,7 +128,7 @@ class NativeWeights:
         out = {}
         for k in keys:
             t = self._t.pop(k)
-            a = t.float() if t.is_floating_point() else t  # ty: ignore[unresolved-attribute] - torch tensors
+            a = t.float() if t.is_floating_point() else t
             out[k] = transform(k, mx.array(a.contiguous().numpy()))
             if dtype is not None and out[k].dtype != dtype and torch.is_floating_point(a):
                 out[k] = out[k].astype(dtype)

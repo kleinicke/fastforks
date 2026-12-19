@@ -35,7 +35,7 @@ fold of the original file (an unfolded stand-in computes `x / sqrt(1 + eps) + be
 from __future__ import annotations
 
 import copy
-from typing import Any
+from typing import Any, TypeVar, cast
 
 import torch
 from torch import nn
@@ -120,7 +120,17 @@ def fold_conv_bn(  # noqa: PLR0913, PLR0917 - the BatchNorm's five tensors + eps
     return w, b
 
 
-def fuse_conv_bn(conv: nn.Module, bn: nn.Module) -> nn.Module:
+_Conv = nn.modules.conv._ConvNd  # noqa: SLF001 - Conv and ConvTranspose
+_BN = nn.modules.batchnorm._BatchNorm  # noqa: SLF001
+_C = TypeVar("_C", bound=_Conv)
+
+
+def _running_stats(bn: _BN) -> tuple[torch.Tensor, torch.Tensor]:
+    """An eval BatchNorm's `(running_mean, running_var)`; folding needs tracked statistics."""
+    return cast("torch.Tensor", bn.running_mean), cast("torch.Tensor", bn.running_var)
+
+
+def fuse_conv_bn(conv: _C, bn: _BN) -> _C:
     """A copy of `conv` with the eval BatchNorm `bn` folded in; bit for bit `torch.nn.utils.fusion.fuse_conv_bn_eval`.
 
     Arithmetic: the conv weight's dtype, `g * rsqrt`, order "torch" (the module docstring). Conv or ConvTranspose.
@@ -129,7 +139,7 @@ def fuse_conv_bn(conv: nn.Module, bn: nn.Module) -> nn.Module:
     assert not bn.training, "Fusion only for eval!"  # noqa: S101
     w, b = fold_conv_bn(
         conv.weight, conv.bias, bn.weight if bn.affine else None, bn.bias if bn.affine else None,
-        bn.running_mean, bn.running_var, bn.eps,
+        *_running_stats(bn), bn.eps,
         transposed=isinstance(conv, nn.modules.conv._ConvTransposeNd),  # noqa: SLF001
         groups=conv.groups, dtype=conv.weight.dtype, order="torch",
     )  # fmt: skip
@@ -139,7 +149,7 @@ def fuse_conv_bn(conv: nn.Module, bn: nn.Module) -> nn.Module:
     return fused
 
 
-def fold_bn(conv: nn.Module, bn: nn.Module, **arith: Any) -> None:  # noqa: ANN401 - fold_conv_bn's keywords
+def fold_bn(conv: _Conv, bn: _BN, **arith: Any) -> None:  # noqa: ANN401 - fold_conv_bn's keywords
     """Fold the eval BatchNorm `bn` into the conv (or ConvTranspose) before it, in place; `bn` is then a no-op.
 
     `arith`: `fold_conv_bn`'s `dtype` / `div` / `order` (default: the core arithmetic); the result is stored in the conv
@@ -149,7 +159,7 @@ def fold_bn(conv: nn.Module, bn: nn.Module, **arith: Any) -> None:  # noqa: ANN4
     scale 1 / shift 0 for a kernel fusion that still reads it (`bn_scale_shift`).
     """
     w, b = fold_conv_bn(
-        conv.weight, conv.bias, bn.weight, bn.bias, bn.running_mean, bn.running_var, bn.eps,
+        conv.weight, conv.bias, bn.weight, bn.bias, *_running_stats(bn), bn.eps,
         transposed=isinstance(conv, nn.modules.conv._ConvTransposeNd), groups=conv.groups,  # noqa: SLF001
         dtype_out=conv.weight.dtype, **arith,
     )  # fmt: skip

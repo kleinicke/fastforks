@@ -347,7 +347,7 @@ def prepare_kernels(net: AANet, device: torch.device, *, leaky_blocks: bool = Fa
                 m.conv, m.bn, cnn_kernels.ACT["relu"] if m.relu else cnn_kernels.ACT["none"]
             )
             m.fused = fused
-            m.forward = fused.forward  # ty: ignore[invalid-assignment]  # per-instance override
+            m.forward = fused.forward
     cnn_kernels.prepare_generic(net, device)
 
 

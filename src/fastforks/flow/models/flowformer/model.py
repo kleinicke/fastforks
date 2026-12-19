@@ -34,6 +34,13 @@ if TYPE_CHECKING:
     from .net.FlowFormer.LatentCostFormer.gma import Aggregate, Attention
     from .net.FlowFormer.LatentCostFormer.gru import BasicMotionEncoder, GMAUpdateBlock, SepConvGRU
 
+    class _FusedGRU(SepConvGRU):
+        """A `SepConvGRU` after `fuse()`: z and r of each direction in one conv."""
+
+        convzr1: torch.nn.Conv2d
+        convzr2: torch.nn.Conv2d
+
+
 RADIUS = 4  # fixed: upstream's `encode_flow_token` window: (2 r + 1)^2 = 81 costs per pixel
 LOOKUP_PIXELS = 8192  # fixed: the window lookup gathers 100 feature vectors per pixel for this many pixels at a time
 # fixed: keep this many bytes of CUDA GMA attention, recomputing the remaining query rows with fused attention.
@@ -99,7 +106,7 @@ class Portable(TunablePairGraph, Runner):
         return Forward(self.net, lambda net, a, b: _forward(net, a, b, fp16=fp16))
 
 
-def _gru_fp32_state(gru: SepConvGRU, h: torch.Tensor, x: torch.Tensor) -> torch.Tensor:
+def _gru_fp32_state(gru: _FusedGRU, h: torch.Tensor, x: torch.Tensor) -> torch.Tensor:
     """Compute convolution gates in fp16, and update recurrent state in float32.
 
     Both passes read one channels-last fp16 `[h | x]` buffer: `x` is cast into it once, then `h` and `r h` are
@@ -123,7 +130,7 @@ def _conv_relu(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
     return raft_flow.bias_res_relu_(_unbiased(conv, x), conv.bias)
 
 
-def _gru_hx(gru: SepConvGRU, h: torch.Tensor, hx: torch.Tensor) -> torch.Tensor:
+def _gru_hx(gru: _FusedGRU, h: torch.Tensor, hx: torch.Tensor) -> torch.Tensor:
     """`_gru_fp32_state` on its `[h | x]` buffer with `x` already in place (the first `h.shape[1]` channels free)."""
     hd = h.shape[1]
     hx[:, :hd] = h
@@ -173,7 +180,7 @@ def _update_block(  # noqa: PLR0913, PLR0917 - upstream GMAUpdateBlock.forward's
     for p in parts:
         hx[:, c : c + p.shape[1]] = p
         c += p.shape[1]
-    net = _gru_hx(block.gru, net, hx)
+    net = _gru_hx(cast("_FusedGRU", block.gru), net, hx)
     delta_flow = block.flow_head(net)
     mask = 0.25 * block.mask(net) if upsample else None
     return net, mask, delta_flow

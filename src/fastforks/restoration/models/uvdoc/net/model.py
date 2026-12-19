@@ -46,6 +46,8 @@ def dilated_conv(in_channels, out_channels, kernel_size, dilation, stride=1):
 
 
 class ResidualBlockWithDilation(nn.Module):
+    _affines: "tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]"  # fastforks: the kernels' BN affines
+
     def __init__(
         self,
         in_channels,

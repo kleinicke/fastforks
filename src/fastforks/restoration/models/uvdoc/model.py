@@ -8,7 +8,7 @@ corners aligned), as `utils.bilinear_unwarping`. The 3-D grid head runs too (ups
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import torch
 import torch.nn.functional as F
@@ -128,7 +128,7 @@ class Kernels(Portable):
 
 def _conv(m: torch.nn.Module) -> torch.nn.Conv2d:
     """The conv of `conv3x3` (a Conv2d) or `dilated_conv` (a Sequential of one Conv2d)."""
-    return m[0] if isinstance(m, torch.nn.Sequential) else m
+    return cast("torch.nn.Conv2d", m[0] if isinstance(m, torch.nn.Sequential) else m)
 
 
 def _residual_block(self: ResidualBlockWithDilation, x: torch.Tensor) -> torch.Tensor:

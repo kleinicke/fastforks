@@ -13,7 +13,7 @@ modules with upstream's parameter names: `ResNetFPN` and `BasicUpdateBlock` (SEA
 from __future__ import annotations
 
 import math
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
 import torch
 import torch.nn.functional as F
@@ -336,7 +336,7 @@ def fold_resnet_batchnorms(net: nn.Module, **arith: Any) -> None:  # noqa: ANN40
             fold_bn(block.conv2, block.bn2, **arith)
             block.set_submodule("bn2", nn.Identity())
             if block.downsample is not None:
-                fold_bn(block.downsample.get_submodule("0"), block.bn3, **arith)
+                fold_bn(cast("nn.Conv2d", block.downsample.get_submodule("0")), block.bn3, **arith)
                 block.set_submodule("bn3", nn.Identity())
 
 

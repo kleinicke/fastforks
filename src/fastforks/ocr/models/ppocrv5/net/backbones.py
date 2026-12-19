@@ -3,11 +3,16 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import torch
 import torch.nn.functional as F
 from torch import nn
 
 from .layers import ConvBN, LearnableAffineBlock
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 # PP-HGNetV2-B4: in, mid, out, blocks, downsample, light block, kernel, layers, stride
 HGNET_DET = (
@@ -47,7 +52,7 @@ def rec_pool(x: torch.Tensor) -> torch.Tensor:
 class _Stem(nn.Module):
     def __init__(self, cin: int, mid: int, cout: int, text_rec: bool) -> None:
         super().__init__()
-        self.max_pool = same_max_pool2  # swappable (kernels mode: fvm_conv)
+        self.max_pool: Callable[[torch.Tensor], torch.Tensor] = same_max_pool2  # swappable (kernels mode: fvm_conv)
         self.stem1 = ConvBN(cin, mid, 3, 2, act=nn.ReLU())
         self.stem2a = ConvBN(mid, mid // 2, 2, act=nn.ReLU(), padding=0)  # Paddle "SAME": pad right / bottom by 1
         self.stem2b = ConvBN(mid // 2, mid, 2, act=nn.ReLU(), padding=0)
@@ -104,7 +109,7 @@ class PPHGNetV2B4(nn.Module):
         self.det = det
         self.stem = _Stem(3, 32, 48, text_rec=not det)
         self.stages = nn.ModuleList(_HGStage(*c) for c in (HGNET_DET if det else HGNET_REC))
-        self.pool = rec_pool  # swappable (kernels mode: fvm_conv)
+        self.pool: Callable[[torch.Tensor], torch.Tensor] = rec_pool  # swappable (kernels mode: fvm_conv)
         if not det:  # upstream creates (unused) fc layers here; the exported model drops them
             self.out_channels = 2048
 

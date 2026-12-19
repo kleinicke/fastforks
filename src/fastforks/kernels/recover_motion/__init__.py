@@ -1,6 +1,7 @@
 """ReCoVEr's constant correlation response and flow channels in a single output."""
 
 from pathlib import Path
+from typing import Protocol
 
 import torch
 
@@ -12,6 +13,17 @@ DWLN_CHANNELS = 768
 
 SIGNATURES = {"pack": "ppppiilllll"} | {f"dwln7_{t}": "ppppppiiif" for t in (8, 16, 32)}
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
+
+
+class LayerNormLike(Protocol):
+    """A LayerNorm's parameters (`nn.LayerNorm`, or a ConvNeXt block's own)."""
+
+    @property
+    def weight(self) -> torch.Tensor: ...  # noqa: D102
+    @property
+    def bias(self) -> torch.Tensor: ...  # noqa: D102
+    @property
+    def eps(self) -> float: ...  # noqa: D102
 
 
 def pack(motion: torch.Tensor, tile: torch.Tensor, flow: torch.Tensor) -> torch.Tensor:
@@ -44,7 +56,7 @@ def pack(motion: torch.Tensor, tile: torch.Tensor, flow: torch.Tensor) -> torch.
 
 
 def dwconv7_layer_norm(
-    x: torch.Tensor, weight: torch.Tensor, bias: torch.Tensor, norm: torch.nn.Module, tile: int | None = None
+    x: torch.Tensor, weight: torch.Tensor, bias: torch.Tensor, norm: LayerNormLike, tile: int | None = None
 ) -> torch.Tensor:
     """`layer_norm(conv2d(x, w, bias, padding=3, groups=C).permute(0, 2, 3, 1))` of a ConvNeXt block in one kernel.
 

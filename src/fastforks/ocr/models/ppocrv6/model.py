@@ -40,6 +40,8 @@ class Portable(v5.Portable):
 
     Params = Params
     max_candidates = 3000  # fixed: the models' `inference.yml` `max_candidates`
+    det: Program
+    rec: Program
 
     def __init__(self, ctx: Context) -> None:
         """Build both networks."""

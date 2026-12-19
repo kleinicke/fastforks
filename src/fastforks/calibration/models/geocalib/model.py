@@ -209,7 +209,8 @@ def _depthwise(self: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
     """A depthwise conv as `fvm_conv`'s channels-last kernel (cuDNN's grouped fp16 conv is 3x slower on the Orin)."""
     from fastforks._optimize.conv_ops import dwconv  # noqa: PLC0415 - loads fvm_conv (kernels mode only)
 
-    return dwconv(x, self.weight_rsc, self.bias, self.stride, self.padding, 0)
+    weight = cast("torch.Tensor", self.weight_rsc)  # the channels-last copy `optimize` stores
+    return dwconv(x, weight, self.bias, self.stride, cast("tuple[int, int]", self.padding), 0)
 
 
 class Kernels(Portable):

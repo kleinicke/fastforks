@@ -330,8 +330,9 @@ def _fold_batchnorms(net: torch.nn.Module) -> None:
     for mod in list(net.modules()):
         if isinstance(mod, torch.nn.Sequential):
             for i in range(len(mod) - 1):
-                if isinstance(mod[i], torch.nn.Conv2d) and isinstance(mod[i + 1], torch.nn.BatchNorm2d):
-                    fold_bn(mod[i], mod[i + 1])
+                conv, bn = mod[i], mod[i + 1]
+                if isinstance(conv, torch.nn.Conv2d) and isinstance(bn, torch.nn.BatchNorm2d):
+                    fold_bn(conv, bn)
                     mod[i + 1] = torch.nn.Identity()
         for name, child in list(mod.named_children()):
             conv = getattr(mod, "conv" + name[2:], None) if name.startswith("bn") else None

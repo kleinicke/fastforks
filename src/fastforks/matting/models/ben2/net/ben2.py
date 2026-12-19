@@ -1,5 +1,6 @@
 
 import contextvars  # fastforks
+from collections.abc import Callable  # fastforks
 import math
 import torch
 import torch.nn as nn
@@ -66,7 +67,7 @@ def rescale_to(x, scale_factor: float = 2, interpolation='nearest'):
 
 # fastforks: the bilinear resizes go through `INTERPOLATE`, F.interpolate unless the kernels backend sets it for its
 # forward (fastforks.kernels.bilinear_cl, same bits)
-INTERPOLATE = contextvars.ContextVar('INTERPOLATE', default=F.interpolate)
+INTERPOLATE: contextvars.ContextVar[Callable[..., torch.Tensor]] = contextvars.ContextVar('INTERPOLATE', default=F.interpolate)
 
 
 def resize_as(x, y, interpolation='bilinear'):

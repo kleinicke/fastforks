@@ -354,7 +354,8 @@ def attention(qkv: mx.array, heads: int, rope=None, norm=None, mask=None, *, fus
     b, n, c3 = qkv.shape
     d = c3 // (3 * heads)
     if fused and rope is not None and d % 2 == 0 and tuple(rope[0].shape) == (n, d):
-        q, k, v = rope_qkv(qkv, *rope, heads) if norm is None else norm_rope_qkv(qkv, *rope, heads, norm)
+        cos, sin = rope
+        q, k, v = rope_qkv(qkv, cos, sin, heads) if norm is None else norm_rope_qkv(qkv, cos, sin, heads, norm)
         sdpa = mlx_core.attention if q.dtype == mx.float32 else mx.fast.scaled_dot_product_attention
         return sdpa(q, k, v, scale=d**-0.5, mask=mask).transpose(0, 2, 1, 3).reshape(b, n, heads * d)
     qkv = qkv.reshape(b, n, 3, heads, d).transpose(2, 0, 3, 1, 4)

@@ -2,6 +2,7 @@
 
 import functools
 from pathlib import Path
+from typing import cast
 
 import torch
 
@@ -63,11 +64,11 @@ class Head(torch.nn.Module):
         """Keep fp32 copies of the fusion's depthwise convs (3 -> 24 grouped, 24 depthwise, both 3 x 3)."""
         super().__init__()
         self.lib = load(device)
-        convs = (fusion.DWconv1, fusion.DWconv2)
-        if any(c.weight.shape != (24, 1, 3, 3) or c.bias is None for c in convs) or fusion.DWconv1.groups != 3:  # noqa: PLR2004
+        convs = (cast("torch.nn.Conv2d", fusion.DWconv1), cast("torch.nn.Conv2d", fusion.DWconv2))
+        if any(c.weight.shape != (24, 1, 3, 3) or c.bias is None for c in convs) or convs[0].groups != 3:  # noqa: PLR2004
             msg = "teed_head expects TEED's DoubleFusion(3, 3)"
             raise ValueError(msg)
-        self.params = [t.detach().float().contiguous() for c in convs for t in (c.weight, c.bias)]
+        self.params = [t.detach().float().contiguous() for c in convs for t in (c.weight, cast("torch.Tensor", c.bias))]
 
     def forward(self, outputs: list[torch.Tensor], biases: torch.Tensor, safe_steps: int) -> torch.Tensor:
         """TED's first three outputs and their biases -> the edge map after `safe_step`.

@@ -7,7 +7,7 @@ the 24 SMPL joints, and `host.people` places the person in the image's camera.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
 import torch
@@ -24,6 +24,8 @@ from fastforks.shared.bn_fold import fuse_conv_bn
 from . import host, net
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from fastforks.pose._runner import Context
 
 CHUNKS = {torch.float32: 8, torch.float16: 16}  # fixed: crops per network call (peak memory on MPS)
@@ -153,7 +155,8 @@ class Kernels(Portable):
 
     def _decoded(self, crops: torch.Tensor) -> torch.Tensor:
         """Crops -> `[N, 24, 6]`, the features in float16 as in the portable float16 network."""
-        got = net.decode(self.net.forward_native(crops), self.weights, self.biases)
+        native = cast("Callable[[torch.Tensor], torch.Tensor]", self.net.forward_native)  # set by `optimize`
+        got = net.decode(native(crops), self.weights, self.biases)
         return torch.cat((got.pixels, got.points, got.uncertainty[..., None]), -1)
 
 

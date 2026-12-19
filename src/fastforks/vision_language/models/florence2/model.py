@@ -23,7 +23,7 @@ from fastforks.vision_language._runner import Runner
 from .params import Params
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Generator
 
     from fastforks._core.runner import Context
 
@@ -32,7 +32,7 @@ _TRIGRAM = 3  # fixed: the device processor implements trigrams only
 
 
 @contextlib.contextmanager
-def _folder(ctx: Context) -> Iterator[str]:
+def _folder(ctx: Context) -> Generator[str, None, None]:
     """The pinned files linked under their upstream names, for `from_pretrained`."""
     with tempfile.TemporaryDirectory() as folder:
         for spec, path in zip(ctx.variant.weights, ctx.weights(), strict=True):

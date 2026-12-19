@@ -104,6 +104,8 @@ class _Aggregator(vo._Aggregator):  # noqa: SLF001
 class MlxLoopMap(vo.MlxVggtOmega):
     """LoopMap from the state dict `sd` in `dtype` (the name); `__call__`: the views of one scene."""
 
+    agg: _Aggregator
+
     def __init__(self, sd: Mapping[str, Any], dtype: str) -> None:
         """Convert the weights (through the conversion cache, `mlx_port.recorded`)."""
         dt = self.dtype = mf.DTYPES[dtype]
@@ -153,7 +155,7 @@ class MlxLoopMap(vo.MlxVggtOmega):
         sig = mx.mean(rmse[:, 0]) + mx.mean(rmse[:, SPECIAL:])
         return float(sig.item())
 
-    def _run(self, images: mx.array, max_steps: int, cutoff: float) -> dict[str, mx.array]:
+    def _loop(self, images: mx.array, max_steps: int, cutoff: float) -> dict[str, mx.array]:
         s, _, h, w = images.shape
         h0, w0 = h // vo.PATCH, w // vo.PATCH
         t = self.trunk(self._embed(images), self._rope("trunk", h0, w0, 1 + STORAGE))
@@ -162,7 +164,7 @@ class MlxLoopMap(vo.MlxVggtOmega):
         base = mx.addmm(self.fuse_bias, x0, self.fuse_a)
         mx.eval(base)
         rope = self._rope("aggregator", h0, w0, SPECIAL)
-        z, hits, hs, special = None, 0, [], None
+        z, hits, hs, special, step = None, 0, [], None, 0
         for step in range(1, max_steps + 1):
             tokens = x0 if z is None else mx.addmm(base, z, self.fuse_b)
             hs, special, nxt = self.agg(tokens, rope, self.dense.norm)
@@ -193,4 +195,4 @@ class MlxLoopMap(vo.MlxVggtOmega):
         `pose_enc` `[S, 9]` and `depth` `[S, H, W, 1]`; `steps` is the number of passes the rule chose.
         """
         mf.options(half_wino_f32=self.dtype == mx.float16)
-        return steps(self._run, images, max_steps, cutoff)
+        return steps(self._loop, images, max_steps, cutoff)

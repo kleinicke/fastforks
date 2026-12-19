@@ -274,8 +274,12 @@ class MlxRtMonster:
         self._right_c = mx.compile(self._right)
         self._left_c = mx.compile(self._left)
         self._ctx_c = mx.compile(self._context)
-        self._stage = [self._stage0, mx.compile(self._stage1)]
-        self._s2 = [*(mx.compile(f) for f in (self._stage2a, self._motion2)), self._motion_mix, mx.compile(self._up4)]
+        self._stage: list[Callable[..., tuple[mx.array, mx.array]]] = [self._stage0, mx.compile(self._stage1)]
+        self._s2: list[Callable[..., Any]] = [
+            *(mx.compile(f) for f in (self._stage2a, self._motion2)),
+            self._motion_mix,
+            mx.compile(self._up4),
+        ]
         self._g2, self._gm = self._gru_pair(self.s2, mask=False), self._gru_pair(self.mix, mask=True)
 
     # the monocular branch -------------------------------------------------------------------------------------------

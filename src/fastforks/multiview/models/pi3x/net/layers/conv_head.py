@@ -134,7 +134,7 @@ class ConvHead(nn.Module):
                 uv = normalized_view_plane_uv(width=x.shape[-1], height=x.shape[-2], aspect_ratio=img_w / img_h, dtype=x.dtype, device=x.device)
                 uv = uv.permute(2, 0, 1).unsqueeze(0).expand(x.shape[0], -1, -1, -1)
                 x = torch.cat([x, uv], dim=1)
-            for layer in block:
+            for layer in block:  # ty: ignore[not-iterable] - each upsample block is an nn.Sequential
                 x = layer(x) if not self.training else torch.utils.checkpoint.checkpoint(layer, x, use_reentrant=False)
         
         # (patch_h * 8, patch_w * 8) -> (img_h, img_w)

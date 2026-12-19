@@ -14,11 +14,15 @@ from __future__ import annotations
 import functools
 import math
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 import torch
 
 from fastforks._core.kernels import cubin_library
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 _BL = "ppp" + "i" * 6 + "ff"
 _AA = "ppppppp" + "i" * 8
@@ -75,7 +79,7 @@ def _grid(oh: int, ow: int, planes: int = 1) -> tuple[tuple[int, int, int], tupl
     return (-(-ow // _BX), -(-oh // _BY), planes), (_BX, _BY, 1)
 
 
-def bilinear(x: torch.Tensor, size: tuple[int, int], norm: torch.Tensor | None = None) -> torch.Tensor:
+def bilinear(x: torch.Tensor, size: Sequence[int], norm: torch.Tensor | None = None) -> torch.Tensor:
     """`F.interpolate(x, size, mode="bilinear", align_corners=False)` of a `supported` x (same bits).
 
     With `norm` (`minmax` of x), the resize of `(x.float() - lo) / den` per image, as float32.
@@ -91,7 +95,7 @@ def bilinear(x: torch.Tensor, size: tuple[int, int], norm: torch.Tensor | None =
     return y
 
 
-def bilinear_minmax(x: torch.Tensor, size: tuple[int, int], tiny: float) -> torch.Tensor:
+def bilinear_minmax(x: torch.Tensor, size: Sequence[int], tiny: float) -> torch.Tensor:
     """float32 `(y - lo) / (hi - lo).clamp_min(tiny)` of `y = bilinear(x.float(), size)`, lo / hi per image.
 
     x is `[B, 1, h, w]`. Two passes over the small input: the per-block min / max of y (not written), then y normalised.

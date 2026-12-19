@@ -11,7 +11,7 @@ Depth is clamped to [0, 300] as upstream; normals (camera frame) are re-normalis
 from __future__ import annotations
 
 import types
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import torch
 import torch.nn.functional as F
@@ -42,6 +42,15 @@ from .params import CANONICAL_FOCAL, MAX_DEPTH, geometry
 
 if TYPE_CHECKING:
     from fastforks.depth._runner import Context
+
+    class _GRU(ConvGRU):
+        """A ConvGRU after `_merge_gate_convs` (`convzr`) and `_fused_gru_weights` (`fused_*`)."""
+
+        convzr: nn.Conv2d
+        fused_widths: tuple[int, ...]
+        fused_zr: torch.Tensor
+        fused_q: torch.Tensor
+
 
 BINS = 256  # fixed: decoder num_depth_regressor_anchor
 
@@ -86,7 +95,7 @@ def _eager_cuda(x: torch.Tensor) -> bool:
 
 
 def _inference_gru(
-    gru: ConvGRU, hidden: torch.Tensor, cz: torch.Tensor, cr: torch.Tensor, cq: torch.Tensor, *inputs: torch.Tensor
+    gru: _GRU, hidden: torch.Tensor, cz: torch.Tensor, cr: torch.Tensor, cq: torch.Tensor, *inputs: torch.Tensor
 ) -> torch.Tensor:
     """Reuse the input channel buffer after the merged update + reset convolution (`_merge_gate_convs`).
 
@@ -127,7 +136,7 @@ def _pack(hidden: torch.Tensor, inputs: tuple[torch.Tensor, ...]) -> torch.Tenso
 
 
 def _gru_joint_context(
-    gru: ConvGRU, hidden: torch.Tensor, czr: torch.Tensor, cq: torch.Tensor, inputs: tuple[torch.Tensor, ...]
+    gru: _GRU, hidden: torch.Tensor, czr: torch.Tensor, cq: torch.Tensor, inputs: tuple[torch.Tensor, ...]
 ) -> torch.Tensor:
     """`_inference_gru` with the gate context in one buffer; bit-equal (the same adds, in place and contiguous)."""
     packed = _pack(hidden, inputs)
@@ -151,12 +160,18 @@ def _merge_gate_convs(decoder: nn.Module, *, channels_last: bool) -> None:
             z, r = gru.convz, gru.convr
             w = z.weight
             merged = nn.Conv2d(
-                z.in_channels, 2 * z.out_channels, z.kernel_size, padding=z.padding, device=w.device, dtype=w.dtype
+                z.in_channels,
+                2 * z.out_channels,
+                cast("tuple[int, int]", z.kernel_size),
+                padding=cast("tuple[int, int]", z.padding),
+                device=w.device,
+                dtype=w.dtype,
             )
+            zb, rb, mb = (cast("torch.Tensor", c.bias) for c in (z, r, merged))  # biased convs
             merged.weight.data = torch.cat([z.weight.data, r.weight.data]).contiguous(memory_format=fmt)
-            merged.bias.data = torch.cat([z.bias.data, r.bias.data])
+            mb.data = torch.cat([zb.data, rb.data])
             z.weight.data, r.weight.data = merged.weight.data.split(z.out_channels)
-            z.bias.data, r.bias.data = merged.bias.data.split(z.out_channels)
+            zb.data, rb.data = mb.data.split(z.out_channels)
             gru.convzr = merged
 
 
@@ -317,7 +332,7 @@ def _pad8(c: int) -> int:
     return c + (-c) % 8
 
 
-def _fused_gru_weights(gru: ConvGRU) -> None:
+def _fused_gru_weights(gru: _GRU) -> None:
     """Weights of the fused GRU convs: each input slice (h, then the x inputs) zero-padded to 8 channels.
 
     The CUTLASS kernels load 8 channels at a time, so gru08's 6-channel depth / confidence / normal input gets 2 zero
@@ -348,7 +363,7 @@ class _FusedGRU:
     """
 
     def __init__(
-        self, gru: ConvGRU, h: torch.Tensor, czr: torch.Tensor, cq: torch.Tensor, zr: torch.Tensor | None = None
+        self, gru: _GRU, h: torch.Tensor, czr: torch.Tensor, cq: torch.Tensor, zr: torch.Tensor | None = None
     ) -> None:
         """`czr` / `cq` get the conv biases added in place; `zr` (>= `h.numel() * 2` elements): the gate scratch."""
         self.gru, self.h = gru, h
@@ -360,7 +375,7 @@ class _FusedGRU:
         self.hx = torch.empty((1, ctot, hh, ww), dtype=h.dtype, device=h.device, memory_format=cl).zero_()  # pads: 0
         self.rhx = torch.zeros_like(self.hx)
         self.hx[:, :_HIDDEN].copy_(h)
-        bzr, bq = gru.convzr.bias.view(1, -1, 1, 1), gru.convq.bias.view(1, -1, 1, 1)
+        bzr, bq = (cast("torch.Tensor", c.bias).view(1, -1, 1, 1) for c in (gru.convzr, gru.convq))
         self.czr, self.cq = czr.add_(bzr).contiguous(memory_format=cl), cq.add_(bq).contiguous(memory_format=cl)
         self.zr = torch.empty(2 * h.numel(), dtype=h.dtype, device=h.device) if zr is None else zr  # z | r per pixel
         self.e0 = ConvEpiArgs(
@@ -408,7 +423,8 @@ def _fused_levels(ub: Any, net: list[torch.Tensor], inp: list[list[torch.Tensor 
         net[i] = t.half().contiguous(memory_format=torch.channels_last)
     grus = (ub.gru08, ub.gru16, ub.gru32)
     zr = torch.empty(2 * max(h.numel() for h in net), dtype=torch.float16, device=net[0].device)  # levels run in turn
-    return [_FusedGRU(g, h, c[0], c[2], zr) for g, h, c in zip(grus, net, inp, strict=True)]
+    ctx = [(cast("torch.Tensor", c[0]), cast("torch.Tensor", c[2])) for c in inp]  # the gru08 / 16 / 32 contexts
+    return [_FusedGRU(g, h, czr, cq, zr) for g, h, (czr, cq) in zip(grus, net, ctx, strict=True)]
 
 
 def _iteration_fused(
@@ -603,7 +619,7 @@ class Kernels(Runner):
         cnn_kernels.load(ctx.device)
         for gru in self.net.decoder.update_block.modules():
             if isinstance(gru, ConvGRU):
-                _fused_gru_weights(gru)
+                _fused_gru_weights(cast("_GRU", gru))
         for m in self.net.decoder.modules():
             if isinstance(m, LayerNorm2d):
                 m.half()  # the fp16 input's dtype (the statistics stay fp32)

@@ -141,10 +141,11 @@ class Kernels(_Matting):
 
     def __call__(self, image: torch.Tensor, trimap: torch.Tensor | None) -> dict[str, torch.Tensor]:
         """`_Matting.__call__`; with `torch_resize` the resizes, normalisations and layout changes as 3 kernels."""
-        tr, s = self.resize, self.ctx.params.size
-        if tr is None or not (image.dtype == torch.float32 and image.shape[1] == 3 and tr.supported(image)):  # noqa: PLR2004 - RGB
+        tr, s, norm = self.resize, self.ctx.params.size, self.norm  # set together
+        rgb = image.dtype == torch.float32 and image.shape[1] == 3  # noqa: PLR2004 - RGB
+        if tr is None or norm is None or not (rgb and tr.supported(image)):
             return super().__call__(image, trimap)
-        y = self._net(tr.bilinear_cl(image, (s, s), *self.norm))
+        y = self._net(tr.bilinear_cl(image, (s, s), *norm))
         return {"alpha": tr.bilinear_minmax(y, image.shape[-2:], _TINY)[:, 0]}
 
 

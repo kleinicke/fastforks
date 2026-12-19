@@ -35,14 +35,14 @@ class FastMHR(MHR):
         self.parent = torch.tensor(parents, dtype=torch.int32, device=device)
         self.offsets_d = self.offsets.to(device)
         self.prerot_d = self.prerotations.to(device)
-        self._lists = None
+        self._lists: tuple[torch.Tensor, torch.Tensor, torch.Tensor] | None = None
         self._skin_m: torch.Tensor | None = None
 
     def subset(self, vertices: torch.Tensor) -> FastMHR:
         """As `MHR.subset`; the vertex lists follow the new mesh."""
         out = super().subset(vertices)
         out._lists = None  # noqa: SLF001
-        return out  # ty: ignore[invalid-return-type]
+        return out
 
     def _vertex_lists(self) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """(offsets `[V + 1]`, joints, weights) of the skin entries sorted by vertex."""

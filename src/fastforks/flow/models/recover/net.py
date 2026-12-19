@@ -21,7 +21,7 @@ input is already scaled to [-1, 1] and padded (the core does both, as the card's
 
 from __future__ import annotations
 
-from typing import Literal, cast
+from typing import TYPE_CHECKING, Literal, cast
 
 import torch
 import torch.nn.functional as F
@@ -30,6 +30,9 @@ from torch import nn
 from fastforks._core.mlx_cast import to_float32, to_run_dtype
 from fastforks._core.upload import device_tensor
 from fastforks.flow._raft import ConvNextBlock, convex_upsample
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 FACTOR = 8  # fixed: the context encoders downsample by 8
 DIM = 128  # fixed: hidden state and context channels (upstream args.dim)
@@ -321,7 +324,7 @@ class ReCoVEr(nn.Module):
         """The six-channel input of the context encoder."""
         return torch.cat([image1, image2], dim=1).to(dtype)
 
-    upsample = staticmethod(convex_upsample)
+    upsample: Callable[[torch.Tensor, torch.Tensor], torch.Tensor] = staticmethod(convex_upsample)  # or a kernel
 
     def mask(self, net: torch.Tensor) -> torch.Tensor:
         """The convex upsampling logits."""

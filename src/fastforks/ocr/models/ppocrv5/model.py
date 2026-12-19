@@ -61,8 +61,10 @@ if TYPE_CHECKING:
 
     from fastforks.ocr._runner import Context
 
-    from .net.heads import DBHead
-    from .net.necks import LKPAN, RSEFPN, _IntraCL
+    from .net import Detector, Recognizer
+    from .net.backbones import _SE, PPHGNetV2B4, PPLCNetV3
+    from .net.heads import CTCHead, DBHead
+    from .net.necks import LKPAN, RSEFPN, _IntraCL, _RSELayer
 
 REC_BATCH = 6  # fixed: PaddleX OCR pipeline `TextRecognition.batch_size`
 FP16_NECK_SCALE = 256.0  # fixed: a power of two (exact); the server neck's ~1.5e6 peaks -> ~6e3 in float16
@@ -256,7 +258,7 @@ class _FvmRep(torch.nn.Module):
             msg = "_FvmRep: fold_affine first"
             raise ValueError(msg)
         self.depthwise = conv.groups == conv.in_channels > 1
-        self.stride, self.padding = conv.stride, conv.padding
+        self.stride, self.padding = _geometry(conv)
         self.act = _HARDSWISH if layer.act else 0
         self.nhwc = _dw_nhwc(conv, self.act)
         w = conv.weight.detach()
@@ -264,7 +266,8 @@ class _FvmRep(torch.nn.Module):
         self.bias = conv.bias.detach()
         a, c = _affine(layer.act_lab) if layer.act_lab is not None else (1.0, 0.0)
         k = conv.out_channels
-        self.affine = self.consts = None
+        self.affine: tuple[torch.Tensor, torch.Tensor] | None = None
+        self.consts: tuple[float, float] | None = None
         if (a, c) != (1.0, 0.0):
             self.affine = (w.new_full((k,), a, dtype=torch.float32), w.new_full((k,), c, dtype=torch.float32))
             self.consts = (a, c)
@@ -274,6 +277,11 @@ class _FvmRep(torch.nn.Module):
             return _depthwise(self, x)
         y = conv_ops.conv_fused(x, self.weight, self.bias, None, self.padding, self.stride, self.act)
         return y if self.affine is None else conv_ops.affine_act(y, *self.affine, 0)
+
+
+def _geometry(conv: torch.nn.Conv2d) -> tuple[tuple[int, int], tuple[int, int]]:
+    """A conv's `(stride, padding)` as pairs (its padding is never a string here)."""
+    return cast("tuple[int, int]", conv.stride), cast("tuple[int, int]", conv.padding)
 
 
 def _dw_nhwc(conv: torch.nn.Conv2d, act: int) -> bool:
@@ -301,8 +309,8 @@ def _depthwise(layer: _FvmRep | _FvmConvBN, x: torch.Tensor, out: torch.Tensor |
         if y is not None:
             return y
     y = conv_ops.dwconv(x, layer.weight, layer.bias, layer.stride, layer.padding, layer.act)
-    if consts is not None:
-        y = conv_ops.affine_act(y, *layer.affine, 0)
+    if consts is not None:  # an `_FvmRep` with its affine
+        y = conv_ops.affine_act(y, *cast("tuple[torch.Tensor, torch.Tensor]", layer.affine), 0)
     if out is not None:
         conv_ops.copy_into(out, y)
     return y if out is None else out
@@ -321,11 +329,11 @@ class _FvmConvBN(torch.nn.Module):
     def __init__(self, layer: ConvBN) -> None:
         super().__init__()
         conv, bn = layer.conv, layer.bn
-        s, t = bn_scale_shift(bn.weight, bn.bias, bn.running_mean, bn.running_var, bn.eps)
+        s, t = bn_scale_shift(bn.weight, bn.bias, *_running_stats(bn), bn.eps)
         self.bias = t.half()
         w = (conv.weight.float() * s[:, None, None, None]).half()
         self.depthwise = conv.groups == conv.in_channels > 1
-        self.stride, self.padding = conv.stride, conv.padding
+        self.stride, self.padding = _geometry(conv)
         self.act = _ACT_CODES[base_type(layer.act)]
         self.nhwc = _dw_nhwc(conv, self.act)
         self.out_channels = conv.out_channels
@@ -380,7 +388,8 @@ class _FvmHGBlock(torch.nn.Module):
 
     def __init__(self, block: _HGBlock) -> None:
         super().__init__()
-        self.layers, self.squeeze, self.excitation = block.layers, block.squeeze, block.excitation
+        self.layers, self.squeeze = block.layers, block.squeeze
+        self.excitation = cast("_FvmConvBN", block.excitation)  # `fvm_conv_bns` swapped all of the block's ConvBNs
         self.identity = block.identity
         self.mid = sum(_out_channels(m) for m in block.layers)
         self.next_mid = 0
@@ -400,7 +409,8 @@ class _FvmHGBlock(torch.nn.Module):
             if isinstance(layer, _FvmConvBN):
                 conv_ops.conv_fused_into(y, layer.weight, layer.bias, None, layer.padding, layer.stride, layer.act, out)
             else:  # a light layer: its depthwise conv writes into the slice
-                _depthwise(layer.conv2, layer.conv1(y), out)
+                light = cast("_LightConvBN", layer)
+                _depthwise(cast("_FvmConvBN", light.conv2), light.conv1(y), out)
             y, o = out, o + k
         y, e = self.squeeze(buf), self.excitation
         if not self.next_mid:
@@ -426,7 +436,7 @@ def _fvm_rec_pool(x: torch.Tensor) -> torch.Tensor:
 
 
 def _out_channels(layer: torch.nn.Module) -> int:
-    return layer.conv2.out_channels if isinstance(layer, _LightConvBN) else layer.out_channels
+    return cast("_FvmConvBN", layer.conv2 if isinstance(layer, _LightConvBN) else layer).out_channels
 
 
 def fvm_conv_bns(net: torch.nn.Module) -> int:
@@ -476,15 +486,24 @@ def _up(x: torch.Tensor, f: int, out: torch.Tensor | None = None) -> torch.Tenso
     return out
 
 
-def _cl(conv: torch.nn.Conv2d) -> torch.Tensor:
-    return conv.weight.detach().contiguous(memory_format=_CL)
+def _cl(conv: torch.nn.Module) -> torch.Tensor:
+    """A conv's (a `ModuleList` entry's) weight, channels-last."""
+    return cast("torch.nn.Conv2d", conv).weight.detach().contiguous(memory_format=_CL)
+
+
+def _bias(conv: torch.nn.Conv2d) -> torch.Tensor:
+    return cast("torch.Tensor", conv.bias)
+
+
+def _running_stats(bn: torch.nn.BatchNorm2d) -> tuple[torch.Tensor, torch.Tensor]:
+    return cast("torch.Tensor", bn.running_mean), cast("torch.Tensor", bn.running_var)
 
 
 def _bn_scale_shift(bn: torch.nn.Module, like: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     """Float32 per-channel scale and shift of an eval BatchNorm (`Identity`: 1, 0 on `like`'s device)."""
     if not isinstance(bn, torch.nn.BatchNorm2d):
         return torch.ones((), device=like.device), torch.zeros((), device=like.device)
-    return bn_scale_shift(bn.weight, bn.bias, bn.running_mean, bn.running_var, bn.eps)  # ty: ignore[invalid-argument-type]
+    return bn_scale_shift(bn.weight, bn.bias, *_running_stats(bn), bn.eps)
 
 
 class _FvmIntraCL(torch.nn.Module):
@@ -506,11 +525,11 @@ class _FvmIntraCL(torch.nn.Module):
         ):
             p = k // 2
             w = c.weight.float() + F.pad(v.weight.float(), (p, p, 0, 0)) + F.pad(q.weight.float(), (0, 0, p, p))
-            b = c.bias.float() + v.bias.float() + q.bias.float()
+            b = _bias(c).float() + _bias(v).float() + _bias(q).float()
             self.convs.append((w.half().contiguous(memory_format=_CL), b.half(), (p, p)))
         s, t = _bn_scale_shift(block.bn, block.ret.weight)
         w = block.ret.weight.float() * s[:, None, None, None]
-        self.ret = (w.half().contiguous(memory_format=_CL), (block.ret.bias.float() * s + t).half())
+        self.ret = (w.half().contiguous(memory_format=_CL), (_bias(block.ret).float() * s + t).half())
 
     def forward(self, x: torch.Tensor, out: torch.Tensor | None = None) -> torch.Tensor:
         """`x + relu(bn(ret(...)))`, into `out` (a channel slice) if given."""
@@ -539,7 +558,7 @@ class _FvmLKPAN(torch.nn.Module):
         self.inp = [_cl(c) for c in neck.inp_conv]
         self.head = [_cl(c) for c in neck.pan_head_conv]
         self.lat = [_cl(c) for c in neck.pan_lat_conv]
-        self.incl = torch.nn.ModuleList(_FvmIntraCL(b) for b in neck.incl)
+        self.incl = torch.nn.ModuleList(_FvmIntraCL(cast("_IntraCL", b)) for b in neck.incl)
 
     def forward(self, x: list[torch.Tensor]) -> torch.Tensor:
         def conv(x: torch.Tensor, w: torch.Tensor, res: torch.Tensor | None = None, stride: int = 1) -> torch.Tensor:
@@ -565,12 +584,12 @@ class _FvmLKPAN(torch.nn.Module):
         return out
 
 
-def _se_affine(ses: list[torch.nn.Module]) -> tuple[torch.Tensor, ...]:
+def _se_affine(ses: list[_SE]) -> tuple[torch.Tensor, ...]:
     """`_SE`s side by side (block diagonal), float32: `1 + clamp(A relu(B m + b) + a, 0, 1)` on channel means `m`."""
     w1 = torch.block_diag(*[se.conv1.weight.float().flatten(1).T for se in ses])
     w2 = torch.block_diag(*[se.conv2.weight.float().flatten(1).T * se.slope for se in ses])
-    b1 = torch.cat([se.conv1.bias.float() for se in ses])
-    return w1, b1, w2, torch.cat([se.conv2.bias.float() * se.slope + 0.5 for se in ses])
+    b1 = torch.cat([_bias(se.conv1).float() for se in ses])
+    return w1, b1, w2, torch.cat([_bias(se.conv2).float() * se.slope + 0.5 for se in ses])
 
 
 def _se_scale(m: torch.Tensor, se: tuple[torch.Tensor, ...]) -> torch.Tensor:
@@ -597,19 +616,21 @@ class _FvmRSEFPN(torch.nn.Module):
     def __init__(self, neck: RSEFPN, proj: torch.nn.ModuleList) -> None:
         super().__init__()
         ws, bs = [], []
-        for p, layer in zip(reversed(proj), reversed(neck.ins_conv), strict=True):  # top-down order: c5 first
+        ins = cast("list[_RSELayer]", list(reversed(neck.ins_conv)))  # top-down order: c5 first
+        inp = cast("list[_RSELayer]", list(reversed(neck.inp_conv)))
+        for p, layer in zip(cast("list[torch.nn.Conv2d]", list(reversed(proj))), ins, strict=True):
             w2 = layer.in_conv.weight.float().flatten(1)  # [k, m]
             ws.append(w2 @ p.weight.float().flatten(1))
-            bs.append(w2 @ p.bias.float())
+            bs.append(w2 @ _bias(p).float())
         k = ws[0].shape[0]
         self.shapes = [w.shape[1] for w in ws]
         self.mean_w = torch.block_diag(*[w.T for w in ws])  # channel means of the inputs -> of the conv outputs
         self.w, self.b = torch.cat([w.flatten() for w in ws]), torch.cat(bs)
         self.rows = torch.cat([torch.arange(k).repeat_interleave(c) + i * k for i, c in enumerate(self.shapes)])
         self.rows = self.rows.to(self.w.device)
-        self.se_ins = _se_affine([layer.se_block for layer in reversed(neck.ins_conv)])
-        self.inp = [_cl(layer.in_conv) for layer in reversed(neck.inp_conv)]
-        self.se_inp = _se_affine([layer.se_block for layer in reversed(neck.inp_conv)])
+        self.se_ins = _se_affine([layer.se_block for layer in ins])
+        self.inp = [_cl(layer.in_conv) for layer in inp]
+        self.se_inp = _se_affine([layer.se_block for layer in inp])
 
     def forward(self, x: list[torch.Tensor]) -> tuple[torch.Tensor, torch.Tensor]:
         """`[c2, c3, c4, c5]` -> (`cat([up(p5, 8), up(p4, 4), up(p3, 2), p2])` unscaled, its scales `[N, C]`)."""
@@ -629,7 +650,9 @@ class _FvmRSEFPN(torch.nn.Module):
                 conv_ops.conv_fused_into(c[i : i + 1], wi, bi, r, (0, 0), (1, 1), 0, y[i : i + 1])
             ys.append(y)
             off += k * ci
-        del res
+        res = None  # frees the last upsampled residual
+        y = ys[-1]
+        n, _, h, wd = y.shape
         q = self.inp[0].shape[0]
         out = torch.empty((n, 4 * q, h, wd), dtype=y.dtype, device=y.device, memory_format=_CL)
         conv = conv_ops.conv_fused
@@ -755,7 +778,7 @@ class _FvmDBHead(torch.nn.Module):
         return out
 
 
-def _pad_classes(head: torch.nn.Module) -> None:
+def _pad_classes(head: CTCHead) -> None:
     """Pad the CTC classifier to a multiple of 8 classes: zero weights and a -inf bias (zero probability, never best).
 
     `softmax_best` of the padded logits is that of the unpadded ones; cuBLAS takes its 16-byte aligned fp16 GEMM
@@ -792,10 +815,12 @@ class Kernels(Portable):
                 fvm_conv.load(ctx.device)
                 fvm_conv_bns(self.det)
                 fvm_conv_bns(self.rec)
-                self.det.backbone.stem.max_pool = self.rec.backbone.stem.max_pool = _fvm_same_max_pool2
-                self.rec.backbone.pool = _fvm_rec_pool
-                self.det.neck = _FvmLKPAN(self.det.neck)  # ty: ignore[invalid-assignment] - same call signature
-                self.det.head = _FvmDBHead(self.det.head)  # ty: ignore[invalid-assignment]
+                det, rec = cast("Detector", self.det), cast("Recognizer", self.rec)
+                det_bb, rec_bb = cast("PPHGNetV2B4", det.backbone), cast("PPHGNetV2B4", rec.backbone)
+                det_bb.stem.max_pool = rec_bb.stem.max_pool = _fvm_same_max_pool2
+                rec_bb.pool = _fvm_rec_pool
+                det.neck = _FvmLKPAN(cast("LKPAN", det.neck))  # ty: ignore[invalid-assignment] - same call signature
+                det.head = _FvmDBHead(det.head)  # ty: ignore[invalid-assignment]
             prepare_generic(self.det, ctx.device)
             prepare_generic(self.rec, ctx.device)
         else:
@@ -806,16 +831,18 @@ class Kernels(Portable):
                 fvm_conv.load(ctx.device)
                 fvm_rep_layers(self.det)
                 fvm_rep_layers(self.rec)
-                bb = self.det.backbone
+                det = cast("Detector", self.det)
+                bb = cast("PPLCNetV3", det.backbone)
                 bb.conv1 = _ConvBNCL(bb.conv1)  # ty: ignore[invalid-assignment] - same call signature
                 self._det_channels_last = True  # pages in the stem's layout (`_det_input`)
-                self.det.neck = _FvmRSEFPN(self.det.neck, bb.layer_list)  # ty: ignore[invalid-assignment]
+                det.neck = _FvmRSEFPN(cast("RSEFPN", det.neck), bb.layer_list)  # ty: ignore[invalid-assignment]
                 bb.layer_list = torch.nn.ModuleList(torch.nn.Identity() for _ in bb.layer_list)
-                self.det.head = _FvmDBHead(self.det.head)  # ty: ignore[invalid-assignment]
+                det.head = _FvmDBHead(det.head)  # ty: ignore[invalid-assignment]
         self.det_graphs = SmallShapeGraphs(super()._detect, pixels=_DETECTOR_GRAPH_PIXELS)
-        self.rec.head.logits = True  # the softmax and the greedy step in one pass (`_ctc_best`)
+        rec_head = cast("Recognizer", self.rec).head
+        rec_head.logits = True  # the softmax and the greedy step in one pass (`_ctc_best`)
         if self.dtype == torch.float16 and ctx.device.type == "cuda":
-            _pad_classes(self.rec.head)
+            _pad_classes(rec_head)
         self.rec_graphs = SmallShapeGraphs(super()._recognise, pixels=2**22)
 
     _levels = staticmethod(ocr_levels.levels)

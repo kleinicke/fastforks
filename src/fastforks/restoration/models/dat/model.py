@@ -443,7 +443,8 @@ def _prepare(net: DAT) -> None:
         elif isinstance(m, Adaptive_Spatial_Attention | Adaptive_Channel_Attention):
             for seq in (m.dwconv, m.channel_interaction, m.spatial_interaction):
                 i = next(i for i, b in enumerate(seq) if isinstance(b, nn.BatchNorm2d))
-                seq[i - 1], seq[i] = fuse_conv_bn(seq[i - 1], seq[i]), nn.Identity()
+                conv, bn = cast("nn.Conv2d", seq[i - 1]), cast("nn.BatchNorm2d", seq[i])
+                seq[i - 1], seq[i] = fuse_conv_bn(conv, bn), nn.Identity()
             override(m, _spatial_block if isinstance(m, Adaptive_Spatial_Attention) else _channel_block)
             if isinstance(m, Adaptive_Spatial_Attention):
                 override(m, _mask, "calculate_mask")

@@ -400,7 +400,7 @@ _read_ahead_lock = threading.Lock()
 _read_ahead_threads: dict[Path, threading.Thread] = {}  # the read-ahead of each file this process started
 
 
-def _read_through(path: Path, key: Callable[[str], object]) -> None:
+def _read_through(path: Path, key: Callable[[str], Any]) -> None:
     """Read `path` into the page cache: a safetensors file tensor by tensor in `key` order, else front to back."""
     try:
         with path.open("rb", buffering=0) as f:
@@ -420,11 +420,11 @@ def _read_through(path: Path, key: Callable[[str], object]) -> None:
         return
 
 
-def _natural_key(name: str) -> object:
+def _natural_key(name: str) -> list[int | str]:
     return [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", name)]
 
 
-def read_ahead(path: Path, order: Callable[[str], object] | None = None) -> threading.Thread:
+def read_ahead(path: Path, order: Callable[[str], Any] | None = None) -> threading.Thread:
     """Start a daemon thread that reads the checkpoint `path` into the page cache (a safetensors file tensor by tensor).
 
     For a conversion that visits the memory-mapped tensors in a known order (`order`: tensor name -> sort key, default

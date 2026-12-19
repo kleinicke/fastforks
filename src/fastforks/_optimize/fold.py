@@ -11,7 +11,7 @@ import logging
 import threading
 import warnings
 from collections import Counter
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import torch
 from torch import fx, nn
@@ -112,7 +112,7 @@ def reparam(model: nn.Module) -> bool:
     """
     for m in model.modules():
         if _conv_bn(m):
-            m.fuse = functools.partial(fuse_conv_bn, m[0], m[1])  # ty: ignore[invalid-assignment]
+            m.fuse = functools.partial(fuse_conv_bn, cast("nn.Conv2d", m[0]), cast("nn.BatchNorm2d", m[1]))  # ty: ignore[invalid-assignment]
     if any(hasattr(m, "reparameterize") or hasattr(m, "switch_to_deploy") or _timm_fuse(m) for m in model.modules()):
         _reparam_tree(model)
         return True

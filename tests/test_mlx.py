@@ -1716,7 +1716,7 @@ def test_mlx_loma_matches_torch():
     torch.manual_seed(0)
     params = Params(
         dim=64, input_dim=32, descriptor="dedode_b_vgg11", normalize_descriptor=True, heads=2, layers=4,
-        threshold=0.0, long_side=192, size=128, max_keypoints=256,
+        threshold=0.0, long_side=192, size=128, cuda_graphs=False, max_keypoints=256,
     )  # fmt: skip
     net = Matcher(params).eval()
     g = torch.Generator().manual_seed(1)

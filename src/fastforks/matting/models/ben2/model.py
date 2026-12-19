@@ -67,7 +67,7 @@ def _attn128(mha: torch.nn.MultiheadAttention) -> None:
         o = attn128.attention(q.transpose(0, 1), k.transpose(0, 1), v.transpose(0, 1))  # [B, L, 128] views
         return F.linear(o.transpose(0, 1), out.weight, out.bias), None
 
-    mha.forward = attention
+    mha.forward = attention  # ty: ignore[invalid-assignment] - an instance patch with the call signature it replaces
 
 
 class _Matting(TunableImageGraph, Runner):

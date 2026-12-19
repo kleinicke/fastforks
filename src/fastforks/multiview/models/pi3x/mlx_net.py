@@ -243,6 +243,9 @@ class _Metric:
 class MlxPi3X(pi3.MlxPi3):
     """Pi3X from the state dict `sd` in `dtype` (the name); `__call__`: the views of one scene."""
 
+    point_head: _ConvHead  # Pi3's are linear projections
+    conf_head: _ConvHead
+
     def __init__(self, sd: Mapping[str, Any], dtype: str) -> None:
         """Convert the weights (through the conversion cache, `mlx_port.recorded`)."""
         dt = self.dtype = mf.DTYPES[dtype]
@@ -283,7 +286,7 @@ class MlxPi3X(pi3.MlxPi3):
         self.fc_rot = pi3._linear(sd, "camera_head.fc_rot", f32)  # noqa: SLF001
         self._tables: OrderedDict[tuple[Any, ...], Any] = OrderedDict()
 
-    def __call__(self, images: mx.array, chunk: int = 64) -> dict[str, mx.array]:  # ty: ignore[invalid-method-override]
+    def __call__(self, images: mx.array, chunk: int = 64) -> dict[str, mx.array]:
         """Views `[S, 3, H, W]` float32 in `[0, 1]` (H, W multiples of 14) -> upstream's prediction, evaluated.
 
         `points` / `local_points` `[S, H, W, 3]` (metric), `conf` `[S, H, W, 1]` (the logit), `camera_poses`

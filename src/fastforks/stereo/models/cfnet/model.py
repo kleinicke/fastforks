@@ -8,7 +8,7 @@ strips with halos (same values, bounded memory at Middlebury-F); softmax and reg
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Protocol, cast
 
 import torch
 import torch.nn.functional as F
@@ -39,6 +39,26 @@ if TYPE_CHECKING:
     from fastforks.stereo._runner import Context
 
     Features = dict[str, torch.Tensor]
+
+    class _Hourglass(Protocol):
+        """`hourglass` / `hourglassup` (vendored, untyped): the stages `_hourglass_forward` runs."""
+
+        conv1: nn.Module
+        conv2: nn.Module
+        conv3: nn.Module
+        conv4: nn.Module
+        conv5: nn.Module
+        conv6: nn.Module
+        conv8: nn.Module
+        conv9: nn.Module
+        combine1: nn.Module
+        combine2: nn.Module
+        redir1: nn.Module
+        redir2: nn.Module
+
+    class _AddsInput(nn.Module):
+        _adds_input: bool  # `_plus_input`
+
 
 BATCHNORMS = (nn.BatchNorm2d, nn.BatchNorm3d)
 FP32_MODULES = ("dres0_5", "dres1_5", "dres0_6", "dres1_6")
@@ -289,7 +309,7 @@ def _adds_input_forward(m: nn.Module, x: torch.Tensor) -> torch.Tensor:
     return conv_residual(m, x, x)
 
 
-def _hourglass_forward(hg: nn.Module, x: torch.Tensor, *up_feats: torch.Tensor) -> torch.Tensor:
+def _hourglass_forward(hg: _Hourglass, x: torch.Tensor, *up_feats: torch.Tensor) -> torch.Tensor:
     """`hourglass` / `hourglassup` with both skip adds in the upsampling convs' BatchNorm epilogues, Mish in place."""
     from fastforks.shared.cnn_kernels import conv_residual  # noqa: PLC0415 - kernels only
 
@@ -342,7 +362,8 @@ class Kernels(Runner):
             setattr(self.net, name, nn.Identity())
         fe = self.net.feature_extraction
         for seq in (fe.upconv6, fe.upconv5, fe.upconv4, fe.upconv3):  # nearest 2x + 3x3 conv as one transposed conv
-            seq[0], seq[1][0] = nn.Identity(), up_deconv(seq[1][0])
+            up = cast("nn.Sequential", seq[1])
+            seq[0], up[0] = nn.Identity(), up_deconv(cast("nn.Conv2d", up[0]))
         if not prepare_generic(self.net, ctx.device):
             msg = "kernels: no conv + BatchNorm run was fused (the module tree changed)"
             raise RuntimeError(msg)
@@ -358,7 +379,7 @@ class Kernels(Runner):
                 override(m, _hourglass_forward)
         for m in (self.net.dres1, self.net.confidence1_s3, self.net.confidence1_s2):
             override(m, _adds_input_forward)
-            m._adds_input = True  # noqa: SLF001
+            cast("_AddsInput", m)._adds_input = True  # noqa: SLF001
         for name, m in keep.items():
             setattr(self.net, name, m)
         self._graphs = SmallShapeGraphs(
