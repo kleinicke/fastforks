@@ -11,7 +11,7 @@
 | software | JetPack 6 (L4T 36.4.7), torch 2.11, CUDA 12.6 kernels, cuDNN 9.3 |
 | torch (rows) | 2.11.0 |
 | measured | 2026-12-13 to 2026-12-19 |
-| rows | 1188 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
+| rows | 1200 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -127,6 +127,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`distill-any-depth-s`](../models/depth.md#depth_anything_v2) | 59.6 | – | 31.9 (golden fail) | – | – | 221 / 264 | – |
 | [`lingbot-depth`](../models/depth.md#lingbot_depth) | 1623 | – | 1317 | – | 1.2x | 1490 / 1738 | 1112 / 1180 |
 | [`lingbot-depth-dc`](../models/depth.md#lingbot_depth) | 1617 | – | 1273 | – | 1.3x | 1490 / 1738 | 1112 / 1180 |
+| [`lotus-normal-d-v1-1`](../models/depth.md#lotus) | 1491 | – | 847 | – | 1.8x | 2627 / 3214 | 2448 / 2634 |
 | [`lotus-normal-g-v1-1`](../models/depth.md#lotus) | 1476 | – | 839 | – | 1.8x | 2628 / 2820 | 2448 / 3026 |
 | [`marigold-depth-v1-1`](../models/depth.md#marigold) | 2478 | – | 1340 | – | 1.8x | 2626 / 3340 | 2448 / 2778 |
 | [`marigold-normals-lcm-v0-1`](../models/depth.md#marigold_normals) | 1546 | – | 874 | – | 1.8x | 2643 / 3104 | 2347 / 2770 |
@@ -567,6 +568,7 @@ Note: the card has no kernels mode.
 | [`vitpose-base`](../models/pose.md#vitpose) | 107 | 86.6 | 1.2x | 283 / 366 | 302 / 372 |
 | [`vitpose-base-simple`](../models/pose.md#vitpose) | 118 | 79.6 | 1.5x | 298 / 372 | 296 / 318 |
 | [`vitpose-plus-base`](../models/pose.md#vitpose) | 109 | 85.0 | 1.3x | 283 / 366 | 302 / 372 |
+| [`vitpose-plus-huge`](../models/pose.md#vitpose) | OOM | 450 | – | – | 1390 / 1538 |
 | [`vitpose-plus-large`](../models/pose.md#vitpose) | 284 | 244 | 1.2x | 715 / 778 | 738 / 796 |
 | [`vitpose-plus-small`](../models/pose.md#vitpose) | 50.2 | 38.0 | 1.3x | 142 / 190 | 152 / 190 |
 | [`yunet-n`](../models/pose.md#yunet) | 27.9 | 14.6 | 1.9x | 96 / 114 | 80 / 86 |
@@ -583,6 +585,7 @@ Note: the card has no kernels mode.
 | [`c-radio-v3-b`](../models/features.md#c_radio) | 14.8 | 8.48 | 1.7x | 223 / 396 | 220 / 256 |
 | [`c-radio-v3-h`](../models/features.md#c_radio) | 43.5 | 43.9 | 1.0x | 1308 / 1540 | 1286 / 1422 |
 | [`c-radio-v3-l`](../models/features.md#c_radio) | 28.2 | 22.9 | 1.2x | 647 / 768 | 646 / 708 |
+| [`c-radio-v4-h`](../models/features.md#c_radio) | OOM | 44.2 | – | – | 1286 / 1422 |
 | [`c-radio-v4-so400m`](../models/features.md#c_radio) | 33.3 | 33.5 | 1.0x | 879 / 1076 | 872 / 920 |
 | [`clip-b16-laion2b`](../models/features.md#clip) | 14.5 | 8.35 | 1.7x | 191 / 368 | 187 / 216 |
 | [`clip-b16-openai`](../models/features.md#clip) | 15.5 | 8.29 | 1.9x | 193 / 368 | 187 / 236 |
@@ -600,6 +603,7 @@ Note: the card has no kernels mode.
 | [`convnext_tiny.fb_in22k`](../models/features.md#convnext_features) | 15.4 | 5.36 | 2.9x | 75 / 130 | 71 / 116 |
 | [`dinov2-vitb14`](../models/features.md#dinov2) | 15.5 | 10.7 | 1.5x | 188 / 208 | 192 / 232 |
 | [`dinov2-vitb14-reg`](../models/features.md#dinov2) | 13.9 | 10.6 | 1.3x | 189 / 208 | 192 / 232 |
+| [`dinov2-vitg14`](../models/features.md#dinov2) | 122 | OOM | – | 2212 / 2354 | – |
 | [`dinov2-vitl14`](../models/features.md#dinov2) | 38.2 | 29.9 | 1.3x | 600 / 626 | 606 / 628 |
 | [`dinov2-vitl14-reg`](../models/features.md#dinov2) | 35.2 | 30.2 | 1.2x | 603 / 648 | 606 / 628 |
 | [`dinov2-vits14`](../models/features.md#dinov2) | 13.2 | 4.71 | 2.8x | 56 / 60 | 58 / 84 |
@@ -624,6 +628,7 @@ Note: the card has no kernels mode.
 | [`siglip2-so400m16-512`](../models/features.md#siglip2) | 33.3 | 32.2 | 1.0x | 856 / 1032 | 847 / 894 |
 | [`tipsv2-b14`](../models/features.md#tipsv2) | 13.4 | 10.8 | 1.2x | 187 / 206 | 190 / 232 |
 | [`tipsv2-l14`](../models/features.md#tipsv2) | 33.5 | 30.4 | 1.1x | 599 / 626 | 602 / 628 |
+| [`vjepa2-vitg-fpc64-256`](../models/features.md#vjepa2) | OOM | OOM | – | – | – |
 | [`vjepa2-vitl-fpc64-256`](../models/features.md#vjepa2) | 41.9 | 32.1 | 1.3x | 599 / 628 | 595 / 628 |
 
 ## Retrieval
@@ -854,6 +859,12 @@ Note: measured with PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True; with the d
 
 ## Volume
 
+### Volume, synthetic, 192x192
+
+| model | time (ms): portable fp16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
+|---|---|---|---|---|---|
+| [`nnfoundation-vit`](../models/volume.md#nnfoundation) | 9749 | 6643 | 1.5x | 1472 / 1714 | 1424 / 1798 |
+
 ### Volume, synthetic, 200x200
 
 | model | time (ms): portable fp16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
@@ -872,7 +883,7 @@ Note: measured with PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True; with the d
 
 ## Random-weight estimates
 
-19 models whose checkpoints were not on this device yet, timed with random weights of the same architecture, shapes and dtypes (`docs/data/speed-random/jetson-orin-nano-super-8gb.jsonl`). Speed and memory only: no golden check, and data-dependent steps (detection post-processing, OCR, matching) may take a different time than on real images with the real weights. A model leaves this section once it is measured with its real checkpoint.
+16 models whose checkpoints were not on this device yet, timed with random weights of the same architecture, shapes and dtypes (`docs/data/speed-random/jetson-orin-nano-super-8gb.jsonl`). Speed and memory only: no golden check, and data-dependent steps (detection post-processing, OCR, matching) may take a different time than on real images with the real weights. A model leaves this section once it is measured with its real checkpoint.
 
 ### Stereo, synthetic, 994x1482, random weights
 
@@ -893,13 +904,11 @@ Note: measured with PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True; with the d
 | model | time (ms): portable fp16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|
 | [`hrnet-w48`](../models/pose.md#hrnet) | 186 | 103 | 1.8x | 263 / 304 | 228 / 294 |
-| [`vitpose-plus-huge`](../models/pose.md#vitpose) | 546 | 446 | 1.2x | 1361 / 1526 | 1390 / 1538 |
 
 ### Features, synthetic, 224x224, random weights
 
 | model | time (ms): portable fp16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|
-| [`c-radio-v4-h`](../models/features.md#c_radio) | – | 44.2 | – | – | 1286 / 1422 |
 | [`dinov3-convnext-base`](../models/features.md#dinov3_convnext) | 24.7 | 11.1 | 2.2x | 187 / 194 | 190 / 220 |
 | [`dinov3-convnext-large`](../models/features.md#dinov3_convnext) | 25.7 | 18.5 | 1.4x | 398 / 440 | 403 / 444 |
 | [`dinov3-convnext-small`](../models/features.md#dinov3_convnext) | 24.4 | 10.4 | 2.3x | 113 / 130 | 115 / 156 |
@@ -925,12 +934,6 @@ Note: measured with PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True; with the d
 | model | time (ms): portable fp16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|
 | [`track-on-r`](../models/tracking.md#track_on) | 7882 | 5850 | 1.3x | 1009 / 1398 | 884 / 1222 |
-
-### Volume, synthetic, 192x192, random weights
-
-| model | time (ms): portable fp16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
-|---|---|---|---|---|---|
-| [`nnfoundation-vit`](../models/volume.md#nnfoundation) | 9752 | 6653 | 1.5x | 1472 / 1714 | 1424 / 1798 |
 
 ### Volume, synthetic, 200x200, random weights
 
