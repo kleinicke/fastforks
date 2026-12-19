@@ -5627,6 +5627,21 @@ _ORIN_NANO: dict[MeasuredKey, tuple[_Profile, ...]] = {
         ),
         _TORCH_211_ORIN,
     ),
+    # u2net-human-seg 1080x1920 (12-19, random wts): 38.685 -> 29.426 ms (1.31x, identical), reserved 236 -> 346 MiB.
+    ("u2net-human-seg@1", "kernels", "float16", "f32-bchw-contiguous", (1080, 1920)): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn90300",
+                "cutlass_conv@954ef2492f4c:sm_87",
+                "fvm_conv@ceb960b5dd29:sm_87",
+                "igev@c667aeac5bd3:sm_87",
+                "resize_cat@23f7901ee7c0:sm_87",
+                "resize_cat_px@963a7ffdd5fe:sm_87",
+            ),
+            ("13f0396e3f6fbc1d7ab55a8558640bef306a59b9110a5c595eb949ff69cf2414",),
+        ),
+        _TORCH_211_ORIN,
+    ),
     # clip-b16-openai 224x224 (12-13): 15.879 -> 8.066 ms (1.97x), peak reserved 208 -> 234 MiB.
     ("clip-b16-openai@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (
