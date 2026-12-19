@@ -4950,6 +4950,59 @@ _register_classifiers(
 )
 
 
+# Portable classifiers. All seven layouts passed on all three _IMAGE_HOSTS, including capture.
+# Selection SHA-256 26d65417538c1bfe615792a2b1fdeb029eed54fec30c2ae38b2ebc0fe5442f27
+def _register_portable_classifiers(
+    provider: tuple[str, str],
+    half: tuple[tuple[int, int], ...],
+    single: tuple[tuple[int, int], ...],
+    checkpoints: dict[str, tuple[str, ...]],
+) -> None:
+    for ref, digests in checkpoints.items():
+        profiles = _profiles(((), digests), *_IMAGE_HOSTS)
+        for profile in profiles:
+            PROFILE_BUILDERS[ref, profile] = provider
+        for dtype, sizes in (("float16", half), ("float32", single)):
+            for layout in (*_CLASSIFIER_LAYOUTS, *_HOST_RGB):
+                for size in sizes:
+                    APPROVED[ref, "portable", dtype, layout, size] = profiles
+
+
+_register_portable_classifiers(
+    ("timm", "1.0.30"),
+    _CLASSIFIER_SIZES,
+    ((224, 224), (480, 640), (720, 1280)),
+    {
+        "hgnetv2_b4.ssld_stage2_ft_in1k@1": ("8d05f750c5301cd5c7d5139ae2417d13711da2c6ab067653579848bf31dcbeba",),
+    },
+)
+_register_portable_classifiers(
+    ("timm", "1.0.30"),
+    _CLASSIFIER_SIZES,
+    _CLASSIFIER_SIZES,
+    {
+        "efficientvit_b2.r288_in1k@1": ("f5726851b5c55fab49f8302a79c3a898814e11bc20df76cc23cab28ae15c7328",),
+    },
+)
+_register_portable_classifiers(
+    ("torchvision", "0.29.1+cu130"),
+    _CLASSIFIER_SIZES,
+    (),
+    {
+        "resnet50.tv2_in1k@1": ("11ad3fa62ca79e40addfd354a8ec4b7c75143b3038b8d2a807fbc68deab379ca",),
+    },
+)
+_register_portable_classifiers(
+    ("torchvision", "0.29.1+cu130"),
+    _CLASSIFIER_SIZES,
+    _CLASSIFIER_SIZES,
+    {
+        "efficientnet_b0.tv_in1k@1": ("7f5810bc96def8f7552d5b7e68d53c4786f81167d28291b21c0d90e1fca14934",),
+        "mobilenet_v2.tv2_in1k@1": ("7ebf99e03e254b273379b23edca7ec0da9f48273b23a332b93c1c99d49e86e8f",),
+    },
+)
+
+
 # Jetson Orin Nano Super 8 GB (25 W, clocks pinned), torch 2.11, measured with tools/graph_profile_device.py: each
 # entry replays bit-identical outputs and is at least 5 % faster than eager. Comments: eager -> graph ms, peak reserved.
 _TORCH_211_ORIN: _HostRuntime = ("2.11.0", "Orin", "native", None, None, None, None, 6)

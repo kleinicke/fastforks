@@ -216,7 +216,11 @@ def test_host_rgb_profiles_use_only_measured_desktop_runtimes() -> None:
             sides = half if dtype == "float16" else single
             hosts = [h for h, widths in zip(measured._IMAGE_HOSTS, sides, strict=True) if size[0] in widths]
         elif ref in classifiers:
-            hosts = [h for h in measured._IMAGE_HOSTS if (h, ref, layout, size) not in measured._CLASSIFIER_EXCLUDED]
+            hosts = [
+                h
+                for h in measured._IMAGE_HOSTS
+                if mode == "portable" or (h, ref, layout, size) not in measured._CLASSIFIER_EXCLUDED
+            ]
         elif ref in measured._FEATURE_BYTES or ref in detectors or ref in measured._TATR_MODELS:
             hosts.append(measured._TORCH_214_NATIVE_OMP_UNSET_THREADS_1)
             if (ref, layout, size) not in excluded_two:
@@ -233,6 +237,22 @@ def test_host_rgb_profiles_use_only_measured_desktop_runtimes() -> None:
         assert (ref, "kernels", "float16", "u8-hwc-numpy", (1080, 1920)) not in measured.APPROVED
 
 
+def _check_portable_classifier(ref: str, profile: tuple[object, ...]) -> None:
+    from fastforks._core import _measured_graphs as measured  # noqa: PLC0415
+
+    assert profile[:-2] in measured._IMAGE_HOSTS
+    cases = {
+        (dtype, size)
+        for (name, mode, dtype, _, size), entries in measured.APPROVED.items()
+        if name == ref and mode == "portable" and profile in entries
+    }
+    assert cases
+    for dtype, size in cases:
+        assert size in measured._CLASSIFIER_SIZES
+        for layout in (*measured._CLASSIFIER_LAYOUTS, *measured._HOST_RGB):
+            assert profile in measured.APPROVED[ref, "portable", dtype, layout, size]
+
+
 def test_classification_profiles_check_the_model_provider_and_checkpoint() -> None:
     from fastforks import classification  # noqa: PLC0415
     from fastforks._core import _measured_graphs as measured  # noqa: PLC0415
@@ -247,6 +267,9 @@ def test_classification_profiles_check_the_model_provider_and_checkpoint() -> No
         assert provider == card.params["library"]
         variant = next(v for v in card.variants if v.ref == ref)
         assert profile[-1] == tuple(w.sha256 for w in variant.weights)
+        if not profile[-2]:
+            _check_portable_classifier(ref, profile)
+            continue
         head = (ref, "kernels", "float16")
         sizes = {k[-1] for k, entries in measured.APPROVED.items() if k[:3] == head and profile in entries}
         assert sizes

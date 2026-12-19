@@ -157,6 +157,25 @@ Warm times average the two run orders, using the median of the final eight calls
 in each. DINOv2 ViT-B/14 with registers stays eager for single-threaded 224-square
 BCHW uint8 because the capture cost exceeded the savings in one order.
 
+## Portable classification on Linux CUDA
+
+EfficientViT-B2, HGNetV2-B4, EfficientNet-B0, MobileNet-V2 and ResNet-50 qualified for 735
+automatic replay settings on the RTX 5060 Ti 16 GB with PyTorch 2.14.1+cu130 and the native allocator.
+The 420 FP16 settings cover four input sizes from 224 × 224 to 1080 × 1920. FP32 qualifies for
+315 settings. ResNet-50 FP32 stays eager at every size and HGNetV2-B4 FP32 stays eager at full HD.
+
+The two trials used disjoint sets of three COCO photos. Each alternated eager and replay order, timed
+15 synchronized calls including capture and checked held outputs and a second stream. All seven input
+layouts and all three desktop thread settings had to save at least 5% in both total and warm time.
+Across qualifying settings median time fell 47.7% in total and 67.0% warm. Median peak allocated memory
+rose 28 MiB and reserved memory rose 56 MiB in the second trial with matched single-stream starts.
+
+| FP16, 224 × 224 float32 BCHW, eight threads | 15 eager calls (ms) | 15 calls including capture (ms) |
+| --- | ---: | ---: |
+| EfficientViT-B2 | 172.63 | 63.94 |
+| HGNetV2-B4 | 70.76 | 32.78 |
+| ResNet-50 | 49.94 | 25.66 |
+
 ## Classification: ConvNeXt (and the other `fvm_conv` families)
 
 The measurements below are from an RTX 5060 Ti. Datacenter suggestions are untested; profile on the target GPU.
