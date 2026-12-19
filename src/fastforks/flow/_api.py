@@ -40,7 +40,7 @@ TASK = "flow"
 
 def _neighbors(first: object, second: object) -> bool:
     """Prove the two batches are consecutive slices of one clip, without reading any pixels."""
-    if type(first) is np.ndarray and type(second) is np.ndarray:
+    if type(first) is np.ndarray and type(second) is np.ndarray:  # exact type: not a module
         return (
             first.ndim == 4  # noqa: PLR2004 - BHWC
             and len(first) > 1

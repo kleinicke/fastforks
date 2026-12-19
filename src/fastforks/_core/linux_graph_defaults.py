@@ -293,7 +293,7 @@ def _image_key(head: tuple[str, str, str], call: object, device: torch.device, *
     # The upload precedes capture, but its cost counts towards the public request budget.
     if task in _HOST_RGB_TASKS and _is_pil(call):
         return (*head, "u8-pillow-rgb", (call.height, call.width)) if call.mode == "RGB" else None
-    if type(call) is np.ndarray and task in _HOST_RGB_TASKS:
+    if type(call) is np.ndarray and task in _HOST_RGB_TASKS:  # exact type: not a module
         if call.ndim != _HWC or call.shape[2] != _RGB or call.dtype != np.uint8 or not call.flags.c_contiguous:
             return None
         layout = "u8-hwc-numpy" if call.flags.writeable else "u8-hwc-numpy-readonly"

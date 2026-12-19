@@ -5,6 +5,7 @@ from __future__ import annotations
 import functools
 from typing import TYPE_CHECKING
 
+from fastforks._core.patch import base_type
 from fastforks.shared import libnet
 
 if TYPE_CHECKING:
@@ -42,7 +43,7 @@ def _gemm_misaligned_pointwise(net: torch.nn.Module) -> int:
     for mod in list(net.modules()):
         for name, c in list(mod.named_children()):
             if (
-                type(c) is torch.nn.Conv2d
+                base_type(c) is torch.nn.Conv2d
                 and c.kernel_size == (1, 1)
                 and c.stride == (1, 1)
                 and c.padding == (0, 0)

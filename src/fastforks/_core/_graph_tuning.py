@@ -34,7 +34,7 @@ def _workload(task: str, inputs: BenchInputs) -> object:
         return defaults.ImagePair(*args)
     if len(args) != 1:
         return None
-    if task == "restoration" and kwargs.keys() == {"tile"} and type(kwargs["tile"]) is int:
+    if task == "restoration" and kwargs.keys() == {"tile"} and type(kwargs["tile"]) is int:  # exact type: not a module
         return defaults.TiledImage(args[0], kwargs["tile"])
     if task == "pose" and kwargs.keys() == {"boxes"}:
         return defaults.PoseBoxes(args[0], kwargs["boxes"])

@@ -95,7 +95,7 @@ def test_sica_float32_context() -> None:
                 torch.testing.assert_close(got, want, rtol=1e-5, atol=1e-5)
 
 
-@pytest.mark.skipif(not torch.cuda.is_available(), reason="fp16 GEMM with float32 output needs CUDA")
+@pytest.mark.gpu  # fp16 GEMM with float32 output needs CUDA
 def test_context_channels_last() -> None:
     """`_context` reads a channels-last `f` in place: upstream's NCHW `f.view(b, n, -1)` product, float32 sums."""
     from fastforks.matting.models.inspyrenet.model import _context  # noqa: PLC0415

@@ -23,7 +23,7 @@
 |---|---|---|---|
 | A. `sam3.1` image variant | Native-to-ours converter (key map above), variant + card + golden from upstream `build_sam3_image_model(checkpoint=sam3.1)`, speed rows | ~1 day | Small, since the net code is unchanged. Meta claims gains for tracking / VOS, so image quality vs SAM 3 is unknown (SA-Co eval needed). `video` must refuse this variant until C exists. |
 | B. Text-prompted video (detector + tracker) | Our family has no detector-driven video yet; SAM 3 has the same gap | part of C | |
-| C. Multiplex tracker port | Port `VideoTrackingDynamicMultiplex` (inference only), multiplex mask decoder, tri-neck; parity vs upstream on a clip; then kernels (bucketed batch of 16 objects fits our graph buckets) | 1-2 weeks | Large. The upstream code mixes demo / training paths. Upstream parity needs the full `sam3` package env (exp 007 has one). The claimed ~7x speed-up is at 128 objects on H100 and matters little for 1-5 objects. |
+| C. Multiplex tracker port | Port `VideoTrackingDynamicMultiplex` (inference only), multiplex mask decoder, tri-neck; parity vs upstream on a clip; then kernels (bucketed batch of 16 objects fits our graph buckets) | 1-2 weeks | Large. The upstream code mixes demo / training paths. Upstream parity needs the full `sam3` package environment. The claimed ~7x speed-up is at 128 objects on H100 and matters little for 1-5 objects. |
 
 ## Recommendation
 

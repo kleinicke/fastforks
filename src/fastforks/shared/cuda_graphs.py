@@ -268,7 +268,8 @@ def free_captured(e: BaseException, *, collect: bool = True) -> None:
 
 def _copy(out: Any) -> Any:  # noqa: ANN401 - a tensor or a list / tuple / dict of them
     """Fresh copies of a graph's output, in the same structure."""
-    if out is None or type(out) is int:  # fixed feature grid dimensions are part of the captured shape
+    # fixed feature grid dimensions are part of the captured shape
+    if out is None or type(out) is int:  # exact type: not a module
         return out
     if isinstance(out, torch.Tensor):
         return out.clone()

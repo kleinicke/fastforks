@@ -38,6 +38,12 @@ UNVALIDATED: dict[str, tuple[str, ...]] = {
         "portable float16",
         "portable float32",
     ),
+    # 2026-12-18 MLX ports, parity against our CPU float32 output (commits a7c8e517b, 93e2e406b); BioCLIP's
+    # reference pins are Git-only, not on the Mac.
+    "pi3x@1": ("portable float16", "portable float32"),
+    "loopmap@1": ("portable float16", "portable float32"),
+    "bioclip@1": ("portable float16", "portable float32"),
+    "bioclip-2@1": ("portable float16", "portable float32"),
     "lvface-t@1": ("portable float16", "portable float32"),
     "lvface-s@1": ("portable float16", "portable float32"),
     "lvface-b@1": ("portable float16", "portable float32"),
