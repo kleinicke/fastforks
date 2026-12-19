@@ -5,7 +5,7 @@ toolkit = "12.6"
 sources_sha256 = "87ffb5bc938eacb000f0d7751873aa2ec0c1e6ff53f4845ea534be4d8f005a59"  # build.toml + sources, checked by the tests
 kind = "cubin"
 os = "linux-aarch64"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0"
 derived_from = "Fastforks Sapiens decoder affine and SiLU sequence."
 

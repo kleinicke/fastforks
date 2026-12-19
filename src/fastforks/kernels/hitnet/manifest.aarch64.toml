@@ -5,7 +5,7 @@ toolkit = "12.6"
 sources_sha256 = "f1bd8d7797675b182814af0cc10f82e8ed6def52d6f22427f5eab31de0fe6297"  # build.toml + sources, checked by the tests
 kind = "cubin"
 os = "linux-aarch64"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0"
 derived_from = "our HITNet fork (hitnet-official efe9fb7, kernels.cu): level-init cost + argmin, tile SAD, refinement warp SAD; fastforks: first convolution / transposed convolution of the feature head"
 

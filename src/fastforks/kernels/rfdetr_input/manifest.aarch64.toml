@@ -5,7 +5,7 @@ toolkit = "12.6"
 sources_sha256 = "e3a8523b011f33e451ca277014725135ad00ada7cf65d95ba822587723fcec1b"  # build.toml + sources, checked by the tests
 kind = "cubin"
 os = "linux-aarch64"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0"
 derived_from = "FastForks fused square image resize and channel normalization for RF-DETR inference"
 

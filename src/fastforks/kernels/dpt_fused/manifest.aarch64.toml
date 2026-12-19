@@ -5,7 +5,7 @@ toolkit = "12.6"
 sources_sha256 = "c3625e5876e5ad5e2c5782bb52222e0e06ad461583229f8ffb57f510479e280e"  # build.toml + sources, checked by the tests
 kind = "shared"
 os = "linux-aarch64"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0 AND BSD-3-Clause"
 derived_from = "our mono-depth fork (attempt/trtgap 2171802: mfs_fused.cu, mono_kernels.cu), itself from our classification-CNN / RAFT-Stereo kernels; compiled against CUTLASS v4.7.1 headers (BSD-3-Clause)"
 

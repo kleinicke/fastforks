@@ -5,7 +5,7 @@ toolkit = "12.6"
 sources_sha256 = "a4d531035ac435d4f29bea75a8bc9ac8f8d0fa55cee03e1b73c0f2c9ad3815d9"  # build.toml + sources, checked by the tests
 kind = "cubin"
 os = "linux-aarch64"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0"
 derived_from = "FastForks MVSplat bilinear feature sampling and dot product"
 

@@ -5,7 +5,7 @@ toolkit = "12.6"
 sources_sha256 = "bff288deb82d4a3eaa27c5bbf5ee65340a28024db32d29ae951a96fb151f91cb"  # build.toml + sources, checked by the tests
 kind = "cubin"
 os = "linux-aarch64"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0"
 derived_from = "fastforks; the float32 operation order of ATen's CUDA upsample_bilinear2d and antialiased upsample kernels (same bits)"
 

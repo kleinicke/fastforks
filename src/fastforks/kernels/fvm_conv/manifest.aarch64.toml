@@ -5,7 +5,7 @@ toolkit = "12.6"
 sources_sha256 = "318b2050c8e1a79519ee2ab6e7716489c73a24d0e713e60c439ed8866056dd06"  # build.toml + sources, checked by the tests
 kind = "shared"
 os = "linux-aarch64"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0 AND BSD-3-Clause"
 derived_from = "fast-vision-models classification/fast/csrc/fused_conv.cu ; compiled against CUTLASS v4.7.1 headers (BSD-3-Clause)"
 

@@ -5,7 +5,7 @@ toolkit = "12.6"
 sources_sha256 = "16808f044667d0396414fd30bf54406635ef4b67c4f292d8f5ce4f5fb003be23"  # build.toml + sources, checked by the tests
 kind = "cubin"
 os = "linux-aarch64"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0"
 derived_from = "our RAFT-Stereo kernels (`raft` library), adapted to RAFT optical flow: on-the-fly correlation lookup over a pooled fmap2 pyramid"
 

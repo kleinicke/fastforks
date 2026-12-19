@@ -5,7 +5,7 @@ toolkit = "12.6"
 sources_sha256 = "ea2136d3be5eefde9c9b6216c2582130c39fc5d26ebba8821347c2d56a1e5113"  # build.toml + sources, checked by the tests
 kind = "cubin"
 os = "linux-aarch64"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0"
 derived_from = "FastForks shifted-window feature rearrangement"
 

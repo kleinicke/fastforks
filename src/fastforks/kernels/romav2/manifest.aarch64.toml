@@ -5,7 +5,7 @@ toolkit = "12.6"
 sources_sha256 = "d3a37853ec46ed34890fad8b2773ca0faff1207e038b48ffed4c8751d895f55a"  # build.toml + sources, checked by the tests
 kind = "cubin"
 os = "linux-aarch64"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0"
 derived_from = "our RAFT optical-flow correlation lookup (`raft_flow` library: integer-window dot products with shared bilinear weights), adapted to RoMa v2's fp32 local correlation (grid_sample, align_corners=False, zeros outside); our code, no upstream RoMa v2 code"
 

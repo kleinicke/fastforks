@@ -5,7 +5,7 @@ toolkit = "12.6"
 sources_sha256 = "b25ba329c3554eb19cf84f41507618eac7e7101701e51de7189c4f790ed89902"  # build.toml + sources, checked by the tests
 kind = "cubin"
 os = "linux-aarch64"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0"
 derived_from = "our code: Nister's five-point essential-matrix solver (null space, ten cubic constraints, Gauss-Jordan, degree-10 determinant polynomial, Aberth-Ehrlich roots) and fused Sampson inlier counting; no code from OpenCV or PoseLib"
 

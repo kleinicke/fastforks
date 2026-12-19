@@ -4,7 +4,7 @@ build_id = "131811dfa1c4"
 toolkit = "13.0"
 sources_sha256 = "c646576010b912e4307ff423fd628b5e4f7deb329bf833c9e2c858d9bcee6f46"  # build.toml + sources, checked by the tests
 kind = "shared"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0 AND BSD-3-Clause"
 derived_from = "cutlass_conv (our fused implicit-GEMM convolution) with residual-dense-block epilogues; compiled against CUTLASS v4.7.1 headers (BSD-3-Clause)"
 

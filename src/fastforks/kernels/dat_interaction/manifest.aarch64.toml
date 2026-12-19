@@ -5,7 +5,7 @@ toolkit = "12.6"
 sources_sha256 = "eb4a468c55a11a524382228ebee9ce846226a99c68921e943ad44847793e0d1f"  # build.toml + sources, checked by the tests
 kind = "cubin"
 os = "linux-aarch64"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0"
 derived_from = "FastForks DAT channel and spatial interactions"
 

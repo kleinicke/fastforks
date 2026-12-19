@@ -5,7 +5,7 @@ toolkit = "12.6"
 sources_sha256 = "db32d94c716451bbae07fb9833f76ffe58c4e7c487024d79db6ed1a8f3ba74cf"  # build.toml + sources, checked by the tests
 kind = "shared"
 os = "linux-aarch64"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0 AND BSD-3-Clause"
 derived_from = "dpt_fused (its conv / GEMM / bilinear kernels, unchanged math) with replicate-padded output stores; compiled against CUTLASS v4.7.1 headers (BSD-3-Clause)"
 

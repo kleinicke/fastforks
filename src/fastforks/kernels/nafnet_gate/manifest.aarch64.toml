@@ -5,7 +5,7 @@ toolkit = "12.6"
 sources_sha256 = "de14d29d2bd55e933ca565dae2c6c08777cf0f30d7b47d013731763e4057558a"  # build.toml + sources, checked by the tests
 kind = "cubin"
 os = "linux-aarch64"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0"
 derived_from = "FastForks fused NAFNet depthwise convolution and SimpleGate"
 

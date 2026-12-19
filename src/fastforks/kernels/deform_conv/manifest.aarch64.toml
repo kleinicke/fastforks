@@ -5,7 +5,7 @@ toolkit = "12.6"
 sources_sha256 = "fa3ff9e5ae27f44cf137aa5fdccc6fdad758d925b5199de1db04d00d2abedab5"  # build.toml + sources, checked by the tests
 kind = "cubin"
 os = "linux-aarch64"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0"
 derived_from = "new: fused modulated deformable convolution (implicit GEMM, WMMA); math of mmdetection's modulated_deform_conv as used by AANet"
 

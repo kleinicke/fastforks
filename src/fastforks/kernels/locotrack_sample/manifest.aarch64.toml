@@ -5,7 +5,7 @@ toolkit = "12.6"
 sources_sha256 = "703db0ecde61a487cf0e832409b5acf3185cedd0a73e258fb8b1a878bc5d1053"  # build.toml + sources, checked by the tests
 kind = "cubin"
 os = "linux-aarch64"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0"
 derived_from = "FastForks local feature sampling for LocoTrack"
 

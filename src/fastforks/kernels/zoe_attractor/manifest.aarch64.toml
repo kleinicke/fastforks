@@ -5,7 +5,7 @@ toolkit = "12.6"
 sources_sha256 = "966943c1525d3e8f7d82b2df736eaac53f6e6b11c3562b46396483e9d5b43a8d"  # build.toml + sources, checked by the tests
 kind = "cubin"
 os = "linux-aarch64"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0"
 derived_from = "Original CUDA implementation for Fastforks (the arithmetic of ZoeDepth's inv_attractor loop, MIT)."
 

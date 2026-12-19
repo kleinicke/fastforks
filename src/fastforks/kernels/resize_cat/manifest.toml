@@ -4,7 +4,7 @@ build_id = "60f9273249a3"
 toolkit = "13.0"
 sources_sha256 = "66419242d0e4fd387bb0d704c97f3992a78ba9587fd853c33ecb0afca28b9d08"  # build.toml + sources, checked by the tests
 kind = "cubin"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0"
 derived_from = "FastForks fused U-Net bilinear resize and skip concatenation"
 

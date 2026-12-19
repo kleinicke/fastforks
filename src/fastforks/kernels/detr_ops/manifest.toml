@@ -4,7 +4,7 @@ build_id = "7cfd6c121e8f"
 toolkit = "13.1"
 sources_sha256 = "03221968a4c68a178ce3628af1f06201171c41edc81fc7a7779e8198ab911649"  # build.toml + sources, checked by the tests
 kind = "cubin"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0"
 derived_from = "FastForks (RT-DETR / D-FINE deformable cross-attention: softmax, sampling locations, bilinear gather; Pillow-exact bilinear input step)"
 

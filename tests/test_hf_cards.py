@@ -51,7 +51,7 @@ def test_front_matter_parses(staged):
         assert "cuda" in front["tags"]
         assert front["license"] != "other" or {"license_name", "license_link"} <= set(front)
         assert "github.com/kleinicke/fastforks" in text
-        assert "huggingface.co/fastforks/kernels" in text
+        assert "huggingface.co/fastforks/kernel-libs" in text
         assert "## Variants" in text
 
 

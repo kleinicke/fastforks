@@ -4,7 +4,7 @@ build_id = "41a0f01c71c3"
 toolkit = "13.0"
 sources_sha256 = "10366f84aaac860adec0831f16798d1c2c79fe42378ed2963d6dddeaeb6c0ffc"  # build.toml + sources, checked by the tests
 kind = "cubin"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0"
 derived_from = "FastForks VGGT query/key affine and two-dimensional rotary embedding"
 

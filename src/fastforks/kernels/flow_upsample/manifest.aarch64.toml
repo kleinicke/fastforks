@@ -5,7 +5,7 @@ toolkit = "12.6"
 sources_sha256 = "813d2e2ea04724ce808680c0300f78be601baadf204cc2ead41ae2d2678213bd"  # build.toml + sources, checked by the tests
 kind = "cubin"
 os = "linux-aarch64"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0"
 derived_from = "FastForks fused convex optical flow upsampling"
 

@@ -5,7 +5,7 @@ toolkit = "12.6"
 sources_sha256 = "b9ea815d51cde656b976beb813044dd45b4fb615c7119f3145c2db69e9f6c136"  # build.toml + sources, checked by the tests
 kind = "cubin"
 os = "linux-aarch64"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0"
 derived_from = "our PatchmatchNet fork (patchmatchnet-opt a2c2c1a, pmn_kernels.cu): fused warp + group correlation + view weighting + similarity MLP, adaptive aggregation + softmax regression + confidence, hypothesis perturbation + propagation + sort; our code (no upstream PatchmatchNet code); torch-extension launchers replaced by extern \"C\" entry points"
 

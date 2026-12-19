@@ -4,7 +4,7 @@ build_id = "4974d6834555"
 toolkit = "13.0"
 sources_sha256 = "2e3fa01224455642453d6687e2c612e5db5e3a1b99d69e15e8bb537c5c113968"  # build.toml + sources, checked by the tests
 kind = "cubin"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0"
 derived_from = "FastForks implementation of EMA-VFI's align-corners border warp"
 

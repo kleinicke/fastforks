@@ -4,7 +4,7 @@ build_id = "257900c10f53"
 toolkit = "13.0"
 sources_sha256 = "5a19824e79569b090b3089bc7f3f18821d513999ac79aa0a7d2eb84f55ce522c"  # build.toml + sources, checked by the tests
 kind = "shared"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0 AND BSD-3-Clause"
 derived_from = "dpt_fused (its conv / GEMM / bilinear kernels, unchanged math) with replicate-padded output stores; compiled against CUTLASS v4.7.1 headers (BSD-3-Clause)"
 

@@ -5,7 +5,7 @@ toolkit = "12.6"
 sources_sha256 = "fe44b1895acdd974a57c611b76f9fb42da7b404e9e83ded1515ec61588d9cdc1"  # build.toml + sources, checked by the tests
 kind = "cubin"
 os = "linux-aarch64"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0"
 derived_from = "our RAFT-Stereo fork (cuda-kernels branch): kernels for RAFT-Stereo layers"
 

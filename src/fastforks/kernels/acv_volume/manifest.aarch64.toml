@@ -5,7 +5,7 @@ toolkit = "12.6"
 sources_sha256 = "03bf5b878de95ba7aaea74b61f82bd3c71c7d5e1d0f4fb4eac4f633f99ad8116"  # build.toml + sources, checked by the tests
 kind = "cubin"
 os = "linux-aarch64"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0"
 derived_from = "FastForks weighted sampled concatenation for Fast-ACVNet stereo matching"
 

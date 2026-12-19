@@ -5,7 +5,7 @@ toolkit = "12.6"
 sources_sha256 = "50930d49ab55f4fb7395e506ed810cb4b46f6cb1fe2077fe1f503676ad9db63f"  # build.toml + sources, checked by the tests
 kind = "cubin"
 os = "linux-aarch64"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0"
 derived_from = "FastForks native CoTracker3 tracking-window gather and separable correlation interpolation"
 

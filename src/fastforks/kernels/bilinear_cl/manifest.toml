@@ -4,7 +4,7 @@ build_id = "3306a46992a1"
 toolkit = "13.0"
 sources_sha256 = "72b8392e82772b043db6ede2004c99696386318892f68f7bc087c1ec1b9a606e"  # build.toml + sources, checked by the tests
 kind = "cubin"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0"
 derived_from = "fastforks; the per-element arithmetic of PyTorch's upsample_bilinear2d_nhwc_out_frame (BSD-3-Clause)"
 

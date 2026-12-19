@@ -4,7 +4,7 @@ build_id = "739693dff3b4"
 toolkit = "12.8"
 sources_sha256 = "72c7703c6a14c982dc820c0d890c57b6e22b8da5eb15f1c2158fa0afe3c5bb4e"  # build.toml + sources, checked by the tests
 kind = "cubin"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0"
 derived_from = "fast-vision-models segmentation/fast/seg_kernels.cu : msda_self_h, ln_gather_h, gather_add_ln_h"
 

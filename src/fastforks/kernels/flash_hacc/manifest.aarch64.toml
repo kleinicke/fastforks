@@ -5,7 +5,7 @@ toolkit = "12.6"
 sources_sha256 = "2d3602620306d95b9e9125d75ed63f9172fc9deb4e4634da7d54990eec436c4a"  # build.toml + sources, checked by the tests
 kind = "cubin"
 os = "linux-aarch64"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0"
 derived_from = "FastForks flash attention forward with fp16-accumulate tensor-core products (head dims 64, 40 and 80)"
 

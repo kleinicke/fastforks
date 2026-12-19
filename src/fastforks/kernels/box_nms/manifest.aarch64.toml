@@ -5,7 +5,7 @@ toolkit = "12.6"
 sources_sha256 = "f4993b9be26120bbb718edb0d1c8f4bbcae2f1840572b84190b170ded7e11eca"  # build.toml + sources, checked by the tests
 kind = "cubin"
 os = "linux-aarch64"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0"
 derived_from = "FastForks exact greedy suppression of presorted face and pose boxes"
 

@@ -5,7 +5,7 @@ toolkit = "12.6"
 sources_sha256 = "7a865db118f3fd9540c391081288da8fb53b79f824a1955616c3c9ddbbf310d7"  # build.toml + sources, checked by the tests
 kind = "cubin"
 os = "linux-aarch64"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0"
 derived_from = "our FoundationStereo fork (cuda-kernels 683f110), written from our own RAFT / IGEV kernels; no NVIDIA code"
 

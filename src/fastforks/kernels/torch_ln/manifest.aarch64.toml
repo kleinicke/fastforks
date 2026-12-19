@@ -5,7 +5,7 @@ toolkit = "12.6"
 sources_sha256 = "d7df848580db30ffbf9ed9e1caaec299c52397efd48f918bef9dd2db2767cd0e"  # build.toml + sources, checked by the tests
 kind = "cubin"
 os = "linux-aarch64"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0 AND BSD-3-Clause"
 derived_from = "fastforks; the reduction order follows PyTorch aten/src/ATen/native/cuda/layer_norm_kernel.cu (vectorized kernel) as sr_norm's width-180 / 240 kernels"
 

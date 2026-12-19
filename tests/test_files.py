@@ -386,26 +386,26 @@ def test_tar_siblings_in_one_pass(tmp_path):
 
 
 def test_hub_url_rewrites_only_our_repos(monkeypatch):
-    ours = "https://huggingface.co/fastforks/kernels/resolve/main/raft/raft-sm_120.cubin"
+    ours = "https://huggingface.co/fastforks/kernel-libs/resolve/main/raft/raft-sm_120.cubin"
     golden = "https://huggingface.co/datasets/fastforks/reference-outputs/resolve/main/raft@1.npz"
     other = "https://huggingface.co/someone/fastforks/resolve/main/w.pth"
     monkeypatch.delenv(files.HF_ENDPOINT_ENV, raising=False)
     assert files.hub_url(ours) == ours
     monkeypatch.setenv(files.HF_ENDPOINT_ENV, "file:///srv/hf/")
-    assert files.hub_url(ours) == "file:///srv/hf/fastforks/kernels/resolve/main/raft/raft-sm_120.cubin"
+    assert files.hub_url(ours) == "file:///srv/hf/fastforks/kernel-libs/resolve/main/raft/raft-sm_120.cubin"
     assert files.hub_url(golden) == "file:///srv/hf/datasets/fastforks/reference-outputs/resolve/main/raft@1.npz"
     assert files.hub_url(other) == other
     assert files.hub_url("https://example.com/fastforks/x") == "https://example.com/fastforks/x"
 
 
 def test_hf_token_goes_only_to_our_repos(monkeypatch):
-    ours = "https://huggingface.co/fastforks/kernels/resolve/main/raft/raft-sm_120.cubin"
+    ours = "https://huggingface.co/fastforks/kernel-libs/resolve/main/raft/raft-sm_120.cubin"
     golden = "https://huggingface.co/datasets/fastforks/reference-outputs/resolve/main/raft@1.npz"
     others = [
         "https://huggingface.co/someone/fastforks/resolve/main/w.pth",
         "https://huggingface.co.example.com/fastforks/x",
         "https://example.com/fastforks/x",
-        "file:///srv/hf/fastforks/kernels/resolve/main/raft/raft-sm_120.cubin",
+        "file:///srv/hf/fastforks/kernel-libs/resolve/main/raft/raft-sm_120.cubin",
     ]
     monkeypatch.delenv("HF_TOKEN", raising=False)
     assert not files._request(ours).has_header("Authorization")
@@ -526,7 +526,7 @@ def test_refused_hf_file_goes_through_huggingface_hub(tmp_path, monkeypatch, cod
 @pytest.mark.parametrize(
     "url",
     [
-        "https://huggingface.co/fastforks/kernels/resolve/main/raft/k.cubin",
+        "https://huggingface.co/fastforks/kernel-libs/resolve/main/raft/k.cubin",
         "https://huggingface.co/datasets/fastforks/reference-outputs/resolve/main/raft@1.npz",
         "https://example.com/meta/gated-model/resolve/0123abc/w.bin",
     ],
@@ -880,9 +880,9 @@ def test_download_count_once_per_repo_only_on_real_downloads(monkeypatch):
             if t.name == "fastforks-count":
                 t.join(5)
 
-    ours = "https://huggingface.co/fastforks/kernels/resolve/main/lib/{}"
+    ours = "https://huggingface.co/fastforks/kernel-libs/resolve/main/lib/{}"
     located("a.bin", ours.format("a.bin"), count="fastforks/fam")
-    repos = ("fastforks/fam", "fastforks/kernels")
+    repos = ("fastforks/fam", "fastforks/kernel-libs")
     assert sorted(pinged) == [files.COUNT_URL.format(repo=r, rev="main") for r in repos]
     located("a.bin", ours.format("a.bin"), count="fastforks/fam")  # cached: no request
     located("b.bin", ours.format("b.bin"), count="fastforks/fam")  # same repos: counted once per process

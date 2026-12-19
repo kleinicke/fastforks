@@ -4,7 +4,7 @@ build_id = "7db8a6f4e515"
 toolkit = "13.0"
 sources_sha256 = "5f343792a20aa57ddb94d711c3de39d275bd56983ddefb4f61cc288adbd35f20"  # build.toml + sources, checked by the tests
 kind = "cubin"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0"
 derived_from = "FastForks implementation of multi-scale deformable attention sampling"
 

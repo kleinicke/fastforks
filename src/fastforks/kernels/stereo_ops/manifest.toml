@@ -4,7 +4,7 @@ build_id = "899b54f4a755"
 toolkit = "12.8"
 sources_sha256 = "0d67d21911cba7da6dcf596753b4f089b2e075ec690b41a1bce7a46bf2c1cc16"  # build.toml + sources, checked by the tests
 kind = "cubin"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0"
 derived_from = "fastforks (written for the LAS2 / CoEx kernels paths): correlation cost volume, depthwise line convolutions"
 

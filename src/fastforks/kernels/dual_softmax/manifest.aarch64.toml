@@ -5,7 +5,7 @@ toolkit = "12.6"
 sources_sha256 = "cafbe72f14fbe4b1fa5e95af841b2b908715215342f6675d00b4d6642e3772ce"  # build.toml + sources, checked by the tests
 kind = "cubin"
 os = "linux-aarch64"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0"
 derived_from = "FastForks dual-softmax correspondence probabilities"
 

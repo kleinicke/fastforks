@@ -5,7 +5,7 @@ toolkit = "12.6"
 sources_sha256 = "170b008132614c552819d04d34e724b21a048a6d0f492b4c564c3eed33352d09"  # build.toml + sources, checked by the tests
 kind = "cubin"
 os = "linux-aarch64"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0"
 derived_from = "our MoCha-Stereo fork (08b4e31): lstm_gates"
 

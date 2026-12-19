@@ -5,7 +5,7 @@ toolkit = "12.6"
 sources_sha256 = "1c3ecb044bf9eca332eaa847b9b51267c355623ea0abfa19602b40a786ebaf21"  # build.toml + sources, checked by the tests
 kind = "shared"
 os = "linux-aarch64"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0 AND BSD-3-Clause"
 derived_from = "dpt_fused (our fused fp16 GEMM, Apache-2.0) with RoPE and SwiGLU epilogues from fastbb rope_qk_h and the swiglu kernel (our code); compiled against CUTLASS v4.7.1 headers (BSD-3-Clause)"
 

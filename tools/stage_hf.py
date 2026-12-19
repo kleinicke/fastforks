@@ -76,11 +76,11 @@ ROOT = Path(__file__).resolve().parents[1]
 KERNELS = ROOT / "src" / "fastforks" / "kernels"
 WEIGHTS_REPOS = Path(__file__).with_name("weights_repos.toml")
 GITHUB = "https://github.com/kleinicke/fastforks"
-KERNELS_REPO = "https://huggingface.co/fastforks/kernels"
+KERNELS_REPO = "https://huggingface.co/fastforks/kernel-libs"
 HF_URL = r"https://huggingface\.co/([^/]+/[^/]+)/resolve/"
 RESERVED_REPOS = frozenset({"kernels", "goldens", "reference-outputs", "mirrors", "fastforks"})
 REPOS = {
-    "kernels": ("fastforks/kernels", "model"),
+    "kernels": ("fastforks/kernel-libs", "model"),
     "goldens": ("fastforks/reference-outputs", "dataset"),
     "mirrors": ("fastforks/mirrors", "model"),
     "weights": ("fastforks/<weights>", "model"),

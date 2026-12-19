@@ -5,7 +5,7 @@ toolkit = "13.0"
 sources_sha256 = "9dfc24769794c1e8a583648328e3718d6a50b9ff6c9188fccbeb2a48634b7938"  # build.toml + sources, checked by the tests
 kind = "shared"
 os = "windows"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0"
 derived_from = "fast-vision-models classification/fast/csrc/r3.cu "
 

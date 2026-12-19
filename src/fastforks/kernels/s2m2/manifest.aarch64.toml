@@ -5,7 +5,7 @@ toolkit = "12.6"
 sources_sha256 = "a88b5aa000c1c18a51400d44cfe368fbc3e175a8b2842640c7dcd95419320602"  # build.toml + sources, checked by the tests
 kind = "cubin"
 os = "linux-aarch64"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0"
 derived_from = "our S2M2 kernels fork (s2m2-general): kernels for S2M2 layers"
 

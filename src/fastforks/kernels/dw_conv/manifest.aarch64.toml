@@ -5,7 +5,7 @@ toolkit = "12.6"
 sources_sha256 = "a4a6666b1e94a8e87cec28ce2c67031cdc53723bcdfa9a56d750cda30aa0b3b4"  # build.toml + sources, checked by the tests
 kind = "cubin"
 os = "linux-aarch64"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0"
 derived_from = "fastforks; the tap order and fp32 accumulation of fvm_conv's dwconv_tw (same bits)"
 

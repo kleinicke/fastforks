@@ -5,7 +5,7 @@ toolkit = "12.6"
 sources_sha256 = "8ce77c90a945f9fdd7828922f5f3575acfd7ee1e57b07bbc00d4809174282aef"  # build.toml + sources, checked by the tests
 kind = "cubin"
 os = "linux-aarch64"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0"
 derived_from = "fastforks; the accumulation order and epilogues of fvm_conv's conv_fused and fvm_r3's gconv2 (same bits)"
 

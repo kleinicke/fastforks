@@ -5,7 +5,7 @@ toolkit = "12.6"
 sources_sha256 = "12ac2e44738a44ae4830e4b48429f1208a8f718a00f31050075a0546d4fe4b2c"  # build.toml + sources, checked by the tests
 kind = "cubin"
 os = "linux-aarch64"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0"
 derived_from = "FastForks OpenCV byte-level RGB to BGR conversion"
 

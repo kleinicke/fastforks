@@ -4,7 +4,7 @@ build_id = "9e0975f1e04d"
 toolkit = "12.8"
 sources_sha256 = "c365fa701e846554897b10e2e95891766dca12b98f23fb493e96c5ca7795312a"  # build.toml + sources, checked by the tests
 kind = "cubin"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0"
 derived_from = "our IGEV fork (cuda-kernels 25aeee1): kernels for IGEV-family layers; defom_lookup (DEFOM-Stereo fork 0bd7847); act codes silu/gelu (WAFT-Stereo fork 8dec350)"
 

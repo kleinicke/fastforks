@@ -5,7 +5,7 @@ toolkit = "13.0"
 sources_sha256 = "25919a40187b4655052c5c2846f7d3c983b595eaf31aaab95b3b8021730c124f"  # build.toml + sources, checked by the tests
 kind = "shared"
 os = "windows"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0 AND BSD-3-Clause"
 derived_from = "our Fast-FoundationStereo fork (attempt/trtgap c9f070b, csrc/ffs_fused.cu; conv from fastbb /); compiled against CUTLASS v4.7.1 headers (BSD-3-Clause)"
 

@@ -5,7 +5,7 @@ toolkit = "12.6"
 sources_sha256 = "6e8a087c90fb4c45ec21b6c950523cbdddc7ad148b320af225a29e49a0e1d5ec"  # build.toml + sources, checked by the tests
 kind = "shared"
 os = "linux-aarch64"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0 AND BSD-3-Clause"
 derived_from = "our HITNet fork (hitnet-official efe9fb7, csrc/fused_conv.cu; from fastbb); compiled against CUTLASS v4.7.1 headers (BSD-3-Clause)"
 

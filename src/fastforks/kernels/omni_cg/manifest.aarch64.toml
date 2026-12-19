@@ -5,7 +5,7 @@ toolkit = "12.6"
 sources_sha256 = "f0926172dea1c2e5bcdaaefbed1a1b0acdae5638bdfa1dd27316242ef3c81463"  # build.toml + sources, checked by the tests
 kind = "cubin"
 os = "linux-aarch64"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0"
 derived_from = "FastForks CUDA implementation of Omni-DC's multiresolution normal operator"
 

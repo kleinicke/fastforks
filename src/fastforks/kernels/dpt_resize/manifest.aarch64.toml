@@ -5,7 +5,7 @@ toolkit = "12.6"
 sources_sha256 = "b914e7ee84717ba658a5eeb3f988d4f7e0cf0b24dfbbcff12043617b6dc53198"  # build.toml + sources, checked by the tests
 kind = "cubin"
 os = "linux-aarch64"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0"
 derived_from = "Aligned-corner NHWC interpolation from Fastforks' DPT CUDA kernels."
 

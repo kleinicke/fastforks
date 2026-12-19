@@ -5,7 +5,7 @@ toolkit = "12.6"
 sources_sha256 = "19de33f9e6acd9661d65803417d7309e94095928b90254fdb39269665138dcbd"  # build.toml + sources, checked by the tests
 kind = "shared"
 os = "linux-aarch64"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0"
 derived_from = "our ctypes wrapper of the cuDNN 9 backend API (fp16-accumulate convs); uses the libcudnn torch ships"
 

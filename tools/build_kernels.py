@@ -47,7 +47,7 @@ ROOT = Path(__file__).resolve().parents[1]
 LIBS = ROOT / "src" / "fastforks" / "kernels"
 sys.path.insert(0, str(ROOT / "src"))
 # Provisional host: one HF repo, a folder per library.
-URL = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+URL = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 # Bump when the nvcc command line changes: it is part of the build id, so other flags give other ids.
 # 2: shared libraries strip their symbol table (it named nvcc's per-process temp file); 3: static libstdc++;
 # 4: compile from STAGE (nvcc names internal-linkage symbols after the absolute source path)

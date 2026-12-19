@@ -5,7 +5,7 @@ toolkit = "12.6"
 sources_sha256 = "d429bee8459183e8fef3e01b762cdcbc6c42f414e2e1402d52029976059f9fc9"  # build.toml + sources, checked by the tests
 kind = "cubin"
 os = "linux-aarch64"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0"
 derived_from = "Original CUDA implementation for Fastforks."
 

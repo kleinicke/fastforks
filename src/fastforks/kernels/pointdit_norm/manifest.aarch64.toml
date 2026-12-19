@@ -5,7 +5,7 @@ toolkit = "12.6"
 sources_sha256 = "c887e563154942c2a0eab0ea4c84b55b529acedb52245ea1e67ff9f7c2d4915e"  # build.toml + sources, checked by the tests
 kind = "cubin"
 os = "linux-aarch64"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0"
 derived_from = "FastForks fused PointDiT per-head RMS normalization and rotary embedding"
 

@@ -5,7 +5,7 @@ toolkit = "12.6"
 sources_sha256 = "889a8c195615813811974a969c1725d58457530d70b4431f2bb7e0cea37dd197"  # build.toml + sources, checked by the tests
 kind = "cubin"
 os = "linux-aarch64"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0"
 derived_from = "Original CUDA implementation for Fastforks (same values as cfnet_volume's cascade_half)."
 
