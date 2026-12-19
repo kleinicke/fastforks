@@ -159,3 +159,34 @@ def test_pillow_calibration_is_specific_to_rgb_images(task: str, monkeypatch: py
     assert defaults._image_key(("model@1", "kernels", "float16"), image, model._device, task="depth") is None
     assert np.array_equal(np.asarray(image), rgb)
     assert len(seen) == 1
+
+
+def test_restoration_calibration_pins_full_image_and_tile(monkeypatch: pytest.MonkeyPatch) -> None:
+    image = torch.rand(1, 3, 113, 127)
+    model = cast(
+        "Model",
+        SimpleNamespace(
+            _device=image.device,
+            _runner=SimpleNamespace(release_graphs=lambda: None),
+            weights=None,
+            options={},
+            backend=SimpleNamespace(mode="kernels", dtype="float16"),
+            card=SimpleNamespace(task="restoration"),
+            variant=SimpleNamespace(ref="nafnet-sidd@1"),
+        ),
+    )
+    seen = []
+    monkeypatch.setattr(tuning, "_measure", lambda _model, key, *_: seen.append(key) is None)
+    for side in (64, 96):
+        inputs = ((image,), {"tile": side})
+        assert tuning.tune_request(model, inputs)
+        (flipped,), options = tuning._flipped(inputs, -1)
+        assert torch.equal(flipped, image.flip(-1))
+        assert options == {"tile": side}
+    assert seen[0] != seen[1]
+    assert seen[0] != defaults._workload_key(model, image, image.device)
+    other = defaults.TiledImage(image[:, :, :-1].contiguous(), 64)
+    assert seen[0] != defaults._workload_key(model, other, image.device)
+    for invalid in ({"tile": True}, {"tile": 128}, {"tile": 64, "mask": image}, {"tile": 64.0}):
+        assert not tuning.tune_request(model, ((image,), invalid))
+    assert len(seen) == 2

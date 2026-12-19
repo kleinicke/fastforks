@@ -849,6 +849,20 @@ representative image. They run eagerly until a calibration succeeds. Only the ne
 is captured. A model keeps at most one graph, and `model.release_graphs()` frees it. Exported modules keep
 their ordinary PyTorch forward.
 
+For tiled restoration, calibrate the complete image with the same tile size you plan to use.
+For example, with a contiguous float32 RGB CUDA tensor of shape `[1, 3, 480, 640]` you can run
+
+```python
+denoiser = fastforks.load("nafnet-sidd", mode="kernels", device="cuda")
+qualified = denoiser.tune_cuda_graphs_for(frame, tile=128)
+restored = denoiser(frame, tile=128)
+```
+
+The trial includes tiling and blending, so it can take considerably longer than a single patch trial.
+The input layout, full resolution and tile side must match. Complete tiles count separately for
+capture. Short border tiles run eagerly and preserve the graph for the next full tile.
+The decision applies only to unmasked tiled requests. A direct patch or whole-image request uses its own policy.
+
 For optical flow, calibrate with two separate CUDA images of the same size, for example contiguous
 float32 RGB tensors shaped `[1, 3, 256, 448]` on the same GPU.
 

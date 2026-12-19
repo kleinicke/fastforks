@@ -7,7 +7,7 @@ import sys
 import pytest
 import torch
 
-from fastforks.shared.cuda_graphs import TunableUpscaler, count_replays, graph_request
+from fastforks.shared.cuda_graphs import SmallShapeGraphs, TunableUpscaler, count_replays, graph_request, graph_tile
 
 
 @pytest.mark.gpu
@@ -44,3 +44,25 @@ def test_upscaler_replay_defers_until_plans_are_ready() -> None:
             runner._net(large)
         assert replays[0] == 2
         assert not graphs.cache.graphs
+
+
+@pytest.mark.gpu
+@pytest.mark.usefixtures("graph_lifecycle")
+def test_edge_tiles_preserve_full_tile_replay_and_request_policy() -> None:
+    if sys.platform != "linux" or not torch.cuda.is_available() or torch.version.hip:
+        pytest.skip("local graph calibration requires Linux CUDA")
+    stage = SmallShapeGraphs(torch.square, pixels=64**2, one_shape=True)
+    full = torch.rand(1, 3, 64, 64, device="cuda")
+    edge = full[:, :, :, :49]
+    with graph_request(allow_replay=True), count_replays() as replays:
+        for i in range(3):
+            with graph_tile(complete=True):
+                value = stage(full + i)
+            assert torch.equal(value, (full + i).square())
+            with graph_tile(complete=False):
+                assert torch.equal(stage(edge), edge.square())
+        assert replays[0] == 2
+        with graph_request(allow_replay=False), graph_tile(complete=True):
+            assert torch.equal(stage(full), full.square())
+        assert replays[0] == 2
+    stage.release()

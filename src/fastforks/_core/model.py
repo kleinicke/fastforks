@@ -767,7 +767,9 @@ class Model:
         with _GPU_CALLS, torch.cuda.device(self._device), torch.inference_mode():
             return tune(self, height, width)
 
-    def tune_cuda_graphs_for(self, *images: torch.Tensor | np.ndarray | Image.Image, **kwargs: torch.Tensor) -> bool:
+    def tune_cuda_graphs_for(
+        self, *images: torch.Tensor | np.ndarray | Image.Image, **kwargs: torch.Tensor | int
+    ) -> bool:
         """Test CUDA graph replay for the layout of an example inference call on this Linux GPU.
 
         Call on an idle GPU at startup. The trial frees existing graphs and can allocate extra GPU memory.
@@ -781,7 +783,8 @@ class Model:
                 Pi3, VGGT and VGGT-Omega accept a contiguous CUDA batch of RGB views in
                 `[views, 3, height, width]` order, with uint8 or float32 pixels.
             **kwargs: Task-specific tensors such as pose `boxes`, a matting `trimap` or `mask`,
-                an inpainting `mask` or `prompt_depth`.
+                an inpainting `mask` or `prompt_depth`. For tiled restoration pass the full image and
+                the integer `tile` used for inference. The trial includes all tiles and blending.
 
         Returns:
             True if replay qualifies for this layout, model instance and runtime. Unsupported workloads return False.

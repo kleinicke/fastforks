@@ -6,6 +6,7 @@ import dataclasses
 import functools
 import itertools
 import os
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -22,11 +23,12 @@ from fastforks._core.errors import InputError, OptionsError, WeightsError
 from fastforks._core.image import ImageLike, to_rgb_batch, unbatch
 from fastforks._core.io import IMAGE_SUFFIXES, write_rgb
 from fastforks._core.lazy import lazy
-from fastforks._core.linux_graph_defaults import ImageGuide
+from fastforks._core.linux_graph_defaults import ImageGuide, TiledImage
 from fastforks._core.model import Backend
 from fastforks._core.outputs import NumpyOutputs, save_images
 from fastforks._core.preprocess import scale_host
 from fastforks.restoration._runner import Crop, crop, scale
+from fastforks.shared.cuda_graphs import graph_replay_allowed, graph_tile
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
@@ -153,13 +155,15 @@ class RestorationModel(core.Model):
         m = self._mask(mask, x)
         if m is not None:
             x = _cat_channels([x, m])
-        graph_input = image if mask is None else ImageGuide(image, mask, "mask")
+        graph_input: object = image if mask is None else ImageGuide(image, mask, "mask")
+        if tile is not None:
+            graph_input = TiledImage(image, tile) if mask is None else None
         try:
             maps = unbatch(
                 self._batched(
                     functools.partial(self._run, tile=tile),
                     x,
-                    graph_input=None if tile is not None else graph_input,
+                    graph_input=graph_input,
                 ),
                 image,
             )
@@ -280,8 +284,16 @@ class RestorationModel(core.Model):
         if r.batch_pixels and count > 1:
             count = min(count, max(1, r.batch_pixels // (min(tile, h) * min(tile, w))))
         if count == 1:
+            replay = sys.platform == "linux" and x.is_cuda and graph_replay_allowed()
             for i, j in positions:
-                yield i, j, self._pass(x[..., i : i + tile, j : j + tile])
+                patch = x[..., i : i + tile, j : j + tile]
+                if replay:
+                    with graph_tile(complete=patch.shape[-2:] == (tile, tile)):
+                        output = self._pass(patch)
+                    yield i, j, output
+                    del output
+                else:
+                    yield i, j, self._pass(patch)
             return
         while group := list(itertools.islice(positions, count)):
             tiles, posts = zip(*(self._prepare_pass(x[..., i : i + tile, j : j + tile]) for i, j in group), strict=True)

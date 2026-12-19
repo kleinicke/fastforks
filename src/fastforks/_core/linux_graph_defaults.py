@@ -77,6 +77,13 @@ class PoseBoxes(NamedTuple):
     boxes: object
 
 
+class TiledImage(NamedTuple):
+    """The full restoration input and the requested tile side, before padding."""
+
+    image: object
+    tile: int
+
+
 class ImageGuide(NamedTuple):
     """Original image, float guide map and the public keyword that determines its meaning."""
 
@@ -350,6 +357,19 @@ def _view_batch(call: object, device: torch.device) -> TensorSignature | None:
     return ("f32" if call.dtype == torch.float32 else "u8", tuple(call.shape))
 
 
+def _image_request(
+    head: tuple[str, str, str], task: str, call: ImageGuide | TiledImage, device: torch.device
+) -> MeasuredKey | None:
+    if isinstance(call, TiledImage):
+        image = _image_tensor(call.image, device)
+        if task != "restoration" or image is None or max(image[1][-2:]) <= call.tile:
+            return None
+        return (*head, "restoration-tiles", (image, ("tile", (call.tile,))))
+    route = GUIDE_ROUTES.get((task, call.keyword))
+    args = _guided_inputs(call, device) if route is not None else None
+    return None if route is None or args is None else (*head, route, args)
+
+
 def _workload_key(model: Model, call: object, device: torch.device) -> MeasuredKey | None:
     ref, mode, dtype, task = model.variant.ref, model.backend.mode, model.backend.dtype, model.card.task
     if task == "multiview":
@@ -366,9 +386,8 @@ def _workload_key(model: Model, call: object, device: torch.device) -> MeasuredK
     if isinstance(call, VideoQueries) and task == "tracking":
         args = _tracking_inputs(call, device)
         return None if args is None else (ref, mode, dtype, "tracking-video-queries", args)
-    if isinstance(call, ImageGuide) and (route := GUIDE_ROUTES.get((task, call.keyword))) is not None:
-        args = _guided_inputs(call, device)
-        return None if args is None else (ref, mode, dtype, route, args)
+    if isinstance(call, ImageGuide | TiledImage):
+        return _image_request((ref, mode, dtype), task, call, device)
     if isinstance(call, TextBatch | PromptDecode | ConceptDecode | CachedMatch | VisionDecode) or (
         task == "pose" and isinstance(call, PoseBoxes | torch.Tensor)
     ):

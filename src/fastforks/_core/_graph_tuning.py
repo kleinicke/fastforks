@@ -34,6 +34,8 @@ def _workload(task: str, inputs: BenchInputs) -> object:
         return defaults.ImagePair(*args)
     if len(args) != 1:
         return None
+    if task == "restoration" and kwargs.keys() == {"tile"} and type(kwargs["tile"]) is int:
+        return defaults.TiledImage(args[0], kwargs["tile"])
     if task == "pose" and kwargs.keys() == {"boxes"}:
         return defaults.PoseBoxes(args[0], kwargs["boxes"])
     if len(kwargs) == 1:
@@ -85,6 +87,8 @@ def _trial(run: Callable[[int], Any], device: torch.device) -> tuple[float, floa
 def _flipped(inputs: BenchInputs, dim: int) -> BenchInputs:
     """Vary the data without changing the measured memory layout of consecutive frames."""
     args, kwargs = inputs
+    if "tile" in kwargs:
+        return (args[0].flip([dim]),), kwargs
     if len(args) == 1 and _is_pil(args[0]):
         op = Image.Transpose.FLIP_LEFT_RIGHT if dim == -1 else Image.Transpose.FLIP_TOP_BOTTOM
         return (args[0].transpose(op),), {}
@@ -172,6 +176,7 @@ def _tune(model: Model, request: Callable[[], BenchInputs]) -> bool:
     if call is None or (
         not isinstance(call, np.ndarray)
         and not _is_pil(call)
+        and not isinstance(call, defaults.TiledImage)
         and any(not isinstance(x, torch.Tensor) for x in (*inputs[0], *inputs[1].values()))
     ):
         return False

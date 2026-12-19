@@ -74,6 +74,7 @@ _LARGER = 2  # fixed: a new shape this many times larger than every held graph's
 
 # serialises the warm-ups + captures on the shared capture stream (reentrant: a captured forward may hold it again)
 CAPTURE_LOCK = threading.RLock()
+_EDGE_TILE = object()
 _REQUEST: contextvars.ContextVar[object | None] = contextvars.ContextVar("cuda_graph_request", default=None)
 _GRAPH_ADMISSION: contextvars.ContextVar[bool | None] = contextvars.ContextVar("cuda_graph_admission", default=None)
 _NATIVE_CAPTURE: dict[tuple[int, int, int], torch.cuda.Stream | None] = {}  # PID, device, driver context ID
@@ -95,6 +96,19 @@ def graph_request(*, allow_replay: bool | None = None) -> Generator[None]:
             _GRAPH_ADMISSION.reset(admission)
         if request is not None:
             _REQUEST.reset(request)
+
+
+@contextlib.contextmanager
+def graph_tile(*, complete: bool) -> Generator[None]:
+    """Count complete tiles as separate calls without lifting the public request's replay policy.
+
+    A smaller border tile runs eagerly and leaves the full tile's buffers in place for the next row.
+    """
+    token = _REQUEST.set(object() if complete else _EDGE_TILE)
+    try:
+        yield
+    finally:
+        _REQUEST.reset(token)
 
 
 def graph_replay_allowed() -> bool:
@@ -590,7 +604,7 @@ class SmallShapeGraphs(Generic[_Output]):
         """`forward(*inputs)`, from a graph when the input is small, CUDA and its shape repeats."""
         x = inputs[0]
         cache = self.cache
-        if cache is None or not x.is_cuda:
+        if cache is None or not x.is_cuda or _REQUEST.get() is _EDGE_TILE:
             return self.forward(*inputs)
         allowed = graph_replay_allowed()
         if not allowed and not cache.graphs:
