@@ -584,7 +584,7 @@ def _pipelines(pack: Any, monkeypatch: pytest.MonkeyPatch) -> Any:  # noqa: F811
 
 
 def test_pipeline_nodes_inputs(pack: Any) -> None:  # noqa: F811
-    """The four pipeline nodes: commercial defaults in both packs, no mlx backend, a tooltip on every input."""
+    """The four pipeline nodes: per-pack defaults, no mlx backend, a tooltip on every input."""
     for key in ("Stitch", "Stabilize", "Measure", "TwoPhotoDepth"):
         node, com = pack.NODE_CLASS_MAPPINGS[f"Fastforks{key}"], pack.commercial.NODE_CLASS_MAPPINGS[f"Fastforks{key}"]
         spec = node.INPUT_TYPES()
@@ -593,9 +593,13 @@ def test_pipeline_nodes_inputs(pack: Any) -> None:  # noqa: F811
         assert "no MLX path" in node.VALIDATE_INPUTS(backend="mlx")
         for name, helper in node.dropdowns().items():
             default = spec["required"][name][1]["default"]
-            assert pack.nodes.commercial(pack.nodes.model_id(default)), (key, name)  # one workflow for both packs
-            assert com.INPUT_TYPES()["required"][name][1]["default"] == default
             assert pack.nodes.model_id(default) == helper.DEFAULT
+            safe = com.INPUT_TYPES()["required"][name][1]["default"]
+            assert pack.nodes.commercial(pack.nodes.model_id(safe)), (key, name)
+            assert pack.nodes.model_id(safe) == (helper.COMMERCIAL_DEFAULT or helper.DEFAULT)
+            if not pack.nodes.commercial(helper.DEFAULT):
+                assert "[non-commercial]" in default
+                assert default not in com.INPUT_TYPES()["required"][name][0]
 
 
 def test_stitch_node(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
@@ -1457,7 +1461,7 @@ class _DepthStub:
 
 
 def test_effects_nodes_inputs(pack: Any) -> None:  # noqa: F811
-    """The effect and removal nodes: commercial defaults in both packs, no mlx backend, a tooltip on every input."""
+    """The effect and removal nodes: per-pack defaults, no mlx backend, a tooltip on every input."""
     for key in ("Refocus", "Relight", "Parallax", "RemoveObjects"):
         node, com = pack.NODE_CLASS_MAPPINGS[f"Fastforks{key}"], pack.commercial.NODE_CLASS_MAPPINGS[f"Fastforks{key}"]
         spec = node.INPUT_TYPES()
@@ -1467,9 +1471,13 @@ def test_effects_nodes_inputs(pack: Any) -> None:  # noqa: F811
         assert node.VALIDATE_INPUTS(**{n: spec["required"][n][1]["default"] for n in node.dropdowns()}) is True
         for name, helper in node.dropdowns().items():
             default = spec["required"][name][1]["default"]
-            assert pack.nodes.commercial(pack.nodes.model_id(default)), (key, name)  # one workflow for both packs
-            assert com.INPUT_TYPES()["required"][name][1]["default"] == default
             assert pack.nodes.model_id(default) == helper.DEFAULT
+            safe = com.INPUT_TYPES()["required"][name][1]["default"]
+            assert pack.nodes.commercial(pack.nodes.model_id(safe)), (key, name)
+            assert pack.nodes.model_id(safe) == (helper.COMMERCIAL_DEFAULT or helper.DEFAULT)
+            if not pack.nodes.commercial(helper.DEFAULT):
+                assert "[non-commercial]" in default
+                assert default not in com.INPUT_TYPES()["required"][name][0]
     ids = {
         k: {
             pack.nodes.model_id(e)
@@ -1622,7 +1630,7 @@ def _scan(pack: Any, monkeypatch: pytest.MonkeyPatch, models: dict[str, Any]) ->
 
 def test_scan_nodes_inputs(pack: Any) -> None:  # noqa: F811
     """Scan document / Scan codes: a tooltip on every input and output, commercial default models in both packs."""
-    for key in ("ScanDocument", "ScanCodes"):
+    for key in ("ScanDocument", "ScanCodes", "ExtractTables"):
         node = pack.NODE_CLASS_MAPPINGS[f"Fastforks{key}"]
         assert key in pack.commercial.NODE_CLASS_MAPPINGS[f"Fastforks{key}"].__name__
         spec = node.INPUT_TYPES()
@@ -2287,3 +2295,39 @@ def test_vision_language(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:  #
     )
     assert text == "dark\n\nlight"
     assert json.loads(parsed) == [{"<CAPTION>": "dark"}, {"<CAPTION>": "light"}]
+
+
+@pytest.mark.parametrize("detect", [True, False])
+def test_extract_tables_keeps_page_order_and_reuses_models(pack: Any, monkeypatch, detect):  # noqa: F811
+    cls = pack.NODE_CLASS_MAPPINGS["FastforksExtractTables"]
+    loads, calls = [], []
+    mod = pack.nodes_scan if hasattr(pack, "nodes_scan") else pack.nodes.nodes_scan
+    monkeypatch.setattr(mod, "each", lambda n, fn: [fn(i) for i in range(n)])
+
+    def load(model, backend, dtype):
+        loads.append((model, backend, dtype))
+        return SimpleNamespace(device=torch.device("cpu"), name=model)
+
+    def extract(page, *, detector, structure, reader, padding):
+        assert (detector.name if detector else None) == ("tatr-detection" if detect else None)
+        assert structure.name == "tatr-structure-v1.1"
+        assert reader.name == "ppocrv5-mobile"
+        assert padding == 12
+        calls.append(page.shape)
+        if len(calls) == 1:
+            return []
+        cell = fastforks.ocr.TableCell(0, 0, 1, 2, (0, 0, 7, 5), "cost, USD", header=True)
+        return [fastforks.ocr.Table((0, 0, 7, 5), rotated=False, shape=(1, 2), cells=(cell,))]
+
+    monkeypatch.setattr(cls, "_load", staticmethod(load))
+    monkeypatch.setattr(fastforks.ocr, "extract_tables", extract)
+    csv, html, data = cls().run(
+        image=torch.rand(2, 5, 7, 3), model="ppocrv5-mobile", backend="auto", dtype="auto", detect=detect, padding=12
+    )
+    assert calls == [(3, 5, 7), (3, 5, 7)]
+    assert len(loads) == 2 + int(detect)
+    assert csv == '"cost, USD",'
+    assert 'colspan="2"' in html
+    empty, page = json.loads(data)
+    assert empty == []
+    assert page[0]["cells"][0]["box"] == [0, 0, 7, 5]

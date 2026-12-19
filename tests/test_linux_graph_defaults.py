@@ -1347,6 +1347,24 @@ def test_other_desktop_preserves_thread_exceptions(monkeypatch: pytest.MonkeyPat
     assert linux_graph_defaults.allows(model, image)
 
 
+@pytest.mark.parametrize(("version", "threads"), [("2.15.0+cu132", 8), ("2.14.1+cu130", 12)])
+def test_measured_gpu_infers_for_other_runtime(monkeypatch: pytest.MonkeyPatch, version: str, threads: int) -> None:
+    model, image = _other_desktop(monkeypatch)
+    monkeypatch.setattr(linux_graph_defaults, "_gpu_name", lambda _: "NVIDIA GeForce RTX 5060 Ti")
+    monkeypatch.setattr(linux_graph_defaults, "_desktop_target", lambda _: "sm_120")
+    monkeypatch.setattr(torch.cuda, "get_device_capability", lambda _: (12, 0))
+    monkeypatch.setattr(model.backend, "kernels", ("op@abc:sm_120",))
+    monkeypatch.setattr(torch, "__version__", version)
+    monkeypatch.delenv("OMP_NUM_THREADS", raising=False)
+    monkeypatch.setattr(torch, "get_num_threads", lambda: threads)
+    assert linux_graph_defaults.allows(model, image)
+    # A measured miss (no graph win at OMP unset, 8 threads) stays eager.
+    key, profiles = next(iter(linux_graph_defaults.APPROVED.items()))
+    monkeypatch.setitem(linux_graph_defaults.APPROVED, key, profiles[1:])
+    monkeypatch.setattr(torch, "get_num_threads", lambda: 8)
+    assert not linux_graph_defaults.allows(model, image)
+
+
 def test_local_trial_can_veto_an_inferred_default(monkeypatch: pytest.MonkeyPatch) -> None:
     from fastforks._core import _graph_tuning as tuning  # noqa: PLC0415
 

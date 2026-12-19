@@ -280,13 +280,18 @@ def test_rtdetrv2_fold_bn_merges_norms_and_repvgg_branches():
 
 
 def test_rtdetrv2_anchors_mark_the_border_cells_invalid():
-    from fastforks.detection.models.rtdetrv2.net import anchors  # noqa: PLC0415
+    from fastforks.detection._rtdetr import anchors  # noqa: PLC0415
 
-    a, valid = anchors([(8, 8), (4, 4), (2, 2)], torch.device("cpu"))
-    assert a.shape == (1, 84, 4)
-    assert valid.shape == (1, 84, 1)
-    assert valid[0, 0:8].sum() < 8 or valid.any()  # fixed anchor size 0.05 * 2**level stays inside (0.01, 0.99)
-    assert torch.isinf(a[~valid.expand_as(a)]).all()
+    # At width 100 the first and last centres (0.005 and 0.995) fall outside (0.01, 0.99).
+    a, valid = anchors([(8, 100), (4, 4), (2, 2)], torch.device("cpu"))
+    assert a.shape == (1, 820, 4)
+    assert valid.shape == (1, 820, 1)
+    first = valid[0, :800].reshape(8, 100)
+    assert not first[:, [0, -1]].any()
+    assert first[:, 1:-1].all()
+    assert valid[0, 800:].all()
+    assert torch.equal(torch.isfinite(a), valid.expand_as(a))
+    assert torch.isposinf(a[~valid.expand_as(a)]).all()
 
 
 def test_dfine_bins_and_distances():

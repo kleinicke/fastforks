@@ -541,7 +541,7 @@ def _fvm(c: torch.nn.Conv2d, x: torch.Tensor, act: int, res: torch.Tensor | None
     return conv_ops.conv_fused(x, c.weight, c.bias, res, _pair(c.padding), c.stride, act)
 
 
-_FVM_MIN_OUT = 32
+_FVM_MIN_OUT = 32  # fixed: measured channel count from which the fused bias + residual pays off
 """Narrower outputs stay on cuDNN: `fvm_conv`'s 64-wide output tiles ran the 16-channel full-size block 2x slower."""
 
 

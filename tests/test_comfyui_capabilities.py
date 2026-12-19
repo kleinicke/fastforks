@@ -86,6 +86,7 @@ CAPABILITIES: dict[str, tuple[str, Any]] = {
     ),
     "multiview.video_scene": ("node", ("VideoScene",)),
     # ocr
+    "ocr.extract_tables": ("node", ("ExtractTables",)),
     "ocr.scan": ("node", ("ScanDocument",)),
     "ocr.scan_codes": ("node", ("ScanCodes",)),
     # pose

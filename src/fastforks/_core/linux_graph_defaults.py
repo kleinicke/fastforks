@@ -14,7 +14,6 @@ import numpy as np
 from fastforks._core._measured_graphs import (
     _DESKTOP_HOSTS,
     _IMAGE_HOSTS,
-    _RTX_5060_TI,
     _TORCH_211_ORIN,
     _TORCH_214_NATIVE,
     APPROVED,
@@ -558,12 +557,9 @@ def _shipped_profile(
         return runtime
     if getattr(model, "_rejected_graphs", {}).get(key) == runtime:
         return None
-    if jetson:
-        target = "sm_{}{}".format(*torch.cuda.get_device_capability(device))
-    elif name == _RTX_5060_TI or any(p[1] == name for p in profiles):
-        return None
-    else:
-        target = _desktop_target(device)
+    # The measured GPU itself infers like any other GPU for another Torch build or thread count; a known
+    # measured miss still stays eager there.
+    target = "sm_{}{}".format(*torch.cuda.get_device_capability(device)) if jetson else _desktop_target(device)
     return _inferred_profile(profiles, runtime, target, jetson=jetson) if target else None
 
 

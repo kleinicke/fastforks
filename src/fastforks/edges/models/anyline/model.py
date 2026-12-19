@@ -44,7 +44,7 @@ if TYPE_CHECKING:
 SIGMA = 2.0  # fixed: upstream hard-codes guassian_sigma
 TAPS = 17  # fixed: OpenCV's float32 kernel size for SIGMA: round(sigma * 4 * 2 + 1) | 1
 THRESHOLD = 3  # fixed: upstream hard-codes intensity_threshold
-_MAX_GRID_Y = 65535  # cv_resample.blur_minus_min launches one block row per image row
+_MAX_GRID_Y = 65535  # fixed: CUDA grid y limit; cv_resample.blur_minus_min launches one block row per image row
 MIN_PIXELS = 12  # fixed: upstream remove_small_objects(min_size=36) on 3 identical channels with connectivity 1
 
 

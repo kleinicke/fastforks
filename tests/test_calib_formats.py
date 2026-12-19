@@ -300,7 +300,7 @@ def test_colmap_real_eth3d_pair():
     """ETH3D two_view_training/terrace_1s: PINHOLE 713 x 434, two images 0.0599 m apart in x (read-only)."""
     rig = g.read_calib(DATA / "stereo/ETH3D/two_view_training/terrace_1s/cameras.txt")
     assert (rig.left.cx, rig.left.cy) == pytest.approx((376.291 - 0.5, 227.53 - 0.5))
-    assert (rig.left.fx, rig.left.size) == (711.499, (713, 434))
+    assert (rig.left.fx, rig.left.size) == (711.499, (434, 713))
     np.testing.assert_allclose(rig.R, np.eye(3), atol=1e-12)
     assert rig.T[0] == pytest.approx(1.83617 - 1.89611, abs=1e-9)
     assert abs(rig.T[1]) < 1e-9

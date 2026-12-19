@@ -475,6 +475,10 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - PARSeq (scene text recognition): `parseq`, `parseq-tiny`
   - PP-OCRv5 (server / mobile): `ppocrv5-mobile`, `ppocrv5-server`
   - PP-OCRv6 (tiny / small / medium): `ppocrv6-medium`, `ppocrv6-small`, `ppocrv6-tiny`
+- **Extract tables**:
+  - PARSeq (scene text recognition): `parseq`, `parseq-tiny`
+  - PP-OCRv5 (server / mobile): `ppocrv5-mobile`, `ppocrv5-server`
+  - PP-OCRv6 (tiny / small / medium): `ppocrv6-medium`, `ppocrv6-small`, `ppocrv6-tiny`
 - **Scan codes**: no model (it decodes barcodes and 2D codes with tapirscan)
 - **Calibrate camera from a chessboard**: no model (it finds the board corners and solves the camera)
 - **Merge photos: HDR / focus / burst / clean plate**:

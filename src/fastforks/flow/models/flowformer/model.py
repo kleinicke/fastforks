@@ -329,9 +329,9 @@ def _patch_position(pe: PatchEmbed, e: _Embed, h: int, w: int, device: torch.dev
 
 # On SM120 the three 6 x 6 convolutions are faster with a smaller working set from 720p up.
 # Keep the enclosing cost-volume chunk intact. Its latent attention changes rounding at smaller batches.
-_PATCH_MAPS = 128
-_PATCH_PIXELS = 14_400  # 720 x 1280 at stride 8
-_PATCH_BATCH = 1024  # only complete batches, keeping the tail's convolution plans
+_PATCH_MAPS = 128  # fixed: measured chunk size (see above), not an architecture number
+_PATCH_PIXELS = 14_400  # fixed: measured threshold, 720 x 1280 at stride 8
+_PATCH_BATCH = 1024  # fixed: only complete batches, keeping the tail's convolution plans
 
 
 def _blocked_embed(pe: PatchEmbed, x: torch.Tensor, *, share_position: bool = False) -> tuple[torch.Tensor, tuple]:

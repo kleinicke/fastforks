@@ -324,6 +324,10 @@ for scene in model.reconstruct_groups(images, [(0, 1, 2), (1, 2, 3)], cache_mb=1
     print(scene.depth.shape, scene.cam_to_world.shape)
 ```
 
+For full-graph compilation or ONNX export, load LoopMap with a fixed refinement budget, for example
+`max_steps=2, cutoff=0.0`. The usual adaptive stopping rule depends on the input. A fixed budget may change
+the output and each additional step enlarges the exported graph.
+
 Groups can overlap in any order. Each group estimates its own cameras. The cache holds independent image
 features for this iterator only. Use `cache_mb=0` to disable reuse. The resident CUDA kernels for VGGT and
 VGGT-Omega can also reuse image features across groups and overlapping video windows. VGGT skips the
@@ -350,6 +354,7 @@ Install `fastforks-core[transformers,torchvision]` and use the same encoder
 output for multiple prompts on one image.
 
 ```python
+# needs: pip install "fastforks-core[torchvision]" "fastforks-core[transformers]"
 import fastforks
 
 model = fastforks.vision_language.load("florence-2-base")

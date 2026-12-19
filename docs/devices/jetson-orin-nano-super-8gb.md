@@ -11,7 +11,7 @@
 | software | JetPack 6 (L4T 36.4.7), torch 2.11, CUDA 12.6 kernels, cuDNN 9.3 |
 | torch (rows) | 2.11.0 |
 | measured | 2026-12-13 to 2026-12-19 |
-| rows | 1221 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
+| rows | 1225 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -141,7 +141,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`moge-2-vitl-normal`](../models/depth.md#moge) | 877 | – | 558 | – | 1.6x | 1110 / 1458 | 1064 / 1204 |
 | [`moge-2-vits-normal`](../models/depth.md#moge) | 411 | – | 207 | – | 2.0x | 512 / 804 | 475 / 614 |
 | [`moge-3-vitl`](../models/depth.md#moge) | 2651 | – | 1275 | – | 2.1x | 1343 / 1714 | 1290 / 1426 |
-| [`omni-dc`](../models/depth.md#omni_dc) | 2570 | – | OOM | – | – | 2694 / 3702 | – |
+| [`omni-dc`](../models/depth.md#omni_dc) | 2570 | – | 2246 | – | 1.1x | 2694 / 3702 | 2730 / 3376 |
 | [`pointdit-b-512`](../models/depth.md#pointdit) | 240 | – | 165 | – | 1.5x | 435 / 488 | 423 / 508 |
 | [`prompt-depth-anything-l`](../models/depth.md#prompt_depth_anything) | 656 | – | 486 | – | 1.3x | 1069 / 1342 | 1053 / 1450 |
 | [`prompt-depth-anything-s`](../models/depth.md#prompt_depth_anything) | 114 | – | 81.4 | – | 1.4x | 282 / 400 | 223 / 366 |
@@ -540,6 +540,7 @@ Note: the card has no kernels mode.
 | [`dwpose-t`](../models/pose.md#rtmpose) | 25.6 | 15.4 | 1.7x | 81 / 118 | 85 / 112 |
 | [`hrnet-w32`](../models/pose.md#hrnet) | 117 | 59.7 | 2.0x | 196 / 240 | 161 / 224 |
 | [`hrnet-w32-384`](../models/pose.md#hrnet) | 254 | 130 | 2.0x | 342 / 404 | 262 / 404 |
+| [`hrnet-w48`](../models/pose.md#hrnet) | 187 | 104 | 1.8x | 263 / 304 | 228 / 294 |
 | [`hrnet-w48-384`](../models/pose.md#hrnet) | 404 | 224 | 1.8x | 408 / 466 | 328 / 440 |
 | [`retinaface-mobilenet0.25`](../models/pose.md#retinaface) | 21.0 | 15.9 | 1.3x | 86 / 106 | 106 / 126 |
 | [`retinaface-resnet50`](../models/pose.md#retinaface) | 152 | 79.1 | 1.9x | 411 / 456 | 384 / 476 |
@@ -658,6 +659,7 @@ Note: the card has no kernels mode.
 | [`lvface-t`](../models/retrieval.md#lvface) | 16.0 | 3.04 | 5.3x | 50 / 60 | 51 / 84 |
 | [`megaloc`](../models/retrieval.md#megaloc) | 32.8 | 21.6 | 1.5x | 468 / 480 | 470 / 482 |
 | [`siglip2-b16-256-text`](../models/retrieval.md#image_text) | 21.0 | 17.4 | 1.2x | 751 / 764 | 748 / 802 |
+| [`siglip2-l16-256-text`](../models/retrieval.md#image_text) | OOM | OOM | – | – | – |
 
 ## Calibration
 
@@ -688,9 +690,9 @@ Note: the card has no kernels mode.
 |---|---|---|---|---|---|
 | [`anysplat`](../models/multiview.md#anysplat) | OOM | OOM | – | – | – |
 | [`depthsplat-small-re10k`](../models/multiview.md#depthsplat) | 929 | 579 | 1.6x | 747 / 1196 | 546 / 1190 |
-| [`mapanything-apache`](../models/multiview.md#mapanything) | 3334 | OOM | – | 3253 / 3940 | – |
+| [`mapanything-apache`](../models/multiview.md#mapanything) | 3372 | OOM | – | 3254 / 3982 | – |
 | [`mvsplat-re10k`](../models/multiview.md#mvsplat) | 1583 | 929 | 1.7x | 905 / 1474 | 991 / 1240 |
-| [`pi3`](../models/multiview.md#pi3) | 5064 | OOM | – | 2188 / 2398 | – |
+| [`pi3`](../models/multiview.md#pi3) | 5035 | OOM | – | 2188 / 2398 | – |
 | [`vggt-1b`](../models/multiview.md#vggt) | failed | failed | – | – | – |
 | [`vggt-omega-1b-512`](../models/multiview.md#vggt_omega) | 4644 | 2993 | 1.6x | 3116 / 3456 | 2958 / 3070 |
 
@@ -894,7 +896,7 @@ Note: measured with PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True; with the d
 
 ## Random-weight estimates
 
-16 models whose checkpoints were not on this device yet, timed with random weights of the same architecture, shapes and dtypes (`docs/data/speed-random/jetson-orin-nano-super-8gb.jsonl`). Speed and memory only: no golden check, and data-dependent steps (detection post-processing, OCR, matching) may take a different time than on real images with the real weights. A model leaves this section once it is measured with its real checkpoint.
+19 models whose checkpoints were not on this device yet, timed with random weights of the same architecture, shapes and dtypes (`docs/data/speed-random/jetson-orin-nano-super-8gb.jsonl`). Speed and memory only: no golden check, and data-dependent steps (detection post-processing, OCR, matching) may take a different time than on real images with the real weights. A model leaves this section once it is measured with its real checkpoint.
 
 ### Stereo, synthetic, 994x1482, random weights
 
@@ -915,12 +917,10 @@ Note: measured with PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True; with the d
 | model | time (ms): portable fp16 | peak memory (MiB, allocated / reserved, fastest dtype): portable |
 |---|---|---|
 | [`deepforest-bird`](../models/detection.md#deepforest) | 142 | 223 / 256 |
-
-### Pose, synthetic, 1080x1920, random weights
-
-| model | time (ms): portable fp16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
-|---|---|---|---|---|---|
-| [`hrnet-w48`](../models/pose.md#hrnet) | 186 | 103 | 1.8x | 263 / 304 | 228 / 294 |
+| [`deepforest-tree`](../models/detection.md#deepforest) | 144 | 223 / 256 |
+| [`tatr-detection`](../models/detection.md#table_transformer) | 38.4 | 97 / 114 |
+| [`tatr-structure`](../models/detection.md#table_transformer) | 36.8 | 113 / 142 |
+| [`tatr-structure-v1.1`](../models/detection.md#table_transformer) | 37.4 | 113 / 142 |
 
 ### Features, synthetic, 224x224, random weights
 

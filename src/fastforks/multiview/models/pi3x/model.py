@@ -32,6 +32,7 @@ class Portable(Runner):
 
     Params = Params
     dtypes = ("float32", "bfloat16")
+    mps_dtypes = ("float32", "float16")  # MPS autocast, distinct from the CUDA bfloat16 path
     intrinsics = "optional"
     cam_to_world = "optional"
 

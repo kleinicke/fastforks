@@ -2,7 +2,7 @@
 
 import pytest
 import torch
-import torch.nn.functional as F  # noqa: N812
+import torch.nn.functional as F
 
 CASES = [
     ((1, 384, 128, 128), (256, 256)),  # BiRefNet's decoder upsample

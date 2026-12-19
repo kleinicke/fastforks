@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from typing import Any
 
 import numpy as np
@@ -121,6 +122,62 @@ class ScanDocument(_Pipeline):
         )
 
 
+class ExtractTables(_Pipeline):
+    """Read tables in page order with Table Transformer and a selectable OCR model."""
+
+    NAME = "Extract tables"
+    DESCRIPTION = (
+        "Detect tables on each page, recognise rows and columns, and read cell text. "
+        "For images already cropped to a single table, turn off page detection."
+    )
+    TASK = "ocr"
+    DEFAULT = "ppocrv5-mobile"
+    RETURN_TYPES = ("STRING", "STRING", "STRING")
+    RETURN_NAMES = ("csv", "html", "tables")
+    OUTPUT_TOOLTIPS = (
+        "CSV for each table, separated by a blank line. Merged cells have text at the top left.",
+        "HTML tables including headers and merged cells.",
+        "JSON grouped by page, with table and cell boxes in original pixels, row and column spans and text.",
+    )
+
+    @classmethod
+    def INPUT_TYPES(cls) -> dict[str, Any]:  # noqa: N802 - ComfyUI's name
+        """Page batch, OCR settings and a switch for single-table crops."""
+        return {
+            "required": {
+                "image": ("IMAGE", {"tooltip": "Document pages or cropped tables, in reading order."}),
+                **cls._common(),
+                "detect": ("BOOLEAN", {"default": True, "tooltip": "Find tables on each page with tatr-detection."}),
+                "padding": (
+                    "INT",
+                    {"default": 20, "min": 0, "max": 512, "tooltip": "Extra pixels around detected tables."},
+                ),
+            },
+        }
+
+    def run(  # noqa: PLR0913 - ComfyUI inputs
+        self, *, image: torch.Tensor, model: str, backend: str, dtype: str, detect: bool, padding: int
+    ) -> tuple[str, str, str]:
+        """Reuse the loaded models for all pages, preserving empty pages in the structured output."""
+        reader = self._load(model, backend, dtype)
+        detector = self._load("tatr-detection", backend, "auto") if detect else None
+        structure = self._load("tatr-structure-v1.1", backend, "auto")
+        pages = each(
+            image.shape[0],
+            lambda i: ocr.extract_tables(
+                convert.frame(image, i, reader.device),
+                reader=reader,
+                detector=detector,
+                structure=structure,
+                padding=padding,
+            ),
+        )
+        tables = [t for page in pages for t in page]
+        csv = "\r\n\r\n".join(t.to_csv().removesuffix("\r\n") for t in tables)
+        html = "\n".join(t.to_html() for t in tables)
+        return csv, html, convert.to_json([[asdict(t) for t in page] for page in pages])
+
+
 class ScanCodes(_Node):
     """Barcodes and 2D codes in an image: their values, formats and outlines (tapirscan, on the CPU)."""
 
@@ -176,5 +233,6 @@ class ScanCodes(_Node):
 
 NODES = (
     ("ScanDocument", ScanDocument, "Scan document ({pack})"),
+    ("ExtractTables", ExtractTables, "Extract tables ({pack})"),
     ("ScanCodes", ScanCodes, "Scan codes ({pack})"),
 )

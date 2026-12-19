@@ -413,7 +413,7 @@ def sh_rotation(r: torch.Tensor) -> torch.Tensor:
     return d
 
 
-_POINT_TILE = 8192  # 32 MiB for the widest expanded fp16 MLP (512 -> 2048)
+_POINT_TILE = 8192  # fixed: 32 MiB for the widest expanded fp16 MLP (512 -> 2048)
 _MLP_TILE_BYTES = 32 * 1024**2  # maximum size of one expanded point-feature tile
 
 

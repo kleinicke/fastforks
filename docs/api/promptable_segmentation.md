@@ -52,10 +52,10 @@ Each frame contains its confirmed objects, so the object count can change during
 
 ```python
 for frame in model.concept_video(frames, text="swan", max_objects=32):
-    ids = frame.ids                 # [objects]
-    masks = frame.masks             # [objects, height, width], boolean
-    boxes_xywh = frame.boxes_xywh   # [objects, 4], normalized to frame size
-    scores = frame.scores           # detection confidence per object
+    ids = frame.ids  # [objects]
+    masks = frame.masks  # [objects, height, width], boolean
+    boxes_xywh = frame.boxes_xywh  # [objects, 4], normalized to frame size
+    scores = frame.scores  # detection confidence per object
 ```
 
 SAM 2.1, SAM 3 and SAM 3.1 on PyTorch can reuse the visual encoder output for repeated spatial prompts.

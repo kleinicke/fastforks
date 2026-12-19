@@ -258,3 +258,4 @@ edgetam = "EdgeTAM (Zhou et al., CVPR 2025): segments the object you point at or
 vjepa2 = "V-JEPA 2 (Meta, 2025): a self-supervised video encoder that turns a clip (or one photo) into patch features capturing motion and scene content. Encoder only, no classifier head. MIT code and weights (Apache-2.0 for the giant)."
 lvface = "LVFace (ByteDance, ICCV 2025): face recognition: one 512-number descriptor per aligned 112x112 face crop; compare faces by cosine similarity. Four sizes (T, S, B, L). MIT code; non-commercial weights (Glint360K)."
 image_text = "CLIP, BioCLIP and SigLIP 2 encode images and text for search and zero-shot classification. Use `bioclip-text` or `bioclip-2-text` with a list of candidate taxon names to rank species in a wildlife photo."
+florence2 = "Florence-2 (Microsoft, 2024) describes images, reads text and locates objects from a prompt. Reuse an encoded image to ask several questions about the same picture."

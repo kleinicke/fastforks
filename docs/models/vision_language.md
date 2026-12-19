@@ -18,7 +18,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 
 ## Florence-2
 
-Prompt-driven image understanding with a DaViT vision encoder and an encoder-decoder language model. Generate captions, read text, find objects, ground phrases, describe regions and predict polygons.
+Florence-2 (Microsoft, 2024) describes images, reads text and locates objects from a prompt. Reuse an encoded image to ask several questions about the same picture.
 
 Commercial use: yes.
 

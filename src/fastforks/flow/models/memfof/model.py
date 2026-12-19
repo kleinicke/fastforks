@@ -340,9 +340,9 @@ def _fold_batchnorms(net: torch.nn.Module) -> None:
                 setattr(mod, name, torch.nn.Identity())
 
 
-_GMA_PIXELS = 32_400  # 1080 x 1920 with 2x scaling and stride 16
-_GMA_ROWS = 4096  # up to 60 MiB of half partial products per tile
-_GMA_PARTS = 15  # 2160 keys per partial sum
+_GMA_PIXELS = 32_400  # fixed: measured threshold, 1080 x 1920 with 2x scaling and stride 16
+_GMA_ROWS = 4096  # fixed: up to 60 MiB of half partial products per tile
+_GMA_PARTS = 15  # fixed: 2160 keys per partial sum
 
 
 def _aggregate_split(agg: Aggregate, attn: torch.Tensor, fmap: torch.Tensor) -> torch.Tensor:

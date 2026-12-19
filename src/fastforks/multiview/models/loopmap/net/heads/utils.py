@@ -6,6 +6,8 @@
 
 import torch
 
+from fastforks._core.tracing import in_onnx_export
+
 
 def position_grid_to_embed(
     pos_grid: torch.Tensor, embed_dim: int, omega_0: float = 100
@@ -56,9 +58,11 @@ def make_sincos_pos_embed(
     """
     assert embed_dim % 2 == 0
     device = pos.device
+    # MPS and ONNX Runtime's CPU Sin/Cos have no float64; |pos * omega| <= 1, so float32 stays within ~1e-7.
+    single = device.type == "mps" or torch.compiler.is_exporting() or in_onnx_export()
     omega = torch.arange(
         embed_dim // 2,
-        dtype=torch.float32 if device.type == "mps" else torch.double,
+        dtype=torch.float32 if single else torch.double,
         device=device,
     )
     omega /= embed_dim / 2.0

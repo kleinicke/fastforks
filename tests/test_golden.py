@@ -169,6 +169,8 @@ _SWEEP_OPTIONS: dict[str, dict[str, Any]] = {
     "moge": {"resolution_level": 0},
     "unik3d": {"resolution_level": 0},
     "zoedepth": {"flip": False},
+    # Unroll two full refinement passes for export. The normal stopping rule depends on the input.
+    "loopmap": {"long_side": 128, "max_steps": 2, "cutoff": 0.0},
     "vggt": {"long_side": 224},
     "vggt_omega": {"area_side": 256},
     "mapanything": {"long_side": 224},

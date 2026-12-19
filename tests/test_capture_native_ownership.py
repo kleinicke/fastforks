@@ -237,7 +237,7 @@ def test_raft_engine_opts_in_to_side_slot_zero(side_slots, monkeypatch, platform
     monkeypatch.setattr(engine, "Weights", lambda _weights, _device: object())
     device = torch.device("cuda:0")
 
-    runner = engine.Engine({}, device, object(), object(), object(), 32)
+    runner = engine.Engine({}, device, SimpleNamespace(symbols={}), object(), object(), 32)
     assert runner.side is graph.side_stream(device, driver_owned=True)
     assert (runner.side is not pooled[0]) == external
     assert graph.side_stream(device) is pooled[0]

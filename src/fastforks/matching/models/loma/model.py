@@ -68,9 +68,9 @@ if TYPE_CHECKING:
 
     from .net.loma import TransformerLayer
 
-_DEFAULT_KEYPOINTS = 2048
+_DEFAULT_KEYPOINTS = 2048  # fixed: keypoint count of the measured graph profiles (45 cached pairs)
 _ROTARY_ELEMENTS = 512 * 1024  # per side, up to 2048 x 256 or 1024 x 512 on SM120
-_ROTARY_WIDTH = 512
+_ROTARY_WIDTH = 512  # fixed: widest descriptor the measured SM120 rotary path covers
 PREFIXES = {  # checkpoint prefix -> (submodule, the prefix it keeps)
     "_detector.": "detector",
     "_descriptor.encoder.layers.": "descriptor.encoder.layers",

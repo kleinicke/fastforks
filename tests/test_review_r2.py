@@ -35,6 +35,7 @@ from fastforks.segmentation import SegmentationResult
 from fastforks.stereo import StereoResult
 from fastforks.stereo.calibrated import PairViews, StereoView
 from fastforks.tracking import TrackingResult
+from fastforks.vision_language import VisionLanguageResult
 from fastforks.volume import VolumeFeatures, VolumeMask, VolumeResult
 
 RESULTS = {
@@ -58,6 +59,7 @@ RESULTS = {
     "segmentation": (SegmentationResult,),
     "tracking": (TrackingResult,),
     "volume": (VolumeResult, VolumeFeatures, VolumeMask),
+    "vision_language": (VisionLanguageResult,),
 }
 
 

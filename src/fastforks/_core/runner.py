@@ -257,6 +257,7 @@ class Runner(abc.ABC):  # noqa: B024 - abstract `__call__` is declared by each t
     """
 
     dtypes: ClassVar[tuple[Dtype, ...]] = ("float32",)
+    mps_dtypes: ClassVar[tuple[Dtype, ...] | None] = None
     batch: ClassVar[int | None] = 1
     batch_pixels: ClassVar[int | None] = None
     graph_batch: ClassVar[int | None] = None
