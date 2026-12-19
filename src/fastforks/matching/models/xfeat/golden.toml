@@ -27,11 +27,11 @@ upstream = "https://github.com/verlab/accelerated_features@e92685f57f8318b18725c
 settings = "CPU float32, upstream XFeat.detectAndCompute top_k 4096 + match(min_cossim=-1), skimage astronaut.png 384x512 crop + affine warp as raft_flow.py, torch 2.14.1+cu130"
 
 [validated."xfeat-lighterglue@1"]
-kernels = ["dual_softmax@8f8c56467b1f:sm_120", "keypoint_nms@3197f5fcd2db:sm_120"]
-symbols = {"dual_softmax" = {"count_matches" = "a7a79dffba569877", "denominators" = "8b72efe7e2c0f318", "probabilities" = "6539bc7cb05f2d2e", "write_matches" = "35169cdd683837f4"}, "keypoint_nms" = {"bn_relu" = "426f3345af6da8be", "maxima" = "8e6daba9cd2b4f58"}}
+kernels = ["dual_softmax@6a9335bac0ab:sm_120", "keypoint_nms@3197f5fcd2db:sm_120"]
+symbols = {"dual_softmax" = {"assign_maxima" = "7b90726718a10f71", "count_matches" = "910fdff6666f7ead", "denominators" = "c7d1b9b842780266", "lse_parts" = "e4fab4afc630be56", "probabilities" = "7ee69638edda8d25", "write_matches" = "1e7a6c894de97605"}, "keypoint_nms" = {"bn_relu" = "426f3345af6da8be", "maxima" = "8e6daba9cd2b4f58"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-12-16"
+date = "2026-12-19"
 mean_px = 0.0
 p99_px = 0.0
 

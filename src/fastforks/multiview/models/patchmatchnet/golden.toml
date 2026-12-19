@@ -16,11 +16,11 @@ upstream = "https://github.com/FangjinhuaWang/PatchmatchNet@8dc6cb40bdb7053e8565
 settings = "CPU float32, eval.py settings, torch.manual_seed(0), synth scene (ref 0 + 3 sources) at 120x160, torch 2.14.1+cu130"
 
 [validated."patchmatchnet@1"]
-kernels = ["patchmatchnet@e73cbaa02d34:sm_120", "seg_up@3e44e71200cd:sm_120"]
-symbols = {"patchmatchnet" = {"pmn_aggregate" = "ed23ef7dd9078996", "pmn_cost_16_4" = "db8bce40d21a3044", "pmn_cost_32_8" = "1db386b46b858e09", "pmn_cost_64_8" = "9a89392a1251c2d9", "pmn_feat_weight_16_4" = "42c08adbb67dc9d3", "pmn_feat_weight_32_8" = "2f2476091df91127", "pmn_feat_weight_64_8" = "7048162ec51e2485", "pmn_hypo" = "60e5b07293481f93", "pmn_view_weight_16_4" = "543944be3f130fa9", "pmn_view_weight_32_8" = "0c84d67cac03cf84", "pmn_view_weight_64_8" = "c6a82f60f576b25f"}, "seg_up" = {"up_add8_h" = "78a37cbea5cf9075", "up_add_h" = "ebb1773324f88508"}}
+kernels = ["patchmatchnet@ce587845928a:sm_120", "seg_up@28c57b50bfb8:sm_120"]
+symbols = {"patchmatchnet" = {"pmn_aggregate" = "ed23ef7dd9078996", "pmn_cost_16_4" = "db8bce40d21a3044", "pmn_cost_32_8" = "1db386b46b858e09", "pmn_cost_64_8" = "9a89392a1251c2d9", "pmn_cost_dl_16_4" = "ba6201956a897966", "pmn_cost_dl_32_8" = "bd209c5f953e0e97", "pmn_cost_dl_64_8" = "31b6cbbff7b88f45", "pmn_feat_weight_16_4" = "42c08adbb67dc9d3", "pmn_feat_weight_32_8" = "2f2476091df91127", "pmn_feat_weight_64_8" = "7048162ec51e2485", "pmn_hypo" = "60e5b07293481f93", "pmn_view_weight_16_4" = "543944be3f130fa9", "pmn_view_weight_32_8" = "0c84d67cac03cf84", "pmn_view_weight_64_8" = "c6a82f60f576b25f", "pmn_view_weight_dl_16_4" = "4e6201b18d22a3a3", "pmn_view_weight_dl_32_8" = "65470289602a8582", "pmn_view_weight_dl_64_8" = "ed1c229eb005fa34"}, "seg_up" = {"up_add8_h" = "d000ea8634012748", "up_add_h" = "f6533d3574922cf3"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-12-17"
+date = "2026-12-19"
 mean_px = 6e-05
 p99_px = 0.00021
 

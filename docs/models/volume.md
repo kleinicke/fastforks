@@ -78,8 +78,8 @@ CPU, float32: max |diff| <= 1.8e-06 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `nnfoundation-cnn` | 0.00063 / 0.00378 | RTX 5060 Ti, torch 2.14.1+cu130 | `flash_hacc@22094ea725f8:sm_120`, `vit_gemm@e24d9aff88e4:sm_120`, `vol_norm@e93b43fce2f2:sm_120` |
-| `nnfoundation-vit` | 0.00665 / 0.03047 | RTX 5060 Ti, torch 2.14.1+cu130 | `flash_hacc@22094ea725f8:sm_120`, `vit_gemm@e24d9aff88e4:sm_120`, `vol_norm@e93b43fce2f2:sm_120` |
+| `nnfoundation-cnn` | 0.00063 / 0.00378 | RTX 5060 Ti, torch 2.14.1+cu130 | `flash_hacc@22094ea725f8:sm_120`, `vit_gemm@1ace44bff523:sm_120`, `vol_norm@e93b43fce2f2:sm_120` |
+| `nnfoundation-vit` | 0.00665 / 0.03047 | RTX 5060 Ti, torch 2.14.1+cu130 | `flash_hacc@22094ea725f8:sm_120`, `vit_gemm@1ace44bff523:sm_120`, `vol_norm@e93b43fce2f2:sm_120` |
 
 ### Limitations
 

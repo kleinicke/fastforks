@@ -901,15 +901,15 @@ def test_detector_profiles_pin_the_card_checkpoint(ref: str) -> None:
     if ref in _RTMDET_MODELS:
         assert runtime[-2] == (
             "cudnn_hacc@cudnn92400",
-            "fvm_conv@f1d064e539e1:sm_120",
+            "fvm_conv@6d85b96c7969:sm_120",
             "fvm_extra@3208ce525a91:sm_120",
             "fvm_mb@720dd3f29bf7:sm_120",
             "fvm_r3@f54eb890e23c:sm_120",
         )
     else:
-        expected = ["cudnn_hacc@cudnn92400", "detr_ops@7cfd6c121e8f:sm_120", "fvm_conv@f1d064e539e1:sm_120"]
+        expected = ["cudnn_hacc@cudnn92400", "detr_ops@7cfd6c121e8f:sm_120", "fvm_conv@6d85b96c7969:sm_120"]
         if not ref.startswith("rtdetrv2-"):
-            expected.insert(2, "dw_conv@2342402ab706:sm_120")
+            expected.insert(2, "dw_conv@fbaaf88d6894:sm_120")
         assert runtime[-2] == tuple(expected)
     assert runtime[:3] == ("2.14.1+cu130", "NVIDIA GeForce RTX 5060 Ti", "native")
     for layout in ("u8-chw-rgb-planar", "u8-chw-rgb-interleaved", "f32-bchw-contiguous"):
@@ -948,7 +948,7 @@ def test_table_graph_profiles_pin_weights_kernels_and_layout(ref: str) -> None:
     digest = next(v for v in detection.model_card(ref).variants if v.id == ref).weights[0].sha256
     for layout in ("u8-chw-rgb-planar", "u8-chw-rgb-interleaved", "f32-bchw-contiguous"):
         runtime, host_default, one, two = approved[(*head, layout, (720, 1280))]
-        libs = ("cudnn_hacc@cudnn92400", "fvm_conv@f1d064e539e1:sm_120", "pil_resample@a432ef0451fe:sm_120")
+        libs = ("cudnn_hacc@cudnn92400", "fvm_conv@6d85b96c7969:sm_120", "pil_resample@a432ef0451fe:sm_120")
         khead = (f"{ref}@1", "kernels", "float16", layout)
         assert approved[(*khead, (720, 1280))] == tuple(
             (*r[:-2], libs, (digest,)) for r in (runtime, host_default, one, two)

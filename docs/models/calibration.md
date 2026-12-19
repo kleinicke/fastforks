@@ -66,7 +66,7 @@ CPU, float32: max |diff| <= 0.00019 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `anycalib-pinhole` | 0.06214 / 0.33598 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120` |
+| `anycalib-pinhole` | 0.06214 / 0.33598 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120` |
 
 ### Limitations
 

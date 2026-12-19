@@ -356,6 +356,17 @@ def test_kernel_targets_match_the_device_before_binary_compatibility(data, monke
     assert not registry.variant_card(card, variant).kernel_targets
 
 
+@pytest.mark.parametrize("ref", ["insid3-vitl16", "pointdit-b-512", "pointdit-l-512"])
+def test_embedded_encoder_kernels_are_in_the_offline_download(ref):
+    family, variant = registry.resolve_any(ref)
+    card = registry.variant_card(family, variant)
+    encoder, enc_variant = registry.resolve("features", variant.params["encoder"])
+    child = registry.variant_card(encoder, enc_variant)
+    assert set(child.kernel_libs) <= set(card.kernel_libs)
+    for lib in child.kernel_libs:
+        assert card.kernel_targets.get(lib) == child.kernel_targets.get(lib)
+
+
 def test_kernel_targets_exposed_in_contract():
     card, variant = registry.resolve_any("clip-b16-openai")
     resolved = registry.variant_card(card, variant)

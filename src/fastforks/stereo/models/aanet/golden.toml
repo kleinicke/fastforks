@@ -20,13 +20,13 @@ upstream = "https://github.com/haofeixu/aanet@8d0d747e69bbdba43e2578b60ad7df63ba
 settings = "CPU float32, deformable conv via torchvision.ops.deform_conv2d shim, torch 2.14.1+cu130"
 
 [validated."aanet-plus-sceneflow@1"]
-kernels = ["cudnn_hacc@cudnn92400", "cutlass_conv@988138e042cb:sm_120", "deform_conv@a38662ea1bfc:sm_120", "hitnet_conv@e5637e8a93cf:sm_120", "igev@9e0975f1e04d:sm_120"]
-symbols = {"cutlass_conv" = {"fused_conv_rs" = "d627bca7d222a0d6"}, "deform_conv" = {"deform_conv_fwd" = "3d728397880ef467"}, "hitnet_conv" = {"hitnet_conv" = "0b5e44f3038cfba6"}, "igev" = {"affine_act" = "add1086a04da85fb", "affine_act8" = "7bf50acc36dfcf73", "geo_lookup" = "a45447e9edb3f4a9", "gru_update" = "d1b5d534d87e9caf", "gru_zr" = "d28c9176a6b7ece1", "in_finish" = "0ca080f5736686b3", "in_stats8" = "1d30bf6d243cfb74"}}
+kernels = ["cudnn_hacc@cudnn92400", "cutlass_conv@988138e042cb:sm_120", "deform_conv@29c8fd39a934:sm_120", "hitnet_conv@2f47e916a370:sm_120", "igev@9e0975f1e04d:sm_120"]
+symbols = {"cutlass_conv" = {"fused_conv_rs" = "d627bca7d222a0d6"}, "deform_conv" = {"deform_conv_fwd" = "cede0a36f368760b", "deform_conv_fwd_n256" = "d1afbb0978d10dd0", "deform_conv_fwd_n32ft" = "d2d67ab60f6e4f6c", "deform_conv_fwd_n64" = "a996411bf2c26cc9", "upsum_act" = "be03316c80f71e25"}, "hitnet_conv" = {"hitnet_conv" = "a06d2b772bf2c022"}, "igev" = {"affine_act" = "add1086a04da85fb", "affine_act8" = "7bf50acc36dfcf73", "geo_lookup" = "a45447e9edb3f4a9", "gru_update" = "d1b5d534d87e9caf", "gru_zr" = "d28c9176a6b7ece1", "in_finish" = "0ca080f5736686b3", "in_stats8" = "1d30bf6d243cfb74"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-12-17"
-mean_px = 0.00298
-p99_px = 0.02123
+date = "2026-12-19"
+mean_px = 0.00313
+p99_px = 0.0242
 
 [validated."aanet-plus-sceneflow@1".windows]
 kernels = ["cudnn_hacc@cudnn92400", "cutlass_conv@5f1e101619ed:sm_120", "deform_conv@a38662ea1bfc:sm_120", "igev@f075827d68c6:sm_120"]
@@ -38,13 +38,13 @@ mean_px = 0.00295
 p99_px = 0.02185
 
 [validated."aanet-sceneflow@1"]
-kernels = ["cudnn_hacc@cudnn92400", "cutlass_conv@988138e042cb:sm_120", "deform_conv@a38662ea1bfc:sm_120", "hitnet_conv@e5637e8a93cf:sm_120", "igev@9e0975f1e04d:sm_120"]
-symbols = {"cutlass_conv" = {"fused_conv_rs" = "d627bca7d222a0d6"}, "deform_conv" = {"deform_conv_fwd" = "3d728397880ef467"}, "hitnet_conv" = {"hitnet_conv" = "0b5e44f3038cfba6"}, "igev" = {"affine_act" = "add1086a04da85fb", "affine_act8" = "7bf50acc36dfcf73", "geo_lookup" = "a45447e9edb3f4a9", "gru_update" = "d1b5d534d87e9caf", "gru_zr" = "d28c9176a6b7ece1", "in_finish" = "0ca080f5736686b3", "in_stats8" = "1d30bf6d243cfb74"}}
+kernels = ["cudnn_hacc@cudnn92400", "cutlass_conv@988138e042cb:sm_120", "deform_conv@29c8fd39a934:sm_120", "hitnet_conv@2f47e916a370:sm_120", "igev@9e0975f1e04d:sm_120"]
+symbols = {"cutlass_conv" = {"fused_conv_rs" = "d627bca7d222a0d6"}, "deform_conv" = {"deform_conv_fwd" = "cede0a36f368760b", "deform_conv_fwd_n256" = "d1afbb0978d10dd0", "deform_conv_fwd_n32ft" = "d2d67ab60f6e4f6c", "deform_conv_fwd_n64" = "a996411bf2c26cc9", "upsum_act" = "be03316c80f71e25"}, "hitnet_conv" = {"hitnet_conv" = "a06d2b772bf2c022"}, "igev" = {"affine_act" = "add1086a04da85fb", "affine_act8" = "7bf50acc36dfcf73", "geo_lookup" = "a45447e9edb3f4a9", "gru_update" = "d1b5d534d87e9caf", "gru_zr" = "d28c9176a6b7ece1", "in_finish" = "0ca080f5736686b3", "in_stats8" = "1d30bf6d243cfb74"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-12-17"
-mean_px = 0.00488
-p99_px = 0.06458
+date = "2026-12-19"
+mean_px = 0.00553
+p99_px = 0.06646
 
 [validated."aanet-sceneflow@1".windows]
 kernels = ["cudnn_hacc@cudnn92400", "cutlass_conv@5f1e101619ed:sm_120", "deform_conv@a38662ea1bfc:sm_120", "igev@f075827d68c6:sm_120"]

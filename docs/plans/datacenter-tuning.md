@@ -1290,3 +1290,30 @@ with both four and eight views. To repeat the timings on each revision, run
 ```sh
 python tools/speed_check.py run --only resplat-small-dl3dv resplat-base-re10k --sides lib --modes kernels --no-profile --check --out kernels.jsonl
 ```
+
+## Linux desktop release verification, 2026-12-19
+
+Checked 569 affected variants in kernels mode on an RTX 5060 Ti. The 27 updated libraries
+include one additional CUDA 12.8 compatibility build for `fvm_conv`. All 196 replacement files
+passed their size, SHA-256 and CUDA target checks. Each of the 119 Linux x86-64 shared objects
+in the release requires at most glibc 2.34. The other GPU architectures were inspected with
+`cuobjdump`. Timing and numerical checks here ran on sm_120 only.
+
+The existing desktop replay profiles retain their workload and host restrictions with the new
+kernel build IDs. We retested 18 inputs across ResNet-50, EfficientViT-B2, HGNetV2-B4,
+DINOv2-S/14, DINOv3-S/16 and D-FINE-S. Both execution orders matched eager output across
+changing images and a second stream. This sample does not remeasure every profile.
+
+The previous Mac-generated NLF-L and BioCLIP vision reference files were unavailable locally
+and from the reference dataset. The replacement files were reproduced byte for byte in two
+independent Linux CPU runs using the original implementations, the existing inputs and the
+versions in each family's `golden.toml`. CUDA portable and kernels passed with unchanged
+tolerances. The old hashes differ and a numerical comparison to the missing files was
+impossible. These three fixtures remain local. Reproduce them with `tools/golden/nlf.py`
+and `tools/golden/timm_features.py`.
+
+| Reference | Previous SHA-256 | Reproduced Linux SHA-256 |
+| --- | --- | --- |
+| `bioclip-2@1` | `7b23fdcd35d84f5811ee741b2c085e91b5013a66794a9e16107c738682b3a37b` | `6ed2969f21de7f8e4f7fad03c9c57d15a7ea3a3797693d36fae9f48ef000cd75` |
+| `bioclip@1` | `4cec3e742636ecba53f1685fe5b39c0a36780ecb1838de3c8a2047a8ef362617` | `6b2e9839f1597f0aebb45cc4b03fae2e8aa067ee665e0b26dd92e2c096b70750` |
+| `nlf-l@1` | `ea3fe0d9c07b69b5dd56d61b9ecdc37382d6f73359c5e8f7c513159cd626021a` | `caaa752416557129f93956164db8e2e97b89f01dbd73cc72e5999bb25258df33` |

@@ -994,6 +994,39 @@ def _built(tag: str) -> str:
     return tag.rsplit(":", 1)[0]
 
 
+def _validation_manifest(lib: str, targets: tuple[str, ...]) -> kernels.KernelManifest | None:
+    """Check optional kernels on the host that ships their target, even on a CPU-only test machine."""
+    manifest = _manifest(lib)
+    if not targets or manifest is None:
+        return manifest
+    system = "win32" if sys.platform == "win32" else "linux"
+    archs = {t.split(":")[1] for t in targets if t.startswith(system + ":")}
+    if not archs:
+        return None
+    if system == "linux" and archs.isdisjoint(manifest.files):
+        # Both Linux manifests use the same platform label. An Orin-only operation (sm_87)
+        # cannot validate the desktop build, or vice versa. Keep checking PTX / compatible
+        # SASS targets unless all requested architectures are native to the other build.
+        sibling = "manifest.toml" if manifest.system == "linux-aarch64" else "manifest.aarch64.toml"
+        path = Path(kernels.__file__).parents[1] / "kernels" / lib / sibling
+        if path.is_file() and archs.issubset(kernels.read_manifest(path).files):
+            return None
+    return manifest
+
+
+@pytest.mark.parametrize("machine", ["x86_64", "aarch64"])
+def test_linux_validation_distinguishes_desktop_and_jetson(monkeypatch, machine):
+    monkeypatch.setattr(kernels.sys, "platform", "linux")
+    monkeypatch.setattr(kernels.platform, "machine", lambda: machine)
+    orin = machine == "aarch64"
+    assert _validation_manifest("flow_upsample", ()) is not None
+    assert (_validation_manifest("flow_upsample", ("linux:sm_87",)) is not None) == orin
+    assert (_validation_manifest("flow_upsample", ("linux:sm_120",)) is not None) != orin
+    assert _validation_manifest("flow_upsample", ("linux:sm_87", "linux:sm_120")) is not None
+    assert _validation_manifest("flow_upsample", ("linux:sm_121",)) is not None
+    assert _validation_manifest("flow_upsample", ("win32:sm_89",)) is None
+
+
 @pytest.mark.parametrize("ref", sorted(GOLDEN))
 def test_kernels_validated(ref):
     """Every kernels variant was GPU-validated with the kernel builds in the current manifests (no GPU needed)."""
@@ -1002,7 +1035,7 @@ def test_kernels_validated(ref):
         return
     records = goldens.validated_records(FAMILIES[FAMILY[ref]]["validated"].get(ref, {}))
     assert records, f"{ref}: max never validated; run the GPU goldens with --record"
-    manifests = {lib: _manifest(lib) for lib in card.kernel_libs}  # the ones this OS loads (Windows: DLL builds)
+    manifests = {lib: _validation_manifest(lib, card.kernel_targets.get(lib, ())) for lib in card.kernel_libs}
     if sys.platform == "win32" and any(m is not None and kernels.platform_reason(m) for m in manifests.values()):
         return  # a library has no Windows build yet (a Linux .so): kernels mode cannot run here, nothing to validate
     current = _used_symbols(ref)

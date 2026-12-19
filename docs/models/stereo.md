@@ -144,8 +144,8 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `aanet-sceneflow` | 0.00488 / 0.06458 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `deform_conv@a38662ea1bfc:sm_120`, `hitnet_conv@e5637e8a93cf:sm_120`, `igev@9e0975f1e04d:sm_120` |
-| `aanet-plus-sceneflow` | 0.00298 / 0.02123 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `deform_conv@a38662ea1bfc:sm_120`, `hitnet_conv@e5637e8a93cf:sm_120`, `igev@9e0975f1e04d:sm_120` |
+| `aanet-sceneflow` | 0.00553 / 0.06646 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `deform_conv@29c8fd39a934:sm_120`, `hitnet_conv@2f47e916a370:sm_120`, `igev@9e0975f1e04d:sm_120` |
+| `aanet-plus-sceneflow` | 0.00313 / 0.0242 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `deform_conv@29c8fd39a934:sm_120`, `hitnet_conv@2f47e916a370:sm_120`, `igev@9e0975f1e04d:sm_120` |
 
 ### Limitations
 
@@ -296,9 +296,9 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `c-foundationstereo-s` | 0.00044 / 0.00143 | RTX 5060 Ti, torch 2.14.1+cu130 | `cfs@ef8fd8e49913:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `fastbb@7d058322634d:sm_120`, `ffs_cutlass@645e15d6e6ee:sm_120`, `fs@f6f8de2cca1e:sm_120`, `fs_cutlass@de5f3c10aa1b:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
-| `c-fast-foundationstereo` | 0.001 / 0.00212 | RTX 5060 Ti, torch 2.14.1+cu130 | `cfs@ef8fd8e49913:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `fastbb@7d058322634d:sm_120`, `ffs_cutlass@645e15d6e6ee:sm_120`, `fs@f6f8de2cca1e:sm_120`, `fs_cutlass@de5f3c10aa1b:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
-| `fast-foundationstereo` | 0.00072 / 0.002 | RTX 5060 Ti, torch 2.14.1+cu130 | `cfs@ef8fd8e49913:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `fastbb@7d058322634d:sm_120`, `ffs_cutlass@645e15d6e6ee:sm_120`, `fs@f6f8de2cca1e:sm_120`, `fs_cutlass@de5f3c10aa1b:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
+| `c-foundationstereo-s` | 0.00044 / 0.00143 | RTX 5060 Ti, torch 2.14.1+cu130 | `cfs@ef8fd8e49913:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `fastbb@7d058322634d:sm_120`, `ffs_cutlass@133d746819c2:sm_120`, `fs@f6f8de2cca1e:sm_120`, `fs_cutlass@de5f3c10aa1b:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
+| `c-fast-foundationstereo` | 0.001 / 0.00212 | RTX 5060 Ti, torch 2.14.1+cu130 | `cfs@ef8fd8e49913:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `fastbb@7d058322634d:sm_120`, `ffs_cutlass@133d746819c2:sm_120`, `fs@f6f8de2cca1e:sm_120`, `fs_cutlass@de5f3c10aa1b:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
+| `fast-foundationstereo` | 0.00072 / 0.002 | RTX 5060 Ti, torch 2.14.1+cu130 | `cfs@ef8fd8e49913:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `fastbb@7d058322634d:sm_120`, `ffs_cutlass@133d746819c2:sm_120`, `fs@f6f8de2cca1e:sm_120`, `fs_cutlass@de5f3c10aa1b:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
 
 ### Limitations
 
@@ -528,7 +528,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, portable bfloat16 and ke
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `defom-stereo-vitl-sceneflow` | 0.00158 / 0.0078 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `igev@9e0975f1e04d:sm_120` |
+| `defom-stereo-vitl-sceneflow` | 0.00158 / 0.0078 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `igev@9e0975f1e04d:sm_120` |
 
 ### Limitations
 
@@ -592,8 +592,8 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `dlnr-sceneflow` | 0.00189 / 0.02863 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `fastbb@7d058322634d:sm_120`, `igev@9e0975f1e04d:sm_120`, `raft@9524a68234cc:sm_120` |
-| `dlnr-middlebury` | 0.00139 / 0.01528 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `fastbb@7d058322634d:sm_120`, `igev@9e0975f1e04d:sm_120`, `raft@9524a68234cc:sm_120` |
+| `dlnr-sceneflow` | 0.00189 / 0.02863 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `fastbb@7d058322634d:sm_120`, `igev@9e0975f1e04d:sm_120`, `raft@bd049e2cccf1:sm_120` |
+| `dlnr-middlebury` | 0.00139 / 0.01528 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `fastbb@7d058322634d:sm_120`, `igev@9e0975f1e04d:sm_120`, `raft@bd049e2cccf1:sm_120` |
 
 </details>
 
@@ -696,14 +696,14 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `fast-acvnet-generalization` | 0.00093 / 0.00901 | RTX 5060 Ti, torch 2.14.1+cu130 | `acv_volume@78103398474f:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120` |
-| `fast-acvnet-sceneflow` | 0.00217 / 0.03457 | RTX 5060 Ti, torch 2.14.1+cu130 | `acv_volume@78103398474f:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120` |
-| `fast-acvnet-kitti12` | 0.00113 / 0.004 | RTX 5060 Ti, torch 2.14.1+cu130 | `acv_volume@78103398474f:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120` |
-| `fast-acvnet-kitti15` | 0.00147 / 0.00436 | RTX 5060 Ti, torch 2.14.1+cu130 | `acv_volume@78103398474f:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120` |
-| `fast-acvnet-plus-generalization` | 0.00115 / 0.01079 | RTX 5060 Ti, torch 2.14.1+cu130 | `acv_volume@78103398474f:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120` |
-| `fast-acvnet-plus-sceneflow` | 0.01834 / 0.0601 | RTX 5060 Ti, torch 2.14.1+cu130 | `acv_volume@78103398474f:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120` |
-| `fast-acvnet-plus-kitti12` | 0.00068 / 0.00258 | RTX 5060 Ti, torch 2.14.1+cu130 | `acv_volume@78103398474f:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120` |
-| `fast-acvnet-plus-kitti15` | 0.00125 / 0.01454 | RTX 5060 Ti, torch 2.14.1+cu130 | `acv_volume@78103398474f:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120` |
+| `fast-acvnet-generalization` | 0.0009 / 0.00944 | RTX 5060 Ti, torch 2.14.1+cu130 | `acv_volume@b964ce462f10:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120` |
+| `fast-acvnet-sceneflow` | 0.00169 / 0.02968 | RTX 5060 Ti, torch 2.14.1+cu130 | `acv_volume@b964ce462f10:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120` |
+| `fast-acvnet-kitti12` | 0.00095 / 0.00383 | RTX 5060 Ti, torch 2.14.1+cu130 | `acv_volume@b964ce462f10:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120` |
+| `fast-acvnet-kitti15` | 0.0014 / 0.00394 | RTX 5060 Ti, torch 2.14.1+cu130 | `acv_volume@b964ce462f10:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120` |
+| `fast-acvnet-plus-generalization` | 0.00111 / 0.01085 | RTX 5060 Ti, torch 2.14.1+cu130 | `acv_volume@b964ce462f10:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120` |
+| `fast-acvnet-plus-sceneflow` | 0.00289 / 0.03346 | RTX 5060 Ti, torch 2.14.1+cu130 | `acv_volume@b964ce462f10:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120` |
+| `fast-acvnet-plus-kitti12` | 0.00058 / 0.00207 | RTX 5060 Ti, torch 2.14.1+cu130 | `acv_volume@b964ce462f10:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120` |
+| `fast-acvnet-plus-kitti15` | 0.00123 / 0.01485 | RTX 5060 Ti, torch 2.14.1+cu130 | `acv_volume@b964ce462f10:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120` |
 
 ### Limitations
 
@@ -763,8 +763,8 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `foundationstereo-vit-l` | 0.00035 / 0.00121 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@7d058322634d:sm_120`, `fs@f6f8de2cca1e:sm_120`, `fs_cutlass@de5f3c10aa1b:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
-| `foundationstereo-vit-s` | 0.00029 / 0.00094 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@7d058322634d:sm_120`, `fs@f6f8de2cca1e:sm_120`, `fs_cutlass@de5f3c10aa1b:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
+| `foundationstereo-vit-l` | 0.00035 / 0.00121 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@7d058322634d:sm_120`, `fs@f6f8de2cca1e:sm_120`, `fs_cutlass@de5f3c10aa1b:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
+| `foundationstereo-vit-s` | 0.00029 / 0.00094 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@7d058322634d:sm_120`, `fs@f6f8de2cca1e:sm_120`, `fs_cutlass@de5f3c10aa1b:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
 
 ### Limitations
 
@@ -841,10 +841,10 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `great-igev-sceneflow` | 0.0016 / 0.02777 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
-| `great-igev-kitti` | 0.00224 / 0.02036 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
-| `great-igev-eth3d` | 0.00209 / 0.02 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
-| `great-igev-middlebury` | 0.00189 / 0.00939 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
+| `great-igev-sceneflow` | 0.0016 / 0.02777 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
+| `great-igev-kitti` | 0.00224 / 0.02036 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
+| `great-igev-eth3d` | 0.00209 / 0.02 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
+| `great-igev-middlebury` | 0.00189 / 0.00939 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
 
 ### Limitations
 
@@ -975,8 +975,8 @@ CPU, float32: max |diff| <= 0.02 vs the original. GPU, float16 (the default), po
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `hitnet-eth3d` | 0.00343 / 0.02548 | RTX 5060 Ti, torch 2.14.1+cu130 | `hitnet@45145b49dcb1:sm_120`, `hitnet_conv@e5637e8a93cf:sm_120` |
-| `hitnet-middlebury-d400` | 0.1139 / 0.74705 | RTX 5060 Ti, torch 2.14.1+cu130 | `hitnet@45145b49dcb1:sm_120`, `hitnet_conv@e5637e8a93cf:sm_120` |
+| `hitnet-eth3d` | 0.00343 / 0.02548 | RTX 5060 Ti, torch 2.14.1+cu130 | `hitnet@b6939c7df8dc:sm_120`, `hitnet_conv@2f47e916a370:sm_120` |
+| `hitnet-middlebury-d400` | 0.06135 / 0.33977 | RTX 5060 Ti, torch 2.14.1+cu130 | `hitnet@b6939c7df8dc:sm_120`, `hitnet_conv@2f47e916a370:sm_120` |
 
 ### Limitations
 
@@ -1060,11 +1060,11 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `igev-plusplus-sceneflow` | 0.00095 / 0.01359 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
-| `igev-plusplus-kitti12` | 0.0011 / 0.00272 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
-| `igev-plusplus-kitti15` | 0.00184 / 0.00373 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
-| `igev-plusplus-middlebury` | 0.0006 / 0.00223 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
-| `igev-plusplus-eth3d` | 0.00079 / 0.00306 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
+| `igev-plusplus-sceneflow` | 0.00095 / 0.01359 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
+| `igev-plusplus-kitti12` | 0.0011 / 0.00272 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
+| `igev-plusplus-kitti15` | 0.00184 / 0.00373 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
+| `igev-plusplus-middlebury` | 0.0006 / 0.00223 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
+| `igev-plusplus-eth3d` | 0.00079 / 0.00306 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
 
 ### Limitations
 
@@ -1146,11 +1146,11 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `igev-stereo-sceneflow` | 0.00372 / 0.06601 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
-| `igev-stereo-middlebury` | 0.00109 / 0.00519 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
-| `igev-stereo-eth3d` | 0.00176 / 0.00733 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
-| `igev-stereo-kitti12` | 0.0011 / 0.00359 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
-| `igev-stereo-kitti15` | 0.00087 / 0.0029 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
+| `igev-stereo-sceneflow` | 0.00372 / 0.06601 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
+| `igev-stereo-middlebury` | 0.00109 / 0.00519 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
+| `igev-stereo-eth3d` | 0.00176 / 0.00733 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
+| `igev-stereo-kitti12` | 0.0011 / 0.00359 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
+| `igev-stereo-kitti15` | 0.00087 / 0.0029 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
 
 ### Limitations
 
@@ -1229,10 +1229,10 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `las2-s` | 0.00526 / 0.01877 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
-| `las2-m` | 0.00587 / 0.02626 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
-| `las2-l` | 0.00771 / 0.04207 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
-| `las2-h` | 0.00147 / 0.00553 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
+| `las2-s` | 0.00513 / 0.0179 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
+| `las2-m` | 0.00585 / 0.02562 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
+| `las2-l` | 0.00773 / 0.0387 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
+| `las2-h` | 0.00146 / 0.00579 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
 
 ### Limitations
 
@@ -1292,8 +1292,8 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `mocha-v1-sceneflow` | 0.0009 / 0.00608 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `mocha@757b90f1dbe1:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
-| `mocha-v2-sceneflow` | 0.00092 / 0.00288 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `mocha@757b90f1dbe1:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
+| `mocha-v1-sceneflow` | 0.0009 / 0.00608 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `mocha@757b90f1dbe1:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
+| `mocha-v2-sceneflow` | 0.00092 / 0.00288 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `mocha@757b90f1dbe1:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
 
 </details>
 
@@ -1350,8 +1350,8 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `monster-sceneflow` | 0.001 / 0.00823 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@899b54f4a755:sm_120`, `stereo_warp@5da764f89213:sm_120` |
-| `monster-mix-all` | 0.00115 / 0.006 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@899b54f4a755:sm_120`, `stereo_warp@5da764f89213:sm_120` |
+| `monster-sceneflow` | 0.001 / 0.00826 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120`, `stereo_warp@5da764f89213:sm_120` |
+| `monster-mix-all` | 0.00115 / 0.00603 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120`, `stereo_warp@5da764f89213:sm_120` |
 
 ### Limitations
 
@@ -1405,7 +1405,7 @@ CPU, float32: max |diff| <= 0.2 vs the original. GPU, float16 (the default), por
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `monster-plusplus-mix-all` | 0.02361 / 0.12412 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120`, `stereo_ops@899b54f4a755:sm_120`, `stereo_warp@5da764f89213:sm_120` |
+| `monster-plusplus-mix-all` | 0.0236 / 0.12418 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120`, `stereo_warp@5da764f89213:sm_120` |
 
 </details>
 
@@ -1579,9 +1579,9 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `raft-stereo-middlebury` | 0.00836 / 0.07899 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `raft@9524a68234cc:sm_120` |
-| `raft-stereo-sceneflow` | 0.0019 / 0.01941 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `raft@9524a68234cc:sm_120` |
-| `raft-stereo-eth3d` | 0.00166 / 0.01285 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `raft@9524a68234cc:sm_120` |
+| `raft-stereo-middlebury` | 0.00836 / 0.07899 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `raft@bd049e2cccf1:sm_120` |
+| `raft-stereo-sceneflow` | 0.0019 / 0.01941 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `raft@bd049e2cccf1:sm_120` |
+| `raft-stereo-eth3d` | 0.00166 / 0.01285 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `raft@bd049e2cccf1:sm_120` |
 
 ### Limitations
 
@@ -1635,7 +1635,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `rt-monster-plusplus-mix-all` | 0.00067 / 0.00243 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `fastbb@7d058322634d:sm_120`, `igev@9e0975f1e04d:sm_120`, `monster_gwc@ae91cf593883:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
+| `rt-monster-plusplus-mix-all` | 0.00067 / 0.00243 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `fastbb@7d058322634d:sm_120`, `igev@9e0975f1e04d:sm_120`, `monster_gwc@ae91cf593883:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
 
 ### Limitations
 
@@ -1710,10 +1710,10 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `s2m2-s` | 0.00973 / 0.03415 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `s2m2@73d0d3fa70d2:sm_120`, `s2m2_cutlass@3aec99821257:sm_120` |
-| `s2m2-m` | 0.00618 / 0.02223 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `s2m2@73d0d3fa70d2:sm_120`, `s2m2_cutlass@3aec99821257:sm_120` |
-| `s2m2-l` | 0.01523 / 0.05073 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `s2m2@73d0d3fa70d2:sm_120`, `s2m2_cutlass@3aec99821257:sm_120` |
-| `s2m2-xl` | 0.01853 / 0.0624 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `s2m2@73d0d3fa70d2:sm_120`, `s2m2_cutlass@3aec99821257:sm_120` |
+| `s2m2-s` | 0.00973 / 0.03415 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `s2m2@73d0d3fa70d2:sm_120`, `s2m2_cutlass@11329d0c5f1a:sm_120` |
+| `s2m2-m` | 0.00618 / 0.02223 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `s2m2@73d0d3fa70d2:sm_120`, `s2m2_cutlass@11329d0c5f1a:sm_120` |
+| `s2m2-l` | 0.01523 / 0.05073 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `s2m2@73d0d3fa70d2:sm_120`, `s2m2_cutlass@11329d0c5f1a:sm_120` |
+| `s2m2-xl` | 0.01853 / 0.0624 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `s2m2@73d0d3fa70d2:sm_120`, `s2m2_cutlass@11329d0c5f1a:sm_120` |
 
 ### Limitations
 
@@ -1810,13 +1810,13 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `selective-igev-sceneflow` | 0.00276 / 0.04625 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
-| `selective-igev-kitti12` | 0.00069 / 0.00238 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
-| `selective-igev-kitti15` | 0.00047 / 0.00185 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
-| `selective-igev-middlebury-finetune` | 0.00105 / 0.00549 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
-| `selective-igev-middlebury-train` | 0.00259 / 0.02138 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
-| `selective-igev-eth3d-finetune` | 0.00117 / 0.00475 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
-| `selective-igev-eth3d-train` | 0.00116 / 0.00555 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
+| `selective-igev-sceneflow` | 0.00276 / 0.04625 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
+| `selective-igev-kitti12` | 0.00069 / 0.00238 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
+| `selective-igev-kitti15` | 0.00047 / 0.00185 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
+| `selective-igev-middlebury-finetune` | 0.00105 / 0.00549 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
+| `selective-igev-middlebury-train` | 0.00259 / 0.02138 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
+| `selective-igev-eth3d-finetune` | 0.00117 / 0.00475 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
+| `selective-igev-eth3d-train` | 0.00116 / 0.00555 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
 
 ### Limitations
 
@@ -1885,8 +1885,8 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `waft-stereo-s` | 0.00136 / 0.0039 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `group_silu@235de3003a5f:sm_120`, `igev@9e0975f1e04d:sm_120`, `norm_act@6a420aa945f0:sm_120`, `stereo_warp@5da764f89213:sm_120` |
-| `waft-stereo-b` | 0.0013 / 0.00407 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `group_silu@235de3003a5f:sm_120`, `igev@9e0975f1e04d:sm_120`, `norm_act@6a420aa945f0:sm_120`, `stereo_warp@5da764f89213:sm_120` |
+| `waft-stereo-s` | 0.00136 / 0.0039 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `group_silu@235de3003a5f:sm_120`, `igev@9e0975f1e04d:sm_120`, `norm_act@85c1ca5313fb:sm_120`, `stereo_warp@5da764f89213:sm_120` |
+| `waft-stereo-b` | 0.0013 / 0.00407 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `group_silu@235de3003a5f:sm_120`, `igev@9e0975f1e04d:sm_120`, `norm_act@85c1ca5313fb:sm_120`, `stereo_warp@5da764f89213:sm_120` |
 
 ### Limitations
 

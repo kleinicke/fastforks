@@ -15,11 +15,11 @@ upstream = "https://github.com/TencentARC/GFPGAN@7552a7791caad982045a7bbe5634bbf
 settings = "CPU float32, GFPGANer.enhance on an aligned face: [-1, 1], net(x, return_rgb=False, randomize_noise=False)[0], back to [0, 1], clamped, no uint8 rounding; inputs/cropped_faces/Adele_crop.png; torch 2.14.1+cu130"
 
 [validated."gfpgan-v1.4@1"]
-kernels = ["cudnn_hacc@cudnn92400", "dpt_fused@48e0065bb7cf:sm_120", "seg_up@3e44e71200cd:sm_120", "style_weights@bfae2c2ef906:sm_120"]
-symbols = {"dpt_fused" = {"dpt_bilinear" = "56f30f2585d0318f", "dpt_conv" = "7a628bb6c93ea5c0", "dpt_gemm" = "9ae0a597c481165c", "dpt_head_dot" = "4e1fdc73e46c77bd", "dpt_patches" = "7879a4c7d44a30f9"}, "seg_up" = {"up_add8_h" = "78a37cbea5cf9075", "up_add_h" = "ebb1773324f88508"}, "style_weights" = {"style_weights" = "8e130b2a9f6eb6ef"}}
+kernels = ["cudnn_hacc@cudnn92400", "dpt_fused@2dd983796ead:sm_120", "seg_up@28c57b50bfb8:sm_120", "style_weights@bfae2c2ef906:sm_120"]
+symbols = {"dpt_fused" = {"dpt_bilinear" = "9786ad4dd2c50c3a", "dpt_conv" = "1eaa89ac6e8ecbd8", "dpt_gemm" = "269e7a28b1842f7a", "dpt_head_dot" = "4e805d2d94429581", "dpt_patches" = "bc1381b541894c55"}, "seg_up" = {"up_add8_h" = "d000ea8634012748", "up_add_h" = "f6533d3574922cf3"}, "style_weights" = {"style_weights" = "8e130b2a9f6eb6ef"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-12-17"
+date = "2026-12-19"
 mean_px = 0.00034
 p99_px = 0.00139
 

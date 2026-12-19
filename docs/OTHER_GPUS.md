@@ -227,12 +227,12 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `swin_attn` | ben2, birefnet, inspyrenet |
 | `swin_mlp` | drct, hat, swin2sr, swinir |
 | `tapnext_state` | tapnext |
-| `torch_ln` | bioclip, bridgedepth, clip, depth_anything_3 (linux:sm_120), depth_anything_v2, dinov2, dinov3 (linux:sm_120), flexglue, florence2, grounding_dino, lwdetr, nmrf, rfdetr, rfdetr_keypoint, sam3 (linux:sm_120), sapiens, segformer, siglip2, vitpose |
-| `torch_resize` | bioclip (linux:sm_120), clip (linux:sm_120), detr, dinov2 (linux:sm_120), dinov3 (linux:sm_120), isnet, mobilenetv2 (linux:sm_120), perception_encoder (linux:sm_120), resnet (linux:sm_120), siglip2 (linux:sm_120), vit (linux:sm_120) |
+| `torch_ln` | bioclip, bridgedepth, clip, depth_anything_3 (linux:sm_120), depth_anything_v2, dinov2, dinov3 (linux:sm_120), flexglue, florence2, grounding_dino, insid3 (linux:sm_120), lwdetr, nmrf, pointdit (linux:sm_120), rfdetr, rfdetr_keypoint, sam3 (linux:sm_120), sapiens, segformer, siglip2, vitpose |
+| `torch_resize` | bioclip (linux:sm_120), clip (linux:sm_120), detr, dinov2 (linux:sm_120), dinov3 (linux:sm_120), insid3 (linux:sm_120), isnet, mobilenetv2 (linux:sm_120), perception_encoder (linux:sm_120), pointdit (linux:sm_120), resnet (linux:sm_120), siglip2 (linux:sm_120), vit (linux:sm_120) |
 | `triposr_ops` | triposr |
 | `vggt_omega` | vggt_omega |
 | `vggt_rotary` | megaflow, vggt |
-| `vit_gemm` | ben2, birefnet, depth_anything_3 (linux:sm_120), depthfm, dinov2, dinov3, gemx, gmflow, inspyrenet, lotus, mapanything, marigold, marigold_normals, mask2former, nnfoundation, oneformer, resplat, sam3, sam3dbody, sapiens2, sapiens2_normal, sapiens2_pose, stablenormal, triposr |
+| `vit_gemm` | ben2, birefnet, depth_anything_3 (linux:sm_120), depthfm, dinov2, dinov3, gemx, gmflow, insid3, inspyrenet, lotus, mapanything, marigold, marigold_normals, mask2former, nnfoundation, oneformer, pointdit, resplat, sam3, sam3dbody, sapiens2, sapiens2_normal, sapiens2_pose, stablenormal, triposr |
 | `vjepa2_ops` | vjepa2 |
 | `vol_norm` | lineart, lineart_anime, nnfoundation, nninteractive, totalsegmentator |
 | `window_norm` | ben2, birefnet, inspyrenet, parseq, sam2, segformer |

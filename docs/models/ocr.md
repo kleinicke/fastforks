@@ -129,8 +129,8 @@ CPU, float32: max |diff| <= 0.001 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `ppocrv5-server` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `fvm_conv@f1d064e539e1:sm_120`, `igev@9e0975f1e04d:sm_120`, `ocr_levels@9f4f297e8d18:sm_120` |
-| `ppocrv5-mobile` | 0.02083 / 1.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `fvm_conv@f1d064e539e1:sm_120`, `igev@9e0975f1e04d:sm_120`, `ocr_levels@9f4f297e8d18:sm_120` |
+| `ppocrv5-server` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `fvm_conv@6d85b96c7969:sm_120`, `igev@9e0975f1e04d:sm_120`, `ocr_levels@c5da8bc77afb:sm_120` |
+| `ppocrv5-mobile` | 0.02083 / 1.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `fvm_conv@6d85b96c7969:sm_120`, `igev@9e0975f1e04d:sm_120`, `ocr_levels@c5da8bc77afb:sm_120` |
 
 ### Limitations
 
@@ -195,9 +195,9 @@ CPU, float32: max |diff| <= 0.001 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `ppocrv6-tiny` | 0.02083 / 1.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@f1d064e539e1:sm_120`, `ocr_levels@9f4f297e8d18:sm_120` |
-| `ppocrv6-small` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@f1d064e539e1:sm_120`, `ocr_levels@9f4f297e8d18:sm_120` |
-| `ppocrv6-medium` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@f1d064e539e1:sm_120`, `ocr_levels@9f4f297e8d18:sm_120` |
+| `ppocrv6-tiny` | 0.02083 / 1.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120`, `ocr_levels@c5da8bc77afb:sm_120` |
+| `ppocrv6-small` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120`, `ocr_levels@c5da8bc77afb:sm_120` |
+| `ppocrv6-medium` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120`, `ocr_levels@c5da8bc77afb:sm_120` |
 
 ### Limitations
 
