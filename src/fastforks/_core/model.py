@@ -531,6 +531,7 @@ class Model:
         self._runner = runner
         self._streamed_blocks: list[HostBlocks] = []
         self._tuned_graphs: dict[MeasuredKey, tuple[object, ...]] = {}
+        self._rejected_graphs: dict[MeasuredKey, tuple[object, ...]] = {}
         self._lock = threading.Lock()
         self._pid = os.getpid()  # loaded in this process; see `_warn_if_forked`
         self._fork_warned = False

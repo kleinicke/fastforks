@@ -149,6 +149,14 @@ def _measure(model: Model, key: MeasuredKey, call: object, inputs: BenchInputs) 
     try:
         if defaults.allows(model, call):
             keep = _compare(model, inputs)
+            # A local rejection takes precedence over a prediction from another GPU.
+            rejected = model._rejected_graphs  # noqa: SLF001 - bounded like the local approvals
+            if keep:
+                rejected.pop(key, None)
+            elif key in defaults.APPROVED:
+                if len(rejected) >= _LIMIT:
+                    del rejected[next(iter(rejected))]
+                rejected[key] = runtime
         return keep
     finally:
         if not keep:

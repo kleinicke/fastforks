@@ -9,19 +9,22 @@ other hardware, how to check your setup, and how to measure your GPU and send us
 `portable` is plain PyTorch and runs wherever PyTorch runs (CPU, any CUDA GPU, MPS). `kernels` adds our CUDA kernels.
 It needs all of the following:
 
-- Linux on x86-64 with glibc 2.34 or newer, or Windows x64. aarch64 hosts (Jetson, Grace, DGX Spark) run `portable` only.
+- Linux on x86-64 with glibc 2.34 or newer, Windows x64, or Jetson Orin with its own aarch64 builds.
 - An NVIDIA GPU with compute capability 8.0 or newer.
-- On Linux, an NVIDIA driver for CUDA 12.8 or newer (driver 570 or newer). The kernels are built with CUDA 12.8, those of
+- On x86-64 Linux, an NVIDIA driver for CUDA 12.8 or newer (driver 570 or newer). The kernels are built with CUDA 12.8, those of
   GREAT-IGEV, IGEV++, MoCha-Stereo, S2M2 and `fvm_conv` (all classification families, DINOv3-ConvNeXt, SegFormer)
   with CUDA 13.0 (driver 580 or newer). These libraries (`fvm_conv`, `igevpp`, `mocha`, `s2m2_cutlass`) also ship
   their CUDA 12.8 build, which drivers 570-579 load automatically (`fvm_conv`'s is slower: ResNet-50 core 0.76 instead of 0.64 ms).
+- On Jetson Orin, use the JetPack 6 builds (CUDA 12.6, cuDNN 9.3). To build locally, run
+  `python tools/build_kernels.py --cuda-home /usr/local/cuda` on the board. Other aarch64 hosts
+  need their own compatible binaries or can use `portable`.
 - On Windows, a driver that supports CUDA 13.0 for the Windows-specific builds (the DLLs and the MVSAnywhere cubin).
   These builds have no Windows CUDA 12.8 variants. OS-independent cubins use the driver floor of their own manifest.
   See [CUDA kernels on Windows](plans/windows-kernels.md).
 - cuDNN 9 (the copy torch ships): most stereo families build fp16-accumulate cuDNN plans through its backend API.
 - One CUDA device per process for `kernels`.
 
-Each kernel library ships native code (SASS) for sm_80, 86, 89, 90, 100 and 120, plus PTX for compute_80. A GPU uses
+On x86-64, each kernel library ships native code (SASS) for sm_80, 86, 89, 90, 100 and 120, plus PTX for compute_80. A GPU uses
 the exact SASS if there is one. Otherwise it uses SASS with the same major version and the highest lower minor,
 otherwise the PTX, which the driver compiles on the first load.
 
@@ -32,7 +35,7 @@ otherwise the PTX, which the driver compiles on the first load.
 | < 8.0 | T4, V100, RTX 20xx, GTX 10xx | not available, `portable` only | no |
 | 8.0 | A100, A30 | sm_80 | survey ([A100](devices/a100-sxm4-40gb.md)) |
 | 8.6 | RTX 30xx, A10, A40, RTX A6000 | sm_86 | survey ([A10](devices/a10-22gb.md)) |
-| 8.7 | Jetson Orin | not available (aarch64) | no |
+| 8.7 | Jetson Orin | sm_87 (aarch64) | survey ([Orin Nano Super](devices/jetson-orin-nano-super-8gb.md)) |
 | 8.9 | RTX 40xx, L4, L40S, RTX 6000 Ada | sm_89 | survey ([L4](devices/l4-22gb.md), [L40S](devices/l40s-44gb.md)) |
 | 9.0 | H100, H200 | sm_90 | no |
 | 10.0 | B200, GB200 (x86-64 hosts only) | sm_100 | no |
@@ -51,6 +54,9 @@ DEFOM). GPUs before compute capability 8.0 have no fast bfloat16, so DEFOM compu
 `mode="auto"` (the default) picks `kernels` when it can load and falls back to `portable` otherwise. It logs the reason once
 per load: at WARNING (visible with default logging) when kernels fails on a CUDA device, else at INFO. `mode="kernels"` never
 falls back: it raises `BackendUnavailableError` / `KernelUnavailableError` with the reason and a remedy.
+
+[CUDA graph replay](usage.md#video-and-repeated-sizes) can use results from a compatible GPU automatically.
+Jetson has separate defaults from desktop cards. Measure locally to check the benefit on your hardware.
 
 ### What each family runs on
 

@@ -794,10 +794,17 @@ result.save("disparity.tif", bits=10)  # 7-10x smaller than raw, error <= 0.05 %
 
 ## Video and repeated sizes
 
-On Linux, Fastforks enables a CUDA graph for a repeated workload only when measured cumulative inference time
-is lower by request 15, including the first eager request and graph capture. Eligibility depends on the model,
-GPU and its memory capacity, CUDA runtime, allocator, Torch backend settings, and input layout and size. Other
-requests run eagerly. Where a model exposes `cuda_graphs`, setting it to `False` keeps inference eager.
+On Linux, repeated calls can use CUDA graph replay automatically. FastForks first checks for a local
+or device-specific measurement. Other x86-64 NVIDIA GPUs can use RTX 5060 Ti results for the same model,
+mode, precision, input size and layout. If the CPU thread setting is unfamiliar, all three common desktop
+thread settings must have qualified. Integrated Jetson GPUs use the Orin Nano results across CPU counts.
+A speedup on a different board is an estimate.
+
+These defaults require matching weights, provider pins and kernel builds. The native GPU target can differ.
+Inferred defaults require the native allocator with standard settings and a supported PyTorch 2.x runtime.
+The memory floors are 3 GiB visible on Jetson, 7 GiB for desktop classification, features and pose, and
+15 GiB for other desktop tasks. Available memory also depends on other programs. A failed graph capture
+falls back to eager execution. Where a model exposes `cuda_graphs`, setting it to `False` keeps inference eager.
 
 For a long stream at one size, you can measure replay locally on a Linux NVIDIA GPU. Run the check once at
 startup, while the GPU is idle. For example, with DINOv3 and a batch of one float32 RGB image on CUDA,
@@ -814,7 +821,8 @@ The check compares ordinary model calls on three synthetic images, using the inp
 It requires matching tensor outputs, actual replay and at least 5% lower time in both 15-request trials and
 in steady use. The tuning work itself costs extra. Use this for many requests, allowing memory for the graph.
 The check frees previous graphs. Local decisions stay on this model instance and expire with it. Changing
-the runtime or layout prevents reuse. A `False` result leaves the shipped defaults in effect.
+the runtime or layout prevents reuse. A completed trial that fails the speed or correctness checks disables an inferred default for that workload.
+Unsupported trials and exact device-specific defaults keep their previous behavior.
 
 To measure your own input layout, pass an example call to `tune_cuda_graphs_for`. For example, with
 a planar CUDA uint8 frame `[3, 720, 1280]` and two CUDA float32 person boxes `[2, 4]`,

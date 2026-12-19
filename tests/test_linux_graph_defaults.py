@@ -454,6 +454,7 @@ def _profile_model(
     mock = SimpleNamespace(
         _device=torch.device("cuda:0"),
         _runner=SimpleNamespace(deterministic_cudnn=False, sdpa_auto=False, graph_batch=None),
+        _rejected_graphs={},
         _lock=threading.RLock(),
         backend=SimpleNamespace(mode="portable", dtype="float16", device="cuda:0", kernels=(), weights=("weight",)),
         card=SimpleNamespace(task="ocr"),
@@ -591,7 +592,7 @@ def test_lower_vram_board_with_matching_name_stays_eager(monkeypatch: pytest.Mon
     assert not linux_graph_defaults.allows(model, image)
 
 
-def test_board_vram_class_admits_a_measured_8gb_orin(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_jetson_allows_four_and_eight_gb_boards(monkeypatch: pytest.MonkeyPatch) -> None:
     model, image = _profile_model(monkeypatch)
     orin = {k: tuple((r[0], "Orin", *r[2:]) for r in v) for k, v in linux_graph_defaults.APPROVED.items()}
     monkeypatch.setattr(linux_graph_defaults, "APPROVED", orin)
@@ -599,6 +600,8 @@ def test_board_vram_class_admits_a_measured_8gb_orin(monkeypatch: pytest.MonkeyP
     monkeypatch.setattr(linux_graph_defaults, "_gpu_memory", lambda _dev: 7_988_666_368)  # 7.44 GiB visible
     assert linux_graph_defaults.allows(model, image)
     monkeypatch.setattr(linux_graph_defaults, "_gpu_memory", lambda _dev: 3_900_000_000)  # 4 GB Orin Nano
+    assert linux_graph_defaults.allows(model, image)
+    monkeypatch.setattr(linux_graph_defaults, "_gpu_memory", lambda _dev: 2 << 30)
     assert not linux_graph_defaults.allows(model, image)
 
 
@@ -1265,3 +1268,133 @@ def test_tiled_restoration_profiles_track_scene_patch_and_resources() -> None:
         assert (*head, (shape, ("tile", (129,)))) not in measured.APPROVED
         assert (*head, (("u8-chw-rgb-interleaved", (3, 480, 640)), ("tile", (128,)))) in measured.APPROVED
         assert (*head, (("u8-chw-rgb-planar", (3, 480, 640)), ("tile", (128,)))) not in measured.APPROVED
+
+
+def _other_desktop(monkeypatch: pytest.MonkeyPatch, mode: str = "kernels") -> tuple[Model, torch.Tensor]:
+    from fastforks._core import _measured_graphs as measured  # noqa: PLC0415
+
+    model, image = _profile_model(monkeypatch)
+    monkeypatch.setattr(model, "_tuned_graphs", {}, raising=False)
+    monkeypatch.setattr(model.backend, "mode", mode)
+    tags = ("op@abc:sm_120",) if mode == "kernels" else ()
+    monkeypatch.setattr(model.backend, "kernels", ("op@abc:sm_89",) if tags else ())
+    key = (model.variant.ref, mode, "float16", "f32-bchw-contiguous", (16, 24))
+    profiles = tuple((*host, tags, ("weight",)) for host in measured._IMAGE_HOSTS)
+    monkeypatch.setattr(linux_graph_defaults, "APPROVED", {key: profiles})
+    monkeypatch.setattr(linux_graph_defaults, "_gpu_name", lambda _dev: "NVIDIA GeForce RTX 4090")
+    monkeypatch.setattr(linux_graph_defaults, "_desktop_target", lambda _dev: "sm_89")
+    monkeypatch.setattr(linux_graph_defaults, "_is_jetson", lambda _: False)
+    monkeypatch.setattr(torch.cuda, "get_device_capability", lambda _: (8, 9))
+    monkeypatch.setattr(torch, "get_num_threads", lambda: 12)
+    return model, image
+
+
+@pytest.mark.parametrize("mode", ["portable", "kernels"])
+def test_other_desktop_uses_compatible_workload_only(monkeypatch: pytest.MonkeyPatch, mode: str) -> None:
+    model, image = _other_desktop(monkeypatch, mode)
+    assert linux_graph_defaults.allows(model, image)
+    assert not linux_graph_defaults.allows(model, image[..., :16].contiguous())
+    for obj, attr, value in (
+        (model, "options", {"cuda_graphs": False}),
+        (model.backend, "weights", ("other",)),
+        (model.backend, "kernels", ("op@changed:sm_89",)),
+        (model.backend, "kernels", ("op@abc:sm_120",)),
+        (model.backend, "dtype", "float32"),
+        (torch.cuda, "get_allocator_backend", lambda: "cudaMallocAsync"),
+        (linux_graph_defaults, "_desktop_target", lambda _: None),
+        (linux_graph_defaults, "_gpu_name", lambda _: "Orin"),
+        (linux_graph_defaults, "_gpu_memory", lambda _: 4 << 30),
+    ):
+        with monkeypatch.context() as change:
+            change.setattr(obj, attr, value)
+            assert not linux_graph_defaults.allows(model, image)
+    source = next(iter(linux_graph_defaults.APPROVED.values()))[0]
+    monkeypatch.setitem(linux_graph_defaults.PROFILE_BUILDERS, (model.variant.ref, source), ("torch", "0.0"))
+    assert not linux_graph_defaults.allows(model, image)
+
+
+def test_other_desktop_preserves_thread_exceptions(monkeypatch: pytest.MonkeyPatch) -> None:
+    model, image = _other_desktop(monkeypatch)
+    key, profiles = next(iter(linux_graph_defaults.APPROVED.items()))
+    monkeypatch.setitem(linux_graph_defaults.APPROVED, key, profiles[:1])
+    assert not linux_graph_defaults.allows(model, image)
+    monkeypatch.setattr(torch, "get_num_threads", lambda: 1)
+    assert not linux_graph_defaults.allows(model, image)
+    monkeypatch.setattr(torch, "get_num_threads", lambda: 8)
+    assert linux_graph_defaults.allows(model, image)
+
+
+def test_local_trial_can_veto_an_inferred_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    from fastforks._core import _graph_tuning as tuning  # noqa: PLC0415
+
+    model, image = _other_desktop(monkeypatch)
+    monkeypatch.setattr(model, "release_graphs", lambda: None, raising=False)
+    monkeypatch.setattr(model._runner, "release_graphs", lambda: None, raising=False)
+    monkeypatch.setattr(tuning, "_compare", lambda *_: False)
+    assert linux_graph_defaults.allows(model, image)
+    assert not tuning.tune_request(model, ((image,), {}))
+    assert not linux_graph_defaults.allows(model, image)
+    monkeypatch.setattr(tuning, "_compare", lambda *_: True)
+    assert tuning.tune_request(model, ((image,), {}))
+    assert linux_graph_defaults.allows(model, image)
+
+
+@pytest.mark.parametrize(("name", "threads"), [("Orin", 4), ("Jetson AGX Orin", 12), ("Jetson Orin NX", 8)])
+def test_jetson_inherits_only_orin_workloads(monkeypatch: pytest.MonkeyPatch, name: str, threads: int) -> None:
+    from fastforks._core import _measured_graphs as measured  # noqa: PLC0415
+
+    model, image = _other_desktop(monkeypatch)
+    monkeypatch.setattr(linux_graph_defaults, "_is_jetson", lambda _: True)
+    monkeypatch.setattr(linux_graph_defaults, "_gpu_name", lambda _: name)
+    monkeypatch.setattr(linux_graph_defaults, "_gpu_memory", lambda _: 3_900_000_000)
+    monkeypatch.setattr(torch.cuda, "get_device_capability", lambda _: (8, 7))
+    monkeypatch.setattr(torch, "get_num_threads", lambda: threads)
+    assert not linux_graph_defaults.allows(model, image)
+    key, profiles = next(iter(linux_graph_defaults.APPROVED.items()))
+    tags = ("op@jetpack:sm_87",)
+    orin = (*measured._TORCH_211_ORIN, tags, ("weight",))
+    monkeypatch.setitem(linux_graph_defaults.APPROVED, key, (*profiles, orin))
+    monkeypatch.setattr(model.backend, "kernels", tags)
+    assert linux_graph_defaults.allows(model, image)
+    monkeypatch.setattr(model.backend, "kernels", ("op@new:sm_87",))
+    assert not linux_graph_defaults.allows(model, image)
+    monkeypatch.setattr(model.backend, "kernels", tags)
+    monkeypatch.setattr(linux_graph_defaults, "_is_jetson", lambda _: False)
+    monkeypatch.setattr(linux_graph_defaults, "_gpu_name", lambda _: "NVIDIA A100")
+    monkeypatch.setattr(linux_graph_defaults, "_gpu_memory", lambda _: 40 << 30)
+    assert not linux_graph_defaults.allows(model, image)
+
+
+def test_other_gpus_inherit_only_matching_platform_builds() -> None:
+    from fastforks._core import _measured_graphs as measured  # noqa: PLC0415
+
+    for key, profiles in measured.APPROVED.items():
+        for source in profiles:
+            jetson = source[:8] == measured._TORCH_211_ORIN
+            if not jetson and source[:8] not in measured._IMAGE_HOSTS:
+                continue
+            name, threads, target = ("Jetson Orin NX", 8, "sm_87") if jetson else ("NVIDIA A100", source[7], "sm_80")
+            tags = tuple(tag.replace(":sm_120", ":" + target) for tag in source[8])
+            runtime = (source[0], name, *source[2:7], threads, tags, source[9])
+            inferred = linux_graph_defaults._inferred_profile(profiles, runtime, target, jetson=jetson)
+            assert inferred == source, key
+
+
+def test_native_target_for_desktop_and_integrated_arm(monkeypatch: pytest.MonkeyPatch) -> None:
+    device = torch.device("cuda:0")
+    get_target = linux_graph_defaults._desktop_target.__wrapped__
+    is_jetson = linux_graph_defaults._is_jetson.__wrapped__
+    monkeypatch.setattr(torch.version, "hip", None)
+    monkeypatch.setattr(linux_graph_defaults.platform, "machine", lambda: "x86_64")
+    monkeypatch.setattr(torch.cuda, "get_device_capability", lambda _: (8, 9))
+    assert get_target(device) == "sm_89"
+    assert not is_jetson(device)
+    monkeypatch.setattr(torch.cuda, "get_device_capability", lambda _: (7, 5))
+    assert get_target(device) is None
+    monkeypatch.setattr(linux_graph_defaults.platform, "machine", lambda: "aarch64")
+    assert get_target(device) is None
+    props = SimpleNamespace(is_integrated=True)
+    monkeypatch.setattr(torch.cuda, "get_device_properties", lambda _: props)
+    assert is_jetson(device)
+    props.is_integrated = False
+    assert not is_jetson(device)

@@ -1,16 +1,26 @@
-"""Exact-workload admission for Linux CUDA graph routes."""
+"""Measured and inferred defaults for repeated Linux CUDA workloads."""
 
 from __future__ import annotations
 
 import functools
 import importlib.metadata
 import os
+import platform
 import sys
 from typing import TYPE_CHECKING, NamedTuple
 
 import numpy as np
 
-from fastforks._core._measured_graphs import APPROVED, BUILDER_VERSIONS, PROFILE_BUILDERS
+from fastforks._core._measured_graphs import (
+    _DESKTOP_HOSTS,
+    _IMAGE_HOSTS,
+    _RTX_5060_TI,
+    _TORCH_211_ORIN,
+    _TORCH_214_NATIVE,
+    APPROVED,
+    BUILDER_VERSIONS,
+    PROFILE_BUILDERS,
+)
 from fastforks._core.image import _is_pil
 from fastforks._core.lazy import lazy
 from fastforks.shared import sdpa
@@ -18,7 +28,7 @@ from fastforks.shared import sdpa
 if TYPE_CHECKING:
     import torch
 
-    from fastforks._core._measured_graphs import MeasuredKey, TensorSignature
+    from fastforks._core._measured_graphs import MeasuredKey, TensorSignature, _HostRuntime, _Profile
     from fastforks._core.model import Model
 else:
     torch = lazy("torch")  # only CUDA admission touches it; a torch-free import must not load it
@@ -37,8 +47,11 @@ GUIDE_ROUTES = {
     ("depth", "prompt_depth"): "depth-prompt",
 }
 _MEASURED_VRAM_CLASS = 15 << 30  # visible capacity of the measured 16 GiB board is slightly lower than 16 GiB
-# Boards whose own profiles were measured at a smaller capacity: Jetson Orin Nano 8 GB shows 7.44 GiB (shared memory)
-_BOARD_VRAM_CLASS = {"Orin": 7 << 30}
+# Peak graph allocations under 1 GiB in these image sweeps. Leave room for the rest
+# of the process on 8 GiB cards and for the OS on Jetsons with 4 GiB shared memory.
+_COMPACT_TASKS = {"classification", "features", "pose"}
+_COMPACT_VRAM_CLASS = 7 << 30
+_JETSON_VRAM_CLASS = 3 << 30
 
 
 class VisionDecode(NamedTuple):
@@ -442,7 +455,7 @@ def _builder_matches(ref: str, runtime: tuple[object, ...]) -> bool:
     return _installed_version(name) == version  # a cached build need not import the provider
 
 
-def host_runtime(device: torch.device) -> tuple[object, ...]:
+def host_runtime(device: torch.device) -> _HostRuntime:
     """The host part of a profile: torch, GPU, allocator (+ its env settings), Triton fusion, OMP and torch threads.
 
     Both thread settings must match a measured or locally calibrated profile.
@@ -476,8 +489,86 @@ def _measured_options(model: Model, call: object) -> bool:
     return not options or (len(options) == 1 and "cuda_graphs" in options)
 
 
+@functools.cache
+def _is_jetson(device: torch.device) -> bool:
+    """Distinguish integrated Jetson GPUs from discrete GPUs on Arm servers."""
+    return (
+        platform.machine() == "aarch64"
+        and not torch.version.hip
+        and getattr(torch.cuda.get_device_properties(device), "is_integrated", False)
+    )
+
+
+@functools.cache
+def _desktop_target(device: torch.device) -> str | None:
+    """Only native NVIDIA desktop/server builds. Jetson has its own measurements."""
+    if platform.machine() != "x86_64" or torch.version.hip:
+        return None
+    from fastforks._core.kernels import select_target  # noqa: PLC0415 - keep the CPU path lazy
+
+    targets = ("sm_80", "sm_86", "sm_89", "sm_90", "sm_100", "sm_120")
+    return select_target(targets, torch.cuda.get_device_capability(device))
+
+
+@functools.lru_cache(maxsize=2048)
+def _inferred_profile(
+    profiles: tuple[_Profile, ...],
+    runtime: _Profile,
+    target: str,
+    *,
+    jetson: bool,
+) -> _Profile | None:
+    """Reuse a compatible measurement from the same platform for this workload.
+
+    Match every kernel build, substituting only the native binary target. An unfamiliar CPU thread
+    configuration needs agreement across the three common desktop settings. Never fill in a known miss.
+    """
+    if runtime[2:6] != ("native", None, None, None) or not runtime[0].startswith("2."):
+        return None
+    tags = runtime[8]
+    if any(":" in tag and not tag.endswith(":" + target) for tag in tags):
+        return None
+    source = ":sm_87" if jetson else ":sm_120"
+    tags = tuple(tag.replace(":" + target, source) for tag in tags)
+    if jetson:
+        # JetPack devices can have different CPU counts and GPU names.
+        return next((p for p in profiles if p[:8] == _TORCH_211_ORIN and p[8:] == (tags, runtime[9])), None)
+    matches = {p[6:8]: p for p in profiles if p[:6] == _IMAGE_HOSTS[0][:6] and p[8] == tags and p[9] == runtime[9]}
+    settings = runtime[6:8]
+    if settings in matches:
+        return matches[settings]
+    if settings not in _DESKTOP_THREADS and all(h[6:] in matches for h in _IMAGE_HOSTS):
+        return matches[_IMAGE_HOSTS[0][6:]]
+    return None
+
+
+_DESKTOP_THREADS = {h[6:] for h in (*_DESKTOP_HOSTS, _TORCH_214_NATIVE)}
+
+
+def _shipped_profile(
+    model: Model, key: MeasuredKey, profiles: tuple[_Profile, ...], runtime: _Profile
+) -> _Profile | None:
+    device = model._device  # noqa: SLF001 - active inference device
+    name = runtime[1]
+    jetson = name == "Orin" or _is_jetson(device)
+    minimum = _COMPACT_VRAM_CLASS if model.card.task in _COMPACT_TASKS else _MEASURED_VRAM_CLASS
+    if _gpu_memory(device) < (_JETSON_VRAM_CLASS if jetson else minimum):
+        return None
+    if runtime in profiles:
+        return runtime
+    if getattr(model, "_rejected_graphs", {}).get(key) == runtime:
+        return None
+    if jetson:
+        target = "sm_{}{}".format(*torch.cuda.get_device_capability(device))
+    elif name == _RTX_5060_TI or any(p[1] == name for p in profiles):
+        return None
+    else:
+        target = _desktop_target(device)
+    return _inferred_profile(profiles, runtime, target, jetson=jetson) if target else None
+
+
 def allows(model: Model, call: object = None) -> bool:
-    """The original public arguments match a graph-on/eager measured pair."""
+    """Choose an exact local or shipped measurement before inferring a default for a compatible GPU."""
     if sys.platform != "linux":
         return True
     if call is None or not _measured_options(model, call):
@@ -494,8 +585,9 @@ def allows(model: Model, call: object = None) -> bool:
     ):
         return False
     runtime = (*host_runtime(device), tuple(sorted(model.backend.kernels)), model.backend.weights)
-    vram_class = _BOARD_VRAM_CLASS.get(_gpu_name(device), _MEASURED_VRAM_CLASS)
-    # Local measurements are per loaded model on its own device. The shipped
-    # profiles additionally require the memory class of the measurement board.
-    measured = runtime == local or (profiles is not None and runtime in profiles and _gpu_memory(device) >= vram_class)
-    return measured and _builder_matches(model.variant.ref, runtime) and _standard_torch_settings(model)
+    if runtime != local:
+        if not profiles or (source := _shipped_profile(model, key, profiles, runtime)) is None:
+            return False
+        # The provider pin belongs to the source measurement, including for a different GPU target.
+        runtime = source
+    return _builder_matches(model.variant.ref, runtime) and _standard_torch_settings(model)
