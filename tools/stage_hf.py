@@ -1,6 +1,6 @@
 """Stage our Hugging Face repos (kernel binaries, golden outputs, converted weights) in a local directory (no upload).
 
-    uv run python tools/stage_hf.py kernels OUT [--from build/kernels] [--standin]
+    uv run python tools/stage_hf.py kernels OUT [--from build/kernels --from DIR2 ...] [--standin]
     uv run python tools/stage_hf.py goldens OUT --from $FASTFORKS_GOLDEN_PATH [--from DIR2 ...] [--skip-missing]
         [--standin]
     FASTFORKS_WEIGHTS_PATH=... uv run python tools/stage_hf.py mirrors OUT [--standin]
@@ -97,28 +97,42 @@ def _check(src: Path, sha256: str, size: int | None = None) -> None:
         sys.exit(f"{src}: SHA-256 differs from the recorded one")
 
 
-def stage_kernels(src: Path, out: Path) -> list[str]:
-    """Copy the manifest-listed binaries; return the card's table rows."""
+def stage_kernels(srcs: list[Path], out: Path) -> list[str]:
+    """Verify all platform builds before creating the staging directory."""
+    copies: list[tuple[Path, Path]] = []
+    missing = []
     rows = []
     for manifest in sorted(KERNELS.glob("*/manifest*.toml")):  # + manifest.compat.toml (older-driver builds)
         m = tomllib.loads(manifest.read_text(encoding="utf-8"))
         lib = m["name"]
         for f in m["files"].values():
-            _check(src / lib / f["name"], f["sha256"], f["size"])
-            (out / lib).mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(src / lib / f["name"], out / lib / f["name"])
+            name = Path(lib) / f["name"]
+            src = _find_pinned(srcs, name, f["sha256"], f["size"])
+            if src is None:
+                missing.append(str(name))
+            else:
+                copies.append((src, out / name))
         targets = ", ".join(m["files"])
         rows.append(
             f"| `{lib}` | {m['build_id']} | {m['toolkit']} | {targets} | {m['licence']} | {m['derived_from']} |"
         )
+    if missing:
+        sys.exit("Missing kernel binaries or incorrect size or SHA-256:\n" + "\n".join(missing))
+    for src, dest in copies:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src, dest)
     for name in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
         shutil.copyfile(ROOT / name, out / name)
     return rows
 
 
-def _find_golden(srcs: list[Path], name: str, sha256: str) -> Path | None:
-    """First file `name` (`<ref>.npz`, `<ref>.windows.npz`) in the source directories with that SHA-256, else None."""
-    return next((p for d in srcs if (p := d / name).is_file() and sha256_of(p) == sha256), None)
+def _find_pinned(srcs: list[Path], name: str | Path, sha256: str, size: int | None = None) -> Path | None:
+    """Find the first matching build or reference across local source directories."""
+    for root in srcs:
+        path = root / name
+        if path.is_file() and (size is None or path.stat().st_size == size) and sha256_of(path) == sha256:
+            return path
+    return None
 
 
 def stage_goldens(srcs: list[Path], out: Path, *, skip_missing: bool = False) -> list[str]:
@@ -135,9 +149,9 @@ def stage_goldens(srcs: list[Path], out: Path, *, skip_missing: bool = False) ->
                 sys.exit(f"{ref}: no card variant (a stale golden ref?)")
             # its own file, then any per-OS golden (`<ref>.windows.npz`)
             files = [(local, published, sha) for _, local, published, sha in store.golden_files(ref, entry)]
-            found = [(src, published) for local, published, sha in files if (src := _find_golden(srcs, local, sha))]
+            found = [(src, published) for local, published, sha in files if (src := _find_pinned(srcs, local, sha))]
             if len(found) < len(files):
-                missing = ", ".join(local for local, _, sha in files if _find_golden(srcs, local, sha) is None)
+                missing = ", ".join(local for local, _, sha in files if _find_pinned(srcs, local, sha) is None)
                 if skip_missing:
                     print(f"skipped (no local file with the recorded SHA-256): {missing}", file=sys.stderr)
                     continue
@@ -993,7 +1007,7 @@ def _args() -> argparse.Namespace:
         dest="src",
         type=Path,
         action="append",
-        help="source directory (default for kernels: build/kernels); goldens: repeatable, first hash match wins",
+        help="source directory (kernels default: build/kernels). Repeat for kernels or goldens. First hash match wins.",
     )
     ap.add_argument("--skip-missing", action="store_true", help="goldens: leave out refs with no local file")
     ap.add_argument("--check-live", action="store_true", help="cards: compare with the published cards, upload nothing")
@@ -1039,7 +1053,7 @@ def main() -> None:
         print(f"staged {len(ids)} model cards in {out}")
         return
     if a.what == "kernels":
-        rows, card = stage_kernels((a.src or [ROOT / "build" / "kernels"])[0], out), KERNELS_CARD
+        rows, card = stage_kernels(a.src or [ROOT / "build" / "kernels"], out), KERNELS_CARD
     elif a.what == "mirrors":
         rows, card = stage_mirrors(out), MIRRORS_CARD
     elif a.src is None:

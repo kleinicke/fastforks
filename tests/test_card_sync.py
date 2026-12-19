@@ -3,6 +3,8 @@
 import types
 from collections import Counter
 
+import pytest
+
 import coverage_report
 import stage_hf
 from fastforks._core import registry
@@ -68,7 +70,7 @@ def test_fetch_live_reports_unauthorized_and_missing_repos_as_none(monkeypatch):
         assert stage_hf.fetch_live("fastforks/nope") is None
 
 
-def test_find_golden_takes_the_first_source_with_the_recorded_hash(tmp_path):
+def test_find_pinned_takes_the_first_source_with_the_recorded_hash(tmp_path):
     import hashlib  # noqa: PLC0415
 
     a, b = tmp_path / "a", tmp_path / "b"
@@ -76,9 +78,38 @@ def test_find_golden_takes_the_first_source_with_the_recorded_hash(tmp_path):
     (a / "m@1.npz").write_bytes(b"stale")
     (b / "m@1.npz").write_bytes(b"good")
     good = hashlib.sha256(b"good").hexdigest()
-    assert stage_hf._find_golden([a, b], "m@1.npz", good) == b / "m@1.npz"
-    assert stage_hf._find_golden([a], "m@1.npz", good) is None
-    assert stage_hf._find_golden([a, b], "x@1.npz", good) is None
+    assert stage_hf._find_pinned([a, b], "m@1.npz", good) == b / "m@1.npz"
+    assert stage_hf._find_pinned([a], "m@1.npz", good) is None
+    assert stage_hf._find_pinned([a, b], "x@1.npz", good) is None
+
+
+def test_stage_kernels_checks_all_platforms_before_copying(tmp_path, monkeypatch):
+    import hashlib  # noqa: PLC0415
+
+    manifests = tmp_path / "kernels"
+    monkeypatch.setattr(stage_hf, "KERNELS", manifests)
+    a, b, out = (tmp_path / name for name in ("desktop", "jetson", "staged"))
+    for root in (manifests, a, b):
+        (root / "ops").mkdir(parents=True)
+    for platform, binary in (("", "linux"), (".windows", "windows"), (".aarch64", "orin")):
+        sha = hashlib.sha256(binary.encode()).hexdigest()
+        (manifests / "ops" / f"manifest{platform}.toml").write_text(
+            'name = "ops"\nbuild_id = "abc"\ntoolkit = "12.6"\nlicence = "MIT"\nderived_from = "test"\n'
+            f'[files.test]\nname = "{binary}"\nsize = {len(binary)}\nsha256 = "{sha}"\n'
+        )
+    (a / "ops/linux").write_bytes(b"linux")
+    (a / "ops/orin").write_bytes(b"oops")
+    with pytest.raises(SystemExit) as exc:
+        stage_hf.stage_kernels([a], out)
+    assert "windows" in str(exc.value)
+    assert "orin" in str(exc.value)
+    assert not out.exists()
+    (a / "ops/windows").write_bytes(b"windows")
+    (b / "ops/orin").write_bytes(b"orin")
+    rows = stage_hf.stage_kernels([a, b], out)
+    assert len(rows) == 3
+    for name in ("linux", "windows", "orin"):
+        assert (out / "ops" / name).read_bytes() == name.encode()
 
 
 def test_stage_goldens_copies_a_per_os_golden(tmp_path, monkeypatch):

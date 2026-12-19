@@ -84,6 +84,11 @@ maintainer step. With `--standin` it builds a local copy of those repos under OU
 `FASTFORKS_HF_ENDPOINT=file://OUT` points every download from them there (other URLs are unchanged), so new kernel
 builds and goldens can be tested end to end before they are published.
 
+For a kernel release, collect the build directories from each platform. For example, run
+`uv run python tools/stage_hf.py kernels OUT --from linux/build/kernels --from windows/build/kernels --from jetson/build/kernels`.
+The first file matching each manifest size and SHA-256 wins. If any build is missing or stale, the command lists
+all unresolved files before creating OUT.
+
 ## Code rules
 
 - ruff runs with `select = ["ALL"]`. Every ignore, per-file ignore and `noqa` carries a reason. Vendored upstream
