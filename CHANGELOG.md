@@ -2,10 +2,24 @@
 
 ## Unreleased
 
-- `model.tune_cuda_graphs_for(image, **kwargs)` tests repeated calls using an example CUDA input on Linux.
-  It also accepts image pairs and top-down pose boxes. Calibration checks changing predictions before enabling
-  replay, including detectors that return a list for a batch of one image.
-
+- Added 13 model variants. See the [usage guide](docs/usage.md) for examples and installation options.
+  - SAM 3.1 uses Meta’s gated checkpoint for image segmentation and forward video tracking from the first frame.
+    Video tracking requires PyTorch. Interactive video edits and backward propagation are unavailable.
+  - Pi3X accepts RGB views and optional camera or depth priors. LoopMap requires the non-commercial package
+    and approved access to Meta’s weights.
+  - Table Transformer detects tables and recognizes their structure. `fastforks.ocr.extract_tables` combines
+    the two stages with OCR. DeepForest detects tree crowns or birds in aerial images.
+  - BioCLIP and BioCLIP 2 include both image and text encoders for retrieval and zero-shot classification.
+  - Florence-2 Base supports captioning, OCR, grounding and region prompts. Reuse `model.encode_image(image)`
+    across prompts to avoid running the vision encoder again.
+- CUDA float16 downloads can use smaller pinned checkpoints for 155 more variants. A local full-precision
+  checkpoint still works. This changes download size and first load, not the requested inference precision.
+- On Linux, `model.tune_cuda_graphs_for(image, **kwargs)` tests repeated calls with changing inputs before
+  enabling CUDA graph replay. It supports image pairs, top-down pose boxes, image encoders, Pi3 and VGGT
+  scenes, and detectors that return a list for a batch of one image. For tiled restoration, use
+  `model.tune_cuda_graphs_for(frame, tile=128)` to measure a complete request including blending.
+  Automatic replay depends on the measured device, runtime, model and input.
+- Fixed InSPyReNet Fast keeping a second CUDA graph cache in kernels mode.
 - `interpolate_many(first, second, timesteps=(0.25, 0.5, 0.75))` renders multiple intermediate frames per image pair. FILM, RIFE, EMA-VFI and GIMM-VFI reuse work within the call on PyTorch. ComfyUI's Interpolate node enables this for multipliers above 2. Turn off `reuse_features` to limit peak memory. On a Linux RTX 5060 Ti in kernels mode, three 1080p frames took 337 ms instead of 588 ms with FILM and 43 ms instead of 47 ms with RIFE 4.26. FILM used 85 MiB more temporary GPU memory and RIFE used 22 MiB less.
 - Python 3.10 is supported (it was 3.11 or newer): NVIDIA's JetPack 6 PyTorch wheels for Jetson exist for 3.10 only. One new dependency there, `tomli`; on 3.11 and newer nothing changes.
 - The CUDA kernels build on Jetson Orin (aarch64, sm_87, JetPack 6) with `python tools/build_kernels.py`; none are published for download yet. The cuDNN fp16-accumulate convolutions run there with JetPack's cuDNN 9.3.
