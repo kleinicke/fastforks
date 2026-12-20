@@ -37,7 +37,8 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["raft_flow", "flow_upsample"]  # on-the-fly correlation and the Orin batch norm + activation
+kernels = ["raft_flow", "flow_upsample", "cudnn_hacc"]  # on-the-fly correlation, the Orin batch norm + activation,
+# GeForce fp16-accumulate convs
 kernel_targets = { flow_upsample = ["linux:sm_87"] }  # only this build provides bn_leaky_cl
 # CUDA graphs (kernels): the ~900-kernel pass is launch-bound on small inputs; batch x padded H x W <= 1M replays a
 # CUDA graph, captured on a shape's 2nd call, at most 2 shapes per model (Windows RTX 5060 Ti, ms: 375x1242 22.4 -> 12.9,
