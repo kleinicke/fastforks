@@ -743,7 +743,7 @@ def test_conditional_download_requests_per_target(monkeypatch):
     entries = [registry.resolve_any("clip-b16-openai")]
     requests = dict(cli._kernel_requests(entries, ["sm_87", "12.0", "121"], all_archs=False))
     assert requests["torch_ln"] == ["sm_87", "12.0", "121"]
-    assert requests["flash_hacc"] == ["12.0"]
+    assert requests["flash_hacc"] == ["12.0", "121"]  # a desktop target covers every desktop GPU from sm_80
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
     monkeypatch.setattr(torch.cuda, "get_device_capability", lambda: (8, 7))
     requests = dict(cli._kernel_requests(entries, [], all_archs=False))
