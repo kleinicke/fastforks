@@ -11,7 +11,7 @@
 | software | JetPack 6 (L4T 36.4.7), torch 2.11, CUDA 12.6 kernels, cuDNN 9.3 |
 | torch (rows) | 2.11.0 |
 | measured | 2026-12-13 to 2026-12-20 |
-| rows | 1230 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
+| rows | 1247 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -34,7 +34,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`cfnet-sceneflow`](../models/stereo.md#cfnet) | 3169 | – | 1113 | 2.8x | 1823 / 2496 | 1004 / 1444 |
 | [`crestereo-eth3d`](../models/stereo.md#crestereo) | 4617 | – | 1705 | 2.7x | 784 / 1096 | 616 / 842 |
 | [`defom-stereo-vitl-sceneflow`](../models/stereo.md#defom_stereo) | – | 7617 | 4626 | 1.6x | 3095 / 3674 | 2390 / 2916 |
-| [`dlnr-middlebury`](../models/stereo.md#dlnr) | 2586 | – | – | – | 1483 / 3350 | – |
+| [`dlnr-middlebury`](../models/stereo.md#dlnr) | 2586 | – | 1571 | 1.6x | 1483 / 3350 | 836 / 1422 |
 | [`dlnr-sceneflow`](../models/stereo.md#dlnr) | 2569 | – | 1571 | 1.6x | 1483 / 3350 | 836 / 1422 |
 | [`fast-acvnet-generalization`](../models/stereo.md#fast_acvnet) | 438 | – | 250 | 1.8x | 666 / 1066 | 517 / 644 |
 | [`fast-acvnet-kitti12`](../models/stereo.md#fast_acvnet) | 438 | – | 250 | 1.8x | 666 / 1066 | 517 / 642 |
@@ -144,6 +144,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`moge-3-vitl`](../models/depth.md#moge) | 2651 | – | 1275 | – | 2.1x | 1343 / 1714 | 1290 / 1426 |
 | [`omni-dc`](../models/depth.md#omni_dc) | 2570 | – | 2246 | – | 1.1x | 2694 / 3702 | 2730 / 3376 |
 | [`pointdit-b-512`](../models/depth.md#pointdit) | 240 | – | 165 | – | 1.5x | 435 / 488 | 423 / 508 |
+| [`pointdit-l-512`](../models/depth.md#pointdit) | 756 | – | 491 | – | 1.5x | 1276 / 1378 | 1271 / 1562 |
 | [`prompt-depth-anything-l`](../models/depth.md#prompt_depth_anything) | 656 | – | 486 | – | 1.3x | 1069 / 1342 | 1053 / 1450 |
 | [`prompt-depth-anything-s`](../models/depth.md#prompt_depth_anything) | 114 | – | 81.4 | – | 1.4x | 282 / 400 | 223 / 366 |
 | [`stablenormal-turbo`](../models/depth.md#stablenormal) | 1654 | – | 939 | – | 1.8x | 3322 / 3694 | 3031 / 3170 |
@@ -340,6 +341,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`isnet`](../models/matting.md#isnet) | 130 | 63.6 | 2.0x | 500 / 510 | 223 / 322 |
 | [`isnet-general-use`](../models/matting.md#isnet) | 129 | 63.5 | 2.0x | 500 / 510 | 223 / 322 |
 | [`matanyone`](../models/matting.md#matanyone) | 5796 | 3258 | 1.8x | 2062 / 2684 | 1405 / 1816 |
+| [`rmbg-2.0`](../models/matting.md#birefnet) | 909 | 505 | 1.8x | 987 / 1260 | 1055 / 1114 |
 | [`u2net`](../models/matting.md#u2net) | 52.0 | 29.3 | 1.8x | 240 / 278 | 173 / 238 |
 | [`u2net-human-seg`](../models/matting.md#u2net) | 52.1 | 29.4 | 1.8x | 240 / 278 | 173 / 238 |
 | [`u2netp`](../models/matting.md#u2net) | 47.7 | 15.9 | 3.0x | 139 / 178 | 84 / 126 |
@@ -386,7 +388,8 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`sam2.1-hiera-large`](../models/promptable_segmentation.md#sam2) | 455 | 315 | 1.4x | 709 / 908 | 664 / 836 |
 | [`sam2.1-hiera-small`](../models/promptable_segmentation.md#sam2) | 131 | 89.2 | 1.5x | 284 / 396 | 254 / 348 |
 | [`sam2.1-hiera-tiny`](../models/promptable_segmentation.md#sam2) | 116 | 78.3 | 1.5x | 271 / 370 | 241 / 322 |
-| [`sam3`](../models/promptable_segmentation.md#sam3) | failed | failed | – | – | – |
+| [`sam3`](../models/promptable_segmentation.md#sam3) | 995 | 749 | 1.3x | 1825 / 2010 | 1826 / 1936 |
+| [`sam3.1`](../models/promptable_segmentation.md#sam3) | 998 | 751 | 1.3x | 1825 / 2010 | 1826 / 1904 |
 
 ## Detection
 
@@ -514,7 +517,7 @@ Note: the card has no kernels mode.
 
 | model | time (ms): portable fp32 | kernels fp16 | peak memory (MiB, allocated / reserved, fastest dtype): kernels |
 |---|---|---|---|
-| [`sam-3d-body-dinov3-h`](../models/pose.md#sam3dbody) | OOM | 3202 | 2305 / 2652 |
+| [`sam-3d-body-dinov3-h`](../models/pose.md#sam3dbody) | OOM | 3188 | 2305 / 2652 |
 
 ### Pose, hand photo (mediapipe-assets woman_hands.jpg, two hands), 640x960
 
@@ -618,8 +621,13 @@ Note: the card has no kernels mode.
 | [`dinov2-vitl14-reg`](../models/features.md#dinov2) | 35.2 | 30.2 | 1.2x | 603 / 648 | 606 / 628 |
 | [`dinov2-vits14`](../models/features.md#dinov2) | 13.2 | 4.71 | 2.8x | 56 / 60 | 58 / 84 |
 | [`dinov2-vits14-reg`](../models/features.md#dinov2) | 13.6 | 4.73 | 2.9x | 57 / 60 | 58 / 84 |
-| [`dinov3-convnext-small`](../models/features.md#dinov3_convnext) | 26.0 | 13.8 | 1.9x | 113 / 130 | 115 / 156 |
+| [`dinov3-convnext-base`](../models/features.md#dinov3_convnext) | 26.6 | 15.0 | 1.8x | 187 / 194 | 191 / 222 |
+| [`dinov3-convnext-large`](../models/features.md#dinov3_convnext) | 27.6 | 21.4 | 1.3x | 398 / 440 | 405 / 444 |
+| [`dinov3-convnext-small`](../models/features.md#dinov3_convnext) | 26.0 | 12.5 | 2.1x | 113 / 130 | 115 / 156 |
 | [`dinov3-convnext-tiny`](../models/features.md#dinov3_convnext) | 13.9 | 6.25 | 2.2x | 70 / 90 | 71 / 114 |
+| [`dinov3-vitb16`](../models/features.md#dinov3) | 19.3 | 10.6 | 1.8x | 185 / 208 | 173 / 210 |
+| [`dinov3-vith16plus`](../models/features.md#dinov3) | 70.4 | 57.0 | 1.2x | 1656 / 1748 | 1652 / 1750 |
+| [`dinov3-vitl16`](../models/features.md#dinov3) | 34.1 | 23.0 | 1.5x | 594 / 628 | 592 / 652 |
 | [`dinov3-vits16`](../models/features.md#dinov3) | 16.6 | 3.92 | 4.2x | 54 / 68 | 44 / 62 |
 | [`pe-core-b16-224`](../models/features.md#perception_encoder) | 22.6 | 17.6 | 1.3x | 208 / 348 | 202 / 208 |
 | [`pe-core-l14-336`](../models/features.md#perception_encoder) | 43.4 | 32.7 | 1.3x | 627 / 706 | 627 / 650 |
@@ -661,7 +669,7 @@ Note: the card has no kernels mode.
 | [`lvface-t`](../models/retrieval.md#lvface) | 16.0 | 3.04 | 5.3x | 50 / 60 | 51 / 84 |
 | [`megaloc`](../models/retrieval.md#megaloc) | 32.8 | 21.6 | 1.5x | 468 / 480 | 470 / 482 |
 | [`siglip2-b16-256-text`](../models/retrieval.md#image_text) | 21.0 | 17.4 | 1.2x | 751 / 764 | 748 / 802 |
-| [`siglip2-l16-256-text`](../models/retrieval.md#image_text) | OOM | OOM | – | – | – |
+| [`siglip2-l16-256-text`](../models/retrieval.md#image_text) | 40.1 | 31.4 | 1.3x | 1702 / 1728 | 1704 / 1804 |
 
 ## Calibration
 
@@ -899,7 +907,7 @@ Note: measured with PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True; with the d
 
 ## Random-weight estimates
 
-16 models whose checkpoints were not on this device yet, timed with random weights of the same architecture, shapes and dtypes (`docs/data/speed-random/jetson-orin-nano-super-8gb.jsonl`). Speed and memory only: no golden check, and data-dependent steps (detection post-processing, OCR, matching) may take a different time than on real images with the real weights. A model leaves this section once it is measured with its real checkpoint.
+9 models whose checkpoints were not on this device yet, timed with random weights of the same architecture, shapes and dtypes (`docs/data/speed-random/jetson-orin-nano-super-8gb.jsonl`). Speed and memory only: no golden check, and data-dependent steps (detection post-processing, OCR, matching) may take a different time than on real images with the real weights. A model leaves this section once it is measured with its real checkpoint.
 
 ### Stereo, synthetic, 994x1482, random weights
 
@@ -912,7 +920,6 @@ Note: measured with PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True; with the d
 | model | time (ms): portable fp16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|
 | [`birefnet-lite`](../models/matting.md#birefnet) | 410 | 254 | 1.6x | 561 / 750 | 587 / 838 |
-| [`rmbg-2.0`](../models/matting.md#birefnet) | 905 | 505 | 1.8x | 987 / 1260 | 1055 / 1114 |
 
 ### Detection, synthetic, 800x1344, random weights
 
@@ -923,22 +930,6 @@ Note: measured with PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True; with the d
 | [`tatr-detection`](../models/detection.md#table_transformer) | 38.4 | 97 / 114 |
 | [`tatr-structure`](../models/detection.md#table_transformer) | 36.8 | 113 / 142 |
 | [`tatr-structure-v1.1`](../models/detection.md#table_transformer) | 37.4 | 113 / 142 |
-
-### Features, synthetic, 224x224, random weights
-
-| model | time (ms): portable fp16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
-|---|---|---|---|---|---|
-| [`dinov3-convnext-base`](../models/features.md#dinov3_convnext) | 24.7 | 11.1 | 2.2x | 187 / 194 | 190 / 220 |
-| [`dinov3-convnext-large`](../models/features.md#dinov3_convnext) | 25.7 | 18.5 | 1.4x | 398 / 440 | 403 / 444 |
-| [`dinov3-vitb16`](../models/features.md#dinov3) | 17.2 | 7.38 | 2.3x | 185 / 208 | 173 / 210 |
-| [`dinov3-vith16plus`](../models/features.md#dinov3) | 69.8 | 56.5 | 1.2x | 1656 / 1748 | 1652 / 1750 |
-| [`dinov3-vitl16`](../models/features.md#dinov3) | 33.8 | 20.6 | 1.6x | 594 / 628 | 592 / 652 |
-
-### Retrieval, synthetic, 480x640, random weights
-
-| model | time (ms): portable fp16 | peak memory (MiB, allocated / reserved, fastest dtype): portable |
-|---|---|---|
-| [`siglip2-l16-256-text`](../models/retrieval.md#image_text) | 37.0 | 1702 / 1728 |
 
 ### Flow, synthetic, 1080x1920, random weights
 
