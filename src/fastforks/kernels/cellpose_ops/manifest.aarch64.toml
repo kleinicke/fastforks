@@ -17,6 +17,7 @@ glibc_rsqrt_patch = "false"
 
 [files]
 sm_87 = { name = "cellpose_ops-6e441a78cd60-sm_87.fatbin", sha256 = "ed89e51343799d7bd925e35bca3341a8fdf559920bac308c3b8394c330826958", size = 9328 }
+compute_87 = { name = "cellpose_ops-6e441a78cd60-compute_87.fatbin", sha256 = "c483bdc52655b5a84c453d65c375a85353dfc1be372e25956edf8632184fda18", size = 3360 }
 
 [symbols]
 aug_prep = "04a42a4ae358a647"

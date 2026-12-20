@@ -17,6 +17,7 @@ glibc_rsqrt_patch = "false"
 
 [files]
 sm_87 = { name = "map_geometry-fc9204a6cc80-sm_87.fatbin", sha256 = "b77a4b6a708f33d5afcc0617dbf70da419c67db5aafd8fb3537b8b665607c4fd", size = 68016 }
+compute_87 = { name = "map_geometry-fc9204a6cc80-compute_87.fatbin", sha256 = "059a6cbeb797d1c47c5e26765df7cd94367d19eb480cc79ab1e665f278558f33", size = 26632 }
 
 [symbols]
 angle_edge = "0514acf46dd93bfc"

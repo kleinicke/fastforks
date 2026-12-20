@@ -18,6 +18,7 @@ cutlass = "4.7.1 cb4247394dd82148787aed73e5dc7cef33cbf862"
 
 [files]
 sm_87 = { name = "fvm_conv-ceb960b5dd29-sm_87-aarch64.so", sha256 = "ef50347c649f399f4d4593565cbd97e9235beca44bb743ca9d0032e56fd83212", size = 5878488 }
+compute_87 = { name = "fvm_conv-ceb960b5dd29-compute_87-aarch64.so", sha256 = "2990077b700fd3d5fdad47c6ebff51559220f1896d5d63e886784aff85b92f00", size = 4342488 }
 
 [symbols]
 fvm_affine_act = "12984fd231f6daf3"

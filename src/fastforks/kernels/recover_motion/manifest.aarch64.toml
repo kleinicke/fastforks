@@ -17,6 +17,7 @@ glibc_rsqrt_patch = "false"
 
 [files]
 sm_87 = { name = "recover_motion-68ef80c2a5bd-sm_87.fatbin", sha256 = "01c8d8c31c2a854e2b764486847d7eb899c3412a4e4a95ad9421dba6878bc6fb", size = 313200 }
+compute_87 = { name = "recover_motion-68ef80c2a5bd-compute_87.fatbin", sha256 = "40fe57ed728857a7e7c512c7cb69f0b771af28e40b6b19908bf95ba52b1e830d", size = 180952 }
 
 [symbols]
 dwln7_16 = "ba18af27d2c2fc8d"

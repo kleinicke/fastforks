@@ -17,6 +17,7 @@ glibc_rsqrt_patch = "false"
 
 [files]
 sm_87 = { name = "qk_cosine-fa529aa9893a-sm_87.fatbin", sha256 = "6e176e6f0ee96bd32b82e92accae5bda7eb03f826775e046697e5b03b1c5e3de", size = 9720 }
+compute_87 = { name = "qk_cosine-fa529aa9893a-compute_87.fatbin", sha256 = "68683ad3575c1606dcc9417512d16b7fc6c2a1733c3b24194ffc3820d390a888", size = 2000 }
 
 [symbols]
 qk_cosine = "e84b9afec7037dca"

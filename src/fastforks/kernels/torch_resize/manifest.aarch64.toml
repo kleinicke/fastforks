@@ -17,6 +17,7 @@ glibc_rsqrt_patch = "false"
 
 [files]
 sm_87 = { name = "torch_resize-0599c3abea1f-sm_87.fatbin", sha256 = "1b3c9ed13d176df514d8448e6caf4585144dc46d3da010e80e8b1cb2a665ede0", size = 181360 }
+compute_87 = { name = "torch_resize-0599c3abea1f-compute_87.fatbin", sha256 = "ef72ef40e7dca0214868973616da433729c16b6fb34880880cf8d7a361168f98", size = 60136 }
 
 [symbols]
 aa_crop = "8d3e815c3069b335"

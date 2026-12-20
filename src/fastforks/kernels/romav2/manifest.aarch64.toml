@@ -17,6 +17,7 @@ glibc_rsqrt_patch = "false"
 
 [files]
 sm_87 = { name = "romav2-3a3d11fda1da-sm_87.fatbin", sha256 = "ec68433ac06f20605cf31ed7e61c28745141aa3285ece74dd2dfde373d870069", size = 443952 }
+compute_87 = { name = "romav2-3a3d11fda1da-compute_87.fatbin", sha256 = "0b09adee6a412b486fde70efb750831eb63fb1e70b148c463d5f5c33d73b9bcf", size = 339528 }
 
 [symbols]
 roma_local_corr_c256_r2 = "68ab486bffc692a5"

@@ -17,6 +17,7 @@ glibc_rsqrt_patch = "false"
 
 [files]
 sm_87 = { name = "fvm_r3-f82678bf82e5-sm_87-aarch64.so", sha256 = "1c725d4f334c049f32fa9b96afff941d541209f139f9ab55d164d061518033bc", size = 4026384 }
+compute_87 = { name = "fvm_r3-f82678bf82e5-compute_87-aarch64.so", sha256 = "806260d1573e070f9b92b5a71fafd4d0c3273135828968a633ba12c037bf7099", size = 2232336 }
 
 [symbols]
 fvm_dwconv2 = "778f07aa3e5a7b91"

@@ -18,6 +18,7 @@ cutlass = "4.7.1 cb4247394dd82148787aed73e5dc7cef33cbf862"
 
 [files]
 sm_87 = { name = "ffs_cutlass-f1a78d5f89ab-sm_87-aarch64.so", sha256 = "cb5ca416fd71a16e15efb8d538b288ac8d09d626817a57698c368e7a9c58c950", size = 3424984 }
+compute_87 = { name = "ffs_cutlass-f1a78d5f89ab-compute_87-aarch64.so", sha256 = "964beac21fea2c4aebc6dc6fb9c1c2105636e74b5d218ae16c6422fe8cf6fd2d", size = 2613976 }
 
 [symbols]
 ffs_build_volume = "f05a9a1051c7c1be"

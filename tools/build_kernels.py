@@ -16,8 +16,9 @@ On Windows x64 it builds the `shared` libraries as DLLs into `manifest.windows.t
 Linux and load on Windows too, except one with a kernel parameter over 4 KB. Its parameter metadata (`.nv.info`)
 differs by host OS, and the Windows driver rejects a Linux-built one (`CUDA_ERROR_INVALID_IMAGE`). Such a library gets
 a Windows cubin build: name it explicitly on Windows (it is rebuilt by default once it has a `manifest.windows.toml`).
-On aarch64 Linux (Jetson) it builds every library for the Orin's sm_87 into `manifest.aarch64.toml`, with the
-JetPack toolkit: `--cuda-home /usr/local/cuda`.
+On aarch64 Linux (Jetson) it builds every library for the Orin's sm_87, plus compute_87 PTX that the driver of a newer
+aarch64 GPU (Jetson Thor, DGX Spark, GH200) JIT-compiles, into `manifest.aarch64.toml`, with the JetPack toolkit:
+`--cuda-home /usr/local/cuda`.
 
 It needs the MSVC build tools (Visual Studio 2022 Build Tools, C++ workload),
 found through vswhere; `--ccbin` is unused there. The DLLs link the CUDA runtime and the C runtime statically (/MT),
@@ -54,7 +55,7 @@ URL = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 RECIPE = "4"
 WINDOWS = sys.platform == "win32"
 JETSON = sys.platform == "linux" and platform.machine() == "aarch64"
-JETSON_TARGETS = ["sm_87"]  # every Jetson Orin
+JETSON_TARGETS = ["sm_87", "compute_87"]  # every Jetson Orin; the PTX is JIT-compiled on newer aarch64 GPUs (Thor)
 # Fixed, so every checkout compiles the same source path; build_lib refuses it unless it is ours and private.
 STAGE = Path(r"C:\fastforks-build" if WINDOWS else "/tmp/fastforks-build")  # noqa: S108 - owner (and mode) checked
 # Windows stand-ins for POSIX headers some sources include (`<dlfcn.h>`): on the include path of the DLL builds that

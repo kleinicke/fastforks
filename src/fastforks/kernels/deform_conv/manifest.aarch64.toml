@@ -17,6 +17,7 @@ glibc_rsqrt_patch = "false"
 
 [files]
 sm_87 = { name = "deform_conv-d44452dc2b1e-sm_87.fatbin", sha256 = "7da984b5207b0dc02772da075f9029a7461cc360747fc06e6d4b4b6f716aee2b", size = 223664 }
+compute_87 = { name = "deform_conv-d44452dc2b1e-compute_87.fatbin", sha256 = "b88765f2744eb0c1f235c4f1b68a822615d6826aefc3e09fc098c1aaf463a4b2", size = 114240 }
 
 [symbols]
 deform_conv_fwd = "45950c31907b5028"

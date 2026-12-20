@@ -17,6 +17,7 @@ glibc_rsqrt_patch = "false"
 
 [files]
 sm_87 = { name = "pose_warp-8600cdf7168e-sm_87.fatbin", sha256 = "efb5d425902aff357dfcb53ab3176dce50a2b5bbd3871f23ba64dd07ff8b92e4", size = 17976 }
+compute_87 = { name = "pose_warp-8600cdf7168e-compute_87.fatbin", sha256 = "fda5008f0ba86f718b7b28838cc179844e5e94d324ae4eae23fc95f0ae16d7a8", size = 3808 }
 
 [symbols]
 letterbox = "7031441676eb9a23"

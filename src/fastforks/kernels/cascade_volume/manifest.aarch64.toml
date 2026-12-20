@@ -17,6 +17,7 @@ glibc_rsqrt_patch = "false"
 
 [files]
 sm_87 = { name = "cascade_volume-0b3d01fdef10-sm_87.fatbin", sha256 = "9c96478933a741d2e2c65d1ccae6671009d5b7b0d8d185896653bf4c2a49ade3", size = 14328 }
+compute_87 = { name = "cascade_volume-0b3d01fdef10-compute_87.fatbin", sha256 = "ba02e7eefdaf5b3aad6a1327e380a2ae5a5850c3c9cd761b5d06e7eca4b1d071", size = 5552 }
 
 [symbols]
 cascade_half = "9ea0f7a849b86876"

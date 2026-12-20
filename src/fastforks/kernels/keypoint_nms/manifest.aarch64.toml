@@ -17,6 +17,7 @@ glibc_rsqrt_patch = "false"
 
 [files]
 sm_87 = { name = "keypoint_nms-ab71a98b1756-sm_87.fatbin", sha256 = "fd337128835942362ac2a9436ec4a92f6aa9faf9dc64b61c80fe480115c9576b", size = 22584 }
+compute_87 = { name = "keypoint_nms-ab71a98b1756-compute_87.fatbin", sha256 = "c04a20c4aef9a988df7bdda4027529d57597401a0b9fa3c6c59533ee2098318a", size = 4456 }
 
 [symbols]
 bn_relu = "67bd73653961dced"

@@ -17,6 +17,7 @@ glibc_rsqrt_patch = "false"
 
 [files]
 sm_87 = { name = "depthsplat_corr-657b8101cc00-sm_87.fatbin", sha256 = "947589f121fa7cd287f12cca13e1c0ad4e96e3145f60453e6f487f68eba1b321", size = 45752 }
+compute_87 = { name = "depthsplat_corr-657b8101cc00-compute_87.fatbin", sha256 = "bf0ea84e3b10c641590e1f14489c0fd5c717d53a8a6e43973fc5ea1075a7078d", size = 9360 }
 
 [symbols]
 plane_float = "c8d26a593e647957"

@@ -17,6 +17,7 @@ glibc_rsqrt_patch = "false"
 
 [files]
 sm_87 = { name = "zoe_attractor-ce276edc9ad1-sm_87.fatbin", sha256 = "9d9212f8fd5f46f4bcf2f1321f79ab668ef197cb0ac68ea1cb50aa9f73ab9b1a", size = 16888 }
+compute_87 = { name = "zoe_attractor-ce276edc9ad1-compute_87.fatbin", sha256 = "7ec856378c8a8af16f235e61f0877c810196ea0d827a5acf36daab9349250fd3", size = 3632 }
 
 [symbols]
 attract = "d2984f576e4fcae3"

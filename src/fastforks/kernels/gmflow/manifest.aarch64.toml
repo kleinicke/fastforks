@@ -17,6 +17,7 @@ glibc_rsqrt_patch = "false"
 
 [files]
 sm_87 = { name = "gmflow-d4517ab780ae-sm_87.fatbin", sha256 = "21bb2f318a77f817a5f5ad113bd607ce672d835c417e214ff95d72a672d03da9", size = 143280 }
+compute_87 = { name = "gmflow-d4517ab780ae-compute_87.fatbin", sha256 = "2ffc8d35011ab9767b8045a484b1fc2ccb1178d0fde06cd8271d95b2f431409a", size = 45904 }
 
 [symbols]
 add_ln_v1 = "10575ccfc0c2a54b"

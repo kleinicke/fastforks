@@ -17,6 +17,7 @@ glibc_rsqrt_patch = "false"
 
 [files]
 sm_87 = { name = "affine_silu-bc2cab85a4e9-sm_87.fatbin", sha256 = "1e9679dc0166ddb2c9ca3f40fc779250686b5d53e7bd2c7be86d7e7c72426737", size = 11512 }
+compute_87 = { name = "affine_silu-bc2cab85a4e9-compute_87.fatbin", sha256 = "9cdbb190766725a989ec5e736c50001400ac70925c75ed7ab777fb8bcec4a513", size = 3080 }
 
 [symbols]
 affine_silu_fp16 = "6041067af48c918f"

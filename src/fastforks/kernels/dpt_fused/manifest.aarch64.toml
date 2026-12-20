@@ -18,6 +18,7 @@ cutlass = "4.7.1 cb4247394dd82148787aed73e5dc7cef33cbf862"
 
 [files]
 sm_87 = { name = "dpt_fused-ce53793027e8-sm_87-aarch64.so", sha256 = "1f4b0342af0d9623fd9c711b3b2d190add30fb0411f9503beba67377c486f897", size = 2990808 }
+compute_87 = { name = "dpt_fused-ce53793027e8-compute_87-aarch64.so", sha256 = "74b78206a040eacb61713d287a5a3a9781d8385c144db785eb3d68c4030ab77d", size = 2523864 }
 
 [symbols]
 dpt_bilinear = "2fa076e979ef876a"

@@ -17,6 +17,7 @@ glibc_rsqrt_patch = "false"
 
 [files]
 sm_87 = { name = "cudnn_hacc-b6cc225605fc-sm_87-aarch64.so", sha256 = "0990b15cede6311c72a733252b9fbf00fccf86f383e5883f1dbdb6fb0544fa53", size = 757088 }
+compute_87 = { name = "cudnn_hacc-b6cc225605fc-compute_87-aarch64.so", sha256 = "66f44736ac79b3125d8db0ccadd59351aba264095a58548a9ed1bb11dbafeb6c", size = 757088 }
 
 [symbols]
 ffh_build = "fa535c8b2eba0e77"

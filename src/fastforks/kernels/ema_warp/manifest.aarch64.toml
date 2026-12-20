@@ -17,6 +17,7 @@ glibc_rsqrt_patch = "false"
 
 [files]
 sm_87 = { name = "ema_warp-b29d91317eb5-sm_87.fatbin", sha256 = "0dcba1cefb48afaf5bf8463e308c1b46ac0f251f90fc1320796d8b0ab6531ef7", size = 62136 }
+compute_87 = { name = "ema_warp-b29d91317eb5-compute_87.fatbin", sha256 = "a14f22fff3acd3e1e02d80f663e3dea5e18d8ede97568dc55e9cc4d424425cd6", size = 14488 }
 
 [symbols]
 warp_f16 = "f8b348f20ba30206"

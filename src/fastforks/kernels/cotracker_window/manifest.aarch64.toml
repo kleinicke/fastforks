@@ -17,6 +17,7 @@ glibc_rsqrt_patch = "false"
 
 [files]
 sm_87 = { name = "cotracker_window-07fbd2047494-sm_87.fatbin", sha256 = "3a16c7a280b6a47fa23bad95c4410d42feec999a9cffda7b641ea57ee8ece616", size = 23856 }
+compute_87 = { name = "cotracker_window-07fbd2047494-compute_87.fatbin", sha256 = "e0e51b2d3507a43955f12b7699ee966e3d38803f31ae33a72bdd880b91ab0959", size = 13280 }
 
 [symbols]
 correlate = "e88b3e1abf5ec5f9"

@@ -18,6 +18,7 @@ cutlass = "4.7.1 cb4247394dd82148787aed73e5dc7cef33cbf862"
 
 [files]
 sm_87 = { name = "cutlass_conv-954ef2492f4c-sm_87-aarch64.so", sha256 = "346daf960dcc5716421b77dfe3507ad39f3f974d08d7d3d26f0e44973ed23ba9", size = 2368224 }
+compute_87 = { name = "cutlass_conv-954ef2492f4c-compute_87-aarch64.so", sha256 = "7f8bddde8518097d77de01faeed01d573230307734f143fe37f8ab4a2b22fe48", size = 1975008 }
 
 [symbols]
 fused_conv_rs = "90dfbef9c33166a5"

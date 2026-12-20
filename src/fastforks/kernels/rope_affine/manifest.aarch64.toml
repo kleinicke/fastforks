@@ -17,6 +17,7 @@ glibc_rsqrt_patch = "false"
 
 [files]
 sm_87 = { name = "rope_affine-dc9771945934-sm_87.fatbin", sha256 = "677bf8a15790f3f42e94773816966c424a72f68c45087764da90ad5f11e23ab1", size = 28280 }
+compute_87 = { name = "rope_affine-dc9771945934-compute_87.fatbin", sha256 = "d457eac020d934eea5c7f1a162bfe367baf36ab8400bb1b616e3ef32e23b0b0b", size = 10328 }
 
 [symbols]
 norm_rope_affine = "ad7fd70cbedf9b19"

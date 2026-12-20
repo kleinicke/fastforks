@@ -17,6 +17,7 @@ glibc_rsqrt_patch = "false"
 
 [files]
 sm_87 = { name = "mvsanywhere-c8603a2c34b2-sm_87.fatbin", sha256 = "a4de0bba62ebde04c1fadc7c8d8dfaf3518b57fd62498ce68825f04b8e430ac8", size = 78640 }
+compute_87 = { name = "mvsanywhere-c8603a2c34b2-compute_87.fatbin", sha256 = "960a0163d35aebf74abe32ffbd28de67c6fd50c7881dec58e3378c79ca69a993", size = 54296 }
 
 [symbols]
 mvsa_cv_fused = "2049f7e831ed1839"

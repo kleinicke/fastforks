@@ -17,6 +17,7 @@ glibc_rsqrt_patch = "false"
 
 [files]
 sm_87 = { name = "cfs-e234c7f9e706-sm_87.fatbin", sha256 = "8acb61ca391f634b11551ca8778ebadf53014d86063f58c5c850d580b559e797", size = 41456 }
+compute_87 = { name = "cfs-e234c7f9e706-compute_87.fatbin", sha256 = "9368139dd8e39d6dd1aa98b7d0f65634031033761d9a752b5cdba24a6d7642c2", size = 13816 }
 
 [symbols]
 tao_post = "faf39d269b9bb406"

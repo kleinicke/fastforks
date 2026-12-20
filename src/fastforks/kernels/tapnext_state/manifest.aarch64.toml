@@ -17,6 +17,7 @@ glibc_rsqrt_patch = "false"
 
 [files]
 sm_87 = { name = "tapnext_state-6a662ae7bf33-sm_87.fatbin", sha256 = "ca541493b07e74dd645c754edf75f5b30b4033f1d8b586c2530db5a3891ad9f2", size = 23160 }
+compute_87 = { name = "tapnext_state-6a662ae7bf33-compute_87.fatbin", sha256 = "48eb6d43a7fc4a9336ac4b23002d20290c7c2a08b6eadc46406fbe46d1bd8d7f", size = 5192 }
 
 [symbols]
 history_eager = "7efb747c258132ef"

@@ -17,6 +17,7 @@ glibc_rsqrt_patch = "false"
 
 [files]
 sm_87 = { name = "soma_fit-de2f885c6179-sm_87.fatbin", sha256 = "5d327883e91c2858605550582dabc39999b3a74c07c1f8ccede00bec4f9cc065", size = 42992 }
+compute_87 = { name = "soma_fit-de2f885c6179-compute_87.fatbin", sha256 = "8e287f4b4169a2b710c0bbe77bb6a4e97f831e31ff926d93f75364ee4fc06a7c", size = 13008 }
 
 [symbols]
 cov = "8a4ab0b2b12ad6b0"

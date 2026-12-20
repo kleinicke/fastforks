@@ -17,6 +17,7 @@ glibc_rsqrt_patch = "false"
 
 [files]
 sm_87 = { name = "vggt_omega-3c3be2355eab-sm_87.fatbin", sha256 = "2a44707c18201a8e2e0b503660d9029821ebd46ee32f8e1d9a78ef9bc8da7fc2", size = 32176 }
+compute_87 = { name = "vggt_omega-3c3be2355eab-compute_87.fatbin", sha256 = "9b0114badc4aa1881082faec08a532522b304d07bf10a9195d43b2f77a311610", size = 12352 }
 
 [symbols]
 omega_add_ln = "f431cae09ed3d61a"

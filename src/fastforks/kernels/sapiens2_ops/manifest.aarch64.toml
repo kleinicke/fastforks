@@ -17,6 +17,7 @@ glibc_rsqrt_patch = "false"
 
 [files]
 sm_87 = { name = "sapiens2_ops-7455ab313b34-sm_87.fatbin", sha256 = "a1469e19970f62259fe6ffdd0afe00dd8f6ac8d00a43e3741483d97c8dfb8b3f", size = 35504 }
+compute_87 = { name = "sapiens2_ops-7455ab313b34-compute_87.fatbin", sha256 = "05bf6f2c76fd275c33f21cca06eb91a559e6f521aae23afeb7173ad630d0f824", size = 7072 }
 
 [symbols]
 inorm_apply = "837763ac6244715a"

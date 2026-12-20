@@ -17,6 +17,7 @@ glibc_rsqrt_patch = "false"
 
 [files]
 sm_87 = { name = "locotrack_sample-4556d20cf21d-sm_87.fatbin", sha256 = "70806fe308a97b365a2a617fa054763058175d4f16cb682af25b974993137de3", size = 168816 }
+compute_87 = { name = "locotrack_sample-4556d20cf21d-compute_87.fatbin", sha256 = "91356bc5d70b89542af3368c72ae77d027a0368669460097143e54e69477c9ac", size = 57496 }
 
 [symbols]
 add_layer_norm_half = "693385f155a7f45c"

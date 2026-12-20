@@ -17,6 +17,7 @@ glibc_rsqrt_patch = "false"
 
 [files]
 sm_87 = { name = "pointdit_norm-896170c3b69b-sm_87.fatbin", sha256 = "e1af5cde2950fc0df55b130bf485f3f079e8a9898334f96211b07bcd78c2c95f", size = 10488 }
+compute_87 = { name = "pointdit_norm-896170c3b69b-compute_87.fatbin", sha256 = "65bfee867ed410283fe09d812b06ae95f1281ea3f3aedfca602fbb14a14550aa", size = 2144 }
 
 [symbols]
 pointdit_qk = "e1bc7754099825f9"

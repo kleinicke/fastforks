@@ -17,6 +17,7 @@ glibc_rsqrt_patch = "false"
 
 [files]
 sm_87 = { name = "flowseek_corr-97042fd041b6-sm_87.fatbin", sha256 = "2d22ce0af013905ee9b6980d45dde5f8de9e6b1522321eef1751b734f7bc6a3f", size = 9328 }
+compute_87 = { name = "flowseek_corr-97042fd041b6-compute_87.fatbin", sha256 = "e06313ee2ee2b960e77508c96e90e7a6e45c6245e29fe8820fa361a35160c2d5", size = 3224 }
 
 [symbols]
 lookup = "762ab4932e825804"

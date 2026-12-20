@@ -17,6 +17,7 @@ glibc_rsqrt_patch = "false"
 
 [files]
 sm_87 = { name = "igevpp-e1bbf3892d9c-sm_87.fatbin", sha256 = "33ee824d41c22d58e292e37a647c078709dae1a84540e8d9d86a2c54adfc2c63", size = 559216 }
+compute_87 = { name = "igevpp-e1bbf3892d9c-compute_87.fatbin", sha256 = "76375db3cf0431f17b3b7006e75f6cbe9699acd9c7c331fbc70c1a41d3b9a511", size = 222872 }
 
 [symbols]
 cc_stem0 = "973c8335615c7115"

@@ -17,6 +17,7 @@ glibc_rsqrt_patch = "false"
 
 [files]
 sm_87 = { name = "knn_attention-1d9385374389-sm_87.fatbin", sha256 = "1959417d49f7c5b3729b70e4f6e04dbb85362a01e062b186f87e221878f814e8", size = 30648 }
+compute_87 = { name = "knn_attention-1d9385374389-compute_87.fatbin", sha256 = "940c24d8c642ea1841aa09445ac4029fc43022b2a3fb70ec0dabd347fe8b8a90", size = 8688 }
 
 [symbols]
 knn16 = "ca994dfacc1224b2"

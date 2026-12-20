@@ -17,6 +17,7 @@ glibc_rsqrt_patch = "false"
 
 [files]
 sm_87 = { name = "vjepa2_ops-e262c4f211cd-sm_87.fatbin", sha256 = "d3fe368f336eb361ed1c88cd5bc2d6fcd5728a7ae9b10d4269b55136acf7d971", size = 9208 }
+compute_87 = { name = "vjepa2_ops-e262c4f211cd-compute_87.fatbin", sha256 = "acd5718ffa4ff4be69e9cfb06a5ca1add8c8a8cdcc7ff8f0699c1cb1023d0cbb", size = 2168 }
 
 [symbols]
 rope_qk = "81e420375b2f5df1"

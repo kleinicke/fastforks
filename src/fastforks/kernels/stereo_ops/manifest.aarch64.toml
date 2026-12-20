@@ -17,6 +17,7 @@ glibc_rsqrt_patch = "false"
 
 [files]
 sm_87 = { name = "stereo_ops-865015f4b45e-sm_87.fatbin", sha256 = "f5b1992f5d0990b1b9911da81645aa1d2ed151dfce4fdd29bdefc29284fa4418", size = 135024 }
+compute_87 = { name = "stereo_ops-865015f4b45e-compute_87.fatbin", sha256 = "6c5ff56fc501a0f8e5b8bc21f1f6dae8a95bda500727e3476d09cc9a7c4ec455", size = 53816 }
 
 [symbols]
 corr_volume = "f4b0c8269c8ac2ab"

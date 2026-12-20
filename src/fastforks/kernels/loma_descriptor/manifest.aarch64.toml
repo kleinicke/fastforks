@@ -17,6 +17,7 @@ glibc_rsqrt_patch = "false"
 
 [files]
 sm_87 = { name = "loma_descriptor-b21ec0769442-sm_87.fatbin", sha256 = "db1de47ba7502b87bcdc2acd7270eaad7951743e84ec01764509a45616cfa08b", size = 11768 }
+compute_87 = { name = "loma_descriptor-b21ec0769442-compute_87.fatbin", sha256 = "666010b6a4d03226e829a993f72c3d0b79b2292245a9956a2905863c27715194", size = 4272 }
 
 [symbols]
 descriptors = "a6de4595dcf80c43"

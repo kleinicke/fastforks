@@ -17,6 +17,7 @@ glibc_rsqrt_patch = "false"
 
 [files]
 sm_87 = { name = "detr_ops-5548b3f667e8-sm_87.fatbin", sha256 = "1a3c4dc04ee2de1682a81c819238f179a058f833f1379817fe20c3acf9a38bfd", size = 40440 }
+compute_87 = { name = "detr_ops-5548b3f667e8-compute_87.fatbin", sha256 = "d9caa152173f5315bb012e7093041b16dbe691010a7476e88a24f6982f5db112", size = 8840 }
 
 [symbols]
 detr_deform = "290c191ddb7c99f9"

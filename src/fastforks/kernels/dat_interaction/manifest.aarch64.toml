@@ -17,6 +17,7 @@ glibc_rsqrt_patch = "false"
 
 [files]
 sm_87 = { name = "dat_interaction-ac8d6db0deb2-sm_87.fatbin", sha256 = "10b0a297fb3b9841575ff5a457eeefc450f23c899a94b8b83865b515e869a78e", size = 78704 }
+compute_87 = { name = "dat_interaction-ac8d6db0deb2-compute_87.fatbin", sha256 = "c902d2b2adf16fbb63c62456865049f9d9f0a468ee4c35f5403186d8875c1811", size = 29416 }
 
 [symbols]
 interaction = "915fd70f673b9962"

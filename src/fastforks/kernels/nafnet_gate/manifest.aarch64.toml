@@ -17,6 +17,7 @@ glibc_rsqrt_patch = "false"
 
 [files]
 sm_87 = { name = "nafnet_gate-be5f188d9b7e-sm_87.fatbin", sha256 = "e40504fe2742278796cf1733ed89c6ce310f561d5ebf50a6fc1ecf2ba5dd4778", size = 86072 }
+compute_87 = { name = "nafnet_gate-be5f188d9b7e-compute_87.fatbin", sha256 = "8349330d4c319ee5ea64666db895546ca0ac3ac861e9776a5cb41205580dba39", size = 25936 }
 
 [symbols]
 channel_norm = "bd0baa9fe8dd8adb"

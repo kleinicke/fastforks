@@ -17,6 +17,7 @@ glibc_rsqrt_patch = "false"
 
 [files]
 sm_87 = { name = "flow_upsample-e2c3738310e1-sm_87.fatbin", sha256 = "b3993419c525ed48847e8e1e329e01b00ed0f7599b695a3acf91500b92959024", size = 73968 }
+compute_87 = { name = "flow_upsample-e2c3738310e1-compute_87.fatbin", sha256 = "a4aaf43782cf1d73ded1b2040e8de1855fc853f4260c32536e7a5ce62b3afb98", size = 27992 }
 
 [symbols]
 bn_leaky_cl = "9fe173344f6e9839"

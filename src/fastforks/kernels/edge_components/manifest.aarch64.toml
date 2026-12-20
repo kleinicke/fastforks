@@ -17,6 +17,7 @@ glibc_rsqrt_patch = "false"
 
 [files]
 sm_87 = { name = "edge_components-af3463a296e2-sm_87.fatbin", sha256 = "703ca30e82c5246da06cf2d38d82f4a7dea8fd6e91f89fbbfc321687bceac112", size = 15992 }
+compute_87 = { name = "edge_components-af3463a296e2-compute_87.fatbin", sha256 = "5f9b5cb39d9abb7bab159b0368062ab5609432634425ec23b7ff677c184f6d66", size = 3832 }
 
 [symbols]
 keep_twelve = "1b76f8ee30c01958"

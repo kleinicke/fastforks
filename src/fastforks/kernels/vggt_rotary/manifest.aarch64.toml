@@ -17,6 +17,7 @@ glibc_rsqrt_patch = "false"
 
 [files]
 sm_87 = { name = "vggt_rotary-c1fa7cacaee0-sm_87.fatbin", sha256 = "9d0f0ee1f4a82680a1aa6b0d23fed93fa24aa8f7c2288e78368a82e9a5f3738b", size = 6520 }
+compute_87 = { name = "vggt_rotary-c1fa7cacaee0-compute_87.fatbin", sha256 = "852f5f72ae15e8593f00f98058270478cf0542dd1a2b3d5bcdf19da522ff171d", size = 1472 }
 
 [symbols]
 rotary = "e10e8aa8a7106b19"

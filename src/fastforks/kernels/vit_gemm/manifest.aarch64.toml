@@ -18,6 +18,7 @@ cutlass = "4.7.1 cb4247394dd82148787aed73e5dc7cef33cbf862"
 
 [files]
 sm_87 = { name = "vit_gemm-c005aed69b5e-sm_87-aarch64.so", sha256 = "ccdbceb5bec0c246f6c434aacc80398417adef4e7dd6c6fc8f8d4071d0cda818", size = 2360016 }
+compute_87 = { name = "vit_gemm-c005aed69b5e-compute_87-aarch64.so", sha256 = "44c465b97f5f56004cc00dc99ab7f8198a1f4bf17e7e913f0f699847f44274f2", size = 2163408 }
 
 [symbols]
 vit_gemm = "9af3db5f4ef7e628"

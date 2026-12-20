@@ -155,7 +155,7 @@ def test_kernel_licences(lib):
 
 
 # manifest.toml, manifest.windows.toml for a library with a Windows build (a DLL, or a cubin with large parameters) and
-# manifest.aarch64.toml for the Jetson build (the sm_87 target only)
+# manifest.aarch64.toml for the Jetson build (sm_87 and its compute_87 PTX)
 _MANIFEST_NAMES = ("manifest.toml", "manifest.windows.toml", "manifest.aarch64.toml")
 MANIFESTS = sorted(p for lib in BUILT for name in _MANIFEST_NAMES if (p := lib / name).is_file())
 
@@ -179,7 +179,8 @@ def test_manifest_is_current(path):
     assert m.name == lib.name
     assert m.licence == tomllib.loads((lib / "meta.toml").read_text(encoding="utf-8"))["licence"]
     assert (m.system == "windows") == (path.name == "manifest.windows.toml")
-    assert sorted(m.files) == (["sm_87"] if path.name == "manifest.aarch64.toml" else sorted(cfg["targets"]))
+    jetson = path.name == "manifest.aarch64.toml"
+    assert sorted(m.files) == (["compute_87", "sm_87"] if jetson else sorted(cfg["targets"]))
     assert all(f.name.startswith(f"{lib.name}-{m.build_id}-") for f in m.files.values())
 
 

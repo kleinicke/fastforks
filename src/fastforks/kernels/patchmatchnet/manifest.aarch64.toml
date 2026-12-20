@@ -17,6 +17,7 @@ glibc_rsqrt_patch = "false"
 
 [files]
 sm_87 = { name = "patchmatchnet-72e51995c3b5-sm_87.fatbin", sha256 = "b53316d8a08478d0271ec9a5e79a98c7cf3cc2bca751e881f9f54cf27a778785", size = 328056 }
+compute_87 = { name = "patchmatchnet-72e51995c3b5-compute_87.fatbin", sha256 = "0f4f4bbd939ea0f22899fb7847eb43d8971849dfb0b81ac537e41d68fdc6f9d2", size = 200336 }
 
 [symbols]
 pmn_aggregate = "530f954f5d7c9b57"

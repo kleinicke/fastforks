@@ -17,6 +17,7 @@ glibc_rsqrt_patch = "false"
 
 [files]
 sm_87 = { name = "halo_conv-85c69d2ab304-sm_87.fatbin", sha256 = "d9e88b753a298de0aff30f989001bbbf4c1c698cde67009f2caa898dfe6dfea5", size = 508784 }
+compute_87 = { name = "halo_conv-85c69d2ab304-compute_87.fatbin", sha256 = "4bb53f94846cde127b1a087c012befd989460757bda4b6ca9c2d3271d9ceb037", size = 298472 }
 
 [symbols]
 halo3_c32_k32_o0_w4x3 = "2232e3f7dc1ad10c"

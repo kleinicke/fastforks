@@ -17,6 +17,7 @@ glibc_rsqrt_patch = "false"
 
 [files]
 sm_87 = { name = "mocha-7b1f2cba519d-sm_87.fatbin", sha256 = "680d958657c528fb6f35b17e24ee0140c87ccfc4cf90b336774eb43a1633b3e6", size = 13560 }
+compute_87 = { name = "mocha-7b1f2cba519d-compute_87.fatbin", sha256 = "243382114688c5554664b25db15f56d96b38386cf620cbbc29c48566950618d6", size = 3424 }
 
 [symbols]
 lstm_gates = "d2be2c78a463fe2d"

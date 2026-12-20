@@ -17,6 +17,7 @@ glibc_rsqrt_patch = "false"
 
 [files]
 sm_87 = { name = "attn128-ef7c86bff190-sm_87.fatbin", sha256 = "bb5a5257b4812f3104cc89becebaba29aac1d9095a4df985aeeffe087a06fbd0", size = 30320 }
+compute_87 = { name = "attn128-ef7c86bff190-compute_87.fatbin", sha256 = "b362502eb667aea0d6d4bd3ce86763af44b46d64d3367f65087ee9a0911658d1", size = 20600 }
 
 [symbols]
 attn128_hacc = "7117585a5187f798"

@@ -17,6 +17,7 @@ glibc_rsqrt_patch = "false"
 
 [files]
 sm_87 = { name = "gimm_splat-1e6970b549d1-sm_87.fatbin", sha256 = "5fd144f96133cc99e98bef3316dba243c2562a2312474c4cf3221a0db7b7666d", size = 18744 }
+compute_87 = { name = "gimm_splat-1e6970b549d1-compute_87.fatbin", sha256 = "5d1f63dc96d6c399e3cca4fec23c0d39f8dd51580302b8977fcb8f485535fd6e", size = 3864 }
 
 [symbols]
 splat_linear_slice_c16 = "6e1115aa5ea97575"
