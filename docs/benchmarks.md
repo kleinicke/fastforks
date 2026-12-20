@@ -51,7 +51,7 @@ These terms apply to every device:
 - [NVIDIA A10](devices/a10-22gb.md) (cuda): 577 models, 1154 rows, measured 2026-11-07 to 2026-11-30.
 - [NVIDIA A100-SXM4-40GB](devices/a100-sxm4-40gb.md) (cuda): 116 models, 232 rows, measured 2026-11-07 to 2026-11-08.
 - [NVIDIA RTX PRO 6000](devices/rtx-pro-6000-96gb.md) (cuda): 173 models, 346 rows, measured 2026-11-08 to 2026-11-08.
-- [Jetson Orin Nano Super 8 GB](devices/jetson-orin-nano-super-8gb.md) (cuda): 614 models, 1225 rows, measured 2026-12-13 to 2026-12-20.
+- [Jetson Orin Nano Super 8 GB](devices/jetson-orin-nano-super-8gb.md) (cuda): 617 models, 1230 rows, measured 2026-12-13 to 2026-12-20.
 
 ### Across devices
 
@@ -72,7 +72,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`cfnet-sceneflow`](models/stereo.md#cfnet) | – | 2206 ms · kernels fp16 | 2085 ms · portable fp16 | 484 ms · kernels fp16 | 152 ms · kernels fp16 | 432 ms · kernels fp16 | 145 ms · kernels fp16 | 76.4 ms · kernels fp16 | 1113 ms · kernels fp16 |
 | [`crestereo-eth3d`](models/stereo.md#crestereo) | 229 ms · kernels fp16 | 3330 ms · kernels fp16 | 2843 ms · kernels fp16 | 318 ms · kernels fp16 | 102 ms · kernels fp16 | 255 ms · kernels fp16 | 108 ms · kernels fp16 | 60.9 ms · kernels fp16 | 1705 ms · kernels fp16 |
 | [`defom-stereo-vitl-sceneflow`](models/stereo.md#defom_stereo) | 659 ms · kernels fp16 | 8224 ms · kernels fp16 | 7907 ms · portable fp16 | 921 ms · kernels fp16 | 271 ms · kernels fp16 | 689 ms · kernels fp16 | 248 ms · kernels fp16 | 146 ms · kernels fp16 | 4626 ms · kernels fp16 |
-| [`dlnr-middlebury`](models/stereo.md#dlnr) | 214 ms · kernels fp16 | 2143 ms · portable fp16 | 1694 ms · portable fp16 | 317 ms · kernels fp16 | 95.0 ms · kernels fp16 | 223 ms · kernels fp16 | – | 48.6 ms · kernels fp16 | – |
+| [`dlnr-middlebury`](models/stereo.md#dlnr) | 214 ms · kernels fp16 | 2143 ms · portable fp16 | 1694 ms · portable fp16 | 317 ms · kernels fp16 | 95.0 ms · kernels fp16 | 223 ms · kernels fp16 | – | 48.6 ms · kernels fp16 | 2586 ms · portable fp16 |
 | [`dlnr-sceneflow`](models/stereo.md#dlnr) | 214 ms · kernels fp16 | 2195 ms · portable fp16 | 1692 ms · portable fp16 | 293 ms · kernels fp16 | 94.6 ms · kernels fp16 | 224 ms · kernels fp16 | 95.4 ms · kernels fp16 | 48.6 ms · kernels fp16 | 1571 ms · kernels fp16 |
 | [`fast-acvnet-generalization`](models/stereo.md#fast_acvnet) | – | 410 ms · portable fp16 | 348 ms · portable fp16 | 51.7 ms · kernels fp16 | 19.2 ms · kernels fp16 | 43.6 ms · kernels fp16 | 21.5 ms · kernels fp16 | 9.33 ms · kernels fp16 | 250 ms · kernels fp16 |
 | [`fast-acvnet-kitti12`](models/stereo.md#fast_acvnet) | – | 397 ms · portable fp16 | 343 ms · portable fp16 | 50.9 ms · kernels fp16 | 17.5 ms · kernels fp16 | 42.3 ms · kernels fp16 | – | 9.58 ms · kernels fp16 | 250 ms · kernels fp16 |
@@ -540,7 +540,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`dinov2-vits14-reg`](models/features.md#dinov2) | – | 23.7 ms · portable fp16 | 6.63 ms · portable fp16 | 1.17 ms · kernels fp16 | 0.786 ms · kernels fp16 | 1.05 ms · kernels fp16 | – | 0.639 ms · kernels fp16 | 4.73 ms · kernels fp16 |
 | [`dinov3-convnext-base`](models/features.md#dinov3_convnext) | – | 22.9 ms · portable fp16 | 14.7 ms · portable fp16 | 2.84 ms · kernels fp16 | 1.93 ms · kernels fp16 | 2.67 ms · kernels fp16 | – | 1.78 ms · portable fp16 | – |
 | [`dinov3-convnext-large`](models/features.md#dinov3_convnext) | – | 36.9 ms · portable fp16 | 27.3 ms · kernels fp16 | 4.42 ms · kernels fp16 | 2.36 ms · kernels fp16 | 3.73 ms · kernels fp16 | 4.10 ms · kernels fp16 | 1.88 ms · portable fp16 | – |
-| [`dinov3-convnext-small`](models/features.md#dinov3_convnext) | – | 19.3 ms · portable fp16 | 10.5 ms · portable fp16 | 2.38 ms · kernels fp16 | 1.73 ms · kernels fp16 | 2.33 ms · kernels fp16 | – | 1.78 ms · kernels fp16 | – |
+| [`dinov3-convnext-small`](models/features.md#dinov3_convnext) | – | 19.3 ms · portable fp16 | 10.5 ms · portable fp16 | 2.38 ms · kernels fp16 | 1.73 ms · kernels fp16 | 2.33 ms · kernels fp16 | – | 1.78 ms · kernels fp16 | 13.8 ms · kernels fp16 |
 | [`dinov3-convnext-tiny`](models/features.md#dinov3_convnext) | – | 10.4 ms · portable fp16 | 5.85 ms · portable fp16 | 1.46 ms · kernels fp16 | 0.965 ms · kernels fp16 | 1.34 ms · kernels fp16 | 1.79 ms · kernels fp16 | 0.973 ms · kernels fp16 | 6.25 ms · kernels fp16 |
 | [`dinov3-vitb16`](models/features.md#dinov3) | – | 18.6 ms · portable fp16 | 13.8 ms · portable fp16 | 1.86 ms · kernels fp16 | 1.08 ms · kernels fp16 | 1.54 ms · kernels fp16 | – | 0.865 ms · kernels fp16 | – |
 | [`dinov3-vith16plus`](models/features.md#dinov3) | – | 143 ms · portable fp16 | 114 ms · portable fp16 | 14.2 ms · kernels fp16 | 4.46 ms · kernels fp16 | 11.4 ms · kernels fp16 | 6.54 ms · kernels fp16 | 3.56 ms · kernels fp16 | – |
@@ -687,7 +687,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`tapir`](models/tracking.md#tapir) | 1356 ms · portable fp32 | 973 ms · portable fp16 | 168 ms · kernels fp16 | 84.9 ms · kernels fp16 | 452 ms · portable fp16 | 849 ms · kernels fp16 |
 | [`tapnext`](models/tracking.md#tapnext) | 5855 ms · portable fp32 | 3588 ms · portable fp16 | 674 ms · portable fp16 | 468 ms · portable fp16 | 599 ms · portable fp16 | 2738 ms · kernels fp16 |
 | [`tapnext-pp`](models/tracking.md#tapnext) | 5610 ms · portable fp32 | 3587 ms · portable fp16 | 700 ms · portable fp16 | 477 ms · portable fp16 | 598 ms · portable fp16 | 2741 ms · kernels fp16 |
-| [`track-on-r`](models/tracking.md#track_on) | 8274 ms · portable fp32 | 2696 ms · portable fp16 | 1125 ms · kernels fp16 | 340 ms · kernels fp16 | 857 ms · kernels fp16 | – |
+| [`track-on-r`](models/tracking.md#track_on) | 8274 ms · portable fp32 | 2696 ms · portable fp16 | 1125 ms · kernels fp16 | 340 ms · kernels fp16 | 857 ms · kernels fp16 | 6387 ms · kernels fp16 |
 | [`track-on2`](models/tracking.md#track_on) | 8370 ms · portable fp32 | 2694 ms · portable fp16 | 1140 ms · kernels fp16 | 340 ms · kernels fp16 | 867 ms · kernels fp16 | 6572 ms · kernels fp16 |
 
 #### Interpolation, 1080x1920

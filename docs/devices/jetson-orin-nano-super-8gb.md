@@ -11,7 +11,7 @@
 | software | JetPack 6 (L4T 36.4.7), torch 2.11, CUDA 12.6 kernels, cuDNN 9.3 |
 | torch (rows) | 2.11.0 |
 | measured | 2026-12-13 to 2026-12-20 |
-| rows | 1225 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
+| rows | 1230 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -34,6 +34,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`cfnet-sceneflow`](../models/stereo.md#cfnet) | 3169 | – | 1113 | 2.8x | 1823 / 2496 | 1004 / 1444 |
 | [`crestereo-eth3d`](../models/stereo.md#crestereo) | 4617 | – | 1705 | 2.7x | 784 / 1096 | 616 / 842 |
 | [`defom-stereo-vitl-sceneflow`](../models/stereo.md#defom_stereo) | – | 7617 | 4626 | 1.6x | 3095 / 3674 | 2390 / 2916 |
+| [`dlnr-middlebury`](../models/stereo.md#dlnr) | 2586 | – | – | – | 1483 / 3350 | – |
 | [`dlnr-sceneflow`](../models/stereo.md#dlnr) | 2569 | – | 1571 | 1.6x | 1483 / 3350 | 836 / 1422 |
 | [`fast-acvnet-generalization`](../models/stereo.md#fast_acvnet) | 438 | – | 250 | 1.8x | 666 / 1066 | 517 / 644 |
 | [`fast-acvnet-kitti12`](../models/stereo.md#fast_acvnet) | 438 | – | 250 | 1.8x | 666 / 1066 | 517 / 642 |
@@ -617,6 +618,7 @@ Note: the card has no kernels mode.
 | [`dinov2-vitl14-reg`](../models/features.md#dinov2) | 35.2 | 30.2 | 1.2x | 603 / 648 | 606 / 628 |
 | [`dinov2-vits14`](../models/features.md#dinov2) | 13.2 | 4.71 | 2.8x | 56 / 60 | 58 / 84 |
 | [`dinov2-vits14-reg`](../models/features.md#dinov2) | 13.6 | 4.73 | 2.9x | 57 / 60 | 58 / 84 |
+| [`dinov3-convnext-small`](../models/features.md#dinov3_convnext) | 26.0 | 13.8 | 1.9x | 113 / 130 | 115 / 156 |
 | [`dinov3-convnext-tiny`](../models/features.md#dinov3_convnext) | 13.9 | 6.25 | 2.2x | 70 / 90 | 71 / 114 |
 | [`dinov3-vits16`](../models/features.md#dinov3) | 16.6 | 3.92 | 4.2x | 54 / 68 | 44 / 62 |
 | [`pe-core-b16-224`](../models/features.md#perception_encoder) | 22.6 | 17.6 | 1.3x | 208 / 348 | 202 / 208 |
@@ -810,6 +812,7 @@ Note: the card has no kernels mode.
 | [`tapir`](../models/tracking.md#tapir) | 1767 | 849 | 2.1x | 434 / 590 | 434 / 578 |
 | [`tapnext`](../models/tracking.md#tapnext) | 4005 | 2738 | 1.5x | 1055 / 1112 | 785 / 844 |
 | [`tapnext-pp`](../models/tracking.md#tapnext) | 4005 | 2741 | 1.5x | 1055 / 1112 | 785 / 844 |
+| [`track-on-r`](../models/tracking.md#track_on) | 8118 | 6387 | 1.3x | 1009 / 1398 | 884 / 1222 |
 | [`track-on2`](../models/tracking.md#track_on) | 8208 | 6572 | 1.2x | 1009 / 1398 | 884 / 1222 |
 
 ## Interpolation
@@ -896,14 +899,13 @@ Note: measured with PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True; with the d
 
 ## Random-weight estimates
 
-19 models whose checkpoints were not on this device yet, timed with random weights of the same architecture, shapes and dtypes (`docs/data/speed-random/jetson-orin-nano-super-8gb.jsonl`). Speed and memory only: no golden check, and data-dependent steps (detection post-processing, OCR, matching) may take a different time than on real images with the real weights. A model leaves this section once it is measured with its real checkpoint.
+16 models whose checkpoints were not on this device yet, timed with random weights of the same architecture, shapes and dtypes (`docs/data/speed-random/jetson-orin-nano-super-8gb.jsonl`). Speed and memory only: no golden check, and data-dependent steps (detection post-processing, OCR, matching) may take a different time than on real images with the real weights. A model leaves this section once it is measured with its real checkpoint.
 
 ### Stereo, synthetic, 994x1482, random weights
 
-| model | time (ms): portable fp16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
-|---|---|---|---|---|---|
-| [`dlnr-middlebury`](../models/stereo.md#dlnr) | 2148 | 1392 | 1.5x | 1112 / 1768 | 836 / 1104 |
-| [`s2m2-xl`](../models/stereo.md#s2m2) | – | 5765 | – | – | 1716 / 2260 |
+| model | time (ms): kernels fp16 | peak memory (MiB, allocated / reserved, fastest dtype): kernels |
+|---|---|---|
+| [`s2m2-xl`](../models/stereo.md#s2m2) | 5765 | 1716 / 2260 |
 
 ### Matting, synthetic, 1080x1920, random weights
 
@@ -928,7 +930,6 @@ Note: measured with PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True; with the d
 |---|---|---|---|---|---|
 | [`dinov3-convnext-base`](../models/features.md#dinov3_convnext) | 24.7 | 11.1 | 2.2x | 187 / 194 | 190 / 220 |
 | [`dinov3-convnext-large`](../models/features.md#dinov3_convnext) | 25.7 | 18.5 | 1.4x | 398 / 440 | 403 / 444 |
-| [`dinov3-convnext-small`](../models/features.md#dinov3_convnext) | 24.4 | 10.4 | 2.3x | 113 / 130 | 115 / 156 |
 | [`dinov3-vitb16`](../models/features.md#dinov3) | 17.2 | 7.38 | 2.3x | 185 / 208 | 173 / 210 |
 | [`dinov3-vith16plus`](../models/features.md#dinov3) | 69.8 | 56.5 | 1.2x | 1656 / 1748 | 1652 / 1750 |
 | [`dinov3-vitl16`](../models/features.md#dinov3) | 33.8 | 20.6 | 1.6x | 594 / 628 | 592 / 652 |
@@ -944,12 +945,6 @@ Note: measured with PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True; with the d
 | model | time (ms): kernels fp16 | peak memory (MiB, allocated / reserved, fastest dtype): kernels |
 |---|---|---|
 | [`memfof-kitti`](../models/flow.md#memfof) | 7198 | 3798 / 3960 |
-
-### Tracking, synthetic, 480x854, random weights
-
-| model | time (ms): portable fp16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
-|---|---|---|---|---|---|
-| [`track-on-r`](../models/tracking.md#track_on) | 7882 | 5850 | 1.3x | 1009 / 1398 | 884 / 1222 |
 
 ### Volume, synthetic, 200x200, random weights
 
