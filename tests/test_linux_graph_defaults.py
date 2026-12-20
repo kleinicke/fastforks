@@ -1003,6 +1003,25 @@ def test_concept_decode_key_is_image_size_and_promptable_only() -> None:
     )
 
 
+def test_video_frames_key_is_frame_size_and_matting_only() -> None:
+    model = SimpleNamespace(
+        variant=SimpleNamespace(ref="matanyone@1"),
+        backend=SimpleNamespace(mode="kernels", dtype="float16"),
+        card=SimpleNamespace(task="matting"),
+        weights=None,
+        options={"warmup": 1, "dilate": 4, "erode": 4},
+    )
+    call, device = linux_graph_defaults.VideoFrames((288, 512)), torch.device("cpu")
+    key = linux_graph_defaults._workload_key(cast("Model", model), call, device)
+    assert key == ("matanyone@1", "kernels", "float16", "matting-video", (("frame-size", (288, 512)),))
+    assert key in linux_graph_defaults.APPROVED
+    assert linux_graph_defaults._measured_options(cast("Model", model), call)
+    model.options = {"warmup": 1, "refine": 2}  # any other option keeps the eager default
+    assert not linux_graph_defaults._measured_options(cast("Model", model), call)
+    model.card.task = "tracking"
+    assert linux_graph_defaults._workload_key(cast("Model", model), call, device) is None
+
+
 def test_kernels_profiles_pin_the_card_kernel_libraries() -> None:
     """Each measured kernels-mode profile names exactly the card's CUDA kernel libraries, at their shipped build ids.
 

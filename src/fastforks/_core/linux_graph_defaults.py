@@ -80,6 +80,12 @@ class VideoQueries(NamedTuple):
     queries: object
 
 
+class VideoFrames(NamedTuple):
+    """Frame size of a frame-by-frame video request (each frame is converted before the captured steps)."""
+
+    size: tuple[int, int]
+
+
 class PoseBoxes(NamedTuple):
     """Original arguments to a top-down pose request for one image."""
 
@@ -380,7 +386,7 @@ def _image_request(
     return None if route is None or args is None else (*head, route, args)
 
 
-def _workload_key(model: Model, call: object, device: torch.device) -> MeasuredKey | None:
+def _workload_key(model: Model, call: object, device: torch.device) -> MeasuredKey | None:  # noqa: PLR0911 - per route
     ref, mode, dtype, task = model.variant.ref, model.backend.mode, model.backend.dtype, model.card.task
     if task == "multiview":
         views = _view_batch(call, device)
@@ -393,6 +399,8 @@ def _workload_key(model: Model, call: object, device: torch.device) -> MeasuredK
             operands = _adjacent_rgb_pair(call, device) if task == "interpolation" else None
         route = "interpolation-midpoint-pair" if task == "interpolation" else f"{task}-pair"
         return None if operands is None else (ref, mode, dtype, route, operands)
+    if isinstance(call, VideoFrames):
+        return (ref, mode, dtype, "matting-video", (("frame-size", call.size),)) if task == "matting" else None
     if isinstance(call, VideoQueries) and task == "tracking":
         args = _tracking_inputs(call, device)
         return None if args is None else (ref, mode, dtype, "tracking-video-queries", args)
@@ -483,6 +491,8 @@ def _measured_options(model: Model, call: object) -> bool:
             options.keys() <= {"cuda_graphs", "max_keypoints"}
             and options.get("max_keypoints", call.keypoints) == call.keypoints
         )
+    if isinstance(call, VideoFrames):  # extra copies of frame 0 and the mask closing do not change the frame steps
+        return options.keys() <= {"cuda_graphs", "warmup", "dilate", "erode"}
     return not options or (len(options) == 1 and "cuda_graphs" in options)
 
 
