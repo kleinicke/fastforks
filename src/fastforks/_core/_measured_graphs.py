@@ -4550,6 +4550,15 @@ for (_ref, _route), (_resources, _guided_sizes) in _GUIDED_SIZES.items():
             *_profiles(_resources, _TORCH_214_NATIVE_OMP_UNSET_THREADS_8),
         )
 
+# matanyone@1 video, 30 frames per request, CUDA float and uint8 NumPy frames, the three desktop thread settings.
+# `_graph_tuning` protocol over public `video` calls: exact, steady 1.45-2.29x; 512x768 fails (1.04-1.05x).
+# Request-15 deltas at 288x512, eight threads: -3879.052, -258.218 ms. Receipt SHA-256
+# 3dd97be0955162d250c82278630bd39d957c0880961c70563a2e6b3ebc26c3cd.
+for _h, _w in ((256, 256), (288, 512), (384, 640)):
+    APPROVED["matanyone@1", "kernels", "float16", "matting-video", (("frame-size", (_h, _w)),)] = _profiles(
+        _GUIDED_SIZES["matanyone@1", "matting-mask"][0], *_IMAGE_HOSTS
+    )
+
 
 # Classifiers share a crop size across input layouts. Check the original image size and layout
 # individually, including the cost of capture over 15 calls. Linux RTX 5060 Ti, eight Torch threads.
