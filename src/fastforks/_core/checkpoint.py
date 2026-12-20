@@ -411,8 +411,9 @@ def _read_through(path: Path, key: Callable[[str], Any]) -> None:
                 spans = [(base + e[2], base + e[3]) for _, e in sorted(entries.items(), key=lambda kv: key(kv[0]))]
             for start, end in spans:
                 pos = start
+                f.seek(pos)  # the handle is this thread's own; seek + readinto also runs on Windows (no os.preadv)
                 while pos < end:
-                    got = os.preadv(f.fileno(), [memoryview(buf)[: min(_PREFETCH_CHUNK, end - pos)]], pos)
+                    got = f.readinto(memoryview(buf)[: min(_PREFETCH_CHUNK, end - pos)])
                     if not got:
                         return
                     pos += got
