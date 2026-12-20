@@ -74,7 +74,11 @@ def test_no_family_copies_rope_swap() -> None:
     import fastforks  # noqa: PLC0415
 
     root = Path(fastforks.__file__).parent
-    copies = sorted(str(p.relative_to(root)) for p in root.rglob("*.py") if "def _swap_index(" in p.read_text())
+    copies = sorted(
+        p.relative_to(root).as_posix()
+        for p in root.rglob("*.py")
+        if "def _swap_index(" in p.read_text(encoding="utf-8")
+    )
     assert copies == ["shared/qk_affine.py"], f"use `fastforks.shared.qk_affine.rope_swap` / `qk_rotate`: {copies}"
 
 

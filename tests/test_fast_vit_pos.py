@@ -47,9 +47,9 @@ def test_no_family_overrides_pos_rule() -> None:
     root = Path(fastforks.__file__).parent
     allowed = {"features/models/tipsv2/model.py"}  # upstream TIPSv2 interpolates bilinearly
     found = {
-        str(p.relative_to(root))
+        p.relative_to(root).as_posix()
         for p in root.rglob("*.py")
-        if "def interpolate_pos(" in p.read_text() and "shared/depth_anything_v2" not in str(p)
+        if "def interpolate_pos(" in p.read_text(encoding="utf-8") and "shared/depth_anything_v2" not in p.as_posix()
     }
     assert found <= allowed, f"use the shared `pos_table` rule instead: {sorted(found - allowed)}"
     assert hasattr(FastViT, "interpolate_pos")
