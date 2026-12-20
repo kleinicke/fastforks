@@ -8344,3 +8344,179 @@ for _prompt in (
             (("beams", (_beams,)), ("limit", (1024,))),
         )
         APPROVED[_decode_key] = _profiles(_FLORENCE_RESOURCES, _TORCH_214_NATIVE_OMP_UNSET_THREADS_8)
+
+
+# Launch-bound screen 2026-12-20: `_graph_tuning.tune` at 384x640 (kernels mode, exact on three flips), one host
+# runtime: torch 2.14.1+cu130, eight threads. Steady ms eager -> replay, peak reserved MiB, receipt SHA-256 prefix.
+_PAIR_384X640 = (("f32-bchw-contiguous", (1, 3, 384, 640)), ("f32-bchw-contiguous", (1, 3, 384, 640)))
+_SCREEN_2026_12_20: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
+    # 90.73 -> 38.51 ms (2.36x), 254 MiB, 04481777c43cb3fd
+    (
+        "memflow@1",
+        "flow-pair",
+        ("dw_conv@fbaaf88d6894:sm_120", "raft_flow@6e1c8530f1b3:sm_120"),
+        "694cc33c1ac5945798aaf001e7b26a7966a01873879b6d03e5f3d54c97e28d36",
+    ),
+    # 98.93 -> 38.55 ms (2.57x), 252 MiB, 55c1f171deb100e2
+    (
+        "memflow-kitti@1",
+        "flow-pair",
+        ("dw_conv@fbaaf88d6894:sm_120", "raft_flow@6e1c8530f1b3:sm_120"),
+        "c3ecadb24486ad04eaeeb153f88620fbf931c69b3dab48a8f32ef4d6329fef5c",
+    ),
+    # 91.03 -> 38.58 ms (2.36x), 254 MiB, 7e0390d0df8e620e
+    (
+        "memflow-sintel@1",
+        "flow-pair",
+        ("dw_conv@fbaaf88d6894:sm_120", "raft_flow@6e1c8530f1b3:sm_120"),
+        "47c0ecd567612e518018a278dae5b2cfae5c61d2c720e44dfb63b20cad91daf3",
+    ),
+    # 23.54 -> 8.61 ms (2.73x), 230 MiB, 51fea41c6446dd82
+    (
+        "las2-h@1",
+        "stereo-pair",
+        (
+            "cudnn_hacc@cudnn92400",
+            "cutlass_conv@988138e042cb:sm_120",
+            "igev@9e0975f1e04d:sm_120",
+            "stereo_ops@7ebc7fe3c176:sm_120",
+        ),
+        "758585a25c3a332711f92a28ad1437e08080fb714ad1146de7cf2c01ce8479f4",
+    ),
+    # 22.90 -> 9.48 ms (2.41x), 318 MiB, b4a2447259661caf
+    (
+        "rt-monster-plusplus-mix-all@1",
+        "stereo-pair",
+        (
+            "cudnn_hacc@cudnn92400",
+            "cutlass_conv@988138e042cb:sm_120",
+            "fastbb@7d058322634d:sm_120",
+            "igev@9e0975f1e04d:sm_120",
+            "monster_gwc@ae91cf593883:sm_120",
+            "stereo_ops@7ebc7fe3c176:sm_120",
+        ),
+        "0741dd6f622bf772045de87be5922f026d7702f4d39d15ada6aba5173161dd65",
+    ),
+    # 20.12 -> 11.50 ms (1.75x), 244 MiB, e0eae479d50fdea3
+    (
+        "aanet-plus-sceneflow@1",
+        "stereo-pair",
+        (
+            "cudnn_hacc@cudnn92400",
+            "cutlass_conv@988138e042cb:sm_120",
+            "deform_conv@29c8fd39a934:sm_120",
+            "hitnet_conv@2f47e916a370:sm_120",
+            "igev@9e0975f1e04d:sm_120",
+        ),
+        "d3e13ef00d3d5384dd0e3db3851398ab66846d3e5f17344fd72b12896863b7bd",
+    ),
+    # 16.21 -> 9.05 ms (1.79x), 222 MiB, ff913dfa4ecbdebb
+    (
+        "aanet-sceneflow@1",
+        "stereo-pair",
+        (
+            "cudnn_hacc@cudnn92400",
+            "cutlass_conv@988138e042cb:sm_120",
+            "deform_conv@29c8fd39a934:sm_120",
+            "hitnet_conv@2f47e916a370:sm_120",
+            "igev@9e0975f1e04d:sm_120",
+        ),
+        "5aa5a24e2ba8936ef527905f088c21d1dcd813fe43d320f977ced90b54b1eb62",
+    ),
+    # 10.11 -> 4.60 ms (2.20x), 166 MiB, a83f3bc670067e29
+    (
+        "neuflow-v2@1",
+        "flow-pair",
+        ("cudnn_hacc@cudnn92400", "raft_flow@6e1c8530f1b3:sm_120"),
+        "76152c8068f247a7d073aa13e61da8cb4c3c6a798076d4dc8e20f7995fcc019f",
+    ),
+    # 6.31 -> 3.19 ms (1.98x), 140 MiB, 359563def42f4ec4
+    (
+        "recover-mn@1",
+        "flow-pair",
+        (
+            "cudnn_hacc@cudnn92400",
+            "dpt_fused@2dd983796ead:sm_120",
+            "flow_upsample@f04744f34ea7:sm_120",
+            "fvm_conv@6d85b96c7969:sm_120",
+            "recover_motion@19f53c9206b0:sm_120",
+        ),
+        "b187dc6f4de8a2e97411c4462ec886cdf5bb1aeac37a75fae2bcb1a2d4d00fd7",
+    ),
+    # 109.56 -> 79.41 ms (1.38x), 600 MiB, 41b3f8fae822ff17
+    (
+        "mocha-v1-sceneflow@1",
+        "stereo-pair",
+        (
+            "cudnn_hacc@cudnn92400",
+            "cutlass_conv@988138e042cb:sm_120",
+            "igev@9e0975f1e04d:sm_120",
+            "mocha@757b90f1dbe1:sm_120",
+            "stereo_ops@7ebc7fe3c176:sm_120",
+        ),
+        "4d26f51d632145ff080b4c516fad958ef1a8c37914d6a1be81bec2b48e7dbe50",
+    ),
+    # 108.21 -> 78.78 ms (1.37x), 580 MiB, 7e458ffeb146e74a
+    (
+        "mocha-v2-sceneflow@1",
+        "stereo-pair",
+        (
+            "cudnn_hacc@cudnn92400",
+            "cutlass_conv@988138e042cb:sm_120",
+            "igev@9e0975f1e04d:sm_120",
+            "mocha@757b90f1dbe1:sm_120",
+            "stereo_ops@7ebc7fe3c176:sm_120",
+        ),
+        "b7cd8969158b3f658c646fc32aa5b369d602e003f26b8ca0d3dd21390c761bc8",
+    ),
+    # 36.77 -> 23.77 ms (1.55x), 442 MiB, 7e43b98c5aedb1c3
+    (
+        "waft-stereo-s@1",
+        "stereo-pair",
+        (
+            "cudnn_hacc@cudnn92400",
+            "cutlass_conv@988138e042cb:sm_120",
+            "dpt_fused@2dd983796ead:sm_120",
+            "fastbb@7d058322634d:sm_120",
+            "group_silu@235de3003a5f:sm_120",
+            "igev@9e0975f1e04d:sm_120",
+            "norm_act@85c1ca5313fb:sm_120",
+            "stereo_warp@5da764f89213:sm_120",
+        ),
+        "340d6bff17adff7d4b488b394250464abd9c9dcdee4682f7014f247011b5cef9",
+    ),
+    # 7.35 -> 5.19 ms (1.42x), 278 MiB, 10cf0284999c1ff2
+    (
+        "ema-vfi-small@1",
+        "interpolation-midpoint-pair",
+        (
+            "cudnn_hacc@cudnn92400",
+            "ema_warp@4974d6834555:sm_120",
+            "fvm_conv@6d85b96c7969:sm_120",
+            "fvm_extra@3208ce525a91:sm_120",
+            "fvm_mb@720dd3f29bf7:sm_120",
+            "fvm_r3@f54eb890e23c:sm_120",
+            "sr_ops@bdc1ebcdeb83:sm_120",
+        ),
+        "ef0e455a7fe75c24d415bbcd83c29a9c0134ba853942bde0cd4dc4ed01e3f98f",
+    ),
+    # 7.34 -> 5.20 ms (1.41x), 278 MiB, fc77001e0824d740
+    (
+        "ema-vfi-small-t@1",
+        "interpolation-midpoint-pair",
+        (
+            "cudnn_hacc@cudnn92400",
+            "ema_warp@4974d6834555:sm_120",
+            "fvm_conv@6d85b96c7969:sm_120",
+            "fvm_extra@3208ce525a91:sm_120",
+            "fvm_mb@720dd3f29bf7:sm_120",
+            "fvm_r3@f54eb890e23c:sm_120",
+            "sr_ops@bdc1ebcdeb83:sm_120",
+        ),
+        "ad845671f7250d408937718aca19eaf87aa1ca79215070f7641eea332b703233",
+    ),
+)
+for _ref, _task, _kernels, _weights in _SCREEN_2026_12_20:
+    APPROVED[_ref, "kernels", "float16", _task, _PAIR_384X640] = _profiles(
+        (_kernels, (_weights,)), _TORCH_214_NATIVE_OMP_UNSET_THREADS_8
+    )
