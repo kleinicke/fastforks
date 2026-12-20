@@ -119,8 +119,9 @@ _SEGNEXT_S: _Resources = (
     (*_FVM_BINARIES, "seg_conv@92d550ed3c7e:sm_120", "seg_up@28c57b50bfb8:sm_120"),
     ("ae9f7baa30817e62e36c9058ea3eeab0952baa3ce7ce52afef01423f68cbe1d8",),
 )
+# cudnn_hacc re-measured 2026-12-20 (_graph_tuning, 384x640): steady 10.22 -> 4.58 ms, peak 128/166 MiB.
 _NEUFLOW_V2_SINTEL: _Resources = (
-    ("raft_flow@6e1c8530f1b3:sm_120",),
+    ("cudnn_hacc@cudnn92400", "raft_flow@6e1c8530f1b3:sm_120"),
     ("9bc12c9ef8298e3cca08a33a04bf99b63dc989e16808daca0c10ac5be4291eb1",),
 )
 _NEUFLOW_V2_THINGS: _Resources = (
