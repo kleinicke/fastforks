@@ -6087,6 +6087,14 @@ _ORIN_NANO: dict[MeasuredKey, tuple[_Profile, ...]] = {
         ),
         _TORCH_211_ORIN,
     ),
+    # realplksr-nomoswebphoto-x4 512x512 (12-20, random wts): 1578.435 -> 1482.763 ms (1.06x), 228 -> 324 MiB.
+    ("realplksr-nomoswebphoto-x4@1", "kernels", "float16", "f32-bchw-contiguous", (512, 512)): _profiles(
+        (
+            ("cudnn_hacc@cudnn90300",),
+            ("9be0228f98156a100d6636d99b373ed2785b999723f9adc4cca504329ab157f2",),
+        ),
+        _TORCH_211_ORIN,
+    ),
     # clip-b16-openai 224x224 (12-13): 15.879 -> 8.066 ms (1.97x), peak reserved 208 -> 234 MiB.
     ("clip-b16-openai@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (
