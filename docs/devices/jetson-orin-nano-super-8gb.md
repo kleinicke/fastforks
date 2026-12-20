@@ -11,7 +11,7 @@
 | software | JetPack 6 (L4T 36.4.7), torch 2.11, CUDA 12.6 kernels, cuDNN 9.3 |
 | torch (rows) | 2.11.0 |
 | measured | 2026-12-13 to 2026-12-20 |
-| rows | 1247 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
+| rows | 1253 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -659,6 +659,8 @@ Note: the card has no kernels mode.
 
 | model | time (ms): portable fp16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|
+| [`bioclip-2-text`](../models/retrieval.md#image_text) | 36.9 | 32.7 | 1.1x | 843 / 864 | 846 / 958 |
+| [`bioclip-text`](../models/retrieval.md#image_text) | 19.3 | 15.3 | 1.3x | 313 / 342 | 310 / 362 |
 | [`boq-dinov2`](../models/retrieval.md#boq) | 31.1 | 19.7 (golden fail) | – | 215 / 234 | – |
 | [`clip-b16-openai-text`](../models/retrieval.md#image_text) | 19.2 | 9.41 | 2.0x | 313 / 342 | 309 / 386 |
 | [`clip-b32-openai-text`](../models/retrieval.md#image_text) | 19.4 | 7.48 | 2.6x | 318 / 342 | 311 / 384 |
@@ -729,6 +731,14 @@ Note: the card has no kernels mode.
 | model | time (ms): portable fp16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|
 | [`patchmatchnet`](../models/multiview.md#patchmatchnet) | 2126 | 242 | 8.8x | 1017 / 1480 | 654 / 704 |
+
+### Multiview, synthetic, 8x512x640
+
+| model | time (ms): portable bf16 | kernels fp32 |
+|---|---|---|
+| [`pi3x`](../models/multiview.md#pi3x) | OOM | unsupported |
+
+Note: the card has no kernels mode.
 
 ## Flow
 
