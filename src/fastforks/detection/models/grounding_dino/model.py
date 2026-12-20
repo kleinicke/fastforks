@@ -465,7 +465,7 @@ class Kernels(Portable):
 
     On GeForce cards (fp32 accumulation at half the tensor-core rate) the float16 GEMMs accumulate in float16; the
     fusion's text-side GEMM, a sum over every image token, keeps float32 (`msda.fusion`). COCO val2017 every 10th
-    image, grounding-dino-tiny, RTX 5060 Ti: box mAP 51.07 -> 51.06, 43.1 -> 37.4 ms per image.
+    image, grounding-dino-tiny, RTX 5060 Ti: box mAP 51.07 -> 51.04, 43.1 -> 38.0 ms per image.
     """
 
     module = Runner.module
