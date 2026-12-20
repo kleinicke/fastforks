@@ -5,6 +5,7 @@ from pathlib import Path
 import torch
 import torch.nn.functional as F
 
+from fastforks._core.half import fp32_accumulate
 from fastforks._core.kernels import cubin_library, linear
 
 SIGNATURES = {
@@ -144,5 +145,6 @@ def fusion(  # noqa: PLR0913, PLR0917 - the four projections and two masks of th
     lib.launch("fusion_probs", ((rows + 7) // 8, 1, 1), (256, 1, 1), s, pt, lse, tmask, vmask, nv, ntp, heads, rows)
     image = q.new_empty((b, nv, heads, d))
     torch.matmul(s, split(text_values), out=image.transpose(1, 2))
-    text = torch.matmul(pt.transpose(-1, -2), split(image_values))[:, :, :nt]
+    with fp32_accumulate():  # a sum over every image token: float16 accumulation could overflow
+        text = torch.matmul(pt.transpose(-1, -2), split(image_values))[:, :, :nt]
     return image.view(b, nv, width), text.transpose(1, 2).reshape(b, nt, width)

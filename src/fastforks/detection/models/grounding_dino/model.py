@@ -17,6 +17,7 @@ each a box in image pixels.
 
 from __future__ import annotations
 
+import contextlib
 import math
 import sys
 from dataclasses import dataclass
@@ -26,6 +27,8 @@ import torch
 import torch.nn.functional as F
 
 from fastforks._core.errors import InputError
+from fastforks._core.half import fp16_accumulate
+from fastforks._core.kernels import half_rate_fp32_acc
 from fastforks._core.labels import label_set
 from fastforks._core.mlx_cast import to_float32
 from fastforks._core.patch import base_type, override
@@ -458,7 +461,12 @@ def _float_copy(mod: torch.nn.Module) -> torch.nn.Module:
 
 
 class Kernels(Portable):
-    """Fused multi-scale sampling and fusion softmax kernels, Swin gathers; FFN ReLUs in the GEMM epilogue."""
+    """Fused multi-scale sampling and fusion softmax kernels, Swin gathers; FFN ReLUs in the GEMM epilogue.
+
+    On GeForce cards (fp32 accumulation at half the tensor-core rate) the float16 GEMMs accumulate in float16; the
+    fusion's text-side GEMM, a sum over every image token, keeps float32 (`msda.fusion`). COCO val2017 every 10th
+    image, grounding-dino-tiny, RTX 5060 Ti: box mAP 51.07 -> 51.06, 43.1 -> 37.4 ms per image.
+    """
 
     module = Runner.module
 
@@ -477,6 +485,14 @@ class Kernels(Portable):
             ):
                 override(mod.fc1, _linear_relu)
                 mod.activation_fn = torch.nn.Identity()
+        self._acc = fp16_accumulate if half_rate_fp32_acc(ctx.device) else contextlib.nullcontext
+
+    def image(
+        self, x: torch.Tensor, feat: torch.Tensor, att: torch.Tensor, pos: torch.Tensor
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """`Portable.image` with float16-accumulate GEMMs where they run at twice the rate (also inside a recording)."""
+        with self._acc():
+            return super().image(x, feat, att, pos)
 
 
 RUNNERS = {
