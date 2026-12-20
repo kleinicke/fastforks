@@ -64,8 +64,10 @@ def test_portable_only_captures_admitted_crops(ref: str, dtype: str) -> None:
     with graph_request(allow_replay=False), count_replays() as denied:
         assert torch.equal(model(x).logits, expected[0])
         assert not denied[0]
+    cache = runner._graphs.cache
     model.release_graphs()
-    assert not runner._graphs.cache.graphs
+    assert not cache.graphs
+    assert runner._graphs is None  # the next admitted call calibrates afresh
 
 
 @pytest.mark.parametrize("ref", REFS)
