@@ -43,13 +43,13 @@ def test_gemm_tile_depends_on_device_and_epilogue() -> None:
         (128, 32, 32, 3, 3),  # under one wave
     ],
 )
-def test_consumer_tile_is_scoped_to_measured_gpu(m: int, n: int, k: int, expected: int, base: int) -> None:
+def test_consumer_tile_covers_half_rate_geforce(m: int, n: int, k: int, expected: int, base: int) -> None:
     def tile(capability=None, sms=36, *, full_rate=False, integrated=False):
         return gemm_tile(m, n, k, sms, capability=capability, integrated=integrated, full_rate=full_rate)
 
-    assert tile((12, 0)) == expected
-    assert tile() == tile((8, 9)) == base
-    assert tile((12, 0), sms=48) == tile(sms=48)
+    assert tile((12, 0)) == tile((8, 9)) == tile((8, 6)) == expected
+    assert tile() == tile((7, 5)) == base
+    assert tile((12, 0), sms=48) == tile((8, 9), sms=48)  # the wave count decides, not the SM count
     assert tile((12, 0), full_rate=True) == tile(full_rate=True)
     assert tile((12, 0), integrated=True) == tile(integrated=True)
 

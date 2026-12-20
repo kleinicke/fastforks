@@ -24,7 +24,7 @@ def row_stride(t: torch.Tensor, m: int, n: int, what: str, library: str) -> int:
 
 
 def _consumer_tile(rows: int, n: int, k: int, sms: int, default: int) -> int:
-    """Compare waves of 128x128 and 128x64 blocks for the measured 36-SM GeForce SM120.
+    """Compare waves of 128x128 and 128x64 blocks on half-rate GeForce GPUs (measured on the 36-SM SM120).
 
     A 64-wide block avoids a mostly empty last column for narrow projections. For larger
     projections it has to save enough of the last wave to offset its lower throughput.
@@ -65,6 +65,7 @@ def gemm_tile(  # noqa: PLR0913 - matrix dimensions and device traits
     if tiles_m * -(-n // 64) < sms:
         return 3
     default = 0 if tiles_m * -(-n // 128) >= 2 * sms else 2
-    if capability == (12, 0) and sms == 36 and not full_rate:  # noqa: PLR2004 - RTX 5060 Ti
+    # The choice follows wave counts, so it carries to every GeForce from Ampere on and to any SM count.
+    if capability is not None and capability >= (8, 6) and not full_rate:
         return _consumer_tile(tiles_m, n, k, sms, default)
     return default
