@@ -213,7 +213,7 @@ def _read(  # noqa: PLR0913, PLR0917 - upstream's signature
     query_key: torch.Tensor,
     selection: torch.Tensor,
     last_mask: torch.Tensor,
-    network: MatAnyone,  # noqa: ARG001 - the runner's `fuse` holds it
+    network: MatAnyone,
     uncert_output: Any,  # noqa: ANN401 - upstream's untyped output dict
     *,  # `InferenceCore.step` passes the four below by keyword
     last_msk_value: torch.Tensor,
@@ -233,13 +233,14 @@ def _read(  # noqa: PLR0913, PLR0917 - upstream's signature
     h, w = pix_feat.shape[-2:]
     bs = pix_feat.shape[0]
     readout = mem.__dict__.get("affinity_readout", affinity_readout)  # the runner's (an MLX graph on MLX)
+    fuse_steps = mem.__dict__.get("fuse") or functools.partial(fuse, network)  # the runner's (CUDA graphs on `Kernels`)
     out = {}
     for bucket_id, bucket in mem.work_mem.buckets.items():
         mk, ms = mem.work_mem.key[bucket_id], mem.work_mem.shrinkage[bucket_id]
         v = mem._get_visual_values_by_ids(bucket).flatten(1, 2)  # noqa: SLF001 - upstream's helpers  # bs x (objects C) x N
         visual_readout = readout(query_key, selection, mk, ms, v, mem.top_k)
         visual_readout = visual_readout.reshape(bs, len(bucket), v.shape[1] // len(bucket), h, w)
-        readout_memory = mem.fuse(
+        readout_memory = fuse_steps(
             last_pix_feat,
             pix_feat,
             last_pred_mask,
