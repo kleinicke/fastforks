@@ -9,11 +9,13 @@ import torch.nn.functional as F
 def rotate_projection_(projection: torch.Tensor, phase: torch.Tensor, spatial: int) -> None:
     """Rotate a disposable [batch, tokens, channels] projection in place, keeping pointer rows intact."""
     period, pairs = phase.shape
-    # Broadcast the same complex table over memory frames and heads. Only the active
-    # prefix needs an fp32 workspace and the result goes back to the projection storage.
-    rows = projection[:, :spatial].unflatten(-1, (-1, pairs, 2)).unflatten(1, (-1, period))
+    # Only the active prefix needs an fp32 workspace and the result goes back to the projection storage.
+    # The product runs in SAM's [batch, heads, tokens, pairs] x [tokens, pairs] layout: CPU builds round a
+    # differently broadcast complex product 1 ulp apart, so this keeps fp32 results bit-identical to SAM.
+    rows = projection[:, :spatial].unflatten(-1, (-1, pairs, 2))
     values = torch.view_as_complex(rows.float())
-    values.mul_(phase[:, None, :])
+    frames = spatial // period
+    values.transpose(1, 2).mul_(phase if frames == 1 else phase.repeat(frames, 1))
     if rows.dtype != torch.float32:
         rows.copy_(torch.view_as_real(values))
 
