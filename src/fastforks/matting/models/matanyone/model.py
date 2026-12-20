@@ -18,6 +18,7 @@ here it uses the buffers where the network is (`_encode_image`). The network is 
 from __future__ import annotations
 
 import contextlib
+import functools
 import itertools
 import math
 import weakref
@@ -37,7 +38,7 @@ from fastforks.kernels import fvm_conv, image_normalize, seg_up
 from fastforks.matting._runner import Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.bn_fold import fold_bn
-from fastforks.shared.cuda_graphs import SmallShapeGraphs
+from fastforks.shared.cuda_graphs import GraphCache, SmallShapeGraphs, graph_tile
 
 from .net.inference.image_feature_store import ImageFeatureStore
 from .net.inference.inference_core import InferenceCore
@@ -51,7 +52,7 @@ from .net.model.utils.resnet import BasicBlock, Bottleneck
 from .params import Params
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator, Sequence
+    from collections.abc import Callable, Hashable, Iterator, Sequence
 
     from fastforks.matting._runner import Context
 
@@ -184,13 +185,35 @@ def affinity_readout(  # noqa: PLR0913, PLR0917 - the memory's tensors
     return torch.cat(reads, 1).transpose(1, 2)
 
 
+def fuse(  # noqa: PLR0913, PLR0917 - the readout's tensors
+    network: MatAnyone,
+    last_pix_feat: torch.Tensor,
+    pix_feat: torch.Tensor,
+    last_pred_mask: torch.Tensor,
+    visual_readout: torch.Tensor,
+    last_msk_value: torch.Tensor,
+    sensory: torch.Tensor,
+    last_mask: torch.Tensor,
+    obj_memory: torch.Tensor,
+) -> torch.Tensor:
+    """`MemoryManager.read` after the affinity readout: uncertainty mix, pixel fusion and object transformer."""
+    uncert_output = network.pred_uncertainty(
+        last_pix_feat, pix_feat, last_pred_mask, visual_readout[:, 0] - last_msk_value[:, 0]
+    )
+    if uncert_output is not None:
+        uncert_prob = uncert_output["prob"].unsqueeze(1)
+        visual_readout = visual_readout * uncert_prob + last_msk_value * (1 - uncert_prob)
+    pixel_readout = network.pixel_fusion(pix_feat, visual_readout, sensory, last_mask)
+    return network.readout_query(pixel_readout, obj_memory)[0]
+
+
 def _read(  # noqa: PLR0913, PLR0917 - upstream's signature
     mem: MemoryManager,
     pix_feat: torch.Tensor,
     query_key: torch.Tensor,
     selection: torch.Tensor,
     last_mask: torch.Tensor,
-    network: MatAnyone,
+    network: MatAnyone,  # noqa: ARG001 - the runner's `fuse` holds it
     uncert_output: Any,  # noqa: ANN401 - upstream's untyped output dict
     *,  # `InferenceCore.step` passes the four below by keyword
     last_msk_value: torch.Tensor,
@@ -216,19 +239,16 @@ def _read(  # noqa: PLR0913, PLR0917 - upstream's signature
         v = mem._get_visual_values_by_ids(bucket).flatten(1, 2)  # noqa: SLF001 - upstream's helpers  # bs x (objects C) x N
         visual_readout = readout(query_key, selection, mk, ms, v, mem.top_k)
         visual_readout = visual_readout.reshape(bs, len(bucket), v.shape[1] // len(bucket), h, w)
-        uncert_output = network.pred_uncertainty(
-            last_pix_feat, pix_feat, last_pred_mask, visual_readout[:, 0] - last_msk_value[:, 0]
-        )
-        if uncert_output is not None:
-            uncert_prob = uncert_output["prob"].unsqueeze(1)
-            visual_readout = visual_readout * uncert_prob + last_msk_value * (1 - uncert_prob)
-        pixel_readout = network.pixel_fusion(
+        readout_memory = mem.fuse(
+            last_pix_feat,
             pix_feat,
+            last_pred_mask,
             visual_readout,
+            last_msk_value,
             mem._get_sensory_by_ids(bucket),  # noqa: SLF001
             mem._get_mask_by_ids(last_mask, bucket),  # noqa: SLF001
+            mem._get_object_mem_by_ids(bucket).unsqueeze(2),  # noqa: SLF001
         )
-        readout_memory, _ = network.readout_query(pixel_readout, mem._get_object_mem_by_ids(bucket).unsqueeze(2))  # noqa: SLF001
         for i, obj in enumerate(bucket):
             out[obj] = readout_memory[:, i]
     return out
@@ -239,6 +259,7 @@ class _Memory(MemoryManager):
 
     read = _read  # ty: ignore[invalid-method-override] - keyword-only where upstream is untyped
     affinity_readout: Callable[..., torch.Tensor]  # set per instance by the runner, read by `_read`
+    fuse: Callable[..., torch.Tensor]  # likewise (CUDA graphs on `Kernels`)
 
 
 _FrameFeatures = tuple[list[torch.Tensor], torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]
@@ -321,6 +342,9 @@ class Portable(Runner):
     ) -> torch.Tensor:
         return affinity_readout(query_key, selection, mk, ms, v, top_k)
 
+    def _fuse(self, *tensors: torch.Tensor) -> torch.Tensor:
+        return fuse(self.net, *tensors)
+
     def _alphas(self, frames: Callable[[int], torch.Tensor], n: int, mask: torch.Tensor) -> Iterator[torch.Tensor]:
         """`process_video`'s loop: the alpha `[H, W]` float32 of each frame, in order."""
         p = self.ctx.params
@@ -337,6 +361,7 @@ class Portable(Runner):
         core.memory.__class__ = _Memory  # the chunked readout (a bound method stored on it would be a reference cycle)
         memory = cast("_Memory", core.memory)
         memory.affinity_readout = self._affinity_readout  # the runner holds no reference to the memory
+        memory.fuse = self._fuse
         first = frames(0)[0]
         # First-frame predictions reset the feature-store index to zero throughout warm-up.
         with self._autocast():
@@ -669,6 +694,7 @@ class Kernels(Portable):
                 if isinstance(block, GroupResBlock):
                     override(block, _group_res_block)
             override(self.net.mask_decoder.decoder_feat_proc, _feature_transforms)
+        self._steps: dict[Hashable, GraphCache] | None = None  # a video's stage graphs (`track`)
         self._graphs = SmallShapeGraphs(
             self._matte,
             pixels=self._GRAPH_PIXELS,
@@ -677,6 +703,57 @@ class Kernels(Portable):
             one_shape=True,
             capture_warmup=False,
         )
+
+    def _staged(self, stage: Hashable, forward: Callable[..., Any], *inputs: torch.Tensor) -> Any:  # noqa: ANN401
+        """`forward(*inputs)` of a video's frame step, replayed from the stage's CUDA graph once it repeats.
+
+        Each stage sees one input shape per video (the memory readout, whose size grows with the bank, stays eager).
+        """
+        if self._steps is None:
+            return forward(*inputs)
+        cache = self._steps.get(stage)
+        if cache is None:
+            cache = self._steps[stage] = GraphCache(forward, capture_after=2)
+        with graph_tile(complete=True):  # every frame step counts as a call, so a video captures within its request
+            out = cache.run(tuple((t.dtype, t.shape, t.stride()) for t in inputs), *inputs)
+        return forward(*inputs) if out is None else out
+
+    def _frame_features(self, image: torch.Tensor, last_feats: Any) -> _FrameFeatures:  # noqa: ANN401 - upstream
+        return self._staged("features", functools.partial(super()._frame_features, last_feats=last_feats), image)
+
+    def _encode_mask(
+        self,
+        image: torch.Tensor,
+        ms_features: list[torch.Tensor],
+        sensory: torch.Tensor,
+        masks: torch.Tensor,
+        **kwargs: Any,  # noqa: ANN401 - upstream
+    ) -> tuple[torch.Tensor, ...]:
+        def forward(image: torch.Tensor, sensory: torch.Tensor, masks: torch.Tensor, *ms: torch.Tensor) -> Any:  # noqa: ANN401
+            return self.net.encode_mask(image, ms[0] if one else list(ms), sensory, masks, **kwargs)
+
+        one = isinstance(ms_features, torch.Tensor)  # the memory frames pass the stride-16 map alone
+        ms = (ms_features,) if one else ms_features
+        return self._staged(("mask", one, *sorted(kwargs.items())), forward, image, sensory, masks, *ms)
+
+    def _segment(
+        self,
+        ms_image_feat: list[torch.Tensor],
+        memory_readout: torch.Tensor,
+        sensory: torch.Tensor,
+        **kwargs: Any,  # noqa: ANN401 - upstream
+    ) -> tuple[torch.Tensor, ...]:
+        def forward(memory_readout: torch.Tensor, sensory: torch.Tensor, *ms: torch.Tensor) -> Any:  # noqa: ANN401
+            # a capture must not read `_feature_transforms`' maps of an eager call (its warm-up's are the same inputs)
+            self.net.mask_decoder.decoder_feat_proc.__dict__.pop("_ff_cache", None)
+            return self.net.segment(list(ms), memory_readout, sensory, **kwargs)
+
+        if self._steps is None:
+            return super()._segment(ms_image_feat, memory_readout, sensory, **kwargs)
+        return self._staged(("segment", *sorted(kwargs.items())), forward, memory_readout, sensory, *ms_image_feat)
+
+    def _fuse(self, *tensors: torch.Tensor) -> torch.Tensor:
+        return self._staged("fuse", lambda *t: fuse(self.net, *t), *tensors)
 
     def _matte(self, image: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
         try:
@@ -697,9 +774,15 @@ class Kernels(Portable):
         """Compute the video alpha through the stateful inference loop."""
         # A video can replace positional tables read by the one-image graph.
         self.release_graphs()
+        small = size[0] * size[1] <= self._GRAPH_PIXELS  # launch-bound; larger frames are GPU-bound (no pools)
+        if self.ctx.params.cuda_graphs and self.ctx.device.type == "cuda" and small:
+            self._steps = {}
         try:
             return super().track(frames, n_frames, size, mask)
         finally:
+            steps, self._steps = self._steps, None
+            for cache in (steps or {}).values():
+                cache.release()
             self.net.mask_decoder.decoder_feat_proc.__dict__.pop("_ff_cache", None)
 
     def release_graphs(self) -> None:
