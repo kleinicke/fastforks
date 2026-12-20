@@ -608,10 +608,12 @@ def test_measured_graph_uses_the_standard_cuda_backend_settings(monkeypatch: pyt
     assert linux_graph_defaults.allows(model, image)
 
 
-def test_lower_vram_board_with_matching_name_stays_eager(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_desktop_boards_from_eight_gb_replay(monkeypatch: pytest.MonkeyPatch) -> None:
     model, image = _profile_model(monkeypatch)
     assert linux_graph_defaults.allows(model, image)
-    monkeypatch.setattr(linux_graph_defaults, "_gpu_memory", lambda _dev: 8 << 30)
+    monkeypatch.setattr(linux_graph_defaults, "_gpu_memory", lambda _dev: 7_988_666_368)  # 8 GB card, 7.44 GiB visible
+    assert linux_graph_defaults.allows(model, image)
+    monkeypatch.setattr(linux_graph_defaults, "_gpu_memory", lambda _dev: 6 << 30)
     assert not linux_graph_defaults.allows(model, image)
 
 
@@ -1324,27 +1326,35 @@ def test_other_desktop_uses_compatible_workload_only(monkeypatch: pytest.MonkeyP
         (model.backend, "kernels", ("op@abc:sm_120",)),
         (model.backend, "dtype", "float32"),
         (torch.cuda, "get_allocator_backend", lambda: "cudaMallocAsync"),
-        (linux_graph_defaults, "_desktop_target", lambda _: None),
         (linux_graph_defaults, "_gpu_name", lambda _: "Orin"),
         (linux_graph_defaults, "_gpu_memory", lambda _: 4 << 30),
     ):
         with monkeypatch.context() as change:
             change.setattr(obj, attr, value)
-            assert not linux_graph_defaults.allows(model, image)
+            assert not linux_graph_defaults.allows(model, image), (attr, value)
+    with monkeypatch.context() as change:  # no listed target (sm_75, Arm servers): only builds without binaries
+        change.setattr(linux_graph_defaults, "_desktop_target", lambda _: None)
+        assert linux_graph_defaults.allows(model, image) == (mode == "portable")
+        change.setattr(torch.version, "hip", "6.4")  # ROCm: no measurement transfers
+        assert not linux_graph_defaults.allows(model, image)
     source = next(iter(linux_graph_defaults.APPROVED.values()))[0]
     monkeypatch.setitem(linux_graph_defaults.PROFILE_BUILDERS, (model.variant.ref, source), ("torch", "0.0"))
     assert not linux_graph_defaults.allows(model, image)
 
 
 def test_other_desktop_preserves_thread_exceptions(monkeypatch: pytest.MonkeyPatch) -> None:
+    from fastforks._core import _measured_graphs as measured  # noqa: PLC0415
+
     model, image = _other_desktop(monkeypatch)
     key, profiles = next(iter(linux_graph_defaults.APPROVED.items()))
-    monkeypatch.setitem(linux_graph_defaults.APPROVED, key, profiles[:1])
-    assert not linux_graph_defaults.allows(model, image)
-    monkeypatch.setattr(torch, "get_num_threads", lambda: 1)
-    assert not linux_graph_defaults.allows(model, image)
-    monkeypatch.setattr(torch, "get_num_threads", lambda: 8)
+    # An unfamiliar thread count (12) borrows any measured setting, even a single one ...
+    monkeypatch.setitem(linux_graph_defaults.APPROVED, key, profiles[-1:])
     assert linux_graph_defaults.allows(model, image)
+    # ... but a measured setting without a graph win (OMP unset, 8 threads) stays eager.
+    assert profiles[-1][:8] == measured._IMAGE_HOSTS[-1] != measured._IMAGE_HOSTS[0]
+    monkeypatch.delenv("OMP_NUM_THREADS", raising=False)
+    monkeypatch.setattr(torch, "get_num_threads", lambda: 8)
+    assert not linux_graph_defaults.allows(model, image)
 
 
 @pytest.mark.parametrize(("version", "threads"), [("2.15.0+cu132", 8), ("2.14.1+cu130", 12)])

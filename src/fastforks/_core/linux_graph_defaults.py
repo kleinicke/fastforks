@@ -45,11 +45,9 @@ GUIDE_ROUTES = {
     ("restoration", "mask"): "restoration-mask",
     ("depth", "prompt_depth"): "depth-prompt",
 }
-_MEASURED_VRAM_CLASS = 15 << 30  # visible capacity of the measured 16 GiB board is slightly lower than 16 GiB
-# Peak graph allocations under 1 GiB in these image sweeps. Leave room for the rest
-# of the process on 8 GiB cards and for the OS on Jetsons with 4 GiB shared memory.
-_COMPACT_TASKS = {"classification", "features", "pose"}
-_COMPACT_VRAM_CLASS = 7 << 30
+# Peak graph allocations stay under 1 GiB in the image sweeps (most under 250 MiB), and a failed capture stays eager.
+# Leave room for the rest of the process on 8 GiB cards (7.4-7.9 GiB visible) and for the OS on 4 GiB Jetsons.
+_DESKTOP_VRAM_CLASS = 7 << 30
 _JETSON_VRAM_CLASS = 3 << 30
 
 
@@ -520,7 +518,7 @@ def _inferred_profile(
     """Reuse a compatible measurement from the same platform for this workload.
 
     Match every kernel build, substituting only the native binary target. An unfamiliar CPU thread
-    configuration needs agreement across the three common desktop settings. Never fill in a known miss.
+    configuration uses the common desktop setting (else any measured one). Never fill in a known miss.
     """
     if runtime[2:6] != ("native", None, None, None) or not runtime[0].startswith("2."):
         return None
@@ -536,9 +534,10 @@ def _inferred_profile(
     settings = runtime[6:8]
     if settings in matches:
         return matches[settings]
-    if settings not in _DESKTOP_THREADS and all(h[6:] in matches for h in _IMAGE_HOSTS):
-        return matches[_IMAGE_HOSTS[0][6:]]
-    return None
+    if settings in _DESKTOP_THREADS or not matches:
+        return None
+    # Replay removes launch overhead on the CPU; the thread count decides little of the GPU-side win.
+    return matches.get(_IMAGE_HOSTS[0][6:]) or next(iter(matches.values()))
 
 
 _DESKTOP_THREADS = {h[6:] for h in (*_DESKTOP_HOSTS, _TORCH_214_NATIVE)}
@@ -550,8 +549,7 @@ def _shipped_profile(
     device = model._device  # noqa: SLF001 - active inference device
     name = runtime[1]
     jetson = name == "Orin" or _is_jetson(device)
-    minimum = _COMPACT_VRAM_CLASS if model.card.task in _COMPACT_TASKS else _MEASURED_VRAM_CLASS
-    if _gpu_memory(device) < (_JETSON_VRAM_CLASS if jetson else minimum):
+    if _gpu_memory(device) < (_JETSON_VRAM_CLASS if jetson else _DESKTOP_VRAM_CLASS):
         return None
     if runtime in profiles:
         return runtime
@@ -560,6 +558,8 @@ def _shipped_profile(
     # The measured GPU itself infers like any other GPU for another Torch build or thread count; a known
     # measured miss still stays eager there.
     target = "sm_{}{}".format(*torch.cuda.get_device_capability(device)) if jetson else _desktop_target(device)
+    if target is None and not torch.version.hip and not any(":" in tag for tag in runtime[8]):
+        target = "sm_120"  # no native binaries (portable, or no kernel build for this GPU): nothing to substitute
     return _inferred_profile(profiles, runtime, target, jetson=jetson) if target else None
 
 

@@ -336,19 +336,23 @@ def test_papers_and_official(data):
         parse(d)
 
 
-def test_kernel_targets_match_the_device_before_binary_compatibility(data, monkeypatch):
+def test_kernel_targets_cover_desktop_gpus_of_the_platform(data, monkeypatch):
     import torch  # noqa: PLC0415
 
-    data["modes"]["kernels"]["kernel_targets"] = {"s2m2_cutlass": ["linux:sm_120", "win32:sm_89"]}
+    data["modes"]["kernels"]["kernel_targets"] = {"s2m2_cutlass": ["linux:sm_120"]}
     card = parse(data)
     other = ("s2m2", "cudnn_hacc")
-    assert card.cuda_kernel_libs((12, 0), platform="linux") == card.kernel_libs
-    assert card.cuda_kernel_libs((12, 1), platform="linux") == other
+    for arch in ((12, 0), (12, 1), (10, 0), (9, 0), (8, 9), (8, 6), (8, 0)):  # one x86 build for all of them
+        assert card.cuda_kernel_libs(arch, platform="linux") == card.kernel_libs
+    assert card.cuda_kernel_libs((7, 5), platform="linux") == other
+    assert card.cuda_kernel_libs((8, 7), platform="linux") == other  # Jetson Orin: its own build
     assert card.cuda_kernel_libs((12, 0), platform="win32") == other
-    assert card.cuda_kernel_libs((8, 9), platform="win32") == card.kernel_libs
-    assert card.cuda_kernel_libs((8, 7), platform="linux") == other
+    data["modes"]["kernels"]["kernel_targets"] = {"s2m2_cutlass": ["linux:sm_87"]}
+    card = parse(data)
+    assert card.cuda_kernel_libs((8, 7), platform="linux") == card.kernel_libs
+    assert card.cuda_kernel_libs((8, 6), platform="linux") == other
     seen = []
-    monkeypatch.setattr(torch.cuda, "get_device_capability", lambda dev: seen.append(dev) or (8, 7))
+    monkeypatch.setattr(torch.cuda, "get_device_capability", lambda dev: seen.append(dev) or (8, 6))
     assert card.kernel_libs_on(torch.device("mps")) == card.mps_kernel_libs
     assert card.kernel_libs_on(torch.device("cuda:1")) == other
     assert seen == [torch.device("cuda:1")]
