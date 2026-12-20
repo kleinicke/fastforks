@@ -27,7 +27,7 @@ _ASYNC_SCRIPT = textwrap.dedent(
 
     import torch
     from fastforks.shared import pil_resize
-from fastforks.shared.cuda_graphs import GraphCache, _GRAPH_ADMISSION
+    from fastforks.shared.cuda_graphs import GraphCache, _GRAPH_ADMISSION
 
     _GRAPH_ADMISSION.set(True)
     assert torch.cuda.memory.get_allocator_backend() == "cudaMallocAsync"

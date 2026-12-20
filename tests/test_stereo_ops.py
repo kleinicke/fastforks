@@ -182,7 +182,7 @@ def test_spx_deconv_upsample(dev, c, h2, w2):
     deconv = torch.nn.ConvTranspose2d(c, 9, 4, 2, 1, bias=c != 8).to(dev)  # LAS2-S / M / L's refine_3 has no bias
     x = torch.randn(2, c, h2, w2, device=dev, generator=gen).half().contiguous(memory_format=CL)
     low = torch.randn(2, 1, h2 // 2, w2 // 2, device=dev, generator=gen) * 10
-    with torch.no_grad():
+    with torch.no_grad(), torch.backends.cudnn.flags(enabled=True, allow_tf32=False):  # a full-fp32 reference
         got = stereo_ops.spx_deconv_upsample(k, low, x, stereo_ops.spx_deconv_weights(deconv), 4.0)
         logits = deconv(x.float())
     unf = F.unfold(low, 3, 1, 1).reshape(2, 9, h2 // 2, w2 // 2)

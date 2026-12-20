@@ -27,15 +27,22 @@ from test_golden import API, GOLDEN, SMALLEST, TASK
 # (`_FastBackbone`, `_FusedHead`) holds its modules deeper than `held_modules` looks (the other DA3 entries count only
 # the camera decoder).
 EXPECTED: dict[str, tuple[int, int, dict[str, int]]] = {
-    "aanet-sceneflow@1": (  # deform overrides: fused deform_conv kernels (kernel round 10-29)
+    "aanet-sceneflow@1": (  # deform overrides: fused deform_conv kernels; block epilogues with the hitnet_conv card lib
         668,
         68,
         {
+            "AdaptiveAggregationModule.forward": 6,
+            "BasicBlock._c1": 12,
+            "BasicBlock._c2": 12,
+            "BasicBlock.forward": 12,
             "BatchNorm2d.forward": 117,
+            "Bottleneck.forward": 7,
             "Conv2d.forward": 171,
+            "DeformBottleneck.forward": 6,
             "DeformConv2d.forward": 15,
             "DeformSimpleBottleneck.forward": 9,
             "DisparityEstimation.forward": 1,
+            "FeaturePyramidNetwork.forward": 1,
             "ModulatedDeformConv.modulated_deform_conv": 15,
             "SimpleBottleneck.forward": 9,
             "StereoDRNetRefinement.forward": 2,
@@ -214,9 +221,10 @@ EXPECTED: dict[str, tuple[int, int, dict[str, int]]] = {
             "InstanceNorm2d.forward": 3,
         },
     ),
-    "lotus-normal-d-v1-1@1": (855, 48, {}),
-    "marigold-depth-v1-1@1": (852, 48, {}),
-    "marigold-normals-lcm-v0-1@1": (852, 48, {}),
+    # SD2 kernels networks drop their prompt and timestep projections once the constants are computed (5caeed3ad).
+    "lotus-normal-d-v1-1@1": (795, 48, {}),
+    "marigold-depth-v1-1@1": (795, 48, {}),
+    "marigold-normals-lcm-v0-1@1": (795, 48, {}),
     "metric3d-vit-large@1": (
         584,
         52,
@@ -367,7 +375,7 @@ EXPECTED: dict[str, tuple[int, int, dict[str, int]]] = {
             "ResidualBlock.forward": 14,
         },
     ),
-    "stablenormal-turbo@1": (1146, 69, {}),
+    "stablenormal-turbo@1": (1062, 69, {}),
     "unidepth-v2-vitl14@1": (614, 80, {"UniDepthV2.stacking_fn": 1}),
     "unik3d-vitl@1": (482, 50, {}),
     "waft-stereo-s@1": (

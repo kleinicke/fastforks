@@ -404,6 +404,9 @@ filterwarnings = [
   # Triton 3.9 warns inside kernel dispatch when this default is implicit. Keep the warning visible
   # without aborting that dispatch in tests.
   'default:TRITON_DEFAULT_FP_FUSION is unset:UserWarning:triton\.knobs',
+  # Triton's code generator builds `ast.AnnAssign` without `simple`; Python 3.13.16 warns, and an error aborts the
+  # Inductor compile (TapNext compile test). Third-party, harmless before Python 3.15.
+  "default:AnnAssign.__init__ missing 1 required positional argument:DeprecationWarning",
 ]
 markers = [
   "model: needs model weights (per-model parity tests)",
