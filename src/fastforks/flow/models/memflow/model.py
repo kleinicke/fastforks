@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import math
 from typing import TYPE_CHECKING, cast
@@ -9,6 +10,8 @@ from typing import TYPE_CHECKING, cast
 import torch
 
 from fastforks._core.checkpoint import check_fits
+from fastforks._core.half import fp16_accumulate
+from fastforks._core.kernels import half_rate_fp32_acc
 from fastforks._core.patch import override
 from fastforks.flow._runner import Forward, Runner
 from fastforks.kernels import dw_conv, raft_flow
@@ -292,7 +295,7 @@ class Kernels(Portable):
 
     The conv weights are stored in fp16 (the values autocast casts them to on each call); the 15 x 15 depthwise convs
     run as FFTs (`_fft_depthwise`; 1080p, RTX 5060 Ti: 856 -> 740 ms) and the 1 x 1 convs as GEMMs on the NCHW maps
-    (`_pointwise`; 744 -> 644 ms).
+    (`_pointwise`; 744 -> 644 ms). On GeForce (fp32 accumulation at half rate) the cuBLAS GEMMs accumulate in fp16.
     """
 
     _GRAPH_PIXELS = 384 * 640  # fixed: graph work limit (batch x padded image pixels)
@@ -302,6 +305,7 @@ class Kernels(Portable):
         super().__init__(ctx)
 
         self.lookup = functools.partial(_kernel_lookup, raft_flow.load(ctx.device))
+        self._acc = fp16_accumulate if half_rate_fp32_acc(ctx.device) else contextlib.nullcontext
         # fp16 conv weights: autocast would cast each one on every call (15 updates x ~90 convs); the norms and
         # the aggregator's gain (a product outside a conv) keep fp32 parameters, as under autocast.
         for m in self.net.modules():
@@ -332,8 +336,9 @@ class Kernels(Portable):
         )
 
     def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
-        """Use the kernels runner's own capture policy."""
-        return {"flow": self._graphs(image1, image2)}
+        """Use the kernels runner's own capture policy; fp16-accumulate cuBLAS GEMMs on GeForce."""
+        with self._acc():
+            return {"flow": self._graphs(image1, image2)}
 
     def release_graphs(self) -> None:
         """Free the CUDA graph and its memory pool."""

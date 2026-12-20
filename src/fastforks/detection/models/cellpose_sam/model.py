@@ -406,7 +406,8 @@ class Kernels(Portable):
     it the operands are built in one kernel from the packed qkv (`kernels.cellpose_ops.aug_prep`: the bias folded
     into a head dim of 128, the `augmented` form) and attended by cuDNN. The projection + bias + residual,
     fc1 + bias + erf GELU and fc2 + bias + residual are `dpt_fused` fp16-accumulate GEMMs with their epilogues fused
-    (DSB 2018 AP as with fp32 accumulation, -18 % time).
+    (DSB 2018 AP as with fp32 accumulation, -18 % time). On GeForce (fp32 accumulation at half rate) the qkv
+    projection is one too; elsewhere it stays cuBLAS with fp32 accumulation.
     Normalisation, tiling and the mask post-processing are portable's.
     """
 
@@ -433,7 +434,8 @@ class Kernels(Portable):
         b, h, w, c = x.shape
         a, m, k = blk.attn, blk.mlp, self.gemm
         t = x.reshape(b, h * w, c)
-        qkv = F.linear(F.layer_norm(t, (c,), blk.norm1.weight, blk.norm1.bias, 1e-6), a.qkv.weight, a.qkv.bias)
+        y = F.layer_norm(t, (c,), blk.norm1.weight, blk.norm1.bias, 1e-6)
+        qkv = F.linear(y, a.qkv.weight, a.qkv.bias) if k.full_rate else k.gemm(y, a.qkv.weight, a.qkv.bias)
         o = sam_attention.attend_rp(qkv, HEADS, rel, (h, w))
         if o is None:
             qa, ka, v = cellpose_ops.aug_prep(self.ops, qkv, HEADS, *tables)
