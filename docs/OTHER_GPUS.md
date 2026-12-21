@@ -144,7 +144,7 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `cutlass_conv` | aanet, ben2, bisenet, c_foundationstereo, cas_gwcnet, cfnet, codeformer, crestereo, dedode, defom_stereo, dlnr, fast_acvnet, gimm_vfi, great_igev, gwcnet, igev_plusplus, igev_stereo, isnet, las2, lightglue, lineart, loftr, loma, metric3d, mlsd, mmseg, mocha_stereo, monster, monster_plusplus, mvsanywhere, ppocrv5, psmnet, raft, raft_stereo, rt_monster_plusplus, sea_raft, selective_igev, u2net, uvdoc, vitmatte, waft, waft_stereo |
 | `cv_resample` | anyline, hed, lineart, lineart_anime, mlsd, pidinet, teed |
 | `dat_interaction` | dat |
-| `deform_conv` | aanet, birefnet |
+| `deform_conv` | aanet, birefnet, lightglue |
 | `depthsplat_corr` | depthsplat, resplat |
 | `detr_ops` | detr, dfine, rcnn, rtdetrv2 |
 | `dpt_fused` | any2full, anycalib, anysplat, boq, cellpose_sam, defom_stereo, depth_anything_3, depth_anything_v2, depth_pro, dinov2, dinov2_linear, dinov3, eomt, flowseek, gemx, gfpgan, insid3, lingbot_depth, loma (linux:sm_120), mapanything, megaloc, memfof, metric3d, moge, monster, monster_plusplus, mvsanywhere, nafnet, omni_dc, pointdit, prompt_depth_anything, recover, sam, sam2, sam3, sam3dbody, sam_hq, sapiens, tipsv2, track_on, triposr, unidepth_v2, unik3d, vggt_omega, video_depth_anything, vitmatte, vjepa2, waft, waft_stereo |

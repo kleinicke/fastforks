@@ -201,8 +201,9 @@ class Kernels(Portable):
     outside the graph to reduce the memory its pool retains. The full-size descriptor map is not formed
     (`fastforks.shared.aliked.lazy`: the score head per feature level, the descriptors from the pixels SDDH reads,
     read by `aliked_sddh` kernels). block1, its pool, the first level and the score head run in `aliked_stem`
-    kernels outside the graph. The graph's static outputs are handed to the keypoint selection and descriptors
-    without a copy, so one extraction runs at a time (`_extract_lock`) and none of its outputs is a view of them.
+    kernels outside the graph; the deformable convolutions of block3 and block4 in `deform_conv` kernels. The graph's
+    static outputs are handed to the keypoint selection and descriptors without a copy, so one extraction runs at a
+    time (`_extract_lock`) and none of its outputs is a view of them.
     """
 
     def __init__(self, ctx: Context) -> None:
@@ -230,6 +231,8 @@ class Kernels(Portable):
                 lazy.fuse_stem(aliked)
             if "aliked_sddh" in libs:
                 lazy.fuse_describe(aliked)
+            if "deform_conv" in libs:
+                lazy.fuse_deform(aliked)
             if ctx.params.cuda_graphs:
                 self.graphs = lazy.graph_maps(aliked)
                 self._extract_lock = threading.Lock()

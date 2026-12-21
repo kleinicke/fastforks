@@ -1,4 +1,5 @@
-"""`aliked_stem`: ALIKED-n16's stem and score head kernels against a float64 reference and the module path."""
+"""ALIKED-n16's kernels: `aliked_stem`'s stem and score head against a float64 reference and the module path;
+`lazy.fuse_deform`'s `deform_conv` blocks against the float32 model."""
 
 import copy
 
@@ -7,7 +8,7 @@ import torch
 import torch.nn.functional as F
 
 from fastforks._core.errors import KernelUnavailableError
-from fastforks.kernels import aliked_stem
+from fastforks.kernels import aliked_stem, deform_conv
 from fastforks.shared.aliked import ALIKED, lazy
 from fastforks.shared.aliked.net.aliked import InputPadder
 from fastforks.shared.cuda_graphs import count_replays, graph_request
@@ -35,6 +36,13 @@ def _net(seed: int, *, fp16: bool = False) -> ALIKED:
     net.describe = net.fp16 = fp16
     net = net.eval().cuda()
     return net.to(memory_format=torch.channels_last) if fp16 else net
+
+
+def _require_deform() -> None:
+    try:
+        deform_conv.load(torch.device("cuda"))
+    except KernelUnavailableError:
+        pytest.skip("deform_conv binary not built")
 
 
 def _err(got: torch.Tensor, want: torch.Tensor) -> float:
@@ -100,20 +108,26 @@ def test_stem_fine_vs_float64(b: int, h: int, w: int) -> None:
 
 @pytest.mark.gpu
 @pytest.mark.parametrize(("b", "h", "w"), [(1, 75, 101), (2, 128, 96)])
-def test_fused_detection_maps_fp16(b: int, h: int, w: int) -> None:
+@pytest.mark.parametrize("deform", [False, True])
+def test_fused_detection_maps_fp16(b: int, h: int, w: int, *, deform: bool) -> None:
     """LightGlue's float16 ALIKED: `fuse_stem`'s maps against the float32 path (TF32 off), and its graph replay.
 
     The fused path computes the first level in float32 and rounds it to float16; the coarse levels and their score
     terms run under float16 autocast in both float16 paths, so the fused score map is at least as close to the float32
-    one as the unfused float16 path's (which also runs block1 and the first level in float16).
+    one as the unfused float16 path's (which also runs block1 and the first level in float16). `deform`: with
+    `fuse_deform` too (LightGlue's kernels mode).
     """
     _require()
+    if deform:
+        _require_deform()
     net16 = _net(11, fp16=True)
     lazy.install(net16)
     net32 = copy.deepcopy(net16)
     net32.fp16 = False
     fused = copy.deepcopy(net16)
     lazy.fuse_stem(fused)
+    if deform:
+        lazy.fuse_deform(fused)
     image = torch.rand(b, 3, h, w, device="cuda", generator=torch.Generator(device="cuda").manual_seed(3))
     tf32 = torch.backends.cudnn.allow_tf32
     torch.backends.cudnn.allow_tf32 = False
@@ -173,3 +187,52 @@ def test_fuse_stem_rejects_other_precisions(fp16: bool, describe: bool) -> None:
     net.fp16, net.describe = fp16, describe
     with pytest.raises(NotImplementedError):
         lazy.fuse_stem(net)
+
+
+def _blocks(net: ALIKED, pooled: torch.Tensor) -> list[torch.Tensor]:
+    with torch.no_grad(), torch.autocast("cuda", dtype=torch.float16, enabled=net.fp16):
+        return list(lazy._coarse_blocks(net, pooled))
+
+
+def _rel(got: torch.Tensor, want: torch.Tensor) -> float:
+    return ((got.double() - want.double()).norm() / want.double().norm()).item()
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize(("b", "h", "w"), [(1, 75, 101), (2, 128, 96), (1, 16, 208)])
+def test_fuse_deform_vs_float32(b: int, h: int, w: int) -> None:
+    """`fuse_deform`'s block3 and block4 against the float32 model (TF32 off): as close as autocast's path.
+
+    Both float16 paths run the offsets, the 1 x 1 downsampling and block2 as the same cuDNN convolutions. The kernel
+    samples and sums in float32 with the BatchNorm in its epilogue; the plain-PyTorch op rounds the samples, the sums
+    and the BatchNorm to float16.
+    """
+    _require_deform()
+    net16 = _net(13, fp16=True)
+    net32 = copy.deepcopy(net16)
+    net32.fp16 = False
+    fused = copy.deepcopy(net16)
+    lazy.fuse_deform(fused)
+    pooled = torch.randn(b, 16, h, w, device="cuda", generator=torch.Generator(device="cuda").manual_seed(b + h))
+    tf32 = torch.backends.cudnn.allow_tf32
+    torch.backends.cudnn.allow_tf32 = False
+    try:
+        want, unfused, got = [_blocks(net, pooled) for net in (net32, net16, fused)]
+    finally:
+        torch.backends.cudnn.allow_tf32 = tf32
+    assert torch.equal(got[0], unfused[0])  # block2 is not deformable
+    for x, ref, base in zip(got[1:], want[1:], unfused[1:], strict=True):
+        assert x.dtype == torch.float16
+        assert x.is_contiguous(memory_format=torch.channels_last)
+        assert x.shape == ref.shape
+        assert _rel(x, ref) <= 1.1 * _rel(base, ref)
+
+
+@pytest.mark.parametrize(("fp16", "mask"), [(False, False), (True, True)])
+def test_fuse_deform_rejects_other_models(*, fp16: bool, mask: bool) -> None:
+    """Covered: the float16 ALIKED with maskless deformable convolutions (LightGlue's)."""
+    net = ALIKED(modulated_deform_conv, model_name="aliked-n16")
+    net.fp16 = fp16
+    net.block4.conv2.mask = mask
+    with pytest.raises(NotImplementedError, match="deform_conv covers"):
+        lazy.fuse_deform(net)

@@ -15,7 +15,8 @@ image. `install(aliked)` keeps the four levels as they are and:
 `detection_maps` returns `(*levels, score_map, nms_scores)`; `forward` reads it. `graph_maps(aliked)` replays the
 feature levels from a CUDA graph per input size. Scoring and NMS use ordinary allocator buffers. `fuse_stem(aliked)`
 runs block1, its pool, the first level and the score head in `aliked_stem` kernels; `fuse_describe(aliked)` reads the
-patches and samples in `aliked_sddh` kernels.
+patches and samples in `aliked_sddh` kernels; `fuse_deform(aliked)` runs the deformable convolutions of block3 and
+block4 in `deform_conv` kernels.
 """
 
 from __future__ import annotations
@@ -30,6 +31,8 @@ from fastforks._core.patch import override
 from fastforks._core.sampling import grid_sample
 from fastforks._core.upload import device_tensor
 from fastforks.kernels import aliked_sddh, aliked_stem
+from fastforks.kernels import deform_conv as deform_kernels
+from fastforks.shared.bn_fold import bn_scale_shift
 from fastforks.shared.cuda_graphs import GraphCache
 
 from .net.aliked import InputPadder, simple_nms
@@ -37,10 +40,11 @@ from .net.aliked import InputPadder, simple_nms
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from .net.aliked import ALIKED, DKD, SDDH
+    from .net.aliked import ALIKED, DKD, SDDH, DeformableConv2d, ResBlock
 
 _EPS = 1e-12  # fixed: F.normalize's default eps (upstream's call)
 _DIV_BY = 32  # fixed: extract_dense_map's padding
+_K3, _ONE = (3, 3), (1, 1)  # fuse_deform: ResBlock's deformable convolutions (stride, padding, dilation 1)
 
 
 def install(aliked: ALIKED) -> None:
@@ -78,6 +82,57 @@ def fuse_describe(aliked: ALIKED) -> None:
         msg = "aliked_sddh covers SDDH's 3 x 3 patches"
         raise NotImplementedError(msg)
     vars(aliked)["fused_describe"] = True
+
+
+def fuse_deform(aliked: ALIKED) -> None:
+    """Run the deformable convolutions of block3 and block4 as `deform_conv` kernels (the float16 ALIKED: LightGlue).
+
+    After `install`, before `graph_maps`. Each block's two 3 x 3 deformable convolutions with their BatchNorm become
+    one kernel each (sampling and sums in float32, the BatchNorm as its epilogue) instead of the plain-PyTorch op's
+    gathers and products; the offsets stay cuDNN convolutions. The levels come out channels last, as `aliked_sddh`
+    reads them. The same maps up to float16 rounding: as close to the float32 model as autocast's path.
+    """
+    blocks = (aliked.block3, aliked.block4)
+    convs = [(block.conv1, block.bn1) for block in blocks] + [(block.conv2, block.bn2) for block in blocks]
+    reasons = [] if aliked.fp16 else ["covers the float16 ALIKED"]
+    reasons += [r for conv, _ in convs if (r := _deform_reason(conv))]
+    if reasons:
+        msg = f"deform_conv {reasons[0]}"
+        raise NotImplementedError(msg)
+    for conv, bn in convs:
+        rc = conv.regular_conv
+        s, t = bn_scale_shift(bn.weight, bn.bias, bn.running_mean, bn.running_var, bn.eps)
+        if rc.bias is not None:
+            t = t + rc.bias.float() * s
+        vars(conv)["deform_params"] = (deform_kernels.pack_weight(rc.weight), s, t.contiguous(), rc.out_channels)
+    for block in blocks:
+        override(block, _deform_block)
+
+
+def _deform_reason(conv: torch.nn.Module) -> str | None:
+    """Why `conv` is not a convolution `fuse_deform` covers (None: it is)."""
+    rc = getattr(conv, "regular_conv", None)
+    if not isinstance(rc, torch.nn.Conv2d) or conv.mask or (rc.kernel_size, rc.stride, rc.padding) != (_K3, _ONE, _ONE):
+        return "covers maskless 3 x 3 deformable convolutions with stride 1 and padding 1"
+    return deform_kernels.fit_reason(rc.in_channels, 1)
+
+
+def _deform(conv: DeformableConv2d, x: torch.Tensor) -> torch.Tensor:
+    """`bn(conv(x))` of a `fuse_deform` convolution: channels-last float16."""
+    limit = max(x.shape[2:]) / 4.0
+    offsets = conv.offset_conv(x).clamp_(-limit, limit)
+    weight, s, t, out_channels = vars(conv)["deform_params"]
+    return deform_kernels.deform_conv(x, offsets, weight, out_channels, _K3, _ONE, _ONE, _ONE, 1, None, s, t)
+
+
+def _deform_block(self: ResBlock, x: torch.Tensor) -> torch.Tensor:
+    """`ResBlock.forward` with `fuse_deform`'s kernels (under autocast)."""
+    gate = cast("Callable[[torch.Tensor], torch.Tensor]", self.gate)
+    conv1, conv2 = cast("tuple[DeformableConv2d, DeformableConv2d]", (self.conv1, self.conv2))
+    x = x.contiguous(memory_format=torch.channels_last)
+    out = _deform(conv2, gate(_deform(conv1, x)))
+    out += x if self.downsample is None else self.downsample(x)
+    return gate(out)
 
 
 def _fused_detection_maps(self: ALIKED, image: torch.Tensor) -> tuple[torch.Tensor, ...]:
