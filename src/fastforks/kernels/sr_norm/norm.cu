@@ -70,11 +70,13 @@ __device__ __forceinline__ float torch_inverse_std(float3 m, float eps) {
     return rsqrtf(__fdiv_rn(m.y, static_cast<float>(channels)) + eps);
 }
 
-template <int channels>
+// `out_channels` > `channels`: rows `out_channels` wide, the extra channels written as zeros (a padded GEMM / conv input).
+template <int channels, int out_channels>
 __device__ __forceinline__ void
 torch_norm_two_warps(const uint2* __restrict__ x, const uint2* __restrict__ alpha, const uint2* __restrict__ beta,
                      uint2* __restrict__ y, long long rows, float eps, float3* parts) {
-    constexpr int vectors = channels / 4;
+    constexpr int vectors = channels / 4, out_vectors = out_channels / 4;
+    static_assert(out_vectors >= vectors && out_vectors <= 64, "two warps per row");
     const int warp = threadIdx.x / 32;
     const int lane = threadIdx.x % 32;
     const int index = (warp % 2) * 32 + lane;
@@ -86,25 +88,35 @@ torch_norm_two_warps(const uint2* __restrict__ x, const uint2* __restrict__ alph
     if (lane == 0)
         parts[warp] = torch_merge(part, {});
     __syncthreads();
-    if (!valid)
+    if (!valid) {
+        if (out_vectors > vectors && row < rows && index >= vectors && index < out_vectors)
+            y[row * out_vectors + index] = uint2{};
         return;
+    }
     const float3 total = torch_merge(parts[warp & ~1], parts[warp | 1]);
     const float inv = torch_inverse_std<channels>(total, eps);
-    torch_output(y + row * vectors, values, alpha, beta, index, total.x, inv);
+    torch_output(y + row * out_vectors, values, alpha, beta, index, total.x, inv);
 }
 
 extern "C" __global__ __launch_bounds__(256) void
 sr_norm_torch_240(const uint2* __restrict__ x, const uint2* __restrict__ alpha, const uint2* __restrict__ beta,
                   uint2* __restrict__ y, long long rows, float eps) {
     __shared__ float3 parts[8];
-    torch_norm_two_warps<240>(x, alpha, beta, y, rows, eps, parts);
+    torch_norm_two_warps<240, 240>(x, alpha, beta, y, rows, eps, parts);
 }
 
 extern "C" __global__ __launch_bounds__(256) void
 sr_norm_torch_180(const uint2* __restrict__ x, const uint2* __restrict__ alpha, const uint2* __restrict__ beta,
                   uint2* __restrict__ y, long long rows, float eps) {
     __shared__ float3 parts[8];
-    torch_norm_two_warps<180>(x, alpha, beta, y, rows, eps, parts);
+    torch_norm_two_warps<180, 180>(x, alpha, beta, y, rows, eps, parts);
+}
+
+extern "C" __global__ __launch_bounds__(256) void
+sr_norm_torch_180_192(const uint2* __restrict__ x, const uint2* __restrict__ alpha, const uint2* __restrict__ beta,
+                      uint2* __restrict__ y, long long rows, float eps) {
+    __shared__ float3 parts[8];
+    torch_norm_two_warps<180, 192>(x, alpha, beta, y, rows, eps, parts);
 }
 
 template <int VPT, int VW, typename Vec>

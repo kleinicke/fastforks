@@ -8,7 +8,9 @@ from fastforks._core.kernels import cubin_library
 
 TORCH_ORDER_CHANNELS = (180, 240)
 SIGNATURES = {f"sr_norm{width}_v{vectors}": "pppplifi" for width in (4, 8) for vectors in (1, 2, 4, 8)}
+PADDED = {180: 192}  # torch-order widths with a zero-padded output kernel
 SIGNATURES.update({f"sr_norm_torch_{width}": "pppplf" for width in TORCH_ORDER_CHANNELS})
+SIGNATURES.update({f"sr_norm_torch_{width}_{out}": "pppplf" for width, out in PADDED.items()})
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 
 
@@ -58,13 +60,17 @@ def layer_norm(x: torch.Tensor, weight: torch.Tensor, bias: torch.Tensor, eps: f
     return out
 
 
-def layer_norm_ordered(x: torch.Tensor, weight: torch.Tensor, bias: torch.Tensor, eps: float) -> torch.Tensor:
-    """Apply PyTorch's aligned FP16 LayerNorm reduction to prechecked rows."""
+def layer_norm_ordered(
+    x: torch.Tensor, weight: torch.Tensor, bias: torch.Tensor, eps: float, *, padded: bool = False
+) -> torch.Tensor:
+    """Apply PyTorch's aligned FP16 LayerNorm reduction to prechecked rows.
+
+    `padded`: rows `PADDED[width]` wide, the extra channels zero (a channel-aligned conv / GEMM input).
+    """
     width = x.shape[-1]
     rows = x.numel() // width
-    out = torch.empty_like(x)
+    out = x.new_empty((*x.shape[:-1], PADDED[width])) if padded else torch.empty_like(x)
     if rows:
-        load(x.device).launch(
-            f"sr_norm_torch_{width}", ((rows + 3) // 4, 1, 1), (256, 1, 1), x, weight, bias, out, rows, eps
-        )
+        name = f"sr_norm_torch_{width}_{PADDED[width]}" if padded else f"sr_norm_torch_{width}"
+        load(x.device).launch(name, ((rows + 3) // 4, 1, 1), (256, 1, 1), x, weight, bias, out, rows, eps)
     return out

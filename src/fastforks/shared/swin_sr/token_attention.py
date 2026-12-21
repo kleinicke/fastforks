@@ -97,7 +97,8 @@ def residual_attention(
     qkv, proj = cast("nn.Linear", attn.qkv), cast("nn.Linear", attn.proj)
     (h, w), b, c = size, x.shape[0], proj.in_features
     window, shift = getattr(block, "window_size"), getattr(block, "shift_size")  # noqa: B009 - ints, not submodules
-    packed = F.linear(normalized, qkv.weight, qkv.bias).view(b, h, w, 3, c).permute(3, 0, 1, 2, 4)
+    # 2-D tokens: a strided `normalized` (HAT's padded norm, a view) keeps the bias in the GEMM (3-D: a separate add)
+    packed = F.linear(normalized.flatten(0, -2), qkv.weight, qkv.bias).view(b, h, w, 3, c).permute(3, 0, 1, 2, 4)
     out = normalized.new_empty((b, h, w, c))
     dat_interaction.window_attention(packed, table, out, (window, window), (shift, shift), getattr(attn, "scale"))  # noqa: B009
     # `packed` held through the projection: its output carved from the freed QKV block left HAT 512 x 512 at

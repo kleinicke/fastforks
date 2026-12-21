@@ -290,8 +290,8 @@ CPU, float32: max |diff| <= 3e-05 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `loftr-outdoor` | 0.00215 / 0.01472 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dual_softmax@6a9335bac0ab:sm_120`, `fvm_conv@6d85b96c7969:sm_120`, `igev@9e0975f1e04d:sm_120`, `sr_norm@3049893632b0:sm_120` |
-| `loftr-indoor` | 0.00166 / 0.00956 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dual_softmax@6a9335bac0ab:sm_120`, `fvm_conv@6d85b96c7969:sm_120`, `igev@9e0975f1e04d:sm_120`, `sr_norm@3049893632b0:sm_120` |
+| `loftr-outdoor` | 0.00215 / 0.01472 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dual_softmax@6a9335bac0ab:sm_120`, `fvm_conv@6d85b96c7969:sm_120`, `igev@9e0975f1e04d:sm_120`, `sr_norm@500dafae1ddb:sm_120` |
+| `loftr-indoor` | 0.00166 / 0.00956 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dual_softmax@6a9335bac0ab:sm_120`, `fvm_conv@6d85b96c7969:sm_120`, `igev@9e0975f1e04d:sm_120`, `sr_norm@500dafae1ddb:sm_120` |
 
 ### Limitations
 

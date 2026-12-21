@@ -18,7 +18,7 @@ from __future__ import annotations
 import math
 import re
 import warnings
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import torch
 import torch.nn.functional as F
@@ -30,12 +30,12 @@ from fastforks._core.kernels import linear
 from fastforks._core.mps import release
 from fastforks._core.patch import is_base, override
 from fastforks._core.tracing import in_onnx_export
-from fastforks.kernels import cudnn_hacc, shift_windows
+from fastforks.kernels import cudnn_hacc, shift_windows, sr_norm
 from fastforks.kernels.shift_windows import rearrange, reverse_residual
 from fastforks.restoration._runner import Crop, Forward, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import TunableUpscaler
-from fastforks.shared.sr_layer_norm import fast_layer_norm
+from fastforks.shared.sr_layer_norm import fast_layer_norm, padded_layer_norm
 from fastforks.shared.swin_sr import (
     attention,
     checkpoint_upsampler,
@@ -299,15 +299,17 @@ def _pad_conv(conv: torch.nn.Conv2d, *, cin: int, cout: int) -> None:
 
 
 def _pad_cab(m: CAB) -> None:
-    """Pad the CAB's convolutions to multiples of `_CHANNEL_ALIGN` channels, except its input (the block's norm).
+    """Pad the CAB's convolutions to multiples of `_CHANNEL_ALIGN` channels, its input to `sr_norm.PADDED` widths.
 
     The padded channels stay exactly zero (zero weights and biases, GELU(0) = 0, a zero map times any attention),
-    so `_cab` slices them off as a view. 512x512 on an RTX 5060 Ti: 180->60 + 60->180 convolutions 4.6 -> 3.5 ms.
+    so `_cab` slices them off as a view. 512x512 on an RTX 5060 Ti: 180->60 + 60->180 convolutions 4.6 -> 3.5 ms;
+    the first one on the token path's 192-wide norm (`padded_layer_norm`) instead of cuDNN padding 180 -> 184 on
+    every call: 2.09 -> 0.82 ms (results/2026-12-21_hat_cab_input.md).
     """
     up, down, squeeze, expand = (c for c in m.modules() if isinstance(c, torch.nn.Conv2d))  # in forward order
     c, mid, s = up.in_channels, up.out_channels, squeeze.out_channels
     pc, pmid = -(-c // _CHANNEL_ALIGN) * _CHANNEL_ALIGN, -(-mid // _CHANNEL_ALIGN) * _CHANNEL_ALIGN
-    _pad_conv(up, cin=c, cout=pmid)
+    _pad_conv(up, cin=sr_norm.PADDED.get(c, c), cout=pmid)
     _pad_conv(down, cin=pmid, cout=pc)
     _pad_conv(squeeze, cin=pc, cout=s)
     _pad_conv(expand, cin=s, cout=pc)
@@ -315,15 +317,24 @@ def _pad_cab(m: CAB) -> None:
     override(m, _cab)
 
 
+def _cab_up(m: CAB, x: torch.Tensor) -> torch.Tensor:
+    """The CAB's first convolution of the padded (`padded_layer_norm`) or the plain `channels`-wide norm."""
+    up = cast("torch.nn.Conv2d", m.cab[0])
+    if x.shape[1] == up.in_channels:
+        return up(x)
+    w = up.weight[:, : x.shape[1]].contiguous(memory_format=torch.channels_last)  # 70 KB: the large-image paths
+    return cudnn_hacc.conv_half_acc(x.half(), w, up.bias, up.padding, up.stride, up.dilation, fuse_bias=True)  # ty: ignore[invalid-argument-type]
+
+
 def _cab(m: CAB, x: torch.Tensor) -> torch.Tensor:
     """`CAB.forward` on the padded convolutions of `_pad_cab`: the real channels as a view."""
-    return m.cab(x)[:, : m.channels]
+    return m.cab[1:](_cab_up(m, x))[:, : m.channels]
 
 
 def _cab_parts(m: CAB, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     """Return the convolution and its channel gate separately for the window residual kernel."""
-    up, activation, down, squeeze = m.cab
-    expanded = down(torch.ops.aten.gelu_(up(x), approximate=activation.approximate))
+    _, activation, down, squeeze = m.cab
+    expanded = down(torch.ops.aten.gelu_(_cab_up(m, x), approximate=activation.approximate))
     return expanded, squeeze.get_submodule("attention")(expanded)
 
 
@@ -412,12 +423,15 @@ def _shifted_block(
     if x.numel() * x.element_size() >= WINDOW_STREAM_BYTES and can_stream(x, x_size, m.window_size):
         return _hat_window_epilogue(m, x, x_size)
     h, w = x_size
-    normalized = m.norm1(x)
     if token_attention.attached(m):  # the convolution after the attention: its temporaries outside the QKV peak
-        x = token_attention.residual_attention(m, normalized, x, x_size)
+        c = x.shape[-1]
+        wide = c in sr_norm.PADDED and isinstance(m.norm1, torch.nn.LayerNorm)
+        normalized = padded_layer_norm(m.norm1, x) if wide else m.norm1(x)  # the CAB's channel-aligned input
+        x = token_attention.residual_attention(m, normalized[..., :c], x, x_size)
         conv = m.conv_block(normalized.unflatten(1, (h, w)).permute(0, 3, 1, 2)).flatten(2).transpose(1, 2)
         del normalized
         return residual_mlp_(m, x.add_(conv, alpha=m.conv_scale))
+    normalized = m.norm1(x)
     att = m.attn(
         rearrange(normalized, x_size, m.window_size, m.shift_size), rpi=rpi_sa, mask=attn_mask if m.shift_size else None
     )

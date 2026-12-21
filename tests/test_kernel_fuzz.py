@@ -1384,6 +1384,11 @@ def test_restoration_layer_norm_fp16_rounding(dev, channels):
     expected = F.layer_norm(x, (channels,), w, b, eps)
     actual = sr_norm.layer_norm_ordered(x, w, b, eps)
     assert torch.equal(actual.view(torch.int16), expected.view(torch.int16))
+    if channels in sr_norm.PADDED:  # the same rows, zero channels after them
+        wide = sr_norm.PADDED[channels]
+        padded = sr_norm.layer_norm_ordered(x, w, b, eps, padded=True)
+        assert padded.shape == (rows, wide)
+        assert torch.equal(padded.view(torch.int16), F.pad(expected, (0, wide - channels)).view(torch.int16))
 
 
 # --- NF4 dequantization (nf4) ---------------------------------------------------------------------------------------
