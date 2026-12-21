@@ -751,7 +751,8 @@ class Kernels(Portable):
         **kwargs: Any,  # noqa: ANN401 - upstream
     ) -> tuple[torch.Tensor, ...]:
         def forward(image: torch.Tensor, sensory: torch.Tensor, masks: torch.Tensor, *ms: torch.Tensor) -> Any:  # noqa: ANN401
-            return self.net.encode_mask(image, ms[0] if one else list(ms), sensory, masks, **kwargs)
+            features: Any = ms[0] if one else list(ms)  # upstream annotates a list; it also takes the one map
+            return self.net.encode_mask(image, features, sensory, masks, **kwargs)
 
         one = isinstance(ms_features, torch.Tensor)  # the memory frames pass the stride-16 map alone
         ms = (ms_features,) if one else ms_features

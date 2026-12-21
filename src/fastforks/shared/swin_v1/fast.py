@@ -220,7 +220,7 @@ def _block_forward(self: Any, x: torch.Tensor, mask_matrix: object = None) -> to
     return gemm.gemm(h, mlp.fc2.weight, mlp.fc2.bias, res=x, out=x)  # x: this block's own sum
 
 
-def _norm_forward(self: torch.nn.LayerNorm, x: torch.Tensor) -> torch.Tensor:
+def _norm_forward(self: Any, x: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - a LayerNorm
     """`window_norm.layer_norm` of fp16 CUDA tokens (contiguous, as `F.layer_norm` makes them); else the module's."""
     wn, c = self._fast_norm, x.shape[-1]
     if x.dtype == torch.float16 and x.is_cuda and x.numel() and wn.supported(c) and self.normalized_shape == (c,):

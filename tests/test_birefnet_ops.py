@@ -16,7 +16,7 @@ def _convs(m: int, c: int) -> tuple[torch.nn.Conv2d, torch.nn.Conv2d, torch.Tens
 
 @pytest.mark.gpu
 @pytest.mark.parametrize("channels_last", [False, True])
-def test_detail_head_is_the_three_convs(channels_last: bool) -> None:
+def test_detail_head_is_the_three_convs(*, channels_last: bool) -> None:
     """Every pixel, the borders included, equals float64 `proj(conv2(conv1(x)))` to float32 rounding."""
     try:
         birefnet_ops.load(torch.device("cuda"))

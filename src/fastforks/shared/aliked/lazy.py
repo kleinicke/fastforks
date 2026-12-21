@@ -71,7 +71,7 @@ def fuse_stem(aliked: ALIKED) -> None:
         msg = "aliked_stem covers the float32 ALIKED without descriptors and the float16 one with them"
         raise NotImplementedError(msg)
     vars(aliked)["stem_params"] = aliked_stem.pack(aliked)
-    projections = cast("list[torch.nn.Conv2d]", [aliked.conv1, aliked.conv2, aliked.conv3, aliked.conv4])
+    projections = [aliked.conv1, aliked.conv2, aliked.conv3, aliked.conv4]
     weight = cast("torch.nn.Conv2d", aliked.score_head[0]).weight.detach()
     coarse = weight.split([p.out_channels for p in projections], dim=1)[1:]
     # the coarse levels' score-head slices as `_term` reads them: [C, 8] float16 for LightGlue's GEMMs
@@ -182,8 +182,8 @@ def _fused_detection_maps(self: ALIKED, image: torch.Tensor) -> tuple[torch.Tens
         levels = _coarse_levels(self, pooled)
     del pooled
     with torch.autocast(image.device.type, enabled=False):
-        terms = tuple(_term(x, weight) for x, weight in zip(levels, vars(self)["term_weights"], strict=True))
-        score_map = aliked_stem.score(first, terms, head, offset, (h, w))
+        t2, t3, t4 = (_term(x, weight) for x, weight in zip(levels, vars(self)["term_weights"], strict=True))
+        score_map = aliked_stem.score(first, (t2, t3, t4), head, offset, (h, w))
     radius = self.dkd.radius
     nms = aliked_stem.nms(score_map) if radius == aliked_stem.NMS_RADIUS else simple_nms(score_map, radius)
     return *out, *levels, score_map, nms

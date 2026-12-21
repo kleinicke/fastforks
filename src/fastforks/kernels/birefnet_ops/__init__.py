@@ -11,6 +11,7 @@ become one read of the 3-channel image.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import cast
 
 import torch
 
@@ -48,14 +49,16 @@ def fold_detail(
     if tuple(proj_w.shape) != (1, conv2.out_channels, 1, 1):
         msg = f"birefnet_ops: the projection must be [1, {conv2.out_channels}, 1, 1], got {tuple(proj_w.shape)}"
         raise ValueError(msg)
-    f = {"device": "cpu", "dtype": torch.float64}
-    w1, b1 = conv1.weight.detach().to(**f), conv1.bias.detach().to(**f)
-    w2, b2 = conv2.weight.detach().to(**f), conv2.bias.detach().to(**f)
-    wp = proj_w.detach().to(**f)[0, :, 0, 0]
+
+    def f64(t: torch.Tensor | None) -> torch.Tensor:
+        return cast("torch.Tensor", t).detach().to(device="cpu", dtype=torch.float64)  # biases: checked above
+
+    w1, b1, w2, b2 = f64(conv1.weight), f64(conv1.bias), f64(conv2.weight), f64(conv2.bias)
+    wp = f64(proj_w)[0, :, 0, 0]
     wf = torch.einsum("o,omyx->myx", wp, w2)  # the projection folded into conv2: [M, 3, 3]
     w = torch.einsum("myx,mcij->yxcij", wf, w1).reshape(9, 27)  # [d][c, ey, ex]
     b = torch.einsum("myx,m->yx", wf, b1).reshape(9)  # conv1's bias, where conv1's output is inside the image
-    b0 = wp @ b2 + (0.0 if proj_b is None else proj_b.detach().to(**f).reshape(()))
+    b0 = wp @ b2 + (0.0 if proj_b is None else f64(proj_b).reshape(()))
     return torch.cat((w.flatten(), b, b0.reshape(1))).float()
 
 

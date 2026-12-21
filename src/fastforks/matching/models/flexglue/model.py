@@ -278,7 +278,8 @@ def _attention16(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor) -> torch.Ten
 
 def _ffn16(ffn: nn.Sequential, x: torch.Tensor) -> torch.Tensor:
     """`ffn(x)` (Linear, LayerNorm, GELU, Linear) in float16, the Linears fp16-accumulate."""
-    return _lin16(ffn[3], F.gelu(_ln16(cast("nn.LayerNorm", ffn[1]), _lin16(ffn[0], x))))
+    first, norm, last = cast("nn.Linear", ffn[0]), cast("nn.LayerNorm", ffn[1]), cast("nn.Linear", ffn[3])
+    return _lin16(last, F.gelu(_ln16(norm, _lin16(first, x))))
 
 
 def _self16(block: SelfBlock, x: torch.Tensor, encoding: torch.Tensor) -> torch.Tensor:

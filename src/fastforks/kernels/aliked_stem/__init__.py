@@ -27,7 +27,7 @@ kernel: only comparisons and selections, so its bits.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import torch
 
@@ -52,8 +52,13 @@ NMS_RADIUS, NMS_TILE = 2, 32  # aliked_nms_f32: 5 x 5 windows, 32 x 32 output pi
 
 
 def _bn(bn: torch.nn.BatchNorm2d) -> tuple[torch.Tensor, torch.Tensor]:
-    scale = bn.weight * torch.rsqrt(bn.running_var + bn.eps)
-    return scale, bn.bias - bn.running_mean * scale
+    mean, var = cast("torch.Tensor", bn.running_mean), cast("torch.Tensor", bn.running_var)  # tracked statistics
+    scale = bn.weight * torch.rsqrt(var + bn.eps)
+    return scale, bn.bias - mean * scale
+
+
+def _empty_cl(device: torch.device, *shape: int) -> torch.Tensor:
+    return torch.empty(shape, device=device, dtype=torch.float16, memory_format=torch.channels_last)
 
 
 def _taps(weight: torch.Tensor) -> torch.Tensor:
@@ -64,7 +69,7 @@ def _taps(weight: torch.Tensor) -> torch.Tensor:
 @torch.no_grad()
 def pack(aliked: ALIKED) -> tuple[torch.Tensor, torch.Tensor]:
     """The stem's and the score head's float32 parameter buffers (BatchNorm as scale and shift) of an ALIKED-n16."""
-    b1, head = aliked.block1, aliked.score_head
+    b1, head = cast("Any", aliked.block1), cast("Any", aliked.score_head)  # the vendored module tree
     if b1.conv1.weight.shape != (16, 3, 3, 3) or head[0].weight.shape != (8, 128, 1, 1):
         msg = "aliked_stem covers ALIKED-n16 (c1 = 16, dim = 128)"
         raise NotImplementedError(msg)
@@ -137,9 +142,8 @@ def block2(pooled: torch.Tensor, params: torch.Tensor) -> tuple[torch.Tensor, to
     ):
         msg = "aliked_stem.block2: a float16 channels-last [B, 16, H, W] pool, H and W multiples of 16"
         raise ValueError(msg)
-    half = {"device": pooled.device, "dtype": torch.float16, "memory_format": torch.channels_last}
-    level2 = torch.empty(b, 32, h, w, **half)
-    pool4 = torch.empty(b, 32, h // 4, w // 4, **half)
+    level2 = _empty_cl(pooled.device, b, 32, h, w)
+    pool4 = _empty_cl(pooled.device, b, 32, h // 4, w // 4)
     if b:
         grid = (w // BLOCK2_TILE, h // BLOCK2_TILE, b)
         load(pooled.device).launch("aliked_block2_f16", grid, (128, 1, 1), pooled, h, w, params, level2, pool4)
@@ -183,10 +187,9 @@ def stem_fine(
     """
     x = _check(image, offset, size)
     (hp, wp), (top, left), (b, _, h, w) = size, offset, x.shape
-    half = {"device": x.device, "dtype": torch.float16, "memory_format": torch.channels_last}
-    pooled = torch.empty(b, 16, hp // 2, wp // 2, **half)
+    pooled = _empty_cl(x.device, b, 16, hp // 2, wp // 2)
     score1 = x.new_empty(b, 8, hp, wp)
-    fine = torch.empty(b, 32, hp, wp, **half)
+    fine = _empty_cl(x.device, b, 32, hp, wp)
     if b:
         grid = (wp // TILE[1], hp // TILE[0], b)
         load(x.device).launch(
