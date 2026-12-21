@@ -30,7 +30,7 @@ _LOG = logging.getLogger("fastforks")
 
 def _workload(task: str, inputs: BenchInputs) -> object:
     args, kwargs = inputs
-    if len(args) == 2 and task in {"stereo", "flow", "interpolation"} and not kwargs:  # noqa: PLR2004
+    if len(args) == 2 and task in defaults._PAIR_TASKS and not kwargs:  # noqa: PLR2004, SLF001
         return defaults.ImagePair(*args)
     if len(args) != 1:
         return None

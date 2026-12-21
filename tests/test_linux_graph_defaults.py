@@ -161,6 +161,29 @@ def test_interpolation_graph_key_requires_adjacent_views_of_one_frame_batch(fram
         assert linux_graph_defaults._workload_key(model, operands, device) is None
 
 
+@pytest.mark.parametrize("task", ["flow", "matching", "stereo"])
+def test_pair_graph_key_needs_two_equal_size_device_images(task: str) -> None:
+    device = torch.device("cuda:0")
+    pair = linux_graph_defaults.ImagePair
+    image = torch.empty((1, 3, 16, 32)).as_subclass(_CudaInput)
+    model = cast(
+        "Model",
+        SimpleNamespace(
+            variant=SimpleNamespace(ref="xfeat@1"),
+            backend=SimpleNamespace(mode="kernels", dtype="float16"),
+            card=SimpleNamespace(task=task),
+        ),
+    )
+    signature = ("f32-bchw-contiguous", (1, 3, 16, 32))
+    key = ("xfeat@1", "kernels", "float16", f"{task}-pair", (signature, signature))
+    assert linux_graph_defaults._workload_key(model, pair(image, image.clone()), device) == key
+    narrow = torch.empty((1, 3, 16, 24)).as_subclass(_CudaInput)
+    assert linux_graph_defaults._workload_key(model, pair(image, narrow), device) is None
+    assert linux_graph_defaults._workload_key(model, image, device) is None  # one image is no pair request
+    assert linux_graph_defaults._workload_key(model, pair(image, torch.empty((1, 3, 16, 32))), device) is None
+    assert tuning._workload(task, ((image, image), {})) == pair(image, image)  # the tuner calibrates the same key
+
+
 @pytest.mark.parametrize("task", ["features", "classification"])
 def test_byte_keys_are_layout_specific(task: str) -> None:
     device = torch.device("cpu")
