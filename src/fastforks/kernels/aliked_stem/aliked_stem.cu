@@ -24,7 +24,32 @@ namespace {
 constexpr float kSeluScale = 1.0507009873554805f;
 constexpr float kSeluNeg = 1.6732632423543772f * 1.0507009873554805f;  // PyTorch's float alpha * scale
 
-__device__ __forceinline__ float selu(float x) { return x <= 0.f ? expm1f(x) * kSeluNeg : x * kSeluScale; }
+// expm1f(x) for x <= 0, bit for bit (checked for every float x <= 0, results/raw/2026-12-21_aliked_stemfine/
+// expm1_exh.cu): CUDA 12.8's expm1f arithmetic (j = rint(x log2 e) unless |x| < 0.41, f = x - j ln 2 in two steps, a
+// degree-5 polynomial, 2^j (f p + f + 1) - 1) without the cases only x > 0 reaches (j = 128, overflow), -1 below
+// j = -25, and 2^j from its exponent bits instead of ex2.approx.
+__device__ __forceinline__ float expm1_neg(float x) {
+  const float r = rintf(x * __int_as_float(0x3FB8AA3B));
+  const float j = fabsf(x) < __int_as_float(0x3ED1EB85) ? 0.f : r;
+  const float f = fmaf(j, __int_as_float(0xB5BFBE8E), fmaf(j, __int_as_float(0xBF317200), x));
+  float p = fmaf(f, __int_as_float(0x3AB5EBE6), __int_as_float(0x3C095663));
+  p = fmaf(p, f, __int_as_float(0x3D2AABE3));
+  p = fmaf(p, f, __int_as_float(0x3E2AA9F6));
+  p = fmaf(p, f, __int_as_float(0x3EFFFFFE));
+  p = fmaf(f * p, f, f);
+  const bool tiny = j < -25.f;  // also -inf
+  // 2^j for j in [-25, 0]: j + 127 sits in the low mantissa bits of j + 1.5 * 2^23 + 127
+  const float e = __int_as_float(__float_as_int((tiny ? 0.f : j) + 12583039.f) << 23);
+  const float y = fmaf(p, e, e - 1.f);
+  return x == 0.f ? x + x : (tiny ? -1.f : y);
+}
+
+// SELU as x <= 0 ? expm1f(x) * alpha * scale : x * scale, bit for bit; branch-free (expm1_neg of min(x, 0) always):
+// a warp's inputs mix signs
+__device__ __forceinline__ float selu(float x) {
+  const float e = expm1_neg(x <= 0.f ? x : 0.f) * kSeluNeg;
+  return x <= 0.f ? e : x * kSeluScale;
+}
 
 // ---- stem -------------------------------------------------------------------------------------------------------
 constexpr int TH = 16, TW = 32;          // output tile (padded-image pixels)
