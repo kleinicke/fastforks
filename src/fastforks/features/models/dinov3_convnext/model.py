@@ -17,6 +17,7 @@ from torch import nn
 
 from fastforks._core.checkpoint import load_strict
 from fastforks.features._runner import Forward, Runner
+from fastforks.shared.convnext_trunk import stem_ln, stem_weights
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 
 from .params import SIZES, Params
@@ -180,7 +181,7 @@ def _kernels_layer(blk: _Layer, dev: torch.device) -> tuple[torch.Tensor, ...]:
 class Kernels(Runner):
     """fvm_conv kernels on fp16 channels-last activations.
 
-    Depthwise 7x7 in fp32 accumulation; the stem conv on cuDNN (fp32 sums: rel error 0.0064 -> 0.0058 at T/224,
+    Depthwise 7x7 in fp32 accumulation; stem conv + LayerNorm as one `convnext_trunk.stem_ln` pass (fp32 sums,
     results/2026-12-21_flexglue_trunk), the downsampling convs and the MLP GEMMs as fused CUTLASS convs (fp16
     accumulate) with bias + GELU, and LayerScale (folded) + residual in the epilogue (from `_FP32_ACC_K`: cuBLAS + add).
     LayerNorms as fvm_seg `ln_gather_h` (one warp per row, identity row index; 4.3x faster than torch's at C = 96) on
@@ -219,8 +220,8 @@ class Kernels(Runner):
                 conv, norm = dl if i == 0 else dl[::-1]
                 assert isinstance(conv, nn.Conv2d), conv  # noqa: S101 - fixed architecture
                 assert isinstance(norm, nn.LayerNorm), norm  # noqa: S101
-                w = conv.weight if i else F.pad(conv.weight, (0, 0, 0, 0, 0, 8 - conv.in_channels))  # `input_nhwc8`
-                down = (_w4(w, dev), _h(conv.bias, dev), list(conv.stride))
+                w = _w4(conv.weight, dev) if i else stem_weights(conv, dev)
+                down = (w, _h(conv.bias, dev), list(conv.stride))
                 layers = [_kernels_layer(cast("_Layer", blk), dev) for blk in cast("nn.Sequential", st.layers)]
                 self.stages.append((down, (_h(norm.weight, dev), _h(norm.bias, dev)), layers))
             self.final = (_h(net.layer_norm.weight, dev), _h(net.layer_norm.bias, dev))
@@ -255,11 +256,10 @@ class Kernels(Runner):
     def _forward(self, image: torch.Tensor) -> torch.Tensor:
         """fp16 channels-last forward: `[B, 3, H, W]` float32 -> `last_hidden_state` float32."""
         ops, lin = self.ops, self.lin
-        x = ops.input_nhwc8(image)
+        x = image
         for i, ((wd, bd, sd), (lw, lb), layers) in enumerate(self.stages):
-            if i == 0:  # cuDNN: fp32 sums (fvm_conv's are fp16 here), which the LayerNorm after the stem amplifies
-                x = F.conv2d(x, wd, bd, sd)
-                x = self._ln(x.permute(0, 2, 3, 1), (lw, lb)).permute(0, 3, 1, 2)
+            if i == 0:
+                x = stem_ln(self.seg, x, (wd, bd), (lw, lb), EPS).permute(0, 3, 1, 2)
             else:
                 x = self._ln(x.permute(0, 2, 3, 1), (lw, lb)).permute(0, 3, 1, 2)
                 x = ops.conv_fused(x, wd, bd, None, [0, 0], sd, 0)
