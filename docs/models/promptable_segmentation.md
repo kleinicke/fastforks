@@ -540,10 +540,10 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `sam2.1-hiera-tiny` | 0.00332 / 0.01532 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `flash_hacc@22094ea725f8:sm_120`, `sr_norm@3049893632b0:sm_120`, `window_norm@acfae19bd347:sm_120` |
-| `sam2.1-hiera-small` | 0.00402 / 0.01282 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `flash_hacc@22094ea725f8:sm_120`, `sr_norm@3049893632b0:sm_120`, `window_norm@acfae19bd347:sm_120` |
-| `sam2.1-hiera-base-plus` | 0.00294 / 0.01464 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `flash_hacc@22094ea725f8:sm_120`, `sr_norm@3049893632b0:sm_120`, `window_norm@acfae19bd347:sm_120` |
-| `sam2.1-hiera-large` | 0.01704 / 0.0619 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `flash_hacc@22094ea725f8:sm_120`, `sr_norm@3049893632b0:sm_120`, `window_norm@acfae19bd347:sm_120` |
+| `sam2.1-hiera-tiny` | 0.00332 / 0.01532 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `flash_hacc@2d398ef664a9:sm_120`, `sr_norm@3049893632b0:sm_120`, `window_norm@728c7cfd1e3d:sm_120` |
+| `sam2.1-hiera-small` | 0.00402 / 0.01282 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `flash_hacc@2d398ef664a9:sm_120`, `sr_norm@3049893632b0:sm_120`, `window_norm@728c7cfd1e3d:sm_120` |
+| `sam2.1-hiera-base-plus` | 0.00294 / 0.01464 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `flash_hacc@2d398ef664a9:sm_120`, `sr_norm@3049893632b0:sm_120`, `window_norm@728c7cfd1e3d:sm_120` |
+| `sam2.1-hiera-large` | 0.01704 / 0.0619 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `flash_hacc@2d398ef664a9:sm_120`, `sr_norm@3049893632b0:sm_120`, `window_norm@728c7cfd1e3d:sm_120` |
 
 ### Limitations
 

@@ -149,6 +149,8 @@ _S2M2_S: _Resources = (
     ("cudnn_hacc@cudnn92400", "s2m2@73d0d3fa70d2:sm_120", "s2m2_cutlass@11329d0c5f1a:sm_120"),
     ("93f7177d8159d6666506df3abb0cdd75473614fab0e39f25e397acade0f9e241",),
 )
+# window_norm@728c7cfd1e3d (shifted-window kernels) re-qualified on every pinned host runtime, 2026-12-21
+# (results/2026-12-21_swin_norm.md).
 _INSPYRENET_FAST: _Resources = (
     (
         "bilinear_cl@3306a46992a1:sm_120",
@@ -157,7 +159,7 @@ _INSPYRENET_FAST: _Resources = (
         "sr_conv@dd0c4e65928d:sm_120",
         "swin_attn@b555019b2ea8:sm_120",
         "vit_gemm@1ace44bff523:sm_120",
-        "window_norm@acfae19bd347:sm_120",
+        "window_norm@728c7cfd1e3d:sm_120",
     ),
     ("e61ed7e85763dd83a796e1d650ea78604fff524121750858c54a6b560ac58c82",),
 )
@@ -190,6 +192,8 @@ _HRNET_W32_KERNELS = (
     "halo_conv@3d82be92645c:sm_120",
     "pose_warp@1589e39c4cb2:sm_120",
 )
+# window_norm@728c7cfd1e3d (shifted-window kernels) re-qualified on every pinned host runtime, 2026-12-21
+# (results/2026-12-21_swin_norm.md).
 _SEGFORMER_B5_ADE20K_KERNELS = (
     "cudnn_hacc@cudnn92400",
     "fvm_conv@6d85b96c7969:sm_120",
@@ -198,7 +202,7 @@ _SEGFORMER_B5_ADE20K_KERNELS = (
     "fvm_r3@f54eb890e23c:sm_120",
     "seg_up@28c57b50bfb8:sm_120",
     "torch_ln@14774effda82:sm_120",
-    "window_norm@acfae19bd347:sm_120",
+    "window_norm@728c7cfd1e3d:sm_120",
 )
 _GFPGAN_V1_4_KERNELS = (
     "cudnn_hacc@cudnn92400",
@@ -1771,19 +1775,19 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
         (_FVM_KERNELS, ("5c1a416349c4cf298f2a6a5e2600ed0ee55e604713578f5e74e6bc8bcaef7997",)), _TORCH_214_NATIVE
     ),
     # parseq@1 32x128. Deltas: -8.194 ms (12.802 -> 4.608; res 90 -> 156 MB).
-    # Rows in the maintainers' log: kgap/ga_batch4.jsonl
+    # Rows in the maintainers' log: kgap/ga_batch4.jsonl; window_norm@728c7cfd1e3d re-qualified 2026-12-21.
     ("parseq@1", "kernels", "float16", "u8-chw-rgb-interleaved", (32, 128)): _profiles(
         (
-            ("pil_resample@a432ef0451fe:sm_120", "window_norm@acfae19bd347:sm_120"),
+            ("pil_resample@a432ef0451fe:sm_120", "window_norm@728c7cfd1e3d:sm_120"),
             ("bb5792a68e367476abca029cbf8699abc805f3d3dc7e57aae45c8ec4f7b7cd00",),
         ),
         _TORCH_214_NATIVE,
     ),
     # parseq-tiny@1 32x128. Deltas: -8.647 ms (11.692 -> 3.045; res 46 -> 88 MB).
-    # Rows in the maintainers' log: kgap/ga_batch4.jsonl
+    # Rows in the maintainers' log: kgap/ga_batch4.jsonl; window_norm@728c7cfd1e3d re-qualified 2026-12-21.
     ("parseq-tiny@1", "kernels", "float16", "u8-chw-rgb-interleaved", (32, 128)): _profiles(
         (
-            ("pil_resample@a432ef0451fe:sm_120", "window_norm@acfae19bd347:sm_120"),
+            ("pil_resample@a432ef0451fe:sm_120", "window_norm@728c7cfd1e3d:sm_120"),
             ("e7a21b543c98e67414a584c93b1dbb71c26e9463ae4aaa391d54e833660a4711",),
         ),
         _TORCH_214_NATIVE,

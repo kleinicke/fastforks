@@ -74,7 +74,7 @@ CPU, float32: max |diff| <= 3.5e-06 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `ben2` | 2e-05 / 0.00016 | RTX 5060 Ti, torch 2.14.1+cu130 | `attn128@2d2f24c4513e:sm_120`, `bilinear_cl@3306a46992a1:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `swin_attn@b555019b2ea8:sm_120`, `vit_gemm@1ace44bff523:sm_120`, `window_norm@acfae19bd347:sm_120` |
+| `ben2` | 2e-05 / 0.00015 | RTX 5060 Ti, torch 2.14.1+cu130 | `attn128@2d2f24c4513e:sm_120`, `bilinear_cl@3306a46992a1:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `swin_attn@b555019b2ea8:sm_120`, `vit_gemm@1ace44bff523:sm_120`, `window_norm@728c7cfd1e3d:sm_120` |
 
 </details>
 
@@ -136,9 +136,9 @@ CPU, float32: max |diff| <= 7.8e-05 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `birefnet` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `bilinear_cl@3306a46992a1:sm_120`, `birefnet_ops@9d54817a8a49:sm_120`, `deform_conv@bed8be26c52e:sm_120`, `swin_attn@b555019b2ea8:sm_120`, `vit_gemm@1ace44bff523:sm_120`, `window_norm@acfae19bd347:sm_120` |
-| `birefnet-lite` | 0.0 / 1e-05 | RTX 5060 Ti, torch 2.14.1+cu130 | `bilinear_cl@3306a46992a1:sm_120`, `birefnet_ops@9d54817a8a49:sm_120`, `deform_conv@bed8be26c52e:sm_120`, `swin_attn@b555019b2ea8:sm_120`, `vit_gemm@1ace44bff523:sm_120`, `window_norm@acfae19bd347:sm_120` |
-| `rmbg-2.0` | 8e-05 / 0.00036 | RTX 5060 Ti, torch 2.14.1+cu130 | `bilinear_cl@3306a46992a1:sm_120`, `birefnet_ops@9d54817a8a49:sm_120`, `deform_conv@bed8be26c52e:sm_120`, `swin_attn@b555019b2ea8:sm_120`, `vit_gemm@1ace44bff523:sm_120`, `window_norm@acfae19bd347:sm_120` |
+| `birefnet` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `bilinear_cl@3306a46992a1:sm_120`, `birefnet_ops@9d54817a8a49:sm_120`, `deform_conv@bed8be26c52e:sm_120`, `swin_attn@b555019b2ea8:sm_120`, `vit_gemm@1ace44bff523:sm_120`, `window_norm@728c7cfd1e3d:sm_120` |
+| `birefnet-lite` | 0.0 / 1e-05 | RTX 5060 Ti, torch 2.14.1+cu130 | `bilinear_cl@3306a46992a1:sm_120`, `birefnet_ops@9d54817a8a49:sm_120`, `deform_conv@bed8be26c52e:sm_120`, `swin_attn@b555019b2ea8:sm_120`, `vit_gemm@1ace44bff523:sm_120`, `window_norm@728c7cfd1e3d:sm_120` |
+| `rmbg-2.0` | 8e-05 / 0.00037 | RTX 5060 Ti, torch 2.14.1+cu130 | `bilinear_cl@3306a46992a1:sm_120`, `birefnet_ops@9d54817a8a49:sm_120`, `deform_conv@bed8be26c52e:sm_120`, `swin_attn@b555019b2ea8:sm_120`, `vit_gemm@1ace44bff523:sm_120`, `window_norm@728c7cfd1e3d:sm_120` |
 
 </details>
 
@@ -193,8 +193,8 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `inspyrenet` | 3e-05 / 0.00071 | RTX 5060 Ti, torch 2.14.1+cu130 | `bilinear_cl@3306a46992a1:sm_120`, `fvm_conv@6d85b96c7969:sm_120`, `image_normalize@592f5511307a:sm_120`, `sr_conv@dd0c4e65928d:sm_120`, `swin_attn@b555019b2ea8:sm_120`, `vit_gemm@1ace44bff523:sm_120`, `window_norm@acfae19bd347:sm_120` |
-| `inspyrenet-fast` | 1e-05 / 0.00034 | RTX 5060 Ti, torch 2.14.1+cu130 | `bilinear_cl@3306a46992a1:sm_120`, `fvm_conv@6d85b96c7969:sm_120`, `image_normalize@592f5511307a:sm_120`, `sr_conv@dd0c4e65928d:sm_120`, `swin_attn@b555019b2ea8:sm_120`, `vit_gemm@1ace44bff523:sm_120`, `window_norm@acfae19bd347:sm_120` |
+| `inspyrenet` | 3e-05 / 0.00059 | RTX 5060 Ti, torch 2.14.1+cu130 | `bilinear_cl@3306a46992a1:sm_120`, `fvm_conv@6d85b96c7969:sm_120`, `image_normalize@592f5511307a:sm_120`, `sr_conv@dd0c4e65928d:sm_120`, `swin_attn@b555019b2ea8:sm_120`, `vit_gemm@1ace44bff523:sm_120`, `window_norm@728c7cfd1e3d:sm_120` |
+| `inspyrenet-fast` | 1e-05 / 0.0004 | RTX 5060 Ti, torch 2.14.1+cu130 | `bilinear_cl@3306a46992a1:sm_120`, `fvm_conv@6d85b96c7969:sm_120`, `image_normalize@592f5511307a:sm_120`, `sr_conv@dd0c4e65928d:sm_120`, `swin_attn@b555019b2ea8:sm_120`, `vit_gemm@1ace44bff523:sm_120`, `window_norm@728c7cfd1e3d:sm_120` |
 
 ### Limitations
 
