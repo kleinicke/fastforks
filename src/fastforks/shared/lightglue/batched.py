@@ -1,15 +1,18 @@
 """LightGlue on many pairs per forward pass: the tokens of all pairs packed along one dimension.
 
-Upstream matches one pair per forward (about 830 launches and a host sync per layer for the adaptive depth and
-width; launch bound at 2048 keypoints). Here the keypoints of `B` pairs are one packed token sequence per side
-(`[T, D]`), so the linear layers, LayerNorm, GELU and the rotary encoding are per-token and run once per layer for
-all pairs; the attention is variable-length flash attention over the packed sequences (`cu_seqlens`). The adaptive
-depth and width keep upstream's per-pair semantics: a pair that stops at layer `i` leaves the packed set and gets its
-assignment head `log_assignment[i]` there; pruning drops its tokens from the packed sequences. The assignment head
-runs padded over the pairs that finish at the same layer, without forming the `(M + 1) x (N + 1)` log-assignment
-matrix: the row / column maxima of `sim - lse` are the same matches.
+Upstream matches one pair per forward (about 660 launches and two host syncs per layer for the adaptive depth and
+width; launch bound at 2048 keypoints). Here both sides of all `B` pairs are one packed token sequence
+`[m_0, n_0, m_1, n_1, ...]` (segment `2k + s` is side `s` of pair `k`), so every linear layer, LayerNorm, GELU and
+the rotary encoding runs once per layer for all tokens. The residual stream is one buffer `[x | message]`, so the
+feed-forward input needs no concatenation, and cross attention projects `to_qk` and `to_v` in one GEMM. The attention
+is variable-length flash attention: self attention over each segment, cross attention of each segment over its
+partner's (`cu_seqlens_k` = the partner's start, `seqused_k` = its length; no copy). The adaptive depth and width
+keep upstream's per-pair semantics with one host sync per layer: a pair that stops at layer `i` leaves the packed
+set and gets its assignment head `log_assignment[i]` there; pruning drops its tokens from the packed sequence.
 
-Results agree with the per-pair forward up to float rounding (other GEMM shapes and attention tiles).
+`prepare(net, half=True)` (CUDA): the transformer's GEMMs take float16 inputs and weights with float32 accumulation,
+on a float32 residual stream (with a float16 copy as the GEMM input); the attention runs on float16 as upstream's.
+Without it the GEMMs are float32 as upstream's. Results agree with the per-pair forward up to float rounding.
 """
 
 from __future__ import annotations
@@ -17,138 +20,458 @@ from __future__ import annotations
 import functools
 import itertools
 import logging
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
+import numpy as np
 import torch
 import torch.nn.functional as F
 
 from fastforks._core.upload import device_tensor
 
 from .assignment import column_argmax
-from .net.lightglue import CrossBlock, SelfBlock, apply_cached_rotary_emb
+from .net.lightglue import TokenConfidence, rotate_half
 
 if TYPE_CHECKING:
     from .net.lightglue import LightGlue
 
 _HEAD_PAIRS = 4  # pairs per padded assignment head call (two dense float32 buffers per pair)
+_FLASH_FLAGS = (0.0, False, False)  # varlen flash: dropout, causal, debug mask
+_TOKEN_BYTES = 4096  # CUDA: pairs per packed forward while their tokens' layer working set fits in L2 at this size
+
+Features = tuple[dict[str, torch.Tensor], dict[str, torch.Tensor]]  # upstream's `image0`, `image1` dicts
+Match = tuple[torch.Tensor, torch.Tensor]  # `[S, 2]` keypoint index pairs, `[S]` scores
 
 
-def _attention(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, sq: _Side, sk: _Side) -> torch.Tensor:
-    """Attention of every pair's packed queries `[Tq, H, d]` over its keys / values `[Tk, H, d]` -> `[Tq, H, d]`.
+@functools.cache
+def _half_gemm() -> bool:
+    """Whether `torch.addmm` takes `out_dtype` (float16 operands, float32 accumulation and output)."""
+    return "dtype" in torch.ops.aten.addmm.overloads()
 
-    CUDA with a flash build: variable-length flash attention on float16 (as upstream's SDPA on half). CUDA without
-    flash (PyTorch's Windows wheels) and the CPU: upstream's SDPA per pair, float16 on CUDA like the flash path, float32
-    on the CPU; the CUDA SDPA backends follow `FASTFORKS_SDPA` (logged once).
+
+@functools.cache
+def _varlen_flash(device: torch.device) -> bool:
+    """Whether varlen flash attention with `seqused_k` runs on `device` (CUDA build with flash, sm_80+)."""
+    if device.type != "cuda" or not torch.backends.cuda.is_flash_attention_available():
+        return False
+    if torch.cuda.get_device_capability(device)[0] < 8:  # noqa: PLR2004 - flash attention needs Ampere or newer
+        return False
+    schema: Any = torch.ops.aten._flash_attention_forward.default._schema  # noqa: SLF001 - the varlen SDPA
+    return any(a.name == "seqused_k" for a in schema.arguments)
+
+
+@functools.cache
+def _token_budget(device: torch.device) -> int | None:
+    """Tokens per packed forward on CUDA; `None`: all pairs at once.
+
+    Past the L2 cache, the memory-bound elementwise steps cost more than the saved launches (RTX 5060 Ti, 32 MB L2: 2
+    pairs of 2048 + 2048 keypoints at a time, 6.7 ms per pair vs 7.7 ms for 20 at once).
     """
-    cuda = q.device.type == "cuda"
-    if cuda and torch.backends.cuda.is_flash_attention_available():
-        q, k, v = (x.half().contiguous() for x in (q, k, v))
-        out = torch.ops.aten._flash_attention_forward(  # noqa: SLF001 - the varlen SDPA (no public API)
-            q,
-            k,
-            v,
-            sq.cu,
-            sk.cu,
-            max(sq.lens),
-            max(sk.lens),
-            0.0,
-            False,  # noqa: FBT003 - dropout, is_causal, return_debug_mask: positional-only
-            False,  # noqa: FBT003
-        )
-        return out[0].float()
-    if cuda:
-        _log_no_flash()
-        q, k, v = (x.half() for x in (q, k, v))
-    outs = []
-    for (a, b), (c, d) in zip(sq.spans(), sk.spans(), strict=True):
-        qi, ki, vi = (x.transpose(0, 1).contiguous() for x in (q[a:b], k[c:d], v[c:d]))
-        outs.append(F.scaled_dot_product_attention(qi, ki, vi).transpose(0, 1))
-    return torch.cat(outs).float()
+    if device.type != "cuda":
+        return None
+    return torch.cuda.get_device_properties(device).L2_cache_size // _TOKEN_BYTES
+
+
+def _chunks(features: list[Features], active: list[int], budget: int | None) -> list[list[int]]:
+    """`active` in order, split into runs of at most `budget` tokens (at least one pair each)."""
+    if budget is None:
+        return [active]
+    out: list[list[int]] = [[]]
+    used = 0
+    for p in active:
+        n = features[p][0]["keypoints"].shape[1] + features[p][1]["keypoints"].shape[1]
+        if out[-1] and used + n > budget:
+            out.append([])
+            used = 0
+        out[-1].append(p)
+        used += n
+    return out
 
 
 @functools.cache
 def _log_no_flash() -> None:
     logging.getLogger("fastforks").info(
-        "LightGlue batched matching: this PyTorch build has no flash attention, so the packed pairs run as one SDPA "
-        "call per pair (float16, the backends of FASTFORKS_SDPA)"
+        "LightGlue batched matching: this PyTorch build or GPU has no variable-length flash attention, so the packed "
+        "pairs run one SDPA call per pair side"
     )
 
 
-class _Side:
-    """One side of the active pairs: packed tokens, their rotary encodings, keypoint indices and pair lengths."""
+class _Layer:
+    """One transformer layer's weights as GEMM operands (`[in, out]`)."""
 
-    def __init__(self, desc: torch.Tensor, enc: torch.Tensor, lens: list[int]) -> None:
-        self.desc = desc  # [T, D]
-        self.enc = enc  # [2, T, 1, d]
+    def __init__(self, net: LightGlue, i: int, lay: Any, *, half: bool) -> None:  # noqa: ANN401 - weight transform
+        """Layer `i`'s operands; `lay` turns a weight into its GEMM operand."""
+        layer: Any = net.transformers[i]
+        s, c = layer.self_attn, layer.cross_attn
+        dt = torch.half if half else torch.float32
+        self.qkv_w, self.qkv_b = lay(s.Wqkv.weight), s.Wqkv.bias.detach()  # float32 bias: float32 output
+        self.out_w, self.out_b = lay(s.out_proj.weight), s.out_proj.bias.detach().to(dt)
+        self.cx_w = lay(torch.cat([c.to_qk.weight, c.to_v.weight]))
+        self.cx_b = torch.cat([c.to_qk.bias, c.to_v.bias]).detach().to(dt)
+        self.to_w, self.to_b = lay(c.to_out.weight), c.to_out.bias.detach().to(dt)
+        self.ffn = [
+            (lay(b.ffn[0].weight), b.ffn[0].bias.detach(), b.ffn[1], lay(b.ffn[3].weight), b.ffn[3].bias.detach())
+            for b in (s, c)
+        ]
+        # token confidence and matchability as one 2-column float32 GEMM (upstream's modules: `None`)
+        self.tm: tuple[torch.Tensor, torch.Tensor] | None = None
+        confidence: Any = net.token_confidence[i] if i < net.conf.n_layers - 1 else None  # none after the last layer
+        if type(confidence) is TokenConfidence:
+            token, match = confidence.token[0], cast("Any", net.log_assignment[i]).matchability
+            w = torch.cat([token.weight, match.weight]).detach().t().contiguous()
+            self.tm = (w, torch.cat([token.bias, match.bias]).detach())
+
+
+class Weights:
+    """LightGlue's weights laid out for the packed forward (`prepare`)."""
+
+    def __init__(self, net: LightGlue, *, half: bool) -> None:
+        """`net`'s weights; `half`: float16 GEMM operands if CUDA and `addmm(out_dtype=)`."""
+        cuda = net.posenc.Wr.weight.device.type == "cuda"
+        self.half = half = half and cuda and _half_gemm()
+
+        def lay(w: torch.Tensor) -> torch.Tensor:
+            w = w.detach().t()
+            if cuda:  # cuBLAS: a contiguous `[K, N]` operand is faster than the transposed view
+                w = w.contiguous()
+            return w.half() if half else w
+
+        self.dim = net.conf.descriptor_dim
+        self.heads = net.conf.num_heads
+        proj: Any = net.input_proj  # Linear, or Identity when the descriptors have the transformer's width
+        self.ip: tuple[torch.Tensor, torch.Tensor] | None = None
+        if isinstance(proj, torch.nn.Linear):
+            self.ip = (proj.bias.detach(), proj.weight.detach().t())
+        self.wr = net.posenc.Wr.weight.detach()
+        self.thresholds: list[float] = cast("torch.Tensor", net.confidence_thresholds).tolist()
+        self.layers = [_Layer(net, i, lay, half=half) for i in range(net.conf.n_layers)]
+
+
+def prepare(net: LightGlue, *, half: bool = False) -> Weights:
+    """`net`'s weights for `match_many` (prepare once per network, after loading and moving it).
+
+    `half`: float16 GEMM operands with float32 accumulation on CUDA when PyTorch has `addmm(out_dtype=)`; otherwise
+    float32 as upstream.
+    """
+    with torch.no_grad():
+        return Weights(net, half=half)
+
+
+def match_many(
+    net: LightGlue, features: list[Features], weights: Weights | None = None
+) -> list[dict[str, torch.Tensor]]:
+    """Upstream's forward on many pairs at once: a dict with `matches` `[S, 2]` and `scores` `[S]` per pair.
+
+    `features`: `(image0, image1)` feature dicts (`keypoints` `[1, M, 2]`, `descriptors` `[1, M, C]`, `image_size`
+    `[1, 2]`) per pair, as upstream's `data`. Adaptive depth (`depth_confidence`) and width (`width_confidence`)
+    decided per pair as upstream. On CUDA, the pairs go in runs that fit the L2 cache. `weights`: `prepare(net)`,
+    else prepared on each call.
+    """
+    device = features[0][0]["keypoints"].device
+    empty = (torch.empty((0, 2), dtype=torch.long, device=device), torch.empty(0, device=device))
+    results: list[Match] = [empty] * len(features)
+    active = [p for p, (f0, f1) in enumerate(features) if f0["keypoints"].shape[1] and f1["keypoints"].shape[1]]
+    if active:
+        with torch.no_grad():
+            weights = weights or prepare(net)
+            for chunk in _chunks(features, active, _token_budget(device)):
+                _Packed(net, weights, features, chunk).run(results)
+    return [{"matches": m, "scores": s} for m, s in results]
+
+
+class _Packed:
+    """The active pairs' tokens `[m_0, n_0, m_1, n_1, ...]`: residual stream, rotary encoding, keypoint index."""
+
+    def __init__(self, net: LightGlue, w: Weights, features: list[Features], active: list[int]) -> None:
+        """Pack the pairs `active` (positions in `features`) and project their descriptors."""
+        self.net, self.w = net, w
+        self.pairs = active  # positions in `features`
+        feats = [features[p][s] for p in active for s in (0, 1)]
+        lens = [f["keypoints"].shape[1] for f in feats]
+        self.num_points = [m + n for m, n in zip(lens[::2], lens[1::2], strict=True)]  # stop rule: original sizes
+        kpts = torch.cat([f["keypoints"][0] for f in feats])
+        self.device = device = kpts.device
+        self.cuda = device.type == "cuda"
+        self.flash = _varlen_flash(device)
+        if self.cuda and not self.flash:
+            _log_no_flash()
+        size = torch.cat([_image_size(f).to(kpts).reshape(1, 2).expand(n, 2) for f, n in zip(feats, lens, strict=True)])
+        kpts = (kpts - size / 2) / (size.max(-1).values / 2)[:, None]  # upstream `normalize_keypoints`
+        if net.conf.add_scale_ori:
+            kpts = torch.cat([kpts, *(torch.cat([f[k][0] for f in feats])[:, None] for k in ("scales", "oris"))], 1)
+        c = w.dim
+        # half: float32 residual `x` [T, C] and its float16 copy | message `xh` [T, 2C]; else `x` = [x | message]
+        self.x = kpts.new_empty(kpts.shape[0], c if w.half else 2 * c)
+        desc = torch.cat([f["descriptors"][0] for f in feats]).float()
+        if w.ip is None:
+            self.x[:, :c] = desc
+        else:
+            torch.addmm(w.ip[0], desc, w.ip[1], out=self.x[:, :c])
+        self.xh = None
+        if w.half:
+            self.xh = self.x.new_empty(kpts.shape[0], 2 * c, dtype=torch.half)
+            self.xh[:, :c] = self.x
+        projected = F.linear(kpts, w.wr)  # upstream `LearnableFourierPositionalEncoding`
+        self.cos = projected.cos().repeat_interleave(2, -1)[:, None]
+        self.sin = projected.sin().repeat_interleave(2, -1)[:, None]
         self._layout(lens)
-        self.ind = torch.arange(desc.shape[0], device=desc.device) - self.cu[self.seg]  # keypoint index
+        self.ind = torch.arange(kpts.shape[0], device=device) - self.cu[self.seg]  # keypoint index
 
     def _layout(self, lens: list[int]) -> None:
+        s = len(lens)
         self.lens = lens
-        self.offsets = list(itertools.accumulate(lens, initial=0))
-        self.cu = device_tensor(self.offsets, device=self.desc.device, dtype=torch.int32)
-        # Reused for early stopping and pruning. The host already knows the number of tokens.
-        self.seg = torch.arange(len(lens), device=self.desc.device).repeat_interleave(
-            self.cu.diff(), output_size=self.desc.shape[0]
-        )
+        self.offsets = offsets = list(itertools.accumulate(lens, initial=0))
+        partner = [offsets[j ^ 1] for j in range(s)]
+        used = [lens[j ^ 1] for j in range(s)]
+        layout = device_tensor(offsets + partner + offsets[-1:] + used, device=self.device, dtype=torch.int32)
+        self.cu, self.cuk, self.used = layout[: s + 1], layout[s + 1 : 2 * s + 2], layout[2 * s + 2 :]
+        self.seg = torch.arange(s, device=self.device).repeat_interleave(self.cu.diff(), output_size=offsets[-1])
 
-    def spans(self) -> list[tuple[int, int]]:
-        """`(start, end)` of every pair's tokens."""
-        return list(itertools.pairwise(self.offsets))
+    def run(self, results: list[Match]) -> None:
+        """The transformer layers with per-pair early stop and pruning; every pair's head result into `results`."""
+        n_layers = self.net.conf.n_layers
+        for i, layer in enumerate(self.w.layers):
+            self._self_block(layer)
+            self._cross_block(layer)
+            if i == n_layers - 1:  # no early stopping or adaptive width at the last layer
+                self._head(i, list(range(len(self.pairs))), results)
+            elif not self._adapt(i, layer, results):
+                return
 
-    def select(self, mask: torch.Tensor, counts: list[int], continuing: list[int]) -> None:
-        """Gather the remaining pairs once, omitting both sides of any pair pruned to zero points."""
-        lens = [counts[k] for k in continuing]
+    def _attend(self, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, *, cross: bool) -> torch.Tensor:
+        """Every segment's queries `[T, H, d]` over its own (self) or its partner's (cross) keys / values."""
+        if self.flash:
+            mx = max(self.lens)
+            extra = {"seqused_k": self.used} if cross else {}
+            cu_k = self.cuk if cross else self.cu
+            flash = torch.ops.aten._flash_attention_forward  # noqa: SLF001 - the varlen SDPA (no public API)
+            return flash(q, k, v, self.cu, cu_k, mx, mx, *_FLASH_FLAGS, **extra)[0]
+        spans = list(itertools.pairwise(self.offsets))
+        outs = []
+        for j, (a, b) in enumerate(spans):
+            c, d = spans[j ^ 1] if cross else (a, b)
+            qi, ki, vi = (t.transpose(0, 1).contiguous() for t in (q[a:b], k[c:d], v[c:d]))
+            outs.append(F.scaled_dot_product_attention(qi, ki, vi).transpose(0, 1))
+        return torch.cat(outs)
+
+    def _gemm_in(self) -> torch.Tensor:
+        """The residual stream as a GEMM operand `[T, C]`."""
+        c = self.w.dim
+        return self.xh[:, :c] if self.xh is not None else self.x[:, :c]
+
+    def _message(self, m: torch.Tensor, weight: torch.Tensor, bias: torch.Tensor) -> None:
+        """The output projection of the attention `[T, C]` into the message half of the buffer."""
+        c = self.w.dim
+        if self.xh is not None:
+            torch.addmm(bias, m, weight, out=self.xh[:, c:])
+        else:
+            torch.addmm(bias, m.float(), weight, out=self.x[:, c:])
+
+    def _ffn(self, f: tuple[Any, ...]) -> None:
+        """Upstream `x + ffn(cat([x, message]))` in place."""
+        w1, b1, ln, w2, b2 = f
+        c = self.w.dim
+        if self.xh is not None:
+            h = torch.addmm(b1, self.xh, w1, out_dtype=torch.float32)
+            h = F.gelu(F.layer_norm(h, ln.normalized_shape, ln.weight, ln.bias, ln.eps)).half()
+            self.x += torch.addmm(b2, h, w2, out_dtype=torch.float32)
+            self.xh[:, :c] = self.x
+        else:
+            h = torch.addmm(b1, self.x, w1)
+            h = F.gelu(F.layer_norm(h, ln.normalized_shape, ln.weight, ln.bias, ln.eps))
+            self.x[:, :c] += torch.addmm(b2, h, w2)
+
+    def _self_block(self, layer: _Layer) -> None:
+        t, h = self.x.shape[0], self.w.heads
+        if self.xh is not None:
+            qkv = torch.addmm(layer.qkv_b, self._gemm_in(), layer.qkv_w, out_dtype=torch.float32)
+        else:
+            qkv = torch.addmm(layer.qkv_b, self._gemm_in(), layer.qkv_w)
+        qkv = qkv.view(t, h, -1, 3)
+        dt = torch.half if self.cuda else torch.float32  # attention on half on CUDA, as upstream's SDPA
+        qk = qkv[..., :2].movedim(-1, 0).contiguous()
+        q, k = (qk * self.cos + rotate_half(qk) * self.sin).to(dt)  # upstream `apply_cached_rotary_emb`
+        v = qkv[..., 2].to(dt, memory_format=torch.contiguous_format)
+        del qkv
+        context = self._attend(q, k, v, cross=False)
+        self._message(context.reshape(t, -1), layer.out_w, layer.out_b)
+        self._ffn(layer.ffn[0])
+
+    def _cross_block(self, layer: _Layer) -> None:
+        t, h, c = self.x.shape[0], self.w.heads, self.w.dim
+        y = torch.addmm(layer.cx_b, self._gemm_in(), layer.cx_w)  # [T, 2C]: to_qk | to_v
+        if self.cuda:
+            y = y.half()
+        qk, v = y[:, :c].unflatten(-1, (h, -1)), y[:, c:].unflatten(-1, (h, -1))
+        message = self._attend(qk, qk, v, cross=True)
+        del y, qk, v
+        self._message(message.reshape(t, -1), layer.to_w, layer.to_b)
+        self._ffn(layer.ffn[1])
+
+    def _adapt(self, i: int, layer: _Layer, results: list[Match]) -> bool:
+        """Upstream's early stop and pruning after layer `i` per pair; `False` once no pair is left."""
+        net, conf = self.net, self.net.conf
+        early = conf.depth_confidence > 0
+        threshold = self.w.thresholds[i]
+        pruning_th = net.pruning_min_kpts(self.device)
+        big = [conf.width_confidence > 0 and n > pruning_th for n in self.lens]
+        if not early and not any(big):
+            return True
+        token, matchability = self._confidences(i, layer, early=early, prune=any(big))
+        columns = []
+        if token is not None:  # early
+            columns.append(token < threshold)
+        keep = None
+        if matchability is not None:  # any(big); upstream `get_pruning_mask`
+            keep = matchability > (1 - conf.width_confidence)
+            if token is not None:  # low-confidence points are never pruned
+                keep |= token <= threshold
+            if not all(big):
+                keep |= ~device_tensor(big, device=self.device)[self.seg]
+            columns.append(keep)
+        counts = torch.zeros(len(self.lens), len(columns), dtype=torch.int32, device=self.device)
+        counts = counts.index_add_(0, self.seg, torch.stack(columns, 1).int()).tolist()  # the layer's one host sync
+        stopped = set()
+        if early:
+            depth = np.float32(conf.depth_confidence)
+            for k, num in enumerate(self.num_points):
+                if _confident(counts[2 * k][0] + counts[2 * k + 1][0], num, cuda=self.cuda) > depth:
+                    stopped.add(k)
+            self._head(i, sorted(stopped), results)
+        lens = [row[-1] if b else n for row, b, n in zip(counts, big, self.lens, strict=True)]
+        # a pair with an emptied side keeps the empty result (upstream: no keypoints)
+        going = [k for k in range(len(self.pairs)) if k not in stopped and lens[2 * k] and lens[2 * k + 1]]
+        if going:
+            self._select(keep, going, lens)
+        return bool(going)
+
+    def _confidences(
+        self, i: int, layer: _Layer, *, early: bool, prune: bool
+    ) -> tuple[torch.Tensor | None, torch.Tensor | None]:
+        """Layer `i`'s token confidence (if `early`) and matchability (if `prune`) per token."""
+        x = self.x[:, : self.w.dim]
+        if layer.tm is not None:
+            weight, bias = layer.tm
+            token, matchability = torch.addmm(bias, x, weight).sigmoid_().unbind(1)
+            return (token if early else None), (matchability if prune else None)  # no early stop: no confidence
+        head: Any = self.net.log_assignment[i]  # MatchAssignment
+        return (self._token_confidence(i, x) if early else None), (head.get_matchability(x) if prune else None)
+
+    def _token_confidence(self, i: int, x: torch.Tensor) -> torch.Tensor:
+        """A replaced `token_confidence[i]` module, called on the packed sides as upstream's `(desc0, desc1)`."""
+        second = (self.seg & 1).bool()
+        i0, i1 = (~second).nonzero()[:, 0], second.nonzero()[:, 0]
+        token0, token1 = self.net.token_confidence[i](x[i0][None], x[i1][None])
+        token = x.new_empty(x.shape[0])
+        token[i0], token[i1] = token0[0], token1[0]
+        return token
+
+    def _select(self, keep: torch.Tensor | None, going: list[int], lens: list[int]) -> None:
+        """Keep the tokens in `keep` of the pairs in `going` (positions)."""
+        lens = [lens[j] for k in going for j in (2 * k, 2 * k + 1)]
         size = sum(lens)
-        if size == self.desc.shape[0]:
+        if size == self.x.shape[0]:
             return
-        if len(continuing) != len(self.lens):
-            active = set(continuing)
-            stays = device_tensor([k in active for k in range(len(self.lens))], device=mask.device)
-            mask = mask & stays[self.seg]
-        keep = (torch.nonzero_static(mask, size=size) if mask.is_cuda else mask.nonzero()).squeeze(1)
-        self.desc = self.desc.index_select(0, keep)
-        self.enc = self.enc.index_select(1, keep)
-        self.ind = self.ind.index_select(0, keep)
+        if len(going) != len(self.pairs):
+            stays = set(going)
+            mask = device_tensor([k in stays for k in range(len(self.pairs)) for _ in (0, 1)], device=self.device)
+            mask = mask[self.seg]
+            keep = mask if keep is None else keep & mask
+        assert keep is not None  # noqa: S101 - fewer tokens: pruned or pairs left
+        index = (torch.nonzero_static(keep, size=size) if self.cuda else keep.nonzero())[:, 0]
+        self.x = self.x.index_select(0, index)
+        if self.xh is not None:
+            self.xh = self.xh.index_select(0, index)
+        self.cos, self.sin = self.cos.index_select(0, index), self.sin.index_select(0, index)
+        self.ind = self.ind.index_select(0, index)
+        self.pairs = [self.pairs[k] for k in going]
+        self.num_points = [self.num_points[k] for k in going]
         self._layout(lens)
 
+    def _head(self, i: int, which: list[int], results: list[Match]) -> None:
+        """`log_assignment[i]` + `filter_matches` (or the network's `assignment`) of the pairs `which` (positions)."""
+        if not which:
+            return
+        net, c, offsets = self.net, self.w.dim, self.offsets
+        desc = self.x[:, :c]
+        if net.assignment is None:
+            for k, r in zip(which, self._grouped_head(i, which), strict=True):
+                results[self.pairs[k]] = r
+            return
+        for k in which:
+            a, b, e = offsets[2 * k], offsets[2 * k + 1], offsets[2 * k + 2]
+            d0, d1 = desc[a:b].contiguous()[None], desc[b:e].contiguous()[None]
+            m0, _, scores0, _ = net.assignment(net.log_assignment[i], d0, d1, net.conf.filter_threshold)
+            valid = m0[0] > -1
+            matches = torch.stack([self.ind[a:b][torch.where(valid)[0]], self.ind[b:e][m0[0][valid]]], -1)
+            results[self.pairs[k]] = (matches, scores0[0][valid])
 
-def _self_block(block: SelfBlock, side: _Side) -> torch.Tensor:
-    qkv = block.Wqkv(side.desc).unflatten(-1, (block.num_heads, -1, 3))  # [T, H, d, 3]
-    q, k, v = qkv[..., 0], qkv[..., 1], qkv[..., 2]
-    q = apply_cached_rotary_emb(side.enc, q)
-    k = apply_cached_rotary_emb(side.enc, k)
-    context = _attention(q, k, v, side, side)
-    del qkv, q, k, v
-    message = block.out_proj(context.flatten(1))
-    del context
-    return side.desc + block.ffn(torch.cat([side.desc, message], -1))
+    def _grouped_head(self, layer: int, which: list[int]) -> list[Match]:
+        """`log_assignment[layer]` + `filter_matches` of the pairs `which` (positions), padded in groups.
+
+        The `(M + 1) x (N + 1)` log-assignment matrix is not formed: the row / column maxima of `sim - lse` are the same
+        matches.
+        """
+        net, offsets, ind = self.net, self.offsets, self.ind
+        desc = self.x[:, : self.w.dim]
+        out: list[Match] = []
+        head: Any = net.log_assignment[layer]  # MatchAssignment
+        d = net.conf.descriptor_dim
+        for start in range(0, len(which), _HEAD_PAIRS):
+            group = which[start : start + _HEAD_PAIRS]
+            starts0, starts1 = [offsets[2 * k] for k in group], [offsets[2 * k + 1] for k in group]
+            lens0 = [b - a for a, b in zip(starts0, starts1, strict=True)]
+            lens1 = [offsets[2 * k + 2] - offsets[2 * k + 1] for k in group]
+            i0, mask0 = _pad_index(starts0, lens0, desc.device)
+            i1, mask1 = _pad_index(starts1, lens1, desc.device)
+            desc0, desc1 = desc[i0], desc[i1]  # [G, M, D], [G, N, D]
+            mdesc0, mdesc1 = head.final_proj(desc0) / d**0.25, head.final_proj(desc1) / d**0.25
+            sim = torch.bmm(mdesc0, mdesc1.transpose(1, 2))
+            del mdesc0, mdesc1
+            sim.masked_fill_(~mask0[:, :, None] | ~mask1[:, None, :], -float("inf"))
+            lz0 = F.logsigmoid(head.matchability(desc0).squeeze(-1))  # [G, M]
+            lz1 = F.logsigmoid(head.matchability(desc1).squeeze(-1))  # [G, N]
+            del desc0, desc1
+            lse0 = torch.logsumexp(sim, 2).masked_fill_(~mask0, 0)  # rows
+            lse1 = torch.logsumexp(sim, 1).masked_fill_(~mask1, 0)  # columns
+            # upstream `sigmoid_log_double_softmax`: scores[i, j] = 2 sim - lse0[i] - lse1[j] + lz0[i] + lz1[j] (both
+            # log-softmaxes contain sim); the row argmax ignores the terms in i and vice versa
+            sim.mul_(2)
+            max0 = (sim - lse1[:, None, :]).add_(lz1[:, None, :]).max(2)
+            m0 = max0.indices
+            m1 = column_argmax(sim.sub_(lse0[:, :, None]).add_(lz0[:, :, None]))
+            del sim
+            mscores0 = (max0.values - lse0 + lz0).exp()
+            mutual0 = torch.arange(m0.shape[1], device=m0.device)[None] == m1.gather(1, m0)
+            valid0 = mutual0 & (mscores0 > net.conf.filter_threshold) & mask0
+            counts = valid0.sum(1).tolist()
+            nz = torch.nonzero_static(valid0, size=sum(counts)) if valid0.is_cuda else valid0.nonzero()
+            g, i = nz[:, 0], nz[:, 1]
+            j = m0[g, i]
+            matches = torch.stack([ind[i0[g, i]], ind[i1[g, j]]], -1)
+            scores = mscores0[g, i]
+            for a, c in zip(itertools.accumulate(counts, initial=0), counts, strict=False):
+                out.append((matches[a : a + c], scores[a : a + c]))
+        return out
 
 
-def _cross_block(
-    block: CrossBlock, x0: torch.Tensor, x1: torch.Tensor, s0: _Side, s1: _Side
-) -> tuple[torch.Tensor, torch.Tensor]:
-    h = block.heads
-    qk0, qk1 = block.to_qk(x0).unflatten(-1, (h, -1)), block.to_qk(x1).unflatten(-1, (h, -1))
-    v0, v1 = block.to_v(x0).unflatten(-1, (h, -1)), block.to_v(x1).unflatten(-1, (h, -1))
-    if qk0.is_cuda:
-        # The two directions use both projections in half precision.
-        qk0, qk1 = qk0.half(), qk1.half()
-    m0 = _attention(qk0, qk1, v1, s0, s1)
-    del v1
-    m1 = _attention(qk1, qk0, v0, s1, s0)
-    del qk0, qk1, v0
-    m0, m1 = block.to_out(m0.flatten(1)), block.to_out(m1.flatten(1))
-    x0 = x0 + block.ffn(torch.cat([x0, m0], -1))
-    x1 = x1 + block.ffn(torch.cat([x1, m1], -1))
-    return x0, x1
+def _image_size(f: dict[str, torch.Tensor]) -> torch.Tensor:
+    """`image_size` (`[W, H]`), else upstream's default: the keypoints' extent + 1."""
+    size = f.get("image_size")
+    if size is not None:
+        return torch.as_tensor(size)
+    k = f["keypoints"][0]
+    return 1 + k.max(0).values - k.min(0).values
 
 
-def _posenc(net: LightGlue, kpts: torch.Tensor) -> torch.Tensor:
-    """Upstream `LearnableFourierPositionalEncoding` per token: `[T, 2]` -> `[2, T, 1, d]`."""
-    projected = net.posenc.Wr(kpts)
-    emb = torch.stack([torch.cos(projected), torch.sin(projected)], 0)
-    return emb.repeat_interleave(2, dim=-1)[:, :, None, :]
+def _confident(low: int, num: int, *, cuda: bool) -> np.float32:
+    """Upstream `1.0 - (confidences < threshold).float().sum() / num_points` in its float32 arithmetic.
+
+    CUDA divides by a CPU scalar as a multiplication by its float32 reciprocal, the CPU divides.
+    """
+    one = np.float32(1)
+    if cuda:
+        return one - np.float32(low) * (one / np.float32(num))
+    return one - np.float32(low) / np.float32(num)
 
 
 def _pad_index(offsets: list[int], lens: list[int], device: torch.device) -> tuple[torch.Tensor, torch.Tensor]:
@@ -158,168 +481,3 @@ def _pad_index(offsets: list[int], lens: list[int], device: torch.device) -> tup
     idx = device_tensor(offsets, device=device)[:, None] + ar[None]
     mask = ar[None] < device_tensor(lens, device=device)[:, None]
     return idx * mask, mask
-
-
-Match = tuple[torch.Tensor, torch.Tensor]  # `[S, 2]` keypoint index pairs, `[S]` scores
-
-
-def _head(net: LightGlue, layer: int, s0: _Side, s1: _Side, pairs: list[int]) -> list[Match]:
-    """`log_assignment[layer]` + `filter_matches` of the given pairs (positions)."""
-    out: list[Match] = []
-    head: Any = net.log_assignment[layer]  # MatchAssignment
-    d = net.conf.descriptor_dim
-    for start in range(0, len(pairs), _HEAD_PAIRS):
-        group = pairs[start : start + _HEAD_PAIRS]
-        i0, mask0 = _pad_index([s0.offsets[b] for b in group], [s0.lens[b] for b in group], s0.desc.device)
-        i1, mask1 = _pad_index([s1.offsets[b] for b in group], [s1.lens[b] for b in group], s1.desc.device)
-        desc0, desc1 = s0.desc[i0], s1.desc[i1]  # [G, M, D], [G, N, D]
-        mdesc0, mdesc1 = head.final_proj(desc0) / d**0.25, head.final_proj(desc1) / d**0.25
-        sim = torch.bmm(mdesc0, mdesc1.transpose(1, 2))
-        del mdesc0, mdesc1
-        sim.masked_fill_(~mask0[:, :, None] | ~mask1[:, None, :], -float("inf"))
-        lz0 = F.logsigmoid(head.matchability(desc0).squeeze(-1))  # [G, M]
-        lz1 = F.logsigmoid(head.matchability(desc1).squeeze(-1))  # [G, N]
-        del desc0, desc1
-        lse0 = torch.logsumexp(sim, 2).masked_fill_(~mask0, 0)  # rows
-        lse1 = torch.logsumexp(sim, 1).masked_fill_(~mask1, 0)  # columns
-        # upstream `sigmoid_log_double_softmax`: scores[i, j] = 2 sim - lse0[i] - lse1[j] + lz0[i] + lz1[j] (both
-        # log-softmaxes contain sim); the row argmax ignores the terms in i and vice versa
-        sim.mul_(2)
-        max0 = (sim - lse1[:, None, :]).add_(lz1[:, None, :]).max(2)
-        m0 = max0.indices
-        m1 = column_argmax(sim.sub_(lse0[:, :, None]).add_(lz0[:, :, None]))
-        del sim
-        mscores0 = (max0.values - lse0 + lz0).exp()
-        mutual0 = torch.arange(m0.shape[1], device=m0.device)[None] == m1.gather(1, m0)
-        valid0 = mutual0 & (mscores0 > net.conf.filter_threshold) & mask0
-        counts = valid0.sum(1).tolist()
-        nz = torch.nonzero_static(valid0, size=sum(counts)) if valid0.is_cuda else valid0.nonzero()
-        g, i = nz[:, 0], nz[:, 1]
-        j = m0[g, i]
-        kp0 = s0.ind[i0[g, i]]
-        kp1 = s1.ind[i1[g, j]]
-        matches = torch.stack([kp0, kp1], -1)
-        scores = mscores0[g, i]
-        for k, c in enumerate(counts):
-            a = sum(counts[:k])
-            out.append((matches[a : a + c], scores[a : a + c]))
-    return out
-
-
-Features = tuple[dict[str, torch.Tensor], dict[str, torch.Tensor]]  # upstream's `image0`, `image1` dicts
-
-
-def match_many(net: LightGlue, features: list[Features]) -> list[dict[str, torch.Tensor]]:
-    """Upstream's forward on many pairs at once: a dict with `matches` `[S, 2]` and `scores` `[S]` per pair.
-
-    `features`: `(image0, image1)` feature dicts (`keypoints` `[1, M, 2]`, `descriptors` `[1, M, C]`, `image_size`
-    `[1, 2]`) per pair, as upstream's `data`. Adaptive depth (`depth_confidence`) and width (`width_confidence`)
-    decided per pair as upstream.
-    """
-    device = features[0][0]["keypoints"].device
-    empty = (torch.empty((0, 2), dtype=torch.long, device=device), torch.empty(0, device=device))
-    results: list[Match] = [empty] * len(features)
-    active = [p for p, (f0, f1) in enumerate(features) if f0["keypoints"].shape[1] and f1["keypoints"].shape[1]]
-    if active:
-        _layers(net, features, active, results)
-    return [{"matches": m, "scores": s} for m, s in results]
-
-
-class _Batch:
-    """The active pairs: both packed sides, the pairs' positions in `features` and their original keypoint counts."""
-
-    def __init__(self, net: LightGlue, features: list[Features], active: list[int]) -> None:
-        self.net = net
-        self.active = active
-        self.s0, self.s1 = (self._side(features, k) for k in (0, 1))
-        self.num_points = [m + n for m, n in zip(self.s0.lens, self.s1.lens, strict=True)]
-
-    def _side(self, features: list[Features], k: int) -> _Side:
-        feats = [features[p][k] for p in self.active]
-        lens = [f["keypoints"].shape[1] for f in feats]
-        kpts = torch.cat([f["keypoints"][0] for f in feats])
-        size = torch.cat([f["image_size"].expand(n, 2) for f, n in zip(feats, lens, strict=True)]).to(kpts)
-        kpts = (kpts - size / 2) / (size.max(-1).values / 2)[:, None]  # upstream `normalize_keypoints`
-        desc = self.net.input_proj(torch.cat([f["descriptors"][0] for f in feats]).contiguous())
-        return _Side(desc, _posenc(self.net, kpts), lens)
-
-    def layer(self, i: int) -> None:
-        layer: Any = self.net.transformers[i]  # TransformerLayer
-        x0 = _self_block(layer.self_attn, self.s0)
-        x1 = _self_block(layer.self_attn, self.s1)
-        self.s0.desc, self.s1.desc = _cross_block(layer.cross_attn, x0, x1, self.s0, self.s1)
-
-    def stopped(self, i: int, token0: torch.Tensor, token1: torch.Tensor) -> list[int]:
-        """Upstream `check_if_stop` per pair: the positions of the pairs that stop after layer `i`."""
-        thresholds: Any = self.net.confidence_thresholds  # buffer [n_layers]
-        cth: torch.Tensor = thresholds[i]
-        low = torch.zeros(len(self.active), device=cth.device)
-        low.index_add_(0, self.s0.seg, (token0 < cth).float())
-        low.index_add_(0, self.s1.seg, (token1 < cth).float())
-        ratio = 1.0 - low / device_tensor(self.num_points, device=cth.device, dtype=torch.float32)
-        stop = (ratio > self.net.conf.depth_confidence).tolist()
-        return [k for k, done in enumerate(stop) if done]
-
-    def head(self, i: int, pairs: list[int], results: list[Match]) -> None:
-        for p, r in zip(
-            [self.active[k] for k in pairs],
-            _head(self.net, i, self.s0, self.s1, pairs),
-            strict=True,
-        ):
-            results[p] = r
-
-    def keep(self, i: int, continuing: list[int], tokens: tuple[torch.Tensor | None, torch.Tensor | None]) -> None:
-        """Drop the pairs not in `continuing`; prune the tokens of the others as upstream (`get_pruning_mask`)."""
-        net = self.net
-        pruning_th = net.pruning_min_kpts(self.s0.desc.device)
-        sides = (self.s0, self.s1)
-        prune = [net.conf.width_confidence > 0 and any(side.lens[k] > pruning_th for k in continuing) for side in sides]
-        if not any(prune) and len(continuing) == len(self.active):
-            return
-        masks: list[torch.Tensor] = []
-        lengths: list[torch.Tensor] = []
-        for side, token, enabled in zip(sides, tokens, prune, strict=True):
-            if enabled:
-                head: Any = net.log_assignment[i]  # MatchAssignment
-                keep = net.get_pruning_mask(token, head.get_matchability(side.desc), i)  # ty: ignore[invalid-argument-type] - upstream accepts None
-                keep |= (side.cu.diff() <= pruning_th)[side.seg]
-                counts = torch.zeros_like(side.cu[1:]).index_add_(0, side.seg, keep.int())
-            else:
-                keep = torch.ones(side.desc.shape[0], dtype=torch.bool, device=side.desc.device)
-                counts = side.cu.diff()
-            masks.append(keep)
-            lengths.append(counts)
-        # Keep the initial empty result if either side emptied. Re-pruning would lose confidence protection.
-        n0, n1 = torch.stack(lengths).tolist()
-        continuing = [k for k in continuing if n0[k] and n1[k]]
-        if continuing:
-            self.s0.select(masks[0], n0, continuing)
-            self.s1.select(masks[1], n1, continuing)
-        self.active = [self.active[k] for k in continuing]
-        self.num_points = [self.num_points[k] for k in continuing]
-
-
-def _layers(net: LightGlue, features: list[Features], active: list[int], results: list[Match]) -> None:
-    """The transformer layers with per-pair early stop and pruning; the head result of every pair into `results`."""
-    conf = net.conf
-    batch = _Batch(net, features, active)
-    for i in range(conf.n_layers):
-        batch.layer(i)
-        b = len(batch.active)
-        if i == conf.n_layers - 1:  # no early stopping or adaptive width at the last layer
-            batch.head(i, list(range(b)), results)
-            break
-        tokens: tuple[torch.Tensor | None, torch.Tensor | None] = (None, None)
-        done: list[int] = []
-        if conf.depth_confidence > 0:
-            tokens = net.token_confidence[i](batch.s0.desc, batch.s1.desc)
-            done = batch.stopped(i, *tokens)
-            if done:
-                batch.head(i, done, results)
-        if len(done) == b:
-            break
-        if done or conf.width_confidence > 0:
-            stopped = set(done)
-            batch.keep(i, [k for k in range(b) if k not in stopped], tokens)
-            if not batch.active:
-                break
