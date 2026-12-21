@@ -20,7 +20,7 @@
    "outputs": [],
    "properties": {},
    "widgets_values": [
-    "**Needs in ComfyUI's `input` folder:** `clip0.png` .. `clip3.png`\n\nClick to track: one click at the image centre of the first frame (positive_points = 384,384) and SAM 2.1 follows that object through the clip (clip0.png .. clip3.png). Edit the point in pixels of the first frame. Bottom: the same with the segment-anything-2 pack by kijai (video segmentor, add points on frame 0, then propagate). Measured: about 1.6x faster than that pack.\n\n**Orange group:** the same task in another pack; install it, or delete the group."
+    "**Needs in ComfyUI's `input` folder:** `clip0.png` .. `clip3.png`\n\nClick to track: one click on the bear in the first frame (positive_points = 280,290) and SAM 2.1 follows that object through the clip (clip0.png .. clip3.png). Edit the point in pixels of the first frame. Bottom: the same with the segment-anything-2 pack by kijai (video segmentor, add points on frame 0, then propagate). Measured: about 1.6x faster than that pack.\n\n**Orange group:** the same task in another pack; install it, or delete the group."
    ]
   },
   {
@@ -326,7 +326,7 @@
     "sam2.1-hiera-small",
     "auto",
     "auto",
-    "384,384",
+    "280,290",
     "",
     "",
     false
@@ -459,7 +459,7 @@
    "properties": {},
    "title": "click point (JSON)",
    "widgets_values": [
-    "[{\"x\": 384, \"y\": 384}]"
+    "[{\"x\": 280, \"y\": 290}]"
    ]
   },
   {

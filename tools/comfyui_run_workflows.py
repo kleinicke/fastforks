@@ -502,7 +502,14 @@ def save_thumb(port: int, shot: Json, path: Path, *, width: int = 512, max_bytes
 def _view(port: int, shot: Json) -> Image.Image:
     q = urllib.parse.urlencode({k: shot.get(k, "") for k in ("filename", "subfolder", "type")})
     with urllib.request.urlopen(f"http://127.0.0.1:{port}/view?{q}", timeout=60) as r:
-        return Image.open(io.BytesIO(r.read())).convert("RGB")
+        im = Image.open(io.BytesIO(r.read()))
+    if im.mode not in {"RGBA", "LA", "PA"} and "transparency" not in im.info:
+        return im.convert("RGB")
+    im = im.convert("RGBA")  # a cut-out: show the transparent part as a checkerboard
+    cells = (np.indices((im.height, im.width)) // 16).sum(0) % 2
+    board = Image.fromarray(np.where(cells[..., None] == 1, 205, 245).astype(np.uint8).repeat(3, 2))
+    board.paste(im, mask=im.getchannel("A"))
+    return board
 
 
 SHEET_TILES = 8

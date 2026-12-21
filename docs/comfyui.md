@@ -365,7 +365,8 @@ w05 detection-01, w35 -02, w06 pose-01, w07 restoration-01, w32 -02, w12 -03, w2
 w09 stereo-flow-01, w10 -02, w38 -03, w25 ocr-documents-01, w37 -02, w36 -03, w34 tagging-01, w44 -02, w15 geometry-3d-01,
 w16 -02, w20 -03, w21 -04, w18 -05, w19 -06, w23 -07, w26 -08, w27 -09, w28 -10, w29 -11; new: geometry-3d-12, video-04, restoration-05, depth-05. Since the file names lost their `fastforks-` prefix and the longest slugs were shortened (for example geometry-3d-01_sfm, stereo-flow-02_flow_vs_cn_aux, geometry-3d-12_splat_dataset), the numbers stay and the category-number prefix is the stable name.
 
-Each workflow ships with a thumbnail of the same name (`.jpg`) from a real run, and a note node that says what to
+Each workflow ships with a thumbnail of the same name (`.jpg`) from a real run: its input next to the first image of
+each output node, labelled with the model (`tools/comfyui_run_workflows.py run --sheets`), and a note node that says what to
 change. Copy the `*.json`
 files into `ComfyUI/user/default/workflows/` (or drag one into
 the UI; ComfyUI also lists them under the pack's templates). They load these images from ComfyUI's `input` folder;

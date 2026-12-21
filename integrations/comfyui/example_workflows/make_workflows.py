@@ -872,8 +872,9 @@ def w14_video_matte() -> WF:
     note(
         g,
         "Video matting (MatAnyone, non-commercial weights): a mask of the first frame (here the object under a "
-        "click, from Segment; move the click to pick another object) is followed through the clip, giving an alpha "
-        "per frame. Only the first mask of a batch is used. Frames are read one at a time, so long clips fit.",
+        "click on the bear, from Segment; move the click to pick another object) is followed through the clip, "
+        "giving an alpha per frame. Only the first mask of a batch is used. Frames are read one at a time, "
+        "so long clips fit.",
     )
     imgs = [load(g, f"clip{i}.png", 0, i * 360) for i in range(4)]
     b = g.add("ImageBatch", 330, 0, size=(200, 50), image1=(imgs[0], 0), image2=(imgs[1], 0))
@@ -886,7 +887,7 @@ def w14_video_matte() -> WF:
         size=(330, 230),
         title="first-frame mask (click)",
         image=(imgs[0], 0),
-        positive_points="384,384",
+        positive_points="280,290",
     )
     n = g.add("FastforksVideoMatte", 960, 0, size=(330, 230), frames=(b, 0), mask=(first, 0))
     preview(g, n, 1320, 0, slot=1, mask=True)
@@ -1597,7 +1598,7 @@ def w40_video_segment_click() -> WF:
     g = WF()
     note(
         g,
-        "Click to track: one click at the image centre of the first frame (positive_points = 384,384) and SAM 2.1 "
+        "Click to track: one click on the bear in the first frame (positive_points = 280,290) and SAM 2.1 "
         "follows that object through the clip (clip0.png .. clip3.png). Edit the point in pixels of the first frame. "
         "Bottom: the same with the segment-anything-2 pack by kijai (video segmentor, add points on frame 0, then "
         "propagate). Measured: about 1.6x faster than that pack.",
@@ -1611,7 +1612,7 @@ def w40_video_segment_click() -> WF:
         title=role("FastforksVideoSegment"),
         model="sam2.1-hiera-small",
         frames=(clip, 0),
-        positive_points="384,384",
+        positive_points="280,290",
     )
     preview(g, n, 960, 0, mask=True)
     sam = g.add(
@@ -1632,7 +1633,7 @@ def w40_video_segment_click() -> WF:
         size=(300, 80),
         third_party=True,
         title="click point (JSON)",
-        value='[{"x": 384, "y": 384}]',
+        value='[{"x": 280, "y": 290}]',
     )
     add = g.add(
         "Sam2VideoSegmentationAddPoints",
