@@ -8,8 +8,10 @@ from fastforks._core.kernels import cubin_library, linear
 
 SIGNATURES = {
     "interaction": "pppppiilllllll",
-    "win_attn16": "pppllllllliiiiiiiiif",
-    "win_attn32": "pppllllllliiiiiiiiif",
+    "win_heads16": "pppllllllliiiiiiiiifi",
+    "win_heads32": "pppllllllliiiiiiiiifi",
+    "win_heads16v": "pppllllllliiiiiiiiifi",
+    "win_heads32v": "pppllllllliiiiiiiiifi",
 }
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 
@@ -93,12 +95,12 @@ def window_attention(  # noqa: PLR0913, PLR0917 - the window geometry
         msg = "Expected float16 [3, B, H, W, C] / [B, H, W, C] views, a float32 table and a supported window"
         raise ValueError(msg)
     dd = 16 if d <= 16 else 32  # noqa: PLR2004 - the zero-padded head size
-    smem = (2 * n * (dd + 8) + dd * (n + 8)) * 2 + table.shape[1] * 4
+    wide = d % 8 == 0 and qkv.data_ptr() % 16 == 0 and all(s % 8 == 0 for s in qkv.stride()[:4])  # 16-byte K / V loads
     gh, gw = h // hs, w // ws
     load(out.device).launch(
-        f"win_attn{dd}",
-        (b * gh * gw, heads, 1),
-        (256, 1, 1),
+        f"win_heads{dd}{'v' if wide else ''}",
+        (b * gh * gw * heads, 1, 1),
+        (32 * min(8, n // 16), 1, 1),  # a warp per 16 queries
         qkv,
         out,
         table,
@@ -113,5 +115,6 @@ def window_attention(  # noqa: PLR0913, PLR0917 - the window geometry
         gw,
         *shift,
         float(scale),
-        smem=smem,
+        heads,
+        smem=2 * n * (dd + 8) * 2 + table.shape[1] * 4,  # K, V and the table
     )
