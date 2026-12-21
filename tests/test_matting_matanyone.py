@@ -70,12 +70,16 @@ def test_fused_group_upsample_preserves_frame_skips(objects: int) -> None:
     assert torch.equal(actual, expected)
 
 
-@pytest.mark.gpu
-@torch.inference_mode()
-def test_pool_before_join_preserves_decoder_state() -> None:
-    """Match the full-resolution join for both prediction heads and the recurrent state."""
-    if not torch.cuda.is_available():
-        pytest.skip("no CUDA device")
+DECODE_CASES = (
+    {},
+    {"seg_pass": True},
+    {"last_mask": True, "sigmoid_residual": True},
+    {"last_mask": True},
+    {"update_sensory": False},
+)
+
+
+def _decoder_inputs() -> tuple:
     torch.manual_seed(7)
     dec = mat.MaskDecoder(_config(CONFIG).model).eval().to("cuda", memory_format=torch.channels_last)
     mat.override(dec.sensory_update, mat._sensory_update)
@@ -83,19 +87,52 @@ def test_pool_before_join_preserves_decoder_state() -> None:
     dims = CONFIG["model"]["pixel_encoder"]["ms_dims"]
     feats = [torch.randn(1, d, h >> s, w >> s, device="cuda") for d, s in zip(dims, (4, 3, 2, 1, 0), strict=True)]
     readout = torch.randn(1, 1, 256, h // 16, w // 16, device="cuda")
-    sensory = torch.randn_like(readout)
-    last = torch.rand(1, 1, h, w, device="cuda")
+    return dec, feats, readout, torch.randn_like(readout), torch.rand(1, 1, h, w, device="cuda")
+
+
+@pytest.mark.gpu
+@torch.inference_mode()
+def test_pool_before_join_preserves_decoder_state(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Match the full-resolution join for both prediction heads and the recurrent state (PyTorch logit head)."""
+    if not torch.cuda.is_available():
+        pytest.skip("no CUDA device")
+    monkeypatch.setattr(mat, "_head_kernel_fits", lambda *_: False)
+    dec, feats, readout, sensory, last = _decoder_inputs()
     with torch.autocast("cuda", dtype=torch.float16):
-        for kwargs in (
-            {},
-            {"seg_pass": True},
-            {"last_mask": last, "sigmoid_residual": True},
-            {"update_sensory": False},
-        ):
+        for case in DECODE_CASES:
+            kwargs = {**case, "last_mask": last} if "last_mask" in case else case
             expected = dec(feats, readout, sensory, **kwargs)
             actual = mat._decode_one(dec, feats, readout, sensory, **kwargs)
             for a, b in zip(actual, expected, strict=True):
                 assert torch.equal(a, b)
+
+
+@pytest.mark.gpu
+@torch.inference_mode()
+def test_head_kernel_matches_float32_head(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`head_conv` logits (relu + conv + residual epilogue) = the float32 PyTorch head without TF32 (fp32 rounding)."""
+    if not torch.cuda.is_available():
+        pytest.skip("no CUDA device")
+    dec, feats, readout, sensory, last = _decoder_inputs()
+    monkeypatch.setattr(torch.backends.cudnn, "allow_tf32", False)
+    fits, used = mat._head_kernel_fits, []
+
+    def recorded(*args: object) -> bool:
+        used.append(fits(*args))
+        return used[-1]
+
+    with torch.autocast("cuda", dtype=torch.float16):
+        for case in DECODE_CASES:
+            kwargs = {**case, "update_sensory": False} | ({"last_mask": last} if "last_mask" in case else {})
+            used.clear()
+            monkeypatch.setattr(mat, "_head_kernel_fits", recorded)
+            actual = mat._decode_one(dec, feats, readout, sensory, **kwargs)[1]
+            assert used == [True]
+            monkeypatch.setattr(mat, "_head_kernel_fits", lambda *_: False)
+            expected = mat._decode_one(dec, feats, readout, sensory, **kwargs)[1]
+            assert actual.dtype == expected.dtype == torch.float32
+            err = (actual - expected).abs()
+            assert bool((err <= 1e-5 * (1 + expected.abs())).all()), err.max().item()
 
 
 @pytest.mark.gpu
