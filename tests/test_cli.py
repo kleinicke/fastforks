@@ -768,4 +768,6 @@ def test_all_archs_only_includes_relevant_conditional_binaries(monkeypatch, caps
     assert all(":sm_120:" in line for line in flash)
     monkeypatch.setattr(kernels, "_host", lambda: "linux-aarch64")
     assert cli.main(["download", "clip-b16-openai", "--kernels-only", "--all-archs", "--dry-run"]) == 0
-    assert "flash_hacc@" not in capsys.readouterr().out
+    flash = [line for line in capsys.readouterr().out.splitlines() if line.startswith("flash_hacc@")]
+    assert flash  # an sm_120 Arm GPU JIT-compiles the compute_87 PTX; the Jetson's sm_87 build is not for sm_120
+    assert all(":compute_87:" in line for line in flash)

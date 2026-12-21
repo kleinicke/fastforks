@@ -306,7 +306,7 @@ CPU, float32: max |diff| <= 1e-06 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `matanyone` | 5e-05 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120`, `image_normalize@592f5511307a:sm_120`, `seg_up@28c57b50bfb8:sm_120` |
+| `matanyone` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120`, `image_normalize@592f5511307a:sm_120`, `seg_up@28c57b50bfb8:sm_120` |
 
 ### Limitations
 
