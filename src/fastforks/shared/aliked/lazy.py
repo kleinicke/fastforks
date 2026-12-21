@@ -13,7 +13,8 @@ image. `install(aliked)` keeps the four levels as they are and:
   and the samples' bilinear interpolation (zero padding) of those pixels as upstream's `grid_sample`.
 
 `detection_maps` returns `(*levels, score_map, nms_scores)`; `forward` reads it. `graph_maps(aliked)` replays the
-feature levels from a CUDA graph per input size. Scoring and NMS use ordinary allocator buffers.
+feature levels from a CUDA graph per input size. Scoring and NMS use ordinary allocator buffers. `fuse_describe(aliked)`
+reads the patches and samples in `aliked_sddh` kernels.
 """
 
 from __future__ import annotations
@@ -27,7 +28,7 @@ import torch.nn.functional as F
 from fastforks._core.patch import override
 from fastforks._core.sampling import grid_sample
 from fastforks._core.upload import device_tensor
-from fastforks.kernels import aliked_stem
+from fastforks.kernels import aliked_sddh, aliked_stem
 from fastforks.shared.cuda_graphs import GraphCache
 
 from .net.aliked import InputPadder, simple_nms
@@ -63,6 +64,18 @@ def fuse_stem(aliked: ALIKED) -> None:
         raise NotImplementedError(msg)
     vars(aliked)["stem_params"] = aliked_stem.pack(aliked)
     override(aliked, _fused_detection_maps, "detection_maps")
+
+
+def fuse_describe(aliked: ALIKED) -> None:
+    """Read SDDH's patches and samples of the normalized map from the levels in `aliked_sddh` kernels (LightGlue).
+
+    After `install`. The pixel gathers, coarse-level `grid_sample`s, concatenations and norms of `describe` become two
+    kernel launches per image: the same descriptors up to float32 rounding.
+    """
+    if aliked.desc_head.kernel_size != aliked_sddh.PATCH:
+        msg = "aliked_sddh covers SDDH's 3 x 3 patches"
+        raise NotImplementedError(msg)
+    vars(aliked)["fused_describe"] = True
 
 
 def _fused_detection_maps(self: ALIKED, image: torch.Tensor) -> tuple[torch.Tensor, ...]:
@@ -217,7 +230,8 @@ def forward(self: ALIKED, data: dict) -> dict:
     out = {"keypoints": wh * (torch.stack(keypoints) + 1) / 2.0 + 0.0, "keypoint_scores": torch.stack(kptscores)}
     if self.describe:
         pad = InputPadder(h, w, _DIV_BY)._pad  # noqa: SLF001 - [left, right, top, bottom]
-        out["descriptors"] = torch.stack(describe(self.desc_head, levels, (pad[2], pad[0]), (h, w), keypoints))
+        run = _fused_describe if vars(self).get("fused_describe") else describe
+        out["descriptors"] = torch.stack(run(self.desc_head, levels, (pad[2], pad[0]), (h, w), keypoints))
     return out
 
 
@@ -258,6 +272,34 @@ def describe(
         features = _bilinear(image, size, pos.reshape(-1, 2))  # [C, N_kpts * n_pos]
         features = features.reshape(-1, n_kpts, n_pos, 1).permute(1, 0, 2, 3)  # [N_kpts, C, n_pos, 1]
         features = torch.selu_(head.sf_conv(features)).squeeze(-1)  # [N_kpts, C, n_pos]
+        descs = torch.einsum("ncp,pcd->nd", features, head.agg_weights)  # [N_kpts, C]
+        descriptors.append(F.normalize(descs, p=2.0, dim=1))
+    return descriptors
+
+
+def _fused_describe(
+    head: SDDH,
+    levels: list[torch.Tensor],
+    offset: tuple[int, int],
+    size: tuple[int, int],
+    keypoints: list[torch.Tensor],
+) -> list[torch.Tensor]:
+    """`describe` with the patches and samples read by `aliked_sddh` kernels (`fuse_describe`)."""
+    h, w = size
+    wh = device_tensor([[w - 1, h - 1]], device=levels[0].device)
+    max_offset = max(h, w) / 4.0
+    maps = aliked_sddh.prepare(levels)
+    descriptors = []
+    for ib, kptsi in enumerate(keypoints):
+        if not len(kptsi):
+            weights = cast("torch.Tensor", head.agg_weights)
+            descriptors.append(weights.new_empty((0, weights.shape[-1])))
+            continue
+        kptsi_wh = (kptsi / 2 + 0.5) * wh
+        patch = aliked_sddh.patches(maps, ib, offset, size, kptsi_wh)  # [N_kpts, C, ps, ps]
+        off = head.offset_conv(patch)  # [N_kpts, 2*n_pos, 1, 1], clamped in the kernel
+        features = aliked_sddh.samples(maps, ib, offset, size, kptsi_wh, off, max_offset)  # [N_kpts, C, n_pos]
+        features = torch.selu_(head.sf_conv(features[..., None])).squeeze(-1)  # [N_kpts, C, n_pos]
         descs = torch.einsum("ncp,pcd->nd", features, head.agg_weights)  # [N_kpts, C]
         descriptors.append(F.normalize(descs, p=2.0, dim=1))
     return descriptors
