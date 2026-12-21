@@ -8551,3 +8551,30 @@ for _ref, _kernels, _weight_files in _MATCHING_2026_12_21:
         APPROVED[_ref, "kernels", "float32", "matching-pair", (_image, _image)] = _profiles(
             (_kernels, _weight_files), _TORCH_214_NATIVE_OMP_UNSET_THREADS_8
         )
+
+# aliked-lightglue after the 2026-12-21 ALIKED / LightGlue kernel round, same trial and host runtime: 384x640 steady
+# 8.68 -> 7.87 ms, total 131.0 -> 123.5 ms, 282 MiB reserved, receipt 19e08ed8d38c; 480x640 (total -3.3 %) and 768x1024
+# (-4.5 %) stay eager (results/2026-12-21_lightglue_pair_graphs.md).
+_ALIKED_LG_IMAGE: TensorSignature = ("f32-bchw-contiguous", (1, 3, 384, 640))
+APPROVED["aliked-lightglue@1", "kernels", "float16", "matching-pair", (_ALIKED_LG_IMAGE, _ALIKED_LG_IMAGE)] = _profiles(
+    (
+        (
+            "aliked_sddh@c02410c90ea4:sm_120",
+            "aliked_stem@df7746c33cbe:sm_120",
+            "cudnn_hacc@cudnn92400",
+            "cutlass_conv@988138e042cb:sm_120",
+            "deform_conv@bed8be26c52e:sm_120",
+            "flash_hacc@2d398ef664a9:sm_120",
+            "igev@9e0975f1e04d:sm_120",
+            "lightglue_ops@2b0e4b510fd0:sm_120",
+            "norm_act@85c1ca5313fb:sm_120",
+            "resize_cat@60f9273249a3:sm_120",
+            "vit_gemm@1ace44bff523:sm_120",
+        ),
+        (
+            "d975e965b105311a6143194852297dff4f02aea5cc2e10cecfed966ca0e22503",
+            "5be8704840ed662d9d8c561bf7279c222092674e7eb05fd0feab94899e9d82f2",
+        ),
+    ),
+    _TORCH_214_NATIVE_OMP_UNSET_THREADS_8,
+)
