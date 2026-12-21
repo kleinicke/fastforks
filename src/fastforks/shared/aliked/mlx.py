@@ -120,6 +120,8 @@ class _Deform:
         sy, sx = (runtime_scalar(2.0 / max(n - 1, 1), mx.float32) for n in (h, w))
         grid = mx.stack(((gx + tx + off[..., 1]) * sx - 1.0, (gy + ty + off[..., 0]) * sy - 1.0), axis=-1)
         grid = grid.transpose(2, 0, 1, 3).reshape(1, k * h, w, 2)  # tap-major rows
+        if h == 1 or w == 1:  # a zero row / column: align_corners=True maps a one-pixel axis to that pixel
+            x = mx.pad(x, [(0, 0), (0, int(h == 1)), (0, int(w == 1)), (0, 0)])
         cols = grid_sample(x, grid, align_corners=True, border=False).reshape(k, h * w, c)
         y = cols.transpose(1, 0, 2).reshape(h * w, k * c) @ self.weight
         return (y if self.bias is None else y + self.bias).reshape(1, h, w, -1)

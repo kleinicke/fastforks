@@ -36,6 +36,35 @@ def test_fit_reason(c, dg, fits):
     assert (dk.fit_reason(c, dg) is None) == fits
 
 
+@pytest.mark.parametrize(
+    ("h", "w", "stride", "dil", "dg", "modulated"),
+    [
+        (1, 12, 1, 1, 1, False),
+        (5, 1, 1, 2, 2, True),
+        (1, 1, 1, 1, 1, True),
+        (2, 7, 2, 1, 1, False),
+        (6, 9, 1, 1, 2, True),
+    ],
+)
+def test_plain_op_matches_torchvision(h, w, stride, dil, dg, modulated):  # noqa: PLR0913, PLR0917 - geometry
+    """`fastforks.shared.deform_conv` (the plain-PyTorch op of AANet, ALIKED and BiRefNet) is torchvision's
+    `deform_conv2d`, also on one-pixel axes (zeros around the pixel, not the pixel itself)."""
+    ops = pytest.importorskip("torchvision.ops")
+    from fastforks.shared.deform_conv import modulated_deform_conv  # noqa: PLC0415
+
+    g = torch.Generator().manual_seed(h * w)
+    c, o, k = 8, 6, 9
+    ho, wo = (h - 1) // stride + 1, (w - 1) // stride + 1
+    shapes = [(2, c, h, w), (2, dg * 2 * k, ho, wo), (2, dg * k, ho, wo), (o, c, 3, 3), (o,)]
+    x, off, mask, wt, bias = (torch.randn(n, generator=g, dtype=torch.float64) for n in shapes)
+    off, mask = off * 2, mask.sigmoid() if modulated else None
+    args = (x, off, mask, wt, bias)
+    got = modulated_deform_conv(*(None if t is None else t.float() for t in args), stride, dil, dil, 1, dg)
+    want = ops.deform_conv2d(x, off, wt, bias, stride, dil, dil, mask)
+    assert got.shape == want.shape
+    torch.testing.assert_close(got.double(), want, atol=1e-4, rtol=1e-4)
+
+
 def _args(c=32, o=32, h=12, w=14, dg=2, om_channels=None):  # noqa: PLR0913, PLR0917 - geometry
     x = torch.zeros(1, c, h, w, dtype=torch.float16).contiguous(memory_format=CL)
     om = torch.zeros(1, om_channels or dg * 27, h, w, dtype=torch.float16).contiguous(memory_format=CL)
@@ -70,6 +99,8 @@ def test_rejects_nchw_input():
         (1, 16, 16, 15, 21, 1, 2, 2, True),
         (2, 48, 40, 17, 23, 1, 1, 1, False),
         (1, 64, 200, 13, 19, 1, 2, 4, True),
+        (1, 32, 32, 1, 12, 1, 1, 1, False),  # ALIKED's block4 on a 32-pixel-high image
+        (1, 16, 16, 9, 1, 1, 1, 2, True),
     ],
 )
 def test_matches_reference(b, c, o, h, w, stride, dil, dg, modulated):  # noqa: PLR0913, PLR0917 - geometry
