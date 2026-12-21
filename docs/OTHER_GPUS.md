@@ -125,6 +125,7 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 |---|---|
 | `acv_volume` | fast_acvnet |
 | `affine_silu` | sapiens |
+| `aliked_sddh` | lightglue |
 | `aliked_stem` | flexglue |
 | `attn128` | ben2 (linux:sm_120) |
 | `bilinear_cl` | ben2, birefnet, inspyrenet, vitmatte, zoedepth |
