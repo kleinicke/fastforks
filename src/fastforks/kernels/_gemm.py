@@ -16,6 +16,8 @@ def row_stride(t: torch.Tensor, m: int, n: int, what: str, library: str) -> int:
         raise ValueError(msg)
     if t.is_contiguous():
         return n
+    if t.ndim == 2 and t.shape[1] == n:  # noqa: PLR2004 - [m, n] with strided rows (a column slice): no view
+        return t.stride(0)
     try:
         return t.view(m, n).stride(0)
     except RuntimeError:

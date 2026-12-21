@@ -16,9 +16,8 @@ import torch.nn.functional as F
 from fastforks._core.errors import KernelUnavailableError
 from fastforks.kernels import flash_hacc
 
-pytestmark = pytest.mark.gpu
 
-
+@pytest.mark.gpu
 @pytest.mark.parametrize("d", [64, 40, 80, 72, 96, 56, 32])
 @pytest.mark.parametrize(("nq", "nk"), [(1000, 1000), (333, 77)])
 @pytest.mark.parametrize("tiles", [1, 2])
@@ -38,6 +37,7 @@ def test_matches_sdpa(d: int, nq: int, nk: int, tiles: int, scores: str) -> None
     assert (o.float() - ref.float()).abs().max().item() < 5e-3
 
 
+@pytest.mark.gpu
 @pytest.mark.parametrize("cross", [False, True])
 @pytest.mark.parametrize("tiles", [1, 2])
 @pytest.mark.parametrize("scores", ["fp32", "fp16"])
@@ -68,6 +68,34 @@ def test_varlen_equals_per_segment_attention(*, cross: bool, tiles: int, scores:
         assert torch.equal(out[a:b], ref[0].transpose(0, 1)), s
 
 
+def _layout(**change: torch.Tensor) -> dict[str, torch.Tensor]:
+    """A valid `varlen` call (CPU tensors: two segments of 4 and 6 rows, row stride 768) with `change` applied."""
+    q, k, v = torch.zeros(10, 3, 4, 64, dtype=torch.float16).unbind(1)
+    i32 = {"dtype": torch.int32}
+    call = {"q": q, "k": k, "v": v, "cu": torch.tensor([0, 4, 10], **i32), "kstart": torch.tensor([0, 4], **i32)}
+    return {**call, "klen": torch.tensor([4, 6], **i32), **change}
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"q": torch.zeros(10, 4, 32, dtype=torch.float16)},  # head dim
+        {"k": torch.zeros(10, 2, 64, dtype=torch.float16)},  # heads
+        {"v": torch.zeros(10, 4, 64)},  # dtype
+        {"q": torch.zeros(10, 4, 128, dtype=torch.float16)[..., ::2]},  # head-dim stride
+        {"k": torch.zeros(2568, dtype=torch.float16)[1:2561].view(10, 4, 64)},  # 2-byte aligned
+        {"v": torch.zeros(10, 260, dtype=torch.float16)[:, :256].view(10, 4, 64)},  # row stride 260
+        {"cu": torch.tensor([0, 4], dtype=torch.int32)},  # S + 1 starts
+        {"kstart": torch.tensor([0, 4])},  # int64
+        {"klen": torch.tensor([4, 0, 6, 0], dtype=torch.int32)[::2]},  # not contiguous
+    ],
+)
+def test_varlen_rejects_other_layouts(change: dict[str, torch.Tensor]) -> None:
+    with pytest.raises(ValueError, match=r"flash_hacc\.varlen"):
+        flash_hacc.varlen(**_layout(**change), max_len=6)
+
+
+@pytest.mark.gpu
 @pytest.mark.parametrize(("kh", "kw"), [(17, 24), (8, 10)])
 @pytest.mark.parametrize("tiles", [1, 2])
 @pytest.mark.parametrize("scores", ["fp32", "fp16"])
@@ -97,6 +125,7 @@ def _large_qkv(n: int, d: int) -> list[torch.Tensor]:
     return [(q * 60).half(), (k * 8).half(), v.half()]
 
 
+@pytest.mark.gpu
 @pytest.mark.parametrize("d", [64, 40, 80])
 def test_large_scores_stay_exact(d: int) -> None:
     if not torch.cuda.is_available():
@@ -116,6 +145,7 @@ def test_large_scores_stay_exact(d: int) -> None:
     assert (orp.float() - F.scaled_dot_product_attention(*_large_qkv(700, 64)).float()).abs().max().item() < 5e-3
 
 
+@pytest.mark.gpu
 def test_sd2_self_attention_large_scores() -> None:
     """The SD2 fast path (flash from FLASH_MIN_TOKENS tokens) equals the module's own SDPA attention at SD2.1 scales."""
     if not torch.cuda.is_available():

@@ -19,6 +19,10 @@ def test_packed_and_sliced_rows() -> None:
         row_stride(x[..., ::2], 15, 32, "x", "test")
     with pytest.raises(ValueError, match="fp16"):
         row_stride(x.bfloat16(), 15, 64, "x", "test")
+    y = torch.empty(15, 128, dtype=torch.float16)
+    assert row_stride(y[:, 64:], 15, 64, "out", "test") == 128  # a column slice
+    with pytest.raises(ValueError, match="not evenly strided"):
+        row_stride(y[:, :64], 30, 32, "out", "test")  # the same slice read as [30, 32]
 
 
 def test_gemm_tile_depends_on_device_and_epilogue() -> None:

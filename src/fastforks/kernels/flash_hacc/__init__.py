@@ -20,6 +20,7 @@ SIGNATURES.update({f"varlen64{s}_m{m}": "ppppppp" + "l" * 8 + "f" for s in ("", 
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 HEAD_DIM = 64
 _ROWS = 64  # query rows per block and m16 tile (4 warps)
+_LOG2E_8 = math.log2(math.e) / math.sqrt(HEAD_DIM)  # the 64-dim kernels' exp2 score scale
 
 
 def attention(  # noqa: PLR0913 - the kernel options
@@ -159,21 +160,26 @@ def varlen(  # noqa: PLR0913, PLR0917 - the packed layout and the kernel options
     """
     t, h, d = q.shape
     s = kstart.shape[0]
+    qs, ks, vs = q.stride(), k.stride(), v.stride()
+    # called per layer by packed matchers: plain comparisons, no generators (half the host time)
     if (
         d != HEAD_DIM
         or k.shape[1:] != (h, d)
         or v.shape[1:] != (h, d)
-        or any(x.dtype != torch.float16 or x.stride(-1) != 1 or x.data_ptr() % 16 for x in (q, k, v))
-        or any(x.stride(i) % 8 for x in (q, k, v) for i in range(2))
+        or not q.dtype == k.dtype == v.dtype == torch.float16
+        or (qs[2], ks[2], vs[2]) != (1, 1, 1)
+        or (q.data_ptr() | k.data_ptr() | v.data_ptr()) % 16
+        or (qs[0] | qs[1] | ks[0] | ks[1] | vs[0] | vs[1]) % 8
         or cu.shape != (s + 1,)
         or klen.shape != (s,)
-        or any(x.dtype != torch.int32 or not x.is_contiguous() for x in (cu, kstart, klen))
+        or not cu.dtype == kstart.dtype == klen.dtype == torch.int32
+        or not (cu.is_contiguous() and kstart.is_contiguous() and klen.is_contiguous())
     ):
         msg = "flash_hacc.varlen: fp16 [T, H, 64] q, k, v (unit head-dim stride, 16-byte rows), int32 [S + 1] cu, [S]"
         raise ValueError(msg + " kstart, klen")
     out = q.new_empty((t, h, d))
     if s and max_len:
-        strides = [*q.stride()[1::-1], *k.stride()[1::-1], *v.stride()[1::-1], *out.stride()[1::-1]]
+        strides = (qs[1], qs[0], ks[1], ks[0], vs[1], vs[0], d, h * d)  # head, row strides; out is contiguous
         load(q.device).launch(
             f"varlen64{'' if fp16_scores else 's'}_m{tiles}",
             (-(-max_len // (_ROWS * tiles)), h, s),
@@ -186,6 +192,6 @@ def varlen(  # noqa: PLR0913, PLR0917 - the packed layout and the kernel options
             kstart,
             klen,
             *strides,
-            math.log2(math.e) / math.sqrt(d),
+            _LOG2E_8,
         )
     return out

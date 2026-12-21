@@ -373,11 +373,7 @@ class _Packed:
         t, c = self.x.shape[0], self.w.dim
         gemm, s = self.w.gemm, len(self.lens)
         rope = (self.cos.view(t, 2, -1), t, 0, 1.0)
-        q, k, v = (
-            gemm.gemm(self._gemm_in(), layer.qkv_w, layer.qkv_b, rope=rope)
-            .unflatten(-1, (3, self.w.heads, -1))
-            .unbind(1)
-        )
+        q, k, v = gemm.gemm(self._gemm_in(), layer.qkv_w, layer.qkv_b, rope=rope).view(t, 3, self.w.heads, -1).unbind(1)
         context = self.w.flash.varlen(q, k, v, self.cu, self.cu[:s], self.own, max(self.lens), tiles=_FLASH_TILES)
         gemm.gemm(context.view(t, c), layer.out_w, layer.out_b, out=cast("torch.Tensor", self.xh)[:, c:])
         self._ffn(layer.ffn[0])
@@ -387,7 +383,7 @@ class _Packed:
         t, c = self.x.shape[0], self.w.dim
         gemm, s = self.w.gemm, len(self.lens)
         y = gemm.gemm(self._gemm_in(), layer.cx_w, layer.cx_b)  # [T, 2C]: to_qk | to_v
-        qk, v = y.unflatten(-1, (2, self.w.heads, -1)).unbind(1)
+        qk, v = y.view(t, 2, self.w.heads, -1).unbind(1)
         message = self.w.flash.varlen(qk, qk, v, self.cu, self.cuk[:s], self.used, max(self.lens), tiles=_FLASH_TILES)
         gemm.gemm(message.view(t, c), layer.to_w, layer.to_b, out=cast("torch.Tensor", self.xh)[:, c:])
         self._ffn(layer.ffn[1])
