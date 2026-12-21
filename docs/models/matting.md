@@ -101,7 +101,7 @@ Commercial use: `birefnet`, `birefnet-lite`: yes; `rmbg-2.0`: **no** (weights: C
 - Licence evidence: https://huggingface.co/ZhengPeng7/BiRefNet/blob/e2bf8e4460fc8fa32bba5ea4d94b3233d367b0e4/README.md ; https://huggingface.co/ZhengPeng7/BiRefNet_lite/blob/aa62cd87eafb9cc43056d08ef3615a14628b831d/README.md ; https://github.com/ZhengPeng7/BiRefNet/blob/f7079632d681ecf12161fcea8905682934e59e51/LICENSE
 - Training data: DIS5K (dichotomous image segmentation), DUTS (salient object detection), HRSOD (high-resolution salient object detection), UHRSD (ultra-high-resolution salient object detection), HRS10K (high-resolution salient object detection), P3M-10k (privacy-preserving portrait matting) (General-use checkpoints: DIS5K-TR, DIS-TEs, DUTS-TR/TE, HRSOD-TR/TE, UHRSD-TR/TE, HRS10K-TR/TE, TR-P3M-10k, TE-P3M-500-NP, TE-P3M-500-P, TR-humans (HF model card). Some of these sets carry research-only terms; only the weights licence (MIT) counts for the commercial flag.)
   - `rmbg-2.0`: BRIA proprietary background-removal data (BRIA's own data: over 15,000 manually labelled images it says are fully licensed (HF model card).)
-- Kernel libraries: `deform_conv`, `vit_gemm`, `window_norm`, `swin_attn`, `bilinear_cl`
+- Kernel libraries: `deform_conv`, `vit_gemm`, `window_norm`, `swin_attn`, `bilinear_cl`, `birefnet_ops`
 - Variants: `birefnet`, `birefnet-lite`, `rmbg-2.0`
 - Outputs: alpha
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -136,9 +136,9 @@ CPU, float32: max |diff| <= 7.8e-05 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `birefnet` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `bilinear_cl@3306a46992a1:sm_120`, `deform_conv@bed8be26c52e:sm_120`, `swin_attn@b555019b2ea8:sm_120`, `vit_gemm@1ace44bff523:sm_120`, `window_norm@acfae19bd347:sm_120` |
-| `birefnet-lite` | 0.0 / 2e-05 | RTX 5060 Ti, torch 2.14.1+cu130 | `bilinear_cl@3306a46992a1:sm_120`, `deform_conv@bed8be26c52e:sm_120`, `swin_attn@b555019b2ea8:sm_120`, `vit_gemm@1ace44bff523:sm_120`, `window_norm@acfae19bd347:sm_120` |
-| `rmbg-2.0` | 8e-05 / 0.00036 | RTX 5060 Ti, torch 2.14.1+cu130 | `bilinear_cl@3306a46992a1:sm_120`, `deform_conv@bed8be26c52e:sm_120`, `swin_attn@b555019b2ea8:sm_120`, `vit_gemm@1ace44bff523:sm_120`, `window_norm@acfae19bd347:sm_120` |
+| `birefnet` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `bilinear_cl@3306a46992a1:sm_120`, `birefnet_ops@9d54817a8a49:sm_120`, `deform_conv@bed8be26c52e:sm_120`, `swin_attn@b555019b2ea8:sm_120`, `vit_gemm@1ace44bff523:sm_120`, `window_norm@acfae19bd347:sm_120` |
+| `birefnet-lite` | 0.0 / 1e-05 | RTX 5060 Ti, torch 2.14.1+cu130 | `bilinear_cl@3306a46992a1:sm_120`, `birefnet_ops@9d54817a8a49:sm_120`, `deform_conv@bed8be26c52e:sm_120`, `swin_attn@b555019b2ea8:sm_120`, `vit_gemm@1ace44bff523:sm_120`, `window_norm@acfae19bd347:sm_120` |
+| `rmbg-2.0` | 8e-05 / 0.00036 | RTX 5060 Ti, torch 2.14.1+cu130 | `bilinear_cl@3306a46992a1:sm_120`, `birefnet_ops@9d54817a8a49:sm_120`, `deform_conv@bed8be26c52e:sm_120`, `swin_attn@b555019b2ea8:sm_120`, `vit_gemm@1ace44bff523:sm_120`, `window_norm@acfae19bd347:sm_120` |
 
 </details>
 

@@ -12,6 +12,7 @@ fused `deform_conv` kernel (fp32 sampling and accumulation, no column buffer).
 
 from __future__ import annotations
 
+import functools
 from typing import TYPE_CHECKING, cast
 
 import torch
@@ -20,7 +21,7 @@ import torch.nn.functional as F
 from fastforks._core.errors import BackendUnavailableError
 from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import override
-from fastforks.kernels import bilinear_cl, swin_attn, vit_gemm, window_norm
+from fastforks.kernels import bilinear_cl, birefnet_ops, swin_attn, vit_gemm, window_norm
 from fastforks.kernels import deform_conv as deform_kernels
 from fastforks.matting._runner import Forward, Runner, scale
 from fastforks.shared import mlx_wrap, swin_v1
@@ -132,13 +133,22 @@ class Kernels(_Matting):
 
     The Swin blocks' GEMMs run on `vit_gemm` (qkv / projection bias, the MLP's GELU / residual in the epilogues) and
     every GEMM accumulates in fp16 (1080p, RTX 5060 Ti: 102.9 -> 83.5 ms; qkv / projection off cuBLAS 62.9 -> 61.0 ms).
+    The full-resolution detail branch (`ipt_blk1` and its part of the final projection) is one `birefnet_ops` kernel
+    in float32.
     """
 
     def __init__(self, ctx: Context) -> None:
         """Build the network and convert the deformable branches."""
         super().__init__(ctx)
         deform_kernels.load(ctx.device)
+        birefnet_ops.load(ctx.device)
         net = _cpu_net(ctx)
+        dec = net.decoder
+        detail = None
+        if dec.config.dec_ipt:  # folded from the float32 weights, before the fp16 cast
+            proj, blk = dec.conv_out1[0], dec.ipt_blk1
+            ipt = proj.weight[:, -blk.conv_out.out_channels :]
+            detail = birefnet_ops.fold_detail(blk.conv1, blk.conv_out, ipt, proj.bias)
         for m in net.modules():
             if isinstance(m, _ASPPModuleDeformable):
                 _prepare_aspp(m)
@@ -158,6 +168,8 @@ class Kernels(_Matting):
         for m in self.net.modules():
             if isinstance(m, _ASPPModuleDeformable):
                 m._w, m._s, m._t = (v.to(ctx.device) for v in (m._w, m._s, m._t))  # noqa: SLF001
+        if detail is not None:  # the fp16 decoder's row strips of ipt_blk1 as one kernel (net.birefnet.Decoder)
+            self.net.decoder.detail_head = functools.partial(birefnet_ops.detail_head, weights=detail.to(ctx.device))
 
     def _forward_crop(self, x: torch.Tensor) -> torch.Tensor:
         # The decoder only calls the common bilinear subset of the two signatures.

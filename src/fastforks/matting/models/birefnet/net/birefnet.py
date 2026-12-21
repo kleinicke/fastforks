@@ -297,15 +297,19 @@ class Decoder(nn.Module):
                 c = _p1.shape[1]
                 head = F.conv2d(_p1.float(), w[:, :c].float())
                 p1_out = interpolate(head, size=x.shape[2:], mode='bilinear', align_corners=True)
-                parts = []
-                height = reference.shape[-2]
-                for start in range(0, height, 256):
-                    end = min(start + 256, height)
-                    top = max(0, start - 2)
-                    bottom = min(height, end + 2)
-                    detail = self.ipt_blk1(reference[..., top:bottom, :])[..., start - top:end - top, :]
-                    parts.append(F.conv2d(detail, w[:, c:], self.conv_out1[0].bias))
-                p1_out = p1_out + torch.cat(parts, dim=-2)
+                detail_head = getattr(self, 'detail_head', None)  # fastforks kernels: the branch as one kernel
+                if detail_head is not None:
+                    p1_out = detail_head(reference, p1_out.contiguous())
+                else:
+                    parts = []
+                    height = reference.shape[-2]
+                    for start in range(0, height, 256):
+                        end = min(start + 256, height)
+                        top = max(0, start - 2)
+                        bottom = min(height, end + 2)
+                        detail = self.ipt_blk1(reference[..., top:bottom, :])[..., start - top:end - top, :]
+                        parts.append(F.conv2d(detail, w[:, c:], self.conv_out1[0].bias))
+                    p1_out = p1_out + torch.cat(parts, dim=-2)
             else:
                 # fastforks: FP32 keeps the original cuDNN convolution shape and rounding.
                 p1_out = self.conv_out1(torch.cat((_p1, self.ipt_blk1(reference)), dim=1))

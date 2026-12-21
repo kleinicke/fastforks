@@ -132,6 +132,7 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `aliked_stem` | flexglue, lightglue |
 | `attn128` | ben2 (linux:sm_120) |
 | `bilinear_cl` | ben2, birefnet, inspyrenet, vitmatte, zoedepth |
+| `birefnet_ops` | birefnet |
 | `box_nms` | retinaface, rtmo, yunet |
 | `cascade_volume` | cas_gwcnet |
 | `cellpose_ops` | cellpose_sam |
