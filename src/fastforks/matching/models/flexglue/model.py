@@ -177,6 +177,9 @@ def load_matcher(ctx: Context, *, dense: bool = True) -> Matcher:
         for name, sd in split_checkpoint(ctx.state_dict(0)).items():
             net.get_submodule(name).load_state_dict(sd, strict=True)
     net.extractor.load_state_dict(ctx.state_dict(1), strict=True)
+    if dense and not net.matcher.head.temperature > 0:  # `entmax15_window_readout` scales after the top-k
+        msg = "FlexGlue's match head needs a positive temperature"
+        raise ValueError(msg)
     net.eval().requires_grad_(requires_grad=False).to(ctx.device)
     if dense:
         net.descriptor.to(memory_format=torch.channels_last)

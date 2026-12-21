@@ -5,7 +5,8 @@
 
 fastforks changes: inference of the sparse mode only, batch 1 (no refiner, no dense / sampled modes, no early stop,
 no `torch.compile` padding); only the head of the last layer is built (the one sparse matching reads), without its
-covisibility layer (`disambiguate`: with upstream's `min_covisibility = 0` the score gates nothing).
+covisibility layer (`disambiguate`: with upstream's `min_covisibility = 0` the score gates nothing). The readout
+scales only the top-k and window scores by the head's temperature, not the full `[N, h * w]` logits (same values).
 """
 
 from __future__ import annotations
@@ -160,26 +161,35 @@ def sorted_entmax15_threshold(ys: torch.Tensor) -> torch.Tensor:
     return tau.gather(-1, support - 1)
 
 
-def entmax15_window_readout(
-    logits: torch.Tensor, grid: torch.Tensor, hw: tuple[int, int], radius: int = WINDOW_RADIUS, k: int = ENTMAX_K
+def entmax15_window_readout(  # noqa: PLR0913 - upstream's arguments and the scale
+    scores: torch.Tensor,
+    grid: torch.Tensor,
+    hw: tuple[int, int],
+    radius: int = WINDOW_RADIUS,
+    k: int = ENTMAX_K,
+    *,
+    scale: torch.Tensor | float = 1.0,
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    """1.5-entmax expected position (B, N, 2) and mass (B, N) in the window around the argmax."""
-    if logits.shape[-1] > k:  # maximum and threshold from the same (sorted) top-k
-        topv, topi = logits.topk(k, dim=-1)
+    """1.5-entmax expected position (B, N, 2) and mass (B, N) in the window around the argmax of `scores * scale`.
+
+    `scale > 0`: only the top-k and the window of the logits are formed, the values of the full product (a positive
+    scale keeps the order).
+    """
+    if scores.shape[-1] > k:  # maximum and threshold from the same (sorted) top-k
+        topv, topi = scores.topk(k, dim=-1)
+        topv = topv * scale
         vmax, idx = topv[..., :1], topi[..., :1]
-        y = (logits - vmax) / 2
         tau = sorted_entmax15_threshold((topv - vmax) / 2)
     else:  # upstream `entmax15_threshold` on <= k scores: the full sort
-        vmax, idx = logits.max(-1, keepdim=True)
-        y = (logits - vmax) / 2
-        tau = sorted_entmax15_threshold(y.sort(-1, descending=True).values)
+        vmax, idx = (scores * scale).max(-1, keepdim=True)
+        tau = sorted_entmax15_threshold(((scores * scale - vmax) / 2).sort(-1, descending=True).values)
     h, w = hw
-    r = torch.arange(-radius, radius + 1, device=y.device)
+    r = torch.arange(-radius, radius + 1, device=scores.device)
     ny = (idx // w)[..., None] + r[:, None]
     nx = (idx % w)[..., None] + r[None, :]
     inside = ((ny >= 0) & (ny < h) & (nx >= 0) & (nx < w)).flatten(-2)
     nidx = (ny.clamp(0, h - 1) * w + nx.clamp(0, w - 1)).flatten(-2)
-    p = (y.gather(-1, nidx) - tau).clamp_min(0).square()  # entmax sums to 1
+    p = ((scores.gather(-1, nidx) * scale - vmax) / 2 - tau).clamp_min(0).square()  # entmax sums to 1
     position = (p[..., None] * grid[nidx]).sum(-2) / p.sum(-1, keepdim=True)
     return position, (p * inside).sum(-1)  # clamped border cells count once
 
@@ -231,9 +241,9 @@ class MatchHead(nn.Module):
         hw = (cf_j.shape[-2], cf_j.shape[-1])
         f_query = sample_features(cf_i, points_ni)
         query = F.normalize(self.to_search(f_query), dim=-1)
-        logits = query @ search.mT * self.temperature
-        grid = cell_centers(*hw, scale=(hw[1], hw[0]), device=logits.device)
-        p2di_nj, window_mass = entmax15_window_readout(logits, grid, hw)
+        scores = query @ search.mT
+        grid = cell_centers(*hw, scale=(hw[1], hw[0]), device=scores.device)
+        p2di_nj, window_mass = entmax15_window_readout(scores, grid, hw, scale=self.temperature)
         f_match = sample_features(cf_j, p2di_nj)
         p2di_nj = p2di_nj + self.offset_head(f_query, f_match, hw)
         matchability = torch.sigmoid(self.matchability(f_query).squeeze(-1))

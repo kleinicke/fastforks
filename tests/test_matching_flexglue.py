@@ -43,6 +43,21 @@ def test_entmax_window_readout() -> None:
         torch.testing.assert_close(mass, torch.ones(1, 2))
 
 
+def test_entmax_window_readout_scale() -> None:
+    """The scale after the top-k gives the bits of the readout of the scaled scores (both branches)."""
+    h, w = 8, 9
+    grid = cell_centers(h, w, scale=(w, h), device=torch.device("cpu"))
+    scores = torch.randn(1, 5, h * w, generator=torch.Generator().manual_seed(0))
+    t = torch.tensor(10.3)
+    for k in (16, 512):
+        for got, want in zip(
+            entmax15_window_readout(scores, grid, (h, w), k=k, scale=t),
+            entmax15_window_readout(scores * t, grid, (h, w), k=k),
+            strict=True,
+        ):
+            assert torch.equal(got, want)
+
+
 def test_mutual_nn() -> None:
     """GEMM squared distances match cdist; non-mutual nearest neighbours are -1."""
     g = torch.Generator().manual_seed(0)
