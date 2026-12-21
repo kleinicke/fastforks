@@ -628,3 +628,47 @@ extern "C" __global__ void __launch_bounds__(128)
     const int64_t st[12] = {qb, qh, qn, kb, kh, kn, vb, vh, vn, ob, oh, on};
     flash<56, 2, false, true>(q, k, v, o, st, nq, nk, scale_log2);
 }
+
+// Packed variable-length sequences (LightGlue's packed matcher), head dim 64: segment s = blockIdx.z has its queries at
+// rows [cu[s], cu[s + 1]) and its keys / values at rows [kstart[s], kstart[s] + klen[s]) of token-major tensors (row
+// strides qn / kn / vn / on, head strides qh / kh / vh / oh, in elements). Grid (query blocks of the longest segment,
+// heads, segments); a segment without keys is not written.
+template <int MT, bool S32>
+__device__ __forceinline__ void flash64_varlen(const __half* q, const __half* k, const __half* v, __half* o,
+                                               const int* cu, const int* kstart, const int* klen, int64_t qh,
+                                               int64_t qn, int64_t kh, int64_t kn, int64_t vh, int64_t vn, int64_t oh,
+                                               int64_t on, float scale_log2) {
+    const int s = blockIdx.z, q0 = cu[s], nq = cu[s + 1] - q0, k0 = kstart[s], nk = klen[s];
+    if (blockIdx.x * 64 * MT >= nq || nk <= 0)  // uniform over the block
+        return;
+    const int64_t st[12] = {0, qh, qn, 0, kh, kn, 0, vh, vn, 0, oh, on};
+    flash<64, MT, false, S32>(q + q0 * qn, k + k0 * kn, v + k0 * vn, o + q0 * on, st, nq, nk, scale_log2);
+}
+
+extern "C" __global__ void __launch_bounds__(128)
+    varlen64_m1(const __half* q, const __half* k, const __half* v, __half* o, const int* cu, const int* kstart,
+        const int* klen, int64_t qh, int64_t qn, int64_t kh, int64_t kn, int64_t vh, int64_t vn, int64_t oh,
+        int64_t on, float scale_log2) {
+    flash64_varlen<1, false>(q, k, v, o, cu, kstart, klen, qh, qn, kh, kn, vh, vn, oh, on, scale_log2);
+}
+
+extern "C" __global__ void __launch_bounds__(128)
+    varlen64_m2(const __half* q, const __half* k, const __half* v, __half* o, const int* cu, const int* kstart,
+        const int* klen, int64_t qh, int64_t qn, int64_t kh, int64_t kn, int64_t vh, int64_t vn, int64_t oh,
+        int64_t on, float scale_log2) {
+    flash64_varlen<2, false>(q, k, v, o, cu, kstart, klen, qh, qn, kh, kn, vh, vn, oh, on, scale_log2);
+}
+
+extern "C" __global__ void __launch_bounds__(128)
+    varlen64s_m1(const __half* q, const __half* k, const __half* v, __half* o, const int* cu, const int* kstart,
+        const int* klen, int64_t qh, int64_t qn, int64_t kh, int64_t kn, int64_t vh, int64_t vn, int64_t oh,
+        int64_t on, float scale_log2) {
+    flash64_varlen<1, true>(q, k, v, o, cu, kstart, klen, qh, qn, kh, kn, vh, vn, oh, on, scale_log2);
+}
+
+extern "C" __global__ void __launch_bounds__(128)
+    varlen64s_m2(const __half* q, const __half* k, const __half* v, __half* o, const int* cu, const int* kstart,
+        const int* klen, int64_t qh, int64_t qn, int64_t kh, int64_t kn, int64_t vh, int64_t vn, int64_t oh,
+        int64_t on, float scale_log2) {
+    flash64_varlen<2, true>(q, k, v, o, cu, kstart, klen, qh, qn, kh, kn, vh, vn, oh, on, scale_log2);
+}

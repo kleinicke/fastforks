@@ -6,6 +6,7 @@ stay exact, there and in every caller.
 
 from __future__ import annotations
 
+import itertools
 from types import SimpleNamespace
 
 import pytest
@@ -35,6 +36,36 @@ def test_matches_sdpa(d: int, nq: int, nk: int, tiles: int, scores: str) -> None
     ref = F.scaled_dot_product_attention(*qkv)
     assert o.shape == ref.shape
     assert (o.float() - ref.float()).abs().max().item() < 5e-3
+
+
+@pytest.mark.parametrize("cross", [False, True])
+@pytest.mark.parametrize("tiles", [1, 2])
+@pytest.mark.parametrize("scores", ["fp32", "fp16"])
+def test_varlen_equals_per_segment_attention(*, cross: bool, tiles: int, scores: str) -> None:
+    """Packed segments (LightGlue's sides `[m_0, n_0, m_1, n_1, ...]`), strided q / k / v: each segment's queries
+    over its own keys or (`cross`) its partner's give the bits of `attention` on that segment alone."""
+    if not torch.cuda.is_available():
+        pytest.skip("no CUDA")
+    lens = [300, 1, 700, 513, 64, 130]
+    cu = [0, *itertools.accumulate(lens)]
+    keys = [j ^ 1 if cross else j for j in range(len(lens))]
+    g = torch.Generator("cuda").manual_seed(tiles + 2 * cross)
+    qkv = torch.randn(cu[-1], 3, 4, 64, device="cuda", generator=g).half() * 2
+    q, k, v = qkv.unbind(1)  # row stride 768
+    layout = [
+        torch.tensor(t, device="cuda", dtype=torch.int32) for t in (cu, [cu[j] for j in keys], [lens[j] for j in keys])
+    ]
+    fp16 = scores == "fp16"
+    try:
+        out = flash_hacc.varlen(q, k, v, *layout, max(lens), tiles=tiles, fp16_scores=fp16)
+    except KernelUnavailableError as e:
+        pytest.skip(str(e))
+    for s, j in enumerate(keys):
+        a, b, c, e = cu[s], cu[s + 1], cu[j], cu[j + 1]
+        ref = flash_hacc.attention(
+            *(t[None].transpose(1, 2) for t in (q[a:b], k[c:e], v[c:e])), tiles=tiles, fp16_scores=fp16
+        )
+        assert torch.equal(out[a:b], ref[0].transpose(0, 1)), s
 
 
 @pytest.mark.parametrize(("kh", "kw"), [(17, 24), (8, 10)])

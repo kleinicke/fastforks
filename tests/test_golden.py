@@ -908,9 +908,12 @@ def _manifest(lib: str) -> kernels.KernelManifest | None:
 
 
 def _wrapper_symbols(lib: str, symbols: set[str], text: str) -> set[str]:
-    """The `symbols` that `lib`'s Python wrappers named in `text` launch: each top-level function or class of the
-    wrapper module named there adds the symbol names it quotes and those of the module functions it calls; one that
-    launches a name it neither quotes nor picks from quoted names (an f-string) counts as all of `symbols`."""
+    """The `symbols` that `lib`'s Python wrappers named in `text` launch.
+
+    Each top-level function or class of the wrapper module named there adds the symbol names it quotes, those its
+    f-string launch names can form (`launch(f"...")`, any word characters for each `{...}`) and those of the module
+    functions it calls. One that launches a name from a variable that it neither quotes nor picks from quoted names
+    counts as all of `symbols`."""
     path = Path(kernels.__file__).parents[1] / "kernels" / lib / "__init__.py"
     if not path.is_file():
         return set(symbols)
@@ -919,16 +922,16 @@ def _wrapper_symbols(lib: str, symbols: set[str], text: str) -> set[str]:
     own, calls = {}, {}
     for name, d in defs.items():
         nodes = list(ast.walk(d))
-        computed = any(
-            isinstance(n, ast.Call)
-            and isinstance(n.func, ast.Attribute)
-            and n.func.attr == "launch"
-            and not (n.args and isinstance(n.args[0], ast.Constant))
+        launched = [
+            n.args[0] if n.args else None
             for n in nodes
-        )
+            if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "launch"
+        ]
+        computed = any(not isinstance(a, ast.Constant | ast.JoinedStr) for a in launched)
         quoted = {n.value for n in nodes if isinstance(n, ast.Constant) and n.value in symbols}
+        formed = {s for a in launched if isinstance(a, ast.JoinedStr) for s in symbols if _forms(a, s)}
         formatted = any(isinstance(n, ast.JoinedStr) for n in nodes)
-        own[name] = set(symbols) if computed and (formatted or not quoted) else quoted
+        own[name] = set(symbols) if computed and (formatted or not quoted) else quoted | formed
         calls[name] = {n.id for n in nodes if isinstance(n, ast.Name) and n.id in defs}
     todo, seen, used = [n for n in defs if re.search(rf"\b{n}\b", text)], set(), set()
     while todo:
@@ -938,6 +941,12 @@ def _wrapper_symbols(lib: str, symbols: set[str], text: str) -> set[str]:
             used |= own[name]
             todo += calls[name]
     return used
+
+
+def _forms(fstring: ast.JoinedStr, symbol: str) -> bool:
+    """Whether the f-string can be `symbol`: its literal parts in order, word characters for each `{...}`."""
+    parts = [re.escape(v.value) if isinstance(v, ast.Constant) else r"\w*" for v in fstring.values]
+    return re.fullmatch("".join(parts), symbol) is not None
 
 
 def _used_symbols(ref: str) -> dict[str, dict[str, str]]:
@@ -1055,6 +1064,11 @@ def test_wrapper_symbols():
     symbols = set(_manifest("vol_norm").symbols)
     assert _wrapper_symbols("vol_norm", symbols, "vol_norm.normalize_ct_(out, x)") == {"vol_ct_norm_f", "vol_ct_norm_h"}
     assert _wrapper_symbols("vol_norm", symbols, "no wrapper named") == set()
+    flash = set(_manifest("flash_hacc").symbols)  # f-string launch names: the symbols each can form
+    attention = _wrapper_symbols("flash_hacc", flash, "flash_hacc.attention(q, k, v)")
+    assert {"flash64s_m1", "flash40_m2", "flash64s_rp_m1"} <= attention
+    assert not any(s.startswith("varlen") for s in attention)
+    assert _wrapper_symbols("flash_hacc", flash, "flash_hacc.varlen(q)") == {s for s in flash if s.startswith("varlen")}
 
 
 def _skip_unrecordable_on_windows(ref: str, card: Any) -> None:

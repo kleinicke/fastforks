@@ -139,13 +139,7 @@ def test_match_many_cuda_equals_the_per_pair_forward(
     """CUDA (varlen flash attention; `half`: float16 GEMM operands, float32 accumulation; `fused`: `lightglue_ops`):
     the matches of upstream's CUDA forward with its stop and pruning rules, in one run or in runs of a few pairs (the
     L2 budget); on a shuffled copy, every match pairs a point with its copy."""
-    net, feats = _adaptive_case()
-    gen = torch.Generator().manual_seed(1)
-    f0 = _features(gen, 97, (64, 48))
-    perm = torch.randperm(97, generator=gen)
-    feats.append((f0, {**f0, "keypoints": f0["keypoints"][:, perm], "descriptors": f0["descriptors"][:, perm]}))
-    net = net.cuda()
-    feats = [({k: v.cuda() for k, v in f0.items()}, {k: v.cuda() for k, v in f1.items()}) for f0, f1 in feats]
+    net, feats, perm = _cuda_case()
     weights = prepare(net, half=half, fused=fused)
     assert weights.half == half
     assert (weights.ops is not None) == fused
@@ -162,6 +156,41 @@ def test_match_many_cuda_equals_the_per_pair_forward(
     monkeypatch.setattr(batched, "_token_budget", lambda _: 64)  # runs of 1-3 pairs
     for out, again in zip(outs, match_many(net, feats, weights), strict=True):
         assert torch.equal(out["matches"], again["matches"])
+
+
+@pytest.mark.gpu
+@torch.inference_mode()
+def test_match_many_hacc_agrees_with_float32_accumulation(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`hacc` (GEMMs and P V with float16 accumulation): the matches of the float32-accumulation path up to
+    near-ties, the same in runs of a few pairs; on the shuffled copy every match pairs a point with its copy."""
+    net, feats, perm = _cuda_case()
+    refs = match_many(net, feats, prepare(net, half=True, fused=True))
+    weights = prepare(net, half=True, fused=True, hacc=True)
+    assert weights.gemm is not None
+    outs = match_many(net, feats, weights)
+    for out, ref in zip(outs, refs, strict=True):
+        got = {tuple(m): sc for m, sc in zip(out["matches"].tolist(), out["scores"].tolist(), strict=True)}
+        want = {tuple(m): sc for m, sc in zip(ref["matches"].tolist(), ref["scores"].tolist(), strict=True)}
+        common = got.keys() & want.keys()
+        assert len(common) >= 0.97 * max(len(got), len(want)), (len(common), len(got), len(want))
+        assert max((abs(got[m] - want[m]) for m in common), default=0) < 0.02
+    assert torch.equal(perm[outs[-1]["matches"][:, 1].cpu()], outs[-1]["matches"][:, 0].cpu())
+    assert len(outs[-1]["matches"]) > 50
+    monkeypatch.setattr(batched, "_token_budget", lambda _: 64)  # runs of 1-3 pairs (vit_gemm tiles by row count)
+    for out, again in zip(outs, match_many(net, feats, weights), strict=True):
+        assert torch.equal(out["matches"], again["matches"])
+        torch.testing.assert_close(out["scores"], again["scores"], rtol=0, atol=1e-3)
+
+
+def _cuda_case() -> tuple[LightGlue, list, torch.Tensor]:
+    """`_adaptive_case` plus a pair of a point set and its shuffled copy (`perm`), on CUDA."""
+    net, feats = _adaptive_case()
+    gen = torch.Generator().manual_seed(1)
+    f0 = _features(gen, 97, (64, 48))
+    perm = torch.randperm(97, generator=gen)
+    feats.append((f0, {**f0, "keypoints": f0["keypoints"][:, perm], "descriptors": f0["descriptors"][:, perm]}))
+    feats = [({k: v.cuda() for k, v in f0.items()}, {k: v.cuda() for k, v in f1.items()}) for f0, f1 in feats]
+    return net.cuda(), feats, perm
 
 
 @pytest.mark.parametrize("extractor", ["aliked", "disk"])

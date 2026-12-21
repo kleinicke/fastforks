@@ -131,6 +131,7 @@ class Portable(Runner):
     with_extractor = True  # False: the runner brings its own extractor (MLX DISK)
     packed_half = False  # the packed matcher's GEMMs on float16 operands (`fastforks.shared.lightglue.prepare`)
     packed_fused = False  # its elementwise steps in `lightglue_ops` kernels
+    packed_hacc = False  # its GEMMs and attention with float16 accumulation (`vit_gemm`, `flash_hacc`)
     _packed: Weights | None = None
 
     def __init__(self, ctx: Context) -> None:
@@ -163,7 +164,9 @@ class Portable(Runner):
     def packed_weights(self) -> Weights:
         """The matcher's weights for `match_many`, prepared on first use."""
         if self._packed is None:
-            self._packed = prepare(self.net.matcher, half=self.packed_half, fused=self.packed_fused)
+            self._packed = prepare(
+                self.net.matcher, half=self.packed_half, fused=self.packed_fused, hacc=self.packed_hacc
+            )
         return self._packed
 
     @host
@@ -190,7 +193,9 @@ class Kernels(Portable):
 
     On CUDA, LightGlue runs as the packed forward (`match_many`, also for one pair) with float16 GEMM operands and
     float32 accumulation; the rotary split, the FFN's LayerNorm + GELU and the residual adds run in `lightglue_ops`
-    kernels (the PyTorch ops' bits on the same GEMM products; the GEMMs run without their bias epilogue).
+    kernels (the PyTorch ops' bits on the same GEMM products; the GEMMs run without their bias epilogue). In float16
+    (the default) the GEMMs accumulate in float16 (`vit_gemm`, with the bias and the rotary encoding in the epilogue)
+    and the attention multiplies P V with float16 accumulation (`flash_hacc`), on the float32 residual stream.
 
     ALIKED's feature extractor replays from a CUDA graph per input size (`cuda_graphs`). Scoring and NMS run
     outside the graph to reduce the memory its pool retains. The full-size descriptor map is not formed
@@ -205,7 +210,11 @@ class Kernels(Portable):
         super().__init__(ctx)
         self.graphs: GraphCache | None = None
         self.packed_half = torch.device(ctx.device).type == "cuda"
-        self.packed_fused = self.packed_half and "lightglue_ops" in ctx.card.kernel_libs_on(ctx.device)
+        libs = ctx.card.kernel_libs_on(ctx.device)
+        self.packed_fused = self.packed_half and "lightglue_ops" in libs
+        self.packed_hacc = (
+            self.packed_fused and ctx.torch_dtype == torch.float16 and {"vit_gemm", "flash_hacc"} <= set(libs)
+        )
         if ctx.params.extractor == "disk":
             from .kernels.inference import prepare_disk  # noqa: PLC0415 - needs the kernel libraries
 
@@ -217,7 +226,6 @@ class Kernels(Portable):
             aliked = self.net.extractor
             assert isinstance(aliked, ALIKED)  # noqa: S101 - narrows the union for the type checker
             lazy.install(aliked)
-            libs = ctx.card.kernel_libs_on(ctx.device)
             if "aliked_stem" in libs:
                 lazy.fuse_stem(aliked)
             if "aliked_sddh" in libs:

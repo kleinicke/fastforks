@@ -158,7 +158,7 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `ffs_cutlass` | c_foundationstereo |
 | `fft_layout` | lama |
 | `flash80` | c_radio |
-| `flash_hacc` | bioclip (linux:sm_120), cellpose_sam, clip (linux:sm_120), depthfm, flexglue, lotus, marigold, marigold_normals, nnfoundation, perception_encoder (linux:sm_120), sam, sam2, sam_hq, siglip2 (linux:sm_120), stablenormal, vitmatte |
+| `flash_hacc` | bioclip (linux:sm_120), cellpose_sam, clip (linux:sm_120), depthfm, flexglue, lightglue, lotus, marigold, marigold_normals, nnfoundation, perception_encoder (linux:sm_120), sam, sam2, sam_hq, siglip2 (linux:sm_120), stablenormal, vitmatte |
 | `flow_upsample` | flowformer, flowseek, gmflow, memfof, neuflow_v2 (linux:sm_87), recover |
 | `flowseek_corr` | flowseek |
 | `frame_attn` | video_depth_anything |
@@ -241,7 +241,7 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `triposr_ops` | triposr |
 | `vggt_omega` | vggt_omega |
 | `vggt_rotary` | megaflow, vggt |
-| `vit_gemm` | ben2, birefnet, depth_anything_3 (linux:sm_120), depthfm, dinov2, dinov3, flexglue, gemx, gmflow, insid3, inspyrenet, lotus, mapanything, marigold, marigold_normals, mask2former, nnfoundation, oneformer, pointdit, resplat, sam3, sam3dbody, sapiens2, sapiens2_normal, sapiens2_pose, stablenormal, triposr |
+| `vit_gemm` | ben2, birefnet, depth_anything_3 (linux:sm_120), depthfm, dinov2, dinov3, flexglue, gemx, gmflow, insid3, inspyrenet, lightglue, lotus, mapanything, marigold, marigold_normals, mask2former, nnfoundation, oneformer, pointdit, resplat, sam3, sam3dbody, sapiens2, sapiens2_normal, sapiens2_pose, stablenormal, triposr |
 | `vjepa2_ops` | vjepa2 |
 | `vol_norm` | lineart, lineart_anime, nnfoundation, nninteractive, totalsegmentator |
 | `window_norm` | ben2, birefnet, inspyrenet, parseq, sam2, segformer |

@@ -13,6 +13,7 @@ rotary encoding; LayerNorm, GELU and a cast in each FFN; the residual add and it
 
 Each takes its GEMM's float32 product without the bias and adds the bias first: `mm(out_dtype=float32)` costs ~17 us of
 host time per call, `addmm` with the bias ~33 us. With a float32 output, `acc + bias` rounds once either way.
+`ln_gelu` and `residual` also take a float16 product with its bias (the fp16-accumulate matcher's `vit_gemm`).
 """
 
 from __future__ import annotations
@@ -26,7 +27,9 @@ from fastforks._core.kernels import cubin_library
 SIGNATURES = {
     "qkv_rope64_f32": "pppppppli",
     "ln_gelu512_f32": "ppppplf",
+    "ln_gelu512_f16": "pppplf",
     "residual_shadow_f32": "ppppli",
+    "residual_shadow_f16": "pppli",
     "adapt_counts": "pppppffi",
     "compact256_f32": "pppppppppppp",
     "assign_tiles": "ppppppppii",
@@ -70,44 +73,55 @@ def qkv_rope(
 
 
 def ln_gelu(
-    h: torch.Tensor, h_bias: torch.Tensor, weight: torch.Tensor, bias: torch.Tensor, eps: float
+    h: torch.Tensor, h_bias: torch.Tensor | None, weight: torch.Tensor, bias: torch.Tensor, eps: float
 ) -> torch.Tensor:
-    """`F.gelu(F.layer_norm(h + h_bias, (512,), weight, bias, eps)).half()` for float32 `[T, 512]` (same bits)."""
-    if h.ndim != 2 or h.shape[1] != WIDTH or not _ok(h, h_bias, weight, bias):  # noqa: PLR2004 - rows
-        msg = "lightglue_ops.ln_gelu: contiguous 16-byte aligned float32 [T, 512] input and [512] biases and weights"
-        raise ValueError(msg)
-    if {h_bias.shape, weight.shape, bias.shape} != {(WIDTH,)}:
+    """`F.gelu(F.layer_norm(h + h_bias, (512,), weight, bias, eps)).half()` for `[T, 512]` h (same bits).
+
+    float32 h with its `[512]` bias, or float16 h (its bias already added: `h_bias` None), read as float32.
+    """
+    ok = _ok(h, dtype=torch.float16, align=8) if h_bias is None else _ok(h, h_bias) and h_bias.shape == (WIDTH,)
+    if h.ndim != 2 or h.shape[1] != WIDTH or not ok or not _ok(weight, bias):  # noqa: PLR2004 - rows
+        msg = "lightglue_ops.ln_gelu: contiguous 16-byte aligned [T, 512] float32 input and bias (or float16 input)"
+        raise ValueError(msg + " and float32 [512] weights")
+    if {weight.shape, bias.shape} != {(WIDTH,)}:
         msg = "lightglue_ops.ln_gelu: [512] biases and weights"
         raise ValueError(msg)
     y = h.new_empty(h.shape, dtype=torch.float16)
-    if h.shape[0]:
-        load(h.device).launch(
-            "ln_gelu512_f32", (-(-h.shape[0] // 4), 1, 1), (128, 1, 1), h, h_bias, weight, bias, y, h.shape[0], eps
-        )
+    rows = h.shape[0]
+    if rows:
+        grid = (-(-rows // 4), 1, 1)
+        if h_bias is None:
+            load(h.device).launch("ln_gelu512_f16", grid, (128, 1, 1), h, weight, bias, y, rows, eps)
+        else:
+            load(h.device).launch("ln_gelu512_f32", grid, (128, 1, 1), h, h_bias, weight, bias, y, rows, eps)
     return y
 
 
-def residual(x: torch.Tensor, y: torch.Tensor, y_bias: torch.Tensor, shadow: torch.Tensor) -> None:
-    """`x += y + y_bias; shadow[:, :C] = x.half()`: float32 `[T, C]` x, y, `[C]` y_bias, float16 `[T, 2 C]` shadow.
+def residual(x: torch.Tensor, y: torch.Tensor, y_bias: torch.Tensor | None, shadow: torch.Tensor) -> None:
+    """`x += y + y_bias; shadow[:, :C] = x.half()`: float32 `[T, C]` x, `[T, C]` y, float16 `[T, 2 C]` shadow.
 
-    The bits of these PyTorch ops.
+    y float32 with its `[C]` bias, or float16 (its bias already added: `y_bias` None), read as float32. The bits of
+    these PyTorch ops.
     """
     t, c = x.shape
+    ok = _ok(y, dtype=torch.float16, align=8) if y_bias is None else _ok(y, y_bias) and y_bias.shape == (c,)
     if (
         y.shape != x.shape
-        or y_bias.shape != (c,)
+        or not ok
         or shadow.shape != (t, 2 * c)
         or c % 4
-        or not _ok(x, y, y_bias)
-        or not _ok(shadow, dtype=torch.float16)
+        or not _ok(x)
+        or not _ok(shadow, dtype=torch.float16, align=8)
     ):
-        msg = (
-            "lightglue_ops.residual: contiguous 16-byte aligned float32 [T, C] x, y, [C] bias, float16 [T, 2 C] shadow"
-        )
-        raise ValueError(msg)
+        msg = "lightglue_ops.residual: contiguous aligned float32 [T, C] x, y, [C] bias (or float16 y), float16"
+        raise ValueError(msg + " [T, 2 C] shadow")
     n = t * c // 4
     if n:
-        load(x.device).launch("residual_shadow_f32", (-(-n // 256), 1, 1), (256, 1, 1), x, y, y_bias, shadow, t, c // 4)
+        grid, block = (-(-n // 256), 1, 1), (256, 1, 1)
+        if y_bias is None:
+            load(x.device).launch("residual_shadow_f16", grid, block, x, y, shadow, t, c // 4)
+        else:
+            load(x.device).launch("residual_shadow_f32", grid, block, x, y, y_bias, shadow, t, c // 4)
 
 
 def adapt(  # noqa: PLR0913, PLR0917 - the kernel's own arguments
@@ -152,24 +166,25 @@ def compact(  # noqa: PLR0913, PLR0917 - the kernel's own arguments
     dst: torch.Tensor,
     x: torch.Tensor,
     cos: torch.Tensor,
-    sin: torch.Tensor,
+    sin: torch.Tensor | None,
     ind: torch.Tensor,
     rows: int,
-) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor | None, torch.Tensor]:
     """The tokens in `keep` (uint8 `[T]`) of `adapt`'s chunks, in order, to `rows` new rows.
 
     `cu` int32 `[S + 1]` segment starts; `dst` int32 `[S, chunks]`: the new row of each chunk's first kept token, -1
     for a dropped segment. Returns float32 `x2` `[rows, 256]`, its float16 copy in the first 256 columns of `shadow2`
-    `[rows, 512]` (the rest unset), and the kept rows of `cos`, `sin` (float32 `[T, 1, 64]`) and `ind` (int64 `[T]`).
+    `[rows, 512]` (the rest unset), and the kept rows of `cos`, `sin` (float32 `[T, 1, 64]`; `sin` may be None: one
+    table of 64 floats a token in `cos`) and `ind` (int64 `[T]`).
     """
     t, s = keep.shape[0], cu.shape[0] - 1
     if (
         x.shape != (t, WIDTH // 2)
-        or {cos.shape, sin.shape} != {(t, 1, HEAD_DIM)}
+        or {cos.shape, *(() if sin is None else (sin.shape,))} != {(t, 1, HEAD_DIM)}
         or ind.shape != (t,)
         or dst.ndim != 2  # noqa: PLR2004 - [S, chunks]
         or dst.shape[0] != s
-        or not _ok(x, cos, sin)
+        or not _ok(x, cos, *(() if sin is None else (sin,)))
         or not _ok(keep, dtype=torch.uint8, align=1)
         or not _ok(cu, dst, dtype=torch.int32, align=4)
         or not _ok(ind, dtype=torch.int64)
@@ -183,7 +198,7 @@ def compact(  # noqa: PLR0913, PLR0917 - the kernel's own arguments
         x.new_empty(rows, WIDTH // 2),
         x.new_empty(rows, WIDTH, dtype=torch.float16),
         cos.new_empty(rows, 1, HEAD_DIM),
-        sin.new_empty(rows, 1, HEAD_DIM),
+        None if sin is None else sin.new_empty(rows, 1, HEAD_DIM),
         ind.new_empty(rows),
     )
     if rows and s and dst.shape[1]:

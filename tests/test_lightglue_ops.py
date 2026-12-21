@@ -33,28 +33,41 @@ def test_qkv_rope_bits(tokens: int) -> None:
 
 
 @pytest.mark.gpu
+@pytest.mark.parametrize("half", [False, True], ids=["f32", "f16"])
 @pytest.mark.parametrize("tokens", [0, 1, 37, 4099])
 @torch.inference_mode()
-def test_ln_gelu_bits(tokens: int) -> None:
+def test_ln_gelu_bits(tokens: int, *, half: bool) -> None:
+    """float32 input + bias, or a float16 input with its bias added (the fp16-accumulate GEMM's product)."""
     gen = torch.Generator(device="cuda").manual_seed(tokens)
     h = torch.randn(tokens, 512, device="cuda", generator=gen) * 4 + 1
     h_bias, weight, bias = torch.randn(3, 512, device="cuda", generator=gen).unbind()
-    got = lightglue_ops.ln_gelu(h, h_bias, weight, bias, 1e-5)
-    assert torch.equal(got, F.gelu(F.layer_norm(h + h_bias, (512,), weight, bias, 1e-5)).half())
+    if half:
+        h = h.half()
+        got = lightglue_ops.ln_gelu(h, None, weight, bias, 1e-5)
+        assert torch.equal(got, F.gelu(F.layer_norm(h.float(), (512,), weight, bias, 1e-5)).half())
+    else:
+        got = lightglue_ops.ln_gelu(h, h_bias, weight, bias, 1e-5)
+        assert torch.equal(got, F.gelu(F.layer_norm(h + h_bias, (512,), weight, bias, 1e-5)).half())
 
 
 @pytest.mark.gpu
+@pytest.mark.parametrize("half", [False, True], ids=["f32", "f16"])
 @pytest.mark.parametrize("tokens", [0, 1, 37, 4099])
 @torch.inference_mode()
-def test_residual_bits(tokens: int) -> None:
+def test_residual_bits(tokens: int, *, half: bool) -> None:
     gen = torch.Generator(device="cuda").manual_seed(tokens)
     x, y = torch.randn(2, tokens, 256, device="cuda", generator=gen).unbind()
     x = x.contiguous()
     y_bias = torch.randn(256, device="cuda", generator=gen)
     shadow = torch.randn(tokens, 512, device="cuda", generator=gen).half()
     message = shadow[:, 256:].clone()
-    want = x + (y + y_bias)
-    lightglue_ops.residual(x, y.contiguous(), y_bias, shadow)
+    if half:
+        y = y.half()
+        want = x + y.float()
+        lightglue_ops.residual(x, y.contiguous(), None, shadow)
+    else:
+        want = x + (y + y_bias)
+        lightglue_ops.residual(x, y.contiguous(), y_bias, shadow)
     assert torch.equal(x, want)
     assert torch.equal(shadow[:, :256], want.half())
     assert torch.equal(shadow[:, 256:], message)  # the message half is untouched
@@ -110,8 +123,10 @@ def test_adapt_bits(*, early: bool) -> None:
 
 
 @pytest.mark.gpu
+@pytest.mark.parametrize("tables", [2, 1])
 @torch.inference_mode()
-def test_compact_gathers_the_kept_rows() -> None:
+def test_compact_gathers_the_kept_rows(tables: int) -> None:
+    """cos and sin tables, or one table (`vit_gemm`'s `[T, 2, 32]` cos | sin as `[T, 1, 64]`, no sin)."""
     lens = [300, 1, 700, 513]
     cu, seg, chunks = _segments(lens)
     t = sum(lens)
@@ -129,12 +144,15 @@ def test_compact_gathers_the_kept_rows() -> None:
             dst.append(row if going[s] else -1)
             row += int(span.sum()) if going[s] else 0
     dst_t = torch.tensor(dst, device="cuda", dtype=torch.int32).view(len(lens), chunks)
-    x2, shadow2, cos2, sin2, ind2 = lightglue_ops.compact(keep.byte(), cu, dst_t, x, cos, sin, ind, row)
+    one = tables == 1
+    x2, shadow2, cos2, sin2, ind2 = lightglue_ops.compact(
+        keep.byte(), cu, dst_t, x, cos, None if one else sin, ind, row
+    )
     assert row == kept.numel()
     assert torch.equal(x2, x[kept])
     assert torch.equal(shadow2[:, :256], x[kept].half())
     assert torch.equal(cos2, cos[kept])
-    assert torch.equal(sin2, sin[kept])
+    assert sin2 is None if one else torch.equal(sin2, sin[kept])
     assert torch.equal(ind2, ind[kept])
 
 

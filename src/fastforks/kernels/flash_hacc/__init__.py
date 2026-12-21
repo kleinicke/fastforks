@@ -16,6 +16,7 @@ from fastforks._core.kernels import cubin_library
 NATIVE_DIMS = (64, 40, 80, 72, 96, 56)  # head dims with own kernels; other multiples of 8 below 64 are padded to 64
 SIGNATURES = {f"flash{d}{s}_m{m}": "pppp" + "l" * 12 + "iif" for d in NATIVE_DIMS for s in ("", "s") for m in (1, 2)}
 SIGNATURES.update({f"flash64{s}_rp_m{m}": "pppppp" + "l" * 18 + "iifi" for s in ("", "s") for m in (1, 2)})
+SIGNATURES.update({f"varlen64{s}_m{m}": "ppppppp" + "l" * 8 + "f" for s in ("", "s") for m in (1, 2)})
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 HEAD_DIM = 64
 _ROWS = 64  # query rows per block and m16 tile (4 warps)
@@ -134,4 +135,57 @@ def attention_rp(  # noqa: PLR0913, PLR0917
         math.log2(math.e) / math.sqrt(HEAD_DIM),
         kw,
     )
+    return out
+
+
+def varlen(  # noqa: PLR0913, PLR0917 - the packed layout and the kernel options
+    q: torch.Tensor,
+    k: torch.Tensor,
+    v: torch.Tensor,
+    cu: torch.Tensor,
+    kstart: torch.Tensor,
+    klen: torch.Tensor,
+    max_len: int,
+    *,
+    tiles: int = 1,
+    fp16_scores: bool = False,
+) -> torch.Tensor:
+    """`softmax(q k^T / 8) v` per packed segment of token-major fp16 `[T, H, 64]` tensors.
+
+    Segment `s` has its queries at rows `cu[s] ... cu[s + 1] - 1` of `q` and its keys / values at rows
+    `kstart[s] ... kstart[s] + klen[s] - 1` of `k` / `v` (int32 device tensors; `max_len` >= every segment's query
+    count). Any row and head strides (head dim contiguous, 16-byte aligned rows). Returns a new contiguous `[T, H, 64]`
+    tensor; rows outside the segments and segments without keys are not written.
+    """
+    t, h, d = q.shape
+    s = kstart.shape[0]
+    if (
+        d != HEAD_DIM
+        or k.shape[1:] != (h, d)
+        or v.shape[1:] != (h, d)
+        or any(x.dtype != torch.float16 or x.stride(-1) != 1 or x.data_ptr() % 16 for x in (q, k, v))
+        or any(x.stride(i) % 8 for x in (q, k, v) for i in range(2))
+        or cu.shape != (s + 1,)
+        or klen.shape != (s,)
+        or any(x.dtype != torch.int32 or not x.is_contiguous() for x in (cu, kstart, klen))
+    ):
+        msg = "flash_hacc.varlen: fp16 [T, H, 64] q, k, v (unit head-dim stride, 16-byte rows), int32 [S + 1] cu, [S]"
+        raise ValueError(msg + " kstart, klen")
+    out = q.new_empty((t, h, d))
+    if s and max_len:
+        strides = [*q.stride()[1::-1], *k.stride()[1::-1], *v.stride()[1::-1], *out.stride()[1::-1]]
+        load(q.device).launch(
+            f"varlen64{'' if fp16_scores else 's'}_m{tiles}",
+            (-(-max_len // (_ROWS * tiles)), h, s),
+            (128, 1, 1),
+            q,
+            k,
+            v,
+            out,
+            cu,
+            kstart,
+            klen,
+            *strides,
+            math.log2(math.e) / math.sqrt(d),
+        )
     return out

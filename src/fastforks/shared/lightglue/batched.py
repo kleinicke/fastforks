@@ -13,6 +13,9 @@ set and gets its assignment head `log_assignment[i]` there; pruning drops its to
 `prepare(net, half=True)` (CUDA): the transformer's GEMMs take float16 inputs and weights with float32 accumulation,
 on a float32 residual stream (with a float16 copy as the GEMM input); the attention runs on float16 as upstream's.
 Without it the GEMMs are float32 as upstream's. Results agree with the per-pair forward up to float rounding.
+`prepare(net, half=True, fused=True, hacc=True)` (kernels mode in float16): the GEMMs accumulate in float16 with their
+biases in the epilogue (`vit_gemm`; the self attention's rotary encoding too) and the attention multiplies P V with
+float16 accumulation (`flash_hacc.varlen`, float32 scores), on the same float32 residual stream.
 """
 
 from __future__ import annotations
@@ -40,6 +43,7 @@ _FLASH_FLAGS = (0.0, False, False)  # varlen flash: dropout, causal, debug mask
 _HEAD_DIM, _FFN_WIDTH = 64, 512  # `lightglue_ops`' shapes
 _TOKEN_BYTES = 4096  # CUDA: pairs per packed forward while their tokens' layer working set fits in L2 at this size
 _CHUNK = 256  # tokens per block of `lightglue_ops.adapt` and `compact`
+_FLASH_TILES = 1  # `flash_hacc.varlen`: 64-row query tiles per block
 
 Features = tuple[dict[str, torch.Tensor], dict[str, torch.Tensor]]  # upstream's `image0`, `image1` dicts
 Match = tuple[torch.Tensor, torch.Tensor]  # `[S, 2]` keypoint index pairs, `[S]` scores
@@ -99,21 +103,27 @@ def _log_no_flash() -> None:
 
 
 class _Layer:
-    """One transformer layer's weights as GEMM operands (`[in, out]`)."""
+    """One transformer layer's weights as GEMM operands (`[in, out]`; `hacc`: `vit_gemm`'s `[out, in]`, float16)."""
 
-    def __init__(self, net: LightGlue, i: int, lay: Any, *, half: bool) -> None:  # noqa: ANN401 - weight transform
+    def __init__(self, net: LightGlue, i: int, lay: Any, *, half: bool, hacc: bool) -> None:  # noqa: ANN401
         """Layer `i`'s operands; `lay` turns a weight into its GEMM operand."""
         layer: Any = net.transformers[i]
         s, c = layer.self_attn, layer.cross_attn
         dt = torch.half if half else torch.float32
-        self.qkv_w, self.qkv_b = lay(s.Wqkv.weight), s.Wqkv.bias.detach()  # float32 bias: float32 output
+        if hacc:  # float16 `[out, in]` weights, float16 biases (added in the GEMM's epilogue)
+            lay, dt = (lambda w: w.detach().half().contiguous()), torch.half
+            heads = net.conf.num_heads
+            self.qkv_w, self.qkv_b = (lay(_rope_rows(t, heads)) for t in (s.Wqkv.weight, s.Wqkv.bias))
+        else:
+            self.qkv_w, self.qkv_b = lay(s.Wqkv.weight), s.Wqkv.bias.detach()  # float32 bias: float32 output
         self.out_w, self.out_b = lay(s.out_proj.weight), s.out_proj.bias.detach().to(dt)
         self.cx_w = lay(torch.cat([c.to_qk.weight, c.to_v.weight]))
         self.cx_b = torch.cat([c.to_qk.bias, c.to_v.bias]).detach().to(dt)
         self.to_w, self.to_b = lay(c.to_out.weight), c.to_out.bias.detach().to(dt)
+        fb = torch.half if hacc else torch.float32  # FFN biases: of the float32 products, or the epilogue's float16
         self.ffn = [
-            (lay(b.ffn[0].weight), b.ffn[0].bias.detach(), b.ffn[1], lay(b.ffn[3].weight), b.ffn[3].bias.detach())
-            for b in (s, c)
+            (lay(f[0].weight), f[0].bias.detach().to(fb), f[1], lay(f[3].weight), f[3].bias.detach().to(fb))
+            for f in (s.ffn, c.ffn)
         ]
         # token confidence and matchability as one 2-column float32 GEMM (upstream's modules: `None`)
         self.tm: tuple[torch.Tensor, torch.Tensor] | None = None
@@ -127,8 +137,8 @@ class _Layer:
 class Weights:
     """LightGlue's weights laid out for the packed forward (`prepare`)."""
 
-    def __init__(self, net: LightGlue, *, half: bool, fused: bool) -> None:
-        """`net`'s weights; `half`: float16 GEMM operands if CUDA and `addmm(out_dtype=)`; `fused`: see `prepare`."""
+    def __init__(self, net: LightGlue, *, half: bool, fused: bool, hacc: bool = False) -> None:
+        """`net`'s weights; `half`: float16 GEMM operands if CUDA and `addmm(out_dtype=)`; else see `prepare`."""
         cuda = net.posenc.Wr.weight.device.type == "cuda"
         self.half = half = half and cuda and _half_gemm()
 
@@ -146,25 +156,32 @@ class Weights:
             self.ip = (proj.bias.detach(), proj.weight.detach().t())
         self.wr = net.posenc.Wr.weight.detach()
         self.thresholds: list[float] = cast("torch.Tensor", net.confidence_thresholds).tolist()
-        self.layers = [_Layer(net, i, lay, half=half) for i in range(net.conf.n_layers)]
         self.ops: Any = None  # `fastforks.kernels.lightglue_ops`
+        self.gemm: Any = None  # `hacc`: the loaded `vit_gemm` library
+        self.flash: Any = None  # `hacc`: `fastforks.kernels.flash_hacc`
         if fused and half and self.dim // self.heads == _HEAD_DIM and 2 * self.dim == _FFN_WIDTH:
             from fastforks.kernels import lightglue_ops  # noqa: PLC0415 - kernels mode only
 
             self.ops = lightglue_ops
+            if hacc:
+                from fastforks.kernels import flash_hacc, vit_gemm  # noqa: PLC0415 - kernels mode only
+
+                self.gemm, self.flash = vit_gemm.load(net.posenc.Wr.weight.device), flash_hacc
+        self.layers = [_Layer(net, i, lay, half=half, hacc=self.gemm is not None) for i in range(net.conf.n_layers)]
 
 
-def prepare(net: LightGlue, *, half: bool = False, fused: bool = False) -> Weights:
+def prepare(net: LightGlue, *, half: bool = False, fused: bool = False, hacc: bool = False) -> Weights:
     """`net`'s weights for `match_many` (prepare once per network, after loading and moving it).
 
     `half`: float16 GEMM operands with float32 accumulation on CUDA when PyTorch has `addmm(out_dtype=)`; otherwise
     float32 as upstream. `fused` (with `half`, 64-wide heads, 256-wide descriptors): the rotary split, the FFN's
     LayerNorm + GELU and the residual add in `lightglue_ops` kernels, with the GEMM biases (`mm` instead of `addmm`;
     cuBLAS can pick another kernel for it, so results may differ in the last bits), and the early stop / pruning step
-    in two (same bits).
+    in two (same bits). `hacc` (with `fused`): the transformer's GEMMs and attention with float16 accumulation
+    (`vit_gemm`, `flash_hacc`; not the same bits, the float16 run dtype's path).
     """
     with torch.no_grad():
-        return Weights(net, half=half, fused=fused)
+        return Weights(net, half=half, fused=fused, hacc=hacc)
 
 
 def match_many(
@@ -222,8 +239,15 @@ class _Packed:
             self.xh = self.x.new_empty(kpts.shape[0], 2 * c, dtype=torch.half)
             self.xh[:, :c] = self.x
         projected = F.linear(kpts, w.wr)  # upstream `LearnableFourierPositionalEncoding`
-        self.cos = projected.cos().repeat_interleave(2, -1)[:, None]
-        self.sin = projected.sin().repeat_interleave(2, -1)[:, None]
+        self.sin: torch.Tensor | None
+        if w.gemm is not None:  # `vit_gemm`'s rotary table `[T, 2, 32]` (cos | sin), kept as `[T, 1, 64]`
+            self.cos, self.sin = (
+                torch.stack([projected.cos(), projected.sin()], 1).view(-1, 1, _HEAD_DIM),
+                None,
+            )
+        else:
+            self.cos = projected.cos().repeat_interleave(2, -1)[:, None]
+            self.sin = projected.sin().repeat_interleave(2, -1)[:, None]
         self.pruning_th = net.pruning_min_kpts(device) if net.conf.width_confidence > 0 else None
         self._layout(lens)
         self.ind = torch.arange(kpts.shape[0], device=device) - self.cu[self.seg]  # keypoint index
@@ -238,13 +262,17 @@ class _Packed:
         th = self.pruning_th
         self.big = [th is not None and n > th for n in lens]  # pruned after this layer (upstream `do_point_pruning`)
         self.chunks = -(-max(lens) // _CHUNK)
+        own = lens if self.w.flash is not None else []  # `flash_hacc.varlen`'s self-attention key counts
         layout = device_tensor(
-            offsets + partner + offsets[-1:] + used + self.big + (tail or []), device=self.device, dtype=torch.int32
+            offsets + partner + offsets[-1:] + used + self.big + own + (tail or []),
+            device=self.device,
+            dtype=torch.int32,
         )
         self.cu, self.cuk = layout[: s + 1], layout[s + 1 : 2 * s + 2]
         self.used, self.prune = layout[2 * s + 2 : 3 * s + 2], layout[3 * s + 2 : 4 * s + 2]
+        self.own = layout[4 * s + 2 : 4 * s + 2 + len(own)]
         self._seg: torch.Tensor | None = None
-        return layout[4 * s + 2 :]
+        return layout[4 * s + 2 + len(own) :]
 
     @property
     def seg(self) -> torch.Tensor:
@@ -298,8 +326,11 @@ class _Packed:
         """Upstream `x + ffn(cat([x, message]))` in place."""
         w1, b1, ln, w2, b2 = f
         c = self.w.dim
-        ops = self.w.ops
-        if ops is not None and self.xh is not None:
+        ops, gemm = self.w.ops, self.w.gemm
+        if gemm is not None:
+            h = ops.ln_gelu(gemm.gemm(self.xh, w1, b1), None, ln.weight, ln.bias, ln.eps)
+            ops.residual(self.x, gemm.gemm(h, w2, b2), None, self.xh)
+        elif ops is not None and self.xh is not None:
             h = ops.ln_gelu(torch.mm(self.xh, w1, out_dtype=torch.float32), b1, ln.weight, ln.bias, ln.eps)
             ops.residual(self.x, torch.mm(h, w2, out_dtype=torch.float32), b2, self.xh)
         elif self.xh is not None:
@@ -313,6 +344,9 @@ class _Packed:
             self.x[:, :c] += torch.addmm(b2, h, w2)
 
     def _self_block(self, layer: _Layer) -> None:
+        if self.w.gemm is not None:
+            self._self_block_hacc(layer)
+            return
         t, h = self.x.shape[0], self.w.heads
         ops = self.w.ops
         if ops is not None:  # the bias in the kernel: `mm` costs half the host time of `addmm(out_dtype=)`
@@ -326,14 +360,42 @@ class _Packed:
             qkv = qkv.view(t, h, -1, 3)
             dt = torch.half if self.cuda else torch.float32  # attention on half on CUDA, as upstream's SDPA
             qk = qkv[..., :2].movedim(-1, 0).contiguous()
-            q, k = (qk * self.cos + rotate_half(qk) * self.sin).to(dt)  # upstream `apply_cached_rotary_emb`
+            sin = cast("torch.Tensor", self.sin)  # None only on the `hacc` path
+            q, k = (qk * self.cos + rotate_half(qk) * sin).to(dt)  # upstream `apply_cached_rotary_emb`
             v = qkv[..., 2].to(dt, memory_format=torch.contiguous_format)
         del qkv
         context = self._attend(q, k, v, cross=False)
         self._message(context.reshape(t, -1), layer.out_w, layer.out_b)
         self._ffn(layer.ffn[0])
 
+    def _self_block_hacc(self, layer: _Layer) -> None:
+        """`_self_block` on `vit_gemm` (the rotary encoding in the Wqkv GEMM's epilogue) and `flash_hacc.varlen`."""
+        t, c = self.x.shape[0], self.w.dim
+        gemm, s = self.w.gemm, len(self.lens)
+        rope = (self.cos.view(t, 2, -1), t, 0, 1.0)
+        q, k, v = (
+            gemm.gemm(self._gemm_in(), layer.qkv_w, layer.qkv_b, rope=rope)
+            .unflatten(-1, (3, self.w.heads, -1))
+            .unbind(1)
+        )
+        context = self.w.flash.varlen(q, k, v, self.cu, self.cu[:s], self.own, max(self.lens), tiles=_FLASH_TILES)
+        gemm.gemm(context.view(t, c), layer.out_w, layer.out_b, out=cast("torch.Tensor", self.xh)[:, c:])
+        self._ffn(layer.ffn[0])
+
+    def _cross_block_hacc(self, layer: _Layer) -> None:
+        """`_cross_block` on `vit_gemm` and `flash_hacc.varlen` (keys and values: the partner segment's rows)."""
+        t, c = self.x.shape[0], self.w.dim
+        gemm, s = self.w.gemm, len(self.lens)
+        y = gemm.gemm(self._gemm_in(), layer.cx_w, layer.cx_b)  # [T, 2C]: to_qk | to_v
+        qk, v = y.unflatten(-1, (2, self.w.heads, -1)).unbind(1)
+        message = self.w.flash.varlen(qk, qk, v, self.cu, self.cuk[:s], self.used, max(self.lens), tiles=_FLASH_TILES)
+        gemm.gemm(message.view(t, c), layer.to_w, layer.to_b, out=cast("torch.Tensor", self.xh)[:, c:])
+        self._ffn(layer.ffn[1])
+
     def _cross_block(self, layer: _Layer) -> None:
+        if self.w.gemm is not None:
+            self._cross_block_hacc(layer)
+            return
         t, h, c = self.x.shape[0], self.w.heads, self.w.dim
         y = torch.addmm(layer.cx_b, self._gemm_in(), layer.cx_w)  # [T, 2C]: to_qk | to_v
         if self.cuda:
@@ -459,7 +521,9 @@ class _Packed:
         self.x = self.x.index_select(0, index)
         if self.xh is not None:
             self.xh = self.xh.index_select(0, index)
-        self.cos, self.sin = self.cos.index_select(0, index), self.sin.index_select(0, index)
+        self.cos = self.cos.index_select(0, index)
+        if self.sin is not None:
+            self.sin = self.sin.index_select(0, index)
         self.ind = self.ind.index_select(0, index)
         self.pairs = [self.pairs[k] for k in going]
         self.num_points = [self.num_points[k] for k in going]
@@ -551,6 +615,21 @@ class _Packed:
             for a, c in zip(itertools.accumulate(counts, initial=0), counts, strict=False):
                 out.append((matches[a : a + c], scores[a : a + c]))
         return out
+
+
+def _rope_rows(t: torch.Tensor, heads: int) -> torch.Tensor:
+    """Wqkv's rows (per head `(64, 3)` interleaved) in `vit_gemm`'s RoPE order (`vit_gemm.rope_rows` of `[q; k; v]`).
+
+    LightGlue rotates the dim pairs `(2 i, 2 i + 1)`, the epilogue `(i, 32 + i)`: q and k take the same order of
+    their dims (even, then odd), so `q . k` and the attention are unchanged; v keeps its order.
+    """
+    from fastforks.kernels.vit_gemm import rope_rows  # noqa: PLC0415 - kernels mode only
+
+    q, k, v = t.detach().unflatten(0, (heads, _HEAD_DIM, 3)).unbind(2)  # [H, 64, ...] each
+    order = torch.cat([torch.arange(0, _HEAD_DIM, 2), torch.arange(1, _HEAD_DIM, 2)]).to(t.device)
+    return rope_rows(
+        torch.cat([q[:, order].flatten(0, 1), k[:, order].flatten(0, 1), v.flatten(0, 1)]), heads * _HEAD_DIM
+    )
 
 
 def _image_size(f: dict[str, torch.Tensor]) -> torch.Tensor:

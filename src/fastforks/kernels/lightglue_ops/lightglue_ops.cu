@@ -2,6 +2,22 @@
 // its GEMMs in one pass each, in the bits of the PyTorch ops they replace.
 #include <cuda_fp16.h>
 
+// 4 consecutive inputs as float32 (float32 or float16 tensors; 16- / 8-byte aligned).
+__device__ __forceinline__ void load4(const float* p, float* out) {
+    const float4 v = *reinterpret_cast<const float4*>(p);
+    out[0] = v.x;
+    out[1] = v.y;
+    out[2] = v.z;
+    out[3] = v.w;
+}
+__device__ __forceinline__ void load4(const __half* p, float* out) {
+    const uint2 u = *reinterpret_cast<const uint2*>(p);
+    const __half* h = reinterpret_cast<const __half*>(&u);
+#pragma unroll
+    for (int e = 0; e < 4; ++e)
+        out[e] = __half2float(h[e]);
+}
+
 // t * cos + rotate_half(t) * sin, each op rounded in float32 as PyTorch's eager ops (no fused multiply-add), then
 // rounded to float16: pairs (t0, t1) -> (t0 c0 - t1 s0, t1 c1 + t0 s1).
 __device__ __forceinline__ uint2 rope4(const float t[4], const float c[4], const float s[4]) {
@@ -72,12 +88,14 @@ __device__ __forceinline__ float3 merge(float3 left, float3 right) {
 // PyTorch's exact GELU (`approximate="none"`) in float32.
 __device__ __forceinline__ float gelu(float x) { return x * 0.5f * (1.f + erff(x * 0.70710678118654752440f)); }
 
-// h [rows, 512] float32 (the FFN's first product without its bias) -> y [rows, 512] float16 =
-// gelu(layer_norm(h + hbias, gamma, beta, eps)), each step in float32 as the bias epilogue, F.layer_norm and F.gelu,
-// then rounded (LightGlue's FFN middle: Linear, LayerNorm, GELU, then the float16 GEMM).
-extern "C" __global__ void __launch_bounds__(128) ln_gelu512_f32(const float4* __restrict__ h,
-    const float4* __restrict__ hbias, const float4* __restrict__ gamma, const float4* __restrict__ beta,
-    uint2* __restrict__ y, long long rows, float eps) {
+// h [rows, 512] (the FFN's first product: float32 without its bias, or float16 from the fp16-accumulate GEMM with it)
+// -> y [rows, 512] float16 = gelu(layer_norm(h + hbias, gamma, beta, eps)), each step in float32 as the bias epilogue,
+// F.layer_norm and F.gelu on the float32 values, then rounded (LightGlue's FFN middle: Linear, LayerNorm, GELU, then
+// the float16 GEMM). One warp a row.
+template <typename In>
+__device__ __forceinline__ void ln_gelu512(const In* __restrict__ h, const float4* __restrict__ hbias,
+    const float4* __restrict__ gamma, const float4* __restrict__ beta, uint2* __restrict__ y, long long rows,
+    float eps) {
     const int lane = threadIdx.x % 32;
     const long long row = blockIdx.x * (long long)(blockDim.x / 32) + threadIdx.x / 32;
     if (row >= rows)
@@ -86,9 +104,12 @@ extern "C" __global__ void __launch_bounds__(128) ln_gelu512_f32(const float4* _
     float3 m[4];
 #pragma unroll
     for (int j = 0; j < 4; ++j) {
-        v[j] = h[row * 128 + lane + 32 * j];
-        const float4 hb = hbias[lane + 32 * j];
-        v[j] = {__fadd_rn(v[j].x, hb.x), __fadd_rn(v[j].y, hb.y), __fadd_rn(v[j].z, hb.z), __fadd_rn(v[j].w, hb.w)};
+        load4(h + (row * 128 + lane + 32 * j) * 4, &v[j].x);
+        if (hbias != nullptr) {
+            const float4 hb = hbias[lane + 32 * j];
+            v[j] = {__fadd_rn(v[j].x, hb.x), __fadd_rn(v[j].y, hb.y), __fadd_rn(v[j].z, hb.z),
+                    __fadd_rn(v[j].w, hb.w)};
+        }
         m[j] = {0.f, 0.f, 0.f};
         const float* p = &v[j].x;
 #pragma unroll
@@ -127,23 +148,41 @@ extern "C" __global__ void __launch_bounds__(128) ln_gelu512_f32(const float4* _
     }
 }
 
-// x [rows, C] float32 += y [rows, C] float32 (a product without its bias) + ybias [C], rounded as the GEMM's bias
-// epilogue and then the add; shadow [rows, 2 C] float16: its first C columns = x rounded (the residual stream and its
-// float16 copy, the next GEMM's operand). vectors = C / 4; one thread a vector of 4.
-extern "C" __global__ void __launch_bounds__(256) residual_shadow_f32(float4* __restrict__ x,
-    const float4* __restrict__ y, const float4* __restrict__ ybias, uint2* __restrict__ shadow, long long rows,
-    int vectors) {
+extern "C" __global__ void __launch_bounds__(128) ln_gelu512_f32(const float* __restrict__ h,
+    const float4* __restrict__ hbias, const float4* __restrict__ gamma, const float4* __restrict__ beta,
+    uint2* __restrict__ y, long long rows, float eps) {
+    ln_gelu512(h, hbias, gamma, beta, y, rows, eps);
+}
+
+extern "C" __global__ void __launch_bounds__(128) ln_gelu512_f16(const __half* __restrict__ h,
+    const float4* __restrict__ gamma, const float4* __restrict__ beta, uint2* __restrict__ y, long long rows,
+    float eps) {
+    ln_gelu512(h, static_cast<const float4*>(nullptr), gamma, beta, y, rows, eps);
+}
+
+// x [rows, C] float32 += y [rows, C] (float32 without its bias, or float16 from the fp16-accumulate GEMM with it) +
+// ybias [C] (or none), rounded as the GEMM's bias epilogue and then the add; shadow [rows, 2 C] float16: its first C
+// columns = x rounded (the residual stream and its float16 copy, the next GEMM's operand). vectors = C / 4; one thread
+// a vector of 4.
+template <typename In>
+__device__ __forceinline__ void residual_shadow(float4* __restrict__ x, const In* __restrict__ y,
+    const float4* __restrict__ ybias, uint2* __restrict__ shadow, long long rows, int vectors) {
     const long long i = blockIdx.x * (long long)blockDim.x + threadIdx.x;
     if (i >= rows * vectors)
         return;
     const long long row = i / vectors;
     const int col = (int)(i - row * vectors);
     float4 a = x[i];
-    const float4 b = y[i], c = ybias[col];
-    a.x = __fadd_rn(a.x, __fadd_rn(b.x, c.x));
-    a.y = __fadd_rn(a.y, __fadd_rn(b.y, c.y));
-    a.z = __fadd_rn(a.z, __fadd_rn(b.z, c.z));
-    a.w = __fadd_rn(a.w, __fadd_rn(b.w, c.w));
+    float4 b;
+    load4(y + i * 4, &b.x);
+    if (ybias != nullptr) {
+        const float4 c = ybias[col];
+        b = {__fadd_rn(b.x, c.x), __fadd_rn(b.y, c.y), __fadd_rn(b.z, c.z), __fadd_rn(b.w, c.w)};
+    }
+    a.x = __fadd_rn(a.x, b.x);
+    a.y = __fadd_rn(a.y, b.y);
+    a.z = __fadd_rn(a.z, b.z);
+    a.w = __fadd_rn(a.w, b.w);
     x[i] = a;
     uint2 packed;
     __half* o = reinterpret_cast<__half*>(&packed);
@@ -152,6 +191,17 @@ extern "C" __global__ void __launch_bounds__(256) residual_shadow_f32(float4* __
     o[2] = __float2half_rn(a.z);
     o[3] = __float2half_rn(a.w);
     shadow[row * 2 * vectors + col] = packed;
+}
+
+extern "C" __global__ void __launch_bounds__(256) residual_shadow_f32(float4* __restrict__ x,
+    const float* __restrict__ y, const float4* __restrict__ ybias, uint2* __restrict__ shadow, long long rows,
+    int vectors) {
+    residual_shadow(x, y, ybias, shadow, rows, vectors);
+}
+
+extern "C" __global__ void __launch_bounds__(256) residual_shadow_f16(float4* __restrict__ x,
+    const __half* __restrict__ y, uint2* __restrict__ shadow, long long rows, int vectors) {
+    residual_shadow(x, y, static_cast<const float4*>(nullptr), shadow, rows, vectors);
 }
 
 // Early stop and pruning after a layer, per segment (one side of a pair) in chunks of 256 tokens: grid (chunks,
@@ -186,7 +236,8 @@ extern "C" __global__ void __launch_bounds__(256) adapt_counts(const float2* __r
 // The pruning's gather: the kept tokens of each going segment, in order, to their new rows (the grid and chunks of
 // adapt_counts). keep [tokens] uint8; cu [segments + 1]; dst [segments, chunks] int32: the new row of the chunk's
 // first kept token, -1 for a dropped segment. x [tokens, 256] float32 -> x2 and its float16 copy, the first 256
-// columns of shadow2 [rows2, 512]; cs, sn [tokens, 64] float32 (cos, sin) and ind [tokens] int64 -> cs2, sn2, ind2.
+// columns of shadow2 [rows2, 512]; cs, sn [tokens, 64] float32 (cos, sin; sn null: one table in cs) and ind [tokens]
+// int64 -> cs2, sn2, ind2.
 extern "C" __global__ void __launch_bounds__(256) compact256_f32(const unsigned char* __restrict__ keep,
     const int* __restrict__ cu, const int* __restrict__ dst, const float4* __restrict__ x,
     const float4* __restrict__ cs, const float4* __restrict__ sn, const long long* __restrict__ ind,
@@ -229,7 +280,7 @@ extern "C" __global__ void __launch_bounds__(256) compact256_f32(const unsigned 
         }
         if (lane < 16)
             cs2[r * 16 + lane] = cs[src * 16 + lane];
-        else
+        else if (sn != nullptr)
             sn2[r * 16 + lane - 16] = sn[src * 16 + lane - 16];
         if (lane == 0)
             ind2[r] = ind[src];
