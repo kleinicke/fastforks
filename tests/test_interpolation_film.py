@@ -66,7 +66,10 @@ def test_flow_pyramid_matches_upstream_in_both_directions(net: Interpolator) -> 
     for direction, start in (("forward", 0), ("backward", 2)):
         expected = want[f"{direction}_flow_pyramid"]
         for level, flow in enumerate(expected):
-            torch.testing.assert_close(got[level][start : start + 2], flow, rtol=0, atol=1e-5)
+            # the split first conv (`conv_f(f) + conv_o(other)`) adds in another order than upstream's `conv(cat)`:
+            # float32 rounding relative to the flow (tens of pixels with random weights; 2 ulp off on GitHub's
+            # torch 2.8 runner), torch.testing's float32 rtol (user-approved 2026-12-21)
+            torch.testing.assert_close(got[level][start : start + 2], flow, rtol=1.3e-6, atol=1e-5)
 
 
 def test_odd_size_is_padded_and_exports(tmp_path: Path) -> None:
