@@ -152,23 +152,24 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `ffs_cutlass` | c_foundationstereo |
 | `fft_layout` | lama |
 | `flash80` | c_radio |
-| `flash_hacc` | bioclip (linux:sm_120), cellpose_sam, clip (linux:sm_120), depthfm, lotus, marigold, marigold_normals, nnfoundation, perception_encoder (linux:sm_120), sam, sam2, sam_hq, siglip2 (linux:sm_120), stablenormal, vitmatte |
+| `flash_hacc` | bioclip (linux:sm_120), cellpose_sam, clip (linux:sm_120), depthfm, flexglue, lotus, marigold, marigold_normals, nnfoundation, perception_encoder (linux:sm_120), sam, sam2, sam_hq, siglip2 (linux:sm_120), stablenormal, vitmatte |
 | `flow_upsample` | flowformer, flowseek, gmflow, memfof, neuflow_v2 (linux:sm_87), recover |
 | `flowseek_corr` | flowseek |
 | `frame_attn` | video_depth_anything |
-| `fs` | c_foundationstereo, convnext, convnext_features, dinov3_convnext, foundationstereo, memfof |
+| `fs` | c_foundationstereo, convnext, convnext_features, dinov3_convnext, flexglue, foundationstereo, memfof |
 | `fs_cutlass` | c_foundationstereo, foundationstereo |
-| `fvm_conv` | alexnet, alltracker, bioclip, c_radio, clip, clipseg, coatnet, codeformer, convnext, convnext_features, convnextv2, cotracker, davit, deepforest, deit, densenet, detr, dfine, dinov2_linear_cls, dinov3_convnext, document_figure, edgetam, efficientformer, efficientformerv2, efficientnet, efficientnetv2, efficientvit, efficientvit_sam, ema_vfi, eva02, fastvit, focalnet, hed, hgnetv2, hrnet, image_text, inception_v3, inspyrenet, isnet, locotrack, loftr, lvface, matanyone, mobile_sam, mobilenetv1, mobilenetv2, mobilenetv3, mobilenetv4, nlf, nsfw_vit, owlv2, perception_encoder, pidinet, pplcnet, ppocrv5, ppocrv6, rcnn, recover, regnet, repvit, resnet, retinaface, rfdetr, rtdetrv2, rtmdet, rtmo, rtmpose, segformer, segnext, shufflenetv2, shvit, siglip, siglip2, squeezenet, starnet, swin, table_transformer, tapir, tapnext, tinyvit, u2net, vgg, vit, vitpose, wd_tagger, yolox, yunet, zipdepth |
+| `fvm_conv` | alexnet, alltracker, bioclip, c_radio, clip, clipseg, coatnet, codeformer, convnext, convnext_features, convnextv2, cotracker, davit, deepforest, deit, densenet, detr, dfine, dinov2_linear_cls, dinov3_convnext, document_figure, edgetam, efficientformer, efficientformerv2, efficientnet, efficientnetv2, efficientvit, efficientvit_sam, ema_vfi, eva02, fastvit, flexglue, focalnet, hed, hgnetv2, hrnet, image_text, inception_v3, inspyrenet, isnet, locotrack, loftr, lvface, matanyone, mobile_sam, mobilenetv1, mobilenetv2, mobilenetv3, mobilenetv4, nlf, nsfw_vit, owlv2, perception_encoder, pidinet, pplcnet, ppocrv5, ppocrv6, rcnn, recover, regnet, repvit, resnet, retinaface, rfdetr, rtdetrv2, rtmdet, rtmo, rtmpose, segformer, segnext, shufflenetv2, shvit, siglip, siglip2, squeezenet, starnet, swin, table_transformer, tapir, tapnext, tinyvit, u2net, vgg, vit, vitpose, wd_tagger, yolox, yunet, zipdepth |
 | `fvm_extra` | alexnet, bioclip, c_radio, clip, coatnet, convnextv2, davit, deit, densenet, dinov2_linear_cls, document_figure, edgetam, efficientformer, efficientformerv2, efficientnet, efficientnetv2, efficientvit, efficientvit_sam, ema_vfi, eva02, fastvit, focalnet, hgnetv2, hrnet, inception_v3, mobile_sam, mobilenetv1, mobilenetv2, mobilenetv3, mobilenetv4, nlf, nsfw_vit, perception_encoder, pplcnet, regnet, repvit, resnet, retinaface, rtmdet, rtmo, rtmpose, segformer, segnext, shufflenetv2, shvit, siglip, siglip2, squeezenet, starnet, swin, vgg, vit, wd_tagger, yolox, yunet |
 | `fvm_mb` | alexnet, bioclip, c_radio, clip, coatnet, convnextv2, davit, deit, densenet, dinov2_linear_cls, document_figure, edgetam, efficientformer, efficientformerv2, efficientnet, efficientnetv2, efficientvit, efficientvit_sam, ema_vfi, eva02, fastvit, focalnet, hgnetv2, hrnet, inception_v3, mobile_sam, mobilenetv1, mobilenetv2, mobilenetv3, mobilenetv4, nlf, nsfw_vit, perception_encoder, pplcnet, regnet, repvit, resnet, retinaface, rtmdet, rtmo, rtmpose, segformer, segnext, shufflenetv2, shvit, siglip, siglip2, squeezenet, starnet, swin, vgg, vit, wd_tagger, yolox, yunet |
 | `fvm_r3` | alexnet, bioclip, c_radio, clip, coatnet, convnextv2, davit, deit, densenet, dinov2_linear_cls, document_figure, edgetam, efficientformer, efficientformerv2, efficientnet, efficientnetv2, efficientvit, efficientvit_sam, ema_vfi, eva02, fastvit, focalnet, hgnetv2, hrnet, inception_v3, mobile_sam, mobilenetv1, mobilenetv2, mobilenetv3, mobilenetv4, nlf, nsfw_vit, perception_encoder, pplcnet, regnet, repvit, resnet, retinaface, rtmdet, rtmo, rtmpose, segformer, segnext, shufflenetv2, shvit, siglip, siglip2, squeezenet, starnet, swin, vgg, vit, wd_tagger, yolox, yunet |
-| `fvm_seg` | convnext, convnext_features, dinov3_convnext, grounding_dino, mask2former, oneformer |
+| `fvm_seg` | convnext, convnext_features, dinov3_convnext, flexglue, grounding_dino, mask2former, oneformer |
 | `gimm_splat` | gimm_vfi |
 | `gmflow` | gmflow |
 | `gmflow_match` | gmflow |
 | `group_silu` | codeformer, depthfm, depthsplat, lotus, marigold, marigold_normals, mask2former, mvsplat, oneformer, stablenormal, waft_stereo |
 | `gsraster` | resplat |
 | `halo_conv` | hrnet |
+| `head_conv` | matanyone |
 | `hitnet` | hitnet |
 | `hitnet_conv` | aanet, hitnet, lama, rife |
 | `igev` | aanet, ben2, bisenet, c_foundationstereo, cas_gwcnet, cfnet, codeformer, crestereo, dedode, defom_stereo, dlnr, fast_acvnet, great_igev, gwcnet, igev_plusplus, igev_stereo, isnet, las2, lightglue, lineart, loftr, loma, metric3d, mlsd, mmseg, mocha_stereo, monster, monster_plusplus, mvsanywhere, ppocrv5, psmnet, rt_monster_plusplus, selective_igev, u2net, uvdoc, vitmatte, waft, waft_stereo |
@@ -176,6 +177,7 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `image_normalize` | flexglue, inspyrenet, matanyone |
 | `keypoint_nms` | xfeat |
 | `knn_attention` | resplat |
+| `ln_rope` | flexglue |
 | `locotrack_sample` | cotracker, locotrack |
 | `loma_descriptor` | loma |
 | `map_geometry` | mapanything |
@@ -232,7 +234,7 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `triposr_ops` | triposr |
 | `vggt_omega` | vggt_omega |
 | `vggt_rotary` | megaflow, vggt |
-| `vit_gemm` | ben2, birefnet, depth_anything_3 (linux:sm_120), depthfm, dinov2, dinov3, gemx, gmflow, insid3, inspyrenet, lotus, mapanything, marigold, marigold_normals, mask2former, nnfoundation, oneformer, pointdit, resplat, sam3, sam3dbody, sapiens2, sapiens2_normal, sapiens2_pose, stablenormal, triposr |
+| `vit_gemm` | ben2, birefnet, depth_anything_3 (linux:sm_120), depthfm, dinov2, dinov3, flexglue, gemx, gmflow, insid3, inspyrenet, lotus, mapanything, marigold, marigold_normals, mask2former, nnfoundation, oneformer, pointdit, resplat, sam3, sam3dbody, sapiens2, sapiens2_normal, sapiens2_pose, stablenormal, triposr |
 | `vjepa2_ops` | vjepa2 |
 | `vol_norm` | lineart, lineart_anime, nnfoundation, nninteractive, totalsegmentator |
 | `window_norm` | ben2, birefnet, inspyrenet, parseq, sam2, segformer |

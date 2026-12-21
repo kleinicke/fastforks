@@ -51,7 +51,7 @@ Commercial use: yes.
 - Training data: FlexGlue: the README states no training data and the training code is not released (see the paper). The DINOv3 ConvNeXt-B backbone was pretrained on LVD-1689M (Meta, not released); ALIKED was trained on MegaDepth.
 - Licence note: The checkpoint includes the DINOv3 ConvNeXt-B backbone weights (`extractor.backbone.*`): the DINOv3 License (Meta: attribution and conditions apply) covers them; read it before commercial use.
 - Options: `max_keypoints` = 2048 (>= 1), `long_side` = 1024 (>= 0), `size` = 512 (>= 32), `cuda_graphs` = False (speed only)
-- Kernel libraries: `image_normalize`, `torch_ln`
+- Kernel libraries: `flash_hacc`, `fs`, `fvm_conv`, `fvm_seg`, `image_normalize`, `ln_rope`, `torch_ln`, `vit_gemm`
 - Variants: `aliked-flexglue`
 - Outputs: keypoints1, keypoints2, pairs, scores
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -78,7 +78,7 @@ CPU, float32: max |diff| <= 0.0001 vs the original. GPU, float16 (the default), 
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `aliked-flexglue` | 0.00333 / 0.00758 | RTX 5060 Ti, torch 2.14.1+cu130 | `image_normalize@592f5511307a:sm_120`, `torch_ln@14774effda82:sm_120` |
+| `aliked-flexglue` | 0.00333 / 0.00758 | RTX 5060 Ti, torch 2.14.1+cu130 | `flash_hacc@22094ea725f8:sm_120`, `fs@f6f8de2cca1e:sm_120`, `fvm_conv@6d85b96c7969:sm_120`, `fvm_seg@41af7fb27ec2:sm_120`, `image_normalize@592f5511307a:sm_120`, `ln_rope@06879de80af1:sm_120`, `torch_ln@14774effda82:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
 
 ### Limitations
 
