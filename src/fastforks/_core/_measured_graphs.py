@@ -58,7 +58,11 @@ _CRESTEREO_KERNELS = (
     "fastbb@7d058322634d:sm_120",
     "igev@9e0975f1e04d:sm_120",
 )
-_CONVNEXT_KERNELS = ("fs@f6f8de2cca1e:sm_120", "fvm_conv@6d85b96c7969:sm_120", "fvm_seg@739693dff3b4:sm_120")
+# Every profile with fvm_seg 41af7fb27ec2 (fused stem_ln_h) was re-measured 2026-12-21 with
+# `_graph_tuning.tune_request`: exact, steady 1.22-2.85x on 1080 profiles. Receipt SHA-256
+# 889259b68c8abf5aa6cbdf0092ed04046665724d11b030780dcae42f5f1c20e2; the one noisy reject (convnext_tiny 384 Pillow
+# 1080x1920, one thread) passed 6/6 reruns, receipt 15ae13f5d4d856bb3031508e44b0ec385fe24fb079598f8a46b3d599bd82f1ac.
+_CONVNEXT_KERNELS = ("fs@f6f8de2cca1e:sm_120", "fvm_conv@6d85b96c7969:sm_120", "fvm_seg@41af7fb27ec2:sm_120")
 _IGEV_KERNELS = ("cudnn_hacc@cudnn92400", "cutlass_conv@988138e042cb:sm_120", "igev@9e0975f1e04d:sm_120")
 # u2net-class nets launch igev's affine/act kernels (shipped build 9e0975f1e04d) and fvm_conv max pools.
 
@@ -98,10 +102,6 @@ _CRESTEREO_ETH3D: _Resources = (
 _RAFT_SMALL_ALTERNATE: _Resources = (
     ("cudnn_hacc@cudnn92600", *_RAFT_CUDA_KERNELS),
     _RAFT_SMALL_WEIGHTS,
-)
-_DINOV3_CONVNEXT_LARGE: _Resources = (
-    _CONVNEXT_KERNELS,
-    ("8bab82eaa133954d0557bebf70416e0b667fa417a19ea47b697683b34190633d",),
 )
 _DINOV3_CONVNEXT_BASE: _Resources = (
     _CONVNEXT_KERNELS,
@@ -772,12 +772,9 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
         _TORCH_214_NATIVE,
         _TORCH_214_ASYNC,
     ),
-    # DINOv3 ConvNeXt Large. Measured deltas: native -0.989 ms (4.705 -> 3.716; reserved 450 -> 474 MB);
-    # cudaMallocAsync -1.576 ms (5.318 -> 3.742; reserved 480 -> 512 MB). Outputs identical.
-    # Rows in the maintainers' log: raw/2026-12-03_vitfam/graph_admit.jsonl
-    ("dinov3-convnext-large@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        _DINOV3_CONVNEXT_LARGE, _TORCH_214_NATIVE, _TORCH_214_ASYNC
-    ),
+    # DINOv3 ConvNeXt Large has no profile: re-measured 2026-12-21 with `_graph_tuning.tune_request`, replay saves
+    # 8-18 % steady but not total time over 15 requests (0/6 trials per host, old fvm_seg build also 0/6).
+    # Rows in the maintainers' log: raw/2026-12-21_stem_pins/recheck.jsonl
     # DINOv3 ConvNeXt Base. Request-15 deltas: -17.271, -15.698 ms.
     # Receipt SHA-256 3f03004acd403c87509e50ed50e0e0959d115dbfa4958bd046c7ea31b72cfb2b.
     # cudaMallocAsync (2026-12-03): 4.972 -> 2.327 ms, outputs identical (raw/2026-12-03_vitfam/graph_admit.jsonl).
@@ -1400,7 +1397,7 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
     # Rows in the maintainers' log: kgap/ga_batch3.jsonl
     ("convnext_small.fb_in22k_ft_in1k_384@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (
-            ("fs@f6f8de2cca1e:sm_120", "fvm_conv@6d85b96c7969:sm_120", "fvm_seg@739693dff3b4:sm_120"),
+            ("fs@f6f8de2cca1e:sm_120", "fvm_conv@6d85b96c7969:sm_120", "fvm_seg@41af7fb27ec2:sm_120"),
             ("17e4aa3c6ba437a7ba160dc2792c86ec35a22d4a9d51443f0422e97e14f49097",),
         ),
         _TORCH_214_NATIVE,
@@ -1409,7 +1406,7 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
     # Rows in the maintainers' log: kgap/ga_batch3.jsonl
     ("convnext_small.fb_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (
-            ("fs@f6f8de2cca1e:sm_120", "fvm_conv@6d85b96c7969:sm_120", "fvm_seg@739693dff3b4:sm_120"),
+            ("fs@f6f8de2cca1e:sm_120", "fvm_conv@6d85b96c7969:sm_120", "fvm_seg@41af7fb27ec2:sm_120"),
             ("5ec5ed9e97fb835093aaf3e6c3fce406b160b367117b6a2b8c7b703386218d1b",),
         ),
         _TORCH_214_NATIVE,
@@ -1439,7 +1436,7 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
     # Rows in the maintainers' log: kgap/ga_batch3.jsonl
     ("convnext_small.fb_in22k_ft_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (
-            ("fs@f6f8de2cca1e:sm_120", "fvm_conv@6d85b96c7969:sm_120", "fvm_seg@739693dff3b4:sm_120"),
+            ("fs@f6f8de2cca1e:sm_120", "fvm_conv@6d85b96c7969:sm_120", "fvm_seg@41af7fb27ec2:sm_120"),
             ("2457488bec2ffcb2061b9e3fdd63360114549615e3e35ef6dc5c5efe549cbbc9",),
         ),
         _TORCH_214_NATIVE,
@@ -1448,7 +1445,7 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
     # Rows in the maintainers' log: kgap/ga_batch3.jsonl
     ("convnext_tiny.fb_in22k_ft_in1k_384@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (
-            ("fs@f6f8de2cca1e:sm_120", "fvm_conv@6d85b96c7969:sm_120", "fvm_seg@739693dff3b4:sm_120"),
+            ("fs@f6f8de2cca1e:sm_120", "fvm_conv@6d85b96c7969:sm_120", "fvm_seg@41af7fb27ec2:sm_120"),
             ("a5cbe10cfa2e90ec787a082253033ac0a61de0264b68210815a988e53a1a5d7c",),
         ),
         _TORCH_214_NATIVE,
@@ -1467,7 +1464,7 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
     # Rows in the maintainers' log: kgap/ga_batch3.jsonl
     ("convnext_small.fb_in22k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (
-            ("fs@f6f8de2cca1e:sm_120", "fvm_conv@6d85b96c7969:sm_120", "fvm_seg@739693dff3b4:sm_120"),
+            ("fs@f6f8de2cca1e:sm_120", "fvm_conv@6d85b96c7969:sm_120", "fvm_seg@41af7fb27ec2:sm_120"),
             ("73a192db2a11f1afd86556fcbcdf589dab94af7d4e5a0fe3d57f492bca5159e1",),
         ),
         _TORCH_214_NATIVE,
@@ -1476,7 +1473,7 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
     # Rows in the maintainers' log: kgap/ga_batch3.jsonl
     ("convnext_tiny.fb_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (
-            ("fs@f6f8de2cca1e:sm_120", "fvm_conv@6d85b96c7969:sm_120", "fvm_seg@739693dff3b4:sm_120"),
+            ("fs@f6f8de2cca1e:sm_120", "fvm_conv@6d85b96c7969:sm_120", "fvm_seg@41af7fb27ec2:sm_120"),
             ("08b9dc9c3a3a29421de7996761e176501896d1ae7fc3085cf56a643772329276",),
         ),
         _TORCH_214_NATIVE,
@@ -1498,7 +1495,7 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
     # Rows in the maintainers' log: kgap/ga_batch3.jsonl
     ("convnext_tiny.fb_in22k_ft_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (
-            ("fs@f6f8de2cca1e:sm_120", "fvm_conv@6d85b96c7969:sm_120", "fvm_seg@739693dff3b4:sm_120"),
+            ("fs@f6f8de2cca1e:sm_120", "fvm_conv@6d85b96c7969:sm_120", "fvm_seg@41af7fb27ec2:sm_120"),
             ("77b619e187de71bce58721689da0c009e84cc20677293d7d43105307e34d868a",),
         ),
         _TORCH_214_NATIVE,
@@ -1609,7 +1606,7 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
     # Rows in the maintainers' log: kgap/ga_batch3.jsonl
     ("convnext_large.fb_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (
-            ("fs@f6f8de2cca1e:sm_120", "fvm_conv@6d85b96c7969:sm_120", "fvm_seg@739693dff3b4:sm_120"),
+            ("fs@f6f8de2cca1e:sm_120", "fvm_conv@6d85b96c7969:sm_120", "fvm_seg@41af7fb27ec2:sm_120"),
             ("657d0be988c24d14138f74805c34c69b5e493596a92dadbd3a63e7079ddbe28e",),
         ),
         _TORCH_214_NATIVE,
@@ -1623,7 +1620,7 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
     # Rows in the maintainers' log: kgap/ga_batch3.jsonl
     ("convnext_large.fb_in22k_ft_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (
-            ("fs@f6f8de2cca1e:sm_120", "fvm_conv@6d85b96c7969:sm_120", "fvm_seg@739693dff3b4:sm_120"),
+            ("fs@f6f8de2cca1e:sm_120", "fvm_conv@6d85b96c7969:sm_120", "fvm_seg@41af7fb27ec2:sm_120"),
             ("e70c6c68fbd2bc7a4151f6004553116f0787dd9c08162fcfced6064f9fe77cee",),
         ),
         _TORCH_214_NATIVE,
@@ -1632,7 +1629,7 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
     # Rows in the maintainers' log: kgap/ga_batch3.jsonl
     ("convnext_base.fb_in22k_ft_in1k_384@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (
-            ("fs@f6f8de2cca1e:sm_120", "fvm_conv@6d85b96c7969:sm_120", "fvm_seg@739693dff3b4:sm_120"),
+            ("fs@f6f8de2cca1e:sm_120", "fvm_conv@6d85b96c7969:sm_120", "fvm_seg@41af7fb27ec2:sm_120"),
             ("bc0cfafc7d7755e8271f51343c4374725bf6409c0434e64028a863c4aca7d9fe",),
         ),
         _TORCH_214_NATIVE,
@@ -1650,7 +1647,7 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
     # Rows in the maintainers' log: kgap/ga_batch3.jsonl
     ("convnext_base.fb_in22k_ft_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (
-            ("fs@f6f8de2cca1e:sm_120", "fvm_conv@6d85b96c7969:sm_120", "fvm_seg@739693dff3b4:sm_120"),
+            ("fs@f6f8de2cca1e:sm_120", "fvm_conv@6d85b96c7969:sm_120", "fvm_seg@41af7fb27ec2:sm_120"),
             ("4853efc8d5dd3ed9b0f888a9c601d7556373599f944f9ac79af8b8ec81aa7381",),
         ),
         _TORCH_214_NATIVE,
@@ -1659,7 +1656,7 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
     # Rows in the maintainers' log: kgap/ga_batch3.jsonl
     ("convnext_base.fb_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (
-            ("fs@f6f8de2cca1e:sm_120", "fvm_conv@6d85b96c7969:sm_120", "fvm_seg@739693dff3b4:sm_120"),
+            ("fs@f6f8de2cca1e:sm_120", "fvm_conv@6d85b96c7969:sm_120", "fvm_seg@41af7fb27ec2:sm_120"),
             ("0d397521d5943d55f8fda5d98560b70e9d8e6a4b68c26bdaf806669961123487",),
         ),
         _TORCH_214_NATIVE,
@@ -1668,7 +1665,7 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
     # Rows in the maintainers' log: kgap/ga_batch3.jsonl
     ("convnext_tiny.fb_in22k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (
-            ("fs@f6f8de2cca1e:sm_120", "fvm_conv@6d85b96c7969:sm_120", "fvm_seg@739693dff3b4:sm_120"),
+            ("fs@f6f8de2cca1e:sm_120", "fvm_conv@6d85b96c7969:sm_120", "fvm_seg@41af7fb27ec2:sm_120"),
             ("2b40f8d53b566a8c08c0c75f93ff5ac6fa33bd213afb27ee40766af7ffe5943b",),
         ),
         _TORCH_214_NATIVE,
@@ -2389,7 +2386,7 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
             (
                 "fs@f6f8de2cca1e:sm_120",
                 "fvm_conv@6d85b96c7969:sm_120",
-                "fvm_seg@739693dff3b4:sm_120",
+                "fvm_seg@41af7fb27ec2:sm_120",
             ),
             ("0f09df05894c7fd1e78569daaae9e839a7b3bc5666587a08ba1d8e8cea63a8a4",),
         ),
@@ -2414,7 +2411,7 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
             (
                 "fs@f6f8de2cca1e:sm_120",
                 "fvm_conv@6d85b96c7969:sm_120",
-                "fvm_seg@739693dff3b4:sm_120",
+                "fvm_seg@41af7fb27ec2:sm_120",
             ),
             ("7e02ea57d6024d94f5523e9b58cdddd81a1fb4f2e5128b4a879b76f9847058bf",),
         ),
