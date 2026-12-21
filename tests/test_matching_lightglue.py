@@ -15,7 +15,7 @@ from fastforks._core import registry
 from fastforks._core.errors import WeightsError
 from fastforks.matching import SparseMatchingResult
 from fastforks.matching.models.lightglue.model import Matcher, Params
-from fastforks.shared.lightglue import LightGlue, match_many, resize_long
+from fastforks.shared.lightglue import LightGlue, batched, match_many, prepare, resize_long
 
 
 def test_cards() -> None:
@@ -58,27 +58,36 @@ def _features(gen: torch.Generator, n: int, size: tuple[int, int]) -> dict[str, 
     }
 
 
-def test_match_many_equals_the_per_pair_forward() -> None:
-    """The packed forward of many pairs gives every pair the matches of upstream's forward, with its own adaptive
-    depth (stop layer) and width (pruning)."""
+def _adaptive_case() -> tuple[LightGlue, list[tuple[dict[str, torch.Tensor], dict[str, torch.Tensor]]]]:
+    """A random-weight LightGlue whose stop and pruning rules fire at different layers for different pairs, and its
+    pairs (the last: no keypoints on one side)."""
     gen = torch.Generator().manual_seed(0)
     torch.manual_seed(0)
     net = LightGlue(features="aliked").eval()
-    # random weights: make the stop and pruning rules fire at different layers for different pairs
     net.confidence_thresholds = torch.linspace(0.42, 0.56, net.conf.n_layers)
     net.conf.width_confidence = 0.5
     net.conf.filter_threshold = 0.0  # random weights give tiny scores: every mutual nearest neighbour counts
-    net.pruning_keypoint_thresholds = {**net.pruning_keypoint_thresholds, "cpu": 8}
+    net.pruning_keypoint_thresholds = {**net.pruning_keypoint_thresholds, "cpu": 8, "flash": 8}
     sizes = [(64, 48), (80, 40), (32, 32), (48, 64), (64, 64)]
     feats = [(_features(gen, 10 + 7 * k, sizes[k]), _features(gen, 30 - 5 * k, sizes[-1 - k])) for k in range(5)]
-    feats.append((_features(gen, 0, sizes[0]), feats[0][1]))  # no keypoints on one side
+    feats.append((_features(gen, 0, sizes[0]), feats[0][1]))
+    return net, feats
+
+
+def _check_adaptive(singles: list[dict[str, Any]]) -> None:
+    assert len({s["stop"] for s in singles}) > 1  # several stop layers in the batch
+    assert any(int((s["prune0"] > 1).sum()) for s in singles)  # pruning happened
+    assert sum(len(s["matches"][0]) for s in singles) >= 10  # enough matches for the comparison to mean something
+
+
+def test_match_many_equals_the_per_pair_forward() -> None:
+    """The packed forward of many pairs gives every pair the matches of upstream's forward, with its own adaptive
+    depth (stop layer) and width (pruning)."""
+    net, feats = _adaptive_case()
     with torch.inference_mode():
         outs = match_many(net, feats)
         singles = [net({"image0": f0, "image1": f1}) for f0, f1 in feats]
-    stops = {s["stop"] for s in singles}
-    assert len(stops) > 1, stops  # several stop layers in the batch
-    assert any(int((s["prune0"] > 1).sum()) for s in singles)  # pruning happened
-    assert sum(len(s["matches"][0]) for s in singles) >= 10  # enough matches for the comparison to mean something
+    _check_adaptive(singles)
     for out, single in zip(outs, singles, strict=True):
         assert torch.equal(out["matches"], single["matches"][0])
         assert torch.allclose(out["scores"], single["scores"][0], atol=1e-5)
@@ -119,6 +128,37 @@ def test_match_many_does_not_prune_survivors_twice(device: str) -> None:
     empty, actual = match_many(net, [first, other])
     assert empty["matches"].shape == (0, 2)
     torch.testing.assert_close(actual, expected, rtol=1e-5, atol=1e-6)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("half", [False, True])
+@torch.inference_mode()
+def test_match_many_cuda_equals_the_per_pair_forward(monkeypatch: pytest.MonkeyPatch, *, half: bool) -> None:
+    """CUDA (varlen flash attention; `half`: float16 GEMM operands, float32 accumulation): the matches of upstream's
+    CUDA forward with its stop and pruning rules, in one run or in runs of a few pairs (the L2 budget); on a shuffled
+    copy, every match pairs a point with its copy."""
+    net, feats = _adaptive_case()
+    gen = torch.Generator().manual_seed(1)
+    f0 = _features(gen, 97, (64, 48))
+    perm = torch.randperm(97, generator=gen)
+    feats.append((f0, {**f0, "keypoints": f0["keypoints"][:, perm], "descriptors": f0["descriptors"][:, perm]}))
+    net = net.cuda()
+    feats = [({k: v.cuda() for k, v in f0.items()}, {k: v.cuda() for k, v in f1.items()}) for f0, f1 in feats]
+    weights = prepare(net, half=half)
+    assert weights.half == half
+    outs = match_many(net, feats, weights)
+    singles = [net({"image0": f0, "image1": f1}) for f0, f1 in feats]
+    _check_adaptive(singles)
+    for out, single in zip(outs, singles, strict=True):
+        assert torch.equal(out["matches"], single["matches"][0])
+        torch.testing.assert_close(out["scores"], single["scores"][0], rtol=0, atol=2e-3 if half else 1e-4)
+    assert torch.equal(perm[outs[-1]["matches"][:, 1].cpu()], outs[-1]["matches"][:, 0].cpu())
+    assert len(outs[-1]["matches"]) > 50
+    budget = batched._token_budget(feats[0][0]["keypoints"].device)
+    assert len(batched._chunks(feats, list(range(len(feats))), budget)) == 1  # the pairs above went in one run
+    monkeypatch.setattr(batched, "_token_budget", lambda _: 64)  # runs of 1-3 pairs
+    for out, again in zip(outs, match_many(net, feats, weights), strict=True):
+        assert torch.equal(out["matches"], again["matches"])
 
 
 @pytest.mark.parametrize("extractor", ["aliked", "disk"])
