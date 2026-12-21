@@ -36,6 +36,7 @@ if TYPE_CHECKING:
 
 _HEAD_PAIRS = 4  # pairs per padded assignment head call (two dense float32 buffers per pair)
 _FLASH_FLAGS = (0.0, False, False)  # varlen flash: dropout, causal, debug mask
+_HEAD_DIM, _FFN_WIDTH = 64, 512  # `lightglue_ops`' shapes
 _TOKEN_BYTES = 4096  # CUDA: pairs per packed forward while their tokens' layer working set fits in L2 at this size
 
 Features = tuple[dict[str, torch.Tensor], dict[str, torch.Tensor]]  # upstream's `image0`, `image1` dicts
@@ -44,8 +45,8 @@ Match = tuple[torch.Tensor, torch.Tensor]  # `[S, 2]` keypoint index pairs, `[S]
 
 @functools.cache
 def _half_gemm() -> bool:
-    """Whether `torch.addmm` takes `out_dtype` (float16 operands, float32 accumulation and output)."""
-    return "dtype" in torch.ops.aten.addmm.overloads()
+    """Whether `torch.addmm` and `torch.mm` take `out_dtype` (float16 operands, float32 accumulation and output)."""
+    return all("dtype" in op.overloads() for op in (torch.ops.aten.addmm, torch.ops.aten.mm))
 
 
 @functools.cache
@@ -124,8 +125,8 @@ class _Layer:
 class Weights:
     """LightGlue's weights laid out for the packed forward (`prepare`)."""
 
-    def __init__(self, net: LightGlue, *, half: bool) -> None:
-        """`net`'s weights; `half`: float16 GEMM operands if CUDA and `addmm(out_dtype=)`."""
+    def __init__(self, net: LightGlue, *, half: bool, fused: bool) -> None:
+        """`net`'s weights; `half`: float16 GEMM operands if CUDA and `addmm(out_dtype=)`; `fused`: see `prepare`."""
         cuda = net.posenc.Wr.weight.device.type == "cuda"
         self.half = half = half and cuda and _half_gemm()
 
@@ -144,16 +145,23 @@ class Weights:
         self.wr = net.posenc.Wr.weight.detach()
         self.thresholds: list[float] = cast("torch.Tensor", net.confidence_thresholds).tolist()
         self.layers = [_Layer(net, i, lay, half=half) for i in range(net.conf.n_layers)]
+        self.ops: Any = None  # `fastforks.kernels.lightglue_ops`
+        if fused and half and self.dim // self.heads == _HEAD_DIM and 2 * self.dim == _FFN_WIDTH:
+            from fastforks.kernels import lightglue_ops  # noqa: PLC0415 - kernels mode only
+
+            self.ops = lightglue_ops
 
 
-def prepare(net: LightGlue, *, half: bool = False) -> Weights:
+def prepare(net: LightGlue, *, half: bool = False, fused: bool = False) -> Weights:
     """`net`'s weights for `match_many` (prepare once per network, after loading and moving it).
 
     `half`: float16 GEMM operands with float32 accumulation on CUDA when PyTorch has `addmm(out_dtype=)`; otherwise
-    float32 as upstream.
+    float32 as upstream. `fused` (with `half`, 64-wide heads, 256-wide descriptors): the rotary split, the FFN's
+    LayerNorm + GELU and the residual add in `lightglue_ops` kernels, with the GEMM biases (`mm` instead of `addmm`;
+    cuBLAS can pick another kernel for it, so results may differ in the last bits).
     """
     with torch.no_grad():
-        return Weights(net, half=half)
+        return Weights(net, half=half, fused=fused)
 
 
 def match_many(
@@ -270,7 +278,11 @@ class _Packed:
         """Upstream `x + ffn(cat([x, message]))` in place."""
         w1, b1, ln, w2, b2 = f
         c = self.w.dim
-        if self.xh is not None:
+        ops = self.w.ops
+        if ops is not None and self.xh is not None:
+            h = ops.ln_gelu(torch.mm(self.xh, w1, out_dtype=torch.float32), b1, ln.weight, ln.bias, ln.eps)
+            ops.residual(self.x, torch.mm(h, w2, out_dtype=torch.float32), b2, self.xh)
+        elif self.xh is not None:
             h = torch.addmm(b1, self.xh, w1, out_dtype=torch.float32)
             h = F.gelu(F.layer_norm(h, ln.normalized_shape, ln.weight, ln.bias, ln.eps)).half()
             self.x += torch.addmm(b2, h, w2, out_dtype=torch.float32)
@@ -282,15 +294,20 @@ class _Packed:
 
     def _self_block(self, layer: _Layer) -> None:
         t, h = self.x.shape[0], self.w.heads
-        if self.xh is not None:
-            qkv = torch.addmm(layer.qkv_b, self._gemm_in(), layer.qkv_w, out_dtype=torch.float32)
+        ops = self.w.ops
+        if ops is not None:  # the bias in the kernel: `mm` costs half the host time of `addmm(out_dtype=)`
+            qkv = torch.mm(self._gemm_in(), layer.qkv_w, out_dtype=torch.float32)
+            q, k, v = ops.qkv_rope(qkv, layer.qkv_b, self.cos, self.sin, h)
         else:
-            qkv = torch.addmm(layer.qkv_b, self._gemm_in(), layer.qkv_w)
-        qkv = qkv.view(t, h, -1, 3)
-        dt = torch.half if self.cuda else torch.float32  # attention on half on CUDA, as upstream's SDPA
-        qk = qkv[..., :2].movedim(-1, 0).contiguous()
-        q, k = (qk * self.cos + rotate_half(qk) * self.sin).to(dt)  # upstream `apply_cached_rotary_emb`
-        v = qkv[..., 2].to(dt, memory_format=torch.contiguous_format)
+            if self.xh is not None:
+                qkv = torch.addmm(layer.qkv_b, self._gemm_in(), layer.qkv_w, out_dtype=torch.float32)
+            else:
+                qkv = torch.addmm(layer.qkv_b, self._gemm_in(), layer.qkv_w)
+            qkv = qkv.view(t, h, -1, 3)
+            dt = torch.half if self.cuda else torch.float32  # attention on half on CUDA, as upstream's SDPA
+            qk = qkv[..., :2].movedim(-1, 0).contiguous()
+            q, k = (qk * self.cos + rotate_half(qk) * self.sin).to(dt)  # upstream `apply_cached_rotary_emb`
+            v = qkv[..., 2].to(dt, memory_format=torch.contiguous_format)
         del qkv
         context = self._attend(q, k, v, cross=False)
         self._message(context.reshape(t, -1), layer.out_w, layer.out_b)

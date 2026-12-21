@@ -111,7 +111,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/cvg/LightGlue/blob/5a650c444718caffc2669dc0094cde908f42dd73/README.md#license ; https://github.com/Shiaoming/ALIKED/blob/683d7c65197395c0b3f01ebe76e1084a27e73a65/LICENSE ; https://github.com/cvlab-epfl/disk/blob/8dc6d4d65b47210f629e21ad1fbfb56944b11696/LICENSE.txt
 - Training data: MegaDepth (Internet photo collections with SfM / MVS depth) (LightGlue: pretrained on synthetic homographies of the Oxford-Paris 1M distractor images (Flickr; no dataset entry here), fine-tuned on MegaDepth. ALIKED and DISK: trained on MegaDepth.)
 - Options: `max_keypoints` = 2048 (>= 1), `long_side` = 1024 (>= 0), `cuda_graphs` = True (speed only), `pack_pairs` = True
-- Kernel libraries: `igev`, `cutlass_conv`, `cudnn_hacc`, `norm_act`, `resize_cat`, `aliked_sddh`, `aliked_stem`
+- Kernel libraries: `igev`, `cutlass_conv`, `cudnn_hacc`, `norm_act`, `resize_cat`, `aliked_sddh`, `aliked_stem`, `lightglue_ops`
 - Variants: `aliked-lightglue`, `disk-lightglue`
 - Public ONNX / TensorRT export is unavailable for `aliked-lightglue` (torch.export stops at a data-dependent branch (masks.sum() == 0)).
 - Public ONNX / TensorRT export is unavailable for `disk-lightglue` (torch.export fails on the variable keypoint counts).
@@ -148,8 +148,8 @@ CPU, float32: max |diff| <= 3e-05 vs the original. GPU, portable float32 and ker
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `aliked-lightglue` | 0.0008 / 0.00309 | RTX 5060 Ti, torch 2.14.1+cu130 | `aliked_sddh@575c36866708:sm_120`, `aliked_stem@b761e8f0b804:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `norm_act@85c1ca5313fb:sm_120`, `resize_cat@60f9273249a3:sm_120` |
-| `disk-lightglue` | 0.00933 / 0.5 | RTX 5060 Ti, torch 2.14.1+cu130 | `aliked_sddh@575c36866708:sm_120`, `aliked_stem@b761e8f0b804:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `norm_act@85c1ca5313fb:sm_120`, `resize_cat@60f9273249a3:sm_120` |
+| `aliked-lightglue` | 0.0008 / 0.00309 | RTX 5060 Ti, torch 2.14.1+cu130 | `aliked_sddh@575c36866708:sm_120`, `aliked_stem@b761e8f0b804:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `lightglue_ops@f7d13eb40df3:sm_120`, `norm_act@85c1ca5313fb:sm_120`, `resize_cat@60f9273249a3:sm_120` |
+| `disk-lightglue` | 0.00933 / 0.5 | RTX 5060 Ti, torch 2.14.1+cu130 | `aliked_sddh@575c36866708:sm_120`, `aliked_stem@b761e8f0b804:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `lightglue_ops@f7d13eb40df3:sm_120`, `norm_act@85c1ca5313fb:sm_120`, `resize_cat@60f9273249a3:sm_120` |
 
 ### Limitations
 

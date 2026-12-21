@@ -131,12 +131,14 @@ def test_match_many_does_not_prune_survivors_twice(device: str) -> None:
 
 
 @pytest.mark.gpu
-@pytest.mark.parametrize("half", [False, True])
+@pytest.mark.parametrize(("half", "fused"), [(False, False), (True, False), (True, True)])
 @torch.inference_mode()
-def test_match_many_cuda_equals_the_per_pair_forward(monkeypatch: pytest.MonkeyPatch, *, half: bool) -> None:
-    """CUDA (varlen flash attention; `half`: float16 GEMM operands, float32 accumulation): the matches of upstream's
-    CUDA forward with its stop and pruning rules, in one run or in runs of a few pairs (the L2 budget); on a shuffled
-    copy, every match pairs a point with its copy."""
+def test_match_many_cuda_equals_the_per_pair_forward(
+    monkeypatch: pytest.MonkeyPatch, *, half: bool, fused: bool
+) -> None:
+    """CUDA (varlen flash attention; `half`: float16 GEMM operands, float32 accumulation; `fused`: `lightglue_ops`):
+    the matches of upstream's CUDA forward with its stop and pruning rules, in one run or in runs of a few pairs (the
+    L2 budget); on a shuffled copy, every match pairs a point with its copy."""
     net, feats = _adaptive_case()
     gen = torch.Generator().manual_seed(1)
     f0 = _features(gen, 97, (64, 48))
@@ -144,8 +146,9 @@ def test_match_many_cuda_equals_the_per_pair_forward(monkeypatch: pytest.MonkeyP
     feats.append((f0, {**f0, "keypoints": f0["keypoints"][:, perm], "descriptors": f0["descriptors"][:, perm]}))
     net = net.cuda()
     feats = [({k: v.cuda() for k, v in f0.items()}, {k: v.cuda() for k, v in f1.items()}) for f0, f1 in feats]
-    weights = prepare(net, half=half)
+    weights = prepare(net, half=half, fused=fused)
     assert weights.half == half
+    assert (weights.ops is not None) == fused
     outs = match_many(net, feats, weights)
     singles = [net({"image0": f0, "image1": f1}) for f0, f1 in feats]
     _check_adaptive(singles)

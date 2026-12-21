@@ -130,6 +130,7 @@ class Portable(Runner):
     dtypes = ("float32", "float16")
     with_extractor = True  # False: the runner brings its own extractor (MLX DISK)
     packed_half = False  # the packed matcher's GEMMs on float16 operands (`fastforks.shared.lightglue.prepare`)
+    packed_fused = False  # its elementwise steps in `lightglue_ops` kernels
     _packed: Weights | None = None
 
     def __init__(self, ctx: Context) -> None:
@@ -162,7 +163,7 @@ class Portable(Runner):
     def packed_weights(self) -> Weights:
         """The matcher's weights for `match_many`, prepared on first use."""
         if self._packed is None:
-            self._packed = prepare(self.net.matcher, half=self.packed_half)
+            self._packed = prepare(self.net.matcher, half=self.packed_half, fused=self.packed_fused)
         return self._packed
 
     @host
@@ -188,7 +189,8 @@ class Kernels(Portable):
     """Portable with DISK's U-Net on fp16 NHWC `conv_ep` convolutions; ALIKED's dense network in fp16.
 
     On CUDA, LightGlue runs as the packed forward (`match_many`, also for one pair) with float16 GEMM operands and
-    float32 accumulation.
+    float32 accumulation; the rotary split, the FFN's LayerNorm + GELU and the residual adds run in `lightglue_ops`
+    kernels (the PyTorch ops' bits on the same GEMM products; the GEMMs run without their bias epilogue).
 
     ALIKED's feature extractor replays from a CUDA graph per input size (`cuda_graphs`). Scoring and NMS run
     outside the graph to reduce the memory its pool retains. The full-size descriptor map is not formed
@@ -203,6 +205,7 @@ class Kernels(Portable):
         super().__init__(ctx)
         self.graphs: GraphCache | None = None
         self.packed_half = torch.device(ctx.device).type == "cuda"
+        self.packed_fused = self.packed_half and "lightglue_ops" in ctx.card.kernel_libs_on(ctx.device)
         if ctx.params.extractor == "disk":
             from .kernels.inference import prepare_disk  # noqa: PLC0415 - needs the kernel libraries
 

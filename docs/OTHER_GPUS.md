@@ -183,6 +183,7 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `image_normalize` | flexglue, inspyrenet, matanyone |
 | `keypoint_nms` | xfeat |
 | `knn_attention` | resplat |
+| `lightglue_ops` | lightglue |
 | `ln_rope` | flexglue |
 | `locotrack_sample` | cotracker, locotrack |
 | `loma_descriptor` | loma |
