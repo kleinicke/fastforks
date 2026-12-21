@@ -21,6 +21,7 @@
   Linux x86-64 NVIDIA GPUs can reuse compatible RTX 5060 Ti replay settings automatically. Jetsons
   use separate Orin Nano measurements. A local trial can override an inferred default.
 - Fixed InSPyReNet Fast keeping a second CUDA graph cache in kernels mode.
+- Fixed MatAnyone in float16 (CUDA): the attention mask's sigmoid now runs in float32. In float16 it rounded logits near 0 to exactly 0.5 and marked those pixels foreground; the authors' float16 code has the same error. Outputs now match the float32 reference more closely (GPU golden mean difference 4.9e-5 -> 2.2e-6), with no speed cost.
 - `interpolate_many(first, second, timesteps=(0.25, 0.5, 0.75))` renders multiple intermediate frames per image pair. FILM, RIFE, EMA-VFI and GIMM-VFI reuse work within the call on PyTorch. ComfyUI's Interpolate node enables this for multipliers above 2. Turn off `reuse_features` to limit peak memory. On a Linux RTX 5060 Ti in kernels mode, three 1080p frames took 337 ms instead of 588 ms with FILM and 43 ms instead of 47 ms with RIFE 4.26. FILM used 85 MiB more temporary GPU memory and RIFE used 22 MiB less.
 - Python 3.10 is supported (it was 3.11 or newer): NVIDIA's JetPack 6 PyTorch wheels for Jetson exist for 3.10 only. One new dependency there, `tomli`; on 3.11 and newer nothing changes.
 - The CUDA kernels build on Jetson Orin (aarch64, sm_87, JetPack 6) with `python tools/build_kernels.py`; none are published for download yet. The cuDNN fp16-accumulate convolutions run there with JetPack's cuDNN 9.3.
