@@ -8,10 +8,10 @@
 // aliked_stem_fine_f32: the same arithmetic for the float16 ALIKED with descriptors (LightGlue): writes the pool in
 //   float16 channels last (block2's input) and the first level SELU(conv1(x1)) itself in float16 channels last (the
 //   descriptors read it) besides the first level's score-head term.
+//   The passes keep the shared memory small: 3 blocks per SM instead of 2.
 // aliked_score_f32: the score-head input (first level + the coarse levels' 8-channel terms upsampled bilinearly,
-//   align_corners), SELU, three 3x3 convolutions (8->4->4->1) with SELU, sigmoid; writes the unpadded score map. The
-//   input is built 2 channels at a time and the first convolution accumulates across the passes in registers.
-// The passes keep the shared memory small: 3 stem / 4 score blocks per SM instead of 2.
+//   align_corners), SELU, three 3x3 convolutions (8->4->4->1) with SELU, sigmoid; writes the unpadded score map. A
+//   256-thread block walks down a strip of 58 columns, 96 rows, two rows per step (see namespace score).
 // aliked_nms_f32: ALIKED's simple_nms of the score map (radius 2) in one pass per 32 x 32 tile, bit for bit.
 //
 // Plain float32 FMA arithmetic; the zero padding of every convolution sits at the padded image's border.
@@ -44,15 +44,10 @@ constexpr int P_WS = P_WL + 32 * 16;   // [32][8]: score_head[0] first-level sli
 constexpr int P_STEM = P_WS + 32 * 8;  // 3568
 
 // ---- score head -------------------------------------------------------------------------------------------------
-constexpr int SH = 16, SW = 32;          // output tile (padded-image pixels)
-constexpr int H0 = SH + 6, W0 = SW + 6;  // SELU(score-head input), 3-pixel halo
-constexpr int H1 = SH + 4, W1 = SW + 4;  // after the first 3x3 conv
-constexpr int H2 = SH + 2, W2 = SW + 2;  // after the second
 constexpr int Q_C1 = 0;                  // [8][9][4]: score_head[2] [ci][tap][oc]
 constexpr int Q_C2 = Q_C1 + 8 * 9 * 4;   // [4][9][4]: score_head[4]
 constexpr int Q_C3 = Q_C2 + 4 * 9 * 4;   // [4][9]: score_head[6]
 constexpr int Q_ALL = Q_C3 + 4 * 9;      // 468
-constexpr int CS = 2;                    // score-head input channels per pass
 
 struct Axis {
   int i0, i1;
@@ -286,136 +281,266 @@ extern "C" __global__ void __launch_bounds__(128, 3) aliked_stem_fine_f32(
   stem<true>(image, h, w, pad_top, pad_left, hp, wp, params, nullptr, pooled, score1, fine);
 }
 
-// score1 [B, 8, hp, wp] (aliked_stem_f32), t2 [B, 8, hp / 2, wp / 2], t3 [B, 8, hp / 8, wp / 8],
-// t4 [B, 8, hp / 32, wp / 32]: the coarse levels' score_head[0] terms. out [B, 1, h, w]: the unpadded score map.
-// grid (wp / 32, hp / 16, B), block 128.
-extern "C" __global__ void __launch_bounds__(128, 4) aliked_score_f32(const float* __restrict__ score1,
-                                                                      const float* __restrict__ t2,
-                                                                      const float* __restrict__ t3,
-                                                                      const float* __restrict__ t4, int hp, int wp,
-                                                                      int h, int w, int pad_top, int pad_left,
-                                                                      const float* __restrict__ params,
-                                                                      float* __restrict__ out) {
-  constexpr int NA = (CS * H0 * W0 > 4 * H2 * W2) ? CS * H0 * W0 : 4 * H2 * W2;
-  constexpr int N1 = (H1 * W1 + 127) / 128;  // first-convolution outputs per thread
-  __shared__ __align__(16) float wsm[Q_ALL];
-  __shared__ float ra[NA];  // the SELU'd input of one pass [CS][H0][W0]; later the second conv's output [4][H2][W2]
-  __shared__ float s1[4][H1][W1];
-  float(*s0)[H0][W0] = reinterpret_cast<float(*)[H0][W0]>(ra);
-  float(*s2)[H2][W2] = reinterpret_cast<float(*)[H2][W2]>(ra);
-  const int tid = threadIdx.x;
-  const int b = blockIdx.z;
-  const int y0 = blockIdx.y * SH, x0 = blockIdx.x * SW;
-  for (int i = tid; i < Q_ALL; i += 128) wsm[i] = params[i];
+// aliked_score_f32: a block owns a strip of SW output columns and RCH output rows and walks down it, two rows per step.
+// Step s computes rows 2s, 2s + 1 of every stage, each stage 4 rows behind the one before, in rings of RING rows in
+// shared memory with one barrier per step:
+//   X  (rows 2s, 2s + 1):        SELU(score1 + the coarse terms upsampled), 8 channels, SW + 6 columns (all warps)
+//   C1 (rows 2s - 4, 2s - 3):    SELU(conv 8->4), SW + 4 columns, reads X rows 2s - 4 .. 2s - 1 (warps 0-1)
+//   C2 (rows 2s - 8, 2s - 7):    SELU(conv 4->4), SW + 2 columns, reads C1 rows 2s - 8 .. 2s - 5 (warps 2-3)
+//   C3 (rows 2s - 12, 2s - 11):  sigmoid(conv 4->1), SW columns, reads C2 rows; writes the unpadded map (warps 4-5)
+// A convolution thread computes both rows of one column (all output channels), so every loaded input feeds both. X
+// reads the coarse terms from shared memory: levels 8 and 32 as the block's whole windows (loaded first), level 2 as
+// a ring of 4 window rows (a step loads the next step's new row into registers and stores it before the barrier);
+// score1 is loaded a step ahead. Per output: the FMA order (ci, ky, kx) and the upsampling expressions of a plain
+// per-pixel loop.
+namespace score {
+constexpr int NT = 256;
+constexpr int SW = 58, RCH = 96, RING = 6;
+constexpr int XW = SW + 6, C1W = SW + 4, C2W = SW + 2;  // the stages' columns: 3-, 2- and 1-pixel halos
+constexpr int RW = 64;                                  // ring row stride
+constexpr int NSTEP = (RCH + 12) / 2 + 1;
+static_assert(XW <= RW && 8 * XW == 2 * NT && RING >= 6 && RCH % 2 == 0, "X: a column, 2 channels per thread and row");
+// coarse columns (levels 2, 8, 32) and rows (levels 8, 32) that XW columns and RCH + 6 rows touch: the align_corners
+// scales are below 1/2, 1/8 and 1/32, so n pixels touch at most ceil((n - 1) / s) + 2
+constexpr int K2C = (XW - 1 + 1) / 2 + 2, K8C = (XW - 1 + 7) / 8 + 2, K32C = (XW - 1 + 31) / 32 + 2;
+constexpr int K8R = (RCH + 5 + 7) / 8 + 2, K32R = (RCH + 5 + 31) / 32 + 2;
+static_assert(8 * K2C <= 2 * NT, "a level-2 row in two loads per thread");
+__device__ __forceinline__ int slot(int r) { return r % RING; }  // r >= 0
+__device__ __forceinline__ Axis shifted(Axis a, int o) {
+  a.i0 -= o;
+  a.i1 -= o;
+  return a;
+}
+}  // namespace score
 
+// score1 [B, 8, hp, wp] (aliked_stem_f32), t2 [B, 8, hp / 2, wp / 2], t3 [B, 8, hp / 8, wp / 8],
+// t4 [B, 8, hp / 32, wp / 32]: the coarse levels' score_head[0] terms, contiguous, or channels last if nhwc.
+// out [B, 1, h, w]: the unpadded score map. grid (ceil(wp / 58), ceil(hp / 96), B), block 256.
+extern "C" __global__ void __launch_bounds__(score::NT, 2) aliked_score_f32(const float* __restrict__ score1,
+                                                                             const float* __restrict__ t2,
+                                                                             const float* __restrict__ t3,
+                                                                             const float* __restrict__ t4, int hp,
+                                                                             int wp, int h, int w, int pad_top,
+                                                                             int pad_left, int nhwc,
+                                                                             const float* __restrict__ params,
+                                                                             float* __restrict__ out) {
+  using namespace score;
+  __shared__ __align__(16) float wsm[Q_ALL];
+  __shared__ float xs[RING][8][RW];
+  __shared__ float c1s[RING][4][RW];
+  __shared__ float c2s[RING][4][RW];
+  __shared__ float l2s[4][8][K2C];  // level-2 window rows, ring by row % 4
+  __shared__ float l8s[8][K8R][K8C];
+  __shared__ float l32s[8][K32R][K32C];
+  const int tid = threadIdx.x, warp = tid / 32;
+  const int b = blockIdx.z;
+  const int y0 = blockIdx.y * RCH, x0 = blockIdx.x * SW;
+  for (int i = tid; i < Q_ALL; i += NT) wsm[i] = params[i];
   const size_t plane = static_cast<size_t>(hp) * wp;
   const int h2 = hp / 2, w2 = wp / 2, h8 = hp / 8, w8 = wp / 8, h32 = hp / 32, w32 = wp / 32;
   const float* __restrict__ a1 = score1 + static_cast<size_t>(b) * 8 * plane;
   const float* __restrict__ a2 = t2 + static_cast<size_t>(b) * 8 * h2 * w2;
   const float* __restrict__ a3 = t3 + static_cast<size_t>(b) * 8 * h8 * w8;
   const float* __restrict__ a4 = t4 + static_cast<size_t>(b) * 8 * h32 * w32;
-  float acc[N1][4];
+  float* __restrict__ o = out + static_cast<size_t>(b) * h * w;
+  const int xc = tid % 64, xk = tid / 64;  // X: this thread's column and channels xk, xk + 4
+  const int xpx = x0 - 3 + xc;
+  const bool xcol = xc < XW && xpx >= 0 && xpx < wp;
+  // the windows: X rows py in [pylo, pyhi], columns [pxlo, pxhi]
+  const int pylo = max(y0 - 3, 0), pyhi = min(y0 + RCH + 2, hp - 1);
+  const int pxlo = max(x0 - 3, 0), pxhi = min(x0 + SW + 2, wp - 1);
+  const int c2 = axis(pxlo, w2, wp).i0, n2c = axis(pxhi, w2, wp).i1 - c2 + 1;
+  const int r8 = axis(pylo, h8, hp).i0, c8 = axis(pxlo, w8, wp).i0;
+  const int n8r = axis(pyhi, h8, hp).i1 - r8 + 1, n8c = axis(pxhi, w8, wp).i1 - c8 + 1;
+  const int r32 = axis(pylo, h32, hp).i0, c32 = axis(pxlo, w32, wp).i0;
+  const int n32r = axis(pyhi, h32, hp).i1 - r32 + 1, n32c = axis(pxhi, w32, wp).i1 - c32 + 1;
+  const Axis x2 = shifted(axis(xpx, w2, wp), c2), x8 = shifted(axis(xpx, w8, wp), c8);
+  const Axis x32 = shifted(axis(xpx, w32, wp), c32);
+  // element (k, row, col) of a level's term (batch base p, hl x wl)
+  auto at = [nhwc](const float* __restrict__ p, int k, int row, int col, int hl, int wl) {
+    return nhwc ? p[(static_cast<size_t>(row) * wl + col) * 8 + k] : p[(static_cast<size_t>(k) * hl + row) * wl + col];
+  };
+  for (int i = tid; i < 8 * K8R * K8C; i += NT) {
+    const int k = i / (K8R * K8C), rr = i / K8C % K8R, cc = i % K8C;
+    if (rr < n8r && cc < n8c) l8s[k][rr][cc] = at(a3, k, r8 + rr, c8 + cc, h8, w8);
+  }
+  for (int i = tid; i < 8 * K32R * K32C; i += NT) {
+    const int k = i / (K32R * K32C), rr = i / K32C % K32R, cc = i % K32C;
+    if (rr < n32r && cc < n32c) l32s[k][rr][cc] = at(a4, k, r32 + rr, c32 + cc, h32, w32);
+  }
+  // level 2: step s's X reads rows up to need2(s); step s loads rows (l2hi, need2(s + 1)], at most one (scale < 1/2),
+  // and the 4-row ring holds the rows step s reads and that one (they span at most 4: 3 rows' scale is < 3/2)
+  auto need2 = [&](int st) { return axis(min(max(y0 - 2 + 2 * st, pylo), pyhi), h2, hp).i1; };
+  int l2hi = need2(0);
+  for (int row = axis(pylo, h2, hp).i0; row <= l2hi; ++row)
+    for (int i = tid; i < 8 * K2C; i += NT) {
+      const int k = i / K2C, cc = i % K2C;
+      if (cc < n2c) l2s[row % 4][k][cc] = at(a2, k, row, c2 + cc, h2, w2);
+    }
+  auto load1 = [&](int st, float(&v)[2][2]) {  // score1 of step st's X values
 #pragma unroll
-  for (int j = 0; j < N1; ++j)
+    for (int dr = 0; dr < 2; ++dr) {
+      const int t = 2 * st + dr, py = y0 - 3 + t;
+      const bool ok = t < RCH + 6 && xcol && py >= 0 && py < hp;
 #pragma unroll
-    for (int o = 0; o < 4; ++o) acc[j][o] = 0.f;
+      for (int c = 0; c < 2; ++c) v[dr][c] = ok ? a1[(xk + 4 * c) * plane + static_cast<size_t>(py) * wp + xpx] : 0.f;
+    }
+  };
+  float s1n[2][2];
+  load1(0, s1n);
+  __syncthreads();  // the weights and windows
 
 #pragma unroll 1
-  for (int k0 = 0; k0 < 8; k0 += CS) {
-    __syncthreads();  // the previous pass's reads of s0 (and the weights' first use)
-    for (int i = tid; i < H0 * W0; i += 128) {
-      const int r = i / W0, col = i % W0;
-      const int py = y0 - 3 + r, px = x0 - 3 + col;
-      if (py >= 0 && py < hp && px >= 0 && px < wp) {
-        const Axis y2 = axis(py, h2, hp), x2 = axis(px, w2, wp);
-        const Axis y8 = axis(py, h8, hp), x8 = axis(px, w8, wp);
-        const Axis y32 = axis(py, h32, hp), x32 = axis(px, w32, wp);
+  for (int s = 0; s < NSTEP; ++s) {
+    float s1c[2][2];
 #pragma unroll
-        for (int c = 0; c < CS; ++c) {
-          const int k = k0 + c;
-          float v = a1[k * plane + static_cast<size_t>(py) * wp + px];
-          v = v + bilinear(a2 + static_cast<size_t>(k) * h2 * w2, w2, y2, x2);
-          v = v + bilinear(a3 + static_cast<size_t>(k) * h8 * w8, w8, y8, x8);
-          v = v + bilinear(a4 + static_cast<size_t>(k) * h32 * w32, w32, y32, x32);
-          s0[c][r][col] = selu(v);
-        }
-      } else {
+    for (int dr = 0; dr < 2; ++dr)
 #pragma unroll
-        for (int c = 0; c < CS; ++c) s0[c][r][col] = 0.f;
+      for (int c = 0; c < 2; ++c) s1c[dr][c] = s1n[dr][c];
+    load1(s + 1, s1n);
+    const int nh = need2(s + 1);
+    float l2n[2] = {0.f, 0.f};
+    if (nh > l2hi) {
+#pragma unroll
+      for (int j = 0; j < 2; ++j) {
+        const int i = tid + j * NT, k = i / K2C, cc = i % K2C;
+        if (i < 8 * K2C && cc < n2c) l2n[j] = at(a2, k, nh, c2 + cc, h2, w2);
       }
     }
-    __syncthreads();
 #pragma unroll
-    for (int j = 0; j < N1; ++j) {
-      const int i = tid + 128 * j;
-      if (i < H1 * W1) {
-        const int r = i / W1, col = i % W1;
+    for (int dr = 0; dr < 2; ++dr) {  // X rows 2s, 2s + 1
+      const int t = 2 * s + dr;
+      if (t < RCH + 6) {
+        const int py = y0 - 3 + t;
+        float v[2] = {0.f, 0.f};
+        if (xcol && py >= 0 && py < hp) {
+          Axis y2 = axis(py, h2, hp);
+          y2.i0 %= 4;
+          y2.i1 %= 4;
+          const Axis y8 = shifted(axis(py, h8, hp), r8), y32 = shifted(axis(py, h32, hp), r32);
 #pragma unroll
-        for (int c = 0; c < CS; ++c)
+          for (int c = 0; c < 2; ++c) {
+            const int k = xk + 4 * c;
+            float a = s1c[dr][c];
+            a = a + bilinear(&l2s[0][k][0], 8 * K2C, y2, x2);
+            a = a + bilinear(&l8s[k][0][0], K8C, y8, x8);
+            a = a + bilinear(&l32s[k][0][0], K32C, y32, x32);
+            v[c] = selu(a);
+          }
+        }
+        xs[slot(t)][xk][xc] = v[0];
+        xs[slot(t)][xk + 4][xc] = v[1];
+      }
+    }
+    if (warp < 2) {  // C1 rows 2s - 4, 2s - 3
+      const int r = 2 * s - 4, col = tid;
+      if (r >= 0 && r < RCH + 4 && col < C1W) {
+        const int px = x0 - 2 + col;
+        const bool cin = px >= 0 && px < wp;
+        float a[2][4] = {{0.f, 0.f, 0.f, 0.f}, {0.f, 0.f, 0.f, 0.f}};
+#pragma unroll
+        for (int ci = 0; ci < 8; ++ci) {
+          float win[4][3];
+#pragma unroll
+          for (int yy = 0; yy < 4; ++yy)
+#pragma unroll
+            for (int kx = 0; kx < 3; ++kx) win[yy][kx] = xs[slot(r + yy)][ci][col + kx];
 #pragma unroll
           for (int ky = 0; ky < 3; ++ky)
 #pragma unroll
             for (int kx = 0; kx < 3; ++kx) {
-              const float v = s0[c][r + ky][col + kx];
-              const float4 wv = *reinterpret_cast<const float4*>(&wsm[Q_C1 + ((k0 + c) * 9 + ky * 3 + kx) * 4]);
-              acc[j][0] = fmaf(v, wv.x, acc[j][0]);
-              acc[j][1] = fmaf(v, wv.y, acc[j][1]);
-              acc[j][2] = fmaf(v, wv.z, acc[j][2]);
-              acc[j][3] = fmaf(v, wv.w, acc[j][3]);
+              const float4 wv = *reinterpret_cast<const float4*>(&wsm[Q_C1 + (ci * 9 + ky * 3 + kx) * 4]);
+#pragma unroll
+              for (int dr = 0; dr < 2; ++dr) {
+                const float v = win[dr + ky][kx];
+                a[dr][0] = fmaf(v, wv.x, a[dr][0]);
+                a[dr][1] = fmaf(v, wv.y, a[dr][1]);
+                a[dr][2] = fmaf(v, wv.z, a[dr][2]);
+                a[dr][3] = fmaf(v, wv.w, a[dr][3]);
+              }
             }
+        }
+#pragma unroll
+        for (int dr = 0; dr < 2; ++dr) {
+          const int py = y0 - 2 + r + dr;
+          const bool in = cin && py >= 0 && py < hp;
+#pragma unroll
+          for (int oc = 0; oc < 4; ++oc) c1s[slot(r + dr)][oc][col] = in ? selu(a[dr][oc]) : 0.f;
+        }
+      }
+    } else if (warp < 4) {  // C2 rows 2s - 8, 2s - 7
+      const int r = 2 * s - 8, col = tid - 64;
+      if (r >= 0 && r < RCH + 2 && col < C2W) {
+        const int px = x0 - 1 + col;
+        const bool cin = px >= 0 && px < wp;
+        float a[2][4] = {{0.f, 0.f, 0.f, 0.f}, {0.f, 0.f, 0.f, 0.f}};
+#pragma unroll
+        for (int ci = 0; ci < 4; ++ci) {
+          float win[4][3];
+#pragma unroll
+          for (int yy = 0; yy < 4; ++yy)
+#pragma unroll
+            for (int kx = 0; kx < 3; ++kx) win[yy][kx] = c1s[slot(r + yy)][ci][col + kx];
+#pragma unroll
+          for (int ky = 0; ky < 3; ++ky)
+#pragma unroll
+            for (int kx = 0; kx < 3; ++kx) {
+              const float4 wv = *reinterpret_cast<const float4*>(&wsm[Q_C2 + (ci * 9 + ky * 3 + kx) * 4]);
+#pragma unroll
+              for (int dr = 0; dr < 2; ++dr) {
+                const float v = win[dr + ky][kx];
+                a[dr][0] = fmaf(v, wv.x, a[dr][0]);
+                a[dr][1] = fmaf(v, wv.y, a[dr][1]);
+                a[dr][2] = fmaf(v, wv.z, a[dr][2]);
+                a[dr][3] = fmaf(v, wv.w, a[dr][3]);
+              }
+            }
+        }
+#pragma unroll
+        for (int dr = 0; dr < 2; ++dr) {
+          const int py = y0 - 1 + r + dr;
+          const bool in = cin && py >= 0 && py < hp;
+#pragma unroll
+          for (int oc = 0; oc < 4; ++oc) c2s[slot(r + dr)][oc][col] = in ? selu(a[dr][oc]) : 0.f;
+        }
+      }
+    } else if (warp < 6) {  // C3 rows 2s - 12, 2s - 11
+      const int r = 2 * s - 12, col = tid - 128;
+      if (r >= 0 && r < RCH && col < SW) {
+        float a[2] = {0.f, 0.f};
+#pragma unroll
+        for (int ci = 0; ci < 4; ++ci) {
+          float win[4][3];
+#pragma unroll
+          for (int yy = 0; yy < 4; ++yy)
+#pragma unroll
+            for (int kx = 0; kx < 3; ++kx) win[yy][kx] = c2s[slot(r + yy)][ci][col + kx];
+#pragma unroll
+          for (int ky = 0; ky < 3; ++ky)
+#pragma unroll
+            for (int kx = 0; kx < 3; ++kx) {
+              const float wv = wsm[Q_C3 + ci * 9 + ky * 3 + kx];
+#pragma unroll
+              for (int dr = 0; dr < 2; ++dr) a[dr] = fmaf(win[dr + ky][kx], wv, a[dr]);
+            }
+        }
+#pragma unroll
+        for (int dr = 0; dr < 2; ++dr) {
+          const int y = y0 + r + dr - pad_top, x = x0 + col - pad_left;
+          if (y0 + r + dr < hp && x0 + col < wp && y >= 0 && y < h && x >= 0 && x < w)
+            o[static_cast<size_t>(y) * w + x] = 1.f / (1.f + expf(-a[dr]));
+        }
       }
     }
-  }
+    if (nh > l2hi) {  // the next step's level-2 row (no step reads its slot before the barrier)
 #pragma unroll
-  for (int j = 0; j < N1; ++j) {
-    const int i = tid + 128 * j;
-    if (i < H1 * W1) {
-      const int r = i / W1, col = i % W1;
-      const int py = y0 - 2 + r, px = x0 - 2 + col;
-      const bool in = py >= 0 && py < hp && px >= 0 && px < wp;
-#pragma unroll
-      for (int o = 0; o < 4; ++o) s1[o][r][col] = in ? selu(acc[j][o]) : 0.f;
+      for (int j = 0; j < 2; ++j) {
+        const int i = tid + j * NT, k = i / K2C, cc = i % K2C;
+        if (i < 8 * K2C && cc < n2c) l2s[nh % 4][k][cc] = l2n[j];
+      }
+      l2hi = nh;
     }
-  }
-  __syncthreads();  // s1 complete; every read of s0 done (s2 reuses it)
-  for (int i = tid; i < H2 * W2; i += 128) {
-    const int r = i / W2, col = i % W2;
-    const int py = y0 - 1 + r, px = x0 - 1 + col;
-    float a[4] = {0.f, 0.f, 0.f, 0.f};
-    if (py >= 0 && py < hp && px >= 0 && px < wp) {
-#pragma unroll
-      for (int ci = 0; ci < 4; ++ci)
-#pragma unroll
-        for (int ky = 0; ky < 3; ++ky)
-#pragma unroll
-          for (int kx = 0; kx < 3; ++kx) {
-            const float v = s1[ci][r + ky][col + kx];
-            const float4 wv = *reinterpret_cast<const float4*>(&wsm[Q_C2 + (ci * 9 + ky * 3 + kx) * 4]);
-            a[0] = fmaf(v, wv.x, a[0]);
-            a[1] = fmaf(v, wv.y, a[1]);
-            a[2] = fmaf(v, wv.z, a[2]);
-            a[3] = fmaf(v, wv.w, a[3]);
-          }
-#pragma unroll
-      for (int o = 0; o < 4; ++o) a[o] = selu(a[o]);
-    }
-#pragma unroll
-    for (int o = 0; o < 4; ++o) s2[o][r][col] = a[o];
-  }
-  __syncthreads();
-  float* __restrict__ o = out + static_cast<size_t>(b) * h * w;
-  for (int i = tid; i < SH * SW; i += 128) {
-    const int r = i / SW, col = i % SW;
-    const int y = y0 + r - pad_top, x = x0 + col - pad_left;
-    if (y < 0 || y >= h || x < 0 || x >= w) continue;
-    float a = 0.f;
-#pragma unroll
-    for (int ci = 0; ci < 4; ++ci)
-#pragma unroll
-      for (int ky = 0; ky < 3; ++ky)
-#pragma unroll
-        for (int kx = 0; kx < 3; ++kx) a = fmaf(s2[ci][r + ky][col + kx], wsm[Q_C3 + ci * 9 + ky * 3 + kx], a);
-    o[static_cast<size_t>(y) * w + x] = 1.f / (1.f + expf(-a));
+    __syncthreads();
   }
 }
 

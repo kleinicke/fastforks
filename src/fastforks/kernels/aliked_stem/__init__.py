@@ -32,11 +32,12 @@ if TYPE_CHECKING:
 SIGNATURES = {
     "aliked_stem_f32": "piiiiiippp",
     "aliked_stem_fine_f32": "piiiiiipppp",
-    "aliked_score_f32": "ppppiiiiiipp",
+    "aliked_score_f32": "ppppiiiiiiipp",
     "aliked_nms_f32": "piip",
 }
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
-TILE = (16, 32)  # rows, columns per block of both kernels; the padded size is a multiple of 32
+TILE = (16, 32)  # rows, columns per block of the stem kernels; the padded size is a multiple of 32
+SCORE_STRIP = (96, 58)  # aliked_score_f32: rows, columns per block (it walks down its strip two rows per step)
 NMS_RADIUS, NMS_TILE = 2, 32  # aliked_nms_f32: 5 x 5 windows, 32 x 32 output pixels per block
 
 
@@ -131,19 +132,23 @@ def score(
     """The unpadded score map `[B, 1, h, w]`: sigmoid of the score head on the sum of the four levels' terms.
 
     `score1`: `stem`'s first-level term `[B, 8, H, W]`; `terms`: the coarse levels' `[B, 8, H / s, W / s]` for s = 2, 8,
-    32; `offset`: (top, left) of the `shape` (h, w) image in the padded one; `params`: `pack(aliked)[1]`.
+    32 (read in place when all are channels last, else made contiguous); `offset`: (top, left) of the `shape` (h, w)
+    image in the padded one; `params`: `pack(aliked)[1]`.
     """
     b, _, hp, wp = score1.shape
     (top, left), (h, w) = offset, shape
-    t = tuple(x.float().contiguous() for x in terms)
+    t = tuple(x.float() for x in terms)
+    nhwc = all(x.is_contiguous(memory_format=torch.channels_last) for x in t)
+    if not nhwc:
+        t = tuple(x.contiguous() for x in t)
     if any(x.shape != (b, 8, hp // s, wp // s) for x, s in zip(t, (2, 8, 32), strict=True)):
         msg = "aliked_stem.score: coarse terms [B, 8, H / s, W / s] for s = 2, 8, 32"
         raise ValueError(msg)
     out = score1.new_empty(b, 1, h, w)
     if b:
-        grid = (wp // TILE[1], hp // TILE[0], b)
+        grid = (-(-wp // SCORE_STRIP[1]), -(-hp // SCORE_STRIP[0]), b)
         load(score1.device).launch(
-            "aliked_score_f32", grid, (128, 1, 1), score1, *t, hp, wp, h, w, top, left, params, out
+            "aliked_score_f32", grid, (256, 1, 1), score1, *t, hp, wp, h, w, top, left, int(nhwc), params, out
         )
     return out
 

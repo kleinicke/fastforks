@@ -50,7 +50,7 @@ def _err(got: torch.Tensor, want: torch.Tensor) -> float:
 
 
 @pytest.mark.gpu
-@pytest.mark.parametrize(("b", "h", "w"), [(1, 64, 64), (2, 75, 101), (1, 20, 30), (1, 97, 33)])
+@pytest.mark.parametrize(("b", "h", "w"), [(1, 64, 64), (2, 75, 101), (1, 20, 30), (1, 97, 33), (1, 230, 130)])
 def test_stem_and_score_vs_float64(b: int, h: int, w: int) -> None:
     _require()
     net = _net(h * w)
@@ -69,6 +69,8 @@ def test_stem_and_score_vs_float64(b: int, h: int, w: int) -> None:
         g = torch.Generator(device="cuda").manual_seed(b)
         terms = tuple(torch.randn(b, 8, size[0] // s, size[1] // s, device="cuda", generator=g) for s in (2, 8, 32))
         got = aliked_stem.score(first, terms, head_p, (top, left), (h, w))
+        cl = tuple(t.contiguous(memory_format=torch.channels_last) for t in terms)  # LightGlue's terms
+        assert torch.equal(aliked_stem.score(first, cl, head_p, (top, left), (h, w)), got)
         s = first.double()
         for t, up in zip(terms, (net64.upsample2, net64.upsample8, net64.upsample32), strict=True):
             s = s + up(t.double())
