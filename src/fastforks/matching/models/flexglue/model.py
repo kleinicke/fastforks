@@ -28,7 +28,7 @@ from torch import nn
 from fastforks._core.half import fp16_accumulate, half_weights
 from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
-from fastforks.kernels import flash_hacc, image_normalize, torch_ln, vit_gemm
+from fastforks.kernels import flash_hacc, image_normalize, ln_rope, torch_ln, vit_gemm
 from fastforks.matching._runner import FeatureMatcher, Forward, ImageGeometry, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.aliked import ALIKED, lazy
@@ -42,7 +42,6 @@ from .net.flexglue import (
     CrossBlock,
     FlexGlueNet,
     SelfBlock,
-    apply_rotary,
     inside,
     mutual_nn,
     sq_dist_gemm,
@@ -236,16 +235,24 @@ class _Descriptor16(nn.Module):
         return self.head(features).contiguous()
 
 
-def _ln16(mod: nn.LayerNorm, x: torch.Tensor) -> torch.Tensor:
-    """`mod(x)` on a float16 `x` in float16 (`torch_ln`, float32 statistics) instead of autocast's float32 copy.
-
-    Autocast runs LayerNorm in float32: a float32 copy of `x`, PyTorch's one-block-a-row kernel (idle for the 64-wide
-    q / k rows) and a float32 output the next op casts back. The weights are the float16 roundings of the float32 ones.
-    """
+def _w16(mod: nn.LayerNorm) -> tuple[torch.Tensor, torch.Tensor]:
+    """The float16 roundings of `mod`'s float32 weight and bias, cached on the module."""
     w = mod.__dict__.get("_w16")
     if w is None:
         w = mod.__dict__["_w16"] = (mod.weight.half(), mod.bias.half())
-    return torch_ln.layer_norm(x.contiguous(), *w, mod.eps)
+    return w
+
+
+def _ln16(mod: nn.LayerNorm, x: torch.Tensor) -> torch.Tensor:
+    """`mod(x)` on a float16 `x` in float16 (float32 statistics) instead of autocast's float32 copy.
+
+    Autocast runs LayerNorm in float32: a float32 copy of `x`, PyTorch's one-block-a-row kernel (idle for the 64-wide
+    q / k rows) and a float32 output the next op casts back. 64-wide head rows take `ln_rope` (a half-warp a row),
+    the rest `torch_ln`; both give `F.layer_norm`'s float16 bits.
+    """
+    x = x.contiguous()
+    norm = ln_rope.layer_norm if x.shape[-1] == ln_rope.HEAD_DIM else torch_ln.layer_norm
+    return norm(x, *_w16(mod), mod.eps)
 
 
 def _lin16(mod: nn.Linear, x: torch.Tensor) -> torch.Tensor:
@@ -271,13 +278,18 @@ def _ffn16(ffn: nn.Sequential, x: torch.Tensor) -> torch.Tensor:
 
 
 def _self16(block: SelfBlock, x: torch.Tensor, encoding: torch.Tensor) -> torch.Tensor:
-    """`SelfBlock.forward` in float16 (`_ln16` norms, `_lin16` projections, `_attention16`), float32 residual."""
+    """`SelfBlock.forward` in float16 (`_ln16` norms, `_lin16` projections, `_attention16`), float32 residual.
+
+    `ln_rope.qkv_ln_rope` splits the interleaved Wqkv output, LayerNorms q / k and rotates them in one pass, in the bits
+    of the float16 ops (`F.layer_norm`, then `apply_rotary` with the float16-rounded encoding; both norms use eps 1e-5).
+    """
     low = x.half()
-    q, k, v = _lin16(block.Wqkv, low).unflatten(-1, (block.num_heads, -1, 3)).unbind(-1)
-    q, k = _ln16(block.q_norm, q), _ln16(block.k_norm, k)
-    encoding = encoding.transpose(-3, -2).half()  # float16 products: the float32 ones were rounded to float16 next
-    q, k = apply_rotary(encoding, q), apply_rotary(encoding, k)
-    message = _lin16(block.out_proj, _attention16(q, k, v.contiguous()))
+    w_q, w_k = _w16(block.q_norm), _w16(block.k_norm)
+    qkv = _lin16(block.Wqkv, low)
+    q, k, v = ln_rope.qkv_ln_rope(
+        qkv, block.num_heads, q_norm=w_q, k_norm=w_k, enc=encoding.half(), eps=block.q_norm.eps
+    )
+    message = _lin16(block.out_proj, _attention16(q, k, v))
     return x + _ffn16(block.ffn, torch.cat([low, _ln16(block.message_norm, message)], -1))
 
 
@@ -302,7 +314,8 @@ class Kernels(Portable):
     ALIKED (`fastforks.shared.aliked.lazy`) convolves its four feature levels with the score head's first 1 x 1
     convolution before upsampling them, the full-size 128-channel map is not formed: the score map up to float32
     rounding. In float16 the matcher's linear layers (`vit_gemm`) and attention (`flash_hacc`) accumulate in float16,
-    and the descriptor's ConvNeXt runs as `_Descriptor16`.
+    its q / k LayerNorms and rotary run fused (`ln_rope`, same bits), and the descriptor's ConvNeXt runs as
+    `_Descriptor16`.
     """
 
     module = Runner.module
