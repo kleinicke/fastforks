@@ -11,7 +11,10 @@ import torch.nn.functional as F
 
 from fastforks import matting
 from fastforks._core import registry
+from fastforks._core.errors import KernelUnavailableError
+from fastforks._core.half import fp16_accumulate
 from fastforks._core.upload import capture_uploads
+from fastforks.kernels import vit_gemm
 from fastforks.matting.models.birefnet import model
 from fastforks.matting.models.birefnet.net.birefnet import image2patches
 from fastforks.matting.models.birefnet.net.modules.aspp import _ASPPModuleDeformable
@@ -105,3 +108,43 @@ def test_swin_capture_cannot_build_a_missing_cuda_geometry(monkeypatch: pytest.M
     with capture_uploads(), pytest.raises(RuntimeError, match="Swin geometry was evicted"):
         _geometry(9, 13, 7, 3, torch.device("cuda:0"), torch.float16)
     assert geometry_stamp() == before
+
+
+@pytest.mark.gpu
+@torch.inference_mode()
+def test_swin_gemm_path_is_as_close_as_the_modules() -> None:
+    """`fast(gemm=vit_gemm)` (BiRefNet, BEN2, InSPyReNet): qkv, projection and MLP on `vit_gemm` are as close to the
+    fp32 network as the modules' fp16-accumulate cuBLAS GEMMs (padded windows and shifts: 72 x 88 input)."""
+    try:
+        gemm = vit_gemm.load(torch.device("cuda"))
+    except KernelUnavailableError as e:
+        pytest.skip(str(e))
+    calls = []
+
+    class Spy:
+        def gemm(self, *args, **kwargs):  # forwards to `VitGemm.gemm`
+            calls.append(args[1].shape)
+            return gemm.gemm(*args, **kwargs)
+
+    torch.manual_seed(0)
+    nets = [
+        SwinTransformer(embed_dim=64, depths=[2, 2], num_heads=[2, 4], window_size=4, out_indices=(0, 1))
+        for _ in range(3)
+    ]
+    for n in nets[1:]:
+        n.load_state_dict(nets[0].state_dict())
+    for n in nets:
+        n.eval()  # upstream's `train` returns None
+    ref, plain, kern = (n.cuda() for n in nets)
+    fast(ref)
+    fast(plain.half())
+    fast(kern.half(), gemm=Spy())  # ty: ignore[invalid-argument-type]
+    x = torch.randn(1, 3, 72, 88, device="cuda")
+    want = ref(x)
+    with fp16_accumulate():
+        got_plain, got_kern = plain(x.half()), kern(x.half())
+    assert len(calls) == 16  # 4 blocks: qkv, projection, fc1, fc2
+    for w, p, k in zip(want, got_plain, got_kern, strict=True):
+        err_plain, err_kern = (p.float() - w).abs(), (k.float() - w).abs()
+        assert err_kern.max() <= 1.25 * err_plain.max() + 1e-3
+        assert err_kern.mean() <= 1.25 * err_plain.mean()

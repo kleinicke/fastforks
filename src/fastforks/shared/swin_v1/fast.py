@@ -60,8 +60,9 @@ def fast(
         backbone: A `SwinTransformer`.
         sdpa_auto: The window attention's own `fastforks.shared.sdpa` priority list under `FASTFORKS_SDPA=auto`
             (`Runner.sdpa_auto`, for a model whose other attention keeps the runner's order); None: the runner's.
-        gemm: fp16 MLPs as two `vit_gemm` GEMMs (fp16 accumulation, as cuBLAS under `fp16_accumulate`): fc1 with the
-            GELU in its epilogue, fc2 adding the residual in place. None: the module's own MLP.
+        gemm: the fp16 blocks' GEMMs on `vit_gemm` (fp16 accumulation, as cuBLAS under `fp16_accumulate`): qkv and
+            projection with the bias in the epilogue (BiRefNet 1080p: 11.7 -> 10.0 ms), the MLP as fc1 with the GELU
+            in its epilogue and fc2 adding the residual in place. None: the modules'.
         norm: `fastforks.kernels.window_norm` for the fp16 LayerNorms (fused with the window layout and the attention
             residual add). None: the modules' LayerNorms.
         attn: `fastforks.kernels.swin_attn` for the window attention where it applies. None: SDPA.
@@ -163,6 +164,7 @@ def _block_forward(self: Any, x: torch.Tensor, mask_matrix: object = None) -> to
     b, _, c = x.shape
     g = _geometry(self.H, self.W, self.window_size, self.shift_size, x.device, x.dtype)
     attn, heads, n, ws = self.attn, self.attn.num_heads, self.window_size**2, self.window_size
+    gemm = self._fast_gemm if x.dtype == torch.float16 else None
     wn = self._fast_norm
     if wn is not None and not (x.dtype == torch.float16 and x.is_cuda and x.is_contiguous() and wn.supported(c)):
         wn = None
@@ -173,8 +175,9 @@ def _block_forward(self: Any, x: torch.Tensor, mask_matrix: object = None) -> to
         t = self.norm1(x).index_select(1, g.to_windows)  # [B, nW * N, C]
         if g.padding.numel():
             t.index_fill_(1, g.padding, 0)
-    q, k, v = attn.qkv(t).view(b, g.windows, n, 3, heads, c // heads).permute(3, 0, 1, 4, 2, 5).unbind(0)
-    del t
+    qkv = attn.qkv(t) if gemm is None else gemm.gemm(t, attn.qkv.weight, attn.qkv.bias)
+    q, k, v = qkv.view(b, g.windows, n, 3, heads, c // heads).permute(3, 0, 1, 4, 2, 5).unbind(0)
+    del t, qkv
     bias = _bias(attn, q.dtype)
     # A replay still reads these addresses if other image sizes evict this geometry.
     retain_for_cuda_graph(*g.capture_inputs, bias)
@@ -185,7 +188,8 @@ def _block_forward(self: Any, x: torch.Tensor, mask_matrix: object = None) -> to
         with contextlib.nullcontext() if self._fast_sdpa is None else sdpa.policy(x.device, self._fast_sdpa):
             o = _attention(q, k, v, bias[None], g.mask)
     del q, k, v
-    o = attn.proj(o.reshape(b, g.windows * n, c))  # o: [.., N, nH, Dh], the fused kernels' output layout
+    o = o.reshape(b, g.windows * n, c)  # o: [.., N, nH, Dh], the fused kernels' output layout
+    o = attn.proj(o) if gemm is None else gemm.gemm(o, attn.proj.weight, attn.proj.bias)
     if wn is not None and affine is not None:  # x + attention, and norm2 of it, in one pass
         x4 = x.view(b, self.H, self.W, c)
         if self.shift_size:
@@ -198,8 +202,8 @@ def _block_forward(self: Any, x: torch.Tensor, mask_matrix: object = None) -> to
         x = x + o.index_select(1, g.to_image)
         y = self.norm2(x)
     del o
-    gemm, mlp = self._fast_gemm, self.mlp
-    if gemm is None or x.dtype != torch.float16:
+    mlp = self.mlp
+    if gemm is None:
         return x + mlp(y)
     h = gemm.gemm(y, mlp.fc1.weight, mlp.fc1.bias, gelu=True)
     return gemm.gemm(h, mlp.fc2.weight, mlp.fc2.bias, res=x, out=x)  # x: this block's own sum

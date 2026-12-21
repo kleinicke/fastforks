@@ -130,8 +130,8 @@ def _aspp_branches(self: Patched, x: torch.Tensor) -> torch.Tensor:
 class Kernels(_Matting):
     """fp16 channels-last network, gather-based Swin blocks, the fused `deform_conv` kernel in the deformable ASPP.
 
-    The Swin MLPs run as two `vit_gemm` GEMMs (GELU / residual in the epilogue) and every GEMM accumulates in fp16
-    (1080p, RTX 5060 Ti: 102.9 -> 83.5 ms).
+    The Swin blocks' GEMMs run on `vit_gemm` (qkv / projection bias, the MLP's GELU / residual in the epilogues) and
+    every GEMM accumulates in fp16 (1080p, RTX 5060 Ti: 102.9 -> 83.5 ms; qkv / projection off cuBLAS 62.9 -> 61.0 ms).
     """
 
     def __init__(self, ctx: Context) -> None:
@@ -164,7 +164,7 @@ class Kernels(_Matting):
         resize = cast("ContextVar[Callable[..., torch.Tensor]]", INTERPOLATE)
         token = resize.set(bilinear_cl.interpolate)
         try:
-            with fp16_accumulate():  # the Swin qkv / projection GEMMs
+            with fp16_accumulate():  # the Swin patch-merging GEMMs
                 return self.net(x)[-1]
         finally:
             resize.reset(token)
