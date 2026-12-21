@@ -28,7 +28,7 @@ from fastforks.shared import mlx_wrap, swin_v1
 from fastforks.shared.cnn_kernels import CL, Patched, bn_affine
 from fastforks.shared.cuda_graphs import TunableImageGraph
 
-from .net.birefnet import INTERPOLATE, BiRefNet
+from .net.birefnet import CAT_RESIZED, INTERPOLATE, BiRefNet
 from .net.modules.aspp import ASPPDeformable, _ASPPModuleDeformable
 from .params import Params
 
@@ -146,7 +146,7 @@ class Kernels(_Matting):
         dec = net.decoder
         detail = None
         if dec.config.dec_ipt:  # folded from the float32 weights, before the fp16 cast
-            proj, blk = dec.conv_out1[0], dec.ipt_blk1
+            proj, blk = cast("torch.nn.Conv2d", dec.conv_out1[0]), dec.ipt_blk1
             ipt = proj.weight[:, -blk.conv_out.out_channels :]
             detail = birefnet_ops.fold_detail(blk.conv1, blk.conv_out, ipt, proj.bias)
         for m in net.modules():
@@ -174,11 +174,13 @@ class Kernels(_Matting):
     def _forward_crop(self, x: torch.Tensor) -> torch.Tensor:
         # The decoder only calls the common bilinear subset of the two signatures.
         resize = cast("ContextVar[Callable[..., torch.Tensor]]", INTERPOLATE)
-        token = resize.set(bilinear_cl.interpolate)
+        cat = cast("ContextVar[Callable[..., torch.Tensor] | None]", CAT_RESIZED)
+        token, cat_token = resize.set(bilinear_cl.interpolate), cat.set(bilinear_cl.cat_resized)
         try:
             with fp16_accumulate():  # the Swin patch-merging GEMMs
                 return self.net(x)[-1]
         finally:
+            cat.reset(cat_token)
             resize.reset(token)
 
 

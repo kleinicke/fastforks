@@ -8,6 +8,7 @@ from fastforks.shared.swin_v1 import swin_v1_l, swin_v1_t
 
 from .config import Config
 import contextvars
+from collections.abc import Callable
 
 # fastforks: every resize goes through `interpolate`, F.interpolate unless the kernels backend sets `INTERPOLATE` for
 # its forward (fastforks.kernels.bilinear_cl, same bits)
@@ -16,6 +17,18 @@ INTERPOLATE = contextvars.ContextVar('INTERPOLATE', default=F.interpolate)
 
 def interpolate(*args, **kwargs):
     return INTERPOLATE.get()(*args, **kwargs)
+
+
+# fastforks: the multi-scale input's `cat([x, resize(x_)])`; the kernels backend sets `CAT_RESIZED`
+# (bilinear_cl.cat_resized: the resize written straight into the cat's channels, same bits)
+CAT_RESIZED = contextvars.ContextVar('CAT_RESIZED', default=None)
+
+
+def _cat_resized(x, x_):
+    cat_resized = CAT_RESIZED.get()
+    if cat_resized is not None:
+        return cat_resized(x, x_, align_corners=True)
+    return torch.cat([x, interpolate(x_, size=x.shape[2:], mode='bilinear', align_corners=True)], dim=1)
 
 from .modules.decoder_blocks import BasicDecBlk, ResBlk
 from .modules.lateral_blocks import BasicLatBlk
@@ -71,10 +84,7 @@ class BiRefNet(nn.Module):  # fastforks: no PyTorchModelHubMixin
                     x1_ = self.bb.conv1(x_pyramid); x2_ = self.bb.conv2(x1_); x3_ = self.bb.conv3(x2_); x4_ = self.bb.conv4(x3_)
                 else:
                     x1_, x2_, x3_, x4_ = self.bb(x_pyramid)
-                x1 = torch.cat([x1, interpolate(x1_, size=x1.shape[2:], mode='bilinear', align_corners=True)], dim=1)
-                x2 = torch.cat([x2, interpolate(x2_, size=x2.shape[2:], mode='bilinear', align_corners=True)], dim=1)
-                x3 = torch.cat([x3, interpolate(x3_, size=x3.shape[2:], mode='bilinear', align_corners=True)], dim=1)
-                x4 = torch.cat([x4, interpolate(x4_, size=x4.shape[2:], mode='bilinear', align_corners=True)], dim=1)
+                x1, x2, x3, x4 = (_cat_resized(a, b) for a, b in ((x1, x1_), (x2, x2_), (x3, x3_), (x4, x4_)))
             elif self.config.mul_scl_ipt == 'add':
                 x1_, x2_, x3_, x4_ = self.bb(x_pyramid)
                 x1 = x1 + interpolate(x1_, size=x1.shape[2:], mode='bilinear', align_corners=True)
@@ -114,6 +124,9 @@ class BiRefNet(nn.Module):  # fastforks: no PyTorchModelHubMixin
 
 
 class Decoder(nn.Module):
+    # fastforks kernels: the runner sets the fp16 detail branch as one kernel (birefnet_ops.detail_head)
+    detail_head: Callable[[torch.Tensor, torch.Tensor], torch.Tensor] | None = None
+
     def __init__(self, channels):
         super(Decoder, self).__init__()
         self.config = Config()
@@ -297,9 +310,8 @@ class Decoder(nn.Module):
                 c = _p1.shape[1]
                 head = F.conv2d(_p1.float(), w[:, :c].float())
                 p1_out = interpolate(head, size=x.shape[2:], mode='bilinear', align_corners=True)
-                detail_head = getattr(self, 'detail_head', None)  # fastforks kernels: the branch as one kernel
-                if detail_head is not None:
-                    p1_out = detail_head(reference, p1_out.contiguous())
+                if self.detail_head is not None:  # fastforks kernels: the branch as one kernel
+                    p1_out = self.detail_head(reference, p1_out.contiguous())
                 else:
                     parts = []
                     height = reference.shape[-2]
