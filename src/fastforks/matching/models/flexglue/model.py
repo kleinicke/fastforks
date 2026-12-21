@@ -28,7 +28,7 @@ from torch import nn
 from fastforks._core.half import half_weights
 from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
-from fastforks.kernels import image_normalize, torch_ln
+from fastforks.kernels import flash_hacc, image_normalize, torch_ln, vit_gemm
 from fastforks.matching._runner import FeatureMatcher, Forward, ImageGeometry, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.aliked import ALIKED, lazy
@@ -42,7 +42,6 @@ from .net.flexglue import (
     FlexGlueNet,
     SelfBlock,
     apply_rotary,
-    attention,
     inside,
     mutual_nn,
     sq_dist_gemm,
@@ -222,33 +221,47 @@ def _ln16(mod: nn.LayerNorm, x: torch.Tensor) -> torch.Tensor:
     return torch_ln.layer_norm(x.contiguous(), *w, mod.eps)
 
 
+def _lin16(mod: nn.Linear, x: torch.Tensor) -> torch.Tensor:
+    """`mod(x)` on a float16 `x` with fp16-accumulate tensor-core products (`vit_gemm`).
+
+    Autocast's cuBLAS GEMMs accumulate in float32, which runs GeForce tensor cores at half rate.
+    """
+    return vit_gemm.load(x.device).gemm(x, mod.weight, mod.bias)
+
+
+def _attention16(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
+    """`attention` on float16 token-major (B, N, H, 64) tensors: `flash_hacc` (scores fp32, P V fp16-accumulate)."""
+    return flash_hacc.attention(q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2)).transpose(1, 2).flatten(-2)
+
+
 def _ffn16(ffn: nn.Sequential, x: torch.Tensor) -> torch.Tensor:
-    """`ffn(x)` (Linear, LayerNorm, GELU, Linear) with the LayerNorm and GELU in float16."""
-    return ffn[3](F.gelu(_ln16(cast("nn.LayerNorm", ffn[1]), ffn[0](x))))
+    """`ffn(x)` (Linear, LayerNorm, GELU, Linear) in float16, the Linears fp16-accumulate."""
+    return _lin16(ffn[3], F.gelu(_ln16(cast("nn.LayerNorm", ffn[1]), _lin16(ffn[0], x))))
 
 
 def _self16(block: SelfBlock, x: torch.Tensor, encoding: torch.Tensor) -> torch.Tensor:
-    """`SelfBlock.forward` under float16 autocast with the float16 norms of `_ln16`."""
-    qkv = block.Wqkv(x)
-    q, k, v = qkv.unflatten(-1, (block.num_heads, -1, 3)).unbind(-1)
+    """`SelfBlock.forward` in float16 (`_ln16` norms, `_lin16` projections, `_attention16`), float32 residual."""
+    low = x.half()
+    q, k, v = _lin16(block.Wqkv, low).unflatten(-1, (block.num_heads, -1, 3)).unbind(-1)
     q, k = _ln16(block.q_norm, q), _ln16(block.k_norm, k)
     encoding = encoding.transpose(-3, -2).half()  # float16 products: the float32 ones were rounded to float16 next
     q, k = apply_rotary(encoding, q), apply_rotary(encoding, k)
-    message = block.out_proj(attention(q, k, v.contiguous()))
-    return x + _ffn16(block.ffn, torch.cat([x.half(), _ln16(block.message_norm, message)], -1))
+    message = _lin16(block.out_proj, _attention16(q, k, v.contiguous()))
+    return x + _ffn16(block.ffn, torch.cat([low, _ln16(block.message_norm, message)], -1))
 
 
 def _cross16(block: CrossBlock, x0: torch.Tensor, x1: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-    """`CrossBlock.forward` under float16 autocast with the float16 norms of `_ln16`."""
+    """`CrossBlock.forward` in float16 as `_self16`, float32 residual."""
+    low0, low1 = x0.half(), x1.half()
     qk0, qk1, v0, v1 = (
-        t.unflatten(-1, (block.num_heads, -1))
-        for t in (block.to_qk(x0), block.to_qk(x1), block.to_v(x0), block.to_v(x1))
+        _lin16(mod, x).unflatten(-1, (block.num_heads, -1))
+        for mod, x in ((block.to_qk, low0), (block.to_qk, low1), (block.to_v, low0), (block.to_v, low1))
     )
     qk0, qk1 = _ln16(block.qk_norm, qk0), _ln16(block.qk_norm, qk1)
-    m0 = block.to_out(attention(qk0, qk1, v1))
-    m1 = block.to_out(attention(qk1, qk0, v0))
-    x0 = x0 + _ffn16(block.ffn, torch.cat([x0.half(), _ln16(block.message_norm, m0)], -1))
-    x1 = x1 + _ffn16(block.ffn, torch.cat([x1.half(), _ln16(block.message_norm, m1)], -1))
+    m0 = _lin16(block.to_out, _attention16(qk0, qk1, v1))
+    m1 = _lin16(block.to_out, _attention16(qk1, qk0, v0))
+    x0 = x0 + _ffn16(block.ffn, torch.cat([low0, _ln16(block.message_norm, m0)], -1))
+    x1 = x1 + _ffn16(block.ffn, torch.cat([low1, _ln16(block.message_norm, m1)], -1))
     return x0, x1
 
 
@@ -257,7 +270,7 @@ class Kernels(Portable):
 
     ALIKED (`fastforks.shared.aliked.lazy`) convolves its four feature levels with the score head's first 1 x 1
     convolution before upsampling them, the full-size 128-channel map is not formed: the score map up to float32
-    rounding.
+    rounding. In float16 the matcher's linear layers (`vit_gemm`) and attention (`flash_hacc`) accumulate in float16.
     """
 
     module = Runner.module
