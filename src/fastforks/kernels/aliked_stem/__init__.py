@@ -1,4 +1,4 @@
-"""ALIKED-n16's full-resolution stem and score head in float32 kernels (FlexGlue's and LightGlue's keypoint detector).
+"""ALIKED-n16's full-resolution stem and score head as kernels (FlexGlue's and LightGlue's keypoint detector).
 
 At 768 x 1024 the float32 ALIKED runs block1 (two 3 x 3 convolutions with BatchNorm and SELU on 16 channels), the
 first level's projection and the score head at full resolution; about 6 of its 9.5 ms are cuDNN layout transforms,
@@ -7,11 +7,14 @@ size, zero padding of the convolutions at its border), the 2 x 2 average pool th
 8-channel term of the score head's first 1 x 1 convolution. `score` adds the coarse levels' terms upsampled bilinearly
 (`align_corners`), runs the rest of the score head and the sigmoid and writes the unpadded score map.
 
-`stem_fine` is the same arithmetic for the float16 ALIKED with descriptors (LightGlue, about 2.1 ms in PyTorch at
-768 x 1024): it also writes the first level (SELU of the 1 x 1 projection, which SDDH reads) and the pool in float16
-channels last, the layout of the autocast network.
+`stem` and `score` are plain float32 FMA arithmetic: close to the float32 module, not its bits (PyTorch runs the
+convolutions in TF32).
 
-Plain float32 FMA arithmetic: close to the float32 module, not its bits (PyTorch runs the convolutions in TF32).
+`stem_fine` computes the same for the float16 ALIKED with descriptors (LightGlue, about 2.1 ms in PyTorch at
+768 x 1024) on tensor cores, in the autocast network's precision: float16 operands where autocast rounds (the image,
+the weights, every SELU output), float32 accumulation, BatchNorm, SELU and pool. Its outputs are as close to a
+float64 network as the autocast module's. It also writes the first level (SELU of the 1 x 1 projection, which SDDH
+reads) and the pool in float16 channels last, the layout of the autocast network.
 
 `nms` is ALIKED's `simple_nms` of the score map (radius 2: five 5 x 5 max pools and the masks between them) in one
 kernel: only comparisons and selections, so its bits.
@@ -31,7 +34,7 @@ if TYPE_CHECKING:
 
 SIGNATURES = {
     "aliked_stem_f32": "piiiiiippp",
-    "aliked_stem_fine_f32": "piiiiiipppp",
+    "aliked_stem_fine_f16": "piiiiiipppp",
     "aliked_score_f32": "ppppiiiiiiipp",
     "aliked_nms_f32": "piip",
 }
@@ -103,10 +106,10 @@ def stem(
 def stem_fine(
     image: torch.Tensor, params: torch.Tensor, offset: tuple[int, int], size: tuple[int, int]
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    """`stem` with the pool in float16 and the first level `[B, 32, H, W]`, both float16 channels last.
+    """`stem` for the float16 ALIKED, on tensor cores; also returns the first level `[B, 32, H, W]`.
 
-    Returns (pool, score term, first level); the score term is `stem`'s float32 `[B, 8, H, W]`, the pool `stem`'s
-    rounded to float16. Arguments as `stem`.
+    Returns (pool, score term, first level): the pool and the first level in float16 channels last, the score term in
+    float32 `[B, 8, H, W]`. Arguments as `stem`.
     """
     x = _check(image, offset, size)
     (hp, wp), (top, left), (b, _, h, w) = size, offset, x.shape
@@ -117,7 +120,7 @@ def stem_fine(
     if b:
         grid = (wp // TILE[1], hp // TILE[0], b)
         load(x.device).launch(
-            "aliked_stem_fine_f32", grid, (128, 1, 1), x, h, w, top, left, hp, wp, params, pooled, score1, fine
+            "aliked_stem_fine_f16", grid, (128, 1, 1), x, h, w, top, left, hp, wp, params, pooled, score1, fine
         )
     return pooled, score1, fine
 

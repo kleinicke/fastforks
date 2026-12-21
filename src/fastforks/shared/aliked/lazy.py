@@ -60,11 +60,12 @@ def install(aliked: ALIKED) -> None:
 def fuse_stem(aliked: ALIKED) -> None:
     """Run ALIKED's full-resolution stem and score head as `aliked_stem` kernels.
 
-    After `install`, before `graph_maps`. block1, its pool, the first level and the score head run as two float32 FMA
-    kernels instead of cuDNN convolutions, BatchNorm, SELU and upsampled sums: the score map up to rounding. Its NMS
-    runs as one more kernel (`aliked_stem.nms`, the same bits). Covers
-    the float32 ALIKED without descriptors (FlexGlue: `detection_maps` returns the three coarse levels only) and the
-    float16 one with descriptors (LightGlue: the first level and the pool in float16 channels last, as autocast's).
+    After `install`, before `graph_maps`. block1, its pool, the first level and the score head run as two kernels
+    instead of cuDNN convolutions, BatchNorm, SELU and upsampled sums: the score map up to rounding. Its NMS runs as
+    one more kernel (`aliked_stem.nms`, the same bits). Covers the float32 ALIKED without descriptors (FlexGlue: float32
+    FMA kernels; `detection_maps` returns the three coarse levels only) and the float16 one with descriptors
+    (LightGlue: block1 and the first level on tensor cores in autocast's precision, the first level and the pool in
+    float16 channels last, as autocast's).
     """
     if aliked.fp16 != aliked.describe:
         msg = "aliked_stem covers the float32 ALIKED without descriptors and the float16 one with them"

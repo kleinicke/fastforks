@@ -79,15 +79,15 @@ def test_stem_and_score_vs_float64(b: int, h: int, w: int) -> None:
     assert (got.double() - want).abs().max().item() < 1e-5
 
 
-def _fp16_close(got: torch.Tensor, want: torch.Tensor) -> bool:
-    """`got` is `want` rounded to float16: within one float16 step (the float32 sum may round to the other side)."""
-    return bool(((got.double() - want).abs() <= want.abs() * 2**-10 + want.abs().max() * 1e-5).all())
+def _mean_err(got: torch.Tensor, want: torch.Tensor) -> float:
+    return ((got.double() - want).abs().mean() / want.abs().mean().clamp_min(1e-30)).item()
 
 
 @pytest.mark.gpu
-@pytest.mark.parametrize(("b", "h", "w"), [(1, 64, 64), (2, 75, 101), (1, 97, 33)])
+@pytest.mark.parametrize(("b", "h", "w"), [(1, 64, 64), (2, 75, 101), (1, 97, 33), (1, 230, 130)])
 def test_stem_fine_vs_float64(b: int, h: int, w: int) -> None:
-    """`stem_fine`: `stem`'s score term bit for bit, its pool rounded to float16, the first level within float16."""
+    """`stem_fine` (tensor cores, float16 operands): its pool, score term and first level are at least as close to a
+    float64 network as the float16 autocast module's, in max and in mean error."""
     _require()
     net = _net(h * w)
     net64 = copy.deepcopy(net).double()
@@ -95,17 +95,27 @@ def test_stem_fine_vs_float64(b: int, h: int, w: int) -> None:
     left, right, top, bottom = InputPadder(h, w, 32)._pad
     size = (h + top + bottom, w + left + right)
     stem_p, _ = aliked_stem.pack(net)
-    pooled, first = aliked_stem.stem(image, stem_p, (top, left), size)
-    pooled16, first16, fine = aliked_stem.stem_fine(image, stem_p, (top, left), size)
-    for x, c, s in ((pooled16, 16, 2), (fine, 32, 1)):
+    got = aliked_stem.stem_fine(image, stem_p, (top, left), size)
+    for x, c, s in ((got[0], 16, 2), (got[2], 32, 1)):
         assert x.dtype == torch.float16
         assert x.shape == (b, c, size[0] // s, size[1] // s)
         assert x.is_contiguous(memory_format=torch.channels_last)
-    assert torch.equal(first16, first)
-    assert torch.equal(pooled16, pooled.half())
+    assert got[1].dtype == torch.float32
+    assert got[1].shape == (b, 8, *size)
+
+    def maps(n: ALIKED, x: torch.Tensor) -> tuple[torch.Tensor, ...]:  # pool, first level's score term, first level
+        x1 = n.block1(x)
+        first = n.gate(n.conv1(x1))
+        return n.pool2(x1), F.conv2d(first, n.score_head[0].weight[:, :32]), first
+
+    padded = InputPadder(h, w, 32).pad(image)
     with torch.no_grad():
-        x1 = net64.block1(InputPadder(h, w, 32).pad(image.double()))
-        assert _fp16_close(fine, net64.gate(net64.conv1(x1)))
+        want = maps(net64, padded.double())
+        with torch.autocast("cuda", dtype=torch.float16):
+            auto = maps(net, padded)
+    for g, ref, a in zip(got, want, auto, strict=True):
+        assert _err(g, ref) <= _err(a, ref)
+        assert _mean_err(g, ref) <= _mean_err(a, ref)
 
 
 @pytest.mark.gpu
@@ -114,10 +124,10 @@ def test_stem_fine_vs_float64(b: int, h: int, w: int) -> None:
 def test_fused_detection_maps_fp16(b: int, h: int, w: int, *, deform: bool) -> None:
     """LightGlue's float16 ALIKED: `fuse_stem`'s maps against the float32 path (TF32 off), and its graph replay.
 
-    The fused path computes the first level in float32 and rounds it to float16; the coarse levels and their score
-    terms run under float16 autocast in both float16 paths, so the fused score map is at least as close to the float32
-    one as the unfused float16 path's (which also runs block1 and the first level in float16). `deform`: with
-    `fuse_deform` too (LightGlue's kernels mode).
+    The fused path runs block1 and the first level with float16 operands where autocast rounds, but rounds each
+    activation once; the coarse levels and their score terms run under float16 autocast in both float16 paths. So the
+    fused first level and score map are at least as close to the float32 ones as the unfused float16 path's.
+    `deform`: with `fuse_deform` too (LightGlue's kernels mode).
     """
     _require()
     if deform:
@@ -136,7 +146,7 @@ def test_fused_detection_maps_fp16(b: int, h: int, w: int, *, deform: bool) -> N
     try:
         with torch.no_grad():
             fine32, *_, want, _ = net32.detection_maps(image)
-            *_, unfused, _ = net16.detection_maps(image)
+            fine16, *_, unfused, _ = net16.detection_maps(image)
             got = fused.detection_maps(image)
             lazy.graph_maps(fused)
             with count_replays() as replays:
@@ -148,7 +158,7 @@ def test_fused_detection_maps_fp16(b: int, h: int, w: int, *, deform: bool) -> N
     fine, *levels, score, nms = got
     assert len(levels) == 3
     assert all(x.dtype == torch.float16 for x in (fine, *levels))
-    assert _fp16_close(fine, fine32.double())
+    assert _err(fine, fine32.double()) <= _err(fine16, fine32.double())
     assert score.shape == want.shape == (b, 1, h, w)
     err, err_unfused = ((x - want).abs().max().item() for x in (score, unfused))
     assert err <= max(err_unfused, 1e-4)

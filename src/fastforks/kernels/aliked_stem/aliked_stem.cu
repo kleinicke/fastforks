@@ -1,20 +1,22 @@
-// ALIKED-n16's full-resolution stem and score head in float32 (fastforks; FlexGlue's and LightGlue's keypoint detector).
+// ALIKED-n16's full-resolution stem and score head (fastforks; FlexGlue's and LightGlue's keypoint detector).
 //
 // aliked_stem_f32: block1 (3x3 conv 3->16, BatchNorm, SELU, 3x3 conv 16->16, BatchNorm, SELU) of the replicate-padded
 //   image, its 2x2 average pool (block2's input) and the first level's score-head term
 //   score_head[0][:, :32] . SELU(conv1(x1)) (8 channels). One 128-thread block per 16 x 32 tile; each thread owns a
 //   2 x 2 pixel quad. The first convolution runs in four passes of 4 channels over the tile plus a 1-pixel halo, the
 //   second accumulates the passes' input channels in registers in order (the FMA order of one pass over 16 channels).
-// aliked_stem_fine_f32: the same arithmetic for the float16 ALIKED with descriptors (LightGlue): writes the pool in
-//   float16 channels last (block2's input) and the first level SELU(conv1(x1)) itself in float16 channels last (the
-//   descriptors read it) besides the first level's score-head term.
 //   The passes keep the shared memory small: 3 blocks per SM instead of 2.
+// aliked_stem_fine_f16: the same outputs for the float16 ALIKED with descriptors (LightGlue), on tensor cores in the
+//   autocast network's precision (float16 operands, float32 accumulation; see namespace fine): the pool in float16
+//   channels last (block2's input), the first level SELU(conv1(x1)) in float16 channels last (the descriptors read it)
+//   and the first level's float32 score-head term.
 // aliked_score_f32: the score-head input (first level + the coarse levels' 8-channel terms upsampled bilinearly,
 //   align_corners), SELU, three 3x3 convolutions (8->4->4->1) with SELU, sigmoid; writes the unpadded score map. A
 //   256-thread block walks down a strip of 58 columns, 96 rows, two rows per step (see namespace score).
 // aliked_nms_f32: ALIKED's simple_nms of the score map (radius 2) in one pass per 32 x 32 tile, bit for bit.
 //
-// Plain float32 FMA arithmetic; the zero padding of every convolution sits at the padded image's border.
+// aliked_stem_f32 and aliked_score_f32: plain float32 FMA arithmetic. The zero padding of every convolution sits at the
+// padded image's border.
 #include <cuda_fp16.h>
 
 #include <cstdint>
@@ -101,13 +103,11 @@ __device__ __forceinline__ float bilinear(const float* __restrict__ p, int w, co
 namespace {
 
 // image [B, 3, h, w] (unpadded, contiguous); the padded image is hp x wp (multiples of 32) with the original at
-// (pad_top, pad_left), replicate padding. score1 [B, 8, hp, wp]; pooled [B, 16, hp / 2, wp / 2], or with kFine
-// pooled_h [B, hp / 2, wp / 2, 16] and fine [B, hp, wp, 32] in float16. grid (wp / 32, hp / 16, B), block 128.
-template <bool kFine>
+// (pad_top, pad_left), replicate padding. score1 [B, 8, hp, wp]; pooled [B, 16, hp / 2, wp / 2].
+// grid (wp / 32, hp / 16, B), block 128.
 __device__ __forceinline__ void stem(const float* __restrict__ image, int h, int w, int pad_top, int pad_left, int hp,
                                      int wp, const float* __restrict__ params, float* __restrict__ pooled,
-                                     __half* __restrict__ pooled_h, float* __restrict__ score1,
-                                     __half* __restrict__ fine) {
+                                     float* __restrict__ score1) {
   __shared__ __align__(16) float wsm[P_STEM];
   __shared__ float img[3][IH][IW];
   __shared__ __align__(16) float act[CP][AH][AW];
@@ -210,26 +210,10 @@ __device__ __forceinline__ void stem(const float* __restrict__ image, int h, int
     for (int p = 0; p < 4; ++p) acc[o][p] = selu(fmaf(acc[o][p], wsm[P_S2 + o], wsm[P_T2 + o]));
   const int Y = y0 + 2 * qy, X = x0 + 2 * qx;
   const int hp2 = hp / 2, wp2 = wp / 2;
-  if constexpr (kFine) {
-    uint32_t pv[8];
+  float* __restrict__ pl = pooled + static_cast<size_t>(b) * 16 * hp2 * wp2 + static_cast<size_t>(Y / 2) * wp2 + X / 2;
 #pragma unroll
-    for (int o = 0; o < 8; ++o) {
-      const __half2 v = __floats2half2_rn((((acc[2 * o][0] + acc[2 * o][1]) + acc[2 * o][2]) + acc[2 * o][3]) / 4.f,
-                                          (((acc[2 * o + 1][0] + acc[2 * o + 1][1]) + acc[2 * o + 1][2]) +
-                                           acc[2 * o + 1][3]) / 4.f);
-      pv[o] = *reinterpret_cast<const uint32_t*>(&v);
-    }
-    uint4* __restrict__ pl =
-        reinterpret_cast<uint4*>(pooled_h + ((static_cast<size_t>(b) * hp2 + Y / 2) * wp2 + X / 2) * 16);
-    pl[0] = make_uint4(pv[0], pv[1], pv[2], pv[3]);
-    pl[1] = make_uint4(pv[4], pv[5], pv[6], pv[7]);
-  } else {
-    float* __restrict__ pl =
-        pooled + static_cast<size_t>(b) * 16 * hp2 * wp2 + static_cast<size_t>(Y / 2) * wp2 + X / 2;
-#pragma unroll
-    for (int o = 0; o < 16; ++o)
-      pl[static_cast<size_t>(o) * hp2 * wp2] = (((acc[o][0] + acc[o][1]) + acc[o][2]) + acc[o][3]) / 4.f;
-  }
+  for (int o = 0; o < 16; ++o)
+    pl[static_cast<size_t>(o) * hp2 * wp2] = (((acc[o][0] + acc[o][1]) + acc[o][2]) + acc[o][3]) / 4.f;
 
   float s[8][4];
 #pragma unroll
@@ -238,8 +222,6 @@ __device__ __forceinline__ void stem(const float* __restrict__ image, int h, int
     for (int p = 0; p < 4; ++p) s[k][p] = 0.f;
 #pragma unroll 1
   for (int j0 = 0; j0 < 32; j0 += 8) {
-    float even[4];      // kFine: the even channel of the pair being packed
-    uint32_t hv[4][4];  // kFine: channels j0 .. j0 + 7 of the quad's pixels as float16 pairs
 #pragma unroll
     for (int jj = 0; jj < 8; ++jj) {
       const int j = j0 + jj;
@@ -260,23 +242,8 @@ __device__ __forceinline__ void stem(const float* __restrict__ image, int h, int
 #pragma unroll
       for (int p = 0; p < 4; ++p) {
         const float g = selu(l[p]);
-        if constexpr (kFine) {
-          if (jj % 2 == 0) {
-            even[p] = g;
-          } else {
-            const __half2 v = __floats2half2_rn(even[p], g);
-            hv[p][jj / 2] = *reinterpret_cast<const uint32_t*>(&v);
-          }
-        }
 #pragma unroll
         for (int k = 0; k < 8; ++k) s[k][p] = fmaf(wk[k], g, s[k][p]);
-      }
-    }
-    if constexpr (kFine) {
-#pragma unroll
-      for (int p = 0; p < 4; ++p) {
-        const size_t px = (static_cast<size_t>(b) * hp + Y + p / 2) * wp + X + p % 2;
-        *reinterpret_cast<uint4*>(fine + px * 32 + j0) = make_uint4(hv[p][0], hv[p][1], hv[p][2], hv[p][3]);
       }
     }
   }
@@ -296,14 +263,278 @@ extern "C" __global__ void __launch_bounds__(128, 3) aliked_stem_f32(const float
                                                                      const float* __restrict__ params,
                                                                      float* __restrict__ pooled,
                                                                      float* __restrict__ score1) {
-  stem<false>(image, h, w, pad_top, pad_left, hp, wp, params, pooled, nullptr, score1, nullptr);
+  stem(image, h, w, pad_top, pad_left, hp, wp, params, pooled, score1);
 }
 
-extern "C" __global__ void __launch_bounds__(128, 3) aliked_stem_fine_f32(
+// ---- aliked_stem_fine_f16 --------------------------------------------------------------------------------------
+// block1, the pool, the first level and its score-head term on tensor cores (mma.sync m16n8k16, float16 operands,
+// float32 accumulation). The operands are rounded to float16 where the autocast network rounds its activations: the
+// image, conv1's and conv2's SELU outputs, the projection's SELU output and all weights. BatchNorm, SELU and the pool
+// run in float32 on the accumulators, so each activation is rounded once (autocast also rounds after each convolution
+// and BatchNorm). A 128-thread block owns a 16 x 32 tile:
+//   conv1 3 -> 16: im2col A fragments straight from a channels-last float16 image tile of 4 channels (the fourth is
+//     zero; k = tap * 4 + ci, 36 padded to 48, one 32-bit load per fragment register), on the tile and its 1-pixel
+//     halo (18 x 34 positions = 39 m-tiles over the 4 warps); BN + SELU -> act (float16 channels last, swizzled)
+//   conv2 16 -> 16: each warp owns 4 rows, two at a time (4 m-tiles: 2 rows x 2 column halves); 9 taps x one k16
+//     step, A by ldmatrix from act; BN + SELU -> x1 (float32 fragments)
+//   pool: x1's 2 x 2 average in avg_pool2d's order (rows in registers, columns by one shuffle) -> pooled (float16)
+//   projection 16 -> 32: A = x1 as float16 (an accumulator fragment has the layout of the next MMA's A fragment);
+//     SELU -> fine (float16 channels last), staged in the dead image tile for coalesced 16-byte stores
+//   score term 32 -> 8: A = the projection's SELU outputs as float16 -> score1 (float32)
+namespace fine {
+constexpr int NA = AH * AW;           // 612 conv1 positions
+constexpr int MT1 = (NA + 15) / 16;   // 39 conv1 m-tiles
+// B fragments in shared memory, per lane: uint2 {b0, b1} of a (k16 x n8) tile
+constexpr int B1 = 0;                 // conv1: [k16 step 3][n tile 2], k = tap * 4 + ci
+constexpr int B2 = B1 + 6;            // conv2: [tap 9][n tile 2], k = ci
+constexpr int BL = B2 + 18;           // projection: [n tile 4], k = c
+constexpr int BS = BL + 4;            // score term: [k16 step 2], n = k
+constexpr int NB = BS + 2;            // 30 tiles
+
+// SELU with 2^(x log2 e) from ex2.approx. Against PyTorch's float SELU on every float x <= 0
+// (results/raw/2026-12-21_aliked_stemtc/aselu_exh.cu): absolute error at most 2.4e-7, far below the float16 step of
+// outputs above 1e-3; for x = -6 i / 2^28 0.01 % of the float16 roundings differ, by one step. NaN stays NaN.
+__device__ __forceinline__ float selu_ex2(float x) {
+  float e;
+  asm("ex2.approx.ftz.f32 %0, %1;" : "=f"(e) : "f"(fminf(x, 0.f) * 1.4426950408889634f));
+  return x <= 0.f ? fmaf(e, kSeluNeg, -kSeluNeg) : x * kSeluScale;
+}
+__device__ __forceinline__ uint32_t pack2(float lo, float hi) {
+  const __half2 v = __floats2half2_rn(lo, hi);
+  return *reinterpret_cast<const uint32_t*>(&v);
+}
+__device__ __forceinline__ void mma(float (&d)[4], const uint32_t (&a)[4], uint2 b) {
+  asm volatile(
+      "mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%0,%1,%2,%3};\n"
+      : "+f"(d[0]), "+f"(d[1]), "+f"(d[2]), "+f"(d[3])
+      : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), "r"(b.x), "r"(b.y));
+}
+__device__ __forceinline__ void ldsm4(uint32_t (&r)[4], const void* p) {
+  asm volatile("ldmatrix.sync.aligned.m8n8.x4.shared.b16 {%0,%1,%2,%3}, [%4];\n"
+               : "=r"(r[0]), "=r"(r[1]), "=r"(r[2]), "=r"(r[3])
+               : "r"(static_cast<unsigned>(__cvta_generic_to_shared(p))));
+}
+// act: 16 float16 channels per position, the two 8-channel halves swapped every 4 positions (an ldmatrix's 8
+// consecutive positions hit 8 different 16-byte bank groups)
+__device__ __forceinline__ int aoff(int p, int half) { return p * 16 + ((half ^ ((p >> 2) & 1)) << 3); }
+}  // namespace fine
+
+// image [B, 3, h, w] (unpadded, contiguous); the padded image is hp x wp (multiples of 32) with the original at
+// (pad_top, pad_left), replicate padding. pooled [B, hp / 2, wp / 2, 16] and fine [B, hp, wp, 32] float16 (channels
+// last), score1 [B, 8, hp, wp] float32. grid (wp / 32, hp / 16, B), block 128.
+extern "C" __global__ void __launch_bounds__(128, 3) aliked_stem_fine_f16(
     const float* __restrict__ image, int h, int w, int pad_top, int pad_left, int hp, int wp,
     const float* __restrict__ params, __half* __restrict__ pooled, float* __restrict__ score1,
     __half* __restrict__ fine) {
-  stem<true>(image, h, w, pad_top, pad_left, hp, wp, params, nullptr, pooled, score1, fine);
+  using namespace fine;
+  __shared__ __align__(16) uint32_t img[IH * IW * 2];  // [row][col] x 4 float16 channels; later the fine staging
+  __shared__ __align__(16) __half act[NA * 16];
+  __shared__ uint2 bsm[NB][32];
+  static_assert(sizeof(img) >= 4 * 1024, "the fine staging (1 KB per warp) reuses the image tile");
+  const int tid = threadIdx.x, lane = tid % 32, warp = tid / 32, g = lane / 4, t = lane % 4;
+  const int b = blockIdx.z;
+  const int y0 = blockIdx.y * TH, x0 = blockIdx.x * TW;
+
+  const float* __restrict__ im = image + static_cast<size_t>(b) * 3 * h * w;
+  for (int i = tid; i < IH * IW; i += 128) {
+    const int py = y0 - 2 + i / IW, px = x0 - 2 + i % IW;
+    float v[3] = {0.f, 0.f, 0.f};  // block1.conv1's zero padding outside the padded image
+    if (py >= 0 && py < hp && px >= 0 && px < wp) {
+      const int sy = min(max(py - pad_top, 0), h - 1), sx = min(max(px - pad_left, 0), w - 1);
+#pragma unroll
+      for (int c = 0; c < 3; ++c) v[c] = im[(static_cast<size_t>(c) * h + sy) * w + sx];
+    }
+    *reinterpret_cast<uint2*>(&img[2 * i]) = make_uint2(pack2(v[0], v[1]), pack2(v[2], 0.f));
+  }
+  // B fragments: lane (g, t) holds B[2t, 2t + 1][g] and B[2t + 8, 2t + 9][g] of each (k16 x n8) tile
+  for (int i = tid; i < NB * 32; i += 128) {
+    const int tile = i / 32, l = i % 32, n = l / 4, k0 = 2 * (l % 4);
+    float v[4];
+#pragma unroll
+    for (int e = 0; e < 4; ++e) {
+      const int kk = k0 + (e & 1) + (e >> 1) * 8;
+      if (tile < B2) {  // conv1: k = tap * 4 + ci
+        const int k = (tile / 2) * 16 + kk, oc = (tile % 2) * 8 + n;
+        v[e] = k % 4 < 3 && k / 4 < 9 ? params[P_W1 + (k % 4 * 9 + k / 4) * 16 + oc] : 0.f;
+      } else if (tile < BL) {  // conv2
+        const int tap = (tile - B2) / 2, oc = ((tile - B2) % 2) * 8 + n;
+        v[e] = params[P_W2 + kk * 144 + tap * 16 + oc];
+      } else if (tile < BS) {  // projection: n = j
+        v[e] = params[P_WL + ((tile - BL) * 8 + n) * 16 + kk];
+      } else {  // score term: k = j
+        v[e] = params[P_WS + ((tile - BS) * 16 + kk) * 8 + n];
+      }
+    }
+    bsm[tile][l] = make_uint2(pack2(v[0], v[1]), pack2(v[2], v[3]));
+  }
+  // this lane's image word offsets: taps 4 s + 2 hi + t / 2 for s < 2 (j = 2 s + hi), tap 8 (j = 4), channel pair t % 2
+  int tofs[5];
+#pragma unroll
+  for (int j = 0; j < 5; ++j) {
+    const int tap = min(2 * j + t / 2, 8);
+    tofs[j] = ((tap / 3) * IW + tap % 3) * 2 + t % 2;
+  }
+  float s1[2][2], t1[2][2];  // bn1 of this lane's channels nt * 8 + 2t + e
+#pragma unroll
+  for (int nt = 0; nt < 2; ++nt)
+#pragma unroll
+    for (int e = 0; e < 2; ++e) {
+      s1[nt][e] = params[P_S1 + nt * 8 + 2 * t + e];
+      t1[nt][e] = params[P_T1 + nt * 8 + 2 * t + e];
+    }
+  __syncthreads();
+
+  // conv1 + bn1 + SELU on the 612 positions (m-tiles of 16 positions in row-major order) -> act
+#pragma unroll 1
+  for (int mt = warp; mt < MT1; mt += 4) {
+    int base[2];
+#pragma unroll
+    for (int rr = 0; rr < 2; ++rr) {
+      const int p = min(mt * 16 + g + 8 * rr, NA - 1);
+      base[rr] = 2 * ((p / AW) * IW + p % AW);
+    }
+    float acc[2][4] = {{0.f, 0.f, 0.f, 0.f}, {0.f, 0.f, 0.f, 0.f}};
+#pragma unroll
+    for (int s = 0; s < 3; ++s) {
+      uint32_t a[4];  // a0: (row g, taps 4 s + t / 2) a1: (row g + 8, same) a2, a3: taps 4 s + 2 + t / 2
+#pragma unroll
+      for (int q = 0; q < 4; ++q) {
+        const int rr = q & 1, hi = q >> 1;
+        if (s < 2) a[q] = img[base[rr] + tofs[2 * s + hi]];
+        else a[q] = hi || t >= 2 ? 0u : img[base[rr] + tofs[4]];  // taps 9..11: zero
+      }
+      mma(acc[0], a, bsm[B1 + s * 2][lane]);
+      mma(acc[1], a, bsm[B1 + s * 2 + 1][lane]);
+    }
+#pragma unroll
+    for (int rr = 0; rr < 2; ++rr) {
+      const int p = mt * 16 + g + 8 * rr;
+      if (p < NA) {
+        const int py = y0 - 1 + p / AW, px = x0 - 1 + p % AW;
+        const bool in = py >= 0 && py < hp && px >= 0 && px < wp;  // else conv2's zero padding
+#pragma unroll
+        for (int nt = 0; nt < 2; ++nt) {
+          const float v0 = in ? selu_ex2(fmaf(acc[nt][2 * rr], s1[nt][0], t1[nt][0])) : 0.f;
+          const float v1 = in ? selu_ex2(fmaf(acc[nt][2 * rr + 1], s1[nt][1], t1[nt][1])) : 0.f;
+          *reinterpret_cast<uint32_t*>(&act[aoff(p, nt) + 2 * t]) = pack2(v0, v1);
+        }
+      }
+    }
+  }
+  float s2[2][2], t2[2][2];  // bn2 of this lane's channels
+#pragma unroll
+  for (int nt = 0; nt < 2; ++nt)
+#pragma unroll
+    for (int e = 0; e < 2; ++e) {
+      s2[nt][e] = params[P_S2 + nt * 8 + 2 * t + e];
+      t2[nt][e] = params[P_T2 + nt * 8 + 2 * t + e];
+    }
+  __syncthreads();
+
+  const int hp2 = hp / 2, wp2 = wp / 2;
+  char* const stage = reinterpret_cast<char*>(img) + warp * 1024;  // pixel q, 16-byte chunk c at q * 64 + (c ^ q / 2 % 4) * 16
+#pragma unroll 1
+  for (int q = 0; q < 2; ++q) {
+    const int y = 4 * warp + 2 * q;  // tile rows y, y + 1
+    float acc[2][2][2][4];           // [dy][xh][nt][c]
+#pragma unroll
+    for (int dy = 0; dy < 2; ++dy)
+#pragma unroll
+      for (int xh = 0; xh < 2; ++xh)
+#pragma unroll
+        for (int nt = 0; nt < 2; ++nt)
+#pragma unroll
+          for (int c = 0; c < 4; ++c) acc[dy][xh][nt][c] = 0.f;
+#pragma unroll
+    for (int tap = 0; tap < 9; ++tap) {
+      const int ky = tap / 3, kx = tap % 3;
+      const uint2 bw0 = bsm[B2 + tap * 2][lane], bw1 = bsm[B2 + tap * 2 + 1][lane];
+#pragma unroll
+      for (int dy = 0; dy < 2; ++dy)
+#pragma unroll
+        for (int xh = 0; xh < 2; ++xh) {
+          uint32_t a[4];
+          ldsm4(a, &act[aoff((y + dy + ky) * AW + xh * 16 + lane % 16 + kx, lane / 16)]);
+          mma(acc[dy][xh][0], a, bw0);
+          mma(acc[dy][xh][1], a, bw1);
+        }
+    }
+    // x1 = SELU(bn2(conv2)), float32
+#pragma unroll
+    for (int dy = 0; dy < 2; ++dy)
+#pragma unroll
+      for (int xh = 0; xh < 2; ++xh)
+#pragma unroll
+        for (int nt = 0; nt < 2; ++nt)
+#pragma unroll
+          for (int c = 0; c < 4; ++c) acc[dy][xh][nt][c] = selu_ex2(fmaf(acc[dy][xh][nt][c], s2[nt][c & 1], t2[nt][c & 1]));
+    // the 2 x 2 pool, ((x00 + x01) + x10) + x11: columns x, x + 1 are lanes g, g ^ 1 (lane ^ 4)
+#pragma unroll
+    for (int xh = 0; xh < 2; ++xh)
+#pragma unroll
+      for (int nt = 0; nt < 2; ++nt)
+#pragma unroll
+        for (int rr = 0; rr < 2; ++rr) {  // pixel g or g + 8 of the m-tile
+          float pv[2];
+#pragma unroll
+          for (int e = 0; e < 2; ++e) {
+            const float a00 = acc[0][xh][nt][2 * rr + e], a10 = acc[1][xh][nt][2 * rr + e];
+            const float a01 = __shfl_xor_sync(0xffffffffu, a00, 4), a11 = __shfl_xor_sync(0xffffffffu, a10, 4);
+            pv[e] = (((a00 + a01) + a10) + a11) / 4.f;
+          }
+          if (g % 2 == 0) {
+            const int X = x0 + xh * 16 + g + 8 * rr, Y = y0 + y;
+            *reinterpret_cast<uint32_t*>(pooled + ((static_cast<size_t>(b) * hp2 + Y / 2) * wp2 + X / 2) * 16 + nt * 8 + 2 * t) =
+                pack2(pv[0], pv[1]);
+          }
+        }
+    // projection (1 x 1, 16 -> 32) + SELU -> fine; score term (32 -> 8) -> score1
+#pragma unroll
+    for (int dy = 0; dy < 2; ++dy)
+#pragma unroll
+      for (int xh = 0; xh < 2; ++xh) {
+        const float(&x1)[2][4] = acc[dy][xh];
+        const uint32_t a[4] = {pack2(x1[0][0], x1[0][1]), pack2(x1[0][2], x1[0][3]), pack2(x1[1][0], x1[1][1]),
+                               pack2(x1[1][2], x1[1][3])};
+        uint32_t gh[4][2];  // SELU(projection) as float16 pairs: [n tile][pixel g / g + 8]
+#pragma unroll
+        for (int nt = 0; nt < 4; ++nt) {
+          float l[4] = {0.f, 0.f, 0.f, 0.f};
+          mma(l, a, bsm[BL + nt][lane]);
+          gh[nt][0] = pack2(selu_ex2(l[0]), selu_ex2(l[1]));
+          gh[nt][1] = pack2(selu_ex2(l[2]), selu_ex2(l[3]));
+        }
+        const int Y = y0 + y + dy;
+#pragma unroll
+        for (int nt = 0; nt < 4; ++nt)
+#pragma unroll
+          for (int rr = 0; rr < 2; ++rr) {
+            const int px = g + 8 * rr;
+            *reinterpret_cast<uint32_t*>(stage + px * 64 + ((nt ^ (px / 2 % 4)) * 16) + 4 * t) = gh[nt][rr];
+          }
+        __syncwarp();
+        __half* f0 = fine + ((static_cast<size_t>(b) * hp + Y) * wp + x0 + xh * 16) * 32;
+#pragma unroll
+        for (int i = 0; i < 2; ++i) {  // 8 pixels x 64 bytes per store
+          const int px = lane / 4 + 8 * i, c = lane % 4;
+          *reinterpret_cast<uint4*>(f0 + px * 32 + c * 8) =
+              *reinterpret_cast<const uint4*>(stage + px * 64 + ((c ^ (px / 2 % 4)) * 16));
+        }
+        __syncwarp();
+        float s[4] = {0.f, 0.f, 0.f, 0.f};
+#pragma unroll
+        for (int kc = 0; kc < 2; ++kc) {
+          const uint32_t a2[4] = {gh[2 * kc][0], gh[2 * kc][1], gh[2 * kc + 1][0], gh[2 * kc + 1][1]};
+          mma(s, a2, bsm[BS + kc][lane]);
+        }
+        float* so = score1 + static_cast<size_t>(b) * 8 * hp * wp + static_cast<size_t>(Y) * wp + x0 + xh * 16 + g;
+#pragma unroll
+        for (int e = 0; e < 2; ++e) {
+          so[static_cast<size_t>(2 * t + e) * hp * wp] = s[e];
+          so[static_cast<size_t>(2 * t + e) * hp * wp + 8] = s[2 + e];
+        }
+      }
+  }
 }
 
 // aliked_score_f32: a block owns a strip of SW output columns and RCH output rows and walks down it, two rows per step.
