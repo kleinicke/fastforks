@@ -4487,9 +4487,16 @@ _GUIDED_SIZES: dict[tuple[str, str], tuple[_Resources, tuple[tuple[int, int], ..
         ),
         ((256, 256), (288, 512), (320, 480), (352, 480), (384, 640), (512, 512), (512, 768)),
     ),
+    # Re-measured 2026-12-21 with head_conv (`_graph_tuning.tune`): steady 132.8 -> 25.4, 41.1, 58.8, 84.9 ms at the
+    # four sizes. Receipt SHA-256 49ac32628abc0a798b7aa051ff3b350b411ccb944f090b2e5c8f50b78113c430.
     ("matanyone@1", "matting-mask"): (
         (
-            ("fvm_conv@6d85b96c7969:sm_120", "image_normalize@592f5511307a:sm_120", "seg_up@28c57b50bfb8:sm_120"),
+            (
+                "fvm_conv@6d85b96c7969:sm_120",
+                "head_conv@276fa9dc9cc8:sm_120",
+                "image_normalize@592f5511307a:sm_120",
+                "seg_up@28c57b50bfb8:sm_120",
+            ),
             ("dd26b991d020ed5eb4be50996f97354c45cfdfc0f59958e8983ac6a198f4809d",),
         ),
         ((256, 256), (288, 512), (384, 640), (512, 768)),
@@ -4554,7 +4561,9 @@ for (_ref, _route), (_resources, _guided_sizes) in _GUIDED_SIZES.items():
 # matanyone@1 video, 30 frames per request, CUDA float and uint8 NumPy frames, the three desktop thread settings.
 # `_graph_tuning` protocol over public `video` calls: exact, steady 1.45-2.29x; 512x768 fails (1.04-1.05x).
 # Request-15 deltas at 288x512, eight threads: -3879.052, -258.218 ms. Receipt SHA-256
-# 3dd97be0955162d250c82278630bd39d957c0880961c70563a2e6b3ebc26c3cd.
+# 3dd97be0955162d250c82278630bd39d957c0880961c70563a2e6b3ebc26c3cd. Re-measured 2026-12-21 with head_conv (CUDA float
+# frames, three hosts): exact, steady 1.48-2.28x, 288x512 eight threads -3997.513, -266.462 ms. Receipt SHA-256
+# 0b128abd8dd3e7b3bf5f493ecc42b0685377c55d9f4993558f1c52d0f0e851e4.
 for _h, _w in ((256, 256), (288, 512), (384, 640)):
     APPROVED["matanyone@1", "kernels", "float16", "matting-video", (("frame-size", (_h, _w)),)] = _profiles(
         _GUIDED_SIZES["matanyone@1", "matting-mask"][0], *_IMAGE_HOSTS
@@ -8520,3 +8529,24 @@ for _ref, _task, _kernels, _weights in _SCREEN_2026_12_20:
     APPROVED[_ref, "kernels", "float16", _task, _PAIR_384X640] = _profiles(
         (_kernels, (_weights,)), _TORCH_214_NATIVE_OMP_UNSET_THREADS_8
     )
+
+# Matching pairs 2026-12-21: `_graph_tuning.tune` (exact on three flips) replays each image's extractor graph. One host
+# runtime: torch 2.14.1+cu130, eight threads. Steady ms eager -> replay at 384x640 / 480x640, peak reserved MiB:
+# xfeat 6.40 -> 4.63 / 6.43 -> 5.01, 208 / 236; xfeat-lighterglue 17.15 -> 15.39 / 17.01 -> 15.65, 246 / 254.
+# aliked-lightglue fails the total-time bar (-3 %). Receipts SHA-256 f11997a2b039, efc1396f8410, 5d1c364225b3,
+# 0c736c99bab8 (results/2026-12-21_matching_pair_graphs.md).
+_XFEAT_WEIGHTS = "0f5187fd7bedd26c7fe6acc9685444493a165a35ecc087b33c2db3627f3ea10b"
+_MATCHING_2026_12_21: tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...] = (
+    ("xfeat@1", ("keypoint_nms@3197f5fcd2db:sm_120",), (_XFEAT_WEIGHTS,)),
+    (
+        "xfeat-lighterglue@1",
+        ("dual_softmax@6a9335bac0ab:sm_120", "keypoint_nms@3197f5fcd2db:sm_120"),
+        (_XFEAT_WEIGHTS, "766102df37f11189efe5b0811d1f47c72b22629b79bfabfcfff9d2a2f84654b8"),
+    ),
+)
+for _ref, _kernels, _weight_files in _MATCHING_2026_12_21:
+    for _h, _w in ((384, 640), (480, 640)):
+        _image: TensorSignature = ("f32-bchw-contiguous", (1, 3, _h, _w))
+        APPROVED[_ref, "kernels", "float32", "matching-pair", (_image, _image)] = _profiles(
+            (_kernels, _weight_files), _TORCH_214_NATIVE_OMP_UNSET_THREADS_8
+        )

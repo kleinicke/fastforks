@@ -18,6 +18,7 @@ from fastforks._core.bench import BenchInputs, BenchSize, input_device, syntheti
 from fastforks._core.errors import CardError, InputError
 from fastforks._core.image import ImageLike, is_batch, to_rgb_batch, to_rgb_batches, unbatch
 from fastforks._core.lazy import lazy
+from fastforks._core.linux_graph_defaults import ImagePair
 from fastforks._core.model import Backend
 from fastforks._core.outputs import NumpyOutputs, short_repr
 from fastforks._core.preprocess import scale_host
@@ -384,11 +385,12 @@ class MatchingModel(core.Model):
             raise InputError(msg)
         self._check_size(t1)
         self._check_size(t2)
+        pair = ImagePair(image1, image2)  # a measured pair size may replay the extractor's CUDA graph on Linux
         if self.sparse:
-            with self._session():
+            with self._session(graph_input=pair):
                 results = [self._run_sparse(a[None], b[None]) for a, b in zip(t1, t2, strict=True)]
             return results if is_batch(image1) else results[0]
-        maps = unbatch(self._batched(self._run, t1, t2), image1)
+        maps = unbatch(self._batched(self._run, t1, t2, graph_input=pair), image1)
         return MatchingResult(maps["warp"], maps.get("certainty"), self.variant.ref, self.backend, self.options)
 
     def match_pairs(
