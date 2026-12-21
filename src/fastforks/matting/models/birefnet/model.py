@@ -7,7 +7,8 @@ clamped to [0, 1]; upstream resizes the 8-bit mask with PIL's default bicubic fi
 `portable`: upstream's modules in plain PyTorch, fp32 or fp16 weights and activations (the authors' `half()`), SDPA
 window attention in the Swin encoder (BiRefNet's `SDPA_enabled`). `kernels`: fp16 channels-last; each deformable
 ASPP branch (offset and modulator convs as one conv, then the deformable conv with its BatchNorm and ReLU) runs the
-fused `deform_conv` kernel (fp32 sampling and accumulation, no column buffer).
+fused `deform_conv` kernel (fp32 sampling and accumulation, no column buffer); the decoder's 1x1 convs run as cuDNN
+fp16-accumulate convs (`cudnn_hacc`).
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ import torch.nn.functional as F
 from fastforks._core.errors import BackendUnavailableError
 from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import override
-from fastforks.kernels import bilinear_cl, birefnet_ops, swin_attn, vit_gemm, window_norm
+from fastforks.kernels import bilinear_cl, birefnet_ops, cudnn_hacc, swin_attn, vit_gemm, window_norm
 from fastforks.kernels import deform_conv as deform_kernels
 from fastforks.matting._runner import Forward, Runner, scale
 from fastforks.shared import mlx_wrap, swin_v1
@@ -134,7 +135,10 @@ class Kernels(_Matting):
     The Swin blocks' GEMMs run on `vit_gemm` (qkv / projection bias, the MLP's GELU / residual in the epilogues) and
     every GEMM accumulates in fp16 (1080p, RTX 5060 Ti: 102.9 -> 83.5 ms; qkv / projection off cuBLAS 62.9 -> 61.0 ms).
     The full-resolution detail branch (`ipt_blk1` and its part of the final projection) is one `birefnet_ops` kernel
-    in float32.
+    in float32. The decoder's 1x1 convs are GEMMs as well and accumulate in fp16 (`cudnn_hacc`, the bias in cuDNN's
+    conv + bias plan where it has one; 1080p, RTX 5060 Ti: 54.6 -> 53.8 ms). Its 3x3 / 7x7 convs keep fp32
+    accumulation: in fp16 they save 2.1 ms more with DIS-VD MAE / max F-beta unchanged, but move BiRefNet's alpha
+    past its GPU golden bound (results/2026-12-21_birefnet_hacc.md).
     """
 
     def __init__(self, ctx: Context) -> None:
@@ -156,6 +160,11 @@ class Kernels(_Matting):
                 override(m, _aspp_branches)
         self.dtype = torch.float16
         self.net = net.to(ctx.device, torch.float16).to(memory_format=CL)
+        cudnn_hacc.load(ctx.device)
+        for name, m in self.net.named_modules():
+            pointwise = isinstance(m, torch.nn.Conv2d) and tuple(m.kernel_size) == (1, 1) and m.groups == 1
+            if pointwise and not name.startswith("bb."):
+                override(m, cudnn_hacc.module_conv_fused_bias)
         window_norm.load(ctx.device)
         attn = swin_attn if "swin_attn" in ctx.card.kernel_libs_on(ctx.device) else None
         swin_v1.fast(self.net.bb, gemm=vit_gemm.load(ctx.device), norm=window_norm, attn=attn)
