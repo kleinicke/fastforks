@@ -34,7 +34,7 @@ from fastforks._core.patch import override
 from fastforks._core.runner import host
 from fastforks._core.upload import to_device
 from fastforks._optimize import conv_ops
-from fastforks.kernels import fvm_conv, image_normalize, seg_up
+from fastforks.kernels import fvm_conv, head_conv, image_normalize, seg_up
 from fastforks.matting._runner import Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.bn_fold import fold_bn
@@ -489,14 +489,33 @@ def _decode_one(  # noqa: PLR0913 - upstream's signature
     p4 = m.up_8_4(p8, f4)
     p2 = m.up_4_2(p4, f2)
     p1 = m.up_2_1(p2, f1)
-    with torch.autocast(p1.device.type, enabled=False):
-        head = m.pred_seg if seg_pass else m.pred_mat
-        logits = head(F.relu(p1.flatten(0, 1)).float())
-        if last_mask is not None:
-            logits = last_mask + ((torch.sigmoid(logits) - 0.5) * 2 if sigmoid_residual else logits)
+    head = m.pred_seg if seg_pass else m.pred_mat
+    x = p1.flatten(0, 1)
+    shape = (x.shape[0], 1, *x.shape[-2:])
+    if _head_kernel_fits(x, last_mask, shape):  # relu + float32 conv + residual in one pass, no float32 copy of p1
+        logits = x.new_empty(shape, dtype=torch.float32)
+        residual = None if last_mask is None else "sigmoid" if sigmoid_residual else "add"
+        head_conv.head3x3(x, head.weight, head.bias, logits, relu=True, last=last_mask, residual=residual)
+    else:
+        with torch.autocast(p1.device.type, enabled=False):
+            logits = head(F.relu(x).float())
+            if last_mask is not None:
+                logits = last_mask + ((torch.sigmoid(logits) - 0.5) * 2 if sigmoid_residual else logits)
     if update_sensory:
         sensory = m.sensory_update([memory_readout, p8, p4, p2, p1], sensory, logits[:, None])
     return sensory, logits
+
+
+def _head_kernel_fits(x: torch.Tensor, last_mask: torch.Tensor | None, shape: tuple[int, ...]) -> bool:
+    """Whether `head_conv` takes the logit head: dense channels-last fp16 features, a dense float32 residual."""
+    return (
+        x.dtype == torch.float16
+        and x.shape[1] in head_conv.CHANNELS
+        and x.is_contiguous(memory_format=torch.channels_last)
+        and x.data_ptr() % 16 == 0
+        and (last_mask is None or (last_mask.dtype == torch.float32 and last_mask.is_contiguous()
+                                   and tuple(last_mask.shape) == shape))
+    )  # fmt: skip
 
 
 def _upsample_block(m: MaskUpsampleBlock, in_g: torch.Tensor, skip_f: torch.Tensor) -> torch.Tensor:
@@ -691,6 +710,7 @@ class Kernels(Portable):
             _half_autocast_weights(self.net)
             override(self.net.mask_decoder, _decode_one)
             fvm_conv.load(ctx.device)
+            head_conv.load(ctx.device)
             for block in self.net.modules():
                 if isinstance(block, GroupResBlock):
                     override(block, _group_res_block)
