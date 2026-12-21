@@ -257,8 +257,12 @@ def _lin16(mod: nn.Linear, x: torch.Tensor) -> torch.Tensor:
 
 
 def _attention16(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
-    """`attention` on float16 token-major (B, N, H, 64) tensors: `flash_hacc` (scores fp32, P V fp16-accumulate)."""
-    return flash_hacc.attention(q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2)).transpose(1, 2).flatten(-2)
+    """`attention` on float16 token-major (B, N, H, 64) tensors: `flash_hacc`, Q K^T and P V fp16-accumulate.
+
+    The scores fit float16: q and k are LayerNormed per head (`q_norm` / `k_norm`, `qk_norm`), |q k| stays small.
+    """
+    q, k, v = q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2)
+    return flash_hacc.attention(q, k, v, fp16_scores=True).transpose(1, 2).flatten(-2)
 
 
 def _ffn16(ffn: nn.Sequential, x: torch.Tensor) -> torch.Tensor:
