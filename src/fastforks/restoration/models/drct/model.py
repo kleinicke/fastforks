@@ -45,7 +45,7 @@ from fastforks.shared.swin_sr import (
     window_attention,
 )
 from fastforks.shared.swin_sr.fused_mlp import attach, attached, residual_mlp_
-from fastforks.shared.swin_sr.window_tiles import QKV_TILE_BYTES, WINDOW_STREAM_BYTES, can_stream, raster_regions
+from fastforks.shared.swin_sr.window_tiles import QKV_TILE_BYTES, can_stream, raster_regions
 
 from .net import DRCT
 from .net.drct_arch import RDG, PatchEmbed, SwinTransformerBlock, WindowAttention
@@ -176,10 +176,12 @@ def _rdg(m: RDG, x: torch.Tensor, xsize: tuple[int, int], *, reuse_outputs: bool
 
 
 def _cuda_rdg(m: RDG, x: torch.Tensor, xsize: tuple[int, int]) -> torch.Tensor:
+    """Stream the group's windows at every size, with no dense concatenations.
+
+    512 x 512: 540 -> 499 ms, 1538 -> 576 MB peak allocated vs the token path (results/2026-12-22_drct_stream.md).
+    """
     growth = cast("torch.nn.Conv2d", m.get_submodule("adjust1")).out_channels
-    width = x.shape[-1] + 4 * growth
-    largest = x.shape[0] * x.shape[1] * width * x.element_size()
-    if largest >= WINDOW_STREAM_BYTES and growth % 2 == 0 and can_stream(x, xsize, m.swin1.window_size):
+    if growth % 2 == 0 and can_stream(x, xsize, m.swin1.window_size):
         feats = [x]
         for layer in range(1, 5):
             feats.append(_stream_whole_adjust(m, layer, feats, xsize))

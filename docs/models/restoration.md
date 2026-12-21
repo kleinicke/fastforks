@@ -272,8 +272,8 @@ CPU, float32: max |diff| <= 2e-06 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `drct-x4` | 0.00044 / 0.00158 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dat_interaction@0d9c6c17671e:sm_120`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@500dafae1ddb:sm_120`, `swin_mlp@c2e2c51e29bc:sm_120` |
-| `drct-l-x4` | 0.00047 / 0.00174 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dat_interaction@0d9c6c17671e:sm_120`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@500dafae1ddb:sm_120`, `swin_mlp@c2e2c51e29bc:sm_120` |
+| `drct-x4` | 0.00044 / 0.00159 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dat_interaction@0d9c6c17671e:sm_120`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@500dafae1ddb:sm_120`, `swin_mlp@c2e2c51e29bc:sm_120` |
+| `drct-l-x4` | 0.00047 / 0.00175 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dat_interaction@0d9c6c17671e:sm_120`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@500dafae1ddb:sm_120`, `swin_mlp@c2e2c51e29bc:sm_120` |
 
 </details>
 
