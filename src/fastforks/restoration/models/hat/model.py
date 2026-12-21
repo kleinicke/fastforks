@@ -46,6 +46,7 @@ from fastforks.shared.swin_sr import (
     shift_mask,
     shifted_window_regions,
     stripe_pixelshuffle,
+    token_attention,
     window_attention,
 )
 from fastforks.shared.swin_sr.fused_mlp import attach, attached, residual_mlp_
@@ -412,6 +413,11 @@ def _shifted_block(
         return _hat_window_epilogue(m, x, x_size)
     h, w = x_size
     normalized = m.norm1(x)
+    if token_attention.attached(m):  # the convolution after the attention: its temporaries outside the QKV peak
+        x = token_attention.residual_attention(m, normalized, x, x_size)
+        conv = m.conv_block(normalized.unflatten(1, (h, w)).permute(0, 3, 1, 2)).flatten(2).transpose(1, 2)
+        del normalized
+        return residual_mlp_(m, x.add_(conv, alpha=m.conv_scale))
     att = m.attn(
         rearrange(normalized, x_size, m.window_size, m.shift_size), rpi=rpi_sa, mask=attn_mask if m.shift_size else None
     )
@@ -454,6 +460,7 @@ class Kernels(Portable):
             if isinstance(m, HAB):
                 override(m, _shifted_block)
                 attach(m)
+                token_attention.attach(m)
             elif isinstance(m, OCAB):
                 override(m, _cuda_ocab)
                 attach(m)

@@ -38,7 +38,7 @@ from fastforks.shared import mlx_wrap
 from fastforks.shared.bn_fold import fuse_conv_bn
 from fastforks.shared.cuda_graphs import TunableUpscaler
 from fastforks.shared.sr_layer_norm import fast_layer_norm
-from fastforks.shared.swin_sr import attention, checkpoint_upsampler, roll, stripe_pixelshuffle
+from fastforks.shared.swin_sr import attention, checkpoint_upsampler, roll, stripe_pixelshuffle, token_attention
 
 from .net import DAT
 from .net.dat_arch import (
@@ -534,26 +534,6 @@ class Portable(TunableUpscaler[DAT], Runner):
 _HACC_MIN_CHANNELS = 64  # fixed: measured, narrower convolutions run slower through cudnn_hacc
 
 
-def _position_table(m: Spatial_Attention) -> torch.Tensor:
-    """The float32 `[heads, (2 hs - 1) (2 ws - 1)]` position bias by relative offset of `m`'s `[heads, N, N]` bias."""
-    hs, ws = m.H_sp, m.W_sp
-    bias = m.get_buffer("bias")
-    t = torch.arange(hs * ws, device=bias.device)
-    i, j = t // ws, t % ws
-    rel = (i[:, None] - i[None] + hs - 1) * (2 * ws - 1) + j[:, None] - j[None] + ws - 1
-    table = bias.new_zeros((bias.shape[0], (2 * hs - 1) * (2 * ws - 1)), dtype=torch.float32)
-    table[:, rel.flatten()] = bias.flatten(1).float()
-    if not torch.equal(table[:, rel], bias.float()):  # the bias depends on the offset only (upstream's index)
-        msg = "DAT position bias is not a function of the relative offset"
-        raise WeightsError(msg)
-    return table
-
-
-def _window_supported(m: Spatial_Attention) -> bool:
-    d, n = m.dim // m.num_heads, m.H_sp * m.W_sp
-    return d % 2 == 0 and 0 < d <= 32 and n % 64 == 0 and n <= 256 and m.W_sp % 8 == 0  # noqa: PLR2004 - kernel limits
-
-
 def _window(attn: Spatial_Attention, qkv: torch.Tensor, into: torch.Tensor, shift: tuple[int, int]) -> None:
     dat_interaction.window_attention(qkv, attn.get_buffer("table"), into, (attn.H_sp, attn.W_sp), shift, attn.scale)
 
@@ -590,9 +570,13 @@ class Kernels(Portable):
                 # both branches' windows in one kernel each, straight from the QKV tokens (no window, roll, padding
                 # or output copies)
                 windows = cast("Sequence[Spatial_Attention]", m.attns)
-                if all(_window_supported(a) for a in windows):
+                if all(token_attention.supported(a.dim // a.num_heads, (a.H_sp, a.W_sp)) for a in windows):
                     for a in windows:
-                        a.register_buffer("table", _position_table(a), persistent=False)
+                        a.register_buffer(
+                            "table",
+                            token_attention.position_table(a.get_buffer("bias"), (a.H_sp, a.W_sp)),
+                            persistent=False,
+                        )
                     override(m, _cuda_spatial)
                 else:
                     override(m, _cuda_spatial_unfused)

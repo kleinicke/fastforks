@@ -41,6 +41,7 @@ from fastforks.shared.swin_sr import (
     patch_embed,
     relative_bias,
     shift_mask,
+    token_attention,
     window_attention,
 )
 from fastforks.shared.swin_sr.fused_mlp import attach, attached, residual_mlp_
@@ -354,6 +355,8 @@ def _stream_whole_adjust(m: RDG, layer: int, feats: list[torch.Tensor], size: tu
 
 def _window_block(m: SwinTransformerBlock, x: torch.Tensor, xsize: tuple[int, int]) -> torch.Tensor:
     """Keep wide shifted-window temporaries bounded on large inputs."""
+    if token_attention.attached(m):
+        return _mlp_(m, token_attention.residual_attention(m, m.norm1(x), x, xsize))
     windows = shift_windows.rearrange(m.norm1(x), xsize, m.window_size, m.shift_size)
     attended = (
         _boundary_attention(m.attn, windows, xsize, m.window_size, m.shift_size) if m.shift_size else m.attn(windows)
@@ -396,6 +399,7 @@ class Kernels(Portable):
                 del m.attn_mask
                 override(m, _window_block)
                 attach(m)
+                token_attention.attach(m)  # swin1 of each group (head size 30); the wider ones' heads exceed 32
             if is_base(m, torch.nn.Conv2d):
                 override(m, cudnn_hacc.module_conv)
 

@@ -44,6 +44,7 @@ from fastforks.shared.swin_sr import (
     shift_mask,
     shifted_window_regions,
     stripe_pixelshuffle,
+    token_attention,
     window_attention,
 )
 from fastforks.shared.swin_sr.fused_mlp import attach, residual_mlp_
@@ -203,6 +204,8 @@ def _window_block(m: SwinTransformerBlock, x: torch.Tensor, x_size: tuple[int, i
             bias=bias,
             transform=partial(_transform_window, m),
         )
+    if token_attention.attached(m):
+        return residual_mlp_(m, token_attention.residual_attention(m, m.norm1(x), x, x_size))
     mask = None if not m.shift_size else m.attn_mask if m.input_resolution == x_size else m.calculate_mask(x_size)
     windows = rearrange(m.norm1(x), x_size, m.window_size, m.shift_size)
     attended = m.attn(windows, mask=mask)
@@ -227,6 +230,7 @@ class Kernels(Portable):
             if isinstance(m, SwinTransformerBlock):
                 override(m, _window_block)
                 attach(m)
+                token_attention.attach(m)
             if is_base(m, torch.nn.Conv2d):
                 override(m, cudnn_hacc.module_conv)
         if self.net.upsampler == "pixelshuffle":

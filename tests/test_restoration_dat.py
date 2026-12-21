@@ -131,8 +131,8 @@ def _window_reference(qkv: torch.Tensor, bias: torch.Tensor, window: tuple[int, 
 def test_window_attention(d: int, window: tuple[int, int], shift: tuple[int, int]) -> None:
     """The fused window kernel on strided channel slices against upstream's roll / window / mask path."""
     from fastforks.kernels.dat_interaction import window_attention  # noqa: PLC0415
-    from fastforks.restoration.models.dat.model import _position_table  # noqa: PLC0415
     from fastforks.restoration.models.dat.net.dat_arch import Spatial_Attention  # noqa: PLC0415
+    from fastforks.shared.swin_sr.token_attention import position_table  # noqa: PLC0415
 
     torch.manual_seed(0)
     heads, (hs, ws) = 3, window
@@ -145,7 +145,7 @@ def test_window_attention(d: int, window: tuple[int, int], shift: tuple[int, int
     i, j = torch.arange(n) // ws, torch.arange(n) % ws
     rel = (i[:, None] - i[None] + hs - 1) * (2 * ws - 1) + j[:, None] - j[None] + ws - 1
     attn.register_buffer("bias", torch.randn(heads, (2 * hs - 1) * (2 * ws - 1))[:, rel].half())
-    table = _position_table(attn).cuda()
+    table = position_table(attn.get_buffer("bias"), window).cuda()
     tokens = torch.randn(b, h, w, 3, 2 * c + 2, dtype=torch.float16, device="cuda")  # the other branch's channels
     qkv = tokens[..., 2 : c + 2].permute(3, 0, 1, 2, 4)  # [3, b, h, w, c] with the real call's strides
     out = torch.full((b, h, w, 2 * c), float("nan"), dtype=torch.float16, device="cuda")

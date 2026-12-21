@@ -10,7 +10,8 @@ zero-pads a block's head dimension to a multiple of 8 in its `qkv` / `proj` weig
 rows of q and k), the extra output channels meet zero columns of `proj`. `attention` is the SDPA call itself, padding
 the head size at run time where the weights are not padded (HAT, DAT) and copying strided inputs. `patch_embed` is
 `PatchEmbed.forward` with contiguous tokens. `checkpoint_upsampler` reads a checkpoint's reconstruction layers
-(`load(path)`). `roll` is `torch.roll` over two dims in one pass.
+(`load(path)`). `roll` is `torch.roll` over two dims in one pass. `token_attention` runs a block's window attention on
+the raster tokens in one kernel (`fastforks.kernels.dat_interaction`; the kernels runners).
 
 The hand-written MLX ports (imported on their own, they need mlx): `mlx_net` holds the Swin layers (window attention,
 the blocks, the groups, the row-banded tails) of SwinIR, Swin2SR, HAT, DRCT and DAT, `mlx_cnn` the 3 x 3 convolution

@@ -240,7 +240,7 @@ Commercial use: yes.
 - Weights licence: MIT
 - Licence evidence: https://github.com/ming053l/DRCT/blob/c0a8b51e69241cf7f8ae598053235ff498517935/LICENSE ; https://github.com/ming053l/DRCT/blob/c0a8b51e69241cf7f8ae598053235ff498517935/README.md (model zoo: https://drive.google.com/drive/folders/1QJHdSfo-0eFNb96i8qzMJAPw31u9qZ7U)
 - Training data: ImageNet-1k (ILSVRC 2012 classification), DIV2K (NTIRE 2017 super-resolution, 1000 2K images), Flickr2K (2650 2K Flickr images, EDSR) (Paper / options/train/train_DRCT_SRx4_finetune_from_ImageNet_pretrain.yml: pretrained on ImageNet, fine-tuned on DF2K (DIV2K + Flickr2K), bicubic-downsampled. The README does not say which training option produced the released files.)
-- Kernel libraries: `cudnn_hacc`, `sr_norm`, `shift_windows`, `swin_mlp`
+- Kernel libraries: `cudnn_hacc`, `sr_norm`, `shift_windows`, `swin_mlp`, `dat_interaction`
 - Variants: `drct-x4`, `drct-l-x4`
 - Outputs: image
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -272,8 +272,8 @@ CPU, float32: max |diff| <= 2e-06 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `drct-x4` | 0.00044 / 0.00159 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@3049893632b0:sm_120`, `swin_mlp@c2e2c51e29bc:sm_120` |
-| `drct-l-x4` | 0.00047 / 0.00175 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@3049893632b0:sm_120`, `swin_mlp@c2e2c51e29bc:sm_120` |
+| `drct-x4` | 0.00044 / 0.00158 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dat_interaction@d1579fe912bc:sm_120`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@3049893632b0:sm_120`, `swin_mlp@c2e2c51e29bc:sm_120` |
+| `drct-l-x4` | 0.00047 / 0.00174 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dat_interaction@d1579fe912bc:sm_120`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@3049893632b0:sm_120`, `swin_mlp@c2e2c51e29bc:sm_120` |
 
 </details>
 
@@ -357,7 +357,7 @@ Commercial use: yes.
 - Training data: ImageNet-1k (ILSVRC 2012 classification), DIV2K (NTIRE 2017 super-resolution, 1000 2K images), Flickr2K (2650 2K Flickr images, EDSR) (options/train/train_HAT_SRx4_ImageNet_from_scratch.yml then train_HAT_SRx4_finetune_from_ImageNet_pretrain.yml: pretrained on ImageNet, fine-tuned on DF2K (DIV2K + Flickr2K), bicubic-downsampled.)
   - `hat-s-x4`: DIV2K (NTIRE 2017 super-resolution, 1000 2K images), Flickr2K (2650 2K Flickr images, EDSR) (options/train/train_HAT-S_SRx4_finetune_from_SRx2.yml: DF2K (DIV2K + Flickr2K), bicubic-downsampled, fine-tuned from the x2 model.)
   - `real-hat-gan-x4`: DIV2K (NTIRE 2017 super-resolution, 1000 2K images), Flickr2K (2650 2K Flickr images, EDSR), OutdoorSceneTraining (OST, SFTGAN) (options/train/train_Real_HAT_SRx4_mse_model.yml then train_Real_HAT_GAN_SRx4_finetune_from_mse_model.yml: DF2K + OST with Real-ESRGAN degradations (README: the released model without USM-sharpened ground truth).)
-- Kernel libraries: `cudnn_hacc`, `sr_norm`, `shift_windows`, `swin_mlp`
+- Kernel libraries: `cudnn_hacc`, `sr_norm`, `shift_windows`, `swin_mlp`, `dat_interaction`
 - Variants: `hat-x4`, `hat-s-x4`, `real-hat-gan-x4`
 - Outputs: image
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -397,9 +397,9 @@ CPU, float32: max |diff| <= 3e-06 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `hat-x4` | 0.00055 / 0.00205 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@3049893632b0:sm_120`, `swin_mlp@c2e2c51e29bc:sm_120` |
-| `hat-s-x4` | 0.0005 / 0.00184 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@3049893632b0:sm_120`, `swin_mlp@c2e2c51e29bc:sm_120` |
-| `real-hat-gan-x4` | 0.00044 / 0.00158 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@3049893632b0:sm_120`, `swin_mlp@c2e2c51e29bc:sm_120` |
+| `hat-x4` | 0.00054 / 0.00203 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dat_interaction@d1579fe912bc:sm_120`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@3049893632b0:sm_120`, `swin_mlp@c2e2c51e29bc:sm_120` |
+| `hat-s-x4` | 0.00049 / 0.0018 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dat_interaction@d1579fe912bc:sm_120`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@3049893632b0:sm_120`, `swin_mlp@c2e2c51e29bc:sm_120` |
+| `real-hat-gan-x4` | 0.00044 / 0.00155 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dat_interaction@d1579fe912bc:sm_120`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@3049893632b0:sm_120`, `swin_mlp@c2e2c51e29bc:sm_120` |
 
 </details>
 
@@ -916,7 +916,7 @@ Commercial use: yes.
 - Training data: DIV2K (NTIRE 2017 super-resolution, 1000 2K images), Flickr2K (2650 2K Flickr images, EDSR) (README, Training and testing: classical SR on DF2K (DIV2K + Flickr2K) HR images, bicubic-downsampled.)
   - `swinir-m-x4-real`: DIV2K (NTIRE 2017 super-resolution, 1000 2K images), Flickr2K (2650 2K Flickr images, EDSR), OutdoorSceneTraining (OST, SFTGAN) (README, Training and testing: real-world SR, SwinIR-M on DIV2K + Flickr2K + OST HR images with BSRGAN degradations.)
   - `swinir-l-x4-real`: DIV2K (NTIRE 2017 super-resolution, 1000 2K images), Flickr2K (2650 2K Flickr images, EDSR), OutdoorSceneTraining (OST, SFTGAN), Waterloo Exploration Database (4744 natural images), Flickr-Faces-HQ (FFHQ, 70k face images), Manga109 (109 Japanese manga volumes), SCUT-CTW1500 (curved scene text) (README, Training and testing: real-world SR, SwinIR-L on DIV2K + Flickr2K + OST + WED + FFHQ (first 2000) + Manga109 + SCUT-CTW1500 (first 100) with BSRGAN degradations.)
-- Kernel libraries: `cudnn_hacc`, `sr_norm`, `shift_windows`, `swin_mlp`
+- Kernel libraries: `cudnn_hacc`, `sr_norm`, `shift_windows`, `swin_mlp`, `dat_interaction`
 - Variants: `swinir-m-x4`, `swinir-m-x2`, `swinir-m-x4-real`, `swinir-l-x4-real`
 - Outputs: image
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -955,10 +955,10 @@ CPU, float32: max |diff| <= 1.4e-05 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `swinir-m-x4` | 0.00052 / 0.00191 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@3049893632b0:sm_120`, `swin_mlp@c2e2c51e29bc:sm_120` |
-| `swinir-m-x2` | 0.00038 / 0.00137 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@3049893632b0:sm_120`, `swin_mlp@c2e2c51e29bc:sm_120` |
-| `swinir-m-x4-real` | 0.00127 / 0.00501 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@3049893632b0:sm_120`, `swin_mlp@c2e2c51e29bc:sm_120` |
-| `swinir-l-x4-real` | 0.00082 / 0.00403 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@3049893632b0:sm_120`, `swin_mlp@c2e2c51e29bc:sm_120` |
+| `swinir-m-x4` | 0.00052 / 0.00189 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dat_interaction@d1579fe912bc:sm_120`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@3049893632b0:sm_120`, `swin_mlp@c2e2c51e29bc:sm_120` |
+| `swinir-m-x2` | 0.00038 / 0.00138 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dat_interaction@d1579fe912bc:sm_120`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@3049893632b0:sm_120`, `swin_mlp@c2e2c51e29bc:sm_120` |
+| `swinir-m-x4-real` | 0.00126 / 0.00493 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dat_interaction@d1579fe912bc:sm_120`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@3049893632b0:sm_120`, `swin_mlp@c2e2c51e29bc:sm_120` |
+| `swinir-l-x4-real` | 0.00081 / 0.00388 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dat_interaction@d1579fe912bc:sm_120`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@3049893632b0:sm_120`, `swin_mlp@c2e2c51e29bc:sm_120` |
 
 </details>
 
