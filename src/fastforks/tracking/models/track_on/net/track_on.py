@@ -466,8 +466,8 @@ class TrackOn2(nn.Module):
         """Per-frame features of `[B, 3, H, W]` in `[0, 1]` (resized to the network size, bilinear)."""
         return list(self.iter_features(video))
 
-    def iter_features(self, video: torch.Tensor) -> Iterator[Frame]:
-        """Yield each frame's decoder inputs after one batched backbone pass."""
+    def iter_features(self, video: torch.Tensor, value_dtype: torch.dtype | None = None) -> Iterator[Frame]:
+        """Yield each frame's decoder inputs after one batched backbone pass (`value` cast to `value_dtype`)."""
         if tuple(video.shape[-2:]) != self.size:
             video = F.interpolate(video, self.size, mode="bilinear", align_corners=False)
         maps = self.backbone(video)
@@ -477,7 +477,11 @@ class TrackOn2(nn.Module):
         for b in range(video.shape[0]):
             lv = [lvl[b : b + 1] for lvl in levels]
             unit = [F.normalize(lvl[0].float(), dim=-1) for lvl in lv]
-            value = torch.cat(lv, 1)
+            if value_dtype is None:
+                value = torch.cat(lv, 1)
+            else:  # fastforks: the cast each deformable block's projection made, once, in the cat
+                value = lv[0].new_empty((1, sum(level_sizes), lv[0].shape[-1]), dtype=value_dtype)
+                torch.cat(lv, 1, out=value)
             yield Frame(list(value.split(level_sizes, dim=1)), value, unit, fused[b : b + 1])
             del lv, unit, value
 

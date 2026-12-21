@@ -228,7 +228,8 @@ class Kernels(Portable):
         install_convs(self.net)
 
     def _features(self, video: torch.Tensor) -> Iterable[Frame]:
-        return self.net.iter_features(video)
+        # The deformable-attention value in fp16 once per frame: the six blocks' `value_proj` each cast it (same bits).
+        return self.net.iter_features(video, torch.float16)
 
     def _frame_step(
         self, q_init: torch.Tensor, mask: torch.Tensor, memory: torch.Tensor, frame: Frame
