@@ -13,8 +13,9 @@ image. `install(aliked)` keeps the four levels as they are and:
   and the samples' bilinear interpolation (zero padding) of those pixels as upstream's `grid_sample`.
 
 `detection_maps` returns `(*levels, score_map, nms_scores)`; `forward` reads it. `graph_maps(aliked)` replays the
-feature levels from a CUDA graph per input size. Scoring and NMS use ordinary allocator buffers. `fuse_describe(aliked)`
-reads the patches and samples in `aliked_sddh` kernels.
+feature levels from a CUDA graph per input size. Scoring and NMS use ordinary allocator buffers. `fuse_stem(aliked)`
+runs block1, its pool, the first level and the score head in `aliked_stem` kernels; `fuse_describe(aliked)` reads the
+patches and samples in `aliked_sddh` kernels.
 """
 
 from __future__ import annotations
@@ -53,14 +54,15 @@ def install(aliked: ALIKED) -> None:
 
 
 def fuse_stem(aliked: ALIKED) -> None:
-    """Run the float32, keypoint-only ALIKED's full-resolution stem and score head as `aliked_stem` kernels (FlexGlue).
+    """Run ALIKED's full-resolution stem and score head as `aliked_stem` kernels.
 
-    After `install`. block1, its pool, the first level and the score head run as two float32 FMA kernels instead of
-    TF32 cuDNN convolutions, BatchNorm, SELU and upsampled sums: the score map up to rounding. `detection_maps` then
-    returns the three coarse levels only (no descriptors read the first).
+    After `install`, before `graph_maps`. block1, its pool, the first level and the score head run as two float32 FMA
+    kernels instead of cuDNN convolutions, BatchNorm, SELU and upsampled sums: the score map up to rounding. Covers
+    the float32 ALIKED without descriptors (FlexGlue: `detection_maps` returns the three coarse levels only) and the
+    float16 one with descriptors (LightGlue: the first level and the pool in float16 channels last, as autocast's).
     """
-    if aliked.fp16 or aliked.describe:
-        msg = "aliked_stem covers the float32 ALIKED without descriptors"
+    if aliked.fp16 != aliked.describe:
+        msg = "aliked_stem covers the float32 ALIKED without descriptors and the float16 one with them"
         raise NotImplementedError(msg)
     vars(aliked)["stem_params"] = aliked_stem.pack(aliked)
     override(aliked, _fused_detection_maps, "detection_maps")
@@ -79,18 +81,31 @@ def fuse_describe(aliked: ALIKED) -> None:
 
 
 def _fused_detection_maps(self: ALIKED, image: torch.Tensor) -> tuple[torch.Tensor, ...]:
-    """`detection_maps` with block1, the first level and the score head in `aliked_stem` (`fuse_stem`)."""
+    """`detection_maps` with block1, the first level and the score head in `aliked_stem` (`fuse_stem`).
+
+    The coarse levels replay from `graph_maps`'s graph of the pool when there is one.
+    """
     stem, head = vars(self)["stem_params"]
     h, w = image.shape[-2:]
     left, right, top, bottom = InputPadder(h, w, _DIV_BY)._pad  # noqa: SLF001
+    offset, size = (top, left), (h + top + bottom, w + left + right)
     with torch.autocast(image.device.type, enabled=False):
-        pooled, first = aliked_stem.stem(image, stem, (top, left), (h + top + bottom, w + left + right))
-        levels = _coarse_projections(self, _coarse_blocks(self, pooled))
-        del pooled
+        if self.describe:
+            pooled, first, fine = aliked_stem.stem_fine(image, stem, offset, size)
+            out: tuple[torch.Tensor, ...] = (fine,)
+        else:
+            pooled, first = aliked_stem.stem(image, stem, offset, size)
+            out = ()
+    cache: GraphCache | None = vars(self).get("maps_graphs")
+    levels = None if cache is None else cache.run((image.device, image.dtype, tuple(image.shape)), pooled, post=_static)
+    if levels is None:
+        levels = _coarse_levels(self, pooled)
+    del pooled
+    with torch.autocast(image.device.type, enabled=False):
         weights = cast("torch.nn.Conv2d", self.score_head[0]).weight.split([32, *(x.shape[1] for x in levels)], dim=1)
-        terms = tuple(F.conv2d(x, weight) for x, weight in zip(levels, weights[1:], strict=True))
-        score_map = aliked_stem.score(first, terms, head, (top, left), (h, w))
-    return *levels, score_map, simple_nms(score_map, self.dkd.radius)
+        terms = tuple(F.conv2d(x.float(), weight) for x, weight in zip(levels, weights[1:], strict=True))
+        score_map = aliked_stem.score(first, terms, head, offset, (h, w))
+    return *out, *levels, score_map, simple_nms(score_map, self.dkd.radius)
 
 
 def graph_maps(aliked: ALIKED, graphs: int = 2) -> GraphCache:
@@ -100,8 +115,11 @@ def graph_maps(aliked: ALIKED, graphs: int = 2) -> GraphCache:
     extraction at a time, and none of the extraction's outputs is a view of them.
     """
     # The cache holds the bound method weakly, so it releases the pool when the model goes away.
-    # Keep the full-resolution stem and projection out of the Linux native graph's private pool.
-    coarse = sys.platform == "linux" and torch.cuda.get_allocator_backend() == "native"
+    # Keep the full-resolution stem and projection out of the Linux native graph's private pool; `fuse_stem`'s
+    # kernels compute them outside any graph.
+    coarse = "stem_params" in vars(aliked) or (
+        sys.platform == "linux" and torch.cuda.get_allocator_backend() == "native"
+    )
     override(aliked, _coarse_levels if coarse else _feature_levels, "feature_levels")
     forward = cast("Callable[[torch.Tensor], tuple[torch.Tensor, ...]]", aliked.feature_levels)
     cache = GraphCache(forward, graphs=graphs)

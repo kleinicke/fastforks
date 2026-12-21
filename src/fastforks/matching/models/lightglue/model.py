@@ -181,7 +181,8 @@ class Kernels(Portable):
     ALIKED's feature extractor replays from a CUDA graph per input size (`cuda_graphs`). Scoring and NMS run
     outside the graph to reduce the memory its pool retains. The full-size descriptor map is not formed
     (`fastforks.shared.aliked.lazy`: the score head per feature level, the descriptors from the pixels SDDH reads,
-    read by `aliked_sddh` kernels). The graph's static outputs are handed to the keypoint selection and descriptors
+    read by `aliked_sddh` kernels). block1, its pool, the first level and the score head run in `aliked_stem`
+    kernels outside the graph. The graph's static outputs are handed to the keypoint selection and descriptors
     without a copy, so one extraction runs at a time (`_extract_lock`) and none of its outputs is a view of them.
     """
 
@@ -200,7 +201,10 @@ class Kernels(Portable):
             aliked = self.net.extractor
             assert isinstance(aliked, ALIKED)  # noqa: S101 - narrows the union for the type checker
             lazy.install(aliked)
-            if "aliked_sddh" in ctx.card.kernel_libs_on(ctx.device):
+            libs = ctx.card.kernel_libs_on(ctx.device)
+            if "aliked_stem" in libs:
+                lazy.fuse_stem(aliked)
+            if "aliked_sddh" in libs:
                 lazy.fuse_describe(aliked)
             if ctx.params.cuda_graphs:
                 self.graphs = lazy.graph_maps(aliked)
