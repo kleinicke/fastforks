@@ -8405,29 +8405,29 @@ _SCREEN_2026_12_20: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         ),
         "0741dd6f622bf772045de87be5922f026d7702f4d39d15ada6aba5173161dd65",
     ),
-    # deform_conv 6075cc862ff6 (small tiles), `_graph_tuning.tune` 2026-12-21: 19.89 -> 10.37 ms (1.92x), 244 MiB,
-    # receipt 25d1ead6e6b2f565
+    # deform_conv bed8be26c52e (pipelined small tiles), `_graph_tuning.tune` 2026-12-21: 19.32 -> 9.55 ms (2.02x),
+    # 244 MiB, receipt f12b9cd86f8faf63
     (
         "aanet-plus-sceneflow@1",
         "stereo-pair",
         (
             "cudnn_hacc@cudnn92400",
             "cutlass_conv@988138e042cb:sm_120",
-            "deform_conv@6075cc862ff6:sm_120",
+            "deform_conv@bed8be26c52e:sm_120",
             "hitnet_conv@2f47e916a370:sm_120",
             "igev@9e0975f1e04d:sm_120",
         ),
         "d3e13ef00d3d5384dd0e3db3851398ab66846d3e5f17344fd72b12896863b7bd",
     ),
-    # deform_conv 6075cc862ff6 (small tiles), `_graph_tuning.tune` 2026-12-21: 16.46 -> 8.31 ms (1.98x), 222 MiB,
-    # receipt 1bd87a10c77ba93e
+    # deform_conv bed8be26c52e (pipelined small tiles), `_graph_tuning.tune` 2026-12-21: 16.27 -> 7.97 ms (2.04x),
+    # 222 MiB, receipt 2f908257b0e777f9
     (
         "aanet-sceneflow@1",
         "stereo-pair",
         (
             "cudnn_hacc@cudnn92400",
             "cutlass_conv@988138e042cb:sm_120",
-            "deform_conv@6075cc862ff6:sm_120",
+            "deform_conv@bed8be26c52e:sm_120",
             "hitnet_conv@2f47e916a370:sm_120",
             "igev@9e0975f1e04d:sm_120",
         ),

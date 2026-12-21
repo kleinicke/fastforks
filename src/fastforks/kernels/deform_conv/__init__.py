@@ -22,16 +22,17 @@ _ARGS = "pppppp" + "i" * 21 + "fi"
 SIGNATURES = {
     "deform_conv_fwd": _ARGS,
     "deform_conv_fwd_n256": _ARGS,
-    **{f"deform_conv_fwd_{v}": _ARGS for v in ("n32ft", "n64", "m64n64", "m32")},
+    **{f"deform_conv_fwd_{v}": _ARGS for v in ("n32ft", "n64", "m64n64", "m32", "n256p")},
     "upsum_act": "ppppp" + "i" * 11 + "f",
 }
 TM, TN = 128, 128  # output pixels / channels per block (`_n256`, O > 128: 64 x 256, each pixel sampled once)
 # Discrete GPUs, O <= 128: (kernel, pixels, channels per block, blocks resident per SM, time of one full wave of blocks
-# relative to the 128 x 128 kernel's). Occupancy of the sm_120 build; wave times measured on an RTX 5060 Ti.
+# relative to the 128 x 128 kernel's). Occupancy of the sm_120 build; wave times fitted on an RTX 5060 Ti sweep (the
+# pipelined small tiles: within 1.2 % of the best tile per case).
 _TILES = (
     ("deform_conv_fwd", TM, TN, 2, 1.0),
-    ("deform_conv_fwd_m64n64", 64, 64, 3, 0.7),
-    ("deform_conv_fwd_m32", 32, TN, 4, 0.65),
+    ("deform_conv_fwd_m64n64", 64, 64, 4, 0.4),
+    ("deform_conv_fwd_m32", 32, TN, 4, 0.53),
 )
 DG_MAX = 4
 ACT_NONE, ACT_RELU = 0, 1
@@ -55,7 +56,8 @@ def _variant(lib: CubinModule, device: torch.device, op: int, c: int, pixels: in
     All variants give the same bits; the choice is speed only.
     """
     if op > TN and "deform_conv_fwd_n256" in lib.symbols:  # builds before it: the 128 x 128 kernel
-        return "deform_conv_fwd_n256", TM // 2, 2 * TN
+        piped = "deform_conv_fwd_n256p" in lib.symbols and not _integrated(device)  # measured on discrete GPUs only
+        return "deform_conv_fwd_n256p" if piped else "deform_conv_fwd_n256", TM // 2, 2 * TN
     if _integrated(device):
         if "deform_conv_fwd_n64" in lib.symbols:  # narrow tiles, measured on the Orin only
             if op <= 32 and c <= 32:  # noqa: PLR2004 - the n32ft tile; FT pays off at a few vectors per pixel

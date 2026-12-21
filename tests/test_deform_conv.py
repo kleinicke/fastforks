@@ -136,11 +136,11 @@ def test_matches_reference(b, c, o, h, w, stride, dil, dg, modulated):  # noqa: 
     ("op", "pixels", "kernel"),
     [
         (64, 96 * 128, "deform_conv_fwd_m64n64"),  # ALIKED block3 at 768x1024: 2 waves of 128 x 128, 2 of 64 x 64
-        (64, 72 * 128, "deform_conv_fwd"),  # ... at 1080x1920: one wave of 128 x 128
+        (64, 72 * 128, "deform_conv_fwd_m64n64"),  # ... at 1080x1920: one wave of either, the 64 x 64 one shorter
         (128, 24 * 32, "deform_conv_fwd_m32"),  # ALIKED block4 at 768x1024: 6 blocks of 128 x 128 on 36 SMs
-        (128, 144 * 128, "deform_conv_fwd"),
+        (128, 144 * 128, "deform_conv_fwd"),  # 2 waves of 128 x 128, 4 of 32 x 128
         (16, 30 * 128, "deform_conv_fwd"),
-        (256, 24 * 32, "deform_conv_fwd_n256"),
+        (256, 24 * 32, "deform_conv_fwd_n256p"),
     ],
 )
 def test_variant_counts_waves(monkeypatch, op, pixels, kernel):
@@ -149,6 +149,12 @@ def test_variant_counts_waves(monkeypatch, op, pixels, kernel):
     monkeypatch.setattr(dk, "_sms", lambda _device: 36)
     lib = SimpleNamespace(symbols=set(dk.SIGNATURES))
     assert dk._variant(lib, torch.device("cpu"), op, op, pixels)[0] == kernel
+
+
+def test_integrated_gpus_keep_the_unpipelined_n256(monkeypatch):
+    monkeypatch.setattr(dk, "_integrated", lambda _device: True)
+    lib = SimpleNamespace(symbols=set(dk.SIGNATURES))
+    assert dk._variant(lib, torch.device("cpu"), 256, 64, 24 * 32)[0] == "deform_conv_fwd_n256"
 
 
 @pytest.mark.gpu
@@ -162,10 +168,12 @@ def test_variant_counts_waves(monkeypatch, op, pixels, kernel):
         (48, 40, 17, 23, 1),
         (128, 128, 13, 19, 1),
         (96, 96, 12, 20, 2),
+        (64, 256, 19, 27, 1),
     ],
 )
 def test_narrow_tiles_match_the_base_kernel(c, o, h, w, dg):
-    """`_n32ft` / `_n64` / `_m64n64` / `_m32` (the narrow and small tiles) equal the 128 x 128 kernel bit for bit."""
+    """The narrow, small and pipelined tiles (`_n32ft` / `_n64` / `_m64n64` / `_m32` / `_n256` / `_n256p`) equal the
+    128 x 128 kernel bit for bit."""
     if not torch.cuda.is_available():
         pytest.skip("needs CUDA")
     dev = torch.device("cuda")
@@ -181,8 +189,9 @@ def test_narrow_tiles_match_the_base_kernel(c, o, h, w, dg):
     tiles = [("deform_conv_fwd", 128, 128), ("deform_conv_fwd_n64", 128, 64), ("deform_conv_fwd_n32ft", 128, 32)]
     if "deform_conv_fwd_m32" in lib.symbols:
         tiles += [("deform_conv_fwd_m64n64", 64, 64), ("deform_conv_fwd_m32", 32, 128)]
+    tiles += [(n, 64, 256) for n in ("deform_conv_fwd_n256", "deform_conv_fwd_n256p") if n in lib.symbols]
     for name, tm, tn in tiles:
-        if op > tn:
+        if op > tn and name != "deform_conv_fwd":  # the base kernel takes any width in blocks of 128 channels
             continue
         y = torch.zeros((1, o, h, w), device=dev, dtype=torch.float16).contiguous(memory_format=CL)
         grid = (-(-h * w // tm), -(-op // tn), 1)

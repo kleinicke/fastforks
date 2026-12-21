@@ -136,9 +136,9 @@ CPU, float32: max |diff| <= 7.8e-05 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `birefnet` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `bilinear_cl@3306a46992a1:sm_120`, `deform_conv@6075cc862ff6:sm_120`, `swin_attn@b555019b2ea8:sm_120`, `vit_gemm@1ace44bff523:sm_120`, `window_norm@acfae19bd347:sm_120` |
-| `birefnet-lite` | 0.0 / 2e-05 | RTX 5060 Ti, torch 2.14.1+cu130 | `bilinear_cl@3306a46992a1:sm_120`, `deform_conv@6075cc862ff6:sm_120`, `swin_attn@b555019b2ea8:sm_120`, `vit_gemm@1ace44bff523:sm_120`, `window_norm@acfae19bd347:sm_120` |
-| `rmbg-2.0` | 8e-05 / 0.00036 | RTX 5060 Ti, torch 2.14.1+cu130 | `bilinear_cl@3306a46992a1:sm_120`, `deform_conv@6075cc862ff6:sm_120`, `swin_attn@b555019b2ea8:sm_120`, `vit_gemm@1ace44bff523:sm_120`, `window_norm@acfae19bd347:sm_120` |
+| `birefnet` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `bilinear_cl@3306a46992a1:sm_120`, `deform_conv@bed8be26c52e:sm_120`, `swin_attn@b555019b2ea8:sm_120`, `vit_gemm@1ace44bff523:sm_120`, `window_norm@acfae19bd347:sm_120` |
+| `birefnet-lite` | 0.0 / 2e-05 | RTX 5060 Ti, torch 2.14.1+cu130 | `bilinear_cl@3306a46992a1:sm_120`, `deform_conv@bed8be26c52e:sm_120`, `swin_attn@b555019b2ea8:sm_120`, `vit_gemm@1ace44bff523:sm_120`, `window_norm@acfae19bd347:sm_120` |
+| `rmbg-2.0` | 8e-05 / 0.00036 | RTX 5060 Ti, torch 2.14.1+cu130 | `bilinear_cl@3306a46992a1:sm_120`, `deform_conv@bed8be26c52e:sm_120`, `swin_attn@b555019b2ea8:sm_120`, `vit_gemm@1ace44bff523:sm_120`, `window_norm@acfae19bd347:sm_120` |
 
 </details>
 

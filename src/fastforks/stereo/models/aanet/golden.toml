@@ -20,8 +20,8 @@ upstream = "https://github.com/haofeixu/aanet@8d0d747e69bbdba43e2578b60ad7df63ba
 settings = "CPU float32, deformable conv via torchvision.ops.deform_conv2d shim, torch 2.14.1+cu130"
 
 [validated."aanet-plus-sceneflow@1"]
-kernels = ["cudnn_hacc@cudnn92400", "cutlass_conv@988138e042cb:sm_120", "deform_conv@6075cc862ff6:sm_120", "hitnet_conv@2f47e916a370:sm_120", "igev@9e0975f1e04d:sm_120"]
-symbols = {"cutlass_conv" = {"fused_conv_rs" = "d627bca7d222a0d6"}, "deform_conv" = {"deform_conv_fwd" = "cede0a36f368760b", "deform_conv_fwd_m32" = "f6b48f11cafce85e", "deform_conv_fwd_m64n64" = "d5820cc538814822", "deform_conv_fwd_n256" = "d1afbb0978d10dd0", "deform_conv_fwd_n32ft" = "d2d67ab60f6e4f6c", "deform_conv_fwd_n64" = "a996411bf2c26cc9", "upsum_act" = "be03316c80f71e25"}, "hitnet_conv" = {"hitnet_conv" = "a06d2b772bf2c022"}, "igev" = {"affine_act" = "add1086a04da85fb", "affine_act8" = "7bf50acc36dfcf73", "geo_lookup" = "a45447e9edb3f4a9", "gru_update" = "d1b5d534d87e9caf", "gru_zr" = "d28c9176a6b7ece1", "in_finish" = "0ca080f5736686b3", "in_stats8" = "1d30bf6d243cfb74"}}
+kernels = ["cudnn_hacc@cudnn92400", "cutlass_conv@988138e042cb:sm_120", "deform_conv@bed8be26c52e:sm_120", "hitnet_conv@2f47e916a370:sm_120", "igev@9e0975f1e04d:sm_120"]
+symbols = {"cutlass_conv" = {"fused_conv_rs" = "d627bca7d222a0d6"}, "deform_conv" = {"deform_conv_fwd" = "cede0a36f368760b", "deform_conv_fwd_m32" = "d901de95dfe7a92a", "deform_conv_fwd_m64n64" = "b173634abc4afb44", "deform_conv_fwd_n256" = "d1afbb0978d10dd0", "deform_conv_fwd_n256p" = "458e65f747da00d8", "deform_conv_fwd_n32ft" = "d2d67ab60f6e4f6c", "deform_conv_fwd_n64" = "a996411bf2c26cc9", "upsum_act" = "be03316c80f71e25"}, "hitnet_conv" = {"hitnet_conv" = "a06d2b772bf2c022"}, "igev" = {"affine_act" = "add1086a04da85fb", "affine_act8" = "7bf50acc36dfcf73", "geo_lookup" = "a45447e9edb3f4a9", "gru_update" = "d1b5d534d87e9caf", "gru_zr" = "d28c9176a6b7ece1", "in_finish" = "0ca080f5736686b3", "in_stats8" = "1d30bf6d243cfb74"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
 date = "2026-12-21"
@@ -38,8 +38,8 @@ mean_px = 0.00313
 p99_px = 0.0242
 
 [validated."aanet-sceneflow@1"]
-kernels = ["cudnn_hacc@cudnn92400", "cutlass_conv@988138e042cb:sm_120", "deform_conv@6075cc862ff6:sm_120", "hitnet_conv@2f47e916a370:sm_120", "igev@9e0975f1e04d:sm_120"]
-symbols = {"cutlass_conv" = {"fused_conv_rs" = "d627bca7d222a0d6"}, "deform_conv" = {"deform_conv_fwd" = "cede0a36f368760b", "deform_conv_fwd_m32" = "f6b48f11cafce85e", "deform_conv_fwd_m64n64" = "d5820cc538814822", "deform_conv_fwd_n256" = "d1afbb0978d10dd0", "deform_conv_fwd_n32ft" = "d2d67ab60f6e4f6c", "deform_conv_fwd_n64" = "a996411bf2c26cc9", "upsum_act" = "be03316c80f71e25"}, "hitnet_conv" = {"hitnet_conv" = "a06d2b772bf2c022"}, "igev" = {"affine_act" = "add1086a04da85fb", "affine_act8" = "7bf50acc36dfcf73", "geo_lookup" = "a45447e9edb3f4a9", "gru_update" = "d1b5d534d87e9caf", "gru_zr" = "d28c9176a6b7ece1", "in_finish" = "0ca080f5736686b3", "in_stats8" = "1d30bf6d243cfb74"}}
+kernels = ["cudnn_hacc@cudnn92400", "cutlass_conv@988138e042cb:sm_120", "deform_conv@bed8be26c52e:sm_120", "hitnet_conv@2f47e916a370:sm_120", "igev@9e0975f1e04d:sm_120"]
+symbols = {"cutlass_conv" = {"fused_conv_rs" = "d627bca7d222a0d6"}, "deform_conv" = {"deform_conv_fwd" = "cede0a36f368760b", "deform_conv_fwd_m32" = "d901de95dfe7a92a", "deform_conv_fwd_m64n64" = "b173634abc4afb44", "deform_conv_fwd_n256" = "d1afbb0978d10dd0", "deform_conv_fwd_n256p" = "458e65f747da00d8", "deform_conv_fwd_n32ft" = "d2d67ab60f6e4f6c", "deform_conv_fwd_n64" = "a996411bf2c26cc9", "upsum_act" = "be03316c80f71e25"}, "hitnet_conv" = {"hitnet_conv" = "a06d2b772bf2c022"}, "igev" = {"affine_act" = "add1086a04da85fb", "affine_act8" = "7bf50acc36dfcf73", "geo_lookup" = "a45447e9edb3f4a9", "gru_update" = "d1b5d534d87e9caf", "gru_zr" = "d28c9176a6b7ece1", "in_finish" = "0ca080f5736686b3", "in_stats8" = "1d30bf6d243cfb74"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
 date = "2026-12-21"

@@ -30,10 +30,12 @@ using namespace nvcuda;
 // channels use 43 KB of shared memory for a quarter / half of the MMAs; 32 x 32 at 1056 x 1536 74 -> 43 ms). FT
 // ("fused taps"): each sampling thread derives its pixel's corners itself instead of a shared tap table and its
 // barrier (faster at C <= 32, where a pixel's channels are a few vectors; bit-identical either way).
-// deform_conv_fwd_m64n64 / _m32: 64 x 64 (4 x 2 warps of 16 x 32) / 32 x 128 (2 x 4 warps of 16 x 32) for discrete
-// GPUs: 64-channel layers (64 x 64 blocks waste no MMAs and fill the SMs at 2x the blocks) and outputs too small to
-// fill the SMs with 128-pixel blocks (RTX 5060 Ti, ALIKED block4 at 768x1024 117 -> 60 us, AANet+'s 12 x 20
-// 128-channel layer 163 -> 84 us). All variants accumulate every output in the same order: bit-identical.
+// Discrete GPUs (deform_conv_body_pipe: the next step's corners and weight rows load while the tensor cores work):
+// deform_conv_fwd_m64n64 / _m32: 64 x 64 (4 x 2 warps of 16 x 32) / 32 x 128 (2 x 4 warps of 16 x 32), 4 blocks per
+// SM: 64-channel layers (64 x 64 blocks waste no MMAs and fill the SMs at 2x the blocks) and outputs too small to fill
+// the SMs with 128-pixel blocks; deform_conv_fwd_n256p: the n256 tile (RTX 5060 Ti: BiRefNet's 7 x 7 64 -> 256 layer
+// at 256 x 256 4.39 -> 3.82 ms; a 3 x 3 64 -> 64 layer at 36 k pixels on m64n64 232 -> 174 us).
+// All variants accumulate every output in the same order: bit-identical.
 #define KC 32
 #define NT 256
 #define DGMAX 4
@@ -86,6 +88,40 @@ __device__ __forceinline__ Tap make_tap(const __half* __restrict__ om, long long
       const int yy = y0 + (q >> 1), xx = x0 + (q & 1);
       if (yy >= 0 && yy < H && xx >= 0 && xx < W) {
         tp.i[q] = (b * H + yy) * W + xx;
+        tp.w[q] = wy[q >> 1] * wx[q & 1] * m;
+      }
+    }
+  }
+  return tp;
+}
+
+// make_tap's arithmetic from the pixel's precomputed terms: o = its offset row (null: no pixel), bh = b * H,
+// yb = ho * sh - ph, xb = wo * sw - pw (the same integers and floats as make_tap: bit-identical)
+__device__ __forceinline__ Tap tap_at(const __half* o, int bh, int yb, int xb, int g, int tap, int K, int H, int W,
+                                      int dh, int dw, int kw, int dg, int modulated, float mscale) {
+  const int ki = tap / kw, kj = tap - ki * kw;
+  Tap tp;
+#pragma unroll
+  for (int q = 0; q < 4; ++q) {
+    tp.i[q] = 0;
+    tp.w[q] = 0.f;
+  }
+  if (o) {
+    const float dy = __half2float(o[(g * K + tap) * 2]);
+    const float dx = __half2float(o[(g * K + tap) * 2 + 1]);
+    float m = 1.f;
+    if (modulated) m = mscale / (1.f + __expf(-__half2float(o[dg * 2 * K + g * K + tap])));
+    const float py = fminf(fmaxf((float)(yb + ki * dh) + dy, -2.f), (float)H + 1.f);
+    const float px = fminf(fmaxf((float)(xb + kj * dw) + dx, -2.f), (float)W + 1.f);
+    const float fy = floorf(py), fx = floorf(px);
+    const int y0 = (int)fy, x0 = (int)fx;
+    const float ly = py - fy, lx = px - fx;
+    const float wy[2] = {1.f - ly, ly}, wx[2] = {1.f - lx, lx};
+#pragma unroll
+    for (int q = 0; q < 4; ++q) {
+      const int yy = y0 + (q >> 1), xx = x0 + (q & 1);
+      if (yy >= 0 && yy < H && xx >= 0 && xx < W) {
+        tp.i[q] = (bh + yy) * W + xx;
         tp.w[q] = wy[q >> 1] * wx[q & 1] * m;
       }
     }
@@ -217,6 +253,168 @@ __device__ __forceinline__ void deform_conv_body(
   }
 }
 
+// Pipelined body (discrete GPUs): the next (tap, chunk) step's input corners and weight rows are loaded into registers
+// while the tensor cores work on the current step, and each sampling thread derives its pixel's taps itself (as FT,
+// from pixel terms computed once: no tap table, no barrier per tap, no 64-bit division per step). The same sums in
+// the same order as deform_conv_body: bit-identical.
+template <int WM, int FR, int FC>
+__device__ __forceinline__ void deform_conv_body_pipe(
+    const __half* __restrict__ x, const __half* __restrict__ om, const __half* __restrict__ w,
+    const float* __restrict__ s, const float* __restrict__ t, __half* __restrict__ y, int B, int H, int W, int C,
+    int xps, int Ho, int Wo, int omps, int O, int Op, int yps, int sh, int sw, int ph, int pw, int dh, int dw, int kh,
+    int kw, int dg, int modulated, float mscale, int act) {
+  constexpr int TM = 16 * FR * WM, TN = 16 * FC * (8 / WM), LDB = TN + 8;
+  constexpr int NV = KC / 8, BV = TN / 8;
+  constexpr int IPT = (TM * NV + NT - 1) / NT, BPT = (KC * BV + NT - 1) / NT;
+  __shared__ __align__(32) Tiles<TM, TN> sm;
+  __shared__ __align__(32) float stage[8][16 * 16];
+
+  const int K = kh * kw;
+  const int cg = C / dg;
+  const long long P = (long long)B * Ho * Wo;
+  const long long p0 = (long long)blockIdx.x * TM;
+  const int n0 = blockIdx.y * TN;
+  const int warp = threadIdx.x >> 5, lane = threadIdx.x & 31;
+  const int wm = warp % WM, wn = warp / WM;
+  const int nfb = min(TN, Op - n0) >> 4;
+  const int nf = max(0, min(FC, nfb - wn * FC));
+  const int nvb = nfb * 2;
+  const int nch = (C + KC - 1) / KC, steps = K * nch;
+
+  wmma::fragment<wmma::accumulator, 16, 16, 16, float> acc[FR][FC];
+#pragma unroll
+  for (int r = 0; r < FR; ++r)
+#pragma unroll
+    for (int j = 0; j < FC; ++j) wmma::fill_fragment(acc[r][j], 0.f);
+
+  uint4 cv[IPT][4];
+  float cw[IPT][4];
+  uint4 bv[BPT];
+  const __half* orow[IPT];
+  int pbh[IPT], pyb[IPT], pxb[IPT];
+#pragma unroll
+  for (int i = 0; i < IPT; ++i) {  // the item's pixel: the same for every step
+    const long long p = p0 + (threadIdx.x + i * NT) / NV;
+    orow[i] = nullptr;
+    pbh[i] = pyb[i] = pxb[i] = 0;
+    if ((threadIdx.x + i * NT) / NV < TM && p < P) {
+      const int wo = (int)(p % Wo);
+      const long long r = p / Wo;
+      const int ho = (int)(r % Ho);
+      orow[i] = om + p * omps;
+      pbh[i] = (int)(r / Ho) * H;
+      pyb[i] = ho * sh - ph;
+      pxb[i] = wo * sw - pw;
+    }
+  }
+  const uint4 zero = make_uint4(0, 0, 0, 0);
+
+  auto load = [&](int st) {
+    const int tap = st / nch, c0 = (st - tap * nch) * KC, nv = min(KC, C - c0) >> 3, kc = min(KC, C - c0);
+#pragma unroll
+    for (int i = 0; i < IPT; ++i) {
+      const int e = threadIdx.x + i * NT, pl = e / NV, v = e - pl * NV;
+#pragma unroll
+      for (int q = 0; q < 4; ++q) cw[i][q] = 0.f;
+      if (pl < TM && v < nv) {
+        const int c = c0 + v * 8;
+        const Tap tp = tap_at(orow[i], pbh[i], pyb[i], pxb[i], c / cg, tap, K, H, W, dh, dw, kw, dg, modulated, mscale);
+#pragma unroll
+        for (int q = 0; q < 4; ++q) {
+          cw[i][q] = tp.w[q];
+          cv[i][q] = tp.w[q] != 0.f ? __ldg(reinterpret_cast<const uint4*>(x + (long long)tp.i[q] * xps + c)) : zero;
+        }
+      }
+    }
+    const __half* wt = w + (long long)(tap * C + c0) * Op + n0;
+#pragma unroll
+    for (int j = 0; j < BPT; ++j) {
+      const int e = threadIdx.x + j * NT, r = e / BV, v = e - r * BV;
+      bv[j] = (r < kc && v < nvb) ? __ldg(reinterpret_cast<const uint4*>(wt + (long long)r * Op + v * 8)) : zero;
+    }
+  };
+  auto store = [&](int st) {
+    const int c0 = (st % nch) * KC, nv = min(KC, C - c0) >> 3, kc = min(KC, C - c0);
+#pragma unroll
+    for (int i = 0; i < IPT; ++i) {
+      const int e = threadIdx.x + i * NT, pl = e / NV, v = e - pl * NV;
+      if (pl < TM && v < nv) {
+        float a8[8] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
+#pragma unroll
+        for (int q = 0; q < 4; ++q)
+          if (cw[i][q] != 0.f) fma8(a8, cv[i][q], cw[i][q]);
+        uint4 pk;
+        __half2* h = reinterpret_cast<__half2*>(&pk);
+#pragma unroll
+        for (int q = 0; q < 4; ++q) h[q] = __floats2half2_rn(a8[2 * q], a8[2 * q + 1]);
+        *reinterpret_cast<uint4*>(&sm.a[pl * LDA + v * 8]) = pk;
+      }
+    }
+#pragma unroll
+    for (int j = 0; j < BPT; ++j) {
+      const int e = threadIdx.x + j * NT, r = e / BV, v = e - r * BV;
+      if (r < kc && v < nvb) *reinterpret_cast<uint4*>(&sm.b[r * LDB + v * 8]) = bv[j];
+    }
+  };
+
+  load(0);
+  for (int st = 0; st < steps; ++st) {
+    const int kc = min(KC, C - (st % nch) * KC);
+    __syncthreads();
+    store(st);
+    __syncthreads();
+    if (st + 1 < steps) load(st + 1);
+    for (int kk = 0; kk < kc; kk += 16) {
+      wmma::fragment<wmma::matrix_a, 16, 16, 16, __half, wmma::row_major> fa[FR];
+#pragma unroll
+      for (int r = 0; r < FR; ++r) wmma::load_matrix_sync(fa[r], &sm.a[(wm * FR + r) * 16 * LDA + kk], LDA);
+#pragma unroll
+      for (int j = 0; j < FC; ++j) {
+        if (j < nf) {
+          wmma::fragment<wmma::matrix_b, 16, 16, 16, __half, wmma::row_major> fb;
+          wmma::load_matrix_sync(fb, &sm.b[kk * LDB + (wn * FC + j) * 16], LDB);
+#pragma unroll
+          for (int r = 0; r < FR; ++r) wmma::mma_sync(acc[r][j], fa[r], fb, acc[r][j]);
+        }
+      }
+    }
+  }
+
+  const int row = lane >> 1, cb = (lane & 1) * 8;
+  const bool vec = (O % 8 == 0) && (yps % 8 == 0) && ((reinterpret_cast<uintptr_t>(y) & 15) == 0);
+#pragma unroll
+  for (int fj = 0; fj < FR * FC; ++fj) {
+    const int r = fj / FC, j = fj % FC;
+    if (j >= nf) continue;
+    const long long p = p0 + (wm * FR + r) * 16 + row;
+    wmma::store_matrix_sync(stage[warp], acc[r][j], 16, wmma::mem_row_major);
+    __syncwarp();
+    const int nb = n0 + (wn * FC + j) * 16 + cb;
+    if (p < P && nb < O) {
+      float f[8];
+#pragma unroll
+      for (int u = 0; u < 8; ++u) {
+        const int n = min(nb + u, O - 1);
+        float val = stage[warp][row * 16 + cb + u];
+        if (s) val *= s[n];
+        if (t) val += t[n];
+        if (act == 1) val = fmaxf(val, 0.f);
+        f[u] = val;
+      }
+      if (vec) {
+        uint4 pk;
+        __half2* h = reinterpret_cast<__half2*>(&pk);
+#pragma unroll
+        for (int q = 0; q < 4; ++q) h[q] = __floats2half2_rn(f[2 * q], f[2 * q + 1]);
+        *reinterpret_cast<uint4*>(y + p * yps + nb) = pk;
+      } else {
+        for (int u = 0; u < 8 && nb + u < O; ++u) y[p * yps + nb + u] = __float2half_rn(f[u]);
+      }
+    }
+    __syncwarp();
+  }
+}
+
 #define DEFORM_ARGS                                                                                                   \
   const __half *__restrict__ x, const __half *__restrict__ om, const __half *__restrict__ w,                          \
       const float *__restrict__ s, const float *__restrict__ t, __half *__restrict__ y, int B, int H, int W, int C,   \
@@ -229,8 +427,9 @@ extern "C" __global__ void __launch_bounds__(NT) deform_conv_fwd(DEFORM_ARGS) { 
 extern "C" __global__ void __launch_bounds__(NT) deform_conv_fwd_n256(DEFORM_ARGS) { deform_conv_body<2, 2, 4, false>(DEFORM_PASS); }
 extern "C" __global__ void __launch_bounds__(NT) deform_conv_fwd_n32ft(DEFORM_ARGS) { deform_conv_body<8, 1, 2, true>(DEFORM_PASS); }
 extern "C" __global__ void __launch_bounds__(NT) deform_conv_fwd_n64(DEFORM_ARGS) { deform_conv_body<8, 1, 4, false>(DEFORM_PASS); }
-extern "C" __global__ void __launch_bounds__(NT) deform_conv_fwd_m64n64(DEFORM_ARGS) { deform_conv_body<4, 1, 2, false>(DEFORM_PASS); }
-extern "C" __global__ void __launch_bounds__(NT) deform_conv_fwd_m32(DEFORM_ARGS) { deform_conv_body<2, 1, 2, false>(DEFORM_PASS); }
+extern "C" __global__ void __launch_bounds__(NT, 4) deform_conv_fwd_m64n64(DEFORM_ARGS) { deform_conv_body_pipe<4, 1, 2>(DEFORM_PASS); }
+extern "C" __global__ void __launch_bounds__(NT, 4) deform_conv_fwd_m32(DEFORM_ARGS) { deform_conv_body_pipe<2, 1, 2>(DEFORM_PASS); }
+extern "C" __global__ void __launch_bounds__(NT) deform_conv_fwd_n256p(DEFORM_ARGS) { deform_conv_body_pipe<2, 2, 4>(DEFORM_PASS); }
 
 // AANet's adaptive cross-scale fusion for one output scale: y = act(x + up(e1) + up(e2) + up(e3)), the terms added
 // in that order in float32 and rounded to fp16 once (upstream: an fp16 bilinear upsample, an fp16 add per term and an
