@@ -47,7 +47,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]  # hand-written MLX: the descriptor (ConvNeXt), the 9-layer transformer and the match head; ALIKED is the shared hand port; residual stream, head and the match filter float32
 
 [modes.kernels]
-kernels = ["entmax_top", "flash_hacc", "fs", "fvm_conv", "fvm_seg", "image_normalize", "ln_rope", "torch_ln", "vit_gemm"]
+kernels = ["aliked_stem", "entmax_top", "flash_hacc", "fs", "fvm_conv", "fvm_seg", "image_normalize", "ln_rope", "torch_ln", "vit_gemm"]
 
 [[papers]]
 title = "FlexGlue: Sparse-to-Dense Feature Matching and Visual Disambiguation"
