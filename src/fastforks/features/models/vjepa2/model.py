@@ -17,7 +17,6 @@ from typing import TYPE_CHECKING
 import torch
 import torch.nn.functional as F
 
-from fastforks._core.checkpoint import load_strict
 from fastforks._core.errors import BackendUnavailableError
 from fastforks.features._runner import Forward, Runner
 from fastforks.kernels import vjepa2_ops
@@ -123,8 +122,9 @@ class Portable(Runner):
         """Build the network and load the encoder weights."""
         super().__init__(ctx)
         p = ctx.params
-        net = _Encoder(p)
-        load_strict(net, _fuse(ctx.state_dict(), p.depth), f"{ctx.variant.ref} checkpoint")
+        with ctx.checkpoint_build(checked=True) as apply_state:
+            net = _Encoder(p)
+            apply_state(net, _fuse(ctx.state_dict(), p.depth))
         self.half = ctx.dtype == "float16"
         self.net = (net.half() if self.half else net).to(ctx.device).eval()
         self.hidden_size, self.num_layers = p.hidden, p.depth
@@ -202,12 +202,15 @@ class Kernels(Portable):
         h, k = self.net.heads, self.k
         y = F.layer_norm(x, (c,), b.norm1.weight, b.norm1.bias, 1e-6)
         qkv = k.gemm(y, b.qkv.weight, b.qkv.bias, acc32=True).view(bs, n, 3, h, c // h)
+        del y
         vjepa2_ops.rope_qk_(self.ops, qkv, cos, sin)
         o = self.attn(*qkv.unbind(2), (c // h) ** -0.5).view(bs, n, c)
         del qkv
         x = k.gemm(o, b.proj.weight, b.proj.bias, res=x, acc32=True)
+        del o
         y = F.layer_norm(x, (c,), b.norm2.weight, b.norm2.bias, 1e-6)
         hid = k.gemm(y, b.fc1.weight, b.fc1.bias, act=ACT_GELU, acc32=True)
+        del y
         return k.gemm(hid, b.fc2.weight, b.fc2.bias, res=x, out=x, acc32=True)
 
     def module(self) -> torch.nn.Module:

@@ -24,7 +24,7 @@ from fastforks._core.lazy import lazy
 from fastforks._core.netsize import check_network_size
 from fastforks._core.preprocess import mean_std
 from fastforks.depth._runner import Runner, scale
-from fastforks.shared.cuda_graphs import SmallShapeGraphs
+from fastforks.shared.cuda_graphs import SmallShapeGraphs, TunableImageStage
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -92,10 +92,11 @@ def _cpu_net(ctx: Context) -> DepthAnythingV2:
     """The network on the CPU in float32; a metric head ends in a sigmoid (upstream `metric_depth` DPTHead)."""
     from fastforks.shared.depth_anything_v2 import DepthAnythingV2  # noqa: PLC0415 - torch runners only
 
-    net = DepthAnythingV2(encoder=ctx.params.arch, **_CONFIGS[ctx.params.arch])
+    with ctx.checkpoint_build() as apply_state:
+        net = DepthAnythingV2(encoder=ctx.params.arch, **_CONFIGS[ctx.params.arch])
+        apply_state(net, _state_dict(ctx))
     if ctx.params.max_depth > 0:
         net.depth_head.scratch.output_conv2[3] = nn.Sigmoid()  # the shared net's final ReLU is then a no-op
-    net.load_state_dict(_state_dict(ctx))
     return net.eval()
 
 
@@ -123,7 +124,7 @@ def _restore(d: torch.Tensor, size: Sequence[int]) -> torch.Tensor:
     return F.interpolate(d[:, None].float(), size, mode="bilinear", align_corners=True)[:, 0]
 
 
-class Portable(Runner):
+class Portable(TunableImageStage["torch.Tensor"], Runner):
     """Plain PyTorch with fused SDPA attention: float32, or on CUDA the network in fp16 (channels-last convs).
 
     The fp16 network has no autocast: weights are cast once, the 1-channel output conv runs in fp32 (depth precision).
@@ -146,8 +147,11 @@ class Portable(Runner):
         if self.half:
             pure_half(self.net, fp32=[self.net.depth_head.scratch.output_conv2[2]])
 
+    def _forward_crop(self, image: torch.Tensor) -> torch.Tensor:
+        return self.net(image)
+
     def _run(self, image: torch.Tensor) -> torch.Tensor:
-        return _scaled(self.ctx, _restore(self.net(_prepare(self.ctx, image)), image.shape[-2:]))
+        return _scaled(self.ctx, _restore(self._net(_prepare(self.ctx, image)), image.shape[-2:]))
 
     def __call__(self, image: torch.Tensor, intrinsics: torch.Tensor | None) -> dict[str, torch.Tensor]:  # noqa: ARG002 - unused
         """Relative inverse depth (metric depth for metric checkpoints) of a batch."""
@@ -187,8 +191,7 @@ class Kernels(Runner):
     def __init__(self, ctx: Context) -> None:
         """Build the network on the CPU, convert it, move it to the device."""
         from fastforks.kernels.dpt_fused import load as load_dpt_fused  # noqa: PLC0415 - torch runners only
-
-        from .fused import FusedHead, FusedViT  # noqa: PLC0415
+        from fastforks.shared.depth_anything_v2.fused import FusedHead, FusedViT  # noqa: PLC0415
 
         super().__init__(ctx)
         net = _cpu_net(ctx)

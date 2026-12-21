@@ -12,7 +12,7 @@ fused `deform_conv` kernel (fp32 sampling and accumulation, no column buffer).
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import torch
 import torch.nn.functional as F
@@ -20,27 +20,32 @@ import torch.nn.functional as F
 from fastforks._core.errors import BackendUnavailableError
 from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import override
+from fastforks.kernels import bilinear_cl, swin_attn, vit_gemm, window_norm
 from fastforks.kernels import deform_conv as deform_kernels
-from fastforks.kernels import swin_attn, vit_gemm, window_norm
 from fastforks.matting._runner import Forward, Runner, scale
 from fastforks.shared import mlx_wrap, swin_v1
 from fastforks.shared.cnn_kernels import CL, Patched, bn_affine
+from fastforks.shared.cuda_graphs import TunableImageGraph
 
-from .net.birefnet import BiRefNet
-from .net.modules.aspp import _ASPPModuleDeformable
+from .net.birefnet import INTERPOLATE, BiRefNet
+from .net.modules.aspp import ASPPDeformable, _ASPPModuleDeformable
 from .params import Params
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+    from contextvars import ContextVar
+
     from fastforks.matting._runner import Context
 
 
 def _cpu_net(ctx: Context) -> BiRefNet:
-    net = BiRefNet(ctx.params.backbone)
-    net.load_state_dict(ctx.state_dict())
+    with ctx.checkpoint_build() as apply_state:
+        net = BiRefNet(ctx.params.backbone)
+        apply_state(net, ctx.state_dict())
     return net.eval()
 
 
-class _Matting(Runner):
+class _Matting(TunableImageGraph, Runner):
     """Resize, normalise, network, sigmoid, resize back."""
 
     Params = Params
@@ -48,7 +53,7 @@ class _Matting(Runner):
     net: BiRefNet
     dtype: torch.dtype
 
-    def _net(self, x: torch.Tensor) -> torch.Tensor:
+    def _forward_crop(self, x: torch.Tensor) -> torch.Tensor:
         return self.net(x)[-1]
 
     def __call__(self, image: torch.Tensor, trimap: torch.Tensor | None) -> dict[str, torch.Tensor]:  # noqa: ARG002 - unused
@@ -94,19 +99,32 @@ def _prepare_aspp(m: Patched) -> None:
     m._om = om  # noqa: SLF001 - fastforks attributes on upstream modules (moved to the device in `Kernels`)
     m._w = deform_kernels.pack_weight(dc.regular_conv.weight)  # noqa: SLF001
     m._s, m._t = bn_affine(m.bn, dc.regular_conv)  # noqa: SLF001 - fp32 epilogue
+    # The merged conv owns the geometry. Only the packed weights and affine are needed on the GPU.
+    del m.atrous_conv, m.bn
     override(m, _aspp_forward)
 
 
-def _aspp_forward(self: Patched, x: torch.Tensor) -> torch.Tensor:
+def _aspp_forward(self: Patched, x: torch.Tensor, *, out: torch.Tensor | None = None) -> torch.Tensor:
     """`relu(bn(deform_conv(x)))` with offsets and modulator from one conv, as one kernel."""
     x = x.contiguous(memory_format=CL)
-    om = self._om(x).contiguous(memory_format=CL)
-    w = self.atrous_conv.regular_conv
-    k = w.kernel_size
+    conv = self._om
+    om = conv(x).contiguous(memory_format=CL)
     return deform_kernels.deform_conv(
-        x, om, self._w, w.out_channels, k, w.stride, (k[0] // 2, k[1] // 2), (1, 1), 1, 2.0, self._s, self._t,
-        deform_kernels.ACT_RELU,
+        x, om, self._w, self._s.numel(), conv.kernel_size, conv.stride, conv.padding, (1, 1), 1, 2.0, self._s, self._t,
+        deform_kernels.ACT_RELU, out=out,
     )  # fmt: skip
+
+
+def _aspp_branches(self: Patched, x: torch.Tensor) -> torch.Tensor:
+    """Write all branches directly into the next projection's input, including the broadcast global average."""
+    b, _, h, w = x.shape
+    x = x.contiguous(memory_format=CL)
+    joined = torch.empty((b, self.conv1.in_channels, h, w), device=x.device, dtype=x.dtype, memory_format=CL)
+    parts = joined.split(self.in_channelster, dim=1)
+    for branch, part in zip((self.aspp1, *self.aspp_deforms), parts[:-1], strict=True):
+        branch(x, out=part)
+    parts[-1].copy_(self.global_avg_pool(x))
+    return self.dropout(self.relu(self.bn1(self.conv1(joined))))
 
 
 class Kernels(_Matting):
@@ -124,18 +142,32 @@ class Kernels(_Matting):
         for m in net.modules():
             if isinstance(m, _ASPPModuleDeformable):
                 _prepare_aspp(m)
+            elif isinstance(m, ASPPDeformable):
+                override(m, _aspp_branches)
         self.dtype = torch.float16
         self.net = net.to(ctx.device, torch.float16).to(memory_format=CL)
         window_norm.load(ctx.device)
         attn = swin_attn if "swin_attn" in ctx.card.kernel_libs_on(ctx.device) else None
         swin_v1.fast(self.net.bb, gemm=vit_gemm.load(ctx.device), norm=window_norm, attn=attn)
+        # the stage outputs as channels-last views: the multi-scale cats and the decoder convs read them without
+        # an NCHW round trip (1080p Orin Nano: ~25 ms of layout copies)
+        self.net.bb._out_channels_last = True  # noqa: SLF001
+        # the fp16 channels-last resizes on 16-byte channel packs, same bits as PyTorch's NHWC kernel (1080p Orin
+        # Nano: 529 -> 505 ms)
+        bilinear_cl.load(ctx.device)
         for m in self.net.modules():
             if isinstance(m, _ASPPModuleDeformable):
                 m._w, m._s, m._t = (v.to(ctx.device) for v in (m._w, m._s, m._t))  # noqa: SLF001
 
-    def _net(self, x: torch.Tensor) -> torch.Tensor:
-        with fp16_accumulate():  # the Swin qkv / projection GEMMs
-            return self.net(x)[-1]
+    def _forward_crop(self, x: torch.Tensor) -> torch.Tensor:
+        # The decoder only calls the common bilinear subset of the two signatures.
+        resize = cast("ContextVar[Callable[..., torch.Tensor]]", INTERPOLATE)
+        token = resize.set(bilinear_cl.interpolate)
+        try:
+            with fp16_accumulate():  # the Swin qkv / projection GEMMs
+                return self.net(x)[-1]
+        finally:
+            resize.reset(token)
 
 
 RUNNERS = {

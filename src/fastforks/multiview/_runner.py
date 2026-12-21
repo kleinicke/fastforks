@@ -38,13 +38,20 @@ from fastforks._core import runner as core
 from fastforks._core.lazy import lazy
 from fastforks._core.preprocess import scale
 from fastforks._core.runner import Context, NoParams
+from fastforks.shared.cuda_graphs import TunableImageStage
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from typing import Protocol
 
     import torch
 
     from fastforks._core.runner import Forward
+
+    class ViewEncoder(Protocol):
+        def resize(self, images: torch.Tensor) -> tuple[torch.Tensor, int, int]: ...
+        def encode_views(self, images: torch.Tensor) -> torch.Tensor: ...
+
 else:
     torch = lazy("torch")
 
@@ -59,6 +66,15 @@ def __getattr__(name: str) -> object:
 
 Use = Literal["unused", "optional", "required"]
 """Whether a runner ignores an input (passing it is an error), uses it if given, or needs it."""
+
+
+class TunableViews(TunableImageStage["dict[str, torch.Tensor]"]):
+    """One resident network pass over a scene. Count pixels across all views after resize."""
+
+    _max_graph_pixels = 8 * 518 * 518
+
+    def _stage_pixels(self, image: torch.Tensor, /) -> int:
+        return image.numel() // 3
 
 
 class Runner(core.Runner):
@@ -162,6 +178,36 @@ def project_harmonics(harmonics: torch.Tensor, inverse: torch.Tensor) -> torch.T
     The small reduction avoids ONNX Runtime's transpose-matmul fusion, which has no float64 CPU kernel.
     """
     return (harmonics[..., None] * inverse[None, :, None, :]).sum(1)
+
+
+def matrix_quaternion(r: torch.Tensor) -> torch.Tensor:
+    """Rotation matrices `[..., 3, 3]` -> unit quaternions `[..., 4]` `(w, x, y, z)` (use float64 for accuracy)."""
+    m = r.flatten(-2).unbind(-1)
+
+    def sign(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:  # copysign (no ONNX conversion of `signbit`)
+        return torch.where(b < 0, -a, a)
+
+    w = (1 + m[0] + m[4] + m[8]).clamp_min(0).sqrt()
+    x = sign((1 + m[0] - m[4] - m[8]).clamp_min(0).sqrt(), m[7] - m[5])
+    y = sign((1 - m[0] + m[4] - m[8]).clamp_min(0).sqrt(), m[2] - m[6])
+    z = sign((1 - m[0] - m[4] + m[8]).clamp_min(0).sqrt(), m[3] - m[1])
+    q = torch.stack((w, x, y, z), -1)
+    return q / q.norm(dim=-1, keepdim=True)
+
+
+def quaternion_product(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+    """Hamilton product of `(w, x, y, z)` quaternions (`a b`: rotation `b`, then `a`)."""
+    aw, ax, ay, az = a.unbind(-1)
+    bw, bx, by, bz = b.unbind(-1)
+    return torch.stack(
+        (
+            aw * bw - ax * bx - ay * by - az * bz,
+            aw * bx + ax * bw + ay * bz - az * by,
+            aw * by - ax * bz + ay * bw + az * bx,
+            aw * bz + ax * by - ay * bx + az * bw,
+        ),
+        -1,
+    )
 
 
 def invert(m: torch.Tensor) -> torch.Tensor:

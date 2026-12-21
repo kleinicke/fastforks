@@ -10,6 +10,7 @@ import math
 import torch
 import torch.nn.functional as F
 from torch import nn
+from fastforks._core.small_linalg import host_linalg  # fastforks
 from fastforks._core.tracing import exporting_for_mlx  # fastforks
 from fastforks._core.upload import device_tensor  # fastforks
 
@@ -158,6 +159,10 @@ class GP(nn.Module):
         covariance = k_yy + sigma_noise
         if exporting_for_mlx():  # fastforks: keep the unchecked op for the MLX translator
             lower = torch.linalg.cholesky_ex(covariance, check_errors=False).L
+        elif host_linalg(covariance.device):  # fastforks: Jetson (its cuSOLVER does not load): the solve on the host
+            lower = torch.linalg.cholesky(covariance.cpu())
+            sol = torch.cholesky_solve(f.reshape(b, h2 * w2, d).cpu(), lower, upper=False).to(x.device)
+            return (k_xy @ sol).transpose(1, 2).reshape(b, d, h1, w1)
         else:
             lower = torch.linalg.cholesky(covariance)
         mu_x = k_xy @ torch.cholesky_solve(f.reshape(b, h2 * w2, d), lower, upper=False)

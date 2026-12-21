@@ -1,4 +1,4 @@
-"""Omni-DC solver operator agreement at borders and at both pooled resolutions."""
+"""Omni-DC backbone, solver and depth propagation checks."""
 
 from types import SimpleNamespace
 from typing import cast
@@ -6,7 +6,8 @@ from typing import cast
 import pytest
 import torch
 
-from fastforks.depth.models.omni_dc.net import OmniDCNet, normal_op
+from fastforks.depth.models.omni_dc.model import _fused_resblock, _prepare_pvt
+from fastforks.depth.models.omni_dc.net import Block, OmniDCNet, ResBlock, normal_op
 from fastforks.kernels import omni_cg
 
 
@@ -44,3 +45,37 @@ def test_fused_depth_propagation(batch: int, height: int, width: int, layout: to
     carry = conf.sigmoid() * sparse.sign()
     actual = omni_cg.propagate(depth, offsets, 1 - carry, carry * sparse)
     torch.testing.assert_close(actual, expected, rtol=2e-6, atol=2e-5)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize(("channels", "stride"), [(64, 1), (128, 2)])
+@torch.inference_mode()
+def test_fused_stem(channels: int, stride: int) -> None:
+    """The projected skip follows the stride of the first convolution, even on odd grids."""
+    if not torch.backends.cudnn.is_available() or not torch.backends.cudnn.enabled:
+        pytest.skip("cuDNN required")
+    from fastforks.shared.bn_fold import fuse_conv_bn  # noqa: PLC0415
+
+    block = ResBlock(64, channels, stride).eval()
+    block.conv1 = fuse_conv_bn(block.conv1, block.bn1)
+    block.conv2 = fuse_conv_bn(block.conv2, block.bn2)
+    block.bn1 = block.bn2 = torch.nn.Identity()
+    block = block.cuda().half().to(memory_format=torch.channels_last)
+    x = torch.randn(2, 64, 35, 29, device="cuda", dtype=torch.float16).contiguous(memory_format=torch.channels_last)
+    want = block(x)
+    got = _fused_resblock(block, x)
+    torch.testing.assert_close(got, want, atol=0.004, rtol=0.003)
+
+
+@pytest.mark.gpu
+@torch.inference_mode()
+def test_pvt_precision() -> None:
+    """The residual stream may exceed the FP16 range before either pre-normalized branch."""
+    block = Block(64, 1, 8, 8).eval().cuda().to(memory_format=torch.channels_last)
+    _prepare_pvt(block)
+    assert block.attn.q.weight.dtype == block.mlp.fc1.weight.dtype == torch.float16
+    assert block.norm1.weight.dtype == block.norm2.weight.dtype == block.concat_conv.weight.dtype == torch.float32
+    x = torch.randn(2, 16 * 24, 64, device="cuda") * 1e6
+    out = block(x, 16, 24)
+    assert out.dtype == torch.float32
+    assert torch.isfinite(out).all()

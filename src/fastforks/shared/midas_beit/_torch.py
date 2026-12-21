@@ -93,6 +93,17 @@ def _rel_pos_bias(attn: Attention, window: tuple[int, int]) -> torch.Tensor:
 
 _INDEX: dict[tuple[tuple[int, int], torch.device], torch.Tensor] = {}
 _INDEX_SIZES = 8
+BIAS_CACHE_BYTES = 40 << 20  # per block: 384x512 (769 tokens) 19 MB, 512x512 (1025 tokens) 34 MB
+
+
+def cache_bias(net: torch.nn.Module) -> None:
+    """Keep each block's gathered relative position bias for its last window (inference weights only).
+
+    Kernels mode: the gather is ~1.5 ms per block on an Orin Nano at 384x512; the cache costs up to 24 x 40 MB.
+    """
+    for m in net.modules():
+        if isinstance(m, Attention):
+            m._ff_bias = (None, None)  # noqa: SLF001 - our own attribute on the vendored block
 
 
 def _sdpa_forward(self: Attention, x: torch.Tensor, resolution: tuple[int, int]) -> torch.Tensor:
@@ -101,7 +112,14 @@ def _sdpa_forward(self: Attention, x: torch.Tensor, resolution: tuple[int, int])
     qkv = F.linear(x, self.qkv.weight, qkv_bias).reshape(b, n, 3, self.num_heads, -1).permute(2, 0, 3, 1, 4)
     q, k, v = qkv.unbind(0)
     window = (int(resolution[0]) // 16, int(resolution[1]) // 16)
-    bias = _rel_pos_bias(self, window).to(q.dtype).expand(b, -1, -1, -1)
+    cache = getattr(self, "_ff_bias", None)
+    if cache is not None and cache[0] == (window, q.dtype):
+        bias = cache[1]
+    else:
+        bias = _rel_pos_bias(self, window).to(q.dtype)
+        if cache is not None and bias.numel() * bias.element_size() <= BIAS_CACHE_BYTES:
+            self._ff_bias = ((window, q.dtype), bias)  # one window per block, replaced when the size changes
+    bias = bias.expand(b, -1, -1, -1)
     o = F.scaled_dot_product_attention(q, k, v, attn_mask=bias, scale=self.scale)
     return self.proj(o.transpose(1, 2).reshape(b, n, -1))
 

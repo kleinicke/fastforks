@@ -3,14 +3,18 @@
 from __future__ import annotations
 
 import functools
+import sys
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from itertools import chain
+from typing import TYPE_CHECKING, Any, cast
+
+import numpy as np
 
 from fastforks._core import arrays
 from fastforks._core import model as core
 from fastforks._core.api import task_api
 from fastforks._core.bench import BenchInputs, BenchSize, input_device, synthetic_pair
-from fastforks._core.image import ImageLike, to_rgb_pair, unbatch
+from fastforks._core.image import ImageLike, to_rgb_batches, to_rgb_pair, unbatch
 from fastforks._core.io import FLOW_SUFFIXES, write_flow
 from fastforks._core.lazy import lazy
 from fastforks._core.linux_graph_defaults import ImagePair
@@ -20,7 +24,7 @@ from fastforks.flow._runner import crop, scale, scale_host
 
 if TYPE_CHECKING:
     import os
-    from collections.abc import Mapping
+    from collections.abc import Callable, Iterable, Iterator, Mapping
 
     import torch
 
@@ -32,6 +36,41 @@ else:
 __all__ = ["Backend", "FlowModel", "FlowResult", "list_models", "load", "model_card"]
 
 TASK = "flow"
+
+
+def _neighbors(first: object, second: object) -> bool:
+    """Prove the two batches are consecutive slices of one clip, without reading any pixels."""
+    if type(first) is np.ndarray and type(second) is np.ndarray:  # exact type: not a module
+        return (
+            first.ndim == 4  # noqa: PLR2004 - BHWC
+            and len(first) > 1
+            and first.shape == second.shape
+            and first.dtype == second.dtype
+            and first.flags.c_contiguous
+            and second.flags.c_contiguous
+            and first.strides[0] > 0
+            and first.strides == second.strides
+            and first.ctypes.data + first.strides[0] == second.ctypes.data
+        )
+    if type(first) is not torch.Tensor or type(second) is not torch.Tensor:
+        return False
+    return bool(
+        first.ndim == 4  # noqa: PLR2004 - BCHW
+        and len(first) > 1
+        and first.shape == second.shape
+        and first.device.type in {"cpu", "cuda"}
+        and first.layout == second.layout == torch.strided
+        and not torch.compiler.is_compiling()
+        and not torch.jit.is_tracing()
+        and not torch._C._are_functorch_transforms_active()  # noqa: SLF001 - transforms can hide the storage
+        and first.device == second.device
+        and first.dtype == second.dtype
+        and first.is_neg() == second.is_neg()
+        and first.stride() == second.stride()
+        and first.stride(0) > 0
+        and first.storage_offset() + first.stride(0) == second.storage_offset()
+        and first.untyped_storage().data_ptr() == second.untyped_storage().data_ptr()
+    )
 
 
 @dataclass(frozen=True)
@@ -111,10 +150,43 @@ class FlowModel(core.Model):
         Raises:
             InputError: Unsupported, mismatched or too small inputs.
         """
-        t1, t2 = to_rgb_pair(image1, image2, self._device, ("image1", "image2"))
-        self._check_size(t1)
-        maps = unbatch(self._batched(self._run, t1, t2, graph_input=ImagePair(image1, image2)), image1)
+        # On Linux, measured graph profiles for flow apply only to single pairs. Elsewhere
+        # a runner with graph support can replay batches and should keep its usual path.
+        adjacent = getattr(self._runner, "adjacent", None)
+        if (
+            adjacent is not None
+            and (sys.platform == "linux" or not hasattr(self._runner, "_graphs"))
+            and not hasattr(self._runner, "_ff_eager")
+            and _neighbors(image1, image2)
+        ):
+            # The next batch contains every input except the first frame. Convert, check and upload each once.
+            initial = cast("torch.Tensor | np.ndarray", image1)[:1]
+            t1, t2 = to_rgb_batches((initial, image2), self._device)
+            self._check_size(t1)
+            with self._session():
+                maps = self._consecutive(t1, t2, adjacent)
+        else:
+            t1, t2 = to_rgb_pair(image1, image2, self._device, ("image1", "image2"))
+            self._check_size(t1)
+            maps = unbatch(self._batched(self._run, t1, t2, graph_input=ImagePair(image1, image2)), image1)
         return FlowResult(maps["flow"], self.variant.ref, self.backend, self.options)
+
+    def _consecutive(
+        self,
+        first: torch.Tensor,
+        second: torch.Tensor,
+        adjacent: Callable[[Iterable[torch.Tensor]], Iterator[torch.Tensor]],
+    ) -> dict[str, torch.Tensor]:
+        """Prepare each frame once and restore each output at the ordinary single-pair batch width."""
+        r = self._runner
+        io = self.variant.io
+        size = (first.shape[-2], first.shape[-1])
+        start, region = r.pad(r.resize(scale(first, io)))
+        tail = (r.pad(r.resize(scale(frame[None], io)))[0] for frame in second)
+        frames = chain((start,), tail)
+        del start
+        flows = [r.restore(crop(v[None], region), size) for v in adjacent(frames)]
+        return self._check_outputs({"flow": torch.cat(flows)}, {"flow": (len(second), 2, *size)})
 
     def _run(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
         """Scale, resize (the runner's), pad, run, crop, restore and check one chunk."""

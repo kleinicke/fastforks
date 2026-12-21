@@ -8,9 +8,10 @@ from typing import TYPE_CHECKING
 import torch
 import torch.nn.functional as F
 
+from fastforks.flow._raft import coords_grid
 from fastforks.kernels.flow_metal import CorrWindows
 
-from ..net import FACTOR, _coords, _upsample
+from ..net import FACTOR, _upsample
 
 if TYPE_CHECKING:
     from fastforks._core.metal import MetalLibrary
@@ -32,7 +33,7 @@ def forward(net: RAFT, lib: MetalLibrary, image1: torch.Tensor, image2: torch.Te
     corr = CorrWindows(lib, fmap1, levels, cfg.corr_radius)
     hidden, context = torch.split(ctx, [cfg.hidden, ctx.shape[1] - cfg.hidden], dim=1)
     hidden, context = torch.tanh(hidden), F.relu(context)
-    coords0 = _coords(b, h // FACTOR, w // FACTOR, image1.device)
+    coords0 = coords_grid(b, h // FACTOR, w // FACTOR, image1.device)
     coords1 = coords0
     for _ in range(iters):
         c = corr(coords1)

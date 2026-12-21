@@ -6,14 +6,13 @@ State-dict names follow the official checkpoint, with `backbone.0.body.` shorten
 
 from __future__ import annotations
 
-import math
-
 import torch
 import torch.nn.functional as F
 from torch import nn
 
 from fastforks.detection._attention import Attention
 from fastforks.detection._fold import fold_bn_into
+from fastforks.shared.sine_position import detr_position
 
 from .params import LN_EPS, POS_TEMPERATURE, Arch
 
@@ -128,17 +127,7 @@ class Mlp(nn.Module):
 
 def sine_position(h: int, w: int, d: int, device: torch.device) -> torch.Tensor:
     """DETR `PositionEmbeddingSine` (normalised, no padding mask): `[1, h * w, d]` float32, rows first."""
-    half = d // 2
-    scale = 2 * math.pi
-    y = torch.arange(1, h + 1, dtype=torch.float32, device=device) / (h + 1e-6) * scale
-    x = torch.arange(1, w + 1, dtype=torch.float32, device=device) / (w + 1e-6) * scale
-    dim_t = torch.arange(half, dtype=torch.float32, device=device)
-    dim_t = POS_TEMPERATURE ** (2 * (dim_t // 2) / half)
-    py, px = y[:, None] / dim_t, x[:, None] / dim_t  # [h, half], [w, half]
-    py = torch.stack((py[:, 0::2].sin(), py[:, 1::2].cos()), dim=2).flatten(1)
-    px = torch.stack((px[:, 0::2].sin(), px[:, 1::2].cos()), dim=2).flatten(1)
-    pos = torch.cat((py[:, None, :].expand(h, w, half), px[None, :, :].expand(h, w, half)), dim=2)
-    return pos.reshape(1, h * w, d)
+    return detr_position(h, w, d, device, POS_TEMPERATURE)
 
 
 class Detr(nn.Module):

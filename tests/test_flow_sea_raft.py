@@ -121,7 +121,7 @@ def test_spring_min_size(small_weights: Path) -> None:
 
 def test_unknown_scale_is_refused() -> None:
     ctx = types.SimpleNamespace(
-        params=family.Params(size="small", iters=4, scale=1),
+        params=family.Params(size="small", iters=4, scale=1, corr="auto"),
         variant=types.SimpleNamespace(ref="sea-raft-x@1"),
     )
     with pytest.raises(ValueError, match="scale must be 0 or -1"):

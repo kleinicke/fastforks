@@ -4,7 +4,7 @@ build_id = "95f8dd127200"
 toolkit = "13.0"
 sources_sha256 = "de14d29d2bd55e933ca565dae2c6c08777cf0f30d7b47d013731763e4057558a"  # build.toml + sources, checked by the tests
 kind = "cubin"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0"
 derived_from = "FastForks fused NAFNet depthwise convolution and SimpleGate"
 

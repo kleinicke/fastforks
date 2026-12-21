@@ -19,6 +19,7 @@ from fastforks._core.patch import is_base, override
 from fastforks.kernels import cudnn_hacc, sr_conv, sr_ops
 from fastforks.restoration._runner import Forward, Runner
 from fastforks.shared import mlx_wrap
+from fastforks.shared.cuda_graphs import TunableUpscaler
 
 from .net import SRVGGNetCompact
 from .params import Params
@@ -41,7 +42,7 @@ def _network(ctx: Context) -> SRVGGNetCompact:
     return net.eval()
 
 
-class Portable(Runner):
+class Portable(TunableUpscaler[SRVGGNetCompact], Runner):
     """Plain PyTorch in the card's dtype, channels-last on CUDA."""
 
     dtypes = ("float32", "float16")
@@ -56,16 +57,12 @@ class Portable(Runner):
 
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """The upscaled batch."""
-        return {"image": self.net(image.to(getattr(torch, self.ctx.dtype)).contiguous(memory_format=self.fmt))}
+        return {"image": self._net(image.to(getattr(torch, self.ctx.dtype)).contiguous(memory_format=self.fmt))}
 
     def module(self) -> torch.nn.Module:
         """The network in the card's dtype."""
         dtype, fmt = getattr(torch, self.ctx.dtype), self.fmt
         return Forward(self.net, lambda net, image: net(image.to(dtype).contiguous(memory_format=fmt)))
-
-
-def _hacc_conv(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
-    return cudnn_hacc.conv_half_acc(x, conv.weight, conv.bias, conv.padding, conv.stride, conv.dilation)  # ty: ignore[invalid-argument-type]
 
 
 def _compact(m: SRVGGNetCompact, x: torch.Tensor) -> torch.Tensor:
@@ -105,19 +102,20 @@ class Kernels(Portable):
     def __init__(self, ctx: Context) -> None:
         """Build the network and route its convolutions through `cudnn_hacc`."""
         super().__init__(ctx)
+        self._capture_after = cudnn_hacc.capture_after()
         cudnn_hacc.load(ctx.device)
         sr_ops.load(ctx.device)
         sr_conv.load(ctx.device)
         override(self.net, _compact)
         for m in self.net.modules():
             if is_base(m, torch.nn.Conv2d):
-                override(m, _hacc_conv)
+                override(m, cudnn_hacc.module_conv)
 
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """The upscaled batch."""
         x = image.to(torch.float16).contiguous(memory_format=self.fmt)
         with fp16_accumulate():
-            return {"image": self.net(x)}
+            return {"image": self._net(x)}
 
 
 RUNNERS = {

@@ -4,7 +4,7 @@ build_id = "d925274bb7ea"
 toolkit = "13.0"
 sources_sha256 = "6d7255268b47dec08e0a4b0248dce57aa24ca713c9089d808ad65f581a94c5cd"  # build.toml + sources, checked by the tests
 kind = "cubin"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0"
 derived_from = "FastForks flash attention forward for head dims 72 and 80 (online softmax; the schedule of fastbb flash64, our code)"
 

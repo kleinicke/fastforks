@@ -601,9 +601,10 @@ def load_control(
 def _load(
     ctx: Any, prompt: list[int], heads: tuple[int, ...], control_file: int | None
 ) -> tuple[Unet, Vae, Unet | None]:
-    from fastforks._core.mlx import convert_cached  # noqa: PLC0415 - the cache module
+    from fastforks._core.mlx import convert_cached, read_ahead_weights  # noqa: PLC0415 - the cache module
 
     def build() -> tuple[dict[str, mx.array], dict[str, Any]]:
+        read_ahead_weights(ctx, 2, 0, 1, *(() if control_file is None else (control_file,)))  # the order they are read
         from fastforks.shared.sd2.torch_net import old_attention_names, text_states  # noqa: PLC0415 - torch, on a miss
 
         text = text_states(ctx, prompt)

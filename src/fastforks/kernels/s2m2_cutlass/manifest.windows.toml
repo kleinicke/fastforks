@@ -5,7 +5,7 @@ toolkit = "13.0"
 sources_sha256 = "53de3ffa3f2b616c961e48975f76ac201dd27b735785a59600cbb3e9a2005e42"  # build.toml + sources, checked by the tests
 kind = "shared"
 os = "windows"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0 AND BSD-3-Clause"
 derived_from = "our S2M2 / IGEV-general forks; compiled against CUTLASS v4.7.1 headers (BSD-3-Clause)"
 

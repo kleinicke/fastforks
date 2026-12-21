@@ -4,6 +4,7 @@ import math
 import torch.nn as nn
 import torch.nn.functional as F
 from torch import einsum
+from fastforks._core.tracing import fixed_onnx_shape  # fastforks
 import numpy as np
 
 from ...ffops import Rearrange  # modified: torch-only inference helper
@@ -20,6 +21,9 @@ from .convnext import ConvNextLayer
 import time
 
 from ...compat import Mlp, DropPath, to_2tuple, trunc_normal_
+
+# fastforks: bounded map groups for static TensorRT builds at 1080p.
+_EXPORT_MAPS = 1536
 
 class PatchEmbed(nn.Module):
     def __init__(self, patch_size=16, in_chans=1, embed_dim=64, pe='linear'):
@@ -65,6 +69,14 @@ class PatchEmbed(nn.Module):
         pad_r = (self.patch_size - W % self.patch_size) % self.patch_size
         pad_b = (self.patch_size - H % self.patch_size) % self.patch_size
         padding = (pad_l, pad_r, pad_t, pad_b)
+        if fixed_onnx_shape(B, C, H, W):
+            # fastforks: keep the pad and latent projection inside each group. TensorRT otherwise
+            # allocates the full padded volume and a separate position grid per cost map.
+            outputs = []
+            for group in x.split(_EXPORT_MAPS):
+                embedded, size = self._embed(F.pad(group, padding), share_position=True)
+                outputs.append(embedded if after_embed is None else after_embed(embedded))
+            return torch.cat(outputs), size
         if x.is_cuda and not (torch.compiler.is_compiling() or torch.jit.is_tracing() or torch.is_grad_enabled()):
             # The cost maps share one patch grid. Assemble the output directly from bounded, independently padded groups.
             output = None

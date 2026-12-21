@@ -1,0 +1,143 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 115 items / 103 deselected / 12 selected
+
+tests/test_kernel_fuzz.py::test_fvm_conv_fused[0] PASSED                 [  8%]
+tests/test_kernel_fuzz.py::test_fvm_conv_fused[1] PASSED                 [ 16%]
+tests/test_kernel_fuzz.py::test_fvm_conv_fused[2] PASSED                 [ 25%]
+tests/test_kernel_fuzz.py::test_fvm_conv_tile_rule_is_bit_exact[case0-8] PASSED [ 33%]
+tests/test_kernel_fuzz.py::test_fvm_conv_tile_rule_is_bit_exact[case1-7] PASSED [ 41%]
+tests/test_kernel_fuzz.py::test_fvm_conv_tile_rule_is_bit_exact[case2-2] PASSED [ 50%]
+tests/test_kernel_fuzz.py::test_fvm_conv_tile_rule_is_bit_exact[case3-7] PASSED [ 58%]
+tests/test_kernel_fuzz.py::test_fvm_conv_tile_rule_is_bit_exact[case4--1] PASSED [ 66%]
+tests/test_kernel_fuzz.py::test_fvm_conv_fused_into_slice[0] PASSED      [ 75%]
+tests/test_kernel_fuzz.py::test_fvm_conv_fused_into_slice[1] PASSED      [ 83%]
+tests/test_kernel_fuzz.py::test_fvm_conv_fused_into_slice[2] PASSED      [ 91%]
+tests/test_kernel_fuzz.py::test_fvm_conv_fused_into_stride_contract PASSED [100%]
+
+====================== 12 passed, 103 deselected in 3.84s ======================
+rc=0
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... ERROR: Wrong expression passed to '-k': test_gpu and rtdetrv2-l-coco@1 and kernels: at column 29: unexpected character "@"
+
+collected 3460 items
+
+============================ no tests ran in 1.68s =============================
+rc=4 rtdetrv2-l-coco@1
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... ERROR: Wrong expression passed to '-k': test_gpu and rtdetrv2-s-coco@1 and kernels: at column 29: unexpected character "@"
+
+collected 3460 items
+
+============================ no tests ran in 1.72s =============================
+rc=4 rtdetrv2-s-coco@1
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... ERROR: Wrong expression passed to '-k': test_gpu and detr-r50-coco@1 and kernels: at column 27: unexpected character "@"
+
+collected 3460 items
+
+============================ no tests ran in 1.72s =============================
+rc=4 detr-r50-coco@1
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... ERROR: Wrong expression passed to '-k': test_gpu and faster-rcnn-r50-fpn-3x-coco@1 and kernels: at column 41: unexpected character "@"
+
+collected 3460 items
+
+============================ no tests ran in 1.72s =============================
+rc=4 faster-rcnn-r50-fpn-3x-coco@1
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... ERROR: Wrong expression passed to '-k': test_gpu and rtmdet-l-coco@1 and kernels: at column 27: unexpected character "@"
+
+collected 3460 items
+
+============================ no tests ran in 1.72s =============================
+rc=4 rtmdet-l-coco@1
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... ERROR: Wrong expression passed to '-k': test_gpu and yolox-l@1 and kernels: at column 21: unexpected character "@"
+
+collected 3460 items
+
+============================ no tests ran in 1.72s =============================
+rc=4 yolox-l@1
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... ERROR: Wrong expression passed to '-k': test_gpu and hrnet-w32@1 and kernels: at column 23: unexpected character "@"
+
+collected 3460 items
+
+============================ no tests ran in 1.73s =============================
+rc=4 hrnet-w32@1
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... ERROR: Wrong expression passed to '-k': test_gpu and rtmo-l@1 and kernels: at column 20: unexpected character "@"
+
+collected 3460 items
+
+============================ no tests ran in 1.75s =============================
+rc=4 rtmo-l@1
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... ERROR: Wrong expression passed to '-k': test_gpu and vgg16.tv_in1k@1 and kernels: at column 27: unexpected character "@"
+
+collected 3460 items
+
+============================ no tests ran in 1.72s =============================
+rc=4 vgg16.tv_in1k@1
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... ERROR: Wrong expression passed to '-k': test_gpu and regnety_160.tv2_in1k@1 and kernels: at column 34: unexpected character "@"
+
+collected 3460 items
+
+============================ no tests ran in 1.72s =============================
+rc=4 regnety_160.tv2_in1k@1
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... ERROR: Wrong expression passed to '-k': test_gpu and resnet50.tv2_in1k@1 and kernels: at column 31: unexpected character "@"
+
+collected 3460 items
+
+============================ no tests ran in 1.75s =============================
+rc=4 resnet50.tv2_in1k@1

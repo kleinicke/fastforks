@@ -1,0 +1,2 @@
+{"side": "before", "ref": "omni-dc", "mode": "portable", "input": "994x1482", "ms": 557.817, "rounds": [557.626, 557.866, 557.817], "first_call_s": 0.983, "load_s": 2.03, "resident_mib": 968, "peak_over_resident_mib": 2894.5}
+{"side": "after", "ref": "omni-dc", "mode": "portable", "input": "994x1482", "ms": 394.99, "rounds": [394.99, 394.975, 395.037], "first_call_s": 0.768, "load_s": 1.85, "resident_mib": 966, "peak_over_resident_mib": 1720.8}

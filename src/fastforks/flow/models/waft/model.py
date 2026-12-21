@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+from functools import partial
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
@@ -12,11 +13,12 @@ from fastforks._core.checkpoint import check_fits
 from fastforks.flow._runner import Forward, Runner
 from fastforks.kernels import cudnn_hacc
 from fastforks.shared import mlx_wrap
-from fastforks.shared.cuda_graphs import SmallShapeGraphs
+from fastforks.shared.cuda_graphs import SmallShapeGraphs, TunablePairGraph
 from fastforks.shared.depth_anything_v2 import fold_layer_scale, sdpa_attention
 
 from .net import ViTWarpV8
-from .params import Params
+from .net.utils import Padder
+from .params import PAD_MULTIPLE, Params
 
 if TYPE_CHECKING:
     from fastforks.flow._runner import Context
@@ -28,7 +30,15 @@ def _net() -> ViTWarpV8:
     return ViTWarpV8(args)
 
 
-class Portable(Runner):
+def graph_pixels(image: torch.Tensor, _other: torch.Tensor) -> int:
+    """Padded work of one pair batch, including Padder's extra margin on each axis."""
+    padder = Padder(image.shape, factor=PAD_MULTIPLE)
+    left, right, top, bottom = padder._pad  # noqa: SLF001 - use the exact network padding
+    b, _, h, w = image.shape
+    return b * (h + top + bottom) * (w + left + right)
+
+
+class Portable(TunablePairGraph, Runner):
     """Plain PyTorch; on CUDA in fp16 the network runs under autocast (warping coordinates and the flow in fp32).
 
     The card says `pad = "none"`: the network normalises and pads itself (zeros after the normalisation, to multiples
@@ -57,7 +67,9 @@ class Portable(Runner):
     def _autocast(self, x: torch.Tensor) -> contextlib.AbstractContextManager:
         return torch.autocast(x.device.type, torch.float16) if self.fp16 else contextlib.nullcontext()
 
-    def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
+    _pair_pixels = staticmethod(graph_pixels)
+
+    def _forward_pair(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
         """Flow of a batch (the last iteration's)."""
         final_only = image1.is_cuda and not (
             torch.compiler.is_compiling() or torch.jit.is_tracing() or torch.is_grad_enabled()
@@ -81,7 +93,7 @@ class Kernels(Runner):
     def __init__(self, ctx: Context) -> None:
         """Build the network and prepare it for the kernels."""
         super().__init__(ctx)
-        from .kernels.inference import forward_kernels, graph_pixels, prepare_kernels  # noqa: PLC0415 - needs the kernel libraries
+        from .kernels.inference import adjacent, forward_kernels, prepare_kernels  # noqa: PLC0415 - needs the kernel libraries
 
         self.net = _net()
         sd = ctx.state_dict()
@@ -90,6 +102,7 @@ class Kernels(Runner):
         self.net.eval().to(ctx.device)
         prepare_kernels(self.net, ctx.device)
         self._forward = forward_kernels
+        self.adjacent = partial(adjacent, self.net, ctx.params.iters)
         self._graphs = SmallShapeGraphs(
             self._flow,
             pixels=self._GRAPH_PIXELS,

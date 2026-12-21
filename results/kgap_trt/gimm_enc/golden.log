@@ -1,0 +1,20 @@
+## check
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 2 items
+tests/test_golden.py::test_gpu[gimm-vfi-r@1-kernels] PASSED              [ 50%]
+tests/test_golden.py::test_gpu[gimm-vfi-r-p@1-kernels] PASSED            [100%]
+============================== 2 passed in 3.23s ===============================
+## record
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 2 items
+tests/test_golden.py::test_gpu[gimm-vfi-r@1-kernels] PASSED              [ 50%]
+tests/test_golden.py::test_gpu[gimm-vfi-r-p@1-kernels] PASSED            [100%]
+============================== 2 passed in 3.25s ===============================

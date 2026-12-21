@@ -1,0 +1,22 @@
+# ln_shapes.py, commit e0a0d52fb+torch_ln general (uncommitted), RTX 5060 Ti, 2026-12-06, bash results/kgap_trt/ocr_v5rec/env.sh lnsh results/kgap_trt/torch_ln/ln_shapes.py mm-grounding-dino-large:800x1344 depth-pro:1536x1536
+== mm-grounding-dino-large 800x1344
+  88689x256 x19: torch 394.0 us | torch_ln 234.9 us | copy 234.0 us
+  4200x768 x37: torch 27.0 us | torch_ln 8.4 us | copy 7.1 us
+  66466x192 x5: torch 294.4 us | torch_ln 147.7 us | copy 127.5 us
+  16700x384 x5: torch 75.1 us | torch_ln 18.6 us | copy 19.5 us
+  16700x768 x1: torch 132.1 us | torch_ln 127.7 us | copy 129.8 us
+  66466x192 float16 supported=False x1
+  1050x1536 x6: torch 10.1 us | torch_ln 6.0 us | copy 5.4 us
+  900x256 x31: torch 5.1 us | torch_ln 1.8 us | copy 1.5 us
+  4200x1536 x1: torch 34.5 us | torch_ln 15.4 us | copy 13.5 us
+  195x768 float32 supported=False x25
+  1050x3072 x1: torch 15.9 us | torch_ln 9.4 us | copy 7.2 us
+  195x256 x18: torch 2.2 us | torch_ln 1.4 us | copy 0.9 us
+  total per call: torch 10.77 ms | torch_ln 5.87 ms | copy 5.69 ms
+== depth-pro 1536x1536
+  20195x1024 x48: torch 216.2 us | torch_ln 215.0 us | copy 213.0 us
+  577x1024 x96: torch 5.4 us | torch_ln 2.5 us | copy 2.4 us
+  9216x1024 x1: torch 79.8 us | torch_ln 70.2 us | copy 68.7 us
+  2304x1024 x1: torch 17.5 us | torch_ln 6.3 us | copy 5.4 us
+  576x1024 x3: torch 5.6 us | torch_ln 2.7 us | copy 2.0 us
+  total per call: torch 11.01 ms | torch_ln 10.64 ms | copy 10.53 ms

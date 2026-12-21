@@ -53,6 +53,7 @@ from fastforks import (
     segmentation,
     stereo,
     tracking,
+    vision_language,
     volume,
 )
 from fastforks._core import kernels, registry
@@ -94,6 +95,7 @@ API: dict[str, Any] = {
     "calibration": calibration,
     "restoration": restoration,
     "tracking": tracking,
+    "vision_language": vision_language,
     "volume": volume,
 }
 SCENE_INPUTS = ("intrinsics", "cam_to_world", "depth_range")  # multiview: passed only where the model requires them
@@ -133,6 +135,7 @@ CPU_ALSO = {
     "rtmo-l@1": "CSPRep blocks without the 1 x 1 output conv (smallest: with it)",
     "rtmpose-t-face6@1": "1 : 1 crop, 106 keypoints (smallest: 3 : 4 crop, 17)",
     "rtmw-m@1": "RTMW: PAFPN neck and two-scale head (smallest: backbone and SimCC head only)",
+    "sam3.1@1": "the native facebookresearch/sam3 checkpoint, renamed on load (smallest: transformers keys)",
     "moge-3-vitl@1": "MoGe version 3 (smallest: version 2)",
     "resnet50.tv2_in1k@1": "bottleneck blocks (smallest: ResNet-18, basic blocks)",
 }
@@ -166,6 +169,8 @@ _SWEEP_OPTIONS: dict[str, dict[str, Any]] = {
     "moge": {"resolution_level": 0},
     "unik3d": {"resolution_level": 0},
     "zoedepth": {"flip": False},
+    # Unroll two full refinement passes for export. The normal stopping rule depends on the input.
+    "loopmap": {"long_side": 128, "max_steps": 2, "cutoff": 0.0},
     "vggt": {"long_side": 224},
     "vggt_omega": {"area_side": 256},
     "mapanything": {"long_side": 224},
@@ -388,6 +393,9 @@ def forward(m: Any, ref: str, want: dict[str, np.ndarray] | None) -> tuple[dict[
     elif task == "edges":
         r = m(img)
         maps = {"edges": r.edges}
+    elif task == "vision_language":
+        r = m(img)
+        maps = {"token_ids": r.token_ids}
     elif task == "ocr":  # texts as code points (`goldens.text_codes`)
         r = m(img)
         maps = {"boxes": r.boxes, "scores": r.scores, "texts": torch.from_numpy(goldens.text_codes(r.texts))}
@@ -777,9 +785,12 @@ def test_gpu(ref, mode, request, monkeypatch):
         ref, mode=mode, device="cuda", opts=options(ref, want), want=want, built=gpu_built(ref, mode)
     )
     err = gpu_parity(ref, mode, want, calls, backend)
-    _declared_launches(ref, set(API[TASK[ref]].model_card(ref).kernel_libs), used_libraries)
+    card = API[TASK[ref]].model_card(ref)
+    declared = set(card.kernel_libs_on(torch.device("cuda")))
+    _declared_launches(ref, declared, used_libraries)
     if record:
-        symbols = _used_symbols(ref)
+        # A run without a target-specific library provides no evidence for that library's symbols.
+        symbols = {k: v for k, v in _used_symbols(ref).items() if k in declared}
         for lib in {x.split(":")[0] for x in launched if x.split(":")[1] not in symbols.get(x.split(":")[0], {})}:
             # launched through a library wrapper or an f-string the scan cannot see: count the whole library; a launched
             # function without a manifest hash (e.g. a macro-generated export) drops the library's hashes, so its exact
@@ -796,15 +807,13 @@ def test_gpu(ref, mode, request, monkeypatch):
             "symbols": symbols,
             "gpu": torch.cuda.get_device_name(),
             "torch": torch.__version__,
-            "date": dt.datetime.now(dt.UTC).date().isoformat(),
+            "date": dt.datetime.now(dt.timezone.utc).date().isoformat(),
             "mean_px": round(float(err.mean()), 5),
             "p99_px": round(float(np.percentile(err, 99)), 5),
         }
         old = store["validated"].get(ref, {})
-        if sys.platform == "win32":  # the Windows record: its own slot, the Linux one stays
-            store["validated"][ref] = old | {"windows": rec}
-        else:  # the Linux record: the entry's own keys, other OS slots stay
-            store["validated"][ref] = rec | {k: old[k] for k in goldens.OS_SLOTS if k in old}
+        subset = torch.cuda.get_device_capability() if declared != set(card.kernel_libs) else None
+        store["validated"][ref] = goldens.record_validation(old, rec, subset=subset)
         goldens.dump(FAMILY[ref], store, TASK[ref])
 
 
@@ -987,6 +996,39 @@ def _built(tag: str) -> str:
     return tag.rsplit(":", 1)[0]
 
 
+def _validation_manifest(lib: str, targets: tuple[str, ...]) -> kernels.KernelManifest | None:
+    """Check optional kernels on the host that ships their target, even on a CPU-only test machine."""
+    manifest = _manifest(lib)
+    if not targets or manifest is None:
+        return manifest
+    system = "win32" if sys.platform == "win32" else "linux"
+    archs = {t.split(":")[1] for t in targets if t.startswith(system + ":")}
+    if not archs:
+        return None
+    if system == "linux" and archs.isdisjoint(manifest.files):
+        # Both Linux manifests use the same platform label. An Orin-only operation (sm_87)
+        # cannot validate the desktop build, or vice versa. Keep checking PTX / compatible
+        # SASS targets unless all requested architectures are native to the other build.
+        sibling = "manifest.toml" if manifest.system == "linux-aarch64" else "manifest.aarch64.toml"
+        path = Path(kernels.__file__).parents[1] / "kernels" / lib / sibling
+        if path.is_file() and archs.issubset(kernels.read_manifest(path).files):
+            return None
+    return manifest
+
+
+@pytest.mark.parametrize("machine", ["x86_64", "aarch64"])
+def test_linux_validation_distinguishes_desktop_and_jetson(monkeypatch, machine):
+    monkeypatch.setattr(kernels.sys, "platform", "linux")
+    monkeypatch.setattr(kernels.platform, "machine", lambda: machine)
+    orin = machine == "aarch64"
+    assert _validation_manifest("flow_upsample", ()) is not None
+    assert (_validation_manifest("flow_upsample", ("linux:sm_87",)) is not None) == orin
+    assert (_validation_manifest("flow_upsample", ("linux:sm_120",)) is not None) != orin
+    assert _validation_manifest("flow_upsample", ("linux:sm_87", "linux:sm_120")) is not None
+    assert _validation_manifest("flow_upsample", ("linux:sm_121",)) is not None
+    assert _validation_manifest("flow_upsample", ("win32:sm_89",)) is None
+
+
 @pytest.mark.parametrize("ref", sorted(GOLDEN))
 def test_kernels_validated(ref):
     """Every kernels variant was GPU-validated with the kernel builds in the current manifests (no GPU needed)."""
@@ -995,7 +1037,7 @@ def test_kernels_validated(ref):
         return
     records = goldens.validated_records(FAMILIES[FAMILY[ref]]["validated"].get(ref, {}))
     assert records, f"{ref}: max never validated; run the GPU goldens with --record"
-    manifests = {lib: _manifest(lib) for lib in card.kernel_libs}  # the ones this OS loads (Windows: DLL builds)
+    manifests = {lib: _validation_manifest(lib, card.kernel_targets.get(lib, ())) for lib in card.kernel_libs}
     if sys.platform == "win32" and any(m is not None and kernels.platform_reason(m) for m in manifests.values()):
         return  # a library has no Windows build yet (a Linux .so): kernels mode cannot run here, nothing to validate
     current = _used_symbols(ref)
@@ -1071,6 +1113,25 @@ def test_dump_keeps_multi_line_arrays(tmp_path, monkeypatch):
     store["validated"] = {"fam-a@1": {"kernels": ["lib@abc:sm_120"], "mean_px": 0.01}}
     goldens.dump("fam", store)
     assert extra in goldens.path("fam").read_text(encoding="utf-8")
+    assert goldens.load("fam") == store
+
+
+def test_subset_validation_preserves_full_run_and_other_targets(tmp_path, monkeypatch):
+    monkeypatch.setattr(goldens, "SRC", tmp_path)
+    (tmp_path / "stereo" / "models" / "fam").mkdir(parents=True)
+    full = {"kernels": ["lib@a:sm_120", "special@b:sm_120"]}
+    narrower = {"kernels": ["lib@a:sm_89"]}
+    other = {"kernels": ["lib@c:sm_87"]}
+    monkeypatch.setattr(goldens, "os_slot", lambda: None)
+    entry = goldens.record_validation(full, narrower, subset=(8, 9))
+    monkeypatch.setattr(goldens, "os_slot", lambda: "aarch64")
+    entry = goldens.record_validation(entry, other, subset=(8, 7))
+    monkeypatch.setattr(goldens, "os_slot", lambda: None)
+    assert goldens.record_validation(entry, full) == entry
+    assert entry["aarch64"] == other
+    assert goldens.validated_records(entry) == [full, other, narrower]
+    store = {"tolerance": dict(goldens.DEFAULT_TOLERANCE), "refs": {}, "validated": {"fam@1": entry}}
+    goldens.dump("fam", store)
     assert goldens.load("fam") == store
 
 

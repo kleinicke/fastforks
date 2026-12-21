@@ -1,0 +1,16 @@
+# Golden outputs of this family (tests/synth.py pair, files in $FASTFORKS_GOLDEN_PATH), written by
+# tools/golden/<family>.py from `upstream` (+ `patch` from tools/golden/patches/). [tolerance]: max |diff| on CPU
+# float32 (`cpu_atol`), and on GPU the main output's mean |diff| and 99th percentile (disparity: px; divided by the
+# reference's median |value| if `relative = true`). [validated]: kernel builds (`lib@build:target`) a GPU golden run
+# passed with (`pytest -m gpu --record`). Not shipped in wheels.
+
+[tolerance]
+cpu_atol = 0.002
+gpu_mean = 0.02
+gpu_p99 = 0.25
+
+[refs."loopmap@1"]
+sha256 = "1fa2e08efeff580c783212a2868859e2c9c5358652f631c685921e4cb8c346b2"
+upstream = "https://github.com/facebookresearch/loopmap@c9000a8307def5920f118fdb3dc70438f164d3f6"
+settings = "Official checkpoint, CPU float32, 4 views, long side 512, steps [7], torch 2.14.1+cu130"
+gated = true

@@ -7,7 +7,7 @@
 // round: the normalized coordinates in fp16, as grid_sample on an fp16 grid.
 template <bool round>
 __device__ inline float raster(float pixel, int size, int offset) {
-    const float cell = pixel * (size / 256.f) + offset;
+    const float cell = __fmaf_rn(pixel, size / 256.f, (float)offset);  // one rounding in every kernel (no hoisted product)
     float normalized = 2.f * (cell / size) - 1.f;
     if constexpr (round)
         normalized = __half2float(__float2half_rn(normalized));
@@ -46,6 +46,51 @@ __device__ void sample(const T* grid, const float* points, half* output,
     }
 }
 
+// sample<half, false> with 8 channels (16 bytes) a thread: channels contiguous (sc = 1), c, sy, sx multiples of 8 and
+// the grid 16-byte aligned (the wrapper checks). The same products and fmaf order per channel: bit-identical.
+__device__ __forceinline__ void sample_half8(const half* grid, const float* points, half* output, int t, int h, int w,
+                                            int c, int n, int64_t sb, int64_t st, int64_t sy, int64_t sx,
+                                            int64_t count) {
+    const int offset = blockIdx.x * blockDim.y + threadIdx.y;
+    if (offset >= 49) return;
+    const int c8 = c / 8;
+    for (int64_t point = blockIdx.y; point < count; point += gridDim.y) {
+        const float x = raster<false>(points[2 * point], w, offset % 7 - 3);
+        const float y = raster<false>(points[2 * point + 1], h, offset / 7 - 3);
+        const half* frame_base = grid + point / t / n * sb + point % t * st;
+        const bool inside = x > -1.f && x < w && y > -1.f && y < h;
+        const int ix = inside ? __float2int_rd(x) : 0, iy = inside ? __float2int_rd(y) : 0;
+        for (int v = threadIdx.x; v < c8; v += blockDim.x) {
+            float sum[8];
+            #pragma unroll
+            for (int k = 0; k < 8; ++k) sum[k] = 0.f;
+            if (inside) {
+                #pragma unroll
+                for (int dy = 0; dy < 2; ++dy) {
+                    #pragma unroll
+                    for (int dx = 0; dx < 2; ++dx) {
+                        if (unsigned(ix + dx) < unsigned(w) && unsigned(iy + dy) < unsigned(h)) {
+                            const float wx = dx ? x - ix : ix + 1 - x;
+                            const float wy = dy ? y - iy : iy + 1 - y;
+                            const float wxy = wx * wy;
+                            const uint4 raw = *reinterpret_cast<const uint4*>(
+                                frame_base + (iy + dy) * sy + (ix + dx) * sx + v * 8);
+                            const half* hv = reinterpret_cast<const half*>(&raw);
+                            #pragma unroll
+                            for (int k = 0; k < 8; ++k) sum[k] = fmaf(float(hv[k]), wxy, sum[k]);
+                        }
+                    }
+                }
+            }
+            uint4 packed;
+            half* ov = reinterpret_cast<half*>(&packed);
+            #pragma unroll
+            for (int k = 0; k < 8; ++k) ov[k] = __float2half_rn(sum[k]);
+            *reinterpret_cast<uint4*>(output + (point * 49 + offset) * c + v * 8) = packed;
+        }
+    }
+}
+
 #define ENTRY(name, T, round) \
 extern "C" __global__ void name(const T* grid, const float* points, half* output, \
         int t, int h, int w, int c, int n, int64_t sb, int64_t st, int64_t sy, \
@@ -56,6 +101,59 @@ extern "C" __global__ void name(const T* grid, const float* points, half* output
 ENTRY(sample_float, float, false)
 ENTRY(sample_half, half, true)
 ENTRY(sample_half_xy32, half, false)
+extern "C" __global__ void sample_half8_xy32(const half* grid, const float* points, half* output, int t, int h, int w,
+                                             int c, int n, int64_t sb, int64_t st, int64_t sy, int64_t sx, int64_t sc,
+                                             int64_t count) {
+    sample_half8(grid, points, output, t, h, w, c, n, sb, st, sy, sx, count);
+}
+
+// sample_half8_xy32 with the block's 256 threads over a point's (offset, 8-channel vector) pairs: the (offset, vector)
+// = (threadIdx.y, threadIdx.x) blocks leave 24 / 16 of 32 lanes idle at 64 / 128 channels (Orin: each of LocoTrack's
+// three neighbourhood calls took 1.15 ms at 64, 128 and 256 channels alike). Same per-channel math: bit-identical.
+// grid (1, points), block (256, 1, 1).
+extern "C" __global__ void __launch_bounds__(256) sample_half8d_xy32(const half* grid, const float* points,
+                                                                      half* output, int t, int h, int w, int c, int n,
+                                                                      int64_t sb, int64_t st, int64_t sy, int64_t sx,
+                                                                      int64_t sc, int64_t count) {
+    const int c8 = c / 8, items = 49 * c8;
+    for (int64_t point = blockIdx.y; point < count; point += gridDim.y) {
+        const float px = points[2 * point], py = points[2 * point + 1];
+        const half* frame_base = grid + point / t / n * sb + point % t * st;
+        for (int e = threadIdx.x; e < items; e += blockDim.x) {
+            const int offset = e / c8, v = e - offset * c8;
+            const float x = raster<false>(px, w, offset % 7 - 3);
+            const float y = raster<false>(py, h, offset / 7 - 3);
+            const bool inside = x > -1.f && x < w && y > -1.f && y < h;
+            const int ix = inside ? __float2int_rd(x) : 0, iy = inside ? __float2int_rd(y) : 0;
+            float sum[8];
+            #pragma unroll
+            for (int k = 0; k < 8; ++k) sum[k] = 0.f;
+            if (inside) {
+                #pragma unroll
+                for (int dy = 0; dy < 2; ++dy) {
+                    #pragma unroll
+                    for (int dx = 0; dx < 2; ++dx) {
+                        if (unsigned(ix + dx) < unsigned(w) && unsigned(iy + dy) < unsigned(h)) {
+                            const float wx = dx ? x - ix : ix + 1 - x;
+                            const float wy = dy ? y - iy : iy + 1 - y;
+                            const float wxy = wx * wy;
+                            const uint4 raw = *reinterpret_cast<const uint4*>(
+                                frame_base + (iy + dy) * sy + (ix + dx) * sx + v * 8);
+                            const half* hv = reinterpret_cast<const half*>(&raw);
+                            #pragma unroll
+                            for (int k = 0; k < 8; ++k) sum[k] = fmaf(float(hv[k]), wxy, sum[k]);
+                        }
+                    }
+                }
+            }
+            uint4 packed;
+            half* ov = reinterpret_cast<half*>(&packed);
+            #pragma unroll
+            for (int k = 0; k < 8; ++k) ov[k] = __float2half_rn(sum[k]);
+            *reinterpret_cast<uint4*>(output + (point * 49 + offset) * c + v * 8) = packed;
+        }
+    }
+}
 
 // LocoTrack's initial estimate of one (frame, query) pair in one block: the 32 x 32 cost bilinearly upsampled to
 // 64 x 64 (align_corners=False, fp32), the per-channel mean / max / min of [upsampled, 64 x 64 cost], the 3 x 3 SAME
@@ -231,6 +329,56 @@ extern "C" __global__ void __launch_bounds__(256) group_norm_relu(
     }
 }
 
+// group_norm_relu for a = 1 samples of n = c * b <= 256 values whose groups are 8-value aligned runs of a power of two
+// lanes: one warp per sample (each lane one 16-byte vector), the group statistics reduced among the group's lanes.
+// The per-(sample, group) warp of group_norm_relu leaves the GPU latency-bound on CMDTop's 16-value groups (Orin,
+// 3072 x 128 in 8 groups: 382 us). Same math; the sums run in another order (float32).
+extern "C" __global__ void __launch_bounds__(256) group_norm_relu_v8(
+        const half* x, const half* gamma, const half* beta, half* y,
+        int64_t samples, int groups, int c, int b, float eps) {
+    const int64_t sample = (int64_t(blockIdx.x) * blockDim.x + threadIdx.x) / 32;
+    const int lane = threadIdx.x % 32;
+    if (sample >= samples) return;  // warp-uniform
+    const int n = c * b, inner = n / groups, lpg = inner / 8;
+    const bool on = lane * 8 < n;
+    const int64_t at = sample * n + lane * 8;
+    float v[8];
+    float sum = 0.f;
+    uint4 q = make_uint4(0u, 0u, 0u, 0u);
+    if (on) q = *reinterpret_cast<const uint4*>(x + at);
+    const __half2* h = reinterpret_cast<const __half2*>(&q);
+    #pragma unroll
+    for (int k = 0; k < 4; ++k) {
+        const float2 f = __half22float2(h[k]);
+        v[2 * k] = f.x;
+        v[2 * k + 1] = f.y;
+        sum += f.x + f.y;
+    }
+    for (int o = 1; o < lpg; o <<= 1) sum += __shfl_xor_sync(0xffffffffu, sum, o);
+    const float mean = sum / inner;
+    float sq = 0.f;
+    #pragma unroll
+    for (int k = 0; k < 8; ++k) sq += (v[k] - mean) * (v[k] - mean);
+    for (int o = 1; o < lpg; o <<= 1) sq += __shfl_xor_sync(0xffffffffu, sq, o);
+    const float rstd = rsqrtf(sq / inner + eps);
+    if (!on) return;
+    uint4 r;
+    __half2* o2 = reinterpret_cast<__half2*>(&r);
+    #pragma unroll
+    for (int k = 0; k < 4; ++k) {
+        float out[2];
+        #pragma unroll
+        for (int e = 0; e < 2; ++e) {
+            const int ch = (lane * 8 + 2 * k + e) / b;
+            const float scale = rstd * __half2float(gamma[ch]);
+            const float shift = __half2float(beta[ch]) - mean * scale;
+            out[e] = fmaxf(v[2 * k + e] * scale + shift, 0.f);
+        }
+        o2[k] = __floats2half2_rn(out[0], out[1]);
+    }
+    *reinterpret_cast<uint4*>(y + at) = r;
+}
+
 // InstanceNorm2d + ReLU of a channels-last fp16 map [n, h * w, c] (c % 8 == 0, c <= 256), three launches:
 // in_partial (per block of pixel rows: per-channel sum and sum of squares, shifted by pixel 0 for stability),
 // in_finish (per (sample, channel): scale and shift in float32) and in_apply (y = relu(x * scale + shift), `y` may be `x`).
@@ -316,4 +464,61 @@ extern "C" __global__ void in_apply(const half* x, const float* ss, half* y, int
         o2[j] = __floats2half2_rn(fmaxf(f.x * s[4 * j] + s[4 * j + 1], 0.f), fmaxf(f.y * s[4 * j + 2] + s[4 * j + 3], 0.f));
     }
     *reinterpret_cast<uint4*>(y + i * 8) = o;
+}
+
+// The pre-LayerNorm transformer's residual step: h += y (fp16 y widened, the float32 add of `h + y`), then
+// layer_norm(h) * gamma + beta rounded to fp16, one warp per row of C (a multiple of 128, at most 1024) values.
+// y may be null (no add). Two-pass float32 statistics: the result can differ from torch's Welford kernel by a float32
+// ulp before the fp16 rounding.
+extern "C" __global__ void __launch_bounds__(256) add_layer_norm_half(
+        float* h, const half* y, const float* gamma, const float* beta, half* out, int rows, int c, float eps) {
+    const int row = (blockIdx.x * blockDim.x + threadIdx.x) / 32;
+    const int lane = threadIdx.x % 32;
+    if (row >= rows) return;  // warp-uniform
+    const int chunks = c / 128;
+    float* hr = h + int64_t(row) * c;
+    float v[32];
+    float sum = 0.f;
+    #pragma unroll
+    for (int j = 0; j < 8; ++j) {
+        if (j < chunks) {
+            const int i = (j * 32 + lane) * 4;
+            float4 a = *reinterpret_cast<const float4*>(hr + i);
+            if (y) {
+                const uint2 raw = *reinterpret_cast<const uint2*>(y + int64_t(row) * c + i);
+                const __half2* yh = reinterpret_cast<const __half2*>(&raw);
+                const float2 y0 = __half22float2(yh[0]), y1 = __half22float2(yh[1]);
+                a.x = a.x + y0.x; a.y = a.y + y0.y; a.z = a.z + y1.x; a.w = a.w + y1.y;
+                *reinterpret_cast<float4*>(hr + i) = a;
+            }
+            v[4 * j] = a.x; v[4 * j + 1] = a.y; v[4 * j + 2] = a.z; v[4 * j + 3] = a.w;
+            sum += (a.x + a.y) + (a.z + a.w);
+        }
+    }
+    for (int o = 16; o > 0; o >>= 1) sum += __shfl_xor_sync(0xffffffffu, sum, o);
+    const float mean = sum / c;
+    float sq = 0.f;
+    #pragma unroll
+    for (int j = 0; j < 8; ++j) {
+        if (j < chunks) {
+            #pragma unroll
+            for (int e = 0; e < 4; ++e) sq += (v[4 * j + e] - mean) * (v[4 * j + e] - mean);
+        }
+    }
+    for (int o = 16; o > 0; o >>= 1) sq += __shfl_xor_sync(0xffffffffu, sq, o);
+    const float rstd = rsqrtf(sq / c + eps);
+    #pragma unroll
+    for (int j = 0; j < 8; ++j) {
+        if (j < chunks) {
+            const int i = (j * 32 + lane) * 4;
+            const float4 g = *reinterpret_cast<const float4*>(gamma + i);
+            const float4 b = *reinterpret_cast<const float4*>(beta + i);
+            uint2 r;
+            __half2* o2 = reinterpret_cast<__half2*>(&r);
+            o2[0] = __floats2half2_rn((v[4 * j] - mean) * rstd * g.x + b.x, (v[4 * j + 1] - mean) * rstd * g.y + b.y);
+            o2[1] = __floats2half2_rn((v[4 * j + 2] - mean) * rstd * g.z + b.z,
+                                      (v[4 * j + 3] - mean) * rstd * g.w + b.w);
+            *reinterpret_cast<uint2*>(out + int64_t(row) * c + i) = r;
+        }
+    }
 }

@@ -19,9 +19,13 @@ import importlib.machinery
 import importlib.util
 import logging
 import sys
-import tomllib
 import types
 from pathlib import Path
+
+if sys.version_info >= (3, 11):
+    import tomllib
+else:  # fastforks-core depends on it there
+    import tomli as tomllib
 
 PACK = "fastforks-commercial"
 FULL = "fastforks"  # the registry id of the pack with every model; its nodes win when both are installed

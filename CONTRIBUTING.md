@@ -78,11 +78,17 @@ binaries via `FASTFORKS_KERNEL_PATH` (e.g. `build/kernels` after `tools/build_ke
 The ONNX export tests (ONNX Runtime against `module()`, ~30 min on the CPU) run only for a release, with
 `FASTFORKS_ONNX_TESTS=1`.
 `tools/stage_hf.py` stages the kernel binaries, the goldens and the weights repos for their Hugging Face repos
-(`fastforks/kernels`, dataset `fastforks/reference-outputs`, the private legacy repo `fastforks/mirrors` (no card uses it), and `weights`: one repo per weight
+(`fastforks/kernel-libs`, dataset `fastforks/reference-outputs`, the private legacy repo `fastforks/mirrors` (no card uses it), and `weights`: one repo per weight
 file we changed, named upstream stem + dtype, from `tools/weights_repos.toml`) and prints the upload command; uploads are a
 maintainer step. With `--standin` it builds a local copy of those repos under OUT instead, and
 `FASTFORKS_HF_ENDPOINT=file://OUT` points every download from them there (other URLs are unchanged), so new kernel
 builds and goldens can be tested end to end before they are published.
+
+For a kernel release, collect the build directories from each platform. For example, run
+`uv run python tools/stage_hf.py kernels OUT --from linux/build/kernels --from windows/build/kernels --from jetson/build/kernels`.
+The first file matching each manifest size and SHA-256 wins. If any build is missing or stale, the command lists
+all unresolved files before creating OUT. Staging also rejects Linux x86-64 shared libraries that require
+a glibc newer than 2.34. Use an older sysroot via `--ccbin` for those builds.
 
 ## Code rules
 
@@ -201,7 +207,12 @@ Checklist:
    with `torch.export`.
 6. **Kernels backend.** Kernels go into a shared library under `src/fastforks/kernels/<lib>/` (reuse an existing one if
    it fits) with a `meta.toml` (`licence`, `derived_from`; must be permissive); list the libraries in
-   `modes.kernels.kernels`. Rebuild with `tools/build_kernels.py`, which regenerates the manifest, then run
+   `modes.kernels.kernels`. If only some GPUs use a library, add e.g.
+   `kernel_targets = { flash_hacc = ["linux:sm_120"] }` in that table. Gate the optimization on membership in
+   `ctx.card.kernel_libs_on(ctx.device)`. This tests the exact device capability and platform before the loader
+   chooses a compatible binary. If a variant has no use for some CUDA libraries on any device, put
+   `omit_kernels = ["fastbb", "dpt_fused"]` in its `[[variants]]` block. Named model loads and downloads
+   exclude these libraries before applying target restrictions. Rebuild with `tools/build_kernels.py`, which regenerates the manifest, then run
    `pytest -m gpu --record` on a GPU: it writes the validated kernel builds per variant into `[validated]` of the
    family's golden.toml, and the CPU suite fails for any kernels variant whose current builds were not validated.
 7. **Revision.** Bump a variant's `revision` whenever weights or numerics change, and regenerate its golden.

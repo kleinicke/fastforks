@@ -1,0 +1,6 @@
+== moge-2-vits-normal 994x1482: grid 49x73, levels [(49, 73, 384), (98, 146, 256), (196, 292, 128), (392, 584, 64), (784, 1168, 32)]
+cast  median 0.913 ms  max|diff| 0.000977  elements differing 8783
+half  median 0.659 ms  max|diff| 0.000977  elements differing 18792278
+mm    median 1.646 ms  max|diff| 0.000977  elements differing 8783
+flat  median 0.953 ms  max|diff| 0.000977  elements differing 10006
+cast_c median 0.824 ms  max|diff| 0.000977  elements differing 8783

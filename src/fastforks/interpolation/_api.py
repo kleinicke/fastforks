@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import functools
-import math
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -18,7 +18,7 @@ from fastforks._core.lazy import lazy
 from fastforks._core.linux_graph_defaults import ImagePair
 from fastforks._core.model import Backend
 from fastforks._core.outputs import NumpyOutputs, save_images
-from fastforks.interpolation._runner import crop, scale, scale_host
+from fastforks.interpolation._runner import Runner, crop, scale, scale_host
 
 if TYPE_CHECKING:
     import os
@@ -26,7 +26,6 @@ if TYPE_CHECKING:
 
     import torch
 
-    from fastforks.interpolation._runner import Runner
 else:
     torch = lazy("torch")
 
@@ -62,6 +61,13 @@ class InterpolationResult(NumpyOutputs):
             InputError: Unknown suffix, or a batch and a path without `{i}`.
         """
         save_images(path, self.frame, type(self).__name__, IMAGE_SUFFIXES, write_rgb)
+
+
+def _timestep(value: float) -> float:
+    if not isinstance(value, (int, float)) or not 0 <= value <= 1:
+        msg = f"timestep must be a number in [0, 1], got {value!r}"
+        raise InputError(msg)
+    return float(value)
 
 
 class InterpolationModel(core.Model):
@@ -113,23 +119,55 @@ class InterpolationModel(core.Model):
         Raises:
             InputError: Unsupported, mismatched or too small inputs, or a `timestep` outside `[0, 1]`.
         """
-        if not (isinstance(timestep, (int, float)) and math.isfinite(timestep) and 0 <= timestep <= 1):
-            msg = f"timestep must be a number in [0, 1], got {timestep!r}"
-            raise InputError(msg)
+        t = _timestep(timestep)
         t1, t2 = to_rgb_pair(image1, image2, self._device, ("image1", "image2"))
         self._check_size(t1)
-        t = float(timestep)
         # Only the ordinary midpoint call can match the measured pair route.
         call = ImagePair(image1, image2) if t == _MIDPOINT else None
         maps = unbatch(self._batched(functools.partial(self._run, timestep=t), t1, t2, graph_input=call), image1)
         return InterpolationResult(maps["frame"], self.variant.ref, self.backend, self.options)
 
-    def _run(self, image1: torch.Tensor, image2: torch.Tensor, *, timestep: float) -> dict[str, torch.Tensor]:
+    @core._typo_checked  # noqa: SLF001 - preserve output conversion and the device guards
+    def interpolate_many(
+        self, image1: ImageLike, image2: ImageLike, *, timesteps: Sequence[float]
+    ) -> list[InterpolationResult]:
+        """Render several frames for one pair or batch of pairs, in the requested order.
+
+        For 4x interpolation, use `model.interpolate_many(a, b, timesteps=(0.25, 0.5, 0.75))`.
+        Each result has the shape and metadata of a single call. Repeated times are allowed.
+        The inputs are read once. Runners can keep intermediate features until the last frame
+        in the call, which can increase peak memory. Use separate calls to limit memory use.
+
+        Raises:
+            InputError: Invalid images, an empty sequence or a time outside `[0, 1]`.
+        """
+        if not isinstance(timesteps, Sequence) or isinstance(timesteps, (str, bytes)) or not timesteps:
+            msg = "timesteps must be a non-empty sequence of numbers in [0, 1]"
+            raise InputError(msg)
+        times = tuple(_timestep(t) for t in timesteps)
+        t1, t2 = to_rgb_pair(image1, image2, self._device, ("image1", "image2"))
+        self._check_size(t1)
+        call = ImagePair(image1, image2) if times == (_MIDPOINT,) else None
+        run = functools.partial(self._run, timestep=times[0] if len(times) == 1 else times)
+        maps = unbatch(self._batched(run, t1, t2, graph_input=call), image1)
+        return [InterpolationResult(frame, self.variant.ref, self.backend, self.options) for frame in maps.values()]
+
+    def _run(
+        self, image1: torch.Tensor, image2: torch.Tensor, *, timestep: float | tuple[float, ...]
+    ) -> dict[str, torch.Tensor]:
         """Scale, pad, run, crop and check one chunk."""
         r = self._runner
         io = self.variant.io
         sc: Any = scale_host if self._device is arrays.HOST else scale
         (p1, region), (p2, _) = r.pad(sc(image1, io)), r.pad(sc(image2, io))
+        if isinstance(timestep, tuple):
+            # The translated MLX runners replace single-frame methods on a portable subclass.
+            frames = Runner.frames(r, p1, p2, timestep) if self.backend.device == "mlx" else r.frames(p1, p2, timestep)
+            shapes = {"frame": tuple(image1.shape)}
+            return {
+                str(i): self._check_outputs({"frame": crop(frame, region)}, shapes)["frame"]
+                for i, frame in zip(range(len(timestep)), frames, strict=True)
+            }
         out = {k: crop(v, region) for k, v in r(p1, p2, timestep).items()}
         return self._check_outputs(out, {"frame": tuple(image1.shape)})
 

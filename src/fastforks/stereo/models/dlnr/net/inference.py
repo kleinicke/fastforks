@@ -60,7 +60,7 @@ def _upsample(flow, mask, factor):
     return up.reshape(N, 1, factor * H, factor * W)
 
 
-def _refine(model, flow, i1, i2):
+def refine(model, flow, i1, i2):
     """Upstream: flow + NormalizationRefinement(flow, ...) if every flow value is negative (fp32)."""
     ref = model.normalizationRefinement
     neg = flow.amax(dim=(1, 2, 3)) < 0
@@ -78,13 +78,21 @@ def _refine(model, flow, i1, i2):
     return refined(flow, i1, i2, neg) if bool(neg.any()) else flow
 
 
+# fastforks: the decision to refine depends on the current prediction, so only capture predict_flow.
+def normalize_pair(left, right):
+    return 2 * (left / 255.0) - 1.0, 2 * (right / 255.0) - 1.0
+
+
 def forward(model, left, right, iters):
+    i1, i2 = normalize_pair(left, right)
+    return -refine(model, predict_flow(model, i1, i2, iters), i1, i2)[:, 0]
+
+
+def predict_flow(model, i1, i2, iters):
     a = model.args
     ub = model.update_block
     dt = ub.lstm08.gates.weight.dtype
-    mf = torch.channels_last if left.is_cuda else torch.contiguous_format
-    i1 = 2 * (left / 255.0) - 1.0
-    i2 = 2 * (right / 255.0) - 1.0
+    mf = torch.channels_last if i1.is_cuda else torch.contiguous_format
     *cnet_list, x = model.extractor(torch.cat((i1, i2), dim=0).to(dt).contiguous(memory_format=mf))
     fmap1, fmap2 = model.volume_conv(x).float().split(dim=0, split_size=x.shape[0] // 2)
     del x
@@ -94,8 +102,8 @@ def forward(model, left, right, iters):
     del cnet_list, fmap1, fmap2
 
     b, _, h, w = net[0].shape
-    x0 = torch.arange(w, device=left.device, dtype=torch.float32).view(1, 1, 1, w)
-    flow = torch.zeros(b, 1, h, w, device=left.device, dtype=torch.float32)  # x-flow (upstream's y-flow stays 0)
+    x0 = torch.arange(w, device=i1.device, dtype=torch.float32).view(1, 1, 1, w)
+    flow = torch.zeros(b, 1, h, w, device=i1.device, dtype=torch.float32)  # x-flow (upstream's y-flow stays 0)
     for _ in range(iters):
         corr = corr_fn(x0 + flow).to(dt)
         flow2 = torch.cat([flow, torch.zeros_like(flow)], dim=1).to(dt).contiguous(memory_format=mf)
@@ -111,4 +119,4 @@ def forward(model, left, right, iters):
     del net
     flow = _upsample(flow, mask, 2**a.n_downsample)
     del mask
-    return -_refine(model, flow, i1, i2)[:, 0]
+    return flow

@@ -28,7 +28,7 @@ import zipfile
 from collections import OrderedDict, defaultdict
 from collections.abc import Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Self
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -43,10 +43,12 @@ except ImportError:  # numpy 1
     from numpy.core.multiarray import scalar as _scalar
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Collection, Sequence
     from typing import BinaryIO
 
     import torch
+
+    from fastforks._core.compat import Self
 else:
     torch = lazy("torch")
 
@@ -262,6 +264,7 @@ _SAFETENSORS_DTYPES = {
     "BOOL": "bool",
 }
 _READ_CHUNK = 1 << 30  # fixed: below Windows' 2 GiB limit of one read() call
+_PREFETCH_CHUNK = 16 << 20  # fixed: bytes of one read-ahead read
 _SAFETENSORS_MMAP_MIN_BYTES = 1 << 20  # fixed: small tensors keep the shared mapping
 
 
@@ -282,6 +285,28 @@ def _safetensors_header(f: io.RawIOBase, path: Path) -> tuple[int, dict[str, tup
             raise WeightsError(msg)
         entries[k] = (getattr(torch, _SAFETENSORS_DTYPES[e["dtype"]]), torch.Size(e["shape"]), start, end)
     return 8 + n, entries
+
+
+FOLDED_BN = "fastforks_folded_bn"  # metadata of a pre-folded file: JSON {BatchNorm prefix: channels}
+
+
+def bn_stand_ins(path: Path, keys: Collection[str]) -> dict[str, torch.Tensor]:
+    """The BatchNorm tensors a pre-folded safetensors file leaves out, as stand-ins (`fastforks.shared.bn_fold`).
+
+    Its convolutions hold the folded weights and biases; gamma 1, running_var 1 and running_mean -0.0 make the
+    runtime fold a no-op (`bn_fold.stand_in`), and beta is 0 where the file has none (the shift is in the conv bias).
+    Nothing for any other file, so an old file loads as before and a folded one is never folded twice.
+    """
+    with path.open("rb") as f:
+        n = int.from_bytes(f.read(8), "little")
+        meta = json.loads(f.read(n)).get("__metadata__") or {}
+    out = {}
+    for bn, c in json.loads(meta.get(FOLDED_BN, "{}")).items():
+        out[f"{bn}.weight"] = out[f"{bn}.running_var"] = torch.ones(c)
+        out[f"{bn}.running_mean"] = torch.full((c,), -0.0)
+        if f"{bn}.bias" not in keys:
+            out[f"{bn}.bias"] = torch.zeros(c)
+    return out
 
 
 def _checkpoint_is_cached(source: io.RawIOBase) -> bool:
@@ -365,7 +390,83 @@ def load_mapped_safetensors(
             else:
                 region = np.memmap(source, dtype=np.uint8, mode="c", offset=base + start, shape=(end - start,))
                 state[name] = torch.from_numpy(region).view(dtype).reshape(shape)
+        for key, value in bn_stand_ins(path, entries).items():
+            if (name := key if rename is None else rename(key)) is not None:
+                state[name] = value
     return state
+
+
+_read_ahead_lock = threading.Lock()
+_read_ahead_threads: dict[Path, threading.Thread] = {}  # the read-ahead of each file this process started
+
+
+def _read_through(path: Path, key: Callable[[str], Any]) -> None:
+    """Read `path` into the page cache: a safetensors file tensor by tensor in `key` order, else front to back."""
+    try:
+        with path.open("rb", buffering=0) as f:
+            buf = bytearray(_PREFETCH_CHUNK)
+            spans = [(0, path.stat().st_size)]  # a torch zip (memory-mapped, in file order) or a pickle
+            if _is_safetensors(path):
+                base, entries = _safetensors_header(f, path)
+                spans = [(base + e[2], base + e[3]) for _, e in sorted(entries.items(), key=lambda kv: key(kv[0]))]
+            for start, end in spans:
+                pos = start
+                f.seek(pos)  # the handle is this thread's own; seek + readinto also runs on Windows (no os.preadv)
+                while pos < end:
+                    got = f.readinto(memoryview(buf)[: min(_PREFETCH_CHUNK, end - pos)])
+                    if not got:
+                        return
+                    pos += got
+    except (OSError, ValueError, WeightsError):
+        return
+
+
+def _natural_key(name: str) -> list[int | str]:
+    return [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", name)]
+
+
+def read_ahead(path: Path, order: Callable[[str], Any] | None = None) -> threading.Thread:
+    """Start a daemon thread that reads the checkpoint `path` into the page cache (a safetensors file tensor by tensor).
+
+    For a conversion that visits the memory-mapped tensors in a known order (`order`: tensor name -> sort key, default
+    the names naturally sorted, `blocks.2` before `blocks.10`): the disk reads while the converting thread computes,
+    instead of one after the other (PE G/14, 7.5 GB at about 0.84 GB/s off an external disk, is 9 s of the first
+    load's 25). Another format is read front to back. Only a hint: an unreadable file or a failed read ends the thread.
+    The pages are file cache the system evicts at will, so the process's own footprint does not grow.
+    A second call for a file whose thread still runs returns that thread (the port and its network both ask).
+    """
+    thread = threading.Thread(
+        target=_read_through, args=(path, order or _natural_key), name="fastforks-read-ahead", daemon=True
+    )
+    with _read_ahead_lock:
+        if (started := _read_ahead_threads.get(path)) is not None and started.is_alive():
+            return started
+        _read_ahead_threads[path] = thread
+        thread.start()
+    return thread
+
+
+def read_ahead_files(paths: Sequence[Path]) -> threading.Thread:
+    """`read_ahead` for several checkpoints one after the other, in the order given (one daemon thread).
+
+    For a conversion that reads its weight files in turn (a diffusion model's text encoder, UNet and VAE): the disk
+    serves the file the converter needs first at full speed instead of sharing its bandwidth between files, and
+    reads on while the converter computes. A file whose read-ahead still runs is not started twice.
+    """
+
+    def run() -> None:
+        for path in paths:
+            _read_through(path, _natural_key)
+
+    thread = threading.Thread(target=run, name="fastforks-read-ahead", daemon=True)
+    with _read_ahead_lock:
+        running = [t for p in paths if (t := _read_ahead_threads.get(p)) is not None and t.is_alive()]
+        if running and len(running) == len(paths):
+            return running[0]
+        for p in paths:
+            _read_ahead_threads[p] = thread
+        thread.start()
+    return thread
 
 
 class SafetensorsReader:
@@ -505,6 +606,7 @@ def load_state_dict(
         from safetensors.torch import load_file  # noqa: PLC0415 - only for safetensors weights
 
         ckpt: object = load_file(path)
+        ckpt.update(bn_stand_ins(path, ckpt))
         key = None  # a safetensors file is flat: the state dict itself (also a float16 copy of a nested checkpoint)
     elif _is_npz(path):  # numpy archive (e.g. a JAX checkpoint): arrays only, no pickles
         try:

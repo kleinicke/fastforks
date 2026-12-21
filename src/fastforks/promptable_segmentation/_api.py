@@ -22,7 +22,8 @@ from fastforks._core.lazy import lazy
 from fastforks._core.linux_graph_defaults import ConceptDecode, PromptDecode
 from fastforks._core.model import Backend, Dtype, ModeArg
 from fastforks._core.outputs import MapOutputs, NumpyOutputs
-from fastforks._core.upload import device_tensor, to_device
+from fastforks._core.upload import device_tensor
+from fastforks.promptable_segmentation._runner import StoredVideoFrames
 
 if TYPE_CHECKING:
     import os
@@ -40,6 +41,7 @@ __all__ = [
     "ConceptModelId",
     "ConceptSegmentationModel",
     "ConceptSegmentationResult",
+    "ConceptVideoFrame",
     "ImageEmbeddings",
     "InContextModelId",
     "InContextSegmentationModel",
@@ -47,6 +49,7 @@ __all__ = [
     "PromptLike",
     "PromptableSegmentationModel",
     "PromptableSegmentationResult",
+    "VideoEmbeddings",
     "VideoSegmentationResult",
     "list_models",
     "load",
@@ -56,7 +59,7 @@ __all__ = [
 TASK = "promptable_segmentation"
 PromptLike: TypeAlias = "torch.Tensor | np.ndarray | list[Any] | tuple[Any, ...]"
 """A prompt array: torch tensor, numpy array or nested lists / tuples of numbers."""
-ConceptModelId = Literal["clipseg", "clipseg@1", "sam3", "sam3@1"]
+ConceptModelId = Literal["clipseg", "clipseg@1", "sam3", "sam3@1", "sam3.1", "sam3.1@1"]
 """Ids of the concept models (text / exemplar prompts): `load` returns a `ConceptSegmentationModel` for them."""
 InContextModelId = Literal["insid3-vitl16", "insid3-vitl16@1"]
 """Ids of the in-context models (reference images + masks): `load` returns an `InContextSegmentationModel` for them."""
@@ -158,6 +161,22 @@ class ImageEmbeddings:
 
 
 @dataclass(frozen=True)
+class VideoEmbeddings:
+    """Host-backed visual features reusable for a clip's spatial or text prompts on the same backend."""
+
+    features: tuple[torch.Tensor, ...]
+    image_size: tuple[int, int]
+    model: str
+    backend: Backend
+    prompts: Literal["spatial", "text"]
+    options: Mapping[str, Any] = field(default_factory=dict)
+
+    def __len__(self) -> int:
+        """Number of encoded video frames."""
+        return len(self.features)
+
+
+@dataclass(frozen=True)
 class PromptableSegmentationResult(MapOutputs):
     """Masks for a set of prompts on one image, on the model's device.
 
@@ -186,6 +205,21 @@ class PromptableSegmentationResult(MapOutputs):
     options: Mapping[str, Any] = field(default_factory=dict)
 
     _save_fields = ("masks",)
+
+
+@dataclass(frozen=True)
+class ConceptVideoFrame(NumpyOutputs):
+    """Text-prompted instances in one video frame, in ascending track ID order.
+
+    ids are stable zero-based track IDs. scores are the detector probabilities at first observation.
+    boxes_xywh are normalized to the frame size and enclose each mask before overlap resolution.
+    masks are disjoint boolean arrays of shape [objects, height, width]. All fields reside on the CPU.
+    """
+
+    ids: torch.Tensor
+    scores: torch.Tensor
+    boxes_xywh: torch.Tensor
+    masks: torch.Tensor
 
 
 @dataclass(frozen=True)
@@ -280,7 +314,7 @@ class PromptableSegmentationModel(core.Model):
         Raises:
             InputError: Unsupported or too small image.
         """
-        emb = self._embed_tensor(self._to_batch(image))
+        emb = self._embed_tensor(self._to_batch(image), reusable=True)
         if self._device is arrays.HOST and arrays.get_outputs() == "torch":  # an array runner: tensors as before
             return replace(emb, features=arrays.convert(dict(emb.features), "torch"))
         return emb
@@ -291,12 +325,13 @@ class PromptableSegmentationModel(core.Model):
         self._check_size(x)
         return x
 
-    def _embed_tensor(self, x: torch.Tensor) -> ImageEmbeddings:
+    def _embed_tensor(self, x: torch.Tensor, *, reusable: bool = False) -> ImageEmbeddings:
         """The image encoder on a batch from `_to_batch`."""
         size = (int(x.shape[-2]), int(x.shape[-1]))
         b = max(1, self._runner.batch or x.shape[0])
         with self._session(graph_input=x):
-            parts = [self._runner.embed(x[i : i + b]) for i in range(0, x.shape[0], b)]
+            embed = self._runner.embed_for_prompts if reusable else self._runner.embed
+            parts = [embed(x[i : i + b]) for i in range(0, x.shape[0], b)]
         features = parts[0] if len(parts) == 1 else {k: arrays.cat([p[k] for p in parts]) for k in parts[0]}
         return ImageEmbeddings(features, size, self.variant.ref, self.backend, self.options)
 
@@ -430,19 +465,87 @@ class PromptableSegmentationModel(core.Model):
             maps["masks"], maps["iou_scores"], maps["pred_masks"], self.variant.ref, self.backend, self.options
         )
 
-    def video(  # noqa: C901 - input checks per prompt kind
+    def get_video_embeddings(
         self,
         frames: Sequence[ImageLike] | np.ndarray | torch.Tensor,
+        *,
+        prompts: Literal["spatial", "text"] = "spatial",
+    ) -> VideoEmbeddings:
+        """Encode a SAM 2, SAM 3 or SAM 3.1 clip once for repeated video prompts.
+
+        Use spatial features for `video`, or SAM 3.1 text features for `concept_video`.
+        These modes follow the respective predictor's frame preprocessing. Features live in host memory for the
+        lifetime of the returned object. Budget 16 MiB per frame for SAM 2 or about 10 MiB for SAM 3 and
+        SAM 3.1 with the float16 CUDA backend.
+        """
+        if not self._runner.video_embeddings:
+            msg = f"{self.variant.ref} on {self.backend} does not support reusable video embeddings"
+            raise InputError(msg)
+        if prompts not in ("spatial", "text"):
+            msg = "video embedding prompts must be 'spatial' or 'text'"
+            raise InputError(msg)
+        if prompts == "text" and not self._runner.text_video:
+            msg = f"{self.variant.ref} does not support text video prompts"
+            raise InputError(msg)
+        if isinstance(frames, VideoEmbeddings):
+            msg = "get_video_embeddings expects raw frames"
+            raise InputError(msg)
+        frame, count, size = self._video_frames(frames)
+        with self._session():
+            features = self._runner.embed_video(frame, count, text=prompts == "text")
+        return VideoEmbeddings(features, size, self.variant.ref, self.backend, prompts, self.options)
+
+    def _video_frames(
+        self, frames: Sequence[ImageLike] | np.ndarray | torch.Tensor | VideoEmbeddings, *, text: bool = False
+    ) -> tuple[Callable[[int], torch.Tensor], int, tuple[int, int]]:
+        if isinstance(frames, VideoEmbeddings):
+            if (
+                not self._runner.video_embeddings
+                or frames.model != self.variant.ref
+                or frames.backend != self.backend
+                or dict(frames.options) != dict(self.options)
+            ):
+                msg = "video embeddings must come from the same model, backend and load options"
+                raise InputError(msg)
+            if frames.prompts != ("text" if text else "spatial"):
+                msg = "video embeddings use different prompt preprocessing"
+                raise InputError(msg)
+            if not len(frames):
+                msg = "video embeddings contain no frames"
+                raise InputError(msg)
+            return StoredVideoFrames(frames.features, self._runner.ctx.device), len(frames), frames.image_size
+        if isinstance(frames, str | bytes) or not hasattr(frames, "__len__") or not hasattr(frames, "__getitem__"):
+            msg = f"frames must be a sequence of frames or a [T, ...] frame batch, got {type(frames).__name__}"
+            raise InputError(msg)
+        n = len(frames)
+        if n == 0:
+            msg = "video has no frames"
+            raise InputError(msg)
+        first = self._frame(frames, 0, keep_uint8=self._runner.uint8_input)
+        size = (int(first.shape[-2]), int(first.shape[-1]))
+
+        def frame(t: int) -> torch.Tensor:
+            x = first if t == 0 else self._frame(frames, t, keep_uint8=self._runner.uint8_input)
+            if tuple(x.shape[-2:]) != size:
+                msg = f"video frames must have one size: frame 0 is {size}, frame {t} is {tuple(x.shape[-2:])}"
+                raise InputError(msg)
+            return x
+
+        return frame, n, size
+
+    def video(
+        self,
+        frames: Sequence[ImageLike] | np.ndarray | torch.Tensor | VideoEmbeddings,
         *,
         input_points: PromptLike | None = None,
         input_labels: PromptLike | None = None,
         input_boxes: PromptLike | None = None,
         input_masks: PromptLike | None = None,
     ) -> VideoSegmentationResult:
-        """Track objects prompted on the first frame through a video (models with `video`, SAM 2).
+        """Track objects prompted on the first frame through a video.
 
-        The original `SAM2VideoPredictor`: the prompts go to frame 0 (`add_new_points_or_box` / `add_new_mask`,
-        one object per prompt), then `propagate_in_video` forward. Frames are encoded one at a time.
+        SAM 2 and SAM 3 initialize one object per prompt on frame 0 and propagate forward, encoding each
+        frame once. SAM 3.1 on PyTorch packs simultaneously supplied masks into groups of up to 16 objects.
 
         Args:
             frames: The frames in order: a sequence of images (paths, PIL, numpy HWC, torch CHW; one size), or a
@@ -463,37 +566,23 @@ class PromptableSegmentationModel(core.Model):
         if not self._runner.video:
             msg = f"{self.variant.ref} does not track video"
             raise InputError(msg)
-        if isinstance(frames, str | bytes) or not hasattr(frames, "__len__") or not hasattr(frames, "__getitem__"):
-            msg = f"frames must be a sequence of frames or a [T, ...] frame batch, got {type(frames).__name__}"
-            raise InputError(msg)
-        n = len(frames)
-        if n == 0:
-            msg = "video has no frames"
-            raise InputError(msg)
-        first = self._frame(frames, 0)
-        size = (int(first.shape[-2]), int(first.shape[-1]))
-
-        def frame(t: int) -> torch.Tensor:
-            x = first if t == 0 else self._frame(frames, t)
-            if tuple(x.shape[-2:]) != size:
-                msg = f"video frames must have one size: frame 0 is {size}, frame {t} is {tuple(x.shape[-2:])}"
-                raise InputError(msg)
-            return x
+        frame, n, size = self._video_frames(frames)
 
         if input_masks is not None:
             if any(v is not None for v in (input_points, input_labels, input_boxes)):
                 msg = "video takes input_masks or input_points / input_boxes, not both"
                 raise InputError(msg)
-            m = self._numeric("input_masks", input_masks, "float32")
+            m = self._numeric("input_masks", input_masks, "float32", keep_bytes=True)
             batched = m.ndim == 3  # noqa: PLR2004 - [P, H, W]
             if m.ndim not in {2, 3} or tuple(m.shape[-2:]) != size:
                 msg = f"input_masks must be [P, H, W] (or [H, W]) at the frame size {size}, got {tuple(m.shape)}"
                 raise InputError(msg)
             m = m if batched else m[None]
             if self._device is arrays.HOST:
-                prompts = {"input_masks": (m != 0).astype(np.float32)}
+                binary = m.astype(np.bool_, copy=False)
+                prompts = {"input_masks": binary if self._runner.compact_video_masks else binary.astype(np.float32)}
             else:
-                prompts = {"input_masks": m.ne(0).float().to(self._device)}
+                prompts = {"input_masks": m}
         else:
             given = {"input_points": input_points, "input_labels": input_labels, "input_boxes": input_boxes}
             kinds = self._runner.video_prompts or self.prompts
@@ -502,33 +591,24 @@ class PromptableSegmentationModel(core.Model):
             msg = "video needs at least one object prompt"
             raise InputError(msg)
         with self._session():
-            out = self._runner.track(
-                frame,
-                n,
-                size,
-                points=prompts.get("input_points"),
-                labels=prompts.get("input_labels"),
-                boxes=prompts.get("input_boxes"),
-                masks=prompts.get("input_masks"),
-            )
+            if input_masks is not None and self._device is not arrays.HOST:
+                out = self._runner.track_tensor_masks(frame, n, size, prompts["input_masks"])
+            else:
+                out = self._runner.track(
+                    frame,
+                    n,
+                    size,
+                    points=prompts.get("input_points"),
+                    labels=prompts.get("input_labels"),
+                    boxes=prompts.get("input_boxes"),
+                    masks=prompts.get("input_masks"),
+                )
         if not batched:
             out = {k: v[:, 0] for k, v in out.items()}
         result = VideoSegmentationResult(
             out["masks"], out["pred_masks"], out["object_score_logits"], self.variant.ref, self.backend, self.options
         )
         return self._finish(result, arrays.get_outputs())
-
-    def _frame(self, video: Sequence[ImageLike] | np.ndarray | torch.Tensor, t: int) -> torch.Tensor:
-        """Frame `t` as a checked `[1, 3, H, W]` batch on the device."""
-        v = video[t]
-        # a host tensor frame: pinned and async, not a copy that waits for the GPU
-        if self._device is not arrays.HOST and isinstance(v, torch.Tensor):
-            v = to_device(v, self._device)
-        x = self._to_batch(cast("ImageLike", v))
-        if x.shape[0] != 1:
-            msg = f"video frame {t} is a batch of {x.shape[0]} images; pass one image per frame"
-            raise InputError(msg)
-        return x
 
     def _concept(
         self,
@@ -538,19 +618,7 @@ class PromptableSegmentationModel(core.Model):
         labels: PromptLike | None,
         score_threshold: float | None,
     ) -> ConceptSegmentationResult:
-        if other := sorted(set(given) - {"input_boxes"}):
-            msg = f"{self.variant.ref} takes text and / or exemplar input_boxes, not {other}"
-            raise InputError(msg)
-        boxes = given.get("input_boxes")
-        if text is None and boxes is None:
-            msg = "no prompt given: pass text and / or exemplar input_boxes"
-            raise InputError(msg)
-        if text is not None and (not isinstance(text, str) or not text.strip()):
-            msg = f"text must be a non-empty string, got {text!r}"
-            raise InputError(msg)
-        if boxes is None and labels is not None:
-            msg = "input_boxes_labels needs input_boxes"
-            raise InputError(msg)
+        boxes = self._concept_prompt(text, given, labels)
         threshold = CONCEPT_THRESHOLD if score_threshold is None else _threshold(score_threshold)
         options = core.ReadOnlyDict(self.options, score_threshold=threshold)  # the one used, also the default
         ex_boxes, ex_labels = self._check_exemplars(boxes, labels, text)  # before the (expensive) image encoder
@@ -564,14 +632,19 @@ class PromptableSegmentationModel(core.Model):
             x = self._to_batch(image)
             size = (int(x.shape[-2]), int(x.shape[-1]))
         ex_boxes = _normalised(ex_boxes, size)
-        emb = self._embedding(image if x is None else self._embed_tensor(x))
-        h, w = emb.image_size
+        direct = x is not None and self._runner.direct_concepts and threshold > 0
+        emb = None if direct else self._embedding(image if x is None else self._embed_tensor(x))
+        h, w = size
         host = self._device is arrays.HOST  # an array runner: NumPy in and out
-        with self._session(graph_input=ConceptDecode((h, w))):
-            features = self._features(emb)
-            out: dict[str, Any] = self._runner.selected_concepts(
-                features, text, ex_boxes, ex_labels, threshold=threshold
-            )
+        with self._session(graph_input=ConceptDecode(size)):
+            if emb is None:
+                assert x is not None  # noqa: S101 - only a fresh image can skip embedding
+                out: dict[str, Any] = self._runner.image_concepts(x, text, ex_boxes, ex_labels, threshold=threshold)
+            else:
+                out = self._runner.selected_concepts(
+                    self._features(emb), text, ex_boxes, ex_labels, threshold=threshold
+                )
+            del emb, x
             if host:
                 boxes: Any = out["boxes"] * np.array([w, h, w, h], np.float32)
             else:
@@ -583,6 +656,25 @@ class PromptableSegmentationModel(core.Model):
             else:
                 masks = torch.zeros((0, h, w), dtype=torch.bool, device=self._device)
         return ConceptSegmentationResult(boxes, out["scores"], None, masks, (), self.variant.ref, self.backend, options)
+
+    def _concept_prompt(
+        self, text: str | None, given: dict[str, PromptLike], labels: PromptLike | None
+    ) -> PromptLike | None:
+        """Check the prompt before converting an image or running the encoder."""
+        if other := sorted(set(given) - {"input_boxes"}):
+            msg = f"{self.variant.ref} takes text and / or exemplar input_boxes, not {other}"
+            raise InputError(msg)
+        boxes = given.get("input_boxes")
+        if text is None and boxes is None:
+            msg = "no prompt given: pass text and / or exemplar input_boxes"
+            raise InputError(msg)
+        if text is not None and (not isinstance(text, str) or not text.strip()):
+            msg = f"text must be a non-empty string, got {text!r}"
+            raise InputError(msg)
+        if boxes is None and labels is not None:
+            msg = "input_boxes_labels needs input_boxes"
+            raise InputError(msg)
+        return boxes
 
     def _check_exemplars(
         self, boxes: PromptLike | None, labels: PromptLike | None, text: str | None
@@ -710,9 +802,9 @@ class PromptableSegmentationModel(core.Model):
                 raise InputError(msg)
         return out, True in batched
 
-    def _numeric(self, name: str, value: PromptLike, dtype: str) -> Any:  # noqa: ANN401 - tensor or array
+    def _numeric(self, name: str, value: PromptLike, dtype: str, *, keep_bytes: bool = False) -> Any:  # noqa: ANN401 - tensor or array
         """`_numeric` as the runner takes it: a tensor, or a NumPy array for an array runner (without torch)."""
-        return (_host_numeric if self._device is arrays.HOST else _numeric)(name, value, dtype)
+        return (_host_numeric if self._device is arrays.HOST else _numeric)(name, value, dtype, keep_bytes=keep_bytes)
 
     def _check_prompt_shapes(self, p: dict[str, torch.Tensor], caller: dict[str, tuple[int, ...]]) -> None:
         """Check the batched prompts `p`; errors name the shapes the caller passed (`caller`)."""
@@ -735,6 +827,35 @@ class ConceptSegmentationModel(PromptableSegmentationModel):
 
     The same model as `PromptableSegmentationModel` with calls typed as `ConceptSegmentationResult`.
     """
+
+    def concept_video(
+        self,
+        frames: Sequence[ImageLike] | np.ndarray | torch.Tensor | VideoEmbeddings,
+        *,
+        text: str,
+        max_objects: int = 16,
+    ) -> tuple[ConceptVideoFrame, ...]:
+        """Track instances of a text concept throughout a clip, including objects appearing after frame zero.
+
+        SAM 3.1 on PyTorch supports this operation. Each frame has its own set of confirmed IDs.
+        max_objects limits the number of simultaneous tracks and defaults to the released predictor's capacity.
+        """
+        if not self._runner.text_video:
+            msg = f"{self.variant.ref} on {self.backend} does not support text-prompted video"
+            raise InputError(msg)
+        if not isinstance(text, str) or not text.strip():
+            msg = "text must be a nonempty concept prompt"
+            raise InputError(msg)
+        if not isinstance(max_objects, int) or isinstance(max_objects, bool) or max_objects < 1:
+            msg = "max_objects must be a positive integer"
+            raise InputError(msg)
+        frame, n, size = self._video_frames(frames, text=True)
+        kind = arrays.get_outputs()
+        with self._session():
+            return tuple(
+                arrays.convert(ConceptVideoFrame(**row), kind)
+                for row in self._runner.track_concept(frame, n, size, text, max_objects)
+            )
 
     def example_inputs(
         self, height: int | None = None, width: int | None = None, *, batch: int = 1
@@ -894,7 +1015,7 @@ def _reference_masks(
     return [m.to(device).ne(0) for m in items]
 
 
-def _host_numeric(name: str, value: PromptLike, dtype: str) -> np.ndarray:
+def _host_numeric(name: str, value: PromptLike, dtype: str, *, keep_bytes: bool = False) -> np.ndarray:
     """`_numeric(name, value, dtype)` as NumPy, without torch (a tensor is copied to the host).
 
     Raises:
@@ -905,6 +1026,8 @@ def _host_numeric(name: str, value: PromptLike, dtype: str) -> np.ndarray:
     except (TypeError, ValueError, RuntimeError) as e:
         msg = f"{name}: not a numeric array ({e})"
         raise InputError(msg) from e
+    if keep_bytes and a.dtype in (np.uint8, np.bool_):
+        return a
     if a.dtype.kind == "c":
         msg = f"{name} must be real, got {a.dtype}"
         raise InputError(msg)
@@ -1023,7 +1146,7 @@ def _normalised(boxes: Any, size: tuple[int, int]) -> Any:  # noqa: ANN401 - ten
     return boxes / torch.tensor([w, h, w, h], dtype=torch.float32)
 
 
-def _numeric(name: str, value: PromptLike, dtype: str) -> torch.Tensor:
+def _numeric(name: str, value: PromptLike, dtype: str, *, keep_bytes: bool = False) -> torch.Tensor:
     """A prompt array as a finite real tensor of `dtype` (a torch dtype name; numpy / lists on the CPU).
 
     Raises:
@@ -1034,6 +1157,9 @@ def _numeric(name: str, value: PromptLike, dtype: str) -> torch.Tensor:
     except (TypeError, ValueError, RuntimeError) as e:
         msg = f"{name}: not a numeric array ({e})"
         raise InputError(msg) from e
+    # Binary video prompts can cross the device boundary in one byte per pixel.
+    if keep_bytes and t.dtype in (torch.uint8, torch.bool):
+        return t
     if t.is_complex():
         msg = f"{name} must be real, got {t.dtype}"
         raise InputError(msg)

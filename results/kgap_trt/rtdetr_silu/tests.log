@@ -1,0 +1,397 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 116 items / 96 deselected / 20 selected
+
+tests/test_detection_models.py::test_stem_max_pool_matches_pytorch[64-dtype0-size0-cpu] PASSED [  5%]
+tests/test_detection_models.py::test_stem_max_pool_matches_pytorch[64-dtype0-size0-cuda] PASSED [ 10%]
+tests/test_detection_models.py::test_stem_max_pool_matches_pytorch[64-dtype1-size1-cpu] PASSED [ 15%]
+tests/test_detection_models.py::test_stem_max_pool_matches_pytorch[64-dtype1-size1-cuda] PASSED [ 20%]
+tests/test_detection_models.py::test_stem_max_pool_matches_pytorch[3-dtype2-size2-cpu] PASSED [ 25%]
+tests/test_detection_models.py::test_stem_max_pool_matches_pytorch[3-dtype2-size2-cuda] PASSED [ 30%]
+tests/test_detection_models.py::test_stem_max_pool_matches_pytorch[64-dtype3-size3-cpu] PASSED [ 35%]
+tests/test_detection_models.py::test_stem_max_pool_matches_pytorch[64-dtype3-size3-cuda] PASSED [ 40%]
+tests/test_detection_models.py::test_upsample2x_equals_nearest_interpolate[hw0-False] PASSED [ 45%]
+tests/test_detection_models.py::test_upsample2x_equals_nearest_interpolate[hw0-True] PASSED [ 50%]
+tests/test_detection_models.py::test_upsample2x_equals_nearest_interpolate[hw1-False] PASSED [ 55%]
+tests/test_detection_models.py::test_upsample2x_equals_nearest_interpolate[hw1-True] PASSED [ 60%]
+tests/test_detection_models.py::test_upsample2x_equals_nearest_interpolate[hw2-False] PASSED [ 65%]
+tests/test_detection_models.py::test_upsample2x_equals_nearest_interpolate[hw2-True] PASSED [ 70%]
+tests/test_detection_models.py::test_conv_silu_matches_conv_then_silu[1-1-False] PASSED [ 75%]
+tests/test_detection_models.py::test_conv_silu_matches_conv_then_silu[1-1-True] PASSED [ 80%]
+tests/test_detection_models.py::test_conv_silu_matches_conv_then_silu[3-1-False] FAILED [ 85%]
+tests/test_detection_models.py::test_conv_silu_matches_conv_then_silu[3-1-True] PASSED [ 90%]
+tests/test_detection_models.py::test_conv_silu_matches_conv_then_silu[3-2-False] FAILED [ 95%]
+tests/test_detection_models.py::test_conv_silu_matches_conv_then_silu[3-2-True] PASSED [100%]
+
+=================================== FAILURES ===================================
+_______________ test_conv_silu_matches_conv_then_silu[3-1-False] _______________
+
+depthwise = False, k = 3, stride = 1
+
+    @pytest.mark.gpu
+    @pytest.mark.parametrize("depthwise", [False, True])
+    @pytest.mark.parametrize(("k", "stride"), [(1, 1), (3, 1), (3, 2)])
+    def test_conv_silu_matches_conv_then_silu(depthwise: bool, k: int, stride: int) -> None:  # noqa: FBT001 - parametrized
+        """`conv_silu` (fvm epilogue / depthwise kernel; RT-DETR, D-FINE) = `silu(conv(x))` of the same convs in fp16."""
+        _cuda("cuda")
+        from fastforks.detection._convs import Convs, DepthwiseConvs, FusedConvs  # noqa: PLC0415
+        from fastforks.kernels import cudnn_hacc  # noqa: PLC0415
+    
+        dev = torch.device("cuda")
+        cv = (DepthwiseConvs if depthwise else FusedConvs)(cudnn_hacc.load(dev), dev)
+        torch.manual_seed(k + stride)
+        conv = torch.nn.Conv2d(64, 64, k, stride, k // 2, groups=64 if depthwise else 1).to(dev, torch.float16)
+        x = torch.randn(1, 64, 37, 50, device=dev, dtype=torch.float16).contiguous(memory_format=torch.channels_last)
+        with torch.inference_mode():
+>           got, want = cv.conv_silu(conv, x), Convs.conv_silu(cv, conv, x)
+                        ^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_detection_models.py:333: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/fastforks/detection/_convs.py:114: in conv_silu
+    return self._fvm(x, c.weight, c.bias, None, _padding(c), c.stride, 3)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/fastforks/_optimize/conv_ops.py:238: in conv_fused
+    return _conv_impl(x, w, bias, res, padding, stride, act, cfg, None)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+x = tensor([[[[-1.9502e+00, -6.0547e-02, -3.3960e-01,  ...,  4.5117e-01,
+            1.6367e+00,  5.8838e-02],
+          [...471e+00,  1.7227e-02,  ..., -6.2061e-01,
+            2.0276e-01, -1.7776e-02]]]], device='cuda:0', dtype=torch.float16)
+w = Parameter containing:
+tensor([[[[ 4.9706e-03,  4.9248e-03, -3.4058e-02],
+          [-2.4170e-02, -4.1077e-02, -3.8422e...
+          [ 2.7206e-02, -3.2074e-02,  4.2229e-03]]]], device='cuda:0',
+       dtype=torch.float16, requires_grad=True)
+bias = Parameter containing:
+tensor([ 0.0177, -0.0145,  0.0154, -0.0131, -0.0311, -0.0300, -0.0021,  0.0320,
+         0.0309,... 0.0284,  0.0163,  0.0204,  0.0228, -0.0174, -0.0021],
+       device='cuda:0', dtype=torch.float16, requires_grad=True)
+res = None, padding = (1, 1), stride = (1, 1), act = 3, cfg = -1, out = None
+
+    def _conv_impl(
+        x: torch.Tensor,
+        w: torch.Tensor,
+        bias: torch.Tensor | None,
+        res: torch.Tensor | None,
+        padding: Sequence[int],
+        stride: Sequence[int],
+        act: int,
+        cfg: int,
+        out: torch.Tensor | None,
+    ) -> torch.Tensor:
+        ldx = _cl_slice(x)
+        if not (ldx > x.shape[1] and x.shape[1] != 8):  # noqa: PLR2004 - a real slice (not 8 channels): read in place
+            ldx = 0
+            x = x.contiguous(memory_format=_CL)
+        if not w.is_contiguous(memory_format=_CL):
+            msg = "conv_fused: weight must be channels-last"
+>           raise ValueError(msg)
+E           ValueError: conv_fused: weight must be channels-last
+
+src/fastforks/_optimize/conv_ops.py:172: ValueError
+_______________ test_conv_silu_matches_conv_then_silu[3-2-False] _______________
+
+depthwise = False, k = 3, stride = 2
+
+    @pytest.mark.gpu
+    @pytest.mark.parametrize("depthwise", [False, True])
+    @pytest.mark.parametrize(("k", "stride"), [(1, 1), (3, 1), (3, 2)])
+    def test_conv_silu_matches_conv_then_silu(depthwise: bool, k: int, stride: int) -> None:  # noqa: FBT001 - parametrized
+        """`conv_silu` (fvm epilogue / depthwise kernel; RT-DETR, D-FINE) = `silu(conv(x))` of the same convs in fp16."""
+        _cuda("cuda")
+        from fastforks.detection._convs import Convs, DepthwiseConvs, FusedConvs  # noqa: PLC0415
+        from fastforks.kernels import cudnn_hacc  # noqa: PLC0415
+    
+        dev = torch.device("cuda")
+        cv = (DepthwiseConvs if depthwise else FusedConvs)(cudnn_hacc.load(dev), dev)
+        torch.manual_seed(k + stride)
+        conv = torch.nn.Conv2d(64, 64, k, stride, k // 2, groups=64 if depthwise else 1).to(dev, torch.float16)
+        x = torch.randn(1, 64, 37, 50, device=dev, dtype=torch.float16).contiguous(memory_format=torch.channels_last)
+        with torch.inference_mode():
+>           got, want = cv.conv_silu(conv, x), Convs.conv_silu(cv, conv, x)
+                        ^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_detection_models.py:333: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/fastforks/detection/_convs.py:114: in conv_silu
+    return self._fvm(x, c.weight, c.bias, None, _padding(c), c.stride, 3)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/fastforks/_optimize/conv_ops.py:238: in conv_fused
+    return _conv_impl(x, w, bias, res, padding, stride, act, cfg, None)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+x = tensor([[[[ 0.3096,  1.2168,  0.7739,  ...,  1.0830, -1.0137, -0.1274],
+          [-0.6499,  1.3311, -1.4111,  ..., -0...          [-0.0996,  0.1047, -0.3372,  ..., -0.2480,  0.2935,  1.7217]]]],
+       device='cuda:0', dtype=torch.float16)
+w = Parameter containing:
+tensor([[[[ 2.7527e-02, -3.1158e-02,  3.3966e-02],
+          [ 2.6657e-02,  3.5004e-02, -3.1952e...
+          [ 3.9642e-02,  1.6281e-02, -3.6346e-02]]]], device='cuda:0',
+       dtype=torch.float16, requires_grad=True)
+bias = Parameter containing:
+tensor([ 2.0889e-02, -3.8696e-02,  3.1799e-02,  3.6438e-02, -3.2272e-03,
+         3.3386e-02, -1...  -4.1443e-02, -3.5980e-02, -4.0070e-02, -3.4199e-03], device='cuda:0',
+       dtype=torch.float16, requires_grad=True)
+res = None, padding = (1, 1), stride = (2, 2), act = 3, cfg = -1, out = None
+
+    def _conv_impl(
+        x: torch.Tensor,
+        w: torch.Tensor,
+        bias: torch.Tensor | None,
+        res: torch.Tensor | None,
+        padding: Sequence[int],
+        stride: Sequence[int],
+        act: int,
+        cfg: int,
+        out: torch.Tensor | None,
+    ) -> torch.Tensor:
+        ldx = _cl_slice(x)
+        if not (ldx > x.shape[1] and x.shape[1] != 8):  # noqa: PLR2004 - a real slice (not 8 channels): read in place
+            ldx = 0
+            x = x.contiguous(memory_format=_CL)
+        if not w.is_contiguous(memory_format=_CL):
+            msg = "conv_fused: weight must be channels-last"
+>           raise ValueError(msg)
+E           ValueError: conv_fused: weight must be channels-last
+
+src/fastforks/_optimize/conv_ops.py:172: ValueError
+=========================== short test summary info ============================
+FAILED tests/test_detection_models.py::test_conv_silu_matches_conv_then_silu[3-1-False]
+FAILED tests/test_detection_models.py::test_conv_silu_matches_conv_then_silu[3-2-False]
+================= 2 failed, 18 passed, 96 deselected in 2.83s ==================
+rc=1 unit
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 2 items
+
+tests/test_golden.py::test_gpu[rtdetrv2-s-coco@1-kernels] PASSED         [ 50%]
+tests/test_golden.py::test_gpu[rtdetrv2-s-coco@1-portable] PASSED        [100%]
+
+============================== 2 passed in 3.25s ===============================
+rc=0 rtdetrv2-s-coco
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 2 items
+
+tests/test_golden.py::test_gpu[rtdetrv2-m-coco@1-kernels] PASSED         [ 50%]
+tests/test_golden.py::test_gpu[rtdetrv2-m-coco@1-portable] PASSED        [100%]
+
+============================== 2 passed in 2.94s ===============================
+rc=0 rtdetrv2-m-coco
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 2 items
+
+tests/test_golden.py::test_gpu[rtdetrv2-ms-coco@1-kernels] PASSED        [ 50%]
+tests/test_golden.py::test_gpu[rtdetrv2-ms-coco@1-portable] PASSED       [100%]
+
+============================== 2 passed in 3.14s ===============================
+rc=0 rtdetrv2-ms-coco
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 2 items
+
+tests/test_golden.py::test_gpu[rtdetrv2-l-coco@1-kernels] PASSED         [ 50%]
+tests/test_golden.py::test_gpu[rtdetrv2-l-coco@1-portable] PASSED        [100%]
+
+============================== 2 passed in 2.98s ===============================
+rc=0 rtdetrv2-l-coco
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 2 items
+
+tests/test_golden.py::test_gpu[rtdetrv2-x-coco@1-kernels] PASSED         [ 50%]
+tests/test_golden.py::test_gpu[rtdetrv2-x-coco@1-portable] PASSED        [100%]
+
+============================== 2 passed in 3.17s ===============================
+rc=0 rtdetrv2-x-coco
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 2 items
+
+tests/test_golden.py::test_gpu[dfine-n-coco@1-kernels] PASSED            [ 50%]
+tests/test_golden.py::test_gpu[dfine-n-coco@1-portable] PASSED           [100%]
+
+============================== 2 passed in 3.16s ===============================
+rc=0 dfine-n-coco
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 2 items
+
+tests/test_golden.py::test_gpu[dfine-s-coco@1-kernels] PASSED            [ 50%]
+tests/test_golden.py::test_gpu[dfine-s-coco@1-portable] PASSED           [100%]
+
+============================== 2 passed in 3.21s ===============================
+rc=0 dfine-s-coco
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 2 items
+
+tests/test_golden.py::test_gpu[dfine-m-coco@1-kernels] PASSED            [ 50%]
+tests/test_golden.py::test_gpu[dfine-m-coco@1-portable] PASSED           [100%]
+
+============================== 2 passed in 3.20s ===============================
+rc=0 dfine-m-coco
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 2 items
+
+tests/test_golden.py::test_gpu[dfine-l-coco@1-kernels] PASSED            [ 50%]
+tests/test_golden.py::test_gpu[dfine-l-coco@1-portable] PASSED           [100%]
+
+============================== 2 passed in 3.21s ===============================
+rc=0 dfine-l-coco
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 2 items
+
+tests/test_golden.py::test_gpu[dfine-x-coco@1-kernels] PASSED            [ 50%]
+tests/test_golden.py::test_gpu[dfine-x-coco@1-portable] PASSED           [100%]
+
+============================== 2 passed in 4.92s ===============================
+rc=0 dfine-x-coco
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 2 items
+
+tests/test_golden.py::test_gpu[deim-n-coco@1-kernels] PASSED             [ 50%]
+tests/test_golden.py::test_gpu[deim-n-coco@1-portable] PASSED            [100%]
+
+============================== 2 passed in 3.29s ===============================
+rc=0 deim-n-coco
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 2 items
+
+tests/test_golden.py::test_gpu[deim-s-coco@1-kernels] PASSED             [ 50%]
+tests/test_golden.py::test_gpu[deim-s-coco@1-portable] PASSED            [100%]
+
+============================== 2 passed in 3.25s ===============================
+rc=0 deim-s-coco
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 2 items
+
+tests/test_golden.py::test_gpu[deim-m-coco@1-kernels] PASSED             [ 50%]
+tests/test_golden.py::test_gpu[deim-m-coco@1-portable] PASSED            [100%]
+
+============================== 2 passed in 3.31s ===============================
+rc=0 deim-m-coco
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 2 items
+
+tests/test_golden.py::test_gpu[deim-l-coco@1-kernels] PASSED             [ 50%]
+tests/test_golden.py::test_gpu[deim-l-coco@1-portable] PASSED            [100%]
+
+============================== 2 passed in 3.45s ===============================
+rc=0 deim-l-coco
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 2 items
+
+tests/test_golden.py::test_gpu[deim-x-coco@1-kernels] PASSED             [ 50%]
+tests/test_golden.py::test_gpu[deim-x-coco@1-portable] PASSED            [100%]
+
+============================== 2 passed in 3.97s ===============================
+rc=0 deim-x-coco
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 2 items
+
+tests/test_golden.py::test_gpu[rtdetrv4-s-coco@1-kernels] PASSED         [ 50%]
+tests/test_golden.py::test_gpu[rtdetrv4-s-coco@1-portable] PASSED        [100%]
+
+============================== 2 passed in 3.68s ===============================
+rc=0 rtdetrv4-s-coco
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 2 items
+
+tests/test_golden.py::test_gpu[rtdetrv4-m-coco@1-kernels] PASSED         [ 50%]
+tests/test_golden.py::test_gpu[rtdetrv4-m-coco@1-portable] PASSED        [100%]
+
+============================== 2 passed in 4.43s ===============================
+rc=0 rtdetrv4-m-coco
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 2 items
+
+tests/test_golden.py::test_gpu[rtdetrv4-l-coco@1-kernels] PASSED         [ 50%]
+tests/test_golden.py::test_gpu[rtdetrv4-l-coco@1-portable] PASSED        [100%]
+
+============================== 2 passed in 5.06s ===============================
+rc=0 rtdetrv4-l-coco
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 2 items
+
+tests/test_golden.py::test_gpu[rtdetrv4-x-coco@1-kernels] PASSED         [ 50%]
+tests/test_golden.py::test_gpu[rtdetrv4-x-coco@1-portable] PASSED        [100%]
+
+============================== 2 passed in 6.99s ===============================
+rc=0 rtdetrv4-x-coco

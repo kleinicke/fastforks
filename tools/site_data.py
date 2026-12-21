@@ -17,10 +17,14 @@ import json
 import re
 import subprocess
 import sys
-import tomllib
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
+
+if sys.version_info >= (3, 11):
+    import tomllib
+else:  # Python 3.10: fastforks-core depends on tomli there
+    import tomli as tomllib
 
 import _devices
 import examples
@@ -256,6 +260,8 @@ def _backend_speed_row(row: dict[str, Any], task: str) -> dict[str, Any]:
         **_speed_metadata(row),
         **({"compare_to_original": False} if row.get("compare_to_original") is False else {}),
     }
+    if timing.get("comparison_scope") == "image-to-triplane":
+        timing["compare_to_original"] = False
     if not engine:
         timing.update(dtype=_devices.dtype_of(row), load_s=row.get("load_s"))
     if engine and task == "volume" and row.get("net_input"):
@@ -514,7 +520,7 @@ def _git(*a: str) -> str:
 
 
 # The version the models and results not in any release yet will ship in.
-UNRELEASED = "0.4.2"
+UNRELEASED = "0.5.0"
 
 
 @functools.cache
@@ -591,12 +597,15 @@ def _example(v: Variant, rows: dict[str, dict[str, Any]]) -> dict[str, Any] | No
         return None
     _, title, credit, licence, source = examples.INPUTS[r["input"]]
     views = 2 if r["task"] in {"stereo", "flow", "multiview", "matching", "interpolation"} else 1
-    inputs = [f"/examples/inputs/{r['input']}{'-right' if i else ''}.webp" for i in range(views)]
+    views = r.get("views", views)
+    stem = r.get("input_file", r["input"])
+    inputs = [f"/examples/inputs/{stem}{'-right' if i else ''}.webp" for i in range(views)]
     return {
         "image": None if r["task"] == "classification" else f"/examples/{v.id}.webp",
         "input": {"name": r["input"], "title": title, "credit": credit, "licence": licence, "source": source},
         "inputs": inputs,
-        **{k: r[k] for k in _EXAMPLE_KEEP if k in r},
+        # Retrieval scores are cosine similarities printed in the output, not classifier probabilities.
+        **{k: r[k] for k in _EXAMPLE_KEEP if k in r and (k != "top" or r["task"] == "classification")},
     }
 
 

@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import functools
 import math
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import torch
 import torch.nn.functional as F
@@ -111,8 +111,8 @@ class _Unet:
             deconv = next(m for m in mods if isinstance(m, nn.ConvTranspose2d))
             conv.weight.data = conv.weight.data.contiguous(memory_format=_CL)  # in place: no second copy
             deconv.weight.data = parity_weight(deconv.weight.data)
-            self.down.append((conv.weight.data, conv.bias.data))  # ty: ignore[unresolved-attribute]
-            self.up.append((deconv.weight.data, deconv.bias.data))  # ty: ignore[unresolved-attribute]
+            self.down.append((conv.weight.data, cast("torch.Tensor", conv.bias).data))  # both convs have a bias
+            self.up.append((deconv.weight.data, cast("torch.Tensor", deconv.bias).data))
             block = next((m for m in mods if isinstance(m, type(net.model))), None)
         ref = self.up[0][1]
         self.out_bias = ref.repeat(4)  # the 1-channel output conv's bias for its 4 parity channels

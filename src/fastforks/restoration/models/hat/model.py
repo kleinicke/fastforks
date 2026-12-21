@@ -34,6 +34,7 @@ from fastforks.kernels import cudnn_hacc, shift_windows
 from fastforks.kernels.shift_windows import rearrange, reverse_residual
 from fastforks.restoration._runner import Crop, Forward, Runner
 from fastforks.shared import mlx_wrap
+from fastforks.shared.cuda_graphs import TunableUpscaler
 from fastforks.shared.sr_layer_norm import fast_layer_norm
 from fastforks.shared.swin_sr import (
     attention,
@@ -47,6 +48,7 @@ from fastforks.shared.swin_sr import (
     stripe_pixelshuffle,
     window_attention,
 )
+from fastforks.shared.swin_sr.fused_mlp import attach, attached, residual_mlp_
 from fastforks.shared.swin_sr.window_tiles import (
     QKV_TILE_BYTES,
     WINDOW_STREAM_BYTES,
@@ -162,7 +164,7 @@ def _ocab(m: OCAB, x: torch.Tensor, x_size: tuple[int, int], rpi: torch.Tensor) 
         out = attention(q, kv[0], kv[1], bias, m.scale).transpose(1, 2)
     x = window_reverse(out.reshape(-1, ws, ws, c), ws, h, w).view(b, h * w, c)
     x = m.proj(x) + shortcut
-    return x + m.mlp(m.norm2(x))
+    return residual_mlp_(m, x) if attached(m) else x + m.mlp(m.norm2(x))
 
 
 def _ocab_stripes(m: OCAB, x: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
@@ -192,9 +194,8 @@ def _ocab_stripes(m: OCAB, x: torch.Tensor, size: tuple[int, int]) -> torch.Tens
             tile = window_reverse(attended.view(-1, ws, ws, c), ws, stop - start, width).view(1, stop - start, width, c)
             del attended
             tile = m.proj(tile).add_(image[n : n + 1, start:stop])
-            updated = m.mlp(m.norm2(tile)).add_(tile)
-            out[n : n + 1, start:stop].copy_(updated)
-            del tile, updated
+            out[n : n + 1, start:stop].copy_(residual_mlp_(m, tile))
+            del tile
     return out.view_as(x)
 
 
@@ -236,7 +237,7 @@ def _rhag_scaled(m: RHAG, x: torch.Tensor, x_size: tuple[int, int], params: dict
     return m.patch_embed(m.conv(m.patch_unembed(m.residual_group(x, x_size, params), x_size))) + x / _LAST_SCALE
 
 
-class Portable(Runner):
+class Portable(TunableUpscaler[HAT], Runner):
     """Plain PyTorch in the card's dtype."""
 
     dtypes = ("float32", "float16", "bfloat16")
@@ -273,18 +274,12 @@ class Portable(Runner):
 
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """The upscaled batch."""
-        return {"image": self.net(image.to(getattr(torch, self.ctx.dtype)))}
+        return {"image": self._net(image.to(getattr(torch, self.ctx.dtype)))}
 
     def module(self) -> torch.nn.Module:
         """The network in the card's dtype."""
         dtype = getattr(torch, self.ctx.dtype)
         return Forward(self.net, lambda net, image: net(image.to(dtype)))
-
-
-def _hacc_conv(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
-    # the bias inside cuDNN's conv + bias plan: hat-s-x4 512^2 691 -> 671 ms, vs fp32 mean 4.06e-4 -> 4.13e-4
-    # (DAT's convs gained nothing: 1045 -> 1047 ms)
-    return cudnn_hacc.conv_half_acc(x, conv.weight, conv.bias, conv.padding, conv.stride, conv.dilation, fuse_bias=True)  # ty: ignore[invalid-argument-type]
 
 
 _CHANNEL_ALIGN = 8  # fixed: cuDNN pads NHWC fp16 convolutions to multiples of 8 channels with an extra copy
@@ -392,7 +387,7 @@ def _hat_window_epilogue(m: HAB, x: torch.Tensor, size: tuple[int, int]) -> torc
                     m.conv_scale,
                     count,
                 )
-                out.add_(m.mlp(m.norm2(out)))
+                residual_mlp_(m, out)
                 # Shifted windows partition the raster; later gathers never read these values.
                 library.launch(
                     "scatter_windows2",
@@ -424,7 +419,7 @@ def _shifted_block(
     del normalized
     x = reverse_residual(att, x, conv, x_size, window=m.window_size, shift=m.shift_size, scale=m.conv_scale)
     del att, conv
-    return m.mlp(m.norm2(x)).add_(x)
+    return residual_mlp_(m, x)
 
 
 _SHALLOW_RECOMPUTE_BYTES = 512 << 20
@@ -452,17 +447,22 @@ class Kernels(Portable):
     def __init__(self, ctx: Context) -> None:
         """Build the network and route its convolutions through `cudnn_hacc`."""
         super().__init__(ctx)
+        self._capture_after = cudnn_hacc.capture_after()
         cudnn_hacc.load(ctx.device)
         fast_layer_norm(self.net, ctx.device)
         for m in list(self.net.modules()):
             if isinstance(m, HAB):
                 override(m, _shifted_block)
+                attach(m)
             elif isinstance(m, OCAB):
                 override(m, _cuda_ocab)
+                attach(m)
             if isinstance(m, CAB):
                 _pad_cab(m)
             if is_base(m, torch.nn.Conv2d):
-                override(m, _hacc_conv)
+                # the bias inside cuDNN's conv + bias plan: hat-s-x4 512^2 691 -> 671 ms, fp32 mean 4.06e-4 -> 4.13e-4
+                # (DAT's convs gained nothing: 1045 -> 1047 ms)
+                override(m, cudnn_hacc.module_conv_fused_bias)
         if self.net.upsampler == "pixelshuffle":
             stripe_pixelshuffle(self.net, self.net.upscale)
 
@@ -473,7 +473,7 @@ class Kernels(Portable):
             shallow_bytes = x.shape[0] * math.prod(x.shape[-2:]) * self.net.conv_first.out_channels * x.element_size()
             if self.net.upsampler == "pixelshuffle" and shallow_bytes >= _SHALLOW_RECOMPUTE_BYTES:
                 return {"image": _forward_recompute_shallow(self.net, x)}
-            return {"image": self.net(x)}
+            return {"image": self._net(x)}
 
 
 def _skeleton(p: Params) -> HAT:

@@ -5,6 +5,7 @@ import torch
 import torch.nn as nn
 import math
 from torch.nn.init import trunc_normal_  # fastforks: was timm.models.layers
+from fastforks._core.memory import window_chunks  # fastforks: window chunks when the scores will not fit
 
 
 def to_2tuple(x):  # fastforks: timm's helper
@@ -152,6 +153,14 @@ class InterFrameAttention(nn.Module):
     def forward(self, x1, x2, cor, H, W, mask=None):
         B, N, C = x1.shape
         B, N, C_c = cor.shape
+        # fastforks: windows in chunks when their fp32 scores (scores, + mask, softmax) won't fit (eager CUDA)
+        chunks = window_chunks(B, B if mask is None else mask.shape[0], 12 * self.num_heads * N * N, x1.device)
+        if chunks is not None:
+            parts = [
+                self.forward(x1[a:b], x2[a:b], cor[a:b], H, W, None if mask is None else mask[w:w + b - a])
+                for a, b, w in chunks
+            ]
+            return torch.cat([p[0] for p in parts]), torch.cat([p[1] for p in parts])
         q = self.q(x1).reshape(B, N, self.num_heads, C // self.num_heads).permute(0, 2, 1, 3)
         kv = self.kv(x2).reshape(B, -1, 2, self.num_heads, C // self.num_heads).permute(2, 0, 3, 1, 4)
         cor_embed_ = self.cor_embed(cor)

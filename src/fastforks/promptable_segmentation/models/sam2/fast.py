@@ -22,9 +22,8 @@ import torch.nn.functional as F
 from fastforks._core.mlx_cast import float32_call, to_float32, to_run_dtype
 from fastforks._core.tracing import exporting_for_mlx
 from fastforks.promptable_segmentation._runner import scale
-
-from .net.backbone_utils import window_partition, window_unpartition
-from .net.hieradet import do_pool
+from fastforks.shared.sam2.net.backbone_utils import window_partition, window_unpartition
+from fastforks.shared.sam2.net.hieradet import do_pool
 
 if TYPE_CHECKING:
     from fastforks._core.cards import Io
@@ -34,7 +33,17 @@ Lin = tuple[torch.Tensor, torch.Tensor]
 
 def prepare(image: torch.Tensor, io: Io, size: int) -> torch.Tensor:
     """`[1, 3, H, W]` RGB in `[0, 1]` -> the normalised float32 `[1, 3, size, size]` encoder input."""
-    x = F.interpolate(image, (size, size), mode="bilinear", align_corners=False, antialias=True)
+    # Orin benefits from plain bilinear for a pure upscale. Even the rounding difference
+    # on an upscale can perturb Hiera Tiny masks on desktop CUDA. Keep upstream filtering
+    # when either axis shrinks, and use the reference operation when tracing.
+    plain = (
+        image.is_cuda
+        and not torch.compiler.is_compiling()
+        and not torch.jit.is_tracing()
+        and max(image.shape[-2:]) <= size
+        and torch.cuda.get_device_properties(image.device).is_integrated
+    )
+    x = F.interpolate(image, (size, size), mode="bilinear", align_corners=False, antialias=not plain)
     return scale(x, io)
 
 

@@ -553,6 +553,9 @@ class _DisparityTransformer:
         (`sdpa_backend`).
         """
         self.sdpa = sdpa_backend()
+        # Both projection kernels already stride over the token grid. Each block stages
+        # ~10 KiB of coefficients for four warps, so reuse them across tokens on large volumes.
+        self.projection_blocks = 64 * torch.cuda.get_device_properties(device).multi_processor_count
         self.k = cfs_kernels.load(device)
         self.fs = fs_kernels.load(device)
         self.layers = []
@@ -598,7 +601,7 @@ class _DisparityTransformer:
             xs = x[i : i + ATT_CHUNK]
             ns = xs.shape[0]
             tok = ns * d
-            grid = ((min((tok + 3) // 4, 65535 * 8), 1, 1), (128, 1, 1))
+            grid = ((min((tok + 3) // 4, self.projection_blocks), 1, 1), (128, 1, 1))
             for wqkv, bqkv, post in self.layers:
                 self.k.launch("tao_qkv", *grid, xs, tok, d, wqkv, bqkv, qkv[0], qkv[1], qkv[2])
                 with sdpa_kernel(self.sdpa, set_priority=True):

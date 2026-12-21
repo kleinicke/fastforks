@@ -24,12 +24,12 @@ import torch
 from fastforks._core.half import fp16_accumulate
 from fastforks._core.mlx_cast import keep_float32
 from fastforks._core.upload import device_tensor
-from fastforks.detection._convs import Convs, FusedConvs
-from fastforks.detection._runner import Forward, Runner
+from fastforks.detection._convs import Convs, FusedConvs, resnet_stage
+from fastforks.detection._runner import Forward, Runner, rank_kept
 from fastforks.kernels import cudnn_hacc, detr_ops
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
-from fastforks.shared.pil_resize import pil_bilinear, pil_passes
+from fastforks.shared.pil_resize import pil_passes, resize_rgb_levels
 
 from .net import Detr, fold_frozen_bn
 from .params import MEAN, STD, Params, class_ids, resized_size
@@ -44,11 +44,9 @@ def class_map(num_ids: int) -> torch.Tensor:
 
 
 def prepare(image: torch.Tensor, p: Params) -> torch.Tensor:
-    """`[1, 3, H, W]` RGB in `[0, 1]` -> the normalised, resized network input (float32)."""
+    """`[1, 3, H, W]` RGB uint8 or floats in `[0, 1]` -> the normalised, resized network input (float32)."""
     size = resized_size(*image.shape[-2:], p.min_size, p.max_size)
-    x = image.mul(255).round_()
-    if size != tuple(image.shape[-2:]):
-        x = pil_bilinear(x, size)
+    x = resize_rgb_levels(image, size)
     return normalise(x / 255)
 
 
@@ -60,6 +58,8 @@ def normalise(x: torch.Tensor) -> torch.Tensor:
 
 class Portable(Runner):
     """Plain PyTorch; float16 backbone and transformer on CUDA."""
+
+    uint8_input = True
 
     dtypes = ("float32", "float16")
     Params = Params
@@ -110,10 +110,8 @@ class Portable(Runner):
         )
         labels = self.ids[ids]
         keep = (labels >= 0) & (scores >= score_threshold)
-        scores, order = scores[keep].sort(descending=True)
-        order = order[: p.max_detections]
-        scores = scores[: p.max_detections]
-        return {"boxes": boxes[keep][order], "scores": scores, "labels": labels[keep][order]}
+        scores, order = rank_kept(scores, keep, p.max_detections)
+        return {"boxes": boxes[order], "scores": scores, "labels": labels[order]}
 
 
 def features(net: Detr, x: torch.Tensor, cv: Convs) -> torch.Tensor:
@@ -121,9 +119,7 @@ def features(net: Detr, x: torch.Tensor, cv: Convs) -> torch.Tensor:
     bb = net.backbone
     x = cv.max_pool(cv.conv_relu(bb.conv1, x), 3, 2, 1)
     for layer in (bb.layer1, bb.layer2, bb.layer3, bb.layer4):
-        for b in layer:
-            out = cv.conv_relu(b.conv2, cv.conv_relu(b.conv1, x))
-            x = cv.conv_add_relu(b.conv3, out, x if b.downsample is None else cv.conv(b.downsample[0], x))
+        x = resnet_stage(layer, x, cv)
     return cv.conv(net.input_proj, x)
 
 
@@ -156,7 +152,6 @@ class Kernels(Portable):
             from fastforks.kernels import torch_resize  # noqa: PLC0415 - optional kernel library
 
             self._resize = torch_resize
-            self.uint8_input = True  # ty: ignore[invalid-attribute-access] - this instance: no float32 image copy
             std = torch.tensor(STD, device=ctx.device, dtype=torch.float32)
             self._affine = torch.cat((1 / std, -torch.tensor(MEAN, device=ctx.device, dtype=torch.float32) / std))
 

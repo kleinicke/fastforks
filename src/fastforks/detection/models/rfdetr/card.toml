@@ -71,7 +71,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["rfdetr_input", "fastbb", "fvm_conv"]  # packed-QKV flash attention in the backbone, depthwise convs of the Seg head, fp16-accumulate GEMMs, CUDA graph replay of the network
+kernels = ["rfdetr_input", "fastbb", "fvm_conv", "torch_ln"]  # packed-QKV flash attention in the backbone, depthwise convs of the Seg head, fp16-accumulate GEMMs, CUDA graph replay of the network
 
 [output]
 label_set = "coco-80"
@@ -87,62 +87,62 @@ id = "rf-detr-n-coco"
 revision = 1
 outputs = ["boxes", "scores", "labels"]
 params = { dec_layers = 2, resolution = 384, positional_encoding_size = 24 }
-weights = [{ name = "rf-detr-nano.pth", size = 366287238, sha256 = "d8d6b9ee57d4d0ed2b1f305163624712a0532cb7bce0c747317984fc5457440d", url = "https://repo.roboflow.com/rfdetr/nano_coco/checkpoint_best_regular.pth" }]
+weights = [{ name = "rf-detr-nano.pth", size = 366287238, sha256 = "d8d6b9ee57d4d0ed2b1f305163624712a0532cb7bce0c747317984fc5457440d", url = "https://repo.roboflow.com/rfdetr/nano_coco/checkpoint_best_regular.pth", fp16 = { name = "rf-detr-n-coco-fp16.safetensors", size = 61642448, sha256 = "d39d158cb16df75b1de68e10b42d75846f0818d4c0bf5731009e70a54e6f0988", url = "https://huggingface.co/fastforks/rf-detr-n-coco-fp16/resolve/78005a10e0a251c891bf9fc2dc87623ae215a85f/rf-detr-n-coco-fp16.safetensors" } }]
 
 [[variants]]
 id = "rf-detr-s-coco"
 revision = 1
 outputs = ["boxes", "scores", "labels"]
 params = { dec_layers = 3, resolution = 512, positional_encoding_size = 32 }
-weights = [{ name = "rf-detr-small.pth", size = 386045550, sha256 = "d81979a9213a2109345158ce9232668df4c1ae52e9b8db3f2ec0a8cbad959b33", url = "https://repo.roboflow.com/rfdetr/small_coco/checkpoint_best_regular.pth" }]
+weights = [{ name = "rf-detr-small.pth", size = 386045550, sha256 = "d81979a9213a2109345158ce9232668df4c1ae52e9b8db3f2ec0a8cbad959b33", url = "https://repo.roboflow.com/rfdetr/small_coco/checkpoint_best_regular.pth", fp16 = { name = "rf-detr-s-coco-fp16.safetensors", size = 65287912, sha256 = "71c48521f6afc174583a3f0d90484db98d90909d7c4c30736e167ed0ffdcd7b7", url = "https://huggingface.co/fastforks/rf-detr-s-coco-fp16/resolve/26fc56f30dfc2fd3287d4d952874c96ab4f23c01/rf-detr-s-coco-fp16.safetensors" } }]
 
 [[variants]]
 id = "rf-detr-m-coco"
 revision = 1
 outputs = ["boxes", "scores", "labels"]
 params = {}
-weights = [{ name = "rf-detr-medium.pth", size = 404992918, sha256 = "749ff6071828aaffac63e204c4f4135ed3d6cdae4d702e086c360edc3b5768c8", url = "https://repo.roboflow.com/rfdetr/medium_coco/checkpoint_best_regular.pth" }]
+weights = [{ name = "rf-detr-medium.pth", size = 404992918, sha256 = "749ff6071828aaffac63e204c4f4135ed3d6cdae4d702e086c360edc3b5768c8", url = "https://repo.roboflow.com/rfdetr/medium_coco/checkpoint_best_regular.pth", fp16 = { name = "rf-detr-m-coco-fp16.safetensors", size = 68662928, sha256 = "eabb3a587259dbcbbc6142a4fccc7a7dee8727143619de64c0ed12e71ca142b0", url = "https://huggingface.co/fastforks/rf-detr-m-coco-fp16/resolve/7fb7012bf849873dbc0575e7e2c085a1d0607f56/rf-detr-m-coco-fp16.safetensors" } }]
 
 [[variants]]
 id = "rf-detr-l-coco"
 revision = 1
 outputs = ["boxes", "scores", "labels"]
 params = { resolution = 704, positional_encoding_size = 44 }
-weights = [{ name = "rf-detr-large-2026.pth", size = 135954129, sha256 = "0f4e20e19a99c0f8a62b5685f57f6c8b5c371c59081feda6752a0561a79ccf38", url = "https://repo.roboflow.com/rfdetr/rf-detr-large-2026.pth" }]
+weights = [{ name = "rf-detr-large-2026.pth", size = 135954129, sha256 = "0f4e20e19a99c0f8a62b5685f57f6c8b5c371c59081feda6752a0561a79ccf38", url = "https://repo.roboflow.com/rfdetr/rf-detr-large-2026.pth", fp16 = { name = "rf-detr-l-coco-fp16.safetensors", size = 69645968, sha256 = "b3d157284ec3b93678ef2d8b459c8e7bb3ebddf17ab26021fd2f2bc346bb3a6f", url = "https://huggingface.co/fastforks/rf-detr-l-coco-fp16/resolve/9a62132a01f2400ca2747c24516fc71c43953753/rf-detr-l-coco-fp16.safetensors" } }]
 
 [[variants]]
 id = "rf-detr-seg-n-coco"
 revision = 1
 params = { segmentation_head = true, patch_size = 12, num_windows = 1, resolution = 312, positional_encoding_size = 26, num_queries = 100, num_select = 100 }
-weights = [{ name = "rf-detr-seg-n-ft.pth", size = 134545398, sha256 = "a44613a4ecd6b5ba61a62002c600b0b6cb7a9da2936a45317ec4b62c635fb99b", url = "https://repo.roboflow.com/rfdetr/rf-detr-seg-n-ft.pth" }]
+weights = [{ name = "rf-detr-seg-n-ft.pth", size = 134545398, sha256 = "a44613a4ecd6b5ba61a62002c600b0b6cb7a9da2936a45317ec4b62c635fb99b", url = "https://repo.roboflow.com/rfdetr/rf-detr-seg-n-ft.pth", fp16 = { name = "rf-detr-seg-n-coco-fp16.safetensors", size = 67983428, sha256 = "928fabab82df6b174c45dc01c11bae69071d126ec75170372ab5885d257304e5", url = "https://huggingface.co/fastforks/rf-detr-seg-n-coco-fp16/resolve/5f481d0cee1c98a918aec568beac1e69a438e1a5/rf-detr-seg-n-coco-fp16.safetensors" } }]
 
 [[variants]]
 id = "rf-detr-seg-s-coco"
 revision = 1
 params = { segmentation_head = true, patch_size = 12, resolution = 384, positional_encoding_size = 32, num_queries = 100, num_select = 100 }
-weights = [{ name = "rf-detr-seg-s-ft.pth", size = 135042342, sha256 = "6de3da31b2572cac214a1c76cce4a92a13966d56390ac2b3a3de9a8dc2b2bca3", url = "https://repo.roboflow.com/rfdetr/rf-detr-seg-s-ft.pth" }]
+weights = [{ name = "rf-detr-seg-s-ft.pth", size = 135042342, sha256 = "6de3da31b2572cac214a1c76cce4a92a13966d56390ac2b3a3de9a8dc2b2bca3", url = "https://repo.roboflow.com/rfdetr/rf-detr-seg-s-ft.pth", fp16 = { name = "rf-detr-seg-s-coco-fp16.safetensors", size = 68517964, sha256 = "8664135569e73f64845af4d24f983bab7ca6d06c6159212e17735c79c6240762", url = "https://huggingface.co/fastforks/rf-detr-seg-s-coco-fp16/resolve/7126859117f431b2b6cb8b4cb6a8399f9246c455/rf-detr-seg-s-coco-fp16.safetensors" } }]
 
 [[variants]]
 id = "rf-detr-seg-m-coco"
 revision = 1
 params = { segmentation_head = true, patch_size = 12, dec_layers = 5, resolution = 432, positional_encoding_size = 36, num_queries = 200, num_select = 200 }
-weights = [{ name = "rf-detr-seg-m-ft.pth", size = 143024058, sha256 = "3ad325094735f431aee9962a8d204d68eb5bfc393d53e7e836e70998fef5ea58", url = "https://repo.roboflow.com/rfdetr/rf-detr-seg-m-ft.pth" }]
+weights = [{ name = "rf-detr-seg-m-ft.pth", size = 143024058, sha256 = "3ad325094735f431aee9962a8d204d68eb5bfc393d53e7e836e70998fef5ea58", url = "https://repo.roboflow.com/rfdetr/rf-detr-seg-m-ft.pth", fp16 = { name = "rf-detr-seg-m-coco-fp16.safetensors", size = 72709388, sha256 = "63c1ba541f08e53abb9d50be1b5a2c58621953ec07af3b424b8ce7f283d08a80", url = "https://huggingface.co/fastforks/rf-detr-seg-m-coco-fp16/resolve/a386cb14ac43ada14389fdccf03b50ec0d22794b/rf-detr-seg-m-coco-fp16.safetensors" } }]
 
 [[variants]]
 id = "rf-detr-seg-l-coco"
 revision = 1
 params = { segmentation_head = true, patch_size = 12, dec_layers = 5, resolution = 504, positional_encoding_size = 42, num_queries = 200, num_select = 200 }
-weights = [{ name = "rf-detr-seg-l-ft.pth", size = 145055866, sha256 = "ca7b7c630ba22496067cc4f034c4e70c8e47fd7adcea04c3a49aa8c1755cbe6b", url = "https://repo.roboflow.com/rfdetr/rf-detr-seg-l-ft.pth" }]
+weights = [{ name = "rf-detr-seg-l-ft.pth", size = 145055866, sha256 = "ca7b7c630ba22496067cc4f034c4e70c8e47fd7adcea04c3a49aa8c1755cbe6b", url = "https://repo.roboflow.com/rfdetr/rf-detr-seg-l-ft.pth", fp16 = { name = "rf-detr-seg-l-coco-fp16.safetensors", size = 74104244, sha256 = "432d385b00787378034d8c0a296f437e89bd1814ff463dd5e7a41648e7b728c2", url = "https://huggingface.co/fastforks/rf-detr-seg-l-coco-fp16/resolve/b011d3a88130e175022497df581514faae476e22/rf-detr-seg-l-coco-fp16.safetensors" } }]
 
 [[variants]]
 id = "rf-detr-seg-xl-coco"
 revision = 1
 params = { segmentation_head = true, patch_size = 12, dec_layers = 6, resolution = 624, positional_encoding_size = 52 }
-weights = [{ name = "rf-detr-seg-xl-ft.pth", size = 152713150, sha256 = "77d67f2b8033fbb25e23f29c22c02a8f677b3939687e9a1a5fdde3765f33f423", url = "https://repo.roboflow.com/rfdetr/rf-detr-seg-xl-ft.pth" }]
+weights = [{ name = "rf-detr-seg-xl-ft.pth", size = 152713150, sha256 = "77d67f2b8033fbb25e23f29c22c02a8f677b3939687e9a1a5fdde3765f33f423", url = "https://repo.roboflow.com/rfdetr/rf-detr-seg-xl-ft.pth", fp16 = { name = "rf-detr-seg-xl-coco-fp16.safetensors", size = 78645716, sha256 = "123be0ec5e2946bca5b59f2b6e1225fbebab337d46075e1ca6add56dbfe4b2e8", url = "https://huggingface.co/fastforks/rf-detr-seg-xl-coco-fp16/resolve/a9c38c255b91ff0d8658183243dfff41da32e19c/rf-detr-seg-xl-coco-fp16.safetensors" } }]
 
 [[variants]]
 id = "rf-detr-seg-2xl-coco"
 revision = 1
 params = { segmentation_head = true, patch_size = 12, dec_layers = 6, resolution = 768, positional_encoding_size = 64 }
-weights = [{ name = "rf-detr-seg-2xl-ft.pth", size = 154851262, sha256 = "f6e06ac5ebafd3f9f6f01c55a7f53b8785a1697037063a6adeb737c4c6ce4838", url = "https://repo.roboflow.com/rfdetr/rf-detr-seg-2xl-ft.pth" }]
+weights = [{ name = "rf-detr-seg-2xl-ft.pth", size = 154851262, sha256 = "f6e06ac5ebafd3f9f6f01c55a7f53b8785a1697037063a6adeb737c4c6ce4838", url = "https://repo.roboflow.com/rfdetr/rf-detr-seg-2xl-ft.pth", fp16 = { name = "rf-detr-seg-2xl-coco-fp16.safetensors", size = 80783836, sha256 = "d56342523ced903eb5831381f79d36d1685700cc7b506a724a08b12ced612b89", url = "https://huggingface.co/fastforks/rf-detr-seg-2xl-coco-fp16/resolve/526393311446110cfdb221c52b3c92afef538cbf/rf-detr-seg-2xl-coco-fp16.safetensors" } }]
 

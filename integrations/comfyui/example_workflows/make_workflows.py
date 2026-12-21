@@ -1036,8 +1036,8 @@ def w18_panorama_measure() -> WF:
         g,
         "Panorama: three overlapping photos from one spot (pano0.png .. pano2.png, turn the camera between shots) "
         "are matched and blended; the JSON holds the cameras. Measure: the object under a click on example.png "
-        "(Segment) gets its length, width and height in metres from metric depth (MoGe-2); add point pairs in "
-        "`between` for distances.",
+        "(Segment) gets its dimensions from DA3 Metric. Set focal_px to your camera "
+        "focal length in pixels for scale. Add point pairs in `between` for distances.",
     )
     imgs = [load(g, f"pano{i}.png", 0, i * 360) for i in range(3)]
     b = g.add("ImageBatch", 330, 0, size=(200, 50), image1=(imgs[0], 0), image2=(imgs[1], 0))
@@ -1050,7 +1050,7 @@ def w18_panorama_measure() -> WF:
     seg = g.add(
         "FastforksSegment", 380, y, size=(330, 230), title="object (click)", image=(img, 0), positive_points="384,384"
     )
-    m = g.add("FastforksMeasure", 740, y, size=(330, 300), image=(img, 0), mask=(seg, 0))
+    m = g.add("FastforksMeasure", 740, y, size=(330, 300), image=(img, 0), mask=(seg, 0), model="da3metric-large")
     preview(g, m, 1100, y)
     g.add("PreviewAny", 1100, y + 340, size=(300, 160), source=(m, 1), title="measurements")
     return g
@@ -1152,9 +1152,9 @@ def w24_photo_effects_remove() -> WF:
     img = load(g, "example.png", 0, 0)
     rf = g.add("FastforksRefocus", 380, 0, size=(330, 300), image=(img, 0))
     preview(g, rf, 740, 0)
-    rl = g.add("FastforksRelight", 380, 360, size=(330, 380), image=(img, 0))
+    rl = g.add("FastforksRelight", 380, 360, size=(330, 380), image=(img, 0), model="lotus-normal-d-v1-1")
     preview(g, rl, 740, 360)
-    px = g.add("FastforksParallax", 380, 800, size=(330, 340), image=(img, 0))
+    px = g.add("FastforksParallax", 380, 800, size=(330, 340), image=(img, 0), model="da3metric-large")
     preview(g, px, 740, 800)
     g.add("PreviewAny", 1070, 800, size=(300, 160), source=(px, 2), title="cameras")
     y = 1300
@@ -1874,7 +1874,15 @@ def w47_relight_portrait() -> WF:
         "light is; cast shadows and the old light's shadows are not handled. No speed claim is made here.",
     )
     img = load(g, "example.png", 0, 0)
-    nm = g.add("FastforksNormals", 380, 0, size=(330, 230), image=(img, 0), title=role("FastforksNormals"))
+    nm = g.add(
+        "FastforksNormals",
+        380,
+        0,
+        size=(330, 230),
+        image=(img, 0),
+        title=role("FastforksNormals"),
+        model="lotus-normal-d-v1-1",
+    )
     preview(g, nm, 740, 0)
     for k, lx in enumerate((-1.0, 1.0)):
         y = 400 + k * 420
@@ -1885,6 +1893,7 @@ def w47_relight_portrait() -> WF:
             size=(330, 380),
             title=f"relight, light_x {lx:g}",
             image=(img, 0),
+            model="lotus-normal-d-v1-1",
             light_x=lx,
         )
         preview(g, rl, 740, y)
@@ -1908,7 +1917,7 @@ def w48_parallax_clip() -> WF:
     img = load(g, "example.png", 0, 0)
     d = g.add("FastforksDepth", 380, 0, size=(330, 230), image=(img, 0), title=role("FastforksDepth"))
     preview(g, d, 740, 0)
-    px = g.add("FastforksParallax", 380, 400, size=(330, 340), image=(img, 0))
+    px = g.add("FastforksParallax", 380, 400, size=(330, 340), image=(img, 0), model="da3metric-large")
     preview(g, px, 740, 400)
     preview(g, px, 1070, 400, slot=1, mask=True)
     g.add("PreviewAny", 1070, 760, size=(300, 160), source=(px, 2), title="cameras")

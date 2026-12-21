@@ -6,10 +6,11 @@ import types
 from typing import TYPE_CHECKING
 
 from fastforks.shared import mlx_wrap
+from fastforks.shared.cuda_graphs import TunableStereoGraph
 from fastforks.stereo._runner import Forward, Runner
 
 from .net.dlnr import DLNR
-from .net.inference import forward, prepare
+from .net.inference import forward, normalize_pair, predict_flow, prepare, refine
 from .params import Params
 
 if TYPE_CHECKING:
@@ -33,7 +34,7 @@ def _net(ctx: Context) -> DLNR:
     return net.to(ctx.device)
 
 
-class Portable(Runner):
+class Portable(TunableStereoGraph, Runner):
     """Plain PyTorch: fp16 NHWC (CUDA) or fp32, merged LSTM gates, NHWC Restormer blocks, gather correlation lookup."""
 
     dtypes = ("float32", "float16")
@@ -47,16 +48,21 @@ class Portable(Runner):
     def _run(self, net: DLNR, left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
         return forward(net, left, right, self.ctx.params.iters)
 
+    def _forward_pair(self, left: torch.Tensor, right: torch.Tensor) -> dict[str, torch.Tensor]:
+        return {"flow": predict_flow(self.net, left, right, self.ctx.params.iters)}
+
     def __call__(self, left: torch.Tensor, right: torch.Tensor) -> dict[str, torch.Tensor]:
-        """Disparity of a padded batch."""
-        return {"disparity": self._run(self.net, left, right)}
+        """Decide whether to refine each prediction outside the graph."""
+        i1, i2 = normalize_pair(left, right)
+        flow = self._run_pair(i1, i2)["flow"]
+        return {"disparity": -refine(self.net, flow, i1, i2)[:, 0]}
 
     def module(self) -> torch.nn.Module:
         """The network; returns the disparity."""
         return Forward(self.net, self._run)
 
 
-class Kernels(Runner):
+class Kernels(TunableStereoGraph, Runner):
     """Our kernels: fp16-accumulate / CUTLASS convs with fused epilogues (incl. the LSTM gates), raft correlation."""
 
     Params = Params
@@ -64,17 +70,23 @@ class Kernels(Runner):
     def __init__(self, ctx: Context) -> None:
         """Build the network and the kernel state."""
         super().__init__(ctx)
-        from .kernels.inference import forward_kernels, prepare_kernels  # noqa: PLC0415 - needs the kernel libraries
+        from .kernels.inference import predict_flow, prepare_kernels, refine  # noqa: PLC0415 - needs the kernel libraries
 
         net = DLNR(_args())
         net.load_state_dict(ctx.state_dict())
         self.net = net.to(ctx.device)
         self.k = prepare_kernels(self.net, ctx.device)
-        self._forward = forward_kernels
+        self._forward = predict_flow
+        self._refine = refine
+
+    def _forward_pair(self, left: torch.Tensor, right: torch.Tensor) -> dict[str, torch.Tensor]:
+        return {"flow": self._forward(self.net, self.k, left, right, self.ctx.params.iters)}
 
     def __call__(self, left: torch.Tensor, right: torch.Tensor) -> dict[str, torch.Tensor]:
-        """Disparity of a padded pair."""
-        return {"disparity": self._forward(self.net, self.k, left, right, self.ctx.params.iters)}
+        """Decide whether to refine each prediction outside the graph."""
+        i1, i2 = normalize_pair(left, right)
+        flow = self._run_pair(i1, i2)["flow"]
+        return {"disparity": -self._refine(self.net, flow, i1, i2)[:, 0]}
 
 
 RUNNERS = {

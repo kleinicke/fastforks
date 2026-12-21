@@ -1,7 +1,7 @@
 """Label volumes after segmentation: connected components, island removal, per-label statistics and meshes.
 
-Plain PyTorch on the labels' device. Every function takes a `VolumeResult` (voxel size and file grid from the call)
-or a `[D, H, W]` label array with `spacing=` or `meta=`.
+CPU component labelling uses NumPy. Other operations run in PyTorch on the labels' device. Inputs are a
+`VolumeResult` (voxel size and grid from the call) or a `[D, H, W]` label array with `spacing=` or `meta=`.
 """
 
 from __future__ import annotations
@@ -23,6 +23,7 @@ from fastforks.stereo.geometry.mesh import MESH_SUFFIXES, Mesh, marching_cubes
 from fastforks.volume._api import VolumeResult
 from fastforks.volume._nifti import VolumeMeta, index_to_world
 from fastforks.volume._resample import fill_holes as _fill_holes
+from fastforks.volume._runs import components as _cpu_components
 
 if TYPE_CHECKING:
     import os
@@ -373,10 +374,12 @@ def _neighbour_min(x: torch.Tensor, connectivity: int) -> torch.Tensor:
 
 
 def _components(mask: torch.Tensor, connectivity: int) -> torch.Tensor:
-    """Min-index propagation with pointer jumping; parts renumbered by decreasing size."""
+    """Link runs on CPU. On accelerators propagate minimum indices with pointer jumping."""
     n = mask.numel()
     if not n or not bool(mask.any()):
         return torch.zeros(mask.shape, dtype=torch.int32, device=mask.device)
+    if mask.device.type == "cpu":
+        return torch.from_numpy(_cpu_components(mask.numpy(), connectivity))
     outside = torch.tensor(n, device=mask.device)
     lab = torch.where(mask, torch.arange(n, device=mask.device).reshape(mask.shape), outside)
     while True:

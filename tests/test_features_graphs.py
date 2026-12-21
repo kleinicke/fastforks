@@ -12,6 +12,7 @@ so they cannot see it: the tests also check that every family's graph is really 
 from __future__ import annotations
 
 import contextvars
+import sys
 import threading
 
 import numpy as np
@@ -22,7 +23,7 @@ from fastforks import features
 from fastforks._core import kernels
 from fastforks._core.errors import WeightsError
 from fastforks.features.models.dinov3 import model as dinov3
-from fastforks.shared.cuda_graphs import GraphCache
+from fastforks.shared.cuda_graphs import GraphCache, count_replays, graph_request
 from fastforks.shared.libnet import features as timm_features
 
 REF = "dinov3-vits16@1"
@@ -523,3 +524,34 @@ def test_timm_native_size_matches_portable(timm_model):
             assert bool(torch.isfinite(g).all())
             rel = float((g - w).norm() / w.norm())
             assert rel < NATIVE_REL, f"{k}: {rel:.3g}"
+
+
+@pytest.mark.usefixtures("graph_lifecycle")
+@pytest.mark.parametrize("ref", ["dinov2-vits14", "dinov3-vits16", "siglip2-b16-256"])
+@torch.inference_mode()
+def test_portable_features_outlive_table_eviction(ref: str) -> None:
+    if sys.platform != "linux" or not torch.cuda.is_available() or torch.version.hip:
+        pytest.skip("local graph calibration requires Linux CUDA")
+    try:
+        model = features.load(ref, mode="portable", device="cuda")
+    except WeightsError as exc:
+        pytest.skip(str(exc))
+    runner = model._runner
+    first, other = _x(5, 224), _x(6, 224)
+    with graph_request(allow_replay=False):
+        expected = [runner(x, ()) for x in (first, other)]
+    with count_replays() as replays:
+        runner(first, ())
+        held = runner(first, ())
+        assert replays[0] == 1
+        # Hidden-layer calls must stay eager and can evict both RoPE and absolute positions.
+        patch = 14 if ref.startswith("dinov2") else 16
+        for i in range(1, timm_features._TABLES + 2):
+            assert "hidden_states" in runner(_x(i, patch * (i + 2)), LAYERS)
+        assert replays[0] == 1
+        fresh = runner(other, ())
+        assert replays[0] == 2
+    for actual, want in zip((held, fresh), expected, strict=True):
+        assert all(torch.equal(actual[k], v) for k, v in want.items())
+    model.release_graphs()
+    assert runner._feature_graph is None

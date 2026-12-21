@@ -62,4 +62,4 @@ venue = "ICML 2019"
 [[variants]]
 id = "docling-figure-classifier-v2.5"
 revision = 1
-weights = [{ name = "docling-figure-classifier-v2.5.safetensors", size = 16378200, sha256 = "6bf1e44d6bce316dcade6eb9929d8f8d23b6e8d9d29062b3b4011cff87c7c3cd", url = "https://huggingface.co/docling-project/DocumentFigureClassifier-v2.5/resolve/f859dfbff5c9916cd996942d4b0db7fa25808220/model.safetensors" }]
+weights = [{ name = "docling-figure-classifier-v2.5.safetensors", size = 16378200, sha256 = "6bf1e44d6bce316dcade6eb9929d8f8d23b6e8d9d29062b3b4011cff87c7c3cd", url = "https://huggingface.co/docling-project/DocumentFigureClassifier-v2.5/resolve/f859dfbff5c9916cd996942d4b0db7fa25808220/model.safetensors", fp16 = { name = "docling-figure-classifier-v2.5-fp16.safetensors", size = 8130912, sha256 = "8ea16b467f1dd7add4225a54e90c868816d95f51c36e8e0e25d7dca69d195c8c", url = "https://huggingface.co/fastforks/docling-figure-classifier-v2-5-fp16/resolve/02b828de0233533d99fab2c56b32fa36dd39a770/docling-figure-classifier-v2.5-fp16.safetensors" } }]

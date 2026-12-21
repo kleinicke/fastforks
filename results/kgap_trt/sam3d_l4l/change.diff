@@ -1,0 +1,69 @@
+diff --git a/src/fastforks/pose/models/sam3dbody/model.py b/src/fastforks/pose/models/sam3dbody/model.py
+index 2f46b2b2f..1984e66ac 100644
+--- a/src/fastforks/pose/models/sam3dbody/model.py
++++ b/src/fastforks/pose/models/sam3dbody/model.py
+@@ -6,7 +6,7 @@ comes from the MHR body model (`mhr`).
+ 
+ from __future__ import annotations
+ 
+-from typing import TYPE_CHECKING
++from typing import TYPE_CHECKING, cast
+ 
+ import torch
+ 
+@@ -160,15 +160,19 @@ class _FastBackbone(DinoKernels):
+ class Kernels(Portable):
+     """float16 on CUDA: the backbone on the DINOv3 kernels (fastbb, dpt_fused, vit_gemm) and the MHR rig kernels.
+ 
+-    The decoders stay float32 PyTorch as in portable; in admitted calls each decoder pass replays a CUDA graph (the
+-    passes launch thousands of small kernels: graphs cut a one-person call by about a third).
++    The decoders stay float32 PyTorch as in portable, except the cross-attention key / value projections of the 1024
++    image tokens (float16: -7 ms a person, keypoints move 0.01 px mean); in admitted calls each decoder pass replays
++    a CUDA graph (the passes launch thousands of small kernels: graphs cut a one-person call by about a third).
+     """
+ 
+     def __init__(self, ctx: Context) -> None:
+-        """Portable's build with the kernels; CUDA graphs of the decoder passes."""
++        """Portable's build with the kernels; float16 image key / values; CUDA graphs of the decoder passes."""
+         super().__init__(ctx)
+         if ctx.device.type == "cuda":
+             est = self.estimator
++            for hand in (False, True):
++                for layer in cast("net.Decoder", est.net.branch("decoder", hand=hand)).layers:
++                    cast("net.DecoderLayer", layer).cross_attn.half_context_()
+             # body: the first pass and the prompted one (1-4 prompts for one person); hand: both crops share a shape
+             est.graphs = {False: GraphCache(est._body, graphs=5), True: GraphCache(est._hand, graphs=1)}  # noqa: SLF001
+ 
+diff --git a/src/fastforks/pose/models/sam3dbody/net.py b/src/fastforks/pose/models/sam3dbody/net.py
+index 7f0f298b0..154de590f 100644
+--- a/src/fastforks/pose/models/sam3dbody/net.py
++++ b/src/fastforks/pose/models/sam3dbody/net.py
+@@ -179,6 +179,13 @@ class Attention(nn.Module):
+         self.k_proj = nn.Linear(context, inner)
+         self.v_proj = nn.Linear(context, inner)
+         self.proj = nn.Linear(inner, DIM)
++        self.half_context = False  # float16 key / value projections (`half_context_`)
++
++    def half_context_(self) -> None:
++        """Project keys and values in float16 (fp32 accumulate), in place; the attention stays float32."""
++        self.k_proj.half()
++        self.v_proj.half()
++        self.half_context = True
+ 
+     def forward(self, query: torch.Tensor, key: torch.Tensor, value: torch.Tensor) -> torch.Tensor:
+         """`[B, N, DIM]`."""
+@@ -187,9 +194,11 @@ class Attention(nn.Module):
+         def split(x: torch.Tensor) -> torch.Tensor:
+             return x.reshape(x.shape[0], x.shape[1], HEADS, HEAD_DIM).transpose(1, 2)
+ 
+-        out = F.scaled_dot_product_attention(
+-            split(self.q_proj(query)), split(self.k_proj(key)), split(self.v_proj(value))
+-        )
++        if self.half_context:
++            key, value = self.k_proj(key.half()).float(), self.v_proj(value.half()).float()
++        else:
++            key, value = self.k_proj(key), self.v_proj(value)
++        out = F.scaled_dot_product_attention(split(self.q_proj(query)), split(key), split(value))
+         return self.proj(out.transpose(1, 2).reshape(b, n, -1))
+ 
+ 

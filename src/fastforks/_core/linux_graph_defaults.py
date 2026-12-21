@@ -1,33 +1,69 @@
-"""Exact-workload admission for Linux CUDA graph routes."""
+"""Measured and inferred defaults for repeated Linux CUDA workloads."""
 
 from __future__ import annotations
 
 import functools
 import importlib.metadata
 import os
+import platform
 import sys
 from typing import TYPE_CHECKING, NamedTuple
 
-from fastforks._core._measured_graphs import APPROVED, BUILDER_VERSIONS
+import numpy as np
+
+from fastforks._core._measured_graphs import (
+    _DESKTOP_HOSTS,
+    _IMAGE_HOSTS,
+    _TORCH_211_ORIN,
+    _TORCH_214_NATIVE,
+    APPROVED,
+    BUILDER_VERSIONS,
+    PROFILE_BUILDERS,
+)
+from fastforks._core.image import _is_pil
 from fastforks._core.lazy import lazy
 from fastforks.shared import sdpa
 
 if TYPE_CHECKING:
     import torch
 
-    from fastforks._core._measured_graphs import MeasuredKey, TensorSignature
+    from fastforks._core._measured_graphs import MeasuredKey, TensorSignature, _HostRuntime, _Profile
     from fastforks._core.model import Model
 else:
     torch = lazy("torch")  # only CUDA admission touches it; a torch-free import must not load it
 
 _HW = 2
-_CHW = 3
+_CHW = _HWC = 3
 _BCHW = 4
 _RGB = 3
 _BOX_COORDINATES = 4
+_HOST_RGB_TASKS = {"classification", "detection", "features", "vision_language"}
 _PAIR_TASKS = {"flow", "interpolation", "stereo"}
-_GUIDE_ROUTES = {"matting": "matting-trimap", "restoration": "restoration-mask", "depth": "depth-prompt"}
-_MEASURED_VRAM_CLASS = 15 << 30  # visible capacity of the measured 16 GiB board is slightly lower than 16 GiB
+GUIDE_ROUTES = {
+    ("matting", "trimap"): "matting-trimap",
+    ("matting", "mask"): "matting-mask",
+    ("restoration", "mask"): "restoration-mask",
+    ("depth", "prompt_depth"): "depth-prompt",
+}
+# Peak graph allocations stay under 1 GiB in the image sweeps (most under 250 MiB), and a failed capture stays eager.
+# Leave room for the rest of the process on 8 GiB cards (7.4-7.9 GiB visible) and for the OS on 4 GiB Jetsons.
+_DESKTOP_VRAM_CLASS = 7 << 30
+_JETSON_VRAM_CLASS = 3 << 30
+
+
+class VisionDecode(NamedTuple):
+    """Task prompt and search settings, after the image has been encoded."""
+
+    task: str
+    beams: int
+    limit: int
+
+
+class CachedMatch(NamedTuple):
+    """Fixed number of keypoints on each side of a cached sparse match."""
+
+    keypoints: int
+    min_pairs: int  # consecutive cache hits needed to recover graph setup time
 
 
 class ImagePair(NamedTuple):
@@ -51,11 +87,19 @@ class PoseBoxes(NamedTuple):
     boxes: object
 
 
+class TiledImage(NamedTuple):
+    """The full restoration input and the requested tile side, before padding."""
+
+    image: object
+    tile: int
+
+
 class ImageGuide(NamedTuple):
-    """Original image and float guide map of a request: matting trimap, inpainting mask or depth prompt."""
+    """Original image, float guide map and the public keyword that determines its meaning."""
 
     image: object
     guide: object
+    keyword: str
 
 
 @functools.cache
@@ -202,8 +246,7 @@ def _prompt_inputs(call: PromptDecode, device: torch.device) -> tuple[TensorSign
     return ("f32-pn2-cuda-contiguous", tuple(points.shape)), (f"{labels.dtype}-pn-cuda-contiguous", tuple(labels.shape))
 
 
-def _pose_inputs(call: PoseBoxes, device: torch.device) -> tuple[TensorSignature, TensorSignature] | None:
-    image, boxes = call
+def _pose_image(image: object, device: torch.device) -> TensorSignature | None:
     if (
         not isinstance(image, torch.Tensor)
         or image.device != device
@@ -214,6 +257,10 @@ def _pose_inputs(call: PoseBoxes, device: torch.device) -> tuple[TensorSignature
         or image.storage_offset() != 0
     ):
         return None
+    return "f32-chw-contiguous", tuple(image.shape)
+
+
+def _pose_boxes(boxes: object, device: torch.device) -> TensorSignature | None:
     if (
         not isinstance(boxes, torch.Tensor)
         or boxes.device != device
@@ -224,12 +271,12 @@ def _pose_inputs(call: PoseBoxes, device: torch.device) -> tuple[TensorSignature
         or boxes.storage_offset() != 0
     ):
         return None
-    return ("f32-chw-contiguous", tuple(image.shape)), ("f32-p4-cuda-contiguous", tuple(boxes.shape))
+    return "f32-p4-cuda-contiguous", tuple(boxes.shape)
 
 
 def _guided_inputs(call: ImageGuide, device: torch.device) -> tuple[TensorSignature, TensorSignature] | None:
     """The image and its guide: a `[1, 1, H, W]` map of the image size or a 2-D map of any size (depth prompt)."""
-    image, guide = call
+    image, guide, _ = call
     rgb = _image_tensor(image, device)
     if rgb is None or rgb[0] != "f32-bchw-contiguous" or not isinstance(guide, torch.Tensor):
         return None
@@ -240,13 +287,48 @@ def _guided_inputs(call: ImageGuide, device: torch.device) -> tuple[TensorSignat
     return (rgb, ("f32-hw-cuda-contiguous", tuple(guide.shape))) if guide.dim() == _HW else None
 
 
-def _pose_key(head: tuple[str, str, str], call: PoseBoxes | torch.Tensor, device: torch.device) -> MeasuredKey | None:
-    """Top-down pose: image + boxes; one-stage pose (no boxes): the planar float image alone."""
-    boxed = isinstance(call, PoseBoxes)
-    args = _pose_inputs(call if boxed else PoseBoxes(call, torch.empty((0, _BOX_COORDINATES), device=device)), device)
-    if args is None:
+def _image_key(head: tuple[str, str, str], call: object, device: torch.device, *, task: str = "") -> MeasuredKey | None:
+    # The upload precedes capture, but its cost counts towards the public request budget.
+    if task in _HOST_RGB_TASKS and _is_pil(call):
+        return (*head, "u8-pillow-rgb", (call.height, call.width)) if call.mode == "RGB" else None
+    if type(call) is np.ndarray and task in _HOST_RGB_TASKS:  # exact type: not a module
+        if call.ndim != _HWC or call.shape[2] != _RGB or call.dtype != np.uint8 or not call.flags.c_contiguous:
+            return None
+        layout = "u8-hwc-numpy" if call.flags.writeable else "u8-hwc-numpy-readonly"
+        return *head, layout, (call.shape[0], call.shape[1])
+    if (
+        task in {"features", "classification"}
+        and isinstance(call, torch.Tensor)
+        and call.device == device
+        and call.dtype == torch.uint8
+        and call.ndim == _BCHW
+        and call.shape[:2] == (1, _RGB)
+        and call.is_contiguous()
+        and call.storage_offset() == 0
+    ):
+        return *head, "u8-bchw-contiguous", (call.shape[-2], call.shape[-1])
+    image = _image_tensor(call, device, planar=task in _HOST_RGB_TASKS)
+    if image is None:
         return None
-    return (*head, "pose-boxes", args) if boxed else (*head, "pose-image", (args[0],))
+    layout, shape = image
+    return *head, layout, (shape[-2], shape[-1])
+
+
+def _pose_key(head: tuple[str, str, str], call: PoseBoxes | torch.Tensor, device: torch.device) -> MeasuredKey | None:
+    """Keep CHW pose profiles separate from ordinary single-image layouts."""
+    if isinstance(call, PoseBoxes):
+        image = (
+            _image_tensor(call.image, device, planar=True)
+            if isinstance(call.image, torch.Tensor) and call.image.dtype == torch.uint8
+            else _pose_image(call.image, device)
+        )
+        boxes = _pose_boxes(call.boxes, device)
+        return None if image is None or boxes is None else (*head, "pose-boxes", (image, boxes))
+    planar = _pose_image(call, device)
+    if planar is not None:
+        return (*head, "pose-image", (planar,))
+    # One-stage models also have measurements for BCHW float and interleaved CHW bytes.
+    return _image_key(head, call, device)
 
 
 def _prompt_key(head: tuple[str, str, str], call: PromptDecode, device: torch.device) -> MeasuredKey | None:
@@ -255,7 +337,12 @@ def _prompt_key(head: tuple[str, str, str], call: PromptDecode, device: torch.de
 
 
 def _call_key(head: tuple[str, str, str], task: str, call: object, device: torch.device) -> MeasuredKey | None:
-    """Pose (image + boxes, or the image alone), point-prompt decodes and text-tower requests."""
+    """Workloads described by a task-specific combination of arguments."""
+    if isinstance(call, VisionDecode) and task == "vision_language":
+        return *head, f"decode-{call.task}", (("beams", (call.beams,)), ("limit", (call.limit,)))
+    if isinstance(call, CachedMatch):
+        signature = (("keypoints", (call.keypoints,)), ("min-pairs", (call.min_pairs,)))
+        return (*head, "cached-match", signature) if task == "matching" else None
     if isinstance(call, TextBatch):
         return (*head, "text-batch", (("text-count", (call.count,)),))
     if isinstance(call, PromptDecode):
@@ -265,8 +352,39 @@ def _call_key(head: tuple[str, str, str], task: str, call: object, device: torch
     return _pose_key(head, call, device)  # ty: ignore[invalid-argument-type]
 
 
+def _view_batch(call: object, device: torch.device) -> TensorSignature | None:
+    """Keep the number of views in the signature, including single-view scenes."""
+    if (
+        not isinstance(call, torch.Tensor)
+        or call.device != device
+        or call.ndim != _BCHW
+        or call.shape[1] != _RGB
+        or call.storage_offset()
+        or not call.is_contiguous()
+        or call.dtype not in (torch.float32, torch.uint8)
+    ):
+        return None
+    return ("f32" if call.dtype == torch.float32 else "u8", tuple(call.shape))
+
+
+def _image_request(
+    head: tuple[str, str, str], task: str, call: ImageGuide | TiledImage, device: torch.device
+) -> MeasuredKey | None:
+    if isinstance(call, TiledImage):
+        image = _image_tensor(call.image, device)
+        if task != "restoration" or image is None or max(image[1][-2:]) <= call.tile:
+            return None
+        return (*head, "restoration-tiles", (image, ("tile", (call.tile,))))
+    route = GUIDE_ROUTES.get((task, call.keyword))
+    args = _guided_inputs(call, device) if route is not None else None
+    return None if route is None or args is None else (*head, route, args)
+
+
 def _workload_key(model: Model, call: object, device: torch.device) -> MeasuredKey | None:
     ref, mode, dtype, task = model.variant.ref, model.backend.mode, model.backend.dtype, model.card.task
+    if task == "multiview":
+        views = _view_batch(call, device)
+        return None if views is None else (ref, mode, dtype, "multiview-batch", (views,))
     if isinstance(call, ImagePair) and task in _PAIR_TASKS:
         first, second = (_image_tensor(x, device) for x in call)
         if first is not None and second is not None and first[1][-2:] == second[1][-2:]:
@@ -278,20 +396,14 @@ def _workload_key(model: Model, call: object, device: torch.device) -> MeasuredK
     if isinstance(call, VideoQueries) and task == "tracking":
         args = _tracking_inputs(call, device)
         return None if args is None else (ref, mode, dtype, "tracking-video-queries", args)
-    if isinstance(call, ImageGuide) and task in _GUIDE_ROUTES:
-        args = _guided_inputs(call, device)
-        return None if args is None else (ref, mode, dtype, _GUIDE_ROUTES[task], args)
-    if isinstance(call, TextBatch | PromptDecode | ConceptDecode) or (
+    if isinstance(call, ImageGuide | TiledImage):
+        return _image_request((ref, mode, dtype), task, call, device)
+    if isinstance(call, TextBatch | PromptDecode | ConceptDecode | CachedMatch | VisionDecode) or (
         task == "pose" and isinstance(call, PoseBoxes | torch.Tensor)
     ):
         return _call_key((ref, mode, dtype), task, call, device)
-    image = (
-        None if task in _PAIR_TASKS or task == "tracking" else _image_tensor(call, device, planar=task == "detection")
-    )
-    if image is None:
-        return None
-    layout, shape = image
-    return ref, mode, dtype, layout, (shape[-2], shape[-1])
+    unsupported = task in _PAIR_TASKS or task == "tracking"
+    return None if unsupported else _image_key((ref, mode, dtype), call, device, task=task)
 
 
 def _standard_torch_settings(model: Model) -> bool:
@@ -329,47 +441,28 @@ def _installed_version(name: str) -> str | None:
         return None
 
 
-def _builder_matches(ref: str) -> bool:
+def _builder_matches(ref: str, runtime: tuple[object, ...]) -> bool:
     """Check the loaded model provider without importing it in the hot path."""
-    if (builder := BUILDER_VERSIONS.get(ref)) is None:
+    if (builder := PROFILE_BUILDERS.get((ref, runtime)) or BUILDER_VERSIONS.get(ref)) is None:
         return True
     name, version = builder
     if (module := sys.modules.get(name)) is not None:
-        return vars(module).get("__version__") == version
+        # Transformers exposes its loaded version through a lazy module, outside the module dictionary.
+        return getattr(module, "__version__", None) == version
     return _installed_version(name) == version  # a cached build need not import the provider
 
 
-def allows(model: Model, call: object = None) -> bool:
-    """The original public arguments match a graph-on/eager measured pair."""
-    if sys.platform != "linux":
-        return True
-    if call is None:
-        return False
-    options = model.options
-    if (
-        model.weights is not None
-        or options.get("cuda_graphs") is False
-        or (options and (len(options) != 1 or "cuda_graphs" not in options))
-    ):
-        return False
-    device = model._device  # noqa: SLF001 - the runner's device
-    if device.type != "cuda":
-        return False
-    key = _workload_key(model, call, device)
-    profiles = APPROVED.get(key) if key is not None else None
-    if (
-        profiles is None
-        or hasattr(model._runner, "_ff_eager")  # noqa: SLF001 - the runner's compile bridge
-        or os.getenv("FASTFORKS_ARENA") == "1"
-        or not _builder_matches(model.variant.ref)
-    ):
-        return False
+def host_runtime(device: torch.device) -> _HostRuntime:
+    """The host part of a profile: torch, GPU, allocator (+ its env settings), Triton fusion, OMP and torch threads.
+
+    Both thread settings must match a measured or locally calibrated profile.
+    """
     allocator = torch.cuda.get_allocator_backend()
     settings = (os.getenv("PYTORCH_ALLOC_CONF"), os.getenv("PYTORCH_CUDA_ALLOC_CONF"))
     backend_only = f"backend:{allocator}"
-    if all(setting in (None, backend_only) for setting in settings):
+    if all(setting in (None, "", backend_only) for setting in settings):  # "": torch reads it as unset
         settings = (None, None)
-    runtime = (
+    return (
         str(torch.__version__),
         _gpu_name(device),
         allocator,
@@ -377,7 +470,120 @@ def allows(model: Model, call: object = None) -> bool:
         os.getenv("TRITON_DEFAULT_FP_FUSION"),
         os.getenv("OMP_NUM_THREADS"),
         torch.get_num_threads(),
-        tuple(sorted(model.backend.kernels)),
-        model.backend.weights,
     )
-    return runtime in profiles and _standard_torch_settings(model) and _gpu_memory(device) >= _MEASURED_VRAM_CLASS
+
+
+def _measured_options(model: Model, call: object) -> bool:
+    """A fixed keypoint count is part of the cached pair profile. Other options stay at their defaults."""
+    options = model.options
+    if model.weights is not None or options.get("cuda_graphs") is False:
+        return False
+    if isinstance(call, CachedMatch):
+        return (
+            options.keys() <= {"cuda_graphs", "max_keypoints"}
+            and options.get("max_keypoints", call.keypoints) == call.keypoints
+        )
+    return not options or (len(options) == 1 and "cuda_graphs" in options)
+
+
+@functools.cache
+def _is_jetson(device: torch.device) -> bool:
+    """Distinguish integrated Jetson GPUs from discrete GPUs on Arm servers."""
+    return (
+        platform.machine() == "aarch64"
+        and not torch.version.hip
+        and getattr(torch.cuda.get_device_properties(device), "is_integrated", False)
+    )
+
+
+@functools.cache
+def _desktop_target(device: torch.device) -> str | None:
+    """Only native NVIDIA desktop/server builds. Jetson has its own measurements."""
+    if platform.machine() != "x86_64" or torch.version.hip:
+        return None
+    from fastforks._core.kernels import select_target  # noqa: PLC0415 - keep the CPU path lazy
+
+    targets = ("sm_80", "sm_86", "sm_89", "sm_90", "sm_100", "sm_120")
+    return select_target(targets, torch.cuda.get_device_capability(device))
+
+
+@functools.lru_cache(maxsize=2048)
+def _inferred_profile(
+    profiles: tuple[_Profile, ...],
+    runtime: _Profile,
+    target: str,
+    *,
+    jetson: bool,
+) -> _Profile | None:
+    """Reuse a compatible measurement from the same platform for this workload.
+
+    Match every kernel build, substituting only the native binary target. An unfamiliar CPU thread
+    configuration uses the common desktop setting (else any measured one). Never fill in a known miss.
+    """
+    if runtime[2:6] != ("native", None, None, None) or not runtime[0].startswith("2."):
+        return None
+    tags = runtime[8]
+    if any(":" in tag and not tag.endswith(":" + target) for tag in tags):
+        return None
+    source = ":sm_87" if jetson else ":sm_120"
+    tags = tuple(tag.replace(":" + target, source) for tag in tags)
+    if jetson:
+        # JetPack devices can have different CPU counts and GPU names.
+        return next((p for p in profiles if p[:8] == _TORCH_211_ORIN and p[8:] == (tags, runtime[9])), None)
+    matches = {p[6:8]: p for p in profiles if p[:6] == _IMAGE_HOSTS[0][:6] and p[8] == tags and p[9] == runtime[9]}
+    settings = runtime[6:8]
+    if settings in matches:
+        return matches[settings]
+    if settings in _DESKTOP_THREADS or not matches:
+        return None
+    # Replay removes launch overhead on the CPU; the thread count decides little of the GPU-side win.
+    return matches.get(_IMAGE_HOSTS[0][6:]) or next(iter(matches.values()))
+
+
+_DESKTOP_THREADS = {h[6:] for h in (*_DESKTOP_HOSTS, _TORCH_214_NATIVE)}
+
+
+def _shipped_profile(
+    model: Model, key: MeasuredKey, profiles: tuple[_Profile, ...], runtime: _Profile
+) -> _Profile | None:
+    device = model._device  # noqa: SLF001 - active inference device
+    name = runtime[1]
+    jetson = name == "Orin" or _is_jetson(device)
+    if _gpu_memory(device) < (_JETSON_VRAM_CLASS if jetson else _DESKTOP_VRAM_CLASS):
+        return None
+    if runtime in profiles:
+        return runtime
+    if getattr(model, "_rejected_graphs", {}).get(key) == runtime:
+        return None
+    # The measured GPU itself infers like any other GPU for another Torch build or thread count; a known
+    # measured miss still stays eager there.
+    target = "sm_{}{}".format(*torch.cuda.get_device_capability(device)) if jetson else _desktop_target(device)
+    if target is None and not torch.version.hip and not any(":" in tag for tag in runtime[8]):
+        target = "sm_120"  # no native binaries (portable, or no kernel build for this GPU): nothing to substitute
+    return _inferred_profile(profiles, runtime, target, jetson=jetson) if target else None
+
+
+def allows(model: Model, call: object = None) -> bool:
+    """Choose an exact local or shipped measurement before inferring a default for a compatible GPU."""
+    if sys.platform != "linux":
+        return True
+    if call is None or not _measured_options(model, call):
+        return False
+    device = model._device  # noqa: SLF001 - the runner's device
+    if device.type != "cuda" or (key := _workload_key(model, call, device)) is None:
+        return False
+    profiles = APPROVED.get(key)
+    local = tuned.get(key) if (tuned := getattr(model, "_tuned_graphs", None)) else None
+    if (
+        (profiles is None and local is None)
+        or hasattr(model._runner, "_ff_eager")  # noqa: SLF001 - the runner's compile bridge
+        or os.getenv("FASTFORKS_ARENA") == "1"
+    ):
+        return False
+    runtime = (*host_runtime(device), tuple(sorted(model.backend.kernels)), model.backend.weights)
+    if runtime != local:
+        if not profiles or (source := _shipped_profile(model, key, profiles, runtime)) is None:
+            return False
+        # The provider pin belongs to the source measurement, including for a different GPU target.
+        runtime = source
+    return _builder_matches(model.variant.ref, runtime) and _standard_torch_settings(model)

@@ -18,7 +18,12 @@ def test_card() -> None:
     cards = {v.id: (c, v) for c, v in registry.cards("matching").values() if c.family == "loma"}
     assert sorted(cards) == ["loma-b", "loma-b128", "loma-b64", "loma-g", "loma-l", "loma-r"]
     card, variant = cards["loma-b"]
-    assert dict(card.options) == {"max_keypoints": 2048, "long_side": 1024, "size": 784}  # upstream Cfg, DaD
+    assert dict(card.options) == {
+        "max_keypoints": 2048,
+        "long_side": 1024,
+        "size": 784,
+        "cuda_graphs": True,
+    }  # upstream Cfg, DaD
     assert dict(card.params) == {
         "threshold": 0.1,
         "input_dim": 256,
@@ -129,3 +134,97 @@ def test_cuda_descriptor_blend_strided() -> None:
     result = blend(prior, delta, ix, iy, weights, (13, 23))
     expected = _sparse._blend(prior, delta, ix, iy, weights, (13, 23))
     torch.testing.assert_close(result, expected, rtol=1e-6, atol=1e-6)
+
+
+@pytest.mark.parametrize("ref", ["loma-b", "loma-b64", "loma-b128", "loma-g", "loma-l", "loma-r"])
+def test_only_dino_variants_request_transformer_kernels(ref: str) -> None:
+    card, _ = registry.resolve_any(ref)
+    extra = {"fastbb", "dpt_fused"}
+    expected = set() if ref in {"loma-b64", "loma-b128"} else extra
+    assert set(card.cuda_kernel_libs((12, 0), platform="linux")) & extra == expected
+    assert not set(card.cuda_kernel_libs((8, 7), platform="linux")) & extra
+    assert not set(card.cuda_kernel_libs((12, 0), platform="win32")) & extra
+    assert matching.model_card(ref).kernel_libs == card.kernel_libs
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize(("m", "n"), [(1023, 1024), (1024, 1023), (1024, 1024), (2048, 1536), (4096, 4096)])
+@torch.inference_mode()
+def test_cuda_mutual_maxima(m: int, n: int) -> None:
+    """The first winning block and first row within it must agree with the dense reduction."""
+    from fastforks.matching.models.loma.model import _filter  # noqa: PLC0415
+    from fastforks.shared.lightglue.assignment import column_argmax  # noqa: PLC0415
+
+    scores = torch.rand(2, m, n, device="cuda")
+    scores[:, :, :3] = 0
+    scores[:, 63, 0] = scores[:, 64, 0] = 2
+    scores[:, 65, 1] = scores[:, -1, 1] = 3
+    scores[:, 64, 2] = scores[:, 127, 2] = float("nan")
+    assert torch.equal(column_argmax(scores), scores.max(1).indices)
+    scores.nan_to_num_(nan=0)
+    for threshold in (0.0, 2.0):
+        torch.testing.assert_close(
+            _filter(scores[:1], threshold), filter_matches(scores[:1], threshold), rtol=0, atol=0
+        )
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16, torch.float32])
+@torch.inference_mode()
+def test_cuda_assignment_keeps_softmax_rounding(dtype: torch.dtype) -> None:
+    from fastforks.matching.models.loma.model import _assignment  # noqa: PLC0415
+    from fastforks.matching.models.loma.net.loma import MatchAssignment  # noqa: PLC0415
+
+    head = MatchAssignment(64).eval().cuda()
+    a, b = (torch.randn(1, n, 64, device="cuda") for n in (257, 4096))
+    with torch.autocast("cuda", dtype=dtype, enabled=dtype != torch.float32):
+        torch.testing.assert_close(_assignment(head, a, b), head(a, b), rtol=0, atol=0)
+
+
+def test_cached_pair_profiles_pin_the_variant_and_the_minimum_run() -> None:
+    from fastforks._core.linux_graph_defaults import APPROVED  # noqa: PLC0415
+
+    supported = {
+        "loma-b64": (512, 1024),
+        "loma-b128": (512, 1024),
+        "loma-b": (512, 1024, 2048),
+        "loma-r": (512, 1024, 2048),
+        "loma-l": (512,),
+        "loma-g": (),
+    }
+    for ref, counts in supported.items():
+        _, variant = registry.resolve_any(ref)
+        head = (variant.ref, "kernels", "float16", "cached-match")
+        for count, minimum in ((512, 15), (1024, 15), (2048, 45)):
+            key = (*head, (("keypoints", (count,)), ("min-pairs", (minimum,))))
+            assert (key in APPROVED) == (count in counts)
+            for profile in APPROVED.get(key, ()):
+                assert profile[-1] == (variant.weights[0].sha256,)
+            assert (*head, (("keypoints", (count,)), ("min-pairs", (minimum - 1,)))) not in APPROVED
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize(("m", "n"), [(73, 73), (72, 81), (512, 512), (1024, 1024), (2048, 2048)])
+@torch.inference_mode()
+def test_paired_rotary_preserves_assignment_scores(m: int, n: int) -> None:
+    from fastforks.matching.models.loma.model import _paired_matcher  # noqa: PLC0415
+
+    net = LoMaNet(128, 256, 4, 2).eval().cuda()
+    k0, k1 = (torch.randn(1, length, 2, device="cuda") for length in (m, n))
+    a, b = (torch.randn(1, length, 128, device="cuda") for length in (m, n))
+    with torch.autocast("cuda", dtype=torch.float16):
+        expected = net(k0, k1, a, b)
+        actual = _paired_matcher(net, k0, k1, a, b)
+    torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+
+
+def test_detector_size_checks_resized_area_and_short_edge() -> None:
+    from fastforks._core.errors import InputError  # noqa: PLC0415
+    from fastforks.matching.models.loma.model import _detector_size  # noqa: PLC0415
+
+    assert _detector_size(64, 256, 64, 1024) == (16, 64)
+    assert _detector_size(256, 64, 64, 1024) == (64, 16)
+    with pytest.raises(InputError, match="long_side"):
+        _detector_size(63, 256, 64, 32)
+    with pytest.raises(InputError, match="max_keypoints"):
+        _detector_size(64, 256, 64, 1025)

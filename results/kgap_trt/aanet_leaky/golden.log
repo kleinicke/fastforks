@@ -1,0 +1,46 @@
+## goldens SEGON= 3d4f004de 2026-12-06 22:26:53
+PARITY aanet-plus-sceneflow@1 kernels seg=False mean 0.0029829 p99 0.021229 (bound 0.02 0.25)
+PASSED
+PARITY aanet-sceneflow@1 kernels seg=False mean 0.0042112 p99 0.047733 (bound 0.02 0.25)
+PASSED
+====================== 2 passed, 3459 deselected in 2.08s ======================
+## goldens SEGON=1 3d4f004de 2026-12-06 22:26:57
+PARITY aanet-plus-sceneflow@1 kernels seg=True mean 0.0029829 p99 0.021229 (bound 0.02 0.25)
+PASSED
+PARITY aanet-sceneflow@1 kernels seg=True mean 0.0040781 p99 0.047309 (bound 0.02 0.25)
+PASSED
+====================== 2 passed, 3459 deselected in 2.03s ======================
+done
+## ---- rerun q193b (dilated tile rule) ----
+## goldens SEGON= 3d4f004de 2026-12-06 22:31:58
+PARITY aanet-plus-sceneflow@1 kernels seg=False mean 0.0029829 p99 0.021229 (bound 0.02 0.25)
+PASSED
+PARITY aanet-sceneflow@1 kernels seg=False mean 0.0042112 p99 0.047733 (bound 0.02 0.25)
+PASSED
+====================== 2 passed, 3459 deselected in 2.08s ======================
+PARITY hitnet-eth3d@1 kernels seg=False mean 0.0034254 p99 0.025475 (bound 0.15 1.0)
+PASSED
+PARITY hitnet-middlebury-d400@1 kernels seg=False mean 0.1139 p99 0.74705 (bound 0.15 1.0)
+PASSED
+====================== 2 passed, 3459 deselected in 1.55s ======================
+## goldens SEGON=1 3d4f004de 2026-12-06 22:32:06
+PARITY aanet-plus-sceneflow@1 kernels seg=True mean 0.0029829 p99 0.021229 (bound 0.02 0.25)
+PASSED
+PARITY aanet-sceneflow@1 kernels seg=True mean 0.0040781 p99 0.047309 (bound 0.02 0.25)
+PASSED
+====================== 2 passed, 3459 deselected in 2.03s ======================
+PARITY hitnet-eth3d@1 kernels seg=True mean 0.0034254 p99 0.025475 (bound 0.15 1.0)
+PASSED
+PARITY hitnet-middlebury-d400@1 kernels seg=True mean 0.1139 p99 0.74705 (bound 0.15 1.0)
+PASSED
+====================== 2 passed, 3459 deselected in 1.49s ======================
+tests/test_hitnet_kernels.py::test_feature_head[1-pads0] PASSED          [ 12%]
+tests/test_hitnet_kernels.py::test_feature_head[3-pads1] PASSED          [ 25%]
+tests/test_hitnet_kernels.py::test_cat_cl PASSED                         [ 37%]
+tests/test_hitnet_kernels.py::test_conv_dilated_tiles[32-32-hw0-13] PASSED [ 50%]
+tests/test_hitnet_kernels.py::test_conv_dilated_tiles[32-32-hw1-2] PASSED [ 62%]
+tests/test_hitnet_kernels.py::test_conv_dilated_tiles[64-64-hw2-9] PASSED [ 75%]
+tests/test_hitnet_kernels.py::test_conv_dilated_tiles[128-128-hw3-8] PASSED [ 87%]
+tests/test_hitnet_kernels.py::test_conv_dilated_tiles[64-96-hw4-7] PASSED [100%]
+============================== 8 passed in 0.98s ===============================
+done

@@ -1,0 +1,32 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 18 items / 2 deselected / 16 selected
+
+tests/test_rt_monster_relu_fusion.py::test_relu_fusion_is_exact[disp_head-1] PASSED [  6%]
+tests/test_rt_monster_relu_fusion.py::test_relu_fusion_is_exact[disp_head-2] PASSED [ 12%]
+tests/test_rt_monster_relu_fusion.py::test_relu_fusion_is_exact[motion-1] PASSED [ 18%]
+tests/test_rt_monster_relu_fusion.py::test_relu_fusion_is_exact[motion-2] PASSED [ 25%]
+tests/test_rt_monster_relu_fusion.py::test_relu_fusion_is_exact[motion_mix2-1] PASSED [ 31%]
+tests/test_rt_monster_relu_fusion.py::test_relu_fusion_is_exact[motion_mix2-2] PASSED [ 37%]
+tests/test_rt_monster_relu_fusion.py::test_relu_fusion_is_exact[conv_in_relu-1] PASSED [ 43%]
+tests/test_rt_monster_relu_fusion.py::test_relu_fusion_is_exact[conv_in_relu-2] PASSED [ 50%]
+tests/test_rt_monster_relu_fusion.py::test_relu_fusion_is_exact[conv_relu-1] PASSED [ 56%]
+tests/test_rt_monster_relu_fusion.py::test_relu_fusion_is_exact[conv_relu-2] PASSED [ 62%]
+tests/test_monster_gru_cl.py::test_convgru_cl_matches_cat PASSED         [ 68%]
+tests/test_stereo_monster_gwc.py::test_selective_groupwise_volume[1-32-8] PASSED [ 75%]
+tests/test_stereo_monster_gwc.py::test_selective_groupwise_volume[2-96-8] PASSED [ 81%]
+tests/test_stereo_monster_gwc.py::test_selective_channels_last_matches_nchw[1-96-8-13-29] PASSED [ 87%]
+tests/test_stereo_monster_gwc.py::test_selective_channels_last_matches_nchw[2-32-8-7-33] PASSED [ 93%]
+tests/test_stereo_monster_gwc.py::test_selective_channels_last_matches_nchw[1-64-2-5-17] PASSED [100%]
+
+============================= slowest 5 durations ==============================
+28.22s call     tests/test_rt_monster_relu_fusion.py::test_relu_fusion_is_exact[disp_head-1]
+0.39s call     tests/test_stereo_monster_gwc.py::test_selective_groupwise_volume[1-32-8]
+0.12s call     tests/test_rt_monster_relu_fusion.py::test_relu_fusion_is_exact[motion-1]
+0.05s setup    tests/test_rt_monster_relu_fusion.py::test_relu_fusion_is_exact[disp_head-1]
+0.04s call     tests/test_rt_monster_relu_fusion.py::test_relu_fusion_is_exact[motion_mix2-1]
+====================== 16 passed, 2 deselected in 30.19s =======================
+rc=0

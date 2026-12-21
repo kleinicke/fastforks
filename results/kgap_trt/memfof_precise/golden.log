@@ -1,0 +1,17 @@
+tests/test_golden.py::test_gpu[memfof@1-kernels] PASSED                  [100%]
+============================== 1 passed in 1.61s ===============================
+rc=0 memfof
+tests/test_golden.py::test_gpu[memfof-kitti@1-kernels] PASSED            [100%]
+============================== 1 passed in 3.22s ===============================
+rc=0 memfof-kitti
+tests/test_golden.py::test_gpu[memfof-sintel@1-kernels] PASSED           [100%]
+============================== 1 passed in 2.56s ===============================
+rc=0 memfof-sintel
+tests/test_golden.py::test_gpu[memfof-spring@1-kernels] FAILED           [100%]
+        for k, (mean, p99, bound_mean, bound_p99) in q["rows"].items():
+>           assert mean < bound_mean, f"{what}{k}: mean |diff| {mean:.4f}"
+E           AssertionError: call 1: flow: mean |diff| 0.0010
+tests/test_golden.py:710: AssertionError
+FAILED tests/test_golden.py::test_gpu[memfof-spring@1-kernels] - AssertionErr...
+============================== 1 failed in 2.96s ===============================
+rc=1 memfof-spring

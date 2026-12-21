@@ -74,7 +74,7 @@ from typing import TYPE_CHECKING, Any
 
 import _devices
 import merge_rows
-from speed_check import SCENES, STANDARD, SWAPPED, VIEWS, _commit, _px, floor_rows
+from speed_check import PHOTOS, SCENES, STANDARD, SWAPPED, VIEWS, _commit, _photo, _px, floor_rows
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -112,6 +112,11 @@ NO_FLOOR = {
             "v3-total-small-3mm",
         )
     },
+    "bioclip": ("features", "224x224"),
+    "deepforest-tree": ("detection", "800x1344"),
+    "deepforest-bird": ("detection", "800x1344"),
+    "bioclip-2": ("features", "224x224"),
+    **dict.fromkeys(("tatr-detection", "tatr-structure", "tatr-structure-v1.1"), ("detection", "800x1344")),
 }  # ref -> (task, standard input)
 _DROP = ("side", "files", "cold", "first_call_cold", "fork_key", "golden_ref", "input_kind", "fails")
 _ENV_KEYS = (
@@ -232,15 +237,18 @@ def _inputs(model: Any, job: dict[str, Any]) -> tuple[tuple[Any, ...], dict[str,
     """Call arguments of the job: the floor's real scene where it exists locally, else the synthetic bench inputs."""
     from fastforks._core.bench import BenchSize, bench_inputs  # noqa: PLC0415
 
-    h, w = (int(v) for v in job["input"].split("x"))
+    h, w = (int(v) for v in job["input"].split("x")[-2:])  # "VxHxW" (views, height, width) or "HxW"
     if job["ref"] in SWAPPED:
         h, w = w, h
     args, kw = bench_inputs(model, BenchSize(h, w, VIEWS.get(job["ref"], 8)))
+    host = str(model._device)  # noqa: SLF001 - mps or cpu; on MLX the images stay on the CPU
+    photo = next((p for k, p in PHOTOS.items() if job["scene"].startswith(k)), None)
+    if photo is not None and photo.exists():
+        return (_photo(photo, h, w, host),), kw, job["scene"]  # as speed_check.lib_inputs
     scene = next((p for k, p in SCENES.items() if job["scene"].startswith(k)), None)
     if scene is None or not scene.exists():
         return args, kw, "synthetic"
     right = Path(str(scene).replace("image_2", "image_3").replace("im0", "im1"))
-    host = str(model._device)  # noqa: SLF001 - mps or cpu; on MLX the images stay on the CPU
     images = (_image(scene, host), _image(right, host)) if job["task"] == "stereo" else (_image(scene, host),)
     return images, kw, job["scene"]
 
@@ -255,7 +263,7 @@ def _second_shape(model: Any, job: dict[str, Any]) -> dict[str, Any]:  # noqa: A
 
     from fastforks._core.bench import BenchSize, bench_inputs  # noqa: PLC0415
 
-    h, w = (max(64, int(v) * 3 // 4 // 32 * 32) for v in job["input"].split("x"))
+    h, w = (max(64, int(v) * 3 // 4 // 32 * 32) for v in job["input"].split("x")[-2:])
     if job["ref"] in SWAPPED:
         h, w = w, h
     try:
@@ -473,7 +481,15 @@ def _status(error: str) -> str:
     low = error.lower()
     # MPS: "Invalid buffer size: N GiB" is one allocation above the device's maximum buffer length; MLX: a Metal command
     # buffer without memory is "Insufficient Memory"
-    oom = ("out of memory", "outofmemoryerror", "invalid buffer size", "insufficient memory")
+    # Jetson (Tegra has no NVML): an allocation that does not fit trips the allocator's NVML query instead of raising
+    # OutOfMemoryError
+    oom = (
+        "out of memory",
+        "outofmemoryerror",
+        "invalid buffer size",
+        "insufficient memory",
+        "nvml_success == r internal assert",
+    )
     return "oom" if any(s in low for s in oom) else "failed"
 
 

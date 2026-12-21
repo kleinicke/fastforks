@@ -168,3 +168,21 @@ def test_mlx_decode_and_match_match_module(hw0: tuple[int, int], hw1: tuple[int,
     assert len(want["pairs"]) > 10
     assert {tuple(p) for p in pairs.tolist()} == {tuple(p) for p in want["pairs"].tolist()}
     np.testing.assert_allclose(scores, want["scores"].numpy(), rtol=2e-3, atol=2e-4)
+
+
+@pytest.mark.parametrize(("n", "m"), [(0, 0), (0, 5), (3, 0)])
+def test_match_without_keypoints(n: int, m: int) -> None:
+    """One empty descriptor set must not discard the other image's keypoints."""
+    from fastforks.matching.models.flexglue.model import Matcher  # noqa: PLC0415
+    from fastforks.matching.models.flexglue.params import Params  # noqa: PLC0415
+
+    params = Params(threshold=0.1, max_distance_px=3.0, max_keypoints=8, long_side=0, size=64, cuda_graphs=False)
+    matcher = Matcher(params, dense=False)
+    image = torch.zeros(1, 3, 64, 64)
+    a, b = torch.rand(n, 2), torch.rand(m, 2)
+    result = matcher.match(image, image, (a, image), (b, image))
+    torch.testing.assert_close(result["keypoints1"], a - 0.5)
+    torch.testing.assert_close(result["keypoints2"], b - 0.5)
+    assert result["pairs"].shape == (0, 2)
+    assert result["pairs"].dtype == torch.long
+    assert result["scores"].shape == (0,)

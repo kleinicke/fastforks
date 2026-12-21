@@ -15,6 +15,8 @@ import numpy as np
 from .soma_rig import CM, inverse, to_local
 
 if TYPE_CHECKING:
+    import torch
+
     from .soma_rig import Rig
 
 _INFLUENCES = 8  # fixed: bones per vertex (upstream's Warp skinning)
@@ -28,7 +30,7 @@ _STEEP = 0.6  # fixed: a half turn's axis starts from y when the vector is this 
 class Identity(NamedTuple):
     """One person per row: the rest mesh `[B, V, 3]` and the 110 joints' bind transforms `[B, 110, 4, 4]` (metres)."""
 
-    rest: np.ndarray
+    rest: np.ndarray | torch.Tensor
     bind: np.ndarray
 
 

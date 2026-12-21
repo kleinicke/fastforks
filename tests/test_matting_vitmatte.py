@@ -65,3 +65,23 @@ def test_geometry_cached_in_inference_mode_supports_autograd() -> None:
     x = torch.ones_like(rel[0][0], requires_grad=True)
     (x * rel[0][0]).sum().backward()
     assert x.grad is not None
+
+
+def test_fused_weights_share_module_storage_and_keep_float32_positions() -> None:
+    cfg = Config(
+        hidden_size=64,
+        num_attention_heads=1,
+        num_hidden_layers=1,
+        window_block_indices=(),
+        residual_block_indices=(0,),
+        image_size=32,
+    )
+    layer = VitMatteForImageMatting(cfg).backbone.encoder.layer[0]
+    packed = model._FusedLayer(layer, torch.device("cpu"))
+    for name, param in layer.named_parameters():
+        assert param.dtype == (torch.float32 if "rel_pos" in name else torch.float16)
+    assert packed.qkv[0].data_ptr() == layer.attention.qkv.weight.data_ptr()
+    assert packed.fc1[0].data_ptr() == layer.mlp.fc1.weight.data_ptr()
+    assert packed.res is not None
+    assert packed.res[1].data_ptr() == layer.residual.conv2.weight.data_ptr()
+    assert packed.res[1].is_contiguous()

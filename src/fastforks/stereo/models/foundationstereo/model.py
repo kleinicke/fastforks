@@ -11,6 +11,7 @@ import torch
 
 from fastforks._core.checkpoint import Inert, latin1_encode, load_strict, numeric_scalar
 from fastforks.shared import mlx_wrap
+from fastforks.shared.cuda_graphs import TunableStereoGraph
 from fastforks.stereo._runner import Forward, Runner
 
 from .net.core.foundation_stereo import FoundationStereo
@@ -82,10 +83,23 @@ def _net(ctx: Context, *, assign: bool = False) -> FoundationStereo:
     else:
         net.load_state_dict(state)
     del state
+    if ctx.device.type == "cuda":
+        position = cast("CostVolumeDisparityAttention", net.cost_agg.atts["4"]).pos_embed0
+        position.pe = position.pe.to(ctx.device)
     return net.eval().to(ctx.device)
 
 
-class Portable(Runner):
+def _assign(ctx: Context) -> bool:
+    """Assign the published ViT-L checkpoint (no second large CPU copy: the Orin Nano's 8 GB froze at load)."""
+    return (
+        ctx.device.type == "cuda"
+        and ctx.params.encoder == "vitl"
+        and ctx.user_weights is None
+        and ctx.user_state is None
+    )
+
+
+class Portable(TunableStereoGraph, Runner):
     """Plain PyTorch: folded BatchNorm, pure fp16 (CUDA, MPS) or fp32 weights, NHWC on CUDA, strip-wise cost volume."""
 
     deterministic_cudnn = True
@@ -96,14 +110,14 @@ class Portable(Runner):
     def __init__(self, ctx: Context) -> None:
         """Build the network."""
         super().__init__(ctx)
-        self.net = _net(ctx)
+        self.net = _net(ctx, assign=_assign(ctx))
         cuda = ctx.device.type == "cuda"
         prepare_inference(self.net, Opts(half=ctx.dtype == "float16", cl=cuda))
 
     def _run(self, net: FoundationStereo, left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
         return forward_fast(net, left, right, iters=self.ctx.params.iters)[:, 0]
 
-    def __call__(self, left: torch.Tensor, right: torch.Tensor) -> dict[str, torch.Tensor]:
+    def _forward_pair(self, left: torch.Tensor, right: torch.Tensor) -> dict[str, torch.Tensor]:
         """Disparity of a padded pair."""
         return {"disparity": self._run(self.net, left, right)}
 
@@ -133,7 +147,7 @@ class MetalKernels(Portable):
         return forward_fast(net, left, right, iters=self.ctx.params.iters, geo_type=self.geo)[:, 0]
 
 
-class Kernels(Runner):
+class Kernels(TunableStereoGraph, Runner):
     """Our kernels: fused geometry lookup / GRU / epilogues, CUTLASS 3-D convolutions, fp16-accumulate convolutions."""
 
     Params = Params
@@ -143,18 +157,11 @@ class Kernels(Runner):
         super().__init__(ctx)
         from .kernels.inference import forward_kernels, prepare_kernels  # noqa: PLC0415 - needs the kernel libraries
 
-        # Assigning the published ViT-L checkpoint avoids a second large CPU allocation.
-        assign = (
-            ctx.device.type == "cuda"
-            and ctx.params.encoder == "vitl"
-            and ctx.user_weights is None
-            and ctx.user_state is None
-        )
-        self.net = _net(ctx, assign=assign)
+        self.net = _net(ctx, assign=_assign(ctx))
         prepare_kernels(self.net, ctx.device)
         self._forward = forward_kernels
 
-    def __call__(self, left: torch.Tensor, right: torch.Tensor) -> dict[str, torch.Tensor]:
+    def _forward_pair(self, left: torch.Tensor, right: torch.Tensor) -> dict[str, torch.Tensor]:
         """Disparity of a padded pair."""
         return {"disparity": self._forward(self.net, left, right, iters=self.ctx.params.iters)[:, 0]}
 

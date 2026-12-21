@@ -8,6 +8,7 @@ import torch
 
 from fastforks import multiview
 from fastforks._core.errors import InputError
+from fastforks.multiview import _fuse
 from fastforks.multiview._fuse import _consistent
 
 H = W = 96
@@ -100,7 +101,8 @@ def test_views_with_one_centre_check_each_other():
     c2w = torch.stack([base, base @ pan, base @ pan.T])  # one centre
     depth = torch.stack([_sphere_depth(m) for m in c2w])
     depth[1, 40:56, 40:56] *= 0.8  # wrong in view 1 only
-    keep = _consistent(depth, K.expand(3, 3, 3), c2w, torch.isfinite(depth), 1, 0.01)
+    points = multiview.unproject(depth, K, c2w)
+    keep = _consistent(depth, K.expand(3, 3, 3), c2w, points, torch.isfinite(depth), 1, 0.01)
     assert not keep[1, 40:56, 40:56].any()
     assert keep[1, 30:36, 40:56].all()
 
@@ -130,3 +132,38 @@ def test_result_and_errors():
     assert len(multiview.fuse(result, voxel_size=0.05).faces) > 0
     with pytest.raises(InputError, match="for arrays"):
         multiview.fuse(result, K)
+
+
+@pytest.mark.parametrize(("min_agree", "bounded", "calls"), [(0, True, 0), (1, True, 1), (0, False, 1), (1, False, 1)])
+def test_fusion_reuses_the_unprojected_cloud(monkeypatch, min_agree, bounded, calls):
+
+    poses = _cameras(4)
+    depth = torch.stack([_sphere_depth(pose) for pose in poses])
+    bounds = ((-1.2, -1.2, -1.2), (1.2, 1.2, 1.2)) if bounded else None
+    count = 0
+
+    def counted(*args):
+        nonlocal count
+        count += 1
+        return multiview.unproject(*args)
+
+    monkeypatch.setattr(_fuse, "unproject", counted)
+    mesh = multiview.fuse(depth, K, poses, min_agree=min_agree, bounds=bounds, voxel_size=0.1)
+    assert len(mesh.vertices) > 0
+    assert count == calls
+
+
+@pytest.mark.parametrize("colour", [False, True])
+def test_voxel_blocks_do_not_move_or_reorder_the_surface(monkeypatch, colour):
+    poses = _cameras(4)
+    depth = torch.stack([_sphere_depth(pose) for pose in poses])
+    rgb = torch.rand(4, 3, H, W, generator=torch.Generator().manual_seed(7)) if colour else None
+    single = multiview.fuse(depth, K, poses, images=rgb, voxel_size=0.1)
+    monkeypatch.setattr(_fuse, "_CPU_CHUNK", 1000)
+    blocked = multiview.fuse(depth, K, poses, images=rgb, voxel_size=0.1)
+    assert torch.equal(single.vertices, blocked.vertices)
+    assert torch.equal(single.faces, blocked.faces)
+    if colour:
+        assert torch.equal(single.colors, blocked.colors)
+    else:
+        assert single.colors is blocked.colors is None

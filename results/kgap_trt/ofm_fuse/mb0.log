@@ -1,0 +1,193 @@
+## dae1c2279 + diff 2026-12-07 10:47:22
+real 1080x1920 Q250 C150: labels flips 0/2073600 argmax(fused scores)==fused labels True | scores max|d| 0.000977 differing 6.50e-05 | labels ref 10.20 ms +297 MiB fused 11.93 ms +16 MiB | scores ref 11.72 ms +874 MiB fused 11.90 ms +593 MiB
+rand 480x640 Q250 C150: labels flips 1/307200 argmax(fused scores)==fused labels True | scores max|d| 0.00195 differing 1.12e-04 | labels ref 3.24 ms +218 MiB fused 2.99 ms +2 MiB | scores ref 3.47 ms +304 MiB fused 3.35 ms +88 MiB
+rand 720x1280 Q250 C150: labels flips 0/921600 argmax(fused scores)==fused labels True | scores max|d| 0.00195 differing 1.13e-04 | labels ref 5.38 ms +288 MiB fused 6.10 ms +7 MiB | scores ref 6.09 ms +545 MiB fused 6.58 ms +264 MiB
+rand 333x500 Q250 C150: labels flips 0/166500 argmax(fused scores)==fused labels True | scores max|d| 0.00195 differing 1.11e-04 | labels ref 3.47 ms +130 MiB fused 4.39 ms +2 MiB | scores ref 3.55 ms +175 MiB fused 4.92 ms +48 MiB
+[W1207 10:47:28.668925752 CUDACachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 3600809984 bytes (free: 2825781248, total: 16616521728).
+[W1207 10:47:28.808522013 CUDACachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 3600809984 bytes (free: 3358457856, total: 16616521728).
+[W1207 10:47:28.808666847 CUDACachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 3600809984 bytes (free: 3358457856, total: 16616521728).
+Traceback (most recent call last):
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/results/kgap_trt/ofm_fuse/mb0.py", line 98, in <module>
+    d = (sr.float() - sf.float()).abs()
+         ~~~~~~~~~~~^~~~~~~~~~~~
+torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 3.35 GiB. GPU 0 has a total capacity of 15.48 GiB of which 3.13 GiB is free. Including non-PyTorch memory, this process has 12.26 GiB memory in use. Of the allocated memory 10.90 GiB is allocated by PyTorch, and 1.20 GiB is reserved by PyTorch but unallocated. If reserved but unallocated memory is large try setting PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True to avoid fragmentation.  See documentation for Memory Management  (https://docs.pytorch.org/docs/stable/notes/cuda.html#optimizing-memory-usage-with-pytorch-cuda-alloc-conf)
+## dae1c2279 + diff 2026-12-07 10:50:12
+real 1080x1920 Q250 C150: labels flips 0/2073600 argmax(fused scores)==fused labels True | scores max|d| 0.000977 differing 6.50e-05 | labels ref 10.20 ms +297 MiB fused 9.96 ms +16 MiB | scores ref 11.71 ms +875 MiB fused 10.01 ms +594 MiB
+  CTY16 flips vs ref 0
+  CTY16 MODE0: 10.70 ms +16 MiB
+  CTY8 MODE2: 7.80 ms +16 MiB
+  CTY8 MODE3: 4.26 ms +16 MiB
+  CTY16 MODE2: 7.31 ms +16 MiB
+  CTY16 MODE3: 5.09 ms +16 MiB
+rand 480x640 Q250 C150: labels flips 1/307200 argmax(fused scores)==fused labels True | scores max|d| 0.00195 differing 1.12e-04 | labels ref 3.24 ms +219 MiB fused 2.05 ms +3 MiB | scores ref 3.44 ms +304 MiB fused 2.43 ms +88 MiB
+rand 720x1280 Q250 C150: labels flips 0/921600 argmax(fused scores)==fused labels True | scores max|d| 0.00195 differing 1.13e-04 | labels ref 5.37 ms +288 MiB fused 4.55 ms +7 MiB | scores ref 6.06 ms +545 MiB fused 5.22 ms +264 MiB
+rand 333x500 Q250 C150: labels flips 0/166500 argmax(fused scores)==fused labels True | scores max|d| 0.00195 differing 1.11e-04 | labels ref 3.47 ms +132 MiB fused 2.77 ms +2 MiB | scores ref 3.55 ms +176 MiB fused 3.34 ms +48 MiB
+rand 2000x3000 Q250 C150: labels flips 3/6000000 argmax(fused scores)==fused labels True | scores max|d| 0.00195 differing 1.13e-04 | labels ref 28.75 ms +327 MiB fused 23.73 ms +46 MiB | scores ref 33.16 ms +1997 MiB fused 23.55 ms +1717 MiB
+rand 480x640 Q100 C133: labels flips 0/307200 argmax(fused scores)==fused labels True | scores max|d| 0.000977 differing 8.12e-05 | labels ref 1.72 ms +141 MiB fused 1.00 ms +3 MiB | scores ref 1.89 ms +215 MiB fused 1.16 ms +78 MiB
+rand 480x640 Q37 C19: labels flips 0/307200 argmax(fused scores)==fused labels True | scores max|d| 0 differing 0.00e+00 | labels ref 0.49 ms +38 MiB fused 0.44 ms +2 MiB | scores ref 0.48 ms +45 MiB fused 0.41 ms +11 MiB
+rand 517x701 Q200 C150: labels flips 0/362417 argmax(fused scores)==fused labels True | scores max|d| 0.00195 differing 1.23e-04 | labels ref 3.09 ms +235 MiB fused 1.90 ms +3 MiB | scores ref 3.32 ms +336 MiB fused 2.30 ms +104 MiB
+NVIDIA GeForce RTX 5060 Ti 2.14.1+cu130
+## dae1c2279 + diff 2026-12-07 10:52:08
+real 1080x1920 Q250 C150: labels flips 0/2073600 argmax(fused scores)==fused labels True | scores max|d| 0.000977 differing 6.50e-05 | labels ref 10.20 ms +297 MiB fused 9.96 ms +16 MiB | scores ref 11.71 ms +875 MiB fused 10.00 ms +594 MiB
+  CTY16 flips vs ref 0
+  CTY16 MODE0: 10.69 ms +16 MiB
+  CTY8 MODE2: 7.79 ms +16 MiB
+  CTY8 MODE3: 4.26 ms +16 MiB
+  CTY16 MODE2: 7.32 ms +16 MiB
+  CTY16 MODE3: 5.11 ms +16 MiB
+rand 480x640 Q250 C150: labels flips 1/307200 argmax(fused scores)==fused labels True | scores max|d| 0.00195 differing 1.12e-04 | labels ref 3.24 ms +219 MiB fused 2.05 ms +3 MiB | scores ref 3.43 ms +304 MiB fused 2.42 ms +88 MiB
+rand 720x1280 Q250 C150: labels flips 0/921600 argmax(fused scores)==fused labels True | scores max|d| 0.00195 differing 1.13e-04 | labels ref 5.38 ms +288 MiB fused 4.55 ms +7 MiB | scores ref 6.05 ms +545 MiB fused 5.18 ms +264 MiB
+rand 333x500 Q250 C150: labels flips 0/166500 argmax(fused scores)==fused labels True | scores max|d| 0.00195 differing 1.11e-04 | labels ref 3.48 ms +132 MiB fused 2.77 ms +2 MiB | scores ref 3.56 ms +176 MiB fused 3.35 ms +48 MiB
+rand 2000x3000 Q250 C150: labels flips 3/6000000 argmax(fused scores)==fused labels True | scores max|d| 0.00195 differing 1.13e-04 | labels ref 28.75 ms +327 MiB fused 23.72 ms +46 MiB | scores ref 33.17 ms +1997 MiB fused 23.55 ms +1717 MiB
+rand 480x640 Q100 C133: labels flips 0/307200 argmax(fused scores)==fused labels True | scores max|d| 0.000977 differing 8.12e-05 | labels ref 1.72 ms +141 MiB fused 1.00 ms +3 MiB | scores ref 1.89 ms +215 MiB fused 1.15 ms +78 MiB
+rand 480x640 Q37 C19: labels flips 0/307200 argmax(fused scores)==fused labels True | scores max|d| 0 differing 0.00e+00 | labels ref 0.49 ms +38 MiB fused 0.44 ms +2 MiB | scores ref 0.47 ms +45 MiB fused 0.41 ms +11 MiB
+rand 517x701 Q200 C150: labels flips 0/362417 argmax(fused scores)==fused labels True | scores max|d| 0.00195 differing 1.23e-04 | labels ref 3.10 ms +235 MiB fused 1.90 ms +3 MiB | scores ref 3.33 ms +336 MiB fused 2.30 ms +104 MiB
+NVIDIA GeForce RTX 5060 Ti 2.14.1+cu130
+## dae1c2279 + diff 2026-12-07 10:53:01
+real 1080x1920 Q250 C150: labels flips 0/2073600 argmax(fused scores)==fused labels True | scores max|d| 0.000977 differing 6.50e-05 | labels ref 10.19 ms +297 MiB fused 8.63 ms +16 MiB | scores ref 11.71 ms +875 MiB fused 8.55 ms +594 MiB
+  CTY8 MODE2: 6.59 ms +16 MiB
+  CTY8 MODE3: 4.32 ms +16 MiB
+rand 480x640 Q250 C150: labels flips 1/307200 argmax(fused scores)==fused labels True | scores max|d| 0.00195 differing 1.12e-04 | labels ref 3.23 ms +219 MiB fused 1.84 ms +3 MiB | scores ref 3.47 ms +304 MiB fused 1.84 ms +88 MiB
+rand 720x1280 Q250 C150: labels flips 0/921600 argmax(fused scores)==fused labels True | scores max|d| 0.00195 differing 1.13e-04 | labels ref 5.38 ms +288 MiB fused 4.35 ms +7 MiB | scores ref 6.08 ms +545 MiB fused 4.33 ms +264 MiB
+rand 333x500 Q250 C150: labels flips 0/166500 argmax(fused scores)==fused labels True | scores max|d| 0.00195 differing 1.11e-04 | labels ref 3.48 ms +132 MiB fused 2.21 ms +2 MiB | scores ref 3.55 ms +176 MiB fused 2.17 ms +48 MiB
+rand 2000x3000 Q250 C150: labels flips 3/6000000 argmax(fused scores)==fused labels True | scores max|d| 0.00195 differing 1.13e-04 | labels ref 28.75 ms +327 MiB fused 22.73 ms +46 MiB | scores ref 33.17 ms +1997 MiB fused 22.39 ms +1717 MiB
+rand 480x640 Q100 C133: labels flips 0/307200 argmax(fused scores)==fused labels True | scores max|d| 0.000977 differing 8.12e-05 | labels ref 1.73 ms +141 MiB fused 0.93 ms +3 MiB | scores ref 1.89 ms +215 MiB fused 0.94 ms +78 MiB
+rand 480x640 Q37 C19: labels flips 0/307200 argmax(fused scores)==fused labels True | scores max|d| 0 differing 0.00e+00 | labels ref 0.49 ms +38 MiB fused 0.41 ms +2 MiB | scores ref 0.48 ms +45 MiB fused 0.38 ms +11 MiB
+rand 517x701 Q200 C150: labels flips 0/362417 argmax(fused scores)==fused labels True | scores max|d| 0.00195 differing 1.23e-04 | labels ref 3.09 ms +235 MiB fused 1.74 ms +3 MiB | scores ref 3.32 ms +336 MiB fused 1.85 ms +104 MiB
+NVIDIA GeForce RTX 5060 Ti 2.14.1+cu130
+## dae1c2279 + diff 2026-12-07 10:54:30
+real 1080x1920 Q250 C150: labels flips 0/2073600 argmax(fused scores)==fused labels True | scores max|d| 0.000977 differing 6.50e-05 | labels ref 10.20 ms +297 MiB fused 10.31 ms +16 MiB | scores ref 11.71 ms +875 MiB fused 10.21 ms +594 MiB
+  CTY8 MODE2: 8.31 ms +16 MiB
+  CTY8 MODE3: 4.11 ms +16 MiB
+rand 480x640 Q250 C150: labels flips 1/307200 argmax(fused scores)==fused labels True | scores max|d| 0.00195 differing 1.12e-04 | labels ref 3.25 ms +219 MiB fused 3.78 ms +3 MiB | scores ref 3.43 ms +304 MiB fused 3.73 ms +88 MiB
+rand 720x1280 Q250 C150: labels flips 0/921600 argmax(fused scores)==fused labels True | scores max|d| 0.00195 differing 1.13e-04 | labels ref 5.37 ms +288 MiB fused 8.15 ms +7 MiB | scores ref 6.04 ms +545 MiB fused 8.19 ms +264 MiB
+rand 333x500: unsupported
+rand 2000x3000 Q250 C150: labels flips 3/6000000 argmax(fused scores)==fused labels True | scores max|d| 0.00195 differing 1.13e-04 | labels ref 28.75 ms +327 MiB fused 27.49 ms +46 MiB | scores ref 33.16 ms +1997 MiB fused 27.07 ms +1717 MiB
+rand 480x640 Q100 C133: labels flips 0/307200 argmax(fused scores)==fused labels True | scores max|d| 0.000977 differing 8.12e-05 | labels ref 1.73 ms +141 MiB fused 2.04 ms +3 MiB | scores ref 1.89 ms +215 MiB fused 1.98 ms +78 MiB
+rand 480x640 Q37 C19: labels flips 0/307200 argmax(fused scores)==fused labels True | scores max|d| 0 differing 0.00e+00 | labels ref 0.49 ms +38 MiB fused 0.69 ms +2 MiB | scores ref 0.48 ms +45 MiB fused 0.64 ms +11 MiB
+rand 517x701 Q200 C150: labels flips 0/362417 argmax(fused scores)==fused labels True | scores max|d| 0.00195 differing 1.23e-04 | labels ref 3.10 ms +235 MiB fused 3.79 ms +3 MiB | scores ref 3.32 ms +336 MiB fused 3.88 ms +104 MiB
+NVIDIA GeForce RTX 5060 Ti 2.14.1+cu130
+## dae1c2279 + diff 2026-12-07 10:55:10
+real 1080x1920 Q250 C150: labels flips 0/2073600 argmax(fused scores)==fused labels True | scores max|d| 0.000977 differing 6.50e-05 | labels ref 10.19 ms +297 MiB fused 8.64 ms +16 MiB | scores ref 11.71 ms +875 MiB fused 8.55 ms +594 MiB
+  CTY8 MODE2: 6.60 ms +16 MiB
+  CTY8 MODE28: 4.37 ms +16 MiB
+  CTY8 MODE6: 5.19 ms +16 MiB
+  CTY8 MODE10: 5.88 ms +16 MiB
+  CTY8 MODE18: 3.95 ms +16 MiB
+  CTY8 MODE30: 1.54 ms +16 MiB
+  CTY8 MODE14: 4.01 ms +16 MiB
+  CTY8 MODE26: 3.49 ms +16 MiB
+rand 480x640 Q250 C150: labels flips 1/307200 argmax(fused scores)==fused labels True | scores max|d| 0.00195 differing 1.12e-04 | labels ref 3.23 ms +219 MiB fused 1.84 ms +3 MiB | scores ref 3.47 ms +304 MiB fused 1.84 ms +88 MiB
+rand 720x1280 Q250 C150: labels flips 0/921600 argmax(fused scores)==fused labels True | scores max|d| 0.00195 differing 1.13e-04 | labels ref 5.38 ms +288 MiB fused 4.36 ms +7 MiB | scores ref 6.08 ms +545 MiB fused 4.28 ms +264 MiB
+rand 333x500 Q250 C150: labels flips 0/166500 argmax(fused scores)==fused labels True | scores max|d| 0.00195 differing 1.11e-04 | labels ref 3.47 ms +132 MiB fused 2.22 ms +2 MiB | scores ref 3.56 ms +176 MiB fused 2.17 ms +48 MiB
+rand 2000x3000 Q250 C150: labels flips 3/6000000 argmax(fused scores)==fused labels True | scores max|d| 0.00195 differing 1.13e-04 | labels ref 28.74 ms +327 MiB fused 22.76 ms +46 MiB | scores ref 33.23 ms +1997 MiB fused 22.42 ms +1717 MiB
+rand 480x640 Q100 C133: labels flips 0/307200 argmax(fused scores)==fused labels True | scores max|d| 0.000977 differing 8.12e-05 | labels ref 1.73 ms +141 MiB fused 0.93 ms +3 MiB | scores ref 1.89 ms +215 MiB fused 0.93 ms +78 MiB
+rand 480x640 Q37 C19: labels flips 0/307200 argmax(fused scores)==fused labels True | scores max|d| 0 differing 0.00e+00 | labels ref 0.49 ms +38 MiB fused 0.41 ms +2 MiB | scores ref 0.47 ms +45 MiB fused 0.38 ms +11 MiB
+rand 517x701 Q200 C150: labels flips 0/362417 argmax(fused scores)==fused labels True | scores max|d| 0.00195 differing 1.23e-04 | labels ref 3.09 ms +235 MiB fused 1.73 ms +3 MiB | scores ref 3.35 ms +336 MiB fused 1.87 ms +104 MiB
+NVIDIA GeForce RTX 5060 Ti 2.14.1+cu130
+## dae1c2279 + diff 2026-12-07 10:56:23
+real 1080x1920 Q250 C150: labels flips 0/2073600 argmax(fused scores)==fused labels True | scores max|d| 0.000977 differing 6.50e-05 | labels ref 10.19 ms +297 MiB fused 7.75 ms +16 MiB | scores ref 11.71 ms +875 MiB fused 7.69 ms +594 MiB
+  CTY8 MODE2: 5.60 ms +16 MiB
+  CTY8 MODE28: 4.32 ms +16 MiB
+  CTY8 MODE6: 4.25 ms +16 MiB
+  CTY8 MODE10: 4.86 ms +16 MiB
+  CTY8 MODE18: 3.95 ms +16 MiB
+  CTY8 MODE30: 1.51 ms +16 MiB
+  CTY8 MODE14: 3.11 ms +16 MiB
+  CTY8 MODE26: 3.47 ms +16 MiB
+rand 480x640 Q250 C150: labels flips 1/307200 argmax(fused scores)==fused labels True | scores max|d| 0.00195 differing 1.12e-04 | labels ref 3.24 ms +219 MiB fused 1.69 ms +3 MiB | scores ref 3.47 ms +304 MiB fused 1.70 ms +88 MiB
+rand 720x1280 Q250 C150: labels flips 0/921600 argmax(fused scores)==fused labels True | scores max|d| 0.00195 differing 1.13e-04 | labels ref 5.38 ms +288 MiB fused 3.94 ms +7 MiB | scores ref 6.08 ms +545 MiB fused 3.93 ms +264 MiB
+rand 333x500 Q250 C150: labels flips 0/166500 argmax(fused scores)==fused labels True | scores max|d| 0.00195 differing 1.11e-04 | labels ref 3.48 ms +132 MiB fused 2.02 ms +2 MiB | scores ref 3.55 ms +176 MiB fused 1.98 ms +48 MiB
+rand 2000x3000 Q250 C150: labels flips 3/6000000 argmax(fused scores)==fused labels True | scores max|d| 0.00195 differing 1.13e-04 | labels ref 28.75 ms +327 MiB fused 20.27 ms +46 MiB | scores ref 33.24 ms +1997 MiB fused 19.99 ms +1717 MiB
+rand 480x640 Q100 C133: labels flips 0/307200 argmax(fused scores)==fused labels True | scores max|d| 0.000977 differing 8.12e-05 | labels ref 1.74 ms +141 MiB fused 0.87 ms +3 MiB | scores ref 1.89 ms +215 MiB fused 0.87 ms +78 MiB
+rand 480x640 Q37 C19: labels flips 0/307200 argmax(fused scores)==fused labels True | scores max|d| 0 differing 0.00e+00 | labels ref 0.49 ms +38 MiB fused 0.39 ms +2 MiB | scores ref 0.47 ms +45 MiB fused 0.36 ms +11 MiB
+rand 517x701 Q200 C150: labels flips 0/362417 argmax(fused scores)==fused labels True | scores max|d| 0.00195 differing 1.23e-04 | labels ref 3.09 ms +235 MiB fused 1.60 ms +3 MiB | scores ref 3.32 ms +336 MiB fused 1.72 ms +104 MiB
+NVIDIA GeForce RTX 5060 Ti 2.14.1+cu130
+## dae1c2279 + diff 2026-12-07 10:57:02
+real 1080x1920 Q250 C150: labels flips 0/2073600 argmax(fused scores)==fused labels True | scores max|d| 0.000977 differing 6.50e-05 | labels ref 10.19 ms +297 MiB fused 7.92 ms +16 MiB | scores ref 11.71 ms +875 MiB fused 7.86 ms +594 MiB
+  CTY8 MODE2: 5.82 ms +16 MiB
+  CTY8 MODE28: 4.34 ms +16 MiB
+  CTY8 MODE6: 4.44 ms +16 MiB
+  CTY8 MODE10: 4.80 ms +16 MiB
+  CTY8 MODE18: 4.22 ms +16 MiB
+  CTY8 MODE30: 1.54 ms +16 MiB
+  CTY8 MODE14: 3.07 ms +16 MiB
+  CTY8 MODE26: 3.52 ms +16 MiB
+rand 480x640 Q250 C150: labels flips 1/307200 argmax(fused scores)==fused labels True | scores max|d| 0.00195 differing 1.12e-04 | labels ref 3.25 ms +219 MiB fused 1.83 ms +3 MiB | scores ref 3.45 ms +304 MiB fused 1.84 ms +88 MiB
+rand 720x1280 Q250 C150: labels flips 0/921600 argmax(fused scores)==fused labels True | scores max|d| 0.00195 differing 1.13e-04 | labels ref 5.38 ms +288 MiB fused 4.08 ms +7 MiB | scores ref 6.08 ms +545 MiB fused 4.10 ms +264 MiB
+rand 333x500 Q250 C150: labels flips 0/166500 argmax(fused scores)==fused labels True | scores max|d| 0.00195 differing 1.11e-04 | labels ref 3.48 ms +132 MiB fused 2.29 ms +2 MiB | scores ref 3.56 ms +176 MiB fused 2.25 ms +48 MiB
+rand 2000x3000 Q250 C150: labels flips 3/6000000 argmax(fused scores)==fused labels True | scores max|d| 0.00195 differing 1.13e-04 | labels ref 28.75 ms +327 MiB fused 20.38 ms +46 MiB | scores ref 33.24 ms +1997 MiB fused 20.10 ms +1717 MiB
+rand 480x640 Q100 C133: labels flips 0/307200 argmax(fused scores)==fused labels True | scores max|d| 0.000977 differing 8.12e-05 | labels ref 1.74 ms +141 MiB fused 0.94 ms +3 MiB | scores ref 1.90 ms +215 MiB fused 0.93 ms +78 MiB
+rand 480x640 Q37 C19: labels flips 0/307200 argmax(fused scores)==fused labels True | scores max|d| 0 differing 0.00e+00 | labels ref 0.49 ms +38 MiB fused 0.42 ms +2 MiB | scores ref 0.47 ms +45 MiB fused 0.39 ms +11 MiB
+rand 517x701 Q200 C150: labels flips 0/362417 argmax(fused scores)==fused labels True | scores max|d| 0.00195 differing 1.23e-04 | labels ref 3.09 ms +235 MiB fused 1.71 ms +3 MiB | scores ref 3.32 ms +336 MiB fused 1.82 ms +104 MiB
+NVIDIA GeForce RTX 5060 Ti 2.14.1+cu130
+## dae1c2279 + diff 2026-12-07 10:57:52
+real 1080x1920 Q250 C150: labels flips 0/2073600 argmax(fused scores)==fused labels True | scores max|d| 0.000977 differing 6.50e-05 | labels ref 10.20 ms +297 MiB fused 7.75 ms +16 MiB | scores ref 11.71 ms +875 MiB fused 7.70 ms +594 MiB
+  CTY8 MODE2: 5.65 ms +16 MiB
+  CTY8 MODE28: 4.29 ms +16 MiB
+  CTY8 MODE6: 4.26 ms +16 MiB
+  CTY8 MODE10: 4.87 ms +16 MiB
+  CTY8 MODE18: 3.95 ms +16 MiB
+  CTY8 MODE30: 1.51 ms +16 MiB
+  CTY8 MODE14: 3.10 ms +16 MiB
+  CTY8 MODE26: 3.49 ms +16 MiB
+  CTY8 MODE62: 0.31 ms +16 MiB
+  CTY8 MODE94: 0.77 ms +16 MiB
+rand 480x640 Q250 C150: labels flips 1/307200 argmax(fused scores)==fused labels True | scores max|d| 0.00195 differing 1.12e-04 | labels ref 3.24 ms +219 MiB fused 1.69 ms +3 MiB | scores ref 3.44 ms +304 MiB fused 1.71 ms +88 MiB
+rand 720x1280 Q250 C150: labels flips 0/921600 argmax(fused scores)==fused labels True | scores max|d| 0.00195 differing 1.13e-04 | labels ref 5.38 ms +288 MiB fused 3.95 ms +7 MiB | scores ref 6.08 ms +545 MiB fused 3.93 ms +264 MiB
+rand 333x500 Q250 C150: labels flips 0/166500 argmax(fused scores)==fused labels True | scores max|d| 0.00195 differing 1.11e-04 | labels ref 3.47 ms +132 MiB fused 2.03 ms +2 MiB | scores ref 3.56 ms +176 MiB fused 1.98 ms +48 MiB
+rand 2000x3000 Q250 C150: labels flips 3/6000000 argmax(fused scores)==fused labels True | scores max|d| 0.00195 differing 1.13e-04 | labels ref 28.75 ms +327 MiB fused 20.29 ms +46 MiB | scores ref 33.23 ms +1997 MiB fused 20.02 ms +1717 MiB
+rand 480x640 Q100 C133: labels flips 0/307200 argmax(fused scores)==fused labels True | scores max|d| 0.000977 differing 8.12e-05 | labels ref 1.72 ms +141 MiB fused 0.87 ms +3 MiB | scores ref 1.90 ms +215 MiB fused 0.87 ms +78 MiB
+rand 480x640 Q37 C19: labels flips 0/307200 argmax(fused scores)==fused labels True | scores max|d| 0 differing 0.00e+00 | labels ref 0.49 ms +38 MiB fused 0.39 ms +2 MiB | scores ref 0.48 ms +45 MiB fused 0.36 ms +11 MiB
+rand 517x701 Q200 C150: labels flips 0/362417 argmax(fused scores)==fused labels True | scores max|d| 0.00195 differing 1.23e-04 | labels ref 3.09 ms +235 MiB fused 1.60 ms +3 MiB | scores ref 3.34 ms +336 MiB fused 1.72 ms +104 MiB
+NVIDIA GeForce RTX 5060 Ti 2.14.1+cu130
+## dae1c2279 + diff 2026-12-07 10:59:04
+real 1080x1920 Q250 C150: labels flips 0/2073600 argmax(fused scores)==fused labels True | scores max|d| 0.000977 differing 6.50e-05 | labels ref 10.20 ms +297 MiB fused 7.99 ms +16 MiB | scores ref 11.70 ms +875 MiB fused 7.70 ms +594 MiB
+  CTY8 MODE2: 5.86 ms +16 MiB
+  CTY8 MODE28: 4.55 ms +16 MiB
+  CTY8 MODE6: 4.50 ms +16 MiB
+  CTY8 MODE10: 5.14 ms +16 MiB
+  CTY8 MODE18: 4.25 ms +16 MiB
+  CTY8 MODE30: 1.78 ms +16 MiB
+  CTY8 MODE14: 3.34 ms +16 MiB
+  CTY8 MODE26: 3.78 ms +16 MiB
+  CTY8 MODE62: 0.31 ms +16 MiB
+  CTY8 MODE94: 0.77 ms +16 MiB
+rand 480x640 Q250 C150: labels flips 1/307200 argmax(fused scores)==fused labels True | scores max|d| 0.00195 differing 1.12e-04 | labels ref 3.23 ms +219 MiB fused 1.73 ms +3 MiB | scores ref 3.46 ms +304 MiB fused 1.70 ms +88 MiB
+rand 720x1280 Q250 C150: labels flips 0/921600 argmax(fused scores)==fused labels True | scores max|d| 0.00195 differing 1.13e-04 | labels ref 5.38 ms +288 MiB fused 4.06 ms +7 MiB | scores ref 6.08 ms +545 MiB fused 3.94 ms +264 MiB
+rand 333x500 Q250 C150: labels flips 0/166500 argmax(fused scores)==fused labels True | scores max|d| 0.00195 differing 1.11e-04 | labels ref 3.48 ms +132 MiB fused 2.08 ms +2 MiB | scores ref 3.56 ms +176 MiB fused 1.98 ms +48 MiB
+rand 2000x3000 Q250 C150: labels flips 3/6000000 argmax(fused scores)==fused labels True | scores max|d| 0.00195 differing 1.13e-04 | labels ref 28.75 ms +327 MiB fused 21.00 ms +46 MiB | scores ref 33.23 ms +1997 MiB fused 20.02 ms +1717 MiB
+rand 480x640 Q100 C133: labels flips 0/307200 argmax(fused scores)==fused labels True | scores max|d| 0.000977 differing 8.12e-05 | labels ref 1.74 ms +141 MiB fused 0.91 ms +3 MiB | scores ref 1.90 ms +215 MiB fused 0.87 ms +78 MiB
+rand 480x640 Q37 C19: labels flips 0/307200 argmax(fused scores)==fused labels True | scores max|d| 0 differing 0.00e+00 | labels ref 0.49 ms +38 MiB fused 0.39 ms +2 MiB | scores ref 0.47 ms +45 MiB fused 0.37 ms +11 MiB
+rand 517x701 Q200 C150: labels flips 0/362417 argmax(fused scores)==fused labels True | scores max|d| 0.00195 differing 1.23e-04 | labels ref 3.10 ms +235 MiB fused 1.64 ms +3 MiB | scores ref 3.32 ms +336 MiB fused 1.73 ms +104 MiB
+NVIDIA GeForce RTX 5060 Ti 2.14.1+cu130
+## dae1c2279 + diff 2026-12-07 11:00:17
+real 1080x1920 Q250 C150: labels flips 0/2073600 argmax(fused scores)==fused labels True | scores max|d| 0.000977 differing 6.50e-05 | labels ref 10.19 ms +297 MiB fused 8.06 ms +16 MiB | scores ref 11.71 ms +875 MiB fused 8.01 ms +594 MiB
+  CTY8 MODE2: 5.89 ms +16 MiB
+  CTY8 MODE28: 4.34 ms +16 MiB
+  CTY8 MODE6: 4.42 ms +16 MiB
+  CTY8 MODE10: 4.76 ms +16 MiB
+  CTY8 MODE18: 3.98 ms +16 MiB
+  CTY8 MODE30: 1.41 ms +16 MiB
+  CTY8 MODE14: 3.13 ms +16 MiB
+  CTY8 MODE26: 2.81 ms +16 MiB
+  CTY8 MODE62: 0.32 ms +16 MiB
+  CTY8 MODE94: 0.70 ms +16 MiB
+rand 480x640 Q250 C150: labels flips 1/307200 argmax(fused scores)==fused labels True | scores max|d| 0.00195 differing 1.12e-04 | labels ref 3.25 ms +219 MiB fused 1.80 ms +3 MiB | scores ref 3.46 ms +304 MiB fused 1.82 ms +88 MiB
+rand 720x1280 Q250 C150: labels flips 0/921600 argmax(fused scores)==fused labels True | scores max|d| 0.00195 differing 1.13e-04 | labels ref 5.38 ms +288 MiB fused 4.13 ms +7 MiB | scores ref 6.08 ms +545 MiB fused 4.08 ms +264 MiB
+rand 333x500 Q250 C150: labels flips 0/166500 argmax(fused scores)==fused labels True | scores max|d| 0.00195 differing 1.11e-04 | labels ref 3.48 ms +132 MiB fused 2.21 ms +2 MiB | scores ref 3.56 ms +176 MiB fused 2.16 ms +48 MiB
+rand 2000x3000 Q250 C150: labels flips 3/6000000 argmax(fused scores)==fused labels True | scores max|d| 0.00195 differing 1.13e-04 | labels ref 28.75 ms +327 MiB fused 20.43 ms +46 MiB | scores ref 33.24 ms +1997 MiB fused 20.37 ms +1717 MiB
+rand 480x640 Q100 C133: labels flips 0/307200 argmax(fused scores)==fused labels True | scores max|d| 0.000977 differing 8.12e-05 | labels ref 1.74 ms +141 MiB fused 0.92 ms +3 MiB | scores ref 1.90 ms +215 MiB fused 0.92 ms +78 MiB
+rand 480x640 Q37 C19: labels flips 0/307200 argmax(fused scores)==fused labels True | scores max|d| 0 differing 0.00e+00 | labels ref 0.49 ms +38 MiB fused 0.38 ms +2 MiB | scores ref 0.48 ms +45 MiB fused 0.36 ms +11 MiB
+rand 517x701 Q200 C150: labels flips 0/362417 argmax(fused scores)==fused labels True | scores max|d| 0.00195 differing 1.23e-04 | labels ref 3.10 ms +235 MiB fused 1.69 ms +3 MiB | scores ref 3.32 ms +336 MiB fused 1.82 ms +104 MiB
+NVIDIA GeForce RTX 5060 Ti 2.14.1+cu130
+## dae1c2279 + diff 2026-12-07 11:02:49
+real 1080x1920 Q250 C150: labels flips 0/2073600 argmax(fused scores)==fused labels True | scores max|d| 0.000977 differing 6.50e-05 | labels ref 10.19 ms +297 MiB fused 7.73 ms +16 MiB | scores ref 11.71 ms +875 MiB fused 7.68 ms +594 MiB
+rand 480x640 Q250 C150: labels flips 1/307200 argmax(fused scores)==fused labels True | scores max|d| 0.00195 differing 1.12e-04 | labels ref 3.24 ms +219 MiB fused 1.70 ms +3 MiB | scores ref 3.45 ms +304 MiB fused 1.71 ms +88 MiB
+rand 720x1280 Q250 C150: labels flips 0/921600 argmax(fused scores)==fused labels True | scores max|d| 0.00195 differing 1.13e-04 | labels ref 5.39 ms +288 MiB fused 3.90 ms +7 MiB | scores ref 6.08 ms +545 MiB fused 3.92 ms +264 MiB
+rand 333x500 Q250 C150: labels flips 0/166500 argmax(fused scores)==fused labels True | scores max|d| 0.00195 differing 1.11e-04 | labels ref 3.50 ms +132 MiB fused 2.02 ms +2 MiB | scores ref 3.55 ms +176 MiB fused 1.97 ms +48 MiB
+rand 2000x3000 Q250 C150: labels flips 3/6000000 argmax(fused scores)==fused labels True | scores max|d| 0.00195 differing 1.13e-04 | labels ref 28.73 ms +327 MiB fused 20.21 ms +46 MiB | scores ref 33.18 ms +1997 MiB fused 20.03 ms +1717 MiB
+rand 480x640 Q100 C133: labels flips 0/307200 argmax(fused scores)==fused labels True | scores max|d| 0.000977 differing 8.12e-05 | labels ref 1.74 ms +141 MiB fused 0.88 ms +3 MiB | scores ref 1.89 ms +215 MiB fused 0.87 ms +78 MiB
+rand 480x640 Q37 C19: labels flips 0/307200 argmax(fused scores)==fused labels True | scores max|d| 0 differing 0.00e+00 | labels ref 0.49 ms +38 MiB fused 0.38 ms +2 MiB | scores ref 0.47 ms +45 MiB fused 0.37 ms +11 MiB
+rand 517x701 Q200 C150: labels flips 0/362417 argmax(fused scores)==fused labels True | scores max|d| 0.00195 differing 1.23e-04 | labels ref 3.12 ms +235 MiB fused 1.59 ms +3 MiB | scores ref 3.32 ms +336 MiB fused 1.72 ms +104 MiB
+NVIDIA GeForce RTX 5060 Ti 2.14.1+cu130

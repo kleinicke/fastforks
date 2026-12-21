@@ -11,12 +11,13 @@ from __future__ import annotations
 import dataclasses
 import importlib.metadata
 import re
-import tomllib
+import sys
 from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, TypeVar, get_args
 
 from fastforks._core import licences, tasks
+from fastforks._core.compat import tomllib
 from fastforks._core.errors import BackendUnavailableError, CardError, install_hint
 from fastforks._core.files import MIRROR_URL, WEIGHTS_REPO_URL, FileSpec
 from fastforks._core.labels import label_set
@@ -69,11 +70,13 @@ _CODE_REQUIRES: Mapping[tuple[str, str], tuple[str, ...]] = MappingProxyType(
         ("segmentation", "eomt"): ("transformers",),
         ("segmentation", "mask2former"): ("transformers", "scipy"),
         ("segmentation", "oneformer"): ("transformers", "scipy"),
+        ("vision_language", "florence2"): ("transformers", "torchvision"),
         ("detection", "grounding_dino"): ("transformers",),
         ("promptable_segmentation", "clipseg"): ("transformers",),
         ("detection", "lwdetr"): ("transformers",),
         ("detection", "owlv2"): ("transformers",),
         ("retrieval", "image_text"): ("transformers",),  # the CLIP / SigLIP 2 towers
+        ("detection", "deepforest"): ("torchvision",),
         ("detection", "rcnn"): ("torchvision",),
         ("detection", "rtmdet"): ("torchvision",),
         ("detection", "yolox"): ("torchvision",),
@@ -230,6 +233,7 @@ class Variant:
         default_tag: For timm-style ids `<name>.<tag>` (e.g. `resnet50.tv2_in1k`): this variant is what the untagged
             `<name>` loads, as `timm.create_model("resnet50")` picks its default pretrained tag. At most one variant
             per `<name>` and task (checked by the registry).
+        omit_kernels: CUDA libraries of the family that this variant never uses.
         planned: Features known not to work yet -> why (the family's card `[planned]` with the variant's `planned`
             overrides); using one raises `BackendUnavailableError` "not available in <release> yet".
     """
@@ -245,10 +249,35 @@ class Variant:
     default_tag: bool = False
     planned: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
 
+    omit_kernels: tuple[str, ...] = ()
+
     @property
     def ref(self) -> str:
         """Versioned id, e.g. `"s2m2-s@1"`."""
         return f"{self.id}@{self.revision}"
+
+
+def kernel_label(card: ModelCard, lib: str, label: str) -> str:
+    """Append any target restriction to a library or family name in the CLI and documentation."""
+    targets = card.kernel_targets.get(lib)
+    return f"{label} ({', '.join(targets)})" if targets else label
+
+
+_JETSON_ORIN = (8, 7)
+
+
+def _desktop_arch(arch: tuple[int, int]) -> bool:
+    return arch >= (8, 0) and arch != _JETSON_ORIN
+
+
+def _covers(targets: tuple[str, ...], platform: str, arch: tuple[int, int]) -> bool:
+    """Whether `platform` and `arch` match a target; a desktop target covers every desktop GPU from sm_80."""
+    for target in targets:
+        where, sm = target.split(":sm_")
+        want = (int(sm[:-1]), int(sm[-1]))
+        if where == platform and (want == arch or (_desktop_arch(want) and _desktop_arch(arch))):
+            return True
+    return False
 
 
 @dataclass(frozen=True)
@@ -283,7 +312,10 @@ class ModelCard:
         portable_mps_dtypes: Dtypes of the portable backend validated on Apple MPS (card `[modes.portable]
             mps_dtypes`, float32 first: the default); empty if the family is not validated on MPS.
         kernels_dtype: Main compute dtype of the kernels backend (on Apple MPS: `mps_kernels_dtype` if set).
-        kernel_libs: Kernel libraries the kernels backend needs on CUDA (empty if kernels is unsupported).
+        kernel_libs: All CUDA libraries used by the kernels backend (empty if kernels is unsupported).
+        kernel_targets: Optional per-library restrictions to platforms and CUDA compute capabilities. A desktop
+            target (sm_80 or newer, not the Jetson Orin's sm_87) stands for every desktop GPU from sm_80 on that
+            platform: the x86 builds carry the same kernels for all of them.
         mps_kernel_libs: Metal kernel libraries of the kernels backend on Apple MPS (card `[modes.kernels]
             mps_kernels`); empty if kernels does not run there.
         mps_kernels_dtype: The kernels backend's dtype on Apple MPS if it differs from `kernels_dtype` (card
@@ -355,6 +387,7 @@ class ModelCard:
     option_aliases: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
     option_renamed: frozenset[str] = frozenset()
     variant_ref: str | None = None
+    kernel_targets: Mapping[str, tuple[str, ...]] = field(default_factory=lambda: MappingProxyType({}))
 
     def option_bounds(self, name: str) -> str:
         """The allowed values of option `name` in words, e.g. `"0 to 9"`, `">= 1"`, `"one of 1, 2"`.
@@ -387,6 +420,23 @@ class ModelCard:
 
         return resolve(self)
 
+    def cuda_kernel_libs(self, arch: tuple[int, int], *, platform: str | None = None) -> tuple[str, ...]:
+        """Resolve the CUDA libraries without querying or initializing a GPU.
+
+        Args:
+            arch: Exact compute capability (major, minor) of the device, before binary compatibility matching.
+            platform: Target Python platform (defaults to the running interpreter's `sys.platform`).
+
+        Returns:
+            The CUDA libraries used on this target, in card order.
+        """
+        if not self.kernel_targets:
+            return self.kernel_libs
+        here = platform or sys.platform
+        return tuple(
+            n for n in self.kernel_libs if n not in self.kernel_targets or _covers(self.kernel_targets[n], here, arch)
+        )
+
     def kernel_libs_on(self, device: torch.device) -> tuple[str, ...]:
         """The kernel libraries of the kernels backend on `device`.
 
@@ -396,6 +446,10 @@ class ModelCard:
         Returns:
             The Metal libraries on Apple MPS, else the CUDA ones.
         """
+        if device.type == "cuda" and self.kernel_targets:
+            import torch  # noqa: PLC0415 - only the runtime device path needs PyTorch
+
+            return self.cuda_kernel_libs(torch.cuda.get_device_capability(device))
         return self.mps_kernel_libs if device.type == "mps" else self.kernel_libs
 
     def kernels_dtype_on(self, device: torch.device) -> Dtype:
@@ -455,7 +509,11 @@ class ModelCard:
             f"  original  {self.upstream} @ {self.upstream_commit}",
             f"  licence   code {lic.code}; weights {licences.describe_weights(lic.weights, lic.code)}",
             f"  modes     {', '.join(self.modes)}"
-            + (f" (kernel libs: {', '.join(self.kernel_libs)})" if self.kernel_libs else "")
+            + (
+                f" (kernel libs: {', '.join(kernel_label(self, k, k) for k in self.kernel_libs)})"
+                if self.kernel_libs
+                else ""
+            )
             + (f" (on Apple MPS: {', '.join(self.mps_kernel_libs)})" if self.mps_kernel_libs else ""),
             *([f"  mlx       {self._mlx_summary()}"] if self.portable_mlx_dtypes else []),
             f"  outputs   {', '.join(self.outputs)}",
@@ -596,16 +654,17 @@ def _file_spec(t: dict[str, Any], where: str, family: str) -> FileSpec:
         archive_sha256=_sha256(archive, f"{where} archive") if archive else None,
         archive_size=_get(archive, "size", int, f"{where} archive") if archive else None,
         mirror=_mirror(t.get("mirror", False), family, name, t["url"], where),
-        fp16=_fp16_spec(t["fp16"], name, member, f"{where} fp16") if "fp16" in t else None,
+        fp16=_fp16_spec(t["fp16"], name, f"{where} fp16") if "fp16" in t else None,
     )
 
 
 _FP16_URL = re.compile(r"https://huggingface\.co/fastforks/[a-z0-9]+(-[a-z0-9]+)*-fp16/resolve/[0-9a-f]{40}/[^/]+")
 
 
-def _fp16_spec(t: object, name: str, member: str | None, where: str) -> FileSpec:
+def _fp16_spec(t: object, name: str, where: str) -> FileSpec:
     """The float16 copy of a weight file: `{ name, size, sha256, url }`, a file of our `fastforks/<ref>-fp16` repo."""
-    if not isinstance(t, dict) or member is not None:
+    # The copy is a standalone file even when the float32 checkpoint is an archive member.
+    if not isinstance(t, dict):
         msg = f"{where}: must be a table {{ name, size, sha256, url }} of a plain (non-archive) weight file"
         raise CardError(msg)
     _unknown_keys(t, {"name", "sha256", "size", "url"}, where)
@@ -759,6 +818,7 @@ def parse_card(data: dict[str, Any], *, family: str, task: str, where: str) -> M
     modes_t = _get(data, "modes", dict, where)
     max_t = _get(modes_t, "kernels", dict, f"{where} [modes.kernels]") if "kernels" in modes_t else {}
     no_kernels_reason = _no_kernels_reason(max_t, f"{where} [modes.kernels]")
+    kernel_libs = _str_tuple(max_t.get("kernels", []), f"{where} [modes.kernels] kernels")
     modes = tuple(_literal(m, Mode, f"{where} [modes]") for m in modes_t if not (m == "kernels" and no_kernels_reason))
     if "portable" not in modes:
         msg = f"{where}: every model needs a portable backend"
@@ -782,7 +842,19 @@ def parse_card(data: dict[str, Any], *, family: str, task: str, where: str) -> M
         vw = f"{where} [[variants]] #{i}"
         _unknown_keys(
             v,
-            {"id", "revision", "weights", "params", "licence", "io", "outputs", "output", "default_tag", "planned"},
+            {
+                "id",
+                "revision",
+                "weights",
+                "params",
+                "licence",
+                "io",
+                "outputs",
+                "output",
+                "default_tag",
+                "planned",
+                "omit_kernels",
+            },
             vw,
         )
         default_tag = _get(v, "default_tag", bool, vw) if "default_tag" in v else False
@@ -793,6 +865,7 @@ def parse_card(data: dict[str, Any], *, family: str, task: str, where: str) -> M
         v_output = {**output_t, **_get(v, "output", dict, vw)} if "output" in v else output_t
         variants.append(
             Variant(
+                omit_kernels=_omitted_kernels(v, kernel_libs, vw),
                 id=_get(v, "id", str, vw),
                 revision=_get(v, "revision", int, vw),
                 weights=tuple(_file_spec(w, f"{vw} weights", family) for w in _get(v, "weights", list, vw)),
@@ -848,7 +921,8 @@ def parse_card(data: dict[str, Any], *, family: str, task: str, where: str) -> M
         modes=modes,
         portable_cuda_dtype=cuda_dtype,
         kernels_dtype=_literal(max_t.get("dtype", "float16"), Dtype, f"{where} [modes.kernels]"),
-        kernel_libs=_str_tuple(max_t.get("kernels", []), f"{where} [modes.kernels] kernels"),
+        kernel_libs=kernel_libs,
+        kernel_targets=_kernel_targets(max_t, kernel_libs, f"{where} [modes.kernels]"),
         outputs=outputs,
         variants=tuple(variants),
         output_info=output_info,
@@ -952,10 +1026,45 @@ def _dtype_list(
     return dtypes
 
 
+def _omitted_kernels(table: dict[str, Any], libs: tuple[str, ...], where: str) -> tuple[str, ...]:
+    omitted = _str_tuple(table.get("omit_kernels", []), f"{where} omit_kernels")
+    if omitted and (len(omitted) != len(set(omitted)) or not set(omitted) < set(libs)):
+        msg = f"{where} omit_kernels must be a strict subset of the family's CUDA kernels without duplicates"
+        raise CardError(msg)
+    return omitted
+
+
+def _kernel_targets(table: dict[str, Any], libs: tuple[str, ...], where: str) -> Mapping[str, tuple[str, ...]]:
+    """Restrict optional fast paths only. Every target must still have a kernels backend."""
+    key = "kernel_targets"
+    raw = _get(table, key, dict, where) if key in table else {}
+    _unknown_keys(raw, set(libs), f"{where} {key}")
+    if raw and not set(libs).difference(raw):
+        msg = f"{where} {key}: at least one kernel library must be unconditional"
+        raise CardError(msg)
+    targets = {}
+    for lib, items in raw.items():
+        name = f"{where} {key}.{lib}"
+        values = _str_tuple(items, name)
+        if (
+            not values
+            or len(set(values)) != len(values)
+            or any(not re.fullmatch(r"(linux|win32):sm_[1-9][0-9]{1,2}", v) for v in values)
+        ):
+            msg = f"{name}: expected unique CUDA targets, e.g. ['linux:sm_120']"
+            raise CardError(msg)
+        targets[lib] = values
+    return MappingProxyType(targets)
+
+
 def _no_kernels_reason(max_t: dict[str, Any], where: str) -> str:
     """`[modes.kernels]`: either a backend (`kernels`, `dtype`) or `status = "none"` with the measured `reason`."""
     if "status" not in max_t:
-        _unknown_keys(max_t, {"kernels", "dtype", "mps_kernels", "mps_dtype", "mlx_kernels", "mlx_dtypes"}, where)
+        _unknown_keys(
+            max_t,
+            {"kernels", "kernel_targets", "dtype", "mps_kernels", "mps_dtype", "mlx_kernels", "mlx_dtypes"},
+            where,
+        )
         return ""
     _unknown_keys(max_t, {"status", "reason"}, where)
     if max_t["status"] != "none" or not isinstance(max_t.get("reason"), str) or not max_t["reason"].strip():

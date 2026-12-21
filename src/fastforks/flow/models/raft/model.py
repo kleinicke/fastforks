@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from fastforks._core.checkpoint import check_fits
 from fastforks.flow._runner import Forward, Runner
 from fastforks.shared import mlx_wrap
-from fastforks.shared.cuda_graphs import SmallShapeGraphs
+from fastforks.shared.cuda_graphs import SmallShapeGraphs, TunablePairGraph
 
 from .net import LARGE, RAFT, SMALL
 from .params import Params
@@ -19,7 +19,7 @@ if TYPE_CHECKING:
     from fastforks.flow._runner import Context
 
 
-class Portable(Runner):
+class Portable(TunablePairGraph, Runner):
     """Plain PyTorch; on CUDA in fp16 the encoders and the update block run under autocast, the correlation in fp32."""
 
     dtypes = ("float32", "float16")
@@ -38,9 +38,10 @@ class Portable(Runner):
         check_fits(self.net.state_dict(), sd, f"{ctx.variant.ref} checkpoint")
         self.net.load_state_dict(sd)
         self.net.fp16 = ctx.dtype == "float16"
+        self.net.corr = ctx.params.corr
         self.net.eval().to(ctx.device)
 
-    def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
+    def _forward_pair(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
         """Flow of a padded batch."""
         return {"flow": self.net(image1, image2, self.ctx.params.iters)}
 
@@ -79,6 +80,7 @@ class Kernels(Runner):
             sd, d, raft_flow.load(d), cutlass_conv.load(d), cudnn_hacc.load(d), ctx.params.iters,
             large=ctx.params.size == "large",
         )  # fmt: skip
+        self.adjacent = self.engine.adjacent
         self._graphs = SmallShapeGraphs(
             self.engine,
             pixels=_GRAPH_PIXELS,

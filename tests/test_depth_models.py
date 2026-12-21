@@ -578,6 +578,33 @@ def test_zoedepth_sizes_are_python_ints(h, w):
     assert _pads(h, w) == (int(np.sqrt(h / 2) * 3), int(np.sqrt(w / 2) * 3))  # the upstream NumPy values
 
 
+@pytest.mark.parametrize(("h", "w"), [(31, 57), (133, 197)])
+@pytest.mark.parametrize("given_focal", [False, True])
+def test_moge_fit_samples_match_full_point_map(h: int, w: int, monkeypatch: pytest.MonkeyPatch, *, given_focal: bool):
+    """Sample the exact same masked points as resizing the full affine map, including repeated indices."""
+    gen = torch.Generator().manual_seed(7)
+    maps = torch.rand(2, 4, h, w, generator=gen).permute(0, 2, 3, 1)
+    xy, z, mask = maps[..., :2], maps[..., 2:3].exp(), maps[..., 3] > 0.3
+    focal = torch.tensor([1.7, 2.0]) if given_focal else None
+    u, v = moge_model._plane_axes(w, h, w / h, "cpu")
+    uv = torch.stack(torch.meshgrid(u, v, indexing="xy"), -1).expand(2, -1, -1, -1)
+    full = torch.cat((uv, xy * z, z, mask[..., None].float()), -1)
+    sampled = torch.nn.functional.interpolate(full.permute(0, 3, 1, 2), (64, 64), mode="nearest")
+    samples = iter(sampled.permute(0, 2, 3, 1).double().numpy())
+
+    def check_points(uv: np.ndarray, xyz: np.ndarray, f: float | None) -> float:
+        row = next(samples)
+        valid = row[row[..., -1] > 0]
+        np.testing.assert_array_equal(uv, valid[:, :2])
+        np.testing.assert_array_equal(xyz, valid[:, 2:5])
+        return 0.0 if f is None else f
+
+    monkeypatch.setattr(moge_model, "solve_shift_item", check_points)
+    _, shift = moge_model.focal_shift(xy, z, mask, focal)
+    assert next(samples, None) is None
+    assert torch.equal(shift, torch.zeros(2) if focal is None else focal)
+
+
 @pytest.mark.parametrize("given_focal", [False, True])
 def test_moge_shift_solver_eager_matches_traced(*, given_focal: bool) -> None:
     """The eager per-item Levenberg-Marquardt of `focal_shift` (valid points) finds the traced batched one's shift.
@@ -661,3 +688,18 @@ def test_zoedepth_attract_matches_upstream_attractor(n_attractors, dtype):
         got = _attract(layer, x, b_prev, emb, interpolate=True)[0]
     assert got.dtype == want.dtype
     torch.testing.assert_close(got, want, rtol=1e-5, atol=1e-6)
+
+
+def test_da3_kernel_dependencies_follow_backbone():
+    base = {"fastbb", "dpt_fused", "dpt_resize"}
+    for ref, extra in (
+        ("da3mono-large", set()),
+        ("da3metric-large", set()),
+        ("da3-large-1.1", {"rope_affine"}),
+        ("da3-giant-1.1", {"rope_affine", "vit_gemm"}),
+        ("da3nested-giant-large-1.1", {"rope_affine", "vit_gemm"}),
+    ):
+        card = depth.model_card(ref)
+        assert set(card.cuda_kernel_libs((12, 0), platform="linux")) == base | {"torch_ln"} | extra
+        assert set(card.cuda_kernel_libs((8, 7), platform="linux")) == base
+        assert set(card.cuda_kernel_libs((12, 0), platform="win32")) == base

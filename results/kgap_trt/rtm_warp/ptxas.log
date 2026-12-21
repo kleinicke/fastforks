@@ -1,0 +1,22 @@
+ptxas info    : 0 bytes gmem
+ptxas info    : Compiling entry function 'warp_sub' for 'sm_120'
+ptxas info    : Function properties for warp_sub
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 0 barriers
+ptxas info    : Compile time = 89.758 ms
+ptxas info    : Compiling entry function 'selective_cl' for 'sm_120'
+ptxas info    : Function properties for selective_cl
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 85 registers, used 0 barriers
+ptxas info    : Compile time = 67.043 ms
+ptxas info    : Compiling entry function 'selective_px' for 'sm_120'
+ptxas info    : Function properties for selective_px
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 80 registers, used 0 barriers
+ptxas info    : Compile time = 109.008 ms
+ptxas info    : Compiling entry function 'selective' for 'sm_120'
+ptxas info    : Function properties for selective
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 56 registers, used 0 barriers
+ptxas info    : Compile time = 46.880 ms
+rc=0

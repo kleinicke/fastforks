@@ -1,0 +1,10 @@
+== lib mobile-sam kernels 18:51:42
+{"side": "lib", "ref": "mobile-sam", "task": "promptable_segmentation", "mode": "kernels", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-04", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 0.95, "cud
+USDT:2026-12-04 18:51:46 235413:235413 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 18:51:46 235413:235413 SyncActivityProfilerHandler.cpp:46] profiler_stop
+{"side": "lib", "ref": "mobile-sam", "task": "promptable_segmentation", "mode": "kernels", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-04", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 0.95, "cud
+REGRESSION mobile-sam kernels 1024x1024 ms 9.17 > floor 7.22 x 1.050
+REGRESSION mobile-sam kernels 840x1297 ms 9.31 > floor 7.22 x 1.050
+2 regressions, 0 error rows
+rc=1
+QUEUE DONE

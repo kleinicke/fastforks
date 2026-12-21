@@ -8,6 +8,8 @@ from typing import Any, Callable, Dict, Tuple
 import torch
 import torch.nn as nn
 
+from fastforks._core.small_linalg import cholesky_solve_ex  # fastforks: no cuSOLVER on CUDA
+
 from .camera import BaseCamera, camera_models
 from .gravity import Gravity
 from .misc import J_focal2fov
@@ -135,8 +137,12 @@ def optimizer_step(
 
     # fastforks: factorise and solve on H's device (no host round trip per step); a failed factorisation of any
     # system gives a zero step for the whole batch, as upstream's except branch
-    U, info = torch.linalg.cholesky_ex(H)
-    delta = torch.cholesky_solve(G[..., None], U)[..., 0]
+    # fastforks: on CUDA without cuSOLVER (3 x 3: launch-bound there, and missing on JetPack 6)
+    if H.is_cuda:
+        delta, info = cholesky_solve_ex(H, G)
+    else:
+        U, info = torch.linalg.cholesky_ex(H)
+        delta = torch.cholesky_solve(G[..., None], U)[..., 0]
     return torch.where((info != 0).any(), torch.zeros_like(delta), delta)
 
 

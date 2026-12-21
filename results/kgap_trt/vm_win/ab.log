@@ -1,0 +1,13 @@
+## ab 06861dd43 2026-12-07 13:47:42 NVIDIA GeForce RTX 5060 Ti
+{"ref": "vitmatte-b", "var": "base", "ms": 82.744, "first_ms": 270.5, "peak_alloc_mb": 738, "peak_reserved_mb": 1134, "maxdiff": 0.0, "meandiff": 0.0, "same": true}
+{"ref": "vitmatte-b", "var": "dp", "ms": 80.756, "first_ms": 81.0, "peak_alloc_mb": 754, "peak_reserved_mb": 1134, "maxdiff": 0.0, "meandiff": 0.0, "same": true}
+{"ref": "vitmatte-b", "var": "rp", "ms": 75.523, "first_ms": 75.0, "peak_alloc_mb": 754, "peak_reserved_mb": 1134, "maxdiff": 0.02260458469390869, "meandiff": 7.711345824645832e-05, "same": false}
+{"ref": "vitmatte-b", "var": "base", "ms": 82.94, "first_ms": 83.3, "peak_alloc_mb": 754, "peak_reserved_mb": 1134, "maxdiff": 0.0, "meandiff": 0.0, "same": true}
+{"ref": "vitmatte-b", "var": "dp", "ms": 80.929, "first_ms": 80.9, "peak_alloc_mb": 754, "peak_reserved_mb": 1134, "maxdiff": 0.0, "meandiff": 0.0, "same": true}
+{"ref": "vitmatte-b", "var": "rp", "ms": 75.968, "first_ms": 75.4, "peak_alloc_mb": 754, "peak_reserved_mb": 1134, "maxdiff": 0.02260458469390869, "meandiff": 7.711345824645832e-05, "same": false}
+{"ref": "vitmatte-s", "var": "base", "ms": 49.988, "first_ms": 177.3, "peak_alloc_mb": 603, "peak_reserved_mb": 860, "maxdiff": 0.0, "meandiff": 0.0, "same": true}
+{"ref": "vitmatte-s", "var": "dp", "ms": 49.525, "first_ms": 49.4, "peak_alloc_mb": 618, "peak_reserved_mb": 860, "maxdiff": 0.0, "meandiff": 0.0, "same": true}
+{"ref": "vitmatte-s", "var": "rp", "ms": 47.142, "first_ms": 47.2, "peak_alloc_mb": 618, "peak_reserved_mb": 860, "maxdiff": 0.045637309551239014, "meandiff": 4.093822280992754e-05, "same": false}
+{"ref": "vitmatte-s", "var": "base", "ms": 50.025, "first_ms": 50.0, "peak_alloc_mb": 618, "peak_reserved_mb": 860, "maxdiff": 0.0, "meandiff": 0.0, "same": true}
+{"ref": "vitmatte-s", "var": "dp", "ms": 49.527, "first_ms": 49.6, "peak_alloc_mb": 618, "peak_reserved_mb": 860, "maxdiff": 0.0, "meandiff": 0.0, "same": true}
+{"ref": "vitmatte-s", "var": "rp", "ms": 47.187, "first_ms": 47.2, "peak_alloc_mb": 618, "peak_reserved_mb": 860, "maxdiff": 0.045637309551239014, "meandiff": 4.093822280992754e-05, "same": false}

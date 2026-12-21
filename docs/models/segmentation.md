@@ -8,7 +8,7 @@ Input: one RGB image. Output: per-pixel class labels (logits with `logits=True`)
 
 Measured on RTX 5060 Ti, torch 2.14.1+cu130; `fastforks bench MODEL --size HxW` measures yours. The summary uses one input, 1024x2048: kernels time with its speed-up over the faster original run, and kernels peak reserved memory with its ratio to the smaller original one. Where measured (one variant per family), a variant's table also lists portable under `torch.compile` and the fp16 TensorRT engine of portable ([export](../export.md); memory: the engine's device memory + torch's peak). – = not measured; no kernels = the family has no kernels backend (reason under its table). Reserved memory is the allocator's cache: kernels (CUDA graphs, cuDNN workspaces) can reserve a few percent to some tens of percent more than portable at the same allocated peak.
 
-Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 Pro 16 GB (MLX, fp16)](../devices/apple-m1-pro-mlx-16gb.md), [NVIDIA L4](../devices/l4-22gb.md), [NVIDIA L40S](../devices/l40s-44gb.md), [NVIDIA A10](../devices/a10-22gb.md), [NVIDIA A100-SXM4-40GB](../devices/a100-sxm4-40gb.md), [NVIDIA RTX PRO 6000](../devices/rtx-pro-6000-96gb.md); [across devices](../benchmarks.md#other-devices).
+Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 Pro 16 GB (MLX, fp16)](../devices/apple-m1-pro-mlx-16gb.md), [NVIDIA L4](../devices/l4-22gb.md), [NVIDIA L40S](../devices/l40s-44gb.md), [NVIDIA A10](../devices/a10-22gb.md), [NVIDIA A100-SXM4-40GB](../devices/a100-sxm4-40gb.md), [NVIDIA RTX PRO 6000](../devices/rtx-pro-6000-96gb.md), [Jetson Orin Nano Super 8 GB](../devices/jetson-orin-nano-super-8gb.md); [across devices](../benchmarks.md#other-devices).
 
 | model | commercial | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|
@@ -160,11 +160,11 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `fcn-r101-d8-ade20k` | 0.00228 / 0.00975 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `seg_conv@8eec95783e28:sm_120`, `seg_up@3e44e71200cd:sm_120` |
-| `pspnet-r101-d8-ade20k` | 0.00713 / 0.02575 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `seg_conv@8eec95783e28:sm_120`, `seg_up@3e44e71200cd:sm_120` |
-| `deeplabv3-r101-d8-ade20k` | 0.00223 / 0.00945 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `seg_conv@8eec95783e28:sm_120`, `seg_up@3e44e71200cd:sm_120` |
-| `deeplabv3plus-r101-d8-ade20k` | 0.00313 / 0.01297 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `seg_conv@8eec95783e28:sm_120`, `seg_up@3e44e71200cd:sm_120` |
-| `hrnet-w48-fcn-ade20k` | 0.00175 / 0.00723 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `seg_conv@8eec95783e28:sm_120`, `seg_up@3e44e71200cd:sm_120` |
+| `fcn-r101-d8-ade20k` | 0.00228 / 0.00975 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `seg_conv@92d550ed3c7e:sm_120`, `seg_up@28c57b50bfb8:sm_120` |
+| `pspnet-r101-d8-ade20k` | 0.00713 / 0.02575 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `seg_conv@92d550ed3c7e:sm_120`, `seg_up@28c57b50bfb8:sm_120` |
+| `deeplabv3-r101-d8-ade20k` | 0.00223 / 0.00945 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `seg_conv@92d550ed3c7e:sm_120`, `seg_up@28c57b50bfb8:sm_120` |
+| `deeplabv3plus-r101-d8-ade20k` | 0.00313 / 0.01297 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `seg_conv@92d550ed3c7e:sm_120`, `seg_up@28c57b50bfb8:sm_120` |
+| `hrnet-w48-fcn-ade20k` | 0.00175 / 0.00723 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `seg_conv@92d550ed3c7e:sm_120`, `seg_up@28c57b50bfb8:sm_120` |
 
 </details>
 
@@ -224,9 +224,9 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `dinov2-s-linear-ade20k` | 0.00655 / 0.02391 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `seg_up@3e44e71200cd:sm_120` |
-| `dinov2-b-linear-ade20k` | 0.01527 / 0.05855 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `seg_up@3e44e71200cd:sm_120` |
-| `dinov2-l-linear-ade20k` | 0.01123 / 0.04402 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `seg_up@3e44e71200cd:sm_120` |
+| `dinov2-s-linear-ade20k` | 0.00655 / 0.02391 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `seg_up@28c57b50bfb8:sm_120` |
+| `dinov2-b-linear-ade20k` | 0.01527 / 0.05855 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `seg_up@28c57b50bfb8:sm_120` |
+| `dinov2-l-linear-ade20k` | 0.01123 / 0.04402 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `seg_up@28c57b50bfb8:sm_120` |
 
 </details>
 
@@ -253,7 +253,7 @@ Commercial use: yes.
 - Training data: LVD-142M (DINOv2's curated web-image set, not released), ADE20K (SceneParsing, 150 classes)
   - `eomt-l-dinov3-ade20k`: ADE20K (SceneParsing, 150 classes) (fine-tuned from Meta's DINOv3 ViT-L/16 (pre-trained on LVD-1689M, not in datasets.toml; the DINOv3 weights are under the DINOv3 License); the EoMT model card says MIT)
 - Licence note: The eomt-l-dinov3-ade20k checkpoint is fine-tuned from DINOv3, so it also carries the DINOv3 License (redistribution must include its text); that licence does not exclude commercial use.
-- Kernel libraries: `fastbb`, `seg_up`
+- Kernel libraries: `fastbb`, `seg_up`, `dpt_fused`
 - Variants: `eomt-l-dinov2-ade20k`, `eomt-l-dinov3-ade20k`
 - Outputs: logits; label_set: `ade20k-150`
 - Input size: any H x W >= 1, resized or padded inside the model
@@ -283,8 +283,8 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `eomt-l-dinov2-ade20k` | 2e-05 / 0.00033 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `seg_up@3e44e71200cd:sm_120` |
-| `eomt-l-dinov3-ade20k` | 1e-05 / 0.00037 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `seg_up@3e44e71200cd:sm_120` |
+| `eomt-l-dinov2-ade20k` | 1e-05 / 0.00029 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `seg_up@28c57b50bfb8:sm_120` |
+| `eomt-l-dinov3-ade20k` | 1e-05 / 0.00034 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `seg_up@28c57b50bfb8:sm_120` |
 
 </details>
 
@@ -334,7 +334,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `mask2former-swinl-ade20k` | 2e-05 / 0.00037 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_seg@739693dff3b4:sm_120`, `group_silu@235de3003a5f:sm_120`, `seg_up@3e44e71200cd:sm_120`, `vit_gemm@e24d9aff88e4:sm_120` |
+| `mask2former-swinl-ade20k` | 2e-05 / 0.00037 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_seg@739693dff3b4:sm_120`, `group_silu@235de3003a5f:sm_120`, `seg_up@28c57b50bfb8:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
 
 </details>
 
@@ -384,7 +384,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `oneformer-swinl-ade20k` | 3e-05 / 0.00038 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_seg@739693dff3b4:sm_120`, `group_silu@235de3003a5f:sm_120`, `seg_up@3e44e71200cd:sm_120`, `vit_gemm@e24d9aff88e4:sm_120` |
+| `oneformer-swinl-ade20k` | 3e-05 / 0.00038 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_seg@739693dff3b4:sm_120`, `group_silu@235de3003a5f:sm_120`, `seg_up@28c57b50bfb8:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
 
 </details>
 
@@ -409,7 +409,7 @@ Commercial use: **no** (code: CC-BY-NC-4.0 (noncommercial); weights: CC-BY-NC-4.
 - Licence evidence: <https://huggingface.co/facebook/sapiens-seg-1b-torchscript/blob/584504252a6d2a27ea6560927811db734ee42332/README.md>
 - Training data: MAE pretraining on Humans-300M (Meta-internal, not released); segmentation fine-tuning on Goliath body-part annotations (Meta, not released)
 - Options: `stream` = False (speed only)
-- Kernel libraries: `dpt_fused`, `fastbb`, `cudnn_hacc`, `affine_silu`, `seg_up`
+- Kernel libraries: `dpt_fused`, `fastbb`, `cudnn_hacc`, `affine_silu`, `seg_up`, `torch_ln`
 - Variants: `sapiens-seg-0.3b-goliath`, `sapiens-seg-1b-goliath`
 - Outputs: logits; label_set: `goliath-28`
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -439,8 +439,8 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `sapiens-seg-0.3b-goliath` | 0.00475 / 0.01661 | RTX 5060 Ti, torch 2.14.1+cu130 | `affine_silu@1355283b20a4:sm_120`, `cudnn_hacc@cudnn92400`, `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `seg_up@3e44e71200cd:sm_120` |
-| `sapiens-seg-1b-goliath` | 0.00817 / 0.03058 | RTX 5060 Ti, torch 2.14.1+cu130 | `affine_silu@1355283b20a4:sm_120`, `cudnn_hacc@cudnn92400`, `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `seg_up@3e44e71200cd:sm_120` |
+| `sapiens-seg-0.3b-goliath` | 0.00474 / 0.01656 | RTX 5060 Ti, torch 2.14.1+cu130 | `affine_silu@1355283b20a4:sm_120`, `cudnn_hacc@cudnn92400`, `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `seg_up@28c57b50bfb8:sm_120`, `torch_ln@14774effda82:sm_120` |
+| `sapiens-seg-1b-goliath` | 0.00817 / 0.03064 | RTX 5060 Ti, torch 2.14.1+cu130 | `affine_silu@1355283b20a4:sm_120`, `cudnn_hacc@cudnn92400`, `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `seg_up@28c57b50bfb8:sm_120`, `torch_ln@14774effda82:sm_120` |
 
 ### Limitations
 
@@ -459,10 +459,10 @@ Commercial use: unclear (treat as no) (weights: other).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `sapiens2-seg-0.4b` | COCO val2017 000000003156.jpg (one person) resized to the input size (2048x1536) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 479<br>137<br>123<br>62.5<br>97.0<br>292 | 2181 / 3206<br>2670 / 3206<br>1073 / 1200<br>1014 / 1218<br>1069 / 1162<br>2252 / 2278 |
-| `sapiens2-seg-0.4b` | COCO val2017 000000003156.jpg (one person) resized to the input size (1024x768) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 477<br>135<br>120<br>59.4<br>95.0<br>291 | 2181 / 2598<br>2672 / 2858<br>1047 / 1250<br>986 / 1218<br>1044 / 1142<br>1928 / 1958 |
-| `sapiens2-seg-1b` | COCO val2017 000000003156.jpg (one person) resized to the input size (2048x1536) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1520<br>396<br>336<br>170<br>284<br>405 | 6246 / 9664<br>8766 / 9664<br>3102 / 3442<br>3044 / 3480<br>3099 / 3186<br>6278 / 6340 |
-| `sapiens2-seg-1b` | COCO val2017 000000003156.jpg (one person) resized to the input size (1024x768) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1517<br>394<br>332<br>167<br>282<br>403 | 6246 / 6970<br>8766 / 9316<br>3075 / 3412<br>3017 / 3476<br>3074 / 3148<br>5974 / 6020 |
+| `sapiens2-seg-0.4b` | 2048x1536 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 479 (COCO val2017 000000003156.jpg (one person) resized to the input size)<br>137 (COCO val2017 000000003156.jpg (one person) resized to the input size)<br>123 (synthetic)<br>62.5 (synthetic)<br>97.0 (synthetic)<br>292 (synthetic) | 2181 / 3206<br>2670 / 3206<br>1073 / 1200<br>1014 / 1218<br>1069 / 1162<br>2252 / 2278 |
+| `sapiens2-seg-0.4b` | 1024x768 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 477 (COCO val2017 000000003156.jpg (one person) resized to the input size)<br>135 (COCO val2017 000000003156.jpg (one person) resized to the input size)<br>120 (synthetic)<br>59.4 (synthetic)<br>95.0 (synthetic)<br>291 (synthetic) | 2181 / 2598<br>2672 / 2858<br>1047 / 1250<br>986 / 1218<br>1044 / 1142<br>1928 / 1958 |
+| `sapiens2-seg-1b` | 2048x1536 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1520 (COCO val2017 000000003156.jpg (one person) resized to the input size)<br>396 (COCO val2017 000000003156.jpg (one person) resized to the input size)<br>336 (synthetic)<br>170 (synthetic)<br>284 (synthetic)<br>405 (synthetic) | 6246 / 9664<br>8766 / 9664<br>3102 / 3442<br>3044 / 3480<br>3099 / 3186<br>6278 / 6340 |
+| `sapiens2-seg-1b` | 1024x768 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1517 (COCO val2017 000000003156.jpg (one person) resized to the input size)<br>394 (COCO val2017 000000003156.jpg (one person) resized to the input size)<br>332 (synthetic)<br>167 (synthetic)<br>282 (synthetic)<br>403 (synthetic) | 6246 / 6970<br>8766 / 9316<br>3075 / 3412<br>3017 / 3476<br>3074 / 3148<br>5974 / 6020 |
 
 <details><summary>Details</summary>
 
@@ -506,8 +506,8 @@ CPU, float32: max |diff| <= 0.05 vs the original. GPU, float16 (the default), po
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `sapiens2-seg-0.4b` | 0.00205 / 0.00805 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `sapiens2_ops@20cfca7e340c:sm_120`, `vit_gemm@e24d9aff88e4:sm_120` |
-| `sapiens2-seg-1b` | 0.00181 / 0.00675 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `sapiens2_ops@20cfca7e340c:sm_120`, `vit_gemm@e24d9aff88e4:sm_120` |
+| `sapiens2-seg-0.4b` | 0.00362 / 0.01463 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@7d058322634d:sm_120`, `sapiens2_ops@20cfca7e340c:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
+| `sapiens2-seg-1b` | 0.00258 / 0.00923 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@7d058322634d:sm_120`, `sapiens2_ops@20cfca7e340c:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
 
 ### Limitations
 
@@ -544,7 +544,7 @@ Commercial use: `segformer-b0-ade20k`, `segformer-b5-ade20k`, `segformer-b2-clot
 - Training data: ImageNet-1k (ILSVRC 2012 classification), ADE20K (SceneParsing, 150 classes)
   - `segformer-b2-clothes`: ImageNet-1k (ILSVRC 2012 classification), ATR human parsing dataset (18 clothes / body-part classes; SegFormer-B2 clothes: Hugging Face mirror mattmdjaga/human_parsing_dataset)
   - `segformer-b5-face-parsing`: ImageNet-1k (ILSVRC 2012 classification), CelebAMask-HQ (30 000 CelebA-HQ faces, 19 face-part masks)
-- Kernel libraries: `cudnn_hacc`, `fvm_conv`, `fvm_extra`, `fvm_mb`, `fvm_r3`, `seg_up`, `window_norm`
+- Kernel libraries: `cudnn_hacc`, `fvm_conv`, `fvm_extra`, `fvm_mb`, `fvm_r3`, `seg_up`, `window_norm`, `torch_ln`
 - Variants: `segformer-b0-ade20k`, `segformer-b5-ade20k`, `segformer-b2-clothes`, `segformer-b5-face-parsing`
 - Outputs: logits; label_set: `ade20k-150`
 - Input size: any H x W >= 1, resized or padded inside the model
@@ -592,10 +592,10 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `segformer-b0-ade20k` | 0.00905 / 0.03068 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `seg_up@3e44e71200cd:sm_120`, `window_norm@acfae19bd347:sm_120` |
-| `segformer-b5-ade20k` | 0.01178 / 0.04057 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `seg_up@3e44e71200cd:sm_120`, `window_norm@acfae19bd347:sm_120` |
-| `segformer-b2-clothes` | 0.00922 / 0.0349 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `seg_up@3e44e71200cd:sm_120`, `window_norm@acfae19bd347:sm_120` |
-| `segformer-b5-face-parsing` | 0.01204 / 0.04722 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `seg_up@3e44e71200cd:sm_120`, `window_norm@acfae19bd347:sm_120` |
+| `segformer-b0-ade20k` | 0.00905 / 0.03068 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `seg_up@28c57b50bfb8:sm_120`, `torch_ln@14774effda82:sm_120`, `window_norm@acfae19bd347:sm_120` |
+| `segformer-b5-ade20k` | 0.01178 / 0.04057 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `seg_up@28c57b50bfb8:sm_120`, `torch_ln@14774effda82:sm_120`, `window_norm@acfae19bd347:sm_120` |
+| `segformer-b2-clothes` | 0.00922 / 0.0349 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `seg_up@28c57b50bfb8:sm_120`, `torch_ln@14774effda82:sm_120`, `window_norm@acfae19bd347:sm_120` |
+| `segformer-b5-face-parsing` | 0.01204 / 0.04722 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `seg_up@28c57b50bfb8:sm_120`, `torch_ln@14774effda82:sm_120`, `window_norm@acfae19bd347:sm_120` |
 
 </details>
 
@@ -663,10 +663,10 @@ CPU, float32: max |diff| <= 0.00078 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `segnext-mscan-t-ade20k` | 0.03512 / 0.1318 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `seg_conv@8eec95783e28:sm_120`, `seg_up@3e44e71200cd:sm_120` |
-| `segnext-mscan-s-ade20k` | 0.076 / 0.27469 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `seg_conv@8eec95783e28:sm_120`, `seg_up@3e44e71200cd:sm_120` |
-| `segnext-mscan-b-ade20k` | 0.06862 / 0.23942 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `seg_conv@8eec95783e28:sm_120`, `seg_up@3e44e71200cd:sm_120` |
-| `segnext-mscan-l-ade20k` | 0.04729 / 0.17984 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `seg_conv@8eec95783e28:sm_120`, `seg_up@3e44e71200cd:sm_120` |
+| `segnext-mscan-t-ade20k` | 0.03512 / 0.1318 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `seg_conv@92d550ed3c7e:sm_120`, `seg_up@28c57b50bfb8:sm_120` |
+| `segnext-mscan-s-ade20k` | 0.076 / 0.27469 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `seg_conv@92d550ed3c7e:sm_120`, `seg_up@28c57b50bfb8:sm_120` |
+| `segnext-mscan-b-ade20k` | 0.06862 / 0.23942 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `seg_conv@92d550ed3c7e:sm_120`, `seg_up@28c57b50bfb8:sm_120` |
+| `segnext-mscan-l-ade20k` | 0.04729 / 0.17984 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `seg_conv@92d550ed3c7e:sm_120`, `seg_up@28c57b50bfb8:sm_120` |
 
 </details>
 

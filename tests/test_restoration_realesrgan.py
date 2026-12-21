@@ -99,18 +99,75 @@ def test_out_of_memory_in_one_pass_suggests_tile(
 @pytest.mark.gpu
 def test_packed_dense_block_matches_concatenation() -> None:
     from fastforks._core.patch import override  # noqa: PLC0415
-    from fastforks.restoration.models.realesrgan.model import _dense, _hacc_conv  # noqa: PLC0415
+    from fastforks.kernels import cudnn_hacc  # noqa: PLC0415
+    from fastforks.restoration.models.realesrgan.model import _dense  # noqa: PLC0415
     from fastforks.restoration.models.realesrgan.net.rrdbnet_arch import ResidualDenseBlock  # noqa: PLC0415
 
     torch.manual_seed(41)
     m = ResidualDenseBlock(32, 16).cuda().half().to(memory_format=torch.channels_last)
     for conv in (m.conv1, m.conv2, m.conv3, m.conv4, m.conv5):
-        override(conv, _hacc_conv)
+        override(conv, cudnn_hacc.module_conv_fused_bias)
     x = torch.randn(2, 32, 11, 13, device="cuda", dtype=torch.float16).to(memory_format=torch.channels_last)
     with torch.inference_mode():
         want = m(x)
         got = _dense(m, x)
     torch.testing.assert_close(got, want, rtol=0.002, atol=0.0005)
+
+
+def test_growth_tile_preserves_small_sums_and_other_devices() -> None:
+    from fastforks.kernels.sr_conv import _tile  # noqa: PLC0415
+
+    pixels = 128 * 128
+    assert _tile(32, pixels - 1, capability=(12, 0)) == 1
+    assert _tile(32, pixels, capability=(12, 0)) == 3
+    assert _tile(32, pixels, capability=(8, 9)) == 2
+    assert _tile(32, pixels, capability=(8, 7)) == 2
+    assert _tile(64, pixels, capability=(8, 7)) == 7
+    assert _tile(64, pixels, capability=(12, 0)) == 4
+
+
+@pytest.mark.gpu
+def test_bound_growth_reuses_slices_with_changing_weights() -> None:
+    from fastforks.kernels import sr_conv  # noqa: PLC0415
+
+    torch.manual_seed(17)
+    packed = torch.randn(2, 64, 13, 19, dtype=torch.float16, device="cuda").to(memory_format=torch.channels_last)
+    x, out = packed[:, :32], packed[:, 32:48]
+    saved = packed.clone()
+    lib = sr_conv.load(x.device)
+    launch = lib.bind_leaky(x, out)
+    for _ in range(3):
+        weight = torch.randn(16, 32, 3, 3, dtype=x.dtype, device=x.device).to(memory_format=torch.channels_last)
+        bias = torch.randn(16, dtype=x.dtype, device=x.device)
+        want = lib.conv(x, weight, bias, torch.empty_like(out, memory_format=torch.channels_last))
+        launch(weight, bias)
+        assert torch.equal(out, want)
+        assert torch.equal(x, saved[:, :32])
+        assert torch.equal(packed[:, 48:], saved[:, 48:])
+
+
+@pytest.mark.gpu
+def test_sr_conv_rejects_mismatched_operands() -> None:
+    from fastforks.kernels import sr_conv  # noqa: PLC0415
+
+    x = torch.zeros(1, 16, 9, 9, device="cuda", dtype=torch.float16).to(memory_format=torch.channels_last)
+    lib = sr_conv.load(x.device)
+    out = torch.empty_like(x)
+    w = x.new_zeros((16, 16, 3, 3)).to(memory_format=torch.channels_last)
+    b = x.new_zeros(16)
+    launch = lib.bind_leaky(x, out)
+    with pytest.raises(ValueError, match="fp16"):
+        launch(w.bfloat16(), b)
+    with pytest.raises(ValueError, match="bias"):
+        launch(w, b.cpu())
+    with pytest.raises(ValueError, match="fp16"):
+        lib.bind_leaky(x, out.bfloat16())
+    with pytest.raises(ValueError, match="fp16"):
+        lib.conv(x.bfloat16(), w, b, out)
+    with pytest.raises(ValueError, match="unsupported"):
+        lib.conv(x, w, b, out, residual=x[:, :8])
+    with pytest.raises(ValueError, match="unsupported"):
+        lib.conv(x, w, b, out, residual=x, outer=x[:, :8])
 
 
 @pytest.mark.gpu

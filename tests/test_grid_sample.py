@@ -14,7 +14,7 @@ import pytest
 import torch
 import torch.nn.functional as F
 
-from fastforks._core.sampling import cudnn_max_rows, grid_sample
+from fastforks._core.sampling import correlation_grid, cudnn_max_rows, grid_sample, separable_windows
 
 SRC = Path(__file__).parents[1] / "src" / "fastforks"
 
@@ -47,6 +47,22 @@ def test_cpu_is_f_grid_sample(kw):
     g = torch.Generator().manual_seed(0)
     img, grid = torch.randn(70000, 2, 1, 8, generator=g), torch.rand(70000, 1, 3, 2, generator=g) * 2 - 1
     torch.testing.assert_close(grid_sample(img, grid, **kw), F.grid_sample(img, grid, **kw), rtol=0, atol=0)
+
+
+@pytest.mark.parametrize(("channels", "h", "w"), [(1, 1, 0), (1, 0, 1), (0, 1, 1)])
+def test_empty_output_skips_cudnn(channels, h, w):
+    assert cudnn_max_rows(channels, h, w) == 0
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize(("channels", "h", "w"), [(1, 1, 0), (1, 0, 1), (0, 1, 1)])
+def test_cuda_empty_grid(cuda, channels, h, w):
+    image = torch.empty(1, channels, 9, 12, device="cuda", dtype=torch.float16)
+    grid = torch.empty(1, h, w, 2, device="cuda", dtype=torch.float16)
+    with torch.autocast("cuda"):
+        result = grid_sample(image, grid, align_corners=True)
+    assert result.dtype == torch.float32
+    assert result.shape == (1, channels, h, w)
 
 
 def _native(img, grid):
@@ -159,3 +175,38 @@ def test_cudnn_reachable_calls_use_the_shared_sampler():
         and _may_use_cudnn(node)
     ]
     assert not bad, f"F.grid_sample that can hit cuDNN's batch limit (use fastforks._core.sampling): {bad}"
+
+
+@pytest.mark.parametrize("radius", [0, 3, 4])
+@pytest.mark.parametrize("size", [(7, 11), (49, 64), (135, 240)])
+@pytest.mark.parametrize("dtype", [None, torch.float16])
+def test_correlation_grid_preserves_offset_order_and_rounding(
+    radius: int, size: tuple[int, int], dtype: torch.dtype | None
+) -> None:
+    h, w = size
+    centres = torch.tensor([[-2.25, 0.125], [w - 0.5, h + 0.75], [0.0, 0.0], [1.01, 3.99]])
+    d = torch.arange(-radius, radius + 1, dtype=torch.float32)
+    offsets = torch.stack(torch.meshgrid(d, d, indexing="ij"), dim=-1)
+    x, y = (centres[:, None, None] + offsets).unbind(-1)
+    if dtype is None:
+        expected = torch.stack((2 * x / (w - 1) - 1, 2 * y / (h - 1) - 1), -1)
+    else:
+        expected = torch.stack((x * (2 / (w - 1)) - 1, y * (2 / (h - 1)) - 1), -1).to(dtype)
+    actual = correlation_grid(centres, d, size, multiply=dtype is not None, dtype=dtype)
+    torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+
+
+def test_correlation_grid_normalizes_singleton_level_without_dividing_by_zero() -> None:
+    centres = torch.tensor([[2.0, 0.5]])
+    actual = correlation_grid(centres, torch.zeros(1), (1, 5), multiply=True)
+    torch.testing.assert_close(actual, torch.zeros(1, 1, 1, 2), rtol=0, atol=0)
+
+
+@pytest.mark.gpu
+@pytest.mark.usefixtures("cuda")
+def test_window_dispatch_accounts_for_radius_and_image_size() -> None:
+    small = torch.empty(1, 2, 48, 156, device="cuda")
+    assert not separable_windows(small, 3)
+    assert separable_windows(small, 4)
+    assert separable_windows(torch.empty(1, 2, 90, 160, device="cuda"), 3)
+    assert not separable_windows(small.cpu(), 4)

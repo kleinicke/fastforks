@@ -4,7 +4,7 @@ build_id = "a099e7658cdc"
 toolkit = "13.0"
 sources_sha256 = "f80068b043e8245298759f2d08b6abd15a8f3f7bb9ac6cb1340804cb253bc49f"  # build.toml + sources, checked by the tests
 kind = "cubin"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0"
 derived_from = "FastForks CUDA implementation of the Cellpose-SAM relative-position attention operands"
 

@@ -1,0 +1,12 @@
+{"ref": "rtmpose-m", "mode": "kernels", "load_s": 0.677, "load_peak_alloc": 133.4, "load_reserved": 78.0, "load_alloc": 27.8, "first_s": 0.285, "ms": 2.985, "peak_alloc": 156.2, "peak_reserved": 274.0}
+{"ref": "rtmpose-m", "mode": "kernels", "load_s": 0.581, "load_peak_alloc": 133.4, "load_reserved": 78.0, "load_alloc": 27.8, "first_s": 0.242, "ms": 2.987, "peak_alloc": 156.2, "peak_reserved": 274.0}
+{"ref": "rtmpose-s", "mode": "kernels", "load_s": 0.473, "load_peak_alloc": 69.9, "load_reserved": 56.0, "load_alloc": 11.1, "first_s": 0.251, "ms": 1.834, "peak_alloc": 136.8, "peak_reserved": 236.0}
+{"ref": "rtmpose-s", "mode": "kernels", "load_s": 0.312, "load_peak_alloc": 69.9, "load_reserved": 56.0, "load_alloc": 11.1, "first_s": 0.262, "ms": 1.834, "peak_alloc": 136.8, "peak_reserved": 236.0}
+{"ref": "rtmpose-l-384", "mode": "kernels", "load_s": 0.842, "load_peak_alloc": 243.0, "load_reserved": 126.0, "load_alloc": 56.6, "first_s": 0.231, "ms": 8.097, "peak_alloc": 254.1, "peak_reserved": 406.0}
+{"ref": "rtmpose-l-384", "mode": "kernels", "load_s": 0.665, "load_peak_alloc": 243.1, "load_reserved": 124.0, "load_alloc": 56.6, "first_s": 0.234, "ms": 8.102, "peak_alloc": 254.1, "peak_reserved": 404.0}
+{"ref": "rtmo-m", "mode": "kernels", "load_s": 0.883, "load_peak_alloc": 126.5, "load_reserved": 96.0, "load_alloc": 44.5, "first_s": 0.271, "ms": 4.244, "peak_alloc": 139.7, "peak_reserved": 200.0}
+{"ref": "rtmo-m", "mode": "kernels", "load_s": 0.607, "load_peak_alloc": 126.6, "load_reserved": 96.0, "load_alloc": 44.5, "first_s": 0.209, "ms": 4.242, "peak_alloc": 139.7, "peak_reserved": 200.0}
+{"ref": "rtmo-l", "mode": "kernels", "load_s": 1.083, "load_peak_alloc": 225.9, "load_reserved": 128.0, "load_alloc": 89.6, "first_s": 0.135, "ms": 5.785, "peak_alloc": 225.9, "peak_reserved": 246.0}
+{"ref": "rtmo-l", "mode": "kernels", "load_s": 0.842, "load_peak_alloc": 225.9, "load_reserved": 128.0, "load_alloc": 89.6, "first_s": 0.131, "ms": 5.76, "peak_alloc": 225.9, "peak_reserved": 246.0}
+{"ref": "rtmw-l", "mode": "kernels", "load_s": 1.252, "load_peak_alloc": 416.2, "load_reserved": 188.0, "load_alloc": 113.3, "first_s": 0.213, "ms": 7.47, "peak_alloc": 416.2, "peak_reserved": 434.0}
+{"ref": "rtmw-l", "mode": "kernels", "load_s": 0.982, "load_peak_alloc": 416.2, "load_reserved": 188.0, "load_alloc": 113.3, "first_s": 0.204, "ms": 7.501, "peak_alloc": 416.2, "peak_reserved": 434.0}

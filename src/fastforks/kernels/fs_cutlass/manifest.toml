@@ -4,7 +4,7 @@ build_id = "de5f3c10aa1b"
 toolkit = "12.8"
 sources_sha256 = "f4defccdd75bdcca61adc97cbd63adff0cb00ad2d1a5e7e58a6d990ed83ec801"  # build.toml + sources, checked by the tests
 kind = "shared"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0 AND BSD-3-Clause"
 derived_from = "our FoundationStereo fork (cuda-kernels 683f110), written from our RAFT / IGEV kernels; compiled against CUTLASS v4.7.1 headers (BSD-3-Clause)"
 

@@ -23,11 +23,11 @@ from fastforks._core.checkpoint import latin1_encode, load_strict, numeric_scala
 from fastforks._core.half import pure_half
 from fastforks._core.mlx_cast import keep_float32
 from fastforks.depth._runner import Forward, Runner, scale
-from fastforks.depth.models.depth_anything_v2.fused import FusedHead, FusedViT
 from fastforks.kernels.dpt_fused import load as load_dpt_fused
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.depth_anything_v2 import fold_layer_scale, sdpa_attention
+from fastforks.shared.depth_anything_v2.fused import FusedHead, FusedViT
 
 from .net import GRIDS, Any2FullNet, PromptBranch, _pool_matrix
 from .params import PATCH, Params, network_size

@@ -6,6 +6,7 @@ from fastforks import interpolation
 model = interpolation.load("rife-4.25", mode="kernels")
 result = model("frame_0001.png", "frame_0002.png")  # the frame half-way between them
 result.frame  # [3, H, W] float32 RGB in [0, 1]
+frames = model.interpolate_many("frame_0001.png", "frame_0002.png", timesteps=(0.25, 0.5, 0.75))
 ```
 """
 

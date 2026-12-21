@@ -1,0 +1,32 @@
+USDT:2026-12-04 21:19:29 346649:346649 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 21:19:29 346649:346649 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "ema-vfi-small", "input": "1x1080x1920", "var": "base", "ms": 49.149, "gpu_ms": 49.098, "peak_alloc_mb": 1002, "peak_reserved_mb": 1486, "commit": "42cc0bccf", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 21:19:31 346649:346649 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 21:19:31 346649:346649 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "ema-vfi-small", "input": "1x1080x1920", "var": "new", "ms": 51.375, "gpu_ms": 51.507, "peak_alloc_mb": 1102, "peak_reserved_mb": 1678, "commit": "42cc0bccf", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 21:19:33 346649:346649 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 21:19:33 346649:346649 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "ema-vfi-small", "input": "1x1080x1920", "var": "base", "ms": 49.19, "gpu_ms": 49.288, "peak_alloc_mb": 1002, "peak_reserved_mb": 1486, "commit": "42cc0bccf", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 21:19:36 346649:346649 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 21:19:36 346649:346649 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "ema-vfi-small", "input": "1x1080x1920", "var": "new", "ms": 51.432, "gpu_ms": 51.578, "peak_alloc_mb": 1102, "peak_reserved_mb": 1678, "commit": "42cc0bccf", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+Traceback (most recent call last):
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/results/kgap_trt/ema_vfi/ab_pack.py", line 133, in <module>
+    d = max((x.float() - y.float()).abs().max().item() for x, y in zip(a, b))
+ValueError: max() iterable argument is empty
+USDT:2026-12-04 21:19:45 346744:346744 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 21:19:45 346744:346744 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "ema-vfi", "input": "1x1080x1920", "var": "base", "ms": 131.234, "gpu_ms": 131.199, "peak_alloc_mb": 1604, "peak_reserved_mb": 2438, "commit": "42cc0bccf", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 21:19:50 346744:346744 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 21:19:51 346744:346744 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "ema-vfi", "input": "1x1080x1920", "var": "new", "ms": 135.384, "gpu_ms": 135.682, "peak_alloc_mb": 1890, "peak_reserved_mb": 2822, "commit": "42cc0bccf", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 21:19:56 346744:346744 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 21:19:56 346744:346744 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "ema-vfi", "input": "1x1080x1920", "var": "base", "ms": 131.352, "gpu_ms": 131.598, "peak_alloc_mb": 1604, "peak_reserved_mb": 2438, "commit": "42cc0bccf", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 21:20:02 346744:346744 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 21:20:02 346744:346744 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "ema-vfi", "input": "1x1080x1920", "var": "new", "ms": 135.475, "gpu_ms": 135.815, "peak_alloc_mb": 1890, "peak_reserved_mb": 2822, "commit": "42cc0bccf", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+Traceback (most recent call last):
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/results/kgap_trt/ema_vfi/ab_pack.py", line 133, in <module>
+    d = max((x.float() - y.float()).abs().max().item() for x, y in zip(a, b))
+ValueError: max() iterable argument is empty

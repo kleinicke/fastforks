@@ -6,7 +6,9 @@ import pytest
 import torch
 from torch import nn
 
-from fastforks.shared.qk_affine import cached_qk_affine
+from fastforks.shared.pi3.net.rope import RotaryPositionEmbedding2D
+from fastforks.shared.qk_affine import cached_qk_affine, qk_rotate, rope_swap
+from fastforks.shared.rope2d import add_swapped_, rope_forward
 
 
 class _NormPair(nn.Module):
@@ -49,3 +51,72 @@ def test_export_uses_each_blocks_qk_norm(family: str) -> None:
             cache[key] = wrong_affine
         got = torch.export.export(model, (x,), strict=False).module()(x)
         torch.testing.assert_close(got, expected, rtol=0, atol=0)
+
+
+def test_qk_rotate_is_layernorm_affine_then_rope() -> None:
+    """`qk_rotate` = LayerNorm affine, then upstream's rotate-half 2D RoPE per 32-wide (y, x) half, `sin` signed."""
+    g = torch.Generator().manual_seed(0)
+    nrm, w, bb = (torch.randn(s, generator=g, dtype=torch.float64) for s in ((2, 5, 2, 3, 64), (2, 1, 64), (2, 1, 64)))
+    cos = torch.randn(2, 5, 1, 1, 64, generator=g, dtype=torch.float64)
+    half = torch.randn(2, 5, 1, 1, 64, generator=g, dtype=torch.float64)
+    sgn = torch.tensor(([-1.0] * 16 + [1.0] * 16) * 2, dtype=torch.float64)
+    t = nrm * w + bb
+    # upstream RoPE2D: per 32-wide half, `t * cos + rotate_half(t) * sin` with rotate_half(a, b) = (-b, a)
+    rot = torch.cat([torch.cat([-u[..., 16:], u[..., :16]], -1) for u in t.split(32, -1)], -1)
+    torch.testing.assert_close(qk_rotate(nrm, w, bb, cos, half * sgn), t * cos + rot * half)
+    assert torch.equal(rope_swap(rope_swap(t)), t)
+
+
+def test_no_family_copies_rope_swap() -> None:
+    """The q/k-affine RoPE families use the shared `rope_swap` / `qk_rotate`, not their own copies."""
+    from pathlib import Path  # noqa: PLC0415
+
+    import fastforks  # noqa: PLC0415
+
+    root = Path(fastforks.__file__).parent
+    copies = sorted(
+        p.relative_to(root).as_posix()
+        for p in root.rglob("*.py")
+        if "def _swap_index(" in p.read_text(encoding="utf-8")
+    )
+    assert copies == ["shared/qk_affine.py"], f"use `fastforks.shared.qk_affine.rope_swap` / `qk_rotate`: {copies}"
+
+
+@pytest.mark.parametrize("sign", [1, -1])
+def test_add_swapped_independent_scale_halves(sign: int) -> None:
+    x = torch.randn(2, 7, 3, 2, 32)
+    scale = torch.randn(2, 7, 1, 2, 32)
+    out = torch.randn_like(x)
+    a, b = x.chunk(2, -1)
+    expected = torch.addcmul(out, torch.cat((sign * b, a), -1), scale)
+    add_swapped_(out, x, scale, first_sign=sign)
+    assert torch.equal(out, expected)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16])
+@torch.inference_mode()
+def test_rotary_grid_exact_addcmul(dtype: torch.dtype) -> None:
+    layer = RotaryPositionEmbedding2D(frequency=100)
+    x = torch.randn(2, 1031, 3, 64, device="cuda", dtype=dtype).transpose(1, 2)
+    positions = torch.randint(0, 40, (2, 1031, 2), device="cuda")
+    original = x.clone()
+    cos, sin = layer._compute_frequency_components(32, 1032, x.device, x.dtype)
+    sin = torch.cat((-sin[:, :16], sin[:, 16:]), -1)
+    c, s = (table[positions].flatten(-2)[:, None] for table in (cos, sin))
+    expected = torch.addcmul(x * c, rope_swap(x), s)
+    actual = rope_forward(layer, x, positions)
+    assert torch.equal(actual, expected)
+    assert torch.equal(x, original)
+
+
+@pytest.mark.gpu
+@torch.inference_mode()
+def test_affine_keeps_signed_addcmul() -> None:
+    nrm, w, b, cos, sin = (
+        torch.randn(shape, device="cuda", dtype=torch.float16)
+        for shape in ((2, 1025, 2, 5, 64), (2, 1, 64), (2, 1, 64), (2, 1025, 1, 1, 64), (2, 1025, 1, 1, 64))
+    )
+    y = torch.addcmul(b * cos, rope_swap(b), sin)
+    expected = torch.addcmul(y, nrm, w * cos).addcmul_(rope_swap(nrm), rope_swap(w) * sin)
+    assert torch.equal(qk_rotate(nrm, w, b, cos, sin), expected)

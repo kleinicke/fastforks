@@ -21,12 +21,12 @@ from fastforks.detection._convs import buffer_cl, upsample2x, upsample2x_into
 from fastforks.detection._fold import fold_bn_into, merge_repvgg
 from fastforks.detection._rtdetr import (
     AifiLayer,
+    AnchorTable,
     ConvBn,
     CspRep,
     Mlp,
-    anchors,
+    PositionTable,
     inverse_sigmoid,
-    sincos_position,
 )
 from fastforks.detection._rtdetr_consts import BN_EPS, HEADS, LN_EPS
 
@@ -140,6 +140,7 @@ class HybridEncoder(nn.Module):
     def __init__(self, a: Arch, in_channels: list[int]) -> None:
         """Create the encoder for backbone outputs with `in_channels`."""
         super().__init__()
+        self.position = PositionTable()
         d = a.enc_dim
         self.input_proj = nn.ModuleList(ConvBn(c, d, 1) for c in in_channels)
         self.encoder = nn.ModuleList([nn.Module()])
@@ -172,7 +173,7 @@ class HybridEncoder(nn.Module):
     def _aifi(self, x: torch.Tensor) -> torch.Tensor:
         """The AIFI layer on the projected stride-32 map."""
         b, d, h, w = x.shape
-        pos = sincos_position(h, w, d, x.device).to(x.dtype)
+        pos = self.position(x)
         mem = x.flatten(2).transpose(1, 2)
         for layer in self.encoder[0].layers:  # ty: ignore[not-iterable]
             mem = layer(mem, pos)  # ty: ignore[call-non-callable]
@@ -278,6 +279,7 @@ class Decoder(nn.Module):
     def __init__(self, a: Arch) -> None:
         """Create the projections, heads and layers."""
         super().__init__()
+        self.anchors = AnchorTable()
         self.input_proj = nn.ModuleList(ConvBn(a.enc_dim, EMB, 1) for _ in range(LEVELS))
         self.decoder = nn.Module()
         self.decoder.layers = nn.ModuleList(DecoderLayer() for _ in range(a.dec_layers))
@@ -305,7 +307,7 @@ class Decoder(nn.Module):
         proj = [p(f) for p, f in zip(self.input_proj, feats, strict=True)]
         shapes = [(int(f.shape[2]), int(f.shape[3])) for f in proj]
         mem = torch.cat([f.flatten(2).transpose(1, 2) for f in proj], dim=1)
-        anc, valid = anchors(shapes, mem.device)
+        anc, valid = self.anchors(shapes, mem)
         # query selection in float32 (the ranking decides which memory slots the decoder sees)
         sel = to_float32(valid.to(mem.dtype) * mem)
         out = self.enc_output.norm(self.enc_output.proj(sel))  # ty: ignore[call-non-callable]

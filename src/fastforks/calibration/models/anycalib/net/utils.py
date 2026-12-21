@@ -70,7 +70,8 @@ def solve_2dweighted_lstsq(
     # fastforks: sums of the per-observation products in one reduction each (a GEMM over every pixel is split-K cuBLAS)
     AtWA = (WAs[..., None] * As[..., None, :]).sum((-4, -3))  # (..., D, D)
     AtWb = (WAs * bs[..., None]).sum((-3, -2))[..., None]  # (..., D, 1)
-    sol, info = (solve_small_export if torch.compiler.is_exporting() else torch.linalg.solve_ex)(AtWA, AtWb.squeeze(-1))
+    # fastforks: the elementwise solve on CUDA too (no cuSOLVER: missing on JetPack 6)
+    sol, info = (solve_small_export if torch.compiler.is_exporting() or AtWA.is_cuda else torch.linalg.solve_ex)(AtWA, AtWb.squeeze(-1))
     sol = sol.nan_to_num(1, 1, 1)
     return sol, info
 
@@ -137,7 +138,7 @@ def cxcy_and_pix_ar_from_rays(
     A[..., 2] = rays[..., 0]
     AtA = A.transpose(-1, -2) @ A  # (..., 3, 3)
     Atb = A.transpose(-1, -2) @ (im_coords[..., 1:] * rays[..., :1])  # (..., 3)
-    sol, info = torch.linalg.solve_ex(AtA, Atb.squeeze(-1))
+    sol, info = (solve_small_export if AtA.is_cuda else torch.linalg.solve_ex)(AtA, Atb.squeeze(-1))  # fastforks
     pix_ar = sol[..., 0]
     cxcy = torch.stack((sol[..., 1] / pix_ar, sol[..., 2]), dim=-1)
     return cxcy, pix_ar, info
@@ -167,7 +168,7 @@ def cxcy_from_rays(im_coords: Tensor, rays: Tensor) -> tuple[Tensor, Tensor]:
     b = (im_coords.flip(-1) * rays[..., :2]).diff(dim=-1)  # (..., N, 1)
     AtA = A.transpose(-1, -2) @ A  # (..., 3, 3)
     Atb = A.transpose(-1, -2) @ b  # (..., 3)
-    cxcy_sol, info = torch.linalg.solve_ex(AtA, Atb.squeeze(-1))
+    cxcy_sol, info = (solve_small_export if AtA.is_cuda else torch.linalg.solve_ex)(AtA, Atb.squeeze(-1))  # fastforks
     return cxcy_sol, info
 
 

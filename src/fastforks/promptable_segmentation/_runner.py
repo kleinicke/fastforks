@@ -28,17 +28,19 @@ the image embedding(s), named by the `Forward`'s `output_names` (`image_embeddin
 from __future__ import annotations
 
 import abc
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import numpy as np
 
 from fastforks._core import runner as core
+from fastforks._core.instances import bounded_binary_masks
 from fastforks._core.lazy import lazy
 from fastforks._core.preprocess import scale
 from fastforks._core.runner import Context, NoParams
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
 
     import torch
 
@@ -57,22 +59,25 @@ def __getattr__(name: str) -> object:
 _MASK_RESIZE_PIXELS = 64 << 20  # target at most 256 MiB of live FP32 resize output per prompt group
 
 
-def bounded_binary_masks(
-    logits: torch.Tensor,
-    size: tuple[int, int],
-    upsample: Callable[[torch.Tensor, tuple[int, int]], torch.Tensor],
-    max_pixels: int,
-) -> torch.Tensor:
-    """Resize groups of CUDA masks and threshold directly into the boolean output."""
-    pixels = max(1, logits.shape[1] * size[0] * size[1])
-    group = max(1, max_pixels // pixels)
-    if not logits.is_cuda or logits.shape[0] <= group or torch.compiler.is_compiling():
-        return upsample(logits, size) > 0
-    masks = torch.empty((*logits.shape[:2], *size), dtype=torch.bool, device=logits.device)
-    for start in range(0, len(masks), group):
-        stop = start + group
-        torch.gt(upsample(logits[start:stop], size), 0, out=masks[start:stop])
-    return masks
+@dataclass(frozen=True)
+class StoredVideoFrames:
+    """Load one host-backed feature tensor on the caller's prefetch stream."""
+
+    features: tuple[torch.Tensor, ...]
+    device: torch.device
+
+    def __call__(self, index: int) -> torch.Tensor:
+        """Return frame-indexed features on the model device."""
+        return self.features[index].to(self.device, non_blocking=True)
+
+
+class FilteredConcepts(dict[str, "torch.Tensor"]):
+    """Fresh float32 query tensors already gathered above a strict score threshold."""
+
+    def __init__(self, values: dict[str, torch.Tensor], threshold: float) -> None:
+        """Retain the detector cutoff so postprocessing can skip a second synchronizing nonzero."""
+        super().__init__(values)
+        self.threshold = threshold
 
 
 class Runner(core.Runner):
@@ -90,11 +95,16 @@ class Runner(core.Runner):
             tracker, while its image prompts are concepts).
     """
 
+    # Families declare how mask logits map to image coordinates.
+    mask_resize_pixels: ClassVar[int] = _MASK_RESIZE_PIXELS
     prompts: ClassVar[frozenset[str]] = frozenset({"points", "boxes", "masks"})
     mask_size: ClassVar[tuple[int, int]] = (256, 256)
     low_res_clamp: ClassVar[float | None] = None
     compiled_methods: ClassVar[tuple[str, ...]] = ("embed", "predict")
-    video: ClassVar[bool] = False
+    text_video: bool = False
+    video_embeddings: bool = False
+    video: bool = False
+    compact_video_masks: ClassVar[bool] = False  # host array runner accepts boolean frame-zero masks
     video_prompts: ClassVar[frozenset[str] | None] = None
 
     @classmethod
@@ -116,6 +126,10 @@ class Runner(core.Runner):
         Returns:
             Named feature tensors (opaque to the core; handed back to `predict` unchanged).
         """
+
+    def embed_for_prompts(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
+        """Prepare features for repeated prompts on the same image."""
+        return self.embed(image)
 
     @abc.abstractmethod
     def predict(  # noqa: PLR0913 - one argument per prompt kind
@@ -144,6 +158,18 @@ class Runner(core.Runner):
             `{"pred_masks": [P, M, h, w], "iou_scores": [P, M]}` (any float dtype).
         """
 
+    def embed_video(
+        self, frames: Callable[[int], torch.Tensor], n_frames: int, *, text: bool
+    ) -> tuple[torch.Tensor, ...]:
+        """Encode a clip into host-backed visual features under the requested prompt preprocessing."""
+        raise NotImplementedError
+
+    def track_concept(
+        self, frames: Callable[[int], torch.Tensor], n_frames: int, size: tuple[int, int], text: str, max_objects: int
+    ) -> Iterator[dict[str, torch.Tensor]]:
+        """Yield confirmed text-prompted instances per frame in presentation order."""
+        raise NotImplementedError
+
     def segment_concept(
         self,
         features: dict[str, torch.Tensor],
@@ -171,6 +197,23 @@ class Runner(core.Runner):
         msg = f"{type(self).__name__} takes no text prompts"
         raise NotImplementedError(msg)
 
+    @property
+    def direct_concepts(self) -> bool:
+        """Whether a fresh image can omit mask features if no queries survive."""
+        return False
+
+    def image_concepts(
+        self,
+        image: torch.Tensor,
+        text: str | None,
+        boxes: torch.Tensor | None,
+        labels: torch.Tensor | None,
+        *,
+        threshold: float,
+    ) -> dict[str, torch.Tensor]:
+        """Like selected_concepts for a single fresh image, without retaining its embedding."""
+        raise NotImplementedError
+
     def selected_concepts(
         self,
         features: dict[str, torch.Tensor],
@@ -197,8 +240,13 @@ class Runner(core.Runner):
             keep = keep[np.argsort(-s[keep], kind="stable")]
             return {k: v[keep].astype(np.float32) for k, v in host.items()}
         scores = out["scores"].float()
-        idx = torch.nonzero(scores > threshold)[:, 0]
-        idx = idx[torch.argsort(scores[idx], descending=True)]
+        if isinstance(out, FilteredConcepts) and out.threshold == threshold:
+            if q <= 1:
+                return out
+            idx = torch.argsort(scores, descending=True)
+        else:
+            idx = torch.nonzero(scores > threshold)[:, 0]
+            idx = idx[torch.argsort(scores[idx], descending=True)]
         return {k: v[idx].float() for k, v in out.items()}
 
     def segment_reference(
@@ -221,6 +269,14 @@ class Runner(core.Runner):
         msg = f"{type(self).__name__} takes no reference prompts"
         raise NotImplementedError(msg)
 
+    def track_tensor_masks(
+        self, frames: Callable[[int], torch.Tensor], n_frames: int, size: tuple[int, int], masks: torch.Tensor
+    ) -> dict[str, torch.Tensor]:
+        """Transfer frame-zero mask prompts from their input device and start the tensor tracker."""
+        return self.track(
+            frames, n_frames, size, points=None, labels=None, boxes=None, masks=masks.to(self.ctx.device).ne(0)
+        )
+
     def track(  # noqa: PLR0913 - one argument per prompt kind
         self,
         frames: Callable[[int], torch.Tensor],
@@ -242,7 +298,8 @@ class Runner(core.Runner):
             points: As `predict`, on frame 0.
             labels: As `predict`.
             boxes: As `predict`.
-            masks: `[P, H, W]` float32 binary masks on frame 0 (instead of points / boxes), or `None`.
+            masks: `[P, H, W]` binary masks on frame 0, or `None`. Tensor runners receive bool, host runners
+                receive float32 unless they enable `compact_video_masks`.
 
         Returns:
             `{"masks": [T, P, H, W] bool, "pred_masks": [T, P, h, w], "object_score_logits": [T, P]}` on the CPU,
@@ -260,4 +317,4 @@ class Runner(core.Runner):
 
     def binary_masks(self, pred_masks: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
         """Upsample in the family's coordinate system and apply its zero foreground threshold."""
-        return bounded_binary_masks(pred_masks, size, self.upsample, _MASK_RESIZE_PIXELS)
+        return bounded_binary_masks(pred_masks, size, self.upsample, self.mask_resize_pixels)

@@ -36,18 +36,27 @@ from torch import nn
 
 from fastforks._core.half import fp16_accumulate
 from fastforks._core.mlx_cast import to_run_dtype
-from fastforks._core.patch import is_base, override
+from fastforks._core.patch import override
 from fastforks._core.sampling import grid_sample
-from fastforks._core.tracing import exporting_for_mlx
+from fastforks._core.tracing import exporting_for_mlx, in_onnx_export
 from fastforks._core.upload import device_tensor, to_device
 from fastforks._core.volume_ops import warp_dot
 from fastforks.kernels import mvsplat_corr
-from fastforks.kernels.cudnn_hacc import conv_half_acc
-from fastforks.multiview._runner import Forward, Runner, f64, invert, project_harmonics
-from fastforks.multiview._swin import swin_transformer, window_attention
+from fastforks.multiview._plane_sweep import sample_costs, use_cost_maps
+from fastforks.multiview._runner import (
+    Forward,
+    Runner,
+    f64,
+    invert,
+    matrix_quaternion,
+    project_harmonics,
+    quaternion_product,
+)
+from fastforks.multiview._swin import CrossAttention, reuse_projections, swin_transformer, window_attention
 from fastforks.shared import mlx_wrap
 from fastforks.shared.group_norm import fast_group_norms, fuse_group_silu
 from fastforks.shared.instance_norm import fuse_unimatch_encoder
+from fastforks.shared.sine_position import add_window_grid, window_grid
 
 from .harmonics import polynomials
 from .net.backbone.multiview_transformer import (
@@ -56,8 +65,6 @@ from .net.backbone.multiview_transformer import (
     generate_shift_window_attn_mask,
 )
 from .net.backbone.unimatch.backbone import CNNEncoder
-from .net.backbone.unimatch.position import PositionEmbeddingSine
-from .net.backbone.unimatch.utils import merge_splits, split_feature
 from .net.costvolume.ldm_unet.unet import QKVAttentionLegacy, UNetModel
 from .params import (
     CANDIDATES,
@@ -111,10 +118,8 @@ class Backbone(nn.Module):
         """`[V, 3, h, w]` in `[0, 1]` -> transformer and CNN features, both `[V, C, h / 4, w / 4]`."""
         mean, std = (device_tensor(t, device=images.device).view(1, 3, 1, 1) for t in (MEAN, STD))
         cnn = self.backbone((images - mean) / std)[0]
-        views = list(cnn.unbind(0))
-        splits = [split_feature(x[None], num_splits=SPLITS) for x in views]
-        pos = to_run_dtype(PositionEmbeddingSine(num_pos_feats=FEATURES // 2)(splits[0]), cnn.dtype)  # float32 table
-        views = [merge_splits(x + pos, num_splits=SPLITS) for x in splits]
+        pos = to_run_dtype(window_grid(cnn, SPLITS), cnn.dtype)
+        views = list(add_window_grid(cnn, pos).split(1, dim=0))
         return torch.cat(self.transformer(views, attn_num_splits=SPLITS), 0), cnn
 
 
@@ -164,6 +169,7 @@ def correlation(  # noqa: PLR0913 - camera geometry and execution precision
     *,
     dtype: torch.dtype,
     fused: Accumulate | None = None,
+    scalar_maps: bool = False,
 ) -> torch.Tensor:
     """Upstream's plane-sweep cost volume, averaged over all other views.
 
@@ -173,6 +179,8 @@ def correlation(  # noqa: PLR0913 - camera geometry and execution precision
         c2w: `[V, 4, 4]` camera-to-world.
         disp: `[V, D]` inverse-depth candidates.
         dtype: dtype of the projected grid and input features.
+        scalar_maps: sample scalar dot products in float32. Leave off for a reference that rounds the
+            interpolated features and products to the feature dtype before reducing.
         fused: sample and accumulate in one kernel, `(features, fp32 grid, volume, offset)` (`cuda_accumulate`, or
             `mvsplat_metal.accumulate` bound to its library): channels-last features, offset 1 writes the volume.
 
@@ -183,6 +191,9 @@ def correlation(  # noqa: PLR0913 - camera geometry and execution precision
     feat = feat.to(dtype)
     v, c, h, w = feat.shape
     d = disp.shape[1]
+    fast_tiles = fused is cuda_accumulate and use_cost_maps(feat, d, fused=True)
+    if fast_tiles:
+        fused = None
     dev = feat.device
     ys, xs = torch.meshgrid(torch.arange(h, device=dev), torch.arange(w, device=dev), indexing="ij")
     grid = torch.stack((xs, ys, torch.ones_like(xs)), 0).float().view(1, 3, h * w)
@@ -207,6 +218,13 @@ def correlation(  # noqa: PLR0913 - camera geometry and execution precision
             out = out + warp_dot(feat, feat.roll(-i, 0), g)
             continue
         other = feat.roll(-i, 0)  # view j against view (j + i) % V
+        if feat.is_cuda and feat.dtype == torch.float16:
+            # Points behind the other camera can overflow the half grid. cuDNN interpolates
+            # infinite coordinates as NaNs. Beyond ±3 even a two-pixel axis samples only zero.
+            g = g.clamp(-4, 4)
+        if scalar_maps or fast_tiles:
+            out = out + sample_costs(feat, other, g.to(feat.dtype), fast_tiles=fast_tiles)
+            continue
         for j in range(0, d, DEPTH_CHUNK):
             gj = g[:, j : j + DEPTH_CHUNK].reshape(v, -1, w, 2).to(feat.dtype)
             warped = grid_sample(other, gj, mode="bilinear", padding_mode="zeros", align_corners=True)
@@ -253,7 +271,10 @@ class Net(nn.Module):
         lo, hi = 1.0 / far.float(), 1.0 / near.float()
         disp = lo[:, None] + torch.linspace(0.0, 1.0, CANDIDATES, device=feat.device)[None] * (hi - lo)[:, None]
         head: Any = p.depth_head_lowres[0]
-        costs = correlation(feat, k, c2w, disp, dtype=head.weight.dtype, fused=self.fused_correlation)
+        scalar_maps = self.fused_correlation is None and use_cost_maps(feat, CANDIDATES)
+        costs = correlation(
+            feat, k, c2w, disp, dtype=head.weight.dtype, fused=self.fused_correlation, scalar_maps=scalar_maps
+        )
         corr = torch.cat((to_run_dtype(costs, feat.dtype), feat), 1)  # .to: a no-op in the float32 MLX twin
         del costs
         corr = p.corr_refine_net(corr) + p.regressor_residual(corr)
@@ -316,36 +337,6 @@ def sh_rotation(r: torch.Tensor) -> torch.Tensor:
             y, to_device(p.to(r.dtype), r.device)
         )
     return d
-
-
-def matrix_quaternion(r: torch.Tensor) -> torch.Tensor:
-    """Rotation matrices `[..., 3, 3]` -> unit quaternions `[..., 4]` `(w, x, y, z)` (use float64 for accuracy)."""
-    m = r.flatten(-2).unbind(-1)
-
-    def sign(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:  # copysign (no ONNX conversion of `signbit`)
-        return torch.where(b < 0, -a, a)
-
-    w = (1 + m[0] + m[4] + m[8]).clamp_min(0).sqrt()
-    x = sign((1 + m[0] - m[4] - m[8]).clamp_min(0).sqrt(), m[7] - m[5])
-    y = sign((1 - m[0] + m[4] - m[8]).clamp_min(0).sqrt(), m[2] - m[6])
-    z = sign((1 - m[0] - m[4] + m[8]).clamp_min(0).sqrt(), m[3] - m[1])
-    q = torch.stack((w, x, y, z), -1)
-    return q / q.norm(dim=-1, keepdim=True)
-
-
-def quaternion_product(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
-    """Hamilton product of `(w, x, y, z)` quaternions (`a b`: rotation `b`, then `a`)."""
-    aw, ax, ay, az = a.unbind(-1)
-    bw, bx, by, bz = b.unbind(-1)
-    return torch.stack(
-        (
-            aw * bw - ax * bx - ay * by - az * bz,
-            aw * bx + ax * bw + ay * bz - az * by,
-            aw * by - ax * bz + ay * bw + az * bx,
-            aw * bz + ax * by - ay * bx + az * bw,
-        ),
-        -1,
-    )
 
 
 def gaussians(
@@ -459,35 +450,31 @@ class _Base(Runner):
 class Portable(_Base):
     """Plain PyTorch: float32 = upstream modules; float16 (CUDA) = fp16 weights under autocast."""
 
+    def __init__(self, ctx: Context) -> None:  # noqa: D107
+        super().__init__(ctx)
+        if self.half and ctx.device.type == "cuda":
+            override(self.net.backbone.transformer, _portable_transformer)
+
     def module(self) -> torch.nn.Module:
         """The network with its input handling: the runner's inputs -> the maps and Gaussians of `__call__`."""
         return Forward(self.net, lambda _net, *inputs: self.forward(*inputs))
 
 
-def _hacc_forward(self: nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
-    return conv_half_acc(x.half(), self.weight, self.bias, list(self.padding), list(self.stride))  # ty: ignore
-
-
-def _hacc_convs(module: nn.Module) -> int:
-    """Route every fp16 Conv2d (groups 1, dilation 1, zero padding) through cuDNN fp16-accumulate convs."""
-    n = 0
-    for m in module.modules():
-        if (
-            is_base(m, nn.Conv2d)
-            and m.groups == 1
-            and m.dilation == (1, 1)
-            and m.padding_mode == "zeros"
-            and not isinstance(m.padding, str)
-            and m.weight.dtype == torch.float16
-        ):
-            m.weight.data = m.weight.data.contiguous(memory_format=torch.channels_last)
-            override(m, _hacc_forward)
-            n += 1
-    return n
+def _portable_transformer(
+    self: MultiViewFeatureTransformer, multi_view_features: list[torch.Tensor], attn_num_splits: int
+) -> list[torch.Tensor]:
+    """Project each view once during CUDA inference. Export with independent masks per window."""
+    if not reuse_projections(len(multi_view_features)) and not in_onnx_export():
+        return MultiViewFeatureTransformer.forward(self, multi_view_features, attn_num_splits=attn_num_splits)
+    return _transformer_forward(self, multi_view_features, attn_num_splits, cross="sdpa")
 
 
 def _transformer_forward(
-    self: MultiViewFeatureTransformer, multi_view_features: list[torch.Tensor], attn_num_splits: int
+    self: MultiViewFeatureTransformer,
+    multi_view_features: list[torch.Tensor],
+    attn_num_splits: int,
+    *,
+    cross: CrossAttention = "fused",
 ) -> list[torch.Tensor]:
     """`MultiViewFeatureTransformer.forward` (swin): no `[N * B, N - 1, L, C]` key / value stacks per layer."""
     _, _, h, w = multi_view_features[0].shape
@@ -499,7 +486,7 @@ def _transformer_forward(
         input_resolution=(h, w), window_size_h=hs, window_size_w=ws, shift_size_h=hs // 2, shift_size_w=ws // 2,
         device=multi_view_features[0].device,
     )  # fmt: skip
-    return swin_transformer(self.layers, multi_view_features, num_splits=SPLITS, mask=mask)
+    return swin_transformer(self.layers, multi_view_features, num_splits=SPLITS, mask=mask, cross=cross)
 
 
 class Kernels(_Base):
@@ -514,7 +501,7 @@ class Kernels(_Base):
         fuse_unimatch_encoder(self.net)  # the CNN's instance norms + ReLU / residual tails on fastbb, NHWC
         group_silu.load(ctx.device)
         fuse_group_silu(self.net)  # the refiner UNet's GroupNorm + SiLU pairs, fp16 NHWC in one pass
-        if _hacc_convs(self.net) == 0:
+        if cudnn_hacc.route_convs(self.net) == 0:
             msg = "MVSplat kernels: no conv routed through cudnn_hacc"
             raise RuntimeError(msg)
         for layer in self.net.modules():

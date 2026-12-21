@@ -9,19 +9,27 @@ other hardware, how to check your setup, and how to measure your GPU and send us
 `portable` is plain PyTorch and runs wherever PyTorch runs (CPU, any CUDA GPU, MPS). `kernels` adds our CUDA kernels.
 It needs all of the following:
 
-- Linux on x86-64 with glibc 2.34 or newer, or Windows x64. aarch64 hosts (Jetson, Grace, DGX Spark) run `portable` only.
+- Linux on x86-64 with glibc 2.34 or newer, Windows x64, or Jetson Orin with its own aarch64 builds.
 - An NVIDIA GPU with compute capability 8.0 or newer.
-- On Linux, an NVIDIA driver for CUDA 12.8 or newer (driver 570 or newer). The kernels are built with CUDA 12.8, those of
-  GREAT-IGEV, IGEV++, MoCha-Stereo, S2M2 and `fvm_conv` (all classification families, DINOv3-ConvNeXt, SegFormer)
-  with CUDA 13.0 (driver 580 or newer). These libraries (`fvm_conv`, `igevpp`, `mocha`, `s2m2_cutlass`) also ship
-  their CUDA 12.8 build, which drivers 570-579 load automatically (`fvm_conv`'s is slower: ResNet-50 core 0.76 instead of 0.64 ms).
+- On x86-64 Linux, use a driver reporting CUDA 13.1 or later for the full set of builds
+  ([NVIDIA Linux 590.44.01 or newer](https://docs.nvidia.com/cuda/archive/13.1.0/cuda-toolkit-release-notes/index.html)).
+  FastForks checks the driver against each library's toolkit version. Most libraries need CUDA 13.0
+  (driver 580 series or newer). Some, including `sam_ops` and `detr_ops`, need CUDA 13.1.
+  Drivers reporting CUDA 12.8 or 12.9 can use models whose libraries all have 12.8 builds.
+  FastForks automatically selects the 12.8 compatibility builds of `fvm_conv`, `igevpp`, `mocha` and `s2m2_cutlass`
+  on those drivers. The CUDA version of the installed PyTorch wheel is a separate requirement.
+- On Jetson Orin, use the JetPack 6 builds (CUDA 12.6, cuDNN 9.3). To build locally, run
+  `python tools/build_kernels.py --cuda-home /usr/local/cuda` on the board. The aarch64 builds also carry
+  compute_87 PTX, which the driver of a newer aarch64 GPU (Jetson Thor, DGX Spark, GH200) compiles on the first load;
+  built but not tested on such a board. Older Jetsons (Xavier, Nano, TX2) ship Python and PyTorch versions too old
+  for FastForks.
 - On Windows, a driver that supports CUDA 13.0 for the Windows-specific builds (the DLLs and the MVSAnywhere cubin).
   These builds have no Windows CUDA 12.8 variants. OS-independent cubins use the driver floor of their own manifest.
   See [CUDA kernels on Windows](plans/windows-kernels.md).
 - cuDNN 9 (the copy torch ships): most stereo families build fp16-accumulate cuDNN plans through its backend API.
 - One CUDA device per process for `kernels`.
 
-Each kernel library ships native code (SASS) for sm_80, 86, 89, 90, 100 and 120, plus PTX for compute_80. A GPU uses
+On x86-64, each kernel library ships native code (SASS) for sm_80, 86, 89, 90, 100 and 120, plus PTX for compute_80. A GPU uses
 the exact SASS if there is one. Otherwise it uses SASS with the same major version and the highest lower minor,
 otherwise the PTX, which the driver compiles on the first load.
 
@@ -32,11 +40,12 @@ otherwise the PTX, which the driver compiles on the first load.
 | < 8.0 | T4, V100, RTX 20xx, GTX 10xx | not available, `portable` only | no |
 | 8.0 | A100, A30 | sm_80 | survey ([A100](devices/a100-sxm4-40gb.md)) |
 | 8.6 | RTX 30xx, A10, A40, RTX A6000 | sm_86 | survey ([A10](devices/a10-22gb.md)) |
-| 8.7 | Jetson Orin | not available (aarch64) | no |
+| 8.7 | Jetson Orin | sm_87 (aarch64) | survey ([Orin Nano Super](devices/jetson-orin-nano-super-8gb.md)) |
 | 8.9 | RTX 40xx, L4, L40S, RTX 6000 Ada | sm_89 | survey ([L4](devices/l4-22gb.md), [L40S](devices/l40s-44gb.md)) |
 | 9.0 | H100, H200 | sm_90 | no |
 | 10.0 | B200, GB200 (x86-64 hosts only) | sm_100 | no |
 | 10.3 | B300 | sm_100 | no |
+| 9.0, 11.0, 12.1 (aarch64) | GH200, Jetson Thor, DGX Spark | compute_87 PTX of the aarch64 builds, JIT on first load | no |
 | 12.0 | RTX 50xx, RTX PRO 6000 Blackwell | sm_120 | yes (RTX 5060 Ti); survey ([RTX PRO 6000](devices/rtx-pro-6000-96gb.md)) |
 | 12.1 and newer minors | future 12.x GPUs | sm_120 | no |
 | newer majors | future GPUs | compute_80 PTX, JIT on first load | no |
@@ -52,6 +61,9 @@ DEFOM). GPUs before compute capability 8.0 have no fast bfloat16, so DEFOM compu
 per load: at WARNING (visible with default logging) when kernels fails on a CUDA device, else at INFO. `mode="kernels"` never
 falls back: it raises `BackendUnavailableError` / `KernelUnavailableError` with the reason and a remedy.
 
+[CUDA graph replay](usage.md#video-and-repeated-sizes) can use results from a compatible GPU automatically.
+Jetson has separate defaults from desktop cards. Measure locally to check the benefit on your hardware.
+
 ### What each family runs on
 
 Per family (families with the same support share a row; from the model cards; variants of a family share it). CPU: `portable`, float32 only.
@@ -62,9 +74,9 @@ there (`device="mps"` still tries, and an op MPS lacks raises).
 <!-- capabilities:begin (tools/gen_docs.py, from the model cards) -->
 | families | CUDA portable | CUDA kernels | MPS portable (validated) | MPS kernels (libraries, dtype) | MLX portable | MLX kernels (libraries, dtypes) |
 |---|---|---|---|---|---|---|
-| alexnet, alltracker, any2full, anysplat, birefnet, bisenet, boq, c_foundationstereo, c_radio, cas_gwcnet, clip, clipseg, cotracker, dat, deit, densenet, depth_anything_3, depth_pro, depthfm, depthsplat, detr, dfine, dinov2, dinov2_linear, dinov2_linear_cls, dinov3, dlnr, drct, edgetam, ema_vfi, eomt, eva02, fast_acvnet, film, flexglue, flowseek, geocalib, gfpgan, gimm_vfi, gmflow, gwcnet, hat, hed, hrnet, image_text, insid3, inspyrenet, lama, lineart_anime, lingbot_depth, lingbot_map, locotrack, loftr, lotus, lvface, lwdetr, mapanything, marigold, marigold_normals, mask2former, matanyone, megaflow, megaloc, metric3d, midas, mlsd, mobile_sam, mobilenetv1, mvsanywhere, nafnet, neuflow_v2, nnfoundation, nsfw_vit, omni_dc, oneformer, parseq, patchmatchnet, pi3, pointdit, ppocrv5, ppocrv6, prompt_depth_anything, psmnet, rcnn, recover, repvit, restormer, retinaface, rfdetr, rfdetr_keypoint, rife, rtdetrv2, rtmdet, rtmo, s2m2, sam, sam2, sam3, sam_hq, sapiens, sapiens2, sapiens2_normal, sapiens2_pose, shufflenetv2, siglip, siglip2, squeezenet, stablenormal, starnet, swin2sr, swinir, tapir, tapnext, tipsv2, totalsegmentator, triposr, u2net, unik3d, uvdoc, vgg, vggt_omega, video_depth_anything, vit, vitmatte, vjepa2, waft, waft_stereo, wd_tagger, yunet, zipdepth, zoedepth | fp16 | fp16 | fp32/fp16 | - | fp32/fp16 | - |
+| alexnet, alltracker, any2full, anysplat, bioclip, birefnet, bisenet, boq, c_foundationstereo, c_radio, cas_gwcnet, clip, clipseg, cotracker, dat, deit, densenet, depth_anything_3, depth_pro, depthfm, depthsplat, detr, dfine, dinov2, dinov2_linear, dinov2_linear_cls, dinov3, dlnr, drct, edgetam, ema_vfi, eomt, eva02, fast_acvnet, film, flexglue, florence2, flowseek, geocalib, gfpgan, gimm_vfi, gmflow, gwcnet, hat, hed, hrnet, image_text, insid3, inspyrenet, lama, lineart_anime, lingbot_depth, lingbot_map, locotrack, loftr, lotus, lvface, lwdetr, mapanything, marigold, marigold_normals, mask2former, matanyone, megaflow, megaloc, metric3d, midas, mlsd, mobile_sam, mobilenetv1, mvsanywhere, nafnet, neuflow_v2, nnfoundation, nsfw_vit, omni_dc, oneformer, parseq, patchmatchnet, pi3, pointdit, ppocrv5, ppocrv6, prompt_depth_anything, psmnet, rcnn, recover, repvit, restormer, retinaface, rfdetr, rfdetr_keypoint, rife, rtdetrv2, rtmdet, rtmo, s2m2, sam, sam2, sam3, sam_hq, sapiens, sapiens2, sapiens2_normal, sapiens2_pose, shufflenetv2, siglip, siglip2, squeezenet, stablenormal, starnet, swin2sr, swinir, table_transformer, tapir, tapnext, tipsv2, totalsegmentator, triposr, u2net, unik3d, uvdoc, vgg, vggt_omega, video_depth_anything, vit, vitmatte, vjepa2, waft, waft_stereo, wd_tagger, yunet, zipdepth, zoedepth | fp16 | fp16 | fp32/fp16 | - | fp32/fp16 | - |
 | coatnet, convnext, convnext_features, convnextv2, davit, dinov3_convnext, document_figure, efficientformer, efficientformerv2, efficientnet, efficientnetv2, efficientvit, fastvit, focalnet, hgnetv2, inception_v3, mobilenetv2, mobilenetv3, mobilenetv4, pplcnet, regnet, resnet, shvit, swin, tinyvit | fp16 | fp16 | fp32/fp16 | - | fp32/fp16 | cnn_mlx fp32/fp16 |
-| anycalib, ben2, dedode, grounding_dino, memflow, memfof, nninteractive, owlv2, resplat, romav1, track_on, unidepth_v2 | fp16 | fp16 | fp32 | - | fp32/fp16 | - |
+| anycalib, ben2, dedode, deepforest, grounding_dino, memflow, memfof, nninteractive, owlv2, resplat, romav1, track_on, unidepth_v2 | fp16 | fp16 | fp32 | - | fp32/fp16 | - |
 | rtmpose | fp16 | fp16 | fp32/fp16 | pose_metal fp32 | fp32/fp16 | - |
 | aanet, bridgedepth, cfnet, great_igev, hitnet, igev_stereo, las2, mocha_stereo, monster, monster_plusplus, nmrf | fp16 | fp16 | fp32/fp16 | stereo_metal fp16 | fp32/fp16 | - |
 | anyline, compact, isnet, realesrgan, span, teed, yolox | fp16 | fp16 | fp32/fp16 | - | fp32/fp16 | conv_mlx fp32/fp16 |
@@ -84,6 +96,8 @@ there (`device="mps"` still tries, and an op MPS lacks raises).
 | seedvr2 | bf16 | bf16 | - | - | bf16/fp16 | - |
 | lightglue | fp32 | fp16 | fp32 | - | fp32/fp16 | - |
 | xfeat | fp32 | fp32 | fp32 | - | fp32 | - |
+| loopmap | bf16 | - | fp32 | - | fp32/fp16 | - |
+| pi3x | bf16 | - | fp32/fp16 | - | fp32/fp16 | - |
 | marigold_v2 | bf16 | bf16 | - | - | bf16 | - |
 | romav2 | bf16 | bf16 | fp32 | roma_metal fp32 | fp32/fp16 | roma_mlx, dpt_mlx, graph_mlx fp32/fp16 |
 | defom_stereo | bf16 | fp16 | fp32 | stereo_metal fp16 | fp32/fp16 | - |
@@ -114,6 +128,8 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 |---|---|
 | `acv_volume` | fast_acvnet |
 | `affine_silu` | sapiens |
+| `attn128` | ben2 (linux:sm_120) |
+| `bilinear_cl` | ben2, birefnet, inspyrenet, vitmatte, zoedepth |
 | `box_nms` | retinaface, rtmo, yunet |
 | `cascade_volume` | cas_gwcnet |
 | `cellpose_ops` | cellpose_sam |
@@ -122,38 +138,42 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `cotracker_corr` | cotracker |
 | `cotracker_window` | cotracker |
 | `crestereo` | crestereo |
-| `cudnn_hacc` | aanet, alexnet, anycalib, anysplat, ben2, bisenet, c_foundationstereo, c_radio, cas_gwcnet, cfnet, clip, coatnet, codeformer, compact, convnextv2, crestereo, dat, davit, dedode, defom_stereo, deit, densenet, depthfm, depthsplat, detr, dfine, dinov2_linear_cls, dlnr, document_figure, drct, edgetam, efficientformer, efficientformerv2, efficientnet, efficientnetv2, efficientvit, ema_vfi, eva02, fast_acvnet, fastvit, film, flowseek, focalnet, foundationstereo, geocalib, gfpgan, gimm_vfi, great_igev, gwcnet, hat, hgnetv2, hrnet, igev_plusplus, igev_stereo, inception_v3, isnet, lama, las2, lightglue, lineart, lingbot_map, loftr, loma, lotus, lwdetr, marigold, marigold_normals, megaflow, memfof, metric3d, midas, mlsd, mmseg, mobilenetv1, mobilenetv2, mobilenetv3, mobilenetv4, mocha_stereo, monster, monster_plusplus, mvsanywhere, mvsplat, nafnet, nninteractive, nsfw_vit, perception_encoder, pplcnet, ppocrv5, psmnet, raft, raft_stereo, rcnn, realesrgan, realplksr, recover, regnet, repvit, resnet, resplat, restormer, retinaface, rife, rt_monster_plusplus, rtdetrv2, rtmdet, rtmo, rtmpose, s2m2, sam3, sapiens, sapiens2, sapiens2_normal, sapiens2_pose, sea_raft, segformer, selective_igev, shufflenetv2, shvit, siglip, siglip2, span, squeezenet, stablenormal, starnet, swin, swin2sr, swinir, totalsegmentator, u2net, unidepth_v2, uvdoc, vgg, vggt, vit, vitmatte, waft, waft_stereo, wd_tagger, yolox, yunet, zoedepth |
+| `cudnn_hacc` | aanet, alexnet, anycalib, anysplat, ben2, bioclip, bisenet, c_foundationstereo, c_radio, cas_gwcnet, cfnet, clip, coatnet, codeformer, compact, convnextv2, crestereo, dat, davit, dedode, deepforest, defom_stereo, deit, densenet, depthfm, depthsplat, detr, dfine, dinov2_linear_cls, dlnr, document_figure, drct, edgetam, efficientformer, efficientformerv2, efficientnet, efficientnetv2, efficientvit, ema_vfi, eva02, fast_acvnet, fastvit, film, flowseek, focalnet, foundationstereo, geocalib, gfpgan, gimm_vfi, great_igev, gwcnet, hat, hgnetv2, hrnet, igev_plusplus, igev_stereo, inception_v3, isnet, lama, las2, lightglue, lineart, lingbot_map, loftr, loma, lotus, lwdetr, marigold, marigold_normals, megaflow, memfof, metric3d, midas, mlsd, mmseg, mobilenetv1, mobilenetv2, mobilenetv3, mobilenetv4, mocha_stereo, monster, monster_plusplus, mvsanywhere, mvsplat, nafnet, nninteractive, nsfw_vit, perception_encoder, pplcnet, ppocrv5, psmnet, raft, raft_stereo, rcnn, realesrgan, realplksr, recover, regnet, repvit, resnet, resplat, restormer, retinaface, rife, rt_monster_plusplus, rtdetrv2, rtmdet, rtmo, rtmpose, s2m2, sam3, sapiens, sapiens2, sapiens2_normal, sapiens2_pose, sea_raft, segformer, selective_igev, shufflenetv2, shvit, siglip, siglip2, span, squeezenet, stablenormal, starnet, swin, swin2sr, swinir, table_transformer, totalsegmentator, u2net, unidepth_v2, uvdoc, vgg, vggt, vit, vitmatte, waft, waft_stereo, wd_tagger, yolox, yunet, zoedepth |
 | `cutlass_conv` | aanet, ben2, bisenet, c_foundationstereo, cas_gwcnet, cfnet, codeformer, crestereo, dedode, defom_stereo, dlnr, fast_acvnet, gimm_vfi, great_igev, gwcnet, igev_plusplus, igev_stereo, isnet, las2, lightglue, lineart, loftr, loma, metric3d, mlsd, mmseg, mocha_stereo, monster, monster_plusplus, mvsanywhere, ppocrv5, psmnet, raft, raft_stereo, rt_monster_plusplus, sea_raft, selective_igev, u2net, uvdoc, vitmatte, waft, waft_stereo |
-| `cv_resample` | anyline, hed, lineart_anime, pidinet, teed |
+| `cv_resample` | anyline, hed, lineart, lineart_anime, mlsd, pidinet, teed |
 | `dat_interaction` | dat |
 | `deform_conv` | aanet, birefnet |
 | `depthsplat_corr` | depthsplat, resplat |
 | `detr_ops` | detr, dfine, rcnn, rtdetrv2 |
-| `dpt_fused` | any2full, anycalib, anysplat, boq, cellpose_sam, defom_stereo, depth_anything_3, depth_anything_v2, depth_pro, dinov2, dinov2_linear, dinov3, flowseek, gemx, insid3, lingbot_depth, mapanything, megaloc, memfof, metric3d, moge, monster, monster_plusplus, mvsanywhere, nafnet, omni_dc, pointdit, prompt_depth_anything, recover, sam, sam2, sam3, sam3dbody, sam_hq, sapiens, tipsv2, track_on, triposr, unidepth_v2, unik3d, vggt_omega, video_depth_anything, vitmatte, vjepa2, waft, waft_stereo |
+| `dpt_fused` | any2full, anycalib, anysplat, boq, cellpose_sam, defom_stereo, depth_anything_3, depth_anything_v2, depth_pro, dinov2, dinov2_linear, dinov3, eomt, flowseek, gemx, gfpgan, insid3, lingbot_depth, loma (linux:sm_120), mapanything, megaloc, memfof, metric3d, moge, monster, monster_plusplus, mvsanywhere, nafnet, omni_dc, pointdit, prompt_depth_anything, recover, sam, sam2, sam3, sam3dbody, sam_hq, sapiens, tipsv2, track_on, triposr, unidepth_v2, unik3d, vggt_omega, video_depth_anything, vitmatte, vjepa2, waft, waft_stereo |
 | `dpt_resize` | depth_anything_3 |
-| `dual_softmax` | dedode, loftr |
+| `dual_softmax` | dedode, loftr, xfeat |
+| `dw_conv` | dfine, memflow |
 | `edge_components` | anyline |
 | `ema_warp` | ema_vfi, film, gimm_vfi |
-| `fastbb` | any2full, anycalib, anysplat, boq, bridgedepth, c_foundationstereo, c_radio, crestereo, defom_stereo, depth_anything_3, depth_anything_v2, depth_pro, depthsplat, dinov2, dinov2_linear, dinov3, dlnr, eomt, flowformer, foundationstereo, gemx, gmflow, insid3, lingbot_depth, lingbot_map, mapanything, megaflow, megaloc, metric3d, moge, monster, monster_plusplus, mvsanywhere, mvsplat, nmrf, omni_dc, pi3, pointdit, prompt_depth_anything, resplat, restormer, rfdetr, rfdetr_keypoint, romav1, rt_monster_plusplus, sam3, sam3dbody, sapiens, sapiens2, sapiens2_normal, sapiens2_pose, tipsv2, track_on, triposr, unidepth_v2, unik3d, vggt, vggt_omega, video_depth_anything, vjepa2, waft, waft_stereo |
+| `fastbb` | any2full, anycalib, anysplat, boq, bridgedepth, c_foundationstereo, c_radio, crestereo, defom_stereo, depth_anything_3, depth_anything_v2, depth_pro, depthsplat, dinov2, dinov2_linear, dinov3, dlnr, eomt, flowformer, foundationstereo, gemx, gmflow, insid3, lingbot_depth, lingbot_map, loma (linux:sm_120), mapanything, megaflow, megaloc, metric3d, moge, monster, monster_plusplus, mvsanywhere, mvsplat, nmrf, omni_dc, pi3, pointdit, prompt_depth_anything, resplat, restormer, rfdetr, rfdetr_keypoint, romav1, rt_monster_plusplus, sam3, sam3dbody, sapiens, sapiens2, sapiens2_normal, sapiens2_pose, tipsv2, track_on, triposr, unidepth_v2, unik3d, vggt, vggt_omega, video_depth_anything, vjepa2, waft, waft_stereo |
 | `ffs_cutlass` | c_foundationstereo |
+| `fft_layout` | lama |
 | `flash80` | c_radio |
-| `flash_hacc` | cellpose_sam, depthfm, lotus, marigold, marigold_normals, nnfoundation, sam, sam2, sam_hq, stablenormal, vitmatte |
-| `flow_upsample` | flowformer, flowseek, gmflow, memfof, recover |
+| `flash_hacc` | bioclip (linux:sm_120), cellpose_sam, clip (linux:sm_120), depthfm, lotus, marigold, marigold_normals, nnfoundation, perception_encoder (linux:sm_120), sam, sam2, sam_hq, siglip2 (linux:sm_120), stablenormal, vitmatte |
+| `flow_upsample` | flowformer, flowseek, gmflow, memfof, neuflow_v2 (linux:sm_87), recover |
 | `flowseek_corr` | flowseek |
+| `frame_attn` | video_depth_anything |
 | `fs` | c_foundationstereo, convnext, convnext_features, dinov3_convnext, foundationstereo, memfof |
 | `fs_cutlass` | c_foundationstereo, foundationstereo |
-| `fvm_conv` | alexnet, alltracker, c_radio, clip, clipseg, coatnet, codeformer, convnext, convnext_features, convnextv2, cotracker, davit, deit, densenet, detr, dfine, dinov2_linear_cls, dinov3_convnext, document_figure, edgetam, efficientformer, efficientformerv2, efficientnet, efficientnetv2, efficientvit, efficientvit_sam, ema_vfi, eva02, fastvit, focalnet, hed, hgnetv2, hrnet, image_text, inception_v3, inspyrenet, isnet, locotrack, loftr, lvface, mobile_sam, mobilenetv1, mobilenetv2, mobilenetv3, mobilenetv4, nlf, nsfw_vit, owlv2, perception_encoder, pidinet, pplcnet, ppocrv5, ppocrv6, rcnn, recover, regnet, repvit, resnet, retinaface, rfdetr, rtdetrv2, rtmdet, rtmo, rtmpose, segformer, segnext, shufflenetv2, shvit, siglip, siglip2, squeezenet, starnet, swin, tapir, tapnext, tinyvit, u2net, vgg, vit, vitpose, wd_tagger, yolox, yunet, zipdepth |
-| `fvm_extra` | alexnet, c_radio, clip, coatnet, convnextv2, davit, deit, densenet, dinov2_linear_cls, document_figure, edgetam, efficientformer, efficientformerv2, efficientnet, efficientnetv2, efficientvit, efficientvit_sam, ema_vfi, eva02, fastvit, focalnet, hgnetv2, hrnet, inception_v3, mobile_sam, mobilenetv1, mobilenetv2, mobilenetv3, mobilenetv4, nlf, nsfw_vit, perception_encoder, pplcnet, regnet, repvit, resnet, retinaface, rtmdet, rtmo, rtmpose, segformer, segnext, shufflenetv2, shvit, siglip, siglip2, squeezenet, starnet, swin, vgg, vit, wd_tagger, yolox, yunet |
-| `fvm_mb` | alexnet, c_radio, clip, coatnet, convnextv2, davit, deit, densenet, dinov2_linear_cls, document_figure, edgetam, efficientformer, efficientformerv2, efficientnet, efficientnetv2, efficientvit, efficientvit_sam, ema_vfi, eva02, fastvit, focalnet, hgnetv2, hrnet, inception_v3, mobile_sam, mobilenetv1, mobilenetv2, mobilenetv3, mobilenetv4, nlf, nsfw_vit, perception_encoder, pplcnet, regnet, repvit, resnet, retinaface, rtmdet, rtmo, rtmpose, segformer, segnext, shufflenetv2, shvit, siglip, siglip2, squeezenet, starnet, swin, vgg, vit, wd_tagger, yolox, yunet |
-| `fvm_r3` | alexnet, c_radio, clip, coatnet, convnextv2, davit, deit, densenet, dinov2_linear_cls, document_figure, edgetam, efficientformer, efficientformerv2, efficientnet, efficientnetv2, efficientvit, efficientvit_sam, ema_vfi, eva02, fastvit, focalnet, hgnetv2, hrnet, inception_v3, mobile_sam, mobilenetv1, mobilenetv2, mobilenetv3, mobilenetv4, nlf, nsfw_vit, perception_encoder, pplcnet, regnet, repvit, resnet, retinaface, rtmdet, rtmo, rtmpose, segformer, segnext, shufflenetv2, shvit, siglip, siglip2, squeezenet, starnet, swin, vgg, vit, wd_tagger, yolox, yunet |
-| `fvm_seg` | convnext, convnext_features, dinov3_convnext, mask2former, oneformer |
+| `fvm_conv` | alexnet, alltracker, bioclip, c_radio, clip, clipseg, coatnet, codeformer, convnext, convnext_features, convnextv2, cotracker, davit, deepforest, deit, densenet, detr, dfine, dinov2_linear_cls, dinov3_convnext, document_figure, edgetam, efficientformer, efficientformerv2, efficientnet, efficientnetv2, efficientvit, efficientvit_sam, ema_vfi, eva02, fastvit, focalnet, hed, hgnetv2, hrnet, image_text, inception_v3, inspyrenet, isnet, locotrack, loftr, lvface, matanyone, mobile_sam, mobilenetv1, mobilenetv2, mobilenetv3, mobilenetv4, nlf, nsfw_vit, owlv2, perception_encoder, pidinet, pplcnet, ppocrv5, ppocrv6, rcnn, recover, regnet, repvit, resnet, retinaface, rfdetr, rtdetrv2, rtmdet, rtmo, rtmpose, segformer, segnext, shufflenetv2, shvit, siglip, siglip2, squeezenet, starnet, swin, table_transformer, tapir, tapnext, tinyvit, u2net, vgg, vit, vitpose, wd_tagger, yolox, yunet, zipdepth |
+| `fvm_extra` | alexnet, bioclip, c_radio, clip, coatnet, convnextv2, davit, deit, densenet, dinov2_linear_cls, document_figure, edgetam, efficientformer, efficientformerv2, efficientnet, efficientnetv2, efficientvit, efficientvit_sam, ema_vfi, eva02, fastvit, focalnet, hgnetv2, hrnet, inception_v3, mobile_sam, mobilenetv1, mobilenetv2, mobilenetv3, mobilenetv4, nlf, nsfw_vit, perception_encoder, pplcnet, regnet, repvit, resnet, retinaface, rtmdet, rtmo, rtmpose, segformer, segnext, shufflenetv2, shvit, siglip, siglip2, squeezenet, starnet, swin, vgg, vit, wd_tagger, yolox, yunet |
+| `fvm_mb` | alexnet, bioclip, c_radio, clip, coatnet, convnextv2, davit, deit, densenet, dinov2_linear_cls, document_figure, edgetam, efficientformer, efficientformerv2, efficientnet, efficientnetv2, efficientvit, efficientvit_sam, ema_vfi, eva02, fastvit, focalnet, hgnetv2, hrnet, inception_v3, mobile_sam, mobilenetv1, mobilenetv2, mobilenetv3, mobilenetv4, nlf, nsfw_vit, perception_encoder, pplcnet, regnet, repvit, resnet, retinaface, rtmdet, rtmo, rtmpose, segformer, segnext, shufflenetv2, shvit, siglip, siglip2, squeezenet, starnet, swin, vgg, vit, wd_tagger, yolox, yunet |
+| `fvm_r3` | alexnet, bioclip, c_radio, clip, coatnet, convnextv2, davit, deit, densenet, dinov2_linear_cls, document_figure, edgetam, efficientformer, efficientformerv2, efficientnet, efficientnetv2, efficientvit, efficientvit_sam, ema_vfi, eva02, fastvit, focalnet, hgnetv2, hrnet, inception_v3, mobile_sam, mobilenetv1, mobilenetv2, mobilenetv3, mobilenetv4, nlf, nsfw_vit, perception_encoder, pplcnet, regnet, repvit, resnet, retinaface, rtmdet, rtmo, rtmpose, segformer, segnext, shufflenetv2, shvit, siglip, siglip2, squeezenet, starnet, swin, vgg, vit, wd_tagger, yolox, yunet |
+| `fvm_seg` | convnext, convnext_features, dinov3_convnext, grounding_dino, mask2former, oneformer |
 | `gimm_splat` | gimm_vfi |
 | `gmflow` | gmflow |
 | `gmflow_match` | gmflow |
 | `group_silu` | codeformer, depthfm, depthsplat, lotus, marigold, marigold_normals, mask2former, mvsplat, oneformer, stablenormal, waft_stereo |
 | `gsraster` | resplat |
+| `halo_conv` | hrnet |
 | `hitnet` | hitnet |
-| `hitnet_conv` | hitnet |
+| `hitnet_conv` | aanet, hitnet, lama, rife |
 | `igev` | aanet, ben2, bisenet, c_foundationstereo, cas_gwcnet, cfnet, codeformer, crestereo, dedode, defom_stereo, dlnr, fast_acvnet, great_igev, gwcnet, igev_plusplus, igev_stereo, isnet, las2, lightglue, lineart, loftr, loma, metric3d, mlsd, mmseg, mocha_stereo, monster, monster_plusplus, mvsanywhere, ppocrv5, psmnet, rt_monster_plusplus, selective_igev, u2net, uvdoc, vitmatte, waft, waft_stereo |
 | `igevpp` | great_igev, igev_plusplus, monster_plusplus |
 | `image_normalize` | flexglue, inspyrenet, matanyone |
@@ -170,22 +190,24 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `mvsplat_corr` | mvsplat |
 | `nafnet_gate` | nafnet |
 | `nf4` | marigold_v2, seedvr2 |
+| `norm_act` | codeformer, lightglue, waft_stereo |
 | `ocr_levels` | ppocrv5, ppocrv6 |
 | `omni_cg` | omni_dc |
 | `pad_conv` | moge |
 | `patchmatchnet` | patchmatchnet |
-| `pil_resample` | parseq |
+| `pil_resample` | parseq, table_transformer |
 | `pointdit_norm` | pointdit |
 | `pose_heatmap` | sapiens2_pose |
 | `pose_warp` | hrnet, rtmo, rtmpose |
 | `qk_cosine` | swin2sr |
 | `raft` | dlnr, raft_stereo |
-| `raft_flow` | flowformer, flowseek, gimm_vfi, megaflow, memflow, memfof, neuflow_v2, raft, sea_raft |
+| `raft_flow` | film (linux:sm_120), flowformer, flowseek, gimm_vfi, gmflow, megaflow, memflow, memfof, neuflow_v2, raft, sea_raft |
 | `recover_motion` | recover |
-| `resize_cat` | isnet, u2net |
+| `resize_cat` | isnet, lightglue, u2net |
+| `resize_cat_px` | isnet, u2net |
 | `rfdetr_input` | rfdetr, rfdetr_keypoint |
 | `romav2` | romav1, romav2 |
-| `rope_affine` | anysplat, lingbot_map, megaflow, pi3, vggt |
+| `rope_affine` | anysplat, depth_anything_3 (linux:sm_120), lingbot_map, megaflow, pi3, vggt |
 | `s2m2` | s2m2 |
 | `s2m2_cutlass` | s2m2 |
 | `sam3_fpn` | sam3 |
@@ -194,7 +216,7 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `sam_ops` | sam, sam_hq |
 | `sapiens2_ops` | sapiens2, sapiens2_normal, sapiens2_pose |
 | `seg_conv` | mmseg, segnext |
-| `seg_up` | dinov2_linear, eomt, gfpgan, mask2former, matanyone, mmseg, oneformer, sapiens, segformer, segnext |
+| `seg_up` | dinov2_linear, eomt, gfpgan, loma, mask2former, matanyone, mmseg, oneformer, patchmatchnet, sapiens, segformer, segnext |
 | `shift_windows` | drct, hat, swin2sr, swinir |
 | `smish` | anyline, teed |
 | `sparse_conv` | moge |
@@ -205,14 +227,19 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `stereo_regress` | cas_gwcnet, gwcnet, psmnet |
 | `stereo_warp` | monster, monster_plusplus, waft_stereo |
 | `style_weights` | gfpgan |
+| `swin_attn` | ben2, birefnet, inspyrenet |
+| `swin_mlp` | drct, hat, swin2sr, swinir |
 | `tapnext_state` | tapnext |
+| `torch_ln` | bioclip, bridgedepth, clip, depth_anything_3 (linux:sm_120), depth_anything_v2, dinov2, dinov3 (linux:sm_120), flexglue, florence2, grounding_dino, insid3 (linux:sm_120), lwdetr, nmrf, pointdit (linux:sm_120), rfdetr, rfdetr_keypoint, sam3 (linux:sm_120), sapiens, segformer, siglip2, vitpose |
+| `torch_resize` | bioclip (linux:sm_120), clip (linux:sm_120), detr, dinov2 (linux:sm_120), dinov3 (linux:sm_120), insid3 (linux:sm_120), isnet, mobilenetv2 (linux:sm_120), perception_encoder (linux:sm_120), pointdit (linux:sm_120), resnet (linux:sm_120), siglip2 (linux:sm_120), vit (linux:sm_120) |
 | `triposr_ops` | triposr |
 | `vggt_omega` | vggt_omega |
 | `vggt_rotary` | megaflow, vggt |
-| `vit_gemm` | ben2, birefnet, depthfm, dinov2, dinov3, gemx, inspyrenet, lotus, mapanything, marigold, marigold_normals, mask2former, nnfoundation, oneformer, sam3, sam3dbody, sapiens2, sapiens2_normal, sapiens2_pose, stablenormal, triposr |
+| `vit_gemm` | ben2, birefnet, depth_anything_3 (linux:sm_120), depthfm, dinov2, dinov3, gemx, gmflow, insid3, inspyrenet, lotus, mapanything, marigold, marigold_normals, mask2former, nnfoundation, oneformer, pointdit, resplat, sam3, sam3dbody, sapiens2, sapiens2_normal, sapiens2_pose, stablenormal, triposr |
 | `vjepa2_ops` | vjepa2 |
 | `vol_norm` | lineart, lineart_anime, nnfoundation, nninteractive, totalsegmentator |
 | `window_norm` | ben2, birefnet, inspyrenet, parseq, sam2, segformer |
+| `zoe_attractor` | zoedepth |
 <!-- libraries:end -->
 
 ## Check your setup
@@ -285,7 +312,7 @@ export FASTFORKS_CACHE=/path/to/copy FASTFORKS_OFFLINE=1
 | message contains | fix |
 |---|---|
 | `no binary for sm_75` | GPU older than compute capability 8.0: use `mode="portable"` (or `auto`) |
-| `update the NVIDIA driver to >= 570` (or 580) | the kernels need a driver for their CUDA version (12.8, or 13.0) |
+| `update the NVIDIA driver to >= 570` (or 580 or 590) | check the CUDA version reported by the driver against the required version (12.8, 13.0 or 13.1) |
 | `backend API is not usable: ...` | torch's cuDNN 9 (`libcudnn.so.9`) cannot be loaded: reinstall torch |
 | `cannot download ... fastforks download --kernels` | no network: download on another machine, set `FASTFORKS_CACHE` to a copy of the cache (see Offline machines above) |
 | `built for Linux x86-64` / `needs a CUDA device` / `ROCm/HIP` | `portable` only on this host |

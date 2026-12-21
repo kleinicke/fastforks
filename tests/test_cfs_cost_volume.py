@@ -1,4 +1,4 @@
-"""C-FS-S kernels: the batched-matmul cost volume (`_cost_volume`) matches TAO's per-disparity loops."""
+"""C-FS-S cost volume and disparity attention kernels."""
 
 from __future__ import annotations
 
@@ -43,3 +43,31 @@ def test_cost_volume_matches_loops(shape: tuple[int, int, int, int], d: int, gro
     assert got.shape == want.shape
     assert got.dtype == torch.float16
     torch.testing.assert_close(got.float(), want, atol=2e-3, rtol=1e-3)
+
+
+@pytest.mark.gpu
+def test_projection_grid_stride() -> None:
+    """Use multiple grid passes and a partial last warp group, with identical half rounding."""
+    from fastforks.kernels import cfs  # noqa: PLC0415 - CUDA only
+
+    if not torch.cuda.is_available():
+        pytest.skip("CUDA required")
+    device = torch.device("cuda", torch.cuda.current_device())
+    kernel = cfs.load(device)
+    torch.manual_seed(93)
+    length = 37
+    tokens = 257 * length
+    x = torch.randn(tokens, 28, device=device, dtype=torch.float16)
+    weight = torch.randn(3, 28, 28, device=device) * 0.1
+    bias = torch.randn(3, 28, device=device)
+    post = torch.randn(3 * 28 * 28 + 7 * 28, device=device) * 0.1
+
+    def project(blocks: int) -> tuple[torch.Tensor, torch.Tensor]:
+        grid = ((blocks, 1, 1), (128, 1, 1))
+        qkv = torch.zeros(3, tokens, 32, device=device, dtype=x.dtype)
+        kernel.launch("tao_qkv", *grid, x, tokens, length, weight, bias, qkv[0], qkv[1], qkv[2])
+        y = x.clone()
+        kernel.launch("tao_post", *grid, qkv[2], y, tokens, length, post)
+        return qkv, y
+
+    torch.testing.assert_close(project(31), project((tokens + 3) // 4), rtol=0, atol=0)

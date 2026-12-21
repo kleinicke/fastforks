@@ -3,7 +3,7 @@ name = "RoMa"
 summary = "RoMa (Edstedt, Sun, Bökman, Wadenbäck, Felsberg, CVPR 2024): dense feature matching between two images of any viewpoint. A frozen DINOv2 ViT-L/14 and a VGG19-BN describe both images; a Gaussian process over the coarse DINOv2 features and a transformer classifier give a coarse warp, and convolutional refiners (local correlation at strides 16, 8, 4) sharpen it at strides 16 to 1, at a coarse square size and again at a fine size. Returns, for every pixel of the first image, its position in the second (pixels) and the probability that it is visible there."
 tier = "experimental"
 outputs = ["warp", "certainty"]
-uses = ["depth_anything_v2", "mlx_resize", "mlx_vit", "mlx_wrap"]  # fastforks.shared modules this family imports (the DINOv2 ViT and its fast path; the MLX network's DINOv2 trunk and antialiased resize)
+uses = ["bn_fold", "depth_anything_v2", "mlx_resize", "mlx_vit", "mlx_wrap"]  # fastforks.shared modules this family imports (the DINOv2 ViT and its fast path; the MLX network's DINOv2 trunk and antialiased resize)
 limitations = [
   "The fixed FP32 DINOv2 TensorRT stage raised AUC@5 from 61.60 to 64.93 on 300 MegaDepth pairs. On one pair the pose error went from 13.67 degrees to the 90-degree failure value, even with TF32 disabled.",
   "A separate FP32 TensorRT stage for the fine VGG encoder also introduced a pose failure on a MegaDepth pair solved by portable, with TF32 disabled.",
@@ -56,5 +56,5 @@ planned = { onnx = "the ONNX converter fails on the exported program (Conversion
 revision = 1
 weights = [
   { name = "roma_outdoor.pth", size = 445647516, sha256 = "c7a45c80d41ad788a63c641d1b686d7cb3f297f40097c6f4e75039889e5cc8ba", url = "https://github.com/Parskatt/storage/releases/download/roma/roma_outdoor.pth" },
-  { name = "dinov2_vitl14_pretrain.pth", size = 1217586395, sha256 = "d5383ea8f4877b2472eb973e0fd72d557c7da5d3611bd527ceeb1d7162cbf428", url = "https://dl.fbaipublicfiles.com/dinov2/dinov2_vitl14/dinov2_vitl14_pretrain.pth" },
+  { name = "dinov2_vitl14_pretrain.pth", size = 1217586395, sha256 = "d5383ea8f4877b2472eb973e0fd72d557c7da5d3611bd527ceeb1d7162cbf428", url = "https://dl.fbaipublicfiles.com/dinov2/dinov2_vitl14/dinov2_vitl14_pretrain.pth", fp16 = { name = "dinov2-vitl14-fp16.safetensors", size = 612321000, sha256 = "b614264ebd68ff0084f5c25c27f939071840fedd882913eefb722b58e55bbe48", url = "https://huggingface.co/fastforks/dinov2-vitl14-fp16/resolve/adc33610038e8919d26abefd1cacad2ac1e9daf2/dinov2-vitl14-fp16.safetensors" } },
 ]

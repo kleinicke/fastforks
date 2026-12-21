@@ -63,5 +63,5 @@ venue = "Image and Vision Computing 2024 (vol. 149, 105171)"
 id = "eva02_large_patch14_448.mim_m38m_ft_in22k_in1k"
 default_tag = true
 revision = 1
-weights = [{ name = "eva02_large_patch14_448.mim_m38m_ft_in22k_in1k.safetensors", size = 1220365908, sha256 = "1b54182f1f92613b96bc9e325f3795bde38bd1708233bb77a07d5c52eed2d638", url = "https://huggingface.co/timm/eva02_large_patch14_448.mim_m38m_ft_in22k_in1k/resolve/fae13da496eea422cb162dfdb693dc125b68f04d/model.safetensors" }]
+weights = [{ name = "eva02_large_patch14_448.mim_m38m_ft_in22k_in1k.safetensors", size = 1220365908, sha256 = "1b54182f1f92613b96bc9e325f3795bde38bd1708233bb77a07d5c52eed2d638", url = "https://huggingface.co/timm/eva02_large_patch14_448.mim_m38m_ft_in22k_in1k/resolve/fae13da496eea422cb162dfdb693dc125b68f04d/model.safetensors", fp16 = { name = "eva02_large_patch14_448.mim_m38m_ft_in22k_in1k-fp16.safetensors", size = 613230744, sha256 = "3d5da44457cf62a93e8e0e3e1a44a1b9a5a2daf2bebc9e72e42dce07ec12c800", url = "https://huggingface.co/fastforks/eva02-large-patch14-448-mim-m38m-ft-in22k-in1k-fp16/resolve/a55882ce246c09854087eea20ffa948f67c5e250/eva02_large_patch14_448.mim_m38m_ft_in22k_in1k-fp16.safetensors" } }]
 params = { arch = "eva02_large_patch14_448.mim_m38m_ft_in22k_in1k" }

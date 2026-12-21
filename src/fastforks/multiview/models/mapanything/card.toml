@@ -2,7 +2,7 @@ schema = 2
 name = "MapAnything"
 summary = "MapAnything (Keetha et al. 2025): metric multi-view reconstruction from unposed images in one forward pass. DINOv2 ViT-g/14 features per view, 16 alternating global / per-view attention blocks with a metric-scale token, a DPT head (ray directions, depth along the ray, confidence, non-ambiguity) and pose / scale heads. Images only (the original code's optional geometric inputs are not supported). Apache-2.0 code and weights (the map-anything-apache checkpoint)."
 tier = "stable"
-uses = ["cspnext", "depth_anything_v2", "host_blocks", "mlx_flow", "mlx_vit", "mlx_wrap"]
+uses = ["cspnext", "depth_anything_v2", "host_blocks", "mlx_flow", "mlx_vit", "mlx_wrap", "projection"]
 limitations = ["CUDA stream=True keeps the encoder and info-sharing transformer weights in pinned host RAM. The dense, pose and scale heads and activations remain on the GPU. Export requires resident weights."]
 outputs = ["depth", "confidence", "mask", "world_points", "intrinsics", "cam_to_world", "metric_scale"]  # metric_scale: [V] (one value per scene, repeated)
 
@@ -51,4 +51,4 @@ venue = "3DV 2026"
 [[variants]]
 id = "mapanything-apache"
 revision = 1
-weights = [{ name = "model.safetensors", size = 4914062480, sha256 = "fa06c0fdccefc5048e072c85935d5789b1e36b307f3859033c17f9dcb9fd5201", url = "https://huggingface.co/facebook/map-anything-apache/resolve/00f9c245bbcb60522d1ed7f9e9d88462c6e3f38a/model.safetensors" }]
+weights = [{ name = "model.safetensors", size = 4914062480, sha256 = "fa06c0fdccefc5048e072c85935d5789b1e36b307f3859033c17f9dcb9fd5201", url = "https://huggingface.co/facebook/map-anything-apache/resolve/00f9c245bbcb60522d1ed7f9e9d88462c6e3f38a/model.safetensors", fp16 = { name = "mapanything-apache-fp16.safetensors", size = 2608948048, sha256 = "59e6b08cde102e56604f4b4b85fc6108b93a8a87a40ebaf2ec79b3f68de676b3", url = "https://huggingface.co/fastforks/mapanything-apache-fp16/resolve/122930d14800851e0a6685e52f398733aa48a116/mapanything-apache-fp16.safetensors" } }]

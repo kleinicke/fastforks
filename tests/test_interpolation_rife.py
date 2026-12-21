@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import numpy as np
 import pytest
 import torch
 
@@ -110,3 +111,97 @@ def test_hitnet_conv_leaky_convs_match_cudnn(weights: Path, monkeypatch: pytest.
     assert rife._hc_leaky in fused
     got = model(a, b).frame
     assert (got - want).abs().mean() < 1e-3  # fp16 accumulation in both; only the summation order differs
+
+
+def test_folded_residual_scale_survives_reload() -> None:
+    """The CUDA fold happens in float32 on CPU. Saving and folding again must not apply the scale twice."""
+    block = rife.ResConv(4)
+    x = torch.randn(1, 4, 8, 8)
+    with torch.no_grad():
+        block.beta.copy_(torch.tensor([0.0, -0.5, 1.25, 2.0]).view_as(block.beta))
+        expected = block(x)
+        rife._fold_res_convs(block)
+        torch.testing.assert_close(block(x), expected)
+        reloaded = rife.ResConv(4)
+        reloaded.load_state_dict(block.state_dict())
+        torch.testing.assert_close(reloaded(x), block(x), rtol=0, atol=0)
+        rife._fold_res_convs(reloaded)
+        torch.testing.assert_close(reloaded.state_dict(), block.state_dict(), rtol=0, atol=0)
+
+
+def test_grid_cache_matches_dense_pixels_and_holds_only_axes() -> None:
+    dev = torch.device("cpu")
+    axes = rife._GridCache(dense=False)
+    dense = rife._GridCache(dense=True)
+    for scale in (1, 2, 4, 8, 16):
+        h, w = 64, 128
+        y, x = rife._points(h, scale, dev), rife._points(w, scale, dev)
+        grid, resize, units = rife._grids(h, w, scale, dev, axes)
+        gx = torch.linspace(-1, 1, w)[x.long()]
+        gy = torch.linspace(-1, 1, h)[y.long()]
+        assert torch.equal(grid, torch.stack(torch.meshgrid(gx, gy, indexing="xy"), -1))
+        assert torch.equal(units, torch.tensor([(w - 1) / 2, (h - 1) / 2]))
+        if scale > 2:
+            yy, xx = torch.meshgrid((y + 0.5) * (2 / h) - 1, (x + 0.5) * (2 / w) - 1, indexing="ij")
+            assert torch.equal(resize, torch.stack((xx, yy), -1))
+        else:
+            assert resize is None
+        first = rife._grids(h, w, scale, dev, dense)
+        assert rife._grids(h, w, scale, dev, dense) is first
+        torch.testing.assert_close(first, rife._grids(h, w, scale, dev, axes), rtol=0, atol=0)
+    assert axes.dense is None
+    assert not dense.axes
+    for warp, up, units in axes.axes.values():
+        assert all(t.ndim == 1 for t in (*warp, *(up or ()), units))
+
+
+@pytest.mark.gpu
+def test_eager_grid_cache_tracks_stream_and_size(weights: Path) -> None:
+    model = interpolation.load("rife-4.25", weights=weights, mode="kernels", device="cuda", cuda_graphs=False)
+    runner = model._runner
+    x = torch.empty(1, 6, 128, 128, device="cuda")
+    first = runner._grid_cache(x)
+    assert first is not None
+    assert runner._grid_cache(x) is first
+    with torch.cuda.stream(torch.cuda.Stream()):
+        other = runner._grid_cache(x)
+        assert other is not None
+        assert other is not first
+        assert runner._grid_cache(x[:, :, :, :64]) is not other
+    model.release_graphs()
+    assert runner._grids is None
+
+
+def test_interpolate_many_preserves_time_order_and_batching(weights: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """One feature extraction per chunk, including duplicate times. No reuse after the call."""
+    model = interpolation.load("rife-4.25", weights=weights, device="cpu")
+    a, b = torch.rand(2, 3, 67, 93), torch.rand(2, 3, 67, 93)
+    times = (0.75, 0, 0.75, 0.25, 1)
+    monkeypatch.setattr(model._runner, "batch", 1)
+    expected = [model(a, b, timestep=t) for t in times]
+    sources = rife._sources
+    calls = []
+
+    def counted(net: IFNet, x: torch.Tensor) -> torch.Tensor:
+        calls.append(x.shape)
+        return sources(net, x)
+
+    monkeypatch.setattr(rife, "_sources", counted)
+    frames = model.interpolate_many(a, b, timesteps=times)
+    assert len(calls) == 2
+    for actual, want in zip(frames, expected, strict=True):
+        assert (actual.model, actual.backend, actual.options) == (want.model, want.backend, want.options)
+        assert torch.equal(actual.frame, want.frame)
+    assert frames[0].frame.data_ptr() != frames[2].frame.data_ptr()
+    out = model.interpolate_many(b[0], a[0], timesteps=[0.1, 0.5], outputs="numpy")
+    assert len(calls) == 3
+    assert isinstance(out[0].frame, np.ndarray)
+    np.testing.assert_array_equal(out[0].frame, model(b[0], a[0], timestep=0.1).frame.numpy())
+    assert torch.equal(model.interpolate_many(a, b, timesteps=(0.5,))[0].frame, model(a, b).frame)
+
+
+def test_interpolate_many_validates_before_reading(weights: Path) -> None:
+    model = interpolation.load("rife-4.25", weights=weights, device="cpu")
+    for times in ((), 0.5, "12", [0.5, float("nan")], [0.2, 2.0], [1, -0.1], [float("inf")]):
+        with pytest.raises(InputError, match="timestep"):
+            model.interpolate_many("absent.png", "absent.png", timesteps=times)

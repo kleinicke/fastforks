@@ -7,6 +7,11 @@ Thirty-six of the selected timings use standalone builds. The [benchmark tables]
 shape and stage for each measurement. The model cards give the current availability of the public export methods.
 The [post-release checklist](postrelease-todo.md) records coverage for the full catalog.
 
+Pi3 and Pi3X now export complete fixed-view scenes through ONNX and TensorRT. The camera heads use a
+quaternion projection during ONNX export. Their ordinary PyTorch calls retain the original SVD. The historical
+Pi3 converter limitation below is resolved. Both models passed ONNX Runtime checks and five-scan DTU tests
+with eight 640 × 512 images on an RTX 5060 Ti.
+
 | Variant | Remaining TensorRT accuracy limit |
 |---|---|
 | `disk-lightglue` | The staged CNN lost 1.92 pose AUC@5 points in default FP32 and 4.13 with TF32 disabled on 50 MegaDepth pairs. |

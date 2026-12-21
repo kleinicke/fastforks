@@ -14,11 +14,12 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
+from ..params import NUM_MASKMEM
+
 DIM = 256  # fixed: tracker width
 MEM_DIM = 64  # fixed: memory feature width
 TOKENS = 72  # fixed: image-embedding side (1008 / 14)
 SIZE = 1008  # fixed: input side
-NUM_MASKMEM = 7  # fixed: memory frames (frame 0 + 6 previous)
 STABILITY_DELTA, STABILITY_THRESH = 0.05, 0.98  # fixed: dynamic_multimask_stability_delta / _thresh
 
 

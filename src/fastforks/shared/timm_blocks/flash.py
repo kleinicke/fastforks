@@ -7,7 +7,7 @@ intermediate), each one kernel.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import torch
 from torch import nn
@@ -41,7 +41,8 @@ def _block_forward(self: Block, x: torch.Tensor) -> torch.Tensor:
     b, n, c = x.shape
     d = c // a.num_heads
     q, kk, v = k.gemm(self.norm1(x), a.qkv.weight, a.qkv.bias).view(b, n, 3, a.num_heads, d).unbind(2)
-    x = k.gemm(a.flash(q, kk, v, d**-0.5).view(b, n, c), a.proj.weight, a.proj.bias, res=x.contiguous())  # ty: ignore[call-non-callable]
+    flash = cast("Flash64", a.flash)  # set by `use_flash_attention`
+    x = k.gemm(flash(q, kk, v, d**-0.5).view(b, n, c), a.proj.weight, a.proj.bias, res=x.contiguous())
     hid = k.gemm(self.norm2(x), m.fc1.weight, m.fc1.bias, act=k.gelu)
     return k.gemm(hid, m.fc2.weight, m.fc2.bias, res=x, out=x)
 

@@ -44,6 +44,7 @@ from fastforks.kernels import map_geometry, vit_gemm
 from fastforks.multiview._runner import Forward, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.host_blocks import HostBlocks
+from fastforks.shared.projection import can_project_fp32, project_fp32
 
 from .params import PATCH, Params, network_size
 
@@ -505,9 +506,9 @@ class _Base(_Common):
         self.host = _host_blocks(vit.blocks, info, self.dt, glu_rows=rows) if ctx.params.stream else None
         self.enc = [] if self.host is not None else _resident(vit.blocks, self.dt, dev, info=False, glu_rows=rows)
         self.info = [] if self.host is not None else _resident(info, self.dt, dev, info=True, glu_rows=rows)
-        for mod in (vit.blocks, net.info_sharing.self_attention_blocks):  # the prepared copies replace them
-            for p in mod.parameters():
-                p.data = torch.empty(0, dtype=p.dtype)
+        # The prepared copies own both stacks. Drop their modules before moving the remaining
+        # heads, so the state has no empty parameters whose dtypes depend on the input file.
+        del vit.blocks[:], info[:]
         self.net = net.to(dev)
         self.pe = (vit.patch_embed.proj.weight.to(self.dt), vit.patch_embed.proj.bias.to(self.dt))
         self.cls = vit.cls_token.to(self.dt)
@@ -631,20 +632,8 @@ class _Base(_Common):
         """Apply the final FP32 six-channel DPT projection in per-pixel layout."""
         pixels = y.permute(0, 2, 3, 1)
         rows_per_chunk = 1 << 18  # 128 MiB of cast workspace for the 128-channel activation
-        if (
-            pixels.is_cuda
-            and pixels.dtype != torch.float32
-            and pixels.is_contiguous()
-            and not (torch.compiler.is_compiling() or torch.jit.is_tracing() or torch.is_grad_enabled())
-            and pixels.numel() // pixels.shape[-1] > rows_per_chunk
-        ):
-            rows = pixels.flatten(0, 2)
-            channels = self.head_w.shape[0]
-            out = rows.new_empty((rows.shape[0], channels), dtype=torch.float32)
-            for start in range(0, rows.shape[0], rows_per_chunk):
-                chunk = slice(start, start + rows_per_chunk)
-                out[chunk] = F.linear(rows[chunk].float(), self.head_w, self.head_b)
-            return out.view(*pixels.shape[:-1], channels)
+        if can_project_fp32(pixels) and pixels.numel() // pixels.shape[-1] > rows_per_chunk:
+            return project_fp32(pixels, self.head_w, self.head_b, rows_per_chunk)
         return F.linear(pixels.float(), self.head_w, self.head_b)
 
     def _project_by_rows(self, y: torch.Tensor, head: torch.nn.Module, rows: int) -> torch.Tensor:

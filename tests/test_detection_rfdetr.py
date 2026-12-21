@@ -58,6 +58,56 @@ def test_no_detection_keeps_shapes(monkeypatch, masks):
         assert got["masks"].shape == (0, 100, 200)
 
 
+def test_only_returned_masks_are_resized(monkeypatch):
+    """Invalid classes, repeated queries, exact ties and the detection cap precede the expensive resize."""
+    runner = _runner(monkeypatch, max_detections=2, masks=True)
+    runner.postprocess = PostProcess(num_select=5)
+    raw = runner._raw(None)
+    raw["pred_logits"][0, 0, 2] = 3.0
+    raw["pred_logits"][0, 1, 0] = 5.0
+    raw["pred_masks"] = torch.arange(-8, 40, dtype=torch.float16).reshape(1, 3, 4, 4)
+    seen = []
+    original = torch.nn.functional.interpolate
+
+    def record(x, *args, **kwargs):
+        seen.append((x.shape, x.dtype))
+        return original(x, *args, **kwargs)
+
+    monkeypatch.setattr(torch.nn.functional, "interpolate", record)
+    got = runner(torch.zeros(1, 3, 13, 17), 0.5)
+    assert got["labels"].tolist() == [0, 1]
+    assert seen == [((2, 1, 4, 4), torch.float32)]
+    expected = original(raw["pred_masks"][:, :1].float(), (13, 17), mode="bilinear", align_corners=False)
+    assert torch.equal(got["masks"], (expected[0] > 0).expand(2, -1, -1))
+
+
+@pytest.mark.parametrize("threshold", [0.0, 0.5, 1.0])
+def test_segmentation_matches_full_postprocess(monkeypatch, threshold):
+    """Compare every public tensor to the full upstream resize, including exact threshold ties."""
+    runner = _runner(monkeypatch, max_detections=27, masks=True)
+    runner.postprocess = PostProcess(num_select=150)
+    g = torch.Generator().manual_seed(151)
+    raw = {
+        "pred_logits": torch.zeros(1, 17, 91, dtype=torch.float16),
+        "pred_boxes": torch.randn(1, 17, 4, generator=g).half(),
+        "pred_masks": torch.randn(1, 17, 19, 13, generator=g).half(),
+    }
+    raw["pred_logits"][:, :, 6:] = -2
+    raw["pred_logits"][:, ::2, 1:3] = 2
+    monkeypatch.setattr(runner, "_raw", lambda _: raw)
+    monkeypatch.setattr("fastforks.detection.models.rfdetr.model._MASK_RESIZE_PIXELS", 3 * 31 * 39)
+    full = runner.postprocess(
+        {k: v.float() for k, v in raw.items()}, target_sizes=torch.tensor([[31, 39]]), score_threshold=threshold
+    )[0]
+    labels = runner.ids[full["labels"]]
+    keep = ((labels >= 0) & (full["scores"] > threshold)).nonzero()[:, 0][:27]
+    got = runner(torch.zeros(1, 3, 31, 39), threshold)
+    for name in ("scores", "boxes"):
+        assert torch.equal(got[name], full[name][keep])
+    assert torch.equal(got["labels"], labels[keep])
+    assert torch.equal(got["masks"], full["masks"][keep, 0])
+
+
 def test_a_batch_runs_the_network_once(monkeypatch):
     runner = _runner(monkeypatch)
     one = runner._raw(None)

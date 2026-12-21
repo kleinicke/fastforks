@@ -8,8 +8,11 @@ import torch
 import torch.nn.functional as F
 
 from fastforks._core.checkpoint import check_fits
+from fastforks._core.half import half_weights
+from fastforks.flow._raft import fold_resnet_batchnorms
 from fastforks.flow._runner import Forward, Runner
 from fastforks.shared import mlx_wrap
+from fastforks.shared.cuda_graphs import TunablePairGraph
 
 from .net import MEDIUM, SEARAFT, SMALL
 from .params import Params
@@ -22,7 +25,10 @@ def _net(size: str) -> SEARAFT:
     return SEARAFT(MEDIUM if size == "medium" else SMALL)
 
 
-class _Scaled(Runner):
+FOLD = {"dtype": torch.float64, "div": True, "order": "centered"}  # the arithmetic of both modes
+
+
+class _Scaled(TunablePairGraph, Runner):
     """Upstream `calc_flow`: the network sees the pair resized by `2^scale`; the flow is resized back and rescaled."""
 
     def __init__(self, ctx: Context) -> None:
@@ -47,7 +53,10 @@ class _Scaled(Runner):
 
 
 class Portable(_Scaled):
-    """Plain PyTorch; on CUDA in fp16 the encoders and the update block run under autocast, the correlation in fp32."""
+    """Plain PyTorch; on CUDA in fp16 the encoders and the update block run under autocast, the correlation in fp32.
+
+    The encoders' BatchNorms are folded into their convs (`fold_resnet_batchnorms`).
+    """
 
     dtypes = ("float32", "float16")
     Params = Params
@@ -59,13 +68,18 @@ class Portable(_Scaled):
         sd = ctx.state_dict()
         check_fits(self.net.state_dict(), sd, f"{ctx.variant.ref} checkpoint")
         self.net.load_state_dict(sd)
+        fold_resnet_batchnorms(self.net, **FOLD)
         self.net.fp16 = ctx.dtype == "float16"
+        self.net.corr = ctx.params.corr
         self.net.eval().to(ctx.device)
+        if ctx.device.type == "cuda" and self.net.fp16:
+            # Fold in FP32 before storing the weights reused by every autocast region.
+            half_weights(self.net, channels_last=False)
         # Channels-last on CUDA: -10 % (cuDNN's NHWC convolutions without layout copies; RAFT is slower this way).
         self.layout = torch.channels_last if ctx.device.type == "cuda" else torch.contiguous_format
         self.net.to(memory_format=self.layout)
 
-    def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
+    def _forward_pair(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
         """Flow of a padded batch."""
         image1, image2 = (x.contiguous(memory_format=self.layout) for x in (image1, image2))
         return {"flow": self.net(image1, image2, self.ctx.params.iters)}
@@ -100,7 +114,9 @@ class Kernels(_Scaled):
             sd, net.cfg, d, raft_flow.load(d), cutlass_conv.load(d), cudnn_hacc.load(d), ctx.params.iters
         )
 
-    def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
+        self.adjacent = self.engine.adjacent
+
+    def _forward_pair(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
         """Flow of a padded batch, pair by pair."""
         return {"flow": self.engine(image1, image2)}
 
@@ -121,7 +137,7 @@ class MetalKernels(Portable):
 
         self.lib = flow_metal.load(ctx.device)
 
-    def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
+    def _forward_pair(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
         """Flow of a padded batch."""
         from .kernels.metal import forward  # noqa: PLC0415
 

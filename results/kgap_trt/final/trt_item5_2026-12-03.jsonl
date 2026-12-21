@@ -1,0 +1,16 @@
+{"family": "cfnet", "ref": "cfnet-sceneflow", "size": "994x1482", "onnx_s": 55.5, "build_s": 84.3, "trt_ms": 171.24951399455313}
+{"family": "convnext", "ref": "convnext_base.fb_in1k", "size": "224x224", "onnx_s": 5.0, "build_s": 27.0, "trt_ms": 1.4586540055461228}
+{"family": "convnext", "ref": "convnext_large.fb_in1k", "size": "224x224", "onnx_s": 5.8, "build_s": 28.6, "trt_ms": 2.5107130059041083}
+{"family": "convnext", "ref": "convnext_base.fb_in22k_ft_in1k", "size": "224x224", "onnx_s": 5.0, "build_s": 28.1, "trt_ms": 1.45935699401889}
+{"family": "convnext", "ref": "convnext_large.fb_in22k_ft_in1k", "size": "224x224", "onnx_s": 5.8, "build_s": 28.6, "trt_ms": 2.5153309979941696}
+{"family": "convnext", "ref": "convnext_base.fb_in22k_ft_in1k_384", "size": "224x224", "onnx_s": 5.0, "build_s": 27.2, "trt_ms": 1.4580639981431887}
+{"family": "birefnet", "ref": "birefnet", "size": "1080x1920", "onnx_s": 91.0, "build_s": 103.4, "trt_ms": 87.59791898773983}
+{"family": "rife", "ref": "rife-4.25-lite", "size": "1080x1920", "onnx_s": 9.0, "build_s": 42.3, "trt_ms": 17.036318997270428}
+{"family": "megaloc", "ref": "megaloc", "size": "480x640", "onnx_s": 7.7, "build_s": 36.4, "trt_ms": 3.2157039968296885}
+{"family": "segformer", "ref": "segformer-b5-face-parsing", "size": "512x512", "onnx_s": 17.2, "build_s": 66.0, "trt_ms": 6.331548996968195}
+{"family": "birefnet", "ref": "rmbg-2.0", "size": "1080x1920", "onnx_s": 89.5, "build_s": 105.4, "trt_ms": 87.68959100416396}
+{"family": "anyline", "ref": "anyline", "size": "1024x1024", "onnx_s": 14.1, "build_s": 14.3, "trt_ms": 12.886259995866567}
+{"family": "bisenet", "ref": "bisenet-face-parsing", "size": "512x512", "onnx_s": 3.1, "build_s": 10.3, "trt_ms": 0.6811670027673244}
+{"family": "lineart", "ref": "lineart", "size": "1024x1024", "onnx_s": 3.0, "build_s": 7.8, "trt_ms": 4.7886849934002385}
+{"family": "lineart", "ref": "lineart-coarse", "size": "1024x1024", "onnx_s": 3.1, "build_s": 7.8, "trt_ms": 4.794306005351245}
+{"family": "gmflow", "ref": "gmflow-scale1-mixdata", "size": "375x1242", "onnx_s": 11.0, "build_s": 35.7, "trt_ms": 16.613510000752285}

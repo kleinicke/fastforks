@@ -34,6 +34,7 @@ By default (`mode="auto"`) fastforks uses kernels where they can run and the rec
 | [object detection](https://fastforks.dev/tasks/detection) | `fastforks.detection` | `model(image)` → boxes, labels, scores | `faster-rcnn-r50-fpn-3x-coco`, `mask-rcnn-r50-fpn-3x-coco` |
 | [matting / background removal](https://fastforks.dev/tasks/matting) | `fastforks.matting` | `model(image)` → alpha `[H, W]` in [0, 1] (1 = foreground) | `birefnet`, `birefnet-lite`, `ben2`, `isnet-general-use`, `u2net`, `inspyrenet` |
 | [line art / edge maps](https://fastforks.dev/tasks/edges) | `fastforks.edges` | `model(image)` → edges `[H, W]` in [0, 1] (1 = line), ControlNet preprocessors | `lineart`, `lineart-coarse` |
+| [vision language](docs/models/vision_language.md) | `fastforks.vision_language` | `model(image, prompt="<CAPTION>")` → text, tokens and structured answers | `florence-2-base` |
 | [text recognition (OCR)](https://fastforks.dev/tasks/ocr) | `fastforks.ocr` | `model(image)` → text lines in reading order: quads `[N, 4, 2]`, texts, scores | `ppocrv5-server`, `ppocrv5-mobile`, `parseq` |
 | [point tracking](https://fastforks.dev/tasks/tracking) | `fastforks.tracking` | `model(frames, queries)` with queries `[Q, 3]` `(t, x, y)` → `tracks [T, Q, 2]` (pixels) + `visibility [T, Q]` | `tapnext`, `tapnext-pp`, `bootstapir`, `tapir`, `alltracker`, `alltracker-tiny`, `track-on2`, `track-on-r`, `locotrack-b`, `locotrack-s` |
 | [frame interpolation](https://fastforks.dev/tasks/interpolation) | `fastforks.interpolation` | `model(frame1, frame2, timestep=0.5)` → `frame [3, H, W]` RGB in [0, 1] | `rife-4.25`, `rife-4.26`, `rife-4.25-lite`, `gimm-vfi-r`, `gimm-vfi-r-p`, `ema-vfi`, `ema-vfi-small`, `ema-vfi-t`, `ema-vfi-small-t`, `film` |
@@ -128,17 +129,19 @@ uv pip install -e '.[libs]'                      # or pip install -e '.[libs]'; 
 `fastforks-core`. Weights with a non-commercial licence (S2M2, FoundationStereo, but also `bridgedepth-sf` with
 permissive code) are never downloaded unless you set `FASTFORKS_NONCOMMERCIAL=1`; `weights=PATH` uses a copy you have.
 A model whose library is missing fails in `load` with the extra to install. Weights and kernels are downloaded on first use
-into `~/.cache/fastforks` and checked against a recorded SHA-256; `fastforks download MODEL` fetches them ahead of
-time, and the [Docker guide](https://fastforks.dev/docker) covers offline machines
-and Docker images. Weights you already have are used in place: files in the Hugging Face hub cache (e.g. from
+into `~/.cache/fastforks` and checked against a recorded SHA-256. Run `fastforks download MODEL --kernels` to
+fetch both ahead of time. For CUDA binaries alone, use `--kernels-only`. Add `--dry-run` to see the total size
+before downloading. The [Docker guide](https://fastforks.dev/docker) covers offline machines and images.
+Weights you already have are used in place: files in the Hugging Face hub cache (e.g. from
 `hf download`) or in a directory on `FASTFORKS_WEIGHTS_PATH`, or one file passed as `load(..., weights=PATH)`.
 Gated weights (e.g. DINOv3): accept the licence on the model's Hugging Face page, log in (`hf auth login`, or
 `huggingface_hub.login()` in Python), and load the model; the download goes through `huggingface_hub`. fastforks never
 handles your Hugging Face token.
 
-Requirements: Python >= 3.11 and PyTorch >= 2.8. Metal kernels run on Apple silicon (see the usage guide). The CUDA kernels need Linux or Windows on x86-64, an NVIDIA GPU of compute
-capability 8.0 or newer (RTX 30 series, A100 and later) and a driver >= 570. So far it is tested only on an
-RTX 5060 Ti: `fastforks env` shows what your GPU would use, and
+FastForks requires Python >= 3.10 and PyTorch >= 2.8. Metal kernels run on Apple silicon (see the usage guide).
+Desktop CUDA kernels need Linux or Windows on x86-64 and an NVIDIA GPU of compute capability 8.0 or newer
+(RTX 30 series, A100 and later). Driver requirements vary by library. For full Linux desktop coverage,
+use a driver supporting CUDA 13.1 or newer. `fastforks env` shows what your GPU would use, and
 [Other GPUs](https://fastforks.dev/other-gpus) explains how to measure it and send
 us the numbers.
 

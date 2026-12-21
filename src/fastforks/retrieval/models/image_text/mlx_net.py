@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from fastforks._core.mlx import convert_cached, mx
+from fastforks._core.np_checkpoint import np32
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_vit
 
@@ -33,7 +34,7 @@ if TYPE_CHECKING:
 __all__ = ["Engine", "prepare"]
 
 LAYOUT = "image-text-v1"
-HEAD_DIM = 64  # every tower of the five checkpoints
+HEAD_DIM = 64  # every tower of these checkpoints
 EPS = {"clip": 1e-5, "siglip": 1e-6}  # the configs' layer_norm_eps
 
 
@@ -47,6 +48,11 @@ ACT = {"clip": quick_gelu, "siglip": mlx_vit.gelu_tanh}
 
 
 def _np(state: dict[str, torch.Tensor], key: str) -> np.ndarray:
+    """The tensor as float32 (at most 32 bit; `_put` stores float32) or float64; `_np64` for matrix products."""
+    return np32(state[key])
+
+
+def _np64(state: dict[str, torch.Tensor], key: str) -> np.ndarray:
     return state[key].detach().double().numpy()
 
 
@@ -99,9 +105,9 @@ def prepare(state: dict[str, Any], kind: str) -> dict[str, mx.array]:
     else:
         _put(out, "v.table", pos + _np(state, v + "embeddings.patch_embedding.bias"))
         h = v + "head."
-        w, b = _np(state, h + "attention.in_proj_weight"), _np(state, h + "attention.in_proj_bias")
+        w, b = _np64(state, h + "attention.in_proj_weight"), _np64(state, h + "attention.in_proj_bias")
         c = w.shape[1]
-        probe = _np(state, h + "probe").reshape(c)
+        probe = _np64(state, h + "probe").reshape(c)
         _put(out, "v.head.q", w[:c] @ probe + b[:c])  # the probe's query: one vector
         _put(out, "v.head.kv.weight", w[c:].T)
         _put(out, "v.head.kv.bias", b[c:])
@@ -127,10 +133,15 @@ class Engine:
     def __init__(self, ctx: Context) -> None:
         """Convert (a first load) or read the cached weights."""
         self.kind = kind = ctx.params.kind
+        self.act = mlx_vit.gelu if ctx.params.open_clip else ACT[kind]
         self.dtype = getattr(mx, ctx.dtype)
 
         def build() -> tuple[dict[str, mx.array], dict[str, float]]:
             state = ctx.state_dict(1, strip="")
+            if ctx.params.open_clip:
+                from .openclip import convert  # noqa: PLC0415 - torch only on the first load
+
+                state = convert(state)
             cfg = {
                 "scale": float(state["logit_scale"].exp()),
                 "bias": float(state["logit_bias"]) if "logit_bias" in state else 0.0,
@@ -159,7 +170,7 @@ class Engine:
         else:
             t = t + p["table"]
         t, _ = mlx_vit.blocks(
-            p, self.vision_depth, self.vision_heads, EPS[self.kind], t, (), act=ACT[self.kind], bounded=True
+            p, self.vision_depth, self.vision_heads, EPS[self.kind], t, (), act=self.act, bounded=True
         )
         if clip:
             c = auto_layer_norm(t[:, 0], p["post.weight"], p["post.bias"], EPS["clip"])
@@ -191,7 +202,7 @@ class Engine:
         t = mx.take(p["tok"], mx.array(ids.astype(np.int32)), axis=0) + p["pos"][:length]
         depth = self.text_depth - 1
         t, _ = mlx_vit.blocks(
-            p, depth, self.text_heads, EPS[self.kind], t, (), act=ACT[self.kind], mask="causal" if clip else None
+            p, depth, self.text_heads, EPS[self.kind], t, (), act=self.act, mask="causal" if clip else None
         )
         last = mx.array(ids.argmax(axis=-1).astype(np.int32)) if clip else mx.full((n,), length - 1, dtype=mx.int32)
         t = self._pooled(t, last, causal=clip)
@@ -222,5 +233,5 @@ class Engine:
             p[b + "proj.bias"], o.transpose(0, 2, 1, 3).reshape(n, 1, c), p[b + "proj.weight"]
         )
         h = auto_layer_norm(x, p[b + "norm2.weight"], p[b + "norm2.bias"], eps).astype(p[b + "proj.weight"].dtype)
-        act = ACT[self.kind](mx.addmm(p[b + "fc1.bias"], h, p[b + "fc1.weight"]))
+        act = self.act(mx.addmm(p[b + "fc1.bias"], h, p[b + "fc1.weight"]))
         return (x + mx.addmm(p[b + "fc2.bias"], act, p[b + "fc2.weight"]))[:, 0]

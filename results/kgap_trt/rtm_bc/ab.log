@@ -1,0 +1,14 @@
+modules 24
+AB {"ref": "rt-monster-plusplus-mix-all", "input": "1x994x1482", "var": "base", "ms": 53.525, "gpu_ms": 53.046, "peak_alloc_mb": 897, "peak_reserved_mb": 1020, "commit": "84012338a", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+AB {"ref": "rt-monster-plusplus-mix-all", "input": "1x994x1482", "var": "new", "ms": 52.659, "gpu_ms": 52.705, "peak_alloc_mb": 904, "peak_reserved_mb": 1008, "commit": "84012338a", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+AB {"ref": "rt-monster-plusplus-mix-all", "input": "1x994x1482", "var": "base", "ms": 53.682, "gpu_ms": 53.552, "peak_alloc_mb": 911, "peak_reserved_mb": 1046, "commit": "84012338a", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+AB {"ref": "rt-monster-plusplus-mix-all", "input": "1x994x1482", "var": "new", "ms": 52.696, "gpu_ms": 52.922, "peak_alloc_mb": 909, "peak_reserved_mb": 1008, "commit": "84012338a", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+OUT {"ref": "rt-monster-plusplus-mix-all", "input": "1x994x1482", "equal": false, "max_px": 0.022644519805908203, "mean_px": 0.0011712141567841172}
+rc=0 994 1482
+modules 24
+AB {"ref": "rt-monster-plusplus-mix-all", "input": "1x1080x1920", "var": "base", "ms": 81.084, "gpu_ms": 80.734, "peak_alloc_mb": 1223, "peak_reserved_mb": 1438, "commit": "84012338a", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+AB {"ref": "rt-monster-plusplus-mix-all", "input": "1x1080x1920", "var": "new", "ms": 79.499, "gpu_ms": 79.435, "peak_alloc_mb": 1231, "peak_reserved_mb": 1414, "commit": "84012338a", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+AB {"ref": "rt-monster-plusplus-mix-all", "input": "1x1080x1920", "var": "base", "ms": 81.054, "gpu_ms": 81.204, "peak_alloc_mb": 1238, "peak_reserved_mb": 1476, "commit": "84012338a", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+AB {"ref": "rt-monster-plusplus-mix-all", "input": "1x1080x1920", "var": "new", "ms": 79.534, "gpu_ms": 79.599, "peak_alloc_mb": 1238, "peak_reserved_mb": 1446, "commit": "84012338a", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+OUT {"ref": "rt-monster-plusplus-mix-all", "input": "1x1080x1920", "equal": false, "max_px": 0.013501167297363281, "mean_px": 0.0011789097916334867}
+rc=0 1080 1920

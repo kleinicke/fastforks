@@ -58,7 +58,7 @@ venue = "ICCV 2023"
 id = "efficientformerv2_s0.snap_dist_in1k"
 default_tag = true
 revision = 1
-weights = [{ name = "efficientformerv2_s0.snap_dist_in1k.safetensors", size = 14659080, sha256 = "ad4ce93472a2589572d46370ea214937a10bd522e35da9ccb7b10fd7eeb68f0c", url = "https://huggingface.co/timm/efficientformerv2_s0.snap_dist_in1k/resolve/aa226e91a076e760bc7957e5990f19f6ae322c5f/model.safetensors" }]
+weights = [{ name = "efficientformerv2_s0.snap_dist_in1k.safetensors", size = 14659080, sha256 = "ad4ce93472a2589572d46370ea214937a10bd522e35da9ccb7b10fd7eeb68f0c", url = "https://huggingface.co/timm/efficientformerv2_s0.snap_dist_in1k/resolve/aa226e91a076e760bc7957e5990f19f6ae322c5f/model.safetensors", fp16 = { name = "efficientformerv2_s0.snap_dist_in1k-fp16.safetensors", size = 9616688, sha256 = "0912d6b39736d8339e530eee93bab1dcef9b99f3cb9659c08d6b316c988bbdb4", url = "https://huggingface.co/fastforks/efficientformerv2-s0-snap-dist-in1k-fp16/resolve/32abbed789f7c41a13e685cf63ada4ca34c86860/efficientformerv2_s0.snap_dist_in1k-fp16.safetensors" } }]
 params = { arch = "efficientformerv2_s0.snap_dist_in1k" }
 licence = { evidence = "https://huggingface.co/timm/efficientformerv2_s0.snap_dist_in1k/blob/aa226e91a076e760bc7957e5990f19f6ae322c5f/README.md" }
 
@@ -66,7 +66,7 @@ licence = { evidence = "https://huggingface.co/timm/efficientformerv2_s0.snap_di
 id = "efficientformerv2_s1.snap_dist_in1k"
 default_tag = true
 revision = 1
-weights = [{ name = "efficientformerv2_s1.snap_dist_in1k.safetensors", size = 25103088, sha256 = "3ef67aa25321c2a3d145e12ef4823e5f7da4356ed1656f9f1bd6b9af339e5655", url = "https://huggingface.co/timm/efficientformerv2_s1.snap_dist_in1k/resolve/0c1fc60a0e89b6309d9de451cdacc11ac0a8b987/model.safetensors" }]
+weights = [{ name = "efficientformerv2_s1.snap_dist_in1k.safetensors", size = 25103088, sha256 = "3ef67aa25321c2a3d145e12ef4823e5f7da4356ed1656f9f1bd6b9af339e5655", url = "https://huggingface.co/timm/efficientformerv2_s1.snap_dist_in1k/resolve/0c1fc60a0e89b6309d9de451cdacc11ac0a8b987/model.safetensors", fp16 = { name = "efficientformerv2_s1.snap_dist_in1k-fp16.safetensors", size = 17024304, sha256 = "0c733bff9c3c01c402b80b0fde931f406c532d31d045abdc45399c14e77d6871", url = "https://huggingface.co/fastforks/efficientformerv2-s1-snap-dist-in1k-fp16/resolve/5e87c53b83ef8fe5de574aaffa19eb822daade1e/efficientformerv2_s1.snap_dist_in1k-fp16.safetensors" } }]
 params = { arch = "efficientformerv2_s1.snap_dist_in1k" }
 licence = { evidence = "https://huggingface.co/timm/efficientformerv2_s1.snap_dist_in1k/blob/0c1fc60a0e89b6309d9de451cdacc11ac0a8b987/README.md" }
 
@@ -74,7 +74,7 @@ licence = { evidence = "https://huggingface.co/timm/efficientformerv2_s1.snap_di
 id = "efficientformerv2_s2.snap_dist_in1k"
 default_tag = true
 revision = 1
-weights = [{ name = "efficientformerv2_s2.snap_dist_in1k.safetensors", size = 51442016, sha256 = "c46c28768173ee0e518b7cd94af1e832cb88d2115068a81386c08650cc22a24f", url = "https://huggingface.co/timm/efficientformerv2_s2.snap_dist_in1k/resolve/1c56a76355000c79568559d34ba3fa24416b5107/model.safetensors" }]
+weights = [{ name = "efficientformerv2_s2.snap_dist_in1k.safetensors", size = 51442016, sha256 = "c46c28768173ee0e518b7cd94af1e832cb88d2115068a81386c08650cc22a24f", url = "https://huggingface.co/timm/efficientformerv2_s2.snap_dist_in1k/resolve/1c56a76355000c79568559d34ba3fa24416b5107/model.safetensors", fp16 = { name = "efficientformerv2_s2.snap_dist_in1k-fp16.safetensors", size = 37838776, sha256 = "479e7bf333628ced913cd5716c9323cb6c39cdf73de726634aae37d92c7541a4", url = "https://huggingface.co/fastforks/efficientformerv2-s2-snap-dist-in1k-fp16/resolve/44ba0fb184e6f0836885b48f4a30f9fba0e4a16a/efficientformerv2_s2.snap_dist_in1k-fp16.safetensors" } }]
 params = { arch = "efficientformerv2_s2.snap_dist_in1k" }
 licence = { evidence = "https://huggingface.co/timm/efficientformerv2_s2.snap_dist_in1k/blob/1c56a76355000c79568559d34ba3fa24416b5107/README.md" }
 
@@ -82,6 +82,6 @@ licence = { evidence = "https://huggingface.co/timm/efficientformerv2_s2.snap_di
 id = "efficientformerv2_l.snap_dist_in1k"
 default_tag = true
 revision = 1
-weights = [{ name = "efficientformerv2_l.snap_dist_in1k.safetensors", size = 106226760, sha256 = "a92de90055b116562f85322e596494829e54d86c56471652e3c07ed39957c92a", url = "https://huggingface.co/timm/efficientformerv2_l.snap_dist_in1k/resolve/092a1c107ec0fdc2207a470f81c696022f17a42e/model.safetensors" }]
+weights = [{ name = "efficientformerv2_l.snap_dist_in1k.safetensors", size = 106226760, sha256 = "a92de90055b116562f85322e596494829e54d86c56471652e3c07ed39957c92a", url = "https://huggingface.co/timm/efficientformerv2_l.snap_dist_in1k/resolve/092a1c107ec0fdc2207a470f81c696022f17a42e/model.safetensors", fp16 = { name = "efficientformerv2_l.snap_dist_in1k-fp16.safetensors", size = 87166752, sha256 = "5d6ed0136fa50aa11b722dd97ec75607fc4c216d8ed29ab58d3691f2268d9832", url = "https://huggingface.co/fastforks/efficientformerv2-l-snap-dist-in1k-fp16/resolve/a8997e8a4e57a916675bdad439e779f4a7a17e63/efficientformerv2_l.snap_dist_in1k-fp16.safetensors" } }]
 params = { arch = "efficientformerv2_l.snap_dist_in1k" }
 licence = { evidence = "https://huggingface.co/timm/efficientformerv2_l.snap_dist_in1k/blob/092a1c107ec0fdc2207a470f81c696022f17a42e/README.md" }

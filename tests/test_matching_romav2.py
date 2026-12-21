@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 import torch
 
 from fastforks import matching
 from fastforks._core import registry
+from fastforks._core.errors import WeightsError
+from fastforks._core.patch import override
 from fastforks.kernels import romav2 as lib
 from fastforks.matching.models.romav2 import model as family
 from fastforks.matching.models.romav2.net.geometry import get_normalized_grid
@@ -164,3 +168,87 @@ def test_mlx_sample_matches_grid_sample() -> None:
     got = to_torch(sample(to_mx(features), to_mx(warp))).permute(0, 3, 1, 2)
     want = torch.nn.functional.grid_sample(features.permute(0, 3, 1, 2), warp, align_corners=False)
     torch.testing.assert_close(got, want, atol=1e-5, rtol=1e-5)
+
+
+@pytest.mark.gpu
+@pytest.mark.model
+def test_repeated_pairs_preserve_warps_and_release_feature_cache(monkeypatch: pytest.MonkeyPatch) -> None:
+    if not torch.cuda.is_available():
+        pytest.skip("no CUDA")
+    try:
+        model = matching.load("romav2", device="cuda", mode="kernels", coarse_size=320, fine_size=384)
+    except WeightsError as exc:
+        pytest.skip(str(exc))
+    calls = []
+    original = family.VGG19BN.forward
+
+    def counted(module, x, project):
+        calls.append(x.shape[-1])
+        return original(module, x, project)
+
+    monkeypatch.setattr(family.VGG19BN, "forward", counted)
+    images = [torch.rand(3, h, 192, device="cuda") for h in (144, 180, 224)]
+    pairs = [(0, 1), (1, 2), (2, 0), (1, 0)]
+    expected = list(model.match_pairs(images, pairs, cache_mb=0))
+    assert len(calls) == 4 * len(pairs)
+    calls.clear()
+    actual = list(model.match_pairs(images, pairs, cache_mb=128))
+    assert calls.count(320) == calls.count(384) == 3
+    assert family._STAGES.get() is None
+    for old, new in zip(expected, actual, strict=True):
+        assert torch.equal(old.warp, new.warp)
+        assert old.certainty is not None
+        assert new.certainty is not None
+        assert torch.equal(old.certainty, new.certainty)
+
+
+def test_refinement_cache_unbound_on_failure() -> None:
+    from fastforks.matching._pairs import PairCache  # noqa: PLC0415
+
+    def fail(*args):
+        assert family._STAGES.get() is not None
+        message = "interrupted"
+        raise RuntimeError(message)
+
+    image = torch.ones(1, 3, 16, 16)
+    pair = (0, 1)
+    with pytest.raises(RuntimeError, match="interrupted"):
+        family.forward(fail, image, image, family.Params(16, 0), stages=(PairCache([pair], 64), pair))
+    assert family._STAGES.get() is None
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize(("prefix", "precision"), [(0, torch.bfloat16), (5, torch.float32)])
+@torch.inference_mode()
+def test_rotary_projection_keeps_table_precision(prefix: int, precision: torch.dtype) -> None:
+    layer = family.SelfAttention(dim=64)
+    packed = torch.randn(2, 18, 3, 4, 64, device="cuda", dtype=torch.bfloat16)
+    original = packed.clone()
+    q, k, _ = packed.transpose(1, 3).unbind(2)
+    sin, cos = torch.randn(2, 18 - prefix, 64, dtype=precision, device=q.device)
+    expected = layer.apply_rope(q, k, (sin, cos))
+    actual = family._apply_rope(layer, q, k, (sin, cos))
+    assert torch.equal(packed, original)
+    assert all(torch.equal(a, b) for a, b in zip(actual, expected, strict=True))
+
+
+@pytest.mark.gpu
+@torch.inference_mode()
+def test_refiner_overlap_is_independent_of_covariance() -> None:
+    cfg = family.ConvRefiner.Cfg(feat_dim=64, proj_dim=12, displacement_emb_dim=8, local_corr_radius=None, patch_size=1)
+    layer = family.ConvRefiner(cfg).eval().cuda()
+    features = torch.randn(1, 21, 33, 64, dtype=torch.bfloat16, device="cuda")
+    confidence = torch.randn(1, 21, 33, 4, device="cuda")
+    args = {
+        "f_A": features,
+        "f_B": features.flip(2),
+        "prev_warp": torch.rand(1, 21, 33, 2, device="cuda"),
+        "scale_factor": torch.ones(2, device="cuda"),
+    }
+    expected = layer(**args, prev_confidence=confidence)
+    layer.cfg = replace(cfg, confidence_dim=1)
+    override(layer.confidence_head, family._overlap)
+    override(layer, family._project_features, "_project")
+    actual = layer(**args, prev_confidence=confidence[..., :1])
+    assert torch.equal(actual["warp"], expected["warp"])
+    assert torch.equal(actual["confidence"], expected["confidence"][..., :1])

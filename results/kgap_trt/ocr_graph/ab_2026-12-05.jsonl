@@ -1,0 +1,12 @@
+{"ref": "ppocrv6-tiny@1", "mode": "kernels", "dtype": "torch.float16", "load_s": 0.162, "first_call_s": 0.511, "full_ms": 26.48, "peak_over_resident_mib": 94, "resident_mib": 41, "det_ms": 5.91, "rec_ms": 8.91, "lines": 22, "texts_md5": "aca7407014"}
+{"graph_pixels": 1048576, "reserved_mib": 346, "max_reserved_mib": 346, "allocated_mib": 111}
+{"ref": "ppocrv6-small@1", "mode": "kernels", "dtype": "torch.float16", "load_s": 0.161, "first_call_s": 0.371, "full_ms": 43.49, "peak_over_resident_mib": 181, "resident_mib": 53, "det_ms": 6.8, "rec_ms": 23.11, "lines": 22, "texts_md5": "aca7407014"}
+{"graph_pixels": 1048576, "reserved_mib": 696, "max_reserved_mib": 696, "allocated_mib": 120}
+{"ref": "ppocrv6-medium@1", "mode": "kernels", "dtype": "torch.float16", "load_s": 0.264, "first_call_s": 0.323, "full_ms": 84.88, "peak_over_resident_mib": 286, "resident_mib": 105, "det_ms": 18.1, "rec_ms": 54.97, "lines": 22, "texts_md5": "7343b1e5ca"}
+{"graph_pixels": 1048576, "reserved_mib": 654, "max_reserved_mib": 654, "allocated_mib": 172}
+{"ref": "ppocrv6-tiny@1", "mode": "kernels", "dtype": "torch.float16", "load_s": 0.159, "first_call_s": 0.509, "full_ms": 26.33, "peak_over_resident_mib": 94, "resident_mib": 41, "det_ms": 5.8, "rec_ms": 9.0, "lines": 22, "texts_md5": "aca7407014"}
+{"graph_pixels": 4194304, "reserved_mib": 346, "max_reserved_mib": 346, "allocated_mib": 111}
+{"ref": "ppocrv6-small@1", "mode": "kernels", "dtype": "torch.float16", "load_s": 0.16, "first_call_s": 0.371, "full_ms": 43.53, "peak_over_resident_mib": 181, "resident_mib": 53, "det_ms": 6.79, "rec_ms": 23.2, "lines": 22, "texts_md5": "aca7407014"}
+{"graph_pixels": 4194304, "reserved_mib": 696, "max_reserved_mib": 696, "allocated_mib": 120}
+{"ref": "ppocrv6-medium@1", "mode": "kernels", "dtype": "torch.float16", "load_s": 0.261, "first_call_s": 0.323, "full_ms": 84.93, "peak_over_resident_mib": 286, "resident_mib": 105, "det_ms": 18.1, "rec_ms": 54.93, "lines": 22, "texts_md5": "7343b1e5ca"}
+{"graph_pixels": 4194304, "reserved_mib": 654, "max_reserved_mib": 654, "allocated_mib": 172}

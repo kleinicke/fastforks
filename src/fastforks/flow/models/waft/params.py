@@ -11,3 +11,6 @@ class Params:
 
     iters: int  # warping iterations (upstream config/eval: 5)
     cuda_graphs: bool
+
+
+PAD_MULTIPLE = 112  # fixed: the combined patch-size constraint of the two ViTs

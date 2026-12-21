@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 import torch
 
+from fastforks._core.half import half_weights
 from fastforks._core.patch import base_type, override
 from fastforks.kernels import cudnn_hacc
 from fastforks.shared import mlx_wrap
@@ -79,8 +80,9 @@ def _state(ctx: Context) -> dict[str, torch.Tensor]:
 
 
 def _net(ctx: Context) -> WAFT:
-    net = _skeleton(ctx)
-    net.load_state_dict(_state(ctx))
+    with ctx.checkpoint_build() as apply_state:
+        net = _skeleton(ctx)
+        apply_state(net, _state(ctx))
     return net.eval().to(ctx.device)
 
 
@@ -110,6 +112,10 @@ class Portable(Runner):
         super().__init__(ctx)
         self.net = _net(ctx)
         self.half = ctx.dtype == "float16"
+        if self.half and ctx.device.type == "cuda":
+            # Autocast rounds these same weights on every call. Keep NCHW and leave the LoRA merge in
+            # Kernels untouched, since it needs the original weights before rounding.
+            half_weights(self.net, channels_last=False)
         for module in self.net.modules():
             if isinstance(module, Attention):
                 override(module, _bounded_attention)
@@ -169,12 +175,6 @@ class Kernels(Runner):
     def __call__(self, left: torch.Tensor, right: torch.Tensor) -> dict[str, torch.Tensor]:
         """Disparity of a batch (0..255 images)."""
         return {"disparity": self._graphs(left, right)}
-
-
-class _OnePair(Portable):
-    """Portable for the MLX port: one pair per call, as before batching (not measured on Apple GPUs)."""
-
-    batch = 1
 
 
 class _OnePair(Portable):

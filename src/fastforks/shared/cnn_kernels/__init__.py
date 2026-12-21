@@ -31,7 +31,7 @@ from fastforks.kernels import cudnn_hacc, cutlass_conv, halo_conv, seg_conv
 from fastforks.kernels import igev as igev_kernels
 from fastforks.kernels.cudnn_hacc import conv_half_acc, deconv_half_acc
 from fastforks.kernels.cutlass_conv import ConvEpiArgs, narrow_cfg
-from fastforks.shared.bn_fold import bn_scale_shift
+from fastforks.shared.bn_fold import bn_scale_shift, fold_bn  # noqa: F401 - fold_bn: re-exported (callers import it here)
 from fastforks.shared.up_deconv import up_deconv_weight
 
 if TYPE_CHECKING:
@@ -409,20 +409,6 @@ def bn_affine(bn: Patched, conv: Patched = None) -> tuple[torch.Tensor, torch.Te
     return s.contiguous(), t.contiguous()
 
 
-def fold_bn(conv: nn.Conv2d, bn: nn.BatchNorm2d) -> None:
-    """Fold an eval BatchNorm into the conv before it, in place (call before the fp16 cast; `bn` is then a no-op).
-
-    The conv then outputs the BatchNorm's scale: an unnormalised conv output can exceed float16 where the normalised
-    one does not, also when `conv_ep` applies the BatchNorm in its epilogue (the raw conv is stored as float16 first).
-    """
-    s, t = bn_affine(bn, conv)
-    with torch.no_grad():
-        conv.weight.mul_(s.to(conv.weight.dtype).view(-1, *[1] * (conv.weight.dim() - 1)))
-    conv.bias = nn.Parameter(t.to(conv.weight.dtype))
-    for name, v in (("running_mean", 0.0), ("running_var", 1.0 - bn.eps), ("weight", 1.0), ("bias", 0.0)):
-        getattr(bn, name).data.fill_(v)
-
-
 _STATS_CHUNK_BYTES = 1 << 25  # fp32 temporary of one statistics pass: 32 MiB
 
 
@@ -471,15 +457,19 @@ def instance_stats(x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     return torch.cat([m for _, m in parts], 1), torch.cat([v for v, _ in parts], 1)
 
 
-def instance_norm(x: torch.Tensor, eps: float, act: int = 0) -> torch.Tensor:
-    """`act(InstanceNorm(x))` (no affine) in place on a channels-last `x`, one epilogue per sample."""
+def instance_affine(x: torch.Tensor, eps: float) -> tuple[torch.Tensor, torch.Tensor]:
+    """InstanceNorm's per-sample, per-channel `(rstd, -mean * rstd)` (no affine) of a channels-last `x`, fp32."""
     got = _stats_kernel(x, eps)
     if got is not None:
-        rstd, shift = got
-    else:
-        mean, var = instance_stats(x)
-        rstd = torch.rsqrt(var + eps)
-        shift = -mean * rstd
+        return got
+    mean, var = instance_stats(x)
+    rstd = torch.rsqrt(var + eps)
+    return rstd, -mean * rstd
+
+
+def instance_norm(x: torch.Tensor, eps: float, act: int = 0) -> torch.Tensor:
+    """`act(InstanceNorm(x))` (no affine) in place on a channels-last `x`, one epilogue per sample."""
+    rstd, shift = instance_affine(x, eps)
     if x.shape[0] == 1:
         return epilogue(x, rstd.view(-1).contiguous(), shift.view(-1).contiguous(), act)
     for i in range(x.shape[0]):  # the epilogue's scale / shift are per channel

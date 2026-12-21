@@ -1,0 +1,10 @@
+{"ref": "rtmo-s", "load_s": 1.4, "steps_done": 4, "of": 11, "step_end_s": [1.277, 1.297, 1.412, 1.509]}
+{"ref": "rtdetrv2-s-coco", "load_s": 1.346, "steps_done": 3, "of": 11, "step_end_s": [1.323, 1.347, 1.448]}
+{"ref": "dfine-s-coco", "load_s": 1.248, "steps_done": 2, "of": 11, "step_end_s": [1.331, 1.35]}
+{"ref": "birefnet", "load_s": 1.494, "steps_done": 2, "of": 11, "step_end_s": [1.373, 1.594]}
+{"ref": "big-lama", "load_s": 1.493, "steps_done": 3, "of": 11, "step_end_s": [1.403, 1.428, 1.591]}
+{"ref": "mobile-sam", "load_s": 1.842, "steps_done": 11, "of": 11, "step_end_s": [1.423, 1.487, 1.568, 1.668, 1.688, 1.696, 1.712, 1.715, 1.737, 1.865, 1.865]}
+{"ref": "da3mono-large", "load_s": 2.087, "steps_done": 11, "of": 11, "step_end_s": [1.358, 1.452, 1.543, 1.65, 1.694, 1.717, 1.737, 1.742, 1.744, 1.859, 1.86]}
+{"ref": "rife-4.25", "load_s": 1.251, "steps_done": 1, "of": 11, "step_end_s": [1.352]}
+{"ref": "dwpose-l", "load_s": 1.733, "steps_done": 10, "of": 11, "step_end_s": [1.404, 1.454, 1.595, 1.687, 1.715, 1.722, 1.726, 1.729, 1.73, 1.842]}
+{"ref": "depth-anything-v2-s", "load_s": 1.215, "steps_done": 1, "of": 11, "step_end_s": [1.308]}

@@ -3,10 +3,11 @@ name = "MEMFOF"
 summary = "MEMFOF (Bargatin et al. 2025): memory-efficient multi-frame optical flow. A RAFT-style network at 1/16 resolution on three frames: a ResNet34 context encoder on all three, a GMA attention over the context, 1024-channel features with an all-pairs correlation pyramid toward the previous and the next frame, a ConvNeXt update block and convex 16x upsampling; it predicts the backward and the forward flow of the middle frame at once. The authors' released weights; the network is ported from msu-video-group/memfof. A pair (image1, image2) runs as upstream's first frame of a clip, the frames (image1, image1, image2), and returns its forward flow. Paper (three frames per prediction, the fine-tuned checkpoints): Spring test 1px 3.289 %, Sintel test EPE 0.963 (clean), KITTI 2015 test Fl-all 2.94 %."
 tier = "experimental"
 outputs = ["flow"]
-uses = ["cnn_kernels", "cspnext", "cuda_softmax", "mlx_bilinear", "mlx_flow", "mlx_wrap", "precise_conv"]  # fastforks.shared modules this family imports
+uses = ["bn_fold", "cspnext", "cuda_graphs", "cuda_softmax", "mlx_flow", "mlx_wrap", "precise_conv", "torch_cpu_np"]  # fastforks.shared modules this family imports
 limitations = [
   "Pairs only: the multi-frame input (a previous frame and the feature cache of upstream's video demo) is not exposed; each pair runs as the first frame of a clip.",
-  "Full-frame 1080x1920 runs out of memory on the RTX 5060 Ti 16 GB in the upstream original and in portable; only kernels fit (7.2 GB).",
+  "KITTI and Sintel double each input dimension. At 1080 x 1920 on an RTX 5060 Ti, the original ran out of memory. Portable FP16 used 14,125 MiB, TensorRT 11.4 used 11,454 MiB and kernels used 3,822 MiB.",
+  "Large static FP16 ONNX exports store correlations in half precision and interpolate in float32. On 200 KITTI pairs resized to 1080 x 1920, the largest per-pair endpoint error difference from portable FP16 was 2.26 px. The native and resized scores use different protocols.",
   "At fixed 384 x 1248, the TensorRT ResNet encoders took about 1.33 s versus 1.53 s for paired portable FP32 on the KITTI and Sintel checkpoints. The rest of the flow pipeline ran in PyTorch. The first ten KITTI pairs had at most 0.00002 px of endpoint-error change for either checkpoint.",
 ]
 
@@ -52,7 +53,7 @@ venue = "ICCV 2025"
 [[variants]]
 id = "memfof"  # upstream MEMFOF-Tartan-T-TSKH (the general checkpoint of its demo)
 revision = 1
-weights = [{ name = "MEMFOF-Tartan-T-TSKH.safetensors", size = 303172564, sha256 = "5e1388c0d6de309855959cc4d449dbfc57d6cd6e3a8af440365ab30e34367b78", url = "https://huggingface.co/egorchistov/optical-flow-MEMFOF-Tartan-T-TSKH/resolve/6c6c9aa3ad64f93aee8efbc2f7a6e4535814ee96/model.safetensors" }]
+weights = [{ name = "MEMFOF-Tartan-T-TSKH.safetensors", size = 303172564, sha256 = "5e1388c0d6de309855959cc4d449dbfc57d6cd6e3a8af440365ab30e34367b78", url = "https://huggingface.co/egorchistov/optical-flow-MEMFOF-Tartan-T-TSKH/resolve/6c6c9aa3ad64f93aee8efbc2f7a6e4535814ee96/model.safetensors", fp16 = { name = "memfof-fp16.safetensors", size = 151628020, sha256 = "d8f7f3f69866f6b02a8b72a55b1189a518699b5300ed42c8f4dac7955eb789a8", url = "https://huggingface.co/fastforks/memfof-fp16/resolve/5f6178151873c231bf0430146d40d63c05e367ae/memfof-fp16.safetensors" } }]
 
 [[variants]]
 id = "memfof-kitti"  # upstream MEMFOF-Tartan-T-TSKH-kitti (its KITTI submission, frames upsampled 2x); KITTI 2015 test Fl-all 2.94 %
@@ -60,7 +61,7 @@ revision = 1
 params = { scale = 1 }
 io = { min_size = 128 }  # 256 px after the doubling
 licence = { training_data = ["tartanair", "sceneflow", "sintel-flow", "kitti", "hd1k"], training_note = "TartanAir, FlyingThings3D, the TSKH mix, then fine-tuned on KITTI 2015", evidence = "https://huggingface.co/egorchistov/optical-flow-MEMFOF-Tartan-T-TSKH-kitti/blob/c5df484ef137ca2ab9759f3458474a525747ef4d/README.md" }
-weights = [{ name = "MEMFOF-Tartan-T-TSKH-kitti.safetensors", size = 303172564, sha256 = "747da9a7919da57c57862e56237ac149ad9995dfabe440055f14eb526d9918cd", url = "https://huggingface.co/egorchistov/optical-flow-MEMFOF-Tartan-T-TSKH-kitti/resolve/c5df484ef137ca2ab9759f3458474a525747ef4d/model.safetensors" }]
+weights = [{ name = "MEMFOF-Tartan-T-TSKH-kitti.safetensors", size = 303172564, sha256 = "747da9a7919da57c57862e56237ac149ad9995dfabe440055f14eb526d9918cd", url = "https://huggingface.co/egorchistov/optical-flow-MEMFOF-Tartan-T-TSKH-kitti/resolve/c5df484ef137ca2ab9759f3458474a525747ef4d/model.safetensors", fp16 = { name = "memfof-kitti-fp16.safetensors", size = 151628020, sha256 = "11e5ca808f18d40cf2db0fcaddf7dd50d98a4b6104c3a4cb21df95f249ddd394", url = "https://huggingface.co/fastforks/memfof-kitti-fp16/resolve/edd4aa3f384e1a5364803e34216b105c360a0186/memfof-kitti-fp16.safetensors" } }]
 
 [[variants]]
 id = "memfof-sintel"  # upstream MEMFOF-Tartan-T-TSKH-sintel (its Sintel submission, frames upsampled 2x, iters=16); Sintel test EPE 0.963 (clean)
@@ -68,10 +69,10 @@ revision = 1
 params = { scale = 1 }
 io = { min_size = 128 }  # 256 px after the doubling
 licence = { training_data = ["tartanair", "sceneflow", "sintel-flow", "kitti", "hd1k"], training_note = "TartanAir, FlyingThings3D, the TSKH mix, then fine-tuned on Sintel", evidence = "https://huggingface.co/egorchistov/optical-flow-MEMFOF-Tartan-T-TSKH-sintel/blob/53575708ab235a6f75fdfe3c9d85218da4a6eaa4/README.md" }
-weights = [{ name = "MEMFOF-Tartan-T-TSKH-sintel.safetensors", size = 303172564, sha256 = "5f5dfcb7f66d222c06723ccee0148a3ffaa575d3901c8cb5065c2d239d03762e", url = "https://huggingface.co/egorchistov/optical-flow-MEMFOF-Tartan-T-TSKH-sintel/resolve/53575708ab235a6f75fdfe3c9d85218da4a6eaa4/model.safetensors" }]
+weights = [{ name = "MEMFOF-Tartan-T-TSKH-sintel.safetensors", size = 303172564, sha256 = "5f5dfcb7f66d222c06723ccee0148a3ffaa575d3901c8cb5065c2d239d03762e", url = "https://huggingface.co/egorchistov/optical-flow-MEMFOF-Tartan-T-TSKH-sintel/resolve/53575708ab235a6f75fdfe3c9d85218da4a6eaa4/model.safetensors", fp16 = { name = "memfof-sintel-fp16.safetensors", size = 151628020, sha256 = "5c864b6975cb986c1d0f3a4bb7714e0a48707ce37bee21a77fb95e8ed842543c", url = "https://huggingface.co/fastforks/memfof-sintel-fp16/resolve/87d4ef294ae5f9133d59a0b4edc31334eae50fdb/memfof-sintel-fp16.safetensors" } }]
 
 [[variants]]
 id = "memfof-spring"  # upstream MEMFOF-Tartan-T-TSKH-spring (its Spring submission, input resolution); Spring test 1px 3.289 %
 revision = 1
 licence = { training_data = ["tartanair", "sceneflow", "sintel-flow", "kitti", "hd1k", "spring"], training_note = "TartanAir, FlyingThings3D, the TSKH mix, then fine-tuned on Spring", evidence = "https://huggingface.co/egorchistov/optical-flow-MEMFOF-Tartan-T-TSKH-spring/blob/bd8e677a6bafce8872494bc880abc0a38b515657/README.md" }
-weights = [{ name = "MEMFOF-Tartan-T-TSKH-spring.safetensors", size = 303172564, sha256 = "8ed2112222944e7eda3325b226dbc351a3a1c8a0453a982949bdc782de641419", url = "https://huggingface.co/egorchistov/optical-flow-MEMFOF-Tartan-T-TSKH-spring/resolve/bd8e677a6bafce8872494bc880abc0a38b515657/model.safetensors" }]
+weights = [{ name = "MEMFOF-Tartan-T-TSKH-spring.safetensors", size = 303172564, sha256 = "8ed2112222944e7eda3325b226dbc351a3a1c8a0453a982949bdc782de641419", url = "https://huggingface.co/egorchistov/optical-flow-MEMFOF-Tartan-T-TSKH-spring/resolve/bd8e677a6bafce8872494bc880abc0a38b515657/model.safetensors", fp16 = { name = "memfof-spring-fp16.safetensors", size = 151628020, sha256 = "b266d737417d5fbe0fce8b364d0b0aaf19aae4b10b853bb29c6ba088adc3a06b", url = "https://huggingface.co/fastforks/memfof-spring-fp16/resolve/367c801c831fc8401387bacf94ce333c3761a650/memfof-spring-fp16.safetensors" } }]

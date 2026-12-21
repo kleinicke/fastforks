@@ -7,7 +7,7 @@ uses = ["cspnext", "cuda_graphs", "mlx_flow", "mlx_port", "mlx_wrap"]  # fastfor
 
 limitations = [
   "Portable at 375 x 1242 runs 15.1 ms vs 12.2 ms for the authors' fp16 lookup (24 % slower, launch-bound; at 1080 x 1920 it is faster, 71.4 vs 75.8 ms): lookup, matching and upsampling stay float32 on purpose (lower KITTI EPE); fp16 lookup or channels_last did not help.",
-  "Kernels (raft_flow) run 12.0 ms / 205 MB, faster than the original, but the binary is not on Hugging Face yet; it is built locally and found through FASTFORKS_KERNEL_PATH.",
+  "On Jetson Orin, kernels mode needs local raft_flow and flow_upsample builds when the matching binaries are unavailable from the kernel repository.",
 ]
 
 [upstream]
@@ -16,7 +16,7 @@ commit = "204b5e3744461d90303b9ff82caa7a1bb56a2ca2"  # net.py ports NeuFlow/neuf
 
 [licence]
 code = "Apache-2.0"  # LICENSE
-weights = "Apache-2.0"  # the checkpoints are files of the Apache-2.0 repository; Hugging Face card Study-is-happy/neuflow-v2: "license: apache-2.0"
+weights = "Apache-2.0"  # the checkpoints are files of the Apache-2.0 repository. Only the mixed checkpoint matches the Apache-2.0 Hub release (155 tensors).
 files = ["LICENSE"]
 training_data = ["sceneflow", "sintel-flow", "kitti", "hd1k"]
 training_note = "README: \"trained with multiple datasets\" (not listed); the mixed stages of upstream's data_utils/datasets.py use FlyingThings3D (part of SceneFlow), Sintel, KITTI 2015, HD1K and, in one stage, VIPER"
@@ -37,7 +37,8 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["raft_flow"]  # the correlation window on the fly (one level, 128 channels, radius 4) instead of the all-pairs volume; the convolutions stay the portable fp16 ones
+kernels = ["raft_flow", "flow_upsample"]  # on-the-fly correlation and the Orin batch norm + activation
+kernel_targets = { flow_upsample = ["linux:sm_87"] }  # only this build provides bn_leaky_cl
 # CUDA graphs (kernels): the ~900-kernel pass is launch-bound on small inputs; batch x padded H x W <= 1M replays a
 # CUDA graph, captured on a shape's 2nd call, at most 2 shapes per model (Windows RTX 5060 Ti, ms: 375x1242 22.4 -> 12.9,
 # 544x960 27.4 -> 14.1, 720x1280 28.5 -> 26.7). The graph pool stays reserved (375x1242 224 vs 182 MiB eager) until
@@ -52,7 +53,7 @@ venue = "arXiv"
 [[variants]]
 id = "neuflow-v2"  # upstream neuflow_mixed.pth (the default of its infer.py)
 revision = 1
-weights = [{ name = "neuflow_mixed.pth", size = 36195519, sha256 = "76152c8068f247a7d073aa13e61da8cb4c3c6a798076d4dc8e20f7995fcc019f", url = "https://github.com/neufieldrobotics/NeuFlow_v2/raw/204b5e3744461d90303b9ff82caa7a1bb56a2ca2/neuflow_mixed.pth" }]
+weights = [{ name = "neuflow_mixed.pth", size = 36195519, sha256 = "76152c8068f247a7d073aa13e61da8cb4c3c6a798076d4dc8e20f7995fcc019f", url = "https://github.com/neufieldrobotics/NeuFlow_v2/raw/204b5e3744461d90303b9ff82caa7a1bb56a2ca2/neuflow_mixed.pth", fp16 = { name = "neuflow-v2-fp16.safetensors", size = 18115848, sha256 = "36f84fab72c7be87d79d78ef920b69f82c0a2b2f5b28cad2bcae086c3125587c", url = "https://huggingface.co/fastforks/neuflow-v2-fp16/resolve/32d425be4f7fe415c5fcd9a32012d97206a856e1/neuflow-v2-fp16.safetensors" } }]
 
 [[variants]]
 id = "neuflow-v2-sintel"  # upstream neuflow_sintel.pth

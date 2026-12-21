@@ -30,8 +30,10 @@ import torch
 import torch.nn.functional as F
 
 import fastforks
-from fastforks.depth.models.depth_anything_v2 import fused as da2_fused
-from fastforks.kernels.dpt_fused import _I, ACT_GELU, ACT_GELU_TANH, ACT_NONE, ACT_RELU, DptFused, _rows
+from fastforks.kernels._gemm import row_stride
+from fastforks.kernels.dpt_fused import _I, ACT_GELU, ACT_GELU_TANH, ACT_NONE, ACT_RELU, DptFused
+from fastforks.kernels.fastbb import Flash64
+from fastforks.shared.depth_anything_v2 import fused as da2_fused
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -93,18 +95,22 @@ class Sweep:
         if key in self.rows:
             self.rows[key]["count"] += 1
             return
-        out, err, ok = {}, {}, {}
+        # Schedules reuse one scratch output. Snapshot the rule and compare each result before the next write.
+        ref = vs[rule]().to(dtype=torch.float32, copy=True).reshape(-1)
+        err: dict[str, str | float] = {rule: 0.0}
+        ok = {rule: vs[rule]}
         for name, f in vs.items():
+            if name == rule:
+                continue
             try:
-                out[name] = f()
-                ok[name] = f
+                y = f()
             except (ValueError, RuntimeError) as exc:  # a configuration this shape cannot run
                 err[name] = str(exc)[:80]
-        torch.cuda.synchronize()
-        ref = out[rule].float().reshape(-1)
-        for name, y in out.items():
-            if name != "deconv":  # NCHW / bias layout differs: timing only
-                err[name] = round((y.float().reshape(-1) - ref).abs().max().item(), 4)
+                continue
+            ok[name] = f
+            err[name] = (y.float().reshape(-1) - ref).abs().max().item()
+            del y
+        del ref
         ms = _time(ok)
         row = info | {"count": 1, "rule": rule, "ms": {n: round(t, 4) for n, t in ms.items()}, "err": err}
         ff = {n: t for n, t in ms.items() if n.startswith("ff")}
@@ -120,7 +126,7 @@ class Sweep:
         shuffle, acc32 = kw.get("shuffle"), kw.get("acc32", False)
         kk = x.shape[-1]
         m, n = x.numel() // kk, w.shape[0]
-        lda = _rows(x, m, kk, "x")
+        lda = row_stride(x, m, kk, "x", "dpt_fused")
         terms = f"b{int(bias is not None)} s{int(scale is not None)} r{int(res is not None)}"
         key = f"gemm m{m} n{n} k{kk} act{act} {terms}"
         key += f" sh{shuffle}" if shuffle else ""
@@ -134,7 +140,7 @@ class Sweep:
             gh, gw, sh, sw = shuffle
             cout, b = n // (sh * sw), m // (gh * gw)
             y = torch.empty((b, gh * sh, gw * sw, cout), device=x.device, dtype=torch.half)
-        rule_cfg = (5 if -(-m // 128) * -(-n // 64) >= k.sms else 6) if acc32 else k.gemm_cfg(m, n, kk, act)
+        rule_cfg = 6 if acc32 else k.gemm_cfg(m, n, kk, act)
 
         def ff(cfg: int) -> Callable[[], torch.Tensor]:
             def run() -> torch.Tensor:
@@ -161,7 +167,7 @@ class Sweep:
             wd = w.view(sh, sw, cout, kk).permute(3, 2, 0, 1).contiguous(memory_format=torch.channels_last)
             bd = bias.view(sh * sw, cout)[0].contiguous() if bias is not None else None
             xd = x2.view(b, gh, gw, kk).permute(0, 3, 1, 2)
-            vs["deconv"] = lambda: _act(F.conv_transpose2d(xd, wd, bd, stride=(sh, sw)), act)
+            vs["deconv"] = lambda: _act(F.conv_transpose2d(xd, wd, bd, stride=(sh, sw)), act).permute(0, 2, 3, 1)
         info = {"kind": "shuffle" if shuffle else "gemm", "m": m, "n": n, "k": kk, "act": act, "flop": 2 * m * n * kk}
         self._record(key, info, vs, f"ff{rule_cfg}")
         return orig(k, x, w, bias, **kw)
@@ -199,18 +205,19 @@ class Sweep:
             return _epilogue(F.conv2d(xc, wc, bias, stride, pad).permute(0, 2, 3, 1), m, kk, c)
 
         def tch_bench() -> torch.Tensor:
+            previous = torch.backends.cudnn.benchmark
             torch.backends.cudnn.benchmark = True
             try:
                 return tch()
             finally:
-                torch.backends.cudnn.benchmark = False
+                torch.backends.cudnn.benchmark = previous
 
         vs = {f"ff{i}": ff(i) for i in CONV_CFGS} | {"torch": tch, "torch_bench": tch_bench}
         info = {"kind": "conv", "m": m, "n": kk, "k": cc * r * s, "act": act, "flop": 2 * m * kk * cc * r * s}
         self._record(key, info, vs, f"ff{k.conv_cfg(m, kk)}")
         return orig(k, x, w, bias, **kw)
 
-    def flash(self, orig: Callable, qkv: torch.Tensor, scale: float, attn: Any) -> torch.Tensor:  # noqa: ANN401 - Flash64
+    def flash(self, orig: Callable, qkv: torch.Tensor, scale: float, attn: Flash64) -> torch.Tensor:
         """Time `_flash` (flash64 vs SDPA), then run it."""
         b, n, _, h, d = qkv.shape
         key = f"attn b{b} n{n} h{h} d{d}"
@@ -222,7 +229,9 @@ class Sweep:
                 return o.transpose(1, 2).reshape(b, n, h * d)
 
             info = {"kind": "attn", "m": b * n, "n": n, "k": d, "act": 0, "flop": 4 * b * h * n * n * d}
-            self._record(key, info, {"flash64": lambda: orig(qkv, scale, attn), "sdpa": sdpa}, "flash64")
+            # Repeated timings must not consume the real forward's overflow probes.
+            timed = Flash64(attn.variant, probe=0)
+            self._record(key, info, {"flash64": lambda: orig(qkv, scale, timed), "sdpa": sdpa}, "flash64")
         else:
             self.rows[key]["count"] += 1
         return orig(qkv, scale, attn)
@@ -247,7 +256,9 @@ def _summary(rows: list[dict]) -> dict[str, dict[str, float]]:
 def run(model: str, size: tuple[int, int]) -> dict:
     sw = Sweep()
     g0, c0, f0 = DptFused.gemm, DptFused.conv, da2_fused._flash  # noqa: SLF001
-    m = fastforks.load(model, mode="kernels", device="cuda", dtype=torch.float16)
+    # A replay bypasses the wrappers, and synchronization is illegal during capture.
+    options = {"cuda_graphs": False} if "cuda_graphs" in fastforks.model_card(model).options else {}
+    m = fastforks.load(model, mode="kernels", device="cuda", dtype=torch.float16, **options)
     img = torch.rand(3, *size, device="cuda")
     m(img)  # warm (kernel loads, cuDNN plans)
     torch.cuda.synchronize()

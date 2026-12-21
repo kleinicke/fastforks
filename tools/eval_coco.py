@@ -417,7 +417,12 @@ def _summarize(a: argparse.Namespace) -> None:  # noqa: PLR0915 - one branch per
         last = rows[-1]
         every = rows[0].get("every", a.every)  # the run's stride (a summarize --every of another run halved the mAP)
         ids = [int(f.stem) for f in _images(every)]
-        mode = "upstream-fp16" if tier.startswith("upstream") and tier != "upstream" else last.get("mode", tier)
+        mode = {
+            "upstream16": "upstream-fp16",
+            "upstreamac": "upstream-fp16",
+            "upstreamhalf": "upstreamhalf",
+            "upstreambf16": "upstreamhalf",
+        }.get(tier, last.get("mode", tier))
         row: dict[str, Any] = {"ref": ref, "task": task, "tier": tier, "mode": mode,
                                "dtype": last.get("dtype"), "how": last.get("how"),
                                "dataset": f"coco-val2017-every{every}" + (("-keypoints-gtbox" if last.get("pose_gt_boxes", True) else "-keypoints") if task == "pose" else "")}  # fmt: skip  # noqa: E501

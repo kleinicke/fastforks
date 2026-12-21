@@ -17,7 +17,6 @@ score says they were not found.
 
 from __future__ import annotations
 
-import copy
 import weakref
 from typing import TYPE_CHECKING, Any
 
@@ -29,7 +28,7 @@ from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import override
 from fastforks._optimize import conv_ops, ops, optimize
 from fastforks.kernels import pose_warp
-from fastforks.pose._runner import BUCKETS, Forward, Runner, TopDown, in_buckets
+from fastforks.pose._runner import BUCKETS, Forward, Runner, TunableTopDown, direct_capture, in_buckets
 from fastforks.shared import mlx_wrap, padded_conv, precise_conv
 from fastforks.shared.cspnext import Attention, fold_bn
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
@@ -49,7 +48,7 @@ def decode(sx: torch.Tensor, sy: torch.Tensor) -> tuple[torch.Tensor, torch.Tens
     return torch.stack([ix, iy], -1).float() / SPLIT, torch.minimum(vx, vy)
 
 
-class Portable(TopDown):
+class Portable(TunableTopDown):
     """Plain PyTorch: crops on the device, float16 network on CUDA, float32 decode."""
 
     dtypes = ("float32", "float16")
@@ -96,9 +95,12 @@ class Portable(TopDown):
         """Crops in 0..255 at the network size."""
         return crop(image, centre, size, self.ctx.params.height, self.ctx.params.width)
 
+    def _forward_crop(self, crops: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        return decode(*self.logits(crops))
+
     def people(self, crops: torch.Tensor, centre: torch.Tensor, size: torch.Tensor) -> dict[str, torch.Tensor]:
         """SimCC decoding, mapped back to the input."""
-        coords, score = decode(*self.logits(crops))
+        coords, score = self._net(crops)
         kp = coords * (size / self.net_size)[:, None] + (centre - size * 0.5)[:, None]
         return {"keypoints": kp, "keypoint_scores": score, "scores": score.mean(1)}
 
@@ -116,16 +118,16 @@ class Kernels(Portable):
 
     The CSPNeXt backbone (RTMW: with its neck) runs through `fastforks._optimize` (fused conv + SiLU / residual /
     concat kernels, fp16, channels-last), the SimCC head in fp16 with fp16-accumulating GEMMs, and the crops ->
-    logits -> argmax path as one CUDA graph per person bucket (`BUCKETS`, zero crops pad a batch up). Cropping and the
-    mapping back run eagerly.
+    logits -> argmax path as one CUDA graph per crop batch size (`in_buckets`). Cropping and the mapping back
+    run eagerly.
     """
 
     def __init__(self, ctx: Context) -> None:
         """The portable network, then the optimized backbone and the fp16 head."""
         super().__init__(ctx)
         net = self.net.float()
-        trunk = Trunk(net.backbone, net.neck)
-        self.backbone = optimize(copy.deepcopy(trunk), mode="kernels", device=ctx.device, family="cnn")
+        trunk = Trunk(net.backbone, net.neck).cpu()  # fp32 device weights freed whole
+        self.backbone = optimize(trunk, mode="kernels", device=ctx.device, family="cnn")
         if ctx.params.conv_accumulation_channels:
             libs = ctx.card.kernel_libs_on(ctx.device)
             fused = "pad_conv" in libs and precise_conv.available(ctx.device)
@@ -133,10 +135,12 @@ class Kernels(Portable):
         self.head = net.head.half()
         if PAD_HEAD:
             padded_conv.pad_out_channels(self.head)
-        del net.backbone  # the optimized copy replaces it
+        del net.backbone  # optimized in place
         net.neck = None
         a: Params = ctx.params
-        self.graphs = SmallShapeGraphs(self._decoded, pixels=BUCKETS[-1] * a.height * a.width)
+        self.graphs = SmallShapeGraphs(
+            self._decoded, pixels=BUCKETS[-1] * a.height * a.width, capture_warmup=not direct_capture(ctx)
+        )
 
     def _decoded(self, crops: torch.Tensor) -> torch.Tensor:
         """`[P, K, 3]` float32 (x, y in network input pixels, score) of crops `[P, 3, h, w]` in 0..255."""
@@ -161,7 +165,7 @@ class Kernels(Portable):
         return pose_warp.crop(image, centre, size, self.ctx.params.height, self.ctx.params.width)
 
     def people(self, crops: torch.Tensor, centre: torch.Tensor, size: torch.Tensor) -> dict[str, torch.Tensor]:
-        """The graphed network and decoding per person bucket, mapped back to the input."""
+        """The graphed network and decoding per crop batch size, mapped back to the input."""
         out = in_buckets(self.graphs, crops)
         kp = out[..., :2] * (size / self.net_size)[:, None] + (centre - size * 0.5)[:, None]
         score = out[..., 2]
@@ -262,8 +266,8 @@ def _dw_unrolled(  # noqa: PLR0913, PLR0917 - `ops.dwconv`'s signature
     from fastforks.kernels import dw_conv  # noqa: PLC0415 - optional kernel library
 
     st, pad = tuple(stride), tuple(padding)
-    if dw_conv.supported(x, w_rsc, st, pad):  # ty: ignore[invalid-argument-type]
-        return dw_conv.dwconv(x, w_rsc, bias, st, pad, act)  # ty: ignore[invalid-argument-type]
+    if len(st) == 2 and len(pad) == 2 and dw_conv.supported(x, w_rsc, st, pad):  # noqa: PLR2004 - 2D convolution
+        return dw_conv.dwconv(x, w_rsc, bias, st, pad, act)
     return ops.dwconv(x, w_rsc, bias, stride, padding, act)
 
 

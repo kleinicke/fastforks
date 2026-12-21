@@ -23,7 +23,7 @@ import numpy as np
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
 
-__all__ = ["Rows", "boxes_from_rows", "hull_order", "min_area_rect", "mini_boxes", "offset_round"]
+__all__ = ["Rows", "boxes_from_rows", "hull_order", "integer_hull", "min_area_rect", "mini_boxes", "offset_round"]
 
 F32 = np.float32
 _RUNS = 16  # `_line`: slice writes up to this many minor-axis steps, an index array above
@@ -60,7 +60,7 @@ def _chain(pts: Iterable[tuple[int, int]]) -> list[tuple[int, int]]:
     return out
 
 
-def _hull(points: Sequence[tuple[int, int]]) -> list[tuple[int, int]]:
+def integer_hull(points: Sequence[tuple[int, int]]) -> list[tuple[int, int]]:
     """Strict convex hull (no collinear points) of integer points, positive area (`cv2.convexHull` orientation)."""
     pts = sorted(set(points))
     if len(pts) < 3:
@@ -78,7 +78,7 @@ def hull_order(path: Sequence[tuple[int, int]]) -> list[tuple[int, int]]:
     Hull vertices in path order, rotated to start at the first one (path with positive area), or reversed from the
     last one (negative area).
     """
-    hull = _hull(path)
+    hull = integer_hull(path)
     if len(hull) < 3:
         return hull
     first = {}
@@ -93,7 +93,7 @@ def _union_hull(points: Sequence[tuple[int, int]]) -> list[tuple[int, int]]:
 
     Clipper's union returns the (convex) polygon with positive area, ending at its top-most, then right-most vertex.
     """
-    hull = _hull(points)
+    hull = integer_hull(points)
     if len(hull) < 3:
         return hull
     k = hull.index(min(hull, key=lambda p: (p[1], -p[0]))) + 1
@@ -114,7 +114,7 @@ def _component_hull(rows: Rows) -> list[tuple[int, int]]:
     right = _chain([*zip(reversed(y), reversed(x1), strict=True), (y[0], x0[0])])
     hull = [(x, yy) for yy, x in left[:-1] + right[:-1]][::-1]
     if len(hull) < 3:  # a segment: `_hull` order, from its last point
-        return _hull([*zip(x0, y, strict=True), *zip(x1, y, strict=True)])[::-1]
+        return integer_hull([*zip(x0, y, strict=True), *zip(x1, y, strict=True)])[::-1]
     k = hull.index((x0[0], y[0])) + 1
     return hull[k:] + hull[:k]
 

@@ -1,0 +1,128 @@
+## q159 bb493c301 2026-12-05T01:21:20Z
+inspyrenet-fast v0: 27.100 ms  peak 891 MiB  MAD-GT 18.620e-3  vs v0 max 0.0000 mean 0.0000e-3
+Traceback (most recent call last):
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/results/kgap_trt/insp_conv/ab.py", line 21, in <module>
+    for _ in range(5): m(*args, **kw)
+                       ~^^^^^^^^^^^^^
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/_core/model.py", line 230, in call
+    out = fn(self, *args, **kwargs)
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/_core/model.py", line 451, in call
+    return fn(self, *args, **kwargs)
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/matting/_api.py", line 118, in __call__
+    maps = unbatch(self._batched(run, x, t, graph_input=graph_input), image)
+                   ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/_core/model.py", line 912, in _batched
+    outs = [fn(*(None if x is None else x[i : i + step] for x in inputs)) for i in range(0, n, step)]
+            ~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/matting/_api.py", line 114, in run
+    out = self._runner(chunk, tri)
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/_core/model.py", line 428, in call
+    return disabled(self, *a, **k) if torch.compiler.is_compiling() else run(self, *a, **k)
+                                                                         ~~~^^^^^^^^^^^^^^^
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/_core/model.py", line 416, in run
+    return checked(eager, self, *a, **k)
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/_core/kernels.py", line 848, in checked
+    out = fn(*args, **kwargs)
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/matting/models/inspyrenet/model.py", line 250, in __call__
+    y = torch.sigmoid(self._nets(self._normalize(x).to(self.dtype)).float())
+                      ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/matting/models/inspyrenet/model.py", line 244, in _nets
+    return torch.cat([self._net(x[i : i + step]) for i in range(0, len(x), step)])
+                      ~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/matting/models/inspyrenet/model.py", line 335, in _net
+    return self.graphs(x)
+           ~~~~~~~~~~~^^^
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/shared/cuda_graphs.py", line 577, in __call__
+    return self.forward(*inputs)
+           ~~~~~~~~~~~~^^^^^^^^^
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/shared/cuda_graphs.py", line 215, in call
+    return fn(*args)
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/matting/models/inspyrenet/model.py", line 240, in _net
+    return self.net.forward_inspyre(x)["saliency"][3]  # ty: ignore[call-non-callable] - the upstream class
+           ~~~~~~~~~~~~~~~~~~~~~~~~^^^
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/matting/models/inspyrenet/net/inspyrenet.py", line 79, in forward_inspyre
+    f3, d3 = self.decoder([x3, x4, x5]) #16
+             ~~~~~~~~~~~~^^^^^^^^^^^^^^
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/lib/python3.13/site-packages/torch/nn/modules/module.py", line 1783, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/lib/python3.13/site-packages/torch/nn/modules/module.py", line 1794, in _call_impl
+    return forward_call(*args, **kwargs)
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/matting/models/inspyrenet/net/modules/decoder_module.py", line 37, in forward
+    Hfx = self.Hattn(fx)
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/lib/python3.13/site-packages/torch/nn/modules/module.py", line 1783, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/lib/python3.13/site-packages/torch/nn/modules/module.py", line 1794, in _call_impl
+    return forward_call(*args, **kwargs)
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/matting/models/inspyrenet/net/modules/layers.py", line 161, in forward
+    projected_query = self.query_conv(x).view(*view).permute(0, 2, 1)
+                      ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^
+RuntimeError: view size is not compatible with input tensor's size and stride (at least one dimension spans across two contiguous subspaces). Use .reshape(...) instead.
+inspyrenet v0: 52.705 ms  peak 1595 MiB  MAD-GT 17.457e-3  vs v0 max 0.0000 mean 0.0000e-3
+Traceback (most recent call last):
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/results/kgap_trt/insp_conv/ab.py", line 21, in <module>
+    for _ in range(5): m(*args, **kw)
+                       ~^^^^^^^^^^^^^
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/_core/model.py", line 230, in call
+    out = fn(self, *args, **kwargs)
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/_core/model.py", line 451, in call
+    return fn(self, *args, **kwargs)
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/matting/_api.py", line 118, in __call__
+    maps = unbatch(self._batched(run, x, t, graph_input=graph_input), image)
+                   ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/_core/model.py", line 912, in _batched
+    outs = [fn(*(None if x is None else x[i : i + step] for x in inputs)) for i in range(0, n, step)]
+            ~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/matting/_api.py", line 114, in run
+    out = self._runner(chunk, tri)
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/_core/model.py", line 428, in call
+    return disabled(self, *a, **k) if torch.compiler.is_compiling() else run(self, *a, **k)
+                                                                         ~~~^^^^^^^^^^^^^^^
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/_core/model.py", line 416, in run
+    return checked(eager, self, *a, **k)
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/_core/kernels.py", line 848, in checked
+    out = fn(*args, **kwargs)
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/matting/models/inspyrenet/model.py", line 250, in __call__
+    y = torch.sigmoid(self._nets(self._normalize(x).to(self.dtype)).float())
+                      ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/matting/models/inspyrenet/model.py", line 244, in _nets
+    return torch.cat([self._net(x[i : i + step]) for i in range(0, len(x), step)])
+                      ~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/matting/models/inspyrenet/model.py", line 335, in _net
+    return self.graphs(x)
+           ~~~~~~~~~~~^^^
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/shared/cuda_graphs.py", line 574, in __call__
+    return self.forward(*inputs)
+           ~~~~~~~~~~~~^^^^^^^^^
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/shared/cuda_graphs.py", line 215, in call
+    return fn(*args)
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/matting/models/inspyrenet/model.py", line 240, in _net
+    return self.net.forward_inspyre(x)["saliency"][3]  # ty: ignore[call-non-callable] - the upstream class
+           ~~~~~~~~~~~~~~~~~~~~~~~~^^^
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/matting/models/inspyrenet/net/inspyrenet.py", line 79, in forward_inspyre
+    f3, d3 = self.decoder([x3, x4, x5]) #16
+             ~~~~~~~~~~~~^^^^^^^^^^^^^^
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/lib/python3.13/site-packages/torch/nn/modules/module.py", line 1783, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/lib/python3.13/site-packages/torch/nn/modules/module.py", line 1794, in _call_impl
+    return forward_call(*args, **kwargs)
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/matting/models/inspyrenet/net/modules/decoder_module.py", line 37, in forward
+    Hfx = self.Hattn(fx)
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/lib/python3.13/site-packages/torch/nn/modules/module.py", line 1783, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/lib/python3.13/site-packages/torch/nn/modules/module.py", line 1794, in _call_impl
+    return forward_call(*args, **kwargs)
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/matting/models/inspyrenet/net/modules/layers.py", line 161, in forward
+    projected_query = self.query_conv(x).view(*view).permute(0, 2, 1)
+                      ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^
+RuntimeError: view size is not compatible with input tensor's size and stride (at least one dimension spans across two contiguous subspaces). Use .reshape(...) instead.
+inspyrenet v0: 52.754 ms  peak 1595 MiB  MAD-GT 17.457e-3  vs v0 max 0.0000 mean 0.0000e-3
+inspyrenet v7: 47.038 ms  peak 1924 MiB  MAD-GT 17.457e-3  vs v0 max 0.0337 mean 0.0173e-3
+## q161 bb493c301 2026-12-05T01:25:55Z
+inspyrenet v0: 52.655 ms  peak 1595 MiB  MAD-GT 17.457e-3  vs v0 max 0.0000 mean 0.0000e-3
+inspyrenet v3: 46.923 ms  peak 1924 MiB  MAD-GT 17.457e-3  vs v0 max 0.0337 mean 0.0173e-3
+inspyrenet v0: 52.704 ms  peak 1595 MiB  MAD-GT 17.457e-3  vs v0 max 0.0000 mean 0.0000e-3
+inspyrenet v15: 47.514 ms  peak 1924 MiB  MAD-GT 17.456e-3  vs v0 max 0.0253 mean 0.0172e-3

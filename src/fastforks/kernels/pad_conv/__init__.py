@@ -18,6 +18,7 @@ import torch
 
 from fastforks._core.kernels import cuda_device, current_stream, shared_library
 from fastforks.kernels import dpt_fused
+from fastforks.kernels._gemm import row_stride
 from fastforks.kernels.dpt_fused import ACT_NONE, ACT_RELU, EpiArgs
 
 __all__ = ["ACT_NONE", "ACT_RELU", "PadConv", "load", "precise_cfg"]
@@ -119,7 +120,8 @@ class PadConv:
         g = (_I * 11)(b, h, w_, c, k, r, s, ph, pw, sh, sw)
         cfg = precise_cfg(k, r, s) if precise else self.rules.conv_cfg(m, k)
         rc = self.lib.pc_conv(cfg, x.data_ptr(), w.data_ptr(), g, e, current_stream())
-        self._check(rc, f"conv {tuple(x.shape)} * {tuple(w.shape)}")
+        if rc:
+            self._check(rc, f"conv {tuple(x.shape)} * {tuple(w.shape)}")
         return y
 
     def gemm(
@@ -135,7 +137,7 @@ class PadConv:
         kk = x.shape[-1]
         m = x.numel() // kk
         n = w.shape[0]
-        lda = dpt_fused._rows(x, m, kk, "x")  # noqa: SLF001 - the same validation
+        lda = row_stride(x, m, kk, "x", "pad_conv")
         if w.dtype != torch.float16 or not w.is_contiguous() or w.shape[1] != kk:
             msg = f"pad_conv: weight must be contiguous fp16 [N, {kk}], got {tuple(w.shape)}"
             raise ValueError(msg)
@@ -167,8 +169,8 @@ class PadConv:
         e = PadEpiArgs()
         e.bias = None if bias is None else bias.data_ptr()
         if res is not None:
-            e.res, e.lres = res.data_ptr(), dpt_fused._rows(res, m, n, "res")  # noqa: SLF001
-        e.y, e.ldy = y.data_ptr(), n if padded else dpt_fused._rows(y, m, n, "out")  # noqa: SLF001
+            e.res, e.lres = res.data_ptr(), row_stride(res, m, n, "res", "pad_conv")
+        e.y, e.ldy = y.data_ptr(), n if padded else row_stride(y, m, n, "out", "pad_conv")
         if y2 is not None:
             e.y2, e.ldy2 = y2.data_ptr(), n
         e.act = act
@@ -184,13 +186,8 @@ class PadConv:
         b, hs, ws, c = x.shape
         hd, wd = size
         y = x.new_empty((b, hd + 2, wd + 2, c))
-        f32 = torch.float32
-        if align_corners:
-            sh = (torch.tensor(hs - 1, dtype=f32) / (hd - 1)).item() if hd > 1 else 0.0
-            sw = (torch.tensor(ws - 1, dtype=f32) / (wd - 1)).item() if wd > 1 else 0.0
-        else:
-            sh = (torch.tensor(hs, dtype=f32) / hd).item()
-            sw = (torch.tensor(ws, dtype=f32) / wd).item()
+        sh = dpt_fused.resize_scale(hs, hd, align_corners=align_corners)
+        sw = dpt_fused.resize_scale(ws, wd, align_corners=align_corners)
         rc = self.lib.pc_bilinear(
             x.data_ptr(), b, hs, ws, y.data_ptr(), hd, wd, c, sh, sw, int(align_corners), 1, current_stream()
         )

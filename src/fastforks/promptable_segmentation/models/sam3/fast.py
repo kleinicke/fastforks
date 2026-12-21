@@ -6,13 +6,15 @@
   bias + GELU epilogue (the GELU implementation follows the existing dpt_fused device policy). The pairwise RoPE
   layout becomes the epilogue's half-split one by reordering each q / k head's weight rows (evens, then odds): q . k
   is unchanged by the same permutation of both, v keeps its order.
-- neck: the transposed and plain convolutions channels-last on `cudnn_hacc` (fp16 accumulation)
+- neck: channels-last fp16 convolutions. On measured devices the non-overlapping upsamplers and pointwise
+  projections use `dpt_fused` GEMMs, leaving the 3 x 3 convolutions on `cudnn_hacc`.
 
 Input: the normalised `[1, 3, 1008, 1008]` image; output: the three neck levels in float16 (channels-last).
 """
 
 from __future__ import annotations
 
+import sys
 from collections import deque
 from typing import TYPE_CHECKING, cast
 
@@ -22,8 +24,9 @@ import torch.nn.functional as F
 from fastforks._core.errors import BackendUnavailableError
 from fastforks._core.half import fp16_accumulate, fp32_accumulate
 from fastforks.kernels import cudnn_hacc, fastbb, sam3_fpn, sam3_tracker, torch_ln, vit_gemm
-from fastforks.kernels.dpt_fused import DptFused
+from fastforks.kernels.dpt_fused import DptFused, shuffle_weights
 from fastforks.shared.host_blocks import HostBlocks
+from fastforks.shared.patches import patch_rows
 
 from .net.sam3 import GRID, HEAD, rope_tables
 
@@ -113,6 +116,7 @@ class FastEncoder:
         ln = vit.layer_norm
         self.ln_pre = (ln.weight.detach().half().to(device), ln.bias.detach().half().to(device), ln.eps)
         self.ropes = {window: _rope_table(window, 1.0, device), 0: _rope_table(GRID, window / GRID, device)}
+        self.shuffle_neck = sys.platform == "linux" and torch.cuda.get_device_capability(device) == (12, 0)
         self.neck = [self._fpn(f, device) for f in cast("list[FpnLayer]", list(enc.neck.fpn_layers))]
 
     @staticmethod
@@ -138,19 +142,29 @@ class FastEncoder:
             "fc2_b": h(m.fc2.bias),
         }
 
-    @staticmethod
-    def _fpn(f: FpnLayer, device: torch.device) -> list[tuple[str, torch.Tensor, torch.Tensor]]:
+    def _fpn(self, f: FpnLayer, device: torch.device) -> list[tuple[str, torch.Tensor, torch.Tensor]]:
         cl = torch.channels_last
         ops = []
         for layer in f.scale_layers:
             if isinstance(layer, torch.nn.ConvTranspose2d):
+                if self.shuffle_neck:
+                    rows, bias, scale = shuffle_weights(layer, device)
+                    if bias is None or scale != 2:  # noqa: PLR2004 - fixed SAM pyramid step
+                        msg = "SAM 3 expects a biased 2x upsampler"
+                        raise BackendUnavailableError(msg)
+                    ops.append(("shuffle", rows, bias))
+                    continue
                 w = layer.weight.detach().half().to(device, memory_format=cl)
                 ops.append(("deconv", w, _bias(layer).half().to(device).view(1, -1, 1, 1)))
             else:
                 ops.append(("gelu", torch.empty(0), torch.empty(0)))
         for conv in (f.proj1, f.proj2):
             w = conv.weight.detach().half().to(device, memory_format=cl)
-            ops.append(("conv", w, _bias(conv).half().to(device)))
+            bias = _bias(conv).half().to(device)
+            if self.shuffle_neck and conv.kernel_size == (1, 1):
+                ops.append(("linear", w.flatten(1), bias))
+            else:
+                ops.append(("conv", w, bias))
         return ops
 
     def _weights(self) -> Iterator[dict[str, torch.Tensor]]:
@@ -177,41 +191,49 @@ class FastEncoder:
         return self.fused.gemm(hid.view(b, n, -1), p["fc2_w"], p["fc2_b"], res=x, out=x)
 
     def trunk(self, image: torch.Tensor) -> torch.Tensor:
-        """Normalised `[1, 3, 1008, 1008]` -> `[1, 72, 72, C]` fp16."""
+        """Normalised `[B, 3, 1008, 1008]` -> `[B, 72, 72, C]` fp16."""
         s = self.stride
-        if image.shape[0] != 1 or image.shape[2:] != (GRID * s, GRID * s):
+        if image.shape[1:] != (3, GRID * s, GRID * s):
             msg = f"SAM 3 kernels encoder takes a {GRID * s}-pixel square input, got {tuple(image.shape)}"
             raise BackendUnavailableError(msg)
         # The stride-14 patch conv as patchify + GEMM (cuDNN runs it as a slow fp32-accumulate conv: 0.60 -> 0.21 ms).
-        patches = image.half().reshape(-1, GRID, s, GRID, s).permute(1, 3, 0, 2, 4).reshape(GRID * GRID, -1)
+        return self.trunk_patches(patch_rows(image, s))
+
+    def trunk_patches(self, patches: torch.Tensor) -> torch.Tensor:
+        """Encode contiguous token-major patches for each input frame."""
+        batch = patches.shape[0]
         with fp32_accumulate():
-            x = F.linear(patches, self.patch).view(1, GRID, GRID, -1)
+            x = F.linear(patches.flatten(0, 1), self.patch).view(batch, GRID, GRID, -1)
         h = w = GRID
         c = x.shape[-1]
         x = self.ln(x + self.pos, *self.ln_pre)
         s, k = self.window, GRID // self.window
 
-        def part(z: torch.Tensor) -> torch.Tensor:  # [1, 72, 72, C] -> [9, 576, C]
-            return z.view(k, s, k, s, c).permute(0, 2, 1, 3, 4).reshape(k * k, s * s, c)
+        def part(z: torch.Tensor) -> torch.Tensor:  # [B, 72, 72, C] -> [B * 9, 576, C]
+            return z.view(batch, k, s, k, s, c).permute(0, 1, 3, 2, 4, 5).reshape(batch * k * k, s * s, c)
 
-        def unpart(z: torch.Tensor) -> torch.Tensor:  # [9, 576, C] -> [1, 5184, C]
-            return z.view(k, k, s, s, c).permute(0, 2, 1, 3, 4).reshape(1, h * w, c)
+        def unpart(z: torch.Tensor) -> torch.Tensor:  # [B * 9, 576, C] -> [B, 5184, C]
+            return z.view(batch, k, k, s, s, c).permute(0, 1, 3, 2, 4, 5).reshape(batch, h * w, c)
 
         windowed = False
-        x = x.reshape(1, h * w, c)
+        x = x.reshape(batch, h * w, c)
         for p, layout in zip(self._weights(), self.layout, strict=True):
             if bool(layout[0]) != windowed:
-                x = part(x.view(1, h, w, c)) if layout[0] else unpart(x)
+                x = part(x.view(batch, h, w, c)) if layout[0] else unpart(x)
                 windowed = not windowed
             x = self._block(p, x, layout)
         if windowed:
             x = unpart(x)
-        return x.view(1, h, w, c)
+        return x.view(batch, h, w, c)
 
-    @staticmethod
-    def _level(ops: list[tuple[str, torch.Tensor, torch.Tensor]], x: torch.Tensor) -> torch.Tensor:
+    def _level(self, ops: list[tuple[str, torch.Tensor, torch.Tensor]], x: torch.Tensor) -> torch.Tensor:
         for kind, w, b in ops:
-            if kind == "deconv":
+            if kind in ("shuffle", "linear"):
+                shuffle = (x.shape[2], x.shape[3], 2, 2) if kind == "shuffle" else None
+                rows = x.permute(0, 2, 3, 1).contiguous()
+                x = self.fused.gemm(rows, w, b, shuffle=shuffle).permute(0, 3, 1, 2)
+                del rows
+            elif kind == "deconv":
                 x = cudnn_hacc.deconv_half_acc(x, w, (0, 0), (2, 2)).add_(b)
             elif kind == "gelu":
                 x = F.gelu(x)
@@ -235,13 +257,9 @@ def pixel_decode(decoder: PixelDecoder, feats: list[torch.Tensor]) -> torch.Tens
     """
     x = feats[-1]
     for conv, norm, skip in zip(decoder.conv_layers, decoder.norms, reversed(feats[:-1]), strict=True):
+        conv = cast("torch.nn.Conv2d", conv)
         x = cudnn_hacc.conv_half_acc(
-            sam3_fpn.nearest_add(x, skip),
-            conv.weight,  # ty: ignore[invalid-argument-type]
-            conv.bias,  # ty: ignore[invalid-argument-type]
-            (1, 1),
-            (1, 1),
-            fuse_bias=True,
+            sam3_fpn.nearest_add(x, skip), conv.weight, conv.bias, (1, 1), (1, 1), fuse_bias=True
         )
         # Retain the reduction layout and fp16 rounding points of group_norm_relu.
         b, c, h, w = x.shape

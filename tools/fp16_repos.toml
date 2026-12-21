@@ -1,12 +1,19 @@
 # Float16 copies of weight files, hosted as `fastforks/<ref>-fp16` (only for weights with a clearly open licence,
-# Apache-2.0 / MIT / BSD, ungated). A card serves one through `fp16 = { name, size, sha256, url }` in its weights entry
+# Apache-2.0 / MIT / BSD / CC-BY-4.0, ungated). CC-BY copies retain attribution, terms and a change notice.
+# A card serves one through `fp16 = { name, size, sha256, url }` in its weights entry
 # (`FileSpec.fp16`; `locate(half=True)`), only where the float16 network gets exactly the same tensors by casting the
-# float32 file on load: `tools/fp16_identity.py` proves it per model and mode (results/fp16_identity/). The repos hold
+# float32 file on load: `tools/fp16_identity.py` proves it per model and mode (results/fp16_identity/); a pre-folded
+# copy (`folded`) is proved the same way by `tools/fp16_autokeep.py --fold` (results/fp16_fold/). The repos hold
 # LICENSE, NOTICE (Apache), README, config.json, the conversion script and the file; `revision` is the commit the
 # cards pin. `tests/test_policy.py::test_fp16_repos_*` checks this table against the cards.
 #
+# Paddle entries use tools/convert_paddle_fp16.py with the matching inference.json, preserving the original stream
+# format. Each detector and recognizer has its own source digest, conversion and pinned revision.
+#
 # Keys: revision (commit of the repo), licence (SPDX of the weights), source (the float32 file's sha256), file
-# (name = sha256 of the float16 file), keep (key prefixes kept in float32 by `tools/convert_fp16.py --keep`, if any).
+# (name = sha256 of the float16 file), keep (key prefixes kept in float32 by `tools/convert_fp16.py --keep`, if any),
+# cast_token_embeddings (opt into --cast-token-embeddings for tables the CUDA runner casts before use),
+# folded (number of BatchNorms folded into the layer before them before the float16 step; metadata `fastforks_folded_bn`).
 
 [birefnet-lite-fp16]
 revision = "1c2ae6e76739de5f2bd31fa5df6605e885e339e9"
@@ -28,18 +35,20 @@ keep = ["upsample1.", "upsample2."]
 file = { "ben2-fp16.safetensors" = "4b9625508302278bda89d343f8b21f9e8b554536d039da7cb04b7337d958ba6a" }
 
 [dfine-s-coco-fp16]
-revision = "22d85a912709cb208186f0d45300801a1960bd5e"
+revision = "854d74bb539182c6b692b4a7a3370aca2243c872"
 licence = "Apache-2.0"
 source = "a144baff3a27bfd538fe37b11fa8d4fca5744b8c054b5301e7c699a1379cd18f"
-keep = ["model.backbone.", "model.encoder.downsample_convs.", "model.encoder.fpn_blocks.", "model.encoder.lateral_convs.", "model.encoder.pan_blocks.", "model.encoder_input_proj."]
-file = { "dfine-s-coco-fp16.safetensors" = "1ed0b00da9bd45f81c4a55185f2e83be18c2e1690a34f7c8db8977aad91a1894" }
+keep = ["model.backbone.model.encoder.stages.0.", "model.backbone.model.encoder.stages.1.", "model.backbone.model.encoder.stages.2.blocks.0.layers.", "model.backbone.model.encoder.stages.2.blocks.1.layers.", "model.backbone.model.encoder.stages.2.downsample.", "model.backbone.model.encoder.stages.3.blocks.0.layers.", "model.backbone.model.encoder.stages.3.downsample.", "model.decoder.layers.0.encoder_attn.", "model.decoder.layers.1.encoder_attn.", "model.decoder.layers.2.encoder_attn.", "model.encoder.downsample_convs.0.", "model.encoder.downsample_convs.1.conv2.", "model.encoder.encoder.0.layers.0.self_attn.out_proj.", "model.encoder.encoder.0.layers.0.self_attn.q_proj.", "model.encoder.encoder.0.layers.0.self_attn.v_proj.", "model.encoder.fpn_blocks.0.conv2.", "model.encoder.fpn_blocks.0.conv3.", "model.encoder.fpn_blocks.0.csp_rep1.", "model.encoder.fpn_blocks.0.csp_rep2.", "model.encoder.fpn_blocks.1.conv2.", "model.encoder.fpn_blocks.1.conv3.", "model.encoder.fpn_blocks.1.csp_rep1.", "model.encoder.fpn_blocks.1.csp_rep2.", "model.encoder.lateral_convs.", "model.encoder.pan_blocks.0.conv2.", "model.encoder.pan_blocks.0.conv3.", "model.encoder.pan_blocks.0.csp_rep1.", "model.encoder.pan_blocks.0.csp_rep2.", "model.encoder.pan_blocks.1.conv2.", "model.encoder.pan_blocks.1.conv3.", "model.encoder.pan_blocks.1.csp_rep1.", "model.encoder.pan_blocks.1.csp_rep2."]
+folded = 99
+file = { "dfine-s-coco-fp16.safetensors" = "941c312361126f72231bb4698e27939a2b1fd802c7000cb82b701a56c0b77c0a" }
 
 [dfine-m-coco-fp16]
-revision = "a871c77c89ba634dac799c6978a7a162bfbd7208"
+revision = "77c870cbc0642f244fae2b3b255b36eb1297a436"
 licence = "Apache-2.0"
 source = "5a53154fb87af91ad1ca3081599f21423a5681c46b613e15f2ff556837b02634"
-keep = ["model.backbone.", "model.encoder.downsample_convs.", "model.encoder.fpn_blocks.", "model.encoder.lateral_convs.", "model.encoder.pan_blocks.", "model.encoder_input_proj."]
-file = { "dfine-m-coco-fp16.safetensors" = "baf4b3ead25f45933e3c17a1a9c1902d4a923e97e5e6520b18112d017decdbfb" }
+keep = ["model.backbone.model.encoder.stages.0.", "model.backbone.model.encoder.stages.1.", "model.backbone.model.encoder.stages.2.blocks.0.layers.", "model.backbone.model.encoder.stages.2.blocks.1.layers.", "model.backbone.model.encoder.stages.2.blocks.2.layers.", "model.backbone.model.encoder.stages.2.downsample.", "model.backbone.model.encoder.stages.3.blocks.0.layers.0.conv2.", "model.backbone.model.encoder.stages.3.blocks.0.layers.1.", "model.backbone.model.encoder.stages.3.blocks.0.layers.2.", "model.backbone.model.encoder.stages.3.blocks.0.layers.3.", "model.backbone.model.encoder.stages.3.downsample.", "model.decoder.layers.0.encoder_attn.", "model.decoder.layers.1.encoder_attn.", "model.decoder.layers.2.encoder_attn.", "model.decoder.layers.3.encoder_attn.", "model.encoder.downsample_convs.", "model.encoder.encoder.0.layers.0.self_attn.", "model.encoder.fpn_blocks.0.conv2.", "model.encoder.fpn_blocks.0.conv3.", "model.encoder.fpn_blocks.0.csp_rep1.", "model.encoder.fpn_blocks.0.csp_rep2.", "model.encoder.fpn_blocks.1.conv2.", "model.encoder.fpn_blocks.1.conv3.", "model.encoder.fpn_blocks.1.csp_rep1.", "model.encoder.fpn_blocks.1.csp_rep2.", "model.encoder.lateral_convs.", "model.encoder.pan_blocks.0.conv2.", "model.encoder.pan_blocks.0.csp_rep1.", "model.encoder.pan_blocks.0.csp_rep2.", "model.encoder.pan_blocks.1.conv2.", "model.encoder.pan_blocks.1.conv3.", "model.encoder.pan_blocks.1.csp_rep1.", "model.encoder.pan_blocks.1.csp_rep2.", "model.encoder_input_proj.0."]
+folded = 133
+file = { "dfine-m-coco-fp16.safetensors" = "11cccdf5a8a63208e4c4449c3a26ce36a728b0d226dff5b3100fe55ac62bd053" }
 
 [tipsv2-l14-fp16]
 revision = "3b27255be6b73fc91141ed52f6a5a77c81350be6"
@@ -201,11 +210,12 @@ source = "aa56bd9f500f5c5dc3ae1daf9c600c3cd1c347baaf92047ba5ed9db2d53778ab"
 file = { "pe-spatial-b16-512-fp16.safetensors" = "f4b394bb9ccf713936ef672787dd9a0b239b3bb0036eff9b070c9222031f6576" }
 
 [efficientformer-l7-snap-dist-in1k-fp16]
-revision = "e358c45fd1745290056c967732cd8580bb9d6e83"
+revision = "600f3e18f36d6c3d5ff16362a979253d5dd388a8"
 licence = "Apache-2.0"
 source = "c497103536ff7d140713aea3d5122100f791e74c3f4fa132e471848b160b3d68"
-keep = ["stages.0.", "stages.1.", "stages.2.", "stages.3.blocks.1.token_mixer.", "stages.3.blocks.2.token_mixer.", "stages.3.blocks.3.token_mixer.", "stages.3.blocks.4.token_mixer.", "stages.3.blocks.5.token_mixer.", "stages.3.blocks.6.token_mixer.", "stages.3.blocks.7.token_mixer.", "stages.3.blocks.8.token_mixer.", "stages.3.downsample.", "stem."]
-file = { "efficientformer-l7-snap-dist-in1k-fp16.safetensors" = "b7a580fb765d80e861abf084a380627ed2d1230e7d113df10cd04b7676a83e75" }
+keep = ["stages.0.", "stages.1.blocks.", "stages.2.blocks.", "stages.3.blocks.2.mlp.", "stages.3.blocks.3.mlp.fc1.", "stages.3.blocks.4.mlp.fc2.", "stages.3.blocks.6.mlp.fc1.", "stages.3.blocks.8.mlp.fc1."]
+folded = 65
+file = { "efficientformer-l7-snap-dist-in1k-fp16.safetensors" = "44efe6ea5d970fe0c096f6662ff8187172ddffbd90f47eb598876eaf774d7a1c" }
 
 [coatnet-2-rw-224-sw-in12k-ft-in1k-fp16]
 revision = "87944dfef47bfad092588059fa239a16bf359ae0"
@@ -283,11 +293,11 @@ keep = ["stages.0.blocks.0.conv1_1x1.", "stages.0.blocks.1.conv1_1x1.", "stages.
 file = { "coatnet-0-rw-224-sw-in1k-fp16.safetensors" = "6406840e33df735c906fc6df54d840d99c8a9724129458b2c34245457673f0e7" }
 
 [efficientvit-b2-r288-in1k-fp16]
-revision = "8dd1202f18a0be815ddbb71a00e1d52060df5edd"
+revision = "bdfb4e39ec90909e0981fed15c676c1c8a541390"
 licence = "Apache-2.0"
 source = "f5726851b5c55fab49f8302a79c3a898814e11bc20df76cc23cab28ae15c7328"
-keep = ["head.in_conv.", "stages.0.", "stages.1.", "stages.2.blocks.0.main.depth_conv.", "stages.2.blocks.0.main.point_conv.", "stages.2.blocks.1.context_module.main.proj.", "stages.2.blocks.1.local_module.main.depth_conv.", "stages.2.blocks.1.local_module.main.point_conv.", "stages.2.blocks.2.context_module.main.aggreg.0.0.", "stages.2.blocks.2.context_module.main.proj.", "stages.2.blocks.2.local_module.main.depth_conv.", "stages.2.blocks.2.local_module.main.point_conv.", "stages.2.blocks.3.context_module.main.proj.", "stages.2.blocks.3.local_module.main.depth_conv.", "stages.2.blocks.3.local_module.main.point_conv.", "stages.2.blocks.4.context_module.main.aggreg.0.0.", "stages.2.blocks.4.context_module.main.proj.", "stages.2.blocks.4.local_module.main.depth_conv.", "stages.2.blocks.4.local_module.main.point_conv.", "stages.3.blocks.0.main.depth_conv.", "stages.3.blocks.0.main.point_conv.", "stages.3.blocks.1.context_module.main.proj.", "stages.3.blocks.1.local_module.main.depth_conv.", "stages.3.blocks.1.local_module.main.point_conv.", "stages.3.blocks.2.context_module.main.proj.", "stages.3.blocks.2.local_module.main.depth_conv.", "stages.3.blocks.2.local_module.main.point_conv.", "stages.3.blocks.3.context_module.main.proj.", "stages.3.blocks.3.local_module.main.depth_conv.", "stages.3.blocks.3.local_module.main.point_conv.", "stages.3.blocks.4.context_module.main.proj.", "stages.3.blocks.4.local_module.main.depth_conv.", "stages.3.blocks.4.local_module.main.point_conv.", "stages.3.blocks.5.context_module.main.proj.", "stages.3.blocks.5.local_module.main.depth_conv.", "stages.3.blocks.5.local_module.main.point_conv.", "stages.3.blocks.6.context_module.main.proj.", "stages.3.blocks.6.local_module.main.depth_conv.", "stages.3.blocks.6.local_module.main.point_conv.", "stem."]
-file = { "efficientvit-b2-r288-in1k-fp16.safetensors" = "2299a429b5f93453f8dbb7ba8182c47400c42e11858c0f7019732ab4671e31b8" }
+folded = 47
+file = { "efficientvit-b2-r288-in1k-fp16.safetensors" = "580e2d646e0372434dfe5d34945c2748f8c22ef37a0ee17083c5782595609187" }
 
 [pe-core-s16-384-fp16]
 revision = "533b2e0843505427ae46af24dac3620a08d87ae3"
@@ -323,18 +333,18 @@ keep = ["head.", "patch_embed.", "stages.0.", "stages.1.blocks.0.local_conv.", "
 file = { "tiny-vit-21m-224-dist-in22k-ft-in1k-fp16.safetensors" = "e965a15682311bd6c43cefd696b49a28767dbb158b8f6183930cc96bf29b6b6c" }
 
 [hgnetv2-b4-ssld-stage2-ft-in1k-fp16]
-revision = "369e3d1665fc16c0c0f2c263736f0caf0f707b79"
+revision = "c3d066d2b491bad462759b6be45e32e9b556674b"
 licence = "Apache-2.0"
 source = "8d05f750c5301cd5c7d5139ae2417d13711da2c6ab067653579848bf31dcbeba"
-keep = ["stages.", "stem."]
-file = { "hgnetv2-b4-ssld-stage2-ft-in1k-fp16.safetensors" = "ddc5b0c82eae4c0dff0b343ebdf292d8765016fca6261c75ce93ef02a0530c8e" }
+folded = 80
+file = { "hgnetv2-b4-ssld-stage2-ft-in1k-fp16.safetensors" = "85df57a73b58b983a5feddfebd87d1e89d5df5f2ff6d6588e178472f1fd00434" }
 
 [hgnetv2-b3-ssld-stage2-ft-in1k-fp16]
-revision = "0c862a3093ef9551d9a1d387bf4eaee89e1acfcd"
+revision = "f10bff6c4c511b643742c7a376b798e6e56a5603"
 licence = "Apache-2.0"
 source = "f9769b32ab1f6a4f127821f5776f6a19b736149af4f3ec22bab339748bf2dac7"
-keep = ["stages.", "stem."]
-file = { "hgnetv2-b3-ssld-stage2-ft-in1k-fp16.safetensors" = "20308781ca6f6670c2c656fdfd5024df6b0e3cd745e485f187f1b0d2f02fad98" }
+folded = 70
+file = { "hgnetv2-b3-ssld-stage2-ft-in1k-fp16.safetensors" = "8c5a7c28d242b8924587671c379aa3a1e7f6d0b69a5ed92d9c9f08c0e1ff6b10" }
 
 [coatnet-nano-rw-224-sw-in1k-fp16]
 revision = "13ee155283ada1a470380b94f1e6cb2a816e86f8"
@@ -351,11 +361,11 @@ keep = ["stages.0.blocks.0.conv1_1x1.", "stages.0.blocks.0.conv2_kxk.", "stages.
 file = { "coatnet-rmlp-nano-rw-224-sw-in1k-fp16.safetensors" = "1851a8a476a596adeb95640e5ed686f1edf80da8ae61b1a77f4d64ac2c4777f8" }
 
 [hgnetv2-b2-ssld-stage2-ft-in1k-fp16]
-revision = "8e1feb03d3d89ebbcfa90949131de761a4b868fe"
+revision = "a9f616bd0db3192c4e957013d9a1bc5540e9f9e9"
 licence = "Apache-2.0"
 source = "184700043cfb108f74b88537344f37ab97060d2e47afe1485c823e551b85655a"
-keep = ["stages.", "stem."]
-file = { "hgnetv2-b2-ssld-stage2-ft-in1k-fp16.safetensors" = "56c088347fbab7162b749341ddb501d933b3db6aac426313383d269eed9ae886" }
+folded = 60
+file = { "hgnetv2-b2-ssld-stage2-ft-in1k-fp16.safetensors" = "1311c7a8202d7a7f1ee953ac06708c5fed0e70bb35acb2e664186e4df4f50ac3" }
 
 [tiny-vit-11m-224-dist-in22k-ft-in1k-fp16]
 revision = "18a9d59c5f62ac6322748ac5e0bbc6b3aa9f6a10"
@@ -416,11 +426,12 @@ source = "628611c656b3bd65d4a70fbf5526b62afe82d1b085ce6044685287fb78509daa"
 file = { "tapir-fp16.safetensors" = "8d6b5b0a4d81ba08df0852fe858a57a2af13c7850e37bbddef37321f1c6ccba7" }
 
 [efficientvit-sam-l0-fp16]
-revision = "0c5024c8ea97f6ded8a1af939f5a35e6f6190b56"
+revision = "9eef3a63ee5c34bb7b2403b6b4e4cc7b52d89da8"
 licence = "Apache-2.0"
 source = "c4f994b01a16d48bcf2fbbb089448cfbf58fae5811edfa8113c953b8b8cc64b8"
-keep = ["image_encoder.backbone.stages.0.", "image_encoder.backbone.stages.1.", "image_encoder.backbone.stages.2.", "image_encoder.backbone.stages.3.", "image_encoder.backbone.stages.4.op_list.0.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.0.main.point_conv.", "image_encoder.backbone.stages.4.op_list.1.context_module.main.aggreg.", "image_encoder.backbone.stages.4.op_list.1.context_module.main.proj.", "image_encoder.backbone.stages.4.op_list.1.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.1.local_module.main.point_conv.", "image_encoder.backbone.stages.4.op_list.2.context_module.main.aggreg.", "image_encoder.backbone.stages.4.op_list.2.context_module.main.proj.", "image_encoder.backbone.stages.4.op_list.2.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.2.local_module.main.point_conv.", "image_encoder.backbone.stages.4.op_list.3.context_module.main.aggreg.", "image_encoder.backbone.stages.4.op_list.3.context_module.main.proj.", "image_encoder.backbone.stages.4.op_list.3.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.3.local_module.main.point_conv.", "image_encoder.backbone.stages.4.op_list.4.context_module.main.aggreg.", "image_encoder.backbone.stages.4.op_list.4.context_module.main.proj.", "image_encoder.backbone.stages.4.op_list.4.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.4.local_module.main.point_conv.", "image_encoder.neck.", "mask_decoder.", "prompt_encoder."]
-file = { "efficientvit-sam-l0-fp16.safetensors" = "7899f50826dabae1d3ce41e3f61e5da342a3e65802269e6984febe594e8054ea" }
+keep = ["image_encoder.backbone.stages.0.", "image_encoder.backbone.stages.1.", "image_encoder.backbone.stages.2.op_list.0.", "image_encoder.backbone.stages.2.op_list.1.main.point_conv.", "image_encoder.backbone.stages.3.", "image_encoder.backbone.stages.4.op_list.0.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.1.context_module.main.aggreg.", "image_encoder.backbone.stages.4.op_list.1.context_module.main.proj.", "image_encoder.backbone.stages.4.op_list.1.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.2.context_module.main.aggreg.", "image_encoder.backbone.stages.4.op_list.2.context_module.main.proj.", "image_encoder.backbone.stages.4.op_list.2.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.3.context_module.main.aggreg.", "image_encoder.backbone.stages.4.op_list.3.context_module.main.proj.", "image_encoder.backbone.stages.4.op_list.3.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.4.context_module.main.aggreg.", "image_encoder.backbone.stages.4.op_list.4.context_module.main.proj.", "image_encoder.backbone.stages.4.op_list.4.local_module.main.depth_conv.", "image_encoder.neck.input_ops.", "image_encoder.neck.middle.op_list.0.main.point_conv.", "image_encoder.neck.middle.op_list.1.", "image_encoder.neck.middle.op_list.2.", "image_encoder.neck.middle.op_list.3.", "image_encoder.neck.output_ops.", "mask_decoder.", "prompt_encoder."]
+folded = 36
+file = { "efficientvit-sam-l0-fp16.safetensors" = "bebf661050905e70b76c746b14d44197e3ce0cfb532683d45a344f99069cdeba" }
 
 [depthsplat-small-re10k-fp16]
 revision = "a1dee53530ec6967a4bab33e5dcc32b9114cc668"
@@ -429,11 +440,12 @@ source = "cfeab6b10077ad9bd4097b82b029737221bfbbbd3b4dfca5fc0feaf860276506"
 file = { "depthsplat-small-re10k-fp16.safetensors" = "72e3330ab159f98a068522d82a656853decda0fe99c752946b231af77140fdc1" }
 
 [efficientvit-sam-l1-fp16]
-revision = "b7f3763beb629e187870efa91e625057f3677567"
+revision = "34cd93d4c8325f919632c8703b470bdca0490fbb"
 licence = "Apache-2.0"
 source = "fa151df2b9b96896accd505470755cdd293a4c50cdabac95478f3fbd86d9152b"
-keep = ["image_encoder.backbone.stages.0.", "image_encoder.backbone.stages.1.", "image_encoder.backbone.stages.2.", "image_encoder.backbone.stages.3.", "image_encoder.backbone.stages.4.op_list.0.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.0.main.point_conv.", "image_encoder.backbone.stages.4.op_list.1.context_module.main.aggreg.", "image_encoder.backbone.stages.4.op_list.1.context_module.main.proj.", "image_encoder.backbone.stages.4.op_list.1.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.1.local_module.main.point_conv.", "image_encoder.backbone.stages.4.op_list.2.context_module.main.aggreg.", "image_encoder.backbone.stages.4.op_list.2.context_module.main.proj.", "image_encoder.backbone.stages.4.op_list.2.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.2.local_module.main.point_conv.", "image_encoder.backbone.stages.4.op_list.3.context_module.main.aggreg.", "image_encoder.backbone.stages.4.op_list.3.context_module.main.proj.", "image_encoder.backbone.stages.4.op_list.3.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.3.local_module.main.point_conv.", "image_encoder.backbone.stages.4.op_list.4.context_module.main.aggreg.", "image_encoder.backbone.stages.4.op_list.4.context_module.main.proj.", "image_encoder.backbone.stages.4.op_list.4.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.4.local_module.main.point_conv.", "image_encoder.backbone.stages.4.op_list.5.context_module.", "image_encoder.backbone.stages.4.op_list.5.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.5.local_module.main.point_conv.", "image_encoder.backbone.stages.4.op_list.6.context_module.main.aggreg.", "image_encoder.backbone.stages.4.op_list.6.context_module.main.proj.", "image_encoder.backbone.stages.4.op_list.6.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.6.local_module.main.point_conv.", "image_encoder.neck.", "mask_decoder.", "prompt_encoder."]
-file = { "efficientvit-sam-l1-fp16.safetensors" = "8b6418d13f146484b937f801c73eefd5c10cb962969d8e0858c9aa01ceaceece" }
+keep = ["image_encoder.backbone.stages.0.", "image_encoder.backbone.stages.1.", "image_encoder.backbone.stages.2.", "image_encoder.backbone.stages.3.", "image_encoder.backbone.stages.4.op_list.0.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.1.context_module.", "image_encoder.backbone.stages.4.op_list.1.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.2.context_module.main.aggreg.", "image_encoder.backbone.stages.4.op_list.2.context_module.main.proj.", "image_encoder.backbone.stages.4.op_list.2.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.3.context_module.main.aggreg.", "image_encoder.backbone.stages.4.op_list.3.context_module.main.proj.", "image_encoder.backbone.stages.4.op_list.3.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.4.context_module.", "image_encoder.backbone.stages.4.op_list.4.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.5.context_module.", "image_encoder.backbone.stages.4.op_list.5.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.6.context_module.", "image_encoder.backbone.stages.4.op_list.6.local_module.main.depth_conv.", "image_encoder.neck.", "mask_decoder.", "prompt_encoder."]
+folded = 50
+file = { "efficientvit-sam-l1-fp16.safetensors" = "c2ec810b42340150d580fbdd4282900afe9fd9e45a29c5d793136291189c1b7b" }
 
 [bootstapir-fp16]
 revision = "4831b5dab3bde144dbc2a5e75748142d75d6d74b"
@@ -538,3 +550,1129 @@ revision = "a9bdf1f323aed7b0048132d59f13084a0aef2bf4"
 licence = "Apache-2.0"
 source = "a0a499d4a7c6d35bb5f11aa2b076eaacde06e66a08176eb3b3d362d80eb91bd8"
 file = { "pe-core-g14-448-fp16.safetensors" = "465dc778fbcc737be76d551ed5e66b84239c99defe14a4c21fdfe7ea1649eb5e" }
+
+[efficientformer-l1-snap-dist-in1k-fp16]
+revision = "1fe26aeb20c9927d0ac6ae529617ecac07cdd8e8"
+licence = "Apache-2.0"
+source = "dab9ad0e328fe94a9c155497dc3f46cb456ae0223e19184d377e03adc3e3e08e"
+keep = ["stages.0.", "stages.1.blocks.", "stages.2.blocks.0.mlp.fc2.", "stages.2.blocks.1.mlp.fc2.", "stages.2.blocks.2.", "stages.2.blocks.3.", "stages.2.blocks.4.mlp.fc2.", "stages.2.blocks.5.", "stages.3.blocks.0.mlp.fc2.", "stages.3.blocks.1.mlp.fc2.", "stages.3.blocks.2.mlp.fc2."]
+folded = 33
+file = { "efficientformer-l1-snap-dist-in1k-fp16.safetensors" = "0050e0eecd93b3475086dad7d0cb6e1abfbadd6d2ead0c52009430a64e712d25" }
+
+[efficientformer-l3-snap-dist-in1k-fp16]
+revision = "f4bc13cb2bfb4c28dc3bec4bf84ce5bea6df067c"
+licence = "Apache-2.0"
+source = "ab0c5bfd7c1863e6b7625a08615d0ea88b6acb978d30fdd0fbb24e2e12da3e2a"
+keep = ["stages.0.", "stages.1.blocks.", "stages.2.blocks.", "stages.3.blocks.0.mlp.fc2.", "stages.3.blocks.1.mlp.fc2."]
+folded = 49
+file = { "efficientformer-l3-snap-dist-in1k-fp16.safetensors" = "40135e8f8776a2ba0178f8912a7fd2857f23e619aaf954daaedca1d4c9e6adf2" }
+
+[hgnetv2-b5-ssld-stage2-ft-in1k-fp16]
+revision = "0714052560afc4318dac319eddae5b798acebdbc"
+licence = "Apache-2.0"
+source = "839782a6a43c68f93821ebed03795fb3d38989a208acd1011e7e61dceb9d2693"
+folded = 130
+file = { "hgnetv2-b5-ssld-stage2-ft-in1k-fp16.safetensors" = "06520a5e515a69ecf30ec30d9d1516a97d4f46a0af726e8701e753334a91776e" }
+
+[hgnetv2-b6-ssld-stage2-ft-in1k-fp16]
+revision = "0064df01ba7c2977926aa36e65c97b571c053a1e"
+licence = "Apache-2.0"
+source = "4febffb69be0dfa0773d15f1c800bdb51d220b9b6d1271ffe7567f815e68a745"
+folded = 174
+file = { "hgnetv2-b6-ssld-stage2-ft-in1k-fp16.safetensors" = "3ee64bf5b4e548cface2494a6b85b4022709230a5ae98599404a10479bd9e85b" }
+
+[dfine-l-coco-fp16]
+revision = "ddb3d7a09509c3062048addd5ae92abc6b8b7be3"
+licence = "Apache-2.0"
+source = "4e9d77ba937ab6eb8537b183c1c05372262daaa552e7682d721417042e24a8dc"
+keep = ["model.backbone.model.encoder.stages.0.", "model.backbone.model.encoder.stages.1.", "model.backbone.model.encoder.stages.2.blocks.0.layers.", "model.backbone.model.encoder.stages.2.blocks.1.aggregation.1.", "model.backbone.model.encoder.stages.2.blocks.1.layers.", "model.backbone.model.encoder.stages.2.blocks.2.layers.", "model.backbone.model.encoder.stages.2.downsample.", "model.backbone.model.encoder.stages.3.blocks.0.layers.", "model.backbone.model.encoder.stages.3.downsample.", "model.decoder.layers.0.encoder_attn.", "model.decoder.layers.1.encoder_attn.", "model.decoder.layers.2.encoder_attn.", "model.decoder.layers.3.encoder_attn.", "model.decoder.layers.4.encoder_attn.", "model.decoder.layers.5.encoder_attn.", "model.encoder.", "model.encoder_input_proj."]
+folded = 169
+file = { "dfine-l-coco-fp16.safetensors" = "4e9f65f7122317f14969979d824c36bd217e16b204fc022bc5732882d78c438d" }
+
+[dfine-x-coco-fp16]
+revision = "ef3d0c5aef9e32b88c2b2e02d11eef377589f355"
+licence = "Apache-2.0"
+source = "3ac6ea37c6c995ed65a10beeda703249e97aac1bb40bda18cfaa1c2f6cdca4c5"
+keep = ["model.backbone.model.encoder.stages.0.", "model.backbone.model.encoder.stages.1.blocks.0.", "model.backbone.model.encoder.stages.1.blocks.1.aggregation.", "model.backbone.model.encoder.stages.1.blocks.1.layers.1.", "model.backbone.model.encoder.stages.1.blocks.1.layers.2.", "model.backbone.model.encoder.stages.1.blocks.1.layers.3.", "model.backbone.model.encoder.stages.1.blocks.1.layers.4.", "model.backbone.model.encoder.stages.1.blocks.1.layers.5.", "model.backbone.model.encoder.stages.1.downsample.", "model.backbone.model.encoder.stages.2.blocks.0.aggregation.1.", "model.backbone.model.encoder.stages.2.blocks.0.layers.", "model.backbone.model.encoder.stages.2.blocks.1.aggregation.1.", "model.backbone.model.encoder.stages.2.blocks.1.layers.", "model.backbone.model.encoder.stages.2.blocks.2.aggregation.1.", "model.backbone.model.encoder.stages.2.blocks.2.layers.", "model.backbone.model.encoder.stages.2.blocks.3.aggregation.1.", "model.backbone.model.encoder.stages.2.blocks.3.layers.", "model.backbone.model.encoder.stages.2.blocks.4.aggregation.1.", "model.backbone.model.encoder.stages.2.blocks.4.layers.", "model.backbone.model.encoder.stages.2.downsample.", "model.backbone.model.encoder.stages.3.blocks.0.layers.", "model.backbone.model.encoder.stages.3.blocks.1.layers.0.conv2.", "model.backbone.model.encoder.stages.3.blocks.1.layers.1.", "model.backbone.model.encoder.stages.3.blocks.1.layers.2.", "model.backbone.model.encoder.stages.3.blocks.1.layers.3.", "model.backbone.model.encoder.stages.3.blocks.1.layers.4.", "model.backbone.model.encoder.stages.3.blocks.1.layers.5.", "model.backbone.model.encoder.stages.3.downsample.", "model.decoder.layers.0.encoder_attn.", "model.decoder.layers.1.encoder_attn.", "model.decoder.layers.2.encoder_attn.", "model.decoder.layers.3.encoder_attn.", "model.decoder.layers.4.encoder_attn.", "model.decoder.layers.5.encoder_attn.", "model.encoder.downsample_convs.", "model.encoder.encoder.0.layers.0.self_attn.", "model.encoder.fpn_blocks.0.", "model.encoder.fpn_blocks.1.conv2.", "model.encoder.fpn_blocks.1.conv3.", "model.encoder.fpn_blocks.1.conv4.", "model.encoder.fpn_blocks.1.csp_rep1.", "model.encoder.fpn_blocks.1.csp_rep2.", "model.encoder.lateral_convs.", "model.encoder.pan_blocks.0.conv2.", "model.encoder.pan_blocks.0.conv3.", "model.encoder.pan_blocks.0.conv4.", "model.encoder.pan_blocks.0.csp_rep1.", "model.encoder.pan_blocks.0.csp_rep2.", "model.encoder.pan_blocks.1.conv2.", "model.encoder.pan_blocks.1.conv3.", "model.encoder.pan_blocks.1.conv4.", "model.encoder.pan_blocks.1.csp_rep1.", "model.encoder.pan_blocks.1.csp_rep2.", "model.encoder_input_proj.0.", "model.encoder_input_proj.1."]
+folded = 222
+file = { "dfine-x-coco-fp16.safetensors" = "80c82c8d9741c70e7940c382f4649ebe1a167d69c8ad93e192bdb8c918dafcfb" }
+
+[efficientvit-sam-l2-fp16]
+revision = "a461671571b76a5396c1df895deee3c32014d305"
+licence = "Apache-2.0"
+source = "d4bfd842224cbb99de09acc3325e81ac5b7e8725c8fbdab152305e5d934bfe4a"
+keep = ["image_encoder.backbone.stages.0.", "image_encoder.backbone.stages.1.", "image_encoder.backbone.stages.2.", "image_encoder.backbone.stages.3.", "image_encoder.backbone.stages.4.op_list.0.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.0.main.inverted_conv.", "image_encoder.backbone.stages.4.op_list.1.context_module.", "image_encoder.backbone.stages.4.op_list.1.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.2.context_module.", "image_encoder.backbone.stages.4.op_list.2.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.3.context_module.", "image_encoder.backbone.stages.4.op_list.3.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.4.context_module.", "image_encoder.backbone.stages.4.op_list.4.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.4.local_module.main.point_conv.", "image_encoder.backbone.stages.4.op_list.5.context_module.", "image_encoder.backbone.stages.4.op_list.5.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.5.local_module.main.inverted_conv.", "image_encoder.backbone.stages.4.op_list.6.context_module.", "image_encoder.backbone.stages.4.op_list.6.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.7.context_module.", "image_encoder.backbone.stages.4.op_list.7.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.7.local_module.main.inverted_conv.", "image_encoder.backbone.stages.4.op_list.8.context_module.", "image_encoder.backbone.stages.4.op_list.8.local_module.main.depth_conv.", "image_encoder.neck.", "mask_decoder.", "prompt_encoder."]
+folded = 68
+file = { "efficientvit-sam-l2-fp16.safetensors" = "1a321bf3affbc94a16d3e98b1fa79e9aafda36bc3a2336e4992586193fc1659a" }
+
+[efficientvit-sam-xl0-fp16]
+revision = "c0dfebd6e4ccd4aaa3eaaf7e152a133bf33e2603"
+licence = "Apache-2.0"
+source = "9bc2f87bd23d6e6d1f7b5beff910f98835c7c333fac73e695bac0bec685968f8"
+keep = ["image_encoder.backbone.stages.0.", "image_encoder.backbone.stages.1.", "image_encoder.backbone.stages.2.", "image_encoder.backbone.stages.3.", "image_encoder.backbone.stages.4.", "image_encoder.backbone.stages.5.op_list.0.main.depth_conv.", "image_encoder.backbone.stages.5.op_list.1.context_module.main.aggreg.", "image_encoder.backbone.stages.5.op_list.1.context_module.main.proj.", "image_encoder.backbone.stages.5.op_list.1.local_module.main.depth_conv.", "image_encoder.backbone.stages.5.op_list.2.context_module.main.aggreg.", "image_encoder.backbone.stages.5.op_list.2.context_module.main.proj.", "image_encoder.backbone.stages.5.op_list.2.local_module.main.depth_conv.", "image_encoder.backbone.stages.5.op_list.3.context_module.main.aggreg.", "image_encoder.backbone.stages.5.op_list.3.context_module.main.proj.", "image_encoder.backbone.stages.5.op_list.3.local_module.main.depth_conv.", "image_encoder.neck.", "mask_decoder.", "prompt_encoder."]
+folded = 44
+file = { "efficientvit-sam-xl0-fp16.safetensors" = "eb82ffc06bd74a21dac105ed79fc845ceaf399e3e0e74882f714b2e0addd94f0" }
+
+[repvit-m0-9-dist-300e-in1k-fp16]
+revision = "ae763da1ead63d4603b48c10f5ffdebb7a10af64"
+licence = "Apache-2.0"
+source = "89440fd4da9cadffbf80c36b7aef1c3e4aefa133348e3d93f348112f8eff75f9"
+keep = ["head.", "stages.0.blocks.0.channel_mixer.", "stages.0.blocks.0.token_mixer.", "stages.0.blocks.1.", "stages.1.blocks.0.channel_mixer.", "stages.1.blocks.0.token_mixer.", "stages.1.blocks.1.", "stages.1.downsample.", "stages.2.blocks.0.channel_mixer.", "stages.2.blocks.0.token_mixer.", "stages.2.blocks.1.", "stages.2.blocks.10.channel_mixer.", "stages.2.blocks.10.token_mixer.", "stages.2.blocks.11.channel_mixer.conv2.", "stages.2.blocks.11.token_mixer.", "stages.2.blocks.12.channel_mixer.", "stages.2.blocks.12.token_mixer.", "stages.2.blocks.13.", "stages.2.blocks.2.channel_mixer.", "stages.2.blocks.2.token_mixer.", "stages.2.blocks.3.", "stages.2.blocks.4.channel_mixer.", "stages.2.blocks.4.token_mixer.", "stages.2.blocks.5.", "stages.2.blocks.6.channel_mixer.conv1.", "stages.2.blocks.6.token_mixer.", "stages.2.blocks.7.channel_mixer.conv2.", "stages.2.blocks.7.token_mixer.", "stages.2.blocks.8.channel_mixer.", "stages.2.blocks.8.token_mixer.", "stages.2.blocks.9.", "stages.2.downsample.", "stages.3.blocks.0.token_mixer.", "stages.3.blocks.1.token_mixer.", "stages.3.downsample.channel_downsample.", "stages.3.downsample.pre_block.channel_mixer.conv2.", "stages.3.downsample.pre_block.token_mixer.", "stages.3.downsample.spatial_downsample."]
+folded = 83
+file = { "repvit-m0-9-dist-300e-in1k-fp16.safetensors" = "9feeca284bbe8b4fab49e97679e0ae8c8f212d82dd37e825dcbf2c9a6abcc9c9" }
+
+[repvit-m0-9-dist-450e-in1k-fp16]
+revision = "e6d7510aa9e16f194aaea4fe1b436aa72eed154c"
+licence = "Apache-2.0"
+source = "c2dd32622df856ea7a68d6b241c1623f0e6fbec8acde381a3519cb5a5463e9cf"
+keep = ["head.", "stages.0.blocks.0.channel_mixer.", "stages.0.blocks.0.token_mixer.", "stages.0.blocks.1.", "stages.1.blocks.0.channel_mixer.", "stages.1.blocks.0.token_mixer.", "stages.1.blocks.1.", "stages.1.downsample.", "stages.2.blocks.0.channel_mixer.", "stages.2.blocks.0.token_mixer.", "stages.2.blocks.1.", "stages.2.blocks.10.channel_mixer.conv2.", "stages.2.blocks.10.token_mixer.", "stages.2.blocks.11.channel_mixer.conv2.", "stages.2.blocks.11.token_mixer.", "stages.2.blocks.12.channel_mixer.", "stages.2.blocks.12.token_mixer.", "stages.2.blocks.13.channel_mixer.conv2.", "stages.2.blocks.13.token_mixer.", "stages.2.blocks.2.channel_mixer.", "stages.2.blocks.2.token_mixer.", "stages.2.blocks.3.", "stages.2.blocks.4.channel_mixer.", "stages.2.blocks.4.token_mixer.", "stages.2.blocks.5.", "stages.2.blocks.6.channel_mixer.conv1.", "stages.2.blocks.6.token_mixer.", "stages.2.blocks.7.channel_mixer.conv2.", "stages.2.blocks.7.token_mixer.", "stages.2.blocks.8.channel_mixer.", "stages.2.blocks.8.token_mixer.", "stages.2.blocks.9.", "stages.2.downsample.", "stages.3.blocks.0.token_mixer.", "stages.3.blocks.1.token_mixer.", "stages.3.downsample.channel_downsample.", "stages.3.downsample.pre_block.channel_mixer.conv2.", "stages.3.downsample.pre_block.token_mixer.", "stages.3.downsample.spatial_downsample."]
+folded = 83
+file = { "repvit-m0-9-dist-450e-in1k-fp16.safetensors" = "9d8fafc635b2464ba22fe4462a0858eb0bbc83230f033a168d154aa821875a20" }
+
+[repvit-m1-0-dist-300e-in1k-fp16]
+revision = "d49d09e969a6bf95bb7f01aed1cacfff131ac369"
+licence = "Apache-2.0"
+source = "792cf8a2e2651a1584bb5f23b9e38c3bfdf38da0dd2ecc6f0bdffa858356daa0"
+keep = ["head.", "stages.0.blocks.0.channel_mixer.", "stages.0.blocks.0.token_mixer.", "stages.0.blocks.1.", "stages.1.blocks.0.channel_mixer.", "stages.1.blocks.0.token_mixer.", "stages.1.blocks.1.", "stages.1.downsample.", "stages.2.blocks.0.channel_mixer.", "stages.2.blocks.0.token_mixer.", "stages.2.blocks.1.", "stages.2.blocks.10.channel_mixer.conv2.", "stages.2.blocks.10.token_mixer.", "stages.2.blocks.11.channel_mixer.conv2.", "stages.2.blocks.11.token_mixer.", "stages.2.blocks.12.channel_mixer.", "stages.2.blocks.12.token_mixer.", "stages.2.blocks.13.channel_mixer.conv2.", "stages.2.blocks.13.token_mixer.", "stages.2.blocks.2.channel_mixer.", "stages.2.blocks.2.token_mixer.", "stages.2.blocks.3.", "stages.2.blocks.4.channel_mixer.", "stages.2.blocks.4.token_mixer.", "stages.2.blocks.5.", "stages.2.blocks.6.channel_mixer.conv1.", "stages.2.blocks.6.token_mixer.", "stages.2.blocks.7.channel_mixer.conv2.", "stages.2.blocks.7.token_mixer.", "stages.2.blocks.8.channel_mixer.", "stages.2.blocks.8.token_mixer.", "stages.2.blocks.9.", "stages.2.downsample.", "stages.3.blocks.0.token_mixer.", "stages.3.blocks.1.token_mixer.", "stages.3.downsample.channel_downsample.", "stages.3.downsample.pre_block.channel_mixer.conv2.", "stages.3.downsample.pre_block.token_mixer.", "stages.3.downsample.spatial_downsample."]
+folded = 60
+file = { "repvit-m1-0-dist-300e-in1k-fp16.safetensors" = "5957143d069cdc6fbc59236e82d2066e5898d350bf18de834fcc95323234cd37" }
+
+[repvit-m1-0-dist-450e-in1k-fp16]
+revision = "a1591faf0632567a1bd0798d412d4742af8d4fae"
+licence = "Apache-2.0"
+source = "9350ed15b205ec9d4ebcde95333e8a9ad2ddda26510a358b57b81fd8a8fde055"
+keep = ["head.", "stages.0.blocks.0.channel_mixer.", "stages.0.blocks.0.token_mixer.", "stages.0.blocks.1.", "stages.1.blocks.0.channel_mixer.", "stages.1.blocks.0.token_mixer.", "stages.1.blocks.1.", "stages.1.downsample.", "stages.2.blocks.0.channel_mixer.", "stages.2.blocks.0.token_mixer.", "stages.2.blocks.1.", "stages.2.blocks.10.channel_mixer.", "stages.2.blocks.10.token_mixer.", "stages.2.blocks.11.", "stages.2.blocks.12.channel_mixer.", "stages.2.blocks.12.token_mixer.", "stages.2.blocks.13.", "stages.2.blocks.2.channel_mixer.", "stages.2.blocks.2.token_mixer.", "stages.2.blocks.3.", "stages.2.blocks.4.channel_mixer.", "stages.2.blocks.4.token_mixer.", "stages.2.blocks.5.", "stages.2.blocks.6.channel_mixer.conv1.", "stages.2.blocks.6.token_mixer.", "stages.2.blocks.7.channel_mixer.conv2.", "stages.2.blocks.7.token_mixer.", "stages.2.blocks.8.channel_mixer.", "stages.2.blocks.8.token_mixer.", "stages.2.blocks.9.", "stages.2.downsample.", "stages.3.blocks.0.token_mixer.", "stages.3.blocks.1.token_mixer.", "stages.3.downsample.channel_downsample.", "stages.3.downsample.pre_block.", "stages.3.downsample.spatial_downsample."]
+folded = 60
+file = { "repvit-m1-0-dist-450e-in1k-fp16.safetensors" = "605b6801d0081567180ef8120ef4d5d093ae5d5f53677d539186e6855a5a1889" }
+
+[repvit-m1-1-dist-300e-in1k-fp16]
+revision = "9027422680e863c87d193802b43b2e44e6ea883d"
+licence = "Apache-2.0"
+source = "0c1a155cef8febda765b17e27a6a8d5c201281bf8247700f9aa311cbaa5f47fb"
+keep = ["head.", "stages.0.blocks.0.channel_mixer.", "stages.0.blocks.0.token_mixer.", "stages.0.blocks.1.", "stages.1.blocks.0.channel_mixer.", "stages.1.blocks.0.token_mixer.", "stages.1.blocks.1.", "stages.1.downsample.", "stages.2.blocks.0.channel_mixer.", "stages.2.blocks.0.token_mixer.", "stages.2.blocks.1.", "stages.2.blocks.10.channel_mixer.", "stages.2.blocks.10.token_mixer.", "stages.2.blocks.11.channel_mixer.conv2.", "stages.2.blocks.11.token_mixer.", "stages.2.blocks.2.channel_mixer.", "stages.2.blocks.2.token_mixer.", "stages.2.blocks.3.", "stages.2.blocks.4.channel_mixer.", "stages.2.blocks.4.token_mixer.", "stages.2.blocks.5.", "stages.2.blocks.6.channel_mixer.conv1.", "stages.2.blocks.6.token_mixer.", "stages.2.blocks.7.channel_mixer.conv2.", "stages.2.blocks.7.token_mixer.", "stages.2.blocks.8.channel_mixer.", "stages.2.blocks.8.token_mixer.", "stages.2.blocks.9.", "stages.2.downsample.", "stages.3.blocks.0.token_mixer.", "stages.3.blocks.1.token_mixer.", "stages.3.downsample.channel_downsample.", "stages.3.downsample.pre_block.channel_mixer.conv2.", "stages.3.downsample.pre_block.token_mixer.", "stages.3.downsample.spatial_downsample."]
+folded = 56
+file = { "repvit-m1-1-dist-300e-in1k-fp16.safetensors" = "db61bbe9bc0955f22a1c209ce2241dd87bf4dd61dd2d23664e1103e372ccd315" }
+
+[repvit-m1-1-dist-450e-in1k-fp16]
+revision = "df858405921e8478510bf2c95f67d54116c2a051"
+licence = "Apache-2.0"
+source = "071d227f69657c02d1bee8ae3317772ce7f9540af6f7865bf27e3f051e2cd160"
+keep = ["head.", "stages.0.blocks.0.channel_mixer.", "stages.0.blocks.0.token_mixer.", "stages.0.blocks.1.", "stages.1.blocks.0.channel_mixer.", "stages.1.blocks.0.token_mixer.", "stages.1.blocks.1.", "stages.1.downsample.", "stages.2.blocks.0.channel_mixer.", "stages.2.blocks.0.token_mixer.", "stages.2.blocks.1.", "stages.2.blocks.10.channel_mixer.", "stages.2.blocks.10.token_mixer.", "stages.2.blocks.11.channel_mixer.conv2.", "stages.2.blocks.11.token_mixer.", "stages.2.blocks.2.channel_mixer.", "stages.2.blocks.2.token_mixer.", "stages.2.blocks.3.", "stages.2.blocks.4.channel_mixer.", "stages.2.blocks.4.token_mixer.", "stages.2.blocks.5.", "stages.2.blocks.6.channel_mixer.conv1.", "stages.2.blocks.6.token_mixer.", "stages.2.blocks.7.channel_mixer.conv2.", "stages.2.blocks.7.token_mixer.", "stages.2.blocks.8.channel_mixer.", "stages.2.blocks.8.token_mixer.", "stages.2.blocks.9.", "stages.2.downsample.", "stages.3.blocks.0.token_mixer.", "stages.3.blocks.1.token_mixer.", "stages.3.downsample.channel_downsample.", "stages.3.downsample.pre_block.channel_mixer.conv2.", "stages.3.downsample.pre_block.token_mixer.", "stages.3.downsample.spatial_downsample."]
+folded = 77
+file = { "repvit-m1-1-dist-450e-in1k-fp16.safetensors" = "48b9090b77173a24774c1c013a3b3266554fbe4d958d066e527729ed0da54a5e" }
+
+[repvit-m1-5-dist-300e-in1k-fp16]
+revision = "b9fcad17efade4ba120c8e36ea9a79c6bfb7f6f4"
+licence = "Apache-2.0"
+source = "1df0cc52b089c5e3c2d6566eadcba0f508328a683f54b9170a55560f5ebe8ff0"
+keep = ["head.", "stages.0.blocks.0.channel_mixer.", "stages.0.blocks.0.token_mixer.", "stages.0.blocks.1.", "stages.0.blocks.2.channel_mixer.", "stages.0.blocks.2.token_mixer.", "stages.0.blocks.3.", "stages.1.blocks.0.channel_mixer.", "stages.1.blocks.0.token_mixer.", "stages.1.blocks.1.", "stages.1.blocks.2.channel_mixer.", "stages.1.blocks.2.token_mixer.", "stages.1.blocks.3.", "stages.1.downsample.", "stages.2.blocks.0.channel_mixer.", "stages.2.blocks.0.token_mixer.", "stages.2.blocks.1.", "stages.2.blocks.10.channel_mixer.", "stages.2.blocks.10.token_mixer.", "stages.2.blocks.11.", "stages.2.blocks.12.channel_mixer.", "stages.2.blocks.12.token_mixer.", "stages.2.blocks.13.", "stages.2.blocks.14.channel_mixer.", "stages.2.blocks.14.token_mixer.", "stages.2.blocks.15.", "stages.2.blocks.16.channel_mixer.", "stages.2.blocks.16.token_mixer.", "stages.2.blocks.17.", "stages.2.blocks.18.channel_mixer.", "stages.2.blocks.18.token_mixer.", "stages.2.blocks.19.", "stages.2.blocks.2.channel_mixer.", "stages.2.blocks.2.token_mixer.", "stages.2.blocks.20.channel_mixer.", "stages.2.blocks.20.token_mixer.", "stages.2.blocks.21.", "stages.2.blocks.22.channel_mixer.", "stages.2.blocks.22.token_mixer.", "stages.2.blocks.23.", "stages.2.blocks.3.", "stages.2.blocks.4.channel_mixer.", "stages.2.blocks.4.token_mixer.", "stages.2.blocks.5.", "stages.2.blocks.6.channel_mixer.", "stages.2.blocks.6.token_mixer.", "stages.2.blocks.7.", "stages.2.blocks.8.channel_mixer.", "stages.2.blocks.8.token_mixer.", "stages.2.blocks.9.", "stages.2.downsample.", "stages.3.blocks.0.token_mixer.", "stages.3.blocks.1.token_mixer.", "stages.3.blocks.2.token_mixer.", "stages.3.blocks.3.token_mixer.", "stages.3.downsample.channel_downsample.", "stages.3.downsample.pre_block.", "stages.3.downsample.spatial_downsample."]
+folded = 92
+file = { "repvit-m1-5-dist-300e-in1k-fp16.safetensors" = "9b539e5a1d7596fb5458033d845281b09ec5c1205758d09d344f1be795c98e87" }
+
+[repvit-m1-5-dist-450e-in1k-fp16]
+revision = "879b6fbb719d420ec3c06557ddd36ef2c20b340d"
+licence = "Apache-2.0"
+source = "222d8399b87bc23e6b57557284d9660e09ca9ec950b840a3147f865b6175838f"
+keep = ["head.", "stages.0.blocks.0.channel_mixer.", "stages.0.blocks.0.token_mixer.", "stages.0.blocks.1.", "stages.0.blocks.2.channel_mixer.", "stages.0.blocks.2.token_mixer.", "stages.0.blocks.3.", "stages.1.blocks.0.channel_mixer.", "stages.1.blocks.0.token_mixer.", "stages.1.blocks.1.", "stages.1.blocks.2.channel_mixer.", "stages.1.blocks.2.token_mixer.", "stages.1.blocks.3.", "stages.1.downsample.", "stages.2.blocks.0.channel_mixer.", "stages.2.blocks.0.token_mixer.", "stages.2.blocks.1.", "stages.2.blocks.10.channel_mixer.", "stages.2.blocks.10.token_mixer.", "stages.2.blocks.11.", "stages.2.blocks.12.channel_mixer.", "stages.2.blocks.12.token_mixer.", "stages.2.blocks.13.", "stages.2.blocks.14.channel_mixer.", "stages.2.blocks.14.token_mixer.", "stages.2.blocks.15.", "stages.2.blocks.16.channel_mixer.", "stages.2.blocks.16.token_mixer.", "stages.2.blocks.17.", "stages.2.blocks.18.channel_mixer.", "stages.2.blocks.18.token_mixer.", "stages.2.blocks.19.", "stages.2.blocks.2.channel_mixer.", "stages.2.blocks.2.token_mixer.", "stages.2.blocks.20.", "stages.2.blocks.21.channel_mixer.conv2.", "stages.2.blocks.21.token_mixer.", "stages.2.blocks.22.channel_mixer.", "stages.2.blocks.22.token_mixer.", "stages.2.blocks.23.", "stages.2.blocks.3.", "stages.2.blocks.4.channel_mixer.", "stages.2.blocks.4.token_mixer.", "stages.2.blocks.5.", "stages.2.blocks.6.", "stages.2.blocks.7.", "stages.2.blocks.8.", "stages.2.blocks.9.", "stages.2.downsample.", "stages.3.blocks.0.token_mixer.", "stages.3.blocks.1.token_mixer.", "stages.3.blocks.2.token_mixer.", "stages.3.blocks.3.token_mixer.", "stages.3.downsample.channel_downsample.", "stages.3.downsample.pre_block.", "stages.3.downsample.spatial_downsample."]
+folded = 131
+file = { "repvit-m1-5-dist-450e-in1k-fp16.safetensors" = "d920507d6bd9a1bea8258b00bad5905b40e98767746ec1c45eaadf39341a4a85" }
+
+[repvit-m2-3-dist-300e-in1k-fp16]
+revision = "f0a2ca5bf24af94dd8842ecd99c6b653fb179800"
+licence = "Apache-2.0"
+source = "6fb7b94f16070547b1c6941873530093858edeef72cde0ce91f26e523501eff0"
+keep = ["head.", "stages.0.blocks.0.channel_mixer.", "stages.0.blocks.0.token_mixer.", "stages.0.blocks.1.", "stages.0.blocks.2.channel_mixer.", "stages.0.blocks.2.token_mixer.", "stages.0.blocks.3.", "stages.0.blocks.4.channel_mixer.", "stages.0.blocks.4.token_mixer.", "stages.0.blocks.5.", "stages.1.blocks.0.channel_mixer.", "stages.1.blocks.0.token_mixer.", "stages.1.blocks.1.", "stages.1.blocks.2.channel_mixer.", "stages.1.blocks.2.token_mixer.", "stages.1.blocks.3.", "stages.1.blocks.4.channel_mixer.", "stages.1.blocks.4.token_mixer.", "stages.1.blocks.5.", "stages.1.downsample.", "stages.2.blocks.0.channel_mixer.", "stages.2.blocks.0.token_mixer.", "stages.2.blocks.1.", "stages.2.blocks.10.channel_mixer.", "stages.2.blocks.10.token_mixer.", "stages.2.blocks.11.", "stages.2.blocks.12.channel_mixer.", "stages.2.blocks.12.token_mixer.", "stages.2.blocks.13.", "stages.2.blocks.14.channel_mixer.", "stages.2.blocks.14.token_mixer.", "stages.2.blocks.15.", "stages.2.blocks.16.channel_mixer.", "stages.2.blocks.16.token_mixer.", "stages.2.blocks.17.channel_mixer.conv2.", "stages.2.blocks.17.token_mixer.", "stages.2.blocks.18.channel_mixer.", "stages.2.blocks.18.token_mixer.", "stages.2.blocks.19.channel_mixer.conv1.", "stages.2.blocks.19.token_mixer.", "stages.2.blocks.2.channel_mixer.", "stages.2.blocks.2.token_mixer.", "stages.2.blocks.20.channel_mixer.", "stages.2.blocks.20.token_mixer.", "stages.2.blocks.21.channel_mixer.conv2.", "stages.2.blocks.21.token_mixer.", "stages.2.blocks.22.channel_mixer.", "stages.2.blocks.22.token_mixer.", "stages.2.blocks.23.", "stages.2.blocks.24.channel_mixer.", "stages.2.blocks.24.token_mixer.", "stages.2.blocks.25.", "stages.2.blocks.26.channel_mixer.", "stages.2.blocks.26.token_mixer.", "stages.2.blocks.27.", "stages.2.blocks.28.channel_mixer.", "stages.2.blocks.28.token_mixer.", "stages.2.blocks.29.", "stages.2.blocks.3.", "stages.2.blocks.30.channel_mixer.", "stages.2.blocks.30.token_mixer.", "stages.2.blocks.31.", "stages.2.blocks.32.channel_mixer.", "stages.2.blocks.32.token_mixer.", "stages.2.blocks.33.", "stages.2.blocks.4.channel_mixer.", "stages.2.blocks.4.token_mixer.", "stages.2.blocks.5.", "stages.2.blocks.6.channel_mixer.", "stages.2.blocks.6.token_mixer.", "stages.2.blocks.7.channel_mixer.conv2.", "stages.2.blocks.7.token_mixer.", "stages.2.blocks.8.channel_mixer.", "stages.2.blocks.8.token_mixer.", "stages.2.blocks.9.", "stages.2.downsample.", "stages.3.blocks.0.token_mixer.", "stages.3.blocks.1.token_mixer.", "stages.3.downsample.channel_downsample.", "stages.3.downsample.pre_block.channel_mixer.conv2.", "stages.3.downsample.pre_block.token_mixer.", "stages.3.downsample.spatial_downsample."]
+folded = 116
+file = { "repvit-m2-3-dist-300e-in1k-fp16.safetensors" = "61b69c075397197d306034b843e6feb322f2aa3ceb6926aaf8961129e3a115c8" }
+
+[shvit-s1-in1k-fp16]
+revision = "27199c7686b2172ab71b6af922d88992330c7b3c"
+licence = "MIT"
+source = "ba604812c7952d9b9c90fc0790651bfc669df573ca3d3bfdbdaec619a3986fad"
+keep = ["head.", "stages.0.blocks.0.conv.", "stages.0.blocks.1.conv.", "stages.1.blocks.0.conv.", "stages.1.blocks.1.conv.", "stages.1.blocks.2.conv.", "stages.1.blocks.3.conv.", "stages.1.downsample.0.", "stages.1.downsample.1.", "stages.1.downsample.2.conv1.", "stages.1.downsample.2.conv2.", "stages.1.downsample.2.se.", "stages.1.downsample.3.", "stages.2.blocks.0.conv.", "stages.2.blocks.1.conv.", "stages.2.blocks.2.conv.", "stages.2.blocks.3.conv.", "stages.2.blocks.4.conv.", "stages.2.downsample.0.", "stages.2.downsample.2.conv2.", "stages.2.downsample.3."]
+folded = 73
+file = { "shvit-s1-in1k-fp16.safetensors" = "210d1054125d5bd5415a76725b79d8a393138ab3aabb6be227d8b4fba866d2ee" }
+
+[shvit-s2-in1k-fp16]
+revision = "29fd32d963bf35dc6a69fb6172583bbed06151a2"
+licence = "MIT"
+source = "7a8861fe040a552ce75cf8d2dd7c443a69d51c56e8e5cc5d1219aa50677d0cee"
+keep = ["head.", "stages.0.blocks.0.conv.", "stages.0.blocks.1.conv.", "stages.1.blocks.0.conv.", "stages.1.blocks.1.conv.", "stages.1.blocks.2.conv.", "stages.1.blocks.3.conv.", "stages.1.downsample.0.", "stages.1.downsample.1.", "stages.1.downsample.2.conv1.", "stages.1.downsample.2.conv2.", "stages.1.downsample.2.se.fc1.", "stages.1.downsample.3.", "stages.2.blocks.0.conv.", "stages.2.blocks.1.conv.", "stages.2.blocks.2.conv.", "stages.2.blocks.3.conv.", "stages.2.blocks.4.conv.", "stages.2.downsample.0.", "stages.2.downsample.2.conv2.", "stages.2.downsample.3."]
+folded = 73
+file = { "shvit-s2-in1k-fp16.safetensors" = "378f9830bbffa8e5bc93ced35f643c7f8a7b36858f752562b465cb779f45aec8" }
+
+[shvit-s3-in1k-fp16]
+revision = "427ddea381bbbe4dc92f034b93ea3b117e479af7"
+licence = "MIT"
+source = "1d34510f19259c4ea7840e63fa4ed69d0160478c310eeb8bbd092c4e38ca41f1"
+keep = ["head.", "stages.0.blocks.0.conv.", "stages.0.blocks.1.conv.", "stages.0.blocks.2.conv.", "stages.1.blocks.0.conv.", "stages.1.blocks.1.conv.", "stages.1.blocks.2.conv.", "stages.1.blocks.3.conv.", "stages.1.blocks.4.conv.", "stages.1.downsample.0.", "stages.1.downsample.1.", "stages.1.downsample.2.conv1.", "stages.1.downsample.2.conv2.", "stages.1.downsample.2.se.", "stages.1.downsample.3.", "stages.1.downsample.4.", "stages.2.blocks.0.conv.", "stages.2.blocks.1.conv.", "stages.2.blocks.2.conv.", "stages.2.blocks.3.conv.", "stages.2.blocks.4.conv.", "stages.2.downsample.0.", "stages.2.downsample.1.", "stages.2.downsample.2.conv2.", "stages.2.downsample.3."]
+folded = 81
+file = { "shvit-s3-in1k-fp16.safetensors" = "b58c72a0b9c3cbfe5994e418f40147f6b16b337bf0bb232e2c6e169e406a0be7" }
+
+[shvit-s4-in1k-fp16]
+revision = "240531c9da8d61015a7e91e1a267c36118c16e3e"
+licence = "MIT"
+source = "5be4002f0bb6bde3bd57774b91357d5687f43b4dd780c71fd59c1523938f1b47"
+keep = ["head.", "stages.0.blocks.0.conv.", "stages.0.blocks.1.conv.", "stages.0.blocks.2.conv.", "stages.0.blocks.3.conv.", "stages.1.blocks.0.conv.", "stages.1.blocks.1.conv.", "stages.1.blocks.2.conv.", "stages.1.blocks.3.conv.", "stages.1.blocks.4.conv.", "stages.1.blocks.5.conv.", "stages.1.blocks.6.conv.", "stages.1.downsample.", "stages.2.blocks.0.conv.", "stages.2.blocks.1.conv.", "stages.2.blocks.2.conv.", "stages.2.blocks.3.conv.", "stages.2.blocks.4.conv.", "stages.2.blocks.5.conv.", "stages.2.downsample.0.", "stages.2.downsample.1.", "stages.2.downsample.2.conv2.", "stages.2.downsample.3.", "stages.2.downsample.4.m.pw1."]
+folded = 99
+file = { "shvit-s4-in1k-fp16.safetensors" = "93f72a76ea75df1841730e86f7d22892f160b639cecadc3741cf001178f8141d" }
+
+[depth-anything-v2-s-fp16]
+revision = "a2b0237d45eb4446c2aec618e10e672b11224df3"
+licence = "Apache-2.0"
+source = "715fade13be8f229f8a70cc02066f656f2423a59effd0579197bbf57860e1378"
+keep = ["depth_head.scratch.output_conv2.2.", "pretrained.blocks.0.attn.proj.", "pretrained.blocks.0.mlp.fc2.", "pretrained.blocks.1.attn.proj.", "pretrained.blocks.1.mlp.fc2.", "pretrained.blocks.10.attn.proj.", "pretrained.blocks.10.mlp.fc2.", "pretrained.blocks.11.attn.proj.", "pretrained.blocks.11.mlp.fc2.", "pretrained.blocks.2.attn.proj.", "pretrained.blocks.2.mlp.fc2.", "pretrained.blocks.3.attn.proj.", "pretrained.blocks.3.mlp.fc2.", "pretrained.blocks.4.attn.proj.", "pretrained.blocks.4.mlp.fc2.", "pretrained.blocks.5.attn.proj.", "pretrained.blocks.5.mlp.fc2.", "pretrained.blocks.6.attn.proj.", "pretrained.blocks.6.mlp.fc2.", "pretrained.blocks.7.attn.proj.", "pretrained.blocks.7.mlp.fc2.", "pretrained.blocks.8.attn.proj.", "pretrained.blocks.8.mlp.fc2.", "pretrained.blocks.9.attn.proj.", "pretrained.blocks.9.mlp.fc2."]
+file = { "depth-anything-v2-s-fp16.safetensors" = "e1df3f6b7f0423f6cc4c7862e73086537aca5c45800606b5c79dbbc23b652dd6" }
+
+[depth-anything-v2-metric-hypersim-s-fp16]
+revision = "f75d866ca267c153b3acb9ee1566210fdb8bd45e"
+licence = "Apache-2.0"
+source = "b782898d8a3e8be1f639de33837ed85e9b4b73e40f8f5e5cd99067588d722545"
+keep = ["depth_head.scratch.output_conv2.2.", "pretrained.blocks.0.attn.proj.", "pretrained.blocks.0.mlp.fc2.", "pretrained.blocks.1.attn.proj.", "pretrained.blocks.1.mlp.fc2.", "pretrained.blocks.10.attn.proj.", "pretrained.blocks.10.mlp.fc2.", "pretrained.blocks.11.attn.proj.", "pretrained.blocks.11.mlp.fc2.", "pretrained.blocks.2.attn.proj.", "pretrained.blocks.2.mlp.fc2.", "pretrained.blocks.3.attn.proj.", "pretrained.blocks.3.mlp.fc2.", "pretrained.blocks.4.attn.proj.", "pretrained.blocks.4.mlp.fc2.", "pretrained.blocks.5.attn.proj.", "pretrained.blocks.5.mlp.fc2.", "pretrained.blocks.6.attn.proj.", "pretrained.blocks.6.mlp.fc2.", "pretrained.blocks.7.attn.proj.", "pretrained.blocks.7.mlp.fc2.", "pretrained.blocks.8.attn.proj.", "pretrained.blocks.8.mlp.fc2.", "pretrained.blocks.9.attn.proj.", "pretrained.blocks.9.mlp.fc2."]
+file = { "depth-anything-v2-metric-hypersim-s-fp16.safetensors" = "7c36f6a1f66dd0c87cd50a21ce94f4b870b9ee67fd1006477199a1f480515998" }
+
+[depth-anything-v2-metric-vkitti-s-fp16]
+revision = "c03217a2241a59e887d99e779703e4f683495b9f"
+licence = "Apache-2.0"
+source = "9203e538d35255c90dda4b7fedb47ff33fe725497bcca3b1e53b3a65ee63f0cb"
+keep = ["depth_head.scratch.output_conv2.2.", "pretrained.blocks.0.attn.proj.", "pretrained.blocks.0.mlp.fc2.", "pretrained.blocks.1.attn.proj.", "pretrained.blocks.1.mlp.fc2.", "pretrained.blocks.10.attn.proj.", "pretrained.blocks.10.mlp.fc2.", "pretrained.blocks.11.attn.proj.", "pretrained.blocks.11.mlp.fc2.", "pretrained.blocks.2.attn.proj.", "pretrained.blocks.2.mlp.fc2.", "pretrained.blocks.3.attn.proj.", "pretrained.blocks.3.mlp.fc2.", "pretrained.blocks.4.attn.proj.", "pretrained.blocks.4.mlp.fc2.", "pretrained.blocks.5.attn.proj.", "pretrained.blocks.5.mlp.fc2.", "pretrained.blocks.6.attn.proj.", "pretrained.blocks.6.mlp.fc2.", "pretrained.blocks.7.attn.proj.", "pretrained.blocks.7.mlp.fc2.", "pretrained.blocks.8.attn.proj.", "pretrained.blocks.8.mlp.fc2.", "pretrained.blocks.9.attn.proj.", "pretrained.blocks.9.mlp.fc2."]
+file = { "depth-anything-v2-metric-vkitti-s-fp16.safetensors" = "ac9d3f0c46ee886eed93c3b164e099b75682badff320919dd1f4d1f9e8331de2" }
+
+[rife-4-25-fp16]
+revision = "b14fed6eb7840e005fdbdc7cdffef02207e0d4a3"
+licence = "MIT"
+source = "6615790efd627772917205db291f51cd392528a157ecbb2ecaeec3bff8eb6de2"
+file = { "rife-4.25-fp16.safetensors" = "ddd3b21e0bb3ee985d7bb70a43c34e615cabf7d62111e84eabc60ace4761ce2a" }
+
+[rife-4-26-fp16]
+revision = "08602f759c8e0ccf20986e351325505573a92a70"
+licence = "MIT"
+source = "45c7f74156704769dc9f85cfcaf8552e1e926f9399dcfa3a553dee88fac6f53f"
+file = { "rife-4.26-fp16.safetensors" = "4309116139a144ec4a33f4698b6069d48de16fa47a2f3c33aa8bda18e2915fa2" }
+
+[rife-4-25-lite-fp16]
+revision = "5a1c22812c0b5da6c1e3ae456cfef20dfb7a29f4"
+licence = "MIT"
+source = "81cdba223fe72a120130cc8552e5d2ecac824259d406f0c15323b3decf96b8b1"
+file = { "rife-4.25-lite-fp16.safetensors" = "2413d9ff9d24f67b34498b3c5d8c56d5316cbdf24ba2202d648be03acad18102" }
+
+[da3mono-large-fp16]
+revision = "dfc44187d7a13b19efd84ff57638e1494cdfdf53"
+licence = "Apache-2.0"
+source = "7a799a7f95eb8d4c404c2ca8be3dc3276b350a417ddc4420db72ba850cc0e960"
+keep = ["model.head.scratch.output_conv2.2.", "model.head.scratch.sky_output_conv2.2."]
+file = { "da3mono-large-fp16.safetensors" = "dae1debeaf5cd937cf8e5a66decb1ed7f425920122d7c368653a4fb06796a83a" }
+
+[da3metric-large-fp16]
+revision = "354300f3aaff44008b0c32c20b41b95f9b58175f"
+licence = "Apache-2.0"
+source = "bbea5b0b3ee389849cffa7ddae89de064a90abd2b055fc5aa99aac68db324776"
+keep = ["model.head.scratch.output_conv2.2.", "model.head.scratch.sky_output_conv2.2."]
+file = { "da3metric-large-fp16.safetensors" = "e494ce9895c7bd6665a9f0b72324b74885641fbe0c36b91c2cd60243f82c165a" }
+
+[prompt-depth-anything-s-fp16]
+revision = "1d51d73fed1a6e679719e479def10a7c8660d3a0"
+licence = "Apache-2.0"
+source = "51b99fef5e3c467f3ccd12f2f4687220e7f1e88f6a07fe21f7a66adffca2af99"
+keep = ["depth_head.scratch.output_conv2.2.", "pretrained.blocks.0.attn.proj.", "pretrained.blocks.0.mlp.fc2.", "pretrained.blocks.1.attn.proj.", "pretrained.blocks.1.mlp.fc2.", "pretrained.blocks.10.attn.proj.", "pretrained.blocks.10.mlp.fc2.", "pretrained.blocks.11.attn.proj.", "pretrained.blocks.11.mlp.fc2.", "pretrained.blocks.2.attn.proj.", "pretrained.blocks.2.mlp.fc2.", "pretrained.blocks.3.attn.proj.", "pretrained.blocks.3.mlp.fc2.", "pretrained.blocks.4.attn.proj.", "pretrained.blocks.4.mlp.fc2.", "pretrained.blocks.5.attn.proj.", "pretrained.blocks.5.mlp.fc2.", "pretrained.blocks.6.attn.proj.", "pretrained.blocks.6.mlp.fc2.", "pretrained.blocks.7.attn.proj.", "pretrained.blocks.7.mlp.fc2.", "pretrained.blocks.8.attn.proj.", "pretrained.blocks.8.mlp.fc2.", "pretrained.blocks.9.attn.proj.", "pretrained.blocks.9.mlp.fc2."]
+file = { "prompt-depth-anything-s-fp16.safetensors" = "9680a5b4adf045f63e9337d20813505b99a7e67707a969e0011415171da36608" }
+
+[vitpose-plus-huge-fp16]
+revision = "9e047bb256e17fd881e7d87bd0db83cdc3cfdcb3"
+licence = "Apache-2.0"
+source = "0ecb49f1ab0b18cc2f18446b8100442cec88bd99dd53779ad5a7f8c71aa08506"
+keep = ["head."]
+file = { "vitpose-plus-huge-fp16.safetensors" = "174f30006b266ead4a521f93e63c29ba1630a0ee18054604f38de4f95f1d1da2" }
+
+[hgnetv2-b0-ssld-stage2-ft-in1k-fp16]
+revision = "5790527b33c9836e287961b93f2f40a53b93eb6a"
+licence = "Apache-2.0"
+source = "a84094d2a9edc77106d797ee48ed41a806123f5ca786b32388f344577da0d150"
+folded = 42
+file = { "hgnetv2_b0.ssld_stage2_ft_in1k-fp16.safetensors" = "57be7621678c0796c59efd1b3a47e0b945466f0a2a19d6745a6004f9ac6a87a2" }
+
+[hgnetv2-b1-ssld-stage2-ft-in1k-fp16]
+revision = "5cd16c81bdf5a6e8468abf7fccbf554df84e6c43"
+licence = "Apache-2.0"
+source = "4a9d49b24bcab4d76136c5468ba9c982962cad85dda3efae4484446592331957"
+folded = 42
+file = { "hgnetv2_b1.ssld_stage2_ft_in1k-fp16.safetensors" = "7d1b829d01f736253297177dd502f85f4c87f55339fea3d6405b9161b8dbed3f" }
+
+[dfine-n-coco-fp16]
+revision = "ad9d2096d482c612bb47059754c5aa433e51ede3"
+licence = "Apache-2.0"
+source = "19e06bdc873da819920a8d373b879721a5b9759d822f8213220bb09abbdab58b"
+keep = ["model.encoder.fpn_blocks.0.csp_rep1.bottlenecks.", "model.encoder.fpn_blocks.0.csp_rep2.bottlenecks.", "model.encoder.pan_blocks.0.csp_rep1.bottlenecks.", "model.encoder.pan_blocks.0.csp_rep2.bottlenecks."]
+folded = 79
+file = { "dfine-n-coco-fp16.safetensors" = "4bf3ec51dde64af18e267d76dc7a7bf23e1fe0f7f93f37d08ef902c669c692bc" }
+
+[focalnet-tiny-srf-ms-in1k-fp16]
+revision = "b864e964b4e3ecb6a453ddd995dbcae5f6fa27b6"
+licence = "MIT"
+source = "fc5ae22ca9759f171412c54b6a866c0ca704946c5a92a011638fa6d2a052ce62"
+file = { "focalnet_tiny_srf.ms_in1k-fp16.safetensors" = "54147be8fd0588ff958a430990b0b45635916616129ee12e6a329ec60631b31c" }
+
+[focalnet-tiny-lrf-ms-in1k-fp16]
+revision = "42fc3e3796cf80b968717351be5ab21acba7e457"
+licence = "MIT"
+source = "f5f73a0b0430482a825f5b035925eef88df92f3ffe6ae4a0e81e71cf504c0a53"
+file = { "focalnet_tiny_lrf.ms_in1k-fp16.safetensors" = "e5f6a2482483c5e83414216213f0af6a873c991ba7989be2841ac8b5de3bef11" }
+
+[focalnet-small-srf-ms-in1k-fp16]
+revision = "26ed3dd24674ee03285d79db0e9d9b435a1ae5a0"
+licence = "MIT"
+source = "2590faabe2cd764757c514e1624ec0db271e2faec3f07f5210a07e696032ad6b"
+file = { "focalnet_small_srf.ms_in1k-fp16.safetensors" = "4d06b49c1bad6ccaf0b87cd7c17149ee7f92a93f93c501a91e28420472f4312e" }
+
+[focalnet-small-lrf-ms-in1k-fp16]
+revision = "e7a80a4a82b0f61a58c2642bf7e7ec07cedcfa3b"
+licence = "MIT"
+source = "c7d963802b47606d77fd3bc197e15192d98329c838d3ec967ad455baa56e7058"
+file = { "focalnet_small_lrf.ms_in1k-fp16.safetensors" = "29a1fd859543061dd7e5e68f74758f6966d99bf93f7e24d32f670ba9527c1e7c" }
+
+[focalnet-base-srf-ms-in1k-fp16]
+revision = "2f968de2f46641f5b99f2ac9eb1f091bb482eb98"
+licence = "MIT"
+source = "05a7ff7cda7eeb0e9d37f4949fea9dbda64f754ed55bb7465b929c49b32fb155"
+file = { "focalnet_base_srf.ms_in1k-fp16.safetensors" = "4f362168a84b02e0e57dc8b7f70af56af402ca97ec9aa1e493156200f2c52d2e" }
+
+[focalnet-base-lrf-ms-in1k-fp16]
+revision = "342e3d764a45f785345c2228c8567f5240729933"
+licence = "MIT"
+source = "e1c36016eaef14dc7e4eca4bdb1b23720c56278e593cbdb4e2a34a1b23915962"
+file = { "focalnet_base_lrf.ms_in1k-fp16.safetensors" = "ead185889d79882896a088d2ee2d28e02347851ae0b8decc0e8a69f27136d5e9" }
+
+[swin-base-patch4-window7-224-ms-in22k-ft-in1k-fp16]
+revision = "f534e3873bd3ca87dd91e3c9d6483e474571c6e9"
+licence = "MIT"
+source = "c5d8c5ec47726ea2f4fd2b60954972ffe9d765f2c166812ffc2b1d61eef02cb8"
+file = { "swin_base_patch4_window7_224.ms_in22k_ft_in1k-fp16.safetensors" = "1d130bdd8ec5d7419d594148eaa5191c0fd01d1ede72af1509f0ea3ace386607" }
+
+[mobilenetv1-100-ra4-e3600-r224-in1k-fp16]
+revision = "5307c8be9b0db523b1811f9f4dba7afec51d31b7"
+licence = "Apache-2.0"
+source = "15c2f1411deb8e0533acbb41fe9523062f80d444d0393e7ad2b429f41378efc3"
+folded = 27
+file = { "mobilenetv1_100.ra4_e3600_r224_in1k-fp16.safetensors" = "cb7c48ad13372119234fdd6ad33776983283de593194d43b02147c3132ca3e98" }
+
+[mobilenetv4-conv-medium-e500-r256-in1k-fp16]
+revision = "48a00d5ecf5f116c92fbec25421a7152cfbe6c3a"
+licence = "Apache-2.0"
+source = "35ca23dc46c0075d9acdcab06d30e5395c4d97e422d8cb5e5e627823aeb7c1fa"
+folded = 77
+file = { "mobilenetv4_conv_medium.e500_r256_in1k-fp16.safetensors" = "be0586f6941569396d01fb7e6cd5f2588bc5663a8ee147090e241062e85ded30" }
+
+[starnet-s1-in1k-fp16]
+revision = "292f354a8f6273b3774a2f9724668a02302dc983"
+licence = "Apache-2.0"
+source = "314e10df155cf83fc10ba60a936139c99dd21398a3ac44ab9d80933c402aaccd"
+folded = 35
+file = { "starnet_s1.in1k-fp16.safetensors" = "6f1d841d659b5c73c46669de84393b704dec5c4d65feac91e43d64fb9d4b2aa4" }
+
+[starnet-s2-in1k-fp16]
+revision = "759982ad9fe50e8deb560ba1e4da313b63d520e1"
+licence = "Apache-2.0"
+source = "dc73c27d1b714e2642fa78343a31f1d98e2013bd26d598b916394bfc0ea15999"
+folded = 27
+file = { "starnet_s2.in1k-fp16.safetensors" = "18c65b8b4393fff7b8a614f6b5fcdc83fb4e6cc2a939d0ab2b89d2fbf8a33675" }
+
+[starnet-s3-in1k-fp16]
+revision = "267535ee71254d4734d759351b532bcc8aba6492"
+licence = "Apache-2.0"
+source = "7fbdee07ac6b324626b0998361fc194b565529beec8fe61bc0b1039954af0cec"
+folded = 37
+file = { "starnet_s3.in1k-fp16.safetensors" = "97014f28f3709d0d02a662db9f10b116c9eb2e80133504842e80038680072acb" }
+
+[starnet-s4-in1k-fp16]
+revision = "64eefd959c20c468994598635d04b98e8a071fdb"
+licence = "Apache-2.0"
+source = "6d75002d5e77457c6a2fb5cbfe6d32f3504fbe8085792e8b701448a246b65911"
+folded = 51
+file = { "starnet_s4.in1k-fp16.safetensors" = "b3f87beca2b6f6fecffa307a51564a22c8187f4f889913105b63b84595deb63b" }
+
+[tiny-vit-5m-224-dist-in22k-ft-in1k-fp16]
+revision = "598f05dfa1c4965c0d7c36d2fd90d6c8a15ed1cf"
+licence = "Apache-2.0"
+source = "6887cbcb87b340515b477b1582bdada6a7cafff15720dd1a9c102b3aaa579c82"
+keep = ["head.", "patch_embed.", "stages.0.", "stages.1.blocks.0.local_conv.", "stages.1.blocks.1.local_conv.", "stages.1.downsample.", "stages.2.blocks.0.local_conv.", "stages.2.blocks.1.local_conv.", "stages.2.blocks.2.local_conv.", "stages.2.blocks.3.local_conv.", "stages.2.blocks.4.local_conv.", "stages.2.blocks.5.local_conv.", "stages.2.downsample.", "stages.3.blocks.0.local_conv.", "stages.3.blocks.1.local_conv.", "stages.3.downsample."]
+file = { "tiny_vit_5m_224.dist_in22k_ft_in1k-fp16.safetensors" = "dac9e77cf7a6a3969120c299445efa21c091b253468508cee2a5a78bf8bc2792" }
+
+[pe-core-t16-384-fp16]
+revision = "59cd0b285ae1381d7359719b169aa747e985b865"
+licence = "Apache-2.0"
+source = "d97f3436c9bf0cf067d92954d868012df87b74d438d153e386a4d2295166c253"
+file = { "pe-core-t16-384-fp16.safetensors" = "f7e111343b28bd3e8a9a6081ae0bb5c9a2b8dc9d48545bcc399cc28ad3383649" }
+
+[pe-spatial-t16-512-fp16]
+revision = "be75e9ff0d0e0b1397a5aa229b1581e21bf21d96"
+licence = "Apache-2.0"
+source = "7242055f36d8973c569cfdd1c26ebdef0f4c00e8e4acdad1a7ffc6e94fa8043a"
+file = { "pe-spatial-t16-512-fp16.safetensors" = "604e48cc267b62cc8979f323978dd527fbcdf90c42102f6fdb2a92d87f4a3600" }
+
+[sam2-1-hiera-tiny-video-fp16]
+revision = "5e2610f497b4db8f7123f74a6532f4f91903f616"
+licence = "Apache-2.0"
+source = "7402e0d864fa82708a20fbd15bc84245c2f26dff0eb43a4b5b93452deb34be69"
+keep = ["image_encoder.neck.convs.2.", "image_encoder.neck.convs.3.", "image_encoder.trunk.blocks.0.", "image_encoder.trunk.blocks.1.attn.", "image_encoder.trunk.blocks.1.proj.", "image_encoder.trunk.blocks.2.attn.proj.", "image_encoder.trunk.patch_embed.", "mask_downsample.", "maskmem_tpos_enc", "memory_attention.layers.0.cross_attn_image.", "memory_attention.layers.0.self_attn.k_proj.", "memory_attention.layers.0.self_attn.out_proj.", "memory_attention.layers.1.cross_attn_image.", "memory_attention.layers.1.self_attn.", "memory_attention.layers.2.cross_attn_image.", "memory_attention.layers.2.self_attn.out_proj.", "memory_attention.layers.2.self_attn.q_proj.", "memory_attention.layers.3.cross_attn_image.", "memory_attention.layers.3.self_attn.k_proj.", "memory_attention.layers.3.self_attn.out_proj.", "memory_encoder.fuser.layers.0.dwconv.", "memory_encoder.fuser.layers.1.dwconv.", "memory_encoder.mask_downsampler.encoder.0.", "memory_encoder.mask_downsampler.encoder.12.", "memory_encoder.mask_downsampler.encoder.3.", "memory_encoder.mask_downsampler.encoder.6.", "memory_encoder.out_proj.", "memory_encoder.pix_feat_proj.", "no_mem_embed", "no_mem_pos_enc", "no_obj_embed_spatial", "no_obj_ptr", "obj_ptr_proj.", "obj_ptr_tpos_proj.", "sam_mask_decoder.", "sam_prompt_encoder."]
+file = { "sam2.1-hiera-tiny-fp16.safetensors" = "dfe6dd474e7ac8612a8e74baf56242aedfc1b48f034eefef2e81ec6a86e7b20e" }
+
+[sam2-1-hiera-small-video-fp16]
+revision = "a6c79927833cee1f4af272651cf6d8e909decb3a"
+licence = "Apache-2.0"
+source = "6d1aa6f30de5c92224f8172114de081d104bbd23dd9dc5c58996f0cad5dc4d38"
+keep = ["image_encoder.neck.", "image_encoder.trunk.blocks.0.", "image_encoder.trunk.blocks.1.", "image_encoder.trunk.blocks.2.attn.", "image_encoder.trunk.blocks.2.mlp.layers.1.", "image_encoder.trunk.blocks.3.proj.", "image_encoder.trunk.blocks.4.attn.proj.", "image_encoder.trunk.blocks.5.attn.proj.", "image_encoder.trunk.blocks.7.attn.proj.", "image_encoder.trunk.blocks.8.attn.proj.", "image_encoder.trunk.blocks.9.attn.proj.", "image_encoder.trunk.patch_embed.", "mask_downsample.", "maskmem_tpos_enc", "memory_attention.layers.0.cross_attn_image.", "memory_attention.layers.0.self_attn.", "memory_attention.layers.1.cross_attn_image.", "memory_attention.layers.1.self_attn.", "memory_attention.layers.2.cross_attn_image.", "memory_attention.layers.2.self_attn.", "memory_attention.layers.3.cross_attn_image.", "memory_attention.layers.3.self_attn.", "memory_encoder.fuser.layers.0.dwconv.", "memory_encoder.fuser.layers.1.dwconv.", "memory_encoder.mask_downsampler.encoder.0.", "memory_encoder.mask_downsampler.encoder.12.", "memory_encoder.mask_downsampler.encoder.3.", "memory_encoder.mask_downsampler.encoder.6.", "memory_encoder.out_proj.", "memory_encoder.pix_feat_proj.", "no_mem_embed", "no_mem_pos_enc", "no_obj_embed_spatial", "no_obj_ptr", "obj_ptr_proj.", "obj_ptr_tpos_proj.", "sam_mask_decoder.", "sam_prompt_encoder."]
+file = { "sam2.1-hiera-small-fp16.safetensors" = "44bad21b7b1cb3d567cd3e88d33799bef65c90b468ee36372b22f79bff2c2053" }
+
+[sam2-1-hiera-base-plus-video-fp16]
+revision = "09f457ea1d4dd9fab4bd482efaa60d3c7d4be534"
+licence = "Apache-2.0"
+source = "a2345aede8715ab1d5d31b4a509fb160c5a4af1970f199d9054ccfb746c004c5"
+keep = ["image_encoder.neck.", "image_encoder.trunk.blocks.0.", "image_encoder.trunk.blocks.1.", "image_encoder.trunk.blocks.10.attn.", "image_encoder.trunk.blocks.11.attn.", "image_encoder.trunk.blocks.12.attn.", "image_encoder.trunk.blocks.13.attn.", "image_encoder.trunk.blocks.14.attn.", "image_encoder.trunk.blocks.15.attn.", "image_encoder.trunk.blocks.16.attn.", "image_encoder.trunk.blocks.17.attn.", "image_encoder.trunk.blocks.18.attn.", "image_encoder.trunk.blocks.19.attn.", "image_encoder.trunk.blocks.2.", "image_encoder.trunk.blocks.20.attn.", "image_encoder.trunk.blocks.21.proj.", "image_encoder.trunk.blocks.3.", "image_encoder.trunk.blocks.4.", "image_encoder.trunk.blocks.5.", "image_encoder.trunk.blocks.6.attn.", "image_encoder.trunk.blocks.7.attn.", "image_encoder.trunk.blocks.8.attn.", "image_encoder.trunk.blocks.8.mlp.layers.0.", "image_encoder.trunk.blocks.9.attn.", "image_encoder.trunk.patch_embed.", "mask_downsample.", "maskmem_tpos_enc", "memory_attention.layers.0.cross_attn_image.", "memory_attention.layers.0.self_attn.", "memory_attention.layers.1.cross_attn_image.", "memory_attention.layers.1.self_attn.", "memory_attention.layers.2.cross_attn_image.", "memory_attention.layers.2.self_attn.", "memory_attention.layers.3.cross_attn_image.", "memory_attention.layers.3.self_attn.", "memory_encoder.", "no_mem_embed", "no_mem_pos_enc", "no_obj_embed_spatial", "no_obj_ptr", "obj_ptr_proj.", "obj_ptr_tpos_proj.", "sam_mask_decoder.", "sam_prompt_encoder."]
+file = { "sam2.1-hiera-base-plus-fp16.safetensors" = "a26e790ca4bfd438abd38825e04da92fabfbc495f4e8a0b7bf56b240a60e0193" }
+
+[sam2-1-hiera-large-video-fp16]
+revision = "c2fc44d96292cedcbb2e4f5f4ff15c4987a2aff8"
+licence = "Apache-2.0"
+source = "2647878d5dfa5098f2f8649825738a9345572bae2d4350a2468587ece47dd318"
+keep = ["image_encoder.neck.", "image_encoder.trunk.blocks.0.", "image_encoder.trunk.blocks.1.", "image_encoder.trunk.blocks.10.", "image_encoder.trunk.blocks.11.", "image_encoder.trunk.blocks.12.attn.", "image_encoder.trunk.blocks.12.mlp.layers.0.", "image_encoder.trunk.blocks.13.", "image_encoder.trunk.blocks.14.", "image_encoder.trunk.blocks.15.", "image_encoder.trunk.blocks.16.attn.", "image_encoder.trunk.blocks.16.mlp.layers.1.", "image_encoder.trunk.blocks.17.", "image_encoder.trunk.blocks.18.", "image_encoder.trunk.blocks.19.", "image_encoder.trunk.blocks.2.", "image_encoder.trunk.blocks.20.attn.", "image_encoder.trunk.blocks.20.mlp.layers.0.", "image_encoder.trunk.blocks.21.", "image_encoder.trunk.blocks.22.", "image_encoder.trunk.blocks.23.", "image_encoder.trunk.blocks.24.", "image_encoder.trunk.blocks.25.attn.", "image_encoder.trunk.blocks.26.attn.", "image_encoder.trunk.blocks.26.mlp.layers.0.", "image_encoder.trunk.blocks.27.", "image_encoder.trunk.blocks.28.", "image_encoder.trunk.blocks.29.", "image_encoder.trunk.blocks.3.", "image_encoder.trunk.blocks.30.", "image_encoder.trunk.blocks.31.attn.", "image_encoder.trunk.blocks.31.mlp.layers.0.", "image_encoder.trunk.blocks.32.", "image_encoder.trunk.blocks.33.", "image_encoder.trunk.blocks.34.", "image_encoder.trunk.blocks.35.", "image_encoder.trunk.blocks.36.", "image_encoder.trunk.blocks.37.", "image_encoder.trunk.blocks.38.", "image_encoder.trunk.blocks.39.", "image_encoder.trunk.blocks.4.", "image_encoder.trunk.blocks.40.", "image_encoder.trunk.blocks.41.", "image_encoder.trunk.blocks.42.", "image_encoder.trunk.blocks.43.", "image_encoder.trunk.blocks.44.attn.proj.", "image_encoder.trunk.blocks.44.proj.", "image_encoder.trunk.blocks.45.attn.proj.", "image_encoder.trunk.blocks.46.attn.proj.", "image_encoder.trunk.blocks.47.attn.proj.", "image_encoder.trunk.blocks.5.", "image_encoder.trunk.blocks.6.", "image_encoder.trunk.blocks.7.", "image_encoder.trunk.blocks.8.", "image_encoder.trunk.blocks.9.", "image_encoder.trunk.patch_embed.", "mask_downsample.", "maskmem_tpos_enc", "memory_attention.layers.0.cross_attn_image.", "memory_attention.layers.0.self_attn.", "memory_attention.layers.1.cross_attn_image.", "memory_attention.layers.1.self_attn.", "memory_attention.layers.2.cross_attn_image.", "memory_attention.layers.2.self_attn.", "memory_attention.layers.3.cross_attn_image.", "memory_attention.layers.3.self_attn.", "memory_encoder.", "no_mem_embed", "no_mem_pos_enc", "no_obj_embed_spatial", "no_obj_ptr", "obj_ptr_proj.", "obj_ptr_tpos_proj.", "sam_mask_decoder.", "sam_prompt_encoder."]
+file = { "sam2.1-hiera-large-fp16.safetensors" = "1df1a1faac39db179b037fd8e7e01c6152c3b21a6b3767d2c40ca82df0ed0ba8" }
+
+[eva02-large-patch14-448-mim-m38m-ft-in22k-in1k-fp16]
+revision = "a55882ce246c09854087eea20ffa948f67c5e250"
+licence = "MIT"
+source = "1b54182f1f92613b96bc9e325f3795bde38bd1708233bb77a07d5c52eed2d638"
+file = { "eva02_large_patch14_448.mim_m38m_ft_in22k_in1k-fp16.safetensors" = "3d5da44457cf62a93e8e0e3e1a44a1b9a5a2daf2bebc9e72e42dce07ec12c800" }
+
+[vjepa2-vitl-fpc64-256-fp16]
+revision = "9f1001c61d0ce49110de1c29dc3d07eae2364168"
+licence = "MIT"
+source = "25466aef85727d16546c6cf8c99f12fcfad9cbca8225d45f23685e2e025b786b"
+file = { "vjepa2-vitl-fpc64-256-fp16.safetensors" = "6aba75e940a906859860409022c1aa6cdedb7c039555e5ca40361312f9f682f9" }
+
+[lw-detr-tiny-coco-fp16]
+revision = "c8bf3613f5217ff710986c0ca2b444672d5f64a4"
+licence = "Apache-2.0"
+source = "42dece9592febf9a340a660014710507cbfa50d04b5dd9b67c5514a9978813e6"
+keep = ["model.backbone.projector."]
+file = { "lw-detr-tiny-coco-fp16.safetensors" = "5465c91fcd74854fee9df54ceb1d88399f8a3079ffdf031ca8ceb9425068fab3" }
+
+[lw-detr-small-coco-fp16]
+revision = "948032cb6b2938ca97d1117bd94d905f46696bc2"
+licence = "Apache-2.0"
+source = "152597c899b33e07f929e501d2f3d9c87825b17170031632e33dceed172673b0"
+keep = ["model.backbone.projector."]
+file = { "lw-detr-small-coco-fp16.safetensors" = "31208d118702cc8fa193fcb1b0bf54e15df1928a861048f88399441bb026b8b4" }
+
+[lw-detr-medium-coco-fp16]
+revision = "878135f6540aefd8a675786b0b6f9fe4e3759852"
+licence = "Apache-2.0"
+source = "1707a8b1112d469f8edea743604f9ee4c6c8a3d13be1f54e5853e07cce61e16c"
+keep = ["model.backbone.projector."]
+file = { "lw-detr-medium-coco-fp16.safetensors" = "730f3c5c3488d689d6fe4d76239f8e30867694accddfc2286ec66f021a2c2b5a" }
+
+[lw-detr-large-coco-fp16]
+revision = "9057c1b8eb9e973cf7be9be520f741a8611174d0"
+licence = "Apache-2.0"
+source = "c9d4a1066e29df42e9bbe81cdaf0cd877c0d500e90c50d5cfbbf606f23f4ac5c"
+keep = ["model.backbone.projector."]
+file = { "lw-detr-large-coco-fp16.safetensors" = "d108c3425576af5d5952a23c0456fa875c1096246193988734c70cc549dc61c2" }
+
+[lw-detr-xlarge-coco-fp16]
+revision = "096d0eec285589f7c97e1958c099f8166a02c8cc"
+licence = "Apache-2.0"
+source = "2918313e50816fe9a9593e7f90a945b645c96492cdd2214002b15217b43979db"
+keep = ["model.backbone.projector."]
+file = { "lw-detr-xlarge-coco-fp16.safetensors" = "e98a7f0946b493df23923353f2b1fca9b66e5ad54ab231441e865aeef1f9f435" }
+
+[owlv2-b16-fp16]
+revision = "c12bc2284ee2524abee09857be35a49def0886c7"
+licence = "Apache-2.0"
+source = "e1e130b9e404cf91a75ad45644c1da9d7fa5284085eecc864266a6923efb99e7"
+keep = ["box_head.", "class_head.", "objectness_head.", "owlv2.visual_projection.", "box_bias"]
+cast_token_embeddings = true
+file = { "owlv2-b16-fp16.safetensors" = "186f3e60307845739381844b9a282de8b57fd0e74a16752a137d2486c5f96c45" }
+
+[owlv2-l14-fp16]
+revision = "6401b6d7b0b734950dfc49b3cbe8ae339203814e"
+licence = "Apache-2.0"
+source = "d1c2261503c55aaf400667a843a54a5167e3c696334674c4093d6d10f7f40075"
+keep = ["box_head.", "class_head.", "objectness_head.", "owlv2.visual_projection.", "box_bias"]
+cast_token_embeddings = true
+file = { "owlv2-l14-fp16.safetensors" = "87c992cf94f3228a1180f1519f8eac2ef0d4faaa41695aa484049207a2ffbd5f" }
+
+[siglip2-b16-256-text-fp16]
+revision = "53f69fb7c95d0135ad23025faf033ac690a3d563"
+licence = "Apache-2.0"
+source = "6125cacc01fa93bdc98a0c5101cefcd69b2ed1f8ab4f38d86f4ad5984f5dc863"
+cast_token_embeddings = true
+file = { "siglip2-b16-256-text-fp16.safetensors" = "e7076f783e0fb68a7535cd89640d1b6566ac28a64a7aa36b8763f59c80f447e4" }
+
+[siglip2-l16-256-text-fp16]
+revision = "8ad56b9bd2caa127f3bb3909f4608003790895ff"
+licence = "Apache-2.0"
+source = "fa34f822f016dbb167d8d0e3a8af99b5e199aa28573360d4295252b9ec418e2a"
+cast_token_embeddings = true
+file = { "siglip2-l16-256-text-fp16.safetensors" = "3ee7c9a838a1329b1dd96c2bfc52efd0f71ecb349b42209a615197a21283106f" }
+
+[grounding-dino-tiny-fp16]
+revision = "c4459381c800935f0536fbd9cafc9c1ad8267344"
+licence = "Apache-2.0"
+source = "1a2412ef99bd74bcd3c2a246fa1e48581f8889a1300c9051974741314fc042f3"
+keep = ["model.text_backbone.", "model.text_projection.", "bbox_embed."]
+file = { "grounding-dino-tiny-fp16.safetensors" = "92285f1413db8fc6b840a7ebe6ea082168b9d44d3ea8920907d3fcff9af3b411" }
+
+[grounding-dino-base-fp16]
+revision = "2ecd5eba1ed14fcb8ed3185b618ffc9129b6c006"
+licence = "Apache-2.0"
+source = "5548f844c928c4b6f411fa8cbcc2bfa8dbbba437cb1d513975519f93c2a9ed21"
+keep = ["model.text_backbone.", "model.text_projection.", "bbox_embed."]
+file = { "grounding-dino-base-fp16.safetensors" = "a96a96a249aec97ea5f07a8baf3e4f8c4205b80a170f66f85931def79ff1c26e" }
+
+[mm-grounding-dino-tiny-fp16]
+revision = "5cde86066c1dab8bb4cfee9d132f19117cd1486e"
+licence = "Apache-2.0"
+source = "ad9d9f5f8a94f1bb1ca1969e52e47ce31e97875f80ee07740c74e341839b8755"
+keep = ["model.text_backbone.", "model.text_projection.", "bbox_embed."]
+file = { "mm-grounding-dino-tiny-fp16.safetensors" = "9b186ec5b3f3a3d762d6e082c0d1ae703a8a42906dbc3c091ba773c6d7ef9579" }
+
+[mm-grounding-dino-base-fp16]
+revision = "3f741963f94761006e6e461afbccbbdbf08d8761"
+licence = "Apache-2.0"
+source = "c0b2e1d6ba3ff6c5f2737d22830157ab9859b23db6cb84e513ec3b1da66f5d8d"
+keep = ["model.text_backbone.", "model.text_projection.", "bbox_embed."]
+file = { "mm-grounding-dino-base-fp16.safetensors" = "820085b7dcf1c1155a28e55630543c2098213b6730df0f66c103a3de6a1b6561" }
+
+[bioclip-text-fp16]
+revision = "092d1e4b54a881cd74abcfe12ea108382047743d"
+licence = "MIT"
+source = "e380384f0c30d425d8c6c40f24471f9dd497fbdfa734a89c461a94aee95f0ef4"
+cast_token_embeddings = true
+file = { "bioclip-text-fp16.safetensors" = "fbd32896291536195f348f2064993d544d30dedcba193b467c5edcfc248157c6" }
+
+[bioclip-2-text-fp16]
+revision = "a82f1ad5a285bb9185343074cce96c3b6fdd4a8e"
+licence = "MIT"
+source = "b7b2bf6fbc95799e42630e394cf95803892ab447c1a8ab629dbc82fbeaf7dfef"
+cast_token_embeddings = true
+file = { "bioclip-2-text-fp16.safetensors" = "08999e18dba14744f23ca5ded8b2573a4bfe16b82088b4f7f12fd5215d3dd354" }
+
+[mm-grounding-dino-large-fp16]
+revision = "b586b6d289423d91c7fb5ae2f89da9f35ab741dd"
+licence = "Apache-2.0"
+source = "1802856b98c66cdf6c4b1e9841320f7b76b039c9cb54e88061de1c2517b53822"
+keep = ["model.text_backbone.", "model.text_projection.", "bbox_embed."]
+file = { "mm-grounding-dino-large-fp16.safetensors" = "39ca2c1a28d03f8fc14786540d90e5fc63480175767b416467df14f14210eb46" }
+
+[llmdet-tiny-fp16]
+revision = "d7e897c72e934ab1f66000a760ec05733d03235b"
+licence = "Apache-2.0"
+source = "f0e476be3d65c7c50e13029b0adc4bb5d4e05f3eb6d7bb04856578095e6ad92f"
+keep = ["model.text_backbone.", "model.text_projection.", "bbox_embed."]
+file = { "llmdet-tiny-fp16.safetensors" = "d8ab1a1eb7507154f2853ef3d9f5cf0444971db413d7e0093d1642ff671c0bc5" }
+
+[llmdet-base-fp16]
+revision = "52c06edd2a67a476f5ddaa038395e647d7388a3b"
+licence = "Apache-2.0"
+source = "c93836ae10b5f8220b4fa853ea1a3e1c0fb3a12fb0d085f2c42dd211f081dfb8"
+keep = ["model.text_backbone.", "model.text_projection.", "bbox_embed."]
+file = { "llmdet-base-fp16.safetensors" = "9c987fe25ca20bb999385a00190678e459fc89545df57f7bf08d3e7c4994fdd2" }
+
+[llmdet-large-fp16]
+revision = "bf7205efcc737ea4a0cf20136e2a44fbd55b81f3"
+licence = "Apache-2.0"
+source = "6799bea5a4fe67ddda9ba55cf46cff06ae82653f3415e2d7d08428e02f3a0766"
+keep = ["model.text_backbone.", "model.text_projection.", "bbox_embed."]
+file = { "llmdet-large-fp16.safetensors" = "521d0b3a74a94d56ec4fa0039f4070c6f597ea3c40831d5bc1275e4efdc31721" }
+
+[eomt-l-dinov2-ade20k-fp16]
+revision = "ccd651057d21ad0e4f71b59ad72acc34b20b26b0"
+licence = "MIT"
+source = "715f374b2bc9f2329caa99c9c3d425dcb072f2d0751a960534b4bfd35fe5930c"
+keep = ["layers.0.attention.out_proj.", "layers.0.mlp.fc2.", "layers.1.attention.out_proj.", "layers.1.mlp.fc2.", "layers.2.attention.out_proj.", "layers.2.mlp.fc2.", "layers.3.attention.out_proj.", "layers.3.mlp.fc2.", "layers.4.attention.out_proj.", "layers.4.mlp.fc2.", "layers.5.attention.out_proj.", "layers.5.mlp.fc2.", "layers.6.attention.out_proj.", "layers.6.mlp.fc2.", "layers.7.attention.out_proj.", "layers.7.mlp.fc2.", "layers.8.attention.out_proj.", "layers.8.mlp.fc2.", "layers.9.attention.out_proj.", "layers.9.mlp.fc2.", "layers.10.attention.out_proj.", "layers.10.mlp.fc2.", "layers.11.attention.out_proj.", "layers.11.mlp.fc2.", "layers.12.attention.out_proj.", "layers.12.mlp.fc2.", "layers.13.attention.out_proj.", "layers.13.mlp.fc2.", "layers.14.attention.out_proj.", "layers.14.mlp.fc2.", "layers.15.attention.out_proj.", "layers.15.mlp.fc2.", "layers.16.attention.out_proj.", "layers.16.mlp.fc2.", "layers.17.attention.out_proj.", "layers.17.mlp.fc2.", "layers.18.attention.out_proj.", "layers.18.mlp.fc2.", "layers.19.attention.out_proj.", "layers.19.mlp.fc2.", "layers.20.attention.out_proj.", "layers.20.mlp.fc2.", "layers.21.attention.out_proj.", "layers.21.mlp.fc2.", "layers.22.attention.out_proj.", "layers.22.mlp.fc2.", "layers.23.attention.out_proj.", "layers.23.mlp.fc2."]
+file = { "eomt-l-dinov2-ade20k-fp16.safetensors" = "268a2a1de5cbdf087d88d92241ab6ec03077a6f97327472cbf4779b5e26c2447" }
+
+[efficientformerv2-s0-snap-dist-in1k-fp16]
+revision = "32abbed789f7c41a13e685cf63ada4ca34c86860"
+licence = "Apache-2.0"
+source = "ad4ce93472a2589572d46370ea214937a10bd522e35da9ccb7b10fd7eeb68f0c"
+keep = ["stages.0.blocks.0.mlp.fc2.", "stages.0.blocks.1.mlp.fc2.", "stages.1.blocks.0.mlp.fc2.", "stages.1.blocks.1.mlp.fc2.", "stages.2.blocks.0.mlp.fc2.", "stages.2.blocks.1.mlp.fc2.", "stages.2.blocks.2.mlp.fc2.", "stages.2.blocks.3.mlp.fc2.", "stages.2.blocks.4.mlp.fc2.", "stages.2.blocks.4.token_mixer.proj.", "stages.2.blocks.5.mlp.fc2.", "stages.2.blocks.5.token_mixer.proj.", "stages.3.blocks.0.mlp.fc2.", "stages.3.blocks.1.mlp.fc2.", "stages.3.blocks.2.mlp.fc2.", "stages.3.blocks.2.token_mixer.proj.", "stages.3.blocks.3.mlp.fc2.", "stages.3.blocks.3.token_mixer.proj."]
+folded = 74
+file = { "efficientformerv2_s0.snap_dist_in1k-fp16.safetensors" = "0912d6b39736d8339e530eee93bab1dcef9b99f3cb9659c08d6b316c988bbdb4" }
+
+[efficientformerv2-s1-snap-dist-in1k-fp16]
+revision = "5e87c53b83ef8fe5de574aaffa19eb822daade1e"
+licence = "Apache-2.0"
+source = "3ef67aa25321c2a3d145e12ef4823e5f7da4356ed1656f9f1bd6b9af339e5655"
+keep = ["stages.0.blocks.0.mlp.fc2.", "stages.0.blocks.0.mlp.mid.", "stages.0.blocks.1.mlp.fc2.", "stages.0.blocks.1.mlp.mid.", "stages.0.blocks.2.mlp.fc2.", "stages.0.blocks.2.mlp.mid.", "stages.1.blocks.0.mlp.fc2.", "stages.1.blocks.0.mlp.mid.", "stages.1.blocks.1.mlp.fc2.", "stages.1.blocks.1.mlp.mid.", "stages.1.blocks.2.mlp.fc2.", "stages.1.blocks.2.mlp.mid.", "stages.2.blocks.0.mlp.fc2.", "stages.2.blocks.1.mlp.fc2.", "stages.2.blocks.2.mlp.fc2.", "stages.2.blocks.2.mlp.mid.", "stages.2.blocks.3.mlp.fc2.", "stages.2.blocks.3.mlp.mid.", "stages.2.blocks.4.mlp.fc2.", "stages.2.blocks.4.mlp.mid.", "stages.2.blocks.5.mlp.fc2.", "stages.2.blocks.5.mlp.mid.", "stages.2.blocks.6.mlp.fc2.", "stages.2.blocks.7.mlp.fc2.", "stages.2.blocks.7.token_mixer.proj.", "stages.2.blocks.7.token_mixer.stride_conv.", "stages.2.blocks.7.token_mixer.talking_head1.", "stages.2.blocks.7.token_mixer.talking_head2.", "stages.2.blocks.8.mlp.fc2.", "stages.2.blocks.8.token_mixer.proj.", "stages.2.blocks.8.token_mixer.stride_conv.", "stages.2.blocks.8.token_mixer.talking_head1.", "stages.2.blocks.8.token_mixer.talking_head2.", "stages.3.blocks.0.mlp.fc2.", "stages.3.blocks.1.mlp.fc2.", "stages.3.blocks.2.mlp.fc2.", "stages.3.blocks.3.mlp.fc2.", "stages.3.blocks.4.mlp.fc2.", "stages.3.blocks.4.token_mixer.proj.", "stages.3.blocks.4.token_mixer.talking_head1.", "stages.3.blocks.4.token_mixer.talking_head2.", "stages.3.blocks.5.mlp.fc2.", "stages.3.blocks.5.token_mixer.proj.", "stages.3.blocks.5.token_mixer.talking_head1.", "stages.3.blocks.5.token_mixer.talking_head2.", "stem.conv1."]
+folded = 95
+file = { "efficientformerv2_s1.snap_dist_in1k-fp16.safetensors" = "0c733bff9c3c01c402b80b0fde931f406c532d31d045abdc45399c14e77d6871" }
+
+[efficientformerv2-s2-snap-dist-in1k-fp16]
+revision = "44ba0fb184e6f0836885b48f4a30f9fba0e4a16a"
+licence = "Apache-2.0"
+source = "c46c28768173ee0e518b7cd94af1e832cb88d2115068a81386c08650cc22a24f"
+keep = ["stages.0.", "stages.1.", "stages.2.blocks.0.mlp.fc2.", "stages.2.blocks.0.mlp.mid.", "stages.2.blocks.1.mlp.fc2.", "stages.2.blocks.1.mlp.mid.", "stages.2.blocks.10.mlp.fc2.", "stages.2.blocks.10.mlp.mid.", "stages.2.blocks.10.token_mixer.k.", "stages.2.blocks.10.token_mixer.proj.", "stages.2.blocks.10.token_mixer.q.", "stages.2.blocks.10.token_mixer.stride_conv.", "stages.2.blocks.10.token_mixer.talking_head1.", "stages.2.blocks.10.token_mixer.talking_head2.", "stages.2.blocks.10.token_mixer.v_local.", "stages.2.blocks.11.mlp.fc2.", "stages.2.blocks.11.mlp.mid.", "stages.2.blocks.11.token_mixer.k.", "stages.2.blocks.11.token_mixer.proj.", "stages.2.blocks.11.token_mixer.q.", "stages.2.blocks.11.token_mixer.stride_conv.", "stages.2.blocks.11.token_mixer.talking_head1.", "stages.2.blocks.11.token_mixer.talking_head2.", "stages.2.blocks.11.token_mixer.v_local.", "stages.2.blocks.2.", "stages.2.blocks.3.", "stages.2.blocks.4.", "stages.2.blocks.5.", "stages.2.blocks.6.", "stages.2.blocks.7.", "stages.2.blocks.8.mlp.fc2.", "stages.2.blocks.8.mlp.mid.", "stages.2.blocks.8.token_mixer.k.", "stages.2.blocks.8.token_mixer.proj.", "stages.2.blocks.8.token_mixer.q.", "stages.2.blocks.8.token_mixer.stride_conv.", "stages.2.blocks.8.token_mixer.talking_head1.", "stages.2.blocks.8.token_mixer.talking_head2.", "stages.2.blocks.8.token_mixer.v_local.", "stages.2.blocks.9.mlp.fc2.", "stages.2.blocks.9.mlp.mid.", "stages.2.blocks.9.token_mixer.k.", "stages.2.blocks.9.token_mixer.proj.", "stages.2.blocks.9.token_mixer.q.", "stages.2.blocks.9.token_mixer.stride_conv.", "stages.2.blocks.9.token_mixer.talking_head1.", "stages.2.blocks.9.token_mixer.talking_head2.", "stages.2.blocks.9.token_mixer.v_local.", "stages.3.blocks.0.mlp.fc2.", "stages.3.blocks.0.mlp.mid.", "stages.3.blocks.1.mlp.fc2.", "stages.3.blocks.1.mlp.mid.", "stages.3.blocks.2.mlp.fc2.", "stages.3.blocks.2.mlp.mid.", "stages.3.blocks.3.mlp.fc2.", "stages.3.blocks.3.mlp.mid.", "stages.3.blocks.4.mlp.fc2.", "stages.3.blocks.4.mlp.mid.", "stages.3.blocks.4.token_mixer.proj.", "stages.3.blocks.4.token_mixer.talking_head1.", "stages.3.blocks.4.token_mixer.talking_head2.", "stages.3.blocks.4.token_mixer.v_local.", "stages.3.blocks.5.mlp.fc2.", "stages.3.blocks.5.mlp.mid.", "stages.3.blocks.5.token_mixer.k.", "stages.3.blocks.5.token_mixer.proj.", "stages.3.blocks.5.token_mixer.talking_head1.", "stages.3.blocks.5.token_mixer.talking_head2.", "stages.3.blocks.5.token_mixer.v_local.", "stages.3.blocks.6.mlp.fc2.", "stages.3.blocks.6.mlp.mid.", "stages.3.blocks.6.token_mixer.k.", "stages.3.blocks.6.token_mixer.proj.", "stages.3.blocks.6.token_mixer.talking_head1.", "stages.3.blocks.6.token_mixer.talking_head2.", "stages.3.blocks.6.token_mixer.v_local.", "stages.3.blocks.7.mlp.fc2.", "stages.3.blocks.7.mlp.mid.", "stages.3.blocks.7.token_mixer.proj.", "stages.3.blocks.7.token_mixer.talking_head1.", "stages.3.blocks.7.token_mixer.talking_head2.", "stages.3.blocks.7.token_mixer.v_local.", "stages.3.downsample.attn.k.", "stages.3.downsample.attn.q.proj.", "stages.3.downsample.attn.v_local.", "stem."]
+folded = 138
+file = { "efficientformerv2_s2.snap_dist_in1k-fp16.safetensors" = "479e7bf333628ced913cd5716c9323cb6c39cdf73de726634aae37d92c7541a4" }
+
+[efficientformerv2-l-snap-dist-in1k-fp16]
+revision = "a8997e8a4e57a916675bdad439e779f4a7a17e63"
+licence = "Apache-2.0"
+source = "a92de90055b116562f85322e596494829e54d86c56471652e3c07ed39957c92a"
+keep = ["stages.0.", "stages.1.", "stages.2.blocks.0.", "stages.2.blocks.1.", "stages.2.blocks.10.mlp.", "stages.2.blocks.10.token_mixer.k.", "stages.2.blocks.10.token_mixer.proj.", "stages.2.blocks.10.token_mixer.q.", "stages.2.blocks.10.token_mixer.stride_conv.", "stages.2.blocks.10.token_mixer.talking_head1.", "stages.2.blocks.10.token_mixer.talking_head2.", "stages.2.blocks.10.token_mixer.v.", "stages.2.blocks.10.token_mixer.v_local.", "stages.2.blocks.11.mlp.", "stages.2.blocks.11.token_mixer.k.", "stages.2.blocks.11.token_mixer.proj.", "stages.2.blocks.11.token_mixer.q.", "stages.2.blocks.11.token_mixer.stride_conv.", "stages.2.blocks.11.token_mixer.talking_head1.", "stages.2.blocks.11.token_mixer.talking_head2.", "stages.2.blocks.11.token_mixer.v.", "stages.2.blocks.11.token_mixer.v_local.", "stages.2.blocks.12.mlp.", "stages.2.blocks.12.token_mixer.k.", "stages.2.blocks.12.token_mixer.proj.", "stages.2.blocks.12.token_mixer.q.", "stages.2.blocks.12.token_mixer.stride_conv.", "stages.2.blocks.12.token_mixer.talking_head1.", "stages.2.blocks.12.token_mixer.talking_head2.", "stages.2.blocks.12.token_mixer.v.", "stages.2.blocks.12.token_mixer.v_local.", "stages.2.blocks.13.mlp.", "stages.2.blocks.13.token_mixer.k.", "stages.2.blocks.13.token_mixer.proj.", "stages.2.blocks.13.token_mixer.q.", "stages.2.blocks.13.token_mixer.stride_conv.", "stages.2.blocks.13.token_mixer.talking_head1.", "stages.2.blocks.13.token_mixer.talking_head2.", "stages.2.blocks.13.token_mixer.v.", "stages.2.blocks.13.token_mixer.v_local.", "stages.2.blocks.14.mlp.", "stages.2.blocks.14.token_mixer.k.", "stages.2.blocks.14.token_mixer.proj.", "stages.2.blocks.14.token_mixer.q.", "stages.2.blocks.14.token_mixer.stride_conv.", "stages.2.blocks.14.token_mixer.talking_head1.", "stages.2.blocks.14.token_mixer.talking_head2.", "stages.2.blocks.14.token_mixer.v.", "stages.2.blocks.14.token_mixer.v_local.", "stages.2.blocks.2.", "stages.2.blocks.3.", "stages.2.blocks.4.", "stages.2.blocks.5.", "stages.2.blocks.6.", "stages.2.blocks.7.", "stages.2.blocks.8.", "stages.2.blocks.9.mlp.", "stages.2.blocks.9.token_mixer.k.", "stages.2.blocks.9.token_mixer.proj.", "stages.2.blocks.9.token_mixer.q.", "stages.2.blocks.9.token_mixer.stride_conv.", "stages.2.blocks.9.token_mixer.talking_head1.", "stages.2.blocks.9.token_mixer.talking_head2.", "stages.2.blocks.9.token_mixer.v.", "stages.2.blocks.9.token_mixer.v_local.", "stages.2.downsample.", "stages.3.blocks.0.mlp.fc2.", "stages.3.blocks.0.mlp.mid.", "stages.3.blocks.1.mlp.fc2.", "stages.3.blocks.1.mlp.mid.", "stages.3.blocks.2.mlp.fc2.", "stages.3.blocks.2.mlp.mid.", "stages.3.blocks.3.mlp.fc2.", "stages.3.blocks.3.mlp.mid.", "stages.3.blocks.4.mlp.fc2.", "stages.3.blocks.4.mlp.mid.", "stages.3.blocks.4.token_mixer.k.", "stages.3.blocks.4.token_mixer.proj.", "stages.3.blocks.4.token_mixer.q.", "stages.3.blocks.4.token_mixer.talking_head1.", "stages.3.blocks.4.token_mixer.talking_head2.", "stages.3.blocks.4.token_mixer.v_local.", "stages.3.blocks.5.mlp.fc2.", "stages.3.blocks.5.mlp.mid.", "stages.3.blocks.5.token_mixer.k.", "stages.3.blocks.5.token_mixer.proj.", "stages.3.blocks.5.token_mixer.q.", "stages.3.blocks.5.token_mixer.talking_head1.", "stages.3.blocks.5.token_mixer.talking_head2.", "stages.3.blocks.5.token_mixer.v_local.", "stages.3.blocks.6.mlp.fc2.", "stages.3.blocks.6.mlp.mid.", "stages.3.blocks.6.token_mixer.k.", "stages.3.blocks.6.token_mixer.proj.", "stages.3.blocks.6.token_mixer.q.", "stages.3.blocks.6.token_mixer.talking_head1.", "stages.3.blocks.6.token_mixer.talking_head2.", "stages.3.blocks.6.token_mixer.v_local.", "stages.3.blocks.7.mlp.fc2.", "stages.3.blocks.7.mlp.mid.", "stages.3.blocks.7.token_mixer.k.", "stages.3.blocks.7.token_mixer.proj.", "stages.3.blocks.7.token_mixer.q.", "stages.3.blocks.7.token_mixer.talking_head1.", "stages.3.blocks.7.token_mixer.talking_head2.", "stages.3.blocks.7.token_mixer.v_local.", "stages.3.blocks.8.mlp.fc2.", "stages.3.blocks.8.mlp.mid.", "stages.3.blocks.8.token_mixer.k.", "stages.3.blocks.8.token_mixer.proj.", "stages.3.blocks.8.token_mixer.q.", "stages.3.blocks.8.token_mixer.talking_head1.", "stages.3.blocks.8.token_mixer.talking_head2.", "stages.3.blocks.8.token_mixer.v.", "stages.3.blocks.8.token_mixer.v_local.", "stages.3.blocks.9.mlp.fc2.", "stages.3.blocks.9.mlp.mid.", "stages.3.blocks.9.token_mixer.k.", "stages.3.blocks.9.token_mixer.proj.", "stages.3.blocks.9.token_mixer.q.", "stages.3.blocks.9.token_mixer.talking_head1.", "stages.3.blocks.9.token_mixer.talking_head2.", "stages.3.blocks.9.token_mixer.v_local.", "stages.3.downsample.attn.k.", "stages.3.downsample.attn.proj.", "stages.3.downsample.attn.q.proj.", "stages.3.downsample.attn.v.", "stages.3.downsample.attn.v_local.", "stem."]
+folded = 181
+file = { "efficientformerv2_l.snap_dist_in1k-fp16.safetensors" = "5d6ed0136fa50aa11b722dd97ec75607fc4c216d8ed29ab58d3691f2268d9832" }
+
+[rf-detr-n-coco-fp16]
+revision = "78005a10e0a251c891bf9fc2dc87623ae215a85f"
+licence = "Apache-2.0"
+source = "d8d6b9ee57d4d0ed2b1f305163624712a0532cb7bce0c747317984fc5457440d"
+file = { "rf-detr-n-coco-fp16.safetensors" = "d39d158cb16df75b1de68e10b42d75846f0818d4c0bf5731009e70a54e6f0988" }
+
+[rf-detr-s-coco-fp16]
+revision = "26fc56f30dfc2fd3287d4d952874c96ab4f23c01"
+licence = "Apache-2.0"
+source = "d81979a9213a2109345158ce9232668df4c1ae52e9b8db3f2ec0a8cbad959b33"
+file = { "rf-detr-s-coco-fp16.safetensors" = "71c48521f6afc174583a3f0d90484db98d90909d7c4c30736e167ed0ffdcd7b7" }
+
+[rf-detr-m-coco-fp16]
+revision = "7fb7012bf849873dbc0575e7e2c085a1d0607f56"
+licence = "Apache-2.0"
+source = "749ff6071828aaffac63e204c4f4135ed3d6cdae4d702e086c360edc3b5768c8"
+file = { "rf-detr-m-coco-fp16.safetensors" = "eabb3a587259dbcbbc6142a4fccc7a7dee8727143619de64c0ed12e71ca142b0" }
+
+[rf-detr-l-coco-fp16]
+revision = "9a62132a01f2400ca2747c24516fc71c43953753"
+licence = "Apache-2.0"
+source = "0f4e20e19a99c0f8a62b5685f57f6c8b5c371c59081feda6752a0561a79ccf38"
+file = { "rf-detr-l-coco-fp16.safetensors" = "b3d157284ec3b93678ef2d8b459c8e7bb3ebddf17ab26021fd2f2bc346bb3a6f" }
+
+[rf-detr-seg-n-coco-fp16]
+revision = "5f481d0cee1c98a918aec568beac1e69a438e1a5"
+licence = "Apache-2.0"
+source = "a44613a4ecd6b5ba61a62002c600b0b6cb7a9da2936a45317ec4b62c635fb99b"
+file = { "rf-detr-seg-n-coco-fp16.safetensors" = "928fabab82df6b174c45dc01c11bae69071d126ec75170372ab5885d257304e5" }
+
+[rf-detr-seg-s-coco-fp16]
+revision = "7126859117f431b2b6cb8b4cb6a8399f9246c455"
+licence = "Apache-2.0"
+source = "6de3da31b2572cac214a1c76cce4a92a13966d56390ac2b3a3de9a8dc2b2bca3"
+file = { "rf-detr-seg-s-coco-fp16.safetensors" = "8664135569e73f64845af4d24f983bab7ca6d06c6159212e17735c79c6240762" }
+
+[rf-detr-seg-m-coco-fp16]
+revision = "a386cb14ac43ada14389fdccf03b50ec0d22794b"
+licence = "Apache-2.0"
+source = "3ad325094735f431aee9962a8d204d68eb5bfc393d53e7e836e70998fef5ea58"
+file = { "rf-detr-seg-m-coco-fp16.safetensors" = "63c1ba541f08e53abb9d50be1b5a2c58621953ec07af3b424b8ce7f283d08a80" }
+
+[rf-detr-seg-l-coco-fp16]
+revision = "b011d3a88130e175022497df581514faae476e22"
+licence = "Apache-2.0"
+source = "ca7b7c630ba22496067cc4f034c4e70c8e47fd7adcea04c3a49aa8c1755cbe6b"
+file = { "rf-detr-seg-l-coco-fp16.safetensors" = "432d385b00787378034d8c0a296f437e89bd1814ff463dd5e7a41648e7b728c2" }
+
+[rf-detr-seg-xl-coco-fp16]
+revision = "a9c38c255b91ff0d8658183243dfff41da32e19c"
+licence = "Apache-2.0"
+source = "77d67f2b8033fbb25e23f29c22c02a8f677b3939687e9a1a5fdde3765f33f423"
+file = { "rf-detr-seg-xl-coco-fp16.safetensors" = "123be0ec5e2946bca5b59f2b6e1225fbebab337d46075e1ca6add56dbfe4b2e8" }
+
+[rf-detr-seg-2xl-coco-fp16]
+revision = "526393311446110cfdb221c52b3c92afef538cbf"
+licence = "Apache-2.0"
+source = "f6e06ac5ebafd3f9f6f01c55a7f53b8785a1697037063a6adeb737c4c6ce4838"
+file = { "rf-detr-seg-2xl-coco-fp16.safetensors" = "d56342523ced903eb5831381f79d36d1685700cc7b506a724a08b12ced612b89" }
+
+[rf-detr-keypoint-preview-fp16]
+revision = "0d15bbc0ba70e148fd9ae6bc09b26219d1332232"
+licence = "Apache-2.0"
+source = "2b70ddf51d2b9e026b340030c7d9bd2cdca2532d081ec16fce8d1695b0ce6d98"
+file = { "rf-detr-keypoint-preview-fp16.safetensors" = "5dd0ac507dfbacbbb348f6d29903efa60de511d0f4daa963327db0cf023a1dd1" }
+
+[any2full-s-fp16]
+revision = "1bbfde7a7f49da3da199ded28a73d4f3229f461e"
+licence = "Apache-2.0"
+source = "c797e3b93a1b520033cb7d11a9d6a313326dc48c1ead0c4b417ac6570c95a03b"
+keep = ["depth_head.scratch.output_conv2.2.", "pretrained.blocks.0.attn.proj.", "pretrained.blocks.0.mlp.fc2.", "pretrained.blocks.1.attn.proj.", "pretrained.blocks.1.mlp.fc2.", "pretrained.blocks.10.attn.proj.", "pretrained.blocks.10.mlp.fc2.", "pretrained.blocks.11.attn.proj.", "pretrained.blocks.11.mlp.fc2.", "pretrained.blocks.2.attn.proj.", "pretrained.blocks.2.mlp.fc2.", "pretrained.blocks.3.attn.proj.", "pretrained.blocks.3.mlp.fc2.", "pretrained.blocks.4.attn.proj.", "pretrained.blocks.4.mlp.fc2.", "pretrained.blocks.5.attn.proj.", "pretrained.blocks.5.mlp.fc2.", "pretrained.blocks.6.attn.proj.", "pretrained.blocks.6.mlp.fc2.", "pretrained.blocks.7.attn.proj.", "pretrained.blocks.7.mlp.fc2.", "pretrained.blocks.8.attn.proj.", "pretrained.blocks.8.mlp.fc2.", "pretrained.blocks.9.attn.proj.", "pretrained.blocks.9.mlp.fc2.", "pretrained.prompt_depth_embedding."]
+file = { "any2full-s-fp16.safetensors" = "beacc310bdf04340e7ee4dcae8cb91b3646aaf9832f05b5abb2eef2bf52cd7a0" }
+
+[docling-figure-classifier-v2-5-fp16]
+revision = "02b828de0233533d99fab2c56b32fa36dd39a770"
+licence = "MIT"
+source = "6bf1e44d6bce316dcade6eb9929d8f8d23b6e8d9d29062b3b4011cff87c7c3cd"
+folded = 49
+file = { "docling-figure-classifier-v2.5-fp16.safetensors" = "8ea16b467f1dd7add4225a54e90c868816d95f51c36e8e0e25d7dca69d195c8c" }
+
+[repvit-m2-3-dist-450e-in1k-fp16]
+revision = "2243ef9538eab9cb0a83e30db2e89124a3246b10"
+licence = "Apache-2.0"
+source = "14ae2ea276682bb33dfa8313abdca16ac8f8ee7cb76e95f938c431f39afd8d6f"
+keep = ["head.", "stages.0.blocks.0.token_mixer.", "stages.0.blocks.1.token_mixer.", "stages.0.blocks.2.token_mixer.", "stages.0.blocks.3.token_mixer.", "stages.0.blocks.4.token_mixer.", "stages.0.blocks.5.token_mixer.", "stages.1.blocks.0.token_mixer.", "stages.1.blocks.1.token_mixer.", "stages.1.blocks.2.token_mixer.", "stages.1.blocks.3.token_mixer.", "stages.1.blocks.4.token_mixer.", "stages.1.blocks.5.token_mixer.", "stages.1.downsample.pre_block.token_mixer.", "stages.2.blocks.0.token_mixer.", "stages.2.blocks.1.token_mixer.", "stages.2.blocks.10.token_mixer.", "stages.2.blocks.11.token_mixer.", "stages.2.blocks.12.token_mixer.", "stages.2.blocks.13.token_mixer.", "stages.2.blocks.14.token_mixer.", "stages.2.blocks.15.token_mixer.", "stages.2.blocks.16.token_mixer.", "stages.2.blocks.17.token_mixer.", "stages.2.blocks.18.token_mixer.", "stages.2.blocks.19.token_mixer.", "stages.2.blocks.2.token_mixer.", "stages.2.blocks.20.token_mixer.", "stages.2.blocks.21.token_mixer.", "stages.2.blocks.22.token_mixer.", "stages.2.blocks.23.token_mixer.", "stages.2.blocks.24.token_mixer.", "stages.2.blocks.25.token_mixer.", "stages.2.blocks.26.token_mixer.", "stages.2.blocks.27.token_mixer.", "stages.2.blocks.28.token_mixer.", "stages.2.blocks.29.token_mixer.", "stages.2.blocks.3.token_mixer.", "stages.2.blocks.30.token_mixer.", "stages.2.blocks.31.token_mixer.", "stages.2.blocks.32.token_mixer.", "stages.2.blocks.33.token_mixer.", "stages.2.blocks.4.token_mixer.", "stages.2.blocks.5.token_mixer.", "stages.2.blocks.6.token_mixer.", "stages.2.blocks.7.token_mixer.", "stages.2.blocks.8.token_mixer.", "stages.2.blocks.9.token_mixer.", "stages.2.downsample.pre_block.token_mixer.", "stages.3.blocks.0.token_mixer.", "stages.3.blocks.1.token_mixer.", "stages.3.downsample.pre_block.token_mixer."]
+folded = 116
+file = { "repvit_m2_3.dist_450e_in1k-fp16.safetensors" = "bf4971776d0fc52119bee94cba672656b280b696ee78f7d27e91f6c2b6f6eb6f" }
+
+[alltracker-tiny-fp16]
+revision = "74678ecca59e6ab7a7c96402b38568182d4fce39"
+licence = "MIT"
+source = "43991b4fcee5bec0f828e7cc556ef3cfa379fc44874f56ccb531f59f5aaf234e"
+keep = ["time_emb", "update_block.refine.0.block.attn.to_q.", "update_block.refine.0.layer_scale", "update_block.refine.1.block.5.", "update_block.refine.1.layer_scale", "update_block.refine.2.block.attn.to_q.", "update_block.refine.2.layer_scale", "update_block.refine.3.block.5.", "update_block.refine.3.layer_scale", "update_block.refine.4.block.attn.to_q.", "update_block.refine.4.layer_scale", "update_block.refine.5.block.5.", "update_block.refine.5.layer_scale", "upsample_weight.2."]
+file = { "alltracker-tiny-fp16.safetensors" = "f4dbc8bdaafe359a1e360a6041541dc0181e3b8759cabe6f09c29dd106985370" }
+
+[alltracker-fp16]
+revision = "9254f1b811f23f16e664f8155725b7b9f2ef7326"
+licence = "MIT"
+source = "ffd9ebcfb6d206d594b646999a150540f92c049cf9b2bf940facf7123f62aa1d"
+keep = ["cnn.features.1.0.block.5.", "cnn.features.1.0.layer_scale", "cnn.features.1.1.block.5.", "cnn.features.1.1.layer_scale", "cnn.features.1.2.block.5.", "cnn.features.1.2.layer_scale", "cnn.features.3.0.block.5.", "cnn.features.3.0.layer_scale", "cnn.features.3.1.block.5.", "cnn.features.3.1.layer_scale", "cnn.features.3.2.block.5.", "cnn.features.3.2.layer_scale", "cnn.features.5.0.block.5.", "cnn.features.5.0.layer_scale", "cnn.features.5.1.block.5.", "cnn.features.5.1.layer_scale", "cnn.features.5.2.block.5.", "cnn.features.5.2.layer_scale", "cnn.features.5.3.block.5.", "cnn.features.5.3.layer_scale", "cnn.features.5.4.block.5.", "cnn.features.5.4.layer_scale", "cnn.features.5.5.block.5.", "cnn.features.5.5.layer_scale", "cnn.features.5.6.block.5.", "cnn.features.5.6.layer_scale", "cnn.features.5.7.block.5.", "cnn.features.5.7.layer_scale", "cnn.features.5.8.block.5.", "cnn.features.5.8.layer_scale", "time_emb", "update_block.refine.0.block.attn.to_q.", "update_block.refine.0.layer_scale", "update_block.refine.1.block.5.", "update_block.refine.1.layer_scale", "update_block.refine.2.block.attn.to_q.", "update_block.refine.2.layer_scale", "update_block.refine.3.block.5.", "update_block.refine.3.layer_scale", "update_block.refine.4.block.attn.to_q.", "update_block.refine.4.layer_scale", "update_block.refine.5.block.5.", "update_block.refine.5.layer_scale", "upsample_weight.2."]
+file = { "alltracker-fp16.safetensors" = "45f17b0ae025032cfb9f4f2a0f45661c26c7ba7c04ab656916df8729c09a11cd" }
+
+[convnext-tiny-fb-in1k-fp16]
+revision = "9e2971335c87e6c1486119c0c527bb4e372c2c01"
+licence = "Apache-2.0"
+source = "08b9dc9c3a3a29421de7996761e176501896d1ae7fc3085cf56a643772329276"
+keep = ["head.fc.", "stages.0.blocks.0.mlp.fc2.", "stages.0.blocks.1.mlp.fc2.", "stages.0.blocks.2.mlp.fc2.", "stages.1.blocks.0.mlp.fc2.", "stages.1.blocks.1.mlp.fc2.", "stages.1.blocks.2.mlp.fc2.", "stages.2.blocks.0.mlp.fc2.", "stages.2.blocks.1.mlp.fc2.", "stages.2.blocks.2.mlp.fc2.", "stages.2.blocks.3.mlp.fc2.", "stages.2.blocks.4.mlp.fc2.", "stages.2.blocks.5.mlp.fc2.", "stages.2.blocks.6.mlp.fc2.", "stages.2.blocks.7.mlp.fc2.", "stages.2.blocks.8.mlp.fc2.", "stages.3.blocks.0.mlp.fc2.", "stages.3.blocks.1.mlp.fc2.", "stages.3.blocks.2.mlp.fc2."]
+file = { "convnext_tiny.fb_in1k-fp16.safetensors" = "560c3f00e3db0fb80559af6e4efd7891f326ee92af2a0d53b2f4eb60e38b375f" }
+
+[convnext-tiny-fb-in22k-ft-in1k-fp16]
+revision = "abbc47677c5922d1c63d19e08e452e20deb93646"
+licence = "Apache-2.0"
+source = "77b619e187de71bce58721689da0c009e84cc20677293d7d43105307e34d868a"
+keep = ["head.fc.", "stages.0.blocks.0.mlp.fc2.", "stages.0.blocks.1.mlp.fc2.", "stages.0.blocks.2.mlp.fc2.", "stages.1.blocks.0.mlp.fc2.", "stages.1.blocks.1.mlp.fc2.", "stages.1.blocks.2.mlp.fc2.", "stages.2.blocks.0.mlp.fc2.", "stages.2.blocks.1.mlp.fc2.", "stages.2.blocks.2.mlp.fc2.", "stages.2.blocks.3.mlp.fc2.", "stages.2.blocks.4.mlp.fc2.", "stages.2.blocks.5.mlp.fc2.", "stages.2.blocks.6.mlp.fc2.", "stages.2.blocks.7.mlp.fc2.", "stages.2.blocks.8.mlp.fc2.", "stages.3.blocks.0.mlp.fc2.", "stages.3.blocks.1.mlp.fc2.", "stages.3.blocks.2.mlp.fc2."]
+file = { "convnext_tiny.fb_in22k_ft_in1k-fp16.safetensors" = "65ec9650748434eefc08830bd12bee9259f767b18e3b786f635235ae8235e628" }
+
+[convnext-tiny-fb-in22k-ft-in1k-384-fp16]
+revision = "6a116adeeb48c773d0b289afaf473fe5ef069294"
+licence = "Apache-2.0"
+source = "a5cbe10cfa2e90ec787a082253033ac0a61de0264b68210815a988e53a1a5d7c"
+keep = ["head.fc.", "stages.0.blocks.0.mlp.fc2.", "stages.0.blocks.1.mlp.fc2.", "stages.0.blocks.2.mlp.fc2.", "stages.1.blocks.0.mlp.fc2.", "stages.1.blocks.1.mlp.fc2.", "stages.1.blocks.2.mlp.fc2.", "stages.2.blocks.0.mlp.fc2.", "stages.2.blocks.1.mlp.fc2.", "stages.2.blocks.2.mlp.fc2.", "stages.2.blocks.3.mlp.fc2.", "stages.2.blocks.4.mlp.fc2.", "stages.2.blocks.5.mlp.fc2.", "stages.2.blocks.6.mlp.fc2.", "stages.2.blocks.7.mlp.fc2.", "stages.2.blocks.8.mlp.fc2.", "stages.3.blocks.0.mlp.fc2.", "stages.3.blocks.1.mlp.fc2.", "stages.3.blocks.2.mlp.fc2."]
+file = { "convnext_tiny.fb_in22k_ft_in1k_384-fp16.safetensors" = "c708873bb393faeba6a81a295b8fb01af7d8c2935bb2894d0e54183f003d0be4" }
+
+[convnext-tiny-fb-in22k-fp16]
+revision = "8d497feecf15c1e5f3c3c1db098b00750bbbc204"
+licence = "Apache-2.0"
+source = "2b40f8d53b566a8c08c0c75f93ff5ac6fa33bd213afb27ee40766af7ffe5943b"
+keep = ["head.fc.", "stages.0.blocks.0.mlp.fc2.", "stages.0.blocks.1.mlp.fc2.", "stages.0.blocks.2.mlp.fc2.", "stages.1.blocks.0.mlp.fc2.", "stages.1.blocks.1.mlp.fc2.", "stages.1.blocks.2.mlp.fc2.", "stages.2.blocks.0.mlp.fc2.", "stages.2.blocks.1.mlp.fc2.", "stages.2.blocks.2.mlp.fc2.", "stages.2.blocks.3.mlp.fc2.", "stages.2.blocks.4.mlp.fc2.", "stages.2.blocks.5.mlp.fc2.", "stages.2.blocks.6.mlp.fc2.", "stages.2.blocks.7.mlp.fc2.", "stages.2.blocks.8.mlp.fc2.", "stages.3.blocks.0.mlp.fc2.", "stages.3.blocks.1.mlp.fc2.", "stages.3.blocks.2.mlp.fc2."]
+file = { "convnext_tiny.fb_in22k-fp16.safetensors" = "a48f8b60a4795bddac7a506aa3e46875bddadb4c4cb3a350d8fe5f27fd1d3044" }
+
+[convnext-small-fb-in1k-fp16]
+revision = "fdb94b93e6f91cb1463215f39ae31cec2b70825e"
+licence = "Apache-2.0"
+source = "5ec5ed9e97fb835093aaf3e6c3fce406b160b367117b6a2b8c7b703386218d1b"
+keep = ["head.fc.", "stages.0.blocks.0.mlp.fc2.", "stages.0.blocks.1.mlp.fc2.", "stages.0.blocks.2.mlp.fc2.", "stages.1.blocks.0.mlp.fc2.", "stages.1.blocks.1.mlp.fc2.", "stages.1.blocks.2.mlp.fc2.", "stages.2.blocks.0.mlp.fc2.", "stages.2.blocks.1.mlp.fc2.", "stages.2.blocks.10.mlp.fc2.", "stages.2.blocks.11.mlp.fc2.", "stages.2.blocks.12.mlp.fc2.", "stages.2.blocks.13.mlp.fc2.", "stages.2.blocks.14.mlp.fc2.", "stages.2.blocks.15.mlp.fc2.", "stages.2.blocks.16.mlp.fc2.", "stages.2.blocks.17.mlp.fc2.", "stages.2.blocks.18.mlp.fc2.", "stages.2.blocks.19.mlp.fc2.", "stages.2.blocks.2.mlp.fc2.", "stages.2.blocks.20.mlp.fc2.", "stages.2.blocks.21.mlp.fc2.", "stages.2.blocks.22.mlp.fc2.", "stages.2.blocks.23.mlp.fc2.", "stages.2.blocks.24.mlp.fc2.", "stages.2.blocks.25.mlp.fc2.", "stages.2.blocks.26.mlp.fc2.", "stages.2.blocks.3.mlp.fc2.", "stages.2.blocks.4.mlp.fc2.", "stages.2.blocks.5.mlp.fc2.", "stages.2.blocks.6.mlp.fc2.", "stages.2.blocks.7.mlp.fc2.", "stages.2.blocks.8.mlp.fc2.", "stages.2.blocks.9.mlp.fc2.", "stages.3.blocks.0.mlp.fc2.", "stages.3.blocks.1.mlp.fc2.", "stages.3.blocks.2.mlp.fc2."]
+file = { "convnext_small.fb_in1k-fp16.safetensors" = "f39fc1dcd14a2b957b6afb701b8803230f6d5cf450a3f2ef1e323dd2eb6fba34" }
+
+[convnext-small-fb-in22k-ft-in1k-fp16]
+revision = "6aaf93e14e4b7705447b6729c8e7a495d94ed63d"
+licence = "Apache-2.0"
+source = "2457488bec2ffcb2061b9e3fdd63360114549615e3e35ef6dc5c5efe549cbbc9"
+keep = ["head.fc.", "stages.0.blocks.0.mlp.fc2.", "stages.0.blocks.1.mlp.fc2.", "stages.0.blocks.2.mlp.fc2.", "stages.1.blocks.0.mlp.fc2.", "stages.1.blocks.1.mlp.fc2.", "stages.1.blocks.2.mlp.fc2.", "stages.2.blocks.0.mlp.fc2.", "stages.2.blocks.1.mlp.fc2.", "stages.2.blocks.10.mlp.fc2.", "stages.2.blocks.11.mlp.fc2.", "stages.2.blocks.12.mlp.fc2.", "stages.2.blocks.13.mlp.fc2.", "stages.2.blocks.14.mlp.fc2.", "stages.2.blocks.15.mlp.fc2.", "stages.2.blocks.16.mlp.fc2.", "stages.2.blocks.17.mlp.fc2.", "stages.2.blocks.18.mlp.fc2.", "stages.2.blocks.19.mlp.fc2.", "stages.2.blocks.2.mlp.fc2.", "stages.2.blocks.20.mlp.fc2.", "stages.2.blocks.21.mlp.fc2.", "stages.2.blocks.22.mlp.fc2.", "stages.2.blocks.23.mlp.fc2.", "stages.2.blocks.24.mlp.fc2.", "stages.2.blocks.25.mlp.fc2.", "stages.2.blocks.26.mlp.fc2.", "stages.2.blocks.3.mlp.fc2.", "stages.2.blocks.4.mlp.fc2.", "stages.2.blocks.5.mlp.fc2.", "stages.2.blocks.6.mlp.fc2.", "stages.2.blocks.7.mlp.fc2.", "stages.2.blocks.8.mlp.fc2.", "stages.2.blocks.9.mlp.fc2.", "stages.3.blocks.0.mlp.fc2.", "stages.3.blocks.1.mlp.fc2.", "stages.3.blocks.2.mlp.fc2."]
+file = { "convnext_small.fb_in22k_ft_in1k-fp16.safetensors" = "c05d79ad5d61d4103ff3200480a9b5124a5208d1a641b442856efa86d0283d93" }
+
+[convnext-small-fb-in22k-ft-in1k-384-fp16]
+revision = "56d19254cdf735db6e04082268bc5f804a2a288f"
+licence = "Apache-2.0"
+source = "17e4aa3c6ba437a7ba160dc2792c86ec35a22d4a9d51443f0422e97e14f49097"
+keep = ["head.fc.", "stages.0.blocks.0.mlp.fc2.", "stages.0.blocks.1.mlp.fc2.", "stages.0.blocks.2.mlp.fc2.", "stages.1.blocks.0.mlp.fc2.", "stages.1.blocks.1.mlp.fc2.", "stages.1.blocks.2.mlp.fc2.", "stages.2.blocks.0.mlp.fc2.", "stages.2.blocks.1.mlp.fc2.", "stages.2.blocks.10.mlp.fc2.", "stages.2.blocks.11.mlp.fc2.", "stages.2.blocks.12.mlp.fc2.", "stages.2.blocks.13.mlp.fc2.", "stages.2.blocks.14.mlp.fc2.", "stages.2.blocks.15.mlp.fc2.", "stages.2.blocks.16.mlp.fc2.", "stages.2.blocks.17.mlp.fc2.", "stages.2.blocks.18.mlp.fc2.", "stages.2.blocks.19.mlp.fc2.", "stages.2.blocks.2.mlp.fc2.", "stages.2.blocks.20.mlp.fc2.", "stages.2.blocks.21.mlp.fc2.", "stages.2.blocks.22.mlp.fc2.", "stages.2.blocks.23.mlp.fc2.", "stages.2.blocks.24.mlp.fc2.", "stages.2.blocks.25.mlp.fc2.", "stages.2.blocks.26.mlp.fc2.", "stages.2.blocks.3.mlp.fc2.", "stages.2.blocks.4.mlp.fc2.", "stages.2.blocks.5.mlp.fc2.", "stages.2.blocks.6.mlp.fc2.", "stages.2.blocks.7.mlp.fc2.", "stages.2.blocks.8.mlp.fc2.", "stages.2.blocks.9.mlp.fc2.", "stages.3.blocks.0.mlp.fc2.", "stages.3.blocks.1.mlp.fc2.", "stages.3.blocks.2.mlp.fc2."]
+file = { "convnext_small.fb_in22k_ft_in1k_384-fp16.safetensors" = "d5b6b20bed921039c509f4080cf4aebaf06ed86abfdf6b95afaae56498e5fd8f" }
+
+[convnext-small-fb-in22k-fp16]
+revision = "4b04f61c80b125e36bc09ac7fb7dfe51c05f6eb2"
+licence = "Apache-2.0"
+source = "73a192db2a11f1afd86556fcbcdf589dab94af7d4e5a0fe3d57f492bca5159e1"
+keep = ["head.fc.", "stages.0.blocks.0.mlp.fc2.", "stages.0.blocks.1.mlp.fc2.", "stages.0.blocks.2.mlp.fc2.", "stages.1.blocks.0.mlp.fc2.", "stages.1.blocks.1.mlp.fc2.", "stages.1.blocks.2.mlp.fc2.", "stages.2.blocks.0.mlp.fc2.", "stages.2.blocks.1.mlp.fc2.", "stages.2.blocks.10.mlp.fc2.", "stages.2.blocks.11.mlp.fc2.", "stages.2.blocks.12.mlp.fc2.", "stages.2.blocks.13.mlp.fc2.", "stages.2.blocks.14.mlp.fc2.", "stages.2.blocks.15.mlp.fc2.", "stages.2.blocks.16.mlp.fc2.", "stages.2.blocks.17.mlp.fc2.", "stages.2.blocks.18.mlp.fc2.", "stages.2.blocks.19.mlp.fc2.", "stages.2.blocks.2.mlp.fc2.", "stages.2.blocks.20.mlp.fc2.", "stages.2.blocks.21.mlp.fc2.", "stages.2.blocks.22.mlp.fc2.", "stages.2.blocks.23.mlp.fc2.", "stages.2.blocks.24.mlp.fc2.", "stages.2.blocks.25.mlp.fc2.", "stages.2.blocks.26.mlp.fc2.", "stages.2.blocks.3.mlp.fc2.", "stages.2.blocks.4.mlp.fc2.", "stages.2.blocks.5.mlp.fc2.", "stages.2.blocks.6.mlp.fc2.", "stages.2.blocks.7.mlp.fc2.", "stages.2.blocks.8.mlp.fc2.", "stages.2.blocks.9.mlp.fc2.", "stages.3.blocks.0.mlp.fc2.", "stages.3.blocks.1.mlp.fc2.", "stages.3.blocks.2.mlp.fc2."]
+file = { "convnext_small.fb_in22k-fp16.safetensors" = "a37f81097f3c86249b7412a8a182a3501e2a073f2c119e0456efb1b3cd92e59f" }
+
+[sam-vit-b-fp16]
+revision = "5f23d5ae2fc31ccc3cce04fa85515209ceebe262"
+licence = "Apache-2.0"
+source = "ec2df62732614e57411cdcf32a23ffdf28910380d03139ee0f4fcbe91eb8c912"
+keep = ["mask_decoder.", "prompt_encoder."]
+file = { "sam-vit-b-fp16.safetensors" = "6d1b39d147c15ae1282410b6d5009a9fca38323fb11ec0b3efd623a3ee8bdf4d" }
+
+[sam-vit-l-fp16]
+revision = "718470ee0cf27337c3b68c97d73c163f65d0783d"
+licence = "Apache-2.0"
+source = "3adcc4315b642a4d2101128f611684e8734c41232a17c648ed1693702a49a622"
+keep = ["mask_decoder.", "prompt_encoder."]
+file = { "sam-vit-l-fp16.safetensors" = "7d0d5606a1bdfbfc4442900cd7f7e4890c4ab7904cd32846d76d8293e15fde0a" }
+
+[sam-hq-vit-b-fp16]
+revision = "6e4cfb834458066ee5e496d61333b0aab2f40387"
+licence = "Apache-2.0"
+source = "14a9d662cd6f5a9c2dba6d40ab0058d88d287e4a18fd6fdc6ad5fb1a3fdeaa57"
+keep = ["mask_decoder.", "prompt_encoder."]
+file = { "sam-hq-vit-b-fp16.safetensors" = "eae97fceb61dfcf49a142dfe264305bec4c0d3040e9b523fdf22215fb35d1aa5" }
+
+[sam-hq-vit-l-fp16]
+revision = "30128a4fa8bf64698ce80cb0d3c7ed908c2c843c"
+licence = "Apache-2.0"
+source = "e1a6c385d62bf005ded91a54d5ec55c985cfc4103ef89c08d90f39f04934c343"
+keep = ["mask_decoder.", "prompt_encoder."]
+file = { "sam-hq-vit-l-fp16.safetensors" = "29633b78ba47846d0c8e9bcc9327b9dc02d1e4220ac0186965102300bb246d33" }
+
+[sam-vit-h-fp16]
+revision = "a4c5458ea932bf7125504d8916cb1a10183a59df"
+licence = "Apache-2.0"
+source = "a7bf3b02f3ebf1267aba913ff637d9a2d5c33d3173bb679e46d9f338c26f262e"
+keep = ["mask_decoder.", "prompt_encoder."]
+file = { "sam-vit-h-fp16.safetensors" = "4745a3abec96cd1adbe591610ca8f85705272021d88a23698190829cb240565e" }
+
+[sam-hq-vit-h-fp16]
+revision = "86f0a8e4fee6acacc54a915fe66cd31a8faca207"
+licence = "Apache-2.0"
+source = "a7ac14a085326d9fa6199c8c698c4f0e7280afdbb974d2c4660ec60877b45e35"
+keep = ["mask_decoder.", "prompt_encoder."]
+file = { "sam-hq-vit-h-fp16.safetensors" = "bfdb1257e1cce4ce11803ef27a24a696401da5fb97491de996928aa43a6aa311" }
+
+[convnext-base-fb-in1k-fp16]
+revision = "e664bf192c90625c198f27db6e3566578979ae13"
+licence = "Apache-2.0"
+source = "0d397521d5943d55f8fda5d98560b70e9d8e6a4b68c26bdaf806669961123487"
+keep = ["head.fc.", "stages.0.blocks.0.mlp.fc2.", "stages.0.blocks.1.mlp.fc2.", "stages.0.blocks.2.mlp.fc2.", "stages.1.blocks.0.mlp.fc2.", "stages.1.blocks.1.mlp.fc2.", "stages.1.blocks.2.mlp.fc2.", "stages.2.blocks.0.mlp.fc2.", "stages.2.blocks.1.mlp.fc2.", "stages.2.blocks.10.mlp.fc2.", "stages.2.blocks.11.mlp.fc2.", "stages.2.blocks.12.mlp.fc2.", "stages.2.blocks.13.mlp.fc2.", "stages.2.blocks.14.mlp.fc2.", "stages.2.blocks.15.mlp.fc2.", "stages.2.blocks.16.mlp.fc2.", "stages.2.blocks.17.mlp.fc2.", "stages.2.blocks.18.mlp.fc2.", "stages.2.blocks.19.mlp.fc2.", "stages.2.blocks.2.mlp.fc2.", "stages.2.blocks.20.mlp.fc2.", "stages.2.blocks.21.mlp.fc2.", "stages.2.blocks.22.mlp.fc2.", "stages.2.blocks.23.mlp.fc2.", "stages.2.blocks.24.mlp.fc2.", "stages.2.blocks.25.mlp.fc2.", "stages.2.blocks.26.mlp.fc2.", "stages.2.blocks.3.mlp.fc2.", "stages.2.blocks.4.mlp.fc2.", "stages.2.blocks.5.mlp.fc2.", "stages.2.blocks.6.mlp.fc2.", "stages.2.blocks.7.mlp.fc2.", "stages.2.blocks.8.mlp.fc2.", "stages.2.blocks.9.mlp.fc2.", "stages.3.blocks.0.mlp.fc2.", "stages.3.blocks.1.mlp.fc2.", "stages.3.blocks.2.mlp.fc2."]
+file = { "convnext_base.fb_in1k-fp16.safetensors" = "6866e49818d01029470f6166e2d2d39a203136e02d3418efde2909dba26cc5c4" }
+
+[convnext-base-fb-in22k-ft-in1k-fp16]
+revision = "fa067c8e842dedd1148f3d527dfef04fd8b1df15"
+licence = "Apache-2.0"
+source = "4853efc8d5dd3ed9b0f888a9c601d7556373599f944f9ac79af8b8ec81aa7381"
+keep = ["head.fc.", "stages.0.blocks.0.mlp.fc2.", "stages.0.blocks.1.mlp.fc2.", "stages.0.blocks.2.mlp.fc2.", "stages.1.blocks.0.mlp.fc2.", "stages.1.blocks.1.mlp.fc2.", "stages.1.blocks.2.mlp.fc2.", "stages.2.blocks.0.mlp.fc2.", "stages.2.blocks.1.mlp.fc2.", "stages.2.blocks.10.mlp.fc2.", "stages.2.blocks.11.mlp.fc2.", "stages.2.blocks.12.mlp.fc2.", "stages.2.blocks.13.mlp.fc2.", "stages.2.blocks.14.mlp.fc2.", "stages.2.blocks.15.mlp.fc2.", "stages.2.blocks.16.mlp.fc2.", "stages.2.blocks.17.mlp.fc2.", "stages.2.blocks.18.mlp.fc2.", "stages.2.blocks.19.mlp.fc2.", "stages.2.blocks.2.mlp.fc2.", "stages.2.blocks.20.mlp.fc2.", "stages.2.blocks.21.mlp.fc2.", "stages.2.blocks.22.mlp.fc2.", "stages.2.blocks.23.mlp.fc2.", "stages.2.blocks.24.mlp.fc2.", "stages.2.blocks.25.mlp.fc2.", "stages.2.blocks.26.mlp.fc2.", "stages.2.blocks.3.mlp.fc2.", "stages.2.blocks.4.mlp.fc2.", "stages.2.blocks.5.mlp.fc2.", "stages.2.blocks.6.mlp.fc2.", "stages.2.blocks.7.mlp.fc2.", "stages.2.blocks.8.mlp.fc2.", "stages.2.blocks.9.mlp.fc2.", "stages.3.blocks.0.mlp.fc2.", "stages.3.blocks.1.mlp.fc2.", "stages.3.blocks.2.mlp.fc2."]
+file = { "convnext_base.fb_in22k_ft_in1k-fp16.safetensors" = "421c922a82244119a7b10c96705621c7cfc49560f6daefdaf4f9b051631171a2" }
+
+[convnext-base-fb-in22k-ft-in1k-384-fp16]
+revision = "1560c9d2cf124514e1691c8283bb8acb1bcf4b7e"
+licence = "Apache-2.0"
+source = "bc0cfafc7d7755e8271f51343c4374725bf6409c0434e64028a863c4aca7d9fe"
+keep = ["head.fc.", "stages.0.blocks.0.mlp.fc2.", "stages.0.blocks.1.mlp.fc2.", "stages.0.blocks.2.mlp.fc2.", "stages.1.blocks.0.mlp.fc2.", "stages.1.blocks.1.mlp.fc2.", "stages.1.blocks.2.mlp.fc2.", "stages.2.blocks.0.mlp.fc2.", "stages.2.blocks.1.mlp.fc2.", "stages.2.blocks.10.mlp.fc2.", "stages.2.blocks.11.mlp.fc2.", "stages.2.blocks.12.mlp.fc2.", "stages.2.blocks.13.mlp.fc2.", "stages.2.blocks.14.mlp.fc2.", "stages.2.blocks.15.mlp.fc2.", "stages.2.blocks.16.mlp.fc2.", "stages.2.blocks.17.mlp.fc2.", "stages.2.blocks.18.mlp.fc2.", "stages.2.blocks.19.mlp.fc2.", "stages.2.blocks.2.mlp.fc2.", "stages.2.blocks.20.mlp.fc2.", "stages.2.blocks.21.mlp.fc2.", "stages.2.blocks.22.mlp.fc2.", "stages.2.blocks.23.mlp.fc2.", "stages.2.blocks.24.mlp.fc2.", "stages.2.blocks.25.mlp.fc2.", "stages.2.blocks.26.mlp.fc2.", "stages.2.blocks.3.mlp.fc2.", "stages.2.blocks.4.mlp.fc2.", "stages.2.blocks.5.mlp.fc2.", "stages.2.blocks.6.mlp.fc2.", "stages.2.blocks.7.mlp.fc2.", "stages.2.blocks.8.mlp.fc2.", "stages.2.blocks.9.mlp.fc2.", "stages.3.blocks.0.mlp.fc2.", "stages.3.blocks.1.mlp.fc2.", "stages.3.blocks.2.mlp.fc2."]
+file = { "convnext_base.fb_in22k_ft_in1k_384-fp16.safetensors" = "bba8d164e25d81e8092bff92801b44c1b2168af159eaa4157aae3e4b9ed46819" }
+
+[convnext-base-fb-in22k-fp16]
+revision = "0113f6395285a23e388e616c994062ce48a25c35"
+licence = "Apache-2.0"
+source = "0f09df05894c7fd1e78569daaae9e839a7b3bc5666587a08ba1d8e8cea63a8a4"
+keep = ["head.fc.", "stages.0.blocks.0.mlp.fc2.", "stages.0.blocks.1.mlp.fc2.", "stages.0.blocks.2.mlp.fc2.", "stages.1.blocks.0.mlp.fc2.", "stages.1.blocks.1.mlp.fc2.", "stages.1.blocks.2.mlp.fc2.", "stages.2.blocks.0.mlp.fc2.", "stages.2.blocks.1.mlp.fc2.", "stages.2.blocks.10.mlp.fc2.", "stages.2.blocks.11.mlp.fc2.", "stages.2.blocks.12.mlp.fc2.", "stages.2.blocks.13.mlp.fc2.", "stages.2.blocks.14.mlp.fc2.", "stages.2.blocks.15.mlp.fc2.", "stages.2.blocks.16.mlp.fc2.", "stages.2.blocks.17.mlp.fc2.", "stages.2.blocks.18.mlp.fc2.", "stages.2.blocks.19.mlp.fc2.", "stages.2.blocks.2.mlp.fc2.", "stages.2.blocks.20.mlp.fc2.", "stages.2.blocks.21.mlp.fc2.", "stages.2.blocks.22.mlp.fc2.", "stages.2.blocks.23.mlp.fc2.", "stages.2.blocks.24.mlp.fc2.", "stages.2.blocks.25.mlp.fc2.", "stages.2.blocks.26.mlp.fc2.", "stages.2.blocks.3.mlp.fc2.", "stages.2.blocks.4.mlp.fc2.", "stages.2.blocks.5.mlp.fc2.", "stages.2.blocks.6.mlp.fc2.", "stages.2.blocks.7.mlp.fc2.", "stages.2.blocks.8.mlp.fc2.", "stages.2.blocks.9.mlp.fc2.", "stages.3.blocks.0.mlp.fc2.", "stages.3.blocks.1.mlp.fc2.", "stages.3.blocks.2.mlp.fc2."]
+file = { "convnext_base.fb_in22k-fp16.safetensors" = "b909968e87d2af32d711a520a35f7c3ba81fa56e80685694339ad341edb295a1" }
+
+[efficientvit-sam-xl1-fp16]
+revision = "7e195263d8482ec73bff74e5a25f3fb9fc8fff03"
+licence = "Apache-2.0"
+source = "10f42277679427c1183dcff19758e536aa86bcc4304e4b387ff48865784be05c"
+keep = ["image_encoder.backbone.stages.4.op_list.0.main.depth_conv.conv.", "image_encoder.backbone.stages.4.op_list.1.context_module.main.aggreg.0.0.", "image_encoder.backbone.stages.4.op_list.1.context_module.main.aggreg.0.1.", "image_encoder.backbone.stages.4.op_list.1.context_module.main.proj.conv.", "image_encoder.backbone.stages.4.op_list.1.local_module.main.depth_conv.conv.", "image_encoder.backbone.stages.4.op_list.2.context_module.main.aggreg.0.0.", "image_encoder.backbone.stages.4.op_list.2.context_module.main.aggreg.0.1.", "image_encoder.backbone.stages.4.op_list.2.context_module.main.proj.conv.", "image_encoder.backbone.stages.4.op_list.2.local_module.main.depth_conv.conv.", "image_encoder.backbone.stages.4.op_list.3.context_module.main.aggreg.0.0.", "image_encoder.backbone.stages.4.op_list.3.context_module.main.aggreg.0.1.", "image_encoder.backbone.stages.4.op_list.3.context_module.main.proj.conv.", "image_encoder.backbone.stages.4.op_list.3.local_module.main.depth_conv.conv.", "image_encoder.backbone.stages.4.op_list.4.context_module.main.aggreg.0.0.", "image_encoder.backbone.stages.4.op_list.4.context_module.main.aggreg.0.1.", "image_encoder.backbone.stages.4.op_list.4.context_module.main.proj.conv.", "image_encoder.backbone.stages.4.op_list.4.local_module.main.depth_conv.conv.", "image_encoder.backbone.stages.4.op_list.5.context_module.main.aggreg.0.0.", "image_encoder.backbone.stages.4.op_list.5.context_module.main.aggreg.0.1.", "image_encoder.backbone.stages.4.op_list.5.context_module.main.proj.conv.", "image_encoder.backbone.stages.4.op_list.5.local_module.main.depth_conv.conv.", "image_encoder.backbone.stages.4.op_list.6.context_module.main.aggreg.0.0.", "image_encoder.backbone.stages.4.op_list.6.context_module.main.aggreg.0.1.", "image_encoder.backbone.stages.4.op_list.6.context_module.main.proj.conv.", "image_encoder.backbone.stages.4.op_list.6.local_module.main.depth_conv.conv.", "image_encoder.backbone.stages.5.op_list.0.main.depth_conv.conv.", "image_encoder.backbone.stages.5.op_list.1.context_module.main.aggreg.0.0.", "image_encoder.backbone.stages.5.op_list.1.context_module.main.aggreg.0.1.", "image_encoder.backbone.stages.5.op_list.1.context_module.main.proj.conv.", "image_encoder.backbone.stages.5.op_list.1.local_module.main.depth_conv.conv.", "image_encoder.backbone.stages.5.op_list.2.context_module.main.aggreg.0.0.", "image_encoder.backbone.stages.5.op_list.2.context_module.main.aggreg.0.1.", "image_encoder.backbone.stages.5.op_list.2.context_module.main.proj.conv.", "image_encoder.backbone.stages.5.op_list.2.local_module.main.depth_conv.conv.", "image_encoder.backbone.stages.5.op_list.3.context_module.main.aggreg.0.0.", "image_encoder.backbone.stages.5.op_list.3.context_module.main.aggreg.0.1.", "image_encoder.backbone.stages.5.op_list.3.context_module.main.proj.conv.", "image_encoder.backbone.stages.5.op_list.3.local_module.main.depth_conv.conv.", "image_encoder.backbone.stages.5.op_list.4.context_module.main.aggreg.0.0.", "image_encoder.backbone.stages.5.op_list.4.context_module.main.aggreg.0.1.", "image_encoder.backbone.stages.5.op_list.4.context_module.main.proj.conv.", "image_encoder.backbone.stages.5.op_list.4.local_module.main.depth_conv.conv.", "image_encoder.backbone.stages.5.op_list.5.context_module.main.aggreg.0.0.", "image_encoder.backbone.stages.5.op_list.5.context_module.main.aggreg.0.1.", "image_encoder.backbone.stages.5.op_list.5.context_module.main.proj.conv.", "image_encoder.backbone.stages.5.op_list.5.local_module.main.depth_conv.conv.", "image_encoder.backbone.stages.5.op_list.6.context_module.main.aggreg.0.0.", "image_encoder.backbone.stages.5.op_list.6.context_module.main.aggreg.0.1.", "image_encoder.backbone.stages.5.op_list.6.context_module.main.proj.conv.", "image_encoder.backbone.stages.5.op_list.6.local_module.main.depth_conv.conv.", "mask_decoder.", "prompt_encoder."]
+folded = 78
+file = { "efficientvit-sam-xl1-fp16.safetensors" = "007d400f42955c0008d8b93760b5281f818433309ec10ac64ffcd2d744d72274" }
+
+[convnext-large-fb-in1k-fp16]
+revision = "588dd8996dcf23621d2d5e2867bd5f2c392f77ab"
+licence = "Apache-2.0"
+source = "657d0be988c24d14138f74805c34c69b5e493596a92dadbd3a63e7079ddbe28e"
+keep = ["head.fc.", "stages.0.blocks.0.mlp.fc2.", "stages.0.blocks.1.mlp.fc2.", "stages.0.blocks.2.mlp.fc2.", "stages.1.blocks.0.mlp.fc2.", "stages.1.blocks.1.mlp.fc2.", "stages.1.blocks.2.mlp.fc2.", "stages.2.blocks.0.mlp.fc2.", "stages.2.blocks.1.mlp.fc2.", "stages.2.blocks.10.mlp.fc2.", "stages.2.blocks.11.mlp.fc2.", "stages.2.blocks.12.mlp.fc2.", "stages.2.blocks.13.mlp.fc2.", "stages.2.blocks.14.mlp.fc2.", "stages.2.blocks.15.mlp.fc2.", "stages.2.blocks.16.mlp.fc2.", "stages.2.blocks.17.mlp.fc2.", "stages.2.blocks.18.mlp.fc2.", "stages.2.blocks.19.mlp.fc2.", "stages.2.blocks.2.mlp.fc2.", "stages.2.blocks.20.mlp.fc2.", "stages.2.blocks.21.mlp.fc2.", "stages.2.blocks.22.mlp.fc2.", "stages.2.blocks.23.mlp.fc2.", "stages.2.blocks.24.mlp.fc2.", "stages.2.blocks.25.mlp.fc2.", "stages.2.blocks.26.mlp.fc2.", "stages.2.blocks.3.mlp.fc2.", "stages.2.blocks.4.mlp.fc2.", "stages.2.blocks.5.mlp.fc2.", "stages.2.blocks.6.mlp.fc2.", "stages.2.blocks.7.mlp.fc2.", "stages.2.blocks.8.mlp.fc2.", "stages.2.blocks.9.mlp.fc2.", "stages.3.blocks.0.mlp.fc2.", "stages.3.blocks.1.mlp.fc2.", "stages.3.blocks.2.mlp.fc2."]
+file = { "convnext_large.fb_in1k-fp16.safetensors" = "9d94c908feadd58eb55c1c366ec7e3004d166a3f9b79db5e4223a1f1143d3f56" }
+
+[convnext-large-fb-in22k-ft-in1k-fp16]
+revision = "162dd7b286afc6eae16c3398fd89d75cc98eef2d"
+licence = "Apache-2.0"
+source = "e70c6c68fbd2bc7a4151f6004553116f0787dd9c08162fcfced6064f9fe77cee"
+keep = ["head.fc.", "stages.0.blocks.0.mlp.fc2.", "stages.0.blocks.1.mlp.fc2.", "stages.0.blocks.2.mlp.fc2.", "stages.1.blocks.0.mlp.fc2.", "stages.1.blocks.1.mlp.fc2.", "stages.1.blocks.2.mlp.fc2.", "stages.2.blocks.0.mlp.fc2.", "stages.2.blocks.1.mlp.fc2.", "stages.2.blocks.10.mlp.fc2.", "stages.2.blocks.11.mlp.fc2.", "stages.2.blocks.12.mlp.fc2.", "stages.2.blocks.13.mlp.fc2.", "stages.2.blocks.14.mlp.fc2.", "stages.2.blocks.15.mlp.fc2.", "stages.2.blocks.16.mlp.fc2.", "stages.2.blocks.17.mlp.fc2.", "stages.2.blocks.18.mlp.fc2.", "stages.2.blocks.19.mlp.fc2.", "stages.2.blocks.2.mlp.fc2.", "stages.2.blocks.20.mlp.fc2.", "stages.2.blocks.21.mlp.fc2.", "stages.2.blocks.22.mlp.fc2.", "stages.2.blocks.23.mlp.fc2.", "stages.2.blocks.24.mlp.fc2.", "stages.2.blocks.25.mlp.fc2.", "stages.2.blocks.26.mlp.fc2.", "stages.2.blocks.3.mlp.fc2.", "stages.2.blocks.4.mlp.fc2.", "stages.2.blocks.5.mlp.fc2.", "stages.2.blocks.6.mlp.fc2.", "stages.2.blocks.7.mlp.fc2.", "stages.2.blocks.8.mlp.fc2.", "stages.2.blocks.9.mlp.fc2.", "stages.3.blocks.0.mlp.fc2.", "stages.3.blocks.1.mlp.fc2.", "stages.3.blocks.2.mlp.fc2."]
+file = { "convnext_large.fb_in22k_ft_in1k-fp16.safetensors" = "4d4ea256b23daab08fa4565e10dfe9ac05723259190314878bf80ac0fdd5fec5" }
+
+[convnext-large-fb-in22k-ft-in1k-384-fp16]
+revision = "461fd5f334d05e88026c25c535f2968c1f60f27e"
+licence = "Apache-2.0"
+source = "d2d9196af67de8731710f67cfe0f6edcb4ce47986c29af3544d24f327e167b43"
+keep = ["head.fc.", "stages.0.blocks.0.mlp.fc2.", "stages.0.blocks.1.mlp.fc2.", "stages.0.blocks.2.mlp.fc2.", "stages.1.blocks.0.mlp.fc2.", "stages.1.blocks.1.mlp.fc2.", "stages.1.blocks.2.mlp.fc2.", "stages.2.blocks.0.mlp.fc2.", "stages.2.blocks.1.mlp.fc2.", "stages.2.blocks.10.mlp.fc2.", "stages.2.blocks.11.mlp.fc2.", "stages.2.blocks.12.mlp.fc2.", "stages.2.blocks.13.mlp.fc2.", "stages.2.blocks.14.mlp.fc2.", "stages.2.blocks.15.mlp.fc2.", "stages.2.blocks.16.mlp.fc2.", "stages.2.blocks.17.mlp.fc2.", "stages.2.blocks.18.mlp.fc2.", "stages.2.blocks.19.mlp.fc2.", "stages.2.blocks.2.mlp.fc2.", "stages.2.blocks.20.mlp.fc2.", "stages.2.blocks.21.mlp.fc2.", "stages.2.blocks.22.mlp.fc2.", "stages.2.blocks.23.mlp.fc2.", "stages.2.blocks.24.mlp.fc2.", "stages.2.blocks.25.mlp.fc2.", "stages.2.blocks.26.mlp.fc2.", "stages.2.blocks.3.mlp.fc2.", "stages.2.blocks.4.mlp.fc2.", "stages.2.blocks.5.mlp.fc2.", "stages.2.blocks.6.mlp.fc2.", "stages.2.blocks.7.mlp.fc2.", "stages.2.blocks.8.mlp.fc2.", "stages.2.blocks.9.mlp.fc2.", "stages.3.blocks.0.mlp.fc2.", "stages.3.blocks.1.mlp.fc2.", "stages.3.blocks.2.mlp.fc2."]
+file = { "convnext_large.fb_in22k_ft_in1k_384-fp16.safetensors" = "2d02e7888e9d3dc44cdf0d5cc6b283d0bbfdd3290dbad2e06a2bed9e52e2d11c" }
+
+[convnext-large-fb-in22k-fp16]
+revision = "6b9f31e0c0fcf9837ff191b4cb9ef8082a80be5d"
+licence = "Apache-2.0"
+source = "7e02ea57d6024d94f5523e9b58cdddd81a1fb4f2e5128b4a879b76f9847058bf"
+keep = ["head.fc.", "stages.0.blocks.0.mlp.fc2.", "stages.0.blocks.1.mlp.fc2.", "stages.0.blocks.2.mlp.fc2.", "stages.1.blocks.0.mlp.fc2.", "stages.1.blocks.1.mlp.fc2.", "stages.1.blocks.2.mlp.fc2.", "stages.2.blocks.0.mlp.fc2.", "stages.2.blocks.1.mlp.fc2.", "stages.2.blocks.10.mlp.fc2.", "stages.2.blocks.11.mlp.fc2.", "stages.2.blocks.12.mlp.fc2.", "stages.2.blocks.13.mlp.fc2.", "stages.2.blocks.14.mlp.fc2.", "stages.2.blocks.15.mlp.fc2.", "stages.2.blocks.16.mlp.fc2.", "stages.2.blocks.17.mlp.fc2.", "stages.2.blocks.18.mlp.fc2.", "stages.2.blocks.19.mlp.fc2.", "stages.2.blocks.2.mlp.fc2.", "stages.2.blocks.20.mlp.fc2.", "stages.2.blocks.21.mlp.fc2.", "stages.2.blocks.22.mlp.fc2.", "stages.2.blocks.23.mlp.fc2.", "stages.2.blocks.24.mlp.fc2.", "stages.2.blocks.25.mlp.fc2.", "stages.2.blocks.26.mlp.fc2.", "stages.2.blocks.3.mlp.fc2.", "stages.2.blocks.4.mlp.fc2.", "stages.2.blocks.5.mlp.fc2.", "stages.2.blocks.6.mlp.fc2.", "stages.2.blocks.7.mlp.fc2.", "stages.2.blocks.8.mlp.fc2.", "stages.2.blocks.9.mlp.fc2.", "stages.3.blocks.0.mlp.fc2.", "stages.3.blocks.1.mlp.fc2.", "stages.3.blocks.2.mlp.fc2."]
+file = { "convnext_large.fb_in22k-fp16.safetensors" = "10655f377709bd5a0764bd45da9ced2d73aadced1c42cf73147ae173032749db" }
+
+[siglip2-so400m14-378-fp16]
+revision = "ac5b5d5736b9f9ed1580ce740456554617ab7a3b"
+licence = "Apache-2.0"
+source = "03e8de52efb04d9c570d697df5ff38e5d5a9d811c655a03b61012bf2a62ea83f"
+file = { "siglip2-so400m14-378-fp16.safetensors" = "048217685790ce9703587688cb7f4902278f770bafadefebda5b88b25ba53ce4" }
+
+[oneformer-swinl-ade20k-fp16]
+revision = "62d5621763130948e51c8d87cf87301109cfbaff"
+licence = "MIT"
+source = "c0b2fe11dfecee6f2f1f315f466946e96f4e94813f3f6d660ff3747b83c28cc9"
+keep = ["model.task_encoder.", "model.transformer_module.decoder.query_transformer."]
+file = { "oneformer-swinl-ade20k-fp16.safetensors" = "a57bed793a118b99977b76d60c9d9c9b48748c2310f5162453861f6b33f7e1f9" }
+
+[detr-r50-coco-fp16]
+revision = "fdf4695fb62c2d3cf32954ce61f548e4ce0d48d2"
+licence = "Apache-2.0"
+source = "e632da11ec76ae67bac2f8579fbed3724e08dead7d200ca13e019b197784eadc"
+keep = ["bbox_embed.", "class_embed."]
+folded = 53
+file = { "detr-r50-coco-fp16.safetensors" = "c54ece870302eef0820c31019e2dfd2dcfbb276e5bcb4f94d5dbe0e64e2fcefb" }
+
+[detr-r101-coco-fp16]
+revision = "bf224d502b4d2d8afd2d1eca899fc50793795461"
+licence = "Apache-2.0"
+source = "2c7b67e52d2e687cefa3c4a5e701a148664159c96725c62984600d2d9d5c4104"
+keep = ["bbox_embed.", "class_embed."]
+folded = 104
+file = { "detr-r101-coco-fp16.safetensors" = "13f221d4f4836bf2b3912272749718bdf5db28b52d9e8355b0b176d544083523" }
+
+[sea-raft-m-fp16]
+revision = "4d177e3312190c239d983e65443641054db79203"
+licence = "BSD-3-Clause"
+source = "83e4319d1029f414a342227db17f64089f21b7324da085122beb008aa9c4d0e5"
+keep = ["update_block.encoder.convf1.", "update_block.refine.0.dwconv.", "update_block.refine.0.final.", "update_block.refine.0.pwconv2.", "update_block.refine.1.dwconv.", "update_block.refine.1.final.", "update_block.refine.1.pwconv2."]
+folded = 58
+file = { "sea-raft-m-fp16.safetensors" = "6949487722cce533487345d79664dffce9ae60ca0214a19db2abf92a5d44de80" }
+
+[sea-raft-m-kitti-fp16]
+revision = "cbe065eff20b8a3459e57b0c6688d7be559bd63d"
+licence = "BSD-3-Clause"
+source = "9a2d2a9b9e788736c0f177a17edb8cfaa3a18542242dcaeaab3f41f957e4de5a"
+keep = ["update_block.encoder.convf1.", "update_block.refine.0.dwconv.", "update_block.refine.0.final.", "update_block.refine.0.pwconv2.", "update_block.refine.1.dwconv.", "update_block.refine.1.final.", "update_block.refine.1.pwconv2."]
+folded = 58
+file = { "sea-raft-m-kitti-fp16.safetensors" = "9dae95cfb0b318d830e6be3fd4e24c5a73c1d3089e12241212b6e782d330806b" }
+
+[sea-raft-m-spring-fp16]
+revision = "22850375732133a497d4e6389afc36c66fd2eaa8"
+licence = "BSD-3-Clause"
+source = "cb8cfbf14c5e0f6734b64add383708b7ff68cc6089a0007c67165d4761346102"
+keep = ["update_block.encoder.convf1.", "update_block.refine.0.dwconv.", "update_block.refine.0.final.", "update_block.refine.0.pwconv2.", "update_block.refine.1.dwconv.", "update_block.refine.1.final.", "update_block.refine.1.pwconv2."]
+folded = 58
+file = { "sea-raft-m-spring-fp16.safetensors" = "d5705c801e0a8a3c683147c4f04ad661c324b2698a8fb0ab808fe6e91f258673" }
+
+[sea-raft-m-things-fp16]
+revision = "c83442d19b0314baaa25a357b18ca6d67d3e4377"
+licence = "BSD-3-Clause"
+source = "41f9a087377a4d3578e57e461cc07642a41dfe5fde992215d4d26288ddba27c7"
+keep = ["update_block.encoder.convf1.", "update_block.refine.0.dwconv.", "update_block.refine.0.final.", "update_block.refine.0.pwconv2.", "update_block.refine.1.dwconv.", "update_block.refine.1.final.", "update_block.refine.1.pwconv2."]
+folded = 58
+file = { "sea-raft-m-things-fp16.safetensors" = "73f4b08ee35e2e10233cee36bf51183cf81a3d2fde1e53adf288cb4782684b53" }
+
+[sea-raft-s-fp16]
+revision = "09cb9242f86d11667635d6d8fd1ef1c46acfe844"
+licence = "BSD-3-Clause"
+source = "9752a49fca0a3f33551d51fec7bc5bd87f93a155b1e9fadd803e8176f4edb423"
+keep = ["update_block.encoder.convf1.", "update_block.refine.0.dwconv.", "update_block.refine.0.final.", "update_block.refine.0.pwconv2.", "update_block.refine.1.dwconv.", "update_block.refine.1.final.", "update_block.refine.1.pwconv2."]
+folded = 30
+file = { "sea-raft-s-fp16.safetensors" = "bc8b4c0344069745ab96bdbff83204116752d9f04b914d4b5139715b3b6b6a98" }
+
+[sea-raft-s-kitti-fp16]
+revision = "4a6dd3d24ac0d6c846ed96133a71786a0dc8060f"
+licence = "BSD-3-Clause"
+source = "b607b2ca2e55b1eb5d184b3a39bae24fbd8187da73aa8033fe83c83e7f12ea69"
+keep = ["update_block.encoder.convf1.", "update_block.refine.0.dwconv.", "update_block.refine.0.final.", "update_block.refine.0.pwconv2.", "update_block.refine.1.dwconv.", "update_block.refine.1.final.", "update_block.refine.1.pwconv2."]
+folded = 30
+file = { "sea-raft-s-kitti-fp16.safetensors" = "e36bdad9d0c6b37cf248aecbe6f70201fb2b615055eac2f689273a26ab3e6ffc" }
+
+[sea-raft-s-spring-fp16]
+revision = "76b4d70957c0a4844cd4506ba66e1e9882ee2549"
+licence = "BSD-3-Clause"
+source = "d6a75e47f2630ba6c354ce84a322e24c3d9def668a6956f340a054b9a3211908"
+keep = ["update_block.encoder.convf1.", "update_block.refine.0.dwconv.", "update_block.refine.0.final.", "update_block.refine.0.pwconv2.", "update_block.refine.1.dwconv.", "update_block.refine.1.final.", "update_block.refine.1.pwconv2."]
+folded = 30
+file = { "sea-raft-s-spring-fp16.safetensors" = "116f0a6144a331a66f10528683c1420b23201593531fadf87e3c602219ad4352" }
+
+[memfof-fp16]
+revision = "5f6178151873c231bf0430146d40d63c05e367ae"
+licence = "BSD-3-Clause"
+source = "5e1388c0d6de309855959cc4d449dbfc57d6cd6e3a8af440365ab30e34367b78"
+folded = 58
+file = { "memfof-fp16.safetensors" = "d8f7f3f69866f6b02a8b72a55b1189a518699b5300ed42c8f4dac7955eb789a8" }
+
+[memfof-kitti-fp16]
+revision = "edd4aa3f384e1a5364803e34216b105c360a0186"
+licence = "BSD-3-Clause"
+source = "747da9a7919da57c57862e56237ac149ad9995dfabe440055f14eb526d9918cd"
+folded = 58
+file = { "memfof-kitti-fp16.safetensors" = "11e5ca808f18d40cf2db0fcaddf7dd50d98a4b6104c3a4cb21df95f249ddd394" }
+
+[memfof-sintel-fp16]
+revision = "87d4ef294ae5f9133d59a0b4edc31334eae50fdb"
+licence = "BSD-3-Clause"
+source = "5f5dfcb7f66d222c06723ccee0148a3ffaa575d3901c8cb5065c2d239d03762e"
+folded = 58
+file = { "memfof-sintel-fp16.safetensors" = "5c864b6975cb986c1d0f3a4bb7714e0a48707ce37bee21a77fb95e8ed842543c" }
+
+[memfof-spring-fp16]
+revision = "367c801c831fc8401387bacf94ce333c3761a650"
+licence = "BSD-3-Clause"
+source = "8ed2112222944e7eda3325b226dbc351a3a1c8a0453a982949bdc782de641419"
+folded = 58
+file = { "memfof-spring-fp16.safetensors" = "b266d737417d5fbe0fce8b364d0b0aaf19aae4b10b853bb29c6ba088adc3a06b" }
+
+[mapanything-apache-fp16]
+revision = "122930d14800851e0a6685e52f398733aa48a116"
+licence = "Apache-2.0"
+source = "fa06c0fdccefc5048e072c85935d5789b1e36b307f3859033c17f9dcb9fd5201"
+keep = ["cam_rot_encoder.", "cam_trans_encoder.", "cam_trans_scale_encoder.", "dense_head.1.conv2.2.", "depth_encoder.", "depth_scale_encoder.", "encoder.model.patch_embed.", "info_sharing.view_pos_table", "pose_head.", "ray_dirs_encoder.", "scale_head."]
+file = { "mapanything-apache-fp16.safetensors" = "59e6b08cde102e56604f4b4b85fc6108b93a8a87a40ebaf2ec79b3f68de676b3" }
+
+[lingbot-depth-fp16]
+revision = "e3dd3df0044bc9b68cd9e8981080a13bf34bde8b"
+licence = "Apache-2.0"
+source = "b60cf27ddbd0e51e9b59b03475c0d39d02d2e48ecf8dbb5866f04d46802b3c23"
+keep = ["encoder.image_", "encoder.backbone.mask_token", "neck.input_blocks.", "depth_head.output_blocks.", "mask_head.output_blocks.", "encoder.backbone.blocks.0.attn.proj.", "encoder.backbone.blocks.0.mlp.fc2.", "encoder.backbone.blocks.1.attn.proj.", "encoder.backbone.blocks.1.mlp.fc2.", "encoder.backbone.blocks.10.attn.proj.", "encoder.backbone.blocks.10.mlp.fc2.", "encoder.backbone.blocks.11.attn.proj.", "encoder.backbone.blocks.11.mlp.fc2.", "encoder.backbone.blocks.12.attn.proj.", "encoder.backbone.blocks.12.mlp.fc2.", "encoder.backbone.blocks.13.attn.proj.", "encoder.backbone.blocks.13.mlp.fc2.", "encoder.backbone.blocks.14.attn.proj.", "encoder.backbone.blocks.14.mlp.fc2.", "encoder.backbone.blocks.15.attn.proj.", "encoder.backbone.blocks.15.mlp.fc2.", "encoder.backbone.blocks.16.attn.proj.", "encoder.backbone.blocks.16.mlp.fc2.", "encoder.backbone.blocks.17.attn.proj.", "encoder.backbone.blocks.17.mlp.fc2.", "encoder.backbone.blocks.18.attn.proj.", "encoder.backbone.blocks.18.mlp.fc2.", "encoder.backbone.blocks.19.attn.proj.", "encoder.backbone.blocks.19.mlp.fc2.", "encoder.backbone.blocks.2.attn.proj.", "encoder.backbone.blocks.2.mlp.fc2.", "encoder.backbone.blocks.20.attn.proj.", "encoder.backbone.blocks.20.mlp.fc2.", "encoder.backbone.blocks.21.attn.proj.", "encoder.backbone.blocks.21.mlp.fc2.", "encoder.backbone.blocks.22.attn.proj.", "encoder.backbone.blocks.22.mlp.fc2.", "encoder.backbone.blocks.23.attn.proj.", "encoder.backbone.blocks.23.mlp.fc2.", "encoder.backbone.blocks.3.attn.proj.", "encoder.backbone.blocks.3.mlp.fc2.", "encoder.backbone.blocks.4.attn.proj.", "encoder.backbone.blocks.4.mlp.fc2.", "encoder.backbone.blocks.5.attn.proj.", "encoder.backbone.blocks.5.mlp.fc2.", "encoder.backbone.blocks.6.attn.proj.", "encoder.backbone.blocks.6.mlp.fc2.", "encoder.backbone.blocks.7.attn.proj.", "encoder.backbone.blocks.7.mlp.fc2.", "encoder.backbone.blocks.8.attn.proj.", "encoder.backbone.blocks.8.mlp.fc2.", "encoder.backbone.blocks.9.attn.proj.", "encoder.backbone.blocks.9.mlp.fc2."]
+file = { "lingbot-depth-fp16.safetensors" = "90e75a7683a2088c0ea44859a893f7e708d9aff5bc6fb7c1b8b9527a0c7eae24" }
+
+[lingbot-depth-dc-fp16]
+revision = "1acd1ec057499dc397dc9cac42fb81576f37f9b7"
+licence = "Apache-2.0"
+source = "3a4512e05445857d1404fc00227285bd8fa4abdd97250dc65f9636aa9cc71325"
+keep = ["encoder.image_", "encoder.backbone.mask_token", "neck.input_blocks.", "depth_head.output_blocks.", "mask_head.output_blocks.", "encoder.backbone.blocks.0.attn.proj.", "encoder.backbone.blocks.0.mlp.fc2.", "encoder.backbone.blocks.1.attn.proj.", "encoder.backbone.blocks.1.mlp.fc2.", "encoder.backbone.blocks.10.attn.proj.", "encoder.backbone.blocks.10.mlp.fc2.", "encoder.backbone.blocks.11.attn.proj.", "encoder.backbone.blocks.11.mlp.fc2.", "encoder.backbone.blocks.12.attn.proj.", "encoder.backbone.blocks.12.mlp.fc2.", "encoder.backbone.blocks.13.attn.proj.", "encoder.backbone.blocks.13.mlp.fc2.", "encoder.backbone.blocks.14.attn.proj.", "encoder.backbone.blocks.14.mlp.fc2.", "encoder.backbone.blocks.15.attn.proj.", "encoder.backbone.blocks.15.mlp.fc2.", "encoder.backbone.blocks.16.attn.proj.", "encoder.backbone.blocks.16.mlp.fc2.", "encoder.backbone.blocks.17.attn.proj.", "encoder.backbone.blocks.17.mlp.fc2.", "encoder.backbone.blocks.18.attn.proj.", "encoder.backbone.blocks.18.mlp.fc2.", "encoder.backbone.blocks.19.attn.proj.", "encoder.backbone.blocks.19.mlp.fc2.", "encoder.backbone.blocks.2.attn.proj.", "encoder.backbone.blocks.2.mlp.fc2.", "encoder.backbone.blocks.20.attn.proj.", "encoder.backbone.blocks.20.mlp.fc2.", "encoder.backbone.blocks.21.attn.proj.", "encoder.backbone.blocks.21.mlp.fc2.", "encoder.backbone.blocks.22.attn.proj.", "encoder.backbone.blocks.22.mlp.fc2.", "encoder.backbone.blocks.23.attn.proj.", "encoder.backbone.blocks.23.mlp.fc2.", "encoder.backbone.blocks.3.attn.proj.", "encoder.backbone.blocks.3.mlp.fc2.", "encoder.backbone.blocks.4.attn.proj.", "encoder.backbone.blocks.4.mlp.fc2.", "encoder.backbone.blocks.5.attn.proj.", "encoder.backbone.blocks.5.mlp.fc2.", "encoder.backbone.blocks.6.attn.proj.", "encoder.backbone.blocks.6.mlp.fc2.", "encoder.backbone.blocks.7.attn.proj.", "encoder.backbone.blocks.7.mlp.fc2.", "encoder.backbone.blocks.8.attn.proj.", "encoder.backbone.blocks.8.mlp.fc2.", "encoder.backbone.blocks.9.attn.proj.", "encoder.backbone.blocks.9.mlp.fc2."]
+file = { "lingbot-depth-dc-fp16.safetensors" = "97234ef7c68be198c7c3e8218c8b1fe7f9a2c469e240b26735012f1b83346b72" }
+
+[dedode-v2-g-fp16]
+revision = "cd7f3e8b1a422c8068f890e9cf417b04284036ee"
+licence = "Apache-2.0"
+source = "d5383ea8f4877b2472eb973e0fd72d557c7da5d3611bd527ceeb1d7162cbf428"
+keep = ["blocks.0.attn.proj.", "blocks.0.mlp.fc2.", "blocks.1.attn.proj.", "blocks.1.mlp.fc2.", "blocks.10.attn.proj.", "blocks.10.mlp.fc2.", "blocks.11.attn.proj.", "blocks.11.mlp.fc2.", "blocks.12.attn.proj.", "blocks.12.mlp.fc2.", "blocks.13.attn.proj.", "blocks.13.mlp.fc2.", "blocks.14.attn.proj.", "blocks.14.mlp.fc2.", "blocks.15.attn.proj.", "blocks.15.mlp.fc2.", "blocks.16.attn.proj.", "blocks.16.mlp.fc2.", "blocks.17.attn.proj.", "blocks.17.mlp.fc2.", "blocks.18.attn.proj.", "blocks.18.mlp.fc2.", "blocks.19.attn.proj.", "blocks.19.mlp.fc2.", "blocks.2.attn.proj.", "blocks.2.mlp.fc2.", "blocks.20.attn.proj.", "blocks.20.mlp.fc2.", "blocks.21.attn.proj.", "blocks.21.mlp.fc2.", "blocks.22.attn.proj.", "blocks.22.mlp.fc2.", "blocks.23.attn.proj.", "blocks.23.mlp.fc2.", "blocks.3.attn.proj.", "blocks.3.mlp.fc2.", "blocks.4.attn.proj.", "blocks.4.mlp.fc2.", "blocks.5.attn.proj.", "blocks.5.mlp.fc2.", "blocks.6.attn.proj.", "blocks.6.mlp.fc2.", "blocks.7.attn.proj.", "blocks.7.mlp.fc2.", "blocks.8.attn.proj.", "blocks.8.mlp.fc2.", "blocks.9.attn.proj.", "blocks.9.mlp.fc2."]
+file = { "dedode-v2-g-fp16.safetensors" = "6c6f488557ce60040eebf17af0d918bed90b86157ca7618371468e4fcf8dfe30" }
+
+[dinov2-vitl14-lc-fp16]
+revision = "df2f71a53e3e7a0d384077abdbe5fd9f855d3723"
+licence = "Apache-2.0"
+source = "0424a5d1b515278cba3c6640ccbeaacc41de59d3a93df0dd5e494285eea2b355"
+file = { "dinov2_vitl14_lc-fp16.safetensors" = "09ed755928a118a7ef6256ed301a9f019da851d9b363a8668227421054bb10b9" }
+
+[locotrack-s-fp16]
+revision = "0149985a54941d86ddd43779c59fbe75c85930eb"
+licence = "Apache-2.0"
+source = "da023594e6d6c05ecad9644efc1467545481cfa899e20730bd9fdce778ffa5ac"
+keep = ["cmdtop."]
+file = { "locotrack-s-fp16.safetensors" = "688d9967cbd17bff542e261091d3341fa848369b9112a458b3e0cd4c6279f1fb" }
+
+[locotrack-b-fp16]
+revision = "b47f236fc58f842f062f1358051bbd342c07d624"
+licence = "Apache-2.0"
+source = "8a5adbaeb610d1f06adfbc7c9076b66f727d674c0fd1d668890201cf3339736c"
+keep = ["cmdtop."]
+file = { "locotrack-b-fp16.safetensors" = "9ccff8a18185ab70677f2e2b6dcb3fde8ca1ed011e8c347687be3c5f50a8ff84" }
+
+[tapnext-fp16]
+revision = "e8e7138f59a645448d3c75214d9d2754024b0373"
+licence = "Apache-2.0"
+source = "19de6b1495555c2afb4b56e823a3f3c2fd7236eea05c53d98feab3cccd1b4a28"
+keep = ["mask_token", "point_query_token", "unknown_token", "blocks.0.ssm_block.mlp_block.ffw_up.b", "blocks.0.ssm_block.recurrent_block.conv_1d.w", "blocks.0.ssm_block.recurrent_block.rg_lru.a_gate.b", "blocks.0.ssm_block.recurrent_block.rg_lru.input_gate.b", "blocks.1.ssm_block.mlp_block.ffw_up.b", "blocks.1.ssm_block.recurrent_block.conv_1d.w", "blocks.1.ssm_block.recurrent_block.rg_lru.a_gate.b", "blocks.1.ssm_block.recurrent_block.rg_lru.input_gate.b", "blocks.10.ssm_block.mlp_block.ffw_up.b", "blocks.10.ssm_block.recurrent_block.conv_1d.w", "blocks.10.ssm_block.recurrent_block.rg_lru.a_gate.b", "blocks.10.ssm_block.recurrent_block.rg_lru.input_gate.b", "blocks.11.ssm_block.mlp_block.ffw_up.b", "blocks.11.ssm_block.recurrent_block.conv_1d.w", "blocks.11.ssm_block.recurrent_block.rg_lru.a_gate.b", "blocks.11.ssm_block.recurrent_block.rg_lru.input_gate.b", "blocks.2.ssm_block.mlp_block.ffw_up.b", "blocks.2.ssm_block.recurrent_block.conv_1d.w", "blocks.2.ssm_block.recurrent_block.rg_lru.a_gate.b", "blocks.2.ssm_block.recurrent_block.rg_lru.input_gate.b", "blocks.3.ssm_block.mlp_block.ffw_up.b", "blocks.3.ssm_block.recurrent_block.conv_1d.w", "blocks.3.ssm_block.recurrent_block.rg_lru.a_gate.b", "blocks.3.ssm_block.recurrent_block.rg_lru.input_gate.b", "blocks.4.ssm_block.mlp_block.ffw_up.b", "blocks.4.ssm_block.recurrent_block.conv_1d.w", "blocks.4.ssm_block.recurrent_block.rg_lru.a_gate.b", "blocks.4.ssm_block.recurrent_block.rg_lru.input_gate.b", "blocks.5.ssm_block.mlp_block.ffw_up.b", "blocks.5.ssm_block.recurrent_block.conv_1d.w", "blocks.5.ssm_block.recurrent_block.rg_lru.a_gate.b", "blocks.5.ssm_block.recurrent_block.rg_lru.input_gate.b", "blocks.6.ssm_block.mlp_block.ffw_up.b", "blocks.6.ssm_block.recurrent_block.conv_1d.w", "blocks.6.ssm_block.recurrent_block.rg_lru.a_gate.b", "blocks.6.ssm_block.recurrent_block.rg_lru.input_gate.b", "blocks.7.ssm_block.mlp_block.ffw_up.b", "blocks.7.ssm_block.recurrent_block.conv_1d.w", "blocks.7.ssm_block.recurrent_block.rg_lru.a_gate.b", "blocks.7.ssm_block.recurrent_block.rg_lru.input_gate.b", "blocks.8.ssm_block.mlp_block.ffw_up.b", "blocks.8.ssm_block.recurrent_block.conv_1d.w", "blocks.8.ssm_block.recurrent_block.rg_lru.a_gate.b", "blocks.8.ssm_block.recurrent_block.rg_lru.input_gate.b", "blocks.9.ssm_block.mlp_block.ffw_up.b", "blocks.9.ssm_block.recurrent_block.conv_1d.w", "blocks.9.ssm_block.recurrent_block.rg_lru.a_gate.b", "blocks.9.ssm_block.recurrent_block.rg_lru.input_gate.b"]
+file = { "tapnext-fp16.safetensors" = "f5d44ab74eab688df573d939c12211971e2913268f5ad60729b53e9f7b05f154" }
+
+[geocalib-pinhole-fp16]
+revision = "ef2d2fe2ccfa1793474ff593466c8793c379d697"
+licence = "CC-BY-4.0"
+source = "86d6aeacd8bbd974c59ce39f61854e00d36911c732ad89be471476fd708722ac"
+file = { "geocalib-pinhole-fp16.safetensors" = "0982901a490b82994a36aafdfd550f47dc40aef41a09629bf5acf2c7d3e99a9e" }
+
+[neuflow-v2-fp16]
+revision = "32d425be4f7fe415c5fcd9a32012d97206a856e1"
+licence = "Apache-2.0"
+source = "76152c8068f247a7d073aa13e61da8cb4c3c6a798076d4dc8e20f7995fcc019f"
+file = { "neuflow-v2-fp16.safetensors" = "36f84fab72c7be87d79d78ef920b69f82c0a2b2f5b28cad2bcae086c3125587c" }
+
+[anycalib-pinhole-fp16]
+revision = "ae963dad639384c10a62bd11f59534036e6e59e2"
+licence = "Apache-2.0"
+source = "e73b174563bcb90dc9a0e348ee64fbb898901d2a1786623e62fc0e3b176a1a38"
+keep = ["backbone.image_mean", "backbone.image_std"]
+file = { "anycalib-pinhole-fp16.safetensors" = "cfdca5d8cf7d887ee73d1efe00145234440f503437ec055ff5281ecf3579474e" }
+
+[ppocrv6-tiny-det-fp16]
+revision = "cfe6d1ba3e02f2649179474fc15a144151ec5a4b"
+licence = "Apache-2.0"
+source = "853f7ed317d4f2f80de646842e5bbc32f9d39c601562cbe466cda42e4bafb1b1"
+file = { "ppocrv6-tiny-det-fp16.pdiparams" = "71b255d1da8b0d1ac731b1f6338819b93d4076b17dcc961b09dfa1970566fbf8" }
+
+[ppocrv6-tiny-rec-fp16]
+revision = "b026cc50f80ffa0256dc546d52dfc3adbbe47000"
+licence = "Apache-2.0"
+source = "bb2f8f54d1e25f28c71b6fa4fe23f5940e159cae27fbee96155c99f822156e57"
+file = { "ppocrv6-tiny-rec-fp16.pdiparams" = "897181eeef77c9ed67f3c1ca118fe2f05edb40f745b1668123a7e216d4145cf9" }
+
+[ppocrv6-small-det-fp16]
+revision = "8dca158f64d4bb312f5ac136a8d2b1674e75f882"
+licence = "Apache-2.0"
+source = "5043d4ccc8d63402ccea8feefcee4db57077431a873e78d2191836a178a492da"
+file = { "ppocrv6-small-det-fp16.pdiparams" = "a68ddf1d042759b7dd14417ba8709115fcd0cae5e63b559e962976cc2cc93c25" }
+
+[ppocrv6-small-rec-fp16]
+revision = "416b5f6627cae9d7d1512e469c73a9cfe4a0a420"
+licence = "Apache-2.0"
+source = "406e1e689c9a7fbb04178007a3fe10cf852afe7bf8bb3bc6dbb9d532b13bd907"
+file = { "ppocrv6-small-rec-fp16.pdiparams" = "4a37edc2534bb8f6d8a2cfb028a32f9a014ba2b6423d3af946bc531559d1a187" }
+
+[ppocrv6-medium-det-fp16]
+revision = "8548cb39e8cd5f20144b6a13795f8412ac53a22f"
+licence = "Apache-2.0"
+source = "85218d2e3d98f5a21c58b4220627be923a97aee5db3cc71f39536ab31ac53960"
+file = { "ppocrv6-medium-det-fp16.pdiparams" = "f71e08d8518b255f39dda8bf8d9bd0b85eeb787ce475003bd7c8de82d4d83bc3" }
+
+[ppocrv6-medium-rec-fp16]
+revision = "b1e4ad27cc76b9972265640911b9ba29ecab4d9b"
+licence = "Apache-2.0"
+source = "1b01c79a914587933f615569e75de54f2e638ebb5d3f3b3c1b38c24ede8c7319"
+file = { "ppocrv6-medium-rec-fp16.pdiparams" = "08812d865572571e88a8cf30115f0591c4bee177bc3265e579edfbc3e2f47600" }
+
+[ppocrv5-mobile-det-fp16]
+revision = "31aafcadd5b37b6a2d9d7cfcd7fd8fb5a31779d8"
+licence = "Apache-2.0"
+source = "afa1820cb16c1fd0dad589d0f8b389139061c1ef6d68019685fd07be997dda5b"
+file = { "ppocrv5-mobile-det-fp16.pdiparams" = "4885beb81bae9ffbeef623d85c9b2b3c4df07113c3656f9493aaa3ed5d7c52f4" }
+
+[ppocrv5-mobile-rec-fp16]
+revision = "1ab35321994bccf4d8e87f542a8f6995bb4e513c"
+licence = "Apache-2.0"
+source = "2460da90875937c94db97eba74ae3d9e5d4c4c57c42f1f41531c09a26bcc771a"
+file = { "ppocrv5-mobile-rec-fp16.pdiparams" = "963f7f074aa494612e338f107e6a0be9f167bf4dea1edbe342162a0b27150fa6" }
+
+[ppocrv5-server-det-fp16]
+revision = "fa3f21863a435e7331f777c2fe68e3b25ebd0cd8"
+licence = "Apache-2.0"
+source = "183146fe9d9910352f68482f623bcbbb9fa7b9e8fa1463b9ad288cef00524d2d"
+keep = [
+  "conv2d_140.w_0",
+  "conv2d_81.w_0",
+  "conv2d_84.w_0",
+  "conv2d_88.w_0",
+  "conv2d_92.w_0",
+]
+file = { "ppocrv5-server-det-fp16.pdiparams" = "b4b00daf8c09cd3ea96b952a3210749132a20c82fc045000a3628e8aa4c32f83" }
+
+[ppocrv5-server-rec-fp16]
+revision = "38ddd948a10625956378b441a5813cc2ad138471"
+licence = "Apache-2.0"
+source = "63853f062a5f4089befc16f565a68277618e0da5cb45468b49d11079de0ada77"
+file = { "ppocrv5-server-rec-fp16.pdiparams" = "92ae7621b5c6cf50d8e71eb956b7f0b200621d6d0912df93f12e589676dcec13" }
+
+[pplcnet-doc-ori-fp16]
+revision = "354c992257df5eafe31d1ef02f5e52ae8e50e5ab"
+licence = "Apache-2.0"
+source = "e8d6e7c5d264507e40e58a655779059d616b20d7441ea22047d829eb3931989c"
+keep = [
+  "conv2d_0.w_0_deepcopy_0",
+  "conv2d_1.w_0_deepcopy_5",
+  "conv2d_10.w_0_deepcopy_50",
+  "conv2d_11.w_0_deepcopy_55",
+  "conv2d_12.w_0_deepcopy_60",
+  "conv2d_13.w_0_deepcopy_65",
+  "conv2d_14.w_0_deepcopy_70",
+  "conv2d_15.w_0_deepcopy_75",
+  "conv2d_16.w_0_deepcopy_80",
+  "conv2d_17.w_0_deepcopy_85",
+  "conv2d_18.w_0_deepcopy_90",
+  "conv2d_19.w_0_deepcopy_95",
+  "conv2d_2.w_0_deepcopy_10",
+  "conv2d_20.w_0_deepcopy_100",
+  "conv2d_21.w_0_deepcopy_105",
+  "conv2d_22.w_0_deepcopy_110",
+  "conv2d_23.w_0_deepcopy_115",
+  "conv2d_26.w_0_deepcopy_124",
+  "conv2d_27.w_0_deepcopy_129",
+  "conv2d_3.w_0_deepcopy_15",
+  "conv2d_30.w_0_deepcopy_138",
+  "conv2d_4.w_0_deepcopy_20",
+  "conv2d_5.w_0_deepcopy_25",
+  "conv2d_6.w_0_deepcopy_30",
+  "conv2d_7.w_0_deepcopy_35",
+  "conv2d_8.w_0_deepcopy_40",
+  "conv2d_9.w_0_deepcopy_45",
+  "linear_0.w_0_deepcopy_144",
+]
+file = { "pplcnet-doc-ori-fp16.pdiparams" = "cfb701a734d4ecaec3925e597a4157244451dc261d0834b1576d73d4412a0549" }

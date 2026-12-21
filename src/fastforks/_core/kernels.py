@@ -28,12 +28,12 @@ import sys
 import tempfile
 import threading
 import time
-import tomllib
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, TypeVar
 
+from fastforks._core.compat import tomllib
 from fastforks._core.errors import CardError, KernelUnavailableError, WeightsError
 from fastforks._core.files import FileSpec, cache_root, locate, read_caches, search_path
 from fastforks._core.lazy import lazy
@@ -66,9 +66,10 @@ class KernelManifest:
         symbols: Hash per exported function (code, what it calls, build settings); equal hashes across builds mean
             the function compiles to the same code, so a validation of it carries over.
         compat: Build of the same sources with an older toolkit (`manifest.compat.toml`), for older drivers.
-        system: OS the build was made on: `"linux"` (`manifest.toml`) or `"windows"` (`manifest.windows.toml`). A
-            shared build runs on its own OS only. A Linux cubin build runs on both, and a Windows cubin build on
-            Windows only (`platform_manifest`).
+        system: Host the build was made on: `"linux"` (x86-64, `manifest.toml`), `"windows"`
+            (`manifest.windows.toml`) or `"linux-aarch64"` (Jetson, `manifest.aarch64.toml`). A shared build runs on
+            its own host only. A Linux x86-64 cubin build also runs on Windows, a Windows cubin build on Windows only
+            (`platform_manifest`).
     """
 
     name: str
@@ -79,7 +80,7 @@ class KernelManifest:
     licence: str = "unknown"
     symbols: Mapping[str, str] = field(default_factory=dict)
     compat: KernelManifest | None = None
-    system: Literal["linux", "windows"] = "linux"
+    system: Literal["linux", "windows", "linux-aarch64"] = "linux"
 
     @property
     def tag(self) -> str:
@@ -108,7 +109,7 @@ def read_manifest(path: Path) -> KernelManifest:
         compat = path.with_name(path.name.removesuffix(".toml") + ".compat.toml")
         if (
             kind not in ("cubin", "shared")
-            or system not in ("linux", "windows")
+            or system not in ("linux", "windows", "linux-aarch64")
             or not all(_TARGET.fullmatch(t) for t in files)
         ):
             raise ValueError(kind, system)  # noqa: TRY301 - reported as a CardError below
@@ -160,7 +161,15 @@ def _libcuda_path() -> str:
         return _system_lib(DRIVER_LIB, (os.path.join(os.environ.get("SYSTEMROOT", r"C:\Windows"), "System32"),))  # noqa: PTH118
     return _system_lib(
         "libcuda.so.1",
-        ("/usr/lib/x86_64-linux-gnu", "/usr/lib64", "/usr/lib", "/lib/x86_64-linux-gnu", "/usr/lib/wsl/lib"),
+        (
+            "/usr/lib/x86_64-linux-gnu",
+            "/usr/lib/aarch64-linux-gnu/nvidia",  # Jetson (L4T)
+            "/usr/lib/aarch64-linux-gnu",
+            "/usr/lib64",
+            "/usr/lib",
+            "/lib/x86_64-linux-gnu",
+            "/usr/lib/wsl/lib",
+        ),
     )
 
 
@@ -228,6 +237,26 @@ def half_rate_fp32_acc(device: torch.device) -> bool:
     return "geforce" in torch.cuda.get_device_name(cuda_device(device)).lower()
 
 
+def integrated_gemm_cfg(m: int, n: int, sms: int, k: int = 0) -> int:
+    """Fused fp16 GEMM tile (`dpt_fused`, `vit_gemm`: 0 128x128, 2 128x64, 3 64x64, 4 128x256) on an integrated GPU.
+
+    Orin Nano (8 SMs, sweep of SAM 2 Hiera / ViT-B / DINOv2 shapes, K 96 ... 3072): 128x128 is the fastest tile
+    everywhere (128x64 7-30 % slower, 64x64 25-60 %, 128x256 up to 2x) once a wave of 128x128 tiles fills the SMs;
+    below that the smaller tiles keep every SM busy. The exception is a deep K (the ViT-L / 1B MLP fc2, K 4096, N 1024):
+    128x256 runs it at 11.3 TFLOPS against 8.6 for 128x128 once 8 waves of such tiles fill the SMs (M >= 4096 rows;
+    2026-12-15 sweep, 25 W mode). Same bits: every tile reduces K in the same order.
+    """
+
+    def tiles(tm: int, tn: int) -> int:
+        return -(-m // tm) * -(-n // tn)
+
+    if k >= 4096 and tiles(128, 256) >= 8 * sms:  # noqa: PLR2004 - the fc2 depth of the sweep
+        return 4
+    if tiles(128, 128) < sms:
+        return 2 if tiles(128, 64) >= sms else 3
+    return 0
+
+
 def driver_version() -> tuple[int, int]:
     """CUDA version supported by the installed driver, e.g. `(13, 0)`."""
     v = ctypes.c_int()
@@ -244,7 +273,7 @@ def trim_cuda_graph_pool(device_index: int) -> None:
 
 
 # Linux driver branch that first supports a CUDA toolkit (for the remedy in `binary`'s error).
-_MIN_DRIVER = {(12, 8): 570, (12, 9): 575, (13, 0): 580}
+_MIN_DRIVER = {(12, 8): 570, (12, 9): 575, (13, 0): 580, (13, 1): 590}
 
 
 def for_driver(manifest: KernelManifest, driver: tuple[int, int] | None = None) -> KernelManifest:
@@ -265,18 +294,22 @@ def for_driver(manifest: KernelManifest, driver: tuple[int, int] | None = None) 
     return c
 
 
-def _host() -> Literal["linux", "windows"] | None:
-    """The OS of this machine if kernel builds exist for it (x86-64 Linux or Windows), else None."""
+def _host() -> Literal["linux", "windows", "linux-aarch64"] | None:
+    """The host of this machine if kernel builds exist for it (x86-64 Linux or Windows, aarch64 Linux), else None."""
     machine = platform.machine()
     if sys.platform == "linux" and machine == "x86_64":
         return "linux"
+    if sys.platform == "linux" and machine == "aarch64":
+        return "linux-aarch64"
     if sys.platform == "win32" and machine.lower() == "amd64":
         return "windows"
     return None
 
 
 def platform_manifest(path: Path) -> Path:
-    """The manifest of `path`'s library for this OS: `manifest.windows.toml` on Windows if the library has one.
+    """The manifest of `path`'s library for this host (a Windows or Jetson one if the library has it).
+
+    That is `manifest.windows.toml` on Windows and `manifest.aarch64.toml` on aarch64 Linux.
 
     A cubin is a GPU binary, loaded by the driver API (`nvcuda.dll` / `libcuda.so.1`) the same way on every OS, so a
     cubin library usually has one manifest. The exception is a kernel parameter over 4 KB: its parameter metadata
@@ -284,28 +317,43 @@ def platform_manifest(path: Path) -> Path:
     build. A shared library's host code is a Linux `.so` (`manifest.toml`) or a Windows DLL (`manifest.windows.toml`),
     built separately.
     """
-    if _host() == "windows":
-        win = path.with_name("manifest.windows.toml")
-        if win.is_file():
-            return win
+    name = {"windows": "manifest.windows.toml", "linux-aarch64": "manifest.aarch64.toml"}.get(_host() or "")
+    if name:
+        own = path.with_name(name)
+        if own.is_file():
+            return own
     return path
+
+
+def _load_manifest(path: Path) -> KernelManifest:
+    """An OS-specific build can ship before the default x86-64 build."""
+    selected = platform_manifest(path)
+    try:
+        return read_manifest(selected)
+    except FileNotFoundError as e:
+        msg = f"no kernel build for {sys.platform} {platform.machine()} ({selected.name} missing)"
+        raise KernelUnavailableError(path.parent.name, msg) from e
 
 
 def platform_reason(manifest: KernelManifest) -> str | None:
     """Why `manifest`'s binaries cannot run on this OS / CPU, or None.
 
-    Linux x86-64 and Windows x64 run Linux cubin builds and the builds of their own OS (`platform_manifest`).
+    Linux x86-64 and Windows x64 run Linux cubin builds and the builds of their own OS; aarch64 Linux runs its own
+    builds only (`platform_manifest`).
     """
     host = _host()
-    if host is not None and (manifest.system == host or (manifest.kind == "cubin" and manifest.system == "linux")):
+    portable_cubin = host == "windows" and manifest.kind == "cubin" and manifest.system == "linux"
+    if host is not None and (manifest.system == host or portable_cubin):
         return None
+    if host == "linux-aarch64":
+        return "this library has no aarch64 (Jetson) build yet (manifest.aarch64.toml)"
     if host == "windows":
         return (
             "this library is a Linux .so and has no Windows DLL build yet (manifest.windows.toml); on Windows only"
             " cubin kernel libraries and DLL builds run"
         )
     if host == "linux":
-        return "this manifest is a Windows build; Linux loads manifest.toml"
+        return f"this manifest is a {manifest.system} build; x86-64 Linux loads manifest.toml"
     machine = platform.machine()
     return f"the kernels are built for Linux and Windows x86-64, not {sys.platform} {machine}"
 
@@ -470,10 +518,17 @@ class CubinModule:
             _check_load(res, f"cuModuleLoadData {manifest.files[target].name}", manifest.name, device)
             self._funcs = {}
             for k in signatures:
+                if manifest.symbols and k not in manifest.symbols:  # a kernel newer than this build: not loaded
+                    continue
                 f = ctypes.c_void_p()
                 res = lib.cuModuleGetFunction(ctypes.byref(f), module, k.encode())
                 _check_load(res, f"cuModuleGetFunction {k}", manifest.name, device)
                 self._funcs[k] = f
+
+    @functools.cached_property
+    def symbols(self) -> frozenset[str]:
+        """The kernels this build has (`signatures` minus those its manifest does not list)."""
+        return frozenset(self._funcs)
 
     def max_threads(self, kernel: str) -> int:
         """Largest block size `kernel` launches with on this device (its register use can keep it below 1024)."""
@@ -539,6 +594,9 @@ class PreparedLaunch:
     def __init__(self, module: CubinModule, kernel: str) -> None:
         """Allocate the slots of `kernel`'s signature."""
         signature = module.signatures[kernel]
+        if kernel not in module.symbols:
+            msg = f"{module.tag} does not export {kernel!r}. Check the selected build and its manifest."
+            raise KernelUnavailableError(module.tag.partition("@")[0], msg)
         self._module, self._kernel, self._index = module, kernel, module.device.index
         self._func = module._funcs[kernel]  # noqa: SLF001 - the same class family
         self._cu = _libcuda().cuLaunchKernel
@@ -585,7 +643,7 @@ def cubin_library(manifest: Path, signatures: Mapping[str, str]) -> Callable[[to
 
     @functools.cache
     def _load(device: torch.device) -> CubinModule:
-        return CubinModule(read_manifest(platform_manifest(manifest)), device, signatures)
+        return CubinModule(_load_manifest(manifest), device, signatures)
 
     def load(device: torch.device) -> CubinModule:
         """Load the library on `device` (once per device).
@@ -691,7 +749,7 @@ def shared_library(manifest: Path, device: torch.device) -> tuple[ctypes.CDLL, s
     Raises:
         KernelUnavailableError: No usable binary for this GPU / driver / OS, or the library does not load.
     """
-    m = for_driver(read_manifest(platform_manifest(manifest)))
+    m = for_driver(_load_manifest(manifest))
     image, path, target = verified_binary(m, device)
     try:
         # a shared or writable location loads the verified bytes, not the file name (no check-to-load race)

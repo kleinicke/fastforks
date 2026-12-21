@@ -2,7 +2,7 @@
 
 The portable forward (`net/inference.py`) on the shared kernel libraries:
 
-prepare_kernels(model, device), then forward_kernels(model, k, left, right, iters) (images [1, 3, H, W], 0..255, /32):
+prepare_kernels(model, device), then predict_flow on the normalized images followed by conditional refinement:
   - fp16 weights; the convs outside the Restormer blocks as fp16-accumulate cuDNN graphs (`cudnn_hacc`) or CUTLASS
     conv + epilogue (`cutlass_conv`), bias / InstanceNorm / ReLU in the `igev` epilogue kernels
     (`fastforks.shared.cnn_kernels`); the Restormer blocks on the `fastbb` LayerNorm / depthwise / GELU-gate kernels
@@ -67,16 +67,12 @@ def _volume(vc: nn.Module, x: torch.Tensor) -> torch.Tensor:
 
 
 @torch.no_grad()
-def forward_kernels(
-    model: nn.Module, k: torch.Tensor, left: torch.Tensor, right: torch.Tensor, iters: int
-) -> torch.Tensor:
-    """`net.inference.forward` on the kernels (batch 1); returns the disparity [1, H, W] fp32."""
-    if left.shape[0] != 1:
-        msg = f"DLNR kernels runs batch 1, got {left.shape[0]}"
+def predict_flow(model: nn.Module, k: torch.Tensor, i1: torch.Tensor, i2: torch.Tensor, iters: int) -> torch.Tensor:
+    """`net.inference.forward` on the kernels (batch 1); returns unrefined flow [1, 1, H, W] fp32."""
+    if i1.shape[0] != 1:
+        msg = f"DLNR kernels runs batch 1, got {i1.shape[0]}"
         raise ValueError(msg)
     ub = model.update_block
-    i1 = 2 * (left / 255.0) - 1.0
-    i2 = 2 * (right / 255.0) - 1.0
     *cnet_list, x = model.extractor(torch.cat((i1, i2), dim=0).half().contiguous(memory_format=CL))
     x = x.contiguous(memory_format=CL)
     fmaps = [_volume(model.volume_conv, x[j : j + 1]) for j in range(2)]
@@ -93,7 +89,7 @@ def forward_kernels(
     _, d, h, w = fmaps[0].shape
     p = h * w
     widths = [w >> level for level in range(4)]
-    corr = [torch.empty(p * cw, device=left.device, dtype=torch.half) for cw in widths]
+    corr = [torch.empty(p * cw, device=i1.device, dtype=torch.half) for cw in widths]
     t = (w + 127) // 128
     k.launch("corr_gemm", (t, t, h), (256, 1, 1), fmaps[0], fmaps[1], corr[0], w, d**-0.5)
     del fmaps
@@ -102,10 +98,10 @@ def forward_kernels(
             "corr_pool", *linear(p * widths[level + 1]), corr[level], corr[level + 1], p, *widths[level : level + 2]
         )
 
-    x0 = torch.arange(w, device=left.device, dtype=torch.float32).view(1, 1, 1, w)
-    flow = torch.zeros(1, 1, h, w, device=left.device, dtype=torch.float32)  # x-flow (upstream's y-flow stays 0)
-    look = torch.empty((1, LOOK, h, w), device=left.device, dtype=torch.half, memory_format=CL)
-    flow2 = torch.zeros((1, 2, h, w), device=left.device, dtype=torch.half).contiguous(memory_format=CL)
+    x0 = torch.arange(w, device=i1.device, dtype=torch.float32).view(1, 1, 1, w)
+    flow = torch.zeros(1, 1, h, w, device=i1.device, dtype=torch.float32)  # x-flow (upstream's y-flow stays 0)
+    look = torch.empty((1, LOOK, h, w), device=i1.device, dtype=torch.half, memory_format=CL)
+    flow2 = torch.zeros((1, 2, h, w), device=i1.device, dtype=torch.half).contiguous(memory_format=CL)
     for _ in range(iters):
         coords = (x0 + flow).reshape(-1)
         k.launch("corr_lookup", *linear(p), *corr, *widths, coords, look, p)
@@ -123,7 +119,7 @@ def forward_kernels(
     del net
     flow = _upsample(flow, mask, 2**model.args.n_downsample)
     del mask
-    return -_refine(model, flow, i1, i2)[:, 0]
+    return flow
 
 
 def _bc(b: nn.Module, x: torch.Tensor) -> torch.Tensor:
@@ -178,8 +174,8 @@ def _refinement(r: nn.Module, low_disp: torch.Tensor, left: torch.Tensor, right:
     return -(new / 1024 * w)
 
 
-def _refine(model: nn.Module, flow: torch.Tensor, i1: torch.Tensor, i2: torch.Tensor) -> torch.Tensor:
-    """net.inference._refine on _refinement: flow + refinement only if every flow value is negative."""
+def refine(model: nn.Module, flow: torch.Tensor, i1: torch.Tensor, i2: torch.Tensor) -> torch.Tensor:
+    """net.inference.refine on _refinement: flow + refinement only if every flow value is negative."""
     if bool((flow < 0).all()):
         return flow + _refinement(model.normalizationRefinement, flow, i1, i2)
     return flow

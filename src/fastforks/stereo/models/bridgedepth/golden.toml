@@ -26,13 +26,13 @@ patch_sha256 = "661f7380968c65ad0b2fe98ec71121331d8aa09ec71efa7b59fb97734e61787a
 settings = "CPU float32 (mono branch without float16 autocast), torch 2.14.1+cu130"
 
 [validated."bridgedepth-rvc-pretrain@1"]
-kernels = ["fastbb@7d058322634d:sm_120"]
-symbols = {"fastbb" = {"dwconv3_nhwc" = "461af1376dfb8afe", "dwgate_v1" = "25de990d911ff307", "dwgate_v2" = "11ee2a591d9160ab", "dwgate_v4" = "cf25266bdde3954e", "flash64_r1_ff" = "1604a30ef2d4ae6e", "flash64_r1_fh" = "009d9582cac02f1b", "flash64_r1_hh" = "d1f5d5770223fe92", "flash64_r2_ff" = "9b3746ef97a939af", "flash64_r2_fh" = "798b5f638ae8cb98", "flash64_r2_hh" = "2a9037ad469879c2", "in_apply_b" = "ab88bf1c206c6dd9", "in_apply_h" = "7070fd936a52ae6a", "in_stats_b" = "9a760b11bd7b68ba", "in_stats_final" = "891b933057d094c4", "in_stats_h" = "91e1f5f344c0d209", "ln_lastdim_v1" = "3ece7d1f56e15c7d", "ln_lastdim_v2" = "17ff4380e757afe4", "ln_lastdim_v4" = "fdd5d1a89bb0c226", "ln_lastdim_v8" = "12fb0730809c7b26", "rope_qk_h" = "4f2344f43da7554c", "win_rpe_attn" = "a9cc3be192c753c1"}}
+kernels = ["fastbb@7d058322634d:sm_120", "torch_ln@14774effda82:sm_120"]
+symbols = {"fastbb" = {"dwconv3_nhwc" = "461af1376dfb8afe", "dwgate_v1" = "25de990d911ff307", "dwgate_v2" = "11ee2a591d9160ab", "dwgate_v4" = "cf25266bdde3954e", "flash64_r1_ff" = "1604a30ef2d4ae6e", "flash64_r1_fh" = "009d9582cac02f1b", "flash64_r1_hh" = "d1f5d5770223fe92", "flash64_r2_ff" = "9b3746ef97a939af", "flash64_r2_fh" = "798b5f638ae8cb98", "flash64_r2_hh" = "2a9037ad469879c2", "in_apply_b" = "ab88bf1c206c6dd9", "in_apply_h" = "7070fd936a52ae6a", "in_stats_b" = "9a760b11bd7b68ba", "in_stats_final" = "891b933057d094c4", "in_stats_h" = "91e1f5f344c0d209", "ln_lastdim_v1" = "3ece7d1f56e15c7d", "ln_lastdim_v2" = "17ff4380e757afe4", "ln_lastdim_v4" = "fdd5d1a89bb0c226", "ln_lastdim_v8" = "12fb0730809c7b26", "rope_qk_h" = "4f2344f43da7554c", "win_rpe_attn" = "a9cc3be192c753c1"}, "torch_ln" = {"torch_ln_j0_k1" = "dc737adf16af4c24", "torch_ln_j0_k2" = "814b8a61a3de04c0", "torch_ln_j0_k3" = "a4b67d0c9a569b84", "torch_ln_j0_k4" = "0cdc151f3048befe", "torch_ln_j0_k5" = "5e91a37124fd27d0", "torch_ln_j0_k6" = "e84d382013ac90bc", "torch_ln_j0_k7" = "53d498e94be6212c", "torch_ln_j0_k8" = "160b369b3936ce45", "torch_ln_j1_k1" = "c93133c83a9ffcae", "torch_ln_j1_k2" = "97e0a1a45bbfe4ba", "torch_ln_j1_k3" = "defa557074637045", "torch_ln_j1_k4" = "063cd818287cf699", "torch_ln_j1_k5" = "c05addd62f1bfc1b", "torch_ln_j1_k6" = "726cab13be8aefd6", "torch_ln_j1_k7" = "7b7667f44b06296c", "torch_ln_j1_k8" = "7033714d32e12166", "torch_ln_j2_k1" = "42f13562454f2581", "torch_ln_j2_k2" = "3d477918b822c89e", "torch_ln_j2_k3" = "bb2d59e8bbc81858", "torch_ln_j2_k4" = "3fa8a784a97b4d65", "torch_ln_j2_k5" = "9b4a785ffef7b5dd", "torch_ln_j2_k6" = "132f9b43e080ceb2", "torch_ln_j2_k7" = "c0376b3bf7b09742", "torch_ln_j2_k8" = "229a603e987b7b1b", "torch_ln_j3_k1" = "4f3ef9581c76ddcf", "torch_ln_j3_k2" = "97d262a261446cb9", "torch_ln_j3_k3" = "d7dc364438f4d9cc", "torch_ln_j3_k4" = "198106b893d97330", "torch_ln_j3_k5" = "299ba4e21c4c7526", "torch_ln_j3_k6" = "b16e2b12e4079b1c", "torch_ln_j3_k7" = "ad5138b5475f74a4", "torch_ln_j3_k8" = "4fcd7037c6fcc41f", "torch_ln_j4_k1" = "7bcbd2058853c5f2", "torch_ln_j4_k2" = "210a32592de9e520", "torch_ln_j4_k3" = "b2a66e069668b3ce", "torch_ln_j4_k4" = "d799fd8d4ba676ee", "torch_ln_j4_k5" = "b7492c770795813b", "torch_ln_j4_k6" = "9f91a3982235055f", "torch_ln_j4_k7" = "75a9fd94a87a171f", "torch_ln_j4_k8" = "45d0eed24051b260"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-11-01"
-mean_px = 0.00053
-p99_px = 0.00327
+date = "2026-12-17"
+mean_px = 0.00072
+p99_px = 0.00437
 
 [validated."bridgedepth-rvc-pretrain@1".windows]
 kernels = ["fastbb@7d058322634d:sm_120"]
@@ -44,13 +44,13 @@ mean_px = 0.00071
 p99_px = 0.00382
 
 [validated."bridgedepth-sf@1"]
-kernels = ["fastbb@7d058322634d:sm_120"]
-symbols = {"fastbb" = {"dwconv3_nhwc" = "461af1376dfb8afe", "dwgate_v1" = "25de990d911ff307", "dwgate_v2" = "11ee2a591d9160ab", "dwgate_v4" = "cf25266bdde3954e", "flash64_r1_ff" = "1604a30ef2d4ae6e", "flash64_r1_fh" = "009d9582cac02f1b", "flash64_r1_hh" = "d1f5d5770223fe92", "flash64_r2_ff" = "9b3746ef97a939af", "flash64_r2_fh" = "798b5f638ae8cb98", "flash64_r2_hh" = "2a9037ad469879c2", "in_apply_b" = "ab88bf1c206c6dd9", "in_apply_h" = "7070fd936a52ae6a", "in_stats_b" = "9a760b11bd7b68ba", "in_stats_final" = "891b933057d094c4", "in_stats_h" = "91e1f5f344c0d209", "ln_lastdim_v1" = "3ece7d1f56e15c7d", "ln_lastdim_v2" = "17ff4380e757afe4", "ln_lastdim_v4" = "fdd5d1a89bb0c226", "ln_lastdim_v8" = "12fb0730809c7b26", "rope_qk_h" = "4f2344f43da7554c", "win_rpe_attn" = "a9cc3be192c753c1"}}
+kernels = ["fastbb@7d058322634d:sm_120", "torch_ln@14774effda82:sm_120"]
+symbols = {"fastbb" = {"dwconv3_nhwc" = "461af1376dfb8afe", "dwgate_v1" = "25de990d911ff307", "dwgate_v2" = "11ee2a591d9160ab", "dwgate_v4" = "cf25266bdde3954e", "flash64_r1_ff" = "1604a30ef2d4ae6e", "flash64_r1_fh" = "009d9582cac02f1b", "flash64_r1_hh" = "d1f5d5770223fe92", "flash64_r2_ff" = "9b3746ef97a939af", "flash64_r2_fh" = "798b5f638ae8cb98", "flash64_r2_hh" = "2a9037ad469879c2", "in_apply_b" = "ab88bf1c206c6dd9", "in_apply_h" = "7070fd936a52ae6a", "in_stats_b" = "9a760b11bd7b68ba", "in_stats_final" = "891b933057d094c4", "in_stats_h" = "91e1f5f344c0d209", "ln_lastdim_v1" = "3ece7d1f56e15c7d", "ln_lastdim_v2" = "17ff4380e757afe4", "ln_lastdim_v4" = "fdd5d1a89bb0c226", "ln_lastdim_v8" = "12fb0730809c7b26", "rope_qk_h" = "4f2344f43da7554c", "win_rpe_attn" = "a9cc3be192c753c1"}, "torch_ln" = {"torch_ln_j0_k1" = "dc737adf16af4c24", "torch_ln_j0_k2" = "814b8a61a3de04c0", "torch_ln_j0_k3" = "a4b67d0c9a569b84", "torch_ln_j0_k4" = "0cdc151f3048befe", "torch_ln_j0_k5" = "5e91a37124fd27d0", "torch_ln_j0_k6" = "e84d382013ac90bc", "torch_ln_j0_k7" = "53d498e94be6212c", "torch_ln_j0_k8" = "160b369b3936ce45", "torch_ln_j1_k1" = "c93133c83a9ffcae", "torch_ln_j1_k2" = "97e0a1a45bbfe4ba", "torch_ln_j1_k3" = "defa557074637045", "torch_ln_j1_k4" = "063cd818287cf699", "torch_ln_j1_k5" = "c05addd62f1bfc1b", "torch_ln_j1_k6" = "726cab13be8aefd6", "torch_ln_j1_k7" = "7b7667f44b06296c", "torch_ln_j1_k8" = "7033714d32e12166", "torch_ln_j2_k1" = "42f13562454f2581", "torch_ln_j2_k2" = "3d477918b822c89e", "torch_ln_j2_k3" = "bb2d59e8bbc81858", "torch_ln_j2_k4" = "3fa8a784a97b4d65", "torch_ln_j2_k5" = "9b4a785ffef7b5dd", "torch_ln_j2_k6" = "132f9b43e080ceb2", "torch_ln_j2_k7" = "c0376b3bf7b09742", "torch_ln_j2_k8" = "229a603e987b7b1b", "torch_ln_j3_k1" = "4f3ef9581c76ddcf", "torch_ln_j3_k2" = "97d262a261446cb9", "torch_ln_j3_k3" = "d7dc364438f4d9cc", "torch_ln_j3_k4" = "198106b893d97330", "torch_ln_j3_k5" = "299ba4e21c4c7526", "torch_ln_j3_k6" = "b16e2b12e4079b1c", "torch_ln_j3_k7" = "ad5138b5475f74a4", "torch_ln_j3_k8" = "4fcd7037c6fcc41f", "torch_ln_j4_k1" = "7bcbd2058853c5f2", "torch_ln_j4_k2" = "210a32592de9e520", "torch_ln_j4_k3" = "b2a66e069668b3ce", "torch_ln_j4_k4" = "d799fd8d4ba676ee", "torch_ln_j4_k5" = "b7492c770795813b", "torch_ln_j4_k6" = "9f91a3982235055f", "torch_ln_j4_k7" = "75a9fd94a87a171f", "torch_ln_j4_k8" = "45d0eed24051b260"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-11-01"
-mean_px = 0.00036
-p99_px = 0.00123
+date = "2026-12-17"
+mean_px = 0.00049
+p99_px = 0.00241
 
 [validated."bridgedepth-sf@1".windows]
 kernels = ["fastbb@7d058322634d:sm_120"]

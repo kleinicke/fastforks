@@ -24,13 +24,15 @@ from fastforks._core.model import eager_in_compile
 from fastforks._core.runner import host
 from fastforks.depth._runner import Forward, Runner
 from fastforks.kernels import nf4
+from fastforks.shared.host_blocks import image_groups, interleave
 
+from .net import BF, PATCH, Block, Net
 from .net import load as build_net
 from .net.nf4 import NF4Linear
-from .params import LATENT_CHANNELS, VAE_SCALE, Params, network_size
+from .params import HEAD_DIM, HEADS, LATENT_CHANNELS, VAE_SCALE, Params, network_size
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterable
 
     from fastforks.depth._runner import Context
 
@@ -123,10 +125,131 @@ class Portable(Runner):
         return Forward(self.net, lambda net, image: infer(net, image, self.ctx.params, self.noise))
 
 
+_State = tuple[torch.Tensor, torch.Tensor, torch.Tensor]
+
+
+class _Expanded(NF4Linear):
+    """One local BF16 expansion, with the original projection's LoRA and fused epilogues."""
+
+    def __init__(self, layer: NF4Linear) -> None:
+        torch.nn.Module.__init__(self)
+        self.fused = layer.fused
+        self.bias, self.lora_a, self.lora_b = layer.bias, layer.lora_a, layer.lora_b
+        self.matrix = layer.weight()
+
+    def weight(self) -> torch.Tensor:
+        """All images use the same expansion before advancing to the next layer."""
+        return self.matrix
+
+
+def _group_block(block: Block, states: list[_State], freq: torch.Tensor) -> None:
+    """Consume one projection at a time. Preserve single-image GEMMs, reductions and attention."""
+    img = [state[0] for state in states]
+    txt = [state[1] for state in states]
+    im = block._mods(block.get_buffer("img_mod"))  # noqa: SLF001 - same two modulations as Block.forward
+    tm = block._mods(block.get_buffer("txt_mod"))  # noqa: SLF001
+    n_txt = txt[0].shape[1]
+    total = n_txt + img[0].shape[1]
+    xi = [block._mod(x, im[0]) for x in img]  # noqa: SLF001
+    xt = [block._mod(x, tm[0]) for x in txt]  # noqa: SLF001
+
+    def qk(tp: NF4Linear, ip: NF4Linear, tw: torch.Tensor, iw: torch.Tensor) -> list[torch.Tensor]:
+        dest = [torch.empty(1, total, HEADS, HEAD_DIM, dtype=BF, device=x.device) for x in xi]
+        for inputs, layer, norm, offset in ((xt, tp, tw, 0), (xi, ip, iw, n_txt)):
+            proj = _Expanded(layer)
+            for x, out in zip(inputs, dest, strict=True):
+                proj.rms_rope(x, norm, freq, out, offset)
+            del proj
+        return [v.transpose(1, 2) for v in dest]
+
+    q = qk(block.add_q, block.to_q, block.get_buffer("naq"), block.get_buffer("nq"))
+    k = qk(block.add_k, block.to_k, block.get_buffer("nak"), block.get_buffer("nk"))
+    proj = _Expanded(block.add_v)
+    v = [proj.bf(x) for x in xt]
+    del proj
+    xt.clear()
+    proj = _Expanded(block.to_v)
+    for i, x in enumerate(xi):
+        v[i] = torch.cat([v[i], proj.bf(x)], 1).unflatten(-1, (HEADS, HEAD_DIM)).transpose(1, 2)
+    del proj
+    xi.clear()
+    mask = torch.ones(1, 1, 1, total, dtype=torch.bool, device=freq.device) if block.exact_mask else None
+    outputs = [
+        F.scaled_dot_product_attention(a, b, c, attn_mask=mask).transpose(1, 2).flatten(2, 3)
+        for a, b, c in zip(q, k, v, strict=True)
+    ]
+    del q, k, v
+
+    def update(
+        xs: list[torch.Tensor],
+        mods: list[tuple[torch.Tensor, torch.Tensor, torch.Tensor]],
+        sl: slice,
+        layers: tuple[NF4Linear, NF4Linear, NF4Linear],
+    ) -> None:
+        out = _Expanded(layers[0])
+        for a, x in zip(outputs, xs, strict=True):
+            out.gate_res(a[:, sl], mods[0][2], x)
+        del out
+        up = _Expanded(layers[1])
+        mid = [up.gelu(block._mod(x, mods[1])) for x in xs]  # noqa: SLF001
+        del up
+        down = _Expanded(layers[2])
+        for m, x in zip(mid, xs, strict=True):
+            down.gate_res(m, mods[1][2], x)
+
+    update(img, im, slice(n_txt, None), (block.to_out, block.img_fc1, block.img_fc2))
+    if not block.last:
+        update(txt, tm, slice(None, n_txt), (block.to_add_out, block.txt_fc1, block.txt_fc2))
+
+
+def _independent(net: Net, images: torch.Tensor, params: Params, noise: Noise) -> torch.Tensor:
+    """Share weight expansion and any host transfers while preserving independent samples and attention."""
+    dit = net.dit
+    net.lut()
+    height, width = network_size(*images.shape[-2:], params.long_side)
+    h, w = height // VAE_SCALE, width // VAE_SCALE
+    hp, wp = h // PATCH, w // PATCH
+    z = noise((1, LATENT_CHANNELS, h, w), images.device)
+    freq = dit.freqs(hp, wp)
+
+    def enter(image: torch.Tensor) -> _State:
+        latent = net.vae.encode(prepare(image, params.long_side), z)
+        patches = latent.view(1, LATENT_CHANNELS, hp, PATCH, wp, PATCH)
+        packed = patches.permute(0, 2, 4, 1, 3, 5).reshape(1, hp * wp, -1)
+        return dit.img_in(packed.to(BF), keep_bf=True).float(), dit.get_buffer("txt").clone(), latent
+
+    def leave(state: _State) -> torch.Tensor:
+        img, _, latent = state
+        x = F.layer_norm(img.float(), img.shape[-1:], eps=1e-6) * dit.get_buffer("out_scale1p") + dit.get_buffer(
+            "out_shift"
+        )
+        pred = F.linear(x.to(BF), dit.get_buffer("proj_w"), dit.get_buffer("proj_b"))
+        patches = pred.view(1, hp, wp, LATENT_CHANNELS, PATCH, PATCH)
+        return latent - patches.permute(0, 3, 1, 4, 2, 5).reshape_as(latent)
+
+    if dit.host is None:
+        blocks = cast("Iterable[Block]", dit.blocks)
+    else:
+        blocks = (
+            Block(t, i, last=i == dit.n - 1, fused=dit.fused, exact_mask=dit.exact_mask)
+            for i, t in enumerate(dit.host.run(images.device))
+        )
+    return torch.cat(
+        interleave(
+            images.split(1),
+            blocks,
+            enter=enter,
+            step=lambda _i, block, states: _group_block(block, states, freq),
+            leave=leave,
+            decode=lambda x: finish(net.vae.decode(x).mean(dim=1, keepdim=True), images.shape[-2:]),
+        )
+    )
+
+
 class Kernels(Runner):
     """Portable with the NF4 expansion as one fused kernel (`nf4`): one read of the packed bytes, one bf16 write."""
 
-    batch = 1
+    batch = None
     Params = Params
 
     def __init__(self, ctx: Context) -> None:
@@ -139,8 +262,18 @@ class Kernels(Runner):
         self.noise = Noise(ctx.params.seed)
 
     def __call__(self, image: torch.Tensor, intrinsics: torch.Tensor | None) -> dict[str, torch.Tensor]:  # noqa: ARG002 - unused
-        """Affine-invariant log depth of one image."""
-        return {"depth": infer(self.net, image, self.ctx.params, self.noise)}
+        """Affine-invariant log depth of independent images."""
+        params = self.ctx.params
+        if image.shape[0] == 1:
+            return {"depth": infer(self.net, image, params, self.noise)}
+        # Bound token states by the actual VAE input, including long_side upscaling or downscaling.
+        h, w = network_size(*image.shape[-2:], params.long_side)
+        groups = image_groups(image, pixels=h * w)
+        outputs = [
+            _independent(self.net, x, params, self.noise) if x.shape[0] > 1 else infer(self.net, x, params, self.noise)
+            for x in groups
+        ]
+        return {"depth": outputs[0] if len(outputs) == 1 else torch.cat(outputs)}
 
 
 def _dequant(lin: NF4Linear) -> torch.Tensor:

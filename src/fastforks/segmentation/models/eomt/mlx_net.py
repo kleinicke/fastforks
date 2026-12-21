@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from fastforks._core.mlx import mx
+from fastforks._core.np_checkpoint import np32
 from fastforks.kernels.graph_mlx import ops
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_seg, mlx_vit
@@ -50,6 +51,9 @@ def rope_table(h: int, w: int, head_dim: int, theta: float) -> tuple[np.ndarray,
 
 def _np(t: Any) -> np.ndarray:
     return t.detach().double().numpy()
+
+
+_move = np32  # for weights that are only moved: float32 stays float32 (`_np` for the ones divided by a Python float)
 
 
 class Network:
@@ -88,9 +92,9 @@ class Network:
             w1, b1 = sd[u + "conv1.weight"], sd[u + "conv1.bias"]  # [in, out, 2, 2]
             self.up.append(
                 (
-                    swin.derived((c, 4 * c), dt, lambda w1=w1: _np(w1).transpose(0, 2, 3, 1).reshape(c, 4 * c)),
-                    swin.derived((4 * c,), dt, lambda b1=b1: np.tile(_np(b1), 4)),
-                    swin.derived((3, 3, c), dt, lambda w2=sd[u + "conv2.weight"]: _np(w2)[:, 0].transpose(1, 2, 0)),
+                    swin.derived((c, 4 * c), dt, lambda w1=w1: _move(w1).transpose(0, 2, 3, 1).reshape(c, 4 * c)),
+                    swin.derived((4 * c,), dt, lambda b1=b1: np.tile(_move(b1), 4)),
+                    swin.derived((3, 3, c), dt, lambda w2=sd[u + "conv2.weight"]: _move(w2)[:, 0].transpose(1, 2, 0)),
                     swin.arr(sd[u + "layernorm2d.weight"], dt),
                     swin.arr(sd[u + "layernorm2d.bias"], dt),
                 )
@@ -111,9 +115,9 @@ class Network:
         a = src + "attention."
         ws = [sd[f"{a}{n}_proj.weight"] for n in "qkv"]
         bs = [sd.get(f"{a}{n}_proj.bias") for n in "qkv"]
-        p[b + "qkv.weight"] = swin.derived((c, 3 * c), dt, lambda: np.concatenate([_np(w) for w in ws]).T)
+        p[b + "qkv.weight"] = swin.derived((c, 3 * c), dt, lambda: np.concatenate([_move(w) for w in ws]).T)
         p[b + "qkv.bias"] = swin.derived(
-            (3 * c,), dt, lambda: np.concatenate([np.zeros(c) if v is None else _np(v) for v in bs])
+            (3 * c,), dt, lambda: np.concatenate([np.zeros(c) if v is None else _move(v) for v in bs])
         )
         out = a + ("out_proj." if f"{a}out_proj.weight" in sd else "o_proj.")
         m = src + "mlp."

@@ -3,7 +3,7 @@ name = "Depth Anything 3"
 summary = "Depth Anything 3 (Lin et al. 2025, ByteDance): monocular depth from a DINOv2 ViT with DPT heads; relative (Mono), metric (Metric), any-view depth with camera (Large, Giant) and Giant aligned to Metric (Nested)."
 tier = "stable"
 outputs = ["depth", "confidence", "intrinsics", "mask", "sky"]  # union; each variant lists its own
-uses = ["cv2_resize", "cv2_resize_np", "depth_anything_v2", "host_blocks", "mlx_bilinear", "mlx_graph", "mlx_vit", "mlx_wrap", "quantile", "rope2d"]  # shared modules imported directly by this family
+uses = ["cuda_graphs", "cv2_resize", "cv2_resize_np", "depth_anything_v2", "host_blocks", "mlx_bilinear", "mlx_graph", "mlx_vit", "mlx_wrap", "patches", "quantile", "rope2d"]  # shared modules imported directly by this family
 
 limitations = ["On CUDA, stream=True keeps transformer weights in pinned host RAM. Two GPU buffers per backbone hold successive blocks. The heads and activations stay resident. Export requires stream=False."]
 
@@ -40,7 +40,8 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["fastbb", "dpt_fused", "dpt_resize"]
+kernels = ["fastbb", "dpt_fused", "dpt_resize", "torch_ln", "rope_affine", "vit_gemm"]
+kernel_targets = { torch_ln = ["linux:sm_120"], rope_affine = ["linux:sm_120"], vit_gemm = ["linux:sm_120"] }
 
 [[papers]]
 title = "Depth Anything 3: Recovering the Visual Space from Any Views"
@@ -52,22 +53,25 @@ venue = "arXiv"
 id = "da3mono-large"
 revision = 1
 params = { arch = "mono" }
+omit_kernels = ["rope_affine", "vit_gemm"]
 outputs = ["depth", "mask", "sky"]
 output = { kind = "affine_invariant" }
-weights = [{ name = "DA3MONO-LARGE/model.safetensors", size = 1336734448, sha256 = "7a799a7f95eb8d4c404c2ca8be3dc3276b350a417ddc4420db72ba850cc0e960", url = "https://huggingface.co/depth-anything/DA3MONO-LARGE/resolve/f465978e618db8cc79c83b8bbf24964857db1875/model.safetensors" }]
+weights = [{ name = "DA3MONO-LARGE/model.safetensors", size = 1336734448, sha256 = "7a799a7f95eb8d4c404c2ca8be3dc3276b350a417ddc4420db72ba850cc0e960", url = "https://huggingface.co/depth-anything/DA3MONO-LARGE/resolve/f465978e618db8cc79c83b8bbf24964857db1875/model.safetensors", fp16 = { name = "da3mono-large-fp16.safetensors", size = 671960472, sha256 = "dae1debeaf5cd937cf8e5a66decb1ed7f425920122d7c368653a4fb06796a83a", url = "https://huggingface.co/fastforks/da3mono-large-fp16/resolve/dfc44187d7a13b19efd84ff57638e1494cdfdf53/da3mono-large-fp16.safetensors" } }]
 
 [[variants]]
 id = "da3metric-large"
 revision = 1
 params = { arch = "metric" }
+omit_kernels = ["rope_affine", "vit_gemm"]
 outputs = ["depth", "intrinsics", "mask", "sky"]
 output = { kind = "metric" }
-weights = [{ name = "DA3METRIC-LARGE/model.safetensors", size = 1336734448, sha256 = "bbea5b0b3ee389849cffa7ddae89de064a90abd2b055fc5aa99aac68db324776", url = "https://huggingface.co/depth-anything/DA3METRIC-LARGE/resolve/4010e39f3634a45bc60553321fb49fb760bd594e/model.safetensors" }]
+weights = [{ name = "DA3METRIC-LARGE/model.safetensors", size = 1336734448, sha256 = "bbea5b0b3ee389849cffa7ddae89de064a90abd2b055fc5aa99aac68db324776", url = "https://huggingface.co/depth-anything/DA3METRIC-LARGE/resolve/4010e39f3634a45bc60553321fb49fb760bd594e/model.safetensors", fp16 = { name = "da3metric-large-fp16.safetensors", size = 671960472, sha256 = "e494ce9895c7bd6665a9f0b72324b74885641fbe0c36b91c2cd60243f82c165a", url = "https://huggingface.co/fastforks/da3metric-large-fp16/resolve/354300f3aaff44008b0c32c20b41b95f9b58175f/da3metric-large-fp16.safetensors" } }]
 
 [[variants]]
 id = "da3-large-1.1"
 revision = 1
 params = { arch = "large" }
+omit_kernels = ["vit_gemm"]
 outputs = ["depth", "confidence", "intrinsics"]
 output = { kind = "scale_invariant" }
 licence = { weights = "CC-BY-NC-4.0" }

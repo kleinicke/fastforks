@@ -1,0 +1,2 @@
+{"side": "before", "ref": "nnfoundation-vit", "mode": "kernels", "input": "192x192", "ms": 1008.363, "rounds": [1007.579, 1008.363, 1009.166], "first_call_s": 1.119, "load_s": 1.62, "resident_mib": 1086, "peak_over_resident_mib": 417.5}
+{"side": "after", "ref": "nnfoundation-vit", "mode": "kernels", "input": "192x192", "ms": 939.926, "rounds": [939.926, 938.505, 940.445], "first_call_s": 1.064, "load_s": 1.43, "resident_mib": 1086, "peak_over_resident_mib": 417.2}

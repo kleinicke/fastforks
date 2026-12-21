@@ -33,6 +33,7 @@ from fastforks._core.model import constant_in_compile
 from fastforks._core.patch import override
 from fastforks._core.tracing import in_onnx_export
 from fastforks._core.upload import device_tensor
+from fastforks.kernels import cudnn_hacc
 from fastforks.multiview._runner import Forward, Runner
 from fastforks.multiview._weights import assign_inference_weights
 from fastforks.multiview.models.vggt import model as vggt
@@ -42,6 +43,7 @@ from fastforks.multiview.models.vggt.net.utils.pose_enc import pose_encoding_to_
 from fastforks.shared import mlx_wrap
 from fastforks.shared.host_blocks import StreamedModuleList
 from fastforks.shared.rope2d import rope_forward
+from fastforks.shared.sine_position import dpt_position
 
 from .net import PATCH, SPECIAL, Net
 from .params import Params
@@ -240,6 +242,8 @@ class _Fast(vggt._Fast):  # noqa: SLF001 - the VGGT fast path is this family's b
             agg.half()
             h = self.net.depth_head
             h.half().to(memory_format=torch.channels_last)
+            if ctx.device.type == "cuda":
+                override(h, dpt_position, "_apply_pos_embed")
             oc = h.scratch.output_conv2  # only the last 1x1 convolution stays in fp32
             h.scratch.output_conv2 = nn.Sequential(oc[0], oc[1], vggt._FP32Out(oc[2])).eval()  # noqa: SLF001
         self.staged = None
@@ -456,7 +460,7 @@ class Kernels(_Fast):
 
     def __init__(self, ctx: Context) -> None:  # noqa: D107
         super().__init__(ctx)
-        from fastforks.kernels import cudnn_hacc, fastbb  # noqa: PLC0415 - kernels only
+        from fastforks.kernels import fastbb  # noqa: PLC0415 - kernels only
 
         fastbb.load(ctx.device)
         self.flash, self.check_flash64 = fastbb.Flash64("hh"), fastbb.check_flash64
@@ -464,7 +468,7 @@ class Kernels(_Fast):
         agg = self.net.aggregator
         self.patch_embed = vggt.fast_patch_embed(agg.patch_embed, "hh")
         agg.patch_embed = nn.Identity().eval()  # the fast copy owns the weights now
-        if vggt._hacc_convs(self.net.depth_head) == 0:  # noqa: SLF001
+        if cudnn_hacc.route_convs(self.net.depth_head) == 0:
             msg = "LingBot-Map kernels: no DPT conv routed through cudnn_hacc"
             raise RuntimeError(msg)
 

@@ -1,0 +1,19 @@
+## mb0 5ff7dd6d6 2026-12-07 12:24:13 NVIDIA GeForce RTX 5060 Ti
+A_nchw_q16             1080x1920   21.330 ms  peak  1162.5 MiB  labels_differing 0  strips_equal True
+A_nchw_q8              1080x1920   20.729 ms  peak  1162.5 MiB  labels_differing 0  strips_equal True
+A_nchw_q32             1080x1920   21.295 ms  peak  1181.4 MiB  labels_differing 0  strips_equal True
+B_clresize_q16         1080x1920   37.788 ms  peak  1162.5 MiB  labels_differing 0  strips_equal True
+B_clresize_q32         1080x1920   38.453 ms  peak  1228.6 MiB  labels_differing 0  strips_equal True
+B_clresize_q64         1080x1920   61.580 ms  peak  1448.9 MiB  labels_differing 0  strips_equal True
+C_clstrips_mm_q16      1080x1920   67.188 ms  peak  1162.5 MiB  labels_differing 0  strips_equal True
+C_clstrips_mm_q32      1080x1920   56.344 ms  peak  1228.6 MiB  labels_differing 0  strips_equal True
+C_clstrips_mm_q64      1080x1920   52.564 ms  peak  1448.9 MiB  labels_differing 0  strips_equal True
+A_nchw_q16             480x640    4.557 ms  peak   236.9 MiB  labels_differing 0  strips_equal True
+A_nchw_q8              480x640    4.836 ms  peak   236.9 MiB  labels_differing 0  strips_equal True
+A_nchw_q32             480x640    5.553 ms  peak   236.9 MiB  labels_differing 0  strips_equal True
+B_clresize_q16         480x640   10.916 ms  peak   236.9 MiB  labels_differing 0  strips_equal True
+B_clresize_q32         480x640   11.770 ms  peak   260.0 MiB  labels_differing 0  strips_equal True
+B_clresize_q64         480x640   15.425 ms  peak   371.0 MiB  labels_differing 0  strips_equal True
+C_clstrips_mm_q16      480x640   15.403 ms  peak   236.9 MiB  labels_differing 0  strips_equal True
+C_clstrips_mm_q32      480x640   14.342 ms  peak   260.0 MiB  labels_differing 0  strips_equal True
+C_clstrips_mm_q64      480x640   13.761 ms  peak   371.0 MiB  labels_differing 0  strips_equal True

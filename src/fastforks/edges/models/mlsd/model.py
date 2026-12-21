@@ -20,7 +20,7 @@ import torch.nn.functional as F
 
 from fastforks._core.runner import host
 from fastforks._core.upload import device_tensor
-from fastforks.edges._runner import Forward, Runner, to_detect, to_input
+from fastforks.edges._runner import Forward, Runner, to_detect, to_detect_cuda, to_input
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cnn_kernels import prepare_generic
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
@@ -138,6 +138,8 @@ class Portable(Runner):
     dtypes = ("float32", "float16")
     compiled_methods = ("_net",)  # the line decoding (data-dependent segment counts) stays eager
 
+    _detect = staticmethod(to_detect)
+
     def __init__(self, ctx: Context) -> None:
         """Build the network."""
         super().__init__(ctx)
@@ -153,7 +155,7 @@ class Portable(Runner):
 
     def _edges_and_segments(self, image: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, int, int]:
         """Compute the line map and fixed-size segment candidates before filtering."""
-        x = to_detect(image, self.ctx.params.short_side)
+        x = self._detect(image, self.ctx.params.short_side)
         hd, wd = x.shape[-2:]
         edges, seg, keep = self._detect_lines(x)
         return to_input(edges.to(image.device), image), seg, keep, hd, wd
@@ -193,9 +195,11 @@ GRAPH_PIXELS = 4 * 512 * 512  # fixed: a speed threshold, not the architecture
 
 
 class Kernels(Portable):
-    """Run the convolution blocks with fused CUDA kernels."""
+    """Run the convolution blocks with fused CUDA kernels, the detect-size resize as `cv_resample`."""
 
     module = Runner.module
+    # OpenCV's area / cubic resize on the GPU (Jetson Orin Nano 1080 x 1920 -> 512 x 896: 8.0 -> 1.7 ms, equal levels)
+    _detect = staticmethod(to_detect_cuda)
 
     def __init__(self, ctx: Context) -> None:
         """Prepare the convolution blocks for inference."""

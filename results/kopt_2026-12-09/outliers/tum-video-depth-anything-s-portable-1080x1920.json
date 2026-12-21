@@ -1,0 +1,33 @@
+{
+  "ref": "video-depth-anything-s",
+  "task": "depth",
+  "mode": "portable",
+  "input": "88x1080x1920",
+  "frames": 88,
+  "scene": "TUM RGB-D fr1_room, first 88 frames (bicubic upscaled)",
+  "protocol": "one video per call (4 windows of 32 frames), first call, 1 warm-up, peak reset, median of 3; ms per video",
+  "gpu": "NVIDIA GeForce RTX 5060 Ti",
+  "torch": "2.14.1+cu130",
+  "date": "2026-12-09",
+  "commit": "5c5059ff4+dirty",
+  "backend": {
+    "mode": "portable",
+    "dtype": "float16",
+    "kernels": []
+  },
+  "load_s": 0.26,
+  "input_sha256": "c0e73e40e4b9755b8f714e9170096530fd61fd087188c6dc605c566468de2ac0",
+  "note": "Float32 CUDA RGB frames in [0, 1] to depth on the device; 88-frame public video API.",
+  "ms": 1389.199,
+  "ms_rounds": [
+    1389.199
+  ],
+  "noise": 0.0,
+  "ms_min": 1389.124,
+  "runs": 3,
+  "first_call_s": 1.738,
+  "peak_first_alloc_mb": 4146,
+  "peak_first_reserved_mb": 4408,
+  "peak_alloc_mb": 4146,
+  "peak_reserved_mb": 4526
+}

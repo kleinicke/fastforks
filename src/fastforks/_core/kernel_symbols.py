@@ -218,11 +218,22 @@ def symbol_hashes(source_texts: Iterable[str], names: Iterable[str], environment
     return result
 
 
-def library_symbols(lib_dir: Path, build_toml: str, toolchain: Mapping[str, str]) -> dict[str, str]:
-    """`symbol_hashes` of the library in `lib_dir` (its `build.toml` text and the manifest's `[toolchain]`)."""
-    import tomllib  # noqa: PLC0415 - only the build tools and tests need it
+def library_symbols(
+    lib_dir: Path, build_toml: str, toolchain: Mapping[str, str], *, sources_sha256: str | None = None
+) -> dict[str, str]:
+    """Hash the exports, checking the same source snapshot against the build's digest when supplied."""
+    from fastforks._core.compat import tomllib  # noqa: PLC0415 - only the build tools and tests need it
 
     cfg = tomllib.loads(build_toml)
-    texts = [(lib_dir / s).read_text(encoding="utf-8") for s in cfg["sources"]]
+    texts = [(lib_dir / s).read_bytes().replace(b"\r\n", b"\n").decode("utf-8") for s in cfg["sources"]]
+    if sources_sha256 is not None:
+        digest = hashlib.sha256(build_toml.encode())
+        for text in texts:
+            digest.update(text.encode())
+        if digest.hexdigest() != sources_sha256:
+            msg = (
+                f"{lib_dir.name}: sources differ from this build. Restore the matching sources or rebuild the library."
+            )
+            raise ValueError(msg)
     environment = build_toml + repr(sorted(toolchain.items()))
     return symbol_hashes(texts, exports(texts), environment)

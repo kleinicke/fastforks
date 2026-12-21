@@ -1,0 +1,8 @@
+tests/test_golden.py::test_gpu[geocalib-pinhole@1-kernels]
+tests/test_golden.py::test_gpu[geocalib-pinhole@1-portable]
+tests/test_golden.py::test_gpu[marigold-normals-lcm-v0-1@1-kernels]
+tests/test_golden.py::test_gpu[marigold-normals-lcm-v0-1@1-portable]
+tests/test_golden.py::test_gpu[omni-dc@1-kernels]
+tests/test_golden.py::test_gpu[omni-dc@1-portable]
+tests/test_golden.py::test_gpu[stablenormal-turbo@1-kernels]
+tests/test_golden.py::test_gpu[stablenormal-turbo@1-portable]

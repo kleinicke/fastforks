@@ -8,12 +8,17 @@ from pathlib import Path
 
 import pytest
 
+if sys.version_info < (3, 11):  # the tests (and the tools they import) read TOML with the 3.11 module name
+    import tomli
+
+    sys.modules["tomllib"] = tomli
+
 from fastforks._core import files, registry
 from fastforks._core.errors import BackendUnavailableError
 
 DEFAULT_CACHES_ENV = "FF_TEST_DEFAULT_CACHES"
 # `FF_TEST_DEFAULT_CACHES=1`: the machine's real (fastforks cache, HF hub cache, TORCH_HOME), read once at import,
-# before any test changes the environment; tests read them (never write) next to their isolated caches.
+# before any test changes the environment; model tests read them (never write) next to their isolated caches.
 _REAL = (
     (files.cache_root(), files.hf_hub_cache(), files.torch_hub_checkpoints().parent.parent)
     if os.environ.get(DEFAULT_CACHES_ENV)
@@ -29,7 +34,9 @@ def _isolated_cache(request, tmp_path, monkeypatch, _weight_stamps):
     `model` tests share the SHA-256 stamps of the real weights they verified (only `stamps/`, nothing else of the
     cache): each test otherwise hashed every weight file again (125 GB for the CPU goldens alone). The caches
     are removed after the test."""
-    default_caches = _REAL
+    # A real blob can have the same digest as synthetic test data and bypass the download under test.
+    shared = request.node.get_closest_marker("model") is not None
+    default_caches = _REAL if shared else None
     cache = tmp_path / "cache"
     monkeypatch.setenv("FASTFORKS_CACHE", str(cache))
     monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "hf_hub"))
@@ -39,9 +46,9 @@ def _isolated_cache(request, tmp_path, monkeypatch, _weight_stamps):
         monkeypatch.setenv("FASTFORKS_READ_CACHES", str(default_caches[0]))
         monkeypatch.setenv("HF_HUB_CACHE", str(default_caches[1]))
         monkeypatch.setenv("TORCH_HOME", str(default_caches[2]))
+    monkeypatch.setenv("FASTFORKS_MLX_CACHE_SYNC", "1")  # a miss's cache file is written before the load returns
     monkeypatch.setenv("FASTFORKS_MLX", "0")  # device="mps" tests run PyTorch MPS; test_mlx.py turns routing on
     registry.cards.cache_clear()
-    shared = request.node.get_closest_marker("model") is not None
     if shared and _weight_stamps.is_dir():
         shutil.copytree(_weight_stamps, cache / "stamps")
     yield

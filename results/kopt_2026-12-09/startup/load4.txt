@@ -1,0 +1,15 @@
+da3-giant-1.1 kernels: load 5.13 s
+da3-giant-1.1 portable: load 2.12 s
+da3-giant-1.1 kernels: load 1.89 s
+sam-3d-body-dinov3-h kernels: load 4.17 s
+sam-3d-body-dinov3-h portable: load 2.28 s
+sam-3d-body-dinov3-h kernels: load 1.89 s
+sapiens2-pose-1b kernels: load 40.00 s
+sapiens2-pose-1b portable: load 1.38 s
+sapiens2-pose-1b kernels: load 1.43 s
+monster-plusplus-mix-all kernels: load 3.55 s
+monster-plusplus-mix-all portable: load 1.93 s
+monster-plusplus-mix-all kernels: load 1.97 s
+da3-large-1.1 kernels: load 2.78 s
+da3-large-1.1 portable: load 1.58 s
+da3-large-1.1 kernels: load 1.49 s

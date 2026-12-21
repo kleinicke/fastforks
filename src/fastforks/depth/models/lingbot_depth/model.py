@@ -27,12 +27,12 @@ from fastforks._core.half import half_weights
 from fastforks._core.patch import override
 from fastforks._core.preprocess import IMAGENET_MEAN, IMAGENET_STD
 from fastforks.depth._runner import Forward, Runner
-from fastforks.depth.models.depth_anything_v2.fused import FusedViT
 from fastforks.depth.models.moge.model import _FusedStack, _rep_conv, grid, neck_inputs, uv_tables, view_plane_uv
 from fastforks.depth.models.moge.net import PATCH
 from fastforks.kernels.dpt_fused import load as load_dpt_fused
 from fastforks.shared import mlx_wrap
 from fastforks.shared.depth_anything_v2 import fold_layer_scale
+from fastforks.shared.depth_anything_v2.fused import FusedViT
 
 from .net import LingBotDepthNet
 from .params import Params
@@ -43,7 +43,7 @@ if TYPE_CHECKING:
     from fastforks.depth._runner import Context
 
 _MIN_DEPTH = 0.01  # fixed: upstream treats depth <= 1 cm as missing
-_TABLES = 2  # fixed: cache policy, position / uv tables per input size (video always hits)
+_TABLES = 2  # fixed: cache policy, position tables per input size (video always hits)
 
 
 def _assign_checkpoint(ctx: Context) -> bool:
@@ -231,26 +231,23 @@ class Kernels(Runner):
         wd[:, :kin] = dp.weight.detach().reshape(c, kin)
         self.w_depth, self.b_depth = wd.to(dev), dp.get_parameter("bias").detach().half().to(dev)
         del vit.depth_patch_embed
-        self.vit = FusedViT(vit, dev, k, res32=True)
+        self.vit = FusedViT(vit, dev, k, attn="ff", res32=True)  # fp32 softmax flash: fastest from ~5k tokens (Orin)
         proj = enc.output_projections[0]
         self.proj = proj.get_parameter("weight").detach()[:, :, 0, 0].half().contiguous().to(dev)
         self.proj_b = proj.get_parameter("bias").detach().float().to(dev)
         self.neck_wf, self.neck_uv = neck_inputs(net.neck, dev)
         self.neck = _FusedStack(net.neck, k, dev)
         self.heads = [_FusedStack(net.depth_head, k, dev), _FusedStack(net.mask_head, k, dev)]
-        self._tables: dict[tuple[int, int, float, int], tuple[torch.Tensor, torch.Tensor, list[torch.Tensor]]] = {}
+        self._tables: dict[tuple[int, int], tuple[torch.Tensor, torch.Tensor]] = {}
 
-    def _size_tables(
-        self, rows: int, cols: int, a: float, b: int
-    ) -> tuple[torch.Tensor, torch.Tensor, list[torch.Tensor]]:
-        """Image and depth token positions (`pos + 1`, `pos + 2`, fp16 `[rows * cols, C]`) and the neck's uv tables."""
-        key = (rows, cols, a, b)
+    def _size_tables(self, rows: int, cols: int) -> tuple[torch.Tensor, torch.Tensor]:
+        """Image and depth token positions (`pos + 1`, `pos + 2`, fp16 `[rows * cols, C]`)."""
+        key = (rows, cols)
         if key not in self._tables:
             if len(self._tables) >= _TABLES:
                 del self._tables[next(iter(self._tables))]
             pe = self.vit.interpolate_pos(rows, cols)[0, 1:]
-            uv = uv_tables(self.neck_uv, (rows, cols), a, b, self.ctx.device)
-            self._tables[key] = ((pe + 1).half().contiguous(), (pe + 2).half().contiguous(), uv)
+            self._tables[key] = ((pe + 1).half().contiguous(), (pe + 2).half().contiguous())
         return self._tables[key]
 
     @torch.inference_mode()
@@ -266,7 +263,7 @@ class Kernels(Runner):
         rows, cols = grid(h, w, p.resolution_level)
         n = rows * cols
         size = (rows * PATCH, cols * PATCH)
-        pos1, pos2, uv = self._size_tables(rows, cols, w / h, b)
+        pos1, pos2 = self._size_tables(rows, cols)
         x = F.interpolate(image, size, mode="bilinear", align_corners=False, antialias=True)
         logd, tok = depth_input(prompt_depth, rows, cols)
         dcols = logd.half().view(b, rows, PATCH, cols, PATCH).permute(0, 1, 3, 2, 4).reshape(b, n, PATCH * PATCH)
@@ -287,8 +284,8 @@ class Kernels(Runner):
                     t = vit.block32(j, t)
                 y = vit.norm32(t[0, : n + 1])
                 k.gemm(y[1:], self.proj, (self.proj_b + y[0].float()).half(), out=f0[i])
-            n0 = k.gemm(f0, self.neck_wf, res=uv[0]).view(b, rows, cols, -1)
-            levels = self.neck.levels(n0, uv)
+            uv = uv_tables(self.neck_uv, (rows, cols), w / h, b, image.device)  # per call: the neck writes into them
+            levels = self.neck.levels(k.gemm(f0, self.neck_wf, res=uv[0], out=uv[0]), uv)
             depth, mask = (hd.head(levels).permute(0, 3, 1, 2) for hd in self.heads)
             return finish(depth, mask, (h, w), exp=p.exp_output)
 

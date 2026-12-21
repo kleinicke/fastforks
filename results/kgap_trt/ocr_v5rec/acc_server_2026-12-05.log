@@ -1,0 +1,2 @@
+ppocrv5-server@1 before: rec argmax diffs vs fp32 7/7654, rec max|dprob| 0.3689, det max|d| 0.2714 mean|d| 1.60e-04, texts == fp32 True
+ppocrv5-server@1 after: rec argmax diffs vs fp32 8/7672, rec max|dprob| 0.6070, det max|d| 0.2648 mean|d| 1.74e-04, texts == fp32 True

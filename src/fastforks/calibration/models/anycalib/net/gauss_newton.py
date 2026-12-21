@@ -273,7 +273,8 @@ class GaussNewtonCalib:
         # split-K cuBLAS kernel: ~0.4 ms for a 4 x 4 result)
         JtWJ = (WJs[..., None] * Js[..., None, :]).sum((-4, -3))  # (..., D, D)
         JtWr = (WJs * neg_res[..., None]).sum((-3, -2))[..., None]  # (..., D, 1)
-        solve = ut.solve_small_export if torch.compiler.is_exporting() else torch.linalg.solve_ex
+        # fastforks: the elementwise solve on CUDA too (no cuSOLVER: launch-bound for 4 x 4, missing on JetPack 6)
+        solve = ut.solve_small_export if torch.compiler.is_exporting() or JtWJ.is_cuda else torch.linalg.solve_ex
         delta, info = solve(JtWJ, JtWr.squeeze(-1))  # (..., D)
         delta = torch.where((info == 0)[..., None], delta.nan_to_num(0, 0, 0), 0)
         # assert (info == 0).all(), "Gauss-Newton failed to converge"

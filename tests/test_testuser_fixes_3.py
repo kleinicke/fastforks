@@ -35,10 +35,12 @@ def test_pil_resize_is_one_clean_graph_break():  # TE-7
     torch.testing.assert_close(torch.compile(fn)(x), fn(x))  # inductor may fold / 255 into * (1 / 255)
 
 
-@pytest.mark.parametrize("path", ["vggt/model.py", "mapanything/model.py", "vggt_omega/model.py"])
+@pytest.mark.parametrize(  # VGGT's portable block is the shared `rotary_block`
+    "path", ["shared/qk_affine.py", "multiview/models/mapanything/model.py", "multiview/models/vggt_omega/model.py"]
+)
 def test_multiview_portable_residual_is_out_of_place_under_grad(path):  # TG-2
-    src = (ROOT / "multiview/models" / path).read_text(encoding="utf-8")
-    assert re.search(r"torch\.addcmul\(x, o, [\w.]+\) if [^\n]*torch\.is_grad_enabled\(\) else x\.addcmul_\(", src)
+    src = (ROOT / path).read_text(encoding="utf-8")
+    assert re.search(r"torch\.addcmul\(x, \w+, [\w.]+\) if [^\n]*torch\.is_grad_enabled\(\) else x\.addcmul_\(", src)
 
 
 def test_env_has_a_cpu_line(capsys):  # TF-2

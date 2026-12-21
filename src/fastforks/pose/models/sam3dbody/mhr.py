@@ -28,6 +28,8 @@ from .params import JOINT_PARAMS, ROOT_JOINTS, levels
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    from fastforks._core.compat import Self
+
 _LN2 = math.log(2.0)
 _BLOCK = 24  # the pose correctives' hidden units come in blocks of 24, of which a vertex reads a few (3.4 of 125)
 _CHUNK = 64  # vertices per small GEMM of `_BlockLayer`
@@ -173,7 +175,7 @@ class MHR:
         self.skin_vertex = sd[skin + "vert_indices_flattened"].to(device, torch.long)
         self.skin_weight = get(skin + "skin_weights_flattened")
 
-    def subset(self, vertices: torch.Tensor) -> MHR:
+    def subset(self, vertices: torch.Tensor) -> Self:
         """The model of `vertices` (indices) alone: the same skeleton, a mesh of only those, without faces."""
         out = copy.copy(self)
         keep = vertices.to(self.base_shape.device)

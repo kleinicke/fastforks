@@ -82,6 +82,14 @@ def test_supplemental_tracking_row_is_not_scheduled():
     assert all(len(inp["label"].split("x")) == 2 for j in jobs for inp in j["inputs"])
 
 
+def test_video_rows_are_not_timed_as_one_image():
+    """`FxHxW` labels of single-view tasks (V-JEPA 2 64-frame rows) have their own harness; multi-view keeps them."""
+    jobs = speed_check.jobs(["vjepa2-vitg-fpc64-256", "pi3"])
+    labels = {(j["ref"], inp["label"]) for j in jobs for inp in j["inputs"]}
+    assert ("pi3", "8x336x518") in labels
+    assert not any(ref.startswith("vjepa2") and label.count("x") == 2 for ref, label in labels)
+
+
 def test_edges_compile_and_tensorrt_use_the_task_standard_input():
     jobs = speed_check.jobs(["hed"], modes=("compile", "tensorrt"))
     assert {j["mode"] for j in jobs} == {"compile", "tensorrt"}
@@ -113,7 +121,7 @@ def test_timing_export_preserves_clip_scope(tmp_path, capsys):
         "mode": "tensorrt",
         "input": "256x256",
         "ms": 20,
-        **speed_check._tracking_scope("tracking", (frames, queries), exported=True),
+        **speed_check._sequence_scope("tracking", (frames, queries), exported=True),
     }
     rows = tmp_path / "timings.jsonl"
     rows.write_text(json.dumps(row) + "\n", encoding="utf-8")
@@ -199,6 +207,29 @@ def test_full_timing_can_skip_runner_replay(monkeypatch, tmp_path):
     assert (rows[0]["ms"], rows[0]["peak_alloc_mb"]) == (1.0, 2)
     assert rows[0]["core_skipped"]
     assert "core_ms" not in rows[0]
+
+
+def test_direct_concept_capture_keeps_public_input_and_threshold():
+    """SAM 3 can process a fresh prompt without calling embed on the runner proxy."""
+    import torch  # noqa: PLC0415
+
+    class Runner:
+        def image_concepts(self, image, text, boxes, labels, *, threshold):
+            return image.shape, text, boxes, labels, threshold
+
+    runner = Runner()
+    model = SimpleNamespace(card=SimpleNamespace(family="sam3"), _runner=runner)
+    image = torch.zeros(1, 3, 32, 48)
+
+    def call():
+        return model._runner.image_concepts(image, "object", None, None, threshold=0.4)
+
+    assert speed_check._net_input(model, "promptable_segmentation", call, "32x48") == (1, 32, 48)
+    assert model._runner is runner
+    model._runner = speed_check._Capture(runner)
+    expected = call()
+    fn, args, kwargs = model._runner.__dict__["_args"]
+    assert fn(*args, **kwargs) == expected
 
 
 def test_restoration_core_capture_preserves_runner_postprocessing():
@@ -411,3 +442,123 @@ def test_portable_floor_rows_use_the_cards_default_dtype():
         if got.removeprefix("torch.") != want:
             bad.append((ref, inp, got, want))
     assert not bad, bad
+
+
+def test_detection_reference_keeps_byte_pixels(monkeypatch: pytest.MonkeyPatch):
+    import torch  # noqa: PLC0415
+
+    import _original  # noqa: PLC0415
+    from fastforks.detection import _api  # noqa: PLC0415
+
+    image = torch.tensor([[[0, 1]], [[2, 128]], [[254, 255]]], dtype=torch.uint8)
+    monkeypatch.setattr(_api, "bench_inputs", lambda _model, _size: ((image,), {}))
+    for family in ("deepforest", "table_transformer", "dfine"):
+        [(_, _, (rgb,))] = _original.LOCAL[family].inputs("unused")
+        assert rgb.dtype == torch.uint8
+        assert torch.equal(rgb, image)
+
+
+def test_multiview_reference_uses_the_same_unrounded_images_and_calibration():
+    import torch  # noqa: PLC0415
+
+    import speed_original  # noqa: PLC0415
+    from fastforks._core.bench import BenchSize  # noqa: PLC0415
+    from fastforks.multiview._api import bench_inputs  # noqa: PLC0415
+
+    runner = Namespace(
+        min_views=2, max_views=None, intrinsics="required", cam_to_world="required", depth_range="required"
+    )
+    model = Namespace(_runner=runner, _device=torch.device("cpu"))
+    (images,), kw = bench_inputs(model, BenchSize(512, 640, 8))  # ty: ignore[invalid-argument-type]
+    [(label, _, (rgb, k, poses, bounds))] = speed_original._multiview_inputs("cpu")
+    assert label == speed_check.STANDARD["multiview"] == "8x512x640"
+    assert rgb.shape == (8, 3, 512, 640)
+    assert torch.equal(rgb, images)
+    assert torch.equal(k, kw["intrinsics"])
+    assert torch.equal(poses, kw["cam_to_world"])
+    assert tuple(bounds.tolist()) == kw["depth_range"]
+
+
+def test_resplat_reference_respects_dataset_bounds(monkeypatch):
+    """DTU overrides the checkpoint bounds for every view. Synthetic speed runs retain the defaults."""
+    import torch  # noqa: PLC0415
+
+    import _original  # noqa: PLC0415
+    from fastforks._core import registry  # noqa: PLC0415
+
+    class Encoder:
+        def cuda(self):
+            return self
+
+        def __call__(self, ctx, global_step):
+            assert global_step == 0
+            return {"depths": [ctx["near"][0, :, None, None]], "condition_features": None, "gaussians": None}
+
+        def forward_update(self, ctx, *_):
+            bounds.append((ctx["near"].tolist(), ctx["far"].tolist()))
+
+    bounds = []
+    views = 8
+
+    def context(*_):
+        return {"near": torch.full((1, views), 0.5), "far": torch.full((1, views), 100.0)}, None, None
+
+    recipe = SimpleNamespace(
+        network=lambda *_args, **_kw: Encoder(),
+        NativeRenderer=object,
+        REF_COMMIT="test",
+        TRAIN_LONG_SIDE={"resplat-base-re10k": 256},
+        context=context,
+    )
+    monkeypatch.setattr(_original, "_golden", lambda _: recipe)
+    monkeypatch.setattr(registry, "weights", lambda *_args, **_kw: ["unused"])
+    monkeypatch.setenv("FF_RESPLAT_REPO", ".")
+    call = _original._resplat(SimpleNamespace(), "resplat-base-re10k@1", fp16=False)
+    images = torch.zeros(views, 3, 5, 7)
+    call(images, None, None)
+    call(images, None, None, torch.tensor([425.0, 935.0]))
+    assert bounds == [([[0.5] * views], [[100.0] * views]), ([[425.0] * views], [[935.0] * views])]
+
+
+def test_multiview_benchmark_uses_explicit_view_count(monkeypatch):
+    from fastforks._core import bench  # noqa: PLC0415
+
+    def fake_inputs(_model, size):
+        return (Namespace(shape=(size.views, 3, size.height, size.width)),), {}
+
+    monkeypatch.setattr(bench, "bench_inputs", fake_inputs)
+    args, _ = speed_check.lib_inputs(None, "multiview", "pi3x", {"label": "4x336x518", "scene": "synthetic"})
+    assert args[0].shape == (4, 3, 336, 518)
+    assert speed_check._sequence_scope("multiview", args) == {"views": 4}
+
+    for label, expected in (("1536x1024", (5, 3, 1024, 1536)), ("8x512x640", (8, 3, 512, 640))):
+        args, _ = speed_check.lib_inputs(None, "multiview", "patchmatchnet", {"label": label, "scene": "synthetic"})
+        assert args[0].shape == expected
+
+
+def test_multiview_backend_input_and_export(monkeypatch, tmp_path, capsys):
+    base = {"ref": "pi3x", "task": "multiview", "mode": "portable", "scene": "synthetic"}
+    rows = [base | {"input": size} for size in ("1080x1920", "8x512x640")]
+    monkeypatch.setattr(speed_check, "floor_rows", lambda: rows)
+    jobs = speed_check.jobs(["pi3x"], modes=("compile", "tensorrt"))
+    assert [job["inputs"][0]["label"] for job in jobs] == ["8x512x640"] * 2
+    path = tmp_path / "rows.jsonl"
+    path.write_text(json.dumps(rows[1] | {"side": "lib", "ms": 10, "views": 8}) + "\n", encoding="utf-8")
+    speed_check.export(path, "measurement.jsonl", "measure")
+    assert json.loads(capsys.readouterr().out)["views"] == 8
+
+
+def test_sam31_reference_loads_the_native_detector_before_timing(monkeypatch, tmp_path):
+    import _original  # noqa: PLC0415
+    from fastforks._core import registry  # noqa: PLC0415
+
+    checkpoint = tmp_path / "multiplex.pt"
+    used = []
+    adapter = SimpleNamespace(model=object(), build=lambda ref, fp16: (ref, fp16))
+    monkeypatch.setattr(_original, "bench", lambda: SimpleNamespace(FAM={"sam3": adapter}))
+    monkeypatch.setattr(registry, "weights", lambda _card, variant: [checkpoint] if variant.id == "sam3.1" else [])
+    recipe = SimpleNamespace(native_detector=lambda model, path: used.append((model, path)))
+    monkeypatch.setattr(_original, "_golden", lambda _name: recipe)
+    assert _original._SPECIAL["sam3.1"]("sam3.1@1", fp16=False) == ("sam3.1@1", False)
+    assert used == [(adapter.model, checkpoint)]
+    assert "sam3" not in _original._SPECIAL

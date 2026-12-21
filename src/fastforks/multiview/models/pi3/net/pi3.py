@@ -3,14 +3,14 @@ import torch.nn as nn
 from functools import partial
 from copy import deepcopy
 
-from .dinov2.layers import Mlp
+from fastforks.shared.pi3.net.dinov2.layers import Mlp
 # fastforks: homogenize_points of pi3/utils/geometry.py inlined below
-from .layers.rope import PositionGetter, RotaryPositionEmbedding2D
+from fastforks.shared.pi3.net.rope import PositionGetter, RotaryPositionEmbedding2D
 from .layers.block import BlockRope
-from .layers.attention import FlashAttentionRope
+from fastforks.shared.pi3.net.attention import FlashAttentionRope
 from .layers.transformer_head import TransformerDecoder, PatchHead
-from .layers.camera_head import CameraHead
-from .dinov2.hub.backbones import dinov2_vitl14, dinov2_vitl14_reg
+from fastforks.shared.pi3.net.camera_head import CameraHead
+from fastforks.shared.pi3.net.dinov2.hub.backbones import dinov2_vitl14, dinov2_vitl14_reg
 
 def homogenize_points(
     points,

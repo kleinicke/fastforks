@@ -12,22 +12,45 @@ import json
 import numbers
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, ClassVar, Self
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from fastforks._core import arrays
 from fastforks._core.errors import InputError
 from fastforks._core.io import atomic_write
 from fastforks._core.lazy import lazy
 from fastforks._core.outputs import NumpyOutputs
+from fastforks._core.upload import to_host
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Callable, Iterator, Mapping
 
     import torch
 
+    from fastforks._core.compat import Self
     from fastforks._core.model import Backend
 else:
     torch = lazy("torch")
+
+
+def bounded_binary_masks(
+    logits: torch.Tensor,
+    size: tuple[int, int],
+    upsample: Callable[[torch.Tensor, tuple[int, int]], torch.Tensor],
+    max_pixels: int,
+    *,
+    chunk_cpu: bool = False,
+) -> torch.Tensor:
+    """Resize groups of instance masks and threshold directly into the boolean output."""
+    pixels = max(1, logits.shape[1] * size[0] * size[1])
+    group = max(1, max_pixels // pixels)
+    chunk = logits.is_cuda or (chunk_cpu and logits.device.type == "cpu")
+    if not chunk or logits.shape[0] <= group or torch.compiler.is_compiling():
+        return upsample(logits, size) > 0
+    masks = torch.empty((*logits.shape[:2], *size), dtype=torch.bool, device=logits.device)
+    for start in range(0, len(masks), group):
+        stop = start + group
+        torch.gt(upsample(logits[start:stop], size), 0, out=masks[start:stop])
+    return masks
 
 
 @dataclass(frozen=True)
@@ -95,13 +118,7 @@ class Instances(NumpyOutputs):
         Faster than `.cpu()` on each field: pageable copies of full-image masks cost about 1 ms each. The returned
         tensors live in page-locked memory (released when they are freed).
         """
-
-        def host(t: torch.Tensor) -> torch.Tensor:
-            if t.device.type != "cuda":
-                return t.cpu()
-            return torch.empty(t.shape, dtype=t.dtype, pin_memory=True).copy_(t)
-
-        return self._moved(host)
+        return self._moved(lambda t: to_host(t)[0])
 
     def to_list(self) -> list[dict[str, Any]]:
         """One dict per instance: `box` (list), `score`, `label` + `class_name`, `mask` ([H, W] tensor)."""

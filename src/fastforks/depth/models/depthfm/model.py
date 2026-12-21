@@ -30,6 +30,7 @@ from fastforks._core.mps import release
 from fastforks._core.upload import device_tensor
 from fastforks.depth._runner import Runner
 from fastforks.shared.sd2 import LATENT_SCALE, old_attention_names
+from fastforks.shared.sd2.graph import DiffusionStage
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -137,11 +138,9 @@ def network_size(h: int, w: int, res: int) -> tuple[int, int]:
 def prepare(image: torch.Tensor, res: int) -> torch.Tensor:
     """`[1, 3, H, W]` in `[0, 1]` -> network input in `[-1, 1]` (float32)."""
     size = network_size(*image.shape[-2:], res)
-    from fastforks.shared.pil_resize import pil_bilinear  # noqa: PLC0415 - torch
+    from fastforks.shared.pil_resize import resize_rgb_levels  # noqa: PLC0415 - torch
 
-    rgb = image.float().mul(255).round_()  # upstream reads 8-bit images
-    if size != tuple(image.shape[-2:]):
-        rgb = pil_bilinear(rgb, size)
+    rgb = resize_rgb_levels(image if image.dtype == torch.uint8 else image.float(), size)
     return rgb / 127.5 - 1.0
 
 
@@ -173,10 +172,11 @@ def _decode_ensemble(decode: Callable[[torch.Tensor], torch.Tensor], latent: tor
     return decode(latent)
 
 
-class Portable(Runner):
+class Portable(DiffusionStage, Runner):
     """Plain PyTorch (SDPA attention): float32, or float16 weights and activations (upstream's fp16 autocast)."""
 
     dtypes = ("float32", "float16")
+    uint8_input = True
     batch = 1  # the ensemble and its seeded noise are per image
     Params = Params
 
@@ -190,7 +190,7 @@ class Portable(Runner):
         self.net.to(self.dtype)
         self.noise = Noise(ctx.params.seed)
 
-    def _run(self, image: torch.Tensor) -> torch.Tensor:
+    def _forward_crop(self, image: torch.Tensor) -> torch.Tensor:
         p, net, dt = self.ctx.params, self.net, self.dtype
         x = prepare(image, p.long_side).to(dt)
         z = net.vae.encode_mean(x).float() * LATENT_SCALE
@@ -209,7 +209,7 @@ class Portable(Runner):
 
     def __call__(self, image: torch.Tensor, intrinsics: torch.Tensor | None) -> dict[str, torch.Tensor]:  # noqa: ARG002 - unused
         """Affine-invariant depth of one image."""
-        return {"depth": self._run(image)}
+        return {"depth": self._net(image)}
 
     def module(self) -> torch.nn.Module:
         """The network with its input handling: `[1, 3, H, W]` in `[0, 1]` -> depth `[1, H, W]` in `[0, 1]`.
@@ -218,7 +218,7 @@ class Portable(Runner):
         """
         from fastforks.depth._runner import Forward  # noqa: PLC0415 - a torch class, made at first use
 
-        return Forward(self.net, lambda _net, image: self._run(image))
+        return Forward(self.net, lambda _net, image: self._forward_crop(image))
 
 
 def _fast_class() -> type:
@@ -231,9 +231,10 @@ def _fast_class() -> type:
     return DepthFMFast
 
 
-class Kernels(Runner):
+class Kernels(DiffusionStage, Runner):
     """float16 channels-last, cuDNN fp16-accumulate convs, constants of the prompt and the flow times computed once."""
 
+    uint8_input = True
     batch = 1
     Params = Params
 
@@ -254,10 +255,14 @@ class Kernels(Runner):
             self.fast = _fast_class()(
                 self.net.unet, self.net.empty_text.half(), self.grid[:-1], reuse_resnet_activation=reuse_activation
             )
+            self.fast.release_constant_projections()
         self.noise = Noise(ctx.params.seed)
 
     def __call__(self, image: torch.Tensor, intrinsics: torch.Tensor | None) -> dict[str, torch.Tensor]:  # noqa: ARG002 - unused
         """Affine-invariant depth of one image."""
+        return {"depth": self._net(image)}
+
+    def _forward_crop(self, image: torch.Tensor) -> torch.Tensor:
         p, f, grid = self.ctx.params, self.fast, self.grid
         x = prepare(image, p.long_side).half()
         z = f.encode_mean(self.net.vae, x).float() * LATENT_SCALE
@@ -267,7 +272,7 @@ class Kernels(Runner):
         for t, t1 in itertools.pairwise(grid):
             y = y + (t1 - t) * f.unet_forward(torch.cat([y.half(), cond], dim=1), t).float()
         decoded = _decode_ensemble(lambda latent: f.decode(self.net.vae, latent), (y / LATENT_SCALE).half())
-        return {"depth": finish(decoded, image.shape[-2:])}
+        return finish(decoded, image.shape[-2:])
 
 
 def alpha_bar_of(noising_step: int) -> float:
@@ -350,10 +355,11 @@ class MlxPortable(Runner):
 
 def _load_mlx(ctx: Context) -> tuple[Any, Any, float]:
     """The UNet and VAE in `ctx.dtype` and the checkpoint's noised fraction, converted once (`convert_cached`)."""
-    from fastforks._core.mlx import convert_cached, mx  # noqa: PLC0415 - needs the mlx extra
+    from fastforks._core.mlx import convert_cached, mx, read_ahead_weights  # noqa: PLC0415 - needs the mlx extra
     from fastforks.shared.sd2 import mlx_net  # noqa: PLC0415
 
     def build() -> tuple[dict[str, Any], dict[str, Any]]:
+        read_ahead_weights(ctx, 0, 1)
         ckpt = cast("dict[str, object]", ctx.state_dict(0, strip="", extra={**NUMPY_ARRAYS, **config_globals()}))
         usd = ldm_unet_keys(cast("dict[str, torch.Tensor]", ckpt["state_dict"]))
         arrays = mlx_net.prepare_unet(usd, _HEADS, ckpt["empty_text_embedding"]).arrays

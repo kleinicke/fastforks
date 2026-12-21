@@ -27,9 +27,13 @@ import signal
 import subprocess
 import sys
 import time
-import tomllib
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+
+if sys.version_info >= (3, 11):
+    import tomllib
+else:  # Python 3.10: fastforks-core depends on tomli there
+    import tomli as tomllib
 
 import numpy as np
 import torch
@@ -91,7 +95,7 @@ Case = tuple[str, Any]  # (name, size: (h, w) or feature size int or photo index
 
 
 def now() -> str:
-    return dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def api(task: str) -> Any:

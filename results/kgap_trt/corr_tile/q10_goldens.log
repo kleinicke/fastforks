@@ -1,0 +1,38 @@
+== tests/test_golden.py::test_gpu[raft-large@1-kernels] tests/test_golden.py::test_gpu[raft-large-kitti@1-kernels] tests/test_golden.py::test_gpu[raft-large-things@1-kernels] tests/test_golden.py::test_gpu[raft-small@1-kernels] 17:34:06
+tests/test_golden.py::test_gpu[raft-large@1-kernels] PASSED              [ 25%]
+tests/test_golden.py::test_gpu[raft-large-kitti@1-kernels] PASSED        [ 50%]
+tests/test_golden.py::test_gpu[raft-large-things@1-kernels] PASSED       [ 75%]
+tests/test_golden.py::test_gpu[raft-small@1-kernels] PASSED              [100%]
+============================== 4 passed in 6.10s ===============================
+== tests/test_golden.py::test_gpu[sea-raft-m@1-kernels] tests/test_golden.py::test_gpu[sea-raft-m-kitti@1-kernels] tests/test_golden.py::test_gpu[sea-raft-m-spring@1-kernels] tests/test_golden.py::test_gpu[sea-raft-m-things@1-kernels] 17:35:05
+tests/test_golden.py::test_gpu[sea-raft-m@1-kernels] PASSED              [ 25%]
+tests/test_golden.py::test_gpu[sea-raft-m-kitti@1-kernels] PASSED        [ 50%]
+== tests/test_golden.py::test_gpu[sea-raft-s@1-kernels] tests/test_golden.py::test_gpu[sea-raft-s-kitti@1-kernels] tests/test_golden.py::test_gpu[sea-raft-s-spring@1-kernels] 17:38:01
+tests/test_golden.py::test_gpu[sea-raft-s@1-kernels] PASSED              [ 33%]
+tests/test_golden.py::test_gpu[sea-raft-s-kitti@1-kernels] PASSED        [ 66%]
+tests/test_golden.py::test_gpu[sea-raft-s-spring@1-kernels] PASSED       [100%]
+============================== 3 passed in 17.53s ==============================
+== tests/test_golden.py::test_gpu[memflow@1-kernels] tests/test_golden.py::test_gpu[memflow-kitti@1-kernels] tests/test_golden.py::test_gpu[memflow-sintel@1-kernels] 17:38:19
+tests/test_golden.py::test_gpu[memflow@1-kernels] PASSED                 [ 33%]
+tests/test_golden.py::test_gpu[memflow-kitti@1-kernels] PASSED           [ 66%]
+tests/test_golden.py::test_gpu[memflow-sintel@1-kernels] PASSED          [100%]
+============================== 3 passed in 7.56s ===============================
+== tests/test_golden.py::test_gpu[memfof@1-kernels] tests/test_golden.py::test_gpu[memfof-kitti@1-kernels] 17:38:28
+== tests/test_golden.py::test_gpu[memfof-sintel@1-kernels] tests/test_golden.py::test_gpu[memfof-spring@1-kernels] 17:41:27
+tests/test_golden.py::test_gpu[memfof-sintel@1-kernels] PASSED           [ 50%]
+== tests/test_golden.py::test_gpu[gimm-vfi-r@1-kernels] tests/test_golden.py::test_gpu[gimm-vfi-r-p@1-kernels] 17:44:23
+tests/test_golden.py::test_gpu[gimm-vfi-r@1-kernels] PASSED              [ 50%]
+== tests/test_golden.py::test_gpu[neuflow-v2@1-kernels] tests/test_golden.py::test_gpu[neuflow-v2-sintel@1-kernels] tests/test_golden.py::test_gpu[neuflow-v2-things@1-kernels] tests/test_golden.py::test_gpu[megaflow@1-kernels] 17:47:18
+tests/test_golden.py::test_gpu[neuflow-v2@1-kernels] PASSED              [ 25%]
+tests/test_golden.py::test_gpu[neuflow-v2-sintel@1-kernels] PASSED       [ 50%]
+tests/test_golden.py::test_gpu[neuflow-v2-things@1-kernels] PASSED       [ 75%]
+== tests/test_golden.py::test_gpu[flowformer-small-chairs@1-kernels] tests/test_golden.py::test_gpu[flowformer-small-sintel@1-kernels] tests/test_golden.py::test_gpu[flowformer-small-things@1-kernels] 17:50:14
+tests/test_golden.py::test_gpu[flowformer-small-chairs@1-kernels] PASSED [ 33%]
+tests/test_golden.py::test_gpu[flowformer-small-sintel@1-kernels] PASSED [ 66%]
+tests/test_golden.py::test_gpu[flowformer-small-things@1-kernels] PASSED [100%]
+============================== 3 passed in 14.94s ==============================
+== tests/test_golden.py::test_gpu[rt-monster-plusplus-mix-all@1-kernels] 17:50:30
+tests/test_golden.py::test_gpu[rt-monster-plusplus-mix-all@1-kernels] PASSED [100%]
+======================== 1 passed in 133.20s (0:02:13) =========================
+== tests/test_golden.py::test_gpu[metric3d-vit-large@1-kernels] tests/test_golden.py::test_gpu[metric3d-vit-large@1-portable] 17:52:44
+QUEUE DONE

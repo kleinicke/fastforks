@@ -27,6 +27,7 @@ import numpy as np
 
 from fastforks._core import runner as core
 from fastforks._core.runner import Context, NoParams
+from fastforks._core.upload import to_host
 from fastforks.ocr import _crop, _db
 
 if TYPE_CHECKING:
@@ -114,7 +115,7 @@ def components(mask: torch.Tensor, labels: Callable | None = None) -> list[_db.R
     big = h * w
     x0 = torch.full_like(keys, big).scatter_reduce_(0, inverse, xs, "amin")
     x1 = torch.full_like(keys, -1).scatter_reduce_(0, inverse, xs, "amax")
-    keys, x0, x1 = (t.cpu().numpy() for t in (keys, x0, x1))
+    keys, x0, x1 = (t.numpy() for t in to_host(keys, x0, x1))
     comp, row = keys // h, keys % h
     starts = np.flatnonzero(np.diff(comp, prepend=-1))
     ends = [*starts[1:], len(comp)][: len(starts)]  # none for an empty map
@@ -167,7 +168,7 @@ def text_boxes(  # noqa: PLR0913 - DBPostProcess settings
     """
     comps = components(pred > DET_THRESH, labels)
     quads, _ = _db.boxes_from_rows(
-        pred.float().cpu().numpy(),
+        to_host(pred.float())[0].numpy(),
         comps,
         size,
         box_thresh=box_threshold,
@@ -241,7 +242,7 @@ def ctc_best(probs: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
 
 def ctc_decode_best(p: torch.Tensor, k: torch.Tensor, chars: Sequence[str]) -> tuple[list[str], np.ndarray]:
     """`ctc_decode` of the output of `ctc_best`."""
-    p, k = p.cpu().numpy(), k.cpu().numpy()
+    p, k = (t.numpy() for t in to_host(p, k))
     texts, scores = [], np.zeros(len(k), np.float32)
     keeps = np.ones(k.shape, bool)
     keeps[:, 1:] = k[:, 1:] != k[:, :-1]

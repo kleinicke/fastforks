@@ -31,6 +31,9 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torch.nn.attention import sdpa_kernel, SDPBackend
 
+from fastforks._core.cards import Io
+from fastforks._core.preprocess import scale
+
 from .core import submodule, extractor, update
 from .core.extractor import get_resize_keep_aspect_ratio
 
@@ -163,10 +166,12 @@ def _rows_for(model, B, D, W, C=28):
     return max(8, int(model._opts.strip_mb * 2**20 // (B * C * D * W * elem)))
 
 
+# fastforks: share device constants between both runners. Rebuilding them here blocks CUDA graph capture.
+_IMAGENET = Io(input="imagenet")
+
+
 def normalize_image(img):
-    mean = img.new_tensor([0.485, 0.456, 0.406]).view(1, 3, 1, 1)
-    std = img.new_tensor([0.229, 0.224, 0.225]).view(1, 3, 1, 1)
-    return ((img / 255.0 - mean) / std).contiguous()
+    return scale(img / 255.0, _IMAGENET).contiguous()
 
 
 def _resize_hw(H, W, divider, max_hw=1344):

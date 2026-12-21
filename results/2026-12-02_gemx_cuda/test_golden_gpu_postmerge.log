@@ -1,0 +1,26 @@
+
+ref = 'gem-x-body@1'
+
+    @pytest.mark.parametrize("ref", sorted(GOLDEN))
+    def test_kernels_validated(ref):
+        """Every kernels variant was GPU-validated with the kernel builds in the current manifests (no GPU needed)."""
+        card = API[TASK[ref]].model_card(ref)
+        if "kernels" not in card.modes:
+            return
+        records = goldens.validated_records(FAMILIES[FAMILY[ref]]["validated"].get(ref, {}))
+>       assert records, f"{ref}: max never validated; run the GPU goldens with --record"
+E       AssertionError: gem-x-body@1: max never validated; run the GPU goldens with --record
+E       assert []
+
+tests/test_golden.py:950: AssertionError
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_golden.py:822: no MPS
+SKIPPED [1] tests/test_golden.py:846: no mlx
+FAILED tests/test_golden.py::test_kernels_validated[gem-x-body@1] - Assertion...
+=========== 1 failed, 3 passed, 2 skipped, 3447 deselected in 25.70s ===========
+          Finished with result: exit-code
+Main processes terminated with: code=exited, status=1/FAILURE
+               Service runtime: 27.013s
+             CPU time consumed: 1min 31.881s
+                   Memory peak: 3.6G (swap: 0B)
+done

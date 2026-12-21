@@ -1,0 +1,4 @@
+{"side": "before", "ref": "waft-a1", "input": "436x1024", "ms": 54.771, "rounds": [54.776, 54.739, 54.771], "first_call_s": 0.194, "load_s": 0.95, "resident_mib": 144, "peak_over_resident_mib": 221.9}
+{"side": "after", "ref": "waft-a1", "input": "436x1024", "ms": 54.991, "rounds": [54.991, 55.021, 54.991], "first_call_s": 0.161, "load_s": 0.75, "resident_mib": 144, "peak_over_resident_mib": 221.9}
+{"side": "before", "ref": "waft-a1", "input": "540x960", "ms": 62.581, "rounds": [62.577, 62.581, 62.605], "first_call_s": 0.196, "load_s": 0.8, "resident_mib": 145, "peak_over_resident_mib": 249.8}
+{"side": "after", "ref": "waft-a1", "input": "540x960", "ms": 62.742, "rounds": [62.757, 62.742, 62.685], "first_call_s": 0.17, "load_s": 0.76, "resident_mib": 145, "peak_over_resident_mib": 249.8}

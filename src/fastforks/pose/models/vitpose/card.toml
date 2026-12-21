@@ -51,7 +51,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["fvm_conv"]  # token GEMMs with fused bias / GELU / residual epilogues; the patch conv on 4 channels-last channels; wired, not listed yet: flash_hacc attention (head dim 64), cudnn_hacc decoder deconvs
+kernels = ["fvm_conv", "torch_ln"]  # token GEMMs with fused bias / GELU / residual epilogues; the patch conv on 4 channels-last channels; wired, not listed yet: flash_hacc attention (head dim 64), cudnn_hacc decoder deconvs
 mps_kernels = ["pose_metal"]  # patch embedding and decoder as GEMMs + Metal overlap-add, DARK decoding in one pass
 # no mps_dtype: float16 stays; M1 Pro, vitpose-base: 7-10 % faster than float32 (25.6 vs 28.1 ms, 2 people), 0.04 px mean / 0.33 px p99 from the golden
 
@@ -110,4 +110,4 @@ id = "vitpose-plus-huge"  # ViTPose++-H
 revision = 1
 licence = { training_data = ["coco", "aic", "mpii", "ap-10k", "apt-36k", "coco-wholebody", "imagenet-1k"], training_note = "ViTPose++: one backbone trained jointly on COCO, AI Challenger, MPII, AP-10K, APT-36K and COCO-WholeBody (one MLP expert per dataset), from MAE ImageNet-1k pre-training; only the COCO expert and head are used" }
 params = { dim = 1280, depth = 32, heads = 16, part = 320, experts = 6 }
-weights = [{ name = "vitpose-plus-huge-0ecb49f1.safetensors", size = 3597730876, sha256 = "0ecb49f1ab0b18cc2f18446b8100442cec88bd99dd53779ad5a7f8c71aa08506", url = "https://huggingface.co/usyd-community/vitpose-plus-huge/resolve/9f36d7aec1800d23e97f10c2e74393aee92aa53f/model.safetensors" }]
+weights = [{ name = "vitpose-plus-huge-0ecb49f1.safetensors", size = 3597730876, sha256 = "0ecb49f1ab0b18cc2f18446b8100442cec88bd99dd53779ad5a7f8c71aa08506", url = "https://huggingface.co/usyd-community/vitpose-plus-huge/resolve/9f36d7aec1800d23e97f10c2e74393aee92aa53f/model.safetensors", fp16 = { name = "vitpose-plus-huge-fp16.safetensors", size = 1813182780, sha256 = "174f30006b266ead4a521f93e63c29ba1630a0ee18054604f38de4f95f1d1da2", url = "https://huggingface.co/fastforks/vitpose-plus-huge-fp16/resolve/9e047bb256e17fd881e7d87bd0db83cdc3cfdcb3/vitpose-plus-huge-fp16.safetensors" } }]

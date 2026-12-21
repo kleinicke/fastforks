@@ -10,7 +10,7 @@ from .mv_transformer import (
     batch_features_camera_parameters,
 )
 from .matching import reference_cost_volume
-from .utils import mv_feature_add_position
+from fastforks.shared.sine_position import add_window_grid, window_grid  # fastforks
 from .dpt_head import DPTHead
 from .ldm_unet.unet import UNetModel, AttentionBlock
 from fastforks.shared.depth_anything_v2 import DINOv2  # fastforks: instead of torch.hub
@@ -273,9 +273,8 @@ class MultiViewUniMatch(nn.Module):
         attn_splits = attn_splits_list[0]
 
         # [BV, C, H, W]
-        features_cnn_pos = mv_feature_add_position(
-            features_list_cnn[0], attn_splits, self.feature_channels
-        )
+        # fastforks: all views and windows share one grid. Broadcast it in the existing image layout.
+        features_cnn_pos = add_window_grid(features_list_cnn[0], window_grid(features_list_cnn[0], attn_splits))
 
         # list of [B, C, H, W]
         features_list = list(

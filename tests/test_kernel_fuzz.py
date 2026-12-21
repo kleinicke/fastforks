@@ -474,6 +474,14 @@ def test_torch_resize(dev, seed):
         x = (_randn(g, r.choice((1, 2)), 3, r.randint(60, 1400), r.randint(60, 1400)) * 0.3 + 0.5).to(dev)
         got = resize_crop_scale_kernel(x, io, torch_resize)
         assert got is None or _same(got, scale(resize_crop(x, io), io).contiguous()), (io, x.shape)
+        # Patch-aligned features use the entire non-square destination, even with a classifier crop on the card.
+        target = (224, 336)
+        got = resize_crop_scale_kernel(x, io, torch_resize, target=target)
+        ref = F.interpolate(x, target, mode=io.interpolation, antialias=True)
+        if io.interpolation == "bicubic":
+            ref = ref.clamp(0, 1)
+        assert got is None or _same(got, scale(ref, io)), (io, x.shape)
+        assert resize_crop_scale_kernel(x, io, torch_resize, target=tuple(x.shape[-2:])) is None
 
 
 @pytest.mark.parametrize("seed", SEEDS)
@@ -1039,10 +1047,10 @@ def test_maskformer_group_norm_cl(dev, seed, record_property):
 
 @pytest.mark.parametrize("seed", SEEDS)
 def test_attn128(dev, seed, record_property):
-    """attn128 (gated off) against SDPA on MultiheadAttention's layout: q [Lq, B, 128], k / v views of a packed
+    """attn128 against SDPA on MultiheadAttention's layout: q [Lq, B, 128], k / v views of a packed
     [Lk, B, 256] projection, lengths off the 64-row tiles (1 key, partial last tiles)."""
     from fastforks._core.errors import KernelUnavailableError  # noqa: PLC0415
-    from fastforks.kernels import attn128  # noqa: PLC0415 - unpublished library
+    from fastforks.kernels import attn128  # noqa: PLC0415
 
     try:
         attn128.load(dev)
@@ -1485,6 +1493,7 @@ def test_cudnn_hacc_conv(dev, seed, record_property):
 def test_raft_flow(dev, seed, large, record_property):
     """avgpool2 + corr_lookup against the all-pairs pyramid of `raft/net.py`, init_coords, convex and bilinear 8x."""
     from fastforks._core.kernels import linear  # noqa: PLC0415
+    from fastforks.flow._raft import coords_grid  # noqa: PLC0415
     from fastforks.flow.models.raft import net  # noqa: PLC0415
     from fastforks.kernels import raft_flow  # noqa: PLC0415
 
@@ -1504,7 +1513,7 @@ def test_raft_flow(dev, seed, large, record_property):
 
     coords = torch.full((p, 2), float("nan"), device=dev)
     k.launch("init_coords", *linear(p), coords, w, p)
-    grid = net._coords(1, h, w, dev)
+    grid = coords_grid(1, h, w, dev)
 
     def nchw(t: torch.Tensor) -> torch.Tensor:  # the kernels' [h * w, C] -> [1, C, h, w]
         return t.view(h, w, -1).permute(2, 0, 1)[None]
@@ -1700,3 +1709,29 @@ def test_conv_dilated(dev, seed):
             got = cnn_kernels.conv_ep(conv, a, s, t, act, r=rr)
             assert got.shape == want.shape
             assert bool(((got.float() - want).abs() <= tol).all()), (n, c, k, ks, dil, pad, stride, h, w, act)
+
+
+def test_torch_resize_table_stream_and_capture(dev):
+    table = torch_resize._table
+    cache = torch_resize._stream_table
+    cache.cache_clear()
+    a, b = torch.cuda.Stream(device=dev), torch.cuda.Stream(device=dev)
+    with torch.cuda.stream(a):
+        weights, _, _ = table(931, 257, torch.float32, dev)
+    with torch.cuda.stream(b):
+        other, _, _ = table(931, 257, torch.float32, dev)
+    torch.cuda.synchronize(dev)
+    assert weights.data_ptr() != other.data_ptr()
+    assert torch.equal(weights, other)
+    graph = torch.cuda.CUDAGraph()
+    before = cache.cache_info()
+    with torch.cuda.graph(graph, stream=b):
+        recorded, _, _ = table(931, 257, torch.float32, dev)
+        result = recorded.clone()
+    assert cache.cache_info() == before
+    for width in range(500, 500 + torch_resize._TABLE_CACHE_SIZE + 1):
+        table(width, 257, torch.float32, dev)
+    assert cache.cache_info().currsize == torch_resize._TABLE_CACHE_SIZE
+    graph.replay()
+    torch.cuda.synchronize(dev)
+    assert torch.equal(result, weights)

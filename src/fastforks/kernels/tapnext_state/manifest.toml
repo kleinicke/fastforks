@@ -4,7 +4,7 @@ build_id = "be3777b468c9"
 toolkit = "13.0"
 sources_sha256 = "8e3b45521f3d5097d55878b10748f57b86f705695f3833735f0cdc6211cc16dd"  # build.toml + sources, checked by the tests
 kind = "cubin"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0"
 derived_from = "FastForks TAPNext float32 temporal state updates"
 

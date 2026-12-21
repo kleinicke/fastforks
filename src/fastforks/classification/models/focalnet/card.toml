@@ -57,7 +57,7 @@ venue = "NeurIPS 2022"
 id = "focalnet_tiny_srf.ms_in1k"
 default_tag = true
 revision = 1
-weights = [{ name = "focalnet_tiny_srf.ms_in1k.safetensors", size = 113730688, sha256 = "fc5ae22ca9759f171412c54b6a866c0ca704946c5a92a011638fa6d2a052ce62", url = "https://huggingface.co/timm/focalnet_tiny_srf.ms_in1k/resolve/de75c3a73e9ed84fee554a7138d4bac119751645/model.safetensors" }]
+weights = [{ name = "focalnet_tiny_srf.ms_in1k.safetensors", size = 113730688, sha256 = "fc5ae22ca9759f171412c54b6a866c0ca704946c5a92a011638fa6d2a052ce62", url = "https://huggingface.co/timm/focalnet_tiny_srf.ms_in1k/resolve/de75c3a73e9ed84fee554a7138d4bac119751645/model.safetensors", fp16 = { name = "focalnet_tiny_srf.ms_in1k-fp16.safetensors", size = 57004664, sha256 = "54147be8fd0588ff958a430990b0b45635916616129ee12e6a329ec60631b31c", url = "https://huggingface.co/fastforks/focalnet-tiny-srf-ms-in1k-fp16/resolve/b864e964b4e3ecb6a453ddd995dbcae5f6fa27b6/focalnet_tiny_srf.ms_in1k-fp16.safetensors" } }]
 params = { arch = "focalnet_tiny_srf.ms_in1k" }
 licence = { evidence = "https://huggingface.co/timm/focalnet_tiny_srf.ms_in1k/blob/de75c3a73e9ed84fee554a7138d4bac119751645/README.md" }
 
@@ -65,7 +65,7 @@ licence = { evidence = "https://huggingface.co/timm/focalnet_tiny_srf.ms_in1k/bl
 id = "focalnet_small_srf.ms_in1k"
 default_tag = true
 revision = 1
-weights = [{ name = "focalnet_small_srf.ms_in1k.safetensors", size = 199607944, sha256 = "2590faabe2cd764757c514e1624ec0db271e2faec3f07f5210a07e696032ad6b", url = "https://huggingface.co/timm/focalnet_small_srf.ms_in1k/resolve/b28c810d193a2aabc3deeaa32a8376f2f407aed7/model.safetensors" }]
+weights = [{ name = "focalnet_small_srf.ms_in1k.safetensors", size = 199607944, sha256 = "2590faabe2cd764757c514e1624ec0db271e2faec3f07f5210a07e696032ad6b", url = "https://huggingface.co/timm/focalnet_small_srf.ms_in1k/resolve/b28c810d193a2aabc3deeaa32a8376f2f407aed7/model.safetensors", fp16 = { name = "focalnet_small_srf.ms_in1k-fp16.safetensors", size = 100072952, sha256 = "4d06b49c1bad6ccaf0b87cd7c17149ee7f92a93f93c501a91e28420472f4312e", url = "https://huggingface.co/fastforks/focalnet-small-srf-ms-in1k-fp16/resolve/26ed3dd24674ee03285d79db0e9d9b435a1ae5a0/focalnet_small_srf.ms_in1k-fp16.safetensors" } }]
 params = { arch = "focalnet_small_srf.ms_in1k" }
 licence = { evidence = "https://huggingface.co/timm/focalnet_small_srf.ms_in1k/blob/b28c810d193a2aabc3deeaa32a8376f2f407aed7/README.md" }
 
@@ -73,7 +73,7 @@ licence = { evidence = "https://huggingface.co/timm/focalnet_small_srf.ms_in1k/b
 id = "focalnet_base_srf.ms_in1k"
 default_tag = true
 revision = 1
-weights = [{ name = "focalnet_base_srf.ms_in1k.safetensors", size = 352636004, sha256 = "05a7ff7cda7eeb0e9d37f4949fea9dbda64f754ed55bb7465b929c49b32fb155", url = "https://huggingface.co/timm/focalnet_base_srf.ms_in1k/resolve/87411d9055c700232cad58ced841b2fa9f1314b9/model.safetensors" }]
+weights = [{ name = "focalnet_base_srf.ms_in1k.safetensors", size = 352636004, sha256 = "05a7ff7cda7eeb0e9d37f4949fea9dbda64f754ed55bb7465b929c49b32fb155", url = "https://huggingface.co/timm/focalnet_base_srf.ms_in1k/resolve/87411d9055c700232cad58ced841b2fa9f1314b9/model.safetensors", fp16 = { name = "focalnet_base_srf.ms_in1k-fp16.safetensors", size = 176669160, sha256 = "4f362168a84b02e0e57dc8b7f70af56af402ca97ec9aa1e493156200f2c52d2e", url = "https://huggingface.co/fastforks/focalnet-base-srf-ms-in1k-fp16/resolve/2f968de2f46641f5b99f2ac9eb1f091bb482eb98/focalnet_base_srf.ms_in1k-fp16.safetensors" } }]
 params = { arch = "focalnet_base_srf.ms_in1k" }
 licence = { evidence = "https://huggingface.co/timm/focalnet_base_srf.ms_in1k/blob/87411d9055c700232cad58ced841b2fa9f1314b9/README.md" }
 
@@ -81,7 +81,7 @@ licence = { evidence = "https://huggingface.co/timm/focalnet_base_srf.ms_in1k/bl
 id = "focalnet_tiny_lrf.ms_in1k"
 default_tag = true
 revision = 1
-weights = [{ name = "focalnet_tiny_lrf.ms_in1k.safetensors", size = 114615440, sha256 = "f5f73a0b0430482a825f5b035925eef88df92f3ffe6ae4a0e81e71cf504c0a53", url = "https://huggingface.co/timm/focalnet_tiny_lrf.ms_in1k/resolve/aaf172fa2a82e03b7eda120dd1050448e87a67f1/model.safetensors" }]
+weights = [{ name = "focalnet_tiny_lrf.ms_in1k.safetensors", size = 114615440, sha256 = "f5f73a0b0430482a825f5b035925eef88df92f3ffe6ae4a0e81e71cf504c0a53", url = "https://huggingface.co/timm/focalnet_tiny_lrf.ms_in1k/resolve/aaf172fa2a82e03b7eda120dd1050448e87a67f1/model.safetensors", fp16 = { name = "focalnet_tiny_lrf.ms_in1k-fp16.safetensors", size = 57447816, sha256 = "e5f6a2482483c5e83414216213f0af6a873c991ba7989be2841ac8b5de3bef11", url = "https://huggingface.co/fastforks/focalnet-tiny-lrf-ms-in1k-fp16/resolve/42fc3e3796cf80b968717351be5ab21acba7e457/focalnet_tiny_lrf.ms_in1k-fp16.safetensors" } }]
 params = { arch = "focalnet_tiny_lrf.ms_in1k" }
 licence = { evidence = "https://huggingface.co/timm/focalnet_tiny_lrf.ms_in1k/blob/aaf172fa2a82e03b7eda120dd1050448e87a67f1/README.md" }
 
@@ -89,7 +89,7 @@ licence = { evidence = "https://huggingface.co/timm/focalnet_tiny_lrf.ms_in1k/bl
 id = "focalnet_small_lrf.ms_in1k"
 default_tag = true
 revision = 1
-weights = [{ name = "focalnet_small_lrf.ms_in1k.safetensors", size = 201415892, sha256 = "c7d963802b47606d77fd3bc197e15192d98329c838d3ec967ad455baa56e7058", url = "https://huggingface.co/timm/focalnet_small_lrf.ms_in1k/resolve/a9af55956d663231100b8c94f706bc4aff5cc6a6/model.safetensors" }]
+weights = [{ name = "focalnet_small_lrf.ms_in1k.safetensors", size = 201415892, sha256 = "c7d963802b47606d77fd3bc197e15192d98329c838d3ec967ad455baa56e7058", url = "https://huggingface.co/timm/focalnet_small_lrf.ms_in1k/resolve/a9af55956d663231100b8c94f706bc4aff5cc6a6/model.safetensors", fp16 = { name = "focalnet_small_lrf.ms_in1k-fp16.safetensors", size = 100978472, sha256 = "29a1fd859543061dd7e5e68f74758f6966d99bf93f7e24d32f670ba9527c1e7c", url = "https://huggingface.co/fastforks/focalnet-small-lrf-ms-in1k-fp16/resolve/e7a80a4a82b0f61a58c2642bf7e7ec07cedcfa3b/focalnet_small_lrf.ms_in1k-fp16.safetensors" } }]
 params = { arch = "focalnet_small_lrf.ms_in1k" }
 licence = { evidence = "https://huggingface.co/timm/focalnet_small_lrf.ms_in1k/blob/a9af55956d663231100b8c94f706bc4aff5cc6a6/README.md" }
 
@@ -97,6 +97,6 @@ licence = { evidence = "https://huggingface.co/timm/focalnet_small_lrf.ms_in1k/b
 id = "focalnet_base_lrf.ms_in1k"
 default_tag = true
 revision = 1
-weights = [{ name = "focalnet_base_lrf.ms_in1k.safetensors", size = 355045572, sha256 = "e1c36016eaef14dc7e4eca4bdb1b23720c56278e593cbdb4e2a34a1b23915962", url = "https://huggingface.co/timm/focalnet_base_lrf.ms_in1k/resolve/b79d61c9cae408c1435b5e78f5e4820faa89fc4e/model.safetensors" }]
+weights = [{ name = "focalnet_base_lrf.ms_in1k.safetensors", size = 355045572, sha256 = "e1c36016eaef14dc7e4eca4bdb1b23720c56278e593cbdb4e2a34a1b23915962", url = "https://huggingface.co/timm/focalnet_base_lrf.ms_in1k/resolve/b79d61c9cae408c1435b5e78f5e4820faa89fc4e/model.safetensors", fp16 = { name = "focalnet_base_lrf.ms_in1k-fp16.safetensors", size = 177875496, sha256 = "ead185889d79882896a088d2ee2d28e02347851ae0b8decc0e8a69f27136d5e9", url = "https://huggingface.co/fastforks/focalnet-base-lrf-ms-in1k-fp16/resolve/342e3d764a45f785345c2228c8567f5240729933/focalnet_base_lrf.ms_in1k-fp16.safetensors" } }]
 params = { arch = "focalnet_base_lrf.ms_in1k" }
 licence = { evidence = "https://huggingface.co/timm/focalnet_base_lrf.ms_in1k/blob/b79d61c9cae408c1435b5e78f5e4820faa89fc4e/README.md" }

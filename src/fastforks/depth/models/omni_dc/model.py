@@ -22,7 +22,6 @@ from fastforks._core.preprocess import IMAGENET_MEAN
 from fastforks._core.tracing import in_onnx_export
 from fastforks._core.upload import device_tensor
 from fastforks.depth._runner import Forward, Runner, scale
-from fastforks.depth.models.depth_anything_v2.fused import FusedHead, FusedViT
 from fastforks.kernels import omni_cg
 from fastforks.kernels.dpt_fused import load as load_dpt_fused
 from fastforks.shared import mlx_wrap
@@ -34,16 +33,19 @@ from fastforks.shared.cuda_graphs import (
     graph_replay_allowed,
 )
 from fastforks.shared.depth_anything_v2 import fold_layer_scale, sdpa_attention
+from fastforks.shared.depth_anything_v2.fused import FusedHead, FusedViT
 
 from .net import (
     MULTIPLE,
     NUM,
     PROP,
     Backbone,
+    Block,
     CBAMBlock,
     CGState,
     OmniDCNet,
     PatchEmbed,
+    ResBlock,
     _cat,
     mono_size,
     quantile_normalise,
@@ -137,12 +139,33 @@ def _half_cnn(net: Backbone) -> None:
         pure_half(m)
     for m in (net.gd_dec1, net.gd_dec0, net.cf_dec1, net.cf_dec0):
         pure_half(m)
-    override(net.former.patch_embed1, _patch_embed_float)  # ty: ignore[invalid-argument-type]
+    override(net.former.get_submodule("patch_embed1"), _patch_embed_float)
+
+
+def _fused_resblock(block: ResBlock, x: torch.Tensor) -> torch.Tensor:
+    """Folded ResNet stem. Accumulate in FP32 and round after the bias, residual and ReLU."""
+    residual = x if block.downsample is None else block.downsample(x)
+    a, b = block.conv1, block.conv2
+    padding = (1, 1)  # both ResBlock convolutions use padded 3 x 3 kernels
+    y = torch.cudnn_convolution_relu(x, a.weight, a.bias, a.stride, padding, a.dilation, a.groups)
+    return torch.cudnn_convolution_add_relu(y, b.weight, residual, 1.0, b.bias, b.stride, padding, b.dilation, b.groups)
+
+
+def _prepare_pvt(former: torch.nn.Module) -> None:
+    """Keep the PVT residuals in FP32 (up to 3e7) while running the normalized branches in FP16."""
+    for module in former.modules():
+        if isinstance(module, Block):
+            # Both branches follow FP32 LayerNorm. Adding their output to the FP32 stream promotes the sum.
+            pure_half(module.attn)
+            pure_half(module.mlp)
+        elif isinstance(module, ResBlock) and torch.backends.cudnn.is_available() and torch.backends.cudnn.enabled:
+            override(module, _fused_resblock)
 
 
 def _net(ctx: Context) -> OmniDCNet:
-    net = OmniDCNet()
-    net.load_state_dict(net.checkpoint_keys(ctx.state_dict()))
+    with ctx.checkpoint_build() as apply_state:
+        net = OmniDCNet()
+        apply_state(net, net.checkpoint_keys(ctx.state_dict()))
     net.eval()
     net.fold_bn()
     override(net.backbone.dec2[1], _decoder_cbam)
@@ -326,7 +349,7 @@ class GraphCG(_KernelCG):
 class Kernels(Runner):
     """dpt_fused kernels for Depth Anything V2 Large (fused-epilogue GEMMs, flash attention, NHWC fp16 DPT head).
 
-    The GRU step is the portable fp16 module, the RGB-D backbone as in the portable fp16 run (`_half_cnn`); the
+    The RGB-D backbone adds fused ResNet convolutions and half-precision PVT attention and MLPs. The
     conjugate-gradient solve is float32 replayed as CUDA graphs of 16 steps. The input resize for Depth Anything V2 is
     PyTorch's (bicubic, align_corners, as upstream), so the kernels' patch resize is the identity.
     """
@@ -353,6 +376,7 @@ class Kernels(Runner):
                 m.inplace = True
         pure_half(net.update_block)
         _half_cnn(net.backbone)
+        _prepare_pvt(net.backbone.former)
         self.net = net
         self.cg: GraphCG | None = None
         self._cg_seen: torch.Size | None = None

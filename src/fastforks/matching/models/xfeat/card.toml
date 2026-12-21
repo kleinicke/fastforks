@@ -38,7 +38,7 @@ mps_dtypes = ["float32"]
 mlx_dtypes = ["float32"]
 
 [modes.kernels]
-kernels = ["keypoint_nms"]
+kernels = ["dual_softmax", "keypoint_nms"]
 dtype = "float32"
 
 [[papers]]
@@ -49,6 +49,7 @@ venue = "CVPR 2024"
 
 [[variants]]
 id = "xfeat"  # XFeat + mutual nearest neighbours (upstream match_xfeat, min_cossim -1)
+omit_kernels = ["dual_softmax"]
 planned = { onnx = "torch.export stops at a data-dependent branch (NMS / keypoint selection)" }  # known broken in 0.2.0: docs/plans/KNOWN_BROKEN_0.2.1.md
 revision = 1
 params = { matcher = "mnn", detection_threshold = 0.05 }

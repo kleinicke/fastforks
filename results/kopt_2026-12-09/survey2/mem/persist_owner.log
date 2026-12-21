@@ -1,0 +1,25 @@
+== head f5bfca443 2026-12-09 13:54:17
+== moge-2-vits-normal kernels 994x1482: after load 70 MiB, after 3 calls 229 MiB
+     107.6 MiB  depth/models/moge/model.py:642 uv_tables < depth/models/moge/model.py:694 _uv_tables
+      42.5 MiB  depth/models/depth_anything_v2/fused.py:107 __init__ < depth/models/moge/model.py:565 __init__
+      32.0 MiB  depth/models/moge/model.py:575 _cls_block < depth/models/moge/model.py:605 features_cls
+      16.9 MiB  _core/bench.py:88 synthetic_pair < _core/bench.py:93 synthetic_image
+      11.8 MiB  depth/models/moge/model.py:414 _rconv < depth/models/moge/model.py:453 __init__
+       7.0 MiB  depth/models/moge/model.py:414 _rconv < depth/models/moge/model.py:465 __init__
+       4.2 MiB  depth/models/depth_anything_v2/fused.py:210 _resize < depth/models/moge/model.py:461 __init__
+       2.6 MiB  shared/depth_anything_v2/fast_vit.py:161 pos_embed < depth/models/depth_anything_v2/fused.py:117 _pos_tables
+       1.6 MiB  depth/models/depth_anything_v2/fused.py:43 _conv < depth/models/depth_anything_v2/fused.py:49 _linear_1x1
+       1.1 MiB  depth/models/moge/model.py:679 __init__ < _core/model.py:1840 _construct
+       0.6 MiB  depth/models/moge/model.py:672 __init__ < _core/model.py:1840 _construct
+       0.4 MiB  depth/models/depth_anything_v2/fused.py:103 __init__ < depth/models/moge/model.py:565 __init__
+       0.3 MiB  depth/models/moge/model.py:627 neck_inputs < depth/models/moge/model.py:675 __init__
+       0.0 MiB  depth/models/moge/model.py:567 __init__ < depth/models/moge/model.py:670 __init__
+== moge-2-vits-normal portable 994x1482: after load 72 MiB, after 3 calls 121 MiB
+      45.0 MiB  _core/half.py:160 half_weights < depth/models/moge/model.py:306 __init__
+      32.0 MiB  shared/depth_anything_v2/_torch.py:51 _sdpa_forward < shared/depth_anything_v2/net/dinov2_layers/block.py:81 attn_residual_func
+      24.1 MiB  _core/half.py:162 half_weights < depth/models/moge/model.py:308 __init__
+      16.9 MiB  _core/bench.py:88 synthetic_pair < _core/bench.py:93 synthetic_image
+       3.2 MiB  depth/models/moge/model.py:297 __init__ < _core/model.py:1840 _construct
+       0.0 MiB  _core/half.py:160 half_weights < depth/models/moge/model.py:308 __init__
+       0.0 MiB  depth/models/moge/model.py:310 __init__ < _core/model.py:1840 _construct
+       0.0 MiB  depth/models/moge/model.py:311 __init__ < _core/model.py:1840 _construct

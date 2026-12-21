@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 import torch
 import torch.nn.functional as F
 
 from fastforks import matching
 from fastforks._core import registry
+from fastforks.matching._pairs import PairCache
 from fastforks.matching.models.romav1 import model as family
 from fastforks.matching.models.romav1.net.local_correlation import local_correlation
 from fastforks.matching.models.romav1.net.roma import ConvRefiner, cls_to_flow_refine, grid
@@ -111,3 +114,49 @@ def test_padded_refiner_width_is_exact() -> None:
     got = refiner(x, y, warp, 1.0)
     for a, b in zip(want, got, strict=True):
         torch.testing.assert_close(b, a, rtol=1e-5, atol=1e-5)
+
+
+@pytest.mark.parametrize("budget", [0, 1_000_000])
+@torch.inference_mode()
+def test_roma_descriptors_are_reused_within_the_budget(budget: int) -> None:
+    batches = []
+
+    class Encoder(torch.nn.Module):
+        def describe(self, x):
+            batches.append(x.shape[0])
+            return x[:, :2].tanh()
+
+        def cnn(self, x):
+            return {1: x}
+
+    class Network(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.encoder = Encoder()
+
+        def features(self, x):
+            d = self.encoder.describe(x)
+            return {1: x[:1], 16: d[:1]}, {1: x[1:], 16: d[1:]}
+
+        def forward(self, a, b, _a_hi, _b_hi):
+            first, second = self.features(torch.cat([a, b]))
+            return first.pop(16) - second.pop(16), second.pop(1)[:, 0].sigmoid()
+
+    runner = family.Portable.__new__(family.Portable)
+    runner.ctx = SimpleNamespace(params=family.Params(coarse_size=28, fine_size=0))
+    runner.net = Network()
+    images = [torch.rand(1, 3, 32, w) for w in (40, 48, 56)]
+    pairs = [(0, 1), (1, 2), (2, 0), (2, 1), (1, 1)]
+    expected = [runner(images[a], images[b]) for a, b in pairs]
+    batches.clear()
+    cache = PairCache(pairs, budget)
+    for i, (a, b) in enumerate(pairs):
+        first = cache.get(a, lambda index=a: runner.describe(images[index]))
+        second = cache.get(b, lambda index=b: runner.describe(images[index]))
+        result = runner.match_cached(images[a], images[b], (first, second), cache, (a, b))
+        torch.testing.assert_close(result, expected[i], rtol=0, atol=0)
+        cache.done((a, b))
+        assert cache.bytes <= budget
+    assert cache.bytes == 0
+    assert batches == [2] * (2 if budget else len(pairs))
+    assert "features" not in vars(runner.net)

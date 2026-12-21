@@ -41,6 +41,7 @@ from fastforks._core.bench import BenchSize, bench_inputs
 from fastforks._core.errors import WeightsError
 from fastforks._core.sizes import size_range
 from fastforks.kernels import cudnn_hacc
+from fastforks.stereo.geometry.mesh import Mesh
 from synth import clip, image, pair, prompts, scene, size, track_queries
 
 pytestmark = [pytest.mark.model, pytest.mark.gpu]
@@ -88,6 +89,7 @@ OUTPUTS = (  # the outputs checked, where a result has them
     "descriptor",
     "intrinsics",
     "image",
+    "vertices",
     "normals",
 )
 BENCH_TASKS = ("depth", "pose", "matting", "restoration")
@@ -138,8 +140,8 @@ def _call(m: Any, task: str, hw: tuple[int, int]) -> dict[str, torch.Tensor]:
     else:
         r = m(image(*hw))
     out = {k: getattr(r, k, None) for k in OUTPUTS}
-    if getattr(r, "mesh", None) is not None:  # image-to-3D models (TripoSR): the mesh vertices are the output
-        out["vertices"] = r.mesh.vertices
+    if isinstance(mesh := getattr(r, "mesh", None), Mesh):  # image-to-3D models (TripoSR); body models have a method
+        out["vertices"] = mesh.vertices
     return {k: v.float() for k, v in out.items() if isinstance(v, torch.Tensor) and v.is_floating_point()}
 
 

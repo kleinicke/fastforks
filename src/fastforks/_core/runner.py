@@ -26,6 +26,7 @@ RUNNERS = {"portable": Portable, "kernels": Kernels}
 from __future__ import annotations
 
 import abc
+import contextlib
 import functools
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
@@ -35,7 +36,7 @@ from fastforks._core.errors import WeightsError
 from fastforks._core.lazy import lazy
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Generator, Mapping
     from pathlib import Path
 
     import numpy as np
@@ -77,6 +78,40 @@ class Context:
     kernels: tuple[str, ...] = ()
     user_weights: tuple[Path, ...] | None = None
     user_state: Mapping[str, torch.Tensor] | None = None
+
+    @contextlib.contextmanager
+    def checkpoint_build(
+        self, *, unused: tuple[str, ...] = (), checked: bool = False
+    ) -> Generator[Callable[[torch.nn.Module, Mapping[str, torch.Tensor]], None]]:
+        """Yield a strict loader for a network fully covered by its checkpoints.
+
+        On CUDA, avoid filling temporary CPU parameters before replacing them with the
+        released weights. Reject any untouched random parameter, even one the architecture
+        omits from the state dict. For other devices and user weights, keep the original
+        initialization and copy semantics. Use `checked` to retain `load_strict` checks
+        on those paths too. Scope this to construction and loading only.
+        """
+        from fastforks._core.checkpoint import load_strict  # noqa: PLC0415 - torch runners only
+        from fastforks._core.deferred_init import skipped_init  # noqa: PLC0415 - torch runners only
+
+        assign = self.device.type == "cuda" and self.user_weights is None and self.user_state is None
+
+        def load(module: torch.nn.Module, state: Mapping[str, torch.Tensor]) -> None:
+            if assign or checked or unused:
+                load_strict(module, state, f"{self.variant.ref} checkpoint", unused=unused, assign=assign)
+            else:
+                module.load_state_dict(state)
+
+        if not assign:
+            yield load
+            return
+        with skipped_init() as skipped, torch.inference_mode(False):  # noqa: FBT003 - positional for dynamo
+            yield load
+        for ref, version in skipped.values():
+            param = ref()
+            if param is not None and param._version == version:  # noqa: SLF001 - see skipped_init
+                msg = f"{self.variant.ref} checkpoint left an uninitialized tensor of shape {tuple(param.shape)}"
+                raise WeightsError(msg)
 
     def drop_state(self) -> None:
         """Forget `user_state` once the runner is built: the model must not keep the read checkpoint alive."""
@@ -202,6 +237,8 @@ class Runner(abc.ABC):  # noqa: B024 - abstract `__call__` is declared by each t
             `batch_pixels`; `None`: no difference. For runners that capture one input per graph: eagerly (on Linux
             every workload without a measured graph receipt) they keep the launch-bound batching.
         Params: Frozen dataclass of the family's parameters.
+        auto_patch_layer_norm: Apply torch_ln to all plain LayerNorms when enabled. Disable for runners that
+            explicitly select the layers that benefit.
         deterministic_cudnn: Run each CUDA call with `torch.backends.cudnn.deterministic = True` (restored after).
             Set on the portable runners where cuDNN's default algorithms (atomics in transposed convs) made repeated
             calls differ and the deterministic ones cost nothing (measured on IGEV++, LAS2 and the other GRU families).
@@ -209,7 +246,7 @@ class Runner(abc.ABC):  # noqa: B024 - abstract `__call__` is declared by each t
             `FASTFORKS_SDPA=auto` where PyTorch has no flash (`fastforks.shared.sdpa`); `None`: the shared policy.
         uint8_input: The task API passes uint8 images on as uint8 `[B, 3, H, W]` (levels 0..255) instead of float32 in
             `[0, 1]` (other inputs stay float32): for families that resize the 8-bit levels themselves, so no full-size
-            float32 copy is made (detection).
+            float32 round trip is needed.
         arrays: `"numpy"`: the runner takes and returns NumPy arrays (`[B, 3, H, W]` float32 images on the host)
             instead of torch tensors, so a call never imports torch (MLX ports; `fastforks._core.arrays`). The task
             API then prepares the images and post-processes the outputs with NumPy.
@@ -220,10 +257,12 @@ class Runner(abc.ABC):  # noqa: B024 - abstract `__call__` is declared by each t
     """
 
     dtypes: ClassVar[tuple[Dtype, ...]] = ("float32",)
+    mps_dtypes: ClassVar[tuple[Dtype, ...] | None] = None
     batch: ClassVar[int | None] = 1
     batch_pixels: ClassVar[int | None] = None
     graph_batch: ClassVar[int | None] = None
     Params: ClassVar[type[Any]] = NoParams
+    auto_patch_layer_norm: ClassVar[bool] = True
     deterministic_cudnn: ClassVar[bool] = False
     sdpa_auto: ClassVar[str | None] = None
     uint8_input: ClassVar[bool] = False

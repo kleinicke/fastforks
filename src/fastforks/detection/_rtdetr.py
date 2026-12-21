@@ -148,3 +148,66 @@ def anchors(shapes: list[tuple[int, int]], device: torch.device) -> tuple[torch.
     a = torch.cat(out, dim=1)
     valid = ((a > VALID_EPS) & (a < 1 - VALID_EPS)).all(-1, keepdim=True)
     return torch.where(valid, torch.log(a / (1 - a)), torch.inf), valid
+
+
+# Only keep the last grid per model. The standard 640px input needs about 350 KiB
+# in half precision. A large one-off module() call must not pin its whole grid.
+_TABLE_BYTES = 1 << 20
+
+
+def _grid_stream(x: torch.Tensor) -> int | None:
+    """Cache eager CUDA inference constants on their producing stream. A graph must own its own storage."""
+    if (
+        not x.is_cuda
+        or torch.compiler.is_compiling()
+        or not torch.is_inference_mode_enabled()
+        or torch.jit.is_tracing()
+        or torch.is_autocast_enabled()
+    ):
+        return None
+    with torch.cuda.device(x.device):
+        if torch.cuda.is_current_stream_capturing():
+            return None
+        return torch.cuda.current_stream(x.device).cuda_stream
+
+
+class PositionTable:
+    """One encoder's position embedding, calculated at the active matmul precision."""
+
+    _last: tuple[tuple, torch.Tensor] | None = None
+
+    def __call__(self, x: torch.Tensor) -> torch.Tensor:
+        """Return the AIFI embedding in the feature dtype, independent of batch size."""
+        _, d, h, w = x.shape
+        stream = _grid_stream(x)
+        if stream is None:
+            return sincos_position(h, w, d, x.device).to(x.dtype)
+        key = (x.device, stream, x.dtype, h, w, d, torch.get_float32_matmul_precision())
+        last = self._last
+        if last is not None and last[0] == key:
+            return last[1]
+        pos = sincos_position(h, w, d, x.device).to(x.dtype)
+        if pos.nbytes <= _TABLE_BYTES:
+            self._last = key, pos
+        return pos
+
+
+class AnchorTable:
+    """One decoder's anchors and validity mask for an ordered sequence of pyramid levels."""
+
+    _last: tuple[tuple, tuple[torch.Tensor, torch.Tensor]] | None = None
+
+    def __call__(self, shapes: list[tuple[int, int]], like: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """Return the grid and mask. Integer grid coordinates promote to the default floating dtype."""
+        device = like.device
+        stream = _grid_stream(like)
+        if stream is None:
+            return anchors(shapes, device)
+        key = (device, stream, tuple(shapes), torch.get_default_dtype())
+        last = self._last
+        if last is not None and last[0] == key:
+            return last[1]
+        pair = anchors(shapes, device)
+        if pair[0].nbytes + pair[1].nbytes <= _TABLE_BYTES:
+            self._last = key, pair
+        return pair

@@ -336,6 +336,10 @@ class LightGlue(nn.Module):
 
     # Point pruning involves an overhead (gather).
     # Therefore, we only activate it if there are enough keypoints.
+    # fastforks: `(head, desc0, desc1, filter_threshold) -> filter_matches(...)`, set by a kernels runner
+    # (`fastforks.shared.lightglue.assignment.fused`)
+    assignment: Optional[Callable] = None
+
     pruning_keypoint_thresholds = {
         "cpu": -1,
         "mps": -1,
@@ -596,8 +600,11 @@ class LightGlue(nn.Module):
             }
 
         desc0, desc1 = desc0[..., :m, :], desc1[..., :n, :]  # remove padding
-        scores, _ = self.log_assignment[i](desc0, desc1)
-        m0, m1, mscores0, mscores1 = filter_matches(scores, self.conf.filter_threshold)
+        if self.assignment is not None:  # fastforks: a kernels runner's head without the log-assignment matrix
+            m0, m1, mscores0, mscores1 = self.assignment(self.log_assignment[i], desc0, desc1, self.conf.filter_threshold)
+        else:
+            scores, _ = self.log_assignment[i](desc0, desc1)
+            m0, m1, mscores0, mscores1 = filter_matches(scores, self.conf.filter_threshold)
         matches, mscores = [], []
         for k in range(b):
             valid = m0[k] > -1

@@ -73,6 +73,32 @@ _LOG2E = math.log2(math.e)
 _log = logging.getLogger(__name__)
 
 
+_WIDE_ROWS = 36 * 2 * 128 * 4  # original crossover for 128-query tiles
+_MIN_KEYS = 640  # the shortest sequence measured for the lower crossover
+
+
+@functools.cache
+def _wide_rows(device: torch.device) -> int:
+    """Minimum total queries across heads for the wider tile on long sequences with fp16 P V tiles.
+
+    SM120: 128 queries per block reuse each 64-key tile twice. Three blocks per SM suffice (RTX 5060 Ti,
+    DINOv2-B 504 x 896: 10.37 -> 10.04 ms). Keep the original crossover on other architectures and never
+    go below the measured 36-SM workload. Both schedules accumulate each row in the same order.
+    """
+    props = torch.cuda.get_device_properties(device)
+    if (props.major, props.minor) == (12, 0):
+        return min(_WIDE_ROWS, 3 * 128 * max(36, props.multi_processor_count))
+    return _WIDE_ROWS
+
+
+def _flash_tile(device: torch.device, variant: str, tokens: int, heads: int) -> int:
+    """Number of 64-query groups per block. `heads` includes the batch."""
+    rows = tokens * heads
+    if rows >= _WIDE_ROWS:
+        return 2
+    return 2 if variant != "ff" and tokens >= _MIN_KEYS and rows >= _wide_rows(device) else 1
+
+
 class Flash64:
     """The `flash64_*` attention of one model, with a fallback when its fp16 accumulators overflow.
 
@@ -130,7 +156,7 @@ class Flash64:
     def _run(variant: str, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, scale: float) -> torch.Tensor:
         b, n, h, d = q.shape
         o = torch.empty((b, n, h, d), device=q.device, dtype=q.dtype)
-        rm = 2 if n * b * h >= 36 * 2 * 128 * 4 else 1  # small problems: 64-row CTAs fill the GPU better
+        rm = _flash_tile(q.device, variant, n, b * h)
         br = 64 * rm
         load(q.device).launch(
             f"flash64_r{rm}_{variant}", ((n + br - 1) // br, b * h, 1), (128, 1, 1), q, k, v, o, n, h,

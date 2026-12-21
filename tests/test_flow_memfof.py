@@ -10,7 +10,8 @@ import torch
 from fastforks import flow
 from fastforks._core import registry
 from fastforks._core.bench import synthetic_pair
-from fastforks.flow.models.memfof.model import _kernel_lookup
+from fastforks.flow.models.memfof import model as memfof
+from fastforks.flow.models.memfof.model import _compact_lookup, _kernel_lookup
 from fastforks.flow.models.memfof.net import gma
 from fastforks.flow.models.memfof.net.corr import CorrBlock
 from fastforks.flow.models.memfof.net.model import MEMFOF
@@ -71,6 +72,29 @@ def test_batch_odd_size_scale_and_export(weights: Path) -> None:
     assert up(a, b).flow.shape == (1, 2, 256, 288)
 
 
+@pytest.mark.slow
+def test_adjacent_frames_reuse_only_the_feature_encoder(weights: Path) -> None:
+    """A second call using the same storage must read the images again."""
+    model = flow.load("memfof", weights=weights, device="cpu", iters=1)
+    a, b = _pair(259, 275, batch=2)
+    frames = torch.cat((a, b))
+    expected = model(frames[:-1].clone(), frames[1:]).flow
+    seen: list[tuple[int, ...]] = []
+    encoder = model._runner.net.fnet
+
+    def count(_module: torch.nn.Module, args: tuple[torch.Tensor, ...]) -> None:
+        seen.append(tuple(args[0].shape))
+
+    with encoder.register_forward_pre_hook(count):
+        actual = model(frames[:-1], frames[1:]).flow
+        assert len(seen) == len(frames)
+        frames.copy_(frames.flip(0))
+        changed = model(frames[:-1], frames[1:]).flow
+        assert len(seen) == 2 * len(frames)
+    torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+    torch.testing.assert_close(changed, model(frames[:-1].clone(), frames[1:]).flow, rtol=0, atol=0)
+
+
 @pytest.mark.gpu
 def test_attention_softmax_reuses_odd_cuda_rows(monkeypatch: pytest.MonkeyPatch) -> None:
     """The contiguous attention matrix can be normalized in place even with odd rows."""
@@ -120,3 +144,78 @@ def test_cuda_upsample_forward_flow() -> None:
     mask = torch.randn(2, 9 * 16**2, 5, 7, device="cuda", dtype=torch.float16)
     expected, _ = MEMFOF._upsample_data(None, flow_field, info, mask.float())
     torch.testing.assert_close(convex(flow_field, mask, 16), expected, rtol=1e-5, atol=4e-6)
+
+
+def test_compact_lookup_keeps_fractional_coordinates() -> None:
+    """Only pyramid storage rounds to half. Preserve the float32 grid, borders and offset order."""
+
+    generator = torch.Generator().manual_seed(7)
+    a, b = (torch.randn(2, 32, 17, 21, generator=generator).half() for _ in range(2))
+    coords = torch.randn(2, 2, 17, 21, generator=generator) * 11 + 8
+    block = CorrBlock(a.float(), b.float(), 4, 4)
+    block.corr_pyramid = [x.half().float() for x in block.corr_pyramid]
+    actual = _compact_lookup(4, 4, a, b)(coords)
+    torch.testing.assert_close(actual, block(coords), rtol=0, atol=1e-5)
+
+
+@pytest.mark.slow
+def test_compact_lookup_uses_scaled_public_export(weights: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Check dispatch after scaling without allocating either volume."""
+    module = flow.load("memfof-kitti", weights=weights, device="cpu", iters=1).module()
+    calls = []
+
+    def record(_net, first, _second, _iters, corr_fn=None, **_kwargs):
+        calls.append(getattr(corr_fn, "func", None))
+        return first[:, :2]
+
+    monkeypatch.setattr(MEMFOF, "forward_pair", record)
+    monkeypatch.setattr(module._runner, "fp16", True)
+    monkeypatch.setattr(memfof, "fixed_onnx_shape", lambda *_: True)
+    # A 256 x 256 pair becomes 512 x 512. Its first correlation level grows from 256 KiB to 4 MiB.
+    monkeypatch.setattr(memfof, "_CORR_EXPORT_BYTES", 4 << 20)
+    pair = _pair(256, 256)
+    module(*pair)
+    monkeypatch.setattr(memfof, "fixed_onnx_shape", lambda *_: False)
+    module(*pair)
+    assert calls == [memfof._compact_lookup, None]
+
+
+@torch.inference_mode()
+def test_split_attention_preserves_key_order(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each key group contributes to every query, including the first and last column of each block."""
+    monkeypatch.setattr(memfof, "_GMA_PIXELS", 120)
+    monkeypatch.setattr(memfof, "_GMA_ROWS", 37)
+    agg = gma.Aggregate(16, 1, 16).half().eval()
+    agg.gamma.fill_(1)
+    rng = torch.Generator().manual_seed(7)
+    fmap = torch.randn(1, 16, 10, 12, generator=rng).half().contiguous(memory_format=torch.channels_last)
+    attn = torch.randn(1, 1, 120, 120, generator=rng).softmax(-1).half()
+    torch.testing.assert_close(memfof._aggregate_split(agg, attn, fmap), agg(attn, fmap), rtol=0, atol=0.002)
+    other = attn.transpose(-1, -2)
+    torch.testing.assert_close(memfof._aggregate_split(agg, other, fmap), agg(other, fmap), rtol=0, atol=0)
+
+
+@torch.inference_mode()
+def test_refine_motion_packs_only_after_full_precision_aggregation() -> None:
+    from fastforks.flow.models.memfof.net.update import GMAUpdateBlock  # noqa: PLC0415
+
+    class Aggregate(torch.nn.Module):
+        def forward(self, attention, motion):
+            assert motion.dtype == torch.float32
+            return motion + attention
+
+    class Refine(torch.nn.Module):
+        def forward(self, packed):
+            hidden, context, local, aggregated = packed.half().chunk(4, dim=1)
+            return hidden * context + local - aggregated
+
+    block = GMAUpdateBlock(2, 4, hdim=8, cdim=8)
+    block.aggregator = Aggregate()
+    block.refine = torch.nn.ModuleList([Refine(), Refine()])
+    rng = torch.Generator().manual_seed(7)
+    state, context, motion, attention = (torch.randn(2, 8, 7, 11, generator=rng) for _ in range(4))
+    state, context = state.half(), context.half()
+    expected = block.refine_motion(state, context, motion, attention)
+    actual = memfof._refine_motion(block, state, context, motion, attention)
+    torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+    assert actual.is_contiguous(memory_format=torch.channels_last)

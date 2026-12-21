@@ -8,18 +8,18 @@ Input: one RGB image (trimap-guided models also a trimap: background / unknown /
 
 Measured on RTX 5060 Ti, torch 2.14.1+cu130; `fastforks bench MODEL --size HxW` measures yours. The summary uses one input, 1080x1920: kernels time with its speed-up over the faster original run, and kernels peak reserved memory with its ratio to the smaller original one. Where measured (one variant per family), a variant's table also lists portable under `torch.compile` and the fp16 TensorRT engine of portable ([export](../export.md); memory: the engine's device memory + torch's peak). – = not measured; no kernels = the family has no kernels backend (reason under its table). Reserved memory is the allocator's cache: kernels (CUDA graphs, cuDNN workspaces) can reserve a few percent to some tens of percent more than portable at the same allocated peak. The accuracy column is lower-is-better (DIS-VD MAE).
 
-Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 Pro 16 GB (MLX, fp16)](../devices/apple-m1-pro-mlx-16gb.md), [NVIDIA L4](../devices/l4-22gb.md), [NVIDIA L40S](../devices/l40s-44gb.md), [NVIDIA A10](../devices/a10-22gb.md), [NVIDIA A100-SXM4-40GB](../devices/a100-sxm4-40gb.md), [NVIDIA RTX PRO 6000](../devices/rtx-pro-6000-96gb.md); [across devices](../benchmarks.md#other-devices).
+Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 Pro 16 GB (MLX, fp16)](../devices/apple-m1-pro-mlx-16gb.md), [NVIDIA L4](../devices/l4-22gb.md), [NVIDIA L40S](../devices/l40s-44gb.md), [NVIDIA A10](../devices/a10-22gb.md), [NVIDIA A100-SXM4-40GB](../devices/a100-sxm4-40gb.md), [NVIDIA RTX PRO 6000](../devices/rtx-pro-6000-96gb.md), [Jetson Orin Nano Super 8 GB](../devices/jetson-orin-nano-super-8gb.md); [across devices](../benchmarks.md#other-devices).
 
 | model | commercial | DIS-VD MAE ↓ | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|---|
-| [`ben2`](#ben2) | yes | 0.0403 | 68.5, 2.9x | 1176, 0.42x |
+| [`ben2`](#ben2) | yes | 0.0403 | 54.2, 3.7x | 1032, 0.37x |
 | [`birefnet`](#birefnet) | yes | 0.0325 | 81.8, 2.9x | 1294, 0.67x |
 | [`birefnet-lite`](#birefnet) | yes | – | 35.5, 2.1x | 846, 0.87x |
 | [`inspyrenet`](#inspyrenet) | yes | – | 47.1, 5.1x | 1524, 0.47x |
 | [`inspyrenet-fast`](#inspyrenet) | yes | – | 11.0, 6.5x | 478, 0.57x |
 | [`isnet`](#isnet) | yes | – | 8.91, 4.3x | 334, 0.32x |
 | [`isnet-general-use`](#isnet) | yes | – | 8.91, 4.3x | 334, 0.32x |
-| [`matanyone`](#matanyone) | no | – | 911, 1.3x | 2706, 0.84x |
+| [`matanyone`](#matanyone) | no | – | 459, 2.7x | 1564, 0.49x |
 | [`rmbg-2.0`](#birefnet) | no | – | 82.0, 1.8x | 1294, 0.65x |
 | [`u2net`](#u2net) | yes | – | 4.43, 3.6x | 236, 0.47x |
 | [`u2net-human-seg`](#u2net) | yes | – | 4.43, 3.6x | 236, 0.47x |
@@ -37,7 +37,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `ben2` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 201<br>109<br>68.5<br>103<br>58.2 | 2466 / 2772<br>1177 / 1830<br>958 / 1176<br>813 / 916<br>1280 / 1326 |
+| `ben2` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 201<br>109<br>54.2<br>103<br>58.2 | 2466 / 2772<br>1177 / 1830<br>693 / 1032<br>813 / 916<br>1280 / 1326 |
 
 <details><summary>Details</summary>
 
@@ -47,7 +47,7 @@ Commercial use: yes.
 - Licence evidence: https://huggingface.co/PramaLLC/BEN2/blob/e48a20765fb421d19dcdb0bf3cc61e802ca5ec8f/README.md ; https://github.com/PramaLLC/BEN2/blob/2c99a5da477b5523585bfa5c893888a6e818a8f6/LICENSE
 - Training data: DIS5K (dichotomous image segmentation), Prama LLC proprietary segmentation data (BEN2 card: "BEN2 was trained on the DIS5k and our 22K proprietary segmentation dataset"; it implies DIS-VD stayed out of training ("RMBG 2.0 did not preserve the DIS 5k validation dataset"). Only the weights licence (MIT) counts for the commercial flag.)
 - Options: `cuda_graphs` = False (speed only)
-- Kernel libraries: `cudnn_hacc`, `igev`, `cutlass_conv`, `window_norm`, `vit_gemm`
+- Kernel libraries: `cudnn_hacc`, `igev`, `cutlass_conv`, `window_norm`, `vit_gemm`, `swin_attn`, `bilinear_cl`, `attn128` (linux:sm_120)
 - Variants: `ben2`
 - Outputs: alpha
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -74,7 +74,7 @@ CPU, float32: max |diff| <= 3.5e-06 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `ben2` | 1e-05 / 0.00015 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `vit_gemm@e24d9aff88e4:sm_120`, `window_norm@acfae19bd347:sm_120` |
+| `ben2` | 2e-05 / 0.00016 | RTX 5060 Ti, torch 2.14.1+cu130 | `attn128@2d2f24c4513e:sm_120`, `bilinear_cl@3306a46992a1:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `swin_attn@b555019b2ea8:sm_120`, `vit_gemm@1ace44bff523:sm_120`, `window_norm@acfae19bd347:sm_120` |
 
 </details>
 
@@ -101,7 +101,7 @@ Commercial use: `birefnet`, `birefnet-lite`: yes; `rmbg-2.0`: **no** (weights: C
 - Licence evidence: https://huggingface.co/ZhengPeng7/BiRefNet/blob/e2bf8e4460fc8fa32bba5ea4d94b3233d367b0e4/README.md ; https://huggingface.co/ZhengPeng7/BiRefNet_lite/blob/aa62cd87eafb9cc43056d08ef3615a14628b831d/README.md ; https://github.com/ZhengPeng7/BiRefNet/blob/f7079632d681ecf12161fcea8905682934e59e51/LICENSE
 - Training data: DIS5K (dichotomous image segmentation), DUTS (salient object detection), HRSOD (high-resolution salient object detection), UHRSD (ultra-high-resolution salient object detection), HRS10K (high-resolution salient object detection), P3M-10k (privacy-preserving portrait matting) (General-use checkpoints: DIS5K-TR, DIS-TEs, DUTS-TR/TE, HRSOD-TR/TE, UHRSD-TR/TE, HRS10K-TR/TE, TR-P3M-10k, TE-P3M-500-NP, TE-P3M-500-P, TR-humans (HF model card). Some of these sets carry research-only terms; only the weights licence (MIT) counts for the commercial flag.)
   - `rmbg-2.0`: BRIA proprietary background-removal data (BRIA's own data: over 15,000 manually labelled images it says are fully licensed (HF model card).)
-- Kernel libraries: `deform_conv`, `vit_gemm`, `window_norm`
+- Kernel libraries: `deform_conv`, `vit_gemm`, `window_norm`, `swin_attn`, `bilinear_cl`
 - Variants: `birefnet`, `birefnet-lite`, `rmbg-2.0`
 - Outputs: alpha
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -136,9 +136,9 @@ CPU, float32: max |diff| <= 7.8e-05 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `birefnet` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `deform_conv@a38662ea1bfc:sm_120`, `vit_gemm@e24d9aff88e4:sm_120`, `window_norm@acfae19bd347:sm_120` |
-| `birefnet-lite` | 0.0 / 2e-05 | RTX 5060 Ti, torch 2.14.1+cu130 | `deform_conv@a38662ea1bfc:sm_120`, `vit_gemm@e24d9aff88e4:sm_120`, `window_norm@acfae19bd347:sm_120` |
-| `rmbg-2.0` | 8e-05 / 0.00037 | RTX 5060 Ti, torch 2.14.1+cu130 | `deform_conv@a38662ea1bfc:sm_120`, `vit_gemm@e24d9aff88e4:sm_120`, `window_norm@acfae19bd347:sm_120` |
+| `birefnet` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `bilinear_cl@3306a46992a1:sm_120`, `deform_conv@29c8fd39a934:sm_120`, `swin_attn@b555019b2ea8:sm_120`, `vit_gemm@1ace44bff523:sm_120`, `window_norm@acfae19bd347:sm_120` |
+| `birefnet-lite` | 0.0 / 2e-05 | RTX 5060 Ti, torch 2.14.1+cu130 | `bilinear_cl@3306a46992a1:sm_120`, `deform_conv@29c8fd39a934:sm_120`, `swin_attn@b555019b2ea8:sm_120`, `vit_gemm@1ace44bff523:sm_120`, `window_norm@acfae19bd347:sm_120` |
+| `rmbg-2.0` | 8e-05 / 0.00036 | RTX 5060 Ti, torch 2.14.1+cu130 | `bilinear_cl@3306a46992a1:sm_120`, `deform_conv@29c8fd39a934:sm_120`, `swin_attn@b555019b2ea8:sm_120`, `vit_gemm@1ace44bff523:sm_120`, `window_norm@acfae19bd347:sm_120` |
 
 </details>
 
@@ -163,7 +163,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/plemeri/transparent-background/blob/f0fa91701a98cfc8e955c554e84522f365ec6da3/LICENSE ; https://github.com/plemeri/transparent-background/releases/tag/1.2.12 ; https://github.com/plemeri/InSPyReNet/blob/692ad8a5774cf95ef615a730d5070aad18f6b160/docs/model_zoo.md
 - Training data: DUTS (salient object detection), HRSOD (high-resolution salient object detection), UHRSD (ultra-high-resolution salient object detection), DIS5K (dichotomous image segmentation) (plemeri/InSPyReNet docs/model_zoo.md, Plus_Ultra(_LR): DUTS-TR/TE, HRSOD-TR/TE, UHRSD-TR/TE, DIS-TR/VD/TE1-4, DUT-OMRON, ECSSD, HKU-IS, PASCAL-S, DAVIS-S, FSS-1000, MSRA-10K (all test sets included, so benchmark numbers on them are not held out). Swin-B backbone from ImageNet-22k -> 1k.)
 - Options: `cuda_graph_policy` = auto (one of 'auto', 'on', 'off'; speed only)
-- Kernel libraries: `image_normalize`, `window_norm`, `fvm_conv`, `sr_conv`, `vit_gemm`
+- Kernel libraries: `image_normalize`, `window_norm`, `fvm_conv`, `sr_conv`, `vit_gemm`, `swin_attn`, `bilinear_cl`
 - Variants: `inspyrenet`, `inspyrenet-fast`
 - Outputs: alpha
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -193,8 +193,8 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `inspyrenet` | 3e-05 / 0.0007 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@f1d064e539e1:sm_120`, `image_normalize@592f5511307a:sm_120`, `sr_conv@131811dfa1c4:sm_120`, `vit_gemm@e24d9aff88e4:sm_120`, `window_norm@acfae19bd347:sm_120` |
-| `inspyrenet-fast` | 1e-05 / 0.00034 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@f1d064e539e1:sm_120`, `image_normalize@592f5511307a:sm_120`, `sr_conv@131811dfa1c4:sm_120`, `vit_gemm@e24d9aff88e4:sm_120`, `window_norm@acfae19bd347:sm_120` |
+| `inspyrenet` | 3e-05 / 0.00071 | RTX 5060 Ti, torch 2.14.1+cu130 | `bilinear_cl@3306a46992a1:sm_120`, `fvm_conv@6d85b96c7969:sm_120`, `image_normalize@592f5511307a:sm_120`, `sr_conv@dd0c4e65928d:sm_120`, `swin_attn@b555019b2ea8:sm_120`, `vit_gemm@1ace44bff523:sm_120`, `window_norm@acfae19bd347:sm_120` |
+| `inspyrenet-fast` | 1e-05 / 0.00034 | RTX 5060 Ti, torch 2.14.1+cu130 | `bilinear_cl@3306a46992a1:sm_120`, `fvm_conv@6d85b96c7969:sm_120`, `image_normalize@592f5511307a:sm_120`, `sr_conv@dd0c4e65928d:sm_120`, `swin_attn@b555019b2ea8:sm_120`, `vit_gemm@1ace44bff523:sm_120`, `window_norm@acfae19bd347:sm_120` |
 
 ### Limitations
 
@@ -222,7 +222,7 @@ Commercial use: yes.
 - Weights licence: Apache-2.0
 - Licence evidence: https://github.com/xuebinqin/DIS/blob/b6764e20381f6f42a70f83fa3324181529ed1403/LICENSE.md ; https://github.com/xuebinqin/DIS/blob/b6764e20381f6f42a70f83fa3324181529ed1403/README.md
 - Training data: DIS5K (dichotomous image segmentation) (README: the general-use model is "optimized ... for general use" (training data not named); isnet.pth is the academic model trained on DIS5K V1.0 (DIS-TR). DIS5K ships its own terms of use (DIS5K-Dataset-Terms-of-Use.pdf).)
-- Kernel libraries: `resize_cat`, `cudnn_hacc`, `igev`, `cutlass_conv`, `fvm_conv`
+- Kernel libraries: `resize_cat`, `resize_cat_px`, `cudnn_hacc`, `igev`, `cutlass_conv`, `fvm_conv`, `torch_resize`
 - Variants: `isnet-general-use`, `isnet`
 - Outputs: alpha
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -252,8 +252,8 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `isnet-general-use` | 6e-05 / 0.00028 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `fvm_conv@f1d064e539e1:sm_120`, `igev@9e0975f1e04d:sm_120`, `resize_cat@60f9273249a3:sm_120` |
-| `isnet` | 7e-05 / 0.00116 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `fvm_conv@f1d064e539e1:sm_120`, `igev@9e0975f1e04d:sm_120`, `resize_cat@60f9273249a3:sm_120` |
+| `isnet-general-use` | 7e-05 / 0.00033 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `fvm_conv@6d85b96c7969:sm_120`, `igev@9e0975f1e04d:sm_120`, `resize_cat@60f9273249a3:sm_120`, `resize_cat_px@68b5e0762d81:sm_120`, `torch_resize@2f05612ec626:sm_120` |
+| `isnet` | 0.00017 / 0.00391 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `fvm_conv@6d85b96c7969:sm_120`, `igev@9e0975f1e04d:sm_120`, `resize_cat@60f9273249a3:sm_120`, `resize_cat_px@68b5e0762d81:sm_120`, `torch_resize@2f05612ec626:sm_120` |
 
 </details>
 
@@ -267,7 +267,7 @@ Commercial use: **no** (code: LicenseRef-noncommercial (noncommercial); weights:
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `matanyone` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1220<br>966<br>911<br>635<br>fails: unsupported: the portable matanyone path is a stateful video | 2978 / 3208<br>2268 / 2726<br>2268 / 2706<br>1363 / 3452<br>– |
+| `matanyone` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1220<br>845<br>459<br>635<br>fails: unsupported: the portable matanyone path is a stateful video pipeline (memory bank updated per frame, inference_core) and exposes no single exportable module (BackendUnavailableError) | 2978 / 3208<br>2083 / 2712<br>1421 / 1564<br>1363 / 3452<br>– |
 | `matanyone` | YouTubeMatte youtubematte_motion/0004 (100 frames) (100x288x512) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>1721<br>–<br>1476 (frame and key encoder with eager video memory and alpha decoder, 100 frames) | –<br>414 / 496<br>–<br>474 / 542 |
 
 <details><summary>Details</summary>
@@ -278,7 +278,7 @@ Commercial use: **no** (code: LicenseRef-noncommercial (noncommercial); weights:
 - Licence evidence: https://github.com/pq-yang/MatAnyone/blob/e5ddc534c1fff9bb9e54cf476095d29071b7cb4f/LICENSE ; https://github.com/pq-yang/MatAnyone/blob/e5ddc534c1fff9bb9e54cf476095d29071b7cb4f/README.md (weights: https://github.com/pq-yang/MatAnyone/releases/tag/v1.0.0)
 - Training data: VM800 (MatAnyone video matting foregrounds), Composition-1k (Adobe Deep Image Matting), Distinctions-646 (image matting), BG-20k (background images), DVM background set (video backgrounds), COCO 2017 (train, instance annotations), YouTube-VIS 2021 (video instance segmentation), Supervisely Person Dataset (human segmentation) (doc/TRAIN.md: matting on VM800 (not released) and ImageMatte (Distinctions-646 + Adobe Image Matting), backgrounds from BG-20k and DVM, segmentation on COCO, YouTube-VIS 2021 and Supervisely Person.)
 - Options: `cuda_graphs` = True (speed only), `warmup` = 10 (>= 0; also `n_warmup`), `dilate` = 10 (>= 0; also `r_dilate`), `erode` = 10 (>= 0; also `r_erode`)
-- Kernel libraries: `image_normalize`, `seg_up`
+- Kernel libraries: `image_normalize`, `seg_up`, `fvm_conv`
 - Variants: `matanyone`
 - Outputs: alpha
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -286,8 +286,6 @@ Commercial use: **no** (code: LicenseRef-noncommercial (noncommercial); weights:
 - `matanyone` 1080x1920, first call: portable + torch.compile 36 s (cold Inductor cache).
 - `matanyone` 100x288x512, first call: TensorRT fp32 16 s (ONNX + engine).
 - `matanyone` original 1080x1920: the authors' mixed-precision option (float16); pq-yang/MatAnyone@e5ddc534c1ff process_video loop on frames in memory, cv2 mask closing
-- `matanyone` portable 1080x1920: Portable reuses frame-zero encoder features during warm-up. Synthetic output and all 300 alpha maps from three labeled YouTubeMatte clips matched bitwise.
-- `matanyone` kernels 1080x1920: Eager CUDA decoder reuses activation storage after projecting the residual.
 - `matanyone` portable 100x288x512: The archived portable run used the same 100 YouTubeMatte frames, initial mask and FP32 settings as the staged TensorRT run.
 - `matanyone` load / first call: original 3.39 s / 2.37 s, portable 0.4 s / 1.867 s, kernels 0.35 s / 1.559 s
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
@@ -308,7 +306,7 @@ CPU, float32: max |diff| <= 1e-06 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `matanyone` | 5e-05 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `image_normalize@592f5511307a:sm_120`, `seg_up@3e44e71200cd:sm_120` |
+| `matanyone` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120`, `image_normalize@592f5511307a:sm_120`, `seg_up@28c57b50bfb8:sm_120` |
 
 ### Limitations
 
@@ -339,7 +337,7 @@ Commercial use: yes.
 - Training data: DUTS (salient object detection) (README / paper: trained on DUTS-TR (10553 images).)
   - `u2net-human-seg`: Supervisely Person Dataset (human segmentation) (README (2021-Feb-06): the human segmentation model, trained on the Supervisely Person Dataset.)
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `resize_cat`, `cudnn_hacc`, `igev`, `cutlass_conv`, `fvm_conv`
+- Kernel libraries: `resize_cat`, `resize_cat_px`, `cudnn_hacc`, `igev`, `cutlass_conv`, `fvm_conv`
 - Variants: `u2net`, `u2netp`, `u2net-human-seg`
 - Outputs: alpha
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -373,9 +371,9 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `u2net` | 0.00022 / 0.00703 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `fvm_conv@f1d064e539e1:sm_120`, `igev@9e0975f1e04d:sm_120`, `resize_cat@60f9273249a3:sm_120` |
-| `u2netp` | 0.00073 / 0.02029 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `fvm_conv@f1d064e539e1:sm_120`, `igev@9e0975f1e04d:sm_120`, `resize_cat@60f9273249a3:sm_120` |
-| `u2net-human-seg` | 0.00033 / 0.00492 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `fvm_conv@f1d064e539e1:sm_120`, `igev@9e0975f1e04d:sm_120`, `resize_cat@60f9273249a3:sm_120` |
+| `u2net` | 0.00022 / 0.00714 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `fvm_conv@6d85b96c7969:sm_120`, `igev@9e0975f1e04d:sm_120`, `resize_cat@60f9273249a3:sm_120`, `resize_cat_px@68b5e0762d81:sm_120` |
+| `u2netp` | 0.00073 / 0.02045 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `fvm_conv@6d85b96c7969:sm_120`, `igev@9e0975f1e04d:sm_120`, `resize_cat@60f9273249a3:sm_120`, `resize_cat_px@68b5e0762d81:sm_120` |
+| `u2net-human-seg` | 0.00034 / 0.00585 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `fvm_conv@6d85b96c7969:sm_120`, `igev@9e0975f1e04d:sm_120`, `resize_cat@60f9273249a3:sm_120`, `resize_cat_px@68b5e0762d81:sm_120` |
 
 </details>
 
@@ -400,7 +398,7 @@ Commercial use: yes.
 - Licence evidence: https://huggingface.co/hustvl/vitmatte-small-composition-1k/blob/6a58ad7646403c1df626fbd746900aec7361ea1d/README.md ; https://huggingface.co/hustvl/vitmatte-base-composition-1k/blob/bf486d01a7d9e3dbcc8400f7942835caf0eaf76e/README.md ; https://github.com/hustvl/ViTMatte/blob/8cd7ef068380977c3962c4cb733cb1fe7f2241a5/LICENSE
 - Training data: Composition-1k (Adobe Deep Image Matting) (The HF cards: "ViTMatte model trained on Composition-1k". Adobe Deep Image Matting (Composition-1k) is released for non-commercial research on request; only the weights licence (Apache-2.0) counts for the commercial flag.)
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `dpt_fused`, `cudnn_hacc`, `flash_hacc`, `igev`, `cutlass_conv`
+- Kernel libraries: `dpt_fused`, `cudnn_hacc`, `flash_hacc`, `igev`, `cutlass_conv`, `bilinear_cl`
 - Variants: `vitmatte-s`, `vitmatte-b`
 - Outputs: alpha
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -431,8 +429,8 @@ CPU, float32: max |diff| <= 5.8e-06 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `vitmatte-s` | 3e-05 / 0.00071 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@48e0065bb7cf:sm_120`, `flash_hacc@22094ea725f8:sm_120`, `igev@9e0975f1e04d:sm_120` |
-| `vitmatte-b` | 3e-05 / 0.00065 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@48e0065bb7cf:sm_120`, `flash_hacc@22094ea725f8:sm_120`, `igev@9e0975f1e04d:sm_120` |
+| `vitmatte-s` | 3e-05 / 0.00076 | RTX 5060 Ti, torch 2.14.1+cu130 | `bilinear_cl@3306a46992a1:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@2dd983796ead:sm_120`, `flash_hacc@22094ea725f8:sm_120`, `igev@9e0975f1e04d:sm_120` |
+| `vitmatte-b` | 3e-05 / 0.00064 | RTX 5060 Ti, torch 2.14.1+cu130 | `bilinear_cl@3306a46992a1:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@2dd983796ead:sm_120`, `flash_hacc@22094ea725f8:sm_120`, `igev@9e0975f1e04d:sm_120` |
 
 </details>
 

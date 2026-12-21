@@ -1,0 +1,26 @@
+tests/test_golden.py::test_gpu[sam2.1-hiera-tiny@1-kernels] PASSED       [100%]
+sam2.1-hiera-tiny rc=0
+tests/test_golden.py::test_gpu[sam2.1-hiera-small@1-kernels] PASSED      [100%]
+sam2.1-hiera-small rc=0
+tests/test_golden.py::test_gpu[sam2.1-hiera-base-plus@1-kernels] PASSED  [100%]
+sam2.1-hiera-base-plus rc=0
+tests/test_golden.py::test_gpu[sam2.1-hiera-large@1-kernels] PASSED      [100%]
+sam2.1-hiera-large rc=0
+tests/test_golden.py::test_gpu[vitmatte-s@1-kernels] PASSED              [100%]
+vitmatte-s rc=0
+tests/test_golden.py::test_gpu[vitmatte-b@1-kernels] PASSED              [100%]
+vitmatte-b rc=0
+tests/test_golden.py::test_gpu[depthfm-v1@1-kernels] PASSED              [100%]
+depthfm-v1 rc=0
+tests/test_golden.py::test_gpu[marigold-depth-v1-1@1-kernels] PASSED     [100%]
+marigold-depth-v1-1 rc=0
+tests/test_golden.py::test_gpu[marigold-normals-lcm-v0-1@1-kernels] PASSED [100%]
+marigold-normals-lcm-v0-1 rc=0
+tests/test_golden.py::test_gpu[stablenormal-turbo@1-kernels] PASSED      [100%]
+stablenormal-turbo rc=0
+tests/test_golden.py::test_gpu[lotus-normal-d-v1-1@1-kernels] PASSED     [100%]
+lotus-normal-d-v1-1 rc=0
+tests/test_golden.py::test_gpu[lotus-normal-g-v1-1@1-kernels] PASSED     [100%]
+lotus-normal-g-v1-1 rc=0
+.............                                                            [100%]
+13 passed, 3447 deselected in 2.11s

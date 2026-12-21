@@ -1,0 +1,43 @@
+## q160 bb493c301 2026-12-05T01:25:10Z
+inspyrenet v0: resident 283 MiB
+  paa_e (1, 128, 256, 256): +112 MiB
+  paa_e (1, 256, 128, 128): +28 MiB
+  paa_e (1, 512, 64, 64): +8 MiB
+  paa_e (1, 1024, 32, 32): +3 MiB
+  paa_d : +21 MiB
+inspyrenet v7: resident 284 MiB
+  attn2 (1, 64, 256, 256): +32 MiB
+  nhwc_paa_e (1, 128, 256, 256): +104 MiB
+  attn2 (1, 64, 128, 128): +9 MiB
+  nhwc_paa_e (1, 256, 128, 128): +31 MiB
+  attn2 (1, 64, 64, 64): +2 MiB
+  nhwc_paa_e (1, 512, 64, 64): +10 MiB
+  attn2 (1, 64, 32, 32): +1 MiB
+  nhwc_paa_e (1, 1024, 32, 32): +3 MiB
+  nhwc_paa_d : +15 MiB
+## total peaks
+## q160 bb493c301 2026-12-05T01:25:26Z
+inspyrenet v0: resident 283 MiB
+  paa_e (1, 128, 256, 256): entry 341 +112 MiB (abs 454)
+  paa_e (1, 256, 128, 128): entry 333 +28 MiB (abs 362)
+  paa_e (1, 512, 64, 64): entry 328 +8 MiB (abs 336)
+  paa_e (1, 1024, 32, 32): entry 324 +3 MiB (abs 326)
+  paa_d : entry 321 +21 MiB (abs 342)
+  sica (1, 128, 256, 256): entry 342 +48 MiB (abs 390)
+  sica (1, 128, 512, 512): entry 430 +194 MiB (abs 624)
+  sica (1, 64, 1024, 1024): entry 431 +644 MiB (abs 1075)
+  total peak 1075 MiB
+inspyrenet v7: resident 284 MiB
+  attn2 (1, 64, 256, 256): entry 415 +32 MiB (abs 447)
+  nhwc_paa_e (1, 128, 256, 256): entry 343 +104 MiB (abs 447)
+  attn2 (1, 64, 128, 128): entry 328 +9 MiB (abs 337)
+  nhwc_paa_e (1, 256, 128, 128): entry 335 +31 MiB (abs 366)
+  attn2 (1, 64, 64, 64): entry 336 +2 MiB (abs 338)
+  nhwc_paa_e (1, 512, 64, 64): entry 329 +10 MiB (abs 338)
+  attn2 (1, 64, 32, 32): entry 327 +1 MiB (abs 328)
+  nhwc_paa_e (1, 1024, 32, 32): entry 324 +3 MiB (abs 328)
+  nhwc_paa_d : entry 322 +15 MiB (abs 337)
+  sica (1, 128, 256, 256): entry 359 +48 MiB (abs 408)
+  sica (1, 128, 512, 512): entry 432 +194 MiB (abs 625)
+  sica (1, 64, 1024, 1024): entry 433 +644 MiB (abs 1077)
+  total peak 1077 MiB

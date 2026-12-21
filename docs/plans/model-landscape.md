@@ -22,7 +22,7 @@ non-commercial weights or code, and priority is
 
 | area | decision | first models |
 |---|---|---|
-| backbones for `classification` / `features` | P1–P2, cheap: timm ports with Apache / MIT weights | ConvNeXt v1, MaxViT, RepViT, TIPSv2, V-JEPA 2 |
+| backbones for `classification` / `features` | P1–P2, cheap: timm ports with Apache / MIT weights | ConvNeXt v1, RepViT, TIPSv2, V-JEPA 2 |
 | depth and multiview additions | P1 for the clean licences | Depth Anything V2 Metric, Distill-Any-Depth, MoGe-2 |
 | detection additions beyond the roadmap | P2 | RTMDet, DINO (DETR), LLMDet |
 | segmentation additions | P1 for small SAMs, P2 open-vocabulary | EfficientViT-SAM, SAM-HQ, MobileSAM; FC-CLIP, CAT-Seg |
@@ -64,7 +64,7 @@ the lack of a separate statement on Snap's original Drive downloads does not blo
 | BiRefNet; BEN2 Base | MIT code and weights: [BiRefNet](https://huggingface.co/ZhengPeng7/BiRefNet/blob/e2bf8e4460fc8fa32bba5ea4d94b3233d367b0e4/README.md), [BEN2](https://huggingface.co/PramaLLC/BEN2/blob/e48a20765fb421d19dcdb0bf3cc61e802ca5ec8f/README.md) | P1 for background removal after the pose work; BEN2's full commercial service is not the downloadable Base checkpoint |
 | Grounding DINO; MM-Grounding-DINO; LLMDet | Apache-2.0 code/checkpoint declarations: [Grounding DINO tiny](https://huggingface.co/IDEA-Research/grounding-dino-tiny), [MM tiny](https://huggingface.co/openmmlab-community/mm_grounding_dino_tiny_o365v1_goldg_v3det/blob/ef2053aa1e0cc9d9cee1df31ca919ee9aae4fc8e/README.md), [LLMDet tiny](https://huggingface.co/iSEE-Laboratory/llmdet_tiny/blob/d05199165a19320a9236396e20fca0a5e065189c/README.md) | P2; open-vocabulary detection needs text-query handling, not a chat task. Pin/check every additional checkpoint; Objects365-containing training provenance stays visible |
 | D-FINE COCO-only | Apache-2.0 [code and model-zoo note](https://github.com/Peterande/D-FINE/blob/956d1709314c2c6a4df6f34de232054578a7449f/README.md); [weight-host licence](https://github.com/Peterande/storage/blob/master/LICENSE) | Already present. Do not silently substitute Objects365-pretrained checkpoints: upstream explicitly flags their dataset terms |
-| Depth Anything 3 Mono/Metric Large; MoGe-2 | Apache-2.0 [DA3 Mono](https://huggingface.co/depth-anything/DA3MONO-LARGE) / [Metric](https://huggingface.co/depth-anything/DA3METRIC-LARGE); MIT [MoGe-2 ViT-S normals](https://huggingface.co/Ruicheng/moge-2-vits-normal) | Existing families; prioritize missing variants or measured optimizations rather than duplicate ports |
+| Depth Anything 3 Mono/Metric Large | Apache-2.0 [DA3 Mono](https://huggingface.co/depth-anything/DA3MONO-LARGE) / [Metric](https://huggingface.co/depth-anything/DA3METRIC-LARGE) | Existing families; prioritize missing variants or measured optimizations rather than duplicate ports |
 | Depth Anything V2 | [Author licence section](https://github.com/DepthAnything/Depth-Anything-V2#license): Small Apache-2.0, Base/Large/Giant CC-BY-NC-4.0 | Small only for this permissive shortlist; existing non-commercial variants stay outside it |
 | GTR / GTR-Seg / GTR-Pose | MIT [code](https://github.com/Intellindust-AI-Lab/GTR/blob/f8ffd2444bfc2c1adfa70933e28afa37a0377830/LICENSE) and [weights](https://huggingface.co/Phoenix8125/GTR/blob/9fc62c8c2b2c976835d0f1c1ffc544dbc0f9e29f/README.md) | Interesting, especially pose, but inspect DINOv3 distillation and Objects365 pretraining obligations before porting; do not infer their legal effect merely from the MIT badge |
 | RT-DETRv4 | Apache-2.0 [repository](https://github.com/RT-DETRs/RT-DETRv4/blob/df4412261c6162f62aa4fb84e90b2df3c1b5f223/README.md); weights assumed from code under the agreed convention | P2 pending review of the DINOv3-teacher terms; no separate weight statement is itself not a blocker |
@@ -206,7 +206,7 @@ timm is the golden reference.
 | model | repo | code | weights | commercial | priority | note |
 |---|---|---|---|---|---|---|
 | ConvNeXt v1 | facebookresearch/ConvNeXt | MIT | Apache-2.0 (timm) | yes | P1 | sibling of shipped ConvNeXt v2 |
-| MaxViT, CoAtNet | google-research/maxvit, timm | Apache-2.0 | Apache-2.0 (timm) | yes | P2 | hybrid conv + attention |
+| CoAtNet | timm | Apache-2.0 | Apache-2.0 (timm) | yes | P2 | hybrid conv + attention |
 | RepViT, SHViT, StarNet, TinyViT, EfficientFormer, HGNetV2 | THU-MIG/RepViT, ysj9909/SHViT, timm | Apache-2.0 / MIT | Apache-2.0 / MIT (timm) | yes | P2 | mobile-latency families; reparam fuses well |
 | FocalNet, DaViT | microsoft/FocalNet, dingmyu/davit | MIT | MIT / Apache-2.0 (timm) | yes | P3 | also detection backbones |
 | InternImage | OpenGVLab/InternImage | MIT | MIT | yes | P3 | needs a DCNv3 kernel (new) |
@@ -224,7 +224,7 @@ timm is the golden reference.
 |---|---|---|---|---|---|---|
 | Depth Anything V2 Metric (Hypersim / VKITTI) | DepthAnything/Depth-Anything-V2 | Apache-2.0 | Apache-2.0 (incl. Large) | yes | P1 | same kernels; the relative V2-Large is NC, the metric Large is not |
 | Distill-Any-Depth | Westlake-AGI-Lab/Distill-Any-Depth | MIT | MIT | yes | P1 | DA2-style, permissive |
-| MoGe-2 | microsoft/MoGe | MIT | MIT | yes | P1 | metric scale + normals; extends the shipped `moge` |
+| [nc] MoGe-2 / MoGe-3 | microsoft/MoGe | MIT | [CC BY-NC-SA 4.0](https://github.com/microsoft/MoGe#license) | no | P1 | metric scale and normals |
 | [nc] Pi3 / Pi3X | yyfz/Pi3 | BSD-3 | CC-BY-NC-4.0 (repo README at 9fa3ddb; the HF tag `bsd-2-clause` on Pi3 is stale) | no | P3 | weights non-commercial (checked 2026-11-10); commercial use only by asking the authors |
 | VGGT-1B-Commercial | facebookresearch/vggt | Meta custom | VGGT AUP, gated | check | P2 | the checkpoint a commercial user needs; read terms |
 | Prompt Depth Anything | DepthAnything/PromptDA | Apache-2.0 | no card licence | check | P2 | LiDAR prompt = new input |

@@ -3,6 +3,7 @@ from fastforks._core.upload import to_device  # fastforks
 import torch.nn as nn
 import torch.nn.functional as F
 from torch import einsum
+from fastforks._core.tracing import in_onnx_export  # fastforks
 
 from ...ffops import Rearrange  # modified: torch-only inference helper
 from ...ffops import rearrange  # modified: torch-only inference helper
@@ -19,7 +20,11 @@ class BroadMultiHeadAttention(nn.Module):
         Q = rearrange(Q.squeeze(), 'i (heads d) -> heads i d', heads=self.heads)
         K = rearrange(K, 'b j (heads d) -> b heads j d', heads=self.heads)
 
-        dots = einsum('hid, bhjd -> bhij', Q, K) * self.scale # (b hw) heads 1 pointnum
+        # fastforks: TensorRT 11.4 silently miscomputes the rank-3 by rank-4 broadcast Einsum.
+        if in_onnx_export():
+            dots = torch.matmul(Q, K.transpose(-2, -1)) * self.scale
+        else:
+            dots = einsum('hid, bhjd -> bhij', Q, K) * self.scale
 
         return self.attend(dots)
 

@@ -60,6 +60,10 @@ class Runner(core.Runner):
             `{"frame": [B, 3, H, W]}` (any float dtype) in the input's value range.
         """
 
+    def frames(self, image1: torch.Tensor, image2: torch.Tensor, timesteps: tuple[float, ...]) -> list[torch.Tensor]:
+        """Render a padded pair at several times in order. A runner may share features within this call."""
+        return [self(image1, image2, t)["frame"] for t in timesteps]
+
     def pad(self, x: Any) -> tuple[Any, Crop]:  # noqa: ANN401 - a tensor, or a NumPy array on an array runner
         """Pad a scaled `[B, 3, H, W]` batch as the card's `[io] pad` says."""
         if isinstance(x, np.ndarray):  # an array runner (`arrays = "numpy"`)

@@ -191,6 +191,91 @@ extern "C" __global__ void spx_upsample(const float* __restrict__ low, const __h
   }
 }
 
+// spx_upsample with its logits made in the kernel: LAS2-H's `spx_gru` (ConvTranspose2d C -> 9, kernel 4, stride 2,
+// padding 1) on the half-resolution features, then the softmax and the 3x3 mixing of `spx_upsample`:
+//   s[k, Y, X] = b[k] + sum_{c, ky, kx} x[c, (Y + 1 - ky) / 2, (X + 1 - kx) / 2] * wt[ky, kx, c, k] (even, in range)
+// x: fp16 [N, h2, w2, C] (channels-last, C % 8 == 0, 16-byte aligned); wt: fp32 [4, 4, C, 9]; b: fp32 [9];
+// low: fp32 [N, h, w]; out: fp32 [N, 2 h2, 2 w2] = [N, h F, w F]. Dynamic shared memory: wt.
+#define SPX_J 4  // spx_deconv_upsample: outputs per thread, same row and column parity (X, X + 2, ...)
+extern "C" __global__ void spx_deconv_upsample(const __half* __restrict__ x, const float* __restrict__ wt,
+                                               const float* __restrict__ b, const float* __restrict__ low,
+                                               float* __restrict__ out, long long P, int C, int h2, int w2, int h,
+                                               int w, int F, float scale) {
+  extern __shared__ float ws[];
+  for (int i = threadIdx.x; i < 16 * C * 9; i += blockDim.x) ws[i] = wt[i];
+  __syncthreads();
+  // work items: (n, Y, column parity, group of SPX_J columns of that parity); P = N * 2 h2 * 2 * G
+  const int Hh = 2 * h2, Ww = 2 * w2, G = (w2 + SPX_J - 1) / SPX_J;
+  for (long long p = blockIdx.x * (long long)blockDim.x + threadIdx.x; p < P;
+       p += (long long)gridDim.x * blockDim.x) {
+    const int g = (int)(p % G), px = (int)((p / G) % 2), Y = (int)((p / (2 * G)) % Hh);
+    const long long n = p / (2LL * G * Hh);
+    const int X0 = px + 2 * SPX_J * g;  // this thread's columns X0 + 2 j, j < SPX_J (those < Ww)
+    float l[SPX_J][9];
+#pragma unroll
+    for (int j = 0; j < SPX_J; ++j)
+#pragma unroll
+      for (int k = 0; k < 9; ++k) l[j][k] = b[k];
+#pragma unroll
+    for (int ty = 0; ty < 2; ++ty) {
+      const int ky = ((Y + 1) & 1) + 2 * ty, iy = (Y + 1 - ky) >> 1;
+      if (iy < 0 || iy >= h2) continue;
+#pragma unroll
+      for (int tx = 0; tx < 2; ++tx) {
+        const int kx = ((X0 + 1) & 1) + 2 * tx, ix0 = (X0 + 1 - kx) >> 1;  // column X0 + 2 j reads ix0 + j
+        const __half* row = x + (n * h2 + iy) * (long long)w2 * C;
+        const float* wp = ws + (ky * 4 + kx) * C * 9;
+        for (int c8 = 0; c8 < C / 8; ++c8) {
+          float f[SPX_J][8];
+#pragma unroll
+          for (int j = 0; j < SPX_J; ++j) {
+            const int ix = ix0 + j;
+            uint4 v = make_uint4(0, 0, 0, 0);
+            if (ix >= 0 && ix < w2) v = reinterpret_cast<const uint4*>(row + (long long)ix * C)[c8];
+            const __half2* hv = reinterpret_cast<const __half2*>(&v);
+#pragma unroll
+            for (int i = 0; i < 4; ++i) {
+              const float2 t = __half22float2(hv[i]);
+              f[j][2 * i] = t.x;
+              f[j][2 * i + 1] = t.y;
+            }
+          }
+#pragma unroll
+          for (int c = 0; c < 8; ++c) {
+            const float* w0 = wp + (c8 * 8 + c) * 9;
+#pragma unroll
+            for (int k = 0; k < 9; ++k) {
+              const float wk = w0[k];
+#pragma unroll
+              for (int j = 0; j < SPX_J; ++j) l[j][k] = fmaf(f[j][c], wk, l[j][k]);
+            }
+          }
+        }
+      }
+    }
+    const int cy = Y / F;
+    const float* lo = low + n * h * w;
+#pragma unroll
+    for (int j = 0; j < SPX_J; ++j) {
+      const int X = X0 + 2 * j;
+      if (X >= Ww) break;
+      float m = l[j][0];
+#pragma unroll
+      for (int k = 1; k < 9; ++k) m = fmaxf(m, l[j][k]);
+      const int cx = X / F;
+      float sum = 0.f, acc = 0.f;
+#pragma unroll
+      for (int k = 0; k < 9; ++k) {
+        float e = expf(l[j][k] - m);
+        sum += e;
+        int yy = cy + k / 3 - 1, xx = cx + k % 3 - 1;
+        if (yy >= 0 && yy < h && xx >= 0 && xx < w) acc += e * lo[(long long)yy * w + xx];
+      }
+      out[(n * Hh + Y) * (long long)Ww + X] = scale * acc / sum;
+    }
+  }
+}
+
 // Input stage of a stereo pair: replicate padding, scaling and normalisation in one pass. l, r: fp32 [N, 3, H, W]
 // (dense); out: fp16 [2N, 3, Hp, Wp] channels-last (dense), left images first, the image placed at (top, left):
 // out = (img[clamp(y - top), clamp(x - left)] * mul - mean[c]) / std[c]; ms: fp32 [2, 3] (mean, std).

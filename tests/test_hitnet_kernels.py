@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from unittest.mock import Mock
+
 import pytest
 import torch
 import torch.nn.functional as F
@@ -88,3 +90,26 @@ def test_conv_dilated_tiles(dev, c, k, hw, cfg):
         assert not got.isnan().any()
         if cfg is not None and pad == (2, 2):
             assert lib._cfg(shape[0] * shape[2] * shape[3], k) == cfg
+
+
+@pytest.mark.parametrize("act", [hitnet_conv.ACT_NONE, hitnet_conv.ACT_LEAKY, hitnet_conv.ACT_RELU])
+def test_fp32_legacy_build(dev: torch.device, act: int) -> None:
+    """Dilation, overrides and residuals on a binary with FP16 sums only."""
+    torch.manual_seed(0)
+    layer = torch.nn.Conv2d(8, 8, 3, dilation=2, device=dev).half().eval()
+    legacy = Mock(acc32=False)
+    conv = hitnet_conv.FusedConv(layer, legacy, acc32=True)
+    x = torch.randn(2, 8, 17, 15, device=dev).half().contiguous(memory_format=torch.channels_last)
+    with torch.no_grad():
+        raw = F.conv2d(x, conv.w, conv.b, (2, 1), (2, 2), 2)
+        res = torch.randn_like(raw)
+        got = conv(x, act=act, res=res, stride=(2, 1), padding=(2, 2))
+        want = raw + res
+        if act == hitnet_conv.ACT_LEAKY:
+            want = F.leaky_relu(want, 0.2)
+        elif act == hitnet_conv.ACT_RELU:
+            want = want.relu()
+        torch.testing.assert_close(got, want, atol=0, rtol=0)
+        first = hitnet_conv.FusedConv(layer, legacy, acc32=True, out=1)
+        torch.testing.assert_close(first(x, act=hitnet_conv.ACT_NONE), layer(x)[:, :1], atol=0.002, rtol=0.002)
+    legacy.conv.assert_not_called()

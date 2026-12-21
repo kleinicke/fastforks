@@ -14,7 +14,8 @@ import pytest
 import torch
 
 from fastforks._core.upload import retain_for_cuda_graph
-from fastforks.shared.cuda_graphs import GraphCache, graph_request
+from fastforks.shared import pil_resize
+from fastforks.shared.cuda_graphs import GraphCache, TunableImageGraph, TunablePairGraph, count_replays, graph_request
 
 pytestmark = [pytest.mark.gpu, pytest.mark.usefixtures("graph_lifecycle")]
 
@@ -25,6 +26,7 @@ _ASYNC_SCRIPT = textwrap.dedent(
     import warnings
 
     import torch
+    from fastforks.shared import pil_resize
     from fastforks.shared.cuda_graphs import GraphCache, _GRAPH_ADMISSION
 
     _GRAPH_ADMISSION.set(True)
@@ -239,6 +241,35 @@ def test_graph_keeps_an_evicted_lookup_table_until_release():
     assert torch.equal(held, expected)
 
 
+def test_graph_keeps_pillow_resize_tables_after_cache_eviction() -> None:
+    x = torch.randint(0, 256, (1, 3, 37, 43), device="cuda", dtype=torch.uint8)
+    size = (23, 29)
+    expected = pil_resize.pil_bilinear(x, size)
+    tables = [weakref.ref(t) for _, idx, k in pil_resize.pil_passes(x.shape, size, x.device) for t in (idx, k)]
+    cache = GraphCache(lambda image: pil_resize.pil_bilinear(image, size))
+    assert cache.run("key", x) is None
+    assert torch.equal(cache.run("key", x), expected)
+    pil_resize._cached_pil_taps.cache_clear()  # simulate eviction by unrelated image sizes
+    assert all(t() is not None for t in tables)
+    assert torch.equal(cache.run("key", x.flip(-1)), pil_resize.pil_bilinear(x.flip(-1), size))
+    cache.release()
+    assert all(t() is None for t in tables)
+
+
+def test_replay_measurement_counts_only_executed_graphs():
+    cache = GraphCache(lambda x: x + 1)
+    x = torch.arange(8.0, device="cuda")
+    with count_replays() as outer:
+        assert cache.run("k", x) is None
+        assert outer == [0]
+        with count_replays() as inner:
+            assert torch.equal(cache.run("k", x), x + 1)
+        assert outer == [0]
+        assert torch.equal(cache.run("k", x + 1), x + 2)
+    assert inner == outer == [1]
+    cache.release()
+
+
 def test_structured_outputs_replay_fresh_copies():
     def forward(x: torch.Tensor) -> dict[str, object]:
         return {"a": x * 2, "b": [x + 1, x - 1]}
@@ -402,3 +433,65 @@ def test_uploads_in_a_bare_capture_raise():
             to_device(torch.ones(2), "cuda")
         finally:
             graph.capture_end()
+
+
+def test_tunable_crop_bypasses_capture_for_compiled_modules() -> None:
+    if sys.platform != "linux" or not torch.cuda.is_available() or torch.version.hip:
+        pytest.skip("local graph calibration requires Linux CUDA")
+
+    class Crop(TunableImageGraph):
+        def _forward_crop(self, image: torch.Tensor) -> torch.Tensor:
+            return image.square()
+
+    runner = Crop()
+    x = torch.randn(1, 3, 32, 32, device="cuda")
+    compiled = torch.compile(runner._net, backend="eager", fullgraph=True)
+    for _ in range(3):
+        assert torch.equal(compiled(x), x.square())
+    assert runner._graphs is None
+
+    with count_replays() as replays:
+        for _ in range(3):
+            assert torch.equal(runner._net(x), x.square())
+        assert replays[0] == 2
+    runner.release_graphs()
+    with graph_request(allow_replay=False):
+        assert torch.equal(runner._net(x), x.square())
+    assert runner._graphs is None
+    with count_replays() as replays:
+        for _ in range(3):
+            assert torch.equal(runner._net(x), x.square())
+        assert replays[0] == 2
+    runner.release_graphs()
+
+
+def test_tunable_pair_requires_admission_and_preserves_returned_tensors() -> None:
+    if sys.platform != "linux" or not torch.cuda.is_available() or torch.version.hip:
+        pytest.skip("local graph calibration requires Linux CUDA")
+
+    class Pair(TunablePairGraph):
+        def _forward_pair(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
+            return {"flow": image1 - image2}
+
+    runner = Pair()
+    x, y = torch.randn(2, 1, 3, 32, 32, device="cuda")
+    with graph_request(allow_replay=False):
+        for _ in range(3):
+            assert torch.equal(runner(x, y)["flow"], x - y)
+        assert runner._pair_graphs is None
+
+    with count_replays() as replays:
+        for _ in range(2):
+            first = runner(x, y)["flow"]
+        second = runner(y, x)["flow"]
+        with graph_request(allow_replay=False):
+            assert torch.equal(runner(x, x)["flow"], x - x)
+        assert replays[0] == 2
+        # A different eager size releases the old pool. Returning to the original pair warms up again.
+        with graph_request(allow_replay=False):
+            runner(x[..., :-1], y[..., :-1])
+        assert torch.equal(runner(x, y)["flow"], x - y)
+        assert replays[0] == 2
+    runner.release_graphs()
+    assert torch.equal(first, x - y)
+    assert torch.equal(second, y - x)

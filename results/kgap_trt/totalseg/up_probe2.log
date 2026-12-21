@@ -1,0 +1,4 @@
+1x64->32 (64, 64, 64): cudnn 2.955 ms err 9.71e-04; gemm 1.363 ms err 4.89e-04; conv1x1 1.353 ms err 9.71e-04
+1x128->64 (32, 32, 32): cudnn 1.081 ms err 9.74e-04; gemm 0.363 ms err 4.88e-04; conv1x1 0.382 ms err 9.74e-04
+2x64->32 (48, 48, 48): cudnn 2.503 ms err 9.53e-04; gemm 1.154 ms err 4.89e-04; conv1x1 1.142 ms err 9.53e-04
+allocated after all (cuBLAS workspace included if any): 491.0 MiB

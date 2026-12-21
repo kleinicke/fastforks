@@ -31,10 +31,11 @@ from torch import nn
 from fastforks._core.half import fp16_accumulate as _fp16_accumulate  # re-exported for the ViT families
 from fastforks._core.patch import override
 from fastforks._core.upload import retain_for_cuda_graph
-from fastforks.kernels import vit_gemm
+from fastforks.kernels import torch_ln, vit_gemm
 from fastforks.kernels.dpt_fused import DEEP_K, DptFused
 from fastforks.kernels.fastbb import Flash64
 from fastforks.shared.host_blocks import StreamedModuleList
+from fastforks.shared.patches import positioned_tokens
 
 from .net.dinov2_layers.mlp import Mlp
 from .net.dinov2_layers.swiglu_ffn import SwiGLUFFN
@@ -59,9 +60,29 @@ def _flash(qkv: torch.Tensor, scale: float, attn: Flash64) -> torch.Tensor:
     return attn(*qkv.unbind(2), scale).view(b, n, h * d)
 
 
-def _streamed_fast_block(block: torch.nn.Module, x: torch.Tensor, fast: FastViT) -> torch.Tensor:
+def _streamed_fast_block(
+    block: torch.nn.Module, x: torch.Tensor, fast: FastViT, norm: torch_ln.GridNorm = nn.Module.__call__
+) -> torch.Tensor:
     """Use the selected CUDA attention and GEMMs with the currently staged block."""
-    return fast.block(block, x)
+    return fast.block(block, x, norm)
+
+
+def pos_table(vit: Any, table: torch.Tensor, h0: int, w0: int) -> torch.Tensor:  # noqa: ANN401 - DINOv2 module
+    """Upstream DINOv2 `interpolate_pos_encoding` of the fp32 `table` `[1, 1 + M * M, C]` for an `h0 x w0` grid.
+
+    Bicubic by scale factor `(h0 + offset) / M` with `vit.interpolate_offset` (0.1: the original DINOv2), by output
+    size with offset 0 (the register models and the families derived from them: VGGT, Pi3, UniDepth, ...).
+    """
+    n = table.shape[1] - 1
+    m = math.isqrt(n)
+    if n == h0 * w0 and h0 == w0:
+        return table
+    off = vit.interpolate_offset
+    kw: dict[str, Any] = {"scale_factor": ((h0 + off) / m, (w0 + off) / m)} if off else {"size": (h0, w0)}
+    p = F.interpolate(
+        table[:, 1:].reshape(1, m, m, -1).permute(0, 3, 1, 2), mode="bicubic", antialias=vit.interpolate_antialias, **kw
+    )
+    return torch.cat([table[:, :1], p.permute(0, 2, 3, 1).flatten(1, 2)], 1)
 
 
 class FastViT:
@@ -77,6 +98,7 @@ class FastViT:
         cache_pos: bool = True,
         fused: DptFused | None = None,
         weight_device: torch.device | None = None,
+        gelu: int | None = None,
     ) -> None:
         """Check the structure, keep the fp32 position table, convert the ViT to fp16 in place.
 
@@ -88,6 +110,7 @@ class FastViT:
         `fused`: run the block GEMMs of large calls (`FUSED_ROWS`) with the `dpt_fused` epilogues (bias, GELU,
         LayerScale in fp32 + residual, in place): fewer launches, no FFN-output temporaries.
         `weight_device`: convert and transfer each tensor in one operation for a resident model.
+        `gelu`: the fused FFN epilogue (default `fused.gelu`, the card's; `ACT_GELU` for outputs the tanh form biases).
         """
         if vit.embed_dim % vit.num_heads or vit.embed_dim // vit.num_heads != HEAD_DIM:
             msg = f"fast ViT needs head_dim {HEAD_DIM}, got {vit.embed_dim}/{vit.num_heads}"
@@ -112,11 +135,10 @@ class FastViT:
         self.swiglu = swiglu
         for b in blocks if swiglu is not None else ():
             if isinstance(b.mlp, SwiGLUFFN):
-                w12 = b.mlp.w12
-                w12.weight = nn.Parameter(vit_gemm.swiglu_rows(w12.weight), requires_grad=False)
-                w12.bias = nn.Parameter(vit_gemm.swiglu_rows(w12.bias), requires_grad=False)
+                vit_gemm.pack_swiglu_(b.mlp.w12)
         self._pos: dict[tuple[int, int], torch.Tensor] = {}
         self.fused = fused
+        self.gelu = gelu
         self._scales: dict[int, torch.Tensor] = {}  # fp32 LayerScale of the fused epilogues, per LayerScale module
 
     @property
@@ -147,18 +169,9 @@ class FastViT:
     def interpolate_pos(self, h0: int, w0: int) -> torch.Tensor:
         """The fp32 position table for an `h0 x w0` patch grid, as upstream `interpolate_pos_encoding`."""
         vit = self.vit
-        pe = self.pos_fp32.to(vit.pos_embed.device) if self.cache_pos else vit.pos_embed.float()
-        n = pe.shape[1] - 1
-        m = int(math.sqrt(n))
-        if n == h0 * w0 and h0 == w0:
-            return pe
-        p = F.interpolate(
-            pe[:, 1:].reshape(1, m, m, -1).permute(0, 3, 1, 2),
-            scale_factor=((h0 + vit.interpolate_offset) / m, (w0 + vit.interpolate_offset) / m),
-            mode="bicubic",
-            antialias=vit.interpolate_antialias,
+        return pos_table(
+            vit, self.pos_fp32.to(vit.pos_embed.device) if self.cache_pos else vit.pos_embed.float(), h0, w0
         )
-        return torch.cat([pe[:, :1], p.permute(0, 2, 3, 1).flatten(1, 2)], 1)
 
     def stage_blocks(self, device: torch.device) -> StreamedModuleList:
         """Keep packed blocks on the host and transfer their weights for each forward."""
@@ -182,14 +195,11 @@ class FastViT:
     def tokens(self, x: torch.Tensor) -> torch.Tensor:
         """Patch tokens + cls (+ register) tokens + positions, fp16."""
         vit = self.vit
-        b, _, h, w = x.shape
+        h, w = x.shape[-2:]
         ps = vit.patch_size
-        t = vit.patch_embed(x.half())
-        t = torch.cat([vit.cls_token.expand(b, -1, -1), t], 1)
-        t = t + self.pos_embed(h // ps, w // ps)
-        if vit.register_tokens is not None:
-            t = torch.cat([t[:, :1], vit.register_tokens.expand(b, -1, -1), t[:, 1:]], 1)
-        return t
+        return positioned_tokens(
+            vit.patch_embed(x.half()), vit.cls_token, self.pos_embed(h // ps, w // ps), vit.register_tokens
+        )
 
     def attend(self, qkv: torch.Tensor, scale: float) -> torch.Tensor:
         """softmax(q k^T * scale) v of the packed qkv `[B, N, 3, H, 64]` -> `[B, N, H * 64]` (the flash kernel)."""
@@ -202,21 +212,28 @@ class FastViT:
     def _project_qkv(self, projection: nn.Linear, x: torch.Tensor) -> torch.Tensor:
         return F.linear(x, projection.weight, projection.bias)
 
-    def block(self, blk: Any, x: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - duck-typed DINOv2 block
+    def block(
+        self,
+        blk: Any,  # noqa: ANN401 - duck-typed DINOv2 block
+        x: torch.Tensor,
+        norm: torch_ln.GridNorm = nn.Module.__call__,
+    ) -> torch.Tensor:
         """One pre-norm block (eval, no drop path)."""
         a, m = blk.attn, blk.mlp
         b, n, c = x.shape
         h = a.num_heads
         if self.fused is not None and b * n >= FUSED_ROWS:
-            return self._fused(self.fused, blk, x)
-        qkv = self._project_qkv(a.qkv, blk.norm1(x)).view(b, n, 3, h, c // h)
+            return self._fused(self.fused, blk, x, norm)
+        qkv = self._project_qkv(a.qkv, norm(blk.norm1, x)).view(b, n, 3, h, c // h)
         o = F.linear(self.attend(qkv, (c // h) ** -0.5), a.proj.weight, a.proj.bias)
+        del qkv
         g1 = getattr(blk.ls1, "gamma", None)
         x = torch.addcmul(x, o, g1) if g1 is not None else x + o
+        del o
         if isinstance(m, SwiGLUFFN):  # silu(x1) * x2 of the packed w12 output in the GEMM epilogue
-            o = F.linear(self._swiglu(blk.norm2(x), m), m.w3.weight, m.w3.bias)
+            o = F.linear(self._swiglu(norm(blk.norm2, x), m), m.w3.weight, m.w3.bias)
         else:
-            o = F.linear(F.gelu(F.linear(blk.norm2(x), m.fc1.weight, m.fc1.bias)), m.fc2.weight, m.fc2.bias)
+            o = F.linear(F.gelu(F.linear(norm(blk.norm2, x), m.fc1.weight, m.fc1.bias)), m.fc2.weight, m.fc2.bias)
         g2 = getattr(blk.ls2, "gamma", None)
         return x.addcmul_(o, g2) if g2 is not None else x.add_(o)
 
@@ -234,18 +251,26 @@ class FastViT:
             s = self._scales[id(ls)] = g.detach().float()
         return s
 
-    def _fused(self, k: DptFused, blk: Any, x: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - duck-typed DINOv2 block
+    def _fused(
+        self,
+        k: DptFused,
+        blk: Any,  # noqa: ANN401 - duck-typed DINOv2 block
+        x: torch.Tensor,
+        norm: torch_ln.GridNorm,
+    ) -> torch.Tensor:
         """`block` on the fused-epilogue GEMMs; FFN outputs with `DEEP_K` inputs and LayerScale stay in cuBLAS."""
         a, m = blk.attn, blk.mlp
         b, n, c = x.shape
         h = a.num_heads
-        qkv = k.gemm(blk.norm1(x), a.qkv.weight, a.qkv.bias).view(b, n, 3, h, c // h)
+        qkv = k.gemm(norm(blk.norm1, x), a.qkv.weight, a.qkv.bias).view(b, n, 3, h, c // h)
         x = k.gemm(self.attend(qkv, (c // h) ** -0.5), a.proj.weight, a.proj.bias, scale=self._scale(blk.ls1), res=x)
-        y = blk.norm2(x)
+        del qkv  # Release the packed attention projection before allocating the wider MLP output.
+        y = norm(blk.norm2, x)
         if isinstance(m, SwiGLUFFN):
             hid, out = self._swiglu(y, m), m.w3
         else:
-            hid, out = k.gemm(y, m.fc1.weight, m.fc1.bias, act=k.gelu), m.fc2
+            hid, out = k.gemm(y, m.fc1.weight, m.fc1.bias, act=k.gelu if self.gelu is None else self.gelu), m.fc2
+        del y
         g2 = self._scale(blk.ls2)
         if out.in_features >= DEEP_K and g2 is not None:
             return x.addcmul_(F.linear(hid, out.weight, out.bias), blk.ls2.gamma)

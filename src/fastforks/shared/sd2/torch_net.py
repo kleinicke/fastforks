@@ -8,6 +8,7 @@ import torch
 
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.model import eager_in_compile
+from fastforks._core.upload import retain_for_cuda_graph
 
 from . import EMPTY_PROMPT, old_attention_names
 from .net.clip_text import CLIPTextTransformer
@@ -78,6 +79,8 @@ class Noise:
         if key != self.key:
             self.z = self._draw(shape, device, dtype)
             self.key = key
+        # module() can draw another shape while a graph still reads these tensors.
+        retain_for_cuda_graph(*self.z)
         return self.z
 
     @eager_in_compile

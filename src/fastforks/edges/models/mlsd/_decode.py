@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from fastforks.shared.ranking import top_k_stable
+
 from .params import TOPK
 
 __all__ = ["decode", "draw"]
@@ -25,11 +27,11 @@ def _max_pool3(x: np.ndarray) -> np.ndarray:
 def decode(maps: np.ndarray, thr_v: float, thr_d: float) -> tuple[np.ndarray, np.ndarray]:
     """Upstream `pred_lines`' decoding: `[B, 9, h, w]` -> segments `[B, K, 4]` float64 and `keep` `[B, K]`."""
     b, _, h, w = maps.shape
-    maps = maps.astype(np.float32)
+    maps = maps.astype(np.float32, copy=False)
     heat = 1 / (1 + np.exp(-maps[:, 0]))
     heat = heat * (_max_pool3(heat) == heat)
     k = min(TOPK, h * w)
-    idx = np.argsort(-heat.reshape(b, -1), axis=1, kind="stable")[:, :k]
+    idx = top_k_stable(heat.reshape(b, -1), k)
     scores = np.take_along_axis(heat.reshape(b, -1), idx, 1)
     disp = np.take_along_axis(maps[:, 1:5].reshape(b, 4, -1), idx[:, None, :], 2).transpose(0, 2, 1)  # [B, K, 4]
     dist = np.sqrt(np.square(disp[..., :2] - disp[..., 2:]).sum(-1))

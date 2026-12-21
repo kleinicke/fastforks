@@ -27,6 +27,8 @@ network size) -> heatmaps; cropping and decoding stay outside.
 from __future__ import annotations
 
 import abc
+import platform
+import sys
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import numpy as np
@@ -34,6 +36,7 @@ import numpy as np
 from fastforks._core import runner as core
 from fastforks._core.lazy import lazy
 from fastforks._core.runner import Context, NoParams
+from fastforks.shared.cuda_graphs import TunableImageStage
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -55,6 +58,8 @@ __all__ = [
     "Pose3DRunner",
     "Runner",
     "TopDown",
+    "TunableTopDown",
+    "direct_capture",
     "in_buckets",
     "in_buckets_host",
 ]
@@ -69,12 +74,33 @@ BUCKETS = (1, 2, 4, 8, 16, 32)  # fixed: graph cache policy (people per network 
 PEOPLE = BUCKETS[-1]  # fixed: people per `estimate_batch` call the core gathers from several images (memory bound)
 
 
-def in_buckets(forward: Callable[[torch.Tensor], torch.Tensor], crops: torch.Tensor) -> torch.Tensor:
-    """`forward` over person crops `[P, ...]` in batches of a `BUCKETS` size: `[P, ...]` outputs in crop order.
+def direct_capture(ctx: Context) -> bool:
+    """Skip a redundant warmup when the first eager crop batch prepares the convolution plans."""
+    # HRNet W48 at 384 already uses direct capture on all Linux CUDA devices.
+    if sys.platform != "linux" or (platform.machine() != "x86_64" and ctx.variant.ref != "hrnet-w48-384@1"):
+        return False
 
-    More people than the largest bucket run as several batches; zero crops pad a batch up to its bucket (their rows
-    are dropped), so a cached graph per bucket serves any number of people.
+    from fastforks.kernels import cudnn_hacc  # noqa: PLC0415 - only the CUDA runners call this
+
+    return (
+        ctx.user_weights is None
+        and ctx.user_state is None
+        and not getattr(ctx.params, "flip_test", False)
+        and cudnn_hacc.BUILD_AFTER == 0
+    )
+
+
+def in_buckets(forward: Callable[[torch.Tensor], torch.Tensor], crops: torch.Tensor) -> torch.Tensor:
+    """Run at most `PEOPLE` crops per call, preserving crop order and memory layout.
+
+    Linux x86-64 CUDA graph admission already keys on the exact number of boxes. Keep the
+    same batch size for eager, capture and replay. Elsewhere pad the final chunk to
+    a shared bucket so different crowd sizes can reuse a graph.
     """
+    if crops.is_cuda and sys.platform == "linux" and platform.machine() == "x86_64":
+        if crops.shape[0] <= PEOPLE:
+            return forward(crops)
+        return torch.cat([forward(chunk) for chunk in crops.split(PEOPLE)])
     outs = []
     for chunk in crops.split(BUCKETS[-1]):
         p = chunk.shape[0]
@@ -191,14 +217,30 @@ class TopDown(Runner):
         centre, size = self.regions(boxes.float())
         return self.people(self.crops(image, centre, size), centre, size)
 
-    def estimate_batch(self, images: torch.Tensor, boxes: list[torch.Tensor]) -> list[dict[str, torch.Tensor]]:
-        """Keypoints of the people of every image: crops per image, one network call, split back per image."""
+    def estimate_batch(
+        self, images: torch.Tensor, boxes: list[torch.Tensor], *, indices: list[int] | None = None
+    ) -> list[dict[str, torch.Tensor]]:
+        """Crop selected images, run one network call and split the results in box-list order."""
         counts = [b.shape[0] for b in boxes]
         centre, size = self.regions(torch.cat(boxes).float())
-        parts = zip(centre.split(counts), size.split(counts), strict=True)
-        crops = torch.cat([self.crops(images[i : i + 1], c, s) for i, (c, s) in enumerate(parts)])
+        rows = range(len(counts)) if indices is None else indices
+        parts = zip(rows, centre.split(counts), size.split(counts), strict=True)
+        crops = torch.cat([self.crops(images[i : i + 1], c, s) for i, c, s in parts])
         out = {k: v.split(counts) for k, v in self.people(crops, centre, size).items()}
         return [{k: v[i] for k, v in out.items()} for i in range(len(counts))]
+
+
+class TunableTopDown(TunableImageStage[tuple["torch.Tensor", "torch.Tensor"]], TopDown):
+    """Offer the portable crop network and decoder for local Linux CUDA calibration.
+
+    Keep the exact crop count. Padding to a larger batch can change the heatmap or SimCC peak.
+    Boxes, crop sampling and mapping back to image coordinates stay outside the graph.
+    """
+
+    def __init__(self, ctx: Context) -> None:
+        """Bound the single retained graph to a regular batch of crops."""
+        super().__init__(ctx)
+        self._max_graph_pixels = PEOPLE * ctx.params.height * ctx.params.width
 
 
 class HostTopDown(TopDown):

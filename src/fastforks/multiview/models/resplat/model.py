@@ -37,20 +37,18 @@ from fastforks._core.deferred_init import skipped_init
 from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
-from fastforks.kernels import depthsplat_corr, knn_attention
-from fastforks.multiview._runner import Forward, Runner, f64, invert
+from fastforks.kernels import cudnn_hacc, depthsplat_corr, knn_attention, vit_gemm
+from fastforks.multiview._runner import Forward, Runner, f64, invert, matrix_quaternion, quaternion_product
 from fastforks.multiview._weights import assign_inference_weights
 from fastforks.multiview.models.depthsplat.model import (
     _chunked_cost_volume,
     _fused_cost_volume,
-    _hacc_convs,
-    matrix_quaternion,
     normalized_intrinsics,
-    quaternion_product,
 )
 from fastforks.shared import mlx_wrap
 from fastforks.shared.depth_anything_v2 import use_fast_vit
 
+from .neighbours import compiled_neighbours, neighbours
 from .net.mv_unimatch import MultiViewUniMatch
 from .net.point_transformer import (
     CHUNK,
@@ -60,6 +58,7 @@ from .net.point_transformer import (
     PlainPointTransformer,
     PointLinearWrapper,
     TransformerBlock,
+    knn_query,
 )
 from .net.resnet import ResNetFeatureWarpper
 from .params import SH, Params, network_size
@@ -414,6 +413,7 @@ def sh_rotation(r: torch.Tensor) -> torch.Tensor:
     return d
 
 
+_POINT_TILE = 8192  # fixed: 32 MiB for the widest expanded fp16 MLP (512 -> 2048)
 _MLP_TILE_BYTES = 32 * 1024**2  # maximum size of one expanded point-feature tile
 
 
@@ -524,12 +524,25 @@ class _Base(_Common):
             return self.net(x, k, c2w, near, far, iters)
 
 
+def _portable_knn(k: int, points: torch.Tensor) -> torch.Tensor:
+    """Keep the original small-cloud, tracing and export paths."""
+    if torch.compiler.is_exporting() or torch.jit.is_tracing() or len(points) < 4096:
+        return knn_query(k, points)
+    if torch.compiler.is_compiling():
+        return compiled_neighbours(k, points)
+    return neighbours(k, points)
+
+
 class Portable(_Base):
     """Plain PyTorch: float32 = upstream modules; float16 (CUDA) = fp16 weights under autocast."""
 
     def __init__(self, ctx: Context) -> None:  # noqa: D107
         super().__init__(ctx)
         override(self.net.depth_predictor, _chunked_cost_volume, "cost_volume")
+        if ctx.device.type == "cuda":
+            for m in self.net.modules():
+                if isinstance(m, PlainPointTransformer):
+                    m.knn = _portable_knn  # ty: ignore[invalid-assignment]
 
     def module(self) -> torch.nn.Module:
         """The network with its input handling: the runner's inputs -> the maps and Gaussians of `__call__`."""
@@ -556,22 +569,15 @@ def _point_block(m: TransformerBlock, pxo: tuple, knn_idx: torch.Tensor) -> torc
         del neighbours
     else:
         x = x + m.attn((p, m.norm1(x), o), knn_idx=knn_idx)
-    for part in x.split(CHUNK):
-        part.add_(m.mlp(m.norm2(part)))
-    return x
-
-
-def _point_mlp_cuda(m: MLP, x: torch.Tensor) -> torch.Tensor:
-    """Write each activation tile straight into its output rows."""
-    rows = max(1, _MLP_TILE_BYTES // (m.fc1.out_features * m.fc1.weight.element_size()))
-    if x.shape[0] <= rows:
-        return m.fc2(m.act(m.fc1(x)))
-    result = m.fc2.weight.new_empty((x.shape[0], m.fc2.out_features))
-    for part, out in zip(x.split(rows), result.split(rows), strict=True):
-        hidden = m.act(m.fc1(part))
-        torch.addmm(m.fc2.bias, hidden, m.fc2.weight.t(), out=out)
+    # Tile the normalization and both projections together so the expanded features
+    # are consumed while hot. The separate residual preserves the fc2 output rounding.
+    gemm = vit_gemm.load(x.device)
+    fc1, fc2 = m.mlp.fc1, m.mlp.fc2
+    for part in x.split(_POINT_TILE):
+        hidden = gemm.gemm(m.norm2(part).half(), fc1.weight, fc1.bias, gelu=True)
+        part.add_(gemm.gemm(hidden, fc2.weight, fc2.bias))
         del hidden
-    return result
+    return x
 
 
 class Kernels(_Base):
@@ -579,7 +585,7 @@ class Kernels(_Base):
 
     def __init__(self, ctx: Context) -> None:  # noqa: D107
         super().__init__(ctx)
-        from fastforks.kernels import cudnn_hacc, fastbb, gsraster  # noqa: PLC0415 - kernels only
+        from fastforks.kernels import fastbb, gsraster  # noqa: PLC0415 - kernels only
 
         fastbb.load(ctx.device)
         cudnn_hacc.load(ctx.device)
@@ -590,15 +596,14 @@ class Kernels(_Base):
                 override(m, _indexed_attention)
             if isinstance(m, TransformerBlock):
                 override(m, _point_block)
-            if isinstance(m, MLP):
-                override(m, _point_mlp_cuda)
             if isinstance(m, PlainPointTransformer):
                 m.knn = functools.partial(gsraster.knn, mod)  # ty: ignore[invalid-assignment]
+        vit_gemm.load(ctx.device)
         knn_attention.load(ctx.device)
         depthsplat_corr.load(ctx.device)
         override(self.net.depth_predictor, _fused_cost_volume, "cost_volume")
         use_fast_vit(self.net.depth_predictor.pretrained)
-        if _hacc_convs(self.net) == 0:
+        if cudnn_hacc.route_convs(self.net) == 0:
             msg = "ReSplat kernels: no conv routed through cudnn_hacc"
             raise RuntimeError(msg)
 

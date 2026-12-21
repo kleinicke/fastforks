@@ -1,0 +1,149 @@
+BITS 16x32x64x48 res act1 o0b1=True/True o0b2=True/True maxd=0
+BITS 16x32x64x48 res act0 o0b1=True/True o0b2=True/True maxd=0
+BITS 16x32x64x48 res act3 o0b1=True/True o0b2=True/True maxd=0
+TIME 16x32x64x48 res floor~21.1us cutlass=42.1 cutlass_cfg-1=42.2 halo_o0_b1=23.9 halo_o0_b1_g1=46.8 halo_o0_b1_g2=31.1 halo_o0_b1_g3=23.9 halo_o0_b2=30.4 halo_o0_b2_g1=46.0 halo_o0_b2_g2=30.5 halo_o0_b2_g3=34.6
+BITS 16x32x64x48 nores act1 o0b1=True/True o0b2=True/True o1b1=True o1b2=True o0_vs_gconv2=True maxd=0
+BITS 16x32x64x48 nores act0 o0b1=True/True o0b2=True/True o1b1=True o1b2=True o0_vs_gconv2=True maxd=0
+BITS 16x32x64x48 nores act3 o0b1=True/True o0b2=True/True o1b1=True o1b2=True o0_vs_gconv2=False maxd=0
+TIME 16x32x64x48 nores floor~14.0us cutlass=41.5 cutlass_cfg-1=41.4 gconv2=25.0 halo_o0_b1=20.1 halo_o0_b1_g1=36.5 halo_o0_b1_g2=24.8 halo_o0_b1_g3=20.2 halo_o0_b2=24.3 halo_o0_b2_g1=35.3 halo_o0_b2_g2=24.3 halo_o0_b2_g3=28.1
+BITS 16x32x96x72 res act1 o0b1=True/True o0b2=True/True maxd=0
+BITS 16x32x96x72 res act0 o0b1=True/True o0b2=True/True maxd=0
+BITS 16x32x96x72 res act3 o0b1=True/True o0b2=True/True maxd=0
+TIME 16x32x96x72 res floor~47.4us cutlass=86.7 cutlass_cfg-1=87.5 halo_o0_b1=44.2 halo_o0_b1_g1=100.4 halo_o0_b1_g2=58.5 halo_o0_b1_g3=43.8 halo_o0_b2=58.9 halo_o0_b2_g1=99.2 halo_o0_b2_g2=59.0 halo_o0_b2_g3=72.8
+BITS 16x32x96x72 nores act1 o0b1=True/True o0b2=True/True o1b1=True o1b2=True o0_vs_gconv2=True maxd=0
+BITS 16x32x96x72 nores act0 o0b1=True/True o0b2=True/True o1b1=True o1b2=True o0_vs_gconv2=True maxd=0
+BITS 16x32x96x72 nores act3 o0b1=True/True o0b2=True/True o1b1=True o1b2=True o0_vs_gconv2=False maxd=0
+TIME 16x32x96x72 nores floor~31.6us cutlass=85.3 cutlass_cfg-1=86.1 gconv2=52.3 halo_o0_b1=37.5 halo_o0_b1_g1=76.6 halo_o0_b1_g2=45.4 halo_o0_b1_g3=36.9 halo_o0_b2=45.1 halo_o0_b2_g1=75.5 halo_o0_b2_g2=44.9 halo_o0_b2_g3=56.8
+BITS 16x48x64x48 res act1 o0b1=True/True o0b2=True/True maxd=0
+BITS 16x48x64x48 res act0 o0b1=True/True o0b2=True/True maxd=0
+BITS 16x48x64x48 res act3 o0b1=True/True o0b2=True/True maxd=0
+TIME 16x48x64x48 res floor~31.6us cutlass=60.5 cutlass_cfg-1=61.2 halo_o0_b1=78.0 halo_o0_b1_g1=77.9 halo_o0_b1_g2=78.0 halo_o0_b1_g3=77.6 halo_o0_b2=80.3 halo_o0_b2_g1=80.4 halo_o0_b2_g2=81.6 halo_o0_b2_g3=80.7
+BITS 16x48x64x48 nores act1 o0b1=True/True o0b2=True/True o1b1=True o1b2=True o0_vs_gconv2=False maxd=0
+BITS 16x48x64x48 nores act0 o0b1=True/True o0b2=True/True o1b1=True o1b2=True o0_vs_gconv2=False maxd=0
+BITS 16x48x64x48 nores act3 o0b1=True/True o0b2=True/True o1b1=True o1b2=True o0_vs_gconv2=False maxd=0
+TIME 16x48x64x48 nores floor~21.1us cutlass=59.6 cutlass_cfg-1=59.6 gconv2=88.5 halo_o0_b1=63.2 halo_o0_b1_g1=63.1 halo_o0_b1_g2=63.5 halo_o0_b1_g3=63.8 halo_o0_b2=65.7 halo_o0_b2_g1=65.7 halo_o0_b2_g2=66.8 halo_o0_b2_g3=66.9
+BITS 16x48x96x72 res act1 o0b1=True/True o0b2=True/True maxd=0
+BITS 16x48x96x72 res act0 o0b1=True/True o0b2=True/True maxd=0
+BITS 16x48x96x72 res act3 o0b1=True/True o0b2=True/True maxd=0
+TIME 16x48x96x72 res floor~71.1us cutlass=126.0 cutlass_cfg-1=127.7 halo_o0_b1=169.4 halo_o0_b1_g1=167.3 halo_o0_b1_g2=169.1 halo_o0_b1_g3=169.5 halo_o0_b2=172.8 halo_o0_b2_g1=173.0 halo_o0_b2_g2=176.3 halo_o0_b2_g3=176.1
+BITS 16x64x32x24 res act1 o0b1=True/True maxd=0
+BITS 16x64x32x24 res act0 o0b1=True/True maxd=0
+BITS 16x64x32x24 res act3 o0b1=True/True maxd=0
+TIME 16x64x32x24 res floor~10.5us cutlass=20.9 cutlass_cfg-1=20.8 halo_o0_b1=37.0 halo_o0_b1_g1=37.0 halo_o0_b1_g2=39.2 halo_o0_b1_g3=42.1
+BITS 16x64x64x48 res act1 o0b1=True/True maxd=0
+BITS 16x64x64x48 res act0 o0b1=True/True maxd=0
+BITS 16x64x64x48 res act3 o0b1=True/True maxd=0
+TIME 16x64x64x48 res floor~42.1us cutlass=61.6 cutlass_cfg-1=62.2 halo_o0_b1=123.9 halo_o0_b1_g1=122.5 halo_o0_b1_g2=124.0 halo_o0_b1_g3=124.2
+BITS 16x64x48x36 res act1 o0b1=True/True maxd=0
+BITS 16x64x48x36 res act0 o0b1=True/True maxd=0
+BITS 16x64x48x36 res act3 o0b1=True/True maxd=0
+TIME 16x64x48x36 res floor~23.7us cutlass=36.4 cutlass_cfg-1=36.2 halo_o0_b1=80.6 halo_o0_b1_g1=79.7 halo_o0_b1_g2=81.2 halo_o0_b1_g3=82.8
+BITS 1x32x270x480 res act1 o0b1=True/True o0b2=True/True maxd=0
+BITS 1x32x270x480 res act0 o0b1=True/True o0b2=True/True maxd=0
+BITS 1x32x270x480 res act3 o0b1=True/True o0b2=True/True maxd=0
+TIME 1x32x270x480 res floor~55.5us cutlass=101.7 cutlass_cfg-1=103.1 halo_o0_b1=51.9 halo_o0_b1_g1=119.9 halo_o0_b1_g2=70.4 halo_o0_b1_g3=51.3 halo_o0_b2=71.4 halo_o0_b2_g1=119.2 halo_o0_b2_g2=70.6 halo_o0_b2_g3=85.6
+BITS 3x32x61x45 res act1 o0b1=True/True o0b2=True/True maxd=0
+BITS 3x32x61x45 res act0 o0b1=True/True o0b2=True/True maxd=0
+BITS 3x32x61x45 res act3 o0b1=True/True o0b2=True/True maxd=0
+TIME 3x32x61x45 res floor~3.5us cutlass=19.8 cutlass_cfg-1=19.7 halo_o0_b1=19.1 halo_o0_b1_g1=18.2 halo_o0_b1_g2=18.4 halo_o0_b1_g3=18.4 halo_o0_b2=18.8 halo_o0_b2_g1=18.4 halo_o0_b2_g2=18.4 halo_o0_b2_g3=18.4
+## warps variants 2026-12-07 00:20:04
+BITS 16x32x64x48 res act1 o0b1w4=True/True o0b2w4=True/True o0b1w8=True/True o0b2w8=True/True maxd=0
+BITS 16x32x64x48 res act3 o0b1w4=True/True o0b2w4=True/True o0b1w8=True/True o0b2w8=True/True maxd=0
+TIME 16x32x64x48 res floor~21.1us cutlass=42.0 cutlass_cfg-1=41.9 b1w4=23.9 b1w4g1=46.9 b1w4g2=31.0 b1w4g3=24.0 b1w4g4=26.6 b2w4=30.3 b2w4g1=46.1 b2w4g2=30.3 b2w4g3=34.5 b2w4g4=30.7 b1w8=21.9 b1w8g1=32.7 b1w8g2=21.9 b1w8g3=25.0 b1w8g4=22.8 b2w8=31.2 b2w8g1=31.2 b2w8g2=31.0 b2w8g3=31.5 b2w8g4=32.0
+BITS 16x32x64x48 nores act1 o0b1w4=True/True o0b2w4=True/True o0b1w8=True/True o0b2w8=True/True o1b1w4=True o1b2w4=True o1b1w8=True o1b2w8=True o0_vs_gconv2=True maxd=0
+BITS 16x32x64x48 nores act3 o0b1w4=True/True o0b2w4=True/True o0b1w8=True/True o0b2w8=True/True o1b1w4=True o1b2w4=True o1b1w8=True o1b2w8=True o0_vs_gconv2=False maxd=0
+TIME 16x32x64x48 nores floor~14.0us cutlass=41.5 cutlass_cfg-1=41.5 gconv2=25.1 b1w4=20.1 b1w4g1=36.7 b1w4g2=24.9 b1w4g3=20.2 b1w4g4=22.4 b2w4=24.5 b2w4g1=35.8 b2w4g2=24.4 b2w4g3=28.3 b2w4g4=25.0 b1w8=19.1 b1w8g1=27.2 b1w8g2=19.0 b1w8g3=21.4 b1w8g4=19.7 b2w8=25.6 b2w8g1=25.6 b2w8g2=26.1 b2w8g3=26.7 b2w8g4=27.0
+BITS 16x32x96x72 res act1 o0b1w4=True/True o0b2w4=True/True o0b1w8=True/True o0b2w8=True/True maxd=0
+BITS 16x32x96x72 res act3 o0b1w4=True/True o0b2w4=True/True o0b1w8=True/True o0b2w8=True/True maxd=0
+TIME 16x32x96x72 res floor~47.4us cutlass=86.5 cutlass_cfg-1=87.4 b1w4=44.5 b1w4g1=101.1 b1w4g2=58.6 b1w4g3=43.8 b1w4g4=57.1 b2w4=58.8 b2w4g1=99.4 b2w4g2=58.5 b2w4g3=72.6 b2w4g4=58.9 b1w8=39.2 b1w8g1=63.0 b1w8g2=39.5 b1w8g3=47.0 b1w8g4=40.8 b2w8=60.8 b2w8g1=60.9 b2w8g2=60.8 b2w8g3=61.4 b2w8g4=62.4
+BITS 16x32x96x72 nores act1 o0b1w4=True/True o0b2w4=True/True o0b1w8=True/True o0b2w8=True/True o1b1w4=True o1b2w4=True o1b1w8=True o1b2w8=True o0_vs_gconv2=True maxd=0
+BITS 16x32x96x72 nores act3 o0b1w4=True/True o0b2w4=True/True o0b1w8=True/True o0b2w8=True/True o1b1w4=True o1b2w4=True o1b1w8=True o1b2w8=True o0_vs_gconv2=False maxd=0
+TIME 16x32x96x72 nores floor~31.6us cutlass=86.1 cutlass_cfg-1=86.3 gconv2=52.4 b1w4=37.3 b1w4g1=76.9 b1w4g2=46.0 b1w4g3=37.3 b1w4g4=45.5 b2w4=45.5 b2w4g1=75.6 b2w4g2=45.5 b2w4g3=57.2 b2w4g4=46.0 b1w8=36.2 b1w8g1=51.8 b1w8g2=36.2 b1w8g3=39.4 b1w8g4=36.2 b2w8=49.1 b2w8g1=49.1 b2w8g2=49.6 b2w8g3=50.2 b2w8g4=50.9
+Traceback (most recent call last):
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/results/kgap_trt/hrnet_halo/mb.py", line 49, in <module>
+    y = halo_conv.conv3(x, w, b, res, act, 0, nb=nb, warps=wp)
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/kernels/halo_conv/__init__.py", line 103, in conv3
+    load(x.device).launch(name, (grid, 1, 1), (32 * warps, 1, 1), *args, smem=smem)
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/_core/kernels.py", line 510, in launch
+    _check(status, f"cuFuncSetAttribute {kernel}")
+    ~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/_core/kernels.py", line 199, in _check
+    raise RuntimeError(msg)
+RuntimeError: CUDA_ERROR_INVALID_VALUE (1) in cuFuncSetAttribute halo3_c48_k48_o0_b2_w8
+BITS 16x32x64x48 res act1 o0b1w4=True/True o0b1w8=True/True maxd=0
+BITS 16x32x64x48 res act3 o0b1w4=True/True o0b1w8=True/True maxd=0
+TIME 16x32x64x48 res floor~21.1us cutlass=42.0 cutlass_cfg-1=42.0 b1w4=23.9 b1w4g1=46.9 b1w4g2=30.9 b1w4g3=23.9 b1w4g4=26.6 b1w8=21.9 b1w8g1=32.9 b1w8g2=21.9 b1w8g3=25.0 b1w8g4=22.8
+BITS 16x48x64x48 res act1 o0b1w4=True/True o0b2w4=True/True o0b1w8=True/True maxd=0
+BITS 16x48x64x48 res act3 o0b1w4=True/True o0b2w4=True/True o0b1w8=True/True maxd=0
+TIME 16x48x64x48 res floor~31.6us cutlass=60.3 cutlass_cfg-1=60.9 b1w4=77.6 b1w4g1=77.3 b1w4g2=77.9 b1w4g3=77.4 b1w4g4=78.5 b2w4=80.4 b2w4g1=80.4 b2w4g2=81.7 b2w4g3=81.0 b2w4g4=82.2 b1w8=55.9 b1w8g1=55.8 b1w8g2=56.3 b1w8g3=57.4 b1w8g4=58.4
+BITS 16x48x64x48 nores act1 o0b1w4=True/True o0b2w4=True/True o0b1w8=True/True o1b1w4=True o1b2w4=True o1b1w8=True o0_vs_gconv2=False maxd=0
+BITS 16x48x64x48 nores act3 o0b1w4=True/True o0b2w4=True/True o0b1w8=True/True o1b1w4=True o1b2w4=True o1b1w8=True o0_vs_gconv2=False maxd=0
+TIME 16x48x64x48 nores floor~21.1us cutlass=59.5 cutlass_cfg-1=59.6 gconv2=87.6 b1w4=63.0 b1w4g1=62.8 b1w4g2=63.3 b1w4g3=63.5 b1w4g4=64.6 b2w4=65.5 b2w4g1=65.5 b2w4g2=66.5 b2w4g3=67.0 b2w4g4=68.0 b1w8=48.2 b1w8g1=48.2 b1w8g2=49.1 b1w8g3=50.0 b1w8g4=50.9
+BITS 16x48x96x72 res act1 o0b1w4=True/True o0b2w4=True/True o0b1w8=True/True maxd=0
+BITS 16x48x96x72 res act3 o0b1w4=True/True o0b2w4=True/True o0b1w8=True/True maxd=0
+TIME 16x48x96x72 res floor~71.1us cutlass=125.5 cutlass_cfg-1=127.1 b1w4=173.0 b1w4g1=170.8 b1w4g2=171.3 b1w4g3=173.3 b1w4g4=171.0 b2w4=177.4 b2w4g1=177.4 b2w4g2=177.3 b2w4g3=179.2 b2w4g4=177.1 b1w8=112.4 b1w8g1=112.4 b1w8g2=113.3 b1w8g3=114.5 b1w8g4=115.4
+BITS 16x64x32x24 res act1 o0b1w4=True/True maxd=0
+BITS 16x64x32x24 res act3 o0b1w4=True/True maxd=0
+TIME 16x64x32x24 res floor~10.5us cutlass=20.9 cutlass_cfg-1=20.9 b1w4=37.3 b1w4g1=37.4 b1w4g2=39.7 b1w4g3=42.0 b1w4g4=42.0
+BITS 1x32x270x480 res act1 o0b1w4=True/True o0b1w8=True/True maxd=0
+BITS 1x32x270x480 res act3 o0b1w4=True/True o0b1w8=True/True maxd=0
+TIME 1x32x270x480 res floor~55.5us cutlass=101.6 cutlass_cfg-1=103.0 b1w4=51.9 b1w4g1=120.6 b1w4g2=70.3 b1w4g3=51.3 b1w4g4=66.1 b1w8=47.7 b1w8g1=78.7 b1w8g2=47.6 b1w8g3=57.2 b1w8g4=48.7
+BITS 3x32x61x45 res act1 o0b1w4=True/True o0b1w8=True/True maxd=0
+BITS 3x32x61x45 res act3 o0b1w4=True/True o0b1w8=True/True maxd=0
+TIME 3x32x61x45 res floor~3.5us cutlass=20.1 cutlass_cfg-1=20.0 b1w4=19.5 b1w4g1=19.3 b1w4g2=19.1 b1w4g3=19.1 b1w4g4=18.8 b1w8=19.3 b1w8g1=19.0 b1w8g2=18.9 b1w8g3=19.0 b1w8g4=19.0
+## w16 variants 2026-12-07 00:20:54
+Traceback (most recent call last):
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/results/kgap_trt/hrnet_halo/mb.py", line 58, in <module>
+    d = (halo_conv.conv3(x, w, b, res, act, 0).float() - ref0.float()).abs().max().item()
+         ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/kernels/halo_conv/__init__.py", line 102, in conv3
+    load(x.device).launch(name, (grid, 1, 1), (32 * warps, 1, 1), *args, smem=smem)
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/_core/kernels.py", line 506, in launch
+    prepared = launches.get(kernel) or launches.setdefault(kernel, PreparedLaunch(self, kernel))
+                                                                   ~~~~~~~~~~~~~~^^^^^^^^^^^^^^
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/_core/kernels.py", line 541, in __init__
+    signature = module.signatures[kernel]
+                ~~~~~~~~~~~~~~~~~^^^^^^^^
+KeyError: 'halo3_c32_k32_o0_b2_w4'
+BITS 16x32x64x48 res act1 o0b1w4=True/True o0b1w8=True/True o0b1w16=True/True maxd=0
+BITS 16x32x64x48 res act3 o0b1w4=True/True o0b1w8=True/True o0b1w16=True/True maxd=0
+TIME 16x32x64x48 res floor~21.1us cutlass=42.1 cutlass_cfg-1=42.0 b1w4=23.9 b1w4g1=46.7 b1w4g2=31.1 b1w8=21.9 b1w8g1=32.7 b1w8g2=21.8 b1w16=24.8 b1w16g1=24.8 b1w16g2=25.2
+Traceback (most recent call last):
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/results/kgap_trt/hrnet_halo/mb.py", line 49, in <module>
+    y = halo_conv.conv3(x, w, b, res, act, 0, nb=nb, warps=wp)
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/kernels/halo_conv/__init__.py", line 100, in conv3
+    load(x.device).launch(name, (grid, 1, 1), (32 * warps, 1, 1), *args, smem=smem)
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/_core/kernels.py", line 510, in launch
+    _check(status, f"cuFuncSetAttribute {kernel}")
+    ~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/_core/kernels.py", line 199, in _check
+    raise RuntimeError(msg)
+RuntimeError: CUDA_ERROR_INVALID_VALUE (1) in cuFuncSetAttribute halo3_c48_k48_o0_b1_w16
+## tile shapes 2026-12-07 00:22:21
+BITS 16x32x64x48 res act1 o0w(8, 1)=True/True o0w(4, 2)=True/True o0w(4, 3)=True/True o0w(6, 2)=True/True maxd=0
+BITS 16x32x64x48 res act3 o0w(8, 1)=True/True o0w(4, 2)=True/True o0w(4, 3)=True/True o0w(6, 2)=True/True maxd=0
+TIME 16x32x64x48 res floor~21.1us cutlass=42.0 cutlass_cfg-1=41.9 w(8, 1)=21.5 w(4, 2)=21.3 w(4, 3)=19.9 w(6, 2)=19.7
+BITS 16x48x64x48 res act1 o0w(8, 1)=True/True o0w(4, 2)=True/True o0w(4, 3)=True/True o0w(6, 2)=True/True maxd=0
+BITS 16x48x64x48 res act3 o0w(8, 1)=True/True o0w(4, 2)=True/True o0w(4, 3)=True/True o0w(6, 2)=True/True maxd=0
+TIME 16x48x64x48 res floor~31.6us cutlass=60.4 cutlass_cfg-1=60.4 w(8, 1)=57.2 w(4, 2)=56.6 w(4, 3)=46.3 w(6, 2)=45.6
+BITS 16x48x64x48 nores act1 o0w(8, 1)=True/True o0w(4, 2)=True/True o0w(4, 3)=True/True o0w(6, 2)=True/True o1w(8, 1)=True o1w(4, 2)=True o1w(4, 3)=True o1w(6, 2)=True o0_vs_gconv2=False maxd=0
+BITS 16x48x64x48 nores act3 o0w(8, 1)=True/True o0w(4, 2)=True/True o0w(4, 3)=True/True o0w(6, 2)=True/True o1w(8, 1)=True o1w(4, 2)=True o1w(4, 3)=True o1w(6, 2)=True o0_vs_gconv2=False maxd=0
+TIME 16x48x64x48 nores floor~21.1us cutlass=59.7 cutlass_cfg-1=59.5 gconv2=87.6 w(8, 1)=49.2 w(4, 2)=49.0 w(4, 3)=41.1 w(6, 2)=39.8
+BITS 16x48x96x72 res act1 o0w(8, 1)=True/True o0w(4, 2)=True/True o0w(4, 3)=True/True o0w(6, 2)=True/True maxd=0
+BITS 16x48x96x72 res act3 o0w(8, 1)=True/True o0w(4, 2)=True/True o0w(4, 3)=True/True o0w(6, 2)=True/True maxd=0
+TIME 16x48x96x72 res floor~71.1us cutlass=127.1 cutlass_cfg-1=127.1 w(8, 1)=112.4 w(4, 2)=127.2 w(4, 3)=99.4 w(6, 2)=102.6
+BITS 16x32x64x48 nores act1 o0w(8, 1)=True/True o0w(4, 2)=True/True o0w(4, 3)=True/True o0w(6, 2)=True/True o1w(8, 1)=True o1w(4, 2)=True o1w(4, 3)=True o1w(6, 2)=True o0_vs_gconv2=True maxd=0
+BITS 16x32x64x48 nores act3 o0w(8, 1)=True/True o0w(4, 2)=True/True o0w(4, 3)=True/True o0w(6, 2)=True/True o1w(8, 1)=True o1w(4, 2)=True o1w(4, 3)=True o1w(6, 2)=True o0_vs_gconv2=False maxd=0
+TIME 16x32x64x48 nores floor~14.0us cutlass=42.1 cutlass_cfg-1=41.6 gconv2=25.3 w(8, 1)=19.2 w(4, 2)=19.3 w(4, 3)=19.5 w(6, 2)=20.1
+BITS 16x32x96x72 res act1 o0w(8, 1)=True/True o0w(4, 2)=True/True o0w(4, 3)=True/True o0w(6, 2)=True/True maxd=0
+BITS 16x32x96x72 res act3 o0w(8, 1)=True/True o0w(4, 2)=True/True o0w(4, 3)=True/True o0w(6, 2)=True/True maxd=0
+TIME 16x32x96x72 res floor~47.4us cutlass=87.9 cutlass_cfg-1=87.8 w(8, 1)=38.7 w(4, 2)=43.1 w(4, 3)=36.5 w(6, 2)=38.3
+BITS 1x32x270x480 res act1 o0w(8, 1)=True/True o0w(4, 2)=True/True o0w(4, 3)=True/True o0w(6, 2)=True/True maxd=0
+BITS 1x32x270x480 res act3 o0w(8, 1)=True/True o0w(4, 2)=True/True o0w(4, 3)=True/True o0w(6, 2)=True/True maxd=0
+TIME 1x32x270x480 res floor~55.5us cutlass=103.0 cutlass_cfg-1=103.1 w(8, 1)=46.7 w(4, 2)=46.7 w(4, 3)=44.7 w(6, 2)=45.0
+BITS 3x32x61x45 res act1 o0w(8, 1)=True/True o0w(4, 2)=True/True o0w(4, 3)=True/True o0w(6, 2)=True/True maxd=0
+BITS 3x32x61x45 res act3 o0w(8, 1)=True/True o0w(4, 2)=True/True o0w(4, 3)=True/True o0w(6, 2)=True/True maxd=0
+TIME 3x32x61x45 res floor~3.5us cutlass=19.5 cutlass_cfg-1=19.3 w(8, 1)=19.7 w(4, 2)=19.5 w(4, 3)=19.7 w(6, 2)=19.7

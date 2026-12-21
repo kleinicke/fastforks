@@ -28,7 +28,7 @@ from fastforks.matting._decoder import fold_residual_adds, fuse_resize_cat, trac
 from fastforks.matting._runner import Forward, Runner, scale
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cnn_kernels import ACT, CL, conv_ep, conv_relu_add, fold_bn, fuse_narrow, prepare_generic
-from fastforks.shared.cuda_graphs import SmallShapeGraphs
+from fastforks.shared.cuda_graphs import SmallShapeGraphs, TunableImageGraph
 
 from .net import U2NET, U2NETP
 from .net.u2net import REBNCONV
@@ -56,7 +56,7 @@ def _cpu_net(ctx: Context, *, fold: bool) -> torch.nn.Module:
 _TINY = 1e-8  # fixed: our floor of the normalisation divisors (constant image / map: not 0 / 0)
 
 
-class _Matting(Runner):
+class _Matting(TunableImageGraph, Runner):
     """Resize, divide by the maximum, normalise, network (`d0`), min-max, resize back."""
 
     Params = Params
@@ -67,7 +67,7 @@ class _Matting(Runner):
     net: torch.nn.Module
     dtype: torch.dtype
 
-    def _net(self, x: torch.Tensor) -> torch.Tensor:
+    def _forward_crop(self, x: torch.Tensor) -> torch.Tensor:
         return self.net(x)[0]
 
     def _nets(self, x: torch.Tensor) -> torch.Tensor:
@@ -180,7 +180,7 @@ class Kernels(_Matting):
             return super().__call__(image, trimap)
         part = torch.empty((len(image), tr.blocks((s, s))), device=image.device)
         y = self._nets(tr.norm_cl(tr.antialias(image, (s, s), part), part, _TINY, *self.norm))
-        return {"alpha": tr.bilinear(y, image.shape[-2:], norm=tr.minmax(y, _TINY))[:, 0]}  # ty: ignore[invalid-argument-type]
+        return {"alpha": tr.bilinear(y, image.shape[-2:], norm=tr.minmax(y, _TINY))[:, 0]}
 
 
 class _OneImage(Portable):

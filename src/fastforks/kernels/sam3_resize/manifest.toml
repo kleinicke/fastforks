@@ -4,7 +4,7 @@ build_id = "9fc75790cedf"
 toolkit = "13.0"
 sources_sha256 = "524f0d5c6a0d8e9ba909bf2ad992fb1b91fa5c62629d51b6c8c1fe92346bb367"  # build.toml + sources, checked by the tests
 kind = "cubin"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0"
 derived_from = "FastForks antialiased input resize and normalization for SAM 3"
 

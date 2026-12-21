@@ -16,7 +16,6 @@ traced graph, so `module()` compiles and exports; a traced or exported module re
 from __future__ import annotations
 
 from dataclasses import dataclass
-from functools import lru_cache
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -25,6 +24,8 @@ from fastforks._core.lazy import lazy
 from fastforks._core.upload import device_tensor
 from fastforks.depth._runner import Runner
 from fastforks.shared.sd2 import EMPTY_PROMPT, LATENT_SCALE
+from fastforks.shared.sd2.graph import DiffusionStage
+from fastforks.shared.torch_cpu_np import linear_matrix
 
 if TYPE_CHECKING:
     import torch
@@ -97,7 +98,7 @@ def infer(net: SD2Net, image: torch.Tensor, params: Params, noise: Noise, lcm: L
     return finish(net.vae.decode(z / LATENT_SCALE), pad, image.shape[-2:])
 
 
-class Portable(Runner):
+class Portable(DiffusionStage, Runner):
     """Plain PyTorch (SDPA attention): float32, or float16 weights and activations."""
 
     dtypes = ("float32", "float16")
@@ -118,12 +119,12 @@ class Portable(Runner):
         with torch.inference_mode(False):  # noqa: FBT003 - constants of the traced module(); positional (dynamo)
             self.lcm = LCM(ctx.params.steps)
 
-    def _run(self, image: torch.Tensor) -> torch.Tensor:
+    def _forward_crop(self, image: torch.Tensor) -> torch.Tensor:
         return infer(self.net, image, self.ctx.params, self.noise, self.lcm)
 
     def __call__(self, image: torch.Tensor, intrinsics: torch.Tensor | None) -> dict[str, torch.Tensor]:  # noqa: ARG002 - unused
         """Surface normals of one image."""
-        return {"normals": self._run(image)}
+        return {"normals": self._net(image)}
 
     def module(self) -> torch.nn.Module:
         """The network with its input handling: `[1, 3, H, W]` in `[0, 1]` -> normals `[1, H, W, 3]`.
@@ -132,10 +133,10 @@ class Portable(Runner):
         """
         from fastforks.depth._runner import Forward  # noqa: PLC0415 - a torch class, made at first use
 
-        return Forward(self.net, lambda _net, image: self._run(image))
+        return Forward(self.net, lambda _net, image: self._forward_crop(image))
 
 
-class Kernels(Runner):
+class Kernels(DiffusionStage, Runner):
     """float16 channels-last, cuDNN fp16-accumulate convs, constants of the prompt and the timesteps computed once."""
 
     batch = 1
@@ -155,10 +156,14 @@ class Kernels(Runner):
         self.lcm = LCM(ctx.params.steps)
         with torch.inference_mode():
             self.fast = Fast(self.net.unet, self.net.empty_text.half(), self.lcm.timesteps)
+            self.fast.release_constant_projections()
         self.noise = Noise(ctx.params.seed, draws=ctx.params.steps)
 
     def __call__(self, image: torch.Tensor, intrinsics: torch.Tensor | None) -> dict[str, torch.Tensor]:  # noqa: ARG002 - unused
         """Surface normals of one image."""
+        return {"normals": self._net(image)}
+
+    def _forward_crop(self, image: torch.Tensor) -> torch.Tensor:
         p, f = self.ctx.params, self.fast
         x, pad = prepare(image, p.long_side)
         rgb = f.encode_mean(self.net.vae, x.half()) * LATENT_SCALE
@@ -166,7 +171,7 @@ class Kernels(Runner):
         for i, t in enumerate(self.lcm.timesteps):
             v = f.unet_forward(torch.cat([rgb, z], dim=1), t)
             z = self.lcm.step(v, t, z, step_noise[i] if i < len(step_noise) else None)
-        return {"normals": finish(f.decode(self.net.vae, z / LATENT_SCALE), pad, image.shape[-2:])}
+        return finish(f.decode(self.net.vae, z / LATENT_SCALE), pad, image.shape[-2:])
 
 
 def lcm_coefficients(steps: int) -> list[tuple[int, tuple[float, ...]]]:
@@ -199,21 +204,6 @@ def lcm_coefficients(steps: int) -> list[tuple[int, tuple[float, ...]]]:
             )
         )
     return out
-
-
-@lru_cache(maxsize=16)
-def _bilinear_weights(n_in: int, n_out: int) -> np.ndarray:
-    """`[n_out, n_in]` float32 matrix of `F.interpolate(mode="bilinear", align_corners=False)` along one axis."""
-    f = np.float32
-    src = np.maximum((np.arange(n_out, dtype=f) + f(0.5)) * f(n_in / n_out) - f(0.5), f(0))
-    i0 = np.minimum(src.astype(np.int64), n_in - 1)
-    i1 = np.minimum(i0 + 1, n_in - 1)
-    lam = src - i0.astype(f)
-    w = np.zeros((n_out, n_in), f)
-    rows = np.arange(n_out)
-    np.add.at(w, (rows, i0), f(1) - lam)
-    np.add.at(w, (rows, i1), lam)
-    return w
 
 
 class MlxPortable(Runner):
@@ -276,7 +266,7 @@ class MlxPortable(Runner):
         h, w = y.shape[1] - ph, y.shape[2] - pw
         y = y[:, :h, :w]
         if (h, w) != size:
-            wh, ww = mx.array(_bilinear_weights(h, size[0])), mx.array(_bilinear_weights(w, size[1]))
+            wh, ww = mx.array(linear_matrix(h, size[0])), mx.array(linear_matrix(w, size[1]))
             y = mx.einsum("oh,bhwc->bowc", wh, y)
             y = mx.einsum("pw,bowc->bopc", ww, y)
         y = y / mx.maximum(mx.sqrt(mx.sum(y * y, axis=-1, keepdims=True)), 1e-6) * mx.array(_CAMERA)

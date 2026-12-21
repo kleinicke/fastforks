@@ -52,6 +52,7 @@ from .net.tapnext import (
     RecurrentBlock,
     TAPNext,
     from_jax,
+    posemb_sincos_2d,
 )
 from .params import Params
 
@@ -90,12 +91,26 @@ def _map_bootstapnext(path: Path) -> dict[str, torch.Tensor]:
     return out
 
 
-def load_weights(ctx: Context) -> dict[str, torch.Tensor]:
-    """The variant's state dict: upstream's JAX `.npz` (BootsTAPNext) or the Lightning checkpoint (TAPNext++)."""
+def load_weights(ctx: Context, *, query_table: torch.Tensor | None = None) -> dict[str, torch.Tensor]:
+    """Read BootsTAPNext from the JAX archive or converted tensors, or TAPNext++ from Lightning."""
     if ctx.variant.weights[0].name.endswith(".npz"):
-        if ctx.variant.ref == "tapnext@1" and ctx.device.type == "cuda" and ctx.user_weights is None:
-            return from_jax(_map_bootstapnext(ctx.weights()[0]))
-        return from_jax(ctx.state_dict(strip=""))
+        if (
+            ctx.variant.ref == "tapnext@1"
+            and ctx.device.type == "cuda"
+            and ctx.user_weights is None
+            and ctx.user_state is None
+        ):
+            # Hash-named cache files have no extension. Only the original JAX checkpoint is a ZIP.
+            path = ctx.weights()[0]
+            if zipfile.is_zipfile(path):
+                return from_jax(_map_bootstapnext(path))
+        state = ctx.state_dict(strip="")
+        if "lin_proj.weight" not in state:
+            return from_jax(state)
+        # The JAX file has no learned query table. Reuse the network's deterministic 192 MiB buffer.
+        if "query_pos_embed" not in state:
+            state["query_pos_embed"] = query_table if query_table is not None else posemb_sincos_2d(SIZE, SIZE, WIDTH)
+        return state
     return ctx.state_dict(key="state_dict", strip="tapnext.")
 
 
@@ -177,12 +192,14 @@ class Portable(Runner):
             # Keep the large matrix weights off CUDA until they have their inference dtype.
             with skipped_init():
                 net = TAPNext()
-            sd = {name: weight.contiguous() for name, weight in load_weights(ctx).items()}
+            sd = {
+                name: weight.contiguous() for name, weight in load_weights(ctx, query_table=net.query_pos_embed).items()
+            }
             load_strict(net, sd, f"{ctx.variant.ref} checkpoint", assign=True)
             cast_gemm_weights(net, torch.float16)
         else:
             net = TAPNext()
-            sd = load_weights(ctx)
+            sd = load_weights(ctx, query_table=net.query_pos_embed)
             check_fits(net.state_dict(), sd, f"{ctx.variant.ref} checkpoint")
             net.load_state_dict(sd)
         net.eval().requires_grad_(requires_grad=False)

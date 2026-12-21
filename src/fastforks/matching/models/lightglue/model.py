@@ -30,7 +30,7 @@ from fastforks.matching._runner import Forward, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.aliked import ALIKED, lazy
 from fastforks.shared.deform_conv import modulated_deform_conv
-from fastforks.shared.lightglue import LightGlue, match_many, resize_long
+from fastforks.shared.lightglue import LightGlue, assignment, match_many, resize_long
 
 from .net.disk import DISK
 from .params import ALIKED_NMS as _ALIKED_NMS
@@ -133,13 +133,15 @@ class Portable(Runner):
         """Build the networks."""
         super().__init__(ctx)
         self.net = load_matcher(ctx, extractor=self.with_extractor)
+        self.matches_many = ctx.params.pack_pairs
+        if torch.device(ctx.device).type == "cuda":
+            self.net.matcher.assignment = assignment.buffered
 
     def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
         """Keypoints of both images, the index pairs of their matches and the match scores."""
         return self.net(image1, image2)
 
     match_reads_images = False
-    matches_many = True
 
     def describe(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """The image's keypoints and descriptors: the per-image stage."""
@@ -148,7 +150,11 @@ class Portable(Runner):
     def match(self, image1: torch.Tensor, image2: torch.Tensor, described: tuple[Any, Any]) -> dict[str, torch.Tensor]:
         """`__call__` with the two images' `describe` results (the images are not read again)."""
         del image1, image2
-        return self.net.match(*described)
+        out = self.net.match(*described)
+        # Keep the caller's keypoints independent of cached descriptors used in later pairs.
+        for key in ("keypoints1", "keypoints2"):
+            out[key] = out[key].clone()
+        return out
 
     @host
     def match_many(self, described: list[tuple[Any, Any]]) -> list[dict[str, torch.Tensor]]:
@@ -156,8 +162,8 @@ class Portable(Runner):
         outs = match_many(self.net.matcher, described)
         return [
             {
-                "keypoints1": f1["keypoints"][0],
-                "keypoints2": f2["keypoints"][0],
+                "keypoints1": f1["keypoints"][0].clone(),
+                "keypoints2": f2["keypoints"][0].clone(),
                 "pairs": o["matches"],
                 "scores": o["scores"],
             }

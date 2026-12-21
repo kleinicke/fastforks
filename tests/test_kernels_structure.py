@@ -27,15 +27,22 @@ from test_golden import API, GOLDEN, SMALLEST, TASK
 # (`_FastBackbone`, `_FusedHead`) holds its modules deeper than `held_modules` looks (the other DA3 entries count only
 # the camera decoder).
 EXPECTED: dict[str, tuple[int, int, dict[str, int]]] = {
-    "aanet-sceneflow@1": (  # deform overrides: fused deform_conv kernels (kernel round 10-29)
+    "aanet-sceneflow@1": (  # deform overrides: fused deform_conv kernels; block epilogues with the hitnet_conv card lib
         668,
         68,
         {
+            "AdaptiveAggregationModule.forward": 6,
+            "BasicBlock._c1": 12,
+            "BasicBlock._c2": 12,
+            "BasicBlock.forward": 12,
             "BatchNorm2d.forward": 117,
+            "Bottleneck.forward": 7,
             "Conv2d.forward": 171,
+            "DeformBottleneck.forward": 6,
             "DeformConv2d.forward": 15,
             "DeformSimpleBottleneck.forward": 9,
             "DisparityEstimation.forward": 1,
+            "FeaturePyramidNetwork.forward": 1,
             "ModulatedDeformConv.modulated_deform_conv": 15,
             "SimpleBottleneck.forward": 9,
             "StereoDRNetRefinement.forward": 2,
@@ -50,6 +57,7 @@ EXPECTED: dict[str, tuple[int, int, dict[str, int]]] = {
             "DinoVisionTransformer.get_intermediate_layers": 1,
             "InstanceNorm2d.forward": 2,
             "KernelsWindowAttention.attn": 10,
+            "LN16.forward": 147,
             "MemEffAttention.forward": 24,
             "ResidualBlock.forward": 6,
         },
@@ -100,10 +108,10 @@ EXPECTED: dict[str, tuple[int, int, dict[str, int]]] = {
             "ResidualBlock.forward": 6,
         },
     ),
-    "depth-anything-v2-s@1": (209, 26, {}),
+    "depth-anything-v2-s@1": (209, 26, {"LayerNorm.forward": 25}),
     "depth-pro@1": (1249, 150, {}),
-    "distill-any-depth-s@1": (209, 26, {}),  # the family smallest since 2026-11-10; same structure as DAv2-S
-    "dinov2-vits14@1": (211, 26, {}),
+    "distill-any-depth-s@1": (209, 26, {"LayerNorm.forward": 25}),
+    "dinov2-vits14@1": (211, 26, {"LayerNorm.forward": 25}),
     "dinov3-convnext-tiny@1": (
         0,
         0,
@@ -213,9 +221,10 @@ EXPECTED: dict[str, tuple[int, int, dict[str, int]]] = {
             "InstanceNorm2d.forward": 3,
         },
     ),
-    "lotus-normal-d-v1-1@1": (855, 48, {}),
-    "marigold-depth-v1-1@1": (852, 48, {}),
-    "marigold-normals-lcm-v0-1@1": (852, 48, {}),
+    # SD2 kernels networks drop their prompt and timestep projections once the constants are computed (5caeed3ad).
+    "lotus-normal-d-v1-1@1": (795, 48, {}),
+    "marigold-depth-v1-1@1": (795, 48, {}),
+    "marigold-normals-lcm-v0-1@1": (795, 48, {}),
     "metric3d-vit-large@1": (
         584,
         52,
@@ -297,6 +306,7 @@ EXPECTED: dict[str, tuple[int, int, dict[str, int]]] = {
             "Backbone.forward": 1,
             "InstanceNorm2d.forward": 2,
             "KernelsWindowAttention.attn": 10,
+            "LN16.forward": 38,
             "ResidualBlock.forward": 6,
         },
     ),
@@ -365,7 +375,7 @@ EXPECTED: dict[str, tuple[int, int, dict[str, int]]] = {
             "ResidualBlock.forward": 14,
         },
     ),
-    "stablenormal-turbo@1": (1146, 69, {}),
+    "stablenormal-turbo@1": (1062, 69, {}),
     "unidepth-v2-vitl14@1": (614, 80, {"UniDepthV2.stacking_fn": 1}),
     "unik3d-vitl@1": (482, 50, {}),
     "waft-stereo-s@1": (
@@ -469,4 +479,8 @@ def test_kernels_passes_convert_as_before(ref):
         model = load_and_call(ref)
     except (WeightsDownloadError, KernelUnavailableError) as e:  # weights or kernel binaries not local (offline)
         pytest.skip(f"{ref}: not available locally: {e}")
-    assert structure(model) == EXPECTED[ref]
+    expected = EXPECTED[ref]
+    if ref == "dinov3-vits16@1" and "torch_ln" in model.card.kernel_libs_on(torch.device("cuda")):
+        # Only measured targets use torch_ln. Two normalizations per block and one after the last block.
+        expected = (125, 0, {"LayerNorm.forward": 25})
+    assert structure(model) == expected

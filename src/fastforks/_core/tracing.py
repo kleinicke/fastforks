@@ -24,6 +24,11 @@ def in_onnx_export() -> bool:
     return onnx is not None and onnx.is_in_onnx_export()
 
 
+def fixed_onnx_shape(*dims: int) -> bool:
+    """Whether an ONNX export can unroll a loop over these dimensions without specializing symbolic sizes."""
+    return in_onnx_export() and all(isinstance(d, int) for d in dims)
+
+
 EXPORTING_FOR_MLX: contextvars.ContextVar[bool] = contextvars.ContextVar("mlx_exporting", default=False)
 """True while a network is exported for the MLX replay: models pick a functional, cond-free form."""
 

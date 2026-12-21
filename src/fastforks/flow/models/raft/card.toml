@@ -5,7 +5,7 @@ tier = "stable"
 outputs = ["flow"]
 uses = ["cuda_graphs", "mlx_port", "mlx_skeleton", "mlx_wrap", "raft_engine"]  # fastforks.shared modules this family imports
 limitations = [
-  "TensorRT 11.4 cannot build a 1080x1920 engine: Myelin autotuning asks for a 20.97 GB buffer in the all-pairs correlation lookup (more than the 16 GB of an RTX 5060 Ti), whatever the optimization level, workspace or aux streams.",
+  "At 1080 x 1920 the fixed TensorRT 11.4 engines used up to 12672 MiB on an RTX 5060 Ti. Individual predictions can differ from portable FP16. On KITTI 2015 train resized to this input, the largest per-pair EPE difference was 15.18 px (raft-large, pair 000056).",
 ]
 
 [upstream]
@@ -34,6 +34,7 @@ pad = { multiple = 8, mode = "centre", fill = "replicate" }  # upstream RAFT Inp
 
 [options]
 iters = { default = 12, min = 1 }  # flow updates (torchvision's num_flow_updates)
+corr = { default = "auto", choices = ["auto", "volume", "window"], effect = "speed" }  # portable: "window" computes each lookup window from the feature maps (no all-pairs volume: O(HW) memory, slower); "auto" does so when the fp32 volume won't fit in free device memory (Orin Nano 8 GB at 1080p)
 cuda_graphs = { default = true, effect = "speed" }  # kernels: replay a CUDA graph for small repeated shapes (false: eager, no extra memory)
 
 [params]

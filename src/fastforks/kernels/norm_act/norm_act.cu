@@ -52,3 +52,28 @@ extern "C" __global__ void gn_silu_cl(const half* x, half* out, const float2* st
                  return __float2half_rn(y / (1.f + expf(-y)));
              });
 }
+
+// Channels-last fp16 InstanceNorm apply + PReLU in place (DISK's U-Net blocks): `v = fp16(x * s[n, c] + t[n, c])`
+// as the per-sample affine epilogue writes it, then torch's fp16 prelu `v > 0 ? v : fp16(w[c] * v)`. One pass over
+// the map and all samples in one launch, instead of one epilogue per sample and a PReLU pass.
+// x [N, H, W, C] contiguous, C % 8 == 0; s, t fp32 [N, C]; w fp32 [C]; spatial = H * W.
+extern "C" __global__ void in_prelu_cl(__half* __restrict__ x, const float* __restrict__ s,
+                                       const float* __restrict__ t, const float* __restrict__ w, long long vectors,
+                                       long long spatial, int C) {
+    const int packs = C / 8;
+    for (long long i = (long long)blockIdx.x * blockDim.x + threadIdx.x; i < vectors;
+         i += (long long)gridDim.x * blockDim.x) {
+        const int c0 = (int)(i % packs) * 8;
+        const long long n = i / packs / spatial;
+        uint4 raw = reinterpret_cast<uint4*>(x)[i];
+        __half* h = reinterpret_cast<__half*>(&raw);
+#pragma unroll
+        for (int j = 0; j < 8; ++j) {
+            float v = __half2float(h[j]);
+            v = __fadd_rn(__fmul_rn(v, s[n * C + c0 + j]), t[n * C + c0 + j]);  // two roundings, as the epilogue
+            v = __half2float(__float2half(v));
+            h[j] = v > 0.f ? __float2half(v) : __float2half(w[c0 + j] * v);
+        }
+        reinterpret_cast<uint4*>(x)[i] = raw;
+    }
+}

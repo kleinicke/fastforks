@@ -25,6 +25,7 @@ from fastforks.matting._decoder import fold_residual_adds, fuse_resize_cat, trac
 from fastforks.matting._runner import Forward, Runner, scale
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cnn_kernels import ACT, CL, conv_ep, conv_relu_add, fold_bn, fuse_narrow, prepare_generic
+from fastforks.shared.cuda_graphs import TunableImageGraph
 
 from .net import ISNetDIS
 from .net.isnet import REBNCONV
@@ -47,14 +48,14 @@ def _cpu_net(ctx: Context, *, fold: bool) -> torch.nn.Module:
 _TINY = 1e-8  # fixed: our floor of the normalisation divisors (constant image / map: not 0 / 0)
 
 
-class _Matting(Runner):
+class _Matting(TunableImageGraph, Runner):
     """Resize, normalise, network (`d1`), resize back, min-max."""
 
     Params = Params
     net: torch.nn.Module
     dtype: torch.dtype
 
-    def _net(self, x: torch.Tensor) -> torch.Tensor:
+    def _forward_crop(self, x: torch.Tensor) -> torch.Tensor:
         return self.net(x)[0][0]
 
     def __call__(self, image: torch.Tensor, trimap: torch.Tensor | None) -> dict[str, torch.Tensor]:  # noqa: ARG002 - unused
@@ -135,16 +136,17 @@ class Kernels(_Matting):
 
             self.resize, self.norm = torch_resize, norm
 
-    def _net(self, x: torch.Tensor) -> torch.Tensor:
+    def _forward_crop(self, x: torch.Tensor) -> torch.Tensor:
         return self.net(x.contiguous(memory_format=CL))[0][0]
 
     def __call__(self, image: torch.Tensor, trimap: torch.Tensor | None) -> dict[str, torch.Tensor]:
         """`_Matting.__call__`; with `torch_resize` the resizes, normalisations and layout changes as 3 kernels."""
-        tr, s = self.resize, self.ctx.params.size
-        if tr is None or not (image.dtype == torch.float32 and image.shape[1] == 3 and tr.supported(image)):  # noqa: PLR2004 - RGB
+        tr, s, norm = self.resize, self.ctx.params.size, self.norm  # set together
+        rgb = image.dtype == torch.float32 and image.shape[1] == 3  # noqa: PLR2004 - RGB
+        if tr is None or norm is None or not (rgb and tr.supported(image)):
             return super().__call__(image, trimap)
-        y = self._net(tr.bilinear_cl(image, (s, s), *self.norm))  # ty: ignore[not-iterable]
-        return {"alpha": tr.bilinear_minmax(y, image.shape[-2:], _TINY)[:, 0]}  # ty: ignore[invalid-argument-type]
+        y = self._net(tr.bilinear_cl(image, (s, s), *norm))
+        return {"alpha": tr.bilinear_minmax(y, image.shape[-2:], _TINY)[:, 0]}
 
 
 RUNNERS = {

@@ -3,27 +3,28 @@
 from __future__ import annotations
 
 import functools
-import math
 from typing import TYPE_CHECKING
 
-import torch
-
 from fastforks._core.checkpoint import check_fits
+from fastforks._core.half import half_weights
+from fastforks._core.patch import override
 from fastforks.flow._runner import Forward, Runner
 from fastforks.shared import mlx_wrap
-from fastforks.shared.cuda_graphs import SmallShapeGraphs
+from fastforks.shared.cuda_graphs import SmallShapeGraphs, TunablePairGraph
 
-from .net import RADIUS, NeuFlow, _grid
+from .net import ConvBlock, NeuFlow
 from .params import Params
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    import torch
+
     from fastforks._core.kernels import CubinModule
     from fastforks.flow._runner import Context
 
 
-class Portable(Runner):
+class Portable(TunablePairGraph, Runner):
     """Plain PyTorch; in fp16 the convolutions and the cross-attention run under autocast, the volume is fp16."""
 
     dtypes = ("float32", "float16")
@@ -45,9 +46,11 @@ class Portable(Runner):
         if ctx.device.type == "cuda" and self.net.fp16:
             # channels-last weights: cuDNN's fp16 kernels skip the NCHW<->NHWC conversion around each conv
             # (1080p portable 84.8 -> 82.1 ms, kernels 71.7 -> 68.8 ms and 652 -> 517 MB; RTX 5060 Ti, Windows)
-            self.net.to(memory_format=torch.channels_last)
+            # Refinement reuses the same filters at every step. Keep autocast's GEMM operands
+            # in half between calls, leaving normalization and the flow updates in float32.
+            half_weights(self.net)
 
-    def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
+    def _forward_pair(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
         """Flow of a padded batch."""
         return {"flow": self.net(image1, image2, self.ctx.params.iters)}
 
@@ -60,33 +63,33 @@ class Portable(Runner):
 def _kernel_lookup(k: CubinModule, features: torch.Tensor) -> Callable[[torch.Tensor], torch.Tensor]:
     """The 9 x 9 window of the correlation computed on the fly by `raft_flow`'s lookup: O(HW) memory, no volume.
 
+    On supported builds 8 x 4 pixels share a tensor-core GEMM over their window (one warp per pixel
+    where the windows spread); measured: Orin, 1080x1920 pair, 378 ms with the warp-per-pixel lookup vs 317 ms.
+
     Same operands as the portable path (the fp16 features), fp32 sums and bilinear weights; the window is written in
     fp16, which the refinement convolutions cast it to anyway.
     """
-    f0, f1 = (f.to(torch.float16).permute(0, 2, 3, 1).contiguous() for f in features.chunk(2, dim=0))
-    b, h, w, c = f0.shape
-    side = (2 * RADIUS + 1) ** 2
+    from fastforks.kernels.raft_flow import single_level_lookup  # noqa: PLC0415 - kernels only
 
-    def lookup(flow: torch.Tensor) -> torch.Tensor:
-        coords = (_grid(flow) + flow).permute(0, 2, 3, 1).contiguous()
-        out = torch.empty(b, h, w, side, dtype=torch.float16, device=flow.device)
-        for i in range(b):  # one warp per pixel, 8 warps per block
-            k.launch(
-                "corr_lookup_c128_r4_l1",
-                (-(-h * w // 8), 1, 1),
-                (256, 1, 1),
-                f0[i],
-                f1[i],
-                h,
-                w,
-                coords[i],
-                out[i],
-                side,
-                1 / math.sqrt(c),
-            )
-        return out.permute(0, 3, 1, 2)
+    return single_level_lookup(k, *features.chunk(2, dim=0))
 
-    return lookup
+
+def _norm_act(block: ConvBlock, norm: torch.nn.BatchNorm2d, x: torch.Tensor) -> torch.Tensor:
+    from fastforks.kernels import flow_upsample  # noqa: PLC0415 - kernels only
+
+    if (y := flow_upsample.bn_leaky_(x, norm, block.relu.negative_slope)) is not None:
+        return y
+    return block.relu(norm(x))  # older builds, other layouts
+
+
+def _conv_block(block: ConvBlock, x: torch.Tensor) -> torch.Tensor:
+    """Upstream `ConvBlock.forward` with each BatchNorm and LeakyReLU as one in-place pass (`flow_upsample.bn_leaky_`).
+
+    Orin 1080p: cuDNN's channels-last inference batch norm and torch's activation are two passes over the backbone's
+    largest maps.
+    """
+    x = _norm_act(block, block.norm1, block.conv1(x))
+    return _norm_act(block, block.norm2, block.conv2(x))
 
 
 _GRAPH_PIXELS = 1_000_000  # fixed: batch x padded H x W; launch-bound up to 544x960, 720x1280 still gains 6 %
@@ -108,6 +111,10 @@ class Kernels(Portable):
         from fastforks.kernels import raft_flow  # noqa: PLC0415 - needs the kernel library
 
         self.net.correlate = functools.partial(_kernel_lookup, raft_flow.load(ctx.device))
+        if self.net.fp16 and "flow_upsample" in ctx.card.kernel_libs_on(ctx.device):
+            for block in self.net.modules():
+                if isinstance(block, ConvBlock):
+                    override(block, _conv_block)
         self._graphs = SmallShapeGraphs(self._run, pixels=_GRAPH_PIXELS, graphs=_GRAPHS, enabled=ctx.params.cuda_graphs)
 
     def _run(self, image1: torch.Tensor, image2: torch.Tensor) -> torch.Tensor:

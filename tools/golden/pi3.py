@@ -55,10 +55,12 @@ def network(repo: Path, weights: Path) -> Any:  # noqa: ANN401 - upstream module
     return net.eval()
 
 
-def predict(net: Any, img: torch.Tensor, *, bf16: bool = False) -> dict[str, torch.Tensor]:  # noqa: ANN401
+def predict(
+    net: torch.nn.Module, img: torch.Tensor, *, bf16: bool = False, pixel_limit: int = PIXEL_LIMIT
+) -> dict[str, torch.Tensor]:
     """`[V, 3, H, W]` in `[0, 1]` -> the runner's maps (the authors' bf16 autocast if `bf16`)."""
     h0, w0 = img.shape[-2:]
-    hn, wn = network_size(h0, w0)
+    hn, wn = network_size(h0, w0, pixel_limit)
     x = F.interpolate(img, (hn, wn), mode="bicubic", align_corners=False, antialias=True).clamp(0, 1)
     with torch.no_grad(), torch.autocast(img.device.type, torch.bfloat16, enabled=bf16):
         p = net(x[None])

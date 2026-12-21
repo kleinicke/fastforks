@@ -5,6 +5,7 @@ tier = "experimental"
 outputs = ["depth"]
 uses = ["host_blocks", "mlx_bilinear", "mlx_resize", "mlx_weights", "nf4", "torch_rng"]  # fastforks.shared modules this family imports (NF4 weights, host-streamed blocks)
 limitations = [
+  "CUDA kernels mode expands each NF4 projection once per group of up to eight images and 786,432 pixels after resizing. Larger images run individually. With stream=True each group shares one transformer upload. Attention and seeded noise match separate calls.",
   "20 B transformer in 4 bit: 8.4 GB of weights; by default (`stream=True`, CUDA) it runs in ~1-4 GB of device memory from 8.4 GB of page-locked host RAM (load fails with an error when less is free); `stream=False` keeps it resident (about 9-11 GB of device memory, 16 GB cards: up to ~1024 px).",
   "Diffusion model: the portable VAE draws its posterior noise with a CPU generator seeded with `seed`. The authors' default path draws from the device generator.",
   "The first-ten iBims-1 and NYUv2 comparisons use the same seeded posterior noise for both implementations. The original uses the authors' NF4 weights with BF16 autocast.",

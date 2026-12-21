@@ -80,7 +80,7 @@ def _blocks(sd: Mapping[str, Any], prefix: str, dt: mx.Dtype, *, fold: bool) -> 
         hidden = int(sd[f"{b}mlp.w3.weight"].shape[1])
 
         def take(k: str, b: str = b) -> np.ndarray:
-            return mf.np64(sd[b + k])
+            return mf.np32(sd[b + k])
 
         for name in ("norm1", "norm2"):
             for kind in ("weight", "bias"):
@@ -140,10 +140,10 @@ class _Info:
         w = _blocks(sd, f"{p}.self_attention_blocks", dt, fold=False)
         self.weights = [_one(w, i) for i in range(len(w) // 14)]
         c = int(sd[f"{p}.norm.weight"].shape[0])
-        self.norm_w = mf.put((c,), mx.float32, lambda: mf.np64(sd[f"{p}.norm.weight"]))
-        self.norm_b = mf.put((c,), mx.float32, lambda: mf.np64(sd[f"{p}.norm.bias"]))
-        self.view_pos = mf.put((c,), mx.float32, lambda: mf.np64(sd[f"{p}.view_pos_table"])[0])
-        self.scale_token = mf.put((c,), mx.float32, lambda: mf.np64(sd["scale_token"]))
+        self.norm_w = mf.put((c,), mx.float32, lambda: mf.np32(sd[f"{p}.norm.weight"]))
+        self.norm_b = mf.put((c,), mx.float32, lambda: mf.np32(sd[f"{p}.norm.bias"]))
+        self.view_pos = mf.put((c,), mx.float32, lambda: mf.np32(sd[f"{p}.view_pos_table"])[0])
+        self.scale_token = mf.put((c,), mx.float32, lambda: mf.np32(sd["scale_token"]))
         self.fn = mx.compile(_blk)
         self.dt = dt
 
@@ -195,8 +195,8 @@ class _Up:
         """Convert `name`'s `[in, out, k, k]` weight."""
         i, o, k, _ = (int(n) for n in sd[f"{name}.weight"].shape)
         self.k = k
-        self.w = mf.put((i, k * k * o), dt, lambda: mf.np64(sd[f"{name}.weight"]).transpose(0, 2, 3, 1).reshape(i, -1))
-        self.b = mf.put((k * k * o,), dt, lambda: np.tile(mf.np64(sd[f"{name}.bias"]), k * k))
+        self.w = mf.put((i, k * k * o), dt, lambda: mf.np32(sd[f"{name}.weight"]).transpose(0, 2, 3, 1).reshape(i, -1))
+        self.b = mf.put((k * k * o,), dt, lambda: np.tile(mf.np32(sd[f"{name}.bias"]), k * k))
 
     def __call__(self, x: mx.array) -> mx.array:
         """`[N, H, W, in]` -> `[N, k H, k W, out]`."""
@@ -240,8 +240,8 @@ class _Dpt:
         f32 = mx.float32  # the last 1 x 1 conv: float32
         k = int(sd["dense_head.1.conv2.2.weight"].shape[0])
         c = int(sd["dense_head.1.conv2.2.weight"].shape[1])
-        self.w3 = mf.put((c, k), f32, lambda: mf.np64(sd["dense_head.1.conv2.2.weight"])[:, :, 0, 0].T)
-        self.b3 = mf.put((k,), f32, lambda: mf.np64(sd["dense_head.1.conv2.2.bias"]))
+        self.w3 = mf.put((c, k), f32, lambda: mf.np32(sd["dense_head.1.conv2.2.weight"])[:, :, 0, 0].T)
+        self.b3 = mf.put((k,), f32, lambda: mf.np32(sd["dense_head.1.conv2.2.bias"]))
         self.maps = stepped(self._maps)
         self.fuse = stepped(self._fuse)
         self.tail = stepped(self._tail)
@@ -295,8 +295,8 @@ class _Pose:
         def linear(name: str) -> tuple[mx.array, mx.array]:
             o, i = (int(n) for n in sd[f"{name}.weight"].shape[:2])
             return (
-                mf.put((i, o), f32, lambda: mf.np64(sd[f"{name}.weight"]).reshape(o, i).T),
-                mf.put((o,), f32, lambda: mf.np64(sd[f"{name}.bias"])),
+                mf.put((i, o), f32, lambda: mf.np32(sd[f"{name}.weight"]).reshape(o, i).T),
+                mf.put((o,), f32, lambda: mf.np32(sd[f"{name}.bias"])),
             )
 
         self.proj = linear("pose_head.proj")
@@ -332,8 +332,8 @@ class _Scale:
         def linear(name: str) -> tuple[mx.array, mx.array]:
             o, i = (int(n) for n in sd[f"{name}.weight"].shape)
             return (
-                mf.put((i, o), f32, lambda: mf.np64(sd[f"{name}.weight"]).T),
-                mf.put((o,), f32, lambda: mf.np64(sd[f"{name}.bias"])),
+                mf.put((i, o), f32, lambda: mf.np32(sd[f"{name}.weight"]).T),
+                mf.put((o,), f32, lambda: mf.np32(sd[f"{name}.bias"])),
             )
 
         self.proj = linear("scale_head.proj")
@@ -511,7 +511,7 @@ class MlxMapAnything:
         c = int(sd[f"{p}.cls_token"].shape[-1])
 
         def take(k: str) -> np.ndarray:
-            return mf.np64(sd[k])
+            return mf.np32(sd[k])
 
         rows = int(sd[f"{p}.pos_embed"].shape[1]) - 1
         self.patch_w = mf.put(

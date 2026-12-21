@@ -33,6 +33,14 @@ geometry's plan of the slab's winning engine and knobs (timed in full if it has 
 at 128^3 tunes in ~0.14 instead of ~1 s and runs 4.2 instead of 10 ms (first plan; torch: 5.6 ms). A slab geometry
 is timed once per depth-slab family; a 16-slice slab is timed with one run per plan (its runs take milliseconds).
 
+cuDNN older than 9.10 (JetPack 6's 9.3 on a Jetson Orin): cuDNN's first heuristic plan is poor there, so every conv
+is tuned as with `tune=True` (a bias is added after the conv, not in a conv + bias plan): realplksr at 512 x 512 runs
+1.03 s instead of 2.75 s (portable: 2.21 s). Transposed convs are tuned the same way. The tuned plan of a conv or
+transposed conv is then also timed against torch's own conv, which runs the geometry where it is faster (fp32
+accumulation costs nothing extra on Orin; `_torch_wins`). So on Orin the plans compute in FLOAT, not HALF: the same
+speed (rtdetrv2-s, isnet, fast-acvnet, crestereo, rife within +-2 %), and fp16 accumulation moved bisenet's face
+parsing logits past their golden there.
+
 Per-shape dispatch: by default (`BUILD_AFTER = 0`) a geometry (shapes + strides) gets its plan on its first call, so
 every call of a model returns the same output, the first call at a new size included (it pays the plan builds: ~1-13
 ms for a stereo net, twice that through ctypes). With `BUILD_AFTER = n > 0` (a module setting read on every model
@@ -65,6 +73,7 @@ import torch.nn.functional as F
 
 from fastforks._core.errors import KernelUnavailableError
 from fastforks._core.kernels import call_index, cuda_device, current_stream, note_fallback, shared_library
+from fastforks._core.patch import is_base, override
 from fastforks.kernels.cudnn_hacc import _backend
 
 if TYPE_CHECKING:
@@ -84,6 +93,9 @@ _SEEN_MAX = 4096  # geometries remembered as seen (LRU)
 _PACKS = 16  # variant packs kept per plan (a geometry used at several places of a model: one per place)
 TUNE_REPS = 2  # timed runs per plan of a tuned geometry (after one warm-up run; a depth slab: 1, its runs take ms)
 TUNE_SLACK = 1.05  # a tuned geometry keeps the first plan in heuristic order at most this much slower than the fastest
+_FP32_ARCH = (8, 7)  # Jetson Orin: fp32 accumulation runs at the fp16 rate, so its convs compute in FLOAT
+_FP32: dict[int, bool] = {}
+_TUNE_ALL_BELOW = 91000  # cuDNN older than this (JetPack 6's 9.3): every conv is tuned, see the module docstring
 TUNE_DEPTH = 16  # a deeper tuned 3D conv is timed on its first this many output slices (module docstring)
 _X, _W, _Y, _B, _V = 1, 2, 3, 4, 5  # tensor uids of a conv graph (bias, the conv's virtual output before the bias)
 
@@ -93,6 +105,15 @@ class _Defer:
 
 
 _DEFER = _Defer()
+
+
+def _fp32(device: torch.device) -> bool:
+    """Whether `device`'s convs compute in FLOAT: a Jetson Orin (`_FP32_ARCH`), where it is free (module docstring)."""
+    d = cuda_device(device).index
+    on = _FP32.get(d)
+    if on is None:
+        on = _FP32[d] = torch.cuda.get_device_capability(d) == _FP32_ARCH
+    return on
 
 
 def _bias_configs(graph: _backend.Desc) -> Iterator[_backend.Desc]:
@@ -171,10 +192,11 @@ class CudnnHalfConv:
                 raise KernelUnavailableError(
                     _NAME,
                     f"needs cuDNN >= {_backend.version_str(_backend.MIN_VERSION)}, torch loaded cuDNN "
-                    f"{_backend.version_str(v)}: install a newer torch (or nvidia-cudnn-cu12/13 9.10+)",
+                    f"{_backend.version_str(v)}: install a newer torch (or its nvidia-cudnn-cu12/13 wheel)",
                 )
             self.handle = _backend.create_handle()
             self.tag = f"cudnn_hacc@cudnn{v}"
+            self._tune_all = v < _TUNE_ALL_BELOW
         except (OSError, AttributeError, _backend.CudnnError) as e:
             raise KernelUnavailableError(_NAME, f"cuDNN 9's backend API is not usable: {e}") from e
         self._builder = _builder()
@@ -188,6 +210,8 @@ class CudnnHalfConv:
         self._stream = -1  # the stream the handle is bound to
         # the handle's stream binding + execute, and the plan caches, are shared by all threads
         self._lock = threading.Lock()
+        # tune-all hosts: geometry -> torch's conv timed faster than the tuned plan (Jetson Orin, see the docstring)
+        self._torch_faster: dict[tuple[Any, ...], bool] = {}
 
     def _build(  # noqa: PLR0913 - one geometry: shapes, output strides, padding, stride, dilation, kind
         self,
@@ -230,6 +254,7 @@ class CudnnHalfConv:
                 dilation=dil,
                 uid=_W,
                 cache=self._descs,
+                fp32=_fp32(x.device),
             )
             if self._builder is not None and tune is None:  # the first heuristic config in one native call (same plan)
                 r = self._builder.plan(
@@ -249,6 +274,7 @@ class CudnnHalfConv:
                 uids=(_X, _W, _Y),
                 dgrad=dgrad,
                 cache=self._descs,
+                fp32=_fp32(x.device),
             )
         except _backend.CudnnError as e:  # no half-compute graph for this geometry
             log.debug("cudnn_hacc: no half-compute graph for %s * %s: %s", tuple(x.shape), tuple(w.shape), e)
@@ -297,6 +323,7 @@ class CudnnHalfConv:
                     uids=(_X, _W, _Y),
                     dgrad=False,
                     cache=self._descs,
+                    fp32=_fp32(x.device),
                 )
             except _backend.CudnnError:
                 return None
@@ -385,6 +412,7 @@ class CudnnHalfConv:
                 uids=(_X, _W, _Y),
                 dgrad=False,
                 cache=self._descs,
+                fp32=_fp32(x.device),
                 bias=(_B, _V),
             )
             for cfg in _bias_configs(g):
@@ -443,6 +471,35 @@ class CudnnHalfConv:
             note_fallback("cudnn_hacc", f"{key[0]} {' '.join(map(str, key[1:3]))}")
         return e
 
+    def _torch_wins(
+        self, key: tuple[Any, ...], e: _Plan, x: torch.Tensor, w: torch.Tensor, run_torch: Callable[[], object]
+    ) -> bool:
+        """Tune-all hosts: True if torch's conv of `key` was timed faster than its tuned plan (timed once per geometry).
+
+        On a Jetson Orin fp32 accumulation runs at the fp16 rate, so the half-accumulate plans gain nothing over
+        cuDNN's own conv, and torch's picks are faster for some geometries: RIFE 4.25 at 1080p took 183 ms with every
+        conv as a plan, 166 ms with torch's convs. Under CUDA graph capture an untimed geometry keeps its plan.
+        """
+        if (won := self._torch_faster.get(key)) is not None:
+            return won
+        if torch.cuda.is_current_stream_capturing():
+            return False
+        y = torch.empty(e.out_shape, device=x.device, dtype=x.dtype, memory_format=_memory_format(x.dim()))
+        stream = torch.cuda.current_stream()
+        times = []
+        for run in (lambda: self._execute(e, x, w, y), run_torch):
+            run()  # warm-up (torch's first call picks its algorithm)
+            start, end = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
+            start.record(stream)
+            for _ in range(TUNE_REPS):
+                run()
+            end.record(stream)
+            times.append((start, end))
+        end.synchronize()
+        plan_ms, torch_ms = (s.elapsed_time(e) for s, e in times)
+        won = self._torch_faster[key] = torch_ms < plan_ms
+        return won
+
     def _defer(self, key: tuple[Any, ...]) -> bool:
         """Count one call of a geometry without a plan; True: run it as a torch convolution this time."""
         if BUILD_AFTER <= 0 or torch.cuda.is_current_stream_capturing():
@@ -500,10 +557,14 @@ class CudnnHalfConv:
         conv + bias plan (`_backend.op_graph`), one pass over `y` instead of a separate `add_`, where cuDNN has a
         precompiled one. Its engine is cuDNN's first for that graph, often not the conv plan's: the fp16 sums differ
         from the unfused call's by fp16 rounding (the plans are faster as well: 9.3 -> 8.3 ms for a 256 -> 256 3x3
-        conv at 307 x 1920, 1.44 -> 0.71 ms for 32 -> 32 at 1088 x 1920 on an RTX 5060 Ti).
+        conv at 307 x 1920, 1.44 -> 0.71 ms for 32 -> 32 at 1088 x 1920 on an RTX 5060 Ti). Only channel counts that
+        are multiples of 8 fuse: for others cuDNN's first conv + bias engines (39, 11) sum in plain fp16 and are slower
+        (64 -> 1 1x1 at 320 x 480: mean error 0.0101 vs 0.0082, 0.117 vs 0.062 ms; 3 -> 64 3x3: 0.0056 vs 0.0036,
+        0.305 vs 0.141 ms), which moved GeoCalib's focal length by 2 px (results/kopt_2026-12-09/geocalib).
 
         `tune`: the geometry's plan is the fastest one timed on its first call (module docstring; no bias plan).
         """
+        tune = tune or self._tune_all
         mf = _memory_format(x.dim())
         x = x.contiguous(memory_format=mf)
         dil = tuple(dilation or (1,) * (w.dim() - 2))
@@ -524,14 +585,25 @@ class CudnnHalfConv:
             and b.shape[0] == w.shape[0]
             and b.is_contiguous()
             and b.data_ptr() % 16 == 0
+            and w.shape[0] % 8 == 0
+            and w.shape[1] % 8 == 0
         )
         geometry = (x.shape, w.shape, w.stride(), tuple(padding), tuple(stride), dil, x.device.index)
         key = ("conv_bias" if fuse else "conv_tuned" if tune else "conv", *geometry)
         e = self._plan(key, lambda: self._build(x, w, None, padding, stride, dilation=dil, bias=fuse, tune=scratch()))
+        if (
+            isinstance(e, _Plan)
+            and self._tune_all
+            and self._torch_wins(key, e, x, w, lambda: _torch_conv(x, w, None, padding, stride, dil))
+        ):
+            e = None
         if not isinstance(e, _Plan):
-            y = _torch_conv(x, w, b, padding, stride, dil).contiguous(memory_format=mf)
+            # an epilogue takes the bias of a torch conv too (PyTorch's cuDNN conv adds it in a pass of its own; a
+            # pointwise GEMM fuses it): EMA-VFI's 16-channel full-resolution conv + PReLU on the Orin, 4 -> 2 passes
+            late = epilogue is not None and b is not None and not _pointwise(x, w, padding, stride)
+            y = _torch_conv(x, w, None if late else b, padding, stride, dil).contiguous(memory_format=mf)
             if epilogue is not None:
-                epilogue(y, None)
+                epilogue(y, b if late else None)
             return y
         y = torch.empty(e.out_shape, device=x.device, dtype=x.dtype, memory_format=mf)
         self._execute(e, x, w, y, b if e.bias else None)
@@ -563,9 +635,24 @@ class CudnnHalfConv:
         _check_inputs(x, w)
         op = tuple(output_padding or (0,) * (w.dim() - 2))
         key = ("dgrad", x.shape, w.shape, w.stride(), tuple(padding), tuple(stride), op, x.device.index)
-        e = self._plan(key, lambda: self._build(x, w, None, padding, stride, dgrad=True, output_padding=op))
+
+        def scratch() -> tuple[torch.Tensor, torch.Tensor] | None:  # a tuned plan's timing output
+            if not self._tune_all:
+                return None
+            shape = _out_shape(x, w, padding, stride, dgrad=True, output_padding=op)
+            return x, torch.empty(shape, device=x.device, dtype=x.dtype, memory_format=mf)
+
+        e = self._plan(
+            key, lambda: self._build(x, w, None, padding, stride, dgrad=True, output_padding=op, tune=scratch())
+        )
+        deconv = F.conv_transpose2d if x.dim() == 4 else F.conv_transpose3d  # noqa: PLR2004 - NCHW
+        if (
+            isinstance(e, _Plan)
+            and self._tune_all
+            and self._torch_wins(key, e, x, w, lambda: deconv(x, w, None, stride, padding, op))
+        ):
+            e = None
         if not isinstance(e, _Plan):
-            deconv = F.conv_transpose2d if x.dim() == 4 else F.conv_transpose3d  # noqa: PLR2004 - NCHW
             return deconv(x, w, None, stride, padding, op).contiguous(memory_format=mf)
         y = torch.empty(e.out_shape, device=x.device, dtype=x.dtype, memory_format=mf)
         self._execute(e, x, w, y)
@@ -589,6 +676,7 @@ class CudnnHalfConv:
                 f"got {tuple(y.shape)} {y.dtype} on {y.device}"
             )
             raise ValueError(msg)
+        tune = tune or self._tune_all
         key = ("conv_into", x.shape, w.shape, x.stride(), w.stride(), y.stride(), padding, stride, x.device.index, tune)
         timing = (x, y) if tune else None
         e = self._plan(key, lambda: self._build(x, w, y.stride(), pad, st, y_shape=y.shape, tune=timing))
@@ -817,3 +905,41 @@ def conv_half_acc(  # noqa: PLR0913, PLR0917 - the conv geometry
 ) -> torch.Tensor:
     """`CudnnHalfConv.conv` of the process-wide instance."""
     return _instance().conv(x, w, b, padding, stride, dilation, fuse_bias=fuse_bias, epilogue=epilogue, tune=tune)
+
+
+def module_conv(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
+    """`conv(x)` as `conv_half_acc` on `x.half()` (its bias added after the conv), for `override(conv, module_conv)`."""
+    return conv_half_acc(x.half(), conv.weight, conv.bias, conv.padding, conv.stride, conv.dilation)  # ty: ignore[invalid-argument-type]
+
+
+def module_conv_fused_bias(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
+    """`module_conv` with the bias inside cuDNN's conv + bias plan (faster where cuDNN has such a plan)."""
+    return conv_half_acc(x.half(), conv.weight, conv.bias, conv.padding, conv.stride, conv.dilation, fuse_bias=True)  # ty: ignore[invalid-argument-type]
+
+
+def module_deconv(deconv: torch.nn.ConvTranspose2d, x: torch.Tensor) -> torch.Tensor:
+    """`deconv(x)` as `deconv_half_acc` (its bias added after), for `override(deconv, module_deconv)`."""
+    y = deconv_half_acc(x, deconv.weight, deconv.padding, deconv.stride, deconv.output_padding)  # ty: ignore[invalid-argument-type]
+    return y if deconv.bias is None else y.add_(deconv.bias.view(1, -1, 1, 1))
+
+
+def route_convs(module: torch.nn.Module) -> int:
+    """Route the plain fp16 `Conv2d`s of `module` through `module_conv_fused_bias`; returns how many.
+
+    Plain: groups 1, dilation 1, zero numeric padding. Their weights go channels-last. The bias in the plan measured
+    0.8-2.1 % faster than bias-after for every family on this router (results/kopt_2026-12-09/swin_mlp_wide.md).
+    """
+    n = 0
+    for m in module.modules():
+        if (
+            is_base(m, torch.nn.Conv2d)
+            and m.groups == 1
+            and m.dilation == (1, 1)
+            and m.padding_mode == "zeros"
+            and not isinstance(m.padding, str)
+            and m.weight.dtype == torch.float16
+        ):
+            m.weight.data = m.weight.data.contiguous(memory_format=torch.channels_last)
+            override(m, module_conv_fused_bias)
+            n += 1
+    return n

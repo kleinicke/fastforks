@@ -19,7 +19,7 @@ import functools
 import math
 import numbers
 import operator
-from typing import TYPE_CHECKING, ClassVar, Protocol, Self, TypeAlias, TypeVar, runtime_checkable
+from typing import TYPE_CHECKING, ClassVar, Protocol, TypeAlias, TypeVar, runtime_checkable
 
 import numpy as np
 
@@ -32,6 +32,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     import torch
+
+    from fastforks._core.compat import Self
 else:
     torch = lazy("torch")
 

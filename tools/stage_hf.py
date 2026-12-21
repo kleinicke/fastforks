@@ -1,6 +1,6 @@
 """Stage our Hugging Face repos (kernel binaries, golden outputs, converted weights) in a local directory (no upload).
 
-    uv run python tools/stage_hf.py kernels OUT [--from build/kernels] [--standin]
+    uv run python tools/stage_hf.py kernels OUT [--from build/kernels --from DIR2 ...] [--standin]
     uv run python tools/stage_hf.py goldens OUT --from $FASTFORKS_GOLDEN_PATH [--from DIR2 ...] [--skip-missing]
         [--standin]
     FASTFORKS_WEIGHTS_PATH=... uv run python tools/stage_hf.py mirrors OUT [--standin]
@@ -48,12 +48,16 @@ import shutil
 import subprocess
 import sys
 import time
-import tomllib
 import urllib.error
 import urllib.request
 from http import HTTPStatus
 from pathlib import Path
 from typing import TYPE_CHECKING
+
+if sys.version_info >= (3, 11):
+    import tomllib
+else:  # Python 3.10: fastforks-core depends on tomli there
+    import tomli as tomllib
 
 import gen_docs
 import goldens as store
@@ -72,11 +76,11 @@ ROOT = Path(__file__).resolve().parents[1]
 KERNELS = ROOT / "src" / "fastforks" / "kernels"
 WEIGHTS_REPOS = Path(__file__).with_name("weights_repos.toml")
 GITHUB = "https://github.com/kleinicke/fastforks"
-KERNELS_REPO = "https://huggingface.co/fastforks/kernels"
+KERNELS_REPO = "https://huggingface.co/fastforks/kernel-libs"
 HF_URL = r"https://huggingface\.co/([^/]+/[^/]+)/resolve/"
 RESERVED_REPOS = frozenset({"kernels", "goldens", "reference-outputs", "mirrors", "fastforks"})
 REPOS = {
-    "kernels": ("fastforks/kernels", "model"),
+    "kernels": ("fastforks/kernel-libs", "model"),
     "goldens": ("fastforks/reference-outputs", "dataset"),
     "mirrors": ("fastforks/mirrors", "model"),
     "weights": ("fastforks/<weights>", "model"),
@@ -93,28 +97,56 @@ def _check(src: Path, sha256: str, size: int | None = None) -> None:
         sys.exit(f"{src}: SHA-256 differs from the recorded one")
 
 
-def stage_kernels(src: Path, out: Path) -> list[str]:
-    """Copy the manifest-listed binaries; return the card's table rows."""
+def _check_glibc(path: Path) -> None:
+    """Catch newer glibc imports before staging a Linux desktop build, including on non-Linux hosts."""
+    # The ELF dynamic string table contains the required version names. Check the linked library,
+    # since a newer build host does not necessarily mean any newer symbols were imported.
+    versions = re.findall(rb"GLIBC_(\d+)\.(\d+)(?:\.\d+)?\x00", path.read_bytes())
+    if not versions:
+        sys.exit(f"{path}: missing glibc symbol versions in Linux shared library")
+    major, minor = max((int(a), int(b)) for a, b in versions)
+    if (major, minor) > (2, 34):
+        sys.exit(f"{path}: requires glibc {major}.{minor}, rebuild with a sysroot supporting glibc 2.34")
+
+
+def stage_kernels(srcs: list[Path], out: Path) -> list[str]:
+    """Verify all platform builds before creating the staging directory."""
+    copies: list[tuple[Path, Path]] = []
+    missing = []
     rows = []
     for manifest in sorted(KERNELS.glob("*/manifest*.toml")):  # + manifest.compat.toml (older-driver builds)
         m = tomllib.loads(manifest.read_text(encoding="utf-8"))
         lib = m["name"]
         for f in m["files"].values():
-            _check(src / lib / f["name"], f["sha256"], f["size"])
-            (out / lib).mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(src / lib / f["name"], out / lib / f["name"])
+            name = Path(lib) / f["name"]
+            src = _find_pinned(srcs, name, f["sha256"], f["size"])
+            if src is None:
+                missing.append(str(name))
+            else:
+                if manifest.name in {"manifest.toml", "manifest.compat.toml"} and name.suffix == ".so":
+                    _check_glibc(src)
+                copies.append((src, out / name))
         targets = ", ".join(m["files"])
         rows.append(
             f"| `{lib}` | {m['build_id']} | {m['toolkit']} | {targets} | {m['licence']} | {m['derived_from']} |"
         )
+    if missing:
+        sys.exit("Missing kernel binaries or incorrect size or SHA-256:\n" + "\n".join(missing))
+    for src, dest in copies:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src, dest)
     for name in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
         shutil.copyfile(ROOT / name, out / name)
     return rows
 
 
-def _find_golden(srcs: list[Path], name: str, sha256: str) -> Path | None:
-    """First file `name` (`<ref>.npz`, `<ref>.windows.npz`) in the source directories with that SHA-256, else None."""
-    return next((p for d in srcs if (p := d / name).is_file() and sha256_of(p) == sha256), None)
+def _find_pinned(srcs: list[Path], name: str | Path, sha256: str, size: int | None = None) -> Path | None:
+    """Find the first matching build or reference across local source directories."""
+    for root in srcs:
+        path = root / name
+        if path.is_file() and (size is None or path.stat().st_size == size) and sha256_of(path) == sha256:
+            return path
+    return None
 
 
 def stage_goldens(srcs: list[Path], out: Path, *, skip_missing: bool = False) -> list[str]:
@@ -131,9 +163,9 @@ def stage_goldens(srcs: list[Path], out: Path, *, skip_missing: bool = False) ->
                 sys.exit(f"{ref}: no card variant (a stale golden ref?)")
             # its own file, then any per-OS golden (`<ref>.windows.npz`)
             files = [(local, published, sha) for _, local, published, sha in store.golden_files(ref, entry)]
-            found = [(src, published) for local, published, sha in files if (src := _find_golden(srcs, local, sha))]
+            found = [(src, published) for local, published, sha in files if (src := _find_pinned(srcs, local, sha))]
             if len(found) < len(files):
-                missing = ", ".join(local for local, _, sha in files if _find_golden(srcs, local, sha) is None)
+                missing = ", ".join(local for local, _, sha in files if _find_pinned(srcs, local, sha) is None)
                 if skip_missing:
                     print(f"skipped (no local file with the recorded SHA-256): {missing}", file=sys.stderr)
                     continue
@@ -306,10 +338,13 @@ def stage_weights(out: Path, *, standin: bool = False) -> list[str]:
     return ids
 
 
+# `library_name: fastforks`: without it the hub takes the `kernels` tag for the huggingface/kernels library, whose
+# download counter only counts `_ops.py` requests, so the config.json HEAD of `files.count_download` never counted.
 KERNELS_CARD = """\
 ---
 license: other
 license_name: per-library
+library_name: fastforks
 tags: [cuda, kernels, fastforks, fastforks-kernels]
 ---
 # fastforks kernels
@@ -429,6 +464,7 @@ _PIPELINE = {
     "edges": "image-to-image",  # no line-detection pipeline on the Hub
     "volume": "image-segmentation",
     "ocr": "image-to-text",
+    "vision_language": "image-text-to-text",
 }
 _TASK_TAGS = {
     "stereo": ["stereo", "stereo-matching", "disparity"],
@@ -450,6 +486,7 @@ _TASK_TAGS = {
     "restoration": ["super-resolution", "image-upscaling", "image-restoration"],
     "edges": ["edge-detection", "line-art", "controlnet-preprocessor"],
     "volume": ["medical-imaging", "3d-segmentation", "ct-segmentation"],
+    "vision_language": ["image-captioning", "ocr", "object-detection", "phrase-grounding"],
     "ocr": ["ocr", "text-recognition", "text-detection"],
 }
 _SNIPPET = {
@@ -479,6 +516,7 @@ _SNIPPET = {
         "result = model(ct, spacing=spacing)  # ct: [D, H, W] float32 HU volume; spacing: (z, y, x) in mm\n"
         "result.{out}  # [D, H, W] uint8 label per voxel; result.class_names[k] names label k"
     ),
+    "vision_language": 'result = model("photo.jpg", prompt="<CAPTION>")\nprint(result.parsed["<CAPTION>"])',
     "ocr": (
         'result = model("receipt.jpg")\nresult.texts  # the text lines in reading order\n'
         "result.boxes, result.scores  # [N, 4, 2] quads in input pixels, [N] confidences"
@@ -781,7 +819,7 @@ def _speed_section(task: str, variants: list[Variant]) -> list[str]:
     for heading, head, rows in tables:
         size = sized(heading)
         # one standard size per task; a model without a row there keeps its other tables (the size is in the heading)
-        hit = [i for i in rows if i in ids and (not size or std in {gen_docs._OWN, size} or i not in at_std)]
+        hit = [i for i in rows if i in ids and (not size or std == size or i not in at_std)]
         dups = gen_docs.same_as(hit, {i: rows[i] for i in hit})
         shared |= dups
         hit = [i for i in hit if i not in dups]
@@ -983,7 +1021,7 @@ def _args() -> argparse.Namespace:
         dest="src",
         type=Path,
         action="append",
-        help="source directory (default for kernels: build/kernels); goldens: repeatable, first hash match wins",
+        help="source directory (kernels default: build/kernels). Repeat for kernels or goldens. First hash match wins.",
     )
     ap.add_argument("--skip-missing", action="store_true", help="goldens: leave out refs with no local file")
     ap.add_argument("--check-live", action="store_true", help="cards: compare with the published cards, upload nothing")
@@ -1029,7 +1067,7 @@ def main() -> None:
         print(f"staged {len(ids)} model cards in {out}")
         return
     if a.what == "kernels":
-        rows, card = stage_kernels((a.src or [ROOT / "build" / "kernels"])[0], out), KERNELS_CARD
+        rows, card = stage_kernels(a.src or [ROOT / "build" / "kernels"], out), KERNELS_CARD
     elif a.what == "mirrors":
         rows, card = stage_mirrors(out), MIRRORS_CARD
     elif a.src is None:

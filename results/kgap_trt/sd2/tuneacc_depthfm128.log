@@ -1,0 +1,45 @@
+x[1, 256, 32, 32] w[512, 256, 3, 3] s[1, 1] eng10_k2=0_k13=0_k14=3_k18=0_k23=2: first mean 8.41e-04 max 2.46e-02 | tuned mean 1.26e-03 max 4.57e-02  <<<
+x[1, 512, 32, 32] w[512, 512, 3, 3] s[1, 1] eng10_k2=0_k13=0_k14=3_k18=0_k23=0: first mean 1.18e-03 max 3.86e-02 | tuned mean 1.80e-03 max 5.66e-02  <<<
+x[1, 256, 32, 32] w[512, 256, 1, 1] s[1, 1] eng32_k2=2_k6=3_k13=1_k14=0_k22=1: first mean 5.95e-04 max 2.65e-02 | tuned mean 5.95e-04 max 2.99e-02
+x[1, 512, 33, 33] w[512, 512, 3, 3] s[2, 2] eng23_k2=1_k12=-1_k13=0_k14=4_k15=0_k17=256_k18=1_k23=0: first mean 1.11e-03 max 2.79e-02 | tuned mean 1.10e-03 max 2.60e-02
+x[1, 512, 16, 16] w[512, 512, 3, 3] s[1, 1] eng10_k2=5_k13=1_k14=3_k18=1_k23=0: first mean 5.72e-04 max 1.29e-02 | tuned mean 1.70e-03 max 5.34e-02  <<<
+x[1, 512, 16, 16] w[8, 512, 3, 3] s[1, 1] eng10_k2=8_k13=1_k14=4_k18=0_k23=2: first mean 4.73e-04 max 7.05e-03 | tuned mean 1.54e-03 max 1.83e-02  <<<
+x[1, 8, 16, 16] w[8, 8, 1, 1] s[1, 1] eng32_k2=15_k6=3_k13=1_k14=0_k22=0: first mean 2.33e-04 max 1.19e-03 | tuned mean 2.45e-04 max 1.49e-03
+x[4, 8, 16, 16] w[320, 8, 3, 3] s[1, 1] eng32_k2=15_k6=2_k13=1_k14=0_k22=2: first mean 3.73e-04 max 1.48e-02 | tuned mean 3.46e-04 max 1.57e-02
+x[4, 320, 16, 16] w[320, 320, 3, 3] s[1, 1] eng10_k2=0_k13=0_k14=3_k18=0_k23=0: first mean 5.10e-04 max 9.80e-03 | tuned mean 1.04e-03 max 3.14e-02  <<<
+x[4, 320, 16, 16] w[320, 320, 3, 3] s[2, 2] eng10_k2=0_k13=0_k14=3_k18=0_k23=0: first mean 6.95e-04 max 6.92e-03 | tuned mean 1.59e-03 max 3.07e-02  <<<
+x[4, 320, 8, 8] w[640, 320, 3, 3] s[1, 1] eng10_k2=7_k13=0_k14=4_k18=1_k23=0: first mean 8.05e-04 max 2.09e-02 | tuned mean 1.13e-03 max 3.66e-02
+x[4, 640, 8, 8] w[640, 640, 3, 3] s[1, 1] eng10_k2=7_k13=0_k14=4_k18=1_k23=0: first mean 1.19e-03 max 1.27e-02 | tuned mean 2.19e-03 max 3.50e-02  <<<
+x[4, 320, 8, 8] w[640, 320, 1, 1] s[1, 1] eng10_k2=2_k13=0_k14=3_k18=0_k23=0: first mean 5.81e-04 max 1.74e-02 | tuned mean 5.81e-04 max 1.74e-02
+x[4, 640, 8, 8] w[640, 640, 3, 3] s[2, 2] eng10_k2=7_k13=0_k14=4_k18=1_k23=0: first mean 1.34e-03 max 1.35e-02 | tuned mean 2.15e-03 max 4.18e-02  <<<
+x[4, 640, 4, 4] w[1280, 640, 3, 3] s[1, 1] eng10_k2=5_k13=1_k14=3_k18=1_k23=0: first mean 8.64e-04 max 2.58e-02 | tuned mean 1.64e-03 max 4.70e-02  <<<
+x[4, 1280, 4, 4] w[1280, 1280, 3, 3] s[1, 1] eng10_k2=5_k13=1_k14=3_k18=1_k23=0: first mean 1.46e-03 max 2.16e-02 | tuned mean 2.76e-03 max 4.55e-02  <<<
+x[4, 640, 4, 4] w[1280, 640, 1, 1] s[1, 1] eng10_k2=2_k13=0_k14=3_k18=1_k23=0: first mean 8.07e-04 max 1.19e-02 | tuned mean 8.07e-04 max 1.19e-02
+x[4, 1280, 4, 4] w[1280, 1280, 3, 3] s[2, 2] eng10_k2=5_k13=1_k14=3_k18=1_k23=0: first mean 1.79e-03 max 1.89e-02 | tuned mean 1.79e-03 max 1.89e-02
+x[4, 1280, 2, 2] w[1280, 1280, 3, 3] s[1, 1] eng23_k2=7_k12=2_k13=0_k14=4_k15=0_k17=427_k18=1_k23=0: first mean 5.81e-04 max 6.01e-03 | tuned mean 9.78e-04 max 1.21e-02  <<<
+x[4, 2560, 2, 2] w[1280, 2560, 3, 3] s[1, 1] eng23_k2=7_k12=2_k13=0_k14=4_k15=0_k17=854_k18=1_k23=0: first mean 1.31e-03 max 2.72e-02 | tuned mean 1.31e-03 max 2.72e-02
+x[4, 2560, 2, 2] w[1280, 2560, 1, 1] s[1, 1] eng39_k25=1: first mean 1.67e-03 max 3.21e-02 | tuned mean 1.67e-03 max 3.21e-02
+x[4, 2560, 4, 4] w[1280, 2560, 3, 3] s[1, 1] eng23_k2=7_k12=2_k13=0_k14=4_k15=0_k17=854_k18=1_k23=0: first mean 1.88e-03 max 3.96e-02 | tuned mean 1.88e-03 max 3.96e-02
+x[4, 2560, 4, 4] w[1280, 2560, 1, 1] s[1, 1] eng10_k2=5_k13=1_k14=3_k18=1_k23=0: first mean 9.26e-04 max 9.68e-03 | tuned mean 1.33e-03 max 2.53e-02
+x[4, 1920, 4, 4] w[1280, 1920, 3, 3] s[1, 1] eng23_k2=0_k12=1_k13=1_k14=2_k15=0_k17=960_k18=0_k23=0: first mean 1.01e-03 max 7.84e-02 | tuned mean 2.49e-03 max 2.45e-01  <<<
+x[4, 1920, 4, 4] w[1280, 1920, 1, 1] s[1, 1] eng39_k25=2: first mean 1.50e-03 max 2.74e-02 | tuned mean 1.50e-03 max 2.74e-02
+x[4, 1920, 8, 8] w[640, 1920, 3, 3] s[1, 1] eng23_k2=7_k12=-1_k13=0_k14=4_k15=0_k17=480_k18=1_k23=0: first mean 1.12e-03 max 1.02e-02 | tuned mean 2.02e-03 max 2.20e-02  <<<
+x[4, 1920, 8, 8] w[640, 1920, 1, 1] s[1, 1] eng10_k2=7_k13=0_k14=4_k18=1_k23=0: first mean 9.20e-04 max 1.44e-02 | tuned mean 1.46e-03 max 2.75e-02  <<<
+x[4, 1280, 8, 8] w[640, 1280, 3, 3] s[1, 1] eng10_k2=7_k13=0_k14=4_k18=1_k23=0: first mean 1.70e-03 max 2.54e-02 | tuned mean 3.20e-03 max 6.82e-02  <<<
+x[4, 1280, 8, 8] w[640, 1280, 1, 1] s[1, 1] eng39_k25=1: first mean 1.29e-03 max 1.75e-02 | tuned mean 1.29e-03 max 1.75e-02
+x[4, 960, 8, 8] w[640, 960, 3, 3] s[1, 1] eng23_k2=0_k12=2_k13=1_k14=2_k15=0_k17=320_k18=0_k23=0: first mean 9.33e-04 max 8.20e-03 | tuned mean 1.60e-03 max 1.93e-02  <<<
+x[4, 960, 8, 8] w[640, 960, 1, 1] s[1, 1] eng10_k2=5_k13=1_k14=3_k18=0_k23=1: first mean 1.11e-03 max 2.11e-02 | tuned mean 1.11e-03 max 2.11e-02
+x[4, 960, 16, 16] w[320, 960, 3, 3] s[1, 1] eng23_k2=0_k12=-1_k13=0_k14=3_k15=0_k17=320_k18=1_k23=0: first mean 2.31e-03 max 4.69e-02 | tuned mean 1.94e-03 max 2.42e-02
+x[4, 960, 16, 16] w[320, 960, 1, 1] s[1, 1] eng10_k2=0_k13=0_k14=3_k18=0_k23=1: first mean 1.10e-03 max 4.04e-02 | tuned mean 1.10e-03 max 4.04e-02
+x[4, 640, 16, 16] w[320, 640, 3, 3] s[1, 1] eng10_k2=5_k13=1_k14=3_k18=0_k23=0: first mean 1.40e-03 max 2.18e-02 | tuned mean 1.40e-03 max 2.18e-02
+x[4, 640, 16, 16] w[320, 640, 1, 1] s[1, 1] eng10_k2=0_k13=0_k14=3_k18=0_k23=1: first mean 8.91e-04 max 2.42e-02 | tuned mean 8.91e-04 max 2.42e-02
+x[4, 320, 16, 16] w[4, 320, 3, 3] s[1, 1] eng32_k2=15_k6=3_k13=1_k14=0_k22=1: first mean 1.18e-03 max 1.24e-02 | tuned mean 1.36e-03 max 1.31e-02
+x[4, 4, 16, 16] w[4, 4, 1, 1] s[1, 1] eng11_k3=0: first mean 2.67e-04 max 2.20e-03 | tuned mean 3.64e-04 max 3.54e-03
+x[4, 4, 16, 16] w[512, 4, 3, 3] s[1, 1] eng32_k2=2_k6=1_k13=1_k14=0_k22=1: first mean 3.88e-04 max 1.56e-02 | tuned mean 3.88e-04 max 1.56e-02
+x[4, 512, 16, 16] w[512, 512, 3, 3] s[1, 1] eng10_k2=0_k13=0_k14=3_k18=0_k23=0: first mean 9.49e-04 max 8.96e-02 | tuned mean 1.63e-03 max 1.80e-01  <<<
+x[4, 512, 32, 32] w[512, 512, 3, 3] s[1, 1] eng10_k2=0_k13=0_k14=3_k18=0_k23=0: first mean 1.83e-03 max 4.43e-02 | tuned mean 1.83e-03 max 4.43e-02
+x[4, 256, 64, 64] w[256, 256, 3, 3] s[1, 1] eng10_k2=7_k13=0_k14=4_k18=1_k23=0: first mean 9.20e-04 max 1.72e-02 | tuned mean 1.34e-03 max 2.83e-02
+x[4, 512, 64, 64] w[256, 512, 1, 1] s[1, 1] eng10_k2=0_k13=0_k14=3_k18=0_k23=1: first mean 7.48e-04 max 4.64e-02 | tuned mean 7.48e-04 max 4.64e-02
+x[4, 128, 128, 128] w[128, 128, 3, 3] s[1, 1] eng10_k2=0_k13=0_k14=3_k18=0_k23=0: first mean 9.41e-04 max 3.12e-01 | tuned mean 9.41e-04 max 3.12e-01
+x[4, 256, 128, 128] w[128, 256, 1, 1] s[1, 1] eng39_k25=1: first mean 5.84e-04 max 2.70e-02 | tuned mean 5.84e-04 max 2.70e-02
+x[4, 128, 128, 128] w[3, 128, 3, 3] s[1, 1] eng32_k2=15_k6=3_k13=1_k14=0_k22=0: first mean 7.32e-04 max 4.72e-03 | tuned mean 7.32e-04 max 4.72e-03

@@ -52,6 +52,7 @@ def test_merged_offset_conv() -> None:
     model._prepare_aspp(m)
     torch.testing.assert_close(m._om(x), want)  # ty: ignore[call-non-callable]
     assert m._w.shape == (9 * 16, 16)
+    assert set(m.state_dict()) == {"_om.weight", "_om.bias"}  # no second copy of the packed convolutions
 
 
 def test_swin_sdpa_mask_stride(monkeypatch) -> None:

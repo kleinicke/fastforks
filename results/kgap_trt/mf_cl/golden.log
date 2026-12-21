@@ -1,0 +1,4 @@
+## goldens 2026-12-07 13:35:12
+tests/test_golden.py::test_gpu[megaflow@1-portable] PASSED               [ 50%]
+tests/test_golden.py::test_gpu[megaflow@1-kernels] PASSED                [100%]
+====================== 2 passed, 3459 deselected in 8.10s ======================

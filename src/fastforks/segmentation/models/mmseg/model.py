@@ -22,7 +22,6 @@ from typing import TYPE_CHECKING, Any
 import torch
 import torch.nn.functional as F
 from torch import nn
-from torch.nn.utils.fusion import fuse_conv_bn_weights
 
 from fastforks._core import kernels
 from fastforks._core.checkpoint import load_strict
@@ -32,6 +31,7 @@ from fastforks.segmentation._runner import Forward, Runner, scale
 from fastforks.segmentation.models.mmseg import net as mm
 from fastforks.shared import cnn_kernels as cm
 from fastforks.shared import mlx_wrap
+from fastforks.shared.bn_fold import fuse_conv_bn
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.seginfer import resize, target_size, upsample, upsample_argmax
 
@@ -310,10 +310,8 @@ def fold_batchnorms(model: nn.Module) -> int:
     pairs = _bn_pairs(model)
     for owner, c, b in pairs:
         conv, bn = getattr(owner, c), getattr(owner, b)
-        w, bias = fuse_conv_bn_weights(
-            conv.weight, conv.bias, bn.running_mean, bn.running_var, bn.eps, bn.weight, bn.bias
-        )
-        conv.weight, conv.bias = w, bias
+        fused = fuse_conv_bn(conv, bn)
+        conv.weight, conv.bias = fused.weight, fused.bias
         setattr(owner, b, nn.Identity())
     return len(pairs)
 

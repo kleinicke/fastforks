@@ -11,7 +11,7 @@ limitations = [
   "Frames are resized to 384 x 512 (upstream's default evaluation size), whatever their size and aspect ratio. Upstream reports higher accuracy at larger sizes (TAP-Vid DAVIS AJ 65.9 at 448 x 768, 67.2 at 768 x 1024); the size is a card parameter.",
   "Tracks are sampled bilinearly at the query position; upstream's evaluation rounds the query to the nearest pixel.",
   "One video per call; all queries of a call share the video.",
-  "Kernels hold packed conv weights next to the originals the call reads (+31 MiB) and fragment the allocator: peak reserved is ~70 MiB above portable.",
+  "CUDA kernels release the original layers after packing. On an RTX 5060 Ti with 19 frames at 155 x 234 and four query frames, peak allocation fell from 913 to 849 MiB for AllTracker and from 823 to 802 MiB for Tiny. Tracks and visibility matched bit for bit.",
   "No exportable module: the track set is data-dependent (`torch.compile` runs with graph breaks; ONNX / TensorRT export fails).",
 ]
 
@@ -57,11 +57,11 @@ venue = "ICCV 2025"
 id = "alltracker"  # upstream alltracker.pth; TAP-Vid DAVIS AJ 63.3 at 384 x 512 (upstream README)
 planned = { onnx = "torch.export fails (TorchExportError, step 1/3 of the ONNX export)" }  # known broken in 0.2.0: docs/plans/KNOWN_BROKEN_0.2.1.md
 revision = 1
-weights = [{ name = "alltracker.pth", size = 66005722, sha256 = "ffd9ebcfb6d206d594b646999a150540f92c049cf9b2bf940facf7123f62aa1d", url = "https://huggingface.co/aharley/alltracker/resolve/c8ba31225828cab9ec512d0627f0f826e641a877/alltracker.pth" }]
+weights = [{ name = "alltracker.pth", size = 66005722, sha256 = "ffd9ebcfb6d206d594b646999a150540f92c049cf9b2bf940facf7123f62aa1d", url = "https://huggingface.co/aharley/alltracker/resolve/c8ba31225828cab9ec512d0627f0f826e641a877/alltracker.pth", fp16 = { name = "alltracker-fp16.safetensors", size = 45597864, sha256 = "45f17b0ae025032cfb9f4f2a0f45661c26c7ba7c04ab656916df8729c09a11cd", url = "https://huggingface.co/fastforks/alltracker-fp16/resolve/9254f1b811f23f16e664f8155725b7b9f2ef7326/alltracker-fp16.safetensors" } }]
 
 [[variants]]
 id = "alltracker-tiny"  # upstream alltracker_tiny.pth (Net(16, use_basicencoder=True, no_split=True))
 planned = { onnx = "torch.export fails (TorchExportError, step 1/3 of the ONNX export)" }  # known broken in 0.2.0: docs/plans/KNOWN_BROKEN_0.2.1.md
 revision = 1
 params = { encoder = "basic" }
-weights = [{ name = "alltracker_tiny.pth", size = 25236708, sha256 = "43991b4fcee5bec0f828e7cc556ef3cfa379fc44874f56ccb531f59f5aaf234e", url = "https://huggingface.co/aharley/alltracker/resolve/c8ba31225828cab9ec512d0627f0f826e641a877/alltracker_tiny.pth" }]
+weights = [{ name = "alltracker_tiny.pth", size = 25236708, sha256 = "43991b4fcee5bec0f828e7cc556ef3cfa379fc44874f56ccb531f59f5aaf234e", url = "https://huggingface.co/aharley/alltracker/resolve/c8ba31225828cab9ec512d0627f0f826e641a877/alltracker_tiny.pth", fp16 = { name = "alltracker-tiny-fp16.safetensors", size = 13421488, sha256 = "f4dbc8bdaafe359a1e360a6041541dc0181e3b8759cabe6f09c29dd106985370", url = "https://huggingface.co/fastforks/alltracker-tiny-fp16/resolve/74678ecca59e6ab7a7c96402b38568182d4fce39/alltracker-tiny-fp16.safetensors" } }]

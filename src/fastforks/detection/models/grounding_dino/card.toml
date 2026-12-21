@@ -3,7 +3,7 @@ name = "Grounding DINO, MM-Grounding-DINO and LLMDet (open-vocabulary, Swin-T / 
 summary = "Grounding DINO (Liu et al. 2023, IDEA Research): open-set detection that fuses a Swin image backbone with a BERT text encoder in a DINO-style deformable transformer; each of 900 queries scores every caption token. MM-Grounding-DINO (Zhao et al. 2024, OpenMMLab) is the same network with a scaled, biased contrastive class head and unshared decoder heads, retrained on Objects365, GoldG and V3Det (the `large` variant also on GRIT). LLMDet (Fu et al. 2025, SYSU) is the MM-Grounding-DINO network (same code, same loader) fine-tuned with a large language model's region and image captions as extra supervision; the checkpoints contain the detector only. Pass `text=[...]` at call time (default: the 80 COCO class names), joined into one caption; a class score is the mean token score of its name. Images are resized to 800 px on the short side (at most 1333 on the long side). The portable `module()` is the image side with the COCO caption's text features as constants."
 tier = "experimental"
 outputs = ["boxes", "scores", "labels"]
-uses = ["bert_tokenizer", "mlx_pil", "mlx_port", "mlx_swin", "mlx_vit", "mlx_wrap", "seginfer", "swin_sr"]  # fastforks.shared modules this family imports
+uses = ["activations", "bert_tokenizer", "cuda_graphs", "maskformer", "mlx_pil", "mlx_port", "mlx_swin", "mlx_vit", "mlx_wrap", "seginfer", "swin_sr", "text_cache"]  # fastforks.shared modules this family imports
 limitations = [
   "Requires the optional transformers library (the network is its `GroundingDinoForObjectDetection`).",
   "The original in the benchmarks and goldens is the Hugging Face transformers 5.19.0 port with the authors' weights (IDEA-Research/grounding-dino-*, openmmlab-community/mm_grounding_dino_*); the official GroundingDINO and mmdetection code (their CUDA deformable-attention ops) was not run.",
@@ -51,7 +51,7 @@ mps_dtypes = ["float32"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["msda"]
+kernels = ["msda", "torch_ln", "fvm_seg"]
 
 [output]
 label_set = "coco-80"  # the default queries; `text=` replaces them per call
@@ -82,7 +82,7 @@ id = "grounding-dino-tiny"
 revision = 1
 weights = [
     { name = "gdino-tiny.config.json", size = 1644, sha256 = "eec82c5ab66e16df12a9a212e68ac011779927c2536cf9078658e35d85f0c67a", url = "https://huggingface.co/IDEA-Research/grounding-dino-tiny/resolve/a2bb814dd30d776dcf7e30523b00659f4f141c71/config.json" },
-    { name = "gdino-tiny.model.safetensors", size = 689359096, sha256 = "1a2412ef99bd74bcd3c2a246fa1e48581f8889a1300c9051974741314fc042f3", url = "https://huggingface.co/IDEA-Research/grounding-dino-tiny/resolve/a2bb814dd30d776dcf7e30523b00659f4f141c71/model.safetensors" },
+    { name = "gdino-tiny.model.safetensors", size = 689359096, sha256 = "1a2412ef99bd74bcd3c2a246fa1e48581f8889a1300c9051974741314fc042f3", url = "https://huggingface.co/IDEA-Research/grounding-dino-tiny/resolve/a2bb814dd30d776dcf7e30523b00659f4f141c71/model.safetensors", fp16 = { name = "grounding-dino-tiny-fp16.safetensors", size = 564203456, sha256 = "92285f1413db8fc6b840a7ebe6ea082168b9d44d3ea8920907d3fcff9af3b411", url = "https://huggingface.co/fastforks/grounding-dino-tiny-fp16/resolve/c4459381c800935f0536fbd9cafc9c1ad8267344/grounding-dino-tiny-fp16.safetensors" } },
     { name = "bert-uncased.vocab.txt", size = 231508, sha256 = "07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3", url = "https://huggingface.co/IDEA-Research/grounding-dino-tiny/resolve/a2bb814dd30d776dcf7e30523b00659f4f141c71/vocab.txt" },
 ]
 
@@ -92,7 +92,7 @@ revision = 1
 licence = { evidence = "https://huggingface.co/IDEA-Research/grounding-dino-base/blob/12bdfa3120f3e7ec7b434d90674b3396eccf88eb/README.md", training_data = ["coco", "objects365"], training_note = "Grounding DINO-B: COCO, Objects365, GoldG (Flickr30k Entities + GQA / Visual Genome images), Cap4M (web image-caption pairs with pseudo-boxes), OpenImages, ODinW-35 and RefCOCO; only COCO and Objects365 have dataset ids here (the authors' model table, github.com/IDEA-Research/GroundingDINO README)." }
 weights = [
     { name = "gdino-base.config.json", size = 1737, sha256 = "eda416dae6f49419ff831b1c190ec430a060b19aae688dbaf2425a075b650608", url = "https://huggingface.co/IDEA-Research/grounding-dino-base/resolve/12bdfa3120f3e7ec7b434d90674b3396eccf88eb/config.json" },
-    { name = "gdino-base.model.safetensors", size = 933400872, sha256 = "5548f844c928c4b6f411fa8cbcc2bfa8dbbba437cb1d513975519f93c2a9ed21", url = "https://huggingface.co/IDEA-Research/grounding-dino-base/resolve/12bdfa3120f3e7ec7b434d90674b3396eccf88eb/model.safetensors" },
+    { name = "gdino-base.model.safetensors", size = 933400872, sha256 = "5548f844c928c4b6f411fa8cbcc2bfa8dbbba437cb1d513975519f93c2a9ed21", url = "https://huggingface.co/IDEA-Research/grounding-dino-base/resolve/12bdfa3120f3e7ec7b434d90674b3396eccf88eb/model.safetensors", fp16 = { name = "grounding-dino-base-fp16.safetensors", size = 688407136, sha256 = "a96a96a249aec97ea5f07a8baf3e4f8c4205b80a170f66f85931def79ff1c26e", url = "https://huggingface.co/fastforks/grounding-dino-base-fp16/resolve/2ecd5eba1ed14fcb8ed3185b618ffc9129b6c006/grounding-dino-base-fp16.safetensors" } },
     { name = "bert-uncased.vocab.txt", size = 231508, sha256 = "07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3", url = "https://huggingface.co/IDEA-Research/grounding-dino-base/resolve/12bdfa3120f3e7ec7b434d90674b3396eccf88eb/vocab.txt" },
 ]
 
@@ -103,7 +103,7 @@ params = { arch = "MMGroundingDinoForObjectDetection" }
 licence = { evidence = "https://huggingface.co/openmmlab-community/mm_grounding_dino_tiny_o365v1_goldg_v3det/blob/ef2053aa1e0cc9d9cee1df31ca919ee9aae4fc8e/README.md", training_data = ["objects365"], training_note = "MM-Grounding-DINO-T (o365v1_goldg_v3det): Objects365 v1, GoldG (Flickr30k Entities + GQA / Visual Genome images) and V3Det; no COCO, so its COCO numbers are zero-shot (mmdetection configs/mm_grounding_dino README; paper arXiv:2401.02361)." }
 weights = [
     { name = "mmgdino-tiny.config.json", size = 2697, sha256 = "cb8ffc83fa083aebe4a72d4714c759568b4001b32e28a1850e8c2f30c1db5923", url = "https://huggingface.co/openmmlab-community/mm_grounding_dino_tiny_o365v1_goldg_v3det/resolve/ef2053aa1e0cc9d9cee1df31ca919ee9aae4fc8e/config.json" },
-    { name = "mmgdino-tiny.model.safetensors", size = 692015412, sha256 = "ad9d9f5f8a94f1bb1ca1969e52e47ce31e97875f80ee07740c74e341839b8755", url = "https://huggingface.co/openmmlab-community/mm_grounding_dino_tiny_o365v1_goldg_v3det/resolve/ef2053aa1e0cc9d9cee1df31ca919ee9aae4fc8e/model.safetensors" },
+    { name = "mmgdino-tiny.model.safetensors", size = 692015412, sha256 = "ad9d9f5f8a94f1bb1ca1969e52e47ce31e97875f80ee07740c74e341839b8755", url = "https://huggingface.co/openmmlab-community/mm_grounding_dino_tiny_o365v1_goldg_v3det/resolve/ef2053aa1e0cc9d9cee1df31ca919ee9aae4fc8e/model.safetensors", fp16 = { name = "mm-grounding-dino-tiny-fp16.safetensors", size = 565538724, sha256 = "9b186ec5b3f3a3d762d6e082c0d1ae703a8a42906dbc3c091ba773c6d7ef9579", url = "https://huggingface.co/fastforks/mm-grounding-dino-tiny-fp16/resolve/5cde86066c1dab8bb4cfee9d132f19117cd1486e/mm-grounding-dino-tiny-fp16.safetensors" } },
     { name = "bert-uncased.vocab.txt", size = 231508, sha256 = "07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3", url = "https://huggingface.co/openmmlab-community/mm_grounding_dino_tiny_o365v1_goldg_v3det/resolve/ef2053aa1e0cc9d9cee1df31ca919ee9aae4fc8e/vocab.txt" },
 ]
 
@@ -114,7 +114,7 @@ params = { arch = "MMGroundingDinoForObjectDetection" }
 licence = { evidence = "https://huggingface.co/openmmlab-community/mm_grounding_dino_base_o365v1_goldg_v3det/blob/6f52a61753b22842954209e4b190b22135c57bf0/README.md", training_data = ["objects365"], training_note = "MM-Grounding-DINO-B (o365v1_goldg_v3det): Objects365 v1, GoldG (Flickr30k Entities + GQA / Visual Genome images) and V3Det; no COCO, so its COCO numbers are zero-shot (mmdetection configs/mm_grounding_dino README; paper arXiv:2401.02361)." }
 weights = [
     { name = "mmgdino-base.config.json", size = 2701, sha256 = "3e48e01f93f7d94b3b5301e19da35ef6b4a2b6f5c10a3c14d8e39bb72ec92291", url = "https://huggingface.co/openmmlab-community/mm_grounding_dino_base_o365v1_goldg_v3det/resolve/6f52a61753b22842954209e4b190b22135c57bf0/config.json" },
-    { name = "mmgdino-base.model.safetensors", size = 936057092, sha256 = "c0b2e1d6ba3ff6c5f2737d22830157ab9859b23db6cb84e513ec3b1da66f5d8d", url = "https://huggingface.co/openmmlab-community/mm_grounding_dino_base_o365v1_goldg_v3det/resolve/6f52a61753b22842954209e4b190b22135c57bf0/model.safetensors" },
+    { name = "mmgdino-base.model.safetensors", size = 936057092, sha256 = "c0b2e1d6ba3ff6c5f2737d22830157ab9859b23db6cb84e513ec3b1da66f5d8d", url = "https://huggingface.co/openmmlab-community/mm_grounding_dino_base_o365v1_goldg_v3det/resolve/6f52a61753b22842954209e4b190b22135c57bf0/model.safetensors", fp16 = { name = "mm-grounding-dino-base-fp16.safetensors", size = 690006508, sha256 = "820085b7dcf1c1155a28e55630543c2098213b6730df0f66c103a3de6a1b6561", url = "https://huggingface.co/fastforks/mm-grounding-dino-base-fp16/resolve/3f741963f94761006e6e461afbccbbdbf08d8761/mm-grounding-dino-base-fp16.safetensors" } },
     { name = "bert-uncased.vocab.txt", size = 231508, sha256 = "07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3", url = "https://huggingface.co/openmmlab-community/mm_grounding_dino_base_o365v1_goldg_v3det/resolve/6f52a61753b22842954209e4b190b22135c57bf0/vocab.txt" },
 ]
 
@@ -125,7 +125,7 @@ params = { arch = "MMGroundingDinoForObjectDetection" }
 licence = { evidence = "https://huggingface.co/openmmlab-community/mm_grounding_dino_large_all/blob/0445d0a0ae5f0fa6be689cf7243d4d0ef4ba7de0/README.md", training_data = ["objects365"], training_note = "MM-Grounding-DINO-L (large_all): Objects365 v1, GoldG (Flickr30k Entities + GQA / Visual Genome images), GRIT and V3Det. The `all` recipe's exact data list is in the mmdetection configs/mm_grounding_dino README (not re-checked here), so its COCO numbers are not claimed as zero-shot (paper arXiv:2401.02361)." }
 weights = [
     { name = "mmgdino-large.config.json", size = 2727, sha256 = "7669f371f9ae2d642881ecd7b1769095384439c8a9e01b5f958eaed298919cb2", url = "https://huggingface.co/openmmlab-community/mm_grounding_dino_large_all/resolve/0445d0a0ae5f0fa6be689cf7243d4d0ef4ba7de0/config.json" },
-    { name = "mmgdino-large.model.safetensors", size = 1376363740, sha256 = "1802856b98c66cdf6c4b1e9841320f7b76b039c9cb54e88061de1c2517b53822", url = "https://huggingface.co/openmmlab-community/mm_grounding_dino_large_all/resolve/0445d0a0ae5f0fa6be689cf7243d4d0ef4ba7de0/model.safetensors" },
+    { name = "mmgdino-large.model.safetensors", size = 1376363740, sha256 = "1802856b98c66cdf6c4b1e9841320f7b76b039c9cb54e88061de1c2517b53822", url = "https://huggingface.co/openmmlab-community/mm_grounding_dino_large_all/resolve/0445d0a0ae5f0fa6be689cf7243d4d0ef4ba7de0/model.safetensors", fp16 = { name = "mm-grounding-dino-large-fp16.safetensors", size = 910530940, sha256 = "39ca2c1a28d03f8fc14786540d90e5fc63480175767b416467df14f14210eb46", url = "https://huggingface.co/fastforks/mm-grounding-dino-large-fp16/resolve/b586b6d289423d91c7fb5ae2f89da9f35ab741dd/mm-grounding-dino-large-fp16.safetensors" } },
     { name = "bert-uncased.vocab.txt", size = 231508, sha256 = "07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3", url = "https://huggingface.co/openmmlab-community/mm_grounding_dino_large_all/resolve/0445d0a0ae5f0fa6be689cf7243d4d0ef4ba7de0/vocab.txt" },
 ]
 
@@ -136,7 +136,7 @@ params = { arch = "MMGroundingDinoForObjectDetection" }
 licence = { evidence = "https://huggingface.co/iSEE-Laboratory/llmdet_tiny/blob/d05199165a19320a9236396e20fca0a5e065189c/README.md", training_data = ["objects365"], training_note = "LLMDet (GroundingCap-1M: GoldG grounding data with LLM-generated region and image captions; Objects365 and V3Det as in MM-Grounding-DINO); the data list is from the paper and card (not re-checked against the training configs), so COCO numbers are not claimed as zero-shot; only Objects365 has a dataset id here (paper arXiv:2501.18954)." }
 weights = [
     { name = "llmdet-tiny.config.json", size = 2697, sha256 = "cb8ffc83fa083aebe4a72d4714c759568b4001b32e28a1850e8c2f30c1db5923", url = "https://huggingface.co/iSEE-Laboratory/llmdet_tiny/resolve/d05199165a19320a9236396e20fca0a5e065189c/config.json" },
-    { name = "llmdet-tiny.model.safetensors", size = 692015412, sha256 = "f0e476be3d65c7c50e13029b0adc4bb5d4e05f3eb6d7bb04856578095e6ad92f", url = "https://huggingface.co/iSEE-Laboratory/llmdet_tiny/resolve/d05199165a19320a9236396e20fca0a5e065189c/model.safetensors" },
+    { name = "llmdet-tiny.model.safetensors", size = 692015412, sha256 = "f0e476be3d65c7c50e13029b0adc4bb5d4e05f3eb6d7bb04856578095e6ad92f", url = "https://huggingface.co/iSEE-Laboratory/llmdet_tiny/resolve/d05199165a19320a9236396e20fca0a5e065189c/model.safetensors", fp16 = { name = "llmdet-tiny-fp16.safetensors", size = 565538724, sha256 = "d8ab1a1eb7507154f2853ef3d9f5cf0444971db413d7e0093d1642ff671c0bc5", url = "https://huggingface.co/fastforks/llmdet-tiny-fp16/resolve/d7e897c72e934ab1f66000a760ec05733d03235b/llmdet-tiny-fp16.safetensors" } },
     { name = "bert-uncased.vocab.txt", size = 231508, sha256 = "07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3", url = "https://huggingface.co/iSEE-Laboratory/llmdet_tiny/resolve/d05199165a19320a9236396e20fca0a5e065189c/vocab.txt" },
 ]
 
@@ -147,7 +147,7 @@ params = { arch = "MMGroundingDinoForObjectDetection" }
 licence = { evidence = "https://huggingface.co/iSEE-Laboratory/llmdet_base/blob/3537869413e7dca01cfd86d6ab10553b72e4fe29/README.md", training_data = ["objects365"], training_note = "LLMDet (GroundingCap-1M: GoldG grounding data with LLM-generated region and image captions; Objects365 and V3Det as in MM-Grounding-DINO); the data list is from the paper and card (not re-checked against the training configs), so COCO numbers are not claimed as zero-shot; only Objects365 has a dataset id here (paper arXiv:2501.18954)." }
 weights = [
     { name = "llmdet-base.config.json", size = 2701, sha256 = "3e48e01f93f7d94b3b5301e19da35ef6b4a2b6f5c10a3c14d8e39bb72ec92291", url = "https://huggingface.co/iSEE-Laboratory/llmdet_base/resolve/3537869413e7dca01cfd86d6ab10553b72e4fe29/config.json" },
-    { name = "llmdet-base.model.safetensors", size = 936057092, sha256 = "c93836ae10b5f8220b4fa853ea1a3e1c0fb3a12fb0d085f2c42dd211f081dfb8", url = "https://huggingface.co/iSEE-Laboratory/llmdet_base/resolve/3537869413e7dca01cfd86d6ab10553b72e4fe29/model.safetensors" },
+    { name = "llmdet-base.model.safetensors", size = 936057092, sha256 = "c93836ae10b5f8220b4fa853ea1a3e1c0fb3a12fb0d085f2c42dd211f081dfb8", url = "https://huggingface.co/iSEE-Laboratory/llmdet_base/resolve/3537869413e7dca01cfd86d6ab10553b72e4fe29/model.safetensors", fp16 = { name = "llmdet-base-fp16.safetensors", size = 690006508, sha256 = "9c987fe25ca20bb999385a00190678e459fc89545df57f7bf08d3e7c4994fdd2", url = "https://huggingface.co/fastforks/llmdet-base-fp16/resolve/52c06edd2a67a476f5ddaa038395e647d7388a3b/llmdet-base-fp16.safetensors" } },
     { name = "bert-uncased.vocab.txt", size = 231508, sha256 = "07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3", url = "https://huggingface.co/iSEE-Laboratory/llmdet_base/resolve/3537869413e7dca01cfd86d6ab10553b72e4fe29/vocab.txt" },
 ]
 
@@ -158,6 +158,6 @@ params = { arch = "MMGroundingDinoForObjectDetection" }
 licence = { evidence = "https://huggingface.co/iSEE-Laboratory/llmdet_large/blob/bec37f296f05b22f6c6b39bc05a6c611239f4e31/README.md", training_data = ["objects365"], training_note = "LLMDet (GroundingCap-1M: GoldG grounding data with LLM-generated region and image captions; Objects365 and V3Det as in MM-Grounding-DINO); the data list is from the paper and card (not re-checked against the training configs), so COCO numbers are not claimed as zero-shot; only Objects365 has a dataset id here (paper arXiv:2501.18954)." }
 weights = [
     { name = "llmdet-large.config.json", size = 2727, sha256 = "7669f371f9ae2d642881ecd7b1769095384439c8a9e01b5f958eaed298919cb2", url = "https://huggingface.co/iSEE-Laboratory/llmdet_large/resolve/bec37f296f05b22f6c6b39bc05a6c611239f4e31/config.json" },
-    { name = "llmdet-large.model.safetensors", size = 1376363740, sha256 = "6799bea5a4fe67ddda9ba55cf46cff06ae82653f3415e2d7d08428e02f3a0766", url = "https://huggingface.co/iSEE-Laboratory/llmdet_large/resolve/bec37f296f05b22f6c6b39bc05a6c611239f4e31/model.safetensors" },
+    { name = "llmdet-large.model.safetensors", size = 1376363740, sha256 = "6799bea5a4fe67ddda9ba55cf46cff06ae82653f3415e2d7d08428e02f3a0766", url = "https://huggingface.co/iSEE-Laboratory/llmdet_large/resolve/bec37f296f05b22f6c6b39bc05a6c611239f4e31/model.safetensors", fp16 = { name = "llmdet-large-fp16.safetensors", size = 910530940, sha256 = "521d0b3a74a94d56ec4fa0039f4070c6f597ea3c40831d5bc1275e4efdc31721", url = "https://huggingface.co/fastforks/llmdet-large-fp16/resolve/bf7205efcc737ea4a0cf20136e2a44fbd55b81f3/llmdet-large-fp16.safetensors" } },
     { name = "bert-uncased.vocab.txt", size = 231508, sha256 = "07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3", url = "https://huggingface.co/iSEE-Laboratory/llmdet_large/resolve/bec37f296f05b22f6c6b39bc05a6c611239f4e31/vocab.txt" },
 ]

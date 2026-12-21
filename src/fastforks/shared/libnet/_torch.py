@@ -19,17 +19,24 @@ from typing import TYPE_CHECKING, Any
 
 import torch
 
-from fastforks._core.checkpoint import load_mapped_safetensors, load_strict, mismatch_details, torch_mismatch
-from fastforks._core.deferred_init import deferred_library_inits
+from fastforks._core.checkpoint import (
+    load_mapped_safetensors,
+    load_strict,
+    mismatch_details,
+    read_ahead,
+    torch_mismatch,
+)
+from fastforks._core.deferred_init import deferred_library_inits, twin_wanted
 from fastforks._core.errors import (
     CardError,
     CheckpointMismatchError,
     MissingDependencyError,
     install_hint,
 )
+from fastforks._core.half import graph_sized
 from fastforks._core.runner import Runner
 from fastforks._optimize import HACC_PIX, optimize
-from fastforks.shared.cuda_graphs import SmallShapeGraphs
+from fastforks.shared.cuda_graphs import SmallShapeGraphs, TunableImageGraph, graph_replay_allowed
 
 from . import Params, mlx_runner
 
@@ -165,6 +172,19 @@ def _mapped_timm(
     return net.eval()
 
 
+def _build_twin(ctx: Context, index: int, kwargs: dict[str, Any]) -> torch.nn.Module:
+    """`build` as the lazy twin: the checkpoint's own tensors, no init, no second copy (for a port that converts it)."""
+    from fastforks.shared.mlx_wrap import lazy_build  # noqa: PLC0415 - imports this module's torch
+
+    if ctx.user_state is None:
+        read_ahead(ctx.weights()[index])  # the conversion reads the memory-mapped file while it computes
+    token = twin_wanted.set(False)
+    try:
+        return lazy_build(lambda: _build_eager(ctx, index, **kwargs))
+    finally:
+        twin_wanted.reset(token)
+
+
 def build(ctx: Context, index: int = 0, **kwargs: Any) -> torch.nn.Module:  # noqa: ANN401 - library keyword args
     """The library's network for `ctx.params` with the variant's weight file `index`, in eval mode on the CPU.
 
@@ -176,6 +196,13 @@ def build(ctx: Context, index: int = 0, **kwargs: Any) -> torch.nn.Module:  # no
         MissingDependencyError: The library is not installed.
         CardError: Unknown library.
     """
+    if twin_wanted.get():
+        return _build_twin(ctx, index, kwargs)
+    return _build_eager(ctx, index, **kwargs)
+
+
+def _build_eager(ctx: Context, index: int, **kwargs: Any) -> torch.nn.Module:  # noqa: ANN401 - library keyword args
+    """`build` without the lazy twin."""
     p = ctx.params
     if p.library == "timm":
         implementation = _mapped_timm_implementation(ctx, index) if "num_classes" not in kwargs else None
@@ -252,7 +279,9 @@ class _LibRunner(Runner):
             fuse_convs=self.fuse_convs,
             cast_cpu_weights=ctx.mode == "kernels",
             probe_batchnorm=self._probe_batchnorm(net),
+            retain_original=False,
         )
+        del net  # drop the pre-trace module before collecting cycles and releasing the CUDA cache
         if ctx.device.type == "cuda":  # the fp32 weights and the BatchNorm-fold probe stay cached otherwise
             gc.collect()  # fold / probe copies are reference cycles: free them before the cache is released
             torch.cuda.empty_cache()
@@ -270,10 +299,17 @@ class _LibRunner(Runner):
         return {"logits": self.net(image)}
 
 
-class Portable(_LibRunner):
+class Portable(TunableImageGraph, _LibRunner):
     """Plain PyTorch through `fastforks._optimize` (BatchNorm folding, fused attention, fp16: NHWC CUDA, NCHW MPS)."""
 
     dtypes = ("float32", "float16")
+
+    def _forward_crop(self, image: torch.Tensor) -> torch.Tensor:
+        return self.net(image)
+
+    def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
+        """Logits of the transformed batch, with optional local CUDA graph replay."""
+        return {"logits": self._net(image)}
 
     def module(self) -> torch.nn.Module:
         """The optimised network (shared weights): transformed images `[B, 3, h, w]` -> logits.
@@ -297,7 +333,10 @@ class Kernels(_LibRunner):
     """Our kernels through `fastforks._optimize` (fp16-accumulate convolutions, fused epilogues and attention).
 
     A repeated small batch (`_GRAPH_PIXELS`) replays a CUDA graph (`fastforks.shared.cuda_graphs`): the eager forward is
-    launch-bound there. The output is a fresh tensor per call; `release_graphs()` frees the graphs and their pool.
+    launch-bound there. By default, a small call admitted for graphs runs its token GEMMs of at most
+    `conv_ops.LIN_GRAPH_ROWS` rows on cuBLAS (`graph_sized`: faster in a replay), so replays and the eager first call
+    agree. Some single-crop models fix the GEMM choice independently of replay. Each call returns a fresh tensor.
+    `release_graphs()` frees the graphs and their pool.
     """
 
     _graph_capture_warmup = True
@@ -305,13 +344,32 @@ class Kernels(_LibRunner):
     def __init__(self, ctx: Context) -> None:
         """Build and optimise the network; set up the graph cache."""
         super().__init__(ctx)
+        # On SM120, toggling small GEMMs at capture can change logits and even the top class.
+        # Use the same GEMMs for each affected single crop whether or not its graph replays.
+        self._single_cublas: bool | None = None
+        if (
+            sys.platform == "linux"
+            and ctx.device.type == "cuda"
+            and torch.cuda.get_device_capability(ctx.device) == (12, 0)
+        ):
+            if ctx.card.family == "vit":
+                self._single_cublas = True
+            elif (
+                ctx.card.family in {"deit", "dinov2_linear_cls", "convnextv2", "swin", "nsfw_vit"}
+                or ctx.variant.ref == "wd-convnext-tagger-v3@1"
+            ):
+                self._single_cublas = False
         if "dw_conv" in ctx.card.kernel_libs_on(ctx.device):  # ConvNeXt dwconv + LayerNorm in one launch
             from fastforks._optimize.transformer import convnext_dw_ln  # noqa: PLC0415
 
             self.net.report["convnext_dw_ln"] = convnext_dw_ln(self.net)
         self._graphs = SmallShapeGraphs(
-            self.net, pixels=_GRAPH_PIXELS, graphs=_GRAPHS, capture_warmup=self._graph_capture_warmup
+            self.net, pixels=_GRAPH_PIXELS, graphs=_GRAPHS, capture_warmup=self._needs_capture_warmup
         )
+
+    def _needs_capture_warmup(self, image: torch.Tensor) -> bool:
+        # The preceding eager call already prepared the fixed single crop with these fused GEMMs.
+        return self._graph_capture_warmup and not (self._single_cublas is False and image.shape[0] == 1)
 
     def release_graphs(self) -> None:
         """Free the CUDA graphs and their memory pool on the device."""
@@ -319,7 +377,12 @@ class Kernels(_LibRunner):
 
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """Logits `[B, classes]` of a transformed batch (a CUDA graph replay for small repeated batches)."""
-        return {"logits": self._graphs(image)}
+        small = image.is_cuda and image.shape[0] * image.shape[-2] * image.shape[-1] <= _GRAPH_PIXELS
+        cublas = self._single_cublas if image.shape[0] == 1 else None
+        if cublas is None:
+            cublas = graph_replay_allowed()
+        with graph_sized() if small and cublas else contextlib.nullcontext():
+            return {"logits": self._graphs(image)}
 
 
 class CNNKernels(Kernels):

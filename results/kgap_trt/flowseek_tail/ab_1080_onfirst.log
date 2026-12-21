@@ -1,0 +1,4 @@
+{"ref": "flowseek-t", "cutlass_tail": true, "input": "1080x1920", "ms": 146.41, "rounds": [146.342, 146.556, 146.41], "first_s": 0.445, "peak_over_resident_mib": 634.3, "resident_mib": 279.4, "commit": "410432088", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-06 23:35", "command": "results/kgap_trt/flowseek_tail/ab.py 1080 1920 flowseek-t"}
+{"ref": "flowseek-t", "cutlass_tail": false, "input": "1080x1920", "ms": 151.855, "rounds": [151.855, 151.931, 151.738], "first_s": 0.151, "peak_over_resident_mib": 602.3, "resident_mib": 503.4, "commit": "410432088", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-06 23:35", "command": "results/kgap_trt/flowseek_tail/ab.py 1080 1920 flowseek-t"}
+flowseek-t off-on mean abs diff [0.0, 0.0, 0.0, 0.0]
+flowseek-t outputs bit-equal 4

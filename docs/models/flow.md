@@ -8,7 +8,7 @@ Input: two RGB images (consecutive frames). Output: per-pixel motion from the fi
 
 Measured on RTX 5060 Ti, torch 2.14.1+cu130; `fastforks bench MODEL --size HxW` measures yours. The summary uses one input, 1080x1920: kernels time with its speed-up over the faster original run, and kernels peak reserved memory with its ratio to the smaller original one. Where measured (one variant per family), a variant's table also lists portable under `torch.compile` and the fp16 TensorRT engine of portable ([export](../export.md); memory: the engine's device memory + torch's peak). – = not measured; no kernels = the family has no kernels backend (reason under its table). Reserved memory is the allocator's cache: kernels (CUDA graphs, cuDNN workspaces) can reserve a few percent to some tens of percent more than portable at the same allocated peak. The accuracy column is lower-is-better (KITTI 2015 train EPE (px)).
 
-Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 Pro 16 GB (MLX, fp16)](../devices/apple-m1-pro-mlx-16gb.md), [NVIDIA L4](../devices/l4-22gb.md), [NVIDIA L40S](../devices/l40s-44gb.md), [NVIDIA A10](../devices/a10-22gb.md), [NVIDIA A100-SXM4-40GB](../devices/a100-sxm4-40gb.md), [NVIDIA RTX PRO 6000](../devices/rtx-pro-6000-96gb.md); [across devices](../benchmarks.md#other-devices).
+Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 Pro 16 GB (MLX, fp16)](../devices/apple-m1-pro-mlx-16gb.md), [NVIDIA L4](../devices/l4-22gb.md), [NVIDIA L40S](../devices/l40s-44gb.md), [NVIDIA A10](../devices/a10-22gb.md), [NVIDIA A100-SXM4-40GB](../devices/a100-sxm4-40gb.md), [NVIDIA RTX PRO 6000](../devices/rtx-pro-6000-96gb.md), [Jetson Orin Nano Super 8 GB](../devices/jetson-orin-nano-super-8gb.md); [across devices](../benchmarks.md#other-devices).
 
 | model | commercial | KITTI 2015 train EPE (px) ↓ | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|---|
@@ -18,23 +18,23 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`flowseek-t`](#flowseek) | yes | 1.348 † | 143, 3.2x | 1246, 0.13x |
 | [`flowseek-t-things`](#flowseek) | yes | 4.141 | 143, 3.2x | 1246, 0.13x |
 | [`flowseek-t-things-notartan`](#flowseek) | yes | 3.937 | 143, 3.2x | 1246, 0.13x |
-| [`gmflow-scale1-mixdata`](#gmflow) | yes | 3.697 ? | 172, 4.4x | 650, 0.077x |
-| [`gmflow-scale1-things`](#gmflow) | yes | 10.346 | 171, 4.4x | 746, 0.088x |
-| [`gmflow-scale2-mixdata`](#gmflow) | yes | 2.389 ? | 451, 3.6x | 1684, 0.2x |
-| [`gmflow-scale2-regrefine6-kitti`](#gmflow) | yes | 0.570 † | 755, 2.9x | 1692, 0.19x |
-| [`gmflow-scale2-regrefine6-mixdata`](#gmflow) | yes | 1.314 ? | 755, 2.9x | 1692, 0.19x |
-| [`gmflow-scale2-regrefine6-sintelft`](#gmflow) | yes | 1.154 † | 755, 2.9x | 1692, 0.19x |
-| [`gmflow-scale2-regrefine6-things`](#gmflow) | yes | 4.915 | 754, 2.9x | 1724, 0.2x |
-| [`gmflow-scale2-sintel`](#gmflow) | yes | 1.975 † | 451, 3.6x | 1684, 0.2x |
-| [`gmflow-scale2-things`](#gmflow) | yes | 6.747 | 451, 3.5x | 1684, 0.2x |
-| [`megaflow`](#megaflow) | yes | 1.714 † | 619, 2.6x | 2890, 0.33x |
+| [`gmflow-scale1-mixdata`](#gmflow) | yes | 3.697 ? | 160, 4.7x | 618, 0.073x |
+| [`gmflow-scale1-things`](#gmflow) | yes | 10.346 | 160, 4.7x | 738, 0.087x |
+| [`gmflow-scale2-mixdata`](#gmflow) | yes | 2.390 ? | 389, 4.1x | 1426, 0.17x |
+| [`gmflow-scale2-regrefine6-kitti`](#gmflow) | yes | 0.570 † | 693, 3.2x | 1434, 0.16x |
+| [`gmflow-scale2-regrefine6-mixdata`](#gmflow) | yes | 1.315 ? | 693, 3.2x | 1434, 0.16x |
+| [`gmflow-scale2-regrefine6-sintelft`](#gmflow) | yes | 1.153 † | 693, 3.2x | 1434, 0.16x |
+| [`gmflow-scale2-regrefine6-things`](#gmflow) | yes | 4.915 | 693, 3.1x | 1412, 0.16x |
+| [`gmflow-scale2-sintel`](#gmflow) | yes | 1.975 † | 390, 4.1x | 1426, 0.17x |
+| [`gmflow-scale2-things`](#gmflow) | yes | 6.746 | 390, 4.1x | 1426, 0.17x |
+| [`megaflow`](#megaflow) | yes | 1.714 † | 610, 2.6x | 2726, 0.31x |
 | [`memflow`](#memflow) | yes | 4.103 | 504, 6.2x | 2324, 0.15x |
 | [`memflow-kitti`](#memflow) | yes | 0.600 † | 504, 6.4x | 2324, 0.15x |
 | [`memflow-sintel`](#memflow) | yes | 1.218 † | 504, 6.4x | 2324, 0.15x |
-| [`memfof`](#memfof) | yes | 10.891 † | 217, 2.5x | 992, 0.46x |
-| [`memfof-kitti`](#memfof) | yes | 15.577 † | 1036 | 4100 |
-| [`memfof-sintel`](#memfof) | yes | 2.978 † | 1036 | 4100 |
-| [`memfof-spring`](#memfof) | yes | 10.780 † | 216, 4.8x | 960, 0.36x |
+| [`memfof`](#memfof) | yes | 10.891 † | 208, 2.5x | 736, 0.34x |
+| [`memfof-kitti`](#memfof) | yes | 15.577 † | 939 | 3496 |
+| [`memfof-sintel`](#memfof) | yes | 2.978 † | 939 | 3496 |
+| [`memfof-spring`](#memfof) | yes | 10.780 † | 208, 5.0x | 716, 0.27x |
 | [`neuflow-v2`](#neuflow_v2) | yes | 1.577 † | 56.9, 1.3x | 678, 0.15x |
 | [`neuflow-v2-sintel`](#neuflow_v2) | yes | 1.566 † | 56.5, 1.3x | 678, 0.15x |
 | [`neuflow-v2-things`](#neuflow_v2) | yes | 4.095 | 56.8, 1.3x | 678, 0.14x |
@@ -70,12 +70,12 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `flowformer-small-chairs` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>OOM<br>4006<br>1361<br>3498<br>fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB My | –<br>–<br>8780 / 8960<br>1213 / 1786<br>10137 / 10216<br>– |
-| `flowformer-small-chairs` | synthetic (375x1242) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 352<br>303<br>338<br>139<br>250<br>202 | 3122 / 3718<br>2382 / 2970<br>744 / 838<br>299 / 462<br>2438 / 3196<br>2087 / 2138 |
-| `flowformer-small-things` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>OOM<br>4003<br>1362<br>3501<br>fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB My | –<br>–<br>8780 / 8960<br>1213 / 1786<br>10137 / 10216<br>– |
-| `flowformer-small-things` | synthetic (375x1242) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 352<br>303<br>337<br>139<br>250<br>202 | 3122 / 3678<br>2382 / 3010<br>1404 / 1698<br>299 / 462<br>2438 / 3196<br>2087 / 2138 |
-| `flowformer-small-sintel` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>OOM<br>4003<br>1361<br>3500<br>fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB My | –<br>–<br>8780 / 8960<br>1213 / 1786<br>10137 / 10216<br>– |
-| `flowformer-small-sintel` | synthetic (375x1242) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 352<br>303<br>336<br>139<br>250<br>202 | 3122 / 3718<br>2382 / 2990<br>1404 / 1698<br>299 / 462<br>2438 / 3196<br>2087 / 2138 |
+| `flowformer-small-chairs` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | OOM<br>OOM<br>4006<br>1361<br>3498<br>2123 | –<br>–<br>8780 / 8960<br>1213 / 1786<br>10137 / 10216<br>12488 / 12488 |
+| `flowformer-small-chairs` | synthetic (375x1242) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 352<br>303<br>338<br>139<br>250<br>197 | 3122 / 3718<br>2382 / 2970<br>744 / 838<br>299 / 462<br>2438 / 3196<br>1080 / 1086 |
+| `flowformer-small-things` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | OOM<br>OOM<br>4003<br>1362<br>3501<br>2123 | –<br>–<br>8780 / 8960<br>1213 / 1786<br>10137 / 10216<br>12488 / 12488 |
+| `flowformer-small-things` | synthetic (375x1242) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 352<br>303<br>337<br>139<br>250<br>197 | 3122 / 3678<br>2382 / 3010<br>1404 / 1698<br>299 / 462<br>2438 / 3196<br>1080 / 1086 |
+| `flowformer-small-sintel` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | OOM<br>OOM<br>4003<br>1361<br>3500<br>2122 | –<br>–<br>8780 / 8960<br>1213 / 1786<br>10137 / 10216<br>12488 / 12488 |
+| `flowformer-small-sintel` | synthetic (375x1242) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 352<br>303<br>336<br>139<br>250<br>196 | 3122 / 3718<br>2382 / 2990<br>1404 / 1698<br>299 / 462<br>2438 / 3196<br>1080 / 1086 |
 
 <details><summary>Details</summary>
 
@@ -92,13 +92,13 @@ Commercial use: yes.
 - Variants: `flowformer-small-chairs`, `flowformer-small-things`, `flowformer-small-sintel`
 - Outputs: flow
 - Input size: any H x W >= 64, padded to a multiple of 8
-- Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `flowformer-small-chairs` 1024x1024 (11.2 GiB peak allocated, 12.3 reserved); `flowformer-small-things` 1024x1024 (11.2 GiB peak allocated, 12.3 reserved); `flowformer-small-sintel` 1024x1024 (11.2 GiB peak allocated, 12.3 reserved)
-- `flowformer-small-chairs` 1080x1920, first call: portable + torch.compile 104 s (cold Inductor cache).
-- `flowformer-small-chairs` 375x1242, first call: portable + torch.compile 99 s (cold Inductor cache), TensorRT fp16 118 s (ONNX + engine).
-- `flowformer-small-things` 1080x1920, first call: portable + torch.compile 104 s (cold Inductor cache).
-- `flowformer-small-things` 375x1242, first call: portable + torch.compile 99 s (cold Inductor cache), TensorRT fp16 118 s (ONNX + engine).
-- `flowformer-small-sintel` 1080x1920, first call: portable + torch.compile 103 s (cold Inductor cache).
-- `flowformer-small-sintel` 375x1242, first call: portable + torch.compile 99 s (cold Inductor cache), TensorRT fp16 117 s (ONNX + engine).
+- Tested up to (portable, fp32, RTX 5060 Ti 16 GB): `flowformer-small-chairs` 1024x1024 (11.2 GiB peak allocated, 12.3 reserved); `flowformer-small-things` 1024x1024 (11.2 GiB peak allocated, 12.3 reserved); `flowformer-small-sintel` 1024x1024 (11.2 GiB peak allocated, 12.3 reserved)
+- `flowformer-small-chairs` 1080x1920, first call: portable + torch.compile 104 s (cold Inductor cache), TensorRT fp32 271 s (ONNX + engine).
+- `flowformer-small-chairs` 375x1242, first call: portable + torch.compile 99 s (cold Inductor cache), TensorRT fp32 180 s (ONNX + engine).
+- `flowformer-small-things` 1080x1920, first call: portable + torch.compile 104 s (cold Inductor cache), TensorRT fp32 270 s (ONNX + engine).
+- `flowformer-small-things` 375x1242, first call: portable + torch.compile 99 s (cold Inductor cache), TensorRT fp32 182 s (ONNX + engine).
+- `flowformer-small-sintel` 1080x1920, first call: portable + torch.compile 103 s (cold Inductor cache), TensorRT fp32 271 s (ONNX + engine).
+- `flowformer-small-sintel` 375x1242, first call: portable + torch.compile 99 s (cold Inductor cache), TensorRT fp32 180 s (ONNX + engine).
 - `flowformer-small-chairs` portable 1080x1920, portable 375x1242: Only the final upsampling weights are needed in inference. Synthetic and three rescaled KITTI flows at 1080p match bitwise.
 - `flowformer-small-chairs` original (fp32) 375x1242: upstream FlowFormer Small, iters=32, full frame padded to multiples of 8
 - `flowformer-small-chairs` original 375x1242: torch.autocast(float16) around the call; upstream FlowFormer Small, iters=32, full frame padded to multiples of 8
@@ -115,15 +115,21 @@ Commercial use: yes.
 
 ### Measured
 
-Frames _10 -> _11 at full size against the flow_occ ground truth; EPE = mean of the per-pair mean end-point error, Fl-all = share of all valid pixels with an error > 3 px and > 5 % of the GT magnitude. Original = the original code named under Details, same checkpoint and protocol.
+Frames _10 -> _11 at full size against the flow_occ ground truth; EPE = mean of the per-pair mean end-point error, Fl-all = share of all valid pixels with an error > 3 px and > 5 % of the GT magnitude. Bilinearly resize both images to 375 x 1242 for the benchmark. Sample the predicted flow back onto the original pixel grid and scale horizontal and vertical displacements by their respective dimension ratios. Use align_corners=False in both directions. Compare on the 200 training pairs separately from native-resolution KITTI scores. Bilinearly resize both images to 1080 x 1920 for the benchmark. Sample the predicted flow back onto the original pixel grid and scale horizontal and vertical displacements by their respective dimension ratios. Use align_corners=False in both directions. Compare on the 200 training pairs separately from native-resolution KITTI scores. Original = the original code named under Details, same checkpoint and protocol.
 
-| variant | dataset | original fp32 | original fp16 | portable | kernels | note |
-|---|---|---|---|---|---|---|
-| `flowformer-small-chairs` | KITTI 2015 train, EPE / Fl-all % | 10.952 / 36.72 | 11.102 / 36.80 | 10.952 / 36.72 | 11.031 / 36.75 |  |
-| `flowformer-small-things` | KITTI 2015 train, EPE / Fl-all % | 6.884 / 17.92 | 7.034 / 17.91 | 6.884 / 17.92 | 7.005 / 17.91 |  |
-| `flowformer-small-sintel` | KITTI 2015 train, EPE / Fl-all % | 4.657 / 6.35 | 4.206 / 6.30 | 4.657 / 6.35 | 3.978 / 6.22 | trained on this dataset's public images; not a zero-shot result |
+| variant | dataset | original fp32 | original fp16 | portable | kernels | TensorRT | note |
+|---|---|---|---|---|---|---|---|
+| `flowformer-small-chairs` | KITTI 2015 train, EPE / Fl-all % | 10.952 / 36.72 | 11.102 / 36.80 | 10.952 / 36.72 | 11.031 / 36.75 |  |  |
+| `flowformer-small-chairs` | KITTI 2015 train, resized to 375 x 1242, EPE / Fl-all % |  |  | 10.909 / 36.69 |  | 11.042 / 36.73 |  |
+| `flowformer-small-chairs` | KITTI 2015 train, resized to 1080 x 1920, EPE / Fl-all % |  |  | 16.210 / 35.97 |  | 16.417 / 36.05 |  |
+| `flowformer-small-things` | KITTI 2015 train, EPE / Fl-all % | 6.884 / 17.92 | 7.034 / 17.91 | 6.884 / 17.92 | 7.005 / 17.91 |  |  |
+| `flowformer-small-things` | KITTI 2015 train, resized to 375 x 1242, EPE / Fl-all % |  |  | 6.291 / 17.74 |  | 6.436 / 17.75 |  |
+| `flowformer-small-things` | KITTI 2015 train, resized to 1080 x 1920, EPE / Fl-all % |  |  | 20.601 / 25.75 |  | 20.682 / 25.70 |  |
+| `flowformer-small-sintel` | KITTI 2015 train, EPE / Fl-all % | 4.657 / 6.35 | 4.206 / 6.30 | 4.657 / 6.35 | 3.978 / 6.22 |  | trained on this dataset's public images; not a zero-shot result |
+| `flowformer-small-sintel` | KITTI 2015 train, resized to 375 x 1242, EPE / Fl-all % |  |  | 4.414 / 6.33 |  | 4.419 / 6.35 | trained on this dataset's public images; not a zero-shot result |
+| `flowformer-small-sintel` | KITTI 2015 train, resized to 1080 x 1920, EPE / Fl-all % |  |  | 4.077 / 9.84 |  | 4.073 / 9.82 | trained on this dataset's public images; not a zero-shot result |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks a6ea0725+dirty, 2026-11-11; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 0fba22666, 2026-11-20.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks a6ea0725+dirty / c2d123961, 2026-11-11 to 2026-12-18; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 0fba22666, 2026-11-20; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks c2d123961, 2026-12-18.
 
 ### Parity
 
@@ -131,13 +137,15 @@ CPU, float32: max |diff| <= 0.0001 vs the original. GPU, float32 (the default), 
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `flowformer-small-chairs` | 0.00043 / 0.00178 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `flow_upsample@5eca8c1a6d3b:sm_120`, `raft_flow@65ccfc926459:sm_120` |
-| `flowformer-small-things` | 0.00046 / 0.00241 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `flow_upsample@5eca8c1a6d3b:sm_120`, `raft_flow@65ccfc926459:sm_120` |
-| `flowformer-small-sintel` | 0.00031 / 0.00128 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `flow_upsample@5eca8c1a6d3b:sm_120`, `raft_flow@65ccfc926459:sm_120` |
+| `flowformer-small-chairs` | 0.00044 / 0.00173 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `flow_upsample@f04744f34ea7:sm_120`, `raft_flow@6e1c8530f1b3:sm_120` |
+| `flowformer-small-things` | 0.00046 / 0.00253 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `flow_upsample@f04744f34ea7:sm_120`, `raft_flow@6e1c8530f1b3:sm_120` |
+| `flowformer-small-sintel` | 0.00031 / 0.00125 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `flow_upsample@f04744f34ea7:sm_120`, `raft_flow@6e1c8530f1b3:sm_120` |
 
 ### Limitations
 
-- TensorRT 11.4 cannot build a 1080x1920 engine: Myelin finds no implementation for the attention / cost-memory node within 16 GB, whatever the optimization level, workspace or aux streams; 375x1242 builds.
+- Rebuild older TensorRT engines. TensorRT 11.4 can silently compute incorrect attention scores with the earlier broadcast Einsum. New exports use matrix multiplication.
+- Small numerical differences can grow over 32 decoder updates. Across three checkpoints and 200 KITTI pairs per checkpoint, TensorRT and portable FP32 differed by up to 0.21 px in mean endpoint error at 1080 x 1920. Individual pairs differed by up to 22.33 px at that size and 23.15 px at 375 x 1242.
+- The 1080 x 1920 and 375 x 1242 benchmarks resize both frames. Resizing can substantially change accuracy, especially for Things. Compare each result with the same input size.
 - Only the Small architecture is included.
 - Default CUDA inference uses the validated float32 precision. The optional float16 portable path requires separate accuracy validation.
 - Full-frame cost memory grows quadratically with input area. The measured Small Chairs checkpoint uses less than 9 GiB of reserved CUDA memory at 1080p float32 in both native modes on the RTX 5060 Ti.
@@ -154,9 +162,9 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `flowseek-t` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 650<br>457<br>395<br>143<br>258<br>168 | 9902 / 10052<br>8693 / 9880<br>6051 / 6410<br>770 / 1246<br>6126 / 6212<br>11328 / 11350 |
-| `flowseek-t-things` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 650<br>458<br>395<br>143<br>258<br>168 | 9902 / 10012<br>8693 / 9820<br>6051 / 6410<br>770 / 1246<br>6126 / 6212<br>11330 / 11352 |
-| `flowseek-t-things-notartan` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 651<br>458<br>395<br>143<br>258<br>168 | 9902 / 10052<br>8693 / 9820<br>6051 / 6410<br>770 / 1246<br>6126 / 6212<br>11328 / 11350 |
+| `flowseek-t` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 650<br>457<br>391<br>143<br>258<br>168 | 9902 / 10052<br>8693 / 9880<br>5964 / 6114<br>770 / 1246<br>6126 / 6212<br>11328 / 11350 |
+| `flowseek-t-things` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 650<br>458<br>391<br>143<br>258<br>168 | 9902 / 10012<br>8693 / 9820<br>5964 / 6114<br>770 / 1246<br>6126 / 6212<br>11330 / 11352 |
+| `flowseek-t-things-notartan` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 651<br>458<br>391<br>143<br>258<br>168 | 9902 / 10052<br>8693 / 9820<br>5964 / 6114<br>770 / 1246<br>6126 / 6212<br>11328 / 11350 |
 
 <details><summary>Details</summary>
 
@@ -167,7 +175,7 @@ Commercial use: yes.
 - Training data: TartanAir, FlyingChairs (Freiburg), Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), MPI Sintel optical flow, KITTI stereo / optical flow 2012 / 2015, HCI HD1K optical flow benchmark (TartanAir pretraining, FlyingChairs, FlyingThings3D (part of SceneFlow), then a mix of FlyingThings3D, Sintel, KITTI 2015 and HD1K (TSKH); the Depth Anything V2 Small inside was trained by its authors on synthetic and pseudo-labelled real images)
   - `flowseek-t-things`: TartanAir, FlyingChairs (Freiburg), Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa) (TartanAir, FlyingChairs, then FlyingThings3D (part of SceneFlow))
   - `flowseek-t-things-notartan`: FlyingChairs (Freiburg), Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa) (FlyingChairs, then FlyingThings3D (part of SceneFlow))
-- Options: `iters` = 4 (>= 1)
+- Options: `iters` = 4 (>= 1), `corr` = auto (one of 'auto', 'volume', 'window'; speed only)
 - Kernel libraries: `cudnn_hacc`, `dpt_fused`, `flowseek_corr`, `flow_upsample`, `raft_flow`
 - Variants: `flowseek-t`, `flowseek-t-things`, `flowseek-t-things-notartan`
 - Outputs: flow
@@ -205,9 +213,9 @@ CPU, float32: max |diff| <= 0.001 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `flowseek-t` | 0.00691 / 0.04024 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@48e0065bb7cf:sm_120`, `flow_upsample@5eca8c1a6d3b:sm_120`, `flowseek_corr@a93d9888c1a2:sm_120`, `raft_flow@65ccfc926459:sm_120` |
-| `flowseek-t-things` | 0.0044 / 0.01967 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@48e0065bb7cf:sm_120`, `flow_upsample@5eca8c1a6d3b:sm_120`, `flowseek_corr@a93d9888c1a2:sm_120`, `raft_flow@65ccfc926459:sm_120` |
-| `flowseek-t-things-notartan` | 0.00308 / 0.01398 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@48e0065bb7cf:sm_120`, `flow_upsample@5eca8c1a6d3b:sm_120`, `flowseek_corr@a93d9888c1a2:sm_120`, `raft_flow@65ccfc926459:sm_120` |
+| `flowseek-t` | 0.00713 / 0.04033 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@2dd983796ead:sm_120`, `flow_upsample@f04744f34ea7:sm_120`, `flowseek_corr@a93d9888c1a2:sm_120`, `raft_flow@6e1c8530f1b3:sm_120` |
+| `flowseek-t-things` | 0.00447 / 0.02084 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@2dd983796ead:sm_120`, `flow_upsample@f04744f34ea7:sm_120`, `flowseek_corr@a93d9888c1a2:sm_120`, `raft_flow@6e1c8530f1b3:sm_120` |
+| `flowseek-t-things-notartan` | 0.00299 / 0.01332 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@2dd983796ead:sm_120`, `flow_upsample@f04744f34ea7:sm_120`, `flowseek_corr@a93d9888c1a2:sm_120`, `raft_flow@6e1c8530f1b3:sm_120` |
 
 </details>
 
@@ -221,23 +229,23 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `gmflow-scale1-things` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1245<br>750<br>442<br>171<br>375<br>189 | 8384 / 8458<br>8360 / 8468<br>1957 / 2566<br>580 / 746<br>2289 / 2480<br>12419 / 12444 |
-| `gmflow-scale1-things` | 1088x1920 | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>–<br>–<br>187 (fixed 1088x1920 source pair) | –<br>–<br>–<br>4333 / 4390 |
-| `gmflow-scale1-mixdata` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1246<br>750<br>442<br>172<br>373<br>189 | 8384 / 8538<br>8360 / 8448<br>1957 / 2566<br>579 / 650<br>2289 / 2500<br>12419 / 12444 |
-| `gmflow-scale1-mixdata` | 1088x1920 | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>–<br>–<br>187 (fixed 1088x1920 source pair) | –<br>–<br>–<br>4333 / 4390 |
-| `gmflow-scale2-things` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2537<br>1599<br>887<br>451<br>765<br>public API unavailable | 8512 / 8742<br>8425 / 8552<br>2838 / 3652<br>1292 / 1684<br>10865 / 10904<br>– |
+| `gmflow-scale1-things` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1245<br>750<br>442<br>160<br>375<br>191 | 8384 / 8458<br>8360 / 8468<br>1957 / 2566<br>545 / 738<br>2289 / 2480<br>3490 / 3490 |
+| `gmflow-scale1-things` | synthetic (1088x1920) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>–<br>–<br>187 (fixed 1088x1920 source pair) | –<br>–<br>–<br>4333 / 4390 |
+| `gmflow-scale1-mixdata` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1246<br>750<br>442<br>160<br>373<br>190 | 8384 / 8538<br>8360 / 8448<br>1957 / 2566<br>545 / 618<br>2289 / 2500<br>3490 / 3490 |
+| `gmflow-scale1-mixdata` | synthetic (1088x1920) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>–<br>–<br>187 (fixed 1088x1920 source pair) | –<br>–<br>–<br>4333 / 4390 |
+| `gmflow-scale2-things` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2537<br>1599<br>887<br>390<br>765<br>425 | 8512 / 8742<br>8425 / 8552<br>2838 / 3652<br>1249 / 1426<br>10865 / 10904<br>7078 / 7078 |
 | `gmflow-scale2-things` | synthetic (384x1248) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>109<br>–<br>212 (standalone feature CNN, eager transformer and flow update) | –<br>501 / 1020<br>–<br>1616 / 2560 |
-| `gmflow-scale2-sintel` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2541<br>1607<br>888<br>451<br>765<br>public API unavailable | 8512 / 8742<br>8425 / 8552<br>2838 / 3652<br>1292 / 1684<br>10865 / 10904<br>– |
+| `gmflow-scale2-sintel` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2541<br>1607<br>888<br>390<br>765<br>426 | 8512 / 8742<br>8425 / 8552<br>2838 / 3652<br>1249 / 1426<br>10865 / 10904<br>7078 / 7078 |
 | `gmflow-scale2-sintel` | synthetic (384x1248) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>109<br>–<br>212 (standalone feature CNN, eager transformer and flow update) | –<br>501 / 1020<br>–<br>1616 / 2560 |
-| `gmflow-scale2-mixdata` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2544<br>1608<br>888<br>451<br>765<br>public API unavailable | 8512 / 8722<br>8425 / 8572<br>2838 / 3652<br>1292 / 1684<br>10865 / 10904<br>– |
+| `gmflow-scale2-mixdata` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2544<br>1608<br>888<br>389<br>765<br>426 | 8512 / 8722<br>8425 / 8572<br>2838 / 3652<br>1249 / 1426<br>10865 / 10904<br>7078 / 7078 |
 | `gmflow-scale2-mixdata` | synthetic (384x1248) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>109<br>–<br>212 (standalone feature CNN, eager transformer and flow update) | –<br>501 / 1020<br>–<br>1616 / 2560 |
-| `gmflow-scale2-regrefine6-things` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3230<br>2175<br>1360<br>754<br>1116<br>public API unavailable | 8522 / 8730<br>8537 / 8822<br>2976 / 3594<br>1301 / 1724<br>10875 / 10972<br>– |
+| `gmflow-scale2-regrefine6-things` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3230<br>2175<br>1360<br>693<br>1116<br>840 | 8522 / 8730<br>8537 / 8822<br>2976 / 3594<br>1252 / 1412<br>10875 / 10972<br>7080 / 7080 |
 | `gmflow-scale2-regrefine6-things` | synthetic (384x1248) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>204<br>–<br>350 (standalone feature CNN, eager transformer and flow update) | –<br>542 / 1078<br>–<br>1660 / 2526 |
-| `gmflow-scale2-regrefine6-sintelft` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3255<br>2184<br>1360<br>755<br>1116<br>public API unavailable | 8522 / 8730<br>8537 / 8822<br>2976 / 3594<br>1302 / 1692<br>10875 / 10972<br>– |
+| `gmflow-scale2-regrefine6-sintelft` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3255<br>2184<br>1360<br>693<br>1116<br>840 | 8522 / 8730<br>8537 / 8822<br>2976 / 3594<br>1254 / 1434<br>10875 / 10972<br>7080 / 7080 |
 | `gmflow-scale2-regrefine6-sintelft` | synthetic (384x1248) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>204<br>–<br>350 (standalone feature CNN, eager transformer and flow update) | –<br>542 / 1078<br>–<br>1660 / 2526 |
-| `gmflow-scale2-regrefine6-kitti` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3255<br>2188<br>1359<br>755<br>1116<br>public API unavailable | 8522 / 8710<br>8537 / 8822<br>2976 / 3594<br>1302 / 1692<br>10875 / 10972<br>– |
+| `gmflow-scale2-regrefine6-kitti` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3255<br>2188<br>1359<br>693<br>1116<br>840 | 8522 / 8710<br>8537 / 8822<br>2976 / 3594<br>1254 / 1434<br>10875 / 10972<br>7080 / 7080 |
 | `gmflow-scale2-regrefine6-kitti` | synthetic (384x1248) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>204<br>–<br>351 (standalone feature CNN, eager transformer and flow update) | –<br>542 / 1078<br>–<br>1660 / 2526 |
-| `gmflow-scale2-regrefine6-mixdata` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3254<br>2188<br>1360<br>755<br>1116<br>public API unavailable | 8522 / 8710<br>8537 / 8822<br>2976 / 3594<br>1302 / 1692<br>10875 / 10972<br>– |
+| `gmflow-scale2-regrefine6-mixdata` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3254<br>2188<br>1360<br>693<br>1116<br>840 | 8522 / 8710<br>8537 / 8822<br>2976 / 3594<br>1254 / 1434<br>10875 / 10972<br>7080 / 7080 |
 | `gmflow-scale2-regrefine6-mixdata` | synthetic (384x1248) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>204<br>–<br>349 (standalone feature CNN, eager transformer and flow update) | –<br>542 / 1078<br>–<br>1660 / 2526 |
 
 <details><summary>Details</summary>
@@ -254,31 +262,30 @@ Commercial use: yes.
   - `gmflow-scale2-regrefine6-kitti`: FlyingChairs (Freiburg), Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), KITTI stereo / optical flow 2012 / 2015, not stated by the authors (FlyingChairs, FlyingThings3D, Virtual KITTI 2 (no dataset entry here yet, hence 'unstated'), then KITTI 2012 + 2015 (upstream scripts/gmflow_scale2_regrefine6_train.sh, stages vkitti2 and kitti_mix))
   - `gmflow-scale2-regrefine6-mixdata`: MODEL_ZOO.md: "trained on several mixed public datasets" (not listed)
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `fastbb`, `flow_upsample`, `gmflow`, `gmflow_match`
+- Kernel libraries: `fastbb`, `flow_upsample`, `gmflow`, `gmflow_match`, `raft_flow`, `vit_gemm`
 - Variants: `gmflow-scale1-things`, `gmflow-scale1-mixdata`, `gmflow-scale2-things`, `gmflow-scale2-sintel`, `gmflow-scale2-mixdata`, `gmflow-scale2-regrefine6-things`, `gmflow-scale2-regrefine6-sintelft`, `gmflow-scale2-regrefine6-kitti`, `gmflow-scale2-regrefine6-mixdata`
-- Public TensorRT export is unavailable for `gmflow-scale2-things`, `gmflow-scale2-sintel`, `gmflow-scale2-mixdata`, `gmflow-scale2-regrefine6-things`, `gmflow-scale2-regrefine6-sintelft`, `gmflow-scale2-regrefine6-kitti`, `gmflow-scale2-regrefine6-mixdata` (the TensorRT 10 engine build fails (Myelin error on the attention graph)).
 - Outputs: flow
 - Input size:
   - `gmflow-scale1-things`, `gmflow-scale1-mixdata`: any H x W >= 64, padded to a multiple of 16
   - `gmflow-scale2-things`, `gmflow-scale2-sintel`, `gmflow-scale2-mixdata`, `gmflow-scale2-regrefine6-things`, `gmflow-scale2-regrefine6-sintelft`, `gmflow-scale2-regrefine6-kitti`, `gmflow-scale2-regrefine6-mixdata`: any H x W >= 64, padded to a multiple of 32
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `gmflow-scale1-things` 1024x2048 (5.4 GiB peak allocated, 6.0 reserved); `gmflow-scale1-mixdata` 1024x2048 (5.4 GiB peak allocated, 6.0 reserved); `gmflow-scale2-things` 1024x2048 (6.3 GiB peak allocated, 13.1 reserved); `gmflow-scale2-sintel` 1024x2048 (6.3 GiB peak allocated, 13.1 reserved); `gmflow-scale2-mixdata` 1024x2048 (6.3 GiB peak allocated, 13.1 reserved); `gmflow-scale2-regrefine6-things` 1024x2048 (6.3 GiB peak allocated, 13.1 reserved); `gmflow-scale2-regrefine6-sintelft` 1024x2048 (6.3 GiB peak allocated, 13.1 reserved); `gmflow-scale2-regrefine6-kitti` 1024x2048 (6.3 GiB peak allocated, 13.1 reserved); `gmflow-scale2-regrefine6-mixdata` 1024x2048 (6.3 GiB peak allocated, 13.1 reserved)
-- `gmflow-scale1-things` 1080x1920, first call: portable + torch.compile 31 s (cold Inductor cache), TensorRT fp16 77 s (ONNX + engine).
+- `gmflow-scale1-things` 1080x1920, first call: portable + torch.compile 31 s (cold Inductor cache), TensorRT fp16 69 s (ONNX + engine).
 - `gmflow-scale1-things` 1088x1920, first call: TensorRT fp16 69 s (ONNX + engine).
-- `gmflow-scale1-mixdata` 1080x1920, first call: portable + torch.compile 27 s (cold Inductor cache), TensorRT fp16 76 s (ONNX + engine).
+- `gmflow-scale1-mixdata` 1080x1920, first call: portable + torch.compile 27 s (cold Inductor cache), TensorRT fp16 64 s (ONNX + engine).
 - `gmflow-scale1-mixdata` 1088x1920, first call: TensorRT fp16 67 s (ONNX + engine).
-- `gmflow-scale2-things` 1080x1920, first call: portable + torch.compile 47 s (cold Inductor cache).
+- `gmflow-scale2-things` 1080x1920, first call: portable + torch.compile 47 s (cold Inductor cache), TensorRT fp16 113 s (ONNX + engine).
 - `gmflow-scale2-things` 384x1248, first call: TensorRT fp32 14 s (ONNX + engine).
-- `gmflow-scale2-sintel` 1080x1920, first call: portable + torch.compile 47 s (cold Inductor cache).
+- `gmflow-scale2-sintel` 1080x1920, first call: portable + torch.compile 47 s (cold Inductor cache), TensorRT fp16 116 s (ONNX + engine).
 - `gmflow-scale2-sintel` 384x1248, first call: TensorRT fp32 13 s (ONNX + engine).
-- `gmflow-scale2-mixdata` 1080x1920, first call: portable + torch.compile 47 s (cold Inductor cache).
+- `gmflow-scale2-mixdata` 1080x1920, first call: portable + torch.compile 47 s (cold Inductor cache), TensorRT fp16 114 s (ONNX + engine).
 - `gmflow-scale2-mixdata` 384x1248, first call: TensorRT fp32 14 s (ONNX + engine).
-- `gmflow-scale2-regrefine6-things` 1080x1920, first call: portable + torch.compile 58 s (cold Inductor cache).
+- `gmflow-scale2-regrefine6-things` 1080x1920, first call: portable + torch.compile 58 s (cold Inductor cache), TensorRT fp16 186 s (ONNX + engine).
 - `gmflow-scale2-regrefine6-things` 384x1248, first call: TensorRT fp32 14 s (ONNX + engine).
-- `gmflow-scale2-regrefine6-sintelft` 1080x1920, first call: portable + torch.compile 58 s (cold Inductor cache).
+- `gmflow-scale2-regrefine6-sintelft` 1080x1920, first call: portable + torch.compile 58 s (cold Inductor cache), TensorRT fp16 187 s (ONNX + engine).
 - `gmflow-scale2-regrefine6-sintelft` 384x1248, first call: TensorRT fp32 15 s (ONNX + engine).
-- `gmflow-scale2-regrefine6-kitti` 1080x1920, first call: portable + torch.compile 58 s (cold Inductor cache).
+- `gmflow-scale2-regrefine6-kitti` 1080x1920, first call: portable + torch.compile 58 s (cold Inductor cache), TensorRT fp16 186 s (ONNX + engine).
 - `gmflow-scale2-regrefine6-kitti` 384x1248, first call: TensorRT fp32 13 s (ONNX + engine).
-- `gmflow-scale2-regrefine6-mixdata` 1080x1920, first call: portable + torch.compile 59 s (cold Inductor cache).
+- `gmflow-scale2-regrefine6-mixdata` 1080x1920, first call: portable + torch.compile 59 s (cold Inductor cache), TensorRT fp16 188 s (ONNX + engine).
 - `gmflow-scale2-regrefine6-mixdata` 384x1248, first call: TensorRT fp32 14 s (ONNX + engine).
 - `gmflow-scale1-things` original (fp32) 1080x1920: upstream UniMatch ({'num_scales': 1, 'upsample_factor': 8, 'reg_refine': False}, {'attn_type': 'swin', 'attn_splits_list': [2], 'corr_radius_list': [-1], 'prop_radius_list': [-1], 'num_reg_refine': 1, 'task': 'flow'}), padded to multiples of 16
 - `gmflow-scale1-things` original 1080x1920: torch.autocast(float16) around the call; upstream UniMatch ({'num_scales': 1, 'upsample_factor': 8, 'reg_refine': False}, {'attn_type': 'swin', 'attn_splits_list': [2], 'corr_radius_list': [-1], 'prop_radius_list': [-1], 'num_reg_refine': 1, 'task': 'flow'}), padded to multiples of 16
@@ -311,28 +318,37 @@ Commercial use: yes.
 
 ### Measured
 
-Frames _10 -> _11 at full size against the flow_occ ground truth; EPE = mean of the per-pair mean end-point error, Fl-all = share of all valid pixels with an error > 3 px and > 5 % of the GT magnitude. The fixed-shape comparison pads the bottom and right with edge pixels to 384 x 1248. Metrics use predictions cropped to each original ground-truth grid. Original = the original code named under Details, same checkpoint and protocol.
+Frames _10 -> _11 at full size against the flow_occ ground truth; EPE = mean of the per-pair mean end-point error, Fl-all = share of all valid pixels with an error > 3 px and > 5 % of the GT magnitude. Bilinearly resize both images to 1080 x 1920 for the benchmark. Sample the predicted flow back onto the original pixel grid and scale horizontal and vertical displacements by their respective dimension ratios. Use align_corners=False in both directions. Compare on the 200 training pairs separately from native-resolution KITTI scores. The fixed-shape comparison pads the bottom and right with edge pixels to 384 x 1248. Metrics use predictions cropped to each original ground-truth grid. Original = the original code named under Details, same checkpoint and protocol.
 
 | variant | dataset | original fp32 | original fp16 | portable | portable fp32 | kernels | TensorRT | note |
 |---|---|---|---|---|---|---|---|---|
 | `gmflow-scale1-things` | KITTI 2015 train, EPE / Fl-all % | 10.347 / 34.31 | 10.347 / 34.30 | 10.346 / 34.30 | 10.347 / 34.30 | 10.346 / 34.30 |  |  |
-| `gmflow-scale1-mixdata` | KITTI 2015 train, EPE / Fl-all % | 3.698 / 17.60 | 3.698 / 17.61 | 3.697 / 17.61 | 3.698 / 17.60 | 3.697 / 17.60 |  | possibly in the training data |
-| `gmflow-scale2-things` | KITTI 2015 train, EPE / Fl-all % | 6.747 / 22.09 | 6.747 / 22.09 | 6.747 / 22.09 | 6.747 / 22.09 | 6.747 / 22.09 |  |  |
+| `gmflow-scale1-things` | KITTI 2015 train, resized to 1080 x 1920, EPE / Fl-all % |  |  | 12.784 / 40.70 |  |  | 12.779 / 40.68 |  |
+| `gmflow-scale1-mixdata` | KITTI 2015 train, EPE / Fl-all % | 3.698 / 17.60 | 3.698 / 17.61 | 3.697 / 17.61 | 3.698 / 17.60 | 3.697 / 17.61 |  | possibly in the training data |
+| `gmflow-scale1-mixdata` | KITTI 2015 train, resized to 1080 x 1920, EPE / Fl-all % |  |  | 5.378 / 25.59 |  |  | 5.377 / 25.58 | possibly in the training data |
+| `gmflow-scale2-things` | KITTI 2015 train, EPE / Fl-all % | 6.747 / 22.09 | 6.747 / 22.09 | 6.747 / 22.09 | 6.747 / 22.09 | 6.746 / 22.09 |  |  |
+| `gmflow-scale2-things` | KITTI 2015 train, resized to 1080 x 1920, EPE / Fl-all % |  |  | 9.041 / 28.48 |  |  | 9.027 / 28.47 |  |
 | `gmflow-scale2-things` | KITTI 2015 first 10 train pairs, 384 x 1248, EPE / Fl-all % |  |  |  | 4.377 / 19.25 |  | 4.376 / 19.25 |  |
 | `gmflow-scale2-sintel` | KITTI 2015 train, EPE / Fl-all % | 1.975 / 7.88 | 1.976 / 7.88 | 1.975 / 7.88 | 1.975 / 7.88 | 1.975 / 7.88 |  | trained on this dataset's public images; not a zero-shot result |
+| `gmflow-scale2-sintel` | KITTI 2015 train, resized to 1080 x 1920, EPE / Fl-all % |  |  | 3.367 / 15.01 |  |  | 3.364 / 15.00 | trained on this dataset's public images; not a zero-shot result |
 | `gmflow-scale2-sintel` | KITTI 2015 first 10 train pairs, 384 x 1248, EPE / Fl-all % |  |  |  | 1.240 / 6.11 |  | 1.240 / 6.11 | trained on this dataset's public images; not a zero-shot result |
-| `gmflow-scale2-mixdata` | KITTI 2015 train, EPE / Fl-all % | 2.390 / 10.10 | 2.390 / 10.10 | 2.389 / 10.10 | 2.390 / 10.10 | 2.389 / 10.10 |  | possibly in the training data |
+| `gmflow-scale2-mixdata` | KITTI 2015 train, EPE / Fl-all % | 2.390 / 10.10 | 2.390 / 10.10 | 2.389 / 10.10 | 2.390 / 10.10 | 2.390 / 10.10 |  | possibly in the training data |
+| `gmflow-scale2-mixdata` | KITTI 2015 train, resized to 1080 x 1920, EPE / Fl-all % |  |  | 3.868 / 17.52 |  |  | 3.866 / 17.52 | possibly in the training data |
 | `gmflow-scale2-mixdata` | KITTI 2015 first 10 train pairs, 384 x 1248, EPE / Fl-all % |  |  |  | 1.462 / 6.59 |  | 1.462 / 6.59 | possibly in the training data |
 | `gmflow-scale2-regrefine6-things` | KITTI 2015 train, EPE / Fl-all % | 4.918 / 16.33 | 4.918 / 16.32 | 4.917 / 16.32 | 4.918 / 16.33 | 4.915 / 16.32 |  |  |
+| `gmflow-scale2-regrefine6-things` | KITTI 2015 train, resized to 1080 x 1920, EPE / Fl-all % |  |  | 6.682 / 20.16 |  |  | 6.682 / 20.16 |  |
 | `gmflow-scale2-regrefine6-things` | KITTI 2015 first 10 train pairs, 384 x 1248, EPE / Fl-all % |  |  |  | 3.230 / 14.46 |  | 3.222 / 14.46 |  |
-| `gmflow-scale2-regrefine6-sintelft` | KITTI 2015 train, EPE / Fl-all % | 1.153 / 3.92 | 1.154 / 3.92 | 1.154 / 3.92 | 1.153 / 3.92 | 1.154 / 3.92 |  | trained on this dataset's public images; not a zero-shot result |
+| `gmflow-scale2-regrefine6-sintelft` | KITTI 2015 train, EPE / Fl-all % | 1.153 / 3.92 | 1.154 / 3.92 | 1.154 / 3.92 | 1.153 / 3.92 | 1.153 / 3.92 |  | trained on this dataset's public images; not a zero-shot result |
+| `gmflow-scale2-regrefine6-sintelft` | KITTI 2015 train, resized to 1080 x 1920, EPE / Fl-all % |  |  | 2.360 / 11.50 |  |  | 2.358 / 11.49 | trained on this dataset's public images; not a zero-shot result |
 | `gmflow-scale2-regrefine6-sintelft` | KITTI 2015 first 10 train pairs, 384 x 1248, EPE / Fl-all % |  |  |  | 0.878 / 3.43 |  | 0.879 / 3.43 | trained on this dataset's public images; not a zero-shot result |
 | `gmflow-scale2-regrefine6-kitti` | KITTI 2015 train, EPE / Fl-all % | 0.570 / 1.15 | 0.570 / 1.15 | 0.570 / 1.15 | 0.570 / 1.15 | 0.570 / 1.15 |  | trained on this dataset's public images; not a zero-shot result |
+| `gmflow-scale2-regrefine6-kitti` | KITTI 2015 train, resized to 1080 x 1920, EPE / Fl-all % |  |  | 2.269 / 10.99 |  |  | 2.266 / 10.97 | trained on this dataset's public images; not a zero-shot result |
 | `gmflow-scale2-regrefine6-kitti` | KITTI 2015 first 10 train pairs, 384 x 1248, EPE / Fl-all % |  |  |  | 0.387 / 0.64 |  | 0.387 / 0.64 | trained on this dataset's public images; not a zero-shot result |
-| `gmflow-scale2-regrefine6-mixdata` | KITTI 2015 train, EPE / Fl-all % | 1.315 / 4.64 | 1.315 / 4.63 | 1.315 / 4.64 | 1.314 / 4.64 | 1.314 / 4.63 |  | possibly in the training data |
+| `gmflow-scale2-regrefine6-mixdata` | KITTI 2015 train, EPE / Fl-all % | 1.315 / 4.64 | 1.315 / 4.63 | 1.315 / 4.64 | 1.314 / 4.64 | 1.315 / 4.64 |  | possibly in the training data |
+| `gmflow-scale2-regrefine6-mixdata` | KITTI 2015 train, resized to 1080 x 1920, EPE / Fl-all % |  |  | 4.823 / 21.39 |  |  | 4.828 / 21.39 | possibly in the training data |
 | `gmflow-scale2-regrefine6-mixdata` | KITTI 2015 first 10 train pairs, 384 x 1248, EPE / Fl-all % |  |  |  | 0.905 / 3.66 |  | 0.902 / 3.63 | possibly in the training data |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks c4a67979, 2026-11-11; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 6f0a70e1 / 8590735f, 2026-11-17 to 2026-11-19; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 0fba22666, 2026-11-20; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 8590735f, 2026-11-18 to 2026-11-19.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 206802d64 / 9552a8c66 / a8b69806a / c4a67979 / d1399f873, 2026-11-11 to 2026-12-17; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 6f0a70e1 / 8590735f, 2026-11-17 to 2026-11-19; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 0fba22666 / 1a682b936, 2026-11-20 to 2026-12-17; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 206802d64 / 8590735f / 9552a8c66 / a8b69806a / d1399f873, 2026-11-18 to 2026-12-17.
 
 ### Parity
 
@@ -340,19 +356,19 @@ CPU, float32: max |diff| <= 0.0001 vs the original. GPU, float16 (the default), 
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `gmflow-scale1-things` | 0.00194 / 0.00655 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `flow_upsample@5eca8c1a6d3b:sm_120`, `gmflow@64ee19f17b92:sm_120`, `gmflow_match@988c3da8d740:sm_120` |
-| `gmflow-scale1-mixdata` | 0.00196 / 0.00901 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `flow_upsample@5eca8c1a6d3b:sm_120`, `gmflow@64ee19f17b92:sm_120`, `gmflow_match@988c3da8d740:sm_120` |
-| `gmflow-scale2-things` | 0.00136 / 0.00615 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `flow_upsample@5eca8c1a6d3b:sm_120`, `gmflow@64ee19f17b92:sm_120`, `gmflow_match@988c3da8d740:sm_120` |
-| `gmflow-scale2-sintel` | 0.00136 / 0.00668 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `flow_upsample@5eca8c1a6d3b:sm_120`, `gmflow@64ee19f17b92:sm_120`, `gmflow_match@988c3da8d740:sm_120` |
-| `gmflow-scale2-mixdata` | 0.00132 / 0.00549 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `flow_upsample@5eca8c1a6d3b:sm_120`, `gmflow@64ee19f17b92:sm_120`, `gmflow_match@988c3da8d740:sm_120` |
-| `gmflow-scale2-regrefine6-things` | 0.001 / 0.00526 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `flow_upsample@5eca8c1a6d3b:sm_120`, `gmflow@64ee19f17b92:sm_120`, `gmflow_match@988c3da8d740:sm_120` |
-| `gmflow-scale2-regrefine6-sintelft` | 0.00108 / 0.00712 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `flow_upsample@5eca8c1a6d3b:sm_120`, `gmflow@64ee19f17b92:sm_120`, `gmflow_match@988c3da8d740:sm_120` |
-| `gmflow-scale2-regrefine6-kitti` | 0.0017 / 0.01167 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `flow_upsample@5eca8c1a6d3b:sm_120`, `gmflow@64ee19f17b92:sm_120`, `gmflow_match@988c3da8d740:sm_120` |
-| `gmflow-scale2-regrefine6-mixdata` | 0.00107 / 0.0079 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `flow_upsample@5eca8c1a6d3b:sm_120`, `gmflow@64ee19f17b92:sm_120`, `gmflow_match@988c3da8d740:sm_120` |
+| `gmflow-scale1-things` | 0.00268 / 0.00962 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `flow_upsample@f04744f34ea7:sm_120`, `gmflow@a295a1829b40:sm_120`, `gmflow_match@988c3da8d740:sm_120`, `raft_flow@6e1c8530f1b3:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
+| `gmflow-scale1-mixdata` | 0.00283 / 0.01288 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `flow_upsample@f04744f34ea7:sm_120`, `gmflow@a295a1829b40:sm_120`, `gmflow_match@988c3da8d740:sm_120`, `raft_flow@6e1c8530f1b3:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
+| `gmflow-scale2-things` | 0.00175 / 0.00654 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `flow_upsample@f04744f34ea7:sm_120`, `gmflow@a295a1829b40:sm_120`, `gmflow_match@988c3da8d740:sm_120`, `raft_flow@6e1c8530f1b3:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
+| `gmflow-scale2-sintel` | 0.00193 / 0.00957 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `flow_upsample@f04744f34ea7:sm_120`, `gmflow@a295a1829b40:sm_120`, `gmflow_match@988c3da8d740:sm_120`, `raft_flow@6e1c8530f1b3:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
+| `gmflow-scale2-mixdata` | 0.00193 / 0.00808 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `flow_upsample@f04744f34ea7:sm_120`, `gmflow@a295a1829b40:sm_120`, `gmflow_match@988c3da8d740:sm_120`, `raft_flow@6e1c8530f1b3:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
+| `gmflow-scale2-regrefine6-things` | 0.00105 / 0.00554 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `flow_upsample@f04744f34ea7:sm_120`, `gmflow@a295a1829b40:sm_120`, `gmflow_match@988c3da8d740:sm_120`, `raft_flow@6e1c8530f1b3:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
+| `gmflow-scale2-regrefine6-sintelft` | 0.00111 / 0.00761 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `flow_upsample@f04744f34ea7:sm_120`, `gmflow@a295a1829b40:sm_120`, `gmflow_match@988c3da8d740:sm_120`, `raft_flow@6e1c8530f1b3:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
+| `gmflow-scale2-regrefine6-kitti` | 0.00188 / 0.01209 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `flow_upsample@f04744f34ea7:sm_120`, `gmflow@a295a1829b40:sm_120`, `gmflow_match@988c3da8d740:sm_120`, `raft_flow@6e1c8530f1b3:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
+| `gmflow-scale2-regrefine6-mixdata` | 0.00115 / 0.00914 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `flow_upsample@f04744f34ea7:sm_120`, `gmflow@a295a1829b40:sm_120`, `gmflow_match@988c3da8d740:sm_120`, `raft_flow@6e1c8530f1b3:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
 
 ### Limitations
 
-- TensorRT 11.4 builds scale2 variants at 384x1248 but not at 544x960 and above: Myelin stops with CHECK(is_const()) whatever the optimization level, workspace, aux streams or tactic sources. scale1 variants build at 1080x1920.
+- The fixed-shape TensorRT export was tested at 1080 x 1920 with TensorRT 11.4 on an RTX 5060 Ti. Dynamic input shapes do not use the bounded query blocks. Large dynamic profiles can exceed device memory.
 
 </details>
 
@@ -366,7 +382,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `megaflow` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1588<br>1022<br>619<br>917<br>677 | 8230 / 8786<br>2633 / 3050<br>2646 / 2890<br>2611 / 2886<br>9265 / 9300 |
+| `megaflow` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1588<br>1022<br>610<br>917<br>677 | 8230 / 8786<br>2633 / 3050<br>2642 / 2726<br>2611 / 2886<br>9265 / 9300 |
 
 <details><summary>Details</summary>
 
@@ -402,7 +418,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `megaflow` | 0.00196 / 0.00627 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@7d058322634d:sm_120`, `raft_flow@65ccfc926459:sm_120`, `rope_affine@3329fc5fb32d:sm_120`, `vggt_rotary@41a0f01c71c3:sm_120` |
+| `megaflow` | 0.00196 / 0.00619 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@7d058322634d:sm_120`, `raft_flow@6e1c8530f1b3:sm_120`, `rope_affine@3329fc5fb32d:sm_120`, `vggt_rotary@41a0f01c71c3:sm_120` |
 
 ### Limitations
 
@@ -420,11 +436,11 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `memflow` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3116<br>963<br>504<br>1642<br>fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB My | 15061 / 15594<br>5988 / 6254<br>1779 / 2324<br>6813 / 6946<br>– |
+| `memflow` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3116<br>955<br>504<br>1642<br>780 | 15061 / 15594<br>5985 / 6082<br>1779 / 2324<br>6813 / 6946<br>12698 / 12698 |
 | `memflow` | synthetic (384x1248) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>143<br>–<br>178 (full fixed-shape flow network, standalone trace export and build) | –<br>487 / 560<br>–<br>1171 / 1176 |
-| `memflow-sintel` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3214<br>964<br>504<br>1640<br>fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB My | 15061 / 15634<br>5988 / 6254<br>1779 / 2324<br>6813 / 6946<br>– |
+| `memflow-sintel` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3214<br>955<br>504<br>1640<br>780 | 15061 / 15634<br>5985 / 6082<br>1779 / 2324<br>6813 / 6946<br>12698 / 12698 |
 | `memflow-sintel` | synthetic (384x1248) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>143<br>–<br>137 (full fixed-shape flow network, standalone trace export and build) | –<br>487 / 560<br>–<br>887 / 892 |
-| `memflow-kitti` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3247<br>964<br>504<br>1644<br>fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB My | 15061 / 15594<br>5988 / 6254<br>1779 / 2324<br>6813 / 6946<br>– |
+| `memflow-kitti` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3247<br>955<br>504<br>1644<br>780 | 15061 / 15594<br>5985 / 6082<br>1779 / 2324<br>6813 / 6946<br>12698 / 12698 |
 | `memflow-kitti` | synthetic (384x1248) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>142<br>–<br>135 (full fixed-shape flow network, standalone engine build) | –<br>488 / 544<br>–<br>859 / 864 |
 
 <details><summary>Details</summary>
@@ -436,17 +452,17 @@ Commercial use: yes.
 - Training data: FlyingChairs (Freiburg), Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa) (FlyingThings3D (part of SceneFlow), starting from SKFlow's FlyingChairs + FlyingThings3D checkpoint, as upstream's train.sh)
   - `memflow-sintel`: FlyingChairs (Freiburg), Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), MPI Sintel optical flow, KITTI stereo / optical flow 2012 / 2015, HCI HD1K optical flow benchmark (as memflow, then fine-tuned on a mix of FlyingThings3D, Sintel, KITTI 2015 and HD1K (upstream stage 'sintel'))
   - `memflow-kitti`: FlyingChairs (Freiburg), Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), MPI Sintel optical flow, KITTI stereo / optical flow 2012 / 2015, HCI HD1K optical flow benchmark (as memflow-sintel, then fine-tuned on KITTI 2015)
-- Options: `cuda_graphs` = True (speed only), `iters` = 15 (>= 1)
-- Kernel libraries: `raft_flow`
+- Options: `corr` = auto (one of 'auto', 'volume', 'window'; speed only), `cuda_graphs` = True (speed only), `iters` = 15 (>= 1)
+- Kernel libraries: `raft_flow`, `dw_conv`
 - Variants: `memflow`, `memflow-sintel`, `memflow-kitti`
 - Outputs: flow
 - Input size: any H x W >= 128, padded to a multiple of 8
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `memflow` 1024x2048 (8.2 GiB peak allocated, 9.2 reserved); `memflow-sintel` 1024x2048 (8.2 GiB peak allocated, 9.2 reserved); `memflow-kitti` 1024x2048 (8.2 GiB peak allocated, 9.2 reserved)
-- `memflow` 1080x1920, first call: portable + torch.compile 79 s (cold Inductor cache).
+- `memflow` 1080x1920, first call: portable + torch.compile 79 s (cold Inductor cache), TensorRT fp16 264 s (ONNX + engine).
 - `memflow` 384x1248, first call: TensorRT fp32 99 s (ONNX + engine).
-- `memflow-sintel` 1080x1920, first call: portable + torch.compile 76 s (cold Inductor cache).
+- `memflow-sintel` 1080x1920, first call: portable + torch.compile 76 s (cold Inductor cache), TensorRT fp16 266 s (ONNX + engine).
 - `memflow-sintel` 384x1248, first call: TensorRT fp16 140 s (ONNX + engine).
-- `memflow-kitti` 1080x1920, first call: portable + torch.compile 73 s (cold Inductor cache).
+- `memflow-kitti` 1080x1920, first call: portable + torch.compile 73 s (cold Inductor cache), TensorRT fp16 265 s (ONNX + engine).
 - `memflow-kitti` 384x1248, first call: TensorRT fp16 330 s (ONNX + engine).
 - `memflow` original 1080x1920: torch.autocast(float16) around the call; upstream MemFlowNet configs/things_memflownet.py, InferenceCore.step(end=True) per pair
 - `memflow-sintel` original 1080x1920: torch.autocast(float16) around the call; upstream MemFlowNet configs/sintel_memflownet.py, InferenceCore.step(end=True) per pair
@@ -459,18 +475,21 @@ Commercial use: yes.
 
 ### Measured
 
-Frames _10 -> _11 at full size against the flow_occ ground truth; EPE = mean of the per-pair mean end-point error, Fl-all = share of all valid pixels with an error > 3 px and > 5 % of the GT magnitude. The fixed-shape comparison pads the bottom and right with edge pixels to 384 x 1248. Metrics use predictions cropped to each original ground-truth grid. Original = the original code named under Details, same checkpoint and protocol.
+Frames _10 -> _11 at full size against the flow_occ ground truth; EPE = mean of the per-pair mean end-point error, Fl-all = share of all valid pixels with an error > 3 px and > 5 % of the GT magnitude. Bilinearly resize both images to 1080 x 1920 for the benchmark. Sample the predicted flow back onto the original pixel grid and scale horizontal and vertical displacements by their respective dimension ratios. Use align_corners=False in both directions. Compare on the 200 training pairs separately from native-resolution KITTI scores. The fixed-shape comparison pads the bottom and right with edge pixels to 384 x 1248. Metrics use predictions cropped to each original ground-truth grid. Original = the original code named under Details, same checkpoint and protocol.
 
 | variant | dataset | original fp32 | original fp16 | portable | portable fp32 | kernels | TensorRT | note |
 |---|---|---|---|---|---|---|---|---|
 | `memflow` | KITTI 2015 train, EPE / Fl-all % | 4.108 / 14.43 | 4.107 / 14.43 | 4.109 / 14.44 | 4.093 / 14.43 | 4.103 / 14.42 |  |  |
+| `memflow` | KITTI 2015 train, resized to 1080 x 1920, EPE / Fl-all % |  |  | 3.982 / 12.65 |  |  | 4.045 / 12.62 |  |
 | `memflow` | KITTI 2015 train (200 pairs), fixed 384 x 1248, EPE / Fl-all % |  |  |  | 5.444 / 17.04 |  | 5.445 / 17.05 |  |
 | `memflow-sintel` | KITTI 2015 train, EPE / Fl-all % | 1.218 / 4.09 |  |  | 1.218 / 4.09 |  |  | trained on this dataset's public images; not a zero-shot result |
+| `memflow-sintel` | KITTI 2015 train, resized to 1080 x 1920, EPE / Fl-all % |  |  | 2.175 / 7.38 |  |  | 2.174 / 7.38 | trained on this dataset's public images; not a zero-shot result |
 | `memflow-sintel` | KITTI 2015 train (200 pairs), fixed 384 x 1248, EPE / Fl-all % |  |  | 1.263 / 4.34 |  | 1.264 / 4.34 | 1.262 / 4.34 | trained on this dataset's public images; not a zero-shot result |
 | `memflow-kitti` | KITTI 2015 train, EPE / Fl-all % | 0.600 / 1.21 | 0.600 / 1.21 | 0.600 / 1.21 | 0.600 / 1.21 | 0.600 / 1.21 |  | trained on this dataset's public images; not a zero-shot result |
+| `memflow-kitti` | KITTI 2015 train, resized to 1080 x 1920, EPE / Fl-all % |  |  | 2.267 / 5.97 |  |  | 2.222 / 5.97 | trained on this dataset's public images; not a zero-shot result |
 | `memflow-kitti` | KITTI 2015 train (200 pairs), fixed 384 x 1248, EPE / Fl-all % |  |  | 0.616 / 1.29 |  |  | 0.616 / 1.29 | trained on this dataset's public images; not a zero-shot result |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 4a202932 / db9e79d5+uncommitted, 2026-11-13 to 2026-11-18; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 3bf0bac7 / 4a202932 / 6f0a70e1, 2026-11-17 to 2026-11-19; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 374541c1b / db9e79d5+uncommitted, 2026-11-13 to 2026-11-20; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 4a202932, 2026-11-18 to 2026-11-19.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 4a202932 / db9e79d5+uncommitted / e8cff33f4, 2026-11-13 to 2026-12-18; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 3bf0bac7 / 4a202932 / 6f0a70e1, 2026-11-17 to 2026-11-19; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 374541c1b / db9e79d5+uncommitted, 2026-11-13 to 2026-11-20; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 4a202932 / e8cff33f4, 2026-11-18 to 2026-12-18.
 
 ### Parity
 
@@ -478,13 +497,13 @@ CPU, float32: max |diff| <= 4.2e-05 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `memflow` | 0.00074 / 0.00298 | RTX 5060 Ti, torch 2.14.1+cu130 | `raft_flow@65ccfc926459:sm_120` |
-| `memflow-sintel` | 0.00056 / 0.00263 | RTX 5060 Ti, torch 2.14.1+cu130 | `raft_flow@65ccfc926459:sm_120` |
-| `memflow-kitti` | 0.00067 / 0.00281 | RTX 5060 Ti, torch 2.14.1+cu130 | `raft_flow@65ccfc926459:sm_120` |
+| `memflow` | 0.00075 / 0.00296 | RTX 5060 Ti, torch 2.14.1+cu130 | `dw_conv@fbaaf88d6894:sm_120`, `raft_flow@6e1c8530f1b3:sm_120` |
+| `memflow-sintel` | 0.00055 / 0.00261 | RTX 5060 Ti, torch 2.14.1+cu130 | `dw_conv@fbaaf88d6894:sm_120`, `raft_flow@6e1c8530f1b3:sm_120` |
+| `memflow-kitti` | 0.00067 / 0.0029 | RTX 5060 Ti, torch 2.14.1+cu130 | `dw_conv@fbaaf88d6894:sm_120`, `raft_flow@6e1c8530f1b3:sm_120` |
 
 ### Limitations
 
-- TensorRT 11.4 cannot build a 1080x1920 engine: Myelin autotuning asks for a 20.97 GB buffer in the all-pairs correlation lookup (more than the 16 GB of an RTX 5060 Ti), whatever the optimization level, workspace or aux streams.
+- At 1080 x 1920 the fixed TensorRT 11.4 engines used up to 12698 MiB on an RTX 5060 Ti. Individual predictions can differ from portable FP16. On KITTI 2015 train resized to this input, the largest per-pair EPE difference was 10.17 px (memflow, pair 000104).
 - Pairs only: the video memory (the keys and values of earlier frames that upstream's inference keeps) is not exposed; each pair runs as the first frame of a video.
 - The MemFlow-T checkpoints (Twins-SVT encoders) and MemFlow-P (flow prediction) are not ported.
 - At 384 x 1248, the first MemFlow-KITTI FP16 TensorRT plan gave 4.672 px EPE versus 0.413 px portable on ten pairs. A separate plan with export-only gather sampling matched portable across all 200 KITTI pairs.
@@ -502,15 +521,15 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `memfof` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 531<br>365<br>217<br>291<br>160 | 2003 / 2144<br>1569 / 1988<br>755 / 992<br>2452 / 2666<br>2070 / 2132 |
-| `memfof-kitti` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>OOM<br>2223<br>1036<br>1951 (full flow inference with expandable CUDA segments)<br>fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB My | –<br>–<br>14125 / 14488<br>3823 / 4100<br>14294 / 14654<br>– |
-| `memfof-kitti` | synthetic (375x1242) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 927<br>322<br>195<br>258<br>fails: unsupported: engine build needs more than the 16 GB of this  | 1968 / 2276<br>1336 / 1762<br>655 / 844<br>2041 / 2226<br>– |
+| `memfof` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 531<br>365<br>208<br>291<br>160 | 2003 / 2144<br>1569 / 1988<br>621 / 736<br>2452 / 2666<br>2070 / 2132 |
+| `memfof-kitti` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>OOM<br>2223<br>939<br>1951 (full flow inference with expandable CUDA segments)<br>961 | –<br>–<br>14125 / 14488<br>3309 / 3496<br>14294 / 14654<br>11454 / 11454 |
+| `memfof-kitti` | synthetic (375x1242) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 927<br>322<br>188<br>258<br>fails: unsupported: engine build needs more than the 16 GB of this GPU (CUDA OOM in the builder) | 1968 / 2276<br>1336 / 1762<br>532 / 614<br>2041 / 2226<br>– |
 | `memfof-kitti` | synthetic (384x1248) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>330<br>–<br>1335 (ResNet encoders with eager correlation, flow update and upsampling) | –<br>1371 / 1816<br>–<br>4252 / 5692 |
-| `memfof-sintel` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>2223<br>1036<br>1949<br>fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB My | –<br>14125 / 14488<br>3823 / 4100<br>14294 / 14636<br>– |
-| `memfof-sintel` | synthetic (375x1242) | original<br>portable<br>kernels<br>portable + torch.compile | 894<br>322<br>195<br>258 | 1968 / 2176<br>1336 / 1762<br>655 / 844<br>2041 / 2226 |
+| `memfof-sintel` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>2223<br>939<br>1949<br>960 | –<br>14125 / 14488<br>3309 / 3496<br>14294 / 14636<br>11454 / 11454 |
+| `memfof-sintel` | synthetic (375x1242) | original<br>portable<br>kernels<br>portable + torch.compile | 894<br>322<br>188<br>258 | 1968 / 2176<br>1336 / 1762<br>532 / 614<br>2041 / 2226 |
 | `memfof-sintel` | synthetic (384x1248) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>330<br>–<br>1334 (ResNet encoders with eager correlation, flow update and upsampling) | –<br>1371 / 1816<br>–<br>4252 / 5692 |
-| `memfof-spring` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1035<br>365<br>216<br>310<br>161 | 2340 / 2676<br>1570 / 1956<br>755 / 960<br>2452 / 2666<br>2108 / 2162 |
-| `memfof-spring` | 1088x1920 | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>–<br>–<br>160 (fixed 1088x1920 source pair) | –<br>–<br>–<br>2070 / 2112 |
+| `memfof-spring` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1035<br>365<br>208<br>310<br>161 | 2340 / 2676<br>1570 / 1956<br>621 / 716<br>2452 / 2666<br>2108 / 2162 |
+| `memfof-spring` | synthetic (1088x1920) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>–<br>–<br>160 (fixed 1088x1920 source pair) | –<br>–<br>–<br>2070 / 2112 |
 
 <details><summary>Details</summary>
 
@@ -531,10 +550,10 @@ Commercial use: yes.
   - `memfof-kitti`, `memfof-sintel`: any H x W >= 128, padded to a multiple of 16
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `memfof` 1988x2880 (9.0 GiB peak allocated, 10.6 reserved); `memfof-kitti` 1024x1024 (5.2 GiB peak allocated, 6.1 reserved); `memfof-sintel` 1024x1024 (5.2 GiB peak allocated, 6.1 reserved); `memfof-spring` 1988x2880 (9.0 GiB peak allocated, 10.6 reserved)
 - `memfof` 1080x1920, first call: portable + torch.compile 51 s (cold Inductor cache), TensorRT fp16 110 s (ONNX + engine).
-- `memfof-kitti` 1080x1920, first call: portable + torch.compile 58 s (cold Inductor cache).
+- `memfof-kitti` 1080x1920, first call: portable + torch.compile 58 s (cold Inductor cache), TensorRT fp16 271 s (ONNX + engine).
 - `memfof-kitti` 375x1242, first call: portable + torch.compile 49 s (cold Inductor cache).
 - `memfof-kitti` 384x1248, first call: TensorRT fp32 32 s (ONNX + engine).
-- `memfof-sintel` 1080x1920, first call: portable + torch.compile 62 s (cold Inductor cache).
+- `memfof-sintel` 1080x1920, first call: portable + torch.compile 62 s (cold Inductor cache), TensorRT fp16 271 s (ONNX + engine).
 - `memfof-sintel` 375x1242, first call: portable + torch.compile 45 s (cold Inductor cache).
 - `memfof-sintel` 384x1248, first call: TensorRT fp32 32 s (ONNX + engine).
 - `memfof-spring` 1080x1920, first call: portable + torch.compile 44 s (cold Inductor cache), TensorRT fp16 91 s (ONNX + engine).
@@ -551,18 +570,20 @@ Commercial use: yes.
 
 ### Measured
 
-Frames _10 -> _11 at full size against the flow_occ ground truth; EPE = mean of the per-pair mean end-point error, Fl-all = share of all valid pixels with an error > 3 px and > 5 % of the GT magnitude. The fixed-shape comparison pads the bottom and right with edge pixels to 384 x 1248. Metrics use predictions cropped to each original ground-truth grid. Original = the original code named under Details, same checkpoint and protocol.
+Frames _10 -> _11 at full size against the flow_occ ground truth; EPE = mean of the per-pair mean end-point error, Fl-all = share of all valid pixels with an error > 3 px and > 5 % of the GT magnitude. Bilinearly resize both images to 1080 x 1920 for the benchmark. Sample the predicted flow back onto the original pixel grid and scale horizontal and vertical displacements by their respective dimension ratios. Use align_corners=False in both directions. Compare on the 200 training pairs separately from native-resolution KITTI scores. The fixed-shape comparison pads the bottom and right with edge pixels to 384 x 1248. Metrics use predictions cropped to each original ground-truth grid. Original = the original code named under Details, same checkpoint and protocol.
 
 | variant | dataset | original fp32 | original fp16 | portable | portable fp32 | kernels | TensorRT | note |
 |---|---|---|---|---|---|---|---|---|
 | `memfof` | KITTI 2015 train, EPE / Fl-all % | 10.892 / 27.07 | 10.891 / 27.07 | 10.891 / 27.07 | 10.892 / 27.07 | 10.891 / 27.07 |  | trained on this dataset's public images; not a zero-shot result |
 | `memfof-kitti` | KITTI 2015 train, EPE / Fl-all % | 15.584 / 26.39 |  | 15.577 / 26.38 | 15.584 / 26.39 | 15.577 / 26.38 |  | trained on this dataset's public images; not a zero-shot result |
+| `memfof-kitti` | KITTI 2015 train, resized to 1080 x 1920, EPE / Fl-all % |  |  | 34.134 / 63.14 |  | 34.135 / 63.15 | 34.136 / 63.00 | trained on this dataset's public images; not a zero-shot result |
 | `memfof-kitti` | KITTI 2015 first 10 train pairs, 384 x 1248, EPE / Fl-all % |  |  |  | 15.538 / 24.32 |  | 15.538 / 24.32 | trained on this dataset's public images; not a zero-shot result |
 | `memfof-sintel` | KITTI 2015 train, EPE / Fl-all % | 2.976 / 7.48 |  | 2.977 / 7.48 | 2.976 / 7.48 | 2.978 / 7.48 |  | trained on this dataset's public images; not a zero-shot result |
+| `memfof-sintel` | KITTI 2015 train, resized to 1080 x 1920, EPE / Fl-all % |  |  | 17.323 / 22.60 |  | 17.321 / 22.59 | 17.280 / 22.67 | trained on this dataset's public images; not a zero-shot result |
 | `memfof-sintel` | KITTI 2015 first 10 train pairs, 384 x 1248, EPE / Fl-all % |  |  |  | 2.099 / 6.66 |  | 2.099 / 6.66 | trained on this dataset's public images; not a zero-shot result |
 | `memfof-spring` | KITTI 2015 train, EPE / Fl-all % | 10.780 / 29.07 |  | 10.778 / 29.07 | 10.780 / 29.07 | 10.780 / 29.07 |  | trained on this dataset's public images; not a zero-shot result |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 087f1817+uncommitted / 5f4a908a0, 2026-11-12 to 2026-11-19; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 3bf0bac7 / 6f0a70e1 / 938a6cc7, 2026-11-17 to 2026-11-19; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 087f1817+uncommitted / 374541c1b, 2026-11-12 to 2026-11-20; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 938a6cc7, 2026-11-19.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 087f1817+uncommitted / 5f4a908a0 / 84c855a2e, 2026-11-12 to 2026-12-18; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 3bf0bac7 / 6f0a70e1 / 938a6cc7, 2026-11-17 to 2026-11-19; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 087f1817+uncommitted / 374541c1b / c62c47406, 2026-11-12 to 2026-12-18; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 84c855a2e / 938a6cc7, 2026-11-19 to 2026-12-18.
 
 ### Parity
 
@@ -570,15 +591,16 @@ CPU, float32: max |diff| <= 1e-05 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `memfof` | 0.00085 / 0.00321 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@48e0065bb7cf:sm_120`, `flow_upsample@5eca8c1a6d3b:sm_120`, `fs@f6f8de2cca1e:sm_120`, `raft_flow@65ccfc926459:sm_120` |
-| `memfof-kitti` | 0.00051 / 0.00233 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@48e0065bb7cf:sm_120`, `flow_upsample@5eca8c1a6d3b:sm_120`, `fs@f6f8de2cca1e:sm_120`, `raft_flow@65ccfc926459:sm_120` |
-| `memfof-sintel` | 0.00063 / 0.00276 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@48e0065bb7cf:sm_120`, `flow_upsample@5eca8c1a6d3b:sm_120`, `fs@f6f8de2cca1e:sm_120`, `raft_flow@65ccfc926459:sm_120` |
-| `memfof-spring` | 0.00097 / 0.00589 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@48e0065bb7cf:sm_120`, `flow_upsample@5eca8c1a6d3b:sm_120`, `fs@f6f8de2cca1e:sm_120`, `raft_flow@65ccfc926459:sm_120` |
+| `memfof` | 0.00085 / 0.00321 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@2dd983796ead:sm_120`, `flow_upsample@f04744f34ea7:sm_120`, `fs@f6f8de2cca1e:sm_120`, `raft_flow@6e1c8530f1b3:sm_120` |
+| `memfof-kitti` | 0.00051 / 0.00233 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@2dd983796ead:sm_120`, `flow_upsample@f04744f34ea7:sm_120`, `fs@f6f8de2cca1e:sm_120`, `raft_flow@6e1c8530f1b3:sm_120` |
+| `memfof-sintel` | 0.00063 / 0.00276 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@2dd983796ead:sm_120`, `flow_upsample@f04744f34ea7:sm_120`, `fs@f6f8de2cca1e:sm_120`, `raft_flow@6e1c8530f1b3:sm_120` |
+| `memfof-spring` | 0.00097 / 0.00589 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@2dd983796ead:sm_120`, `flow_upsample@f04744f34ea7:sm_120`, `fs@f6f8de2cca1e:sm_120`, `raft_flow@6e1c8530f1b3:sm_120` |
 
 ### Limitations
 
 - Pairs only: the multi-frame input (a previous frame and the feature cache of upstream's video demo) is not exposed; each pair runs as the first frame of a clip.
-- Full-frame 1080x1920 runs out of memory on the RTX 5060 Ti 16 GB in the upstream original and in portable; only kernels fit (7.2 GB).
+- KITTI and Sintel double each input dimension. At 1080 x 1920 on an RTX 5060 Ti, the original ran out of memory. Portable FP16 used 14,125 MiB, TensorRT 11.4 used 11,454 MiB and kernels used 3,822 MiB.
+- Large static FP16 ONNX exports store correlations in half precision and interpolate in float32. On 200 KITTI pairs resized to 1080 x 1920, the largest per-pair endpoint error difference from portable FP16 was 2.26 px. The native and resized scores use different protocols.
 - At fixed 384 x 1248, the TensorRT ResNet encoders took about 1.33 s versus 1.53 s for paired portable FP32 on the KITTI and Sintel checkpoints. The rest of the flow pipeline ran in PyTorch. The first ten KITTI pairs had at most 0.00002 px of endpoint-error change for either checkpoint.
 
 </details>
@@ -607,7 +629,7 @@ Commercial use: yes.
   - `neuflow-v2-sintel`: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), MPI Sintel optical flow, KITTI stereo / optical flow 2012 / 2015, HCI HD1K optical flow benchmark (FlyingThings3D (part of SceneFlow), then upstream's 'sintel' stage: Sintel, KITTI 2015, HD1K and FlyingThings3D)
   - `neuflow-v2-things`: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa) (FlyingThings3D (part of SceneFlow), upstream's 'things' stage)
 - Options: `iters` = 8 (>= 1), `cuda_graphs` = True (speed only)
-- Kernel libraries: `raft_flow`
+- Kernel libraries: `raft_flow`, `flow_upsample` (linux:sm_87)
 - Variants: `neuflow-v2`, `neuflow-v2-sintel`, `neuflow-v2-things`
 - Outputs: flow
 - Input size: any H x W >= 32, padded to a multiple of 16
@@ -652,7 +674,7 @@ CPU, float32: max |diff| <= 0.0001 vs the original. GPU, float16 (the default), 
 ### Limitations
 
 - Portable at 375 x 1242 runs 15.1 ms vs 12.2 ms for the authors' fp16 lookup (24 % slower, launch-bound; at 1080 x 1920 it is faster, 71.4 vs 75.8 ms): lookup, matching and upsampling stay float32 on purpose (lower KITTI EPE); fp16 lookup or channels_last did not help.
-- Kernels (raft_flow) run 12.0 ms / 205 MB, faster than the original, but the binary is not on Hugging Face yet; it is built locally and found through FASTFORKS_KERNEL_PATH.
+- On Jetson Orin, kernels mode needs local raft_flow and flow_upsample builds when the matching binaries are unavailable from the kernel repository.
 
 </details>
 
@@ -666,11 +688,14 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `raft-large` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 480<br>567<br>285<br>63.5<br>195<br>fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB My | 13489 / 13798<br>7164 / 10928<br>5723 / 6030<br>330 / 402<br>5886 / 5924<br>– |
-| `raft-large-things` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 481<br>566<br>285<br>63.4<br>195<br>fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB My | 13489 / 13798<br>7164 / 10928<br>5723 / 6030<br>330 / 402<br>5886 / 5924<br>– |
-| `raft-large-kitti` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 480<br>567<br>285<br>63.2<br>195<br>fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB My | 13489 / 13818<br>7164 / 10928<br>5723 / 6030<br>330 / 402<br>5886 / 5924<br>– |
-| `raft-small` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 196<br>395<br>140<br>36.5<br>110<br>fails: unsupported: engine build needs more than the 16 GB of this  | 13441 / 13686<br>7032 / 10888<br>5603 / 5908<br>208 / 220<br>5704 / 5728<br>– |
-| `raft-small` | synthetic (384x1248) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>24.4<br>–<br>20.7 | –<br>385 / 434<br>–<br>803 / 820 |
+| `raft-large` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 480<br>567<br>277<br>63.5<br>195<br>155 | 13489 / 13798<br>7164 / 10928<br>5721 / 5758<br>330 / 402<br>5886 / 5924<br>12672 / 12672 |
+| `raft-large` | 384x1248 | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>46.3 (synthetic)<br>–<br>58.9 (KITTI 2015) | –<br>423 / 506<br>–<br>873 / 918 |
+| `raft-large-things` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 481<br>566<br>277<br>63.4<br>195<br>156 | 13489 / 13798<br>7164 / 10928<br>5721 / 5758<br>330 / 402<br>5886 / 5924<br>12672 / 12672 |
+| `raft-large-things` | 384x1248 | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>46.2 (synthetic)<br>–<br>59.0 (KITTI 2015) | –<br>423 / 506<br>–<br>873 / 918 |
+| `raft-large-kitti` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 480<br>567<br>278<br>63.2<br>195<br>155 | 13489 / 13818<br>7164 / 10928<br>5721 / 5758<br>330 / 402<br>5886 / 5924<br>12672 / 12672 |
+| `raft-large-kitti` | 384x1248 | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>46.2 (synthetic)<br>–<br>19.8 (KITTI 2015) | –<br>423 / 506<br>–<br>845 / 856 |
+| `raft-small` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 196<br>395<br>137<br>36.5<br>110<br>98.1 | 13441 / 13686<br>7032 / 10888<br>5601 / 5648<br>208 / 220<br>5704 / 5728<br>12416 / 12416 |
+| `raft-small` | 384x1248 | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>24.4 (synthetic)<br>–<br>20.7 (KITTI 2015) | –<br>385 / 434<br>–<br>803 / 820 |
 
 <details><summary>Details</summary>
 
@@ -681,16 +706,19 @@ Commercial use: yes.
 - Training data: FlyingChairs (Freiburg), Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa) (FlyingChairs, then FlyingThings3D (part of SceneFlow))
   - `raft-large`: FlyingChairs (Freiburg), Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), MPI Sintel optical flow, KITTI stereo / optical flow 2012 / 2015, HCI HD1K optical flow benchmark (FlyingChairs, FlyingThings3D, then fine-tuned on a mix of Sintel, KITTI 2015, HD1K and FlyingThings3D (clean pass))
   - `raft-large-kitti`: FlyingChairs (Freiburg), Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), MPI Sintel optical flow, KITTI stereo / optical flow 2012 / 2015, HCI HD1K optical flow benchmark (as raft-large, then fine-tuned on KITTI 2015)
-- Options: `iters` = 12 (>= 1), `cuda_graphs` = True (speed only)
+- Options: `iters` = 12 (>= 1), `corr` = auto (one of 'auto', 'volume', 'window'; speed only), `cuda_graphs` = True (speed only)
 - Kernel libraries: `raft_flow`, `cutlass_conv`, `cudnn_hacc`
 - Variants: `raft-large`, `raft-large-things`, `raft-large-kitti`, `raft-small`
 - Outputs: flow
 - Input size: any H x W >= 128, padded to a multiple of 8
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `raft-large` 1024x2048 (8.3 GiB peak allocated, 9.0 reserved); `raft-large-things` 1024x2048 (8.3 GiB peak allocated, 9.0 reserved); `raft-large-kitti` 1024x2048 (8.3 GiB peak allocated, 9.0 reserved); `raft-small` 1024x2048 (8.2 GiB peak allocated, 8.7 reserved)
-- `raft-large` 1080x1920, first call: portable + torch.compile 41 s (cold Inductor cache).
-- `raft-large-things` 1080x1920, first call: portable + torch.compile 39 s (cold Inductor cache).
-- `raft-large-kitti` 1080x1920, first call: portable + torch.compile 39 s (cold Inductor cache).
-- `raft-small` 1080x1920, first call: portable + torch.compile 37 s (cold Inductor cache).
+- `raft-large` 1080x1920, first call: portable + torch.compile 41 s (cold Inductor cache), TensorRT fp16 149 s (ONNX + engine).
+- `raft-large` 384x1248, first call: TensorRT fp32 147 s (ONNX + engine).
+- `raft-large-things` 1080x1920, first call: portable + torch.compile 39 s (cold Inductor cache), TensorRT fp16 152 s (ONNX + engine).
+- `raft-large-things` 384x1248, first call: TensorRT fp32 161 s (ONNX + engine).
+- `raft-large-kitti` 1080x1920, first call: portable + torch.compile 39 s (cold Inductor cache), TensorRT fp16 150 s (ONNX + engine).
+- `raft-large-kitti` 384x1248, first call: TensorRT fp16 173 s (ONNX + engine).
+- `raft-small` 1080x1920, first call: portable + torch.compile 37 s (cold Inductor cache), TensorRT fp16 122 s (ONNX + engine).
 - `raft-small` 384x1248, first call: TensorRT fp32 178 s (ONNX + engine).
 - `raft-large` original (fp32) 1080x1920: torchvision 0.29.1+cu130 raft_large, num_flow_updates=12, [-1, 1] conversion in the call
 - `raft-large` original 1080x1920: torch.autocast(fp16) around the call; torchvision 0.29.1+cu130 raft_large, num_flow_updates=12, [-1, 1] conversion in the call
@@ -708,23 +736,27 @@ Commercial use: yes.
 
 ### Measured
 
-Frames _10 -> _11 at full size against the flow_occ ground truth; EPE = mean of the per-pair mean end-point error, Fl-all = share of all valid pixels with an error > 3 px and > 5 % of the GT magnitude. The fixed-shape comparison pads the bottom and right with edge pixels to 384 x 1248. Metrics use predictions cropped to each original ground-truth grid. Original = the original code named under Details, same checkpoint and protocol.
+Frames _10 -> _11 at full size against the flow_occ ground truth; EPE = mean of the per-pair mean end-point error, Fl-all = share of all valid pixels with an error > 3 px and > 5 % of the GT magnitude. Bilinearly resize both images to 1080 x 1920 for the benchmark. Sample the predicted flow back onto the original pixel grid and scale horizontal and vertical displacements by their respective dimension ratios. Use align_corners=False in both directions. Compare on the 200 training pairs separately from native-resolution KITTI scores. The fixed-shape comparison pads the bottom and right with edge pixels to 384 x 1248. Metrics use predictions cropped to each original ground-truth grid. Original = the original code named under Details, same checkpoint and protocol.
 
 | variant | dataset | original fp32 | original fp16 | portable | portable fp32 | kernels | portable + torch.compile | TensorRT | note |
 |---|---|---|---|---|---|---|---|---|---|
 | `raft-large` | KITTI 2015 train, EPE / Fl-all % | 1.528 / 5.60 | 1.528 / 5.60 | 1.529 / 5.61 | 1.528 / 5.60 | 1.526 / 5.60 |  |  | trained on this dataset's public images; not a zero-shot result |
+| `raft-large` | KITTI 2015 train, resized to 1080 x 1920, EPE / Fl-all % |  |  | 6.102 / 12.23 | 6.100 / 12.20 | 6.027 / 12.20 |  | 6.176 / 12.24 | trained on this dataset's public images; not a zero-shot result |
 | `raft-large` | KITTI 2015 train (200 pairs), fixed 384 x 1248, EPE / Fl-all % |  |  |  | 1.535 / 5.71 |  |  | 1.535 / 5.71 | trained on this dataset's public images; not a zero-shot result |
 | `raft-large` | KITTI 2015 first 50 train pairs, 384 x 1248, EPE / Fl-all % |  |  |  | 1.322 / 4.75 |  |  | 1.322 / 4.75 | trained on this dataset's public images; not a zero-shot result |
 | `raft-large-things` | KITTI 2015 train, EPE / Fl-all % | 4.838 / 16.55 | 4.831 / 16.54 | 4.828 / 16.51 | 4.838 / 16.55 | 4.834 / 16.53 |  |  |  |
+| `raft-large-things` | KITTI 2015 train, resized to 1080 x 1920, EPE / Fl-all % |  |  | 6.862 / 16.31 |  |  |  | 6.851 / 16.25 |  |
 | `raft-large-things` | KITTI 2015 train (200 pairs), fixed 384 x 1248, EPE / Fl-all % |  |  |  | 5.952 / 17.59 |  |  | 5.949 / 17.59 |  |
 | `raft-large-kitti` | KITTI 2015 train, EPE / Fl-all % | 0.614 / 1.44 | 0.614 / 1.44 | 0.614 / 1.44 | 0.614 / 1.44 | 0.614 / 1.44 |  |  | trained on this dataset's public images; not a zero-shot result |
+| `raft-large-kitti` | KITTI 2015 train, resized to 1080 x 1920, EPE / Fl-all % |  |  | 4.219 / 13.00 |  |  |  | 4.228 / 13.00 | trained on this dataset's public images; not a zero-shot result |
 | `raft-large-kitti` | KITTI 2015 train (200 pairs), fixed 384 x 1248, EPE / Fl-all % |  |  |  | 0.629 / 1.50 |  |  | 0.629 / 1.50 | trained on this dataset's public images; not a zero-shot result |
 | `raft-large-kitti` | KITTI 2015 train (200 pairs) at 384 x 1248 FP16, EPE / Fl-all % |  |  | 0.629 / 1.50 |  |  | 0.629 / 1.50 | 0.629 / 1.50 | trained on this dataset's public images; not a zero-shot result |
 | `raft-small` | KITTI 2015 train, EPE / Fl-all % | 7.854 / 25.91 | 7.838 / 25.92 | 7.846 / 25.92 | 7.854 / 25.91 | 7.834 / 25.92 |  |  |  |
+| `raft-small` | KITTI 2015 train, resized to 1080 x 1920, EPE / Fl-all % |  |  | 7.449 / 21.13 |  |  |  | 7.404 / 21.14 |  |
 | `raft-small` | KITTI 2015 train (200 pairs), fixed 384 x 1248, EPE / Fl-all % |  |  |  | 10.318 / 28.25 |  |  | 10.325 / 28.26 |  |
 | `raft-small` | KITTI 2015 first 50 train pairs, 384 x 1248, EPE / Fl-all % |  |  |  | 6.001 / 22.39 |  |  | 5.985 / 22.37 |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks ac98cac8 / f2992269+uncommitted, 2026-11-09 to 2026-11-18; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 6f0a70e1 / ac98cac8, 2026-11-17 to 2026-11-18; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks f2992269+uncommitted, 2026-11-09; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 23765f70, 2026-11-19; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks ac98cac8, 2026-11-18.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks ac98cac8 / e8cff33f4 / f2992269+uncommitted, 2026-11-09 to 2026-12-17; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 6f0a70e1 / ac98cac8 / e8cff33f4, 2026-11-17 to 2026-12-17; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks e8cff33f4 / f2992269+uncommitted, 2026-11-09 to 2026-12-17; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 23765f70, 2026-11-19; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks ac98cac8 / e8cff33f4, 2026-11-18 to 2026-12-17.
 
 ### Parity
 
@@ -732,14 +764,14 @@ CPU, float32: max |diff| <= 0.00012 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `raft-large` | 0.00091 / 0.00429 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `raft_flow@65ccfc926459:sm_120` |
-| `raft-large-things` | 0.00108 / 0.00469 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `raft_flow@65ccfc926459:sm_120` |
-| `raft-large-kitti` | 0.00095 / 0.00437 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `raft_flow@65ccfc926459:sm_120` |
-| `raft-small` | 0.00228 / 0.00957 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `raft_flow@65ccfc926459:sm_120` |
+| `raft-large` | 0.00091 / 0.00429 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `raft_flow@6e1c8530f1b3:sm_120` |
+| `raft-large-things` | 0.00108 / 0.00469 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `raft_flow@6e1c8530f1b3:sm_120` |
+| `raft-large-kitti` | 0.00095 / 0.00437 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `raft_flow@6e1c8530f1b3:sm_120` |
+| `raft-small` | 0.00229 / 0.00959 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `raft_flow@6e1c8530f1b3:sm_120` |
 
 ### Limitations
 
-- TensorRT 11.4 cannot build a 1080x1920 engine: Myelin autotuning asks for a 20.97 GB buffer in the all-pairs correlation lookup (more than the 16 GB of an RTX 5060 Ti), whatever the optimization level, workspace or aux streams.
+- At 1080 x 1920 the fixed TensorRT 11.4 engines used up to 12672 MiB on an RTX 5060 Ti. Individual predictions can differ from portable FP16. On KITTI 2015 train resized to this input, the largest per-pair EPE difference was 15.18 px (raft-large, pair 000056).
 
 </details>
 
@@ -799,9 +831,9 @@ CPU, float32: max |diff| <= 0.0001 vs the original. GPU, float16 (the default), 
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `recover-cx` | 0.00239 / 0.0075 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@48e0065bb7cf:sm_120`, `flow_upsample@5eca8c1a6d3b:sm_120`, `fvm_conv@f1d064e539e1:sm_120`, `recover_motion@19f53c9206b0:sm_120` |
-| `recover-rn` | 0.00229 / 0.00957 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@48e0065bb7cf:sm_120`, `flow_upsample@5eca8c1a6d3b:sm_120`, `fvm_conv@f1d064e539e1:sm_120`, `recover_motion@19f53c9206b0:sm_120` |
-| `recover-mn` | 0.00663 / 0.01959 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@48e0065bb7cf:sm_120`, `flow_upsample@5eca8c1a6d3b:sm_120`, `fvm_conv@f1d064e539e1:sm_120`, `recover_motion@19f53c9206b0:sm_120` |
+| `recover-cx` | 0.00239 / 0.0075 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@2dd983796ead:sm_120`, `flow_upsample@f04744f34ea7:sm_120`, `fvm_conv@6d85b96c7969:sm_120`, `recover_motion@19f53c9206b0:sm_120` |
+| `recover-rn` | 0.00229 / 0.00957 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@2dd983796ead:sm_120`, `flow_upsample@f04744f34ea7:sm_120`, `fvm_conv@6d85b96c7969:sm_120`, `recover_motion@19f53c9206b0:sm_120` |
+| `recover-mn` | 0.00663 / 0.01959 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@2dd983796ead:sm_120`, `flow_upsample@f04744f34ea7:sm_120`, `fvm_conv@6d85b96c7969:sm_120`, `recover_motion@19f53c9206b0:sm_120` |
 
 </details>
 
@@ -815,15 +847,15 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `sea-raft-m` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 504<br>367<br>269<br>67.3<br>191<br>132 | 8503 / 8580<br>7385 / 8570<br>5835 / 6554<br>336 / 358<br>5869 / 5920<br>11110 / 11130 |
-| `sea-raft-m-kitti` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 504<br>367<br>269<br>67.1<br>191<br>132 | 8503 / 8580<br>7385 / 8570<br>5835 / 6554<br>336 / 358<br>5869 / 5920<br>11110 / 11130 |
-| `sea-raft-m-spring` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 96.1<br>56.7<br>46.3<br>21.7<br>35.7<br>20.9 | 759 / 858<br>761 / 812<br>589 / 788<br>149 / 166<br>624 / 642<br>960 / 1008 |
-| `sea-raft-m-spring` | 544x960 | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>–<br>–<br>4.43 (fixed 544x960 source pair with the checkpoint's internal half resize) | –<br>–<br>–<br>291 / 318 |
-| `sea-raft-m-things` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 504<br>367<br>269<br>67.2<br>192<br>132 | 8503 / 8580<br>7385 / 8570<br>5835 / 6554<br>336 / 358<br>5869 / 5920<br>11110 / 11130 |
-| `sea-raft-s` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 365<br>300<br>209<br>44.0<br>150<br>108 | 8462 / 8554<br>7323 / 8502<br>5793 / 6508<br>314 / 336<br>5828 / 5876<br>11043 / 11078 |
-| `sea-raft-s-kitti` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 365<br>299<br>209<br>43.9<br>150<br>108 | 8462 / 8554<br>7323 / 8502<br>5793 / 6508<br>314 / 336<br>5828 / 5876<br>11043 / 11078 |
-| `sea-raft-s-spring` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 67.1<br>42.4<br>32.5<br>14.5<br>25.1<br>15.0 | 718 / 814<br>699 / 764<br>547 / 742<br>128 / 144<br>582 / 596<br>909 / 954 |
-| `sea-raft-s-spring` | 544x960 | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>–<br>–<br>3.01 (fixed 544x960 source pair with the checkpoint's internal half resize) | –<br>–<br>–<br>215 / 278 |
+| `sea-raft-m` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 504<br>367<br>247<br>67.3<br>191<br>132 | 8503 / 8580<br>7385 / 8570<br>5792 / 5876<br>336 / 358<br>5869 / 5920<br>11110 / 11130 |
+| `sea-raft-m-kitti` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 504<br>367<br>247<br>67.1<br>191<br>132 | 8503 / 8580<br>7385 / 8570<br>5792 / 5876<br>336 / 358<br>5869 / 5920<br>11110 / 11130 |
+| `sea-raft-m-spring` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 96.1<br>56.7<br>41.3<br>21.7<br>35.7<br>20.9 | 759 / 858<br>761 / 812<br>548 / 578<br>149 / 166<br>624 / 642<br>960 / 1008 |
+| `sea-raft-m-spring` | synthetic (544x960) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>–<br>–<br>4.43 (fixed 544x960 source pair with the checkpoint's internal half resize) | –<br>–<br>–<br>291 / 318 |
+| `sea-raft-m-things` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 504<br>367<br>247<br>67.2<br>192<br>132 | 8503 / 8580<br>7385 / 8570<br>5792 / 5876<br>336 / 358<br>5869 / 5920<br>11110 / 11130 |
+| `sea-raft-s` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 365<br>300<br>195<br>44.0<br>150<br>108 | 8462 / 8554<br>7323 / 8502<br>5772 / 5874<br>314 / 336<br>5828 / 5876<br>11043 / 11078 |
+| `sea-raft-s-kitti` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 365<br>299<br>195<br>43.9<br>150<br>108 | 8462 / 8554<br>7323 / 8502<br>5772 / 5874<br>314 / 336<br>5828 / 5876<br>11043 / 11078 |
+| `sea-raft-s-spring` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 67.1<br>42.4<br>29.3<br>14.5<br>25.1<br>15.0 | 718 / 814<br>699 / 764<br>527 / 556<br>128 / 144<br>582 / 596<br>909 / 954 |
+| `sea-raft-s-spring` | synthetic (544x960) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>–<br>–<br>3.01 (fixed 544x960 source pair with the checkpoint's internal half resize) | –<br>–<br>–<br>215 / 278 |
 
 <details><summary>Details</summary>
 
@@ -837,7 +869,7 @@ Commercial use: yes.
   - `sea-raft-m-things`: TartanAir, FlyingChairs (Freiburg), Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa) (TartanAir, FlyingChairs, then FlyingThings3D (part of SceneFlow))
   - `sea-raft-s-kitti`: TartanAir, FlyingChairs (Freiburg), Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), MPI Sintel optical flow, KITTI stereo / optical flow 2012 / 2015, HCI HD1K optical flow benchmark (TartanAir, FlyingChairs, FlyingThings3D, the TSKH mix, then fine-tuned on KITTI 2015)
   - `sea-raft-s-spring`: TartanAir, FlyingChairs (Freiburg), Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), MPI Sintel optical flow, KITTI stereo / optical flow 2012 / 2015, HCI HD1K optical flow benchmark, Spring (scene flow / optical flow / stereo, University of Stuttgart) (TartanAir, FlyingChairs, FlyingThings3D, the TSKH mix, then fine-tuned on Spring)
-- Options: `iters` = 4 (>= 1)
+- Options: `iters` = 4 (>= 1), `corr` = auto (one of 'auto', 'volume', 'window'; speed only)
 - Kernel libraries: `raft_flow`, `cutlass_conv`, `cudnn_hacc`
 - Variants: `sea-raft-m`, `sea-raft-m-kitti`, `sea-raft-m-spring`, `sea-raft-m-things`, `sea-raft-s`, `sea-raft-s-kitti`, `sea-raft-s-spring`
 - Outputs: flow
@@ -899,13 +931,13 @@ CPU, float32: max |diff| <= 0.00025 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `sea-raft-m` | 0.00101 / 0.00411 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `raft_flow@65ccfc926459:sm_120` |
-| `sea-raft-m-kitti` | 0.00086 / 0.00399 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `raft_flow@65ccfc926459:sm_120` |
-| `sea-raft-m-spring` | 0.00146 / 0.00681 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `raft_flow@65ccfc926459:sm_120` |
-| `sea-raft-m-things` | 0.00086 / 0.00377 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `raft_flow@65ccfc926459:sm_120` |
-| `sea-raft-s` | 0.00154 / 0.00837 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `raft_flow@65ccfc926459:sm_120` |
-| `sea-raft-s-kitti` | 0.00143 / 0.00852 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `raft_flow@65ccfc926459:sm_120` |
-| `sea-raft-s-spring` | 0.00265 / 0.01451 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `raft_flow@65ccfc926459:sm_120` |
+| `sea-raft-m` | 0.001 / 0.00522 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `raft_flow@6e1c8530f1b3:sm_120` |
+| `sea-raft-m-kitti` | 0.00097 / 0.00465 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `raft_flow@6e1c8530f1b3:sm_120` |
+| `sea-raft-m-spring` | 0.00156 / 0.01061 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `raft_flow@6e1c8530f1b3:sm_120` |
+| `sea-raft-m-things` | 0.00101 / 0.00572 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `raft_flow@6e1c8530f1b3:sm_120` |
+| `sea-raft-s` | 0.00147 / 0.0074 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `raft_flow@6e1c8530f1b3:sm_120` |
+| `sea-raft-s-kitti` | 0.00119 / 0.00617 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `raft_flow@6e1c8530f1b3:sm_120` |
+| `sea-raft-s-spring` | 0.00217 / 0.00894 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `raft_flow@6e1c8530f1b3:sm_120` |
 
 </details>
 
@@ -968,9 +1000,9 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `waft-a1` | 0.00436 / 0.01766 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `igev@9e0975f1e04d:sm_120` |
-| `waft-a1-kitti` | 0.00557 / 0.02288 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `igev@9e0975f1e04d:sm_120` |
-| `waft-a1-sintel` | 0.00334 / 0.0131 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `igev@9e0975f1e04d:sm_120` |
+| `waft-a1` | 0.00436 / 0.01751 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `igev@9e0975f1e04d:sm_120` |
+| `waft-a1-kitti` | 0.00567 / 0.02475 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `igev@9e0975f1e04d:sm_120` |
+| `waft-a1-sintel` | 0.00341 / 0.01295 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `igev@9e0975f1e04d:sm_120` |
 
 </details>
 

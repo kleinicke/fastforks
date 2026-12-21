@@ -44,7 +44,9 @@ from fastforks._core.kernels import note_fallback
 from fastforks._core.mlx_cast import to_run_dtype
 from fastforks._core.model import eager_in_compile
 from fastforks._core.patch import base_type, override
+from fastforks._core.upload import capture_uploads_active, retain_for_cuda_graph
 from fastforks.kernels import fvm_seg
+from fastforks.shared.activations import linear_relu as _linear_relu
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -65,6 +67,13 @@ class _Geom(NamedTuple):
     inv: torch.Tensor  # [tokens] window row per token
     inv_k: torch.Tensor
     mask: torch.Tensor | None  # [border windows, T, T] shift mask (0 / -100), float32
+
+    def retain(self, *, fused: bool) -> None:
+        """Keep the geometry read by a recording alive until graph release."""
+        # These tables are shared across models and can be evicted during later requests.
+        retain_for_cuda_graph(*((self.idx_k, self.inv_k) if fused else (self.idx, self.inv)))
+        if self.mask is not None:
+            retain_for_cuda_graph(self.mask)
 
 
 def _interior_first(nh: int, nw: int) -> torch.Tensor:
@@ -148,6 +157,8 @@ def _swin_layer(  # the signature of transformers' `SwinLayer.forward`
     fa = fa if fused and fa is not None and (ws, hd) == (fa.WINDOW, fa.HEAD_DIM) and c % 8 == 0 else None
     geom = _geom.__wrapped__ if torch.compiler.is_compiling() else _geom  # dynamo warns on lru_cache
     g = geom(h, w, ws, s, hidden_states.device, fa is not None)
+    if not torch.compiler.is_compiling() and capture_uploads_active():
+        g.retain(fused=fused)
     if fused:
         win = x.new_empty((g.rows, c))
         args = (x, g.idx_k, ln1.weight, ln1.bias, win, g.rows, c, float(ln1.eps))
@@ -286,6 +297,7 @@ def _msda(
     off = self.sampling_offsets(q)
     logit = self.attention_weights(q)
     shapes, starts = _msda_meta(tuple((int(h), int(w)) for h, w in spatial_shapes_list), value.device)
+    retain_for_cuda_graph(shapes, starts)
     out = torch.empty_like(value)
     n = b * s * nh * (c // nh // 2)
     args = (value, off, logit, shapes, starts, out, b, s, nh, c // nh, levels, points)
@@ -328,7 +340,7 @@ def _oneformer_layer_keep(  # noqa: PLR0913, PLR0917 - the signature of transfor
     attention_mask: torch.Tensor,
     query_embeddings: torch.Tensor | None = None,
     output_attentions: bool | None = False,  # noqa: FBT001, FBT002
-) -> tuple[torch.Tensor | None, ...]:
+) -> tuple[torch.Tensor] | tuple[torch.Tensor, None, None]:
     """`_oneformer_layer` with the keep mask of `_prediction_heads_keep`: the masked cross-attention through SDPA.
 
     No attention weights: with `output_attentions` (the checkpoints' config) the layer returns `None` for them.
@@ -378,15 +390,6 @@ def _head_masks(
         down = self.ff_down[size] = F.interpolate(features, size=size, mode="bilinear", align_corners=False)
     m = torch.einsum("bqc,bchw->bqhw", emb, down)
     return m, m
-
-
-def _linear_relu(self: _Hf, x: torch.Tensor) -> torch.Tensor:
-    """`relu(Linear(x))` as one cuBLASLt GEMM with the bias + ReLU epilogue (no separate ReLU pass).
-
-    It rounds `acc + bias` once and clamps, and rounding commutes with the ReLU: the same values as Linear then ReLU.
-    """
-    y = torch._addmm_activation(self.bias, x.reshape(-1, x.shape[-1]), self.weight.t())  # noqa: SLF001
-    return y.view(*x.shape[:-1], y.shape[-1])
 
 
 def _identity(x: torch.Tensor) -> torch.Tensor:
@@ -586,24 +589,40 @@ def _sine_position_embedding(
     return to_run_dtype(_upstream_sine_position_embedding(self, shape, device, dtype, mask), dtype)
 
 
+def patch_swin(model: _Hf, *, kernels: bool) -> None:
+    """The Swin layers and `SwinBackbone` of a transformers model through the gathers above (`fvm_seg` with `kernels`).
+
+    `kernels` needs fp16 CUDA inputs at run time (else the torch gathers) and an even channel count (checked here).
+    """
+    for m in model.modules():
+        if type(m).__name__ == "SwinLayer":
+            _patch_swin_layer(m, kernels=kernels)
+        elif type(m).__name__ == "SwinBackbone":
+            override(m, _swin_backbone)
+
+
+def _patch_swin_layer(m: _Hf, *, kernels: bool) -> None:
+    if kernels:
+        _even(m, "channel count", int(m.layernorm_before.normalized_shape[0]))
+    a = m.attention
+    qkv_b = [a.q_proj.bias, a.k_proj.bias, a.v_proj.bias]
+    bufs = {
+        "ff_qkv_w": torch.cat([a.q_proj.weight, a.k_proj.weight, a.v_proj.weight]),
+        "ff_qkv_b": torch.cat(qkv_b) if all(v is not None for v in qkv_b) else None,
+        "ff_rpb": a.relative_position_bias(),  # [1, heads, T, T], weights only
+    }
+    for k, v in bufs.items():
+        a.register_buffer(k, None if v is None else v.detach(), persistent=False)
+    _patch(
+        m, _swin_layer, ff_window=int(m.window_size), ff_shift=int(m.shift_size), ff_kernels=kernels,
+        ff_gemm=None, ff_attn=None,
+    )  # fmt: skip
+
+
 def _patch_backbone_and_decoder(model: _Hf, *, kernels: bool) -> None:
     for m in model.modules():
         if type(m).__name__ == "SwinLayer":
-            if kernels:
-                _even(m, "channel count", int(m.layernorm_before.normalized_shape[0]))
-            a = m.attention
-            qkv_b = [a.q_proj.bias, a.k_proj.bias, a.v_proj.bias]
-            bufs = {
-                "ff_qkv_w": torch.cat([a.q_proj.weight, a.k_proj.weight, a.v_proj.weight]),
-                "ff_qkv_b": torch.cat(qkv_b) if all(v is not None for v in qkv_b) else None,
-                "ff_rpb": a.relative_position_bias(),  # [1, heads, T, T], weights only
-            }
-            for k, v in bufs.items():
-                a.register_buffer(k, None if v is None else v.detach(), persistent=False)
-            _patch(
-                m, _swin_layer, ff_window=int(m.window_size), ff_shift=int(m.shift_size), ff_kernels=kernels,
-                ff_gemm=None, ff_attn=None,
-            )  # fmt: skip
+            _patch_swin_layer(m, kernels=kernels)
         elif type(m).__name__.endswith("PixelDecoderEncoderMultiscaleDeformableAttention"):
             if kernels:
                 _even(m, "head dim", int(m.d_model) // int(m.n_heads))

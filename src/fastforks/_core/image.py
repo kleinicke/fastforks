@@ -443,6 +443,48 @@ def to_rgb_batches(imgs: Sequence[ImageLike], device: torch.device) -> list[torc
     return [t for t, _, _ in conv]
 
 
+def _rgb8_photos(imgs: Sequence[ImageLike]) -> TypeGuard[Sequence[np.ndarray]]:
+    first = imgs[0]
+    return (
+        isinstance(first, np.ndarray)
+        and first.ndim == _RGB
+        and first.shape[-1] == _RGB
+        and first.size > 0
+        and all(isinstance(x, np.ndarray) and x.dtype == np.uint8 and x.shape == first.shape for x in imgs)
+    )
+
+
+def to_rgb_stack(
+    imgs: Sequence[ImageLike], device: torch.device, check: Callable[[list[tuple[int, ...]]], None]
+) -> torch.Tensor:
+    """Join a nonempty image sequence after its task checks the individual BCHW shapes.
+
+    For equally sized byte RGB photos, convert each into its final slice. This avoids keeping a second
+    float stack alive during concatenation. Other inputs share the usual conversion and range checks.
+    """
+    decoded = _decoded(imgs)
+    if (
+        len(decoded) > 1
+        and device is not arrays.HOST
+        and device.type in ("cpu", "cuda")
+        and _rgb8_photos(decoded)
+        and torch.get_default_dtype() == torch.float32
+    ):
+        shape = (1, _RGB, *decoded[0].shape[:2])
+        check([shape] * len(decoded))
+        out = torch.empty((len(decoded), *shape[1:]), dtype=torch.float32, device=device)
+        for i, img in enumerate(decoded):
+            frame = _as_tensor(img)
+            if device.type == "cuda":
+                torch.div(frame.to(device, non_blocking=True), 255.0, out=out[i : i + 1])
+            else:
+                out[i : i + 1].copy_(frame).div_(255.0)
+        return out
+    parts = to_rgb_batches(decoded, device)
+    check([tuple(t.shape) for t in parts])
+    return arrays.cat(parts) if len(parts) > 1 else parts[0]
+
+
 def to_rgb_pair(
     left: ImageLike, right: ImageLike, device: torch.device, names: tuple[str, str] = ("left", "right")
 ) -> tuple[torch.Tensor, torch.Tensor]:
@@ -613,12 +655,21 @@ def _to_rgb(
         if scale is None:
             msg = f"unsupported image dtype {t.dtype} (use uint8, uint16 or float in [0, 1])"
             raise InputError(msg)
-        t = t.to(device, non_blocking=lazy)
-        # one launch to float32 (bit-equal to `.float().div_(scale)`: two); MPS keeps the two steps
-        t = torch.div(t, scale).float() if lazy else t.to(torch.float32).div_(scale)
+        t = _integer_rgb(t.to(device, non_blocking=lazy), scale, lazy=lazy)
     if t.shape[1] == 1:
         t = t.expand(-1, _RGB, -1, -1)
     return t.contiguous(), c, bounds
+
+
+def _integer_rgb(t: torch.Tensor, scale: float, *, lazy: bool) -> torch.Tensor:
+    """Convert integer samples directly into the planar float result when possible."""
+    if torch.get_default_dtype() == torch.float32:
+        # Interleaved RGB(A) would otherwise require a full-size temporary before contiguous().
+        if t.device.type == "cuda" and not t.is_contiguous():
+            return torch.div(t, scale, out=torch.empty(t.shape, dtype=torch.float32, device=t.device))
+        if t.device.type == "cpu":
+            return t.to(dtype=torch.float32, memory_format=torch.contiguous_format).div_(scale)
+    return torch.div(t, scale).float() if lazy else t.to(torch.float32).div_(scale)
 
 
 class _VImageBuffer(ctypes.Structure):

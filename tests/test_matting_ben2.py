@@ -18,6 +18,9 @@ def test_card() -> None:
     assert variant.outputs == ("alpha",)
     assert card.licence.code == card.licence.weights == "MIT"
     assert "ben2" in matting.list_models()
+    assert "attn128" in card.cuda_kernel_libs((12, 0), platform="linux")
+    assert "attn128" not in card.cuda_kernel_libs((8, 7), platform="linux")
+    assert "attn128" not in card.cuda_kernel_libs((12, 0), platform="win32")
 
 
 def test_patches() -> None:
@@ -54,3 +57,17 @@ def test_up_deconv_is_nearest_2x_then_the_conv() -> None:
     torch.testing.assert_close(d(x), want, rtol=1e-12, atol=1e-12)
     with pytest.raises(ValueError, match="3x3 stride-1"):
         up_deconv(nn.Conv2d(6, 5, 3, padding=1, stride=2))
+
+
+@pytest.mark.parametrize("normalize", [False, True])
+def test_position_grid_matches_pixel_centers(*, normalize: bool) -> None:
+    position = ben2.PositionEmbeddingSine(num_pos_feats=16, normalize=normalize, temperature=400)
+    filled = torch.ones(2, 3, 7)
+    axes = []
+    for dim in (1, 2):
+        coords = filled.cumsum(dim)
+        if normalize:
+            coords = (coords - 0.5) / (coords.narrow(dim, -1, 1) + 1e-6) * (2 * torch.pi)
+        phase = coords[..., None] / (400 ** (2 * (torch.arange(16).float() // 2) / 16))
+        axes.append(torch.stack((phase[..., ::2].sin(), phase[..., 1::2].cos()), dim=-1).flatten(-2))
+    assert torch.equal(position(2, 3, 7), torch.cat(axes, dim=-1).permute(0, 3, 1, 2))

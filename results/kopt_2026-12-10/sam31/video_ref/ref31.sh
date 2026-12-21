@@ -1,0 +1,3 @@
+#!/bin/bash
+cd /home/florian/.cache/ff_r5_tmp/tmp_v042k
+/home/florian/projects/shared/bin/gpulock timeout 900 /home/florian/projects/experiments/007-meta-vision/.venv/bin/python /home/florian/.cache/ff_r5_tmp/tmp_v042k/ref31.py fp32 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/results/kopt_2026-12-10/sam31/raw/ref31_fp32.npz && /home/florian/projects/shared/bin/gpulock timeout 900 /home/florian/projects/experiments/007-meta-vision/.venv/bin/python /home/florian/.cache/ff_r5_tmp/tmp_v042k/ref31.py bf16 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/results/kopt_2026-12-10/sam31/raw/ref31_bf16.npz

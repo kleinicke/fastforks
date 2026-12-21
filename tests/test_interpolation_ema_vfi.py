@@ -232,3 +232,12 @@ def test_window_gathers_match_partition(h: int, w: int, window: tuple[int, int],
     back = _depadded(_rolled(window_reverse(want, window, *xp.shape[1:3]), shift, 1), h, w, window)
     assert torch.equal(got.view(2, -1, 5).index_select(1, inv).view(x.shape), back)
     assert torch.equal(back, x)
+
+
+@pytest.mark.parametrize("tta", [True, False])
+def test_many_with_augmentation(weights: Path, *, tta: bool) -> None:
+    model = interpolation.load("ema-vfi-small", weights=weights, device="cpu", tta=tta)
+    a, b = synthetic_pair(71, 101, torch.device("cpu"))
+    times = (0.7, 0.5, 0.1)
+    for result, t in zip(model.interpolate_many(a, b, timesteps=times), times, strict=True):
+        assert torch.equal(result.frame, model(a, b, timestep=t).frame)

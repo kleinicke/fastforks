@@ -38,6 +38,7 @@ from fastforks.detection._runner import Forward, Runner
 from fastforks.kernels import cellpose_ops
 from fastforks.kernels.dpt_fused import ACT_GELU, DptFused
 from fastforks.shared import sam_attention
+from fastforks.shared.percentile import percentiles
 
 from .net import CellposeSAM
 from .params import (
@@ -69,7 +70,7 @@ def normalize(image: torch.Tensor) -> torch.Tensor:
     h, w = x.shape[-2:]
     s = x[:, :: max(1, h // 224), :: max(1, w // 224)] if h * w > 224**3 else x
     q = torch.tensor([0.01, 0.99], device=x.device)
-    lo, hi = torch.stack([torch.quantile(c.flatten(), q) for c in s]).T[..., None, None]
+    lo, hi = torch.stack([percentiles(c.flatten(), q) for c in s]).T[..., None, None]
     return torch.where(hi - lo > 1e-3 / 255, (x - lo) / (hi - lo), 0.0)  # upstream: > 1e-3 in 0..255 units
 
 

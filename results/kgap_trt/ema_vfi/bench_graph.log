@@ -1,0 +1,12 @@
+BENCH {"ref": "ema-vfi-small", "input": "1x1080x1920", "var": "base", "ms": 49.221, "peak_alloc_mb": 1027, "peak_reserved_mb": 1596, "commit": "42cc0bccf+gathers", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+BENCH {"ref": "ema-vfi-small", "input": "1x1080x1920", "var": "new", "ms": 48.495, "peak_alloc_mb": 1052, "peak_reserved_mb": 1620, "commit": "42cc0bccf+gathers", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+BENCH {"ref": "ema-vfi-small", "input": "1x1080x1920", "var": "base", "ms": 49.254, "peak_alloc_mb": 1075, "peak_reserved_mb": 1644, "commit": "42cc0bccf+gathers", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+BENCH {"ref": "ema-vfi-small", "input": "1x1080x1920", "var": "new", "ms": 48.541, "peak_alloc_mb": 1076, "peak_reserved_mb": 1644, "commit": "42cc0bccf+gathers", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+OUT_DIFF ema-vfi-small 0.0
+rc=0 ema-vfi-small
+BENCH {"ref": "ema-vfi", "input": "1x1080x1920", "var": "base", "ms": 131.449, "peak_alloc_mb": 1627, "peak_reserved_mb": 2534, "commit": "42cc0bccf+gathers", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+BENCH {"ref": "ema-vfi", "input": "1x1080x1920", "var": "new", "ms": 127.922, "peak_alloc_mb": 1654, "peak_reserved_mb": 2560, "commit": "42cc0bccf+gathers", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+BENCH {"ref": "ema-vfi", "input": "1x1080x1920", "var": "base", "ms": 131.568, "peak_alloc_mb": 1675, "peak_reserved_mb": 2582, "commit": "42cc0bccf+gathers", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+BENCH {"ref": "ema-vfi", "input": "1x1080x1920", "var": "new", "ms": 127.918, "peak_alloc_mb": 1678, "peak_reserved_mb": 2584, "commit": "42cc0bccf+gathers", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+OUT_DIFF ema-vfi 0.0
+rc=0 ema-vfi

@@ -1,0 +1,850 @@
+## rules + seginfer tests (tests/test_strict_loads.py tests/test_seg_labels.py tests/test_dynamo_import.py tests/test_tasks.py tests/test_mlx.py tests/test_kernel_fuzz.py tests/test_policy.py tests/test_optional_deps.py ) dae1c2279 + diff 2026-12-07 11:09:34
+........................................................................ [  1%]
+........................................................................ [  2%]
+........................................................................ [  4%]
+........................................................................ [  5%]
+........................................................................ [  6%]
+........................................................................ [  8%]
+........................................................................ [  9%]
+........................................................................ [ 10%]
+........................................................................ [ 12%]
+........................................................................ [ 13%]
+........................................................................ [ 15%]
+........................................................................ [ 16%]
+........................................................................ [ 17%]
+........................................................................ [ 19%]
+........................................................................ [ 20%]
+........................................................................ [ 21%]
+........................................................................ [ 23%]
+........................................................................ [ 24%]
+........................................................................ [ 26%]
+........................................................................ [ 27%]
+........................................................................ [ 28%]
+........................................................................ [ 30%]
+........................................................................ [ 31%]
+........................................................................ [ 32%]
+........................................................................ [ 34%]
+........................................................................ [ 35%]
+........................................................................ [ 36%]
+........................................................................ [ 38%]
+........................................................................ [ 39%]
+........................................................................ [ 41%]
+........................................................................ [ 42%]
+........................................................................ [ 43%]
+........................................................................ [ 45%]
+........................................................................ [ 46%]
+.....................................................sssssssssssssssssss [ 47%]
+s................................ssssssssssssssssssss................... [ 49%]
+......................sssssssssssssssssssss............................. [ 50%]
+........................................................................ [ 52%]
+........................................................................ [ 53%]
+........................................................................ [ 54%]
+........................................................s............... [ 56%]
+.............................................................s.......ss. [ 57%]
+...sssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss [ 58%]
+ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss [ 60%]
+ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss [ 61%]
+ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss [ 63%]
+ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss [ 64%]
+ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss [ 65%]
+ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss [ 67%]
+ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss............ [ 68%]
+.......................sssssssssssssss.................................. [ 69%]
+........................................................................ [ 71%]
+........................................s..ssssssssss......s.....sssssss [ 72%]
+..ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss [ 73%]
+sss...ssssssssssssssssssssssssssssssss.ss.ssssssssssssssssssssssssssssss [ 75%]
+ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss [ 76%]
+ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss.s [ 78%]
+ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss [ 79%]
+ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss [ 80%]
+sssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss... [ 82%]
+......s................................................................. [ 83%]
+........................................................................ [ 84%]
+........................................................................ [ 86%]
+........................................................................ [ 87%]
+....................................F................................... [ 89%]
+........................................................................ [ 90%]
+........................................................................ [ 91%]
+.....................FFFFFFFFF.......................................... [ 93%]
+...FFF..........................................................FFFF.... [ 94%]
+.................................FFFFF.................................. [ 95%]
+........................................................................ [ 97%]
+F............................FFFF....................................... [ 98%]
+...........................F............................................ [100%]
+=================================== FAILURES ===================================
+________________________ test_kernels_validated[ben2@1] ________________________
+
+ref = 'ben2@1'
+
+    @pytest.mark.parametrize("ref", sorted(GOLDEN))
+    def test_kernels_validated(ref):
+        """Every kernels variant was GPU-validated with the kernel builds in the current manifests (no GPU needed)."""
+        card = API[TASK[ref]].model_card(ref)
+        if "kernels" not in card.modes:
+            return
+        records = goldens.validated_records(FAMILIES[FAMILY[ref]]["validated"].get(ref, {}))
+        assert records, f"{ref}: max never validated; run the GPU goldens with --record"
+        manifests = {lib: _manifest(lib) for lib in card.kernel_libs}  # the ones this OS loads (Windows: DLL builds)
+        if sys.platform == "win32" and any(m is not None and kernels.platform_reason(m) for m in manifests.values()):
+            return  # a library has no Windows build yet (a Linux .so): kernels mode cannot run here, nothing to validate
+        current = _used_symbols(ref)
+        for lib, manifest in manifests.items():
+            if manifest is None:
+                continue
+            problems = [_unvalidated(ref, lib, manifest.tag, current, rec) for rec in records]  # either OS's record
+            if None not in problems:
+                _skip_unrecordable_on_windows(ref, card)
+>           assert None in problems, "; ".join(p for p in problems if p)
+E           AssertionError: ben2@1: vit_gemm@e24d9aff88e4 not validated (recorded ['cudnn_hacc@cudnn92400', 'cutlass_conv@988138e042cb', 'igev@9e0975f1e04d', 'window_norm@acfae19bd347']); rerun GPU goldens --record; ben2@1: vit_gemm@e24d9aff88e4 not validated (recorded ['cudnn_hacc@cudnn92400', 'cutlass_conv@5f1e101619ed', 'igev@f075827d68c6']); rerun GPU goldens --record
+E           assert None in ["ben2@1: vit_gemm@e24d9aff88e4 not validated (recorded ['cudnn_hacc@cudnn92400', 'cutlass_conv@988138e042cb', 'igev@9...ed (recorded ['cudnn_hacc@cudnn92400', 'cutlass_conv@5f1e101619ed', 'igev@f075827d68c6']); rerun GPU goldens --record"]
+
+tests/test_golden.py:1001: AssertionError
+_______________ test_kernels_validated[gmflow-scale1-mixdata@1] ________________
+
+ref = 'gmflow-scale1-mixdata@1'
+
+    @pytest.mark.parametrize("ref", sorted(GOLDEN))
+    def test_kernels_validated(ref):
+        """Every kernels variant was GPU-validated with the kernel builds in the current manifests (no GPU needed)."""
+        card = API[TASK[ref]].model_card(ref)
+        if "kernels" not in card.modes:
+            return
+        records = goldens.validated_records(FAMILIES[FAMILY[ref]]["validated"].get(ref, {}))
+        assert records, f"{ref}: max never validated; run the GPU goldens with --record"
+        manifests = {lib: _manifest(lib) for lib in card.kernel_libs}  # the ones this OS loads (Windows: DLL builds)
+        if sys.platform == "win32" and any(m is not None and kernels.platform_reason(m) for m in manifests.values()):
+            return  # a library has no Windows build yet (a Linux .so): kernels mode cannot run here, nothing to validate
+        current = _used_symbols(ref)
+        for lib, manifest in manifests.items():
+            if manifest is None:
+                continue
+            problems = [_unvalidated(ref, lib, manifest.tag, current, rec) for rec in records]  # either OS's record
+            if None not in problems:
+                _skip_unrecordable_on_windows(ref, card)
+>           assert None in problems, "; ".join(p for p in problems if p)
+E           AssertionError: gmflow-scale1-mixdata@1: gmflow_match@988c3da8d740 not validated (recorded ['fastbb@7d058322634d', 'flow_upsample@5eca8c1a6d3b', 'gmflow@64ee19f17b92']); rerun GPU goldens --record; gmflow-scale1-mixdata@1: gmflow_match@988c3da8d740 not validated (recorded ['fastbb@7d058322634d', 'flow_upsample@5eca8c1a6d3b', 'gmflow@64ee19f17b92']); rerun GPU goldens --record
+E           assert None in ["gmflow-scale1-mixdata@1: gmflow_match@988c3da8d740 not validated (recorded ['fastbb@7d058322634d', 'flow_upsample@5e...d (recorded ['fastbb@7d058322634d', 'flow_upsample@5eca8c1a6d3b', 'gmflow@64ee19f17b92']); rerun GPU goldens --record"]
+
+tests/test_golden.py:1001: AssertionError
+________________ test_kernels_validated[gmflow-scale1-things@1] ________________
+
+ref = 'gmflow-scale1-things@1'
+
+    @pytest.mark.parametrize("ref", sorted(GOLDEN))
+    def test_kernels_validated(ref):
+        """Every kernels variant was GPU-validated with the kernel builds in the current manifests (no GPU needed)."""
+        card = API[TASK[ref]].model_card(ref)
+        if "kernels" not in card.modes:
+            return
+        records = goldens.validated_records(FAMILIES[FAMILY[ref]]["validated"].get(ref, {}))
+        assert records, f"{ref}: max never validated; run the GPU goldens with --record"
+        manifests = {lib: _manifest(lib) for lib in card.kernel_libs}  # the ones this OS loads (Windows: DLL builds)
+        if sys.platform == "win32" and any(m is not None and kernels.platform_reason(m) for m in manifests.values()):
+            return  # a library has no Windows build yet (a Linux .so): kernels mode cannot run here, nothing to validate
+        current = _used_symbols(ref)
+        for lib, manifest in manifests.items():
+            if manifest is None:
+                continue
+            problems = [_unvalidated(ref, lib, manifest.tag, current, rec) for rec in records]  # either OS's record
+            if None not in problems:
+                _skip_unrecordable_on_windows(ref, card)
+>           assert None in problems, "; ".join(p for p in problems if p)
+E           AssertionError: gmflow-scale1-things@1: gmflow_match@988c3da8d740 not validated (recorded ['fastbb@7d058322634d', 'flow_upsample@5eca8c1a6d3b', 'gmflow@64ee19f17b92']); rerun GPU goldens --record; gmflow-scale1-things@1: gmflow_match@988c3da8d740 not validated (recorded ['fastbb@7d058322634d', 'flow_upsample@5eca8c1a6d3b', 'gmflow@64ee19f17b92']); rerun GPU goldens --record
+E           assert None in ["gmflow-scale1-things@1: gmflow_match@988c3da8d740 not validated (recorded ['fastbb@7d058322634d', 'flow_upsample@5ec...d (recorded ['fastbb@7d058322634d', 'flow_upsample@5eca8c1a6d3b', 'gmflow@64ee19f17b92']); rerun GPU goldens --record"]
+
+tests/test_golden.py:1001: AssertionError
+_______________ test_kernels_validated[gmflow-scale2-mixdata@1] ________________
+
+ref = 'gmflow-scale2-mixdata@1'
+
+    @pytest.mark.parametrize("ref", sorted(GOLDEN))
+    def test_kernels_validated(ref):
+        """Every kernels variant was GPU-validated with the kernel builds in the current manifests (no GPU needed)."""
+        card = API[TASK[ref]].model_card(ref)
+        if "kernels" not in card.modes:
+            return
+        records = goldens.validated_records(FAMILIES[FAMILY[ref]]["validated"].get(ref, {}))
+        assert records, f"{ref}: max never validated; run the GPU goldens with --record"
+        manifests = {lib: _manifest(lib) for lib in card.kernel_libs}  # the ones this OS loads (Windows: DLL builds)
+        if sys.platform == "win32" and any(m is not None and kernels.platform_reason(m) for m in manifests.values()):
+            return  # a library has no Windows build yet (a Linux .so): kernels mode cannot run here, nothing to validate
+        current = _used_symbols(ref)
+        for lib, manifest in manifests.items():
+            if manifest is None:
+                continue
+            problems = [_unvalidated(ref, lib, manifest.tag, current, rec) for rec in records]  # either OS's record
+            if None not in problems:
+                _skip_unrecordable_on_windows(ref, card)
+>           assert None in problems, "; ".join(p for p in problems if p)
+E           AssertionError: gmflow-scale2-mixdata@1: gmflow_match@988c3da8d740 not validated (recorded ['fastbb@7d058322634d', 'flow_upsample@5eca8c1a6d3b', 'gmflow@64ee19f17b92']); rerun GPU goldens --record; gmflow-scale2-mixdata@1: gmflow_match@988c3da8d740 not validated (recorded ['fastbb@7d058322634d', 'flow_upsample@5eca8c1a6d3b', 'gmflow@64ee19f17b92']); rerun GPU goldens --record
+E           assert None in ["gmflow-scale2-mixdata@1: gmflow_match@988c3da8d740 not validated (recorded ['fastbb@7d058322634d', 'flow_upsample@5e...d (recorded ['fastbb@7d058322634d', 'flow_upsample@5eca8c1a6d3b', 'gmflow@64ee19f17b92']); rerun GPU goldens --record"]
+
+tests/test_golden.py:1001: AssertionError
+___________ test_kernels_validated[gmflow-scale2-regrefine6-kitti@1] ___________
+
+ref = 'gmflow-scale2-regrefine6-kitti@1'
+
+    @pytest.mark.parametrize("ref", sorted(GOLDEN))
+    def test_kernels_validated(ref):
+        """Every kernels variant was GPU-validated with the kernel builds in the current manifests (no GPU needed)."""
+        card = API[TASK[ref]].model_card(ref)
+        if "kernels" not in card.modes:
+            return
+        records = goldens.validated_records(FAMILIES[FAMILY[ref]]["validated"].get(ref, {}))
+        assert records, f"{ref}: max never validated; run the GPU goldens with --record"
+        manifests = {lib: _manifest(lib) for lib in card.kernel_libs}  # the ones this OS loads (Windows: DLL builds)
+        if sys.platform == "win32" and any(m is not None and kernels.platform_reason(m) for m in manifests.values()):
+            return  # a library has no Windows build yet (a Linux .so): kernels mode cannot run here, nothing to validate
+        current = _used_symbols(ref)
+        for lib, manifest in manifests.items():
+            if manifest is None:
+                continue
+            problems = [_unvalidated(ref, lib, manifest.tag, current, rec) for rec in records]  # either OS's record
+            if None not in problems:
+                _skip_unrecordable_on_windows(ref, card)
+>           assert None in problems, "; ".join(p for p in problems if p)
+E           AssertionError: gmflow-scale2-regrefine6-kitti@1: gmflow_match@988c3da8d740 not validated (recorded ['fastbb@7d058322634d', 'flow_upsample@5eca8c1a6d3b', 'gmflow@64ee19f17b92']); rerun GPU goldens --record; gmflow-scale2-regrefine6-kitti@1: gmflow_match@988c3da8d740 not validated (recorded ['fastbb@7d058322634d', 'flow_upsample@5eca8c1a6d3b', 'gmflow@64ee19f17b92']); rerun GPU goldens --record
+E           assert None in ["gmflow-scale2-regrefine6-kitti@1: gmflow_match@988c3da8d740 not validated (recorded ['fastbb@7d058322634d', 'flow_up...d (recorded ['fastbb@7d058322634d', 'flow_upsample@5eca8c1a6d3b', 'gmflow@64ee19f17b92']); rerun GPU goldens --record"]
+
+tests/test_golden.py:1001: AssertionError
+__________ test_kernels_validated[gmflow-scale2-regrefine6-mixdata@1] __________
+
+ref = 'gmflow-scale2-regrefine6-mixdata@1'
+
+    @pytest.mark.parametrize("ref", sorted(GOLDEN))
+    def test_kernels_validated(ref):
+        """Every kernels variant was GPU-validated with the kernel builds in the current manifests (no GPU needed)."""
+        card = API[TASK[ref]].model_card(ref)
+        if "kernels" not in card.modes:
+            return
+        records = goldens.validated_records(FAMILIES[FAMILY[ref]]["validated"].get(ref, {}))
+        assert records, f"{ref}: max never validated; run the GPU goldens with --record"
+        manifests = {lib: _manifest(lib) for lib in card.kernel_libs}  # the ones this OS loads (Windows: DLL builds)
+        if sys.platform == "win32" and any(m is not None and kernels.platform_reason(m) for m in manifests.values()):
+            return  # a library has no Windows build yet (a Linux .so): kernels mode cannot run here, nothing to validate
+        current = _used_symbols(ref)
+        for lib, manifest in manifests.items():
+            if manifest is None:
+                continue
+            problems = [_unvalidated(ref, lib, manifest.tag, current, rec) for rec in records]  # either OS's record
+            if None not in problems:
+                _skip_unrecordable_on_windows(ref, card)
+>           assert None in problems, "; ".join(p for p in problems if p)
+E           AssertionError: gmflow-scale2-regrefine6-mixdata@1: gmflow_match@988c3da8d740 not validated (recorded ['fastbb@7d058322634d', 'flow_upsample@5eca8c1a6d3b', 'gmflow@64ee19f17b92']); rerun GPU goldens --record; gmflow-scale2-regrefine6-mixdata@1: gmflow_match@988c3da8d740 not validated (recorded ['fastbb@7d058322634d', 'flow_upsample@5eca8c1a6d3b', 'gmflow@64ee19f17b92']); rerun GPU goldens --record
+E           assert None in ["gmflow-scale2-regrefine6-mixdata@1: gmflow_match@988c3da8d740 not validated (recorded ['fastbb@7d058322634d', 'flow_...d (recorded ['fastbb@7d058322634d', 'flow_upsample@5eca8c1a6d3b', 'gmflow@64ee19f17b92']); rerun GPU goldens --record"]
+
+tests/test_golden.py:1001: AssertionError
+_________ test_kernels_validated[gmflow-scale2-regrefine6-sintelft@1] __________
+
+ref = 'gmflow-scale2-regrefine6-sintelft@1'
+
+    @pytest.mark.parametrize("ref", sorted(GOLDEN))
+    def test_kernels_validated(ref):
+        """Every kernels variant was GPU-validated with the kernel builds in the current manifests (no GPU needed)."""
+        card = API[TASK[ref]].model_card(ref)
+        if "kernels" not in card.modes:
+            return
+        records = goldens.validated_records(FAMILIES[FAMILY[ref]]["validated"].get(ref, {}))
+        assert records, f"{ref}: max never validated; run the GPU goldens with --record"
+        manifests = {lib: _manifest(lib) for lib in card.kernel_libs}  # the ones this OS loads (Windows: DLL builds)
+        if sys.platform == "win32" and any(m is not None and kernels.platform_reason(m) for m in manifests.values()):
+            return  # a library has no Windows build yet (a Linux .so): kernels mode cannot run here, nothing to validate
+        current = _used_symbols(ref)
+        for lib, manifest in manifests.items():
+            if manifest is None:
+                continue
+            problems = [_unvalidated(ref, lib, manifest.tag, current, rec) for rec in records]  # either OS's record
+            if None not in problems:
+                _skip_unrecordable_on_windows(ref, card)
+>           assert None in problems, "; ".join(p for p in problems if p)
+E           AssertionError: gmflow-scale2-regrefine6-sintelft@1: gmflow_match@988c3da8d740 not validated (recorded ['fastbb@7d058322634d', 'flow_upsample@5eca8c1a6d3b', 'gmflow@64ee19f17b92']); rerun GPU goldens --record; gmflow-scale2-regrefine6-sintelft@1: gmflow_match@988c3da8d740 not validated (recorded ['fastbb@7d058322634d', 'flow_upsample@5eca8c1a6d3b', 'gmflow@64ee19f17b92']); rerun GPU goldens --record
+E           assert None in ["gmflow-scale2-regrefine6-sintelft@1: gmflow_match@988c3da8d740 not validated (recorded ['fastbb@7d058322634d', 'flow...d (recorded ['fastbb@7d058322634d', 'flow_upsample@5eca8c1a6d3b', 'gmflow@64ee19f17b92']); rerun GPU goldens --record"]
+
+tests/test_golden.py:1001: AssertionError
+__________ test_kernels_validated[gmflow-scale2-regrefine6-things@1] ___________
+
+ref = 'gmflow-scale2-regrefine6-things@1'
+
+    @pytest.mark.parametrize("ref", sorted(GOLDEN))
+    def test_kernels_validated(ref):
+        """Every kernels variant was GPU-validated with the kernel builds in the current manifests (no GPU needed)."""
+        card = API[TASK[ref]].model_card(ref)
+        if "kernels" not in card.modes:
+            return
+        records = goldens.validated_records(FAMILIES[FAMILY[ref]]["validated"].get(ref, {}))
+        assert records, f"{ref}: max never validated; run the GPU goldens with --record"
+        manifests = {lib: _manifest(lib) for lib in card.kernel_libs}  # the ones this OS loads (Windows: DLL builds)
+        if sys.platform == "win32" and any(m is not None and kernels.platform_reason(m) for m in manifests.values()):
+            return  # a library has no Windows build yet (a Linux .so): kernels mode cannot run here, nothing to validate
+        current = _used_symbols(ref)
+        for lib, manifest in manifests.items():
+            if manifest is None:
+                continue
+            problems = [_unvalidated(ref, lib, manifest.tag, current, rec) for rec in records]  # either OS's record
+            if None not in problems:
+                _skip_unrecordable_on_windows(ref, card)
+>           assert None in problems, "; ".join(p for p in problems if p)
+E           AssertionError: gmflow-scale2-regrefine6-things@1: gmflow_match@988c3da8d740 not validated (recorded ['fastbb@7d058322634d', 'flow_upsample@5eca8c1a6d3b', 'gmflow@64ee19f17b92']); rerun GPU goldens --record; gmflow-scale2-regrefine6-things@1: gmflow_match@988c3da8d740 not validated (recorded ['fastbb@7d058322634d', 'flow_upsample@5eca8c1a6d3b', 'gmflow@64ee19f17b92']); rerun GPU goldens --record
+E           assert None in ["gmflow-scale2-regrefine6-things@1: gmflow_match@988c3da8d740 not validated (recorded ['fastbb@7d058322634d', 'flow_u...d (recorded ['fastbb@7d058322634d', 'flow_upsample@5eca8c1a6d3b', 'gmflow@64ee19f17b92']); rerun GPU goldens --record"]
+
+tests/test_golden.py:1001: AssertionError
+________________ test_kernels_validated[gmflow-scale2-sintel@1] ________________
+
+ref = 'gmflow-scale2-sintel@1'
+
+    @pytest.mark.parametrize("ref", sorted(GOLDEN))
+    def test_kernels_validated(ref):
+        """Every kernels variant was GPU-validated with the kernel builds in the current manifests (no GPU needed)."""
+        card = API[TASK[ref]].model_card(ref)
+        if "kernels" not in card.modes:
+            return
+        records = goldens.validated_records(FAMILIES[FAMILY[ref]]["validated"].get(ref, {}))
+        assert records, f"{ref}: max never validated; run the GPU goldens with --record"
+        manifests = {lib: _manifest(lib) for lib in card.kernel_libs}  # the ones this OS loads (Windows: DLL builds)
+        if sys.platform == "win32" and any(m is not None and kernels.platform_reason(m) for m in manifests.values()):
+            return  # a library has no Windows build yet (a Linux .so): kernels mode cannot run here, nothing to validate
+        current = _used_symbols(ref)
+        for lib, manifest in manifests.items():
+            if manifest is None:
+                continue
+            problems = [_unvalidated(ref, lib, manifest.tag, current, rec) for rec in records]  # either OS's record
+            if None not in problems:
+                _skip_unrecordable_on_windows(ref, card)
+>           assert None in problems, "; ".join(p for p in problems if p)
+E           AssertionError: gmflow-scale2-sintel@1: gmflow_match@988c3da8d740 not validated (recorded ['fastbb@7d058322634d', 'flow_upsample@5eca8c1a6d3b', 'gmflow@64ee19f17b92']); rerun GPU goldens --record; gmflow-scale2-sintel@1: gmflow_match@988c3da8d740 not validated (recorded ['fastbb@7d058322634d', 'flow_upsample@5eca8c1a6d3b', 'gmflow@64ee19f17b92']); rerun GPU goldens --record
+E           assert None in ["gmflow-scale2-sintel@1: gmflow_match@988c3da8d740 not validated (recorded ['fastbb@7d058322634d', 'flow_upsample@5ec...d (recorded ['fastbb@7d058322634d', 'flow_upsample@5eca8c1a6d3b', 'gmflow@64ee19f17b92']); rerun GPU goldens --record"]
+
+tests/test_golden.py:1001: AssertionError
+________________ test_kernels_validated[gmflow-scale2-things@1] ________________
+
+ref = 'gmflow-scale2-things@1'
+
+    @pytest.mark.parametrize("ref", sorted(GOLDEN))
+    def test_kernels_validated(ref):
+        """Every kernels variant was GPU-validated with the kernel builds in the current manifests (no GPU needed)."""
+        card = API[TASK[ref]].model_card(ref)
+        if "kernels" not in card.modes:
+            return
+        records = goldens.validated_records(FAMILIES[FAMILY[ref]]["validated"].get(ref, {}))
+        assert records, f"{ref}: max never validated; run the GPU goldens with --record"
+        manifests = {lib: _manifest(lib) for lib in card.kernel_libs}  # the ones this OS loads (Windows: DLL builds)
+        if sys.platform == "win32" and any(m is not None and kernels.platform_reason(m) for m in manifests.values()):
+            return  # a library has no Windows build yet (a Linux .so): kernels mode cannot run here, nothing to validate
+        current = _used_symbols(ref)
+        for lib, manifest in manifests.items():
+            if manifest is None:
+                continue
+            problems = [_unvalidated(ref, lib, manifest.tag, current, rec) for rec in records]  # either OS's record
+            if None not in problems:
+                _skip_unrecordable_on_windows(ref, card)
+>           assert None in problems, "; ".join(p for p in problems if p)
+E           AssertionError: gmflow-scale2-things@1: gmflow_match@988c3da8d740 not validated (recorded ['fastbb@7d058322634d', 'flow_upsample@5eca8c1a6d3b', 'gmflow@64ee19f17b92']); rerun GPU goldens --record; gmflow-scale2-things@1: gmflow_match@988c3da8d740 not validated (recorded ['fastbb@7d058322634d', 'flow_upsample@5eca8c1a6d3b', 'gmflow@64ee19f17b92']); rerun GPU goldens --record
+E           assert None in ["gmflow-scale2-things@1: gmflow_match@988c3da8d740 not validated (recorded ['fastbb@7d058322634d', 'flow_upsample@5ec...d (recorded ['fastbb@7d058322634d', 'flow_upsample@5eca8c1a6d3b', 'gmflow@64ee19f17b92']); rerun GPU goldens --record"]
+
+tests/test_golden.py:1001: AssertionError
+___________________ test_kernels_validated[lineart-anime@1] ____________________
+
+ref = 'lineart-anime@1'
+
+    @pytest.mark.parametrize("ref", sorted(GOLDEN))
+    def test_kernels_validated(ref):
+        """Every kernels variant was GPU-validated with the kernel builds in the current manifests (no GPU needed)."""
+        card = API[TASK[ref]].model_card(ref)
+        if "kernels" not in card.modes:
+            return
+        records = goldens.validated_records(FAMILIES[FAMILY[ref]]["validated"].get(ref, {}))
+        assert records, f"{ref}: max never validated; run the GPU goldens with --record"
+        manifests = {lib: _manifest(lib) for lib in card.kernel_libs}  # the ones this OS loads (Windows: DLL builds)
+        if sys.platform == "win32" and any(m is not None and kernels.platform_reason(m) for m in manifests.values()):
+            return  # a library has no Windows build yet (a Linux .so): kernels mode cannot run here, nothing to validate
+        current = _used_symbols(ref)
+        for lib, manifest in manifests.items():
+            if manifest is None:
+                continue
+            problems = [_unvalidated(ref, lib, manifest.tag, current, rec) for rec in records]  # either OS's record
+            if None not in problems:
+                _skip_unrecordable_on_windows(ref, card)
+>           assert None in problems, "; ".join(p for p in problems if p)
+E           AssertionError: lineart-anime@1: vol_norm functions changed since validation: ['in_apply_h', 'in_apply_residual_h', 'in_final_h', 'in_stats_h']; rerun --record; lineart-anime@1: vol_norm@e93b43fce2f2 not validated (recorded ['cv_resample@969307ab22a7']); rerun GPU goldens --record
+E           assert None in ["lineart-anime@1: vol_norm functions changed since validation: ['in_apply_h', 'in_apply_residual_h', 'in_final_h', 'i...eart-anime@1: vol_norm@e93b43fce2f2 not validated (recorded ['cv_resample@969307ab22a7']); rerun GPU goldens --record"]
+
+tests/test_golden.py:1001: AssertionError
+___________________ test_kernels_validated[lineart-coarse@1] ___________________
+
+ref = 'lineart-coarse@1'
+
+    @pytest.mark.parametrize("ref", sorted(GOLDEN))
+    def test_kernels_validated(ref):
+        """Every kernels variant was GPU-validated with the kernel builds in the current manifests (no GPU needed)."""
+        card = API[TASK[ref]].model_card(ref)
+        if "kernels" not in card.modes:
+            return
+        records = goldens.validated_records(FAMILIES[FAMILY[ref]]["validated"].get(ref, {}))
+        assert records, f"{ref}: max never validated; run the GPU goldens with --record"
+        manifests = {lib: _manifest(lib) for lib in card.kernel_libs}  # the ones this OS loads (Windows: DLL builds)
+        if sys.platform == "win32" and any(m is not None and kernels.platform_reason(m) for m in manifests.values()):
+            return  # a library has no Windows build yet (a Linux .so): kernels mode cannot run here, nothing to validate
+        current = _used_symbols(ref)
+        for lib, manifest in manifests.items():
+            if manifest is None:
+                continue
+            problems = [_unvalidated(ref, lib, manifest.tag, current, rec) for rec in records]  # either OS's record
+            if None not in problems:
+                _skip_unrecordable_on_windows(ref, card)
+>           assert None in problems, "; ".join(p for p in problems if p)
+E           AssertionError: lineart-coarse@1: vol_norm functions changed since validation: ['in_apply_h', 'in_apply_residual_h', 'in_final_h', 'in_stats_h']; rerun --record; lineart-coarse@1: vol_norm functions changed since validation: ['in_apply_h', 'in_apply_residual_h', 'in_final_h', 'in_stats_h']; rerun --record
+E           assert None in ["lineart-coarse@1: vol_norm functions changed since validation: ['in_apply_h', 'in_apply_residual_h', 'in_final_h', '...functions changed since validation: ['in_apply_h', 'in_apply_residual_h', 'in_final_h', 'in_stats_h']; rerun --record"]
+
+tests/test_golden.py:1001: AssertionError
+______________________ test_kernels_validated[lineart@1] _______________________
+
+ref = 'lineart@1'
+
+    @pytest.mark.parametrize("ref", sorted(GOLDEN))
+    def test_kernels_validated(ref):
+        """Every kernels variant was GPU-validated with the kernel builds in the current manifests (no GPU needed)."""
+        card = API[TASK[ref]].model_card(ref)
+        if "kernels" not in card.modes:
+            return
+        records = goldens.validated_records(FAMILIES[FAMILY[ref]]["validated"].get(ref, {}))
+        assert records, f"{ref}: max never validated; run the GPU goldens with --record"
+        manifests = {lib: _manifest(lib) for lib in card.kernel_libs}  # the ones this OS loads (Windows: DLL builds)
+        if sys.platform == "win32" and any(m is not None and kernels.platform_reason(m) for m in manifests.values()):
+            return  # a library has no Windows build yet (a Linux .so): kernels mode cannot run here, nothing to validate
+        current = _used_symbols(ref)
+        for lib, manifest in manifests.items():
+            if manifest is None:
+                continue
+            problems = [_unvalidated(ref, lib, manifest.tag, current, rec) for rec in records]  # either OS's record
+            if None not in problems:
+                _skip_unrecordable_on_windows(ref, card)
+>           assert None in problems, "; ".join(p for p in problems if p)
+E           AssertionError: lineart@1: vol_norm functions changed since validation: ['in_apply_h', 'in_apply_residual_h', 'in_final_h', 'in_stats_h']; rerun --record; lineart@1: vol_norm functions changed since validation: ['in_apply_h', 'in_apply_residual_h', 'in_final_h', 'in_stats_h']; rerun --record
+E           assert None in ["lineart@1: vol_norm functions changed since validation: ['in_apply_h', 'in_apply_residual_h', 'in_final_h', 'in_stat...functions changed since validation: ['in_apply_h', 'in_apply_residual_h', 'in_final_h', 'in_stats_h']; rerun --record"]
+
+tests/test_golden.py:1001: AssertionError
+_________________ test_kernels_validated[moge-2-vitb-normal@1] _________________
+
+ref = 'moge-2-vitb-normal@1'
+
+    @pytest.mark.parametrize("ref", sorted(GOLDEN))
+    def test_kernels_validated(ref):
+        """Every kernels variant was GPU-validated with the kernel builds in the current manifests (no GPU needed)."""
+        card = API[TASK[ref]].model_card(ref)
+        if "kernels" not in card.modes:
+            return
+        records = goldens.validated_records(FAMILIES[FAMILY[ref]]["validated"].get(ref, {}))
+        assert records, f"{ref}: max never validated; run the GPU goldens with --record"
+        manifests = {lib: _manifest(lib) for lib in card.kernel_libs}  # the ones this OS loads (Windows: DLL builds)
+        if sys.platform == "win32" and any(m is not None and kernels.platform_reason(m) for m in manifests.values()):
+            return  # a library has no Windows build yet (a Linux .so): kernels mode cannot run here, nothing to validate
+        current = _used_symbols(ref)
+        for lib, manifest in manifests.items():
+            if manifest is None:
+                continue
+            problems = [_unvalidated(ref, lib, manifest.tag, current, rec) for rec in records]  # either OS's record
+            if None not in problems:
+                _skip_unrecordable_on_windows(ref, card)
+>           assert None in problems, "; ".join(p for p in problems if p)
+E           AssertionError: moge-2-vitb-normal@1: pad_conv@257900c10f53 not validated (recorded ['dpt_fused@48e0065bb7cf', 'fastbb@7d058322634d', 'sparse_conv@baf29b5ad5fd']); rerun GPU goldens --record; moge-2-vitb-normal@1: pad_conv@257900c10f53 not validated (recorded ['dpt_fused@2d01fadafb47', 'fastbb@7d058322634d', 'sparse_conv@2feb2d5e0877']); rerun GPU goldens --record
+E           assert None in ["moge-2-vitb-normal@1: pad_conv@257900c10f53 not validated (recorded ['dpt_fused@48e0065bb7cf', 'fastbb@7d058322634d'... (recorded ['dpt_fused@2d01fadafb47', 'fastbb@7d058322634d', 'sparse_conv@2feb2d5e0877']); rerun GPU goldens --record"]
+
+tests/test_golden.py:1001: AssertionError
+_________________ test_kernels_validated[moge-2-vitl-normal@1] _________________
+
+ref = 'moge-2-vitl-normal@1'
+
+    @pytest.mark.parametrize("ref", sorted(GOLDEN))
+    def test_kernels_validated(ref):
+        """Every kernels variant was GPU-validated with the kernel builds in the current manifests (no GPU needed)."""
+        card = API[TASK[ref]].model_card(ref)
+        if "kernels" not in card.modes:
+            return
+        records = goldens.validated_records(FAMILIES[FAMILY[ref]]["validated"].get(ref, {}))
+        assert records, f"{ref}: max never validated; run the GPU goldens with --record"
+        manifests = {lib: _manifest(lib) for lib in card.kernel_libs}  # the ones this OS loads (Windows: DLL builds)
+        if sys.platform == "win32" and any(m is not None and kernels.platform_reason(m) for m in manifests.values()):
+            return  # a library has no Windows build yet (a Linux .so): kernels mode cannot run here, nothing to validate
+        current = _used_symbols(ref)
+        for lib, manifest in manifests.items():
+            if manifest is None:
+                continue
+            problems = [_unvalidated(ref, lib, manifest.tag, current, rec) for rec in records]  # either OS's record
+            if None not in problems:
+                _skip_unrecordable_on_windows(ref, card)
+>           assert None in problems, "; ".join(p for p in problems if p)
+E           AssertionError: moge-2-vitl-normal@1: pad_conv@257900c10f53 not validated (recorded ['dpt_fused@48e0065bb7cf', 'fastbb@7d058322634d', 'sparse_conv@baf29b5ad5fd']); rerun GPU goldens --record; moge-2-vitl-normal@1: pad_conv@257900c10f53 not validated (recorded ['dpt_fused@2d01fadafb47', 'fastbb@7d058322634d', 'sparse_conv@2feb2d5e0877']); rerun GPU goldens --record
+E           assert None in ["moge-2-vitl-normal@1: pad_conv@257900c10f53 not validated (recorded ['dpt_fused@48e0065bb7cf', 'fastbb@7d058322634d'... (recorded ['dpt_fused@2d01fadafb47', 'fastbb@7d058322634d', 'sparse_conv@2feb2d5e0877']); rerun GPU goldens --record"]
+
+tests/test_golden.py:1001: AssertionError
+_________________ test_kernels_validated[moge-2-vits-normal@1] _________________
+
+ref = 'moge-2-vits-normal@1'
+
+    @pytest.mark.parametrize("ref", sorted(GOLDEN))
+    def test_kernels_validated(ref):
+        """Every kernels variant was GPU-validated with the kernel builds in the current manifests (no GPU needed)."""
+        card = API[TASK[ref]].model_card(ref)
+        if "kernels" not in card.modes:
+            return
+        records = goldens.validated_records(FAMILIES[FAMILY[ref]]["validated"].get(ref, {}))
+        assert records, f"{ref}: max never validated; run the GPU goldens with --record"
+        manifests = {lib: _manifest(lib) for lib in card.kernel_libs}  # the ones this OS loads (Windows: DLL builds)
+        if sys.platform == "win32" and any(m is not None and kernels.platform_reason(m) for m in manifests.values()):
+            return  # a library has no Windows build yet (a Linux .so): kernels mode cannot run here, nothing to validate
+        current = _used_symbols(ref)
+        for lib, manifest in manifests.items():
+            if manifest is None:
+                continue
+            problems = [_unvalidated(ref, lib, manifest.tag, current, rec) for rec in records]  # either OS's record
+            if None not in problems:
+                _skip_unrecordable_on_windows(ref, card)
+>           assert None in problems, "; ".join(p for p in problems if p)
+E           AssertionError: moge-2-vits-normal@1: pad_conv@257900c10f53 not validated (recorded ['dpt_fused@48e0065bb7cf', 'fastbb@7d058322634d', 'sparse_conv@baf29b5ad5fd']); rerun GPU goldens --record; moge-2-vits-normal@1: pad_conv@257900c10f53 not validated (recorded ['dpt_fused@2d01fadafb47', 'fastbb@7d058322634d', 'sparse_conv@2feb2d5e0877']); rerun GPU goldens --record
+E           assert None in ["moge-2-vits-normal@1: pad_conv@257900c10f53 not validated (recorded ['dpt_fused@48e0065bb7cf', 'fastbb@7d058322634d'... (recorded ['dpt_fused@2d01fadafb47', 'fastbb@7d058322634d', 'sparse_conv@2feb2d5e0877']); rerun GPU goldens --record"]
+
+tests/test_golden.py:1001: AssertionError
+____________________ test_kernels_validated[moge-3-vitl@1] _____________________
+
+ref = 'moge-3-vitl@1'
+
+    @pytest.mark.parametrize("ref", sorted(GOLDEN))
+    def test_kernels_validated(ref):
+        """Every kernels variant was GPU-validated with the kernel builds in the current manifests (no GPU needed)."""
+        card = API[TASK[ref]].model_card(ref)
+        if "kernels" not in card.modes:
+            return
+        records = goldens.validated_records(FAMILIES[FAMILY[ref]]["validated"].get(ref, {}))
+        assert records, f"{ref}: max never validated; run the GPU goldens with --record"
+        manifests = {lib: _manifest(lib) for lib in card.kernel_libs}  # the ones this OS loads (Windows: DLL builds)
+        if sys.platform == "win32" and any(m is not None and kernels.platform_reason(m) for m in manifests.values()):
+            return  # a library has no Windows build yet (a Linux .so): kernels mode cannot run here, nothing to validate
+        current = _used_symbols(ref)
+        for lib, manifest in manifests.items():
+            if manifest is None:
+                continue
+            problems = [_unvalidated(ref, lib, manifest.tag, current, rec) for rec in records]  # either OS's record
+            if None not in problems:
+                _skip_unrecordable_on_windows(ref, card)
+>           assert None in problems, "; ".join(p for p in problems if p)
+E           AssertionError: moge-3-vitl@1: pad_conv@257900c10f53 not validated (recorded ['dpt_fused@48e0065bb7cf', 'fastbb@7d058322634d', 'sparse_conv@baf29b5ad5fd']); rerun GPU goldens --record; moge-3-vitl@1: pad_conv@257900c10f53 not validated (recorded ['dpt_fused@2d01fadafb47', 'fastbb@7d058322634d', 'sparse_conv@2feb2d5e0877']); rerun GPU goldens --record
+E           assert None in ["moge-3-vitl@1: pad_conv@257900c10f53 not validated (recorded ['dpt_fused@48e0065bb7cf', 'fastbb@7d058322634d', 'spar... (recorded ['dpt_fused@2d01fadafb47', 'fastbb@7d058322634d', 'sparse_conv@2feb2d5e0877']); rerun GPU goldens --record"]
+
+tests/test_golden.py:1001: AssertionError
+___________________ test_kernels_validated[ppocrv5-mobile@1] ___________________
+
+ref = 'ppocrv5-mobile@1'
+
+    @pytest.mark.parametrize("ref", sorted(GOLDEN))
+    def test_kernels_validated(ref):
+        """Every kernels variant was GPU-validated with the kernel builds in the current manifests (no GPU needed)."""
+        card = API[TASK[ref]].model_card(ref)
+        if "kernels" not in card.modes:
+            return
+        records = goldens.validated_records(FAMILIES[FAMILY[ref]]["validated"].get(ref, {}))
+        assert records, f"{ref}: max never validated; run the GPU goldens with --record"
+        manifests = {lib: _manifest(lib) for lib in card.kernel_libs}  # the ones this OS loads (Windows: DLL builds)
+        if sys.platform == "win32" and any(m is not None and kernels.platform_reason(m) for m in manifests.values()):
+            return  # a library has no Windows build yet (a Linux .so): kernels mode cannot run here, nothing to validate
+        current = _used_symbols(ref)
+        for lib, manifest in manifests.items():
+            if manifest is None:
+                continue
+            problems = [_unvalidated(ref, lib, manifest.tag, current, rec) for rec in records]  # either OS's record
+            if None not in problems:
+                _skip_unrecordable_on_windows(ref, card)
+>           assert None in problems, "; ".join(p for p in problems if p)
+E           AssertionError: ppocrv5-mobile@1: ocr_levels uses unrecorded functions; rerun --record; ppocrv5-mobile@1: ocr_levels uses unrecorded functions; rerun --record
+E           assert None in ['ppocrv5-mobile@1: ocr_levels uses unrecorded functions; rerun --record', 'ppocrv5-mobile@1: ocr_levels uses unrecorded functions; rerun --record']
+
+tests/test_golden.py:1001: AssertionError
+___________________ test_kernels_validated[ppocrv5-server@1] ___________________
+
+ref = 'ppocrv5-server@1'
+
+    @pytest.mark.parametrize("ref", sorted(GOLDEN))
+    def test_kernels_validated(ref):
+        """Every kernels variant was GPU-validated with the kernel builds in the current manifests (no GPU needed)."""
+        card = API[TASK[ref]].model_card(ref)
+        if "kernels" not in card.modes:
+            return
+        records = goldens.validated_records(FAMILIES[FAMILY[ref]]["validated"].get(ref, {}))
+        assert records, f"{ref}: max never validated; run the GPU goldens with --record"
+        manifests = {lib: _manifest(lib) for lib in card.kernel_libs}  # the ones this OS loads (Windows: DLL builds)
+        if sys.platform == "win32" and any(m is not None and kernels.platform_reason(m) for m in manifests.values()):
+            return  # a library has no Windows build yet (a Linux .so): kernels mode cannot run here, nothing to validate
+        current = _used_symbols(ref)
+        for lib, manifest in manifests.items():
+            if manifest is None:
+                continue
+            problems = [_unvalidated(ref, lib, manifest.tag, current, rec) for rec in records]  # either OS's record
+            if None not in problems:
+                _skip_unrecordable_on_windows(ref, card)
+>           assert None in problems, "; ".join(p for p in problems if p)
+E           AssertionError: ppocrv5-server@1: ocr_levels uses unrecorded functions; rerun --record; ppocrv5-server@1: ocr_levels uses unrecorded functions; rerun --record
+E           assert None in ['ppocrv5-server@1: ocr_levels uses unrecorded functions; rerun --record', 'ppocrv5-server@1: ocr_levels uses unrecorded functions; rerun --record']
+
+tests/test_golden.py:1001: AssertionError
+___________________ test_kernels_validated[ppocrv6-medium@1] ___________________
+
+ref = 'ppocrv6-medium@1'
+
+    @pytest.mark.parametrize("ref", sorted(GOLDEN))
+    def test_kernels_validated(ref):
+        """Every kernels variant was GPU-validated with the kernel builds in the current manifests (no GPU needed)."""
+        card = API[TASK[ref]].model_card(ref)
+        if "kernels" not in card.modes:
+            return
+        records = goldens.validated_records(FAMILIES[FAMILY[ref]]["validated"].get(ref, {}))
+        assert records, f"{ref}: max never validated; run the GPU goldens with --record"
+        manifests = {lib: _manifest(lib) for lib in card.kernel_libs}  # the ones this OS loads (Windows: DLL builds)
+        if sys.platform == "win32" and any(m is not None and kernels.platform_reason(m) for m in manifests.values()):
+            return  # a library has no Windows build yet (a Linux .so): kernels mode cannot run here, nothing to validate
+        current = _used_symbols(ref)
+        for lib, manifest in manifests.items():
+            if manifest is None:
+                continue
+            problems = [_unvalidated(ref, lib, manifest.tag, current, rec) for rec in records]  # either OS's record
+            if None not in problems:
+                _skip_unrecordable_on_windows(ref, card)
+>           assert None in problems, "; ".join(p for p in problems if p)
+E           AssertionError: ppocrv6-medium@1: ocr_levels uses unrecorded functions; rerun --record; ppocrv6-medium@1: ocr_levels uses unrecorded functions; rerun --record
+E           assert None in ['ppocrv6-medium@1: ocr_levels uses unrecorded functions; rerun --record', 'ppocrv6-medium@1: ocr_levels uses unrecorded functions; rerun --record']
+
+tests/test_golden.py:1001: AssertionError
+___________________ test_kernels_validated[ppocrv6-small@1] ____________________
+
+ref = 'ppocrv6-small@1'
+
+    @pytest.mark.parametrize("ref", sorted(GOLDEN))
+    def test_kernels_validated(ref):
+        """Every kernels variant was GPU-validated with the kernel builds in the current manifests (no GPU needed)."""
+        card = API[TASK[ref]].model_card(ref)
+        if "kernels" not in card.modes:
+            return
+        records = goldens.validated_records(FAMILIES[FAMILY[ref]]["validated"].get(ref, {}))
+        assert records, f"{ref}: max never validated; run the GPU goldens with --record"
+        manifests = {lib: _manifest(lib) for lib in card.kernel_libs}  # the ones this OS loads (Windows: DLL builds)
+        if sys.platform == "win32" and any(m is not None and kernels.platform_reason(m) for m in manifests.values()):
+            return  # a library has no Windows build yet (a Linux .so): kernels mode cannot run here, nothing to validate
+        current = _used_symbols(ref)
+        for lib, manifest in manifests.items():
+            if manifest is None:
+                continue
+            problems = [_unvalidated(ref, lib, manifest.tag, current, rec) for rec in records]  # either OS's record
+            if None not in problems:
+                _skip_unrecordable_on_windows(ref, card)
+>           assert None in problems, "; ".join(p for p in problems if p)
+E           AssertionError: ppocrv6-small@1: ocr_levels uses unrecorded functions; rerun --record; ppocrv6-small@1: ocr_levels uses unrecorded functions; rerun --record
+E           assert None in ['ppocrv6-small@1: ocr_levels uses unrecorded functions; rerun --record', 'ppocrv6-small@1: ocr_levels uses unrecorded functions; rerun --record']
+
+tests/test_golden.py:1001: AssertionError
+____________________ test_kernels_validated[ppocrv6-tiny@1] ____________________
+
+ref = 'ppocrv6-tiny@1'
+
+    @pytest.mark.parametrize("ref", sorted(GOLDEN))
+    def test_kernels_validated(ref):
+        """Every kernels variant was GPU-validated with the kernel builds in the current manifests (no GPU needed)."""
+        card = API[TASK[ref]].model_card(ref)
+        if "kernels" not in card.modes:
+            return
+        records = goldens.validated_records(FAMILIES[FAMILY[ref]]["validated"].get(ref, {}))
+        assert records, f"{ref}: max never validated; run the GPU goldens with --record"
+        manifests = {lib: _manifest(lib) for lib in card.kernel_libs}  # the ones this OS loads (Windows: DLL builds)
+        if sys.platform == "win32" and any(m is not None and kernels.platform_reason(m) for m in manifests.values()):
+            return  # a library has no Windows build yet (a Linux .so): kernels mode cannot run here, nothing to validate
+        current = _used_symbols(ref)
+        for lib, manifest in manifests.items():
+            if manifest is None:
+                continue
+            problems = [_unvalidated(ref, lib, manifest.tag, current, rec) for rec in records]  # either OS's record
+            if None not in problems:
+                _skip_unrecordable_on_windows(ref, card)
+>           assert None in problems, "; ".join(p for p in problems if p)
+E           AssertionError: ppocrv6-tiny@1: ocr_levels uses unrecorded functions; rerun --record; ppocrv6-tiny@1: ocr_levels uses unrecorded functions; rerun --record
+E           assert None in ['ppocrv6-tiny@1: ocr_levels uses unrecorded functions; rerun --record', 'ppocrv6-tiny@1: ocr_levels uses unrecorded functions; rerun --record']
+
+tests/test_golden.py:1001: AssertionError
+________________ test_kernels_validated[sam-3d-body-dinov3-h@1] ________________
+
+ref = 'sam-3d-body-dinov3-h@1'
+
+    @pytest.mark.parametrize("ref", sorted(GOLDEN))
+    def test_kernels_validated(ref):
+        """Every kernels variant was GPU-validated with the kernel builds in the current manifests (no GPU needed)."""
+        card = API[TASK[ref]].model_card(ref)
+        if "kernels" not in card.modes:
+            return
+        records = goldens.validated_records(FAMILIES[FAMILY[ref]]["validated"].get(ref, {}))
+>       assert records, f"{ref}: max never validated; run the GPU goldens with --record"
+E       AssertionError: sam-3d-body-dinov3-h@1: max never validated; run the GPU goldens with --record
+E       assert []
+
+tests/test_golden.py:990: AssertionError
+________________ test_kernels_validated[segformer-b0-ade20k@1] _________________
+
+ref = 'segformer-b0-ade20k@1'
+
+    @pytest.mark.parametrize("ref", sorted(GOLDEN))
+    def test_kernels_validated(ref):
+        """Every kernels variant was GPU-validated with the kernel builds in the current manifests (no GPU needed)."""
+        card = API[TASK[ref]].model_card(ref)
+        if "kernels" not in card.modes:
+            return
+        records = goldens.validated_records(FAMILIES[FAMILY[ref]]["validated"].get(ref, {}))
+        assert records, f"{ref}: max never validated; run the GPU goldens with --record"
+        manifests = {lib: _manifest(lib) for lib in card.kernel_libs}  # the ones this OS loads (Windows: DLL builds)
+        if sys.platform == "win32" and any(m is not None and kernels.platform_reason(m) for m in manifests.values()):
+            return  # a library has no Windows build yet (a Linux .so): kernels mode cannot run here, nothing to validate
+        current = _used_symbols(ref)
+        for lib, manifest in manifests.items():
+            if manifest is None:
+                continue
+            problems = [_unvalidated(ref, lib, manifest.tag, current, rec) for rec in records]  # either OS's record
+            if None not in problems:
+                _skip_unrecordable_on_windows(ref, card)
+>           assert None in problems, "; ".join(p for p in problems if p)
+E           AssertionError: segformer-b0-ade20k@1: window_norm@acfae19bd347 not validated (recorded ['cudnn_hacc@cudnn92400', 'fvm_conv@f1d064e539e1', 'fvm_extra@3208ce525a91', 'fvm_mb@720dd3f29bf7', 'fvm_r3@f54eb890e23c', 'seg_up@3e44e71200cd']); rerun GPU goldens --record; segformer-b0-ade20k@1: window_norm@acfae19bd347 not validated (recorded ['cudnn_hacc@cudnn92400', 'fvm_conv@4ab8391e0d66', 'fvm_extra@89af88377928', 'fvm_mb@f31d86f5b9ec', 'fvm_r3@3e4d13960677', 'seg_up@3e44e71200cd']); rerun GPU goldens --record
+E           assert None in ["segformer-b0-ade20k@1: window_norm@acfae19bd347 not validated (recorded ['cudnn_hacc@cudnn92400', 'fvm_conv@f1d064e5...xtra@89af88377928', 'fvm_mb@f31d86f5b9ec', 'fvm_r3@3e4d13960677', 'seg_up@3e44e71200cd']); rerun GPU goldens --record"]
+
+tests/test_golden.py:1001: AssertionError
+________________ test_kernels_validated[segformer-b2-clothes@1] ________________
+
+ref = 'segformer-b2-clothes@1'
+
+    @pytest.mark.parametrize("ref", sorted(GOLDEN))
+    def test_kernels_validated(ref):
+        """Every kernels variant was GPU-validated with the kernel builds in the current manifests (no GPU needed)."""
+        card = API[TASK[ref]].model_card(ref)
+        if "kernels" not in card.modes:
+            return
+        records = goldens.validated_records(FAMILIES[FAMILY[ref]]["validated"].get(ref, {}))
+        assert records, f"{ref}: max never validated; run the GPU goldens with --record"
+        manifests = {lib: _manifest(lib) for lib in card.kernel_libs}  # the ones this OS loads (Windows: DLL builds)
+        if sys.platform == "win32" and any(m is not None and kernels.platform_reason(m) for m in manifests.values()):
+            return  # a library has no Windows build yet (a Linux .so): kernels mode cannot run here, nothing to validate
+        current = _used_symbols(ref)
+        for lib, manifest in manifests.items():
+            if manifest is None:
+                continue
+            problems = [_unvalidated(ref, lib, manifest.tag, current, rec) for rec in records]  # either OS's record
+            if None not in problems:
+                _skip_unrecordable_on_windows(ref, card)
+>           assert None in problems, "; ".join(p for p in problems if p)
+E           AssertionError: segformer-b2-clothes@1: window_norm@acfae19bd347 not validated (recorded ['cudnn_hacc@cudnn92400', 'fvm_conv@f1d064e539e1', 'fvm_extra@3208ce525a91', 'fvm_mb@720dd3f29bf7', 'fvm_r3@f54eb890e23c', 'seg_up@3e44e71200cd']); rerun GPU goldens --record; segformer-b2-clothes@1: window_norm@acfae19bd347 not validated (recorded ['cudnn_hacc@cudnn92400', 'fvm_conv@4ab8391e0d66', 'fvm_extra@89af88377928', 'fvm_mb@f31d86f5b9ec', 'fvm_r3@3e4d13960677', 'seg_up@3e44e71200cd']); rerun GPU goldens --record
+E           assert None in ["segformer-b2-clothes@1: window_norm@acfae19bd347 not validated (recorded ['cudnn_hacc@cudnn92400', 'fvm_conv@f1d064e...xtra@89af88377928', 'fvm_mb@f31d86f5b9ec', 'fvm_r3@3e4d13960677', 'seg_up@3e44e71200cd']); rerun GPU goldens --record"]
+
+tests/test_golden.py:1001: AssertionError
+________________ test_kernels_validated[segformer-b5-ade20k@1] _________________
+
+ref = 'segformer-b5-ade20k@1'
+
+    @pytest.mark.parametrize("ref", sorted(GOLDEN))
+    def test_kernels_validated(ref):
+        """Every kernels variant was GPU-validated with the kernel builds in the current manifests (no GPU needed)."""
+        card = API[TASK[ref]].model_card(ref)
+        if "kernels" not in card.modes:
+            return
+        records = goldens.validated_records(FAMILIES[FAMILY[ref]]["validated"].get(ref, {}))
+        assert records, f"{ref}: max never validated; run the GPU goldens with --record"
+        manifests = {lib: _manifest(lib) for lib in card.kernel_libs}  # the ones this OS loads (Windows: DLL builds)
+        if sys.platform == "win32" and any(m is not None and kernels.platform_reason(m) for m in manifests.values()):
+            return  # a library has no Windows build yet (a Linux .so): kernels mode cannot run here, nothing to validate
+        current = _used_symbols(ref)
+        for lib, manifest in manifests.items():
+            if manifest is None:
+                continue
+            problems = [_unvalidated(ref, lib, manifest.tag, current, rec) for rec in records]  # either OS's record
+            if None not in problems:
+                _skip_unrecordable_on_windows(ref, card)
+>           assert None in problems, "; ".join(p for p in problems if p)
+E           AssertionError: segformer-b5-ade20k@1: window_norm@acfae19bd347 not validated (recorded ['cudnn_hacc@cudnn92400', 'fvm_conv@f1d064e539e1', 'fvm_extra@3208ce525a91', 'fvm_mb@720dd3f29bf7', 'fvm_r3@f54eb890e23c', 'seg_up@3e44e71200cd']); rerun GPU goldens --record; segformer-b5-ade20k@1: window_norm@acfae19bd347 not validated (recorded ['cudnn_hacc@cudnn92400', 'fvm_conv@4ab8391e0d66', 'fvm_extra@89af88377928', 'fvm_mb@f31d86f5b9ec', 'fvm_r3@3e4d13960677', 'seg_up@3e44e71200cd']); rerun GPU goldens --record
+E           assert None in ["segformer-b5-ade20k@1: window_norm@acfae19bd347 not validated (recorded ['cudnn_hacc@cudnn92400', 'fvm_conv@f1d064e5...xtra@89af88377928', 'fvm_mb@f31d86f5b9ec', 'fvm_r3@3e4d13960677', 'seg_up@3e44e71200cd']); rerun GPU goldens --record"]
+
+tests/test_golden.py:1001: AssertionError
+_____________ test_kernels_validated[segformer-b5-face-parsing@1] ______________
+
+ref = 'segformer-b5-face-parsing@1'
+
+    @pytest.mark.parametrize("ref", sorted(GOLDEN))
+    def test_kernels_validated(ref):
+        """Every kernels variant was GPU-validated with the kernel builds in the current manifests (no GPU needed)."""
+        card = API[TASK[ref]].model_card(ref)
+        if "kernels" not in card.modes:
+            return
+        records = goldens.validated_records(FAMILIES[FAMILY[ref]]["validated"].get(ref, {}))
+        assert records, f"{ref}: max never validated; run the GPU goldens with --record"
+        manifests = {lib: _manifest(lib) for lib in card.kernel_libs}  # the ones this OS loads (Windows: DLL builds)
+        if sys.platform == "win32" and any(m is not None and kernels.platform_reason(m) for m in manifests.values()):
+            return  # a library has no Windows build yet (a Linux .so): kernels mode cannot run here, nothing to validate
+        current = _used_symbols(ref)
+        for lib, manifest in manifests.items():
+            if manifest is None:
+                continue
+            problems = [_unvalidated(ref, lib, manifest.tag, current, rec) for rec in records]  # either OS's record
+            if None not in problems:
+                _skip_unrecordable_on_windows(ref, card)
+>           assert None in problems, "; ".join(p for p in problems if p)
+E           AssertionError: segformer-b5-face-parsing@1: window_norm@acfae19bd347 not validated (recorded ['cudnn_hacc@cudnn92400', 'fvm_conv@f1d064e539e1', 'fvm_extra@3208ce525a91', 'fvm_mb@720dd3f29bf7', 'fvm_r3@f54eb890e23c', 'seg_up@3e44e71200cd']); rerun GPU goldens --record; segformer-b5-face-parsing@1: window_norm@acfae19bd347 not validated (recorded ['cudnn_hacc@cudnn92400', 'fvm_conv@4ab8391e0d66', 'fvm_extra@89af88377928', 'fvm_mb@f31d86f5b9ec', 'fvm_r3@3e4d13960677', 'seg_up@3e44e71200cd']); rerun GPU goldens --record
+E           assert None in ["segformer-b5-face-parsing@1: window_norm@acfae19bd347 not validated (recorded ['cudnn_hacc@cudnn92400', 'fvm_conv@f1...xtra@89af88377928', 'fvm_mb@f31d86f5b9ec', 'fvm_r3@3e4d13960677', 'seg_up@3e44e71200cd']); rerun GPU goldens --record"]
+
+tests/test_golden.py:1001: AssertionError
+______________________ test_kernels_validated[triposr@1] _______________________
+
+ref = 'triposr@1'
+
+    @pytest.mark.parametrize("ref", sorted(GOLDEN))
+    def test_kernels_validated(ref):
+        """Every kernels variant was GPU-validated with the kernel builds in the current manifests (no GPU needed)."""
+        card = API[TASK[ref]].model_card(ref)
+        if "kernels" not in card.modes:
+            return
+        records = goldens.validated_records(FAMILIES[FAMILY[ref]]["validated"].get(ref, {}))
+        assert records, f"{ref}: max never validated; run the GPU goldens with --record"
+        manifests = {lib: _manifest(lib) for lib in card.kernel_libs}  # the ones this OS loads (Windows: DLL builds)
+        if sys.platform == "win32" and any(m is not None and kernels.platform_reason(m) for m in manifests.values()):
+            return  # a library has no Windows build yet (a Linux .so): kernels mode cannot run here, nothing to validate
+        current = _used_symbols(ref)
+        for lib, manifest in manifests.items():
+            if manifest is None:
+                continue
+            problems = [_unvalidated(ref, lib, manifest.tag, current, rec) for rec in records]  # either OS's record
+            if None not in problems:
+                _skip_unrecordable_on_windows(ref, card)
+>           assert None in problems, "; ".join(p for p in problems if p)
+E           AssertionError: triposr@1: vit_gemm@e24d9aff88e4 not validated (recorded ['dpt_fused@48e0065bb7cf', 'fastbb@7d058322634d', 'triposr_ops@2e820d86f19f']); rerun GPU goldens --record; triposr@1: vit_gemm@e24d9aff88e4 not validated (recorded ['triposr_ops@f3fb5895ac81']); rerun GPU goldens --record
+E           assert None in ["triposr@1: vit_gemm@e24d9aff88e4 not validated (recorded ['dpt_fused@48e0065bb7cf', 'fastbb@7d058322634d', 'triposr_..., "triposr@1: vit_gemm@e24d9aff88e4 not validated (recorded ['triposr_ops@f3fb5895ac81']); rerun GPU goldens --record"]
+
+tests/test_golden.py:1001: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_golden.py::test_kernels_validated[ben2@1] - AssertionError:...
+FAILED tests/test_golden.py::test_kernels_validated[gmflow-scale1-mixdata@1]
+FAILED tests/test_golden.py::test_kernels_validated[gmflow-scale1-things@1]
+FAILED tests/test_golden.py::test_kernels_validated[gmflow-scale2-mixdata@1]
+FAILED tests/test_golden.py::test_kernels_validated[gmflow-scale2-regrefine6-kitti@1]
+FAILED tests/test_golden.py::test_kernels_validated[gmflow-scale2-regrefine6-mixdata@1]
+FAILED tests/test_golden.py::test_kernels_validated[gmflow-scale2-regrefine6-sintelft@1]
+FAILED tests/test_golden.py::test_kernels_validated[gmflow-scale2-regrefine6-things@1]
+FAILED tests/test_golden.py::test_kernels_validated[gmflow-scale2-sintel@1]
+FAILED tests/test_golden.py::test_kernels_validated[gmflow-scale2-things@1]
+FAILED tests/test_golden.py::test_kernels_validated[lineart-anime@1] - Assert...
+FAILED tests/test_golden.py::test_kernels_validated[lineart-coarse@1] - Asser...
+FAILED tests/test_golden.py::test_kernels_validated[lineart@1] - AssertionErr...
+FAILED tests/test_golden.py::test_kernels_validated[moge-2-vitb-normal@1] - A...
+FAILED tests/test_golden.py::test_kernels_validated[moge-2-vitl-normal@1] - A...
+FAILED tests/test_golden.py::test_kernels_validated[moge-2-vits-normal@1] - A...
+FAILED tests/test_golden.py::test_kernels_validated[moge-3-vitl@1] - Assertio...
+FAILED tests/test_golden.py::test_kernels_validated[ppocrv5-mobile@1] - Asser...
+FAILED tests/test_golden.py::test_kernels_validated[ppocrv5-server@1] - Asser...
+FAILED tests/test_golden.py::test_kernels_validated[ppocrv6-medium@1] - Asser...
+FAILED tests/test_golden.py::test_kernels_validated[ppocrv6-small@1] - Assert...
+FAILED tests/test_golden.py::test_kernels_validated[ppocrv6-tiny@1] - Asserti...
+FAILED tests/test_golden.py::test_kernels_validated[sam-3d-body-dinov3-h@1]
+FAILED tests/test_golden.py::test_kernels_validated[segformer-b0-ade20k@1] - ...
+FAILED tests/test_golden.py::test_kernels_validated[segformer-b2-clothes@1]
+FAILED tests/test_golden.py::test_kernels_validated[segformer-b5-ade20k@1] - ...
+FAILED tests/test_golden.py::test_kernels_validated[segformer-b5-face-parsing@1]
+FAILED tests/test_golden.py::test_kernels_validated[triposr@1] - AssertionErr...
+28 failed, 4074 passed, 1154 skipped in 67.04s (0:01:07)

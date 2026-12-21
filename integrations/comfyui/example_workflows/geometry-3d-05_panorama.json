@@ -20,7 +20,7 @@
    "outputs": [],
    "properties": {},
    "widgets_values": [
-    "**Needs in ComfyUI's `input` folder:** `example.png`, `pano0.png` .. `pano2.png`\n\nPanorama: three overlapping photos from one spot (pano0.png .. pano2.png, turn the camera between shots) are matched and blended; the JSON holds the cameras. Measure: the object under a click on example.png (Segment) gets its length, width and height in metres from metric depth (MoGe-2); add point pairs in `between` for distances."
+    "**Needs in ComfyUI's `input` folder:** `example.png`, `pano0.png` .. `pano2.png`\n\nPanorama: three overlapping photos from one spot (pano0.png .. pano2.png, turn the camera between shots) are matched and blended; the JSON holds the cameras. Measure: the object under a click on example.png (Segment) gets its dimensions from DA3 Metric. Set focal_px to your camera focal length in pixels for scale. Add point pairs in `between` for distances."
    ]
   },
   {
@@ -461,7 +461,7 @@
    ],
    "properties": {},
    "widgets_values": [
-    "moge-2-vitb-normal",
+    "da3metric-large",
     "auto",
     "auto",
     "",

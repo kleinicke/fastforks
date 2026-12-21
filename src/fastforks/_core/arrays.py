@@ -10,8 +10,11 @@ Torch is looked up in `sys.modules`, never imported: an input that is a tensor m
 
 from __future__ import annotations
 
+import contextlib
+import importlib.util
 import os
 import sys
+import threading
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, TypeGuard, get_args
 
@@ -22,7 +25,7 @@ from fastforks._core.errors import OptionsError
 if TYPE_CHECKING:
     import torch
 
-__all__ = ["HOST", "Device", "Outputs", "get_outputs", "is_tensor", "outputs_default", "set_outputs"]
+__all__ = ["HOST", "Device", "Outputs", "get_outputs", "is_tensor", "outputs_default", "preload_torch", "set_outputs"]
 
 Outputs = Literal["torch", "numpy"]
 _KINDS: tuple[str, ...] = get_args(Outputs)
@@ -86,6 +89,36 @@ def get_outputs() -> Outputs:
 def resolve_outputs(kind: object) -> Outputs:
     """A call's `outputs=` (`None`: the process-wide setting), checked."""
     return get_outputs() if kind is None else _checked(kind, "outputs")
+
+
+def preload_torch() -> None:
+    """Start importing torch in a daemon thread when the results will be torch tensors and it is not loaded yet.
+
+    The default `outputs="torch"` converts the results with `to_torch`, whose `import torch` (0.4-0.8 s) would run
+    inside the first call; in the thread it overlaps with the model's GPU work. Does nothing when the outputs are
+    NumPy (`set_outputs`, `FASTFORKS_OUTPUTS`), when torch is loaded or not installed. The thread only imports torch
+    (a main-thread import meanwhile waits on the module's import lock) and swallows every error: the real import in
+    `to_torch` then raises it where it happens.
+    """
+    if "torch" in sys.modules:
+        return
+    try:
+        kind = get_outputs()
+    except OptionsError:  # a bad FASTFORKS_OUTPUTS: the first call reports it
+        return
+    if kind != "torch":
+        return
+    try:
+        if importlib.util.find_spec("torch") is None:
+            return
+    except (ImportError, ValueError):  # a finder that refuses torch: the call finds out
+        return
+
+    def run() -> None:
+        with contextlib.suppress(Exception):
+            import torch  # noqa: PLC0415, F401 - only to have it loaded when `to_torch` needs it
+
+    threading.Thread(target=run, name="fastforks-torch-import", daemon=True).start()
 
 
 def torch_module() -> Any:  # noqa: ANN401 - the torch module or None

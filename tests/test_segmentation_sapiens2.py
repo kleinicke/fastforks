@@ -9,6 +9,7 @@ import torch.nn.functional as F
 
 from fastforks.segmentation.models.sapiens2.model import inorm_silu_
 from fastforks.segmentation.models.sapiens2.net import EXTRA_TOKENS, Arch, Sapiens2, apply_rope, kv_heads, rope_tables
+from fastforks.shared.sapiens import features
 
 TINY = Arch(embed_dim=64, depth=18, num_heads=4, grid=(3, 2), deconv=(16, 8, 8, 4), convs=(4, 4), num_classes=5)
 
@@ -57,3 +58,15 @@ def test_network_shapes_and_state_dict_names() -> None:
         y = net(torch.randn(1, 3, 48, 32))
     assert y.shape == (1, 5, 48, 32)
     assert bool(torch.isfinite(y).all())
+
+
+@torch.inference_mode()
+def test_shared_features_keep_patch_order_and_drop_prefix() -> None:
+    torch.manual_seed(322)
+    net = Sapiens2(TINY).eval().backbone
+    torch.nn.init.normal_(net.rope_embed.periods, 10, 1)
+    torch.nn.init.normal_(net.storage_tokens)
+    x = torch.randn(2, 3, 48, 32)
+    rope = rope_tables(net.rope_embed.periods, *TINY.grid)
+    actual = features(net, x, lambda block, t: block(t, rope))
+    assert torch.equal(actual, net(x))

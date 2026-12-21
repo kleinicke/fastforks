@@ -24,12 +24,12 @@ from fastforks._core.mps import release
 from fastforks._core.patch import base_type, override
 from fastforks._core.upload import device_tensor
 from fastforks.interpolation._runner import Forward, Runner
-from fastforks.kernels import cudnn_hacc, ema_warp, sr_conv
+from fastforks.kernels import cudnn_hacc, ema_warp, raft_flow, sr_conv
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 
 from .net import Interpolator, util
-from .net.util import build_image_pyramid, flow_pyramid_synthesis
+from .net.util import build_image_pyramid
 from .params import Params
 
 if TYPE_CHECKING:
@@ -37,7 +37,7 @@ if TYPE_CHECKING:
 
     from fastforks.interpolation._runner import Context
 
-    from .net.feature_extractor import FeatureExtractor
+    from .net.feature_extractor import FeatureExtractor, SubTreeExtractor
     from .net.fusion import Fusion
     from .net.pyramid_flow_estimator import FlowEstimator, PyramidFlowEstimator
 
@@ -226,13 +226,18 @@ class _Fusion(torch.nn.Module):
         return self.output_conv(net)
 
     def forward_from_flows(
-        self, images: list[torch.Tensor], features: list[torch.Tensor], flows: list[torch.Tensor], t: torch.Tensor
+        self,
+        images: list[torch.Tensor],
+        features: list[torch.Tensor],
+        flows: list[torch.Tensor],
+        t: torch.Tensor,
+        *,
+        shared: bool = False,
     ) -> torch.Tensor:
         """Write each level's warped channels directly into the next convolution's input."""
         batch = images[0].shape[0] // 2
         scale = torch.cat((1 - t, t)).float()
         levels = len(flows)
-        del images[levels:], features[levels:]
         net = None
         for level in range(levels - 1, -1, -1):
             image, feat, flow = images.pop(), features.pop(), flows.pop() * scale
@@ -261,24 +266,19 @@ class _Fusion(torch.nn.Module):
                 continue
             index = levels - 2 - level
             up = cast("torch.nn.Conv2d", self.up[index])
-            up_channels = up.out_channels // 4
-            fixed = 2 * channels + up_channels
-            out = torch.empty(
-                (batch, fixed + 10 + pad, height, width),
-                dtype=feat.dtype,
-                device=feat.device,
-                memory_format=torch.channels_last,
-            )
-            ema_warp.write_rows(feat[:batch], lflow, out[:, :channels])
-            ema_warp.write_rows(feat[batch:], rflow, out[:, channels : 2 * channels])
-            del feat
-            ema_warp.write_rows(image[:batch], lflow, out[:, fixed : fixed + 3])
-            ema_warp.write_rows(image[batch:], rflow, out[:, fixed + 3 : fixed + 6])
-            del image
-            out[:, fixed + 6 : fixed + 8].copy_(lflow)
-            out[:, fixed + 8 : fixed + 10].copy_(rflow)
-            out[:, fixed + 10 :].zero_()
-            del flow, lflow, rflow
+            # Keeping the pyramids for another time would overlap them with the full 208-channel
+            # input to the final merge. Split only levels that already use sr_conv for both convolutions.
+            if shared and level < 2 and height * width >= _SR_PIXELS:  # noqa: PLR2004 - the two finest levels
+                upsampled = up(F.pad(net, (0, 1, 0, 1)))
+                del net
+                net = self._bands(index, (image, feat), (lflow, rflow), upsampled, pad, final=level == 0)
+                del upsampled, image, feat, flow, lflow, rflow
+                if level == 0:
+                    return net
+                continue
+            fixed = 2 * channels + up.out_channels // 4
+            out = _level_input((image, feat), (lflow, rflow), fixed, pad, 0, height)
+            del image, feat, flow, lflow, rflow
             upsampled = up(F.pad(net, (0, 1, 0, 1)))
             _shuffle_into(out[:, 2 * channels : fixed].permute(0, 2, 3, 1), upsampled)
             del upsampled
@@ -286,6 +286,96 @@ class _Fusion(torch.nn.Module):
             del out
             net = self._act(self.refine[index], net)
         return self.output_conv(net)
+
+    def _bands(  # noqa: PLR0913
+        self,
+        index: int,
+        inputs: tuple[torch.Tensor, torch.Tensor],
+        flows: tuple[torch.Tensor, torch.Tensor],
+        upsampled: torch.Tensor,
+        pad: int,
+        *,
+        final: bool,
+    ) -> torch.Tensor:
+        """Fuse narrow bands with a two-row halo for the two 3x3 layers. The output projection is 1x1."""
+        merge = cast("torch.nn.Conv2d", self.merge[index])
+        refine = cast("torch.nn.Conv2d", self.refine[index])
+        batch = upsampled.shape[0]
+        _, channels, height, width = inputs[1].shape
+        fixed = 2 * channels + upsampled.shape[1] // 4
+        result = torch.empty(
+            (batch, 3 if final else refine.out_channels, height, width),
+            device=upsampled.device,
+            dtype=upsampled.dtype,
+            memory_format=torch.channels_last,
+        )
+        rows = 96  # 1080p on RTX 5060 Ti, three times: 2751 -> 1953 MiB and 343 -> 332 ms
+        for start in range(0, height, rows):
+            end = min(start + rows, height)
+            y0, y1 = max(start - 2, 0), min(end + 2, height)
+            out = _level_input(inputs, flows, fixed, pad, y0, y1)
+            _shuffle_into(out[:, 2 * channels : fixed].permute(0, 2, 3, 1), upsampled[:, :, y0 // 2 : y1 // 2])
+            # Use the same kernels as for the whole level, even on a short final band.
+            band = _sr_act(merge, out)
+            del out
+            band = _sr_act(refine, band)
+            if final:
+                band = self.output_conv(band)
+            result[:, :, start:end].copy_(band[:, :, start - y0 : end - y0])
+            del band
+        return result
+
+
+# Two RGB samples, two 2-channel flows and padding form one 16-channel run per pixel.
+# Keep about 3 MiB of these writes together before copying to the much wider decoder input.
+_PACK_PIXELS = 96 * 1024
+
+
+def _write_motion(image: torch.Tensor, flows: tuple[torch.Tensor, torch.Tensor], dest: torch.Tensor, y0: int) -> None:
+    batch = dest.shape[0]
+    y1 = y0 + dest.shape[2]
+    left, right = flows
+    ema_warp.write_rows(image[:batch], left, dest[:, :3], y0)
+    ema_warp.write_rows(image[batch:], right, dest[:, 3:6], y0)
+    dest[:, 6:8].copy_(left[:, :, y0:y1])
+    dest[:, 8:10].copy_(right[:, :, y0:y1])
+    dest[:, 10:].zero_()
+
+
+def _level_input(  # noqa: PLR0913, PLR0917
+    inputs: tuple[torch.Tensor, torch.Tensor],
+    flows: tuple[torch.Tensor, torch.Tensor],
+    fixed: int,
+    pad: int,
+    y0: int,
+    y1: int,
+) -> torch.Tensor:
+    """Warp from full source images into selected rows, leaving space for the upsampled channels."""
+    image, feat = inputs
+    lflow, rflow = flows
+    batch, channels, width = lflow.shape[0], feat.shape[1], feat.shape[3]
+    out = torch.empty(
+        (batch, fixed + 10 + pad, y1 - y0, width),
+        dtype=feat.dtype,
+        device=feat.device,
+        memory_format=torch.channels_last,
+    )
+    ema_warp.write_rows(feat[:batch], lflow, out[:, :channels], y0)
+    ema_warp.write_rows(feat[batch:], rflow, out[:, channels : 2 * channels], y0)
+    dest = out[:, fixed:]
+    if batch * (y1 - y0) * width < _PACK_PIXELS:
+        _write_motion(image, flows, dest, y0)
+    else:
+        # Five separate strided writes revisit the same cache lines once per piece. Only the
+        # narrow channels need packing. Keep the two wide feature warps in their final locations.
+        rows = max(1, _PACK_PIXELS // (batch * width))
+        packed = out.new_empty((batch, rows, width, dest.shape[1])).permute(0, 3, 1, 2)
+        for start in range(y0, y1, rows):
+            end = min(start + rows, y1)
+            part = packed[:, :, : end - start]
+            _write_motion(image, flows, part, start)
+            dest[:, :, start - y0 : end - y0].copy_(part)
+    return out
 
 
 class _Head(torch.nn.Module):
@@ -354,15 +444,16 @@ def _predict_rows(head: _Head, f: torch.Tensor, flow: torch.Tensor) -> torch.Ten
     return result
 
 
-def _residual_flows(flows: _Flows, feats: list[torch.Tensor], *, fused: bool = False) -> list[torch.Tensor]:
-    """`PyramidFlowEstimator.forward` of both directions at once: the residual flow pyramid (float32), fine to coarse.
+def _flow_pyramid(flows: _Flows, feats: list[torch.Tensor], *, fused: bool = False) -> list[torch.Tensor]:
+    """Cumulative flow in both directions (float32), fine to coarse.
 
     `feats`: both frames' features `[2B, C, H, W]`; rows `[:B]` give the flow of frame 1 to 2, `[B:]` of 2 to 1. The
-    features of the other frame are warped by gathering its rows (no swapped copy).
+    features of the other frame are warped by gathering its rows (no swapped copy). Each predictor needs the
+    accumulated flow from the previous level, so keep it for fusion instead of synthesizing the pyramid again.
     """
     b2 = feats[0].shape[0]
     v = _predict(flows.shared, feats[-1], torch.cat((feats[-1][b2 // 2 :], feats[-1][: b2 // 2])), None)
-    residuals = [v]
+    pyramid = [v]
     heads: list[_Head] = list(flows.own)  # ty: ignore[invalid-assignment] - a ModuleList of them
     steps = [(i, flows.shared) for i in range(len(feats) - 2, len(heads) - 1, -1)]
     steps += [(len(heads) - 1 - k, h) for k, h in enumerate(heads)]
@@ -372,9 +463,10 @@ def _residual_flows(flows: _Flows, feats: list[torch.Tensor], *, fused: bool = F
             r = _predict_rows(head, feats[i], v)
         else:
             r = _predict(head, feats[i], feats[i], _warper(v, feats[i].dtype, other=True, fused=fused))
-        residuals.insert(0, r)
-        v = r + v
-    return residuals
+        v.add_(r)
+        del r
+        pyramid.insert(0, v)
+    return pyramid
 
 
 def _cascade(extract: FeatureExtractor, images: list[torch.Tensor]) -> list[torch.Tensor]:
@@ -402,7 +494,13 @@ def _interpolate(
 
     `fused`: the warps as `ema_warp` kernels (see `_warper`).
     """
-    b = image1.shape[0]
+    return _render(*_pyramids(net, image1, image2, fused=fused), t, fused=fused)
+
+
+def _pyramids(
+    net: Interpolator, image1: torch.Tensor, image2: torch.Tensor, *, fused: bool
+) -> tuple[_Fusion, list[torch.Tensor], list[torch.Tensor], list[torch.Tensor]]:
+    """Compute the time-independent inputs to fusion once per pair."""
     fuse = net.fuse if isinstance(net.fuse, _Fusion) else _Fusion(net.fuse)
     predict = net.predict_flow if isinstance(net.predict_flow, _Flows) else _Flows(net.predict_flow)
     dtype = fuse.output_conv.weight.dtype
@@ -410,10 +508,26 @@ def _interpolate(
     images = build_image_pyramid(torch.cat((image1, image2)).to(dtype, memory_format=fmt), net.pyramid_levels)
     feats = _cascade(net.extract, images)
     release(feats[0])  # MPS: each stage has its own buffer sizes, and the cache of the last one counts (see `release`)
-    flows = flow_pyramid_synthesis(_residual_flows(predict, feats, fused=fused))[: net.fusion_pyramid_levels]
+    flows = _flow_pyramid(predict, feats, fused=fused)[: net.fusion_pyramid_levels]
+    del images[len(flows) :], feats[len(flows) :]
     release(feats[0])
-    if fused and feats[0].numel() * feats[0].element_size() > 2 * _WARP_TILE_BYTES:
-        return fuse.forward_from_flows(images, feats, flows, t).float()
+    return fuse, images, feats, flows
+
+
+def _render(  # noqa: PLR0913
+    fuse: _Fusion,
+    images: list[torch.Tensor],
+    feats: list[torch.Tensor],
+    flows: list[torch.Tensor],
+    t: torch.Tensor,
+    *,
+    fused: bool,
+    shared: bool = False,
+) -> torch.Tensor:
+    """Consume the three pyramids to synthesize a frame at time `t`."""
+    if fused:
+        return fuse.forward_from_flows(images, feats, flows, t, shared=shared).float()
+    b, dtype = t.shape[0], feats[0].dtype
     # rows [:b]: frame 1 -> 2 (upstream's forward flow, scaled by 1 - t), [b:]: 2 -> 1 (backward, by t); frame 1 is
     # read with the backward flow and frame 2 with the forward one: sample n reads with the flow of row (n + b) % 2b
     scale = torch.cat((1 - t, t)).float()
@@ -424,15 +538,30 @@ def _interpolate(
     for flow, pad in zip(flows, fuse.pads, strict=False):
         f = flow * scale
         f = torch.cat((f[b:], f[:b]))
-        warp = _warper(f, dtype, other=False, fused=fused)
+        warp = _warper(f, dtype, other=False, fused=False)
         wi, wf = warp(images.pop()), warp(feats.pop())
         fl = f.to(dtype).permute(0, 2, 3, 1)
         zeros = fl.new_zeros(()).expand(b, *fl.shape[1:3], pad)
         pyramid.append([wi[:b], wf[:b], wi[b:], wf[b:], fl[:b], fl[b:], zeros])  # warped 1, warped 2, flows
         del wi, wf, fl, zeros, warp, f
     del images, feats, flows
-    release(image1)
+    release(t)
     return fuse(pyramid).float()
+
+
+def _frames(
+    net: Interpolator, image1: torch.Tensor, image2: torch.Tensor, timesteps: tuple[float, ...], *, fused: bool
+) -> list[torch.Tensor]:
+    fuse, images, feats, flows = _pyramids(net, image1, image2, fused=fused)
+    # The decoder pops levels as it goes. Share their tensors and let the last call release them.
+    frames = [
+        _render(fuse, images.copy(), feats.copy(), flows.copy(), _time(image1, t), fused=fused, shared=True).clamp_(
+            0, 1
+        )
+        for t in timesteps[:-1]
+    ]
+    frames.append(_render(fuse, images, feats, flows, _time(image1, timesteps[-1]), fused=fused).clamp_(0, 1))
+    return frames
 
 
 def _frame(
@@ -477,6 +606,7 @@ class Portable(Runner):
 
     dtypes = ("float32", "float16")
     Params = Params
+    compiled_methods = ("__call__", "frames")
 
     def __init__(self, ctx: Context) -> None:
         """Build the network."""
@@ -490,6 +620,10 @@ class Portable(Runner):
     def _run(self, image1: torch.Tensor, image2: torch.Tensor, t: torch.Tensor) -> torch.Tensor:
         return _frame(self.net, image1, image2, t)
 
+    def frames(self, image1: torch.Tensor, image2: torch.Tensor, timesteps: tuple[float, ...]) -> list[torch.Tensor]:
+        """Share image, feature and bidirectional flow pyramids."""
+        return _frames(self.net, image1, image2, timesteps, fused=False)
+
     def module(self) -> torch.nn.Module:
         """The network; returns the middle frame (time 0.5)."""
 
@@ -497,6 +631,17 @@ class Portable(Runner):
             return _frame(net, image1, image2, _time(image1, 0.5))
 
         return Forward(self.net, run)
+
+
+def _sublevels(module: SubTreeExtractor, image: torch.Tensor, n: int) -> list[torch.Tensor]:
+    """Pool between successive convolutions using the same vectorized 2x2 mean as the flow models."""
+    pyramid = []
+    for i, layer in enumerate(module.convs):
+        image = layer(image if i == 0 else raft_flow.pool2x(image))
+        pyramid.append(image)
+        if i + 1 == n:
+            break
+    return pyramid
 
 
 def _hacc_conv(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
@@ -529,14 +674,19 @@ def _conv_act(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
         and x.stride(3) % 8 == 0
         and x.data_ptr() % 16 == 0
     ):
-        out = torch.empty((n, k, h, w), device=x.device, dtype=x.dtype, memory_format=torch.channels_last)
-        return sr_conv.load(x.device).conv(x, conv.weight, conv.bias, out)
+        return _sr_act(conv, x)
     return F.leaky_relu(_hacc_conv(conv, x), 0.2, inplace=True)
+
+
+def _sr_act(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
+    n, _, h, w = x.shape
+    out = torch.empty((n, conv.out_channels, h, w), device=x.device, dtype=x.dtype, memory_format=torch.channels_last)
+    return sr_conv.load(x.device).conv(x, conv.weight, cast("torch.Tensor", conv.bias), out)
 
 
 def _seq_act(seq: torch.nn.Sequential, x: torch.Tensor) -> torch.Tensor:
     """`util.Conv2d.forward` (odd kernel, LeakyReLU) through `_conv_act`."""
-    return _conv_act(seq[0], x)  # ty: ignore[invalid-argument-type]
+    return _conv_act(cast("torch.nn.Conv2d", seq[0]), x)
 
 
 # a graph replaces the eager launches while the host is slower than the GPU; RTX 5060 Ti, Windows, ms per frame
@@ -560,6 +710,9 @@ class Kernels(Portable):
         cudnn_hacc.load(ctx.device)
         ema_warp.load(ctx.device)
         sr_conv.load(ctx.device)
+        if "raft_flow" in ctx.card.kernel_libs_on(ctx.device):
+            raft_flow.load(ctx.device)
+            override(self.net.extract.extract_sublevels, _sublevels)
         for m in self.net.modules():
             if isinstance(m, torch.nn.Conv2d) and base_type(m) is torch.nn.Conv2d and m.groups == 1:
                 override(m, _hacc_conv)
@@ -584,6 +737,11 @@ class Kernels(Portable):
     def __call__(self, image1: torch.Tensor, image2: torch.Tensor, timestep: float) -> dict[str, torch.Tensor]:
         """The frame at `timestep` of a padded batch (the time is a graph input: one graph for every time)."""
         return {"frame": self.graphs(image1, image2, _time(image1, timestep))}
+
+    def frames(self, image1: torch.Tensor, image2: torch.Tensor, timesteps: tuple[float, ...]) -> list[torch.Tensor]:
+        """Run shared pyramids and each fused decoder with the usual accumulation policy."""
+        with fp16_accumulate():
+            return _frames(self.net, image1, image2, timesteps, fused=True)
 
     def release_graphs(self) -> None:
         """Free the CUDA graph and its memory pool."""

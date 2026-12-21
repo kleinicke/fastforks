@@ -1,0 +1,14 @@
+AB {"ref": "rtmw-x-384", "fused_precise": false, "input": "1080x1920", "res": {"resident_mb": {"base": 178, "new": 179}, "base_ms": [36.778, 36.772], "base_peak_over_resident_mb": [195, 195], "new_ms": [35.745, 35.545], "new_peak_over_resident_mb": [195, 195]}, "keypoints_new_vs_base": {"max": 0.0, "p99": 0.0, "mean": 0.0}, "commit": "bdf58fc17+wt", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-04"}
+rc=0
+AB {"ref": "rtmw-l", "fused_precise": false, "input": "1080x1920", "res": {"resident_mb": {"base": 112, "new": 112}, "base_ms": [8.408, 8.419], "base_peak_over_resident_mb": [67, 67], "new_ms": [7.562, 7.546], "new_peak_over_resident_mb": [67, 67]}, "keypoints_new_vs_base": {"max": 0.0, "p99": 0.0, "mean": 0.0}, "commit": "8df1894d1+wt", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-04"}
+rc=0
+AB {"ref": "rtmw-x", "fused_precise": false, "input": "1080x1920", "res": {"resident_mb": {"base": 178, "new": 179}, "base_ms": [13.143, 13.167], "base_peak_over_resident_mb": [71, 71], "new_ms": [12.071, 12.086], "new_peak_over_resident_mb": [71, 71]}, "keypoints_new_vs_base": {"max": 0.0, "p99": 0.0, "mean": 0.0}, "commit": "8df1894d1+wt", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-04"}
+rc=0
+AB {"ref": "rtmw-m", "fused_precise": false, "input": "1080x1920", "res": {"resident_mb": {"base": 61, "new": 64}, "base_ms": [6.172, 6.173], "base_peak_over_resident_mb": [63, 63], "new_ms": [5.57, 5.571], "new_peak_over_resident_mb": [63, 63]}, "keypoints_new_vs_base": {"max": 0.0, "p99": 0.0, "mean": 0.0}, "commit": "821f79b6d+wt", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-04"}
+rc=0
+AB {"ref": "dwpose-l", "fused_precise": false, "input": "1080x1920", "res": {"resident_mb": {"base": 67, "new": 68}, "base_ms": [4.612, 4.649], "base_peak_over_resident_mb": [66, 66], "new_ms": [4.566, 4.559], "new_peak_over_resident_mb": [66, 66]}, "keypoints_new_vs_base": {"max": 0.0, "p99": 0.0, "mean": 0.0}, "commit": "821f79b6d+wt", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-04"}
+rc=0
+AB {"ref": "rtmpose-m", "fused_precise": false, "input": "1080x1920", "res": {"resident_mb": {"base": 26, "new": 28}, "base_ms": [3.482, 3.48], "base_peak_over_resident_mb": [63, 63], "new_ms": [3.477, 3.492], "new_peak_over_resident_mb": [63, 63]}, "keypoints_new_vs_base": {"max": 0.0, "p99": 0.0, "mean": 0.0}, "commit": "821f79b6d+wt", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-04"}
+rc=0
+AB {"ref": "rtmw-x-384", "fused_precise": true, "input": "1080x1920", "res": {"resident_mb": {"base": 178, "new": 179}, "base_ms": [34.987, 34.972], "base_peak_over_resident_mb": [161, 161], "new_ms": [33.973, 33.999], "new_peak_over_resident_mb": [161, 161]}, "keypoints_new_vs_base": {"max": 0.0, "p99": 0.0, "mean": 0.0}, "commit": "821f79b6d+wt", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-04"}
+rc=0

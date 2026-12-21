@@ -1,0 +1,41 @@
+# Golden outputs of this family (tests/synth.py pair, files in $FASTFORKS_GOLDEN_PATH), written by
+# tools/golden/<family>.py from `upstream` (+ `patch` from tools/golden/patches/). [tolerance]: max |diff| on CPU
+# float32 (`cpu_atol`), and on GPU the main output's mean |diff| and 99th percentile (disparity: px; divided by the
+# reference's median |value| if `relative = true`). [validated]: kernel builds (`lib@build:target`) a GPU golden run
+# passed with (`pytest -m gpu --record`). Not shipped in wheels.
+
+[tolerance]
+cpu_atol = 0.002
+gpu_mean = 1.0
+gpu_p99 = 2.0
+relative = false
+
+[refs."deepforest-bird@1"]
+sha256 = "e2f6f4e6bef46fd838a2067716def0837187b62591e265e61ec0c60c80e199a4"
+upstream = "https://github.com/weecology/DeepForest@9c063ecd712b43cd78f56f1e96528fc2a9db14b4"
+settings = "CPU float32, torchvision RetinaNet as RetinaNetHub (config.yaml: NMS 0.05, detections 300), DeepForest data/AWPE Pigeon Lake 2020 DJI_0005.JPG (sha256 c072df1a9756) as RGB / 255, score threshold 0.195, torch 2.14.1+cu130, Linux, one CPU thread"
+options = [["score_threshold", 0.195]]
+
+[refs."deepforest-tree@1"]
+sha256 = "f3b6bd11d233b0b1946a02dca0a7b3ff97070aad7b7c23e1bc0dd54e81d39738"
+upstream = "https://github.com/weecology/DeepForest@9c063ecd712b43cd78f56f1e96528fc2a9db14b4"
+settings = "CPU float32, torchvision RetinaNet as RetinaNetHub (config.yaml: NMS 0.05, detections 300), DeepForest data/OSBS_029.png (sha256 d9477c6a00e4) as RGB / 255, score threshold 0.437, torch 2.14.1+cu130, Linux, one CPU thread"
+options = [["score_threshold", 0.437]]
+
+[validated."deepforest-bird@1"]
+kernels = ["cudnn_hacc@cudnn92400", "fvm_conv@6d85b96c7969:sm_120"]
+symbols = {"fvm_conv" = {"fvm_affine_act" = "186011ff911abb88", "fvm_avgpool" = "32e5e297467af319", "fvm_conv_fused" = "2e1da7bfd5f8ab8f", "fvm_dwconv" = "bf4745e9a4bb13a0", "fvm_input_nhwc8" = "ff389559a2ba9577", "fvm_maxpool" = "ca9e2bdc637c82c1", "fvm_stem_c8" = "5323dcef43abcab9"}}
+gpu = "NVIDIA GeForce RTX 5060 Ti"
+torch = "2.14.1+cu130"
+date = "2026-12-19"
+mean_px = 0.03928
+p99_px = 0.8874
+
+[validated."deepforest-tree@1"]
+kernels = ["cudnn_hacc@cudnn92400", "fvm_conv@6d85b96c7969:sm_120"]
+symbols = {"fvm_conv" = {"fvm_affine_act" = "186011ff911abb88", "fvm_avgpool" = "32e5e297467af319", "fvm_conv_fused" = "2e1da7bfd5f8ab8f", "fvm_dwconv" = "bf4745e9a4bb13a0", "fvm_input_nhwc8" = "ff389559a2ba9577", "fvm_maxpool" = "ca9e2bdc637c82c1", "fvm_stem_c8" = "5323dcef43abcab9"}}
+gpu = "NVIDIA GeForce RTX 5060 Ti"
+torch = "2.14.1+cu130"
+date = "2026-12-19"
+mean_px = 0.03757
+p99_px = 0.88767

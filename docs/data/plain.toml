@@ -159,6 +159,8 @@ clipseg = "CLIPSeg (Lüddecke and Ecker, CVPR 2022): one coarse mask for whateve
 # --- detection
 cellpose_sam = "Cellpose-SAM (HHMI Janelia, 2025): one mask per cell or nucleus in 2D microscopy images (fluorescence, brightfield, tissue, bacteria), no channel or size settings. BSD-3 code and weights (commercial use allowed); some training datasets are CC-BY-NC."
 rcnn = "Faster R-CNN and Mask R-CNN from the detectron2 model zoo (ResNet-50 FPN, COCO): boxes, classes and, for Mask R-CNN, instance masks."
+deepforest = "DeepForest locates individual tree crowns or birds in aerial photographs. Choose a separate detector for each subject."
+table_transformer = "Microsoft’s Table Transformer finds tables on a page. Its structure models locate rows, columns, headers and spanning cells in cropped tables. Reading the text requires OCR or words from the source PDF."
 detr = "DETR (ResNet-50 and ResNet-101, COCO) from Facebook Research: end-to-end boxes and classes from 100 object queries, no NMS."
 rtdetrv2 = "RT-DETRv2 (S, M, M*, L, X; ResNet-vd, COCO) from the RT-DETR authors: real-time end-to-end detector, 300 queries and deformable attention, no NMS."
 rtmdet = "OpenMMLab's RTMDet (tiny, s, m, l, x on COCO; nano and m person detectors): real-time one-stage box detector, a CSPNeXt CNN with NMS. The person detectors supply the boxes for RTMPose. Apache-2.0."
@@ -171,6 +173,7 @@ grounding_dino = "IDEA Research's Grounding DINO and OpenMMLab's MM-Grounding-DI
 
 # --- features
 convnext_features = "Meta's ConvNeXt (tiny, small, base, large) trained on ImageNet-22k, without the classifier: the last stage's feature map as tokens and a pooled image embedding. Apache-2.0 weights."
+bioclip = "BioCLIP and BioCLIP 2 from Imageomics turn wildlife photos into image and patch features for comparing species. The feature extractor returns the image token before projection."
 dinov2 = "Meta's DINOv2: self-supervised image features (patch and class tokens) in four sizes, with and without register tokens."
 dinov3_convnext = "Meta's DINOv3 distilled into ConvNeXt backbones (T, S, B, L): image features. Needs the gated DINOv3 licence."
 dinov3 = "Meta's DINOv3 vision transformers: self-supervised image features with register tokens and RoPE. Needs the gated DINOv3 licence."
@@ -190,6 +193,8 @@ mvsanywhere = "MVSAnywhere (Niantic): depth of a reference view from several pos
 mvsplat = "MVSplat (Chen et al.): 3D Gaussian splats and depth from several posed, calibrated images in one pass; saves a 3DGS .ply. MIT."
 patchmatchnet = "PatchmatchNet by Fangjinhua Wang et al.: learned PatchMatch multi-view stereo, depth from posed images."
 lingbot_map = "LingBot-Map (Robbyant, 2026): streaming 3D reconstruction, cameras and depth for a long image sequence frame by frame with a sliding-window cache. Apache-2.0 code and weights."
+loopmap = "LoopMap (Meta) estimates camera poses, intrinsics and depth from overlapping photos. It refines the scene until the predictions stabilize or it reaches the step limit. The non-commercial weights require approval."
+pi3x = "Pi3X reconstructs camera poses and 3D points from photos. You can supply known camera parameters or depth measurements to guide the reconstruction. The weights are for non-commercial use."
 pi3 = "π3 (Pi3, yyfz): cameras, depth and 3D points from many unposed images in one pass, with no reference view. Non-commercial weights."
 vggt = "VGGT (Meta): cameras, depth and 3D points for many images in one pass. Non-commercial weights."
 vggt_omega = "VGGT-Omega (Meta): the successor of VGGT with a DINOv3 backbone, cameras and depth from many images. Non-commercial licence."
@@ -252,4 +257,5 @@ zipdepth = "ZipDepth (Tosi et al., ECCV 2026): a very small, fast network that e
 edgetam = "EdgeTAM (Zhou et al., CVPR 2025): segments the object you point at or box in a single photo, like SAM 2 but with a small RepViT image encoder so it runs on phones. Image mode only here (no video tracking). Apache-2.0 code and weights."
 vjepa2 = "V-JEPA 2 (Meta, 2025): a self-supervised video encoder that turns a clip (or one photo) into patch features capturing motion and scene content. Encoder only, no classifier head. MIT code and weights (Apache-2.0 for the giant)."
 lvface = "LVFace (ByteDance, ICCV 2025): face recognition: one 512-number descriptor per aligned 112x112 face crop; compare faces by cosine similarity. Four sizes (T, S, B, L). MIT code; non-commercial weights (Glint360K)."
-image_text = "CLIP (OpenAI, 2021) and SigLIP 2 (Google, 2025): image and text towers in one space, for text search over photos (\"a red car\") and zero-shot labels you type (`search`, `zero_shot`). MIT (CLIP B/32, B/16, L/14) and Apache-2.0 (SigLIP 2 B/16, L/16) code and weights."
+image_text = "CLIP, BioCLIP and SigLIP 2 encode images and text for search and zero-shot classification. Use `bioclip-text` or `bioclip-2-text` with a list of candidate taxon names to rank species in a wildlife photo."
+florence2 = "Florence-2 (Microsoft, 2024) describes images, reads text and locates objects from a prompt. Reuse an encoded image to ask several questions about the same picture."

@@ -1,0 +1,91 @@
+## 00943f780 2026-12-07 08:44:13 NVIDIA GeForce RTX 5060 Ti
+### hrnet-w32-384 1080x1920 SEGON=halo_conv
+USDT:2026-12-07 08:44:17 14003:14003 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-07 08:44:17 14003:14003 SyncActivityProfilerHandler.cpp:46] profiler_stop
+{"ref": "hrnet-w32-384", "mode": "kernels", "input": "1080x1920", "ms": 13.727, "rounds": [13.616, 13.743, 13.727], "first_call_s": 0.267, "load_s": 1.44, "resident_mib": 56, "peak_over_resident_mib": 206.0}
+GPU total 13.09 ms, 428 kernels
+    4.06 ms   101x  void fused_conv_kernel<Fused<cutlass::gemm::GemmShape<128, 64, 32>, cutlass::gemm::GemmShape<32, 32, 32>, 4, 4
+    2.78 ms   100x  void fused_conv_kernel<Fused<cutlass::gemm::GemmShape<64, 128, 32>, cutlass::gemm::GemmShape<32, 32, 32>, 4, 4
+    1.35 ms     4x  void fused_conv_kernel<Fused<cutlass::gemm::GemmShape<128, 128, 32>, cutlass::gemm::GemmShape<32, 64, 32>, 3, 
+    1.20 ms    32x  halo3_c32_k32_o0_w4x3
+    1.07 ms    32x  halo3_c32_k32_o1_w4x3
+    0.84 ms    29x  void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::CUDAFunctor_add<c10
+    0.51 ms     4x  void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_64x256_32x4_tn_align8>(cutlass_80_tensorop_h16816gemm_64x
+    0.30 ms     1x  void stem_direct_kernel<64, float>(float const*, __half const*, __half const*, __half*, int, int, int, int, in
+    0.17 ms     1x  void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_256x128_32x3_tn_align2>(cutlass_80_tensorop_h16816gemm_25
+    0.14 ms     1x  topdown
+    0.13 ms    10x  void (anonymous namespace)::gconv2_kernel<2, 2, 3>(__half const*, __half const*, __half const*, __half*, float
+    0.10 ms    22x  void at::native::vectorized_elementwise_kernel<4, at::native::(anonymous namespace)::launch_clamp_scalar(at::T
+    0.07 ms     3x  void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::BinaryFunctor<float
+    0.07 ms     4x  void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::CUDAFunctor_add<flo
+    0.06 ms     1x  void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at::native::MinMaxOps<float, float, int>, u
+    0.05 ms     2x  Memcpy DtoD (Device -> Device)
+    0.05 ms     7x  void fused_conv_kernel<Fused<cutlass::gemm::GemmShape<64, 64, 32>, cutlass::gemm::GemmShape<32, 32, 32>, 5, 1,
+    0.02 ms     8x  void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<c10::Half>, std::array<char*, 3u
+    0.02 ms     1x  sm80_xmma_fprop_implicit_gemm_indexed_f16f16_f16f32_f32_nhwckrsc_nhwc_tilesize128x32x32_stage4_warpsize4x1x1_g
+    0.02 ms     1x  void nhwcAddPaddingKernel<__half, __half, float, true, (cudnnKernelDataType_t)0>(int, int, int, int, int, int,
+    0.01 ms     1x  void at::native::unrolled_elementwise_kernel<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{la
+    0.01 ms     1x  void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at::native::MaxOps<float>, unsigned int, fl
+    0.01 ms     4x  void at::native::_scatter_gather_elementwise_kernel<128, 8, at::native::_cuda_scatter_gather_internal_kernel<f
+    0.01 ms     6x  void at::native::vectorized_elementwise_kernel<4, at::native::compare_scalar_kernel<long>(at::TensorIteratorBa
+    0.01 ms     6x  void at::native::vectorized_elementwise_kernel<4, at::native::AUnaryFunctor<float, float, float, at::native::b
+    0.00 ms     4x  void at::native::vectorized_elementwise_kernel<4, at::native::BinaryFunctor<bool, bool, bool, at::native::Bitw
+    0.00 ms     4x  void at::native::(anonymous namespace)::CatArrayBatchedCopy_alignedK_contig<at::native::(anonymous namespace):
+    0.00 ms     4x  void at::native::vectorized_elementwise_kernel<2, at::native::CUDAFunctorOnSelf_add<long>, std::array<char*, 2
+    0.00 ms     4x  void at::native::vectorized_elementwise_kernel<2, at::native::(anonymous namespace)::launch_clamp_scalar(at::T
+    0.00 ms     1x  void tensorTransformGeneric<__half, __half, float, true, false, false, (cudnnKernelDataType_t)0>(cudnnTensorTr
+    0.00 ms     2x  void at::native::unrolled_elementwise_kernel<at::native::CUDAFunctor_add<float>, std::array<char*, 3ul>, 4, Tr
+    0.00 ms     2x  void at::native::unrolled_elementwise_kernel<at::native::BinaryFunctor<float, float, float, at::native::binary
+    0.00 ms     2x  void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at::native::func_wrapper_t<float, at::nativ
+    0.00 ms     3x  void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<float>, std::array<char*, 3ul>, 
+    0.00 ms     1x  void at::native::vectorized_elementwise_kernel<4, at::native::FillFunctor<float>, std::array<char*, 1ul>, fals
+    0.00 ms     2x  void at::native::vectorized_elementwise_kernel<4, at::native::sign_kernel_cuda(at::TensorIteratorBase&)::{lamb
+    0.00 ms     2x  void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::(anonymous namespac
+    0.00 ms     3x  Memset (Device)
+    0.00 ms     2x  void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::AUnaryFunctor<float
+    0.00 ms     1x  void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at::native::MeanOps<float, float, float, fl
+### hrnet-w48-384 1080x1920 SEGON=halo_conv
+USDT:2026-12-07 08:44:22 14047:14047 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-07 08:44:22 14047:14047 SyncActivityProfilerHandler.cpp:46] profiler_stop
+{"ref": "hrnet-w48-384", "mode": "kernels", "input": "1080x1920", "ms": 24.919, "rounds": [24.897, 24.919, 24.973], "first_call_s": 0.209, "load_s": 1.63, "resident_mib": 121, "peak_over_resident_mib": 206.0}
+GPU total 24.08 ms, 425 kernels
+   12.48 ms   180x  void fused_conv_kernel<Fused<cutlass::gemm::GemmShape<128, 64, 32>, cutlass::gemm::GemmShape<32, 32, 32>, 4, 4
+    5.26 ms    64x  halo3_c48_k48_o0_w4x3
+    1.97 ms    31x  void fused_conv_kernel<Fused<cutlass::gemm::GemmShape<64, 128, 32>, cutlass::gemm::GemmShape<32, 32, 32>, 4, 4
+    1.36 ms     4x  void fused_conv_kernel<Fused<cutlass::gemm::GemmShape<128, 128, 32>, cutlass::gemm::GemmShape<32, 64, 32>, 3, 
+    1.28 ms    29x  void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::CUDAFunctor_add<c10
+    0.50 ms     4x  void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_64x256_32x4_tn_align8>(cutlass_80_tensorop_h16816gemm_64x
+    0.30 ms     1x  void stem_direct_kernel<64, float>(float const*, __half const*, __half const*, __half*, int, int, int, int, in
+    0.17 ms     1x  void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_256x128_32x3_tn_align2>(cutlass_80_tensorop_h16816gemm_25
+    0.15 ms    22x  void at::native::vectorized_elementwise_kernel<4, at::native::(anonymous namespace)::launch_clamp_scalar(at::T
+    0.14 ms     1x  topdown
+    0.07 ms     4x  void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::CUDAFunctor_add<flo
+    0.07 ms     3x  void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::BinaryFunctor<float
+    0.06 ms     1x  void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at::native::MinMaxOps<float, float, int>, u
+    0.05 ms     8x  void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<c10::Half>, std::array<char*, 3u
+    0.04 ms     2x  Memcpy DtoD (Device -> Device)
+    0.04 ms     5x  void fused_conv_kernel<Fused<cutlass::gemm::GemmShape<64, 64, 32>, cutlass::gemm::GemmShape<32, 32, 32>, 5, 1,
+    0.03 ms     2x  void (anonymous namespace)::gconv2_kernel<1, 2, 3>(__half const*, __half const*, __half const*, __half*, float
+    0.02 ms     1x  sm80_xmma_fprop_implicit_gemm_indexed_wo_smem_f16f16_f16f32_f32_nhwckrsc_nhwc_tilesize128x16x64_stage1_warpsiz
+    0.01 ms     1x  void at::native::unrolled_elementwise_kernel<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{la
+    0.01 ms     1x  void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at::native::MaxOps<float>, unsigned int, fl
+    0.01 ms     4x  void at::native::_scatter_gather_elementwise_kernel<128, 8, at::native::_cuda_scatter_gather_internal_kernel<f
+    0.01 ms     6x  void at::native::vectorized_elementwise_kernel<4, at::native::compare_scalar_kernel<long>(at::TensorIteratorBa
+    0.01 ms     6x  void at::native::vectorized_elementwise_kernel<4, at::native::AUnaryFunctor<float, float, float, at::native::b
+    0.00 ms     4x  void at::native::vectorized_elementwise_kernel<4, at::native::BinaryFunctor<bool, bool, bool, at::native::Bitw
+    0.00 ms     4x  void at::native::(anonymous namespace)::CatArrayBatchedCopy_alignedK_contig<at::native::(anonymous namespace):
+    0.00 ms     4x  void at::native::vectorized_elementwise_kernel<2, at::native::CUDAFunctorOnSelf_add<long>, std::array<char*, 2
+    0.00 ms     4x  void at::native::vectorized_elementwise_kernel<2, at::native::(anonymous namespace)::launch_clamp_scalar(at::T
+    0.00 ms     2x  void at::native::unrolled_elementwise_kernel<at::native::CUDAFunctor_add<float>, std::array<char*, 3ul>, 4, Tr
+    0.00 ms     2x  void at::native::unrolled_elementwise_kernel<at::native::BinaryFunctor<float, float, float, at::native::binary
+    0.00 ms     2x  void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at::native::func_wrapper_t<float, at::nativ
+    0.00 ms     3x  void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<float>, std::array<char*, 3ul>, 
+    0.00 ms     2x  void at::native::vectorized_elementwise_kernel<4, at::native::sign_kernel_cuda(at::TensorIteratorBase&)::{lamb
+    0.00 ms     2x  void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::(anonymous namespac
+    0.00 ms     1x  void at::native::vectorized_elementwise_kernel<4, at::native::FillFunctor<float>, std::array<char*, 1ul>, fals
+    0.00 ms     2x  void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::AUnaryFunctor<float
+    0.00 ms     1x  void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at::native::MeanOps<float, float, float, fl
+    0.00 ms     1x  void at::native::vectorized_elementwise_kernel<2, at::native::BUnaryFunctor<long, long, long, at::native::bina
+    0.00 ms     1x  void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::(anonymous namespac
+    0.00 ms     3x  Memcpy DtoH (Device -> Pinned)
+    0.00 ms     1x  void at::native::vectorized_elementwise_kernel<2, at::native::BUnaryFunctor<long, long, long, at::native::rema

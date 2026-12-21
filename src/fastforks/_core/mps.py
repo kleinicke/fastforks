@@ -326,14 +326,19 @@ ATTENTION_SCORE_BYTES = 512 << 20
 
 
 def attention(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, scale: float | None = None) -> torch.Tensor:
-    """`F.scaled_dot_product_attention`; on MPS (eager) in query blocks of `ATTENTION_SCORE_BYTES` of scores.
+    """`F.scaled_dot_product_attention`; on MPS (eager, or CUDA short of memory) in query blocks of scores.
 
     MPS materialises the scores and their softmax outside PyTorch's allocator ("other allocations"): one head of
     32400 tokens (1080 x 1920 at 1/8) is 2 x 4 GiB in float32. Captured graphs keep the single op.
     """
     row = math.prod(q.shape[:-2]) * k.shape[-2] * q.element_size()  # bytes of one query's scores
     capture = torch.compiler.is_compiling() or torch.jit.is_tracing()
-    if q.device.type != "mps" or capture or q.shape[-2] * row <= ATTENTION_SCORE_BYTES:
+    if capture or q.shape[-2] * row <= ATTENTION_SCORE_BYTES:
+        return F.scaled_dot_product_attention(q, k, v, scale=scale)
+    from fastforks._core.memory import fits_free_memory  # noqa: PLC0415 - imports torch
+
+    # CUDA too when two copies of the scores won't fit: sm_87's float32 SDPA materialises them (FlowFormer GMA)
+    if q.device.type != "mps" and (q.device.type != "cuda" or fits_free_memory(2 * q.shape[-2] * row, q.device)):
         return F.scaled_dot_product_attention(q, k, v, scale=scale)
     block = max(1, ATTENTION_SCORE_BYTES // row)
     parts = [F.scaled_dot_product_attention(part, k, v, scale=scale) for part in q.split(block, dim=-2)]

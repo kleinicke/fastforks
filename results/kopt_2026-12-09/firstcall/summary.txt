@@ -1,0 +1,46 @@
+First call / new size latency under default user settings (2026-12-09, RTX 5060 Ti 16 GB, base commit b6ab7d408 + warmup.prime)
+Commands: first.sh (probe.py: torch imported before load), prime.sh / after.sh (probe_lazy.py: no torch import before
+load; NOPRIME=1 = prime off), auto.sh. Each a fresh process under gpulock, default env (no OMP/alloc env), median of 2;
+first = first call at size A, ms = median of 7 steady calls, peaks = allocated/reserved MiB, (new) = first call at size B.
+
+Causes (opcost.txt, prof_before.txt, steps_timeline*.jsonl): cudnn.benchmark is off (no autotune); the first call pays
+lazy CUDA module loading of torch op TUs (10-43 ms each: pow, vector_norm, topk, flip, addcmul, sum, batch_norm...;
+per module, not per dtype), cuDNN depthwise fp16 start-up (154 ms, also with CUDA_MODULE_LOADING=EAGER) and cuFFT
+(133 ms). EAGER loading: 3.8 s context, no fix. big-lama 279 ms at a new size did not reproduce (66-69 ms, steady 64).
+Warm-up thread: starts only after the torch import inside load (~0.9 s), its first step (context + cuBLAS) ~250 ms.
+
+Fix 1 (kept): warmup.prime creates the CUDA primary context via the driver in a thread next to the torch import.
+
+== no torch before load: prime off | prime on (same code) | prime on + extended/reordered warm-up steps (rejected)
+ref | prime_ab.jsonl:True: load first sum steady pkA/pkR (newsize first) | prime_ab.jsonl:False: load first sum steady pkA/pkR (newsize first) | prime_steps2.jsonl:False: load first sum steady pkA/pkR (newsize first)
+rtmo-s | 1.49 400 1891 6.42 86/112 (7) | 1.31 411 1721 6.47 86/112 (7) | 1.61 201 1816 6.46 86/112 (7)
+rtdetrv2-s-coco | 1.33 340 1675 6.21 118/154 (8) | 1.21 337 1542 6.18 118/154 (8) | 1.64 120 1760 6.15 118/154 (8)
+dfine-s-coco | 1.36 397 1757 8.72 95/122 (10) | 1.22 397 1617 8.69 95/122 (10) | 1.67 137 1807 8.73 95/122 (10)
+birefnet | 1.61 379 1994 81.68 1055/1122 (82) | 1.44 378 1823 81.66 1055/1122 (82) | 1.88 198 2078 81.66 1055/1122 (82)
+big-lama | 1.67 133 1808 28.00 219/264 (66) | 1.46 132 1597 27.88 219/264 (66) | 1.67 77 1747 28.11 219/264 (66)
+mobile-sam | 1.81 245 2055 9.21 157/188 (10) | 1.67 242 1917 9.26 157/188 (11) | 1.83 168 1993 9.23 157/188 (10)
+da3mono-large | 2.04 203 2248 15.31 775/880 (15) | 1.90 201 2101 15.34 775/880 (15) | 2.04 112 2157 15.32 775/880 (15)
+rife-4.25 | 1.24 205 1445 7.30 98/110 (21) | 1.12 209 1329 7.30 98/110 (21) | 1.34 162 1502 7.26 98/110 (21)
+dwpose-l | 1.68 218 1898 3.89 145/218 (6) | 1.54 225 1770 3.83 145/220 (6) | 2.73 73 2808 3.85 145/218 (6)
+depth-anything-v2-s | 1.23 69 1294 4.21 117/166 (7) | 1.08 70 1155 4.20 117/166 (7) | 1.10 70 1175 4.19 117/166 (7)
+
+== torch imported before load (prime inactive): old steps | extended/reordered steps (rejected: load +0.3-0.45 s, sum worse)
+ref | first_before.jsonl: load first sum steady pkA/pkR (newsize first) | first_steps2.jsonl: load first sum steady pkA/pkR (newsize first)
+rtmo-s | 0.59 407 1002 6.45 86/112 (7) | 0.87 199 1069 6.45 86/112 (7)
+rtdetrv2-s-coco | 0.62 326 946 6.21 118/154 (8) | 0.92 121 1036 6.17 118/154 (8)
+dfine-s-coco | 0.46 399 864 8.73 95/122 (10) | 0.91 139 1044 8.70 95/122 (10)
+birefnet | 0.87 344 1214 81.66 1055/1122 (82) | 1.15 195 1345 81.65 1055/1122 (82)
+big-lama | 0.49 145 635 27.74 219/264 (69) | 0.95 78 1028 27.78 219/264 (66)
+mobile-sam | 0.85 247 1097 9.12 157/188 (10) | 1.06 167 1232 9.19 157/188 (10)
+da3mono-large | 1.93 204 2129 15.30 775/880 (15) | 1.23 111 1336 15.33 775/880 (15)
+rife-4.25 | 0.33 205 540 7.24 98/110 (21) | 0.37 204 574 7.30 98/110 (21)
+dwpose-l | 0.80 220 1025 3.88 145/218 (6) | 1.11 74 1184 3.79 145/218 (6)
+depth-anything-v2-s | 0.39 72 462 4.19 117/166 (7) | 0.35 75 425 4.19 117/166 (7)
+
+== auto mode on a fresh default env (final code, auto_check.jsonl): ref mode dtype kernels | size first ms pkA/pkR
+segformer-b0-ade20k kernels float16 7 | 480x640 88.7 4.86 69/88 | 720x1280 6.5 4.98 83/100
+cotracker3-offline kernels float16 4 | 480x640 344.6 131.12 638/958 | 720x1280 132.8 132.67 807/1382
+u2net kernels float16 5 | 480x640 118.1 8.29 140/178 | 720x1280 9.9 8.29 148/204
+rtdetrv4-s-coco kernels float16 3 | 480x640 331.6 9.31 95/122 | 720x1280 11.5 8.54 103/122
+rtmo-s kernels float16 7 | 480x640 398.3 6.52 86/112 | 720x1280 6.6 5.53 93/124
+lw-detr-small-coco portable float16 0 | 480x640 334.9 8.93 85/112 | 720x1280 10.0 8.91 94/124

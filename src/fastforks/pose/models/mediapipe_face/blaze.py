@@ -17,6 +17,7 @@ Follows the MediaPipe Tasks graphs (`face_detector_graph`, `hand_detector_graph`
 
 from __future__ import annotations
 
+import functools
 import math
 import zipfile
 from typing import TYPE_CHECKING, Any, ClassVar
@@ -75,10 +76,14 @@ def decode(
 def weighted_nms(
     score: torch.Tensor, boxes: torch.Tensor, kp: torch.Tensor, threshold: float, iou: float
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    """MediaPipe's WEIGHTED suppression of one image's detections at or above `threshold` (best first)."""
-    idx = (score >= threshold).nonzero()[:, 0]
-    idx = idx[score[idx].argsort(descending=True, stable=True)]
-    s, b, k = score[idx].cpu(), boxes[idx].cpu(), kp[idx].cpu()  # a handful of candidates: one transfer
+    """MediaPipe's WEIGHTED suppression of one image's detections at or above `threshold` (best first), on the CPU.
+
+    All anchors come over in one copy (a few dozen KB): filtering on the device cost a sync and a dozen launches.
+    """
+    rows = torch.cat([score[:, None], boxes, kp.flatten(1)], -1).float().cpu()
+    idx = (rows[:, 0] >= threshold).nonzero()[:, 0]
+    rows = rows[idx[rows[idx, 0].argsort(descending=True, stable=True)]]
+    s, b, k = rows[:, 0], rows[:, 1:5], rows[:, 5:].unflatten(-1, tuple(kp.shape[1:]))
     area = (b[:, 2] - b[:, 0]) * (b[:, 3] - b[:, 1])
     lt, rb = torch.maximum(b[:, None, :2], b[None, :, :2]), torch.minimum(b[:, None, 2:], b[None, :, 2:])
     inter = (rb - lt).clamp(min=0).prod(-1)
@@ -93,14 +98,9 @@ def weighted_nms(
         left &= ~group
         w = s[group] / s[group].sum()
         keep.append((s[i], (b[group] * w[:, None]).sum(0), (k[group] * w[:, None, None]).sum(0)))
-    dev = score.device
     if not keep:
-        return score.new_zeros(0), boxes.new_zeros(0, 4), kp.new_zeros(0, *kp.shape[1:])
-    return (
-        torch.stack([x[0] for x in keep]).to(dev),
-        torch.stack([x[1] for x in keep]).to(dev),
-        torch.stack([x[2] for x in keep]).to(dev),
-    )
+        return s.new_zeros(0), b.new_zeros(0, 4), k.new_zeros(0, *k.shape[1:])
+    return torch.stack([x[0] for x in keep]), torch.stack([x[1] for x in keep]), torch.stack([x[2] for x in keep])
 
 
 def normalize_radians(a: torch.Tensor) -> torch.Tensor:
@@ -143,6 +143,14 @@ def rois(  # noqa: PLR0913
     return centre, wh.max(-1).values * scale, rot
 
 
+@functools.lru_cache(maxsize=8)
+def _unit_grid(out: int, device: torch.device) -> tuple[torch.Tensor, torch.Tensor]:
+    """The output pixels' (dx, dy) offsets `[out, out]` in units of the crop side (cached: constant per size)."""
+    t = (torch.arange(out, device=device, dtype=torch.float32)) / out - 0.5
+    dy, dx = torch.meshgrid(t, t, indexing="ij")
+    return dx, dy
+
+
 def warp(  # noqa: PLR0913, PLR0917
     image: torch.Tensor, centre: torch.Tensor, side: torch.Tensor, rot: torch.Tensor, out: int, padding: str = "border"
 ) -> torch.Tensor:
@@ -152,14 +160,7 @@ def warp(  # noqa: PLR0913, PLR0917
     or zero (`"zeros"`, the detectors' letterbox); output pixel `i` is at `i / out` of the square (OpenCV's
     `getPerspectiveTransform` from the output corners), the source's pixel centres at integer coordinates.
     """
-    h, w = image.shape[-2:]
-    t = (torch.arange(out, device=image.device, dtype=torch.float32)) / out - 0.5
-    dy, dx = torch.meshgrid(t, t, indexing="ij")
-    dx, dy = dx[None] * side[:, None, None], dy[None] * side[:, None, None]
-    c, s = rot.cos()[:, None, None], rot.sin()[:, None, None]
-    x = centre[:, 0, None, None] + c * dx - s * dy
-    y = centre[:, 1, None, None] + s * dx + c * dy
-    grid = torch.stack([x * (2 / (w - 1)) - 1, y * (2 / (h - 1)) - 1], -1)
+    grid = _grid(image.shape[-2], image.shape[-1], centre, side, rot, out)
     return grid_sample(
         image.expand(len(side), -1, -1, -1),
         grid.to(image.dtype),
@@ -169,12 +170,29 @@ def warp(  # noqa: PLR0913, PLR0917
     )
 
 
+def _grid(  # noqa: PLR0913, PLR0917
+    h: int, w: int, centre: torch.Tensor, side: torch.Tensor, rot: torch.Tensor, out: int
+) -> torch.Tensor:
+    """The `grid_sample` grid `[N, out, out, 2]` (float32, `align_corners=True`) of `warp`'s crops."""
+    dx, dy = _unit_grid(out, centre.device)
+    dx, dy = dx[None] * side[:, None, None], dy[None] * side[:, None, None]
+    c, s = rot.cos()[:, None, None], rot.sin()[:, None, None]
+    x = centre[:, 0, None, None] + c * dx - s * dy
+    y = centre[:, 1, None, None] + s * dx + c * dy
+    return torch.stack([x * (2 / (w - 1)) - 1, y * (2 / (h - 1)) - 1], -1)
+
+
 def letterbox(image: torch.Tensor, size: int) -> torch.Tensor:
     """The detector input `[1, 3, size, size]` of `image` `[1, 3, H, W]`: the centred square, zero padded."""
-    h, w = image.shape[-2:]
-    side = float(max(h, w))
-    centre = image.new_tensor([[w / 2, h / 2]]).float()
-    return warp(image, centre, centre.new_tensor([side]), centre.new_zeros(1), size, "zeros")
+    grid = _letterbox_grid(image.shape[-2], image.shape[-1], size, image.device, image.dtype)
+    return grid_sample(image, grid, mode="bilinear", padding_mode="zeros", align_corners=True)
+
+
+@functools.lru_cache(maxsize=8)
+def _letterbox_grid(h: int, w: int, size: int, device: torch.device, dtype: torch.dtype) -> torch.Tensor:
+    """`warp`'s grid of the centred square of an `h x w` image (cached: constant per shape, a dozen launches)."""
+    centre = torch.tensor([[w / 2, h / 2]], device=device)
+    return _grid(h, w, centre, centre.new_tensor([float(max(h, w))]), centre.new_zeros(1), size).to(dtype)
 
 
 def project(lm: torch.Tensor, centre: torch.Tensor, side: torch.Tensor, rot: torch.Tensor, size: int) -> torch.Tensor:
@@ -213,7 +231,7 @@ class Landmarker(Runner):
         self.anchors = anchor_centres(self.detector_size, ctx.device)
 
     def detect(self, image: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-        """Detections of `image` `[1, 3, H, W]` in 0..1: scores `[N]`, boxes `[N, 4]`, keypoints `[N, K, 2]`."""
+        """Detections of `image` `[1, 3, H, W]` in 0..1: scores `[N]`, boxes `[N, 4]`, keypoints `[N, K, 2]` (CPU)."""
         lo, hi = self.detector_range
         x = letterbox(image, self.detector_size) * (hi - lo) + lo
         reg, cls = self.det(x.to(self.dtype))
@@ -229,11 +247,13 @@ class Landmarker(Runner):
         """The faces / hands in the image with their landmarks."""
         assert boxes is None  # noqa: S101 - the task API rejects boxes for one-stage families
         p: Params = self.ctx.params
-        score, box, kp = self.detect(image)
+        score, box, kp = self.detect(image)  # on the CPU: a handful of rows
         shape = (image.shape[-2], image.shape[-1])
         if not len(score):
             return self.empty(image)
         centre, side, rot = rois(box, kp, shape, **self.roi)  # ty: ignore[invalid-argument-type]
+        crop = torch.cat([centre, side[:, None], rot[:, None], score[:, None]], 1).to(image.device)  # one copy
+        centre, side, rot, score = crop[:, :2], crop[:, 2], crop[:, 3], crop[:, 4]
         crops = warp(image, centre, side, rot, self.landmark_size)
         lm, presence = self.landmarks(crops)
         keep = presence >= p.presence_threshold

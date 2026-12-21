@@ -611,7 +611,11 @@ class SwinTransformer(nn.Module):
                 norm_layer = getattr(self, f'norm{i}')
                 x_out = norm_layer(x_out)
 
-                out = x_out.view(-1, H, W, self.num_features[i]).permute(0, 3, 1, 2).contiguous()
+                out = x_out.view(-1, H, W, self.num_features[i]).permute(0, 3, 1, 2)
+                # fastforks: `_out_channels_last` keeps the NHWC tokens as a channels-last view (no copy) for
+                # channels-last consumers; upstream materialises NCHW
+                if not getattr(self, '_out_channels_last', False):
+                    out = out.contiguous()
                 outs.append(out)
 
         return tuple(outs)

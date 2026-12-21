@@ -33,6 +33,7 @@ from fastforks._core import arrays, forked, linux_graph_defaults, mps, registry,
 from fastforks._core.arguments import bind_error, warn_renamed
 from fastforks._core.cards import Dtype, planned_reason, require_available
 from fastforks._core.checkpoint import mismatch_details, torch_mismatch
+from fastforks._core.compat import add_note
 from fastforks._core.deferred_init import deferred_init, float32_default
 from fastforks._core.errors import (
     ArgumentError,
@@ -47,25 +48,31 @@ from fastforks._core.errors import (
     WeightsError,
 )
 from fastforks._core.files import stamped
-from fastforks._core.image import late_ranges
+from fastforks._core.image import late_ranges, to_rgb_batch
 from fastforks._core.kernels import begin_call, checked, cuda_device
 from fastforks._core.lazy import after_import, lazy
 from fastforks._core.outputs import NumpyOutputs
 from fastforks._core.runner import Context, Runner, RunnerFallback
 from fastforks._core.sizes import SizeRange, size_range
 from fastforks._core.tasks import spec
+from fastforks._core.upload import to_device
 from fastforks.shared import sdpa
 from fastforks.shared.arena import compact_runner
 from fastforks.shared.cuda_graphs import graph_replay_allowed, graph_request
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterator, Sequence
-    from typing import Self
 
+    import numpy as np
     import torch
+    from PIL import Image
 
+    from fastforks._core._measured_graphs import MeasuredKey
     from fastforks._core.cards import Commercial, Mode, ModelCard, Tier, Variant
+    from fastforks._core.compat import Self
     from fastforks._core.export import SizeBounds
+    from fastforks._core.image import ImageLike
+    from fastforks.shared.host_blocks import HostBlocks
 else:
     torch = lazy("torch")
 
@@ -522,6 +529,9 @@ class Model:
         self.device = "cpu" if self._arrays else runner.ctx.device
         self.weights = runner.ctx.user_weights
         self._runner = runner
+        self._streamed_blocks: list[HostBlocks] = []
+        self._tuned_graphs: dict[MeasuredKey, tuple[object, ...]] = {}
+        self._rejected_graphs: dict[MeasuredKey, tuple[object, ...]] = {}
         self._lock = threading.Lock()
         self._pid = os.getpid()  # loaded in this process; see `_warn_if_forked`
         self._fork_warned = False
@@ -665,7 +675,7 @@ class Model:
                         _drop_trace_frames(e)
                         if name in untried:
                             self.__class__ = base  # under the model lock: calls run in `_session`
-                            e.add_note(f"fastforks: {ref} runs eager again; compile() retries with other arguments")
+                            add_note(e, f"fastforks: {ref} runs eager again; compile() retries with other arguments")
                         raise
                     except BaseException as e:
                         _drop_trace_frames(e)
@@ -714,8 +724,81 @@ class Model:
         """Input sizes this model accepts: min size, pad multiple, fixed size, and the largest size measured."""
         return size_range(self.variant, self.card)
 
+    def cache_streamed_weights(self, cache_mb: int) -> int:
+        """Keep up to `cache_mb` MiB of streamed CUDA transformer weights on the GPU. Return the selected bytes.
+
+        Use after loading a model with `stream=True` and before CUDA graph capture. The next call uploads the
+        selected blocks once. Calling again replaces the budget, including a SeedVR2 `keep` setting. Zero
+        resumes streaming every block. Models without streamed CUDA blocks return zero.
+
+        This budget covers retained weights only. Leave room for the rest of the model, upload buffers,
+        activations and other GPU users. Selecting too much memory can cause a CUDA out-of-memory error.
+
+        Args:
+            cache_mb: Maximum weight storage in MiB. Use zero to release cached blocks.
+        """
+        if not isinstance(cache_mb, int) or isinstance(cache_mb, bool) or cache_mb < 0:
+            msg = "cache_mb must be a non-negative integer number of MiB"
+            raise ValueError(msg)
+        if not self._streamed_blocks:
+            return 0
+        from fastforks.shared.host_blocks import cache_weights  # noqa: PLC0415 - torch CUDA runners only
+
+        with _GPU_CALLS, self._lock:
+            return cache_weights(self._streamed_blocks, cache_mb << 20)
+
+    def tune_cuda_graphs(self, height: int, width: int) -> bool:
+        """Test CUDA graph replay for a repeated image size on this Linux GPU. Return whether it qualified.
+
+        Call at startup on an idle GPU. This runs multiple groups of 15 synthetic requests, frees existing graphs
+        and can allocate additional GPU memory. It uses the same inputs as `fastforks bench`, with three different
+        images. Only the matching input layout, model instance and runtime can use the result. Unchanged default
+        profiles still apply independently.
+
+        An unsupported model or platform returns False. An invalid image size can raise the usual inference error.
+
+        Args:
+            height: Input image height in pixels.
+            width: Input image width in pixels.
+        """
+        if sys.platform != "linux" or self._arrays or self._device.type != "cuda" or torch.version.hip:
+            return False
+        from fastforks._core._graph_tuning import tune  # noqa: PLC0415 - opt-in calibration only
+
+        with _GPU_CALLS, torch.cuda.device(self._device), torch.inference_mode():
+            return tune(self, height, width)
+
+    def tune_cuda_graphs_for(
+        self, *images: torch.Tensor | np.ndarray | Image.Image, **kwargs: torch.Tensor | int
+    ) -> bool:
+        """Test CUDA graph replay for the layout of an example inference call on this Linux GPU.
+
+        Call on an idle GPU at startup. The trial frees existing graphs and can allocate extra GPU memory.
+        It runs horizontal and vertical flips and requires at least two distinct predictions to check that
+        replay handles changing inputs. Invalid inputs can raise the usual inference error.
+
+        Args:
+            *images: A representative CUDA image or image pair with visible features, as in an ordinary call.
+                Classification, detection and feature extraction also accept one RGB Pillow image or a
+                C-contiguous NumPy uint8 RGB image in HWC order.
+                Pi3, VGGT and VGGT-Omega accept a contiguous CUDA batch of RGB views in
+                `[views, 3, height, width]` order, with uint8 or float32 pixels.
+            **kwargs: Task-specific tensors such as pose `boxes`, a matting `trimap` or `mask`,
+                an inpainting `mask` or `prompt_depth`. For tiled restoration pass the full image and
+                the integer `tile` used for inference. The trial includes all tiles and blending.
+
+        Returns:
+            True if replay qualifies for this layout, model instance and runtime. Unsupported workloads return False.
+        """
+        if sys.platform != "linux" or self._arrays or self._device.type != "cuda" or torch.version.hip:
+            return False
+        from fastforks._core._graph_tuning import tune_request  # noqa: PLC0415 - opt-in calibration only
+
+        with _GPU_CALLS, torch.cuda.device(self._device), torch.inference_mode():
+            return tune_request(self, (images, kwargs))
+
     def release_graphs(self) -> None:
-        """Free the CUDA graphs a kernels runner keeps for small input shapes (RT-MonSter++, DINOv3); else a no-op."""
+        """Free any CUDA graphs and private memory pools held by this runner."""
         release = getattr(self._runner, "release_graphs", None)
         if release is not None:
             # Some runners use graph-owned tensors downstream of the replay, until the inference call ends.
@@ -903,6 +986,20 @@ class Model:
                 f"{tuple(x.shape[-2:])}; resize or pad the input (size_range() says what is accepted)"
             )
             raise InputError(msg)
+
+    def _frame(
+        self, video: Sequence[ImageLike] | np.ndarray | torch.Tensor, t: int, *, keep_uint8: bool = False
+    ) -> torch.Tensor:
+        """Frame `t` of a video (a frame sequence, `[T, ...]` array or tensor) as a checked `[1, 3, H, W]` batch."""
+        v = video[t]
+        if self._device is not arrays.HOST and arrays.is_tensor(v):  # pinned and async: no wait for queued frames
+            v = to_device(v, self._device)
+        x = to_rgb_batch(cast("ImageLike", v), self._device, keep_uint8=keep_uint8)
+        if x.shape[0] != 1:
+            msg = f"video frame {t} is a batch of {x.shape[0]} images; pass one image per frame"
+            raise InputError(msg)
+        self._check_size(x)
+        return x
 
     def _batched(
         self, fn: Callable[..., dict[str, torch.Tensor]], *inputs: torch.Tensor | None, graph_input: object = None
@@ -1187,7 +1284,10 @@ def load_variant(  # noqa: C901, PLR0912, PLR0913, PLR0915 - the arguments of `l
     require_available(variant, "load")
     fp32, want = _check_args(mode, dtype)  # every argument is checked before `weights` logs its warning
     on_mlx = isinstance(device, str) and device.strip().lower() == MLX  # "MLX" too
+    if not on_mlx:
+        warmup.prime(device)  # the CUDA context starts next to the torch import of `resolve_device`
     dev = arrays.device("cpu") if on_mlx else resolve_device(device, card)
+    warmup.primed(dev)
     opts = check_options(card, {} if options is None else options, variant.ref)
     files = None if weights is None else user_weights(variant, weights, log)
     if state is not None and files is None:
@@ -1464,6 +1564,7 @@ def _build_mlx(  # noqa: PLR0913 - the resolved arguments of `_load_mlx`
         library=_library_version(),
         weights=() if weights else tuple(f.sha256 for f in variant.weights),
     )
+    arrays.preload_torch()  # the torch results import torch in the first call otherwise (0.4-0.8 s)
     return cls(runner, backend, options)
 
 
@@ -1786,10 +1887,17 @@ def _build(  # noqa: PLR0913 - the resolved arguments of `load_model`
     dtype = compute_dtype(card, rcls, mode, device, fp32=fp32, want=want)
     params = make_params(rcls.Params, card, variant, options)
     ctx = Context(card, variant, mode, device, dtype, params, tags, weights, state)
-    runner = _construct(rcls, ctx)
+    groups = []
+    if device.type == "cuda":
+        from fastforks.shared.host_blocks import collect_blocks  # noqa: PLC0415 - torch CUDA runners only
+
+        with collect_blocks() as groups:
+            runner = _construct(rcls, ctx)
+    else:
+        runner = _construct(rcls, ctx)
     if mode == "kernels" and device.type == "cuda":
         claim_kernels_device(device)
-        if "torch_ln" in card.kernel_libs_on(device):  # every plain fp16 LayerNorm in one read of the row, same bits
+        if "torch_ln" in card.kernel_libs_on(device) and runner.auto_patch_layer_norm:
             importlib.import_module("fastforks.kernels.torch_ln").patch(runner)
     adapt_to_device(runner, mode, device)
     if device.type == "cuda":
@@ -1807,6 +1915,7 @@ def _build(  # noqa: PLR0913 - the resolved arguments of `load_model`
         weights=() if weights else tuple(f.sha256 for f in variant.weights),
     )
     model = cls(runner, backend, options)
+    model._streamed_blocks = groups
     _settle(device)
     return model
 

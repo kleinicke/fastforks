@@ -152,6 +152,12 @@ clip = retrieval.load("siglip2-b16-256-text")  # CLIP / SigLIP 2: image and text
 clip.zero_shot("photo.jpg", ["a dog", "a cat"])  # [2] probabilities (SigLIP 2: one sigmoid per label)
 clip.search("a red car", torch.stack([clip(p).descriptor for p in paths]), k=5)  # (scores, index) of the best images
 
+bio = retrieval.load("bioclip-2-text")  # or "bioclip-text" for the smaller image and text towers
+taxa = ["Vulpes vulpes", "Canis lupus", "Lynx lynx"]
+prob = bio.zero_shot("wildlife.jpg", taxa)  # relative to the candidates you supply
+names = bio.encode_text([f"a photo of a {name}." for name in taxa])
+similarity = bio.encode_image("wildlife.jpg") @ names.T  # cosine similarities before softmax
+
 cam = calibration.load("geocalib-pinhole")(image)  # one photo: no checkerboard, no EXIF
 cam.intrinsics, cam.roll, cam.pitch, cam.vfov  # [3, 3] (pixels of the input), radians
 ```
@@ -283,10 +289,100 @@ Each task has its own module: `fastforks.stereo`, `fastforks.flow`, `fastforks.d
 PatchmatchNet return the reference view only. AnySplat also returns 3D Gaussians: `result.gaussians.save("scene.ply")`
 writes a standard 3DGS PLY. See the [API pages](api/index.md) for every result's fields.
 
+Pi3X works with RGB alone. You can also supply camera intrinsics, camera-to-world poses or z-depth maps
+as priors. The Pi3X code ships in `fastforks-core`. Its checkpoint is for noncommercial use.
+Set `FASTFORKS_NONCOMMERCIAL=1` to allow the download.
+
+```python
+# Set FASTFORKS_NONCOMMERCIAL=1 for the Pi3X checkpoint download.
+from fastforks import multiview
+
+model = multiview.load("pi3x", device="cuda", mode="portable", head_chunk_size=2)
+images = ["a.jpg", "b.jpg", "c.jpg"]
+scene = model(images)
+print(scene.depth.shape, scene.cam_to_world.shape)
+```
+
+For depth priors, pass `model(images, depths=z)` with a finite, nonnegative array of shape
+`[views, height, width]` at the input resolution. Use zero for missing pixels. Pi3X refines supplied
+poses and estimates the scene scale. Check the scale against known distances before taking measurements.
+Smaller `head_chunk_size` values limit the number of views decoded together.
+
+LoopMap requires the non-commercial model package and approved access to
+[facebook/loopmap](https://huggingface.co/facebook/loopmap). Once approved, sign in with `hf auth login`
+and set `FASTFORKS_NONCOMMERCIAL=1` for the download. FastForks loads Meta's pinned checkpoint via
+`huggingface_hub`. You can also pass your local checkpoint with `weights=...`.
+
+```python
+# needs: pip install "fastforks-core[nc]"
+# After Meta approves access, sign in with hf auth login and set FASTFORKS_NONCOMMERCIAL=1.
+from fastforks import multiview
+
+model = multiview.load("loopmap", device="cuda", mode="portable")
+images = ["a.jpg", "b.jpg", "c.jpg", "d.jpg"]
+for scene in model.reconstruct_groups(images, [(0, 1, 2), (1, 2, 3)], cache_mb=128):
+    print(scene.depth.shape, scene.cam_to_world.shape)
+```
+
+For full-graph compilation or ONNX export, load LoopMap with a fixed refinement budget, for example
+`max_steps=2, cutoff=0.0`. The usual adaptive stopping rule depends on the input. A fixed budget may change
+the output and each additional step enlarges the exported graph.
+
+Groups can overlap in any order. Each group estimates its own cameras. The cache holds independent image
+features for this iterator only. Use `cache_mb=0` to disable reuse. The resident CUDA kernels for VGGT and
+VGGT-Omega can also reuse image features across groups and overlapping video windows. VGGT skips the
+point head when stitching video windows because alignment needs only depth and cameras. Ordinary scene
+calls and `reconstruct_groups` still compute the full outputs.
+
+For larger LoopMap scenes, try `chunk_tokens=16384` to split the encoder, frame blocks and attention queries
+into smaller batches on the GPU. If you still need more space, add `offload=True` to keep image tokens, the
+latent state and cached dense features in system RAM. Transfers cost time. The weights, active features and
+global attention keys and values still use GPU memory.
+
+The default `chunk_tokens=0` runs ordinary inference, or uses 65,536 tokens when offloading. Explicit chunk
+sizes must be at least 8,192. Changing chunk size can affect rounding. Both memory-saving modes disable
+feature reuse between groups and video windows.
+
 Every result has `.to(device)` and `.cpu()` (same type, so `save`, `top`, ... keep working; tensors already there are not copied), and `.numpy()` for a dict of arrays.
 
 Load once, call many times: weights and (for `kernels`) kernels are loaded by `load`, so a call only runs the network.
 The rest of this guide uses stereo in its examples; everything applies to every task.
+
+### Caption, read and ground with Florence-2
+
+Install `fastforks-core[transformers,torchvision]` and use the same encoder
+output for multiple prompts on one image.
+
+```python
+# needs: pip install "fastforks-core[torchvision]" "fastforks-core[transformers]"
+import fastforks
+
+model = fastforks.vision_language.load("florence-2-base")
+image = model.encode_image("photo.jpg")
+print(model(image).parsed["<CAPTION>"])
+print(model(image, prompt="<OCR>").parsed["<OCR>"])
+boxes = model(image, prompt="<OPEN_VOCABULARY_DETECTION>red car").parsed
+region = "<loc_10><loc_10><loc_900><loc_900>"
+description = model(image, prompt="<REGION_TO_DESCRIPTION>" + region).parsed
+```
+
+You can also pass the original image directly. Use `num_beams=1` for greedy
+decoding. The default uses three beams and generates up to 1024 new tokens.
+Shorter limits may cut off a box or polygon. The result contains `token_ids`,
+raw `text` including special tokens and the task-keyed `parsed` answer.
+The portable `module()` maps preprocessed 768 × 768 pixels to image features.
+It excludes tokenization and autoregressive generation.
+
+| What to append to the task token | Task tokens |
+| --- | --- |
+| Nothing | `<CAPTION>`, `<DETAILED_CAPTION>`, `<MORE_DETAILED_CAPTION>`, `<OCR>`, `<OCR_WITH_REGION>`, `<OD>`, `<DENSE_REGION_CAPTION>`, `<REGION_PROPOSAL>` |
+| A caption, expression or object name | `<CAPTION_TO_PHRASE_GROUNDING>`, `<REFERRING_EXPRESSION_SEGMENTATION>`, `<OPEN_VOCABULARY_DETECTION>` |
+| Four location tokens | `<REGION_TO_CATEGORY>`, `<REGION_TO_DESCRIPTION>`, `<REGION_TO_OCR>`, `<REGION_TO_SEGMENTATION>` |
+
+Location tokens use values 0 through 999 in left, top, right, bottom order.
+Parsed coordinates are in original image pixels. As in Transformers, resizing
+a CUDA tensor can round pixels differently from resizing a PIL image. Keep the
+input type consistent when comparing generated answers.
 
 ## Calibrated stereo in one call
 
@@ -352,7 +448,7 @@ reference code is recorded (the "Parity" rows of the model pages).
 | `mode` | runs on | what you get |
 |---|---|---|
 | `"portable"` | CPU, CUDA, Apple silicon ([MPS](#apple-silicon-mps)), other PyTorch devices where the network's ops exist | the original network in plain PyTorch, checked against the reference |
-| `"kernels"` (CUDA) | NVIDIA GPU, compute capability >= 8.0, driver >= 570 | our CUDA kernels, faster than portable ([benchmarks](benchmarks.md) per model); memory is similar, sometimes higher. Raises `BackendUnavailableError` (its subclass `KernelUnavailableError` for a missing GPU or binary) with the reason if it cannot run here; never falls back silently |
+| `"kernels"` (CUDA) | NVIDIA GPU, compute capability >= 8.0, [driver requirements by library](OTHER_GPUS.md) | our CUDA kernels, faster than portable ([benchmarks](benchmarks.md) per model); memory is similar, sometimes higher. Raises `BackendUnavailableError` (its subclass `KernelUnavailableError` for a missing GPU or binary) with the reason if it cannot run here; never falls back silently |
 | `"kernels"` (Metal) | Apple silicon, macOS, the families listed under [Apple silicon](#apple-silicon-mps) | Metal kernels, compiled on the device on first use; same error behaviour: a family without them raises `BackendUnavailableError` on `device="mps"`, it is never replaced by MLX |
 | either, with `device="mlx"` | Apple silicon, the `mlx` extra, the families with an [MLX port](#apple-silicon-mlx) | the same network through Apple's MLX instead of PyTorch MPS; `kernels` adds Metal kernels run by MLX. A family without a port raises `BackendUnavailableError` |
 | `"auto"` (default) | anywhere | `kernels` if it can run and the recorded measurements prefer it for this model, else `portable` (a few plain ViT classifiers gain nothing from kernels); on `device="mps"` it may also take the model's MLX port ([what auto picks on a Mac](#what-auto-picks-on-a-mac)). The choice is logged once per load (WARNING if kernels fails on a CUDA device, else INFO) and recorded in `result.backend` |
@@ -362,6 +458,26 @@ reference code is recorded (the "Parity" rows of the model pages).
 chooses.
 
 `fastforks bench MODEL` times all of this on your machine (see below).
+
+## Keeping streamed weights on the GPU
+
+For CUDA models supporting `stream=True`, you can spend part of the free GPU memory on a weight cache.
+This helps repeated inference when copying transformer weights from host memory takes longer than the computation.
+
+```python
+import fastforks
+
+model = fastforks.load("dinov3-vitl16", device="cuda", mode="kernels", stream=True)
+kept_bytes = model.cache_streamed_weights(256)  # one 256 MiB budget for the entire model
+features = model(image)  # first call uploads the selected weights
+more_features = model(other_image)  # reuses them
+model.cache_streamed_weights(0)  # release the cached weights
+```
+
+Set the budget before CUDA graph capture. The call returns the number of bytes selected in whole blocks.
+Each call replaces the previous budget, including the SeedVR2 `keep` option. Models with no streamed
+CUDA blocks return zero. The host copy stays available. Leave GPU memory for upload buffers, other weights,
+activations, outputs and other processes. If the budget is too large, inference can run out of memory.
 
 ## Compute dtype: `dtype`
 
@@ -502,12 +618,14 @@ model = stereo.load("igev-stereo-sceneflow", weights="runs/igev_finetuned.pth") 
 - `fastforks download MODEL` (`--kernels` for the kernel binaries) fetches everything into the user cache ahead of
   time, e.g. before going offline. A model that fails (e.g. gated without a token) does not stop the others: it is
   listed as `MISSING ...` at the end and the command exits 1. `--arch sm_89` fetches the binaries of a GPU you do not have, `--check` verifies the
-  cache without network (a file whose size and mtime match its recorded stamp is not re-hashed), `--dry-run` lists
+  cache offline. Matching file identity, size and timestamps let it skip re-hashing. `--dry-run` lists
   the download size (the archive, once) and licence classes. `FASTFORKS_OFFLINE=1` (or `HF_HUB_OFFLINE=1`)
   forbids every download; a missing file then raises an error naming it and the command that fetches it. For
   containers see [Docker images](docker.md).
-  `fastforks download --kernels-only --all-archs` fetches every kernel binary (~240 MiB; one GPU target ~34 MiB)
-  without weights; the files land in `FASTFORKS_CACHE` (default: the platform user cache, `~/.cache/fastforks` on
+  `fastforks download MODEL --kernels-only --arch sm_120 --dry-run` lists the CUDA binaries and their total size
+  in an empty cache. Shared files count once. Omit `--dry-run` to fetch them without weights. Omit `MODEL` for all
+  installed models. Use `--all-archs` instead of `--arch sm_120` for all GPU targets on this platform.
+  Files land in `FASTFORKS_CACHE` (default: the platform user cache, `~/.cache/fastforks` on
   Linux). The cache is content-addressed (`blobs/sha256/<ab>/<sha256>`; lookups use that path). Next to it,
   `<family>/<file name as on the card>` (kernels: `<lib>/<lib>-<hash>-<arch>.fatbin`) are relative symlinks to the blobs,
   so the folder is browsable and has the `FASTFORKS_WEIGHTS_PATH` / `FASTFORKS_KERNEL_PATH` layout (the cache folder
@@ -681,10 +799,119 @@ result.save("disparity.tif", bits=10)  # 7-10x smaller than raw, error <= 0.05 %
 
 ## Video and repeated sizes
 
-On Linux, Fastforks enables a CUDA graph for a repeated workload only when measured cumulative inference time
-is lower by request 15, including the first eager request and graph capture. Eligibility depends on the model,
-GPU and its memory capacity, CUDA runtime, allocator, Torch backend settings, and input layout and size. Other
-requests run eagerly. Where a model exposes `cuda_graphs`, setting it to `False` keeps inference eager.
+On Linux, repeated calls can use CUDA graph replay automatically. FastForks first checks for a local
+or device-specific measurement. Other x86-64 NVIDIA GPUs can use RTX 5060 Ti results for the same model,
+mode, precision, input size and layout. If the CPU thread setting is unfamiliar, all three common desktop
+thread settings must have qualified. Integrated Jetson GPUs use the Orin Nano results across CPU counts.
+A speedup on a different board is an estimate.
+
+These defaults require matching weights, provider pins and kernel builds. The native GPU target can differ.
+Inferred defaults require the native allocator with standard settings and a supported PyTorch 2.x runtime.
+The memory floors are 3 GiB visible on Jetson, 7 GiB for desktop classification, features and pose, and
+15 GiB for other desktop tasks. Available memory also depends on other programs. A failed graph capture
+falls back to eager execution. Where a model exposes `cuda_graphs`, setting it to `False` keeps inference eager.
+
+For a long stream at one size, you can measure replay locally on a Linux NVIDIA GPU. Run the check once at
+startup, while the GPU is idle. For example, with DINOv3 and a batch of one float32 RGB image on CUDA,
+
+```python
+import fastforks
+
+model = fastforks.load("dinov3-vits16", mode="kernels", device="cuda")
+qualified = model.tune_cuda_graphs(288, 288)
+result = model(image)  # contiguous [1, 3, 288, 288] on the same GPU
+```
+
+The check compares ordinary model calls on three synthetic images, using the input layout of `fastforks bench`.
+It requires matching tensor outputs, actual replay and at least 5% lower time in both 15-request trials and
+in steady use. The tuning work itself costs extra. Use this for many requests, allowing memory for the graph.
+The check frees previous graphs. Local decisions stay on this model instance and expire with it. Changing
+the runtime or layout prevents reuse. A completed trial that fails the speed or correctness checks disables an inferred default for that workload.
+Unsupported trials and exact device-specific defaults keep their previous behavior.
+
+To measure your own input layout, pass an example call to `tune_cuda_graphs_for`. For example, with
+a planar CUDA uint8 frame `[3, 720, 1280]` and two CUDA float32 person boxes `[2, 4]`,
+
+```python
+pose = fastforks.load("rtmpose-m", mode="kernels", device="cuda")
+qualified = pose.tune_cuda_graphs_for(frame, boxes=boxes)
+result = pose(frame, boxes=boxes)
+```
+
+The example and its horizontal and vertical flips must produce at least two different predictions.
+For pose, the decision is specific to the box count as well as the frame size and layout. The check
+accepts one tensor image, a supported image pair or a guided image with its usual tensor keyword.
+Use a representative input and leave the GPU idle during the check.
+
+Classification, detection and feature extraction also accept a single Pillow image in `RGB` mode or
+a C-contiguous NumPy RGB array with dtype `uint8` and shape `[height, width, 3]`. Pass the image directly
+to `model.tune_cuda_graphs_for(frame)`. The timing includes conversion and upload of decoded pixels.
+Pillow images, read-only arrays and writable arrays have separate measurements.
+For a stream of files, `fastforks.read_images(paths)` decodes ahead and supplies NumPy arrays to the model.
+
+For Pi3, VGGT and VGGT-Omega with resident FP16 weights, pass a contiguous CUDA tensor of shape
+`[views, 3, height, width]` to `model.tune_cuda_graphs_for(views)`. Use uint8 or float32 RGB and
+the default reference view without scene priors. Calibration is specific to the view count, size
+and pixel type. The runner retains at most one graph and limits capture to 2,146,592 pixels across
+the resized views. Pi3 solves camera rotations outside replay. These models stay eager unless
+local calibration shows a repeatable gain.
+
+Portable classifiers and the portable U²-Net, IS-Net, BEN2, BiRefNet and InSPyReNet matting families
+can also use this check on Linux CUDA. It also works in kernels mode for IS-Net and BiRefNet. Call `model.tune_cuda_graphs_for(frame)` on a
+representative image. They run eagerly until a calibration succeeds. Only the network on the transformed crop
+is captured. A model keeps at most one graph, and `model.release_graphs()` frees it. Exported modules keep
+their ordinary PyTorch forward.
+
+For tiled restoration, calibrate the complete image with the same tile size you plan to use.
+For example, with a contiguous float32 RGB CUDA tensor of shape `[1, 3, 480, 640]` you can run
+
+```python
+denoiser = fastforks.load("nafnet-sidd", mode="kernels", device="cuda")
+qualified = denoiser.tune_cuda_graphs_for(frame, tile=128)
+restored = denoiser(frame, tile=128)
+```
+
+The trial includes tiling and blending, so it can take considerably longer than a single patch trial.
+The input layout, full resolution and tile side must match. Complete tiles count separately for
+capture. Short border tiles run eagerly and preserve the graph for the next full tile.
+The decision applies only to unmasked tiled requests. A direct patch or whole-image request uses its own policy.
+
+For optical flow, calibrate with two separate CUDA images of the same size, for example contiguous
+float32 RGB tensors shaped `[1, 3, 256, 448]` on the same GPU.
+
+```python
+flow = fastforks.load("sea-raft-s", mode="portable", device="cuda", dtype="float16")
+qualified = flow.tune_cuda_graphs_for(first, second)
+prediction = flow(first, second)
+```
+
+All optical flow families have a calibration path on Linux CUDA. Portable MegaFlow requires FP16
+for replay because its FP32 refinement loop clears the allocator cache. Portable runners and the
+FlowSeek, MegaFlow, MemFOF and SEA-RAFT kernels retain at most one pair graph. They limit capture to
+1,048,576 pixels of network input per batch, accounting for padding and resizing. The other kernels
+keep their family-specific limits. Adjacent-frame batches retain their separate feature reuse path.
+
+Depth Anything 3 and MoGe accept `model.tune_cuda_graphs_for(frame)` in both portable and
+kernels mode on Linux CUDA. Only the dense network can replay. MoGe still fits the camera and
+refines sparse geometry for each image. Depth Anything 3 runs eagerly with `stream=True`.
+A change in network input geometry releases the previous graph.
+
+Small super-resolution inputs can also benefit from `model.tune_cuda_graphs_for(frame)` on
+Linux CUDA. Compact, DAT, DRCT, HAT, RealPLKSR, SPAN, Swin2SR, SwinIR and portable Real-ESRGAN
+limit replay to 65,536 padded input pixels per batch. Real-ESRGAN kernels use a 49,152-pixel
+limit. Each model retains at most one graph. Explicitly tiled requests run eagerly.
+
+For stereo, use `model.tune_cuda_graphs_for(left, right)` with a rectified tensor pair in the
+order used for prediction. C-FoundationStereo, FoundationStereo, DEFOM-Stereo, DLNR, MonSter,
+MonSter++ and RAFT-Stereo support this in both portable and kernels modes. MonSter and MonSter++
+replay only the encoder, keeping the scale fit specific to each prediction. DLNR still decides
+whether to refine each result independently. These paths keep at most one graph for a padded pair
+of up to 1,048,576 pixels per image at batch size one. Calibration times the complete model call.
+
+Table Transformer supports this check in portable mode. For example, call `model.tune_cuda_graphs(1169, 827)`
+on `tatr-detection` for repeated 1169-pixel-high pages supplied as contiguous CUDA uint8 RGB tensors of shape
+`[3, 1169, 827]`. The model keeps one network size at a time. Resizing and filtering detections stay eager.
+Use `model.release_graphs()` to free the graph pool.
 
 Keep the loaded model and the frame size fixed when measuring repeated requests. Record the first request at
 each size separately because memory planning and cuDNN plan creation can slow it down. For a Linux workload
@@ -696,6 +923,12 @@ single pixels; set `torch.backends.cudnn.deterministic = True` to remove them, a
 differ from single calls in the last bits.
 
 ## Video stabilisation
+
+For consecutive optical flow, pass two overlapping views of the same clip, for example
+`model(frames[:-1], frames[1:]).flow`. With Linux CUDA kernels, RAFT, SEA-RAFT, GMFlow and WAFT can reuse
+image features inside that call. Use a torch batch or a contiguous NumPy batch. Each flow still uses both
+images, and no features survive the call. For a long clip, use chunks that overlap by one frame to bound
+input and output memory. The cache holds a fixed number of feature maps regardless of clip length.
 
 `flow.stabilize` steadies a shaky video: optical flow between consecutive frames gives the camera motion, the
 camera path is smoothed over time and every frame is warped onto the smooth path.
@@ -796,10 +1029,15 @@ clip = depth.parallax("street.jpg", "orbit", frames=90, amount=0.04, fill="inpai
 `refocus` blurs depth layers by their distance to the focus plane in linear light (default depth model
 `depth-anything-v2-s`, Apache-2.0); `focus` is a pixel, a nearness in `[0, 1]` or None (the subject, else the centre).
 `relight` multiplies Lambert shading (`soft` wraps the light round, `ambient` lifts the dark side) of the MoGe-2 normals
-(`moge-2-vitb-normal`, MIT) onto the photo; it casts no shadows. `parallax` renders the photo's 3D points along
+(`moge-2-vitb-normal`) onto the photo without casting shadows. `parallax` renders the photo's 3D points along
 `"orbit"`, `"dolly"`, `"dolly_zoom"` (the subject keeps its size) or your own `[N, 4, 4]` poses; the gaps behind
 foreground edges are stretched from the background (`fill="stretch"`) or filled by LaMa (`"inpaint"`, `big-lama`).
 Each takes a `DepthResult` of the photo as `depth=` / `normals=` to reuse a depth run.
+
+Both `relight` and `parallax` default to MoGe-2. Microsoft licenses its [weights](https://huggingface.co/microsoft/moge-2-vitb-normal)
+under CC BY-NC-SA 4.0. Set `FASTFORKS_NONCOMMERCIAL=1` to download them for non-commercial use.
+For models included in the commercial pack, pass `normals="lotus-normal-d-v1-1"` to `relight` and
+`depth="da3metric-large"` to `parallax`.
 
 ## Removing objects from videos
 
@@ -1320,7 +1558,7 @@ allocation (GPU buffers only); on the CPU no memory.
 | OS | Linux, macOS (Apple silicon, [MPS](#apple-silicon-mps)), any PyTorch platform | Linux x86-64 (glibc >= 2.34), [Windows](#windows) x64; driver must support the [kernel's CUDA toolkit](OTHER_GPUS.md#what-runs-where) |
 | GPU | CPU, CUDA, MPS (validated); other PyTorch devices untested | NVIDIA sm_80 or newer: RTX 30, 40, 50 series, A100, H100, B200 |
 | RTX 20 / GTX 16 (sm_75) | works | no binary: `auto` uses portable, `mode="kernels"` raises |
-| Python / PyTorch | 3.11-3.14, torch >= 2.8 | same |
+| Python / PyTorch | 3.10-3.14, torch >= 2.8 | same |
 
 The `kernels` column is the CUDA kernels; on Apple silicon the Metal kernels run for some families ([Apple silicon](#apple-silicon-mps)), and a few families also run through Apple's MLX ([MLX](#apple-silicon-mlx): Apple silicon, the `mlx` extra). Kernels were tuned and measured on an RTX 5060 Ti only; see [Other GPUs](OTHER_GPUS.md). Before Ampere, bfloat16 is
 emulated, so models that use it compute in float32 there.

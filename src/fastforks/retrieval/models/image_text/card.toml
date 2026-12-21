@@ -1,17 +1,18 @@
 schema = 2
-name = "Image-text embeddings (CLIP, SigLIP 2)"
-summary = "Joint image and text embeddings for text-to-image search and zero-shot classification: OpenAI CLIP (ViT-B/32, B/16, L/14) and SigLIP 2 (ViT-B/16, L/16 at 256 px). `encode_image` / the call give a unit descriptor of an image, `encode_text` one of a list of strings in the same space, so the dot product is the image-text cosine similarity; `zero_shot` turns it into label probabilities (softmax for CLIP, per-label sigmoid for SigLIP 2) and `search` ranks stored image descriptors for a text query. The image side is resized as the original processors do (CLIP: bicubic shortest side, centre crop; SigLIP 2: the whole image squashed to 256 x 256)."
+name = "Image-text embeddings (CLIP, BioCLIP, SigLIP 2)"
+summary = "Joint image and text embeddings for text-to-image search and zero-shot classification: OpenAI CLIP (ViT-B/32, B/16, L/14), BioCLIP and BioCLIP 2 for taxon names, and SigLIP 2 (ViT-B/16, L/16 at 256 px). `encode_image` / the call give a unit descriptor of an image, `encode_text` one of a list of strings in the same space, so the dot product is the image-text cosine similarity; `zero_shot` turns it into label probabilities (softmax for CLIP, per-label sigmoid for SigLIP 2) and `search` ranks stored image descriptors for a text query. The image side is resized as the original processors do (CLIP: bicubic shortest side, centre crop; SigLIP 2: the whole image squashed to 256 x 256)."
 tier = "experimental"
 outputs = ["descriptor"]
-uses = ["clip_tokenizer", "cuda_graphs", "mlx_resize", "mlx_vit", "mlx_wrap", "seginfer"]  # fastforks.shared modules this family imports
+uses = ["clip_tokenizer", "cuda_graphs", "mlx_resize", "mlx_vit", "mlx_wrap", "seginfer", "text_cache"]  # fastforks.shared modules this family imports
 
 limitations = [
   "Requires the optional transformers library (the networks are its `CLIPModel` / `SiglipModel`) and, for SigLIP 2, its `tokenizers` dependency.",
   "The kernels backend (CUDA, fp16) speeds up the image tower only (fused fp16-accumulate GEMMs, a CUDA graph per batch size); `encode_text` runs the portable text tower. An Apple MLX port of both towers runs with `device=\"mlx\"` (fp32, fp16).",
   "Text is truncated to the context (CLIP 77 tokens, SigLIP 2 64 tokens, the end token kept); SigLIP 2 lower-cases its text as the original tokenizer does. CLIP prompts are expected to be clean Unicode (the ftfy repair of the original tokenizer is left out).",
   "The SigLIP 2 checkpoints are the fixed-resolution 256 px models (`model_type: siglip`); the NaFlex variants are not included. SigLIP 2 scores are independent per label (sigmoid with the checkpoint's scale and bias), CLIP scores are a softmax over the labels given.",
-  "The original in the parity checks and benchmarks is the Hugging Face transformers 5.19.0 port with the authors' weights (openai/clip-vit-*, google/siglip2-*-patch16-256); the authors' openai/CLIP and big_vision code was not run.",
-  "Not included: OpenCLIP LAION weights (they ship as `open_clip` files, not in the transformers layout), DFN (Apple research-only licence).",
+  "For OpenAI CLIP and SigLIP 2, the reference in parity checks and benchmarks is the Hugging Face transformers 5.19.0 port with the authors' weights (openai/clip-vit-*, google/siglip2-*-patch16-256); the authors' openai/CLIP and big_vision code was not run.",
+  "BioCLIP uses the official OpenCLIP weights and OpenAI CLIP vocabulary. Supply your own candidate names or prompts to zero_shot. Results depend on the candidates and are not calibrated species identifications.",
+  "Not included: OpenCLIP LAION weights, DFN (Apple research-only licence).",
 ]
 
 [upstream]
@@ -30,6 +31,18 @@ framework = "JAX"
 reason = "The authors' code and checkpoints are JAX (big_vision); the transformers port carries the same weights."
 variants = ["siglip2-b16-256-text", "siglip2-l16-256-text"]
 
+[[upstream.official]]
+repo = "https://github.com/Imageomics/bioclip"
+framework = "PyTorch"
+reason = "The authors' OpenCLIP fork and training code; FastForks loads both towers with transformers and compares them against OpenCLIP."
+variants = ["bioclip-text"]
+
+[[upstream.official]]
+repo = "https://github.com/Imageomics/bioclip-2"
+framework = "PyTorch"
+reason = "The authors' OpenCLIP fork and training code; FastForks loads both towers with transformers and compares them against OpenCLIP."
+variants = ["bioclip-2-text"]
+
 [licence]
 code = "Apache-2.0"  # transformers
 weights = "MIT"  # OpenAI CLIP (the openai/CLIP repository's MIT licence); the SigLIP 2 variants override
@@ -44,6 +57,7 @@ mean = [0.48145466, 0.4578275, 0.40821073]
 std = [0.26862954, 0.26130258, 0.27577711]
 
 [params]
+open_clip = false  # BioCLIP uses the OpenCLIP checkpoints and centre crop
 size = 224  # network input side
 context = 77  # text context length
 
@@ -68,6 +82,20 @@ url = "https://arxiv.org/abs/2502.14786"
 date = "2025-02-20"
 venue = "arXiv"
 variants = ["siglip2-b16-256-text", "siglip2-l16-256-text"]
+
+[[papers]]
+title = "BioCLIP: A Vision Foundation Model for the Tree of Life"
+url = "https://arxiv.org/abs/2311.18803"
+date = "2023-11-30"
+venue = "CVPR 2024"
+variants = ["bioclip-text"]
+
+[[papers]]
+title = "BioCLIP 2: Emergent Properties from Scaling Hierarchical Contrastive Learning"
+url = "https://arxiv.org/abs/2505.23883"
+date = "2025-05-29"
+venue = "NeurIPS 2025"
+variants = ["bioclip-2-text"]
 
 [[variants]]
 id = "clip-b32-openai-text"
@@ -110,7 +138,7 @@ io = { mean = [0.5, 0.5, 0.5], std = [0.5, 0.5, 0.5] }
 licence = { weights = "Apache-2.0", training_data = ["webli"], training_note = "WebLI image-text pairs (multilingual), sigmoid contrastive loss plus captioning / self-distillation / masked prediction (SigLIP 2 paper); not released", evidence = "https://huggingface.co/google/siglip2-base-patch16-256/blob/3f9f96cb90da5dbc758b01813f2f6f1aee24c1ab/README.md" }
 weights = [
     { name = "siglip2-b16-256.config.json", size = 276, sha256 = "7b5aedcb8893e31376e129c1ffd7a5392f1a806dbc793ce53eda220c2ec59edf", url = "https://huggingface.co/google/siglip2-base-patch16-256/resolve/3f9f96cb90da5dbc758b01813f2f6f1aee24c1ab/config.json" },
-    { name = "siglip2-b16-256.model.safetensors", size = 1500985224, sha256 = "6125cacc01fa93bdc98a0c5101cefcd69b2ed1f8ab4f38d86f4ad5984f5dc863", url = "https://huggingface.co/google/siglip2-base-patch16-256/resolve/3f9f96cb90da5dbc758b01813f2f6f1aee24c1ab/model.safetensors" },
+    { name = "siglip2-b16-256.model.safetensors", size = 1500985224, sha256 = "6125cacc01fa93bdc98a0c5101cefcd69b2ed1f8ab4f38d86f4ad5984f5dc863", url = "https://huggingface.co/google/siglip2-base-patch16-256/resolve/3f9f96cb90da5dbc758b01813f2f6f1aee24c1ab/model.safetensors", fp16 = { name = "siglip2-b16-256-text-fp16.safetensors", size = 751512400, sha256 = "e7076f783e0fb68a7535cd89640d1b6566ac28a64a7aa36b8763f59c80f447e4", url = "https://huggingface.co/fastforks/siglip2-b16-256-text-fp16/resolve/53f69fb7c95d0135ad23025faf033ac690a3d563/siglip2-b16-256-text-fp16.safetensors" } },
     { name = "siglip2-b16-256.tokenizer.json", size = 34363039, sha256 = "cb9140fae3ac5122c972d37adf83e1248471a38147ad76f8215c8872c6fd8322", url = "https://huggingface.co/google/siglip2-base-patch16-256/resolve/3f9f96cb90da5dbc758b01813f2f6f1aee24c1ab/tokenizer.json" },
 ]
 
@@ -122,6 +150,30 @@ io = { mean = [0.5, 0.5, 0.5], std = [0.5, 0.5, 0.5] }
 licence = { weights = "Apache-2.0", training_data = ["webli"], training_note = "WebLI image-text pairs (multilingual), sigmoid contrastive loss plus captioning / self-distillation / masked prediction (SigLIP 2 paper); not released", evidence = "https://huggingface.co/google/siglip2-large-patch16-256/blob/787800c8990e6f058423089178e718139608408c/README.md" }
 weights = [
     { name = "siglip2-l16-256.config.json", size = 537, sha256 = "172e39dbf0143b8fe22d2f08921730eb8c397967e58cb37d133161e28aa34104", url = "https://huggingface.co/google/siglip2-large-patch16-256/resolve/787800c8990e6f058423089178e718139608408c/config.json" },
-    { name = "siglip2-l16-256.model.safetensors", size = 3526204360, sha256 = "fa34f822f016dbb167d8d0e3a8af99b5e199aa28573360d4295252b9ec418e2a", url = "https://huggingface.co/google/siglip2-large-patch16-256/resolve/787800c8990e6f058423089178e718139608408c/model.safetensors" },
+    { name = "siglip2-l16-256.model.safetensors", size = 3526204360, sha256 = "fa34f822f016dbb167d8d0e3a8af99b5e199aa28573360d4295252b9ec418e2a", url = "https://huggingface.co/google/siglip2-large-patch16-256/resolve/787800c8990e6f058423089178e718139608408c/model.safetensors", fp16 = { name = "siglip2-l16-256-text-fp16.safetensors", size = 1765115696, sha256 = "3ee7c9a838a1329b1dd96c2bfc52efd0f71ecb349b42209a615197a21283106f", url = "https://huggingface.co/fastforks/siglip2-l16-256-text-fp16/resolve/8ad56b9bd2caa127f3bb3909f4608003790895ff/siglip2-l16-256-text-fp16.safetensors" } },
     { name = "siglip2-l16-256.tokenizer.json", size = 34363039, sha256 = "cb9140fae3ac5122c972d37adf83e1248471a38147ad76f8215c8872c6fd8322", url = "https://huggingface.co/google/siglip2-large-patch16-256/resolve/787800c8990e6f058423089178e718139608408c/tokenizer.json" },
+]
+
+[[variants]]
+id = "bioclip-text"
+revision = 1
+params = { arch = "CLIPModel", kind = "clip", dim = 512, open_clip = true }
+licence = { training_data = ["tree-of-life-10m"], training_note = "", evidence = "https://huggingface.co/imageomics/bioclip/blob/ce901ab3c6a913f9e9ef94ce6d27761069f4f01c/README.md" }
+weights = [
+    { name = "bioclip.open_clip_config.json", size = 469, sha256 = "86d418d7046fa9212ab70eb7cb3deeef02be46f39d7948bad5dc7649f8277208", url = "https://huggingface.co/imageomics/bioclip/resolve/ce901ab3c6a913f9e9ef94ce6d27761069f4f01c/open_clip_config.json" },
+    { name = "bioclip_open_clip_pytorch_model.bin", size = 598599013, sha256 = "e380384f0c30d425d8c6c40f24471f9dd497fbdfa734a89c461a94aee95f0ef4", url = "https://huggingface.co/imageomics/bioclip/resolve/ce901ab3c6a913f9e9ef94ce6d27761069f4f01c/open_clip_pytorch_model.bin", fp16 = { name = "bioclip-text-fp16.safetensors", size = 300065332, sha256 = "fbd32896291536195f348f2064993d544d30dedcba193b467c5edcfc248157c6", url = "https://huggingface.co/fastforks/bioclip-text-fp16/resolve/092d1e4b54a881cd74abcfe12ea108382047743d/bioclip-text-fp16.safetensors" } },
+    { name = "clip-b32-openai.vocab.json", size = 862328, sha256 = "5047b556ce86ccaf6aa22b3ffccfc52d391ea4accdab9c2f2407da5b742d4363", url = "https://huggingface.co/openai/clip-vit-base-patch32/resolve/3d74acf9a28c67741b2f4f2ea7635f0aaf6f0268/vocab.json" },
+    { name = "clip-b32-openai.merges.txt", size = 524657, sha256 = "f526393189112391ce6f9795d4695f704121ce452c3aad1f5335cc41337eba85", url = "https://huggingface.co/openai/clip-vit-base-patch32/resolve/3d74acf9a28c67741b2f4f2ea7635f0aaf6f0268/merges.txt" },
+]
+
+[[variants]]
+id = "bioclip-2-text"
+revision = 1
+params = { arch = "CLIPModel", kind = "clip", dim = 768, open_clip = true }
+licence = { training_data = ["tree-of-life-200m"], training_note = "", evidence = "https://huggingface.co/imageomics/bioclip-2/blob/2957b322090f9cb17ae72c71981c7218a28d81e0/README.md" }
+weights = [
+    { name = "bioclip-2.open_clip_config.json", size = 534, sha256 = "1bf947e96e943fe50efd5c3e26c37f843a2fa3c358967719a68c8a6d17ce68c8", url = "https://huggingface.co/imageomics/bioclip-2/resolve/2957b322090f9cb17ae72c71981c7218a28d81e0/open_clip_config.json" },
+    { name = "bioclip_2_open_clip_model.safetensors", size = 1710517724, sha256 = "b7b2bf6fbc95799e42630e394cf95803892ab447c1a8ab629dbc82fbeaf7dfef", url = "https://huggingface.co/imageomics/bioclip-2/resolve/2957b322090f9cb17ae72c71981c7218a28d81e0/open_clip_model.safetensors", fp16 = { name = "bioclip-2-text-fp16.safetensors", size = 856819748, sha256 = "08999e18dba14744f23ca5ded8b2573a4bfe16b82088b4f7f12fd5215d3dd354", url = "https://huggingface.co/fastforks/bioclip-2-text-fp16/resolve/a82f1ad5a285bb9185343074cce96c3b6fdd4a8e/bioclip-2-text-fp16.safetensors" } },
+    { name = "clip-b32-openai.vocab.json", size = 862328, sha256 = "5047b556ce86ccaf6aa22b3ffccfc52d391ea4accdab9c2f2407da5b742d4363", url = "https://huggingface.co/openai/clip-vit-base-patch32/resolve/3d74acf9a28c67741b2f4f2ea7635f0aaf6f0268/vocab.json" },
+    { name = "clip-b32-openai.merges.txt", size = 524657, sha256 = "f526393189112391ce6f9795d4695f704121ce452c3aad1f5335cc41337eba85", url = "https://huggingface.co/openai/clip-vit-base-patch32/resolve/3d74acf9a28c67741b2f4f2ea7635f0aaf6f0268/merges.txt" },
 ]

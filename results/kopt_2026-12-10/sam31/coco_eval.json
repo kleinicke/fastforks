@@ -1,0 +1,132 @@
+{
+ "date": "2026-12-10T00:54:20",
+ "gpu": "NVIDIA GeForce RTX 5060 Ti",
+ "n_text": 40,
+ "n_box": 16,
+ "runs": {
+  "ff-sam3-kernels": {
+   "ref": "sam3@1",
+   "mode": "kernels",
+   "backend": "Backend(mode='kernels', device='cuda:0', dtype='float16', kernels=('fastbb@7d058322634d:sm_120', 'cudnn_hacc@cudnn92400', 'dpt_fused@48e0065bb7cf:sm_120', 'sam3_fpn@41c390d9b837:sm_120', 'sam3_tracker@e8c0241b36fa:sm_120', 'sam3_resize@9fc75790cedf:sm_120', 'vit_gemm@e24d9aff88e4:sm_120'))",
+   "torch": "2.14.1+cu130"
+  },
+  "ff-sam3.1-kernels": {
+   "ref": "sam3.1@1",
+   "mode": "kernels",
+   "backend": "Backend(mode='kernels', device='cuda:0', dtype='float16', kernels=('fastbb@7d058322634d:sm_120', 'cudnn_hacc@cudnn92400', 'dpt_fused@48e0065bb7cf:sm_120', 'sam3_fpn@41c390d9b837:sm_120', 'sam3_tracker@e8c0241b36fa:sm_120', 'sam3_resize@9fc75790cedf:sm_120', 'vit_gemm@e24d9aff88e4:sm_120'))",
+   "torch": "2.14.1+cu130"
+  },
+  "ff-sam3.1-portable": {
+   "ref": "sam3.1@1",
+   "mode": "portable",
+   "backend": "Backend(mode='portable', device='cuda:0', dtype='float16', kernels=())",
+   "torch": "2.14.1+cu130"
+  },
+  "up-sam3": {
+   "ckpt": "/home/florian/projects/data/gated_models/sam3/sam3.pt",
+   "repo": "facebookresearch/sam3@0570b3a",
+   "dtype": "bf16 autocast",
+   "torch": "2.14.1+cu130"
+  },
+  "up-sam3.1": {
+   "ckpt": "/home/florian/projects/data/gated_models/sam3.1/sam3.1_multiplex.pt",
+   "repo": "facebookresearch/sam3@0570b3a",
+   "dtype": "bf16 autocast",
+   "torch": "2.14.1+cu130"
+  }
+ },
+ "vs_gt": {
+  "ff-sam3-kernels/text": {
+   "union_iou": 0.7947,
+   "n": 4.325
+  },
+  "ff-sam3-kernels/box": {
+   "union_iou": 0.8026,
+   "n": 3.5625
+  },
+  "ff-sam3.1-kernels/text": {
+   "union_iou": 0.7917,
+   "n": 4.325
+  },
+  "ff-sam3.1-kernels/box": {
+   "union_iou": 0.8076,
+   "n": 3.5625
+  },
+  "ff-sam3.1-portable/text": {
+   "union_iou": 0.7916,
+   "n": 4.35
+  },
+  "ff-sam3.1-portable/box": {
+   "union_iou": 0.8075,
+   "n": 3.625
+  },
+  "up-sam3/text": {
+   "union_iou": 0.7945,
+   "n": 4.325
+  },
+  "up-sam3/box": {
+   "union_iou": 0.8005,
+   "n": 3.5
+  },
+  "up-sam3.1/text": {
+   "union_iou": 0.7954,
+   "n": 4.35
+  },
+  "up-sam3.1/box": {
+   "union_iou": 0.8072,
+   "n": 3.5
+  }
+ },
+ "parity": {
+  "up-sam3.1 vs ff-sam3.1-kernels/text": {
+   "sym": 0.992,
+   "same_n": 0.95,
+   "union": 0.9935
+  },
+  "up-sam3.1 vs ff-sam3.1-kernels/box": {
+   "sym": 0.9968,
+   "same_n": 0.9375,
+   "union": 0.9984
+  },
+  "up-sam3.1 vs ff-sam3.1-portable/text": {
+   "sym": 0.9915,
+   "same_n": 0.925,
+   "union": 0.9931
+  },
+  "up-sam3.1 vs ff-sam3.1-portable/box": {
+   "sym": 0.9928,
+   "same_n": 0.875,
+   "union": 0.9981
+  },
+  "up-sam3 vs ff-sam3-kernels/text": {
+   "sym": 0.9955,
+   "same_n": 1.0,
+   "union": 0.9982
+  },
+  "up-sam3 vs ff-sam3-kernels/box": {
+   "sym": 0.9893,
+   "same_n": 0.9375,
+   "union": 0.9956
+  },
+  "up-sam3 vs up-sam3.1/text": {
+   "sym": 0.9859,
+   "same_n": 0.925,
+   "union": 0.9933
+  },
+  "up-sam3 vs up-sam3.1/box": {
+   "sym": 0.9759,
+   "same_n": 0.875,
+   "union": 0.9837
+  },
+  "ff-sam3-kernels vs ff-sam3.1-kernels/text": {
+   "sym": 0.9784,
+   "same_n": 0.95,
+   "union": 0.9889
+  },
+  "ff-sam3-kernels vs ff-sam3.1-kernels/box": {
+   "sym": 0.9731,
+   "same_n": 0.75,
+   "union": 0.9856
+  }
+ }
+}

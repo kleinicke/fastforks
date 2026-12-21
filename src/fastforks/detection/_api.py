@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import numbers
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -19,7 +20,7 @@ from fastforks._core.lazy import lazy
 from fastforks._core.model import Backend
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Mapping
 
     import torch
 
@@ -106,6 +107,104 @@ class DetectionModel(core.Model):
                 ]
             results = [self._result(out, x, options, None) for out in outs]
         return results if is_batch(image) else results[0]
+
+    @core._typo_checked  # noqa: SLF001 - preserve the standard outputs and device guards
+    def detect_tiled(  # noqa: PLR0913 - tiling and the normal detection keywords
+        self,
+        image: ImageLike,
+        *,
+        tile_size: int = 400,
+        overlap: float = 0.05,
+        iou_threshold: float = 0.15,
+        score_threshold: float | None = None,
+        text: Sequence[str] | None = None,
+    ) -> DetectionResult:
+        """Detect small objects across a large image, using overlapping tiles.
+
+        The defaults follow DeepForest's aerial survey settings. Each tile uses the normal resize
+        and detection limit. A class-wise NMS combines the results in full-image pixel coordinates.
+        A single tile gives the same result as a normal call. Files are decoded once in host memory.
+
+        Args:
+            image: A single image, in any input format accepted by the detector.
+            tile_size: Window side in pixels. Shorter image sides are used as they are.
+            overlap: Fraction shared between adjacent windows, from 0 up to but excluding 1.
+                The last window on each axis aligns with the image edge and may overlap more.
+            iou_threshold: Suppress boxes of the same class above this intersection over union.
+            score_threshold: Minimum class score applied to each tile.
+            text: Class names for an open-vocabulary detector.
+
+        Returns:
+            Detections sorted by score. The number of results may exceed the per-tile limit.
+
+        Raises:
+            InputError: The model predicts masks, a window is too small, or the input is invalid.
+        """
+        from fastforks.detection._tiles import merge, windows  # noqa: PLC0415 - tiled detection only
+
+        if "masks" in self.variant.outputs:
+            msg = "detect_tiled supports box detectors only"
+            raise InputError(msg)
+        threshold = self._threshold(score_threshold)
+        names = self._queries(text)
+        options = (
+            self.options if score_threshold is None else core.ReadOnlyDict(self.options, score_threshold=threshold)
+        )
+        parts = []
+        for left, top, crop in windows(image, tile_size, overlap, iou_threshold):
+            x = to_rgb_batch(crop, self._device, keep_uint8=self._runner.uint8_input)
+            self._check_size(x)
+            result = self._detect(x, threshold, options, names)
+            parts.append((left, top, result))
+        return merge(parts, float(iou_threshold))
+
+    @core._typo_checked  # noqa: SLF001 - the same output conversion and device guards as a model call
+    def detect_queries(
+        self, image: ImageLike, queries: Sequence[Sequence[str]], *, score_threshold: float | None = None
+    ) -> list[DetectionResult]:
+        """Detect each independent list of class names in one image, sharing query-independent visual features.
+
+        Args:
+            image: A single input image.
+            queries: Non-empty groups of class names. Each result's labels index its own group.
+            score_threshold: Minimum class score, as in a single detection call.
+
+        Returns:
+            One detection result per query group, in the supplied order.
+
+        Raises:
+            InputError: The model has a fixed vocabulary, the input contains several images, or a query is invalid.
+        """
+        if (
+            not self.open_vocabulary
+            or not isinstance(queries, Sequence)
+            or isinstance(queries, (str, bytes))
+            or not queries
+        ):
+            msg = "detect_queries requires an open-vocabulary detector and a non-empty sequence of query groups"
+            raise InputError(msg)
+        groups = []
+        for query in queries:
+            if (
+                not isinstance(query, Sequence)
+                or isinstance(query, (str, bytes))
+                or (names := self._queries(query)) is None
+            ):
+                msg = "each query group must be a non-empty sequence of class names"
+                raise InputError(msg)
+            groups.append(names)
+        threshold = self._threshold(score_threshold)
+        x = to_rgb_batch(image, self._device, keep_uint8=self._runner.uint8_input)
+        self._check_size(x)
+        if x.shape[0] != 1:
+            msg = "detect_queries takes one image"
+            raise InputError(msg)
+        options = (
+            self.options if score_threshold is None else core.ReadOnlyDict(self.options, score_threshold=threshold)
+        )
+        with self._session():
+            outputs = self._runner.detect_queries(x, threshold, groups)
+        return [self._result(out, x, options, names) for out, names in zip(outputs, groups, strict=True)]
 
     @property
     def open_vocabulary(self) -> bool:

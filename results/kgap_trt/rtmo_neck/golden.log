@@ -1,0 +1,130 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[rtmo-t@1-kernels] PASSED                  [100%]
+
+============================== 1 passed in 2.89s ===============================
+rc=0
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[rtmo-s@1-kernels] FAILED                  [100%]
+
+=================================== FAILURES ===================================
+__________________________ test_gpu[rtmo-s@1-kernels] __________________________
+
+ref = 'rtmo-s@1', mode = 'kernels'
+request = <FixtureRequest for <Function test_gpu[rtmo-s@1-kernels]>>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7a0ff09da190>
+
+    @pytest.mark.model
+    @pytest.mark.gpu
+    @pytest.mark.parametrize("mode", ["portable", "kernels"])
+    @pytest.mark.parametrize("ref", sorted(GOLDEN))
+    def test_gpu(ref, mode, request, monkeypatch):
+        if not torch.cuda.is_available():
+            pytest.skip("no CUDA")
+        want = golden(ref)
+        if mode not in API[TASK[ref]].model_card(ref).modes:
+            pytest.skip(f"{ref} has no {mode}")
+        kernels.reset_fallbacks()
+        launched: set[str] = set()
+        used_libraries: set[str] = set()
+        record = mode == "kernels" and request.config.getoption("--record")
+        if mode == "kernels":  # test-only hooks: actual calls, including model loading and CUDA graph capture
+            from fastforks.kernels.cudnn_hacc import _backend  # noqa: PLC0415 - cuDNN is not a CubinModule
+    
+            real = kernels.CubinModule.launch
+            execute = _backend.execute
+    
+            def spy(self, kernel, *a, **kw):
+                library = self.tag.split("@")[0]
+                launched.add(f"{library}:{kernel}")
+                used_libraries.add(library)
+                return real(self, kernel, *a, **kw)
+    
+            def spy_cudnn(*a, **kw):
+                used_libraries.add("cudnn_hacc")
+                return execute(*a, **kw)
+    
+            monkeypatch.setattr(kernels.CubinModule, "launch", spy)
+            monkeypatch.setattr(_backend, "execute", spy_cudnn)
+        calls, backend = run_or_skip(
+            ref, mode=mode, device="cuda", opts=options(ref, want), want=want, built=gpu_built(ref, mode)
+        )
+>       err = gpu_parity(ref, mode, want, calls, backend)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_golden.py:771: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_golden.py:732: in gpu_parity
+    err = _check(ref, mode, want, got, f"call {i + 1}: ")
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+ref = 'rtmo-s@1', mode = 'kernels'
+want = {'boxes': array([[ 22.292517,  16.100342, 371.9305  , 503.4896  ],
+       [486.76617 , 452.5578  , 510.99127 , 511.068...e-01, 7.0841879e-01,
+        7.8329539e-01]], dtype=float32), 'scores': array([0.88275135, 0.33671194], dtype=float32)}
+got = {'keypoints': tensor([[[223.0202, 124.3526],
+         [246.0897, 102.2996],
+         [203.5558, 100.4458],
+         [2...  16.3875, 371.6649, 503.2126],
+        [486.7596, 452.5640, 510.9904, 511.0610]]), 'scores': tensor([0.8832, 0.3346])}
+what = 'call 1: '
+
+    def _check(ref: str, mode: str, want: dict[str, np.ndarray], got: dict[str, torch.Tensor], what: str) -> np.ndarray:
+        """Assert `got` within the GPU tolerances of the golden; the error map of the primary output."""
+        if TASK[ref] == "detection":
+            got = paired_detections(want, got)
+        for k in want.keys() & got.keys() if "pairs" not in want else ():  # e.g. the same detections (not sparse counts)
+            assert tuple(got[k].shape) == want[k].shape, f"{what}{k}: shape {tuple(got[k].shape)}, golden {want[k].shape}"
+        if TASK[ref] == "features":  # hidden states are not compared below: at least no fp16 overflow
+            assert all(bool(torch.isfinite(v).all()) for v in got.values()), f"{what}non-finite features"
+        q = gpu_errors(ref, mode, want, got)
+        if "recall" in q:
+            assert q["recall"] >= q["min_recall"], f"{what}keypoints: recall {q['recall']:.4f}"
+            assert q["match"] >= q["min_match"], f"{what}matches: agreement {q['match']:.4f}"
+        if "sure" in q:
+            assert q["sure"] >= MIN_SURE, f"{what}{q['primary']}: the score mask keeps {q['sure']:.0%} of the points"
+        for k, (mean, p99, bound_mean, bound_p99) in q["rows"].items():
+            assert mean < bound_mean, f"{what}{k}: mean |diff| {mean:.4f}"
+>           assert p99 < bound_p99, f"{what}{k}: p99 |diff| {p99:.4f}"
+E           AssertionError: call 1: keypoints: p99 |diff| 0.2258
+E           assert 0.22576430439949036 < 0.22
+
+tests/test_golden.py:711: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_golden.py::test_gpu[rtmo-s@1-kernels] - AssertionError: cal...
+============================== 1 failed in 3.06s ===============================
+rc=1
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[rtmo-m@1-kernels] PASSED                  [100%]
+
+============================== 1 passed in 2.76s ===============================
+rc=0
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[rtmo-l@1-kernels] PASSED                  [100%]
+
+============================== 1 passed in 2.92s ===============================
+rc=0

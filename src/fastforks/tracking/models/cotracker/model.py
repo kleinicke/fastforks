@@ -71,9 +71,9 @@ FRAME_CHUNK = 16  # fixed: memory chunking of the feature CNN, not an architectu
 GELU, GELU_TANH = 5, 6  # fixed: fused-epilogue activation codes (fastforks._optimize.conv_ops)
 FAST_WINDOW = True  # fixed: implementation switch, not an architecture constant
 """Kernels: the correlation windows from `cotracker_window` (16-byte loads, same values)."""
-FUSED_CORRELATION = False  # fixed: implementation switch, not an architecture constant
+FUSED_CORRELATION = True  # fixed: implementation switch, not an architecture constant
 """Kernels: window, support GEMM and interpolation in one `cotracker_window.correlate` pass (not bit-equal: the fp32
-tensor-core sums round to fp16 in another order), so it stays off."""
+tensor-core sums round to fp16 in another order; within the goldens). Orin Nano offline 480x640: 920 -> 740 ms."""
 
 
 def load_weights(ctx: Context) -> dict[str, torch.Tensor]:
@@ -331,7 +331,9 @@ def track_online(
             levels = [torch.cat([f, f[-1:].expand(pad, *f.shape[1:])]) for f in levels]
         # upstream: a query's support features come from the first window that contains its frame
         enter = (qf >= (ind + step if ind else 0)) & (qf < ind + win)
-        if enter.any() or not sup:
+        # The first window always initializes support. In a graph compute candidates for every
+        # window and let the mask select them, so prompt times remain runtime inputs.
+        if not sup or torch.compiler.is_compiling() or enter.any():
             new = core.support(levels, (qf - ind).clamp(0, win - 1), qxy)
             old = sup or [torch.zeros_like(s) for s in new]
             sup = [torch.where(enter[:, None, None], s, a) for s, a in zip(new, old, strict=True)]

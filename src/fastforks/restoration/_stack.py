@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from fastforks._core.errors import InputError
-from fastforks._core.image import to_rgb_batch, to_rgb_batches
+from fastforks._core.image import to_rgb_batch, to_rgb_stack
 from fastforks._core.lazy import lazy
 from fastforks._core.model import resolve_device
 
@@ -92,12 +92,17 @@ def load_stack(
         if isinstance(images, bytes) or not hasattr(images, "__len__"):
             msg = f"{what} must be a list of images, a [N, ...] batch or a folder, got {type(images).__name__}"
             raise InputError(msg)
-        frames = to_rgb_batches(list(images), device)
-        sizes = {tuple(f.shape[-2:]) for f in frames}
-        if len(sizes) > 1:
-            msg = f"the {what} must have one size, got {sorted(sizes)} (crop or resize them first)"
-            raise InputError(msg)
-        stack = torch.cat(frames) if frames else torch.zeros(0, 3, 1, 1, device=device)
+
+        def check(shapes: list[tuple[int, ...]]) -> None:
+            sizes = {shape[-2:] for shape in shapes}
+            if len(sizes) > 1:
+                msg = f"the {what} must have one size, got {sorted(sizes)} (crop or resize them first)"
+                raise InputError(msg)
+
+        frames = list(images)
+        stack = to_rgb_stack(frames, device, check) if frames else torch.zeros(0, 3, 1, 1, device=device)
+        if len(frames) > 1:  # Every input contributes at least one frame. Only this stack owns its storage.
+            return stack.clamp_(0, 1)
     if stack.shape[0] < 2:  # noqa: PLR2004
         msg = f"need at least 2 {what}, got {stack.shape[0]}"
         raise InputError(msg)

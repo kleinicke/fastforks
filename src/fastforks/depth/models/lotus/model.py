@@ -28,6 +28,7 @@ from fastforks._core.lazy import lazy
 from fastforks._core.upload import device_tensor
 from fastforks.depth._runner import Runner
 from fastforks.shared.sd2 import EMPTY_PROMPT, LATENT_SCALE
+from fastforks.shared.sd2.graph import DiffusionStage
 
 if TYPE_CHECKING:
     import torch
@@ -101,12 +102,12 @@ def infer(net: SD2Net, image: torch.Tensor, params: Params, noise: Noise) -> tor
     rgb = sample(moments, eps) * LATENT_SCALE
     x = torch.cat([rgb, eps], dim=1) if params.generative else rgb
     ctx = net.empty_text.to(dtype).expand(rgb.shape[0], -1, -1)
-    labels = torch.tensor([TASK], device=rgb.device, dtype=dtype).expand(rgb.shape[0], -1)
+    labels = device_tensor([TASK], device=rgb.device, dtype=dtype).expand(rgb.shape[0], -1)
     pred = net.unet(x, device_tensor(TIMESTEP, device=rgb.device), ctx, labels)
     return finish(net.vae.decode(pred / LATENT_SCALE), image.shape[-2:])
 
 
-class Portable(Runner):
+class Portable(DiffusionStage, Runner):
     """Plain PyTorch (SDPA attention): float32, or float16 weights and activations."""
 
     dtypes = ("float32", "float16")
@@ -123,12 +124,12 @@ class Portable(Runner):
         self.net.to(self.dtype)
         self.noise = Noise(ctx.params.seed)
 
-    def _run(self, image: torch.Tensor) -> torch.Tensor:
+    def _forward_crop(self, image: torch.Tensor) -> torch.Tensor:
         return infer(self.net, image, self.ctx.params, self.noise)
 
     def __call__(self, image: torch.Tensor, intrinsics: torch.Tensor | None) -> dict[str, torch.Tensor]:  # noqa: ARG002 - unused
         """Surface normals of one image."""
-        return {"normals": self._run(image)}
+        return {"normals": self._net(image)}
 
     def module(self) -> torch.nn.Module:
         """The network with its input handling: `[1, 3, H, W]` in `[0, 1]` -> normals `[1, H, W, 3]`.
@@ -137,10 +138,10 @@ class Portable(Runner):
         """
         from fastforks.depth._runner import Forward  # noqa: PLC0415 - a torch class, made at first use
 
-        return Forward(self.net, lambda _net, image: self._run(image))
+        return Forward(self.net, lambda _net, image: self._forward_crop(image))
 
 
-class Kernels(Runner):
+class Kernels(DiffusionStage, Runner):
     """float16 channels-last, cuDNN fp16-accumulate convs, constants of the prompt, timestep and task computed once."""
 
     batch = 1
@@ -160,10 +161,14 @@ class Kernels(Runner):
         with torch.inference_mode():
             labels = torch.tensor([TASK], device=ctx.device)
             self.fast = Fast(self.net.unet, self.net.empty_text.half(), [TIMESTEP], labels)
+            self.fast.release_constant_projections()
         self.noise = Noise(ctx.params.seed)
 
     def __call__(self, image: torch.Tensor, intrinsics: torch.Tensor | None) -> dict[str, torch.Tensor]:  # noqa: ARG002 - unused
         """Surface normals of one image."""
+        return {"normals": self._net(image)}
+
+    def _forward_crop(self, image: torch.Tensor) -> torch.Tensor:
         p, f = self.ctx.params, self.fast
         moments = f.encode_moments(self.net.vae, prepare(image, p.long_side).half())
         (eps,) = self.noise(
@@ -171,7 +176,7 @@ class Kernels(Runner):
         )
         rgb = self._sample(moments, eps) * LATENT_SCALE
         pred = f.unet_forward(torch.cat([rgb, eps], dim=1) if p.generative else rgb, TIMESTEP)
-        return {"normals": finish(f.decode(self.net.vae, pred / LATENT_SCALE), image.shape[-2:])}
+        return finish(f.decode(self.net.vae, pred / LATENT_SCALE), image.shape[-2:])
 
 
 @lru_cache(maxsize=16)

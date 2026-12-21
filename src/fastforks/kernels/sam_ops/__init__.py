@@ -18,8 +18,7 @@ SIGNATURES = {
     "sam_unpack": "ppllliiiiiil",
 }
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
-MAX_C = 2048  # fixed: the kernel's shared q row (heads * d)
-MAX_SLAB = 6144  # fixed: the kernel's shared Rh / Rw rows, (wh + ww) * (d / 2 + 1) half2 words
+MAX_SMEM = 48 * 1024  # bytes: q row, relative dot products and Rh / Rw rows of one token (static launch limit)
 
 
 def pack(  # noqa: PLR0913, PLR0917 - the operands
@@ -48,8 +47,7 @@ def pack(  # noqa: PLR0913, PLR0917 - the operands
         and d % 8 == 0  # 16-byte chunks
         and qkv.data_ptr() % 16 == 0
         and bias.data_ptr() % 16 == 0
-        and heads * d <= MAX_C
-        and (wh + ww) * (d // 2 + 1) <= MAX_SLAB
+        and 4 * (heads * d + (heads + d // 2 + 1) * (wh + ww)) <= MAX_SMEM
         and bias.shape == (c3,)
         and rh.shape == (wh, wh, d)
         and rw.shape == (ww, ww, d)
@@ -81,6 +79,7 @@ def pack(  # noqa: PLR0913, PLR0917 - the operands
         d,
         dp,
         d**-0.5,
+        smem=4 * (heads * d + (heads + d // 2 + 1) * (wh + ww)),
     )
     return qa, ka, va, d
 

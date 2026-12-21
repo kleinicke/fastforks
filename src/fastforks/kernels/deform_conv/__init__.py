@@ -6,19 +6,47 @@ is a runtime argument (nothing is compiled or tuned per input size).
 
 from __future__ import annotations
 
+import functools
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import torch
 
 from fastforks._core.kernels import cubin_library
 
+if TYPE_CHECKING:
+    from fastforks._core.kernels import CubinModule
+
 # p: pointer, i: int32, l: int64, f: float32 (must match the extern "C" kernel in deform_conv.cu)
-SIGNATURES = {"deform_conv_fwd": "pppppp" + "i" * 21 + "fi"}
-TM, TN = 128, 128  # output pixels / channels per block
+_ARGS = "pppppp" + "i" * 21 + "fi"
+SIGNATURES = {
+    "deform_conv_fwd": _ARGS,
+    "deform_conv_fwd_n256": _ARGS,
+    **{f"deform_conv_fwd_{v}": _ARGS for v in ("n32ft", "n64")},
+    "upsum_act": "ppppp" + "i" * 11 + "f",
+}
+TM, TN = 128, 128  # output pixels / channels per block (`_n256`, O > 128: 64 x 256, each pixel sampled once)
 DG_MAX = 4
 ACT_NONE, ACT_RELU = 0, 1
 
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
+
+
+@functools.cache
+def _integrated(device: torch.device) -> bool:
+    return bool(torch.cuda.get_device_properties(device).is_integrated)
+
+
+def _variant(lib: CubinModule, device: torch.device, op: int, c: int) -> tuple[str, int, int]:
+    """The kernel and its block tile (pixels, channels) for `op` padded output and `c` input channels."""
+    if op > TN and "deform_conv_fwd_n256" in lib.symbols:  # builds before it: the 128 x 128 kernel
+        return "deform_conv_fwd_n256", TM // 2, 2 * TN
+    if _integrated(device) and "deform_conv_fwd_n64" in lib.symbols:  # narrow tiles, measured on the Orin only
+        if op <= 32 and c <= 32:  # noqa: PLR2004 - the n32ft tile; FT pays off at a few vectors per pixel
+            return "deform_conv_fwd_n32ft", TM, 32
+        if op <= 64:  # noqa: PLR2004 - the n64 tile
+            return "deform_conv_fwd_n64", TM, 64
+    return "deform_conv_fwd", TM, TN
 
 
 def pack_weight(w: torch.Tensor) -> torch.Tensor:
@@ -44,6 +72,11 @@ def _pixel_stride(t: torch.Tensor) -> int | None:
     return ps if ok else None
 
 
+def _shares_storage(out: torch.Tensor, *inputs: torch.Tensor | None) -> bool:
+    ptr = out.untyped_storage().data_ptr()
+    return any(v is not None and v.untyped_storage().data_ptr() == ptr for v in inputs)
+
+
 def deform_conv(  # noqa: PLR0913, PLR0917 - conv geometry and epilogue
     x: torch.Tensor,
     om: torch.Tensor,
@@ -58,12 +91,15 @@ def deform_conv(  # noqa: PLR0913, PLR0917 - conv geometry and epilogue
     s: torch.Tensor | None = None,
     t: torch.Tensor | None = None,
     act: int = ACT_NONE,
+    *,
+    out: torch.Tensor | None = None,
 ) -> torch.Tensor:
     """`act(deform_conv(x, offsets, mask) * s + t)` as a channels-last fp16 `[B, O, Ho, Wo]` tensor.
 
     `x`: channels-last fp16 `[B, C, H, W]`; `om`: the offset conv output, channels-last fp16 `[B, *, Ho, Wo]`:
     `dg * 2 * K` offsets ((dy, dx) per group and tap), then with `mask_scale` set `dg * K` mask logits (mask =
     `mask_scale * sigmoid(logit)`); `w` from `pack_weight`; `s` / `t` fp32 `[O]` or None, all on `x`'s device.
+    Optional `out` may be a channel slice of a larger channels-last tensor. It must not share storage with inputs.
     Sample positions are clamped to [-2, H + 1] x [-2, W + 1] (zeros outside), so non-finite offsets give zeros.
 
     Raises:
@@ -106,13 +142,75 @@ def deform_conv(  # noqa: PLR0913, PLR0917 - conv geometry and epilogue
             f"{x.dtype}, offsets {tuple(om.shape)} {om.dtype} (need {need} channels at {ho} x {wo}), w {tuple(w.shape)}"
         )
         raise ValueError(msg)
-    y = torch.empty((b, out_channels, ho, wo), device=x.device, dtype=torch.float16, memory_format=torch.channels_last)
+    shape = (b, out_channels, ho, wo)
+    if out is None:
+        y = torch.empty(shape, device=x.device, dtype=torch.float16, memory_format=torch.channels_last)
+        yps = out_channels
+    else:
+        yps = _pixel_stride(out) if out.shape == shape and out.layout == torch.strided else None
+        if (
+            yps is None
+            or out.device != x.device
+            or out.dtype != x.dtype
+            or out.requires_grad
+            or out.is_neg()
+            or _shares_storage(out, x, om, w, s, t)
+        ):
+            msg = f"deform_conv: expected independent channels-last fp16 output of shape {shape}"
+            raise ValueError(msg)
+        y = out
     if y.numel():
-        grid = (-(-b * ho * wo // TM), -(-op // TN), 1)
-        load(x.device).launch(
-            "deform_conv_fwd", grid, (256, 1, 1),
-            x, om, w, s, t, y, b, h, wd, c, xps, ho, wo, omps, out_channels, op, out_channels,
+        lib = load(x.device)
+        name, tm, tn = _variant(lib, x.device, op, c)
+        grid = (-(-b * ho * wo // tm), -(-op // tn), 1)
+        lib.launch(
+            name, grid, (256, 1, 1),
+            x, om, w, s, t, y, b, h, wd, c, xps, ho, wo, omps, out_channels, op, yps,
             *stride, *padding, *dilation, kh, kw, dg,
             int(mask_scale is not None), float(mask_scale or 0.0), act,
         )  # fmt: skip
     return y
+
+
+UPSUM_TERMS = 3
+ACT_LEAKY = 2
+
+
+def upsum_act(x: torch.Tensor, terms: list[torch.Tensor], act: int, slope: float = 0.0) -> torch.Tensor:
+    """`act(x + up(t1) + up(t2) + ...)` in one pass: fp32 sums, one fp16 rounding.
+
+    `up` is a bilinear resize to x's size (align_corners=False), exact for a term of x's size. fp16 channels-last
+    `[N, C, H, W]` tensors with C % 8 == 0, at most `UPSUM_TERMS` terms of x's N and C. Raises ValueError otherwise
+    (the caller checks `upsum_fits` first).
+    """
+    n, c, h, w = x.shape
+    if not upsum_fits(x, terms):
+        msg = f"upsum_act: needs fp16 channels-last [N, C % 8, H, W] and <= {UPSUM_TERMS} terms, got {x.shape} + "
+        raise ValueError(msg + str([tuple(t.shape) for t in terms]))
+    out = torch.empty_like(x, memory_format=torch.channels_last)
+    sizes = [d for t in terms for d in t.shape[2:]] + [0, 0] * (UPSUM_TERMS - len(terms))
+    ptrs = [*terms, *[None] * (UPSUM_TERMS - len(terms))]
+    total = n * h * w * (c // 8)
+    load(x.device).launch(
+        "upsum_act", ((total + 255) // 256, 1, 1), (256, 1, 1), out, x, *ptrs, n, h, w, c, *sizes, act, slope
+    )
+    return out
+
+
+def upsum_fits(x: torch.Tensor, terms: list[torch.Tensor]) -> bool:
+    """Whether `upsum_act` takes `x` and `terms` (and this build has the kernel)."""
+    return (
+        "upsum_act" in load(x.device).symbols
+        and len(terms) <= UPSUM_TERMS
+        and x.dtype == torch.float16
+        and x.dim() == 4  # noqa: PLR2004 - NCHW
+        and x.shape[1] % 8 == 0
+        and all(
+            t.dtype == torch.float16
+            and t.shape[:2] == x.shape[:2]
+            and t.is_contiguous(memory_format=torch.channels_last)
+            for t in terms
+        )
+        and x.is_contiguous(memory_format=torch.channels_last)
+        and all(p.data_ptr() % 16 == 0 for p in (x, *terms))
+    )

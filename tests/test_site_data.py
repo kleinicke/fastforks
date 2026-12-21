@@ -58,6 +58,22 @@ def test_preferred_speed_falls_back_to_an_existing_input(monkeypatch):
     assert site_data._speed(model, "segmentation", {})["preferred"] is None
 
 
+def test_preferred_multiview_speed_uses_the_same_eight_views_even_with_larger_profiles(monkeypatch):
+    monkeypatch.setattr(site_data.g, "_compile_rows", dict)
+    monkeypatch.setattr(site_data.g, "_oom", set)
+    card, variant = registry.resolve_any("patchmatchnet")
+    rows = [
+        {"input": "1536x1024", "mode": "kernels", "views": 5, "ms": 29},
+        {"input": "8x512x640", "mode": "kernels", "views": 8, "ms": 11},
+        {"input": "12x512x640", "mode": "kernels", "views": 12, "ms": 18},
+    ]
+    speed = site_data._speed(variant, card.task, {variant.id: rows})
+    assert speed["preferred"] == speed["standard"] == "8x512x640"
+    assert [r["input"] for r in speed["inputs"] if r["standard"]] == ["8x512x640"]
+    assert {r["workload"]["views"] for r in speed["inputs"]} == {5, 8, 12}
+    assert site_data.g._at(rows, speed["standard"]) == speed["standard"]
+
+
 def test_preferred_speed_keeps_a_measured_call_over_a_standalone_engine(monkeypatch):
     monkeypatch.setattr(site_data.g, "_oom", set)
     engine = {"ref": "pi3", "mode": "tensorrt", "input": "8x512x640", "ms": 8, "compare_to_original": False}
@@ -309,6 +325,7 @@ def test_standalone_engine_measurement_remains_visible_when_export_is_planned(tm
     data = tmp_path / "docs" / "data"
     data.mkdir(parents=True)
     rows = [
+        {"ref": "model", "mode": "compile", "input": "48x48", "ms": 6},
         {"ref": "model", "mode": "tensorrt", "input": "32x32", "ms": 5},
         {
             "ref": "model",
@@ -346,6 +363,7 @@ def test_standalone_engine_measurement_remains_visible_when_export_is_planned(tm
     (data / "speed_compile.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
     compiled = g._compile_rows.__wrapped__()
     assert compiled["model", "tensorrt", "32x32"]["fails"] == g.PLANNED
+    assert compiled["model", "tensorrt", "48x48"]["fails"] == g.PLANNED
     assert compiled["model", "tensorrt", "64x64"]["ms"] == 10
     monkeypatch.setattr(g, "_compile_rows", lambda: compiled)
     monkeypatch.setattr(g, "_engine_part", g._engine_part.__wrapped__)
@@ -373,6 +391,21 @@ def test_standalone_engine_measurement_remains_visible_when_export_is_planned(tm
     assert g._compile_ms(compiled["model", "tensorrt", "64x64"]) == "10.0 ms (standalone build)"
     assert g._compile_ms(compiled["model", "tensorrt", "32x32"]) == "public API unavailable"
     assert g._compile_ms(compiled["model", "compile", "64x64"]) == "12.0 ms (VAE only)"
+
+
+def test_engine_failure_keeps_the_memory_requirement():
+    reason = "unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB Myelin buffer"
+    assert g._fail_reason(reason + ". Tried: several workspace limits") == reason
+
+
+def test_multiview_first_memory_row_matches_preferred_input():
+    """The site importer reads memory from the first row of each variant in the family table."""
+    card, variant = registry.resolve_any("patchmatchnet")
+    rows = g._speed_rows()
+    table, _ = g._speed(card, rows, {})
+    first = next(line for line in table if line.startswith(f"| `{variant.id}` |"))
+    assert f"({site_data._speed(variant, card.task, rows)['preferred']})" in first
+    assert any("1536x1024" in line for line in table)
 
 
 def test_quality_keeps_precision_specific_rows(monkeypatch):
@@ -513,6 +546,13 @@ def test_speed_scene_normalizes_only_known_synthetic_fixtures():
         assert key(alias) == "synthetic"
     assert key("synthetic (fastforks bench), 9 views", ref="mapanything-apache") == "synthetic"
     assert key("synthetic (fastforks bench), 9 views", ref="pi3") != "synthetic"
+    for ref in ("patchmatchnet", "mapanything-apache"):
+        row = {"ref": ref, "input": "8x512x640", "views": 8, "ms": 10}
+        orig = row | {"scene": "synthetic (fastforks bench), 8 views"}
+        fast = row | {"scene": "synthetic", "ms": 2}
+        assert g._ratio(orig, fast) == "5.0x"
+        assert g._ratio(orig, fast | {"views": 5}) == g.DASH
+        assert g._ratio(orig | {"input": "5x512x640"}, fast) == g.DASH
     assert key("synthetic (fastforks bench), 8 views", ref="pi3", views=4) != "synthetic"
     assert key("synthetic randn, seed 0") != "synthetic"
     assert key(None) is None
@@ -612,6 +652,29 @@ def test_selected_backend_timings_and_notes_survive_scope_mismatch(monkeypatch):
     assert overview["speedup"] == (2.0, "portable")
 
 
+def test_triposr_engine_excludes_mesh_extraction(monkeypatch):
+    card, variant = registry.resolve_any("triposr")
+    row = {"ref": variant.id, "task": card.task, "input": "512x512", "scene": "synthetic"}
+    original = row | {"mode": "upstream", "ms": 100}
+    kernels = row | {"mode": "kernels", "ms": 50}
+    compiled = row | {"mode": "compile", "ms": 80}
+    engine = row | {"mode": "tensorrt", "ms": 25}
+    monkeypatch.setattr(site_data.g, "_oom", set)
+    monkeypatch.setattr(
+        site_data.g,
+        "_compile_rows",
+        lambda: {(variant.id, r["mode"], r["input"]): r for r in (compiled, engine)},
+    )
+    result = site_data._speed(variant, card.task, {variant.id: [original, kernels]})["inputs"][0]
+    assert result["mixed_scopes"]
+    assert result["compile"]["comparison_scope"] == result["modes"]["kernels"]["comparison_scope"] == "image-to-mesh"
+    assert result["tensorrt"]["part"] == "triplane generation only"
+    assert result["tensorrt"]["compare_to_original"] is False
+    assert g._ratio(original, kernels) == "2.0x"
+    assert g._ratio(original, engine) == g.DASH
+    assert g._ratio(kernels, engine) == g.DASH
+
+
 def test_legacy_native_edges_and_parseq_output_boundaries():
     rgb = {"task": "edges", "input": "1080x1920", "scene": "synthetic"}
     original = rgb | {
@@ -666,3 +729,65 @@ def test_speed_scene_uses_visible_rows_and_retains_conflicting_timings(monkeypat
     (profile,) = site_data._speed(variant, card.task, source)["inputs"]
     assert "mixed_scenes" not in profile
     assert profile["scene"] == "synthetic"
+
+
+def test_classifier_examples_resolve_aliases_and_have_no_output_image():
+    import examples  # noqa: PLC0415
+
+    _, v = registry.resolve("classification", "alexnet")
+    assert examples._variant_ids("classification", f"alexnet, {v.id},{v.ref}") == [v.id]
+    ex = site_data._example(v, site_data._examples())
+    assert ex
+    assert ex["image"] is None
+    assert len(ex["top"]) == 5
+    assert ex["inputs"] == ["/examples/inputs/chelsea.webp"]
+
+
+def test_example_input_views_and_slices():
+    def example(task, ref, name, **extra):
+        _, variant = registry.resolve(task, ref)
+        row = {"task": task, "input": name, **extra}
+        result = site_data._example(variant, {ref: row})
+        assert result
+        return result
+
+    obj = example("multiview", "triposr", "coffee-object", views=1)
+    assert obj["inputs"] == ["/examples/inputs/coffee-object.webp"]
+    pair = example("multiview", "pi3x", "motorcycle")
+    assert pair["inputs"] == ["/examples/inputs/motorcycle.webp", "/examples/inputs/motorcycle-right.webp"]
+    scan = example("volume", "totalsegmentator-v3-total", "ct-s0013", input_file="ct-s0013-totalsegmentator-v3-total")
+    assert scan["inputs"] == ["/examples/inputs/ct-s0013-totalsegmentator-v3-total.webp"]
+    assert scan["input"]["licence"] == "CC-BY-4.0"
+    ranked = example("retrieval", "clip-b16-openai-text", "text-gallery", top=[["coffee", 0.3]])
+    assert ranked["image"]
+    assert "top" not in ranked
+
+
+def test_tracking_engine_workload_matches_primary_profile():
+    """An example clip with the same H and W must not replace the 24-frame benchmark."""
+    rows = site_data.g._compile_rows()
+    for ref in ("cotracker3-online", "cotracker3-offline", "tapir", "bootstapir", "tapnext", "tapnext-pp"):
+        row = rows[ref, "tensorrt", "480x854"]
+        assert row["ms"] > 0
+        assert (row["frames"], row["queries"]) == (24, 256)
+
+
+def test_detector_examples_read_only_reference_images(tmp_path, monkeypatch):
+    import numpy as np  # noqa: PLC0415
+
+    import examples  # noqa: PLC0415
+
+    monkeypatch.setenv("FASTFORKS_GOLDEN_PATH", str(tmp_path))
+    for ref, stem, source in (
+        ("tatr-detection", "table-page", "tatr-detection"),
+        ("tatr-structure", "table-crop", "tatr-structure"),
+        ("tatr-structure-v1.1", "table-crop", "tatr-structure"),
+        ("deepforest-tree", "deepforest-tree", "deepforest-tree"),
+        ("deepforest-bird", "deepforest-bird", "deepforest-bird"),
+    ):
+        rgb = np.arange(60, dtype=np.uint8).reshape(4, 5, 3)
+        np.savez(tmp_path / f"{source}@1.npz", input=rgb)
+        name, (image,) = examples._inputs_for("detection", ref)
+        assert name == stem
+        np.testing.assert_array_equal(image, rgb)
+        assert examples.INPUTS[name][1]

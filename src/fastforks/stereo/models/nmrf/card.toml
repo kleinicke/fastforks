@@ -37,7 +37,7 @@ mlx_dtypes = ["float32", "float16"]
 # (occlusions, left border): the local-maximum test of the proposals flips on last-bit rounding there
 
 [modes.kernels]
-kernels = ["fastbb"]
+kernels = ["fastbb", "torch_ln"]
 mps_kernels = ["stereo_metal"]
 # Kernels: the portable float16 path with every window attention (MRF inference and refinement) as one fused kernel
 # (fastbb win_rpe_attn: relative-position embeddings, mask, online softmax; reads the packed qkv projection with the

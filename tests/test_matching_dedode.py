@@ -81,3 +81,37 @@ def test_cuda_dual_softmax(rows: int, cols: int) -> None:
     actual_pairs, actual_scores = dual_softmax.matches(a, b, 20.0, 0.0)
     torch.testing.assert_close(actual_pairs, pairs)
     torch.testing.assert_close(actual_scores, scores, atol=5e-7, rtol=2e-5)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("size", [(64, 80), (57, 75), (64, 81), (65, 80)])
+@torch.inference_mode()
+def test_detector_packs_context_after_bilinear_resize(size: tuple[int, int]) -> None:
+    """A strided half context must round as in the original float resize, even for odd image sizes."""
+    from fastforks.matching._dedode_kernels import _resize_context  # noqa: PLC0415
+
+    h, w = size
+    x = torch.randn(1, h // 2, w // 2, 65, dtype=torch.float16, device="cuda").permute(0, 3, 1, 2)[:, 1:]
+    expected = torch.nn.functional.interpolate(x.float(), size, mode="bilinear", align_corners=False).half()
+    actual = _resize_context(x, size)
+    torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+
+
+@pytest.mark.parametrize("ref", ["dedode-v2-g", "loma-b", "loma-r", "loma-l", "loma-g"])
+def test_dino_rejects_partial_patches_before_loading_weights(ref: str) -> None:
+    from fastforks._core.errors import OptionsError  # noqa: PLC0415
+
+    with pytest.raises(OptionsError, match="multiple of 14"):
+        matching.load(ref, device="cpu", size=399)
+
+
+def test_descriptor_grid_and_detector_area_are_independent() -> None:
+    from fastforks._core.errors import OptionsError  # noqa: PLC0415
+    from fastforks.shared.dedode import validate_sizes  # noqa: PLC0415
+
+    validate_sizes(size=399, dino=False, detector_side=64, max_keypoints=4096)
+    validate_sizes(size=406, dino=True, detector_side=64, max_keypoints=4096)
+    with pytest.raises(OptionsError, match="max_keypoints"):
+        matching.load("dedode-v2-b", device="cpu", size=56)
+    with pytest.raises(OptionsError, match="max_keypoints"):
+        matching.load("loma-b64", device="cpu", long_side=63, max_keypoints=56**2 + 1)

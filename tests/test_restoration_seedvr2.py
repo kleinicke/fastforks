@@ -219,3 +219,116 @@ def test_group_norm_in_bf16_matches_the_float32_norm_rounded(frames: int) -> Non
         ]
         expected = F.silu(torch.stack(frame, 2))
     torch.testing.assert_close(actual, expected, atol=1e-6, rtol=2**-7)  # one bf16 rounding
+
+
+@pytest.mark.parametrize("batch", [1, 2, 4])
+@pytest.mark.parametrize("pixels", [None, 2 * 64 * 64, 1])
+def test_shared_tile_groups_keep_order(batch: int, pixels: int | None) -> None:
+    """Edge tiles retain their shape and row-major blending order."""
+    x = torch.arange(batch * 3 * 101 * 225).reshape(batch, 3, 101, 225)
+    groups = []
+
+    def run(tiles):
+        groups.append([tuple(t.shape) for t in tiles])
+        return tiles
+
+    class Tiles:
+        _runner = SimpleNamespace(tile_batch=4, batch_pixels=pixels, run_tiles=run)
+        _tiles = fastforks.restoration.RestorationModel._tiles
+
+        def _pass(self, part):
+            return part
+
+        def _prepare_pass(self, part):
+            return part, lambda y: y
+
+    packed = list(Tiles()._tiles(x, 64))
+    if batch == 1 and pixels != 1:
+        assert any(len(set(g)) > 1 for g in groups)
+        assert all(len(g) <= 4 and (not pixels or sum(h * w for _, _, h, w in g) <= pixels) for g in groups)
+    else:
+        assert not groups
+    Tiles._runner.tile_batch = 1
+    serial = list(Tiles()._tiles(x, 64))
+    for (a, b, y), (i, j, expected) in zip(packed, serial, strict=True):
+        assert (a, b) == (i, j)
+        assert torch.equal(y, expected)
+
+
+def test_seedvr2_groups_bound_padded_pixels() -> None:
+    """Pack a pair that benefits from reuse, respect exact capacity and isolate oversized tiles."""
+    from fastforks.restoration.models.seedvr2.model import Kernels  # noqa: PLC0415
+
+    sizes = [(384, 640), (384, 640), (384, 768), (1024, 1024), *[(32, 32)] * 9]
+    tiles = [torch.empty(1, 3, h, w, device="meta") for h, w in sizes]
+    groups = []
+
+    class Recorder:
+        tile_batch = 8
+        run_tiles = Kernels.run_tiles
+
+        def _group(self, parts):
+            groups.append(len(parts))
+            return parts
+
+    assert Kernels.batch_pixels == 2 * 384 * 640 + 384 * 768
+    result = Recorder().run_tiles(tiles)
+    assert groups == [3, 1, 8, 1]
+    assert all(x is y for x, y in zip(tiles, result, strict=True))
+
+
+@pytest.mark.gpu
+@pytest.mark.slow
+def test_independent_images_share_uploads(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Independent images and tiles use the same noise and attention as one public call per image."""
+    model = fastforks.restoration.load("seedvr2-3b", mode="kernels", device="cuda", stream=True)
+    x = torch.rand(3, 3, 55, 71, generator=torch.Generator().manual_seed(7))
+    serial = torch.stack([model(image).image for image in x])
+    count = 0
+    upload = host_blocks.HostBlocks._upload
+
+    def track(group: host_blocks.HostBlocks, i: int, j: int) -> None:
+        nonlocal count
+        count += 1
+        upload(group, i, j)
+
+    monkeypatch.setattr(host_blocks.HostBlocks, "_upload", track)
+    assert torch.equal(serial, model(x).image)
+    assert count == len(model._streamed_blocks[0])
+    wide = torch.cat(list(x), dim=-1)
+    tiled = model(wide, tile=64).image
+    monkeypatch.setattr(model._runner, "tile_batch", 1)
+    assert torch.equal(tiled, model(wide, tile=64).image)
+
+
+@pytest.mark.gpu
+@pytest.mark.slow
+@pytest.mark.parametrize(("variant", "stream"), [("seedvr2-3b", True), ("seedvr2-7b", False)])
+def test_nf4_group_reuses_expansions(variant: str, *, stream: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Compare the public batch and uneven tiles to individual NF4 calls, including a nondefault seed."""
+    from fastforks.kernels import nf4 as cuda_nf4  # noqa: PLC0415
+
+    model = fastforks.restoration.load(variant, mode="kernels", device="cuda", stream=stream, quant="nf4", seed=17)
+    x = torch.rand(3, 3, 55, 71, generator=torch.Generator().manual_seed(7))
+    calls = 0
+    expand = cuda_nf4.dequant
+
+    def track(q: torch.Tensor, absmax: torch.Tensor, code: torch.Tensor, out: torch.Tensor) -> torch.Tensor:
+        nonlocal calls
+        calls += 1
+        return expand(q, absmax, code, out)
+
+    monkeypatch.setattr(cuda_nf4, "dequant", track)
+    grouped = model(x).image
+    count = calls
+    calls = 0
+    with monkeypatch.context() as serial:
+        serial.setattr(model._runner, "_share_single", lambda: False)
+        expected = torch.stack([model(image).image for image in x])
+    assert 0 < count < calls
+    torch.testing.assert_close(grouped, expected, rtol=0, atol=0)
+    wide = torch.cat(list(x), dim=-1)
+    tiled = model(wide, tile=64).image
+    monkeypatch.setattr(model._runner, "tile_batch", 1)
+    monkeypatch.setattr(model._runner, "_share_single", lambda: False)
+    torch.testing.assert_close(tiled, model(wide, tile=64).image, rtol=0, atol=0)

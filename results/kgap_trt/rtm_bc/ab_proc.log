@@ -1,0 +1,11 @@
+AB {"ref": "rt-monster-plusplus-mix-all", "input": "1x994x1482", "var": "base", "src": "me/florian/.cache/ff_r5_tmp/tmp_q48/base", "ms": 54.612, "peak_alloc_mb": 976, "peak_reserved_mb": 1108, "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+AB {"ref": "rt-monster-plusplus-mix-all", "input": "1x994x1482", "var": "new", "src": "eriments/017-fastforks-lib/wt-v031-clean", "ms": 52.632, "peak_alloc_mb": 897, "peak_reserved_mb": 1008, "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+AB {"ref": "rt-monster-plusplus-mix-all", "input": "1x994x1482", "var": "base", "src": "me/florian/.cache/ff_r5_tmp/tmp_q48/base", "ms": 54.621, "peak_alloc_mb": 976, "peak_reserved_mb": 1108, "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+AB {"ref": "rt-monster-plusplus-mix-all", "input": "1x994x1482", "var": "new", "src": "eriments/017-fastforks-lib/wt-v031-clean", "ms": 52.661, "peak_alloc_mb": 897, "peak_reserved_mb": 1000, "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+OUT {"equal": false, "max_px": 0.022644519805908203, "mean_px": 0.001171214273199439, "p99_px": 0.005120277404785156}
+AB {"ref": "rt-monster-plusplus-mix-all", "input": "1x1080x1920", "var": "base", "src": "me/florian/.cache/ff_r5_tmp/tmp_q48/base", "ms": 82.467, "peak_alloc_mb": 1327, "peak_reserved_mb": 1526, "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+AB {"ref": "rt-monster-plusplus-mix-all", "input": "1x1080x1920", "var": "new", "src": "eriments/017-fastforks-lib/wt-v031-clean", "ms": 79.43, "peak_alloc_mb": 1223, "peak_reserved_mb": 1390, "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+AB {"ref": "rt-monster-plusplus-mix-all", "input": "1x1080x1920", "var": "base", "src": "me/florian/.cache/ff_r5_tmp/tmp_q48/base", "ms": 82.569, "peak_alloc_mb": 1327, "peak_reserved_mb": 1526, "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+AB {"ref": "rt-monster-plusplus-mix-all", "input": "1x1080x1920", "var": "new", "src": "eriments/017-fastforks-lib/wt-v031-clean", "ms": 79.58, "peak_alloc_mb": 1223, "peak_reserved_mb": 1390, "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+OUT {"equal": false, "max_px": 0.013501167297363281, "mean_px": 0.001178909675218165, "p99_px": 0.004900455474853516}
+QUEUE DONE

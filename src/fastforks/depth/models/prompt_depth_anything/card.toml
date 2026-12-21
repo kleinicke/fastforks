@@ -28,7 +28,7 @@ input = "imagenet"  # the runner shrinks the image to max_size (area), floors bo
 pad = "none"
 
 [options]
-cuda_graphs = { default = true, effect = "speed" }  # CUDA kernels, ViT-S: reuse one graph for small repeated shapes
+cuda_graphs = { default = true, effect = "speed" }  # Reuse one graph for small repeated shapes (Linux profiles for both sizes, ViT-S elsewhere)
 max_size = { default = 1008, min = 14 }  # longest network side (upstream load_image's max_size), rounded down to a multiple of 14
 
 [modes.portable]
@@ -49,7 +49,7 @@ venue = "CVPR 2025"
 id = "prompt-depth-anything-s"
 revision = 1
 params = { arch = "vits" }
-weights = [{ name = "prompt_depth_anything_vits.ckpt", size = 100444079, sha256 = "51b99fef5e3c467f3ccd12f2f4687220e7f1e88f6a07fe21f7a66adffca2af99", url = "https://huggingface.co/depth-anything/prompt-depth-anything-vits/resolve/bdc8715134ff95362ffd0402748c6f08071bc1e4/model.ckpt" }]
+weights = [{ name = "prompt_depth_anything_vits.ckpt", size = 100444079, sha256 = "51b99fef5e3c467f3ccd12f2f4687220e7f1e88f6a07fe21f7a66adffca2af99", url = "https://huggingface.co/depth-anything/prompt-depth-anything-vits/resolve/bdc8715134ff95362ffd0402748c6f08071bc1e4/model.ckpt", fp16 = { name = "prompt-depth-anything-s-fp16.safetensors", size = 69090168, sha256 = "9680a5b4adf045f63e9337d20813505b99a7e67707a969e0011415171da36608", url = "https://huggingface.co/fastforks/prompt-depth-anything-s-fp16/resolve/1d51d73fed1a6e679719e479def10a7c8660d3a0/prompt-depth-anything-s-fp16.safetensors" } }]
 
 [[variants]]
 id = "prompt-depth-anything-l"

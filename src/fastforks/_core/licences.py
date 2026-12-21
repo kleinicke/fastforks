@@ -10,10 +10,10 @@ from __future__ import annotations
 import functools
 import importlib.resources
 import re
-import tomllib
 from dataclasses import dataclass
 from typing import Literal
 
+from fastforks._core.compat import tomllib
 from fastforks._core.errors import CardError
 
 CodeClass = Literal["permissive", "copyleft", "noncommercial"]
@@ -32,6 +32,7 @@ CLASSES: dict[str, CodeClass] = {
             "CC0-1.0",
             "CC-BY-4.0",
             "ODC-By-1.0",
+            "CDLA-Permissive-2.0",  # permissive data licence (PubTables-1M, FinTabNet.c)
             "Unlicense",
             "WTFPL",
         ),

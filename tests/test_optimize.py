@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import copy
+import gc
 import operator
 import platform
+import weakref
 
 import pytest
 import torch
@@ -13,7 +15,7 @@ from torch import fx, nn
 
 from fastforks._core.deferred_init import deferred_init
 from fastforks._core.errors import BackendUnavailableError, OptionsError
-from fastforks._optimize import COVERED, FastModel, _family, cnn, fold, ops, optimize, patch
+from fastforks._optimize import COVERED, FastModel, _family, cnn, fold, graph, ops, optimize, patch
 
 
 class _Tiny(nn.Module):
@@ -48,6 +50,51 @@ def _tiny(cls: type[_Tiny] = _Tiny) -> _Tiny:
     return m
 
 
+def test_shared_module_lookups_follow_replacements_and_preserve_parameter_paths():
+    model = nn.Module()
+    model.blocks = nn.Sequential(nn.Sequential(nn.Linear(4, 4)))
+    nodes = fx.Graph()
+    value = nodes.placeholder("x")
+    for _ in range(2):
+        weight = nodes.get_attr("blocks.0.0.weight")
+        bias = nodes.get_attr("blocks.0.0.bias")
+        value = nodes.call_function(F.linear, (value, weight, bias))
+    nodes.output(value)
+    gm = fx.GraphModule(model, nodes)
+    before = tuple(gm.state_dict())
+    graph.share_module_lookups(gm)
+    graph.finish(gm)
+    assert tuple(gm.state_dict()) == before
+    owners = [n for n in gm.graph.nodes if n.op == "get_attr" and n.target == "blocks.0.0"]
+    assert len(owners) == 2  # two independent spans, separated by the first linear call
+    for layer in (model.get_submodule("blocks.0.0"), nn.Linear(4, 4)):
+        gm.set_submodule("blocks.0.0", layer)
+        x = torch.randn(2, 4)
+        torch.testing.assert_close(gm(x), layer(layer(x)), rtol=0, atol=0)
+        for owner in owners:
+            weight, bias = owner.users
+            assert graph.attr(gm, weight) is layer.weight
+            assert graph.attr(gm, bias) is layer.bias
+
+
+def test_shared_module_lookups_keep_efficientvit_sam_wide_projections():
+    from fastforks.promptable_segmentation.models.efficientvit_sam.fast import point, wide_points  # noqa: PLC0415
+
+    model = nn.Sequential(nn.Sequential(nn.Conv2d(16, 8, 1)))
+    nodes = fx.Graph()
+    x = nodes.placeholder("x")
+    weight = nodes.get_attr("0.0.weight")
+    bias = nodes.get_attr("0.0.bias")
+    nodes.output(nodes.call_function(ops.conv_fused, (x, weight, bias, None, [0, 0], [1, 1], 0)))
+    gm = fx.GraphModule(model, nodes)
+    graph.share_module_lookups(gm)
+    assert weight.target is getattr
+    assert wide_points(gm, wide=16) == 1
+    assert any(node.target is point for node in gm.graph.nodes)
+    image = torch.randn(1, 16, 3, 5)
+    torch.testing.assert_close(gm(image), model(image), rtol=0, atol=0)
+
+
 def test_mode_validated():
     with pytest.raises(OptionsError, match="mode"):
         optimize(_tiny(), mode="fast")
@@ -65,6 +112,21 @@ def test_portable_cpu_folds_bn_and_matches():
     with torch.no_grad():
         torch.testing.assert_close(fast(x), ref(x), rtol=1e-4, atol=1e-5)
     assert not any(isinstance(mod, nn.BatchNorm2d) for mod in fast.net.modules())
+
+
+def test_registry_classifier_releases_the_pre_trace_module():
+    m = _tiny()
+    x = torch.randn(2, 3, 16, 16)
+    expected = m(x).detach()
+    source = weakref.ref(m)
+    fast = optimize(m, mode="portable", retain_original=False)
+    assert isinstance(fast.net, fx.GraphModule)
+    del m
+    gc.collect()
+    assert source() is None
+    with torch.no_grad():
+        torch.testing.assert_close(fast(x), expected, rtol=1e-4, atol=1e-5)
+        torch.testing.assert_close(fast.traceable()(x), fast(x), rtol=0, atol=0)
 
 
 def test_pixel_values_keyword_and_attribute_fallback():
@@ -533,6 +595,30 @@ def test_fold_layer_scale_recompiles_after_dropping_dropouts():
     assert max(i for i in gm._lineno_map.values() if i is not None) < len(gm.graph.nodes)
     x = torch.randn(1, 3, 8, 8)
     assert torch._dynamo.explain(gm)(x).graph_break_count == 0
+
+
+def test_float32_block_survives_both_fx_passes_and_half_conversion():
+    """Keep activations finite and preserve the ordinary rounding of the compact checkpoint."""
+    up = nn.Conv2d(1, 1, 1, bias=False)
+    down = nn.Conv2d(1, 1, 1, bias=False)
+    with torch.no_grad():
+        up.weight.fill_(1000.125)
+        down.weight.fill_(0.001)
+    bn = nn.BatchNorm2d(1)
+    bn.running_mean.fill_(0.000123456)
+    wide = fold.Float32Block(nn.Sequential(up, bn, down))
+    net = nn.Sequential(nn.Conv2d(1, 1, 1), wide).eval()
+    expected = {k: v.half().float() if v.is_floating_point() else v.clone() for k, v in wide.state_dict().items()}
+    gm, _ = fold.fold_bn(net, probe=False)
+    assert isinstance(gm, fx.GraphModule)
+    fold.widen_blocks(gm.half())
+    assert gm.get_submodule("0").weight.dtype == torch.float16
+    block = gm.get_submodule("1")
+    assert isinstance(block, fold.Float32Block)
+    for k, v in block.state_dict().items():
+        torch.testing.assert_close(v, expected[k], rtol=0, atol=0)
+    x = torch.full((1, 1, 2, 2), 100.0, dtype=torch.float16)
+    torch.testing.assert_close(block(x), x, rtol=0.001, atol=0)
 
 
 def test_relpos_mlp_bias_is_cached_and_equal():

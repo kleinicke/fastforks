@@ -15,10 +15,12 @@ import functools
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from fastforks._core.kernels import current_stream, shared_library
+import torch
+
+from fastforks._core.kernels import cuda_device, current_stream, shared_library
 
 if TYPE_CHECKING:
-    import torch
+    from collections.abc import Callable
 
 
 class SrArgs(ctypes.Structure):
@@ -40,21 +42,41 @@ class SrArgs(ctypes.Structure):
     )
 
 
-def _pixel_stride(t: torch.Tensor) -> int:
+def _pixel_stride(t: torch.Tensor, device: torch.device) -> int:
     """The pixel stride of an fp16 NHWC view `[N, C, H, W]` with unit channel stride; ValueError otherwise."""
-    n, _, h, w = t.shape
-    s = t.stride(3)
+    n, c, h, w = t.shape
+    sn, sc, sh, s = t.stride()
     if (
-        t.dtype.itemsize != 2  # noqa: PLR2004 - fp16
-        or t.stride(1) != 1
+        t.device != device
+        or t.dtype != torch.float16
+        or sc != 1
         or s % 8
-        or (h > 1 and t.stride(2) != w * s)
-        or (n > 1 and t.stride(0) != h * w * s)
+        or s < c
+        or c % 8
+        or min(n, c, h, w) < 1
+        or (h > 1 and sh != w * s)
+        or (n > 1 and sn != h * w * s)
         or t.data_ptr() % 16
     ):
         msg = "sr_conv: expected an fp16 NHWC channel slice (unit channel stride, pixel stride % 8, 16-byte aligned)"
         raise ValueError(msg)
     return s
+
+
+def _check_weights(weight: torch.Tensor, bias: torch.Tensor, c: int, k: int, device: torch.device) -> None:
+    if (
+        weight.shape != (k, c, 3, 3)
+        or not weight.is_contiguous(memory_format=torch.channels_last)
+        or bias.shape != (k,)
+        or not bias.is_contiguous()
+        or weight.dtype != torch.float16
+        or bias.dtype != torch.float16
+        or weight.device != device
+        or bias.device != device
+        or (weight.data_ptr() | bias.data_ptr()) % 16
+    ):
+        msg = f"sr_conv: expected aligned fp16 weights [{k}, {c}, 3, 3] and bias [{k}] on {device}"
+        raise ValueError(msg)
 
 
 class SrConvs:
@@ -71,6 +93,8 @@ class SrConvs:
             KernelUnavailableError: No usable binary for this GPU / driver.
         """
         self.lib, self.tag = shared_library(Path(__file__).with_name("manifest.toml"), device)
+        self.device = cuda_device(device)
+        self.capability = torch.cuda.get_device_capability(self.device)
         self.lib.sr_conv3x3.argtypes = [
             ctypes.c_int,
             ctypes.c_void_p,
@@ -80,6 +104,28 @@ class SrConvs:
             ctypes.POINTER(SrArgs),
             ctypes.c_void_p,
         ]
+
+    def bind_leaky(self, x: torch.Tensor, out: torch.Tensor) -> Callable[[torch.Tensor, torch.Tensor], None]:
+        """Bind two fixed channel slices for repeated growth convolutions in one forward.
+
+        Only the weight and bias change. Keep the views alive and get their pointers and the current stream at
+        launch. Each call writes leaky_relu(conv(x) + bias, 0.2) into the disjoint output slice.
+        """
+        n, c, h, w = x.shape
+        _, k, _, _ = out.shape
+        if out.shape != (n, k, h, w):
+            msg = "sr_conv: input and output batch and spatial dimensions must match"
+            raise ValueError(msg)
+        xs, ds = _pixel_stride(x, self.device), _pixel_stride(out, self.device)
+        cfg = _tile(k, n * h * w, capability=self.capability)
+        layout = (cfg, xs, n, h, w, c, k)
+
+        def launch(weight: torch.Tensor, bias: torch.Tensor) -> None:
+            _check_weights(weight, bias, c, k, self.device)
+            e = SrArgs(0, 0.2, 0.0, bias.data_ptr(), out.data_ptr(), ds)
+            self._launch(x, weight, e, layout)
+
+        return launch
 
     def conv(  # noqa: PLR0913 - the epilogue operands
         self,
@@ -113,52 +159,56 @@ class SrConvs:
             RuntimeError: The kernel failed (a CUDA error).
         """
         n, c, h, w = x.shape
-        k = weight.shape[0]
+        _, k, _, _ = out.shape
+        _check_weights(weight, bias, c, k, self.device)
         if (
-            weight.shape != (k, c, 3, 3)
-            or not weight.is_contiguous(memory_format=_channels_last())
-            or bias.shape != (k,)
-            or not bias.is_contiguous()
-            or bias.dtype != x.dtype
-            or out.shape != (n, k, h, w)
+            out.shape != (n, k, h, w)
+            or (residual is not None and residual.shape != out.shape)
+            or (outer is not None and (residual is None or outer.shape != out.shape))
             or (copy is not None and copy.shape != out.shape)
-            or (prelu is not None and (residual is not None or prelu.shape != (k,) or prelu.dtype != x.dtype))
+            or (prelu is not None and (prelu.shape != (k,) or prelu.dtype != x.dtype or prelu.device != self.device))
             or (prelu is not None and (not prelu.is_contiguous() or prelu.data_ptr() % 16))
             or sum((residual is not None, prelu is not None, silu, gate is not None)) > 1
             or (gate is not None and gate.shape != out.shape)
-            or c % 8
-            or k % 8
-            or any(t.data_ptr() % 16 for t in (weight, bias))
         ):
             msg = f"sr_conv: unsupported conv {tuple(x.shape)} * {tuple(weight.shape)} -> {tuple(out.shape)}"
             raise ValueError(msg)
-        e = SrArgs(0, scale, outer_scale, bias.data_ptr(), out.data_ptr(), _pixel_stride(out))
+        e = SrArgs(0, scale, outer_scale, bias.data_ptr(), out.data_ptr(), _pixel_stride(out, self.device))
         if residual is not None:
-            e.mode, e.r, e.rs = 1, residual.data_ptr(), _pixel_stride(residual)
+            e.mode, e.r, e.rs = 1, residual.data_ptr(), _pixel_stride(residual, self.device)
             if outer is not None:
-                e.r2, e.r2s = outer.data_ptr(), _pixel_stride(outer)
+                e.r2, e.r2s = outer.data_ptr(), _pixel_stride(outer, self.device)
         if prelu is not None:
             e.mode, e.r = 2, prelu.data_ptr()
         if silu:
             e.mode = 3
         if gate is not None:
-            e.mode, e.r, e.rs = 4, gate.data_ptr(), _pixel_stride(gate)
+            e.mode, e.r, e.rs = 4, gate.data_ptr(), _pixel_stride(gate, self.device)
         if copy is not None:
-            e.d2, e.d2s = copy.data_ptr(), _pixel_stride(copy)
-        cfg = _tile(k, n * h * w)
+            e.d2, e.d2s = copy.data_ptr(), _pixel_stride(copy, self.device)
+        cfg = _tile(k, n * h * w, capability=self.capability)
+        self._launch(x, weight, e, (cfg, _pixel_stride(x, self.device), n, h, w, c, k))
+        return out
+
+    def _launch(
+        self, x: torch.Tensor, weight: torch.Tensor, e: SrArgs, layout: tuple[int, int, int, int, int, int, int]
+    ) -> None:
+        cfg, xs, n, h, w, c, k = layout
+        if torch.cuda.current_device() != self.device.index:
+            msg = f"sr_conv: expected current CUDA device {self.device}"
+            raise RuntimeError(msg)
         rc = self.lib.sr_conv3x3(
-            cfg, x.data_ptr(), _pixel_stride(x), weight.data_ptr(), n, h, w, c, k, ctypes.byref(e), current_stream()
+            cfg, x.data_ptr(), xs, weight.data_ptr(), n, h, w, c, k, ctypes.byref(e), current_stream()
         )
         if rc:
             msg = f"sr_conv: conv {tuple(x.shape)} * {tuple(weight.shape)} failed (code {rc})"
             raise RuntimeError(msg)
-        return out
 
 
 _WIDE_PIXELS = 128 * 128  # output pixels from which the 256-row tiles win
 
 
-def _tile(k: int, pixels: int) -> int:
+def _tile(k: int, pixels: int, *, capability: tuple[int, int]) -> int:
     """The tile configuration of `sr_conv3x3` for `k` output channels and `pixels` output pixels (batch included).
 
     RTX 5060 Ti, 3x3 convs: 64 -> 32 0.391 -> 0.349 ms (cfg 1 -> 2), 128 -> 128 at 2 x 540 x 960 5.80 (4) -> 4.37 (8).
@@ -167,18 +217,21 @@ def _tile(k: int, pixels: int) -> int:
     9.28 -> 7.88 ms, realesr-general-x4v3 13.25 -> 12.03, realesrgan-x4plus 256 x 256 53.5 -> 53.0, FILM / GIMM-VFI /
     InSPyReNet tied; results/kgap_trt/span/RESULTS.md). cfg 4, 7, 8 and 9 sum in the same order (bit-identical
     results); cfg 1 and 2 differ by fp16 rounding (K tile 64 vs 32).
+
+    SM120: cfg 3 has the same accumulation order as cfg 2 with 128-row tiles instead of 256. RTX 5060 Ti,
+    Real-ESRGAN x4plus at 512 x 512: 212.0 -> 194.3 ms, x4plus-anime-6b: 68.5 -> 63.5 ms. Keep cfg 1 on small
+    inputs because changing the reduction tile there also changes the fp16 sums.
+
+    Jetson Orin (8 SMs): cfg 7's 256-row tiles for 33 to 64 output channels from 128 x 128 pixels, 64 -> 64 at
+    512 x 512 3.05 -> 2.55 ms; realesr-general-x4v3 512 x 512 110.9 -> 97.4 ms.
     """
     if k <= 32:  # noqa: PLR2004 - growth convs
-        return 2 if pixels >= _WIDE_PIXELS else 1
+        if pixels < _WIDE_PIXELS:
+            return 1
+        return 3 if k == 32 and capability == (12, 0) else 2  # noqa: PLR2004 - SM120 growth convs
     if k <= 64:  # noqa: PLR2004 - conv5, conv_body, FILM's 64-channel convs, SRVGGNetCompact, SPAN
-        return 4
+        return 7 if capability == (8, 7) and pixels >= _WIDE_PIXELS else 4
     return 8
-
-
-def _channels_last() -> torch.memory_format:
-    import torch  # noqa: PLC0415 - only needed at run time
-
-    return torch.channels_last
 
 
 @functools.cache
@@ -192,4 +245,4 @@ def load(device: torch.device) -> SrConvs:
     Raises:
         KernelUnavailableError: No usable binary for this GPU / driver.
     """
-    return _load(device)
+    return _load(cuda_device(device))

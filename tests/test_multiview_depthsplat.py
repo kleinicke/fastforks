@@ -13,8 +13,9 @@ from fastforks._core import registry
 from fastforks._core.bench import BenchSize, bench_inputs
 from fastforks._core.errors import WeightsError
 from fastforks._core.patch import override
+from fastforks.multiview import _plane_sweep
 from fastforks.multiview._gaussians import pop_gaussians
-from fastforks.multiview._swin import window_attention
+from fastforks.multiview._swin import _window_blocks, window_attention
 from fastforks.multiview.models.depthsplat import model
 from fastforks.multiview.models.depthsplat.net.matching import reference_cost_volume
 from fastforks.multiview.models.depthsplat.net.mv_transformer import (
@@ -166,7 +167,53 @@ def test_plane_sweep_matches_grid_sample(dtype: torch.dtype, neighbors: int, *, 
     with torch.autocast("cuda", dtype=torch.float16):
         want = reference_cost_volume(ref, targets, k, poses, depth, grid_sample_disable_cudnn=True)
         got = model._fused_cost_volume(None, ref, targets, k, poses, depth, _grid_sample_disable_cudnn=True)  # ty: ignore[invalid-argument-type]
+        with torch.no_grad():
+            portable = model._chunked_cost_volume(
+                None,
+                ref,
+                targets,
+                k,
+                poses,
+                depth,
+                grid_sample_disable_cudnn=True,  # ty: ignore[invalid-argument-type]
+            )
+    torch.testing.assert_close(portable, want, atol=3e-5, rtol=3e-5)
     torch.testing.assert_close(got, want, atol=3e-5, rtol=3e-5)
+
+
+@pytest.mark.gpu
+@torch.inference_mode()
+def test_cost_maps_ignore_invalid_warps() -> None:
+    """Projections outside the half grid range must contribute zero, just like the CUDA warp."""
+    b, c, h, w, d = 4, 32, 7, 9, 8
+    ref = torch.ones(b, c, h, w, device="cuda")
+    targets = ref[:, None].expand(-1, 2, -1, -1, -1)
+    poses = torch.eye(4, device="cuda").repeat(b, 2, 1, 1)
+    poses[:, 1, 0, 3] = 100.0
+    poses[:, 1, 2, 3] = -2.0
+    k = torch.diag(torch.tensor([8.0, 8.0, 1.0], device="cuda")).expand(b, -1, -1)
+    depth = torch.ones(b, d, 1, 1, device="cuda")
+    with torch.autocast("cuda", dtype=torch.float16):
+        got = model._fused_cost_volume(None, ref, targets, k, poses, depth, _grid_sample_disable_cudnn=True)  # ty: ignore[invalid-argument-type]
+    torch.testing.assert_close(got, torch.full_like(got, c**0.5 / 2), atol=1e-5, rtol=1e-5)
+
+
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float16])
+def test_sampled_costs(device: str, dtype: torch.dtype, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Cover partial blocks, subpixel interpolation, out-of-bounds samples and singleton depth axes."""
+    gen = torch.Generator().manual_seed(7)
+    v, c, h, w = 3, 32, 7, 11
+    monkeypatch.setattr(_plane_sweep, "_MAP_BYTES", 4 * v * h * w * 9)
+    q, k = [torch.randn(v, c, h, w, generator=gen).to(device, dtype) for _ in range(2)]
+    for depths in [1, 9]:
+        grid = (torch.rand(v, depths, h * w, 2, generator=gen) * 3 - 1.5).to(device, dtype)
+        warped = torch.nn.functional.grid_sample(
+            k.float(), grid.float().view(v, depths * h, w, 2), align_corners=True
+        ).view(v, c, depths, h, w)
+        want = (warped * q[:, :, None]).sum(1)
+        got = _plane_sweep.sample_costs(q, k, grid)
+        torch.testing.assert_close(got, want, atol=2e-5, rtol=2e-5)
 
 
 def test_chunked_plane_sweep(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -210,6 +257,9 @@ def test_kernels_transformer_matches_upstream(*, nearest: bool) -> None:
     nn_matrix = torch.stack([torch.randperm(4) for _ in range(8)]).view(2, 4, 4)[..., :3] if nearest else None
     with torch.no_grad():
         want = net(views, attn_num_splits=2, nn_matrix=nn_matrix)
+        override(net, model._portable_transformer)
+        portable = net(views, attn_num_splits=2, nn_matrix=nn_matrix)
+        torch.testing.assert_close(portable, want, rtol=0, atol=0)
         for layer in net.modules():
             if isinstance(layer, TransformerLayer):
                 override(layer, window_attention, "window_attention")
@@ -217,6 +267,24 @@ def test_kernels_transformer_matches_upstream(*, nearest: bool) -> None:
         got = net(views, attn_num_splits=2, nn_matrix=nn_matrix)
     for a, b in zip(got, want, strict=True):
         torch.testing.assert_close(a, b, rtol=1e-4, atol=1e-4)
+
+
+@pytest.mark.parametrize("neighbors", [1, 2, 3])
+@torch.no_grad()
+def test_grouped_windows(neighbors: int) -> None:
+    """A pair of shifts, two batches and distinct neighbor orders match the original pixel-major attention."""
+    torch.manual_seed(319)
+    net = MultiViewFeatureTransformer(num_layers=3, d_model=32, nhead=1, ffn_dim_expansion=4).eval()
+    views = [torch.randn(2, 32, 6, 10) for _ in range(4)]
+    matrix = torch.stack([torch.randperm(4) for _ in range(8)]).view(2, 4, 4)[..., : neighbors + 1]
+    want = net(views, attn_num_splits=2, nn_matrix=matrix)
+    rows = (matrix[:, :, 1:].transpose(0, 1) * 2 + torch.arange(2).view(1, 2, 1)).flatten(0, 1)
+    mask = generate_shift_window_attn_mask(
+        input_resolution=(6, 10), window_size_h=3, window_size_w=5, shift_size_h=1, shift_size_w=2, device="cpu"
+    )
+    x = torch.cat(views).flatten(2).transpose(1, 2).contiguous()
+    got = _window_blocks(net.layers, x, rows, mask, (6, 10, 2))
+    torch.testing.assert_close(got, torch.cat(want).flatten(2).transpose(1, 2), rtol=1e-4, atol=1e-4)
 
 
 def _arrays(result: object) -> dict[str, torch.Tensor]:

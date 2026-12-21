@@ -4,23 +4,27 @@ from __future__ import annotations
 
 import math
 import os
+from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from fastforks._core.errors import InputError
 from fastforks._core.image import to_rgb_batch
 from fastforks._core.lazy import lazy
 from fastforks.multiview._api import MultiViewModel, MultiViewResult, unproject
+from fastforks.shared.percentile import percentiles
 from fastforks.stereo.pipeline import natural_key
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
     import numpy as np
     import torch
     import torch.nn.functional as F
 
     from fastforks._core.image import ImageLike
+    from fastforks.multiview._runner import ViewEncoder
+
 else:
     torch = lazy("torch")
     F = lazy("torch.nn.functional")
@@ -134,27 +138,35 @@ def video_scene(  # noqa: PLR0913
     if len(picks) < r.min_views:
         msg = f"{len(picks)} keyframes, {model.variant.ref} needs {r.min_views}: lower step="
         raise InputError(msg)
+    starts = _starts(len(picks), window, overlap)
+
+    frames_at = partial(_window_frames, seq, picks, window)
+    predict = _window_predictor(model, starts, len(picks), window, frames_at)
     parts: list[dict[str, torch.Tensor]] = []
     placed: dict[int, tuple[int, int]] = {}  # keyframe -> (part, row)
     first = None
-    for lo in _starts(len(picks), window, overlap):
+    for lo in starts:
         idx = list(range(lo, min(lo + window, len(picks))))
-        res = model([seq[picks[i]] for i in idx])
+        res = predict(lo, frames_at(lo))
         if res.depth is None or res.cam_to_world is None or res.intrinsics is None:
             msg = f"{model.variant.ref} returned no depth with cameras: nothing to chain"
             raise InputError(msg)
-        part = _part(res)
-        if first is None:
-            first = res
+        raw = _window_maps(res)
+        shared = idx[: len(placed) - lo]
+        # The leading overlap supplies alignment samples. Transfer complete maps only for new views.
+        part = {name: value[len(shared) :].to("cpu", copy=value.device.type == "cpu") for name, value in raw.items()}
+        part["depth"], part["cam_to_world"] = part["depth"].float(), part["cam_to_world"].double()
+        if shared:
+            _apply(part, _align(parts, placed, shared, raw, list(range(len(shared)))))
         else:
-            shared = [i for i in idx if i in placed]
-            _apply(part, _align(parts, placed, shared, part, [idx.index(i) for i in shared]))
-        new = [j for j, i in enumerate(idx) if i not in placed]
-        for row, j in enumerate(new):
-            placed[idx[j]] = (len(parts), row)
-        parts.append({name: v[new] for name, v in part.items()})
+            first = (res.kind, res.model, res.backend, res.options)
+        for row, i in enumerate(idx[len(shared) :]):
+            placed[i] = (len(parts), row)
+        parts.append(part)
+        del res, raw
     assert first is not None  # noqa: S101 - at least one window
-    maps = {name: torch.cat([p[name] for p in parts]) for name in parts[0]}
+    kind, model_ref, backend, options = first
+    maps = parts[0] if len(parts) == 1 else {name: torch.cat([p[name] for p in parts]) for name in parts[0]}
     result = MultiViewResult(
         depth=maps["depth"],
         world_points=None,
@@ -164,13 +176,75 @@ def video_scene(  # noqa: PLR0913
         cam_to_world=maps["cam_to_world"].float(),
         extras={},
         views=tuple(picks),
-        kind=first.kind,
-        model=first.model,
-        backend=first.backend,
-        options=first.options,
+        kind=kind,
+        model=model_ref,
+        backend=backend,
+        options=options,
     )
     object.__setattr__(result, "_image", maps["image"])  # not a field: images and colours for save_scene / fuse
     return result
+
+
+def _window_frames(
+    seq: Sequence[ImageLike] | np.ndarray | torch.Tensor, picks: list[int], width: int, lo: int
+) -> list[ImageLike]:
+    return [seq[i] for i in picks[lo : lo + width]]
+
+
+class _WindowTokens:
+    """Image features for one video, in full encoder batches to preserve its numerical results."""
+
+    def __init__(
+        self,
+        total: int,
+        width: int,
+        load: Callable[[int], torch.Tensor],
+        encode: Callable[[torch.Tensor], torch.Tensor],
+    ) -> None:
+        self.total, self.width = total, width
+        self.load, self.encode = load, encode
+        self.end = 0
+        self.blocks: list[tuple[int, torch.Tensor]] = []
+
+    def window(self, lo: int, resized: torch.Tensor) -> torch.Tensor:
+        """Return contiguous per-frame features for the current model window, evicting older views."""
+        self.blocks = [(i, t) for i, t in self.blocks if i + len(t) > lo]
+        hi = lo + self.width
+        if self.end < hi:
+            # At the tail, back up to a full batch. Keep only features missing from earlier batches.
+            start = min(self.end, self.total - self.width)
+            features = self.encode(resized if start == lo else self.load(start))
+            self.blocks.append((self.end, features[self.end - start :]))
+            self.end = start + self.width
+        pieces = [t[max(lo - i, 0) : hi - i] for i, t in self.blocks if i < hi]
+        return pieces[0] if len(pieces) == 1 else torch.cat(pieces)
+
+
+def _window_predictor(
+    model: MultiViewModel, starts: list[int], total: int, width: int, frames_at: Callable[[int], list[ImageLike]]
+) -> Callable[[int, list[ImageLike]], MultiViewResult]:
+    runner = model._runner  # noqa: SLF001 - task adapter
+    if hasattr(runner, "_ff_eager"):
+        # The compile bridge owns the complete call, including the output heads.
+        return lambda _lo, frames: model(frames)
+    encoded = getattr(runner, "encoded_video_window", None)
+    encoder = cast("ViewEncoder", runner)
+    if encoded is not None and getattr(runner, "staged", None) is None and (total + width - 1) // width < len(starts):
+
+        def load(start: int) -> torch.Tensor:
+            images = model._images(frames_at(start))  # noqa: SLF001
+            return encoder.resize(images)[0][None]
+
+        cache = _WindowTokens(total, width, load, encoder.encode_views)
+
+        def predict(lo: int, frames: list[ImageLike]) -> MultiViewResult:
+            return model._predict_views(partial(encoded, encode=partial(cache.window, lo)), frames)  # noqa: SLF001
+
+        return predict
+    # Some models have independent heads for maps that a stitched scene never uses.
+    window_fn = getattr(runner, "video_window", None)
+    call = model if window_fn is None else partial(model._predict_views, window_fn)  # noqa: SLF001
+    return lambda _lo, frames: call(frames)
 
 
 def _frames(frames: object) -> Sequence[ImageLike] | np.ndarray | torch.Tensor:
@@ -244,8 +318,8 @@ def _starts(n: int, window: int, overlap: int) -> list[int]:
     return [*starts, n - window]
 
 
-def _part(res: MultiViewResult) -> dict[str, torch.Tensor]:
-    """The maps a window contributes, on the CPU (cameras float64 for the alignment)."""
+def _window_maps(res: MultiViewResult) -> dict[str, torch.Tensor]:
+    """The maps used to align or assemble video windows."""
     out = {
         "depth": res.depth,
         "intrinsics": res.intrinsics,
@@ -254,23 +328,21 @@ def _part(res: MultiViewResult) -> dict[str, torch.Tensor]:
         "confidence": res.confidence,
         "mask": res.mask,
     }
-    out = {name: v.cpu() for name, v in out.items() if v is not None}
-    out["depth"], out["cam_to_world"] = out["depth"].float(), out["cam_to_world"].double()
-    return out
+    return {name: v for name, v in out.items() if v is not None}
 
 
 def _points(part: dict[str, torch.Tensor], rows: list[int]) -> tuple[torch.Tensor, torch.Tensor]:
     """World points of a pixel sample of some views `[R, P, 3]` (float64) and whether each is valid."""
-    d = part["depth"][rows]
-    v, h, w = d.shape
+    h, w = part["depth"].shape[-2:]
+    v = len(rows)
     stride = max(1, round(math.sqrt(h * w / _ALIGN_POINTS)))
-    d = d[:, ::stride, ::stride]
-    k = part["intrinsics"][rows].double().clone()
+    d = part["depth"][:, ::stride, ::stride][rows].cpu().float()
+    k = part["intrinsics"][rows].cpu().double().clone()
     k[:, :2] /= stride  # pixel (y * stride, x * stride) -> (y, x); pixel centres stay at integers
-    pts = unproject(d.double(), k, part["cam_to_world"][rows])
+    pts = unproject(d.double(), k, part["cam_to_world"][rows].cpu().double())
     ok = torch.isfinite(d) & (d > 0)
     if "mask" in part:
-        ok &= part["mask"][rows][:, ::stride, ::stride]
+        ok &= part["mask"][:, ::stride, ::stride][rows].cpu()
     return pts.reshape(v, -1, 3), ok.reshape(v, -1)
 
 
@@ -290,11 +362,11 @@ def _align(
         msg = f"windows share keyframes {shared} without valid depth in both: raise overlap= or lower step="
         raise InputError(msg)
     keep = torch.ones(len(src), dtype=torch.bool)
-    for _ in range(3):  # fit, drop the worst 20 %, refit
+    for _ in range(2):  # trim twice before the final fit
         s, rot, t = _umeyama(src[keep], dst[keep])
         err = (s * src @ rot.T + t - dst).norm(dim=1)
-        keep = err <= err.quantile(0.8)
-    return s, rot, t
+        keep = err <= percentiles(err, 0.8)
+    return _umeyama(src[keep], dst[keep])
 
 
 def _umeyama(src: torch.Tensor, dst: torch.Tensor) -> tuple[float, torch.Tensor, torch.Tensor]:

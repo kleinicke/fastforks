@@ -1,8 +1,8 @@
-"""Kernels CUDA runners of the top-down pose families (ViTPose, RTMPose, HRNet) away from the golden's single call.
+"""CUDA runners of the top-down pose families (ViTPose, RTMPose, HRNet) away from the golden's single call.
 
 A graph capture that fails marks its shape eager without a word (`GraphCache._failed`), and the goldens make one call
 with two people and the default options, so they cannot see: whether the graph is really captured and replayed with
-new crops, the zero crops padding a bucket, more people than the largest bucket, and `flip_test`.
+new crops, mixed crop counts, more people than the largest bucket, and `flip_test`.
 
 Keypoint comparisons run on the golden's photo and person boxes (noise crops have no keypoints: their argmax jumps
 between equal peaks) and, as the goldens, on the keypoints the fp32 portable runner scores at least `gpu_min_score`,
@@ -12,6 +12,7 @@ within the family's golden.toml tolerance (mean and 99th percentile, px).
 from __future__ import annotations
 
 import os
+import sys
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -22,8 +23,8 @@ import torch
 
 from fastforks import pose
 from fastforks._core.errors import WeightsError
-from fastforks._core.half import graph_sized
 from fastforks.pose._runner import BUCKETS
+from fastforks.shared.cuda_graphs import count_replays, graph_request
 
 REFS = ["vitpose-base-simple@1", "vitpose-plus-small@1", "rtmpose-t@1", "hrnet-w32@1"]  # ViTPose x 2, ++, SimCC, MSRA
 BOXES = torch.tensor([[10.0, 5.0, 200.0, 300.0], [150.0, 40.0, 330.0, 290.0], [0.0, 0.0, 320.0, 320.0]])
@@ -82,30 +83,34 @@ def _assert_close(model: pose.PoseModel, got: Pose, want: Pose, what: str) -> No
 
 
 def _eager(r: Any, img: torch.Tensor, boxes: torch.Tensor) -> dict[str, torch.Tensor]:
-    """An eager call with the GEMM dispatch of a graph-sized call (`graph_sized`), the graph cache off."""
+    """Disable replay without changing the runner's GEMM selection.
+
+    ViTPose uses the same dispatch in eager and captured calls. Forcing the
+    classifier's `graph_sized` context only here switches small batches to cuBLAS.
+    """
     cache, r.graphs.cache = r.graphs.cache, None
     try:
-        with graph_sized():
-            return r(img, boxes)
+        return r(img, boxes)
     finally:
         r.graphs.cache = cache
 
 
 @pytest.mark.parametrize("ref", REFS)
+@pytest.mark.parametrize("people", [1, 3, 5])
 @pytest.mark.usefixtures("graph_lifecycle")
-def test_replay_matches_eager(ref: str) -> None:
+def test_replay_matches_eager(ref: str, people: int) -> None:
     model = _load(ref)
     r = model._runner
     cache = r.graphs.cache
     assert cache is not None
     gen = torch.Generator("cuda").manual_seed(0)
     x, y = (torch.rand(1, 3, 320, 336, device="cuda", generator=gen) for _ in range(2))
-    boxes = BOXES.cuda()
+    boxes = BOXES.repeat(2, 1)[:people].cuda()
     with torch.inference_mode():
-        want_x = r(x, boxes)  # first call: eager, with the GEMM dispatch of a capture (`graph_sized`)
+        want_x = r(x, boxes)  # first call, before capture
         for _ in range(cache._capture_after - 1):  # later on cudnn_hacc plans (`cudnn_hacc.capture_after`)
             r(x, boxes)
-        first = r(x, boxes)  # captures (3 people -> the 4 bucket)
+        first = r(x, boxes)  # captures this batch size
         assert len(cache.graphs) == 1, f"no graph captured (failed: {list(cache._failed)})"
         second = r(y, boxes)  # replay with new data
         want_y = _eager(r, y, boxes)
@@ -117,8 +122,8 @@ def test_replay_matches_eager(ref: str) -> None:
 
 
 @pytest.mark.parametrize("ref", REFS)
-def test_zero_crops_of_a_bucket_leave_the_people_alone(ref: str) -> None:
-    """3 people run in the 4 bucket beside a zero crop, each of them alone in the 1 bucket: the same pose.
+def test_batching_leaves_the_people_alone(ref: str) -> None:
+    """Three people in one batch and each of them alone should produce the same pose.
 
     Not bit-equal: the fp16 kernels differ per batch size (cuDNN / GEMM picks).
     """
@@ -136,7 +141,7 @@ def test_zero_crops_of_a_bucket_leave_the_people_alone(ref: str) -> None:
 @pytest.mark.parametrize("ref", ["vitpose-base-simple@1", "rtmpose-t@1", "hrnet-w32@1"])
 @pytest.mark.usefixtures("graph_lifecycle")
 def test_more_people_than_the_largest_bucket(ref: str) -> None:
-    """70 people: 32 + 32 + 6 (in the 8 bucket), each chunk through its graph, against the fp32 portable runner."""
+    """70 people: 32 + 32 + 6, each chunk through its graph, against the fp32 portable runner."""
     people = 2 * BUCKETS[-1] + 6
     img, boxes = _photo(ref)
     boxes = torch.from_numpy(_people(boxes, people)).cuda()
@@ -148,7 +153,9 @@ def test_more_people_than_the_largest_bucket(ref: str) -> None:
         got = model(img, boxes=boxes)
         assert got.keypoints.shape[0] == people
         _assert_same_pose(model, got, want, f"{ref} call {call}")
-    assert len(cache.graphs) == 2, f"graphs {list(cache.graphs)}, failed {list(cache._failed)}"  # the 32 and 8 buckets
+    assert len(cache.graphs) == 2, (
+        f"graphs {list(cache.graphs)}, failed {list(cache._failed)}"
+    )  # the full and partial batches
     assert not cache._failed
     kept = got.boxes.clone()
     assert got.boxes is not boxes
@@ -173,3 +180,28 @@ def test_flip_test_matches_portable(ref: str) -> None:
     assert cache is not None
     assert len(cache.graphs) == 1, f"no graph captured (failed: {list(cache._failed)})"
     model.release_graphs()
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="local portable replay calibration is Linux-only")
+@pytest.mark.parametrize("ref", REFS)
+@torch.inference_mode()
+def test_portable_replay_keeps_exact_crop_count_and_fresh_boxes(ref: str) -> None:
+    model = _load(ref, mode="portable")
+    runner = model._runner
+    generator = torch.Generator("cuda").manual_seed(7)
+    image = torch.rand(1, 3, 320, 336, device="cuda", generator=generator)
+    boxes = BOXES.cuda()
+    requests = [(image, boxes), (image.flip(-1), boxes.flip(0) + 1)]
+    with graph_request(allow_replay=False):
+        expected = [runner(*args) for args in requests]
+    assert runner._graphs is None
+    with count_replays() as replays:
+        for i in range(5):
+            with graph_request(allow_replay=True):
+                result = runner(*requests[i % 2])
+            for name, value in expected[i % 2].items():
+                assert torch.equal(result[name], value)
+        assert replays[0] > 0
+    assert len(runner._graphs.cache.graphs) == 1
+    model.release_graphs()
+    assert runner._graphs is None

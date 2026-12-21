@@ -14,11 +14,15 @@ from __future__ import annotations
 import functools
 import math
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 import torch
 
 from fastforks._core.kernels import cubin_library
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 _BL = "ppp" + "i" * 6 + "ff"
 _AA = "ppppppp" + "i" * 8
@@ -48,7 +52,7 @@ _SEPARATE = 64  # `resize_crop`: taps per pixel above which the x pass is shared
 _MAX_TAPS = 64  # antialias span per output index (downscale <= 31.5); larger: F.interpolate
 _BX, _BY = 32, 8
 _ROW = (256, 1, 1)  # bilinear kernels: one row of threads per block, output rows strided over the blocks
-_tables: dict[tuple, tuple[torch.Tensor, torch.Tensor, int]] = {}
+_TABLE_CACHE_SIZE = 64  # bounded across devices, input sizes and producing streams
 
 
 def supported(x: torch.Tensor) -> bool:
@@ -75,7 +79,7 @@ def _grid(oh: int, ow: int, planes: int = 1) -> tuple[tuple[int, int, int], tupl
     return (-(-ow // _BX), -(-oh // _BY), planes), (_BX, _BY, 1)
 
 
-def bilinear(x: torch.Tensor, size: tuple[int, int], norm: torch.Tensor | None = None) -> torch.Tensor:
+def bilinear(x: torch.Tensor, size: Sequence[int], norm: torch.Tensor | None = None) -> torch.Tensor:
     """`F.interpolate(x, size, mode="bilinear", align_corners=False)` of a `supported` x (same bits).
 
     With `norm` (`minmax` of x), the resize of `(x.float() - lo) / den` per image, as float32.
@@ -91,7 +95,7 @@ def bilinear(x: torch.Tensor, size: tuple[int, int], norm: torch.Tensor | None =
     return y
 
 
-def bilinear_minmax(x: torch.Tensor, size: tuple[int, int], tiny: float) -> torch.Tensor:
+def bilinear_minmax(x: torch.Tensor, size: Sequence[int], tiny: float) -> torch.Tensor:
     """float32 `(y - lo) / (hi - lo).clamp_min(tiny)` of `y = bilinear(x.float(), size)`, lo / hi per image.
 
     x is `[B, 1, h, w]`. Two passes over the small input: the per-block min / max of y (not written), then y normalised.
@@ -136,9 +140,25 @@ def _table(
     n_in: int, n_out: int, dtype: torch.dtype, device: torch.device, *, cubic: bool = False
 ) -> tuple[torch.Tensor, torch.Tensor, int]:
     """Normalised antialias weights `[n_out, taps]` and spans `[n_out, 2]` (xmin, xsize) of one axis."""
-    key = (n_in, n_out, dtype, device, cubic)
-    if (hit := _tables.get(key)) is not None:
-        return hit
+    with torch.cuda.device(device):
+        if torch.cuda.is_current_stream_capturing():
+            # The capture owns its tables for replay, including after LRU eviction in other calls.
+            return _make_table(n_in, n_out, dtype, device, cubic=cubic)
+        stream = torch.cuda.current_stream(device).cuda_stream
+        return _stream_table(n_in, n_out, dtype, device, stream, cubic=cubic)
+
+
+@functools.lru_cache(maxsize=_TABLE_CACHE_SIZE)
+def _stream_table(
+    n_in: int, n_out: int, dtype: torch.dtype, device: torch.device, _stream: int, *, cubic: bool
+) -> tuple[torch.Tensor, torch.Tensor, int]:
+    # The table kernel is asynchronous. A different stream can build its own weights without waiting.
+    return _make_table(n_in, n_out, dtype, device, cubic=cubic)
+
+
+def _make_table(
+    n_in: int, n_out: int, dtype: torch.dtype, device: torch.device, *, cubic: bool
+) -> tuple[torch.Tensor, torch.Tensor, int]:
     scale = _scale(n_in, n_out)
     taps = _taps(scale, cubic=cubic)
     w = torch.empty((n_out, taps), dtype=torch.float32, device=device)
@@ -147,8 +167,6 @@ def _table(
     load(device).launch(
         "aa_table", (-(-n_out // 128), 1, 1), (128, 1, 1), w, span, n_in, n_out, scale, taps, half, int(cubic)
     )
-    if not torch.cuda.is_current_stream_capturing():  # a captured table lives in the graph's pool: not kept
-        _tables[key] = (w, span, taps)
     return w, span, taps
 
 

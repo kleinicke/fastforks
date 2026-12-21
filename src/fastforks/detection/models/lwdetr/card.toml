@@ -45,7 +45,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["cudnn_hacc"]  # fp16-accumulate convs (patch embedding, projector), fp16-accumulate GEMMs, one CUDA graph per input shape
+kernels = ["cudnn_hacc", "torch_ln"]  # fp16-accumulate convs (patch embedding, projector), fp16-accumulate GEMMs, one CUDA graph per input shape
 
 [output]
 label_set = "coco-80"
@@ -62,7 +62,7 @@ revision = 1
 params = { num_select = 100 }
 weights = [
     { name = "lwdetr-tiny.config.json", size = 5591, sha256 = "71b79e99f9bf606fc4085ae9df856aa81d452ddce4266942256f98106b4e3552", url = "https://huggingface.co/AnnaZhang/lwdetr_tiny_60e_coco/resolve/4b636b514dcf623f6eafc9e1ab63b8ad5c513925/config.json" },
-    { name = "lwdetr-tiny.model.safetensors", size = 48266520, sha256 = "42dece9592febf9a340a660014710507cbfa50d04b5dd9b67c5514a9978813e6", url = "https://huggingface.co/AnnaZhang/lwdetr_tiny_60e_coco/resolve/4b636b514dcf623f6eafc9e1ab63b8ad5c513925/model.safetensors" },
+    { name = "lwdetr-tiny.model.safetensors", size = 48266520, sha256 = "42dece9592febf9a340a660014710507cbfa50d04b5dd9b67c5514a9978813e6", url = "https://huggingface.co/AnnaZhang/lwdetr_tiny_60e_coco/resolve/4b636b514dcf623f6eafc9e1ab63b8ad5c513925/model.safetensors", fp16 = { name = "lw-detr-tiny-coco-fp16.safetensors", size = 26740552, sha256 = "5465c91fcd74854fee9df54ceb1d88399f8a3079ffdf031ca8ceb9425068fab3", url = "https://huggingface.co/fastforks/lw-detr-tiny-coco-fp16/resolve/c8bf3613f5217ff710986c0ca2b444672d5f64a4/lw-detr-tiny-coco-fp16.safetensors" } },
 ]
 
 [[variants]]
@@ -71,7 +71,7 @@ revision = 1
 params = { num_select = 300 }
 weights = [
     { name = "lwdetr-small.config.json", size = 5711, sha256 = "0fda7252545d44e6b4f0ab10a8388f1565e3411e6c70cd38a137dcb866a0bbf2", url = "https://huggingface.co/AnnaZhang/lwdetr_small_60e_coco/resolve/deebf67dc6e174fe3f4c83d7d5f9ea7eaa651197/config.json" },
-    { name = "lwdetr-small.model.safetensors", size = 58297008, sha256 = "152597c899b33e07f929e501d2f3d9c87825b17170031632e33dceed172673b0", url = "https://huggingface.co/AnnaZhang/lwdetr_small_60e_coco/resolve/deebf67dc6e174fe3f4c83d7d5f9ea7eaa651197/model.safetensors" },
+    { name = "lwdetr-small.model.safetensors", size = 58297008, sha256 = "152597c899b33e07f929e501d2f3d9c87825b17170031632e33dceed172673b0", url = "https://huggingface.co/AnnaZhang/lwdetr_small_60e_coco/resolve/deebf67dc6e174fe3f4c83d7d5f9ea7eaa651197/model.safetensors", fp16 = { name = "lw-detr-small-coco-fp16.safetensors", size = 31879928, sha256 = "31208d118702cc8fa193fcb1b0bf54e15df1928a861048f88399441bb026b8b4", url = "https://huggingface.co/fastforks/lw-detr-small-coco-fp16/resolve/948032cb6b2938ca97d1117bd94d905f46696bc2/lw-detr-small-coco-fp16.safetensors" } },
 ]
 
 [[variants]]
@@ -80,7 +80,7 @@ revision = 1
 params = { num_select = 300 }
 weights = [
     { name = "lwdetr-medium.config.json", size = 5711, sha256 = "d04681b8a578091d2e6a0087e5aa5dd6ec3e08b39927c1bc4515df2c00b502f3", url = "https://huggingface.co/AnnaZhang/lwdetr_medium_60e_coco/resolve/f7e65ca24c5bdc13acdb230e3fb89cdb5bb363b8/config.json" },
-    { name = "lwdetr-medium.model.safetensors", size = 113017416, sha256 = "1707a8b1112d469f8edea743604f9ee4c6c8a3d13be1f54e5853e07cce61e16c", url = "https://huggingface.co/AnnaZhang/lwdetr_medium_60e_coco/resolve/f7e65ca24c5bdc13acdb230e3fb89cdb5bb363b8/model.safetensors" },
+    { name = "lwdetr-medium.model.safetensors", size = 113017416, sha256 = "1707a8b1112d469f8edea743604f9ee4c6c8a3d13be1f54e5853e07cce61e16c", url = "https://huggingface.co/AnnaZhang/lwdetr_medium_60e_coco/resolve/f7e65ca24c5bdc13acdb230e3fb89cdb5bb363b8/model.safetensors", fp16 = { name = "lw-detr-medium-coco-fp16.safetensors", size = 59763016, sha256 = "730f3c5c3488d689d6fe4d76239f8e30867694accddfc2286ec66f021a2c2b5a", url = "https://huggingface.co/fastforks/lw-detr-medium-coco-fp16/resolve/878135f6540aefd8a675786b0b6f9fe4e3759852/lw-detr-medium-coco-fp16.safetensors" } },
 ]
 
 [[variants]]
@@ -89,7 +89,7 @@ revision = 1
 params = { num_select = 300 }
 weights = [
     { name = "lwdetr-large.config.json", size = 5730, sha256 = "4ce0d981459da716bc4b883a5d5d7dab437396c40f2d57722af20fa1edc09351", url = "https://huggingface.co/AnnaZhang/lwdetr_large_60e_coco/resolve/1a96e2659a637027892e987104556b8a7ec7aac9/config.json" },
-    { name = "lwdetr-large.model.safetensors", size = 187408048, sha256 = "c9d4a1066e29df42e9bbe81cdaf0cd877c0d500e90c50d5cfbbf606f23f4ac5c", url = "https://huggingface.co/AnnaZhang/lwdetr_large_60e_coco/resolve/1a96e2659a637027892e987104556b8a7ec7aac9/model.safetensors" },
+    { name = "lwdetr-large.model.safetensors", size = 187408048, sha256 = "c9d4a1066e29df42e9bbe81cdaf0cd877c0d500e90c50d5cfbbf606f23f4ac5c", url = "https://huggingface.co/AnnaZhang/lwdetr_large_60e_coco/resolve/1a96e2659a637027892e987104556b8a7ec7aac9/model.safetensors", fp16 = { name = "lw-detr-large-coco-fp16.safetensors", size = 118331480, sha256 = "d108c3425576af5d5952a23c0456fa875c1096246193988734c70cc549dc61c2", url = "https://huggingface.co/fastforks/lw-detr-large-coco-fp16/resolve/9057c1b8eb9e973cf7be9be520f741a8611174d0/lw-detr-large-coco-fp16.safetensors" } },
 ]
 
 [[variants]]
@@ -98,5 +98,5 @@ revision = 1
 params = { num_select = 300 }
 weights = [
     { name = "lwdetr-xlarge.config.json", size = 5730, sha256 = "a2d2679802faab8c918eed6f6b333516fd2db45491c3fb9664d53510bc0206f3", url = "https://huggingface.co/AnnaZhang/lwdetr_xlarge_60e_coco/resolve/773f350103149fcc58ea5a0d944b469484e12470/config.json" },
-    { name = "lwdetr-xlarge.model.safetensors", size = 472275600, sha256 = "2918313e50816fe9a9593e7f90a945b645c96492cdd2214002b15217b43979db", url = "https://huggingface.co/AnnaZhang/lwdetr_xlarge_60e_coco/resolve/773f350103149fcc58ea5a0d944b469484e12470/model.safetensors" },
+    { name = "lwdetr-xlarge.model.safetensors", size = 472275600, sha256 = "2918313e50816fe9a9593e7f90a945b645c96492cdd2214002b15217b43979db", url = "https://huggingface.co/AnnaZhang/lwdetr_xlarge_60e_coco/resolve/773f350103149fcc58ea5a0d944b469484e12470/model.safetensors", fp16 = { name = "lw-detr-xlarge-coco-fp16.safetensors", size = 296440944, sha256 = "e98a7f0946b493df23923353f2b1fca9b66e5ad54ab231441e865aeef1f9f435", url = "https://huggingface.co/fastforks/lw-detr-xlarge-coco-fp16/resolve/096d0eec285589f7c97e1958c099f8166a02c8cc/lw-detr-xlarge-coco-fp16.safetensors" } },
 ]

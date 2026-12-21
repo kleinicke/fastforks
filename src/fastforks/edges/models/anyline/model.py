@@ -25,8 +25,9 @@ from fastforks._core.patch import override
 from fastforks._core.tracing import in_onnx_export
 from fastforks._core.upload import to_device
 from fastforks.edges._runner import Forward, Runner, safe_step, to_detect, to_detect_cuda, to_input
-from fastforks.kernels import edge_components
+from fastforks.kernels import cv_resample, edge_components
 from fastforks.shared import mlx_wrap
+from fastforks.shared.cuda_graphs import TunableImageStage
 from fastforks.shared.quantile import kth_smallest
 from fastforks.shared.teed import TED, edge_map
 from fastforks.shared.teed.fused import FusedTED
@@ -43,14 +44,20 @@ if TYPE_CHECKING:
 SIGMA = 2.0  # fixed: upstream hard-codes guassian_sigma
 TAPS = 17  # fixed: OpenCV's float32 kernel size for SIGMA: round(sigma * 4 * 2 + 1) | 1
 THRESHOLD = 3  # fixed: upstream hard-codes intensity_threshold
+_MAX_GRID_Y = 65535  # fixed: CUDA grid y limit; cv_resample.blur_minus_min launches one block row per image row
 MIN_PIXELS = 12  # fixed: upstream remove_small_objects(min_size=36) on 3 identical channels with connectivity 1
+
+
+def _taps(device: torch.device) -> torch.Tensor:
+    """The 17 float32 weights of OpenCV's Gaussian kernel for SIGMA on `device`."""
+    t = torch.arange(TAPS, dtype=torch.float64) - TAPS // 2  # float64 on the CPU: MPS has none
+    k = torch.exp(-(t**2) / (2 * SIGMA**2))
+    return to_device((k / k.sum()).float(), device)
 
 
 def gaussian_blur(x: torch.Tensor) -> torch.Tensor:
     """OpenCV `GaussianBlur(x, (0, 0), 2.0)` of `[B, C, H, W]` float32 (separable, reflect-101 border)."""
-    t = torch.arange(TAPS, dtype=torch.float64) - TAPS // 2  # float64 on the CPU: MPS has none
-    k = torch.exp(-(t**2) / (2 * SIGMA**2))
-    k = to_device((k / k.sum()).float(), x.device)
+    k = _taps(x.device)
     c, p = x.shape[1], TAPS // 2
     x = F.conv2d(F.pad(x, (p, p, 0, 0), mode="reflect"), k.view(1, 1, 1, -1).expand(c, 1, 1, TAPS), groups=c)
     return F.conv2d(F.pad(x, (0, 0, p, p), mode="reflect"), k.view(1, 1, -1, 1).expand(c, 1, TAPS, 1), groups=c)
@@ -115,7 +122,19 @@ def remove_small(fg: torch.Tensor, min_pixels: int = MIN_PIXELS) -> torch.Tensor
 def line_art(x: torch.Tensor, *, fused: bool = False) -> torch.Tensor:
     """controlnet_aux `lineart_standard` levels of `[B, 3, h, w]` 0..255 floats with the specks removed, in `[0, 1]`."""
     x = x.float()
-    intensity = (gaussian_blur(x) - x).amin(1).clamp_(0, 255)
+    b, c, h, w = x.shape
+    if (
+        fused
+        and x.is_cuda
+        and b * max(c, 1) * h <= _MAX_GRID_Y
+        and min(h, w) > TAPS // 2
+        and {"blur17_h", "blur17_v_min"} <= cv_resample.load(x.device).symbols
+    ):
+        # the blur, difference, channel minimum and clamp in two kernels, bit for bit (1080p -> 1280 x 2276 on the
+        # Jetson Orin: PyTorch's generic depthwise convs + pads ~21 ms)
+        intensity = cv_resample.blur_minus_min(x, _taps(x.device))
+    else:
+        intensity = (gaussian_blur(x) - x).amin(1).clamp_(0, 255)
     med = median_above(intensity.flatten(1), THRESHOLD).nan_to_num(16).clamp(min=16)
     lin = (intensity / med[:, None, None] * 127).clamp_(0, 255).floor_()
     mask = edge_components.keep_twelve(lin > 0) if fused else remove_small(lin > 0)
@@ -154,10 +173,11 @@ def _fuse_heads(
     return (smish_fn if act is _activation else act)(second.add_(first).sum(1, keepdim=True))
 
 
-class Portable(Runner):
+class Portable(TunableImageStage[torch.Tensor], Runner):
     """Upstream's network in plain PyTorch, float32 or float16 (NCHW); the line art in float32."""
 
     fused_components = False
+    _max_graph_pixels = 3 * 1024**2  # default 1280-pixel short side at 16:9
     Params = Params
     dtypes = ("float32", "float16")
 
@@ -175,10 +195,16 @@ class Portable(Runner):
             # 5-7 % faster from 512 px to 4K, same memory (1080p kernels 35.4 -> 33.1 ms, RTX 5060 Ti, Windows)
             self.net.to(memory_format=torch.channels_last)
 
+    def _detect(self, image: torch.Tensor, resolution: int) -> torch.Tensor:
+        return to_detect(image, resolution)
+
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """AnyLine map `[B, H, W]` of `[B, 3, H, W]` RGB in `[0, 1]`."""
-        x = to_detect(image, self.ctx.params.short_side)
-        return {"edges": to_input(anyline(self.net(x.to(self.dtype)), x, fused=self.fused_components), image)}
+        x = self._detect(image, self.ctx.params.short_side)
+        return {"edges": to_input(self._net(x), image)}
+
+    def _forward_crop(self, x: torch.Tensor) -> torch.Tensor:
+        return anyline(self.net(x.to(self.dtype)), x, fused=self.fused_components)
 
     def module(self) -> torch.nn.Module:
         """The network with its pre- and post-processing: `[B, 3, H, W]` in `[0, 1]` -> edges `[B, H, W]`."""
@@ -201,17 +227,18 @@ class Kernels(Portable):
             FusedTED(self.net, ctx.device) if ctx.device.type == "cuda" and self.dtype == torch.float16 else None
         )
 
-    def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
-        """`Portable.__call__` with the CUDA detector input and the fused network."""
+    def _detect(self, image: torch.Tensor, resolution: int) -> torch.Tensor:
+        return (to_detect_cuda if self.fused is not None else to_detect)(image, resolution)
+
+    def _forward_crop(self, x: torch.Tensor) -> torch.Tensor:
         if self.fused is None:
-            return super().__call__(image)
-        x = to_detect_cuda(image, self.ctx.params.short_side)
+            return super()._forward_crop(x)
         if x.shape[-2] % 4 or x.shape[-1] % 4:  # the fused head needs sides multiples of 4
             base = safe_step(edge_map(self.net(x.to(self.dtype).contiguous(memory_format=torch.channels_last))), 2)
         else:
             base = self.fused(x, 2)
         top = line_art(x, fused=True)
-        return {"edges": to_input(torch.where(top > 0, 1 - (1 - top) * (1 - base), base), image)}
+        return torch.where(top > 0, 1 - (1 - top) * (1 - base), base)
 
 
 RUNNERS = {"portable": Portable, "kernels": Kernels}

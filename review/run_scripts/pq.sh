@@ -1,0 +1,3 @@
+cd /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+mkdir -p $HOME/.cache/ff_r5_tmp/tmp_rp
+exec systemd-run --user --wait --pipe --collect -p MemoryMax=12G -E FASTFORKS_KERNEL_PATH=$PWD/build/kernels:/home/florian/projects/experiments/017-fastforks-lib/wt-vit-family-tune/build/kernels -E TMPDIR=$HOME/.cache/ff_r5_tmp/tmp_rp -E FASTFORKS_GOLDEN_PATH=/home/florian/projects/experiments/017-fastforks-lib/golden -E FASTFORKS_DATA=/home/florian/projects/data -E PYTHONPATH=$PWD/src:$PWD:$PWD/results/kgap2/graphenv -E PYTORCH_CUDA_ALLOC_CONF=backend:native -E OMP_NUM_THREADS=4 /home/florian/projects/shared/bin/gpulock-low timeout ${PQT:-250} $PWD/.venv/bin/python "$@"

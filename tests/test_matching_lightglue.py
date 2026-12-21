@@ -26,6 +26,7 @@ def test_cards() -> None:
             "max_keypoints": 2048,
             "long_side": 1024,
             "cuda_graphs": True,
+            "pack_pairs": True,
         }  # upstream's match_pair
         assert set(variant.outputs or card.outputs) == {"keypoints1", "keypoints2", "pairs", "scores"}
         assert mid in matching.list_models()
@@ -84,6 +85,42 @@ def test_match_many_equals_the_per_pair_forward() -> None:
     assert outs[-1]["matches"].shape == (0, 2)
 
 
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
+@torch.inference_mode()
+def test_match_many_does_not_prune_survivors_twice(device: str) -> None:
+    """Emptying one pair must not discard the low-confidence points of another pair."""
+
+    class Confidence(torch.nn.Module):
+        def forward(self, a: torch.Tensor, b: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+            # Only the first pair's left side has confident tokens. The other side and pair stay uncertain.
+            left = a.new_zeros(a.shape[:-1])
+            if a.shape[-2] != 5:
+                left[..., :3] = 1
+            return left, b.new_zeros(b.shape[:-1])
+
+    torch.manual_seed(4)
+    gen = torch.Generator().manual_seed(7)
+    net = LightGlue(features=None, input_dim=128, descriptor_dim=32, n_layers=2, flash=False).eval().to(device)
+    net.conf.depth_confidence = 1.0  # no early stopping
+    net.conf.filter_threshold = 0.0
+    net.pruning_keypoint_thresholds = {**net.pruning_keypoint_thresholds, device: 0}
+    net.token_confidence[0] = Confidence()
+    head: Any = net.log_assignment[0]
+    head.matchability.weight.zero_()
+    head.matchability.bias.fill_(-20)  # all confident tokens will be pruned
+
+    def points(n: int) -> dict[str, torch.Tensor]:
+        return {key: value.to(device) for key, value in _features(gen, n, (20, 20)).items()}
+
+    first, other = (points(3), points(4)), (points(5), points(7))
+    expected = match_many(net, [other])[0]
+    assert len(expected["matches"])
+    assert not len(match_many(net, [first])[0]["matches"])
+    empty, actual = match_many(net, [first, other])
+    assert empty["matches"].shape == (0, 2)
+    torch.testing.assert_close(actual, expected, rtol=1e-5, atol=1e-6)
+
+
 @pytest.mark.parametrize("extractor", ["aliked", "disk"])
 def test_float16_extractor_keeps_float32_outputs(extractor) -> None:
     """`dtype="float16"` autocasts only the dense network: keypoints and descriptors come out float32 (the matcher's
@@ -101,6 +138,26 @@ def test_float16_extractor_keeps_float32_outputs(extractor) -> None:
     # the same detections up to the half-precision maps (random weights: near-equal scores change the score order)
     d = torch.cdist(out["keypoints"][0], ref["keypoints"][0]).min(1).values
     assert (d < 1.0).float().mean() > 0.9, d
+
+
+@pytest.mark.gpu
+def test_disk_split_head_preserves_dense_scores() -> None:
+    """Check all logits before NMS, including maps on both sides of the CUTLASS tile change."""
+    if not torch.cuda.is_available():
+        pytest.skip("no CUDA")
+    from fastforks.shared import cnn_kernels  # noqa: PLC0415
+
+    try:
+        model = fastforks.load("disk-lightglue", mode="kernels", device="cuda")
+    except WeightsError as e:
+        pytest.skip(f"disk-lightglue weights not available: {e}")
+    head = model._runner.net.extractor.unet.unet.path_up[-1].conv[3]
+    gen = torch.Generator(device="cuda").manual_seed(7)
+    with torch.inference_mode():
+        for h, w in ((64, 96), (80, 96), (240, 320)):
+            x = torch.randn((1, head.full.in_channels, h, w), generator=gen, device="cuda", dtype=torch.float16)
+            x = x.contiguous(memory_format=torch.channels_last)
+            torch.testing.assert_close(head(x), cnn_kernels.conv_ep(head.full, x), rtol=0, atol=0)
 
 
 @pytest.mark.gpu
@@ -234,3 +291,85 @@ def test_mlx_runner_matches_module(extractor: str) -> None:
             torch.testing.assert_close(out[name], want[name], atol=2e-4, rtol=0)
         assert torch.equal(out["pairs"], want["pairs"])
         torch.testing.assert_close(out["scores"], want["scores"], atol=1e-4, rtol=0)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize(("m", "n"), [(1, 1), (5, 37), (130, 33), (1000, 777), (4096, 2001)])
+def test_fused_assignment_matches_filter_matches(m: int, n: int) -> None:
+    """`dual_softmax.assignment_matches`: upstream's matches, scores to float rounding."""
+    import torch.nn.functional as F  # noqa: PLC0415
+
+    from fastforks.kernels import dual_softmax  # noqa: PLC0415
+    from fastforks.shared.lightglue.net.lightglue import filter_matches, sigmoid_log_double_softmax  # noqa: PLC0415
+
+    if not dual_softmax.has_assignment(torch.device("cuda")):
+        pytest.skip("this dual_softmax build lacks the optional LightGlue assignment kernels")
+    torch.manual_seed(0)
+    sim = torch.randn(1, m, n, device="cuda") * 3
+    k = min(m, n) // 2
+    sim[0, torch.arange(k), torch.arange(k)] += 12  # mutual matches
+    z0, z1 = torch.randn(1, m, 1, device="cuda"), torch.randn(1, n, 1, device="cuda")
+    want = filter_matches(sigmoid_log_double_softmax(sim, z0, z1), 0.1)
+    got = dual_softmax.assignment_matches(sim[0], F.logsigmoid(z0[0, :, 0]), F.logsigmoid(z1[0, :, 0]), 0.1)
+    torch.testing.assert_close(got[0], want[0][0], rtol=0, atol=0)
+    torch.testing.assert_close(got[1], want[1][0], rtol=0, atol=0)
+    torch.testing.assert_close(got[2], want[2][0], rtol=1e-5, atol=1e-6)
+    torch.testing.assert_close(got[3], want[3][0], rtol=1e-5, atol=1e-6)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize(("m", "n"), [(1, 1), (1, 37), (31, 1), (128, 99), (2048, 2048), (4096, 2001)])
+@torch.inference_mode()
+def test_buffered_assignment(m: int, n: int) -> None:
+    """The two scratch matrices preserve both match directions, even at exact ties and threshold boundaries."""
+    from fastforks.shared.lightglue.assignment import buffered  # noqa: PLC0415
+    from fastforks.shared.lightglue.net.lightglue import MatchAssignment, filter_matches  # noqa: PLC0415
+
+    torch.manual_seed(7)
+    head = MatchAssignment(96).eval().cuda()
+    a, b = (torch.randn(2, k, 96, device="cuda") for k in (m, n))
+    a[0].zero_()
+    b[0].zero_()
+    k = min(m, n)
+    b[1, :k] = a[1, :k]
+    saved = a.clone(), b.clone()
+    scores = head(a, b)[0]
+    for threshold in (0.0, float(scores[0, 0, 0].exp())):
+        expected = filter_matches(scores, threshold)
+        actual = buffered(head, a, b, threshold)
+        torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+    torch.testing.assert_close((a, b), saved, rtol=0, atol=0)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("pack", [False, True])
+@torch.inference_mode()
+def test_match_pairs_owns_keypoints(monkeypatch: pytest.MonkeyPatch, *, pack: bool) -> None:
+    """Changing one result cannot corrupt a later pair that reuses the same features."""
+    try:
+        model = fastforks.load("disk-lightglue", mode="kernels", device="cuda", long_side=192, pack_pairs=pack)
+    except WeightsError as e:
+        pytest.skip(f"disk-lightglue weights not available: {e}")
+    gen = torch.Generator().manual_seed(7)
+    a = torch.rand(3, 144, 192, generator=gen).cuda()
+    b = a.roll(3, dims=2)
+    single = model(a, b)
+    assert len(single.pairs)
+    runner = model._runner
+    assert runner.matches_many is pack
+    calls = []
+    describe = runner.describe
+
+    def counted(image: torch.Tensor) -> object:
+        calls.append(image.shape)
+        return describe(image)
+
+    monkeypatch.setattr(runner, "describe", counted)
+    results = model.match_pairs([a, b], [(0, 1), (0, 1)])
+    first = next(results)
+    first.keypoints1.zero_()
+    first.keypoints2.zero_()
+    second = next(results)
+    assert len(calls) == 2
+    for key in ("keypoints1", "keypoints2") if pack else ("keypoints1", "keypoints2", "pairs", "scores"):
+        torch.testing.assert_close(getattr(second, key), getattr(single, key), atol=0, rtol=0)

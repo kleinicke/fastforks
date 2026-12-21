@@ -1,0 +1,14 @@
+## b5406defd + uncommitted attn128@2d2f24c4513e 2026-12-07 01:21:55 NVIDIA GeForce RTX 5060 Ti
+REF=ben2 SEGON=swin_attn
+ERRORS ben2@1 kernels seg=swin_attn alpha mean 1.5074e-05 p99 0.00015778 (bound 2.4e-05 0.00026)
+ERRORS ben2@1 kernels seg=swin_attn alpha mean 1.5074e-05 p99 0.00015778 (bound 2.4e-05 0.00026)
+PARITY ben2@1 kernels seg=swin_attn mean 1.5074e-05 p99 0.00015778 (bound 2.4e-05 0.00026)
+PASSED
+====================== 1 passed, 3460 deselected in 2.07s ======================
+REF=ben2 SEGON=swin_attn,attn128
+ERRORS ben2@1 kernels seg=swin_attn,attn128 alpha mean 1.5204e-05 p99 0.00016191 (bound 2.4e-05 0.00026)
+ERRORS ben2@1 kernels seg=swin_attn,attn128 alpha mean 1.5204e-05 p99 0.00016191 (bound 2.4e-05 0.00026)
+PARITY ben2@1 kernels seg=swin_attn,attn128 mean 1.5204e-05 p99 0.00016191 (bound 2.4e-05 0.00026)
+PASSED
+====================== 1 passed, 3460 deselected in 2.02s ======================
+done

@@ -5,7 +5,7 @@ toolkit = "13.0"
 sources_sha256 = "871c42578105b1c51340536da45eb545f443f726289fdce0f715f2ceed4066c8"  # build.toml + sources, checked by the tests
 kind = "shared"
 os = "windows"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0 AND BSD-3-Clause"
 derived_from = "our RAFT-Stereo / IGEV forks; compiled against CUTLASS v4.7.1 headers (BSD-3-Clause)"
 

@@ -1,0 +1,6 @@
+Running as unit: prof1.service; invocation ID: a8510c9f2fe446f4a952de0d8d7b3f45
+          Finished with result: success
+Main processes terminated with: code=exited, status=0/SUCCESS
+               Service runtime: 28.388s
+             CPU time consumed: 41.793s
+                   Memory peak: 2.6G (swap: 0B)

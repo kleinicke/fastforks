@@ -10,8 +10,9 @@ import torch
 from fastforks import interpolation
 from fastforks._core import registry
 from fastforks._core.bench import synthetic_pair
-from fastforks.interpolation.models.film.model import _interpolate, _taps, _warp
-from fastforks.interpolation.models.film.net import Interpolator
+from fastforks.interpolation.models.film import model as film
+from fastforks.interpolation.models.film.model import _flow_pyramid, _Flows, _interpolate, _taps, _warp
+from fastforks.interpolation.models.film.net import Interpolator, util
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -54,6 +55,20 @@ def test_forward_matches_upstream(net: Interpolator, t: float) -> None:
     torch.testing.assert_close(got, want, rtol=0, atol=1e-5)
 
 
+def test_flow_pyramid_matches_upstream_in_both_directions(net: Interpolator) -> None:
+    torch.manual_seed(7)
+    a, b = torch.rand(2, 2, 3, 64, 128).unbind()
+    with torch.inference_mode():
+        want = net.debug_forward(a, b, torch.full((2, 1), 0.3))
+        features = net.extract(util.build_image_pyramid(torch.cat((a, b)), net.pyramid_levels))
+        got = _flow_pyramid(_Flows(net.predict_flow), features)
+    assert len(got) == net.pyramid_levels
+    for direction, start in (("forward", 0), ("backward", 2)):
+        expected = want[f"{direction}_flow_pyramid"]
+        for level, flow in enumerate(expected):
+            torch.testing.assert_close(got[level][start : start + 2], flow, rtol=0, atol=1e-5)
+
+
 def test_odd_size_is_padded_and_exports(tmp_path: Path) -> None:
     """The full-width card network with random weights (saved as the release's TorchScript archive)."""
     torch.manual_seed(0)
@@ -69,3 +84,43 @@ def test_odd_size_is_padded_and_exports(tmp_path: Path) -> None:
     with torch.inference_mode():
         exported = model.module()(a, b)
     torch.testing.assert_close(exported, out, rtol=0, atol=1e-5)
+
+    frames = model.interpolate_many(a, b, timesteps=[0.25, 0.5, 0.75])
+    assert torch.equal(frames[1].frame, out)
+    assert torch.equal(frames[2].frame, model(a, b, timestep=0.75).frame)
+
+
+@pytest.mark.gpu
+@pytest.mark.slow
+@pytest.mark.model
+def test_shared_pyramids_match_whole_frame_at_band_edges() -> None:
+    """The two finest levels have partial 96-row bands and the original images need centered padding."""
+    if not torch.cuda.is_available():
+        pytest.skip("no CUDA")
+    model = interpolation.load("film", device="cuda", mode="kernels")
+    torch.manual_seed(7)
+    a, b = (torch.rand(3, 1019, 1023, device="cuda") for _ in range(2))
+    times = (0.37, 0.75)
+    for result, t in zip(model.interpolate_many(a, b, timesteps=times), times, strict=True):
+        assert torch.equal(result.frame, model(a, b, timestep=t).frame)
+
+
+@pytest.mark.gpu
+def test_motion_packing_keeps_offsets_and_last_rows(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Compare direct and packed writes with a nonzero row offset, two pairs and a short last band."""
+    if not torch.cuda.is_available() or torch.version.hip:
+        pytest.skip("requires CUDA")
+    gen = torch.Generator(device="cuda").manual_seed(7)
+
+    def inputs(channels: int) -> torch.Tensor:
+        return torch.randn(4, 17, 29, channels, device="cuda", dtype=torch.float16, generator=gen).permute(0, 3, 1, 2)
+
+    pair = inputs(3), inputs(64)
+    left, right = torch.randn(2, 2, 2, 17, 29, device="cuda", generator=gen)
+    direct = film._level_input(pair, (left, right), 128, 6, 3, 16)
+    monkeypatch.setattr(film, "_PACK_PIXELS", 2 * 29 * 5)
+    packed = film._level_input(pair, (left, right), 128, 6, 3, 16)
+    assert torch.equal(direct, packed)
+    assert torch.equal(packed[:, 134:136], left[:, :, 3:16].half())
+    assert torch.equal(packed[:, 136:138], right[:, :, 3:16].half())
+    assert not packed[:, 138:].count_nonzero()

@@ -13,7 +13,6 @@ Outputs follow Hugging Face `Dinov2Model`: `hidden_states[0]` = embeddings (patc
 from __future__ import annotations
 
 import contextlib
-import math
 from typing import TYPE_CHECKING, Any
 from unittest import mock
 
@@ -23,11 +22,11 @@ import torch.nn.functional as F
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.errors import OptionsError
 from fastforks._core.patch import override
-from fastforks.features._runner import Forward, Runner
-from fastforks.kernels import dpt_fused, vit_gemm
+from fastforks.features._runner import Forward, Runner, TunableFeatures
+from fastforks.kernels import dpt_fused, torch_ln, vit_gemm
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.depth_anything_v2 import FastViT, vit_base, vit_giant2, vit_large, vit_small
-from fastforks.shared.depth_anything_v2.fast_vit import _fp16_accumulate
+from fastforks.shared.depth_anything_v2.fast_vit import _fp16_accumulate, pos_table
 from fastforks.shared.depth_anything_v2.net.dinov2 import DinoVisionTransformer
 from fastforks.shared.depth_anything_v2.net.dinov2_layers import SwiGLUFFN
 from fastforks.shared.host_blocks import StreamedModuleList
@@ -56,26 +55,10 @@ def _vit(p: Params) -> Any:  # noqa: ANN401 - vendored DinoVisionTransformer
     )
 
 
-def _pos_embed(vit: Any, table: torch.Tensor, h0: int, w0: int) -> torch.Tensor:  # noqa: ANN401 - DINOv2 module
-    """Upstream 7764ea0 `interpolate_pos_encoding` of the fp32 `table` `[1, 1 + M * M, C]` for an `h0 x w0` grid."""
-    n = table.shape[1] - 1
-    m = int(math.sqrt(n))
-    if n == h0 * w0 and h0 == w0:
-        return table
-    off = vit.interpolate_offset
-    kw: dict[str, Any] = (
-        {"scale_factor": ((h0 + off) / m, (w0 + off) / m)} if off else {"size": (h0, w0)}
-    )  # upstream's (w0, h0) are (rows, columns)
-    p = F.interpolate(
-        table[:, 1:].reshape(1, m, m, -1).permute(0, 3, 1, 2), mode="bicubic", antialias=vit.interpolate_antialias, **kw
-    )
-    return torch.cat([table[:, :1], p.permute(0, 2, 3, 1).flatten(1, 2)], 1)
-
-
 def _interpolate_pos_encoding(self: Any, x: torch.Tensor, w: int, h: int) -> torch.Tensor:  # noqa: ANN401 - DINOv2 module
     """Replacement of the vendored method (same arguments: `w` / `h` = input rows / columns)."""
     ps = self.patch_size
-    return _pos_embed(self, self.pos_embed.float(), w // ps, h // ps).to(x.dtype)
+    return pos_table(self, self.pos_embed.float(), w // ps, h // ps).to(x.dtype)
 
 
 class _Vit(DinoVisionTransformer):
@@ -143,19 +126,20 @@ def _block(blk: Any, x: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - vendore
     return torch.addcmul(x, o, blk.ls2.gamma) if torch.is_grad_enabled() else x.addcmul_(o, blk.ls2.gamma)
 
 
-class Portable(Runner):
+class Portable(TunableFeatures):
     """Plain PyTorch, functional blocks with SDPA attention: float32 or fp16 weights / activations (fp32 positions)."""
 
     dtypes = ("float32", "float16")
     batch = None
     Params = Params
+    network = staticmethod(_network)  # TIPSv2 (same ViT) swaps the checkpoint / position interpolation
 
     def __init__(self, ctx: Context) -> None:
         """Build the network."""
         super().__init__(ctx)
         self.half = ctx.dtype == "float16"
         self.acc = self.half and ctx.params.fp16_accumulate
-        net = _network(ctx)
+        net = self.network(ctx)
         weight_device = _giant_weight_device(ctx) if self.half else None
         if self.half:  # fp16 weights (no per-call autocast casts); the position table stays fp32, as upstream uses it
             pos = net.pos_embed.detach().clone()
@@ -193,24 +177,12 @@ class Portable(Runner):
             out["hidden_states"] = hs
         return out
 
-    def __call__(self, image: torch.Tensor, layers: tuple[int, ...]) -> dict[str, torch.Tensor]:
-        """Features of a resized, normalised batch."""
-        return self._run(image, layers)
-
     def module(self) -> torch.nn.Module:
-        """The network: normalised `[B, 3, h, w]` (sides multiples of 14) -> `last_hidden_state` `[B, N, C]`."""
+        """The network: a preprocessed `[B, 3, h, w]` (sides multiples of 14) -> `last_hidden_state` `[B, N, C]`."""
         if self.ctx.params.stream:
-            msg = "Export requires resident DINOv2 weights; reload with stream=False"
+            msg = "Export requires resident weights; reload with stream=False"
             raise NotImplementedError(msg)
         return Forward(self.net, lambda _net, x: self._run(x, ())["last_hidden_state"])
-
-
-class _FastDinov2(FastViT):
-    """`FastViT` with upstream 7764ea0's position interpolation (offset 0: by grid size)."""
-
-    def interpolate_pos(self, h0: int, w0: int) -> torch.Tensor:
-        """The fp32 position table of an `h0 x w0` patch grid."""
-        return _pos_embed(self.vit, self.pos_fp32.to(self.vit.pos_embed.device), h0, w0)
 
 
 # flash attention precision per size (fastbb `flash64_*`): "hh" = fp16 q k^T + p v accumulation (fastest), "fh" =
@@ -237,14 +209,16 @@ class Kernels(Runner):
 
     batch = None
     Params = Params
+    network = staticmethod(_network)
+    fast_vit = FastViT
 
     def __init__(self, ctx: Context) -> None:
         """Build the network on the CPU and install its fp16 weights."""
         super().__init__(ctx)
-        vit = _network(ctx)
+        vit = self.network(ctx)
         _init(self, vit)
         weight_device = _giant_weight_device(ctx)
-        self.fast = _FastDinov2(
+        self.fast = self.fast_vit(
             vit,
             _KERNELS_ATTN[ctx.params.arch],
             None,
@@ -264,17 +238,19 @@ class Kernels(Runner):
         fast = self.fast
         with torch.autocast("cuda", enabled=False), _fp16_accumulate():
             t = fast.tokens(image)
+            # All blocks share a dense grid. Streamed blocks bind fresh aligned weights on each call.
+            norm = torch_ln.dense_grid_forward(fast.vit.norm, t)
             hs = t.new_empty((t.shape[0], len(layers), *t.shape[1:]), dtype=torch.float32) if layers else None
             index = 0
             if hs is not None and 0 in layers:
                 hs[:, index].copy_(t)
                 index += 1
             for i, blk in enumerate(self.staged if self.staged is not None else fast.blocks, 1):
-                t = blk(t, fast) if self.staged is not None else fast.block(blk, t)
+                t = blk(t, fast, norm) if self.staged is not None else fast.block(blk, t, norm)
                 if hs is not None and i in layers:
                     hs[:, index].copy_(t)
                     index += 1
-            return fast.vit.norm(t), hs
+            return norm(fast.vit.norm, t), hs
 
     def _last(self, image: torch.Tensor) -> torch.Tensor:
         return self._run(image, ())[0].float()
@@ -284,7 +260,7 @@ class Kernels(Runner):
         self.graphs.release()
 
     def __call__(self, image: torch.Tensor, layers: tuple[int, ...]) -> dict[str, torch.Tensor]:
-        """Features of a resized, normalised batch."""
+        """Features of a resized, preprocessed batch."""
         if layers:
             last, hs = self._run(image, layers)
             last = last.float()

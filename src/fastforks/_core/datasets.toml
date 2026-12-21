@@ -550,3 +550,51 @@ name = "Objaverse (Deitke et al. 2023): ~800K 3D objects from Sketchfab, rendere
 licence = "ODC-By-1.0"  # the collection; each object keeps its own Creative Commons licence (mostly CC-BY, some NC)
 commercial = "unclear"
 url = "https://objaverse.allenai.org"
+
+[tree-of-life-10m]
+name = "TreeOfLife-10M (iNat21, BIOSCAN-1M and Encyclopedia of Life images with their taxonomic names)"
+licence = "CC0-1.0"  # the compilation; each image keeps its own licence, from CC0 to CC BY-NC-SA (all BIOSCAN-1M: CC BY-NC-SA 4.0)
+commercial = "unclear"
+url = "https://huggingface.co/datasets/imageomics/TreeOfLife-10M/blob/91debffb7146c32c89d76feb1eb575b555e2ecc7/README.md"
+
+[tree-of-life-200m]
+name = "TreeOfLife-200M (GBIF, EOL, BIOSCAN-5M and FathomNet images with their taxonomic names)"
+licence = "CC0-1.0"  # the compilation; each image keeps its own licence (per-image licence metadata in the dataset)
+commercial = "unclear"
+url = "https://huggingface.co/datasets/imageomics/TreeOfLife-200M/blob/5f2dc493b3dc0e544438a04038ab15faa646b749/README.md"
+
+[neon-aop]
+name = "NEON Airborne Observation Platform (AOP) RGB imagery and discrete-return LiDAR"
+licence = "not stated"  # the data-policies page (read 2026-12-17) gives citation guidance and a licence only for images and graphics, none for the data
+commercial = "unclear"
+url = "https://www.neonscience.org/data-samples/data-policies-citation"
+
+[neon-tree-evaluation]
+name = "NeonTreeEvaluation (hand-annotated tree-crown boxes on NEON RGB tiles)"
+licence = "CC-BY-4.0"  # the Zenodo record 5914554 (v0.2.2): "Creative Commons Attribution 4.0 International"
+commercial = "yes"
+url = "https://zenodo.org/records/5914554"
+
+[bird-detector]
+name = "Bird detection in high-resolution airborne images (Weinstein et al. 2022)"
+licence = "CC-BY-4.0"  # the Zenodo record 5033174: "Creative Commons Attribution 4.0 International"
+commercial = "yes"
+url = "https://zenodo.org/records/5033174"
+
+[pubtables-1m]
+name = "PubTables-1M (table detection and structure annotations of PubMed Central articles)"
+licence = "CDLA-Permissive-2.0"  # the dataset card: license: cdla-permissive-2.0; the page images come from PubMed Central articles whose own licences the card does not list
+commercial = "unclear"
+url = "https://huggingface.co/datasets/bsmock/pubtables-1m/blob/35b1c097807e0b07ec5313879b85956b7b3890db/README.md"
+
+[fintabnet-c]
+name = "FinTabNet.c (corrected FinTabNet table structure annotations of financial reports)"
+licence = "CDLA-Permissive-2.0"  # the dataset card: license: cdla-permissive-2.0; the original FinTabNet is CDLA-Permissive-1.0 (card, "Original license")
+commercial = "yes"
+url = "https://huggingface.co/datasets/bsmock/FinTabNet.c/blob/e5673a90b98d02c4832f9e836d72762f0e8933a0/README.md"
+
+[fld-5b]
+name = "Florence Large-scale Dataset (FLD-5B)"
+licence = "not stated"
+commercial = "unclear"
+url = "https://arxiv.org/abs/2311.06242"

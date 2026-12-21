@@ -9,7 +9,7 @@ import numpy as np
 from fastforks._core.preprocess import mean_std
 from fastforks.retrieval._runner import Runner
 
-from .common import TEXT_BATCH, Params, Texts
+from .common import TEXT_BATCH, Params, Texts, crop_start
 
 if TYPE_CHECKING:
     from fastforks.retrieval._runner import Context
@@ -60,7 +60,7 @@ class _MlxPortable(Texts, Runner):
         u = mx.round(mx.array(image, dtype=mx.float32) * 255)
         x = mlx_resize.antialias(u, size, mode).round()
         if not self.sigmoid:  # centre crop
-            top, left = (size[0] - s) // 2, (size[1] - s) // 2
+            top, left = (crop_start(side - s, open_clip=self.ctx.params.open_clip) for side in size)
             x = x[..., top : top + s, left : left + s]
         mean = mx.array(self.norm[0]).reshape(1, -1, 1, 1)
         std = mx.array(self.norm[1]).reshape(1, -1, 1, 1)

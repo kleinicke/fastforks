@@ -1,0 +1,52 @@
+878 ref/size pairs with kernels+portable
+
+== kernels >= 0.97 x portable (ties/losses), by task
+classification           wd-vit-tagger-v3                        448x448 k     4.12 p     4.09 r 1.01 mem k/p 243/248
+classification           vit_so400m_patch14_siglip_378.webli_ft_in1k    224x224 k    12.87 p    13.13 r 0.98 mem k/p 876/879
+classification           wd-vit-large-tagger-v3                  448x448 k    12.62 p    12.90 r 0.98 mem k/p 669/671
+matching                 aliked-flexglue                        768x1024 k   128.59 p   128.74 r 1.00 mem k/p 1814/1775
+retrieval                lvface-t                                480x640 k     3.38 p     3.45 r 0.98 mem k/p 73/73
+
+== kernels peak alloc > 1.15 x portable
+depth                    moge-2-vitl-normal                     994x1482 alloc k/p 1316/1138 reserved 1456/1492 ms 70.8/136.5
+depth                    moge-2-vits-normal                     994x1482 alloc k/p 713/536 reserved 860/814 ms 26.9/56.3
+depth                    moge-2-vitb-normal                     994x1482 alloc k/p 870/694 reserved 992/990 ms 35.8/74.4
+classification           coatnet_rmlp_2_rw_384.sw_in12k_ft_in1k    384x384 alloc k/p 392/309 reserved 758/358 ms 4.1/14.0
+
+== first-call excess (first_call_s - ms) kernels > 1.5 s
+stereo                   monster-plusplus-mix-all               375x1242 first excess k   1.95s p   0.33s load 53.61 ms 182.0
+stereo                   c-foundationstereo-s                   375x1242 first excess k   1.54s p   1.00s load 1.98 ms 415.7
+
+== portable first-call excess > 1.5 s
+depth                    any2full-b                             994x1482 first excess p   3.31s k   0.24s ms 26.8
+calibration              geocalib-pinhole                      1080x1920 first excess p   2.68s k   0.76s ms 53.4
+ocr                      ppocrv6-tiny                          1080x1920 first excess p   2.68s k   0.15s ms 40.9
+ocr                      ppocrv5-mobile                        1080x1920 first excess p   2.65s k   0.32s ms 101.9
+ocr                      ppocrv6-small                         1080x1920 first excess p   2.15s k   0.17s ms 78.6
+ocr                      ppocrv6-medium                        1080x1920 first excess p   2.05s k   0.18s ms 215.1
+ocr                      ppocrv5-server                        1080x1920 first excess p   1.66s k   0.10s ms 241.3
+
+== best fastforks mode peak alloc > upstream peak alloc (same input)
+volume                   totalsegmentator-v3-total-small-3mm     200x200 min ff alloc 1050 upstream 424 (2026-11-25)
+
+== load_s kernels > 5 s (latest rows)
+depth                    da3-giant-1.1                        load 109.03 date 2026-12-07
+depth                    da3-giant-1.1                        load 109.03 date 2026-12-07
+pose                     sam-3d-body-dinov3-h                 load 73.49 date 2026-12-07
+stereo                   monster-plusplus-mix-all             load 53.61 date 2026-12-07
+depth                    marigold-v2-depth                    load 44.88 date 2026-11-20
+pose                     sapiens2-pose-1b                     load 38.55 date 2026-12-07
+segmentation             sapiens2-seg-1b                      load 38.03 date 2026-12-07
+segmentation             sapiens2-seg-1b                      load 38.03 date 2026-12-07
+depth                    sapiens2-normal-1b                   load 26.97 date 2026-12-03
+depth                    sapiens2-normal-1b                   load 26.97 date 2026-12-03
+multiview                vggt-omega-1b-512                    load 26.19 date 2026-12-09
+multiview                vggt-1b                              load 24.66 date 2026-12-09
+depth                    da3mono-large                        load 22.14 date 2026-12-07
+depth                    da3mono-large                        load 22.14 date 2026-12-07
+depth                    da3mono-large                        load 22.14 date 2026-12-07
+features                 pe-spatial-g14-448                   load 18.93 date 2026-11-16
+features                 pe-spatial-g14-448                   load 18.93 date 2026-11-16
+depth                    da3metric-large                      load 17.98 date 2026-12-07
+depth                    da3metric-large                      load 17.98 date 2026-12-07
+depth                    da3-large-1.1                        load 17.14 date 2026-12-07

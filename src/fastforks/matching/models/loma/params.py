@@ -23,4 +23,5 @@ class Params:
     threshold: float  # match score (product of the two softmaxes) a match needs (upstream 0.1)
     long_side: int  # the detector's image: long side (upstream 1024), aspect kept
     size: int  # the descriptor's image: side of the square (upstream 784)
+    cuda_graphs: bool  # allow replay of the fixed-size cached pair matcher
     max_keypoints: int  # keypoints per image (upstream default 2048; its benchmarks 4096)

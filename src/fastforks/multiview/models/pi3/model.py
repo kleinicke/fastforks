@@ -16,9 +16,6 @@ fast DINOv2 encoder and the `fastbb` head-dim-64 flash kernel with fp16 accumula
 
 from __future__ import annotations
 
-import contextlib
-import functools
-import math
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -29,15 +26,16 @@ from fastforks._core.errors import OptionsError
 from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
-from fastforks.multiview._runner import Forward, Runner, invert
+from fastforks.multiview._pi3 import camera_rotation, outputs
+from fastforks.multiview._runner import Forward, Runner, TunableViews
 from fastforks.multiview._weights import assign_inference_weights
 from fastforks.shared import mlx_wrap
 from fastforks.shared.depth_anything_v2 import FastViT, vit_large
 from fastforks.shared.host_blocks import StreamedModuleList
-from fastforks.shared.qk_affine import cached_qk_affine, norm_rotate
+from fastforks.shared.pi3.net.rope import RotaryPositionEmbedding2D
+from fastforks.shared.qk_affine import cached_qk_affine, rotary_block
 from fastforks.shared.rope2d import rope_forward
 
-from .net.layers.rope import RotaryPositionEmbedding2D
 from .net.pi3 import Pi3
 from .params import PATCH, Params, network_size
 
@@ -60,25 +58,6 @@ def _net(ctx: Context) -> Pi3:
         net = Pi3()
         net.load_state_dict(ctx.state_dict(), strict=True)
     return net.eval().requires_grad_(requires_grad=False)
-
-
-def outputs(pred: dict[str, torch.Tensor], hn: int, wn: int, h0: int, w0: int) -> dict[str, torch.Tensor]:
-    """Upstream predictions `[1, S, hn, wn, C]` -> the runner's maps at `h0 x w0`, in the frame of view 0."""
-
-    def up(x: torch.Tensor) -> torch.Tensor:  # [S, hn, wn, C] -> [S, C, h0, w0]
-        x = x.float().permute(0, 3, 1, 2)
-        return x if (hn, wn) == (h0, w0) else F.interpolate(x, (h0, w0), mode="bilinear", align_corners=False)
-
-    c2w = pred["camera_poses"][0].float()
-    to0 = invert(c2w[:1])  # world -> camera 0
-    pts = pred["points"][0].float()
-    pts = torch.einsum("ij,shwj->shwi", to0[0, :3, :3], pts) + to0[0, :3, 3]
-    return {
-        "depth": up(pred["local_points"][0][..., 2:])[:, 0],
-        "confidence": torch.sigmoid(up(pred["conf"][0])[:, 0]),
-        "world_points": up(pts).permute(0, 2, 3, 1).contiguous(),
-        "cam_to_world": to0 @ c2w,
-    }
 
 
 class _Common(Runner):
@@ -132,24 +111,10 @@ class _Base(_Common):
     def __init__(self, ctx: Context) -> None:
         super().__init__(ctx)
         self.net = _net(ctx)
+        override(self.net.camera_head, camera_rotation, "svd_orthogonalize")
         for m in self.net.modules():  # conf_decoder is a deepcopy of point_decoder: its own RoPE
             if isinstance(m, RotaryPositionEmbedding2D):
                 override(m, rope_forward)
-
-
-@functools.cache
-def _swap_index(device: torch.device) -> torch.Tensor:
-    return torch.tensor([*range(16, 32), *range(16), *range(48, 64), *range(32, 48)], device=device)
-
-
-def _swap(t: torch.Tensor) -> torch.Tensor:
-    """Swap the two 16-wide quarters inside each 32-wide RoPE half of the last (64) dim (y half, x half)."""
-    return t.index_select(-1, _swap_index(t.device))
-
-
-def _rotate(nrm: torch.Tensor, w: torch.Tensor, bb: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor) -> torch.Tensor:
-    """The q/k LayerNorm affine + RoPE on the normalised q|k: `nrm*(w*cos) + swap(nrm)*(swap(w)*sin) + bb-terms`."""
-    return torch.addcmul(torch.addcmul(bb * cos, _swap(bb), sin), nrm, w * cos).addcmul_(_swap(nrm), _swap(w) * sin)
 
 
 def _sdpa_forward(self: Any, x: torch.Tensor, attn_bias: torch.Tensor | None = None) -> torch.Tensor:  # noqa: ANN401 - vendored DINOv2 Attention
@@ -168,10 +133,9 @@ def _staged_block(
     return runner.block(block, x, tab)
 
 
-class _Fast(_Base):
+class _Fast(TunableViews, _Base):
     """fp16 encoder + decoder with fused q/k-norm + RoPE, fp32 patch and camera heads (see the module docstring)."""
 
-    gacc = False
     qk_fused = False  # kernels runners: rope_affine fuses the q/k group_norm into the RoPE pass
 
     def __init__(self, ctx: Context) -> None:
@@ -223,31 +187,8 @@ class _Fast(_Base):
         return cos[:, :, None, None], sin[:, :, None, None]
 
     def block(self, blk: Any, x: torch.Tensor, tab: tuple[torch.Tensor, torch.Tensor]) -> torch.Tensor:  # noqa: ANN401 - vendored BlockRope
-        """One `BlockRope`; q/k LayerNorm + RoPE as `n*(w*cos) + swap(n)*(swap(w)*sin) + (b*cos + swap(b)*sin)`."""
-        a = blk.attn
-        bsz, n, c = x.shape
-        nh, d = a.num_heads, c // a.num_heads
-        xn = blk.norm1(x)
-        cos, sin = tab
-        qk = F.linear(xn, a.qkv.weight[: 2 * c], a.qkv.bias[: 2 * c])  # contiguous q|k: no copy for group_norm
-        v = F.linear(xn, a.qkv.weight[2 * c :], a.qkv.bias[2 * c :]).view(bsz, n, nh, d)
-        del xn
-        if isinstance(a.q_norm, nn.LayerNorm):
-            qk = norm_rotate(
-                qk.view(bsz, n, 2, nh, d), self.qk_affine(a), tab, a.q_norm.eps, _rotate, fused=self.qk_fused
-            )
-        else:  # the head decoders: RoPE only
-            qk = qk.view(bsz, n, 2, nh, d)
-            qk = torch.addcmul(qk * cos, _swap(qk), sin)
-        o = F.linear(self.attention(qk[:, :, 0], qk[:, :, 1], v, a.scale), a.proj.weight, a.proj.bias)
-        del qk, v
-        x = torch.addcmul(x, o, blk.ls1.gamma) if hasattr(blk.ls1, "gamma") else x + o
-        del o
-        m = blk.mlp
-        o = F.linear(F.gelu(F.linear(blk.norm2(x), m.fc1.weight, m.fc1.bias)), m.fc2.weight, m.fc2.bias)
-        if hasattr(blk.ls2, "gamma"):
-            return torch.addcmul(x, o, blk.ls2.gamma) if torch.is_grad_enabled() else x.addcmul_(o, blk.ls2.gamma)
-        return x + o if torch.is_grad_enabled() else x.add_(o)
+        """Apply the shared rotary block with this runner's attention implementation."""
+        return rotary_block(blk, x, tab, attention=self.attention, affine=self.qk_affine, fused=self.qk_fused)
 
     def head(self, dec: Any, h: torch.Tensor, tab: tuple[torch.Tensor, torch.Tensor]) -> torch.Tensor:  # noqa: ANN401 - vendored TransformerDecoder
         """Upstream `TransformerDecoder.forward` (5 RoPE blocks, per view)."""
@@ -257,11 +198,21 @@ class _Fast(_Base):
         return dec.linear_out(h)
 
     def predict(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
-        """Upstream `Pi3.forward` with the fused blocks."""
+        """Leave the camera SVD outside capture because it synchronizes with the host."""
+        b, s, _, hn, wn = x.shape
+        with torch.autocast("cuda", enabled=False):
+            parts = self._net(x)
+            local = parts["local_points"]
+            poses = self.net.camera_head(parts["camera"], hn // PATCH, wn // PATCH).reshape(b, s, 4, 4)
+            pts = torch.einsum("bnij,bnhwj->bnhwi", poses[..., :3, :3], local) + poses[..., None, None, :3, 3]
+        return {"points": pts, "local_points": local, "conf": parts["conf"], "camera_poses": poses}
+
+    def _forward_crop(self, x: torch.Tensor, /) -> dict[str, torch.Tensor]:
+        """Run the fused encoder, decoders and dense heads on all views."""
         net: Any = self.net
         b, s, _, hn, wn = x.shape
         hp, wp = hn // PATCH, wn // PATCH
-        with torch.autocast("cuda", enabled=False), _fp16_accumulate(on=self.gacc):
+        with torch.autocast("cuda", enabled=False):
             xn = ((x - net.image_mean[None]) / net.image_std[None]).view(b * s, 3, hn, wn).to(self.dt)
             pt = self.patch_tokens(xn)
             del xn
@@ -302,13 +253,7 @@ class _Fast(_Base):
             del conf_h
             if cam_h is None:
                 cam_h = self.head(net.camera_decoder, hidden, tf)
-            poses = net.camera_head(cam_h[:, psi:].float(), hp, wp).reshape(b, s, 4, 4)
-            pts = torch.einsum("bnij,bnhwj->bnhwi", poses[..., :3, :3], local) + poses[..., None, None, :3, 3]
-        return {"points": pts, "local_points": local, "conf": conf, "camera_poses": poses}
-
-
-def _fp16_accumulate(*, on: bool) -> contextlib.AbstractContextManager[None]:
-    return fp16_accumulate() if on else contextlib.nullcontext()
+        return {"local_points": local, "conf": conf, "camera": cam_h[:, psi:].float()}
 
 
 class Portable(_Fast):
@@ -331,28 +276,9 @@ class Portable(_Fast):
         return Forward(self.net, lambda _net, *inputs: self.forward(*inputs))
 
 
-class _Encoder(FastViT):
-    """The shared fast DINOv2 path with upstream's position interpolation (`size=`: interpolate_offset 0)."""
-
-    def interpolate_pos(self, h0: int, w0: int) -> torch.Tensor:
-        """Upstream `interpolate_pos_encoding` (interpolate_offset 0: output size), fp32."""
-        vit, pe = self.vit, self.pos_fp32.to(self.vit.pos_embed.device)
-        m = int(math.sqrt(pe.shape[1] - 1))
-        if m * m == h0 * w0 and h0 == w0:
-            return pe
-        p = F.interpolate(
-            pe[:, 1:].reshape(1, m, m, -1).permute(0, 3, 1, 2),
-            size=(h0, w0),
-            mode="bicubic",
-            antialias=vit.interpolate_antialias,
-        )
-        return torch.cat([pe[:, :1], p.permute(0, 2, 3, 1).flatten(1, 2)], 1)
-
-
 class Kernels(_Fast):
     """The shared fast DINOv2, `fastbb` flash attention (fp16 accumulation), fp16-accumulate GEMMs."""
 
-    gacc = True
     qk_fused = True
 
     def __init__(self, ctx: Context) -> None:  # noqa: D107
@@ -374,8 +300,13 @@ class Kernels(_Fast):
             )
         del vit.mask_token  # Pi3's encoder removes the unused masking token.
         vit.load_state_dict(enc.state_dict(), strict=True, assign=True)
-        self.encoder = _Encoder(vit.eval(), "hh", None)
+        self.encoder = FastViT(vit.eval(), "hh", None)
         self.net.encoder = nn.Identity().eval()  # the fast copy owns the weights now
+
+    def predict(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
+        """Keep the kernels-only accumulation context out of the portable decoder loop traced by Dynamo."""
+        with fp16_accumulate():
+            return super().predict(x)
 
     def patch_tokens(self, x: torch.Tensor) -> torch.Tensor:
         """The shared fast DINOv2 (`FastViT`) on Pi3's encoder weights."""

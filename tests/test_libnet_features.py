@@ -177,6 +177,7 @@ def test_streamed_vit_reuses_two_buffers_and_matches_resident(
 ) -> None:
     from types import SimpleNamespace  # noqa: PLC0415
 
+    from fastforks import features  # noqa: PLC0415
     from fastforks.features.models.perception_encoder import model as pe  # noqa: PLC0415
 
     torch.manual_seed(17)
@@ -192,7 +193,14 @@ def test_streamed_vit_reuses_two_buffers_and_matches_resident(
         params = pe.Params("timm", arch, fp16_accumulate=False, fp32_accumulate=False, stream=stream)
         return runner(
             SimpleNamespace(
-                dtype="float16", device=torch.device("cuda"), torch_dtype=torch.float16, params=params, mode=mode
+                card=features.model_card("pe-core-b16-224"),
+                user_weights=None,
+                user_state=None,
+                dtype="float16",
+                device=torch.device("cuda"),
+                torch_dtype=torch.float16,
+                params=params,
+                mode=mode,
             )
         )  # ty: ignore[invalid-argument-type]
 
@@ -228,3 +236,158 @@ def test_timm_build_shares_the_state_dict() -> None:
         assert cls(state_dict=theirs).to_dict()["state_dict"]["w"] is not theirs["w"]  # another config: copied
     assert cls.to_dict is original
     assert all(torch.equal(v, net.state_dict()[k]) for k, v in sd.items())
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize(
+    ("arch", "width", "tiles"),
+    [(ARCHS[0], 64, 1), (ARCHS[1], 80, 2), (ARCHS[2], 72, 1), (ARCHS[3], 64, 1), (ARCHS[4], 96, 2)],
+)
+def test_tower_attention_on_long_grids_only(arch: str, width: int, tiles: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    from fastforks import features  # noqa: PLC0415
+    from fastforks.features.models.perception_encoder.model import Kernels as PEKernels  # noqa: PLC0415
+    from fastforks.kernels import flash_hacc  # noqa: PLC0415
+    from fastforks.shared.libnet.features import Params, TowerKernels  # noqa: PLC0415
+
+    device = torch.device("cuda")
+    pe = arch in ARCHS[3:]
+    runner = PEKernels if pe else TowerKernels
+    card = features.model_card("pe-core-b16-224" if pe else "clip-b16-openai")
+    if "flash_hacc" not in card.kernel_libs_on(device):
+        pytest.skip("No image tower specialization on this target")
+    torch.manual_seed(7)
+    tiny = pe and width == 64
+    heads = 3 if tiny else 2
+    threshold = 3072 if tiny else 2048 if pe else 1024
+    net = timm.create_model(
+        arch, img_size=64, depth=2, embed_dim=heads * width, num_heads=heads, num_classes=0, dynamic_img_size=True
+    ).eval()
+    monkeypatch.setattr(runner, "network", lambda _self, _ctx: copy.deepcopy(net))
+    calls = []
+    attention = flash_hacc.attention
+
+    def observed(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, **kwargs: Any) -> torch.Tensor:
+        calls.append((q.size(2), kwargs))
+        return attention(q, k, v, **kwargs)
+
+    monkeypatch.setattr(flash_hacc, "attention", observed)
+
+    def make(*, stream: bool = False, fp32: bool = False, custom: bool = False) -> Any:
+        ctx = SimpleNamespace(
+            card=card,
+            user_state={} if custom else None,
+            user_weights=None,
+            mode="kernels",
+            device=device,
+            dtype="float16",
+            torch_dtype=torch.float16,
+            params=Params("timm", arch, fp16_accumulate=False, fp32_accumulate=fp32, stream=stream),
+        )
+        return runner(ctx)  # ty: ignore[invalid-argument-type]
+
+    with torch.inference_mode():
+        resident, streamed = make(), make(stream=True)
+        x = torch.randn(2, 3, threshold // 2, 512, device=device)
+        resident(x[:, :, :-16], (1,))
+        make(fp32=True)(x, (1,))
+        reference = make(custom=True)(x, (1,))
+        assert not calls
+        expected = resident(x, (1,))
+        actual = streamed(x, (1,))
+        assert calls == [(threshold + resident.num_prefix_tokens, {"tiles": tiles})] * 4
+        torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+        torch.testing.assert_close(expected["last_hidden_state"], reference["last_hidden_state"], rtol=0.01, atol=0.01)
+
+
+@pytest.mark.gpu
+def test_bioclip_native_precision(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The per-image patch count selects precision, independently of batching, layer taps and streaming."""
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    from fastforks import features  # noqa: PLC0415
+    from fastforks.features.models.bioclip.model import Kernels  # noqa: PLC0415
+    from fastforks.shared.libnet.features import Params  # noqa: PLC0415
+
+    torch.manual_seed(23)
+    device = torch.device("cuda")
+    arch = ARCHS[1]
+    net = timm.create_model(
+        arch, img_size=64, depth=2, embed_dim=192, num_heads=3, num_classes=0, dynamic_img_size=True
+    ).eval()
+    monkeypatch.setattr(Kernels, "network", lambda _self, _ctx: copy.deepcopy(net))
+
+    def make(ref: str, *, stream: bool = False, fp32: bool = False) -> Kernels:
+        ctx = SimpleNamespace(
+            card=features.model_card(ref),
+            variant=SimpleNamespace(ref=ref),
+            user_state=None,
+            user_weights=None,
+            mode="kernels",
+            device=device,
+            dtype="float16",
+            torch_dtype=torch.float16,
+            params=Params("timm", arch, fp16_accumulate=False, fp32_accumulate=fp32, stream=stream),
+        )
+        return Kernels(ctx)  # ty: ignore[invalid-argument-type]
+
+    with torch.inference_mode():
+        native = make("bioclip-2@1")
+        streamed = make("bioclip-2@1", stream=True)
+        precise = make("bioclip-2@1", fp32=True)
+        standard = make("bioclip@1")
+        for b, h, w in ((1, 64, 64), (2, 32, 96), (1, 64, 80)):
+            x = torch.randn(b, 3, h, w, device=device)
+            reference = precise if h * w <= 64**2 else standard
+            expected = reference(x, (1,))
+            for runner in (native, streamed):
+                torch.testing.assert_close(runner(x, (1,)), expected, rtol=0, atol=0)
+                actual = runner(x, ())
+                for key in ("last_hidden_state", "pooler_output"):
+                    torch.testing.assert_close(actual[key], expected[key], rtol=0, atol=0)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("arch", ARCHS[:3])
+def test_tower_short_norm_keeps_hidden_states(arch: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace  # noqa: PLC0415
+    from unittest.mock import Mock  # noqa: PLC0415
+
+    from fastforks.kernels import torch_ln  # noqa: PLC0415
+    from fastforks.shared.libnet.features import Params, TowerKernels  # noqa: PLC0415
+
+    torch.manual_seed(19)
+    net = timm.create_model(
+        arch, img_size=64, depth=2, embed_dim=128, num_heads=2, num_classes=0, dynamic_img_size=True
+    ).eval()
+    for p in net.parameters():
+        p.data.add_(0.02 * torch.randn_like(p))
+    monkeypatch.setattr(TowerKernels, "network", lambda _self, _ctx: net)
+    ctx = SimpleNamespace(
+        card=SimpleNamespace(kernel_libs_on=lambda _device: ("torch_ln",)),
+        user_weights=None,
+        user_state=None,
+        dtype="float16",
+        device=torch.device("cuda"),
+        torch_dtype=torch.float16,
+        params=Params("timm", arch, fp16_accumulate=False, fp32_accumulate=False),
+        mode="kernels",
+    )
+    runner = TowerKernels(ctx)  # ty: ignore[invalid-argument-type]
+    assert runner.walk.plain_norms
+    assert torch_ln.patch(runner) >= 4
+    monkeypatch.setattr(torch_ln, "_eager_limit", lambda _device: 384 * 1024)
+    native = Mock(wraps=torch_ln.dense_native)
+    monkeypatch.setattr(torch_ln, "dense_native", native)
+    x = torch.randn(2, 3, 64, 80, device="cuda")
+    with torch.inference_mode():
+        actual = runner(x, (0, 1, 2))
+        # QuickGELU uses the folded affine in norm2 instead of the original parameters.
+        assert native.call_count == (2 if "quickgelu" in arch else 4)
+        native.reset_mock()
+        runner.walk.plain_norms = False
+        expected = runner(x, (0, 1, 2))
+        native.assert_not_called()
+    assert "hidden_states" in actual
+    torch.testing.assert_close(actual, expected, rtol=0, atol=0)

@@ -9,10 +9,17 @@ development); `--cuda-home` selects another one, `--ccbin` its host compiler. CU
 `rsqrt` declarations of glibc >= 2.42 unless patched (`shared/patches/cuda13.0-glibc2.42-rsqrt.patch`); the check
 below uses the glibc the host compiler builds against.
 
+Use `--symbols` to refresh function hashes after a change to the hash calculation. Each selected manifest must
+match the build configuration and CUDA sources. If any differ, the command leaves all selected manifests unchanged.
+
 On Windows x64 it builds the `shared` libraries as DLLs into `manifest.windows.toml`. Cubin libraries are built on
 Linux and load on Windows too, except one with a kernel parameter over 4 KB. Its parameter metadata (`.nv.info`)
 differs by host OS, and the Windows driver rejects a Linux-built one (`CUDA_ERROR_INVALID_IMAGE`). Such a library gets
 a Windows cubin build: name it explicitly on Windows (it is rebuilt by default once it has a `manifest.windows.toml`).
+On aarch64 Linux (Jetson) it builds every library for the Orin's sm_87, plus compute_87 PTX that the driver of a newer
+aarch64 GPU (Jetson Thor, DGX Spark, GH200) JIT-compiles, into `manifest.aarch64.toml`, with the JetPack toolkit:
+`--cuda-home /usr/local/cuda`.
+
 It needs the MSVC build tools (Visual Studio 2022 Build Tools, C++ workload),
 found through vswhere; `--ccbin` is unused there. The DLLs link the CUDA runtime and the C runtime statically (/MT),
 export only the `extern "C"` API (a .def file) and are linked with /Brepro (no time stamps).
@@ -24,24 +31,31 @@ import argparse
 import hashlib
 import json
 import os
+import platform
 import re
 import shutil
 import subprocess
 import sys
-import tomllib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+if sys.version_info >= (3, 11):
+    import tomllib
+else:  # Python 3.10: fastforks-core depends on tomli there
+    import tomli as tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
 LIBS = ROOT / "src" / "fastforks" / "kernels"
 sys.path.insert(0, str(ROOT / "src"))
 # Provisional host: one HF repo, a folder per library.
-URL = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+URL = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 # Bump when the nvcc command line changes: it is part of the build id, so other flags give other ids.
 # 2: shared libraries strip their symbol table (it named nvcc's per-process temp file); 3: static libstdc++;
 # 4: compile from STAGE (nvcc names internal-linkage symbols after the absolute source path)
 RECIPE = "4"
 WINDOWS = sys.platform == "win32"
+JETSON = sys.platform == "linux" and platform.machine() == "aarch64"
+JETSON_TARGETS = ["sm_87", "compute_87"]  # every Jetson Orin; the PTX is JIT-compiled on newer aarch64 GPUs (Thor)
 # Fixed, so every checkout compiles the same source path; build_lib refuses it unless it is ours and private.
 STAGE = Path(r"C:\fastforks-build" if WINDOWS else "/tmp/fastforks-build")  # noqa: S108 - owner (and mode) checked
 # Windows stand-ins for POSIX headers some sources include (`<dlfcn.h>`): on the include path of the DLL builds that
@@ -138,6 +152,8 @@ def msvc_env() -> dict[str, str]:
 
 def manifest_name() -> str:
     """The manifest a build writes: a Windows build (DLL, or cubin) has its own, next to the Linux one."""
+    if JETSON:
+        return "manifest.aarch64.toml"
     return "manifest.windows.toml" if WINDOWS else "manifest.toml"
 
 
@@ -227,23 +243,36 @@ def c_exports(lib_dir: Path, cfg: dict) -> list[str]:
     return exports((lib_dir / s).read_text(encoding="utf-8") for s in cfg["sources"])
 
 
-def symbol_lines(lib_dir: Path, toolchain: dict) -> list[str]:
+def symbol_lines(lib_dir: Path, toolchain: dict, sources_sha256: str) -> list[str]:
     """The manifest's `[symbols]` table: a hash per exported function (see `fastforks._core.kernel_symbols`)."""
     from fastforks._core.kernel_symbols import library_symbols  # noqa: PLC0415
 
-    hashes = library_symbols(lib_dir, (lib_dir / "build.toml").read_text(encoding="utf-8"), toolchain)
+    hashes = library_symbols(
+        lib_dir, lf_bytes(lib_dir / "build.toml").decode(), toolchain, sources_sha256=sources_sha256
+    )
     return ["", "[symbols]", *(f'{k} = "{v}"' for k, v in hashes.items())]
 
 
-def refresh_symbols(name: str) -> None:
-    """Rewrite only the `[symbols]` table of an existing manifest (no rebuild, same `build_id`)."""
+def _symbol_update(name: str) -> tuple[Path, str]:
+    """Prepare only the `[symbols]` table of an existing manifest (no rebuild, same `build_id`)."""
     lib_dir = LIBS / name
     path = lib_dir / manifest_name()
     path = path if path.is_file() else lib_dir / "manifest.toml"  # a cubin library without a Windows build
     text = path.read_text(encoding="utf-8")
     text = text.split("\n\n[symbols]", 1)[0].rstrip("\n")
-    toolchain = tomllib.loads(text)["toolchain"]
-    path.write_text("\n".join([text, *symbol_lines(lib_dir, toolchain)]) + "\n", encoding="utf-8", newline="\n")
+    raw = tomllib.loads(text)
+    lines = symbol_lines(lib_dir, raw["toolchain"], raw["sources_sha256"])
+    return path, "\n".join([text, *lines]) + "\n"
+
+
+def refresh_symbols(*names: str) -> None:
+    """Check all requested builds before writing any changes to their recorded function hashes."""
+    try:
+        updates = [_symbol_update(name) for name in names]
+    except ValueError as exc:
+        sys.exit(str(exc))
+    for path, text in updates:
+        path.write_text(text, encoding="utf-8", newline="\n")
 
 
 def nvcc_cmd(  # noqa: PLR0913, PLR0917 - internal helper, all inputs needed
@@ -372,7 +401,9 @@ def build_lib(  # noqa: PLR0913, PLR0917 - internal helper, all inputs needed
     out_dir = ROOT / "build" / "kernels" / name
     out_dir.mkdir(parents=True, exist_ok=True)
     ext = ".fatbin" if cfg["kind"] == "cubin" else ".dll" if WINDOWS else ".so"
-    files = {t: out_dir / f"{name}-{build_id}-{t}{ext}" for t in cfg["targets"]}
+    targets = JETSON_TARGETS if JETSON else cfg["targets"]
+    suffix = "-aarch64" if JETSON and cfg["kind"] == "shared" else ""
+    files = {t: out_dir / f"{name}-{build_id}-{t}{suffix}{ext}" for t in targets}
     tools = os.pathsep.join(str(d) for d in (cuda / "bin", cuda / "nvvm" / "bin"))
     if WINDOWS:  # module-definition file: the DLL's exports (the import library is not written)
         exports = out_dir / f".{name}-{build_id}.def"
@@ -400,7 +431,7 @@ def build_lib(  # noqa: PLR0913, PLR0917 - internal helper, all inputs needed
         tmp.replace(files[target])
 
     with ThreadPoolExecutor(jobs) as pool:
-        list(pool.map(one, cfg["targets"]))
+        list(pool.map(one, targets))
     exports.unlink()
     meta = tomllib.loads((lib_dir / "meta.toml").read_text(encoding="utf-8"))
     lines = [
@@ -410,7 +441,7 @@ def build_lib(  # noqa: PLR0913, PLR0917 - internal helper, all inputs needed
         f'toolkit = "{tk}"',
         f'sources_sha256 = "{src.hexdigest()}"  # build.toml + sources, checked by the tests',
         f'kind = "{cfg["kind"]}"',
-        *(['os = "windows"'] if WINDOWS else []),
+        *(['os = "windows"'] if WINDOWS else ['os = "linux-aarch64"'] if JETSON else []),
         f'url = "{URL}"',
         f"licence = {json.dumps(meta['licence'])}",
         f"derived_from = {json.dumps(meta['derived_from'])}",
@@ -423,7 +454,7 @@ def build_lib(  # noqa: PLR0913, PLR0917 - internal helper, all inputs needed
     for t, p in files.items():
         digest = hashlib.sha256(p.read_bytes()).hexdigest()
         lines.append(f'{t} = {{ name = "{p.name}", sha256 = "{digest}", size = {p.stat().st_size} }}')
-    lines += symbol_lines(lib_dir, toolchain)
+    lines += symbol_lines(lib_dir, toolchain, src.hexdigest())
     (lib_dir / manifest_name()).write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
     print(f"{name}@{build_id}: {sum(p.stat().st_size for p in files.values()) / 2**20:.1f} MB")
 
@@ -438,8 +469,8 @@ def main() -> None:
     ap.add_argument("--symbols", action="store_true", help="only refresh the [symbols] tables (no build)")
     a = ap.parse_args()
     if a.symbols:
-        for name in a.libs or sorted(p.parent.name for p in LIBS.glob("*/build.toml")):
-            refresh_symbols(name)
+        names = a.libs or sorted(p.parent.name for p in LIBS.glob("*/build.toml"))
+        refresh_symbols(*names)
         return
     cuda = a.cuda_home or pip_cuda_home()
     tk, _ = toolkit(cuda / "bin" / "nvcc")

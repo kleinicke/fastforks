@@ -66,10 +66,6 @@ _NOT_TRACEABLE = {  # module() runs, but neither dynamo nor torch.export capture
     "resplat-small-dl3dv@1": (
         "the portable kNN pooling calls torch ops that return non-Tensors: 38 graph breaks (card limitation)"
     ),
-    "cotracker3-online@1": (
-        "point tracking: the online window loop is data-dependent "
-        "(6 graph breaks; export guards on data; card limitation)"
-    ),
     "omni-dc@1": "the conjugate-gradient solve runs until convergence: a data-dependent step count (card limitation)",
 }
 _GRAPH_BREAKS = {  # torch.compile graph-breaks (fine without fullgraph); torch.export captures the graph

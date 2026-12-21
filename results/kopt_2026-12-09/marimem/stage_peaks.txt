@@ -1,0 +1,4 @@
+marigold-v2-depth@1: stream=True, transformer blocks are uploaded per block from pinned host memory
+portable resident 416 call peak 794 stages (base, peak) MiB {'encode': (421, 777), 'dit': (422, 619), 'decode': (422, 794)}
+marigold-v2-depth@1: stream=True, transformer blocks are uploaded per block from pinned host memory
+kernels resident 416 call peak 794 stages (base, peak) MiB {'encode': (421, 777), 'dit': (422, 581), 'decode': (422, 794)}

@@ -51,16 +51,16 @@ venue = "ICCV 2023"
 id = "sam-vit-b"
 revision = 1
 params = { embed_dim = 768, depth = 12, num_heads = 12 }
-weights = [{ name = "sam_vit_b_01ec64.pth", size = 375042383, sha256 = "ec2df62732614e57411cdcf32a23ffdf28910380d03139ee0f4fcbe91eb8c912", url = "https://dl.fbaipublicfiles.com/segment_anything/sam_vit_b_01ec64.pth" }]
+weights = [{ name = "sam_vit_b_01ec64.pth", size = 375042383, sha256 = "ec2df62732614e57411cdcf32a23ffdf28910380d03139ee0f4fcbe91eb8c912", url = "https://dl.fbaipublicfiles.com/segment_anything/sam_vit_b_01ec64.pth", fp16 = { name = "sam-vit-b-fp16.safetensors", size = 202356776, sha256 = "6d1b39d147c15ae1282410b6d5009a9fca38323fb11ec0b3efd623a3ee8bdf4d", url = "https://huggingface.co/fastforks/sam-vit-b-fp16/resolve/5f23d5ae2fc31ccc3cce04fa85515209ceebe262/sam-vit-b-fp16.safetensors" } }]
 
 [[variants]]
 id = "sam-vit-l"
 revision = 1
 params = { embed_dim = 1024, depth = 24, num_heads = 16 }
-weights = [{ name = "sam_vit_l_0b3195.pth", size = 1249524607, sha256 = "3adcc4315b642a4d2101128f611684e8734c41232a17c648ed1693702a49a622", url = "https://dl.fbaipublicfiles.com/segment_anything/sam_vit_l_0b3195.pth" }]
+weights = [{ name = "sam_vit_l_0b3195.pth", size = 1249524607, sha256 = "3adcc4315b642a4d2101128f611684e8734c41232a17c648ed1693702a49a622", url = "https://dl.fbaipublicfiles.com/segment_anything/sam_vit_l_0b3195.pth", fp16 = { name = "sam-vit-l-fp16.safetensors", size = 642169584, sha256 = "7d0d5606a1bdfbfc4442900cd7f7e4890c4ab7904cd32846d76d8293e15fde0a", url = "https://huggingface.co/fastforks/sam-vit-l-fp16/resolve/718470ee0cf27337c3b68c97d73c163f65d0783d/sam-vit-l-fp16.safetensors" } }]
 
 [[variants]]
 id = "sam-vit-h"
 revision = 1
 params = { embed_dim = 1280, depth = 32, num_heads = 16 }
-weights = [{ name = "sam_vit_h_4b8939.pth", size = 2564550879, sha256 = "a7bf3b02f3ebf1267aba913ff637d9a2d5c33d3173bb679e46d9f338c26f262e", url = "https://dl.fbaipublicfiles.com/segment_anything/sam_vit_h_4b8939.pth" }]
+weights = [{ name = "sam_vit_h_4b8939.pth", size = 2564550879, sha256 = "a7bf3b02f3ebf1267aba913ff637d9a2d5c33d3173bb679e46d9f338c26f262e", url = "https://dl.fbaipublicfiles.com/segment_anything/sam_vit_h_4b8939.pth", fp16 = { name = "sam-vit-h-fp16.safetensors", size = 1302337080, sha256 = "4745a3abec96cd1adbe591610ca8f85705272021d88a23698190829cb240565e", url = "https://huggingface.co/fastforks/sam-vit-h-fp16/resolve/a4c5458ea932bf7125504d8916cb1a10183a59df/sam-vit-h-fp16.safetensors" } }]

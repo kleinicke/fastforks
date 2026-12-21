@@ -4,7 +4,7 @@ build_id = "68b5e0762d81"
 toolkit = "13.0"
 sources_sha256 = "0d2a51a22755628ebe459a5840cae881dfae4aaf54f10b41baee78795a0547ed"  # build.toml + sources, checked by the tests
 kind = "cubin"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0"
 derived_from = "fastforks; the per-element arithmetic of resize_cat (same bits)"
 

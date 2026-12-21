@@ -1,0 +1,75 @@
+Traceback (most recent call last):
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v042k/results/kopt_2026-12-09/stale/memprobe/probe.py", line 13, in <module>
+    model = importlib.import_module(f"fastforks.{task}").load(ref, mode=mode, dtype="float16", device="cuda")
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/_core/arguments.py", line 139, in load
+    return fn(*args, **kwargs)
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/_core/api.py", line 186, in load
+    return core.load_model(
+           ~~~~~~~~~~~~~~~^
+        task, model, model_cls, mode=mode, device=device, dtype=dtype, options=options, weights=weights
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/_core/model.py", line 1175, in load_model
+    return load_variant(
+        task, card, variant, cls, mode=mode, device=device, dtype=dtype, options=options, weights=weights
+    )
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/_core/model.py", line 1300, in load_variant
+    return _build(
+        cls, card, variant, mode=mode, device=dev, options=opts, fp32=fp32, want=want, weights=files, state=state
+    )
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/_core/model.py", line 1807, in _build
+    dtype = compute_dtype(card, rcls, mode, device, fp32=fp32, want=want)
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/_core/model.py", line 1692, in compute_dtype
+    raise OptionsError(msg)
+fastforks._core.errors.OptionsError: xfeat portable cannot compute in float16; dtype must be one of ['float32']
+Traceback (most recent call last):
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v042k/results/kopt_2026-12-09/stale/memprobe/probe.py", line 13, in <module>
+    model = importlib.import_module(f"fastforks.{task}").load(ref, mode=mode, dtype="float16", device="cuda")
+  File "/home/florian/.cache/ff_r5_tmp/tmp_v042k/oldsrc/c5a6257f8/src/fastforks/_core/arguments.py", line 139, in load
+    return fn(*args, **kwargs)
+  File "/home/florian/.cache/ff_r5_tmp/tmp_v042k/oldsrc/c5a6257f8/src/fastforks/_core/api.py", line 186, in load
+    return core.load_model(
+           ~~~~~~~~~~~~~~~^
+        task, model, model_cls, mode=mode, device=device, dtype=dtype, options=options, weights=weights
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "/home/florian/.cache/ff_r5_tmp/tmp_v042k/oldsrc/c5a6257f8/src/fastforks/_core/model.py", line 1139, in load_model
+    return load_variant(
+        task, card, variant, cls, mode=mode, device=device, dtype=dtype, options=options, weights=weights
+    )
+  File "/home/florian/.cache/ff_r5_tmp/tmp_v042k/oldsrc/c5a6257f8/src/fastforks/_core/model.py", line 1255, in load_variant
+    return _build(
+        cls, card, variant, mode=mode, device=dev, options=opts, fp32=fp32, want=want, weights=files, state=state
+    )
+  File "/home/florian/.cache/ff_r5_tmp/tmp_v042k/oldsrc/c5a6257f8/src/fastforks/_core/model.py", line 1753, in _build
+    dtype = compute_dtype(card, rcls, mode, device, fp32=fp32, want=want)
+  File "/home/florian/.cache/ff_r5_tmp/tmp_v042k/oldsrc/c5a6257f8/src/fastforks/_core/model.py", line 1638, in compute_dtype
+    raise OptionsError(msg)
+fastforks._core.errors.OptionsError: xfeat portable cannot compute in float16; dtype must be one of ['float32']
+Traceback (most recent call last):
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v042k/results/kopt_2026-12-09/stale/memprobe/probe.py", line 13, in <module>
+    model = importlib.import_module(f"fastforks.{task}").load(ref, mode=mode, dtype="float16", device="cuda")
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/_core/arguments.py", line 139, in load
+    return fn(*args, **kwargs)
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/_core/api.py", line 186, in load
+    return core.load_model(
+           ~~~~~~~~~~~~~~~^
+        task, model, model_cls, mode=mode, device=device, dtype=dtype, options=options, weights=weights
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/_core/model.py", line 1175, in load_model
+    return load_variant(
+        task, card, variant, cls, mode=mode, device=device, dtype=dtype, options=options, weights=weights
+    )
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/_core/model.py", line 1300, in load_variant
+    return _build(
+        cls, card, variant, mode=mode, device=dev, options=opts, fp32=fp32, want=want, weights=files, state=state
+    )
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/_core/model.py", line 1807, in _build
+    dtype = compute_dtype(card, rcls, mode, device, fp32=fp32, want=want)
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/_core/model.py", line 1692, in compute_dtype
+    raise OptionsError(msg)
+fastforks._core.errors.OptionsError: xfeat portable cannot compute in float16; dtype must be one of ['float32']

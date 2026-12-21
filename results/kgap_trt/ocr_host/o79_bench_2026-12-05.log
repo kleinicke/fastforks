@@ -1,0 +1,25 @@
+ppocrv6-tiny@1 (1080, 1920) 22 equal boxes 4.282 -> 3.695 | mar 0.719 -> 0.559 | grown 0.754 -> 0.581
+ppocrv6-tiny@1 (720, 1280) 22 equal boxes 3.837 -> 3.323 | mar 0.689 -> 0.537 | grown 0.753 -> 0.580
+ppocrv6-tiny@1 (1920, 1080) 25 equal boxes 6.016 -> 5.029 | mar 1.053 -> 0.787 | grown 0.756 -> 0.577
+ppocrv6-tiny@1 (1500, 1100) 22 equal boxes 5.160 -> 4.370 | mar 0.856 -> 0.646 | grown 0.759 -> 0.581
+ppocrv5-mobile@1 (1080, 1920) 22 equal boxes 5.141 -> 4.423 | mar 0.860 -> 0.648 | grown 0.759 -> 0.581
+ppocrv5-mobile@1 (720, 1280) 22 equal boxes 4.147 -> 3.604 | mar 0.728 -> 0.558 | grown 0.757 -> 0.581
+ppocrv5-mobile@1 (1920, 1080) 57 equal boxes 8.420 -> 7.193 | mar 1.170 -> 0.909 | grown 0.885 -> 0.698
+ppocrv5-mobile@1 (1500, 1100) 23 equal boxes 5.938 -> 5.071 | mar 0.930 -> 0.701 | grown 0.764 -> 0.583
+ppocrv6-medium@1 (1080, 1920) 22 equal boxes 4.399 -> 3.802 | mar 0.721 -> 0.558 | grown 0.761 -> 0.583
+ppocrv6-medium@1 (720, 1280) 22 equal boxes 3.487 -> 3.036 | mar 0.581 -> 0.456 | grown 0.758 -> 0.581
+ppocrv6-medium@1 (1920, 1080) 22 equal boxes 6.247 -> 5.310 | mar 0.887 -> 0.665 | grown 0.750 -> 0.576
+ppocrv6-medium@1 (1500, 1100) 22 equal boxes 5.225 -> 4.436 | mar 0.855 -> 0.643 | grown 0.757 -> 0.581
+ppocrv6-tiny@1 (1080, 1920) comp hulls 0.436 -> 0.227
+ppocrv6-tiny@1 (720, 1280) comp hulls 0.336 -> 0.182
+ppocrv6-tiny@1 (1920, 1080) comp hulls 0.895 -> 0.440
+ppocrv6-tiny@1 (1500, 1100) comp hulls 0.652 -> 0.323
+ppocrv5-mobile@1 (1080, 1920) comp hulls 0.515 -> 0.259
+ppocrv5-mobile@1 (720, 1280) comp hulls 0.362 -> 0.193
+ppocrv5-mobile@1 (1920, 1080) comp hulls 1.469 -> 0.782
+ppocrv5-mobile@1 (1500, 1100) comp hulls 0.719 -> 0.352
+ppocrv6-medium@1 (1080, 1920) comp hulls 0.463 -> 0.247
+ppocrv6-medium@1 (720, 1280) comp hulls 0.295 -> 0.167
+ppocrv6-medium@1 (1920, 1080) comp hulls 0.813 -> 0.402
+ppocrv6-medium@1 (1500, 1100) comp hulls 0.646 -> 0.329
+bad 0

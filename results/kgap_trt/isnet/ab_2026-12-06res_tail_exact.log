@@ -1,0 +1,3 @@
+/home/florian/.cache/ff_r5_tmp/la_out/isnet_1080x1920_before.pt vs /home/florian/.cache/ff_r5_tmp/la_out/isnet_1080x1920_after.pt: max 3.728e-03 mean 2.146e-06 p99 1.501e-05
+/home/florian/.cache/ff_r5_tmp/la_out/u2netp_1080x1920_before.pt vs /home/florian/.cache/ff_r5_tmp/la_out/u2netp_1080x1920_after.pt: max 7.448e-02 mean 6.614e-04 p99 9.729e-03
+/home/florian/.cache/ff_r5_tmp/la_out/u2net_1080x1920_before.pt vs /home/florian/.cache/ff_r5_tmp/la_out/u2net_1080x1920_after.pt: max 4.067e-02 mean 6.562e-04 p99 7.210e-03

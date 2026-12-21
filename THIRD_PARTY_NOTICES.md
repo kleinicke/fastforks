@@ -254,3 +254,12 @@ CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
 ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 POSSIBILITY OF SUCH DAMAGE.
 ```
+
+## LoopMap and Pi3X
+
+LoopMap code and weights use the FAIR Noncommercial Research License. The license is included in
+`src/fastforks/multiview/models/loopmap/LICENSE`. The checkpoint requires separate access from Meta.
+
+Pi3X code uses BSD-3-Clause, with Apache-2.0 DINOv2 and rotary embedding components shared with Pi3.
+The projective positional encoding implementation carries its MIT notice in `pi3x/net/layers/prope.py`.
+Pi3X weights use CC BY-NC 4.0. Both model cards identify their pinned upstream revisions and checkpoint hashes.

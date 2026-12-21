@@ -17,6 +17,7 @@ from pathlib import Path
 import torch
 
 from fastforks._core.kernels import cuda_device, current_stream, half_rate_fp32_acc, shared_library
+from fastforks.kernels._gemm import gemm_tile, row_stride
 
 _P = ctypes.c_void_p
 _I = ctypes.c_int
@@ -49,6 +50,13 @@ def swiglu_rows(t: torch.Tensor) -> torch.Tensor:
     return torch.stack((g, u), 1).flatten(0, 2).contiguous()
 
 
+def pack_swiglu_(linear: torch.nn.Linear) -> None:
+    """Replace gate/up projection rows once before using the SwiGLU epilogue for inference."""
+    linear.weight = torch.nn.Parameter(swiglu_rows(linear.weight), requires_grad=False)
+    if linear.bias is not None:
+        linear.bias = torch.nn.Parameter(swiglu_rows(linear.bias), requires_grad=False)
+
+
 def rope_rows(t: torch.Tensor, width: int) -> torch.Tensor:
     """Packed `[q; k; v]` rows (`[3 width, ...]`) in the order of the `rope` epilogue.
 
@@ -57,18 +65,6 @@ def rope_rows(t: torch.Tensor, width: int) -> torch.Tensor:
     qk, v = t[: 2 * width], t[2 * width :]
     lo, hi = qk.unflatten(0, (-1, 2, 8, 4)).unbind(1)
     return torch.cat((torch.stack((lo, hi), 2).flatten(0, 3), v)).contiguous()
-
-
-def _rows(t: torch.Tensor, m: int, n: int, what: str) -> int:
-    """Row stride of a `[m, n]` fp16 matrix with unit column stride (any leading shape flattened)."""
-    if t.dtype != torch.float16 or t.stride(-1) != 1 or t.numel() != m * n:
-        msg = f"vit_gemm: {what} must be fp16 [{m}, {n}] with contiguous rows, got {tuple(t.shape)} {t.dtype}"
-        raise ValueError(msg)
-    try:
-        return t.view(m, n).stride(0)
-    except RuntimeError:
-        msg = f"vit_gemm: {what} rows are not evenly strided: {tuple(t.shape)} / {t.stride()}"
-        raise ValueError(msg) from None
 
 
 def _vector(t: torch.Tensor | None, dtype: torch.dtype, n: int, what: str) -> int | None:
@@ -86,6 +82,7 @@ class VitGemm:
     Attributes:
         tag: `name@build_id:target`.
         sms: Number of SMs of the device (tile rule).
+        integrated: A Jetson-class GPU (`integrated_gemm_cfg`).
         full_rate: The card runs fp32-accumulate tensor-core math at full rate (datacenter / pro cards, not GeForce).
     """
 
@@ -96,7 +93,10 @@ class VitGemm:
             KernelUnavailableError: No usable binary for this GPU / driver.
         """
         self.lib, self.tag = shared_library(Path(__file__).with_name("manifest.toml"), device)
-        self.sms = torch.cuda.get_device_properties(device).multi_processor_count
+        props = torch.cuda.get_device_properties(device)
+        self.sms = props.multi_processor_count
+        self.capability = (props.major, props.minor)
+        self.integrated = bool(props.is_integrated)
         self.full_rate = not half_rate_fp32_acc(device)
         self.lib.vit_gemm.argtypes = [_I, _I, _I, _I, _P, _I, _P, ctypes.POINTER(EpiArgs), _P]
 
@@ -106,15 +106,9 @@ class VitGemm:
         On full-rate cards 128x256 for deep (K >= 1024) GEMMs of >= 4 waves of such tiles, else 128x128 for >= 2
         waves, else narrower.
         """
-
-        def tiles(tm: int, tn: int) -> int:
-            return -(-m // tm) * -(-n // tn)
-
-        if self.full_rate and k >= 1024 and tiles(128, 256) >= 4 * self.sms:  # noqa: PLR2004
-            return 4
-        if tiles(128, 128) >= 2 * self.sms:
-            return 0
-        return 2 if tiles(128, 64) >= self.sms else 3
+        return gemm_tile(
+            m, n, k, self.sms, capability=self.capability, integrated=self.integrated, full_rate=self.full_rate
+        )
 
     def gemm(  # noqa: PLR0913 - the epilogue terms
         self,
@@ -142,7 +136,7 @@ class VitGemm:
         k = x.shape[-1]
         m = x.numel() // k
         n = w.shape[0]
-        lda = _rows(x, m, k, "x")
+        lda = row_stride(x, m, k, "x", "vit_gemm")
         if w.dtype != torch.float16 or not w.is_contiguous() or w.shape[1] != k:
             msg = f"vit_gemm: weight must be contiguous fp16 [N, {k}], got {tuple(w.shape)}"
             raise ValueError(msg)
@@ -153,9 +147,9 @@ class VitGemm:
             _vector(bias, torch.float16, n, "bias"),
             _vector(scale, torch.float32, n, "scale"),
             None if res is None else res.data_ptr(),
-            0 if res is None else _rows(res, m, n, "res"),
+            0 if res is None else row_stride(res, m, n, "res", "vit_gemm"),
             y.data_ptr(),
-            _rows(y, m, ny, "out"),
+            row_stride(y, m, ny, "out", "vit_gemm"),
             _SWIGLU if swiglu else _GEGLU if geglu else _GELU if gelu else _PLAIN,
         )
         if rope is not None:

@@ -145,7 +145,8 @@ class Kernels(Runner):
     batch = None
     Params = Params
     prompt_depth = "required"
-    _GRAPH_PIXELS = 384 * 576  # fixed: cap both the processed image and prompt (ViT-S)
+    # Linux checks the exact request against a measured profile before capture.
+    _GRAPH_PIXELS = 640_000 if sys.platform == "linux" else 384 * 576
 
     def __init__(self, ctx: Context) -> None:
         """Build the network on the CPU, convert it, move it to the device."""
@@ -158,7 +159,7 @@ class Kernels(Runner):
         self._graphs = SmallShapeGraphs(
             self._predict,
             pixels=self._GRAPH_PIXELS,
-            enabled=ctx.params.cuda_graphs and ctx.params.arch == "vits",
+            enabled=ctx.params.cuda_graphs and (ctx.params.arch == "vits" or sys.platform == "linux"),
             capture_after=2,
             size=self._graph_pixels,
             one_shape=True,

@@ -252,12 +252,13 @@ class _Fuse(nn.Module):
 
 
 class _Maps(nn.Module):
-    """`Head.maps` of one map as a module, for `optimize`: a float32 copy of only that map's layers."""
+    """`Head.maps` of one map as a module, for `optimize`: only that map's layers, in float32."""
 
     def __init__(self, head: Head, i: int) -> None:
         super().__init__()
-        self.head = copy.deepcopy(head)
-        for name, layers in list(self.head.named_children()):
+        self.head = type(head).__new__(type(head))  # no copy: the original head is dropped after the maps
+        nn.Module.__init__(self.head)
+        for name, layers in head.named_children():
             setattr(self.head, name, nn.ModuleList([layers[i]]))  # ty: ignore[not-subscriptable] - ModuleLists
         self.head.float()
 
@@ -284,7 +285,7 @@ class Kernels(Portable):
         super().__init__(ctx)
         net = self.net
         fast = functools.partial(optimize, mode="kernels", device=ctx.device, family="cnn")
-        self.backbone = fast(copy.deepcopy(net.backbone).float())
+        self.backbone = fast(net.backbone.float())
         self.neck = net.neck.half()
         self.fuse = None
         if NECK_KERNELS and precise_conv.available(ctx.device):

@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import functools
 import logging
+from typing import Any
 
 import torch
 import torch.nn.functional as F
@@ -167,8 +168,11 @@ def attend_rp(
         return None
     rh, rw, _ = rel
     q, k, v = (t.transpose(1, 2) for t in qkv.view(b, n, 3, nh, d).unbind(2))
-    r_q = q.transpose(1, 2).reshape(b, h, w, nh, d)
-    rel_h = torch.einsum("bhwnc,hkc->bnhwk", r_q, rh).reshape(b, nh, n, h)
+    # q copied once to `[B, h, w, heads, d]`; the height terms as one bmm per (image, row) written in the token-major
+    # layout the kernel reads through its strides (the einsum copied q twice and its output once; same bits).
+    r_q = q.transpose(1, 2).reshape(b, h, w, nh, d).contiguous()
+    rh_t = rh.transpose(1, 2).expand(b, h, d, rh.shape[1]).reshape(b * h, d, rh.shape[1])
+    rel_h = torch.bmm(r_q.view(b * h, w * nh, d), rh_t).view(b, n, nh, -1).transpose(1, 2)
     rel_w = torch.einsum("bhwnc,wkc->bnhwk", r_q, rw).reshape(b, nh, n, w)
     try:
         o = flash_hacc.attention_rp(q, k, v, rel_h, rel_w, w, fp16_scores=fp16_scores)
@@ -212,3 +216,39 @@ def attend_rows(  # noqa: PLR0913, PLR0917 - the operands
     x = x.view(hp // wh, wh, wp // ww, ww, 3 * c).transpose(1, 2).reshape(-1, wh * ww, 3 * c)
     o = attend(x, nh, rel, window).transpose(1, 2).reshape(hp // wh, wp // ww, wh, ww, c)
     return o.transpose(1, 2).reshape(hp, wp, c)[:gh, :gw].reshape(gh * gw, c)
+
+
+# ------------------------------------------------------------------------------------------------ SAM ViT blocks
+def window_partition(x: torch.Tensor, ws: int) -> tuple[torch.Tensor, tuple[int, int]]:
+    """`[B, H, W, C]` -> zero-padded `[B * windows, ws, ws, C]` and the padded size (upstream `window_partition`)."""
+    b, h, w, c = x.shape
+    ph, pw = (ws - h % ws) % ws, (ws - w % ws) % ws
+    if ph or pw:
+        x = F.pad(x, (0, 0, 0, pw, 0, ph))
+    hp, wp = h + ph, w + pw
+    x = x.view(b, hp // ws, ws, wp // ws, ws, c).permute(0, 1, 3, 2, 4, 5).reshape(-1, ws, ws, c)
+    return x, (hp, wp)
+
+
+def window_unpartition(x: torch.Tensor, ws: int, pad_hw: tuple[int, int], hw: tuple[int, int]) -> torch.Tensor:
+    """Inverse of `window_partition` (upstream `window_unpartition`)."""
+    (hp, wp), (h, w) = pad_hw, hw
+    b = x.shape[0] // (hp * wp // ws // ws)
+    x = x.view(b, hp // ws, wp // ws, ws, ws, -1).permute(0, 1, 3, 2, 4, 5).reshape(b, hp, wp, -1)
+    return x[:, :h, :w] if (hp > h or wp > w) else x
+
+
+def onehot_keys(h: int, w: int, device: torch.device, dtype: torch.dtype) -> torch.Tensor:
+    """`[h * w, h + w]`: row `(kh, kw)` has a 1 in column `kh` and in column `h + kw`."""
+    eye_h = torch.eye(h, device=device, dtype=dtype)
+    eye_w = torch.eye(w, device=device, dtype=dtype)
+    return torch.cat([eye_h.repeat_interleave(w, 0), eye_w.repeat(h, 1)], 1)
+
+
+def attention(blk: Any, x: torch.Tensor, rel: Rel) -> torch.Tensor:  # noqa: ANN401 - upstream Block
+    """Upstream `Attention.forward` (relative positions) through SDPA: `[B, H, W, C]` -> `[B, H, W, C]`."""
+    a = blk.attn
+    b, h, w, c = x.shape
+    qkv = a.qkv(x.reshape(b, h * w, c))
+    o = attend(qkv, a.num_heads, rel, (h, w))
+    return a.proj(o.transpose(1, 2).reshape(b, h, w, c))

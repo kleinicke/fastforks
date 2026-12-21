@@ -138,7 +138,7 @@ class MlxIgevBase:
         """The motion encoder of lookup features `corr` (run dtype) and the float32 disparity."""
         dh = disp.astype(self.dtype)
         c1, c2, d1, d2, cv = self.enc
-        cor = bl.relu(bl.conv(bl.relu(bl.conv(corr, c1)), c2))
+        cor = bl.relu(bl.split_conv(bl.relu(bl.conv(corr, c1)), c2))
         flo = bl.relu(bl.conv(bl.relu(bl.conv(dh, d1)), d2))
         return mx.concatenate([bl.relu(bl.conv(mx.concatenate([cor, flo], axis=-1), cv)), dh], axis=-1)
 

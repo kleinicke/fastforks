@@ -25,6 +25,7 @@ avoid initializing PyTorch's whole stream pool. Other side work and unavailable 
 
 from __future__ import annotations
 
+import abc
 import contextlib
 import contextvars
 import ctypes
@@ -54,11 +55,26 @@ else:
 
 
 log = logging.getLogger("fastforks")
+_REPLAY_COUNT: contextvars.ContextVar[list[int] | None] = contextvars.ContextVar("replay_count", default=None)
+
+
+@contextlib.contextmanager
+def count_replays() -> Generator[list[int], None, None]:
+    """Count actual replays during a local calibration, including the first replay after capture."""
+    count = [0]
+    token = _REPLAY_COUNT.set(count)
+    try:
+        yield count
+    finally:
+        _REPLAY_COUNT.reset(token)
+
+
 _FAILED = 256  # fixed: shapes remembered as not capturable
 _LARGER = 2  # fixed: a new shape this many times larger than every held graph's input frees the graphs
 
 # serialises the warm-ups + captures on the shared capture stream (reentrant: a captured forward may hold it again)
 CAPTURE_LOCK = threading.RLock()
+_EDGE_TILE = object()
 _REQUEST: contextvars.ContextVar[object | None] = contextvars.ContextVar("cuda_graph_request", default=None)
 _GRAPH_ADMISSION: contextvars.ContextVar[bool | None] = contextvars.ContextVar("cuda_graph_admission", default=None)
 _NATIVE_CAPTURE: dict[tuple[int, int, int], torch.cuda.Stream | None] = {}  # PID, device, driver context ID
@@ -80,6 +96,19 @@ def graph_request(*, allow_replay: bool | None = None) -> Generator[None]:
             _GRAPH_ADMISSION.reset(admission)
         if request is not None:
             _REQUEST.reset(request)
+
+
+@contextlib.contextmanager
+def graph_tile(*, complete: bool) -> Generator[None]:
+    """Count complete tiles as separate calls without lifting the public request's replay policy.
+
+    A smaller border tile runs eagerly and leaves the full tile's buffers in place for the next row.
+    """
+    token = _REQUEST.set(object() if complete else _EDGE_TILE)
+    try:
+        yield
+    finally:
+        _REQUEST.reset(token)
 
 
 def graph_replay_allowed() -> bool:
@@ -239,6 +268,9 @@ def free_captured(e: BaseException, *, collect: bool = True) -> None:
 
 def _copy(out: Any) -> Any:  # noqa: ANN401 - a tensor or a list / tuple / dict of them
     """Fresh copies of a graph's output, in the same structure."""
+    # fixed feature grid dimensions are part of the captured shape
+    if out is None or type(out) is int:  # exact type: not a module
+        return out
     if isinstance(out, torch.Tensor):
         return out.clone()
     if isinstance(out, dict):
@@ -249,7 +281,8 @@ def _copy(out: Any) -> Any:  # noqa: ANN401 - a tensor or a list / tuple / dict 
 class GraphCache:
     """Replays `forward(*static inputs)` from a CUDA graph per key (see the module docstring).
 
-    `forward` returns a tensor or a list / tuple / dict of tensors; `run` returns the same structure of fresh copies.
+    `forward` returns a tensor or nested lists, tuples and dicts of optional tensors.
+    `run` returns the same structure with fresh copies.
     """
 
     def __init__(  # noqa: PLR0913 - cache sizing, reuse and capture policy
@@ -332,6 +365,8 @@ class GraphCache:
                 if before_replay is not None:
                     before_replay(static)
                 graph.replay()
+                if (count := _REPLAY_COUNT.get()) is not None:
+                    count[0] += 1
                 result = _copy(out) if post is None else post(out)
                 # Give release() sole ownership of the cached tensors before it can take the lock.
                 del entry, graph, static, out
@@ -570,7 +605,7 @@ class SmallShapeGraphs(Generic[_Output]):
         """`forward(*inputs)`, from a graph when the input is small, CUDA and its shape repeats."""
         x = inputs[0]
         cache = self.cache
-        if cache is None or not x.is_cuda:
+        if cache is None or not x.is_cuda or _REQUEST.get() is _EDGE_TILE:
             return self.forward(*inputs)
         allowed = graph_replay_allowed()
         if not allowed and not cache.graphs:
@@ -599,6 +634,126 @@ class SmallShapeGraphs(Generic[_Output]):
         """Free the graphs and their memory pool (no-op when graphs are off)."""
         if self.cache is not None:
             self.cache.release()
+
+
+class TunableImageStage(abc.ABC, Generic[_Output]):
+    """A runner with one fixed-resolution image stage eligible for local Linux CUDA calibration.
+
+    Implement `_forward_crop` and pass the transformed input to `_net`. Keep preprocessing, dynamic
+    decisions and output formatting outside this stage. Only one graph is retained per instance.
+    """
+
+    _max_graph_pixels = 1024**2
+    tune_portable_graphs = True
+    _graphs: SmallShapeGraphs[_Output] | None = None
+
+    @abc.abstractmethod
+    def _forward_crop(self, image: torch.Tensor, /) -> _Output:
+        """Compute the fixed-resolution network output from the transformed image."""
+
+    def _stage_pixels(self, image: torch.Tensor, /) -> int:
+        return image.shape[0] * image.shape[-2] * image.shape[-1]
+
+    def _make_graphs(self) -> SmallShapeGraphs[_Output]:
+        return SmallShapeGraphs(
+            self._forward_crop,
+            pixels=self._max_graph_pixels,
+            one_shape=True,
+            capture_warmup=False,
+            size=self._stage_pixels,
+        )
+
+    def _net(self, x: torch.Tensor) -> _Output:
+        if sys.platform != "linux" or torch.compiler.is_compiling() or not x.is_cuda:
+            return self._forward_crop(x)
+        if self._graphs is None:
+            if not graph_replay_allowed():
+                return self._forward_crop(x)
+            self._graphs = self._make_graphs()
+        return self._graphs(x)
+
+    def release_graphs(self) -> None:
+        """Release the network graph and its private device memory."""
+        if self._graphs is not None:
+            self._graphs.release()
+            self._graphs = None  # restore the eager path after a rejected calibration
+
+
+class TunableImageGraph(TunableImageStage["torch.Tensor"]):
+    """Keep the original warm-up and cache policy for fixed classifier and matting crops."""
+
+    def _make_graphs(self) -> SmallShapeGraphs[torch.Tensor]:
+        return SmallShapeGraphs(self._forward_crop, pixels=1024**2, graphs=1)
+
+
+_Net = TypeVar("_Net", bound="torch.nn.Module")
+
+
+class TunableUpscaler(TunableImageStage["torch.Tensor"], Generic[_Net]):
+    """Bound replay to one small padded patch. Keep the runner's layout and accumulation policy."""
+
+    net: _Net
+    _capture_after = 1
+
+    def _forward_crop(self, image: torch.Tensor, /) -> torch.Tensor:
+        return self.net(image)
+
+    def _make_graphs(self) -> SmallShapeGraphs[torch.Tensor]:
+        # A 256 x 256 patch already produces a megapixel at 4x. Avoid retaining larger graph pools.
+        return SmallShapeGraphs(
+            self._forward_crop, pixels=256**2, one_shape=True, capture_after=self._capture_after, capture_warmup=False
+        )
+
+
+class TunablePairStage(abc.ABC, Generic[_Output]):
+    """Offer a fixed pair of padded images for local Linux CUDA graph calibration.
+
+    Size the guard on the actual network inputs after any upscaling. Keep one shape and leave
+    stateful adjacent-frame processing, export and unmeasured public calls eager.
+    """
+
+    tune_portable_graphs = True
+    _pair_graphs: SmallShapeGraphs[_Output] | None = None
+
+    def _pair_pixels(self, image1: torch.Tensor, _image2: torch.Tensor, /) -> int:
+        return image1.shape[0] * image1.shape[-2] * image1.shape[-1]
+
+    @abc.abstractmethod
+    def _forward_pair(self, image1: torch.Tensor, image2: torch.Tensor, /) -> _Output:
+        """Run the stateless network on a padded pair."""
+
+    def _run_pair(self, image1: torch.Tensor, image2: torch.Tensor) -> _Output:
+        """Run the pair with optional replay."""
+        if sys.platform != "linux" or torch.compiler.is_compiling() or not image1.is_cuda:
+            return self._forward_pair(image1, image2)
+        if self._pair_graphs is None:
+            if not graph_replay_allowed():
+                return self._forward_pair(image1, image2)
+            self._pair_graphs = SmallShapeGraphs(
+                self._forward_pair, pixels=1024**2, one_shape=True, capture_warmup=False, size=self._pair_pixels
+            )
+        return self._pair_graphs(image1, image2)
+
+    def release_graphs(self) -> None:
+        """Release the pair graph and its private device memory."""
+        if self._pair_graphs is not None:
+            self._pair_graphs.release()
+
+
+class TunablePairGraph(TunablePairStage["dict[str, torch.Tensor]"]):
+    """Preserve optical flow runner argument names on the shared pair path."""
+
+    def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
+        """Run an independent pair with optional replay."""
+        return self._run_pair(image1, image2)
+
+
+class TunableStereoGraph(TunablePairStage["dict[str, torch.Tensor]"]):
+    """Preserve stereo runner argument names on the shared pair path."""
+
+    def __call__(self, left: torch.Tensor, right: torch.Tensor) -> dict[str, torch.Tensor]:
+        """Run an ordered stereo pair with optional replay."""
+        return self._run_pair(left, right)
 
 
 @functools.cache

@@ -8,15 +8,15 @@ Input: one RGB image and a box per person. Output: keypoints with confidence sco
 
 Measured on RTX 5060 Ti, torch 2.14.1+cu130; `fastforks bench MODEL --size HxW` measures yours. The summary uses one input, 1080x1920: kernels time with its speed-up over the faster original run, and kernels peak reserved memory with its ratio to the smaller original one. Where measured (one variant per family), a variant's table also lists portable under `torch.compile` and the fp16 TensorRT engine of portable ([export](../export.md); memory: the engine's device memory + torch's peak). – = not measured; no kernels = the family has no kernels backend (reason under its table). Reserved memory is the allocator's cache: kernels (CUDA graphs, cuDNN workspaces) can reserve a few percent to some tens of percent more than portable at the same allocated peak.
 
-Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 Pro 16 GB (MLX, fp16)](../devices/apple-m1-pro-mlx-16gb.md), [NVIDIA L4](../devices/l4-22gb.md), [NVIDIA L40S](../devices/l40s-44gb.md), [NVIDIA A10](../devices/a10-22gb.md), [NVIDIA A100-SXM4-40GB](../devices/a100-sxm4-40gb.md), [NVIDIA RTX PRO 6000](../devices/rtx-pro-6000-96gb.md); [across devices](../benchmarks.md#other-devices).
+Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 Pro 16 GB (MLX, fp16)](../devices/apple-m1-pro-mlx-16gb.md), [NVIDIA L4](../devices/l4-22gb.md), [NVIDIA L40S](../devices/l40s-44gb.md), [NVIDIA A10](../devices/a10-22gb.md), [NVIDIA A100-SXM4-40GB](../devices/a100-sxm4-40gb.md), [NVIDIA RTX PRO 6000](../devices/rtx-pro-6000-96gb.md), [Jetson Orin Nano Super 8 GB](../devices/jetson-orin-nano-super-8gb.md); [across devices](../benchmarks.md#other-devices).
 
 | model | commercial | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|
-| [`dwpose-l`](#rtmpose) | yes | 4.52, 39.4x | 272, 0.7x |
-| [`dwpose-l-384`](#rtmpose) | yes | 9.26, 20.9x | 440, 0.54x |
-| [`dwpose-m`](#rtmpose) | yes | 3.55, 46.2x | 220, 0.28x |
-| [`dwpose-s`](#rtmpose) | yes | 2.09, 82.8x | 206, 0.24x |
-| [`dwpose-t`](#rtmpose) | yes | 1.97, 81.2x | 148, 0.17x |
+| [`dwpose-l`](#rtmpose) | yes | 4.50, 39.6x | 262, 0.68x |
+| [`dwpose-l-384`](#rtmpose) | yes | 9.23, 21.0x | 362, 0.44x |
+| [`dwpose-m`](#rtmpose) | yes | 3.32, 49.5x | 208, 0.26x |
+| [`dwpose-s`](#rtmpose) | yes | 2.03, 85.0x | 202, 0.24x |
+| [`dwpose-t`](#rtmpose) | yes | 1.92, 83.2x | 144, 0.17x |
 | [`gem-x-body`](#gemx) | yes | 120 | 2356 |
 | [`hrnet-w32`](#hrnet) | yes | 8.45, 20.8x | 234, 0.72x |
 | [`hrnet-w32-384`](#hrnet) | yes | 16.0, 11.9x | 384, 0.51x |
@@ -28,33 +28,33 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`retinaface-mobilenet0.25`](#retinaface) | yes | 1.93, 39.3x | 172, 1.6x |
 | [`retinaface-resnet50`](#retinaface) | yes | 11.1, 7.1x | 474, 0.97x |
 | [`rf-detr-keypoint-preview`](#rfdetr_keypoint) | yes | 8.01, 2.4x | 226, 0.93x |
-| [`rtmo-l`](#rtmo) | yes | 5.80, 2.9x | 246, 0.38x |
-| [`rtmo-m`](#rtmo) | yes | 4.27, 3.4x | 198, 0.55x |
-| [`rtmo-s`](#rtmo) | yes | 2.87, 4.0x | 164, 0.75x |
-| [`rtmo-t`](#rtmo) | yes | 2.20, 5.1x | 116, 1.1x |
-| [`rtmpose-l`](#rtmpose) | yes | 4.16, 38.7x | 256, 0.23x |
-| [`rtmpose-l-384`](#rtmpose) | yes | 8.13, 21.1x | 400, 0.98x |
-| [`rtmpose-l-halpe26`](#rtmpose) | yes | 4.15, 39.6x | 270, 0.51x |
-| [`rtmpose-l-halpe26-384`](#rtmpose) | yes | 8.16, 25.3x | 438, 0.42x |
-| [`rtmpose-m`](#rtmpose) | yes | 3.02, 59.2x | 242, 0.66x |
-| [`rtmpose-m-384`](#rtmpose) | yes | 6.04, 27.7x | 294, 0.51x |
-| [`rtmpose-m-ap10k`](#rtmpose) | yes | 3.80, 49.0x | 236, 0.29x |
-| [`rtmpose-m-face6`](#rtmpose) | yes | 4.08, 48.6x | 238, 0.34x |
-| [`rtmpose-m-halpe26`](#rtmpose) | yes | 3.03, 59.2x | 224, 0.7x |
-| [`rtmpose-m-halpe26-384`](#rtmpose) | yes | 6.07, 31.6x | 294, 0.38x |
-| [`rtmpose-m-hand5`](#rtmpose) | yes | 3.83, 50.1x | 236, 0.5x |
-| [`rtmpose-s`](#rtmpose) | yes | 1.87, 86.0x | 200, 0.42x |
-| [`rtmpose-s-face6`](#rtmpose) | yes | 2.31, 102.5x | 236, 0.44x |
-| [`rtmpose-s-halpe26`](#rtmpose) | yes | 1.87, 91.9x | 194, 0.97x |
-| [`rtmpose-t`](#rtmpose) | yes | 1.75, 86.1x | 150, 0.31x |
-| [`rtmpose-t-face6`](#rtmpose) | yes | 2.22, 84.5x | 200, 0.43x |
-| [`rtmpose-t-halpe26`](#rtmpose) | yes | 1.75, 98.0x | 150, 1.0x |
-| [`rtmpose-x-halpe26-384`](#rtmpose) | yes | 15.7, 13.8x | 512, 0.92x |
-| [`rtmw-l`](#rtmpose) | yes | 7.52, 27.0x | 320, 0.45x |
-| [`rtmw-l-384`](#rtmpose) | yes | 16.3, 16.8x | 460, 0.45x |
-| [`rtmw-m`](#rtmpose) | yes | 5.59, 30.3x | 246, 0.75x |
-| [`rtmw-x`](#rtmpose) | yes | 12.0, 17.2x | 410, 0.64x |
-| [`rtmw-x-384`](#rtmpose) | yes | 35.5, 8.2x | 614, 0.34x |
+| [`rtmo-l`](#rtmo) | yes | 5.78, 3.0x | 220, 0.34x |
+| [`rtmo-m`](#rtmo) | yes | 4.25, 3.4x | 170, 0.47x |
+| [`rtmo-s`](#rtmo) | yes | 2.84, 4.0x | 140, 0.64x |
+| [`rtmo-t`](#rtmo) | yes | 2.16, 5.2x | 114, 1.1x |
+| [`rtmpose-l`](#rtmpose) | yes | 4.10, 39.3x | 248, 0.22x |
+| [`rtmpose-l-384`](#rtmpose) | yes | 8.09, 21.1x | 368, 0.9x |
+| [`rtmpose-l-halpe26`](#rtmpose) | yes | 4.10, 40.0x | 248, 0.47x |
+| [`rtmpose-l-halpe26-384`](#rtmpose) | yes | 8.11, 25.4x | 370, 0.36x |
+| [`rtmpose-m`](#rtmpose) | yes | 2.97, 60.1x | 216, 0.59x |
+| [`rtmpose-m-384`](#rtmpose) | yes | 5.99, 27.9x | 270, 0.46x |
+| [`rtmpose-m-ap10k`](#rtmpose) | yes | 3.76, 49.5x | 224, 0.28x |
+| [`rtmpose-m-face6`](#rtmpose) | yes | 4.01, 49.5x | 240, 0.34x |
+| [`rtmpose-m-halpe26`](#rtmpose) | yes | 3.00, 59.8x | 218, 0.69x |
+| [`rtmpose-m-halpe26-384`](#rtmpose) | yes | 6.07, 31.6x | 290, 0.38x |
+| [`rtmpose-m-hand5`](#rtmpose) | yes | 3.77, 50.9x | 224, 0.47x |
+| [`rtmpose-s`](#rtmpose) | yes | 1.83, 87.7x | 186, 0.39x |
+| [`rtmpose-s-face6`](#rtmpose) | yes | 2.27, 104.4x | 232, 0.43x |
+| [`rtmpose-s-halpe26`](#rtmpose) | yes | 1.83, 94.0x | 188, 0.94x |
+| [`rtmpose-t`](#rtmpose) | yes | 1.71, 88.2x | 146, 0.3x |
+| [`rtmpose-t-face6`](#rtmpose) | yes | 2.19, 85.9x | 196, 0.42x |
+| [`rtmpose-t-halpe26`](#rtmpose) | yes | 1.71, 100.3x | 146, 1.0x |
+| [`rtmpose-x-halpe26-384`](#rtmpose) | yes | 15.7, 13.8x | 462, 0.83x |
+| [`rtmw-l`](#rtmpose) | yes | 7.43, 27.3x | 310, 0.44x |
+| [`rtmw-l-384`](#rtmpose) | yes | 16.3, 16.8x | 432, 0.42x |
+| [`rtmw-m`](#rtmpose) | yes | 5.42, 31.2x | 256, 0.78x |
+| [`rtmw-x`](#rtmpose) | yes | 12.0, 17.2x | 382, 0.6x |
+| [`rtmw-x-384`](#rtmpose) | yes | 35.6, 8.2x | 536, 0.3x |
 | [`sam-3d-body-dinov3-h`](#sam3dbody) | yes | 163, 3.5x (512x512) | 2264, 0.61x |
 | [`sapiens2-pose-0.4b`](#sapiens2_pose) | unclear | 59.5, 4.9x (335x500) | 1100, 0.45x |
 | [`sapiens2-pose-1b`](#sapiens2_pose) | unclear | 173, 3.2x (335x500) | 3494, 0.51x |
@@ -77,34 +77,34 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `rtmpose-t` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 165<br>151<br>4.55<br>1.75<br>4.07<br>0.866 (network on person crops only) | 475 / 524<br>459 / 490<br>109 / 126<br>91 / 150<br>125 / 148<br>127 / 164 |
-| `rtmpose-s` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 161<br>165<br>4.87<br>1.87<br>2.07<br>1.06 (network on person crops only) | 461 / 510<br>449 / 480<br>124 / 154<br>96 / 200<br>129 / 150<br>137 / 170 |
-| `rtmpose-m` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 179<br>180<br>5.68<br>3.02<br>3.42<br>2.02 (network on person crops only) | 323 / 376<br>316 / 364<br>155 / 212<br>115 / 242<br>147 / 172<br>157 / 176 |
-| `rtmpose-l` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 161<br>176<br>7.17<br>4.16<br>5.32<br>3.20 (network on person crops only) | 1076 / 1114<br>1105 / 1154<br>195 / 264<br>179 / 256<br>185 / 194<br>230 / 266 |
-| `rtmpose-m-384` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 174<br>167<br>10.6<br>6.04<br>7.09<br>4.33 (network on person crops only) | 585 / 666<br>505 / 582<br>225 / 272<br>204 / 294<br>190 / 212<br>212 / 242 |
-| `rtmpose-l-384` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 192<br>171<br>14.9<br>8.13<br>10.7<br>7.08 (network on person crops only) | 1485 / 1538<br>366 / 410<br>292 / 414<br>254 / 400<br>242 / 274<br>297 / 322 |
-| `dwpose-t` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 160<br>174<br>4.46<br>1.97<br>3.63<br>0.940 (network on person crops only) | 841 / 874<br>832 / 858<br>113 / 148<br>107 / 148<br>129 / 148<br>136 / 160 |
-| `dwpose-s` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 173<br>180<br>4.89<br>2.09<br>2.27<br>1.17 (network on person crops only) | 807 / 860<br>806 / 848<br>130 / 156<br>112 / 206<br>135 / 150<br>149 / 170 |
-| `dwpose-m` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 169<br>164<br>5.73<br>3.55<br>3.80<br>2.13 (network on person crops only) | 746 / 802<br>756 / 792<br>164 / 216<br>155 / 220<br>156 / 174<br>203 / 228 |
-| `dwpose-l` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 178<br>184<br>7.66<br>4.52<br>5.75<br>3.33 (network on person crops only) | 341 / 388<br>393 / 428<br>206 / 278<br>190 / 272<br>197 / 216<br>277 / 294 |
-| `dwpose-l-384` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 194<br>203<br>16.2<br>9.26<br>11.9<br>7.46 (network on person crops only) | 796 / 832<br>773 / 816<br>303 / 432<br>265 / 440<br>253 / 296<br>347 / 370 |
-| `rtmw-m` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 169<br>205<br>10.9<br>5.59<br>6.23<br>3.34 (network on person crops only) | 288 / 328<br>379 / 410<br>182 / 252<br>182 / 246<br>183 / 202<br>231 / 256 |
-| `rtmw-l` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 213<br>203<br>15.2<br>7.52<br>9.34<br>5.17 (network on person crops only) | 679 / 708<br>865 / 908<br>259 / 350<br>236 / 320<br>242 / 264<br>354 / 396 |
-| `rtmw-x` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 218<br>207<br>24.0<br>12.0<br>15.3<br>8.47 (network on person crops only) | 1307 / 1360<br>604 / 636<br>338 / 468<br>307 / 410<br>320 / 328<br>497 / 514 |
-| `rtmw-l-384` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 274<br>275<br>31.6<br>16.3<br>19.5<br>11.2 (network on person crops only) | 982 / 1018<br>1094 / 1144<br>374 / 628<br>311 / 460<br>298 / 344<br>424 / 452 |
-| `rtmw-x-384` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 306<br>291<br>50.3<br>35.5<br>35.8<br>19.3 (network on person crops only) | 1705 / 1812<br>1874 / 1940<br>469 / 698<br>431 / 614<br>361 / 388<br>581 / 624 |
-| `rtmpose-t-halpe26` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 181<br>172<br>4.53<br>1.75<br>1.94<br>0.871 (network on person crops only) | 119 / 158<br>103 / 144<br>110 / 126<br>92 / 150<br>125 / 128<br>128 / 164 |
-| `rtmpose-s-halpe26` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 172<br>173<br>4.83<br>1.87<br>2.11<br>1.07 (network on person crops only) | 174 / 212<br>162 / 200<br>125 / 154<br>98 / 194<br>130 / 150<br>138 / 170 |
-| `rtmpose-m-halpe26` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 179<br>181<br>5.68<br>3.03<br>3.44<br>2.02 (network on person crops only) | 288 / 328<br>283 / 318<br>156 / 212<br>116 / 224<br>148 / 172<br>160 / 180 |
-| `rtmpose-l-halpe26` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 180<br>164<br>7.17<br>4.15<br>5.34<br>3.20 (network on person crops only) | 498 / 532<br>529 / 572<br>196 / 264<br>180 / 270<br>186 / 194<br>231 / 266 |
-| `rtmpose-m-halpe26-384` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 192<br>193<br>10.5<br>6.07<br>7.12<br>4.34 (network on person crops only) | 769 / 850<br>690 / 764<br>226 / 272<br>205 / 294<br>190 / 212<br>212 / 238 |
-| `rtmpose-l-halpe26-384` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 206<br>206<br>14.9<br>8.16<br>10.6<br>7.08 (network on person crops only) | 1019 / 1054<br>975 / 1038<br>293 / 414<br>255 / 438<br>243 / 276<br>299 / 322 |
-| `rtmpose-x-halpe26-384` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 247<br>217<br>26.4<br>15.7<br>21.1<br>13.3 (network on person crops only) | 1470 / 1588<br>470 / 556<br>374 / 524<br>315 / 512<br>262 / 298<br>430 / 456 |
-| `rtmpose-m-hand5` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 192<br>195<br>6.35<br>3.83<br>4.51<br>2.58 (network on person crops only) | 451 / 504<br>425 / 472<br>171 / 230<br>159 / 236<br>176 / 192<br>174 / 192 |
-| `rtmpose-t-face6` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 188<br>204<br>4.56<br>2.22<br>2.23<br>1.04 (network on person crops only) | 444 / 498<br>424 / 464<br>130 / 160<br>113 / 200<br>159 / 168<br>83 / 106 |
-| `rtmpose-s-face6` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 258<br>237<br>4.94<br>2.31<br>2.69<br>1.28 (network on person crops only) | 519 / 572<br>504 / 540<br>144 / 204<br>119 / 236<br>164 / 190<br>158 / 178 |
-| `rtmpose-m-face6` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 198<br>207<br>6.65<br>4.08<br>4.79<br>2.67 (network on person crops only) | 666 / 728<br>652 / 698<br>179 / 234<br>167 / 238<br>182 / 192<br>216 / 240 |
-| `rtmpose-m-ap10k` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 196<br>186<br>6.34<br>3.80<br>4.54<br>2.57 (network on person crops only) | 783 / 846<br>757 / 814<br>171 / 230<br>160 / 236<br>176 / 192<br>172 / 188 |
+| `rtmpose-t` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 165<br>151<br>4.55<br>1.71<br>4.07<br>0.866 (network on person crops only) | 475 / 524<br>459 / 490<br>109 / 126<br>91 / 146<br>125 / 148<br>127 / 164 |
+| `rtmpose-s` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 161<br>165<br>4.87<br>1.83<br>2.07<br>1.06 (network on person crops only) | 461 / 510<br>449 / 480<br>124 / 154<br>96 / 186<br>129 / 150<br>137 / 170 |
+| `rtmpose-m` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 179<br>180<br>5.68<br>2.97<br>3.42<br>2.02 (network on person crops only) | 323 / 376<br>316 / 364<br>155 / 212<br>115 / 216<br>147 / 172<br>157 / 176 |
+| `rtmpose-l` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 161<br>176<br>7.17<br>4.10<br>5.32<br>3.20 (network on person crops only) | 1076 / 1114<br>1105 / 1154<br>195 / 264<br>177 / 248<br>185 / 194<br>230 / 266 |
+| `rtmpose-m-384` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 174<br>167<br>10.6<br>5.99<br>7.09<br>4.33 (network on person crops only) | 585 / 666<br>505 / 582<br>225 / 272<br>204 / 270<br>190 / 212<br>212 / 242 |
+| `rtmpose-l-384` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 192<br>171<br>14.9<br>8.09<br>10.7<br>7.08 (network on person crops only) | 1485 / 1538<br>366 / 410<br>292 / 414<br>253 / 368<br>242 / 274<br>297 / 322 |
+| `dwpose-t` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 160<br>174<br>4.46<br>1.92<br>3.63<br>0.940 (network on person crops only) | 841 / 874<br>832 / 858<br>113 / 148<br>107 / 144<br>129 / 148<br>136 / 160 |
+| `dwpose-s` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 173<br>180<br>4.89<br>2.03<br>2.27<br>1.17 (network on person crops only) | 807 / 860<br>806 / 848<br>130 / 156<br>112 / 202<br>135 / 150<br>149 / 170 |
+| `dwpose-m` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 169<br>164<br>5.73<br>3.32<br>3.80<br>2.13 (network on person crops only) | 746 / 802<br>756 / 792<br>164 / 216<br>155 / 208<br>156 / 174<br>203 / 228 |
+| `dwpose-l` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 178<br>184<br>7.66<br>4.50<br>5.75<br>3.33 (network on person crops only) | 341 / 388<br>393 / 428<br>206 / 278<br>189 / 262<br>197 / 216<br>277 / 294 |
+| `dwpose-l-384` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 194<br>203<br>16.2<br>9.23<br>11.9<br>7.46 (network on person crops only) | 796 / 832<br>773 / 816<br>303 / 432<br>265 / 362<br>253 / 296<br>347 / 370 |
+| `rtmw-m` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 169<br>205<br>10.9<br>5.42<br>6.23<br>3.34 (network on person crops only) | 288 / 328<br>379 / 410<br>182 / 252<br>183 / 256<br>183 / 202<br>231 / 256 |
+| `rtmw-l` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 213<br>203<br>15.2<br>7.43<br>9.34<br>5.17 (network on person crops only) | 679 / 708<br>865 / 908<br>259 / 350<br>234 / 310<br>242 / 264<br>354 / 396 |
+| `rtmw-x` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 218<br>207<br>24.0<br>12.0<br>15.3<br>8.47 (network on person crops only) | 1307 / 1360<br>604 / 636<br>338 / 468<br>308 / 382<br>320 / 328<br>497 / 514 |
+| `rtmw-l-384` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 274<br>275<br>31.6<br>16.3<br>19.5<br>11.2 (network on person crops only) | 982 / 1018<br>1094 / 1144<br>374 / 628<br>309 / 432<br>298 / 344<br>424 / 452 |
+| `rtmw-x-384` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 306<br>291<br>50.3<br>35.6<br>35.8<br>19.3 (network on person crops only) | 1705 / 1812<br>1874 / 1940<br>469 / 698<br>432 / 536<br>361 / 388<br>581 / 624 |
+| `rtmpose-t-halpe26` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 181<br>172<br>4.53<br>1.71<br>1.94<br>0.871 (network on person crops only) | 119 / 158<br>103 / 144<br>110 / 126<br>92 / 146<br>125 / 128<br>128 / 164 |
+| `rtmpose-s-halpe26` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 172<br>173<br>4.83<br>1.83<br>2.11<br>1.07 (network on person crops only) | 174 / 212<br>162 / 200<br>125 / 154<br>97 / 188<br>130 / 150<br>138 / 170 |
+| `rtmpose-m-halpe26` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 179<br>181<br>5.68<br>3.00<br>3.44<br>2.02 (network on person crops only) | 288 / 328<br>283 / 318<br>156 / 212<br>115 / 218<br>148 / 172<br>160 / 180 |
+| `rtmpose-l-halpe26` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 180<br>164<br>7.17<br>4.10<br>5.34<br>3.20 (network on person crops only) | 498 / 532<br>529 / 572<br>196 / 264<br>178 / 248<br>186 / 194<br>231 / 266 |
+| `rtmpose-m-halpe26-384` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 192<br>193<br>10.5<br>6.07<br>7.12<br>4.34 (network on person crops only) | 769 / 850<br>690 / 764<br>226 / 272<br>204 / 290<br>190 / 212<br>212 / 238 |
+| `rtmpose-l-halpe26-384` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 206<br>206<br>14.9<br>8.11<br>10.6<br>7.08 (network on person crops only) | 1019 / 1054<br>975 / 1038<br>293 / 414<br>254 / 370<br>243 / 276<br>299 / 322 |
+| `rtmpose-x-halpe26-384` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 247<br>217<br>26.4<br>15.7<br>21.1<br>13.3 (network on person crops only) | 1470 / 1588<br>470 / 556<br>374 / 524<br>317 / 462<br>262 / 298<br>430 / 456 |
+| `rtmpose-m-hand5` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 192<br>195<br>6.35<br>3.77<br>4.51<br>2.58 (network on person crops only) | 451 / 504<br>425 / 472<br>171 / 230<br>160 / 224<br>176 / 192<br>174 / 192 |
+| `rtmpose-t-face6` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 188<br>204<br>4.56<br>2.19<br>2.23<br>1.04 (network on person crops only) | 444 / 498<br>424 / 464<br>130 / 160<br>113 / 196<br>159 / 168<br>83 / 106 |
+| `rtmpose-s-face6` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 258<br>237<br>4.94<br>2.27<br>2.69<br>1.28 (network on person crops only) | 519 / 572<br>504 / 540<br>144 / 204<br>120 / 232<br>164 / 190<br>158 / 178 |
+| `rtmpose-m-face6` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 198<br>207<br>6.65<br>4.01<br>4.79<br>2.67 (network on person crops only) | 666 / 728<br>652 / 698<br>179 / 234<br>167 / 240<br>182 / 192<br>216 / 240 |
+| `rtmpose-m-ap10k` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 196<br>186<br>6.34<br>3.76<br>4.54<br>2.57 (network on person crops only) | 783 / 846<br>757 / 814<br>171 / 230<br>160 / 224<br>176 / 192<br>172 / 188 |
 
 <details><summary>Details</summary>
 
@@ -301,34 +301,34 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `rtmpose-t` | 0.40835 / 2.02585 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
-| `rtmpose-s` | 0.35962 / 2.04983 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
-| `rtmpose-m` | 0.14799 / 1.19873 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
-| `rtmpose-l` | 0.19814 / 1.19873 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
-| `rtmpose-m-384` | 0.32639 / 2.09004 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
-| `rtmpose-l-384` | 0.2774 / 0.79916 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
-| `dwpose-t` | 0.18757 / 1.19873 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
-| `dwpose-s` | 0.21925 / 1.19873 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
-| `dwpose-m` | 0.09716 / 1.19873 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
-| `dwpose-l` | 0.16913 / 1.64226 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
-| `dwpose-l-384` | 0.16432 / 2.22965 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
-| `rtmw-m` | 0.10568 / 1.19873 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
-| `rtmw-l` | 0.07894 / 1.19873 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
-| `rtmw-x` | 0.12505 / 1.19873 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
-| `rtmw-l-384` | 0.94198 / 1.29593 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
-| `rtmw-x-384` | 0.68362 / 2.91205 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
-| `rtmpose-t-halpe26` | 0.51209 / 4.77095 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
-| `rtmpose-s-halpe26` | 1.41323 / 27.36431 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
-| `rtmpose-m-halpe26` | 0.24452 / 1.78611 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
-| `rtmpose-l-halpe26` | 0.20565 / 1.19873 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
-| `rtmpose-m-halpe26-384` | 0.16174 / 1.48645 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
-| `rtmpose-l-halpe26-384` | 0.14576 / 0.79916 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
-| `rtmpose-x-halpe26-384` | 0.15131 / 0.79918 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
-| `rtmpose-m-hand5` | 0.39958 / 2.61323 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
-| `rtmpose-t-face6` | 0.12106 / 1.19873 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
-| `rtmpose-s-face6` | 0.10929 / 1.19873 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
-| `rtmpose-m-face6` | 0.07662 / 1.19873 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
-| `rtmpose-m-ap10k` | 0.52728 / 4.73499 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
+| `rtmpose-t` | 0.40835 / 2.02585 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
+| `rtmpose-s` | 0.35962 / 2.04983 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
+| `rtmpose-m` | 0.14799 / 1.19873 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
+| `rtmpose-l` | 0.19814 / 1.19873 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
+| `rtmpose-m-384` | 0.30639 / 2.63722 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
+| `rtmpose-l-384` | 0.2774 / 0.79916 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
+| `dwpose-t` | 0.18757 / 1.19873 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
+| `dwpose-s` | 0.21925 / 1.19873 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
+| `dwpose-m` | 0.09716 / 1.19873 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
+| `dwpose-l` | 0.16913 / 1.64226 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
+| `dwpose-l-384` | 0.16432 / 2.22965 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
+| `rtmw-m` | 0.10568 / 1.19873 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
+| `rtmw-l` | 0.07894 / 1.19873 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
+| `rtmw-x` | 0.12505 / 1.19873 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
+| `rtmw-l-384` | 0.93612 / 1.29591 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
+| `rtmw-x-384` | 0.66537 / 2.14976 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
+| `rtmpose-t-halpe26` | 0.51209 / 4.77095 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
+| `rtmpose-s-halpe26` | 1.41323 / 27.36431 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
+| `rtmpose-m-halpe26` | 0.24452 / 1.78611 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
+| `rtmpose-l-halpe26` | 0.20565 / 1.19873 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
+| `rtmpose-m-halpe26-384` | 0.14435 / 0.79916 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
+| `rtmpose-l-halpe26-384` | 0.14576 / 0.79916 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
+| `rtmpose-x-halpe26-384` | 0.15131 / 0.79918 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
+| `rtmpose-m-hand5` | 0.39958 / 2.61323 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
+| `rtmpose-t-face6` | 0.12106 / 1.19873 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
+| `rtmpose-s-face6` | 0.10929 / 1.19873 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
+| `rtmpose-m-face6` | 0.07662 / 1.19873 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
+| `rtmpose-m-ap10k` | 0.52728 / 4.73499 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
 
 </details>
 
@@ -358,7 +358,7 @@ Commercial use: yes.
 - Variants: `gem-x-body`
 - Outputs: keypoints, keypoint_scores, boxes, scores, keypoints_3d, vertices, translation, focal, local_rotations, shape_params, scale_params; label_set: `soma-77`
 - Input size: any H x W >= 32, padded to a multiple of 32
-- Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `gem-x-body` not measured yet
+- Tested up to (portable, fp32, RTX 5060 Ti 16 GB): `gem-x-body` not measured yet
 - `gem-x-body` 1080x1920, first call: portable + torch.compile 37 s (cold Inductor cache), TensorRT fp16 62 s (ONNX + engine).
 - `gem-x-body` 360x640, first call: portable + torch.compile 29 s (cold Inductor cache), TensorRT fp16 70 s (ONNX + engine).
 - `gem-x-body` load / first call: portable 4.47 s / 0.886 s, kernels 4.42 s / 0.156 s
@@ -370,7 +370,7 @@ CPU, float32: max |diff| <= 0.004 vs the original. GPU, portable float32 and ker
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `gem-x-body` | 0.02251 / 0.0833 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `vit_gemm@e24d9aff88e4:sm_120` |
+| `gem-x-body` | 0.02251 / 0.0833 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
 
 ### Limitations
 
@@ -407,7 +407,7 @@ Commercial use: yes.
 - Licence evidence: <https://github.com/open-mmlab/mmpose/blob/5408bc76f5b848cf925a0d1857899011d8c5b497/README.md#license>
 - Training data: COCO 2017 (train, instance annotations), ImageNet-1k (ILSVRC 2012 classification) (COCO 2017 keypoints; the HRNet backbone was initialised from ImageNet-1k classification weights)
 - Options: `flip_test` = False, `cuda_graphs` = True (speed only)
-- Kernel libraries: `pose_warp`, `cudnn_hacc`, `fvm_conv`, `fvm_extra`, `fvm_mb`, `fvm_r3`
+- Kernel libraries: `pose_warp`, `cudnn_hacc`, `fvm_conv`, `fvm_extra`, `fvm_mb`, `fvm_r3`, `halo_conv`
 - Variants: `hrnet-w32`, `hrnet-w32-384`, `hrnet-w48`, `hrnet-w48-384`
 - Outputs: keypoints, keypoint_scores, boxes, scores; label_set: `coco-keypoints-17`
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -449,10 +449,10 @@ CPU, float32: max |diff| <= 4.6e-05 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `hrnet-w32` | 0.0 / 3e-05 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
-| `hrnet-w32-384` | 0.10128 / 2.15711 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
-| `hrnet-w48` | 0.0 / 3e-05 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
-| `hrnet-w48-384` | 0.20784 / 3.15067 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
+| `hrnet-w32` | 0.0 / 3e-05 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `halo_conv@3d82be92645c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
+| `hrnet-w32-384` | 0.10128 / 2.15711 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `halo_conv@3d82be92645c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
+| `hrnet-w48` | 0.0 / 3e-05 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `halo_conv@3d82be92645c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
+| `hrnet-w48-384` | 0.20784 / 3.15067 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `halo_conv@3d82be92645c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
 
 </details>
 
@@ -466,8 +466,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `mediapipe-face-landmarker` | face photo (mediapipe-assets portrait.jpg) (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.86<br>0.996<br>no kernels<br>8.61<br>0.588 (network on person crops only) | –<br>28 / 74<br>no kernels<br>71 / 108<br>38 / 100 |
-| `mediapipe-face-landmarker` | face photo (mediapipe-assets portrait.jpg) (256x256) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.60<br>2.88<br>no kernels<br>2.54<br>fails: unsupported: the ONNX export traces the 128x128 net input to | –<br>7 / 52<br>no kernels<br>38 / 94<br>– |
+| `mediapipe-face-landmarker` | 1080x1920 | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.86 (face photo (mediapipe-assets portrait.jpg))<br>0.996 (synthetic)<br>no kernels<br>8.61 (synthetic)<br>0.588 (synthetic) (network on person crops only) | –<br>28 / 74<br>no kernels<br>71 / 108<br>38 / 100 |
+| `mediapipe-face-landmarker` | 256x256 | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.60 (face photo (mediapipe-assets portrait.jpg))<br>2.88 (synthetic)<br>no kernels<br>2.54 (synthetic)<br>fails: unsupported: the ONNX export traces the 128x128 net input to a 1x1 feature map for a 2x2 kernel (RuntimeError: kernel size can't be greater than actual input size), so no engine can be built | –<br>7 / 52<br>no kernels<br>38 / 94<br>– |
 
 <details><summary>Details</summary>
 
@@ -501,7 +501,7 @@ Measured on NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 7c774f5fe,
 
 ### Parity
 
-CPU, float32: max |diff| <= 0.05 vs the original. GPU, float16 (the default), portable and kernels: mean |diff| <= 0.05 and p99 <= 0.15 (absolute error of the output `keypoints`).
+CPU, float32: max |diff| <= 0.05 vs the original. GPU, portable float16: mean |diff| <= 0.05 and p99 <= 0.15 (absolute error of the output `keypoints`).
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
@@ -525,8 +525,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `mediapipe-hand-landmarker` | hand photo (mediapipe-assets woman_hands.jpg (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 27.8<br>1.42<br>no kernels<br>4.89<br>0.263 (network on person crops only) | –<br>33 / 38<br>no kernels<br>117 / 130<br>108 / 138 |
-| `mediapipe-hand-landmarker` | hand photo (mediapipe-assets woman_hands.jpg (640x960) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 28.4<br>1.39<br>no kernels<br>1.18<br>fails: unsupported: torch.export of the generic tflite executor fai | –<br>17 / 34<br>no kernels<br>50 / 134<br>– |
+| `mediapipe-hand-landmarker` | 1080x1920 | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 27.8 (hand photo (mediapipe-assets woman_hands.jpg, two hands))<br>1.42 (synthetic)<br>no kernels<br>4.89 (synthetic)<br>0.263 (synthetic) (network on person crops only) | –<br>33 / 38<br>no kernels<br>117 / 130<br>108 / 138 |
+| `mediapipe-hand-landmarker` | 640x960 | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 28.4 (hand photo (mediapipe-assets woman_hands.jpg, two hands))<br>1.39 (synthetic)<br>no kernels<br>1.18 (synthetic)<br>fails: unsupported: torch.export of the generic tflite executor fails (Constant net.lifted_tensor_0 is mutated in the forward method), so no ONNX / engine can be built | –<br>17 / 34<br>no kernels<br>50 / 134<br>– |
 
 <details><summary>Details</summary>
 
@@ -560,7 +560,7 @@ Measured on NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 7c774f5fe,
 
 ### Parity
 
-CPU, float32: max |diff| <= 0.2 vs the original. GPU, float16 (the default), portable and kernels: mean |diff| <= 0.08 and p99 <= 0.3 (absolute error of the output `keypoints`).
+CPU, float32: max |diff| <= 0.2 vs the original. GPU, portable float16: mean |diff| <= 0.08 and p99 <= 0.3 (absolute error of the output `keypoints`).
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
@@ -599,7 +599,7 @@ Commercial use: **no** (weights: LicenseRef-noncommercial).
 - Variants: `nlf-l`
 - Outputs: keypoints, keypoint_scores, boxes, scores, keypoints_3d, translation, focal, keypoint_uncertainties; label_set: `smpl-24`
 - Input size: any H x W >= 32, padded to a multiple of 32
-- Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `nlf-l` not measured yet
+- Tested up to (portable, fp32, RTX 5060 Ti 16 GB): `nlf-l` not measured yet
 - `nlf-l` 1080x1920, first call: portable + torch.compile 15 s (cold Inductor cache), TensorRT fp16 38 s (ONNX + engine).
 - `nlf-l` 360x640, first call: portable + torch.compile 23 s (cold Inductor cache), TensorRT fp16 37 s (ONNX + engine).
 - `nlf-l` original 1080x1920, original 360x640: the authors' mixed-precision option (float16); upstream crop warp + EfficientNetV2-L (float16 (network and field weights)) + decode + reconstruction (tools/reference/nlf.py), boxes given
@@ -612,7 +612,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, portable float32 and ker
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `nlf-l` | 0.05991 / 0.29571 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120` |
+| `nlf-l` | 0.05991 / 0.29571 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120` |
 
 ### Limitations
 
@@ -678,8 +678,8 @@ CPU, float32: max |diff| <= 0.001 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `retinaface-resnet50` | 0.00589 / 0.01506 | RTX 5060 Ti, torch 2.14.1+cu130 | `box_nms@daa010d75e1a:sm_120`, `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120` |
-| `retinaface-mobilenet0.25` | 0.01056 / 0.02666 | RTX 5060 Ti, torch 2.14.1+cu130 | `box_nms@daa010d75e1a:sm_120`, `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120` |
+| `retinaface-resnet50` | 0.00589 / 0.01506 | RTX 5060 Ti, torch 2.14.1+cu130 | `box_nms@daa010d75e1a:sm_120`, `cudnn_hacc@cudnn92400`, `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120` |
+| `retinaface-mobilenet0.25` | 0.01529 / 0.03241 | RTX 5060 Ti, torch 2.14.1+cu130 | `box_nms@daa010d75e1a:sm_120`, `cudnn_hacc@cudnn92400`, `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120` |
 
 ### Limitations
 
@@ -709,7 +709,7 @@ Commercial use: yes.
 - Licence evidence: <https://github.com/roboflow/rf-detr/blob/5b22dfc0940697ce1abdfa681a5f7392b3eddbfb/README.md#keypoints>
 - Training data: COCO 2017 (train, instance annotations), LVD-142M (DINOv2's curated web-image set, not released) (Author README: pretrained on COCO person keypoints; DINOv2-small backbone originates from LVD-142M pretraining. Full intermediate training provenance is not stated.)
 - Options: `score_threshold` = 0.5 (0.0 to 1.0)
-- Kernel libraries: `rfdetr_input`, `fastbb`
+- Kernel libraries: `rfdetr_input`, `fastbb`, `torch_ln`
 - Variants: `rf-detr-keypoint-preview`
 - Outputs: keypoints, keypoint_scores, boxes, scores; label_set: `coco-keypoints-17`
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -737,7 +737,7 @@ CPU, float32: max |diff| <= 0.0001 vs the original. GPU, float16 (the default), 
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `rf-detr-keypoint-preview` | 0.07925 / 0.21301 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `rfdetr_input@fc544cee4666:sm_120` |
+| `rf-detr-keypoint-preview` | 0.07925 / 0.21301 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `rfdetr_input@fc544cee4666:sm_120`, `torch_ln@14774effda82:sm_120` |
 
 ### Limitations
 
@@ -759,10 +759,10 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `rtmo-t` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 11.3<br>13.3<br>7.82<br>2.20<br>6.68<br>0.886 (network on person crops only) | 90 / 108<br>118 / 122<br>122 / 140<br>82 / 116<br>111 / 134<br>112 / 150 |
-| `rtmo-s` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 11.4<br>15.5<br>6.72<br>2.87<br>6.74<br>1.21 (network on person crops only) | 192 / 220<br>228 / 252<br>142 / 176<br>107 / 164<br>121 / 136<br>133 / 164 |
-| `rtmo-m` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 14.3<br>17.0<br>7.44<br>4.27<br>4.99<br>2.03 (network on person crops only) | 332 / 360<br>422 / 462<br>168 / 192<br>135 / 198<br>146 / 170<br>194 / 232 |
-| `rtmo-l` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 17.1<br>21.4<br>10.0<br>5.80<br>7.07<br>2.90 (network on person crops only) | 614 / 652<br>800 / 824<br>211 / 242<br>184 / 246<br>192 / 224<br>277 / 306 |
+| `rtmo-t` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 11.3<br>13.3<br>7.82<br>2.16<br>6.68<br>0.886 (network on person crops only) | 90 / 108<br>118 / 122<br>122 / 140<br>82 / 114<br>111 / 134<br>112 / 150 |
+| `rtmo-s` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 11.4<br>15.5<br>6.72<br>2.84<br>6.74<br>1.21 (network on person crops only) | 192 / 220<br>228 / 252<br>142 / 176<br>106 / 140<br>121 / 136<br>133 / 164 |
+| `rtmo-m` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 14.3<br>17.0<br>7.44<br>4.25<br>4.99<br>2.03 (network on person crops only) | 332 / 360<br>422 / 462<br>168 / 192<br>135 / 170<br>146 / 170<br>194 / 232 |
+| `rtmo-l` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 17.1<br>21.4<br>10.0<br>5.78<br>7.07<br>2.90 (network on person crops only) | 614 / 652<br>800 / 824<br>211 / 242<br>182 / 220<br>192 / 224<br>277 / 306 |
 
 <details><summary>Details</summary>
 
@@ -818,10 +818,10 @@ CPU, float32: max |diff| <= 0.014 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `rtmo-t` | 0.02725 / 0.14195 | RTX 5060 Ti, torch 2.14.1+cu130 | `box_nms@daa010d75e1a:sm_120`, `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
-| `rtmo-s` | 0.02234 / 0.14143 | RTX 5060 Ti, torch 2.14.1+cu130 | `box_nms@daa010d75e1a:sm_120`, `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
-| `rtmo-m` | 0.11064 / 1.21749 | RTX 5060 Ti, torch 2.14.1+cu130 | `box_nms@daa010d75e1a:sm_120`, `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
-| `rtmo-l` | 0.30973 / 6.5301 | RTX 5060 Ti, torch 2.14.1+cu130 | `box_nms@daa010d75e1a:sm_120`, `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
+| `rtmo-t` | 0.02725 / 0.14191 | RTX 5060 Ti, torch 2.14.1+cu130 | `box_nms@daa010d75e1a:sm_120`, `cudnn_hacc@cudnn92400`, `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
+| `rtmo-s` | 0.02234 / 0.1414 | RTX 5060 Ti, torch 2.14.1+cu130 | `box_nms@daa010d75e1a:sm_120`, `cudnn_hacc@cudnn92400`, `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
+| `rtmo-m` | 0.09867 / 0.82609 | RTX 5060 Ti, torch 2.14.1+cu130 | `box_nms@daa010d75e1a:sm_120`, `cudnn_hacc@cudnn92400`, `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
+| `rtmo-l` | 0.30973 / 6.53009 | RTX 5060 Ti, torch 2.14.1+cu130 | `box_nms@daa010d75e1a:sm_120`, `cudnn_hacc@cudnn92400`, `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `pose_warp@1589e39c4cb2:sm_120` |
 
 ### Limitations
 
@@ -855,7 +855,7 @@ Commercial use: yes.
 - Variants: `sam-3d-body-dinov3-h`
 - Outputs: keypoints, keypoint_scores, boxes, scores, keypoints_3d, vertices, translation, focal, global_rot, body_pose, hand_pose, scale_params, shape_params, expression_params, model_params, joint_coords, joint_rotations, hand_boxes, hands_used; label_set: `mhr-70`
 - Input size: any H x W >= 32, padded to a multiple of 32
-- Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `sam-3d-body-dinov3-h` not measured yet
+- Tested up to (portable, fp32, RTX 5060 Ti 16 GB): `sam-3d-body-dinov3-h` not measured yet
 - `sam-3d-body-dinov3-h` 512x512, first call: portable + torch.compile 22 s (cold Inductor cache), TensorRT fp16 44 s (ONNX + engine).
 - `sam-3d-body-dinov3-h` original (fp32) 512x512: torch 2.14.1+cu130; original code, whole process_one_image call (host crop, network, MHR on the GPU); backbone dtype torch.float32; DINOv3 builder from the dinov3 checkout, training-only imports stubbed
 - `sam-3d-body-dinov3-h` original 512x512: torch 2.14.1+cu130; original code, whole process_one_image call (host crop, network, MHR on the GPU); backbone dtype torch.bfloat16; DINOv3 builder from the dinov3 checkout, training-only imports stubbed
@@ -868,7 +868,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, portable float32 and ker
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `sam-3d-body-dinov3-h` | 0.16707 / 0.76131 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `mhr_rig@a66141ba5dd3:sm_120`, `vit_gemm@e24d9aff88e4:sm_120` |
+| `sam-3d-body-dinov3-h` | 0.16707 / 0.76131 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `mhr_rig@a66141ba5dd3:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
 
 ### Limitations
 
@@ -895,8 +895,8 @@ Commercial use: unclear (treat as no) (weights: other).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `sapiens2-pose-0.4b` | COCO val2017 000000013291.jpg (335x500) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 690<br>294<br>126<br>59.5<br>103<br>61.5 (network on person crops only) | 2014 / 2436<br>2754 / 2930<br>1095 / 1324<br>955 / 1100<br>1034 / 1082<br>2005 / 2052 |
-| `sapiens2-pose-1b` | COCO val2017 000000013291.jpg (335x500) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1749<br>556<br>350<br>173<br>300<br>184 (network on person crops only) | 6337 / 6898<br>9093 / 9696<br>3230 / 3508<br>3091 / 3494<br>3168 / 3246<br>6246 / 6272 |
+| `sapiens2-pose-0.4b` | 335x500 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 690 (COCO val2017 000000013291.jpg)<br>294 (COCO val2017 000000013291.jpg)<br>126 (COCO val2017 000000013291.jpg)<br>59.5 (COCO val2017 000000013291.jpg)<br>103 (COCO val2017 000000013291.jpg)<br>61.5 (synthetic) (network on person crops only) | 2014 / 2436<br>2754 / 2930<br>1095 / 1324<br>955 / 1100<br>1034 / 1082<br>2005 / 2052 |
+| `sapiens2-pose-1b` | 335x500 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1749 (COCO val2017 000000013291.jpg)<br>556 (COCO val2017 000000013291.jpg)<br>350 (COCO val2017 000000013291.jpg)<br>173 (COCO val2017 000000013291.jpg)<br>300 (COCO val2017 000000013291.jpg)<br>184 (synthetic) (network on person crops only) | 6337 / 6898<br>9093 / 9696<br>3230 / 3508<br>3091 / 3494<br>3168 / 3246<br>6246 / 6272 |
 
 <details><summary>Details</summary>
 
@@ -939,8 +939,8 @@ CPU, float32: max |diff| <= 0.006 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `sapiens2-pose-0.4b` | 1.72167 / 0.21508 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@7d058322634d:sm_120`, `pose_heatmap@c5019a53e1fb:sm_120`, `sapiens2_ops@20cfca7e340c:sm_120`, `vit_gemm@e24d9aff88e4:sm_120` |
-| `sapiens2-pose-1b` | 0.02085 / 0.07437 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@7d058322634d:sm_120`, `pose_heatmap@c5019a53e1fb:sm_120`, `sapiens2_ops@20cfca7e340c:sm_120`, `vit_gemm@e24d9aff88e4:sm_120` |
+| `sapiens2-pose-0.4b` | 1.72167 / 0.21508 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@7d058322634d:sm_120`, `pose_heatmap@c5019a53e1fb:sm_120`, `sapiens2_ops@20cfca7e340c:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
+| `sapiens2-pose-1b` | 0.02085 / 0.07437 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@7d058322634d:sm_120`, `pose_heatmap@c5019a53e1fb:sm_120`, `sapiens2_ops@20cfca7e340c:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
 
 ### Limitations
 
@@ -987,7 +987,7 @@ Warm inference time and peak reserved GPU memory for the same input with both se
   - `vitpose-plus-large`: COCO 2017 (train, instance annotations), AI Challenger human keypoints (2017), MPII Human Pose, AP-10K (animal pose), APT-36K (animal pose tracking), COCO-WholeBody, ImageNet-1k (ILSVRC 2012 classification) (ViTPose++: one backbone trained jointly on COCO, AI Challenger, MPII, AP-10K, APT-36K and COCO-WholeBody (one MLP expert per dataset), from MAE ImageNet-1k pre-training; only the COCO expert and head are used)
   - `vitpose-plus-huge`: COCO 2017 (train, instance annotations), AI Challenger human keypoints (2017), MPII Human Pose, AP-10K (animal pose), APT-36K (animal pose tracking), COCO-WholeBody, ImageNet-1k (ILSVRC 2012 classification) (ViTPose++: one backbone trained jointly on COCO, AI Challenger, MPII, AP-10K, APT-36K and COCO-WholeBody (one MLP expert per dataset), from MAE ImageNet-1k pre-training; only the COCO expert and head are used)
 - Options: `stream` = False (speed only), `fp32_accumulate` = False (precision only)
-- Kernel libraries: `fvm_conv`
+- Kernel libraries: `fvm_conv`, `torch_ln`
 - Variants: `vitpose-base-simple`, `vitpose-base`, `vitpose-plus-small`, `vitpose-plus-base`, `vitpose-plus-large`, `vitpose-plus-huge`
 - Outputs: keypoints, keypoint_scores, boxes, scores; label_set: `coco-keypoints-17`
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -1038,12 +1038,12 @@ CPU, float32: max |diff| <= 0.005 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `vitpose-base-simple` | 0.0403 / 0.27042 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@f1d064e539e1:sm_120` |
-| `vitpose-base` | 0.02513 / 0.17409 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@f1d064e539e1:sm_120` |
-| `vitpose-plus-small` | 0.02359 / 0.11659 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@f1d064e539e1:sm_120` |
-| `vitpose-plus-base` | 0.08143 / 0.49756 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@f1d064e539e1:sm_120` |
-| `vitpose-plus-large` | 0.02603 / 0.09324 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@f1d064e539e1:sm_120` |
-| `vitpose-plus-huge` | 0.01678 / 0.09697 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@f1d064e539e1:sm_120` |
+| `vitpose-base-simple` | 0.02861 / 0.19059 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120`, `torch_ln@14774effda82:sm_120` |
+| `vitpose-base` | 0.03024 / 0.17618 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120`, `torch_ln@14774effda82:sm_120` |
+| `vitpose-plus-small` | 0.03953 / 0.25124 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120`, `torch_ln@14774effda82:sm_120` |
+| `vitpose-plus-base` | 0.08061 / 0.49722 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120`, `torch_ln@14774effda82:sm_120` |
+| `vitpose-plus-large` | 0.02056 / 0.08843 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120`, `torch_ln@14774effda82:sm_120` |
+| `vitpose-plus-huge` | 0.02168 / 0.10075 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120`, `torch_ln@14774effda82:sm_120` |
 
 ### Limitations
 
@@ -1103,8 +1103,8 @@ CPU, float32: max |diff| <= 0.001 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `yunet-n` | 0.0218 / 0.03939 | RTX 5060 Ti, torch 2.14.1+cu130 | `box_nms@daa010d75e1a:sm_120`, `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120` |
-| `yunet-s` | 0.01636 / 0.03906 | RTX 5060 Ti, torch 2.14.1+cu130 | `box_nms@daa010d75e1a:sm_120`, `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120` |
+| `yunet-n` | 0.0211 / 0.05213 | RTX 5060 Ti, torch 2.14.1+cu130 | `box_nms@daa010d75e1a:sm_120`, `cudnn_hacc@cudnn92400`, `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120` |
+| `yunet-s` | 0.01241 / 0.02216 | RTX 5060 Ti, torch 2.14.1+cu130 | `box_nms@daa010d75e1a:sm_120`, `cudnn_hacc@cudnn92400`, `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120` |
 
 ### Limitations
 

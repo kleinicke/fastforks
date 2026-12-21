@@ -37,6 +37,7 @@ import numpy as np
 
 from fastforks._core import mlx as mlx_core
 from fastforks._core.mlx import fixed_mean, mx
+from fastforks._core.np_checkpoint import np32
 from fastforks.kernels.graph_mlx import ops
 from fastforks.shared import mlx_convcore as cc
 from fastforks.shared import mlx_port
@@ -95,7 +96,12 @@ def arr(t: Any, dtype: mx.Dtype, *, scale: float = 1.0) -> mx.array:
     tensor of the same shape, and only its shape is read (`scale` is applied in the conversion: torch arithmetic on a
     meta tensor imports `torch._dynamo`, about a second of load).
     """
-    return mlx_port.tensor(t, dtype, lambda: _cast(t.detach().double().numpy() * scale, dtype))
+
+    def make() -> np.ndarray:
+        # `* 1.0` is the identity: such a weight skips the float64 copy (a scale would round in float32 there)
+        return np32(t) * scale if scale == 1.0 else t.detach().double().numpy() * scale
+
+    return mlx_port.tensor(t, dtype, lambda: _cast(make(), dtype))
 
 
 def relative_bias(table: Any, index: Any, dtype: mx.Dtype) -> mx.array:
@@ -104,7 +110,7 @@ def relative_bias(table: Any, index: Any, dtype: mx.Dtype) -> mx.array:
     heads = int(table.shape[1])
 
     def make() -> np.ndarray:
-        t, i = table.detach().double().numpy(), index.detach().numpy().reshape(-1)
+        t, i = np32(table), index.detach().numpy().reshape(-1)
         return t[i].reshape(rows, cols, -1).transpose(2, 0, 1)
 
     return derived((heads, rows, cols), dtype, make)

@@ -20,7 +20,7 @@ from fastforks._core.lazy import lazy
 from fastforks._core.model import Backend
 from fastforks._core.netsize import check_network_size
 from fastforks._core.outputs import NumpyOutputs
-from fastforks._core.preprocess import scale, scale_host
+from fastforks._core.preprocess import resize_crop_scale_kernel, scale, scale_host
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -210,6 +210,17 @@ class FeaturesModel(core.Model):
         self.num_prefix_tokens = runner.num_prefix_tokens
         self.num_register_tokens = runner.num_register_tokens
         self.pooler_size = runner.pooler_size or runner.hidden_size
+        self._resize: Any = None
+        if backend.mode == "kernels" and "torch_resize" in self.card.kernel_libs_on(runner.ctx.device):
+            from fastforks.kernels import torch_resize  # noqa: PLC0415 - optional kernel library
+
+            self._resize = torch_resize
+
+    def _prepare(self, x: torch.Tensor, hw: tuple[int, int]) -> torch.Tensor:
+        io = self.variant.io
+        if self._resize is not None and (y := resize_crop_scale_kernel(x, io, self._resize, target=hw)) is not None:
+            return y
+        return prepare(x, hw, io)
 
     def __call__(self, image: ImageLike, *, size: Size = None, layers: Layers = ()) -> FeaturesResult:
         """Extract features of an image.
@@ -241,7 +252,7 @@ class FeaturesModel(core.Model):
             msg = f"{self.variant.ref} has no per-block hidden states; call it without layers="
             raise InputError(msg)
         out = self._batched(
-            lambda xb: self._runner(prepare(xb, hw, self.variant.io), idx),
+            lambda xb: self._runner(self._prepare(xb, hw), idx),
             x,
             graph_input=image if size is None and not idx else None,
         )

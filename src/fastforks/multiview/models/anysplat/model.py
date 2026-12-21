@@ -28,15 +28,16 @@ import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.half import fp16_accumulate, fp32_accumulate
-from fastforks._core.patch import is_base, override
+from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
-from fastforks.kernels.cudnn_hacc import conv_half_acc
 from fastforks.multiview._runner import Forward, Runner, invert
 from fastforks.multiview._weights import assign_inference_weights
 from fastforks.shared import mlx_wrap
 from fastforks.shared.depth_anything_v2 import FastViT, vit_large
-from fastforks.shared.qk_affine import cached_qk_affine, norm_rotate
+from fastforks.shared.qk_affine import cached_qk_affine, norm_rotate, qk_rotate, rotary_block
 from fastforks.shared.rope2d import rope_forward
+from fastforks.shared.sine_position import dpt_position
+from fastforks.shared.unique_indices import voxel_groups
 
 from .net.heads.camera_head import CameraHead
 from .net.heads.dpt_head import DPTHead
@@ -189,8 +190,7 @@ def voxelize(
 
     Voxels in `torch.unique` order (sorted voxel indices), as upstream.
     """
-    vox, inv = torch.unique((pts / size).round().int(), dim=0, return_inverse=True)
-    m = vox.shape[0]
+    m, inv = voxel_groups((pts / size).round().int())
     cmax = conf.new_full((m,), -math.inf).scatter_reduce(0, inv, conf, "amax")
     e = torch.exp(conf - cmax[inv])
     wsum = conf.new_zeros(m).index_add_(0, inv, e)
@@ -300,16 +300,6 @@ class _FP32Out(nn.Module):
         return self.m(x.float())
 
 
-@functools.cache
-def _swap_index(device: torch.device) -> torch.Tensor:
-    return torch.tensor([*range(16, 32), *range(16), *range(48, 64), *range(32, 48)], device=device)
-
-
-def _swap(t: torch.Tensor) -> torch.Tensor:
-    """Swap the two 16-wide quarters inside each 32-wide RoPE half of the last (64) dim."""
-    return t.index_select(-1, _swap_index(t.device))
-
-
 def _fp16_accumulate(*, on: bool) -> contextlib.AbstractContextManager[None]:
     return fp16_accumulate() if on else contextlib.nullcontext()
 
@@ -336,6 +326,8 @@ class _Fast(_Base):
         heads: tuple[Any, ...] = (self.net.depth_head, self.net.gaussian_param_head)
         for h in heads:
             h.half().to(memory_format=torch.channels_last)
+            if ctx.device.type == "cuda":
+                override(h, dpt_position, "_apply_pos_embed")
             oc = h.scratch.output_conv2  # [3x3 conv, ReLU, 1x1 conv]: only the last 1x1 conv in fp32
             h.scratch.output_conv2 = nn.Sequential(oc[0], oc[1], _FP32Out(oc[2])).eval()
 
@@ -362,29 +354,13 @@ class _Fast(_Base):
         sin = torch.cat([F.embedding(q[..., 0], sc), F.embedding(q[..., 1], sc)], -1) * sgn
         return cos[:, :, None, None], sin[:, :, None, None]
 
-    @staticmethod
-    def rotate(
-        nrm: torch.Tensor, w: torch.Tensor, bb: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor, /
-    ) -> torch.Tensor:
-        """Apply the query/key LayerNorm parameters and 2D rotary embeddings."""
-        return torch.addcmul(torch.addcmul(bb * cos, _swap(bb), sin), nrm, w * cos).addcmul_(_swap(nrm), _swap(w) * sin)
+    rotate = staticmethod(qk_rotate)
 
     def block(self, blk: Any, x: torch.Tensor, tab: tuple[torch.Tensor, torch.Tensor]) -> torch.Tensor:  # noqa: ANN401 - vendored Block
-        """One aggregator block: q/k LayerNorm + RoPE as `n*(w*cos) + swap(n)*(swap(w)*sin) + (b*cos + swap(b)*sin)`."""
-        a = blk.attn
-        bsz, n, c = x.shape
-        nh, d = a.num_heads, c // a.num_heads
-        xn = blk.norm1(x)
-        qk = F.linear(xn, a.qkv.weight[: 2 * c], a.qkv.bias[: 2 * c])  # contiguous q|k: no copy for group_norm
-        v = F.linear(xn, a.qkv.weight[2 * c :], a.qkv.bias[2 * c :]).view(bsz, n, nh, d)
-        qk = norm_rotate(
-            qk.view(bsz, n, 2, nh, d), self.qk_affine(a), tab, a.q_norm.eps, self.rotate, fused=self.qk_fused
+        """Apply the shared rotary block with this runner's attention implementation."""
+        return rotary_block(
+            blk, x, tab, attention=self.attention, affine=self.qk_affine, rotate=self.rotate, fused=self.qk_fused
         )
-        o = F.linear(self.attention(qk[:, :, 0], qk[:, :, 1], v, a.scale), a.proj.weight, a.proj.bias)
-        x = torch.addcmul(x, o, blk.ls1.gamma)
-        m = blk.mlp
-        o = F.linear(F.gelu(F.linear(blk.norm2(x), m.fc1.weight, m.fc1.bias)), m.fc2.weight, m.fc2.bias)
-        return torch.addcmul(x, o, blk.ls2.gamma) if torch.is_grad_enabled() else x.addcmul_(o, blk.ls2.gamma)
 
     def aggregate(self, images: torch.Tensor) -> tuple[list[torch.Tensor | None], int]:
         """Upstream `Aggregator.forward` in fp16 -> (cached token lists, patch start index)."""
@@ -474,20 +450,6 @@ class _PatchEmbed(FastViT):
         with fp32_accumulate():
             return super()._project_qkv(projection, x)
 
-    def interpolate_pos(self, h0: int, w0: int) -> torch.Tensor:
-        """Upstream `interpolate_pos_encoding` (interpolate_offset 0: output size), fp32."""
-        vit, pe = self.vit, self.pos_fp32.to(self.vit.pos_embed.device)
-        m = int(math.sqrt(pe.shape[1] - 1))
-        if m * m == h0 * w0 and h0 == w0:
-            return pe
-        p = F.interpolate(
-            pe[:, 1:].reshape(1, m, m, -1).permute(0, 3, 1, 2),
-            size=(h0, w0),
-            mode="bicubic",
-            antialias=vit.interpolate_antialias,
-        )
-        return torch.cat([pe[:, :1], p.permute(0, 2, 3, 1).flatten(1, 2)], 1)
-
 
 def fast_patch_embed(pe: nn.Module, attn: str) -> _PatchEmbed:
     """The aggregator's DINOv2 (ViT-L/14, 4 registers) rebuilt as the shared ViT -> fast fp16 path (`fastbb` flash)."""
@@ -503,28 +465,6 @@ def fast_patch_embed(pe: nn.Module, attn: str) -> _PatchEmbed:
         )
     vit.load_state_dict(pe.state_dict(), strict=True, assign=True)
     return _PatchEmbed(vit.eval(), attn, None)
-
-
-def _hacc_forward(self: nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
-    return conv_half_acc(x.half(), self.weight, self.bias, list(self.padding), list(self.stride))  # ty: ignore
-
-
-def _hacc_convs(module: nn.Module) -> int:
-    """Route every fp16 Conv2d (groups 1, dilation 1, zero padding) through cuDNN fp16-accumulate convs."""
-    n = 0
-    for m in module.modules():
-        if (
-            is_base(m, nn.Conv2d)
-            and m.groups == 1
-            and m.dilation == (1, 1)
-            and m.padding_mode == "zeros"
-            and not isinstance(m.padding, str)
-            and m.weight.dtype == torch.float16
-        ):
-            m.weight.data = m.weight.data.contiguous(memory_format=torch.channels_last)
-            override(m, _hacc_forward)
-            n += 1
-    return n
 
 
 class Kernels(_Fast):
@@ -547,7 +487,8 @@ class Kernels(_Fast):
         agg.patch_embed = nn.Identity().eval()  # the fast copy owns the weights now
         gs = self.net.gaussian_param_head
         convs = [self.net.depth_head, *(m for name, m in gs.named_children() if name != "input_merger")]
-        if sum(_hacc_convs(m) for m in convs) == 0:  # input_merger (3 input channels) stays on cuDNN's default
+        # input_merger (3 input channels) stays on cuDNN's default
+        if sum(cudnn_hacc.route_convs(m) for m in convs) == 0:
             msg = "AnySplat kernels: no DPT conv routed through cudnn_hacc"
             raise RuntimeError(msg)
 
@@ -585,9 +526,12 @@ class Kernels(_Fast):
         xn = blk.norm1(x)
         qk = k.gemm(xn, a.qkv.weight[: 2 * c], a.qkv.bias[: 2 * c])  # contiguous q|k: no copy for group_norm
         v = k.gemm(xn, a.qkv.weight[2 * c :], a.qkv.bias[2 * c :]).view(bsz, n, nh, d)
+        del xn
         qk = norm_rotate(qk.view(bsz, n, 2, nh, d), self.qk_affine(a), tab, a.q_norm.eps, self.rotate, fused=True)
         o = self.attention(qk[:, :, 0], qk[:, :, 1], v, a.scale)
+        del qk, v
         x = k.gemm(o, a.proj.weight, a.proj.bias, scale=self._scale(blk.ls1), res=x)
+        del o
         hid = k.gemm(blk.norm2(x), m.fc1.weight, m.fc1.bias, act=k.gelu)
         return k.gemm(hid, m.fc2.weight, m.fc2.bias, scale=self._scale(blk.ls2), res=x, out=x)
 

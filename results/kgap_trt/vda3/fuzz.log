@@ -1,0 +1,15 @@
+## d2473c34b + uncommitted frame_attn@3b0f15a16682 2026-12-07 09:28:24 NVIDIA GeForce RTX 5060 Ti
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 497 items / 488 deselected / 9 selected
+
+tests/test_kernel_fuzz.py::test_frame_attn[0] PASSED                     [ 11%]
+tests/test_kernel_fuzz.py::test_frame_attn[1] PASSED                     [ 22%]
+tests/test_kernel_fuzz.py::test_frame_attn[2] PASSED                     [ 33%]
+tests/test_kernel_fuzz.py::test_frame_attn[3] PASSED                     [ 44%]
+tests/test_kernel_fuzz.py::test_frame_attn[4] PASSED                     [ 55%]
+tests/test_kernel_fuzz.py::test_frame_attn[5] PASSED                     [ 66%]
+tests/test_kernel_fuzz.py::test_frame_attn[6] PASSED                     [ 77%]
+tests/test_kernel_fuzz.py::test_frame_attn[7] PASSED                     [ 88%]
+tests/test_kernel_fuzz.py::test_frame_attn[8] PASSED                     [100%]
+
+====================== 9 passed, 488 deselected in 1.75s =======================

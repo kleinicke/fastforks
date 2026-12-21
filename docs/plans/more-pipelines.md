@@ -65,7 +65,7 @@ Effort: S < 1 week, M 1-3 weeks, L > 3 weeks (one agent, incl. tests and docs). 
 | 11 | Text-prompted video instances | video + "person" -> tracked masks per ID | S | high (ComfyUI, annotation) | yes | clean |
 | 12 | Pose video | video -> per-person keypoints with IDs, smoothed | S | medium-high (ComfyUI ControlNet, sports) | yes | clean |
 | 13 | Change detection | two photos of a scene -> change mask / boxes | S-M | medium (inspection, construction) | yes | clean |
-| 14 | Depth effects | refocus / bokeh, relight, 3D parallax clip | S each | high in ComfyUI | yes | clean (DA-v2-S, MoGe-2) |
+| 14 | Depth effects | refocus / bokeh, relight, 3D parallax clip | S each | high in ComfyUI | yes | DA-v2-S and DA3 Metric. MoGe-2 weights are non-commercial. |
 | 15 | Camera tracking (matchmove) | video -> per-frame cameras for Blender / VFX | M | medium | yes | LingBot-Map Apache; VGGT nc |
 | 16 | Anonymisation | image / video -> faces (+ people) blurred | S | medium (dashcam, street data) | yes | clean |
 | 17 | Dataset curation | folder -> near-duplicate groups, outliers, text search | S | medium (ML users) | yes | clean |
@@ -91,7 +91,7 @@ Order of work: B1 -> 1 -> 3; B7 -> 2; B3 -> 4 -> 5 (with B2) -> 8 (reuses B2). 6
 - Steps: intrinsics from EXIF or `calibration` (GeoCalib, AnyCalib; Apache) -> matches -> `estimate_pose` (exists)
   -> `StereoRig.from_poses` + `rectify` (exist; Bouguet from R, t) -> stereo net on the rectified pair (`igev-stereo`,
   `raft-stereo` MIT; FoundationStereo nc) -> depth in baseline units. The scale is set by a user baseline in metres
-  or by **B3** against a metric mono depth (MoGe-2, MIT).
+  or by **B3** against a metric mono depth (MoGe-2, non-commercial weights).
 - If the baseline is too large or the cameras rotate too much for rectification, fall back to `multiview` (MapAnything).
 - In / out: two images (+ optional baseline / K); out `StereoView` (depth, cloud, `save(".ply")`), JSON rig.
   ComfyUI: the `Stereo` node gets "uncalibrated pair" mode.
@@ -136,7 +136,7 @@ Order of work: B1 -> 1 -> 3; B7 -> 2; B3 -> 4 -> 5 (with B2) -> 8 (reuses B2). 6
   cubes live here, and fastsplat calls them (needs the user's OK). Effort L.
 
 ### 6. Metric measurement: `depth.measure(image, mask | points) -> Measurement`
-- Steps: metric depth + intrinsics (MoGe-2 MIT, Metric3D BSD-2, Depth Anything 3 metric; or a calibrated
+- Steps: metric depth + intrinsics (Depth Anything 3 metric or non-commercial MoGe-2; or a calibrated
   `StereoView` for precision) -> object mask (prompt points / box -> SAM 2 Apache, or text -> Grounding DINO / OWLv2
   Apache -> SAM 2) -> masked 3D points (edge pixels eroded) -> **B4** support-plane RANSAC + PCA oriented box ->
   length / width / height, area on the plane, distance between two clicked points, optional volume (points above the
@@ -178,7 +178,7 @@ Order of work: B1 -> 1 -> 3; B7 -> 2; B3 -> 4 -> 5 (with B2) -> 8 (reuses B2). 6
 | 11 Text-prompted video instances | Grounding DINO / OWLv2 (Apache) or RT-DETR / D-FINE per frame -> `ByteTracker` -> SAM 2 masks per new track, propagated by `video`, re-prompted when IoU drops | detection, tracking, SAM 2 video | the per-track loop (as the planned Detect to Segment), ID-coloured MASK batch | clean; SAM 3 does text itself but has the SAM licence |
 | 12 Pose video | detector -> `ByteTracker` -> top-down RTMPose / ViTPose (Apache) per track -> **B6** One-Euro smoothing -> skeleton video + JSON with IDs (OpenPose JSON for ControlNet) | detection, tracks, pose, `Pose` node | per-track pose loop, smoothing, OpenPose JSON writer | clean; Sapiens is nc |
 | 13 Change detection | RoMa v2 warp or B1 homography -> align photo B to A -> DINOv3 / RADIO patch-feature cosine distance + photometric difference, masked by match certainty -> Otsu threshold -> **B5** components -> boxes | matching, features | glue, threshold, components | RoMa v2 includes DINOv3 licence terms (check the card); DINOv2 / SigLIP2 features are cleaner |
-| 14 Depth effects | (a) refocus / bokeh: depth (DA-v2-S, MoGe-2) + matting alpha at the subject edge -> layered depth-of-field scatter blur; (b) relight: normals (MoGe, Marigold normals Apache) + depth -> Lambertian + shadow-free shading with a user light; (c) 3D parallax: depth -> point / mesh render along a camera path -> holes filled with LaMa | depth, normals, matting, LaMa | the three renderers (torch) | clean; mostly ComfyUI value |
+| 14 Depth effects | (a) refocus / bokeh: depth (DA-v2-S, MoGe-2) + matting alpha at the subject edge -> layered depth-of-field scatter blur; (b) relight: normals (MoGe, Marigold normals Apache) + depth -> Lambertian + shadow-free shading with a user light; (c) 3D parallax: depth -> point / mesh render along a camera path -> holes filled with LaMa | depth, normals, matting, LaMa | the three renderers (torch) | MoGe weights are non-commercial |
 | 15 Camera tracking | LingBot-Map streaming cameras, or sequential matches + E / PnP (both exist) -> **B3** chunk alignment -> TUM trajectory, Blender camera script, nerfstudio JSON | `lingbot-map`, `estimate_pose`, `estimate_absolute_pose` | exporters, chunking past 1024 views | scope: close to SLAM; only the feed-forward path is proposed |
 | 16 Anonymisation | RetinaFace (MIT) / YuNet (BSD-3) faces + optional person segmentation -> blur / pixelate; video: ByteTrack keeps faces between missed detections | pose (faces), `ByteTracker`, segmentation | blur glue | no licence-plate detector in the repo (would be a new detection card) |
 | 17 Dataset curation | SigLIP2 / DINOv3 embeddings -> cosine top-k (torch matmul) -> union-find near-duplicate groups, outliers (low k-NN density), text search through the SigLIP2 text tower | features, retrieval | text tower in `features` (check), grouping | clean |

@@ -43,6 +43,7 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from types import ModuleType
+    from typing import BinaryIO
 
 ROOT = Path(__file__).resolve().parents[1]
 GOLDEN = "golden"  # the `input` of a golden row
@@ -50,6 +51,14 @@ GENERATED_DOCS = ("docs/data", "docs/models", "docs/benchmarks.md", "docs/overvi
 GOLDEN_DOCS = ("docs", "README.md", "CONTRIBUTING.md")
 OVERHEAD_S = 5.0  # per job: interpreter, torch + CUDA init, golden input (hitnet demo: 4-5 s)
 PROFILE_S = 2.0  # profiler start-up on the profiled input
+
+
+def _sha256(stream: BinaryIO) -> hashlib._Hash:
+    """`hashlib.file_digest(stream, "sha256")`, which is Python 3.11."""
+    digest = hashlib.sha256()
+    while chunk := stream.read(1 << 20):
+        digest.update(chunk)
+    return digest
 
 
 def speed_check() -> ModuleType:
@@ -240,7 +249,7 @@ def _golden_sources(commit: str) -> tuple[str, ...]:
                 tree.update(b"link" + hashlib.sha256(os.fsencode(path.readlink())).digest())
             else:
                 with path.open("rb") as stream:
-                    tree.update(b"file" + hashlib.file_digest(stream, "sha256").digest())
+                    tree.update(b"file" + _sha256(stream).digest())
         return ("tree:" + tree.hexdigest(),)
     full_diff = subprocess.check_output([*git, "diff", "--binary", "HEAD"])
     return (
@@ -302,7 +311,7 @@ def _golden_file_digests(
                             scope.update(b"configuration\0" + hashlib.sha256(repr(config).encode()).digest())
                             continue
                     stream.seek(0)
-                scope.update(b"file\0" + hashlib.file_digest(stream, "sha256").digest())
+                scope.update(b"file\0" + _sha256(stream).digest())
         else:
             scope.update(b"missing\0")
 

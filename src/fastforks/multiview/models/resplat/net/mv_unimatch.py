@@ -13,7 +13,7 @@ from fastforks.multiview.models.depthsplat.net.mv_transformer import (
     batch_features_camera_parameters,
 )
 from fastforks.multiview.models.depthsplat.net.matching import reference_cost_volume
-from fastforks.multiview.models.depthsplat.net.utils import mv_feature_add_position
+from fastforks.shared.sine_position import add_window_grid, window_grid  # fastforks
 from fastforks.multiview.models.depthsplat.net.dpt_head import DPTHead  # fastforks: upstream's copy adds latent options, unused here (defaults)
 from fastforks.multiview.models.depthsplat.net.ldm_unet.unet import UNetModel, AttentionBlock
 from fastforks.shared.depth_anything_v2 import DINOv2  # fastforks: the same ViT, local copy of upstream's dinov2
@@ -306,9 +306,8 @@ class MultiViewUniMatch(nn.Module):
         attn_splits = attn_splits_list[0]
 
         # [BV, C, H, W]
-        features_cnn_pos = mv_feature_add_position(
-            features_list_cnn[0], attn_splits, self.feature_channels
-        )
+        # fastforks: all views and windows share one grid. Broadcast it in the existing image layout.
+        features_cnn_pos = add_window_grid(features_list_cnn[0], window_grid(features_list_cnn[0], attn_splits))
 
         # list of [B, C, H, W]
         features_list = list(

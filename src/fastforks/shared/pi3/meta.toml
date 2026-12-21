@@ -1,0 +1,4 @@
+summary = "Common DINOv2 encoder, rotary embeddings and camera head for Pi3 and Pi3X."
+licence = "BSD-3-Clause AND Apache-2.0"
+files = ["LICENSE", "LICENSE-Apache-2.0"]
+derived_from = "https://github.com/yyfz/Pi3 (9fa3ddb, BSD-3-Clause; DINOv2 and rotary embeddings under Apache-2.0)."

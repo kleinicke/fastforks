@@ -32,6 +32,7 @@ from fastforks._core.patch import is_base, override
 from fastforks.kernels import cudnn_hacc, shift_windows
 from fastforks.restoration._runner import Crop, Forward, Runner
 from fastforks.shared import mlx_wrap
+from fastforks.shared.cuda_graphs import TunableUpscaler
 from fastforks.shared.sr_layer_norm import fast_layer_norm
 from fastforks.shared.swin_sr import (
     attention,
@@ -42,6 +43,7 @@ from fastforks.shared.swin_sr import (
     shift_mask,
     window_attention,
 )
+from fastforks.shared.swin_sr.fused_mlp import attach, attached, residual_mlp_
 from fastforks.shared.swin_sr.window_tiles import QKV_TILE_BYTES, WINDOW_STREAM_BYTES, can_stream, raster_regions
 
 from .net import DRCT
@@ -196,7 +198,7 @@ def _adjust(m: RDG, k: int, x: torch.Tensor, xsize: tuple[int, int]) -> torch.Te
     return F.linear(m.get_submodule(f"swin{k}")(release(x), xsize), weight, conv.get_parameter("bias"))
 
 
-class Portable(Runner):
+class Portable(TunableUpscaler[DRCT], Runner):
     """Plain PyTorch in the card's dtype."""
 
     dtypes = ("float32", "float16", "bfloat16")
@@ -243,16 +245,12 @@ class Portable(Runner):
 
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """The upscaled batch."""
-        return {"image": self.net(image.to(getattr(torch, self.ctx.dtype)))}
+        return {"image": self._net(image.to(getattr(torch, self.ctx.dtype)))}
 
     def module(self) -> torch.nn.Module:
         """The network in the card's dtype."""
         dtype = getattr(torch, self.ctx.dtype)
         return Forward(self.net, lambda net, image: net(image.to(dtype)))
-
-
-def _hacc_conv(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
-    return cudnn_hacc.conv_half_acc(x, conv.weight, conv.bias, conv.padding, conv.stride, conv.dilation)  # ty: ignore[invalid-argument-type]
 
 
 def _boundary_attention(
@@ -301,7 +299,6 @@ def _stream_whole_adjust(m: RDG, layer: int, feats: list[torch.Tensor], size: tu
     k = shift_windows.load(x.device)
     out = x.new_empty((x.shape[0], x.shape[1], out_width))
     step = max(1, QKV_TILE_BYTES // (win * win * sw.attn.qkv.out_features * x.element_size()))
-    mm = sw.mlp
     inputs = (*feats, *(None for _ in range(5 - len(feats))))
     for kind, (r0, c0, rows, cols) in enumerate(regions):
         bias: torch.Tensor = sw.attn.bias  # ty: ignore[invalid-assignment]
@@ -344,9 +341,7 @@ def _stream_whole_adjust(m: RDG, layer: int, feats: list[torch.Tensor], size: tu
                 )
                 raw.add_(sw.drop_path(result))
                 del win_input, result
-                z = torch.ops.aten.gelu_(mm.fc1(sw.norm2(raw)), approximate=mm.act.approximate)
-                raw.add_(sw.drop_path(mm.drop(mm.fc2(mm.drop(z)))))
-                del z
+                _mlp_(sw, raw)
                 adjusted = F.linear(raw, ow, conv.bias)
                 del raw
                 if layer < 5:  # noqa: PLR2004 - only the four growth layers have LeakyReLU
@@ -366,9 +361,16 @@ def _window_block(m: SwinTransformerBlock, x: torch.Tensor, xsize: tuple[int, in
     del windows
     x = shift_windows.reverse_residual(attended, x, None, xsize, window=m.window_size, shift=m.shift_size)
     del attended
+    return _mlp_(m, x)
+
+
+def _mlp_(m: SwinTransformerBlock, x: torch.Tensor) -> torch.Tensor:
+    """`x` plus the MLP half in place: one kernel (`residual_mlp_`), else in row chunks bounding the hidden tensor."""
+    if attached(m) and x.is_contiguous():
+        return residual_mlp_(m, x)
     mm = m.mlp
     rows = max(1, _MLP_BYTES // (mm.fc1.out_features * x.element_size()))
-    for part in x.flatten(0, 1).split(rows):
+    for part in x.flatten(0, -2).split(rows):
         z = torch.ops.aten.gelu_(mm.fc1(m.norm2(part)), approximate=mm.act.approximate)
         part.add_(m.drop_path(mm.drop(mm.fc2(mm.drop(z)))))
         del z
@@ -383,6 +385,7 @@ class Kernels(Portable):
     def __init__(self, ctx: Context) -> None:
         """Build the network and route its convolutions through `cudnn_hacc`."""
         super().__init__(ctx)
+        self._capture_after = cudnn_hacc.capture_after()
         cudnn_hacc.load(ctx.device)
         fast_layer_norm(self.net, ctx.device)
         shift_windows.load(ctx.device)
@@ -392,13 +395,14 @@ class Kernels(Portable):
             if isinstance(m, SwinTransformerBlock):
                 del m.attn_mask
                 override(m, _window_block)
+                attach(m)
             if is_base(m, torch.nn.Conv2d):
-                override(m, _hacc_conv)
+                override(m, cudnn_hacc.module_conv)
 
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """The upscaled batch."""
         with fp16_accumulate():
-            return {"image": self.net(image.to(torch.float16))}
+            return {"image": self._net(image.to(torch.float16))}
 
 
 def _skeleton(p: Params) -> DRCT:

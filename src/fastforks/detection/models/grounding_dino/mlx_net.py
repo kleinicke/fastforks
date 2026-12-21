@@ -44,6 +44,7 @@ import numpy as np
 
 from fastforks._core.errors import InputError
 from fastforks._core.mlx import attention, mx
+from fastforks._core.np_checkpoint import np32
 from fastforks.kernels.graph_mlx import ops
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_port, mlx_swin, mlx_vit
@@ -87,8 +88,7 @@ def _group_norm(x: mx.array, w: mx.array, b: mx.array) -> mx.array:
     return _AFFINE(x, a, b.astype(mx.float32) - mx.repeat(gm, c // GROUPS) * a)
 
 
-def _np(t: Any) -> np.ndarray:
-    return t.detach().double().numpy()
+_np = np32  # only moved (concatenated, transposed, gathered): float32 stays float32
 
 
 def _lin(sd: Mapping[str, Any], name: str, dt: mx.Dtype) -> tuple[mx.array, mx.array | None]:

@@ -27,6 +27,7 @@ from fastforks._core.preprocess import (
     scale,
     scale_host,
 )
+from fastforks.shared.ranking import top_k_stable
 
 if TYPE_CHECKING:
     import os
@@ -41,6 +42,10 @@ if TYPE_CHECKING:
 __all__ = ["Backend", "ClassificationModel", "ClassificationResult", "list_models", "load", "model_card"]
 
 TASK = "classification"
+
+# Single-image CUDA measurements: the launch cost outweighed the crop saving
+# through 5.76 MP. ResNet-152 stayed faster on the standard path even at 12 MP.
+_RESIZE_MIN_PIXELS = 8_000_000
 
 
 @dataclass(frozen=True)
@@ -87,7 +92,7 @@ class ClassificationResult(NumpyOutputs):
         k = min(k, self.logits.shape[-1])
         if isinstance(self.logits, np.ndarray):
             probs = cast("np.ndarray", self.probs)
-            idx = np.argsort(-probs, axis=-1, kind="stable")[..., :k]
+            idx = top_k_stable(probs, k)
             p, i = np.take_along_axis(probs, idx, -1), idx
         else:
             p, i = self.probs.topk(k, dim=-1)
@@ -121,7 +126,11 @@ class ClassificationModel(core.Model):
         super().__init__(runner, backend, options)
         self._class_names = label_set(self.variant.output_info["label_set"])
         self._resize: Any = None  # `torch_resize` where the card's kernels list it: resize, crop and scale in one
-        if backend.mode == "kernels" and "torch_resize" in self.card.kernel_libs_on(runner.ctx.device):
+        if (
+            backend.mode == "kernels"
+            and self.variant.ref != "resnet152.tv2_in1k@1"
+            and "torch_resize" in self.card.kernel_libs_on(runner.ctx.device)
+        ):
             from fastforks.kernels import torch_resize  # noqa: PLC0415 - optional kernel library
 
             self._resize = torch_resize
@@ -202,7 +211,11 @@ class ClassificationModel(core.Model):
         io = self.variant.io
         if self._device is arrays.HOST:  # an array runner: NumPy
             return self._runner(scale_host(resize_crop_host(cast("Any", x), io), io))  # ty: ignore[invalid-argument-type]
-        if self._resize is not None and (y := resize_crop_scale_kernel(x, io, self._resize)) is not None:
+        if (
+            self._resize is not None
+            and x.shape[-2] * x.shape[-1] >= _RESIZE_MIN_PIXELS
+            and (y := resize_crop_scale_kernel(x, io, self._resize)) is not None
+        ):
             return self._runner(y)
         return self._runner(scale(resize_crop(x, io), io))
 

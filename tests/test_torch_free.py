@@ -82,6 +82,7 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
     "multiview": (
         "vggt-1b@1",
         "vggt-omega-1b-512@1",
+        "loopmap@1",
         "pi3@1",
         "lingbot-map@1",
         "patchmatchnet@1",
@@ -561,6 +562,7 @@ CHILD = """
 import json
 import numpy as np
 import fastforks
+fastforks.set_outputs("numpy")  # before the load: a torch-results default starts a background `import torch` there
 spec = json.loads(sys.argv[1])
 with np.load(spec["inputs"]) as z:
     args = [z[f"arg{i}"] for i in range(len(z.files)) if f"arg{i}" in z.files]

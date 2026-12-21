@@ -1,0 +1,39 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 23 items
+
+tests/test_rt_monster_relu_fusion.py::test_relu_fusion_is_exact[disp_head-1] PASSED [  4%]
+tests/test_rt_monster_relu_fusion.py::test_relu_fusion_is_exact[disp_head-2] PASSED [  8%]
+tests/test_rt_monster_relu_fusion.py::test_relu_fusion_is_exact[motion-1] PASSED [ 13%]
+tests/test_rt_monster_relu_fusion.py::test_relu_fusion_is_exact[motion-2] PASSED [ 17%]
+tests/test_rt_monster_relu_fusion.py::test_relu_fusion_is_exact[motion_mix2-1] PASSED [ 21%]
+tests/test_rt_monster_relu_fusion.py::test_relu_fusion_is_exact[motion_mix2-2] PASSED [ 26%]
+tests/test_rt_monster_relu_fusion.py::test_relu_fusion_is_exact[conv_in_relu-1] PASSED [ 30%]
+tests/test_rt_monster_relu_fusion.py::test_relu_fusion_is_exact[conv_in_relu-2] PASSED [ 34%]
+tests/test_rt_monster_relu_fusion.py::test_relu_fusion_is_exact[conv_relu-1] PASSED [ 39%]
+tests/test_rt_monster_relu_fusion.py::test_relu_fusion_is_exact[conv_relu-2] PASSED [ 43%]
+tests/test_rt_monster_relu_fusion.py::test_gru_fusion_matches_upstream[32-1] PASSED [ 47%]
+tests/test_rt_monster_relu_fusion.py::test_gru_fusion_matches_upstream[32-2] PASSED [ 52%]
+tests/test_rt_monster_relu_fusion.py::test_gru_fusion_matches_upstream[96-1] PASSED [ 56%]
+tests/test_rt_monster_relu_fusion.py::test_gru_fusion_matches_upstream[96-2] PASSED [ 60%]
+tests/test_rt_monster_relu_fusion.py::test_update_block_fill_matches_upstream[16-1] PASSED [ 65%]
+tests/test_rt_monster_relu_fusion.py::test_update_block_fill_matches_upstream[16-2] PASSED [ 69%]
+tests/test_rt_monster_relu_fusion.py::test_update_block_fill_matches_upstream[08-1] PASSED [ 73%]
+tests/test_rt_monster_relu_fusion.py::test_update_block_fill_matches_upstream[08-2] PASSED [ 78%]
+tests/test_rt_monster_relu_fusion.py::test_update_block_fill_matches_upstream[04-1] PASSED [ 82%]
+tests/test_rt_monster_relu_fusion.py::test_update_block_fill_matches_upstream[04-2] PASSED [ 86%]
+tests/test_rt_monster_relu_fusion.py::test_update_block_fill_matches_upstream[mix2-1] PASSED [ 91%]
+tests/test_rt_monster_relu_fusion.py::test_update_block_fill_matches_upstream[mix2-2] PASSED [ 95%]
+tests/test_monster_gru_cl.py::test_convgru_cl_matches_cat PASSED         [100%]
+
+============================= slowest 5 durations ==============================
+4.23s call     tests/test_rt_monster_relu_fusion.py::test_relu_fusion_is_exact[disp_head-1]
+0.12s call     tests/test_rt_monster_relu_fusion.py::test_relu_fusion_is_exact[motion-1]
+0.07s call     tests/test_rt_monster_relu_fusion.py::test_update_block_fill_matches_upstream[16-1]
+0.05s call     tests/test_rt_monster_relu_fusion.py::test_gru_fusion_matches_upstream[32-1]
+0.05s setup    tests/test_rt_monster_relu_fusion.py::test_relu_fusion_is_exact[disp_head-1]
+============================== 23 passed in 6.17s ==============================
+rc=0

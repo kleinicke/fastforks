@@ -38,7 +38,7 @@ if TYPE_CHECKING:
 else:
     torch = lazy("torch")
 
-__all__ = ["Context", "Forward", "NoParams", "Runner", "split_kept"]
+__all__ = ["Context", "Forward", "NoParams", "Runner", "rank_kept", "split_kept"]
 
 
 def __getattr__(name: str) -> object:
@@ -69,6 +69,12 @@ class Runner(core.Runner):
             `[N, H, W]` bool (mask families).
         """
 
+    def detect_queries(
+        self, image: torch.Tensor, score_threshold: float, groups: list[tuple[str, ...]]
+    ) -> list[dict[str, torch.Tensor]]:
+        """Detect independent open-vocabulary groups in one image; families can reuse their visual features."""
+        return [self(image, score_threshold, text=names) for names in groups]  # ty: ignore[unknown-argument]
+
     def detect_batch(self, images: torch.Tensor, score_threshold: float) -> list[dict[str, torch.Tensor]]:
         """`__call__` for every image of `images` `[B, 3, H, W]`; runners with `batch != 1` batch the network call."""
         return [self(images[i : i + 1], score_threshold) for i in range(images.shape[0])]
@@ -83,3 +89,16 @@ def split_kept(keep: torch.Tensor, max_detections: int, **outputs: torch.Tensor)
     b = keep.shape[0]
     rows = [nz[:, 1]] if b == 1 else nz[:, 1].split(torch.bincount(nz[:, 0], minlength=b).tolist())
     return [{k: v[b][r[:max_detections]] for k, v in outputs.items()} for b, r in enumerate(rows)]
+
+
+def rank_kept(
+    scores: torch.Tensor, keep: torch.Tensor, limit: int, *, stable: bool = False
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Rank retained queries once. Reuse their original indices for boxes and labels.
+
+    Each boolean index would repeat the variable-length compaction and host sync on CUDA.
+    Sorting after filtering preserves each detector's tie order.
+    """
+    indices = keep.nonzero()[:, 0]
+    values, order = scores[indices].sort(descending=True, stable=stable)
+    return values[:limit], indices[order[:limit]]

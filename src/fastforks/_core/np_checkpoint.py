@@ -24,7 +24,7 @@ from fastforks._core.errors import WeightsError
 if TYPE_CHECKING:
     from pathlib import Path
 
-__all__ = ["UnsupportedFormatError", "f64", "load_arrays"]
+__all__ = ["UnsupportedFormatError", "f64", "load_arrays", "np32"]
 
 _DTYPES = {
     "Float": np.float32,
@@ -73,6 +73,23 @@ class _StorageType:
 def f64(t: Any) -> np.ndarray:  # noqa: ANN401 - a torch tensor or a NumPy array
     """A checkpoint tensor (torch, or the NumPy array of `Context.state_arrays`) as float64 NumPy."""
     return t.astype(np.float64) if isinstance(t, np.ndarray) else t.detach().double().numpy()
+
+
+def np32(t: Any) -> np.ndarray:  # noqa: ANN401 - a torch tensor or a NumPy array
+    """`f64` for a weight that is only moved or passes one float32 operation before it is stored as float32.
+
+    A floating tensor of at most 32 bits stays float32 (the widening to float64 and the rounding back are the
+    identity, and the float64 copy costs 0.1-0.4 s per GB of checkpoint on a conversion-cache miss); float64 and
+    non-floating tensors take the `f64` path. Transposing, reshaping, indexing, concatenating, and a single `+`, `-`,
+    `*`, `/` between two float32 arrays give the same float32 values as in float64. Do not use it for chains of
+    operations, matrix products, reductions, or arithmetic with a Python scalar (NumPy keeps float32 there): those
+    stay on `f64`.
+    """
+    if isinstance(t, np.ndarray):
+        return t.astype(np.float32 if t.dtype.kind == "f" and t.dtype.itemsize <= 4 else np.float64)  # noqa: PLR2004
+    t = t.detach()
+    narrow = t.is_floating_point() and t.element_size() <= 4  # noqa: PLR2004
+    return (t.float() if narrow else t.double()).numpy()
 
 
 def _widen(a: np.ndarray) -> np.ndarray:

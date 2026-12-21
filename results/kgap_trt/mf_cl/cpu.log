@@ -1,0 +1,3 @@
+## cpu goldens 0337d9e11+mf_cl 2026-12-07 13:36:23
+tests/test_golden.py::test_cpu_portable[megaflow@1] PASSED               [100%]
+================ 1 passed, 3460 deselected in 91.93s (0:01:31) =================

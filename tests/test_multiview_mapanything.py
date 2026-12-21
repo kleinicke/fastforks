@@ -19,6 +19,24 @@ def test_stream_requires_cuda_before_checkpoint_load() -> None:
         model.Portable(ctx)  # ty: ignore[invalid-argument-type]
 
 
+def test_prepared_blocks_replace_the_checkpoint_modules(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Build just the shapes of the full checkpoint. No network download or GPU allocation.
+    with torch.device("meta"):
+        net = model.Net()
+    monkeypatch.setattr(model, "_net", lambda _ctx: net)
+    ctx = SimpleNamespace(
+        params=model.Params(long_side=518, stream=False), device=torch.device("meta"), dtype="float16"
+    )
+    runner = model.Portable(ctx)  # ty: ignore[invalid-argument-type]
+    assert len(runner.enc) == runner.enc_count == 24
+    assert len(runner.info) == runner.info_count == 16
+    assert not net.encoder.model.blocks
+    assert not net.info_sharing.self_attention_blocks
+    assert all(p.numel() for p in net.parameters())
+    assert runner.enc[0].wqkv.shape == (3 * model.DIM, model.DIM)
+    assert runner.info[-1].g1.dtype == torch.float32
+
+
 def test_glu_rows_fallback_matches_packed_swiglu() -> None:
     # Kernels keeps w12 / b12 in vit_gemm.swiglu_rows order; its non-epilogue path must undo that order.
     gen = torch.Generator().manual_seed(3)
@@ -111,3 +129,20 @@ def test_angular_cutoff_preserves_float32_arccos_rounding() -> None:
         "angle_edge", *linear(edges.numel()), normals, edges, 1, 3, edges.numel(), angle, cosine, 1
     )
     torch.testing.assert_close(edges[:, 0, 1], dot.acos() > angle, atol=0, rtol=0)
+
+
+@pytest.mark.gpu
+@torch.inference_mode()
+def test_fp32_projection_writes_partial_chunk_across_views() -> None:
+    rng = torch.Generator(device="cuda").manual_seed(23)
+    pixels = torch.randn(3, 257, 341, 128, device="cuda", generator=rng, dtype=torch.float16)
+    weight = torch.randn(6, 128, device="cuda", generator=rng)
+    bias = torch.randn(6, device="cuda", generator=rng)
+    runner = object.__new__(model.Portable)
+    runner.head_w, runner.head_b = weight, bias
+    rows = pixels.flatten(0, 2)
+    chunks = [torch.nn.functional.linear(chunk.float(), weight, bias) for chunk in rows.split(1 << 18)]
+    expected = torch.cat(chunks).view(3, 257, 341, 6)
+    actual = runner.project_head(pixels.permute(0, 3, 1, 2))
+    assert actual.dtype == torch.float32
+    assert torch.equal(actual, expected)

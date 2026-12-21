@@ -25,7 +25,7 @@ else:
     tf = lazy("torch.nn.functional")
 __all__ = ["Measurement", "measure"]
 
-DEFAULT_MODEL = "moge-2-vitb-normal"  # MIT weights, metric points and intrinsics
+DEFAULT_MODEL = "moge-2-vitb-normal"  # non-commercial weights for metric points and intrinsics
 _RING = 0.15  # width of the floor ring around the object, times sqrt(object pixels)
 _RING_MIN = 5  # pixels
 _PLANE_TOL = 0.015  # plane inlier distance, times the ring's median distance from the camera
@@ -103,7 +103,7 @@ def measure(  # noqa: PLR0913 - the source, the object and the options
         plane: `"auto"`: fit the support plane around the mask, None: no plane (no height, no volume), or a
             `Plane` (e.g. `stereo.geometry.fit_plane` on a floor mask).
         erode: Pixels removed from the mask edge.
-        model: Depth model id or a loaded `DepthModel`, for a photo `source`; default MoGe-2 (MIT, metric).
+        model: Depth model id or a loaded `DepthModel`, for a photo `source`; default MoGe-2 (non-commercial).
         intrinsics: `[3, 3]` intrinsics of the photo for the model (default: the model's estimate).
         mode: Backend of a model loaded from an id.
         device: Device of a model loaded from an id.

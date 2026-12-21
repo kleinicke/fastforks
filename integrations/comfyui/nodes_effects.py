@@ -181,7 +181,8 @@ class Relight(_Pipeline):
         "The normals used, as a normal map (red = right, green = up, blue = towards the camera).",
     )
     TASK = "depth"
-    DEFAULT = "moge-2-vitb-normal"  # the library's default (MIT; its normal head)
+    DEFAULT = "moge-2-vitb-normal"  # the library's default (non-commercial normal head)
+    COMMERCIAL_DEFAULT = "lotus-normal-d-v1-1"
     NAME = "Relight"
 
     @classmethod
@@ -319,7 +320,8 @@ class Parallax(_Pipeline):
         "JSON: per frame the world-to-camera pose and the intrinsics.",
     )
     TASK = "depth"
-    DEFAULT = "moge-2-vitb-normal"  # the library's default (MIT): metric points
+    DEFAULT = "moge-2-vitb-normal"  # the library's default (non-commercial metric points)
+    COMMERCIAL_DEFAULT = "da3metric-large"
     NAME = "Parallax"
 
     @classmethod
@@ -627,7 +629,12 @@ class RemoveObjects(_Tracking):
                 **models,
             )
         out = _out_device()
-        return _image_out(r.frames), r.mask.float().to(out), r.inpainted.float().to(out)  # ty: ignore[invalid-argument-type, unresolved-attribute] - torch outputs (the default)
+        # The library can return CPU arrays when another caller selected NumPy outputs.
+        return (
+            _image_out(torch.as_tensor(r.frames)),
+            torch.as_tensor(r.mask).to(device=out, dtype=torch.float32),
+            torch.as_tensor(r.inpainted).to(device=out, dtype=torch.float32),
+        )
 
 
 NODES = (

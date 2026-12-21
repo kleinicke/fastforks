@@ -1,0 +1,2 @@
+{"side": "before", "ref": "segformer-b2-clothes", "input": "1024x2048", "ms": 3.47, "rounds": [3.465, 3.47, 3.476], "first_call_s": 0.084, "load_s": 3.12, "resident_mib": 80, "peak_over_resident_mib": 68.1}
+{"side": "after", "ref": "segformer-b2-clothes", "input": "1024x2048", "ms": 3.012, "rounds": [3.016, 3.006, 3.012], "first_call_s": 0.088, "load_s": 2.73, "resident_mib": 80, "peak_over_resident_mib": 68.1}

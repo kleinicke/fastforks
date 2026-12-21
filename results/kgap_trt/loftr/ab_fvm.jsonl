@@ -1,0 +1,2 @@
+{"side": "before", "ref": "loftr-indoor", "input": "768x1024", "ms": 85.832, "rounds": [85.832, 85.819, 85.866], "first_call_s": 0.418, "load_s": 0.83, "resident_mib": 40, "peak_over_resident_mib": 699.8}
+{"side": "after", "ref": "loftr-indoor", "input": "768x1024", "ms": 73.826, "rounds": [73.793, 73.826, 73.84], "first_call_s": 0.34, "load_s": 0.51, "resident_mib": 40, "peak_over_resident_mib": 700.5}

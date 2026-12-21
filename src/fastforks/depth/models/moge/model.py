@@ -34,6 +34,7 @@ from fastforks._core.patch import base_type, override
 from fastforks._core.upload import to_device
 from fastforks.depth._runner import Forward, Runner
 from fastforks.kernels import sparse_conv
+from fastforks.shared.cuda_graphs import TunableImageStage
 from fastforks.shared.depth_anything_v2 import fold_layer_scale, sdpa_attention
 
 from .net import PATCH, ConvStack, MoGeNet, Resampler
@@ -76,8 +77,9 @@ def _nearest_index(n: int, m: int, device: torch.device | str) -> torch.Tensor:
 
 
 def _net(ctx: Context) -> MoGeNet:
-    net = MoGeNet(ctx.params.arch, ctx.params.version)
-    net.load_state_dict(ctx.state_dict(key="model", extra={}))
+    with ctx.checkpoint_build() as apply_state:
+        net = MoGeNet(ctx.params.arch, ctx.params.version)
+        apply_state(net, ctx.state_dict(key="model", extra={}))
     return net.eval()
 
 
@@ -125,25 +127,29 @@ def _solve_shift(uv: torch.Tensor, xyz: torch.Tensor, w: torch.Tensor, focal: to
 
 
 def focal_shift(
-    points: torch.Tensor, mask: torch.Tensor, focal: torch.Tensor | None = None
+    xy: torch.Tensor, z: torch.Tensor, mask: torch.Tensor, focal: torch.Tensor | None = None
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    """Upstream `recover_focal_shift` of affine points `[B, H, W, 3]` (float32) and mask `[B, H, W]` (bool).
+    """Recover the focal length and shift from the same nearest samples as the full affine point map.
 
-    Returns (focal relative to the half diagonal, z shift), `[B]` float32 on the points' device.
+    Only the fit needs affine x and y. Gather the ratios and depth first, then form 64 x 64 points
+    per image. Keep the full resolution depth for the final calibrated point map.
     """
-    b, h, w, _ = points.shape
-    near = lambda t: F.interpolate(t, _FIT, mode="nearest")  # noqa: E731
-    pl = near(points.permute(0, 3, 1, 2)).permute(0, 2, 3, 1).reshape(b, -1, 3)
-    u, v = _plane_axes(w, h, w / h, points.device)  # the uv grid at the nearest samples only, not at every pixel
-    u, v = u[_nearest_index(w, _FIT[1], points.device)], v[_nearest_index(h, _FIT[0], points.device)]
-    ul = torch.stack(torch.meshgrid(u, v, indexing="xy"), -1).reshape(1, -1, 2)
-    ml = near(mask[:, None].float())[:, 0].reshape(b, -1) > 0
-    # one copy to the CPU for all three (each .cpu() is a host sync); cast there: MPS has no float64
-    host = torch.cat((pl.flatten(), ul.flatten(), ml.float().flatten())).cpu().double()
-    pl, ul, wl = (
-        t.view_as(r) for t, r in zip(host.split((pl.numel(), ul.numel(), ml.numel())), (pl, ul, ml), strict=True)
-    )
-    fd = focal.cpu().double() if focal is not None else None
+    b, h, w, _ = z.shape
+    x = _nearest_index(w, _FIT[1], z.device)
+    y = _nearest_index(h, _FIT[0], z.device)
+    zs = z[:, y[:, None], x]
+    pl = torch.cat((xy[:, y[:, None], x] * zs, zs), -1).reshape(b, -1, 3)
+    ml = mask[:, y[:, None], x].reshape(b, -1)
+    u, v = _plane_axes(w, h, w / h, z.device)
+    ul = torch.stack(torch.meshgrid(u[x], v[y], indexing="xy"), -1).reshape(1, -1, 2)
+    # Share the host transfer with a supplied focal length. Cast on the host for MPS.
+    parts = [pl.flatten(), ul.flatten(), ml.float().flatten()]
+    if focal is not None:
+        parts.append(focal.flatten())
+    host = torch.cat(parts).cpu().double()
+    xyz, uv, weights, *given = host.split([part.numel() for part in parts])
+    pl, ul, wl = xyz.view_as(pl), uv.view_as(ul), weights.view_as(ml)
+    fd = given[0] if given else None
     if torch.compiler.is_compiling():
         shift = _solve_shift(ul, pl, wl, fd)
     else:
@@ -163,7 +169,7 @@ def focal_shift(
         f = torch.where(few, 1, f)
     else:
         f = fd.float()
-    f, shift = to_device(torch.stack((f, shift)), points.device)  # one asynchronous upload
+    f, shift = to_device(torch.stack((f, shift)), z.device)  # one asynchronous upload
     return f, shift
 
 
@@ -187,12 +193,11 @@ def finish(  # noqa: PLR0913, PLR0917 - the network outputs
     maps = torch.cat([coords, mask] + ([normal] if normal is not None else []), 1)
     maps = F.interpolate(maps, (h, w), mode="bilinear", align_corners=False).permute(0, 2, 3, 1)
     z = maps[..., 2:3].exp()
-    points = torch.cat([maps[..., :2] * z, z], -1)
     valid = maps[..., 3] > 0  # sigmoid > 0.5
     focal = None if k is None else a / (1 + a * a) ** 0.5 * 2 * k[:, 0, 0] / w  # from fx (upstream fov_x)
-    focal, shift = focal_shift(points, valid, focal)
+    focal, shift = focal_shift(maps[..., :2], z, valid, focal)
     fx, fy = focal / 2 * (1 + a * a) ** 0.5 / a * w, focal / 2 * (1 + a * a) ** 0.5 * h  # pixels
-    depth = points[..., 2] + shift[:, None, None]
+    depth = z[..., 0] + shift[:, None, None]
     valid &= depth > 0
     depth = depth * scale[:, None, None]
     u = (torch.arange(w, device=depth.device) + 0.5 - w / 2)[None, None, :] / fx[:, None, None]
@@ -279,7 +284,20 @@ def _upsample_rep_conv(self: Resampler, x: torch.Tensor) -> torch.Tensor:
     return F.conv2d(out, conv.weight, conv.bias, conv.stride, 0, conv.dilation, conv.groups)
 
 
-class Portable(Runner):
+_Trunk = tuple[torch.Tensor, torch.Tensor, torch.Tensor | None, torch.Tensor, torch.Tensor | None]
+
+
+class _Dense(TunableImageStage[_Trunk], Runner):
+    """Capture only the regular grid. Sparse voxels and the camera fit depend on each prediction."""
+
+    def _stage_pixels(self, image: torch.Tensor) -> int:
+        b, _, h, w = image.shape
+        rows, cols = grid(h, w, self.ctx.params.resolution_level)
+        # Bound both the resized network and its static RGB input (up to one 4K frame).
+        return max(b * rows * cols * PATCH**2, (b * h * w + 7) // 8)
+
+
+class Portable(_Dense):
     """The upstream modules with fused SDPA attention: float32, or fp16 autocast.
 
     In float16 the point / normal output convs, the metric-scale MLP and the post-processing stay in float32, and so
@@ -317,16 +335,15 @@ class Portable(Runner):
 
     def _forward(self, image: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor | None, torch.Tensor]:
         """Network outputs at its size (see `finish`) and the metric scale `[B]`."""
-        coords, mask, normal, scale, enc = self._trunk(image)
+        coords, mask, normal, scale, enc = self._net(image)
         net = self.net
         if net.refiner is not None:  # data-dependent sparse voxels: never part of an exported graph
+            assert enc is not None  # noqa: S101 - the trunk returns encoder features for every refiner
             rdt = next(net.refiner.parameters()).dtype
             coords = _refine_eager(net.refiner, coords, enc.float(), rdt)
         return coords, mask, normal, scale
 
-    def _trunk(
-        self, image: torch.Tensor
-    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor | None, torch.Tensor, torch.Tensor]:
+    def _forward_crop(self, image: torch.Tensor) -> _Trunk:
         """Encoder, neck and heads: coords, mask, normal, scale and the encoder features the refiner reads."""
         net, p = self.net, self.ctx.params
         b, _, h, w = image.shape
@@ -345,7 +362,7 @@ class Portable(Runner):
             normal = net.normal_head(levels, fp32_out=True)[-1].float() if p.normals else None
         with torch.autocast(image.device.type, enabled=False):
             scale = net.scale_head(cls.float())[:, 0].exp()
-        return coords, mask, normal, scale, enc
+        return coords, mask, normal, scale, enc if net.refiner is not None else None
 
     def _run(self, image: torch.Tensor, k: torch.Tensor | None) -> dict[str, torch.Tensor]:
         return finish(*self._forward(image), image.shape[-2:], k)
@@ -364,15 +381,15 @@ class Portable(Runner):
 # kernels-only dependencies (after the portable part)
 from fastforks._core.errors import KernelUnavailableError  # noqa: E402
 from fastforks._core.preprocess import IMAGENET_MEAN, IMAGENET_STD  # noqa: E402
-from fastforks.depth.models.depth_anything_v2.fused import (  # noqa: E402 - shared DPT conversions
-    FusedViT,
-    _linear_1x1,
-    _resize,
-)
 from fastforks.kernels import pad_conv  # noqa: E402
 from fastforks.kernels.dpt_fused import ACT_RELU, DptFused  # noqa: E402
 from fastforks.kernels.dpt_fused import load as load_dpt_fused  # noqa: E402
 from fastforks.shared.depth_anything_v2.fast_vit import _flash  # noqa: E402
+from fastforks.shared.depth_anything_v2.fused import (  # noqa: E402 - shared DPT conversions
+    FusedViT,
+    _linear_1x1,
+    _resize,
+)
 
 
 def _pad(x: torch.Tensor, *, relu: bool) -> torch.Tensor:
@@ -495,9 +512,8 @@ class _FusedStack:
                 else:
                     _, wg, bg, s = pre
                     padded = _pad(k.gemm(x, wg, bg, shuffle=(h, w, s, s)), relu=False)
-                res = next(adds)
-                # A head owns its projections and can overwrite them. The neck reads cached tables.
-                x = self._conv(padded, c, res=res, out=res if outputs is None else None)
+                res = next(adds)  # per call (a head's projections, the neck's uv tables): written in place
+                x = self._conv(padded, c, res=res, out=res)
                 del padded, res
         return x
 
@@ -531,7 +547,7 @@ class _FusedStack:
                     padded = pk.gemm(x, wg, bg, shuffle=(h, w, s, s))
                 res = next(adds)
                 px = padded.new_empty((*padded.shape[:3], c[0].shape[0]))
-                x = pk.conv(padded, *c, res=res, out=res if outputs is None else None, y2=px)
+                x = pk.conv(padded, *c, res=res, out=res, y2=px)
                 del padded, res
         return x
 
@@ -616,13 +632,17 @@ class _MoGeViT(FusedViT):
 def neck_inputs(neck: ConvStack, device: torch.device) -> tuple[torch.Tensor, list[tuple[torch.Tensor, torch.Tensor]]]:
     """A neck's level-0 input conv without its uv channels, and the uv channels' convs per level.
 
-    Returns the fp16 `[C_out, C_feat]` weight on `device` and per level (weight `[C_out, 2]`, bias) in float32 on the
-    CPU, for `uv_tables`.
+    Returns the fp16 `[C_out, C_feat]` weight and per level (weight `[C_out, 2]`, bias) in float32, all on `device`,
+    for `uv_tables`.
     """
     ib = neck.input_blocks
     w0 = ib[0].get_parameter("weight").detach()[:, :, 0, 0]
     uv = [
-        (m.get_parameter("weight").detach()[:, -2:, 0, 0].float(), m.get_parameter("bias").detach().float()) for m in ib
+        (
+            m.get_parameter("weight").detach()[:, -2:, 0, 0].float().to(device),
+            m.get_parameter("bias").detach().float().to(device),
+        )
+        for m in ib
     ]
     return w0[:, :-2].half().contiguous().to(device), uv
 
@@ -630,23 +650,25 @@ def neck_inputs(neck: ConvStack, device: torch.device) -> tuple[torch.Tensor, li
 def uv_tables(
     neck_uv: Sequence[tuple[torch.Tensor, torch.Tensor]], size: tuple[int, int], a: float, b: int, device: torch.device
 ) -> list[torch.Tensor]:
-    """Per level: the neck input conv of the view-plane uv (+ bias) as an fp16 NHWC `[B, h, w, C]` table.
+    """Per level: the neck input conv of the view-plane uv (+ bias) as a fresh fp16 NHWC `[B, h, w, C]` table.
 
-    `size`: the token grid (rows, cols); `a`: the image aspect ratio (width / height); `b`: the batch size.
+    `size`: the token grid (rows, cols); `a`: the image aspect ratio (width / height); `b`: the batch size. Built per
+    call on the device (one write pass, `bias + u * w_u + v * w_v`): the neck's level convs then write their output
+    into the table they add, so no table outlives the call (cached, they held 108 MiB at 994 x 1482 and their own
+    output maps on top).
     """
     rows, cols = size
     out = []
     for i, (w, bias) in enumerate(neck_uv):
-        uv = view_plane_uv(cols << i, rows << i, a, "cpu")
-        t = torch.addmm(bias, uv.reshape(-1, 2), w.t()).half().view(1, rows << i, cols << i, -1)
-        out.append(t.expand(b, -1, -1, -1).contiguous().to(device))
+        u, v = _plane_axes(cols << i, rows << i, a, device)
+        t = torch.empty((b, rows << i, cols << i, w.shape[0]), device=device, dtype=torch.float16)
+        torch.add(torch.addcmul(bias, u[:, None], w[:, 0]), v[:, None, None] * w[:, 1], out=t[0])
+        t[1:] = t[0]
+        out.append(t)
     return out
 
 
-_UV_SIZES = 2  # fixed: cache policy, view-plane tables: ~115 MB per input size (3600 tokens); video always hits
-
-
-class Kernels(Runner):
+class Kernels(_Dense):
     """`dpt_fused` kernels: fused-epilogue CUTLASS GEMMs / convs (fp16 accumulation), flash attention, NHWC fp16 neck.
 
     The input resize (bilinear, antialiased) and the metric-scale MLP run in PyTorch (fp32); the encoder's output
@@ -680,26 +702,22 @@ class Kernels(Runner):
         self.refiner = net.refiner.half().to(dev) if net.refiner is not None else None
         if self.refiner is not None:
             self.refiner.kern = SparseKernels(sparse_conv.load(dev), self.refiner)
-        self._uv: dict[tuple[int, int, float, int], list[torch.Tensor]] = {}
-
-    def _uv_tables(self, rows: int, cols: int, a: float, b: int) -> list[torch.Tensor]:
-        """Per level: the neck input conv of the view-plane uv (+ bias) as an fp16 NHWC `[B, h, w, C]` table.
-
-        Keyed by the aspect too: inputs of one token grid differ in aspect (384 x 576 and 400 x 596: 49 x 73 tokens).
-        """
-        key = (rows, cols, a, b)
-        if key not in self._uv:
-            if len(self._uv) >= _UV_SIZES:
-                del self._uv[next(iter(self._uv))]
-            self._uv[key] = uv_tables(self.neck_uv, (rows, cols), a, b, self.ctx.device)
-        return self._uv[key]
 
     @torch.inference_mode()
     def __call__(self, image: torch.Tensor, intrinsics: torch.Tensor | None) -> dict[str, torch.Tensor]:
         """Depth, points, mask, intrinsics (and normals) of a batch."""
+        h, w = image.shape[-2:]
+        check_camera(intrinsics, h, w)
+        coords, mask, normal, scale, enc = self._net(image)
+        if self.refiner is not None:
+            assert enc is not None  # noqa: S101 - the trunk returns encoder features for every refiner
+            with torch.autocast("cuda", enabled=False):
+                coords = refine(self.refiner, coords, enc, torch.float16)
+        return finish(coords, mask, normal, scale, (h, w), intrinsics)
+
+    def _forward_crop(self, image: torch.Tensor) -> _Trunk:
         k, p = self.k, self.ctx.params
         b, _, h, w = image.shape
-        check_camera(intrinsics, h, w)
         rows, cols = grid(h, w, p.resolution_level)
         a = w / h
         size = (rows * PATCH, cols * PATCH)
@@ -712,18 +730,18 @@ class Kernels(Runner):
                 k.gemm(t, wp, res=f0, out=f0)
                 del t
             del feats
-            uv = self._uv_tables(rows, cols, a, b)
-            levels = self.neck.levels(k.gemm(f0, self.neck_wf, res=uv[0]).view(b, rows, cols, -1), uv)
+            uv = uv_tables(self.neck_uv, (rows, cols), a, b, image.device)
+            levels = self.neck.levels(k.gemm(f0, self.neck_wf, res=uv[0], out=uv[0]), uv)
             coords = self.heads["points_head"].head(levels).permute(0, 3, 1, 2)
             mask = self.heads["mask_head"].head(levels).permute(0, 3, 1, 2)
             normal = self.heads["normal_head"].head(levels).permute(0, 3, 1, 2) if p.normals else None
             del levels
             scale = self.scale_head(cls.float())[:, 0].exp()
+            enc = None
             if self.refiner is not None:
                 uv0 = view_plane_uv(cols, rows, a, image.device).permute(2, 0, 1)[None].expand(b, -1, -1, -1)
                 enc = torch.cat([f0.view(b, rows, cols, -1).permute(0, 3, 1, 2), uv0.half()], 1)
-                coords = refine(self.refiner, coords, enc, torch.float16)
-        return finish(coords, mask, normal, scale, (h, w), intrinsics)
+        return coords, mask, normal, scale, enc
 
 
 # ----------------------------------------------------------------------------------------------- kernels, MPS

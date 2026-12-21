@@ -8,7 +8,7 @@ Input: two RGB images (consecutive frames). Output: the frame between them at `t
 
 Measured on RTX 5060 Ti, torch 2.14.1+cu130; `fastforks bench MODEL --size HxW` measures yours. The summary uses one input, 1080x1920: kernels time with its speed-up over the faster original run, and kernels peak reserved memory with its ratio to the smaller original one. Where measured (one variant per family), a variant's table also lists portable under `torch.compile` and the fp16 TensorRT engine of portable ([export](../export.md); memory: the engine's device memory + torch's peak). – = not measured; no kernels = the family has no kernels backend (reason under its table). Reserved memory is the allocator's cache: kernels (CUDA graphs, cuDNN workspaces) can reserve a few percent to some tens of percent more than portable at the same allocated peak.
 
-Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 Pro 16 GB (MLX, fp16)](../devices/apple-m1-pro-mlx-16gb.md), [NVIDIA L4](../devices/l4-22gb.md), [NVIDIA L40S](../devices/l40s-44gb.md), [NVIDIA A10](../devices/a10-22gb.md), [NVIDIA A100-SXM4-40GB](../devices/a100-sxm4-40gb.md), [NVIDIA RTX PRO 6000](../devices/rtx-pro-6000-96gb.md); [across devices](../benchmarks.md#other-devices).
+Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 Pro 16 GB (MLX, fp16)](../devices/apple-m1-pro-mlx-16gb.md), [NVIDIA L4](../devices/l4-22gb.md), [NVIDIA L40S](../devices/l40s-44gb.md), [NVIDIA A10](../devices/a10-22gb.md), [NVIDIA A100-SXM4-40GB](../devices/a100-sxm4-40gb.md), [NVIDIA RTX PRO 6000](../devices/rtx-pro-6000-96gb.md), [Jetson Orin Nano Super 8 GB](../devices/jetson-orin-nano-super-8gb.md); [across devices](../benchmarks.md#other-devices).
 
 | model | commercial | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|
@@ -16,7 +16,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`ema-vfi-small`](#ema_vfi) | yes | 47.5, 2.6x | 1638, 0.69x |
 | [`ema-vfi-small-t`](#ema_vfi) | yes | 47.5, 2.4x | 1638, 0.69x |
 | [`ema-vfi-t`](#ema_vfi) | yes | 126, 2.3x | 2560, 0.6x |
-| [`film`](#film) | yes | 201, 2.3x | 3454, 0.97x |
+| [`film`](#film) | yes | 181, 2.6x | 2612, 0.73x |
 | [`gimm-vfi-r`](#gimm_vfi) | no | 850 | 4956 |
 | [`gimm-vfi-r-p`](#gimm_vfi) | no | 851 | 4956 |
 | [`rife-4.25`](#rife) | yes | 18.3, 1.3x | 686, 0.59x |
@@ -84,10 +84,10 @@ CPU, float32: max |diff| <= 5e-05 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `ema-vfi` | 0.00018 / 0.00061 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `ema_warp@4974d6834555:sm_120`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `sr_ops@bdc1ebcdeb83:sm_120` |
-| `ema-vfi-small` | 0.00018 / 0.00058 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `ema_warp@4974d6834555:sm_120`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `sr_ops@bdc1ebcdeb83:sm_120` |
-| `ema-vfi-t` | 0.0002 / 0.0008 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `ema_warp@4974d6834555:sm_120`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `sr_ops@bdc1ebcdeb83:sm_120` |
-| `ema-vfi-small-t` | 0.00019 / 0.00065 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `ema_warp@4974d6834555:sm_120`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `sr_ops@bdc1ebcdeb83:sm_120` |
+| `ema-vfi` | 0.00018 / 0.00062 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `ema_warp@4974d6834555:sm_120`, `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `sr_ops@bdc1ebcdeb83:sm_120` |
+| `ema-vfi-small` | 0.00018 / 0.00059 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `ema_warp@4974d6834555:sm_120`, `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `sr_ops@bdc1ebcdeb83:sm_120` |
+| `ema-vfi-t` | 0.0002 / 0.0008 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `ema_warp@4974d6834555:sm_120`, `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `sr_ops@bdc1ebcdeb83:sm_120` |
+| `ema-vfi-small-t` | 0.00019 / 0.00066 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `ema_warp@4974d6834555:sm_120`, `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `sr_ops@bdc1ebcdeb83:sm_120` |
 
 ### Limitations
 
@@ -105,7 +105,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `film` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 464<br>412<br>201<br>332<br>189 | 2953 / 3556<br>2397 / 2702<br>1966 / 3454<br>2666 / 3192<br>2658 / 2658 |
+| `film` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 464<br>412<br>181<br>332<br>189 | 2953 / 3556<br>2397 / 2702<br>1961 / 2612<br>2666 / 3192<br>2658 / 2658 |
 
 <details><summary>Details</summary>
 
@@ -115,7 +115,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/dajes/frame-interpolation-pytorch/blob/33bf477ea2c65a2ed1b5f2280ee1f02be06910e8/LICENSE ; https://github.com/dajes/frame-interpolation-pytorch/releases/tag/v1.0.2 ; https://github.com/google-research/frame-interpolation/blob/69f8708f08e62c2edf46a27616a4bfcf083e2076/README.md
 - Training data: Vimeo-90K (septuplets / triplets for frame interpolation) (google-research/frame-interpolation README "Datasets": Vimeo-90K triplets are the training set (film_net-Style.gin).)
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `cudnn_hacc`, `ema_warp`, `sr_conv`
+- Kernel libraries: `cudnn_hacc`, `ema_warp`, `sr_conv`, `raft_flow` (linux:sm_120)
 - Variants: `film`
 - Outputs: frame
 - Input size: any H x W >= 64, padded to a multiple of 64
@@ -143,7 +143,7 @@ CPU, float32: max |diff| <= 5e-05 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `film` | 0.00024 / 0.00099 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `ema_warp@4974d6834555:sm_120`, `sr_conv@131811dfa1c4:sm_120` |
+| `film` | 0.00023 / 0.00099 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `ema_warp@4974d6834555:sm_120`, `raft_flow@6e1c8530f1b3:sm_120`, `sr_conv@dd0c4e65928d:sm_120` |
 
 </details>
 
@@ -158,7 +158,7 @@ Commercial use: **no** (code: LicenseRef-noncommercial (noncommercial); weights:
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
 | `gimm-vfi-r` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>2509<br>850<br>1498<br>public API unavailable | –<br>5409 / 6224<br>3330 / 4956<br>12051 / 12880<br>– |
-| `gimm-vfi-r-p` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>2510<br>851<br>1498<br>fails: unsupported: the exported graph has a scatter_add node (redu | –<br>5409 / 6224<br>3330 / 4956<br>12051 / 12880<br>– |
+| `gimm-vfi-r-p` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>2510<br>851<br>1498<br>fails: unsupported: the exported graph has a scatter_add node (reduction) that the TensorRT 11 ONNX parser rejects (same limit as gimm-vfi-r) | –<br>5409 / 6224<br>3330 / 4956<br>12051 / 12880<br>– |
 | `gimm-vfi-r-p` | synthetic (480x854) | original<br>portable<br>kernels<br>TensorRT fp32 | 498<br>382<br>164<br>1190 (RAFT feature and context encoders with eager flow update and synthesis) | 2820 / 3246<br>1330 / 2282<br>1253 / 1690<br>3592 / 6000 |
 
 <details><summary>Details</summary>
@@ -202,8 +202,8 @@ CPU, float32: max |diff| <= 5e-05 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `gimm-vfi-r` | 7e-05 / 0.00049 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `ema_warp@4974d6834555:sm_120`, `gimm_splat@f7d0093919e2:sm_120`, `raft_flow@65ccfc926459:sm_120`, `sr_conv@131811dfa1c4:sm_120`, `sr_ops@bdc1ebcdeb83:sm_120` |
-| `gimm-vfi-r-p` | 6e-05 / 0.00034 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `ema_warp@4974d6834555:sm_120`, `gimm_splat@f7d0093919e2:sm_120`, `raft_flow@65ccfc926459:sm_120`, `sr_conv@131811dfa1c4:sm_120`, `sr_ops@bdc1ebcdeb83:sm_120` |
+| `gimm-vfi-r` | 7e-05 / 0.00049 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `ema_warp@4974d6834555:sm_120`, `gimm_splat@f7d0093919e2:sm_120`, `raft_flow@6e1c8530f1b3:sm_120`, `sr_conv@dd0c4e65928d:sm_120`, `sr_ops@bdc1ebcdeb83:sm_120` |
+| `gimm-vfi-r-p` | 6e-05 / 0.00034 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `ema_warp@4974d6834555:sm_120`, `gimm_splat@f7d0093919e2:sm_120`, `raft_flow@6e1c8530f1b3:sm_120`, `sr_conv@dd0c4e65928d:sm_120`, `sr_ops@bdc1ebcdeb83:sm_120` |
 
 ### Limitations
 
@@ -235,7 +235,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/hzwer/Practical-RIFE/blob/bbfd2ea90910789a860ea3e2b32a240cd577b75e/README.md ; https://github.com/hzwer/Practical-RIFE/blob/bbfd2ea90910789a860ea3e2b32a240cd577b75e/LICENSE
 - Training data: Vimeo-90K (septuplets / triplets for frame interpolation) (The README does not list the training data of the 4.x releases; the RIFE paper (arXiv:2011.06294) trains on Vimeo-90K, the 4.x releases add unnamed data (anime scenes per the 4.25 release note).)
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `cudnn_hacc`
+- Kernel libraries: `cudnn_hacc`, `hitnet_conv`
 - Variants: `rife-4.25`, `rife-4.26`, `rife-4.25-lite`
 - Outputs: frame
 - Input size: any H x W >= 128, padded to a multiple of 128
@@ -270,9 +270,9 @@ CPU, float32: max |diff| <= 0.0001 vs the original. GPU, float16 (the default), 
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `rife-4.25` | 0.00016 / 0.00083 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400` |
-| `rife-4.26` | 0.00015 / 0.00075 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400` |
-| `rife-4.25-lite` | 0.00015 / 0.00078 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400` |
+| `rife-4.25` | 0.00012 / 0.00065 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `hitnet_conv@2f47e916a370:sm_120` |
+| `rife-4.26` | 0.00012 / 0.0006 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `hitnet_conv@2f47e916a370:sm_120` |
+| `rife-4.25-lite` | 0.00012 / 0.00064 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `hitnet_conv@2f47e916a370:sm_120` |
 
 </details>
 

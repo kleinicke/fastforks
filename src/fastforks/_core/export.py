@@ -259,9 +259,11 @@ def export_onnx(  # noqa: PLR0913 - the size, the batch and the optional dynamic
     *,
     batch: int = 1,
     size_range: SizeBounds | None = None,
+    inputs: tuple[torch.Tensor, ...] | None = None,
 ) -> Path:
     """Write `model.module()` at `[batch, 3, height, width]` to an ONNX file.
 
+    The benchmark can supply fixed module inputs when its workload differs from the default example.
     The size defaults to `model.size_range().export_size` where the task has one (classification, features); else it
     is required.
     `size_range=((min_h, min_w), (max_h, max_w))` makes height and width dynamic axes of the graph within these bounds
@@ -271,7 +273,10 @@ def export_onnx(  # noqa: PLR0913 - the size, the batch and the optional dynamic
     (`InputError`). A size range is refused up front for families outside `DYNAMIC_VERIFIED` (`fixed_size_reason`).
     """
     require_available(model.variant, "onnx")  # before the size: a gated export says so first
-    return _export_onnx(model, path, height, width, batch=batch, size_range=size_range, run=True)
+    if inputs is not None and size_range is not None:
+        msg = "explicit example inputs require a fixed ONNX export size"
+        raise InputError(msg)
+    return _export_onnx(model, path, height, width, batch=batch, size_range=size_range, run=True, inputs=inputs)
 
 
 def _input_names(model: Model, module: torch.nn.Module, inputs: tuple[torch.Tensor, ...]) -> list[str]:
@@ -321,6 +326,7 @@ def _export_onnx(  # noqa: PLR0913 - export_onnx's arguments plus the check swit
     batch: int,
     size_range: SizeBounds | None,
     run: bool,
+    inputs: tuple[torch.Tensor, ...] | None = None,
 ) -> Path:
     """`export_onnx`; `run=False` skips the onnxruntime run of a dynamic file (TensorRT runs its own check)."""
     height, width = resolve_size(model, height, width)
@@ -332,7 +338,7 @@ def _export_onnx(  # noqa: PLR0913 - export_onnx's arguments plus the check swit
             err = _missing(lib, "onnx")
             raise err
     path = Path(path)
-    inputs = model.example_inputs(height, width, batch=batch)
+    inputs = model.example_inputs(height, width, batch=batch) if inputs is None else inputs
     module = model.module()
     dynamic = None
     if size_range is not None:

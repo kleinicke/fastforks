@@ -7,6 +7,8 @@ same bits) and reads the row once.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from functools import cache
 from pathlib import Path
 from typing import cast
 
@@ -23,7 +25,7 @@ _ROWS = 4  # fixed: warps (rows) per 128-thread block
 
 
 def supported(x: torch.Tensor, weight: torch.Tensor | None, bias: torch.Tensor | None) -> bool:
-    """Whether `layer_norm(x, weight, bias)` takes this kernel (else PyTorch's)."""
+    """Whether the custom kernel can normalize these tensors."""
     c = x.shape[-1] if x.ndim else 0
     return (
         x.is_cuda
@@ -58,8 +60,27 @@ def reference(x: torch.Tensor, weight: torch.Tensor | None, bias: torch.Tensor |
     return F.layer_norm(x, x.shape[-1:], weight, bias, eps)
 
 
+@cache
+def _eager_limit(device: torch.device) -> int:
+    # On SM120, dispatching through ATen saves host time on small eager ViT grids.
+    # Larger grids benefit from the single read, as do graphs with no per-op launch overhead.
+    return 384 * 1024 if torch.cuda.get_device_capability(device) == (12, 0) else 0
+
+
+def short_eager(x: torch.Tensor) -> bool:
+    """Whether a short eager call should use native LayerNorm on this device."""
+    return (
+        x.is_cuda
+        and x.numel() <= _eager_limit(x.device)
+        and not torch.is_autocast_enabled()  # native LayerNorm can promote fp16 to fp32
+        and not torch.cuda.is_current_stream_capturing()
+    )
+
+
 def norm(x: torch.Tensor, weight: torch.Tensor | None, bias: torch.Tensor | None, eps: float) -> torch.Tensor:
-    """`F.layer_norm` over the last dim: this kernel when `supported`, else PyTorch's (same bits either way)."""
+    """Last-dimension LayerNorm. Use PyTorch directly for short eager inputs on measured devices."""
+    if short_eager(x):
+        return reference(x, weight, bias, eps)
     if supported(x, weight, bias):
         return layer_norm(x, cast("torch.Tensor", weight), cast("torch.Tensor", bias), eps)
     return reference(x, weight, bias, eps)
@@ -70,11 +91,54 @@ def _forward(mod: nn.LayerNorm, x: torch.Tensor) -> torch.Tensor:
     return norm(x, mod.weight, mod.bias, mod.eps)
 
 
+GridNorm = Callable[[nn.LayerNorm, torch.Tensor], torch.Tensor]
+
+
+def _dense_kernel(mod: nn.LayerNorm, x: torch.Tensor) -> torch.Tensor:
+    return layer_norm(x, mod.weight, mod.bias, mod.eps)
+
+
+def dense_native(mod: nn.LayerNorm, x: torch.Tensor) -> torch.Tensor:
+    """Apply plain LayerNorm to a token grid already selected for native execution."""
+    return torch.layer_norm(x, mod.normalized_shape, mod.weight, mod.bias, mod.eps)
+
+
+def dense_grid_forward(mod: nn.LayerNorm, x: torch.Tensor) -> GridNorm:
+    """Choose one unbound forward for a homogeneous stack of plain affine LayerNorms.
+
+    All layers must have the same dispatch, dtype, device and width. Inputs and parameters must stay
+    contiguous and 8-byte aligned throughout. Read the actual weights each time, also for streamed blocks.
+    """
+    forward = type(mod).forward
+    if forward is not _forward:
+        return forward
+    if short_eager(x):
+        return dense_native
+    return _dense_kernel if supported(x, mod.weight, mod.bias) else forward
+
+
+def _plain(cls: type, mod: nn.Module) -> bool:
+    """`nn.LayerNorm`, or timm's subclass without `_fast_norm` (its forward is then `F.layer_norm` alone)."""
+    if cls is nn.LayerNorm:
+        return True
+    timm = f"{cls.__module__}.{cls.__qualname__}" == "timm.layers.norm.LayerNorm"
+    return timm and not getattr(mod, "_fast_norm", True)
+
+
+def patchable(mod: nn.Module) -> bool:
+    """Whether the layer is an unmodified last-dimension LayerNorm."""
+    return (
+        _plain(base_type(mod), mod)
+        and not hasattr(type(mod), "_fastforks_base")
+        and len(cast("nn.LayerNorm", mod).normalized_shape) == 1
+    )
+
+
 def patch(root: object) -> int:
     """Route every plain last-dim `nn.LayerNorm` reachable from `root` through `norm` (same bits); their count.
 
     Walks modules, dicts, lists, tuples and the attributes of fastforks objects (a runner keeps its networks in any
-    attribute). Subclasses and modules whose forward is already overridden keep their own forward.
+    attribute). Other subclasses and modules whose forward is already overridden keep their own forward.
     """
     seen: set[int] = set()
     todo, count = [root], 0
@@ -86,9 +150,11 @@ def patch(root: object) -> int:
         if isinstance(obj, nn.Module):
             for mod in obj.modules():
                 seen.add(id(mod))
-                plain = base_type(mod) is nn.LayerNorm and not hasattr(type(mod), "_fastforks_base")  # no override
-                if plain and len(mod.normalized_shape) == 1:  # ty: ignore[invalid-argument-type]
+                if patchable(mod):
                     override(mod, _forward)
+                    count += 1
+                if getattr(mod, "_ln2_w", None) is not None:  # folded norm2 of a fused ViT block
+                    mod.__dict__["_ln_norm"] = norm
                     count += 1
         elif isinstance(obj, dict):
             todo.extend(obj.values())

@@ -1,0 +1,89 @@
+schema = 2
+name = "BioCLIP"
+summary = "BioCLIP and BioCLIP 2 image towers (Imageomics): CLIP ViTs trained contrastively on the Tree of Life (images with their taxonomic names), for species-level features and zero-shot taxon classification; cls + patch tokens at any size, pooler_output = the post-LayerNorm cls token before the projection."
+tier = "stable"
+outputs = ["last_hidden_state", "pooler_output", "hidden_states"]
+uses = ["libnet"]  # shared modules imported directly by this family
+limitations = [
+  "For zero-shot classification and text search, load the matching `bioclip-text` or `bioclip-2-text` retrieval variant. These feature variants expose the unprojected tokens.",
+  "Set stream=True on CUDA to keep transformer blocks in pinned host RAM. The embeddings, pooling layer and output features stay on the GPU. Export and CUDA graph replay require resident weights.",
+  "kernels replays a CUDA graph per small input shape without hidden states (up to about 1M activations: ViT-B ~460 px, ViT-L ~300 px), captured on the shape's second call, at most 4 per model; `model.release_graphs()` frees them.",
+  "BioCLIP 2 uses FP32 accumulation in kernels mode up to the native 16×16 patch count to limit feature drift.",
+  "`fp32_accumulate = true` puts every GEMM on cuBLAS with fp32 accumulation (the portable precision; slower on GeForce).",
+]
+
+[upstream]
+repo = "https://github.com/huggingface/pytorch-image-models"
+commit = "0df212b369a5385b16dfe513d5143a7311ea1ddc"  # timm v1.0.30 builds the network (its CLIP ViT with GELU, as the checkpoints' open_clip_config.json: no quick_gelu); timm's checkpoint filter reads the OpenCLIP files
+
+[[upstream.official]]
+repo = "https://github.com/Imageomics/bioclip"
+framework = "PyTorch"
+reason = "The authors' OpenCLIP fork and training code; the released checkpoints are OpenCLIP files, which timm's CLIP ViT loads (goldens: open_clip's own encode_image path)."
+variants = ["bioclip"]
+
+[[upstream.official]]
+repo = "https://github.com/Imageomics/bioclip-2"
+framework = "PyTorch"
+reason = "The authors' OpenCLIP fork and training code; the released checkpoints are OpenCLIP files, which timm's CLIP ViT loads (goldens: open_clip's own encode_image path)."
+variants = ["bioclip-2"]
+
+[licence]
+code = "Apache-2.0"  # timm
+weights = "MIT"  # the Hugging Face cards of imageomics/bioclip and imageomics/bioclip-2
+files = []  # no vendored code: the architecture is timm's own module
+training_data = ["tree-of-life-10m"]
+evidence = "https://huggingface.co/imageomics/bioclip/blob/ce901ab3c6a913f9e9ef94ce6d27761069f4f01c/README.md"
+
+[io]
+# the core resizes (never pads / crops) to multiples of the patch (16 or 14), antialiased bicubic; OpenAI mean / std
+input = "mean_std"
+interpolation = "bicubic"
+mean = [0.48145466, 0.4578275, 0.40821073]
+std = [0.26862954, 0.26130258, 0.27577711]
+pad = { multiple = 16, mode = "none" }
+
+[options]
+stream = { default = false, effect = "speed" }  # stage transformer weights from pinned host RAM on CUDA
+fp16_accumulate = { default = false, effect = "precision" }  # true: cuBLAS fp16 accumulation in the GEMMs (portable, fp16; faster on Ampere and newer, larger error vs fp32)
+fp32_accumulate = { default = false, effect = "precision" }  # true: kernels run every GEMM through cuBLAS with fp32 accumulation (the portable precision, with the CUDA graphs)
+
+[params]
+library = "timm"
+
+[modes.portable]
+cuda_dtype = "float16"
+mps_dtypes = ["float32", "float16"]
+mlx_dtypes = ["float32", "float16"]
+
+[modes.kernels]
+kernels = ["cudnn_hacc", "fvm_conv", "fvm_extra", "fvm_mb", "fvm_r3", "torch_ln", "flash_hacc", "torch_resize"]
+kernel_targets = { flash_hacc = ["linux:sm_120"], torch_resize = ["linux:sm_120"] }
+
+[[papers]]
+title = "BioCLIP: A Vision Foundation Model for the Tree of Life"
+url = "https://arxiv.org/abs/2311.18803"
+date = "2023-11-30"
+venue = "CVPR 2024"
+variants = ["bioclip"]
+
+[[papers]]
+title = "BioCLIP 2: Emergent Properties from Scaling Hierarchical Contrastive Learning"
+url = "https://arxiv.org/abs/2505.23883"
+date = "2025-05-29"
+venue = "NeurIPS 2025"
+variants = ["bioclip-2"]
+
+[[variants]]
+id = "bioclip"
+revision = 1
+params = { arch = "vit_base_patch16_clip_224.openai" }  # the OpenAI-initialised ViT-B/16 with GELU (timm's config of that tag: OpenAI mean / std, 512-d projection head)
+weights = [{ name = "bioclip_open_clip_pytorch_model.bin", size = 598599013, sha256 = "e380384f0c30d425d8c6c40f24471f9dd497fbdfa734a89c461a94aee95f0ef4", url = "https://huggingface.co/imageomics/bioclip/resolve/ce901ab3c6a913f9e9ef94ce6d27761069f4f01c/open_clip_pytorch_model.bin" }]
+
+[[variants]]
+id = "bioclip-2"
+revision = 1
+params = { arch = "vit_large_patch14_clip_224.openai" }  # ViT-L/14 with GELU, 768-d projection head
+io = { pad = { multiple = 14 } }
+licence = { training_data = ["tree-of-life-200m"], evidence = "https://huggingface.co/imageomics/bioclip-2/blob/2957b322090f9cb17ae72c71981c7218a28d81e0/README.md" }
+weights = [{ name = "bioclip_2_open_clip_model.safetensors", size = 1710517724, sha256 = "b7b2bf6fbc95799e42630e394cf95803892ab447c1a8ab629dbc82fbeaf7dfef", url = "https://huggingface.co/imageomics/bioclip-2/resolve/2957b322090f9cb17ae72c71981c7218a28d81e0/open_clip_model.safetensors" }]

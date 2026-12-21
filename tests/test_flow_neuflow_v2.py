@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
+from unittest.mock import Mock
 
 import pytest
 import torch
@@ -38,6 +39,9 @@ def test_card_variants() -> None:
         card, variant = cards[vid]
         assert list(variant.licence.get("training_data", card.licence.training_data)) == data, vid
         assert card.options["iters"] == 8, vid
+        assert card.cuda_kernel_libs((8, 7), platform="linux") == ("raft_flow", "flow_upsample")
+        assert card.cuda_kernel_libs((12, 0), platform="linux") == ("raft_flow",)
+        assert card.cuda_kernel_libs((8, 9), platform="win32") == ("raft_flow",)
     assert set(flow.list_models()) >= set(VARIANTS)
 
 
@@ -119,6 +123,20 @@ def test_kernel_lookup_matches_portable(height: int, width: int, batch: int) -> 
 
 
 @pytest.mark.gpu
+@pytest.mark.parametrize("mode", ["portable", "kernels"])
+def test_cuda_autocast_weights_are_stored_once(weights: Path, mode: str) -> None:
+    model = flow.load("neuflow-v2", weights=weights, device="cuda", mode=mode, dtype="float16", iters=2)
+    net = model._runner.net
+    assert net.backbone.block_8_1.norm1.weight.dtype == torch.float32
+    assert net.cross_attn_s16.layers[0].norm1.weight.dtype == torch.float32
+    for layer in net.modules():
+        if isinstance(layer, (torch.nn.Conv2d, torch.nn.Linear)):
+            assert layer.weight.dtype == torch.float16
+        if isinstance(layer, torch.nn.Conv2d):
+            assert layer.weight.is_contiguous(memory_format=torch.channels_last)
+
+
+@pytest.mark.gpu
 @pytest.mark.usefixtures("graph_lifecycle")
 def test_kernels_graph_replay_matches_eager(weights: Path) -> None:
     """Kernels replays a repeated small shape from a CUDA graph: the eager numbers, fresh outputs, opt-out."""
@@ -149,3 +167,24 @@ def test_kernels_graph_replay_matches_eager(weights: Path) -> None:
     assert not g.cache.graphs
     off = flow.load("neuflow-v2", weights=weights, device="cuda", mode="kernels", iters=2, cuda_graphs=False)
     assert off._runner._graphs.cache is None
+
+
+@pytest.mark.parametrize("tiled", [False, True])
+def test_one_level_lookup_uses_available_grid(*, tiled: bool) -> None:
+    kernel = "corr_tile_c128_r4_l1" if tiled else "corr_lookup_c128_r4_l1"
+    module = Mock(symbols={kernel, "corr_lookup_c128_r4_l1"})
+    features = torch.empty(4, 128, 5, 11)
+    lookup = _kernel_lookup(module, features)
+    for offset in (0.25, -1.0):
+        flow_ = torch.full((2, 2, 5, 11), offset)
+        flow_[1, 1].add_(2)
+        out = lookup(flow_)
+        assert out.shape == (2, 81, 5, 11)
+        assert out.is_contiguous(memory_format=torch.channels_last)
+        assert module.launch.call_count == 2
+        for i, call in enumerate(module.launch.call_args_list):
+            assert call.args[:3] == (kernel, (2, 2, 1) if tiled else (7, 1, 1), (256, 1, 1))
+            assert call.kwargs["smem"] == (raft_flow.CORR_TILE_SMEM if tiled else 0)
+            assert call.args[7].is_contiguous()
+            assert torch.equal(call.args[7], (nf._grid(flow_) + flow_)[i].permute(1, 2, 0))
+        module.launch.reset_mock()

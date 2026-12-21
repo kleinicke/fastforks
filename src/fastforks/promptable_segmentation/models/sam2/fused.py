@@ -24,9 +24,9 @@ import torch.nn.functional as F
 from fastforks._core.errors import BackendUnavailableError
 from fastforks.kernels import flash_hacc, sr_norm, window_norm
 from fastforks.kernels.dpt_fused import ACT_GELU
+from fastforks.shared.sam2.net.backbone_utils import window_partition, window_unpartition
 
 from .fast import Neck, neck, pos_embed
-from .net.backbone_utils import window_partition, window_unpartition
 
 if TYPE_CHECKING:
     from fastforks.kernels.dpt_fused import DptFused
@@ -101,6 +101,10 @@ class FusedEncoder:
         t = image_encoder.trunk
         conv = t.patch_embed.proj
         self.k, self.size = k, size
+        # Orin (integrated): SDPA beats flash_hacc from 128 keys (stage-3 window 196 0.34 vs 0.44 ms, global 4096 2.6 vs
+        # 3.4); flash_hacc stays faster on the small windows (16 ... 64 keys)
+        integrated = device.type == "cuda" and torch.cuda.get_device_properties(device).is_integrated
+        self.sdpa_from = 128 if integrated else None
         sr_norm.load(device)
         window_norm.load(device)
         self.pos = _half(pos_embed(t, size // int(conv.stride[0])), device)
@@ -121,7 +125,8 @@ class FusedEncoder:
             q = q.reshape(bw, h * w, b.heads, co // b.heads)
         q, kk, v = q.transpose(1, 2), kk.transpose(1, 2), v.transpose(1, 2)
         # flash_hacc's [B, H, N, d] output is laid out [B, N, H, d]: the reshape below is a view
-        o = flash_hacc.attention(q, kk, v, tiles=1) if b.flash else F.scaled_dot_product_attention(q, kk, v)
+        flash = b.flash and (self.sdpa_from is None or kk.shape[-2] < self.sdpa_from)
+        o = flash_hacc.attention(q, kk, v, tiles=1) if flash else F.scaled_dot_product_attention(q, kk, v)
         return o.transpose(1, 2).reshape(bw, h, w, co)
 
     def _block(self, b: _Block, x: torch.Tensor) -> torch.Tensor:

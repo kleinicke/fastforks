@@ -3,7 +3,7 @@ name = "TIPSv2"
 summary = "TIPSv2 (Google DeepMind, CVPR 2026) image encoders: ViT-B / L at patch 14 from text-image pretraining with patch-text alignment; dense patch tokens and two global tokens at any size (native 448 px)."
 tier = "experimental"
 outputs = ["last_hidden_state", "pooler_output", "hidden_states"]
-uses = ["cuda_graphs", "depth_anything_v2", "host_blocks", "mlx_vit"]  # fastforks.shared modules this family imports (CUDA graphs, the vendored DINOv2 ViT, FastViT)
+uses = ["depth_anything_v2", "mlx_vit"]  # fastforks.shared modules this family imports
 limitations = [
   "Returning all TIPSv2 ViT-L/14 hidden states at 768 × 1024 reduces peak GPU allocation from 1,443 to 1,113 MiB portable and from 1,445 to 1,134 MiB kernels on the RTX 5060 Ti. All returned features matched bit for bit.",
   "On CUDA, stream=True stages the image encoder blocks from pinned host RAM. Streamed inference runs eagerly and supports intermediate feature layers.",

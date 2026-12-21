@@ -48,10 +48,10 @@ venue = "ECCV 2026"
 id = "lingbot-depth"
 revision = 1
 params = { exp_output = false }
-weights = [{ name = "lingbot-depth-pretrain-vitl-14-v0.5/model.pt", size = 1284837952, sha256 = "b60cf27ddbd0e51e9b59b03475c0d39d02d2e48ecf8dbb5866f04d46802b3c23", url = "https://huggingface.co/robbyant/lingbot-depth-pretrain-vitl-14-v0.5/resolve/79204ed6b837f4fdd192cf563e59481fecfa0295/model.pt" }]
+weights = [{ name = "lingbot-depth-pretrain-vitl-14-v0.5/model.pt", size = 1284837952, sha256 = "b60cf27ddbd0e51e9b59b03475c0d39d02d2e48ecf8dbb5866f04d46802b3c23", url = "https://huggingface.co/robbyant/lingbot-depth-pretrain-vitl-14-v0.5/resolve/79204ed6b837f4fdd192cf563e59481fecfa0295/model.pt", fp16 = { name = "lingbot-depth-fp16.safetensors", size = 899718144, sha256 = "90e75a7683a2088c0ea44859a893f7e708d9aff5bc6fb7c1b8b9527a0c7eae24", url = "https://huggingface.co/fastforks/lingbot-depth-fp16/resolve/e3dd3df0044bc9b68cd9e8981080a13bf34bde8b/lingbot-depth-fp16.safetensors" } }]
 
 [[variants]]
 id = "lingbot-depth-dc"
 revision = 1
 params = { exp_output = true }
-weights = [{ name = "lingbot-depth-postrain-dc-vitl14/model.pt", size = 1284841739, sha256 = "3a4512e05445857d1404fc00227285bd8fa4abdd97250dc65f9636aa9cc71325", url = "https://huggingface.co/robbyant/lingbot-depth-postrain-dc-vitl14/resolve/d1b06f7538d4b56387412799c528542c795df169/model.pt" }]
+weights = [{ name = "lingbot-depth-postrain-dc-vitl14/model.pt", size = 1284841739, sha256 = "3a4512e05445857d1404fc00227285bd8fa4abdd97250dc65f9636aa9cc71325", url = "https://huggingface.co/robbyant/lingbot-depth-postrain-dc-vitl14/resolve/d1b06f7538d4b56387412799c528542c795df169/model.pt", fp16 = { name = "lingbot-depth-dc-fp16.safetensors", size = 899718144, sha256 = "97234ef7c68be198c7c3e8218c8b1fe7f9a2c469e240b26735012f1b83346b72", url = "https://huggingface.co/fastforks/lingbot-depth-dc-fp16/resolve/1acd1ec057499dc397dc9cac42fb81576f37f9b7/lingbot-depth-dc-fp16.safetensors" } }]

@@ -137,7 +137,7 @@ def _original(ref: str, tier: str) -> tuple[Any, dict[str, Any]]:  # noqa: C901,
         pooled: Any = timm.create_model(full.split("@")[0], pretrained=True, num_classes=0).cuda().eval()
         net = feat = pooled  # head norm of the mean stage-4 map (`forward_head(pre_logits=True)`)
 
-    elif card.family in {"clip", "siglip2", "perception_encoder"}:  # timm by name
+    elif card.family in {"bioclip", "clip", "siglip2", "perception_encoder"}:  # timm by name
         import timm  # noqa: PLC0415
 
         from fastforks._core import registry  # noqa: PLC0415
@@ -204,7 +204,7 @@ def _original(ref: str, tier: str) -> tuple[Any, dict[str, Any]]:  # noqa: C901,
 
     if card.family in {"tipsv2", "c_radio"}:  # the encoders take [0, 1] images
         m, sd = torch.zeros_like(m), torch.ones_like(sd)
-    elif card.family in {"clip", "siglip2", "perception_encoder"}:  # the card's mean / std
+    elif card.family in {"bioclip", "clip", "siglip2", "perception_encoder"}:  # the card's mean / std
         m = torch.tensor(variant.io.mean, device="cuda").view(1, 3, 1, 1)
         sd = torch.tensor(variant.io.std, device="cuda").view(1, 3, 1, 1)
 

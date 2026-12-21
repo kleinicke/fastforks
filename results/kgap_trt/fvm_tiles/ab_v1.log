@@ -1,0 +1,309 @@
+USDT:2026-12-04 19:33:48 283466:283466 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:33:48 283466:283466 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "rtdetrv2-l-coco", "input": "1x800x1344", "var": "base", "ms": 9.367, "gpu_ms": 4.955, "peak_alloc_mb": 185, "peak_reserved_mb": 224, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:33:49 283466:283466 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:33:49 283466:283466 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "rtdetrv2-l-coco", "input": "1x800x1344", "var": "new", "ms": 11.504, "gpu_ms": 4.765, "peak_alloc_mb": 185, "peak_reserved_mb": 224, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:33:49 283466:283466 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:33:49 283466:283466 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "rtdetrv2-l-coco", "input": "1x800x1344", "var": "base", "ms": 11.346, "gpu_ms": 4.965, "peak_alloc_mb": 185, "peak_reserved_mb": 224, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:33:50 283466:283466 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:33:50 283466:283466 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "rtdetrv2-l-coco", "input": "1x800x1344", "var": "new", "ms": 11.459, "gpu_ms": 4.752, "peak_alloc_mb": 185, "peak_reserved_mb": 224, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+OUT_EQUAL {"ref": "rtdetrv2-l-coco", "input": "1x800x1344", "n_tensors": 3, "equal": true}
+rc=0 rtdetrv2-l-coco
+USDT:2026-12-04 19:33:54 283590:283590 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:33:54 283590:283590 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "rtdetrv2-s-coco", "input": "1x800x1344", "var": "base", "ms": 6.553, "gpu_ms": 2.678, "peak_alloc_mb": 128, "peak_reserved_mb": 168, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:33:55 283590:283590 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:33:55 283590:283590 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "rtdetrv2-s-coco", "input": "1x800x1344", "var": "new", "ms": 8.075, "gpu_ms": 2.598, "peak_alloc_mb": 128, "peak_reserved_mb": 168, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:33:55 283590:283590 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:33:55 283590:283590 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "rtdetrv2-s-coco", "input": "1x800x1344", "var": "base", "ms": 7.994, "gpu_ms": 2.678, "peak_alloc_mb": 128, "peak_reserved_mb": 168, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:33:55 283590:283590 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:33:55 283590:283590 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "rtdetrv2-s-coco", "input": "1x800x1344", "var": "new", "ms": 8.08, "gpu_ms": 2.589, "peak_alloc_mb": 128, "peak_reserved_mb": 168, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+OUT_EQUAL {"ref": "rtdetrv2-s-coco", "input": "1x800x1344", "n_tensors": 3, "equal": true}
+rc=0 rtdetrv2-s-coco
+USDT:2026-12-04 19:34:00 283698:283698 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:34:00 283698:283698 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "rtdetrv2-x-coco", "input": "1x800x1344", "var": "base", "ms": 10.561, "gpu_ms": 7.566, "peak_alloc_mb": 250, "peak_reserved_mb": 292, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:34:00 283698:283698 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:34:00 283698:283698 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "rtdetrv2-x-coco", "input": "1x800x1344", "var": "new", "ms": 13.122, "gpu_ms": 7.061, "peak_alloc_mb": 250, "peak_reserved_mb": 292, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:34:01 283698:283698 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:34:01 283698:283698 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "rtdetrv2-x-coco", "input": "1x800x1344", "var": "base", "ms": 12.984, "gpu_ms": 7.581, "peak_alloc_mb": 250, "peak_reserved_mb": 292, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:34:02 283698:283698 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:34:02 283698:283698 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "rtdetrv2-x-coco", "input": "1x800x1344", "var": "new", "ms": 13.076, "gpu_ms": 7.062, "peak_alloc_mb": 250, "peak_reserved_mb": 292, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+OUT_EQUAL {"ref": "rtdetrv2-x-coco", "input": "1x800x1344", "n_tensors": 3, "equal": true}
+rc=0 rtdetrv2-x-coco
+USDT:2026-12-04 19:34:06 283808:283808 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:34:06 283808:283808 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "detr-r50-coco", "input": "1x800x1344", "var": "base", "ms": 6.978, "gpu_ms": 5.778, "peak_alloc_mb": 213, "peak_reserved_mb": 290, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:34:06 283808:283808 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:34:06 283808:283808 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "detr-r50-coco", "input": "1x800x1344", "var": "new", "ms": 8.762, "gpu_ms": 5.773, "peak_alloc_mb": 213, "peak_reserved_mb": 290, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:34:07 283808:283808 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:34:07 283808:283808 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "detr-r50-coco", "input": "1x800x1344", "var": "base", "ms": 8.726, "gpu_ms": 5.775, "peak_alloc_mb": 213, "peak_reserved_mb": 290, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:34:07 283808:283808 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:34:07 283808:283808 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "detr-r50-coco", "input": "1x800x1344", "var": "new", "ms": 8.785, "gpu_ms": 5.805, "peak_alloc_mb": 213, "peak_reserved_mb": 290, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+OUT_EQUAL {"ref": "detr-r50-coco", "input": "1x800x1344", "n_tensors": 3, "equal": true}
+rc=0 detr-r50-coco
+USDT:2026-12-04 19:34:12 283903:283903 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:34:12 283903:283903 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "faster-rcnn-r50-fpn-3x-coco", "input": "1x800x1344", "var": "base", "ms": 13.276, "gpu_ms": 11.983, "peak_alloc_mb": 346, "peak_reserved_mb": 426, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:34:12 283903:283903 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:34:12 283903:283903 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "faster-rcnn-r50-fpn-3x-coco", "input": "1x800x1344", "var": "new", "ms": 13.673, "gpu_ms": 11.916, "peak_alloc_mb": 346, "peak_reserved_mb": 426, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:34:13 283903:283903 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:34:13 283903:283903 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "faster-rcnn-r50-fpn-3x-coco", "input": "1x800x1344", "var": "base", "ms": 13.691, "gpu_ms": 11.905, "peak_alloc_mb": 346, "peak_reserved_mb": 426, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:34:14 283903:283903 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:34:14 283903:283903 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "faster-rcnn-r50-fpn-3x-coco", "input": "1x800x1344", "var": "new", "ms": 13.674, "gpu_ms": 11.904, "peak_alloc_mb": 346, "peak_reserved_mb": 426, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+OUT_EQUAL {"ref": "faster-rcnn-r50-fpn-3x-coco", "input": "1x800x1344", "n_tensors": 3, "equal": true}
+rc=0 faster-rcnn-r50-fpn-3x-coco
+USDT:2026-12-04 19:34:18 283995:283995 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:34:18 283995:283995 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "resnet50.tv2_in1k", "input": "1x224x224", "var": "base", "ms": 1.744, "gpu_ms": 0.634, "peak_alloc_mb": 87, "peak_reserved_mb": 102, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:34:18 283995:283995 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:34:18 283995:283995 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "resnet50.tv2_in1k", "input": "1x224x224", "var": "new", "ms": 2.052, "gpu_ms": 0.636, "peak_alloc_mb": 87, "peak_reserved_mb": 102, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:34:18 283995:283995 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:34:18 283995:283995 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "resnet50.tv2_in1k", "input": "1x224x224", "var": "base", "ms": 2.006, "gpu_ms": 0.633, "peak_alloc_mb": 87, "peak_reserved_mb": 102, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:34:18 283995:283995 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:34:18 283995:283995 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "resnet50.tv2_in1k", "input": "1x224x224", "var": "new", "ms": 2.054, "gpu_ms": 0.637, "peak_alloc_mb": 87, "peak_reserved_mb": 102, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+OUT_EQUAL {"ref": "resnet50.tv2_in1k", "input": "1x224x224", "n_tensors": 1, "equal": true}
+rc=0 resnet50.tv2_in1k
+USDT:2026-12-04 19:34:21 284070:284070 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:34:21 284070:284070 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "resnet18.tv_in1k", "input": "1x224x224", "var": "base", "ms": 0.922, "gpu_ms": 0.27, "peak_alloc_mb": 59, "peak_reserved_mb": 88, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:34:21 284070:284070 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:34:21 284070:284070 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "resnet18.tv_in1k", "input": "1x224x224", "var": "new", "ms": 1.089, "gpu_ms": 0.269, "peak_alloc_mb": 59, "peak_reserved_mb": 88, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:34:21 284070:284070 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:34:21 284070:284070 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "resnet18.tv_in1k", "input": "1x224x224", "var": "base", "ms": 1.063, "gpu_ms": 0.269, "peak_alloc_mb": 59, "peak_reserved_mb": 88, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:34:22 284070:284070 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:34:22 284070:284070 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "resnet18.tv_in1k", "input": "1x224x224", "var": "new", "ms": 1.078, "gpu_ms": 0.265, "peak_alloc_mb": 59, "peak_reserved_mb": 88, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+OUT_EQUAL {"ref": "resnet18.tv_in1k", "input": "1x224x224", "n_tensors": 1, "equal": true}
+rc=0 resnet18.tv_in1k
+USDT:2026-12-04 19:34:26 284165:284165 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:34:26 284165:284165 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "regnety_160.tv2_in1k", "input": "1x224x224", "var": "base", "ms": 3.791, "gpu_ms": 1.678, "peak_alloc_mb": 206, "peak_reserved_mb": 318, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:34:27 284165:284165 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:34:27 284165:284165 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "regnety_160.tv2_in1k", "input": "1x224x224", "var": "new", "ms": 4.522, "gpu_ms": 1.644, "peak_alloc_mb": 206, "peak_reserved_mb": 318, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:34:27 284165:284165 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:34:27 284165:284165 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "regnety_160.tv2_in1k", "input": "1x224x224", "var": "base", "ms": 4.451, "gpu_ms": 1.68, "peak_alloc_mb": 206, "peak_reserved_mb": 318, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:34:27 284165:284165 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:34:27 284165:284165 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "regnety_160.tv2_in1k", "input": "1x224x224", "var": "new", "ms": 4.506, "gpu_ms": 1.643, "peak_alloc_mb": 206, "peak_reserved_mb": 318, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+OUT_EQUAL {"ref": "regnety_160.tv2_in1k", "input": "1x224x224", "n_tensors": 1, "equal": true}
+rc=0 regnety_160.tv2_in1k
+USDT:2026-12-04 19:34:31 284248:284248 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:34:31 284248:284248 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "efficientnet_b0.tv_in1k", "input": "1x224x224", "var": "base", "ms": 3.572, "gpu_ms": 0.567, "peak_alloc_mb": 48, "peak_reserved_mb": 72, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:34:31 284248:284248 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:34:31 284248:284248 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "efficientnet_b0.tv_in1k", "input": "1x224x224", "var": "new", "ms": 4.187, "gpu_ms": 0.566, "peak_alloc_mb": 48, "peak_reserved_mb": 72, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:34:31 284248:284248 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:34:31 284248:284248 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "efficientnet_b0.tv_in1k", "input": "1x224x224", "var": "base", "ms": 4.124, "gpu_ms": 0.566, "peak_alloc_mb": 48, "peak_reserved_mb": 72, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:34:31 284248:284248 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:34:31 284248:284248 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "efficientnet_b0.tv_in1k", "input": "1x224x224", "var": "new", "ms": 4.189, "gpu_ms": 0.566, "peak_alloc_mb": 48, "peak_reserved_mb": 72, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+OUT_EQUAL {"ref": "efficientnet_b0.tv_in1k", "input": "1x224x224", "n_tensors": 1, "equal": true}
+rc=0 efficientnet_b0.tv_in1k
+USDT:2026-12-04 19:34:37 284334:284334 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:34:37 284334:284334 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "vgg16.tv_in1k", "input": "1x224x224", "var": "base", "ms": 1.373, "gpu_ms": 1.312, "peak_alloc_mb": 310, "peak_reserved_mb": 636, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:34:37 284334:284334 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:34:37 284334:284334 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "vgg16.tv_in1k", "input": "1x224x224", "var": "new", "ms": 1.307, "gpu_ms": 1.241, "peak_alloc_mb": 310, "peak_reserved_mb": 636, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:34:37 284334:284334 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:34:37 284334:284334 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "vgg16.tv_in1k", "input": "1x224x224", "var": "base", "ms": 1.382, "gpu_ms": 1.314, "peak_alloc_mb": 310, "peak_reserved_mb": 636, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:34:37 284334:284334 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:34:37 284334:284334 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "vgg16.tv_in1k", "input": "1x224x224", "var": "new", "ms": 1.309, "gpu_ms": 1.242, "peak_alloc_mb": 310, "peak_reserved_mb": 636, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+OUT_EQUAL {"ref": "vgg16.tv_in1k", "input": "1x224x224", "n_tensors": 1, "equal": true}
+rc=0 vgg16.tv_in1k
+USDT:2026-12-04 19:34:41 284410:284410 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:34:41 284410:284410 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "densenet121.tv_in1k", "input": "1x224x224", "var": "base", "ms": 5.027, "gpu_ms": 1.084, "peak_alloc_mb": 53, "peak_reserved_mb": 86, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:34:41 284410:284410 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:34:41 284410:284410 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "densenet121.tv_in1k", "input": "1x224x224", "var": "new", "ms": 5.988, "gpu_ms": 1.105, "peak_alloc_mb": 53, "peak_reserved_mb": 86, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:34:41 284410:284410 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:34:41 284410:284410 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "densenet121.tv_in1k", "input": "1x224x224", "var": "base", "ms": 5.893, "gpu_ms": 1.084, "peak_alloc_mb": 53, "peak_reserved_mb": 86, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:34:42 284410:284410 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:34:42 284410:284410 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "densenet121.tv_in1k", "input": "1x224x224", "var": "new", "ms": 5.989, "gpu_ms": 1.105, "peak_alloc_mb": 53, "peak_reserved_mb": 86, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+OUT_EQUAL {"ref": "densenet121.tv_in1k", "input": "1x224x224", "n_tensors": 1, "equal": true}
+rc=0 densenet121.tv_in1k
+USDT:2026-12-04 19:34:46 284483:284483 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:34:46 284483:284483 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "inception_v3.tv_in1k", "input": "1x299x299", "var": "base", "ms": 3.196, "gpu_ms": 1.076, "peak_alloc_mb": 120, "peak_reserved_mb": 160, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:34:46 284483:284483 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:34:46 284483:284483 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "inception_v3.tv_in1k", "input": "1x299x299", "var": "new", "ms": 3.766, "gpu_ms": 1.076, "peak_alloc_mb": 120, "peak_reserved_mb": 160, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:34:46 284483:284483 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:34:46 284483:284483 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "inception_v3.tv_in1k", "input": "1x299x299", "var": "base", "ms": 3.735, "gpu_ms": 1.074, "peak_alloc_mb": 120, "peak_reserved_mb": 160, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:34:46 284483:284483 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:34:46 284483:284483 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "inception_v3.tv_in1k", "input": "1x299x299", "var": "new", "ms": 3.777, "gpu_ms": 1.072, "peak_alloc_mb": 120, "peak_reserved_mb": 160, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+OUT_EQUAL {"ref": "inception_v3.tv_in1k", "input": "1x299x299", "n_tensors": 1, "equal": true}
+rc=0 inception_v3.tv_in1k
+USDT:2026-12-04 19:34:51 284557:284557 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:34:51 284557:284557 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "hrnet-w32", "input": "1x256x192", "var": "base", "ms": 9.293, "gpu_ms": 2.457, "peak_alloc_mb": 61, "peak_reserved_mb": 108, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:34:51 284557:284557 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:34:51 284557:284557 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "hrnet-w32", "input": "1x256x192", "var": "new", "ms": 11.039, "gpu_ms": 2.449, "peak_alloc_mb": 61, "peak_reserved_mb": 108, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:34:52 284557:284557 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:34:52 284557:284557 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "hrnet-w32", "input": "1x256x192", "var": "base", "ms": 10.904, "gpu_ms": 2.464, "peak_alloc_mb": 61, "peak_reserved_mb": 108, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:34:52 284557:284557 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:34:52 284557:284557 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "hrnet-w32", "input": "1x256x192", "var": "new", "ms": 11.064, "gpu_ms": 2.443, "peak_alloc_mb": 61, "peak_reserved_mb": 108, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+OUT_EQUAL {"ref": "hrnet-w32", "input": "1x256x192", "n_tensors": 4, "equal": true}
+rc=0 hrnet-w32
+USDT:2026-12-04 19:34:56 284642:284642 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:34:56 284642:284642 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "rtmpose-m", "input": "1x256x192", "var": "base", "ms": 3.423, "gpu_ms": 0.703, "peak_alloc_mb": 62, "peak_reserved_mb": 110, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:34:56 284642:284642 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:34:56 284642:284642 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "rtmpose-m", "input": "1x256x192", "var": "new", "ms": 4.11, "gpu_ms": 0.69, "peak_alloc_mb": 62, "peak_reserved_mb": 110, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:34:56 284642:284642 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:34:56 284642:284642 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "rtmpose-m", "input": "1x256x192", "var": "base", "ms": 4.073, "gpu_ms": 0.687, "peak_alloc_mb": 62, "peak_reserved_mb": 110, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:34:57 284642:284642 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:34:57 284642:284642 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "rtmpose-m", "input": "1x256x192", "var": "new", "ms": 4.111, "gpu_ms": 0.691, "peak_alloc_mb": 62, "peak_reserved_mb": 110, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+OUT_EQUAL {"ref": "rtmpose-m", "input": "1x256x192", "n_tensors": 4, "equal": true}
+rc=0 rtmpose-m
+USDT:2026-12-04 19:35:01 284725:284725 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:35:01 284725:284725 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "rtmdet-l-coco", "input": "1x640x640", "var": "base", "ms": 5.731, "gpu_ms": 4.326, "peak_alloc_mb": 158, "peak_reserved_mb": 308, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:35:02 284725:284725 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:35:02 284725:284725 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "rtmdet-l-coco", "input": "1x640x640", "var": "new", "ms": 6.791, "gpu_ms": 4.254, "peak_alloc_mb": 158, "peak_reserved_mb": 308, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:35:02 284725:284725 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:35:02 284725:284725 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "rtmdet-l-coco", "input": "1x640x640", "var": "base", "ms": 6.668, "gpu_ms": 4.329, "peak_alloc_mb": 158, "peak_reserved_mb": 308, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:35:02 284725:284725 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:35:02 284725:284725 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "rtmdet-l-coco", "input": "1x640x640", "var": "new", "ms": 6.772, "gpu_ms": 4.253, "peak_alloc_mb": 158, "peak_reserved_mb": 308, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+OUT_EQUAL {"ref": "rtmdet-l-coco", "input": "1x640x640", "n_tensors": 3, "equal": true}
+rc=0 rtmdet-l-coco
+USDT:2026-12-04 19:35:06 284808:284808 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:35:06 284808:284808 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "yolox-l", "input": "1x640x640", "var": "base", "ms": 4.945, "gpu_ms": 3.963, "peak_alloc_mb": 149, "peak_reserved_mb": 262, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:35:07 284808:284808 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:35:07 284808:284808 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "yolox-l", "input": "1x640x640", "var": "new", "ms": 5.943, "gpu_ms": 3.821, "peak_alloc_mb": 143, "peak_reserved_mb": 262, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:35:07 284808:284808 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:35:07 284808:284808 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "yolox-l", "input": "1x640x640", "var": "base", "ms": 5.826, "gpu_ms": 3.977, "peak_alloc_mb": 143, "peak_reserved_mb": 262, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:35:07 284808:284808 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:35:07 284808:284808 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "yolox-l", "input": "1x640x640", "var": "new", "ms": 5.95, "gpu_ms": 3.833, "peak_alloc_mb": 143, "peak_reserved_mb": 262, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+OUT_EQUAL {"ref": "yolox-l", "input": "1x640x640", "n_tensors": 3, "equal": true}
+rc=0 yolox-l
+USDT:2026-12-04 19:35:11 284885:284885 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:35:11 284885:284885 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "rtmo-l", "input": "1x640x640", "var": "base", "ms": 7.818, "gpu_ms": 6.304, "peak_alloc_mb": 165, "peak_reserved_mb": 194, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:35:12 284885:284885 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:35:12 284885:284885 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "rtmo-l", "input": "1x640x640", "var": "new", "ms": 9.841, "gpu_ms": 6.207, "peak_alloc_mb": 165, "peak_reserved_mb": 194, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:35:12 284885:284885 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:35:12 284885:284885 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "rtmo-l", "input": "1x640x640", "var": "base", "ms": 9.805, "gpu_ms": 6.31, "peak_alloc_mb": 165, "peak_reserved_mb": 194, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:35:13 284885:284885 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:35:13 284885:284885 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "rtmo-l", "input": "1x640x640", "var": "new", "ms": 9.833, "gpu_ms": 6.226, "peak_alloc_mb": 165, "peak_reserved_mb": 194, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+OUT_EQUAL {"ref": "rtmo-l", "input": "1x640x640", "n_tensors": 4, "equal": true}
+rc=0 rtmo-l
+USDT:2026-12-04 19:35:16 284962:284962 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:35:16 284962:284962 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "resnet50.tv2_in1k", "input": "8x224x224", "var": "base", "ms": 1.726, "gpu_ms": 0.633, "peak_alloc_mb": 87, "peak_reserved_mb": 102, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:35:17 284962:284962 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:35:17 284962:284962 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "resnet50.tv2_in1k", "input": "8x224x224", "var": "new", "ms": 2.053, "gpu_ms": 0.637, "peak_alloc_mb": 87, "peak_reserved_mb": 102, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:35:17 284962:284962 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:35:17 284962:284962 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "resnet50.tv2_in1k", "input": "8x224x224", "var": "base", "ms": 2.009, "gpu_ms": 0.632, "peak_alloc_mb": 87, "peak_reserved_mb": 102, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:35:17 284962:284962 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:35:17 284962:284962 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "resnet50.tv2_in1k", "input": "8x224x224", "var": "new", "ms": 2.056, "gpu_ms": 0.637, "peak_alloc_mb": 87, "peak_reserved_mb": 102, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+OUT_EQUAL {"ref": "resnet50.tv2_in1k", "input": "8x224x224", "n_tensors": 1, "equal": true}
+rc=0 resnet50.tv2_in1k
+USDT:2026-12-04 19:35:22 285036:285036 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:35:22 285036:285036 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "detr-r101-coco", "input": "1x800x1344", "var": "base", "ms": 8.872, "gpu_ms": 8.549, "peak_alloc_mb": 250, "peak_reserved_mb": 326, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:35:22 285036:285036 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:35:22 285036:285036 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "detr-r101-coco", "input": "1x800x1344", "var": "new", "ms": 9.738, "gpu_ms": 8.481, "peak_alloc_mb": 250, "peak_reserved_mb": 326, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:35:23 285036:285036 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:35:23 285036:285036 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "detr-r101-coco", "input": "1x800x1344", "var": "base", "ms": 9.696, "gpu_ms": 8.601, "peak_alloc_mb": 250, "peak_reserved_mb": 326, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:35:23 285036:285036 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:35:23 285036:285036 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "detr-r101-coco", "input": "1x800x1344", "var": "new", "ms": 9.762, "gpu_ms": 8.557, "peak_alloc_mb": 250, "peak_reserved_mb": 326, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+OUT_EQUAL {"ref": "detr-r101-coco", "input": "1x800x1344", "n_tensors": 3, "equal": true}
+rc=0 detr-r101-coco
+USDT:2026-12-04 19:35:28 285122:285122 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:35:28 285122:285122 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "mask-rcnn-r50-fpn-3x-coco", "input": "1x800x1344", "var": "base", "ms": 14.736, "gpu_ms": 12.744, "peak_alloc_mb": 357, "peak_reserved_mb": 446, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:35:28 285122:285122 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:35:28 285122:285122 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "mask-rcnn-r50-fpn-3x-coco", "input": "1x800x1344", "var": "new", "ms": 15.334, "gpu_ms": 12.734, "peak_alloc_mb": 361, "peak_reserved_mb": 446, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:35:29 285122:285122 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:35:29 285122:285122 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "mask-rcnn-r50-fpn-3x-coco", "input": "1x800x1344", "var": "base", "ms": 15.336, "gpu_ms": 12.764, "peak_alloc_mb": 365, "peak_reserved_mb": 452, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:35:30 285122:285122 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:35:30 285122:285122 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "mask-rcnn-r50-fpn-3x-coco", "input": "1x800x1344", "var": "new", "ms": 15.339, "gpu_ms": 12.805, "peak_alloc_mb": 365, "peak_reserved_mb": 452, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+OUT_EQUAL {"ref": "mask-rcnn-r50-fpn-3x-coco", "input": "1x800x1344", "n_tensors": 4, "equal": true}
+rc=0 mask-rcnn-r50-fpn-3x-coco
+USDT:2026-12-04 19:35:34 285210:285210 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:35:34 285210:285210 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "rtdetrv2-m-coco", "input": "1x800x1344", "var": "base", "ms": 7.643, "gpu_ms": 3.452, "peak_alloc_mb": 154, "peak_reserved_mb": 196, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:35:34 285210:285210 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:35:34 285210:285210 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "rtdetrv2-m-coco", "input": "1x800x1344", "var": "new", "ms": 9.445, "gpu_ms": 3.292, "peak_alloc_mb": 154, "peak_reserved_mb": 196, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:35:35 285210:285210 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:35:35 285210:285210 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "rtdetrv2-m-coco", "input": "1x800x1344", "var": "base", "ms": 9.351, "gpu_ms": 3.448, "peak_alloc_mb": 154, "peak_reserved_mb": 196, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:35:35 285210:285210 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:35:35 285210:285210 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "rtdetrv2-m-coco", "input": "1x800x1344", "var": "new", "ms": 9.44, "gpu_ms": 3.295, "peak_alloc_mb": 154, "peak_reserved_mb": 196, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+OUT_EQUAL {"ref": "rtdetrv2-m-coco", "input": "1x800x1344", "n_tensors": 3, "equal": true}
+rc=0 rtdetrv2-m-coco
+USDT:2026-12-04 19:35:39 285296:285296 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:35:39 285296:285296 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "dfine-l-coco", "input": "1x800x1344", "var": "base", "ms": 15.67, "gpu_ms": 5.497, "peak_alloc_mb": 157, "peak_reserved_mb": 186, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:35:40 285296:285296 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:35:40 285296:285296 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "dfine-l-coco", "input": "1x800x1344", "var": "new", "ms": 18.93, "gpu_ms": 5.498, "peak_alloc_mb": 157, "peak_reserved_mb": 186, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:35:41 285296:285296 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:35:41 285296:285296 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "dfine-l-coco", "input": "1x800x1344", "var": "base", "ms": 18.895, "gpu_ms": 5.493, "peak_alloc_mb": 157, "peak_reserved_mb": 186, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:35:42 285296:285296 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:35:42 285296:285296 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "dfine-l-coco", "input": "1x800x1344", "var": "new", "ms": 18.899, "gpu_ms": 5.495, "peak_alloc_mb": 157, "peak_reserved_mb": 186, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+OUT_EQUAL {"ref": "dfine-l-coco", "input": "1x800x1344", "n_tensors": 3, "equal": true}
+rc=0 dfine-l-coco
+QUEUE DONE

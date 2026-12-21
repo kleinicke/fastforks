@@ -1,0 +1,60 @@
+## goldens FF_CROSS_HALF=1 SEGON=mask_up 85ef5116f 2026-12-07 10:08:02
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 3461 items / 3460 deselected / 1 selected
+
+tests/test_golden.py::test_gpu[oneformer-swinl-ade20k@1-kernels] 
+ERRORS oneformer-swinl-ade20k@1 kernels seg=mask_up logits mean 2.8272e-05 p99 0.00090516 (bound 0.001 0.01)
+
+PARITY oneformer-swinl-ade20k@1 kernels seg=mask_up mean 2.8272e-05 p99 0.00090516 (bound 0.001 0.01)
+PASSED
+
+===================== 1 passed, 3460 deselected in 33.05s ======================
+## goldens FF_CROSS_HALF=0 SEGON=mask_up 85ef5116f 2026-12-07 10:08:38
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 3461 items / 3460 deselected / 1 selected
+
+tests/test_golden.py::test_gpu[oneformer-swinl-ade20k@1-kernels] 
+ERRORS oneformer-swinl-ade20k@1 kernels seg=mask_up logits mean 3.6493e-05 p99 0.0019677 (bound 0.001 0.01)
+
+PARITY oneformer-swinl-ade20k@1 kernels seg=mask_up mean 3.6493e-05 p99 0.0019677 (bound 0.001 0.01)
+PASSED
+
+===================== 1 passed, 3460 deselected in 31.55s ======================
+## final goldens SEGON= 85ef5116f + diff 2026-12-07 10:11:47
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 3461 items / 3460 deselected / 1 selected
+
+tests/test_golden.py::test_gpu[oneformer-swinl-ade20k@1-kernels] 
+ERRORS oneformer-swinl-ade20k@1 kernels seg= logits mean 2.8272e-05 p99 0.00090516 (bound 0.001 0.01)
+
+PARITY oneformer-swinl-ade20k@1 kernels seg= mean 2.8272e-05 p99 0.00090516 (bound 0.001 0.01)
+PASSED
+
+===================== 1 passed, 3460 deselected in 30.64s ======================
+## final goldens SEGON=mask_up 85ef5116f + diff 2026-12-07 10:12:20
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 3461 items / 3460 deselected / 1 selected
+
+tests/test_golden.py::test_gpu[oneformer-swinl-ade20k@1-kernels] 
+ERRORS oneformer-swinl-ade20k@1 kernels seg=mask_up logits mean 2.8272e-05 p99 0.00090516 (bound 0.001 0.01)
+
+PARITY oneformer-swinl-ade20k@1 kernels seg=mask_up mean 2.8272e-05 p99 0.00090516 (bound 0.001 0.01)
+PASSED
+
+===================== 1 passed, 3460 deselected in 30.60s ======================

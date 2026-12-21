@@ -1,12 +1,14 @@
 """LocoTrack: TF-SAME padding, the ALiBi bias, the batched CMDTop (module and GEMMs), the position encoding, kernels."""
 
 import math
+from types import SimpleNamespace
 
 import pytest
 import torch
 import torch.nn.functional as F
 
 from fastforks.kernels.locotrack_sample import group_norm_relu, initial_heat, instance_norm_relu, neighborhood
+from fastforks.tracking.models.locotrack import model
 from fastforks.tracking.models.locotrack.model import CORR_PAD, _cmdtop
 from fastforks.tracking.models.locotrack.net.locotrack import (
     SIZE,
@@ -18,6 +20,37 @@ from fastforks.tracking.models.locotrack.net.locotrack import (
     same_conv,
     soft_argmax,
 )
+
+
+@pytest.mark.gpu
+@torch.inference_mode()
+def test_packed_mixer_reuses_only_the_current_clip_bias(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(model, "build", lambda _ctx: model.LocoTrack("small"))
+    ctx = SimpleNamespace(
+        device=torch.device("cuda"),
+        mode="kernels",
+        dtype="float16",
+        variant=SimpleNamespace(ref="locotrack-s@1"),
+        user_weights=None,
+        user_state=None,
+    )
+    net = model.Kernels(ctx).net  # ty: ignore[invalid-argument-type]
+    assert not net.cmdtop
+    assert len(net.cmdtop_dense) == 3
+    assert not list(net.torch_pips_mixer.parameters())
+    calls = []
+
+    def counted(heads: int, t: int, device: torch.device) -> torch.Tensor:
+        calls.append(t)
+        return alibi_bias(heads, t, device)
+
+    monkeypatch.setattr(model, "alibi_bias", counted)
+    x = torch.randn(4, 8, 854, device="cuda")
+    first = net.torch_pips_mixer(x)
+    assert torch.equal(net.torch_pips_mixer(x), first)
+    net.torch_pips_mixer(x[:, :5])
+    assert torch.equal(net.torch_pips_mixer(x), first)
+    assert calls == [8, 5, 8]
 
 
 def test_same_padding_is_tensorflow_same() -> None:
@@ -119,7 +152,10 @@ def test_implicit_padding_matches_same(hw: tuple[int, int], kernel: int, stride:
 
 
 @pytest.mark.gpu
-@pytest.mark.parametrize(("a", "c", "b", "groups"), [(1, 64, 16, 8), (4, 64, 4, 8), (2, 128, 2, 32), (1, 128, 1, 4)])
+@pytest.mark.parametrize(
+    ("a", "c", "b", "groups"),
+    [(1, 64, 16, 8), (4, 64, 4, 8), (2, 128, 2, 32), (1, 128, 1, 4), (1, 128, 1, 8), (1, 64, 4, 4)],
+)
 def test_group_norm_relu_matches_torch(a: int, c: int, b: int, groups: int) -> None:
     torch.manual_seed(5)
     x = (torch.randn(37, c, a, b, device="cuda") * 3 + 1).half()  # channel-major reference layout
@@ -173,3 +209,42 @@ def test_instance_norm_relu_rejects_uneven_lanes() -> None:
     ones = torch.ones(96, device="cuda")
     with pytest.raises(ValueError, match="C in 8"):
         instance_norm_relu(x, ones, ones, 1e-5)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize(("c", "hw"), [(16, 40), (64, 37), (128, 64)])
+def test_dense_sampling_matches_the_scalar_kernel(c: int, hw: int) -> None:
+    """`sample_half8d_xy32` (the dense thread map) equals `sample_half_xy32` bit for bit, odd map sizes included."""
+    from fastforks.kernels import locotrack_sample  # noqa: PLC0415
+
+    lib = locotrack_sample.load(torch.device("cuda"))
+    if "sample_half8d_xy32" not in lib.symbols:
+        pytest.skip("a locotrack_sample build without the dense kernel")
+    torch.manual_seed(3)
+    grid = torch.randn(1, 6, hw, hw, c, device="cuda").half()
+    points = torch.rand(1, 9, 6, 2, device="cuda") * 300 - 20
+    got = neighborhood(grid, points, round_xy=False)
+    want = torch.empty_like(got)
+    lib.launch("sample_half_xy32", (7, 54, 1), (32, 8, 1), grid, points, want, 6, hw, hw, c, 9, *grid.stride(), 54)
+    assert torch.equal(got, want)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize(("c", "add"), [(256, True), (256, False), (128, True), (1024, True)])
+def test_add_layer_norm_matches_torch(c: int, *, add: bool) -> None:
+    from fastforks.kernels.locotrack_sample import add_layer_norm, has_add_layer_norm  # noqa: PLC0415
+
+    if not has_add_layer_norm(torch.device("cuda")):
+        pytest.skip("a locotrack_sample build without add_layer_norm_half")
+    torch.manual_seed(7)
+    ln = torch.nn.LayerNorm(c, device="cuda")
+    with torch.no_grad():
+        ln.weight.normal_()
+        ln.bias.normal_()
+    h = torch.randn(37, 24, c, device="cuda") * 4 + 2
+    y = (torch.randn(37, 24, c, device="cuda") * 3).half() if add else None
+    want_h = h + y if y is not None else h.clone()
+    want = ln(want_h).half()
+    got = add_layer_norm(h, y, ln)
+    assert torch.equal(h, want_h)  # the residual add is the same float32 add
+    torch.testing.assert_close(got, want, rtol=0, atol=4e-3)

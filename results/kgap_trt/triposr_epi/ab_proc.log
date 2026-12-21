@@ -1,0 +1,49 @@
+AB {
+ "res": {
+  "base_triplane_ms": [
+   50.05,
+   50.36
+  ],
+  "base_triplane_peak_over_resident_mb": [
+   121,
+   120
+  ],
+  "base_call_ms": [
+   111.08,
+   111.16
+  ],
+  "base_call_peak_mb": [
+   2366,
+   2370
+  ],
+  "new_triplane_ms": [
+   44.58,
+   44.96
+  ],
+  "new_triplane_peak_over_resident_mb": [
+   60,
+   60
+  ],
+  "new_call_ms": [
+   105.09,
+   105.39
+  ],
+  "new_call_peak_mb": [
+   2368,
+   2370
+  ],
+  "resident_mb": {
+   "base": 820,
+   "new": 821
+  }
+ },
+ "triplane_diff_new_vs_base": {
+  "mean": 0.14692308008670807,
+  "p99": 0.84375,
+  "max": 4.5,
+  "ref_mean_abs": 50.839447021484375
+ },
+ "date": "2026-12-04",
+ "gpu": "NVIDIA GeForce RTX 5060 Ti"
+}
+rc=0

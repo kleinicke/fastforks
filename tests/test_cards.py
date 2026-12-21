@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from fastforks import CardError
+from fastforks import CardError, LicenceError
 from fastforks._core import licences, registry
 from fastforks._core.cards import parse_card
 
@@ -211,6 +211,21 @@ def test_families_with_licence_notes_keep_their_explicit_nc_status():
     assert set(noted["stereo", "foundationstereo"]) == {"no"}  # NVIDIA NC licence: notes never turn `no` into `yes`
 
 
+@pytest.mark.parametrize("ref", ["moge-2-vits-normal", "moge-2-vitb-normal", "moge-2-vitl-normal", "moge-3-vitl"])
+def test_moge_weights_require_noncommercial_opt_in(ref, monkeypatch):
+    monkeypatch.delenv(registry.NONCOMMERCIAL_ENV, raising=False)
+    card, variant = registry.resolve_any(ref)
+    assert card.variant_licence(variant).weights_licence == "CC-BY-NC-SA-4.0"
+    assert card.status(variant).commercial == "no"
+    assert variant.weights[0].url.startswith(f"https://huggingface.co/microsoft/{ref}/resolve/")
+    assert registry.nc_weights_blocked(card, variant)
+    with registry.allow_noncommercial():
+        assert not registry.nc_weights_blocked(card, variant)
+        monkeypatch.setenv(registry.COMMERCIAL_ONLY_ENV, "1")
+        with pytest.raises(LicenceError, match=ref):
+            registry.require_commercial(card, variant)
+
+
 def _assert_frozen(value: object, where: str) -> None:
     assert not isinstance(value, (dict, list, set)), f"{where}: mutable {type(value).__name__}"
     if isinstance(value, Mapping):
@@ -319,3 +334,82 @@ def test_papers_and_official(data):
     d["upstream"]["official"][0]["reason"] = ""
     with pytest.raises(CardError, match="reason"):
         parse(d)
+
+
+def test_kernel_targets_cover_desktop_gpus_of_the_platform(data, monkeypatch):
+    import torch  # noqa: PLC0415
+
+    data["modes"]["kernels"]["kernel_targets"] = {"s2m2_cutlass": ["linux:sm_120"]}
+    card = parse(data)
+    other = ("s2m2", "cudnn_hacc")
+    for arch in ((12, 0), (12, 1), (10, 0), (9, 0), (8, 9), (8, 6), (8, 0)):  # one x86 build for all of them
+        assert card.cuda_kernel_libs(arch, platform="linux") == card.kernel_libs
+    assert card.cuda_kernel_libs((7, 5), platform="linux") == other
+    assert card.cuda_kernel_libs((8, 7), platform="linux") == other  # Jetson Orin: its own build
+    assert card.cuda_kernel_libs((12, 0), platform="win32") == other
+    data["modes"]["kernels"]["kernel_targets"] = {"s2m2_cutlass": ["linux:sm_87"]}
+    card = parse(data)
+    assert card.cuda_kernel_libs((8, 7), platform="linux") == card.kernel_libs
+    assert card.cuda_kernel_libs((8, 6), platform="linux") == other
+    seen = []
+    monkeypatch.setattr(torch.cuda, "get_device_capability", lambda dev: seen.append(dev) or (8, 6))
+    assert card.kernel_libs_on(torch.device("mps")) == card.mps_kernel_libs
+    assert card.kernel_libs_on(torch.device("cuda:1")) == other
+    assert seen == [torch.device("cuda:1")]
+    variant = dataclasses.replace(card.variants[0], planned={"kernels": "unavailable"})
+    assert not registry.variant_card(card, variant).kernel_targets
+
+
+@pytest.mark.parametrize("ref", ["insid3-vitl16", "pointdit-b-512", "pointdit-l-512"])
+def test_embedded_encoder_kernels_are_in_the_offline_download(ref):
+    family, variant = registry.resolve_any(ref)
+    card = registry.variant_card(family, variant)
+    encoder, enc_variant = registry.resolve("features", variant.params["encoder"])
+    child = registry.variant_card(encoder, enc_variant)
+    assert set(child.kernel_libs) <= set(card.kernel_libs)
+    for lib in child.kernel_libs:
+        assert card.kernel_targets.get(lib) == child.kernel_targets.get(lib)
+
+
+def test_kernel_targets_exposed_in_contract():
+    card, variant = registry.resolve_any("clip-b16-openai")
+    resolved = registry.variant_card(card, variant)
+    assert resolved.contract().to_dict()["modes"]["kernels"]["kernel_targets"] == {
+        "flash_hacc": ["linux:sm_120"],
+        "torch_resize": ["linux:sm_120"],
+    }
+
+
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        "linux:sm_120",
+        {"unknown": ["linux:sm_120"]},
+        {"s2m2": []},
+        {"s2m2": ["linux:sm_120", "linux:sm_120"]},
+        {"s2m2": ["sm_120"]},
+        {"s2m2": ["linux:sm_90a"]},
+        {"s2m2": ["linux:sm_120"], "s2m2_cutlass": ["linux:sm_120"], "cudnn_hacc": ["linux:sm_120"]},
+    ],
+)
+def test_malformed_kernel_targets(data, invalid):
+    data["modes"]["kernels"]["kernel_targets"] = invalid
+    with pytest.raises(CardError, match="kernel_targets"):
+        parse(data)
+
+
+def test_variant_omits_unused_kernels_before_target_selection(data):
+    data["modes"]["kernels"]["kernel_targets"] = {"s2m2_cutlass": ["linux:sm_120"]}
+    data["variants"][0]["omit_kernels"] = ["s2m2_cutlass"]
+    card = parse(data)
+    scoped = registry.variant_card(card, card.variants[0])
+    assert scoped.kernel_libs == ("s2m2", "cudnn_hacc")
+    assert not scoped.kernel_targets
+    assert "s2m2_cutlass" in card.kernel_libs
+
+
+@pytest.mark.parametrize("invalid", ["s2m2", ["unknown"], ["s2m2", "s2m2"], ["s2m2", "s2m2_cutlass", "cudnn_hacc"]])
+def test_bad_kernel_subset(data, invalid):
+    data["variants"][0]["omit_kernels"] = invalid
+    with pytest.raises(CardError, match="omit_kernels"):
+        parse(data)

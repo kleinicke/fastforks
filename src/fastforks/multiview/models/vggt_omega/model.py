@@ -31,11 +31,15 @@ from torch import nn
 
 from fastforks._core.errors import OptionsError
 from fastforks._core.half import fp16_accumulate
-from fastforks.multiview._runner import Forward, Runner, invert
+from fastforks.multiview._dense import fuse_pyramid
+from fastforks.multiview._runner import Forward, Runner, TunableViews, invert
 from fastforks.shared import mlx_wrap
 from fastforks.shared.host_blocks import StreamedModuleList
+from fastforks.shared.rope2d import eager_rotation, rotate_halves_
+from fastforks.shared.sine_position import add_uv_position_, add_uv_table_, eager_uv, uv_table
 
 from .net.models.aggregator import slice_expand_and_flatten
+from .net.models.heads.dense_head import custom_interpolate
 from .net.models.heads.utils import create_uv_grid, position_grid_to_embed
 from .net.models.vggt_omega import VGGTOmega
 from .net.utils.pose_enc import encoding_to_camera
@@ -46,7 +50,7 @@ if TYPE_CHECKING:
 
     from fastforks.multiview._runner import Context
 
-_POS_SIZES = 20  # fixed: cache policy, head position tables: five per input size (~11 MB near 384 x 512)
+_POS_SIZES = 20  # fixed: cache policy, head position tables: five per input size
 SMALL_WORK = 2.2e5  # fixed: B * N * C below this: torch SDPA (fastbb's threshold)
 
 
@@ -83,7 +87,7 @@ def outputs(pred: dict[str, torch.Tensor], hn: int, wn: int, h0: int, w0: int) -
     }
 
 
-class _Common(Runner):
+class _Common(TunableViews, Runner):
     intrinsics = "unused"
     cam_to_world = "unused"
     depth_range = "unused"
@@ -103,6 +107,9 @@ class _Common(Runner):
         """Images `[1, S, 3, hn, wn]` -> upstream prediction dict."""
         raise NotImplementedError
 
+    def _forward_crop(self, image: torch.Tensor, /) -> dict[str, torch.Tensor]:
+        return self.predict(image)
+
     def forward(
         self,
         images: torch.Tensor,
@@ -113,7 +120,7 @@ class _Common(Runner):
         """The runner's inputs -> the maps of `__call__`."""
         h0, w0 = images.shape[-2:]
         x, hn, wn = self.resize(images)
-        return outputs(self.predict(x[None]), hn, wn, h0, w0)
+        return outputs(self._net(x[None]), hn, wn, h0, w0)
 
     def __call__(
         self,
@@ -223,6 +230,10 @@ class _Blk(nn.Module):
 
 def _rot(x: torch.Tensor, p: int, sin: torch.Tensor, cos: torch.Tensor) -> torch.Tensor:
     """Rotate-half RoPE on the tokens `>= p` of `x` `[B, N, heads, 64]` (sin / cos `[N - p, 64]` in x's dtype)."""
+    if eager_rotation(x) and sin.dtype == cos.dtype == x.dtype:
+        out = x.clone()
+        rotate_halves_(out[:, p:], sin[None, :, None], cos[None, :, None])
+        return out
     xp = x[:, p:]
     r = torch.cat((-xp[..., 32:], xp[..., :32]), -1)
     y = xp * cos[None, :, None] + r * sin[None, :, None]
@@ -349,12 +360,17 @@ class _Fast(_Base):
         weights = self.head_norm
         return self.ln(torch.cat((frame, inter), dim=-1), weights[:2], weights[2])
 
-    def aggregate(self, images: torch.Tensor) -> tuple[list[torch.Tensor | None], torch.Tensor]:
-        """Retain normalized FP16 patch features and the final FP32 camera and register tokens."""
+    def encode_views(self, images: torch.Tensor) -> torch.Tensor:
+        """Encode resized views independently before inter-frame attention."""
         agg: Any = self.net.aggregator
         b, s, _, h, w = images.shape
         x = ((images - agg._resnet_mean) / agg._resnet_std).view(b * s, 3, h, w)  # noqa: SLF001
-        pt = self.patch_embed(x)
+        return self.patch_embed(x)
+
+    def aggregate(self, images: torch.Tensor, pt: torch.Tensor) -> tuple[list[torch.Tensor | None], torch.Tensor]:
+        """Retain normalized FP16 patch features and the final FP32 camera and register tokens."""
+        agg: Any = self.net.aggregator
+        b, s, _, h, w = images.shape
         cam = slice_expand_and_flatten(agg.camera_token, b, s)
         reg = slice_expand_and_flatten(agg.register_token, b, s)
         tokens = torch.cat([cam, reg, pt], 1).float()
@@ -384,17 +400,23 @@ class _Fast(_Base):
         raise RuntimeError(msg)
 
     def _pos_embed(self, x: torch.Tensor, width: int, height: int) -> torch.Tensor:
-        key = (tuple(x.shape[1:]), width, height)
+        if not eager_uv(x):
+            pe = create_uv_grid(
+                x.shape[-1], x.shape[-2], aspect_ratio=width / height, dtype=torch.float32, device=x.device
+            )
+            pe = position_grid_to_embed(pe, x.shape[1]) * 0.1
+            return x + pe.permute(2, 0, 1)[None].to(x.dtype)
+        # A captured graph must own the table even after later sizes evict it.
+        with torch.cuda.device(x.device):
+            if torch.cuda.is_current_stream_capturing():
+                return add_uv_position_(x, width / height, 0.1, coord_dtype=torch.float32)
+            stream = torch.cuda.current_stream(x.device).cuda_stream
+        key = (tuple(x.shape[1:]), width, height, x.dtype, x.device, stream)
         if key not in self._pos:
             if len(self._pos) >= _POS_SIZES:
                 del self._pos[next(iter(self._pos))]
-            pw, ph = x.shape[-1], x.shape[-2]
-            pe = create_uv_grid(pw, ph, aspect_ratio=width / height, dtype=torch.float32, device=x.device)
-            pe = position_grid_to_embed(pe, x.shape[1]) * 0.1
-            self._pos[key] = pe.permute(2, 0, 1)[None].to(x.dtype).contiguous(memory_format=torch.channels_last)
-        if x.is_cuda and not (torch.compiler.is_compiling() or torch.jit.is_tracing() or torch.is_grad_enabled()):
-            return x.add_(self._pos[key])
-        return x + self._pos[key]
+            self._pos[key] = uv_table(x, width / height, 0.1, coord_dtype=torch.float32)
+        return add_uv_table_(x, self._pos[key])
 
     def _dense_chunk(  # noqa: PLR0913, PLR0917 - one chunk of the dense head
         self, toks: list[torch.Tensor | None], b: int, s0: int, s1: int, h: int, w: int
@@ -410,7 +432,8 @@ class _Fast(_Base):
                 raise RuntimeError(msg)
             y = dh.projects[fi](t[:, s0:s1].reshape(n, ph, pw, -1).permute(0, 3, 1, 2))
             feats.append(dh.resize_layers[fi](self._pos_embed(y, w, h)))
-        fused = self._pos_embed(dh.scratch_forward(feats), w, h)
+        fused = fuse_pyramid(dh.scratch, feats, custom_interpolate) if eager_uv(feats[0]) else dh.scratch_forward(feats)
+        fused = self._pos_embed(fused, w, h)
         r = dh.final_shuffle_factor
         o = F.linear(fused.permute(0, 2, 3, 1).float(), self.head_w, self.head_b)  # [n, h, w, 2 r^2] fp32
         o = F.pixel_shuffle(o.permute(0, 3, 1, 2), r)  # [n, 2, H, W]: depth, confidence logits
@@ -420,10 +443,13 @@ class _Fast(_Base):
 
     def predict(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
         """`FastVGGTOmega.__call__`."""
+        return self._predict(x, self.encode_views)
+
+    def _predict(self, x: torch.Tensor, encode: Callable[[torch.Tensor], torch.Tensor]) -> dict[str, torch.Tensor]:
         b, s, _, h, w = x.shape
         stage = self.staged.session() if self.staged is not None else contextlib.nullcontext()
         with torch.autocast("cuda", enabled=False), _fp16_accumulate(on=self.gacc), stage:
-            toks, camera = self.aggregate(x)
+            toks, camera = self.aggregate(x, encode(x))
         pose = self.net.camera_head([camera], patch_token_start=camera.shape[2])  # ty: ignore[call-non-callable]
         c = self.dense_chunk
         ds, cs = zip(*[self._dense_chunk(toks, b, i, min(i + c, s), h, w) for i in range(0, s, c)], strict=True)
@@ -455,6 +481,16 @@ class Kernels(_Fast):
 
     gacc = True
     dense_chunk = 2  # bound full-resolution features while refining multiple views
+
+    def encoded_video_window(
+        self, images: torch.Tensor, encode: Callable[[torch.Tensor], torch.Tensor]
+    ) -> dict[str, torch.Tensor]:
+        """Run this window's camera and depth heads with shared image tokens."""
+        h, w = images.shape[-2:]
+        x, hn, wn = self.resize(images)
+        return outputs(self._predict(x[None], encode), hn, wn, h, w)
+
+    encoded_scene = encoded_video_window
 
     def __init__(self, ctx: Context) -> None:  # noqa: D107
         super().__init__(ctx)

@@ -107,3 +107,60 @@ def test_graph_batch_only_while_graphs_replay(monkeypatch, replay, sizes):
     out = core_model.Model._batched(stub, fn, x)
     assert seen == sizes
     torch.testing.assert_close(out["y"], x + 1)
+
+
+def _build_context(device="cuda", **kwargs):
+    from fastforks._core.runner import Context  # noqa: PLC0415
+
+    return Context(
+        card("float16"), types.SimpleNamespace(ref="net@1"), "portable", torch.device(device), "float16", None, **kwargs
+    )
+
+
+def test_checkpoint_build_direct_storage_and_dtype():
+    from fastforks._core.deferred_init import deferred_init  # noqa: PLC0415
+
+    w = torch.eye(3)
+    state = {"weight": w, "bias": torch.ones(3, dtype=torch.float16), "other.item": torch.empty(0)}
+    with deferred_init(), _build_context().checkpoint_build(unused=("other.",)) as load:
+        net = torch.nn.Linear(3, 3)
+        load(net, state)
+    assert net.weight.data_ptr() == w.data_ptr()
+    assert net.bias.dtype == torch.float32
+    assert torch.equal(net(torch.ones(3)), torch.full((3,), 2.0))
+
+
+@pytest.mark.parametrize(
+    ("device", "kwargs"), [("cpu", {}), ("cuda", {"user_weights": ()}), ("cuda", {"user_state": {}})]
+)
+def test_checkpoint_build_private_storage(device, kwargs):
+    w = torch.eye(3)
+    with _build_context(device, **kwargs).checkpoint_build() as load:
+        net = torch.nn.Linear(3, 3, bias=False)
+        load(net, {"weight": w})
+    assert net.weight.data_ptr() != w.data_ptr()
+    assert torch.equal(net.weight, w)
+
+
+def test_checkpoint_build_rejects_unfilled_and_missing_parameters():
+    from fastforks._core.errors import CheckpointMismatchError, WeightsError  # noqa: PLC0415
+
+    with pytest.raises(WeightsError, match="uninitialized tensor"), _build_context().checkpoint_build():
+        _net = torch.nn.Linear(3, 3)
+    with pytest.raises(CheckpointMismatchError, match="bias"), _build_context().checkpoint_build() as load:
+        load(torch.nn.Linear(3, 3), {"weight": torch.eye(3)})
+
+
+@pytest.mark.parametrize("device", ["cpu", "cuda"])
+def test_checked_checkpoint_build_keeps_user_weight_checks(device):
+    from fastforks._core.errors import CheckpointMismatchError  # noqa: PLC0415
+
+    ctx = _build_context(device, user_state={})
+    w = torch.eye(3)
+    with ctx.checkpoint_build(checked=True) as load:
+        net = torch.nn.Linear(3, 3, bias=False)
+        load(net, {"net.weight": w})
+    assert net.weight.data_ptr() != w.data_ptr()
+    assert torch.equal(net.weight, w)
+    with pytest.raises(CheckpointMismatchError, match="bias"), ctx.checkpoint_build(checked=True) as load:
+        load(torch.nn.Linear(3, 3), {"weight": w})

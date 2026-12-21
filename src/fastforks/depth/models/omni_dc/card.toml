@@ -3,11 +3,11 @@ name = "OMNI-DC"
 summary = "OMNI-DC (ICCV 2025): zero-shot depth completion for any sparse pattern; an RGB-D network predicts log-depth gradients at three resolutions, a conjugate-gradient solve integrates them with the sparse depth, DySPN refines the result. Uses Depth Anything V2 Large as an extra input."
 tier = "experimental"
 outputs = ["depth"]
-uses = ["cuda_graphs", "depth_anything_v2", "mlx_wrap"]  # fastforks.shared modules this family imports (the ViT, the DPT head)
+uses = ["bn_fold", "cuda_graphs", "depth_anything_v2", "mlx_wrap", "percentile", "torch_cpu_np"]  # fastforks.shared modules this family imports (the ViT, the DPT head)
 limitations = [
   "The depth map is required: call the model with `prompt_depth=` a metric map in metres at the image size (another size is resized nearest; missing points as 0 / NaN / inf).",
   "The weights include the frozen Depth Anything V2 Large (CC-BY-NC-4.0), so they are labelled non-commercial although the code and the Hugging Face card are BSD-3-Clause.",
-  "The integration is an iterative solve with a data-dependent step count: no ONNX / TensorRT export.",
+  "The iteration count depends on the input. The standalone FP32 TensorRT benchmark runs Depth Anything V2 only. PyTorch handles prompt fusion and the solver. On 164 NYUv2 images, the maximum change from portable FP32 was 35.1 cm at output resolution and 8.34 cm on valid ground-truth pixels.",
 ]
 
 [output]
@@ -48,6 +48,6 @@ venue = "ICCV 2025"
 
 [[variants]]
 id = "omni-dc"
-planned = { onnx = "torch.export fails (TorchExportError, step 1/3 of the ONNX export)" }  # known broken in 0.2.0: docs/plans/KNOWN_BROKEN_0.2.1.md
+planned = { onnx = "The conjugate-gradient solve stops on an input-dependent convergence test. The monocular benchmark keeps prompt fusion and the solver in PyTorch." }
 revision = 1
 weights = [{ name = "model.safetensors", size = 1683089580, sha256 = "8d43f6ac7b372cf0cb84a0ebfebab4bbacf295cab4c2700d87d10ae1749ce5c0", url = "https://huggingface.co/zuoym15/OMNI-DC/resolve/9ec01f0a9c3060579d26dd9327abd4e07e4abcf0/model.safetensors" }]

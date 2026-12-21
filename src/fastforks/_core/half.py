@@ -137,8 +137,9 @@ def graph_sized() -> Generator[None]:
     """The small token GEMMs inside the block run on cuBLAS (`_optimize.conv_ops.lin`, `LIN_GRAPH_ROWS`). Opt-in.
 
     `shared.libnet.features.Kernels` runs every call small enough for a CUDA graph inside it: the capture, the eager
-    calls before it and the eager calls that return hidden states, so they all give the same output. Per thread /
-    context, read at trace time. No other runner enters it.
+    calls before it and the eager calls that return hidden states, so they all give the same output; the classifier
+    `shared.libnet._torch.Kernels` every such call admitted for graphs; a few families their whole forward. Per
+    thread / context, read at trace time.
     """
     tok = _GRAPH_SIZED.set(True)
     try:

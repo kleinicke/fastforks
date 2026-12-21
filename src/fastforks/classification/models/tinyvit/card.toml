@@ -60,7 +60,7 @@ venue = "ECCV 2022"
 [[variants]]
 id = "tiny_vit_5m_224.dist_in22k_ft_in1k"  # no default tag: timm's default for tiny_vit_5m_224 is .dist_in22k (21841 classes), not ported
 revision = 1
-weights = [{ name = "tiny_vit_5m_224.dist_in22k_ft_in1k.safetensors", size = 21641032, sha256 = "6887cbcb87b340515b477b1582bdada6a7cafff15720dd1a9c102b3aaa579c82", url = "https://huggingface.co/timm/tiny_vit_5m_224.dist_in22k_ft_in1k/resolve/b46989c2a2c95e7612b919a6f5e2cd7dcf4f1271/model.safetensors" }]
+weights = [{ name = "tiny_vit_5m_224.dist_in22k_ft_in1k.safetensors", size = 21641032, sha256 = "6887cbcb87b340515b477b1582bdada6a7cafff15720dd1a9c102b3aaa579c82", url = "https://huggingface.co/timm/tiny_vit_5m_224.dist_in22k_ft_in1k/resolve/b46989c2a2c95e7612b919a6f5e2cd7dcf4f1271/model.safetensors", fp16 = { name = "tiny_vit_5m_224.dist_in22k_ft_in1k-fp16.safetensors", size = 12238992, sha256 = "dac9e77cf7a6a3969120c299445efa21c091b253468508cee2a5a78bf8bc2792", url = "https://huggingface.co/fastforks/tiny-vit-5m-224-dist-in22k-ft-in1k-fp16/resolve/598f05dfa1c4965c0d7c36d2fd90d6c8a15ed1cf/tiny_vit_5m_224.dist_in22k_ft_in1k-fp16.safetensors" } }]
 params = { arch = "tiny_vit_5m_224.dist_in22k_ft_in1k" }
 licence = { evidence = "https://huggingface.co/timm/tiny_vit_5m_224.dist_in22k_ft_in1k/blob/b46989c2a2c95e7612b919a6f5e2cd7dcf4f1271/README.md" }
 

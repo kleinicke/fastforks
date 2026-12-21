@@ -8,9 +8,10 @@ from typing import TYPE_CHECKING
 import torch
 import torch.nn.functional as F
 
+from fastforks.flow._raft import convex_upsample, coords_grid
 from fastforks.kernels.flow_metal import CorrWindows
 
-from ..net import FACTOR, _coords, _upsample
+from ..net import FACTOR
 
 if TYPE_CHECKING:
     from fastforks._core.metal import MetalLibrary
@@ -31,7 +32,7 @@ def forward(net: SEARAFT, lib: MetalLibrary, image1: torch.Tensor, image2: torch
     for _ in range(cfg.levels - 1):
         levels.append(F.interpolate(levels[-1], scale_factor=0.5, mode="bilinear", align_corners=False))
     corr = CorrWindows(lib, fmap1, levels, cfg.radius)
-    grid = _coords(b, h // FACTOR, w // FACTOR, image1.device)
+    grid = coords_grid(b, h // FACTOR, w // FACTOR, image1.device)
     for _ in range(iters):
         c = corr(grid + flow)
         with net._amp(image1.device):
@@ -40,4 +41,4 @@ def forward(net: SEARAFT, lib: MetalLibrary, image1: torch.Tensor, image2: torch
         flow = flow + delta.float()
     with net._amp(image1.device):
         mask = 0.25 * net.upsample_weight(net_)
-    return _upsample(flow, mask.float())
+    return convex_upsample(flow, mask.float(), FACTOR)

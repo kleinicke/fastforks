@@ -16,7 +16,7 @@ import json
 import math
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 import numpy as np
 
@@ -25,6 +25,7 @@ from fastforks._core.image import to_rgb_batch
 from fastforks._core.lazy import lazy
 from fastforks._core.outputs import short_repr
 from fastforks.ocr._crop import crop_quads
+from fastforks.ocr._db import integer_hull
 
 if TYPE_CHECKING:
     import torch
@@ -269,11 +270,19 @@ def scan_codes(image: ImageLike, formats: str | list[str] = "common", effort: st
         raise MissingDependencyError(msg) from err
     pixels = _uint8(image, torch.device("cpu")).permute(1, 2, 0).contiguous().numpy()
     try:
-        result = tapirscan.scan(pixels, mode=effort, formats=formats)
+        # tapirscan validates the public string options and raises ValueError for unsupported names.
+        result = tapirscan.scan(
+            pixels, mode=cast("tapirscan.Mode", effort), formats=cast("tapirscan.FormatSelection", formats)
+        )
     except ValueError as err:
         raise InputError(str(err)) from err
     return [
-        Code(b.text, str(b.format), np.array([[p.x, p.y] for p in b.polygon], np.float32), b.as_dict()["content"])
+        Code(
+            b.text,
+            str(b.format),
+            np.array([[p.x, p.y] for p in b.polygon], np.float32),
+            cast("dict[str, Any] | None", b.as_dict()["content"]),
+        )
         for b in result.barcodes
     ]
 
@@ -296,21 +305,14 @@ def _cross(a: np.ndarray, b: np.ndarray) -> np.ndarray:
     return a[..., 0] * b[..., 1] - a[..., 1] * b[..., 0]
 
 
-def _hull(pts: np.ndarray) -> np.ndarray:
-    """Convex hull of `[N, 2]` points (monotone chain), counter-clockwise in x-right / y-up axes, no collinear ones."""
-    p = np.unique(pts, axis=0)
-    if len(p) < 3:  # noqa: PLR2004
-        return p
-
-    def chain(points: np.ndarray) -> list[np.ndarray]:
-        out: list[np.ndarray] = []
-        for q in points:
-            while len(out) >= 2 and _cross(out[-1] - out[-2], q - out[-2]) <= 0:  # noqa: PLR2004
-                out.pop()
-            out.append(q)
-        return out
-
-    return np.array(chain(p)[:-1] + chain(p[::-1])[:-1])
+def _page_hull(xs: np.ndarray, ys: np.ndarray) -> np.ndarray:
+    """Convex hull of border pixels in row-major order, as returned by np.nonzero."""
+    # A pixel between two others on the same row cannot be an extreme point.
+    # Retain the full border separately for the subpixel fit.
+    keep = np.ones(len(ys), dtype=bool)
+    keep[1:-1] = ys[:-2] != ys[2:]
+    points = list(zip(xs[keep].tolist(), ys[keep].tolist(), strict=True))
+    return np.asarray(integer_hull(points), dtype=xs.dtype).reshape(-1, 2)
 
 
 def _filled(m: np.ndarray) -> np.ndarray:
@@ -439,7 +441,7 @@ def page_quad(alpha: torch.Tensor) -> np.ndarray | None:
     pad = np.pad(m, 1)
     inner = pad[:-2, 1:-1] & pad[2:, 1:-1] & pad[1:-1, :-2] & pad[1:-1, 2:]
     ys, xs = np.nonzero(m & ~inner)
-    hull = _hull(np.stack([xs, ys], 1))
+    hull = _page_hull(xs, ys)
     four = _four(hull, mw, mh) if len(hull) >= 4 else None  # noqa: PLR2004
     if four is None:
         return None
@@ -453,7 +455,7 @@ def page_quad(alpha: torch.Tensor) -> np.ndarray | None:
     c = (corners + 0.5) / s - 0.5
     if np.any(np.abs(c / [mw, mh] - 0.5) >= 0.5 + _OUTSIDE):  # near-parallel sides met far away
         return None
-    gy, gx = np.mgrid[:mh, :mw].astype(np.float32)
+    gy, gx = np.arange(mh, dtype=np.float32)[:, None], np.arange(mw, dtype=np.float32)[None, :]
     inside = np.ones((mh, mw), bool)
     for k in range(4):
         (x0, y0), (dx, dy) = c[k], c[(k + 1) % 4] - c[k]

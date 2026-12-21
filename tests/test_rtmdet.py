@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import subprocess
 import sys
+import weakref
 from importlib.metadata import PackageNotFoundError, version
 from typing import TYPE_CHECKING
 
@@ -80,6 +81,63 @@ def test_cv2_linear_takes_uint8_and_unit_floats_alike(device: str) -> None:
         np.testing.assert_array_equal(cv2_linear(u8.float() / 255, *out, 255.0).cpu(), want.cpu())
 
 
+@pytest.mark.gpu
+@pytest.mark.parametrize("size", [(48, 64), (73, 113), (97, 512)])
+def test_resize_strided_byte_batches_keep_the_two_roundings(size: tuple[int, int]) -> None:
+    _cuda("cuda")
+    height, width = size
+    src = torch.randint(256, (2, height, width + 1, 3), dtype=torch.uint8)
+    src[0, ::2].fill_(255)
+    batch = src.permute(0, 3, 1, 2)[..., 1:]
+    expected = cv2_linear(batch, 24, 32)
+    gpu = src.cuda().permute(0, 3, 1, 2)[..., 1:]
+    actual = cv2_linear(gpu, 24, 32)
+    assert torch.equal(actual.cpu(), expected)
+    assert torch.equal(gpu.cpu(), batch)
+
+
+@pytest.mark.gpu
+@pytest.mark.usefixtures("graph_lifecycle")
+@pytest.mark.parametrize("ocr", [False, True], ids=["detector", "ocr"])
+@torch.inference_mode()
+def test_resize_graph_keeps_borrowed_taps_until_release(*, ocr: bool) -> None:
+    from fastforks.detection import _cv2_resize as resize  # noqa: PLC0415
+    from fastforks.kernels import ocr_levels  # noqa: PLC0415
+    from fastforks.shared.cuda_graphs import GraphCache  # noqa: PLC0415
+
+    _cuda("cuda")
+    if ocr and torch.version.hip:
+        pytest.skip("needs the OCR resize kernel")
+    image = torch.randint(256, (1, 3, 121, 199), device="cuda", dtype=torch.uint8)
+
+    def forward(x: torch.Tensor) -> torch.Tensor:
+        if ocr:
+            return ocr_levels.det_page(x, (63, 105), (0.0,) * 3, (1 / 255,) * 3, torch.float16)
+        return cv2_linear(x, 63, 105)
+
+    cache = GraphCache(forward)
+    expected = forward(image)
+    borrowed = [
+        weakref.ref(t)
+        for src, dst, rows in [(199, 105, False), (121, 63, True)]
+        for t in resize._device_taps(src, dst, image.device, rows=rows)
+    ]
+    assert cache.run("resize", image) is None
+    assert torch.equal(cache.run("resize", image), expected)
+    resize._cached_device_taps.cache_clear()
+    assert all(ref() is not None for ref in borrowed)
+
+    other = image.flip(-1)
+    want = forward(other)
+    stream = torch.cuda.Stream()
+    stream.wait_stream(torch.cuda.current_stream())
+    with torch.cuda.stream(stream):
+        got = cache.run("resize", other)
+    cache.release()
+    assert torch.equal(got, want)
+    assert all(ref() is None for ref in borrowed)
+
+
 def test_cv2_linear_matches_opencv_4() -> None:
     cv2 = pytest.importorskip("cv2")
     if not cv2.__version__.startswith("4."):
@@ -137,6 +195,7 @@ def test_cuda_nms_before_importing_torchvision() -> None:
 
     code = """
 import sys
+import weakref
 import torch
 from fastforks.detection._ops import cuda_nms
 

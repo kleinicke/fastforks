@@ -159,6 +159,13 @@ class MlxPortable(SamArrays):
 
         return bilinear(mx.array(np.ascontiguousarray(pred_masks, np.float32)), size)
 
+    def _foreground(self, pred_masks: np.ndarray, size: tuple[int, int]) -> mx.array:
+        """`_resize(...) > 0` in one kernel, bit for bit."""
+        from fastforks._core.mlx import mx  # noqa: PLC0415 - imports mlx
+        from fastforks.shared.mlx_resize import bilinear_positive  # noqa: PLC0415 - imports mlx
+
+        return bilinear_positive(mx.array(np.ascontiguousarray(pred_masks, np.float32)), size)
+
     def _mlx_tracker(self) -> MlxTracker:
         """The video modules on MLX, built on the first `video` call (from the conversion cache, as the image side)."""
         if self._mlx_video is None:

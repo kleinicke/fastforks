@@ -1,0 +1,15 @@
+........................................................................ [ 99%]
+..............                                                           [100%]
+=========================== short test summary info ============================
+SKIPPED [20] tests/test_policy.py:246: slow (> 1 s): --slow runs it
+SKIPPED [20] tests/test_policy.py:308: slow (> 1 s): --slow runs it
+SKIPPED [20] tests/test_policy.py:413: slow (> 1 s): --slow runs it
+SKIPPED [1] tests/test_policy.py:508: slow (> 1 s): --slow runs it
+SKIPPED [1] tests/test_docs.py:26: slow (> 1 s): --slow runs it
+SKIPPED [1] tests/test_testuser_fixes_3.py:25: slow (> 1 s): --slow runs it
+2903 passed, 63 skipped in 34.14s
+          Finished with result: success
+Main processes terminated with: code=exited, status=0/SUCCESS
+               Service runtime: 36.047s
+             CPU time consumed: 38.475s
+                   Memory peak: 804M (swap: 0B)

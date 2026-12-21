@@ -48,10 +48,17 @@ GUARDED = {  # (file under src/fastforks, function) -> the guarded helper that m
     ("_core/export.py", "_probe_dynamic_onnx"),  # after an export, which needs onnx
     ("stereo/geometry/ply.py", "write_las"),
     ("matching/sfm.py", "reconstruct"),
+    ("vision_language/models/florence2/model.py", "processor"),
+    ("vision_language/models/florence2/model.py", "_load"),
 }
 
 
 VENDORED = ("shared/rfdetr/net/",)  # vendored upstream code with top-level imports; its families declare `requires`
+# Modules with top-level optional imports that are imported only from a function, after `load` checked `requires`.
+LAZY = ("vision_language/models/florence2/decoder.py",)
+# Libraries a family needs that its code never imports: transformers picks Florence-2's torchvision CLIP image
+# processor (the measured one) when torchvision is installed, else a PIL one.
+INDIRECT = {("vision_language", "florence2"): {"torchvision"}}
 
 
 def _imported(node: ast.AST) -> list[str]:
@@ -91,7 +98,7 @@ def _scan(tree: ast.AST, path: str, found: list[str], func: str = "", *, typing_
                 _scan(ast.Module([child], []), path, found, func, typing_only=typing_only)
             continue
         names = [*_imported(node), *_string_import(node)]
-        guarded = (path, func) in GUARDED or path.startswith(VENDORED)
+        guarded = (path, func) in GUARDED or path.startswith(VENDORED) or path in LAZY
         if not typing_only and (bad := OPTIONAL.intersection(names)) and not guarded:
             found.append(f"{path}:{node.lineno} imports {', '.join(sorted(bad))} outside a guarded helper")
         _scan(node, path, found, func, typing_only=typing_only)
@@ -284,6 +291,7 @@ def test_requires_matches_family_code(task, family):
         libs = {(v.params.get("library") or card.params.get("library")) for v in card.variants}
         assert None not in libs, f"{task}/{family}: uses libnet but a variant has no params.library"
         code |= libs
+    code |= INDIRECT.get((task, family), set())
     assert set(card.requires) - {"scipy"} == code, f"{task}/{family}: card requires {card.requires}, code calls {code}"
     assert ("scipy" in card.requires) <= ("transformers" in card.requires)
 
@@ -327,6 +335,24 @@ def _fake_versions(monkeypatch, **versions):
     monkeypatch.setattr(md, "version", lambda n: versions.get(n) or real(n))
     # a faked library counts as installed, so the test also runs where it is absent
     monkeypatch.setattr(iu, "find_spec", lambda n, *a: object() if n in versions else real_spec(n, *a))
+
+
+def test_listing_checks_each_library_once_per_call(monkeypatch):
+    _fake_versions(monkeypatch, timm="1.0.30", torchvision="0.23.0")
+    original = importlib.metadata.version
+    calls = []
+
+    def version(lib):
+        calls.append(lib)
+        return original(lib)
+
+    monkeypatch.setattr(importlib.metadata, "version", version)
+    classification.list_models()
+    assert not calls
+    classification.list_models(runnable=True)
+    assert sorted(calls) == ["timm", "torchvision"]
+    classification.list_models(runnable=False)
+    assert sorted(calls) == ["timm", "timm", "torchvision", "torchvision"]
 
 
 def test_unsupported_library_version_fails_before_weights(monkeypatch):

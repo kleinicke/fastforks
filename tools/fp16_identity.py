@@ -14,15 +14,25 @@ identical in every mode of its card must not serve the copy (`FileSpec.fp16`): t
 from __future__ import annotations
 
 import argparse
+import contextlib
+import functools
 import hashlib
 import json
 import re
+import shutil
 import sys
+import tempfile
 import types
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+from unittest.mock import patch
 
 import torch
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator, Sequence
+
+    from fastforks._core.cards import Variant
 
 _LEAF = (
     str,
@@ -35,7 +45,6 @@ _LEAF = (
     torch.dtype,
     type,
     types.ModuleType,
-    types.FunctionType,
 )
 _MAX_DEPTH = 40
 
@@ -47,7 +56,8 @@ def _is_id(key: object) -> bool:
 
 def _digest(t: torch.Tensor) -> tuple[str, tuple[int, ...], str]:
     """(dtype, shape, SHA-256 of the bytes) of a tensor: a bit-exact fingerprint that needs no CPU copy of the model."""
-    b = t.detach().cpu().contiguous().reshape(-1).view(torch.uint8).numpy().tobytes()
+    # hashlib accepts the contiguous buffer directly. A bytes copy of a vocabulary table can exceed 500 MB.
+    b = t.detach().cpu().contiguous().reshape(-1).view(torch.uint8).numpy()
     return str(t.dtype), tuple(t.shape), hashlib.sha256(b).hexdigest()
 
 
@@ -69,6 +79,50 @@ def materialize(model: object) -> None:
             build()
 
 
+def _optional_weights(model: Any) -> dict[str, torch.Tensor]:  # noqa: ANN401 - a runner wrapper
+    """Include FP32 inputs to optional paths hidden by loading the default runner."""
+    # Linux portable SAMURAI uses full-precision coarse projections only for card
+    # weights. A default runner or a weights= override would hide both tensors.
+    ctx = getattr(model._runner, "ctx", None)  # noqa: SLF001
+    if getattr(getattr(ctx, "variant", None), "ref", None) != "sam2.1-hiera-small@1" or ctx.mode != "portable":
+        return {}
+    state = ctx.state_dict(key="model")
+    keys = (f"image_encoder.neck.convs.{i}.conv.{field}" for i in (0, 1) for field in ("weight", "bias"))
+    return {key: state[key] for key in keys}
+
+
+def _captures(fn: types.FunctionType) -> dict[str, object]:
+    """Packed weights in a replacement forward can live only in its closure, even under an autocast wrapper."""
+    captured: dict[str, object] = {}
+    for name, cell in zip(fn.__code__.co_freevars, fn.__closure__ or (), strict=True):
+        with contextlib.suppress(ValueError):  # an empty cell, e.g. after del
+            captured[name] = cell.cell_contents
+    return captured
+
+
+def _children(path: str, o: object) -> list[tuple[str, object]]:
+    """Named references to follow, including packed weights bound into the runner's callables."""
+    if isinstance(o, types.FunctionType):
+        # Avoid globals and annotations. Follow only values captured by this callable.
+        items = [(f"{path}.<closure>.{name}", v) for name, v in _captures(o).items()]
+        items.extend([(f"{path}.__defaults__", o.__defaults__), (f"{path}.__kwdefaults__", o.__kwdefaults__)])
+    elif isinstance(o, functools.partial):
+        items = [(f"{path}.func", o.func), (f"{path}.args", o.args), (f"{path}.keywords", o.keywords)]
+    elif isinstance(o, types.MethodType):
+        items = [(f"{path}.__func__", o.__func__), (f"{path}.__self__", o.__self__)]
+    elif isinstance(o, dict):
+        items = [(f"{path}[#{i}]" if _is_id(k) else f"{path}[{k!r}]", v) for i, (k, v) in enumerate(o.items())]
+    elif isinstance(o, (list, tuple)):
+        items = [(f"{path}[{i}]", v) for i, v in enumerate(o)]
+    elif isinstance(o, (set, frozenset)):
+        return []
+    elif hasattr(o, "__dict__"):
+        items = [(f"{path}.{k}", v) for k, v in vars(o).items()]
+    else:
+        return []
+    return items
+
+
 def final_tensors(model: object, *, digest: bool = False) -> dict[str, Any]:
     """Every tensor reachable from the loaded model's runner, by attribute path (CPU copies).
 
@@ -88,20 +142,11 @@ def final_tensors(model: object, *, digest: bool = False) -> dict[str, Any]:
         if isinstance(o, _LEAF) or depth > _MAX_DEPTH or id(o) in seen:
             return
         seen.add(id(o))
-        if isinstance(o, dict):
-            items = [(f"{path}[#{i}]" if _is_id(k) else f"{path}[{k!r}]", v) for i, (k, v) in enumerate(o.items())]
-        elif isinstance(o, (list, tuple)):
-            items = [(f"{path}[{i}]", v) for i, v in enumerate(o)]
-        elif isinstance(o, (set, frozenset)):
-            return
-        elif hasattr(o, "__dict__"):
-            items = [(f"{path}.{k}", v) for k, v in vars(o).items()]
-        else:
-            return
-        for p, v in items:
+        for p, v in _children(path, o):
             walk(p, v, depth + 1)
 
     walk("runner", model._runner, 0)  # noqa: SLF001 - the point is to see what the runner holds
+    walk("checkpoint", _optional_weights(model), 0)
     return out
 
 
@@ -152,6 +197,74 @@ def keep_prefixes(paths: list[str]) -> list[str]:
     return sorted(out)
 
 
+def checkpoint_index(names: Sequence[str]) -> int:
+    """Select a single checkpoint. A multi-file card can also contain pinned configs and tokenizer text."""
+    if len(names) == 1:
+        return 0
+    candidates = [i for i, name in enumerate(names) if not name.endswith((".json", ".txt"))]
+    checkpoints = (".safetensors", ".bin", ".pt", ".pth", ".ckpt")
+    if len(candidates) != 1 or not names[candidates[0]].endswith(checkpoints):
+        msg = f"expected one safetensors or PyTorch checkpoint and only .json or .txt companions, got {names}"
+        raise ValueError(msg)
+    return candidates[0]
+
+
+def variant_checkpoint_index(variant: Variant) -> int:
+    """A pinned copy identifies its own slot even with separate backbone and head checkpoints."""
+    pinned = [i for i, spec in enumerate(variant.weights) if spec.fp16 is not None]
+    if not pinned:
+        return checkpoint_index([spec.name for spec in variant.weights])
+    if len(pinned) != 1:
+        msg = f"{variant.ref}: expected one FP16 copy, got {len(pinned)}"
+        raise ValueError(msg)
+    return pinned[0]
+
+
+@contextlib.contextmanager
+def original_weights() -> Iterator[None]:
+    """Force the CLI or test baseline to use the original even if the FP16 copy is already cached.
+
+    Keep the normal card loader active, including lazily loaded projections that a user override can bypass.
+    """
+    from fastforks._core import registry  # noqa: PLC0415
+
+    weights = registry.weights
+
+    def originals(*args: Any, **kwargs: Any) -> list[Path]:  # noqa: ANN401 - forward all registry options
+        return weights(*args, **{**kwargs, "half": False})
+
+    with patch.object(registry, "weights", originals):
+        yield
+
+
+@contextlib.contextmanager
+def trial_weights(ref: str, weights: Path | None) -> Iterator[dict[str, str]]:
+    """Expose the trial checkpoint beside the other verified files through load(weights=...)."""
+    from fastforks._core import registry  # noqa: PLC0415
+
+    if weights is None:
+        with original_weights():
+            yield {}
+        return
+    card, variant = registry.resolve_any(ref)
+    if len(variant.weights) == 1 or weights.is_dir():
+        yield {"weights": str(weights)}
+        return
+    names = [s.name for s in variant.weights]
+    index = variant_checkpoint_index(variant)
+    sources = registry.weights(card, variant)
+    sources[index] = weights
+    with tempfile.TemporaryDirectory() as tmp:
+        for name, src in zip(names, sources, strict=True):
+            target = Path(tmp) / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                target.symlink_to(src.resolve())
+            except OSError:  # Windows accounts without symlink privileges
+                shutil.copyfile(src, target)
+        yield {"weights": tmp}
+
+
 def check(ref: str, fp16: Path, mode: str, fp32: Path | None = None) -> dict[str, Any]:
     """Load `ref` in `mode` from the float32 file (`fp32`: the card's) and from `fp16`; compare the runners."""
     import fastforks  # noqa: PLC0415
@@ -159,14 +272,15 @@ def check(ref: str, fp16: Path, mode: str, fp32: Path | None = None) -> dict[str
     dtypes: list[str] = []
 
     def tensors(weights: Path | None) -> dict[str, torch.Tensor]:
-        model = fastforks.load(ref, mode=mode, device="cuda", **({"weights": str(weights)} if weights else {}))
-        try:
-            materialize(model)
-            dtypes.append(model._runner.ctx.dtype)  # noqa: SLF001
-            return final_tensors(model)
-        finally:
-            del model
-            torch.cuda.empty_cache()
+        with trial_weights(ref, weights) as opts:
+            model = fastforks.load(ref, mode=mode, device="cuda", **opts)
+            try:
+                materialize(model)
+                dtypes.append(model._runner.ctx.dtype)  # noqa: SLF001
+                return final_tensors(model)
+            finally:
+                del model
+                torch.cuda.empty_cache()
 
     a = tensors(fp32)
     b = tensors(fp16)

@@ -15,6 +15,14 @@ less time per image; kernels 1.4-1.7x); the results match per-image calls within
 result fields are the keys of the Hugging Face transformers `post_process_object_detection` dicts (`scores`, `labels`,
 `boxes`, + `masks`). Detectors need torchvision's NMS / ROIAlign operators: `pip install 'fastforks-core[torchvision]'`.
 
+For aerial imagery, use overlapping tiles so the detector sees individual crowns at the survey scale.
+Box detectors return one result in full-image coordinates after class-wise duplicate removal.
+
+```python
+trees = detection.load("deepforest-tree", mode="portable")
+crowns = trees.detect_tiled("survey.png", tile_size=400, overlap=0.05, iou_threshold=0.15)
+```
+
 Multi-object tracking by detection (ByteTrack, on any detector; CPU):
 
 ```python

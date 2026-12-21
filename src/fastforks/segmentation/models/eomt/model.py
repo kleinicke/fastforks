@@ -20,7 +20,8 @@ association or precision:
 - Upscale blocks channels-last, their LayerNorm2d on the NHWC view; the mask logits are one batched GEMM.
 
 `portable`: SDPA attention, fp16 on CUDA. `kernels`: the `fastbb` flash-attention kernel (head_dim 64, fp32 `q k^T`,
-reading q / k / v as strided views of the packed GEMM output) and fp16-accumulate GEMMs.
+reading q / k / v as strided views of the packed GEMM output), fp16-accumulate GEMMs, and on the `dpt_fused` GEMMs the
+projection biases with the residual add and the first MLP layer's GELU in the epilogue.
 """
 
 from __future__ import annotations
@@ -33,7 +34,7 @@ import torch.nn.functional as F
 
 from fastforks._core.errors import BackendUnavailableError
 from fastforks._core.half import fp16_accumulate
-from fastforks.kernels import fastbb
+from fastforks.kernels import dpt_fused, fastbb
 from fastforks.segmentation._runner import Forward, Runner, scale
 from fastforks.segmentation.models.eomt.params import Params
 from fastforks.shared import mlx_wrap
@@ -133,6 +134,9 @@ class _Net(torch.nn.Module):
     def _block(self, layer: _Hf, x: torch.Tensor, cs: tuple[torch.Tensor, torch.Tensor] | None) -> torch.Tensor:
         b, n, c = x.shape
         h = layer.ff_heads
+        fused = self.kernels and x.is_cuda and x.dtype == torch.float16 and self.cfg.hidden_act == "gelu"
+        fg = dpt_fused.load(x.device) if fused else None
+        # q / k / v stays in cuBLAS: the fused tile is slower there (Orin, 2 windows: 1.46 vs 1.26 ms)
         qkv = F.linear(layer.norm1(x), layer.ff_qkv_w, layer.ff_qkv_b).view(b, n, 3, h, c // h)
         if cs is not None:  # rotate the patch tokens of q and k (the last `cos.shape[1]` tokens)
             cos, sin = cs
@@ -144,8 +148,12 @@ class _Net(torch.nn.Module):
         else:
             q, k, v = (t.transpose(1, 2) for t in qkv.unbind(2))
             o = F.scaled_dot_product_attention(q, k, v, scale=layer.ff_scale).transpose(1, 2).reshape(b, n, c)
-        x = x + F.linear(o, layer.ff_out_w, layer.ff_out_b)
-        y = layer.ff_act(layer.ff_fc1(layer.norm2(x)))
+        if fg is not None:  # bias + residual and bias + GELU in the GEMM epilogues; fc2 (K = DEEP_K) stays in cuBLAS
+            x = fg.gemm(o, layer.ff_out_w, layer.ff_out_b, res=x)
+            y = fg.gemm(layer.norm2(x), layer.ff_fc1.weight, layer.ff_fc1.bias, act=fg.gelu)
+        else:
+            x = x + F.linear(o, layer.ff_out_w, layer.ff_out_b)
+            y = layer.ff_act(layer.ff_fc1(layer.norm2(x)))
         return x.add_(F.linear(y, layer.ff_fc2_w, layer.ff_fc2_b))
 
     def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
@@ -220,6 +228,11 @@ class Portable(Runner):
         del masks, classes, x, crops
         if len(wins) == 1 and (rh, rw) == (s, s):
             return logits
+        if len(wins) * s * s == rh * rw:  # the windows tile the image (no overlap): every count is 1, place them
+            out = logits.new_empty((1, logits.shape[1], rh, rw))
+            for (y, z), lg in zip(wins, logits, strict=True):
+                out[0, :, y : y + s, z : z + s] = lg
+            return out
         out = logits.new_zeros((1, logits.shape[1], rh, rw))
         count = logits.new_zeros((1, 1, rh, rw))
         for (y, z), lg in zip(wins, logits, strict=True):

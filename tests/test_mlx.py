@@ -1716,7 +1716,7 @@ def test_mlx_loma_matches_torch():
     torch.manual_seed(0)
     params = Params(
         dim=64, input_dim=32, descriptor="dedode_b_vgg11", normalize_descriptor=True, heads=2, layers=4,
-        threshold=0.0, long_side=192, size=128, max_keypoints=256,
+        threshold=0.0, long_side=192, size=128, cuda_graphs=False, max_keypoints=256,
     )  # fmt: skip
     net = Matcher(params).eval()
     g = torch.Generator().manual_seed(1)
@@ -2444,6 +2444,7 @@ def test_mlx_dinov2_engine_matches_torch(registers, ffn):
     pytest.importorskip("mlx.core")
     from fastforks.features.models.dinov2 import model  # noqa: PLC0415 - optional (the mlx extra)
     from fastforks.shared import mlx_vit  # noqa: PLC0415
+    from fastforks.shared.depth_anything_v2.fast_vit import pos_table  # noqa: PLC0415
     from fastforks.shared.depth_anything_v2.net.dinov2 import DinoVisionTransformer  # noqa: PLC0415
 
     vit = DinoVisionTransformer(
@@ -2454,7 +2455,7 @@ def test_mlx_dinov2_engine_matches_torch(registers, ffn):
     vit.__class__ = model._Vit
     _randomise(vit)
     params = mlx_vit.dinov2_params(dict(vit.state_dict()), 14)
-    engine = mlx_vit.DinoFeatureEngine(params, "float32", 4, functools.partial(model._pos_embed, vit))
+    engine = mlx_vit.DinoFeatureEngine(params, "float32", 4, functools.partial(pos_table, vit))
     x = torch.randn(2, 3, 42, 70)  # not the table's grid: the positions are interpolated
     with torch.no_grad():
         t = vit.prepare_tokens_with_masks(x)
@@ -2722,7 +2723,7 @@ def test_mlx_sam2_encoder_matches_torch(dtype, tol, pad_to):
     """
     mx = pytest.importorskip("mlx.core")
     from fastforks.promptable_segmentation.models.sam2 import fast, mlx_net  # noqa: PLC0415 - optional (mlx extra)
-    from fastforks.promptable_segmentation.models.sam2.net.hieradet import Hiera  # noqa: PLC0415
+    from fastforks.shared.sam2.net.hieradet import Hiera  # noqa: PLC0415
 
     trunk = _randomise(
         Hiera(
@@ -2750,9 +2751,9 @@ def test_mlx_sam2_encoder_matches_torch(dtype, tol, pad_to):
 
 def _sam2_prompt_side(tokens: int):
     """SAM 2's prompt encoder and mask decoder (the released configuration) for a `tokens` x `tokens` embedding."""
-    from fastforks.promptable_segmentation.models.sam2.net.mask_decoder import MaskDecoder  # noqa: PLC0415
-    from fastforks.promptable_segmentation.models.sam2.net.prompt_encoder import PromptEncoder  # noqa: PLC0415
-    from fastforks.promptable_segmentation.models.sam2.net.transformer import TwoWayTransformer  # noqa: PLC0415
+    from fastforks.shared.sam2.net.mask_decoder import MaskDecoder  # noqa: PLC0415
+    from fastforks.shared.sam2.net.prompt_encoder import PromptEncoder  # noqa: PLC0415
+    from fastforks.shared.sam2.net.transformer import TwoWayTransformer  # noqa: PLC0415
 
     pe = PromptEncoder(
         embed_dim=256, image_embedding_size=(tokens, tokens), input_image_size=(16 * tokens, 16 * tokens),
@@ -3810,6 +3811,89 @@ def test_fused_vit_block_matches_mlx_ops(dtype, atol, case):
 
 
 @pytest.mark.mlx
+@pytest.mark.parametrize("dtype", ["float32", "float16"])
+@pytest.mark.parametrize("case", [(2, 16, 64), (1, 4, 72), (3, 8, 96), (1, 6, 128), (2, 24, 64)])  # batch, heads, d
+def test_norm_rope_qkv_matches_mlx_ops(dtype, case):
+    """`mlx_vit.norm_rope_qkv` (the LayerNorm of q and k and the rotation in one Metal pass) against the MLX ops it
+    replaces, on a float32 reference: v is exact, q and k as close as the unfused chain (float16) or within float32
+    rounding."""
+    pytest.importorskip("mlx.core")
+    import mlx.core as mx  # noqa: PLC0415 - optional (the mlx extra)
+
+    from fastforks.shared import mlx_vit  # noqa: PLC0415
+
+    batch, heads, d = case
+    rng = np.random.default_rng(5)
+    n, c = 37, heads * d
+    dt = getattr(mx, dtype)
+
+    def r(*shape, s=1.0):
+        return mx.array((rng.standard_normal(shape) * s).astype(np.float32))
+
+    qkv32 = r(batch, n, 3 * c, s=2.0) + 1.0  # a mean offset: the statistics subtract it
+    angle = r(n, d // 2)
+    cos, sin = (mx.concatenate([f(angle)] * 2, axis=-1) for f in (mx.cos, mx.sin))
+    norm = (1 + r(2, d, s=0.1), r(2, d, s=0.1))
+    qkv = qkv32.astype(dt)
+
+    def chain(x, tables):
+        t = x.reshape(batch, n, 3, heads, d).transpose(2, 0, 3, 1, 4)
+        y = t[:2].astype(mx.float32)
+        y = y - mx.mean(y, axis=-1, keepdims=True)
+        y = y * mx.rsqrt(mx.mean(y * y, axis=-1, keepdims=True) + 1e-5)
+        y = y * norm[0].reshape(2, 1, 1, 1, d) + norm[1].reshape(2, 1, 1, 1, d)
+        return mlx_vit.rotate(y[0], *tables), mlx_vit.rotate(y[1], *tables), t[2]
+
+    want = chain(qkv32, (cos, sin))
+    old = chain(qkv, (cos.astype(dt), sin.astype(dt)))
+    got = mlx_vit.norm_rope_qkv(qkv, cos.astype(dt), sin.astype(dt), heads, norm)
+    assert all(g.dtype == dt and g.shape == (batch, heads, n, d) for g in got)
+    for g, o, w in zip(got[:2], old[:2], want[:2], strict=True):
+        err, old_err = (float(mx.abs(a.astype(mx.float32) - w).max()) for a in (g, o))
+        assert err <= (1.25 * old_err + 1e-3 if dtype == "float16" else 1e-5)
+    assert bool(mx.array_equal(got[2], old[2].astype(dt)))
+
+
+@pytest.mark.mlx
+@pytest.mark.parametrize("dtype", ["float32", "float16"])
+@pytest.mark.parametrize("heads", [(8, 8), (8, 4), (6, 3)])  # q heads, k / v heads (Sapiens2's grouped-query blocks)
+def test_norm_rope_qkv_rms_bfloat16_matches_sapiens2_ops(dtype, heads):
+    """`norm_rope_qkv(rms=True, bf16=True)` against Sapiens2's block ops (RMSNorm of q and k, the rotation in
+    bfloat16 as upstream, grouped k / v heads): the same values up to one bfloat16 step on a few elements."""
+    pytest.importorskip("mlx.core")
+    import mlx.core as mx  # noqa: PLC0415 - optional (the mlx extra)
+
+    from fastforks.shared import mlx_vit  # noqa: PLC0415
+
+    h, hk = heads
+    d, batch, n = 64, 2, 41
+    dt = getattr(mx, dtype)
+    rng = np.random.default_rng(6)
+
+    def r(*shape, s=1.0):
+        return mx.array((rng.standard_normal(shape) * s).astype(np.float32))
+
+    qkv = r(batch, n, (h + 2 * hk) * d, s=2.0).astype(dt)
+    angle = r(n, d // 2)
+    sin, cos = (mx.concatenate([f(angle)] * 2, axis=-1).astype(mx.bfloat16) for f in (mx.sin, mx.cos))
+    qw, kw = (1 + r(d, s=0.1)).astype(dt), (1 + r(d, s=0.1)).astype(dt)
+    q, k, v = mx.split(qkv, [h * d, (h + hk) * d], axis=-1)
+    q = mx.fast.rms_norm(q.reshape(batch, n, h, d), qw, 1e-6).transpose(0, 2, 1, 3)
+    k = mx.fast.rms_norm(k.reshape(batch, n, hk, d), kw, 1e-6).transpose(0, 2, 1, 3)
+    want = (
+        mlx_vit.rotate(q.astype(mx.bfloat16), cos, sin).astype(dt),
+        mlx_vit.rotate(k.astype(mx.bfloat16), cos, sin).astype(dt),
+        v.reshape(batch, n, hk, d).transpose(0, 2, 1, 3),
+    )
+    got = mlx_vit.norm_rope_qkv(qkv, cos, sin, h, (mx.stack([qw, kw]), None), 1e-6, rms=True, bf16=True)
+    for g, w in zip(got, want, strict=True):
+        assert g.shape == w.shape
+        diff = mx.abs(g.astype(mx.float32) - w.astype(mx.float32))
+        assert float(diff.max()) <= 0.07  # one bfloat16 step at |x| < 8
+        assert float((diff > 0).astype(mx.float32).mean()) <= 0.001  # a rare double-rounding flip
+
+
+@pytest.mark.mlx
 @pytest.mark.parametrize("shape", [(1, 800, 1344), (2, 333, 517), (1, 640, 1000), (1, 1500, 700), (1, 97, 2111)])
 def test_mlx_pil_bilinear_matches_host(shape):
     """`shared.mlx_pil` (the RT-DETR / D-FINE / DETR / R-CNN input resize on the GPU) is `shared.pil_resize_host`
@@ -3862,3 +3946,64 @@ def test_mlx_sam_encoder_input_on_the_gpu_matches_host(shape):
     for given in (image, image.astype(np.float32) / np.float32(255)):
         got = np.asarray(SamArrays.pixels(runner, given, 512))
         np.testing.assert_array_equal(got, encoder_input(given, runner.ctx.io, 512))
+
+
+@pytest.mark.mlx
+@pytest.mark.parametrize("size", [(251, 333), (1080, 1920), (3000, 97), (40, 50)])
+def test_mlx_sam_foreground_kernels_match_the_thresholded_resize(size):
+    """The one-kernel mask foreground (SAM, SAM 2) is the float32 resize `> 0` bit for bit."""
+    mx = pytest.importorskip("mlx.core")
+    if not mx.metal.is_available():
+        pytest.skip("needs Apple Metal")
+    from fastforks.promptable_segmentation._sam_mlx import _mask_taps  # noqa: PLC0415
+    from fastforks.shared.mlx_resize import bilinear, bilinear_positive, matrix_positive  # noqa: PLC0415
+    from fastforks.shared.mlx_sam_heads import postprocess  # noqa: PLC0415
+
+    rng = np.random.default_rng(size[0])
+    # noise, and small integers: many resized values at or next to zero
+    for logits in (rng.standard_normal((2, 3, 256, 256)) * 8, rng.integers(-2, 3, (2, 3, 256, 256))):
+        x = mx.array(logits.astype(np.float32))
+        np.testing.assert_array_equal(
+            np.array(matrix_positive(x, *_mask_taps(256, 1024, size))), np.array(postprocess(x, size, 1024) > 0)
+        )
+        np.testing.assert_array_equal(np.array(bilinear_positive(x, size)), np.array(bilinear(x, size) > 0))
+
+
+@pytest.mark.mlx
+@pytest.mark.parametrize("dtype", ["float16", "float32"])
+@pytest.mark.parametrize("shape", [(6, 5, 8, 12), (17, 9, 40, 24), (2, 8, 8, 16, 16)])
+def test_mlx_unfolded_conv3x3_matches_conv2d(dtype, shape):
+    """`mlx_unfold.conv3x3` (a GEMM of the unfolded map) is `mx.conv2d` with padding 1 up to the accumulation order."""
+    mx = pytest.importorskip("mlx.core")
+    if not mx.metal.is_available():
+        pytest.skip("needs Apple Metal")
+    from fastforks.shared import mlx_unfold  # noqa: PLC0415
+
+    dt = getattr(mx, dtype)
+    *lead, h, w, cin, cout = shape  # the leading batch dimension is optional
+    rng = np.random.default_rng(h * w + cin)
+    x = mx.array(rng.standard_normal((*lead, h, w, cin)).astype(np.float32)).astype(dt)
+    k = mx.array((rng.standard_normal((cout, 3, 3, cin)) / np.sqrt(9 * cin)).astype(np.float32)).astype(dt)
+    want = mx.conv2d(x.reshape(-1, h, w, cin), k, padding=1).reshape(*lead, h, w, cout)
+    got = mlx_unfold.conv3x3(x, mlx_unfold.unfold_weight(k))
+    assert got.shape == want.shape
+    assert got.dtype == dt
+    got, want = np.array(got.astype(mx.float32)), np.array(want.astype(mx.float32))
+    np.testing.assert_allclose(
+        got, want, rtol=1e-4 if dtype == "float32" else 2e-2, atol=1e-5 if dtype == "float32" else 2e-2
+    )
+
+
+@pytest.mark.mlx
+def test_mlx_unfolded_conv3x3_size_rule():
+    pytest.importorskip("mlx.core")
+    from fastforks.shared.mlx_unfold import worth  # noqa: PLC0415
+
+    assert worth(64, 48, 1536, 3072)  # Sapiens2 normals' head on the token grid
+    assert worth(64, 48, 1536, 1536)
+    assert worth(80, 60, 1024, 1024)  # no Winograd for 1024+ channels
+    assert not worth(128, 96, 768, 2048)  # large map: conv2d is as fast or faster
+    assert not worth(64, 64, 768, 768)  # MLX's Winograd path
+    assert not worth(64, 48, 1024, 64)  # narrow output
+    assert not worth(64, 48, 128, 128)
+    assert not worth(64, 64, 1536, 1536, 4)  # float32: the unfolded map would pass the memory cap

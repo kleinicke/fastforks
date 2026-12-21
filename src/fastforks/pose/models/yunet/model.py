@@ -120,7 +120,15 @@ class Portable(Runner):
         # the BGR flip and the 0..255 scale of the input live in the stem conv (3 channels, linear: exact)
         sd["backbone.model0.conv1.weight"] = sd["backbone.model0.conv1.weight"].flip(1) * 255
         net.load_state_dict(sd)
-        self.net = optimize(net.eval(), mode=ctx.mode, device=ctx.device, fp16=ctx.dtype == "float16", family="cnn")
+        self.net = optimize(
+            net.eval(),
+            mode=ctx.mode,
+            device=ctx.device,
+            fp16=ctx.dtype == "float16",
+            family="cnn",
+            retain_original=False,
+        )
+        del net, sd
         if ctx.device.type == "cuda":  # the fp32 weights of the optimise passes stay cached otherwise
             torch.cuda.empty_cache()
 

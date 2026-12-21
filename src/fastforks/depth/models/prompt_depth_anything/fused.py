@@ -17,8 +17,8 @@ import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.upload import device_tensor
-from fastforks.depth.models.depth_anything_v2.fused import FusedHead, FusedViT, _Conv, _conv
 from fastforks.kernels.dpt_fused import ACT_RELU, DptFused
+from fastforks.shared.depth_anything_v2.fused import FusedHead, FusedViT, _Conv, _conv
 
 __all__ = ["FusedViT", "PromptFusedHead"]
 
@@ -43,25 +43,20 @@ class PromptFusedHead(FusedHead):
         self,
         i: int,
         x0: torch.Tensor,
-        r0: torch.Tensor | None,
         x1: torch.Tensor | None,
-        r1: torch.Tensor | None,
+        relu: torch.Tensor,
         size: tuple[int, int],
         prompt: torch.Tensor | None = None,
     ) -> torch.Tensor:
         """FeatureFusionBlock with the prompt: `x0 (+ rcu1(x1))`, rcu2, `+ rcu_depth(prompt)`, out_conv, bilinear."""
         assert prompt is not None  # noqa: S101 - the call below always passes it
-        (u1, u2), (wo, bo) = self.fusion[i]
-        if x1 is not None:
-            t = self._conv(r1, u1[0], act=ACT_RELU)  # ty: ignore[invalid-argument-type]
-            r0 = torch.empty_like(x1)
-            x0 = self._conv(t, u1[1], res=x1, res2=x0, y2=r0)
-        t = self._conv(r0, u2[0], act=ACT_RELU)  # ty: ignore[invalid-argument-type]
-        z = self._conv(t, u2[1], res=x0)
+        _, _, (wo, bo) = self.fusion[i]
+        z = self._residual(i, x0, x1, relu)
         c0, c1, c2 = self.prompt_convs[i]
         t = self._conv(self.k.bilinear(prompt, (z.shape[1], z.shape[2]), align_corners=False), c0, act=ACT_RELU)
         t = self._conv(t, c1, act=ACT_RELU)
-        z = self._conv(t, c2, res=z)
+        self._conv(t, c2, res=z, out=z)
+        del t
         return self.k.bilinear(self.k.gemm(z, wo, bo), size, align_corners=True)
 
     def _project(self, t: torch.Tensor, i: int, gh: int, gw: int) -> tuple[torch.Tensor, torch.Tensor]:
@@ -83,15 +78,15 @@ class PromptFusedHead(FusedHead):
         p = F.pad(prompt.half().permute(0, 2, 3, 1), (0, _CPAD - 1)).contiguous()  # NHWC, channels padded to 8
         l4, r4 = self._project(feats[3], 3, gh, gw)
         l3, r3 = self._project(feats[2], 2, gh, gw)
-        z = self._fuse(3, l4, r4, None, None, (l3.shape[1], l3.shape[2]), p)
+        z = self._fuse(3, l4, None, r4, (l3.shape[1], l3.shape[2]), p)
         del l4, r4
         l2, r2 = self._project(feats[1], 1, gh, gw)
-        z = self._fuse(2, z, None, l3, r3, (l2.shape[1], l2.shape[2]), p)
+        z = self._fuse(2, z, l3, r3, (l2.shape[1], l2.shape[2]), p)
         del l3, r3
         l1, r1 = self._project(feats[0], 0, gh, gw)
-        z = self._fuse(1, z, None, l2, r2, (l1.shape[1], l1.shape[2]), p)
+        z = self._fuse(1, z, l2, r2, (l1.shape[1], l1.shape[2]), p)
         del l2, r2
-        z = self._fuse(0, z, None, l1, r1, (2 * l1.shape[1], 2 * l1.shape[2]), p)
+        z = self._fuse(0, z, l1, r1, (2 * l1.shape[1], 2 * l1.shape[2]), p)
         del l1, r1, p
         z = self._conv(z, self.oc1)
         o = k.bilinear(z, (14 * gh, 14 * gw), align_corners=True)

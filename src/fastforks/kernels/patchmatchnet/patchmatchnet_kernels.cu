@@ -166,6 +166,79 @@ __device__ __forceinline__ void cost_k(const __half* __restrict__ ref, const __h
     cost[(size_t)d * HW + p] = mlp<G>(wsim, acc);
 }
 
+// `view_weight_k` with the hypotheses in a loop: grid (ceil(HW/128), 1, S); vw needs no zeroing; each thread runs
+// the D hypotheses of its pixel (the reference vector loaded once, the maximum kept in a register, one store).
+template <int C, int G>
+__device__ __forceinline__ void view_weight_dl_k(const __half* __restrict__ ref, const __half* __restrict__ src,
+                                                     const float* __restrict__ proj, const float* __restrict__ depth,
+                                                     const float* __restrict__ wpw, float* __restrict__ vw,
+                                                     int H, int W, int D) {
+    int HW = H * W;
+    int p = blockIdx.x * 128 + threadIdx.x;
+    int s = blockIdx.z;
+    if (p >= HW) return;
+    float r[C];
+    const uint4* rp = reinterpret_cast<const uint4*>(ref + (size_t)p * C);
+#pragma unroll
+    for (int v = 0; v < C / 8; v++) {
+        uint4 q = __ldg(rp + v);
+        const __half2* h = reinterpret_cast<const __half2*>(&q);
+#pragma unroll
+        for (int k = 0; k < 4; k++) { float2 f = __half22float2(h[k]); r[8 * v + 2 * k] = f.x; r[8 * v + 2 * k + 1] = f.y; }
+    }
+    const float* P = proj + 12 * s;
+    const __half* f = src + (size_t)s * HW * C;
+    float px = (float)(p % W), py = (float)(p / W), best = 0.f;
+    for (int d = 0; d < D; d++) {
+        float x, y, sim[G];
+        project(P, px, py, depth[(size_t)d * HW + p], H, W, x, y);
+        corr_sample<C, G>(f, H, W, x, y, r, sim);
+        best = fmaxf(best, sigm(mlp<G>(wpw, sim)));
+    }
+    vw[(size_t)s * HW + p] = best;
+}
+
+// `cost_k` with the hypotheses in a loop: grid (ceil(HW/128), 1);
+// each thread runs the D hypotheses of its pixel (the reference vector loaded once)
+template <int C, int G>
+__device__ __forceinline__ void cost_dl_k(const __half* __restrict__ ref, const __half* __restrict__ src,
+                                              const float* __restrict__ proj, const float* __restrict__ depth,
+                                              const float* __restrict__ vw, const float* __restrict__ wsim,
+                                              float* __restrict__ cost, int S, int H, int W, int D) {
+    int HW = H * W;
+    int p = blockIdx.x * 128 + threadIdx.x;
+    if (p >= HW) return;
+    float r[C];
+    const uint4* rp = reinterpret_cast<const uint4*>(ref + (size_t)p * C);
+#pragma unroll
+    for (int v = 0; v < C / 8; v++) {
+        uint4 q = __ldg(rp + v);
+        const __half2* h = reinterpret_cast<const __half2*>(&q);
+#pragma unroll
+        for (int k = 0; k < 4; k++) { float2 f = __half22float2(h[k]); r[8 * v + 2 * k] = f.x; r[8 * v + 2 * k + 1] = f.y; }
+    }
+    float px = (float)(p % W), py = (float)(p / W);
+    for (int d = 0; d < D; d++) {
+        float dep = depth[(size_t)d * HW + p];
+        float acc[G], sim[G];
+#pragma unroll
+        for (int g = 0; g < G; g++) acc[g] = 0.f;
+        float wsum = 1e-5f;
+        for (int s = 0; s < S; s++) {
+            float x, y;
+            project(proj + 12 * s, px, py, dep, H, W, x, y);
+            corr_sample<C, G>(src + (size_t)s * HW * C, H, W, x, y, r, sim);
+            float w = vw[(size_t)s * HW + p];
+#pragma unroll
+            for (int g = 0; g < G; g++) acc[g] = fmaf(sim[g], w, acc[g]);
+            wsum += w;
+        }
+#pragma unroll
+        for (int g = 0; g < G; g++) acc[g] = acc[g] / wsum;
+        cost[(size_t)d * HW + p] = mlp<G>(wsim, acc);
+    }
+}
+
 __device__ __forceinline__ void bil_coef(float x, float y, int W, int& i00, int& dx, int& dy, float& ax, float& ay) {
     // border-clipped coords: x in [0, W-1], y in [0, H-1]
     int x0 = (int)floorf(x), y0 = (int)floorf(y);
@@ -379,4 +452,33 @@ extern "C" __global__ void __launch_bounds__(128) pmn_aggregate(const float* cos
 extern "C" __global__ void __launch_bounds__(128) pmn_hypo(const float* prev, const float* base, const float* nx,
         const float* ny, float* out, int Db, int P, float inv_min, float inv_max, float inv_interval, int H, int W) {
     hypo_k<64>(prev, base, nx, ny, out, Db, P, inv_min, inv_max, inv_interval, H, W);
+}
+
+// the `_dl` forms (hypothesis loop per thread; Orin: view weights 41 -> 28 ms, costs 63 -> 55 ms per call)
+extern "C" __global__ void __launch_bounds__(128) pmn_view_weight_dl_16_4(const __half* ref, const __half* src,
+        const float* proj, const float* depth, const float* w, float* vw, int H, int W, int D) {
+    view_weight_dl_k<16, 4>(ref, src, proj, depth, w, vw, H, W, D);
+}
+extern "C" __global__ void __launch_bounds__(128) pmn_cost_dl_16_4(const __half* ref, const __half* src,
+        const float* proj, const float* depth, const float* vw, const float* w, float* cost, int S, int H, int W,
+        int D) {
+    cost_dl_k<16, 4>(ref, src, proj, depth, vw, w, cost, S, H, W, D);
+}
+extern "C" __global__ void __launch_bounds__(128) pmn_view_weight_dl_32_8(const __half* ref, const __half* src,
+        const float* proj, const float* depth, const float* w, float* vw, int H, int W, int D) {
+    view_weight_dl_k<32, 8>(ref, src, proj, depth, w, vw, H, W, D);
+}
+extern "C" __global__ void __launch_bounds__(128) pmn_cost_dl_32_8(const __half* ref, const __half* src,
+        const float* proj, const float* depth, const float* vw, const float* w, float* cost, int S, int H, int W,
+        int D) {
+    cost_dl_k<32, 8>(ref, src, proj, depth, vw, w, cost, S, H, W, D);
+}
+extern "C" __global__ void __launch_bounds__(128) pmn_view_weight_dl_64_8(const __half* ref, const __half* src,
+        const float* proj, const float* depth, const float* w, float* vw, int H, int W, int D) {
+    view_weight_dl_k<64, 8>(ref, src, proj, depth, w, vw, H, W, D);
+}
+extern "C" __global__ void __launch_bounds__(128) pmn_cost_dl_64_8(const __half* ref, const __half* src,
+        const float* proj, const float* depth, const float* vw, const float* w, float* cost, int S, int H, int W,
+        int D) {
+    cost_dl_k<64, 8>(ref, src, proj, depth, vw, w, cost, S, H, W, D);
 }

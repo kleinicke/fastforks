@@ -62,7 +62,8 @@ class PositionalEncodingFourier(nn.Module):
     def forward(self, shape):
         device = self.token_projection.weight.device
         dtype = self.token_projection.weight.dtype
-        inv_mask = ~torch.zeros(shape).to(device=device, dtype=torch.bool)
+        # fastforks: construct the all-valid mask on the device. A pageable host copy breaks CUDA capture.
+        inv_mask = torch.ones(shape, device=device, dtype=torch.bool)
         y_embed = inv_mask.cumsum(1, dtype=torch.float32)
         x_embed = inv_mask.cumsum(2, dtype=torch.float32)
         eps = 1e-6

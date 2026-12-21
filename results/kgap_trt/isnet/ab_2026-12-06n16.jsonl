@@ -1,0 +1,2 @@
+{"side": "before", "ref": "isnet", "input": "1080x1920", "ms": 8.907, "rounds": [8.891, 8.907, 8.988], "first_call_s": 0.073, "load_s": 0.62, "resident_mib": 111, "peak_over_resident_mib": 135.9}
+{"side": "after", "ref": "isnet", "input": "1080x1920", "ms": 9.479, "rounds": [9.461, 9.479, 9.519], "first_call_s": 0.062, "load_s": 0.56, "resident_mib": 111, "peak_over_resident_mib": 135.9}

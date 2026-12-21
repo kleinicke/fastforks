@@ -246,7 +246,16 @@ def test_mps_dtypes_are_implemented(task):
     for card, _ in registry.cards(task).values():
         if card.portable_mps_dtypes:
             runner = core_model.runner_class(card, "portable")
-            assert set(card.portable_mps_dtypes) - {"float32"} <= set(runner.dtypes), card.family
+            implemented = runner.mps_dtypes if runner.mps_dtypes is not None else runner.dtypes
+            assert set(card.portable_mps_dtypes) - {"float32"} <= set(implemented), card.family
+
+
+def test_pi3x_mps_autocast_does_not_enable_cuda_float16():
+    card, _ = registry.resolve("multiview", "pi3x")
+    runner = core_model.runner_class(card, "portable")
+    assert core_model.compute_dtype(card, runner, "portable", torch.device("mps"), want="float16") == "float16"
+    with pytest.raises(OptionsError, match="float16"):
+        core_model.compute_dtype(card, runner, "portable", torch.device("cuda"), want="float16")
 
 
 @pytest.mark.parametrize("task", registry.TASKS)

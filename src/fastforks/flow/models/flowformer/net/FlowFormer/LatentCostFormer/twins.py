@@ -12,6 +12,8 @@ Code/weights from https://github.com/Meituan-AutoML/Twins, original copyright/li
 # --------------------------------------------------------
 import math
 from copy import deepcopy
+from fastforks._core.export_attention import export_attention  # fastforks
+from fastforks._core.tracing import fixed_onnx_shape  # fastforks
 from typing import Optional, Tuple
 
 import torch
@@ -513,7 +515,10 @@ class GlobalSubSampleAttnRPE(nn.Module):
         v = self.v(x).reshape(B, (padded_size[0] // self.sr_ratio)*(padded_size[1] // self.sr_ratio), self.num_heads, C // self.num_heads).permute(0, 2, 1, 3)
 
         matrix_bytes = padded_N * k.shape[-2] * q.element_size()
-        if getattr(self, "_sdpa", False) or (
+        # fastforks: TensorRT can lower SDPA to an 8 GiB score tensor at 1080p.
+        if fixed_onnx_shape(*q.shape, *k.shape):
+            attended = export_attention(q, k, v, scale=self.scale)
+        elif getattr(self, "_sdpa", False) or (
             q.is_cuda and torch.compiler.is_compiling() and not self.training
         ):  # fastforks: fused attention, no score matrices (torch.compile at 1080 x 1920: an 8 GiB score matrix)
             attended = F.scaled_dot_product_attention(q, k, v, scale=self.scale)

@@ -4,7 +4,7 @@ build_id = "3049893632b0"
 toolkit = "13.0"
 sources_sha256 = "b705db057e2ad9581853cf0383d54913ce23da09faa9c01e19806c9d2e7b9d57"  # build.toml + sources, checked by the tests
 kind = "cubin"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0 AND BSD-3-Clause"
 derived_from = "fastforks (LayerNorm code adapted from fastbb); width-180 and width-240 reductions follow PyTorch aten/src/ATen/native/cuda/layer_norm_kernel.cu at 5c4886908584029761b579af026dcfb627c84070"
 

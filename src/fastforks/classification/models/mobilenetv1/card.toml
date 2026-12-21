@@ -57,5 +57,5 @@ venue = "arXiv"
 id = "mobilenetv1_100.ra4_e3600_r224_in1k"
 default_tag = true
 revision = 1
-weights = [{ name = "mobilenetv1_100.ra4_e3600_r224_in1k.safetensors", size = 17030248, sha256 = "15c2f1411deb8e0533acbb41fe9523062f80d444d0393e7ad2b429f41378efc3", url = "https://huggingface.co/timm/mobilenetv1_100.ra4_e3600_r224_in1k/resolve/6e88b523abded44469eafcd52f7832d5e0300b1b/model.safetensors" }]
+weights = [{ name = "mobilenetv1_100.ra4_e3600_r224_in1k.safetensors", size = 17030248, sha256 = "15c2f1411deb8e0533acbb41fe9523062f80d444d0393e7ad2b429f41378efc3", url = "https://huggingface.co/timm/mobilenetv1_100.ra4_e3600_r224_in1k/resolve/6e88b523abded44469eafcd52f7832d5e0300b1b/model.safetensors", fp16 = { name = "mobilenetv1_100.ra4_e3600_r224_in1k-fp16.safetensors", size = 8474400, sha256 = "cb7c48ad13372119234fdd6ad33776983283de593194d43b02147c3132ca3e98", url = "https://huggingface.co/fastforks/mobilenetv1-100-ra4-e3600-r224-in1k-fp16/resolve/5307c8be9b0db523b1811f9f4dba7afec51d31b7/mobilenetv1_100.ra4_e3600_r224_in1k-fp16.safetensors" } }]
 params = { arch = "mobilenetv1_100.ra4_e3600_r224_in1k" }

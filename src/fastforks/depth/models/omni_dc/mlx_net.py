@@ -40,6 +40,7 @@ from fastforks._core.np_checkpoint import f64
 from fastforks._core.preprocess import IMAGENET_MEAN, IMAGENET_STD
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared.depth_anything_v2 import mlx_net as dav2
+from fastforks.shared.torch_cpu_np import linear_matrix
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -181,20 +182,6 @@ def bicubic_matrix(n_in: int, n_out: int) -> np.ndarray:
     rows = np.arange(n_out)
     for j, wj in enumerate(weights):
         np.add.at(m, (rows, np.clip(i0 - 1 + j, 0, n_in - 1)), wj.astype(np.float32))
-    return m
-
-
-@functools.lru_cache(maxsize=32)
-def bilinear_matrix(n_in: int, n_out: int) -> np.ndarray:
-    """`F.interpolate(mode="bilinear", align_corners=True)` of one axis as a dense `[n_out, n_in]` float32 matrix."""
-    scale = np.float32(n_in - 1) / np.float32(n_out - 1) if n_out > 1 else np.float32(0)
-    src = np.arange(n_out, dtype=np.float32) * scale
-    i0 = np.minimum(np.floor(src).astype(np.int64), n_in - 1)
-    t = (src - i0).astype(np.float32)
-    m = np.zeros((n_out, n_in), np.float32)
-    rows = np.arange(n_out)
-    np.add.at(m, (rows, i0), 1 - t)
-    np.add.at(m, (rows, np.minimum(i0 + 1, n_in - 1)), t)
     return m
 
 
@@ -850,7 +837,11 @@ class Engine:
         y = (mx.array(bicubic_matrix(h, mh)) @ x.reshape(b, h, w * c)).reshape(b, mh, w, c)
         y = (y.transpose(0, 1, 3, 2) @ mx.array(bicubic_matrix(w, mw).T)).transpose(0, 2, 1, 3)  # [B, C, mh, mw]
         d = self.dav(y.astype(self.dtype))
-        d = mx.array(bilinear_matrix(mh, h)) @ d @ mx.array(bilinear_matrix(mw, w).T)
+        d = (
+            mx.array(linear_matrix(mh, h, align_corners=True))
+            @ d
+            @ mx.array(linear_matrix(mw, w, align_corners=True).T)
+        )
         d = mx.maximum(d, 0)
         s = mx.sort(d.reshape(b, -1), axis=-1)
         n = h * w

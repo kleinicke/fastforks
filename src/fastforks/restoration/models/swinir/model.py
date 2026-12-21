@@ -33,6 +33,7 @@ from fastforks.kernels import cudnn_hacc
 from fastforks.kernels.shift_windows import rearrange, reverse_residual
 from fastforks.restoration._runner import Crop, Forward, Runner
 from fastforks.shared import mlx_wrap
+from fastforks.shared.cuda_graphs import TunableUpscaler
 from fastforks.shared.sr_layer_norm import fast_layer_norm
 from fastforks.shared.swin_sr import (
     checkpoint_upsampler,
@@ -45,6 +46,7 @@ from fastforks.shared.swin_sr import (
     stripe_pixelshuffle,
     window_attention,
 )
+from fastforks.shared.swin_sr.fused_mlp import attach, residual_mlp_
 from fastforks.shared.swin_sr.window_tiles import WINDOW_STREAM_BYTES, can_stream, window_tiles
 
 from .net import SwinIR
@@ -117,7 +119,7 @@ def _rstb_scaled(m: RSTB, x: torch.Tensor, x_size: tuple[int, int]) -> torch.Ten
     return m.patch_embed(m.conv(m.patch_unembed(m.residual_group(x, x_size), x_size))) + x / _LAST_SCALE
 
 
-class Portable(Runner):
+class Portable(TunableUpscaler[SwinIR], Runner):
     """Plain PyTorch in the card's dtype."""
 
     dtypes = ("float32", "float16", "bfloat16")
@@ -171,16 +173,12 @@ class Portable(Runner):
 
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """The upscaled batch."""
-        return {"image": self.net(image.to(getattr(torch, self.ctx.dtype)))}
+        return {"image": self._net(image.to(getattr(torch, self.ctx.dtype)))}
 
     def module(self) -> torch.nn.Module:
         """The network in the card's dtype."""
         dtype = getattr(torch, self.ctx.dtype)
         return Forward(self.net, lambda net, image: net(image.to(dtype)))
-
-
-def _hacc_conv(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
-    return cudnn_hacc.conv_half_acc(x, conv.weight, conv.bias, conv.padding, conv.stride, conv.dilation)  # ty: ignore[invalid-argument-type]
 
 
 def _transform_window(m: SwinTransformerBlock, raw: torch.Tensor, bias: torch.Tensor) -> torch.Tensor:
@@ -189,7 +187,7 @@ def _transform_window(m: SwinTransformerBlock, raw: torch.Tensor, bias: torch.Te
         m.norm1(raw), attn.qkv, attn.proj, heads=attn.num_heads, scale=attn.scale, bias=bias, mask=None
     )
     raw.add_(m.drop_path(attended))
-    return raw.add_(m.drop_path(m.mlp(m.norm2(raw))))
+    return residual_mlp_(m, raw)
 
 
 def _window_block(m: SwinTransformerBlock, x: torch.Tensor, x_size: tuple[int, int]) -> torch.Tensor:
@@ -205,15 +203,13 @@ def _window_block(m: SwinTransformerBlock, x: torch.Tensor, x_size: tuple[int, i
             bias=bias,
             transform=partial(_transform_window, m),
         )
-    if not m.shift_size:
-        return SwinTransformerBlock.forward(m, x, x_size)
-    mask = m.attn_mask if m.input_resolution == x_size else m.calculate_mask(x_size)
+    mask = None if not m.shift_size else m.attn_mask if m.input_resolution == x_size else m.calculate_mask(x_size)
     windows = rearrange(m.norm1(x), x_size, m.window_size, m.shift_size)
     attended = m.attn(windows, mask=mask)
     del windows
     x = reverse_residual(attended, x, None, x_size, window=m.window_size, shift=m.shift_size)
     del attended
-    return x.add_(m.drop_path(m.mlp(m.norm2(x))))
+    return residual_mlp_(m, x)
 
 
 class Kernels(Portable):
@@ -224,20 +220,22 @@ class Kernels(Portable):
     def __init__(self, ctx: Context) -> None:
         """Build the network and route its convolutions through `cudnn_hacc`."""
         super().__init__(ctx)
+        self._capture_after = cudnn_hacc.capture_after()
         cudnn_hacc.load(ctx.device)
         fast_layer_norm(self.net, ctx.device)
         for m in self.net.modules():
             if isinstance(m, SwinTransformerBlock):
                 override(m, _window_block)
+                attach(m)
             if is_base(m, torch.nn.Conv2d):
-                override(m, _hacc_conv)
+                override(m, cudnn_hacc.module_conv)
         if self.net.upsampler == "pixelshuffle":
             stripe_pixelshuffle(self.net, self.net.upscale)
 
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """The upscaled batch."""
         with fp16_accumulate():
-            return {"image": self.net(image.to(torch.float16))}
+            return {"image": self._net(image.to(torch.float16))}
 
 
 def _skeleton(p: Params) -> SwinIR:

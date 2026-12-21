@@ -119,7 +119,7 @@ def remp(R, disp_mono, disp_stereo, left, right, dt, mf):
 
 
 @torch.no_grad()
-def forward_fast(self, image1, image2, iters=32):
+def forward_fast(self, image1, image2, iters=32, *, encode=None):
     """Test-mode forward after fold_for_inference (see the module docstring); returns the disparity [B, 1, H, W]."""
     dt = self.inf_dtype
     mf = torch.channels_last if self.inf_cl else torch.contiguous_format
@@ -127,7 +127,8 @@ def forward_fast(self, image1, image2, iters=32):
     im1 = 2 * (image1 / 255.0) - 1.0
     im2 = 2 * (image2 / 255.0) - 1.0
     i1, i2 = (x.to(dt).contiguous(memory_format=mf) for x in (im1, im2))
-    depth_mono, fml, fmr = self.infer_mono(i1, i2)
+    # fastforks: optional fixed-shape encoder replay, before the data-dependent scale fit.
+    depth_mono, fml, fmr = (self.infer_mono if encode is None else encode)(i1, i2)
     size = (int(depth_mono.shape[-2] * 0.25), int(depth_mono.shape[-1] * 0.25))
     disp_mono_4x = F.interpolate(to_float32(depth_mono), size=size, mode="bilinear", align_corners=False)
     del depth_mono

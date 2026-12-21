@@ -159,6 +159,23 @@ def narrow_cfg(pixels: int, k: int, device: torch.device) -> int:
     return 6 if tiles(64, 128) >= 2 * sms else 7
 
 
+_WIDE_PIXELS = 10000  # pixel count from which the 128 x 128 tiles (cfg 0) fill a desktop GPU
+_FEW_SMS = 16  # GPUs up to this SM count (Jetson Orin) take cfg 0 by wave count instead
+
+
+def wide_cfg(pixels: int, k: int, device: torch.device) -> int:
+    """Tile config 0 (128 x 128) or 1 for a conv with `k >= 128` output channels.
+
+    Desktop rule (RTX 5060 Ti, RAFT / SEA-RAFT): cfg 0 from 10000 output pixels. On a GPU with at most 16 SMs, cfg 0 as
+    soon as its tiles make two waves: the Orin Nano (8 SMs) ran SEA-RAFT's 68x120 convs 1.6-2.5x faster in cfg 0 than
+    in cfg 1 (`cfgprobe`, sea-raft-s-spring 1080x1920).
+    """
+    if pixels >= _WIDE_PIXELS:
+        return 0
+    sms = _sm_count(cuda_device(device))
+    return 0 if sms <= _FEW_SMS and -(-pixels // 128) * -(-k // 128) >= 2 * sms else 1
+
+
 @functools.cache
 def _sm_count(device: torch.device) -> int:
     import torch  # noqa: PLC0415 - only needed at run time

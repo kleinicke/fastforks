@@ -13,13 +13,13 @@ import importlib.metadata
 import importlib.resources
 import importlib.util
 import re
-import tomllib
 from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, get_args
 
 from fastforks._core import licences
 from fastforks._core.cards import LIBRARY_EXTRA, LIBRARY_SPEC, Commercial, ModelCard, Tier, Variant, read_card
+from fastforks._core.compat import tomllib
 from fastforks._core.errors import (
     BackendUnavailableError,
     CardError,
@@ -34,8 +34,13 @@ from fastforks._core.files import env_flag, locate, present
 from fastforks._core.tasks import TASK_SPECS
 
 if TYPE_CHECKING:
+    import sys
     from collections.abc import Generator, Mapping, Sequence
-    from importlib.resources.abc import Traversable
+
+    if sys.version_info >= (3, 11):
+        from importlib.resources.abc import Traversable
+    else:
+        from importlib.abc import Traversable
     from types import ModuleType
 
 
@@ -120,6 +125,7 @@ def list_models(  # noqa: PLR0913 - the filters of every `list_models`
     if only and commercial not in (None, "yes"):
         return []  # FASTFORKS_COMMERCIAL_ONLY hides every model that is not cleared
     commercial = "yes" if only else commercial
+    checked: dict[str, str | None] = {}
     return sorted(
         model_id
         for task in tasks
@@ -129,7 +135,7 @@ def list_models(  # noqa: PLR0913 - the filters of every `list_models`
         and (commercial is None or card.status(v).commercial == commercial)
         and (tier is None or card.tier == tier)
         and (family is None or card.family == family)
-        and (runnable is None or (not missing(card) and not needs_nc_download(card, v)) == runnable)
+        and (runnable is None or (not problems(card, checked=checked) and not needs_nc_download(card, v)) == runnable)
     )
 
 
@@ -152,20 +158,31 @@ def _in_bounds(version: tuple[int, ...], spec: str) -> bool:
     return True
 
 
-def problems(card: ModelCard) -> dict[str, str]:
+def _problem(lib: str) -> str | None:
+    if importlib.util.find_spec(lib) is None:
+        return "absent"
+    v = _version(lib)
+    if v is not None and not _in_bounds(v, LIBRARY_SPEC[lib]):
+        return f"{lib}{LIBRARY_SPEC[lib]}, found {'.'.join(map(str, v))}"
+    return None
+
+
+def problems(card: ModelCard, *, checked: dict[str, str | None] | None = None) -> dict[str, str]:
     """`{library: why}` for the libraries of `card.requires` that cannot be used: absent, or an unsupported version.
 
     Looks libraries up with `find_spec` and `importlib.metadata`; nothing is imported (a library that is present but
     fails to import is reported by the helper that imports it).
+    A listing can share `checked` across cards so that each library is inspected once. A new call to
+    `list_models` or `load` must see changes to the environment.
     """
+    if checked is None:
+        checked = {}
     found = {}
     for lib in card.requires:
-        if importlib.util.find_spec(lib) is None:
-            found[lib] = "absent"
-            continue
-        v = _version(lib)
-        if v is not None and not _in_bounds(v, LIBRARY_SPEC[lib]):
-            found[lib] = f"{lib}{LIBRARY_SPEC[lib]}, found {'.'.join(map(str, v))}"
+        if lib not in checked:
+            checked[lib] = _problem(lib)
+        if why := checked[lib]:
+            found[lib] = why
     return found
 
 
@@ -303,7 +320,8 @@ def resolve(task: str, model: str) -> tuple[ModelCard, Variant]:
     if at and not (rev.isascii() and rev.isdigit() and int(rev) == int(have)):  # "@01" is "@1"; "@" alone is no pin
         msg = f"{model_id}: no revision {rev!r} (have {have}); pin a matching fastforks version"
         raise ModelNotFoundError(msg)
-    return entry
+    card, variant = entry
+    return _kernel_subset(card, variant), variant
 
 
 def known(task: str, model: object) -> bool:
@@ -371,8 +389,21 @@ def resolve_any(model: str) -> tuple[ModelCard, Variant]:
     return resolve(task, model)
 
 
+def _kernel_subset(card: ModelCard, variant: Variant) -> ModelCard:
+    """Keep family discovery complete while selecting dependencies for one requested model."""
+    omit = variant.omit_kernels
+    if not omit or not any(name in card.kernel_libs for name in omit):
+        return card
+    return dataclasses.replace(
+        card,
+        kernel_libs=tuple(lib for lib in card.kernel_libs if lib not in omit),
+        kernel_targets=MappingProxyType({lib: value for lib, value in card.kernel_targets.items() if lib not in omit}),
+    )
+
+
 def variant_card(card: ModelCard, variant: Variant) -> ModelCard:
     """`card` with the variant's own `io`, `outputs` and `output_info`, and `variant_ref` set (`model_card(id)`)."""
+    card = _kernel_subset(card, variant)
     reason = variant.planned.get("kernels", "")
     modes = tuple(mode for mode in card.modes if mode != "kernels" or not reason)
     return dataclasses.replace(
@@ -383,6 +414,7 @@ def variant_card(card: ModelCard, variant: Variant) -> ModelCard:
         variant_ref=variant.ref,
         modes=modes,
         kernel_libs=() if reason else card.kernel_libs,
+        kernel_targets=MappingProxyType({}) if reason else card.kernel_targets,
         mps_kernel_libs=() if reason else card.mps_kernel_libs,
         no_kernels_reason=reason or card.no_kernels_reason,
     )

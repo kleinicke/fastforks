@@ -4,7 +4,7 @@ build_id = "c5019a53e1fb"
 toolkit = "12.8"
 sources_sha256 = "2e9fef96eaee0e1d6e0a4c36da1e5b479736cd230761165f99d81541ab6e64c3"  # build.toml + sources, checked by the tests
 kind = "cubin"
-url = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
+url = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 licence = "Apache-2.0"
 derived_from = "FastForks CUDA implementation of the Sapiens2 pose UDP crops and DARK heatmap decoding"
 

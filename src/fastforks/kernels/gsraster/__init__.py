@@ -45,7 +45,8 @@ def render(  # noqa: PLR0913, PLR0917 - the renderer's signature
     opac, sh = opacities.float().contiguous(), harmonics.float().contiguous()
     c2w = c2w.float()
     rt = c2w[:, :3, :3].transpose(1, 2)  # closed-form rigid inverse (no sync, unlike torch.linalg.inv)
-    w2c = torch.zeros_like(c2w)
+    # An inverse can be column-major. gsr_project reads flat row-major 4 x 4 matrices.
+    w2c = torch.zeros_like(c2w, memory_format=torch.contiguous_format)
     w2c[:, :3, :3] = rt
     w2c[:, :3, 3] = -(rt @ c2w[:, :3, 3:4])[..., 0]
     w2c[:, 3, 3] = 1.0

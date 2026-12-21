@@ -36,8 +36,11 @@ from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
 from fastforks.depth._runner import Forward, Runner, scale
 from fastforks.shared import mlx_wrap
+from fastforks.shared.cuda_graphs import TunableImageStage
 from fastforks.shared.cv2_resize import cv2_resize
+from fastforks.shared.depth_anything_v2.fused import Fusion, _conv, _linear_1x1, _resize
 from fastforks.shared.host_blocks import StreamedModuleList
+from fastforks.shared.patches import positioned_tokens
 from fastforks.shared.quantile import kth_smallest
 from fastforks.shared.rope2d import rope_forward
 
@@ -140,15 +143,15 @@ def _net(ctx: Context, device: torch.device | str | None = None) -> _Net:
 
 
 def _prepare(ctx: Context, image: torch.Tensor) -> torch.Tensor:
-    """`[B, 3, H, W]` in `[0, 1]` -> resized, normalised network input (float32), as upstream's uint8 OpenCV steps."""
+    """Resize and normalize byte or unit-range RGB with the upstream OpenCV steps."""
     h, w = image.shape[-2:]
     (h1, w1), (h2, w2) = network_size(h, w, ctx.params.long_side)
-    x = (image * 255).round()
+    x = image if image.dtype == torch.uint8 else (image * 255).round()
     if (h1, w1) != (h, w):
         x = cv2_resize(x, h1, w1, "cubic" if ctx.params.long_side > max(h, w) else "area")
     if (h2, w2) != (h1, w1):
         x = cv2_resize(x, h2, w2, "cubic" if h2 > h1 or w2 > w1 else "area")
-    return scale(x / 255, ctx.io)
+    return scale(x.float() / 255, ctx.io)
 
 
 # ------------------------------------------------------------------------------------------------ post-processing
@@ -314,11 +317,29 @@ def _decode(head: DPT | DualDPT, feats: list[torch.Tensor], ph: int, pw: int) ->
     return p
 
 
-class Portable(Runner):
+def _half_branch(br: _Branch) -> None:
+    """Pure fp16 backbone + head (no autocast), the last output convs in fp32."""
+    br.backbone.half()
+    br.head.half().to(memory_format=torch.channels_last)
+    s: Any = br.head.scratch
+    for name in ("output_conv2", "sky_output_conv2"):
+        if hasattr(s, name):
+            getattr(s, name)[-1].float()
+
+
+class _Dense(TunableImageStage[list[dict[str, torch.Tensor]]], Runner):
+    """Keep weight transfers and data-dependent camera and sky processing outside replay."""
+
+    def _branches_for(self, x: torch.Tensor) -> list[dict[str, torch.Tensor]]:
+        return self._forward_crop(x) if self.ctx.params.stream else self._net(x)
+
+
+class Portable(_Dense):
     """The upstream modules with fused SDPA attention: float32, or float16 (channels-last head; last convs float32)."""
 
     dtypes = ("float32", "float16")
     batch = None
+    uint8_input = True
     Params = Params
     intrinsics = "optional"  # Metric; set per variant in __init__
 
@@ -340,25 +361,22 @@ class Portable(Runner):
         if ctx.params.stream and ctx.device.type != "cuda":
             msg = "stream=True requires CUDA for host-to-device block transfers"
             raise OptionsError(msg)
-        self.net = _net(ctx, "cpu" if ctx.params.stream else ctx.device)
+        self.half = ctx.dtype == "float16"
+        # float16: cast on the host and upload once (an Orin Nano ran out of memory holding the float32 copy too)
+        on_host = ctx.params.stream or (self.half and ctx.device.type == "cuda")
+        self.net = _net(ctx, "cpu" if on_host else ctx.device)
         for br in self._branches():
             rope: Any = br.backbone.pretrained.rope
             if rope is not None:
                 override(rope, rope_forward)
-        self.half = ctx.dtype == "float16"
         if self.half:
-            for br in self._branches():  # pure fp16 backbone + head (no autocast), the last output convs in fp32
-                br.backbone.half()
-                br.head.half().to(memory_format=torch.channels_last)
-                s: Any = br.head.scratch
-                for name in ("output_conv2", "sky_output_conv2"):
-                    if hasattr(s, name):
-                        getattr(s, name)[-1].float()
-
+            for br in self._branches():
+                _half_branch(br)
         if ctx.params.stream:
             for br in self._branches():
                 vit: Any = br.backbone.pretrained
                 vit.blocks = StreamedModuleList(vit.blocks, ctx.device)
+        if on_host:
             self.net.to(ctx.device)
 
     def _branches(self) -> list[_Branch]:
@@ -380,9 +398,12 @@ class Portable(Runner):
                 res["fov"] = br.cam_dec(out[-1][1].float())[:, 0, 7:9]  # (fov_h, fov_w) of the pose encoding
         return res
 
+    def _forward_crop(self, x: torch.Tensor) -> list[dict[str, torch.Tensor]]:
+        return [self._branch(br, x) for br in self._branches()]
+
     def _run(self, image: torch.Tensor, k: torch.Tensor | None) -> dict[str, torch.Tensor]:
         x = _prepare(self.ctx, image)
-        outs = [self._branch(br, x) for br in self._branches()]
+        outs = self._branches_for(x)
         return _finish(self.arch, outs, k, image.shape[-2:], x.shape[-2:])
 
     def __call__(self, image: torch.Tensor, intrinsics: torch.Tensor | None) -> dict[str, torch.Tensor]:
@@ -406,11 +427,11 @@ class _FastBackbone:
     """The DA3 DINOv2 forward for one view in fp16, with the same block maths as upstream.
 
     `dpt_fused` GEMMs with fused epilogues (qkv + bias; proj / fc2 + bias, * LayerScale (fp32), + residual; fc1 + bias +
-    GELU), fastbb flash attention, cached RoPE and position tables; LayerNorm, qk-norm, RoPE and SwiGLU's gate in
-    PyTorch.
+    GELU), fastbb flash attention, cached RoPE and position tables. Measured targets also use fused RoPE and
+    SwiGLU epilogues.
     """
 
-    def __init__(self, br: _Branch, k: DptFused, device: torch.device, *, stream: bool = False) -> None:
+    def __init__(self, br: _Branch, k: DptFused, device: torch.device, *, stream: bool, libs: tuple[str, ...]) -> None:
         vit: Any = br.backbone.pretrained
         if vit.embed_dim // vit.num_heads != HEAD_DIM:
             msg = f"fast DA3 ViT needs head_dim {HEAD_DIM}"
@@ -420,12 +441,16 @@ class _FastBackbone:
         self.gammas = [tuple(g.detach().float().to(device) for g in (b.ls1.gamma, b.ls2.gamma)) for b in vit.blocks]
         for blk in vit.blocks:
             override(blk, _kernel_block)
+        self.rotate = rope_affine.RotateQK(device) if br.cfg.alt >= 0 and "rope_affine" in libs else None
+        self.swiglu = vit_gemm.load(device) if br.cfg.vit == "vitg" and "vit_gemm" in libs else None
+        # Pack fp16 weights exactly once, before the streaming pool snapshots the host blocks.
+        self.vit = vit.half() if stream else vit.to(device, torch.float16)
+        if self.swiglu is not None:
+            for blk in vit.blocks:
+                vit_gemm.pack_swiglu_(blk.mlp.w12)
         if stream:
-            vit.half()
             vit.blocks = StreamedModuleList(vit.blocks, device)
-            self.vit = vit.to(device)
-        else:  # cast per tensor on the way to the device: no float16 host copy of the network
-            self.vit = vit.to(device, torch.float16)
+            vit.to(device)
         self.layers, self.alt = br.cfg.layers, br.cfg.alt
         self.cat = br.cfg.dual
         self._pos: dict[tuple[int, int], torch.Tensor] = {}
@@ -497,13 +522,19 @@ class _FastBackbone:
         if not isinstance(a.q_norm, nn.Identity):
             q, kk = a.q_norm(q), a.k_norm(kk)
         if rope is not None:
-            q, kk = self._rotate(q, *rope), self._rotate(kk, *rope)
+            if self.rotate is None:
+                q, kk = self._rotate(q, *rope), self._rotate(kk, *rope)
+            else:
+                q, kk = self.rotate(q, kk, *rope)
         o = flash_attention(q, kk, v, HEAD_DIM**-0.5, self.flash).view(b, n, c)
         x = k.gemm(o, a.proj.weight, a.proj.bias, scale=g1, res=x)
         y = blk.norm2(x)
         if isinstance(m, Mlp):
             y = k.gemm(y, m.fc1.weight, m.fc1.bias, act=k.gelu)
             return k.gemm(y, m.fc2.weight, m.fc2.bias, scale=g2, res=x, out=x)
+        if self.swiglu is not None:
+            hid = self.swiglu.gemm(y, m.w12.weight, m.w12.bias, swiglu=True)
+            return k.gemm(hid, m.w3.weight, m.w3.bias, scale=g2, res=x, out=x)
         y1, y2 = k.gemm(y, m.w12.weight, m.w12.bias).chunk(2, dim=-1)  # SwiGLU (Giant)
         return k.gemm(F.silu(y1) * y2, m.w3.weight, m.w3.bias, scale=g2, res=x, out=x)
 
@@ -515,7 +546,7 @@ class _FastBackbone:
         outs, cam = [], None
         with torch.autocast("cuda", enabled=False), fp16_accumulate():
             t = vit.patch_embed(x.half())
-            t = torch.cat([vit.cls_token.expand(t.shape[0], -1, -1), t], 1) + self.pos_embed(h0, w0)
+            t = positioned_tokens(t, vit.cls_token, self.pos_embed(h0, w0))
             local = t
             for i, blk in enumerate(vit.blocks):
                 if i == self.alt:
@@ -541,11 +572,9 @@ def _kernel_block(blk: nn.Module, x: torch.Tensor, backbone: _FastBackbone, i: i
 
 _LARGE_TAIL_BYTES = 256 << 20
 _TAIL_STRIPE_BYTES = 96 << 20
-_FINE_FUSION_BYTES = 64 << 20
-_FINE_FUSION_STRIPE_BYTES = 48 << 20
 
 
-class _FusedHead:
+class _FusedHead(Fusion):
     """The DPT / DualDPT main branch on dense NHWC fp16 tensors with `dpt_fused` convs / GEMMs.
 
     As the DAv2 kernels head (`depth_anything_v2.fused`): projections as GEMMs on the token rows (+ the position
@@ -589,42 +618,6 @@ class _FusedHead:
             pe[..., c // 2 :].copy_(vertical.half()[None, :, None])
             self._pe[key] = pe
         return self._pe[key]
-
-    def _conv(self, x: torch.Tensor, c: tuple, **kw: Any) -> torch.Tensor:  # noqa: ANN401 - epilogue options
-        w, b, pad, stride = c
-        return self.k.conv(x, w, b, padding=pad, stride=stride, **kw)
-
-    def _fuse_project(self, i: int, x0: torch.Tensor, x1: torch.Tensor | None, r: torch.Tensor) -> torch.Tensor:
-        """Combine the residual units and project before changing the spatial grid."""
-        u1, u2, (wo, bo) = self.fusion[i]
-        if x1 is not None:
-            if u1 is None:
-                msg = "dpt_fused head: lateral input without a residual unit"
-                raise ValueError(msg)
-            t = self._conv(r, u1[0], act=ACT_RELU)
-            r = torch.empty_like(x1)
-            x0 = self._conv(t, u1[1], res=x1, res2=x0, y2=r)
-        t = self._conv(r, u2[0], act=ACT_RELU)
-        z = self._conv(t, u2[1], res=x0)
-        return self.k.gemm(z, wo, bo)
-
-    def _fine_project(self, x0: torch.Tensor, x1: torch.Tensor, r: torch.Tensor) -> torch.Tensor:
-        """Limit the finest fusion's four-convolution workspace with a four-row halo."""
-        b, h, w, c = x0.shape
-        if x0.numel() * x0.element_size() < _FINE_FUSION_BYTES:
-            return self._fuse_project(0, x0, x1, r)
-        rows = max(1, _FINE_FUSION_STRIPE_BYTES // (w * c * x0.element_size()))
-        halo = 4  # four consecutive spatial convolutions, each with one row of padding
-        out = x0.new_empty((b, h, w, self.fusion[0][2][0].shape[0]))
-        for batch in range(b):
-            for start in range(0, h, rows):
-                end = min(start + rows, h)
-                lo, hi = max(0, start - halo), min(end + halo, h)
-                inputs = (t[batch : batch + 1, lo:hi] for t in (x0, x1, r))
-                tile = self._fuse_project(0, *inputs)
-                out[batch, start:end].copy_(tile[0, start - lo : end - lo])
-                del tile
-        return out
 
     def _tail_tiles(self, small: torch.Tensor, size: tuple[int, int]) -> list[torch.Tensor]:
         """Interpolate rows at the full output scale and preserve a halo for each output convolution."""
@@ -685,7 +678,7 @@ class _FusedHead:
         p = self._fuse_project(1, p, l2, r2)
         del l2, r2
         p = k.bilinear(p, l1.shape[1:3], align_corners=True)
-        p = self._fine_project(p, l1, r1)
+        p = self._fuse_project(0, p, l1, r1)
         large = (2 * l1.shape[1], 2 * l1.shape[2])
         del l1, r1
         p = k.bilinear(p, large, align_corners=True)
@@ -709,13 +702,14 @@ class _FusedHead:
         return _activate(self.dual, maps[0], None if self.dual else maps[1])
 
 
-class Kernels(Runner):
+class Kernels(_Dense):
     """`dpt_fused` kernels: fused-epilogue CUTLASS GEMMs / convs (fp16 accumulation), flash attention, NHWC fp16 head.
 
     The 1x1 output convs, activations and camera decoder run in fp32.
     """
 
     batch = None
+    uint8_input = True
     Params = Params
     intrinsics = "optional"  # Metric; set per variant in __init__
 
@@ -737,16 +731,22 @@ class Kernels(Runner):
         k = load_dpt_fused(ctx.device)
         dpt_resize.load(ctx.device)
         net = _net(ctx, "cpu")  # converted on the CPU: the GPU holds only the fp16 network
+        libs = ctx.card.kernel_libs_on(ctx.device)
         self.parts = []
         for br in [net.main] + ([net.metric] if net.metric is not None else []):
             head = _FusedHead(br, k, ctx.device)
             cam = br.cam_dec.float().to(ctx.device) if br.cam_dec is not None else None
-            self.parts.append((cam, _FastBackbone(br, k, ctx.device, stream=ctx.params.stream), head))
+            backbone = _FastBackbone(br, k, ctx.device, stream=ctx.params.stream, libs=libs)
+            self.parts.append((cam, backbone, head))
 
     @torch.inference_mode()
     def __call__(self, image: torch.Tensor, intrinsics: torch.Tensor | None) -> dict[str, torch.Tensor]:
         """Depth (and mask / confidence / intrinsics) of a batch."""
         x = _prepare(self.ctx, image)
+        outs = self._branches_for(x)
+        return _finish(self.arch, outs, intrinsics, image.shape[-2:], x.shape[-2:])
+
+    def _forward_crop(self, x: torch.Tensor) -> list[dict[str, torch.Tensor]]:
         ph, pw = x.shape[-2] // PATCH, x.shape[-1] // PATCH
         outs = []
         for cam_dec, vit, head in self.parts:
@@ -756,16 +756,11 @@ class Kernels(Runner):
                 if cam_dec is not None and cam is not None:
                     res["fov"] = cam_dec(cam[:, None].float())[:, 0, 7:9]
             outs.append(res)
-        return _finish(self.arch, outs, intrinsics, image.shape[-2:], x.shape[-2:])
+        return outs
 
 
 # after the portable part: kernels-only dependencies
-from fastforks.depth.models.depth_anything_v2.fused import (  # noqa: E402 - shared DPT conversions
-    _conv,
-    _linear_1x1,
-    _resize,
-)
-from fastforks.kernels import dpt_resize  # noqa: E402
+from fastforks.kernels import dpt_resize, rope_affine, vit_gemm  # noqa: E402
 from fastforks.kernels.dpt_fused import ACT_RELU, DptFused  # noqa: E402
 from fastforks.kernels.dpt_fused import load as load_dpt_fused  # noqa: E402
 from fastforks.kernels.fastbb import Flash64  # noqa: E402

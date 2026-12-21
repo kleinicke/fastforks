@@ -3,7 +3,8 @@ import torch.nn.functional as F
 
 from .geometry import coords_grid, generate_window_grid, normalize_coords
 from fastforks._core.sampling import grid_sample
-from fastforks._core.tracing import exporting_for_mlx
+from fastforks._core.tracing import exporting_for_mlx, fixed_onnx_shape
+from fastforks._core.memory import fits_free_memory
 
 
 def global_correlation_softmax(feature0, feature1,
@@ -11,6 +12,11 @@ def global_correlation_softmax(feature0, feature1,
                                ):
     # global correlation
     b, c, h, w = feature0.shape
+    if _scores_wont_fit(feature0, 2 if pred_bidir_flow else 1):  # fastforks: the flow from row chunks of the scores
+        flow = _global_flow_in_rows(feature0, feature1)
+        if pred_bidir_flow:  # the transposed scores' rows: feature1's queries against feature0
+            flow = torch.cat([flow, _global_flow_in_rows(feature1, feature0)], dim=0)
+        return flow, None
     feature0 = feature0.view(b, c, -1).permute(0, 2, 1)  # [B, H*W, C]
     feature1 = feature1.view(b, c, -1)  # [B, C, H*W]
 
@@ -38,6 +44,36 @@ def global_correlation_softmax(feature0, feature1,
     return flow, prob
 
 
+# fastforks: the global matching's score rows per chunk when the whole [B, HW, HW] scores won't fit (Orin Nano 8 GB at
+# 1080p: 4.2 GB of fp32 scores and as much again for their softmax)
+_GLOBAL_ROW_BYTES = 256 * 1024 * 1024
+
+
+def _scores_wont_fit(feature0, copies):
+    """Eager CUDA only, and only when the scores and their softmax would not fit: else upstream's one matmul."""
+    if feature0.device.type != "cuda" or torch.compiler.is_compiling() or torch.jit.is_tracing():
+        return False
+    if torch.compiler.is_exporting():
+        return False
+    b, _, h, w = feature0.shape
+    return not fits_free_memory(2 * copies * b * (h * w) ** 2 * feature0.element_size(), feature0.device)
+
+
+def _global_flow_in_rows(feature0, feature1):
+    """`global_correlation_softmax`'s flow (one direction) from query rows in chunks: each row's softmax is its own."""
+    b, c, h, w = feature0.shape
+    query = feature0.view(b, c, -1).permute(0, 2, 1)  # [B, H*W, C]
+    key = feature1.view(b, c, -1)  # [B, C, H*W]
+    init_grid = coords_grid(b, h, w, device=feature0.device)  # [B, 2, H, W]
+    grid = init_grid.view(b, 2, -1).permute(0, 2, 1)  # [B, H*W, 2]
+    rows = max(1, _GLOBAL_ROW_BYTES // (b * h * w * feature0.element_size()))
+    correspondence = torch.cat([
+        torch.matmul(F.softmax(torch.matmul(query[:, start:start + rows], key) / (c ** 0.5), dim=-1), grid)
+        for start in range(0, h * w, rows)
+    ], dim=1)
+    return correspondence.view(b, h, w, 2).permute(0, 3, 1, 2) - init_grid
+
+
 # fastforks: limit the CUDA / MPS grid_sample workspace. At 1080p the unchunked
 # scale-2 lookup allocates more than 5 GiB for the sampled candidate features alone.
 _LOCAL_SAMPLE_BYTES = 256 * 1024 * 1024
@@ -58,9 +94,11 @@ def _local_correlation(feature0, feature1, coords, padding_mode, mlx_bytes):
 
     capture = torch.compiler.is_compiling() or torch.jit.is_tracing()
     eager = feature0.device.type in ("cuda", "mps") and not capture and not torch.is_grad_enabled()
-    # fastforks: the MLX export records the chunks too (1080p scale 2: 5.4 GB of float32 samples in one piece)
-    if eager or exporting_for_mlx():
-        budget = mlx_bytes if exporting_for_mlx() else _LOCAL_SAMPLE_BYTES
+    # fastforks: record chunks in MLX and fixed ONNX exports. At 1080p a single 5.4 GB
+    # lookup breaks the TensorRT 11.4 build. Keep symbolic sizes out of the Python loop.
+    mlx = exporting_for_mlx()
+    if eager or mlx or fixed_onnx_shape(b, c, h, w, coords.shape[2]):
+        budget = mlx_bytes if mlx else _LOCAL_SAMPLE_BYTES
         step = max(1, budget // (b * c * coords.shape[2] * feature1.element_size()))
         if h * w > step:
             chunks = [

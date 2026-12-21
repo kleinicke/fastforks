@@ -1,0 +1,16 @@
+portable 0 500 2.14.1+cu130 NVIDIA GeForce RTX 5060 Ti
+portable 500 1000 2.14.1+cu130 NVIDIA GeForce RTX 5060 Ti
+portable 1000 1500 2.14.1+cu130 NVIDIA GeForce RTX 5060 Ti
+kernels 0 500 2.14.1+cu130 NVIDIA GeForce RTX 5060 Ti
+kernels 500 1000 2.14.1+cu130 NVIDIA GeForce RTX 5060 Ti
+kernels 1000 1500 2.14.1+cu130 NVIDIA GeForce RTX 5060 Ti
+kernels 0 500 2.14.1+cu130 NVIDIA GeForce RTX 5060 Ti
+kernels 500 1000 2.14.1+cu130 NVIDIA GeForce RTX 5060 Ti
+kernels 1000 1500 2.14.1+cu130 NVIDIA GeForce RTX 5060 Ti
+{"dataset": "scannet-1500-indoor", "out": "/home/florian/.cache/ff_r5_tmp/loftr_scannet/portable", "n": 1500, "auc5": 22.47, "auc10": 41.47, "auc20": 58.12, "mean_matches": 1043.1}
+{"dataset": "scannet-1500-indoor", "out": "/home/florian/.cache/ff_r5_tmp/loftr_scannet/kernels_before", "n": 1500, "auc5": 23.08, "auc10": 41.56, "auc20": 58.0, "mean_matches": 1043.1}
+{"dataset": "scannet-1500-indoor", "out": "/home/florian/.cache/ff_r5_tmp/loftr_scannet/kernels_after", "n": 1500, "auc5": 22.14, "auc10": 40.96, "auc20": 57.86, "mean_matches": 1043.2}
+kernels 0 500 2.14.1+cu130 NVIDIA GeForce RTX 5060 Ti
+kernels 500 1000 2.14.1+cu130 NVIDIA GeForce RTX 5060 Ti
+kernels 1000 1500 2.14.1+cu130 NVIDIA GeForce RTX 5060 Ti
+{"dataset": "scannet-1500-indoor", "out": "/home/florian/.cache/ff_r5_tmp/loftr_scannet/kernels_final", "n": 1500, "auc5": 22.5, "auc10": 41.08, "auc20": 57.81, "mean_matches": 1043.2}

@@ -8,18 +8,18 @@ strips with halos (same values, bounded memory at Middlebury-F); softmax and reg
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Protocol, cast
 
 import torch
 import torch.nn.functional as F
 from torch import nn
-from torch.nn.utils.fusion import fuse_conv_bn_eval
 
 from fastforks._core.mlx_cast import float32_call, to_float32, to_run_dtype
 from fastforks._core.patch import is_base, override
 from fastforks._core.tracing import in_onnx_export
 from fastforks.kernels import cfnet_volume, cudnn_hacc
 from fastforks.shared import mlx_wrap
+from fastforks.shared.bn_fold import fuse_conv_bn
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.stereo._runner import Forward, Runner
 
@@ -39,6 +39,26 @@ if TYPE_CHECKING:
     from fastforks.stereo._runner import Context
 
     Features = dict[str, torch.Tensor]
+
+    class _Hourglass(Protocol):
+        """`hourglass` / `hourglassup` (vendored, untyped): the stages `_hourglass_forward` runs."""
+
+        conv1: nn.Module
+        conv2: nn.Module
+        conv3: nn.Module
+        conv4: nn.Module
+        conv5: nn.Module
+        conv6: nn.Module
+        conv8: nn.Module
+        conv9: nn.Module
+        combine1: nn.Module
+        combine2: nn.Module
+        redir1: nn.Module
+        redir2: nn.Module
+
+    class _AddsInput(nn.Module):
+        _adds_input: bool  # `_plus_input`
+
 
 BATCHNORMS = (nn.BatchNorm2d, nn.BatchNorm3d)
 FP32_MODULES = ("dres0_5", "dres1_5", "dres0_6", "dres1_6")
@@ -67,7 +87,7 @@ def fold_batchnorms(module: nn.Module) -> int:
         for i in range(len(seq) - 1):
             conv, bn = seq[i], seq[i + 1]
             if isinstance(conv, (nn.Conv2d, nn.Conv3d, nn.ConvTranspose3d)) and isinstance(bn, BATCHNORMS):
-                seq[i] = fuse_conv_bn_eval(conv, bn, transpose=isinstance(conv, nn.ConvTranspose3d))
+                seq[i] = fuse_conv_bn(conv, bn)
                 seq[i + 1] = nn.Identity()
                 n += 1
     return n
@@ -289,21 +309,21 @@ def _adds_input_forward(m: nn.Module, x: torch.Tensor) -> torch.Tensor:
     return conv_residual(m, x, x)
 
 
-def _hourglass_forward(hg: nn.Module, x: torch.Tensor, *up_feats: torch.Tensor) -> torch.Tensor:
+def _hourglass_forward(hg: _Hourglass, x: torch.Tensor, *up_feats: torch.Tensor) -> torch.Tensor:
     """`hourglass` / `hourglassup` with both skip adds in the upsampling convs' BatchNorm epilogues, Mish in place."""
     from fastforks.shared.cnn_kernels import conv_residual  # noqa: PLC0415 - kernels only
 
     if up_feats:  # hourglassup: the 1/8 and 1/16 volumes join after each stride-2 conv
-        low = hg.conv2(hg.combine1(torch.cat((hg.conv1(x), up_feats[0]), dim=1)))  # ty: ignore[call-non-callable]
-        mid = hg.conv4(hg.combine2(torch.cat((hg.conv3(low), up_feats[1]), dim=1)))  # ty: ignore[call-non-callable]
+        low = hg.conv2(hg.combine1(torch.cat((hg.conv1(x), up_feats[0]), dim=1)))
+        mid = hg.conv4(hg.combine2(torch.cat((hg.conv3(low), up_feats[1]), dim=1)))
         up5, up6 = hg.conv8, hg.conv9
     else:
-        low = hg.conv2(hg.conv1(x))  # ty: ignore[call-non-callable]
-        mid = hg.conv4(hg.conv3(low))  # ty: ignore[call-non-callable]
+        low = hg.conv2(hg.conv1(x))
+        mid = hg.conv4(hg.conv3(low))
         up5, up6 = hg.conv5, hg.conv6
-    up = F.mish(conv_residual(up5, mid, hg.redir2(low)), inplace=True)  # ty: ignore[call-non-callable, invalid-argument-type]
+    up = F.mish(conv_residual(up5, mid, hg.redir2(low)), inplace=True)
     del low, mid
-    return F.mish(conv_residual(up6, up, hg.redir1(x)), inplace=True)  # ty: ignore[call-non-callable, invalid-argument-type]
+    return F.mish(conv_residual(up6, up, hg.redir1(x)), inplace=True)
 
 
 def _cuda_coarse(fl: Features, fr: Features, level: int, disps: int, groups: int) -> torch.Tensor:
@@ -342,7 +362,8 @@ class Kernels(Runner):
             setattr(self.net, name, nn.Identity())
         fe = self.net.feature_extraction
         for seq in (fe.upconv6, fe.upconv5, fe.upconv4, fe.upconv3):  # nearest 2x + 3x3 conv as one transposed conv
-            seq[0], seq[1][0] = nn.Identity(), up_deconv(seq[1][0])  # ty: ignore[invalid-assignment, not-subscriptable]
+            up = cast("nn.Sequential", seq[1])
+            seq[0], up[0] = nn.Identity(), up_deconv(cast("nn.Conv2d", up[0]))
         if not prepare_generic(self.net, ctx.device):
             msg = "kernels: no conv + BatchNorm run was fused (the module tree changed)"
             raise RuntimeError(msg)
@@ -358,7 +379,7 @@ class Kernels(Runner):
                 override(m, _hourglass_forward)
         for m in (self.net.dres1, self.net.confidence1_s3, self.net.confidence1_s2):
             override(m, _adds_input_forward)
-            m._adds_input = True  # noqa: SLF001  # ty: ignore[invalid-assignment]
+            cast("_AddsInput", m)._adds_input = True  # noqa: SLF001
         for name, m in keep.items():
             setattr(self.net, name, m)
         self._graphs = SmallShapeGraphs(

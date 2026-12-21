@@ -14,9 +14,13 @@ from typing import TYPE_CHECKING
 
 import torch
 
+from fastforks._core.patch import override
+from fastforks.edges._ops import to_detect_exact_cuda
 from fastforks.edges._runner import Forward, Runner, to_detect, to_input
+from fastforks.kernels import cv_resample
 from fastforks.kernels.vol_norm import prepare_image_norms
 from fastforks.shared import cnn_kernels, mlx_wrap
+from fastforks.shared.cuda_graphs import TunableImageStage
 
 from .net import Generator
 from .params import Params
@@ -25,9 +29,10 @@ if TYPE_CHECKING:
     from fastforks.edges._runner import Context
 
 
-class Portable(Runner):
+class Portable(TunableImageStage[torch.Tensor], Runner):
     """Upstream's generator in plain PyTorch, float32 or float16."""
 
+    _detect = staticmethod(to_detect)
     Params = Params
     dtypes = ("float32", "float16")
 
@@ -41,9 +46,12 @@ class Portable(Runner):
 
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """Line map `[B, H, W]` of `[B, 3, H, W]` RGB in `[0, 1]`."""
-        x = to_detect(image, self.ctx.params.short_side) / 255
-        y = self.net(x.to(self.dtype))[:, 0].float()
-        return {"edges": to_input(1 - y, image)}
+        x = self._detect(image, self.ctx.params.short_side) / 255
+        return {"edges": to_input(self._net(x.to(self.dtype)), image)}
+
+    def _forward_crop(self, x: torch.Tensor) -> torch.Tensor:
+        y = self.net(x)[:, 0].float()
+        return 1 - y
 
     def module(self) -> torch.nn.Module:
         """The network with its pre- and post-processing: `[B, 3, H, W]` in `[0, 1]` -> edges `[B, H, W]`."""
@@ -54,6 +62,7 @@ class Kernels(Portable):
     """Channels-last convolutions with fused instance normalization and channels-last reflection padding."""
 
     module = Runner.module
+    _detect = staticmethod(to_detect_exact_cuda)
 
     def __init__(self, ctx: Context) -> None:
         """Fuse the image instance norms and their adjacent ReLUs."""
@@ -62,6 +71,22 @@ class Kernels(Portable):
         cnn_kernels.load(ctx.device)
         cnn_kernels.prepare_convs(self.net)
         cnn_kernels.patch_reflection_pads(self.net)
+        head = self.net.model4
+        conv = head[1]
+        if (
+            ctx.device.type == "cuda"
+            and isinstance(head[-1], torch.nn.Sigmoid)
+            and isinstance(conv, torch.nn.Conv2d)
+            and conv.bias is not None
+            and conv.out_channels == 1
+            and conv.weight.shape[1:] == (64, 7, 7)
+            and "conv7_to1_sigmoid" in cv_resample.load(ctx.device).symbols
+        ):
+            # prepare_convs zero-pads the fp16 weights to 8 output channels: the first is the conv's
+            weight = conv.weight[:1].detach().float().permute(0, 2, 3, 1).reshape(-1).contiguous()
+            bias = conv.bias[:1].detach().float().contiguous()
+            # pad + 64 -> 1 7x7 conv + sigmoid in one kernel (512 x 896, Jetson Orin: cuDNN ~16 ms)
+            override(head, lambda _head, x: cv_resample.conv7_to1_sigmoid(x, weight, bias))
 
 
 RUNNERS = {"portable": Portable, "kernels": Kernels}

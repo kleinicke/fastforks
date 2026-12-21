@@ -151,7 +151,7 @@ class Corr:
     lookups for the normal (2 levels x (2r+1)) and the scale (len(scale_list) x (2sr+1)) iterations are one kernel."""
 
     def __init__(
-        self, fmap1: torch.Tensor, fmap2: torch.Tensor, radius: int, scale_list: list[torch.Tensor], scale_radius: float
+        self, fmap1: torch.Tensor, fmap2: torch.Tensor, radius: int, scale_list: torch.Tensor, scale_radius: float
     ) -> None:
         _, d, h, w = fmap1.shape
         f1 = fmap1[0].float().permute(1, 2, 0)  # [H, W, D]
@@ -159,7 +159,7 @@ class Corr:
         self.c0 = torch.bmm(f1, f2).div_(float(d) ** 0.5)  # [H, W1, W2]
         self.c1 = F.avg_pool2d(self.c0.view(h * w, 1, 1, w), [1, 2], stride=[1, 2]).view(h, w, w // 2)
         self.h, self.w, self.r, self.sr = h, w, radius, scale_radius
-        self.scales = torch.tensor(scale_list, device=fmap1.device, dtype=torch.float32)
+        self.scales = scale_list
         nch = (2 * (2 * radius + 1), len(scale_list) * (2 * scale_radius + 1))
         self.cpad = tuple((c + 7) // 8 * 8 for c in nch)  # lookup buffer widths: input channels of convc1, padded
 
@@ -230,6 +230,9 @@ def prepare_kernels(model: nn.Module, device: torch.device) -> None:
     if not (a.n_gru_layers == 3 and a.n_downsample == 2 and a.corr_levels == 2 and list(a.hidden_dims) == [128] * 3):
         msg = "DEFOM kernels path: 3 GRU levels, n_downsample 2, 2 correlation levels, hidden dims 128 only"
         raise ValueError(msg)
+    model.register_buffer(
+        "lookup_scales", torch.tensor(a.scale_list, device=device, dtype=torch.float32), persistent=False
+    )
     pretrained = model.defomencoder.depth_anything.pretrained
     use_fast_vit(
         pretrained, out_dtype=torch.bfloat16, fused=dpt_fused.load(device)
@@ -283,7 +286,7 @@ def forward_kernels(
     del inp
     ctx_u, ctx_s = _ctx(c_list, self.update_block), _ctx(c_list, self.scale_update_block)
     del c_list
-    corr = Corr(fmap1, fmap2, a.corr_radius, a.scale_list, a.scale_corr_radius)
+    corr = Corr(fmap1, fmap2, a.corr_radius, self.lookup_scales, a.scale_corr_radius)
     del fmap1, fmap2
     disp = disp.float().contiguous()
     lim = 2 ** (a.corr_levels - 1) * a.corr_radius

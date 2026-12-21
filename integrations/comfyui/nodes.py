@@ -1421,11 +1421,28 @@ class Interpolate(_Node):
                 **common(cls),
                 "multiplier": ("INT", {"default": 2, "min": 2, "max": 16}),
             },
-            "optional": PAIR_BATCH,
+            "optional": {
+                **PAIR_BATCH,
+                "reuse_features": (
+                    "BOOLEAN",
+                    {
+                        "default": True,
+                        "tooltip": "Share work above 2x. Disable to reduce peak memory.",
+                    },
+                ),
+            },
         }
 
     def run(  # noqa: PLR0913 - the node's inputs
-        self, *, frames: torch.Tensor, model: str, backend: str, dtype: str, multiplier: int, batch_size: int = 8
+        self,
+        *,
+        frames: torch.Tensor,
+        model: str,
+        backend: str,
+        dtype: str,
+        multiplier: int,
+        batch_size: int = 8,
+        reuse_features: bool = True,
     ) -> tuple[torch.Tensor]:
         """Interpolate between every pair of consecutive frames (`batch_size` pairs per model call)."""
         n = frames.shape[0]
@@ -1433,10 +1450,18 @@ class Interpolate(_Node):
             rgb = convert.frames(frames, 0, n, torch.device("cpu")).permute(0, 2, 3, 1)
             return (rgb.clamp(0, 1).to(_out_device()).contiguous(),)
         m = load(model, backend, dtype)
+        times = tuple(k / multiplier for k in range(1, multiplier))
+        many = getattr(m, "interpolate_many", None) if reuse_features and len(times) > 1 else None
+
+        def intermediate(a: torch.Tensor, b: torch.Tensor) -> list[torch.Tensor]:
+            if many is not None:
+                return [result.frame for result in many(a, b, timesteps=times)]
+            return [m(a, b, timestep=t).frame for t in times]
+
         if batch_size > 1:
 
             def pairs_of(a: torch.Tensor, b: torch.Tensor) -> list[list[torch.Tensor]]:
-                mids = [m(a, b, timestep=k / multiplier).frame for k in range(1, multiplier)]
+                mids = intermediate(a, b)
                 return [[t[i] for t in mids] for i in range(len(a))]
 
             between = each_pairs(frames, m, batch_size, pairs_of)
@@ -1447,7 +1472,7 @@ class Interpolate(_Node):
                 a = last.pop() if last else convert.frame(frames, i, m.device)
                 b = convert.frame(frames, i + 1, m.device)
                 last.append(b)
-                return [m(a, b, timestep=k / multiplier).frame for k in range(1, multiplier)]
+                return intermediate(a, b)
 
             between = each(n - 1, one)
         # the input frames are taken from the input where the output goes, not downloaded back from the model's device

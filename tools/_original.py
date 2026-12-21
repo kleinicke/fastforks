@@ -44,6 +44,8 @@ BF16 = {
     "romav2",
     "anysplat",
     "pi3",
+    "pi3x",
+    "loopmap",
     "insid3",
     "megaflow",
     "pointdit",
@@ -108,6 +110,19 @@ class Original:
             return self.fn(*args)
 
 
+_ENCODER_AUTOCAST = {"mvsplat", "depthsplat"}
+
+
+def _mixed_precision(fam: str, adapter: Any, fn: Any) -> Original:  # noqa: ANN401 - original adapter protocols
+    """Describe the precision actually selected by the adapter, leaving external autocast off."""
+    if fam in _ENCODER_AUTOCAST:
+        return Original(adapter, fn, outer=False, dtype="float16", how="autocast",
+                        note="torch.autocast(float16) around the encoder")  # fmt: skip
+    dt = "bfloat16" if fam in BF16 and fam not in NATIVE_HALF else "float16"
+    note = "the authors' float16 model option" if fam in NATIVE_HALF else f"the authors' mixed-precision option ({dt})"
+    return Original(adapter, fn, outer=False, dtype=dt, how="authors flag", note=note)
+
+
 def load(task: str, ref: str, tier: str, part: str = "call") -> Original:
     """Build `ref`'s original in `tier` (`upstream`, `upstream16`, `upstreamhalf`).
 
@@ -134,13 +149,8 @@ def load(task: str, ref: str, tier: str, part: str = "call") -> Original:
         build = lambda full, _fp16, _b=NETWORK[fam]: _b(adapter, full)  # noqa: E731
     if how == "fp32":
         o = Original(adapter, build(full, False), outer=False, dtype="float32", how="fp32")  # noqa: FBT003
-    elif how == "autocast" and fam in NATIVE_HALF:
-        o = Original(adapter, build(full, True), outer=False, dtype="float16", how="authors flag",  # noqa: FBT003
-                     note="the authors' float16 model option")  # fmt: skip
-    elif how == "autocast" and adapter.flag:
-        dt = "bfloat16" if fam in BF16 else "float16"
-        o = Original(adapter, build(full, True), outer=False, dtype=dt, how="authors flag",  # noqa: FBT003
-                     note=f"the authors' mixed-precision option ({dt})")  # fmt: skip
+    elif how == "autocast" and (fam in NATIVE_HALF or adapter.flag):
+        o = _mixed_precision(fam, adapter, build(full, True))  # noqa: FBT003
     elif how in {"autocast", "autocast-plain"}:  # upstreamac: autocast also where the authors have an own option
         o = Original(adapter, build(full, False), outer=True, dtype="float16", how="autocast",  # noqa: FBT003
                      note="torch.autocast(float16) around the call")  # fmt: skip
@@ -249,7 +259,26 @@ def _distill(full: str, fp16: bool) -> Any:  # noqa: ANN401, ARG001, FBT001
     return call
 
 
+def load_sam31_detector(model: Any, ref: str) -> None:  # noqa: ANN401 - transformers model
+    """Use the SAM 3.1 multiplex detector in both the speed and COCO reference adapters."""
+    from fastforks._core import registry  # noqa: PLC0415
+
+    card, variant = registry.resolve("promptable_segmentation", ref)
+    checkpoint = registry.weights(card, variant)[0]
+    _golden("sam3").native_detector(model, checkpoint)
+
+
+def _sam31(full: str, fp16: bool) -> Any:  # noqa: ANN401, FBT001 - adapter signature
+    """Keep the original SAM 3 image benchmark, replacing the detector before any precision conversion."""
+    adapter = bench().FAM["sam3"]
+    fn = adapter.build(full, fp16)
+    load_sam31_detector(adapter.model, full)
+    adapter.note = "transformers Sam3Model, native SAM 3.1 detector, geometry encoder enabled, text 'object'"
+    return fn
+
+
 _SPECIAL = {  # ref -> build(ref, fp16) where the bench adapter has none
+    "sam3.1": _sam31,
     "moge-3-vitl": _moge3,
     **{f"depth-anything-v2-metric-{d}-{s}": _dav2_metric for d in ("hypersim", "vkitti") for s in "sbl"},
     **{f"distill-any-depth-{s}": _distill for s in "sbl"},
@@ -1633,6 +1662,44 @@ def _loftr(a: Any, full: str, options: dict[str, Any] | None = None) -> Any:  # 
     return call
 
 
+def _deepforest(a: Any, full: str) -> Any:  # noqa: ANN401
+    """DeepForest's single-image predict_step using the reference recipe's torchvision RetinaNet."""
+    _, card, variant = full_ref("detection", full)
+    detector = _golden("deepforest").reference(card, variant).cuda()
+    a.note = "torchvision RetinaNet with the DeepForest weights and configuration, CUDA RGB to detections"
+    return lambda x: detector([x.float() / 255])[0]
+
+
+def _page(args: tuple[Any, ...]) -> tuple[Any, ...]:
+    from PIL import Image  # noqa: PLC0415
+
+    return (Image.fromarray(args[0].permute(1, 2, 0).cpu().numpy()),)
+
+
+def _table_transformer(a: Any, full: str) -> Any:  # noqa: ANN401
+    """Set TATR_SRC to microsoft/table-transformer at the card commit, including its detr/ directory."""
+    from fastforks._core import registry  # noqa: PLC0415
+
+    g = _golden("table_transformer")
+    root = Path(os.environ["TATR_SRC"])
+    _, card, variant = full_ref("detection", full)
+    kind = g.CONFIGS[variant.id]
+    fns = g.inference_functions((root / "src/inference.py").read_text(encoding="utf-8"))
+    labels = {v: k for k, v in fns["get_class_map"](kind).items()}
+    preprocess = g.preprocessing(fns, kind)
+    (checkpoint,) = registry.weights(card, variant)
+    net = g.reference(root, kind, checkpoint).cuda()
+    threshold = card.options["score_threshold"]
+    a.note = f"Microsoft DETR from decoded PIL RGB to CPU objects, score threshold {threshold}"
+
+    def call(page: Any) -> Any:  # noqa: ANN401
+        outputs = net([preprocess(page).cuda()])
+        objects = fns["outputs_to_objects"](outputs, page.size, labels)
+        return [obj for obj in objects if obj["score"] >= threshold]
+
+    return call
+
+
 def _dfine(a: Any, full: str) -> Any:  # noqa: ANN401
     """D-FINE, DEIM, LW-DETR, OWLv2, Grounding DINO as the COCO eval runs them (`tools/_original_coco.py`), RGB in."""
     import _original_coco  # noqa: PLC0415
@@ -2037,7 +2104,7 @@ class _Local:
         """The untimed conversion of the uint8 CUDA inputs to what the original's entry point takes."""
         return self._prep(args) if self._prep else args
 
-    def inputs(self, full: str) -> list[tuple[str, str, tuple[Any, ...]]]:  # noqa: ARG002 - the adapter signature
+    def inputs(self, full: str) -> list[tuple[str, str, tuple[Any, ...]]]:
         """(label, scene, args) per size: the images as uint8 CUDA CHW, then the call's other tensors (boxes)."""
         import torch  # noqa: PLC0415
 
@@ -2058,10 +2125,17 @@ class _Local:
                 mask=self.mask,
             ),
         )
+        if self.task == "multiview":
+            from fastforks._core import registry  # noqa: PLC0415 - load the family's input contract
+
+            card, _ = registry.resolve(self.task, full)
+            runner = registry.import_model(card).RUNNERS["portable"]
+            like._runner.min_views, like._runner.max_views = runner.min_views, runner.max_views  # noqa: SLF001
         out = []
         for h, w in self.sizes:
             args, kw = api.bench_inputs(like, BenchSize(h, w))
-            images = tuple((x.squeeze(0) * 255).round().byte() for x in args)
+            # Detection already returns uint8 CHW. Another multiply by 255 would wrap its pixels.
+            images = tuple(x if x.dtype == torch.uint8 else (x.squeeze(0) * 255).round().byte() for x in args)
             out.append((f"{h}x{w}", "synthetic (fastforks bench)", (*images, *kw.values())))
         return out
 
@@ -2347,8 +2421,57 @@ def _anysplat(a: Any, full: str, fp16: bool) -> Any:  # noqa: ANN401, FBT001 - a
     return call
 
 
+def _loopmap(a: Any, full: str, fp16: bool) -> Any:  # noqa: ANN401, FBT001 - adapter signature
+    """Meta LoopMap with default adaptive stopping. `FF_LOOPMAP_REPO` must contain the pinned commit.
+
+    Upstream always autocasts on CUDA. For the FP32 control only, disable both explicit BF16 contexts in a
+    temporary archive. Do not alter the user's checkout or global autocast settings.
+    """
+    import torch  # noqa: PLC0415
+    import torch.nn.functional as F  # noqa: PLC0415
+
+    from fastforks._core import registry  # noqa: PLC0415
+
+    card, variant = registry.resolve("multiview", full)
+    (weights,) = registry.weights(card, variant)
+    g = _golden("loopmap")
+    tree = g.reference_tree(Path(os.environ["FF_LOOPMAP_REPO"]), g.REF_COMMIT)
+    if not fp16:
+        for name in ("loopmap.py", "layers/image_encoder.py"):
+            path = tree / "loopmap/models" / name
+            text = path.read_text(encoding="utf-8")
+            flag = 'enabled=images.device.type == "cuda",'
+            if text.count(flag) != 1:
+                msg = f"LoopMap CUDA autocast changed in {name}"
+                raise ValueError(msg)
+            path.write_text(text.replace(flag, "enabled=False,"), encoding="utf-8")
+    # A speed sweep can load both tiers in one interpreter. Import each archive independently.
+    for name in tuple(sys.modules):
+        if name == "loopmap" or name.startswith("loopmap."):
+            del sys.modules[name]
+    sys.path.insert(0, str(tree))
+    from loopmap.inference import decode_cameras_and_points, inference_size_hw  # noqa: PLC0415  # ty: ignore[unresolved-import]
+    from loopmap.models import LoopMap  # noqa: PLC0415  # ty: ignore[unresolved-import]
+
+    net = LoopMap.from_checkpoint(weights, device="cuda")
+    a.COMMIT = g.REF_COMMIT
+    precision = "default CUDA BF16 autocast" if fp16 else "FP32 control with both CUDA autocasts disabled"
+    a.note = f"facebookresearch/loopmap@{a.COMMIT[:12]}, {precision}, adaptive stopping, long side 512"
+
+    def call(images: Any, *_: Any) -> Any:  # noqa: ANN401 - RGB only, no camera priors
+        x = images.float() / 255 if images.dtype == torch.uint8 else images.float()
+        hw = x.shape[-2:]
+        size = inference_size_hw(*hw, long_side=512)
+        x = F.interpolate(x, size, mode="bicubic", align_corners=False, antialias=True).clamp(0, 1)
+        out = net(x[None])
+        decode_cameras_and_points(out.pose_enc, out.depth)
+        return F.interpolate(out.depth, hw, mode="bilinear", align_corners=False)[0]
+
+    return call
+
+
 def _pi3(a: Any, full: str, fp16: bool) -> Any:  # noqa: ANN401, FBT001 - adapter signature
-    """Upstream `Pi3` as `tools/golden/pi3.py` (the runner's resizing, PIXEL_LIMIT 255000).
+    """Upstream Pi3 or Pi3X with the default 255,000-pixel network budget.
 
     `FF_PI3_REPO`: a checkout with the pinned commit. fp16 = the authors' bf16 autocast around the whole forward (their
     `example.py`).
@@ -2357,15 +2480,16 @@ def _pi3(a: Any, full: str, fp16: bool) -> Any:  # noqa: ANN401, FBT001 - adapte
 
     from fastforks._core import registry  # noqa: PLC0415
 
-    g = _golden("pi3")
     card, variant = registry.resolve("multiview", full)
+    g = _golden(card.family)
     (weights,) = registry.weights(card, variant)
     net = g.network(Path(os.environ["FF_PI3_REPO"]), Path(weights)).cuda()
-    a.note = f"yyfz/Pi3@{g.REF_COMMIT[:12]} Pi3.forward, PIXEL_LIMIT {g.PIXEL_LIMIT}"
+    a.COMMIT = g.REF_COMMIT
+    a.note = f"yyfz/Pi3@{g.REF_COMMIT[:12]} {card.family}.forward, PIXEL_LIMIT 255000"
 
     def call(images: Any, *_: Any) -> Any:  # noqa: ANN401 - [V, 3, H, W] uint8 (bench) or float 0-1 (eval); no cameras
         x = images.float() / 255 if images.dtype == torch.uint8 else images.float()
-        return g.predict(net, x, bf16=fp16)["depth"]
+        return g.predict(net, x, bf16=fp16, pixel_limit=255000)["depth"]
 
     return call
 
@@ -2471,9 +2595,14 @@ def _resplat(a: Any, full: str, fp16: bool) -> Any:  # noqa: ANN401, FBT001 - ad
     )
 
     @torch.inference_mode()
-    def call(images: Any, k: Any, c2w: Any, depth_range: Any) -> Any:  # noqa: ANN401, ARG001 - uint8 or 0-1 images
+    def call(images: Any, k: Any, c2w: Any, depth_range: Any = None) -> Any:  # noqa: ANN401 - RGB and camera tensors
         x = images.float() / 255 if images.dtype == torch.uint8 else images.float()
         ctx, _, _ = g.context(x, k, c2w, name, g.TRAIN_LONG_SIDE[name])
+        if depth_range is not None:
+            # DTU provides physical bounds in the same units as its camera translations.
+            near, far = depth_range
+            ctx["near"].fill_(near)
+            ctx["far"].fill_(far)
         out = enc(ctx, global_step=0)
         enc.forward_update(ctx, None, out["condition_features"], out["gaussians"], renderer)
         depth = out["depths"][0][:, None].float()
@@ -2788,8 +2917,8 @@ def _lingbot_map(a: Any, full: str, fp16: bool) -> Any:  # noqa: ANN401, FBT001 
     )
 
     @torch.inference_mode()
-    def call(images: Any) -> Any:  # noqa: ANN401 - [V, 3, H, W] uint8 CUDA
-        x = images.float() / 255
+    def call(images: Any, *_: Any) -> Any:  # noqa: ANN401 - RGB only, no camera priors
+        x = images.float() / 255 if images.dtype == torch.uint8 else images.float()
         h0, w0 = x.shape[-2:]
         f = g.LONG_SIDE / max(h0, w0)
         hn, wn = (max(14, round(v * f / 14) * 14) for v in (h0, w0))
@@ -2876,6 +3005,8 @@ LOCAL = {  # family -> adapter where the bench has none or a local one wins (flo
     "hrnet": _Local(
         "pose", _topdown, ((1080, 1920),), lambda a: (a[0].flip(0).permute(1, 2, 0).cpu().numpy(), a[1].cpu().numpy())
     ),
+    "deepforest": _Local("detection", _deepforest, ((800, 1344),)),
+    "table_transformer": _Local("detection", _table_transformer, ((800, 1344),), _page),
     "dfine": _Local("detection", _dfine, ((800, 1344),), lambda a: (a[0].permute(1, 2, 0).contiguous().cpu().numpy(),)),
     "lwdetr": _Local(
         "detection", _dfine, ((800, 1344),), lambda a: (a[0].permute(1, 2, 0).contiguous().cpu().numpy(),)
@@ -2978,6 +3109,8 @@ LOCAL = {  # family -> adapter where the bench has none or a local one wins (flo
     "matanyone": _LocalMatteMask("matting", _matanyone, ((1080, 1920),)),
     "anysplat": _LocalFp16("multiview", _anysplat, ((336, 518),)),
     "pi3": _LocalFp16("multiview", _pi3, ((336, 518),)),
+    "pi3x": _LocalFp16("multiview", _pi3, ((336, 518), (480, 640), (512, 640), (1080, 1920))),
+    "loopmap": _LocalFp16("multiview", _loopmap, ((336, 518), (480, 640), (512, 640), (1080, 1920))),
     "depthsplat": _LocalCameras("multiview", _depthsplat, ((336, 518),)),
     "mvsplat": _LocalCameras("multiview", _mvsplat, ((336, 518),)),
     "resplat": _LocalCameras("multiview", _resplat, ((480, 640),)),
@@ -2995,7 +3128,7 @@ def own_option(task: str, ref: str) -> bool:
     bu = bench()
     _, card, _ = full_ref(task, ref)
     a = LOCAL.get(card.family) or bu.FAM.get(card.family)
-    return card.family in NATIVE_HALF or bool(a is not None and a.flag)
+    return card.family in NATIVE_HALF or bool(a is not None and a.flag and card.family not in _ENCODER_AUTOCAST)
 
 
 def _cast(x: Any, src: Any, dst: Any) -> Any:  # noqa: ANN401

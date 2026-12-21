@@ -6,17 +6,20 @@ import importlib
 import threading
 import types
 from contextlib import nullcontext
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import torch
 
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.preprocess import IMAGENET_MEAN, IMAGENET_STD
 from fastforks.shared import mlx_wrap
-from fastforks.stereo._runner import Forward, Runner
+from fastforks.shared.cuda_graphs import TunablePairStage
+from fastforks.stereo._runner import Forward, IgevMetal, Runner
 
+from .net.geometry import FastGeoEncodingVolume
 from .net.inference import fold_for_inference, forward_fast
 from .net.monster import Monster
+from .net.update import ConvGRU
 from .params import Params
 
 if TYPE_CHECKING:
@@ -85,7 +88,18 @@ def _net(ctx: Context) -> Monster:
     return net.eval().to(ctx.device)
 
 
-class Portable(Runner):
+class _Mono(TunablePairStage["tuple[torch.Tensor, list[torch.Tensor], list[torch.Tensor]]"], Runner):
+    """Only capture the encoder. Scale alignment selects valid pixels from each new prediction."""
+
+    net: torch.nn.Module
+
+    def _forward_pair(
+        self, left: torch.Tensor, right: torch.Tensor
+    ) -> tuple[torch.Tensor, list[torch.Tensor], list[torch.Tensor]]:
+        return cast("Monster", self.net).infer_mono(left, right)
+
+
+class Portable(_Mono):
     """Plain PyTorch: BatchNorm as fp32 affine, pure fp16 (CUDA) or fp32 weights, NHWC on CUDA, SDPA ViT attention."""
 
     deterministic_cudnn = True
@@ -104,14 +118,16 @@ class Portable(Runner):
 
     def __call__(self, left: torch.Tensor, right: torch.Tensor) -> dict[str, torch.Tensor]:
         """Disparity of a padded batch."""
-        return {"disparity": self._run(self.net, left, right)}
+        return {
+            "disparity": forward_fast(self.net, left, right, iters=self.ctx.params.iters, encode=self._run_pair)[:, 0]
+        }
 
     def module(self) -> torch.nn.Module:
         """The network; returns the disparity."""
         return Forward(self.net, self._run)
 
 
-class Kernels(Runner):
+class Kernels(_Mono):
     """Our kernels: fused GRUs / lookups, fp16-accumulate convolutions, fastbb ViT, fp16 NHWC."""
 
     Params = Params
@@ -127,27 +143,15 @@ class Kernels(Runner):
 
     def __call__(self, left: torch.Tensor, right: torch.Tensor) -> dict[str, torch.Tensor]:
         """Disparity of a padded pair."""
-        return {"disparity": self._forward(self.net, left, right, iters=self.ctx.params.iters)[:, 0]}
+        return {
+            "disparity": self._forward(self.net, left, right, iters=self.ctx.params.iters, encode=self._run_pair)[:, 0]
+        }
 
 
-class MetalKernels(Portable):
+class MetalKernels(IgevMetal, Portable):
     """Apple MPS: the portable network with Metal kernels for the geometry / correlation lookup and the ConvGRUs."""
 
-    module = Runner.module  # the Metal kernels are not exportable
-
-    def __init__(self, ctx: Context) -> None:
-        """Build the network and switch it to the Metal kernels."""
-        super().__init__(ctx)
-        from fastforks._core import mps  # noqa: PLC0415 - MPS only
-
-        mps.adapt(self.net)  # the faster / fp16-capable transposed convolutions, as for the portable runner
-        from fastforks.kernels import stereo_metal  # noqa: PLC0415 - needs the kernel library
-        from fastforks.kernels.stereo_metal.modules import patch_igev  # noqa: PLC0415
-
-        from .net.geometry import FastGeoEncodingVolume  # noqa: PLC0415
-        from .net.update import ConvGRU  # noqa: PLC0415
-
-        patch_igev(self.net, FastGeoEncodingVolume, ConvGRU, stereo_metal.load(ctx.device))
+    geo, gru = FastGeoEncodingVolume, ConvGRU
 
 
 RUNNERS = {

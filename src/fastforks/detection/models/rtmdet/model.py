@@ -27,7 +27,6 @@ kept), captured when a shape comes a second time.
 
 from __future__ import annotations
 
-import copy
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -198,7 +197,7 @@ class Kernels(Portable):
     def __init__(self, ctx: Context) -> None:
         """The portable network, then its optimized copy and the graph cache."""
         super().__init__(ctx)
-        self.net = optimize(copy.deepcopy(self.net.float()), mode="kernels", device=ctx.device, family="cnn")
+        self.net = optimize(self.net.float(), mode="kernels", device=ctx.device, family="cnn")
         self.graphs = GraphCache(self._eager, graphs=2) if ctx.params.cuda_graphs else None  # one image + one batch
         # the resize to the canvas, a graph of its own per input shape: about 40 small launches; images of varying
         # sizes still replay the network graph, which only depends on the batch size

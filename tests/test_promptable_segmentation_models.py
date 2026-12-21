@@ -5,6 +5,7 @@ from __future__ import annotations
 import threading
 from typing import TYPE_CHECKING, cast
 
+import numpy as np
 import pytest
 import torch
 
@@ -126,6 +127,42 @@ def test_kernels_graph_cache_per_bucket():
 
 @pytest.mark.model
 @pytest.mark.gpu
+@pytest.mark.parametrize("mode", ["portable", "kernels"])
+def test_sam3_fresh_image_defers_fine_levels(mode, monkeypatch):
+    """Eager calls use the two fine pyramid levels only after a score survives."""
+    model = _load(mode, "cuda", cuda_graphs=False)
+    runner = cast("Portable | Kernels", model._runner)
+    assert runner.direct_concepts
+    original = runner._detection_level
+    calls = []
+
+    def level(trunk, index):
+        calls.append(index)
+        return original(trunk, index)
+
+    monkeypatch.setattr(runner, "_detection_level", level)
+    empty = model(IMAGE, text=TEXT, score_threshold=1.0)
+    assert calls == [-1]
+    assert empty.masks.shape == (0, *IMAGE.shape[:2])
+    calls.clear()
+    kwargs = {"text": TEXT, "input_boxes": [[12, 14, 127, 154]], "score_threshold": 1e-8}
+    actual = model(IMAGE, **kwargs)
+    assert len(actual.scores) > 0
+    assert calls == [-1, 0, 1]
+    calls.clear()
+    with monkeypatch.context() as patch:
+        patch.setattr(type(runner), "direct_concepts", False)
+        expected = model(IMAGE, **kwargs)
+    for field in ("scores", "boxes", "masks"):
+        assert torch.equal(getattr(actual, field), getattr(expected, field))
+    emb = model.get_image_embeddings(IMAGE)
+    model(emb, text=TEXT)
+    model(IMAGE, text=TEXT, score_threshold=0)
+    assert not calls
+
+
+@pytest.mark.model
+@pytest.mark.gpu
 def test_sam3_portable_skips_masks_for_empty_selection(monkeypatch):
     """An empty score selection skips decoding while surviving queries still get their masks."""
     m = _load("portable", "cuda")
@@ -163,7 +200,16 @@ def test_sam3_can_disable_graph_capture(monkeypatch):
         pytest.fail("disabled graph cache received a request")
 
     monkeypatch.setattr(r.cache, "run", unexpected_capture)
+    encoded = []
+    encode = r._encode_text
+
+    def counted(prompt):
+        encoded.append(prompt)
+        return encode(prompt)
+
+    monkeypatch.setattr(r, "_encode_text", counted)
     results = [m(emb, text=TEXT) for _ in range(2)]
+    assert encoded == [TEXT]
     assert not r.cache.graphs
     torch.testing.assert_close(results[0].masks, results[1].masks, rtol=0, atol=0)
     m.release_graphs()
@@ -259,3 +305,44 @@ def test_insid3_linkage_host_tail_matches_device_rounds(monkeypatch: pytest.Monk
     assert int(labels[0].max()) > 1
     assert torch.equal(labels[0], labels[10**9])
     assert torch.equal(labels[0], labels[128])
+
+
+@pytest.mark.model
+@pytest.mark.gpu
+@pytest.mark.parametrize("mode", ["portable", "kernels"])
+def test_sam3_reusable_geometry_and_selected_masks(mode: Mode, monkeypatch):
+    model = _load(mode, "cuda", cuda_graphs=False)
+    runner = cast("Kernels | Portable", model._runner)
+    emb = model.get_image_embeddings(IMAGE)
+    features = dict(emb.features)
+    plain = {k: v for k, v in features.items() if k.startswith("fpn")}
+    assert features["first_image"].shape == (1, 72 * 72, 256)
+    assert features["first_image"].dtype == torch.float16
+    assert features["text_geometry"].shape == (1, 1, 256)
+    with model._session():
+        for boxes in (None, _boxes(2)[0]):
+            all_queries = runner.segment_concept(plain, TEXT, boxes)
+            cached = runner.segment_concept(features, TEXT, boxes)
+            torch.testing.assert_close(cached, all_queries, rtol=0, atol=0)
+            threshold = all_queries["scores"].median().item()
+            expected = runner.select_concepts(all_queries, threshold)
+            with monkeypatch.context() as patch:
+                patch.setattr(torch, "nonzero", lambda *_: pytest.fail("already filtered by the CUDA detector"))
+                actual = runner.selected_concepts(features, TEXT, boxes, None, threshold=threshold)
+            for key in ("scores", "boxes"):
+                torch.testing.assert_close(actual[key], expected[key], rtol=0, atol=0)
+            assert torch.equal(actual["pred_masks"] > 0, expected["pred_masks"] > 0)
+
+
+@pytest.mark.model
+@pytest.mark.gpu
+def test_sam3_batched_embedding_geometry():
+    """Each image in a batch owns its no-box embedding, including after indexing."""
+    model = _load("kernels", "cuda", cuda_graphs=False)
+    images = [IMAGE, image(240, 320, seed=7)]
+    batched = model.get_image_embeddings(np.stack(images))
+    assert len(batched) == len(images)
+    for i, pixels in enumerate(images):
+        single = model.get_image_embeddings(pixels)
+        for key in ("fpn2", "text_geometry", "first_image"):
+            torch.testing.assert_close(batched[i].features[key], single.features[key], atol=0, rtol=0)

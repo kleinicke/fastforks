@@ -1,8 +1,8 @@
 """A card's float16 weights copy changes nothing: the float16 network built from it equals the one built from float32.
 
 For every `fp16` copy a card serves, on CUDA and in each mode of the card: load the model once with the float32 file
-only (cast on load, as always), once with only the float16 copy available (offline, no float32 file on the search
-path: `Context.weights` serves the copy), and compare every tensor the runner holds bit for bit
+only (cast on load, as always), then with only the float16 copies available. For bundles also test each conversion
+on its own with the remaining originals. Compare every tensor the runner holds bit for bit
 (`tools/fp16_identity.py`,
 which also finds what a float32-only tensor, a folded norm or a repacked kernel weight would change), then the golden
 call's outputs bit for bit. A model for which this fails must not carry `fp16` (reconvert with `--keep`).
@@ -11,6 +11,7 @@ call's outputs bit for bit. A model for which this fails must not carry `fp16` (
 from __future__ import annotations
 
 import gc
+import hashlib
 import shutil
 
 import pytest
@@ -20,7 +21,7 @@ import test_golden as tg
 from fastforks._core import registry
 from fastforks._core.files import locate
 from fastforks._core.registry import WEIGHTS_PATH_ENV
-from fp16_identity import compare, final_tensors, materialize  # tools/, on the test path
+from fp16_identity import compare, final_tensors, materialize, original_weights
 
 WIRED = sorted(
     (v.ref, card.family, task)
@@ -50,7 +51,13 @@ def _loaded(ref: str, mode: str, want: dict) -> tuple[dict[str, torch.Tensor], d
     try:
         calls, _ = tg.calls_of(m, ref, want, built=tg.gpu_built(ref, mode))
         materialize(m)
-        return final_tensors(m), {k: v.detach().cpu() for k, v in calls[-1].items() if torch.is_tensor(v)}
+        outputs = {
+            f"{i}.{key}": tensor.detach().cpu()
+            for i, call in enumerate(calls)
+            for key, tensor in call.items()
+            if torch.is_tensor(tensor)
+        }
+        return final_tensors(m), outputs
     finally:
         del m
         gc.collect()
@@ -70,19 +77,46 @@ def test_float16_copy_is_bit_identical(ref, family, task, mode, tmp_path, monkey
     if mode not in card.modes:
         pytest.skip(f"{ref} has no {mode}")
     want = tg.golden(ref)
-    a_tensors, a_out = _loaded(ref, mode, want)  # float32 file(s) (the search path / cache as configured)
+    with original_weights():
+        a_tensors, a_out = _loaded(ref, mode, want)
     variant = next(v for _, v in registry.cards(task).values() if v.ref == ref)
-    only16 = tmp_path / "only16"
-    only16.mkdir()
-    for spec in variant.weights:
-        assert spec.fp16 is not None, f"{ref}: {spec.name} has no fp16 copy (all of a variant's files are wired)"
-        shutil.copyfile(locate(spec.fp16, group=family, env_var=WEIGHTS_PATH_ENV), only16 / spec.fp16.name)
-    monkeypatch.setenv(WEIGHTS_PATH_ENV, str(only16))
-    monkeypatch.setenv("FASTFORKS_CACHE", str(tmp_path / "empty-cache"))
-    monkeypatch.setenv("FASTFORKS_OFFLINE", "1")  # the float32 file is nowhere: only the copy can serve
-    served = [p.name for p in registry.weights(card, variant, half=True, allow_download=False)]
-    assert served == [s.fp16.name for s in variant.weights], f"{ref}: the float16 copy is not what serves ({served})"
-    b_tensors, b_out = _loaded(ref, mode, want)
+    pins = [i for i, spec in enumerate(variant.weights) if spec.fp16 is not None]
+    assert pins, f"{ref}: no converted checkpoint"
+    # A user can have just the detector or just the recognizer in the local cache.
+    groups = [pins]
+    if len(pins) > 1:
+        groups.extend([i] for i in pins)
+    for j, indices in enumerate(groups):
+        folder = tmp_path / str(j)
+        folder.mkdir()
+        expected = []
+        for i, spec in enumerate(variant.weights):
+            selected = spec
+            if i in indices:
+                assert not spec.name.endswith((".json", ".txt", ".yml", ".yaml")), spec.name
+                assert spec.fp16 is not None
+                selected = spec.fp16
+            dest = folder / selected.name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(locate(selected, group=family, env_var=WEIGHTS_PATH_ENV), dest)
+            expected.append(dest.name)
+        with monkeypatch.context() as mp:
+            mp.setenv(WEIGHTS_PATH_ENV, str(folder))
+            mp.setenv("FASTFORKS_CACHE", str(folder / "empty-cache"))
+            mp.delenv("FASTFORKS_READ_CACHES", raising=False)
+            mp.setenv("HF_HUB_CACHE", str(folder / "empty-hub"))
+            mp.setenv("TORCH_HOME", str(folder / "empty-torch"))
+            mp.setenv("FASTFORKS_OFFLINE", "1")
+            served = [p.name for p in registry.weights(card, variant, half=True, allow_download=False)]
+            assert served == expected, f"{ref}: expected {expected}, served {served}"
+            actual = _loaded(ref, mode, want)
+        _assert_identical(ref, mode, (a_tensors, a_out), actual)
+        del actual
+
+
+def _assert_identical(ref, mode, original, converted):
+    a_tensors, a_out = original
+    b_tensors, b_out = converted
     result = compare(a_tensors, b_tensors)
     assert result["identical"], f"{ref} {mode}: {result['differences']} tensors differ, e.g. {result['first']}"
     assert a_out.keys() == b_out.keys()
@@ -93,6 +127,55 @@ def test_float16_copy_is_bit_identical(ref, family, task, mode, tmp_path, monkey
         assert torch.equal(x.reshape(-1).view(torch.uint8), y.reshape(-1).view(torch.uint8)), (
             f"{ref} {mode}: output {k}"
         )
+
+
+def test_tensor_digest_matches_contiguous_bytes():
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    values = [torch.empty(0), torch.tensor(-0.0), torch.arange(24, dtype=torch.bfloat16).reshape(4, 6).T]
+    for tensor in values:
+        model = SimpleNamespace(_runner=SimpleNamespace(table=tensor))
+        digest = final_tensors(model, digest=True)["runner.table"]
+        raw = tensor.contiguous().reshape(-1).view(torch.uint8).numpy().tobytes()
+        assert digest == (str(tensor.dtype), tuple(tensor.shape), hashlib.sha256(raw).hexdigest())
+
+
+def test_packed_weights_captured_by_wrapped_forwards():
+    """Detect a changed projection even after the runner has discarded the original layer."""
+    from functools import partial  # noqa: PLC0415
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    def make_model(value):
+        packed = torch.tensor([value])
+        runner = SimpleNamespace()
+
+        @torch.no_grad()
+        def forward(x, bias, scale, *, offset):
+            return runner, (x * packed + bias) * scale + offset
+
+        runner.forward = partial(forward, bias=torch.zeros(1), scale=torch.ones(1), offset=torch.zeros(1))
+        return SimpleNamespace(_runner=runner)
+
+    before, after = (final_tensors(make_model(v), digest=True) for v in (1.0, 1.5))
+    assert len(before) == 4
+    assert [k.split(".")[-1] for k in before if before[k] != after[k]] == ["packed"]
+
+
+def test_forward_defaults_and_empty_closure_cells():
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    weight, bias = torch.ones(3), torch.zeros(3)
+    unused = None
+
+    def forward(x, w=weight, *, b=bias):
+        return x * w + b if x is not None else unused
+
+    (cell,) = forward.__closure__ or ()
+    del cell.cell_contents
+    model = SimpleNamespace(_runner=SimpleNamespace(forward=forward))
+    tensors = final_tensors(model)
+    assert len(tensors) == 2
+    assert sorted(t.sum().item() for t in tensors.values()) == [0, 3]
 
 
 def test_materialize_builds_lazy_runner_state_before_tensors_are_collected():
@@ -114,6 +197,35 @@ def test_materialize_builds_lazy_runner_state_before_tensors_are_collected():
     assert "runner.built" in final_tensors(Model)
 
 
+def test_samurai_coarse_neck_is_checked_even_on_an_image_load():
+    """The default SAM 2 Small runner rounds these tensors before the optional SAMURAI path is enabled."""
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    from fp16_autokeep import map_path  # noqa: PLC0415
+
+    state = {
+        f"image_encoder.neck.convs.{i}.conv.{field}": torch.tensor([1.0001])
+        for i in (0, 1)
+        for field in ("weight", "bias")
+    }
+
+    class Context:
+        variant = SimpleNamespace(ref="sam2.1-hiera-small@1")
+        mode = "portable"
+
+        def state_dict(self, *, key):
+            return {"model": state}[key]
+
+    model = SimpleNamespace(_runner=SimpleNamespace(ctx=Context()))
+    before = final_tensors(model, digest=True)
+    name = "image_encoder.neck.convs.0.conv.weight"
+    state[name] = state[name].half().float()
+    after = final_tensors(model, digest=True)
+    changed = [key for key, value in before.items() if after[key] != value]
+    assert changed == [f"checkpoint[{name!r}]"]
+    assert map_path(changed[0], list(state)) == [name]
+
+
 def test_cellpose_scores_do_not_depend_on_the_order_of_atomic_adds():
     """The per-instance mean probability is a fixed-order sum: two runs (and the float16 copy) give the same bits."""
     from fastforks.detection.models.cellpose_sam.model import instances  # noqa: PLC0415
@@ -127,3 +239,21 @@ def test_cellpose_scores_do_not_depend_on_the_order_of_atomic_adds():
         want = torch.sigmoid(prob[sel].double()).mean().float()
         i = int((out["masks"][:, sel].all(1)).nonzero()[0])
         assert torch.equal(out["scores"][i], want)
+
+
+def test_identity_captures_outputs_before_and_after_plan_build(monkeypatch):
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    ref = "identity-test"
+    model = SimpleNamespace(_runner=SimpleNamespace())
+    api = SimpleNamespace(load=lambda *_args, **_kwargs: model)
+    calls = [{"scores": torch.tensor([value])} for value in (0.25, 0.75)]
+    monkeypatch.setitem(tg.TASK, ref, ref)
+    monkeypatch.setitem(tg.API, ref, api)
+    monkeypatch.setattr(tg, "options", lambda *_: {})
+    monkeypatch.setattr(tg, "gpu_built", lambda *_: True)
+    monkeypatch.setattr(tg, "calls_of", lambda *_args, built: (calls if built else calls[:1], None))
+    _, outputs = _loaded(ref, "kernels", {})
+    assert set(outputs) == {"0.scores", "1.scores"}
+    for i, call in enumerate(calls):
+        assert torch.equal(outputs[f"{i}.scores"], call["scores"])

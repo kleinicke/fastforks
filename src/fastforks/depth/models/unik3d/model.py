@@ -12,7 +12,6 @@ so no intrinsics are returned. Upstream runs everything under fp16 autocast on C
 
 from __future__ import annotations
 
-import math
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -161,12 +160,15 @@ class Portable(Runner):
         """Build the network."""
         super().__init__(ctx)
         _check(ctx)
-        self.net = _net(ctx).to(ctx.device)
-        sdpa_attention(self.net)
+        self.net = _net(ctx)
         self.half = ctx.dtype == "float16"
         if self.half:  # fp16 encoder, fp16 decoder weights under autocast (no per-call weight casts)
+            # cast on the host, upload once (an Orin Nano ran out of memory holding the float32 copy too)
             pure_half(self.net.pixel_encoder, channels_last=False)
             half_weights(self.net.pixel_decoder)
+        self.net.to(ctx.device)
+        sdpa_attention(self.net)
+        if self.half:
             for m in self.net.pixel_decoder.modules():
                 if isinstance(m, nn.Conv2d) and m.padding_mode == "reflect" and m.padding == (1, 1):
                     override(m, _refl_conv)
@@ -213,23 +215,16 @@ class Portable(Runner):
 
 
 # ------------------------------------------------------------------------------------------------ kernels
-from fastforks.depth.models.depth_anything_v2.fused import FusedViT  # noqa: E402 - the dpt_fused ViT
-from fastforks.kernels.dpt_fused import ACT_GELU, DptFused  # noqa: E402
+from fastforks.kernels.dpt_fused import ACT_GELU, DptFused, shuffle_weights  # noqa: E402
 from fastforks.kernels.dpt_fused import load as load_dpt_fused  # noqa: E402
 from fastforks.kernels.fastbb import Flash64  # noqa: E402
+from fastforks.shared.depth_anything_v2.fused import FusedViT  # noqa: E402 - the dpt_fused ViT
 
 SLOPE = 0.01  # nn.LeakyReLU default
 
 
 class _ViT(FusedViT):
     """`FusedViT` with UniK3D's position table (resized by output size, `interpolate_offset` 0) and class tokens."""
-
-    def interpolate_pos(self, h0: int, w0: int) -> torch.Tensor:
-        """Upstream `interpolate_pos_encoding` for an `h0 x w0` grid (bicubic in fp32, by output size)."""
-        pe = self.pos_fp32.to(self.vit.pos_embed.device)
-        m = math.isqrt(pe.shape[1] - 1)
-        p = F.interpolate(pe[:, 1:].reshape(1, m, m, -1).permute(0, 3, 1, 2), size=(h0, w0), mode="bicubic")
-        return torch.cat([pe[:, :1], p.permute(0, 2, 3, 1).flatten(1, 2)], 1)
 
     def layer_tokens(self, x: torch.Tensor) -> list[torch.Tensor]:
         """Normalised network input `[B, 3, H, W]` -> normalised tokens `[B, 1 + h * w, C]` (fp16) of `LAYERS`."""
@@ -347,12 +342,7 @@ class Kernels(Runner):
             ws = [_w(blk.q), _w(blk.kv), _w(blk.out), _w(m.proj1), _b(m.proj1), _w(m.proj2), _b(m.proj2)]
             self.prompts.append((*norms, *(t.to(dev) for t in ws)))
         self.latents = (_w(rm.to_latents).to(dev), _b(rm.to_latents).to(dev))
-        self.pf = []
-        for pf in rm.process_features:
-            s = pf.stride[0]
-            w = pf.weight.detach().half()  # [Cin, Cout, s, s] -> rows (a, b, cout)
-            wg = w.permute(2, 3, 1, 0).reshape(s * s * w.shape[1], w.shape[0]).contiguous().to(dev)
-            self.pf.append((s, wg, pf.bias.detach().half().repeat(s * s).to(dev)))
+        self.pf = [shuffle_weights(pf, dev) for pf in rm.process_features]
         self.ups = []
         for u in rm.ups:
             rcus = [tuple(t.to(dev) for t in (*_conv_w(r.conv1), *_conv_w(r.conv2, r.gamma))) for r in u.convs]
@@ -404,7 +394,7 @@ class Kernels(Runner):
         del toks, feats, emb
         z = k.gemm(cond.pop(0), *self.latents).view(b, h, w, -1)
         for i, (rcus, wu, bu) in enumerate(self.ups):
-            s, wg, bg = self.pf[i]
+            wg, bg, s = self.pf[i]
             if s == 1:
                 k.gemm(cond.pop(0), wg, bg, res=z, out=z)
             else:

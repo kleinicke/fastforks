@@ -8,7 +8,7 @@ Input: a rectified left / right image pair. Output: a disparity map (pixels, lef
 
 Measured on RTX 5060 Ti, torch 2.14.1+cu130; `fastforks bench MODEL --size HxW` measures yours. The summary uses one input, 994x1482: kernels time with its speed-up over the faster original run, and kernels peak reserved memory with its ratio to the smaller original one. Where measured (one variant per family), a variant's table also lists portable under `torch.compile` and the fp16 TensorRT engine of portable ([export](../export.md); memory: the engine's device memory + torch's peak). – = not measured; no kernels = the family has no kernels backend (reason under its table). Reserved memory is the allocator's cache: kernels (CUDA graphs, cuDNN workspaces) can reserve a few percent to some tens of percent more than portable at the same allocated peak. The accuracy column is lower-is-better (ETH3D bad > 1 px (%)).
 
-Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 Pro 16 GB (MLX, fp16)](../devices/apple-m1-pro-mlx-16gb.md), [NVIDIA L4](../devices/l4-22gb.md), [NVIDIA L40S](../devices/l40s-44gb.md), [NVIDIA A10](../devices/a10-22gb.md), [NVIDIA A100-SXM4-40GB](../devices/a100-sxm4-40gb.md), [NVIDIA RTX PRO 6000](../devices/rtx-pro-6000-96gb.md); [across devices](../benchmarks.md#other-devices).
+Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 Pro 16 GB (MLX, fp16)](../devices/apple-m1-pro-mlx-16gb.md), [NVIDIA L4](../devices/l4-22gb.md), [NVIDIA L40S](../devices/l40s-44gb.md), [NVIDIA A10](../devices/a10-22gb.md), [NVIDIA A100-SXM4-40GB](../devices/a100-sxm4-40gb.md), [NVIDIA RTX PRO 6000](../devices/rtx-pro-6000-96gb.md), [Jetson Orin Nano Super 8 GB](../devices/jetson-orin-nano-super-8gb.md); [across devices](../benchmarks.md#other-devices).
 
 | model | commercial | ETH3D bad > 1 px (%) ↓ | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|---|
@@ -37,7 +37,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`foundationstereo-vit-l`](#foundationstereo) | no | 0.65 ? | 1438, 2.9x | 3806, 0.43x |
 | [`foundationstereo-vit-s`](#foundationstereo) | no | 1.10 ? | 1114, 3.2x | 2794, 0.38x |
 | [`great-igev-eth3d`](#great_igev) | yes | 0.49 † | 393 | 1730 |
-| [`great-igev-kitti`](#great_igev) | yes | 23.36 | 392 | 1730 |
+| [`great-igev-kitti`](#great_igev) | yes | 23.36 | 391 | 1732 |
 | [`great-igev-middlebury`](#great_igev) (max_disp 768) | yes | 27.53 ? | 579 | 2628 |
 | [`great-igev-sceneflow`](#great_igev) | yes | 4.44 | 392 | 1730 |
 | [`gwcnet-g-sceneflow`](#gwcnet) | yes | 9.59 | 131, 2.7x | 1816, 0.34x |
@@ -61,9 +61,9 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`mocha-v1-sceneflow`](#mocha_stereo) | yes | 4.35 | 451, 3.2x | 1676, 0.42x |
 | [`mocha-v2-sceneflow`](#mocha_stereo) | yes | 3.82 | 446, 2.9x | 1674, 0.42x |
 | [`monster-mix-all`](#monster) | no | 1.25 † | 623 | 2200 |
-| [`monster-plusplus-mix-all`](#monster_plusplus) | no | 1.08 ? | 639, 6.8x | 2198, 0.34x |
+| [`monster-plusplus-mix-all`](#monster_plusplus) | no | 1.08 ? | 635, 6.8x | 2198, 0.34x |
 | [`monster-sceneflow`](#monster) | no | 1.34 | 624 | 2200 |
-| [`nmrf-sceneflow`](#nmrf) | yes | 3.81 | 196, 1.6x | 970, 0.47x |
+| [`nmrf-sceneflow`](#nmrf) | yes | 3.81 | 164, 1.9x | 924, 0.45x |
 | [`psmnet-sceneflow`](#psmnet) | yes | 15.13 | 140 | 1960 |
 | [`raft-stereo-eth3d`](#raft_stereo) | yes | 2.61 † | 275 | 738 |
 | [`raft-stereo-middlebury`](#raft_stereo) | yes | 2.79 | 274 | 758 |
@@ -97,8 +97,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `aanet-sceneflow` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 289<br>178<br>115<br>75.9<br>91.8<br>91.2 | 1785 / 1962<br>1000 / 1126<br>849 / 1076<br>539 / 866<br>754 / 928<br>602 / 620 |
-| `aanet-plus-sceneflow` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 263<br>194<br>148<br>77.5<br>143<br>202 | 3618 / 3896<br>3652 / 3784<br>1142 / 1506<br>677 / 922<br>3020 / 3716<br>1786 / 1834 |
+| `aanet-sceneflow` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 289 (Middlebury 2014 half)<br>178 (Middlebury 2014 half)<br>115 (Middlebury 2014 half)<br>75.9 (Middlebury 2014 half)<br>91.8 (synthetic)<br>91.2 (synthetic) | 1785 / 1962<br>1000 / 1126<br>849 / 1076<br>539 / 866<br>754 / 928<br>602 / 620 |
+| `aanet-plus-sceneflow` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 263 (Middlebury 2014 half)<br>194 (Middlebury 2014 half)<br>148 (Middlebury 2014 half)<br>77.5 (Middlebury 2014 half)<br>143 (synthetic)<br>202 (synthetic) | 3618 / 3896<br>3652 / 3784<br>1142 / 1506<br>677 / 922<br>3020 / 3716<br>1786 / 1834 |
 
 <details><summary>Details</summary>
 
@@ -108,7 +108,7 @@ Commercial use: yes.
 - Licence evidence: <https://github.com/haofeixu/aanet/blob/8d0d747e69bbdba43e2578b60ad7df63ba7fdac2/LICENSE>
 - Training data: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa)
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `deform_conv`, `igev`, `cutlass_conv`, `cudnn_hacc`
+- Kernel libraries: `deform_conv`, `igev`, `cutlass_conv`, `cudnn_hacc`, `hitnet_conv`
 - Variants: `aanet-sceneflow`, `aanet-plus-sceneflow`
 - Outputs: disparity
 - Input size:
@@ -144,8 +144,8 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `aanet-sceneflow` | 0.00421 / 0.04773 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `deform_conv@a38662ea1bfc:sm_120`, `igev@9e0975f1e04d:sm_120` |
-| `aanet-plus-sceneflow` | 0.00298 / 0.02123 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `deform_conv@a38662ea1bfc:sm_120`, `igev@9e0975f1e04d:sm_120` |
+| `aanet-sceneflow` | 0.00553 / 0.06646 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `deform_conv@29c8fd39a934:sm_120`, `hitnet_conv@2f47e916a370:sm_120`, `igev@9e0975f1e04d:sm_120` |
+| `aanet-plus-sceneflow` | 0.00313 / 0.0242 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `deform_conv@29c8fd39a934:sm_120`, `hitnet_conv@2f47e916a370:sm_120`, `igev@9e0975f1e04d:sm_120` |
 
 ### Limitations
 
@@ -164,10 +164,10 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `bridgedepth-sf` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 616<br>460<br>438<br>350<br>325<br>public API unavailable | 2852 / 3128<br>2852 / 3144<br>2656 / 2872<br>2046 / 2270<br>2280 / 2308<br>– |
-| `bridgedepth-sf` | KITTI 2015 (375x1242) | original (fp32)<br>original<br>portable<br>kernels<br>TensorRT fp32 | 164<br>118<br>111<br>92.1<br>284 (DINOv2 and DPT monocular branch with eager stereo inference) | 1840 / 1950<br>1840 / 1970<br>1859 / 1954<br>1272 / 1394<br>2358 / 2508 |
-| `bridgedepth-rvc-pretrain` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 629<br>470<br>444<br>355<br>337<br>public API unavailable | 2903 / 3178<br>2903 / 3200<br>2707 / 2924<br>2097 / 2322<br>2329 / 2360<br>– |
-| `bridgedepth-rvc-pretrain` | KITTI 2015 (375x1242) | original (fp32)<br>original<br>portable<br>kernels<br>TensorRT fp32 | 169<br>121<br>114<br>94.7<br>284 (DINOv2 and DPT monocular branch with eager stereo inference) | 1891 / 1982<br>1891 / 2006<br>1910 / 2006<br>1323 / 1446<br>2410 / 2588 |
+| `bridgedepth-sf` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 616 (Middlebury 2014 half)<br>460 (Middlebury 2014 half)<br>438 (Middlebury 2014 half)<br>350 (Middlebury 2014 half)<br>325 (synthetic)<br>public API unavailable | 2852 / 3128<br>2852 / 3144<br>2656 / 2872<br>2046 / 2270<br>2280 / 2308<br>– |
+| `bridgedepth-sf` | 375x1242 | original (fp32)<br>original<br>portable<br>kernels<br>TensorRT fp32 | 164 (KITTI 2015)<br>118 (KITTI 2015)<br>111 (KITTI 2015)<br>92.1 (KITTI 2015)<br>284 (synthetic) (DINOv2 and DPT monocular branch with eager stereo inference) | 1840 / 1950<br>1840 / 1970<br>1859 / 1954<br>1272 / 1394<br>2358 / 2508 |
+| `bridgedepth-rvc-pretrain` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 629 (Middlebury 2014 half)<br>470 (Middlebury 2014 half)<br>444 (Middlebury 2014 half)<br>355 (Middlebury 2014 half)<br>337 (synthetic)<br>public API unavailable | 2903 / 3178<br>2903 / 3200<br>2707 / 2924<br>2097 / 2322<br>2329 / 2360<br>– |
+| `bridgedepth-rvc-pretrain` | 375x1242 | original (fp32)<br>original<br>portable<br>kernels<br>TensorRT fp32 | 169 (KITTI 2015)<br>121 (KITTI 2015)<br>114 (KITTI 2015)<br>94.7 (KITTI 2015)<br>284 (synthetic) (DINOv2 and DPT monocular branch with eager stereo inference) | 1891 / 1982<br>1891 / 2006<br>1910 / 2006<br>1323 / 1446<br>2410 / 2588 |
 
 <details><summary>Details</summary>
 
@@ -179,7 +179,7 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
   - `bridgedepth-rvc-pretrain`: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), NVIDIA Falling Things (FAT), CREStereo synthetic stereo dataset (Megvii), TartanAir, MPI Sintel stereo, not stated by the authors (configs/rvc_pretrain.yaml: Scene Flow, Falling Things, CREStereo, TartanAir, CARLA high-res, Sintel, Virtual KITTI 2 (started from l_sf, Scene Flow); README recommends it for in-the-wild use)
 - Licence note: The weights embed Depth Anything V2 weights released under CC-BY-NC-4.0, so they are non-commercial even though the code is MIT.
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `fastbb`
+- Kernel libraries: `fastbb`, `torch_ln`
 - Variants: `bridgedepth-sf`, `bridgedepth-rvc-pretrain`
 - Public TensorRT export is unavailable for `bridgedepth-sf` (TensorRT 11.4 still fails the Myelin tactic check at 994 x 1482).
 - Public TensorRT export is unavailable for `bridgedepth-rvc-pretrain` (TensorRT 11.4 still fails the Myelin tactic check at 994 x 1482 and 375 x 1242).
@@ -221,8 +221,8 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `bridgedepth-sf` | 0.00036 / 0.00123 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120` |
-| `bridgedepth-rvc-pretrain` | 0.00053 / 0.00327 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120` |
+| `bridgedepth-sf` | 0.00049 / 0.00241 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `torch_ln@14774effda82:sm_120` |
+| `bridgedepth-rvc-pretrain` | 0.00072 / 0.00437 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `torch_ln@14774effda82:sm_120` |
 
 ### Limitations
 
@@ -241,9 +241,9 @@ Commercial use: `c-foundationstereo-s`, `c-fast-foundationstereo`: yes; `fast-fo
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `c-foundationstereo-s` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>3874<br>3628<br>1300<br>2773<br>2229 | –<br>8338 / 12870<br>3863 / 6034<br>2232 / 3648<br>7298 / 7624<br>10027 / 10108 |
-| `c-fast-foundationstereo` (max_disp 192, valid_iters 8) | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 741<br>527<br>330<br>135<br>339<br>451 | 4569 / 5358<br>2892 / 2996<br>2110 / 3414<br>1124 / 1242<br>1649 / 1792<br>1425 / 1462 |
-| `fast-foundationstereo` (max_disp 192, valid_iters 8) | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 741<br>527<br>330<br>135<br>339<br>156 | 4616 / 5408<br>2939 / 3306<br>2110 / 3414<br>1124 / 1242<br>1613 / 1752<br>1342 / 1398 |
+| `c-foundationstereo-s` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>3874 (Middlebury 2014 half)<br>3628 (Middlebury 2014 half)<br>1300 (synthetic)<br>2773 (synthetic)<br>2229 (synthetic) | –<br>8338 / 12870<br>3863 / 6034<br>2232 / 3648<br>7298 / 7624<br>10027 / 10108 |
+| `c-fast-foundationstereo` (max_disp 192, valid_iters 8) | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 741 (Middlebury 2014 half)<br>527 (Middlebury 2014 half)<br>330 (Middlebury 2014 half)<br>135 (synthetic)<br>339 (synthetic)<br>451 (synthetic) | 4569 / 5358<br>2892 / 2996<br>2110 / 3414<br>1124 / 1242<br>1649 / 1792<br>1425 / 1462 |
+| `fast-foundationstereo` (max_disp 192, valid_iters 8) | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 741 (Middlebury 2014 half)<br>527 (Middlebury 2014 half)<br>330 (Middlebury 2014 half)<br>135 (synthetic)<br>339 (synthetic)<br>156 (synthetic) | 4616 / 5408<br>2939 / 3306<br>2110 / 3414<br>1124 / 1242<br>1613 / 1752<br>1342 / 1398 |
 
 <details><summary>Details</summary>
 
@@ -296,9 +296,9 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `c-foundationstereo-s` | 0.00044 / 0.00143 | RTX 5060 Ti, torch 2.14.1+cu130 | `cfs@ef8fd8e49913:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `fastbb@7d058322634d:sm_120`, `ffs_cutlass@645e15d6e6ee:sm_120`, `fs@f6f8de2cca1e:sm_120`, `fs_cutlass@de5f3c10aa1b:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
-| `c-fast-foundationstereo` | 0.001 / 0.00212 | RTX 5060 Ti, torch 2.14.1+cu130 | `cfs@ef8fd8e49913:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `fastbb@7d058322634d:sm_120`, `ffs_cutlass@645e15d6e6ee:sm_120`, `fs@f6f8de2cca1e:sm_120`, `fs_cutlass@de5f3c10aa1b:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
-| `fast-foundationstereo` | 0.00072 / 0.002 | RTX 5060 Ti, torch 2.14.1+cu130 | `cfs@ef8fd8e49913:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `fastbb@7d058322634d:sm_120`, `ffs_cutlass@645e15d6e6ee:sm_120`, `fs@f6f8de2cca1e:sm_120`, `fs_cutlass@de5f3c10aa1b:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
+| `c-foundationstereo-s` | 0.00044 / 0.00143 | RTX 5060 Ti, torch 2.14.1+cu130 | `cfs@ef8fd8e49913:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `fastbb@7d058322634d:sm_120`, `ffs_cutlass@133d746819c2:sm_120`, `fs@f6f8de2cca1e:sm_120`, `fs_cutlass@de5f3c10aa1b:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
+| `c-fast-foundationstereo` | 0.001 / 0.00212 | RTX 5060 Ti, torch 2.14.1+cu130 | `cfs@ef8fd8e49913:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `fastbb@7d058322634d:sm_120`, `ffs_cutlass@133d746819c2:sm_120`, `fs@f6f8de2cca1e:sm_120`, `fs_cutlass@de5f3c10aa1b:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
+| `fast-foundationstereo` | 0.00072 / 0.002 | RTX 5060 Ti, torch 2.14.1+cu130 | `cfs@ef8fd8e49913:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `fastbb@7d058322634d:sm_120`, `ffs_cutlass@133d746819c2:sm_120`, `fs@f6f8de2cca1e:sm_120`, `fs_cutlass@de5f3c10aa1b:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
 
 ### Limitations
 
@@ -316,8 +316,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `cas-gwcnet-gc-sceneflow` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 862<br>567<br>438<br>180<br>383<br>public API unavailable | 10079 / 10652<br>8317 / 8730<br>2116 / 4468<br>1265 / 2250<br>6592 / 6670<br>– |
-| `cas-gwcnet-c-sceneflow` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 656<br>389<br>327<br>153<br>295<br>public API unavailable | 4816 / 5534<br>2791 / 2970<br>1675 / 2578<br>1199 / 1656<br>2098 / 2448<br>– |
+| `cas-gwcnet-gc-sceneflow` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 862 (Middlebury 2014 half)<br>567 (Middlebury 2014 half)<br>438 (synthetic)<br>180 (synthetic)<br>383 (synthetic)<br>public API unavailable | 10079 / 10652<br>8317 / 8730<br>2116 / 4468<br>1265 / 2250<br>6592 / 6670<br>– |
+| `cas-gwcnet-c-sceneflow` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 656 (Middlebury 2014 half)<br>389 (Middlebury 2014 half)<br>327 (Middlebury 2014 half)<br>153 (Middlebury 2014 half)<br>295 (synthetic)<br>public API unavailable | 4816 / 5534<br>2791 / 2970<br>1675 / 2578<br>1199 / 1656<br>2098 / 2448<br>– |
 
 <details><summary>Details</summary>
 
@@ -377,7 +377,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `cfnet-sceneflow` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 659<br>545<br>372<br>143<br>249<br>171 | 8551 / 8896<br>6765 / 7880<br>1822 / 2496<br>951 / 1390<br>1026 / 1398<br>1357 / 1410 |
+| `cfnet-sceneflow` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 659 (Middlebury 2014 half)<br>545 (Middlebury 2014 half)<br>372 (synthetic)<br>143 (synthetic)<br>249 (synthetic)<br>171 (synthetic) | 8551 / 8896<br>6765 / 7880<br>1822 / 2496<br>951 / 1390<br>1026 / 1398<br>1357 / 1410 |
 
 <details><summary>Details</summary>
 
@@ -428,7 +428,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `crestereo-eth3d` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1980<br>1597<br>724<br>229<br>398<br>298 | 1605 / 1870<br>1541 / 1752<br>810 / 946<br>644 / 732<br>695 / 748<br>703 / 740 |
+| `crestereo-eth3d` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1980 (Middlebury 2014 half)<br>1597 (Middlebury 2014 half)<br>724 (Middlebury 2014 half)<br>229 (Middlebury 2014 half)<br>398 (synthetic)<br>298 (synthetic) | 1605 / 1870<br>1541 / 1752<br>810 / 946<br>644 / 732<br>695 / 748<br>703 / 740 |
 
 <details><summary>Details</summary>
 
@@ -485,8 +485,8 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `defom-stereo-vitl-sceneflow` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4175<br>2816<br>1436<br>617<br>1002<br>public API unavailable | 10896 / 11072<br>8639 / 8766<br>3109 / 3452<br>2400 / 3696<br>3021 / 3292<br>– |
-| `defom-stereo-vitl-sceneflow` | KITTI 2015 (375x1242) | original (fp32)<br>original<br>portable<br>kernels<br>TensorRT bf16 | 947<br>509<br>404<br>173<br>1151 (whole graph at fixed 375 x 1242) | 3172 / 3360<br>2458 / 2610<br>2394 / 2538<br>1369 / 1860<br>1782 / 1790 |
+| `defom-stereo-vitl-sceneflow` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4175 (Middlebury 2014 half)<br>2816 (Middlebury 2014 half)<br>1436 (synthetic)<br>617 (synthetic)<br>1002 (synthetic)<br>public API unavailable | 10896 / 11072<br>8639 / 8766<br>3109 / 3452<br>2400 / 3696<br>3021 / 3292<br>– |
+| `defom-stereo-vitl-sceneflow` | 375x1242 | original (fp32)<br>original<br>portable<br>kernels<br>TensorRT bf16 | 947 (KITTI 2015)<br>509 (KITTI 2015)<br>404 (KITTI 2015)<br>173 (synthetic)<br>1151 (synthetic) (whole graph at fixed 375 x 1242) | 3172 / 3360<br>2458 / 2610<br>2394 / 2538<br>1369 / 1860<br>1782 / 1790 |
 
 <details><summary>Details</summary>
 
@@ -502,7 +502,7 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 - Public TensorRT export is unavailable for `defom-stereo-vitl-sceneflow` (TensorRT 11.4 still fails the Myelin tactic check at 994 x 1482).
 - Outputs: disparity
 - Input size: any H x W >= 32, padded to a multiple of 32
-- Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `defom-stereo-vitl-sceneflow` 1988x2880 (12.0 GiB peak allocated, 14.5 reserved)
+- Tested up to (portable, bf16, RTX 5060 Ti 16 GB): `defom-stereo-vitl-sceneflow` 1988x2880 (12.0 GiB peak allocated, 14.5 reserved)
 - `defom-stereo-vitl-sceneflow` 994x1482, first call: portable + torch.compile 122 s (cold Inductor cache).
 - `defom-stereo-vitl-sceneflow` 375x1242, first call: TensorRT bf16 168 s (ONNX + engine).
 - `defom-stereo-vitl-sceneflow` original 994x1482, original 375x1242: the authors' mixed-precision option (float16)
@@ -528,7 +528,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, portable bfloat16 and ke
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `defom-stereo-vitl-sceneflow` | 0.00158 / 0.0078 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `igev@9e0975f1e04d:sm_120` |
+| `defom-stereo-vitl-sceneflow` | 0.00158 / 0.0078 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `igev@9e0975f1e04d:sm_120` |
 
 ### Limitations
 
@@ -547,8 +547,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `dlnr-sceneflow` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 978<br>598<br>398<br>214<br>301<br>241 | 3191 / 3608<br>3004 / 3552<br>2635 / 3142<br>1236 / 1606<br>1343 / 1672<br>1711 / 1784 |
-| `dlnr-middlebury` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 978<br>598<br>399<br>213<br>303<br>241 | 3191 / 3608<br>3004 / 3552<br>1502 / 1976<br>860 / 962<br>1343 / 1692<br>1455 / 1546 |
+| `dlnr-sceneflow` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 978 (Middlebury 2014 half)<br>598 (Middlebury 2014 half)<br>398 (Middlebury 2014 half)<br>214 (Middlebury 2014 half)<br>301 (synthetic)<br>241 (synthetic) | 3191 / 3608<br>3004 / 3552<br>2635 / 3142<br>1236 / 1606<br>1343 / 1672<br>1711 / 1784 |
+| `dlnr-middlebury` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 978 (Middlebury 2014 half)<br>598 (Middlebury 2014 half)<br>399 (synthetic)<br>213 (Middlebury 2014 half)<br>303 (synthetic)<br>241 (synthetic) | 3191 / 3608<br>3004 / 3552<br>1502 / 1976<br>860 / 962<br>1343 / 1692<br>1455 / 1546 |
 
 <details><summary>Details</summary>
 
@@ -592,8 +592,8 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `dlnr-sceneflow` | 0.00189 / 0.02863 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `fastbb@7d058322634d:sm_120`, `igev@9e0975f1e04d:sm_120`, `raft@9524a68234cc:sm_120` |
-| `dlnr-middlebury` | 0.00139 / 0.01528 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `fastbb@7d058322634d:sm_120`, `igev@9e0975f1e04d:sm_120`, `raft@9524a68234cc:sm_120` |
+| `dlnr-sceneflow` | 0.00189 / 0.02863 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `fastbb@7d058322634d:sm_120`, `igev@9e0975f1e04d:sm_120`, `raft@bd049e2cccf1:sm_120` |
+| `dlnr-middlebury` | 0.00139 / 0.01528 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `fastbb@7d058322634d:sm_120`, `igev@9e0975f1e04d:sm_120`, `raft@bd049e2cccf1:sm_120` |
 
 </details>
 
@@ -607,14 +607,14 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `fast-acvnet-generalization` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 101<br>60.6<br>54.1<br>36.1<br>36.4<br>36.1 | 1784 / 1878<br>1421 / 1506<br>691 / 1090<br>541 / 670<br>549 / 678<br>573 / 624 |
-| `fast-acvnet-sceneflow` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 101<br>60.6<br>54.0<br>36.2<br>36.2<br>36.7 | 1784 / 1878<br>1421 / 1506<br>691 / 1090<br>541 / 670<br>584 / 698<br>563 / 576 |
-| `fast-acvnet-kitti12` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 101<br>60.6<br>54.0<br>36.1<br>36.2<br>36.2 | 1784 / 1878<br>1421 / 1506<br>691 / 1090<br>541 / 670<br>549 / 678<br>573 / 624 |
-| `fast-acvnet-kitti15` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 101<br>60.6<br>54.0<br>36.1<br>36.5<br>36.2 | 1784 / 1878<br>1421 / 1506<br>691 / 1090<br>541 / 670<br>549 / 678<br>573 / 624 |
-| `fast-acvnet-plus-generalization` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 138<br>80.9<br>63.8<br>38.6<br>42.0<br>40.8 | 1861 / 1978<br>1441 / 1522<br>689 / 1090<br>537 / 654<br>549 / 830<br>1127 / 1178 |
-| `fast-acvnet-plus-sceneflow` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 138<br>80.9<br>63.8<br>38.6<br>41.9<br>40.9 | 1861 / 1978<br>1441 / 1522<br>689 / 1090<br>537 / 654<br>549 / 830<br>1127 / 1178 |
-| `fast-acvnet-plus-kitti12` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 138<br>80.9<br>63.8<br>38.6<br>42.1<br>40.6 | 1861 / 1978<br>1441 / 1522<br>689 / 1090<br>537 / 654<br>549 / 830<br>1127 / 1178 |
-| `fast-acvnet-plus-kitti15` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 138<br>80.9<br>63.8<br>38.6<br>42.1<br>40.7 | 1861 / 1978<br>1441 / 1522<br>689 / 1090<br>537 / 654<br>549 / 830<br>1127 / 1178 |
+| `fast-acvnet-generalization` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 101 (Middlebury 2014 half)<br>60.6 (Middlebury 2014 half)<br>54.1 (synthetic)<br>36.1 (synthetic)<br>36.4 (synthetic)<br>36.1 (synthetic) | 1784 / 1878<br>1421 / 1506<br>691 / 1090<br>541 / 670<br>549 / 678<br>573 / 624 |
+| `fast-acvnet-sceneflow` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 101 (Middlebury 2014 half)<br>60.6 (Middlebury 2014 half)<br>54.0 (synthetic)<br>36.2 (synthetic)<br>36.2 (synthetic)<br>36.7 (synthetic) | 1784 / 1878<br>1421 / 1506<br>691 / 1090<br>541 / 670<br>584 / 698<br>563 / 576 |
+| `fast-acvnet-kitti12` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 101 (Middlebury 2014 half)<br>60.6 (Middlebury 2014 half)<br>54.0 (synthetic)<br>36.1 (synthetic)<br>36.2 (synthetic)<br>36.2 (synthetic) | 1784 / 1878<br>1421 / 1506<br>691 / 1090<br>541 / 670<br>549 / 678<br>573 / 624 |
+| `fast-acvnet-kitti15` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 101 (Middlebury 2014 half)<br>60.6 (Middlebury 2014 half)<br>54.0 (synthetic)<br>36.1 (synthetic)<br>36.5 (synthetic)<br>36.2 (synthetic) | 1784 / 1878<br>1421 / 1506<br>691 / 1090<br>541 / 670<br>549 / 678<br>573 / 624 |
+| `fast-acvnet-plus-generalization` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 138 (Middlebury 2014 half)<br>80.9 (Middlebury 2014 half)<br>63.8 (synthetic)<br>38.6 (synthetic)<br>42.0 (synthetic)<br>40.8 (synthetic) | 1861 / 1978<br>1441 / 1522<br>689 / 1090<br>537 / 654<br>549 / 830<br>1127 / 1178 |
+| `fast-acvnet-plus-sceneflow` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 138 (Middlebury 2014 half)<br>80.9 (Middlebury 2014 half)<br>63.8 (synthetic)<br>38.6 (synthetic)<br>41.9 (synthetic)<br>40.9 (synthetic) | 1861 / 1978<br>1441 / 1522<br>689 / 1090<br>537 / 654<br>549 / 830<br>1127 / 1178 |
+| `fast-acvnet-plus-kitti12` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 138 (Middlebury 2014 half)<br>80.9 (Middlebury 2014 half)<br>63.8 (synthetic)<br>38.6 (synthetic)<br>42.1 (synthetic)<br>40.6 (synthetic) | 1861 / 1978<br>1441 / 1522<br>689 / 1090<br>537 / 654<br>549 / 830<br>1127 / 1178 |
+| `fast-acvnet-plus-kitti15` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 138 (Middlebury 2014 half)<br>80.9 (Middlebury 2014 half)<br>63.8 (synthetic)<br>38.6 (synthetic)<br>42.1 (synthetic)<br>40.7 (synthetic) | 1861 / 1978<br>1441 / 1522<br>689 / 1090<br>537 / 654<br>549 / 830<br>1127 / 1178 |
 
 <details><summary>Details</summary>
 
@@ -696,14 +696,14 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `fast-acvnet-generalization` | 0.00093 / 0.00901 | RTX 5060 Ti, torch 2.14.1+cu130 | `acv_volume@78103398474f:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120` |
-| `fast-acvnet-sceneflow` | 0.00217 / 0.03457 | RTX 5060 Ti, torch 2.14.1+cu130 | `acv_volume@78103398474f:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120` |
-| `fast-acvnet-kitti12` | 0.00113 / 0.004 | RTX 5060 Ti, torch 2.14.1+cu130 | `acv_volume@78103398474f:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120` |
-| `fast-acvnet-kitti15` | 0.00147 / 0.00436 | RTX 5060 Ti, torch 2.14.1+cu130 | `acv_volume@78103398474f:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120` |
-| `fast-acvnet-plus-generalization` | 0.00115 / 0.01079 | RTX 5060 Ti, torch 2.14.1+cu130 | `acv_volume@78103398474f:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120` |
-| `fast-acvnet-plus-sceneflow` | 0.01834 / 0.0601 | RTX 5060 Ti, torch 2.14.1+cu130 | `acv_volume@78103398474f:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120` |
-| `fast-acvnet-plus-kitti12` | 0.00068 / 0.00258 | RTX 5060 Ti, torch 2.14.1+cu130 | `acv_volume@78103398474f:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120` |
-| `fast-acvnet-plus-kitti15` | 0.00125 / 0.01454 | RTX 5060 Ti, torch 2.14.1+cu130 | `acv_volume@78103398474f:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120` |
+| `fast-acvnet-generalization` | 0.0009 / 0.00944 | RTX 5060 Ti, torch 2.14.1+cu130 | `acv_volume@b964ce462f10:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120` |
+| `fast-acvnet-sceneflow` | 0.00169 / 0.02968 | RTX 5060 Ti, torch 2.14.1+cu130 | `acv_volume@b964ce462f10:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120` |
+| `fast-acvnet-kitti12` | 0.00095 / 0.00383 | RTX 5060 Ti, torch 2.14.1+cu130 | `acv_volume@b964ce462f10:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120` |
+| `fast-acvnet-kitti15` | 0.0014 / 0.00394 | RTX 5060 Ti, torch 2.14.1+cu130 | `acv_volume@b964ce462f10:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120` |
+| `fast-acvnet-plus-generalization` | 0.00111 / 0.01085 | RTX 5060 Ti, torch 2.14.1+cu130 | `acv_volume@b964ce462f10:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120` |
+| `fast-acvnet-plus-sceneflow` | 0.00289 / 0.03346 | RTX 5060 Ti, torch 2.14.1+cu130 | `acv_volume@b964ce462f10:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120` |
+| `fast-acvnet-plus-kitti12` | 0.00058 / 0.00207 | RTX 5060 Ti, torch 2.14.1+cu130 | `acv_volume@b964ce462f10:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120` |
+| `fast-acvnet-plus-kitti15` | 0.00123 / 0.01485 | RTX 5060 Ti, torch 2.14.1+cu130 | `acv_volume@b964ce462f10:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120` |
 
 ### Limitations
 
@@ -721,8 +721,8 @@ Commercial use: **no** (code: LicenseRef-NVIDIA-Source-Code-License-NC AND Apach
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `foundationstereo-vit-l` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 9228<br>4237<br>2989<br>1438<br>2501<br>1513 | 11323 / 11632<br>8286 / 8750<br>2426 / 3576<br>2334 / 3806<br>3453 / 3954<br>4253 / 4322 |
-| `foundationstereo-vit-s` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7129<br>3609<br>2511<br>1114<br>2044<br>1196 | 9991 / 15144<br>6987 / 7280<br>1806 / 3268<br>1679 / 2794<br>2822 / 3646<br>2794 / 2872 |
+| `foundationstereo-vit-l` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 9228 (Middlebury 2014 half)<br>4237 (Middlebury 2014 half)<br>2989 (Middlebury 2014 half)<br>1438 (Middlebury 2014 half)<br>2501 (synthetic)<br>1513 (synthetic) | 11323 / 11632<br>8286 / 8750<br>2426 / 3576<br>2334 / 3806<br>3453 / 3954<br>4253 / 4322 |
+| `foundationstereo-vit-s` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7129 (Middlebury 2014 half)<br>3609 (Middlebury 2014 half)<br>2511 (Middlebury 2014 half)<br>1114 (Middlebury 2014 half)<br>2044 (synthetic)<br>1196 (synthetic) | 9991 / 15144<br>6987 / 7280<br>1806 / 3268<br>1679 / 2794<br>2822 / 3646<br>2794 / 2872 |
 
 <details><summary>Details</summary>
 
@@ -763,8 +763,8 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `foundationstereo-vit-l` | 0.00035 / 0.00121 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@7d058322634d:sm_120`, `fs@f6f8de2cca1e:sm_120`, `fs_cutlass@de5f3c10aa1b:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
-| `foundationstereo-vit-s` | 0.00029 / 0.00094 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@7d058322634d:sm_120`, `fs@f6f8de2cca1e:sm_120`, `fs_cutlass@de5f3c10aa1b:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
+| `foundationstereo-vit-l` | 0.00035 / 0.00121 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@7d058322634d:sm_120`, `fs@f6f8de2cca1e:sm_120`, `fs_cutlass@de5f3c10aa1b:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
+| `foundationstereo-vit-s` | 0.00029 / 0.00094 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@7d058322634d:sm_120`, `fs@f6f8de2cca1e:sm_120`, `fs_cutlass@de5f3c10aa1b:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
 
 ### Limitations
 
@@ -782,11 +782,11 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `great-igev-sceneflow` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2252<br>1458<br>1086<br>392<br>830<br>944 | 8964 / 9268<br>8861 / 9206<br>1401 / 2718<br>1137 / 1730<br>2831 / 3362<br>6155 / 6234 |
-| `great-igev-kitti` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2252<br>1458<br>1086<br>392<br>830<br>942 | 8964 / 9268<br>8861 / 9206<br>1401 / 2718<br>1137 / 1730<br>2831 / 3362<br>6155 / 6234 |
-| `great-igev-eth3d` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2252<br>1458<br>1086<br>393<br>829<br>940 | 8964 / 9268<br>8861 / 9206<br>1401 / 2718<br>1137 / 1730<br>2831 / 3362<br>6151 / 6172 |
-| `great-igev-middlebury` (max_disp 768) | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>OOM<br>1787<br>579<br>1676<br>fails: unsupported: the engine builds, but its execution context ne | –<br>–<br>1605 / 2474<br>1482 / 2628<br>5228 / 5720<br>– |
-| `great-igev-middlebury` (max_disp 768) | KITTI 2015 (375x1242) | original (fp32)<br>original<br>portable<br>kernels<br>TensorRT fp32 | 1055<br>705<br>494<br>175<br>3697 (MobileNetV2 feature pyramid with eager stereo inference) | 10755 / 10968<br>10728 / 10974<br>1157 / 2078<br>1064 / 1630<br>2388 / 4022 |
+| `great-igev-sceneflow` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2252 (Middlebury 2014 half)<br>1458 (Middlebury 2014 half)<br>1086 (Middlebury 2014 half)<br>392 (synthetic)<br>830 (synthetic)<br>944 (synthetic) | 8964 / 9268<br>8861 / 9206<br>1401 / 2718<br>1137 / 1730<br>2831 / 3362<br>6155 / 6234 |
+| `great-igev-kitti` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2252 (Middlebury 2014 half)<br>1458 (Middlebury 2014 half)<br>1086 (Middlebury 2014 half)<br>391 (synthetic)<br>830 (synthetic)<br>942 (synthetic) | 8964 / 9268<br>8861 / 9206<br>1401 / 2718<br>1137 / 1732<br>2831 / 3362<br>6155 / 6234 |
+| `great-igev-eth3d` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2252 (Middlebury 2014 half)<br>1458 (Middlebury 2014 half)<br>1086 (Middlebury 2014 half)<br>393 (synthetic)<br>829 (synthetic)<br>940 (synthetic) | 8964 / 9268<br>8861 / 9206<br>1401 / 2718<br>1137 / 1730<br>2831 / 3362<br>6151 / 6172 |
+| `great-igev-middlebury` (max_disp 768) | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>OOM<br>1787 (synthetic)<br>579 (Middlebury 2014 half)<br>1676 (synthetic)<br>fails: unsupported: the engine builds, but its execution context needs 16.4 GB of activation memory at 994x1482 (more than the 16 GB GPU) | –<br>–<br>1605 / 2474<br>1482 / 2628<br>5228 / 5720<br>– |
+| `great-igev-middlebury` (max_disp 768) | 375x1242 | original (fp32)<br>original<br>portable<br>kernels<br>TensorRT fp32 | 1055 (KITTI 2015)<br>705 (KITTI 2015)<br>494 (KITTI 2015)<br>175 (KITTI 2015)<br>3697 (synthetic) (MobileNetV2 feature pyramid with eager stereo inference) | 10755 / 10968<br>10728 / 10974<br>1157 / 2078<br>1064 / 1630<br>2388 / 4022 |
 
 <details><summary>Details</summary>
 
@@ -841,10 +841,10 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `great-igev-sceneflow` | 0.0016 / 0.02777 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
-| `great-igev-kitti` | 0.00224 / 0.02036 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
-| `great-igev-eth3d` | 0.00209 / 0.02 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
-| `great-igev-middlebury` | 0.00189 / 0.00939 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
+| `great-igev-sceneflow` | 0.0016 / 0.02777 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
+| `great-igev-kitti` | 0.00224 / 0.02036 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
+| `great-igev-eth3d` | 0.00209 / 0.02 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
+| `great-igev-middlebury` | 0.00189 / 0.00939 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
 
 ### Limitations
 
@@ -863,8 +863,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `gwcnet-gc-sceneflow` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 632<br>365<br>343<br>149<br>420<br>669 | 8252 / 8822<br>5887 / 6214<br>1825 / 2890<br>1543 / 1956<br>1774 / 2246<br>2732 / 2786 |
-| `gwcnet-g-sceneflow` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 604<br>352<br>334<br>131<br>417<br>275 | 6691 / 7280<br>5105 / 5414<br>1622 / 2464<br>1128 / 1816<br>1527 / 1864<br>3634 / 3648 |
+| `gwcnet-gc-sceneflow` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 632 (Middlebury 2014 half)<br>365 (Middlebury 2014 half)<br>343 (synthetic)<br>149 (synthetic)<br>420 (synthetic)<br>669 (synthetic) | 8252 / 8822<br>5887 / 6214<br>1825 / 2890<br>1543 / 1956<br>1774 / 2246<br>2732 / 2786 |
+| `gwcnet-g-sceneflow` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 604 (Middlebury 2014 half)<br>352 (Middlebury 2014 half)<br>334 (Middlebury 2014 half)<br>131 (Middlebury 2014 half)<br>417 (synthetic)<br>275 (synthetic) | 6691 / 7280<br>5105 / 5414<br>1622 / 2464<br>1128 / 1816<br>1527 / 1864<br>3634 / 3648 |
 
 <details><summary>Details</summary>
 
@@ -926,8 +926,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `hitnet-eth3d` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 234<br>182<br>67.6<br>22.8<br>27.7<br>31.1 | 2961 / –<br>2433 / –<br>867 / 1960<br>623 / 754<br>719 / 728<br>912 / 920 |
-| `hitnet-middlebury-d400` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 637<br>483<br>176<br>49.0<br>71.5<br>74.9 | 7157 / –<br>6831 / –<br>1701 / 3222<br>1207 / 1600<br>1296 / 1332<br>1985 / 2014 |
+| `hitnet-eth3d` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 234 (Middlebury 2014 half)<br>182 (Middlebury 2014 half)<br>67.6 (synthetic)<br>22.8 (synthetic)<br>27.7 (synthetic)<br>31.1 (synthetic) | 2961 / –<br>2433 / –<br>867 / 1960<br>623 / 754<br>719 / 728<br>912 / 920 |
+| `hitnet-middlebury-d400` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 637 (Middlebury 2014 half)<br>483 (Middlebury 2014 half)<br>176 (synthetic)<br>49.0 (synthetic)<br>71.5 (synthetic)<br>74.9 (synthetic) | 7157 / –<br>6831 / –<br>1701 / 3222<br>1207 / 1600<br>1296 / 1332<br>1985 / 2014 |
 
 <details><summary>Details</summary>
 
@@ -975,8 +975,8 @@ CPU, float32: max |diff| <= 0.02 vs the original. GPU, float16 (the default), po
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `hitnet-eth3d` | 0.00343 / 0.02548 | RTX 5060 Ti, torch 2.14.1+cu130 | `hitnet@45145b49dcb1:sm_120`, `hitnet_conv@e5637e8a93cf:sm_120` |
-| `hitnet-middlebury-d400` | 0.1139 / 0.74705 | RTX 5060 Ti, torch 2.14.1+cu130 | `hitnet@45145b49dcb1:sm_120`, `hitnet_conv@e5637e8a93cf:sm_120` |
+| `hitnet-eth3d` | 0.00343 / 0.02548 | RTX 5060 Ti, torch 2.14.1+cu130 | `hitnet@b6939c7df8dc:sm_120`, `hitnet_conv@2f47e916a370:sm_120` |
+| `hitnet-middlebury-d400` | 0.06135 / 0.33977 | RTX 5060 Ti, torch 2.14.1+cu130 | `hitnet@b6939c7df8dc:sm_120`, `hitnet_conv@2f47e916a370:sm_120` |
 
 ### Limitations
 
@@ -996,11 +996,11 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `igev-plusplus-sceneflow` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2012<br>1278<br>1067<br>384<br>718<br>495 | 4152 / 4242<br>2891 / 3108<br>1585 / 2150<br>961 / 1510<br>917 / 1054<br>3821 / 3900 |
-| `igev-plusplus-kitti12` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2012<br>1278<br>1067<br>385<br>718<br>494 | 4152 / 4242<br>2891 / 3108<br>1585 / 2150<br>961 / 1510<br>917 / 1054<br>3821 / 3900 |
-| `igev-plusplus-kitti15` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2012<br>1278<br>1067<br>384<br>718<br>494 | 4152 / 4242<br>2891 / 3108<br>1585 / 2150<br>961 / 1510<br>917 / 1052<br>3821 / 3900 |
-| `igev-plusplus-middlebury` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2012<br>1278<br>1067<br>384<br>718<br>494 | 4152 / 4242<br>2891 / 3108<br>1585 / 2150<br>961 / 1510<br>917 / 1054<br>3821 / 3900 |
-| `igev-plusplus-eth3d` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2012<br>1278<br>1067<br>383<br>716<br>494 | 4152 / 4242<br>2891 / 3108<br>1585 / 2150<br>961 / 1510<br>952 / 1074<br>3765 / 3786 |
+| `igev-plusplus-sceneflow` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2012 (Middlebury 2014 half)<br>1278 (Middlebury 2014 half)<br>1067 (synthetic)<br>384 (synthetic)<br>718 (synthetic)<br>495 (synthetic) | 4152 / 4242<br>2891 / 3108<br>1585 / 2150<br>961 / 1510<br>917 / 1054<br>3821 / 3900 |
+| `igev-plusplus-kitti12` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2012 (Middlebury 2014 half)<br>1278 (Middlebury 2014 half)<br>1067 (synthetic)<br>385 (synthetic)<br>718 (synthetic)<br>494 (synthetic) | 4152 / 4242<br>2891 / 3108<br>1585 / 2150<br>961 / 1510<br>917 / 1054<br>3821 / 3900 |
+| `igev-plusplus-kitti15` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2012 (Middlebury 2014 half)<br>1278 (Middlebury 2014 half)<br>1067 (synthetic)<br>384 (synthetic)<br>718 (synthetic)<br>494 (synthetic) | 4152 / 4242<br>2891 / 3108<br>1585 / 2150<br>961 / 1510<br>917 / 1052<br>3821 / 3900 |
+| `igev-plusplus-middlebury` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2012 (Middlebury 2014 half)<br>1278 (Middlebury 2014 half)<br>1067 (synthetic)<br>384 (synthetic)<br>718 (synthetic)<br>494 (synthetic) | 4152 / 4242<br>2891 / 3108<br>1585 / 2150<br>961 / 1510<br>917 / 1054<br>3821 / 3900 |
+| `igev-plusplus-eth3d` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2012 (Middlebury 2014 half)<br>1278 (Middlebury 2014 half)<br>1067 (synthetic)<br>383 (synthetic)<br>716 (synthetic)<br>494 (synthetic) | 4152 / 4242<br>2891 / 3108<br>1585 / 2150<br>961 / 1510<br>952 / 1074<br>3765 / 3786 |
 
 <details><summary>Details</summary>
 
@@ -1060,11 +1060,11 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `igev-plusplus-sceneflow` | 0.00095 / 0.01359 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
-| `igev-plusplus-kitti12` | 0.0011 / 0.00272 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
-| `igev-plusplus-kitti15` | 0.00184 / 0.00373 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
-| `igev-plusplus-middlebury` | 0.0006 / 0.00223 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
-| `igev-plusplus-eth3d` | 0.00079 / 0.00306 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
+| `igev-plusplus-sceneflow` | 0.00095 / 0.01359 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
+| `igev-plusplus-kitti12` | 0.0011 / 0.00272 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
+| `igev-plusplus-kitti15` | 0.00184 / 0.00373 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
+| `igev-plusplus-middlebury` | 0.0006 / 0.00223 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
+| `igev-plusplus-eth3d` | 0.00079 / 0.00306 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
 
 ### Limitations
 
@@ -1082,11 +1082,11 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `igev-stereo-sceneflow` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1518<br>941<br>763<br>280<br>527<br>340 | 2886 / 3252<br>1789 / 1936<br>1236 / 1486<br>835 / 1168<br>771 / 1012<br>1317 / 1376 |
-| `igev-stereo-middlebury` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1518<br>941<br>763<br>281<br>527<br>338 | 2886 / 3252<br>1789 / 1936<br>1236 / 1486<br>835 / 1168<br>771 / 1012<br>1317 / 1376 |
-| `igev-stereo-eth3d` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1518<br>941<br>763<br>281<br>527<br>339 | 2886 / 3252<br>1789 / 1936<br>1236 / 1486<br>835 / 1168<br>807 / 1052<br>1350 / 1370 |
-| `igev-stereo-kitti12` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1518<br>941<br>763<br>281<br>527<br>340 | 2886 / 3252<br>1789 / 1936<br>1236 / 1486<br>835 / 1168<br>771 / 1012<br>1313 / 1372 |
-| `igev-stereo-kitti15` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1518<br>941<br>763<br>281<br>527<br>340 | 2886 / 3252<br>1789 / 1936<br>1236 / 1486<br>835 / 1168<br>771 / 1012<br>1315 / 1374 |
+| `igev-stereo-sceneflow` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1518 (Middlebury 2014 half)<br>941 (Middlebury 2014 half)<br>763 (Middlebury 2014 half)<br>280 (Middlebury 2014 half)<br>527 (synthetic)<br>340 (synthetic) | 2886 / 3252<br>1789 / 1936<br>1236 / 1486<br>835 / 1168<br>771 / 1012<br>1317 / 1376 |
+| `igev-stereo-middlebury` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1518 (Middlebury 2014 half)<br>941 (Middlebury 2014 half)<br>763 (Middlebury 2014 half)<br>281 (Middlebury 2014 half)<br>527 (synthetic)<br>338 (synthetic) | 2886 / 3252<br>1789 / 1936<br>1236 / 1486<br>835 / 1168<br>771 / 1012<br>1317 / 1376 |
+| `igev-stereo-eth3d` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1518 (Middlebury 2014 half)<br>941 (Middlebury 2014 half)<br>763 (Middlebury 2014 half)<br>281 (Middlebury 2014 half)<br>527 (synthetic)<br>339 (synthetic) | 2886 / 3252<br>1789 / 1936<br>1236 / 1486<br>835 / 1168<br>807 / 1052<br>1350 / 1370 |
+| `igev-stereo-kitti12` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1518 (Middlebury 2014 half)<br>941 (Middlebury 2014 half)<br>763 (Middlebury 2014 half)<br>281 (Middlebury 2014 half)<br>527 (synthetic)<br>340 (synthetic) | 2886 / 3252<br>1789 / 1936<br>1236 / 1486<br>835 / 1168<br>771 / 1012<br>1313 / 1372 |
+| `igev-stereo-kitti15` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1518 (Middlebury 2014 half)<br>941 (Middlebury 2014 half)<br>763 (Middlebury 2014 half)<br>281 (Middlebury 2014 half)<br>527 (synthetic)<br>340 (synthetic) | 2886 / 3252<br>1789 / 1936<br>1236 / 1486<br>835 / 1168<br>771 / 1012<br>1315 / 1374 |
 
 <details><summary>Details</summary>
 
@@ -1146,11 +1146,11 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `igev-stereo-sceneflow` | 0.00372 / 0.06601 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
-| `igev-stereo-middlebury` | 0.00109 / 0.00519 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
-| `igev-stereo-eth3d` | 0.00176 / 0.00733 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
-| `igev-stereo-kitti12` | 0.0011 / 0.00359 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
-| `igev-stereo-kitti15` | 0.00087 / 0.0029 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
+| `igev-stereo-sceneflow` | 0.00372 / 0.06601 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
+| `igev-stereo-middlebury` | 0.00109 / 0.00519 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
+| `igev-stereo-eth3d` | 0.00176 / 0.00733 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
+| `igev-stereo-kitti12` | 0.0011 / 0.00359 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
+| `igev-stereo-kitti15` | 0.00087 / 0.0029 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
 
 ### Limitations
 
@@ -1168,11 +1168,11 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `las2-s` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 62.0<br>43.5<br>27.9<br>14.3<br>23.7<br>10.3 | 1676 / 1746<br>933 / 978<br>557 / 608<br>226 / 320<br>238 / 264<br>258 / 304 |
-| `las2-m` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 79.1<br>52.4<br>37.1<br>18.1<br>28.6<br>13.2 | 1691 / 1762<br>948 / 1000<br>584 / 664<br>235 / 336<br>252 / 300<br>343 / 386 |
-| `las2-l` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 154<br>90.8<br>75.7<br>30.1<br>46.6<br>23.4 | 1753 / 1812<br>1010 / 1082<br>648 / 716<br>268 / 362<br>385 / 432<br>393 / 424 |
-| `las2-h` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 205<br>135<br>113<br>53.6<br>75.0<br>public API unavailable | 1839 / 1884<br>1022 / 1084<br>1002 / 1046<br>872 / 960<br>579 / 724<br>– |
-| `las2-h` | KITTI 2015 (375x1242) | original (fp32)<br>original<br>portable<br>kernels<br>TensorRT fp16 | 51.1<br>36.4<br>35.5<br>15.0<br>17.5 (whole graph at fixed 375 x 1242) | 633 / 684<br>352 / 386<br>365 / 390<br>298 / 368<br>300 / 308 |
+| `las2-s` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 62.0 (Middlebury 2014 half)<br>43.5 (Middlebury 2014 half)<br>27.9 (synthetic)<br>14.3 (synthetic)<br>23.7 (synthetic)<br>10.3 (synthetic) | 1676 / 1746<br>933 / 978<br>557 / 608<br>226 / 320<br>238 / 264<br>258 / 304 |
+| `las2-m` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 79.1 (Middlebury 2014 half)<br>52.4 (Middlebury 2014 half)<br>37.1 (synthetic)<br>18.1 (synthetic)<br>28.6 (synthetic)<br>13.2 (synthetic) | 1691 / 1762<br>948 / 1000<br>584 / 664<br>235 / 336<br>252 / 300<br>343 / 386 |
+| `las2-l` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 154 (Middlebury 2014 half)<br>90.8 (Middlebury 2014 half)<br>75.7 (synthetic)<br>30.1 (synthetic)<br>46.6 (synthetic)<br>23.4 (synthetic) | 1753 / 1812<br>1010 / 1082<br>648 / 716<br>268 / 362<br>385 / 432<br>393 / 424 |
+| `las2-h` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 205 (Middlebury 2014 half)<br>135 (Middlebury 2014 half)<br>113 (synthetic)<br>53.6 (synthetic)<br>75.0 (synthetic)<br>public API unavailable | 1839 / 1884<br>1022 / 1084<br>1002 / 1046<br>872 / 960<br>579 / 724<br>– |
+| `las2-h` | 375x1242 | original (fp32)<br>original<br>portable<br>kernels<br>TensorRT fp16 | 51.1 (KITTI 2015)<br>36.4 (KITTI 2015)<br>35.5 (synthetic)<br>15.0 (synthetic)<br>17.5 (synthetic) (whole graph at fixed 375 x 1242) | 633 / 684<br>352 / 386<br>365 / 390<br>298 / 368<br>300 / 308 |
 
 <details><summary>Details</summary>
 
@@ -1229,10 +1229,10 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `las2-s` | 0.00526 / 0.01877 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
-| `las2-m` | 0.00587 / 0.02626 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
-| `las2-l` | 0.00771 / 0.04207 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
-| `las2-h` | 0.00147 / 0.00553 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
+| `las2-s` | 0.00513 / 0.0179 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
+| `las2-m` | 0.00585 / 0.02562 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
+| `las2-l` | 0.00773 / 0.0387 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
+| `las2-h` | 0.00146 / 0.00579 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
 
 ### Limitations
 
@@ -1251,8 +1251,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `mocha-v1-sceneflow` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2148<br>1456<br>1057<br>451<br>735<br>447 | 4140 / 4598<br>3637 / 3982<br>1634 / 2088<br>1408 / 1676<br>1129 / 1268<br>1466 / 1590 |
-| `mocha-v2-sceneflow` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2054<br>1295<br>1033<br>446<br>713<br>437 | 4017 / 4418<br>3576 / 3982<br>1634 / 2088<br>1409 / 1674<br>1122 / 1308<br>1400 / 1486 |
+| `mocha-v1-sceneflow` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2148 (Middlebury 2014 half)<br>1456 (Middlebury 2014 half)<br>1057 (Middlebury 2014 half)<br>451 (Middlebury 2014 half)<br>735 (synthetic)<br>447 (synthetic) | 4140 / 4598<br>3637 / 3982<br>1634 / 2088<br>1408 / 1676<br>1129 / 1268<br>1466 / 1590 |
+| `mocha-v2-sceneflow` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2054 (Middlebury 2014 half)<br>1295 (Middlebury 2014 half)<br>1033 (Middlebury 2014 half)<br>446 (Middlebury 2014 half)<br>713 (synthetic)<br>437 (synthetic) | 4017 / 4418<br>3576 / 3982<br>1634 / 2088<br>1409 / 1674<br>1122 / 1308<br>1400 / 1486 |
 
 <details><summary>Details</summary>
 
@@ -1292,8 +1292,8 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `mocha-v1-sceneflow` | 0.0009 / 0.00608 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `mocha@757b90f1dbe1:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
-| `mocha-v2-sceneflow` | 0.00092 / 0.00288 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `mocha@757b90f1dbe1:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
+| `mocha-v1-sceneflow` | 0.0009 / 0.00608 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `mocha@757b90f1dbe1:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
+| `mocha-v2-sceneflow` | 0.00092 / 0.00288 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `mocha@757b90f1dbe1:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
 
 </details>
 
@@ -1307,8 +1307,8 @@ Commercial use: **no** (code: LicenseRef-noncommercial (noncommercial); weights:
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `monster-sceneflow` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4275<br>4277<br>1585<br>624<br>1096<br>671 | 6382 / 6430<br>6382 / 6430<br>1943 / 2246<br>1844 / 2200<br>2081 / 2272<br>2865 / 2928 |
-| `monster-mix-all` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4275<br>4277<br>1585<br>623<br>1098<br>674 | 6382 / 6430<br>6382 / 6430<br>1943 / 2246<br>1844 / 2200<br>2081 / 2272<br>2898 / 2960 |
+| `monster-sceneflow` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4275 (Middlebury 2014 half)<br>4277 (Middlebury 2014 half)<br>1585 (synthetic)<br>624 (synthetic)<br>1096 (synthetic)<br>671 (synthetic) | 6382 / 6430<br>6382 / 6430<br>1943 / 2246<br>1844 / 2200<br>2081 / 2272<br>2865 / 2928 |
+| `monster-mix-all` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4275 (Middlebury 2014 half)<br>4277 (Middlebury 2014 half)<br>1585 (synthetic)<br>623 (synthetic)<br>1098 (synthetic)<br>674 (synthetic) | 6382 / 6430<br>6382 / 6430<br>1943 / 2246<br>1844 / 2200<br>2081 / 2272<br>2898 / 2960 |
 
 <details><summary>Details</summary>
 
@@ -1350,8 +1350,8 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `monster-sceneflow` | 0.001 / 0.00823 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@899b54f4a755:sm_120`, `stereo_warp@5da764f89213:sm_120` |
-| `monster-mix-all` | 0.00115 / 0.006 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@899b54f4a755:sm_120`, `stereo_warp@5da764f89213:sm_120` |
+| `monster-sceneflow` | 0.001 / 0.00826 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120`, `stereo_warp@5da764f89213:sm_120` |
+| `monster-mix-all` | 0.00115 / 0.00603 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120`, `stereo_warp@5da764f89213:sm_120` |
 
 ### Limitations
 
@@ -1369,7 +1369,7 @@ Commercial use: **no** (code: LicenseRef-noncommercial (noncommercial); weights:
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `monster-plusplus-mix-all` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4339<br>4334<br>1634<br>639<br>1126<br>697 | 6382 / 6430<br>6382 / 6430<br>2194 / 2620<br>1842 / 2198<br>2328 / 2532<br>3489 / 3552 |
+| `monster-plusplus-mix-all` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4339 (Middlebury 2014 half)<br>4334 (Middlebury 2014 half)<br>1634 (Middlebury 2014 half)<br>635 (Middlebury 2014 half)<br>1126 (synthetic)<br>697 (synthetic) | 6382 / 6430<br>6382 / 6430<br>2194 / 2620<br>1842 / 2198<br>2328 / 2532<br>3489 / 3552 |
 
 <details><summary>Details</summary>
 
@@ -1405,7 +1405,7 @@ CPU, float32: max |diff| <= 0.2 vs the original. GPU, float16 (the default), por
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `monster-plusplus-mix-all` | 0.02361 / 0.12412 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120`, `stereo_ops@899b54f4a755:sm_120`, `stereo_warp@5da764f89213:sm_120` |
+| `monster-plusplus-mix-all` | 0.0236 / 0.12418 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120`, `stereo_warp@5da764f89213:sm_120` |
 
 </details>
 
@@ -1419,7 +1419,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `nmrf-sceneflow` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 445<br>313<br>216<br>196<br>161<br>184 | 2300 / 2426<br>1656 / 2054<br>1186 / 1270<br>784 / 970<br>854 / 1104<br>1027 / 1134 |
+| `nmrf-sceneflow` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 445 (Middlebury 2014 half)<br>313 (Middlebury 2014 half)<br>208 (Middlebury 2014 half)<br>164 (Middlebury 2014 half)<br>161 (synthetic)<br>184 (synthetic) | 2300 / 2426<br>1656 / 2054<br>1204 / 1556<br>777 / 924<br>854 / 1104<br>1027 / 1134 |
 
 <details><summary>Details</summary>
 
@@ -1429,14 +1429,13 @@ Commercial use: yes.
 - Licence evidence: <https://github.com/aeolusguan/NMRF/blob/a50bd8f407ae481c38f95cf141e1b5256e962cb7/README.md#L103>
 - Training data: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa)
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `fastbb`
+- Kernel libraries: `fastbb`, `torch_ln`
 - Variants: `nmrf-sceneflow`
 - Outputs: disparity
 - Input size: any H x W >= 9, padded to a multiple of 8
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `nmrf-sceneflow` 3000x4000 (11.0 GiB peak allocated, 13.3 reserved)
 - `nmrf-sceneflow` 994x1482, first call: portable + torch.compile 85 s (cold Inductor cache), TensorRT fp16 142 s (ONNX + engine).
 - `nmrf-sceneflow` original 994x1482: torch.autocast(fp16) around the forward
-- `nmrf-sceneflow` portable 994x1482, kernels 994x1482: Middlebury 2014 trainingH Motorcycle stereo pair through the full public API.
 - `nmrf-sceneflow` load / first call: original 0.21 s / 0.766 s (375x1242), portable 0.17 s / 0.882 s, kernels 0.16 s / 0.851 s
 - Protocol, median of 5 after 3 warm-up, uint8 CUDA input (synthetic for bench_inputs sizes), card defaults; gc before each load; peak = max over the first call and the timed calls
 
@@ -1457,7 +1456,7 @@ CPU, float32: max |diff| <= 0.05 vs the original. GPU, float16 (the default), po
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `nmrf-sceneflow` | 0.00236 / 0.03745 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120` |
+| `nmrf-sceneflow` | 0.00115 / 0.02154 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `torch_ln@14774effda82:sm_120` |
 
 ### Limitations
 
@@ -1475,7 +1474,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `psmnet-sceneflow` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 760<br>608<br>308<br>140<br>440<br>669 | 7544 / 7640<br>6015 / 6090<br>1914 / 2896<br>1747 / 1960<br>1760 / 2082<br>1611 / 1630 |
+| `psmnet-sceneflow` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 760 (Middlebury 2014 half)<br>608 (Middlebury 2014 half)<br>308 (synthetic)<br>140 (synthetic)<br>440 (synthetic)<br>669 (synthetic) | 7544 / 7640<br>6015 / 6090<br>1914 / 2896<br>1747 / 1960<br>1760 / 2082<br>1611 / 1630 |
 
 <details><summary>Details</summary>
 
@@ -1526,9 +1525,9 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `raft-stereo-middlebury` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1775<br>1037<br>746<br>274<br>506<br>334 | 4825 / 4928<br>2516 / 2628<br>1388 / 1492<br>722 / 758<br>780 / 988<br>1012 / 1090 |
-| `raft-stereo-sceneflow` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1775<br>1037<br>746<br>274<br>507<br>333 | 4825 / 4928<br>2516 / 2628<br>1388 / 1492<br>722 / 758<br>780 / 988<br>1014 / 1092 |
-| `raft-stereo-eth3d` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1775<br>1037<br>746<br>275<br>506<br>333 | 4825 / 4928<br>2516 / 2628<br>1388 / 1492<br>722 / 738<br>815 / 988<br>952 / 972 |
+| `raft-stereo-middlebury` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1775 (Middlebury 2014 half)<br>1037 (Middlebury 2014 half)<br>746 (Middlebury 2014 half)<br>274 (synthetic)<br>506 (synthetic)<br>334 (synthetic) | 4825 / 4928<br>2516 / 2628<br>1388 / 1492<br>722 / 758<br>780 / 988<br>1012 / 1090 |
+| `raft-stereo-sceneflow` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1775 (Middlebury 2014 half)<br>1037 (Middlebury 2014 half)<br>746 (Middlebury 2014 half)<br>274 (synthetic)<br>507 (synthetic)<br>333 (synthetic) | 4825 / 4928<br>2516 / 2628<br>1388 / 1492<br>722 / 758<br>780 / 988<br>1014 / 1092 |
+| `raft-stereo-eth3d` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1775 (Middlebury 2014 half)<br>1037 (Middlebury 2014 half)<br>746 (Middlebury 2014 half)<br>275 (synthetic)<br>506 (synthetic)<br>333 (synthetic) | 4825 / 4928<br>2516 / 2628<br>1388 / 1492<br>722 / 738<br>815 / 988<br>952 / 972 |
 
 <details><summary>Details</summary>
 
@@ -1580,9 +1579,9 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `raft-stereo-middlebury` | 0.00836 / 0.07899 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `raft@9524a68234cc:sm_120` |
-| `raft-stereo-sceneflow` | 0.0019 / 0.01941 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `raft@9524a68234cc:sm_120` |
-| `raft-stereo-eth3d` | 0.00166 / 0.01285 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `raft@9524a68234cc:sm_120` |
+| `raft-stereo-middlebury` | 0.00836 / 0.07899 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `raft@bd049e2cccf1:sm_120` |
+| `raft-stereo-sceneflow` | 0.0019 / 0.01941 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `raft@bd049e2cccf1:sm_120` |
+| `raft-stereo-eth3d` | 0.00166 / 0.01285 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `raft@bd049e2cccf1:sm_120` |
 
 ### Limitations
 
@@ -1600,7 +1599,7 @@ Commercial use: **no** (code: LicenseRef-noncommercial (noncommercial); weights:
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `rt-monster-plusplus-mix-all` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 252<br>251<br>95.8<br>48.2<br>77.0<br>44.1 | 2922 / 3024<br>2922 / 3044<br>1025 / 1276<br>836 / 954<br>2750 / 2942<br>1139 / 1210 |
+| `rt-monster-plusplus-mix-all` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 252 (Middlebury 2014 half)<br>251 (Middlebury 2014 half)<br>95.8 (synthetic)<br>48.2 (synthetic)<br>77.0 (synthetic)<br>44.1 (synthetic) | 2922 / 3024<br>2922 / 3044<br>1025 / 1276<br>836 / 954<br>2750 / 2942<br>1139 / 1210 |
 
 <details><summary>Details</summary>
 
@@ -1636,7 +1635,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `rt-monster-plusplus-mix-all` | 0.00067 / 0.00243 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `fastbb@7d058322634d:sm_120`, `igev@9e0975f1e04d:sm_120`, `monster_gwc@ae91cf593883:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
+| `rt-monster-plusplus-mix-all` | 0.00067 / 0.00243 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `fastbb@7d058322634d:sm_120`, `igev@9e0975f1e04d:sm_120`, `monster_gwc@ae91cf593883:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
 
 ### Limitations
 
@@ -1654,10 +1653,10 @@ Commercial use: **no** (code: CC-BY-NC-4.0 (noncommercial); weights: CC-BY-NC-4.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `s2m2-s` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 582<br>350<br>348<br>113<br>186<br>137 | 2775 / 3008<br>1759 / 1986<br>1733 / 1930<br>686 / 820<br>1579 / 1710<br>1186 / 1240 |
-| `s2m2-m` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1242<br>666<br>670<br>248<br>420<br>285 | 3399 / 3704<br>2371 / 2920<br>2289 / 2766<br>876 / 1162<br>2197 / 2572<br>1958 / 2002 |
-| `s2m2-l` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1934<br>1005<br>1017<br>376<br>650<br>497 | 4333 / 5252<br>3248 / 4090<br>3234 / 3816<br>1249 / 1568<br>3169 / 3514<br>2910 / 2982 |
-| `s2m2-xl` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3510<br>1796<br>1824<br>682<br>1298<br>753 | 6940 / 8254<br>5606 / 6080<br>4811 / 5234<br>2092 / 2274<br>5594 / 6014<br>5283 / 5338 |
+| `s2m2-s` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 582 (Middlebury 2014 half)<br>350 (Middlebury 2014 half)<br>348 (Middlebury 2014 half)<br>113 (Middlebury 2014 half)<br>186 (synthetic)<br>137 (synthetic) | 2775 / 3008<br>1759 / 1986<br>1733 / 1930<br>686 / 820<br>1579 / 1710<br>1186 / 1240 |
+| `s2m2-m` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1242 (Middlebury 2014 half)<br>666 (Middlebury 2014 half)<br>670 (synthetic)<br>248 (Middlebury 2014 half)<br>420 (synthetic)<br>285 (synthetic) | 3399 / 3704<br>2371 / 2920<br>2289 / 2766<br>876 / 1162<br>2197 / 2572<br>1958 / 2002 |
+| `s2m2-l` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1934 (Middlebury 2014 half)<br>1005 (Middlebury 2014 half)<br>1017 (synthetic)<br>376 (Middlebury 2014 half)<br>650 (synthetic)<br>497 (synthetic) | 4333 / 5252<br>3248 / 4090<br>3234 / 3816<br>1249 / 1568<br>3169 / 3514<br>2910 / 2982 |
+| `s2m2-xl` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3510 (Middlebury 2014 half)<br>1796 (Middlebury 2014 half)<br>1824 (synthetic)<br>682 (Middlebury 2014 half)<br>1298 (synthetic)<br>753 (synthetic) | 6940 / 8254<br>5606 / 6080<br>4811 / 5234<br>2092 / 2274<br>5594 / 6014<br>5283 / 5338 |
 
 <details><summary>Details</summary>
 
@@ -1711,10 +1710,10 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `s2m2-s` | 0.00973 / 0.03415 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `s2m2@73d0d3fa70d2:sm_120`, `s2m2_cutlass@3aec99821257:sm_120` |
-| `s2m2-m` | 0.00618 / 0.02223 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `s2m2@73d0d3fa70d2:sm_120`, `s2m2_cutlass@3aec99821257:sm_120` |
-| `s2m2-l` | 0.01523 / 0.05073 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `s2m2@73d0d3fa70d2:sm_120`, `s2m2_cutlass@3aec99821257:sm_120` |
-| `s2m2-xl` | 0.01853 / 0.0624 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `s2m2@73d0d3fa70d2:sm_120`, `s2m2_cutlass@3aec99821257:sm_120` |
+| `s2m2-s` | 0.00973 / 0.03415 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `s2m2@73d0d3fa70d2:sm_120`, `s2m2_cutlass@11329d0c5f1a:sm_120` |
+| `s2m2-m` | 0.00618 / 0.02223 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `s2m2@73d0d3fa70d2:sm_120`, `s2m2_cutlass@11329d0c5f1a:sm_120` |
+| `s2m2-l` | 0.01523 / 0.05073 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `s2m2@73d0d3fa70d2:sm_120`, `s2m2_cutlass@11329d0c5f1a:sm_120` |
+| `s2m2-xl` | 0.01853 / 0.0624 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `s2m2@73d0d3fa70d2:sm_120`, `s2m2_cutlass@11329d0c5f1a:sm_120` |
 
 ### Limitations
 
@@ -1732,13 +1731,13 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `selective-igev-sceneflow` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2201<br>1455<br>998<br>341<br>692<br>463 | 2888 / 3216<br>2013 / 2152<br>1238 / 1486<br>832 / 1172<br>915 / 1028<br>1278 / 1334 |
-| `selective-igev-kitti12` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2201<br>1455<br>998<br>341<br>691<br>462 | 2888 / 3216<br>2013 / 2152<br>1238 / 1486<br>832 / 1172<br>915 / 1028<br>1278 / 1334 |
-| `selective-igev-kitti15` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2201<br>1455<br>998<br>341<br>691<br>462 | 2888 / 3216<br>2013 / 2152<br>1238 / 1486<br>832 / 1172<br>915 / 1028<br>1278 / 1334 |
-| `selective-igev-middlebury-finetune` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2201<br>1455<br>998<br>341<br>692<br>462 | 2888 / 3216<br>2013 / 2152<br>1238 / 1486<br>832 / 1172<br>915 / 1028<br>1280 / 1316 |
-| `selective-igev-middlebury-train` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2201<br>1455<br>998<br>341<br>692<br>462 | 2888 / 3216<br>2013 / 2152<br>1238 / 1486<br>832 / 1172<br>915 / 1028<br>1278 / 1334 |
-| `selective-igev-eth3d-finetune` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2201<br>1455<br>996<br>340<br>691<br>461 | 2888 / 3216<br>2013 / 2152<br>1229 / 1486<br>823 / 1194<br>919 / 1088<br>1279 / 1316 |
-| `selective-igev-eth3d-train` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2201<br>1455<br>998<br>341<br>691<br>462 | 2888 / 3216<br>2013 / 2152<br>1238 / 1486<br>832 / 1172<br>915 / 1028<br>1278 / 1334 |
+| `selective-igev-sceneflow` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2201 (Middlebury 2014 half)<br>1455 (Middlebury 2014 half)<br>998 (Middlebury 2014 half)<br>341 (Middlebury 2014 half)<br>692 (synthetic)<br>463 (synthetic) | 2888 / 3216<br>2013 / 2152<br>1238 / 1486<br>832 / 1172<br>915 / 1028<br>1278 / 1334 |
+| `selective-igev-kitti12` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2201 (Middlebury 2014 half)<br>1455 (Middlebury 2014 half)<br>998 (Middlebury 2014 half)<br>341 (Middlebury 2014 half)<br>691 (synthetic)<br>462 (synthetic) | 2888 / 3216<br>2013 / 2152<br>1238 / 1486<br>832 / 1172<br>915 / 1028<br>1278 / 1334 |
+| `selective-igev-kitti15` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2201 (Middlebury 2014 half)<br>1455 (Middlebury 2014 half)<br>998 (Middlebury 2014 half)<br>341 (Middlebury 2014 half)<br>691 (synthetic)<br>462 (synthetic) | 2888 / 3216<br>2013 / 2152<br>1238 / 1486<br>832 / 1172<br>915 / 1028<br>1278 / 1334 |
+| `selective-igev-middlebury-finetune` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2201 (Middlebury 2014 half)<br>1455 (Middlebury 2014 half)<br>998 (Middlebury 2014 half)<br>341 (Middlebury 2014 half)<br>692 (synthetic)<br>462 (synthetic) | 2888 / 3216<br>2013 / 2152<br>1238 / 1486<br>832 / 1172<br>915 / 1028<br>1280 / 1316 |
+| `selective-igev-middlebury-train` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2201 (Middlebury 2014 half)<br>1455 (Middlebury 2014 half)<br>998 (Middlebury 2014 half)<br>341 (Middlebury 2014 half)<br>692 (synthetic)<br>462 (synthetic) | 2888 / 3216<br>2013 / 2152<br>1238 / 1486<br>832 / 1172<br>915 / 1028<br>1278 / 1334 |
+| `selective-igev-eth3d-finetune` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2201 (Middlebury 2014 half)<br>1455 (Middlebury 2014 half)<br>996 (synthetic)<br>340 (synthetic)<br>691 (synthetic)<br>461 (synthetic) | 2888 / 3216<br>2013 / 2152<br>1229 / 1486<br>823 / 1194<br>919 / 1088<br>1279 / 1316 |
+| `selective-igev-eth3d-train` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2201 (Middlebury 2014 half)<br>1455 (Middlebury 2014 half)<br>998 (Middlebury 2014 half)<br>341 (Middlebury 2014 half)<br>691 (synthetic)<br>462 (synthetic) | 2888 / 3216<br>2013 / 2152<br>1238 / 1486<br>832 / 1172<br>915 / 1028<br>1278 / 1334 |
 
 <details><summary>Details</summary>
 
@@ -1811,13 +1810,13 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `selective-igev-sceneflow` | 0.00276 / 0.04625 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
-| `selective-igev-kitti12` | 0.00069 / 0.00238 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
-| `selective-igev-kitti15` | 0.00047 / 0.00185 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
-| `selective-igev-middlebury-finetune` | 0.00105 / 0.00549 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
-| `selective-igev-middlebury-train` | 0.00259 / 0.02138 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
-| `selective-igev-eth3d-finetune` | 0.00117 / 0.00475 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
-| `selective-igev-eth3d-train` | 0.00116 / 0.00555 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
+| `selective-igev-sceneflow` | 0.00276 / 0.04625 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
+| `selective-igev-kitti12` | 0.00069 / 0.00238 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
+| `selective-igev-kitti15` | 0.00047 / 0.00185 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
+| `selective-igev-middlebury-finetune` | 0.00105 / 0.00549 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
+| `selective-igev-middlebury-train` | 0.00259 / 0.02138 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
+| `selective-igev-eth3d-finetune` | 0.00117 / 0.00475 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
+| `selective-igev-eth3d-train` | 0.00116 / 0.00555 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@7ebc7fe3c176:sm_120` |
 
 ### Limitations
 
@@ -1835,8 +1834,8 @@ Commercial use: `waft-stereo-s`: yes; `waft-stereo-b`: **no** (weights: CC-BY-NC
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `waft-stereo-s` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1252<br>689<br>651<br>196<br>357<br>170 | 3764 / 4352<br>3314 / 3398<br>1617 / 1958<br>842 / 1050<br>2024 / 2058<br>1061 / 1114 |
-| `waft-stereo-b` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1898<br>1140<br>1092<br>269<br>571<br>public API unavailable | 7348 / 7528<br>5743 / 5876<br>3014 / 4398<br>1312 / 1518<br>3908 / 3936<br>– |
+| `waft-stereo-s` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1252 (Middlebury 2014 half)<br>689 (Middlebury 2014 half)<br>651 (Middlebury 2014 half)<br>196 (Middlebury 2014 half)<br>357 (synthetic)<br>170 (synthetic) | 3764 / 4352<br>3314 / 3398<br>1617 / 1958<br>842 / 1050<br>2024 / 2058<br>1061 / 1114 |
+| `waft-stereo-b` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1898 (Middlebury 2014 half)<br>1140 (Middlebury 2014 half)<br>1092 (synthetic)<br>269 (Middlebury 2014 half)<br>571 (synthetic)<br>public API unavailable | 7348 / 7528<br>5743 / 5876<br>3014 / 4398<br>1312 / 1518<br>3908 / 3936<br>– |
 | `waft-stereo-b` | synthetic (384x1248) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>363<br>–<br>1209 (standalone build) | –<br>1528 / 1826<br>–<br>1447 / 1454 |
 
 <details><summary>Details</summary>
@@ -1850,7 +1849,7 @@ Commercial use: `waft-stereo-s`: yes; `waft-stereo-b`: **no** (weights: CC-BY-NC
 - Licence note: WAFT-Stereo-B is labelled CC-BY-NC-4.0 conservatively although the Hugging Face card says BSD-3-Clause: the checkpoint embeds a fine-tuned Depth Anything V2 ViT-B whose original weights are CC-BY-NC-4.0.
 - Licence note: Both checkpoints were trained on data that includes NVIDIA's FSD dataset, whose terms for commercial use of trained models are unclear; the status does not depend on the training data.
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `igev`, `cutlass_conv`, `cudnn_hacc`, `fastbb`, `dpt_fused`, `stereo_warp`, `group_silu`
+- Kernel libraries: `igev`, `cutlass_conv`, `cudnn_hacc`, `fastbb`, `dpt_fused`, `stereo_warp`, `group_silu`, `norm_act`
 - Variants: `waft-stereo-s`, `waft-stereo-b`
 - Public TensorRT export is unavailable for `waft-stereo-b` (the fp16 engine outputs all NaN. At 994x1482, the fp32 builder also fails when a tactic requests 6.6 GiB of workspace with a 6 GiB cap).
 - Outputs: disparity
@@ -1886,8 +1885,8 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `waft-stereo-s` | 0.00111 / 0.0032 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `group_silu@235de3003a5f:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_warp@5da764f89213:sm_120` |
-| `waft-stereo-b` | 0.00124 / 0.00402 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `group_silu@235de3003a5f:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_warp@5da764f89213:sm_120` |
+| `waft-stereo-s` | 0.00136 / 0.0039 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `group_silu@235de3003a5f:sm_120`, `igev@9e0975f1e04d:sm_120`, `norm_act@85c1ca5313fb:sm_120`, `stereo_warp@5da764f89213:sm_120` |
+| `waft-stereo-b` | 0.0013 / 0.00407 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `group_silu@235de3003a5f:sm_120`, `igev@9e0975f1e04d:sm_120`, `norm_act@85c1ca5313fb:sm_120`, `stereo_warp@5da764f89213:sm_120` |
 
 ### Limitations
 

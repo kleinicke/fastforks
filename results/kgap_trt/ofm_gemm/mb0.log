@@ -1,0 +1,20 @@
+## 68d364295 2026-12-07 11:14:11
+[W1207 11:14:12.460075066 Context.cpp:629] Warning: torch.backends.cuda.preferred_blas_library is an experimental feature. If you see any error or unexpected behavior when this flag is set please file an issue on GitHub. (function operator())
+2880x768x3072: default 0.1919 ms (71 TF) cublaslt 0.1930 ms max|d| 0
+3456x768x2304: default 0.1699 ms (72 TF) cublaslt 0.1692 ms max|d| 0
+2880x3072x768: default 0.1634 ms (83 TF) cublaslt 0.1633 ms max|d| 0
+3456x768x768: default 0.0599 ms (68 TF) cublaslt 0.0599 ms max|d| 0
+15120x256x1024: default 0.1569 ms (51 TF) cublaslt 0.1570 ms max|d| 0
+15120x1024x256: default 0.1118 ms (71 TF) cublaslt 0.1116 ms max|d| 0
+46080x192x768: default 0.3247 ms (42 TF) cublaslt 0.3243 ms max|d| 0
+46080x768x192: default 0.2859 ms (48 TF) cublaslt 0.2869 ms max|d| 0
+48384x192x576: default 0.2936 ms (36 TF) cublaslt 0.2925 ms max|d| 0
+46080x256x256: default 0.1352 ms (45 TF) cublaslt 0.1352 ms max|d| 0
+15120x256x256: default 0.0433 ms (46 TF) cublaslt 0.0433 ms max|d| 0
+11520x1536x384: default 0.2064 ms (66 TF) cublaslt 0.2069 ms max|d| 0
+11520x384x1536: default 0.2244 ms (61 TF) cublaslt 0.2239 ms max|d| 0
+720x1536x6144: default 0.1799 ms (76 TF) cublaslt 0.1816 ms max|d| 0
+12096x384x1152: default 0.1815 ms (59 TF) cublaslt 0.1828 ms max|d| 0
+bmm 250x256x46080 default: 0.1220 ms
+bmm 250x256x46080 cublaslt: 0.1219 ms
+{'default': 2.729, 'cublaslt': 2.731} NVIDIA GeForce RTX 5060 Ti 2.14.1+cu130

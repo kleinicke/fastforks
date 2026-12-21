@@ -22,14 +22,14 @@ from fastforks._optimize import optimize
 from fastforks.promptable_segmentation._runner import Forward
 from fastforks.promptable_segmentation.models.sam2.fast import Neck, neck, prepare
 from fastforks.promptable_segmentation.models.sam2.model import GRAPHS, GraphedDecode, _Sam2
-from fastforks.promptable_segmentation.models.sam2.net.image_encoder import FpnNeck, ImageEncoder
-from fastforks.promptable_segmentation.models.sam2.net.mask_decoder import MaskDecoder
-from fastforks.promptable_segmentation.models.sam2.net.position_encoding import PositionEmbeddingSine
-from fastforks.promptable_segmentation.models.sam2.net.prompt_encoder import PromptEncoder
-from fastforks.promptable_segmentation.models.sam2.net.transformer import TwoWayTransformer
 from fastforks.promptable_segmentation.models.sam2.params import PROMPT_DIM, STABILITY, STRIDE
 from fastforks.shared import libnet, mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
+from fastforks.shared.sam2.net.image_encoder import FpnNeck, ImageEncoder
+from fastforks.shared.sam2.net.mask_decoder import MaskDecoder
+from fastforks.shared.sam2.net.position_encoding import PositionEmbeddingSine
+from fastforks.shared.sam2.net.prompt_encoder import PromptEncoder
+from fastforks.shared.sam2.net.transformer import TwoWayTransformer
 
 from .params import Params
 

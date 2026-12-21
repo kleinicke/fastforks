@@ -1,0 +1,4 @@
+## goldens f01f1d447+cp_rp 2026-12-07 14:10:03
+tests/test_golden.py::test_gpu[cellpose-sam@1-portable] PASSED           [ 50%]
+tests/test_golden.py::test_gpu[cellpose-sam@1-kernels] PASSED            [100%]
+====================== 2 passed, 3459 deselected in 3.93s ======================

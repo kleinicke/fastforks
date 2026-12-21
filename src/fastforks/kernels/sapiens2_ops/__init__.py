@@ -104,7 +104,8 @@ class FastBlocks:
                 m.weight = nn.Parameter(w, requires_grad=False)  # views of the packed matrix
                 m.bias = nn.Parameter(bias, requires_grad=False)
             a.gamma32 = a.gamma.weight.float().contiguous()
-            w12: Any = layer.ffn.w12  # ty: ignore[unresolved-attribute]
+            ffn: Any = layer.ffn
+            w12 = ffn.w12
             w12.weight = nn.Parameter(vit_gemm.swiglu_rows(w12.weight), requires_grad=False)
             w12.bias = nn.Parameter(vit_gemm.swiglu_rows(w12.bias), requires_grad=False)
 
@@ -118,7 +119,9 @@ class FastBlocks:
         )
         del qkv
         o = self.flash(q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2), HEAD_DIM**-0.5).view(b, n, c)
+        del q, k, v  # free attention scratch before the feed-forward expansion
         t = self.vit.gemm(o, a.proj.weight, a.proj.bias, scale=a.gamma32, res=t)
+        del o
         hidden = self.vit.gemm(layer.ln2(t), f.w12.weight, f.w12.bias, swiglu=True)
         return self.vit.gemm(hidden, f.w3.weight, f.w3.bias, res=t, out=t)
 

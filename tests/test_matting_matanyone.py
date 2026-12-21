@@ -1,13 +1,17 @@
-"""MatAnyone: the chunked memory readout (`_read`) equals upstream's one-pass `MemoryManager.read`."""
+"""MatAnyone: the chunked memory readout (`_read`) equals upstream's one-pass `MemoryManager.read`; fp16 aux masks."""
+
+import types
 
 import pytest
 import torch
 import torch.nn.functional as F
 
+from fastforks.matting.models.matanyone import model as mat
 from fastforks.matting.models.matanyone.model import CONFIG, READ_TOKENS, _config, _read, _upsample_block
 from fastforks.matting.models.matanyone.net.inference.memory_manager import MemoryManager
 from fastforks.matting.models.matanyone.net.inference.object_manager import ObjectManager
 from fastforks.matting.models.matanyone.net.model.modules import MaskUpsampleBlock
+from fastforks.matting.models.matanyone.net.model.transformer.object_transformer import QueryTransformer
 
 
 class _Net:
@@ -64,3 +68,48 @@ def test_fused_group_upsample_preserves_frame_skips(objects: int) -> None:
         expected = block.out_conv(up + skip[:, None], consume_input=True)
         actual = _upsample_block(block, low.view(b, objects, c, h, w), skip)
     assert torch.equal(actual, expected)
+
+
+@pytest.mark.gpu
+@torch.inference_mode()
+def test_pool_before_join_preserves_decoder_state() -> None:
+    """Match the full-resolution join for both prediction heads and the recurrent state."""
+    if not torch.cuda.is_available():
+        pytest.skip("no CUDA device")
+    torch.manual_seed(7)
+    dec = mat.MaskDecoder(_config(CONFIG).model).eval().to("cuda", memory_format=torch.channels_last)
+    mat.override(dec.sensory_update, mat._sensory_update)
+    h, w = 288, 512
+    dims = CONFIG["model"]["pixel_encoder"]["ms_dims"]
+    feats = [torch.randn(1, d, h >> s, w >> s, device="cuda") for d, s in zip(dims, (4, 3, 2, 1, 0), strict=True)]
+    readout = torch.randn(1, 1, 256, h // 16, w // 16, device="cuda")
+    sensory = torch.randn_like(readout)
+    last = torch.rand(1, 1, h, w, device="cuda")
+    with torch.autocast("cuda", dtype=torch.float16):
+        for kwargs in (
+            {},
+            {"seg_pass": True},
+            {"last_mask": last, "sigmoid_residual": True},
+            {"update_sensory": False},
+        ):
+            expected = dec(feats, readout, sensory, **kwargs)
+            actual = mat._decode_one(dec, feats, readout, sensory, **kwargs)
+            for a, b in zip(actual, expected, strict=True):
+                assert torch.equal(a, b)
+
+
+@pytest.mark.gpu
+def test_packed_pool_matches_float_accumulation() -> None:
+    if not torch.cuda.is_available():
+        pytest.skip("no CUDA device")
+    x = torch.randn(1, 16, 288, 512, device="cuda", dtype=torch.float16).contiguous(memory_format=torch.channels_last)
+    assert torch.equal(mat._area(x[:, None], 16), F.avg_pool2d(x.float(), 16).half()[:, None])
+
+
+def test_aux_mask_of_float16_logits_matches_float32() -> None:
+    """Logits near 0 keep their sign: a float16 sigmoid would round both to 0.5 and call both foreground."""
+    qt = types.SimpleNamespace(num_heads=1, num_queries=2)
+    logits = torch.tensor([1e-4, -1e-4, 3.0, -3.0]).view(1, 1, 2, 2)
+    want = QueryTransformer._get_aux_mask(qt, logits.double(), None)
+    assert torch.equal(QueryTransformer._get_aux_mask(qt, logits.half(), None), want)
+    assert want[0, 0].tolist() == [False, True, False, True]  # query 0 (foreground) attends to the positive logits

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import functools
-from typing import Any
+from typing import Any, cast
 
 import torch
 
@@ -253,16 +253,17 @@ class TrackSegment(_Tracking):
                 score_threshold=score_threshold,
                 hold=hold,
             )
+        labels = cast("torch.Tensor", r.labels)  # torch outputs: ComfyUI never switches to NumPy
         colours = convert.palette(256)
         out = []
-        for t in range(r.labels.shape[0]):
-            ids = r.labels[t].long()
+        for t in range(labels.shape[0]):
+            ids = labels[t].long()
             image = _chw(frames[t : t + 1])[0].float().cpu()
             tint = colours[(ids - 1) % 255 + 1].permute(2, 0, 1)
             seen = (ids > 0)[None]
             out.append(torch.where(seen, 0.5 * image + 0.5 * tint, image))
-        mask = (r.labels == track_id) if track_id else (r.labels > 0)
-        return _images(out), mask.float().to(_out_device()), convert.to_json(r.to_list())  # ty: ignore[unresolved-attribute] - torch outputs (the default)
+        mask = (labels == track_id) if track_id else (labels > 0)
+        return _images(out), mask.float().to(_out_device()), convert.to_json(r.to_list())
 
 
 class TrackObjects(_Tracking):
@@ -587,8 +588,9 @@ class Anonymize(_Tracking):
                 video=video,
                 hold=hold,
             )
-        out = r.images.to(_out_device()).permute(0, 2, 3, 1).float().div_(255)  # ty: ignore[unresolved-attribute] - torch outputs (the default)
-        return out, r.mask.float().to(_out_device()), convert.to_json(list(r.faces))  # ty: ignore[unresolved-attribute] - torch outputs (the default)
+        images, mask = cast("torch.Tensor", r.images), cast("torch.Tensor", r.mask)  # torch outputs, as above
+        out = images.to(_out_device()).permute(0, 2, 3, 1).float().div_(255)
+        return out, mask.float().to(_out_device()), convert.to_json(list(r.faces))
 
 
 NODES = (

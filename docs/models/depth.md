@@ -8,7 +8,7 @@ Input: one RGB image. Output: a depth or inverse-depth map. `kind` (a card field
 
 Measured on RTX 5060 Ti, torch 2.14.1+cu130; `fastforks bench MODEL --size HxW` measures yours. The summary uses one input, 994x1482: kernels time with its speed-up over the faster original run, and kernels peak reserved memory with its ratio to the smaller original one. Where measured (one variant per family), a variant's table also lists portable under `torch.compile` and the fp16 TensorRT engine of portable ([export](../export.md); memory: the engine's device memory + torch's peak). – = not measured; no kernels = the family has no kernels backend (reason under its table). Reserved memory is the allocator's cache: kernels (CUDA graphs, cuDNN workspaces) can reserve a few percent to some tens of percent more than portable at the same allocated peak. The accuracy column is lower-is-better (NYUv2 AbsRel (scale+shift aligned)).
 
-Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 Pro 16 GB (MLX, fp16)](../devices/apple-m1-pro-mlx-16gb.md), [NVIDIA L4](../devices/l4-22gb.md), [NVIDIA L40S](../devices/l40s-44gb.md), [NVIDIA A10](../devices/a10-22gb.md), [NVIDIA A100-SXM4-40GB](../devices/a100-sxm4-40gb.md), [NVIDIA RTX PRO 6000](../devices/rtx-pro-6000-96gb.md); [across devices](../benchmarks.md#other-devices).
+Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 Pro 16 GB (MLX, fp16)](../devices/apple-m1-pro-mlx-16gb.md), [NVIDIA L4](../devices/l4-22gb.md), [NVIDIA L40S](../devices/l40s-44gb.md), [NVIDIA A10](../devices/a10-22gb.md), [NVIDIA A100-SXM4-40GB](../devices/a100-sxm4-40gb.md), [NVIDIA RTX PRO 6000](../devices/rtx-pro-6000-96gb.md), [Jetson Orin Nano Super 8 GB](../devices/jetson-orin-nano-super-8gb.md); [across devices](../benchmarks.md#other-devices).
 
 | model | commercial | NYUv2 AbsRel (scale+shift aligned) ↓ | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|---|
@@ -16,10 +16,10 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`any2full-l`](#any2full) | no | – | 42.3, 6.4x | 1254, 0.45x |
 | [`any2full-s`](#any2full) | yes | – | 8.10, 5.9x | 290, 0.43x |
 | [`da3-giant-1.1`](#depth_anything_3) | no | 0.0397 | 45.1 | 2702 |
-| [`da3-large-1.1`](#depth_anything_3) | no | 0.0468 | 17.0 | 924 |
+| [`da3-large-1.1`](#depth_anything_3) | no | 0.0468 | 16.1 | 848 |
 | [`da3metric-large`](#depth_anything_3) | yes | 0.0398 | 14.4 | 868 |
 | [`da3mono-large`](#depth_anything_3) | yes | 0.0402 | 14.4 | 868 |
-| [`da3nested-giant-large-1.1`](#depth_anything_3) | no | 0.0387 | 59.3 | 3346 |
+| [`da3nested-giant-large-1.1`](#depth_anything_3) | no | 0.0387 | 53.7 | 3178 |
 | [`depth-anything-v2-b`](#depth_anything_v2) | no | 0.0462 | 10.6, 6.0x | 450, 0.48x |
 | [`depth-anything-v2-l`](#depth_anything_v2) | no | 0.0439 | 31.7, 4.4x | 1034, 0.44x |
 | [`depth-anything-v2-metric-hypersim-b`](#depth_anything_v2) | no | 0.0549 | 10.7 | 444 |
@@ -43,17 +43,17 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`marigold-v2-depth`](#marigold_v2) | yes | 0.0386 | 3805 | 1838 |
 | [`metric3d-vit-large`](#metric3d) | no | 0.0546 | 90.8 | 1406 |
 | [`midas-dpt-beit-large-512`](#midas) | yes | 0.0487 | 50.2, 6.6x | 1100, 0.38x |
-| [`moge-2-vitb-normal`](#moge) | yes | 0.0404 | 35.8 | 992 |
-| [`moge-2-vitl-normal`](#moge) | yes | 0.0357 | 70.8, 2.4x | 1456, 0.6x |
-| [`moge-2-vits-normal`](#moge) | yes | 0.0484 | 26.9 | 860 |
-| [`moge-3-vitl`](#moge) | yes | 0.0356 | 139 | 1548 |
-| [`omni-dc`](#omni_dc) | no | – | 320, 2.7x | 4138, 0.61x |
+| [`moge-2-vitb-normal`](#moge) | no | 0.0404 | 35.8 | 992 |
+| [`moge-2-vitl-normal`](#moge) | no | 0.0357 | 70.8, 2.4x | 1456, 0.6x |
+| [`moge-2-vits-normal`](#moge) | no | 0.0484 | 26.9 | 860 |
+| [`moge-3-vitl`](#moge) | no | 0.0356 | 137 | 1262 |
+| [`omni-dc`](#omni_dc) | no | – | 246, 3.6x | 4052, 0.6x |
 | [`pointdit-b-512`](#pointdit) | yes | 0.0453 | 18.4 | 520 |
 | [`pointdit-l-512`](#pointdit) | yes | 0.0410 | 56.3 | 1608 |
 | [`prompt-depth-anything-l`](#prompt_depth_anything) | no | – | 61.6 | 1336 |
 | [`prompt-depth-anything-s`](#prompt_depth_anything) | yes | – | 10.7 | 418 |
-| [`sapiens2-normal-0.4b`](#sapiens2_normal) | unclear | – | 81.3 (2048x1536) | 1518 |
-| [`sapiens2-normal-1b`](#sapiens2_normal) | unclear | – | 192 (2048x1536) | 3546 |
+| [`sapiens2-normal-0.4b`](#sapiens2_normal) | unclear | – | 79.8 (2048x1536) | 1520 |
+| [`sapiens2-normal-1b`](#sapiens2_normal) | unclear | – | 190 (2048x1536) | 3526 |
 | [`stablenormal-turbo`](#stablenormal) | yes | – | 128, 2.3x | 3192, 0.73x |
 | [`unidepth-v2-vitl14`](#unidepth_v2) | no | 0.0355 | 62.2 | 1292 |
 | [`unik3d-vitl`](#unik3d) | no | 0.0346 | 63.0, 2.1x | 1282, 0.36x |
@@ -126,9 +126,9 @@ CPU, float32: max |diff| <= 0.005 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `any2full-s` | 0.00015 / 0.00057 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120` |
-| `any2full-b` | 0.00035 / 0.0014 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120` |
-| `any2full-l` | 0.00028 / 0.00098 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120` |
+| `any2full-s` | 0.00015 / 0.00057 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120` |
+| `any2full-b` | 0.00035 / 0.0014 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120` |
+| `any2full-l` | 0.00028 / 0.00098 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120` |
 
 ### Limitations
 
@@ -147,11 +147,11 @@ Commercial use: `da3mono-large`, `da3metric-large`: yes; `da3-large-1.1`, `da3-g
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `da3mono-large` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 127<br>85.2<br>24.1<br>14.4<br>21.2<br>14.4 | 2419 / 2450<br>2997 / 3052<br>814 / 868<br>782 / 868<br>792 / 828<br>1463 / 1520 |
-| `da3metric-large` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 128<br>85.1<br>24.3<br>14.4<br>21.2<br>14.4 | 2418 / 2450<br>2996 / 3050<br>811 / 868<br>779 / 868<br>792 / 828<br>1465 / 1502 |
-| `da3-large-1.1` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 208<br>166<br>30.0<br>17.0<br>26.5<br>13.8 | 2797 / 2872<br>3374 / 3472<br>988 / 1088<br>829 / 924<br>841 / 868<br>1562 / 1622 |
-| `da3-giant-1.1` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 410<br>227<br>71.5<br>45.1<br>64.3<br>37.2 | 6428 / 6496<br>8590 / 8718<br>2634 / 2728<br>2491 / 2702<br>2487 / 2528<br>4795 / 4842 |
-| `da3nested-giant-large-1.1` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 533<br>308<br>92.5<br>59.3<br>85.4<br>51.9 | 7702 / 7760<br>10332 / 10402<br>3118 / 3194<br>3138 / 3346<br>3124 / 3194<br>6152 / 6226 |
+| `da3mono-large` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 127 (Middlebury 2014 half)<br>85.2 (Middlebury 2014 half)<br>24.1 (synthetic)<br>14.4 (synthetic)<br>21.2 (synthetic)<br>14.4 (synthetic) | 2419 / 2450<br>2997 / 3052<br>814 / 868<br>782 / 868<br>792 / 828<br>1463 / 1520 |
+| `da3metric-large` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 128 (Middlebury 2014 half)<br>85.1 (Middlebury 2014 half)<br>24.3 (synthetic)<br>14.4 (synthetic)<br>21.2 (synthetic)<br>14.4 (synthetic) | 2418 / 2450<br>2996 / 3050<br>811 / 868<br>779 / 868<br>792 / 828<br>1465 / 1502 |
+| `da3-large-1.1` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 208 (Middlebury 2014 half)<br>166 (Middlebury 2014 half)<br>30.0 (synthetic)<br>16.1 (synthetic)<br>26.5 (synthetic)<br>13.8 (synthetic) | 2797 / 2872<br>3374 / 3472<br>988 / 1088<br>824 / 848<br>841 / 868<br>1562 / 1622 |
+| `da3-giant-1.1` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 410 (Middlebury 2014 half)<br>227 (Middlebury 2014 half)<br>71.5 (synthetic)<br>45.1 (synthetic)<br>64.3 (synthetic)<br>37.2 (synthetic) | 6428 / 6496<br>8590 / 8718<br>2634 / 2728<br>2491 / 2702<br>2487 / 2528<br>4795 / 4842 |
+| `da3nested-giant-large-1.1` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 533 (Middlebury 2014 half)<br>308 (Middlebury 2014 half)<br>92.5 (synthetic)<br>53.7 (synthetic)<br>85.4 (synthetic)<br>51.9 (synthetic) | 7702 / 7760<br>10332 / 10402<br>3118 / 3194<br>3112 / 3178<br>3124 / 3194<br>6152 / 6226 |
 
 <details><summary>Details</summary>
 
@@ -165,7 +165,7 @@ Commercial use: `da3mono-large`, `da3metric-large`: yes; `da3-large-1.1`, `da3-g
 - Training data: Public academic datasets only (model cards); teacher-student training on synthetic and real multi-view data per the paper
 - Licence note: The Mono and Metric weights are Apache-2.0 but their training data terms are unchecked (a note only); the other variants' weights are CC-BY-NC-4.0 (`no`).
 - Options: `stream` = False (speed only), `long_side` = 504 (>= 14; also `process_res`)
-- Kernel libraries: `fastbb`, `dpt_fused`, `dpt_resize`
+- Kernel libraries: `fastbb`, `dpt_fused`, `dpt_resize`, `torch_ln` (linux:sm_120), `rope_affine` (linux:sm_120), `vit_gemm` (linux:sm_120)
 - Variants: `da3mono-large`, `da3metric-large`, `da3-large-1.1`, `da3-giant-1.1`, `da3nested-giant-large-1.1`
 - Outputs: depth, confidence, intrinsics, mask, sky (in `extras`); kind: `metric`
 - Input size: any H x W >= 8, resized or padded inside the model (ViT patch 14)
@@ -224,11 +224,11 @@ CPU, float32: max |diff| <= 0.005 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `da3mono-large` | 0.00032 / 0.00078 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `dpt_resize@89c4f68fd798:sm_120`, `fastbb@7d058322634d:sm_120` |
-| `da3metric-large` | 0.00196 / 0.00259 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `dpt_resize@89c4f68fd798:sm_120`, `fastbb@7d058322634d:sm_120` |
-| `da3-large-1.1` | 0.00011 / 0.00031 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `dpt_resize@89c4f68fd798:sm_120`, `fastbb@7d058322634d:sm_120` |
-| `da3-giant-1.1` | 0.00014 / 0.00037 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `dpt_resize@89c4f68fd798:sm_120`, `fastbb@7d058322634d:sm_120` |
-| `da3nested-giant-large-1.1` | 0.00151 / 0.00184 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `dpt_resize@89c4f68fd798:sm_120`, `fastbb@7d058322634d:sm_120` |
+| `da3mono-large` | 0.00032 / 0.00078 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `dpt_resize@89c4f68fd798:sm_120`, `fastbb@7d058322634d:sm_120`, `torch_ln@14774effda82:sm_120` |
+| `da3metric-large` | 0.00196 / 0.00259 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `dpt_resize@89c4f68fd798:sm_120`, `fastbb@7d058322634d:sm_120`, `torch_ln@14774effda82:sm_120` |
+| `da3-large-1.1` | 0.00011 / 0.00031 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `dpt_resize@89c4f68fd798:sm_120`, `fastbb@7d058322634d:sm_120`, `rope_affine@3329fc5fb32d:sm_120`, `torch_ln@14774effda82:sm_120` |
+| `da3-giant-1.1` | 0.00014 / 0.00037 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `dpt_resize@89c4f68fd798:sm_120`, `fastbb@7d058322634d:sm_120`, `rope_affine@3329fc5fb32d:sm_120`, `torch_ln@14774effda82:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
+| `da3nested-giant-large-1.1` | 0.00151 / 0.00184 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `dpt_resize@89c4f68fd798:sm_120`, `fastbb@7d058322634d:sm_120`, `rope_affine@3329fc5fb32d:sm_120`, `torch_ln@14774effda82:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
 
 ### Limitations
 
@@ -246,18 +246,18 @@ Commercial use: `depth-anything-v2-s`, `depth-anything-v2-metric-hypersim-s`, `d
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `depth-anything-v2-s` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 53.6<br>41.0<br>7.65<br>4.64<br>6.65<br>4.46 | 407 / 478<br>373 / 418<br>248 / 294<br>141 / 194<br>201 / 224<br>273 / 308 |
-| `depth-anything-v2-b` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 93.6<br>63.2<br>18.7<br>10.6<br>17.0<br>10.9 | 858 / 940<br>928 / 1026<br>459 / 550<br>334 / 450<br>340 / 394<br>539 / 596 |
-| `depth-anything-v2-l` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 245<br>140<br>54.8<br>31.7<br>51.7<br>32.4 | 2109 / 2326<br>2560 / 2654<br>1030 / 1180<br>879 / 1034<br>850 / 952<br>1579 / 1634 |
-| `depth-anything-v2-metric-hypersim-s` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 53.0<br>43.6<br>7.72<br>4.82<br>6.67<br>4.47 | 407 / 478<br>373 / 418<br>244 / 294<br>138 / 192<br>201 / 224<br>305 / 348 |
-| `depth-anything-v2-metric-hypersim-b` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 91.4<br>60.7<br>18.9<br>10.7<br>17.0<br>10.8 | 858 / 960<br>928 / 1026<br>454 / 550<br>330 / 444<br>340 / 394<br>539 / 614 |
-| `depth-anything-v2-metric-hypersim-l` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 246<br>141<br>54.9<br>31.5<br>51.3<br>32.3 | 2109 / 2326<br>2560 / 2654<br>1026 / 1180<br>875 / 1034<br>850 / 910<br>1579 / 1634 |
-| `depth-anything-v2-metric-vkitti-s` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 46.1<br>36.0<br>7.72<br>4.75<br>6.68<br>4.47 | 407 / 498<br>373 / 418<br>244 / 294<br>138 / 192<br>201 / 224<br>305 / 348 |
-| `depth-anything-v2-metric-vkitti-b` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 90.8<br>60.6<br>18.9<br>10.7<br>17.0<br>10.9 | 858 / 960<br>928 / 1026<br>454 / 550<br>330 / 444<br>340 / 394<br>539 / 614 |
-| `depth-anything-v2-metric-vkitti-l` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 245<br>141<br>55.0<br>31.5<br>51.3<br>32.4 | 2109 / 2326<br>2560 / 2654<br>1026 / 1180<br>875 / 1034<br>850 / 910<br>1579 / 1634 |
-| `distill-any-depth-s` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 45.3<br>35.2<br>7.72<br>4.73<br>6.67<br>4.46 | 407 / 498<br>373 / 418<br>244 / 294<br>138 / 192<br>201 / 224<br>305 / 348 |
-| `distill-any-depth-b` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 90.5<br>59.8<br>18.7<br>10.7<br>17.0<br>10.8 | 858 / 960<br>928 / 1026<br>454 / 550<br>330 / 444<br>340 / 394<br>539 / 614 |
-| `distill-any-depth-l` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 244<br>139<br>55.0<br>31.4<br>51.6<br>32.4 | 2109 / 2326<br>2560 / 2654<br>1026 / 1180<br>875 / 1034<br>850 / 910<br>1579 / 1634 |
+| `depth-anything-v2-s` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 53.6 (Middlebury 2014 half)<br>41.0 (Middlebury 2014 half)<br>7.65 (Middlebury 2014 half)<br>4.64 (Middlebury 2014 half)<br>6.65 (synthetic)<br>4.46 (synthetic) | 407 / 478<br>373 / 418<br>248 / 294<br>141 / 194<br>201 / 224<br>273 / 308 |
+| `depth-anything-v2-b` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 93.6 (Middlebury 2014 half)<br>63.2 (Middlebury 2014 half)<br>18.7 (Middlebury 2014 half)<br>10.6 (Middlebury 2014 half)<br>17.0 (synthetic)<br>10.9 (synthetic) | 858 / 940<br>928 / 1026<br>459 / 550<br>334 / 450<br>340 / 394<br>539 / 596 |
+| `depth-anything-v2-l` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 245 (Middlebury 2014 half)<br>140 (Middlebury 2014 half)<br>54.8 (Middlebury 2014 half)<br>31.7 (Middlebury 2014 half)<br>51.7 (synthetic)<br>32.4 (synthetic) | 2109 / 2326<br>2560 / 2654<br>1030 / 1180<br>879 / 1034<br>850 / 952<br>1579 / 1634 |
+| `depth-anything-v2-metric-hypersim-s` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 53.0 (Middlebury 2014 half)<br>43.6 (Middlebury 2014 half)<br>7.72 (synthetic)<br>4.82 (synthetic)<br>6.67 (synthetic)<br>4.47 (synthetic) | 407 / 478<br>373 / 418<br>244 / 294<br>138 / 192<br>201 / 224<br>305 / 348 |
+| `depth-anything-v2-metric-hypersim-b` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 91.4 (Middlebury 2014 half)<br>60.7 (Middlebury 2014 half)<br>18.9 (synthetic)<br>10.7 (synthetic)<br>17.0 (synthetic)<br>10.8 (synthetic) | 858 / 960<br>928 / 1026<br>454 / 550<br>330 / 444<br>340 / 394<br>539 / 614 |
+| `depth-anything-v2-metric-hypersim-l` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 246 (Middlebury 2014 half)<br>141 (Middlebury 2014 half)<br>54.9 (synthetic)<br>31.5 (synthetic)<br>51.3 (synthetic)<br>32.3 (synthetic) | 2109 / 2326<br>2560 / 2654<br>1026 / 1180<br>875 / 1034<br>850 / 910<br>1579 / 1634 |
+| `depth-anything-v2-metric-vkitti-s` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 46.1 (Middlebury 2014 half)<br>36.0 (Middlebury 2014 half)<br>7.72 (synthetic)<br>4.75 (synthetic)<br>6.68 (synthetic)<br>4.47 (synthetic) | 407 / 498<br>373 / 418<br>244 / 294<br>138 / 192<br>201 / 224<br>305 / 348 |
+| `depth-anything-v2-metric-vkitti-b` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 90.8 (Middlebury 2014 half)<br>60.6 (Middlebury 2014 half)<br>18.9 (synthetic)<br>10.7 (synthetic)<br>17.0 (synthetic)<br>10.9 (synthetic) | 858 / 960<br>928 / 1026<br>454 / 550<br>330 / 444<br>340 / 394<br>539 / 614 |
+| `depth-anything-v2-metric-vkitti-l` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 245 (Middlebury 2014 half)<br>141 (Middlebury 2014 half)<br>55.0 (synthetic)<br>31.5 (synthetic)<br>51.3 (synthetic)<br>32.4 (synthetic) | 2109 / 2326<br>2560 / 2654<br>1026 / 1180<br>875 / 1034<br>850 / 910<br>1579 / 1634 |
+| `distill-any-depth-s` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 45.3 (Middlebury 2014 half)<br>35.2 (Middlebury 2014 half)<br>7.72 (synthetic)<br>4.73 (synthetic)<br>6.67 (synthetic)<br>4.46 (synthetic) | 407 / 498<br>373 / 418<br>244 / 294<br>138 / 192<br>201 / 224<br>305 / 348 |
+| `distill-any-depth-b` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 90.5 (Middlebury 2014 half)<br>59.8 (Middlebury 2014 half)<br>18.7 (synthetic)<br>10.7 (synthetic)<br>17.0 (synthetic)<br>10.8 (synthetic) | 858 / 960<br>928 / 1026<br>454 / 550<br>330 / 444<br>340 / 394<br>539 / 614 |
+| `distill-any-depth-l` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 244 (Middlebury 2014 half)<br>139 (Middlebury 2014 half)<br>55.0 (synthetic)<br>31.4 (synthetic)<br>51.6 (synthetic)<br>32.4 (synthetic) | 2109 / 2326<br>2560 / 2654<br>1026 / 1180<br>875 / 1034<br>850 / 910<br>1579 / 1634 |
 
 <details><summary>Details</summary>
 
@@ -287,7 +287,7 @@ Commercial use: `depth-anything-v2-s`, `depth-anything-v2-metric-hypersim-s`, `d
 - Licence note: The six metric checkpoints are Apache-2.0 on their Hugging Face cards, but the Base / Large ones are fine-tuned from the CC-BY-NC-4.0 relative Base / Large weights, and Virtual KITTI 2 (the outdoor fine-tune) is CC BY-NC-SA 3.0, Hypersim CC BY-SA 3.0.
 - Licence note: Distill-Any-Depth: Apache-2.0 on the Hugging Face card (the authors' transformers ports say MIT, the code is MIT). The paper initialises the Large model from the CC-BY-NC-4.0 Depth Anything V2 Large weights; its teachers include Depth Anything V2 and it trains on unlabeled SA-1B images (research licence).
 - Options: `short_side` = 518 (>= 14; also `input_size`), `cuda_graphs` = True (speed only)
-- Kernel libraries: `fastbb`, `dpt_fused`
+- Kernel libraries: `fastbb`, `dpt_fused`, `torch_ln`
 - Variants: `depth-anything-v2-s`, `depth-anything-v2-b`, `depth-anything-v2-l`, `depth-anything-v2-metric-hypersim-s`, `depth-anything-v2-metric-hypersim-b`, `depth-anything-v2-metric-hypersim-l`, `depth-anything-v2-metric-vkitti-s`, `depth-anything-v2-metric-vkitti-b`, `depth-anything-v2-metric-vkitti-l`, `distill-any-depth-s`, `distill-any-depth-b`, `distill-any-depth-l`
 - Outputs: inverse_depth, depth; kind: `affine_invariant_inverse`
 - Input size:
@@ -396,18 +396,18 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `depth-anything-v2-s` | 0.00038 / 0.00124 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120` |
-| `depth-anything-v2-b` | 0.00072 / 0.00264 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120` |
-| `depth-anything-v2-l` | 0.00077 / 0.0024 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120` |
-| `depth-anything-v2-metric-hypersim-s` | 0.00075 / 0.00241 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120` |
-| `depth-anything-v2-metric-hypersim-b` | 0.00089 / 0.00286 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120` |
-| `depth-anything-v2-metric-hypersim-l` | 0.00112 / 0.00349 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120` |
-| `depth-anything-v2-metric-vkitti-s` | 0.00093 / 0.00259 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120` |
-| `depth-anything-v2-metric-vkitti-b` | 0.00094 / 0.00245 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120` |
-| `depth-anything-v2-metric-vkitti-l` | 0.0009 / 0.00242 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120` |
-| `distill-any-depth-s` | 0.00046 / 0.00147 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120` |
-| `distill-any-depth-b` | 0.001 / 0.00274 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120` |
-| `distill-any-depth-l` | 0.00107 / 0.00338 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120` |
+| `depth-anything-v2-s` | 0.00038 / 0.00124 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `torch_ln@14774effda82:sm_120` |
+| `depth-anything-v2-b` | 0.00072 / 0.00264 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `torch_ln@14774effda82:sm_120` |
+| `depth-anything-v2-l` | 0.00077 / 0.0024 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `torch_ln@14774effda82:sm_120` |
+| `depth-anything-v2-metric-hypersim-s` | 0.00075 / 0.00241 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `torch_ln@14774effda82:sm_120` |
+| `depth-anything-v2-metric-hypersim-b` | 0.00089 / 0.00286 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `torch_ln@14774effda82:sm_120` |
+| `depth-anything-v2-metric-hypersim-l` | 0.00112 / 0.00349 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `torch_ln@14774effda82:sm_120` |
+| `depth-anything-v2-metric-vkitti-s` | 0.00093 / 0.00259 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `torch_ln@14774effda82:sm_120` |
+| `depth-anything-v2-metric-vkitti-b` | 0.00094 / 0.00245 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `torch_ln@14774effda82:sm_120` |
+| `depth-anything-v2-metric-vkitti-l` | 0.0009 / 0.00242 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `torch_ln@14774effda82:sm_120` |
+| `distill-any-depth-s` | 0.00046 / 0.00147 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `torch_ln@14774effda82:sm_120` |
+| `distill-any-depth-b` | 0.001 / 0.00274 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `torch_ln@14774effda82:sm_120` |
+| `distill-any-depth-l` | 0.00107 / 0.00338 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `torch_ln@14774effda82:sm_120` |
 
 ### Limitations
 
@@ -426,7 +426,7 @@ Commercial use: **no** (weights: LicenseRef-research-only).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `depth-pro` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1776<br>569<br>521<br>274<br>488<br>299 | 8170 / 9020<br>3828 / 4294<br>3036 / 3298<br>2221 / 2504<br>3053 / 3198<br>4816 / 4882 |
+| `depth-pro` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1776 (Middlebury 2014 half)<br>569 (Middlebury 2014 half)<br>521 (synthetic)<br>274 (synthetic)<br>488 (synthetic)<br>299 (synthetic) | 8170 / 9020<br>3828 / 4294<br>3036 / 3298<br>2221 / 2504<br>3053 / 3198<br>4816 / 4882 |
 
 <details><summary>Details</summary>
 
@@ -466,7 +466,7 @@ CPU, float32: max |diff| <= 0.005 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `depth-pro` | 0.00107 / 0.00197 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120` |
+| `depth-pro` | 0.0017 / 0.0026 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120` |
 
 </details>
 
@@ -519,7 +519,7 @@ CPU, float32: max |diff| <= 0.0001 vs the original. GPU, float16 (the default), 
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `depthfm-v1` | 0.00739 / 0.02666 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `flash_hacc@22094ea725f8:sm_120`, `group_silu@235de3003a5f:sm_120`, `vit_gemm@e24d9aff88e4:sm_120` |
+| `depthfm-v1` | 0.00687 / 0.02474 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `flash_hacc@22094ea725f8:sm_120`, `group_silu@235de3003a5f:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
 
 ### Limitations
 
@@ -581,8 +581,8 @@ CPU, float32: max |diff| <= 0.005 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `lingbot-depth` | 0.00046 / 0.00254 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120` |
-| `lingbot-depth-dc` | 0.00058 / 0.00365 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120` |
+| `lingbot-depth` | 0.00039 / 0.0018 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120` |
+| `lingbot-depth-dc` | 0.0005 / 0.00284 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120` |
 
 ### Limitations
 
@@ -642,8 +642,8 @@ CPU, float32: max |diff| <= 1e-05 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `lotus-normal-g-v1-1` | 0.00039 / 0.00137 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `flash_hacc@22094ea725f8:sm_120`, `group_silu@235de3003a5f:sm_120`, `vit_gemm@e24d9aff88e4:sm_120` |
-| `lotus-normal-d-v1-1` | 0.00035 / 0.00133 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `flash_hacc@22094ea725f8:sm_120`, `group_silu@235de3003a5f:sm_120`, `vit_gemm@e24d9aff88e4:sm_120` |
+| `lotus-normal-g-v1-1` | 0.00031 / 0.00124 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `flash_hacc@22094ea725f8:sm_120`, `group_silu@235de3003a5f:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
+| `lotus-normal-d-v1-1` | 0.00037 / 0.00138 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `flash_hacc@22094ea725f8:sm_120`, `group_silu@235de3003a5f:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
 
 ### Limitations
 
@@ -663,7 +663,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `marigold-depth-v1-1` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 963<br>439<br>410<br>188<br>342<br>172 | 6406 / 6804<br>3414 / 3580<br>2648 / 3168<br>2448 / 2708<br>2341 / 2418<br>4263 / 4318 |
+| `marigold-depth-v1-1` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 963 (Middlebury 2014 half)<br>439 (Middlebury 2014 half)<br>410 (synthetic)<br>188 (synthetic)<br>342 (synthetic)<br>172 (synthetic) | 6406 / 6804<br>3414 / 3580<br>2648 / 3168<br>2448 / 2708<br>2341 / 2418<br>4263 / 4318 |
 
 <details><summary>Details</summary>
 
@@ -703,7 +703,7 @@ CPU, float32: max |diff| <= 0.0001 vs the original. GPU, float16 (the default), 
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `marigold-depth-v1-1` | 0.00032 / 0.00075 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `flash_hacc@22094ea725f8:sm_120`, `group_silu@235de3003a5f:sm_120`, `vit_gemm@e24d9aff88e4:sm_120` |
+| `marigold-depth-v1-1` | 0.00029 / 0.0007 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `flash_hacc@22094ea725f8:sm_120`, `group_silu@235de3003a5f:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
 
 ### Limitations
 
@@ -760,7 +760,7 @@ CPU, float32: max |diff| <= 1e-05 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `marigold-normals-lcm-v0-1` | 0.00035 / 0.0014 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `flash_hacc@22094ea725f8:sm_120`, `group_silu@235de3003a5f:sm_120`, `vit_gemm@e24d9aff88e4:sm_120` |
+| `marigold-normals-lcm-v0-1` | 0.00031 / 0.00129 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `flash_hacc@22094ea725f8:sm_120`, `group_silu@235de3003a5f:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
 
 ### Limitations
 
@@ -809,7 +809,7 @@ Warm inference time and peak reserved GPU memory for the same input with both se
 - Public ONNX / TensorRT export is unavailable for `marigold-v2-depth` (the NF4 transformer expands its weights per call; no ONNX path yet).
 - Outputs: depth; kind: `affine_invariant_log`
 - Input size: any H x W >= 1, resized or padded inside the model
-- Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `marigold-v2-depth` 1988x2880 (12.8 GiB peak allocated, 13.5 reserved)
+- Tested up to (portable, bf16, RTX 5060 Ti 16 GB): `marigold-v2-depth` 1988x2880 (12.8 GiB peak allocated, 13.5 reserved)
 - `marigold-v2-depth` 994x1482, first call: portable + torch.compile 141 s (cold Inductor cache).
 - `marigold-v2-depth` 480x640, first call: TensorRT bf16 137 s (ONNX + engine).
 - `marigold-v2-depth` portable 480x640: Portable baseline recorded in the same archived timing run as the TensorRT profile at this input size.
@@ -839,6 +839,7 @@ CPU, float32: max |diff| <= 0.02 vs the original. GPU, bfloat16 (the default), p
 
 ### Limitations
 
+- CUDA kernels mode expands each NF4 projection once per group of up to eight images and 786,432 pixels after resizing. Larger images run individually. With stream=True each group shares one transformer upload. Attention and seeded noise match separate calls.
 - 20 B transformer in 4 bit: 8.4 GB of weights; by default (`stream=True`, CUDA) it runs in ~1-4 GB of device memory from 8.4 GB of page-locked host RAM (load fails with an error when less is free); `stream=False` keeps it resident (about 9-11 GB of device memory, 16 GB cards: up to ~1024 px).
 - Diffusion model: the portable VAE draws its posterior noise with a CPU generator seeded with `seed`. The authors' default path draws from the device generator.
 - The first-ten iBims-1 and NYUv2 comparisons use the same seeded posterior noise for both implementations. The original uses the authors' NF4 weights with BF16 autocast.
@@ -862,7 +863,7 @@ Commercial use: **no** (weights: LicenseRef-none).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `metric3d-vit-large` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 629<br>438<br>165<br>90.8<br>149<br>91.4 | 3077 / 3122<br>3275 / 3350<br>1143 / 1322<br>1260 / 1406<br>1126 / 1148<br>1867 / 1952 |
+| `metric3d-vit-large` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 629 (Middlebury 2014 half)<br>438 (Middlebury 2014 half)<br>165 (synthetic)<br>90.8 (synthetic)<br>149 (synthetic)<br>91.4 (synthetic) | 3077 / 3122<br>3275 / 3350<br>1143 / 1322<br>1260 / 1406<br>1126 / 1148<br>1867 / 1952 |
 
 <details><summary>Details</summary>
 
@@ -903,7 +904,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `metric3d-vit-large` | 0.00137 / 0.00329 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `igev@9e0975f1e04d:sm_120` |
+| `metric3d-vit-large` | 0.00137 / 0.00329 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `igev@9e0975f1e04d:sm_120` |
 
 ### Limitations
 
@@ -921,7 +922,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `midas-dpt-beit-large-512` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 386<br>333<br>78.8<br>50.2<br>58.8<br>52.2 | 3616 / 3778<br>2759 / 2898<br>992 / 1418<br>979 / 1100<br>1088 / 1116<br>1514 / 1592 |
+| `midas-dpt-beit-large-512` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 386 (Middlebury 2014 half)<br>333 (Middlebury 2014 half)<br>78.8 (Middlebury 2014 half)<br>50.2 (Middlebury 2014 half)<br>58.8 (synthetic)<br>52.2 (synthetic) | 3616 / 3778<br>2759 / 2898<br>992 / 1418<br>979 / 1100<br>1088 / 1116<br>1514 / 1592 |
 
 <details><summary>Details</summary>
 
@@ -970,26 +971,27 @@ CPU, float32: max |diff| <= 0.02 vs the original. GPU, float16 (the default), po
 
 Microsoft's MoGe: depth, 3D points, normals and focal length from one image.
 
-Commercial use: yes.
+Commercial use: **no** (weights: CC-BY-NC-SA-4.0).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `moge-2-vits-normal` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 162<br>82.6<br>56.3<br>26.9<br>43.9<br>24.5 | 1491 / 1628<br>1193 / 1268<br>536 / 814<br>713 / 860<br>836 / 992<br>768 / 852 |
-| `moge-2-vitb-normal` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 237<br>102<br>74.4<br>35.8<br>60.9<br>35.5 | 1773 / 1876<br>1469 / 1596<br>694 / 990<br>870 / 992<br>972 / 1172<br>1044 / 1092 |
-| `moge-2-vitl-normal` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 501<br>171<br>136<br>70.8<br>124<br>75.6 | 2646 / 2818<br>2339 / 2438<br>1138 / 1492<br>1316 / 1456<br>1411 / 1634<br>1882 / 1936 |
-| `moge-3-vitl` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 843<br>486<br>326<br>139<br>311<br>public API unavailable | 2812 / 2990<br>2505 / 2630<br>1364 / 1738<br>1425 / 1548<br>1500 / 1724<br>– |
+| `moge-2-vits-normal` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 162 (Middlebury 2014 half)<br>82.6 (Middlebury 2014 half)<br>56.3 (synthetic)<br>26.9 (synthetic)<br>43.9 (synthetic)<br>24.5 (synthetic) | 1491 / 1628<br>1193 / 1268<br>536 / 814<br>713 / 860<br>836 / 992<br>768 / 852 |
+| `moge-2-vitb-normal` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 237 (Middlebury 2014 half)<br>102 (Middlebury 2014 half)<br>74.4 (synthetic)<br>35.8 (synthetic)<br>60.9 (synthetic)<br>35.5 (synthetic) | 1773 / 1876<br>1469 / 1596<br>694 / 990<br>870 / 992<br>972 / 1172<br>1044 / 1092 |
+| `moge-2-vitl-normal` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 501 (Middlebury 2014 half)<br>171 (Middlebury 2014 half)<br>136 (Middlebury 2014 half)<br>70.8 (Middlebury 2014 half)<br>124 (synthetic)<br>75.6 (synthetic) | 2646 / 2818<br>2339 / 2438<br>1138 / 1492<br>1316 / 1456<br>1411 / 1634<br>1882 / 1936 |
+| `moge-3-vitl` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 843 (Middlebury 2014 half)<br>486 (Middlebury 2014 half)<br>326 (synthetic)<br>137 (synthetic)<br>311 (synthetic)<br>1015 (synthetic) (standalone FP32 DINOv2 encoder only) | 2812 / 2990<br>2505 / 2630<br>1364 / 1738<br>1176 / 1262<br>1500 / 1724<br>4590 / 5382 |
 
 <details><summary>Details</summary>
 
 - Original code: <https://github.com/microsoft/MoGe> at `74fbce0`
 - Code licence: MIT (permissive); files: `LICENSE`
-- Weights licence: MIT
-- Licence evidence: https://github.com/microsoft/MoGe/blob/main/README.md (License section) and the Hugging Face model cards (license: mit)
-- Training data: Mixture of public synthetic and real RGB-D / multi-view datasets per the MoGe-2 and MoGe-3 papers
+- Weights licence: CC-BY-NC-SA-4.0
+- Licence evidence: https://github.com/microsoft/MoGe#license and https://huggingface.co/microsoft/moge-2-vitb-normal#license-and-usage
+- Training data: Microsoft lists the Waymo Open Dataset, Argoverse 2, ARKitScenes and others. See the upstream dataset notices on each model card for additional terms.
+- Licence note: Earlier Ruicheng model cards listed MIT. Microsoft now specifies CC BY-NC-SA 4.0 for the weights and MIT for the source code. The checkpoint hashes are unchanged.
 - Options: `resolution_level` = 9 (0 to 9), `normals` = False
 - Kernel libraries: `fastbb`, `dpt_fused`, `sparse_conv`, `pad_conv`
 - Variants: `moge-2-vits-normal`, `moge-2-vitb-normal`, `moge-2-vitl-normal`, `moge-3-vitl`
-- Public ONNX / TensorRT export is unavailable for `moge-3-vitl` (torch.export fails (TorchExportError, step 1/3 of the ONNX export)).
+- Public ONNX / TensorRT export is unavailable for `moge-3-vitl` (Sparse refinement builds voxel groups and neighbor lists from predicted depth. The encoder-only benchmark keeps refinement in PyTorch).
 - Outputs: depth, points, intrinsics, mask, normals; kind: `metric`
 - Input size:
   - `moge-2-vits-normal`, `moge-2-vitl-normal`, `moge-3-vitl`: any H x W >= 8, resized or padded inside the model (ViT patch 14)
@@ -998,7 +1000,7 @@ Commercial use: yes.
 - `moge-2-vits-normal` 994x1482, first call: portable + torch.compile 124 s (cold Inductor cache), TensorRT fp16 131 s (ONNX + engine).
 - `moge-2-vitb-normal` 994x1482, first call: portable + torch.compile 133 s (cold Inductor cache), TensorRT fp16 127 s (ONNX + engine).
 - `moge-2-vitl-normal` 994x1482, first call: portable + torch.compile 152 s (cold Inductor cache), TensorRT fp16 173 s (ONNX + engine).
-- `moge-3-vitl` 994x1482, first call: portable + torch.compile 136 s (cold Inductor cache).
+- `moge-3-vitl` 994x1482, first call: portable + torch.compile 136 s (cold Inductor cache), TensorRT fp32 33 s (ONNX + engine).
 - `moge-2-vits-normal` load / first call: original 0.88 s / 1.501 s, portable 1.18 s / 0.298 s (518x770), kernels 0.21 s / 0.438 s (518x770)
 - `moge-2-vitb-normal` load / first call: original 1.26 s / 0.239 s, portable 0.49 s / 0.397 s (518x770), kernels 1.24 s / 0.285 s (518x770)
 - `moge-2-vitl-normal` load / first call: original 7.24 s / 0.171 s, portable 0.9 s / 0.329 s, kernels 5.62 s / 0.497 s (518x770)
@@ -1043,15 +1045,16 @@ CPU, float32: max |diff| <= 0.005 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `moge-2-vits-normal` | 0.00116 / 0.0013 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `pad_conv@257900c10f53:sm_120`, `sparse_conv@baf29b5ad5fd:sm_120` |
-| `moge-2-vitb-normal` | 0.02172 / 0.02188 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `pad_conv@257900c10f53:sm_120`, `sparse_conv@baf29b5ad5fd:sm_120` |
-| `moge-2-vitl-normal` | 0.00382 / 0.00394 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `pad_conv@257900c10f53:sm_120`, `sparse_conv@baf29b5ad5fd:sm_120` |
-| `moge-3-vitl` | 0.00425 / 0.00493 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `pad_conv@257900c10f53:sm_120`, `sparse_conv@baf29b5ad5fd:sm_120` |
+| `moge-2-vits-normal` | 0.00145 / 0.00159 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `pad_conv@e101d9cd920c:sm_120`, `sparse_conv@baf29b5ad5fd:sm_120` |
+| `moge-2-vitb-normal` | 0.02212 / 0.02228 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `pad_conv@e101d9cd920c:sm_120`, `sparse_conv@baf29b5ad5fd:sm_120` |
+| `moge-2-vitl-normal` | 0.00392 / 0.00405 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `pad_conv@e101d9cd920c:sm_120`, `sparse_conv@baf29b5ad5fd:sm_120` |
+| `moge-3-vitl` | 0.00335 / 0.00404 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `pad_conv@e101d9cd920c:sm_120`, `sparse_conv@baf29b5ad5fd:sm_120` |
 
 ### Limitations
 
+- The MoGe-3 standalone FP32 TensorRT benchmark uses DINOv2 and its projections only. PyTorch runs the decoder and sparse refinement. On iBims-1, 99 of 29 million valid pixels changed by over 10 cm versus portable FP32, up to 1.21 m. The largest change at output resolution was 1.51 m.
 - MoGe-3 compiles the dense network and leaves sparse voxel refinement eager. Its 100-image iBims-1 comparison used the default CUDA float16 mode.
-- At 994 x 1482, MoGe-2 Small and Base and MoGe-3 use a synthetic image for portable timings and Middlebury Motorcycle for the original timings. The MoGe-3 compile run uses the same synthetic image as portable. MoGe-2 Large uses Motorcycle for both portable and original timings.
+- At 994 x 1482, MoGe-2 Small and Base and MoGe-3 use a synthetic image for portable timings and Middlebury Motorcycle for the original timings. MoGe-3 kernels, compile and TensorRT use the same synthetic image as portable. MoGe-2 Large uses Motorcycle for both portable and original timings.
 - In paired portable FP16 runs at 994 x 1482, reusing the resize buffer reduced peak allocation by 421 MiB on each MoGe-2 checkpoint and by 121 MiB on MoGe-3 with normals enabled. The checked outputs were bitwise identical.
 
 </details>
@@ -1066,7 +1069,7 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `omni-dc` | synthetic (994x1482) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 875<br>396<br>320<br>411<br>public API unavailable | 5966 / 6732<br>2680 / 4998<br>2650 / 4138<br>4201 / 5932<br>– |
+| `omni-dc` | synthetic (994x1482) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 875<br>396<br>246<br>411<br>915 (standalone FP32 Depth Anything V2 network only) | 5966 / 6732<br>2680 / 4998<br>2607 / 4052<br>4201 / 5932<br>5034 / 6260 |
 
 <details><summary>Details</summary>
 
@@ -1078,11 +1081,11 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 - Options: `cuda_graphs` = True (speed only)
 - Kernel libraries: `fastbb`, `dpt_fused`, `omni_cg`
 - Variants: `omni-dc`
-- Public ONNX / TensorRT export is unavailable for `omni-dc` (torch.export fails (TorchExportError, step 1/3 of the ONNX export)).
+- Public ONNX / TensorRT export is unavailable for `omni-dc` (The conjugate-gradient solve stops on an input-dependent convergence test. The monocular benchmark keeps prompt fusion and the solver in PyTorch).
 - Outputs: depth; kind: `metric`
 - Input size: any H x W >= 1, resized or padded inside the model (ViT patch 16)
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `omni-dc` 1024x2048 (6.4 GiB peak allocated, 9.2 reserved)
-- `omni-dc` 994x1482, first call: portable + torch.compile 137 s (cold Inductor cache).
+- `omni-dc` 994x1482, first call: portable + torch.compile 137 s (cold Inductor cache), TensorRT fp32 40 s (ONNX + engine).
 - `omni-dc` original 994x1482: upstream OGNIDC.forward (demo.sh arguments), float32, 16-padded
 - `omni-dc` load / first call: original 9.52 s / 2.035 s, portable 2.47 s / 1.062 s, kernels 2.44 s / 0.936 s
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
@@ -1097,7 +1100,7 @@ Aligned depth scores fit scale and shift by least squares, in disparity space fo
 | `omni-dc` | NYUv2 test (164 images at 480 x 640), metric AbsRel / delta1 |  |  | 0.0236 / 0.9964 |  | 0.0236 / 0.9964 |  |
 | `omni-dc` | iBims-1 (100 images) with a 192x256 depth prompt, AbsRel / delta1 (metric) | 0.0253 / 0.9910 | 0.0254 / 0.9910 | 0.0254 / 0.9910 | 0.0254 / 0.9910 |  |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 68b2f345, 2026-11-16; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 7efc02b9 / cb0976da7, 2026-11-18; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 68b2f345, 2026-11-16; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 7efc02b9, 2026-11-18.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 68b2f345, 2026-11-16; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 7efc02b9 / cb0976da7, 2026-11-18; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 68b2f345 / c02da01bb, 2026-11-16 to 2026-12-18; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 7efc02b9, 2026-11-18.
 
 ### Parity
 
@@ -1105,13 +1108,13 @@ CPU, float32: max |diff| <= 0.005 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `omni-dc` | 0.00021 / 0.00144 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `omni_cg@09f300df0234:sm_120` |
+| `omni-dc` | 0.00022 / 0.00154 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `omni_cg@09f300df0234:sm_120` |
 
 ### Limitations
 
 - The depth map is required: call the model with `prompt_depth=` a metric map in metres at the image size (another size is resized nearest; missing points as 0 / NaN / inf).
 - The weights include the frozen Depth Anything V2 Large (CC-BY-NC-4.0), so they are labelled non-commercial although the code and the Hugging Face card are BSD-3-Clause.
-- The integration is an iterative solve with a data-dependent step count: no ONNX / TensorRT export.
+- The iteration count depends on the input. The standalone FP32 TensorRT benchmark runs Depth Anything V2 only. PyTorch handles prompt fusion and the solver. On 164 NYUv2 images, the maximum change from portable FP32 was 35.1 cm at output resolution and 8.34 cm on valid ground-truth pixels.
 
 </details>
 
@@ -1125,8 +1128,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `pointdit-b-512` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 105<br>48.7<br>31.1<br>18.4<br>23.7<br>15.5 | 977 / 1006<br>1214 / 1246<br>446 / 504<br>446 / 520<br>465 / 524<br>795 / 898 |
-| `pointdit-l-512` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 335<br>112<br>94.6<br>56.3<br>76.0<br>49.1 | 3092 / 3148<br>3953 / 4010<br>1297 / 1430<br>1318 / 1608<br>1316 / 1430<br>2474 / 2626 |
+| `pointdit-b-512` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 105 (Middlebury 2014 half)<br>48.7 (Middlebury 2014 half)<br>31.1 (synthetic)<br>18.4 (synthetic)<br>23.7 (Middlebury 2014 half)<br>15.5 (synthetic) | 977 / 1006<br>1214 / 1246<br>446 / 504<br>446 / 520<br>465 / 524<br>795 / 898 |
+| `pointdit-l-512` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 335 (Middlebury 2014 half)<br>112 (Middlebury 2014 half)<br>94.6 (synthetic)<br>56.3 (synthetic)<br>76.0 (Middlebury 2014 half)<br>49.1 (synthetic) | 3092 / 3148<br>3953 / 4010<br>1297 / 1430<br>1318 / 1608<br>1316 / 1430<br>2474 / 2626 |
 
 <details><summary>Details</summary>
 
@@ -1137,7 +1140,7 @@ Commercial use: yes.
 - Training data: Mixture of synthetic and real point-map datasets ("mixdata") per the PointDiT paper; the DINOv3 encoder: LVD-1689M (not released)
 - Licence note: The PointDiT code and weights are Apache-2.0; the frozen DINOv3 ViT-B/16 and ViT-L/16 encoders are under the DINOv3 License (Meta: attribution and conditions apply; gated on Hugging Face); read it before commercial use.
 - Options: `stream` = False (speed only), `tokens` = 1024 (>= 1), `steps` = 3 (>= 1)
-- Kernel libraries: `fastbb`, `dpt_fused`, `pointdit_norm`
+- Kernel libraries: `fastbb`, `dpt_fused`, `vit_gemm`, `torch_ln` (linux:sm_120), `torch_resize` (linux:sm_120), `pointdit_norm`
 - Variants: `pointdit-b-512`, `pointdit-l-512`
 - Outputs: points, depth; kind: `affine_invariant`
 - Input size: any H x W >= 1, resized or padded inside the model
@@ -1175,8 +1178,8 @@ CPU, float32: max |diff| <= 1.5e-06 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `pointdit-b-512` | 0.00015 / 0.00056 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `pointdit_norm@d81de774aed8:sm_120` |
-| `pointdit-l-512` | 0.00012 / 0.00045 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `pointdit_norm@d81de774aed8:sm_120` |
+| `pointdit-b-512` | 0.00015 / 0.00056 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `pointdit_norm@d81de774aed8:sm_120`, `torch_ln@14774effda82:sm_120`, `torch_resize@2f05612ec626:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
+| `pointdit-l-512` | 0.00012 / 0.00045 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `pointdit_norm@d81de774aed8:sm_120`, `torch_ln@14774effda82:sm_120`, `torch_resize@2f05612ec626:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
 
 ### Limitations
 
@@ -1198,9 +1201,9 @@ Commercial use: `prompt-depth-anything-s`: yes; `prompt-depth-anything-l`: **no*
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
 | `prompt-depth-anything-s` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 81.4<br>74.2<br>17.5<br>10.7<br>14.0 (single-image call, CUDA tensor input)<br>9.84 (single-image engine) | 738 / 1026<br>592 / 878<br>306 / 408<br>248 / 418<br>254 / 302<br>336 / 376 |
-| `prompt-depth-anything-s` | example image 1920x1440 area-resized + ARKit 192x256 prompt (756x1008) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 85.7<br>77.3<br>18.4<br>11.3<br>16.3<br>10.5 | 922 / 1284<br>781 / 1112<br>363 / 442<br>248 / 386<br>260 / 322<br>368 / 410 |
+| `prompt-depth-anything-s` | 756x1008 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 85.7 (example image 1920x1440 area-resized + ARKit 192x256 prompt)<br>77.3 (example image 1920x1440 area-resized + ARKit 192x256 prompt)<br>18.4 (synthetic)<br>11.3 (synthetic)<br>16.3 (synthetic)<br>10.5 (synthetic) | 922 / 1284<br>781 / 1112<br>363 / 442<br>248 / 386<br>260 / 322<br>368 / 410 |
 | `prompt-depth-anything-l` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 572<br>381<br>112<br>61.6<br>104 (single-image call, CUDA tensor input)<br>67.9 (single-image engine) | 2929 / 4628<br>2544 / 3268<br>1091 / 1390<br>1084 / 1336<br>950 / 1108<br>1631 / 1714 |
-| `prompt-depth-anything-l` | example image 1920x1440 area-resized + ARKit 192x256 prompt (756x1008) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 592<br>438<br>125<br>68.2<br>117<br>75.3 | 3369 / 4280<br>3446 / 3810<br>1318 / 1488<br>1099 / 1370<br>968 / 1148<br>1649 / 1714 |
+| `prompt-depth-anything-l` | 756x1008 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 592 (example image 1920x1440 area-resized + ARKit 192x256 prompt)<br>438 (example image 1920x1440 area-resized + ARKit 192x256 prompt)<br>125 (synthetic)<br>68.2 (synthetic)<br>117 (synthetic)<br>75.3 (synthetic) | 3369 / 4280<br>3446 / 3810<br>1318 / 1488<br>1099 / 1370<br>968 / 1148<br>1649 / 1714 |
 
 <details><summary>Details</summary>
 
@@ -1252,8 +1255,8 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `prompt-depth-anything-s` | 0.00092 / 0.00342 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120` |
-| `prompt-depth-anything-l` | 0.00183 / 0.00937 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120` |
+| `prompt-depth-anything-s` | 0.00092 / 0.00342 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120` |
+| `prompt-depth-anything-l` | 0.00183 / 0.00937 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120` |
 
 ### Limitations
 
@@ -1271,10 +1274,10 @@ Commercial use: unclear (treat as no) (weights: other).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `sapiens2-normal-0.4b` | COCO val2017 000000003156.jpg (one person) resized to the input size (2048x1536) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 659<br>178<br>152<br>81.3<br>127<br>285 | 3991 / 4306<br>3234 / 4306<br>1423 / 1500<br>1391 / 1518<br>1349 / 1500<br>2421 / 2436 |
-| `sapiens2-normal-0.4b` | COCO val2017 000000003156.jpg (one person) resized to the input size (1024x768) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 658<br>177<br>151<br>80.4<br>127<br>280 | 3991 / 4290<br>3235 / 4306<br>1396 / 1460<br>1364 / 1478<br>1322 / 1360<br>2324 / 2360 |
-| `sapiens2-normal-1b` | COCO val2017 000000003156.jpg (one person) resized to the input size (2048x1536) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1753<br>440<br>370<br>192<br>318<br>399 | 8578 / 9914<br>9461 / 9914<br>3494 / 3564<br>3462 / 3546<br>3421 / 3544<br>6541 / 6568 |
-| `sapiens2-normal-1b` | COCO val2017 000000003156.jpg (one person) resized to the input size (1024x768) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1752<br>439<br>368<br>190<br>318<br>394 | 8578 / 9276<br>9461 / 9914<br>3467 / 3524<br>3435 / 3506<br>3394 / 3524<br>6444 / 6492 |
+| `sapiens2-normal-0.4b` | 2048x1536 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 659 (COCO val2017 000000003156.jpg (one person) resized to the input size)<br>178 (COCO val2017 000000003156.jpg (one person) resized to the input size)<br>152 (synthetic)<br>79.8 (synthetic)<br>127 (synthetic)<br>285 (synthetic) | 3991 / 4306<br>3234 / 4306<br>1423 / 1500<br>1295 / 1520<br>1349 / 1500<br>2421 / 2436 |
+| `sapiens2-normal-0.4b` | 1024x768 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 658 (COCO val2017 000000003156.jpg (one person) resized to the input size)<br>177 (COCO val2017 000000003156.jpg (one person) resized to the input size)<br>151 (synthetic)<br>78.7 (synthetic)<br>127 (synthetic)<br>280 (synthetic) | 3991 / 4290<br>3235 / 4306<br>1396 / 1460<br>1268 / 1460<br>1322 / 1360<br>2324 / 2360 |
+| `sapiens2-normal-1b` | 2048x1536 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1753 (COCO val2017 000000003156.jpg (one person) resized to the input size)<br>440 (COCO val2017 000000003156.jpg (one person) resized to the input size)<br>370 (synthetic)<br>190 (synthetic)<br>318 (synthetic)<br>399 (synthetic) | 8578 / 9914<br>9461 / 9914<br>3494 / 3564<br>3366 / 3526<br>3421 / 3544<br>6541 / 6568 |
+| `sapiens2-normal-1b` | 1024x768 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1752 (COCO val2017 000000003156.jpg (one person) resized to the input size)<br>439 (COCO val2017 000000003156.jpg (one person) resized to the input size)<br>368 (synthetic)<br>188 (synthetic)<br>318 (synthetic)<br>394 (synthetic) | 8578 / 9276<br>9461 / 9914<br>3467 / 3524<br>3339 / 3546<br>3394 / 3524<br>6444 / 6492 |
 
 <details><summary>Details</summary>
 
@@ -1320,8 +1323,8 @@ CPU, float32: max |diff| <= 0.01 vs the original. GPU, float16 (the default), po
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `sapiens2-normal-0.4b` | 0.00052 / 0.00234 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `sapiens2_ops@20cfca7e340c:sm_120`, `vit_gemm@e24d9aff88e4:sm_120` |
-| `sapiens2-normal-1b` | 0.00047 / 0.00207 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `sapiens2_ops@20cfca7e340c:sm_120`, `vit_gemm@e24d9aff88e4:sm_120` |
+| `sapiens2-normal-0.4b` | 0.00053 / 0.00242 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@7d058322634d:sm_120`, `sapiens2_ops@20cfca7e340c:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
+| `sapiens2-normal-1b` | 0.00047 / 0.00208 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@7d058322634d:sm_120`, `sapiens2_ops@20cfca7e340c:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
 
 ### Limitations
 
@@ -1378,7 +1381,7 @@ CPU, float32: max |diff| <= 1e-05 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `stablenormal-turbo` | 0.00029 / 0.00124 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `flash_hacc@22094ea725f8:sm_120`, `group_silu@235de3003a5f:sm_120`, `vit_gemm@e24d9aff88e4:sm_120` |
+| `stablenormal-turbo` | 0.00027 / 0.00119 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `flash_hacc@22094ea725f8:sm_120`, `group_silu@235de3003a5f:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
 
 ### Limitations
 
@@ -1400,7 +1403,7 @@ Commercial use: **no** (code: CC-BY-NC-4.0 (noncommercial); weights: CC-BY-NC-4.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `unidepth-v2-vitl14` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 132<br>132<br>99.8<br>62.2<br>96.4<br>64.3 | 3230 / 3508<br>3230 / 3508<br>1208 / 1472<br>994 / 1292<br>1304 / 1392<br>1815 / 1842 |
+| `unidepth-v2-vitl14` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 132 (Middlebury 2014 half)<br>132 (Middlebury 2014 half)<br>99.8 (Middlebury 2014 half)<br>62.2 (synthetic)<br>96.4 (synthetic)<br>64.3 (synthetic) | 3230 / 3508<br>3230 / 3508<br>1208 / 1472<br>994 / 1292<br>1304 / 1392<br>1815 / 1842 |
 
 <details><summary>Details</summary>
 
@@ -1439,7 +1442,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `unidepth-v2-vitl14` | 0.0039 / 0.00516 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120` |
+| `unidepth-v2-vitl14` | 0.0039 / 0.00516 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120` |
 
 ### Limitations
 
@@ -1457,7 +1460,7 @@ Commercial use: **no** (code: CC-BY-NC-SA-4.0 (noncommercial); weights: CC-BY-NC
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `unik3d-vitl` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 134<br>134<br>107<br>63.0<br>94.4<br>58.0 | 3307 / 3570<br>3307 / 3570<br>1063 / 1152<br>994 / 1282<br>1258 / 1312<br>1609 / 1678 |
+| `unik3d-vitl` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 134 (Middlebury 2014 half)<br>134 (Middlebury 2014 half)<br>107 (Middlebury 2014 half)<br>63.0 (Middlebury 2014 half)<br>94.4 (synthetic)<br>58.0 (synthetic) | 3307 / 3570<br>3307 / 3570<br>1063 / 1152<br>994 / 1282<br>1258 / 1312<br>1609 / 1678 |
 
 <details><summary>Details</summary>
 
@@ -1497,7 +1500,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `unik3d-vitl` | 0.00257 / 0.00355 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120` |
+| `unik3d-vitl` | 0.00257 / 0.00355 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120` |
 
 </details>
 
@@ -1513,12 +1516,12 @@ Commercial use: yes.
 |---|---|---|---|---|
 | `video-depth-anything-s` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1814<br>1441<br>160<br>48.3<br>112 (single-image call, CUDA tensor input)<br>67.7 (single-image engine) | 7223 / 10186<br>5609 / 8422<br>1083 / 1764<br>691 / 1086<br>1263 / 1524<br>988 / 1022 |
 | `video-depth-anything-s` | synthetic (480x640) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | –<br>142<br>42.8<br>100 (single image)<br>60.3 (single image) | –<br>958 / 1574<br>607 / 1034<br>1143 / 1344<br>886 / 914 |
-| `video-depth-anything-s` | TUM RGB-D fr1_room (88x480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 5064<br>3786<br>954<br>835<br>762 (full 88-frame clip)<br>524 (full 88-frame clip) | 6030 / 8210<br>4780 / 6794<br>1730 / 1946<br>1796 / 1946<br>2587 / 3260<br>2753 / 3148 |
-| `video-depth-anything-s` | Synthetic 32-frame clip (32x994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4175<br>3064<br>824<br>629<br>719 (32-frame clip, decoded CPU RGB to CPU depth)<br>253 (32-frame clip, CUDA tensors in and out) | 7549 / 10186<br>5935 / 8422<br>1368 / 1666<br>1259 / 1636<br>1513 / 1990<br>1995 / 2370 |
-| `video-depth-anything-s` | TUM RGB-D fr1_room (88x1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile | 12158<br>11626<br>1423<br>1233<br>1314 (full 88-frame clip) | 10522 / 14372<br>8263 / 11890<br>6207 / 6524<br>6288 / 6486<br>7762 / 8530 |
+| `video-depth-anything-s` | TUM RGB-D fr1_room (88x480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 5064<br>3786<br>935<br>479<br>762 (full 88-frame clip)<br>524 (full 88-frame clip) | 6030 / 8210<br>4780 / 6794<br>1429 / 1888<br>1323 / 1646<br>2587 / 3260<br>2753 / 3148 |
+| `video-depth-anything-s` | Synthetic 32-frame clip (32x994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4175<br>3064<br>619<br>354<br>719 (32-frame clip, decoded CPU RGB to CPU depth)<br>253 (32-frame clip, CUDA tensors in and out) | 7549 / 10186<br>5935 / 8422<br>1321 / 2180<br>923 / 1316<br>1513 / 1990<br>1995 / 2370 |
+| `video-depth-anything-s` | TUM RGB-D fr1_room (88x1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile | 12158<br>11626<br>1389<br>737<br>1314 (full 88-frame clip) | 10522 / 14372<br>8263 / 11890<br>4146 / 4526<br>3675 / 3952<br>7762 / 8530 |
 | `video-depth-anything-metric-s` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1812<br>1437<br>160<br>48.3<br>112 (single-image call, CUDA tensor input)<br>67.7 (single-image engine) | 7223 / 10186<br>5609 / 8422<br>1083 / 1764<br>691 / 1086<br>1263 / 1524<br>988 / 1022 |
 | `video-depth-anything-metric-s` | synthetic (480x640) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | –<br>142<br>42.8<br>101 (single image)<br>60.2 (single image) | –<br>958 / 1574<br>607 / 1034<br>1143 / 1464<br>886 / 914 |
-| `video-depth-anything-metric-s` | Synthetic 32-frame clip (32x994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3900<br>3018<br>822<br>627<br>721 (32-frame clip, decoded CPU RGB to CPU depth)<br>253 (32-frame clip, CUDA tensors in and out) | 7549 / 10186<br>5935 / 8422<br>1368 / 1666<br>1259 / 1636<br>1513 / 1992<br>1995 / 2370 |
+| `video-depth-anything-metric-s` | Synthetic 32-frame clip (32x994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3900<br>3018<br>620<br>356<br>721 (32-frame clip, decoded CPU RGB to CPU depth)<br>253 (32-frame clip, CUDA tensors in and out) | 7549 / 10186<br>5935 / 8422<br>1321 / 2180<br>923 / 1316<br>1513 / 1992<br>1995 / 2370 |
 
 <details><summary>Details</summary>
 
@@ -1530,7 +1533,7 @@ Commercial use: yes.
 - Licence note: Only the Small checkpoints (relative and metric) are Apache-2.0; the Base and Large checkpoints are CC-BY-NC-4.0 and not included.
 - Licence note: The metric model is trained on Virtual KITTI 2 (CC BY-NC-SA 3.0) and IRS per the upstream README (a note only).
 - Options: `short_side` = 518 (>= 14; also `input_size`)
-- Kernel libraries: `fastbb`, `dpt_fused`
+- Kernel libraries: `fastbb`, `dpt_fused`, `frame_attn`
 - Variants: `video-depth-anything-s`, `video-depth-anything-metric-s`
 - Outputs: inverse_depth, depth; kind: `affine_invariant_inverse`
 - Input size: any H x W >= 1, resized or padded inside the model
@@ -1549,11 +1552,11 @@ Commercial use: yes.
 - `video-depth-anything-s` original 88x480x640, original 88x1080x1920: upstream infer_video_depth(input_size=518, fp32=False): uint8 numpy frames in, numpy out (its API); the authors' autocast fp16
 - `video-depth-anything-s` portable 88x480x640, kernels 88x480x640, portable 88x1080x1920, kernels 88x1080x1920: Float32 CUDA RGB frames in [0, 1] to depth on the device; 88-frame public video API.
 - `video-depth-anything-s` original (fp32) 32x994x1482, original 32x994x1482: Full 32-frame decoded RGB uint8 clip in CPU memory to all float32 maps in CPU memory. Author infer_video_depth, two overlapping 32-frame windows; built-in xFormers-free attention.
-- `video-depth-anything-s` portable 32x994x1482, kernels 32x994x1482: Full 32-frame decoded RGB uint8 clip in CPU memory to all float32 maps in CPU memory. Fastforks public model.video including all input and output conversion.
+- `video-depth-anything-s` portable 32x994x1482, kernels 32x994x1482: Full decoded RGB uint8 clip in CPU memory to float32 depth maps in CPU memory through model.video, all conversions included.
 - `video-depth-anything-metric-s` original (fp32) 994x1482: One decoded RGB uint8 HWC frame in CPU memory to one float32 depth map in CPU memory. Author infer_video_depth on one decoded frame (one padded 32-frame window), input_size=518, fp32=True. The author code used its built-in attention fallback with xFormers unavailable.
 - `video-depth-anything-metric-s` original 994x1482: One decoded RGB uint8 HWC frame in CPU memory to one float32 depth map in CPU memory. Author infer_video_depth on one decoded frame (one padded 32-frame window), input_size=518, fp32=False (author CUDA autocast). The author code used its built-in attention fallback with xFormers unavailable.
 - `video-depth-anything-metric-s` original (fp32) 32x994x1482, original 32x994x1482: Full 32-frame decoded RGB uint8 clip in CPU memory to all float32 maps in CPU memory. Author infer_video_depth, two overlapping 32-frame windows; built-in xFormers-free attention.
-- `video-depth-anything-metric-s` portable 32x994x1482, kernels 32x994x1482: Full 32-frame decoded RGB uint8 clip in CPU memory to all float32 maps in CPU memory. Fastforks public model.video including all input and output conversion.
+- `video-depth-anything-metric-s` portable 32x994x1482, kernels 32x994x1482: Full decoded RGB uint8 clip in CPU memory to float32 depth maps in CPU memory through model.video, all conversions included.
 - `video-depth-anything-s` load / first call: original 0.40379490799386986 s / 1.841 s, portable 0.98 s / 0.539 s (480x640), kernels 0.38 s / 0.37 s (480x640)
 - `video-depth-anything-metric-s` load / first call: original 0.38780612900154665 s / 1.832 s, portable 0.19 s / 0.436 s (480x640), kernels 0.19 s / 0.5 s (480x640)
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
@@ -1577,8 +1580,8 @@ CPU, float32: max |diff| <= 1.3e-05 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `video-depth-anything-s` | 0.00036 / 0.00129 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120` |
-| `video-depth-anything-metric-s` | 0.00224 / 0.00323 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120` |
+| `video-depth-anything-s` | 0.00036 / 0.00127 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `frame_attn@3b0f15a16682:sm_120` |
+| `video-depth-anything-metric-s` | 0.00224 / 0.00322 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `frame_attn@3b0f15a16682:sm_120` |
 
 ### Limitations
 
@@ -1599,8 +1602,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `zipdepth-base` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4.44<br>7.35<br>2.99<br>2.33<br>1.60<br>0.725 | 120 / 164<br>136 / 174<br>98 / 120<br>87 / 112<br>112 / 130<br>138 / 182 |
-| `zipdepth-base-npu` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4.37<br>7.32<br>3.01<br>2.35<br>1.63<br>0.669 | 120 / 148<br>137 / 178<br>98 / 120<br>80 / 92<br>112 / 130<br>138 / 182 |
+| `zipdepth-base` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4.44 (Middlebury 2014 half)<br>7.35 (Middlebury 2014 half)<br>2.99 (Middlebury 2014 half)<br>2.33 (synthetic)<br>1.60 (synthetic)<br>0.725 (synthetic) | 120 / 164<br>136 / 174<br>98 / 120<br>87 / 112<br>112 / 130<br>138 / 182 |
+| `zipdepth-base-npu` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4.37 (Middlebury 2014 half)<br>7.32 (Middlebury 2014 half)<br>3.01 (Middlebury 2014 half)<br>2.35 (synthetic)<br>1.63 (synthetic)<br>0.669 (synthetic) | 120 / 148<br>137 / 178<br>98 / 120<br>80 / 92<br>112 / 130<br>138 / 182 |
 
 <details><summary>Details</summary>
 
@@ -1649,8 +1652,8 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `zipdepth-base` | 0.00546 / 0.03602 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@f1d064e539e1:sm_120` |
-| `zipdepth-base-npu` | 0.00277 / 0.01097 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@f1d064e539e1:sm_120` |
+| `zipdepth-base` | 0.00546 / 0.03602 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120` |
+| `zipdepth-base-npu` | 0.00277 / 0.01097 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120` |
 
 ### Limitations
 
@@ -1668,7 +1671,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `zoedepth-nk` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 408<br>271<br>124<br>69.5<br>71.7<br>73.3 | 3897 / 3948<br>2040 / 2146<br>1843 / 1944<br>1722 / 2160<br>1813 / 1880<br>2246 / 2306 |
+| `zoedepth-nk` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 408 (Middlebury 2014 half)<br>271 (Middlebury 2014 half)<br>124 (synthetic)<br>69.5 (Middlebury 2014 half)<br>71.7 (synthetic)<br>73.3 (synthetic) | 3897 / 3948<br>2040 / 2146<br>1843 / 1944<br>1722 / 2160<br>1813 / 1880<br>2246 / 2306 |
 
 <details><summary>Details</summary>
 
@@ -1678,7 +1681,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/isl-org/ZoeDepth/blob/d87f17b2f5fdcb174cf4fb115491f4a6c60de152/LICENSE (weights are release assets of the same repository)
 - Training data: NYU Depth V2, KITTI stereo / optical flow 2012 / 2015, MegaDepth (Internet photo collections with SfM / MVS depth), TartanAir, not stated by the authors (MiDaS v3.1 BEiT-L relative-depth pre-training on 12 datasets, then metric fine-tuning on NYU Depth V2 and KITTI (ZoeDepth paper, arXiv 2302.12288))
 - Options: `pad_input` = True, `flip` = True
-- Kernel libraries: `cudnn_hacc`
+- Kernel libraries: `cudnn_hacc`, `bilinear_cl`, `zoe_attractor`
 - Variants: `zoedepth-nk`
 - Outputs: depth; kind: `metric`
 - Input size: any H x W >= 8, resized or padded inside the model
@@ -1708,7 +1711,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `zoedepth-nk` | 0.00045 / 0.00078 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400` |
+| `zoedepth-nk` | 0.00045 / 0.00078 | RTX 5060 Ti, torch 2.14.1+cu130 | `bilinear_cl@3306a46992a1:sm_120`, `cudnn_hacc@cudnn92400`, `zoe_attractor@b704183970ec:sm_120` |
 
 ### Limitations
 
@@ -1756,10 +1759,10 @@ Commercial status per variant: `yes` if the code and the weights licence both al
 | [`marigold-v2-depth`](#marigold_v2) | portable, kernels | Apache-2.0 | Apache-2.0 | unstated | yes | depth |
 | [`metric3d-vit-large`](#metric3d) | portable, kernels | BSD-2-Clause | LicenseRef-none | unstated | **no** (weights: LicenseRef-none) | depth, normals, confidence |
 | [`midas-dpt-beit-large-512`](#midas) | portable, kernels | MIT | MIT (assumed from code) | kitti, nyu, megadepth, tartanair, unstated | yes | inverse_depth |
-| [`moge-2-vitb-normal`](#moge) | portable, kernels | MIT | MIT | unstated | yes | depth, points, intrinsics, mask, normals |
-| [`moge-2-vitl-normal`](#moge) | portable, kernels | MIT | MIT | unstated | yes | depth, points, intrinsics, mask, normals |
-| [`moge-2-vits-normal`](#moge) | portable, kernels | MIT | MIT | unstated | yes | depth, points, intrinsics, mask, normals |
-| [`moge-3-vitl`](#moge) | portable, kernels | MIT | MIT | unstated | yes | depth, points, intrinsics, mask, normals |
+| [`moge-2-vitb-normal`](#moge) | portable, kernels | MIT | CC-BY-NC-SA-4.0 | unstated | **no** (weights: CC-BY-NC-SA-4.0) | depth, points, intrinsics, mask, normals |
+| [`moge-2-vitl-normal`](#moge) | portable, kernels | MIT | CC-BY-NC-SA-4.0 | unstated | **no** (weights: CC-BY-NC-SA-4.0) | depth, points, intrinsics, mask, normals |
+| [`moge-2-vits-normal`](#moge) | portable, kernels | MIT | CC-BY-NC-SA-4.0 | unstated | **no** (weights: CC-BY-NC-SA-4.0) | depth, points, intrinsics, mask, normals |
+| [`moge-3-vitl`](#moge) | portable, kernels | MIT | CC-BY-NC-SA-4.0 | unstated | **no** (weights: CC-BY-NC-SA-4.0) | depth, points, intrinsics, mask, normals |
 | [`omni-dc`](#omni_dc) | portable, kernels | BSD-3-Clause | CC-BY-NC-4.0 | unstated | **no** (weights: CC-BY-NC-4.0) | depth |
 | [`pointdit-b-512`](#pointdit) | portable, kernels | Apache-2.0 | LicenseRef-DINOv3-License | unstated | yes | points, depth |
 | [`pointdit-l-512`](#pointdit) | portable, kernels | Apache-2.0 | LicenseRef-DINOv3-License | unstated | yes | points, depth |

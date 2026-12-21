@@ -27,6 +27,7 @@ from fastforks.depth._runner import Forward, Runner, scale
 from fastforks.depth.models.sapiens2_normal.net import EXTRA_TOKENS, IN_EPS, RMS_EPS, Sapiens2, rope_tables
 from fastforks.depth.models.sapiens2_normal.params import _CAMERA, LEVELS, NORM_EPS, PATCH, Params, fit
 from fastforks.kernels.sapiens2_ops import FastBlocks
+from fastforks.shared.sapiens import SapiensStage, features
 
 if TYPE_CHECKING:
     from fastforks.depth._runner import Context
@@ -58,11 +59,20 @@ def _inorm_silu_(x: torch.Tensor) -> torch.Tensor:
     return F.silu(torch.addcmul(b, x, a.to(x.dtype), out=x), inplace=True)
 
 
-def _shuffle_cl(y: torch.Tensor) -> torch.Tensor:
-    """`F.pixel_shuffle(y, 2)` of a channels-last map as one copy into channels-last (same values, no NCHW detour)."""
+def _shuffle_cl(y: torch.Tensor, bias: torch.Tensor | None = None) -> torch.Tensor:
+    """PixelShuffle(2) directly into channels-last storage, optionally adding the convolution bias."""
     b, c4, h, w = y.shape
-    t = y.permute(0, 2, 3, 1).reshape(b, h, w, c4 // 4, 2, 2).permute(0, 1, 4, 2, 5, 3)  # [B, h, i, w, j, c]
-    return t.reshape(b, 2 * h, 2 * w, c4 // 4).permute(0, 3, 1, 2)
+    c = c4 // 4
+    src = y.permute(0, 2, 3, 1).reshape(b, h, w, c, 2, 2)
+    if bias is None:
+        out = src.permute(0, 1, 4, 2, 5, 3).reshape(b, 2 * h, 2 * w, c)
+    else:
+        # Keep the four phases next to their channel in the source. Store each biased
+        # value at its final pixel instead of making a separate pass over the map.
+        out = y.new_empty((b, 2 * h, 2 * w, c))
+        dst = out.view(b, h, 2, w, 2, c).permute(0, 1, 3, 5, 2, 4)
+        torch.add(src, bias.view(c, 2, 2), out=dst)
+    return out.permute(0, 3, 1, 2)
 
 
 def finish(n: torch.Tensor, box: tuple[int, int, int, int], size: tuple[int, ...]) -> torch.Tensor:
@@ -74,9 +84,10 @@ def finish(n: torch.Tensor, box: tuple[int, int, int, int], size: tuple[int, ...
     return (n * device_tensor(_CAMERA, device=n.device, dtype=n.dtype)[:, None, None]).permute(0, 2, 3, 1)
 
 
-class Portable(Runner):
+class Portable(SapiensStage, Runner):
     """Plain PyTorch (friendly): SDPA attention, float32, or fp16 / bf16 on CUDA."""
 
+    _shuffle_bias = False
     batch = None
     dtypes = ("float32", "float16", "bfloat16")
     Params = Params
@@ -91,7 +102,9 @@ class Portable(Runner):
         self.rope = rope_tables(periods.to(ctx.device), *ctx.params.grid)  # from the checkpoint buffer  # ty: ignore[invalid-argument-type]
         head = net.decode_head
         cl = torch.channels_last
-        self.input_conv = (head.input_conv[0].weight.contiguous(memory_format=cl), head.input_conv[0].bias)  # ty: ignore[call-non-callable]
+        first = head.input_conv[0]
+        assert isinstance(first, torch.nn.Conv2d)  # noqa: S101 - NormalHead input projection
+        self.input_conv = (first.weight.contiguous(memory_format=cl), first.bias)
         self.ups = [(m.weight.contiguous(memory_format=cl), m.bias) for m in head.ups]
         self.convs = [(m.weight.contiguous(memory_format=cl), m.bias) for m in head.convs]
         self.out = (head.conv_normal.weight.contiguous(memory_format=cl), head.conv_normal.bias)
@@ -110,28 +123,22 @@ class Portable(Runner):
         """A decoder 3 x 3 convolution."""
         return F.conv2d(x, w, bias, padding=1)
 
-    def _normals(self, x: torch.Tensor) -> torch.Tensor:
+    def _forward_crop(self, x: torch.Tensor) -> torch.Tensor:
         """Normalised float32 input -> raw normals at the input size (compute dtype, NCHW)."""
-        bb = self.net.backbone
-        t = bb.patch_embed.projection(x.to(self.dtype))
-        b, c, gh, gw = t.shape
-        t = t.flatten(2).transpose(1, 2)
-        extra = torch.cat((bb.cls_token, bb.storage_tokens), dim=1).expand(b, -1, -1)
-        t = torch.cat((extra, t), dim=1)
-        for layer in bb.blocks:
-            t = self._block(layer, t)
-        f = bb.ln1(t)[:, -gh * gw :].reshape(b, gh, gw, c).permute(0, 3, 1, 2)
-        del t
-        f = self._norm_act(self._conv(f, *self.input_conv))  # ty: ignore[invalid-argument-type]
+        f = features(self.net.backbone, x.to(self.dtype), self._block)
+        f = self._norm_act(self._conv(f, *self.input_conv))
         for w, bias in self.ups:
-            f = self._norm_act(_shuffle_cl(self._conv(f, w, bias)))
+            # Release the previous map (up to 96 MiB per image) before allocating the shuffled one.
+            f = self._conv(f, w, None if self._shuffle_bias else bias)
+            f = _shuffle_cl(f, bias if self._shuffle_bias else None)
+            f = self._norm_act(f)
         for w, bias in self.convs:
             f = self._norm_act(self._conv(f, w, bias))
         return F.conv2d(f, *self.out)
 
     def _run(self, image: torch.Tensor) -> torch.Tensor:
         x, box = _prepare(image, self.ctx)
-        return finish(self._normals(x), box, tuple(image.shape[-2:]))
+        return finish(self._grid(x), box, tuple(image.shape[-2:]))
 
     def __call__(self, image: torch.Tensor, intrinsics: torch.Tensor | None) -> dict[str, torch.Tensor]:  # noqa: ARG002 - unused
         """Unit surface normals `[B, H, W, 3]` of a batch (camera frame)."""
@@ -149,6 +156,8 @@ class Kernels(Portable):
         """Portable's network, with each block's q / k / v weights packed into one matrix."""
         super().__init__(ctx)
         self.fast = FastBlocks(ctx.device, self.net.backbone.blocks, self.rope, EXTRA_TOKENS, RMS_EPS)
+        self._flash_probe = self.fast.flash
+        self._shuffle_bias = self.fast.hacc  # cuDNN half accumulation adds bias in a separate pass
 
     def _block(self, layer: torch.nn.Module, t: torch.Tensor) -> torch.Tensor:
         return self.fast.block(layer, t)
@@ -174,7 +183,7 @@ class _GraphMlx(Portable):
         self.ctx = ctx
         self._mlx = MlxModule(self.net, ctx.dtype)
 
-    def _normals(self, x: torch.Tensor) -> torch.Tensor:
+    def _forward_crop(self, x: torch.Tensor) -> torch.Tensor:
         return self._mlx(x)
 
 

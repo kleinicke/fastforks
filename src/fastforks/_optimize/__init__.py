@@ -387,6 +387,7 @@ def optimize(  # noqa: PLR0913 - the one entry point: argument checks, then the 
     fuse_convs: bool = True,
     cast_cpu_weights: bool = False,
     probe_batchnorm: bool = True,
+    retain_original: bool = True,
 ) -> FastModel:
     """Optimize a timm / torchvision / HF transformers classifier in place (the engine behind `patch`).
 
@@ -395,6 +396,8 @@ def optimize(  # noqa: PLR0913 - the one entry point: argument checks, then the 
     raising (`patch(mode="auto")`). `family` (a `COVERED` key): the architecture family of a registry network that its
     class names do not reveal (e.g. `"cnn"`: a plain conv / SiLU / concat / pool net of our own).
     `cast_cpu_weights`: upload trusted registry transformer weights directly in fp16 on CUDA.
+    `retain_original`: keep the source module for user attribute lookups. Registry classifiers only need the
+    rewritten network and can drop weights left behind by tracing or fusion.
     `probe_batchnorm`: try hook-based folding before FX; the checked CoAtNet-0 path only needs FX folding.
     """
     if mode not in MODES:
@@ -442,7 +445,7 @@ def optimize(  # noqa: PLR0913 - the one entry point: argument checks, then the 
 
             small, big = build_shufflenet(model, dev)
             report.update(fp16=True, fp16_accumulate=True, shufflenet_units=len(small.units))
-            fast = FastModel(small, model, mode, report, big=big)
+            fast = FastModel(small, model if retain_original else small, mode, report, big=big)
             fast._shuffle_big = big
             return fast
         return _optimize(
@@ -456,6 +459,7 @@ def optimize(  # noqa: PLR0913 - the one entry point: argument checks, then the 
             auto=auto,
             fuse_convs=fuse_convs,
             probe_batchnorm=probe_batchnorm,
+            retain_original=retain_original,
         )
 
 
@@ -471,6 +475,7 @@ def _optimize(  # noqa: C901, PLR0912, PLR0913, PLR0915, PLR0917 - one pass pipe
     fuse_convs: bool = True,
     auto: bool = False,
     probe_batchnorm: bool = True,
+    retain_original: bool = True,
 ) -> FastModel:
     from . import blocks, fold, transformer  # noqa: PLC0415
 
@@ -497,6 +502,8 @@ def _optimize(  # noqa: C901, PLR0912, PLR0913, PLR0915, PLR0917 - one pass pipe
             report["nls"] = cnn.fold_layer_scale(net)  # portable too: one broadcast multiply fewer per block
     if half:
         net = net.half()
+        if "Float32Block" in names:
+            fold.widen_blocks(net)
     # oneDNN (x86): channels_last convs run 12-30 % faster (cpu_speed.md); on Apple / ARM CPUs far slower
     # (depthwise convs fall to `_slow_conv2d`: YuNet 9x, NAFNet 5x)
     cpu_cl = dev.type == "cpu" and conv_like and platform.machine().lower() in {"x86_64", "amd64"}
@@ -576,7 +583,7 @@ def _optimize(  # noqa: C901, PLR0912, PLR0913, PLR0915, PLR0917 - one pass pipe
         mode = report["mode"] = "portable"
         report.pop("kernels", None)
     log.info("optimize(%s): %s", mode, report)
-    return FastModel(net, model, mode, report, big=big)
+    return FastModel(net, model if retain_original else net, mode, report, big=big)
 
 
 def _fuse_cnn(gm: fx.GraphModule, names: set[str], report: dict[str, Any]) -> int:
@@ -598,4 +605,5 @@ def _fuse_cnn(gm: fx.GraphModule, names: set[str], report: dict[str, Any]) -> in
         report["pw"] = cnn.to_pw(gm)
         report["upsample_cl"] = cnn.replace_upsample(gm)
         report["upsample_add"] = cnn.fuse_upsample_add(gm)
+        graph.share_module_lookups(gm)
         return n

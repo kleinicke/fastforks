@@ -1,0 +1,22 @@
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-gemx-cuda
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 3453 items / 3447 deselected / 6 selected
+
+tests/test_golden.py::test_cpu_portable[gem-x-body@1] SKIPPED (ViT-H...) [ 16%]
+tests/test_golden.py::test_gpu[gem-x-body@1-portable] PASSED             [ 33%]
+tests/test_golden.py::test_gpu[gem-x-body@1-kernels] PASSED              [ 50%]
+tests/test_golden.py::test_mps[gem-x-body@1] SKIPPED (no MPS)            [ 66%]
+tests/test_golden.py::test_mlx[gem-x-body@1] SKIPPED (gem-x-body@1 h...) [ 83%]
+tests/test_golden.py::test_kernels_validated[gem-x-body@1] PASSED        [100%]
+
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_golden.py:604: ViT-H+ at 256 px plus the SOMA identity fit in NumPy (needs about 4 GB of RAM; CPU ~10 s); FASTFORKS_HEAVY_CPU_TESTS=1 runs it
+SKIPPED [1] tests/test_golden.py:823: no MPS
+SKIPPED [1] tests/test_golden.py:845: gem-x-body@1 has no MLX port
+================ 3 passed, 3 skipped, 3447 deselected in 14.45s ================
+          Finished with result: success
+Main processes terminated with: code=exited, status=0/SUCCESS
+               Service runtime: 15.503s
+             CPU time consumed: 55.053s
+                   Memory peak: 3.5G (swap: 0B)

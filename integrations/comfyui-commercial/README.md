@@ -47,7 +47,6 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - Marigold: `marigold-depth-v1-1`
   - Marigold V2: `marigold-v2-depth`
   - MiDaS v3.1: `midas-dpt-beit-large-512`
-  - MoGe: `moge-2-vitb-normal`, `moge-2-vitl-normal`, `moge-2-vits-normal`, `moge-3-vitl`
   - PointDiT: `pointdit-b-512`, `pointdit-l-512`
   - ZipDepth: `zipdepth-base`, `zipdepth-base-npu`
   - ZoeDepth: `zoedepth-nk`
@@ -56,7 +55,6 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
 - **Normals**:
   - Lotus normals: `lotus-normal-d-v1-1`, `lotus-normal-g-v1-1`
   - Marigold normals LCM: `marigold-normals-lcm-v0-1`
-  - MoGe: `moge-2-vitb-normal`, `moge-2-vitl-normal`, `moge-2-vits-normal`, `moge-3-vitl`
   - StableNormal turbo: `stablenormal-turbo`
 - **Line art / edges**:
   - AnyLine line art: `anyline`
@@ -78,11 +76,12 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - HQ-SAM: `sam-hq-vit-b`, `sam-hq-vit-h`, `sam-hq-vit-l`
   - Segment Anything (SAM): `sam-vit-b`, `sam-vit-h`, `sam-vit-l`
   - Segment Anything 2.1 (SAM 2.1): `sam2.1-hiera-base-plus`, `sam2.1-hiera-large`, `sam2.1-hiera-small`, `sam2.1-hiera-tiny`
-  - Segment Anything 3 (SAM 3), image + video tracker: `sam3`
+  - Segment Anything 3 (SAM 3), image + video tracker: `sam3`, `sam3.1`
 - **Segment like a reference (INSID3)**:
   - INSID3: `insid3-vitl16`
 - **Detect objects**:
   - Cellpose-SAM: `cellpose-sam`
+  - DeepForest (tree crowns / birds): `deepforest-bird`, `deepforest-tree`
   - D-FINE (HGNetV2, N / S / M / L / X; DEIM; RT-DETRv4): `deim-l-coco`, `deim-m-coco`, `deim-n-coco`, `deim-s-coco`, `deim-x-coco`, `dfine-l-coco`, `dfine-m-coco`, `dfine-n-coco`, `dfine-s-coco`, `dfine-x-coco`, `rtdetrv4-l-coco`, `rtdetrv4-m-coco`, `rtdetrv4-s-coco`, `rtdetrv4-x-coco`
   - DETR (ResNet-50 / ResNet-101): `detr-r101-coco`, `detr-r50-coco`
   - detectron2 Mask / Faster R-CNN (R50-FPN): `faster-rcnn-r50-fpn-3x-coco`, `mask-rcnn-r50-fpn-3x-coco`
@@ -92,6 +91,7 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - RF-DETR (N / S / M / L detection, Seg N to 2XL): `rf-detr-l-coco`, `rf-detr-m-coco`, `rf-detr-n-coco`, `rf-detr-s-coco`, `rf-detr-seg-2xl-coco`, `rf-detr-seg-l-coco`, `rf-detr-seg-m-coco`, `rf-detr-seg-n-coco`, `rf-detr-seg-s-coco`, `rf-detr-seg-xl-coco`
   - RT-DETRv2 (ResNet-vd, S / M / M* / L / X): `rtdetrv2-l-coco`, `rtdetrv2-m-coco`, `rtdetrv2-ms-coco`, `rtdetrv2-s-coco`, `rtdetrv2-x-coco`
   - RTMDet (CSPNeXt, tiny / S / M / L / X; nano and M person detectors): `rtmdet-l-coco`, `rtmdet-m-coco`, `rtmdet-m-person`, `rtmdet-nano-person`, `rtmdet-s-coco`, `rtmdet-tiny-coco`, `rtmdet-x-coco`
+  - Table Transformer (table detection / structure recognition): `tatr-detection`, `tatr-structure`, `tatr-structure-v1.1`
   - YOLOX (tiny / S / M / L / X): `yolox-l`, `yolox-m`, `yolox-s`, `yolox-tiny`, `yolox-x`
 - **Pose**:
   - RTMPose: `dwpose-l`, `dwpose-l-384`, `dwpose-m`, `dwpose-s`, `dwpose-t`, `rtmpose-l`, `rtmpose-l-384`, `rtmpose-l-halpe26`, `rtmpose-l-halpe26-384`, `rtmpose-m`, `rtmpose-m-384`, `rtmpose-m-ap10k`, `rtmpose-m-face6`, `rtmpose-m-halpe26`, `rtmpose-m-halpe26-384`, `rtmpose-m-hand5`, `rtmpose-s`, `rtmpose-s-face6`, `rtmpose-s-halpe26`, `rtmpose-t`, `rtmpose-t-face6`, `rtmpose-t-halpe26`, `rtmpose-x-halpe26-384`, `rtmw-l`, `rtmw-l-384`, `rtmw-m`, `rtmw-x`, `rtmw-x-384`
@@ -217,6 +217,8 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - LaMa (big-lama inpainting): `big-lama`
 - **Restore faces (GFPGAN / CodeFormer)**:
   - GFPGAN: `gfpgan-v1.4`
+- **Vision language**:
+  - Florence-2: `florence-2-base`
 - **Camera calibration**:
   - AnyCalib: `anycalib-pinhole`
   - GeoCalib: `geocalib-pinhole`
@@ -225,6 +227,7 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - PP-OCRv5 (server / mobile): `ppocrv5-mobile`, `ppocrv5-server`
   - PP-OCRv6 (tiny / small / medium): `ppocrv6-medium`, `ppocrv6-small`, `ppocrv6-tiny`
 - **Feature map (PCA)**:
+  - BioCLIP: `bioclip`, `bioclip-2`
   - C-RADIOv3 / v4: `c-radio-v3-b`, `c-radio-v3-g`, `c-radio-v3-h`, `c-radio-v3-l`, `c-radio-v4-h`, `c-radio-v4-so400m`
   - CLIP: `clip-b16-laion2b`, `clip-b16-openai`, `clip-h14-laion2b`, `clip-l14-336-openai`, `clip-l14-datacompxl`, `clip-l14-laion2b`, `clip-l14-openai`
   - ConvNeXt: `convnext_base.fb_in22k`, `convnext_large.fb_in22k`, `convnext_small.fb_in22k`, `convnext_tiny.fb_in22k`
@@ -238,7 +241,7 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
 - **Video features**:
   - V-JEPA 2: `vjepa2-vitg-fpc64-256`, `vjepa2-vitl-fpc64-256`
 - **Text query**:
-  - Image-text embeddings (CLIP, SigLIP 2): `clip-b16-openai-text`, `clip-b32-openai-text`, `clip-l14-openai-text`, `siglip2-b16-256-text`, `siglip2-l16-256-text`
+  - Image-text embeddings (CLIP, BioCLIP, SigLIP 2): `bioclip-2-text`, `bioclip-text`, `clip-b16-openai-text`, `clip-b32-openai-text`, `clip-l14-openai-text`, `siglip2-b16-256-text`, `siglip2-l16-256-text`
 - **Match images**:
   - FlexGlue: `aliked-flexglue`
   - LightGlue: `aliked-lightglue`, `disk-lightglue`
@@ -275,12 +278,12 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - RoMa v2: `romav2`
   - XFeat: `xfeat`, `xfeat-lighterglue`
 - **Structure from motion**, `retrieval`:
+  - Image-text embeddings (CLIP, BioCLIP, SigLIP 2): `bioclip-2-text`, `bioclip-text`, `clip-b16-openai-text`, `clip-b32-openai-text`, `clip-l14-openai-text`, `siglip2-b16-256-text`, `siglip2-l16-256-text`
   - BoQ: `boq-dinov2`
-  - Image-text embeddings (CLIP, SigLIP 2): `clip-b16-openai-text`, `clip-b32-openai-text`, `clip-l14-openai-text`, `siglip2-b16-256-text`, `siglip2-l16-256-text`
   - MegaLoc: `megaloc`
 - **Retrieve similar images**:
+  - Image-text embeddings (CLIP, BioCLIP, SigLIP 2): `bioclip-2-text`, `bioclip-text`, `clip-b16-openai-text`, `clip-b32-openai-text`, `clip-l14-openai-text`, `siglip2-b16-256-text`, `siglip2-l16-256-text`
   - BoQ: `boq-dinov2`
-  - Image-text embeddings (CLIP, SigLIP 2): `clip-b16-openai-text`, `clip-b32-openai-text`, `clip-l14-openai-text`, `siglip2-b16-256-text`, `siglip2-l16-256-text`
   - MegaLoc: `megaloc`
 - **Volume segmentation**:
   - TotalSegmentator: `totalsegmentator-total`, `totalsegmentator-total-3mm`, `totalsegmentator-total-6mm`, `totalsegmentator-v3-total`, `totalsegmentator-v3-total-3mm`, `totalsegmentator-v3-total-6mm`, `totalsegmentator-v3-total-single`, `totalsegmentator-v3-total-small`, `totalsegmentator-v3-total-small-3mm`
@@ -310,7 +313,6 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - WAFT: `waft-a1`, `waft-a1-kitti`, `waft-a1-sintel`
 - **Measure objects**:
   - Depth Anything 3: `da3metric-large`
-  - MoGe: `moge-2-vitb-normal`, `moge-2-vitl-normal`, `moge-2-vits-normal`, `moge-3-vitl`
 - **Depth from two photos**, `model`:
   - AANet: `aanet-plus-sceneflow`, `aanet-sceneflow`
   - C-FoundationStereo: `c-fast-foundationstereo`, `c-foundationstereo-s`
@@ -350,6 +352,7 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - MapAnything: `mapanything-apache`
 - **Track objects**:
   - Cellpose-SAM: `cellpose-sam`
+  - DeepForest (tree crowns / birds): `deepforest-bird`, `deepforest-tree`
   - D-FINE (HGNetV2, N / S / M / L / X; DEIM; RT-DETRv4): `deim-l-coco`, `deim-m-coco`, `deim-n-coco`, `deim-s-coco`, `deim-x-coco`, `dfine-l-coco`, `dfine-m-coco`, `dfine-n-coco`, `dfine-s-coco`, `dfine-x-coco`, `rtdetrv4-l-coco`, `rtdetrv4-m-coco`, `rtdetrv4-s-coco`, `rtdetrv4-x-coco`
   - DETR (ResNet-50 / ResNet-101): `detr-r101-coco`, `detr-r50-coco`
   - detectron2 Mask / Faster R-CNN (R50-FPN): `faster-rcnn-r50-fpn-3x-coco`, `mask-rcnn-r50-fpn-3x-coco`
@@ -359,9 +362,11 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - RF-DETR (N / S / M / L detection, Seg N to 2XL): `rf-detr-l-coco`, `rf-detr-m-coco`, `rf-detr-n-coco`, `rf-detr-s-coco`, `rf-detr-seg-2xl-coco`, `rf-detr-seg-l-coco`, `rf-detr-seg-m-coco`, `rf-detr-seg-n-coco`, `rf-detr-seg-s-coco`, `rf-detr-seg-xl-coco`
   - RT-DETRv2 (ResNet-vd, S / M / M* / L / X): `rtdetrv2-l-coco`, `rtdetrv2-m-coco`, `rtdetrv2-ms-coco`, `rtdetrv2-s-coco`, `rtdetrv2-x-coco`
   - RTMDet (CSPNeXt, tiny / S / M / L / X; nano and M person detectors): `rtmdet-l-coco`, `rtmdet-m-coco`, `rtmdet-m-person`, `rtmdet-nano-person`, `rtmdet-s-coco`, `rtmdet-tiny-coco`, `rtmdet-x-coco`
+  - Table Transformer (table detection / structure recognition): `tatr-detection`, `tatr-structure`, `tatr-structure-v1.1`
   - YOLOX (tiny / S / M / L / X): `yolox-l`, `yolox-m`, `yolox-s`, `yolox-tiny`, `yolox-x`
 - **Track and segment objects**, `detector`:
   - Cellpose-SAM: `cellpose-sam`
+  - DeepForest (tree crowns / birds): `deepforest-bird`, `deepforest-tree`
   - D-FINE (HGNetV2, N / S / M / L / X; DEIM; RT-DETRv4): `deim-l-coco`, `deim-m-coco`, `deim-n-coco`, `deim-s-coco`, `deim-x-coco`, `dfine-l-coco`, `dfine-m-coco`, `dfine-n-coco`, `dfine-s-coco`, `dfine-x-coco`, `rtdetrv4-l-coco`, `rtdetrv4-m-coco`, `rtdetrv4-s-coco`, `rtdetrv4-x-coco`
   - DETR (ResNet-50 / ResNet-101): `detr-r101-coco`, `detr-r50-coco`
   - detectron2 Mask / Faster R-CNN (R50-FPN): `faster-rcnn-r50-fpn-3x-coco`, `mask-rcnn-r50-fpn-3x-coco`
@@ -371,6 +376,7 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - RF-DETR (N / S / M / L detection, Seg N to 2XL): `rf-detr-l-coco`, `rf-detr-m-coco`, `rf-detr-n-coco`, `rf-detr-s-coco`, `rf-detr-seg-2xl-coco`, `rf-detr-seg-l-coco`, `rf-detr-seg-m-coco`, `rf-detr-seg-n-coco`, `rf-detr-seg-s-coco`, `rf-detr-seg-xl-coco`
   - RT-DETRv2 (ResNet-vd, S / M / M* / L / X): `rtdetrv2-l-coco`, `rtdetrv2-m-coco`, `rtdetrv2-ms-coco`, `rtdetrv2-s-coco`, `rtdetrv2-x-coco`
   - RTMDet (CSPNeXt, tiny / S / M / L / X; nano and M person detectors): `rtmdet-l-coco`, `rtmdet-m-coco`, `rtmdet-m-person`, `rtmdet-nano-person`, `rtmdet-s-coco`, `rtmdet-tiny-coco`, `rtmdet-x-coco`
+  - Table Transformer (table detection / structure recognition): `tatr-detection`, `tatr-structure`, `tatr-structure-v1.1`
   - YOLOX (tiny / S / M / L / X): `yolox-l`, `yolox-m`, `yolox-s`, `yolox-tiny`, `yolox-x`
 - **Track and segment objects**, `segmenter`:
   - EdgeTAM: `edgetam`
@@ -379,13 +385,14 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - HQ-SAM: `sam-hq-vit-b`, `sam-hq-vit-h`, `sam-hq-vit-l`
   - Segment Anything (SAM): `sam-vit-b`, `sam-vit-h`, `sam-vit-l`
   - Segment Anything 2.1 (SAM 2.1): `sam2.1-hiera-base-plus`, `sam2.1-hiera-large`, `sam2.1-hiera-small`, `sam2.1-hiera-tiny`
-  - Segment Anything 3 (SAM 3), image + video tracker: `sam3`
+  - Segment Anything 3 (SAM 3), image + video tracker: `sam3`, `sam3.1`
 - **Track poses**, `model`:
   - RTMPose: `dwpose-l`, `dwpose-l-384`, `dwpose-m`, `dwpose-s`, `dwpose-t`, `rtmpose-l`, `rtmpose-l-384`, `rtmpose-m`, `rtmpose-m-384`, `rtmpose-s`, `rtmpose-t`, `rtmw-l`, `rtmw-l-384`, `rtmw-m`, `rtmw-x`, `rtmw-x-384`
   - HRNet: `hrnet-w32`, `hrnet-w32-384`, `hrnet-w48`, `hrnet-w48-384`
   - ViTPose / ViTPose++: `vitpose-base`, `vitpose-base-simple`, `vitpose-plus-base`, `vitpose-plus-huge`, `vitpose-plus-large`, `vitpose-plus-small`
 - **Track poses**, `detector`:
   - Cellpose-SAM: `cellpose-sam`
+  - DeepForest (tree crowns / birds): `deepforest-bird`, `deepforest-tree`
   - D-FINE (HGNetV2, N / S / M / L / X; DEIM; RT-DETRv4): `deim-l-coco`, `deim-m-coco`, `deim-n-coco`, `deim-s-coco`, `deim-x-coco`, `dfine-l-coco`, `dfine-m-coco`, `dfine-n-coco`, `dfine-s-coco`, `dfine-x-coco`, `rtdetrv4-l-coco`, `rtdetrv4-m-coco`, `rtdetrv4-s-coco`, `rtdetrv4-x-coco`
   - DETR (ResNet-50 / ResNet-101): `detr-r101-coco`, `detr-r50-coco`
   - detectron2 Mask / Faster R-CNN (R50-FPN): `faster-rcnn-r50-fpn-3x-coco`, `mask-rcnn-r50-fpn-3x-coco`
@@ -395,12 +402,14 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - RF-DETR (N / S / M / L detection, Seg N to 2XL): `rf-detr-l-coco`, `rf-detr-m-coco`, `rf-detr-n-coco`, `rf-detr-s-coco`, `rf-detr-seg-2xl-coco`, `rf-detr-seg-l-coco`, `rf-detr-seg-m-coco`, `rf-detr-seg-n-coco`, `rf-detr-seg-s-coco`, `rf-detr-seg-xl-coco`
   - RT-DETRv2 (ResNet-vd, S / M / M* / L / X): `rtdetrv2-l-coco`, `rtdetrv2-m-coco`, `rtdetrv2-ms-coco`, `rtdetrv2-s-coco`, `rtdetrv2-x-coco`
   - RTMDet (CSPNeXt, tiny / S / M / L / X; nano and M person detectors): `rtmdet-l-coco`, `rtmdet-m-coco`, `rtmdet-m-person`, `rtmdet-nano-person`, `rtmdet-s-coco`, `rtmdet-tiny-coco`, `rtmdet-x-coco`
+  - Table Transformer (table detection / structure recognition): `tatr-detection`, `tatr-structure`, `tatr-structure-v1.1`
   - YOLOX (tiny / S / M / L / X): `yolox-l`, `yolox-m`, `yolox-s`, `yolox-tiny`, `yolox-x`
 - **Anonymize faces**, `faces`:
   - RetinaFace: `retinaface-mobilenet0.25`, `retinaface-resnet50`
   - YuNet: `yunet-n`, `yunet-s`
 - **Anonymize faces**, `people`:
   - Cellpose-SAM: `cellpose-sam`
+  - DeepForest (tree crowns / birds): `deepforest-bird`, `deepforest-tree`
   - D-FINE (HGNetV2, N / S / M / L / X; DEIM; RT-DETRv4): `deim-l-coco`, `deim-m-coco`, `deim-n-coco`, `deim-s-coco`, `deim-x-coco`, `dfine-l-coco`, `dfine-m-coco`, `dfine-n-coco`, `dfine-s-coco`, `dfine-x-coco`, `rtdetrv4-l-coco`, `rtdetrv4-m-coco`, `rtdetrv4-s-coco`, `rtdetrv4-x-coco`
   - DETR (ResNet-50 / ResNet-101): `detr-r101-coco`, `detr-r50-coco`
   - detectron2 Mask / Faster R-CNN (R50-FPN): `faster-rcnn-r50-fpn-3x-coco`, `mask-rcnn-r50-fpn-3x-coco`
@@ -410,6 +419,7 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - RF-DETR (N / S / M / L detection, Seg N to 2XL): `rf-detr-l-coco`, `rf-detr-m-coco`, `rf-detr-n-coco`, `rf-detr-s-coco`, `rf-detr-seg-2xl-coco`, `rf-detr-seg-l-coco`, `rf-detr-seg-m-coco`, `rf-detr-seg-n-coco`, `rf-detr-seg-s-coco`, `rf-detr-seg-xl-coco`
   - RT-DETRv2 (ResNet-vd, S / M / M* / L / X): `rtdetrv2-l-coco`, `rtdetrv2-m-coco`, `rtdetrv2-ms-coco`, `rtdetrv2-s-coco`, `rtdetrv2-x-coco`
   - RTMDet (CSPNeXt, tiny / S / M / L / X; nano and M person detectors): `rtmdet-l-coco`, `rtmdet-m-coco`, `rtmdet-m-person`, `rtmdet-nano-person`, `rtmdet-s-coco`, `rtmdet-tiny-coco`, `rtmdet-x-coco`
+  - Table Transformer (table detection / structure recognition): `tatr-detection`, `tatr-structure`, `tatr-structure-v1.1`
   - YOLOX (tiny / S / M / L / X): `yolox-l`, `yolox-m`, `yolox-s`, `yolox-tiny`, `yolox-x`
 - **Refocus photo**:
   - Depth Anything 3: `da3metric-large`, `da3mono-large`
@@ -418,7 +428,6 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - Marigold: `marigold-depth-v1-1`
   - Marigold V2: `marigold-v2-depth`
   - MiDaS v3.1: `midas-dpt-beit-large-512`
-  - MoGe: `moge-2-vitb-normal`, `moge-2-vitl-normal`, `moge-2-vits-normal`, `moge-3-vitl`
   - PointDiT: `pointdit-b-512`, `pointdit-l-512`
   - ZipDepth: `zipdepth-base`, `zipdepth-base-npu`
   - ZoeDepth: `zoedepth-nk`
@@ -426,12 +435,10 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - Depth Anything 3: `da3metric-large`
   - Lotus normals: `lotus-normal-d-v1-1`, `lotus-normal-g-v1-1`
   - Marigold normals LCM: `marigold-normals-lcm-v0-1`
-  - MoGe: `moge-2-vitb-normal`, `moge-2-vitl-normal`, `moge-2-vits-normal`, `moge-3-vitl`
   - PointDiT: `pointdit-b-512`, `pointdit-l-512`
   - StableNormal turbo: `stablenormal-turbo`
 - **Parallax clip from a photo**, `model`:
   - Depth Anything 3: `da3metric-large`
-  - MoGe: `moge-2-vitb-normal`, `moge-2-vitl-normal`, `moge-2-vits-normal`, `moge-3-vitl`
 - **Parallax clip from a photo**, `inpaint`:
   - LaMa (big-lama inpainting): `big-lama`
 - **Remove video objects**, `flow`:
@@ -452,6 +459,7 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - Segment Anything 2.1 (SAM 2.1): `sam2.1-hiera-base-plus`, `sam2.1-hiera-large`, `sam2.1-hiera-small`, `sam2.1-hiera-tiny`
 - **Remove video objects**, `detector`:
   - Cellpose-SAM: `cellpose-sam`
+  - DeepForest (tree crowns / birds): `deepforest-bird`, `deepforest-tree`
   - D-FINE (HGNetV2, N / S / M / L / X; DEIM; RT-DETRv4): `deim-l-coco`, `deim-m-coco`, `deim-n-coco`, `deim-s-coco`, `deim-x-coco`, `dfine-l-coco`, `dfine-m-coco`, `dfine-n-coco`, `dfine-s-coco`, `dfine-x-coco`, `rtdetrv4-l-coco`, `rtdetrv4-m-coco`, `rtdetrv4-s-coco`, `rtdetrv4-x-coco`
   - DETR (ResNet-50 / ResNet-101): `detr-r101-coco`, `detr-r50-coco`
   - detectron2 Mask / Faster R-CNN (R50-FPN): `faster-rcnn-r50-fpn-3x-coco`, `mask-rcnn-r50-fpn-3x-coco`
@@ -461,8 +469,13 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - RF-DETR (N / S / M / L detection, Seg N to 2XL): `rf-detr-l-coco`, `rf-detr-m-coco`, `rf-detr-n-coco`, `rf-detr-s-coco`, `rf-detr-seg-2xl-coco`, `rf-detr-seg-l-coco`, `rf-detr-seg-m-coco`, `rf-detr-seg-n-coco`, `rf-detr-seg-s-coco`, `rf-detr-seg-xl-coco`
   - RT-DETRv2 (ResNet-vd, S / M / M* / L / X): `rtdetrv2-l-coco`, `rtdetrv2-m-coco`, `rtdetrv2-ms-coco`, `rtdetrv2-s-coco`, `rtdetrv2-x-coco`
   - RTMDet (CSPNeXt, tiny / S / M / L / X; nano and M person detectors): `rtmdet-l-coco`, `rtmdet-m-coco`, `rtmdet-m-person`, `rtmdet-nano-person`, `rtmdet-s-coco`, `rtmdet-tiny-coco`, `rtmdet-x-coco`
+  - Table Transformer (table detection / structure recognition): `tatr-detection`, `tatr-structure`, `tatr-structure-v1.1`
   - YOLOX (tiny / S / M / L / X): `yolox-l`, `yolox-m`, `yolox-s`, `yolox-tiny`, `yolox-x`
 - **Scan document**:
+  - PARSeq (scene text recognition): `parseq`, `parseq-tiny`
+  - PP-OCRv5 (server / mobile): `ppocrv5-mobile`, `ppocrv5-server`
+  - PP-OCRv6 (tiny / small / medium): `ppocrv6-medium`, `ppocrv6-small`, `ppocrv6-tiny`
+- **Extract tables**:
   - PARSeq (scene text recognition): `parseq`, `parseq-tiny`
   - PP-OCRv5 (server / mobile): `ppocrv5-mobile`, `ppocrv5-server`
   - PP-OCRv6 (tiny / small / medium): `ppocrv6-medium`, `ppocrv6-small`, `ppocrv6-tiny`
@@ -498,8 +511,8 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - RoMa v2: `romav2`
   - XFeat: `xfeat`, `xfeat-lighterglue`
 - **Localize photos in an SfM model**, `retrieval`:
+  - Image-text embeddings (CLIP, BioCLIP, SigLIP 2): `bioclip-2-text`, `bioclip-text`, `clip-b16-openai-text`, `clip-b32-openai-text`, `clip-l14-openai-text`, `siglip2-b16-256-text`, `siglip2-l16-256-text`
   - BoQ: `boq-dinov2`
-  - Image-text embeddings (CLIP, SigLIP 2): `clip-b16-openai-text`, `clip-b32-openai-text`, `clip-l14-openai-text`, `siglip2-b16-256-text`, `siglip2-l16-256-text`
   - MegaLoc: `megaloc`
 - **Change detection**, `matcher`:
   - FlexGlue: `aliked-flexglue`
@@ -511,6 +524,7 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - RoMa v2: `romav2`
   - XFeat: `xfeat`, `xfeat-lighterglue`
 - **Change detection**, `features`:
+  - BioCLIP: `bioclip`, `bioclip-2`
   - C-RADIOv3 / v4: `c-radio-v3-b`, `c-radio-v3-g`, `c-radio-v3-h`, `c-radio-v3-l`, `c-radio-v4-h`, `c-radio-v4-so400m`
   - CLIP: `clip-b16-laion2b`, `clip-b16-openai`, `clip-h14-laion2b`, `clip-l14-336-openai`, `clip-l14-datacompxl`, `clip-l14-laion2b`, `clip-l14-openai`
   - ConvNeXt: `convnext_base.fb_in22k`, `convnext_large.fb_in22k`, `convnext_small.fb_in22k`, `convnext_tiny.fb_in22k`
@@ -522,6 +536,7 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - TIPSv2: `tipsv2-b14`, `tipsv2-l14`
   - V-JEPA 2: `vjepa2-vitg-fpc64-256`, `vjepa2-vitl-fpc64-256`
 - **Curate image folder**:
+  - BioCLIP: `bioclip`, `bioclip-2`
   - C-RADIOv3 / v4: `c-radio-v3-b`, `c-radio-v3-g`, `c-radio-v3-h`, `c-radio-v3-l`, `c-radio-v4-h`, `c-radio-v4-so400m`
   - CLIP: `clip-b16-laion2b`, `clip-b16-openai`, `clip-h14-laion2b`, `clip-l14-336-openai`, `clip-l14-datacompxl`, `clip-l14-laion2b`, `clip-l14-openai`
   - ConvNeXt: `convnext_base.fb_in22k`, `convnext_large.fb_in22k`, `convnext_small.fb_in22k`, `convnext_tiny.fb_in22k`
@@ -533,6 +548,7 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - TIPSv2: `tipsv2-b14`, `tipsv2-l14`
   - V-JEPA 2: `vjepa2-vitg-fpc64-256`, `vjepa2-vitl-fpc64-256`
 - **Anomaly inspector**:
+  - BioCLIP: `bioclip`, `bioclip-2`
   - C-RADIOv3 / v4: `c-radio-v3-b`, `c-radio-v3-g`, `c-radio-v3-h`, `c-radio-v3-l`, `c-radio-v4-h`, `c-radio-v4-so400m`
   - CLIP: `clip-b16-laion2b`, `clip-b16-openai`, `clip-h14-laion2b`, `clip-l14-336-openai`, `clip-l14-datacompxl`, `clip-l14-laion2b`, `clip-l14-openai`
   - ConvNeXt: `convnext_base.fb_in22k`, `convnext_large.fb_in22k`, `convnext_small.fb_in22k`, `convnext_tiny.fb_in22k`

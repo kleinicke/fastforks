@@ -251,6 +251,7 @@ _USED = {
     "nnfoundation-vit": ("down_projection.", "eva."),
     "edgetam": ("image_encoder.", "sam_prompt_encoder.", "sam_mask_decoder.", "no_mem_embed"),
     "vjepa2": "encoder.",  # the predictor is dropped by `_fuse`
+    "bioclip": "visual.",  # the image features: timm's OpenCLIP filter drops the text tower
 }
 # converters that read the tensors by name never see an unexpected one; yolox's BatchNorm folding fails in arithmetic
 # on a reshaped one
@@ -259,6 +260,21 @@ _NOT_FLAGGED = {("vitpose", "add"), ("yolox", "add"), ("yolox", "shape"), ("vjep
 # (marigold-v2, seedvr2), from a Paddle program (ppocrv5/6, pplcnet: `paddle_params.read` checks every shape against
 # the program and rejects trailing bytes), or from the tflite graphs of a MediaPipe `.task` bundle
 _UNPERTURBABLE = ("marigold-v2", "seedvr2", "ppocrv5", "ppocrv6", "pplcnet", "mediapipe")
+# families whose library reads the safetensors file itself (transformers' `from_pretrained`): a changed copy is passed
+_FILE_READ = ("florence-2",)
+
+
+def _change(sd: dict, change: str, used: str | tuple[str, ...] = "") -> None:
+    """One unexpected, missing or reshaped tensor in `sd` (in place), next to its largest used float tensor."""
+    floats = [k for k, v in sd.items() if isinstance(v, torch.Tensor) and v.is_floating_point() and v.ndim >= 1]
+    floats = [k for k in floats if not k.startswith("text_encoder.") and k.startswith(used)]  # TIPSv2: no text tower
+    big = max(floats, key=lambda k: sd[k].numel())  # surely used by the network
+    if change == "add":
+        sd[f"{big.rpartition('.')[0]}.zz_unexpected.weight"] = torch.zeros(3)
+    elif change == "drop":
+        del sd[big]
+    else:
+        sd[big] = torch.cat([sd[big], sd[big][:1]])
 
 
 def _perturbed(change: str, used: str | tuple[str, ...] = ""):
@@ -271,21 +287,9 @@ def _perturbed(change: str, used: str | tuple[str, ...] = ""):
         if done:
             return sd
         done.append(1)
-        outer = sd
-        if isinstance(sd.get("state_dict"), dict):  # the checkpoint's wrapper (the family unwraps it)
-            sd = sd["state_dict"]
-        floats = [k for k, v in sd.items() if isinstance(v, torch.Tensor) and v.is_floating_point() and v.ndim >= 1]
-        floats = [
-            k for k in floats if not k.startswith("text_encoder.") and k.startswith(used)
-        ]  # TIPSv2: no text tower
-        big = max(floats, key=lambda k: sd[k].numel())  # surely used by the network
-        if change == "add":
-            sd[f"{big.rpartition('.')[0]}.zz_unexpected.weight"] = torch.zeros(3)
-        elif change == "drop":
-            del sd[big]
-        else:
-            sd[big] = torch.cat([sd[big], sd[big][:1]])
-        return outer
+        # the checkpoint's wrapper (the family unwraps it)
+        _change(sd["state_dict"] if isinstance(sd.get("state_dict"), dict) else sd, change, used)
+        return sd
 
     return load
 
@@ -311,7 +315,15 @@ def test_every_family_loads_user_weights_strictly(ref, change, tmp_path, monkeyp
         path = tmp_path
         for spec, f in zip(variant.weights, files, strict=True):
             (tmp_path / spec.name).parent.mkdir(parents=True, exist_ok=True)
-            _link(tmp_path / spec.name, f)
+            if name.startswith(_FILE_READ) and spec.name.endswith(".safetensors"):
+                from safetensors.torch import load_file, save_file  # noqa: PLC0415
+
+                sd = load_file(f)
+                _change(sd, change, _USED.get(name, ""))
+                save_file(sd, tmp_path / spec.name, metadata={"format": "pt"})
+                del sd
+            else:
+                _link(tmp_path / spec.name, f)
     monkeypatch.setattr(checkpoint, "load_state_dict", _perturbed(change, _USED.get(name, "")))
     monkeypatch.setattr(registry, "weights", _no_download)  # e.g. gated SAM 3: a local copy only
     monkeypatch.setattr(files_mod, "download", _no_download)
@@ -346,8 +358,9 @@ def _no_download(*args, **kwargs):
 SAM2_PARTS = ("image_encoder.", "sam_prompt_encoder.", "sam_mask_decoder.", "no_mem_embed")
 SAM3_SKIPPED = ("tracker_model.", "tracker_neck.", *sam3_net.UNUSED)
 
-# family -> (model module, the load it used before it became strict): upstream's `my_load_state_dict` (s2m2),
-# `strict=False` (aanet), a filter that kept known prefixes and dropped any other key (SAM 2.1, SAM 3)
+# family -> (module whose `load_strict` the family calls, the load it used before it became strict): upstream's
+# `my_load_state_dict` (s2m2), `strict=False` (aanet), a filter that kept known prefixes and dropped any other key
+# (SAM 2.1, SAM 3); SAM 2.1 loads through `Context.checkpoint_build`, which imports `load_strict` when it runs
 LENIENT = {
     "s2m2": ("fastforks.stereo.models.s2m2.model", lambda net, state, *_, **__: net.my_load_state_dict(state)),
     "aanet": (
@@ -355,7 +368,7 @@ LENIENT = {
         lambda net, state, *_, **__: net.load_state_dict(state, strict=False),
     ),
     "sam2.1": (
-        "fastforks.promptable_segmentation.models.sam2.model",
+        "fastforks._core.checkpoint",
         lambda net, state, *_, **__: net.load_state_dict({k: v for k, v in state.items() if k.startswith(SAM2_PARTS)}),
     ),
     "sam3": (

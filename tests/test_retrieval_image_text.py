@@ -13,9 +13,14 @@ from fastforks._core import registry
 from fastforks._core.errors import InputError
 from fastforks.retrieval import RetrievalModel, pairs, top_k
 from fastforks.retrieval._runner import Runner
+from fastforks.retrieval.models.image_text.common import crop_start
 from fastforks.retrieval.models.image_text.model import Portable
+from fastforks.retrieval.models.image_text.openclip import _projection_layout, convert
+from fastforks.shared.text_cache import TextCache
 
 REFS = [
+    "bioclip-text",
+    "bioclip-2-text",
     "clip-b32-openai-text",
     "clip-b16-openai-text",
     "clip-l14-openai-text",
@@ -28,6 +33,7 @@ REFS = [
 def test_card(ref: str) -> None:
     card, variant = registry.cards("retrieval")[ref]
     p = {**card.params, **variant.params}
+    assert Portable.Params(**p).open_clip == ref.startswith("bioclip")
     assert variant.outputs == ("descriptor",)
     assert (p["kind"] == "siglip") == ref.startswith("siglip2")
     assert p["context"] == (64 if p["kind"] == "siglip" else 77)
@@ -182,3 +188,66 @@ def test_numpy_zero_shot_search_pairs_match_torch(*, sigmoid: bool) -> None:
         top_k(np.arange(3))
     with pytest.raises(InputError, match="do not match"):
         top_k(db, np.zeros((2, 4), np.float32), k=1)
+
+
+def test_repeated_text_groups_keep_private_embeddings(monkeypatch: pytest.MonkeyPatch) -> None:
+    runner = _bare("clip", 5)
+    runner._text_cache = TextCache(torch.device("cpu"), size=4)
+    seen = []
+
+    def encode(texts):
+        seen.append(texts)
+        return torch.tensor([[len(s)] for s in texts], dtype=torch.float32)
+
+    monkeypatch.setattr(runner, "_encode_group", encode)
+    runner.encode_text(["car", "dog"]).zero_()
+    assert runner.encode_text(["car", "dog"]).tolist() == [[3.0], [3.0]]
+    assert seen == [("car", "dog")]
+    runner.encode_text(["dog", "car"])
+    assert seen[-1] == ("dog", "car")
+
+
+def test_openclip_crop() -> None:
+    assert [crop_start(n, open_clip=True) for n in range(8)] == [0, 0, 1, 2, 2, 2, 3, 4]
+    assert [crop_start(n, open_clip=False) for n in range(8)] == [
+        0,
+        0,
+        1,
+        1,
+        2,
+        2,
+        3,
+        3,
+    ]
+
+
+def test_openclip_projections_and_qkv() -> None:
+    packed = torch.arange(24).reshape(6, 4)
+    state = convert(
+        {
+            "visual.transformer.resblocks.0.attn.in_proj_weight": packed,
+            "transformer.resblocks.1.attn.in_proj_bias": packed[:, 0],
+            "visual.proj": packed,
+            "text_projection": packed[:, :2],
+        }
+    )
+    for index, part in enumerate("qkv"):
+        x = packed.chunk(3)[index]
+        assert torch.equal(state[f"vision_model.encoder.layers.0.self_attn.{part}_proj.weight"], x)
+        assert torch.equal(state[f"text_model.encoder.layers.1.self_attn.{part}_proj.bias"], x[:, 0])
+    assert torch.equal(state["visual_projection.weight"], packed.T)
+    assert torch.equal(state["text_projection.weight"], packed[:, :2].T)
+
+
+@pytest.mark.parametrize("assign", [False, True])
+def test_openclip_projection_layout_after_load(assign):
+    matrix = torch.arange(24, dtype=torch.float32).reshape(6, 4)
+    layer = torch.nn.Linear(6, 4, bias=False)
+    layer.load_state_dict({"weight": matrix.T}, assign=assign)
+    parameter = layer.weight
+    _projection_layout(layer)
+    assert torch.equal(layer.weight, matrix.T)
+    assert layer.weight.stride() == matrix.T.stride()
+    if assign:
+        assert layer.weight is parameter
+        assert layer.weight.data_ptr() == matrix.data_ptr()
