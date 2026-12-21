@@ -335,16 +335,20 @@ _VITPOSE_PLUS_SMALL_CROPS: _Resources = (
 
 _PE_CORE_L14_336_MEASURED_KERNELS = (
     "cudnn_hacc@cudnn92400",
-    "flash_hacc@22094ea725f8:sm_120",
+    "flash_hacc@2d398ef664a9:sm_120",
     "fvm_conv@6d85b96c7969:sm_120",
     "fvm_extra@3208ce525a91:sm_120",
     "fvm_mb@720dd3f29bf7:sm_120",
     "fvm_r3@f54eb890e23c:sm_120",
     "torch_resize@2f05612ec626:sm_120",
 )
+# Every profile with flash_hacc 2d398ef664a9 (rebuilt in e18ec1200: varlen kernels) was re-measured 2026-12-21 with
+# `_graph_tuning.tune_request`: 513 of 519 qualify, steady 1.18-5.75x. The five CLIP-L/14 rejects (native, 4 OMP, 1
+# thread) passed 28/30 reruns (old build 24/30); BioCLIP-2's image profile is dropped. Receipt SHA-256
+# 6e99c9448484bd79f232ae328e033b3f04fbd74fc93bf8716aa6e321eb4b97ac (raw/2026-12-21_flash_pins/pins.jsonl).
 _CLIP_L14_LAION2B_KERNELS = (
     "cudnn_hacc@cudnn92400",
-    "flash_hacc@22094ea725f8:sm_120",
+    "flash_hacc@2d398ef664a9:sm_120",
     "fvm_conv@6d85b96c7969:sm_120",
     "fvm_extra@3208ce525a91:sm_120",
     "fvm_mb@720dd3f29bf7:sm_120",
@@ -454,7 +458,6 @@ def _profiles(resources: _Resources, *runtimes: _HostRuntime) -> tuple[_Profile,
 BUILDER_VERSIONS: dict[str, tuple[str, str]] = {
     "florence-2-base@1": ("transformers", "5.19.0"),
     "bioclip-2-text@1": ("transformers", "5.19.0"),
-    "bioclip-2@1": ("timm", "1.0.30"),
     "bioclip-text@1": ("transformers", "5.19.0"),
     "bioclip@1": ("timm", "1.0.30"),
     "coatnet_0_rw_224.sw_in1k@1": ("timm", "1.0.30"),
@@ -559,10 +562,9 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
         _BIOCLIP,
         _TORCH_214_NATIVE,
     ),
-    ("bioclip-2@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        (_CLIP_L14_LAION2B_KERNELS, ("b7b2bf6fbc95799e42630e394cf95803892ab447c1a8ab629dbc82fbeaf7dfef",)),
-        _TORCH_214_NATIVE,
-    ),
+    # BioCLIP-2 images have no profile: re-measured 2026-12-21 with `_graph_tuning.tune_request` after the flash_hacc
+    # rebuild, replay is 4-7 % slower in total and 4 % faster steady over 15 requests (0/6 trials, old build also 0/6).
+    # Rows in the maintainers' log: raw/2026-12-21_flash_pins/recheck.jsonl
     ("bioclip-2-text@1", "kernels", "float16", "text-batch", (("text-count", (1,)),)): _profiles(
         _BIOCLIP_2_TEXT, _TORCH_214_NATIVE
     ),
@@ -4519,7 +4521,7 @@ _GUIDED_SIZES: dict[tuple[str, str], tuple[_Resources, tuple[tuple[int, int], ..
                 "cudnn_hacc@cudnn92400",
                 "cutlass_conv@988138e042cb:sm_120",
                 "dpt_fused@2dd983796ead:sm_120",
-                "flash_hacc@22094ea725f8:sm_120",
+                "flash_hacc@2d398ef664a9:sm_120",
                 "igev@9e0975f1e04d:sm_120",
             ),
             ("b2521bcc4b719fb24611c39605b6642162fd7502e69b3cc846506ca921757b41",),
@@ -4533,7 +4535,7 @@ _GUIDED_SIZES: dict[tuple[str, str], tuple[_Resources, tuple[tuple[int, int], ..
                 "cudnn_hacc@cudnn92400",
                 "cutlass_conv@988138e042cb:sm_120",
                 "dpt_fused@2dd983796ead:sm_120",
-                "flash_hacc@22094ea725f8:sm_120",
+                "flash_hacc@2d398ef664a9:sm_120",
                 "igev@9e0975f1e04d:sm_120",
             ),
             ("bda9289db1bb6762d978b42d1c62ae3f34daf7497171a347a1d09657efd788cb",),
