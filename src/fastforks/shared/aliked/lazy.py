@@ -71,7 +71,27 @@ def fuse_stem(aliked: ALIKED) -> None:
         msg = "aliked_stem covers the float32 ALIKED without descriptors and the float16 one with them"
         raise NotImplementedError(msg)
     vars(aliked)["stem_params"] = aliked_stem.pack(aliked)
+    projections = cast("list[torch.nn.Conv2d]", [aliked.conv1, aliked.conv2, aliked.conv3, aliked.conv4])
+    weight = cast("torch.nn.Conv2d", aliked.score_head[0]).weight.detach()
+    coarse = weight.split([p.out_channels for p in projections], dim=1)[1:]
+    # the coarse levels' score-head slices as `_term` reads them: [C, 8] float16 for LightGlue's GEMMs
+    vars(aliked)["term_weights"] = tuple(w.flatten(1).t().half() if aliked.describe else w for w in coarse)
     override(aliked, _fused_detection_maps, "detection_maps")
+
+
+def _term(x: torch.Tensor, weight: torch.Tensor) -> torch.Tensor:
+    """A coarse level's score-head term: float32 `[B, 8, h, w]` (`aliked_stem.score` reads either layout).
+
+    LightGlue's float16 channels-last level is one GEMM in its own layout, with float16 weights and float32
+    accumulation: about a fifth of the time of the float32 convolution it replaces (a float copy, cuDNN's layout
+    conversion and the convolution), at the precision cuDNN gave the largest level (TF32). FlexGlue's float32 level
+    stays a convolution.
+    """
+    if x.dtype != torch.float16:
+        return F.conv2d(x, weight)
+    b, c, h, w = x.shape
+    y = torch.mm(x.permute(0, 2, 3, 1).reshape(-1, c), weight, out_dtype=torch.float32)
+    return y.view(b, h, w, -1).permute(0, 3, 1, 2)
 
 
 def fuse_describe(aliked: ALIKED) -> None:
@@ -160,8 +180,7 @@ def _fused_detection_maps(self: ALIKED, image: torch.Tensor) -> tuple[torch.Tens
         levels = _coarse_levels(self, pooled)
     del pooled
     with torch.autocast(image.device.type, enabled=False):
-        weights = cast("torch.nn.Conv2d", self.score_head[0]).weight.split([32, *(x.shape[1] for x in levels)], dim=1)
-        terms = tuple(F.conv2d(x.float(), weight) for x, weight in zip(levels, weights[1:], strict=True))
+        terms = tuple(_term(x, weight) for x, weight in zip(levels, vars(self)["term_weights"], strict=True))
         score_map = aliked_stem.score(first, terms, head, offset, (h, w))
     radius = self.dkd.radius
     nms = aliked_stem.nms(score_map) if radius == aliked_stem.NMS_RADIUS else simple_nms(score_map, radius)
