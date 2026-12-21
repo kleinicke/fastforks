@@ -12,6 +12,7 @@
 //   align_corners), SELU, three 3x3 convolutions (8->4->4->1) with SELU, sigmoid; writes the unpadded score map. The
 //   input is built 2 channels at a time and the first convolution accumulates across the passes in registers.
 // The passes keep the shared memory small: 3 stem / 4 score blocks per SM instead of 2.
+// aliked_nms_f32: ALIKED's simple_nms of the score map (radius 2) in one pass per 32 x 32 tile, bit for bit.
 //
 // Plain float32 FMA arithmetic; the zero padding of every convolution sits at the padded image's border.
 #include <cuda_fp16.h>
@@ -416,4 +417,92 @@ extern "C" __global__ void __launch_bounds__(128, 4) aliked_score_f32(const floa
         for (int kx = 0; kx < 3; ++kx) a = fmaf(s2[ci][r + ky][col + kx], wsm[Q_C3 + ci * 9 + ky * 3 + kx], a);
     o[static_cast<size_t>(y) * w + x] = 1.f / (1.f + expf(-a));
   }
+}
+
+// ALIKED's `simple_nms(scores, 2)` (5 x 5 windows, two suppression rounds) in one kernel, bit for bit: it only compares
+// and selects the input values. The max pools skip positions outside the map (PyTorch's -inf padding) and propagate
+// NaN as PyTorch's max_pool2d does. Each stage reads its input 2 pixels around its region: a 32 x 32 output tile loads
+// the scores 10 pixels around it and the regions shrink by 2 per stage.
+namespace nms {
+
+constexpr int R = 2;             // the radius: 5 x 5 windows
+constexpr int NT = 32;           // output tile side
+constexpr int NH = 5 * R;        // the scores' halo: max pool, dilation, max pool, dilation, max pool
+constexpr int NL = NT + 2 * NH;  // 52: side of the loaded tile
+constexpr int NTHREADS = 256;
+
+__device__ __forceinline__ float maxnan(float m, float v) { return (v > m || isnan(v)) ? v : m; }
+
+// f(y, x) for the region HALO pixels around the output tile, EXTRA more rows above and below it; flat over the
+// threads (all lanes busy), the sizes compile-time constants (no integer divisions).
+template <int HALO, int EXTRA, class F>
+__device__ __forceinline__ void region(F f) {
+  constexpr int lo = NH - HALO, n = NT + 2 * HALO, rows = n + 2 * EXTRA;
+  for (int e = threadIdx.x; e < rows * n; e += NTHREADS) f(lo - EXTRA + e / n, lo + e % n);
+}
+
+// use(y, x, m): m = the 5 x 5 max of src around (y, x), on the region HALO pixels around the output tile (separable:
+// the row maxima into tmp first). Ends with a barrier: use's writes are visible, tmp is free.
+template <int HALO, class Src, class Use>
+__device__ __forceinline__ void pool5(Src src, float (*tmp)[NL], Use use) {
+  region<HALO, R>([&](int y, int x) {
+    float m = src(y, x - R);
+#pragma unroll
+    for (int d = 1 - R; d <= R; ++d) m = maxnan(m, src(y, x + d));
+    tmp[y][x] = m;
+  });
+  __syncthreads();
+  region<HALO, 0>([&](int y, int x) {
+    float m = tmp[y - R][x];
+#pragma unroll
+    for (int d = 1 - R; d <= R; ++d) m = maxnan(m, tmp[y + d][x]);
+    use(y, x, m);
+  });
+  __syncthreads();
+}
+
+struct Tile {
+  float sc[NL][NL];          // the scores, -inf outside the map
+  float tmp[NL][NL];         // row maxima
+  unsigned char mm[NL][NL];  // max_mask
+  unsigned char sm[NL][NL];  // supp_mask of the current round
+};
+
+// One suppression round; HS: the supp_mask's halo (6, then 2).
+template <int HS, class Inside>
+__device__ __forceinline__ void suppress(Tile& t, Inside inside) {
+  // supp_mask = max_pool(max_mask) > 0
+  pool5<HS>([&](int y, int x) { return static_cast<float>(t.mm[y][x]); }, t.tmp,
+            [&](int y, int x, float m) { t.sm[y][x] = m > 0.f; });
+  // max_mask |= (supp_scores == max_pool(supp_scores)) & ~supp_mask
+  auto supp = [&](int y, int x) { return inside(y, x) ? (t.sm[y][x] ? 0.f : t.sc[y][x]) : -INFINITY; };
+  pool5<HS - R>(supp, t.tmp, [&](int y, int x, float m) {
+    if (inside(y, x) && !t.sm[y][x] && supp(y, x) == m) t.mm[y][x] = 1;
+  });
+}
+
+}  // namespace nms
+
+// scores, out: [B, 1, h, w] float32 contiguous. grid (ceil(w / 32), ceil(h / 32), B), block 256.
+extern "C" __global__ void __launch_bounds__(nms::NTHREADS) aliked_nms_f32(const float* __restrict__ scores, int h,
+                                                                           int w, float* __restrict__ out) {
+  using namespace nms;
+  __shared__ Tile t;
+  const int y0 = blockIdx.y * NT - NH, x0 = blockIdx.x * NT - NH;
+  const size_t plane = static_cast<size_t>(h) * w;
+  const float* __restrict__ s = scores + blockIdx.z * plane;
+  auto inside = [&](int y, int x) { return y0 + y >= 0 && y0 + y < h && x0 + x >= 0 && x0 + x < w; };
+  region<NH, 0>([&](int y, int x) {
+    t.sc[y][x] = inside(y, x) ? s[static_cast<size_t>(y0 + y) * w + x0 + x] : -INFINITY;
+  });
+  __syncthreads();
+  // max_mask = scores == max_pool(scores)
+  pool5<NH - R>([&](int y, int x) { return t.sc[y][x]; }, t.tmp,
+                [&](int y, int x, float m) { t.mm[y][x] = inside(y, x) && t.sc[y][x] == m; });
+  suppress<NH - 2 * R>(t, inside);
+  suppress<NH - 4 * R>(t, inside);
+  float* __restrict__ o = out + blockIdx.z * plane;
+  region<0, 0>([&](int y, int x) {
+    if (inside(y, x)) o[static_cast<size_t>(y0 + y) * w + x0 + x] = t.mm[y][x] ? t.sc[y][x] : 0.f;
+  });
 }

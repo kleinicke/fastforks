@@ -12,6 +12,9 @@ size, zero padding of the convolutions at its border), the 2 x 2 average pool th
 channels last, the layout of the autocast network.
 
 Plain float32 FMA arithmetic: close to the float32 module, not its bits (PyTorch runs the convolutions in TF32).
+
+`nms` is ALIKED's `simple_nms` of the score map (radius 2: five 5 x 5 max pools and the masks between them) in one
+kernel: only comparisons and selections, so its bits.
 """
 
 from __future__ import annotations
@@ -30,9 +33,11 @@ SIGNATURES = {
     "aliked_stem_f32": "piiiiiippp",
     "aliked_stem_fine_f32": "piiiiiipppp",
     "aliked_score_f32": "ppppiiiiiipp",
+    "aliked_nms_f32": "piip",
 }
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 TILE = (16, 32)  # rows, columns per block of both kernels; the padded size is a multiple of 32
+NMS_RADIUS, NMS_TILE = 2, 32  # aliked_nms_f32: 5 x 5 windows, 32 x 32 output pixels per block
 
 
 def _bn(bn: torch.nn.BatchNorm2d) -> tuple[torch.Tensor, torch.Tensor]:
@@ -140,4 +145,21 @@ def score(
         load(score1.device).launch(
             "aliked_score_f32", grid, (128, 1, 1), score1, *t, hp, wp, h, w, top, left, params, out
         )
+    return out
+
+
+def nms(scores: torch.Tensor) -> torch.Tensor:
+    """ALIKED's `simple_nms(scores, NMS_RADIUS)` of a float32 CUDA `[B, 1, h, w]` score map, bit for bit, in one kernel.
+
+    Raises:
+        ValueError: `scores` is not a contiguous float32 `[B, 1, h, w]` map.
+    """
+    if scores.dim() != 4 or scores.shape[1] != 1 or scores.dtype != torch.float32 or not scores.is_contiguous():  # noqa: PLR2004
+        msg = "aliked_stem.nms: a contiguous float32 [B, 1, h, w] score map"
+        raise ValueError(msg)
+    b, _, h, w = scores.shape
+    out = torch.empty_like(scores)
+    if out.numel():
+        grid = (-(-w // NMS_TILE), -(-h // NMS_TILE), b)
+        load(scores.device).launch("aliked_nms_f32", grid, (256, 1, 1), scores, h, w, out)
     return out

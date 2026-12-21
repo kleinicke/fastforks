@@ -189,6 +189,35 @@ def test_fuse_stem_rejects_other_precisions(fp16: bool, describe: bool) -> None:
         lazy.fuse_stem(net)
 
 
+@pytest.mark.gpu
+@pytest.mark.parametrize(("b", "h", "w"), [(1, 75, 101), (2, 64, 96), (1, 3, 200), (1, 41, 1), (1, 768, 1024)])
+@pytest.mark.parametrize("levels", [0, 16, 2])
+def test_nms_equals_simple_nms(b: int, h: int, w: int, levels: int) -> None:
+    """`aliked_stem.nms` is `simple_nms` bit for bit: continuous scores, plateaus (`levels` values: ties inside the
+    windows, also across the two suppression rounds), zeros and an underflowed -0.0; tiles cut by the border."""
+    _require()
+    s = torch.rand(b, 1, h, w, device="cuda", generator=torch.Generator(device="cuda").manual_seed(h * w + levels))
+    if levels:
+        s = (s * levels).floor() / levels
+    s[..., ::7, ::5] = 0.0
+    s[..., 1::11, ::3] = -0.0
+    assert torch.equal(aliked_stem.nms(s), lazy.simple_nms(s, aliked_stem.NMS_RADIUS))
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        torch.zeros(1, 1, 8, 8, dtype=torch.float64),
+        torch.zeros(1, 2, 8, 8),
+        torch.zeros(8, 8),
+        torch.zeros(1, 1, 8, 16)[..., ::2],  # not contiguous
+    ],
+)
+def test_nms_rejects_other_layouts(bad: torch.Tensor) -> None:
+    with pytest.raises(ValueError, match=r"aliked_stem\.nms"):
+        aliked_stem.nms(bad)
+
+
 def _blocks(net: ALIKED, pooled: torch.Tensor) -> list[torch.Tensor]:
     with torch.no_grad(), torch.autocast("cuda", dtype=torch.float16, enabled=net.fp16):
         return list(lazy._coarse_blocks(net, pooled))

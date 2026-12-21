@@ -14,9 +14,9 @@ image. `install(aliked)` keeps the four levels as they are and:
 
 `detection_maps` returns `(*levels, score_map, nms_scores)`; `forward` reads it. `graph_maps(aliked)` replays the
 feature levels from a CUDA graph per input size. Scoring and NMS use ordinary allocator buffers. `fuse_stem(aliked)`
-runs block1, its pool, the first level and the score head in `aliked_stem` kernels; `fuse_describe(aliked)` reads the
-patches and samples in `aliked_sddh` kernels; `fuse_deform(aliked)` runs the deformable convolutions of block3 and
-block4 in `deform_conv` kernels.
+runs block1, its pool, the first level, the score head and its NMS in `aliked_stem` kernels; `fuse_describe(aliked)`
+reads the patches and samples in `aliked_sddh` kernels; `fuse_deform(aliked)` runs the deformable convolutions of
+block3 and block4 in `deform_conv` kernels.
 """
 
 from __future__ import annotations
@@ -61,7 +61,8 @@ def fuse_stem(aliked: ALIKED) -> None:
     """Run ALIKED's full-resolution stem and score head as `aliked_stem` kernels.
 
     After `install`, before `graph_maps`. block1, its pool, the first level and the score head run as two float32 FMA
-    kernels instead of cuDNN convolutions, BatchNorm, SELU and upsampled sums: the score map up to rounding. Covers
+    kernels instead of cuDNN convolutions, BatchNorm, SELU and upsampled sums: the score map up to rounding. Its NMS
+    runs as one more kernel (`aliked_stem.nms`, the same bits). Covers
     the float32 ALIKED without descriptors (FlexGlue: `detection_maps` returns the three coarse levels only) and the
     float16 one with descriptors (LightGlue: the first level and the pool in float16 channels last, as autocast's).
     """
@@ -160,7 +161,9 @@ def _fused_detection_maps(self: ALIKED, image: torch.Tensor) -> tuple[torch.Tens
         weights = cast("torch.nn.Conv2d", self.score_head[0]).weight.split([32, *(x.shape[1] for x in levels)], dim=1)
         terms = tuple(F.conv2d(x.float(), weight) for x, weight in zip(levels, weights[1:], strict=True))
         score_map = aliked_stem.score(first, terms, head, offset, (h, w))
-    return *out, *levels, score_map, simple_nms(score_map, self.dkd.radius)
+    radius = self.dkd.radius
+    nms = aliked_stem.nms(score_map) if radius == aliked_stem.NMS_RADIUS else simple_nms(score_map, radius)
+    return *out, *levels, score_map, nms
 
 
 def graph_maps(aliked: ALIKED, graphs: int = 2) -> GraphCache:
