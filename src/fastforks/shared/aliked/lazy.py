@@ -27,6 +27,7 @@ import torch.nn.functional as F
 from fastforks._core.patch import override
 from fastforks._core.sampling import grid_sample
 from fastforks._core.upload import device_tensor
+from fastforks.kernels import aliked_stem
 from fastforks.shared.cuda_graphs import GraphCache
 
 from .net.aliked import InputPadder, simple_nms
@@ -48,6 +49,35 @@ def install(aliked: ALIKED) -> None:
         raise NotImplementedError(msg)
     override(aliked, detection_maps, "detection_maps")
     override(aliked, forward)
+
+
+def fuse_stem(aliked: ALIKED) -> None:
+    """Run the float32, keypoint-only ALIKED's full-resolution stem and score head as `aliked_stem` kernels (FlexGlue).
+
+    After `install`. block1, its pool, the first level and the score head run as two float32 FMA kernels instead of
+    TF32 cuDNN convolutions, BatchNorm, SELU and upsampled sums: the score map up to rounding. `detection_maps` then
+    returns the three coarse levels only (no descriptors read the first).
+    """
+    if aliked.fp16 or aliked.describe:
+        msg = "aliked_stem covers the float32 ALIKED without descriptors"
+        raise NotImplementedError(msg)
+    vars(aliked)["stem_params"] = aliked_stem.pack(aliked)
+    override(aliked, _fused_detection_maps, "detection_maps")
+
+
+def _fused_detection_maps(self: ALIKED, image: torch.Tensor) -> tuple[torch.Tensor, ...]:
+    """`detection_maps` with block1, the first level and the score head in `aliked_stem` (`fuse_stem`)."""
+    stem, head = vars(self)["stem_params"]
+    h, w = image.shape[-2:]
+    left, right, top, bottom = InputPadder(h, w, _DIV_BY)._pad  # noqa: SLF001
+    with torch.autocast(image.device.type, enabled=False):
+        pooled, first = aliked_stem.stem(image, stem, (top, left), (h + top + bottom, w + left + right))
+        levels = _coarse_projections(self, _coarse_blocks(self, pooled))
+        del pooled
+        weights = cast("torch.nn.Conv2d", self.score_head[0]).weight.split([32, *(x.shape[1] for x in levels)], dim=1)
+        terms = tuple(F.conv2d(x, weight) for x, weight in zip(levels, weights[1:], strict=True))
+        score_map = aliked_stem.score(first, terms, head, (top, left), (h, w))
+    return *levels, score_map, simple_nms(score_map, self.dkd.radius)
 
 
 def graph_maps(aliked: ALIKED, graphs: int = 2) -> GraphCache:

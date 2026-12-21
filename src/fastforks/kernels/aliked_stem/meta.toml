@@ -1,0 +1,3 @@
+# Licence and provenance of this kernel library; copied into manifest.toml (not part of the build id).
+licence = "Apache-2.0"
+derived_from = "new: fused float32 ALIKED-n16 block1, first-level projection and score head; math of ALIKED (BSD-3-Clause) as in fastforks.shared.aliked"

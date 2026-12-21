@@ -324,7 +324,8 @@ class Kernels(Portable):
 
     ALIKED (`fastforks.shared.aliked.lazy`) convolves its four feature levels with the score head's first 1 x 1
     convolution before upsampling them, the full-size 128-channel map is not formed: the score map up to float32
-    rounding. In float16 the matcher's linear layers (`vit_gemm`) and attention (`flash_hacc`) accumulate in float16,
+    rounding; its full-resolution block1, first level and score head run as two float32 kernels (`aliked_stem`).
+    In float16 the matcher's linear layers (`vit_gemm`) and attention (`flash_hacc`) accumulate in float16,
     its q / k LayerNorms and rotary run fused (`ln_rope`, same bits), and the descriptor's ConvNeXt runs as
     `_Descriptor16`. The match head's sorted top-512 runs as one kernel (`entmax_top`, same bits).
     """
@@ -349,6 +350,8 @@ class Kernels(Portable):
         else:
             override(descriptor, _descriptor_forward)
         lazy.install(self.net.extractor)
+        if "aliked_stem" in ctx.card.kernel_libs_on(ctx.device):
+            lazy.fuse_stem(self.net.extractor)
         self.net.matcher.head.top = _top512
         self.graphs = None
         if ctx.params.cuda_graphs:
