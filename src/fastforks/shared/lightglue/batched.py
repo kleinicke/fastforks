@@ -28,7 +28,8 @@ import torch.nn.functional as F
 
 from fastforks._core.upload import device_tensor
 
-from .assignment import column_argmax
+from . import assignment
+from .assignment import column_argmax, similarity
 from .net.lightglue import TokenConfidence, rotate_half
 
 if TYPE_CHECKING:
@@ -476,11 +477,32 @@ class _Packed:
             return
         for k in which:
             a, b, e = offsets[2 * k], offsets[2 * k + 1], offsets[2 * k + 2]
+            if self.w.ops is not None and net.assignment is assignment.buffered:
+                results[self.pairs[k]] = self._buffered_head(i, a, b, e)
+                continue
             d0, d1 = desc[a:b].contiguous()[None], desc[b:e].contiguous()[None]
             m0, _, scores0, _ = net.assignment(net.log_assignment[i], d0, d1, net.conf.filter_threshold)
             valid = m0[0] > -1
             matches = torch.stack([self.ind[a:b][torch.where(valid)[0]], self.ind[b:e][m0[0][valid]]], -1)
             results[self.pairs[k]] = (matches, scores0[0][valid])
+
+    def _buffered_head(self, i: int, a: int, b: int, e: int) -> Match:
+        """`assignment.buffered` + upstream's filter of the pair with sides `[a, b)`, `[b, e)`, in the same bits.
+
+        The GEMMs and both log-softmaxes as `buffered`; the score adds, both maxima and the filter in
+        `lightglue_ops.assign` (three kernels instead of about 20 ops), the matches with one host sync instead of three.
+        """
+        head: Any = self.net.log_assignment[i]  # MatchAssignment
+        desc = self.x[:, : self.w.dim]
+        d0, d1 = desc[a:b][None], desc[b:e][None]
+        rows = similarity(head.final_proj, d0, d1)[0]  # [M, N]
+        z0, z1 = (F.logsigmoid(head.matchability(d)).view(-1) for d in (d0, d1))
+        cols = rows.t().contiguous()
+        torch.log_softmax(cols, 1, out=cols)
+        torch.log_softmax(rows, 1, out=rows)
+        m0, score, valid = self.w.ops.assign(rows, cols, z0, z1, self.net.conf.filter_threshold)
+        index = valid.nonzero()[:, 0]  # the head's one host sync
+        return torch.stack([self.ind[a:b][index], self.ind[b:e][m0[index]]], -1), score[index]
 
     def _grouped_head(self, layer: int, which: list[int]) -> list[Match]:
         """`log_assignment[layer]` + `filter_matches` of the pairs `which` (positions), padded in groups.

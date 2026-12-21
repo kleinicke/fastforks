@@ -9,7 +9,8 @@ import torch
 import torch.nn.functional as F
 
 from fastforks.kernels import lightglue_ops
-from fastforks.shared.lightglue.net.lightglue import rotate_half
+from fastforks.shared.lightglue import assignment
+from fastforks.shared.lightglue.net.lightglue import MatchAssignment, rotate_half
 
 
 @pytest.mark.gpu
@@ -70,6 +71,8 @@ def test_rejects_other_layouts() -> None:
     cu = torch.tensor([0, 4], dtype=torch.int32)
     with pytest.raises(ValueError, match="adapt"):
         lightglue_ops.adapt(torch.zeros(4, 2), cu, torch.ones(1, dtype=torch.int32), 1, 0.5, 0.01, early=True)  # CPU
+    with pytest.raises(ValueError, match="assign"):
+        lightglue_ops.assign(torch.zeros(4, 3), torch.zeros(3, 4), torch.zeros(4), torch.zeros(3), 0.1)  # CPU
     with pytest.raises(ValueError, match="compact"):
         lightglue_ops.compact(torch.ones(4, dtype=torch.uint8), cu, cu[:1, None], x, x, x, torch.arange(4), 4)  # CPU
 
@@ -133,3 +136,23 @@ def test_compact_gathers_the_kept_rows() -> None:
     assert torch.equal(cos2, cos[kept])
     assert torch.equal(sin2, sin[kept])
     assert torch.equal(ind2, ind[kept])
+
+
+@pytest.mark.gpu
+@torch.inference_mode()
+def test_assign_equals_the_buffered_filter() -> None:
+    torch.manual_seed(0)
+    head = MatchAssignment(256).cuda()
+    d0, d1 = torch.randn(1, 333, 256, device="cuda"), torch.randn(1, 1100, 256, device="cuda")  # both softmax kernels
+    d0[0, 5], d1[0, 7] = d0[0, 2], d1[0, 3]  # tied rows and columns: torch.max takes the lower index
+    m0_ref, _, s_ref, _ = assignment.buffered(head, d0, d1, 0.0)
+    threshold = s_ref[0][s_ref[0] > 0].median().item()  # a score in the data: `>` vs `>=` matters
+    m0_ref, _, s_ref, _ = assignment.buffered(head, d0, d1, threshold)
+    rows = assignment.similarity(head.final_proj, d0, d1)[0]
+    z0, z1 = (F.logsigmoid(head.matchability(d)).view(-1) for d in (d0, d1))
+    cols = torch.log_softmax(rows.t().contiguous(), 1)
+    rows = torch.log_softmax(rows, 1)
+    m0, score, valid = lightglue_ops.assign(rows, cols, z0, z1, threshold)
+    assert 0 < int(valid.sum()) < valid.numel()
+    assert torch.equal(torch.where(valid, m0, -1), m0_ref[0])
+    assert torch.equal(score, s_ref[0])

@@ -235,3 +235,116 @@ extern "C" __global__ void __launch_bounds__(256) compact256_f32(const unsigned 
             ind2[r] = ind[src];
     }
 }
+
+// torch.max's order: NaN first, then the larger value, ties to the lower index (`GreaterOrNan`); index -1 = no entry.
+__device__ __forceinline__ bool takes(float v, int i, float best, int at) {
+    if (i < 0)
+        return false;
+    if (at < 0)
+        return true;
+    if (isnan(v))
+        return isnan(best) ? i < at : true;
+    return v == best ? i < at : v > best;
+}
+
+// LightGlue's assignment scores after its two log-softmaxes (fastforks.shared.lightglue.assignment.buffered):
+// s[i, j] = (z0[i] + z1[j]) + (rows[i, j] + cols[j, i]), each add rounded in float32 as the PyTorch ops; rows [m, n],
+// cols [n, m]. Pass 1, a block a tile of 32 x 32 (block 32 x 8): the maximum and its first index per row over the
+// tile's columns -> row_val / row_idx [m, tiles_x], per column over the tile's rows -> col_val / col_idx [tiles_y, n].
+extern "C" __global__ void __launch_bounds__(256) assign_tiles(const float* __restrict__ rows,
+    const float* __restrict__ cols, const float* __restrict__ z0, const float* __restrict__ z1,
+    float* __restrict__ row_val, int* __restrict__ row_idx, float* __restrict__ col_val, int* __restrict__ col_idx,
+    int m, int n) {
+    __shared__ float tile[32][33];  // tile[di][dj] = cols[j0 + dj, i0 + di]
+    __shared__ float cv[8][32];
+    __shared__ int ci[8][32];
+    const int lane = threadIdx.x, ty = threadIdx.y;
+    const int j0 = blockIdx.x * 32, i0 = blockIdx.y * 32;
+#pragma unroll
+    for (int k = 0; k < 4; ++k) {
+        const int j = j0 + ty + 8 * k, i = i0 + lane;
+        tile[lane][ty + 8 * k] = (j < n && i < m) ? cols[(long long)j * m + i] : 0.0f;
+    }
+    __syncthreads();
+    const int j = j0 + lane;
+    const float zj = j < n ? z1[j] : 0.0f;
+    float cbest = 0.0f;
+    int cat = -1;
+#pragma unroll
+    for (int k = 0; k < 4; ++k) {
+        const int i = i0 + ty + 8 * k;
+        float v = 0.0f;
+        int at = -1;
+        if (i < m && j < n) {
+            v = __fadd_rn(__fadd_rn(z0[i], zj), __fadd_rn(rows[(long long)i * n + j], tile[ty + 8 * k][lane]));
+            at = j;
+            if (takes(v, i, cbest, cat)) {
+                cbest = v;
+                cat = i;
+            }
+        }
+#pragma unroll
+        for (int off = 16; off; off >>= 1) {
+            const float ov = __shfl_xor_sync(0xffffffffu, v, off);
+            const int oat = __shfl_xor_sync(0xffffffffu, at, off);
+            if (takes(ov, oat, v, at)) {
+                v = ov;
+                at = oat;
+            }
+        }
+        if (lane == 0 && i < m) {
+            row_val[(long long)i * gridDim.x + blockIdx.x] = v;
+            row_idx[(long long)i * gridDim.x + blockIdx.x] = at;
+        }
+    }
+    cv[ty][lane] = cbest;
+    ci[ty][lane] = cat;
+    __syncthreads();
+    if (ty == 0 && j < n) {
+        for (int t = 1; t < 8; ++t)
+            if (takes(cv[t][lane], ci[t][lane], cbest, cat)) {
+                cbest = cv[t][lane];
+                cat = ci[t][lane];
+            }
+        col_val[(long long)blockIdx.y * n + j] = cbest;
+        col_idx[(long long)blockIdx.y * n + j] = cat;
+    }
+}
+
+// Pass 2: each column's first argmax over the tiles -> m1 [n] int32.
+extern "C" __global__ void __launch_bounds__(256) assign_cols(const float* __restrict__ col_val,
+    const int* __restrict__ col_idx, int* __restrict__ m1, int tiles, int n) {
+    const int j = blockIdx.x * blockDim.x + threadIdx.x;
+    if (j >= n)
+        return;
+    float best = 0.0f;
+    int at = -1;
+    for (int t = 0; t < tiles; ++t)
+        if (takes(col_val[(long long)t * n + j], col_idx[(long long)t * n + j], best, at)) {
+            best = col_val[(long long)t * n + j];
+            at = col_idx[(long long)t * n + j];
+        }
+    m1[j] = at;
+}
+
+// Pass 3, upstream filter_matches for side 0: each row's maximum and first argmax m0 [m] (int64) over the tiles;
+// mutual = m1[m0] == i; score [m] = mutual ? exp(max) : 0; valid [m] (uint8) = mutual && score > threshold.
+extern "C" __global__ void __launch_bounds__(256) assign_rows(const float* __restrict__ row_val,
+    const int* __restrict__ row_idx, const int* __restrict__ m1, long long* __restrict__ m0,
+    float* __restrict__ score, unsigned char* __restrict__ valid, int tiles, int m, float threshold) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= m)
+        return;
+    float best = 0.0f;
+    int at = -1;
+    for (int t = 0; t < tiles; ++t)
+        if (takes(row_val[(long long)i * tiles + t], row_idx[(long long)i * tiles + t], best, at)) {
+            best = row_val[(long long)i * tiles + t];
+            at = row_idx[(long long)i * tiles + t];
+        }
+    const bool mutual = m1[at] == i;
+    const float s = mutual ? expf(best) : 0.0f;
+    m0[i] = at;
+    score[i] = s;
+    valid[i] = mutual && s > threshold;
+}

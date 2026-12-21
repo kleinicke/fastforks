@@ -7,7 +7,9 @@ rotary encoding; LayerNorm, GELU and a cast in each FFN; the residual add and it
 - `ln_gelu`: the FFN's LayerNorm, GELU and cast to the float16 operand of its second GEMM;
 - `residual`: the residual add and the float16 copy the next GEMMs read;
 - `adapt`, `compact`: the early stop and pruning after a layer (the decisions' counts per segment, then the kept tokens
-  gathered to their new rows), about 25 small PyTorch ops.
+  gathered to their new rows), about 25 small PyTorch ops;
+- `assign`: the assignment head after its two log-softmaxes (`fastforks.shared.lightglue.assignment.buffered` and
+  upstream's `filter_matches`, about 20 ops) in three passes.
 
 Each takes its GEMM's float32 product without the bias and adds the bias first: `mm(out_dtype=float32)` costs ~17 us of
 host time per call, `addmm` with the bias ~33 us. With a float32 output, `acc + bias` rounds once either way.
@@ -27,6 +29,9 @@ SIGNATURES = {
     "residual_shadow_f32": "ppppli",
     "adapt_counts": "pppppffi",
     "compact256_f32": "pppppppppppp",
+    "assign_tiles": "ppppppppii",
+    "assign_cols": "pppii",
+    "assign_rows": "ppppppiif",
 }
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 HEAD_DIM = 64
@@ -186,3 +191,40 @@ def compact(  # noqa: PLR0913, PLR0917 - the kernel's own arguments
             "compact256_f32", (dst.shape[1], s, 1), (CHUNK, 1, 1), keep, cu, dst, x, cos, sin, ind, *out
         )
     return out
+
+
+def assign(
+    rows: torch.Tensor, cols: torch.Tensor, z0: torch.Tensor, z1: torch.Tensor, threshold: float
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """LightGlue's match filter of side 0 on the scores `(z0[i] + z1[j]) + (rows[i, j] + cols[j, i])`.
+
+    `rows` `[M, N]` and `cols` `[N, M]` float32: the row and column log-softmaxes of the similarity; `z0` `[M]`, `z1`
+    `[N]`: the log-sigmoids of the matchabilities (`assignment.buffered`'s score rectangle). Returns `m0` int64 `[M]`
+    (each row's first argmax), `score` float32 `[M]` (`exp` of the row maximum if the argmax is mutual, else 0) and
+    `valid` bool `[M]` (mutual and `score > threshold`): upstream's `filter_matches` for side 0, in the bits of the
+    PyTorch ops.
+    """
+    m, n = rows.shape if rows.ndim == 2 else (0, 0)  # noqa: PLR2004 - matrix
+    if (
+        not m
+        or not n
+        or cols.shape != (n, m)
+        or z0.shape != (m,)
+        or z1.shape != (n,)
+        or not _ok(rows, cols, z0, z1, align=4)
+    ):
+        msg = "lightglue_ops.assign: contiguous float32 [M, N] rows, [N, M] cols, [M] z0, [N] z1 on the GPU (M, N > 0)"
+        raise ValueError(msg)
+    gx, gy = -(-n // 32), -(-m // 32)
+    row_val, col_val = rows.new_empty(m, gx), rows.new_empty(gy, n)
+    row_idx, col_idx, m1 = (rows.new_empty(shape, dtype=torch.int32) for shape in ((m, gx), (gy, n), (n,)))
+    m0 = rows.new_empty(m, dtype=torch.int64)
+    score = rows.new_empty(m)
+    valid = rows.new_empty(m, dtype=torch.bool)
+    lib = load(rows.device)
+    lib.launch("assign_tiles", (gx, gy, 1), (32, 8, 1), rows, cols, z0, z1, row_val, row_idx, col_val, col_idx, m, n)
+    lib.launch("assign_cols", (-(-n // 256), 1, 1), (256, 1, 1), col_val, col_idx, m1, gy, n)
+    lib.launch(
+        "assign_rows", (-(-m // 256), 1, 1), (256, 1, 1), row_val, row_idx, m1, m0, score, valid, gx, m, threshold
+    )
+    return m0, score, valid
