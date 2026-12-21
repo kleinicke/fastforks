@@ -180,7 +180,8 @@ def _kernels_layer(blk: _Layer, dev: torch.device) -> tuple[torch.Tensor, ...]:
 class Kernels(Runner):
     """fvm_conv kernels on fp16 channels-last activations.
 
-    Depthwise 7x7 in fp32 accumulation; the stem / downsampling convs and the MLP GEMMs as fused CUTLASS convs (fp16
+    Depthwise 7x7 in fp32 accumulation; the stem conv on cuDNN (fp32 sums: rel error 0.0064 -> 0.0058 at T/224,
+    results/2026-12-21_flexglue_trunk), the downsampling convs and the MLP GEMMs as fused CUTLASS convs (fp16
     accumulate) with bias + GELU, and LayerScale (folded) + residual in the epilogue (from `_FP32_ACC_K`: cuBLAS + add).
     LayerNorms as fvm_seg `ln_gather_h` (one warp per row, identity row index; 4.3x faster than torch's at C = 96) on
     the channels-last view. Small calls (`_GRAPH_PIXELS`) replay a CUDA graph per input shape, captured on its second
@@ -256,8 +257,8 @@ class Kernels(Runner):
         ops, lin = self.ops, self.lin
         x = ops.input_nhwc8(image)
         for i, ((wd, bd, sd), (lw, lb), layers) in enumerate(self.stages):
-            if i == 0:
-                x = ops.conv_fused(x, wd, bd, None, [0, 0], sd, 0)
+            if i == 0:  # cuDNN: fp32 sums (fvm_conv's are fp16 here), which the LayerNorm after the stem amplifies
+                x = F.conv2d(x, wd, bd, sd)
                 x = self._ln(x.permute(0, 2, 3, 1), (lw, lb)).permute(0, 3, 1, 2)
             else:
                 x = self._ln(x.permute(0, 2, 3, 1), (lw, lb)).permute(0, 3, 1, 2)

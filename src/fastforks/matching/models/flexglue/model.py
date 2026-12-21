@@ -25,13 +25,14 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from fastforks._core.half import half_weights
+from fastforks._core.half import fp16_accumulate, half_weights
 from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
 from fastforks.kernels import flash_hacc, image_normalize, torch_ln, vit_gemm
 from fastforks.matching._runner import FeatureMatcher, Forward, ImageGeometry, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.aliked import ALIKED, lazy
+from fastforks.shared.convnext_trunk import Trunk
 from fastforks.shared.cuda_graphs import CapturedModule
 from fastforks.shared.deform_conv import modulated_deform_conv
 from fastforks.shared.lightglue import resize_long
@@ -209,6 +210,32 @@ def _descriptor_forward(descriptor: Descriptor, image: torch.Tensor) -> torch.Te
     return descriptor.head(descriptor.backbone(x)).contiguous()
 
 
+class _Descriptor16(nn.Module):
+    """The descriptor in float16: the ConvNeXt backbone as fused kernels (`convnext_trunk.Trunk`), the head autocast.
+
+    Float16 channels-last activations and residual stream (autocast keeps the residual in float32), fp16-accumulate
+    GEMMs and fp32-statistics LayerNorms; the stage maps go to the unchanged `LinearConvHead`.
+    """
+
+    mean: torch.Tensor
+    std: torch.Tensor
+
+    def __init__(self, descriptor: Descriptor, trunk: Trunk) -> None:
+        """Take the head and statistics of `descriptor` (its backbone weights live in `trunk`)."""
+        super().__init__()
+        self.head = descriptor.head
+        self.trunk = trunk
+        self.register_buffer("mean", descriptor.mean, persistent=False)
+        self.register_buffer("std", descriptor.std, persistent=False)
+
+    def forward(self, image: torch.Tensor) -> torch.Tensor:
+        """Dense features `[B, 256, h / 8, w / 8]` as `Descriptor.forward`."""
+        x = image_normalize.normalize(image, self.mean, self.std)
+        with torch.autocast("cuda", enabled=False), fp16_accumulate():
+            features = self.trunk.features(x)
+        return self.head(features).contiguous()
+
+
 def _ln16(mod: nn.LayerNorm, x: torch.Tensor) -> torch.Tensor:
     """`mod(x)` on a float16 `x` in float16 (`torch_ln`, float32 statistics) instead of autocast's float32 copy.
 
@@ -270,7 +297,8 @@ class Kernels(Portable):
 
     ALIKED (`fastforks.shared.aliked.lazy`) convolves its four feature levels with the score head's first 1 x 1
     convolution before upsampling them, the full-size 128-channel map is not formed: the score map up to float32
-    rounding. In float16 the matcher's linear layers (`vit_gemm`) and attention (`flash_hacc`) accumulate in float16.
+    rounding. In float16 the matcher's linear layers (`vit_gemm`) and attention (`flash_hacc`) accumulate in float16,
+    and the descriptor's ConvNeXt runs as `_Descriptor16`.
     """
 
     module = Runner.module
@@ -280,13 +308,18 @@ class Kernels(Portable):
         super().__init__(ctx)
         descriptor = self.net.descriptor
         if self.net.amp == torch.float16:
+            # the trunk reads the float32 weights (LayerScale folded in float32); dropping the backbone frees them
+            dw_ln = "dw_conv" in ctx.card.kernel_libs_on(ctx.device)
+            descriptor = _Descriptor16(descriptor, Trunk(descriptor.backbone, ctx.device, dw_ln=dw_ln))
+            self.net.descriptor = descriptor
             # run only under float16 autocast, which recast their requires_grad=False fp32 weights on every call
             half_weights(descriptor, channels_last=False)
             half_weights(self.net.matcher.transformers, channels_last=False)
             for layer in self.net.matcher.transformers:
                 override(layer.self_attn, _self16)
                 override(layer.cross_attn, _cross16)
-        override(descriptor, _descriptor_forward)
+        else:
+            override(descriptor, _descriptor_forward)
         lazy.install(self.net.extractor)
         self.graphs = None
         if ctx.params.cuda_graphs:

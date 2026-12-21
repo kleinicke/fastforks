@@ -1,8 +1,11 @@
-"""timm's ConvNeXt (V1) trunk as fvm_conv / fvm_seg kernel calls (fastforks; shared by the ConvNeXt families).
+"""ConvNeXt (V1) trunk as fvm_conv / fvm_seg kernel calls (fastforks; shared by the ConvNeXt families).
 
-`Trunk(net, device)` reads the weights out of a timm `ConvNeXt` and runs stem, stages and downsampling on fp16
-channels-last activations: stem and downsampling convolutions and the MLP GEMMs as fused CUTLASS convolutions (bias +
-GELU, and LayerScale (folded) + residual in the epilogue), LayerNorms as fvm_seg `ln_gather_h` (fp32 statistics),
+`Trunk(net, device)` reads the weights out of a timm `ConvNeXt` (or one in the original `downsample_layers` / `stages`
+layout: DINOv3's, FlexGlue's) and runs stem, stages and downsampling on fp16
+channels-last activations: the stem convolution on cuDNN (fp32 sums: with fvm_conv's fp16 sums the stem LayerNorm
+amplified the error, FlexGlue descriptor relative error 0.0066 -> 0.0051, results/2026-12-21_flexglue_trunk), the
+downsampling convolutions and the MLP GEMMs as fused CUTLASS convolutions (bias + GELU, and LayerScale (folded) +
+residual in the epilogue), LayerNorms as fvm_seg `ln_gather_h` (fp32 statistics),
 depthwise 7x7 in fp32 accumulation. Per-shape dispatch: GEMMs of at most 600 rows run cuBLAS under `graph_sized` (in
 a replayed graph the extra launches are free), depthwise 7x7 of one image runs the tiled `fs` kernel. With `dw_ln`
 (a card listing the `dw_conv` library) each block's depthwise 7x7 and LayerNorm run as one `dw_conv.dw7_layer_norm`
@@ -34,9 +37,25 @@ def _w4(w: torch.Tensor, dev: torch.device) -> torch.Tensor:
     return (w[:, :, None, None] if w.dim() == 2 else w).contiguous(memory_format=torch.channels_last).to(dev)  # noqa: PLR2004
 
 
-def _block(blk: Any, dev: torch.device) -> tuple[torch.Tensor, ...]:  # noqa: ANN401 - a timm ConvNeXtBlock
+def _stages(net: Any) -> list[tuple[Any, Any, list[Any]]]:  # noqa: ANN401 - a ConvNeXt
+    """(downsampling LayerNorm, conv, blocks) per stage, of a timm or an original-layout ConvNeXt."""
+    if hasattr(net, "downsample_layers"):  # original layout: [conv, norm] stem, [norm, conv] downsampling
+        return [
+            ((dl[1], dl[0]) if i == 0 else (dl[0], dl[1])) + (list(st),)
+            for i, (dl, st) in enumerate(zip(net.downsample_layers, net.stages, strict=True))
+        ]
+    return [
+        ((net.stem[1], net.stem[0]) if i == 0 else (st.downsample[0], st.downsample[1])) + (list(st.blocks),)
+        for i, st in enumerate(net.stages)
+    ]
+
+
+def _block(blk: Any, dev: torch.device) -> tuple[torch.Tensor, ...]:  # noqa: ANN401 - a ConvNeXt block
     """Depthwise weight as `[7, 7, C]` (fvm) + bias, LayerNorm, fc1, fc2 * LayerScale."""
-    dw, fc1, fc2 = blk.conv_dw, blk.mlp.fc1, blk.mlp.fc2
+    if hasattr(blk, "conv_dw"):  # timm
+        dw, fc1, fc2 = blk.conv_dw, blk.mlp.fc1, blk.mlp.fc2
+    else:  # original layout
+        dw, fc1, fc2 = blk.dwconv, blk.pwconv1, blk.pwconv2
     w2, b2 = fc2.weight.detach().float(), fc2.bias.detach().float()
     if blk.gamma is not None:  # folded in fp32, then fp16
         g = blk.gamma.detach().float()
@@ -57,9 +76,9 @@ def _block(blk: Any, dev: torch.device) -> tuple[torch.Tensor, ...]:  # noqa: AN
 
 
 class Trunk:
-    """The stages of a timm ConvNeXt: normalised `[B, 3, H, W]` float32 -> stage-4 map `[B, C, H/32, W/32]` fp16."""
+    """The stages of a ConvNeXt: normalised `[B, 3, H, W]` float32 -> stage-4 map `[B, C, H/32, W/32]` fp16."""
 
-    def __init__(self, net: Any, dev: torch.device, *, dw_ln: bool = False) -> None:  # noqa: ANN401 - a timm ConvNeXt
+    def __init__(self, net: Any, dev: torch.device, *, dw_ln: bool = False) -> None:  # noqa: ANN401 - a ConvNeXt
         """Keep the weights of `net` as fp16 channels-last kernel operands on `dev`."""
         from fastforks._optimize import conv_ops  # noqa: PLC0415 - fvm_conv only (not `ops`: all fvm_* libraries)
         from fastforks.kernels import fs, fvm_seg  # noqa: PLC0415
@@ -69,7 +88,8 @@ class Trunk:
         self.seg = fvm_seg.load(dev)
         self._idx = torch.arange(0, dtype=torch.int32, device=dev)  # identity row index of `ln_gather_h`
         self._old: list[torch.Tensor] = []  # outgrown index buffers a captured graph may still read
-        self.eps = float(net.stem[1].eps)
+        stages = _stages(net)
+        self.eps = float(stages[0][0].eps)
         self.dw_ln, self.dw_ln_channels = None, ()
         if dw_ln:
             from fastforks.kernels import dw_conv  # noqa: PLC0415 - optional kernel library
@@ -78,13 +98,10 @@ class Trunk:
             self.dw_ln, self.dw_ln_channels = dw_conv.dw7_layer_norm, dw_conv.LN_CHANNELS
         self.stages = []
         with torch.no_grad():
-            for i, st in enumerate(net.stages):
-                norm, conv = (net.stem[1], net.stem[0]) if i == 0 else (st.downsample[0], st.downsample[1])
+            for i, (norm, conv, blocks) in enumerate(stages):
                 w = conv.weight if i else F.pad(conv.weight, (0, 0, 0, 0, 0, _IN_CHANNELS - conv.in_channels))
                 down = (_w4(w, dev), _h(conv.bias, dev), list(conv.stride))
-                self.stages.append(
-                    (down, (_h(norm.weight, dev), _h(norm.bias, dev)), [_block(b, dev) for b in st.blocks])
-                )
+                self.stages.append((down, (_h(norm.weight, dev), _h(norm.bias, dev)), [_block(b, dev) for b in blocks]))
 
     def _ln(self, x: torch.Tensor, wb: tuple[torch.Tensor, torch.Tensor]) -> torch.Tensor:
         """LayerNorm over the last dim of a contiguous fp16 tensor (fp32 statistics)."""
@@ -112,11 +129,16 @@ class Trunk:
 
     def __call__(self, image: torch.Tensor) -> torch.Tensor:
         """The stage-4 map of a normalised batch (call under `fp16_accumulate()`, `graph_sized()`, no autocast)."""
+        return self.features(image)[-1]
+
+    def features(self, image: torch.Tensor) -> list[torch.Tensor]:
+        """Every stage's output map (fp16, channels-last) of a normalised batch, called as `__call__`."""
         ops = self.ops
+        out = []
         x = ops.input_nhwc8(image)
         for i, ((wd, bd, sd), norm, blocks) in enumerate(self.stages):
-            if i == 0:
-                x = ops.conv_fused(x, wd, bd, None, [0, 0], sd, 0)
+            if i == 0:  # cuDNN: fp32 sums (fvm_conv's are fp16 here), which the LayerNorm after the stem amplifies
+                x = F.conv2d(x, wd, bd, sd)
                 x = self._ln(x.permute(0, 2, 3, 1), norm).permute(0, 3, 1, 2)
             else:
                 x = self._ln(x.permute(0, 2, 3, 1), norm).permute(0, 3, 1, 2)
@@ -128,7 +150,8 @@ class Trunk:
                     h = self._ln(self._dw(x, dw, dwb, dwf, dbf).permute(0, 2, 3, 1), (nw, nb))
                 h = ops.lin(h, w1, b1, act=_GELU)
                 x = ops.lin(h, w2, b2, res=x.permute(0, 2, 3, 1)).permute(0, 3, 1, 2)
-        return x
+            out.append(x)
+        return out
 
     def release(self) -> None:
         """Drop the outgrown index buffers (after the graphs that read them are released)."""
