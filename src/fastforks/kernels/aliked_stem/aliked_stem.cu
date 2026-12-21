@@ -1,16 +1,21 @@
-// ALIKED-n16's full-resolution stem and score head in float32 (fastforks; FlexGlue's keypoint detector).
+// ALIKED-n16's full-resolution stem and score head in float32 (fastforks; FlexGlue's and LightGlue's keypoint detector).
 //
 // aliked_stem_f32: block1 (3x3 conv 3->16, BatchNorm, SELU, 3x3 conv 16->16, BatchNorm, SELU) of the replicate-padded
 //   image, its 2x2 average pool (block2's input) and the first level's score-head term
 //   score_head[0][:, :32] . SELU(conv1(x1)) (8 channels). One 128-thread block per 16 x 32 tile; each thread owns a
 //   2 x 2 pixel quad. The first convolution runs in four passes of 4 channels over the tile plus a 1-pixel halo, the
 //   second accumulates the passes' input channels in registers in order (the FMA order of one pass over 16 channels).
+// aliked_stem_fine_f32: the same arithmetic for the float16 ALIKED with descriptors (LightGlue): writes the pool in
+//   float16 channels last (block2's input) and the first level SELU(conv1(x1)) itself in float16 channels last (the
+//   descriptors read it) besides the first level's score-head term.
 // aliked_score_f32: the score-head input (first level + the coarse levels' 8-channel terms upsampled bilinearly,
 //   align_corners), SELU, three 3x3 convolutions (8->4->4->1) with SELU, sigmoid; writes the unpadded score map. The
 //   input is built 2 channels at a time and the first convolution accumulates across the passes in registers.
 // The passes keep the shared memory small: 3 stem / 4 score blocks per SM instead of 2.
 //
 // Plain float32 FMA arithmetic; the zero padding of every convolution sits at the padded image's border.
+#include <cuda_fp16.h>
+
 #include <cstdint>
 
 namespace {
@@ -72,14 +77,16 @@ __device__ __forceinline__ float bilinear(const float* __restrict__ p, int w, co
 
 }  // namespace
 
+namespace {
+
 // image [B, 3, h, w] (unpadded, contiguous); the padded image is hp x wp (multiples of 32) with the original at
-// (pad_top, pad_left), replicate padding. pooled [B, 16, hp / 2, wp / 2], score1 [B, 8, hp, wp].
-// grid (wp / 32, hp / 16, B), block 128.
-extern "C" __global__ void __launch_bounds__(128, 3) aliked_stem_f32(const float* __restrict__ image, int h, int w,
-                                                                     int pad_top, int pad_left, int hp, int wp,
-                                                                     const float* __restrict__ params,
-                                                                     float* __restrict__ pooled,
-                                                                     float* __restrict__ score1) {
+// (pad_top, pad_left), replicate padding. score1 [B, 8, hp, wp]; pooled [B, 16, hp / 2, wp / 2], or with kFine
+// pooled_h [B, hp / 2, wp / 2, 16] and fine [B, hp, wp, 32] in float16. grid (wp / 32, hp / 16, B), block 128.
+template <bool kFine>
+__device__ __forceinline__ void stem(const float* __restrict__ image, int h, int w, int pad_top, int pad_left, int hp,
+                                     int wp, const float* __restrict__ params, float* __restrict__ pooled,
+                                     __half* __restrict__ pooled_h, float* __restrict__ score1,
+                                     __half* __restrict__ fine) {
   __shared__ __align__(16) float wsm[P_STEM];
   __shared__ float img[3][IH][IW];
   __shared__ __align__(16) float act[CP][AH][AW];
@@ -182,37 +189,74 @@ extern "C" __global__ void __launch_bounds__(128, 3) aliked_stem_f32(const float
     for (int p = 0; p < 4; ++p) acc[o][p] = selu(fmaf(acc[o][p], wsm[P_S2 + o], wsm[P_T2 + o]));
   const int Y = y0 + 2 * qy, X = x0 + 2 * qx;
   const int hp2 = hp / 2, wp2 = wp / 2;
-  float* __restrict__ pl = pooled + static_cast<size_t>(b) * 16 * hp2 * wp2 + static_cast<size_t>(Y / 2) * wp2 + X / 2;
+  if constexpr (kFine) {
+    uint32_t pv[8];
 #pragma unroll
-  for (int o = 0; o < 16; ++o)
-    pl[static_cast<size_t>(o) * hp2 * wp2] = (((acc[o][0] + acc[o][1]) + acc[o][2]) + acc[o][3]) / 4.f;
+    for (int o = 0; o < 8; ++o) {
+      const __half2 v = __floats2half2_rn((((acc[2 * o][0] + acc[2 * o][1]) + acc[2 * o][2]) + acc[2 * o][3]) / 4.f,
+                                          (((acc[2 * o + 1][0] + acc[2 * o + 1][1]) + acc[2 * o + 1][2]) +
+                                           acc[2 * o + 1][3]) / 4.f);
+      pv[o] = *reinterpret_cast<const uint32_t*>(&v);
+    }
+    uint4* __restrict__ pl =
+        reinterpret_cast<uint4*>(pooled_h + ((static_cast<size_t>(b) * hp2 + Y / 2) * wp2 + X / 2) * 16);
+    pl[0] = make_uint4(pv[0], pv[1], pv[2], pv[3]);
+    pl[1] = make_uint4(pv[4], pv[5], pv[6], pv[7]);
+  } else {
+    float* __restrict__ pl =
+        pooled + static_cast<size_t>(b) * 16 * hp2 * wp2 + static_cast<size_t>(Y / 2) * wp2 + X / 2;
+#pragma unroll
+    for (int o = 0; o < 16; ++o)
+      pl[static_cast<size_t>(o) * hp2 * wp2] = (((acc[o][0] + acc[o][1]) + acc[o][2]) + acc[o][3]) / 4.f;
+  }
 
   float s[8][4];
 #pragma unroll
   for (int k = 0; k < 8; ++k)
 #pragma unroll
     for (int p = 0; p < 4; ++p) s[k][p] = 0.f;
-#pragma unroll 4
-  for (int j = 0; j < 32; ++j) {
-    const float4* wl = reinterpret_cast<const float4*>(&wsm[P_WL + j * 16]);
-    float l[4] = {0.f, 0.f, 0.f, 0.f};
+#pragma unroll 1
+  for (int j0 = 0; j0 < 32; j0 += 8) {
+    float even[4];      // kFine: the even channel of the pair being packed
+    uint32_t hv[4][4];  // kFine: channels j0 .. j0 + 7 of the quad's pixels as float16 pairs
 #pragma unroll
-    for (int c4 = 0; c4 < 4; ++c4) {
-      const float4 wv = wl[c4];
-      const float wc[4] = {wv.x, wv.y, wv.z, wv.w};
+    for (int jj = 0; jj < 8; ++jj) {
+      const int j = j0 + jj;
+      const float4* wl = reinterpret_cast<const float4*>(&wsm[P_WL + j * 16]);
+      float l[4] = {0.f, 0.f, 0.f, 0.f};
 #pragma unroll
-      for (int c = 0; c < 4; ++c)
+      for (int c4 = 0; c4 < 4; ++c4) {
+        const float4 wv = wl[c4];
+        const float wc[4] = {wv.x, wv.y, wv.z, wv.w};
 #pragma unroll
-        for (int p = 0; p < 4; ++p) l[p] = fmaf(wc[c], acc[c4 * 4 + c][p], l[p]);
+        for (int c = 0; c < 4; ++c)
+#pragma unroll
+          for (int p = 0; p < 4; ++p) l[p] = fmaf(wc[c], acc[c4 * 4 + c][p], l[p]);
+      }
+      const float4* wsj = reinterpret_cast<const float4*>(&wsm[P_WS + j * 8]);
+      const float4 u = wsj[0], t = wsj[1];
+      const float wk[8] = {u.x, u.y, u.z, u.w, t.x, t.y, t.z, t.w};
+#pragma unroll
+      for (int p = 0; p < 4; ++p) {
+        const float g = selu(l[p]);
+        if constexpr (kFine) {
+          if (jj % 2 == 0) {
+            even[p] = g;
+          } else {
+            const __half2 v = __floats2half2_rn(even[p], g);
+            hv[p][jj / 2] = *reinterpret_cast<const uint32_t*>(&v);
+          }
+        }
+#pragma unroll
+        for (int k = 0; k < 8; ++k) s[k][p] = fmaf(wk[k], g, s[k][p]);
+      }
     }
-    const float4* wsj = reinterpret_cast<const float4*>(&wsm[P_WS + j * 8]);
-    const float4 u = wsj[0], t = wsj[1];
-    const float wk[8] = {u.x, u.y, u.z, u.w, t.x, t.y, t.z, t.w};
+    if constexpr (kFine) {
 #pragma unroll
-    for (int p = 0; p < 4; ++p) {
-      const float g = selu(l[p]);
-#pragma unroll
-      for (int k = 0; k < 8; ++k) s[k][p] = fmaf(wk[k], g, s[k][p]);
+      for (int p = 0; p < 4; ++p) {
+        const size_t px = (static_cast<size_t>(b) * hp + Y + p / 2) * wp + X + p % 2;
+        *reinterpret_cast<uint4*>(fine + px * 32 + j0) = make_uint4(hv[p][0], hv[p][1], hv[p][2], hv[p][3]);
+      }
     }
   }
   float* __restrict__ so = score1 + static_cast<size_t>(b) * 8 * hp * wp + static_cast<size_t>(Y) * wp + X;
@@ -222,6 +266,23 @@ extern "C" __global__ void __launch_bounds__(128, 3) aliked_stem_f32(const float
     *reinterpret_cast<float2*>(q) = make_float2(s[k][0], s[k][1]);
     *reinterpret_cast<float2*>(q + wp) = make_float2(s[k][2], s[k][3]);
   }
+}
+
+}  // namespace
+
+extern "C" __global__ void __launch_bounds__(128, 3) aliked_stem_f32(const float* __restrict__ image, int h, int w,
+                                                                     int pad_top, int pad_left, int hp, int wp,
+                                                                     const float* __restrict__ params,
+                                                                     float* __restrict__ pooled,
+                                                                     float* __restrict__ score1) {
+  stem<false>(image, h, w, pad_top, pad_left, hp, wp, params, pooled, nullptr, score1, nullptr);
+}
+
+extern "C" __global__ void __launch_bounds__(128, 3) aliked_stem_fine_f32(
+    const float* __restrict__ image, int h, int w, int pad_top, int pad_left, int hp, int wp,
+    const float* __restrict__ params, __half* __restrict__ pooled, float* __restrict__ score1,
+    __half* __restrict__ fine) {
+  stem<true>(image, h, w, pad_top, pad_left, hp, wp, params, nullptr, pooled, score1, fine);
 }
 
 // score1 [B, 8, hp, wp] (aliked_stem_f32), t2 [B, 8, hp / 2, wp / 2], t3 [B, 8, hp / 8, wp / 8],
