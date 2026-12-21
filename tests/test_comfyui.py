@@ -1357,7 +1357,7 @@ def test_node_model_lists(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     # inputs the nodes do not have: a depth prompt, a first-frame mask (video matting), a reference (in-context)
     assert not {"prompt-depth-anything-s", "lingbot-depth", "omni-dc"} & ids(nodes.Depth)
     assert "matanyone" not in ids(nodes.RemoveBackground)
-    assert ids(nodes.VideoMatte) == {"matanyone"}  # not in fastforks-commercial
+    assert ids(nodes.VideoMatte) == {"matanyone", "matanyone2"}  # not in fastforks-commercial
     assert "vitmatte-s" in ids(nodes.RemoveBackground)  # trimap: an optional input of the node
     assert "insid3-vitl16" not in ids(nodes.Segment)
     assert ids(nodes.SegmentLike) == {"insid3-vitl16"}

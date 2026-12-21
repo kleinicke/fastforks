@@ -19,7 +19,7 @@ clip), with the authors' first-frame masks YouTubeMatte_first_frame_seg_mask/you
 foreground) and their low-resolution settings (warm-up 1, dilate / erode 4). Scoring as their `eval_yt_lr.py` on the
 8-bit alpha: MAD (x 1e3), MSE (x 1e3) and dtSSD (x 1e2, 0 on the first frame) per frame, averaged per clip, then over
 the clips. Tiers `upstream` / `upstream16` = the authors' `process_video` loop (`tools/golden/matanyone.py`,
-`FF_MATANYONE_REPO`), fp32 / their CUDA fp16 autocast.
+`FF_MATANYONE_REPO` / `FF_MATANYONE2_REPO`), fp32 / their CUDA fp16 autocast.
 
 Tiers: `upstream` / `upstream16` (the HF `birefnet.py` of the weights, fp32 / the authors' `half()`, with the card's
 pre- and post-processing, `tools/golden/birefnet.py`; `FF_BIREFNET_HF` = a directory with the HF snapshots
@@ -139,7 +139,8 @@ def video_predictor(ref: str, tier: str) -> Any:  # noqa: ANN401
         g = _original._golden("matanyone")  # noqa: SLF001 - the recipe loader
         card, variant = registry.resolve("matting", ref)
         (weights,) = registry.weights(card, variant)
-        net = g.build(g.load_upstream(Path(os.environ["FF_MATANYONE_REPO"])), Path(weights)).cuda()
+        root = g.load_upstream(Path(os.environ[f"FF_{variant.id.upper()}_REPO"]), variant.id)
+        net = g.build(root, Path(weights)).cuda()
 
         def call(frames: list[np.ndarray], mask: np.ndarray) -> np.ndarray:
             m = g.close(mask, YT["dilate"], YT["erode"]).cuda()

@@ -185,6 +185,9 @@ class QueryTransformer(nn.Module):
         # returns a mask of shape (batch_size*num_objects*num_heads)*num_queries*(H*W)
         # where True means the attention is blocked
 
+        # fastforks: the sigmoid in float32; a float16 one rounds logits near 0 to exactly 0.5 and flips the
+        # foreground test below (matanyone2 GPU golden mean |diff| 9.7e-5 -> 1.7e-5, matanyone 4.9e-5 -> 2.2e-6)
+        logits = logits.float()
         if selector is None:
             prob = logits.sigmoid()
         else:

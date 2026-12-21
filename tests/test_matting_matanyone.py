@@ -1,4 +1,6 @@
-"""MatAnyone: the chunked memory readout (`_read`) equals upstream's one-pass `MemoryManager.read`."""
+"""MatAnyone: the chunked memory readout (`_read`) equals upstream's one-pass `MemoryManager.read`; fp16 aux masks."""
+
+import types
 
 import pytest
 import torch
@@ -9,6 +11,7 @@ from fastforks.matting.models.matanyone.model import CONFIG, READ_TOKENS, _confi
 from fastforks.matting.models.matanyone.net.inference.memory_manager import MemoryManager
 from fastforks.matting.models.matanyone.net.inference.object_manager import ObjectManager
 from fastforks.matting.models.matanyone.net.model.modules import MaskUpsampleBlock
+from fastforks.matting.models.matanyone.net.model.transformer.object_transformer import QueryTransformer
 
 
 class _Net:
@@ -101,3 +104,12 @@ def test_packed_pool_matches_float_accumulation() -> None:
         pytest.skip("no CUDA device")
     x = torch.randn(1, 16, 288, 512, device="cuda", dtype=torch.float16).contiguous(memory_format=torch.channels_last)
     assert torch.equal(mat._area(x[:, None], 16), F.avg_pool2d(x.float(), 16).half()[:, None])
+
+
+def test_aux_mask_of_float16_logits_matches_float32() -> None:
+    """Logits near 0 keep their sign: a float16 sigmoid would round both to 0.5 and call both foreground."""
+    qt = types.SimpleNamespace(num_heads=1, num_queries=2)
+    logits = torch.tensor([1e-4, -1e-4, 3.0, -3.0]).view(1, 1, 2, 2)
+    want = QueryTransformer._get_aux_mask(qt, logits.double(), None)
+    assert torch.equal(QueryTransformer._get_aux_mask(qt, logits.half(), None), want)
+    assert want[0, 0].tolist() == [False, True, False, True]  # query 0 (foreground) attends to the positive logits

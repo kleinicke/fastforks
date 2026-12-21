@@ -1943,7 +1943,8 @@ def _vitmatte(a: Any, full: str, fp16: bool) -> Any:  # noqa: ANN401, FBT001 - a
 def _matanyone(a: Any, full: str, fp16: bool) -> Any:  # noqa: ANN401, FBT001 - adapter signature
     """Upstream `MatAnyone` and `process_video`'s loop (cv2 mask closing, warm-up), as `tools/golden/matanyone.py`.
 
-    `FF_MATANYONE_REPO`: a pq-yang/MatAnyone checkout; fp16 = process_video's CUDA fp16 autocast (its default on a GPU).
+    `FF_MATANYONE_REPO` / `FF_MATANYONE2_REPO`: a pq-yang/MatAnyone / MatAnyone2 checkout; fp16 = process_video's
+    CUDA fp16 autocast (its default on a GPU).
     An image is a one-frame video; the mask is closed on the CPU (cv2), as upstream.
     """
     import contextlib  # noqa: PLC0415
@@ -1956,9 +1957,10 @@ def _matanyone(a: Any, full: str, fp16: bool) -> Any:  # noqa: ANN401, FBT001 - 
     g = _golden("matanyone")
     card, variant = registry.resolve("matting", full)
     (weights,) = registry.weights(card, variant)
-    root = g.load_upstream(Path(os.environ["FF_MATANYONE_REPO"]))
+    root = g.load_upstream(Path(os.environ[f"FF_{variant.id.upper()}_REPO"]), variant.id)
     net = g.build(root, Path(weights)).cuda()
-    a.note = f"pq-yang/MatAnyone@{g.REF_COMMIT[:12]} process_video loop on frames in memory, cv2 mask closing"
+    repo = g.UPSTREAM.removeprefix("https://github.com/")
+    a.note = f"{repo}@{g.REF_COMMIT[:12]} process_video loop on frames in memory, cv2 mask closing"
 
     def call(image: Any, mask: Any) -> Any:  # noqa: ANN401 - uint8 CHW CUDA image, [1, 1, H, W] mask
         m = g.close((mask[0, 0].cpu().numpy() * 255).astype(np.uint8)).cuda()

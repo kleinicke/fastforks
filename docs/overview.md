@@ -312,7 +312,7 @@ AbsRel here measures relative depth after aligning scale and shift per image. Th
 
 ## Matting
 
-14 models; size 1080x1920.
+15 models; size 1080x1920.
 
 - Fastest: [`u2netp`](models/matting.md#u²-net) (2.5 ms).
 - Most accurate: [`birefnet`](models/matting.md#birefnet) (81.8 ms, error 0.0325).
@@ -335,6 +335,7 @@ AbsRel here measures relative depth after aligning scale and shift per image. Th
 | [`vitmatte-b`](models/matting.md#vitmatte) | yes | – | 257.3 (1080x1920) | 178.4 | 75.3 | 3.4x vs original (1080x1920) | 731 |
 | [`birefnet`](models/matting.md#birefnet) | yes | 0.0325 | 234.4 (1080x1920) | 119.2 | 81.8 | 2.9x vs original (1080x1920) | 1077 |
 | [`rmbg-2.0`](models/matting.md#birefnet) | no | – | 149.0 (1080x1920) | 119.2 | 82.0 | 1.8x vs original (1080x1920) | 1077 |
+| [`matanyone2`](models/matting.md#matanyone) | no | – | 1214.6 (1080x1920) | 846.6 | 459.0 | 2.6x vs original (1080x1920) | 1421 |
 | [`matanyone`](models/matting.md#matanyone) | no | – | 1219.9 (1080x1920) | 845.2 | 459.4 | 2.7x vs original (1080x1920) | 1421 |
 
 ## Edges

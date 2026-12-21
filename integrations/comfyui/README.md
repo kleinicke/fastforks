@@ -209,7 +209,7 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
 - **Video segment (SAM 2 / SAMURAI)**:
   - Segment Anything 2.1 (SAM 2.1): `sam2.1-hiera-base-plus`, `sam2.1-hiera-large`, `sam2.1-hiera-small`, `sam2.1-hiera-tiny`
 - **Video matte (MatAnyone)**:
-  - MatAnyone: `matanyone [non-commercial]`
+  - MatAnyone: `matanyone [non-commercial]`, `matanyone2 [non-commercial]`
 - **Track points**:
   - AllTracker: `alltracker`, `alltracker-tiny`
   - TAPIR: `bootstapir`, `tapir`
