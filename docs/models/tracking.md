@@ -397,7 +397,7 @@ Commercial use: yes.
 - Training data: Upstream README / paper: Track-On2 trained on Kubric MOVi-F (synthetic, 64-frame clips); Track-On-R fine-tuned on real-world videos with pseudo-labels from an ensemble of trackers (verifier). Neither has a dataset entry here yet. The frozen DINOv3 ViT-S+/16 was pretrained on LVD-1689M (not released).
 - Licence note: The DINOv3 ViT-S+/16 weights and net/dinov3.py are under the DINOv3 License (Meta: attribution and conditions apply); read it before commercial use. The Track-On code and checkpoints are MIT.
 - Options: `memory` = 72 (>= 1), `support_grid` = 20 (>= 0)
-- Kernel libraries: `fastbb`, `dpt_fused`
+- Kernel libraries: `fastbb`, `dpt_fused`, `msda`, `cudnn_hacc`
 - Variants: `track-on2`, `track-on-r`
 - Public ONNX / TensorRT export is unavailable for `track-on2`, `track-on-r` (torch.export stops at a data-dependent branch (the query start frames, model.py:117)).
 - Outputs: tracks, visibility
@@ -434,8 +434,8 @@ CPU, float32: max |diff| <= 1.8e-05 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `track-on2` | 0.00222 / 0.00895 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120` |
-| `track-on-r` | 0.00201 / 0.00874 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120` |
+| `track-on2` | 0.00306 / 0.01406 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `msda@427b6252629e:sm_120` |
+| `track-on-r` | 0.00265 / 0.01369 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `msda@427b6252629e:sm_120` |
 
 ### Limitations
 

@@ -2,27 +2,34 @@
 
 fp16 weights, the q / k / v and gate / up GEMMs packed, dpt_fused GEMMs with fused bias / LayerScale / residual
 epilogues, RoPE in place on the packed q / k (fastbb `rope_qk_h`, q also takes the softmax scale) and fastbb flash
-attention with fp32 `q k^T` ("fh": ViT-S q / k outliers exceed the fp16 range).
+attention with fp32 `q k^T` ("fh": ViT-S q / k outliers exceed the fp16 range). The adapter's and decoder's
+deformable attention samples and weights in one pass (`msda.sample`). The full-resolution convs run as cuDNN
+fp16-accumulate convs (`cudnn_hacc`, as the runner's GEMMs accumulate in fp16), the GroupNorms in fp16
+(`install_convs`).
 """
 
 from __future__ import annotations
 
+import functools
+import itertools
 from typing import TYPE_CHECKING, cast
 
 import torch
 import torch.nn.functional as F
+from torch import nn
 
 from fastforks._core import kernels
 from fastforks._core.errors import BackendUnavailableError, InputError
 from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
+from fastforks.kernels import cudnn_hacc, msda
 from fastforks.kernels.dpt_fused import DEEP_K, DptFused
 from fastforks.kernels.fastbb import Flash64
 from fastforks.kernels.fastbb import load as load_kernels
 from fastforks.shared.depth_anything_v2.fast_vit import HEAD_DIM, _flash
 
 from .net.dinov3 import rope_table
-from .net.track_on import MSDA, D, DMSMHABlock, Frame, MHABlock
+from .net.track_on import MSDA, D, DMSMHABlock, Frame, MHABlock, SimpleFPN
 
 if TYPE_CHECKING:
     from .net.track_on import Shapes, TrackOn2
@@ -42,6 +49,7 @@ def install(net: TrackOn2) -> None:
         msg = f"fastbb flash attention needs head_dim {HEAD_DIM}"
         raise BackendUnavailableError(msg)
     k, kern, attn = DptFused(device), load_kernels(device), Flash64("fh")
+    msda.load(device)  # the decoder's and adapter's deformable attention (`_msda_forward`)
     tables: dict[tuple[int, int], torch.Tensor] = {}
 
     def vit_rope(h: int, w: int, x: torch.Tensor) -> tuple:
@@ -83,6 +91,53 @@ def install(net: TrackOn2) -> None:
     enc.vit_block = vit_block  # per-instance override
     enc.vit_rope = vit_rope  # ty: ignore[invalid-assignment]  # per-instance override
     _install_mlps(net)
+
+
+def install_convs(net: TrackOn2) -> None:
+    """After `half_weights`: the full-resolution convs on `cudnn_hacc`, the GroupNorms in fp16, their ReLUs in place.
+
+    `cudnn_hacc`: the adapter CNN (1/2 - 1/32), its 2 x 2 up-conv and the FPN's two 3 x 3 output convs (1/4). The FPN's
+    1 x 1 laterals (1/8 - 1/32, ~1 ms per clip) keep fp32 accumulation: routed too, they moved one borderline point of
+    the track-on2 golden clip by 0.85 px. PyTorch's fp16 GroupNorm keeps float32 statistics and affine and rounds its
+    output once, where autocast ran it in float32 and the next conv rounded its input; gamma / beta are stored in fp16
+    like the conv weights. The FPN's `[8, 256, 96, 128]` conv - GroupNorm - ReLU - conv: 9.7 -> 4.9 ms per 8 frames,
+    336 -> 193 MB transient; its float32 input sum goes straight to fp16 (`_fpn_forward`).
+    """
+    cudnn_hacc.load(next(net.parameters()).device)
+    if cudnn_hacc.route_convs(net.backbone.vit_encoder.spm) + cudnn_hacc.route_convs(net.fpn.output) == 0:
+        msg = "Track-On kernels: no conv routed through cudnn_hacc"
+        raise RuntimeError(msg)
+    for mod in net.modules():
+        if isinstance(mod, nn.ConvTranspose2d):  # the adapter's 2 x 2 up-conv
+            override(mod, cudnn_hacc.module_deconv)
+        elif isinstance(mod, nn.GroupNorm):
+            mod.half()
+            override(mod, _group_norm)
+        elif isinstance(mod, nn.Sequential):
+            for a, b in itertools.pairwise(mod):
+                if isinstance(a, nn.GroupNorm) and isinstance(b, nn.ReLU):
+                    b.inplace = True  # on the GroupNorm's own output
+    override(net.fpn, _fpn_forward)
+
+
+def _fpn_forward(
+    self: SimpleFPN, f4: torch.Tensor, f8: torch.Tensor, f16: torch.Tensor, f32: torch.Tensor
+) -> torch.Tensor:
+    """`SimpleFPN.forward` with the float32 `f4 + up(lat)` written straight into the fp16 map its conv reads.
+
+    Same bits as the conv's cast of the float32 sum, without the `[8, 256, 96, 128]` float32 intermediate (96 MB).
+    """
+    lat = self.lateral32(f32)
+    lat = self.lateral16(f16) + F.interpolate(lat, size=f16.shape[-2:], mode="nearest")
+    lat = self.lateral8(f8) + F.interpolate(lat, size=f8.shape[-2:], mode="nearest")
+    x = torch.empty(f4.shape, dtype=torch.float16, device=f4.device, memory_format=torch.channels_last)
+    torch.add(f4, F.interpolate(lat, size=f4.shape[-2:], mode="nearest"), out=x)
+    return self.output(x)
+
+
+@torch.autocast("cuda", enabled=False)
+def _group_norm(self: nn.GroupNorm, x: torch.Tensor) -> torch.Tensor:
+    return F.group_norm(x.half(), self.num_groups, self.weight, self.bias, self.eps)
 
 
 def _install_mlps(net: TrackOn2) -> None:
@@ -145,36 +200,31 @@ def _mha_forward(
 def _msda_forward(
     self: MSDA, query: torch.Tensor, value: torch.Tensor, ref: torch.Tensor, shapes: Shapes
 ) -> torch.Tensor:
-    """`MSDA.forward` on `_msda_sample`."""
+    """`MSDA.forward` on the fused `msda.sample` kernel: bilinear samples and their weighted sum in one pass.
+
+    Same operations as `net.track_on.msda_sample` in fp16 autocast (each sample rounded to fp16, times the fp16
+    weight, summed over the points in float32, the levels added in fp16); the locations go in as fp16 `[0, 1]`
+    coordinates where upstream rounds `2 loc - 1`. No `[B h, dh, Q, P]` sample tensors.
+    """
     b, q, _ = query.shape
     h, nl, p = self.heads, self.levels, self.points
     v = self.value_proj(value).view(b, value.shape[1], h, -1)
     off = self.sampling_offsets(query).view(b, q, h, nl, p, 2).float()
     w = self.attention_weights(query).view(b, q, h, nl * p).float().softmax(-1).view(b, q, h, nl, p)
-    norm = device_tensor([(wl, hl) for hl, wl in shapes], dtype=torch.float32, device=off.device)
+    levels, starts, norm = _levels(tuple(shapes), off.device)
     loc = ref.float()[:, :, None, :, None, :] + off / norm[:, None, :]
-    return self.output_proj(_msda_sample(v, shapes, loc, w))
+    return self.output_proj(msda.sample(v, levels, shapes, starts, loc.half(), w.half(), None))
 
 
-def _msda_sample(value: torch.Tensor, shapes: Shapes, loc: torch.Tensor, weights: torch.Tensor) -> torch.Tensor:
-    """`net.track_on.msda_sample` with the points ahead of the queries: `grid_sample` writes `[B h, dh, P, Q]`.
-
-    The weighted sum over the points then reduces a middle axis with the queries contiguous, coalesced, where the
-    upstream `[B h, dh, Q, P]` order reduces 4-element rows; each sample is the same `grid_sample` value.
-    """
-    b, _, h, dh = value.shape
-    q, p = loc.shape[1], loc.shape[4]
-    grids = 2 * loc - 1
-    out = None
-    start = 0
-    for lvl, (hl, wl) in enumerate(shapes):
-        v = value[:, start : start + hl * wl].permute(0, 2, 3, 1).reshape(b * h, dh, hl, wl)
-        start += hl * wl
-        g = grids[:, :, :, lvl].permute(0, 2, 3, 1, 4).reshape(b * h, p, q, 2).to(v.dtype)
-        s = F.grid_sample(v, g, mode="bilinear", padding_mode="zeros", align_corners=False)  # [B h, dh, P, Q]
-        t = (s * weights[:, :, :, lvl].permute(0, 2, 3, 1).reshape(b * h, 1, p, q).to(s.dtype)).sum(2)
-        out = t if out is None else out + t
-    return cast("torch.Tensor", out).view(b, h * dh, q).transpose(1, 2)
+@functools.lru_cache(maxsize=16)
+def _levels(shapes: tuple[tuple[int, int], ...], device: torch.device) -> tuple[torch.Tensor, ...]:
+    """`msda.sample`'s int64 `[L, 2]` shapes and `[L]` level starts, and the float32 `(w, h)` location scale."""
+    starts = [sum(hl * wl for hl, wl in shapes[:i]) for i in range(len(shapes))]
+    return (
+        device_tensor(shapes, dtype=torch.int64, device=device),
+        device_tensor(starts, dtype=torch.int64, device=device),
+        device_tensor([(wl, hl) for hl, wl in shapes], dtype=torch.float32, device=device),
+    )
 
 
 def _memory_block(

@@ -520,7 +520,8 @@ def test_route_convs_runs_the_plain_convs_as_module_conv(conv: cudnn_hacc.CudnnH
 
 @pytest.mark.parametrize(("bias", "output_padding"), [(True, 0), (False, 1)])
 def test_module_deconv_matches_torch(conv: cudnn_hacc.CudnnHalfConv, bias: bool, output_padding: int) -> None:  # noqa: FBT001
-    """`override(deconv, module_deconv)`: the module's transposed conv (bias, output padding), fp16-accumulated."""
+    """`override(deconv, module_deconv)`: the module's transposed conv (bias, output padding), fp16-accumulated, also
+    from a float32 input (cast to fp16 like `module_conv_fused_bias`)."""
     del conv  # the CUDA skip + self-test
     torch.manual_seed(0)
     m = torch.nn.ConvTranspose2d(16, 8, 4, stride=2, padding=1, output_padding=output_padding, bias=bias)
@@ -530,5 +531,7 @@ def test_module_deconv_matches_torch(conv: cudnn_hacc.CudnnHalfConv, bias: bool,
         want = m.float()(x.float())
         m.half()
         got = cudnn_hacc.module_deconv(m, x)
+        from_float = cudnn_hacc.module_deconv(m, x.float())  # what an autocast region hands a module
     assert got.shape == want.shape
     torch.testing.assert_close(got.float(), want, rtol=0, atol=0.02)
+    assert torch.equal(from_float, got)

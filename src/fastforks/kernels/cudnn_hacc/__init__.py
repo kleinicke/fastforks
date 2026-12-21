@@ -918,8 +918,11 @@ def module_conv_fused_bias(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tens
 
 
 def module_deconv(deconv: torch.nn.ConvTranspose2d, x: torch.Tensor) -> torch.Tensor:
-    """`deconv(x)` as `deconv_half_acc` (its bias added after), for `override(deconv, module_deconv)`."""
-    y = deconv_half_acc(x, deconv.weight, deconv.padding, deconv.stride, deconv.output_padding)  # ty: ignore[invalid-argument-type]
+    """`deconv(x)` as `deconv_half_acc` (its bias added after), for `override(deconv, module_deconv)`.
+
+    Like `module_conv_fused_bias` it takes the autocast-float32 inputs a module gets too (cast to fp16 first).
+    """
+    y = deconv_half_acc(x.half(), deconv.weight, deconv.padding, deconv.stride, deconv.output_padding)  # ty: ignore[invalid-argument-type]
     return y if deconv.bias is None else y.add_(deconv.bias.view(1, -1, 1, 1))
 
 
