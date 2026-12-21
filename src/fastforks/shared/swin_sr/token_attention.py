@@ -26,6 +26,10 @@ from fastforks._core.errors import WeightsError
 from fastforks.kernels import dat_interaction
 
 _ATTR = "_token_table"
+# Large images: QKV, attention and projection in bands of window rows of at most `_BAND_BYTES` of QKV once the whole
+# image's would exceed `_ONE_PASS_BYTES` (HAT 1024 x 1024: 1.2 GB of QKV; results/2026-12-21_large_token.md)
+_ONE_PASS_BYTES = 512 << 20
+_BAND_BYTES = 32 << 20  # QKV per band, in L2 (32 MB here): 128 MB is 4-6 % slower, one window row reserves +29 % (q7)
 
 
 def supported(d: int, window: tuple[int, int]) -> bool:
@@ -61,6 +65,8 @@ def attach(block: nn.Module) -> bool:
     if not (
         isinstance(qkv, nn.Linear)
         and isinstance(proj, nn.Linear)
+        and qkv.bias is not None  # the banded large-image GEMMs add them
+        and proj.bias is not None
         and isinstance(bias, torch.Tensor)
         and isinstance(window, int)
         and isinstance(shift, int)
@@ -88,19 +94,102 @@ def attached(block: nn.Module) -> bool:
     return hasattr(block, _ATTR)
 
 
-def residual_attention(
-    block: nn.Module, normalized: torch.Tensor, x: torch.Tensor, size: tuple[int, int]
+def residual_attention(  # noqa: PLR0913 - the block, its tokens and an optional output buffer
+    block: nn.Module,
+    normalized: torch.Tensor,
+    x: torch.Tensor,
+    size: tuple[int, int],
+    *,
+    into: torch.Tensor | None = None,
+    add_into: torch.Tensor | None = None,
 ) -> torch.Tensor:
-    """New fp16 tokens `x + proj(window_attention(qkv(normalized)))` `[B, H W, C]`; `size` `(H, W)` in whole windows."""
+    """New fp16 tokens `x + proj(window_attention(qkv(normalized)))` `[B, H W, C]`; `size` `(H, W)` in whole windows.
+
+    `into`: a contiguous buffer of `x`'s shape that the caller gives up: `normalized` itself, or with `add_into`
+    (`[B, C]` channel scales) a residual term added as `+ add_into * into` (HAT's convolution and its channel gate).
+    Large images (`bands`) then run in bands of window rows and write the result there, with no full-size QKV, output
+    or gated term (results/2026-12-21_large_token.md). `x` is never written: the residual group adds it again.
+    """
     table: torch.Tensor = getattr(block, _ATTR)
     attn = block.get_submodule("attn")
     qkv, proj = cast("nn.Linear", attn.qkv), cast("nn.Linear", attn.proj)
     (h, w), b, c = size, x.shape[0], proj.in_features
     window, shift = getattr(block, "window_size"), getattr(block, "shift_size")  # noqa: B009 - ints, not submodules
+    row_bytes = b * window * w * qkv.out_features * x.element_size()  # one window row of QKV
+    if into is not None and into.is_contiguous() and bands(block, x, size):
+        return _banded(block, normalized, x, size, max(1, _BAND_BYTES // row_bytes), into, add_into)
     # 2-D tokens: a strided `normalized` (HAT's padded norm, a view) keeps the bias in the GEMM (3-D: a separate add)
     packed = F.linear(normalized.flatten(0, -2), qkv.weight, qkv.bias).view(b, h, w, 3, c).permute(3, 0, 1, 2, 4)
     out = normalized.new_empty((b, h, w, c))
     dat_interaction.window_attention(packed, table, out, (window, window), (shift, shift), getattr(attn, "scale"))  # noqa: B009
     # `packed` held through the projection: its output carved from the freed QKV block left HAT 512 x 512 at
     # 1498 MB reserved instead of 1390 (results/2026-12-21_swin_winattn.md)
-    return F.linear(out.view(b, h * w, c), proj.weight, proj.bias).add_(x)
+    result = F.linear(out.view(b, h * w, c), proj.weight, proj.bias).add_(x)
+    return result if into is None or add_into is None else result.addcmul_(into, add_into.unsqueeze(1))
+
+
+def bands(block: nn.Module, x: torch.Tensor, size: tuple[int, int]) -> bool:
+    """Whether `residual_attention` with `into` runs in bands: a QKV over 512 MB, without autograd (`addmm(out=)`)."""
+    qkv = cast("nn.Linear", block.get_submodule("attn").qkv)
+    qkv_bytes = x.shape[0] * size[0] * size[1] * qkv.out_features * x.element_size()
+    return qkv_bytes > _ONE_PASS_BYTES and not torch.is_grad_enabled()
+
+
+def _banded(  # noqa: PLR0913, PLR0917 - `residual_attention`'s arguments and the band height
+    block: nn.Module,
+    normalized: torch.Tensor,
+    x: torch.Tensor,
+    size: tuple[int, int],
+    rows: int,
+    into: torch.Tensor,
+    add_into: torch.Tensor | None,
+) -> torch.Tensor:
+    """`residual_attention` in bands of `rows` window rows: QKV, the window kernel and the projection per band.
+
+    The same GEMMs per token as one pass (on fewer rows) and the same kernel; the last band of a shifted grid wraps to
+    the image's first `shift` rows, so its QKV and projection run on two row ranges. A band's QKV is computed before its
+    rows of `into` are written (`into` may be `normalized`); the projection lands in the band's spent QKV block, and
+    the sums run in one pass's order: `(proj + x) + add_into * into`.
+    """
+    table: torch.Tensor = getattr(block, _ATTR)
+    attn = block.get_submodule("attn")
+    qkv, proj = cast("nn.Linear", attn.qkv), cast("nn.Linear", attn.proj)
+    (h, w), b, c = size, x.shape[0], proj.in_features
+    window, shift = getattr(block, "window_size"), getattr(block, "shift_size")  # noqa: B009 - ints, not submodules
+    tokens, image, target = normalized.unflatten(1, (h, w)), x.view(b, h, w, -1), into.view(b, h, w, -1)
+    q_size = b * min(rows, h // window) * window * w * qkv.out_features
+    work = normalized.new_empty(q_size + q_size // qkv.out_features * c)  # every band's QKV and attention output
+    for r0 in range(0, h // window, rows):
+        height = min(rows, h // window - r0) * window
+        y0 = (r0 * window + shift) % h
+        spans = [(y0, min(h, y0 + height))] + ([(0, y0 + height - h)] if y0 + height > h else [])
+        packed = work[: b * height * w * qkv.out_features].view(b, height, w, qkv.out_features)
+        for i in range(b):
+            k = 0
+            for start, end in spans:
+                rows_in = tokens[i, start:end].flatten(0, 1)
+                torch.addmm(qkv.bias, rows_in, qkv.weight.t(), out=packed[i, k : k + end - start].flatten(0, 1))
+                k += end - start
+        out = work[q_size : q_size + b * height * w * c].view(b, height, w, c)
+        qkv_view = packed.view(b, height, w, 3, c).permute(3, 0, 1, 2, 4)
+        dat_interaction.window_attention(
+            qkv_view,
+            table,
+            out,
+            (window, window),
+            (shift, shift),
+            getattr(attn, "scale"),  # noqa: B009 - a float, not a submodule
+            band=(h, r0),
+        )
+        for i in range(b):
+            k = 0
+            for start, end in spans:
+                spent = work[: (end - start) * w * proj.out_features].view(-1, proj.out_features)  # the spent QKV
+                torch.addmm(proj.bias, out[i, k : k + end - start].flatten(0, 1), proj.weight.t(), out=spent)
+                residual, dst = image[i, start:end].flatten(0, 1), target[i, start:end].flatten(0, 1)
+                if add_into is None:
+                    torch.add(spent, residual, out=dst)
+                else:
+                    torch.addcmul(spent.add_(residual), dst, add_into[i], out=dst)
+                k += end - start
+    return into

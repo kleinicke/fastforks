@@ -162,6 +162,42 @@ def test_token_attention_matches_window_path(dim: int, heads: int, window: int, 
     torch.testing.assert_close(got, want, atol=2e-3, rtol=1e-3)
 
 
+@pytest.mark.gpu
+@pytest.mark.filterwarnings("ignore:torch.meshgrid")
+@pytest.mark.parametrize(
+    ("window", "shift", "rows", "pad"), [(8, 0, 1, 0), (8, 4, 2, 0), (8, 4, 2, 12), (16, 8, 3, 12)]
+)
+def test_token_attention_bands_match_one_pass(window: int, shift: int, rows: int, pad: int) -> None:
+    """Large-image bands (QKV, kernel, projection per `rows` window rows; the last shifted band wraps) = one pass."""
+    from fastforks.restoration.models.swinir.net.network_swinir import SwinTransformerBlock  # noqa: PLC0415
+    from fastforks.shared.swin_sr import pad_heads, relative_bias, token_attention  # noqa: PLC0415
+
+    torch.manual_seed(0)
+    dim, heads, (h, w) = 180, 6, (5 * window, 3 * window)
+    block = SwinTransformerBlock(dim, (h, w), heads, window_size=window, shift_size=shift)
+    attn = block.attn
+    table = torch.randn_like(attn.relative_position_bias_table)
+    attn.register_buffer("bias", relative_bias(table, attn.get_buffer("relative_position_index")))
+    pad_heads(attn.qkv, attn.proj, heads)
+    block.half().cuda()
+    assert token_attention.attach(block)
+    x = torch.randn(2, h * w, dim, device="cuda", dtype=torch.float16)
+    with torch.inference_mode():
+        normalized = block.norm1(x)
+        if pad:  # HAT's norm: the first 180 of 192 channels
+            normalized = torch.nn.functional.pad(normalized, (0, pad))[..., :dim]
+        want = token_attention.residual_attention(block, normalized, x, (h, w))
+        x_before = x.clone()
+        if pad:  # HAT: into its convolution, added with its channel gate times `conv_scale`
+            conv, gate = torch.randn_like(x), torch.rand(2, dim, device="cuda", dtype=torch.float16) / 100
+            want = want.addcmul_(conv, gate.unsqueeze(1))
+            got = token_attention._banded(block, normalized, x, (h, w), rows, conv, gate)
+        else:  # SwinIR: into the normalized tokens
+            got = token_attention._banded(block, normalized, x, (h, w), rows, normalized, None)
+    assert torch.equal(x, x_before)  # the residual group adds the block's input again
+    torch.testing.assert_close(got, want, atol=1e-3, rtol=1e-3)
+
+
 @pytest.mark.parametrize("scale", [2, 3, 4])
 def test_pixelshuffle_stripes_keep_convolution_context(scale: int, monkeypatch: pytest.MonkeyPatch) -> None:
     from fastforks.restoration.models.swinir.net.network_swinir import Upsample  # noqa: PLC0415

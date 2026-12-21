@@ -8,10 +8,10 @@ from fastforks._core.kernels import cubin_library, linear
 
 SIGNATURES = {
     "interaction": "pppppiilllllll",
-    "win_heads16": "pppllllllliiiiiiiiifi",
-    "win_heads32": "pppllllllliiiiiiiiifi",
-    "win_heads16v": "pppllllllliiiiiiiiifi",
-    "win_heads32v": "pppllllllliiiiiiiiifi",
+    "win_heads16": "pppllllllliiiiiiiiifiiii",
+    "win_heads32": "pppllllllliiiiiiiiifiiii",
+    "win_heads16v": "pppllllllliiiiiiiiifiiii",
+    "win_heads32v": "pppllllllliiiiiiiiifiiii",
 }
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 
@@ -56,6 +56,8 @@ def window_attention(  # noqa: PLR0913, PLR0917 - the window geometry
     window: tuple[int, int],
     shift: tuple[int, int],
     scale: float,
+    *,
+    band: tuple[int, int] | None = None,
 ) -> None:
     """DAT's window attention of `roll(qkv, -shift)` rolled back by `shift`, written into `out`.
 
@@ -63,13 +65,19 @@ def window_attention(  # noqa: PLR0913, PLR0917 - the window geometry
     multiples of the window `(hs, ws)`; `table` `[heads, (2 hs - 1) (2 ws - 1)]` float32 is the position bias by
     relative offset `(qi - ki + hs - 1) (2 ws - 1) + qj - kj + ws - 1`. Scores `q k^T scale + bias`, with upstream's
     -100 between the zones of the last window row / column when shifted (`Adaptive_Spatial_Attention.calculate_mask`).
+
+    `band` `(image height, first window row)`: `qkv` and `out` hold only `H` rows of a taller image, the window rows
+    `first .. first + H / hs - 1` of the rolled grid, starting at image row `(first hs + shift[0]) mod height`.
     """
     _, b, h, w, c = qkv.shape
     hs, ws = window
     heads, n = table.shape[0], hs * ws
     d = c // heads
+    hp, r0 = band if band is not None else (h, 0)
     if (
-        qkv.dtype != torch.float16
+        hp % hs
+        or not 0 <= r0 <= hp // hs - h // hs  # the band's window rows inside the image's
+        or qkv.dtype != torch.float16
         or out.dtype != torch.float16
         or table.dtype != torch.float32
         or not table.is_contiguous()
@@ -96,10 +104,10 @@ def window_attention(  # noqa: PLR0913, PLR0917 - the window geometry
         raise ValueError(msg)
     dd = 16 if d <= 16 else 32  # noqa: PLR2004 - the zero-padded head size
     wide = d % 8 == 0 and qkv.data_ptr() % 16 == 0 and all(s % 8 == 0 for s in qkv.stride()[:4])  # 16-byte K / V loads
-    gh, gw = h // hs, w // ws
+    gh, gw, ghb = hp // hs, w // ws, h // hs
     load(out.device).launch(
         f"win_heads{dd}{'v' if wide else ''}",
-        (b * gh * gw * heads, 1, 1),
+        (b * ghb * gw * heads, 1, 1),
         (32 * min(8, n // 16), 1, 1),  # a warp per 16 queries
         qkv,
         out,
@@ -109,12 +117,15 @@ def window_attention(  # noqa: PLR0913, PLR0917 - the window geometry
         d,
         hs,
         ws,
-        h,
+        hp,  # the image's height (the buffers hold `h` rows of it with a band)
         w,
         gh,
         gw,
         *shift,
         float(scale),
         heads,
+        r0,
+        ghb,
+        (r0 * hs + shift[0]) % hp if band is not None else 0,
         smem=2 * n * (dd + 8) * 2 + table.shape[1] * 4,  # K, V and the table
     )

@@ -420,17 +420,26 @@ def _shifted_block(
     m: HAB, x: torch.Tensor, x_size: tuple[int, int], rpi_sa: torch.Tensor, attn_mask: torch.Tensor
 ) -> torch.Tensor:
     """Partition the hybrid-attention windows and reverse them while adding the residuals."""
-    if x.numel() * x.element_size() >= WINDOW_STREAM_BYTES and can_stream(x, x_size, m.window_size):
-        return _hat_window_epilogue(m, x, x_size)
     h, w = x_size
-    if token_attention.attached(m):  # the convolution after the attention: its temporaries outside the QKV peak
+    if token_attention.attached(m):
         c = x.shape[-1]
         wide = c in sr_norm.PADDED and isinstance(m.norm1, torch.nn.LayerNorm)
         normalized = padded_layer_norm(m.norm1, x) if wide else m.norm1(x)  # the CAB's channel-aligned input
-        x = token_attention.residual_attention(m, normalized[..., :c], x, x_size)
-        conv = m.conv_block(normalized.unflatten(1, (h, w)).permute(0, 3, 1, 2)).flatten(2).transpose(1, 2)
-        del normalized
+        pixels = normalized.unflatten(1, (h, w)).permute(0, 3, 1, 2)
+        # streaming sizes: the CAB first, the attention bands add into its output (smaller: no gain, +10 % reserved)
+        if x.numel() * x.element_size() >= WINDOW_STREAM_BYTES and token_attention.bands(m, x, x_size):
+            conv, gate = _cab_parts(m.conv_block, pixels)  # gated per band (results/2026-12-21_large_token.md)
+            conv = conv[:, :c].flatten(2).transpose(1, 2).contiguous()
+            gate = gate.flatten(1)[:, :c] * m.conv_scale
+            x = token_attention.residual_attention(m, normalized[..., :c], x, x_size, into=conv, add_into=gate)
+            del normalized, pixels, conv
+            return residual_mlp_(m, x)
+        x = token_attention.residual_attention(m, normalized[..., :c], x, x_size)  # the CAB's temporaries after QKV
+        conv = m.conv_block(pixels).flatten(2).transpose(1, 2)
+        del normalized, pixels
         return residual_mlp_(m, x.add_(conv, alpha=m.conv_scale))
+    if x.numel() * x.element_size() >= WINDOW_STREAM_BYTES and can_stream(x, x_size, m.window_size):
+        return _hat_window_epilogue(m, x, x_size)
     normalized = m.norm1(x)
     att = m.attn(
         rearrange(normalized, x_size, m.window_size, m.shift_size), rpi=rpi_sa, mask=attn_mask if m.shift_size else None
