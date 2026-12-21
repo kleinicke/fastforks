@@ -144,8 +144,8 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `aanet-sceneflow` | 0.00553 / 0.06646 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `deform_conv@29c8fd39a934:sm_120`, `hitnet_conv@2f47e916a370:sm_120`, `igev@9e0975f1e04d:sm_120` |
-| `aanet-plus-sceneflow` | 0.00313 / 0.0242 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `deform_conv@29c8fd39a934:sm_120`, `hitnet_conv@2f47e916a370:sm_120`, `igev@9e0975f1e04d:sm_120` |
+| `aanet-sceneflow` | 0.00553 / 0.06646 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `deform_conv@6075cc862ff6:sm_120`, `hitnet_conv@2f47e916a370:sm_120`, `igev@9e0975f1e04d:sm_120` |
+| `aanet-plus-sceneflow` | 0.00313 / 0.0242 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `deform_conv@6075cc862ff6:sm_120`, `hitnet_conv@2f47e916a370:sm_120`, `igev@9e0975f1e04d:sm_120` |
 
 ### Limitations
 

@@ -30,6 +30,10 @@ using namespace nvcuda;
 // channels use 43 KB of shared memory for a quarter / half of the MMAs; 32 x 32 at 1056 x 1536 74 -> 43 ms). FT
 // ("fused taps"): each sampling thread derives its pixel's corners itself instead of a shared tap table and its
 // barrier (faster at C <= 32, where a pixel's channels are a few vectors; bit-identical either way).
+// deform_conv_fwd_m64n64 / _m32: 64 x 64 (4 x 2 warps of 16 x 32) / 32 x 128 (2 x 4 warps of 16 x 32) for discrete
+// GPUs: 64-channel layers (64 x 64 blocks waste no MMAs and fill the SMs at 2x the blocks) and outputs too small to
+// fill the SMs with 128-pixel blocks (RTX 5060 Ti, ALIKED block4 at 768x1024 117 -> 60 us, AANet+'s 12 x 20
+// 128-channel layer 163 -> 84 us). All variants accumulate every output in the same order: bit-identical.
 #define KC 32
 #define NT 256
 #define DGMAX 4
@@ -225,6 +229,8 @@ extern "C" __global__ void __launch_bounds__(NT) deform_conv_fwd(DEFORM_ARGS) { 
 extern "C" __global__ void __launch_bounds__(NT) deform_conv_fwd_n256(DEFORM_ARGS) { deform_conv_body<2, 2, 4, false>(DEFORM_PASS); }
 extern "C" __global__ void __launch_bounds__(NT) deform_conv_fwd_n32ft(DEFORM_ARGS) { deform_conv_body<8, 1, 2, true>(DEFORM_PASS); }
 extern "C" __global__ void __launch_bounds__(NT) deform_conv_fwd_n64(DEFORM_ARGS) { deform_conv_body<8, 1, 4, false>(DEFORM_PASS); }
+extern "C" __global__ void __launch_bounds__(NT) deform_conv_fwd_m64n64(DEFORM_ARGS) { deform_conv_body<4, 1, 2, false>(DEFORM_PASS); }
+extern "C" __global__ void __launch_bounds__(NT) deform_conv_fwd_m32(DEFORM_ARGS) { deform_conv_body<2, 1, 2, false>(DEFORM_PASS); }
 
 // AANet's adaptive cross-scale fusion for one output scale: y = act(x + up(e1) + up(e2) + up(e3)), the terms added
 // in that order in float32 and rounded to fp16 once (upstream: an fp16 bilinear upsample, an fp16 add per term and an

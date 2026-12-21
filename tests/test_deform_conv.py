@@ -1,5 +1,7 @@
 """The `deform_conv` kernel library: weight packing, fit rules and argument checks (CPU), parity (GPU)."""
 
+from types import SimpleNamespace
+
 import pytest
 import torch
 
@@ -130,13 +132,40 @@ def test_matches_reference(b, c, o, h, w, stride, dil, dg, modulated):  # noqa: 
     torch.testing.assert_close(got.float(), ref, atol=2e-2, rtol=1e-2)
 
 
+@pytest.mark.parametrize(
+    ("op", "pixels", "kernel"),
+    [
+        (64, 96 * 128, "deform_conv_fwd_m64n64"),  # ALIKED block3 at 768x1024: 2 waves of 128 x 128, 2 of 64 x 64
+        (64, 72 * 128, "deform_conv_fwd"),  # ... at 1080x1920: one wave of 128 x 128
+        (128, 24 * 32, "deform_conv_fwd_m32"),  # ALIKED block4 at 768x1024: 6 blocks of 128 x 128 on 36 SMs
+        (128, 144 * 128, "deform_conv_fwd"),
+        (16, 30 * 128, "deform_conv_fwd"),
+        (256, 24 * 32, "deform_conv_fwd_n256"),
+    ],
+)
+def test_variant_counts_waves(monkeypatch, op, pixels, kernel):
+    """On a discrete GPU (36 SMs here) the tile with the fewest weighted waves of resident blocks runs."""
+    monkeypatch.setattr(dk, "_integrated", lambda _device: False)
+    monkeypatch.setattr(dk, "_sms", lambda _device: 36)
+    lib = SimpleNamespace(symbols=set(dk.SIGNATURES))
+    assert dk._variant(lib, torch.device("cpu"), op, op, pixels)[0] == kernel
+
+
 @pytest.mark.gpu
 @pytest.mark.parametrize(
     ("c", "o", "h", "w", "dg"),
-    [(32, 32, 37, 53, 2), (16, 16, 15, 21, 2), (64, 24, 21, 29, 2), (64, 64, 33, 41, 2), (48, 40, 17, 23, 1)],
+    [
+        (32, 32, 37, 53, 2),
+        (16, 16, 15, 21, 2),
+        (64, 24, 21, 29, 2),
+        (64, 64, 33, 41, 2),
+        (48, 40, 17, 23, 1),
+        (128, 128, 13, 19, 1),
+        (96, 96, 12, 20, 2),
+    ],
 )
 def test_narrow_tiles_match_the_base_kernel(c, o, h, w, dg):
-    """`_n32ft` / `_n64` (the narrow-layer tiles) equal the 128 x 128 kernel bit for bit."""
+    """`_n32ft` / `_n64` / `_m64n64` / `_m32` (the narrow and small tiles) equal the 128 x 128 kernel bit for bit."""
     if not torch.cuda.is_available():
         pytest.skip("needs CUDA")
     dev = torch.device("cuda")
@@ -149,11 +178,14 @@ def test_narrow_tiles_match_the_base_kernel(c, o, h, w, dg):
     wt = dk.pack_weight((torch.randn(o, c, 3, 3, generator=g) / (c * 9) ** 0.5).to(dev))
     op = wt.shape[1]
     outs = []
-    for name, tn in (("deform_conv_fwd", dk.TN), ("deform_conv_fwd_n64", 64), ("deform_conv_fwd_n32ft", 32)):
+    tiles = [("deform_conv_fwd", 128, 128), ("deform_conv_fwd_n64", 128, 64), ("deform_conv_fwd_n32ft", 128, 32)]
+    if "deform_conv_fwd_m32" in lib.symbols:
+        tiles += [("deform_conv_fwd_m64n64", 64, 64), ("deform_conv_fwd_m32", 32, 128)]
+    for name, tm, tn in tiles:
         if op > tn:
             continue
         y = torch.zeros((1, o, h, w), device=dev, dtype=torch.float16).contiguous(memory_format=CL)
-        grid = (-(-h * w // dk.TM), -(-op // tn), 1)
+        grid = (-(-h * w // tm), -(-op // tn), 1)
         lib.launch(
             name, grid, (256, 1, 1),
             x, om, wt, None, None, y, 1, h, w, c, c, h, w, om.shape[1], o, op, o,

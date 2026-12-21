@@ -22,10 +22,17 @@ _ARGS = "pppppp" + "i" * 21 + "fi"
 SIGNATURES = {
     "deform_conv_fwd": _ARGS,
     "deform_conv_fwd_n256": _ARGS,
-    **{f"deform_conv_fwd_{v}": _ARGS for v in ("n32ft", "n64")},
+    **{f"deform_conv_fwd_{v}": _ARGS for v in ("n32ft", "n64", "m64n64", "m32")},
     "upsum_act": "ppppp" + "i" * 11 + "f",
 }
 TM, TN = 128, 128  # output pixels / channels per block (`_n256`, O > 128: 64 x 256, each pixel sampled once)
+# Discrete GPUs, O <= 128: (kernel, pixels, channels per block, blocks resident per SM, time of one full wave of blocks
+# relative to the 128 x 128 kernel's). Occupancy of the sm_120 build; wave times measured on an RTX 5060 Ti.
+_TILES = (
+    ("deform_conv_fwd", TM, TN, 2, 1.0),
+    ("deform_conv_fwd_m64n64", 64, 64, 3, 0.7),
+    ("deform_conv_fwd_m32", 32, TN, 4, 0.65),
+)
 DG_MAX = 4
 ACT_NONE, ACT_RELU = 0, 1
 
@@ -37,16 +44,40 @@ def _integrated(device: torch.device) -> bool:
     return bool(torch.cuda.get_device_properties(device).is_integrated)
 
 
-def _variant(lib: CubinModule, device: torch.device, op: int, c: int) -> tuple[str, int, int]:
-    """The kernel and its block tile (pixels, channels) for `op` padded output and `c` input channels."""
+@functools.cache
+def _sms(device: torch.device) -> int:
+    return torch.cuda.get_device_properties(device).multi_processor_count
+
+
+def _variant(lib: CubinModule, device: torch.device, op: int, c: int, pixels: int) -> tuple[str, int, int]:
+    """The kernel and its block tile (pixels, channels) for `op` padded output, `c` input channels, `pixels` outputs.
+
+    All variants give the same bits; the choice is speed only.
+    """
     if op > TN and "deform_conv_fwd_n256" in lib.symbols:  # builds before it: the 128 x 128 kernel
         return "deform_conv_fwd_n256", TM // 2, 2 * TN
-    if _integrated(device) and "deform_conv_fwd_n64" in lib.symbols:  # narrow tiles, measured on the Orin only
-        if op <= 32 and c <= 32:  # noqa: PLR2004 - the n32ft tile; FT pays off at a few vectors per pixel
-            return "deform_conv_fwd_n32ft", TM, 32
-        if op <= 64:  # noqa: PLR2004 - the n64 tile
-            return "deform_conv_fwd_n64", TM, 64
+    if _integrated(device):
+        if "deform_conv_fwd_n64" in lib.symbols:  # narrow tiles, measured on the Orin only
+            if op <= 32 and c <= 32:  # noqa: PLR2004 - the n32ft tile; FT pays off at a few vectors per pixel
+                return "deform_conv_fwd_n32ft", TM, 32
+            if op <= 64:  # noqa: PLR2004 - the n64 tile
+                return "deform_conv_fwd_n64", TM, 64
+    elif op > 16 and "deform_conv_fwd_m32" in lib.symbols:  # noqa: PLR2004 - 16 channels: too little work to gain
+        return _fewest_waves(op, pixels, _sms(device))
     return "deform_conv_fwd", TM, TN
+
+
+@functools.lru_cache(maxsize=1024)  # eager calls are host-bound: choose once per layer shape
+def _fewest_waves(op: int, pixels: int, sms: int) -> tuple[str, int, int]:
+    """The `_TILES` entry with the fewest waves of resident blocks, weighted by wave time (ties: 128 x 128)."""
+
+    def waves(tile: tuple[str, int, int, int, float]) -> float:
+        _, tm, tn, per_sm, wave = tile
+        blocks = -(-pixels // tm) * -(-op // tn)
+        return -(-blocks // (per_sm * sms)) * wave
+
+    name, tm, tn, _, _ = min((tile for tile in _TILES if op <= tile[2]), key=waves)
+    return name, tm, tn
 
 
 def pack_weight(w: torch.Tensor) -> torch.Tensor:
@@ -161,7 +192,7 @@ def deform_conv(  # noqa: PLR0913, PLR0917 - conv geometry and epilogue
         y = out
     if y.numel():
         lib = load(x.device)
-        name, tm, tn = _variant(lib, x.device, op, c)
+        name, tm, tn = _variant(lib, x.device, op, c, b * ho * wo)
         grid = (-(-b * ho * wo // tm), -(-op // tn), 1)
         lib.launch(
             name, grid, (256, 1, 1),
