@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import itertools
+
 import pytest
 import torch
 import torch.nn.functional as F
@@ -65,3 +67,69 @@ def test_rejects_other_layouts() -> None:
         lightglue_ops.ln_gelu(torch.zeros(4, 256), *torch.zeros(3, 256), 1e-5)  # width
     with pytest.raises(ValueError, match="residual"):
         lightglue_ops.residual(x, x, torch.zeros(256), torch.zeros(4, 512, dtype=torch.float16))  # CPU
+    cu = torch.tensor([0, 4], dtype=torch.int32)
+    with pytest.raises(ValueError, match="adapt"):
+        lightglue_ops.adapt(torch.zeros(4, 2), cu, torch.ones(1, dtype=torch.int32), 1, 0.5, 0.01, early=True)  # CPU
+    with pytest.raises(ValueError, match="compact"):
+        lightglue_ops.compact(torch.ones(4, dtype=torch.uint8), cu, cu[:1, None], x, x, x, torch.arange(4), 4)  # CPU
+
+
+def _segments(lens: list[int]) -> tuple[torch.Tensor, torch.Tensor, int]:
+    """Segment starts (int32 CUDA), each token's segment and the chunks per segment."""
+    cu = torch.tensor([0, *lens], device="cuda").cumsum(0).int()
+    seg = torch.arange(len(lens), device="cuda").repeat_interleave(torch.tensor(lens, device="cuda"))
+    return cu, seg, -(-max(lens) // lightglue_ops.CHUNK)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("early", [False, True])
+@torch.inference_mode()
+def test_adapt_bits(*, early: bool) -> None:
+    lens = [300, 1, 700, 513, 256]
+    cu, seg, chunks = _segments(lens)
+    gen = torch.Generator(device="cuda").manual_seed(int(early))
+    logits = torch.randn(sum(lens), 2, device="cuda", generator=gen) * 2
+    prune = torch.tensor([1, 0, 1, 0, 1], device="cuda", dtype=torch.int32)
+    token, matchability = logits.sigmoid().unbind(1)
+    # thresholds equal to values in the data: `<` and `<=` differ on those tokens, a bit off flips them
+    threshold, min_match = token[700].item(), matchability[33].item()
+    keep, counts = lightglue_ops.adapt(logits, cu, prune, chunks, threshold, min_match, early=early)
+    want = matchability > min_match
+    if early:
+        want |= token <= threshold
+    want |= (prune == 0)[seg]
+    assert torch.equal(keep.bool(), want)
+    low = token < threshold
+    for s, (a, b) in enumerate(itertools.pairwise(cu.tolist())):
+        for c in range(chunks):
+            span = slice(min(a + c * lightglue_ops.CHUNK, b), min(a + (c + 1) * lightglue_ops.CHUNK, b))
+            assert counts[s, c].tolist() == [int(low[span].sum()), int(want[span].sum())], (s, c)
+
+
+@pytest.mark.gpu
+@torch.inference_mode()
+def test_compact_gathers_the_kept_rows() -> None:
+    lens = [300, 1, 700, 513]
+    cu, seg, chunks = _segments(lens)
+    t = sum(lens)
+    gen = torch.Generator(device="cuda").manual_seed(0)
+    keep = torch.rand(t, device="cuda", generator=gen) < 0.6
+    going = torch.tensor([True, False, True, True], device="cuda")  # segment 1 dropped
+    x = torch.randn(t, 256, device="cuda", generator=gen)
+    cos, sin = torch.randn(2, t, 1, 64, device="cuda", generator=gen).unbind()
+    ind = torch.randperm(t, device="cuda", generator=gen)
+    kept = (keep & going[seg]).nonzero()[:, 0]
+    dst, row = [], 0
+    for s, (a, b) in enumerate(itertools.pairwise(cu.tolist())):
+        for c in range(chunks):
+            span = keep[min(a + c * lightglue_ops.CHUNK, b) : min(a + (c + 1) * lightglue_ops.CHUNK, b)]
+            dst.append(row if going[s] else -1)
+            row += int(span.sum()) if going[s] else 0
+    dst_t = torch.tensor(dst, device="cuda", dtype=torch.int32).view(len(lens), chunks)
+    x2, shadow2, cos2, sin2, ind2 = lightglue_ops.compact(keep.byte(), cu, dst_t, x, cos, sin, ind, row)
+    assert row == kept.numel()
+    assert torch.equal(x2, x[kept])
+    assert torch.equal(shadow2[:, :256], x[kept].half())
+    assert torch.equal(cos2, cos[kept])
+    assert torch.equal(sin2, sin[kept])
+    assert torch.equal(ind2, ind[kept])

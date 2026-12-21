@@ -153,3 +153,85 @@ extern "C" __global__ void __launch_bounds__(256) residual_shadow_f32(float4* __
     o[3] = __float2half_rn(a.w);
     shadow[row * 2 * vectors + col] = packed;
 }
+
+// Early stop and pruning after a layer, per segment (one side of a pair) in chunks of 256 tokens: grid (chunks,
+// segments), 256 threads, a thread a token. logits [tokens, 2] float32: token confidence | matchability, the 2-column
+// GEMM's output with its bias; cu [segments + 1] int32 segment starts; prune [segments] int32 (1: the segment is
+// pruned at this layer). keep [tokens] uint8 = !prune || matchability > min_match || (early && confidence <=
+// threshold); counts [segments, chunks, 2] int32 = the chunk's tokens with confidence < threshold and its kept tokens.
+// The sigmoid as PyTorch's float32 kernel, 1 / (1 + exp(-x)); the comparisons in float32 as PyTorch's with a Python
+// scalar.
+extern "C" __global__ void __launch_bounds__(256) adapt_counts(const float2* __restrict__ logits,
+    const int* __restrict__ cu, const int* __restrict__ prune, unsigned char* __restrict__ keep,
+    int* __restrict__ counts, float threshold, float min_match, int early) {
+    const int s = blockIdx.y, chunk = blockIdx.x;
+    const int t = cu[s] + chunk * 256 + threadIdx.x;
+    bool low = false, kept = false;
+    if (t < cu[s + 1]) {
+        const float2 l = logits[t];
+        const float confidence = 1.0f / (1.0f + expf(-l.x));
+        const float matchability = 1.0f / (1.0f + expf(-l.y));
+        low = confidence < threshold;
+        kept = !prune[s] || matchability > min_match || (early && confidence <= threshold);
+        keep[t] = kept;
+    }
+    const int lows = __syncthreads_count(low), kepts = __syncthreads_count(kept);
+    if (threadIdx.x == 0) {
+        const int i = (s * gridDim.x + chunk) * 2;
+        counts[i] = lows;
+        counts[i + 1] = kepts;
+    }
+}
+
+// The pruning's gather: the kept tokens of each going segment, in order, to their new rows (the grid and chunks of
+// adapt_counts). keep [tokens] uint8; cu [segments + 1]; dst [segments, chunks] int32: the new row of the chunk's
+// first kept token, -1 for a dropped segment. x [tokens, 256] float32 -> x2 and its float16 copy, the first 256
+// columns of shadow2 [rows2, 512]; cs, sn [tokens, 64] float32 (cos, sin) and ind [tokens] int64 -> cs2, sn2, ind2.
+extern "C" __global__ void __launch_bounds__(256) compact256_f32(const unsigned char* __restrict__ keep,
+    const int* __restrict__ cu, const int* __restrict__ dst, const float4* __restrict__ x,
+    const float4* __restrict__ cs, const float4* __restrict__ sn, const long long* __restrict__ ind,
+    float4* __restrict__ x2, uint2* __restrict__ shadow2, float4* __restrict__ cs2, float4* __restrict__ sn2,
+    long long* __restrict__ ind2) {
+    __shared__ int warp_kept[8];
+    __shared__ int rows[256];
+    const int s = blockIdx.y, chunk = blockIdx.x;
+    const int base = dst[s * gridDim.x + chunk];
+    const int start = cu[s] + chunk * 256, end = cu[s + 1];
+    if (base < 0 || start >= end)  // uniform over the block
+        return;
+    const int lane = threadIdx.x % 32, warp = threadIdx.x / 32;
+    const bool k = start + (int)threadIdx.x < end && keep[start + threadIdx.x];
+    const unsigned ballot = __ballot_sync(0xffffffffu, k);
+    if (lane == 0)
+        warp_kept[warp] = __popc(ballot);
+    __syncthreads();
+    int before = base;
+    for (int w = 0; w < warp; ++w)
+        before += warp_kept[w];
+    rows[threadIdx.x] = k ? before + __popc(ballot & ((1u << lane) - 1u)) : -1;
+    __syncthreads();
+    const int n = min(256, end - start);
+    for (int i = warp; i < n; i += 8) {
+        const long long r = rows[i], src = start + i;
+        if (r < 0)
+            continue;
+#pragma unroll
+        for (int j = lane; j < 64; j += 32) {
+            const float4 v = x[src * 64 + j];
+            x2[r * 64 + j] = v;
+            uint2 packed;
+            __half* o = reinterpret_cast<__half*>(&packed);
+            o[0] = __float2half_rn(v.x);
+            o[1] = __float2half_rn(v.y);
+            o[2] = __float2half_rn(v.z);
+            o[3] = __float2half_rn(v.w);
+            shadow2[r * 128 + j] = packed;
+        }
+        if (lane < 16)
+            cs2[r * 16 + lane] = cs[src * 16 + lane];
+        else
+            sn2[r * 16 + lane - 16] = sn[src * 16 + lane - 16];
+        if (lane == 0)
+            ind2[r] = ind[src];
+    }
+}

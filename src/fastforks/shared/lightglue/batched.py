@@ -38,6 +38,7 @@ _HEAD_PAIRS = 4  # pairs per padded assignment head call (two dense float32 buff
 _FLASH_FLAGS = (0.0, False, False)  # varlen flash: dropout, causal, debug mask
 _HEAD_DIM, _FFN_WIDTH = 64, 512  # `lightglue_ops`' shapes
 _TOKEN_BYTES = 4096  # CUDA: pairs per packed forward while their tokens' layer working set fits in L2 at this size
+_CHUNK = 256  # tokens per block of `lightglue_ops.adapt` and `compact`
 
 Features = tuple[dict[str, torch.Tensor], dict[str, torch.Tensor]]  # upstream's `image0`, `image1` dicts
 Match = tuple[torch.Tensor, torch.Tensor]  # `[S, 2]` keypoint index pairs, `[S]` scores
@@ -158,7 +159,8 @@ def prepare(net: LightGlue, *, half: bool = False, fused: bool = False) -> Weigh
     `half`: float16 GEMM operands with float32 accumulation on CUDA when PyTorch has `addmm(out_dtype=)`; otherwise
     float32 as upstream. `fused` (with `half`, 64-wide heads, 256-wide descriptors): the rotary split, the FFN's
     LayerNorm + GELU and the residual add in `lightglue_ops` kernels, with the GEMM biases (`mm` instead of `addmm`;
-    cuBLAS can pick another kernel for it, so results may differ in the last bits).
+    cuBLAS can pick another kernel for it, so results may differ in the last bits), and the early stop / pruning step
+    in two (same bits).
     """
     with torch.no_grad():
         return Weights(net, half=half, fused=fused)
@@ -221,18 +223,35 @@ class _Packed:
         projected = F.linear(kpts, w.wr)  # upstream `LearnableFourierPositionalEncoding`
         self.cos = projected.cos().repeat_interleave(2, -1)[:, None]
         self.sin = projected.sin().repeat_interleave(2, -1)[:, None]
+        self.pruning_th = net.pruning_min_kpts(device) if net.conf.width_confidence > 0 else None
         self._layout(lens)
         self.ind = torch.arange(kpts.shape[0], device=device) - self.cu[self.seg]  # keypoint index
 
-    def _layout(self, lens: list[int]) -> None:
+    def _layout(self, lens: list[int], tail: list[int] | None = None) -> torch.Tensor:
+        """Segment lengths `lens`: one upload of the attention layout, the pruned segments and `tail` (returned)."""
         s = len(lens)
         self.lens = lens
         self.offsets = offsets = list(itertools.accumulate(lens, initial=0))
         partner = [offsets[j ^ 1] for j in range(s)]
         used = [lens[j ^ 1] for j in range(s)]
-        layout = device_tensor(offsets + partner + offsets[-1:] + used, device=self.device, dtype=torch.int32)
-        self.cu, self.cuk, self.used = layout[: s + 1], layout[s + 1 : 2 * s + 2], layout[2 * s + 2 :]
-        self.seg = torch.arange(s, device=self.device).repeat_interleave(self.cu.diff(), output_size=offsets[-1])
+        th = self.pruning_th
+        self.big = [th is not None and n > th for n in lens]  # pruned after this layer (upstream `do_point_pruning`)
+        self.chunks = -(-max(lens) // _CHUNK)
+        layout = device_tensor(
+            offsets + partner + offsets[-1:] + used + self.big + (tail or []), device=self.device, dtype=torch.int32
+        )
+        self.cu, self.cuk = layout[: s + 1], layout[s + 1 : 2 * s + 2]
+        self.used, self.prune = layout[2 * s + 2 : 3 * s + 2], layout[3 * s + 2 : 4 * s + 2]
+        self._seg: torch.Tensor | None = None
+        return layout[4 * s + 2 :]
+
+    @property
+    def seg(self) -> torch.Tensor:
+        """Each token's segment (made on first use: the `lightglue_ops` path needs none)."""
+        if self._seg is None:
+            s, t = len(self.lens), self.offsets[-1]
+            self._seg = torch.arange(s, device=self.device).repeat_interleave(self.cu.diff(), output_size=t)
+        return self._seg
 
     def run(self, results: list[Match]) -> None:
         """The transformer layers with per-pair early stop and pruning; every pair's head result into `results`."""
@@ -326,14 +345,45 @@ class _Packed:
 
     def _adapt(self, i: int, layer: _Layer, results: list[Match]) -> bool:
         """Upstream's early stop and pruning after layer `i` per pair; `False` once no pair is left."""
-        net, conf = self.net, self.net.conf
+        conf = self.net.conf
         early = conf.depth_confidence > 0
-        threshold = self.w.thresholds[i]
-        pruning_th = net.pruning_min_kpts(self.device)
-        big = [conf.width_confidence > 0 and n > pruning_th for n in self.lens]
-        if not early and not any(big):
+        if not early and not any(self.big):
             return True
-        token, matchability = self._confidences(i, layer, early=early, prune=any(big))
+        threshold = self.w.thresholds[i]
+        chunked = None
+        if self.w.ops is not None and layer.tm is not None:
+            weight, bias = layer.tm
+            logits = torch.addmm(bias, self.x, weight)  # [T, 2] token confidence | matchability
+            min_match = 1 - conf.width_confidence
+            keep, chunk_counts = self.w.ops.adapt(
+                logits, self.cu, self.prune, self.chunks, threshold, min_match, early=early
+            )
+            chunked = chunk_counts.tolist()  # the layer's one host sync
+            counts = [[sum(c[0] for c in seg), sum(c[1] for c in seg)] for seg in chunked]
+        else:
+            keep, counts = self._counts(i, layer, threshold, early=early)
+        stopped = set()
+        if early:
+            depth = np.float32(conf.depth_confidence)
+            for k, num in enumerate(self.num_points):
+                if _confident(counts[2 * k][0] + counts[2 * k + 1][0], num, cuda=self.cuda) > depth:
+                    stopped.add(k)
+            self._head(i, sorted(stopped), results)
+        lens = [kept for _, kept in counts]
+        # a pair with an emptied side keeps the empty result (upstream: no keypoints)
+        going = [k for k in range(len(self.pairs)) if k not in stopped and lens[2 * k] and lens[2 * k + 1]]
+        if going and chunked is not None:
+            self._compact(cast("torch.Tensor", keep), going, lens, chunked)
+        elif going:
+            self._select(keep, going, lens)
+        return bool(going)
+
+    def _counts(
+        self, i: int, layer: _Layer, threshold: float, *, early: bool
+    ) -> tuple[torch.Tensor | None, list[list[int]]]:
+        """Per segment `[tokens below the confidence threshold, kept tokens]` and the keep mask (`None`: no pruning)."""
+        conf = self.net.conf
+        token, matchability = self._confidences(i, layer, early=early, prune=any(self.big))
         columns = []
         if token is not None:  # early
             columns.append(token < threshold)
@@ -342,24 +392,13 @@ class _Packed:
             keep = matchability > (1 - conf.width_confidence)
             if token is not None:  # low-confidence points are never pruned
                 keep |= token <= threshold
-            if not all(big):
-                keep |= ~device_tensor(big, device=self.device)[self.seg]
+            if not all(self.big):
+                keep |= (self.prune == 0)[self.seg]
             columns.append(keep)
         counts = torch.zeros(len(self.lens), len(columns), dtype=torch.int32, device=self.device)
         counts = counts.index_add_(0, self.seg, torch.stack(columns, 1).int()).tolist()  # the layer's one host sync
-        stopped = set()
-        if early:
-            depth = np.float32(conf.depth_confidence)
-            for k, num in enumerate(self.num_points):
-                if _confident(counts[2 * k][0] + counts[2 * k + 1][0], num, cuda=self.cuda) > depth:
-                    stopped.add(k)
-            self._head(i, sorted(stopped), results)
-        lens = [row[-1] if b else n for row, b, n in zip(counts, big, self.lens, strict=True)]
-        # a pair with an emptied side keeps the empty result (upstream: no keypoints)
-        going = [k for k in range(len(self.pairs)) if k not in stopped and lens[2 * k] and lens[2 * k + 1]]
-        if going:
-            self._select(keep, going, lens)
-        return bool(going)
+        rows = zip(counts, self.big, self.lens, strict=True)
+        return keep, [[row[0] if early else 0, row[-1] if b else n] for row, b, n in rows]
 
     def _confidences(
         self, i: int, layer: _Layer, *, early: bool, prune: bool
@@ -381,6 +420,27 @@ class _Packed:
         token = x.new_empty(x.shape[0])
         token[i0], token[i1] = token0[0], token1[0]
         return token
+
+    def _compact(self, keep: torch.Tensor, going: list[int], lens: list[int], chunked: list[list[list[int]]]) -> None:
+        """`_select` in one `lightglue_ops.compact`: each chunk's kept count (`chunked`) gives its first new row."""
+        lens = [lens[j] for k in going for j in (2 * k, 2 * k + 1)]
+        size = sum(lens)
+        if size == self.x.shape[0]:
+            return
+        dst = [-1] * (len(self.lens) * self.chunks)
+        row = 0
+        for j in (j for k in going for j in (2 * k, 2 * k + 1)):
+            for c, (_, kept) in enumerate(chunked[j]):
+                dst[j * self.chunks + c] = row
+                row += kept
+        cu, chunks = self.cu, self.chunks  # the current layout, for the gather
+        new = self._layout(lens, dst).view(-1, chunks)
+        ops = self.w.ops
+        self.x, self.xh, self.cos, self.sin, self.ind = ops.compact(
+            keep, cu, new, self.x, self.cos, self.sin, self.ind, size
+        )
+        self.pairs = [self.pairs[k] for k in going]
+        self.num_points = [self.num_points[k] for k in going]
 
     def _select(self, keep: torch.Tensor | None, going: list[int], lens: list[int]) -> None:
         """Keep the tokens in `keep` of the pairs in `going` (positions)."""

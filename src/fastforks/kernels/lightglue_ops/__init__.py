@@ -5,7 +5,9 @@ buffers about 25 times around the 8 GEMMs and 2 attention calls (a copy, a stack
 rotary encoding; LayerNorm, GELU and a cast in each FFN; the residual add and its float16 copy). Here:
 - `qkv_rope`: the self-attention's split of the interleaved Wqkv output and the rotary encoding of q and k;
 - `ln_gelu`: the FFN's LayerNorm, GELU and cast to the float16 operand of its second GEMM;
-- `residual`: the residual add and the float16 copy the next GEMMs read.
+- `residual`: the residual add and the float16 copy the next GEMMs read;
+- `adapt`, `compact`: the early stop and pruning after a layer (the decisions' counts per segment, then the kept tokens
+  gathered to their new rows), about 25 small PyTorch ops.
 
 Each takes its GEMM's float32 product without the bias and adds the bias first: `mm(out_dtype=float32)` costs ~17 us of
 host time per call, `addmm` with the bias ~33 us. With a float32 output, `acc + bias` rounds once either way.
@@ -19,14 +21,21 @@ import torch
 
 from fastforks._core.kernels import cubin_library
 
-SIGNATURES = {"qkv_rope64_f32": "pppppppli", "ln_gelu512_f32": "ppppplf", "residual_shadow_f32": "ppppli"}
+SIGNATURES = {
+    "qkv_rope64_f32": "pppppppli",
+    "ln_gelu512_f32": "ppppplf",
+    "residual_shadow_f32": "ppppli",
+    "adapt_counts": "pppppffi",
+    "compact256_f32": "pppppppppppp",
+}
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 HEAD_DIM = 64
 WIDTH = 512  # the FFN's hidden width (2 x the descriptor dim 256)
+CHUNK = 256  # tokens per block of `adapt` and `compact`
 
 
-def _ok(*tensors: torch.Tensor, dtype: torch.dtype = torch.float32) -> bool:
-    return all(t.dtype == dtype and t.is_cuda and t.is_contiguous() and t.data_ptr() % 16 == 0 for t in tensors)
+def _ok(*tensors: torch.Tensor, dtype: torch.dtype = torch.float32, align: int = 16) -> bool:
+    return all(t.dtype == dtype and t.is_cuda and t.is_contiguous() and t.data_ptr() % align == 0 for t in tensors)
 
 
 def qkv_rope(
@@ -94,3 +103,86 @@ def residual(x: torch.Tensor, y: torch.Tensor, y_bias: torch.Tensor, shadow: tor
     n = t * c // 4
     if n:
         load(x.device).launch("residual_shadow_f32", (-(-n // 256), 1, 1), (256, 1, 1), x, y, y_bias, shadow, t, c // 4)
+
+
+def adapt(  # noqa: PLR0913, PLR0917 - the kernel's own arguments
+    logits: torch.Tensor,
+    cu: torch.Tensor,
+    prune: torch.Tensor,
+    chunks: int,
+    threshold: float,
+    min_match: float,
+    *,
+    early: bool,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Early stop and pruning after a layer per segment `[cu[s], cu[s + 1])`, in `chunks` chunks of 256 tokens.
+
+    `logits` float32 `[T, 2]`: token confidence and matchability before their sigmoid; `cu` int32 `[S + 1]`; `prune`
+    int32 `[S]`: whether the segment is pruned. Returns `keep` uint8 `[T]` (`not prune or sigmoid(m) > min_match or
+    (early and sigmoid(c) <= threshold)`) and int32 `[S, chunks, 2]` counts per chunk: tokens with `sigmoid(c) <
+    threshold`, kept tokens. The bits of these float32 PyTorch ops.
+    """
+    s = prune.shape[0]
+    if (
+        logits.ndim != 2  # noqa: PLR2004 - [T, 2]
+        or logits.shape[1] != 2  # noqa: PLR2004
+        or cu.shape != (s + 1,)
+        or not _ok(logits)
+        or not _ok(cu, prune, dtype=torch.int32, align=4)
+    ):
+        msg = "lightglue_ops.adapt: contiguous float32 [T, 2] logits, int32 [S + 1] cu and [S] prune on the GPU"
+        raise ValueError(msg)
+    keep = logits.new_empty(logits.shape[0], dtype=torch.uint8)
+    counts = logits.new_empty(s, chunks, 2, dtype=torch.int32)
+    if s and chunks:
+        load(logits.device).launch(
+            "adapt_counts", (chunks, s, 1), (CHUNK, 1, 1), logits, cu, prune, keep, counts, threshold, min_match, early
+        )
+    return keep, counts
+
+
+def compact(  # noqa: PLR0913, PLR0917 - the kernel's own arguments
+    keep: torch.Tensor,
+    cu: torch.Tensor,
+    dst: torch.Tensor,
+    x: torch.Tensor,
+    cos: torch.Tensor,
+    sin: torch.Tensor,
+    ind: torch.Tensor,
+    rows: int,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    """The tokens in `keep` (uint8 `[T]`) of `adapt`'s chunks, in order, to `rows` new rows.
+
+    `cu` int32 `[S + 1]` segment starts; `dst` int32 `[S, chunks]`: the new row of each chunk's first kept token, -1
+    for a dropped segment. Returns float32 `x2` `[rows, 256]`, its float16 copy in the first 256 columns of `shadow2`
+    `[rows, 512]` (the rest unset), and the kept rows of `cos`, `sin` (float32 `[T, 1, 64]`) and `ind` (int64 `[T]`).
+    """
+    t, s = keep.shape[0], cu.shape[0] - 1
+    if (
+        x.shape != (t, WIDTH // 2)
+        or {cos.shape, sin.shape} != {(t, 1, HEAD_DIM)}
+        or ind.shape != (t,)
+        or dst.ndim != 2  # noqa: PLR2004 - [S, chunks]
+        or dst.shape[0] != s
+        or not _ok(x, cos, sin)
+        or not _ok(keep, dtype=torch.uint8, align=1)
+        or not _ok(cu, dst, dtype=torch.int32, align=4)
+        or not _ok(ind, dtype=torch.int64)
+    ):
+        msg = (
+            "lightglue_ops.compact: contiguous uint8 [T] keep, int32 [S + 1] cu, [S, chunks] dst, float32 [T, 256] x,"
+            " [T, 1, 64] cos, sin, int64 [T] ind on the GPU"
+        )
+        raise ValueError(msg)
+    out = (
+        x.new_empty(rows, WIDTH // 2),
+        x.new_empty(rows, WIDTH, dtype=torch.float16),
+        cos.new_empty(rows, 1, HEAD_DIM),
+        sin.new_empty(rows, 1, HEAD_DIM),
+        ind.new_empty(rows),
+    )
+    if rows and s and dst.shape[1]:
+        load(x.device).launch(
+            "compact256_f32", (dst.shape[1], s, 1), (CHUNK, 1, 1), keep, cu, dst, x, cos, sin, ind, *out
+        )
+    return out
