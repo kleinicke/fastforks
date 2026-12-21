@@ -29,7 +29,7 @@ from fastforks.shared import mlx_wrap, swin_v1
 from fastforks.shared.cnn_kernels import CL, Patched, bn_affine
 from fastforks.shared.cuda_graphs import TunableImageGraph
 
-from .net.birefnet import CAT_RESIZED, INTERPOLATE, BiRefNet
+from .net.birefnet import CAT_RESIZED, INTERPOLATE, SUM_CAT, BiRefNet
 from .net.modules.aspp import ASPPDeformable, _ASPPModuleDeformable
 from .params import Params
 
@@ -185,10 +185,12 @@ class Kernels(_Matting):
         resize = cast("ContextVar[Callable[..., torch.Tensor]]", INTERPOLATE)
         cat = cast("ContextVar[Callable[..., torch.Tensor] | None]", CAT_RESIZED)
         token, cat_token = resize.set(bilinear_cl.interpolate), cat.set(bilinear_cl.cat_resized)
+        sum_token = SUM_CAT.set(True)
         try:
             with fp16_accumulate():  # the Swin patch-merging GEMMs
                 return self.net(x)[-1]
         finally:
+            SUM_CAT.reset(sum_token)
             cat.reset(cat_token)
             resize.reset(token)
 

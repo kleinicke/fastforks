@@ -17,7 +17,7 @@ from fastforks._core.half import fp16_accumulate
 from fastforks._core.upload import capture_uploads
 from fastforks.kernels import vit_gemm, window_norm
 from fastforks.matting.models.birefnet import model
-from fastforks.matting.models.birefnet.net.birefnet import image2patches
+from fastforks.matting.models.birefnet.net.birefnet import SUM_CAT, _cat_tail, _sum, image2patches
 from fastforks.matting.models.birefnet.net.modules.aspp import _ASPPModuleDeformable
 from fastforks.shared.swin_v1 import SwinTransformer, fast
 from fastforks.shared.swin_v1.fast import _geometry, geometry_stamp
@@ -44,6 +44,23 @@ def test_image2patches() -> None:
         [x[:, c, i * 2 : i * 2 + 2, j * 2 : j * 2 + 2] for c in range(3) for i in range(2) for j in range(3)], 1
     )
     assert torch.equal(got, want)
+
+
+@pytest.mark.parametrize("fused", [False, True], ids=["upstream", "sum-cat"])
+def test_sum_cat_is_the_concatenation(*, fused: bool) -> None:
+    """The decoder's `cat((a + b, tail), 1)` as `_sum` + `_cat_tail`: the same values, channels-last when fused."""
+    g = torch.Generator().manual_seed(0)
+    a, b, tail = (
+        torch.randn(1, c, 6, 10, generator=g).half().contiguous(memory_format=torch.channels_last) for c in (8, 8, 3)
+    )
+    token = SUM_CAT.set(fused)
+    try:
+        got = _cat_tail(_sum(a, b, tail.shape[1]), tail)
+        assert torch.equal(_sum(a, b, 0), a + b)  # no detail branch: the plain sum
+    finally:
+        SUM_CAT.reset(token)
+    assert torch.equal(got, torch.cat((a + b, tail), 1))
+    assert got.is_contiguous(memory_format=torch.channels_last)
 
 
 def test_merged_offset_conv() -> None:

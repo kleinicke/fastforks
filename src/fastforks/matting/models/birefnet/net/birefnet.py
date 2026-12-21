@@ -30,6 +30,32 @@ def _cat_resized(x, x_):
         return cat_resized(x, x_, align_corners=True)
     return torch.cat([x, interpolate(x_, size=x.shape[2:], mode='bilinear', align_corners=True)], dim=1)
 
+
+# fastforks: the decoder's `cat((a + b, detail), 1)` with the sum written straight into the concatenation's first
+# channels, the kernels backend's choice (`SUM_CAT`, fp16 channels-last; same values, one read and write of the sum
+# less). `_sum` defers the sum to `_cat_tail`, which allocates the result where the cat did.
+SUM_CAT = contextvars.ContextVar('SUM_CAT', default=False)
+
+
+class _Sum:
+    def __init__(self, a, b):
+        self.a, self.b, self.shape = a, b, a.shape  # `shape`: image2patches' patch_ref
+
+
+def _sum(a, b, tail_channels):
+    return _Sum(a, b) if tail_channels and SUM_CAT.get() else a + b
+
+
+def _cat_tail(x, tail):
+    if not isinstance(x, _Sum):
+        return torch.cat((x, tail), 1)
+    a, c = x.a, x.a.shape[1]
+    out = torch.empty((a.shape[0], c + tail.shape[1], *a.shape[2:]), device=a.device, dtype=a.dtype,
+                      memory_format=torch.channels_last)
+    torch.add(a, x.b, out=out[:, :c])
+    out[:, c:].copy_(tail)
+    return out
+
 from .modules.decoder_blocks import BasicDecBlk, ResBlk
 from .modules.lateral_blocks import BasicLatBlk
 from .modules.aspp import ASPP, ASPPDeformable
@@ -237,13 +263,13 @@ class Decoder(nn.Module):
             # >> Finally:
             p4 = p4 * gdt_attn_4
         _p4 = interpolate(p4, size=x3.shape[2:], mode='bilinear', align_corners=True)
-        _p3 = _p4 + self.lateral_block4(x3)
+        _p3 = _sum(_p4, self.lateral_block4(x3), self.ipt_blk4.conv_out.out_channels if self.config.dec_ipt else 0)  # fastforks: SUM_CAT
         # fastforks: free the consumed decoder workspaces before the larger stages.
         del p4, _p4
 
         if self.config.dec_ipt:
             patches_batch = image2patches(x, patch_ref=_p3, transformation='b c (hg h) (wg w) -> b (c hg wg) h w') if self.split else x
-            _p3 = torch.cat((_p3, self.ipt_blk4(interpolate(patches_batch, size=x3.shape[2:], mode='bilinear', align_corners=True))), 1)
+            _p3 = _cat_tail(_p3, self.ipt_blk4(interpolate(patches_batch, size=x3.shape[2:], mode='bilinear', align_corners=True)))
         p3 = self.decoder_block3(_p3)
         m3 = self.conv_ms_spvn_3(p3) if self.config.ms_supervision and self.training else None
         if self.config.out_ref:
@@ -265,12 +291,12 @@ class Decoder(nn.Module):
             # p3 = p3 * A_3^G
             p3 = p3 * gdt_attn_3
         _p3 = interpolate(p3, size=x2.shape[2:], mode='bilinear', align_corners=True)
-        _p2 = _p3 + self.lateral_block3(x2)
+        _p2 = _sum(_p3, self.lateral_block3(x2), self.ipt_blk3.conv_out.out_channels if self.config.dec_ipt else 0)  # fastforks: SUM_CAT
         del p3, _p3
 
         if self.config.dec_ipt:
             patches_batch = image2patches(x, patch_ref=_p2, transformation='b c (hg h) (wg w) -> b (c hg wg) h w') if self.split else x
-            _p2 = torch.cat((_p2, self.ipt_blk3(interpolate(patches_batch, size=x2.shape[2:], mode='bilinear', align_corners=True))), 1)
+            _p2 = _cat_tail(_p2, self.ipt_blk3(interpolate(patches_batch, size=x2.shape[2:], mode='bilinear', align_corners=True)))
         p2 = self.decoder_block2(_p2)
         m2 = self.conv_ms_spvn_2(p2) if self.config.ms_supervision and self.training else None
         if self.config.out_ref:
@@ -287,12 +313,12 @@ class Decoder(nn.Module):
             # >> Finally:
             p2 = p2 * gdt_attn_2
         _p2 = interpolate(p2, size=x1.shape[2:], mode='bilinear', align_corners=True)
-        _p1 = _p2 + self.lateral_block2(x1)
+        _p1 = _sum(_p2, self.lateral_block2(x1), self.ipt_blk2.conv_out.out_channels if self.config.dec_ipt else 0)  # fastforks: SUM_CAT
         del p2, _p2
 
         if self.config.dec_ipt:
             patches_batch = image2patches(x, patch_ref=_p1, transformation='b c (hg h) (wg w) -> b (c hg wg) h w') if self.split else x
-            _p1 = torch.cat((_p1, self.ipt_blk2(interpolate(patches_batch, size=x1.shape[2:], mode='bilinear', align_corners=True))), 1)
+            _p1 = _cat_tail(_p1, self.ipt_blk2(interpolate(patches_batch, size=x1.shape[2:], mode='bilinear', align_corners=True)))
         _p1 = self.decoder_block1(_p1)
         # fastforks: fp16 CUDA inference projects _p1 before the resize (below)
         strips = self.config.dec_ipt and _p1.is_cuda and _p1.dtype == torch.float16 and not self.training and not torch.compiler.is_compiling()
