@@ -70,8 +70,8 @@ def test_patches_and_samples_vs_float64(dtype: torch.dtype, b: int, h: int, w: i
         assert (pos.abs() > 1).any()
         want = F.grid_sample(ref[None], pos.double()[None], mode="bilinear", align_corners=True)[0]
         got = aliked_sddh.samples(levels, ib, (top, left), (h, w), kpts_wh, off, max_offset)
-        assert got.shape == (n, 128, m)
-        assert (got.double() - want.permute(1, 0, 2)).abs().max().item() < 3e-5
+        assert got.shape == (n, m, 128)
+        assert (got.double() - want.permute(1, 2, 0)).abs().max().item() < 3e-5
 
 
 def _net(seed: int, *, fp16: bool) -> ALIKED:

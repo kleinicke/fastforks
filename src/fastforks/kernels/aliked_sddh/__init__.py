@@ -5,7 +5,8 @@ PyTorch that is a gather of the fine level, three `grid_sample`s of the coarse l
 the 3 x 3 patches and again for the four corners of each of the 16 deformable samples: about 2.1 ms per image for
 2048 keypoints. `patches` and `samples` read the channels-last levels directly (vector loads of 16 channels per thread),
 upsample the coarse levels at the pixel (`align_corners`), normalize per pixel and write the patches `[N, 128, 3, 3]`
-and the bilinearly interpolated samples (zero padding, as `grid_sample`) `[N, 128, M]` in float32.
+and the bilinearly interpolated samples (zero padding, as `grid_sample`) `[N, M, 128]` in float32: rows, so SDDH's
+1 x 1 `sf_conv` and its aggregation are two plain float32 GEMMs.
 
 Plain float32 arithmetic: close to the PyTorch path, not its bits (other summation order).
 """
@@ -91,7 +92,7 @@ def samples(  # noqa: PLR0913, PLR0917 - the levels, the image's place, the keyp
     offsets: torch.Tensor,
     max_offset: float,
 ) -> torch.Tensor:
-    """The normalized map of image `ib` sampled at the keypoints plus their offsets: `[N, 128, M]`.
+    """The normalized map of image `ib` sampled at the keypoints plus their offsets: `[N, M, 128]`.
 
     `offsets`: SDDH's `offset_conv` output `[N, 2 M, ...]` (x offsets first), clamped to +-`max_offset` here; bilinear
     with zero padding outside the image (`grid_sample`, `align_corners`). Other arguments as `patches`.
@@ -100,7 +101,7 @@ def samples(  # noqa: PLR0913, PLR0917 - the levels, the image's place, the keyp
     n = len(kpts_wh)
     off = offsets.reshape(n, -1).float().contiguous()
     m = off.shape[1] // 2
-    out = torch.empty(n, 128, m, device=kpts_wh.device)
+    out = torch.empty(n, m, 128, device=kpts_wh.device)
     if n and m:
         grid = (-(-n * m // BLOCK[0]), 1, 1)
         load(kpts_wh.device).launch(f"aliked_sddh_sample_{suffix}", grid, BLOCK, *args, off, n, m, max_offset, out)

@@ -77,7 +77,8 @@ def fuse_describe(aliked: ALIKED) -> None:
     """Read SDDH's patches and samples of the normalized map from the levels in `aliked_sddh` kernels (LightGlue).
 
     After `install`. The pixel gathers, coarse-level `grid_sample`s, concatenations and norms of `describe` become two
-    kernel launches per image: the same descriptors up to float32 rounding.
+    kernel launches per image, and SDDH's 1 x 1 `sf_conv` and aggregation two float32 GEMMs on the samples' rows: the
+    descriptors of `describe` with exact float32 convolutions, up to rounding (cuDNN runs `sf_conv` in TF32 by default).
     """
     if aliked.desc_head.kernel_size != aliked_sddh.PATCH:
         msg = "aliked_sddh covers SDDH's 3 x 3 patches"
@@ -365,6 +366,9 @@ def _fused_describe(
     wh = device_tensor([[w - 1, h - 1]], device=levels[0].device)
     max_offset = max(h, w) / 4.0
     maps = aliked_sddh.prepare(levels)
+    # sf_conv (1 x 1) and the aggregation as float32 GEMMs on the samples' rows (cuDNN would run the conv in TF32)
+    sf_conv = head.sf_conv
+    agg = cast("torch.Tensor", head.agg_weights).flatten(0, 1)  # [n_pos * C, C]
     descriptors = []
     for ib, kptsi in enumerate(keypoints):
         if not len(kptsi):
@@ -374,9 +378,9 @@ def _fused_describe(
         kptsi_wh = (kptsi / 2 + 0.5) * wh
         patch = aliked_sddh.patches(maps, ib, offset, size, kptsi_wh)  # [N_kpts, C, ps, ps]
         off = head.offset_conv(patch)  # [N_kpts, 2*n_pos, 1, 1], clamped in the kernel
-        features = aliked_sddh.samples(maps, ib, offset, size, kptsi_wh, off, max_offset)  # [N_kpts, C, n_pos]
-        features = torch.selu_(head.sf_conv(features[..., None])).squeeze(-1)  # [N_kpts, C, n_pos]
-        descs = torch.einsum("ncp,pcd->nd", features, head.agg_weights)  # [N_kpts, C]
+        features = aliked_sddh.samples(maps, ib, offset, size, kptsi_wh, off, max_offset)  # [N_kpts, n_pos, C]
+        features = torch.selu_(F.linear(features, sf_conv.weight[:, :, 0, 0], sf_conv.bias))  # [N_kpts, n_pos, C]
+        descs = features.flatten(1) @ agg  # [N_kpts, C]
         descriptors.append(F.normalize(descs, p=2.0, dim=1))
     return descriptors
 

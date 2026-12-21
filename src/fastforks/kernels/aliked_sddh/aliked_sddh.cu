@@ -6,7 +6,7 @@
 // the pixels SDDH reads:
 //   aliked_sddh_patch_*:  the 3 x 3 patch of each keypoint (get_patches' clamped corner) -> out [N, 128, 9]
 //   aliked_sddh_sample_*: the M deformable samples of each keypoint (offsets clamped to +-max_offset, grid_sample
-//                         bilinear with zero padding, align_corners) -> out [N, 128, M]
+//                         bilinear with zero padding, align_corners) -> out [N, M, 128] (rows for sf_conv's GEMM)
 // A block covers 32 points x 128 channels; each thread loads 16 channels of a pixel as vectors (8 thread rows).
 #include <cuda_fp16.h>
 
@@ -61,12 +61,12 @@ __device__ __forceinline__ void ldv(const float* p, float* f) {
 }
 
 // The K corner pixels' (padded rows Y, columns X) normalized values of this thread's channels, weighted by w and summed
-// over the corners (K = 1: the value itself), written to o[c * stride] if valid.
-template <typename T, int K>
+// over the corners (K = 1: the value itself): store(c, value) for c = 0 .. kGroupC - 1 in order, if valid.
+template <typename T, int K, class Store>
 __device__ __forceinline__ void normalized(const T* __restrict__ fine, const T* __restrict__ l2, const T* __restrict__ l3,
                                            const T* __restrict__ l4, int hp, int wp, const int (&Y)[K],
-                                           const int (&X)[K], const float (&w)[K], float* __restrict__ o, int stride,
-                                           bool valid) {
+                                           const int (&X)[K], const float (&w)[K], bool valid,
+                                           Store store) {
   __shared__ float ss_all[kGroups][K][kPoints];
   const int g = threadIdx.y, lane = threadIdx.x, level = g / kLevelGroups, c0 = (g % kLevelGroups) * kGroupC;
   const int shift = level == 1 ? 1 : (level == 2 ? 3 : 5);
@@ -116,18 +116,10 @@ __device__ __forceinline__ void normalized(const T* __restrict__ fine, const T* 
   if (!valid) return;
 #pragma unroll
   for (int c = 0; c < kGroupC; ++c) {
-    float vk[K];
+    float a = K == 1 ? __fdiv_rn(v[0][c], norm[0]) : __fmul_rn(__fdiv_rn(v[0][c], norm[0]), w[0]);
 #pragma unroll
-    for (int k = 0; k < K; ++k) vk[k] = v[k][c];
-    float a;
-    if (K == 1) {
-      a = __fdiv_rn(vk[0], norm[0]);
-    } else {
-      a = __fmul_rn(__fdiv_rn(vk[0], norm[0]), w[0]);
-#pragma unroll
-      for (int k = 1; k < K; ++k) a = __fadd_rn(a, __fmul_rn(__fdiv_rn(vk[k], norm[k]), w[k]));
-    }
-    o[(long)c * stride] = a;
+    for (int k = 1; k < K; ++k) a = __fadd_rn(a, __fmul_rn(__fdiv_rn(v[k][c], norm[k]), w[k]));
+    store(c, a);
   }
 }
 
@@ -147,7 +139,7 @@ __device__ __forceinline__ void patch(const T* fine, const T* l2, const T* l3, c
   const int Y[1] = {(int)cy + j / kPatch + top}, X[1] = {(int)cx + j % kPatch + left};
   const float wt[1] = {1.f};
   float* o = out + (long)kp * kC * kPix + (long)threadIdx.y * kGroupC * kPix + j;
-  normalized<T, 1>(fine, l2, l3, l4, hp, wp, Y, X, wt, o, kPix, valid);
+  normalized<T, 1>(fine, l2, l3, l4, hp, wp, Y, X, wt, valid, [&](int c, float a) { o[c * kPix] = a; });
 }
 
 template <typename T>
@@ -178,8 +170,12 @@ __device__ __forceinline__ void sample(const T* fine, const T* l2, const T* l3, 
     X[k] = (int)fminf(fmaxf(cxs[k], 0.f), wm1) + left;
     Y[k] = (int)fminf(fmaxf(cys[k], 0.f), hm1) + top;
   }
-  float* o = out + (long)kp * kC * m + (long)threadIdx.y * kGroupC * m + p;
-  normalized<T, 4>(fine, l2, l3, l4, hp, wp, Y, X, wt, o, m, valid);
+  float4* o = reinterpret_cast<float4*>(out + (long)i * kC + threadIdx.y * kGroupC);  // row kp * m + p
+  float q[4];
+  normalized<T, 4>(fine, l2, l3, l4, hp, wp, Y, X, wt, valid, [&](int c, float a) {
+    q[c % 4] = a;
+    if (c % 4 == 3) o[c / 4] = make_float4(q[0], q[1], q[2], q[3]);
+  });
 }
 
 }  // namespace
