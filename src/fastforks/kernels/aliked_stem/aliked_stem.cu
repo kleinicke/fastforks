@@ -10,6 +10,9 @@
 //   autocast network's precision (float16 operands, float32 accumulation; see namespace fine): the pool in float16
 //   channels last (block2's input), the first level SELU(conv1(x1)) in float16 channels last (the descriptors read it)
 //   and the first level's float32 score-head term.
+// aliked_block2_f16: the float16 ALIKED's block2 on the pool (3x3 conv 16->32, BatchNorm, SELU, 3x3 conv 32->32,
+//   BatchNorm, plus the 1x1 downsample, SELU), the second level SELU(conv2(x2)) and block3's input, the 4x4 average
+//   pool of x2, on tensor cores in the same precision (see namespace b2). One 128-thread block per 16 x 16 tile.
 // aliked_score_f32: the score-head input (first level + the coarse levels' 8-channel terms upsampled bilinearly,
 //   align_corners), SELU, three 3x3 convolutions (8->4->4->1) with SELU, sigmoid; writes the unpadded score map. A
 //   256-thread block walks down a strip of 58 columns, 96 rows, two rows per step (see namespace score).
@@ -534,6 +537,238 @@ extern "C" __global__ void __launch_bounds__(128, 3) aliked_stem_fine_f16(
           so[static_cast<size_t>(2 * t + e) * hp * wp + 8] = s[2 + e];
         }
       }
+  }
+}
+
+// aliked_block2_f16: implicit GEMMs on mma.sync (float16 operands, float32 accumulation), k16 steps of B fragments
+// read per lane from params (L1). conv1 + bn1 + SELU run on the 18 x 18 positions of the tile plus a 1-pixel halo
+// (21 m-tiles of 16 positions in row-major order, k = the 16 input channels of one tap) and write float16 to shared
+// memory, zero outside the image (conv2's padding). Each warp then owns 4 tile rows: conv2 (k = 16 channels of one
+// tap), times bn2's scale in float32, then the downsample (k = the input pixel's 16 channels) accumulates on top;
+// + shift (bn2's and the downsample bias), SELU gives x2 in float32. Every weight is rounded to float16 as autocast
+// rounds it; the activations are rounded fewer times. The 4x4 pool sums the warp's 4 rows and 4 columns of x2; the
+// projection reads x2's C fragments as A fragments (float16, as autocast rounds x2).
+namespace b2 {
+constexpr int BH = 16, BW = 16, WARPS = BH / 4;  // output tile: 4 rows per warp, one m-tile of 16 pixels per row
+constexpr int MH = BH + 2, MW = BW + 2;          // conv1 output (conv2 input) tile
+constexpr int BIH = BH + 4, BIW = BW + 4;          // input tile
+constexpr int NM = MH * MW;                      // 324 conv1 positions
+constexpr int MT = (NM + 15) / 16;               // 21 conv1 m-tiles
+constexpr int MC = 6;                            // conv1 m-tiles per warp pass (m0, m0 + WARPS, ...): one pass
+// B fragments in params, uint2 per lane of each (k16 x n8) tile
+constexpr int F1 = 0;        // conv1: [tap 9][n tile 4], k = ci
+constexpr int F2 = F1 + 36;  // conv2: [tap 9][k half 2][n tile 4], k = ci % 16
+constexpr int FD = F2 + 72;  // downsample: [n tile 4], k = ci
+constexpr int FP = FD + 4;   // projection: [k half 2][n tile 4]
+constexpr int NF = FP + 8;   // 120 tiles, then float32 bn1 scale, bn1 shift, bn2 scale, x2 shift ([32] each)
+// mid: 32 float16 channels per position, the 8-channel chunk c at (c ^ (p / 2) % 4): an ldmatrix's 8 consecutive
+// positions hit 8 different 16-byte bank groups
+__device__ __forceinline__ int moff(int p, int c) { return p * 32 + ((c ^ ((p >> 1) & 3)) << 3); }
+}  // namespace b2
+
+// x [B, hp2, wp2, 16] float16 (stem_fine's pool, channels last), hp2 and wp2 multiples of 16; level2
+// [B, hp2, wp2, 32] and pool4 [B, hp2 / 4, wp2 / 4, 32] float16 channels last. grid (wp2 / 16, hp2 / 16, B),
+// block 128.
+extern "C" __global__ void __launch_bounds__(32 * b2::WARPS, 2) aliked_block2_f16(
+    const __half* __restrict__ x, int hp2, int wp2, const uint32_t* __restrict__ params, __half* __restrict__ level2,
+    __half* __restrict__ pool4) {
+  using namespace fine;
+  using namespace b2;
+  __shared__ __align__(16) __half in[BIH * BIW * 16];  // input tile (aoff layout); later the level-2 staging
+  __shared__ __align__(16) __half mid[NM * 32];
+  static_assert(sizeof(in) >= WARPS * 1024, "the level-2 staging (1 KB per warp) reuses the input tile");
+  const int tid = threadIdx.x, lane = tid % 32, warp = tid / 32, g = lane / 4, t = lane % 4;
+  const int b = blockIdx.z, y0 = blockIdx.y * BH, x0 = blockIdx.x * BW;
+  const uint2* __restrict__ frag = reinterpret_cast<const uint2*>(params);
+  const float* __restrict__ vec = reinterpret_cast<const float*>(params + NF * 64);
+
+  const __half* __restrict__ xb = x + static_cast<size_t>(b) * hp2 * wp2 * 16;
+  for (int i = tid; i < BIH * BIW * 2; i += 32 * WARPS) {
+    const int p = i / 2, c = i % 2, py = y0 - 2 + p / BIW, px = x0 - 2 + p % BIW;
+    uint4 v = make_uint4(0u, 0u, 0u, 0u);  // conv1's zero padding
+    if (py >= 0 && py < hp2 && px >= 0 && px < wp2)
+      v = __ldg(reinterpret_cast<const uint4*>(xb + (static_cast<size_t>(py) * wp2 + px) * 16) + c);
+    *reinterpret_cast<uint4*>(&in[aoff(p, c)]) = v;
+  }
+  float s1[4][2], t1[4][2];  // bn1 of this lane's channels nt * 8 + 2t + e
+#pragma unroll
+  for (int nt = 0; nt < 4; ++nt)
+#pragma unroll
+    for (int e = 0; e < 2; ++e) {
+      s1[nt][e] = vec[nt * 8 + 2 * t + e];
+      t1[nt][e] = vec[32 + nt * 8 + 2 * t + e];
+    }
+  __syncthreads();
+
+  // conv1 + bn1 + SELU -> mid
+#pragma unroll 1
+  for (int m0 = warp; m0 < MT; m0 += WARPS * MC) {
+    int base[MC];  // input position of this lane's ldmatrix row at tap (0, 0)
+#pragma unroll
+    for (int j = 0; j < MC; ++j) {
+      const int p = min((m0 + j * WARPS) * 16 + lane % 16, NM - 1);
+      base[j] = (p / MW) * BIW + p % MW;
+    }
+    float acc[MC][4][4];
+#pragma unroll
+    for (int j = 0; j < MC; ++j)
+#pragma unroll
+      for (int nt = 0; nt < 4; ++nt)
+#pragma unroll
+        for (int c = 0; c < 4; ++c) acc[j][nt][c] = 0.f;
+#pragma unroll
+    for (int tap = 0; tap < 9; ++tap) {
+      const int d = (tap / 3) * BIW + tap % 3;
+      uint2 bw[4];
+#pragma unroll
+      for (int nt = 0; nt < 4; ++nt) bw[nt] = __ldg(&frag[(F1 + tap * 4 + nt) * 32 + lane]);
+#pragma unroll
+      for (int j = 0; j < MC; ++j)
+        if (m0 + j * WARPS < MT) {
+          uint32_t a[4];
+          ldsm4(a, &in[aoff(base[j] + d, lane / 16)]);
+#pragma unroll
+          for (int nt = 0; nt < 4; ++nt) mma(acc[j][nt], a, bw[nt]);
+        }
+    }
+#pragma unroll
+    for (int j = 0; j < MC; ++j)
+#pragma unroll
+      for (int rr = 0; rr < 2; ++rr) {
+        const int p = (m0 + j * WARPS) * 16 + g + 8 * rr;
+        if (p < NM) {
+          const int py = y0 - 1 + p / MW, px = x0 - 1 + p % MW;
+          const bool inside = py >= 0 && py < hp2 && px >= 0 && px < wp2;  // else conv2's zero padding
+#pragma unroll
+          for (int nt = 0; nt < 4; ++nt) {
+            const float v0 = inside ? selu_ex2(fmaf(acc[j][nt][2 * rr], s1[nt][0], t1[nt][0])) : 0.f;
+            const float v1 = inside ? selu_ex2(fmaf(acc[j][nt][2 * rr + 1], s1[nt][1], t1[nt][1])) : 0.f;
+            *reinterpret_cast<uint32_t*>(&mid[moff(p, nt) + 2 * t]) = pack2(v0, v1);
+          }
+        }
+      }
+  }
+  __syncthreads();
+
+  // conv2 + downsample: tile rows 4 warp + r, columns lane % 16 of the ldmatrix rows
+  float acc[4][4][4];
+#pragma unroll
+  for (int r = 0; r < 4; ++r)
+#pragma unroll
+    for (int nt = 0; nt < 4; ++nt)
+#pragma unroll
+      for (int c = 0; c < 4; ++c) acc[r][nt][c] = 0.f;
+#pragma unroll
+  for (int tap = 0; tap < 9; ++tap) {
+    const int d = (tap / 3) * MW + tap % 3;
+#pragma unroll
+    for (int kh = 0; kh < 2; ++kh) {
+      uint2 bw[4];
+#pragma unroll
+      for (int nt = 0; nt < 4; ++nt) bw[nt] = __ldg(&frag[(F2 + (tap * 2 + kh) * 4 + nt) * 32 + lane]);
+#pragma unroll
+      for (int r = 0; r < 4; ++r) {
+        uint32_t a[4];
+        ldsm4(a, &mid[moff((4 * warp + r) * MW + lane % 16 + d, 2 * kh + lane / 16)]);
+#pragma unroll
+        for (int nt = 0; nt < 4; ++nt) mma(acc[r][nt], a, bw[nt]);
+      }
+    }
+  }
+#pragma unroll
+  for (int nt = 0; nt < 4; ++nt)
+#pragma unroll
+    for (int e = 0; e < 2; ++e) {
+      const float sc = vec[64 + nt * 8 + 2 * t + e];
+#pragma unroll
+      for (int r = 0; r < 4; ++r) {
+        acc[r][nt][e] *= sc;
+        acc[r][nt][2 + e] *= sc;
+      }
+    }
+  {
+    uint2 bw[4];
+#pragma unroll
+    for (int nt = 0; nt < 4; ++nt) bw[nt] = __ldg(&frag[(FD + nt) * 32 + lane]);
+#pragma unroll
+    for (int r = 0; r < 4; ++r) {
+      uint32_t a[4];
+      ldsm4(a, &in[aoff((4 * warp + r + 2) * BIW + lane % 16 + 2, lane / 16)]);
+#pragma unroll
+      for (int nt = 0; nt < 4; ++nt) mma(acc[r][nt], a, bw[nt]);
+    }
+  }
+  // x2 = SELU(acc + shift), float32
+#pragma unroll
+  for (int nt = 0; nt < 4; ++nt)
+#pragma unroll
+    for (int e = 0; e < 2; ++e) {
+      const float sh = vec[96 + nt * 8 + 2 * t + e];
+#pragma unroll
+      for (int r = 0; r < 4; ++r) {
+        acc[r][nt][e] = selu_ex2(acc[r][nt][e] + sh);
+        acc[r][nt][2 + e] = selu_ex2(acc[r][nt][2 + e] + sh);
+      }
+    }
+  // block3's 4x4 average pool: the warp's 4 rows, then columns g .. g ^ 3 (lanes ^ 4, ^ 8)
+  {
+    float pv[4][4];
+#pragma unroll
+    for (int nt = 0; nt < 4; ++nt)
+#pragma unroll
+      for (int c = 0; c < 4; ++c) {
+        float v = ((acc[0][nt][c] + acc[1][nt][c]) + acc[2][nt][c]) + acc[3][nt][c];
+        v += __shfl_xor_sync(0xffffffffu, v, 4);
+        v += __shfl_xor_sync(0xffffffffu, v, 8);
+        pv[nt][c] = v * 0.0625f;
+      }
+    if (g % 4 == 0) {
+      const int wq = wp2 / 4;
+      __half* q = pool4 + (static_cast<size_t>(b) * (hp2 / 4) + y0 / 4 + warp) * wq * 32;
+#pragma unroll
+      for (int rr = 0; rr < 2; ++rr) {  // pixel g (cells 0, 1) or g + 8 (cells 2, 3) of the row
+        const int X = x0 / 4 + g / 4 + 2 * rr;
+#pragma unroll
+        for (int nt = 0; nt < 4; ++nt)
+          *reinterpret_cast<uint32_t*>(q + X * 32 + nt * 8 + 2 * t) = pack2(pv[nt][2 * rr], pv[nt][2 * rr + 1]);
+      }
+    }
+  }
+  __syncthreads();  // every warp's downsample has read the input tile
+  // level 2 = SELU(projection(x2)), staged per warp for 16-byte stores
+  char* const stage = reinterpret_cast<char*>(in) + warp * 1024;  // pixel q, chunk c at q * 64 + (c ^ q / 2 % 4) * 16
+#pragma unroll
+  for (int r = 0; r < 4; ++r) {
+    const float(&x2)[4][4] = acc[r];
+    const uint32_t a0[4] = {pack2(x2[0][0], x2[0][1]), pack2(x2[0][2], x2[0][3]), pack2(x2[1][0], x2[1][1]),
+                            pack2(x2[1][2], x2[1][3])};
+    const uint32_t a1[4] = {pack2(x2[2][0], x2[2][1]), pack2(x2[2][2], x2[2][3]), pack2(x2[3][0], x2[3][1]),
+                            pack2(x2[3][2], x2[3][3])};
+    uint32_t gh[4][2];  // [n tile][pixel g / g + 8]
+#pragma unroll
+    for (int nt = 0; nt < 4; ++nt) {
+      float l[4] = {0.f, 0.f, 0.f, 0.f};
+      mma(l, a0, __ldg(&frag[(FP + nt) * 32 + lane]));
+      mma(l, a1, __ldg(&frag[(FP + 4 + nt) * 32 + lane]));
+      gh[nt][0] = pack2(selu_ex2(l[0]), selu_ex2(l[1]));
+      gh[nt][1] = pack2(selu_ex2(l[2]), selu_ex2(l[3]));
+    }
+#pragma unroll
+    for (int nt = 0; nt < 4; ++nt)
+#pragma unroll
+      for (int rr = 0; rr < 2; ++rr) {
+        const int px = g + 8 * rr;
+        *reinterpret_cast<uint32_t*>(stage + px * 64 + ((nt ^ (px / 2 % 4)) * 16) + 4 * t) = gh[nt][rr];
+      }
+    __syncwarp();
+    __half* f0 = level2 + ((static_cast<size_t>(b) * hp2 + y0 + 4 * warp + r) * wp2 + x0) * 32;
+#pragma unroll
+    for (int i = 0; i < 2; ++i) {  // 8 pixels x 64 bytes per store
+      const int px = lane / 4 + 8 * i, c = lane % 4;
+      *reinterpret_cast<uint4*>(f0 + px * 32 + c * 8) =
+          *reinterpret_cast<const uint4*>(stage + px * 64 + ((c ^ (px / 2 % 4)) * 16));
+    }
+    __syncwarp();
   }
 }
 

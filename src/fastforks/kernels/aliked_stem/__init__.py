@@ -16,6 +16,10 @@ the weights, every SELU output), float32 accumulation, BatchNorm, SELU and pool.
 float64 network as the autocast module's. It also writes the first level (SELU of the 1 x 1 projection, which SDDH
 reads) and the pool in float16 channels last, the layout of the autocast network.
 
+`block2` runs the float16 ALIKED's block2 on that pool (two 3 x 3 convolutions with BatchNorm and SELU, the 1 x 1
+downsample), the second level's projection and SELU and block3's 4 x 4 average pool in one tensor-core kernel, in the
+same precision: about 0.17 instead of 0.49 ms at 768 x 1024. x2 itself is never written.
+
 `nms` is ALIKED's `simple_nms` of the score map (radius 2: five 5 x 5 max pools and the masks between them) in one
 kernel: only comparisons and selections, so its bits.
 """
@@ -23,7 +27,7 @@ kernel: only comparisons and selections, so its bits.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import torch
 
@@ -37,10 +41,13 @@ SIGNATURES = {
     "aliked_stem_fine_f16": "piiiiiipppp",
     "aliked_score_f32": "ppppiiiiiiipp",
     "aliked_nms_f32": "piip",
+    "aliked_block2_f16": "piippp",
 }
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 TILE = (16, 32)  # rows, columns per block of the stem kernels; the padded size is a multiple of 32
 SCORE_STRIP = (96, 58)  # aliked_score_f32: rows, columns per block (it walks down its strip two rows per step)
+BLOCK2_TILE = 16  # aliked_block2_f16: 16 x 16 output pixels per block; the pool's size is a multiple of 16
+_C1 = 16  # ALIKED-n16's block1 channels: the pool's
 NMS_RADIUS, NMS_TILE = 2, 32  # aliked_nms_f32: 5 x 5 windows, 32 x 32 output pixels per block
 
 
@@ -74,6 +81,69 @@ def pack(aliked: ALIKED) -> tuple[torch.Tensor, torch.Tensor]:
     )
     score = torch.cat([_taps(head[2].weight), _taps(head[4].weight), head[6].weight.flatten()])
     return stem.float().contiguous(), score.float().contiguous()
+
+
+def _fragments(weight: torch.Tensor) -> torch.Tensor:
+    """A `[K, 32]` GEMM operand B (k = input, n = output channel) as `aliked_block2_f16` reads it, as int32.
+
+    Per k16 step and n8 tile, each lane's two float16 pairs: B[2t, 2t + 1][g] and B[2t + 8, 2t + 9][g] for lane 4 g + t.
+    """
+    w = weight.half()
+    if not torch.isfinite(w).all():
+        msg = "aliked_stem: block2's weights overflow float16"
+        raise ValueError(msg)
+    # k = 8 hi + 2 t + e, n = 8 j + g -> [step][j][g][t][hi][e]
+    w = w.reshape(-1, 2, 4, 2, 4, 8).permute(0, 4, 5, 2, 1, 3)
+    return w.contiguous().view(torch.int32).flatten()
+
+
+@torch.no_grad()
+def pack_block2(aliked: ALIKED) -> torch.Tensor:
+    """`block2`'s parameter buffer (int32) for an ALIKED-n16.
+
+    float16 B fragments of conv1, conv2, the downsample and the second level's projection (the weights autocast uses),
+    then float32 bn1 scale and shift, bn2 scale and x2's shift (bn2's plus the downsample bias).
+    """
+    blk = aliked.block2
+    ds = cast("torch.nn.Conv2d", blk.downsample)
+    if blk.conv1.weight.shape != (32, 16, 3, 3) or aliked.conv2.weight.shape != (32, 32, 1, 1) or ds.bias is None:
+        msg = "aliked_stem covers ALIKED-n16 (c1 = 16, c2 = 32)"
+        raise NotImplementedError(msg)
+    s1, t1 = _bn(blk.bn1)
+    s2, t2 = _bn(blk.bn2)
+    weights = [
+        blk.conv1.weight.permute(2, 3, 1, 0).reshape(144, 32),  # [tap][ci] x oc
+        blk.conv2.weight.permute(2, 3, 1, 0).reshape(288, 32),
+        ds.weight[:, :, 0, 0].t(),
+        aliked.conv2.weight[:, :, 0, 0].t(),
+    ]
+    shifts = torch.cat([s1, t1, s2, t2 + ds.bias]).float().contiguous().view(torch.int32)
+    return torch.cat([_fragments(torch.cat(weights).float()), shifts])
+
+
+def block2(pooled: torch.Tensor, params: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """The float16 ALIKED's second level and block3's input from `stem_fine`'s pool `[B, 16, H, W]`.
+
+    Returns SELU(conv2(x2)) `[B, 32, H, W]` and the 4 x 4 average pool of x2 `[B, 32, H / 4, W / 4]`, x2 = block2(pool),
+    float16 channels last. `pooled`: float16 channels last, H and W multiples of 16; `params`: `pack_block2(aliked)`.
+    """
+    b, c, h, w = pooled.shape
+    if (
+        c != _C1
+        or pooled.dtype != torch.float16
+        or h % BLOCK2_TILE
+        or w % BLOCK2_TILE
+        or not pooled.is_contiguous(memory_format=torch.channels_last)
+    ):
+        msg = "aliked_stem.block2: a float16 channels-last [B, 16, H, W] pool, H and W multiples of 16"
+        raise ValueError(msg)
+    half = {"device": pooled.device, "dtype": torch.float16, "memory_format": torch.channels_last}
+    level2 = torch.empty(b, 32, h, w, **half)
+    pool4 = torch.empty(b, 32, h // 4, w // 4, **half)
+    if b:
+        grid = (w // BLOCK2_TILE, h // BLOCK2_TILE, b)
+        load(pooled.device).launch("aliked_block2_f16", grid, (128, 1, 1), pooled, h, w, params, level2, pool4)
+    return level2, pool4
 
 
 def _check(image: torch.Tensor, offset: tuple[int, int], size: tuple[int, int]) -> torch.Tensor:

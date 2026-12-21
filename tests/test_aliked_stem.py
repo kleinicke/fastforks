@@ -119,14 +119,58 @@ def test_stem_fine_vs_float64(b: int, h: int, w: int) -> None:
 
 
 @pytest.mark.gpu
+@pytest.mark.parametrize(("b", "h", "w"), [(1, 16, 16), (2, 48, 32), (1, 32, 112)])
+def test_block2_vs_float64(b: int, h: int, w: int) -> None:
+    """`block2` (tensor cores, float16 operands): the second level and block3's pool are at least as close to a float64
+    network as the float16 autocast module's, in max and in mean error."""
+    _require()
+    net = _net(h * w + b, fp16=True)
+    net64 = copy.deepcopy(net).double()
+    g = torch.Generator(device="cuda").manual_seed(h + w)
+    pooled = torch.randn(b, 16, h, w, device="cuda", generator=g).half().contiguous(memory_format=torch.channels_last)
+    got = aliked_stem.block2(pooled, aliked_stem.pack_block2(net))
+    for x, s in zip(got, (1, 4), strict=True):
+        assert x.dtype == torch.float16
+        assert x.shape == (b, 32, h // s, w // s)
+        assert x.is_contiguous(memory_format=torch.channels_last)
+
+    def maps(n: ALIKED, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:  # second level, block3's input
+        x2 = n.block2(x)
+        return n.gate(n.conv2(x2)), n.pool4(x2)
+
+    with torch.no_grad():
+        want = maps(net64, pooled.double())
+        with torch.autocast("cuda", dtype=torch.float16):
+            auto = maps(net, pooled)
+    for x, ref, a in zip(got, want, auto, strict=True):
+        assert _err(x, ref) <= _err(a, ref)
+        assert _mean_err(x, ref) <= _mean_err(a, ref)
+
+
+@pytest.mark.parametrize(
+    "pooled",
+    [
+        torch.zeros(1, 16, 20, 32, dtype=torch.float16).contiguous(memory_format=torch.channels_last),
+        torch.zeros(1, 16, 16, 32, dtype=torch.float16),
+        torch.zeros(1, 16, 16, 32).contiguous(memory_format=torch.channels_last),
+    ],
+)
+def test_block2_rejects_other_pools(pooled: torch.Tensor) -> None:
+    """A float16 channels-last pool with sides that are multiples of 16 only."""
+    with pytest.raises(ValueError, match="block2"):
+        aliked_stem.block2(pooled, torch.zeros(1, dtype=torch.int32))
+
+
+@pytest.mark.gpu
 @pytest.mark.parametrize(("b", "h", "w"), [(1, 75, 101), (2, 128, 96)])
 @pytest.mark.parametrize("deform", [False, True])
 def test_fused_detection_maps_fp16(b: int, h: int, w: int, *, deform: bool) -> None:
     """LightGlue's float16 ALIKED: `fuse_stem`'s maps against the float32 path (TF32 off), and its graph replay.
 
-    The fused path runs block1 and the first level with float16 operands where autocast rounds, but rounds each
-    activation once; the coarse levels and their score terms run under float16 autocast in both float16 paths. So the
-    fused first level and score map are at least as close to the float32 ones as the unfused float16 path's.
+    The fused path runs block1, the first level, block2 and the second level with float16 operands where autocast
+    rounds, but rounds each activation once; the deeper levels run under float16 autocast in both float16 paths. So
+    the fused first and second levels and the score map are at least as close to the float32 ones as the unfused
+    float16 path's.
     `deform`: with `fuse_deform` too (LightGlue's kernels mode).
     """
     _require()
@@ -145,8 +189,8 @@ def test_fused_detection_maps_fp16(b: int, h: int, w: int, *, deform: bool) -> N
     torch.backends.cudnn.allow_tf32 = False
     try:
         with torch.no_grad():
-            fine32, *_, want, _ = net32.detection_maps(image)
-            fine16, *_, unfused, _ = net16.detection_maps(image)
+            fine32, *levels32, want, _ = net32.detection_maps(image)
+            fine16, *levels16, unfused, _ = net16.detection_maps(image)
             got = fused.detection_maps(image)
             lazy.graph_maps(fused)
             with count_replays() as replays:
@@ -159,6 +203,7 @@ def test_fused_detection_maps_fp16(b: int, h: int, w: int, *, deform: bool) -> N
     assert len(levels) == 3
     assert all(x.dtype == torch.float16 for x in (fine, *levels))
     assert _err(fine, fine32.double()) <= _err(fine16, fine32.double())
+    assert _err(levels[0], levels32[0].double()) <= _err(levels16[0], levels32[0].double())
     assert score.shape == want.shape == (b, 1, h, w)
     err, err_unfused = ((x - want).abs().max().item() for x in (score, unfused))
     assert err <= max(err_unfused, 1e-4)

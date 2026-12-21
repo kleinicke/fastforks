@@ -65,7 +65,7 @@ def fuse_stem(aliked: ALIKED) -> None:
     one more kernel (`aliked_stem.nms`, the same bits). Covers the float32 ALIKED without descriptors (FlexGlue: float32
     FMA kernels; `detection_maps` returns the three coarse levels only) and the float16 one with descriptors
     (LightGlue: block1 and the first level on tensor cores in autocast's precision, the first level and the pool in
-    float16 channels last, as autocast's).
+    float16 channels last, as autocast's; block2, the second level and block3's pool as one more such kernel).
     """
     if aliked.fp16 != aliked.describe:
         msg = "aliked_stem covers the float32 ALIKED without descriptors and the float16 one with them"
@@ -76,6 +76,8 @@ def fuse_stem(aliked: ALIKED) -> None:
     coarse = weight.split([p.out_channels for p in projections], dim=1)[1:]
     # the coarse levels' score-head slices as `_term` reads them: [C, 8] float16 for LightGlue's GEMMs
     vars(aliked)["term_weights"] = tuple(w.flatten(1).t().half() if aliked.describe else w for w in coarse)
+    if aliked.describe:
+        vars(aliked)["block2_params"] = aliked_stem.pack_block2(aliked)
     override(aliked, _fused_detection_maps, "detection_maps")
 
 
@@ -236,9 +238,15 @@ def _feature_levels(self: ALIKED, image: torch.Tensor) -> tuple[torch.Tensor, ..
 
 
 def _coarse_levels(self: ALIKED, pooled: torch.Tensor) -> tuple[torch.Tensor, ...]:
-    """The three lower-resolution levels used by the Linux native graph."""
+    """The three lower-resolution levels used by the Linux native graph (and `fuse_stem`'s maps)."""
+    params = vars(self).get("block2_params")
     with torch.autocast(pooled.device.type, dtype=torch.float16, enabled=self.fp16):
-        return _coarse_projections(self, _coarse_blocks(self, pooled))
+        if params is None:
+            return _coarse_projections(self, _coarse_blocks(self, pooled))
+        level2, x = aliked_stem.block2(pooled, params)  # x: block3's input, the 4 x 4 pool of block2's output
+        x3 = self.block3(x)
+        x4 = self.block4(self.pool4(x3))
+        return level2, self.gate(self.conv3(x3)), self.gate(self.conv4(x4))
 
 
 def _graph_feature_levels(self: ALIKED, image: torch.Tensor, cache: GraphCache) -> tuple[torch.Tensor, ...]:
