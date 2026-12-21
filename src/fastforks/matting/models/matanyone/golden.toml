@@ -15,8 +15,8 @@ upstream = "https://github.com/pq-yang/MatAnyone@e5ddc534c1fff9bb9e54cf476095d29
 settings = "CPU float32, process_video loop on frames in memory (mask gen_dilate / gen_erosion 10, 10 warm-up frames, float alpha without uint8 rounding); tests/synth.py clip() + disk mask; torch 2.14.1+cu130"
 
 [validated."matanyone@1"]
-kernels = ["fvm_conv@6d85b96c7969:sm_120", "image_normalize@592f5511307a:sm_120", "seg_up@28c57b50bfb8:sm_120"]
-symbols = {"fvm_conv" = {"fvm_affine_act" = "186011ff911abb88", "fvm_avgpool" = "32e5e297467af319", "fvm_conv_fused" = "2e1da7bfd5f8ab8f", "fvm_dwconv" = "bf4745e9a4bb13a0", "fvm_input_nhwc8" = "ff389559a2ba9577", "fvm_maxpool" = "ca9e2bdc637c82c1", "fvm_stem_c8" = "5323dcef43abcab9"}, "image_normalize" = {"normalize" = "2cc4987178cb44b2"}, "seg_up" = {"up_add8_h" = "d000ea8634012748", "up_add_h" = "f6533d3574922cf3"}}
+kernels = ["fvm_conv@6d85b96c7969:sm_120", "head_conv@276fa9dc9cc8:sm_120", "image_normalize@592f5511307a:sm_120", "seg_up@28c57b50bfb8:sm_120"]
+symbols = {"fvm_conv" = {"fvm_affine_act" = "186011ff911abb88", "fvm_avgpool" = "32e5e297467af319", "fvm_conv_fused" = "2e1da7bfd5f8ab8f", "fvm_dwconv" = "bf4745e9a4bb13a0", "fvm_input_nhwc8" = "ff389559a2ba9577", "fvm_maxpool" = "ca9e2bdc637c82c1", "fvm_stem_c8" = "5323dcef43abcab9"}, "head_conv" = {"head3x3_c16_h" = "a9c22d6732e773c6", "head3x3_c32_h" = "a8fcdd3246a70fb8", "head3x3_c64_h" = "756f517d4678173e", "head3x3_c8_h" = "87686f09a974e468"}, "image_normalize" = {"normalize" = "2cc4987178cb44b2"}, "seg_up" = {"up_add8_h" = "d000ea8634012748", "up_add_h" = "f6533d3574922cf3"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
 date = "2026-12-21"
