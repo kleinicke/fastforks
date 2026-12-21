@@ -28,7 +28,7 @@ from torch import nn
 from fastforks._core.half import fp16_accumulate, half_weights
 from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
-from fastforks.kernels import flash_hacc, image_normalize, ln_rope, torch_ln, vit_gemm
+from fastforks.kernels import entmax_top, flash_hacc, image_normalize, ln_rope, torch_ln, vit_gemm
 from fastforks.matching._runner import FeatureMatcher, Forward, ImageGeometry, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.aliked import ALIKED, lazy
@@ -42,6 +42,7 @@ from .net.flexglue import (
     CrossBlock,
     FlexGlueNet,
     SelfBlock,
+    entmax15_top,
     inside,
     mutual_nn,
     sq_dist_gemm,
@@ -311,6 +312,13 @@ def _cross16(block: CrossBlock, x0: torch.Tensor, x1: torch.Tensor) -> tuple[tor
     return x0, x1
 
 
+def _top512(scores: torch.Tensor, k: int, scale: torch.Tensor | float) -> tuple[torch.Tensor, ...]:
+    """`entmax15_top` in one kernel (`entmax_top`, same bits) up to `entmax_top.MAX_LEN` cells (descriptor size 724)."""
+    if k == entmax_top.K and scores.shape[-1] <= entmax_top.MAX_LEN and isinstance(scale, torch.Tensor):
+        return entmax_top.top512(scores, scale)
+    return entmax15_top(scores, k, scale)
+
+
 class Kernels(Portable):
     """Fuse the descriptor input normalization, capture repeated feature grids, ALIKED's score head per level.
 
@@ -318,7 +326,7 @@ class Kernels(Portable):
     convolution before upsampling them, the full-size 128-channel map is not formed: the score map up to float32
     rounding. In float16 the matcher's linear layers (`vit_gemm`) and attention (`flash_hacc`) accumulate in float16,
     its q / k LayerNorms and rotary run fused (`ln_rope`, same bits), and the descriptor's ConvNeXt runs as
-    `_Descriptor16`.
+    `_Descriptor16`. The match head's sorted top-512 runs as one kernel (`entmax_top`, same bits).
     """
 
     module = Runner.module
@@ -341,6 +349,7 @@ class Kernels(Portable):
         else:
             override(descriptor, _descriptor_forward)
         lazy.install(self.net.extractor)
+        self.net.matcher.head.top = _top512
         self.graphs = None
         if ctx.params.cuda_graphs:
             dense = CapturedModule(self.net.descriptor, pixels=2**21)

@@ -11,10 +11,15 @@ scales only the top-k and window scores by the head's temperature, not the full 
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import torch
 import torch.nn.functional as F
 from torch import nn
 from fastforks._core.sampling import grid_sample
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 ENTMAX_K = 512  # fixed: upstream `entmax15_window_readout` top-k
 WINDOW_RADIUS = 1  # fixed: upstream `entmax15_window_readout` radius (a 3 x 3 window around the maximum)
@@ -161,7 +166,17 @@ def sorted_entmax15_threshold(ys: torch.Tensor) -> torch.Tensor:
     return tau.gather(-1, support - 1)
 
 
-def entmax15_window_readout(  # noqa: PLR0913 - upstream's arguments and the scale
+def entmax15_top(
+    scores: torch.Tensor, k: int, scale: torch.Tensor | float
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """`(v - vmax) / 2` of the sorted top-k `v` of `scores * scale`, the maximum `vmax` and its index (`[..., 1]`)."""
+    topv, topi = scores.topk(k, dim=-1)
+    topv = topv * scale
+    vmax = topv[..., :1]
+    return (topv - vmax) / 2, vmax, topi[..., :1]
+
+
+def entmax15_window_readout(  # noqa: PLR0913 - upstream's arguments, the scale and the top-k
     scores: torch.Tensor,
     grid: torch.Tensor,
     hw: tuple[int, int],
@@ -169,17 +184,16 @@ def entmax15_window_readout(  # noqa: PLR0913 - upstream's arguments and the sca
     k: int = ENTMAX_K,
     *,
     scale: torch.Tensor | float = 1.0,
+    top: Callable[[torch.Tensor, int, torch.Tensor | float], tuple[torch.Tensor, ...]] = entmax15_top,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """1.5-entmax expected position (B, N, 2) and mass (B, N) in the window around the argmax of `scores * scale`.
 
     `scale > 0`: only the top-k and the window of the logits are formed, the values of the full product (a positive
-    scale keeps the order).
+    scale keeps the order). `top`: `entmax15_top` or an implementation with its bits.
     """
     if scores.shape[-1] > k:  # maximum and threshold from the same (sorted) top-k
-        topv, topi = scores.topk(k, dim=-1)
-        topv = topv * scale
-        vmax, idx = topv[..., :1], topi[..., :1]
-        tau = sorted_entmax15_threshold((topv - vmax) / 2)
+        ys, vmax, idx = top(scores, k, scale)
+        tau = sorted_entmax15_threshold(ys)
     else:  # upstream `entmax15_threshold` on <= k scores: the full sort
         vmax, idx = (scores * scale).max(-1, keepdim=True)
         tau = sorted_entmax15_threshold(((scores * scale - vmax) / 2).sort(-1, descending=True).values)
@@ -223,6 +237,8 @@ class MatchHead(nn.Module):
         self.matchability = nn.Linear(dim, 1)
         self.offset_head = OffsetHead(dim)
 
+    top = staticmethod(entmax15_top)  # the readout's sorted top-k (kernels: `entmax_top`)
+
     def forward(
         self, points_ni: torch.Tensor, cf_i: torch.Tensor, cf_j: torch.Tensor
     ) -> tuple[torch.Tensor, torch.Tensor]:
@@ -243,7 +259,7 @@ class MatchHead(nn.Module):
         query = F.normalize(self.to_search(f_query), dim=-1)
         scores = query @ search.mT
         grid = cell_centers(*hw, scale=(hw[1], hw[0]), device=scores.device)
-        p2di_nj, window_mass = entmax15_window_readout(scores, grid, hw, scale=self.temperature)
+        p2di_nj, window_mass = entmax15_window_readout(scores, grid, hw, scale=self.temperature, top=self.top)
         f_match = sample_features(cf_j, p2di_nj)
         p2di_nj = p2di_nj + self.offset_head(f_query, f_match, hw)
         matchability = torch.sigmoid(self.matchability(f_query).squeeze(-1))
