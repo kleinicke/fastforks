@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -29,7 +30,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont
 from scipy.spatial.transform import Rotation
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -467,6 +468,11 @@ def run_one(port: int, prompt: Json, timeout: float) -> Json:
             out = {
                 "seconds": round(time.time() - t0, 1),
                 "images": shots,
+                "node_images": {  # the first image of each output node, for the sheet thumbnail
+                    k: ims[0]
+                    for k, v in h.get("outputs", {}).items()
+                    if (ims := [im for im in v.get("images", []) if isinstance(im, dict)])
+                },
                 "outputs": {
                     k: {kk: len(vv) if isinstance(vv, list) else vv for kk, vv in v.items()}
                     for k, v in h.get("outputs", {}).items()
@@ -488,16 +494,114 @@ def run_one(port: int, prompt: Json, timeout: float) -> Json:
 
 def save_thumb(port: int, shot: Json, path: Path, *, width: int = 512, max_bytes: int = 60_000) -> None:
     """Fetch one output image from the server and save it as a JPEG of `width` px under `max_bytes`."""
+    im = _view(port, shot)
+    im = im.resize((width, max(1, round(im.height * width / im.width))), Image.Resampling.LANCZOS)
+    save_jpeg(im, path, max_bytes)
+
+
+def _view(port: int, shot: Json) -> Image.Image:
     q = urllib.parse.urlencode({k: shot.get(k, "") for k in ("filename", "subfolder", "type")})
     with urllib.request.urlopen(f"http://127.0.0.1:{port}/view?{q}", timeout=60) as r:
-        im = Image.open(io.BytesIO(r.read())).convert("RGB")
-    im = im.resize((width, max(1, round(im.height * width / im.width))), Image.Resampling.LANCZOS)
+        return Image.open(io.BytesIO(r.read())).convert("RGB")
+
+
+SHEET_TILES = 8
+CELL = (320, 213)  # 3:2
+LABEL_H = 22
+
+
+def sheet_tiles(wf: Json, prompt: Json, node_images: dict[str, Json]) -> list[tuple[str, Json]]:
+    """What a workflow's thumbnail shows: its first loaded image, then the first image of each output node.
+
+    In the canvas order of the nodes (top to bottom, then left to right), each labelled with the node's title, so
+    the thumbnail reads like the workflow: input, then what each branch made.
+    """
+    nodes = {str(n["id"]): n for n in wf["nodes"]}
+
+    def order(key: str) -> tuple[float, float]:
+        pos = nodes.get(key, {}).get("pos", [0, 0])
+        if isinstance(pos, dict):
+            pos = [pos.get("0", 0), pos.get("1", 0)]
+        return (float(pos[1]), float(pos[0]))
+
+    def label(key: str) -> str:
+        # an output node's own title, else walk up its first linked input (through MaskToImage and the like) to the
+        # first node with a model, which names the branch best; else the first titled node, else the feeding type
+        if title := nodes.get(key, {}).get("title"):
+            return str(title)
+        titled, feed_type, cur = "", "", key
+        for _ in range(5):
+            links = [v for v in prompt.get(cur, {}).get("inputs", {}).values() if isinstance(v, list) and v]
+            if not links or links[0][0] not in prompt:
+                break
+            cur = links[0][0]
+            node = prompt[cur]
+            feed_type = feed_type or node["class_type"]
+            if isinstance(model := node["inputs"].get("model"), str):
+                return model
+            titled = titled or str(nodes.get(cur, {}).get("title") or "")
+        return titled or feed_type or str(prompt.get(key, {}).get("class_type", key))
+
+    tiles: list[tuple[str, Json]] = []
+    loads = sorted((k for k, v in prompt.items() if v["class_type"] == "LoadImage"), key=order)
+    if loads and isinstance(name := prompt[loads[0]]["inputs"].get("image"), str):
+        tiles.append(("Input", {"filename": name, "subfolder": "", "type": "input"}))
+    tiles += [(label(k), node_images[k]) for k in sorted(node_images, key=order)]
+    return tiles[:SHEET_TILES]
+
+
+def compose_sheet(tiles: list[tuple[str, Image.Image]], *, gap: int = 4) -> Image.Image:
+    """The tiles in a grid of 3:2 cells, each image letterboxed on black with its label in a bar below."""
+    n = len(tiles)
+    w, h = CELL
+
+    def off(c: int) -> float:  # how far a sheet of c columns is from the cards' 3:2
+        r = -(-n // c)
+        return abs(math.log((c * w) / (r * (h + LABEL_H)) / 1.5))
+
+    cols = min(range(1, n + 1), key=off)
+    rows = -(-n // cols)
+    sheet = Image.new("RGB", (cols * w + (cols - 1) * gap, rows * (h + LABEL_H) + (rows - 1) * gap), "white")
+    draw = ImageDraw.Draw(sheet)
+    try:
+        font: ImageFont.ImageFont | ImageFont.FreeTypeFont = ImageFont.load_default(size=14)
+    except TypeError:  # Pillow < 10.1
+        font = ImageFont.load_default()
+    for i, (name, im) in enumerate(tiles):
+        text = name
+        x, y = (i % cols) * (w + gap), (i // cols) * (h + LABEL_H + gap)
+        cell = Image.new("RGB", (w, h), "black")
+        fit = im.copy()
+        fit.thumbnail((w, h), Image.Resampling.LANCZOS)
+        cell.paste(fit, ((w - fit.width) // 2, (h - fit.height) // 2))
+        sheet.paste(cell, (x, y))
+        draw.rectangle((x, y + h, x + w - 1, y + h + LABEL_H - 1), fill=(32, 32, 32))
+        while text and draw.textlength(text, font=font) > w - 10:
+            text = text[:-2] + "…"
+        draw.text((x + 5, y + h + 3), text, fill="white", font=font)
+    return sheet
+
+
+def save_jpeg(im: Image.Image, path: Path, max_bytes: int) -> None:
+    """Save `im` as the best JPEG quality that stays under `max_bytes`."""
     for quality in (85, 75, 65, 55, 45, 35):
         buf = io.BytesIO()
         im.save(buf, "JPEG", quality=quality, optimize=True)
         if buf.tell() <= max_bytes:
             break
     path.write_bytes(buf.getvalue())
+
+
+def save_sheet(port: int, tiles: list[tuple[str, Json]], path: Path, *, max_bytes: int = 140_000) -> None:
+    """Fetch the tiles' images from the server and save them as one labelled sheet."""
+    shown: list[tuple[str, Image.Image]] = []
+    for text, shot in tiles:
+        try:
+            shown.append((text, _view(port, shot)))
+        except (urllib.error.URLError, OSError) as e:
+            print(f"  sheet: {text} not fetched ({e})", flush=True)
+    if any(text != "Input" for text, _ in shown):  # an input alone says nothing (the workflow's result is text)
+        save_jpeg(compose_sheet(shown), path, max_bytes)
 
 
 def main() -> int:  # noqa: PLR0915
@@ -527,6 +631,11 @@ def main() -> int:  # noqa: PLR0915
     r.add_argument("--timeout", type=float, default=1500)
     r.add_argument("--port", type=int, default=8199)
     r.add_argument("--thumbs", type=Path, help="save a 512 px JPEG of each workflow's last image output here")
+    r.add_argument(
+        "--sheets",
+        type=Path,
+        help="save each workflow's input and the first image of every output node, labelled, as one JPEG here",
+    )
     r.add_argument("--extra", nargs="*", default=[], help="more ComfyUI arguments, e.g. --lowvram")
     a = ap.parse_args()
     if a.cmd == "stage":
@@ -552,7 +661,8 @@ def main() -> int:  # noqa: PLR0915
         oi = _get(f"http://127.0.0.1:{a.port}/object_info")
         print(f"server up, {len(oi)} node types, {len(files)} workflows", flush=True)
         for f in files:
-            prompt, notes = to_api(json.loads(f.read_text(encoding="utf-8")), oi)
+            wf = json.loads(f.read_text(encoding="utf-8"))
+            prompt, notes = to_api(wf, oi)
             row: Json = {"workflow": f.stem, "notes": notes, "nodes": len(prompt)}
             row.update(run_one(a.port, prompt, a.timeout) if prompt else {"status": "empty"})
             print(
@@ -566,6 +676,9 @@ def main() -> int:  # noqa: PLR0915
             if a.thumbs and row.get("images"):
                 a.thumbs.mkdir(parents=True, exist_ok=True)
                 save_thumb(a.port, row["images"][-1], a.thumbs / f"{f.stem}.jpg")
+            if a.sheets and row.get("node_images"):
+                a.sheets.mkdir(parents=True, exist_ok=True)
+                save_sheet(a.port, sheet_tiles(wf, prompt, row["node_images"]), a.sheets / f"{f.stem}.jpg")
             with a.results.open("a", encoding="utf-8", newline="") as fh:
                 fh.write(json.dumps(row) + "\n")
     finally:
