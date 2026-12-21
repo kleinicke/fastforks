@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 (2026-12-21)
 
 - Added 13 model variants. See the [usage guide](docs/usage.md) for examples and installation options.
   - SAM 3.1 uses Meta’s gated checkpoint for image segmentation and forward video tracking from the first frame.
