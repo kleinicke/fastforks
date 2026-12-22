@@ -1087,7 +1087,7 @@ def _skip_unrecordable_on_windows(ref: str, card: Any) -> None:
 
 
 def _unvalidated(ref: str, lib: str, tag: str, current: dict[str, dict[str, str]], rec: dict) -> str | None:
-    """Why `rec` (one OS's `[validated]` record) does not validate build `tag` of `lib`; None if it does."""
+    """Why `rec` (one OS's validation record) does not validate build `tag` of `lib`; None if it does."""
     recorded = {_built(t) for t in rec.get("kernels", ())}
     old = rec.get("symbols", {}).get(lib)
     if tag not in recorded and old is not None:  # another build: valid if every function in use is unchanged
@@ -1107,32 +1107,49 @@ def test_every_variant_has_a_golden():
         assert API[TASK[ref]].model_card(ref).family == fam, f"{ref} is in {fam}/golden.toml"
 
 
-def test_dump_writes_valid_toml(tmp_path, monkeypatch):
-    """`--record` stores `symbols` (nested dicts); the file must stay valid TOML and load back unchanged."""
+def _empty_store(tmp_path, monkeypatch):
+    """Point `goldens` at an empty family `fam` and an empty record file."""
     monkeypatch.setattr(goldens, "SRC", tmp_path)
+    monkeypatch.setattr(goldens, "RECORDS", tmp_path / "validated.json")
     (tmp_path / "stereo" / "models" / "fam").mkdir(parents=True)
-    entry = {"kernels": ["lib@abc:sm_120"], "symbols": {"lib": {"k2": "22", "k1": "11"}}, "mean_px": 0.01}
-    store = {"tolerance": dict(goldens.DEFAULT_TOLERANCE), "refs": {}, "validated": {"fam-a@1": entry}}
+
+
+REF = {"sha256": "aa"}
+
+
+def test_dump_keeps_the_records_of_other_families(tmp_path, monkeypatch):
+    """`--record` replaces one family's records; a build's function hashes are stored once, whoever used which."""
+    _empty_store(tmp_path, monkeypatch)
+    whole = {"kernels": ["lib@abc:sm_120"], "symbols": {"lib": {"k2": "22", "k1": "11"}}, "mean_px": 0.01}
+    part = {"kernels": ["lib@abc:sm_120"], "symbols": {"lib": {"k1": "11"}}, "mean_px": 0.02}
+    other = {"other@1": part | {"windows": whole}}
+    goldens.dump_records(other)
+    store = {"tolerance": dict(goldens.DEFAULT_TOLERANCE), "refs": {"fam-a@1": REF}, "validated": {"fam-a@1": whole}}
     goldens.dump("fam", store)
     assert goldens.load("fam") == store
+    assert goldens.load_records() == other | {"fam-a@1": whole}
+    text = goldens.RECORDS.read_text(encoding="utf-8")
+    assert text.count('"22"') == 1
+    assert len(text.splitlines()) == 7  # one line per build and ref
+    store["validated"].clear()  # a new golden: validate again
+    goldens.dump("fam", store)
+    assert goldens.load_records() == other
 
 
 def test_dump_keeps_multi_line_arrays(tmp_path, monkeypatch):
     """A hand-written multi-line `[tolerance]` array (nlf's `gpu_extra`) stays as written (`--record` crashed on it)."""
-    monkeypatch.setattr(goldens, "SRC", tmp_path)
-    (tmp_path / "stereo" / "models" / "fam").mkdir(parents=True)
+    _empty_store(tmp_path, monkeypatch)
     extra = '# per output\ngpu_extra = [\n  ["boxes", 1e-6, 1e-5],  # px\n  ["scores", 0.002, 0.005],\n]'
     goldens.path("fam").write_text(f"[tolerance]\ncpu_atol = 0.002\n{extra}\n", encoding="utf-8")
     store = goldens.load("fam")
-    store["validated"] = {"fam-a@1": {"kernels": ["lib@abc:sm_120"], "mean_px": 0.01}}
+    store |= {"refs": {"fam-a@1": REF}, "validated": {"fam-a@1": {"kernels": ["lib@abc:sm_120"], "mean_px": 0.01}}}
     goldens.dump("fam", store)
     assert extra in goldens.path("fam").read_text(encoding="utf-8")
     assert goldens.load("fam") == store
 
 
 def test_subset_validation_preserves_full_run_and_other_targets(tmp_path, monkeypatch):
-    monkeypatch.setattr(goldens, "SRC", tmp_path)
-    (tmp_path / "stereo" / "models" / "fam").mkdir(parents=True)
+    _empty_store(tmp_path, monkeypatch)
     full = {"kernels": ["lib@a:sm_120", "special@b:sm_120"]}
     narrower = {"kernels": ["lib@a:sm_89"]}
     other = {"kernels": ["lib@c:sm_87"]}
@@ -1144,27 +1161,24 @@ def test_subset_validation_preserves_full_run_and_other_targets(tmp_path, monkey
     assert goldens.record_validation(entry, full) == entry
     assert entry["aarch64"] == other
     assert goldens.validated_records(entry) == [full, other, narrower]
-    store = {"tolerance": dict(goldens.DEFAULT_TOLERANCE), "refs": {}, "validated": {"fam@1": entry}}
+    store = {"tolerance": dict(goldens.DEFAULT_TOLERANCE), "refs": {"fam@1": REF}, "validated": {"fam@1": entry}}
     goldens.dump("fam", store)
     assert goldens.load("fam") == store
 
 
-def test_dump_writes_the_windows_record_as_a_sub_table(tmp_path, monkeypatch):
-    """A Windows `--record` lands in `[validated."<ref>".windows]`: the Linux keys stay, the file loads back unchanged
+def test_dump_writes_the_windows_record_next_to_the_linux_one(tmp_path, monkeypatch):
+    """A Windows `--record` lands in the record's `windows`: the Linux keys stay, the file loads back unchanged
     and is written with LF line endings on every OS."""
-    monkeypatch.setattr(goldens, "SRC", tmp_path)
-    (tmp_path / "stereo" / "models" / "fam").mkdir(parents=True)
+    _empty_store(tmp_path, monkeypatch)
     linux = {"kernels": ["lib@abc:sm_120"], "symbols": {"lib": {"k": "11"}}, "mean_px": 0.01}
     win = {"kernels": ["lib@def:sm_120"], "symbols": {"lib": {"k": "22"}}, "mean_px": 0.01}
     store = {
         "tolerance": dict(goldens.DEFAULT_TOLERANCE),
-        "refs": {},
+        "refs": {"fam-a@1": REF},
         "validated": {"fam-a@1": linux | {"windows": win}},
     }
     goldens.dump("fam", store)
-    raw = goldens.path("fam").read_bytes()
-    assert b"\r" not in raw
-    assert b'[validated."fam-a@1".windows]\n' in raw
+    assert b"\r" not in goldens.path("fam").read_bytes() + goldens.RECORDS.read_bytes()
     assert goldens.load("fam") == store
     assert goldens.validated_records(store["validated"]["fam-a@1"]) == [linux, win]
     assert goldens.validated_records({"windows": win}) == [win]
@@ -1173,15 +1187,14 @@ def test_dump_writes_the_windows_record_as_a_sub_table(tmp_path, monkeypatch):
 def test_per_os_golden(tmp_path, monkeypatch):
     """A `[refs."<ref>".windows]` golden: written as a sub-table by `_common.write` run on Windows, read there only.
 
-    The ref's own golden, its tolerances and the Linux `[validated]` record stay; only the Windows record is dropped.
+    The ref's own golden, its tolerances and the Linux validation record stay; only the Windows record is dropped.
     """
     spec = importlib.util.spec_from_file_location("_common", Path(goldens.__file__).parent / "golden" / "_common.py")
     assert spec is not None
     assert spec.loader is not None
     common = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(common)
-    monkeypatch.setattr(goldens, "SRC", tmp_path / "src")
-    (tmp_path / "src" / "stereo" / "models" / "fam").mkdir(parents=True)
+    _empty_store(tmp_path, monkeypatch)
     monkeypatch.setenv("FASTFORKS_GOLDEN_PATH", str(tmp_path / "g"))
     own = {"sha256": "aa", "upstream": "u", "settings": "s", "gpu_mean": 0.5}
     linux, win = {"mean_px": 0.01}, {"mean_px": 0.02}
@@ -1222,13 +1235,13 @@ def test_a_record_validates_its_build_or_unchanged_functions():
 
 def test_dump_keeps_notes(tmp_path, monkeypatch):
     """A `--record` rewrite keeps hand-written comments and the lines of unchanged values (format, trailing note)."""
-    monkeypatch.setattr(goldens, "SRC", tmp_path)
-    (tmp_path / "stereo" / "models" / "fam").mkdir(parents=True)
+    _empty_store(tmp_path, monkeypatch)
     goldens.path("fam").write_text(
         "[tolerance]\n# measured on X\ncpu_atol = 0.0010  # why\ngpu_mean = 0.5\n", encoding="utf-8"
     )
     store = goldens.load("fam")
     store["tolerance"]["gpu_mean"] = 0.25
+    store["refs"]["fam-a@1"] = REF
     store["validated"]["fam-a@1"] = {"mean_px": 0.01}
     goldens.dump("fam", store)
     text = goldens.path("fam").read_text(encoding="utf-8")

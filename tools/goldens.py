@@ -1,9 +1,12 @@
 """Read and write the per-family `golden.toml` files (`src/fastforks/<task>/models/<family>/golden.toml`).
 
-Each holds `[tolerance]` (parity bounds), `[refs."<id>@<rev>"]` (SHA-256 + provenance of each golden output) and
-`[validated."<id>@<rev>"]` (kernel builds a GPU run checked on Linux; a Windows run's record is its
-`[validated."<id>@<rev>".windows]` sub-table). A reference's optional `file` names its published
-file when multiple versions of a fixture are available. The files stay out of the wheels.
+Each holds `[tolerance]` (parity bounds) and `[refs."<id>@<rev>"]` (SHA-256 + provenance of each golden output). A
+reference's optional `file` names its published file when multiple versions of a fixture are available. The files stay
+out of the wheels.
+
+`tools/golden/validated.json` (`RECORDS`) says which kernel builds a GPU run checked each ref with; `load` / `dump` read
+and write it as the section `"validated"`. It is generated (`pytest -m gpu --record`): one line per kernel build with
+the hash of each function, one line per ref with its builds and errors. A Windows run's record is the ref's `"windows"`.
 
 A golden whose reference run itself differs by OS (PyTorch's CPU ops built with MSVC vs GCC) has a per-OS golden: a
 `[refs."<id>@<rev>".windows]` sub-table with its own `sha256` and provenance, file `<id>@<rev>.windows.npz`, written
@@ -13,10 +16,13 @@ The tests on that OS compare with it (`platform_golden`); everything else, toler
 
 from __future__ import annotations
 
+import copy
+import functools
 import json
 import platform
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 if sys.version_info >= (3, 11):
     import tomllib
@@ -25,20 +31,22 @@ else:  # Python 3.10: fastforks-core depends on tomli there
 
 import numpy as np
 
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
 SRC = Path(__file__).resolve().parents[1] / "src" / "fastforks"
-SECTIONS = ("tolerance", "refs", "validated")
+RECORDS = Path(__file__).with_name("golden") / "validated.json"
+SECTIONS = ("tolerance", "refs")
 HEADER = """\
 # Golden outputs of this family (tests/synth.py pair, files in $FASTFORKS_GOLDEN_PATH), written by
 # tools/golden/<family>.py from `upstream` (+ `patch` from tools/golden/patches/). [tolerance]: max |diff| on CPU
 # float32 (`cpu_atol`), and on GPU the main output's mean |diff| and 99th percentile (disparity: px; divided by the
-# reference's median |value| if `relative = true`). [validated]: kernel builds (`lib@build:target`) a GPU golden run
-# passed with (`pytest -m gpu --record`). Not shipped in wheels.
+# reference's median |value| if `relative = true`). Not shipped in wheels.
 """
 DEFAULT_TOLERANCE = {"cpu_atol": 2e-3, "gpu_mean": 0.02, "gpu_p99": 0.25}
-# Per-OS records inside a `[validated."<ref>"]` entry, as `[validated."<ref>".<os>]` sub-tables: a Windows GPU run
-# validates the Windows DLL builds of the `shared` kernel libraries (manifest.windows.toml) next to the Linux record,
-# which stays the entry's own keys. `aarch64` is the same for a Jetson run (manifest.aarch64.toml builds).
-# The same sub-tables in `[refs."<ref>"]`: a per-OS golden file.
+# Per-OS records inside a ref's validation record: a Windows GPU run validates the Windows DLL builds of the `shared`
+# kernel libraries (manifest.windows.toml) next to the Linux record, which stays the entry's own keys. `aarch64` is the
+# same for a Jetson run (manifest.aarch64.toml builds). As sub-tables in `[refs."<ref>"]`: a per-OS golden file.
 OS_SLOTS = ("windows", "aarch64")
 
 
@@ -88,7 +96,67 @@ def load(family: str, task: str = "stereo") -> dict:
     if unknown:
         msg = f"{p}: unknown section(s) {sorted(unknown)}"
         raise ValueError(msg)
-    return {"tolerance": dict(DEFAULT_TOLERANCE), "refs": {}, "validated": {}} | data
+    data = {"tolerance": dict(DEFAULT_TOLERANCE), "refs": {}} | data
+    records = load_records()
+    return data | {"validated": {ref: copy.deepcopy(records[ref]) for ref in data["refs"] if ref in records}}
+
+
+def _map_records(entry: dict, change: Callable[[dict], dict]) -> dict:
+    """`change` applied to a ref's own validation record and to the one of each other target."""
+    slots = {k: change(entry[k]) for k in record_slots(entry) if k in entry}
+    own = {k: v for k, v in entry.items() if k not in slots}
+    return (change(own) if own else {}) | slots
+
+
+def _builds(record: dict) -> dict[str, str]:
+    """Library -> `lib@build` of a validation record."""
+    return {k.split("@")[0]: k.split(":")[0] for k in record.get("kernels", ())}
+
+
+def load_records() -> dict[str, dict]:
+    """Every ref's validation record, with the function hashes (`symbols`) of its kernel builds filled in."""
+    if not RECORDS.is_file():
+        return {}
+    stat = RECORDS.stat()
+    return _load_records(RECORDS, stat.st_mtime_ns, stat.st_size)
+
+
+@functools.lru_cache(maxsize=1)
+def _load_records(path: Path, _mtime: int, _size: int) -> dict[str, dict]:
+    data = json.loads(path.read_text(encoding="utf-8"))
+
+    def fill(record: dict) -> dict:
+        builds, used = _builds(record), record.get("symbols", {})
+        hashes = {lib: data["builds"][builds[lib]] for lib in used}
+        full = {lib: hashes[lib] if n == "all" else {k: hashes[lib][k] for k in n} for lib, n in used.items()}
+        return record | ({"symbols": full} if "symbols" in record else {})
+
+    return {ref: _map_records(entry, fill) for ref, entry in data["records"].items()}
+
+
+def dump_records(records: dict[str, dict]) -> None:
+    """Write `RECORDS`: the function hashes once per build; one line per build and per ref, so merges stay readable."""
+    builds: dict[str, dict[str, str]] = {}
+    for entry in records.values():
+        for record in validated_records(entry):
+            for lib, hashes in record.get("symbols", {}).items():
+                builds.setdefault(_builds(record)[lib], {}).update(hashes)
+
+    def strip(record: dict) -> dict:
+        tags = _builds(record)
+        used = {
+            lib: "all" if len(hashes) == len(builds[tags[lib]]) else sorted(hashes)
+            for lib, hashes in sorted(record.get("symbols", {}).items())
+        }
+        return record | ({"symbols": used} if "symbols" in record else {})
+
+    def table(rows: dict[str, dict]) -> str:
+        return ",\n".join(f"{json.dumps(k)}: {json.dumps(rows[k])}" for k in sorted(rows))
+
+    sorted_builds = {tag: dict(sorted(hashes.items())) for tag, hashes in builds.items()}
+    refs = {ref: _map_records(entry, strip) for ref, entry in records.items()}
+    text = f'{{"builds": {{\n{table(sorted_builds)}\n}},\n"records": {{\n{table(refs)}\n}}}}\n'
+    RECORDS.write_text(text, encoding="utf-8", newline="\n")
 
 
 def load_all(tasks: tuple[str, ...]) -> dict[str, dict]:
@@ -104,7 +172,7 @@ def load_all(tasks: tuple[str, ...]) -> dict[str, dict]:
 
 
 def _value(v: object) -> str:
-    """A TOML value: JSON for scalars and lists, sorted inline tables for dicts (`{"lib" = {"fn" = "hash"}}`)."""
+    """A TOML value: JSON for scalars and lists, sorted inline tables for dicts."""
     if isinstance(v, dict):
         return "{" + ", ".join(f"{json.dumps(k)} = {_value(v[k])}" for k in sorted(v)) + "}"
     return json.dumps(v)
@@ -159,7 +227,10 @@ def record_validation(entry: dict, record: dict, *, subset: tuple[int, int] | No
 
 
 def dump(family: str, data: dict, task: str = "stereo") -> None:
-    """Write a family's file (sorted, stable formatting; comments and unchanged lines are kept)."""
+    """Write a family's file (sorted, stable formatting; comments and unchanged lines are kept) and its records."""
+    old, new = load(family, task)["validated"], data["validated"]
+    if old != new:
+        dump_records({ref: v for ref, v in load_records().items() if ref not in old} | new)
     p = path(family, task)
     kept = _kept(p)
 
@@ -172,13 +243,12 @@ def dump(family: str, data: dict, task: str = "stereo") -> None:
         return [header, *(x for k, v in values.items() for x in line(header, k, v))]
 
     lines = [HEADER, *table("[tolerance]", data["tolerance"])]
-    for section in ("refs", "validated"):
-        for ref in sorted(data[section]):
-            entry = data[section][ref]
-            slots = {k: entry[k] for k in record_slots(entry) if k in entry}
-            lines += ["", *table(f'[{section}."{ref}"]', {k: v for k, v in entry.items() if k not in slots})]
-            for k, v in slots.items():
-                lines += ["", *table(f'[{section}."{ref}".{k}]', v)]
+    for ref in sorted(data["refs"]):
+        entry = data["refs"][ref]
+        slots = {k: entry[k] for k in OS_SLOTS if k in entry}
+        lines += ["", *table(f'[refs."{ref}"]', {k: v for k, v in entry.items() if k not in slots})]
+        for k, v in slots.items():
+            lines += ["", *table(f'[refs."{ref}".{k}]', v)]
     p.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")  # LF on Windows too
 
 

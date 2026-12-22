@@ -1,8 +1,7 @@
 # Golden outputs of this family (tests/synth.py pair, files in $FASTFORKS_GOLDEN_PATH), written by
 # tools/golden/<family>.py from `upstream` (+ `patch` from tools/golden/patches/). [tolerance]: max |diff| on CPU
 # float32 (`cpu_atol`), and on GPU the main output's mean |diff| and 99th percentile (disparity: px; divided by the
-# reference's median |value| if `relative = true`). [validated]: kernel builds (`lib@build:target`) a GPU golden run
-# passed with (`pytest -m gpu --record`). Not shipped in wheels.
+# reference's median |value| if `relative = true`). Not shipped in wheels.
 
 [tolerance]
 # sparse: share of golden keypoints with a fastforks keypoint within 1 px (recall), share of matches found in both
@@ -31,39 +30,3 @@ settings = "CPU float32, upstream match_pair aliked + LightGlue, max_num_keypoin
 sha256 = "310c0ae41ba98a7b6ee92396abeef4ef0536fdd0a00d2b76694148b997c9ba8f"
 upstream = "https://github.com/cvg/LightGlue@5a650c444718caffc2669dc0094cde908f42dd73"
 settings = "CPU float32, upstream match_pair disk + LightGlue, max_num_keypoints 2048, resize 1024, skimage astronaut.png 384x512 crop + affine warp as raft_flow.py, torch 2.14.1+cu130"
-
-[validated."aliked-lightglue@1"]
-kernels = ["aliked_sddh@c02410c90ea4:sm_120", "aliked_stem@df7746c33cbe:sm_120", "cudnn_hacc@cudnn92400", "cutlass_conv@988138e042cb:sm_120", "deform_conv@bed8be26c52e:sm_120", "flash_hacc@2d398ef664a9:sm_120", "igev@9e0975f1e04d:sm_120", "lightglue_ops@2b0e4b510fd0:sm_120", "norm_act@85c1ca5313fb:sm_120", "resize_cat@60f9273249a3:sm_120", "vit_gemm@1ace44bff523:sm_120"]
-symbols = {"aliked_sddh" = {"aliked_sddh_patch_f" = "5b1d053e91b03a47", "aliked_sddh_patch_h" = "5b1d053e91b03a47", "aliked_sddh_sample_f" = "5b1d053e91b03a47", "aliked_sddh_sample_h" = "5b1d053e91b03a47"}, "aliked_stem" = {"aliked_block2_f16" = "8e65259a8e760872", "aliked_nms_f32" = "314346ae6c1be40e", "aliked_score_f32" = "8ff0583cfa97673c", "aliked_stem_f32" = "7eab141042a1859e", "aliked_stem_fine_f16" = "51549f911744f853"}, "cutlass_conv" = {"fused_conv_rs" = "d627bca7d222a0d6"}, "deform_conv" = {"deform_conv_fwd" = "cede0a36f368760b", "deform_conv_fwd_m32" = "d901de95dfe7a92a", "deform_conv_fwd_m64n64" = "b173634abc4afb44", "deform_conv_fwd_n256" = "d1afbb0978d10dd0", "deform_conv_fwd_n256p" = "458e65f747da00d8", "deform_conv_fwd_n32ft" = "d2d67ab60f6e4f6c", "deform_conv_fwd_n64" = "a996411bf2c26cc9", "upsum_act" = "be03316c80f71e25"}, "flash_hacc" = {"flash40_m1" = "0f9f754fb264bd24", "flash40_m2" = "122e24bc8e286f3e", "flash40s_m1" = "11e90854ca165dd9", "flash40s_m2" = "9cb62e2f491b830a", "flash56_m1" = "69e15fb33fe5ecf7", "flash56_m2" = "70f6aa8607082636", "flash56s_m1" = "2b72b687a2f8b0a0", "flash56s_m2" = "6190e87fc18bdd63", "flash64_m1" = "9de2e21239291e7b", "flash64_m2" = "cf9a8544577957c7", "flash64_rp_m1" = "8f5876881245e2d7", "flash64_rp_m2" = "90f28618641c3bc5", "flash64s_m1" = "e5e631b077a75af0", "flash64s_m2" = "8f2ce269de6a06e9", "flash64s_rp_m1" = "67597718d942f7e6", "flash64s_rp_m2" = "96e6b33c84559a46", "flash72_m1" = "cb75c2ffb1a11c47", "flash72_m2" = "779bc6beb159aa77", "flash72s_m1" = "4b24b73a0e1f5f4d", "flash72s_m2" = "96e0a5a74cce73f1", "flash80_m1" = "ba8fc5287bbb2636", "flash80_m2" = "8c8105743df738e5", "flash80s_m1" = "2718681195a2929d", "flash80s_m2" = "cc098fe4315be7e5", "flash96_m1" = "2b3e90c1c2b2fa16", "flash96_m2" = "c4bcf45cc592bef5", "flash96s_m1" = "4a3fb819873363e4", "flash96s_m2" = "e2f050a8ba1cb7d5", "varlen64_m1" = "05fd4e14bec3140f", "varlen64_m2" = "29f5d2f2b5e74eb8", "varlen64s_m1" = "c8e25159160a6c27", "varlen64s_m2" = "d2d7eb18f9d294de"}, "igev" = {"affine_act" = "add1086a04da85fb", "affine_act8" = "7bf50acc36dfcf73", "geo_lookup" = "a45447e9edb3f4a9", "gru_update" = "d1b5d534d87e9caf", "gru_zr" = "d28c9176a6b7ece1", "in_finish" = "0ca080f5736686b3", "in_stats8" = "1d30bf6d243cfb74"}, "lightglue_ops" = {"adapt_counts" = "0d9b50c3f4a5fcc4", "assign_cols" = "8341abbe675d5774", "assign_rows" = "669fd7a5f73125b5", "assign_tiles" = "850ecb0a0601ef62", "compact256_f32" = "2d0af0c751590feb", "ln_gelu512_f16" = "a441d8bca4b48dbb", "ln_gelu512_f32" = "a9c66cd2f33f992d", "qkv_rope64_f32" = "4bf27ab54b18ed25", "residual_shadow_f16" = "c9fb86198cbe50c0", "residual_shadow_f32" = "29c1b6bcc021f2c2"}, "norm_act" = {"in_prelu_cl" = "f568efca204cfc98"}, "resize_cat" = {"resize_cat" = "36e8910e30c0627e"}, "vit_gemm" = {"vit_gemm" = "c99dd5d55c8c9d11"}}
-gpu = "NVIDIA GeForce RTX 5060 Ti"
-torch = "2.14.1+cu130"
-date = "2026-12-21"
-mean_px = 0.00347
-p99_px = 0.00754
-
-[validated."aliked-lightglue@1".windows]
-kernels = ["cudnn_hacc@cudnn92400", "cutlass_conv@5f1e101619ed:sm_120", "igev@f075827d68c6:sm_120"]
-symbols = {"cutlass_conv" = {"fused_conv_rs" = "8fb519806822ee95"}, "igev" = {"affine_act" = "add1086a04da85fb", "affine_act8" = "7bf50acc36dfcf73"}}
-gpu = "NVIDIA GeForce RTX 5060 Ti"
-torch = "2.14.1+cu130"
-date = "2026-11-20"
-mean_px = 0.00297
-p99_px = 0.00889
-
-[validated."disk-lightglue@1"]
-kernels = ["aliked_sddh@c02410c90ea4:sm_120", "aliked_stem@df7746c33cbe:sm_120", "cudnn_hacc@cudnn92400", "cutlass_conv@988138e042cb:sm_120", "deform_conv@bed8be26c52e:sm_120", "flash_hacc@2d398ef664a9:sm_120", "igev@9e0975f1e04d:sm_120", "lightglue_ops@2b0e4b510fd0:sm_120", "norm_act@85c1ca5313fb:sm_120", "resize_cat@60f9273249a3:sm_120", "vit_gemm@1ace44bff523:sm_120"]
-symbols = {"aliked_sddh" = {"aliked_sddh_patch_f" = "5b1d053e91b03a47", "aliked_sddh_patch_h" = "5b1d053e91b03a47", "aliked_sddh_sample_f" = "5b1d053e91b03a47", "aliked_sddh_sample_h" = "5b1d053e91b03a47"}, "aliked_stem" = {"aliked_block2_f16" = "8e65259a8e760872", "aliked_nms_f32" = "314346ae6c1be40e", "aliked_score_f32" = "8ff0583cfa97673c", "aliked_stem_f32" = "7eab141042a1859e", "aliked_stem_fine_f16" = "51549f911744f853"}, "cutlass_conv" = {"fused_conv_rs" = "d627bca7d222a0d6"}, "deform_conv" = {"deform_conv_fwd" = "cede0a36f368760b", "deform_conv_fwd_m32" = "d901de95dfe7a92a", "deform_conv_fwd_m64n64" = "b173634abc4afb44", "deform_conv_fwd_n256" = "d1afbb0978d10dd0", "deform_conv_fwd_n256p" = "458e65f747da00d8", "deform_conv_fwd_n32ft" = "d2d67ab60f6e4f6c", "deform_conv_fwd_n64" = "a996411bf2c26cc9", "upsum_act" = "be03316c80f71e25"}, "flash_hacc" = {"flash40_m1" = "0f9f754fb264bd24", "flash40_m2" = "122e24bc8e286f3e", "flash40s_m1" = "11e90854ca165dd9", "flash40s_m2" = "9cb62e2f491b830a", "flash56_m1" = "69e15fb33fe5ecf7", "flash56_m2" = "70f6aa8607082636", "flash56s_m1" = "2b72b687a2f8b0a0", "flash56s_m2" = "6190e87fc18bdd63", "flash64_m1" = "9de2e21239291e7b", "flash64_m2" = "cf9a8544577957c7", "flash64_rp_m1" = "8f5876881245e2d7", "flash64_rp_m2" = "90f28618641c3bc5", "flash64s_m1" = "e5e631b077a75af0", "flash64s_m2" = "8f2ce269de6a06e9", "flash64s_rp_m1" = "67597718d942f7e6", "flash64s_rp_m2" = "96e6b33c84559a46", "flash72_m1" = "cb75c2ffb1a11c47", "flash72_m2" = "779bc6beb159aa77", "flash72s_m1" = "4b24b73a0e1f5f4d", "flash72s_m2" = "96e0a5a74cce73f1", "flash80_m1" = "ba8fc5287bbb2636", "flash80_m2" = "8c8105743df738e5", "flash80s_m1" = "2718681195a2929d", "flash80s_m2" = "cc098fe4315be7e5", "flash96_m1" = "2b3e90c1c2b2fa16", "flash96_m2" = "c4bcf45cc592bef5", "flash96s_m1" = "4a3fb819873363e4", "flash96s_m2" = "e2f050a8ba1cb7d5", "varlen64_m1" = "05fd4e14bec3140f", "varlen64_m2" = "29f5d2f2b5e74eb8", "varlen64s_m1" = "c8e25159160a6c27", "varlen64s_m2" = "d2d7eb18f9d294de"}, "igev" = {"affine_act" = "add1086a04da85fb", "affine_act8" = "7bf50acc36dfcf73", "geo_lookup" = "a45447e9edb3f4a9", "gru_update" = "d1b5d534d87e9caf", "gru_zr" = "d28c9176a6b7ece1", "in_finish" = "0ca080f5736686b3", "in_stats8" = "1d30bf6d243cfb74"}, "lightglue_ops" = {"adapt_counts" = "0d9b50c3f4a5fcc4", "assign_cols" = "8341abbe675d5774", "assign_rows" = "669fd7a5f73125b5", "assign_tiles" = "850ecb0a0601ef62", "compact256_f32" = "2d0af0c751590feb", "ln_gelu512_f16" = "a441d8bca4b48dbb", "ln_gelu512_f32" = "a9c66cd2f33f992d", "qkv_rope64_f32" = "4bf27ab54b18ed25", "residual_shadow_f16" = "c9fb86198cbe50c0", "residual_shadow_f32" = "29c1b6bcc021f2c2"}, "norm_act" = {"in_prelu_cl" = "f568efca204cfc98"}, "resize_cat" = {"resize_cat" = "36e8910e30c0627e"}, "vit_gemm" = {"vit_gemm" = "c99dd5d55c8c9d11"}}
-gpu = "NVIDIA GeForce RTX 5060 Ti"
-torch = "2.14.1+cu130"
-date = "2026-12-21"
-mean_px = 0.00933
-p99_px = 0.5
-
-[validated."disk-lightglue@1".windows]
-kernels = ["cudnn_hacc@cudnn92400", "cutlass_conv@5f1e101619ed:sm_120", "igev@f075827d68c6:sm_120"]
-symbols = {"cutlass_conv" = {"fused_conv_rs" = "8fb519806822ee95"}, "igev" = {"affine_act" = "add1086a04da85fb", "affine_act8" = "7bf50acc36dfcf73"}}
-gpu = "NVIDIA GeForce RTX 5060 Ti"
-torch = "2.14.1+cu130"
-date = "2026-11-20"
-mean_px = 0.00909
-p99_px = 0.5

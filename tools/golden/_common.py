@@ -56,7 +56,7 @@ def write(  # noqa: PLR0913 - one record, keyword-only fields
 
     A per-OS golden (`goldens.golden_files`): with `FASTFORKS_GOLDEN_OS=windows` on Windows, or on Windows for a ref
     that already has one, the output goes to `<ref>.windows.npz` and `[refs."<ref>".windows]` (only that OS's
-    `[validated]` record is dropped); the ref's own golden, its tolerances and the other OS's records stay. A new own
+    validation record is dropped); the ref's own golden, its tolerances and the other OS's records stay. A new own
     golden drops the per-OS ones (they came from the old numerics: rerun the tool on that OS).
 
     Args:

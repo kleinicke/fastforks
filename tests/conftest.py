@@ -125,7 +125,7 @@ def pytest_addoption(parser):
     parser.addoption(
         "--record",
         action="store_true",
-        help="GPU goldens: record the kernel builds of passing kernels runs as [validated] in the family golden.toml",
+        help="GPU goldens: record the kernel builds of passing kernels runs in tools/golden/validated.json",
     )
     parser.addoption(
         "--slow", action="store_true", help="also run the tests marked `slow` (> 1 s; release suite, changed code)"

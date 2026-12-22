@@ -1,8 +1,7 @@
 # Golden outputs of this family (tests/synth.py pair, files in $FASTFORKS_GOLDEN_PATH), written by
 # tools/golden/<family>.py from `upstream` (+ `patch` from tools/golden/patches/). [tolerance]: max |diff| on CPU
 # float32 (`cpu_atol`), and on GPU the main output's mean |diff| and 99th percentile (disparity: px; divided by the
-# reference's median |value| if `relative = true`). [validated]: kernel builds (`lib@build:target`) a GPU golden run
-# passed with (`pytest -m gpu --record`). Not shipped in wheels.
+# reference's median |value| if `relative = true`). Not shipped in wheels.
 
 [tolerance]
 cpu_atol = 1e-05
@@ -18,39 +17,3 @@ settings = "CPU float32, upstream SPAN eval mode, net(lq) on float RGB, clamped,
 sha256 = "6b30936463be5085b468fc32bf7fa6989deb07045ed9134aabc48b575bb71783"
 upstream = "https://github.com/hongyuanyu/SPAN@c77a5917759f09e66fbc7124220c5afc5ee221e5"
 settings = "CPU float32, upstream SPAN eval mode, net(lq) on float RGB, clamped, no uint8 rounding; tests/synth.py image(101, 151); torch 2.14.1+cu130"
-
-[validated."span-x2@1"]
-kernels = ["cudnn_hacc@cudnn92400", "sr_conv@dd0c4e65928d:sm_120", "sr_ops@bdc1ebcdeb83:sm_120"]
-symbols = {"sr_conv" = {"sr_conv3x3" = "c7d9eccab64f1a5b"}, "sr_ops" = {"scaled_residual" = "523a27fe7039ff74", "span_gate" = "f291bd3863d48a7c"}}
-gpu = "NVIDIA GeForce RTX 5060 Ti"
-torch = "2.14.1+cu130"
-date = "2026-12-19"
-mean_px = 0.00159
-p99_px = 0.0166
-
-[validated."span-x2@1".windows]
-kernels = ["cudnn_hacc@cudnn92400", "sr_ops@b9c2dca763d0:sm_120"]
-symbols = {"sr_ops" = {"bias_activation" = "ead2feb980a2eee5", "scaled_residual" = "fbdf4ec6fef7c446", "shuffle_residual" = "e2be8530b7961a7a", "span_gate" = "73ca848c90eb00bc"}}
-gpu = "NVIDIA GeForce RTX 5060 Ti"
-torch = "2.14.1+cu130"
-date = "2026-11-20"
-mean_px = 0.00207
-p99_px = 0.0225
-
-[validated."span-x4@1"]
-kernels = ["cudnn_hacc@cudnn92400", "sr_conv@dd0c4e65928d:sm_120", "sr_ops@bdc1ebcdeb83:sm_120"]
-symbols = {"sr_conv" = {"sr_conv3x3" = "c7d9eccab64f1a5b"}, "sr_ops" = {"scaled_residual" = "523a27fe7039ff74", "span_gate" = "f291bd3863d48a7c"}}
-gpu = "NVIDIA GeForce RTX 5060 Ti"
-torch = "2.14.1+cu130"
-date = "2026-12-19"
-mean_px = 0.00072
-p99_px = 0.00299
-
-[validated."span-x4@1".windows]
-kernels = ["cudnn_hacc@cudnn92400", "sr_ops@b9c2dca763d0:sm_120"]
-symbols = {"sr_ops" = {"bias_activation" = "ead2feb980a2eee5", "scaled_residual" = "fbdf4ec6fef7c446", "shuffle_residual" = "e2be8530b7961a7a", "span_gate" = "73ca848c90eb00bc"}}
-gpu = "NVIDIA GeForce RTX 5060 Ti"
-torch = "2.14.1+cu130"
-date = "2026-11-20"
-mean_px = 0.00074
-p99_px = 0.00305

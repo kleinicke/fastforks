@@ -1,8 +1,7 @@
 # Golden outputs of this family (tests/synth.py pair, files in $FASTFORKS_GOLDEN_PATH), written by
 # tools/golden/<family>.py from `upstream` (+ `patch` from tools/golden/patches/). [tolerance]: max |diff| on CPU
 # float32 (`cpu_atol`), and on GPU the main output's mean |diff| and 99th percentile (disparity: px; divided by the
-# reference's median |value| if `relative = true`). [validated]: kernel builds (`lib@build:target`) a GPU golden run
-# passed with (`pytest -m gpu --record`). Not shipped in wheels.
+# reference's median |value| if `relative = true`). Not shipped in wheels.
 
 [tolerance]
 cpu_atol = 0.02
@@ -20,39 +19,3 @@ settings = "TensorFlow 2.21.0 CPU float32, frozen graph eth3d.pb (PINTO 142_HITN
 sha256 = "5d7d6679b5cd2de14425520cd73823ac2c6d632cb0171b932e818f14df252d64"
 upstream = "https://github.com/google-research/google-research@f200f2b89d29484bf0dd0fef0c3979ac8bed9af4"
 settings = "TensorFlow 2.21.0 CPU float32, frozen graph middlebury_d400.pb (PINTO 142_HITNET archive)"
-
-[validated."hitnet-eth3d@1"]
-kernels = ["hitnet@b6939c7df8dc:sm_120", "hitnet_conv@2f47e916a370:sm_120"]
-symbols = {"hitnet" = {"cat_cl" = "0dad96ba5f5b0b86", "deconv2x2" = "086139da01fa873e", "img_conv3" = "4f184209057fb4c4", "init_cost_smem_f16" = "fabee3489d6c1903", "ref_sad_f16" = "9e0d8fdeb0841179", "tile_sad_f16" = "a6c66461fceb85d0", "upsample_hyp" = "4cdbd08293ced622"}, "hitnet_conv" = {"hitnet_conv_accs" = "02707de660f9bab3", "hitnet_conv_acts" = "15e1f93b2386ff99"}}
-gpu = "NVIDIA GeForce RTX 5060 Ti"
-torch = "2.14.1+cu130"
-date = "2026-12-19"
-mean_px = 0.00343
-p99_px = 0.02548
-
-[validated."hitnet-eth3d@1".windows]
-kernels = ["hitnet@b6939c7df8dc:sm_120", "hitnet_conv@4a8e51babd35:sm_120"]
-symbols = {"hitnet" = {"cat_cl" = "0dad96ba5f5b0b86", "deconv2x2" = "086139da01fa873e", "img_conv3" = "4f184209057fb4c4", "init_cost_smem_f16" = "fabee3489d6c1903", "ref_sad_f16" = "9e0d8fdeb0841179", "tile_sad_f16" = "a6c66461fceb85d0", "upsample_hyp" = "4cdbd08293ced622"}, "hitnet_conv" = {"hitnet_conv_accs" = "88ca0200e2c5ba61", "hitnet_conv_acts" = "eb98b8a6099227df"}}
-gpu = "NVIDIA GeForce RTX 5060 Ti"
-torch = "2.14.1+cu130"
-date = "2026-12-20"
-mean_px = 0.00343
-p99_px = 0.02548
-
-[validated."hitnet-middlebury-d400@1"]
-kernels = ["hitnet@b6939c7df8dc:sm_120", "hitnet_conv@2f47e916a370:sm_120"]
-symbols = {"hitnet" = {"cat_cl" = "0dad96ba5f5b0b86", "deconv2x2" = "086139da01fa873e", "img_conv3" = "4f184209057fb4c4", "init_cost_smem_f16" = "fabee3489d6c1903", "ref_sad_f16" = "9e0d8fdeb0841179", "tile_sad_f16" = "a6c66461fceb85d0", "upsample_hyp" = "4cdbd08293ced622"}, "hitnet_conv" = {"hitnet_conv_accs" = "02707de660f9bab3", "hitnet_conv_acts" = "15e1f93b2386ff99"}}
-gpu = "NVIDIA GeForce RTX 5060 Ti"
-torch = "2.14.1+cu130"
-date = "2026-12-19"
-mean_px = 0.06135
-p99_px = 0.33977
-
-[validated."hitnet-middlebury-d400@1".windows]
-kernels = ["hitnet@b6939c7df8dc:sm_120", "hitnet_conv@4a8e51babd35:sm_120"]
-symbols = {"hitnet" = {"cat_cl" = "0dad96ba5f5b0b86", "deconv2x2" = "086139da01fa873e", "img_conv3" = "4f184209057fb4c4", "init_cost_smem_f16" = "fabee3489d6c1903", "ref_sad_f16" = "9e0d8fdeb0841179", "tile_sad_f16" = "a6c66461fceb85d0", "upsample_hyp" = "4cdbd08293ced622"}, "hitnet_conv" = {"hitnet_conv_accs" = "88ca0200e2c5ba61", "hitnet_conv_acts" = "eb98b8a6099227df"}}
-gpu = "NVIDIA GeForce RTX 5060 Ti"
-torch = "2.14.1+cu130"
-date = "2026-12-20"
-mean_px = 0.06135
-p99_px = 0.33977

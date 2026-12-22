@@ -150,7 +150,6 @@ _S2M2_S: _Resources = (
     ("93f7177d8159d6666506df3abb0cdd75473614fab0e39f25e397acade0f9e241",),
 )
 # window_norm@728c7cfd1e3d (shifted-window kernels) re-qualified on every pinned host runtime, 2026-12-21
-# (results/2026-12-21_swin_norm.md).
 _INSPYRENET_FAST: _Resources = (
     (
         "bilinear_cl@3306a46992a1:sm_120",
@@ -193,7 +192,6 @@ _HRNET_W32_KERNELS = (
     "pose_warp@1589e39c4cb2:sm_120",
 )
 # window_norm@728c7cfd1e3d (shifted-window kernels) re-qualified on every pinned host runtime, 2026-12-21
-# (results/2026-12-21_swin_norm.md).
 _SEGFORMER_B5_ADE20K_KERNELS = (
     "cudnn_hacc@cudnn92400",
     "fvm_conv@6d85b96c7969:sm_120",
@@ -8539,7 +8537,7 @@ for _ref, _task, _kernels, _weights in _SCREEN_2026_12_20:
 # runtime: torch 2.14.1+cu130, eight threads. Steady ms eager -> replay at 384x640 / 480x640, peak reserved MiB:
 # xfeat 6.40 -> 4.63 / 6.43 -> 5.01, 208 / 236; xfeat-lighterglue 17.15 -> 15.39 / 17.01 -> 15.65, 246 / 254.
 # aliked-lightglue fails the total-time bar (-3 %). Receipts SHA-256 f11997a2b039, efc1396f8410, 5d1c364225b3,
-# 0c736c99bab8 (results/2026-12-21_matching_pair_graphs.md).
+# 0c736c99bab8.
 _XFEAT_WEIGHTS = "0f5187fd7bedd26c7fe6acc9685444493a165a35ecc087b33c2db3627f3ea10b"
 _MATCHING_2026_12_21: tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...] = (
     ("xfeat@1", ("keypoint_nms@3197f5fcd2db:sm_120",), (_XFEAT_WEIGHTS,)),
@@ -8558,7 +8556,7 @@ for _ref, _kernels, _weight_files in _MATCHING_2026_12_21:
 
 # aliked-lightglue after the 2026-12-21 ALIKED / LightGlue kernel round, same trial and host runtime: 384x640 steady
 # 8.68 -> 7.87 ms, total 131.0 -> 123.5 ms, 282 MiB reserved, receipt 19e08ed8d38c; 480x640 (total -3.3 %) and 768x1024
-# (-4.5 %) stay eager (results/2026-12-21_lightglue_pair_graphs.md).
+# (-4.5 %) stay eager.
 _ALIKED_LG_IMAGE: TensorSignature = ("f32-bchw-contiguous", (1, 3, 384, 640))
 APPROVED["aliked-lightglue@1", "kernels", "float16", "matching-pair", (_ALIKED_LG_IMAGE, _ALIKED_LG_IMAGE)] = _profiles(
     (

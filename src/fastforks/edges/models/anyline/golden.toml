@@ -1,8 +1,7 @@
 # Golden outputs of this family (tests/synth.py pair, files in $FASTFORKS_GOLDEN_PATH), written by
 # tools/golden/<family>.py from `upstream` (+ `patch` from tools/golden/patches/). [tolerance]: max |diff| on CPU
 # float32 (`cpu_atol`), and on GPU the main output's mean |diff| and 99th percentile (disparity: px; divided by the
-# reference's median |value| if `relative = true`). [validated]: kernel builds (`lib@build:target`) a GPU golden run
-# passed with (`pytest -m gpu --record`). Not shipped in wheels.
+# reference's median |value| if `relative = true`). Not shipped in wheels.
 
 [tolerance]
 cpu_atol = 0.002
@@ -14,21 +13,3 @@ gpu_p99 = 0.25
 sha256 = "f9bd400c7a3c23ff203cc80f91fdf84dcd10c63610aed499e55a72e04ca34787"
 upstream = "https://github.com/huggingface/controlnet_aux@b1aac318b15c4e65a21bc516dc236ad4bf593d46"
 settings = "CPU float32, controlnet_aux anyline in float (cv2 resize_image, no 8-bit rounding), resolution 1280, coffee.png, torch 2.14.1+cu130"
-
-[validated."anyline@1"]
-kernels = ["cv_resample@ce86cc373684:sm_120", "edge_components@d6becc089ab3:sm_120", "smish@255046f9f723:sm_120"]
-symbols = {"cv_resample" = {"blur17_h" = "8163212c17c45c4f", "blur17_v_min" = "65507c68e17ebd06", "conv7_to1_sigmoid" = "556e932a591a71a8", "cv_area" = "70a21534e15399cc", "cv_cubic" = "08971b29706b0396", "cv_cubic_lv" = "22cd9bdff57379f6", "name" = "22cd9bdff57379f6", "u8_levels" = "d806c6a11eff7da7"}, "edge_components" = {"keep_twelve" = "83fadaf6f5babfd5"}, "smish" = {"bias_act" = "88bf8c4f889aa495", "bilinear" = "f9ddc0a7f7a2e047", "pool_add_smish" = "849a82749f7ded4c", "smish" = "1f399315e390bdb3", "smish_table" = "e250281e0668e6f7", "teed_head" = "03db5e83c85e3f9b"}}
-gpu = "NVIDIA GeForce RTX 5060 Ti"
-torch = "2.14.1+cu130"
-date = "2026-12-19"
-mean_px = 8e-05
-p99_px = 2e-05
-
-[validated."anyline@1".windows]
-kernels = ["edge_components@d6becc089ab3:sm_120"]
-symbols = {"edge_components" = {"keep_twelve" = "83fadaf6f5babfd5"}}
-gpu = "NVIDIA GeForce RTX 5060 Ti"
-torch = "2.14.1+cu130"
-date = "2026-11-20"
-mean_px = 8e-05
-p99_px = 2e-05

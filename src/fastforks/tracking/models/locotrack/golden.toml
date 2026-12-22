@@ -1,8 +1,7 @@
 # Golden outputs of this family (tests/synth.py pair, files in $FASTFORKS_GOLDEN_PATH), written by
 # tools/golden/<family>.py from `upstream` (+ `patch` from tools/golden/patches/). [tolerance]: max |diff| on CPU
 # float32 (`cpu_atol`), and on GPU the main output's mean |diff| and 99th percentile (disparity: px; divided by the
-# reference's median |value| if `relative = true`). [validated]: kernel builds (`lib@build:target`) a GPU golden run
-# passed with (`pytest -m gpu --record`). Not shipped in wheels.
+# reference's median |value| if `relative = true`). Not shipped in wheels.
 
 [tolerance]
 cpu_atol = 2.3e-05
@@ -18,39 +17,3 @@ settings = "CPU float32, upstream LocoTrack offline (whole clip, query_chunk_siz
 sha256 = "2cafbf279de7062e4dd361bd0b3f032a99f6ddd8c9bd222b280211ab82af583f"
 upstream = "https://github.com/KU-CVLAB/LocoTrack@3385a233a270160b253a69050c6a3934527f7775"
 settings = "CPU float32, upstream LocoTrack offline (whole clip, query_chunk_size 64), tests/synth.py clip() 6 x 100 x 150 bilinear-antialiased to 256 x 256, torch 2.14.1+cu130"
-
-[validated."locotrack-b@1"]
-kernels = ["fvm_conv@6d85b96c7969:sm_120", "locotrack_sample@d8b0e53ebb59:sm_120"]
-symbols = {"fvm_conv" = {"fvm_affine_act" = "186011ff911abb88", "fvm_avgpool" = "32e5e297467af319", "fvm_conv_fused" = "2e1da7bfd5f8ab8f", "fvm_dwconv" = "bf4745e9a4bb13a0", "fvm_input_nhwc8" = "ff389559a2ba9577", "fvm_maxpool" = "ca9e2bdc637c82c1", "fvm_stem_c8" = "5323dcef43abcab9"}, "locotrack_sample" = {"add_layer_norm_half" = "7c49cacf304f3d74", "group_norm_relu" = "5520a10deabac662", "group_norm_relu_v8" = "8f35f98132d15b7e", "in_apply" = "e9f219d79405098b", "in_finish" = "d2f41bdbaacd4d37", "in_partial" = "361d00e1cf4c0563", "initial_heat" = "7e398d58cfa1bd88", "sample_float" = "101ce1970267f4d1", "sample_half" = "08e24464827b9c12", "sample_half8_xy32" = "b522277d97fd3260", "sample_half8d_xy32" = "e38fd5a58071dc4c", "sample_half_xy32" = "6b143efa69083ca8"}}
-gpu = "NVIDIA GeForce RTX 5060 Ti"
-torch = "2.14.1+cu130"
-date = "2026-12-19"
-mean_px = 0.00195
-p99_px = 0.00927
-
-[validated."locotrack-b@1".windows]
-kernels = ["fvm_conv@4ab8391e0d66:sm_120", "locotrack_sample@0280eee25b14:sm_120"]
-symbols = {"fvm_conv" = {"fvm_affine_act" = "7c4c3cf96ee6707d", "fvm_avgpool" = "f711bb4124554601", "fvm_conv_fused" = "380af54661f9af79", "fvm_dwconv" = "bf4471ff20defc41", "fvm_input_nhwc8" = "b731449397d6e022", "fvm_maxpool" = "14932ed76436fc03", "fvm_stem_c8" = "39c4be0ccd8479eb"}, "locotrack_sample" = {"name" = "a8bc19a2b011cd34", "sample_float" = "a8bc19a2b011cd34", "sample_half" = "a8bc19a2b011cd34"}}
-gpu = "NVIDIA GeForce RTX 5060 Ti"
-torch = "2.14.1+cu130"
-date = "2026-11-20"
-mean_px = 0.00144
-p99_px = 0.00531
-
-[validated."locotrack-s@1"]
-kernels = ["fvm_conv@6d85b96c7969:sm_120", "locotrack_sample@d8b0e53ebb59:sm_120"]
-symbols = {"fvm_conv" = {"fvm_affine_act" = "186011ff911abb88", "fvm_avgpool" = "32e5e297467af319", "fvm_conv_fused" = "2e1da7bfd5f8ab8f", "fvm_dwconv" = "bf4745e9a4bb13a0", "fvm_input_nhwc8" = "ff389559a2ba9577", "fvm_maxpool" = "ca9e2bdc637c82c1", "fvm_stem_c8" = "5323dcef43abcab9"}, "locotrack_sample" = {"add_layer_norm_half" = "7c49cacf304f3d74", "group_norm_relu" = "5520a10deabac662", "group_norm_relu_v8" = "8f35f98132d15b7e", "in_apply" = "e9f219d79405098b", "in_finish" = "d2f41bdbaacd4d37", "in_partial" = "361d00e1cf4c0563", "initial_heat" = "7e398d58cfa1bd88", "sample_float" = "101ce1970267f4d1", "sample_half" = "08e24464827b9c12", "sample_half8_xy32" = "b522277d97fd3260", "sample_half8d_xy32" = "e38fd5a58071dc4c", "sample_half_xy32" = "6b143efa69083ca8"}}
-gpu = "NVIDIA GeForce RTX 5060 Ti"
-torch = "2.14.1+cu130"
-date = "2026-12-19"
-mean_px = 0.00151
-p99_px = 0.00617
-
-[validated."locotrack-s@1".windows]
-kernels = ["fvm_conv@4ab8391e0d66:sm_120", "locotrack_sample@0280eee25b14:sm_120"]
-symbols = {"fvm_conv" = {"fvm_affine_act" = "7c4c3cf96ee6707d", "fvm_avgpool" = "f711bb4124554601", "fvm_conv_fused" = "380af54661f9af79", "fvm_dwconv" = "bf4471ff20defc41", "fvm_input_nhwc8" = "b731449397d6e022", "fvm_maxpool" = "14932ed76436fc03", "fvm_stem_c8" = "39c4be0ccd8479eb"}, "locotrack_sample" = {"name" = "a8bc19a2b011cd34", "sample_float" = "a8bc19a2b011cd34", "sample_half" = "a8bc19a2b011cd34"}}
-gpu = "NVIDIA GeForce RTX 5060 Ti"
-torch = "2.14.1+cu130"
-date = "2026-11-20"
-mean_px = 0.00225
-p99_px = 0.01571

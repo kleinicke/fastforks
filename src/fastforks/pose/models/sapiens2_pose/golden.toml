@@ -1,8 +1,7 @@
 # Golden outputs of this family (tests/synth.py pair, files in $FASTFORKS_GOLDEN_PATH), written by
 # tools/golden/<family>.py from `upstream` (+ `patch` from tools/golden/patches/). [tolerance]: max |diff| on CPU
 # float32 (`cpu_atol`), and on GPU the main output's mean |diff| and 99th percentile (disparity: px; divided by the
-# reference's median |value| if `relative = true`). [validated]: kernel builds (`lib@build:target`) a GPU golden run
-# passed with (`pytest -m gpu --record`). Not shipped in wheels.
+# reference's median |value| if `relative = true`). Not shipped in wheels.
 
 [tolerance]
 # CPU float32, measured 2026-11-28 (x86-64): keypoints median |diff| 0.020 / 0.028 px (0.4b / 1b), 1.5 % / 0.16 % beyond
@@ -31,39 +30,3 @@ gpu_mean = 2.5  # 1.72: the reference's unbounded DARK steps (ours <= 5 px), one
 sha256 = "353d0e22388a08cf7061c4191272b6ea6305cf33df008afbdcd1149fae9c1e51"
 upstream = "https://github.com/facebookresearch/sapiens2@7e5bae88456ac418ff0e58e74106c9fe192055d4"
 settings = "CPU float32, config test_pipeline + data_preprocessor + UDPHeatmap decode, flip test off (vis_pose.py protocol), torch 2.14.1+cu130"
-
-[validated."sapiens2-pose-0.4b@1"]
-kernels = ["cudnn_hacc@cudnn92400", "fastbb@7d058322634d:sm_120", "pose_heatmap@c5019a53e1fb:sm_120", "sapiens2_ops@20cfca7e340c:sm_120", "vit_gemm@1ace44bff523:sm_120"]
-symbols = {"fastbb" = {"dwconv3_nhwc" = "461af1376dfb8afe", "dwgate_v1" = "25de990d911ff307", "dwgate_v2" = "11ee2a591d9160ab", "dwgate_v4" = "cf25266bdde3954e", "flash64_r1_ff" = "1604a30ef2d4ae6e", "flash64_r1_fh" = "009d9582cac02f1b", "flash64_r1_hh" = "d1f5d5770223fe92", "flash64_r2_ff" = "9b3746ef97a939af", "flash64_r2_fh" = "798b5f638ae8cb98", "flash64_r2_hh" = "2a9037ad469879c2", "in_apply_b" = "ab88bf1c206c6dd9", "in_apply_h" = "7070fd936a52ae6a", "in_stats_b" = "9a760b11bd7b68ba", "in_stats_final" = "891b933057d094c4", "in_stats_h" = "91e1f5f344c0d209", "ln_lastdim_v1" = "3ece7d1f56e15c7d", "ln_lastdim_v2" = "17ff4380e757afe4", "ln_lastdim_v4" = "fdd5d1a89bb0c226", "ln_lastdim_v8" = "12fb0730809c7b26", "rope_qk_h" = "4f2344f43da7554c", "win_rpe_attn" = "a9cc3be192c753c1"}, "pose_heatmap" = {"heat_decode_f" = "be32b7a9e842d74d", "heat_decode_h" = "7e85c944cc4b0723", "udp_gather" = "6d8b70b394d49ffb"}, "sapiens2_ops" = {"inorm_apply" = "342d1cb585f3fe6f", "inorm_finalize" = "710a7f072d2dc48e", "inorm_stats" = "4a5729dafeee46cd", "qkv_prep" = "2b4030c6eaee34e3"}, "vit_gemm" = {"vit_gemm" = "c99dd5d55c8c9d11"}}
-gpu = "NVIDIA GeForce RTX 5060 Ti"
-torch = "2.14.1+cu130"
-date = "2026-12-19"
-mean_px = 1.72167
-p99_px = 0.21508
-
-[validated."sapiens2-pose-0.4b@1".windows]
-kernels = ["sapiens2_ops@17af2d120c53:sm_120", "swiglu@25fe34a2d389:sm_120"]
-symbols = {"sapiens2_ops" = {"inorm_apply" = "134f41b59a4bd0d2", "inorm_finalize" = "9e3bda2412866a55", "inorm_stats" = "0563fb01cb8b9972", "qkv_prep" = "7e44139d8b706e90"}, "swiglu" = {"swiglu" = "407ccde1e32dee74"}}
-gpu = "NVIDIA GeForce RTX 5060 Ti"
-torch = "2.14.1+cu130"
-date = "2026-12-02"
-mean_px = 1.71789
-p99_px = 0.1285
-
-[validated."sapiens2-pose-1b@1"]
-kernels = ["cudnn_hacc@cudnn92400", "fastbb@7d058322634d:sm_120", "pose_heatmap@c5019a53e1fb:sm_120", "sapiens2_ops@20cfca7e340c:sm_120", "vit_gemm@1ace44bff523:sm_120"]
-symbols = {"fastbb" = {"dwconv3_nhwc" = "461af1376dfb8afe", "dwgate_v1" = "25de990d911ff307", "dwgate_v2" = "11ee2a591d9160ab", "dwgate_v4" = "cf25266bdde3954e", "flash64_r1_ff" = "1604a30ef2d4ae6e", "flash64_r1_fh" = "009d9582cac02f1b", "flash64_r1_hh" = "d1f5d5770223fe92", "flash64_r2_ff" = "9b3746ef97a939af", "flash64_r2_fh" = "798b5f638ae8cb98", "flash64_r2_hh" = "2a9037ad469879c2", "in_apply_b" = "ab88bf1c206c6dd9", "in_apply_h" = "7070fd936a52ae6a", "in_stats_b" = "9a760b11bd7b68ba", "in_stats_final" = "891b933057d094c4", "in_stats_h" = "91e1f5f344c0d209", "ln_lastdim_v1" = "3ece7d1f56e15c7d", "ln_lastdim_v2" = "17ff4380e757afe4", "ln_lastdim_v4" = "fdd5d1a89bb0c226", "ln_lastdim_v8" = "12fb0730809c7b26", "rope_qk_h" = "4f2344f43da7554c", "win_rpe_attn" = "a9cc3be192c753c1"}, "pose_heatmap" = {"heat_decode_f" = "be32b7a9e842d74d", "heat_decode_h" = "7e85c944cc4b0723", "udp_gather" = "6d8b70b394d49ffb"}, "sapiens2_ops" = {"inorm_apply" = "342d1cb585f3fe6f", "inorm_finalize" = "710a7f072d2dc48e", "inorm_stats" = "4a5729dafeee46cd", "qkv_prep" = "2b4030c6eaee34e3"}, "vit_gemm" = {"vit_gemm" = "c99dd5d55c8c9d11"}}
-gpu = "NVIDIA GeForce RTX 5060 Ti"
-torch = "2.14.1+cu130"
-date = "2026-12-19"
-mean_px = 0.02085
-p99_px = 0.07437
-
-[validated."sapiens2-pose-1b@1".windows]
-kernels = ["sapiens2_ops@17af2d120c53:sm_120", "swiglu@25fe34a2d389:sm_120"]
-symbols = {"sapiens2_ops" = {"inorm_apply" = "134f41b59a4bd0d2", "inorm_finalize" = "9e3bda2412866a55", "inorm_stats" = "0563fb01cb8b9972", "qkv_prep" = "7e44139d8b706e90"}, "swiglu" = {"swiglu" = "407ccde1e32dee74"}}
-gpu = "NVIDIA GeForce RTX 5060 Ti"
-torch = "2.14.1+cu130"
-date = "2026-12-02"
-mean_px = 0.01996
-p99_px = 0.0667

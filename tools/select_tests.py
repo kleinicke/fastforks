@@ -13,14 +13,14 @@ shared and kernels modules only: the framework (_core, _optimize, the task modul
 asks for (`kernel_libs`, a task's save path), and the harness seeds drop kernel libraries for the same reason. A package
 that loads its submodules with `pkgutil.iter_modules` (the task specs) imports all of them. A file that is not a module
 (kernel source, manifest, card.toml, golden.toml, a JSON table) belongs to its package; a deleted one to its nearest
-existing package, except the ref tables of _core (`REF_TABLES`: auto_portable.json, sizes.json): with a git range they
-select the families whose refs occur in their changed lines. A git range limited to existing golden reference records
-selects those revisions when the manifest's shared settings are unchanged. Changing tests/test_golden.py selects every
-family. Changing a `GATE_TOOLS` file selects the fast tier. pyproject.toml / uv.lock select every family
-and flag `release` (dependencies changed: use the broad gate). When both git snapshots are available, an edit limited
-to the local package version in either file leaves the dependency selection unchanged. Edits limited to a card's
-summary and limitations select card and documentation checks. Everything else (docs, tools, other tests) selects
-no family.
+existing package, except the ref tables (`REF_TABLES`: auto_portable.json, sizes.json, validated.json): with a git
+range they select the families whose refs occur in their changed lines. A git range limited to existing golden
+reference records selects those revisions when the manifest's shared settings are unchanged. Changing
+tests/test_golden.py selects every family. Changing a `GATE_TOOLS` file selects the fast tier. pyproject.toml / uv.lock
+select every family and flag `release` (dependencies changed: use the broad gate). When both git snapshots are
+available, an edit limited to the local package version in either file leaves the dependency selection unchanged. Edits
+limited to a card's summary and limitations select card and documentation checks. Everything else (docs, tools, other
+tests) selects no family.
 
 An empty change set selects no tests. Fast tier (`-m "not gpu and not model"`): every test file whose closure reaches
 no family module, the family-specific files of the selected families and every test file whose closure holds a changed
@@ -68,7 +68,8 @@ CARD_TEXT_FIELDS = frozenset({"summary", "limitations"})
 CARD_TEXT_CHECKS = frozenset({"tests/test_cards.py", "tests/test_docs.py", "tests/test_site_data.py"})
 FRAMEWORK = "src/fastforks/"  # outside LAZY_OK and the family dirs: imports inside functions do not count
 LAZY_OK = ("src/fastforks/shared/", "src/fastforks/kernels/", "src/fastforks/_optimize/")
-REF_TABLES = re.compile(r"src/fastforks/_core/[^/]+\.json")  # tables keyed by ref (auto_portable.json, sizes.json)
+# tables keyed by ref (auto_portable.json, sizes.json, the kernel builds each ref was validated with)
+REF_TABLES = re.compile(r"src/fastforks/_core/[^/]+\.json|tools/golden/validated\.json")
 EVALUATION_FILES = re.compile(
     r"(?:(?:tools/(?:_prefetch|eval_[^/]+)|tests/test_eval_[^/]+)\.py|tools/bsds_correspond\.cc)"
 )

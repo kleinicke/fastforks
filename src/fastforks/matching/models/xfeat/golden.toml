@@ -1,8 +1,7 @@
 # Golden outputs of this family (tests/synth.py pair, files in $FASTFORKS_GOLDEN_PATH), written by
 # tools/golden/<family>.py from `upstream` (+ `patch` from tools/golden/patches/). [tolerance]: max |diff| on CPU
 # float32 (`cpu_atol`), and on GPU the main output's mean |diff| and 99th percentile (disparity: px; divided by the
-# reference's median |value| if `relative = true`). [validated]: kernel builds (`lib@build:target`) a GPU golden run
-# passed with (`pytest -m gpu --record`). Not shipped in wheels.
+# reference's median |value| if `relative = true`). Not shipped in wheels.
 
 [tolerance]
 # sparse: share of golden keypoints with a fastforks keypoint within 1 px (recall), share of matches found in both
@@ -25,39 +24,3 @@ settings = "CPU float32, upstream XFeat.detectAndCompute top_k 4096 + kornia Lig
 sha256 = "93fc5c7bd03bf71df085f372a9d882c3243bbe5aa8dd87134f4667042464f39e"
 upstream = "https://github.com/verlab/accelerated_features@e92685f57f8318b18725c5c8c0bd28c7fe188d9a"
 settings = "CPU float32, upstream XFeat.detectAndCompute top_k 4096 + match(min_cossim=-1), skimage astronaut.png 384x512 crop + affine warp as raft_flow.py, torch 2.14.1+cu130"
-
-[validated."xfeat-lighterglue@1"]
-kernels = ["dual_softmax@6a9335bac0ab:sm_120", "keypoint_nms@3197f5fcd2db:sm_120"]
-symbols = {"dual_softmax" = {"assign_maxima" = "7b90726718a10f71", "count_matches" = "910fdff6666f7ead", "denominators" = "c7d1b9b842780266", "lse_parts" = "e4fab4afc630be56", "probabilities" = "7ee69638edda8d25", "write_matches" = "1e7a6c894de97605"}, "keypoint_nms" = {"bn_relu" = "426f3345af6da8be", "maxima" = "8e6daba9cd2b4f58"}}
-gpu = "NVIDIA GeForce RTX 5060 Ti"
-torch = "2.14.1+cu130"
-date = "2026-12-19"
-mean_px = 0.0
-p99_px = 0.0
-
-[validated."xfeat-lighterglue@1".windows]
-kernels = ["keypoint_nms@3cfcd62bc9a5:sm_120"]
-symbols = {"keypoint_nms" = {"maxima" = "502850cd6edd2fc6"}}
-gpu = "NVIDIA GeForce RTX 5060 Ti"
-torch = "2.14.1+cu130"
-date = "2026-11-20"
-mean_px = 0.0
-p99_px = 0.0
-
-[validated."xfeat@1"]
-kernels = ["keypoint_nms@3197f5fcd2db:sm_120"]
-symbols = {"keypoint_nms" = {"bn_relu" = "426f3345af6da8be", "maxima" = "8e6daba9cd2b4f58"}}
-gpu = "NVIDIA GeForce RTX 5060 Ti"
-torch = "2.14.1+cu130"
-date = "2026-12-16"
-mean_px = 0.0
-p99_px = 0.0
-
-[validated."xfeat@1".windows]
-kernels = ["keypoint_nms@3cfcd62bc9a5:sm_120"]
-symbols = {"keypoint_nms" = {"maxima" = "502850cd6edd2fc6"}}
-gpu = "NVIDIA GeForce RTX 5060 Ti"
-torch = "2.14.1+cu130"
-date = "2026-11-20"
-mean_px = 0.0
-p99_px = 0.0
