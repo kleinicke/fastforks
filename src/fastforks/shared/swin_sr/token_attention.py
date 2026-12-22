@@ -10,6 +10,8 @@ into windows and back. At shifted blocks of large inputs it also attends the bor
 - `attach(block)` keeps the table of a Swin block (SwinIR, HAT, DRCT's first per group) where the kernel covers it;
   `attached(block)` says whether it did.
 - `residual_attention(block, normalized, x, size)` returns the new tokens `x + proj(attention(qkv(normalized)))`.
+- Swin V2 cosine attention (Swin2SR, after its `_fold`): q and k are normalised in place after the QKV projection
+  (`qk_cosine`, q times the per-head logit scale), the kernel then runs at scale 1.
 
 HAT-S 512 x 512: 517 -> 485 ms, 826 / 1066 -> 757 / 926 MB allocated / reserved (results/2026-12-21_swin_winattn.md).
 """
@@ -23,9 +25,10 @@ import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.errors import WeightsError
-from fastforks.kernels import dat_interaction
+from fastforks.kernels import dat_interaction, qk_cosine
 
 _ATTR = "_token_table"
+_COSINE = "_token_cosine"  # Swin V2: the fp16 per-head logit scales
 # Large images: QKV, attention and projection in bands of window rows of at most `_BAND_BYTES` of QKV once the whole
 # image's would exceed `_ONE_PASS_BYTES` (HAT 1024 x 1024: 1.2 GB of QKV; results/2026-12-21_large_token.md)
 _ONE_PASS_BYTES = 512 << 20
@@ -56,12 +59,13 @@ def attach(block: nn.Module) -> bool:
     """Keep the position table of `block` for `residual_attention`; False (nothing attached) where the kernel misses it.
 
     The block needs fp16 CUDA `attn.qkv` / `attn.proj` and the gathered `attn.bias` (`relative_bias`); cosine attention
-    (Swin V2) is not covered.
+    (Swin V2) only folded, with its per-head logit scales as `attn.cosine` (Swin2SR).
     """
     attn = getattr(block, "attn", None)
     qkv, proj = getattr(attn, "qkv", None), getattr(attn, "proj", None)
     bias = getattr(attn, "bias", None)
     window, shift = getattr(block, "window_size", None), getattr(block, "shift_size", None)
+    cosine = getattr(attn, "cosine", None)
     if not (
         isinstance(qkv, nn.Linear)
         and isinstance(proj, nn.Linear)
@@ -82,10 +86,15 @@ def attach(block: nn.Module) -> bool:
         and supported(c // heads, (window, window))
         and 0 <= shift < window
         and bias.shape == (heads, window**2, window**2)
+        and (cosine is None or (isinstance(cosine, torch.Tensor) and cosine.numel() == heads))
+        and (cosine is None or c // heads in qk_cosine.HEAD_DIMS)
     ):
         return False
     dat_interaction.load(qkv.weight.device)
     setattr(block, _ATTR, position_table(bias, (window, window)))
+    if cosine is not None:
+        qk_cosine.load(qkv.weight.device)
+        setattr(block, _COSINE, cosine.to(torch.float16).flatten().contiguous())
     return True
 
 
@@ -94,7 +103,7 @@ def attached(block: nn.Module) -> bool:
     return hasattr(block, _ATTR)
 
 
-def residual_attention(  # noqa: PLR0913 - the block, its tokens and an optional output buffer
+def residual_attention(  # noqa: PLR0913 - the block, its tokens, an optional output buffer and post norm
     block: nn.Module,
     normalized: torch.Tensor,
     x: torch.Tensor,
@@ -102,6 +111,7 @@ def residual_attention(  # noqa: PLR0913 - the block, its tokens and an optional
     *,
     into: torch.Tensor | None = None,
     add_into: torch.Tensor | None = None,
+    post_norm: nn.Module | None = None,
 ) -> torch.Tensor:
     """New fp16 tokens `x + proj(window_attention(qkv(normalized)))` `[B, H W, C]`; `size` `(H, W)` in whole windows.
 
@@ -109,6 +119,7 @@ def residual_attention(  # noqa: PLR0913 - the block, its tokens and an optional
     (`[B, C]` channel scales) a residual term added as `+ add_into * into` (HAT's convolution and its channel gate).
     Large images (`bands`) then run in bands of window rows and write the result there, with no full-size QKV, output
     or gated term (results/2026-12-21_large_token.md). `x` is never written: the residual group adds it again.
+    `post_norm`: `x + post_norm(proj(...))` (Swin V2's res-post-norm).
     """
     table: torch.Tensor = getattr(block, _ATTR)
     attn = block.get_submodule("attn")
@@ -117,15 +128,29 @@ def residual_attention(  # noqa: PLR0913 - the block, its tokens and an optional
     window, shift = getattr(block, "window_size"), getattr(block, "shift_size")  # noqa: B009 - ints, not submodules
     row_bytes = b * window * w * qkv.out_features * x.element_size()  # one window row of QKV
     if into is not None and into.is_contiguous() and bands(block, x, size):
-        return _banded(block, normalized, x, size, max(1, _BAND_BYTES // row_bytes), into, add_into)
+        rows = max(1, _BAND_BYTES // row_bytes)
+        return _banded(block, normalized, x, size, rows, into, add_into, post_norm)
     # 2-D tokens: a strided `normalized` (HAT's padded norm, a view) keeps the bias in the GEMM (3-D: a separate add)
-    packed = F.linear(normalized.flatten(0, -2), qkv.weight, qkv.bias).view(b, h, w, 3, c).permute(3, 0, 1, 2, 4)
+    flat = F.linear(normalized.flatten(0, -2), qkv.weight, qkv.bias)
+    scale = _cosine_(block, attn, flat)
+    packed = flat.view(b, h, w, 3, c).permute(3, 0, 1, 2, 4)
     out = normalized.new_empty((b, h, w, c))
-    dat_interaction.window_attention(packed, table, out, (window, window), (shift, shift), getattr(attn, "scale"))  # noqa: B009
+    dat_interaction.window_attention(packed, table, out, (window, window), (shift, shift), scale)
     # `packed` held through the projection: its output carved from the freed QKV block left HAT 512 x 512 at
     # 1498 MB reserved instead of 1390 (results/2026-12-21_swin_winattn.md)
-    result = F.linear(out.view(b, h * w, c), proj.weight, proj.bias).add_(x)
+    result = F.linear(out.view(b, h * w, c), proj.weight, proj.bias)
+    result = (result if post_norm is None else post_norm(result)).add_(x)
     return result if into is None or add_into is None else result.addcmul_(into, add_into.unsqueeze(1))
+
+
+def _cosine_(block: nn.Module, attn: nn.Module, qkv: torch.Tensor) -> float:
+    """The kernel's scale; Swin V2 cosine attention first normalises q (times its logit scale) and k in place."""
+    cosine: torch.Tensor | None = getattr(block, _COSINE, None)
+    if cosine is None:
+        return getattr(attn, "scale")  # noqa: B009 - a float, not a submodule
+    heads = cosine.numel()
+    qk_cosine.normalize(qkv, cosine, heads, qkv.shape[-1] // (3 * heads))
+    return 1.0
 
 
 def bands(block: nn.Module, x: torch.Tensor, size: tuple[int, int]) -> bool:
@@ -143,6 +168,7 @@ def _banded(  # noqa: PLR0913, PLR0917 - `residual_attention`'s arguments and th
     rows: int,
     into: torch.Tensor,
     add_into: torch.Tensor | None,
+    post_norm: nn.Module | None,
 ) -> torch.Tensor:
     """`residual_attention` in bands of `rows` window rows: QKV, the window kernel and the projection per band.
 
@@ -170,6 +196,7 @@ def _banded(  # noqa: PLR0913, PLR0917 - `residual_attention`'s arguments and th
                 rows_in = tokens[i, start:end].flatten(0, 1)
                 torch.addmm(qkv.bias, rows_in, qkv.weight.t(), out=packed[i, k : k + end - start].flatten(0, 1))
                 k += end - start
+        scale = _cosine_(block, attn, packed)
         out = work[q_size : q_size + b * height * w * c].view(b, height, w, c)
         qkv_view = packed.view(b, height, w, 3, c).permute(3, 0, 1, 2, 4)
         dat_interaction.window_attention(
@@ -178,7 +205,7 @@ def _banded(  # noqa: PLR0913, PLR0917 - `residual_attention`'s arguments and th
             out,
             (window, window),
             (shift, shift),
-            getattr(attn, "scale"),  # noqa: B009 - a float, not a submodule
+            scale,
             band=(h, r0),
         )
         for i in range(b):
@@ -186,6 +213,7 @@ def _banded(  # noqa: PLR0913, PLR0917 - `residual_attention`'s arguments and th
             for start, end in spans:
                 spent = work[: (end - start) * w * proj.out_features].view(-1, proj.out_features)  # the spent QKV
                 torch.addmm(proj.bias, out[i, k : k + end - start].flatten(0, 1), proj.weight.t(), out=spent)
+                spent = spent if post_norm is None else post_norm(spent)
                 residual, dst = image[i, start:end].flatten(0, 1), target[i, start:end].flatten(0, 1)
                 if add_into is None:
                     torch.add(spent, residual, out=dst)

@@ -67,3 +67,51 @@ def test_load_file_matches_vendored_upstream(tmp_path: Path, upsampler: str) -> 
         want16 = net(x[:, :, :16, :16])
     torch.testing.assert_close(raw, want, rtol=1e-4, atol=1e-4 * float(want.abs().max()))
     torch.testing.assert_close(sixteen, want16, rtol=1e-4, atol=1e-4 * float(want16.abs().max()))
+
+
+@pytest.mark.gpu
+@pytest.mark.filterwarnings("ignore:torch.meshgrid")
+@pytest.mark.parametrize(("dim", "heads", "shift"), [(180, 6, 0), (180, 6, 4), (60, 6, 4)])
+def test_token_attention_matches_cosine_window_path(dim: int, heads: int, shift: int) -> None:
+    """Cosine attention on the raster tokens (q / k normalised by `qk_cosine`) = the kernels runner's window path.
+
+    The res-post-norm wiring is checked exactly with a zero residual: the norm divides by the attention output's own
+    spread, so it scales any fp16 difference of the attention up (dim 60: 4 ulps -> 0.03).
+    """
+    from fastforks.kernels.shift_windows import rearrange, reverse_residual  # noqa: PLC0415
+    from fastforks.restoration.models.swin2sr import model  # noqa: PLC0415
+    from fastforks.restoration.models.swin2sr.net.network_swin2sr import SwinTransformerBlock  # noqa: PLC0415
+    from fastforks.shared.swin_sr import shift_mask, token_attention, window_attention  # noqa: PLC0415
+
+    torch.manual_seed(0)
+    window, (h, w) = 8, (16, 24)
+    block = SwinTransformerBlock(dim, (h, w), heads, window_size=window, shift_size=shift)
+    attn = block.attn
+    with torch.no_grad():  # per-head scales and a position bias away from their init
+        attn.logit_scale.uniform_(0.5, 4.0)
+        for p in attn.cpb_mlp.parameters():
+            p.normal_(0, 0.5)
+    model._fold(attn)
+    block.half().cuda()
+    assert token_attention.attach(block)
+    x = torch.randn(2, h * w, dim, device="cuda", dtype=torch.float16)
+    cosine = attn.get_buffer("cosine")
+    mask = shift_mask(h, w, window, shift, x.device, dtype=x.dtype) if shift else None
+    windows = rearrange(x, (h, w), window, shift)
+    att = window_attention(
+        windows,
+        attn.qkv,
+        attn.proj,
+        heads=heads,
+        scale=1.0,
+        bias=attn.bias,
+        mask=mask,
+        cosine=cosine,
+        qk_norm=model._qk_norm,
+    )
+    want = reverse_residual(att, x, None, (h, w), window=window, shift=shift)
+    torch.testing.assert_close(token_attention.residual_attention(block, x, x, (h, w)), want, atol=2e-3, rtol=1e-3)
+    zero = torch.zeros_like(x)
+    plain = token_attention.residual_attention(block, x, zero, (h, w))
+    post = token_attention.residual_attention(block, x, zero, (h, w), post_norm=block.norm1)
+    assert torch.equal(post, block.norm1(plain))

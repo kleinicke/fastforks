@@ -848,7 +848,7 @@ Commercial use: yes.
 - Weights licence: Apache-2.0
 - Licence evidence: https://github.com/mv-lab/swin2sr/blob/6f25d7689813f7dd12c5a212b638066fa71bc9e6/LICENSE ; https://github.com/mv-lab/swin2sr/releases/tag/v0.0.1
 - Training data: DIV2K (NTIRE 2017 super-resolution, 1000 2K images), Flickr2K (2650 2K Flickr images, EDSR) (README, Results: trained mainly on DIV2K and Flickr2K, setup as SwinIR (classical SR: bicubic-downsampled HR images).)
-- Kernel libraries: `cudnn_hacc`, `sr_norm`, `shift_windows`, `swin_mlp`, `qk_cosine`
+- Kernel libraries: `cudnn_hacc`, `sr_norm`, `shift_windows`, `swin_mlp`, `qk_cosine`, `dat_interaction`
 - Variants: `swin2sr-x4`, `swin2sr-x2`, `swin2sr-x4-real`
 - Outputs: image
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -882,9 +882,9 @@ CPU, float32: max |diff| <= 1.4e-05 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `swin2sr-x4` | 0.00054 / 0.00201 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `qk_cosine@d389232fae39:sm_120`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@500dafae1ddb:sm_120`, `swin_mlp@c2e2c51e29bc:sm_120` |
-| `swin2sr-x2` | 0.00063 / 0.00232 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `qk_cosine@d389232fae39:sm_120`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@500dafae1ddb:sm_120`, `swin_mlp@c2e2c51e29bc:sm_120` |
-| `swin2sr-x4-real` | 0.00037 / 0.00135 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `qk_cosine@d389232fae39:sm_120`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@500dafae1ddb:sm_120`, `swin_mlp@c2e2c51e29bc:sm_120` |
+| `swin2sr-x4` | 0.00054 / 0.00201 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dat_interaction@0d9c6c17671e:sm_120`, `qk_cosine@d389232fae39:sm_120`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@500dafae1ddb:sm_120`, `swin_mlp@c2e2c51e29bc:sm_120` |
+| `swin2sr-x2` | 0.00063 / 0.00235 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dat_interaction@0d9c6c17671e:sm_120`, `qk_cosine@d389232fae39:sm_120`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@500dafae1ddb:sm_120`, `swin_mlp@c2e2c51e29bc:sm_120` |
+| `swin2sr-x4-real` | 0.00037 / 0.00136 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dat_interaction@0d9c6c17671e:sm_120`, `qk_cosine@d389232fae39:sm_120`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@500dafae1ddb:sm_120`, `swin_mlp@c2e2c51e29bc:sm_120` |
 
 ### Limitations
 

@@ -33,7 +33,14 @@ from fastforks.restoration._runner import Crop, Forward, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import TunableUpscaler
 from fastforks.shared.sr_layer_norm import fast_layer_norm
-from fastforks.shared.swin_sr import checkpoint_upsampler, pad_heads, patch_unembed, shift_mask, window_attention
+from fastforks.shared.swin_sr import (
+    checkpoint_upsampler,
+    pad_heads,
+    patch_unembed,
+    shift_mask,
+    token_attention,
+    window_attention,
+)
 from fastforks.shared.swin_sr.fused_mlp import attach, residual_mlp_
 from fastforks.shared.swin_sr.window_tiles import WINDOW_STREAM_BYTES, can_stream, window_tiles
 
@@ -221,6 +228,8 @@ def _window_block(m: SwinTransformerBlock, x: torch.Tensor, x_size: tuple[int, i
             bias=bias,
             transform=partial(_transform_window, m),
         )
+    if token_attention.attached(m):  # the window kernel on the raster tokens (results/2026-12-22_swin2sr_token.md)
+        return residual_mlp_(m, token_attention.residual_attention(m, x, x, x_size, post_norm=m.norm1), post=True)
     mask = None if not m.shift_size else m.attn_mask if m.input_resolution == x_size else m.calculate_mask(x_size)
     windows = rearrange(x, x_size, m.window_size, m.shift_size)
     attended = m.attn(windows, mask=mask)
@@ -256,6 +265,7 @@ class Kernels(Portable):
             if isinstance(m, SwinTransformerBlock):
                 override(m, _window_block)
                 attach(m, post=True)
+                token_attention.attach(m)
             if is_base(m, torch.nn.Conv2d):
                 override(m, cudnn_hacc.module_conv)
 
