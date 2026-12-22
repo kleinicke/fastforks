@@ -21,8 +21,9 @@ It needs all of the following:
 - On Jetson Orin, use the JetPack 6 builds (CUDA 12.6, cuDNN 9.3). To build locally, run
   `python tools/build_kernels.py --cuda-home /usr/local/cuda` on the board. The aarch64 builds also carry
   compute_87 PTX, which the driver of a newer aarch64 GPU (Jetson Thor, DGX Spark, GH200) compiles on the first load;
-  built but not tested on such a board. Older Jetsons (Xavier, Nano, TX2) ship Python and PyTorch versions too old
-  for FastForks.
+  not tested on such a board. On an RTX 5060 Ti the PTX of 104 of the 119 libraries passes the kernel and
+  reference-output tests; the other 15 contain aarch64 host code. Older Jetsons (Xavier, Nano, TX2) ship Python and
+  PyTorch versions too old for FastForks.
 - On Windows, a driver that supports CUDA 13.0 for the Windows-specific builds (the DLLs and the MVSAnywhere cubin).
   These builds have no Windows CUDA 12.8 variants. OS-independent cubins use the driver floor of their own manifest.
   See [CUDA kernels on Windows](plans/windows-kernels.md).
@@ -45,7 +46,7 @@ otherwise the PTX, which the driver compiles on the first load.
 | 9.0 | H100, H200 | sm_90 | no |
 | 10.0 | B200, GB200 (x86-64 hosts only) | sm_100 | no |
 | 10.3 | B300 | sm_100 | no |
-| 9.0, 11.0, 12.1 (aarch64) | GH200, Jetson Thor, DGX Spark | compute_87 PTX of the aarch64 builds, JIT on first load | no |
+| 9.0, 11.0, 12.1 (aarch64) | GH200, Jetson Thor, DGX Spark | compute_87 PTX of the aarch64 builds, JIT on first load | not on a board; the PTX of 104 of the 119 libraries on an RTX 5060 Ti |
 | 12.0 | RTX 50xx, RTX PRO 6000 Blackwell | sm_120 | yes (RTX 5060 Ti); survey ([RTX PRO 6000](devices/rtx-pro-6000-96gb.md)) |
 | 12.1 and newer minors | future 12.x GPUs | sm_120 | no |
 | newer majors | future GPUs | compute_80 PTX, JIT on first load | no |

@@ -37,6 +37,7 @@ from fastforks.kernels import (
     resize_cat,
     resize_cat_px,
     seg_up,
+    soma_fit,
     sr_norm,
     torch_resize,
     vol_norm,
@@ -1735,3 +1736,29 @@ def test_torch_resize_table_stream_and_capture(dev):
     graph.replay()
     torch.cuda.synchronize(dev)
     assert torch.equal(result, weights)
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_soma_fit(dev, seed):
+    """soma_fit's rotations equal gem-x-body's PyTorch fit (float64 SVD): 1-pair joints, padded rows, batch 1-3."""
+    from fastforks.pose.models.gemx.cuda import _best_rotation  # noqa: PLC0415 - only this test needs the model code
+
+    r, g = _rng(seed, "soma_fit"), _gen(seed)
+    for width in (1, r.randint(4, 40), r.randint(300, 900)):
+        batch, joints, verts = r.randint(1, 3), r.randint(2, 40), 1000
+        count = torch.randint(min(3, width), width + 1, (joints,), generator=g)
+        real = (torch.arange(width) < count[:, None])[..., None]
+        near = torch.randint(verts, (joints, width), generator=g)
+        mesh, centre = _randn(g, batch, verts, 3), _randn(g, batch, joints, 3)
+        pairs = (mesh[:, near] - centre[:, :, None]).double() * real
+        turn = torch.linalg.qr(_randn(g, joints, 3, 3).double())[0]
+        turn *= torch.linalg.det(turn).sign()[:, None, None]
+        origin = (pairs[0] @ turn + 0.05 * _randn(g, joints, width, 3).double()) * real
+        flat, repeated = pairs.flatten(0, 1).to(dev), origin.repeat(batch, 1, 1).to(dev)
+        want = _best_rotation(flat, repeated, count.repeat(batch).to(dev))
+        got = soma_fit.first(mesh.to(dev), centre.to(dev), near.to(dev), origin.to(dev), count.to(dev))
+        assert got is not None
+        torch.testing.assert_close(got.flatten(0, 1), want, atol=1e-8, rtol=0)
+        got = soma_fit.rotation(flat, repeated, count.to(dev))
+        assert got is not None
+        torch.testing.assert_close(got, want, atol=1e-8, rtol=0)
