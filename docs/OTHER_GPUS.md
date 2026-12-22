@@ -156,8 +156,7 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `fastbb` | any2full, anycalib, anysplat, boq, bridgedepth, c_foundationstereo, c_radio, crestereo, defom_stereo, depth_anything_3, depth_anything_v2, depth_pro, depthsplat, dinov2, dinov2_linear, dinov3, dlnr, eomt, flowformer, foundationstereo, gemx, gmflow, insid3, lingbot_depth, lingbot_map, loma (linux:sm_120), mapanything, megaflow, megaloc, metric3d, moge, monster, monster_plusplus, mvsanywhere, mvsplat, nmrf, omni_dc, pi3, pointdit, prompt_depth_anything, resplat, restormer, rfdetr, rfdetr_keypoint, romav1, rt_monster_plusplus, sam3, sam3dbody, sapiens, sapiens2, sapiens2_normal, sapiens2_pose, tipsv2, track_on, triposr, unidepth_v2, unik3d, vggt, vggt_omega, video_depth_anything, vjepa2, waft, waft_stereo |
 | `ffs_cutlass` | c_foundationstereo |
 | `fft_layout` | lama |
-| `flash80` | c_radio |
-| `flash_hacc` | bioclip (linux:sm_120), cellpose_sam, clip (linux:sm_120), depthfm, flexglue, lightglue, lotus, marigold, marigold_normals, midas, nnfoundation, perception_encoder (linux:sm_120), sam, sam2, sam_hq, siglip2 (linux:sm_120), stablenormal, vitmatte, zoedepth |
+| `flash_hacc` | bioclip (linux:sm_120), c_radio, cellpose_sam, clip (linux:sm_120), depthfm, flexglue, lightglue, lotus, marigold, marigold_normals, midas, nnfoundation, perception_encoder (linux:sm_120), sam, sam2, sam_hq, siglip2 (linux:sm_120), stablenormal, vitmatte, zoedepth |
 | `flow_upsample` | flowformer, flowseek, gmflow, memfof, neuflow_v2 (linux:sm_87), recover |
 | `flowseek_corr` | flowseek |
 | `frame_attn` | video_depth_anything |

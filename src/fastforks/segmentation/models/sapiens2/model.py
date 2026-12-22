@@ -124,9 +124,9 @@ class Portable(SapiensStage, Runner):
 class Kernels(Portable):
     """fp16 on CUDA.
 
-    One fused q / k / v GEMM, q / k RMSNorm + RoPE + repeated heads in one kernel, the SwiGLU activation in one
-    kernel (`kernels.swiglu`), LayerScale and residual in one op, and the decoder's InstanceNorm + SiLU in three
-    launches (`kernels.sapiens2_ops`). The rounding steps of the portable path are kept.
+    One fused q / k / v GEMM, q / k RMSNorm + RoPE + repeated heads in one kernel, the SwiGLU, LayerScale and
+    residuals in the GEMMs' epilogues (`vit_gemm`), and the decoder's InstanceNorm + SiLU in three launches
+    (`kernels.sapiens2_ops`).
     """
 
     def __init__(self, ctx: Context) -> None:

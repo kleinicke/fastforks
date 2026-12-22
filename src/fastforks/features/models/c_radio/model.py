@@ -28,8 +28,8 @@ import torch.nn.functional as F
 
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.errors import CheckpointMismatchError
+from fastforks.kernels import flash_hacc
 from fastforks.kernels.fastbb import Flash64
-from fastforks.kernels.flash80 import Flash80
 from fastforks.shared.libnet import features, timm
 
 from .params import Params
@@ -42,12 +42,25 @@ _GRID = 128  # fixed: upstream position table side (cpe_max_size 2048 / 16)
 _LS_INIT = 1e-5  # fixed: upstream LayerScale init (B / L), overwritten by the checkpoint
 _PREFIX_KEY = "radio_model."
 _MODEL_KEY = "radio_model.model."
-_FLASH_DIMS = {64: Flash64, 72: Flash80, 80: Flash80}  # fixed: head dims of the flash kernels (`fastbb`, `flash80`)
 # flash attention precision (fastbb `flash64_*`): "fh" = fp32 q k^T, fp16 64-key p v tiles; "hh" (fp16 q k^T) gives
 # NaN on v3-B / L (logits overflow fp16), "fh" matches SDPA's error
 _FLASH = "fh"
 # fewest tokens for the flash kernel: SDPA is faster at 224 px (~200 tokens), flash from 512 px (1032 tokens) on
 _FLASH_MIN_TOKENS = 1024  # fixed: measured kernel crossover, not an architecture number
+
+
+class _FlashHacc(Flash64):
+    """`Flash64`'s launcher for head dims 72 and 80: `flash_hacc` (scale `d ** -0.5`), SDPA for the fp32 fallback."""
+
+    @staticmethod
+    def _run(variant: str, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, scale: float) -> torch.Tensor:
+        q, k, v = (t.transpose(1, 2) for t in (q, k, v))
+        if variant == "ff":
+            return F.scaled_dot_product_attention(q, k, v, scale=scale).transpose(1, 2).contiguous()
+        return flash_hacc.attention(q, k, v, fp16_scores=variant == "hh").transpose(1, 2)
+
+
+_FLASH_DIMS = {64: Flash64, 72: _FlashHacc, 80: _FlashHacc}  # fixed: head dims of the flash kernels
 
 
 def _resample(pos: torch.Tensor, h: int, w: int, *, align_corners: bool) -> torch.Tensor:
@@ -174,7 +187,7 @@ class Portable(_Radio, features.Portable):
 class Kernels(_Radio, features.Kernels):
     """Our kernels through `fastforks._optimize` (fused fp16 GEMMs with bias / GELU / residual epilogues).
 
-    Head dim 64 (v3-B / L / g), 72 (SO400M) or 80 (v3-H / v4-H): the attention is the `fastbb` / `flash80` flash
+    Head dim 64 (v3-B / L / g), 72 (SO400M) or 80 (v3-H / v4-H): the attention is the `fastbb` / `flash_hacc` flash
     kernel on views of the packed qkv (`_FLASH` precision, from `_FLASH_MIN_TOKENS` tokens on); SDPA's
     fp32-accumulate flash otherwise, and with
     `fp32_accumulate` or `stream`.
