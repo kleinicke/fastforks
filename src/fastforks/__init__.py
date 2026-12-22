@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any
 
 from fastforks._core import forked as _forked  # noqa: F401 - registers the fork hook
 from fastforks._core import registry
-from fastforks._core.arguments import legacy_labels, typo_checked_load
+from fastforks._core.arguments import typo_checked_load
 from fastforks._core.arrays import get_outputs, set_outputs
 from fastforks._core.errors import (
     ArgumentError,
@@ -198,12 +198,11 @@ def load(  # noqa: PLR0913 - the arguments of every task's `load`, plus classifi
     card, _ = registry.resolve_any(model)
     task = importlib.import_module(f"fastforks.{card.task}")
     extra: dict[str, Any] = {}
-    given = legacy_labels(class_names, options)
-    if given is not None:
+    if class_names is not None:
         if card.task != "classification":
             msg = f"class_names= is for classifiers; {model!r} is a {card.task} model"
             raise OptionsError(msg)
-        extra["class_names"] = given
+        extra["class_names"] = class_names
     return task.load(model, mode=mode, device=device, dtype=dtype, weights=weights, **extra, **options)
 
 

@@ -30,7 +30,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, TypeVar, cast, get_args
 
 from fastforks._core import arrays, forked, linux_graph_defaults, mps, registry, warmup
-from fastforks._core.arguments import bind_error, warn_renamed
+from fastforks._core.arguments import bind_error
 from fastforks._core.cards import Dtype, planned_reason, require_available
 from fastforks._core.checkpoint import mismatch_details, torch_mismatch
 from fastforks._core.compat import add_note
@@ -714,11 +714,6 @@ class Model:
             with torch.inference_mode(), self._without_graph_admission():
                 self(*args, **kwargs)
         return self
-
-    def export_size(self) -> tuple[int, int] | None:
-        """The old name of `size_range().export_size` (warns; removed after 2026-12-15)."""
-        warn_renamed("model.export_size()", "model.size_range().export_size")
-        return self.size_range().export_size
 
     def size_range(self) -> SizeRange:
         """Input sizes this model accepts: min size, pad multiple, fixed size, and the largest size measured."""
@@ -1686,10 +1681,7 @@ def claim_kernels_device(device: torch.device) -> None:
 
 
 def _canonical_names(card: ModelCard, options: Mapping[str, Any], model: str | None) -> dict[str, Any]:
-    """`options` under their card names: aliases mapped, an old (renamed) name with a `FutureWarning`."""
-    for k in options:
-        if k in card.option_renamed:
-            warn_renamed(f"option {k}= of {model or card.family}", f"{card.option_aliases[k]}=", stacklevel=5)
+    """`options` under their card names (aliases mapped)."""
     renamed = {card.option_aliases.get(k, k): v for k, v in options.items()}
     if len(renamed) < len(options):
         both = sorted(k for k in options if k in card.option_aliases and card.option_aliases[k] in options)

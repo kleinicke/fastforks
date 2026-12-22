@@ -243,7 +243,6 @@ def fastforks._core.model.Model.cache_streamed_weights(self, cache_mb: 'int') ->
 def fastforks._core.model.Model.compile(self, **kwargs: 'Any') -> 'Self'
 def fastforks._core.model.Model.example_inputs(self, height: 'int | None' = None, width: 'int | None' = None, *, batch: 'int' = 1) -> 'tuple[torch.Tensor, ...]'
 def fastforks._core.model.Model.export_onnx(self, path: 'str | Path', height: 'int | None' = None, width: 'int | None' = None, *, batch: 'int' = 1, size_range: 'SizeBounds | None' = None) -> 'Path'
-def fastforks._core.model.Model.export_size(self) -> 'tuple[int, int] | None'
 def fastforks._core.model.Model.export_tensorrt(self, path: 'str | Path', height: 'int | None' = None, width: 'int | None' = None, *, batch: 'int' = 1, size_range: 'SizeBounds | None' = None) -> 'Path'
 def fastforks._core.model.Model.module(self) -> 'torch.nn.Module'
 def fastforks._core.model.Model.release_graphs(self) -> 'None'
@@ -437,11 +436,11 @@ def fastforks.pose.video.PoseVideo.save_openpose(self, folder: 'str | Path', *, 
 def fastforks.pose.video.PoseVideo.to_list(self) -> 'list[list[dict[str, Any]]]'
 def fastforks.promptable_segmentation.ConceptModelId(*args, **kwargs)
 def fastforks.promptable_segmentation.InContextModelId(*args, **kwargs)
-def fastforks.promptable_segmentation._api.ConceptSegmentationModel.__call__(self, image: 'ImageLike | ImageEmbeddings', *, input_points: 'PromptLike | None' = None, input_labels: 'PromptLike | None' = None, input_boxes: 'PromptLike | None' = None, input_masks: 'PromptLike | None' = None, multimask_output: 'bool' = True, text: 'str | None' = None, input_boxes_labels: 'PromptLike | None' = None, score_threshold: 'float | None' = None, threshold: 'float | None' = None) -> 'ConceptSegmentationResult'
+def fastforks.promptable_segmentation._api.ConceptSegmentationModel.__call__(self, image: 'ImageLike | ImageEmbeddings', *, input_points: 'PromptLike | None' = None, input_labels: 'PromptLike | None' = None, input_boxes: 'PromptLike | None' = None, input_masks: 'PromptLike | None' = None, multimask_output: 'bool' = True, text: 'str | None' = None, input_boxes_labels: 'PromptLike | None' = None, score_threshold: 'float | None' = None) -> 'ConceptSegmentationResult'
 def fastforks.promptable_segmentation._api.ConceptSegmentationModel.concept_video(self, frames: 'Sequence[ImageLike] | np.ndarray | torch.Tensor | VideoEmbeddings', *, text: 'str', max_objects: 'int' = 16) -> 'tuple[ConceptVideoFrame, ...]'
 def fastforks.promptable_segmentation._api.ConceptSegmentationModel.example_inputs(self, height: 'int | None' = None, width: 'int | None' = None, *, batch: 'int' = 1) -> 'tuple[torch.Tensor, ...]'
 def fastforks.promptable_segmentation._api.InContextSegmentationModel.__call__(self, image: 'ImageLike | ImageEmbeddings', *, reference_images: 'ImageLike | ImageEmbeddings | Sequence[ImageLike]', reference_masks: 'PromptLike | Sequence[PromptLike]') -> 'InContextSegmentationResult'
-def fastforks.promptable_segmentation._api.PromptableSegmentationModel.__call__(self, image: 'ImageLike | ImageEmbeddings', *, input_points: 'PromptLike | None' = None, input_labels: 'PromptLike | None' = None, input_boxes: 'PromptLike | None' = None, input_masks: 'PromptLike | None' = None, multimask_output: 'bool' = True, text: 'str | None' = None, input_boxes_labels: 'PromptLike | None' = None, score_threshold: 'float | None' = None, threshold: 'float | None' = None) -> 'PromptableSegmentationResult | ConceptSegmentationResult'
+def fastforks.promptable_segmentation._api.PromptableSegmentationModel.__call__(self, image: 'ImageLike | ImageEmbeddings', *, input_points: 'PromptLike | None' = None, input_labels: 'PromptLike | None' = None, input_boxes: 'PromptLike | None' = None, input_masks: 'PromptLike | None' = None, multimask_output: 'bool' = True, text: 'str | None' = None, input_boxes_labels: 'PromptLike | None' = None, score_threshold: 'float | None' = None) -> 'PromptableSegmentationResult | ConceptSegmentationResult'
 def fastforks.promptable_segmentation._api.PromptableSegmentationModel.get_image_embeddings(self, image: 'ImageLike') -> 'ImageEmbeddings'
 def fastforks.promptable_segmentation._api.PromptableSegmentationModel.get_video_embeddings(self, frames: 'Sequence[ImageLike] | np.ndarray | torch.Tensor', *, prompts: "Literal['spatial', 'text']" = 'spatial') -> 'VideoEmbeddings'
 def fastforks.promptable_segmentation._api.PromptableSegmentationModel.video(self, frames: 'Sequence[ImageLike] | np.ndarray | torch.Tensor | VideoEmbeddings', *, input_points: 'PromptLike | None' = None, input_labels: 'PromptLike | None' = None, input_boxes: 'PromptLike | None' = None, input_masks: 'PromptLike | None' = None) -> 'VideoSegmentationResult'
@@ -574,7 +573,7 @@ def fastforks.volume._api.VolumeModel.module(self) -> 'torch.nn.Module'
 def fastforks.volume._api.VolumeModel.networks(self) -> 'tuple[torch.nn.Module, ...]'
 def fastforks.volume._api.VolumeResult.save(self, path: 'str | os.PathLike[str]') -> 'None'
 def fastforks.volume._api.VolumeSession.add_box(self, box: 'Sequence[Sequence[float]]', *, positive: 'bool' = True) -> 'VolumeMask'
-def fastforks.volume._api.VolumeSession.add_point(self, point: 'Sequence[float] | None' = None, *, positive: 'bool' = True, zyx: 'Sequence[float] | None' = None) -> 'VolumeMask'
+def fastforks.volume._api.VolumeSession.add_point(self, point: 'Sequence[float]', *, positive: 'bool' = True) -> 'VolumeMask'
 def fastforks.volume._api.VolumeSession.add_scribble(self, mask: 'np.ndarray | torch.Tensor', *, positive: 'bool' = True) -> 'VolumeMask'
 def fastforks.volume._api.VolumeSession.reset(self) -> 'None'
 def fastforks.volume.clean(labels: '_Labels', *, min_ml: 'float | None' = None, largest: 'bool' = False, fill_holes: 'bool' = False, connectivity: 'Connectivity' = 26, spacing: 'Sequence[float] | None' = None) -> '_Labels'
@@ -609,7 +608,6 @@ field fastforks._core.cards.ModelCard.option_choices: Mapping[str, tuple[Any, ..
 field fastforks._core.cards.ModelCard.option_effect: Mapping[str, OptionEffect]
 field fastforks._core.cards.ModelCard.option_max: Mapping[str, float]
 field fastforks._core.cards.ModelCard.option_min: Mapping[str, float]
-field fastforks._core.cards.ModelCard.option_renamed: frozenset[str]
 field fastforks._core.cards.ModelCard.options: Mapping[str, Any]
 field fastforks._core.cards.ModelCard.output_info: Mapping[str, Any]
 field fastforks._core.cards.ModelCard.outputs: tuple[str, ...]
@@ -1620,7 +1618,7 @@ option multiview.pi3.pixel_limit
 option multiview.pi3.stream
 option multiview.pi3x.head_chunk_size
 option multiview.pi3x.pixel_limit
-option multiview.resplat.iters aliases refine
+option multiview.resplat.iters
 option multiview.resplat.long_side
 option multiview.triposr.resolution
 option multiview.triposr.threshold

@@ -11,7 +11,7 @@ import numpy as np
 from fastforks._core import arrays
 from fastforks._core import model as core
 from fastforks._core.api import task_api
-from fastforks._core.arguments import legacy_labels, typo_checked_load
+from fastforks._core.arguments import typo_checked_load
 from fastforks._core.bench import BenchInputs, BenchSize, input_device, synthetic_image
 from fastforks._core.errors import InputError, OptionsError
 from fastforks._core.image import ImageLike, is_batch, to_rgb_batch
@@ -263,9 +263,8 @@ def load(  # noqa: PLR0913 - the arguments of every task plus `class_names`
         BackendUnavailableError: `mode="kernels"` cannot run here. Never raised for `"auto"`.
         WeightsError: Weights cannot be found, downloaded or verified, or `weights` does not fit.
     """
-    given = legacy_labels(class_names, options)
-    n = None if given is None else len(label_set(model_card(model).output_info["label_set"]))
-    names = None if n is None else _class_names(cast("Sequence[str]", given), n)
+    n = 0 if class_names is None else len(label_set(model_card(model).output_info["label_set"]))
+    names = None if class_names is None else _class_names(class_names, n)
     m = _load(model, mode=mode, device=device, dtype=dtype, weights=weights, **options)
     if names is not None:
         m._class_names = names  # noqa: SLF001 - the documented way to set them

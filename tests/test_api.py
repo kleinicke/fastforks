@@ -329,9 +329,6 @@ def test_arguments_are_checked_before_user_weights(fake_runner, tmp_path, caplog
     for bad in ({"mode": "bogus"}, {"dtype": "int3"}, {"nope": 1}):
         with caplog.at_level(logging.WARNING), pytest.raises(OptionsError):
             stereo.load("s2m2-s", device="cpu", weights=weights, **bad)
-    for legacy in ({"nope": 1}, [], 0):  # the 0.1.1 `options=` (warned)
-        with caplog.at_level(logging.WARNING), pytest.raises(OptionsError), pytest.warns(FutureWarning):
-            stereo.load("s2m2-s", device="cpu", weights=weights, options=legacy)
     with caplog.at_level(logging.WARNING), pytest.raises(OptionsError):
         stereo.load("s2m2-s", device="bogus", weights=weights)
     assert not [r for r in caplog.records if r.levelno >= logging.WARNING]  # no "unverified weights" warning

@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- Removed the 0.1.1 names that warned until 2026-12-15:
+  - `load(model, options={...})`: pass options as keywords, `load(model, iters=16)`; `load(..., labels=)` is
+    `class_names=`.
+  - `model.export_size()` is `model.size_range().export_size`.
+  - `stereo.PairResult`, `stereo.StereoPairResult` and the constructor `StereoResult(disparity, ...)`: use the
+    `StereoResult` a call returns. `stereo.write_disparity(path, d)` is `result.save(path)`,
+    `stereo.pipeline.PairViews` is `stereo.calibrated.PairViews`.
+  - `threshold=` of SAM 3 is `score_threshold=`, `zyx=` of `VolumeSession.add_point` is `point=`, the ReSplat
+    option `refine` is `iters`.
+  - `ModelCard`, `Backend`, `ImageLike`, `SizeRange` and `TensorRTEngine` are only in `fastforks`, not in the task
+    packages. `ModelCard.option_renamed` is gone.
+
 ## 0.5.0 (2026-12-21)
 
 - Added 13 model variants. See the [usage guide](docs/usage.md) for examples and installation options.

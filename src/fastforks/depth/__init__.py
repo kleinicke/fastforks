@@ -11,8 +11,6 @@ depth.refocus("dog.jpg", focus=(320, 240)).image  # depth-of-field blur; also de
 ```
 """
 
-from fastforks._core.arguments import renamed_attributes
-from fastforks._core.shared_types import OLD_TASK_NAMES
 from fastforks.depth._api import DepthKind, DepthModel, DepthResult, list_models, load, model_card
 from fastforks.depth.effects import ParallaxClip, Refocused, Relit, parallax, refocus, relight
 from fastforks.depth.measure import Measurement, measure
@@ -33,5 +31,3 @@ __all__ = [
     "refocus",
     "relight",
 ]
-
-__getattr__ = renamed_attributes(__name__, OLD_TASK_NAMES)  # the shared types: `fastforks.<Name>`

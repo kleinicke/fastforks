@@ -29,10 +29,30 @@ def test_model_id_must_be_a_string(model):
         stereo.load(model)
 
 
-@pytest.mark.parametrize("options", [[("iters", 3)], "iters=3"])
-def test_options_must_be_a_mapping(options):
-    with pytest.raises(OptionsError, match="options must be a dict"), pytest.warns(FutureWarning):
-        stereo.load("crestereo-eth3d", options=options)
+def test_options_are_keywords():
+    with pytest.raises(OptionsError, match=r"unknown option.*'options'"):
+        stereo.load("crestereo-eth3d", options={"iters": 3})
+
+
+def test_load_errors_name_the_path_rule(tmp_path, monkeypatch):
+    import fastforks  # noqa: PLC0415
+    from fastforks import ArgumentError  # noqa: PLC0415
+    from fastforks._core.errors import UnknownOptionError  # noqa: PLC0415
+
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "weights_dir").mkdir()
+    with pytest.raises(ModelNotFoundError, match=r"pass './weights_dir'"):
+        fastforks.load("weights_dir")
+    with pytest.raises(ModelNotFoundError, match=r"no such file or directory: '/no/such/dir'.*is a path"):
+        fastforks.load("/no/such/dir")
+    # one error class for a typo among the load arguments or the options
+    for load in (stereo.load, fastforks.load):
+        with pytest.raises(UnknownOptionError, match="unknown option"):
+            load("raft-stereo-sceneflow", device="cpu", iter=7)
+    with pytest.raises(ArgumentError):
+        stereo.load("raft-stereo-sceneflow", device="cpu", mdoe="portable")
+    with pytest.raises(OptionsError):
+        stereo.load("raft-stereo-sceneflow", device="cpu", mdoe="portable")
 
 
 def test_unusable_local_copy_is_named(tmp_path, monkeypatch, caplog):

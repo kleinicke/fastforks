@@ -15,8 +15,6 @@ r.hidden_states[12]  # [N, C] output of block 12 (HF indexing; unselected entrie
 memory bank, PatchCore style): `bank.score(image)` gives a heat map and an image score.
 """
 
-from fastforks._core.arguments import renamed_attributes
-from fastforks._core.shared_types import OLD_TASK_NAMES
 from fastforks.features import anomaly
 from fastforks.features._api import (
     FeaturesModel,
@@ -34,5 +32,3 @@ __all__ = [
     "load",
     "model_card",
 ]
-
-__getattr__ = renamed_attributes(__name__, OLD_TASK_NAMES)  # the shared types: `fastforks.<Name>`

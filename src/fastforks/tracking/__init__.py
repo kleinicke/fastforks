@@ -26,8 +26,6 @@ live = [f(frame_tracks) for frame_tracks in result.tracks]
 ```
 """
 
-from fastforks._core.arguments import renamed_attributes
-from fastforks._core.shared_types import OLD_TASK_NAMES
 from fastforks.tracking._api import TrackingModel, TrackingResult, list_models, load, model_card
 from fastforks.tracking.filters import OneEuroFilter, smooth_path
 
@@ -40,5 +38,3 @@ __all__ = [
     "model_card",
     "smooth_path",
 ]
-
-__getattr__ = renamed_attributes(__name__, OLD_TASK_NAMES)  # the shared types: `fastforks.<Name>`

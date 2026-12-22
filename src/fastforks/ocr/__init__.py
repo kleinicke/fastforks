@@ -20,8 +20,6 @@ ocr.scan_codes("label.jpg")  # barcodes and QR codes (tapirscan, optional: pip i
 ```
 """
 
-from fastforks._core.arguments import renamed_attributes
-from fastforks._core.shared_types import OLD_TASK_NAMES
 from fastforks.ocr._api import OCRModel, OCRResult, list_models, load, model_card
 from fastforks.ocr._scan import Code, ScannedPage, scan, scan_codes
 from fastforks.ocr._tables import Table, TableCell, extract_tables
@@ -40,5 +38,3 @@ __all__ = [
     "scan",
     "scan_codes",
 ]
-
-__getattr__ = renamed_attributes(__name__, OLD_TASK_NAMES)  # the shared types: `fastforks.<Name>`

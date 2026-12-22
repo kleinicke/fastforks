@@ -114,8 +114,7 @@ class LoadFn(Protocol[M_co]):
                 extracted file). Not hash-checked, so the golden parity does not apply (logged once); loaded
                 strictly.
             **options: Overrides of the model's load options (card `[options]`, e.g. `iters=16`); the defaults
-                are the validated values, and non-default ones are recorded in every result. `options={...}` (the
-                0.1.1 form) still works with a `FutureWarning` until 2026-12-15.
+                are the validated values, and non-default ones are recorded in every result.
 
         Returns:
             The loaded model.

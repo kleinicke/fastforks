@@ -23,8 +23,6 @@ Image-to-3D models (e.g. `triposr`) take one object view and return `result.mesh
 `multiview.object_view(rgba)` centres the object of an RGBA image (or `alpha=` a matting mask) on grey as they expect.
 """
 
-from fastforks._core.arguments import renamed_attributes
-from fastforks._core.shared_types import OLD_TASK_NAMES
 from fastforks.multiview._api import (
     MultiViewKind,
     MultiViewModel,
@@ -53,5 +51,3 @@ __all__ = [
     "unproject",
     "video_scene",
 ]
-
-__getattr__ = renamed_attributes(__name__, OLD_TASK_NAMES)  # the shared types: `fastforks.<Name>`

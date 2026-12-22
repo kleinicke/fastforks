@@ -17,8 +17,6 @@ all-in-focus + depth from focus), `merge_burst` (noisy burst -> one clean photo)
 people passing -> the empty background and the movers).
 """
 
-from fastforks._core.arguments import renamed_attributes
-from fastforks._core.shared_types import OLD_TASK_NAMES
 from fastforks.restoration._api import (
     RestorationModel,
     RestorationResult,
@@ -49,5 +47,3 @@ __all__ = [
     "model_card",
     "remove_objects",
 ]
-
-__getattr__ = renamed_attributes(__name__, OLD_TASK_NAMES)  # the shared types: `fastforks.<Name>`

@@ -13,7 +13,7 @@ import numpy as np
 from fastforks._core import arrays, registry
 from fastforks._core import model as core
 from fastforks._core.api import task_api
-from fastforks._core.arguments import typo_checked_load, warn_renamed
+from fastforks._core.arguments import typo_checked_load
 from fastforks._core.bench import BenchInputs, BenchSize, input_device, synthetic_image
 from fastforks._core.errors import InputError, ModelNotFoundError
 from fastforks._core.image import ImageLike, is_batch, to_rgb_batch
@@ -68,17 +68,6 @@ MAX_EXEMPLARS = 256  # fixed: exemplar boxes per call (the box tokens, ROI pooli
 
 
 CONCEPT_THRESHOLD = 0.5  # fixed: SAM 3's default instance score threshold (scores are in [0, 1])
-
-
-def _legacy_threshold(score_threshold: float | None, threshold: float | None) -> float | None:
-    """`score_threshold`, or the old name `threshold=` (warned)."""
-    if threshold is None:
-        return score_threshold
-    warn_renamed("threshold=", "score_threshold=", stacklevel=4)
-    if score_threshold is not None:
-        msg = "threshold= is the old name of score_threshold=: pass only score_threshold="
-        raise InputError(msg)
-    return threshold
 
 
 def _threshold(value: object) -> float:
@@ -381,7 +370,6 @@ class PromptableSegmentationModel(core.Model):
         text: str | None = None,
         input_boxes_labels: PromptLike | None = None,
         score_threshold: float | None = None,
-        threshold: float | None = None,
     ) -> PromptableSegmentationResult | ConceptSegmentationResult:
         """Segment one image with prompts (HF `SamModel` / `Sam3Model` argument names, one image).
 
@@ -402,7 +390,6 @@ class PromptableSegmentationModel(core.Model):
                 (default: all positive).
             score_threshold: Concept models: keep instances scoring above this, in [0, 1] (default 0.5, as the
                 original `confidence_threshold`); `result.options["score_threshold"]` records the one used.
-            threshold: The old name of `score_threshold` (warns; removed after 2026-12-15).
 
         Returns:
             The masks; `P` is dropped if no prompt had it, and an empty prompt batch (`P = 0`, e.g. boxes `[0, 4]`)
@@ -419,7 +406,6 @@ class PromptableSegmentationModel(core.Model):
             "input_masks": input_masks,
         }
         given = {k: v for k, v in given.items() if v is not None}
-        score_threshold = _legacy_threshold(score_threshold, threshold)
         if "text" in self.prompts:
             return self._concept(image, text, given, input_boxes_labels, score_threshold)
         concept = {"text": text, "input_boxes_labels": input_boxes_labels, "score_threshold": score_threshold}
@@ -903,7 +889,6 @@ class ConceptSegmentationModel(PromptableSegmentationModel):
         text: str | None = None,
         input_boxes_labels: PromptLike | None = None,
         score_threshold: float | None = None,
-        threshold: float | None = None,  # the old name of score_threshold (warns; removed after 2026-12-15)
     ) -> ConceptSegmentationResult:
         """Segment every instance of a concept: `text` and / or exemplar `input_boxes` (+ `input_boxes_labels`).
 
@@ -915,7 +900,6 @@ class ConceptSegmentationModel(PromptableSegmentationModel):
         """
         given = {"input_points": input_points, "input_labels": input_labels, "input_boxes": input_boxes}
         given = {k: v for k, v in (given | {"input_masks": input_masks}).items() if v is not None}
-        score_threshold = _legacy_threshold(score_threshold, threshold)
         return self._concept(image, text, given, input_boxes_labels, score_threshold)
 
 
