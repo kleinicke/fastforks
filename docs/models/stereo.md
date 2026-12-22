@@ -327,7 +327,7 @@ Commercial use: yes.
 - Licence evidence: <https://github.com/alibaba/cascade-stereo/blob/2ae7da65515c82025383a0fbee8d6fe063dc7101/CasStereoNet/README.md#L17-L19>
 - Training data: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa)
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `cfnet_volume`, `igev`, `cutlass_conv`, `cudnn_hacc`, `stereo_regress`, `cascade_volume`
+- Kernel libraries: `cfnet_volume`, `igev`, `cutlass_conv`, `cudnn_hacc`, `stereo_regress`
 - Variants: `cas-gwcnet-gc-sceneflow`, `cas-gwcnet-c-sceneflow`
 - Public TensorRT export is unavailable for `cas-gwcnet-gc-sceneflow`, `cas-gwcnet-c-sceneflow` (TensorRT 11.4 engines diverge from portable on rectified KITTI pairs. Use ONNX Runtime).
 - Outputs: disparity
@@ -362,8 +362,8 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `cas-gwcnet-gc-sceneflow` | 0.00429 / 0.05753 | RTX 5060 Ti, torch 2.14.1+cu130 | `cascade_volume@505aba65adf2:sm_120`, `cfnet_volume@705cd0d85dc1:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_regress@bbb6c0b528b5:sm_120` |
-| `cas-gwcnet-c-sceneflow` | 0.0037 / 0.02675 | RTX 5060 Ti, torch 2.14.1+cu130 | `cascade_volume@505aba65adf2:sm_120`, `cfnet_volume@705cd0d85dc1:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_regress@bbb6c0b528b5:sm_120` |
+| `cas-gwcnet-gc-sceneflow` | 0.00429 / 0.05753 | RTX 5060 Ti, torch 2.14.1+cu130 | `cfnet_volume@aace2e3dd470:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_regress@bbb6c0b528b5:sm_120` |
+| `cas-gwcnet-c-sceneflow` | 0.0037 / 0.02675 | RTX 5060 Ti, torch 2.14.1+cu130 | `cfnet_volume@aace2e3dd470:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_regress@bbb6c0b528b5:sm_120` |
 
 </details>
 
@@ -414,7 +414,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `cfnet-sceneflow` | 0.00177 / 0.01519 | RTX 5060 Ti, torch 2.14.1+cu130 | `cfnet_volume@705cd0d85dc1:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120` |
+| `cfnet-sceneflow` | 0.00164 / 0.01382 | RTX 5060 Ti, torch 2.14.1+cu130 | `cfnet_volume@aace2e3dd470:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120` |
 
 </details>
 
@@ -906,8 +906,8 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `gwcnet-gc-sceneflow` | 0.005 / 0.01784 | RTX 5060 Ti, torch 2.14.1+cu130 | `cfnet_volume@705cd0d85dc1:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_regress@bbb6c0b528b5:sm_120` |
-| `gwcnet-g-sceneflow` | 0.00384 / 0.0129 | RTX 5060 Ti, torch 2.14.1+cu130 | `cfnet_volume@705cd0d85dc1:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_regress@bbb6c0b528b5:sm_120` |
+| `gwcnet-gc-sceneflow` | 0.005 / 0.01784 | RTX 5060 Ti, torch 2.14.1+cu130 | `cfnet_volume@aace2e3dd470:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_regress@bbb6c0b528b5:sm_120` |
+| `gwcnet-g-sceneflow` | 0.00384 / 0.0129 | RTX 5060 Ti, torch 2.14.1+cu130 | `cfnet_volume@aace2e3dd470:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_regress@bbb6c0b528b5:sm_120` |
 
 ### Limitations
 

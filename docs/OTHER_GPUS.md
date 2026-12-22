@@ -133,7 +133,6 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `bilinear_cl` | ben2, birefnet, inspyrenet, midas, vitmatte, zoedepth |
 | `birefnet_ops` | birefnet |
 | `box_nms` | retinaface, rtmo, yunet |
-| `cascade_volume` | cas_gwcnet |
 | `cellpose_ops` | cellpose_sam |
 | `cfnet_volume` | cas_gwcnet, cfnet, gwcnet |
 | `cfs` | c_foundationstereo |
