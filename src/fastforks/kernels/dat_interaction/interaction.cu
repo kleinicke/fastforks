@@ -32,6 +32,11 @@ extern "C" __global__ void interaction(const half* channel_features, const half*
 // grid; `qkv` / `out` then hold image rows row0, row0 + 1, ... (mod hp): the whole image, or one band of window rows
 // (bounded QKV memory for large images, results/2026-12-21_large_token.md).
 // Requirements (checked by the caller): N = hs * ws a multiple of 64 and at most 256, ws a multiple of 8.
+//
+// OVER: HAT's overlapping cross-attention. The keys and values of a query window are the larger kh x kw window around
+// it (margins (kh - hs) / 2, (kw - ws) / 2), zero outside the image: upstream's zero-padded nn.Unfold, whose zero keys
+// take part in the softmax with their position bias. No roll. `qkv` holds hk image rows, `out` starts at its row
+// `first` (a stripe of a large image with its neighbor rows; first 0 and hk the height: the whole image).
 
 namespace {
 
@@ -64,31 +69,38 @@ __device__ __forceinline__ int buffer_row(int v, int sh, int hp, int row0) {
     return y < 0 ? y + hp : y;
 }
 
-template <int D, bool VEC>
+template <int D, bool VEC, bool OVER>
 __device__ void win_attn(const half* __restrict__ qkv, half* __restrict__ out, const float* __restrict__ table,
         int64_t st, int64_t sb, int64_t sy, int64_t sx, int64_t ob, int64_t oy, int64_t ox,
         int d, int hs, int ws, int hp, int wp, int gh, int gw, int sh, int sw, float scale, int heads,
-        int r0, int ghb, int row0) {
+        int r0, int ghb, int row0, int kh, int kw, int hk, int first) {
     constexpr int QS = D + 8;
     extern __shared__ __align__(16) unsigned char smem[];
-    const int n = hs * ws, tw = 2 * ws - 1, tn = (2 * hs - 1) * tw;
+    const int n = hs * ws, nk = kh * kw, tw = ws + kw - 1, tn = (hs + kh - 1) * tw;
     const int threads = blockDim.x;
     half* ks = reinterpret_cast<half*>(smem);
-    half* vs = ks + n * QS;  // V, row-major like K
-    float* tab = reinterpret_cast<float*>(vs + n * QS);
+    half* vs = ks + nk * QS;  // V, row-major like K
+    float* tab = reinterpret_cast<float*>(vs + nk * QS);
 
     const int head = blockIdx.x % heads, win = blockIdx.x / heads;
     const int c = win % gw, r = r0 + win / gw % ghb, b = win / (gw * ghb);  // window rows r0 .. r0 + ghb - 1
-    const half* base = qkv + b * sb + head * d;
+    const half* base = qkv + b * sb + first * sy + head * d;
     half* obase = out + b * ob + head * d;
     for (int i = threadIdx.x; i < tn; i += threads) tab[i] = table[head * tn + i] * kLog2e;
     if (VEC) {  // 16-byte loads: d % 8 == 0, strides and base 16-byte aligned (checked by the caller)
         constexpr int oct = D / 8;
-        for (int i = threadIdx.x; i < n * oct; i += threads) {
+        for (int i = threadIdx.x; i < nk * oct; i += threads) {
             const int t = i / oct, k8 = 8 * (i % oct);
-            const int y = buffer_row(r * hs + t / ws, sh, hp, row0), x = (c * ws + t % ws + sw) % wp;
+            int y, x;
+            bool inside = true;
+            if constexpr (OVER) {
+                y = r * hs + t / kw - (kh - hs) / 2, x = c * ws + t % kw - (kw - ws) / 2;
+                inside = y >= -first && y < hk - first && x >= 0 && x < wp;
+            } else {
+                y = buffer_row(r * hs + t / ws, sh, hp, row0), x = (c * ws + t % ws + sw) % wp;
+            }
             uint4 k = make_uint4(0, 0, 0, 0), v = k;
-            if (k8 < d) {
+            if (inside && k8 < d) {
                 const half* p = base + y * sy + x * sx + k8;
                 k = *reinterpret_cast<const uint4*>(p + st);
                 v = *reinterpret_cast<const uint4*>(p + 2 * st);
@@ -133,7 +145,7 @@ __device__ void win_attn(const half* __restrict__ qkv, half* __restrict__ out, c
             a[s][3] = hi < d ? *reinterpret_cast<const uint32_t*>(p1 + hi) : 0u;
         }
         // table index = qbase - (ki * tw + kj)
-        const int qb0 = (qi0 + hs - 1) * tw + qj0 + ws - 1, qb1 = (qi1 + hs - 1) * tw + qj1 + ws - 1;
+        const int qb0 = (qi0 + kh - 1) * tw + qj0 + kw - 1, qb1 = (qi1 + kh - 1) * tw + qj1 + kw - 1;
         const int zr0 = last_row && qi0 >= hs - sh ? 2 : 0, zr1 = last_row && qi1 >= hs - sh ? 2 : 0;
         const int zc0 = last_col && qj0 >= ws - sw ? 1 : 0, zc1 = last_col && qj1 >= ws - sw ? 1 : 0;
         const int z0 = zr0 + zc0, z1 = zr1 + zc1;
@@ -142,7 +154,7 @@ __device__ void win_attn(const half* __restrict__ qkv, half* __restrict__ out, c
 #pragma unroll
         for (int j = 0; j < D / 8; ++j) o[j][0] = o[j][1] = o[j][2] = o[j][3] = 0.f;
 
-        for (int k0 = 0; k0 < n; k0 += kChunk) {
+        for (int k0 = 0; k0 < nk; k0 += kChunk) {
             float s[kChunk / 8][4];
 #pragma unroll
             for (int j = 0; j < kChunk / 8; ++j) {
@@ -158,7 +170,7 @@ __device__ void win_attn(const half* __restrict__ qkv, half* __restrict__ out, c
             float cm0 = -1e30f, cm1 = -1e30f;
 #pragma unroll
             for (int j = 0; j < kChunk / 8; ++j) {
-                const int key = k0 + j * 8, ki = key / ws, kj = key % ws + 2 * t4;  // the 8 keys share a row
+                const int key = k0 + j * 8, ki = key / kw, kj = key % kw + 2 * t4;  // the 8 keys share a row
                 const int koff = ki * tw + kj;
                 const int zk_row = last_row && ki >= hs - sh ? 2 : 0;
 #pragma unroll
@@ -166,8 +178,8 @@ __device__ void win_attn(const half* __restrict__ qkv, half* __restrict__ out, c
                     const int zk = zk_row + (last_col && kj + e >= ws - sw ? 1 : 0);
                     float v0 = s[j][e] * qscale + tab[qb0 - koff - e];
                     float v1 = s[j][2 + e] * qscale + tab[qb1 - koff - e];
-                    if (zk != z0) v0 -= 100.f * kLog2e;
-                    if (zk != z1) v1 -= 100.f * kLog2e;
+                    if (!OVER && zk != z0) v0 -= 100.f * kLog2e;
+                    if (!OVER && zk != z1) v1 -= 100.f * kLog2e;
                     s[j][e] = v0;
                     s[j][2 + e] = v1;
                     cm0 = fmaxf(cm0, v0);
@@ -244,10 +256,18 @@ __device__ void win_attn(const half* __restrict__ qkv, half* __restrict__ out, c
     extern "C" __global__ void __launch_bounds__(kThreads, 2) NAME(const half* qkv, half* out, const float* table,  \
             int64_t st, int64_t sb, int64_t sy, int64_t sx, int64_t ob, int64_t oy, int64_t ox, int d, int hs, int ws, \
             int hp, int wp, int gh, int gw, int sh, int sw, float scale, int heads, int r0, int ghb, int row0) {      \
-        win_attn<D, VEC>(qkv, out, table, st, sb, sy, sx, ob, oy, ox, d, hs, ws, hp, wp, gh, gw, sh, sw, scale, heads, \
-                         r0, ghb, row0);                                                                          \
+        win_attn<D, VEC, false>(qkv, out, table, st, sb, sy, sx, ob, oy, ox, d, hs, ws, hp, wp, gh, gw, sh, sw, scale, \
+                                heads, r0, ghb, row0, hs, ws, 0, 0);                                                  \
     }
 WIN_ATTN(win_heads16, 16, false)
 WIN_ATTN(win_heads32, 32, false)
 WIN_ATTN(win_heads16v, 16, true)
 WIN_ATTN(win_heads32v, 32, true)
+
+// Keys and values in 16-byte loads only (d % 8 == 0, aligned base and strides); one block per SM (98 KB of K, V, table)
+extern "C" __global__ void __launch_bounds__(512, 1) overlap_heads32v(const half* qkv, half* out, const float* table,
+        int64_t st, int64_t sb, int64_t sy, int64_t sx, int64_t ob, int64_t oy, int64_t ox, int d, int ws, int ow,
+        int h, int wp, int hk, int first, float scale, int heads) {
+    win_attn<32, true, true>(qkv, out, table, st, sb, sy, sx, ob, oy, ox, d, ws, ws, h, wp, h / ws, wp / ws, 0, 0, scale,
+                             heads, 0, h / ws, 0, ow, ow, hk, first);
+}

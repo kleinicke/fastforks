@@ -28,11 +28,11 @@ upstream = "https://github.com/zhengchen1999/DAT@1645c64fad7c94d94abd090bd1319ee
 settings = "CPU float32, dat_model.py test: net_g(img) (no chop), clamped, no uint8 rounding; tests/synth.py image(101, 151); torch 2.14.1+cu130"
 
 [validated."dat-2-x4@1"]
-kernels = ["cudnn_hacc@cudnn92400", "dat_interaction@0d9c6c17671e:sm_120", "sr_norm@500dafae1ddb:sm_120"]
-symbols = {"dat_interaction" = {"interaction" = "7997bd2165278538", "win_heads16" = "a8e10ca88aef6d87", "win_heads16v" = "a8e10ca88aef6d87", "win_heads32" = "a8e10ca88aef6d87", "win_heads32v" = "a8e10ca88aef6d87"}, "sr_norm" = {"sr_norm4_v1" = "2d6d4d0cc17e40d2", "sr_norm4_v2" = "a79c75a84d37d5d4", "sr_norm4_v4" = "2cfe39d903b4fd20", "sr_norm4_v8" = "237ba130dc5b2754", "sr_norm8_v1" = "264a118a35ad058e", "sr_norm8_v2" = "d9883f9e44558880", "sr_norm8_v4" = "ea3ea560ec8313cd", "sr_norm8_v8" = "d99f31572d2f1826", "sr_norm_torch_180" = "a61b774a914b0922", "sr_norm_torch_180_192" = "5e068f4285d5b3ed", "sr_norm_torch_240" = "c28ab8b555e4dcf5"}}
+kernels = ["cudnn_hacc@cudnn92400", "dat_interaction@d9149bf55cd9:sm_120", "sr_norm@500dafae1ddb:sm_120"]
+symbols = {"dat_interaction" = {"interaction" = "39f5edde837e249f", "overlap_heads32v" = "2524e9f8488d70ee", "win_heads16" = "b8fd7522b6589905", "win_heads16v" = "59ccd226b97bc7d1", "win_heads32" = "822cdbad38d01705", "win_heads32v" = "2c892ab9091a1546"}, "sr_norm" = {"sr_norm4_v1" = "2d6d4d0cc17e40d2", "sr_norm4_v2" = "a79c75a84d37d5d4", "sr_norm4_v4" = "2cfe39d903b4fd20", "sr_norm4_v8" = "237ba130dc5b2754", "sr_norm8_v1" = "264a118a35ad058e", "sr_norm8_v2" = "d9883f9e44558880", "sr_norm8_v4" = "ea3ea560ec8313cd", "sr_norm8_v8" = "d99f31572d2f1826", "sr_norm_torch_180" = "a61b774a914b0922", "sr_norm_torch_180_192" = "5e068f4285d5b3ed", "sr_norm_torch_240" = "c28ab8b555e4dcf5"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-12-21"
+date = "2026-12-22"
 mean_px = 0.00061
 p99_px = 0.00229
 
@@ -46,11 +46,11 @@ mean_px = 0.00061
 p99_px = 0.00228
 
 [validated."dat-light-x4@1"]
-kernels = ["cudnn_hacc@cudnn92400", "dat_interaction@0d9c6c17671e:sm_120", "sr_norm@500dafae1ddb:sm_120"]
-symbols = {"dat_interaction" = {"interaction" = "7997bd2165278538", "win_heads16" = "a8e10ca88aef6d87", "win_heads16v" = "a8e10ca88aef6d87", "win_heads32" = "a8e10ca88aef6d87", "win_heads32v" = "a8e10ca88aef6d87"}, "sr_norm" = {"sr_norm4_v1" = "2d6d4d0cc17e40d2", "sr_norm4_v2" = "a79c75a84d37d5d4", "sr_norm4_v4" = "2cfe39d903b4fd20", "sr_norm4_v8" = "237ba130dc5b2754", "sr_norm8_v1" = "264a118a35ad058e", "sr_norm8_v2" = "d9883f9e44558880", "sr_norm8_v4" = "ea3ea560ec8313cd", "sr_norm8_v8" = "d99f31572d2f1826", "sr_norm_torch_180" = "a61b774a914b0922", "sr_norm_torch_180_192" = "5e068f4285d5b3ed", "sr_norm_torch_240" = "c28ab8b555e4dcf5"}}
+kernels = ["cudnn_hacc@cudnn92400", "dat_interaction@d9149bf55cd9:sm_120", "sr_norm@500dafae1ddb:sm_120"]
+symbols = {"dat_interaction" = {"interaction" = "39f5edde837e249f", "overlap_heads32v" = "2524e9f8488d70ee", "win_heads16" = "b8fd7522b6589905", "win_heads16v" = "59ccd226b97bc7d1", "win_heads32" = "822cdbad38d01705", "win_heads32v" = "2c892ab9091a1546"}, "sr_norm" = {"sr_norm4_v1" = "2d6d4d0cc17e40d2", "sr_norm4_v2" = "a79c75a84d37d5d4", "sr_norm4_v4" = "2cfe39d903b4fd20", "sr_norm4_v8" = "237ba130dc5b2754", "sr_norm8_v1" = "264a118a35ad058e", "sr_norm8_v2" = "d9883f9e44558880", "sr_norm8_v4" = "ea3ea560ec8313cd", "sr_norm8_v8" = "d99f31572d2f1826", "sr_norm_torch_180" = "a61b774a914b0922", "sr_norm_torch_180_192" = "5e068f4285d5b3ed", "sr_norm_torch_240" = "c28ab8b555e4dcf5"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-12-21"
+date = "2026-12-22"
 mean_px = 0.00039
 p99_px = 0.00141
 
@@ -64,11 +64,11 @@ mean_px = 0.0004
 p99_px = 0.00142
 
 [validated."dat-x4@1"]
-kernels = ["cudnn_hacc@cudnn92400", "dat_interaction@0d9c6c17671e:sm_120", "sr_norm@500dafae1ddb:sm_120"]
-symbols = {"dat_interaction" = {"interaction" = "7997bd2165278538", "win_heads16" = "a8e10ca88aef6d87", "win_heads16v" = "a8e10ca88aef6d87", "win_heads32" = "a8e10ca88aef6d87", "win_heads32v" = "a8e10ca88aef6d87"}, "sr_norm" = {"sr_norm4_v1" = "2d6d4d0cc17e40d2", "sr_norm4_v2" = "a79c75a84d37d5d4", "sr_norm4_v4" = "2cfe39d903b4fd20", "sr_norm4_v8" = "237ba130dc5b2754", "sr_norm8_v1" = "264a118a35ad058e", "sr_norm8_v2" = "d9883f9e44558880", "sr_norm8_v4" = "ea3ea560ec8313cd", "sr_norm8_v8" = "d99f31572d2f1826", "sr_norm_torch_180" = "a61b774a914b0922", "sr_norm_torch_180_192" = "5e068f4285d5b3ed", "sr_norm_torch_240" = "c28ab8b555e4dcf5"}}
+kernels = ["cudnn_hacc@cudnn92400", "dat_interaction@d9149bf55cd9:sm_120", "sr_norm@500dafae1ddb:sm_120"]
+symbols = {"dat_interaction" = {"interaction" = "39f5edde837e249f", "overlap_heads32v" = "2524e9f8488d70ee", "win_heads16" = "b8fd7522b6589905", "win_heads16v" = "59ccd226b97bc7d1", "win_heads32" = "822cdbad38d01705", "win_heads32v" = "2c892ab9091a1546"}, "sr_norm" = {"sr_norm4_v1" = "2d6d4d0cc17e40d2", "sr_norm4_v2" = "a79c75a84d37d5d4", "sr_norm4_v4" = "2cfe39d903b4fd20", "sr_norm4_v8" = "237ba130dc5b2754", "sr_norm8_v1" = "264a118a35ad058e", "sr_norm8_v2" = "d9883f9e44558880", "sr_norm8_v4" = "ea3ea560ec8313cd", "sr_norm8_v8" = "d99f31572d2f1826", "sr_norm_torch_180" = "a61b774a914b0922", "sr_norm_torch_180_192" = "5e068f4285d5b3ed", "sr_norm_torch_240" = "c28ab8b555e4dcf5"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-12-21"
+date = "2026-12-22"
 mean_px = 0.00048
 p99_px = 0.00179
 

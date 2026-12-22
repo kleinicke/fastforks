@@ -168,6 +168,9 @@ def _ocab(m: OCAB, x: torch.Tensor, x_size: tuple[int, int], rpi: torch.Tensor) 
     return residual_mlp_(m, x) if attached(m) else x + m.mlp(m.norm2(x))
 
 
+_STRIPE_BYTES = 192 << 20  # QKV per stripe of `_ocab_stripes`
+
+
 def _ocab_stripes(m: OCAB, x: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
     """Bound overlapping attention QKV by rows, including the neighboring keys and values."""
     height, width = size
@@ -177,13 +180,20 @@ def _ocab_stripes(m: OCAB, x: torch.Tensor, size: tuple[int, int]) -> torch.Tens
     p = (ow - ws) // 2
     image = x.view(batch, height, width, dim)
     out = torch.empty_like(image)
-    budget = 192 << 20
-    step = ws * max(1, budget // (ws * width * 3 * c * x.element_size()))
+    step = ws * max(1, _STRIPE_BYTES // (ws * width * 3 * c * x.element_size()))
     for n in range(batch):
         for start in range(0, height, step):
             stop = min(start + step, height)
             lo, hi = max(0, start - p), min(height, stop + p)
             base = image[n : n + 1, lo:hi]
+            if token_attention.attached(m):
+                attended = token_attention.overlap_attention(
+                    m, _norm1(m, base.flatten(1, 2)), (hi - lo, width), first=start - lo, rows=stop - start
+                )
+                tile = residual_mlp_(m, image[n : n + 1, start:stop].flatten(1, 2), add=attended)
+                out[n : n + 1, start:stop].copy_(tile.view(1, stop - start, width, dim))
+                del attended, tile
+                continue
             qkv = m.qkv(m.norm1(base))
             q = qkv[:, start - lo : stop - lo, :, :c]
             q = window_partition(q, ws).reshape(-1, ws * ws, heads, c // heads).transpose(1, 2)
@@ -200,9 +210,17 @@ def _ocab_stripes(m: OCAB, x: torch.Tensor, size: tuple[int, int]) -> torch.Tens
     return out.view_as(x)
 
 
+def _norm1(m: HAB | OCAB, x: torch.Tensor) -> torch.Tensor:
+    """`norm1` of the tokens, padded to the QKV GEMM's (and the CAB's) aligned channel count where it has one."""
+    wide = x.shape[-1] in sr_norm.PADDED and isinstance(m.norm1, torch.nn.LayerNorm)
+    return padded_layer_norm(m.norm1, x) if wide else m.norm1(x)
+
+
 def _cuda_ocab(m: OCAB, x: torch.Tensor, size: tuple[int, int], rpi: torch.Tensor) -> torch.Tensor:
     if x.numel() * x.element_size() >= WINDOW_STREAM_BYTES and can_stream(x, size, m.window_size):
         return _ocab_stripes(m, x, size)
+    if token_attention.attached(m):
+        return residual_mlp_(m, x, add=token_attention.overlap_attention(m, _norm1(m, x), size))
     return _ocab(m, x, size, rpi)
 
 
@@ -423,8 +441,7 @@ def _shifted_block(
     h, w = x_size
     if token_attention.attached(m):
         c = x.shape[-1]
-        wide = c in sr_norm.PADDED and isinstance(m.norm1, torch.nn.LayerNorm)
-        normalized = padded_layer_norm(m.norm1, x) if wide else m.norm1(x)  # the CAB's channel-aligned input
+        normalized = _norm1(m, x)
         pixels = normalized.unflatten(1, (h, w)).permute(0, 3, 1, 2)
         # streaming sizes: the CAB first, the attention bands add into its output (smaller: no gain, +10 % reserved)
         if x.numel() * x.element_size() >= WINDOW_STREAM_BYTES and token_attention.bands(m, x, x_size):
@@ -488,6 +505,7 @@ class Kernels(Portable):
             elif isinstance(m, OCAB):
                 override(m, _cuda_ocab)
                 attach(m)
+                token_attention.attach_overlap(m)
             if isinstance(m, CAB):
                 _pad_cab(m)
             if is_base(m, torch.nn.Conv2d):

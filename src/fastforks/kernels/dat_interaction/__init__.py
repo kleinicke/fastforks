@@ -1,4 +1,7 @@
-"""DAT: the two gated features fused into the projection's input; the rectangle-window attention in one pass."""
+"""DAT: the two gated features fused into the projection's input; the rectangle-window attention in one pass.
+
+`overlap_attention`: HAT's overlapping cross-attention (keys / values from a larger window) by the same kernel.
+"""
 
 from pathlib import Path
 
@@ -12,6 +15,7 @@ SIGNATURES = {
     "win_heads32": "pppllllllliiiiiiiiifiiii",
     "win_heads16v": "pppllllllliiiiiiiiifiiii",
     "win_heads32v": "pppllllllliiiiiiiiifiiii",
+    "overlap_heads32v": "pppllllllliiiiiiifi",
 }
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 
@@ -128,4 +132,80 @@ def window_attention(  # noqa: PLR0913, PLR0917 - the window geometry
         ghb,
         (r0 * hs + shift[0]) % hp if band is not None else 0,
         smem=2 * n * (dd + 8) * 2 + table.shape[1] * 4,  # K, V and the table
+    )
+
+
+def overlap_supported(d: int, window: int, overlap: int) -> bool:
+    """Whether `overlap_attention` covers head size `d`, `window`² queries and `overlap`² keys (99 KB shared memory)."""
+    return (
+        d % 8 == 0
+        and 0 < d <= 32  # noqa: PLR2004 - the largest shared-memory head
+        and window in {8, 16}
+        and window <= overlap <= 24  # noqa: PLR2004 - K, V and the table in shared memory
+        and overlap % 8 == 0
+    )
+
+
+def overlap_attention(  # noqa: PLR0913, PLR0917 - the window geometry
+    qkv: torch.Tensor,
+    table: torch.Tensor,
+    out: torch.Tensor,
+    window: int,
+    overlap: int,
+    scale: float,
+    *,
+    first: int = 0,
+) -> None:
+    """HAT's overlapping cross-attention: each `window`² query window over the `overlap`² keys and values around it.
+
+    `qkv` `[3, B, Hk, W, C]` and `out` `[B, H, W, C]` are float16 views (channels dense, 16-byte aligned base and
+    strides) with `H`, `W` multiples of `window`; `out` row 0 is `qkv` row `first`. Keys and values outside `qkv` are
+    zero (upstream's zero-padded `nn.Unfold`), with their position bias in the softmax: a stripe of a taller image
+    needs its `(overlap - window) / 2` neighbor rows. `table` `[heads, (window + overlap - 1)²]` float32 by offset
+    `(qi - ki + overlap - 1) (window + overlap - 1) + qj - kj + overlap - 1`.
+    """
+    _, b, hk, w, c = qkv.shape
+    h, heads = out.shape[1], table.shape[0]
+    d = c // heads
+    if (
+        qkv.dtype != torch.float16
+        or out.dtype != torch.float16
+        or table.dtype != torch.float32
+        or not table.is_contiguous()
+        or table.shape != (heads, (window + overlap - 1) ** 2)
+        or out.shape != (b, h, w, c)
+        or c != heads * d
+        or not overlap_supported(d, window, overlap)
+        or h % window
+        or w % window
+        or not 0 <= first <= hk - h
+        or qkv.stride(-1) != 1
+        or out.stride(-1) != 1
+        or any(s % 8 for s in qkv.stride()[:-1])
+        or any(s % 2 for s in out.stride()[:-1])
+        or qkv.data_ptr() % 16
+        or out.data_ptr() % 4
+        or len({qkv.device, out.device, table.device}) != 1
+    ):
+        msg = "Expected aligned float16 [3, B, Hk, W, C] / [B, H, W, C] views, a float32 table and a supported window"
+        raise ValueError(msg)
+    load(out.device).launch(
+        "overlap_heads32v",
+        (b * (h // window) * (w // window) * heads, 1, 1),
+        (2 * window**2, 1, 1),  # a warp per 16 queries (HAT 512 x 512: 3.57 ms, 256 threads 3.78, 128 5.10)
+        qkv,
+        out,
+        table,
+        *qkv.stride()[:4],
+        *out.stride()[:3],
+        d,
+        window,
+        overlap,
+        h,
+        w,
+        hk,
+        first,
+        float(scale),
+        heads,
+        smem=2 * overlap**2 * (32 + 8) * 2 + table.shape[1] * 4,  # K, V and the table
     )

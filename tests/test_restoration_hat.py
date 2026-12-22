@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 import pytest
@@ -116,3 +117,71 @@ def test_padded_cab_input_matches_plain() -> None:
             got = cab(normalized.unflatten(1, (h, w)).permute(0, 3, 1, 2))
             assert got.shape == want.shape
             torch.testing.assert_close(got, want, atol=2e-2, rtol=1e-2)  # fp16-accumulate convolutions
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize(("d", "window", "overlap"), [(32, 16, 24), (24, 16, 24), (32, 8, 16)])
+def test_overlap_attention_matches_unfold(d: int, window: int, overlap: int) -> None:
+    """The overlapping window kernel against upstream's zero-padded `nn.Unfold` attention in float32; a stripe with its
+    neighbor rows gives the whole image's bits."""
+    from fastforks.kernels.dat_interaction import overlap_attention  # noqa: PLC0415
+    from fastforks.shared.swin_sr.token_attention import position_table  # noqa: PLC0415
+
+    torch.manual_seed(0)
+    heads, b, gh, gw = 3, 2, 3, 4
+    c, h, w, p, nk = heads * d, gh * window, gw * window, (overlap - window) // 2, overlap**2
+    offsets = torch.randn(heads, window + overlap - 1, window + overlap - 1, device="cuda")
+    q_at, k_at = torch.arange(window, device="cuda"), torch.arange(overlap, device="cuda")
+    rel = q_at[:, None] - k_at[None] + overlap - 1
+    bias = offsets[:, rel[:, None, :, None], rel[None, :, None, :]].reshape(heads, window**2, nk).half()
+    table = position_table(bias, (window, window), (overlap, overlap))
+    tokens = torch.randn(b, h, w, 3 * c, dtype=torch.float16, device="cuda")
+    qkv = tokens.view(b, h, w, 3, c).permute(3, 0, 1, 2, 4)
+    out = torch.full((b, h, w, c), float("nan"), dtype=torch.float16, device="cuda")
+    overlap_attention(qkv, table, out, window, overlap, d**-0.5)
+
+    q = qkv[0].float().view(b, gh, window, gw, window, heads, d).permute(0, 1, 3, 5, 2, 4, 6)
+    q = q.reshape(b * gh * gw, heads, window**2, d)
+    kv = F.unfold(tokens[..., c:].float().permute(0, 3, 1, 2), overlap, stride=window, padding=p)
+    k, v = kv.view(b, 2, heads, d, nk, gh * gw).permute(1, 0, 5, 2, 4, 3).reshape(2, -1, heads, nk, d)
+    att = (q @ k.transpose(-2, -1) * d**-0.5 + bias.float()).softmax(-1) @ v
+    want = att.view(b, gh, gw, heads, window, window, d).permute(0, 1, 4, 2, 5, 3, 6).reshape(b, h, w, c)
+    torch.testing.assert_close(out.float(), want, atol=4e-3, rtol=1e-2)
+
+    for row in range(gh):
+        start = row * window
+        lo, hi = max(0, start - p), min(h, start + window + p)
+        stripe = torch.empty_like(out[:, :window])
+        overlap_attention(qkv[:, :, lo:hi], table, stripe, window, overlap, d**-0.5, first=start - lo)
+        assert torch.equal(stripe, out[:, start : start + window])
+
+
+@pytest.mark.gpu
+@pytest.mark.filterwarnings("ignore:torch.meshgrid")
+@pytest.mark.parametrize("dim", [180, 144])  # HAT (heads padded to 32, 192-wide norm), HAT-S
+def test_token_ocab_matches_sdpa(dim: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The OCAB on raster tokens, in one pass and in stripes, against the SDPA path; its input is only read."""
+    from fastforks.restoration.models.hat import model  # noqa: PLC0415
+    from fastforks.restoration.models.hat.net.hat_arch import OCAB  # noqa: PLC0415
+    from fastforks.shared.sr_layer_norm import fast_layer_norm  # noqa: PLC0415
+    from fastforks.shared.swin_sr import fused_mlp, pad_heads, token_attention  # noqa: PLC0415
+
+    torch.manual_seed(0)
+    size, heads = (64, 48), 6
+    block = OCAB(dim, size, window_size=16, overlap_ratio=0.5, num_heads=heads)
+    index = HAT.calculate_rpi_oca(SimpleNamespace(window_size=16, overlap_ratio=0.5))
+    table = torch.randn_like(block.relative_position_bias_table)
+    block.register_buffer("bias", table[index.reshape(-1)].view(*index.shape, -1).permute(2, 0, 1).contiguous())
+    pad_heads(block.qkv, block.proj, heads)
+    block.half().cuda().eval()
+    x = torch.randn(2, size[0] * size[1], dim, device="cuda", dtype=torch.float16)
+    with torch.inference_mode():
+        want = model._ocab(block, x, size, table)
+        fast_layer_norm(block, x.device)
+        fused_mlp.attach(block)
+        assert token_attention.attach_overlap(block)
+        x_before = x.clone()
+        torch.testing.assert_close(model._cuda_ocab(block, x, size, table), want, atol=1e-2, rtol=5e-3)
+        monkeypatch.setattr(model, "_STRIPE_BYTES", 1)  # one window row per stripe
+        torch.testing.assert_close(model._ocab_stripes(block, x, size), want, atol=1e-2, rtol=5e-3)
+    assert torch.equal(x, x_before)

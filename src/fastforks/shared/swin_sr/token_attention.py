@@ -12,6 +12,8 @@ into windows and back. At shifted blocks of large inputs it also attends the bor
 - `residual_attention(block, normalized, x, size)` returns the new tokens `x + proj(attention(qkv(normalized)))`.
 - Swin V2 cosine attention (Swin2SR, after its `_fold`): q and k are normalised in place after the QKV projection
   (`qk_cosine`, q times the per-head logit scale), the kernel then runs at scale 1.
+- `attach_overlap` / `overlap_attention`: HAT's overlapping cross-attention (OCAB) by the same kernel, without its zero
+  padding, unfolded key / value copies and window reverse (results/2026-12-22_ocab.md).
 - 180 input channels (rows of 360 bytes): the QKV weight is kept zero-padded to 16-byte rows (K 192, N to a multiple
   of 8; the module's weight a view of it); a 192-wide `normalized` (`padded_layer_norm`) then runs an aligned cuBLAS
   GEMM (results/2026-12-22_qkv_align.md).
@@ -45,13 +47,16 @@ def supported(d: int, window: tuple[int, int]) -> bool:
     return d % 2 == 0 and 0 < d <= 32 and n % 64 == 0 and n <= 256 and window[1] % 8 == 0  # noqa: PLR2004 - kernel limits
 
 
-def position_table(bias: torch.Tensor, window: tuple[int, int]) -> torch.Tensor:
-    """The float32 `[heads, (2 hs - 1) (2 ws - 1)]` position bias by relative offset of a `[heads, N, N]` bias."""
-    hs, ws = window
-    t = torch.arange(hs * ws, device=bias.device)
-    i, j = t // ws, t % ws
-    rel = (i[:, None] - i[None] + hs - 1) * (2 * ws - 1) + j[:, None] - j[None] + ws - 1
-    table = bias.new_zeros((bias.shape[0], (2 * hs - 1) * (2 * ws - 1)), dtype=torch.float32)
+def position_table(bias: torch.Tensor, window: tuple[int, int], keys: tuple[int, int] | None = None) -> torch.Tensor:
+    """The float32 `[heads, (hs + kh - 1) (ws + kw - 1)]` position bias by relative offset of a `[heads, N, Nk]` bias.
+
+    `keys` `(kh, kw)`: the key window where it differs from the query window `(hs, ws)` (HAT's OCAB).
+    """
+    (hs, ws), (kh, kw) = window, keys or window
+    t, s = torch.arange(hs * ws, device=bias.device), torch.arange(kh * kw, device=bias.device)
+    row, col = t[:, None] // ws - s[None] // kw + kh - 1, t[:, None] % ws - s[None] % kw + kw - 1
+    rel = row * (ws + kw - 1) + col
+    table = bias.new_zeros((bias.shape[0], (hs + kh - 1) * (ws + kw - 1)), dtype=torch.float32)
     table[:, rel.flatten()] = bias.flatten(1).float()
     if not torch.equal(table[:, rel], bias.float()):  # the bias depends on the offset only (upstream's index)
         msg = "Window position bias is not a function of the relative offset"
@@ -96,23 +101,95 @@ def attach(block: nn.Module) -> bool:
         return False
     dat_interaction.load(qkv.weight.device)
     setattr(block, _ATTR, position_table(bias, (window, window)))
-    k, n = qkv.in_features, qkv.out_features
-    if cosine is None and k in sr_norm.PADDED:  # 16-byte GEMM rows: the module's weight and bias become views
-        weight = qkv.weight.new_zeros((-(-n // 8) * 8, sr_norm.PADDED[k]))
-        weight[:n, :k] = qkv.weight
-        qkv_bias = qkv.bias.new_zeros(weight.shape[0])
-        qkv_bias[:n] = qkv.bias
-        qkv.weight.data, qkv.bias.data = weight[:n, :k], qkv_bias[:n]
-        setattr(block, _PADDED_QKV, (weight, qkv_bias))
-    if cosine is not None:
+    if cosine is None:
+        _pad_qkv(block, qkv)
+    else:
         qk_cosine.load(qkv.weight.device)
         setattr(block, _COSINE, cosine.to(torch.float16).flatten().contiguous())
     return True
 
 
+def _pad_qkv(block: nn.Module, qkv: nn.Linear) -> None:
+    """Keep the QKV weight and bias zero-padded to 16-byte GEMM rows; the module's become views of them."""
+    k, n = qkv.in_features, qkv.out_features
+    if k not in sr_norm.PADDED:
+        return
+    weight = qkv.weight.new_zeros((-(-n // 8) * 8, sr_norm.PADDED[k]))
+    weight[:n, :k] = qkv.weight
+    bias = qkv.bias.new_zeros(weight.shape[0])
+    bias[:n] = qkv.bias
+    qkv.weight.data, qkv.bias.data = weight[:n, :k], bias[:n]
+    setattr(block, _PADDED_QKV, (weight, bias))
+
+
+def _project_qkv(block: nn.Module, qkv: nn.Linear, normalized: torch.Tensor) -> torch.Tensor:
+    """`qkv(normalized)` as `[tokens, N]` rows; `normalized` may be wider with zero extra channels after `_pad_qkv`.
+
+    2-D tokens: a strided `normalized` (HAT's padded norm, a view) keeps the bias in the GEMM (3-D: a separate add).
+    """
+    padded: tuple[torch.Tensor, torch.Tensor] | None = getattr(block, _PADDED_QKV, None)
+    if padded is None:
+        return F.linear(normalized[..., : qkv.in_features].flatten(0, -2), qkv.weight, qkv.bias)
+    weight, bias = padded  # rows of 16 bytes (K 192 with a padded norm): an aligned kernel
+    return F.linear(normalized.flatten(0, -2), weight[:, : normalized.shape[-1]], bias)[:, : qkv.out_features]
+
+
 def attached(block: nn.Module) -> bool:
-    """Whether `attach` kept a table for `block`."""
+    """Whether `attach` / `attach_overlap` kept a table for `block`."""
     return hasattr(block, _ATTR)
+
+
+def attach_overlap(block: nn.Module) -> bool:
+    """`attach` for an overlapping cross-attention block (HAT's OCAB) and `overlap_attention`; False where it misses.
+
+    The block holds fp16 CUDA `qkv` / `proj`, the gathered `bias` `[heads, window², overlap²]`, `window_size` and
+    `overlap_win_size`.
+    """
+    qkv, proj, bias = getattr(block, "qkv", None), getattr(block, "proj", None), getattr(block, "bias", None)
+    window, overlap = getattr(block, "window_size", None), getattr(block, "overlap_win_size", None)
+    if not (
+        isinstance(qkv, nn.Linear)
+        and isinstance(proj, nn.Linear)
+        and qkv.bias is not None
+        and isinstance(bias, torch.Tensor)
+        and isinstance(window, int)
+        and isinstance(overlap, int)
+        and qkv.weight.is_cuda
+        and qkv.weight.dtype == torch.float16
+    ):
+        return False
+    heads, c = bias.shape[0], proj.in_features
+    if not (
+        qkv.out_features == 3 * c
+        and c % heads == 0
+        and dat_interaction.overlap_supported(c // heads, window, overlap)
+        and bias.shape == (heads, window**2, overlap**2)
+    ):
+        return False
+    dat_interaction.load(qkv.weight.device)
+    setattr(block, _ATTR, position_table(bias, (window, window), (overlap, overlap)))
+    _pad_qkv(block, qkv)
+    return True
+
+
+def overlap_attention(
+    block: nn.Module, normalized: torch.Tensor, size: tuple[int, int], *, first: int = 0, rows: int | None = None
+) -> torch.Tensor:
+    """`proj(overlapping window attention(qkv(normalized)))` `[B, rows W, C]` of an `attach_overlap` block.
+
+    `normalized` `[B, H W, C]` (or wider with zero extra channels, as `residual_attention`) holds the `size` `(H, W)`
+    rows of an image or of a stripe with its neighbor rows; the result covers its rows `first .. first + rows - 1` (by
+    default all).
+    """
+    qkv, proj = cast("nn.Linear", block.qkv), cast("nn.Linear", block.proj)
+    (h, w), b, c = size, normalized.shape[0], proj.in_features
+    rows = h if rows is None else rows
+    packed = _project_qkv(block, qkv, normalized).view(b, h, w, 3, c).permute(3, 0, 1, 2, 4)
+    out = normalized.new_empty((b, rows, w, c))
+    window, overlap = getattr(block, "window_size"), getattr(block, "overlap_win_size")  # noqa: B009 - ints
+    scale = getattr(block, "scale")  # noqa: B009 - a float, not a submodule
+    dat_interaction.overlap_attention(packed, getattr(block, _ATTR), out, window, overlap, scale, first=first)
+    return F.linear(out.view(b, rows * w, c), proj.weight, proj.bias)
 
 
 def residual_attention(  # noqa: PLR0913 - the block, its tokens, an optional output buffer and post norm
@@ -148,19 +225,11 @@ def residual_attention(  # noqa: PLR0913 - the block, its tokens, an optional ou
         msg = "`residual=False` returns the bare projection of one pass: no `into` / `post_norm`"
         raise ValueError(msg)
     banded = into is not None and into.is_contiguous() and bands(block, x, size)
-    padded: tuple[torch.Tensor, torch.Tensor] | None = getattr(block, _PADDED_QKV, None)
-    if padded is None or banded:
-        normalized = normalized[..., : qkv.in_features]
     if banded:
         assert into is not None  # noqa: S101 - narrowed by `banded`
         rows = max(1, _BAND_BYTES // row_bytes)
-        return _banded(block, normalized, x, size, rows, into, add_into, post_norm)
-    # 2-D tokens: a strided `normalized` (HAT's padded norm, a view) keeps the bias in the GEMM (3-D: a separate add)
-    if padded is None:
-        flat = F.linear(normalized.flatten(0, -2), qkv.weight, qkv.bias)
-    else:  # rows of 16 bytes (K 192 with a padded norm): an aligned kernel
-        weight, qkv_bias = padded
-        flat = F.linear(normalized.flatten(0, -2), weight[:, : normalized.shape[-1]], qkv_bias)[:, : qkv.out_features]
+        return _banded(block, normalized[..., : qkv.in_features], x, size, rows, into, add_into, post_norm)
+    flat = _project_qkv(block, qkv, normalized)
     scale = _cosine_(block, attn, flat)
     packed = flat.view(b, h, w, 3, c).permute(3, 0, 1, 2, 4)
     out = normalized.new_empty((b, h, w, c))
