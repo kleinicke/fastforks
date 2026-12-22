@@ -14,10 +14,10 @@
   - `ModelCard`, `Backend`, `ImageLike`, `SizeRange` and `TensorRTEngine` are only in `fastforks`, not in the task
     packages. `ModelCard.option_renamed` is gone.
 - CUDA kernels load on more NVIDIA drivers. Native code built with any CUDA 12.x (13.x) toolkit now loads on every
-  driver of that major version, as NVIDIA's minor version compatibility allows: driver 580 is enough for all kernels
-  (it was 590 for some), and drivers from 525 on load the kernels that have a CUDA 12.8 build (it was 570). Not yet
-  tested on such drivers. A library the driver rejects raises `KernelUnavailableError` when it loads, so `auto` still
-  falls back to portable.
+  driver of that major version, as NVIDIA's minor version compatibility allows. Driver 580 is enough for all kernels (it
+  was 590 for some). Drivers from 525 on load the kernels that have a CUDA 12.8 build (it was 570); seven more libraries
+  have one, so that is 130 of 225 model families (it was 95). Not yet tested on drivers older than a build's toolkit. A
+  library the driver rejects raises `KernelUnavailableError` when it loads, so `auto` still falls back to portable.
 - `fastforks doctor` lists the models that run on portable because their kernels cannot load on this machine, with the
   reason and the fix.
 
