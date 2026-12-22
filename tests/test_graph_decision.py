@@ -55,6 +55,7 @@ def test_launch_bound_shape_gets_a_graph() -> None:
         assert replays[0] == 10  # after two timed eager calls
     trial = cache._trials["k"]
     assert trial.graph
+    assert not cache.rejected("k")
     assert trial.replay < 0.95 * trial.eager
     cache.release()
     assert not cache._trials
@@ -68,6 +69,7 @@ def test_gpu_bound_shape_stays_eager() -> None:
             _call(cache, x)
         assert replays[0] == 0
     assert cache._trials["k"].graph is False
+    assert cache.rejected("k")
 
 
 @pytest.mark.parametrize("reason", ["no gain", "memory"])
@@ -121,6 +123,7 @@ def test_verdict_of_queued_calls_is_checked_on_an_idle_gpu(monkeypatch: pytest.M
     first = cache._trials["k"]
     assert first.graph is False
     assert first.queued
+    assert not cache.rejected("k")  # not settled yet
     monkeypatch.undo()
     for _ in range(3):
         work @ work

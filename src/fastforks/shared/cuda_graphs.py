@@ -462,6 +462,11 @@ class GraphCache:
         self._stream: torch.cuda.Stream | None = None
         self._lock = threading.Lock()
 
+    def rejected(self, key: Hashable) -> bool:
+        """Whether timing settled that `key` runs eagerly: a runner with a cheaper path without a graph takes it."""
+        trial = self._trials.get(key)
+        return trial is not None and trial.graph is False and not trial.queued
+
     def run(  # noqa: C901 - admission and the replay/cache lifecycle are ordered together
         self,
         key: Hashable,

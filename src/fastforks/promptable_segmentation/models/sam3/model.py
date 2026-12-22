@@ -944,7 +944,13 @@ class Kernels(_Sam3):
         """Keep graph requests on their static pyramid inputs and probe eager attention for overflow."""
         from fastforks._core.kernels import checked  # noqa: PLC0415 - kernels only
 
-        if self.ctx.params.cuda_graphs and graph_replay_allowed():
+        n = 0 if boxes is None else len(boxes)
+        if (
+            self.ctx.params.cuda_graphs
+            and n <= BOX_BUCKET
+            and graph_replay_allowed()
+            and not self.cache.rejected(self._prompt(text, n)[1])  # else: skip the finest levels without a match
+        ):
             return self.selected_concepts(self.embed(image), text, boxes, labels, threshold=threshold)
         with self.lock, self.fp16_accumulate():
             return checked(super().image_concepts, image, text, boxes, labels, threshold=threshold)
@@ -1056,12 +1062,11 @@ class Kernels(_Sam3):
             # fp16 accumulation is process-wide
             with self.lock:
                 return eager()
-        ids = self.tokenizer(VISUAL if text is None else text)
-        bucket = BUCKETS[bisect.bisect_left(BUCKETS, len(ids))]
+        ids, key = self._prompt(text, n)
+        bucket = key[0]
         padded = torch.tensor([[*ids, *[self.tokenizer.eot] * (bucket - len(ids))]])
         valid = (torch.arange(bucket) < len(ids)).float()[None]
         ex = None if boxes is None or not n else exemplars(boxes, labels, self.ctx.device, BOX_BUCKET)
-        key = (bucket, BOX_BUCKET if n else 0)
         with self.lock:
             out = self.cache.run(
                 key,
@@ -1072,6 +1077,11 @@ class Kernels(_Sam3):
                 post=post,
             )
             return eager() if out is None else out
+
+    def _prompt(self, text: str | None, boxes: int) -> tuple[list[int], tuple[int, int]]:
+        """The prompt's token ids and its graph's key: the token and box buckets."""
+        ids = self.tokenizer(VISUAL if text is None else text)
+        return ids, (BUCKETS[bisect.bisect_left(BUCKETS, len(ids))], BOX_BUCKET if boxes else 0)
 
     def release_graphs(self) -> None:
         """Release the detector's prompt-bucket graphs and their device memory."""
