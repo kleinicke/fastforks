@@ -115,3 +115,11 @@ def test_token_attention_matches_cosine_window_path(dim: int, heads: int, shift:
     plain = token_attention.residual_attention(block, x, zero, (h, w))
     post = token_attention.residual_attention(block, x, zero, (h, w), post_norm=block.norm1)
     assert torch.equal(post, block.norm1(plain))
+    with torch.inference_mode():  # large images: bands (`addmm(out=)`, no autograd), one window row each
+        one_pass = token_attention.residual_attention(block, x, x, (h, w))
+        banded = token_attention._banded(block, x, x, (h, w), 1, torch.empty_like(x), None, None)
+        plain = token_attention._banded(block, x, zero, (h, w), 1, torch.empty_like(x), None, None)
+        post = token_attention._banded(block, x, zero, (h, w), 1, torch.empty_like(x), None, block.norm1)
+        normed = block.norm1(plain)
+    torch.testing.assert_close(banded, one_pass, atol=1e-3, rtol=1e-3)
+    assert torch.equal(post, normed)

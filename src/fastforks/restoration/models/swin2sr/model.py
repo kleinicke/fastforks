@@ -217,6 +217,12 @@ def _transform_window(m: SwinTransformerBlock, raw: torch.Tensor, bias: torch.Te
 
 def _window_block(m: SwinTransformerBlock, x: torch.Tensor, x_size: tuple[int, int]) -> torch.Tensor:
     """Complete attention and the MLP before scattering each group of windows."""
+    if token_attention.attached(m):  # the window kernel on the raster tokens, large images in bands into a new buffer
+        into = (
+            torch.empty_like(x) if token_attention.bands(m, x, x_size) else None
+        )  # results/2026-12-22_swin2sr_token.md
+        attended = token_attention.residual_attention(m, x, x, x_size, into=into, post_norm=m.norm1)
+        return residual_mlp_(m, attended, post=True)
     if x.numel() * x.element_size() >= WINDOW_STREAM_BYTES and can_stream(x, x_size, m.window_size):
         bias: torch.Tensor = m.attn.bias  # ty: ignore[invalid-assignment]
         return window_tiles(
@@ -228,8 +234,6 @@ def _window_block(m: SwinTransformerBlock, x: torch.Tensor, x_size: tuple[int, i
             bias=bias,
             transform=partial(_transform_window, m),
         )
-    if token_attention.attached(m):  # the window kernel on the raster tokens (results/2026-12-22_swin2sr_token.md)
-        return residual_mlp_(m, token_attention.residual_attention(m, x, x, x_size, post_norm=m.norm1), post=True)
     mask = None if not m.shift_size else m.attn_mask if m.input_resolution == x_size else m.calculate_mask(x_size)
     windows = rearrange(x, x_size, m.window_size, m.shift_size)
     attended = m.attn(windows, mask=mask)
