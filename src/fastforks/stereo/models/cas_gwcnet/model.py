@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 BATCHNORMS = (nn.BatchNorm2d, nn.BatchNorm3d)
 FAST_VOLUME = True  # fixed: implementation switch, not an architecture constant
 """Kernels: the sampled volumes from `cascade_volume`, bit-equal to `cfnet_volume`'s: gc 544x960 69.0 -> 62.4 ms,
-994x1482 210.0 -> 190.1 ms, peak unchanged (results/kgap_trt/cascade_volume)."""
+994x1482 210.0 -> 190.1 ms, peak unchanged."""
 # Cost volumes are stored times VOL_SCALE: Cas-GwcNet-gc's stage-2 features reach ~1e4 and their group-wise products
 # ~6e4, at the edge of float16. The factor is folded exactly into the BatchNorm after each first 3D convolution.
 

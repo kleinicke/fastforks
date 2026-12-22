@@ -12,7 +12,7 @@ cpu_atol = 0.006
 cpu_extra = [["keypoints", 0.5]]
 cpu_outliers = 0.03
 # CUDA fp16 portable, measured 2026-11-28 (RTX 5060 Ti), keypoints scored >= 0.3 (98 % of them): mean 0.75 / 0.020 px,
-# p99 0.11 / 0.064 px; the 0.4b mean is one DARK Newton outlier (532 px, as upstream's own bf16 run, see results/).
+# p99 0.11 / 0.064 px; the 0.4b mean is one DARK Newton outlier (532 px, as upstream's own bf16 run).
 # Our DARK step is bounded to 5 heatmap px (topdown.dark_step); the reference's unbounded steps beyond that (~1 % of the
 # 0.4b sure keypoints, up to 550 px) set the 0.4b mean (1.72 px; p99 unchanged 0.11 px). Back to the family mean once
 # the golden is regenerated with a bounded reference (golden upload at release; dev-repo results 2026-11-28_nm13_dark_bound.md).

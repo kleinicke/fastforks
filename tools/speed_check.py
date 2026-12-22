@@ -281,7 +281,7 @@ def _file_inputs(path: Path, h: int, w: int, kw: dict[str, Any]) -> tuple[tuple[
     """The floor row's own file.
 
     sam-3d-body's camera.png (grey repeated to RGB, float [0, 1], the golden box; the permuted image is not
-    contiguous, as in results/sam3d/bench.py); edgetam's truck.jpg (uint8 as taken, the bench point prompt);
+    contiguous); edgetam's truck.jpg (uint8 as taken, the bench point prompt);
     sapiens2-pose's COCO image (float [0, 1], its one GT box; the synthetic pose input has one box per 128 px of
     width, three at 335x500, a different workload).
     """

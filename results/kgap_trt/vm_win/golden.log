@@ -1,6 +1,0 @@
-## goldens 2026-12-07 13:50:29
-tests/test_golden.py::test_gpu[vitmatte-b@1-portable] PASSED             [ 25%]
-tests/test_golden.py::test_gpu[vitmatte-b@1-kernels] PASSED              [ 50%]
-tests/test_golden.py::test_gpu[vitmatte-s@1-portable] PASSED             [ 75%]
-tests/test_golden.py::test_gpu[vitmatte-s@1-kernels] PASSED              [100%]
-====================== 4 passed, 3457 deselected in 3.14s ======================

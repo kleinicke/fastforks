@@ -440,8 +440,8 @@ def _fp32_1x1(m: nn.Conv2d, device: torch.device) -> tuple[torch.Tensor, torch.T
 
 PAD_EPILOGUE = True  # fixed: implementation switch, not an architecture constant
 """MoGe's stacks write the replicate-padded (and ReLU'd) conv inputs from the producing kernels' epilogues
-(`pad_conv`), instead of separate `_pad` copy passes; bit-equal, -2.9 to -3.1 ms at 720x1280
-(results/kgap_trt/moge_padconv). Without a `pad_conv` binary (e.g. no Windows build yet) the `_pad` path runs."""
+(`pad_conv`), instead of separate `_pad` copy passes; bit-equal, -2.9 to -3.1 ms at 720x1280.
+Without a `pad_conv` binary (e.g. no Windows build yet) the `_pad` path runs."""
 
 
 def _pad_conv(device: torch.device) -> pad_conv.PadConv | None:

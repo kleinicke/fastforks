@@ -55,7 +55,7 @@ PW_MIN_MACS = 150_000_000  # default cuBLASLt threshold in multiply-adds
 PW_MAX_NARROW = 256  # ... and only if min(C, K) <= this
 TC_MAX_C = 48  # small-C KxK convs on the gconv2 kernel (cat2) up to this many input channels
 # gconv2 tiles K by 16 when K % 32 != 0 (48, 80, ...): one A pass per 16 channels; from this much work
-# (output pixels x C) the CUTLASS conv is faster (48 -> 48 3x3: 0.6-0.8x the time; results/kgap_trt/conv_tc_rule)
+# (output pixels x C) the CUTLASS conv is faster (48 -> 48 3x3: 0.6-0.8x the time)
 TC_NARROW_MAX_WORK = 1 << 19
 STEM_K = (16, 24, 32, 40, 48, 64)  # output channels of the direct stem kernels
 

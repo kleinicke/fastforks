@@ -1,4 +1,0 @@
-{"side": "before", "ref": "mlsd", "input": "1080x1920", "ms": 6.686, "rounds": [6.68, 6.694, 6.686], "first_call_s": 0.647, "load_s": 0.75, "resident_mib": 27, "peak_over_resident_mib": 113.6}
-{"side": "after", "ref": "mlsd", "input": "1080x1920", "ms": 6.64, "rounds": [6.64, 6.661, 6.619], "first_call_s": 0.647, "load_s": 0.6, "resident_mib": 27, "peak_over_resident_mib": 113.5}
-{"side": "before", "ref": "mlsd", "input": "1024x1024", "ms": 6.705, "rounds": [6.718, 6.705, 6.685], "first_call_s": 0.508, "load_s": 0.57, "resident_mib": 15, "peak_over_resident_mib": 65.3}
-{"side": "after", "ref": "mlsd", "input": "1024x1024", "ms": 6.606, "rounds": [6.608, 6.606, 6.584], "first_call_s": 0.511, "load_s": 0.52, "resident_mib": 15, "peak_over_resident_mib": 64.3}

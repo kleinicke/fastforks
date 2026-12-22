@@ -46,7 +46,7 @@ def _check_padded(t: torch.Tensor, shape: tuple[int, ...], what: str) -> None:
 def precise_cfg(k: int, r: int, s: int) -> int:
     """The fp32-accumulating conv tile configuration: 128x32 tiles for narrow (K <= 160) spatial convs, else 64x64.
 
-    Fixed rule from the RTMW-X 1080p conv shapes (results/kgap_trt/rtmw_f32conv/shapes_ab.log, RTX 5060 Ti).
+    Fixed rule from the RTMW-X 1080p conv shapes (RTX 5060 Ti).
     """
     return 6 if r * s > 1 and k <= 160 else 7  # noqa: PLR2004 - measured crossover
 

@@ -276,10 +276,10 @@ def _engine_raft(
     return torch.stack([engine.refine(*m, iters) for m in zip(*maps, ctx, strict=True)]), feats
 
 
-RAFT_ENGINE = True  # fixed: the kernels A/B switch (`results/kgap_trt/gimm_raft/ab.py`), not a model parameter
+RAFT_ENGINE = True  # fixed: the kernels A/B switch, not a model parameter
 """Kernels: RAFT's update loop on `fastforks.shared.raft_engine` (cutlass_conv fused GRU / conv epilogues, float16
 accumulation as the RAFT family's kernels) instead of the float16 update block with cuDNN convs."""
-ENGINE_ENCODERS = True  # fixed: the kernels A/B switch (`results/kgap_trt/gimm_fnet/ab.py`), not a model parameter
+ENGINE_ENCODERS = True  # fixed: the kernels A/B switch, not a model parameter
 """Kernels: RAFT's feature and context encoders on the engine as well (InstanceNorm / folded BatchNorm kernels on
 float16 NHWC, `cutlass_conv` epilogues) when H and W are multiples of 8."""
 _ENGINE_MIN_CELLS = 16  # fixed: the engine's `MIN_CELLS` (its 4-level pyramid); smaller 1/8 maps take the module path
@@ -699,7 +699,7 @@ def _kernels_decoder(m: NewMultiFlowDecoder, *args: torch.Tensor, **kwargs: torc
 SR_DECODER = True  # fixed: the kernels A/B switch (`ab.py`), not a model parameter
 """Kernels: the full-size `convblock` on `sr_conv` (`_sr_convblock`) instead of `cudnn_hacc` convs and separate PReLU,
 residual-add and side-channel passes. RTX 5060 Ti 1080 x 1920: 1182 -> 1125 ms, peak 3243 -> 3087 MiB over the
-weights (results/kgap_trt/gimm_sr/NOTES.md)."""
+weights."""
 
 _Layer = tuple[torch.Tensor, torch.Tensor, torch.Tensor | None]  # `sr_conv` weight, bias, PReLU slopes
 

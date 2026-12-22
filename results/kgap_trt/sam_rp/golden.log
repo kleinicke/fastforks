@@ -1,3 +1,0 @@
-## goldens f01f1d447+sam_rp 2026-12-07 14:00:11
-tests/test_golden.py::test_gpu[sam-hq-vit-b@1-portable] PASSED           [  6%]
-tests/test_golden.py::test_gpu[sam-hq-vit-b@1-kernels] PASSED            [ 12%]

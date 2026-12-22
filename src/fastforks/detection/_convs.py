@@ -147,7 +147,7 @@ def _relu_fvm(c: nn.Conv2d) -> bool:
     """Whether `fvm_conv` beats cuDNN's fused conv + bias + ReLU on `c` (an `_fvm_ok` conv).
 
     True from 48 output channels and 384 inputs per output (channels x taps). Measured per call on the RTX 5060 Ti over
-    the D-FINE-N..X backbone shapes at 800 x 1344 (results/kgap_trt/dfine_relu): the narrower convs run up to 1.18x
+    the D-FINE-N..X backbone shapes at 800 x 1344: the narrower convs run up to 1.18x
     slower on fvm_conv, the wider ones take 0.44-1.0x the time.
     """
     return c.out_channels >= 48 and c.in_channels * c.kernel_size[0] * c.kernel_size[1] >= 384  # noqa: PLR2004

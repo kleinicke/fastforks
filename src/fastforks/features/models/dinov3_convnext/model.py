@@ -181,8 +181,8 @@ def _kernels_layer(blk: _Layer, dev: torch.device) -> tuple[torch.Tensor, ...]:
 class Kernels(Runner):
     """fvm_conv kernels on fp16 channels-last activations.
 
-    Depthwise 7x7 in fp32 accumulation; stem conv + LayerNorm as one `convnext_trunk.stem_ln` pass (fp32 sums,
-    results/2026-12-21_flexglue_trunk), the downsampling convs and the MLP GEMMs as fused CUTLASS convs (fp16
+    Depthwise 7x7 in fp32 accumulation; stem conv + LayerNorm as one `convnext_trunk.stem_ln` pass (fp32 sums),
+    the downsampling convs and the MLP GEMMs as fused CUTLASS convs (fp16
     accumulate) with bias + GELU, and LayerScale (folded) + residual in the epilogue (from `_FP32_ACC_K`: cuBLAS + add).
     LayerNorms as fvm_seg `ln_gather_h` (one warp per row, identity row index; 4.3x faster than torch's at C = 96) on
     the channels-last view. Small calls (`_GRAPH_PIXELS`) replay a CUDA graph per input shape, captured on its second
@@ -204,7 +204,7 @@ class Kernels(Runner):
         self._idx = torch.arange(0, dtype=torch.int32, device=ctx.device)  # identity row index of `ln_gather_h`
         self._old: list[torch.Tensor] = []  # outgrown index buffers a captured graph may still read
         self.dw_ln, self.dw_ln_channels = None, ()
-        if "dw_conv" in ctx.card.kernel_libs_on(ctx.device):  # dwconv + LayerNorm in one launch (results/kgap_trt)
+        if "dw_conv" in ctx.card.kernel_libs_on(ctx.device):  # dwconv + LayerNorm in one launch
             from fastforks.kernels import dw_conv  # noqa: PLC0415 - optional kernel library
 
             dw_conv.load(ctx.device)

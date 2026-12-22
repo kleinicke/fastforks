@@ -212,8 +212,8 @@ class MetalKernels(Portable):
 
 # Cards listing `pad_conv` (local only, none yet) run the wide convs on its fp32-accumulating fused conv (bias /
 # residual / activation in the epilogue, one rounding) instead of a cuDNN conv + a bias / activation pass: RTMW-X 1080p
-# conv sum 22.5 -> 17.8 ms (results/kgap_trt/rtmw_f32conv). Cards listing `dw_conv` run the depthwise convs on its
-# unrolled kernel (same bits as fvm `dwconv`; results/kgap_trt/gap8).
+# conv sum 22.5 -> 17.8 ms. Cards listing `dw_conv` run the depthwise convs on its
+# unrolled kernel (same bits as fvm `dwconv`).
 
 # id(bias) -> (ref, ones, float32 bias)
 _SHIFTS: dict[int, tuple[weakref.ref[torch.Tensor], torch.Tensor, torch.Tensor]] = {}
@@ -293,7 +293,7 @@ def _precise_backbone(backbone: torch.nn.Module, channels: int, *, fused: bool =
 PAD_HEAD = True  # fixed: implementation switch, not an architecture constant
 """The fp16 head's 7 x 7 keypoint-map convs with channels-last weights, output channels zero-padded to a multiple of 8
 and sliced back: cuDNN's NHWC tensor-core kernels instead of its indexed fallback for 17 / 26 / 106 / 133 maps plus a
-layout transform (rtmw-l 1080p 8.33 -> 7.4 ms; results/kgap_trt/rtmw_head). RTMW's `conv_dec` (320 / 256 channels)
+layout transform (rtmw-l 1080p 8.33 -> 7.4 ms). RTMW's `conv_dec` (320 / 256 channels)
 keeps its NCHW weights: channels-last moved its cuDNN algorithm and an rtmw-l golden keypoint past the p99 bound."""
 
 

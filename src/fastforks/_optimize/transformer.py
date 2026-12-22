@@ -218,7 +218,7 @@ def patch_convnext(model: nn.Module, mode: str) -> int:
 def convnext_dw_ln(model: nn.Module) -> int:
     """Kernels ConvNeXt blocks (`patch_convnext`): the 7 x 7 depthwise conv and the LayerNorm in one `dw_conv` launch.
 
-    For runners whose card lists the `dw_conv` library (results/kgap_trt/cnx_dwln); returns the count.
+    For runners whose card lists the `dw_conv` library; returns the count.
     """
     from fastforks.kernels import dw_conv  # noqa: PLC0415 - optional kernel library
 

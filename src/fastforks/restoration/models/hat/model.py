@@ -323,7 +323,7 @@ def _pad_cab(m: CAB) -> None:
     The padded channels stay exactly zero (zero weights and biases, GELU(0) = 0, a zero map times any attention),
     so `_cab` slices them off as a view. 512x512 on an RTX 5060 Ti: 180->60 + 60->180 convolutions 4.6 -> 3.5 ms;
     the first one on the token path's 192-wide norm (`padded_layer_norm`) instead of cuDNN padding 180 -> 184 on
-    every call: 2.09 -> 0.82 ms (results/2026-12-21_hat_cab_input.md).
+    every call: 2.09 -> 0.82 ms.
     """
     up, down, squeeze, expand = (c for c in m.modules() if isinstance(c, torch.nn.Conv2d))  # in forward order
     c, mid, s = up.in_channels, up.out_channels, squeeze.out_channels
@@ -446,7 +446,7 @@ def _shifted_block(
         pixels = normalized.unflatten(1, (h, w)).permute(0, 3, 1, 2)
         # streaming sizes: the CAB first, the attention bands add into its output (smaller: no gain, +10 % reserved)
         if x.numel() * x.element_size() >= WINDOW_STREAM_BYTES and token_attention.bands(m, x, x_size):
-            conv, gate = _cab_parts(m.conv_block, pixels)  # gated per band (results/2026-12-21_large_token.md)
+            conv, gate = _cab_parts(m.conv_block, pixels)  # gated per band
             conv = conv[:, :c].flatten(2).transpose(1, 2).contiguous()
             gate = gate.flatten(1)[:, :c] * m.conv_scale
             x = token_attention.residual_attention(m, normalized[..., :c], x, x_size, into=conv, add_into=gate)

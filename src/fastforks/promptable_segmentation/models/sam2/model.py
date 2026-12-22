@@ -491,7 +491,7 @@ class Kernels(GraphedDecode):
         del net.image_encoder
         self.net = net.to(ctx.device)
         for m in self.net.sam_mask_decoder.modules():
-            if base_type(m) is Attention:  # not in EdgeTAM (host-bound there: 7.4 -> 8.1 ms, results/kgap_trt/sam2_gap)
+            if base_type(m) is Attention:  # not in EdgeTAM (host-bound there: 7.4 -> 8.1 ms)
                 override(m, _attention_math)
         on = ctx.params.cuda_graphs
         self.encoder_graph = GraphCache(self._encode, graphs=1) if on and ctx.params.cuda_graphs_encoder else None

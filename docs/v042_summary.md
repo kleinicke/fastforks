@@ -40,6 +40,6 @@ State of the `dev/v0.4.2` branch on 2026-12-09, measured on an RTX 5060 Ti 16 GB
 1. **Graph defaults.** Admit the CUDA graph pins on default host settings. OMP and the thread count do not change the speed-up or the bits; only the allocator matters, for memory. The proposal, with its diff, numbers and risks, is on branch `dev/v0.4.2-graph-defaults` (`graphhost/proposal.txt`).
 2. **HF upload of 30 fp16 files** (17 refolded + 13 repvit / shvit, 2.2 GB). They are staged on the HDD with licence notes; the card wiring is on `dev/v0.4.2-fold-upload`. Nothing is uploaded.
 3. **vitmatte-s autocast copy.** It stores fp16 conv / linear weights and matches outputs exactly on the golden input in both modes (103 -> 52 MB), but the tensors the runner holds are not bit-identical. Should such copies be served as `fp16`?
-4. **91 ruff errors on dev/v0.4.1** (`results/kopt_2026-12-09/lint/v041_ruff.txt`): fix them there or leave them to the next squash.
+4. **91 ruff errors on dev/v0.4.1**: fix them there or leave them to the next squash.
 
 The new kernel binaries are local only: `swin_mlp` and the wider Swin MLP widths. They need an upload at release.

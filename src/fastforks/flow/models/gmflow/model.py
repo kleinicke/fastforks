@@ -86,7 +86,7 @@ _MATCH_SCORES = 128 << 20  # fixed: bytes of one chunk of float32 matching score
 FUSED_MATCH = True  # fixed: implementation switch, not an architecture constant
 """Global matching and propagation in one `gmflow_match` kernel (float32 scores in registers, online softmax) instead
 of chunked score GEMMs + `expectation2`: 1080p gmflow-scale1 204.1 -> 171.5 ms, scale2 530.7 -> 450.6 ms, peak
-unchanged, 9 goldens pass (results/kgap_trt/gmflow_match)."""
+unchanged, 9 goldens pass."""
 
 
 def _fused_match(query: torch.Tensor, key: torch.Tensor, value: torch.Tensor) -> torch.Tensor | None:

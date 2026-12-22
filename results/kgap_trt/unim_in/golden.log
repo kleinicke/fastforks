@@ -1,7 +1,0 @@
-## goldens f01f1d447+unim_in 2026-12-07 14:14:24
-tests/test_golden.py::test_gpu[depthsplat-small-re10k@1-portable] PASSED [ 50%]
-tests/test_golden.py::test_gpu[depthsplat-small-re10k@1-kernels] PASSED  [100%]
-====================== 2 passed, 3459 deselected in 3.64s ======================
-tests/test_golden.py::test_gpu[mvsplat-re10k@1-portable] PASSED          [ 50%]
-tests/test_golden.py::test_gpu[mvsplat-re10k@1-kernels] PASSED           [100%]
-====================== 2 passed, 3459 deselected in 2.90s ======================

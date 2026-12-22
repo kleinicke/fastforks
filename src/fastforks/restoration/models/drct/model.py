@@ -179,7 +179,7 @@ def _rdg(m: RDG, x: torch.Tensor, xsize: tuple[int, int], *, reuse_outputs: bool
 def _cuda_rdg(m: RDG, x: torch.Tensor, xsize: tuple[int, int]) -> torch.Tensor:
     """Stream the group's windows at every size, with no dense concatenations.
 
-    512 x 512: 540 -> 499 ms, 1538 -> 576 MB peak allocated vs the token path (results/2026-12-22_drct_stream.md).
+    512 x 512: 540 -> 499 ms, 1538 -> 576 MB peak allocated vs the token path.
     """
     growth = cast("torch.nn.Conv2d", m.get_submodule("adjust1")).out_channels
     if growth % 2 == 0 and can_stream(x, xsize, m.swin1.window_size):

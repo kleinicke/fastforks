@@ -2,7 +2,7 @@
 
 Every platform (torch, MLX, numpy) must fold bit-identically within a family, so folded weights can be stored and
 shared. This module is the reference; which BatchNorm goes into which conv stays per family (discovery), only the
-arithmetic is shared. The families do NOT share one arithmetic (results/fold_core/survey.md: float32 or float64
+arithmetic is shared. The families do NOT share one arithmetic (float32 or float64
 intermediates, `g * rsqrt` or `g / sqrt`, two bias orders); shipped numbers must not change, so each family passes its
 own `dtype`, `div`, `order` and this module reproduces it bit for bit.
 

@@ -235,7 +235,7 @@ class _GraphedDCC:
 NECK_KERNELS = False  # fixed: implementation switch, not an architecture constant
 """Kernels: the neck's convs on `pad_conv`'s fp32-accumulating fused convs (`shared.precise_conv`; the fp16-accumulate
 ones miss the rtmo-t / rtmo-s keypoint bounds), when that binary loads; False: the portable float16 modules. Off until
-the `pad_conv` binary is published (results/kgap_trt/rtmo_neck/NOTES.md)."""
+the `pad_conv` binary is published."""
 HEAD_KERNELS = False  # fixed: implementation switch, not an architecture constant
 """Kernels: the head on the fused conv kernels; False: the portable float16 module."""
 

@@ -179,7 +179,7 @@ def _conv_step(conv: nn.Conv2d, wide: int) -> tuple[int, torch.Tensor, nn.Conv2d
     if plain and conv.kernel_size == (1, 1) and conv.padding == (0, 0):
         return _GEMM, conv.weight.reshape(conv.out_channels, -1), conv
     # cuDNN's heuristic picks 0.15-1.2 ms FP32 algorithms with 29-217 MB workspace for these 3 x 3 convolutions;
-    # im2col + an FP32 GEMM is 2-7x faster and closer to FP64 (results/xfeat_kspeed/alts.jsonl). Below 64 channels
+    # im2col + an FP32 GEMM is 2-7x faster and closer to FP64. Below 64 channels
     # the im2col buffer outgrows cuDNN's direct kernels at high resolution. Jetson Orin (768 x 1024): cuDNN's FP32
     # Winograd runs the 64-channel ones 3x faster at the same error against FP64 (1/8 scale 0.53 vs 1.56 ms), but
     # picks FFT for the 128-channel ones (2.67 vs 0.34 ms).

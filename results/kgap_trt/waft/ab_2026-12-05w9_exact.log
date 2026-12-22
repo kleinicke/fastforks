@@ -1,2 +1,0 @@
-/home/florian/.cache/ff_r5_tmp/la_out/waft-a1_436x1024_before.pt vs /home/florian/.cache/ff_r5_tmp/la_out/waft-a1_436x1024_after.pt: max 1.987e-02 mean 2.981e-03 p99 9.935e-03
-/home/florian/.cache/ff_r5_tmp/la_out/waft-a1_540x960_before.pt vs /home/florian/.cache/ff_r5_tmp/la_out/waft-a1_540x960_after.pt: max 1.868e-02 mean 2.907e-03 p99 9.812e-03

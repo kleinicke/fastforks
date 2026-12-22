@@ -373,7 +373,7 @@ class _FrameMotion:
         self.ff1 = (ff1.weight, ff1.bias)
         self.ff2 = (ff2.weight, ff2.bias)
         # GEGLU projection chunks of half the L2 (>= 16 MB): the fa_geglu and ff2 reads mostly hit L2
-        # (RTX 5060 Ti, 32 MB L2: 64 -> 16 MB chunks = -0.9 ms per 32-frame window, results/kgap_trt/vda3)
+        # (RTX 5060 Ti, 32 MB L2: 64 -> 16 MB chunks = -0.9 ms per 32-frame window)
         l2 = torch.cuda.get_device_properties(tt.proj_in.weight.device).L2_cache_size
         self.ff_chunk = min(_TEMPORAL_CHUNK_BYTES, max(16 << 20, l2 // 2))
 
@@ -415,7 +415,7 @@ class _FrameMotion:
         return k.gemm(h, *self.proj_out, res=x.view(m, c), acc32=a32).view(f, gh, gw, c)
 
 
-_FRAME_ACC32 = True  # fixed: fp32-accumulate GEMMs in the frame_attn motion modules (results/kgap_trt/vda2)
+_FRAME_ACC32 = True  # fixed: fp32-accumulate GEMMs in the frame_attn motion modules
 
 
 class _TemporalHead(FusedHead):

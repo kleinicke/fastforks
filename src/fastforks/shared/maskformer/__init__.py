@@ -654,7 +654,7 @@ def _patch_oneformer(model: _Hf, dtype: torch.dtype, *, kernels: bool) -> None:
     for m in qt.modules():
         if isinstance(m, torch.nn.MultiheadAttention) and m._qkv_same_embed_dim:  # noqa: SLF001
             _patch(m, _mha_sdpa)
-    keep = kernels  # the masked cross-attention through SDPA: results/kgap_trt/ofm_dec
+    keep = kernels  # the masked cross-attention through SDPA
     for m in model.modules():
         if type(m).__name__ == "OneFormerTransformerDecoderLayer":
             _patch(m, _oneformer_layer_keep if keep else _oneformer_layer)
@@ -662,9 +662,9 @@ def _patch_oneformer(model: _Hf, dtype: torch.dtype, *, kernels: bool) -> None:
             override(m, _prediction_heads_keep, "forward_prediction_heads")
             _head_state(m, len(m.layers))
     if dtype != torch.float32:
-        half_kv = kernels and dtype == torch.float16  # fp16 cross-attention: results/kgap_trt/ofm_net
+        half_kv = kernels and dtype == torch.float16  # fp16 cross-attention
         # its memory (src) and memory positions (pos_embed) only feed the fp16 key / value projections: kept fp16
-        # (the fp16 sum is the rounded float32 sum of the fp16 values, so the same keys; results/kgap_trt/ofm_qmem)
+        # (the fp16 sum is the rounded float32 sum of the fp16 values, so the same keys)
         _float32_island(qt, dtype, keep=(0, 3) if half_kv else ())
         if half_kv:
             for layer in qt.decoder.layers:

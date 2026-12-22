@@ -45,7 +45,7 @@ _SMS = [0] * _MAX_DEVICES
 def tile_cfg(m: int, k: int, c: int, taps: int, device: torch.device) -> int:
     """The `conv_fused` tile config of an M x K output, C input channels, `taps` = R * S (-1: the library's rule).
 
-    Measured on 567 conv shapes of 17 CNNs (results/kgap_trt/fvm_tiles): when K fits 128-wide tiles, 128x128 tiles
+    Measured on 567 conv shapes of 17 CNNs: when K fits 128-wide tiles, 128x128 tiles
     (cfg 8) only pay off from 12 waves on, 64x128 (cfg 7) from 1.25 waves (1x1) or 1.5 waves (3x3 and larger), else
     64x64 with 5 stages (cfg 2); the library picks 128x128 from 1 wave. Every 32-deep K-tile config sums in the same
     order, so the choice is bit-exact.

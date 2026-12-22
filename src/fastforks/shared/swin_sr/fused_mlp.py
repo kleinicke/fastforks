@@ -5,7 +5,7 @@ weights, exact (erf) GELU, C in `swin_mlp.WIDTHS`; `attached(block)` says whethe
 adds the MLP half to the tokens `x` in place: pre-norm `x + mlp(norm2(x))` (SwinIR, HAT's HAB and OCAB, DRCT),
 post-norm `x + norm2(mlp(x))` (Swin2SR, `post=True`). Blocks without a kernel and strided tokens take the module calls.
 One pass over the tokens instead of five (LayerNorm, fc1, GELU, fc2, residual) and no [tokens, 2C] hidden tensor:
-SwinIR-M at 520 x 520, 4.5 -> 2.25 ms and 465 -> 93 MB per block (results/kopt_2026-12-09). Inference only: drop paths
+SwinIR-M at 520 x 520, 4.5 -> 2.25 ms and 465 -> 93 MB per block. Inference only: drop paths
 and dropouts are identities (the module-call fallback skips `drop_path`, which OCAB lacks).
 """
 

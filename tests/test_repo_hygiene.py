@@ -13,8 +13,7 @@ SKIP_SUFFIXES = (
     ".cu",
     ".jsonl",
 )  # .cu comments are hashed into the kernel manifests; rows are cleaned by the release script
-# results/ (maintainers' measurement log, archived outside the repo; gitignored) never ships.
-SKIP_DIRS = ("results/", "review/")  # review/: the maintainers' Linux run scripts and notes (they call the GPU queue)
+SKIP_DIRS = ("review/",)  # review/: the maintainers' Linux run scripts and notes (they call the GPU queue)
 
 
 def _tracked() -> list[str]:
@@ -36,5 +35,6 @@ def test_no_machine_specific_strings():
     assert not hits, hits
 
 
-def test_no_run_scripts_tracked():
-    assert not [n for n in _tracked() if n.startswith("runs/")]
+def test_no_run_scripts_or_raw_results_tracked():
+    """`results/` is the maintainers' measurement log: gitignored, kept outside the repository."""
+    assert not [n for n in _tracked() if n.startswith(("runs/", "results/"))]

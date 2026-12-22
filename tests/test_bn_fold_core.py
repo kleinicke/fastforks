@@ -1,6 +1,6 @@
 """`shared/bn_fold.py` reproduces every shipped BatchNorm-fold arithmetic (dtype, div, order) bit for bit.
 
-One test per (arithmetic, conv kind); the arithmetic of each family is listed in results/fold_core/survey.md.
+One test per (arithmetic, conv kind).
 """
 
 from __future__ import annotations

@@ -1,8 +1,0 @@
-## d2473c34b + uncommitted frame_attn@3b0f15a16682 2026-12-07 09:28:24 NVIDIA GeForce RTX 5060 Ti
-ERRORS video-depth-anything-metric-s@1 kernels seg=frame_attn depth mean 0.0022438 p99 0.0032151 (bound 0.0042 0.0055)
-PARITY video-depth-anything-metric-s@1 kernels seg=frame_attn mean 0.0022438 p99 0.0032151 (bound 0.0042 0.0055)
-PASSED
-ERRORS video-depth-anything-s@1 kernels seg=frame_attn inverse_depth mean 0.00036073 p99 0.0012736 (bound 0.0042 0.0055)
-PARITY video-depth-anything-s@1 kernels seg=frame_attn mean 0.00036073 p99 0.0012736 (bound 0.0042 0.0055)
-PASSED
-====================== 2 passed, 3459 deselected in 1.65s ======================

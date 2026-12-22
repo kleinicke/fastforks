@@ -201,7 +201,7 @@ def _window_block(m: SwinTransformerBlock, x: torch.Tensor, x_size: tuple[int, i
         wide = x.shape[-1] in sr_norm.PADDED and isinstance(m.norm1, torch.nn.LayerNorm)
         normalized = padded_layer_norm(m.norm1, x) if wide else m.norm1(x)  # 16-byte rows for the QKV GEMM
         attended = token_attention.residual_attention(m, normalized, x, x_size, residual=False)
-        del normalized  # `x + attended` in the MLP kernel (results/2026-12-22_mlp_residual.md)
+        del normalized  # `x + attended` in the MLP kernel
         return residual_mlp_(m, x, add=attended)
     if x.numel() * x.element_size() >= WINDOW_STREAM_BYTES and can_stream(x, x_size, m.window_size):
         bias: torch.Tensor = m.attn.bias  # ty: ignore[invalid-assignment]

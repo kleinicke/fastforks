@@ -215,7 +215,7 @@ def _tile(k: int, pixels: int, *, capability: tuple[int, int]) -> int:
     33 to 64 output channels take cfg 4 (its 32 x 32 warp tiles carry the PReLU / SiLU / gate epilogues better than
     cfg 9's 32 x 64: 48 -> 48 at 512 x 512 gate 0.449 -> 0.343 ms, SiLU 0.360 -> 0.302; whole models span-x4 512 x 512
     9.28 -> 7.88 ms, realesr-general-x4v3 13.25 -> 12.03, realesrgan-x4plus 256 x 256 53.5 -> 53.0, FILM / GIMM-VFI /
-    InSPyReNet tied; results/kgap_trt/span/RESULTS.md). cfg 4, 7, 8 and 9 sum in the same order (bit-identical
+    InSPyReNet tied). cfg 4, 7, 8 and 9 sum in the same order (bit-identical
     results); cfg 1 and 2 differ by fp16 rounding (K tile 64 vs 32).
 
     SM120: cfg 3 has the same accumulation order as cfg 2 with 128-row tiles instead of 256. RTX 5060 Ti,

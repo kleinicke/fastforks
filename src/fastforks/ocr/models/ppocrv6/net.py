@@ -655,7 +655,7 @@ class Program(nn.Module):
         residual in the kernel's epilogue, depthwise (fp32 accumulation; cuDNN's grouped direct kernel took 2.9 of
         PP-OCRv6-medium's 20 ms per recogniser batch on its stride-(2, 1) layers) and k x k convolutions with
         channels and filters in multiples of 8. PP-OCRv6-medium's recogniser at 1080x1920 runs 82.7 -> 57.8 ms on an
-        RTX 5060 Ti (results/kgap_trt/ocr_v6).
+        RTX 5060 Ti.
         """
         self._merge_parallel_convs()
         self._sink_squeezes()

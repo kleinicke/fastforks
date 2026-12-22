@@ -1,5 +1,0 @@
-(128, 128, 128) C=27: cuDNN+accum 3.086 ms, fused 1.108 ms, differing 4.64e-05, max 1.953e-03
-(128, 128, 128) C=19: cuDNN+accum 2.364 ms, fused 0.841 ms, differing 4.87e-05, max 1.953e-03
-(112, 112, 128) C=118: cuDNN+accum 6.287 ms, fused 9.577 ms, differing 4.80e-05, max 3.906e-03
-(112, 112, 128) C=64: cuDNN+accum 3.478 ms, fused 3.775 ms, differing 4.69e-05, max 3.906e-03
-(112, 112, 128) C=40: cuDNN+accum 2.274 ms, fused 1.420 ms, differing 4.66e-05, max 1.953e-03

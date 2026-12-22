@@ -1,2 +1,0 @@
-{"side": "before", "ref": "rife-4.25", "input": "1080x1920", "ms": 19.566, "rounds": [19.564, 19.576, 19.566], "first_call_s": 0.265, "load_s": 0.67, "resident_mib": 59, "peak_over_resident_mib": 546.3}
-{"side": "after", "ref": "rife-4.25", "input": "1080x1920", "ms": 19.252, "rounds": [19.249, 19.252, 19.253], "first_call_s": 0.261, "load_s": 0.52, "resident_mib": 59, "peak_over_resident_mib": 574.2}

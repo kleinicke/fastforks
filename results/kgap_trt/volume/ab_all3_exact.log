@@ -1,2 +1,0 @@
-/home/florian/.cache/ff_r5_tmp/la_out/nnfoundation-cnn_200x200_before.pt vs /home/florian/.cache/ff_r5_tmp/la_out/nnfoundation-cnn_200x200_after.pt: max 1.953e-03 mean 7.887e-07 p99 3.052e-05
-/home/florian/.cache/ff_r5_tmp/la_out/nninteractive_200x200_before.pt vs /home/florian/.cache/ff_r5_tmp/la_out/nninteractive_200x200_after.pt: max 0.000e+00 mean 0.000e+00 p99 0.000e+00

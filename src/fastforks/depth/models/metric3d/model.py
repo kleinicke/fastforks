@@ -497,8 +497,8 @@ def _decode(dec: Any, tokens: torch.Tensor, b: int, gh: int, gw: int) -> torch.T
 def _resample(x: torch.Tensor, dest: torch.Tensor) -> torch.Tensor:
     """Upstream `interp` without its float32 round trip.
 
-    Bit-equal for NCHW inputs; the channels-last fp16 kernel differs by 1 fp16 ulp on ~0.01 % of values
-    (`results/kgap_trt/metric3d_gate/resample_eq.log`), within the golden tolerance.
+    Bit-equal for NCHW inputs; the channels-last fp16 kernel differs by 1 fp16 ulp on ~0.01 % of values,
+    within the golden tolerance.
     """
     with torch.autocast("cuda", enabled=False):
         return F.interpolate(x, dest.shape[2:], mode="bilinear", align_corners=True)
@@ -608,7 +608,7 @@ class Kernels(Runner):
         # at 994 x 1482); NCHW stays, the channels-last decoder ran slower (layout copies around its other ops)
         half_weights(self.net.decoder, channels_last=False)
         _merge_gate_convs(self.net.decoder, channels_last=True)  # before _hacc_convs: routed, its layout (110.8 ->
-        # 109.7 ms at 994 x 1482 with the lerp epilogue, results/kgap_trt/metric3d_gru/)
+        # 109.7 ms at 994 x 1482 with the lerp epilogue)
         # the 62 dense decoder convs (fp32-accumulating cuDNN kernels, ~55 ms) as fp16-accumulate convs: 144.4 ->
         # 125.0 ms at 994 x 1482, depth mean rel diff 0.0006 (raw/2026-12-03_gap2/q3.log)
         cudnn_hacc.load(ctx.device)

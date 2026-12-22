@@ -138,7 +138,7 @@ class Kernels(_Matting):
     in float32. The decoder's 1x1 convs are GEMMs as well and accumulate in fp16 (`cudnn_hacc`, the bias in cuDNN's
     conv + bias plan where it has one; 1080p, RTX 5060 Ti: 54.6 -> 53.8 ms). Its 3x3 / 7x7 convs keep fp32
     accumulation: in fp16 they save 2.1 ms more with DIS-VD MAE / max F-beta unchanged, but move BiRefNet's alpha
-    past its GPU golden bound (results/2026-12-21_birefnet_hacc.md).
+    past its GPU golden bound.
     """
 
     def __init__(self, ctx: Context) -> None:

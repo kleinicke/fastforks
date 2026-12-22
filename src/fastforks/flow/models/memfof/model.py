@@ -183,7 +183,7 @@ def _basic_block(block: BasicBlock, x: torch.Tensor) -> torch.Tensor:
 
 
 # Cards listing `pad_conv` (local only, none yet) run the fp32-accumulate block convs on its fused conv
-# (`shared.precise_conv`) instead of a cuDNN conv + the `bias_res_relu_` pass (results/kgap_trt/memfof_precise).
+# (`shared.precise_conv`) instead of a cuDNN conv + the `bias_res_relu_` pass.
 
 # 3 x 3 convolutions run with fp16 accumulation: the head convolutions and the first two feature-encoder stages. Each
 # further one (fnet stage 3, the context encoder, the update block) pushes memfof-spring over its golden tolerance

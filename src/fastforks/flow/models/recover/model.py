@@ -121,8 +121,8 @@ def _convnext_block_fused(self: ConvNextBlock, x: torch.Tensor) -> torch.Tensor:
 def _prepare_dw_norm(conv: nn.Conv2d, *, dw: bool) -> None:
     """Give a ConvNeXt 7 x 7 depthwise conv its taps for `_dw_norm`.
 
-    fp16 `[7, 7, C]` for `dw_conv.dw7_layer_norm` if `dw` and C fits (1.6x faster at 1080x1920,
-    results/kgap_trt/rcx_dwln), else fp32 `[49, C]` for `recover_motion.dwconv7_layer_norm`.
+    fp16 `[7, 7, C]` for `dw_conv.dw7_layer_norm` if `dw` and C fits (1.6x faster at 1080x1920),
+    else fp32 `[49, C]` for `recover_motion.dwconv7_layer_norm`.
     """
     c = conv.out_channels
     if (

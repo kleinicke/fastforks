@@ -46,7 +46,7 @@ class Portable(TunablePairGraph, Runner):
         sd = {k: v for k, v in ctx.state_dict().items() if ".downsample.1." not in k}
         check_fits(self.net.state_dict(), sd, f"{ctx.variant.ref} checkpoint")
         self.net.load_state_dict(sd)
-        # fused attention, upstream's maths (1080x1920 kernels 146.4 -> 135.6 ms; results/kgap_trt/flowseek_vit)
+        # fused attention, upstream's maths (1080x1920 kernels 146.4 -> 135.6 ms)
         sdpa_attention(self.net.dav2)
         self.net.fp16 = ctx.dtype == "float16"
         self.net.corr = ctx.params.corr
@@ -60,7 +60,7 @@ class Portable(TunablePairGraph, Runner):
                 # The kernels runner needs FP32 weights until it has folded the motion encoder's BatchNorms.
                 self.net.to(memory_format=torch.channels_last)
             # fp16 resize of the DPT feature to the image size: no fp32 full-resolution map and cast (1080x1920
-            # 166.1 -> 161.9 ms, peak 939 -> 602 MB over resident, kernels, RTX 5060 Ti; results/kgap_trt/flowseek_epi)
+            # 166.1 -> 161.9 ms, peak 939 -> 602 MB over resident, kernels, RTX 5060 Ti)
             self.net.half_resize = True
 
     def _forward_pair(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
@@ -218,7 +218,7 @@ class Kernels(Portable):
         _FUSED[:] = [dpt_fused.load(ctx.device)]
         if "fastbb" in libs:  # the fp16 ViT: flash attention, fp16-accumulate and fused-epilogue GEMMs
             use_fast_vit(self.net.dav2.pretrained, fused=_FUSED[0])
-        if "dw_conv" in libs:  # 7 x 7 depthwise conv + LayerNorm in one launch (results/kgap_trt/flowseek_dwln)
+        if "dw_conv" in libs:  # 7 x 7 depthwise conv + LayerNorm in one launch
             dw_conv.load(ctx.device)
         for block in cast("Iterable[ConvNextBlock]", self.net.update_block.refine):
             if block.pwconv1.in_features % 8 == 0 and block.pwconv1.out_features % 8 == 0:

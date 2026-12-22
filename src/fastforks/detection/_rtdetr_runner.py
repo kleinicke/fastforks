@@ -130,7 +130,7 @@ class Kernels(Portable):
     cudnn_hacc: ModuleType  # the family's kernel libraries, graph cache (its file imports them: card checks)
     detr_ops: ModuleType
     GraphCache: type[GraphCache]
-    # float32 heads as TF32 GEMMs: D-FINE-S 800 x 1344 2.79 -> 2.55 ms, COCO-500 mAP same (results/kgap_trt/dfine_ew)
+    # float32 heads as TF32 GEMMs: D-FINE-S 800 x 1344 2.79 -> 2.55 ms, COCO-500 mAP same
     tf32_heads = True
 
     def __init__(self, ctx: Context) -> None:

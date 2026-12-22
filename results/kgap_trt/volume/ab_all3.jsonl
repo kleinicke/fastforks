@@ -1,2 +1,0 @@
-{"side": "before", "ref": "nnfoundation-cnn", "mode": "kernels", "input": "200x200", "ms": 238.963, "rounds": [238.963, 238.936, 239.725], "first_call_s": 0.275, "load_s": 0.89, "resident_mib": 178, "peak_over_resident_mib": 3220.8}
-{"side": "after", "ref": "nnfoundation-cnn", "mode": "kernels", "input": "200x200", "ms": 167.756, "rounds": [167.756, 167.76, 167.633], "first_call_s": 0.356, "load_s": 0.79, "resident_mib": 178, "peak_over_resident_mib": 3221.7}

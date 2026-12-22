@@ -2,8 +2,7 @@
 
 torch runs `Conv2d, PixelShuffle` on a channels-last map as the convolution, a bias add, the shuffle's permuting copy
 and the next convolution's copy back to channels-last. `fuse_pixelshuffle(net)` leaves the bias to the shuffle's kernel
-(`dat_interaction.pixel_shuffle`, channels-last in and out): one pass over the upsampled map instead of three
-(results/2026-12-22_pixel_shuffle.md).
+(`dat_interaction.pixel_shuffle`, channels-last in and out): one pass over the upsampled map instead of three.
 """
 
 from __future__ import annotations

@@ -124,7 +124,7 @@ class HitnetConv:
     def _cfg(self, m: int, k: int) -> int:
         """The library's fixed tile rule (`pick`) without its switch to the analytic iterator for dilated convs.
 
-        The optimized iterator handles dilation too, bit-equal and 1.2-2x faster (results/kgap_trt/aanet_leaky).
+        The optimized iterator handles dilation too, bit-equal and 1.2-2x faster.
         """
 
         def tiles(tm: int, tn: int) -> int:

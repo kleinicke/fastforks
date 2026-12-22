@@ -2,8 +2,8 @@
 # Apache-2.0 / MIT / BSD / CC-BY-4.0, ungated). CC-BY copies retain attribution, terms and a change notice.
 # A card serves one through `fp16 = { name, size, sha256, url }` in its weights entry
 # (`FileSpec.fp16`; `locate(half=True)`), only where the float16 network gets exactly the same tensors by casting the
-# float32 file on load: `tools/fp16_identity.py` proves it per model and mode (results/fp16_identity/); a pre-folded
-# copy (`folded`) is proved the same way by `tools/fp16_autokeep.py --fold` (results/fp16_fold/). The repos hold
+# float32 file on load: `tools/fp16_identity.py` proves it per model and mode; a pre-folded
+# copy (`folded`) is proved the same way by `tools/fp16_autokeep.py --fold`. The repos hold
 # LICENSE, NOTICE (Apache), README, config.json, the conversion script and the file; `revision` is the commit the
 # cards pin. `tests/test_policy.py::test_fp16_repos_*` checks this table against the cards.
 #

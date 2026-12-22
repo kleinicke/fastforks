@@ -1,4 +1,0 @@
-{"side": "before", "ref": "depthfm-v1", "input": "994x1482", "ms": 2166.849, "rounds": [2166.569, 2166.849, 2167.533], "first_call_s": 2.4, "load_s": 1.41, "resident_mib": 1851, "peak_over_resident_mib": 1874.9}
-{"side": "after", "ref": "depthfm-v1", "input": "994x1482", "ms": 2165.535, "rounds": [2164.731, 2165.535, 2165.793], "first_call_s": 2.599, "load_s": 1.3, "resident_mib": 1851, "peak_over_resident_mib": 1874.9}
-{"side": "before", "ref": "marigold-depth-v1-1", "input": "994x1482", "ms": 187.373, "rounds": [186.832, 187.373, 187.677], "first_call_s": 0.497, "load_s": 1.46, "resident_mib": 1847, "peak_over_resident_mib": 604.1}
-{"side": "after", "ref": "marigold-depth-v1-1", "input": "994x1482", "ms": 180.651, "rounds": [180.439, 180.651, 180.931], "first_call_s": 0.842, "load_s": 1.45, "resident_mib": 1847, "peak_over_resident_mib": 604.1}

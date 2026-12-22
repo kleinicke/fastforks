@@ -1,4 +1,0 @@
-## cpu tests 2026-12-07 14:14:35
-tests/test_policy.py::test_card_uses_matches_imports[multiview] PASSED   [ 50%]
-tests/test_policy.py::test_card_kernels_match_imports[multiview] PASSED  [100%]
-===================== 2 passed, 2909 deselected in 10.85s ======================

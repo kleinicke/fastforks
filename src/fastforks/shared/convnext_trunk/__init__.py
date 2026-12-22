@@ -3,14 +3,14 @@
 `Trunk(net, device)` reads the weights out of a timm `ConvNeXt` (or one in the original `downsample_layers` / `stages`
 layout: DINOv3's, FlexGlue's) and runs stem, stages and downsampling on fp16
 channels-last activations: stem convolution + its LayerNorm as one fvm_seg `stem_ln_h` pass (`stem_ln`: fp32 sums
-and statistics from the float32 image; fvm_conv's fp16 sums and the fp16 conv output were amplified by that LayerNorm,
-results/2026-12-21_flexglue_trunk), the downsampling convolutions and the MLP GEMMs as
+and statistics from the float32 image; fvm_conv's fp16 sums and the fp16 conv output were amplified by that LayerNorm),
+the downsampling convolutions and the MLP GEMMs as
 fused CUTLASS convolutions (bias + GELU, and LayerScale (folded) + residual in the epilogue), LayerNorms as fvm_seg
 `ln_gather_h` (fp32 statistics),
 depthwise 7x7 in fp32 accumulation. Per-shape dispatch: GEMMs of at most 600 rows run cuBLAS under `graph_sized` (in
 a replayed graph the extra launches are free), depthwise 7x7 of one image runs the tiled `fs` kernel. With `dw_ln`
 (a card listing the `dw_conv` library) each block's depthwise 7x7 and LayerNorm run as one `dw_conv.dw7_layer_norm`
-launch instead (results/kgap_trt/cnx_dwln).
+launch instead.
 The caller adds its head and the CUDA graphs.
 """
 
@@ -52,7 +52,7 @@ def stem_weights(conv: Any, dev: torch.device) -> torch.Tensor:  # noqa: ANN401 
 def _stem_blocks(device: int) -> int:
     """Grid cap of `stem_ln_h`: one wave of resident blocks, the kernel strides over the rest.
 
-    2 x SMs was the fastest cap at every tested shape (results/2026-12-21_flexglue_trunk).
+    2 x SMs was the fastest cap at every tested shape.
     """
     return _STEM_BLOCKS_PER_SM * torch.cuda.get_device_properties(device).multi_processor_count
 

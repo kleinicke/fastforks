@@ -560,7 +560,7 @@ class CudnnHalfConv:
         conv at 307 x 1920, 1.44 -> 0.71 ms for 32 -> 32 at 1088 x 1920 on an RTX 5060 Ti). Only channel counts that
         are multiples of 8 fuse: for others cuDNN's first conv + bias engines (39, 11) sum in plain fp16 and are slower
         (64 -> 1 1x1 at 320 x 480: mean error 0.0101 vs 0.0082, 0.117 vs 0.062 ms; 3 -> 64 3x3: 0.0056 vs 0.0036,
-        0.305 vs 0.141 ms), which moved GeoCalib's focal length by 2 px (results/kopt_2026-12-09/geocalib).
+        0.305 vs 0.141 ms), which moved GeoCalib's focal length by 2 px.
 
         `tune`: the geometry's plan is the fastest one timed on its first call (module docstring; no bias plan).
         """
@@ -930,7 +930,7 @@ def route_convs(module: torch.nn.Module) -> int:
     """Route the plain fp16 `Conv2d`s of `module` through `module_conv_fused_bias`; returns how many.
 
     Plain: groups 1, dilation 1, zero numeric padding. Their weights go channels-last. The bias in the plan measured
-    0.8-2.1 % faster than bias-after for every family on this router (results/kopt_2026-12-09/swin_mlp_wide.md).
+    0.8-2.1 % faster than bias-after for every family on this router.
     """
     n = 0
     for m in module.modules():

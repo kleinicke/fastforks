@@ -1,5 +1,0 @@
-## cpu 2026-12-07 13:25:29
-tests/test_golden.py::test_cpu_portable[bootstapir@1] SKIPPED (same ...) [ 50%]
-tests/test_golden.py::test_cpu_portable[tapir@1] PASSED                  [100%]
-SKIPPED [1] tests/test_golden.py:606: same code as a CPU-checked variant (size / weights only); the GPU goldens check it; FASTFORKS_HEAVY_CPU_TESTS=1 runs it
-================ 1 passed, 1 skipped, 3459 deselected in 2.42s =================

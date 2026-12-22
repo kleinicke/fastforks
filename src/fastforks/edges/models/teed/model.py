@@ -73,7 +73,7 @@ class Kernels(Portable):
 
     Bias-free cuDNN convs, the bias adds fused into Smish / pooling / sum kernels, DoubleFusion + edge map + `safe_step`
     in one kernel, the CUDA detector input and bilinear resize; the same fp16 roundings as portable. 1080 x 1920 fp16,
-    RTX 5060 Ti: 3.75 -> 1.42 ms (torch.compile 1.67 ms; results/kgap/2026-12-02_teed_uvdoc.md).
+    RTX 5060 Ti: 3.75 -> 1.42 ms (torch.compile 1.67 ms).
     """
 
     module = Runner.module

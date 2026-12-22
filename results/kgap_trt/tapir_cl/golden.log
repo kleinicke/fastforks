@@ -1,6 +1,0 @@
-## goldens 912b27549+tapir_cl 2026-12-07 13:24:33 NVIDIA GeForce RTX 5060 Ti
-tests/test_golden.py::test_gpu[bootstapir@1-portable] PASSED             [ 25%]
-tests/test_golden.py::test_gpu[bootstapir@1-kernels] PASSED              [ 50%]
-tests/test_golden.py::test_gpu[tapir@1-portable] PASSED                  [ 75%]
-tests/test_golden.py::test_gpu[tapir@1-kernels] PASSED                   [100%]
-====================== 4 passed, 3457 deselected in 2.49s ======================

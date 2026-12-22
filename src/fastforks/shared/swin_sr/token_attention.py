@@ -13,12 +13,12 @@ into windows and back. At shifted blocks of large inputs it also attends the bor
 - Swin V2 cosine attention (Swin2SR, after its `_fold`): q and k are normalised in place after the QKV projection
   (`qk_cosine`, q times the per-head logit scale), the kernel then runs at scale 1.
 - `attach_overlap` / `overlap_attention`: HAT's overlapping cross-attention (OCAB) by the same kernel, without its zero
-  padding, unfolded key / value copies and window reverse (results/2026-12-22_ocab.md).
+  padding, unfolded key / value copies and window reverse.
 - 180 input channels (rows of 360 bytes): the QKV weight is kept zero-padded to 16-byte rows (K 192, N to a multiple
-  of 8; the module's weight a view of it); a 192-wide `normalized` (`padded_layer_norm`) then runs an aligned cuBLAS
-  GEMM (results/2026-12-22_qkv_align.md).
+  of 8; the module's weight a view of it); a 192-wide `normalized` (`padded_layer_norm`) then runs an aligned
+  cuBLAS GEMM.
 
-HAT-S 512 x 512: 517 -> 485 ms, 826 / 1066 -> 757 / 926 MB allocated / reserved (results/2026-12-21_swin_winattn.md).
+HAT-S 512 x 512: 517 -> 485 ms, 826 / 1066 -> 757 / 926 MB allocated / reserved.
 """
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ _ATTR = "_token_table"
 _COSINE = "_token_cosine"  # Swin V2: the fp16 per-head logit scales
 _PADDED_QKV = "_token_qkv"  # (weight [N, K], bias [N]) zero-padded to 16-byte rows; `attn.qkv`'s are views of them
 # Large images: QKV, attention and projection in bands of window rows of at most `_BAND_BYTES` of QKV once the whole
-# image's would exceed `_ONE_PASS_BYTES` (HAT 1024 x 1024: 1.2 GB of QKV; results/2026-12-21_large_token.md)
+# image's would exceed `_ONE_PASS_BYTES` (HAT 1024 x 1024: 1.2 GB of QKV)
 _ONE_PASS_BYTES = 512 << 20
 _BAND_BYTES = 32 << 20  # QKV per band, in L2 (32 MB here): 128 MB is 4-6 % slower, one window row reserves +29 % (q7)
 
@@ -211,7 +211,7 @@ def residual_attention(  # noqa: PLR0913 - the block, its tokens, an optional ou
     `into`: a contiguous buffer of `x`'s shape that the caller gives up: `normalized` itself, or with `add_into`
     (`[B, C]` channel scales) a residual term added as `+ add_into * into` (HAT's convolution and its channel gate).
     Large images (`bands`) then run in bands of window rows and write the result there, with no full-size QKV, output
-    or gated term (results/2026-12-21_large_token.md). `x` is never written: the residual group adds it again.
+    or gated term. `x` is never written: the residual group adds it again.
     `post_norm`: `x + post_norm(proj(...))` (Swin V2's res-post-norm). `residual=False` (one pass only, no `into`):
     without `x`, for a caller that adds it with its MLP (`fused_mlp.residual_mlp_(add=)`).
     """
@@ -235,7 +235,7 @@ def residual_attention(  # noqa: PLR0913 - the block, its tokens, an optional ou
     out = normalized.new_empty((b, h, w, c))
     dat_interaction.window_attention(packed, table, out, (window, window), (shift, shift), scale)
     # `packed` held through the projection: its output carved from the freed QKV block left HAT 512 x 512 at
-    # 1498 MB reserved instead of 1390 (results/2026-12-21_swin_winattn.md)
+    # 1498 MB reserved instead of 1390
     result = F.linear(out.view(b, h * w, c), proj.weight, proj.bias)
     result = result if post_norm is None else post_norm(result)
     if not residual:

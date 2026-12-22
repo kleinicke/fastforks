@@ -17,7 +17,7 @@ gpu_p99 = 0.02
 gpu_min_recall = 0.998
 gpu_min_match = 0.998
 # kernels (fvm_conv backbone, 2026-12-05): match 0.9969 (indoor), a hair past the portable bound; ScanNet-1500 AUC@5/10/20
-# 22.14 / 40.96 / 57.86 vs portable 22.47 / 41.47 / 58.12, within noise (results/kgap_trt/loftr/RESULTS.md)
+# 22.14 / 40.96 / 57.86 vs portable 22.47 / 41.47 / 58.12, within noise
 gpu_min_match_kernels = 0.995
 
 [refs."loftr-indoor@1"]

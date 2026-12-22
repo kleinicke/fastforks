@@ -152,7 +152,7 @@ class _Decoding(Portable):
         return self._decode(to_input(image).to(self.dtype))
 
 
-LEAN = True  # fixed: A/B switch (`results/kgap_trt/parseq_lean/ab.py`): CUDA decoding on `lean.LeanDecoding`
+LEAN = True  # fixed: A/B switch, CUDA decoding on `lean.LeanDecoding`
 RUNNERS = {"portable": Portable, "kernels": Kernels}
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
 GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(_Decoding, attrs=(), methods=("_decode",))}

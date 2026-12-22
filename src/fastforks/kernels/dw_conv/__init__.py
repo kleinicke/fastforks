@@ -108,7 +108,7 @@ def dwconv(  # noqa: PLR0913, PLR0917 - a convolution's arguments
         raise ValueError(msg)
     ptrs = (x.data_ptr() // 2, out.data_ptr() // 2, c, ldx, ldy)  # in fp16 elements
     fits = [v for v in _VECS if all(a % v == 0 for a in ptrs)]
-    if vec is None:  # RTX 5060 Ti (36 SMs), D-FINE's maps (results/kgap_trt/dfine_bb): ~8k threads, else narrower
+    if vec is None:  # RTX 5060 Ti (36 SMs), D-FINE's maps: ~8k threads, else narrower
         elems = n * p * q * c
         vec = max(fits, default=0)
         while vec > 2 and elems // vec < 8192:  # noqa: PLR2004
@@ -252,7 +252,7 @@ def dw7_layer_norm(  # noqa: PLR0913, PLR0917 - the conv's and the norm's parame
         msg = f"dw7_layer_norm: channels-last fp16 x [N, C in {LN_CHANNELS}, H, W] (16-byte pixels), weight [7, 7, C]"
         raise ValueError(msg)
     y = torch.empty((n, h, w, c), dtype=x.dtype, device=x.device)
-    # the most rows per block that still give every SM a block (results/kgap_trt/cnx_dwln/sweep3.log)
+    # the most rows per block that still give every SM a block
     segs, rows, sms = h * -(-w // _LN_TX), 1536 // c, _sms(x.device)
     while rows > 1 and -(-segs // rows) * n < sms:
         rows //= 2
