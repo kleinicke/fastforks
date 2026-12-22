@@ -24,8 +24,9 @@ avoid initializing PyTorch's whole stream pool. Other side work and unavailable 
 
 On Linux the cache decides by measurement whether a shape gets a graph (`_Trial`): it times two eager calls, captures
 only if the GPU was waiting for the host's launches, times the replays, and drops a graph that saves too little or
-takes too much memory. The timing reads CUDA events at later calls and never waits for the GPU. When sizes keep
-changing, a graph dropped before it paid for its capture doubles the eager calls needed before the next one.
+takes too much memory. The timing reads CUDA events at later calls and never waits for the GPU. A call queued behind
+earlier ones hides the waits, so a "no" from such calls is checked again once a call finds the GPU idle. When sizes
+keep changing, a graph dropped before it paid for its capture doubles the eager calls needed before the next one.
 """
 
 from __future__ import annotations
@@ -92,6 +93,15 @@ _PATIENCE = (4, 64)  # fixed: first and largest number of extra eager calls afte
 # serialises the warm-ups + captures on the shared capture stream (reentrant: a captured forward may hold it again)
 CAPTURE_LOCK = threading.RLock()
 _EDGE_TILE = object()
+
+
+class _Request:
+    """One inference request. `idle`: the GPU had nothing left to do when it began, and no network has run since."""
+
+    def __init__(self, *, idle: bool) -> None:
+        self.idle = idle
+
+
 _REQUEST: contextvars.ContextVar[object | None] = contextvars.ContextVar("cuda_graph_request", default=None)
 _GRAPH_ADMISSION: contextvars.ContextVar[bool | None] = contextvars.ContextVar("cuda_graph_admission", default=None)
 _NATIVE_CAPTURE: dict[tuple[int, int, int], torch.cuda.Stream | None] = {}  # PID, device, driver context ID
@@ -102,7 +112,11 @@ _NON_BLOCKING = 1  # CU_STREAM_NON_BLOCKING
 @contextlib.contextmanager
 def graph_request(*, allow_replay: bool | None = None) -> Generator[None]:
     """Group one inference request. An explicit denial remains in force inside nested requests."""
-    request = _REQUEST.set(object()) if _REQUEST.get() is None else None
+    request = None
+    if _REQUEST.get() is None:  # asked here: the preprocessing keeps the GPU busy until the network starts
+        measured = allow_replay is None and sys.platform == "linux" and torch.cuda.is_initialized()
+        idle = measured and torch.cuda.current_stream().query()
+        request = _REQUEST.set(_Request(idle=idle))
     admission = (
         _GRAPH_ADMISSION.set(allow_replay) if allow_replay is not None and _GRAPH_ADMISSION.get() is not False else None
     )
@@ -121,7 +135,7 @@ def graph_tile(*, complete: bool) -> Generator[None]:
 
     A smaller border tile runs eagerly and leaves the full tile's buffers in place for the next row.
     """
-    token = _REQUEST.set(object() if complete else _EDGE_TILE)
+    token = _REQUEST.set(_Request(idle=False) if complete else _EDGE_TILE)
     try:
         yield
     finally:
@@ -134,6 +148,18 @@ def graph_replay_allowed() -> bool:
     if admission is None:
         return sys.platform != "linux" or _REQUEST.get() is not None
     return admission
+
+
+def _starts_idle(device: torch.device, *, ask: bool) -> bool:
+    """Whether this network call finds the GPU idle, so that its time includes each wait for the host.
+
+    `ask`: also look at the stream, for a later network of the request (the caller may have read the first's output).
+    """
+    request = _REQUEST.get()
+    if not isinstance(request, _Request):
+        return False
+    idle, request.idle = request.idle, False
+    return ask and (idle or torch.cuda.current_stream(device).query())
 
 
 def default_torch_settings(runner: Runner) -> bool:
@@ -320,16 +346,23 @@ def _copy(out: Any) -> Any:  # noqa: ANN401 - a tensor or a list / tuple / dict 
 class _Trial:
     """What a cache measured about one input shape: is a CUDA graph worth it? Kept when the graph is dropped."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, only_idle: bool = False) -> None:
         self.graph: bool | None = None  # the verdict; None: not decided yet
+        self.only_idle = only_idle  # times only calls that find the GPU idle
+        self.queued = False  # timed a call queued behind earlier work, which hides waits for the host
         self.host = self.eager = self.replay = math.inf  # ms: launching an eager call, its GPU time, a replay's
         self.eager_runs = self.replay_runs = 0
         self.cost = 0.0  # ms of the capture, to be earned back
         self.replays = 0  # since the capture
         self._pending: tuple[torch.cuda.Event, float, torch.cuda.Event, bool] | None = None
 
-    def time(self, call: Callable[[], Any], stream: torch.cuda.Stream, *, replay: bool) -> Any:  # noqa: ANN401
+    def times(self, *, idle: bool) -> bool:
+        """Whether to time a call now: the last timed one is done, and this one shows what it should."""
+        return self._pending is None and (idle or not self.only_idle)
+
+    def time(self, call: Callable[[], Any], stream: torch.cuda.Stream, *, replay: bool, idle: bool) -> Any:  # noqa: ANN401
         """`call()` between two events on `stream`; `read` picks the times up at a later call."""
+        self.queued |= not idle
         start, end = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
         start.record(stream)
         t = time.perf_counter()
@@ -338,6 +371,13 @@ class _Trial:
         end.record(stream)
         self._pending = (start, host, end, replay)
         return out
+
+    def play(self, replay: Callable[[], None], stream: torch.cuda.Stream, *, idle: bool) -> Callable[[], None]:
+        """Count a replay; the call to make for it, timed while there is no verdict."""
+        self.replays += 1
+        if self.graph is None and self.times(idle=idle):
+            return functools.partial(self.time, replay, stream, replay=True, idle=idle)
+        return replay
 
     def read(self) -> None:
         """Take in the last timed call if the GPU has finished it, and decide once there are enough."""
@@ -358,11 +398,6 @@ class _Trial:
             self.eager, self.host = gpu, host
         if self.eager_runs >= _EAGER_RUNS and self.eager > _LAUNCH_BOUND * self.host:
             self.graph = False  # the GPU was busy all along: a graph would only cost memory
-
-    @property
-    def waiting(self) -> bool:
-        """A timed call has not finished on the GPU yet."""
-        return self._pending is not None
 
     def paid_off(self) -> bool:
         """The replays since the capture saved more time than the capture took."""
@@ -437,7 +472,10 @@ class GraphCache:
         `post(static output)` replaces the copy when it returns new tensors anyway (e.g. a dtype conversion).
         `before_replay(static inputs)` can reset persistent state after the preceding replay is ordered.
         """
-        if self._runs_eagerly(key, inputs[0]):
+        known = self._trials.get(key)
+        ask = self._measure and sys.platform == "linux" and (known is None or known.graph is None or known.queued)
+        idle = _starts_idle(inputs[0].device, ask=ask)
+        if self._runs_eagerly(key, inputs[0], idle=idle):
             return None
         failed = captured = False
         released: torch.device | None = None
@@ -448,7 +486,7 @@ class GraphCache:
                 cur.wait_stream(self._stream)  # the previous call's replay + copy-out are ordered before ours
             self._stream = cur
             self._calls += 1
-            trial = self._trial(key)
+            trial = self._trial(key, idle=idle)
             entry = self.graphs.get(key)
             if entry is None and self.graphs and self._much_larger(inputs[0]):
                 released = self._pool_device
@@ -456,8 +494,8 @@ class GraphCache:
             undecided = trial is None or trial.graph is not False
             if entry is None and undecided and key not in self._failed and self._due(key):
                 if trial is not None and trial.eager_runs < _EAGER_RUNS:
-                    if not trial.waiting:  # else the caller runs this one eagerly, untimed
-                        out = trial.time(lambda: self._forward(*inputs), cur, replay=False)
+                    if trial.times(idle=idle):  # else the caller runs this one eagerly
+                        out = trial.time(lambda: self._forward(*inputs), cur, replay=False, idle=idle)
                         result = out if post is None else post(out)
                         del out
                 else:
@@ -473,7 +511,8 @@ class GraphCache:
                 self._free_graphs()
             if entry is not None:
                 self._used[key] = self._calls
-                result = self._replay(entry, trial, inputs, post, before_replay)
+                play = entry[0].replay if trial is None else trial.play(entry[0].replay, cur, idle=idle)
+                result = self._replay(entry, inputs, post, before_replay, play)
                 del entry  # give release() sole ownership of the cached tensors before it can take the lock
         if failed or captured or released is not None:
             # outside the lock: the partial pool of a failed capture, or the blocks the eager calls and the capture
@@ -482,46 +521,44 @@ class GraphCache:
             empty_graph_cache(released or inputs[0].device, released=released is not None)
         return result
 
-    def _runs_eagerly(self, key: Hashable, first: torch.Tensor) -> bool:
+    def _runs_eagerly(self, key: Hashable, first: torch.Tensor, *, idle: bool) -> bool:
         """Whether no graph is allowed or worth it here: such a call takes no lock and orders no streams."""
         if not graph_replay_allowed():
             if sys.platform == "linux" and self.graphs:
                 self._release_for_large_input(key, first)
             return True
         judged = None if self.graphs or _GRAPH_ADMISSION.get() is not None else self._trials.get(key)
-        return judged is not None and judged.graph is False
+        return judged is not None and judged.graph is False and not (judged.queued and idle)
 
     def _replay(
         self,
         entry: tuple[torch.cuda.CUDAGraph, tuple[torch.Tensor, ...], Any],
-        trial: _Trial | None,
         inputs: tuple[torch.Tensor, ...],
         post: Callable[[Any], Any] | None,
         before_replay: Callable[[tuple[torch.Tensor, ...]], None] | None,
+        play: Callable[[], None],
     ) -> Any:  # noqa: ANN401 - the output structure is chosen by the captured forward
-        graph, static, out = entry
+        _, static, out = entry
         for static_input, input_tensor in zip(static, inputs, strict=True):
             if static_input is not input_tensor:
                 static_input.copy_(input_tensor)
         if before_replay is not None:
             before_replay(static)
-        if trial is None or trial.graph is not None or trial.waiting:
-            graph.replay()
-        else:
-            trial.time(graph.replay, cast("torch.cuda.Stream", self._stream), replay=True)
-        if trial is not None:
-            trial.replays += 1
+        play()
         if (count := _REPLAY_COUNT.get()) is not None:
             count[0] += 1
         return _copy(out) if post is None else post(out)
 
-    def _trial(self, key: Hashable) -> _Trial | None:
-        """The measurements of `key`, or None where every repeated shape is captured (Windows, forced admission)."""
+    def _trial(self, key: Hashable, *, idle: bool) -> _Trial | None:
+        """The measurements of `key`, or None where every repeated shape is captured (Windows, forced admission).
+
+        A shape judged by queued calls (a warm-up loop, say) gets a second trial once a call finds the GPU idle.
+        """
         if not self._measure or sys.platform != "linux" or _GRAPH_ADMISSION.get() is not None:
             return None
         trial = self._trials.get(key)
-        if trial is None:
-            trial = self._trials[key] = _Trial()
+        if trial is None or (trial.graph is False and trial.queued and idle):
+            trial = self._trials[key] = _Trial(only_idle=trial is not None)
         self._trials.move_to_end(key)
         if len(self._trials) > _FAILED:
             self._trials.popitem(last=False)
@@ -586,7 +623,7 @@ class GraphCache:
         if trial is not None:
             trial.cost, trial.replays = 1e3 * (time.perf_counter() - start), 0
             if not _fits(pool, inputs[0].device):
-                trial.graph = False
+                trial.graph = trial.queued = False  # final, whatever the timing
         self.graphs[key] = entry
         return entry, False
 

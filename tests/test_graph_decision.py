@@ -107,6 +107,33 @@ def test_changing_sizes_stop_capturing() -> None:
     assert graphs.cache.graphs
 
 
+def test_verdict_of_queued_calls_is_checked_on_an_idle_gpu(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A warm-up loop that never waits for the GPU must not cost the synchronised calls after it their graph."""
+    cache = GraphCache(_launches)
+    x, work = torch.zeros(8, device="cuda"), torch.randn(4000, 4000, device="cuda")
+    monkeypatch.setattr(cuda_graphs, "_LAUNCH_BOUND", 0.0)  # earlier work hides the waits: "GPU-bound"
+    for _ in range(6):
+        work @ work
+        with graph_request():
+            cache.run("k", x)
+        torch.cuda.synchronize()
+    first = cache._trials["k"]
+    assert first.graph is False
+    assert first.queued
+    monkeypatch.undo()
+    for _ in range(3):
+        work @ work
+        with graph_request():
+            assert cache.run("k", x) is None
+    assert cache._trials["k"] is first
+    torch.cuda.synchronize()
+    with count_replays() as replays:
+        for i in range(8):
+            assert torch.equal(_call(cache, x + i), x + i + 300)
+        assert replays[0] == 6  # after two timed eager calls
+    assert not cache._trials["k"].queued
+
+
 def test_unmeasured_forward_runs_only_in_captures() -> None:
     """A forward that updates its inputs in place must not run for a measurement next to the caller's own step."""
 
