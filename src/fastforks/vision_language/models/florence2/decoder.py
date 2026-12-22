@@ -95,7 +95,7 @@ class DecoderGraph:
         for layer in self.decoder.layers:
             override(layer.self_attn, _attention)
         override(self.decoder, _decoder)
-        self.graph = GraphCache(self._tick, graphs=1)
+        self.graph = GraphCache(self._tick, graphs=1, measure=False)  # the tokens of a text need the graph to stay
         self.key: tuple[int, int] | None = None
         self.cache: EncoderDecoderCache | None = None
         self.source: torch.Tensor | None = None

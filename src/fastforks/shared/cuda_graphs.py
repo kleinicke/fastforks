@@ -21,6 +21,11 @@ kernels that overlap work on side streams take them from `side_stream`: cuBLAS k
 for the life of the process, so a new stream per capture or per loaded model grew the memory by 32 MB each time.
 Linux native capture and opt-in eager side slot 0 use separate nonblocking driver streams per CUDA context to
 avoid initializing PyTorch's whole stream pool. Other side work and unavailable driver streams use the Torch pool.
+
+On Linux the cache decides by measurement whether a shape gets a graph (`_Trial`): it times two eager calls, captures
+only if the GPU was waiting for the host's launches, times the replays, and drops a graph that saves too little or
+takes too much memory. The timing reads CUDA events at later calls and never waits for the GPU. When sizes keep
+changing, a graph dropped before it paid for its capture doubles the eager calls needed before the next one.
 """
 
 from __future__ import annotations
@@ -33,9 +38,11 @@ import functools
 import gc
 import inspect
 import logging
+import math
 import os
 import sys
 import threading
+import time
 import traceback
 import warnings
 import weakref
@@ -45,11 +52,14 @@ from typing import TYPE_CHECKING, Any, Generic, TypeVar, cast
 from fastforks._core.kernels import _check, _libcuda, checked, trim_cuda_graph_pool
 from fastforks._core.lazy import lazy
 from fastforks._core.upload import capture_uploads
+from fastforks.shared import sdpa
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Hashable
 
     import torch
+
+    from fastforks._core.runner import Runner
 else:
     torch = lazy("torch")
 
@@ -71,6 +81,12 @@ def count_replays() -> Generator[list[int], None, None]:
 
 _FAILED = 256  # fixed: shapes remembered as not capturable
 _LARGER = 2  # fixed: a new shape this many times larger than every held graph's input frees the graphs
+_EAGER_RUNS = 2  # fixed: timed eager calls per shape; the faster one counts (the first may build plans)
+_REPLAY_RUNS = 3  # fixed: timed replays before a graph that saves too little is dropped
+_LAUNCH_BOUND = 1.1  # fixed: GPU time of an eager call up to this many times its launch time: the GPU waited
+_WORTH = 0.95  # fixed: a replay slower than this share of the eager call is not worth a graph's memory
+_MEMORY_SHARE = 10  # fixed: a graph pool takes at most 1 / this of the device memory and leaves as much free
+_PATIENCE = (4, 64)  # fixed: first and largest number of extra eager calls after a graph that did not pay off
 
 # serialises the warm-ups + captures on the shared capture stream (reentrant: a captured forward may hold it again)
 CAPTURE_LOCK = threading.RLock()
@@ -112,9 +128,31 @@ def graph_tile(*, complete: bool) -> Generator[None]:
 
 
 def graph_replay_allowed() -> bool:
-    """Allow Linux CUDA graphs only inside an admitted inference request."""
+    """Whether this call may use CUDA graphs: on Linux only inside an inference request (`graph_request`)."""
     admission = _GRAPH_ADMISSION.get()
-    return sys.platform != "linux" if admission is None else admission
+    if admission is None:
+        return sys.platform != "linux" or _REQUEST.get() is not None
+    return admission
+
+
+def default_torch_settings(runner: Runner) -> bool:
+    """Whether the process-wide settings a graph would freeze are PyTorch's defaults, as the runner was tested with."""
+    cudnn, cuda = torch.backends.cudnn, torch.backends.cuda
+    if (
+        torch.are_deterministic_algorithms_enabled()
+        or not cudnn.enabled
+        or cudnn.benchmark
+        or (cudnn.deterministic and not runner.deterministic_cudnn)
+        or cuda.matmul.allow_fp16_accumulation
+        or not (cuda.flash_sdp_enabled() and cuda.mem_efficient_sdp_enabled())
+        or not (cuda.math_sdp_enabled() and cuda.cudnn_sdp_enabled())
+        or os.getenv(sdpa.ENV, "auto").strip().lower() not in ("", "auto", "torch")
+    ):
+        return False
+    try:
+        return cudnn.allow_tf32 and torch.get_float32_matmul_precision() == "highest"
+    except RuntimeError:  # the legacy getters are off once backend-specific precision modes differ
+        return False
 
 
 if TYPE_CHECKING:
@@ -278,6 +316,66 @@ def _copy(out: Any) -> Any:  # noqa: ANN401 - a tensor or a list / tuple / dict 
     return type(out)(_copy(v) for v in out)
 
 
+class _Trial:
+    """What a cache measured about one input shape: is a CUDA graph worth it? Kept when the graph is dropped."""
+
+    def __init__(self) -> None:
+        self.graph: bool | None = None  # the verdict; None: not decided yet
+        self.host = self.eager = self.replay = math.inf  # ms: launching an eager call, its GPU time, a replay's
+        self.eager_runs = self.replay_runs = 0
+        self.cost = 0.0  # ms of the capture, to be earned back
+        self.replays = 0  # since the capture
+        self._pending: tuple[torch.cuda.Event, float, torch.cuda.Event, bool] | None = None
+
+    def time(self, call: Callable[[], Any], stream: torch.cuda.Stream, *, replay: bool) -> Any:  # noqa: ANN401
+        """`call()` between two events on `stream`; `read` picks the times up at a later call."""
+        start, end = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
+        start.record(stream)
+        t = time.perf_counter()
+        out = call()
+        host = 1e3 * (time.perf_counter() - t)
+        end.record(stream)
+        self._pending = (start, host, end, replay)
+        return out
+
+    def read(self) -> None:
+        """Take in the last timed call if the GPU has finished it, and decide once there are enough."""
+        if self._pending is None or not self._pending[2].query():
+            return
+        (start, host, end, replay), self._pending = self._pending, None
+        gpu = start.elapsed_time(end)
+        if replay:
+            self.replay_runs += 1
+            self.replay = min(self.replay, gpu)
+            if self.replay <= _WORTH * self.eager:
+                self.graph = True
+            elif self.replay_runs >= _REPLAY_RUNS:
+                self.graph = False
+            return
+        self.eager_runs += 1
+        if gpu < self.eager:
+            self.eager, self.host = gpu, host
+        if self.eager_runs >= _EAGER_RUNS and self.eager > _LAUNCH_BOUND * self.host:
+            self.graph = False  # the GPU was busy all along: a graph would only cost memory
+
+    @property
+    def waiting(self) -> bool:
+        """A timed call has not finished on the GPU yet."""
+        return self._pending is not None
+
+    def paid_off(self) -> bool:
+        """The replays since the capture saved more time than the capture took."""
+        return self.replays * (self.eager - self.replay) >= self.cost
+
+
+def _fits(pool: int, device: torch.device) -> bool:
+    """Whether a graph pool of this size leaves the device enough memory for everything else."""
+    free, total = torch.cuda.mem_get_info(device)
+    room = total // _MEMORY_SHARE
+    # an integrated GPU shares the system memory, where free leaves out what the file cache can give back
+    return pool <= room and (free >= room or torch.cuda.get_device_properties(device).is_integrated)
+
+
 class GraphCache:
     """Replays `forward(*static inputs)` from a CUDA graph per key (see the module docstring).
 
@@ -295,6 +393,7 @@ class GraphCache:
         capture_after: int = 1,
         share_inputs: tuple[int, ...] = (),
         capture_warmup: bool | Callable[..., bool] = True,
+        measure: bool = True,
     ) -> None:
         """Capture after `capture_after` eager calls and retain at most `graphs` graphs.
 
@@ -303,6 +402,8 @@ class GraphCache:
         Disable `capture_warmup` only if the preceding eager calls prepare the runner for capture and replay does
         not depend on checks of the capture input. A predicate can request the warm-up for an unprepared input.
         The async allocator always uses a warm-up.
+        `measure=False` captures every repeated shape without timing it: for a `forward` that updates its inputs in
+        place, which only the capture may run, or whose caller needs the graph to stay.
         """
         self._share_inputs = share_inputs
         self._forward = _weak(forward)
@@ -314,6 +415,9 @@ class GraphCache:
         self._used: dict[Hashable, int] = {}
         self._seen: OrderedDict[Hashable, tuple[int, object | None]] = OrderedDict()  # eager calls, first request
         self._failed: OrderedDict[Hashable, None] = OrderedDict()
+        self._measure = measure
+        self._trials: OrderedDict[Hashable, _Trial] = OrderedDict()
+        self._patience = 0  # extra eager calls before a capture, after graphs that did not pay off
         self._calls = 0
         self._pool: Any = None
         self._pool_device: torch.device | None = None
@@ -345,37 +449,77 @@ class GraphCache:
                 cur.wait_stream(self._stream)  # the previous call's replay + copy-out are ordered before ours
             self._stream = cur
             self._calls += 1
+            trial = self._trial(key)
             entry = self.graphs.get(key)
             if entry is None and self.graphs and self._much_larger(inputs[0]):
                 released = self._pool_device
                 self._free_graphs()  # a GPU-bound shape: the small shapes' pools only cost memory next to it
-            if entry is None and key not in self._failed:
-                had_graphs = bool(self.graphs)
-                entry, failed = self._add(key, inputs)
-                captured = entry is not None
-                if failed and had_graphs and not self.graphs:
-                    released, self._pool_device = self._pool_device, None
+            undecided = trial is None or trial.graph is not False
+            if entry is None and undecided and key not in self._failed and self._due(key):
+                if trial is not None and trial.eager_runs < _EAGER_RUNS:
+                    if not trial.waiting:  # else the caller runs this one eagerly, untimed
+                        out = trial.time(lambda: self._forward(*inputs), cur, replay=False)
+                        result = out if post is None else post(out)
+                        del out
+                else:
+                    had_graphs = bool(self.graphs)
+                    entry, failed = self._add(key, inputs, trial)
+                    captured = entry is not None
+                    if failed and had_graphs and not self.graphs:
+                        released, self._pool_device = self._pool_device, None
+            if entry is not None and trial is not None and trial.graph is False:
+                # The replays saved too little or the pool is too large. The graphs share it: only without any of
+                # them does its memory go back.
+                entry, released = None, self._pool_device
+                self._free_graphs()
             if entry is not None:
                 self._used[key] = self._calls
-                graph, static, out = entry
-                for static_input, input_tensor in zip(static, inputs, strict=True):
-                    if static_input is not input_tensor:
-                        static_input.copy_(input_tensor)
-                    del static_input
-                if before_replay is not None:
-                    before_replay(static)
-                graph.replay()
-                if (count := _REPLAY_COUNT.get()) is not None:
-                    count[0] += 1
-                result = _copy(out) if post is None else post(out)
-                # Give release() sole ownership of the cached tensors before it can take the lock.
-                del entry, graph, static, out
+                result = self._replay(entry, trial, inputs, post, before_replay)
+                del entry  # give release() sole ownership of the cached tensors before it can take the lock
         if failed or captured or released is not None:
             # outside the lock: the partial pool of a failed capture, or the blocks the eager calls and the capture
             # warm-up cached (the warm-up's on the capture stream, which the caller's stream never reuses): replays
             # allocate nothing, so these blocks only doubled the reserved memory (igev++ 1454 -> 720 MiB)
             empty_graph_cache(released or inputs[0].device, released=released is not None)
         return result
+
+    def _replay(
+        self,
+        entry: tuple[torch.cuda.CUDAGraph, tuple[torch.Tensor, ...], Any],
+        trial: _Trial | None,
+        inputs: tuple[torch.Tensor, ...],
+        post: Callable[[Any], Any] | None,
+        before_replay: Callable[[tuple[torch.Tensor, ...]], None] | None,
+    ) -> Any:  # noqa: ANN401 - the output structure is chosen by the captured forward
+        graph, static, out = entry
+        for static_input, input_tensor in zip(static, inputs, strict=True):
+            if static_input is not input_tensor:
+                static_input.copy_(input_tensor)
+        if before_replay is not None:
+            before_replay(static)
+        if trial is None or trial.graph is not None or trial.waiting:
+            graph.replay()
+        else:
+            trial.time(graph.replay, cast("torch.cuda.Stream", self._stream), replay=True)
+        if trial is not None:
+            trial.replays += 1
+        if (count := _REPLAY_COUNT.get()) is not None:
+            count[0] += 1
+        return _copy(out) if post is None else post(out)
+
+    def _trial(self, key: Hashable) -> _Trial | None:
+        """The measurements of `key`, or None where every repeated shape is captured (Windows, forced admission)."""
+        if not self._measure or sys.platform != "linux" or _GRAPH_ADMISSION.get() is not None:
+            return None
+        trial = self._trials.get(key)
+        if trial is None:
+            trial = self._trials[key] = _Trial()
+        self._trials.move_to_end(key)
+        if len(self._trials) > _FAILED:
+            self._trials.popitem(last=False)
+        if trial.graph is None:
+            trial.read()
+        return trial
 
     def static_inputs(self, key: Hashable) -> tuple[torch.Tensor, ...] | None:
         """The static input buffers of `key`'s graph (None: no graph).
@@ -407,24 +551,34 @@ class GraphCache:
         if len(self._seen) > self._seen_max:
             self._seen.popitem(last=False)
 
-    def _add(self, key: Hashable, inputs: tuple[torch.Tensor, ...]) -> tuple[Any, bool]:
-        """Capture `key` after `capture_after` eager calls: `(entry or None, capture failed)`."""
+    def _due(self, key: Hashable) -> bool:
+        """Whether `key` has had its eager calls; if not, count this one."""
         request = _REQUEST.get()
-        n, first = self._seen.pop(key, (0, request))
-        if n < self._capture_after or (request is not None and request is first):
+        n, first = self._seen.get(key, (0, request))
+        if n < self._capture_after + self._patience or (request is not None and request is first):
             self._remember(key, n + 1, first)
-            return None, False
+            return False
+        self._remember(key, n, first)
+        return True
+
+    def _add(self, key: Hashable, inputs: tuple[torch.Tensor, ...], trial: _Trial | None) -> tuple[Any, bool]:
+        """Capture `key`: `(entry or None, capture failed)`."""
         if len(self.graphs) >= self._max and not self._evict():
-            self._seen[key] = (n, first)
             return None, False
+        del self._seen[key]
+        start = time.perf_counter()
         try:
-            entry = self._capture(inputs)
+            entry, pool = self._capture(inputs)
         except Exception as e:  # noqa: BLE001 - OOM / unsupported op during capture: this shape stays eager
             log.warning("CUDA graph capture failed, this input shape runs eagerly: %s: %s", type(e).__name__, e)
             self._failed[key] = None
             if len(self._failed) > _FAILED:
                 self._failed.popitem(last=False)
             return None, True
+        if trial is not None:
+            trial.cost, trial.replays = 1e3 * (time.perf_counter() - start), 0
+            if not _fits(pool, inputs[0].device):
+                trial.graph = False
         self.graphs[key] = entry
         return entry, False
 
@@ -442,7 +596,8 @@ class GraphCache:
                         return other.copy_(x)
         return x.clone()
 
-    def _capture(self, inputs: tuple[torch.Tensor, ...]) -> tuple[torch.cuda.CUDAGraph, tuple[torch.Tensor, ...], Any]:
+    def _capture(self, inputs: tuple[torch.Tensor, ...]) -> tuple[tuple[Any, tuple[torch.Tensor, ...], Any], int]:
+        """`((graph, static inputs, static output), bytes its pool grew by)`."""
         # With cudaMallocAsync, freeing live allocations after an invalidated capture can abort the process.
         if torch.cuda.get_allocator_backend() == "native":
             warmup = self._capture_warmup
@@ -455,7 +610,7 @@ class GraphCache:
 
     def _capture_once(
         self, inputs: tuple[torch.Tensor, ...], *, warmup: bool
-    ) -> tuple[torch.cuda.CUDAGraph, tuple[torch.Tensor, ...], Any]:
+    ) -> tuple[tuple[Any, tuple[torch.Tensor, ...], Any], int]:
         device = inputs[0].device
         static = tuple(self._static_input(i, x) for i, x in enumerate(inputs))
         cur = torch.cuda.current_stream(device)
@@ -481,6 +636,7 @@ class GraphCache:
                 )
                 torch._C._cuda_clearCublasWorkspaces()  # noqa: SLF001 - no public API
             torch.cuda.empty_cache()  # the warm-up's cached blocks: the capture's pool cannot reuse them
+            reserved = torch.cuda.memory_reserved(device)
             collect_in_capture = torch.cuda.get_allocator_backend() != "native"
             collect_after_capture = False
             graph.capture_begin(self._pool, capture_error_mode="thread_local")
@@ -500,7 +656,7 @@ class GraphCache:
         cur.wait_stream(side)
         self._pool = graph.pool()
         self._pool_device = device
-        return graph, static, out
+        return (graph, static, out), torch.cuda.memory_reserved(device) - reserved
 
     def _much_larger(self, x: torch.Tensor) -> bool:
         """`x` has at least `_LARGER` x the elements of the first input of every held graph."""
@@ -518,19 +674,29 @@ class GraphCache:
 
     def _free_graphs(self) -> None:
         """Drop every graph (the caller's `empty_cache` frees their pool, outside the lock); they capture again."""
-        if self._stream is not None:
+        if self.graphs and self._stream is not None:
             self._stream.synchronize()  # the last replay + copy-out are done: the buffers may go
+        for key in self.graphs:
+            self._account(key)
         self.graphs.clear()
         self._used.clear()
         self._seen.clear()
         self._pool = None
         self._pool_device = None
 
+    def _account(self, key: Hashable) -> None:
+        """Before `key`'s graph goes: wait longer for the next capture if this one did not pay off."""
+        trial = self._trials.get(key)
+        if trial is not None and trial.graph is not False:
+            first, most = _PATIENCE
+            self._patience = 0 if trial.paid_off() else min(most, max(first, 2 * self._patience))
+
     def _evict(self) -> bool:
         """Drop the least recently used graph if it is stale; False: the cache is busy, run eagerly."""
         old = min(self._used, key=self._used.__getitem__)
         if self._calls - self._used[old] < self._stale:
             return False
+        self._account(old)
         if self._stream is not None:
             self._stream.synchronize()  # the last replay + copy-out are done: the buffers may go
         del self.graphs[old], self._used[old]
@@ -538,16 +704,17 @@ class GraphCache:
             self._pool = None
         return True
 
-    def release(self) -> None:
-        """Drop every graph and return its unused pool memory to the device."""
+    def release(self, *, forget: bool = True) -> None:
+        """Drop every graph and return its unused pool memory to the device.
+
+        `forget=False` keeps what was measured about each shape: another shape takes the memory for now.
+        """
         with self._lock:
-            if self.graphs and self._stream is not None:
-                self._stream.synchronize()
-            self.graphs.clear()
-            self._used.clear()
-            self._seen.clear()
-            self._pool = None
-            device, self._pool_device = self._pool_device, None
+            device = self._pool_device
+            self._free_graphs()
+            if forget:
+                self._trials.clear()
+                self._patience = 0
         # a dropped graph pool is only freed by the next empty_cache; without a capture since the last release there is
         # none, and an empty_cache would only make the next eager call allocate again (PP-OCRv5 mobile 1080 x 1920,
         # releasing its recogniser graphs on every large page: 176 -> 163 ms, paired in one process)
@@ -619,11 +786,11 @@ class SmallShapeGraphs(Generic[_Output]):
                 key = (x.device, tuple((t.dtype, tuple(t.shape)) for t in inputs))
         if self.one_shape and self._last_key != key:
             if self._last_key is not None:
-                cache.release()
+                cache.release(forget=False)
             self._last_key = key if allowed else None
         elif key is None and cache.graphs:
             # A large eager forward can reuse memory freed from a held small graph.
-            cache.release()
+            cache.release(forget=False)
         if key is not None:
             out = cache.run(key, *inputs)
             if out is not None:

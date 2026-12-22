@@ -29,7 +29,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, TypeVar, cast, get_args
 
-from fastforks._core import arrays, forked, linux_graph_defaults, mps, registry, warmup
+from fastforks._core import arrays, forked, mps, registry, warmup
 from fastforks._core.arguments import bind_error
 from fastforks._core.cards import Dtype, planned_reason, require_available
 from fastforks._core.checkpoint import mismatch_details, torch_mismatch
@@ -58,7 +58,7 @@ from fastforks._core.tasks import spec
 from fastforks._core.upload import to_device
 from fastforks.shared import sdpa
 from fastforks.shared.arena import compact_runner
-from fastforks.shared.cuda_graphs import graph_replay_allowed, graph_request
+from fastforks.shared.cuda_graphs import default_torch_settings, graph_replay_allowed, graph_request
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterator, Sequence
@@ -477,9 +477,7 @@ def _listwise(fn: Callable[..., Any], images: int, per_input: tuple[str, ...]) -
                 split[k] = v
         rest = {k: v for k, v in bound.items() if k != "self" and k not in names and k not in split}
         seqs = cast("list[Sequence[Any]]", lists)
-        scope = self._without_graph_admission() if isinstance(self, Model) else contextlib.nullcontext()
-        with scope:
-            return [fn(self, *(x[i] for x in seqs), **rest, **{k: v[i] for k, v in split.items()}) for i in range(n)]
+        return [fn(self, *(x[i] for x in seqs), **rest, **{k: v[i] for k, v in split.items()}) for i in range(n)]
 
     return call
 
@@ -711,7 +709,7 @@ class Model:
 
         for height, width in sizes:
             args, kwargs = bench_inputs(self, BenchSize(int(height), int(width), views))
-            with torch.inference_mode(), self._without_graph_admission():
+            with torch.inference_mode():
                 self(*args, **kwargs)
         return self
 
@@ -913,6 +911,13 @@ class Model:
             return graph_request(allow_replay=False)
         return contextlib.nullcontext()
 
+    def _graph_admission(self, _call: object) -> bool | None:
+        """False: no CUDA graphs in this call; None: the graph caches decide per input shape."""
+        off = os.getenv("FASTFORKS_CUDA_GRAPHS", "1") == "0" or os.getenv("FASTFORKS_ARENA") == "1"
+        if off or hasattr(self._runner, "_ff_eager"):  # the runner's `torch.compile` bridge
+            return False
+        return None if sys.platform != "linux" or default_torch_settings(self._runner) else False
+
     @contextlib.contextmanager
     def _session(self, *, graph_input: object = None) -> Generator[None]:
         """Locks, CUDA device guard, SDPA policy, inference mode, no inherited autocast, deterministic cuDNN if asked.
@@ -939,9 +944,7 @@ class Model:
             sdpa.policy(self._device, self._runner.sdpa_auto),  # SDPA backends without flash (`fastforks.shared.sdpa`)
             torch.inference_mode(),
             _no_autocast(self._device),
-            graph_request(allow_replay=linux_graph_defaults.allows(self, graph_input))
-            if cuda
-            else contextlib.nullcontext(),
+            graph_request(allow_replay=self._graph_admission(graph_input)) if cuda else contextlib.nullcontext(),
         ):
             begin_call()
             yield
@@ -1007,7 +1010,8 @@ class Model:
         r = self._runner
         n, pixels = first.shape[0], r.batch_pixels
         with self._session(graph_input=graph_input):
-            step = r.graph_batch if r.graph_batch is not None and graph_replay_allowed() else r.batch
+            graphed = r.graph_batch is not None and sys.platform != "linux" and graph_replay_allowed()
+            step = r.graph_batch if graphed else r.batch
             step = step or (max(1, pixels // (first.shape[-2] * first.shape[-1])) if pixels else n)
             outs = [fn(*(None if x is None else x[i : i + step] for x in inputs)) for i in range(0, n, step)]
         return {k: arrays.cat([o[k] for o in outs]) if len(outs) > 1 else outs[0][k] for k in outs[0]}

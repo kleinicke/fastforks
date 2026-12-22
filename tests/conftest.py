@@ -90,17 +90,13 @@ def _no_network(*_a, **_k):
 
 
 @pytest.fixture
-def graph_lifecycle(monkeypatch):
-    """Exercise graph mechanics on purpose, independent of production workload admission."""
-    from fastforks._core import linux_graph_defaults  # noqa: PLC0415
+def graph_lifecycle():
+    """Capture every repeated shape: graph mechanics without the measurement that decides in production."""
     from fastforks.shared import cuda_graphs  # noqa: PLC0415
 
     # Standalone caches have no API scope. Public model tests still enter one per request, so
     # first-request deferral and nested denial exercise the real request context.
     token = cuda_graphs._GRAPH_ADMISSION.set(True)
-    monkeypatch.setattr(
-        linux_graph_defaults, "allows", lambda model, _call: model.options.get("cuda_graphs") is not False
-    )
     try:
         yield
     finally:
