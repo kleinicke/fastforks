@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from fastforks._core.checkpoint import check_fits
 from fastforks._core.half import half_weights
 from fastforks._core.kernels import half_rate_fp32_acc
-from fastforks._core.patch import override
+from fastforks._core.patch import is_base, override
 from fastforks.flow._runner import Forward, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs, TunablePairGraph
@@ -106,7 +106,7 @@ def _use_hacc(net: torch.nn.Module) -> int:
     n = 0
     for c in net.modules():
         if (
-            type(c) is nn.Conv2d
+            is_base(c, nn.Conv2d)
             and c.groups == 1
             and c.padding_mode == "zeros"
             and not isinstance(c.padding, str)

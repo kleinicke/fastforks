@@ -599,8 +599,10 @@ def save_jpeg(im: Image.Image, path: Path, max_bytes: int) -> None:
     path.write_bytes(buf.getvalue())
 
 
-def save_sheet(port: int, tiles: list[tuple[str, Json]], path: Path, *, max_bytes: int = 140_000) -> None:
-    """Fetch the tiles' images from the server and save them as one labelled sheet."""
+def save_sheet(
+    port: int, tiles: list[tuple[str, Json]], path: Path, *, width: int = 512, max_bytes: int = 60_000
+) -> None:
+    """Fetch the tiles' images from the server and save them as one labelled sheet, `width` px wide."""
     shown: list[tuple[str, Image.Image]] = []
     for text, shot in tiles:
         try:
@@ -608,7 +610,9 @@ def save_sheet(port: int, tiles: list[tuple[str, Json]], path: Path, *, max_byte
         except (urllib.error.URLError, OSError) as e:
             print(f"  sheet: {text} not fetched ({e})", flush=True)
     if any(text != "Input" for text, _ in shown):  # an input alone says nothing (the workflow's result is text)
-        save_jpeg(compose_sheet(shown), path, max_bytes)
+        sheet = compose_sheet(shown)
+        size = (width, round(sheet.height * width / sheet.width))
+        save_jpeg(sheet.resize(size, Image.Resampling.LANCZOS), path, max_bytes)
 
 
 def main() -> int:  # noqa: PLR0915

@@ -29,6 +29,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
+from fastforks._core.patch import is_base
 from fastforks._core.upload import device_tensor
 
 from . import assignment
@@ -128,8 +129,9 @@ class _Layer:
         # token confidence and matchability as one 2-column float32 GEMM (upstream's modules: `None`)
         self.tm: tuple[torch.Tensor, torch.Tensor] | None = None
         confidence: Any = net.token_confidence[i] if i < net.conf.n_layers - 1 else None  # none after the last layer
-        if type(confidence) is TokenConfidence:
-            token, match = confidence.token[0], cast("Any", net.log_assignment[i]).matchability
+        if is_base(confidence, TokenConfidence):
+            token: Any = confidence.token[0]
+            match = cast("Any", net.log_assignment[i]).matchability
             w = torch.cat([token.weight, match.weight]).detach().t().contiguous()
             self.tm = (w, torch.cat([token.bias, match.bias]).detach())
 
