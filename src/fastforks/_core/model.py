@@ -744,14 +744,27 @@ class Model:
             return cache_weights(self._streamed_blocks, cache_mb << 20)
 
     def tune_cuda_graphs(self, height: int, width: int) -> bool:
-        """Deprecated: every model now tries CUDA graphs by itself. Call it as usual, or `warmup([(height, width)])`."""
+        """Deprecated: models choose CUDA graphs by themselves while they run (see `tune_cuda_graphs_for`).
+
+        Args:
+            height: Input image height in pixels.
+            width: Input image width in pixels.
+        """
         from fastforks._core.bench import BenchSize, bench_inputs  # noqa: PLC0415 - not needed for inference
 
         images, kwargs = bench_inputs(self, BenchSize(height, width, 1))
         return self.tune_cuda_graphs_for(*images, **kwargs)
 
     def tune_cuda_graphs_for(self, *images: Any, **kwargs: Any) -> bool:  # noqa: ANN401 - the model's own arguments
-        """Deprecated: every model now tries CUDA graphs by itself. Returns whether this call came to replay one."""
+        """Deprecated: models choose CUDA graphs by themselves while they run. Runs the call until that is settled.
+
+        Args:
+            *images: The images of an ordinary call.
+            **kwargs: Its other arguments.
+
+        Returns:
+            Whether the call now replays a graph.
+        """
         msg = "CUDA graphs are chosen automatically: the tune_cuda_graphs methods are removed after 2027-01-20"
         warnings.warn(msg, FutureWarning, stacklevel=2)
         replayed = 0
