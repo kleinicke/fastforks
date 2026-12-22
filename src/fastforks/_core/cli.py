@@ -946,6 +946,7 @@ def _kernel_status(lib: str, arch: tuple[int, int] | None, driver: tuple[int, in
 def _binary_status(lib: str, path: Path, arch: tuple[int, int] | None, driver: tuple[int, int] | None) -> str:
     from fastforks._core.kernels import (  # noqa: PLC0415 - imports torch
         KERNEL_PATH_ENV,
+        driver_floor,
         for_driver,
         platform_reason,
         read_manifest,
@@ -961,9 +962,8 @@ def _binary_status(lib: str, path: Path, arch: tuple[int, int] | None, driver: t
     target = select_target(manifest.files, arch)
     if target is None:
         return f"no binary for sm_{arch[0]}{arch[1]} (built: {', '.join(manifest.files)})"
-    if driver is not None and driver < manifest.toolkit:
-        need = ".".join(map(str, manifest.toolkit))
-        return f"{target}, but needs a driver for CUDA >= {need} (have {driver[0]}.{driver[1]})"
+    if driver is not None and driver < (need := driver_floor(manifest, target)):
+        return f"{target}, but needs a driver for CUDA >= {need[0]}.{need[1]} (have {driver[0]}.{driver[1]})"
     try:
         locate(manifest.files[target], group=lib, env_var=KERNEL_PATH_ENV, allow_download=False)
     except FastforksError:

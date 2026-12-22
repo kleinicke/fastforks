@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import hashlib
 import importlib
@@ -9,6 +10,7 @@ import sys
 import threading
 import time
 import tomllib
+import types
 from pathlib import Path
 
 import pytest
@@ -202,22 +204,113 @@ def test_compat_build_matches(lib):
 
 
 def test_for_driver_picks_the_compat_build():
-    """The compat build loads only on a driver too old for the main build but new enough for it."""
+    """The compat build loads only on a driver older than the main build's toolkit, from its own major version on."""
     m = read_manifest(LIBS / "fvm_conv" / "manifest.toml")
-    assert m.compat is not None
-    assert m.compat.toolkit < m.toolkit
-    assert kernels.for_driver(m, m.toolkit) is m
-    assert kernels.for_driver(m, (m.toolkit[0], m.toolkit[1] + 1)) is m
-    assert kernels.for_driver(m, m.compat.toolkit) is m.compat
-    too_old = (m.compat.toolkit[0], m.compat.toolkit[1] - 1)
-    assert kernels.for_driver(m, too_old) is m  # too old for both: `binary` says so
+    assert (m.toolkit, m.compat.toolkit) == ((13, 0), (12, 8))
+    assert kernels.for_driver(m, (13, 0)) is m
+    assert kernels.for_driver(m, (13, 1)) is m
+    assert kernels.for_driver(m, (12, 8)) is m.compat
+    assert kernels.for_driver(m, (12, 2)) is m.compat
+    assert kernels.for_driver(m, (11, 8)) is m  # too old for both: `binary` says so
+    newer = dataclasses.replace(m, toolkit=(13, 1))
+    assert kernels.for_driver(newer, (13, 0)) is m.compat  # built for this driver or older, before a newer toolkit
     plain = read_manifest(LIBS / "raft" / "manifest.toml")
     assert plain.compat is None
     assert kernels.for_driver(plain, (11, 0)) is plain
 
 
+def _patch_gpu(monkeypatch, driver, arch=(8, 9), system="linux", machine="x86_64"):
+    """One GPU of compute capability `arch` behind a driver that supports CUDA `driver`; touches no real GPU."""
+    monkeypatch.setattr(torch.version, "hip", None)
+    monkeypatch.setattr(kernels.sys, "platform", system)
+    monkeypatch.setattr(kernels.platform, "machine", lambda: machine)
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(torch.cuda, "get_device_capability", lambda _d=None: arch)
+    monkeypatch.setattr(kernels, "driver_version", lambda: driver)
+
+
+@pytest.mark.parametrize(
+    ("toolkit", "driver", "arch", "refused"),
+    [
+        ((12, 8), (12, 2), (8, 9), None),
+        ((12, 8), (12, 8), (8, 9), None),
+        ((12, 8), (13, 0), (12, 0), None),
+        ((12, 8), (11, 8), (8, 9), "kernels need >= 12.0; update the NVIDIA driver to >= 525"),
+        ((13, 0), (12, 2), (8, 9), "kernels need >= 13.0; update the NVIDIA driver to >= 580"),
+        ((13, 0), (12, 8), (12, 0), "kernels need >= 13.0; update the NVIDIA driver to >= 580"),
+        ((13, 0), (13, 0), (12, 0), None),
+        ((13, 1), (12, 8), (8, 9), "kernels need >= 13.0; update the NVIDIA driver to >= 580"),
+        ((13, 1), (13, 0), (12, 0), None),
+        ((13, 1), (13, 1), (12, 0), None),
+        # a GPU without SASS runs the PTX, which needs a driver of the toolkit's own version
+        ((12, 8), (12, 2), (11, 0), "kernels need >= 12.8; update the NVIDIA driver to >= 570"),
+        ((13, 1), (13, 0), (13, 0), "kernels need >= 13.1; update the NVIDIA driver to >= 590"),
+        ((13, 1), (13, 1), (13, 0), None),
+    ],
+)
+def test_sass_runs_on_every_driver_of_its_cuda_major_version(monkeypatch, toolkit, driver, arch, refused):
+    """NVIDIA's minor version compatibility: 12.x builds from driver 12.0, 13.x builds from 13.0, PTX excluded."""
+    _patch_gpu(monkeypatch, driver, arch)
+    m = dataclasses.replace(read_manifest(LIBS / "raft" / "manifest.toml"), toolkit=toolkit)
+    device = torch.device("cuda", 0)
+    if refused is None:
+        assert kernels.device_target(m, device) == select_target(m.files, arch)
+    else:
+        with pytest.raises(KernelUnavailableError, match=re.escape(refused)):
+            kernels.device_target(m, device)
+
+
+def test_jetson_builds_need_their_toolkits_driver(monkeypatch):
+    _patch_gpu(monkeypatch, (12, 2), (8, 7), machine="aarch64")
+    m = read_manifest(LIBS / "raft" / "manifest.aarch64.toml")
+    assert m.toolkit == (12, 6)
+    with pytest.raises(KernelUnavailableError, match=r"driver supports CUDA 12\.2, kernels need >= 12\.6"):
+        kernels.device_target(m, torch.device("cuda", 0))
+
+
+@pytest.mark.parametrize("failing", [1, 2])
+def test_gpu_code_a_driver_rejects_makes_a_shared_library_unavailable(monkeypatch, failing):
+    """An older driver sees a shared library's GPU code before the library is used, not in the first launch."""
+    _patch_gpu(monkeypatch, (12, 2))
+    monkeypatch.setattr(torch.cuda, "device", contextlib.nullcontext)
+    monkeypatch.setattr(torch, "zeros", lambda *_a, **_k: None)
+    codes = [kernels._FATBIN + len(b).to_bytes(8, "little") + b for b in (b"first", b"second one")]
+    seen = []
+
+    def load(_module, image):
+        seen.append(image)
+        return 200 if len(seen) == failing else 0
+
+    lib = types.SimpleNamespace(cuModuleLoadData=load, cuModuleUnload=lambda _m: 0)
+    monkeypatch.setattr(kernels, "_libcuda", lambda: lib)
+    monkeypatch.setattr(kernels, "_error_name", lambda _res: "CUDA_ERROR_INVALID_IMAGE")
+    m = read_manifest(LIBS / "fvm_conv" / "manifest.toml").compat
+    image = b"\x7fELF" + b"host".join(codes) + b"tail"
+    reason = r"CUDA_ERROR_INVALID_IMAGE .* driver CUDA 12\.2, .*; update the NVIDIA driver to >= 570"
+    with pytest.raises(KernelUnavailableError, match=reason):
+        kernels._check_gpu_code(image, m, torch.device("cuda", 0))
+    assert seen == codes[:failing]
+
+
 @pytest.mark.gpu
-@pytest.mark.parametrize("name", ["fvm_conv", "igevpp", "mocha", "s2m2_cutlass"])
+@pytest.mark.parametrize(
+    "lib", [p for p in BUILT if read_manifest(p / "manifest.toml").kind == "shared"], ids=lambda p: p.name
+)
+def test_shared_library_loads_on_an_older_minor_driver(monkeypatch, lib):
+    """The GPU code check finds the code nvcc embedded in a real library, and the driver takes it."""
+    loaded = []
+    check = kernels._check_load
+    monkeypatch.setattr(kernels, "_check_load", lambda res, what, *a: (loaded.append(what), check(res, what, *a)))
+    m = read_manifest(lib / "manifest.toml")
+    newer = dataclasses.replace(m, toolkit=(m.toolkit[0], 99), compat=None)
+    monkeypatch.setattr(kernels, "_load_manifest", lambda _path: newer)
+    monkeypatch.setattr(kernels, "driver_version", lambda: (m.toolkit[0], 0))
+    assert kernels.shared_library(lib / "manifest.toml", torch.device("cuda"))[1].startswith(f"{m.tag}:sm_")
+    assert [w for w in loaded if w.startswith("cuModuleLoadData")]
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("name", [p.name for p in BUILT if (p / "manifest.compat.toml").is_file()])
 def test_compat_build_loads(monkeypatch, name):
     """On a driver for the compat toolkit only, a library with a compat build loads that build."""
     mod = importlib.import_module(f"fastforks.kernels.{name}")  # needs the GPU library
@@ -613,25 +706,10 @@ def test_msvc_env_preserves_unicode_paths(tmp_path, monkeypatch):
     ],
 )
 def test_binary_names_the_driver_remedy(monkeypatch, system, machine, manifest_name, remedy):
-    monkeypatch.setattr(torch.version, "hip", None)
-    monkeypatch.setattr(kernels.sys, "platform", system)
-    monkeypatch.setattr(kernels.platform, "machine", lambda: machine)
-    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
-    monkeypatch.setattr(kernels, "driver_version", lambda: (12, 4))
+    _patch_gpu(monkeypatch, (12, 4), system=system, machine=machine)
     manifest = read_manifest(LIBS / "fvm_conv" / manifest_name)
     message = f"driver supports CUDA 12.4, kernels need >= 13.0; {remedy}"
     with pytest.raises(KernelUnavailableError, match=re.escape(message)):
-        kernels.binary(manifest, torch.device("cuda", 0))
-
-
-def test_linux_cuda_131_driver_remedy(monkeypatch):
-    monkeypatch.setattr(torch.version, "hip", None)
-    monkeypatch.setattr(kernels.sys, "platform", "linux")
-    monkeypatch.setattr(kernels.platform, "machine", lambda: "x86_64")
-    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
-    monkeypatch.setattr(kernels, "driver_version", lambda: (13, 0))
-    manifest = dataclasses.replace(read_manifest(LIBS / "sam_ops" / "manifest.toml"), toolkit=(13, 1))
-    with pytest.raises(KernelUnavailableError, match=r"kernels need >= 13\.1; update the NVIDIA driver to >= 590"):
         kernels.binary(manifest, torch.device("cuda", 0))
 
 

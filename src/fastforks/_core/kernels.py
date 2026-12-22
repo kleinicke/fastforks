@@ -8,8 +8,10 @@ Target selection for a GPU of compute capability `X.Y` (all CPU-testable, see `s
 `sm_XY` -> the highest `sm_XZ` with `Z < Y` (same major: binary compatible) -> the highest `compute_N` PTX with
 `N <= XY` (JIT-compiled by the driver) -> `KernelUnavailableError`. Nothing ever falls back to another backend.
 
-A library may also ship `manifest.compat.toml`: the same sources built with an older toolkit (its `manifest.toml`
-renamed), loaded when the driver is too old for `manifest.toml` but not for it (`for_driver`).
+Drivers: SASS built with any toolkit of a CUDA major version runs on every driver of that major version (NVIDIA's minor
+version compatibility); PTX needs a driver at least as new as the toolkit (`driver_floor`). A library may also ship
+`manifest.compat.toml`: the same sources built with an older toolkit (its `manifest.toml` renamed), loaded when the
+driver is too old for `manifest.toml` (`for_driver`).
 """
 
 from __future__ import annotations
@@ -59,7 +61,7 @@ class KernelManifest:
     Attributes:
         name: Library name, e.g. `"s2m2"`.
         build_id: Hash of sources + build settings + toolkit; part of every file name.
-        toolkit: CUDA toolkit `(major, minor)` the binaries were built with (the driver must support it).
+        toolkit: CUDA toolkit `(major, minor)` the binaries were built with (which drivers run them: `driver_floor`).
         kind: `"cubin"` (driver-API module) or `"shared"` (a `.so` / `.dll` called through ctypes).
         files: Binary per target (`"sm_86"`, `"compute_80"`, ...).
         licence: SPDX expression of the sources (incl. headers compiled in, e.g. CUTLASS).
@@ -208,13 +210,17 @@ def _check(res: int, what: str) -> None:
         raise RuntimeError(msg)
 
 
-def _check_load(res: int, what: str, library: str, device: torch.device) -> None:
+def _check_load(res: int, what: str, manifest: KernelManifest, device: torch.device) -> None:
     """Raise `KernelUnavailableError` with arch / driver / torch CUDA context on a failed load-time driver call."""
     if res != 0:
         arch = "sm_{}{}".format(*torch.cuda.get_device_capability(device))
-        drv = "{}.{}".format(*driver_version())
-        reason = f"{_error_name(res)} in {what} on {arch}, driver CUDA {drv}, torch CUDA {torch.version.cuda}"
-        raise KernelUnavailableError(library, reason)
+        drv = driver_version()
+        reason = (
+            f"{_error_name(res)} in {what} on {arch}, driver CUDA {drv[0]}.{drv[1]}, torch CUDA {torch.version.cuda}"
+        )
+        if drv < manifest.toolkit:  # accepted by minor version compatibility (`driver_floor`)
+            reason += f"; {_driver_remedy(manifest.toolkit)}"
+        raise KernelUnavailableError(manifest.name, reason)
 
 
 def cuda_device(device: torch.device) -> torch.device:
@@ -272,12 +278,33 @@ def trim_cuda_graph_pool(device_index: int) -> None:
     _check(lib.cuDeviceGraphMemTrim(device), "cuDeviceGraphMemTrim")
 
 
-# Linux driver branch that first supports a CUDA toolkit (for the remedy in `binary`'s error).
-_MIN_DRIVER = {(12, 8): 570, (12, 9): 575, (13, 0): 580, (13, 1): 590}
+# Linux driver branch that first supports a CUDA version (for the remedy in errors).
+_MIN_DRIVER = {(12, 0): 525, (12, 8): 570, (12, 9): 575, (13, 0): 580, (13, 1): 590}
+
+
+def _driver_remedy(need: tuple[int, int]) -> str:
+    """How to get a driver that supports CUDA `need`."""
+    driver = _MIN_DRIVER.get(need) if sys.platform == "linux" else None
+    version = f">= {driver}" if driver else f"a version that supports CUDA {need[0]}.{need[1]}"
+    return f"update the NVIDIA driver to {version}"
+
+
+def driver_floor(manifest: KernelManifest, target: str) -> tuple[int, int]:
+    """The lowest driver CUDA version that `manifest`'s binary for `target` is loaded on.
+
+    SASS built with a 12.x (13.x) toolkit runs on every 12.x (13.x) driver: NVIDIA's minor version compatibility,
+    docs.nvidia.com/deploy/cuda-compatibility. It excludes PTX, and its driver table covers desktop and server drivers,
+    so PTX, Jetson and Windows DLL builds need the toolkit's own version.
+    """
+    minor_compatible = target.startswith("sm_") and manifest.system == "linux"
+    return (manifest.toolkit[0], 0) if minor_compatible else manifest.toolkit
 
 
 def for_driver(manifest: KernelManifest, driver: tuple[int, int] | None = None) -> KernelManifest:
-    """`manifest`, or its `compat` build if `driver` (default: the installed one) is too old only for `manifest`."""
+    """`manifest`, or its `compat` build if `driver` (default: the installed one) is older than `manifest`'s toolkit.
+
+    The compat build needs a driver of its CUDA major version (`driver_floor`).
+    """
     c = manifest.compat
     if c is None:
         return manifest
@@ -286,7 +313,7 @@ def for_driver(manifest: KernelManifest, driver: tuple[int, int] | None = None) 
             driver = driver_version()
         except OSError:
             return manifest  # `binary` reports it
-    if not c.toolkit <= driver < manifest.toolkit:
+    if not (c.toolkit[0], 0) <= driver < manifest.toolkit:
         return manifest
     need = _MIN_DRIVER.get(manifest.toolkit) if sys.platform == "linux" else None
     faster = f" (driver >= {need} runs the faster CUDA {'.'.join(map(str, manifest.toolkit))} build)" if need else ""
@@ -358,13 +385,12 @@ def platform_reason(manifest: KernelManifest) -> str | None:
     return f"the kernels are built for Linux and Windows x86-64, not {sys.platform} {machine}"
 
 
-def binary(manifest: KernelManifest, device: torch.device) -> tuple[Path, str]:
-    """Return the verified binary of `manifest` for `device` and its target.
+def device_target(manifest: KernelManifest, device: torch.device) -> str:
+    """The target of `manifest` that `device` loads (reads and downloads no binary).
 
     Raises:
         KernelUnavailableError: CPU device, ROCm or CPU-only torch, an OS / CPU without builds (`platform_reason`),
-            no or too old NVIDIA driver,
-            unsupported arch or missing binary;
+            no or too old NVIDIA driver, or unsupported arch;
             the message names the reason and the remedy.
     """
     name = manifest.name
@@ -375,23 +401,33 @@ def binary(manifest: KernelManifest, device: torch.device) -> tuple[Path, str]:
     if reason := platform_reason(manifest):
         raise KernelUnavailableError(name, reason)
     if not torch.cuda.is_available():
-        raise KernelUnavailableError(name, f"torch {torch.__version__} has no usable CUDA")
+        remedy = "install a PyTorch build for a CUDA version your driver supports (or check CUDA_VISIBLE_DEVICES)"
+        raise KernelUnavailableError(name, f"torch {torch.__version__} has no usable CUDA; {remedy}")
     try:
         drv = driver_version()
     except OSError as e:
         raise KernelUnavailableError(name, f"cannot load the NVIDIA driver library {DRIVER_LIB} ({e})") from e
-    if drv < manifest.toolkit:
-        need = ".".join(map(str, manifest.toolkit))
-        driver = _MIN_DRIVER.get(manifest.toolkit) if sys.platform == "linux" else None
-        minimum = f">= {driver}" if driver else f"a version that supports CUDA {need}"
-        remedy = f"; update the NVIDIA driver to {minimum}"
-        msg = f"driver supports CUDA {drv[0]}.{drv[1]}, kernels need >= {need}{remedy}"
-        raise KernelUnavailableError(name, msg)
     arch = torch.cuda.get_device_capability(device)
     target = select_target(manifest.files, arch)
     if target is None:
         have = ", ".join(sorted(manifest.files))
         raise KernelUnavailableError(name, f"no binary for sm_{arch[0]}{arch[1]} (built: {have})")
+    need = driver_floor(manifest, target)
+    if drv < need:
+        msg = f"driver supports CUDA {drv[0]}.{drv[1]}, kernels need >= {need[0]}.{need[1]}; {_driver_remedy(need)}"
+        raise KernelUnavailableError(name, msg)
+    return target
+
+
+def binary(manifest: KernelManifest, device: torch.device) -> tuple[Path, str]:
+    """Return the verified binary of `manifest` for `device` and its target.
+
+    Raises:
+        KernelUnavailableError: See `device_target`; or the binary is missing and cannot be downloaded.
+    """
+    name = manifest.name
+    target = device_target(manifest, device)
+    arch = torch.cuda.get_device_capability(device)
     try:
         hint = f"fastforks download MODEL --kernels --arch sm_{arch[0]}{arch[1]}"
         path = locate(manifest.files[target], group=name, env_var=KERNEL_PATH_ENV, hint=hint, burst=_call)
@@ -515,14 +551,14 @@ class CubinModule:
             )  # the driver may keep pointers into the image
             module = ctypes.c_void_p()
             res = lib.cuModuleLoadData(ctypes.byref(module), self._image)
-            _check_load(res, f"cuModuleLoadData {manifest.files[target].name}", manifest.name, device)
+            _check_load(res, f"cuModuleLoadData {manifest.files[target].name}", manifest, device)
             self._funcs = {}
             for k in signatures:
                 if manifest.symbols and k not in manifest.symbols:  # a kernel newer than this build: not loaded
                     continue
                 f = ctypes.c_void_p()
                 res = lib.cuModuleGetFunction(ctypes.byref(f), module, k.encode())
-                _check_load(res, f"cuModuleGetFunction {k}", manifest.name, device)
+                _check_load(res, f"cuModuleGetFunction {k}", manifest, device)
                 self._funcs[k] = f
 
     @functools.cached_property
@@ -678,6 +714,28 @@ def _load_image(image: bytes, name: str) -> ctypes.CDLL:
     return lib
 
 
+_FATBIN = b"\x50\xed\x55\xba\x01\x00\x10\x00"  # a fat binary's magic, version 1 and header size 16; then its size
+
+
+def _check_gpu_code(image: bytes, manifest: KernelManifest, device: torch.device) -> None:
+    """Load and unload the GPU code embedded in the shared library `image` once.
+
+    The CUDA runtime loads it at the first launch: a driver that rejects it would fail inside a model call, where
+    `auto` can no longer choose portable.
+    """
+    lib = _libcuda()
+    with torch.cuda.device(device):
+        torch.zeros(1, device=device)  # make torch's primary context current
+        at = image.find(_FATBIN)
+        while at >= 0:
+            end = at + 16 + int.from_bytes(image[at + 8 : at + 16], "little")
+            module = ctypes.c_void_p()
+            res = lib.cuModuleLoadData(ctypes.byref(module), image[at:end])
+            _check_load(res, f"cuModuleLoadData of {manifest.name}'s GPU code", manifest, device)
+            _check_load(lib.cuModuleUnload(module), "cuModuleUnload", manifest, device)
+            at = image.find(_FATBIN, end)
+
+
 _DLL_DIR: list[Path] = []  # this process's directory of verified DLL copies (created on first use)
 _DLL_LOCK = threading.Lock()
 _STALE_DLL_DIR_S = 3600.0  # fixed: an hour; a test run starts hundreds of processes (a day kept 1.9 GB of copies)
@@ -751,6 +809,8 @@ def shared_library(manifest: Path, device: torch.device) -> tuple[ctypes.CDLL, s
     """
     m = for_driver(_load_manifest(manifest))
     image, path, target = verified_binary(m, device)
+    if driver_version() < m.toolkit:
+        _check_gpu_code(path.read_bytes() if image is None else image, m, cuda_device(device))
     try:
         # a shared or writable location loads the verified bytes, not the file name (no check-to-load race)
         if image is None:
