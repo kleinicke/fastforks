@@ -13,8 +13,9 @@
 //
 // Optional residual terms (a1: rows like x, a2: rows of stride lda2 halves (a1 needed), s2; null: none): the residual
 // is r16(r16(x + a1) + s2 * a2) instead of x, the rounding of the unfused adds (`a1.add_(x)`, `.add_(a2, alpha=s2)`):
-// the attention half's projection and HAT's convolution. It is summed once at the load and written to y, from where
-// the epilogue reads it; y may alias a1 (each element is read before it is written) but not x (only read).
+// the attention half's projection and HAT's convolution. gate (null: none): a2 gated per row batch and channel
+// first, r16(a2 * gate[row / hw][c]) (HAT's channel attention, `conv * gate`). The residual is summed once at the load and
+// written to y, from where the epilogue reads it; y may alias a1 (each element is read before it is written), not x.
 //
 // Weights are prepared by the caller (swin_mlp.prepare): w1 [HP, CP] fp16 (rows >= H and columns >= C zero), b1 [HP]
 // fp32 (zero padded), w2 chunk-major [HP / HC, N2, HC] fp16 (rows >= C zero), b2, gamma, beta [C] fp32. Status: the
@@ -64,7 +65,8 @@ __device__ __forceinline__ void mlp_tile(const __half* __restrict__ x, __half* y
                                          const __half* __restrict__ w1, const float* __restrict__ b1,
                                          const __half* __restrict__ w2, const float* __restrict__ b2,
                                          const float* __restrict__ gam, const float* __restrict__ bet, float eps,
-                                         const __half* a1, const __half* a2, int lda2, float s2) {
+                                         const __half* a1, const __half* a2, int lda2, float s2, const __half* gate,
+                                         long long hw) {
     constexpr int BM = 16 * WARPS, THREADS = 32 * WARPS;
     constexpr int SA = CP + 8, SW1 = CP + 8, SW2 = HC + 8;  // row strides (halves): +16 B, conflict-free ldmatrix
     constexpr int NT1 = HC / 8, NT2 = N2 / 8, KT = CP / 16;
@@ -133,8 +135,15 @@ __device__ __forceinline__ void mlp_tile(const __half* __restrict__ x, __half* y
                     float v[4] = {r16(xa.x + aa.x), r16(xa.y + aa.y), r16(xb.x + ab.x), r16(xb.y + ab.y)};
                     if (a2 != nullptr) {
                         const float2 ca = unpack_h2(cvv[u].x), cb = unpack_h2(cvv[u].y);
-                        v[0] = r16(fmaf(s2, ca.x, v[0])), v[1] = r16(fmaf(s2, ca.y, v[1]));
-                        v[2] = r16(fmaf(s2, cb.x, v[2])), v[3] = r16(fmaf(s2, cb.y, v[3]));
+                        float t[4] = {ca.x, ca.y, cb.x, cb.y};
+                        if (gate != nullptr) {
+                            const long long gb = hw >= M ? 0 : gr / hw;
+                            const uint2 gv = *reinterpret_cast<const uint2*>(gate + gb * C + 4 * q);
+                            const float2 ga = unpack_h2(gv.x), gc = unpack_h2(gv.y);
+                            t[0] = r16(t[0] * ga.x), t[1] = r16(t[1] * ga.y), t[2] = r16(t[2] * gc.x), t[3] = r16(t[3] * gc.y);
+                        }
+                        v[0] = r16(fmaf(s2, t[0], v[0])), v[1] = r16(fmaf(s2, t[1], v[1]));
+                        v[2] = r16(fmaf(s2, t[2], v[2])), v[3] = r16(fmaf(s2, t[3], v[3]));
                     }
                     const uint2 o = make_uint2(pack_h2(__float2half_rn(v[0]), __float2half_rn(v[1])),
                                                pack_h2(__float2half_rn(v[2]), __float2half_rn(v[3])));
@@ -333,9 +342,9 @@ __device__ __forceinline__ void mlp_tile(const __half* __restrict__ x, __half* y
     extern "C" __global__ void __launch_bounds__(32 * WARPS) NAME(                                                    \
         const __half* x, __half* y, long long M, int C, int HP, const __half* w1, const float* b1, const __half* w2, \
         const float* b2, const float* gam, const float* bet, float eps, const __half* a1, const __half* a2,          \
-        int lda2, float s2) {                                                                                        \
+        int lda2, float s2, const __half* gate, long long hw) {                                                      \
         mlp_tile<CP, N2, HC, WARPS, POST, ACC2, AREG>(x, y, M, C, HP, w1, b1, w2, b2, gam, bet, eps, a1, a2, lda2,   \
-                                                      s2);                                                           \
+                                                      s2, gate, hw);                                                 \
     }
 
 // widths: HAT-S 144, SwinIR-M / HAT / DRCT / Swin2SR 180, SwinIR-L 240, DRCT's dense growth 212 / 244 / 276 / 308

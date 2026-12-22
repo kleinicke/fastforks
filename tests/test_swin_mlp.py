@@ -62,29 +62,33 @@ def test_fused_mlp_matches_module_path(c: int, post: bool) -> None:  # noqa: FBT
 
 
 @pytest.mark.gpu
-@pytest.mark.parametrize("terms", ["add", "add+add2", "add+padded"])
+@pytest.mark.parametrize("terms", ["add", "add+add2", "add+padded", "add+padded+gate"])
 @torch.inference_mode()
 def test_folded_residual_matches_separate_adds(terms: str) -> None:
     """The attention projection and HAT's scaled convolution (`add`, `add2`) summed in the kernel's load: bit-equal to
     the separate fp16 adds before the kernel, written into `add`, the block input only read; `add2` also with padded
-    rows (HAT-x4: 180 of 184 channels). A non-contiguous `x` takes the unfused adds."""
+    rows (HAT-x4: 180 of 184 channels) and gated per batch and channel (HAT's channel attention, rounded as
+    `add2 * gate`). A non-contiguous `x` takes the unfused adds."""
     block = _Block(180).cuda().half().eval()
     assert fused_mlp.attach(block)
     x, add = torch.randn(2, 1037, 180, device="cuda").half(), torch.randn(2, 1037, 180, device="cuda").half()
-    add2, scale2 = None, 1.0
+    add2, scale2, gate = None, 1.0, None
     if terms != "add":
-        width = 184 if terms == "add+padded" else 180
+        width = 184 if "padded" in terms else 180
         add2, scale2 = torch.randn(2, 1037, width, device="cuda").half()[..., :180], 0.01
-    summed = add + x if add2 is None else (add + x).add_(add2, alpha=scale2)
+    if terms.endswith("gate"):
+        gate = torch.rand(2, 180, device="cuda").half()
+    term = add2 if gate is None or add2 is None else add2 * gate.unsqueeze(1)
+    summed = add + x if term is None else (add + x).add_(term, alpha=scale2)
     with fp16_accumulate():
         expected = fused_mlp.residual_mlp_(block, summed.clone())
         x0, out = x.clone(), add.clone()
-        assert fused_mlp.residual_mlp_(block, x, add=out, add2=add2, scale2=scale2) is out
+        assert fused_mlp.residual_mlp_(block, x, add=out, add2=add2, scale2=scale2, gate=gate) is out
         assert torch.equal(x, x0)
         assert torch.equal(out, expected)
         strided = x.transpose(0, 1).contiguous().transpose(0, 1)
         assert not strided.is_contiguous()
-        out = fused_mlp.residual_mlp_(block, strided, add=add.clone(), add2=add2, scale2=scale2)
+        out = fused_mlp.residual_mlp_(block, strided, add=add.clone(), add2=add2, scale2=scale2, gate=gate)
     assert torch.equal(out, expected)
 
 
