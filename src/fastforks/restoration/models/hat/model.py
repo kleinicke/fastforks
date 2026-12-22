@@ -50,6 +50,7 @@ from fastforks.shared.swin_sr import (
     window_attention,
 )
 from fastforks.shared.swin_sr.fused_mlp import attach, attached, residual_mlp_
+from fastforks.shared.swin_sr.fused_upsample import fuse_pixelshuffle
 from fastforks.shared.swin_sr.window_tiles import (
     QKV_TILE_BYTES,
     WINDOW_STREAM_BYTES,
@@ -512,6 +513,7 @@ class Kernels(Portable):
                 # the bias inside cuDNN's conv + bias plan: hat-s-x4 512^2 691 -> 671 ms, fp32 mean 4.06e-4 -> 4.13e-4
                 # (DAT's convs gained nothing: 1045 -> 1047 ms)
                 override(m, cudnn_hacc.module_conv_fused_bias)
+        fuse_pixelshuffle(self.net)
         if self.net.upsampler == "pixelshuffle":
             stripe_pixelshuffle(self.net, self.net.upscale)
 

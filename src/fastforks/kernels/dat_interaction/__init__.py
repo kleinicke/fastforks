@@ -1,6 +1,7 @@
 """DAT: the two gated features fused into the projection's input; the rectangle-window attention in one pass.
 
 `overlap_attention`: HAT's overlapping cross-attention (keys / values from a larger window) by the same kernel.
+`pixel_shuffle`: the Swin super-resolution upsamplers' bias add and shuffle in one pass.
 """
 
 from pathlib import Path
@@ -16,6 +17,8 @@ SIGNATURES = {
     "win_heads16v": "pppllllllliiiiiiiiifiiii",
     "win_heads32v": "pppllllllliiiiiiiiifiiii",
     "overlap_heads32v": "pppllllllliiiiiiifi",
+    "shuffle_bias2": "pppiil",
+    "shuffle_bias3": "pppiil",
 }
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 
@@ -209,3 +212,33 @@ def overlap_attention(  # noqa: PLR0913, PLR0917 - the window geometry
         heads,
         smem=2 * overlap**2 * (32 + 8) * 2 + table.shape[1] * 4,  # K, V and the table
     )
+
+
+def pixel_shuffle(x: torch.Tensor, scale: int, bias: torch.Tensor | None = None) -> torch.Tensor:
+    """`nn.PixelShuffle(scale)(x + bias)` of a channels-last fp16 map in one pass, the result channels-last."""
+    n, k, h, w = x.shape
+    c = k // scale**2
+    if (
+        scale not in {2, 3}
+        or k != c * scale**2
+        or c % 8
+        or x.dtype != torch.float16
+        or not x.is_contiguous(memory_format=torch.channels_last)
+        or x.data_ptr() % 16
+        or (
+            bias is not None
+            and (
+                bias.shape != (k,)
+                or bias.dtype != x.dtype
+                or bias.device != x.device
+                or not bias.is_contiguous()
+                or bias.data_ptr() % 16
+            )
+        )
+    ):
+        msg = "Expected a channels-last fp16 map of 8n * scale² channels (scale 2 or 3) and its aligned bias"
+        raise ValueError(msg)
+    y = torch.empty((n, c, h * scale, w * scale), device=x.device, dtype=x.dtype, memory_format=torch.channels_last)
+    count = n * h * w * (c // 8)
+    load(x.device).launch(f"shuffle_bias{scale}", *linear(count), x, y, bias, w, c, count)
+    return y

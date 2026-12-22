@@ -102,6 +102,45 @@ def test_interaction_strided_tokens() -> None:
     assert torch.equal(result, channel * channel_logits.sigmoid() + spatial * spatial_logits.sigmoid())
 
 
+@pytest.mark.gpu
+@pytest.mark.parametrize("scale", [2, 3])
+@pytest.mark.parametrize("bias", [False, True])
+def test_pixel_shuffle(scale: int, *, bias: bool) -> None:
+    """One pass equals the bias add and `nn.PixelShuffle`, exactly."""
+    from fastforks.kernels.dat_interaction import pixel_shuffle  # noqa: PLC0415
+
+    g = torch.Generator(device="cuda").manual_seed(5)
+    k = 24 * scale**2
+    x = torch.randn(2, k, 7, 11, device="cuda", dtype=torch.float16, generator=g).to(memory_format=torch.channels_last)
+    b = torch.randn(k, device="cuda", dtype=x.dtype, generator=g) if bias else None
+    expected = torch.pixel_shuffle(x if b is None else x + b[None, :, None, None], scale)
+    got = pixel_shuffle(x, scale, b)
+    assert got.is_contiguous(memory_format=torch.channels_last)
+    assert torch.equal(got, expected)
+
+
+@pytest.mark.gpu
+@torch.inference_mode()
+def test_fused_upsampler_matches_modules() -> None:
+    """`fuse_pixelshuffle` on routed convolutions: bit-equal, a three-channel tail keeps its `nn.PixelShuffle`."""
+    from fastforks._core.patch import override  # noqa: PLC0415
+    from fastforks.kernels import cudnn_hacc  # noqa: PLC0415
+    from fastforks.shared.swin_sr.fused_upsample import fuse_pixelshuffle  # noqa: PLC0415
+
+    torch.manual_seed(3)
+    conv, shuffle = torch.nn.Conv2d, torch.nn.PixelShuffle
+    net = torch.nn.Sequential(conv(16, 64, 3, 1, 1), shuffle(2), conv(16, 12, 3, 1, 1), shuffle(2)).cuda().half()
+    x = torch.randn(2, 16, 9, 13, device="cuda", dtype=torch.float16)
+    cudnn_hacc.load(x.device)
+    net.to(memory_format=torch.channels_last)  # ty: ignore[no-matching-overload]
+    for m in (net[0], net[2]):
+        override(m, cudnn_hacc.module_conv)
+    expected = net(x)
+    fuse_pixelshuffle(net)
+    assert [name for name, _ in net.named_parameters()] == ["0.weight", "1.bias", "2.weight", "2.bias"]
+    assert torch.equal(net(x), expected)
+
+
 def _window_reference(qkv: torch.Tensor, bias: torch.Tensor, window: tuple[int, int], shift: tuple[int, int],
                       scale: float) -> torch.Tensor:  # fmt: skip
     """Upstream's path in float32: roll, windows, scores + bias + calculate_mask's -100 zones, softmax, unroll."""

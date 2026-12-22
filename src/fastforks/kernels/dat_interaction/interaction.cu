@@ -271,3 +271,47 @@ extern "C" __global__ void __launch_bounds__(512, 1) overlap_heads32v(const half
     win_attn<32, true, true>(qkv, out, table, st, sb, sy, sx, ob, oy, ox, d, ws, ws, h, wp, h / ws, wp / ws, 0, 0, scale,
                              heads, 0, h / ws, 0, ow, ow, hk, first);
 }
+
+// nn.PixelShuffle(S) of an NHWC map with its conv's bias added first (null: none), in one pass: x [rows, w, c S^2]
+// (channel o, subpixel (a, b) at o S^2 + a S + b; rows of every image stacked) -> y [S rows, S w, c] NHWC. A thread
+// moves eight output channels of one input pixel, S^2 16-byte loads and stores (c % 8 == 0, 16-byte aligned).
+template <int S>
+__device__ __forceinline__ void shuffle_bias(const half* x, half* y, const half* bias, int w, int c, int64_t count) {
+    constexpr int S2 = S * S;
+    const int packs = c / 8;
+    for (int64_t i = int64_t(blockIdx.x) * blockDim.x + threadIdx.x; i < count; i += int64_t(gridDim.x) * blockDim.x) {
+        const int pack = i % packs;
+        const int64_t pixel = i / packs;
+        const int64_t row = pixel / w;
+        const int col = pixel % w;
+        uint4 in[S2];
+        half* values = reinterpret_cast<half*>(in);
+        #pragma unroll
+        for (int k = 0; k < S2; ++k) {
+            in[k] = reinterpret_cast<const uint4*>(x)[i * S2 + k];
+            if (bias) {
+                uint4 bv = reinterpret_cast<const uint4*>(bias)[pack * S2 + k];
+                const half* biases = reinterpret_cast<const half*>(&bv);
+                #pragma unroll
+                for (int j = 0; j < 8; ++j) values[k * 8 + j] = __hadd_rn(values[k * 8 + j], biases[j]);
+            }
+        }
+        #pragma unroll
+        for (int a = 0; a < S; ++a) {
+            #pragma unroll
+            for (int b = 0; b < S; ++b) {
+                uint4 o;
+                half* channels = reinterpret_cast<half*>(&o);
+                #pragma unroll
+                for (int j = 0; j < 8; ++j) channels[j] = values[j * S2 + a * S + b];
+                reinterpret_cast<uint4*>(y)[((row * S + a) * w * S + col * S + b) * packs + pack] = o;
+            }
+        }
+    }
+}
+extern "C" __global__ void shuffle_bias2(const half* x, half* y, const half* bias, int w, int c, int64_t count) {
+    shuffle_bias<2>(x, y, bias, w, c, count);
+}
+extern "C" __global__ void shuffle_bias3(const half* x, half* y, const half* bias, int w, int c, int64_t count) {
+    shuffle_bias<3>(x, y, bias, w, c, count);
+}

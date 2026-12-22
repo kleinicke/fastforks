@@ -45,6 +45,7 @@ from fastforks.shared.swin_sr import (
     window_attention,
 )
 from fastforks.shared.swin_sr.fused_mlp import attach, attached, residual_mlp_
+from fastforks.shared.swin_sr.fused_upsample import fuse_pixelshuffle
 from fastforks.shared.swin_sr.window_tiles import QKV_TILE_BYTES, can_stream, raster_regions
 
 from .net import DRCT
@@ -404,6 +405,7 @@ class Kernels(Portable):
                 token_attention.attach(m)  # swin1 of each group (head size 30); the wider ones' heads exceed 32
             if is_base(m, torch.nn.Conv2d):
                 override(m, cudnn_hacc.module_conv)
+        fuse_pixelshuffle(self.net)
 
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """The upscaled batch."""

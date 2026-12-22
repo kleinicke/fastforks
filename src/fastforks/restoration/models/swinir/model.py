@@ -48,6 +48,7 @@ from fastforks.shared.swin_sr import (
     window_attention,
 )
 from fastforks.shared.swin_sr.fused_mlp import attach, residual_mlp_
+from fastforks.shared.swin_sr.fused_upsample import fuse_pixelshuffle
 from fastforks.shared.swin_sr.window_tiles import WINDOW_STREAM_BYTES, can_stream, window_tiles
 
 from .net import SwinIR
@@ -240,6 +241,7 @@ class Kernels(Portable):
                 token_attention.attach(m)
             if is_base(m, torch.nn.Conv2d):
                 override(m, cudnn_hacc.module_conv)
+        fuse_pixelshuffle(self.net)
         if self.net.upsampler == "pixelshuffle":
             stripe_pixelshuffle(self.net, self.net.upscale)
 

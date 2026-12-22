@@ -39,6 +39,7 @@ from fastforks.shared.bn_fold import fuse_conv_bn
 from fastforks.shared.cuda_graphs import TunableUpscaler
 from fastforks.shared.sr_layer_norm import fast_layer_norm
 from fastforks.shared.swin_sr import attention, checkpoint_upsampler, roll, stripe_pixelshuffle, token_attention
+from fastforks.shared.swin_sr.fused_upsample import fuse_pixelshuffle
 
 from .net import DAT
 from .net.dat_arch import (
@@ -590,6 +591,7 @@ class Kernels(Portable):
                 and min(m.in_channels, m.out_channels) >= _HACC_MIN_CHANNELS
             ):
                 override(m, cudnn_hacc.module_conv)
+        fuse_pixelshuffle(self.net)
         if self.net.upsampler == "pixelshuffle":
             stripe_pixelshuffle(self.net, self.net.upscale)
 
