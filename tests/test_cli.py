@@ -441,6 +441,7 @@ def test_doctor_counts_the_models_an_old_driver_keeps_on_portable(monkeypatch, c
 def test_doctor_names_the_gpu_and_torch_as_reasons(monkeypatch, capsys):
     (reason,) = _doctor_kernels(monkeypatch, capsys, (13, 0), arch=(7, 5))
     assert reason.startswith("no binary for sm_75 (built: ")
+    assert reason.endswith("need an RTX 30 series / A100 GPU or newer")
     (reason,) = _doctor_kernels(monkeypatch, capsys, (12, 2), cuda=False)
     assert "has no usable CUDA; install a PyTorch build" in reason
 

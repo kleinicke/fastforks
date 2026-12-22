@@ -411,7 +411,8 @@ def device_target(manifest: KernelManifest, device: torch.device) -> str:
     target = select_target(manifest.files, arch)
     if target is None:
         have = ", ".join(sorted(manifest.files))
-        raise KernelUnavailableError(name, f"no binary for sm_{arch[0]}{arch[1]} (built: {have})")
+        newer = "; the kernels need an RTX 30 series / A100 GPU or newer" if arch < (8, 0) else ""
+        raise KernelUnavailableError(name, f"no binary for sm_{arch[0]}{arch[1]} (built: {have}){newer}")
     need = driver_floor(manifest, target)
     if drv < need:
         msg = f"driver supports CUDA {drv[0]}.{drv[1]}, kernels need >= {need[0]}.{need[1]}; {_driver_remedy(need)}"
