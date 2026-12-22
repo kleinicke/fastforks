@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import sys
 
 import pytest
@@ -78,10 +79,10 @@ def test_graph_that_is_not_worth_it_is_dropped(monkeypatch: pytest.MonkeyPatch, 
     cache = GraphCache(_launches)
     x = torch.zeros(8, device="cuda")
     with count_replays() as replays:
-        for i in range(12):
+        for i in range(16):
             out = _call(cache, x + i)
             assert out is None or torch.equal(out, x + i + 300)
-        assert replays[0] == (0 if reason == "memory" else 3)
+        assert replays[0] == (0 if reason == "memory" else 8)  # five to settle, three timed
     assert not cache.graphs
 
 
@@ -159,10 +160,10 @@ def test_streamed_calls_never_wait_for_the_timing() -> None:
 
 
 def test_rejected_graphs_make_the_next_shapes_wait(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Many borderline shapes: not each of them pays for a capture that is thrown away."""
-    monkeypatch.setattr(cuda_graphs, "_WORTH", 0.0)
-    cache = GraphCache(_launches)
-    shapes = [torch.zeros(n, device="cuda") for n in range(8, 20)]
+    """Many shapes whose graph saves nothing: not each of them pays for a capture that is thrown away."""
+    monkeypatch.setattr(cuda_graphs, "_LAUNCH_BOUND", math.inf)  # let GPU-bound calls try a graph
+    cache = GraphCache(_busy)
+    shapes = [torch.randn(n, n, device="cuda") for n in range(1500, 1512)]
     captures = 0
     capture = cache._capture
 
@@ -173,6 +174,6 @@ def test_rejected_graphs_make_the_next_shapes_wait(monkeypatch: pytest.MonkeyPat
 
     monkeypatch.setattr(cache, "_capture", counted)
     for x in shapes:
-        for _ in range(8):
+        for _ in range(14):
             _call(cache, x, len(x))
     assert captures <= 5  # 12 if each shape had its own try

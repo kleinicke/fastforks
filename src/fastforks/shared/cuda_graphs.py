@@ -23,10 +23,11 @@ Linux native capture and opt-in eager side slot 0 use separate nonblocking drive
 avoid initializing PyTorch's whole stream pool. Other side work and unavailable driver streams use the Torch pool.
 
 On Linux the cache decides by measurement whether a shape gets a graph (`_Trial`): it times two eager calls, captures
-only if the GPU was waiting for the host's launches, times the replays, and drops a graph that saves too little or
-takes too much memory. The timing reads CUDA events at later calls and never waits for the GPU. A call queued behind
-earlier ones hides the waits, so a "no" from such calls is checked again once a call finds the GPU idle. When sizes
-keep changing, a graph dropped before it paid for its capture doubles the eager calls needed before the next one.
+only if the GPU was waiting for the host's launches, times the replays once the GPU clock has settled, and drops a
+graph that saves too little or takes too much memory. The timing reads CUDA events at later calls and never waits for
+the GPU. A call queued behind earlier ones hides the waits, so a "no" from such calls is checked again once a call
+finds the GPU idle. When sizes keep changing, a graph dropped before it paid for its capture doubles the eager calls
+needed before the next one.
 """
 
 from __future__ import annotations
@@ -83,11 +84,12 @@ def count_replays() -> Generator[list[int], None, None]:
 _FAILED = 256  # fixed: shapes remembered as not capturable
 _LARGER = 2  # fixed: a new shape this many times larger than every held graph's input frees the graphs
 _EAGER_RUNS = 2  # fixed: timed eager calls per shape; the faster one counts (the first may build plans)
+_SETTLE_RUNS = 5  # fixed: untimed first replays: a power-limited GPU runs up to 25 % faster after a capture's pause
 _REPLAY_RUNS = 3  # fixed: timed replays before a graph that saves too little is dropped
-_LAUNCH_BOUND = 1.1  # fixed: GPU time of an eager call up to this many times its launch time: the GPU waited
+_LAUNCH_BOUND = 2.0  # fixed: an eager call of more GPU time than this many times its launch time hardly waited
 _WORTH = 0.95  # fixed: a replay slower than this share of the eager call is not worth a graph's memory
 _MEMORY_SHARE = 10  # fixed: a graph pool takes at most 1 / this of the device memory and leaves as much free
-GRAPH_CALLS = 10  # calls of one input size after which its graph is captured and judged (3 eager for cuDNN plans)
+GRAPH_CALLS = 15  # calls of one input size after which its graph is captured and judged (3 eager for cuDNN plans)
 _PATIENCE = (4, 64)  # fixed: first and largest number of extra eager calls after a graph that did not pay off
 
 # serialises the warm-ups + captures on the shared capture stream (reentrant: a captured forward may hold it again)
@@ -373,9 +375,9 @@ class _Trial:
         return out
 
     def play(self, replay: Callable[[], None], stream: torch.cuda.Stream, *, idle: bool) -> Callable[[], None]:
-        """Count a replay; the call to make for it, timed while there is no verdict."""
+        """Count a replay; the call to make for it, timed once the clock has settled and until there is a verdict."""
         self.replays += 1
-        if self.graph is None and self.times(idle=idle):
+        if self.graph is None and self.replays > _SETTLE_RUNS and self.times(idle=idle):
             return functools.partial(self.time, replay, stream, replay=True, idle=idle)
         return replay
 
