@@ -802,7 +802,7 @@ result.save("disparity.tif", bits=10)  # 7-10x smaller than raw, error <= 0.05 %
 
 On CUDA, small models spend more time launching GPU work from Python than computing. When you call a model
 repeatedly with the same input size, FastForks records that work once as a CUDA graph and replays it. Small detectors,
-classifiers and encoders run up to 3x faster this way, with the same outputs.
+classifiers and encoders often run 2 to 3 times faster this way, with the same outputs.
 
 On Linux each model decides this while it runs, for every input size:
 
@@ -810,7 +810,7 @@ On Linux each model decides this while it runs, for every input size:
 2. If the GPU was waiting for the launches, the next call records a graph. That call is slower.
 3. The graph stays if replaying it saves at least 5 % and its memory is at most a tenth of the GPU's.
 
-So keep the frame size fixed (or use a few sizes) and give a new size about 10 calls before you measure it. Sizes that
+So keep the frame size fixed (or use a few sizes) and give a new size about 15 calls before you measure it. Sizes that
 keep changing run normally. `model.release_graphs()` frees the memory of the graphs, `FASTFORKS_CUDA_GRAPHS=0` turns
 them off for the process, and `cuda_graphs=False` for one model where the card lists the option. A process that changes
 PyTorch's global precision or determinism settings runs without graphs.
