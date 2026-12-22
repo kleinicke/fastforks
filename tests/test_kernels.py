@@ -18,7 +18,7 @@ import torch
 
 import build_kernels
 from fastforks import KernelUnavailableError
-from fastforks._core import kernels
+from fastforks._core import kernels, registry
 from fastforks._core.kernel_symbols import expand_export_macros
 from fastforks._core.kernels import read_manifest, select_target
 from fastforks._core.licences import licence_class
@@ -201,6 +201,18 @@ def test_compat_build_matches(lib):
     assert c.build_id != m.build_id
     assert sorted(c.symbols) == sorted(m.symbols)
     assert all(f.name.startswith(f"{lib.name}-{c.build_id}-") for f in c.files.values())
+
+
+def test_families_on_cuda_12_drivers():
+    """A card that adds a library without a 12.x build takes its family off every driver before 580: build it too."""
+    manifests = [read_manifest(p) for p in LIBS.glob("*/manifest.toml")]
+    newer = {m.name for m in manifests if (m.compat or m).toolkit >= (13, 0)}
+    libs: dict[tuple[str, str], set[str]] = {}
+    for task in registry.TASKS:
+        for card, variant in registry.cards(task).values():
+            used = registry.variant_card(card, variant).cuda_kernel_libs((8, 9))
+            libs.setdefault((task, card.family), set()).update(used)
+    assert sum(bool(used) and not used & newer for used in libs.values()) >= 130
 
 
 def test_for_driver_picks_the_compat_build():
