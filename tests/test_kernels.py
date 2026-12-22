@@ -212,7 +212,7 @@ def test_families_on_cuda_12_drivers():
         for card, variant in registry.cards(task).values():
             used = registry.variant_card(card, variant).cuda_kernel_libs((8, 9))
             libs.setdefault((task, card.family), set()).update(used)
-    assert sum(bool(used) and not used & newer for used in libs.values()) >= 130
+    assert sum(bool(used) and not used & newer for used in libs.values()) >= 139
 
 
 def test_for_driver_picks_the_compat_build():
