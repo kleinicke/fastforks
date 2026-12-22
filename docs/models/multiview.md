@@ -53,7 +53,7 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 - Licence note: AnySplat's code and checkpoint are MIT; its VGGT copy (net/) is under the VGGT License (commercial use allowed). The checkpoint was fine-tuned from VGGT-1B, whose own weights are CC-BY-NC-4.0: the AnySplat authors release theirs as MIT.
 - Licence note: Upstream's Gaussian head file (vggt_dpt_gs_head.py) carries a stale Naver CC BY-NC-SA header from DUSt3R although the class used here is new code on the VGGT DPT head; this family reimplements that head (GSHead in model.py) and vendors none of the Naver-headed files.
 - Options: `long_side` = 448 (>= 14), `voxel_size` = 0.002 (>= 0.0)
-- Kernel libraries: `fastbb`, `cudnn_hacc`, `rope_affine`, `dpt_fused`
+- Kernel libraries: `fastbb`, `cudnn_hacc`, `rope_affine`, `dpt_fused`, `torch_ln`
 - Variants: `anysplat`
 - Outputs: depth, confidence, world_points, intrinsics, cam_to_world, gaussians; kind: `scale_invariant`
 - Input size: any H x W >= 1, resized or padded inside the model
@@ -82,7 +82,7 @@ CPU, float32: max |diff| <= 1.3e-05 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `anysplat` | 0.0007 / 0.0023 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `rope_affine@3329fc5fb32d:sm_120` |
+| `anysplat` | 0.0007 / 0.0023 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `rope_affine@3329fc5fb32d:sm_120`, `torch_ln@14774effda82:sm_120` |
 
 ### Limitations
 
@@ -171,7 +171,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/Robbyant/lingbot-map/blob/b9dd1b1/LICENSE.txt and https://huggingface.co/robbyant/lingbot-map (no licence field)
 - Training data: Per the README: a stage-1 bidirectional (VGGT-style) checkpoint, then streaming training; datasets are not listed
 - Options: `stream` = False (speed only), `long_side` = 518 (>= 14), `scale_frames` = 8 (>= 1), `window` = 64 (>= 1)
-- Kernel libraries: `fastbb`, `cudnn_hacc`, `rope_affine`
+- Kernel libraries: `fastbb`, `cudnn_hacc`, `dpt_fused`, `rope_affine`, `torch_ln`
 - Variants: `lingbot-map`
 - Outputs: depth, confidence, intrinsics, cam_to_world; kind: `scale_invariant`
 - Input size: any H x W >= 1, resized or padded inside the model
@@ -203,7 +203,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `lingbot-map` | 0.00046 / 0.00118 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@7d058322634d:sm_120`, `rope_affine@3329fc5fb32d:sm_120` |
+| `lingbot-map` | 0.00047 / 0.00116 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `rope_affine@3329fc5fb32d:sm_120`, `torch_ln@14774effda82:sm_120` |
 
 ### Limitations
 
@@ -551,7 +551,7 @@ Warm inference time and peak reserved GPU memory for the same input with both se
 - Training data: Per the paper (arXiv 2507.13347): a mixture of public synthetic and real multi-view datasets; DINOv2 initialisation. The README restricts the weights to non-commercial use because of the training datasets.
 - Licence note: The Pi3 code is BSD-3-Clause, but the README licenses the Pi3 weights CC-BY-NC-4.0 (non-commercial); the Hugging Face card's bsd-2-clause tag is overridden by that statement.
 - Options: `stream` = False (speed only), `pixel_limit` = 255000 (>= 196)
-- Kernel libraries: `fastbb`, `rope_affine`
+- Kernel libraries: `fastbb`, `dpt_fused`, `rope_affine`, `torch_ln`
 - Variants: `pi3`
 - Outputs: depth, confidence, world_points, cam_to_world; kind: `scale_invariant`
 - Input size: any H x W >= 1, resized or padded inside the model
@@ -584,7 +584,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `pi3` | 0.00121 / 0.0026 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `rope_affine@3329fc5fb32d:sm_120` |
+| `pi3` | 0.00146 / 0.00225 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `rope_affine@3329fc5fb32d:sm_120`, `torch_ln@14774effda82:sm_120` |
 
 ### Limitations
 
@@ -804,7 +804,7 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 - Training data: Per the paper (arXiv 2503.11651): Co3Dv2, BlendMVS, DL3DV, MegaDepth, Kubric, WildRGB, ScanNet, HyperSim, Mapillary, Habitat, Replica, MVS-Synth, PointOdyssey, Virtual KITTI, Aria Synthetic Environments, Aria Digital Twin; DINOv2 initialisation
 - Licence note: The VGGT code licence allows commercial use, but the VGGT-1B weights are CC-BY-NC-4.0; Meta's separately licensed commercial checkpoint is not packaged.
 - Options: `stream` = False (speed only), `long_side` = 518 (>= 14)
-- Kernel libraries: `vggt_rotary`, `rope_affine`, `fastbb`, `cudnn_hacc`
+- Kernel libraries: `dpt_fused`, `rope_affine`, `fastbb`, `cudnn_hacc`, `torch_ln`
 - Variants: `vggt-1b`
 - Outputs: depth, confidence, world_points, intrinsics, cam_to_world, points_confidence (in `extras`); kind: `scale_invariant`
 - Input size: any H x W >= 1, resized or padded inside the model
@@ -836,7 +836,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `vggt-1b` | 0.00055 / 0.00235 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@7d058322634d:sm_120`, `rope_affine@3329fc5fb32d:sm_120`, `vggt_rotary@41a0f01c71c3:sm_120` |
+| `vggt-1b` | 0.00058 / 0.00214 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `rope_affine@3329fc5fb32d:sm_120`, `torch_ln@14774effda82:sm_120` |
 
 ### Limitations
 

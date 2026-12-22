@@ -1,13 +1,15 @@
 """Captured decoder blocks must use their own query and key norm parameters."""
 
 import importlib
+import weakref
 
 import pytest
 import torch
 from torch import nn
 
+from fastforks._core.half import fp16_accumulate
 from fastforks.shared.pi3.net.rope import RotaryPositionEmbedding2D
-from fastforks.shared.qk_affine import cached_qk_affine, qk_rotate, rope_swap
+from fastforks.shared.qk_affine import FusedRotary, cached_qk_affine, qk_rotate, rope_swap, rotary_block
 from fastforks.shared.rope2d import add_swapped_, rope_forward
 
 
@@ -120,3 +122,71 @@ def test_affine_keeps_signed_addcmul() -> None:
     y = torch.addcmul(b * cos, rope_swap(b), sin)
     expected = torch.addcmul(y, nrm, w * cos).addcmul_(rope_swap(nrm), rope_swap(w) * sin)
     assert torch.equal(qk_rotate(nrm, w, b, cos, sin), expected)
+
+
+class _LayerScale(nn.Module):
+    def __init__(self, width: int) -> None:
+        super().__init__()
+        self.gamma = nn.Parameter(torch.rand(width))
+
+
+def _rotary_module(width: int, heads: int, *, norm: bool, scale: bool) -> nn.Module:
+    """A block with the attribute names of the vendored VGGT / Pi3 blocks."""
+    blk, a, m = nn.Module(), nn.Module(), nn.Module()
+    a.num_heads, a.scale = heads, 64**-0.5
+    a.qkv, a.proj = nn.Linear(width, 3 * width), nn.Linear(width, width)
+    a.q_norm, a.k_norm = (nn.LayerNorm(64) if norm else nn.Identity() for _ in range(2))
+    m.fc1, m.fc2 = nn.Linear(width, 4 * width), nn.Linear(4 * width, width)
+    blk.attn, blk.mlp = a, m
+    blk.norm1, blk.norm2 = nn.LayerNorm(width), nn.LayerNorm(width)
+    blk.ls1, blk.ls2 = (_LayerScale(width) if scale else nn.Identity() for _ in range(2))
+    return blk
+
+
+def test_fused_rotary_scale_follows_the_module() -> None:
+    """A block built where a freed one was (same `id`) gets its own LayerScale."""
+    kernels = object.__new__(FusedRotary)  # without the CUDA libraries
+    kernels._scales = weakref.WeakKeyDictionary()
+    for _ in range(20):
+        ls = _LayerScale(8)
+        assert torch.equal(kernels._scale(ls), ls.gamma)
+        del ls
+    assert not kernels._scales
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize(("norm", "scale"), [(True, True), (False, False)])  # aggregator / Pi3 output head blocks
+@pytest.mark.parametrize(("batch", "tokens"), [(1, 700), (3, 37)])
+def test_fused_rotary_block_matches_pytorch(batch: int, tokens: int, *, norm: bool, scale: bool) -> None:
+    """The fused passes are as close to the fp32 block as fp16 PyTorch with the runners' GEMM accumulation.
+
+    They only read the input.
+    """
+    torch.manual_seed(0)
+    heads, width = 4, 256
+    blk32 = _rotary_module(width, heads, norm=norm, scale=scale).cuda()
+    x = torch.randn(batch, tokens, width, device="cuda")
+    angle = torch.rand(batch, tokens, 1, 1, 64, device="cuda") * 6
+    tab = angle.cos(), angle.sin()
+
+    def attention(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, s: float) -> torch.Tensor:
+        o = nn.functional.scaled_dot_product_attention(*(t.transpose(1, 2) for t in (q, k, v)), scale=s)
+        return o.transpose(1, 2).reshape(batch, tokens, width)
+
+    def run(blk: nn.Module, x: torch.Tensor, fused: FusedRotary | None) -> torch.Tensor:
+        t = (tab[0].to(x.dtype), tab[1].to(x.dtype))
+        return rotary_block(blk, x, t, attention=attention, affine=lambda a: cached_qk_affine(a, {}), fused=fused)
+
+    kernels = FusedRotary(torch.device("cuda"))
+    with torch.no_grad():
+        want = run(blk32, x, None)
+        blk16, x16 = blk32.half(), x.half()
+        keep = x16.clone()
+        with fp16_accumulate():
+            plain = run(blk16, x16, None).float()
+        fused = run(blk16, x16, kernels).float()
+    assert torch.equal(x16, keep)
+    assert (fused - want).abs().mean() <= 1.1 * (plain - want).abs().mean()
+    with torch.enable_grad():  # autograd takes the PyTorch path: gradients reach the q / k projection
+        run(blk16, x16, kernels).float().sum().backward()
+    assert blk16.attn.qkv.weight.grad[: 2 * width].abs().sum() > 0

@@ -32,11 +32,10 @@ from fastforks._core.sampling import grid_sample
 from fastforks._core.upload import device_tensor
 from fastforks.flow._raft import coords_grid
 from fastforks.flow._runner import Forward, Runner
-from fastforks.kernels import vggt_rotary
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import TunablePairGraph
 from fastforks.shared.depth_anything_v2 import FastViT, vit_large
-from fastforks.shared.qk_affine import cached_qk_affine, qk_rotate, rotary_block
+from fastforks.shared.qk_affine import FusedRotary, cached_qk_affine, rotary_block
 from fastforks.shared.sine_position import add_uv_position_, eager_uv
 
 from .net.megaflow import MegaFlow, slice_expand_and_flatten
@@ -48,6 +47,7 @@ if TYPE_CHECKING:
 
     from fastforks._core.kernels import CubinModule
     from fastforks.flow._runner import Context
+    from fastforks.kernels.dpt_fused import DptFused
 
 PATCH = 14  # fixed: the ViT patch size
 WIDTH = 952  # fixed: upstream `fix_width`, the aggregator's trained input width
@@ -141,7 +141,7 @@ class _Fast(TunablePairGraph, Runner):
     dtypes = ("float32", "float16")
     Params = Params
     gacc = False  # fp16-accumulate GEMMs
-    qk_fused = False  # kernels runners: rope_affine fuses the q/k group_norm into the RoPE pass
+    rotary: FusedRotary | None = None  # kernels runners: the blocks' GEMMs and q/k norm + RoPE in fused passes
 
     def __init__(self, ctx: Context) -> None:
         """Build the network; for float16 convert it."""
@@ -195,13 +195,9 @@ class _Fast(TunablePairGraph, Runner):
         sin = torch.cat([F.embedding(q[..., 0], sc), F.embedding(q[..., 1], sc)], -1) * sgn
         return cos[:, :, None, None], sin[:, :, None, None]
 
-    rotate = staticmethod(qk_rotate)
-
     def block(self, blk: Any, x: torch.Tensor, tab: tuple[torch.Tensor, torch.Tensor]) -> torch.Tensor:  # noqa: ANN401 - vendored Block
         """Apply the shared rotary block with this runner's attention implementation."""
-        return rotary_block(
-            blk, x, tab, attention=self.attention, affine=self.qk_affine, rotate=self.rotate, fused=self.qk_fused
-        )
+        return rotary_block(blk, x, tab, attention=self.attention, affine=self.qk_affine, fused=self.rotary)
 
     def aggregate(self, x: torch.Tensor, b: int) -> list[torch.Tensor | None]:
         """Upstream `extract_feature` in fp16 on `[B*2, 3, h, w]`: the token lists of `LAYERS` (others `None`)."""
@@ -314,7 +310,7 @@ class Portable(_Fast):
         return Forward(self.net, lambda _net, image1, image2: self.forward(image1, image2))
 
 
-def _fast_patch_embed(pe: nn.Module, attn: str) -> FastViT:
+def _fast_patch_embed(pe: nn.Module, attn: str, fused: DptFused) -> FastViT:
     """The aggregator's DINOv2 (ViT-L/14, 4 registers) rebuilt as the shared ViT -> fast fp16 path (`fastbb` flash)."""
     with torch.device("meta"):
         vit = vit_large(
@@ -327,7 +323,7 @@ def _fast_patch_embed(pe: nn.Module, attn: str) -> FastViT:
             init_values=1.0,
         )
     vit.load_state_dict(pe.state_dict(), strict=True, assign=True)
-    return FastViT(vit.eval(), attn, None)
+    return FastViT(vit.eval(), attn, None, fused=fused)
 
 
 def _kernel_lookup(k: CubinModule, f0: torch.Tensor, f1: torch.Tensor) -> Callable[[torch.Tensor], torch.Tensor]:
@@ -345,8 +341,6 @@ class Kernels(_Fast):
     """`fastbb` flash attention + fast DINOv2, fp16-accumulate GEMMs and convs, on-the-fly correlation windows."""
 
     gacc = True
-    qk_fused = True  # rope_affine: the q/k group_norm fused into the RoPE pass
-    rotate = staticmethod(vggt_rotary.apply)
 
     def __init__(self, ctx: Context) -> None:
         """Build the network, convert it and bind the kernels."""
@@ -354,11 +348,11 @@ class Kernels(_Fast):
         from fastforks.kernels import cudnn_hacc, fastbb, raft_flow  # noqa: PLC0415 - kernels only
 
         fastbb.load(ctx.device)
-        vggt_rotary.load(ctx.device)
+        self.rotary = FusedRotary(ctx.device)
         self.flash, self.check_flash64 = fastbb.Flash64("hh"), fastbb.check_flash64
         cudnn_hacc.load(ctx.device)
         net: Any = self.net
-        self.patch_embed = _fast_patch_embed(net.patch_embed, "hh")
+        self.patch_embed = _fast_patch_embed(net.patch_embed, "hh", self.rotary.dpt)
         net.patch_embed = nn.Identity().eval()  # the fast copy owns the weights now
         if sum(cudnn_hacc.route_convs(m) for m in (net.flow_head, net.backbone)) == 0:
             msg = "MegaFlow kernels: no conv routed through cudnn_hacc"

@@ -34,7 +34,7 @@ from fastforks.multiview._runner import Forward, Runner, invert
 from fastforks.multiview._weights import assign_inference_weights
 from fastforks.shared import mlx_wrap
 from fastforks.shared.depth_anything_v2 import FastViT, vit_large
-from fastforks.shared.qk_affine import cached_qk_affine, norm_rotate, qk_rotate, rotary_block
+from fastforks.shared.qk_affine import FusedRotary, cached_qk_affine, rotary_block
 from fastforks.shared.rope2d import rope_forward
 from fastforks.shared.sine_position import dpt_position
 from fastforks.shared.unique_indices import voxel_groups
@@ -309,7 +309,7 @@ class _Fast(_Base):
 
     attn = "sdpa"
     gacc = False
-    qk_fused = False  # kernels runners: rope_affine fuses the q/k group_norm into the RoPE pass
+    rotary: FusedRotary | None = None  # kernels runners: the blocks' GEMMs and q/k norm + RoPE in fused passes
 
     def __init__(self, ctx: Context) -> None:
         super().__init__(ctx)
@@ -354,13 +354,10 @@ class _Fast(_Base):
         sin = torch.cat([F.embedding(q[..., 0], sc), F.embedding(q[..., 1], sc)], -1) * sgn
         return cos[:, :, None, None], sin[:, :, None, None]
 
-    rotate = staticmethod(qk_rotate)
-
     def block(self, blk: Any, x: torch.Tensor, tab: tuple[torch.Tensor, torch.Tensor]) -> torch.Tensor:  # noqa: ANN401 - vendored Block
         """Apply the shared rotary block with this runner's attention implementation."""
-        return rotary_block(
-            blk, x, tab, attention=self.attention, affine=self.qk_affine, rotate=self.rotate, fused=self.qk_fused
-        )
+        fused = self.rotary if self._use_fp16_gemm() else None
+        return rotary_block(blk, x, tab, attention=self.attention, affine=self.qk_affine, fused=fused)
 
     def aggregate(self, images: torch.Tensor) -> tuple[list[torch.Tensor | None], int]:
         """Upstream `Aggregator.forward` in fp16 -> (cached token lists, patch start index)."""
@@ -471,15 +468,13 @@ class Kernels(_Fast):
     """`fastbb` flash attention (fp16 accumulation), fp16-accumulate `dpt_fused` GEMMs, cuDNN half-acc DPT convs."""
 
     gacc = True
-    qk_fused = True
 
     def __init__(self, ctx: Context) -> None:  # noqa: D107
         super().__init__(ctx)
-        from fastforks.kernels import cudnn_hacc, dpt_fused, fastbb  # noqa: PLC0415 - kernels only
+        from fastforks.kernels import cudnn_hacc, fastbb  # noqa: PLC0415 - kernels only
 
         fastbb.load(ctx.device)
-        self.dpt = dpt_fused.load(ctx.device)
-        self._scales: dict[int, torch.Tensor] = {}
+        self.rotary = FusedRotary(ctx.device)
         self.flash, self.check_flash64 = fastbb.Flash64("hh"), fastbb.check_flash64
         cudnn_hacc.load(ctx.device)
         agg: Any = self.net.aggregator
@@ -491,16 +486,6 @@ class Kernels(_Fast):
         if sum(cudnn_hacc.route_convs(m) for m in convs) == 0:
             msg = "AnySplat kernels: no DPT conv routed through cudnn_hacc"
             raise RuntimeError(msg)
-
-    @staticmethod
-    def rotate(
-        nrm: torch.Tensor, w: torch.Tensor, bb: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor, /
-    ) -> torch.Tensor:
-        """`rope_affine`: the same four fp16 roundings in one pass (the chain when an operand is not supported)."""
-        from fastforks.kernels import rope_affine  # noqa: PLC0415 - kernels only
-
-        out = None if torch.is_grad_enabled() else rope_affine.apply(nrm, w, bb, cos, sin)
-        return _Fast.rotate(nrm, w, bb, cos, sin) if out is None else out
 
     def patch_tokens(self, x: torch.Tensor) -> torch.Tensor:
         """The shared fast DINOv2 (`FastViT`) on the aggregator's patch embed weights."""
@@ -515,32 +500,6 @@ class Kernels(_Fast):
         b, n, h, d = q.shape
         self.check_flash64(q, k, v)
         return self.flash(q, k, v, scale).view(b, n, h * d)
-
-    def block(self, blk: Any, x: torch.Tensor, tab: tuple[torch.Tensor, torch.Tensor]) -> torch.Tensor:  # noqa: ANN401 - vendored Block
-        """`_Fast.block` on `dpt_fused` GEMMs: fc1 + GELU and both LayerScale residuals in the epilogues (fp16 acc)."""
-        if torch.is_grad_enabled() or not self._use_fp16_gemm():
-            return super().block(blk, x, tab)
-        k, a, m = self.dpt, blk.attn, blk.mlp
-        bsz, n, c = x.shape
-        nh, d = a.num_heads, c // a.num_heads
-        xn = blk.norm1(x)
-        qk = k.gemm(xn, a.qkv.weight[: 2 * c], a.qkv.bias[: 2 * c])  # contiguous q|k: no copy for group_norm
-        v = k.gemm(xn, a.qkv.weight[2 * c :], a.qkv.bias[2 * c :]).view(bsz, n, nh, d)
-        del xn
-        qk = norm_rotate(qk.view(bsz, n, 2, nh, d), self.qk_affine(a), tab, a.q_norm.eps, self.rotate, fused=True)
-        o = self.attention(qk[:, :, 0], qk[:, :, 1], v, a.scale)
-        del qk, v
-        x = k.gemm(o, a.proj.weight, a.proj.bias, scale=self._scale(blk.ls1), res=x)
-        del o
-        hid = k.gemm(blk.norm2(x), m.fc1.weight, m.fc1.bias, act=k.gelu)
-        return k.gemm(hid, m.fc2.weight, m.fc2.bias, scale=self._scale(blk.ls2), res=x, out=x)
-
-    def _scale(self, ls: Any) -> torch.Tensor:  # noqa: ANN401 - vendored LayerScale
-        """The LayerScale `gamma` in fp32 (the epilogue scales in fp32), cached per module."""
-        s = self._scales.get(id(ls))
-        if s is None:
-            s = self._scales[id(ls)] = ls.gamma.detach().float().contiguous()
-        return s
 
 
 class _Upstream(Portable):

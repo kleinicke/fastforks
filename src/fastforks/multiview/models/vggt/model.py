@@ -10,7 +10,8 @@ predicted: VGGT normalises the scene).
 The fp16 and kernels paths are `vggt/fast.py` (`FastVGGT`): aggregator in pure fp16 (no autocast), q/k LayerNorm
 + 2D RoPE in 4 full passes (affine-free group_norm over q and k, LN affine folded into per-token RoPE tables), DPT heads
 fp16 channels-last except the last 1x1 conv + activation (fp32), camera head fp32. Kernels: the `fastbb` head-dim-64
-flash kernel with fp16 accumulation, fp16-accumulate GEMMs and cuDNN fp16-accumulate convs in the DPT heads.
+flash kernel with fp16 accumulation, fp16-accumulate GEMMs with GELU / LayerScale / residual epilogues (`dpt_fused`),
+q/k LayerNorm + RoPE in one pass (`rope_affine`) and cuDNN fp16-accumulate convs in the DPT heads.
 """
 
 from __future__ import annotations
@@ -29,13 +30,12 @@ from fastforks._core.half import fp16_accumulate
 from fastforks._core.mlx_cast import to_run_dtype
 from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
-from fastforks.kernels import vggt_rotary
 from fastforks.multiview._runner import Forward, Runner, TunableViews, invert
 from fastforks.multiview._weights import assign_inference_weights
 from fastforks.shared import mlx_wrap
 from fastforks.shared.depth_anything_v2 import FastViT, vit_large
 from fastforks.shared.host_blocks import StreamedModuleList
-from fastforks.shared.qk_affine import cached_qk_affine, qk_rotate, rotary_block
+from fastforks.shared.qk_affine import FusedRotary, cached_qk_affine, rotary_block
 from fastforks.shared.rope2d import rope_forward
 from fastforks.shared.sine_position import dpt_position
 
@@ -48,6 +48,7 @@ from .params import PATCH, Params, network_size
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
+    from fastforks.kernels.dpt_fused import DptFused
     from fastforks.multiview._runner import Context
 
 EMBED = 1024  # fixed: the aggregator width (one checkpoint)
@@ -195,7 +196,7 @@ class _Fast(_Base):
 
     attn = "sdpa"
     gacc = False
-    qk_fused = False  # kernels runners: rope_affine fuses the q/k group_norm into the RoPE pass
+    rotary: FusedRotary | None = None  # kernels runners: the blocks' GEMMs and q/k norm + RoPE in fused passes
 
     def __init__(self, ctx: Context) -> None:
         super().__init__(ctx)
@@ -249,13 +250,9 @@ class _Fast(_Base):
         # in the run dtype: the MLX twin's float32 tables would lift a float16 replay to float32
         return to_run_dtype(cos, self.dt)[:, :, None, None], to_run_dtype(sin, self.dt)[:, :, None, None]
 
-    rotate = staticmethod(qk_rotate)
-
     def block(self, blk: Any, x: torch.Tensor, tab: tuple[torch.Tensor, torch.Tensor]) -> torch.Tensor:  # noqa: ANN401 - vendored Block
         """Apply the shared rotary block with this runner's attention implementation."""
-        return rotary_block(
-            blk, x, tab, attention=self.attention, affine=self.qk_affine, rotate=self.rotate, fused=self.qk_fused
-        )
+        return rotary_block(blk, x, tab, attention=self.attention, affine=self.qk_affine, fused=self.rotary)
 
     def _blocks(self, pos: torch.Tensor, b: int, s: int, p: int) -> Iterator[Callable[[torch.Tensor], torch.Tensor]]:
         """Yield each frame/global operation in execution order so its upload buffer stays live until use."""
@@ -404,8 +401,8 @@ class MetalKernels(Portable):
         return x.addcmul_(o, blk.ls2.gamma)
 
 
-def fast_patch_embed(pe: nn.Module, attn: str) -> FastViT:
-    """The aggregator's DINOv2 (ViT-L/14, 4 registers) rebuilt as the shared ViT -> fast fp16 path (`fastbb` flash)."""
+def fast_patch_embed(pe: nn.Module, attn: str, fused: DptFused) -> FastViT:
+    """The aggregator's DINOv2 (ViT-L/14, 4 registers) as the shared fast ViT (`fastbb` flash, `dpt_fused` GEMMs)."""
     with torch.device("meta"):
         vit = vit_large(
             img_size=518,
@@ -417,15 +414,13 @@ def fast_patch_embed(pe: nn.Module, attn: str) -> FastViT:
             init_values=1.0,
         )
     vit.load_state_dict(pe.state_dict(), strict=True, assign=True)
-    return FastViT(vit.eval(), attn, None)
+    return FastViT(vit.eval(), attn, None, fused=fused)
 
 
 class Kernels(_VGGT):
     """`fastbb` flash attention (fp16 accumulation), fp16-accumulate GEMMs, cuDNN half-acc DPT convs."""
 
     gacc = True
-    qk_fused = True  # rope_affine: the q/k group_norm fused into the RoPE pass
-    rotate = staticmethod(vggt_rotary.apply)
 
     def encoded_scene(
         self, images: torch.Tensor, encode: Callable[[torch.Tensor], torch.Tensor], *, point_maps: bool = True
@@ -446,10 +441,11 @@ class Kernels(_VGGT):
         from fastforks.kernels import cudnn_hacc, fastbb  # noqa: PLC0415 - kernels only
 
         fastbb.load(ctx.device)
+        self.rotary = FusedRotary(ctx.device)
         self.flash, self.check_flash64 = fastbb.Flash64("hh"), fastbb.check_flash64
         cudnn_hacc.load(ctx.device)
         agg: Any = self.net.aggregator
-        self.patch_embed = fast_patch_embed(agg.patch_embed, "hh")
+        self.patch_embed = fast_patch_embed(agg.patch_embed, "hh", self.rotary.dpt)
         agg.patch_embed = nn.Identity().eval()  # the fast copy owns the weights now
         if sum(cudnn_hacc.route_convs(h) for h in (self.net.depth_head, self.net.point_head)) == 0:
             msg = "VGGT kernels: no DPT conv routed through cudnn_hacc"

@@ -42,6 +42,7 @@ from fastforks.multiview.models.vggt.net.heads.head_act import activate_pose
 from fastforks.multiview.models.vggt.net.utils.pose_enc import pose_encoding_to_extri_intri
 from fastforks.shared import mlx_wrap
 from fastforks.shared.host_blocks import StreamedModuleList
+from fastforks.shared.qk_affine import FusedRotary
 from fastforks.shared.rope2d import rope_forward
 from fastforks.shared.sine_position import dpt_position
 
@@ -284,12 +285,14 @@ class _Fast(vggt._Fast):  # noqa: SLF001 - the VGGT fast path is this family's b
         a = blk.attn
         bsz, n, c = x.shape
         nh, d = a.num_heads, c // a.num_heads
+        fused = None if torch.is_grad_enabled() else self.rotary
+        linear = F.linear if fused is None else fused.linear
         xn = blk.norm1(x)
-        qk = F.linear(xn, a.qkv.weight[: 2 * c], a.qkv.bias[: 2 * c])
+        qk = linear(xn, a.qkv.weight[: 2 * c], a.qkv.bias[: 2 * c])
         w, bb = self._gaff[i]
         cos, sin = tab
         y = None
-        if self.qk_fused and not torch.is_grad_enabled() and cos.numel() == bsz * n * d:
+        if fused is not None and cos.numel() == bsz * n * d:
             from fastforks.kernels import rope_affine  # noqa: PLC0415 - kernels runners only
 
             # the four ops below in one pass, rounded the same
@@ -301,8 +304,11 @@ class _Fast(vggt._Fast):  # noqa: SLF001 - the VGGT fast path is this family's b
             y = torch.addcmul(y * cos, y.roll(32, -1), sin)
         kb, vb = kv
         kb[:, put] = y[:, :, 1]
-        vb[:, put] = F.linear(xn, a.qkv.weight[2 * c :], a.qkv.bias[2 * c :]).view(bsz, n, nh, d)
-        o = F.linear(self.gattention(y[:, :, 0], kb[:, keys], vb[:, keys], a.scale), a.proj.weight, a.proj.bias)
+        vb[:, put] = linear(xn, a.qkv.weight[2 * c :], a.qkv.bias[2 * c :]).view(bsz, n, nh, d)
+        o = self.gattention(y[:, :, 0], kb[:, keys], vb[:, keys], a.scale)
+        if fused is not None:
+            return fused.residuals(blk, x, o)
+        o = F.linear(o, a.proj.weight, a.proj.bias)
         x = torch.addcmul(x, o, blk.ls1.gamma)
         m = blk.mlp
         o = F.linear(F.gelu(F.linear(blk.norm2(x), m.fc1.weight, m.fc1.bias)), m.fc2.weight, m.fc2.bias)
@@ -359,7 +365,7 @@ class _Fast(vggt._Fast):  # noqa: SLF001 - the VGGT fast path is this family's b
             # per-frame tables `[nf, P, 1, 1, 64]`: the fused q / k norm + RoPE kernel reads one row per token
             tfn = (
                 tf
-                if nf == 1 or not self.qk_fused
+                if nf == 1 or self.rotary is None
                 else (tf[0].expand(nf, -1, -1, -1, -1).contiguous(), tf[1].expand(nf, -1, -1, -1, -1).contiguous())
             )
             slots = cache.step(fr)
@@ -453,7 +459,6 @@ class Kernels(_Fast):
     """VGGT's kernels: `fastbb` flash (frame blocks, scale frames), fp16-accumulate GEMMs, cuDNN half-acc DPT convs."""
 
     gacc = True
-    qk_fused = True
     _reuse_pending = True
     patch_tokens = vggt.Kernels.patch_tokens
     attention = vggt.Kernels.attention
@@ -463,10 +468,11 @@ class Kernels(_Fast):
         from fastforks.kernels import fastbb  # noqa: PLC0415 - kernels only
 
         fastbb.load(ctx.device)
+        self.rotary = FusedRotary(ctx.device)
         self.flash, self.check_flash64 = fastbb.Flash64("hh"), fastbb.check_flash64
         cudnn_hacc.load(ctx.device)
         agg = self.net.aggregator
-        self.patch_embed = vggt.fast_patch_embed(agg.patch_embed, "hh")
+        self.patch_embed = vggt.fast_patch_embed(agg.patch_embed, "hh", self.rotary.dpt)
         agg.patch_embed = nn.Identity().eval()  # the fast copy owns the weights now
         if cudnn_hacc.route_convs(self.net.depth_head) == 0:
             msg = "LingBot-Map kernels: no DPT conv routed through cudnn_hacc"

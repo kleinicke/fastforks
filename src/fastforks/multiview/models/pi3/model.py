@@ -33,7 +33,7 @@ from fastforks.shared import mlx_wrap
 from fastforks.shared.depth_anything_v2 import FastViT, vit_large
 from fastforks.shared.host_blocks import StreamedModuleList
 from fastforks.shared.pi3.net.rope import RotaryPositionEmbedding2D
-from fastforks.shared.qk_affine import cached_qk_affine, rotary_block
+from fastforks.shared.qk_affine import FusedRotary, cached_qk_affine, rotary_block
 from fastforks.shared.rope2d import rope_forward
 
 from .net.pi3 import Pi3
@@ -136,7 +136,7 @@ def _staged_block(
 class _Fast(TunableViews, _Base):
     """fp16 encoder + decoder with fused q/k-norm + RoPE, fp32 patch and camera heads (see the module docstring)."""
 
-    qk_fused = False  # kernels runners: rope_affine fuses the q/k group_norm into the RoPE pass
+    rotary: FusedRotary | None = None  # kernels runners: the blocks' GEMMs and q/k norm + RoPE in fused passes
 
     def __init__(self, ctx: Context) -> None:
         super().__init__(ctx)
@@ -188,7 +188,7 @@ class _Fast(TunableViews, _Base):
 
     def block(self, blk: Any, x: torch.Tensor, tab: tuple[torch.Tensor, torch.Tensor]) -> torch.Tensor:  # noqa: ANN401 - vendored BlockRope
         """Apply the shared rotary block with this runner's attention implementation."""
-        return rotary_block(blk, x, tab, attention=self.attention, affine=self.qk_affine, fused=self.qk_fused)
+        return rotary_block(blk, x, tab, attention=self.attention, affine=self.qk_affine, fused=self.rotary)
 
     def head(self, dec: Any, h: torch.Tensor, tab: tuple[torch.Tensor, torch.Tensor]) -> torch.Tensor:  # noqa: ANN401 - vendored TransformerDecoder
         """Upstream `TransformerDecoder.forward` (5 RoPE blocks, per view)."""
@@ -279,13 +279,12 @@ class Portable(_Fast):
 class Kernels(_Fast):
     """The shared fast DINOv2, `fastbb` flash attention (fp16 accumulation), fp16-accumulate GEMMs."""
 
-    qk_fused = True
-
     def __init__(self, ctx: Context) -> None:  # noqa: D107
         super().__init__(ctx)
         from fastforks.kernels import fastbb  # noqa: PLC0415 - kernels only
 
         fastbb.load(ctx.device)
+        self.rotary = FusedRotary(ctx.device)
         self.flash, self.check_flash64 = fastbb.Flash64("hh"), fastbb.check_flash64
         enc = self.net.encoder
         with torch.device("meta"):
@@ -300,7 +299,7 @@ class Kernels(_Fast):
             )
         del vit.mask_token  # Pi3's encoder removes the unused masking token.
         vit.load_state_dict(enc.state_dict(), strict=True, assign=True)
-        self.encoder = FastViT(vit.eval(), "hh", None)
+        self.encoder = FastViT(vit.eval(), "hh", None, fused=self.rotary.dpt)
         self.net.encoder = nn.Identity().eval()  # the fast copy owns the weights now
 
     def predict(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
