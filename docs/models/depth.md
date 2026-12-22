@@ -519,7 +519,7 @@ CPU, float32: max |diff| <= 0.0001 vs the original. GPU, float16 (the default), 
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `depthfm-v1` | 0.00687 / 0.02474 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `flash_hacc@22094ea725f8:sm_120`, `group_silu@235de3003a5f:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
+| `depthfm-v1` | 0.00687 / 0.02474 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `flash_hacc@8f1771df409d:sm_120`, `group_silu@235de3003a5f:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
 
 ### Limitations
 
@@ -642,8 +642,8 @@ CPU, float32: max |diff| <= 1e-05 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `lotus-normal-g-v1-1` | 0.00031 / 0.00124 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `flash_hacc@22094ea725f8:sm_120`, `group_silu@235de3003a5f:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
-| `lotus-normal-d-v1-1` | 0.00037 / 0.00138 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `flash_hacc@22094ea725f8:sm_120`, `group_silu@235de3003a5f:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
+| `lotus-normal-g-v1-1` | 0.00031 / 0.00124 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `flash_hacc@8f1771df409d:sm_120`, `group_silu@235de3003a5f:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
+| `lotus-normal-d-v1-1` | 0.00037 / 0.00138 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `flash_hacc@8f1771df409d:sm_120`, `group_silu@235de3003a5f:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
 
 ### Limitations
 
@@ -703,7 +703,7 @@ CPU, float32: max |diff| <= 0.0001 vs the original. GPU, float16 (the default), 
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `marigold-depth-v1-1` | 0.00029 / 0.0007 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `flash_hacc@22094ea725f8:sm_120`, `group_silu@235de3003a5f:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
+| `marigold-depth-v1-1` | 0.00029 / 0.0007 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `flash_hacc@8f1771df409d:sm_120`, `group_silu@235de3003a5f:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
 
 ### Limitations
 
@@ -760,7 +760,7 @@ CPU, float32: max |diff| <= 1e-05 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `marigold-normals-lcm-v0-1` | 0.00031 / 0.00129 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `flash_hacc@22094ea725f8:sm_120`, `group_silu@235de3003a5f:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
+| `marigold-normals-lcm-v0-1` | 0.00031 / 0.00129 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `flash_hacc@8f1771df409d:sm_120`, `group_silu@235de3003a5f:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
 
 ### Limitations
 
@@ -932,7 +932,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/isl-org/MiDaS/blob/454597711a62eabcbf7d1e89f3fb9f569051ac9b/LICENSE (weights are release assets of the same repository)
 - Training data: KITTI stereo / optical flow 2012 / 2015, NYU Depth V2, MegaDepth (Internet photo collections with SfM / MVS depth), TartanAir, not stated by the authors (12 datasets (ReDWeb, DIML, Movies, MegaDepth, WSVD, TartanAir, HRWSI, ApolloScape, BlendedMVS, IRS, KITTI, NYU Depth V2) per the MiDaS v3.1 paper (arXiv 2307.14460))
 - Options: `input_size` = 512 (>= 32)
-- Kernel libraries: `cudnn_hacc`
+- Kernel libraries: `cudnn_hacc`, `bilinear_cl`, `dpt_fused`, `flash_hacc`, `torch_ln`
 - Variants: `midas-dpt-beit-large-512`
 - Outputs: inverse_depth; kind: `affine_invariant_inverse`
 - Input size: any H x W >= 8, resized or padded inside the model
@@ -961,7 +961,7 @@ CPU, float32: max |diff| <= 0.02 vs the original. GPU, float16 (the default), po
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `midas-dpt-beit-large-512` | 0.00213 / 0.00388 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400` |
+| `midas-dpt-beit-large-512` | 0.00208 / 0.00379 | RTX 5060 Ti, torch 2.14.1+cu130 | `bilinear_cl@3306a46992a1:sm_120`, `cudnn_hacc@cudnn92400`, `dpt_fused@2dd983796ead:sm_120`, `flash_hacc@8f1771df409d:sm_120`, `torch_ln@14774effda82:sm_120` |
 
 </details>
 
@@ -1381,7 +1381,7 @@ CPU, float32: max |diff| <= 1e-05 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `stablenormal-turbo` | 0.00027 / 0.00119 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `flash_hacc@22094ea725f8:sm_120`, `group_silu@235de3003a5f:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
+| `stablenormal-turbo` | 0.00027 / 0.00119 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `flash_hacc@8f1771df409d:sm_120`, `group_silu@235de3003a5f:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
 
 ### Limitations
 
@@ -1681,7 +1681,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/isl-org/ZoeDepth/blob/d87f17b2f5fdcb174cf4fb115491f4a6c60de152/LICENSE (weights are release assets of the same repository)
 - Training data: NYU Depth V2, KITTI stereo / optical flow 2012 / 2015, MegaDepth (Internet photo collections with SfM / MVS depth), TartanAir, not stated by the authors (MiDaS v3.1 BEiT-L relative-depth pre-training on 12 datasets, then metric fine-tuning on NYU Depth V2 and KITTI (ZoeDepth paper, arXiv 2302.12288))
 - Options: `pad_input` = True, `flip` = True
-- Kernel libraries: `cudnn_hacc`, `bilinear_cl`, `zoe_attractor`
+- Kernel libraries: `cudnn_hacc`, `bilinear_cl`, `dpt_fused`, `flash_hacc`, `torch_ln`, `zoe_attractor`
 - Variants: `zoedepth-nk`
 - Outputs: depth; kind: `metric`
 - Input size: any H x W >= 8, resized or padded inside the model
@@ -1711,7 +1711,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `zoedepth-nk` | 0.00045 / 0.00078 | RTX 5060 Ti, torch 2.14.1+cu130 | `bilinear_cl@3306a46992a1:sm_120`, `cudnn_hacc@cudnn92400`, `zoe_attractor@b704183970ec:sm_120` |
+| `zoedepth-nk` | 0.00079 / 0.00111 | RTX 5060 Ti, torch 2.14.1+cu130 | `bilinear_cl@3306a46992a1:sm_120`, `cudnn_hacc@cudnn92400`, `dpt_fused@2dd983796ead:sm_120`, `flash_hacc@8f1771df409d:sm_120`, `torch_ln@14774effda82:sm_120`, `zoe_attractor@b704183970ec:sm_120` |
 
 ### Limitations
 

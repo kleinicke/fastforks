@@ -19,7 +19,7 @@ from fastforks._core.errors import InputError
 from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
 from fastforks.depth._runner import Forward, Runner
-from fastforks.kernels import bilinear_cl, cudnn_hacc, zoe_attractor
+from fastforks.kernels import bilinear_cl, zoe_attractor
 from fastforks.shared import mlx_wrap
 from fastforks.shared.midas_beit import HEAD_SCALE, dpt_beit_large, scale_head, use_sdpa_attention
 from fastforks.shared.midas_beit import load as load_state
@@ -232,7 +232,7 @@ def _head(zoe: ZoeDepthNK, feats: Sequence[torch.Tensor]) -> torch.Tensor:
 
 
 class Kernels(Runner):
-    """fp16 BEiT and DPT decoder (SDPA, fp16-accumulating GEMMs and cuDNN convs), both passes as one batch.
+    """fp16 BEiT (fused GEMMs, flash attention) and DPT decoder (cuDNN convs), both passes as one batch.
 
     The NK head runs under fp16 autocast with upstream's memory-efficient attractor loop (faster and smaller than the
     vectorised path on an RTX 5060 Ti: 88.6 vs 97.8 ms, 1733 vs 2392 MiB peak on a 1482 x 994 image), three tensor
@@ -245,8 +245,6 @@ class Kernels(Runner):
     def __init__(self, ctx: Context) -> None:
         """Build the network and convert it."""
         super().__init__(ctx)
-        cudnn_hacc.load(ctx.device)
-        bilinear_cl.load(ctx.device)
         zoe_attractor.load(ctx.device)
         self.net = _net(ctx)
         to_kernels(self.net.core.core)
@@ -267,7 +265,7 @@ class Kernels(Runner):
         x = (F.interpolate(xs, (int(h), int(w)), mode="bilinear", align_corners=True) - 0.5) / 0.5
         midas = self.net.core.core
         with fp16_accumulate():
-            feats = decoder(midas, encode(midas, x), int(h), int(w), resize=bilinear_cl.interpolate)
+            feats = decoder(midas, encode(midas, x), int(h), int(w))
         with torch.autocast("cuda", dtype=torch.float16):
             return _head(self.net, feats)
 

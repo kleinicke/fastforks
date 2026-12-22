@@ -22,7 +22,7 @@ from fastforks.depth.models.unidepth_v2.params import RATIO_BOUNDS
 from fastforks.depth.models.unidepth_v2.params import geometry as _geometry
 from fastforks.depth.models.unik3d import model as unik3d_model
 from fastforks.shared.midas_beit import _torch as midas_beit  # the module that holds the index cache
-from fastforks.shared.midas_beit.net.beit import Attention
+from fastforks.shared.midas_beit.net.beit import Attention, Block
 from synth import image
 from test_golden import HEAVY_CPU
 
@@ -316,6 +316,26 @@ def test_odd_size(ref):
     out = _map(_load(ref)(image(97, 131)))
     assert out.shape == (97, 131)
     assert torch.isfinite(out).all()
+
+
+@pytest.mark.gpu
+def test_fused_beit_block_matches_pytorch():
+    """Fused GEMMs and the bias-table attention are as close to float32 as the fp16 modules; the input is kept."""
+    from fastforks.kernels import dpt_fused  # noqa: PLC0415
+    from fastforks.shared.midas_beit import fast  # noqa: PLC0415
+
+    torch.manual_seed(2)
+    blk = Block(128, 2, 4.0, 0.5, (4, 4)).cuda().eval()
+    torch.nn.init.normal_(blk.attn.relative_position_bias_table)
+    x = torch.randn(2, 5 * 7 + 1, 128, device="cuda")
+    with torch.inference_mode():
+        want = blk(x, (80, 112))
+        fused = fast._FusedBlock(blk, dpt_fused.load(x.device))
+        blk.half()
+        half = x.half()
+        plain, got = blk(half, (80, 112)), fused(blk, half, (80, 112))
+    assert torch.equal(half, x.half())
+    assert (got - want).abs().mean() <= 1.1 * (plain - want).abs().mean()
 
 
 def test_beit_index_cache_bounded(monkeypatch):

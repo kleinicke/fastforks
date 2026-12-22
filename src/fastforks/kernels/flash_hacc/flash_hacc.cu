@@ -94,8 +94,10 @@ __device__ __forceinline__ __half* tile_ptr(__half* base, int row, int chunk) {
         return base + row * RS + (chunk << 3);
 }
 
-// RP: a decomposed relative-position bias is added to the scores, bias[i][j] = relh[i][j / kwid] + relw[i][j % kwid]
+// RP 1: a decomposed relative-position bias is added to the scores, bias[i][j] = relh[i][j / kwid] + relw[i][j % kwid]
 // (rs: relh, relw (b, h, n) strides; both tables fp16 with the table width last; kwid and ww even).
+// RP 2: BEiT's bias table per head, h[head * rs[0] + entry]: token 0 is the class token, the others a grid kwid wide;
+// (2 rows - 1)(2 kwid - 1) entries by the offset query - key, then class -> any, any -> class, class -> class.
 struct Rel {
     const __half* h;
     const __half* w;
@@ -103,7 +105,7 @@ struct Rel {
     int kwid;
 };
 
-template <int DH, int MT, bool RP, bool S32>
+template <int DH, int MT, int RP, bool S32>
 __device__ __forceinline__ void flash(const __half* __restrict__ q, const __half* __restrict__ k,
                                       const __half* __restrict__ v, __half* __restrict__ o, const int64_t* st, int nq,
                                       int nk, float scale_log2, Rel rel = Rel{nullptr, nullptr, nullptr, 1}) {
@@ -125,11 +127,24 @@ __device__ __forceinline__ void flash(const __half* __restrict__ q, const __half
     const __half* rh = rel.h;
     const __half* rw = rel.w;
     int64_t rhn = 0, rwn = 0;
-    if (RP) {
+    int center[MT][2];  // RP 2: a query row's entry for the key at grid (0, 0); -1: the class token
+    const int span = 2 * rel.kwid - 1, last = RP == 2 ? (2 * ((nk - 1) / rel.kwid) - 1) * span : 0;
+    const unsigned per_row = 0xffffffffu / unsigned(rel.kwid) + 1;  // x / kwid = umulhi(x, per_row)
+    if constexpr (RP == 1) {
         rh += b * rel.rs[0] + h * rel.rs[1];
         rw += b * rel.rs[3] + h * rel.rs[4];
         rhn = rel.rs[2];
         rwn = rel.rs[5];
+    } else if constexpr (RP == 2) {
+        rh += h * rel.rs[0];
+#pragma unroll
+        for (int mt = 0; mt < MT; ++mt) {
+#pragma unroll
+            for (int r = 0; r < 2; ++r) {
+                int cell = min(q0 + warp * 16 * MT + mt * 16 + (lane >> 2) + 8 * r, nq - 1) - 1;
+                center[mt][r] = cell < 0 ? -1 : cell + cell / rel.kwid * (rel.kwid - 1) + last / 2;
+            }
+        }
     }
 
     // Q tile -> smem (aliased) -> register fragments
@@ -236,12 +251,21 @@ __device__ __forceinline__ void flash(const __half* __restrict__ q, const __half
         uint32_t pf[MT][8][2];
         float alpha[MT][2];
         const bool tail = (t + 1) * BN > nk;
+        constexpr float LOG2E = 1.4426950408889634f;
+        int offset[8][2];  // RP 2: a key's distance in the table from grid (0, 0); -1: the class token
+        if constexpr (RP == 2) {
+#pragma unroll
+            for (int i = 0; i < 16; ++i) {
+                int cell = min(t * BN + i / 2 * 8 + 2 * (lane & 3) + i % 2, nk - 1) - 1;
+                offset[i / 2][i % 2] = cell < 0 ? -1 : cell + int(__umulhi(unsigned(cell), per_row)) * (rel.kwid - 1);
+            }
+        }
 #pragma unroll
         for (int mt = 0; mt < MT; ++mt) {
             float mx[2] = {m[mt][0], m[mt][1]};
             float sv_[8][4];
             int64_t rowA = 0, rowB = 0;
-            if (RP) {
+            if constexpr (RP == 1) {
                 int ra = q0 + warp * 16 * MT + mt * 16 + (lane >> 2);
                 rowA = min(ra, nq - 1);
                 rowB = min(ra + 8, nq - 1);
@@ -260,18 +284,24 @@ __device__ __forceinline__ void flash(const __half* __restrict__ q, const __half
                 sv_[nt][1] = a.y * scale_log2;
                 sv_[nt][2] = c.x * scale_log2;
                 sv_[nt][3] = c.y * scale_log2;
-                if (RP) {
+                if constexpr (RP == 1) {
                     int key = t * BN + nt * 8 + 2 * (lane & 3);
                     key = key < nk ? key : 0;
                     int kh = key / rel.kwid, kw = key - kh * rel.kwid;
                     float2 wa = __half22float2(*reinterpret_cast<const __half2*>(rw + rowA * rwn + kw));
                     float2 wb = __half22float2(*reinterpret_cast<const __half2*>(rw + rowB * rwn + kw));
                     float ha = __half2float(rh[rowA * rhn + kh]), hb = __half2float(rh[rowB * rhn + kh]);
-                    constexpr float LOG2E = 1.4426950408889634f;
                     sv_[nt][0] += (ha + wa.x) * LOG2E;
                     sv_[nt][1] += (ha + wa.y) * LOG2E;
                     sv_[nt][2] += (hb + wb.x) * LOG2E;
                     sv_[nt][3] += (hb + wb.y) * LOG2E;
+                } else if constexpr (RP == 2) {
+#pragma unroll
+                    for (int i = 0; i < 4; ++i) {
+                        int from = center[mt][i >> 1], to = offset[nt][i & 1];
+                        int entry = from < 0 ? (to < 0 ? last + 2 : last) : to < 0 ? last + 1 : from - to;
+                        sv_[nt][i] += __half2float(rh[entry]) * LOG2E;
+                    }
                 }
                 if (tail) {
                     int key = t * BN + nt * 8 + 2 * (lane & 3);
@@ -467,6 +497,14 @@ extern "C" __global__ void __launch_bounds__(128)
     const int64_t st[12] = {qb, qh, qn, kb, kh, kn, vb, vh, vn, ob, oh, on};
     const int64_t rs[6] = {hb, hh_, hn, wb, wh, wn};
     flash<64, 2, true, true>(q, k, v, o, st, nq, nk, scale_log2, Rel{relh, relw, rs, kwid});
+}
+
+extern "C" __global__ void __launch_bounds__(128)
+    flash64s_table_m2(const __half* q, const __half* k, const __half* v, __half* o, const __half* table, int64_t qb,
+                      int64_t qh, int64_t qn, int64_t kb, int64_t kh, int64_t kn, int64_t vb, int64_t vh, int64_t vn,
+                      int64_t ob, int64_t oh, int64_t on, int64_t th, int nq, int nk, float scale_log2, int kwid) {
+    const int64_t st[12] = {qb, qh, qn, kb, kh, kn, vb, vh, vn, ob, oh, on};
+    flash<64, 2, 2, true>(q, k, v, o, st, nq, nk, scale_log2, Rel{table, nullptr, &th, kwid});
 }
 
 extern "C" __global__ void __launch_bounds__(128)

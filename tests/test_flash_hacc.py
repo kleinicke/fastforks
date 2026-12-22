@@ -15,6 +15,7 @@ import torch.nn.functional as F
 
 from fastforks._core.errors import KernelUnavailableError
 from fastforks.kernels import flash_hacc
+from fastforks.shared.midas_beit.net.beit import gen_relative_position_index
 
 
 @pytest.mark.gpu
@@ -116,6 +117,23 @@ def test_rel_pos_matches_dense_bias(kh: int, kw: int, tiles: int, scores: str) -
     ref = F.scaled_dot_product_attention(q, k, v, attn_mask=bias)
     assert o.shape == ref.shape
     assert (o.float() - ref.float()).abs().max().item() < 5e-3
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize(("gh", "gw"), [(3, 5), (17, 24), (24, 17), (9, 1)])
+def test_bias_table_matches_dense_bias(gh: int, gw: int) -> None:
+    """BEiT's relative position bias, looked up in the kernel, equals the gathered `[H, N, N]` mask."""
+    g = torch.Generator("cuda").manual_seed(gh * gw)
+    b, h, d, n = 2, 3, 64, gh * gw + 1
+    q, k, v = (torch.randn(b, n, h, d, device="cuda", generator=g).half().transpose(1, 2) for _ in range(3))
+    table = torch.randn(h, (2 * gh - 1) * (2 * gw - 1) + 3, device="cuda", generator=g).half()
+    o = flash_hacc.attention_table(q, k, v, table, gw)
+    index = gen_relative_position_index((gh, gw), device="cuda")
+    ref = F.scaled_dot_product_attention(q, k, v, attn_mask=table[:, index.flatten()].view(1, h, n, n))
+    assert o.shape == ref.shape
+    assert (o.float() - ref.float()).abs().max().item() < 5e-3
+    with pytest.raises(ValueError, match="bias table"):
+        flash_hacc.attention_table(q, k, v, table, gw + 1)
 
 
 def _large_qkv(n: int, d: int) -> list[torch.Tensor]:

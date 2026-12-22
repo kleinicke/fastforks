@@ -62,9 +62,6 @@ class Mlp(nn.Module):
 
 
 class Attention(nn.Module):
-    # fastforks: the kernels path's bias cache (`_torch.cache_bias`), `((window, dtype), bias)` once filled
-    _ff_bias: "tuple[tuple[tuple[int, int], torch.dtype] | None, torch.Tensor | None]"
-
     def __init__(self, dim, num_heads, window_size):
         super().__init__()
         self.num_heads = num_heads

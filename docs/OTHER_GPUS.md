@@ -130,7 +130,7 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `aliked_sddh` | lightglue |
 | `aliked_stem` | flexglue, lightglue |
 | `attn128` | ben2 (linux:sm_120) |
-| `bilinear_cl` | ben2, birefnet, inspyrenet, vitmatte, zoedepth |
+| `bilinear_cl` | ben2, birefnet, inspyrenet, midas, vitmatte, zoedepth |
 | `birefnet_ops` | birefnet |
 | `box_nms` | retinaface, rtmo, yunet |
 | `cascade_volume` | cas_gwcnet |
@@ -147,7 +147,7 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `deform_conv` | aanet, birefnet, lightglue |
 | `depthsplat_corr` | depthsplat, resplat |
 | `detr_ops` | detr, dfine, rcnn, rtdetrv2 |
-| `dpt_fused` | any2full, anycalib, anysplat, boq, cellpose_sam, defom_stereo, depth_anything_3, depth_anything_v2, depth_pro, dinov2, dinov2_linear, dinov3, eomt, flowseek, gemx, gfpgan, insid3, lingbot_depth, loma (linux:sm_120), mapanything, megaloc, memfof, metric3d, moge, monster, monster_plusplus, mvsanywhere, nafnet, omni_dc, pointdit, prompt_depth_anything, recover, sam, sam2, sam3, sam3dbody, sam_hq, sapiens, tipsv2, track_on, triposr, unidepth_v2, unik3d, vggt_omega, video_depth_anything, vitmatte, vjepa2, waft, waft_stereo |
+| `dpt_fused` | any2full, anycalib, anysplat, boq, cellpose_sam, defom_stereo, depth_anything_3, depth_anything_v2, depth_pro, dinov2, dinov2_linear, dinov3, eomt, flowseek, gemx, gfpgan, insid3, lingbot_depth, loma (linux:sm_120), mapanything, megaloc, memfof, metric3d, midas, moge, monster, monster_plusplus, mvsanywhere, nafnet, omni_dc, pointdit, prompt_depth_anything, recover, sam, sam2, sam3, sam3dbody, sam_hq, sapiens, tipsv2, track_on, triposr, unidepth_v2, unik3d, vggt_omega, video_depth_anything, vitmatte, vjepa2, waft, waft_stereo, zoedepth |
 | `dpt_resize` | depth_anything_3 |
 | `dual_softmax` | dedode, loftr, xfeat |
 | `dw_conv` | dfine, memflow |
@@ -158,7 +158,7 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `ffs_cutlass` | c_foundationstereo |
 | `fft_layout` | lama |
 | `flash80` | c_radio |
-| `flash_hacc` | bioclip (linux:sm_120), cellpose_sam, clip (linux:sm_120), depthfm, flexglue, lightglue, lotus, marigold, marigold_normals, nnfoundation, perception_encoder (linux:sm_120), sam, sam2, sam_hq, siglip2 (linux:sm_120), stablenormal, vitmatte |
+| `flash_hacc` | bioclip (linux:sm_120), cellpose_sam, clip (linux:sm_120), depthfm, flexglue, lightglue, lotus, marigold, marigold_normals, midas, nnfoundation, perception_encoder (linux:sm_120), sam, sam2, sam_hq, siglip2 (linux:sm_120), stablenormal, vitmatte, zoedepth |
 | `flow_upsample` | flowformer, flowseek, gmflow, memfof, neuflow_v2 (linux:sm_87), recover |
 | `flowseek_corr` | flowseek |
 | `frame_attn` | video_depth_anything |
@@ -237,7 +237,7 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `swin_attn` | ben2, birefnet, inspyrenet |
 | `swin_mlp` | drct, hat, swin2sr, swinir |
 | `tapnext_state` | tapnext |
-| `torch_ln` | bioclip, bridgedepth, clip, depth_anything_3 (linux:sm_120), depth_anything_v2, dinov2, dinov3 (linux:sm_120), flexglue, florence2, grounding_dino, insid3 (linux:sm_120), lwdetr, nmrf, pointdit (linux:sm_120), rfdetr, rfdetr_keypoint, sam3 (linux:sm_120), sapiens, segformer, siglip2, vitpose |
+| `torch_ln` | bioclip, bridgedepth, clip, depth_anything_3 (linux:sm_120), depth_anything_v2, dinov2, dinov3 (linux:sm_120), flexglue, florence2, grounding_dino, insid3 (linux:sm_120), lwdetr, midas, nmrf, pointdit (linux:sm_120), rfdetr, rfdetr_keypoint, sam3 (linux:sm_120), sapiens, segformer, siglip2, vitpose, zoedepth |
 | `torch_resize` | bioclip (linux:sm_120), clip (linux:sm_120), detr, dinov2 (linux:sm_120), dinov3 (linux:sm_120), insid3 (linux:sm_120), isnet, mobilenetv2 (linux:sm_120), perception_encoder (linux:sm_120), pointdit (linux:sm_120), resnet (linux:sm_120), siglip2 (linux:sm_120), vit (linux:sm_120) |
 | `triposr_ops` | triposr |
 | `vggt_omega` | vggt_omega |

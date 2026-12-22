@@ -429,8 +429,8 @@ CPU, float32: max |diff| <= 5.8e-06 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `vitmatte-s` | 3e-05 / 0.00076 | RTX 5060 Ti, torch 2.14.1+cu130 | `bilinear_cl@3306a46992a1:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@2dd983796ead:sm_120`, `flash_hacc@22094ea725f8:sm_120`, `igev@9e0975f1e04d:sm_120` |
-| `vitmatte-b` | 3e-05 / 0.00064 | RTX 5060 Ti, torch 2.14.1+cu130 | `bilinear_cl@3306a46992a1:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@2dd983796ead:sm_120`, `flash_hacc@22094ea725f8:sm_120`, `igev@9e0975f1e04d:sm_120` |
+| `vitmatte-s` | 3e-05 / 0.00076 | RTX 5060 Ti, torch 2.14.1+cu130 | `bilinear_cl@3306a46992a1:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@2dd983796ead:sm_120`, `flash_hacc@8f1771df409d:sm_120`, `igev@9e0975f1e04d:sm_120` |
+| `vitmatte-b` | 3e-05 / 0.00064 | RTX 5060 Ti, torch 2.14.1+cu130 | `bilinear_cl@3306a46992a1:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@2dd983796ead:sm_120`, `flash_hacc@8f1771df409d:sm_120`, `igev@9e0975f1e04d:sm_120` |
 
 </details>
 

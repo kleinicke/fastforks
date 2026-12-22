@@ -24,7 +24,15 @@ from .net.dpt import DPTDepthModel
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-__all__ = ["HEAD_SCALE", "DPTDepthModel", "dpt_beit_large", "load", "scale_head", "use_sdpa_attention"]
+__all__ = [
+    "HEAD_SCALE",
+    "DPTDepthModel",
+    "dpt_beit_large",
+    "load",
+    "rel_pos_table",
+    "scale_head",
+    "use_sdpa_attention",
+]
 
 UNUSED = ("relative_position_index", "pretrained.model.fc_norm.", "pretrained.model.head.")
 """Checkpoint keys not in the module: derived index buffers and BEiT's classifier (MiDaS never runs it)."""
@@ -60,25 +68,30 @@ def scale_head(net: DPTDepthModel) -> None:
             p.mul_(HEAD_SCALE)
 
 
+def rel_pos_table(attn: Attention, window: tuple[int, int]) -> torch.Tensor:
+    """The block's relative position bias table resized for `window` (rows, columns): `[nH, entries]`."""
+    oh, ow = 2 * attn.window_size[0] - 1, 2 * attn.window_size[1] - 1
+    nh, nw = 2 * window[0] - 1, 2 * window[1] - 1
+    tab, nd = attn.relative_position_bias_table, attn.num_relative_distance
+    sub = tab[: nd - 3].reshape(1, ow, oh, -1).permute(0, 3, 1, 2)
+    sub = F.interpolate(sub, size=(nh, nw), mode="bilinear").permute(0, 2, 3, 1).reshape(nh * nw, -1)
+    return torch.cat([sub, tab[nd - 3 :]]).t()
+
+
 def _rel_pos_bias(attn: Attention, window: tuple[int, int]) -> torch.Tensor:
     """`Attention._get_rel_pos_bias(window)` (same values), without the `[N, N, nH]` copy.
 
     Gathered from the transposed table straight into the `[1, nH, N, N]` layout; the index is generated once per
     window size and device (outside `torch.inference_mode`, so `torch.export` can use it too) and shared by all blocks.
     """
-    oh, ow = 2 * attn.window_size[0] - 1, 2 * attn.window_size[1] - 1
-    nh, nw = 2 * window[0] - 1, 2 * window[1] - 1
-    tab, nd = attn.relative_position_bias_table, attn.num_relative_distance
-    sub = tab[: nd - 3].reshape(1, ow, oh, -1).permute(0, 3, 1, 2)
-    sub = F.interpolate(sub, size=(nh, nw), mode="bilinear").permute(0, 2, 3, 1).reshape(nh * nw, -1)
-    table = torch.cat([sub, tab[nd - 3 :]]).t()  # [nH, T]
-    key = (window, tab.device)
+    table = rel_pos_table(attn, window)
+    key = (window, table.device)
     index = _INDEX.get(key)
     if index is None:
         # a real tensor also under a fake mode (non-strict torch.export); dynamo cannot trace `unset_fake_temporarily`
         real = contextlib.nullcontext() if torch.compiler.is_dynamo_compiling() else unset_fake_temporarily()
         with torch.inference_mode(False), real:  # positional: dynamo rejects the keyword
-            index = gen_relative_position_index(window, device=tab.device)
+            index = gen_relative_position_index(window, device=table.device)
             # rows padded to a multiple of 8 so SDPA's efficient-attention kernel takes the mask as is (no per-call
             # pad copy); the pad columns gather entry 0 and callers slice them off
             index = F.pad(index, (0, -index.shape[1] % 8)).reshape(-1)
@@ -93,17 +106,6 @@ def _rel_pos_bias(attn: Attention, window: tuple[int, int]) -> torch.Tensor:
 
 _INDEX: dict[tuple[tuple[int, int], torch.device], torch.Tensor] = {}
 _INDEX_SIZES = 8
-BIAS_CACHE_BYTES = 40 << 20  # per block: 384x512 (769 tokens) 19 MB, 512x512 (1025 tokens) 34 MB
-
-
-def cache_bias(net: torch.nn.Module) -> None:
-    """Keep each block's gathered relative position bias for its last window (inference weights only).
-
-    Kernels mode: the gather is ~1.5 ms per block on an Orin Nano at 384x512; the cache costs up to 24 x 40 MB.
-    """
-    for m in net.modules():
-        if isinstance(m, Attention):
-            m._ff_bias = (None, None)  # noqa: SLF001 - our own attribute on the vendored block
 
 
 def _sdpa_forward(self: Attention, x: torch.Tensor, resolution: tuple[int, int]) -> torch.Tensor:
@@ -112,14 +114,7 @@ def _sdpa_forward(self: Attention, x: torch.Tensor, resolution: tuple[int, int])
     qkv = F.linear(x, self.qkv.weight, qkv_bias).reshape(b, n, 3, self.num_heads, -1).permute(2, 0, 3, 1, 4)
     q, k, v = qkv.unbind(0)
     window = (int(resolution[0]) // 16, int(resolution[1]) // 16)
-    cache = getattr(self, "_ff_bias", None)
-    if cache is not None and cache[0] == (window, q.dtype):
-        bias = cache[1]
-    else:
-        bias = _rel_pos_bias(self, window).to(q.dtype)
-        if cache is not None and bias.numel() * bias.element_size() <= BIAS_CACHE_BYTES:
-            self._ff_bias = ((window, q.dtype), bias)  # one window per block, replaced when the size changes
-    bias = bias.expand(b, -1, -1, -1)
+    bias = _rel_pos_bias(self, window).to(q.dtype).expand(b, -1, -1, -1)
     o = F.scaled_dot_product_attention(q, k, v, attn_mask=bias, scale=self.scale)
     return self.proj(o.transpose(1, 2).reshape(b, n, -1))
 

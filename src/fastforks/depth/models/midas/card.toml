@@ -35,7 +35,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["cudnn_hacc"]
+kernels = ["cudnn_hacc", "bilinear_cl", "dpt_fused", "flash_hacc", "torch_ln"]
 
 [[papers]]
 title = "MiDaS v3.1 -- A Model Zoo for Robust Monocular Relative Depth Estimation"

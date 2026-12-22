@@ -16,6 +16,7 @@ from fastforks._core.kernels import cubin_library
 NATIVE_DIMS = (64, 40, 80, 72, 96, 56)  # head dims with own kernels; other multiples of 8 below 64 are padded to 64
 SIGNATURES = {f"flash{d}{s}_m{m}": "pppp" + "l" * 12 + "iif" for d in NATIVE_DIMS for s in ("", "s") for m in (1, 2)}
 SIGNATURES.update({f"flash64{s}_rp_m{m}": "pppppp" + "l" * 18 + "iifi" for s in ("", "s") for m in (1, 2)})
+SIGNATURES["flash64s_table_m2"] = "ppppp" + "l" * 13 + "iifi"
 SIGNATURES.update({f"varlen64{s}_m{m}": "ppppppp" + "l" * 8 + "f" for s in ("", "s") for m in (1, 2)})
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 HEAD_DIM = 64
@@ -136,6 +137,39 @@ def attention_rp(  # noqa: PLR0913, PLR0917
         math.log2(math.e) / math.sqrt(HEAD_DIM),
         kw,
     )
+    return out
+
+
+def attention_table(
+    q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, table: torch.Tensor, grid_w: int
+) -> torch.Tensor:
+    """`softmax(q k^T / 8 + bias) v` for a class token and a `grid_h x grid_w` grid of tokens (BEiT), d = 64.
+
+    `table` is the fp16 `[H, (2 grid_h - 1) * (2 grid_w - 1) + 3]` relative position bias per head: the grid offsets
+    query - key (rows, then columns, from the most negative), then class -> any, any -> class and class -> class. The
+    kernel looks each entry up, so the `[H, N, N]` bias is never formed. Scores accumulate in fp32. Returns the layout
+    of `attention`.
+    """
+    b, h, n, d = q.shape
+    grid_h = (n - 1) // grid_w
+    if (
+        d != HEAD_DIM
+        or n != grid_h * grid_w + 1
+        or k.shape != q.shape
+        or v.shape != q.shape
+        or any(t.dtype != torch.float16 or t.stride(-1) != 1 or t.data_ptr() % 16 for t in (q, k, v))
+        or any(t.stride(i) % 8 for t in (q, k, v) for i in range(3))
+        or table.shape != (h, (2 * grid_h - 1) * (2 * grid_w - 1) + 3)
+        or table.dtype != torch.float16
+        or table.stride(-1) != 1
+        or table.device != q.device
+    ):
+        msg = "Expected fp16 [B, H, 1 + grid_h * grid_w, 64] q/k/v and an fp16 [H, entries] bias table of that grid"
+        raise ValueError(msg)
+    out = q.new_empty((b, n, h, d)).transpose(1, 2)
+    strides = [*q.stride()[:3], *k.stride()[:3], *v.stride()[:3], *out.stride()[:3], table.stride(0)]
+    grid = (-(-n // (2 * _ROWS)), h, b)
+    load(q.device).launch("flash64s_table_m2", grid, (128, 1, 1), q, k, v, out, table, *strides, n, n, _LOG2E_8, grid_w)
     return out
 
 

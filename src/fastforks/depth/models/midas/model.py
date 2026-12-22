@@ -15,7 +15,6 @@ import torch.nn.functional as F
 
 from fastforks._core.half import pure_half
 from fastforks.depth._runner import Forward, Runner, scale
-from fastforks.kernels import cudnn_hacc
 from fastforks.shared import mlx_wrap
 from fastforks.shared.midas_beit import HEAD_SCALE, DPTDepthModel, dpt_beit_large, scale_head, use_sdpa_attention
 from fastforks.shared.midas_beit import load as load_state
@@ -80,7 +79,7 @@ class Portable(Runner):
 
 
 class Kernels(Runner):
-    """fp16 BEiT (SDPA attention with the bias mask, fp16-accumulating GEMMs) and a cuDNN fp16-accumulate DPT head."""
+    """fp16 BEiT (fused GEMMs, flash attention with a bias table) and a cuDNN fp16-accumulate DPT head."""
 
     batch = None
     Params = Params
@@ -88,7 +87,6 @@ class Kernels(Runner):
     def __init__(self, ctx: Context) -> None:
         """Build the network and convert it."""
         super().__init__(ctx)
-        cudnn_hacc.load(ctx.device)
         self.net = _net(ctx)
         to_kernels(self.net)
 
