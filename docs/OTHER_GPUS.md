@@ -11,20 +11,20 @@ It needs all of the following:
 
 - Linux on x86-64 with glibc 2.34 or newer, Windows x64, or Jetson Orin with its own aarch64 builds.
 - An NVIDIA GPU with compute capability 8.0 or newer.
-- On x86-64 Linux, use a driver reporting CUDA 13.1 or later for the full set of builds
-  ([NVIDIA Linux 590.44.01 or newer](https://docs.nvidia.com/cuda/archive/13.1.0/cuda-toolkit-release-notes/index.html)).
-  FastForks checks the driver against each library's toolkit version. Most libraries need CUDA 13.0
-  (driver 580 series or newer). Some, including `sam_ops` and `detr_ops`, need CUDA 13.1.
-  Drivers reporting CUDA 12.8 or 12.9 can use models whose libraries all have 12.8 builds.
-  FastForks automatically selects the 12.8 compatibility builds of `fvm_conv`, `igevpp`, `mocha` and `s2m2_cutlass`
-  on those drivers. The CUDA version of the installed PyTorch wheel is a separate requirement.
+- On x86-64 Linux, driver 580 or newer (CUDA 13.0) for the full set of builds. Drivers from 525 on (CUDA 12.x) run the
+  models whose libraries all have a CUDA 12.8 build; `fastforks doctor` counts the others. This follows NVIDIA's
+  [minor version compatibility](https://docs.nvidia.com/deploy/cuda-compatibility/minor-version-compatibility.html): native
+  code built with any 12.x toolkit runs on every 12.x driver, 13.x code on every 13.x driver. We have not tested drivers
+  older than a library's toolkit; one that rejects a library puts the model on `portable` (`auto`) or raises (`kernels`).
+  PTX needs a driver as new as the toolkit (12.8, 13.0 or 13.1). The CUDA version of the installed PyTorch wheel is a
+  separate requirement.
 - On Jetson Orin, use the JetPack 6 builds (CUDA 12.6, cuDNN 9.3). To build locally, run
   `python tools/build_kernels.py --cuda-home /usr/local/cuda` on the board. The aarch64 builds also carry
   compute_87 PTX, which the driver of a newer aarch64 GPU (Jetson Thor, DGX Spark, GH200) compiles on the first load;
   built but not tested on such a board. Older Jetsons (Xavier, Nano, TX2) ship Python and PyTorch versions too old
   for FastForks.
 - On Windows, a driver that supports CUDA 13.0 for the Windows-specific builds (the DLLs and the MVSAnywhere cubin).
-  These builds have no Windows CUDA 12.8 variants. OS-independent cubins use the driver floor of their own manifest.
+  These builds have no Windows CUDA 12.8 variants. OS-independent cubins follow the Linux rule above.
   See [CUDA kernels on Windows](plans/windows-kernels.md).
 - cuDNN 9 (the copy torch ships): most stereo families build fp16-accumulate cuDNN plans through its backend API.
 - One CUDA device per process for `kernels`.
@@ -256,7 +256,9 @@ fastforks env
 ```
 
 This prints the fastforks, Python, torch, CUDA, cuDNN and driver versions, and the GPU with its compute capability.
-For each kernel library it shows which binary your GPU would use and whether it is already downloaded. Example on the
+For each kernel library it shows which binary your GPU would use and whether it is already downloaded.
+`fastforks doctor` prints the same after a list of the models that cannot run here, or that run on `portable` because
+their kernels cannot load, with the reason and the fix. Example of `fastforks env` on the
 tested machine (RTX 5060 Ti, 2026-10-27):
 
 ```text
@@ -288,7 +290,7 @@ Possible states of a kernel library:
 | `sm_XY, not downloaded yet (fastforks download --kernels)` | downloaded on the first `kernels` load, or now with `fastforks download MODEL --kernels` |
 | `compute_80 (PTX, JIT-compiled on first load), local` | no native code for this GPU: the first load takes longer and speed is untested |
 | `no binary for sm_XY (built: ...)` | GPU too old (< 8.0): `portable` only |
-| `..., but needs a driver for CUDA >= 12.8 (have ...)` | update the NVIDIA driver |
+| `..., but needs a driver for CUDA >= 13.0 (have ...)` | update the NVIDIA driver |
 | `built for ...; no CUDA GPU` | no GPU visible to torch |
 | `cuDNN plans ... (unusable: ...)` | torch's cuDNN 9 (`libcudnn.so.9`) cannot be loaded: reinstall torch |
 
@@ -319,7 +321,7 @@ export FASTFORKS_CACHE=/path/to/copy FASTFORKS_OFFLINE=1
 | message contains | fix |
 |---|---|
 | `no binary for sm_75` | GPU older than compute capability 8.0: use `mode="portable"` (or `auto`) |
-| `update the NVIDIA driver to >= 570` (or 580 or 590) | check the CUDA version reported by the driver against the required version (12.8, 13.0 or 13.1) |
+| `update the NVIDIA driver to >= 580` (or another version) | the driver is too old for this library; `fastforks doctor` lists the models it keeps on `portable` |
 | `backend API is not usable: ...` | torch's cuDNN 9 (`libcudnn.so.9`) cannot be loaded: reinstall torch |
 | `cannot download ... fastforks download --kernels` | no network: download on another machine, set `FASTFORKS_CACHE` to a copy of the cache (see Offline machines above) |
 | `built for Linux x86-64` / `needs a CUDA device` / `ROCm/HIP` | `portable` only on this host |

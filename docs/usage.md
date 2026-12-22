@@ -448,7 +448,7 @@ reference code is recorded (the "Parity" rows of the model pages).
 | `mode` | runs on | what you get |
 |---|---|---|
 | `"portable"` | CPU, CUDA, Apple silicon ([MPS](#apple-silicon-mps)), other PyTorch devices where the network's ops exist | the original network in plain PyTorch, checked against the reference |
-| `"kernels"` (CUDA) | NVIDIA GPU, compute capability >= 8.0, [driver requirements by library](OTHER_GPUS.md) | our CUDA kernels, faster than portable ([benchmarks](benchmarks.md) per model); memory is similar, sometimes higher. Raises `BackendUnavailableError` (its subclass `KernelUnavailableError` for a missing GPU or binary) with the reason if it cannot run here; never falls back silently |
+| `"kernels"` (CUDA) | NVIDIA GPU, compute capability >= 8.0, [driver 580 or newer for all models](OTHER_GPUS.md#what-runs-where) | our CUDA kernels, faster than portable ([benchmarks](benchmarks.md) per model); memory is similar, sometimes higher. Raises `BackendUnavailableError` (its subclass `KernelUnavailableError` for a missing GPU or binary) with the reason if it cannot run here; never falls back silently |
 | `"kernels"` (Metal) | Apple silicon, macOS, the families listed under [Apple silicon](#apple-silicon-mps) | Metal kernels, compiled on the device on first use; same error behaviour: a family without them raises `BackendUnavailableError` on `device="mps"`, it is never replaced by MLX |
 | either, with `device="mlx"` | Apple silicon, the `mlx` extra, the families with an [MLX port](#apple-silicon-mlx) | the same network through Apple's MLX instead of PyTorch MPS; `kernels` adds Metal kernels run by MLX. A family without a port raises `BackendUnavailableError` |
 | `"auto"` (default) | anywhere | `kernels` if it can run and the recorded measurements prefer it for this model, else `portable` (a few plain ViT classifiers gain nothing from kernels); on `device="mps"` it may also take the model's MLX port ([what auto picks on a Mac](#what-auto-picks-on-a-mac)). The choice is logged once per load (WARNING if kernels fails on a CUDA device, else INFO) and recorded in `result.backend` |
@@ -1555,7 +1555,7 @@ allocation (GPU buffers only); on the CPU no memory.
 
 | | portable | kernels (CUDA) |
 |---|---|---|
-| OS | Linux, macOS (Apple silicon, [MPS](#apple-silicon-mps)), any PyTorch platform | Linux x86-64 (glibc >= 2.34), [Windows](#windows) x64; driver must support the [kernel's CUDA toolkit](OTHER_GPUS.md#what-runs-where) |
+| OS | Linux, macOS (Apple silicon, [MPS](#apple-silicon-mps)), any PyTorch platform | Linux x86-64 (glibc >= 2.34), [Windows](#windows) x64; [driver 580 or newer, some models from 525 on](OTHER_GPUS.md#what-runs-where) |
 | GPU | CPU, CUDA, MPS (validated); other PyTorch devices untested | NVIDIA sm_80 or newer: RTX 30, 40, 50 series, A100, H100, B200 |
 | RTX 20 / GTX 16 (sm_75) | works | no binary: `auto` uses portable, `mode="kernels"` raises |
 | Python / PyTorch | 3.10-3.14, torch >= 2.8 | same |
@@ -1567,7 +1567,7 @@ emulated, so models that use it compute in float32 there.
 
 - `BackendUnavailableError` / `KernelUnavailableError`: `mode="kernels"` cannot run here. The message names the
   reason (GPU too old, no binary, driver). `mode="auto"` falls back to portable instead. `fastforks env` shows the
-  binaries your GPU would use.
+  binaries your GPU would use, `fastforks doctor` which models run without their kernels on this machine and why.
 - A kernel or weight download fails: check the network, or fetch ahead with `fastforks download MODEL --kernels` and
   copy the cache (see [Docker images](docker.md)). `FASTFORKS_OFFLINE=1` forbids downloads.
 - Gated weights (for example VGGT-Omega, DINOv3): fastforks never handles your Hugging Face token; gated downloads go

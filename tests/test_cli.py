@@ -413,6 +413,43 @@ def test_doctor_names_noncommercial_weights_apart_from_missing_libraries(capsys,
     assert "install the libraries" not in line
 
 
+def _doctor_kernels(monkeypatch, capsys, driver, arch=(8, 9), cuda=True):  # noqa: FBT002 - test helper
+    """`doctor`'s models without their kernels on a patched GPU and driver: {reason: number of models}."""
+    from fastforks._core import kernels  # noqa: PLC0415
+
+    monkeypatch.setattr(kernels, "driver_version", lambda: driver)
+    monkeypatch.setattr(kernels, "_host", lambda: "linux")
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: cuda)
+    monkeypatch.setattr(torch.cuda, "get_device_capability", lambda _d=None: arch)
+    monkeypatch.setattr(torch.cuda, "get_device_name", lambda _d=None: "NVIDIA GPU")
+    monkeypatch.setattr(kernels, "locate", lambda *_a, **_k: pytest.fail("looked for a binary"))
+    assert cli.main(["doctor"]) == 0
+    lines = [x for x in capsys.readouterr().out.splitlines() if x.startswith("slower than possible")]
+    return {x.partition(": ")[2]: int(x.split()[3]) for x in lines}
+
+
+def test_doctor_counts_the_models_an_old_driver_keeps_on_portable(monkeypatch, capsys):
+    old = _doctor_kernels(monkeypatch, capsys, (12, 2))
+    assert list(old) == [
+        "driver supports CUDA 12.2, kernels need >= 13.0; update the NVIDIA driver to >= 580",
+    ]
+    assert _doctor_kernels(monkeypatch, capsys, (13, 0)) == {}
+    older = _doctor_kernels(monkeypatch, capsys, (11, 8))  # 12.x libraries too: their floor is another line
+    assert sum(older.values()) > sum(old.values())
+
+
+def test_doctor_names_the_gpu_and_torch_as_reasons(monkeypatch, capsys):
+    (reason,) = _doctor_kernels(monkeypatch, capsys, (13, 0), arch=(7, 5))
+    assert reason.startswith("no binary for sm_75 (built: ")
+    (reason,) = _doctor_kernels(monkeypatch, capsys, (12, 2), cuda=False)
+    assert "has no usable CUDA; install a PyTorch build" in reason
+
+
+def test_doctor_reports_no_kernels_line_without_an_nvidia_driver(apple_gpu, capsys):
+    assert cli.main(["doctor"]) == 0
+    assert "slower than possible" not in capsys.readouterr().out
+
+
 def test_list_installed_and_info_requires(capsys, monkeypatch):
     monkeypatch.setitem(sys.modules, "timm", None)
     monkeypatch.setitem(sys.modules, "torchvision", None)

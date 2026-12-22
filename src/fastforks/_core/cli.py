@@ -53,7 +53,7 @@ by position; one map per pair goes to DIR under the left image's name. With `--r
 `fastforks.stereo.geometry.read_calib`) the pairs are rectified and the output is depth at the original left pixels.
 `env` prints the versions, the GPU, and per kernel library the binary kernels would use on it and whether it is local.
 `doctor` lists the optional libraries (installed version or the extra to install), says which models cannot run
-yet and why, then prints `env`.
+yet and which run on portable because their kernels cannot load here, and why, then prints `env`.
 """
 
 from __future__ import annotations
@@ -62,6 +62,7 @@ import argparse
 import contextlib
 import csv
 import difflib
+import functools
 import gc
 import importlib
 import importlib.metadata
@@ -82,6 +83,7 @@ from fastforks._core.cards import LIBRARY_EXTRA, Commercial, Tier, kernel_label
 from fastforks._core.errors import (
     BackendUnavailableError,
     FastforksError,
+    KernelUnavailableError,
     LicenceError,
     MissingDependencyError,
     OptionsError,
@@ -1218,8 +1220,52 @@ def _add_calibrate(sub: argparse._SubParsersAction) -> None:
 _SHOWN = 6  # model ids `doctor` names before "... (N more)"
 
 
+def _shown_ids(ids: Sequence[str]) -> str:
+    return ", ".join(ids[:_SHOWN]) + (f", ... ({len(ids) - _SHOWN} more)" if len(ids) > _SHOWN else "")
+
+
+def _without_kernels() -> dict[str, list[str]]:
+    """The models `auto` runs on portable because their CUDA kernels cannot load here, by reason (with its remedy).
+
+    Reads manifests only. Models that run on portable by design (measured no faster) are left out; without an NVIDIA
+    driver there is nothing to report (`env` says so).
+    """
+    import torch  # noqa: PLC0415 - heavy, only for this command
+
+    from fastforks._core.kernels import device_target, driver_version, for_driver, read_manifest  # noqa: PLC0415
+    from fastforks._core.model import _no_auto_kernels  # noqa: PLC0415 - `auto`'s own rule
+
+    try:
+        driver_version()
+    except (OSError, RuntimeError):
+        return {}
+    device = torch.device("cuda")
+
+    @functools.cache
+    def problem(lib: str) -> str | None:
+        path = _kernel_manifest(lib)
+        if not path.is_file():
+            return "no kernel build for this machine"
+        try:
+            device_target(for_driver(read_manifest(path)), device)
+        except KernelUnavailableError as e:
+            return e.reason
+        return None
+
+    out: dict[str, list[str]] = {}
+    for ref, (family, variant) in _all_cards().items():
+        card = registry.variant_card(family, variant)
+        if _no_auto_kernels(card, variant, device, fp32=False, want=None) is None:
+            libs = card.kernel_libs_on(device) if torch.cuda.is_available() else card.kernel_libs
+            # cudnn_hacc's binary only builds its plans faster (`_kernel_status`)
+            reasons = {r for lib in libs if lib != "cudnn_hacc" and (r := problem(lib))}
+            if reasons:
+                out.setdefault("; ".join(sorted(reasons)), []).append(ref)
+    return out
+
+
 def _doctor(args: argparse.Namespace) -> None:
-    """Which optional libraries are installed (versions), which models they unlock, then `env`."""
+    """Optional libraries, the models that cannot run or run without their kernels (with the remedy), then `env`."""
     import importlib.metadata as md  # noqa: PLC0415
 
     libs = {
@@ -1255,8 +1301,10 @@ def _doctor(args: argparse.Namespace) -> None:
     )
     for ids, remedy in ((no_libs, "install the libraries marked missing above"), (nc_weights, nc_remedy)):
         if ids:
-            shown = ", ".join(ids[:_SHOWN]) + (f", ... ({len(ids) - _SHOWN} more)" if len(ids) > _SHOWN else "")
-            print(f"{'cannot run yet':22} {shown}: {remedy}")
+            print(f"{'cannot run yet':22} {_shown_ids(ids)}: {remedy}")
+    for reason, ids in _without_kernels().items():
+        print(f"{'slower than possible':22} {len(ids)} models run on portable without their kernels: {reason}")
+        print(f"{'':22} {_shown_ids(ids)}")
     _env(args)
     if no_libs:
         step = f"install the missing libraries, e.g. {install_hint(*cards[no_libs[0]][0].extras)}"
@@ -1374,7 +1422,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     p.add_argument("--output", "-o", help="file to write (default MODEL_HxW_DTYPE.onnx|engine)")
     p.set_defaults(run=_export)
     sub.add_parser(
-        "doctor", help="optional libraries (versions, what is missing), runnable models, then `env`"
+        "doctor", help="optional libraries, models that cannot run or run without their kernels (and why), then `env`"
     ).set_defaults(run=_doctor)
     sub.add_parser("env", help="versions, GPU and kernel binaries (for bug reports)").set_defaults(run=_env)
     for add in (_add_stereo, _add_sfm, _add_calibrate):

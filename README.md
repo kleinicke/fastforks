@@ -140,8 +140,8 @@ handles your Hugging Face token.
 
 FastForks requires Python >= 3.10 and PyTorch >= 2.8. Metal kernels run on Apple silicon (see the usage guide).
 Desktop CUDA kernels need Linux or Windows on x86-64 and an NVIDIA GPU of compute capability 8.0 or newer
-(RTX 30 series, A100 and later). Driver requirements vary by library. For full Linux desktop coverage,
-use a driver supporting CUDA 13.1 or newer. `fastforks env` shows what your GPU would use, and
+(RTX 30 series, A100 and later). Use NVIDIA driver 580 or newer for all of them; drivers from 525 on load some.
+`fastforks doctor` names the models that run without their kernels on your machine, and why, and
 [Other GPUs](https://fastforks.dev/other-gpus) explains how to measure it and send
 us the numbers.
 
