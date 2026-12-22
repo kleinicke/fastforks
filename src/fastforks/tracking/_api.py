@@ -16,7 +16,6 @@ from fastforks._core.bench import BenchInputs, BenchSize, input_device, syntheti
 from fastforks._core.errors import InputError
 from fastforks._core.image import ImageLike, deferred_ranges
 from fastforks._core.lazy import lazy
-from fastforks._core.linux_graph_defaults import VideoQueries
 from fastforks._core.model import Backend
 from fastforks._core.outputs import NumpyOutputs
 
@@ -155,8 +154,8 @@ class TrackingModel(core.Model):
 
         q, single = _queries(queries, n)
         _check_in_image(q, size)
-        # One range check for all frames. Admission uses the original clip and query representation.
-        with self._session(graph_input=VideoQueries(video, queries)), deferred_ranges():
+        # One range check for all frames.
+        with self._session(), deferred_ranges():
             out = self._runner(
                 frame,
                 n,

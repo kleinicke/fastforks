@@ -148,8 +148,6 @@ class _Fast(TunablePairGraph, Runner):
         super().__init__(ctx)
         self.net = net = _net(ctx)
         self.fp16 = ctx.dtype == "float16"
-        # The upstream FP32 loop empties the CUDA allocator cache during refinement.
-        self.tune_portable_graphs = self.fp16
         a: Any = net.frame_blocks[0].attn  # vendored attention (head_dim, rope)
         u = net.refine
         if (
@@ -298,6 +296,10 @@ class _Fast(TunablePairGraph, Runner):
         b, _, h, w = image1.shape
         rh = round(h * WIDTH / w / PATCH) * PATCH
         return b * max(h * w, rh * WIDTH)
+
+    def _run_pair(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
+        # The upstream float32 loop empties the CUDA allocator cache, which a graph capture does not allow.
+        return super()._run_pair(image1, image2) if self.fp16 else self._forward_pair(image1, image2)
 
     def _forward_pair(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
         """Flow of a padded batch."""

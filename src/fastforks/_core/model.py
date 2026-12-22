@@ -23,6 +23,7 @@ import os
 import re
 import sys
 import threading
+import warnings
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -58,16 +59,20 @@ from fastforks._core.tasks import spec
 from fastforks._core.upload import to_device
 from fastforks.shared import sdpa
 from fastforks.shared.arena import compact_runner
-from fastforks.shared.cuda_graphs import default_torch_settings, graph_replay_allowed, graph_request
+from fastforks.shared.cuda_graphs import (
+    GRAPH_CALLS,
+    count_replays,
+    default_torch_settings,
+    graph_replay_allowed,
+    graph_request,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterator, Sequence
 
     import numpy as np
     import torch
-    from PIL import Image
 
-    from fastforks._core._measured_graphs import MeasuredKey
     from fastforks._core.cards import Commercial, Mode, ModelCard, Tier, Variant
     from fastforks._core.compat import Self
     from fastforks._core.export import SizeBounds
@@ -528,8 +533,6 @@ class Model:
         self.weights = runner.ctx.user_weights
         self._runner = runner
         self._streamed_blocks: list[HostBlocks] = []
-        self._tuned_graphs: dict[MeasuredKey, tuple[object, ...]] = {}
-        self._rejected_graphs: dict[MeasuredKey, tuple[object, ...]] = {}
         self._lock = threading.Lock()
         self._pid = os.getpid()  # loaded in this process; see `_warn_if_forked`
         self._fork_warned = False
@@ -741,54 +744,24 @@ class Model:
             return cache_weights(self._streamed_blocks, cache_mb << 20)
 
     def tune_cuda_graphs(self, height: int, width: int) -> bool:
-        """Test CUDA graph replay for a repeated image size on this Linux GPU. Return whether it qualified.
+        """Deprecated: every model now tries CUDA graphs by itself. Call it as usual, or `warmup([(height, width)])`."""
+        from fastforks._core.bench import BenchSize, bench_inputs  # noqa: PLC0415 - not needed for inference
 
-        Call at startup on an idle GPU. This runs multiple groups of 15 synthetic requests, frees existing graphs
-        and can allocate additional GPU memory. It uses the same inputs as `fastforks bench`, with three different
-        images. Only the matching input layout, model instance and runtime can use the result. Unchanged default
-        profiles still apply independently.
+        images, kwargs = bench_inputs(self, BenchSize(height, width, 1))
+        return self.tune_cuda_graphs_for(*images, **kwargs)
 
-        An unsupported model or platform returns False. An invalid image size can raise the usual inference error.
-
-        Args:
-            height: Input image height in pixels.
-            width: Input image width in pixels.
-        """
-        if sys.platform != "linux" or self._arrays or self._device.type != "cuda" or torch.version.hip:
-            return False
-        from fastforks._core._graph_tuning import tune  # noqa: PLC0415 - opt-in calibration only
-
-        with _GPU_CALLS, torch.cuda.device(self._device), torch.inference_mode():
-            return tune(self, height, width)
-
-    def tune_cuda_graphs_for(
-        self, *images: torch.Tensor | np.ndarray | Image.Image, **kwargs: torch.Tensor | int
-    ) -> bool:
-        """Test CUDA graph replay for the layout of an example inference call on this Linux GPU.
-
-        Call on an idle GPU at startup. The trial frees existing graphs and can allocate extra GPU memory.
-        It runs horizontal and vertical flips and requires at least two distinct predictions to check that
-        replay handles changing inputs. Invalid inputs can raise the usual inference error.
-
-        Args:
-            *images: A representative CUDA image or image pair with visible features, as in an ordinary call.
-                Classification, detection and feature extraction also accept one RGB Pillow image or a
-                C-contiguous NumPy uint8 RGB image in HWC order.
-                Pi3, VGGT and VGGT-Omega accept a contiguous CUDA batch of RGB views in
-                `[views, 3, height, width]` order, with uint8 or float32 pixels.
-            **kwargs: Task-specific tensors such as pose `boxes`, a matting `trimap` or `mask`,
-                an inpainting `mask` or `prompt_depth`. For tiled restoration pass the full image and
-                the integer `tile` used for inference. The trial includes all tiles and blending.
-
-        Returns:
-            True if replay qualifies for this layout, model instance and runtime. Unsupported workloads return False.
-        """
-        if sys.platform != "linux" or self._arrays or self._device.type != "cuda" or torch.version.hip:
-            return False
-        from fastforks._core._graph_tuning import tune_request  # noqa: PLC0415 - opt-in calibration only
-
-        with _GPU_CALLS, torch.cuda.device(self._device), torch.inference_mode():
-            return tune_request(self, (images, kwargs))
+    def tune_cuda_graphs_for(self, *images: Any, **kwargs: Any) -> bool:  # noqa: ANN401 - the model's own arguments
+        """Deprecated: every model now tries CUDA graphs by itself. Returns whether this call came to replay one."""
+        msg = "CUDA graphs are chosen automatically: the tune_cuda_graphs methods are removed after 2027-01-20"
+        warnings.warn(msg, FutureWarning, stacklevel=2)
+        replayed = 0
+        for _ in range(GRAPH_CALLS):
+            with count_replays() as count:
+                self(*images, **kwargs)
+            if self._device.type == "cuda":
+                torch.cuda.synchronize(self._device)
+            replayed = count[0]
+        return replayed > 0
 
     def release_graphs(self) -> None:
         """Free any CUDA graphs and private memory pools held by this runner."""
@@ -905,13 +878,7 @@ class Model:
 
         return export_tensorrt(self, path, height, width, batch=batch, size_range=size_range)
 
-    def _without_graph_admission(self) -> contextlib.AbstractContextManager[None]:
-        """Keep unmeasured compound routes eager on Linux CUDA models."""
-        if sys.platform == "linux" and (device := getattr(self, "_device", None)) is not None and device.type == "cuda":
-            return graph_request(allow_replay=False)
-        return contextlib.nullcontext()
-
-    def _graph_admission(self, _call: object) -> bool | None:
+    def _graph_admission(self) -> bool | None:
         """False: no CUDA graphs in this call; None: the graph caches decide per input shape."""
         off = os.getenv("FASTFORKS_CUDA_GRAPHS", "1") == "0" or os.getenv("FASTFORKS_ARENA") == "1"
         if off or hasattr(self._runner, "_ff_eager"):  # the runner's `torch.compile` bridge
@@ -919,7 +886,7 @@ class Model:
         return None if sys.platform != "linux" or default_torch_settings(self._runner) else False
 
     @contextlib.contextmanager
-    def _session(self, *, graph_input: object = None) -> Generator[None]:
+    def _session(self) -> Generator[None]:
         """Locks, CUDA device guard, SDPA policy, inference mode, no inherited autocast, deterministic cuDNN if asked.
 
         `Runner.deterministic_cudnn` asks for deterministic cuDNN.
@@ -944,7 +911,7 @@ class Model:
             sdpa.policy(self._device, self._runner.sdpa_auto),  # SDPA backends without flash (`fastforks.shared.sdpa`)
             torch.inference_mode(),
             _no_autocast(self._device),
-            graph_request(allow_replay=self._graph_admission(graph_input)) if cuda else contextlib.nullcontext(),
+            graph_request(allow_replay=self._graph_admission()) if cuda else contextlib.nullcontext(),
         ):
             begin_call()
             yield
@@ -1000,7 +967,7 @@ class Model:
         return x
 
     def _batched(
-        self, fn: Callable[..., dict[str, torch.Tensor]], *inputs: torch.Tensor | None, graph_input: object = None
+        self, fn: Callable[..., dict[str, torch.Tensor]], *inputs: torch.Tensor | None
     ) -> dict[str, torch.Tensor]:
         """`fn` on chunks of `runner.batch` (or `batch_pixels`; `graph_batch` while graphs replay) inputs, concatenated.
 
@@ -1009,7 +976,7 @@ class Model:
         first = next(x for x in inputs if x is not None)
         r = self._runner
         n, pixels = first.shape[0], r.batch_pixels
-        with self._session(graph_input=graph_input):
+        with self._session():
             graphed = r.graph_batch is not None and sys.platform != "linux" and graph_replay_allowed()
             step = r.graph_batch if graphed else r.batch
             step = step or (max(1, pixels // (first.shape[-2] * first.shape[-1])) if pixels else n)

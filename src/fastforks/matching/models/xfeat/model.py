@@ -266,7 +266,7 @@ def _maxima(_extractor: XFeat, x: torch.Tensor, threshold: float = 0.05, kernel_
 
 
 class Kernels(Portable):
-    """IEEE FP32 dense extractor with fused BatchNorm + ReLU (captured where admitted), fused threshold + maxima."""
+    """IEEE FP32 dense extractor with fused BatchNorm + ReLU (from a CUDA graph), fused threshold + maxima."""
 
     module = Runner.module
     ieee = False  # `_dense` controls extractor precision independently of the matcher
@@ -283,7 +283,6 @@ class Kernels(Portable):
         net.steps = {name: _steps(getattr(net, name), wide) for name in blocks.split()}
         net.bn_relu = keypoint_nms.BnRelu(ctx.device)
         override(net, _dense)
-        # Linux replays the graph only where linux_graph_defaults admits the measured workload.
         dense = CapturedModule(net, pixels=2**19)
         extractor.set_submodule("net", dense)
         self.graphs = dense.graphs

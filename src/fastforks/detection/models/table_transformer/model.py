@@ -49,7 +49,6 @@ class Portable(Runner):
     """Plain PyTorch; float16 backbone and transformer on CUDA."""
 
     uint8_input = True
-    tune_portable_graphs = True
 
     dtypes = ("float32", "float16")
     Params = Params

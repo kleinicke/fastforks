@@ -172,7 +172,7 @@ class Kernels(Portable):
     """float16 on CUDA: the backbone on the DINOv3 kernels (fastbb, dpt_fused, vit_gemm) and the MHR rig kernels.
 
     The decoders stay float32 PyTorch as in portable, except the cross-attention key / value projections of the 1024
-    image tokens (float16: -7 ms a person, keypoints move 0.01 px mean); in admitted calls each decoder pass replays
+    image tokens (float16: -7 ms a person, keypoints move 0.01 px mean); each decoder pass replays
     a CUDA graph (the passes launch thousands of small kernels: graphs cut a one-person call by about a third).
     """
 

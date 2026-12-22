@@ -15,6 +15,7 @@ equal elements. Leaves whose shapes differ (detections after a score threshold, 
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import datetime as dt
 import gc
 import json
@@ -29,7 +30,6 @@ import fastforks
 from fastforks._core.bench import BenchSize, bench_inputs
 
 sys.path.insert(0, str(Path(__file__).parent))
-from graph_profile_device import _leaves
 from speed_check import SWAPPED, VIEWS
 
 # Kernels may be this many times further from the float32 reference than portable at the same dtype, or within the
@@ -37,6 +37,31 @@ from speed_check import SWAPPED, VIEWS
 # near-tied maxima flip on random weights; a broken kernel lands far below it.
 FACTOR, REL_P99_FLOOR, COS_FLOOR = 3.0, 0.02, 0.99
 INT_EQUAL_OK = 0.99  # labels / indices: near-ties may flip a few
+
+
+def _leaves(out: Any, prefix: str = "") -> dict[str, np.ndarray]:  # noqa: ANN401 - any task's result
+    """The tensors / arrays of a result, by path."""
+    if isinstance(out, torch.Tensor):
+        t = out.detach().cpu()
+        return {prefix: (t.float() if t.dtype == torch.bfloat16 else t).numpy()}
+    if isinstance(out, np.ndarray):
+        return {prefix: out}
+    if isinstance(out, (int, float, bool)) and not isinstance(out, str):
+        return {prefix: np.asarray(out)}
+    if isinstance(out, dict):
+        items = out.items()
+    elif isinstance(out, (list, tuple)):
+        items = enumerate(out)
+    elif dataclasses.is_dataclass(out):
+        items = ((f.name, getattr(out, f.name)) for f in dataclasses.fields(out))
+    elif hasattr(out, "__dict__"):
+        items = vars(out).items()
+    else:
+        return {}
+    leaves: dict[str, np.ndarray] = {}
+    for k, v in items:
+        leaves |= _leaves(v, f"{prefix}.{k}")
+    return leaves
 
 
 def _outputs(ref: str, mode: str, h: int, w: int, dtype: str) -> dict[str, np.ndarray]:

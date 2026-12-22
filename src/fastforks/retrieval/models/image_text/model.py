@@ -196,7 +196,7 @@ class Kernels(Portable):
         return self._descriptor(x) if out is None else out
 
     def _text_features(self, ids: torch.Tensor) -> torch.Tensor:
-        """The text tower from one CUDA graph per batch size (eager when none is admitted).
+        """The text tower from one CUDA graph per batch size (eager without one).
 
         The texts are padded to the next of `_TEXT_LENGTHS` (the context at most); the tower is causal, so the end-token
         embedding of each text is the same.

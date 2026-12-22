@@ -254,7 +254,6 @@ class FeaturesModel(core.Model):
         out = self._batched(
             lambda xb: self._runner(self._prepare(xb, hw), idx),
             x,
-            graph_input=image if size is None and not idx else None,
         )
         return self._features(out, image, idx, hw)
 

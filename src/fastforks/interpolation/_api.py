@@ -15,7 +15,6 @@ from fastforks._core.errors import InputError
 from fastforks._core.image import ImageLike, to_rgb_pair, unbatch
 from fastforks._core.io import IMAGE_SUFFIXES, write_rgb
 from fastforks._core.lazy import lazy
-from fastforks._core.linux_graph_defaults import ImagePair
 from fastforks._core.model import Backend
 from fastforks._core.outputs import NumpyOutputs, save_images
 from fastforks.interpolation._runner import Runner, crop, scale, scale_host
@@ -122,9 +121,7 @@ class InterpolationModel(core.Model):
         t = _timestep(timestep)
         t1, t2 = to_rgb_pair(image1, image2, self._device, ("image1", "image2"))
         self._check_size(t1)
-        # Only the ordinary midpoint call can match the measured pair route.
-        call = ImagePair(image1, image2) if t == _MIDPOINT else None
-        maps = unbatch(self._batched(functools.partial(self._run, timestep=t), t1, t2, graph_input=call), image1)
+        maps = unbatch(self._batched(functools.partial(self._run, timestep=t), t1, t2), image1)
         return InterpolationResult(maps["frame"], self.variant.ref, self.backend, self.options)
 
     @core._typo_checked  # noqa: SLF001 - preserve output conversion and the device guards
@@ -147,9 +144,8 @@ class InterpolationModel(core.Model):
         times = tuple(_timestep(t) for t in timesteps)
         t1, t2 = to_rgb_pair(image1, image2, self._device, ("image1", "image2"))
         self._check_size(t1)
-        call = ImagePair(image1, image2) if times == (_MIDPOINT,) else None
         run = functools.partial(self._run, timestep=times[0] if len(times) == 1 else times)
-        maps = unbatch(self._batched(run, t1, t2, graph_input=call), image1)
+        maps = unbatch(self._batched(run, t1, t2), image1)
         return [InterpolationResult(frame, self.variant.ref, self.backend, self.options) for frame in maps.values()]
 
     def _run(

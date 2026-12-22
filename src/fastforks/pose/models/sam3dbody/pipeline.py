@@ -146,7 +146,7 @@ class Estimator:
         self.rigs = {hand: body.Rig(net.pose_head(hand=hand), mhr, hand=hand) for hand in (False, True)}
         self.mean = torch.tensor(IMAGENET_MEAN, device=device).view(1, 3, 1, 1)
         self.std = torch.tensor(IMAGENET_STD, device=device).view(1, 3, 1, 1)
-        # CUDA graphs of a decoder pass, body and hand branch (set by a runner); replays only in admitted calls
+        # CUDA graphs of a decoder pass, body and hand branch (set by a runner)
         self.graphs: dict[bool, GraphCache] | None = None
 
     def embed(self, x: torch.Tensor) -> torch.Tensor:

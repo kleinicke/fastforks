@@ -19,7 +19,6 @@ from fastforks._core.errors import InputError, ModelNotFoundError
 from fastforks._core.image import ImageLike, is_batch, to_rgb_batch
 from fastforks._core.instances import Instances
 from fastforks._core.lazy import lazy
-from fastforks._core.linux_graph_defaults import ConceptDecode, PromptDecode
 from fastforks._core.model import Backend, Dtype, ModeArg
 from fastforks._core.outputs import MapOutputs, NumpyOutputs
 from fastforks._core.upload import device_tensor
@@ -318,7 +317,7 @@ class PromptableSegmentationModel(core.Model):
         """The image encoder on a batch from `_to_batch`."""
         size = (int(x.shape[-2]), int(x.shape[-1]))
         b = max(1, self._runner.batch or x.shape[0])
-        with self._session(graph_input=x):
+        with self._session():
             embed = self._runner.embed_for_prompts if reusable else self._runner.embed
             parts = [embed(x[i : i + b]) for i in range(0, x.shape[0], b)]
         features = parts[0] if len(parts) == 1 else {k: arrays.cat([p[k] for p in parts]) for k in parts[0]}
@@ -425,10 +424,7 @@ class PromptableSegmentationModel(core.Model):
         p = next(iter(prompts.values())).shape[0]
         if p == 0:  # an empty prompt batch (e.g. a detector found nothing): an empty result, no model run
             return self._no_masks(emb, multimask_output)
-        points_only = set(prompts) == {"input_points", "input_labels"}
-        with self._session(
-            graph_input=PromptDecode(prompts["input_points"], prompts["input_labels"]) if points_only else None
-        ):
+        with self._session():
             out = self._runner.predict(
                 self._features(emb),
                 emb.image_size,
@@ -622,7 +618,7 @@ class PromptableSegmentationModel(core.Model):
         emb = None if direct else self._embedding(image if x is None else self._embed_tensor(x))
         h, w = size
         host = self._device is arrays.HOST  # an array runner: NumPy in and out
-        with self._session(graph_input=ConceptDecode(size)):
+        with self._session():
             if emb is None:
                 assert x is not None  # noqa: S101 - only a fresh image can skip embedding
                 out: dict[str, Any] = self._runner.image_concepts(x, text, ex_boxes, ex_labels, threshold=threshold)

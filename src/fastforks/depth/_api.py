@@ -16,7 +16,6 @@ from fastforks._core.errors import InputError
 from fastforks._core.image import ImageLike, is_batch, to_rgb_batch, to_rgb_stack
 from fastforks._core.io import MAP_SUFFIXES, check_suffix, write_png_x256
 from fastforks._core.lazy import lazy
-from fastforks._core.linux_graph_defaults import ImageGuide
 from fastforks._core.model import Backend
 from fastforks._core.outputs import MapOutputs
 from fastforks._core.save import CLOUD_SUFFIXES
@@ -257,13 +256,7 @@ class DepthModel(core.Model):
             )
         k = self._intrinsics(intrinsics, x.shape[0])
         p = self._prompt(prompt_depth, x.shape[0])
-        if p is None:
-            maps = self._batched(
-                self._runner, x, k, graph_input=image if intrinsics is None and prompt_depth is None else None
-            )
-        else:
-            guided = ImageGuide(image, prompt_depth, "prompt_depth") if intrinsics is None else None
-            maps = self._batched(self._runner, x, k, p, graph_input=guided)
+        maps = self._batched(self._runner, x, k, *(() if p is None else (p,)))
         return self._result(maps, x, k, batched=is_batch(image))
 
     def video(self, frames: Sequence[ImageLike] | np.ndarray | torch.Tensor) -> DepthResult:

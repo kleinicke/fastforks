@@ -181,28 +181,6 @@ def test_cuda_assignment_keeps_softmax_rounding(dtype: torch.dtype) -> None:
         torch.testing.assert_close(_assignment(head, a, b), head(a, b), rtol=0, atol=0)
 
 
-def test_cached_pair_profiles_pin_the_variant_and_the_minimum_run() -> None:
-    from fastforks._core.linux_graph_defaults import APPROVED  # noqa: PLC0415
-
-    supported = {
-        "loma-b64": (512, 1024),
-        "loma-b128": (512, 1024),
-        "loma-b": (512, 1024, 2048),
-        "loma-r": (512, 1024, 2048),
-        "loma-l": (512,),
-        "loma-g": (),
-    }
-    for ref, counts in supported.items():
-        _, variant = registry.resolve_any(ref)
-        head = (variant.ref, "kernels", "float16", "cached-match")
-        for count, minimum in ((512, 15), (1024, 15), (2048, 45)):
-            key = (*head, (("keypoints", (count,)), ("min-pairs", (minimum,))))
-            assert (key in APPROVED) == (count in counts)
-            for profile in APPROVED.get(key, ()):
-                assert profile[-1] == (variant.weights[0].sha256,)
-            assert (*head, (("keypoints", (count,)), ("min-pairs", (minimum - 1,)))) not in APPROVED
-
-
 @pytest.mark.gpu
 @pytest.mark.parametrize(("m", "n"), [(73, 73), (72, 81), (512, 512), (1024, 1024), (2048, 2048)])
 @torch.inference_mode()

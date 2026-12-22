@@ -14,7 +14,6 @@ from fastforks._core.bench import BenchInputs, BenchSize, input_device, syntheti
 from fastforks._core.errors import InputError
 from fastforks._core.image import ImageLike, deferred_ranges, to_rgb_batch, unbatch
 from fastforks._core.lazy import lazy
-from fastforks._core.linux_graph_defaults import ImageGuide, VideoFrames
 from fastforks._core.model import Backend
 from fastforks._core.outputs import MapOutputs, NumpyOutputs
 
@@ -113,12 +112,7 @@ class MattingModel(core.Model):
             out = self._runner(chunk, tri)
             return self._check_outputs(out, {"alpha": (chunk.shape[0], *chunk.shape[-2:])})
 
-        graph_input = image
-        if mask is not None:
-            graph_input = ImageGuide(image, mask, "mask")
-        elif trimap is not None:
-            graph_input = ImageGuide(image, trimap, "trimap")
-        maps = unbatch(self._batched(run, x, t, graph_input=graph_input), image)
+        maps = unbatch(self._batched(run, x, t), image)
         return MattingResult(maps["alpha"], self.variant.ref, self.backend, self.options)
 
     def video(self, frames: Sequence[ImageLike] | np.ndarray | torch.Tensor, *, mask: ImageLike) -> VideoMattingResult:
@@ -162,7 +156,7 @@ class MattingModel(core.Model):
             msg = "video takes one mask (the object on frame 0)"
             raise InputError(msg)
         # One range check for all frames, not one sync per frame.
-        with self._session(graph_input=VideoFrames(size)), deferred_ranges():
+        with self._session(), deferred_ranges():
             out = self._runner.track(frame, n, size, m[0, 0])
         result = VideoMattingResult(out["alpha"], self.variant.ref, self.backend, self.options)
         return self._finish(result, arrays.get_outputs())

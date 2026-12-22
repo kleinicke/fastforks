@@ -67,17 +67,14 @@ def test_prompts_and_reuse():
 @pytest.mark.model
 @pytest.mark.gpu
 def test_replay_preserves_beams_and_refreshes_the_image():
-    """Only measured hosts replay. Change source image, beam count and stream between calls."""
+    """Change source image, beam count and stream between calls."""
     if not torch.cuda.is_available():
         pytest.skip("CUDA required")
 
-    from fastforks._core.linux_graph_defaults import VisionDecode, allows  # noqa: PLC0415
     from fastforks.shared.cuda_graphs import count_replays, graph_request  # noqa: PLC0415
 
     pytest.importorskip("transformers")
     m = fastforks.load("florence-2-base", device="cuda", mode="kernels")
-    if not allows(m, VisionDecode("<CAPTION>", 3, 1024)):
-        pytest.skip("No measured decoder profile for this runtime")
     inputs = [m.encode_image(image(seed=i)) for i in range(2)]
     stream = torch.cuda.Stream()
     for beams in (3, 1, 3):

@@ -205,7 +205,6 @@ class Portable(Runner):
     Params = Params
     uint8_input = True
     open_vocabulary = True
-    tune_portable_graphs = True
     compiled_methods = ("_visual_features", "_condition")  # shared backbone and text-conditioned transformer
 
     def __init__(self, ctx: Context) -> None:

@@ -21,7 +21,6 @@ from fastforks._core.errors import InputError, OptionsError
 from fastforks._core.image import checked_ranges
 from fastforks._core.io import MAP_SUFFIXES, check_suffix
 from fastforks._core.lazy import lazy
-from fastforks._core.model import Model
 from fastforks._core.outputs import MapOutputs, short_repr
 from fastforks._core.save import CLOUD_SUFFIXES
 from fastforks.stereo.geometry.calib import read_calib
@@ -218,10 +217,7 @@ def run_views(
     maps: dict[str, dict[str, Any]] = {}
     for i, view in enumerate(view_names(views)):
         # the mirrored pair of "both" has the pixel values just checked by the left run
-        with (
-            checked_ranges() if i else contextlib.nullcontext(),
-            Model._without_graph_admission(model),  # noqa: SLF001 - allow callable models with the same device contract
-        ):
+        with checked_ranges() if i else contextlib.nullcontext():
             kw = _kind(model, host)
             res = model(left, right, **kw) if view == "left" else model(_mirror(right), _mirror(left), **kw)
         out: dict[str, Any] = {"disparity": res.disparity, "confidence": res.confidence, **res.extras}

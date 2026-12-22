@@ -70,7 +70,7 @@ _REPLAY_COUNT: contextvars.ContextVar[list[int] | None] = contextvars.ContextVar
 
 @contextlib.contextmanager
 def count_replays() -> Generator[list[int], None, None]:
-    """Count actual replays during a local calibration, including the first replay after capture."""
+    """Count the graph replays of the calls inside, including the first one after a capture."""
     count = [0]
     token = _REPLAY_COUNT.set(count)
     try:
@@ -86,6 +86,7 @@ _REPLAY_RUNS = 3  # fixed: timed replays before a graph that saves too little is
 _LAUNCH_BOUND = 1.1  # fixed: GPU time of an eager call up to this many times its launch time: the GPU waited
 _WORTH = 0.95  # fixed: a replay slower than this share of the eager call is not worth a graph's memory
 _MEMORY_SHARE = 10  # fixed: a graph pool takes at most 1 / this of the device memory and leaves as much free
+GRAPH_CALLS = 10  # calls of one input size after which its graph is captured and judged (3 eager for cuDNN plans)
 _PATIENCE = (4, 64)  # fixed: first and largest number of extra eager calls after a graph that did not pay off
 
 # serialises the warm-ups + captures on the shared capture stream (reentrant: a captured forward may hold it again)
@@ -663,7 +664,7 @@ class GraphCache:
         return all(x.numel() >= _LARGER * static[0].numel() for _, static, _ in self.graphs.values())
 
     def _release_for_large_input(self, key: Hashable, image: torch.Tensor) -> None:
-        """An unmeasured large request can reclaim earlier approved requests' graph pools."""
+        """A large request without graphs can reclaim the pools of earlier requests' graphs."""
         with self._lock:
             if not self.graphs or key in self.graphs or not self._much_larger(image):
                 return
@@ -804,14 +805,13 @@ class SmallShapeGraphs(Generic[_Output]):
 
 
 class TunableImageStage(abc.ABC, Generic[_Output]):
-    """A runner with one fixed-resolution image stage eligible for local Linux CUDA calibration.
+    """A runner whose fixed-resolution image stage can replay a CUDA graph on Linux.
 
     Implement `_forward_crop` and pass the transformed input to `_net`. Keep preprocessing, dynamic
     decisions and output formatting outside this stage. Only one graph is retained per instance.
     """
 
     _max_graph_pixels = 1024**2
-    tune_portable_graphs = True
     _graphs: SmallShapeGraphs[_Output] | None = None
 
     @abc.abstractmethod
@@ -843,7 +843,7 @@ class TunableImageStage(abc.ABC, Generic[_Output]):
         """Release the network graph and its private device memory."""
         if self._graphs is not None:
             self._graphs.release()
-            self._graphs = None  # restore the eager path after a rejected calibration
+            self._graphs = None
 
 
 class TunableImageGraph(TunableImageStage["torch.Tensor"]):
@@ -873,13 +873,12 @@ class TunableUpscaler(TunableImageStage["torch.Tensor"], Generic[_Net]):
 
 
 class TunablePairStage(abc.ABC, Generic[_Output]):
-    """Offer a fixed pair of padded images for local Linux CUDA graph calibration.
+    """A runner whose network on a pair of padded images can replay a CUDA graph on Linux.
 
     Size the guard on the actual network inputs after any upscaling. Keep one shape and leave
-    stateful adjacent-frame processing, export and unmeasured public calls eager.
+    stateful adjacent-frame processing and export eager.
     """
 
-    tune_portable_graphs = True
     _pair_graphs: SmallShapeGraphs[_Output] | None = None
 
     def _pair_pixels(self, image1: torch.Tensor, _image2: torch.Tensor, /) -> int:

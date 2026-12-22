@@ -114,11 +114,11 @@ def test_context_channels_last() -> None:
 @pytest.mark.model
 @pytest.mark.gpu
 @pytest.mark.slow
-def test_fast_kernel_replay_releases_the_only_graph(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.usefixtures("graph_lifecycle")
+def test_fast_kernel_replay_releases_the_only_graph() -> None:
     """The portable runner also supports capture. Kernels must never nest its cache."""
     if sys.platform != "linux" or not torch.cuda.is_available():
         pytest.skip("needs Linux CUDA")
-    from fastforks._core import linux_graph_defaults  # noqa: PLC0415
     from fastforks.matting.models.inspyrenet.model import Kernels  # noqa: PLC0415
     from fastforks.shared.cuda_graphs import count_replays, graph_request  # noqa: PLC0415
 
@@ -127,7 +127,6 @@ def test_fast_kernel_replay_releases_the_only_graph(monkeypatch: pytest.MonkeyPa
     frames = torch.rand(2, 3, 224, 224, device="cuda").split(1)
     with graph_request(allow_replay=False):
         expected = [model(frame).alpha.clone() for frame in frames]
-    monkeypatch.setattr(linux_graph_defaults, "allows", lambda *_: True)
     for _ in range(2):
         with count_replays() as replays:
             actual = [model(frame).alpha for frame in (*frames, *frames)]

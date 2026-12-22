@@ -18,7 +18,6 @@ from fastforks._core.bench import BenchInputs, BenchSize, input_device, syntheti
 from fastforks._core.errors import CardError, InputError
 from fastforks._core.image import ImageLike, is_batch, to_rgb_batch, to_rgb_batches, unbatch
 from fastforks._core.lazy import lazy
-from fastforks._core.linux_graph_defaults import ImagePair
 from fastforks._core.model import Backend
 from fastforks._core.outputs import NumpyOutputs, short_repr
 from fastforks._core.preprocess import scale_host
@@ -385,12 +384,11 @@ class MatchingModel(core.Model):
             raise InputError(msg)
         self._check_size(t1)
         self._check_size(t2)
-        pair = ImagePair(image1, image2)  # a measured pair size may replay the extractor's CUDA graph on Linux
         if self.sparse:
-            with self._session(graph_input=pair):
+            with self._session():
                 results = [self._run_sparse(a[None], b[None]) for a, b in zip(t1, t2, strict=True)]
             return results if is_batch(image1) else results[0]
-        maps = unbatch(self._batched(self._run, t1, t2, graph_input=pair), image1)
+        maps = unbatch(self._batched(self._run, t1, t2), image1)
         return MatchingResult(maps["warp"], maps.get("certainty"), self.variant.ref, self.backend, self.options)
 
     def match_pairs(
@@ -450,18 +448,11 @@ class MatchingModel(core.Model):
         if streams > 1 or (lazy and self._runner.matches_many):
             yield from self._match_pairs_at_once(pairs, cache, decoded, streams)
             return
-        workload = self._runner.cached_graph_input if lazy else None
-        replay = False
-        for index, pair in enumerate(pairs):
+        for pair in pairs:
             image1 = images[pair[0]]
             t1, t2 = (None if lazy and i in cache.kept else self._checked(decoded.get(i)) for i in pair)
             decoded.done(pair)
-            if t1 is not None or t2 is not None:
-                replay = False
-            elif workload is not None and not replay and len(pairs) - index >= workload.min_pairs:
-                # A run without insertions cannot evict a feature before its last use.
-                replay = all(a in cache.kept and b in cache.kept for a, b in pairs[index : index + workload.min_pairs])
-            with self._session(graph_input=workload if replay else None):
+            with self._session():
                 if self.sparse:
                     result = self._run_sparse(t1, t2, cache, pair)
                 else:

@@ -86,13 +86,12 @@ class Runner(core.Runner):
 
 
 class TunableFeatures(Runner):
-    """Offer one resident image encoder shape for portable Linux CUDA calibration.
+    """One resident image encoder shape, replayed from a CUDA graph on Linux where that saves time.
 
     The graph output keeps references to any cached position tables. Other image sizes and
     hidden-state calls can evict those tables from the encoder while the graph still reads them.
     """
 
-    tune_portable_graphs = True
     _feature_graph: GraphCache | None = None
 
     @abc.abstractmethod
@@ -103,7 +102,7 @@ class TunableFeatures(Runner):
         return self._run(image, ()), None
 
     def __call__(self, image: torch.Tensor, layers: tuple[int, ...]) -> dict[str, torch.Tensor]:
-        """Capture only the default final features on measured single-image calls."""
+        """Capture only the default final features of single images."""
         import torch  # noqa: PLC0415 - torch-free task import
 
         if (

@@ -30,7 +30,6 @@ from torch import nn
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.deferred_init import skipped_init
 from fastforks._core.errors import InputError
-from fastforks._core.linux_graph_defaults import CachedMatch
 from fastforks._core.patch import base_type, override
 from fastforks._core.tracing import in_onnx_export
 from fastforks._core.upload import device_tensor
@@ -381,9 +380,6 @@ class Kernels(Portable):
         """Prepare the loaded detector and descriptor for CUDA."""
         super().__init__(ctx)
         if ctx.params.cuda_graphs and sys.platform == "linux":
-            # Larger assignments leave less CPU launch overhead to recover per pair.
-            count = ctx.params.max_keypoints
-            self.cached_graph_input = CachedMatch(count, 45 if count == _DEFAULT_KEYPOINTS else 15)
             self.net.graphs = SmallShapeGraphs(
                 self.net.assign,
                 pixels=_DEFAULT_KEYPOINTS,

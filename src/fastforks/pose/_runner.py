@@ -231,7 +231,7 @@ class TopDown(Runner):
 
 
 class TunableTopDown(TunableImageStage[tuple["torch.Tensor", "torch.Tensor"]], TopDown):
-    """Offer the portable crop network and decoder for local Linux CUDA calibration.
+    """The portable crop network and decoder, replayed from a CUDA graph on Linux where that saves time.
 
     Keep the exact crop count. Padding to a larger batch can change the heatmap or SimCC peak.
     Boxes, crop sampling and mapping back to image coordinates stay outside the graph.

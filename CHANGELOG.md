@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Linux: CUDA graphs now work for any input size, layout and weights. Until now they needed an exact match in a
+  table of measured workloads, so most real inputs ran without them. Each model times itself while it runs and keeps
+  a graph only where it saves time (see [repeated sizes](docs/usage.md#video-and-repeated-sizes)).
+  `FASTFORKS_CUDA_GRAPHS=0` turns graphs off.
+- `model.tune_cuda_graphs` and `model.tune_cuda_graphs_for` are no longer needed. They still work with a warning and
+  are removed after 2027-01-20.
 - Removed the 0.1.1 names that warned until 2026-12-15:
   - `load(model, options={...})`: pass options as keywords, `load(model, iters=16)`; `load(..., labels=)` is
     `class_names=`.

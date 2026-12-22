@@ -18,7 +18,6 @@ from fastforks._core.image import ImageLike, is_batch, to_rgb_batch
 from fastforks._core.instances import Instances
 from fastforks._core.labels import label_set
 from fastforks._core.lazy import lazy
-from fastforks._core.linux_graph_defaults import PoseBoxes
 from fastforks._core.model import Backend
 from fastforks._core.tasks import spec
 from fastforks.pose._runner import PEOPLE, MeshRunner, Pose3DRunner, TopDown
@@ -395,14 +394,8 @@ class PoseModel(core.Model):
         per_image = self._boxes(boxes, x, batch=batch)
         cams = self._intrinsics(intrinsics, x.shape[0])
         if self._runner.batch == 1 or x.shape[0] == 1 or cams is not None:
-            box_input = PoseBoxes(image, boxes) if not batch and arrays.is_tensor(boxes) else None
-            outs = [  # the camera is graph data (copied into the captured inputs), not part of the workload
-                self._raw(
-                    x[i : i + 1],
-                    b,
-                    graph_input=image if b is None else box_input,
-                    intrinsics=None if cams is None else cams[i],
-                )
+            outs = [
+                self._raw(x[i : i + 1], b, intrinsics=None if cams is None else cams[i])
                 for i, b in enumerate(per_image)
             ]
         elif not self.needs_boxes:
@@ -468,12 +461,11 @@ class PoseModel(core.Model):
         x: torch.Tensor,
         boxes: torch.Tensor | None,
         *,
-        graph_input: object = None,
         intrinsics: torch.Tensor | None = None,
     ) -> dict[str, torch.Tensor]:
         if boxes is not None and boxes.shape[0] == 0:
             return self._empty(x)
-        with self._session(graph_input=graph_input):
+        with self._session():
             if intrinsics is None:
                 return self._runner(x, boxes)
             return self._runner(x, boxes, intrinsics=intrinsics)  # ty: ignore[unknown-argument] - `takes_intrinsics`

@@ -49,6 +49,7 @@ results: the model it builds is the same as from the float32 file. A float32 fil
 | `FASTFORKS_MLX_PLAN_CACHE` | a directory: [MLX](#apple-silicon-mlx) graph ports keep the exported graph and the tuning decisions of each input size there, so the first call of a size in a new process skips them (off by default; see "First call" there) |
 | `FASTFORKS_MLX_TUNING` | overrides single tunables of the [MLX](#apple-silicon-mlx) backend, e.g. `winograd=0,threadgroup=128` (for measuring; `tools/mlx_tune.py`) |
 | `FASTFORKS_MLX_GRAPH` | `1` = diagnostics only: every family whose [MLX](#apple-silicon-mlx) network is written by hand builds the exported-graph translation it replaced instead (the family's `GRAPH_RUNNERS`; the libnet classifiers' generic translation), to A/B the two (`tools/mlx_core_ab.py`); any other value: no effect |
+| `FASTFORKS_CUDA_GRAPHS` | `0` = no [CUDA graph replay](#video-and-repeated-sizes) in this process |
 | `FASTFORKS_SDPA` | which `scaled_dot_product_attention` backends CUDA calls may use, in priority order: `auto` (default: PyTorch's order where the build has flash, as the Linux wheels do; without flash, as in the Windows wheels, cuDNN, then memory-efficient, then math; logged), `torch` (PyTorch's order everywhere), or a priority list of `flash`, `cudnn`, `efficient`, `math`: `efficient,math,cudnn` is PyTorch's own order without flash (see `fastforks.shared.sdpa`); a call none of the listed backends supports raises. A policy without flash also runs the SAM / HQ-SAM / ViTMatte global attention as SDPA with a dense bias mask (`fastforks.shared.sam_attention`, logged) |
 | `FASTFORKS_HF_ENDPOINT` | redirects only our own Hugging Face repos (kernels, mirrored weights) to a mirror or `file://` stand-in, not the authors' hosts; for a full mirror use `FASTFORKS_WEIGHTS_PATH` |
 | `HF_TOKEN` | sent only to our own Hugging Face repos (private or rate-limited access); other repos: `huggingface_hub`'s own login |
@@ -799,123 +800,20 @@ result.save("disparity.tif", bits=10)  # 7-10x smaller than raw, error <= 0.05 %
 
 ## Video and repeated sizes
 
-On Linux, repeated calls can use CUDA graph replay automatically. FastForks first checks for a local
-or device-specific measurement. Other x86-64 NVIDIA GPUs can use RTX 5060 Ti results for the same model,
-mode, precision, input size and layout. If the CPU thread setting is unfamiliar, all three common desktop
-thread settings must have qualified. Integrated Jetson GPUs use the Orin Nano results across CPU counts.
-A speedup on a different board is an estimate.
+On CUDA, small models spend more time launching GPU work from Python than computing. When you call a model
+repeatedly with the same input size, FastForks records that work once as a CUDA graph and replays it. Small detectors,
+classifiers and encoders run up to 3x faster this way, with the same outputs.
 
-These defaults require matching weights, provider pins and kernel builds. The native GPU target can differ.
-Inferred defaults require the native allocator with standard settings and a supported PyTorch 2.x runtime.
-The memory floors are 3 GiB visible on Jetson, 7 GiB for desktop classification, features and pose, and
-15 GiB for other desktop tasks. Available memory also depends on other programs. A failed graph capture
-falls back to eager execution. Where a model exposes `cuda_graphs`, setting it to `False` keeps inference eager.
+On Linux each model decides this while it runs, for every input size:
 
-For a long stream at one size, you can measure replay locally on a Linux NVIDIA GPU. Run the check once at
-startup, while the GPU is idle. For example, with DINOv3 and a batch of one float32 RGB image on CUDA,
+1. The first calls run normally, and two of them are timed.
+2. If the GPU was waiting for the launches, the next call records a graph. That call is slower.
+3. The graph stays if replaying it saves at least 5 % and its memory is at most a tenth of the GPU's.
 
-```python
-import fastforks
-
-model = fastforks.load("dinov3-vits16", mode="kernels", device="cuda")
-qualified = model.tune_cuda_graphs(288, 288)
-result = model(image)  # contiguous [1, 3, 288, 288] on the same GPU
-```
-
-The check compares ordinary model calls on three synthetic images, using the input layout of `fastforks bench`.
-It requires matching tensor outputs, actual replay and at least 5% lower time in both 15-request trials and
-in steady use. The tuning work itself costs extra. Use this for many requests, allowing memory for the graph.
-The check frees previous graphs. Local decisions stay on this model instance and expire with it. Changing
-the runtime or layout prevents reuse. A completed trial that fails the speed or correctness checks disables an inferred default for that workload.
-Unsupported trials and exact device-specific defaults keep their previous behavior.
-
-To measure your own input layout, pass an example call to `tune_cuda_graphs_for`. For example, with
-a planar CUDA uint8 frame `[3, 720, 1280]` and two CUDA float32 person boxes `[2, 4]`,
-
-```python
-pose = fastforks.load("rtmpose-m", mode="kernels", device="cuda")
-qualified = pose.tune_cuda_graphs_for(frame, boxes=boxes)
-result = pose(frame, boxes=boxes)
-```
-
-The example and its horizontal and vertical flips must produce at least two different predictions.
-For pose, the decision is specific to the box count as well as the frame size and layout. The check
-accepts one tensor image, a supported image pair or a guided image with its usual tensor keyword.
-Use a representative input and leave the GPU idle during the check.
-
-Classification, detection and feature extraction also accept a single Pillow image in `RGB` mode or
-a C-contiguous NumPy RGB array with dtype `uint8` and shape `[height, width, 3]`. Pass the image directly
-to `model.tune_cuda_graphs_for(frame)`. The timing includes conversion and upload of decoded pixels.
-Pillow images, read-only arrays and writable arrays have separate measurements.
-For a stream of files, `fastforks.read_images(paths)` decodes ahead and supplies NumPy arrays to the model.
-
-For Pi3, VGGT and VGGT-Omega with resident FP16 weights, pass a contiguous CUDA tensor of shape
-`[views, 3, height, width]` to `model.tune_cuda_graphs_for(views)`. Use uint8 or float32 RGB and
-the default reference view without scene priors. Calibration is specific to the view count, size
-and pixel type. The runner retains at most one graph and limits capture to 2,146,592 pixels across
-the resized views. Pi3 solves camera rotations outside replay. These models stay eager unless
-local calibration shows a repeatable gain.
-
-Portable classifiers and the portable U²-Net, IS-Net, BEN2, BiRefNet and InSPyReNet matting families
-can also use this check on Linux CUDA. It also works in kernels mode for IS-Net and BiRefNet. Call `model.tune_cuda_graphs_for(frame)` on a
-representative image. They run eagerly until a calibration succeeds. Only the network on the transformed crop
-is captured. A model keeps at most one graph, and `model.release_graphs()` frees it. Exported modules keep
-their ordinary PyTorch forward.
-
-For tiled restoration, calibrate the complete image with the same tile size you plan to use.
-For example, with a contiguous float32 RGB CUDA tensor of shape `[1, 3, 480, 640]` you can run
-
-```python
-denoiser = fastforks.load("nafnet-sidd", mode="kernels", device="cuda")
-qualified = denoiser.tune_cuda_graphs_for(frame, tile=128)
-restored = denoiser(frame, tile=128)
-```
-
-The trial includes tiling and blending, so it can take considerably longer than a single patch trial.
-The input layout, full resolution and tile side must match. Complete tiles count separately for
-capture. Short border tiles run eagerly and preserve the graph for the next full tile.
-The decision applies only to unmasked tiled requests. A direct patch or whole-image request uses its own policy.
-
-For optical flow, calibrate with two separate CUDA images of the same size, for example contiguous
-float32 RGB tensors shaped `[1, 3, 256, 448]` on the same GPU.
-
-```python
-flow = fastforks.load("sea-raft-s", mode="portable", device="cuda", dtype="float16")
-qualified = flow.tune_cuda_graphs_for(first, second)
-prediction = flow(first, second)
-```
-
-All optical flow families have a calibration path on Linux CUDA. Portable MegaFlow requires FP16
-for replay because its FP32 refinement loop clears the allocator cache. Portable runners and the
-FlowSeek, MegaFlow, MemFOF and SEA-RAFT kernels retain at most one pair graph. They limit capture to
-1,048,576 pixels of network input per batch, accounting for padding and resizing. The other kernels
-keep their family-specific limits. Adjacent-frame batches retain their separate feature reuse path.
-
-Depth Anything 3 and MoGe accept `model.tune_cuda_graphs_for(frame)` in both portable and
-kernels mode on Linux CUDA. Only the dense network can replay. MoGe still fits the camera and
-refines sparse geometry for each image. Depth Anything 3 runs eagerly with `stream=True`.
-A change in network input geometry releases the previous graph.
-
-Small super-resolution inputs can also benefit from `model.tune_cuda_graphs_for(frame)` on
-Linux CUDA. Compact, DAT, DRCT, HAT, RealPLKSR, SPAN, Swin2SR, SwinIR and portable Real-ESRGAN
-limit replay to 65,536 padded input pixels per batch. Real-ESRGAN kernels use a 49,152-pixel
-limit. Each model retains at most one graph. Explicitly tiled requests run eagerly.
-
-For stereo, use `model.tune_cuda_graphs_for(left, right)` with a rectified tensor pair in the
-order used for prediction. C-FoundationStereo, FoundationStereo, DEFOM-Stereo, DLNR, MonSter,
-MonSter++ and RAFT-Stereo support this in both portable and kernels modes. MonSter and MonSter++
-replay only the encoder, keeping the scale fit specific to each prediction. DLNR still decides
-whether to refine each result independently. These paths keep at most one graph for a padded pair
-of up to 1,048,576 pixels per image at batch size one. Calibration times the complete model call.
-
-Table Transformer supports this check in portable mode. For example, call `model.tune_cuda_graphs(1169, 827)`
-on `tatr-detection` for repeated 1169-pixel-high pages supplied as contiguous CUDA uint8 RGB tensors of shape
-`[3, 1169, 827]`. The model keeps one network size at a time. Resizing and filtering detections stay eager.
-Use `model.release_graphs()` to free the graph pool.
-
-Keep the loaded model and the frame size fixed when measuring repeated requests. Record the first request at
-each size separately because memory planning and cuDNN plan creation can slow it down. For a Linux workload
-that qualifies for replay, capture happens on a later request. Report that request separately from steady replay.
+So keep the frame size fixed (or use a few sizes) and give a new size about 10 calls before you measure it. Sizes that
+keep changing run normally. `model.release_graphs()` frees the memory of the graphs, `FASTFORKS_CUDA_GRAPHS=0` turns
+them off for the process, and `cuda_graphs=False` for one model where the card lists the option. A process that changes
+PyTorch's global precision or determinism settings runs without graphs.
 
 Stereo models also have `model.run_many(lefts, rights)` for a stream of pairs; it returns a pipeline that starts working at once, a bounded `prefetch` pairs ahead (with `save_to=`, files may appear before the first iteration). Iterate it (`for r in ...`, or `list(...)` with `save_to=`) to drain it; to stop early use `with model.run_many(...) as p: for r in p: ...` or `p.close()` (it finishes the writes in progress and drops the other queued pairs); a plain `break` does not close a pipeline that is still referenced. Outputs for the same input are
 bitwise equal between calls and processes, except portable Fast-ACVNet on CUDA (differences of 1-3 px on

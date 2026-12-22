@@ -14,7 +14,6 @@ from fastforks._core.bench import BenchInputs, BenchSize, input_device, syntheti
 from fastforks._core.errors import InputError
 from fastforks._core.image import ImageLike, is_batch, to_rgb_batch
 from fastforks._core.lazy import lazy
-from fastforks._core.linux_graph_defaults import TextBatch
 from fastforks._core.model import Backend
 from fastforks._core.outputs import NumpyOutputs
 from fastforks.shared.ranking import top_k_stable
@@ -91,7 +90,7 @@ class RetrievalModel(core.Model):
         def run(chunk: torch.Tensor) -> dict[str, torch.Tensor]:
             return self._check_outputs(self._runner(chunk), {"descriptor": (chunk.shape[0], self.dim)})
 
-        d = self._batched(run, x, graph_input=image)["descriptor"]
+        d = self._batched(run, x)["descriptor"]
         return RetrievalResult(d if is_batch(image) else d[0], self.variant.ref, self.backend, self.options)
 
     def encode_image(self, image: ImageLike) -> torch.Tensor:
@@ -121,7 +120,7 @@ class RetrievalModel(core.Model):
         if not items or not all(isinstance(t, str) for t in items):
             msg = f"texts must be a string or a non-empty list of strings, got {texts!r:.80}"
             raise InputError(msg)
-        with self._session(graph_input=TextBatch(len(items))):
+        with self._session():
             out: Any = self._runner.encode_text(items)  # an array from an array runner
         self._check_outputs({"descriptor": out}, {"descriptor": (len(items), self.dim)})
         if arrays.is_array(out):  # an array runner: the container `fastforks.set_outputs` chose

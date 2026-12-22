@@ -61,8 +61,7 @@ DEFOM). GPUs before compute capability 8.0 have no fast bfloat16, so DEFOM compu
 per load: at WARNING (visible with default logging) when kernels fails on a CUDA device, else at INFO. `mode="kernels"` never
 falls back: it raises `BackendUnavailableError` / `KernelUnavailableError` with the reason and a remedy.
 
-[CUDA graph replay](usage.md#video-and-repeated-sizes) can use results from a compatible GPU automatically.
-Jetson has separate defaults from desktop cards. Measure locally to check the benefit on your hardware.
+[CUDA graph replay](usage.md#video-and-repeated-sizes) is decided on your GPU while a model runs.
 
 ### What each family runs on
 

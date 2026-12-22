@@ -265,8 +265,7 @@ class Kernels(Portable):
     1x1 convs (batch norm folded, the sum + ReLU in the epilogue) around the upsampling, the multi-scale block one
     depthwise 5x5 conv, the cross-scale exchange two residual 1x1 convs, SPPF's pools the `fvm_conv` max pool (about
     half the eager kernel launches of the portable fp16 call). With `cuda_graphs` the resize, normalisation, network
-    and the resize back run from one CUDA graph per input shape (captured on its second call; on Linux only where
-    measured, `fastforks._core.linux_graph_defaults`).
+    and the resize back run from one CUDA graph per input shape (`fastforks.shared.cuda_graphs`).
     """
 
     def __init__(self, ctx: Context) -> None:

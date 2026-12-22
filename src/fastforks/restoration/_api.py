@@ -23,7 +23,6 @@ from fastforks._core.errors import InputError, OptionsError, WeightsError
 from fastforks._core.image import ImageLike, to_rgb_batch, unbatch
 from fastforks._core.io import IMAGE_SUFFIXES, write_rgb
 from fastforks._core.lazy import lazy
-from fastforks._core.linux_graph_defaults import ImageGuide, TiledImage
 from fastforks._core.model import Backend
 from fastforks._core.outputs import NumpyOutputs, save_images
 from fastforks._core.preprocess import scale_host
@@ -155,18 +154,8 @@ class RestorationModel(core.Model):
         m = self._mask(mask, x)
         if m is not None:
             x = _cat_channels([x, m])
-        graph_input: object = image if mask is None else ImageGuide(image, mask, "mask")
-        if tile is not None:
-            graph_input = TiledImage(image, tile) if mask is None else None
         try:
-            maps = unbatch(
-                self._batched(
-                    functools.partial(self._run, tile=tile),
-                    x,
-                    graph_input=graph_input,
-                ),
-                image,
-            )
+            maps = unbatch(self._batched(functools.partial(self._run, tile=tile), x), image)
         except Exception as e:
             if self._device is arrays.HOST or tile is not None or not isinstance(e, torch.OutOfMemoryError):
                 raise

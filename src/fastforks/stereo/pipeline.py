@@ -20,7 +20,6 @@ from fastforks._core.errors import InputError
 from fastforks._core.image import _as_tensor, _is_pil, image_size, is_batch, is_url
 from fastforks._core.io import atomic_write, write_map
 from fastforks._core.lazy import lazy
-from fastforks._core.model import Model
 from fastforks._core.pipeline import Done, OnError, Pipeline, default_prefetch, default_workers
 from fastforks.stereo.calibrated import (
     Rig,
@@ -485,8 +484,7 @@ def run_many(  # noqa: C901, PLR0913, PLR0915 - the options of the method and it
             if hw is not None:
                 zeros = np.zeros((1, *hw, 3), np.float32) if numpy else torch.zeros(1, 3, *hw, device=device)
                 kw: dict[str, Any] = {"outputs": "numpy"} if numpy else {}
-                with Model._without_graph_admission(model):  # noqa: SLF001 - warm-up is outside the pair workload
-                    model(zeros, zeros, **kw)
+                model(zeros, zeros, **kw)
 
     workers = default_workers()
     return Pipeline(

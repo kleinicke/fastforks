@@ -11,8 +11,9 @@
 
 `run` measures one (ref, mode) per subprocess (a timeout or crash becomes an error row), appends JSON rows to `--out`.
 Protocol per input (smallest first, same inputs as the floor rows: real KITTI / Middlebury images where the floor names
-them, else the task's synthetic `bench_inputs`; their build's cached memory released): first call, 3 warm-up calls, peak
-reset, then 3 rounds of 5 timed calls (CUDA-synchronised); `ms` = median of the round medians, `noise` = (max - min) /
+them, else the task's synthetic `bench_inputs`; their build's cached memory released): first call, 8 warm-up calls
+(3 when they take over 5 s), peak reset, then 3 rounds of 5 timed calls (CUDA-synchronised); `ms` = median of the
+round medians, `noise` = (max - min) /
 median of the round medians, peaks = max over the first and the timed calls. Each (ref, side, mode) runs in a fresh
 process (`cold`): `torch_import_s`, `cuda_init_s`, `import_s` (the fastforks task module), `load_s` (the load call until
 the model is on the GPU; fork side: the fork's own imports included), per input `first_call_s` and its peak
@@ -77,8 +78,6 @@ from _data import DATA
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
 
-    from fastforks._core.model import Model
-
 
 def _scene_path(root: Path, relative: str) -> Path:
     """Resolve a speed-floor image in flat and task-organized data roots."""
@@ -95,7 +94,8 @@ ALLOW = ROOT / "docs" / "data" / "speed_allowlist.json"
 MODES = ("portable", "kernels")
 NEW_MODES = ("compile", "tensorrt")  # portable + `model.compile()`; the fp16 TensorRT engine of portable
 COMPILE_DATA = ROOT / "docs" / "data" / "speed_compile.jsonl"
-WARMUP, RUNS, ROUNDS = 3, 5, 3
+WARMUP, RUNS, ROUNDS = 8, 5, 3  # a CUDA graph is captured by the 6th call
+WARMUP_S = 5.0  # a model this slow is not launch-bound: 3 warm-up calls
 TOL_MS, TOL_MB, TOL_MB_ABS, TOL_STATIC = 0.05, 0.05, 8, 0.03
 SCENES = {  # floor scene prefix -> left image (right: image_3 / im1; flow: the next frame _11), under $FASTFORKS_DATA
     "KITTI": _scene_path(DATA, "KITTI/training/image_2/000000_10.png"),
@@ -345,9 +345,12 @@ def measure(call: Callable[[], Any]) -> dict[str, Any]:
     _sync()
     first = time.perf_counter() - t0
     pf = torch.cuda.max_memory_allocated() / 2**20, torch.cuda.max_memory_reserved() / 2**20
-    for _ in range(WARMUP):
+    t0 = time.perf_counter()
+    for i in range(WARMUP):
+        if i >= 3 and time.perf_counter() - t0 > WARMUP_S:  # noqa: PLR2004 - see WARMUP_S
+            break
         call()
-    _sync()
+        _sync()
     torch.cuda.reset_peak_memory_stats()
     rounds, allt = [], []
     for _ in range(ROUNDS):
@@ -984,22 +987,6 @@ def _warm_step(model: Any, spec: dict[str, Any], common: dict[str, Any], calls: 
     _append(out, row)
 
 
-def _graph_host_mismatch(model: Model) -> bool:
-    """The ref has Linux CUDA graph pins (`_measured_graphs`) for this mode, none for this host runtime.
-
-    The pins admit a graph only on their measured host runtime (OMP_NUM_THREADS=4, one torch thread, native allocator:
-    `PYTHONPATH=results/kgap2/graphenv` and `PYTORCH_CUDA_ALLOC_CONF=backend:native`); elsewhere the call runs eagerly.
-    """
-    if sys.platform != "linux" or getattr(model, "_device", None) is None or model._device.type != "cuda":  # noqa: SLF001
-        return False
-    from fastforks._core import linux_graph_defaults as graphs  # noqa: PLC0415 - worker only
-
-    ref, mode = model.variant.ref, model.backend.mode
-    profiles = [p for key, ps in graphs.APPROVED.items() if key[:2] == (ref, mode) for p in ps]
-    host = graphs.host_runtime(model._device)  # noqa: SLF001 - the runner's device
-    return bool(profiles) and all(p[: len(host)] != host for p in profiles)
-
-
 def worker(spec: dict[str, Any]) -> int:
     os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
     if spec.get("trt_engine"):
@@ -1050,9 +1037,6 @@ def worker(spec: dict[str, Any]) -> int:
         k = json.dumps(info["backend"]["kernels"]) + torch.__version__
         common |= {"code_hash": files_hash(files) + hashlib.sha256(k.encode()).hexdigest()[:8], "files": files}
     common |= {**info, "base_alloc_mb": round(base)}
-    if model is not None and _graph_host_mismatch(model):
-        common["graph_host"] = "mismatch"
-        print(f"speed_check: {spec['ref']} has CUDA graph pins, not for this host runtime", flush=True)
     if spec.get("warm"):  # warm-cache start: only the first call (the compile of an already cached graph)
         _warm_step(model, spec, common, calls, out)
         return 0
@@ -1270,8 +1254,6 @@ def check(path: Path) -> int:
         new, old = (r.get("backend") or {}).get("dtype"), (f.get("backend") or {}).get("dtype")
         if new and old and new != old:  # a dtype change is a different measurement, not a speed change
             msgs.append(f"dtype {new} != floor {old}")
-        if msgs and r.get("graph_host") == "mismatch":
-            msgs.append("graph pins not admitted on this host runtime (see _graph_host_mismatch)")
         if msgs:
             bad += 1
             print("REGRESSION", *key, "; ".join(msgs))
