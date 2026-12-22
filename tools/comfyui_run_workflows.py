@@ -328,6 +328,9 @@ def stage(inp: Path, data: Path) -> list[str]:  # noqa: C901, PLR0912, PLR0915
     """Make the input images of the example workflows from the test data; return what could not be made."""
     missing: list[str] = []
     inp.mkdir(parents=True, exist_ok=True)
+    if links := [p.name for p in inp.rglob("*") if p.is_symlink()]:  # writing to a link changes the linked file
+        msg = f"{inp} contains links ({', '.join(sorted(links)[:3])}): stage into a folder without links"
+        raise SystemExit(msg)
 
     def first(pattern: str, base: Path) -> Path | None:
         hits = sorted(base.glob(pattern))

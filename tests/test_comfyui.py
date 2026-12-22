@@ -2056,3 +2056,18 @@ def test_every_example_workflow_has_a_thumbnail() -> None:
         assert jpg.stat().st_size < 60_000, jpg.name
         with Image.open(jpg) as im:
             assert im.size[0] == 512, jpg.name
+
+
+def test_staging_refuses_a_folder_with_links(tmp_path: Path) -> None:
+    """`stage` writes its inputs by name: through a link it would overwrite the linked file (a dataset, once)."""
+    spec = importlib.util.spec_from_file_location("comfyui_run", PACK.parents[1] / "tools/comfyui_run_workflows.py")
+    assert spec is not None
+    assert spec.loader is not None
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    (data := tmp_path / "ct.nii.gz").write_text("mine", encoding="utf-8")
+    (folder := tmp_path / "input").mkdir()
+    (folder / "ct.nii.gz").symlink_to(data)
+    with pytest.raises(SystemExit, match="contains links"):
+        tool.stage(folder, tmp_path)
+    assert data.read_text(encoding="utf-8") == "mine"
