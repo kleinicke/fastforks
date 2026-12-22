@@ -129,3 +129,23 @@ def test_streamed_calls_never_wait_for_the_timing() -> None:
             cache.run("k", x)
     assert not torch.cuda.current_stream().query()
     torch.cuda.synchronize()
+
+
+def test_rejected_graphs_make_the_next_shapes_wait(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Many borderline shapes: not each of them pays for a capture that is thrown away."""
+    monkeypatch.setattr(cuda_graphs, "_WORTH", 0.0)
+    cache = GraphCache(_launches)
+    shapes = [torch.zeros(n, device="cuda") for n in range(8, 20)]
+    captures = 0
+    capture = cache._capture
+
+    def counted(inputs: tuple[torch.Tensor, ...]) -> object:
+        nonlocal captures
+        captures += 1
+        return capture(inputs)
+
+    monkeypatch.setattr(cache, "_capture", counted)
+    for x in shapes:
+        for _ in range(8):
+            _call(cache, x, len(x))
+    assert captures <= 5  # 12 if each shape had its own try

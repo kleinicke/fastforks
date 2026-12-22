@@ -437,9 +437,7 @@ class GraphCache:
         `post(static output)` replaces the copy when it returns new tensors anyway (e.g. a dtype conversion).
         `before_replay(static inputs)` can reset persistent state after the preceding replay is ordered.
         """
-        if not graph_replay_allowed():
-            if sys.platform == "linux" and self.graphs:
-                self._release_for_large_input(key, inputs[0])
+        if self._runs_eagerly(key, inputs[0]):
             return None
         failed = captured = False
         released: torch.device | None = None
@@ -483,6 +481,15 @@ class GraphCache:
             # allocate nothing, so these blocks only doubled the reserved memory (igev++ 1454 -> 720 MiB)
             empty_graph_cache(released or inputs[0].device, released=released is not None)
         return result
+
+    def _runs_eagerly(self, key: Hashable, first: torch.Tensor) -> bool:
+        """Whether no graph is allowed or worth it here: such a call takes no lock and orders no streams."""
+        if not graph_replay_allowed():
+            if sys.platform == "linux" and self.graphs:
+                self._release_for_large_input(key, first)
+            return True
+        judged = None if self.graphs or _GRAPH_ADMISSION.get() is not None else self._trials.get(key)
+        return judged is not None and judged.graph is False
 
     def _replay(
         self,
@@ -686,9 +693,9 @@ class GraphCache:
         self._pool_device = None
 
     def _account(self, key: Hashable) -> None:
-        """Before `key`'s graph goes: wait longer for the next capture if this one did not pay off."""
+        """Before `key`'s graph goes: wait longer for the next capture, of any shape, if this one did not pay off."""
         trial = self._trials.get(key)
-        if trial is not None and trial.graph is not False:
+        if trial is not None:
             first, most = _PATIENCE
             self._patience = 0 if trial.paid_off() else min(most, max(first, 2 * self._patience))
 
