@@ -16,6 +16,7 @@ from fastforks._core.errors import InputError
 from fastforks.interpolation.models.rife import model as rife
 from fastforks.interpolation.models.rife.model import _interpolate
 from fastforks.interpolation.models.rife.net import IFNet
+from fastforks.kernels import ema_warp
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -129,14 +130,13 @@ def test_folded_residual_scale_survives_reload() -> None:
         torch.testing.assert_close(reloaded.state_dict(), block.state_dict(), rtol=0, atol=0)
 
 
-def test_grid_cache_matches_dense_pixels_and_holds_only_axes() -> None:
+def test_grids_are_upstreams_at_the_pixels_a_block_reads() -> None:
     dev = torch.device("cpu")
-    axes = rife._GridCache(dense=False)
-    dense = rife._GridCache(dense=True)
+    cache: rife.GridCache = {}
     for scale in (1, 2, 4, 8, 16):
         h, w = 64, 128
         y, x = rife._points(h, scale, dev), rife._points(w, scale, dev)
-        grid, resize, units = rife._grids(h, w, scale, dev, axes)
+        grid, resize, units = rife._grids(h, w, scale, dev, cache)
         gx = torch.linspace(-1, 1, w)[x.long()]
         gy = torch.linspace(-1, 1, h)[y.long()]
         assert torch.equal(grid, torch.stack(torch.meshgrid(gx, gy, indexing="xy"), -1))
@@ -146,18 +146,12 @@ def test_grid_cache_matches_dense_pixels_and_holds_only_axes() -> None:
             assert torch.equal(resize, torch.stack((xx, yy), -1))
         else:
             assert resize is None
-        first = rife._grids(h, w, scale, dev, dense)
-        assert rife._grids(h, w, scale, dev, dense) is first
-        torch.testing.assert_close(first, rife._grids(h, w, scale, dev, axes), rtol=0, atol=0)
-    assert axes.dense is None
-    assert not dense.axes
-    for warp, up, units in axes.axes.values():
-        assert all(t.ndim == 1 for t in (*warp, *(up or ()), units))
+        assert rife._grids(h, w, scale, dev, cache) is cache[scale]
 
 
 @pytest.mark.gpu
 def test_eager_grid_cache_tracks_stream_and_size(weights: Path) -> None:
-    model = interpolation.load("rife-4.25", weights=weights, mode="kernels", device="cuda", cuda_graphs=False)
+    model = interpolation.load("rife-4.25", weights=weights, mode="portable", device="cuda")
     runner = model._runner
     x = torch.empty(1, 6, 128, 128, device="cuda")
     first = runner._grid_cache(x)
@@ -168,8 +162,95 @@ def test_eager_grid_cache_tracks_stream_and_size(weights: Path) -> None:
         assert other is not None
         assert other is not first
         assert runner._grid_cache(x[:, :, :, :64]) is not other
-    model.release_graphs()
-    assert runner._grids is None
+
+
+def _flow_block_case(scales: tuple[int, ...]) -> tuple[torch.Tensor, torch.Tensor, list[tuple[torch.Tensor, int]]]:
+    """Two pairs of 64 x 384 frames, their times and predictions with flows across the border at `scales`."""
+    rng = torch.Generator("cuda").manual_seed(5)
+    frames = torch.rand(4, 8, 64, 384, device="cuda", generator=rng).half().to(memory_format=torch.channels_last)
+    frames[:, 7] = float("nan")  # never read
+    time = torch.tensor([0.25, 0.75], device="cuda", dtype=torch.float16).view(2, 1, 1, 1)
+    predictions = []
+    for s in scales:
+        z = torch.randn(2, 208, 16 // s + 1, 96 // s + 1, device="cuda", generator=rng).half()
+        predictions.append((ema_warp.flow_prediction(z.contiguous(memory_format=torch.channels_last)), s))
+    return frames, time, predictions
+
+
+def _full_flow(predictions: list[tuple[torch.Tensor, int]]) -> torch.Tensor:
+    up = [
+        torch.nn.functional.interpolate(p[:, :4].float(), scale_factor=s, mode="bilinear") * s for p, s in predictions
+    ]
+    return torch.stack(up).sum(0)
+
+
+def _warped(frames: torch.Tensor, flow: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    grid, _, units = rife._grids(*frames.shape[-2:], 1, frames.device, None)
+    first, second = rife._warp(frames[:, :7].float().contiguous(), flow, grid, units).chunk(2)
+    return first, second
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize(("before", "scale"), [((), 8), ((16,), 8), ((16, 8), 4), ((8, 4), 1), ((16, 8, 4, 2), 2)])
+def test_flow_input_is_the_staged_block_input(before: tuple[int, ...], scale: int) -> None:
+    """The fused kernel is upstream's: resize the predictions, warp both frames, concatenate, downscale."""
+    frames, time, predictions = _flow_block_case(before)
+    got = ema_warp.flow_input(frames, time, predictions, scale)
+    t = time.expand(2, 1, 64, 384).float()
+    if predictions:
+        flow = _full_flow(predictions)
+        first, second = _warped(frames, flow)
+        last, s = predictions[-1]
+        state = torch.nn.functional.interpolate(last[:, 4:13].float(), scale_factor=s, mode="bilinear")
+        full = torch.cat((first, t, second, state, flow / scale, torch.zeros_like(flow)), 1)
+    else:
+        full = torch.cat((frames[:2, :7].float(), t, frames[2:, :7].float(), torch.zeros_like(t)), 1)
+    want = full if scale == 1 else torch.nn.functional.interpolate(full, scale_factor=1 / scale, mode="bilinear")
+    assert got.is_contiguous(memory_format=torch.channels_last)
+    torch.testing.assert_close(got, want.half(), rtol=2e-3, atol=1e-3)
+
+
+@pytest.mark.gpu
+def test_flow_prediction_and_blend_match_the_staged_output() -> None:
+    """The gather of the parity conv is `PixelShuffle(2)(deconv(x))`; the blend is upstream's warp and lerp."""
+    frames, _, predictions = _flow_block_case((16, 8, 4, 2))
+    rng = torch.Generator("cuda").manual_seed(6)
+    deconv = torch.nn.ConvTranspose2d(8, 52, 4, 2, 1).cuda().half()
+    x = torch.randn(2, 8, 16, 96, device="cuda", generator=rng).half().to(memory_format=torch.channels_last)
+    rife._to_parity(deconv)
+    with torch.inference_mode():
+        z = rife._parity_conv(deconv, x)
+        want = torch.nn.functional.pixel_shuffle(deconv.float()(x.float()), 2)
+        last = ema_warp.flow_prediction(z)
+        torch.testing.assert_close(last[:, :13].float(), want, rtol=0, atol=2e-3)
+        assert not last[:, 13:].any()
+        first, second = _warped(frames, _full_flow([*predictions, (last, 1)]))
+        blend = torch.lerp(second[:, :3], first[:, :3], last[:, 4:5].float().sigmoid())
+        got = ema_warp.flow_blend(frames, z, predictions)
+    torch.testing.assert_close(got.float(), blend, rtol=0, atol=1e-3)
+
+
+def test_flow_kernels_reject_other_layouts() -> None:
+    frames = torch.zeros(2, 8, 64, 64, dtype=torch.float16)
+    with pytest.raises(ValueError, match="channels-last FP16 frames"):
+        ema_warp.flow_input(frames, frames[:1, :1, :1, :1], [], 4)
+    with pytest.raises(ValueError, match="parity conv output"):
+        ema_warp.flow_prediction(frames)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("variant", ["rife-4.25", "rife-4.25-lite"])  # 16 ... 1; 32 ... 4, 1 and 24 channels
+def test_fused_forward_matches_the_portable_one(variant: str, tmp_path: Path) -> None:
+    """All blocks: reordered input lanes, padded weights, summed predictions against float32 `_interpolate`."""
+    torch.manual_seed(0)
+    sd = {f"module.{k}": v for k, v in IFNet(c4=VARIANTS[variant]).state_dict().items()}
+    path = tmp_path / "flownet.pkl"
+    torch.save(sd, path)
+    a, b = synthetic_pair(256, 384, torch.device("cuda"), shift=3)
+    a, b = torch.cat((a, b)), torch.cat((b, a))
+    want = interpolation.load(variant, weights=path, mode="portable", dtype="float32", device="cuda")
+    model = interpolation.load(variant, weights=path, mode="kernels", device="cuda", cuda_graphs=False)
+    torch.testing.assert_close(model(a, b, timestep=0.3).frame, want(a, b, timestep=0.3).frame, rtol=0, atol=4e-3)
 
 
 def test_interpolate_many_preserves_time_order_and_batching(weights: Path, monkeypatch: pytest.MonkeyPatch) -> None:

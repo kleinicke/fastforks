@@ -35,7 +35,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["cudnn_hacc", "hitnet_conv"]  # fp16-accumulate convs and transposed convs, the residual scales folded, IFBlock conv + bias (+ residual) + LeakyReLU in one launch, one CUDA graph per input shape
+kernels = ["cudnn_hacc", "ema_warp", "hitnet_conv"]  # fp16-accumulate convs and transposed convs, the residual scales folded, IFBlock conv + bias (+ residual) + LeakyReLU in one launch, each block's input (flow sum, warps, resizes) and the final blend in one kernel, one CUDA graph per input shape
 
 [[papers]]
 title = "Real-Time Intermediate Flow Estimation for Video Frame Interpolation"

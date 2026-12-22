@@ -1,14 +1,22 @@
-"""Bilinear border warps from frame interpolation from pixel-flow fields."""
+"""Bilinear border warps by pixel-flow fields, and the coarse-to-fine flow blocks of frame interpolation around them."""
+
+from __future__ import annotations
 
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import torch
 
 from fastforks._core.kernels import cubin_library
 
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
 SIGNATURES = {"warp_f16": "ppppiiiillllllllil", "warp_f32": "ppppiiiillllllllil"}
 SIGNATURES["warp_f16x4"] = SIGNATURES["warp_f16"]
 SIGNATURES.update(dict.fromkeys(("warp_write_f16", "warp_write_f32", "warp_write_f16x4"), "ppp" + "i" * 6 + "l" * 11))
+SIGNATURES.update(dict.fromkeys(("flow_input1", "flow_input2"), "p" * 7 + "i" * 8))
+SIGNATURES.update(flow_prediction="ppiii", flow_blend="p" * 7 + "i" * 7)
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 
 
@@ -146,4 +154,128 @@ def stack(inputs: tuple[torch.Tensor, ...], features: torch.Tensor, flow: torch.
     else:  # cat then one strided copy: `cat(..., out=out[:, :prefix])` is 2.5x slower into the channel slice
         out[:, :prefix].copy_(torch.cat([x.to(out.dtype) for x in inputs], 1))
     _sample(features[:batch], features[batch:], flow, out[:, prefix:], c)
+    return out
+
+
+Prediction = tuple[torch.Tensor, int]  # `flow_prediction`'s map and the scale of its block
+_CL = torch.channels_last
+_PARITY = 4 * 4 * 13  # channels of the last layer's parity conv: 4 parities, a 2x pixel shuffle, 13 values
+
+
+def _launch(device: torch.device, symbol: str, size: tuple[int, int, int], *args: torch.Tensor | float | None) -> None:
+    """One thread per output pixel of `size` (n, h, w)."""
+    n, h, w = size
+    load(device).launch(symbol, (-(-w // 256), h, min(n, 65535)), (256, 1, 1), *args)
+
+
+def _maps(frames: torch.Tensor, predictions: Sequence[Prediction]) -> tuple[list[torch.Tensor | None], list[int]]:
+    """The predictions' maps and log2 scales, newest first, filled up to four."""
+    n, _, h, w = frames.shape
+    maps, shifts = [], []
+    for y, s in reversed(predictions):
+        if s & (s - 1) or not _aligned(y, frames.device) or y.shape != (n // 2, 16, h // s, w // s):
+            msg = "Expected channels-last FP16 predictions [N, 16, H / s, W / s] of blocks at power-of-two scales s"
+            raise ValueError(msg)
+        maps.append(y)
+        shifts.append(s.bit_length() - 1)
+    empty = 4 - len(maps)
+    return [*maps, *[None] * empty], [*shifts, *[0] * empty]
+
+
+def _aligned(x: torch.Tensor, device: torch.device) -> bool:
+    """Whether the kernels can read `x` in 16-byte packs: float16 channels-last on `device`."""
+    fits = x.dtype == torch.float16 and x.device == device and x.is_contiguous(memory_format=_CL)
+    return fits and x.data_ptr() % 16 == 0
+
+
+def _check_frames(frames: torch.Tensor, scale: int, predictions: Sequence[Prediction], most: int) -> None:
+    n, c, h, w = frames.shape
+    if (
+        not frames.is_cuda
+        or not _aligned(frames, frames.device)
+        or n < 2  # noqa: PLR2004 - one frame per side
+        or n % 2
+        or c != 8  # noqa: PLR2004 - the kernels' pixel
+        or min(h, w) < 1
+        or h % scale
+        or w % scale
+        or len(predictions) > most
+    ):
+        msg = (
+            f"Expected channels-last FP16 frames [2N, 8, H, W] at a multiple of {scale} and at most {most} predictions"
+        )
+        raise ValueError(msg)
+
+
+def flow_input(frames: torch.Tensor, time: torch.Tensor, predictions: Sequence[Prediction], scale: int) -> torch.Tensor:
+    """The input `[N, 32, H / scale, W / scale]` of a coarse-to-fine flow block (RIFE's IFBlock), in one pass.
+
+    Args:
+        frames: Channels-last float16 `[2N, 8, H, W]`, the first frames before the second ones: 7 lanes of image and
+            features, the last lane is not read.
+        time: Float16 `[N, 1, 1, 1]`.
+        predictions: `flow_prediction` of the blocks before, coarse to fine, each with its scale (at most four).
+        scale: The block's downscale factor, a power of two.
+
+    Returns:
+        Channels-last float16 lanes: 0-6 the first frame warped by the flow so far (the scaled, bilinearly upsampled
+        predictions summed in float32), 7 the time, 8-14 the second frame, 15 the last prediction's mask, 16-23 its
+        features, 24-27 the flow in units of `scale`, zeros; all bilinearly downscaled by `scale`. Without predictions
+        only lanes 0-15, not warped, with a zero mask.
+
+    Raises:
+        ValueError: A tensor has another layout, or a scale is not a power of two that divides the image.
+    """
+    _check_frames(frames, scale, predictions, 4)
+    n, _, h, w = frames.shape
+    if scale & (scale - 1) or time.shape != (n // 2, 1, 1, 1) or time.dtype != torch.float16:
+        msg = "Expected a power-of-two scale and an FP16 time [N, 1, 1, 1]"
+        raise ValueError(msg)
+    maps, shifts = _maps(frames, predictions)
+    size = (n // 2, h // scale, w // scale)
+    out = torch.empty(
+        (size[0], 32 if predictions else 16, *size[1:]), dtype=torch.float16, device=frames.device, memory_format=_CL
+    )
+    symbol = "flow_input1" if scale == 1 else "flow_input2"
+    shift = scale.bit_length() - 1
+    _launch(frames.device, symbol, size, frames, time.contiguous(), out, *maps, n // 2, h, w, shift, *shifts)
+    return out
+
+
+def flow_prediction(z: torch.Tensor) -> torch.Tensor:
+    """A block's prediction `[N, 16, 4H, 4W]` from the parity conv `z` `[N, 208, H + 1, W + 1]` of its last layer.
+
+    The layer is a stride-2 4x4 transposed conv to 52 channels (`shared.up_deconv.parity_weight`, its bias already
+    added) and `PixelShuffle(2)`. Lanes: flow (4), mask, features (8), zeros.
+
+    Raises:
+        ValueError: `z` is not such a channels-last float16 map.
+    """
+    if not z.is_cuda or not _aligned(z, z.device) or z.shape[1] != _PARITY or min(z.shape[2:]) < 2:  # noqa: PLR2004
+        msg = "Expected a channels-last FP16 parity conv output [N, 208, H + 1, W + 1]"
+        raise ValueError(msg)
+    n, _, h1, w1 = z.shape
+    size = (n, 4 * (h1 - 1), 4 * (w1 - 1))
+    out = torch.empty((n, 16, *size[1:]), dtype=z.dtype, device=z.device, memory_format=_CL)
+    _launch(z.device, "flow_prediction", size, z, out, *size)
+    return out
+
+
+def flow_blend(frames: torch.Tensor, z: torch.Tensor, predictions: Sequence[Prediction]) -> torch.Tensor:
+    """The interpolated frame `[N, 3, H, W]` (NCHW, float16) after the last, full-resolution flow block.
+
+    Its flow (the block's own from `z`, `flow_prediction`'s input, plus the earlier `predictions`) warps lanes 0-2 of
+    `frames` (`flow_input`), and the sigmoid of its mask weights the first frame against the second.
+
+    Raises:
+        ValueError: A tensor has another layout.
+    """
+    _check_frames(frames, 4, predictions, 4)
+    n, _, h, w = frames.shape
+    if not _aligned(z, frames.device) or z.shape != (n // 2, _PARITY, h // 4 + 1, w // 4 + 1):
+        msg = "Expected the channels-last FP16 parity conv output of a block at full resolution"
+        raise ValueError(msg)
+    maps, shifts = _maps(frames, predictions)
+    out = torch.empty((n // 2, 3, h, w), dtype=torch.float16, device=frames.device)
+    _launch(frames.device, "flow_blend", (n // 2, h, w), frames, z, out, *maps, n // 2, h, w, *shifts)
     return out
