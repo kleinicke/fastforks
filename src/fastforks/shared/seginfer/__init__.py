@@ -50,6 +50,7 @@ if TYPE_CHECKING:
 __all__ = [
     "class_probs",
     "eomt_windows",
+    "fused_semantic",
     "mask_semantic",
     "pad_bottom_right",
     "pretrained",
@@ -476,3 +477,33 @@ def mask_semantic(
     masks = mask_logits.sigmoid_() if inplace else mask_logits.sigmoid()
     out = torch.einsum("bqc,bqhw->bchw", probs, masks)
     return out if dtype is None else out.to(dtype)
+
+
+def fused_semantic(  # noqa: PLR0913, PLR0917 - the masks, their classes and the three sizes
+    masks: torch.Tensor,
+    probs: torch.Tensor,
+    mid: tuple[int, int],
+    crop: tuple[int, int],
+    size: tuple[int, int],
+    out: torch.Tensor | None = None,
+) -> torch.Tensor | None:
+    """Kernels backends: `sum_q probs[q] * sigmoid(resize(resize(masks, mid)[..., :crop], size))` in one kernel.
+
+    The `mask_up` library forms the scores per output tile: both resizes and the sigmoid bit-identical to PyTorch, the
+    class sums in fp32, no image-size masks. `masks` `[1, Q, h, w]` and `probs` (`class_probs`) `[1, Q, C]` in fp16.
+
+    Returns:
+        `out`: new fp16 scores `[1, C, H, W]` by default, or a given int64 `[H, W]` for their argmax. None where the
+        kernel does not apply (autograd, compiling, a problem beyond its limits): take the PyTorch path.
+    """
+    if not masks.is_cuda or torch.is_grad_enabled() or torch.compiler.is_compiling():
+        return None
+    from fastforks.kernels import mask_up  # noqa: PLC0415 - kernels runners only
+
+    masks = masks.contiguous()
+    if probs.dtype != torch.float16 or not mask_up.classify_supported(masks, probs.shape[2], mid, crop, size):
+        return None
+    if out is None:
+        out = masks.new_empty((1, probs.shape[2], *size))
+    mask_up.classify(masks, probs, mid, crop, size, out)
+    return out

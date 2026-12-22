@@ -9,7 +9,7 @@ sigmoid(mask_q)`. The task input is the tokenised "the task is semantic" (the au
 The network runs through `fastforks.shared.maskformer` (gather-based Swin windows, SDPA): `portable` in plain PyTorch
 (fp16 with channels-last convs on CUDA; the query transformer stays float32, its task token computed once in
 float32), `kernels` adds the `fvm_seg` kernels (Swin LayerNorm + window gathers, fused multi-scale deformable attention)
-and fp16-accumulate GEMMs; with the gated `mask_up` lib one kernel forms the scores or labels per output tile (both
+and fp16-accumulate GEMMs; with `mask_up` one kernel forms the scores or labels per output tile (both
 resizes and the sigmoid bit-identical, the class sums on the tensor cores) without the image-size masks; beyond its
 limits it forms the activated masks per row block.
 """
@@ -26,7 +26,7 @@ from fastforks._core.tracing import in_onnx_export
 from fastforks.segmentation._runner import Forward, Runner, scale
 from fastforks.shared import mlx_wrap
 from fastforks.shared.maskformer import MaskFormer
-from fastforks.shared.seginfer import class_probs, pad_bottom_right, pretrained, resize, target_size
+from fastforks.shared.seginfer import class_probs, fused_semantic, pad_bottom_right, pretrained, resize, target_size
 
 from .params import Params
 
@@ -50,7 +50,6 @@ class Portable(Runner):
     batch = None
     Params = Params
     kernels = False
-    use_mask_up = False  # the gated `mask_up` lib: activated masks formed per row block (`Kernels`)
     # Swin window attention (a bias mask): cuDNN builds a graph per new shape, so the first 1024 x 2048 call took
     # 0.95 s (memory-efficient: 0.45 s) and it is no faster after (kernels 112.4 -> 111.0 ms; `fastforks.shared.sdpa`)
     sdpa_auto = "efficient,cudnn,math"
@@ -78,22 +77,8 @@ class Portable(Runner):
         )
 
     def _classify(self, head: _Head, size: tuple[int, int], out: torch.Tensor | None = None) -> torch.Tensor | None:
-        """The scores `[1, 150, H, W]` (`out` None) or labels (into int64 `out` `[H, W]`) in one `mask_up` kernel.
-
-        None where it does not apply (lib off, not eager, beyond its limits).
-        """
-        masks, probs, mid, crop = head
-        if not (self.use_mask_up and self._eager(masks)):
-            return None
-        from fastforks.kernels import mask_up  # noqa: PLC0415 - gated lib
-
-        masks = masks.contiguous()
-        if probs.dtype != torch.float16 or not mask_up.classify_supported(masks, probs.shape[2], mid, crop, size):
-            return None
-        if out is None:
-            out = masks.new_empty((1, probs.shape[2], *size))
-        mask_up.classify(masks, probs, mid, crop, size, out)
-        return out
+        """The scores `[1, 150, H, W]` or, into int64 `out` `[H, W]`, the labels in one kernel; None: `_rows`."""
+        return fused_semantic(*head, size, out) if self.kernels else None
 
     def _rows(self, image: torch.Tensor, head: _Head) -> Iterator[tuple[int, torch.Tensor]]:
         """Semantic scores of one image at its size, row chunk by row chunk: `(row, [1, 150, rows, W])`, net dtype.
@@ -106,8 +91,8 @@ class Portable(Runner):
         del head
         step = max(1, _ROW_CHUNK // (masks.shape[1] * w))
         eager = self._eager(masks)
-        if eager and self.use_mask_up:
-            from fastforks.kernels import mask_up  # noqa: PLC0415 - gated lib
+        if eager and self.kernels:
+            from fastforks.kernels import mask_up  # noqa: PLC0415 - kernels only
 
             masks = masks.contiguous()
             if mask_up.supported(masks, (hp, wp), (rh, rw), (h, w)):
@@ -194,11 +179,9 @@ class Kernels(Portable):
     module = Runner.module
 
     def __init__(self, ctx: Context) -> None:
-        """Build the network: Swin on `vit_gemm` / gated `swin_attn`, `group_silu` GroupNorms, gated `mask_up`."""
+        """Build the network: Swin on `vit_gemm` / gated `swin_attn`, `group_silu` GroupNorms."""
         super().__init__(ctx)
-        libs = ctx.card.kernel_libs_on(ctx.device)
-        self.net.use_kernel_libs(libs, ctx.device)
-        self.use_mask_up = "mask_up" in libs
+        self.net.use_kernel_libs(ctx.card.kernel_libs_on(ctx.device), ctx.device)
 
 
 RUNNERS = {

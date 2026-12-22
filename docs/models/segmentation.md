@@ -307,7 +307,7 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 - Weights licence: CC-BY-NC-4.0
 - Licence evidence: <https://github.com/facebookresearch/Mask2Former/blob/9b0651c6c1d5b3af2e6da0589b719c514ec0d69a/MODEL_ZOO.md#license>
 - Training data: ImageNet-21k / ImageNet-22k (full ImageNet, fall 2011 release), ADE20K (SceneParsing, 150 classes)
-- Kernel libraries: `fvm_seg`, `group_silu`, `seg_up`, `vit_gemm`
+- Kernel libraries: `fvm_seg`, `group_silu`, `mask_up`, `seg_up`, `vit_gemm`
 - Variants: `mask2former-swinl-ade20k`
 - Outputs: logits; label_set: `ade20k-150`
 - Input size: any H x W >= 1, resized or padded inside the model
@@ -334,7 +334,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `mask2former-swinl-ade20k` | 2e-05 / 0.00037 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_seg@739693dff3b4:sm_120`, `group_silu@235de3003a5f:sm_120`, `seg_up@28c57b50bfb8:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
+| `mask2former-swinl-ade20k` | 2e-05 / 0.00037 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_seg@41af7fb27ec2:sm_120`, `group_silu@235de3003a5f:sm_120`, `mask_up@5b1f5648e79e:sm_120`, `seg_up@28c57b50bfb8:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
 
 </details>
 
@@ -357,7 +357,7 @@ Commercial use: yes.
 - Weights licence: MIT
 - Licence evidence: <https://huggingface.co/shi-labs/oneformer_ade20k_swin_large/blob/4a5bac8e64f82681a12db2e151a4c2f4ce6092b2/README.md>
 - Training data: ImageNet-21k / ImageNet-22k (full ImageNet, fall 2011 release), ADE20K (SceneParsing, 150 classes)
-- Kernel libraries: `fvm_seg`, `group_silu`, `seg_up`, `vit_gemm`
+- Kernel libraries: `fvm_seg`, `group_silu`, `mask_up`, `vit_gemm`
 - Variants: `oneformer-swinl-ade20k`
 - Outputs: logits; label_set: `ade20k-150`
 - Input size: any H x W >= 1, resized or padded inside the model
@@ -384,7 +384,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `oneformer-swinl-ade20k` | 3e-05 / 0.00038 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_seg@739693dff3b4:sm_120`, `group_silu@235de3003a5f:sm_120`, `seg_up@28c57b50bfb8:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
+| `oneformer-swinl-ade20k` | 3e-05 / 0.00038 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_seg@41af7fb27ec2:sm_120`, `group_silu@235de3003a5f:sm_120`, `mask_up@5b1f5648e79e:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
 
 </details>
 

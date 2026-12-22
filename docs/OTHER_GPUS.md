@@ -189,6 +189,7 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `locotrack_sample` | cotracker, locotrack |
 | `loma_descriptor` | loma |
 | `map_geometry` | mapanything |
+| `mask_up` | mask2former, oneformer |
 | `mhr_rig` | sam3dbody |
 | `mocha` | mocha_stereo |
 | `monster_gwc` | rt_monster_plusplus |
@@ -223,7 +224,7 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `sam_ops` | sam, sam_hq |
 | `sapiens2_ops` | sapiens2, sapiens2_normal, sapiens2_pose |
 | `seg_conv` | mmseg, segnext |
-| `seg_up` | dinov2_linear, eomt, gfpgan, loma, mask2former, matanyone, mmseg, oneformer, patchmatchnet, sapiens, segformer, segnext |
+| `seg_up` | dinov2_linear, eomt, gfpgan, loma, mask2former, matanyone, mmseg, patchmatchnet, sapiens, segformer, segnext |
 | `shift_windows` | drct, hat, swin2sr, swinir |
 | `smish` | anyline, teed |
 | `sparse_conv` | moge |

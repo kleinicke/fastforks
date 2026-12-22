@@ -22,6 +22,8 @@ from fastforks.segmentation._runner import Forward, Runner, scale
 from fastforks.shared import mlx_wrap
 from fastforks.shared.maskformer import MaskFormer
 from fastforks.shared.seginfer import (
+    class_probs,
+    fused_semantic,
     mask_semantic,
     pad_bottom_right,
     pretrained,
@@ -57,6 +59,11 @@ class Portable(Runner):
         rh, rw = target_size(h, w, self.ctx.params.resize)
         x = pad_bottom_right(scale(resize(image, (rh, rw), pil=True), self.ctx.io), self.ctx.params.pad)
         masks, classes = self.net(x)
+        if self.kernels:
+            size = (rh, rw)  # the second resize of the kernel is the identity
+            out = fused_semantic(masks, class_probs(classes, masks.dtype), (x.shape[2], x.shape[3]), size, size)
+            if out is not None:
+                return out
         masks = F.interpolate(masks, x.shape[-2:], mode="bilinear", align_corners=False)
         # The resized masks are disposable, so CUDA inference can activate them in place.
         inplace = masks.is_cuda and torch.is_inference_mode_enabled() and not torch.compiler.is_compiling()
