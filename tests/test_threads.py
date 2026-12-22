@@ -179,10 +179,11 @@ def _gpu_call(model: Any, ref: str, size: tuple[int, int]) -> torch.Tensor:
 def leak_check(ref: str, mode: str, same: int = 100, alternating: int = 50) -> dict[str, Any]:
     """Memory and output stability of repeated calls on a CUDA model.
 
-    `same` calls at one size, then `alternating` calls over two sizes twice ("alternating", "settled"), after a warm-up
-    of both sizes. Returns the `memory_allocated` / `memory_reserved` after warm-up and after each phase (bytes), the
-    peak allocation, and, per size, the largest absolute difference of any call to the first warm call (`max_diff`,
-    0.0 = bitwise equal) and of the very first (cold) call to it (`cold_diff`).
+    `same` calls at one size, then `alternating` calls over two sizes, each after enough calls of the same pattern to
+    settle the CUDA graphs: a runner may keep a graph while one size repeats and none while sizes alternate. Returns the
+    `memory_allocated` / `memory_reserved` (bytes) before and after the first ("warm", "same") and the second pattern
+    ("alternating", "settled"), the peak allocation, and, per size, the largest absolute difference of any call to the
+    first warm call (`max_diff`, 0.0 = bitwise equal) and of the very first (cold) call to it (`cold_diff`).
     """
     gc.collect()
     torch.cuda.empty_cache()
@@ -196,21 +197,22 @@ def leak_check(ref: str, mode: str, same: int = 100, alternating: int = 50) -> d
     cold_diff = {s: float((cold[s].float() - base[s].float()).abs().max()) for s in LEAK_SIZES}
     del cold
     gc.collect()
-    mem = {"warm": (torch.cuda.memory_allocated(), torch.cuda.memory_reserved())}
+    mem = {}
     diff = dict.fromkeys(LEAK_SIZES, 0.0)
 
-    def run(sizes: list[tuple[int, int]]) -> None:
+    def run(phase: str, sizes: list[tuple[int, int]]) -> None:
         for s in sizes:
             out = _gpu_call(model, ref, s)
             diff[s] = max(diff[s], float((out.float() - base[s].float()).abs().max()))
-
-    run([LEAK_SIZES[0]] * same)
-    torch.cuda.synchronize()
-    mem["same"] = (torch.cuda.memory_allocated(), torch.cuda.memory_reserved())
-    for phase in ("alternating", "settled"):
-        run([LEAK_SIZES[i % 2] for i in range(alternating)])
+        del out
         torch.cuda.synchronize()
         mem[phase] = (torch.cuda.memory_allocated(), torch.cuda.memory_reserved())
+
+    run("warm", [LEAK_SIZES[0]] * cuda_graphs.GRAPH_CALLS)
+    run("same", [LEAK_SIZES[0]] * same)
+    # twice as many: a rejected graph frees the other size's too, which is then captured again
+    run("alternating", [*LEAK_SIZES] * (2 * cuda_graphs.GRAPH_CALLS))
+    run("settled", [LEAK_SIZES[i % 2] for i in range(alternating)])
     peak = torch.cuda.max_memory_allocated()
     return {
         "mem": mem,
@@ -228,18 +230,16 @@ def test_repeated_calls_are_flat_and_repeatable(ref, mode):
     """Memory is flat after warm-up (allocated exactly; reserved within one allocator block) and outputs repeat.
 
     Reserved may grow once when the sizes first alternate (a pool fragmented by earlier tests in the process: +80 MiB
-    for HITNet portable after other tests, flat alone), so it is checked against the phase before: a leak keeps growing.
+    for HITNet portable after other tests, flat alone), and a graph's memory depends on the pattern of sizes, so each
+    pattern is compared with its own warm-up: a leak keeps growing.
     """
     if not torch.cuda.is_available():
         pytest.skip("no CUDA device")
     r = leak_check(ref, mode, same=20, alternating=10)
-    warm_a = r["mem"]["warm"][0]
-    for phase, before in (("same", "warm"), ("alternating", None), ("settled", "alternating")):
-        a, res = r["mem"][phase]
-        assert a == warm_a, f"{ref} {mode}: allocated grew in '{phase}': {warm_a} -> {a}"
-        if before is not None:
-            ref_r = r["mem"][before][1]
-            assert res <= ref_r + RESERVED_SLACK, f"{ref} {mode}: reserved grew in '{phase}': {ref_r} -> {res}"
+    for phase, before in (("same", "warm"), ("settled", "alternating")):
+        (a, res), (ref_a, ref_r) = r["mem"][phase], r["mem"][before]
+        assert a == ref_a, f"{ref} {mode}: allocated changed in '{phase}': {ref_a} -> {a}"
+        assert res <= ref_r + RESERVED_SLACK, f"{ref} {mode}: reserved grew in '{phase}': {ref_r} -> {res}"
     assert not any(r["max_diff"].values()), r["max_diff"]  # bitwise equal to the first warm call, both backends
 
 
