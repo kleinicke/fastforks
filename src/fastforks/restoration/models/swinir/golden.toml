@@ -71,8 +71,8 @@ symbols = {"dat_interaction" = {"win_heads16" = "a8e10ca88aef6d87", "win_heads16
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
 date = "2026-12-22"
-mean_px = 0.00126
-p99_px = 0.00493
+mean_px = 0.00125
+p99_px = 0.00487
 
 [validated."swinir-m-x4-real@1".windows]
 kernels = ["cudnn_hacc@cudnn92400", "shift_windows@d57cff0f9bed:sm_120", "sr_norm@3049893632b0:sm_120"]
@@ -90,7 +90,7 @@ gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
 date = "2026-12-22"
 mean_px = 0.00052
-p99_px = 0.00189
+p99_px = 0.00188
 
 [validated."swinir-m-x4@1".windows]
 kernels = ["cudnn_hacc@cudnn92400", "shift_windows@d57cff0f9bed:sm_120", "sr_norm@3049893632b0:sm_120"]

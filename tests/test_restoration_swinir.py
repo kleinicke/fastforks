@@ -168,7 +168,8 @@ def test_token_attention_matches_window_path(dim: int, heads: int, window: int, 
     ("window", "shift", "rows", "pad"), [(8, 0, 1, 0), (8, 4, 2, 0), (8, 4, 2, 12), (16, 8, 3, 12)]
 )
 def test_token_attention_bands_match_one_pass(window: int, shift: int, rows: int, pad: int) -> None:
-    """Large-image bands (QKV, kernel, projection per `rows` window rows; the last shifted band wraps) = one pass."""
+    """Large-image bands (QKV, kernel, projection per `rows` window rows; the last shifted band wraps) = one pass; the
+    one pass also from a 192-wide zero-padded norm (the 16-byte QKV rows of C = 180), the module's weights unchanged."""
     from fastforks.restoration.models.swinir.net.network_swinir import SwinTransformerBlock  # noqa: PLC0415
     from fastforks.shared.swin_sr import pad_heads, relative_bias, token_attention  # noqa: PLC0415
 
@@ -180,13 +181,20 @@ def test_token_attention_bands_match_one_pass(window: int, shift: int, rows: int
     attn.register_buffer("bias", relative_bias(table, attn.get_buffer("relative_position_index")))
     pad_heads(attn.qkv, attn.proj, heads)
     block.half().cuda()
+    qkv_before = attn.qkv.weight.detach().clone(), attn.qkv.bias.detach().clone()
     assert token_attention.attach(block)
+    assert torch.equal(attn.qkv.weight, qkv_before[0])
+    assert torch.equal(attn.qkv.bias, qkv_before[1])
     x = torch.randn(2, h * w, dim, device="cuda", dtype=torch.float16)
     with torch.inference_mode():
         normalized = block.norm1(x)
         if pad:  # HAT's norm: the first 180 of 192 channels
             normalized = torch.nn.functional.pad(normalized, (0, pad))[..., :dim]
         want = token_attention.residual_attention(block, normalized, x, (h, w))
+        wide = torch.nn.functional.pad(normalized, (0, 192 - dim))
+        torch.testing.assert_close(
+            token_attention.residual_attention(block, wide, x, (h, w)), want, atol=1e-3, rtol=1e-3
+        )
         x_before = x.clone()
         if pad:  # HAT: into its convolution, added with its channel gate times `conv_scale`
             conv, gate = torch.randn_like(x), torch.rand(2, dim, device="cuda", dtype=torch.float16) / 100

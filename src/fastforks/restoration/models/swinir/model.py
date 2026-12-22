@@ -29,12 +29,12 @@ from fastforks._core.errors import WeightsError
 from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import is_base, override
 from fastforks._core.tracing import in_onnx_export
-from fastforks.kernels import cudnn_hacc
+from fastforks.kernels import cudnn_hacc, sr_norm
 from fastforks.kernels.shift_windows import rearrange, reverse_residual
 from fastforks.restoration._runner import Crop, Forward, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import TunableUpscaler
-from fastforks.shared.sr_layer_norm import fast_layer_norm
+from fastforks.shared.sr_layer_norm import fast_layer_norm, padded_layer_norm
 from fastforks.shared.swin_sr import (
     checkpoint_upsampler,
     pad_heads,
@@ -193,10 +193,12 @@ def _transform_window(m: SwinTransformerBlock, raw: torch.Tensor, bias: torch.Te
 
 def _window_block(m: SwinTransformerBlock, x: torch.Tensor, x_size: tuple[int, int]) -> torch.Tensor:
     """Complete attention and the MLP before scattering each group of windows."""
-    if token_attention.attached(m):  # large images in bands, into the norm's buffer (results/2026-12-21_large_token.md)
-        normalized = m.norm1(x)
-        if token_attention.bands(m, x, x_size):
+    if token_attention.attached(m):
+        if token_attention.bands(m, x, x_size):  # large images, into the norm's buffer (2026-12-21_large_token.md)
+            normalized = m.norm1(x)
             return residual_mlp_(m, token_attention.residual_attention(m, normalized, x, x_size, into=normalized))
+        wide = x.shape[-1] in sr_norm.PADDED and isinstance(m.norm1, torch.nn.LayerNorm)
+        normalized = padded_layer_norm(m.norm1, x) if wide else m.norm1(x)  # 16-byte rows for the QKV GEMM
         attended = token_attention.residual_attention(m, normalized, x, x_size, residual=False)
         del normalized  # `x + attended` in the MLP kernel (results/2026-12-22_mlp_residual.md)
         return residual_mlp_(m, x, add=attended)

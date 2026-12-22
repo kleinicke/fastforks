@@ -49,7 +49,7 @@ gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
 date = "2026-12-22"
 mean_px = 0.00054
-p99_px = 0.00203
+p99_px = 0.00202
 
 [validated."hat-x4@1".windows]
 kernels = ["cudnn_hacc@cudnn92400", "shift_windows@d57cff0f9bed:sm_120", "sr_norm@3049893632b0:sm_120"]

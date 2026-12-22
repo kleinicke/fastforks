@@ -12,6 +12,9 @@ into windows and back. At shifted blocks of large inputs it also attends the bor
 - `residual_attention(block, normalized, x, size)` returns the new tokens `x + proj(attention(qkv(normalized)))`.
 - Swin V2 cosine attention (Swin2SR, after its `_fold`): q and k are normalised in place after the QKV projection
   (`qk_cosine`, q times the per-head logit scale), the kernel then runs at scale 1.
+- 180 input channels (rows of 360 bytes): the QKV weight is kept zero-padded to 16-byte rows (K 192, N to a multiple
+  of 8; the module's weight a view of it); a 192-wide `normalized` (`padded_layer_norm`) then runs an aligned cuBLAS
+  GEMM (results/2026-12-22_qkv_align.md).
 
 HAT-S 512 x 512: 517 -> 485 ms, 826 / 1066 -> 757 / 926 MB allocated / reserved (results/2026-12-21_swin_winattn.md).
 """
@@ -25,10 +28,11 @@ import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.errors import WeightsError
-from fastforks.kernels import dat_interaction, qk_cosine
+from fastforks.kernels import dat_interaction, qk_cosine, sr_norm
 
 _ATTR = "_token_table"
 _COSINE = "_token_cosine"  # Swin V2: the fp16 per-head logit scales
+_PADDED_QKV = "_token_qkv"  # (weight [N, K], bias [N]) zero-padded to 16-byte rows; `attn.qkv`'s are views of them
 # Large images: QKV, attention and projection in bands of window rows of at most `_BAND_BYTES` of QKV once the whole
 # image's would exceed `_ONE_PASS_BYTES` (HAT 1024 x 1024: 1.2 GB of QKV; results/2026-12-21_large_token.md)
 _ONE_PASS_BYTES = 512 << 20
@@ -92,6 +96,14 @@ def attach(block: nn.Module) -> bool:
         return False
     dat_interaction.load(qkv.weight.device)
     setattr(block, _ATTR, position_table(bias, (window, window)))
+    k, n = qkv.in_features, qkv.out_features
+    if cosine is None and k in sr_norm.PADDED:  # 16-byte GEMM rows: the module's weight and bias become views
+        weight = qkv.weight.new_zeros((-(-n // 8) * 8, sr_norm.PADDED[k]))
+        weight[:n, :k] = qkv.weight
+        qkv_bias = qkv.bias.new_zeros(weight.shape[0])
+        qkv_bias[:n] = qkv.bias
+        qkv.weight.data, qkv.bias.data = weight[:n, :k], qkv_bias[:n]
+        setattr(block, _PADDED_QKV, (weight, qkv_bias))
     if cosine is not None:
         qk_cosine.load(qkv.weight.device)
         setattr(block, _COSINE, cosine.to(torch.float16).flatten().contiguous())
@@ -116,6 +128,9 @@ def residual_attention(  # noqa: PLR0913 - the block, its tokens, an optional ou
 ) -> torch.Tensor:
     """New fp16 tokens `x + proj(window_attention(qkv(normalized)))` `[B, H W, C]`; `size` `(H, W)` in whole windows.
 
+    `normalized` may be wider than the QKV input with zero extra channels (`padded_layer_norm`; the one pass uses
+    them).
+
     `into`: a contiguous buffer of `x`'s shape that the caller gives up: `normalized` itself, or with `add_into`
     (`[B, C]` channel scales) a residual term added as `+ add_into * into` (HAT's convolution and its channel gate).
     Large images (`bands`) then run in bands of window rows and write the result there, with no full-size QKV, output
@@ -132,11 +147,20 @@ def residual_attention(  # noqa: PLR0913 - the block, its tokens, an optional ou
     if not residual and (into is not None or post_norm is not None):
         msg = "`residual=False` returns the bare projection of one pass: no `into` / `post_norm`"
         raise ValueError(msg)
-    if into is not None and into.is_contiguous() and bands(block, x, size):
+    banded = into is not None and into.is_contiguous() and bands(block, x, size)
+    padded: tuple[torch.Tensor, torch.Tensor] | None = getattr(block, _PADDED_QKV, None)
+    if padded is None or banded:
+        normalized = normalized[..., : qkv.in_features]
+    if banded:
+        assert into is not None  # noqa: S101 - narrowed by `banded`
         rows = max(1, _BAND_BYTES // row_bytes)
         return _banded(block, normalized, x, size, rows, into, add_into, post_norm)
     # 2-D tokens: a strided `normalized` (HAT's padded norm, a view) keeps the bias in the GEMM (3-D: a separate add)
-    flat = F.linear(normalized.flatten(0, -2), qkv.weight, qkv.bias)
+    if padded is None:
+        flat = F.linear(normalized.flatten(0, -2), qkv.weight, qkv.bias)
+    else:  # rows of 16 bytes (K 192 with a padded norm): an aligned kernel
+        weight, qkv_bias = padded
+        flat = F.linear(normalized.flatten(0, -2), weight[:, : normalized.shape[-1]], qkv_bias)[:, : qkv.out_features]
     scale = _cosine_(block, attn, flat)
     packed = flat.view(b, h, w, 3, c).permute(3, 0, 1, 2, 4)
     out = normalized.new_empty((b, h, w, c))
