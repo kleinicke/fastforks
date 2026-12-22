@@ -11,6 +11,11 @@
 // the residual add in fp32 rounded to fp16. GEMMs: fc1 accumulates in fp16 over K = C (the `fp16_accumulate` cuBLAS
 // GEMM it replaces), fc2 in fp32 (ACC2 = 0) or in fp16 over ACC2 chunks per fp32 add.
 //
+// Optional residual terms (a1: rows like x, a2: rows of stride lda2 halves (a1 needed), s2; null: none): the residual
+// is r16(r16(x + a1) + s2 * a2) instead of x, the rounding of the unfused adds (`a1.add_(x)`, `.add_(a2, alpha=s2)`):
+// the attention half's projection and HAT's convolution. It is summed once at the load and written to y, from where
+// the epilogue reads it; y may alias a1 (each element is read before it is written) but not x (only read).
+//
 // Weights are prepared by the caller (swin_mlp.prepare): w1 [HP, CP] fp16 (rows >= H and columns >= C zero), b1 [HP]
 // fp32 (zero padded), w2 chunk-major [HP / HC, N2, HC] fp16 (rows >= C zero), b2, gamma, beta [C] fp32. Status: the
 // launcher checks C % 4 == 0, C <= CP, x 8-byte aligned and contiguous.
@@ -58,7 +63,8 @@ template <int CP, int N2, int HC, int WARPS, bool POST, int ACC2, bool AREG>
 __device__ __forceinline__ void mlp_tile(const __half* __restrict__ x, __half* y, long long M, int C, int HP,
                                          const __half* __restrict__ w1, const float* __restrict__ b1,
                                          const __half* __restrict__ w2, const float* __restrict__ b2,
-                                         const float* __restrict__ gam, const float* __restrict__ bet, float eps) {
+                                         const float* __restrict__ gam, const float* __restrict__ bet, float eps,
+                                         const __half* a1, const __half* a2, int lda2, float s2) {
     constexpr int BM = 16 * WARPS, THREADS = 32 * WARPS;
     constexpr int SA = CP + 8, SW1 = CP + 8, SW2 = HC + 8;  // row strides (halves): +16 B, conflict-free ldmatrix
     constexpr int NT1 = HC / 8, NT2 = N2 / 8, KT = CP / 16;
@@ -103,6 +109,42 @@ __device__ __forceinline__ void mlp_tile(const __half* __restrict__ x, __half* y
     }
     cp_async_wait0();
     __syncwarp();
+    const bool terms = a1 != nullptr;
+    if (terms) {  // the residual replaces x in sA and goes to y (rows >= M stay zero)
+        constexpr int PF = 8;  // term loads in flight per lane
+        for (int c0 = lane; c0 < 16 * cv; c0 += 32 * PF) {
+            uint2 av[PF], cvv[PF];
+#pragma unroll
+            for (int u = 0; u < PF; ++u) {
+                const int c = c0 + 32 * u, r = c / cv, q = c % cv;
+                const long long gr = row0 + warp * 16 + r;
+                const bool ok = c < 16 * cv && gr < M;
+                av[u] = ok ? *reinterpret_cast<const uint2*>(a1 + gr * C + 4 * q) : make_uint2(0u, 0u);
+                cvv[u] = ok && a2 != nullptr ? *reinterpret_cast<const uint2*>(a2 + gr * lda2 + 4 * q) : make_uint2(0u, 0u);
+            }
+#pragma unroll
+            for (int u = 0; u < PF; ++u) {
+                const int c = c0 + 32 * u, r = c / cv, q = c % cv;
+                const long long gr = row0 + warp * 16 + r;
+                if (c < 16 * cv && gr < M) {
+                    uint2* p = reinterpret_cast<uint2*>(sw + r * SA + 4 * q);
+                    const float2 xa = unpack_h2(p->x), xb = unpack_h2(p->y);
+                    const float2 aa = unpack_h2(av[u].x), ab = unpack_h2(av[u].y);
+                    float v[4] = {r16(xa.x + aa.x), r16(xa.y + aa.y), r16(xb.x + ab.x), r16(xb.y + ab.y)};
+                    if (a2 != nullptr) {
+                        const float2 ca = unpack_h2(cvv[u].x), cb = unpack_h2(cvv[u].y);
+                        v[0] = r16(fmaf(s2, ca.x, v[0])), v[1] = r16(fmaf(s2, ca.y, v[1]));
+                        v[2] = r16(fmaf(s2, cb.x, v[2])), v[3] = r16(fmaf(s2, cb.y, v[3]));
+                    }
+                    const uint2 o = make_uint2(pack_h2(__float2half_rn(v[0]), __float2half_rn(v[1])),
+                                               pack_h2(__float2half_rn(v[2]), __float2half_rn(v[3])));
+                    *p = o;
+                    *reinterpret_cast<uint2*>(y + gr * C + 4 * q) = o;
+                }
+            }
+        }
+        __syncwarp();  // orders the y stores before this warp's epilogue reads them
+    }
     if constexpr (!POST) {  // LayerNorm in place, one row per warp step
         constexpr int U = (CP / 4 + 31) / 32;  // 4-column groups per lane
         for (int r = 0; r < 16; ++r) {
@@ -269,18 +311,19 @@ __device__ __forceinline__ void mlp_tile(const __half* __restrict__ x, __half* y
             }
         }
     }
-    const long long ra = row0 + warp * 16 + g, rb = ra + 8;
+    const __half* res = terms ? y : x;  // y: the summed residual
+    const long long ra = row0 + warp * 16 + g, rb2 = ra + 8;
 #pragma unroll
     for (int n = 0; n < NT2; ++n) {
         const int col = n * 8 + 2 * t;
         if (col < C) {
             if (ra < M) {
-                const float2 r = __half22float2(*reinterpret_cast<const __half2*>(x + ra * C + col));
+                const float2 r = __half22float2(*reinterpret_cast<const __half2*>(res + ra * C + col));
                 *reinterpret_cast<__half2*>(y + ra * C + col) = __floats2half2_rn(r.x + acc[n][0], r.y + acc[n][1]);
             }
-            if (rb < M) {
-                const float2 r = __half22float2(*reinterpret_cast<const __half2*>(x + rb * C + col));
-                *reinterpret_cast<__half2*>(y + rb * C + col) = __floats2half2_rn(r.x + acc[n][2], r.y + acc[n][3]);
+            if (rb2 < M) {
+                const float2 r = __half22float2(*reinterpret_cast<const __half2*>(res + rb2 * C + col));
+                *reinterpret_cast<__half2*>(y + rb2 * C + col) = __floats2half2_rn(r.x + acc[n][2], r.y + acc[n][3]);
             }
         }
     }
@@ -289,8 +332,10 @@ __device__ __forceinline__ void mlp_tile(const __half* __restrict__ x, __half* y
 #define SWIN_MLP(NAME, CP, N2, HC, WARPS, POST, ACC2, AREG)                                                          \
     extern "C" __global__ void __launch_bounds__(32 * WARPS) NAME(                                                    \
         const __half* x, __half* y, long long M, int C, int HP, const __half* w1, const float* b1, const __half* w2, \
-        const float* b2, const float* gam, const float* bet, float eps) {                                            \
-        mlp_tile<CP, N2, HC, WARPS, POST, ACC2, AREG>(x, y, M, C, HP, w1, b1, w2, b2, gam, bet, eps);                \
+        const float* b2, const float* gam, const float* bet, float eps, const __half* a1, const __half* a2,          \
+        int lda2, float s2) {                                                                                        \
+        mlp_tile<CP, N2, HC, WARPS, POST, ACC2, AREG>(x, y, M, C, HP, w1, b1, w2, b2, gam, bet, eps, a1, a2, lda2,   \
+                                                      s2);                                                           \
     }
 
 // widths: HAT-S 144, SwinIR-M / HAT / DRCT / Swin2SR 180, SwinIR-L 240, DRCT's dense growth 212 / 244 / 276 / 308

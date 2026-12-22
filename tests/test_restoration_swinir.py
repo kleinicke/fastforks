@@ -191,9 +191,9 @@ def test_token_attention_bands_match_one_pass(window: int, shift: int, rows: int
         if pad:  # HAT: into its convolution, added with its channel gate times `conv_scale`
             conv, gate = torch.randn_like(x), torch.rand(2, dim, device="cuda", dtype=torch.float16) / 100
             want = want.addcmul_(conv, gate.unsqueeze(1))
-            got = token_attention._banded(block, normalized, x, (h, w), rows, conv, gate)
+            got = token_attention._banded(block, normalized, x, (h, w), rows, conv, gate, None)
         else:  # SwinIR: into the normalized tokens
-            got = token_attention._banded(block, normalized, x, (h, w), rows, normalized, None)
+            got = token_attention._banded(block, normalized, x, (h, w), rows, normalized, None, None)
     assert torch.equal(x, x_before)  # the residual group adds the block's input again
     torch.testing.assert_close(got, want, atol=1e-3, rtol=1e-3)
 

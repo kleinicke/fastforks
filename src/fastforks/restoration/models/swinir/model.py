@@ -195,7 +195,11 @@ def _window_block(m: SwinTransformerBlock, x: torch.Tensor, x_size: tuple[int, i
     """Complete attention and the MLP before scattering each group of windows."""
     if token_attention.attached(m):  # large images in bands, into the norm's buffer (results/2026-12-21_large_token.md)
         normalized = m.norm1(x)
-        return residual_mlp_(m, token_attention.residual_attention(m, normalized, x, x_size, into=normalized))
+        if token_attention.bands(m, x, x_size):
+            return residual_mlp_(m, token_attention.residual_attention(m, normalized, x, x_size, into=normalized))
+        attended = token_attention.residual_attention(m, normalized, x, x_size, residual=False)
+        del normalized  # `x + attended` in the MLP kernel (results/2026-12-22_mlp_residual.md)
+        return residual_mlp_(m, x, add=attended)
     if x.numel() * x.element_size() >= WINDOW_STREAM_BYTES and can_stream(x, x_size, m.window_size):
         bias: torch.Tensor = m.attn.bias  # ty: ignore[invalid-assignment]
         return window_tiles(

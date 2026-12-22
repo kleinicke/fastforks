@@ -2,6 +2,8 @@
 
 `prepare` pads and lays out the weights once (`Prepared`); `mlp_` runs `x += fc2(gelu(fc1(norm(x))))` (pre-norm) or
 `x += norm(fc2(gelu(fc1(x))))` (post-norm) on contiguous fp16 rows. Widths with a kernel: `WIDTHS` (C, padded K).
+With `add` (and `add2`) the residual is `x + add + scale2 * add2` (the attention half's projection, HAT's
+convolution), summed by the kernel and written into `add`.
 """
 
 from __future__ import annotations
@@ -23,7 +25,7 @@ CONFIGS = {
 }  # fmt: skip
 _NAMES = list(CONFIGS)
 # p: pointer, l: int64, i: int32, f: float (the extern "C" kernels in swin_mlp.cu)
-SIGNATURES = dict.fromkeys(_NAMES, "ppliippppppf")
+SIGNATURES = dict.fromkeys(_NAMES, "ppliippppppfppif")
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 
 
@@ -72,13 +74,43 @@ def prepare(fc1: torch.nn.Linear, fc2: torch.nn.Linear, norm: torch.nn.LayerNorm
     )  # fmt: skip
 
 
-def mlp_(x: torch.Tensor, p: Prepared) -> torch.Tensor:
-    """`x += mlp` in place on contiguous fp16 CUDA rows [..., C] (8-byte aligned); returns `x`."""
+def mlp_(
+    x: torch.Tensor,
+    p: Prepared,
+    *,
+    add: torch.Tensor | None = None,
+    add2: torch.Tensor | None = None,
+    scale2: float = 1.0,
+) -> torch.Tensor:
+    """`x += mlp` in place on contiguous fp16 CUDA rows [..., C] (8-byte aligned); returns `x`.
+
+    `add` (like `x`, not overlapping it) and `add2` (only with `add`; `x`'s shape, rows evenly strided by a multiple of
+    4 halves, dense, 8-byte aligned: `row_stride`): the residual is `x + add + scale2 * add2` in the unfused adds'
+    rounding; `r + mlp(r)` goes into `add` (returned), `x` is only read.
+    """
+    if add2 is not None and add is None:
+        msg = "`add2` needs `add`"
+        raise ValueError(msg)
+    out = x if add is None else add
     c = x.shape[-1]
     m = x.numel() // c if c else 0
     if m:
+        lda = row_stride(add2) if add2 is not None else 0
         load(x.device).launch(
             p.kernel, (-(-m // p.rows), 1, 1), (2 * p.rows, 1, 1),
-            x, x, m, c, p.hidden, p.w1, p.b1, p.w2, p.b2, p.gamma, p.beta, p.eps, smem=p.smem,
+            x, out, m, c, p.hidden, p.w1, p.b1, p.w2, p.b2, p.gamma, p.beta, p.eps, add, add2, lda, scale2,
+            smem=p.smem,
         )  # fmt: skip
-    return x
+    return out
+
+
+def row_stride(t: torch.Tensor) -> int | None:
+    """The stride between the rows of `t` [..., C] if they are evenly strided with dense rows, else None."""
+    if t.dim() < 2 or t.stride(-1) != 1:  # noqa: PLR2004 - rows
+        return None
+    expected = t.stride(-2)
+    for size, stride in zip(reversed(t.shape[:-1]), reversed(t.stride()[:-1]), strict=True):
+        if size != 1 and stride != expected:
+            return None
+        expected *= size
+    return t.stride(-2)

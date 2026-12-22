@@ -112,6 +112,7 @@ def residual_attention(  # noqa: PLR0913 - the block, its tokens, an optional ou
     into: torch.Tensor | None = None,
     add_into: torch.Tensor | None = None,
     post_norm: nn.Module | None = None,
+    residual: bool = True,
 ) -> torch.Tensor:
     """New fp16 tokens `x + proj(window_attention(qkv(normalized)))` `[B, H W, C]`; `size` `(H, W)` in whole windows.
 
@@ -119,7 +120,8 @@ def residual_attention(  # noqa: PLR0913 - the block, its tokens, an optional ou
     (`[B, C]` channel scales) a residual term added as `+ add_into * into` (HAT's convolution and its channel gate).
     Large images (`bands`) then run in bands of window rows and write the result there, with no full-size QKV, output
     or gated term (results/2026-12-21_large_token.md). `x` is never written: the residual group adds it again.
-    `post_norm`: `x + post_norm(proj(...))` (Swin V2's res-post-norm).
+    `post_norm`: `x + post_norm(proj(...))` (Swin V2's res-post-norm). `residual=False` (one pass only, no `into` /
+    `post_norm`): the bare projection, for a caller that adds `x` with its MLP (`fused_mlp.residual_mlp_(add=)`).
     """
     table: torch.Tensor = getattr(block, _ATTR)
     attn = block.get_submodule("attn")
@@ -127,6 +129,9 @@ def residual_attention(  # noqa: PLR0913 - the block, its tokens, an optional ou
     (h, w), b, c = size, x.shape[0], proj.in_features
     window, shift = getattr(block, "window_size"), getattr(block, "shift_size")  # noqa: B009 - ints, not submodules
     row_bytes = b * window * w * qkv.out_features * x.element_size()  # one window row of QKV
+    if not residual and (into is not None or post_norm is not None):
+        msg = "`residual=False` returns the bare projection of one pass: no `into` / `post_norm`"
+        raise ValueError(msg)
     if into is not None and into.is_contiguous() and bands(block, x, size):
         rows = max(1, _BAND_BYTES // row_bytes)
         return _banded(block, normalized, x, size, rows, into, add_into, post_norm)
@@ -139,6 +144,8 @@ def residual_attention(  # noqa: PLR0913 - the block, its tokens, an optional ou
     # `packed` held through the projection: its output carved from the freed QKV block left HAT 512 x 512 at
     # 1498 MB reserved instead of 1390 (results/2026-12-21_swin_winattn.md)
     result = F.linear(out.view(b, h * w, c), proj.weight, proj.bias)
+    if not residual:
+        return result
     result = (result if post_norm is None else post_norm(result)).add_(x)
     return result if into is None or add_into is None else result.addcmul_(into, add_into.unsqueeze(1))
 

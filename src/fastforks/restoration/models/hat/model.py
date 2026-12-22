@@ -434,10 +434,10 @@ def _shifted_block(
             x = token_attention.residual_attention(m, normalized[..., :c], x, x_size, into=conv, add_into=gate)
             del normalized, pixels, conv
             return residual_mlp_(m, x)
-        x = token_attention.residual_attention(m, normalized[..., :c], x, x_size)  # the CAB's temporaries after QKV
+        attended = token_attention.residual_attention(m, normalized[..., :c], x, x_size, residual=False)  # CAB after
         conv = m.conv_block(pixels).flatten(2).transpose(1, 2)
-        del normalized, pixels
-        return residual_mlp_(m, x.add_(conv, alpha=m.conv_scale))
+        del normalized, pixels  # `x + attended + conv_scale * conv` in the MLP kernel (2026-12-22_mlp_residual)
+        return residual_mlp_(m, x, add=attended, add2=conv, scale2=m.conv_scale)
     if x.numel() * x.element_size() >= WINDOW_STREAM_BYTES and can_stream(x, x_size, m.window_size):
         return _hat_window_epilogue(m, x, x_size)
     normalized = m.norm1(x)

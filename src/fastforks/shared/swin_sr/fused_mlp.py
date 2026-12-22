@@ -45,11 +45,40 @@ def attached(block: nn.Module) -> bool:
     return hasattr(block, _ATTR)
 
 
-def residual_mlp_(block: nn.Module, x: torch.Tensor, *, post: bool = False) -> torch.Tensor:
-    """`x` plus the block's MLP half, in place (`post` as in `attach`); returns `x`."""
+def residual_mlp_(  # noqa: PLR0913 - the block, its tokens and the optional folded residual terms
+    block: nn.Module,
+    x: torch.Tensor,
+    *,
+    post: bool = False,
+    add: torch.Tensor | None = None,
+    add2: torch.Tensor | None = None,
+    scale2: float = 1.0,
+) -> torch.Tensor:
+    """`x` plus the block's MLP half, in place (`post` as in `attach`); returns `x`.
+
+    `add` (`add2`: only with it): the residual is `x + add + scale2 * add2` (the attention half's projection, HAT's
+    convolution), summed by the kernel as it loads its rows instead of by separate add kernels; the result goes into
+    `add` (returned) and `x` (the block input, which the residual group adds again) is only read.
+    """
     p: swin_mlp.Prepared | None = getattr(block, _ATTR, None)
-    if p is not None and x.is_contiguous() and x.dtype == torch.float16 and x.data_ptr() % 8 == 0:
-        return swin_mlp.mlp_(x, p)
+    if add2 is not None and add is None:
+        msg = "`add2` needs `add`"
+        raise ValueError(msg)
+    fused = p is not None and _fits(x) and (add is None or _fits(add)) and (add2 is None or _fits_rows(add2))
+    if add is not None and not fused:  # the unfused adds, in the kernel's order
+        x = add.add_(x) if add2 is None else add.add_(x).add_(add2, alpha=scale2)
+        add = add2 = None
+    if p is not None and _fits(x):
+        return swin_mlp.mlp_(x, p, add=add, add2=add2, scale2=scale2)
     if post:
         return x.add_(block.norm2(block.mlp(x)))  # ty: ignore[call-non-callable]
     return x.add_(block.mlp(block.norm2(x)))  # ty: ignore[call-non-callable]
+
+
+def _fits(t: torch.Tensor) -> bool:
+    return t.is_contiguous() and t.dtype == torch.float16 and t.data_ptr() % 8 == 0
+
+
+def _fits_rows(t: torch.Tensor) -> bool:  # e.g. HAT-x4's convolution: 180 of 184 channels
+    lda = swin_mlp.row_stride(t)
+    return lda is not None and lda % 4 == 0 and t.dtype == torch.float16 and t.data_ptr() % 8 == 0
