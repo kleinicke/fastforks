@@ -9,6 +9,7 @@ import torch
 from fastforks import stereo
 from fastforks._core.errors import WeightsError
 from fastforks.kernels import cudnn_hacc
+from fastforks.shared import cuda_graphs
 from fastforks.stereo.models.rt_monster_plusplus import model as rt
 
 REF = "rt-monster-plusplus-mix-all@1"
@@ -71,6 +72,7 @@ def test_replay_matches_eager_and_is_not_aliased(model: stereo.StereoModel) -> N
 
 @pytest.mark.usefixtures("graph_lifecycle")
 def test_third_and_alternating_shapes(model: stereo.StereoModel, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(cuda_graphs, "_MORE_BYTES", 0)  # else a small pool takes the third shape too
     r = _runner(model)
     assert r._cache is not None
     shapes = [(96, 160), (128, 192), (64, 128)]

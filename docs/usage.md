@@ -833,10 +833,11 @@ On Linux each model decides this while it runs, for every input size:
 2. If the GPU was waiting for the launches, the next call records a graph. That call is slower.
 3. The graph stays if replaying it saves at least 5 % and its memory is at most a tenth of the GPU's.
 
-So keep the frame size fixed (or use a few sizes) and give a new size about 15 calls before you measure it. Sizes that
-keep changing run normally. `model.release_graphs()` frees the memory of the graphs, `FASTFORKS_CUDA_GRAPHS=0` turns
-them off for the process, and `cuda_graphs=False` for one model where the card lists the option. Graphs are also off,
-with one warning, while deterministic algorithms, deterministic cuDNN or a changed attention backend are set in PyTorch.
+So keep the frame size fixed, or use a few sizes: a small model keeps a graph for up to 8 of them, for example for the
+batch sizes of a server. Give a new size about 15 calls before you measure it. Sizes that keep changing run normally.
+`model.release_graphs()` frees the memory of the graphs, `FASTFORKS_CUDA_GRAPHS=0` turns them off for the process, and
+`cuda_graphs=False` for one model where the card lists the option. Graphs are also off, with one warning, while
+deterministic algorithms, deterministic cuDNN or a changed attention backend are set in PyTorch.
 
 Stereo models also have `model.run_many(lefts, rights)` for a stream of pairs; it returns a pipeline that starts working at once, a bounded `prefetch` pairs ahead (with `save_to=`, files may appear before the first iteration). Iterate it (`for r in ...`, or `list(...)` with `save_to=`) to drain it; to stop early use `with model.run_many(...) as p: for r in p: ...` or `p.close()` (it finishes the writes in progress and drops the other queued pairs); a plain `break` does not close a pipeline that is still referenced. Outputs for the same input are
 bitwise equal between calls and processes, except portable Fast-ACVNet on CUDA (differences of 1-3 px on
@@ -1074,7 +1075,29 @@ same index first (`pip install torch torchvision --index-url https://download.py
 `pip install -e '.[libs]'` or `pip install fastforks` keeps them. On a Ryzen 7 5800X (8 threads) fastforks is 1.0-2.2x faster
 than the original code. Set `torch.set_num_threads(n)` before the first call to the cores you really have (in a
 container, `os.cpu_count()` shows the host's). Going from 1 to 8 threads gives about 4x on large networks and 2x on
-small ones. Kernels need CUDA. Tested on x86-64 only; on a Mac, use the GPU (next section).
+small ones. Kernels need CUDA. On a Mac the GPU ([MPS](#apple-silicon-mps)) is faster.
+
+What to expect, on the CPU of an Apple M1 Pro (8 threads, float32, measured 2026-11-13; median ms per call and the
+memory of the whole process):
+
+| model | task | input | time (ms) | memory (MiB) |
+|---|---|---|---|---|
+| `parseq-tiny` | OCR, one text line | 32x128 | 15 | 279 |
+| `dinov2-vits14` | features | 224x224 | 22 | 247 |
+| `resnet50.tv2_in1k` | classification | 224x224 | 25 | 433 |
+| `yolox-tiny` | detection | 800x1344 | 31 | 395 |
+| `rf-detr-n-coco` | detection | 800x1344 | 60 | 524 |
+| `bisenet-face-parsing` | segmentation | 512x512 | 92 | 421 |
+| `rtmpose-t` | pose | 1080x1920 | 96 | 525 |
+| `xfeat` | matching | 768x1024 | 204 | 523 |
+| `depth-anything-v2-s` | depth | 994x1482 | 274 | 1406 |
+| `sam2.1-hiera-tiny` | segmentation from points or boxes | 1024x1024 | 407 | 1038 |
+| `sea-raft-s-spring` | optical flow | 1080x1920 | 1041 | 2265 |
+| `hitnet-eth3d` | stereo | 994x1482 | 1375 | 6413 |
+| `birefnet-lite` | matting | 1080x1920 | 2696 | 5917 |
+
+Most other stereo, flow and restoration models take several seconds per image. `efficientnet_b0` (266 ms) and
+`convnext_tiny` (425 ms) are also much slower on that CPU than `resnet50`.
 
 ## Windows
 

@@ -14,7 +14,7 @@ import pytest
 import torch
 
 from fastforks._core.upload import retain_for_cuda_graph
-from fastforks.shared import pil_resize
+from fastforks.shared import cuda_graphs, pil_resize
 from fastforks.shared.cuda_graphs import GraphCache, TunableImageGraph, TunablePairGraph, count_replays, graph_request
 
 pytestmark = [pytest.mark.gpu, pytest.mark.usefixtures("graph_lifecycle")]
@@ -380,8 +380,24 @@ def test_a_much_larger_shape_frees_the_small_graphs():
     assert cache.run("s", small) is not None
 
 
+def test_small_pools_hold_a_graph_per_batch_size(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A server's batches of 1 to N items: each size gets its graph while the shared pool is small."""
+    cache = GraphCache(lambda x: x * 2, graphs=1)
+    batches = [torch.ones(n, 4, device="cuda") for n in (6, 5, 4, 3)]
+    for x in batches:
+        cache.run(len(x), x)
+        assert torch.equal(cache.run(len(x), x), x * 2)
+    assert set(cache.graphs) == {6, 5, 4, 3}
+    monkeypatch.setattr(cuda_graphs, "_MORE_BYTES", 0)
+    x = torch.ones(2, 4, device="cuda")
+    cache.run(2, x)
+    assert cache.run(2, x) is None  # no graph of the four is stale
+    cache.release()
+    assert cache._pool_bytes == 0
+
+
 def test_shared_input_requires_matching_layout_and_survives_eviction():
-    cache = GraphCache(lambda x, image: x + image, graphs=2, stale=1, share_inputs=(1,))
+    cache = GraphCache(lambda x, image: x + image, graphs=2, stale=1, share_inputs=(1,), measure=False)
 
     def capture(key, x, image):
         assert cache.run(key, x, image) is None

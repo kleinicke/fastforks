@@ -3,12 +3,13 @@
 Conventions (as the DINOv3 backbone): a shape is captured after `capture_after` eager calls (at least 1, so one-off
 shapes never capture; default 1: on its second call. All calls for a key within its first inference request run
 eagerly, even when one request repeats the same shape internally. Models with `cudnn_hacc.capture_after()` capture on
-the 4th call, so a stream of new sizes seen 1-3 times captures nothing. When the cache is full a
-graph unused for `stale` graph-sized calls makes room, else the new shape runs eagerly; a capture failure (OOM,
-unsupported op) is logged as a warning, marks the shape eager for good and frees what the capture allocated before the
-capture ends (required by the `cudaMallocAsync` allocator, see `free_captured`); a capture (failed or not) empties the
-allocator cache once, after the lock is released; calls hold a per-cache lock and wait for the
-previous call's stream, so threads / streams never read each other's static buffers; `release()` frees the pool on the
+the 4th call, so a stream of new sizes seen 1-3 times captures nothing. A cache is full with `graphs` graphs, or with
+`_MORE_GRAPHS` while the pool they share is below `_MORE_BYTES`. Then a graph unused for `stale` graph-sized calls makes
+room, else the new shape runs eagerly; a capture failure (OOM, unsupported op) is logged as a warning, marks the shape
+eager for good and frees what the capture allocated before the capture ends (required by the `cudaMallocAsync`
+allocator, see `free_captured`); a capture (failed or not) empties the allocator cache once, after the lock is
+released; calls hold a per-cache lock and wait for the previous call's stream, so threads / streams never read each
+other's static buffers; `release()` frees the pool on the
 device. Under `CAPTURE_LOCK`, the cache is emptied before a separate warm-up, when the capture stream cannot reuse
 the caller's cached blocks, and before capture, when the private pool cannot reuse those blocks or the warm-up's.
 Either set would otherwise stay reserved beside the next allocations (aliked-lightglue's capture call:
@@ -88,6 +89,8 @@ _SETTLE_RUNS = 5  # fixed: untimed first replays: a power-limited GPU runs up to
 _REPLAY_RUNS = 3  # fixed: timed replays before a graph that saves too little is dropped
 _LAUNCH_BOUND = 2.0  # fixed: an eager call of more GPU time than this many times its launch time hardly waited
 _WORTH = 0.95  # fixed: a replay slower than this share of the eager call is not worth a graph's memory
+_MORE_GRAPHS = 8  # fixed: a cache whose pool stays small keeps up to this many graphs (a server's batch sizes)
+_MORE_BYTES = 256 << 20  # fixed: such a small pool; graphs share it, so a smaller batch hardly adds to a larger one's
 _MEMORY_SHARE = 10  # fixed: a graph pool takes at most 1 / this of the device memory and leaves as much free
 _PATIENCE = (4, 64)  # fixed: first and largest number of extra eager calls after a graph that did not pay off
 
@@ -432,7 +435,7 @@ class GraphCache:
         capture_warmup: bool | Callable[..., bool] = True,
         measure: bool = True,
     ) -> None:
-        """Capture after `capture_after` eager calls and retain at most `graphs` graphs.
+        """Capture after `capture_after` eager calls and retain `graphs` graphs, more while their pool is small.
 
         Input positions in `share_inputs` reuse matching static buffers across keys. All warm-ups, replays and
         output copies on this cache are ordered, including when successive calls use different CUDA streams.
@@ -457,6 +460,7 @@ class GraphCache:
         self._patience = 0  # extra eager calls before a capture, after graphs that did not pay off
         self._calls = 0
         self._pool: Any = None
+        self._pool_bytes = 0
         self._pool_device: torch.device | None = None
         self._stream: torch.cuda.Stream | None = None
         self._lock = threading.Lock()
@@ -621,7 +625,7 @@ class GraphCache:
         if trial is not None and not _fits(0, inputs[0].device):
             trial.graph, trial.queued = False, True  # the device is full: ask again at a later idle call
             return None, False
-        if len(self.graphs) >= self._max and not self._evict():
+        if len(self.graphs) >= self._max and not self._takes_more() and not self._evict():
             return None, False
         del self._seen[key]
         start = time.perf_counter()
@@ -638,7 +642,13 @@ class GraphCache:
             if not _fits(pool, inputs[0].device):
                 trial.graph = trial.queued = False  # final, whatever the timing
         self.graphs[key] = entry
+        self._pool_bytes += pool
         return entry, False
+
+    def _takes_more(self) -> bool:
+        """Whether another graph beyond `graphs` costs little memory (`cudaMallocAsync` does not report its pools)."""
+        small = len(self.graphs) < _MORE_GRAPHS and self._pool_bytes < _MORE_BYTES
+        return small and self._measure and torch.cuda.get_allocator_backend() == "native"
 
     def _static_input(self, i: int, x: torch.Tensor) -> torch.Tensor:
         if i in self._share_inputs:
@@ -739,7 +749,7 @@ class GraphCache:
         self.graphs.clear()
         self._used.clear()
         self._seen.clear()
-        self._pool = None
+        self._pool, self._pool_bytes = None, 0
         self._pool_device = None
 
     def _account(self, key: Hashable) -> None:
@@ -759,7 +769,7 @@ class GraphCache:
             self._stream.synchronize()  # the last replay + copy-out are done: the buffers may go
         del self.graphs[old], self._used[old]
         if not self.graphs:
-            self._pool = None
+            self._pool, self._pool_bytes = None, 0
         return True
 
     def release(self, *, forget: bool = True) -> None:
