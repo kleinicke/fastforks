@@ -88,6 +88,19 @@ def test_graph_that_is_not_worth_it_is_dropped(monkeypatch: pytest.MonkeyPatch, 
     assert not cache.graphs
 
 
+def test_timing_decides_above_the_size_limit_too() -> None:
+    x = torch.zeros(1, 1, 64, 64, device="cuda")
+    for size, captured in ((None, True), (lambda _: sys.maxsize, False)):
+        graphs = SmallShapeGraphs(_launches, pixels=1, size=size)
+        for _ in range(12):
+            assert torch.equal(_call(graphs, x), x + 300)
+        assert graphs.cache is not None
+        assert bool(graphs.cache.graphs) is captured
+        with graph_request(allow_replay=True):  # forced admission: nothing is timed, the limit holds
+            assert torch.equal(graphs(x), x + 300)
+        assert not graphs.cache.graphs
+
+
 def test_changing_sizes_stop_capturing() -> None:
     graphs = SmallShapeGraphs(_launches, pixels=10**6, one_shape=True)
     assert graphs.cache is not None

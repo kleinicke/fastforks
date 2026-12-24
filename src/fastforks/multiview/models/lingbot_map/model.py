@@ -12,13 +12,12 @@ q/k LayerNorm + 3D RoPE fused (q/k channels permuted per head so the interleaved
 cache as one preallocated buffer per layer whose live keys are one contiguous slice (no concatenation per frame), the
 depth head per chunk of frames and the camera head once at the end over all camera tokens with the streaming mask
 (each frame sees the scale frames and every earlier frame: one token per frame, so no frame leaves its window).
-float32 runs it in fp32. Kernels: VGGT's (`fastbb` flash for the frame blocks and the scale frames, fp16-accumulate
-GEMMs, cuDNN fp16-accumulate DPT convs, fast DINOv2 patch embed).
+float32 runs it in fp32. Kernels: VGGT's (`fastbb` flash for the frame blocks and the scale frames, fused
+GEMMs and DPT convs, fast DINOv2 patch embed).
 """
 
 from __future__ import annotations
 
-import contextlib
 import math
 from typing import TYPE_CHECKING, Any
 
@@ -27,13 +26,12 @@ import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.errors import OptionsError
-from fastforks._core.half import fp16_accumulate
 from fastforks._core.mlx_cast import to_run_dtype
 from fastforks._core.model import constant_in_compile
 from fastforks._core.patch import override
 from fastforks._core.tracing import in_onnx_export
 from fastforks._core.upload import device_tensor
-from fastforks.kernels import cudnn_hacc
+from fastforks.kernels import few_rows
 from fastforks.multiview._runner import Forward, Runner
 from fastforks.multiview._weights import assign_inference_weights
 from fastforks.multiview.models.vggt import model as vggt
@@ -41,8 +39,9 @@ from fastforks.multiview.models.vggt.net.heads.camera_head import modulate
 from fastforks.multiview.models.vggt.net.heads.head_act import activate_pose
 from fastforks.multiview.models.vggt.net.utils.pose_enc import pose_encoding_to_extri_intri
 from fastforks.shared import mlx_wrap
+from fastforks.shared.depth_anything_v2.fast_vit import sdpa_tokens
 from fastforks.shared.host_blocks import StreamedModuleList
-from fastforks.shared.qk_affine import FusedRotary
+from fastforks.shared.qk_affine import RotaryKernels, residuals, token_positions
 from fastforks.shared.rope2d import rope_forward
 from fastforks.shared.sine_position import dpt_position
 
@@ -254,12 +253,6 @@ class _Fast(vggt._Fast):  # noqa: SLF001 - the VGGT fast path is this family's b
             agg.frame_blocks, agg.global_blocks = nn.ModuleList(), nn.ModuleList()
         self.net.to(ctx.device)
 
-    def gattention(self, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, scale: float) -> torch.Tensor:
-        """Global attention: `[1, N, heads, 64]` q, `[1, L, heads, 64]` k / v -> `[1, N, heads * 64]`."""
-        b, n, h, d = q.shape
-        o = F.scaled_dot_product_attention(q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2), scale=scale)
-        return o.transpose(1, 2).reshape(b, n, h * d)
-
     def rope3d(self, frames: range, rows: int, cols: int) -> tuple[torch.Tensor, torch.Tensor]:
         """3D RoPE tables `[len(frames) * P, 1, 1, 64]` for the permuted channels: cos and sign-folded sin."""
         if in_onnx_export():
@@ -305,14 +298,9 @@ class _Fast(vggt._Fast):  # noqa: SLF001 - the VGGT fast path is this family's b
         kb, vb = kv
         kb[:, put] = y[:, :, 1]
         vb[:, put] = linear(xn, a.qkv.weight[2 * c :], a.qkv.bias[2 * c :]).view(bsz, n, nh, d)
-        o = self.gattention(y[:, :, 0], kb[:, keys], vb[:, keys], a.scale)
-        if fused is not None:
-            return fused.residuals(blk, x, o)
-        o = F.linear(o, a.proj.weight, a.proj.bias)
-        x = torch.addcmul(x, o, blk.ls1.gamma)
-        m = blk.mlp
-        o = F.linear(F.gelu(F.linear(blk.norm2(x), m.fc1.weight, m.fc1.bias)), m.fc2.weight, m.fc2.bias)
-        return x.addcmul_(o, blk.ls2.gamma)
+        q, k, v = y[:, :, 0], kb[:, keys], vb[:, keys]
+        attend = self.attention if q.shape == k.shape else sdpa_tokens  # the flash kernel needs as many keys as queries
+        return residuals(blk, x, attend(q, k, v, a.scale), fused)
 
     def tokens(self, x: torch.Tensor, frames: range, s: int) -> torch.Tensor:
         """Normalised network images `[F, 3, h, w]` of `frames` -> tokens `[F, P, C]` (specials + patches)."""
@@ -335,9 +323,7 @@ class _Fast(vggt._Fast):  # noqa: SLF001 - the VGGT fast path is this family's b
         c = self.width
         dev = images.device
         cache = _Cache(self.n_blocks, n_img, s, prm.window, p, images.new_empty(0, dtype=self.dt))
-        pos = agg.position_getter(1, rows, cols, device=dev) + 1
-        pos = torch.cat([torch.zeros(1, SPECIAL, 2, device=dev, dtype=pos.dtype), pos], 1)
-        tf = self.rope_tables(pos, 1, 1, p)  # frame blocks: [1, P, 1, 1, 64]
+        tf, _ = self.rope_tables(agg.rope, token_positions(agg, 1, rows, cols, dev), 1)
         mean, std = agg._resnet_mean[0], agg._resnet_std[0]  # noqa: SLF001
         cam, depth, conf = [], [], []
         pend: list[list[torch.Tensor]] = [[] for _ in LAYERS]
@@ -418,8 +404,7 @@ class _Fast(vggt._Fast):  # noqa: SLF001 - the VGGT fast path is this family's b
     def run(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """Network images `[S, 3, hn, wn]` -> pose encodings `[S, 9]`, depth, confidence `[S, hn, wn]`."""
         with torch.autocast(x.device.type, enabled=False):
-            with fp16_accumulate() if self.gacc else contextlib.nullcontext():
-                tok, depth, conf = self.stream(x)
+            tok, depth, conf = self.stream(x)
             pose = self.camera(tok, min(self.ctx.params.scale_frames, x.shape[0]))
         return pose, depth, conf
 
@@ -455,32 +440,15 @@ class Portable(_Fast):
         return Forward(self.net, lambda _net, *inputs: self.forward(*inputs))
 
 
-class Kernels(_Fast):
-    """VGGT's kernels: `fastbb` flash (frame blocks, scale frames), fp16-accumulate GEMMs, cuDNN half-acc DPT convs."""
+class Kernels(RotaryKernels, _Fast):
+    """VGGT's kernels: `fastbb` flash (frame blocks, scale frames), fused GEMMs and DPT convs."""
 
-    gacc = True
     _reuse_pending = True
-    patch_tokens = vggt.Kernels.patch_tokens
-    attention = vggt.Kernels.attention
 
     def __init__(self, ctx: Context) -> None:  # noqa: D107
         super().__init__(ctx)
-        from fastforks.kernels import fastbb  # noqa: PLC0415 - kernels only
-
-        fastbb.load(ctx.device)
-        self.rotary = FusedRotary(ctx.device)
-        self.flash, self.check_flash64 = fastbb.Flash64("hh"), fastbb.check_flash64
-        cudnn_hacc.load(ctx.device)
-        agg = self.net.aggregator
-        self.patch_embed = vggt.fast_patch_embed(agg.patch_embed, "hh", self.rotary.dpt)
-        agg.patch_embed = nn.Identity().eval()  # the fast copy owns the weights now
-        if cudnn_hacc.route_convs(self.net.depth_head) == 0:
-            msg = "LingBot-Map kernels: no DPT conv routed through cudnn_hacc"
-            raise RuntimeError(msg)
-
-    def gattention(self, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, scale: float) -> torch.Tensor:
-        """Flash for the scale frames (as many keys as queries), SDPA for the streamed frames."""
-        return self.attention(q, k, v, scale) if q.shape == k.shape else super().gattention(q, k, v, scale)
+        self.route_convs(self.net.depth_head)
+        few_rows.halve(self.net.camera_head)
 
 
 RUNNERS = {"portable": Portable, "kernels": Kernels}

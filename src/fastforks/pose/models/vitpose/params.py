@@ -33,5 +33,4 @@ class Arch:
 class Params(Arch):
     """Card `[params]` + variant `params` + `[options]`."""
 
-    fp32_accumulate: bool  # kernels: every GEMM through cuBLAS with fp32 accumulation (option)
     stream: bool = False

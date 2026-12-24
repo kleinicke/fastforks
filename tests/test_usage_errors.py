@@ -23,6 +23,7 @@ import torch
 from fastforks import InputError, ModelNotFoundError, OptionsError, WeightsDownloadError
 from fastforks._core import files, registry
 from fastforks._core.errors import KernelUnavailableError, UnknownOptionError, WeightsError
+from fastforks._core.model import check_options
 
 # task -> (smallest model by weight size, a typo of it): the load-time checks need no weights
 LOAD = {
@@ -103,6 +104,12 @@ def test_option_typo_suggests_the_option(task):
     name = next(iter(registry.resolve(task, ref)[0].options))
     with pytest.raises(UnknownOptionError, match=rf"'{name[:-1]}' \(did you mean '{name}'\?\)"):
         api(task).load(ref, device="cpu", **{name[:-1]: 1})
+
+
+def test_removed_option_warns_until_it_is_an_error():
+    card, _ = registry.resolve("features", "clip-b16-openai")
+    with pytest.warns(FutureWarning, match="fp32_accumulate has no effect"):
+        assert check_options(card, {"fp32_accumulate": True, "stream": True}) == {"stream": True}
 
 
 @pytest.mark.parametrize("task", TASKS)

@@ -63,7 +63,7 @@ class Portable(TunableStereoGraph, Runner):
 
 
 class Kernels(TunableStereoGraph, Runner):
-    """Our kernels: fp16-accumulate / CUTLASS convs with fused epilogues (incl. the LSTM gates), raft correlation."""
+    """Our kernels: convs with fused epilogues (incl. the LSTM gates), raft correlation."""
 
     Params = Params
 

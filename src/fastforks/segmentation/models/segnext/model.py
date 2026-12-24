@@ -6,8 +6,8 @@ Test-time protocol of the configs (mmseg `test_pipeline`, `SegDataPreProcessor` 
 (1/8 resolution) resized bilinearly to the padded size, the padding cut off, then resized to the image size.
 
 `portable` runs the folded network (`net.fold`) as plain PyTorch, fp16 channels-last on CUDA with the depthwise strip
-convs in NCHW (PyTorch's native kernel). `kernels` runs every depthwise conv as one direct NHWC kernel (`seg_conv`;
-the MLP's 3x3 with its GELU in `fvm_conv`), the 1x1 convs as fp16-accumulate cuBLAS GEMMs with the bias fused, the
+convs in NCHW (PyTorch's native kernel). `kernels` runs every depthwise conv as one direct NHWC kernel (`fvm_conv`, the
+MLP's 3x3 with its GELU), the other convs on `cudnn_hacc` with their GELUs and residuals fused, the
 logits resize as one `seg_up` pass, and replays a CUDA graph per repeated network input shape. On Apple MLX both
 modes are `mlx_net`: the folded network written in `mlx.core` operations, its depthwise convs as Metal kernels.
 
@@ -24,10 +24,10 @@ import torch
 import torch.nn.functional as F
 
 from fastforks._core.checkpoint import load_strict
-from fastforks._core.half import fp16_accumulate
+from fastforks._core.half import tf32_matmul
 from fastforks._core.patch import override
 from fastforks._optimize import ops as fvm
-from fastforks.kernels import seg_conv
+from fastforks.kernels import cudnn_hacc, fvm_conv
 from fastforks.segmentation._runner import Forward, Runner, scale
 from fastforks.segmentation.models.segnext import net as sn
 from fastforks.shared import mlx_wrap
@@ -41,7 +41,6 @@ if TYPE_CHECKING:
 
 _DIVISOR = 32  # fixed: the configs' `test_cfg=dict(size_divisor=32)`
 _CL = torch.channels_last
-_GELU = 5  # fixed: fvm activation code of exact (erf) GELU, the MLP activation
 # CUDA graphs (kernels): the eager forward (~15 launches per block) is host-bound on Windows up to the largest network
 # input the 2048 x 512 resize gives (MSCAN-T 1024x2048 image -> 512x1024: 13.8 -> 5.9 ms, MSCAN-L 30.2 -> 19.2 ms)
 _GRAPH_PIXELS = 512 * 2048  # fixed: batch x network H x W
@@ -123,20 +122,8 @@ _Mod = Any  # modules with the derived buffers `_dw` / `_bias32` (set by `_prepa
 
 
 def _dw(conv: _Mod, x: torch.Tensor, *, act: int = 0) -> torch.Tensor:
-    """`act(dwconv(x))`, bias included, as one `seg_conv` kernel (fp16 NHWC, fp32 accumulation)."""
-    x = x.contiguous(memory_format=_CL)
-    n, c, h, w = x.shape
-    (kh, kw), (ph, pw) = conv.kernel_size, conv.padding
-    y = torch.empty((n, c, h + 2 * ph - kh + 1, w + 2 * pw - kw + 1), device=x.device, dtype=x.dtype, memory_format=_CL)
-    geo = {"padding": (ph, pw), "stride": (1, 1), "dilation": (1, 1), "act": act}
-    if seg_conv.load(x.device).dwconv(x, conv._dw, y, None, conv._bias32, **geo):  # noqa: SLF001
-        return y
-    return conv(x)  # C % 8 != 0: none in the zoo
-
-
-def _pw(conv: _Mod, x: torch.Tensor) -> torch.Tensor:
-    """A 1 x 1 conv as a cuBLAS GEMM over the NHWC view: the bias fused, fp16 accumulation inside `fp16_accumulate`."""
-    return F.linear(x.permute(0, 2, 3, 1), conv._w2, conv.bias).permute(0, 3, 1, 2)  # noqa: SLF001
+    """`act(dwconv(x))`, bias included, as one kernel (fp16 NHWC, fp32 accumulation)."""
+    return fvm.dwconv(x, conv._dw, None, (1, 1), conv.padding, act, shift=conv._bias32)  # noqa: SLF001
 
 
 def _attention(self: sn.MSCAAttention, x: torch.Tensor) -> torch.Tensor:
@@ -144,34 +131,34 @@ def _attention(self: sn.MSCAAttention, x: torch.Tensor) -> torch.Tensor:
     a0 = _dw(self.conv0_2, _dw(self.conv0_1, a))
     a1 = _dw(self.conv1_2, _dw(self.conv1_1, a))
     a2 = _dw(self.conv2_2, _dw(self.conv2_1, a))
-    return _pw(self.conv3, a.add_(a0).add_(a1).add_(a2)) * x
+    return self.conv3(a.add_(a0).add_(a1).add_(a2)) * x
 
 
 def _spatial(self: sn.MSCASpatialAttention, x: torch.Tensor) -> torch.Tensor:
-    y = _pw(self.proj_2, self.spatial_gating_unit(F.gelu(_pw(self.proj_1, x))))
-    return y + x if self.res_scale is None else torch.addcmul(y, x, self.res_scale)
+    y = self.spatial_gating_unit(cudnn_hacc.module_conv(self.proj_1, x, act=fvm.GELU))
+    if self.res_scale is None:
+        return cudnn_hacc.module_conv(self.proj_2, y, res=x)
+    return torch.addcmul(self.proj_2(y), x, self.res_scale)
 
 
 def _mlp(self: sn.Mlp, x: torch.Tensor) -> torch.Tensor:
-    dw: _Mod = self.dwconv
-    return _pw(self.fc2, fvm.dwconv(_pw(self.fc1, x), dw._dw, dw.bias, [1, 1], [1, 1], _GELU))  # noqa: SLF001
+    return self.fc2(_dw(self.dwconv, self.fc1(x), act=fvm.GELU))
 
 
 def _prepare_kernels(net: sn.EncoderDecoder, device: torch.device) -> None:
-    """Route the blocks' depthwise convs through `seg_conv` / `fvm_conv` and their 1 x 1 convs through cuBLAS.
+    """Route the blocks' depthwise convs through `fvm_conv` and all others through `cudnn_hacc`.
 
     Raises:
-        KernelUnavailableError: No `seg_conv` / `fvm_conv` binary for this GPU / driver.
+        KernelUnavailableError: No `fvm_conv` binary for this GPU / driver.
     """
-    seg_conv.load(device)
+    fvm_conv.load(device)
+    cudnn_hacc.load(device)
+    cudnn_hacc.route_convs(net.modules())
     for m in net.backbone.modules():
         if isinstance(m, torch.nn.Conv2d) and m.groups == m.in_channels and m.in_channels % 8 == 0:
             conv: _Mod = m
-            conv._dw = m.weight.detach()[:, 0].permute(1, 2, 0).contiguous()  # noqa: SLF001 - [R, S, C]
+            conv._dw = fvm.rsc(m.weight)  # noqa: SLF001
             conv._bias32 = None if m.bias is None else m.bias.detach().float().contiguous()  # noqa: SLF001
-        elif isinstance(m, torch.nn.Conv2d) and m.groups == 1 and m.kernel_size == (1, 1):
-            conv = m
-            conv._w2 = m.weight.detach().flatten(1).contiguous()  # noqa: SLF001 - [K, C]
         if isinstance(m, sn.MSCAAttention):
             override(m, _attention)
         elif isinstance(m, sn.MSCASpatialAttention):
@@ -181,7 +168,7 @@ def _prepare_kernels(net: sn.EncoderDecoder, device: torch.device) -> None:
 
 
 class Kernels(Portable):
-    """Depthwise convs as direct NHWC kernels, 1 x 1 convs as fp16-accumulate GEMMs, fused upsampling, CUDA graphs."""
+    """Depthwise convs as direct NHWC kernels, the others fused (`cudnn_hacc`), fused upsampling, CUDA graphs."""
 
     fused = True
 
@@ -193,9 +180,9 @@ class Kernels(Portable):
             self._eager, pixels=_GRAPH_PIXELS, graphs=_GRAPHS, capture_warmup=sys.platform != "linux"
         )
 
+    @tf32_matmul()  # the NMF's products on the tensor cores, still float32 sums
     def _eager(self, x: torch.Tensor) -> torch.Tensor:
-        with fp16_accumulate():
-            return self.net(x)
+        return self.net(x)
 
     def _forward(self, x: torch.Tensor) -> torch.Tensor:
         return self._graphs(x)

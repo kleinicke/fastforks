@@ -36,7 +36,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/javrtg/AnyCalib/blob/027a8497d893f4b2596f23d6324c05e4b81064ed/LICENSE ; https://github.com/javrtg/AnyCalib/blob/027a8497d893f4b2596f23d6324c05e4b81064ed/README.md
 - Training data: LVD-142M (DINOv2's curated web-image set, not released), OpenPano (perspective crops of public 360-degree panoramas: PolyHaven, HDRMaps, AmbientCG, BlenderKit) (anycalib_pinhole: DINOv2 ViT-L/14 (LVD-142M) fine-tuned on the perspective OpenPano split (OP_p; README, paper Sec. 5). Only the weights licence counts for the commercial flag.)
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `fastbb`, `dpt_fused`, `cudnn_hacc`
+- Kernel libraries: `fastbb`, `dpt_fused`, `cudnn_hacc`, `fvm_conv`, `torch_ln`, `pinhole_fit`, `torch_resize`
 - Variants: `anycalib-pinhole`
 - Outputs: intrinsics, vfov
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -66,7 +66,7 @@ CPU, float32: max |diff| <= 0.00019 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `anycalib-pinhole` | 0.06214 / 0.33598 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120` |
+| `anycalib-pinhole` | 0.029 / 0.18331 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@408275e6b146:sm_120`, `fastbb@898934c44c84:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `pinhole_fit@1053cacfd8eb:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 ### Limitations
 
@@ -96,7 +96,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/cvg/GeoCalib/blob/1dedb29f94fc11b896c5f572005978aeebccd67f/LICENSE ; https://github.com/cvg/GeoCalib/blob/1dedb29f94fc11b896c5f572005978aeebccd67f/README.md
 - Training data: OpenPano (perspective crops of public 360-degree panoramas: PolyHaven, HDRMaps, AmbientCG, BlenderKit) (Trained on OpenPano (README, paper Sec. 4): perspective crops of ~2.8k public 360-degree panoramas (PolyHaven, HDRMaps, AmbientCG, BlenderKit). Only the weights licence (CC-BY-4.0) counts for the commercial flag.)
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `cudnn_hacc`
+- Kernel libraries: `cudnn_hacc`, `fvm_conv`, `dw_conv`, `pinhole_fit`, `torch_resize`
 - Variants: `geocalib-pinhole`
 - Public ONNX / TensorRT export is unavailable for `geocalib-pinhole` (dynamic optimizer convergence and unsupported ONNX Cholesky decomposition).
 - Outputs: intrinsics, gravity, roll, pitch, vfov
@@ -127,7 +127,7 @@ CPU, float32: max |diff| <= 0.0032 vs the original. GPU, float16 (the default), 
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `geocalib-pinhole` | 0.05777 / 0.25995 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400` |
+| `geocalib-pinhole` | 0.01317 / 0.05927 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@2853e1f4a792:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `pinhole_fit@1053cacfd8eb:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 ### Limitations
 

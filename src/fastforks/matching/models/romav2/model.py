@@ -30,9 +30,10 @@ from torch import nn
 from fastforks._core.checkpoint import check_fits
 from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
+from fastforks._optimize import conv_ops
+from fastforks.kernels import cudnn_hacc
 from fastforks.matching._runner import Forward, Runner
 from fastforks.shared.bn_fold import fuse_conv_bn
-from fastforks.shared.projection import can_project_fp32, project_fp32
 from fastforks.shared.rope2d import eager_rotation, rotate_halves_
 
 from .net.features import VGG19BN
@@ -151,23 +152,23 @@ def fold_batch_norms(net: RoMaV2) -> None:
             m.conv_depthwise, m.norm = fuse_conv_bn(m.conv_depthwise, m.norm), nn.Identity()
 
 
-def cast_autocast_weights(net: RoMaV2, dtype: torch.dtype, *, fold_pending: bool = False) -> None:
-    """Linear / conv weights inside the autocast regions in `dtype`; norms stay float32.
+def cast_autocast_weights(net: RoMaV2, dtype: torch.dtype, cnn: torch.dtype, *, fold_pending: bool = False) -> None:
+    """Linear / conv weights inside the autocast regions in `dtype` (the DPT head and the VGG: `cnn`); norms float32.
 
     The multi-view ViT, the DPT head up to its float32 output conv, the VGG and the refiner blocks: autocast casts
     these weights to `dtype` on every call anyway, so the outputs are the same, without the float32 copies (-220 MB of
     weights, no cast per call).
     """
-    regions: list[nn.Module] = [net.matcher.mv_vit, net.matcher.head]
+    regions: list[tuple[nn.Module, torch.dtype]] = [(net.matcher.mv_vit, dtype), (net.matcher.head, cnn)]
     if not fold_pending:
-        regions.append(net.refiner_features)
-        regions.extend(m for m in net.modules() if isinstance(m, Block))
+        regions.append((net.refiner_features, cnn))
+        regions.extend((m, dtype) for m in net.modules() if isinstance(m, Block))
     out_conv = cast("nn.Module", net.matcher.head.scratch.output_conv2)
     skip = set(out_conv.modules())  # after upstream's `out.float()`
-    for region in regions:
+    for region, to in regions:
         for m in region.modules():
             if isinstance(m, (nn.Linear, nn.Conv2d, nn.ConvTranspose2d)) and m not in skip:
-                m.to(dtype)
+                m.to(to)
 
 
 def _checkpoint(net: RoMaV2, ctx: Context) -> dict[str, torch.Tensor]:
@@ -180,14 +181,19 @@ def _checkpoint(net: RoMaV2, ctx: Context) -> dict[str, torch.Tensor]:
     return sd
 
 
-def _load_cuda_bf16(ctx: Context) -> RoMaV2:
-    """Place the descriptor and matcher weights directly in their inference dtype."""
+def _load_cuda_bf16(ctx: Context, cnn: torch.dtype, *, vits: bool = False) -> RoMaV2:
+    """Place the descriptor and matcher weights directly in their inference dtype; `vits`: both ViTs on our kernels."""
     with torch.device("meta"):
         net = RoMaV2()
     state = _checkpoint(net, ctx)
+    if vits:
+        from .vits import Descriptor, MatcherViT  # noqa: PLC0415 - loads the kernel libraries
+
+        net.f, net.matcher.mv_vit = Descriptor(ctx, state), MatcherViT(ctx, state)  # ty: ignore[invalid-assignment]
     original_dtypes = {key: tensor.dtype for key, tensor in net.state_dict().items()}
     net.f.bfloat16()
-    cast_autocast_weights(net, torch.bfloat16, fold_pending=True)
+    cast_autocast_weights(net, torch.bfloat16, cnn, fold_pending=True)
+    state = {key: state[key] for key in net.state_dict()}
     for key, target in net.state_dict().items():
         source = state[key]
         if source.dtype not in (target.dtype, original_dtypes[key]):
@@ -224,13 +230,15 @@ class Portable(Runner):
 
     dtypes = ("float32", "bfloat16")
     Params = Params
+    cnn = torch.bfloat16  # the VGG's and the DPT head's dtype in a bfloat16 run
+    _own_vits = False
 
     def __init__(self, ctx: Context) -> None:
         """Build the network."""
         super().__init__(ctx)
         validate_sizes(ctx)
         if ctx.device.type == "cuda" and ctx.dtype == "bfloat16":
-            net = _load_cuda_bf16(ctx)
+            net = _load_cuda_bf16(ctx, self.cnn, vits=self._own_vits)
         else:
             net = RoMaV2()
             net.load_state_dict(_checkpoint(net, ctx))
@@ -238,7 +246,8 @@ class Portable(Runner):
         if ctx.dtype == "bfloat16":
             amp = torch.bfloat16
             net.f.to(amp)  # upstream wrap_model: the frozen descriptor in bf16
-            net.f.amp = net.matcher.amp = net.matcher.head.amp = net.refiner_features.amp = amp
+            net.f.amp = net.matcher.amp = amp
+            net.matcher.head.amp = net.refiner_features.amp = self.cnn
             for m in net.modules():  # the refiner blocks
                 if isinstance(m, Block):
                     m.amp = amp
@@ -250,7 +259,7 @@ class Portable(Runner):
             net.refiner_features.channels_last = True  # NHWC VGG: no layout conversions around cuDNN (-5 % time)
             net.refiner_features.to(memory_format=torch.channels_last)
             if ctx.dtype == "bfloat16":
-                cast_autocast_weights(net, torch.bfloat16)
+                cast_autocast_weights(net, torch.bfloat16, self.cnn)
                 _prepare_rotations(net)
         self.net = net
         self.kept = Descriptors(net, ctx.params.keep_descriptors) if ctx.params.keep_descriptors else None
@@ -275,17 +284,41 @@ class Portable(Runner):
 
 
 def _project_features(refiner: ConvRefiner, f: torch.Tensor) -> torch.Tensor:
-    """Write the VGG projections into their final slices with the original 64 MiB input tiles."""
-    batch, _, width, channels = f.shape
-    if batch != 1 or not can_project_fp32(f):
-        return ConvRefiner._project(refiner, f)  # noqa: SLF001 - original projection
-    rows = max(1, 2**24 // (width * channels))
-    return project_fp32(f, refiner.proj.weight, refiner.proj.bias, rows * width)
+    """`ConvRefiner._project` in fp16."""
+    return conv_ops.lin(f, refiner.proj.weight, refiner.proj.bias)[..., : refiner.cfg.proj_dim]
 
 
-def _overlap(head: nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
-    """Keep the original convolution shape for exact rounding. Only overlap feeds the public result."""
-    return nn.Conv2d.forward(head, x)[:, :1]
+def _prepare_projection(refiner: ConvRefiner) -> None:
+    pad = -refiner.cfg.proj_dim % 8  # the kernel's outputs are multiples of 8
+    refiner.proj.weight.data = F.pad(refiner.proj.weight, (0, 0, 0, pad)).half()
+    refiner.proj.bias.data = F.pad(refiner.proj.bias, (0, pad)).half()
+    override(refiner, _project_features, "_project")
+
+
+def _fuse_heads(refiner: ConvRefiner) -> None:
+    """The warp and the overlap head as one float16 conv; the three covariance outputs feed no public result."""
+    refiner.cfg = replace(refiner.cfg, confidence_dim=1)
+    warp, confidence = refiner.warp_head.state_dict(), refiner.confidence_head.state_dict()
+    refiner.warp_head = nn.Conv2d(refiner.hidden_dim, 3, 1)
+    both = {k: torch.cat([w, confidence[k][:1]]).half() for k, w in warp.items()}
+    refiner.warp_head.load_state_dict(both, assign=True)
+    del refiner.confidence_head
+    override(refiner, _heads, "_heads")
+
+
+def _heads(refiner: ConvRefiner, z: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    y = cudnn_hacc.module_conv(refiner.warp_head, z).float()
+    return y[:, :2], y[:, 2:]
+
+
+def _route_cnn(net: RoMaV2) -> None:
+    """The VGG and the DPT head on the fused conv, each ReLU behind a conv in its pass."""
+    layers = net.refiner_features.layers
+    for i, m in enumerate(layers):
+        if isinstance(m, nn.Conv2d):  # conv, folded BatchNorm, ReLU
+            layers[i], layers[i + 2] = nn.Sequential(m, layers[i + 2]), nn.Identity()
+    embedding = [m.disp_emb.half() for m in net.modules() if isinstance(m, ConvRefiner)]
+    cudnn_hacc.route_convs([*layers.modules(), *net.matcher.head.modules(), *embedding])
 
 
 def _kernel_correlate(
@@ -313,28 +346,29 @@ def _kernel_correlate(
     return out.permute(0, 3, 1, 2)
 
 
-def _kernel_depthwise(k: CubinModule, weight: torch.Tensor, bias: torch.Tensor, x: torch.Tensor) -> torch.Tensor:
-    """`relu(conv2d(x, weight, bias, padding=2, groups=C))` of a bf16 map by `romav2_dw5_bias_relu_bf16`.
+def _prepare_block(m: Block) -> None:
+    """A refiner block (BatchNorm folded) in fp16 on our kernels; the refiner fills its input in `amp`."""
+    m.half().amp = torch.float16
+    cudnn_hacc.fuse_depthwise(m.conv_depthwise)
+    override(m, _block)
 
-    `weight`: the folded depthwise weight as `[25, C]` bf16; returns channels-last bf16, rounded as cuDNN's conv, the
-    bias add and the ReLU.
-    """
-    from fastforks.kernels import romav2 as lib  # noqa: PLC0415 - needs the kernel library
 
-    b, c, h, w = x.shape
-    x = x.contiguous(memory_format=torch.channels_last)
-    out = torch.empty_like(x)
-    n = b * h * -(-w // lib.DEPTHWISE_TX) * (c // 8)
-    k.launch(lib.DEPTHWISE, (-(-n // 256), 1, 1), (256, 1, 1), x, weight, bias, out, b, h, w, c)
-    return out
+def _block(m: Block, x: torch.Tensor) -> torch.Tensor:
+    """`Block.forward`: the depthwise conv with bias and ReLU in one pass, the 1 x 1 conv as the fused GEMM."""
+    y = cudnn_hacc.module_depthwise(m.conv_depthwise, x, act=conv_ops.RELU)
+    proj = m.conv_pointwise
+    return conv_ops.linear(y.permute(0, 2, 3, 1), proj.weight.flatten(1), proj.bias).permute(0, 3, 1, 2)
 
 
 class Kernels(Portable):
-    """The portable pass with the `romav2` kernels: local correlation and, in bf16, the blocks' depthwise conv.
+    """The portable pass with the ViTs on the DINOv3 kernels, in fp16 (`vits`), and the `romav2` kernels.
 
-    The refiners' local correlation without the window tensor, and the blocks' depthwise 5x5 conv + bias + ReLU in one
-    pass instead of three.
+    Those are the refiners' local correlation without the window tensor and, in a bf16 run, their blocks in fp16. The
+    convs of a bf16 run are fused float16 ones: their features stay below 1e4.
     """
+
+    cnn = torch.float16
+    _own_vits = True
 
     def __init__(self, ctx: Context) -> None:
         """Build the network and bind the correlation kernel to the refiners that correlate."""
@@ -346,22 +380,17 @@ class Kernels(Portable):
             if isinstance(m, ConvRefiner) and m.cfg.local_corr_radius is not None:  # (C, r): (192, 3), (48, 1)
                 m.correlate = functools.partial(_kernel_correlate, k)
         if ctx.device.type == "cuda" and ctx.dtype == "bfloat16":
+            cudnn_hacc.load(ctx.device)
+            _route_cnn(self.net)
             self.net.project_vgg_features = True
             override(self.net.refiner_features, _cached_features)
             for m in self.net.modules():
                 if isinstance(m, ConvRefiner):
-                    # The three covariance channels never feed the next warp or overlap estimate.
-                    m.cfg = replace(m.cfg, channels_last=True, confidence_dim=1)
-                    override(m.confidence_head, _overlap)
-                    override(m, _project_features, "_project")
-                if isinstance(m, Block):  # BatchNorm folded (CUDA), bf16 weights, C a multiple of 8
-                    conv = m.conv_depthwise
-                    c = conv.weight.shape[0]
-                    if c % 8 or conv.weight.shape[1:] != (1, 5, 5) or conv.weight.dtype != torch.bfloat16:
-                        msg = f"romav2 depthwise kernel: unexpected conv {tuple(conv.weight.shape)} {conv.weight.dtype}"
-                        raise ValueError(msg)
-                    weight = conv.weight.reshape(c, 25).t().contiguous()
-                    m.depthwise = functools.partial(_kernel_depthwise, k, weight, conv.bias)
+                    m.cfg = replace(m.cfg, channels_last=True)
+                    _fuse_heads(m)
+                    _prepare_projection(m)
+                elif isinstance(m, Block):
+                    _prepare_block(m)
 
     def match_cached(
         self,

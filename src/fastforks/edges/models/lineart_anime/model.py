@@ -6,9 +6,8 @@ the U-Net's tanh map back to 0..255, `INTER_CUBIC` (float) to the detect size, c
 map` of the 8-bit map; here float, 1 = line), then resized to the input size (bilinear).
 
 `portable`: upstream's modules in plain PyTorch, fp32 or fp16. `kernels` (fp16 CUDA): the same U-Net channels-last, each
-instance norm one `vol_norm` pass pair with the conv bias and the following LeakyReLU / ReLU inside, each transposed
-conv a 2x2 parity conv and a gather (`shared.up_deconv`; cuDNN's data-gradient kernels run at a fraction of the
-tensor-core rate here: U-Net at 512 x 1024 5.18 -> 3.47 ms, RTX 5060 Ti).
+instance norm one `vol_norm` pass pair with the conv bias and the following LeakyReLU / ReLU inside, fused convs
+(`cudnn_hacc.conv_half_acc`) and transposed convs (`conv_ops.Deconv`).
 """
 
 from __future__ import annotations
@@ -18,15 +17,15 @@ import math
 from typing import TYPE_CHECKING, cast
 
 import torch
-import torch.nn.functional as F
 from torch import nn
 
+from fastforks._optimize.conv_ops import LEAKY, RELU, TANH, Deconv
 from fastforks.edges._runner import Forward, Runner, to_detect, to_detect_cuda, to_input
-from fastforks.kernels import cv_resample, sr_ops, vol_norm
+from fastforks.kernels import cv_resample, vol_norm
+from fastforks.kernels.cudnn_hacc import conv_half_acc
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.cv2_resize import cv2_resize
-from fastforks.shared.up_deconv import parity_weight
 
 from .net import UnetGenerator
 from .params import PAD, Params
@@ -93,7 +92,7 @@ _SLOPE = 0.2  # fixed: upstream's LeakyReLU(0.2) before each down conv
 
 
 class _Unet:
-    """The U-Net in fp16 channels-last: fused instance norms, transposed convs as parity convs.
+    """The U-Net in fp16 channels-last: fused instance norms and transposed convs.
 
     Upstream applies its LeakyReLU in place to each block input, which the skip `cat` then holds, and the parent's
     ReLU to the whole `cat`: a level gets its input already LeakyReLU'd (in the norm pass that made it) and returns
@@ -101,34 +100,29 @@ class _Unet:
     """
 
     def __init__(self, net: UnetGenerator) -> None:
-        """Rearrange `net`'s weights in place (channels-last convs, parity deconvs): `net` no longer runs upstream."""
+        """Rearrange `net`'s weights in place (channels-last, packed): `net` no longer runs upstream."""
         self.down: list[tuple[torch.Tensor, torch.Tensor]] = []
-        self.up: list[tuple[torch.Tensor, torch.Tensor]] = []
+        self.up: list[tuple[Deconv, torch.Tensor]] = []
         block: nn.Module | None = net.model
         while block is not None:
             mods = list(block.model)
             conv = next(m for m in mods if isinstance(m, nn.Conv2d))
             deconv = next(m for m in mods if isinstance(m, nn.ConvTranspose2d))
             conv.weight.data = conv.weight.data.contiguous(memory_format=_CL)  # in place: no second copy
-            deconv.weight.data = parity_weight(deconv.weight.data)
+            up = Deconv(deconv.weight, (1, 1), (2, 2))
+            deconv.weight.data = up.parts[0][0]
             self.down.append((conv.weight.data, cast("torch.Tensor", conv.bias).data))  # both convs have a bias
-            self.up.append((deconv.weight.data, cast("torch.Tensor", deconv.bias).data))
+            self.up.append((up, cast("torch.Tensor", deconv.bias).data))
             block = next((m for m in mods if isinstance(m, type(net.model))), None)
         ref = self.up[0][1]
-        self.out_bias = ref.repeat(4)  # the 1-channel output conv's bias for its 4 parity channels
-        sizes = {w.shape[0] for w, _ in self.down} | {w.shape[0] // 4 for w, _ in self.up}
+        sizes = {w.shape[0] for w, _ in self.down} | {up.k for up, _ in self.up}
         self.units = {c: (ref.new_ones(c), ref.new_zeros(c)) for c in sizes}
 
     def __call__(self, x: torch.Tensor) -> torch.Tensor:
-        """The tanh map `[B, 1, H, W]` (float32) of the channels-last fp16 `x` in [-1, 1]."""
-        d = F.leaky_relu_(F.conv2d(x, *self.down[0], 2, 1), _SLOPE)
-        z = F.conv2d(self._level(1, d), self.up[0][0], self.out_bias, 1, 1).tanh_()  # [B, 4, H / 2 + 1, W / 2 + 1]
-        n, _, h1, w1 = z.shape
-        h, w = h1 - 1, w1 - 1
-        out = torch.empty((n, 1, 2 * h, 2 * w), device=x.device)
-        sn, _, sh, sw = z.stride()  # parity channel (a, b) at (i + a, j + b) is the output at (2i + a, 2j + b)
-        out.view(n, h, 2, w, 2).copy_(z.as_strided((n, h, 2, w, 2), (sn, sh, sh + 2, sw, sw + 1), z.storage_offset()))
-        return out
+        """The tanh map `[B, 1, H, W]` of the fp16 `x` in [-1, 1]."""
+        d = conv_half_acc(x, *self.down[0], (1, 1), (2, 2), act=LEAKY)
+        up, b = self.up[0]
+        return up(self._level(1, d), b, act=TANH)
 
     def _norm(self, x: torch.Tensor, bias: torch.Tensor, slope: float) -> torch.Tensor:
         """Instance norm of the bias-free conv output `x` (bias added first), then LeakyReLU `slope`, in place."""
@@ -138,11 +132,11 @@ class _Unet:
         """`relu(cat(x, block(x)))` of level `i` for its LeakyReLU'd input `xl`."""
         w, b = self.down[i]
         if i + 1 == len(self.down):  # innermost: conv, ReLU, deconv, norm
-            d = F.conv2d(xl, w, b, 2, 1).relu_()
+            d = conv_half_acc(xl, w, b, (1, 1), (2, 2), act=RELU)
         else:
-            d = self._level(i + 1, self._norm(F.conv2d(xl, w, None, 2, 1), b, _SLOPE))
-        w, b = self.up[i]
-        u = self._norm(sr_ops.deconv_gather(F.conv2d(d, w, None, 1, 1)), b, 0.0)
+            d = self._level(i + 1, self._norm(conv_half_acc(xl, w, None, (1, 1), (2, 2)), b, _SLOPE))
+        up, b = self.up[i]
+        u = self._norm(up(d), b, 0.0)
         c = xl.shape[1]
         out = torch.empty(
             (xl.shape[0], c + u.shape[1], *xl.shape[2:]), device=xl.device, dtype=xl.dtype, memory_format=_CL
@@ -171,7 +165,7 @@ class Kernels(Portable):
 
     def _unet_lines(self, x: torch.Tensor) -> torch.Tensor:
         """`Portable._lines` with `_Unet`."""
-        return self.unet((x / 127.5 - 1).to(torch.float16, memory_format=_CL)) * 127.5 + 127.5
+        return self.unet((x / 127.5 - 1).half()).float() * 127.5 + 127.5
 
     def release_graphs(self) -> None:
         """Release the CUDA graphs and their pool."""

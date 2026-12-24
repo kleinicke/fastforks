@@ -22,30 +22,12 @@
 // launcher checks C % 4 == 0, C <= CP, x 8-byte aligned and contiguous.
 #include <cuda_fp16.h>
 #include <stdint.h>
+#include "tensor_core.h"
 
 __device__ __forceinline__ uint32_t smem_u32(const void* p) { return (uint32_t)__cvta_generic_to_shared(p); }
-__device__ __forceinline__ void cp_async16(uint32_t dst, const void* src) {
-    asm volatile("cp.async.cg.shared.global [%0], [%1], 16;\n" ::"r"(dst), "l"(src));
-}
-// 8-byte async copy; src_bytes = 0 zero-fills
-__device__ __forceinline__ void cp_async8(uint32_t dst, const void* src, int src_bytes) {
-    asm volatile("cp.async.ca.shared.global [%0], [%1], 8, %2;\n" ::"r"(dst), "l"(src), "r"(src_bytes));
-}
-__device__ __forceinline__ void cp_async_commit() { asm volatile("cp.async.commit_group;\n" ::); }
-__device__ __forceinline__ void cp_async_wait0() { asm volatile("cp.async.wait_group 0;\n" ::); }
 __device__ __forceinline__ void ldsm_x4(uint32_t addr, uint32_t& r0, uint32_t& r1, uint32_t& r2, uint32_t& r3) {
     asm volatile("ldmatrix.sync.aligned.m8n8.x4.shared.b16 {%0,%1,%2,%3}, [%4];\n"
                  : "=r"(r0), "=r"(r1), "=r"(r2), "=r"(r3) : "r"(addr));
-}
-__device__ __forceinline__ void mma_f32(float* d, const uint32_t* a, uint32_t b0, uint32_t b1) {
-    asm volatile("mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%0,%1,%2,%3};\n"
-                 : "+f"(d[0]), "+f"(d[1]), "+f"(d[2]), "+f"(d[3])
-                 : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), "r"(b0), "r"(b1));
-}
-__device__ __forceinline__ void mma_f16(uint32_t* d, const uint32_t* a, uint32_t b0, uint32_t b1) {
-    asm volatile("mma.sync.aligned.m16n8k16.row.col.f16.f16.f16.f16 {%0,%1}, {%2,%3,%4,%5}, {%6,%7}, {%0,%1};\n"
-                 : "+r"(d[0]), "+r"(d[1])
-                 : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), "r"(b0), "r"(b1));
 }
 __device__ __forceinline__ uint32_t pack_h2(__half lo, __half hi) {
     __half2 h = __halves2half2(lo, hi);
@@ -83,15 +65,15 @@ __device__ __forceinline__ void mlp_tile(const __half* __restrict__ x, __half* y
         __half* s1 = sW1 + buf * HC * SW1;
         for (int c = tid; c < HC * CP / 8; c += THREADS) {
             const int r = c / (CP / 8), k = c % (CP / 8);
-            cp_async16(smem_u32(s1 + r * SW1 + k * 8), g1 + r * CP + k * 8);
+            cp16(smem_u32(s1 + r * SW1 + k * 8), g1 + r * CP + k * 8);
         }
         const __half* g2 = w2 + (long long)j * N2 * HC;
         __half* s2 = sW2 + buf * N2 * SW2;
         for (int c = tid; c < N2 * HC / 8; c += THREADS) {
             const int r = c / (HC / 8), k = c % (HC / 8);
-            cp_async16(smem_u32(s2 + r * SW2 + k * 8), g2 + r * HC + k * 8);
+            cp16(smem_u32(s2 + r * SW2 + k * 8), g2 + r * HC + k * 8);
         }
-        cp_async_commit();
+        cp_commit();
     };
     load_chunk(0, 0);
 
@@ -102,14 +84,14 @@ __device__ __forceinline__ void mlp_tile(const __half* __restrict__ x, __half* y
         const int r = c / cv, q = c % cv;
         const long long gr = row0 + warp * 16 + r;
         const bool ok = gr < M;
-        cp_async8(smem_u32(sw + r * SA + 4 * q), x + (ok ? gr : 0) * C + 4 * q, ok ? 8 : 0);
+        cp8(smem_u32(sw + r * SA + 4 * q), x + (ok ? gr : 0) * C + 4 * q, ok);
     }
-    cp_async_commit();
+    cp_commit();
     for (int c = lane; c < 16 * (CP / 4 - cv); c += 32) {
         const int r = c / (CP / 4 - cv), q = cv + c % (CP / 4 - cv);
         *reinterpret_cast<uint2*>(sw + r * SA + 4 * q) = make_uint2(0u, 0u);
     }
-    cp_async_wait0();
+    cp_wait<0>();
     __syncwarp();
     const bool terms = a1 != nullptr;
     if (terms) {  // the residual replaces x in sA and goes to y (rows >= M stay zero)
@@ -218,7 +200,7 @@ __device__ __forceinline__ void mlp_tile(const __half* __restrict__ x, __half* y
 
     for (int j = 0; j < chunks; ++j) {
         const int buf = j & 1;
-        cp_async_wait0();
+        cp_wait<0>();
         __syncthreads();
         if (j + 1 < chunks) load_chunk(j + 1, buf ^ 1);
         const __half* s1 = sW1 + buf * HC * SW1;
@@ -236,8 +218,8 @@ __device__ __forceinline__ void mlp_tile(const __half* __restrict__ x, __half* y
             for (int np = 0; np < NT1 / 2; ++np) {
                 uint32_t b0, b1v, b2v, b3;
                 ldsm_x4(smem_u32(s1 + (np * 16 + b_n) * SW1 + kk * 16 + b_k), b0, b1v, b2v, b3);
-                mma_f16(h1[2 * np], a, b0, b1v);
-                mma_f16(h1[2 * np + 1], a, b2v, b3);
+                mma16816(h1[2 * np], a, b0, b1v);
+                mma16816(h1[2 * np + 1], a, b2v, b3);
             }
         }
         // bias + GELU -> A fragments of fc2 (tile pair 2s, 2s + 1 = k16 step s)
@@ -259,11 +241,11 @@ __device__ __forceinline__ void mlp_tile(const __half* __restrict__ x, __half* y
                 uint32_t b0, b1v, b2v, b3;
                 ldsm_x4(smem_u32(s2 + (np * 16 + b_n) * SW2 + s * 16 + b_k), b0, b1v, b2v, b3);
                 if constexpr (ACC2 != 0) {
-                    mma_f16(acch[2 * np], a, b0, b1v);
-                    mma_f16(acch[2 * np + 1], a, b2v, b3);
+                    mma16816(acch[2 * np], a, b0, b1v);
+                    mma16816(acch[2 * np + 1], a, b2v, b3);
                 } else {
-                    mma_f32(acc[2 * np], a, b0, b1v);
-                    mma_f32(acc[2 * np + 1], a, b2v, b3);
+                    mma16816(acc[2 * np], a, b0, b1v);
+                    mma16816(acc[2 * np + 1], a, b2v, b3);
                 }
             }
         }

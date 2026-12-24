@@ -1,5 +1,6 @@
 #include <cuda_fp16.h>
 #include <stdint.h>
+#include "tensor_core.h"
 
 // The two sigmoid gates have already been evaluated once per channel or pixel.
 // Preserve half multiplication and addition rounding while writing the token
@@ -43,13 +44,6 @@ namespace {
 constexpr int kThreads = 256;
 constexpr int kChunk = 64;  // keys per online-softmax step
 constexpr float kLog2e = 1.4426950408889634f;
-
-__device__ __forceinline__ void mma16816(float* c, const uint32_t* a, uint32_t b0, uint32_t b1) {
-    asm volatile(
-        "mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%0,%1,%2,%3};\n"
-        : "+f"(c[0]), "+f"(c[1]), "+f"(c[2]), "+f"(c[3])
-        : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), "r"(b0), "r"(b1));
-}
 
 __device__ __forceinline__ uint32_t pack(float lo, float hi) {
     half2 h = __floats2half2_rn(lo, hi);
@@ -272,11 +266,11 @@ extern "C" __global__ void __launch_bounds__(512, 1) overlap_heads32v(const half
                              heads, 0, h / ws, 0, ow, ow, hk, first);
 }
 
-// nn.PixelShuffle(S) of an NHWC map with its conv's bias added first (null: none), in one pass: x [rows, w, c S^2]
-// (channel o, subpixel (a, b) at o S^2 + a S + b; rows of every image stacked) -> y [S rows, S w, c] NHWC. A thread
-// moves eight output channels of one input pixel, S^2 16-byte loads and stores (c % 8 == 0, 16-byte aligned).
+// nn.PixelShuffle(S) of an NHWC map: x [rows, w, c S^2] (channel o, subpixel (a, b) at o S^2 + a S + b; rows of every
+// image stacked) -> y [S rows, S w, c] NHWC. A thread moves eight output channels of one input pixel, S^2 16-byte loads
+// and stores (c % 8 == 0, 16-byte aligned).
 template <int S>
-__device__ __forceinline__ void shuffle_bias(const half* x, half* y, const half* bias, int w, int c, int64_t count) {
+__device__ __forceinline__ void shuffle(const uint4* x, uint4* y, int w, int c, int64_t count) {
     constexpr int S2 = S * S;
     const int packs = c / 8;
     for (int64_t i = int64_t(blockIdx.x) * blockDim.x + threadIdx.x; i < count; i += int64_t(gridDim.x) * blockDim.x) {
@@ -285,17 +279,9 @@ __device__ __forceinline__ void shuffle_bias(const half* x, half* y, const half*
         const int64_t row = pixel / w;
         const int col = pixel % w;
         uint4 in[S2];
-        half* values = reinterpret_cast<half*>(in);
+        const half* values = reinterpret_cast<const half*>(in);
         #pragma unroll
-        for (int k = 0; k < S2; ++k) {
-            in[k] = reinterpret_cast<const uint4*>(x)[i * S2 + k];
-            if (bias) {
-                uint4 bv = reinterpret_cast<const uint4*>(bias)[pack * S2 + k];
-                const half* biases = reinterpret_cast<const half*>(&bv);
-                #pragma unroll
-                for (int j = 0; j < 8; ++j) values[k * 8 + j] = __hadd_rn(values[k * 8 + j], biases[j]);
-            }
-        }
+        for (int k = 0; k < S2; ++k) in[k] = x[i * S2 + k];
         #pragma unroll
         for (int a = 0; a < S; ++a) {
             #pragma unroll
@@ -304,14 +290,10 @@ __device__ __forceinline__ void shuffle_bias(const half* x, half* y, const half*
                 half* channels = reinterpret_cast<half*>(&o);
                 #pragma unroll
                 for (int j = 0; j < 8; ++j) channels[j] = values[j * S2 + a * S + b];
-                reinterpret_cast<uint4*>(y)[((row * S + a) * w * S + col * S + b) * packs + pack] = o;
+                y[((row * S + a) * w * S + col * S + b) * packs + pack] = o;
             }
         }
     }
 }
-extern "C" __global__ void shuffle_bias2(const half* x, half* y, const half* bias, int w, int c, int64_t count) {
-    shuffle_bias<2>(x, y, bias, w, c, count);
-}
-extern "C" __global__ void shuffle_bias3(const half* x, half* y, const half* bias, int w, int c, int64_t count) {
-    shuffle_bias<3>(x, y, bias, w, c, count);
-}
+extern "C" __global__ void shuffle2(const uint4* x, uint4* y, int w, int c, int64_t count) { shuffle<2>(x, y, w, c, count); }
+extern "C" __global__ void shuffle3(const uint4* x, uint4* y, int w, int c, int64_t count) { shuffle<3>(x, y, w, c, count); }

@@ -19,13 +19,14 @@ from fastforks._core.errors import InputError
 from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
 from fastforks.depth._runner import Forward, Runner
-from fastforks.kernels import bilinear_cl, zoe_attractor
+from fastforks.kernels import cudnn_hacc, zoe_attractor
 from fastforks.shared import mlx_wrap
 from fastforks.shared.midas_beit import HEAD_SCALE, dpt_beit_large, scale_head, use_sdpa_attention
 from fastforks.shared.midas_beit import load as load_state
-from fastforks.shared.midas_beit.fast import decoder, encode, fp16_accumulate, to_kernels
+from fastforks.shared.midas_beit.fast import decoder, encode, to_kernels
 
 from .net.attractor import AttractorLayerUnnormed
+from .net.dist_layers import log_binom
 from .net.midas_core import MidasCore, Resize
 from .net.zoedepth_nk_v1 import ZoeDepthNK
 from .params import NET_SIZE, Params, pads
@@ -152,7 +153,7 @@ class Portable(Runner):
 
 
 def _up_half(x: torch.Tensor, size: Sequence[int]) -> torch.Tensor:
-    """Bilinear (align corners) of a float16 embedding in float16 on `bilinear_cl`; autocast would upsample in float32.
+    """Bilinear (align corners) of a float16 embedding in float16; autocast would upsample in float32.
 
     Its consumers are float16 convs under autocast (the attractor MLP, the conditional log-binomial MLP), which cast a
     float32 map straight back (Orin Nano 480x640: two 128-channel 384x512 maps, 20 ms each in float32).
@@ -160,7 +161,7 @@ def _up_half(x: torch.Tensor, size: Sequence[int]) -> torch.Tensor:
     if x.dtype != torch.float16:
         return F.interpolate(x, size, mode="bilinear", align_corners=True)
     with torch.autocast(x.device.type, enabled=False):
-        return bilinear_cl.interpolate(x, size, mode="bilinear", align_corners=True)
+        return F.interpolate(x, size, mode="bilinear", align_corners=True)
 
 
 def _attract(
@@ -212,8 +213,11 @@ def _bins(
         prev_b_embedding = b_embedding
     b_centers = F.interpolate(b_centers, last.shape[-2:], mode="bilinear", align_corners=True)
     b_embedding = _up_half(b_embedding, last.shape[-2:])
-    probs = zoe.conditional_log_binomial[name](last, b_embedding)
-    return torch.sum(probs * b_centers, dim=1, keepdim=True)
+    clb: Any = zoe.conditional_log_binomial[name]
+    pt = clb.mlp(torch.cat((last, b_embedding), 1))
+    k = clb.log_binomial_transform
+    logc = log_binom(k.K_minus_1, k.k_idx).flatten()
+    return zoe_attractor.binomial_depth(pt, b_centers, logc, clb.p_eps, (clb.min_temp, clb.max_temp))
 
 
 def _head(zoe: ZoeDepthNK, feats: Sequence[torch.Tensor]) -> torch.Tensor:
@@ -232,7 +236,7 @@ def _head(zoe: ZoeDepthNK, feats: Sequence[torch.Tensor]) -> torch.Tensor:
 
 
 class Kernels(Runner):
-    """fp16 BEiT (fused GEMMs, flash attention) and DPT decoder (cuDNN convs), both passes as one batch.
+    """fp16 BEiT (fused GEMMs, flash attention) and DPT decoder (fused convs), both passes as one batch.
 
     The NK head runs under fp16 autocast with upstream's memory-efficient attractor loop (faster and smaller than the
     vectorised path on an RTX 5060 Ti: 88.6 vs 97.8 ms, 1733 vs 2392 MiB peak on a 1482 x 994 image), three tensor
@@ -248,6 +252,11 @@ class Kernels(Runner):
         zoe_attractor.load(ctx.device)
         self.net = _net(ctx)
         to_kernels(self.net.core.core)
+        head = [m for name, m in self.net.named_modules() if not name.startswith("core.")]
+        for m in head:
+            if isinstance(m, torch.nn.Conv2d):
+                m.half()
+        cudnn_hacc.route_convs(head, exact=True)
         n = 0
         for m in self.net.modules():
             if isinstance(m, AttractorLayerUnnormed) and m.attractor_type == "inv" and m.memory_efficient:
@@ -264,8 +273,7 @@ class Kernels(Runner):
         w, h = self.resize.get_size(xs.shape[3], xs.shape[2])
         x = (F.interpolate(xs, (int(h), int(w)), mode="bilinear", align_corners=True) - 0.5) / 0.5
         midas = self.net.core.core
-        with fp16_accumulate():
-            feats = decoder(midas, encode(midas, x), int(h), int(w))
+        feats = decoder(midas, encode(midas, x), int(h), int(w))
         with torch.autocast("cuda", dtype=torch.float16):
             return _head(self.net, feats)
 

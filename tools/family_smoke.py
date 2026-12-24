@@ -1,11 +1,12 @@
-"""Real-use smoke of every family in every mode: the default model, one forward at a small size, finite typed output.
+"""Real-use smoke of every family in every mode: the default model at a small size, finite typed output.
 
     python tools/family_smoke.py [--mode auto kernels portable] [--only SUBSTR ...] [--task T ...] [--part I/N]
         [--out results.jsonl]
 
 For each family (the card's first variant) and each mode the card lists (`auto`, `kernels`, `portable`) it loads the
 model through the public `fastforks.load`, calls it once on the task's `bench_inputs` (the documented minimal input,
-image side ~256 px) and checks the result: a fastforks result type, at least one tensor, every tensor finite.
+image side ~256 px) and checks the result: a fastforks result type, at least one tensor, every tensor finite. A second
+call with black images (nothing to detect or match) has to give one too, or an `InputError`.
 One JSON line per (model, mode) goes to `--out`; the exit code is the number of failures. `--part I/N` takes every
 N-th model (chunks for the locked GPU commands). Used by `tests/test_family_smoke.py` (one parametrized slow GPU
 test); run for all families by hand before a release.
@@ -14,6 +15,7 @@ test); run for all families by hand before a release.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import gc
 import json
 import os
@@ -78,12 +80,21 @@ def check(result: Any) -> list[str]:  # noqa: ANN401
     return problems
 
 
+def _black(v: Any) -> Any:  # noqa: ANN401
+    """The inputs `v` with every image black."""
+    if isinstance(v, list | tuple) and not hasattr(v, "_fields"):
+        return type(v)(_black(x) for x in v)
+    image = hasattr(v, "dtype") and v.ndim >= 3 and sorted(v.shape)[-2] >= 32  # noqa: PLR2004
+    return v * 0 if image else v
+
+
 def run_one(model_id: str, mode: str, device: str | None = None) -> dict[str, Any]:
     """Load `model_id` in `mode`, one forward on the bench inputs; `{model, mode, status, ...}`."""
     import torch  # noqa: PLC0415
 
     import fastforks  # noqa: PLC0415
     from fastforks._core.bench import bench_inputs  # noqa: PLC0415
+    from fastforks._core.errors import InputError  # noqa: PLC0415
 
     row: dict[str, Any] = {"model": model_id, "mode": mode, "status": "ok"}
     t0 = time.perf_counter()
@@ -105,6 +116,8 @@ def run_one(model_id: str, mode: str, device: str | None = None) -> dict[str, An
         row["call_s"] = round(time.perf_counter() - t1, 1)
         row["backend"] = str(getattr(res[0] if isinstance(res, list | tuple) else res, "backend", ""))
         bad = check(res)
+        with contextlib.suppress(InputError):
+            bad += [f"black images: {b}" for b in check(m(*_black(args), **{k: _black(v) for k, v in kw.items()}))]
         if bad:
             row["status"], row["error"] = "fail", "; ".join(bad)
     except Exception as e:  # noqa: BLE001

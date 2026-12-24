@@ -19,7 +19,6 @@ from fastforks._core import kernels, registry
 from fastforks._core.errors import WeightsError
 from fastforks._core.model import _kernels_entry_points
 from fastforks._core.runner import Runner
-from fastforks.features.models.c_radio.model import _FlashHacc
 from fastforks.kernels import fastbb
 from fastforks.kernels.fastbb import FLASH_VARIANTS, Flash64
 from test_golden import API, SMALLEST, TASK, _check, forward, golden, options, outputs
@@ -213,14 +212,13 @@ def test_no_family_launches_flash64_directly():
 
 @pytest.mark.gpu
 @pytest.mark.parametrize("variant", ["hh", "fh"])
-@pytest.mark.parametrize(("launcher", "d"), [(Flash64, 64), (_FlashHacc, 72), (_FlashHacc, 80)])
-def test_overflowing_logits_give_the_fp32_result(variant, launcher, d):
+def test_overflowing_logits_give_the_fp32_result(variant):
     """ "hh": |q . k| ~ 1.6e5 (2.5x the fp16 range) from one outlier channel, as DINOv3 ViT-S / B. "fh": equal logits
     and v ~ 4.5e3, so a 64-key tile of p v sums to ~2.9e5."""
     if not torch.cuda.is_available():
         pytest.skip("no CUDA")
     g = torch.Generator().manual_seed(0)
-    b, n, h = 1, 300, 2
+    b, n, h, d = 1, 300, 2, 64
     q, k, v = (torch.randn(b, n, h, d, generator=g) for _ in range(3))
     if variant == "hh":
         q[..., 0], k[..., 0] = 400.0, 400.0
@@ -230,9 +228,9 @@ def test_overflowing_logits_give_the_fp32_result(variant, launcher, d):
         v = 3e3 * (1 + torch.rand(b, n, h, d, generator=g))
     q, k, v = (t.cuda().half() for t in (q, k, v))
     scale = d**-0.5
-    raw = launcher._run(variant, q, k, v, scale)
+    raw = Flash64._run(variant, q, k, v, scale)
     assert not torch.isfinite(raw).all(), "the test input must overflow the variant"
-    attn = launcher(variant)
+    attn = Flash64(variant)
     out = attn(q, k, v, scale)
     assert attn.variant != variant
     ref = F.scaled_dot_product_attention(*(t.float().transpose(1, 2) for t in (q, k, v)), scale=scale).transpose(1, 2)

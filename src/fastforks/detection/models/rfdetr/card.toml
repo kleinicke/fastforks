@@ -71,7 +71,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["rfdetr_input", "fastbb", "fvm_conv", "torch_ln"]  # packed-QKV flash attention in the backbone, depthwise convs of the Seg head, fp16-accumulate GEMMs, CUDA graph replay of the network
+kernels = ["rfdetr_input", "fastbb", "fvm_conv", "torch_ln", "flash_hacc", "cudnn_hacc", "dw_conv"]  # packed-QKV flash attention in the backbone, depthwise convs of the Seg head, fused convs and GEMMs, CUDA graph replay of the network
 
 [output]
 label_set = "coco-80"

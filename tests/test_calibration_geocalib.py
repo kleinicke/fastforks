@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
+import pytest
 import torch
 
 from fastforks import calibration
 from fastforks._core import registry
 from fastforks.calibration.models.geocalib.model import preprocess
-from fastforks.calibration.models.geocalib.net.lm_optimizer import optimizer_step
+from fastforks.calibration.models.geocalib.net.camera import Pinhole
+from fastforks.calibration.models.geocalib.net.gravity import Gravity
+from fastforks.calibration.models.geocalib.net.lm_optimizer import LMOptimizer, optimizer_step
 from fastforks.calibration.models.geocalib.net.misc import J_vecnorm, SphericalManifold
+from fastforks.calibration.models.geocalib.net.perspective_fields import get_perspective_field
+from fastforks.kernels import pinhole_fit
 
 
 def test_card() -> None:
@@ -80,3 +85,33 @@ def test_optimizer_step_solves_and_fails_to_zero() -> None:
     bad = h.clone()
     bad[1] = -torch.eye(3)  # not positive definite: the whole batch takes a zero step (as upstream)
     assert not optimizer_step(g, bad, lamb).any()
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize(("h", "w"), [(32, 64), (320, 416)])
+@pytest.mark.parametrize("noise", [0.0, 0.05])
+@pytest.mark.parametrize("batch", [1, 3])
+def test_kernel_fit_matches_optimizer(h: int, w: int, noise: float, batch: int) -> None:
+    """The kernels stop at upstream's camera and gravity, for a batch too (one damping per image, one stop)."""
+    torch.manual_seed(h + batch)
+    focal = torch.tensor([0.6, 1.1, 2.5])[:batch] * h
+    camera = Pinhole.from_dict({"width": torch.full((batch,), w), "height": torch.full((batch,), h), "f": focal})
+    gravity = Gravity.from_rp(torch.tensor([0.1, -0.5, 1.2])[:batch], torch.tensor([-0.3, 0.6, 0.05])[:batch])
+    up, latitude = get_perspective_field(camera, gravity)
+    up, latitude = up + noise * torch.randn_like(up), latitude + noise * torch.randn_like(latitude)
+    fields = {"up_field": up, "latitude_field": latitude}
+    fields |= {"up_confidence": torch.rand(batch, h, w), "latitude_confidence": torch.rand(batch, h, w)}
+    up, latitude, *confidences = (t.half().cuda() for t in fields.values())
+    scales = torch.tensor([0.5, 0.49], device="cuda")
+    fitter = LMOptimizer({"camera_model": "pinhole"})
+    want = fitter({k: v.half().double().cuda() for k, v in fields.items()} | {"scales": scales.double()})
+    f, g = pinhole_fit.fit_perspective(up, latitude, tuple(confidences), scales, fitter.num_steps)
+    torch.testing.assert_close(f.double(), want["camera"].f, rtol=1e-4, atol=0)
+    torch.testing.assert_close(g.double(), want["gravity"].vec3d, rtol=0, atol=1e-4)
+
+
+@pytest.mark.gpu
+def test_kernel_fit_checks_its_input() -> None:
+    fields = [torch.zeros(1, c, 4, 4, device="cuda") for c in (2, 1, 1, 1)]
+    with pytest.raises(ValueError, match="fp16 fields"):
+        pinhole_fit.fit_perspective(fields[0], fields[1], (fields[2], fields[3]), torch.ones(2, device="cuda"), 1)

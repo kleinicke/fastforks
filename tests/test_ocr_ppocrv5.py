@@ -222,7 +222,7 @@ def test_fvm_mobile_neck_and_head_keep_the_output() -> None:
     if not torch.cuda.is_available():
         pytest.skip("no CUDA")
     from fastforks.kernels import fvm_conv  # noqa: PLC0415 - CUDA only
-    from fastforks.ocr.models.ppocrv5.model import _ConvBNCL, _FvmDBHead, _FvmRSEFPN  # noqa: PLC0415
+    from fastforks.ocr.models.ppocrv5.model import _FvmConvBN, _FvmDBHead, _FvmRSEFPN  # noqa: PLC0415
 
     fvm_conv.load(torch.device("cuda"))
     torch.manual_seed(0)
@@ -238,7 +238,7 @@ def test_fvm_mobile_neck_and_head_keep_the_output() -> None:
         x = torch.randn(2, 3, 96, 160).cuda().half()  # two images: two SE scales
         want = net(x)
         bb = net.backbone
-        bb.conv1 = _ConvBNCL(bb.conv1)
+        bb.conv1 = _FvmConvBN(bb.conv1)
         net.neck = _FvmRSEFPN(net.neck, bb.layer_list)
         bb.layer_list = torch.nn.ModuleList(torch.nn.Identity() for _ in cast("torch.nn.ModuleList", bb.layer_list))
         net.head = _FvmDBHead(net.head)

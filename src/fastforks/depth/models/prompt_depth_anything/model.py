@@ -136,7 +136,7 @@ class Portable(Runner):
 
 
 class Kernels(Runner):
-    """dpt_fused kernels: fused-epilogue CUTLASS GEMMs / convs (fp16 accumulation), flash attention, NHWC fp16 head.
+    """dpt_fused kernels: fused-epilogue GEMMs / convs, flash attention, NHWC fp16 head.
 
     The ViT is the Depth Anything V2 one; the head adds the fused prompt branches (`fused.py`). Weights are converted
     on the CPU, so the GPU holds only the fp16 network.
@@ -153,7 +153,7 @@ class Kernels(Runner):
         super().__init__(ctx)
         net = _net(ctx)
         k = load_dpt_fused(ctx.device)
-        self.vit = FusedViT(net.pretrained, ctx.device, k, "hh")
+        self.vit = FusedViT(net.pretrained, ctx.device, k)
         self.head = PromptFusedHead(net.depth_head, ctx.device, k)
         self.layers = net.layers
         self._graphs = SmallShapeGraphs(

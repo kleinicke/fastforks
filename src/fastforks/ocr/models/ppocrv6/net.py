@@ -11,6 +11,7 @@ Shape computations (`shape64`, `slice`, `stack`, ...) are small integer tensors 
 from __future__ import annotations
 
 import json
+import math
 from typing import TYPE_CHECKING, Any, cast
 
 import torch
@@ -127,7 +128,7 @@ def _pointwise_act(x, w, bias, residual=None, *, act):
     return ocr_levels.bias_act(y, bias, act, residual).view(b, -1, h, wd)
 
 
-_FVM_ACTS = {"none": 0, "relu": 1, "hardswish": 4, "gelu": 5}  # fixed: fvm_conv's epilogue codes
+_FVM_ACTS = {"none": 0, "relu": conv_ops.RELU, "hardswish": conv_ops.HARDSWISH, "gelu": conv_ops.GELU}
 
 
 @_op("fvm_pointwise")
@@ -173,6 +174,12 @@ def _cat_nhwc(*xs, shifts, extra=0):
     return ocr_levels.cat_nhwc(list(xs), shifts, extra)
 
 
+@_op("fvm_lin")
+def _fvm_lin(x, w, bias=None, *, act):
+    """`x @ w^T + bias` as one fused GEMM, the activation (code) in its epilogue."""
+    return conv_ops.lin(x, w, bias, act=act)
+
+
 @_op("fvm_conv")
 def _fvm_conv(x, w, bias=None, *, strides, padding, act):
     """A k x k convolution (one group) on fvm_conv, channels-last, the activation (code) in its epilogue."""
@@ -183,19 +190,14 @@ def _fvm_conv(x, w, bias=None, *, strides, padding, act):
 def _fvm_conv_into(x, buf, w, bias=None, *, strides, padding, act):
     """`fvm_conv` written into the last channels of a concat buffer `buf`; returns `buf`."""
     out = buf[:, buf.shape[1] - w.shape[0] :]
-    conv_ops.conv_fused_into(x, w, None if bias is None else bias.reshape(-1), None, padding, strides, act, out)
+    conv_ops.conv_fused(x, w, None if bias is None else bias.reshape(-1), None, padding, strides, act, out=out)
     return buf
 
 
 @_op("fvm_depthwise")
 def _fvm_depthwise(x, w_rsc, bias=None, *, strides, padding, act):
-    """A depthwise convolution (fp32 accumulation), weight `[R, S, C]`, channels-last.
-
-    `ocr_levels.DW_TAPS` kernels run on `ocr_levels` (half2 x 8 outputs per thread, bit-equal), the rest on fvm_conv.
-    """
-    bias = None if bias is None else bias.reshape(-1)
-    y = ocr_levels.depthwise_nhwc(x, w_rsc, bias, tuple(padding), act, stride=tuple(strides))
-    return y if y is not None else conv_ops.dwconv(x, w_rsc, bias, strides, padding, act)
+    """A depthwise convolution (fp32 accumulation), weight `[R, S, C]`, channels-last."""
+    return conv_ops.dwconv(x, w_rsc, None if bias is None else bias.reshape(-1), strides, padding, act)
 
 
 def _explicit_pads(attrs: dict[str, Any], kernel: Sequence[int], *, single: bool) -> list[int] | None:
@@ -286,15 +288,9 @@ def _db_head(x, w1, b1, w2, b2):
     """
     y = ocr_levels.db_head(x, w1, b1, w2, b2)
     if y is None:
-        mid = _fvm_convt(x, w1, b1, kernel=[2, 2], act=1)
+        mid = _fvm_convt(x, w1, b1, kernel=[2, 2], act=conv_ops.RELU)
         y = torch.sigmoid(_convt(mid, w2, strides=[2, 2], paddings=[0, 0], dilations=[1, 1], groups=1) + b2)
     return y
-
-
-@_op("depthwise9")
-def _depthwise9(x, w, bias=None, **_):
-    """A depthwise 9x9 convolution (stride 1, padding 4) on the `ocr_levels` CUDA kernel."""
-    return ocr_levels.depthwise9(x, w, bias)
 
 
 @_op("conv2d_transpose")
@@ -560,10 +556,9 @@ class Program(nn.Module):
         self.steps = out
 
     def pointwise_as_matmul(self) -> None:
-        """Run the 1x1 convolutions as batched matmuls (CUDA: cuBLAS beats cuDNN's NCHW kernels on these maps).
+        """Run the 1x1 convolutions as batched matmuls: cuBLAS beats cuDNN's NCHW kernels on these maps.
 
-        The recogniser's 1x1 convolutions on its wide six-row maps took about half of PP-OCRv6-medium's convolution time
-        on cuDNN; as matmuls the pipeline at 1080x1920 runs 224 -> 191 ms on an RTX 5060 Ti.
+        `fvm_convs` moves the float16 channels-last ones on to the fused conv.
         """
         steps = []
         for name, ins, attrs, outs in self.steps:
@@ -612,35 +607,10 @@ class Program(nn.Module):
                 steps[i] = ("pointwise_act", ins, {"act": "none"}, outs)
         self.steps = steps
 
-    def depthwise9_kernel(self) -> None:
-        """Run the depthwise 9x9 convolutions on `ocr_levels.depthwise9` (CUDA fp16; ~6x PyTorch's generic kernel).
-
-        The detector's 9x9 layers took ~10 of PP-OCRv6-medium's 39 ms detector time at 1088x1920 on an RTX 5060 Ti.
-        """
-        steps = []
-        for name, ins, attrs, outs in self.steps:
-            w = getattr(self, self.bufs[ins[1]]) if name in _CONV_OPS and ins[1] in self.bufs else None
-            if (
-                w is not None
-                and w.dtype == torch.float16
-                and w.is_cuda
-                and w.shape[1:] == (1, 9, 9)
-                and attrs["groups"] == w.shape[0]
-                and list(attrs["strides"]) == [1, 1]
-                and list(attrs["dilations"]) == [1, 1]
-                and attrs["padding_algorithm"] == "EXPLICIT"
-                and _pad(attrs["paddings"]) == (4, 4)
-            ):
-                name = "depthwise9"  # noqa: PLW2901
-            steps.append((name, ins, attrs, outs))
-        self.steps = steps
-
     def channels_last(self) -> None:
-        """Run the program channels-last (cuDNN NHWC convolutions, the 1x1 convolutions as plain `[NHW, C]` matmuls).
+        """Run the program channels-last (the 1x1 convolutions as plain `[NHW, C]` matmuls).
 
-        Run after `pointwise_as_matmul`. PP-OCRv6-medium's recogniser batch (6 x 48 x 2674, fp16, RTX 5060 Ti) runs
-        32.3 -> 22.2 ms. Its detector at 1088x1920 runs slower on cuDNN alone (27.9 -> 77 ms: NHWC depthwise 9x9);
-        with `fvm_convs` it runs 27.7 -> 18.1 ms.
+        Run after `pointwise_as_matmul`. The detector needs `fvm_convs` behind it: cuDNN's NHWC depthwise 9x9 is slow.
         """
         for name in self.bufs.values():
             t = getattr(self, name)
@@ -652,10 +622,8 @@ class Program(nn.Module):
         """Run the convolutions of a float16 CUDA channels-last program on fvm_conv; returns how many moved.
 
         Run after `channels_last` and `pointwise_epilogues`: biased 1x1 (`pointwise_act`) with the activation or
-        residual in the kernel's epilogue, depthwise (fp32 accumulation; cuDNN's grouped direct kernel took 2.9 of
-        PP-OCRv6-medium's 20 ms per recogniser batch on its stride-(2, 1) layers) and k x k convolutions with
-        channels and filters in multiples of 8. PP-OCRv6-medium's recogniser at 1080x1920 runs 82.7 -> 57.8 ms on an
-        RTX 5060 Ti.
+        residual in the kernel's epilogue, depthwise (fp32 accumulation) and k x k convolutions with channels and
+        filters in multiples of 8.
         """
         self._merge_parallel_convs()
         self._sink_squeezes()
@@ -864,7 +832,7 @@ class Program(nn.Module):
             w = F.pad(w, (grow[1], 0, grow[0], 0)).contiguous(memory_format=_CL)
             setattr(self, self.bufs[ins[1]], w)
         if depthwise:
-            setattr(self, self.bufs[ins[1]], w[:, 0].permute(1, 2, 0).contiguous())
+            setattr(self, self.bufs[ins[1]], conv_ops.rsc(w))
         new = {"strides": list(attrs["strides"]), "padding": pads, "act": 0}
         return ("fvm_depthwise" if depthwise else "fvm_conv", ins, new, outs)
 
@@ -883,7 +851,38 @@ class Program(nn.Module):
             return None
         self.output_id = x
         self.steps = self.steps[:-2]
+        name, ins, attrs, outs = self.steps[-1]
+        if name == "matmul" and outs == [x] and ins[1] in self.bufs and not attrs["transpose_y"]:
+            pad = -len(bias) % 8  # classes that never win: the fused GEMM (`fused_linears`) takes multiples of 8
+            setattr(self, self.bufs[ins[1]], F.pad(getattr(self, self.bufs[ins[1]]), (0, pad)))
+            bias = F.pad(bias, (0, pad), value=-math.inf)
         return bias
+
+    def fused_linears(self) -> None:
+        """Run each matmul with a float16 weight as one fused GEMM, with its bias add and SiLU in the epilogue."""
+        uses: dict[int, int] = {}
+        for _, ins, _, _ in self.steps:
+            for i in ins:
+                uses[i] = uses.get(i, 0) + 1
+        steps: list[_Step] = []
+        for name, ins, attrs, outs in self.steps:
+            w = getattr(self, self.bufs[ins[1]]) if name == "matmul" and ins[1] in self.bufs else None
+            plain = w is not None and w.dtype == torch.float16 and w.dim() == 2 and uses[ins[1]] == 1  # noqa: PLR2004
+            if plain and not (attrs["transpose_x"] or attrs["transpose_y"] or (w.shape[0] | w.shape[1]) % 8):
+                setattr(self, self.bufs[ins[1]], w.t().contiguous())
+                steps.append(("fvm_lin", ins, {"act": 0}, outs))
+                continue
+            prev = steps[-1] if steps else None
+            if prev is not None and prev[0] == "fvm_lin" and prev[3][0] in ins and uses[prev[3][0]] == 1:
+                bias = [i for i in ins if i in self.bufs and getattr(self, self.bufs[i]).dim() == 1]
+                if name == "add" and bias and len(prev[1]) == 2 and not prev[2]["act"]:  # noqa: PLR2004
+                    steps[-1] = ("fvm_lin", [*prev[1], bias[0]], {"act": 0}, outs)
+                    continue
+                if name == "swish" and not prev[2]["act"]:
+                    steps[-1] = ("fvm_lin", prev[1], {"act": 3}, outs)
+                    continue
+            steps.append((name, ins, attrs, outs))
+        self.steps = steps
 
     def se_gates(self) -> int:
         """Run each fp16 CUDA squeeze-excitation gate (1x1 relu, 1x1, hardsigmoid of a pooled map) as one `se_gate`.

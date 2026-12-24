@@ -87,3 +87,17 @@ def test_always_routes_small_channels_last_inputs_through_stats(monkeypatch):
     assert gn.fast_group_norms(net, always=True) == 1
     torch.testing.assert_close(net(x), want, rtol=1e-5, atol=1e-5)
     assert calls
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("case", CASES)
+def test_group_norm_and_sum_in_one_pass(case):
+    b, c, g, h, w = case
+    norm = _norm(c, g, affine=True).cuda().half()
+    x, res = (torch.randn(2, b, c, h, w, device="cuda") * 3 + 1).half()
+    x, res = (t.contiguous(memory_format=torch.channels_last) for t in (x, res))
+    want = nn.functional.group_norm(x.float(), g, norm.weight.float(), norm.bias.float()) + res.float()
+    with torch.inference_mode():
+        got = gn.group_norm_add_(norm, x, res)
+    assert got is x
+    torch.testing.assert_close(got.float(), want, rtol=1e-3, atol=1e-3)

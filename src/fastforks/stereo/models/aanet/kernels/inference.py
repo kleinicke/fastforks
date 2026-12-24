@@ -2,8 +2,7 @@
 
 Port of our AANet fork's `cuda-kernels` branch (`zoo_fast.py` + `zoo_fastgen/wrap.py` @ f774b57): the generic fp16
 path of the CNN stereo zoo (`fastforks.shared.cnn_kernels.prepare_generic`: conv -> BatchNorm -> activation runs as one
-conv with an fp32 affine epilogue, fp16-accumulate cuDNN convs, CUTLASS fused convs for >= 128 output channels) plus
-the AANet specifics:
+conv with an fp32 affine epilogue) plus the AANet specifics:
 
 - the grouped offset convolution of every deformable convolution (groups = deformable groups) is one dense conv with
   block-diagonal weights: twice the MACs, but tensor-core friendly (the grouped fp16 conv at full resolution hit a
@@ -14,9 +13,8 @@ the AANet specifics:
   conv's BatchNorm + ReLU in the `deform_conv` kernel)
 - the probability volume / disparity regression runs in float32, and so does the refinement's image warp (an fp16
   sampling grid cannot address pixels beyond x = 1024); upstream's fork fed fp16 there
-- `leaky_blocks` (the card lists `hitnet_conv`): the StereoDRNet refinement's full-resolution dilated residual blocks
-  run each conv + BatchNorm + LeakyReLU(0.2) (+ the residual add) as one `hitnet_conv` launch, the BatchNorm folded
-  into fp16 weights and bias, instead of a conv and up to three element-wise passes
+- the StereoDRNet refinement's full-resolution dilated residual blocks run each conv + BatchNorm + LeakyReLU(0.2) (+ the
+  residual add) as one kernel, the BatchNorm folded into fp16 weights and bias
 """
 
 from typing import Any
@@ -27,11 +25,11 @@ from torch import nn
 
 from fastforks._core.errors import BackendUnavailableError
 from fastforks._core.patch import is_base, override
+from fastforks._optimize.conv_ops import FusedConv
 from fastforks.kernels import deform_conv as deform_kernels
-from fastforks.kernels import hitnet_conv
-from fastforks.kernels.hitnet_conv import FusedConv
 from fastforks.shared import cnn_kernels
 from fastforks.shared.cnn_kernels import CL
+from fastforks.shared.cnn_kernels.igev import prepare_basic_conv, refinement_unet
 
 from ..net.aanet import AANet
 from ..net.aggregation import AdaptiveAggregationModule
@@ -149,11 +147,11 @@ def _bottleneck_forward(self: cnn_kernels.Patched, x: torch.Tensor) -> torch.Ten
     return cnn_kernels.conv_ep(self.conv3, out, *self._a3, relu, r=identity)
 
 
-def _prepare_leaky_block(m: cnn_kernels.Patched, lib: hitnet_conv.HitnetConv) -> None:
-    """Fold the BatchNorms of a LeakyReLU(0.2) residual block into two `hitnet_conv` convs (call while fp32)."""
+def _prepare_leaky_block(m: cnn_kernels.Patched) -> None:
+    """Fold the BatchNorms of a LeakyReLU(0.2) residual block into two fused convs (call while fp32)."""
     cnn_kernels.fold_bn(m.conv1, m.bn1)
     cnn_kernels.fold_bn(m.conv2, m.bn2)
-    m._c1, m._c2 = FusedConv(m.conv1, lib), FusedConv(m.conv2, lib)
+    m._c1, m._c2 = FusedConv(m.conv1), FusedConv(m.conv2)
     override(m, _leaky_block_forward)
 
 
@@ -163,7 +161,7 @@ def _leaky_block_forward(self: cnn_kernels.Patched, x: torch.Tensor) -> torch.Te
 
 
 def _leaky_block_ok(m: nn.Module) -> bool:
-    """A stride-1 `BasicBlock` with LeakyReLU(0.2), no downsample and 8 | channels: what `hitnet_conv` takes."""
+    """A stride-1 `BasicBlock` with LeakyReLU(0.2), no downsample and 8 | channels: what the fused conv takes."""
     return (
         isinstance(m, BasicBlock)
         and m.downsample is None
@@ -229,35 +227,8 @@ def _hourglass_forward(
     self: HourglassRefinement, low_disp: torch.Tensor, left: torch.Tensor, right: torch.Tensor
 ) -> torch.Tensor:
     disp, x = _refine(self, low_disp, left, right)
-    x = self.conv_start(x)
-    rem0 = x
-    x = self.conv1a(x)
-    rem1 = x
-    x = self.conv2a(x)
-    rem2 = x
-    x = self.conv3a(x)
-    rem3 = x
-    x = self.conv4a(x)
-    rem4 = x
-    x = self.deconv4a(x, rem3)
-    rem3 = x
-    x = self.deconv3a(x, rem2)
-    rem2 = x
-    x = self.deconv2a(x, rem1)
-    rem1 = x
-    x = self.deconv1a(x, rem0)
-    rem0 = x
-    x = self.conv1b(x, rem1)
-    rem1 = x
-    x = self.conv2b(x, rem2)
-    rem2 = x
-    x = self.conv3b(x, rem3)
-    rem3 = x
-    x = self.conv4b(x, rem4)
-    x = self.deconv4b(x, rem3)
-    x = self.deconv3b(x, rem2)
-    x = self.deconv2b(x, rem1)
-    x = self.deconv1b(x, rem0)
+    x = [self.conv_start(x)]
+    x = refinement_unet(self, x)
     return F.relu(disp + self.final_conv(x).float()).squeeze(1)
 
 
@@ -303,21 +274,19 @@ def _fpn_forward(self: FeaturePyramidNetwork, inputs: list[torch.Tensor]) -> lis
     return [conv(x) for conv, x in zip(self.fpn_convs, laterals, strict=True)]
 
 
-def prepare_kernels(net: AANet, device: torch.device, *, leaky_blocks: bool = False) -> None:
-    """Turn a float32 eval `net` on `device` into the kernels network (`leaky_blocks`: see the module docstring).
+def prepare_kernels(net: AANet, device: torch.device) -> None:
+    """Turn a float32 eval `net` on `device` into the kernels network.
 
     Raises:
         KernelUnavailableError: A kernel library has no usable binary (no silent fallback).
         BackendUnavailableError: A deformable convolution does not fit the `deform_conv` kernel.
     """
     deform_kernels.load(device)
-    if leaky_blocks:
-        lib = hitnet_conv.load(device)
-        for m in net.modules():
-            if isinstance(m, StereoDRNetRefinement):
-                for b in m.dilated_blocks:
-                    if _leaky_block_ok(b):
-                        _prepare_leaky_block(b, lib)
+    for m in net.modules():
+        if isinstance(m, StereoDRNetRefinement):
+            for b in m.dilated_blocks:
+                if _leaky_block_ok(b):
+                    _prepare_leaky_block(b)
     for m in net.modules():
         if isinstance(m, DeformConv2d):
             if m.offset_conv.groups > 1:
@@ -340,14 +309,7 @@ def prepare_kernels(net: AANet, device: torch.device, *, leaky_blocks: bool = Fa
         elif isinstance(m, AdaptiveAggregationModule) and is_base(m.relu, nn.LeakyReLU):
             override(m, _aggregation_forward)
         elif isinstance(m, BasicConv) and m.use_bn and isinstance(m.conv, (nn.Conv2d, nn.ConvTranspose2d)):
-            # the hourglass refinement's conv -> BN -> functional ReLU: one conv with the affine + ReLU epilogue
-            # (else the BN folds into the conv but the ReLU is a pass of its own; Orin 994x1482: 6 full-resolution
-            # 32-channel passes, 13 ms)
-            fused = cnn_kernels.FusedConvBN(
-                m.conv, m.bn, cnn_kernels.ACT["relu"] if m.relu else cnn_kernels.ACT["none"]
-            )
-            m.fused = fused
-            m.forward = fused.forward
+            prepare_basic_conv(m, cnn_kernels.ACT["relu"])  # the hourglass refinement's conv -> BN -> functional ReLU
     cnn_kernels.prepare_generic(net, device)
 
 

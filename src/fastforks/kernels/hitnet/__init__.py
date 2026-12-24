@@ -10,6 +10,7 @@ from pathlib import Path
 
 from fastforks._core.kernels import cubin_library
 
+STRUCTS = {"CatParts": "piillll" * 4}  # by-value kernel parameter structs (checked by tests/test_kernels.py)
 # p: pointer, i: int32, l: int64, f: float32 (must match the extern "C" kernels in hitnet_kernels.cu)
 SIGNATURES = {
     "init_cost_smem_f16": "ppiiiiipp",
@@ -17,7 +18,7 @@ SIGNATURES = {
     "ref_sad_f16": "plppiiiifp",
     "img_conv3": "ppiiiiiffippipplll",
     "deconv2x2": "piiiippipllliipilll",
-    "cat_cl": "piiii" + "piillll" * 4,
+    "cat_cl": "piiii" + STRUCTS["CatParts"],
     "upsample_hyp": "ppiiiiff",
 }
 

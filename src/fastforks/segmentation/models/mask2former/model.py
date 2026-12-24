@@ -8,7 +8,7 @@ semantic logits `sum_q softmax(class_q)[:-1] * sigmoid(mask_q)` are formed there
 
 The network runs through `fastforks.shared.maskformer` (gather-based Swin windows, SDPA): `portable` in plain PyTorch
 (fp16 with channels-last convs on CUDA), `kernels` adds the `fvm_seg` kernels (Swin LayerNorm + window gathers, fused
-multi-scale deformable attention) and fp16-accumulate GEMMs.
+multi-scale deformable attention), fused GEMMs and convs.
 """
 
 from __future__ import annotations
@@ -90,7 +90,7 @@ class Portable(Runner):
 
 
 class Kernels(Portable):
-    """`fvm_seg` kernels (Swin LayerNorm + window gathers, deformable attention), fp16-accumulate GEMMs, `seg_up`."""
+    """`fvm_seg` kernels (Swin LayerNorm + window gathers, deformable attention), fused GEMMs, `seg_up`."""
 
     kernels = True
     module = Runner.module
@@ -99,6 +99,11 @@ class Kernels(Portable):
         """Build the network; the Swin layers on the card's `vit_gemm` / gated `swin_attn`, `group_silu` GroupNorms."""
         super().__init__(ctx)
         self.net.use_kernel_libs(ctx.card.kernel_libs_on(ctx.device), ctx.device)
+
+    def release_graphs(self) -> None:
+        """Free the CUDA graphs and their memory pool."""
+        if self.net.graphs is not None:
+            self.net.graphs.release()
 
 
 RUNNERS = {

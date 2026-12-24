@@ -1,21 +1,23 @@
-"""Metric3D kernels: the CUTLASS GRU step (`_FusedGRU`, gates in the conv epilogues) matches upstream `ConvGRU`."""
+"""Metric3D kernels: a decoder iteration on the shared GRU steps matches upstream's three update-block calls."""
 
 from __future__ import annotations
 
+import copy
+
 import pytest
 import torch
-from torch import nn
 
 from fastforks._core.errors import KernelUnavailableError
 from fastforks.depth.models.metric3d import model as M
-from fastforks.depth.models.metric3d.net.raft_depth_normal_dpt5 import ConvGRU
+from fastforks.depth.models.metric3d.net.raft_depth_normal_dpt5 import BasicMultiUpdateBlock
 from fastforks.shared import cnn_kernels
 
 
 @pytest.mark.gpu
 @pytest.mark.slow  # loads the kernel libraries (~2 s)
-@pytest.mark.parametrize("inputs", [(128,), (128, 128), (6, 128)])  # gru32, gru16, gru08 (6: depth / conf. / normal)
-def test_fused_gru_matches_convgru(inputs: tuple[int, ...]) -> None:
+@pytest.mark.parametrize("batch", [1, 2])
+@torch.inference_mode()
+def test_iteration_matches_update_block_calls(batch: int) -> None:
     if not torch.cuda.is_available():
         pytest.skip("no CUDA")
     dev = torch.device("cuda")
@@ -24,23 +26,21 @@ def test_fused_gru_matches_convgru(inputs: tuple[int, ...]) -> None:
     except KernelUnavailableError as e:
         pytest.skip(str(e))
     torch.manual_seed(0)
-    gru = ConvGRU(128, sum(inputs)).to(dev).half().eval()
-    for conv in (gru.convz, gru.convr, gru.convq):
-        nn.Conv2d.reset_parameters(conv)  # the vendored ConvLoRA's reset_parameters leaves the weights uninitialized
-    M._merge_gate_convs(gru, channels_last=True)
-    gru.convq.weight.data = gru.convq.weight.data.contiguous(memory_format=torch.channels_last)
-    M._fused_gru_weights(gru)
-    hw, cl = (23, 37), torch.channels_last
-    h = torch.randn(1, 128, *hw, device=dev).tanh().half().contiguous(memory_format=cl)
-    czr, cq = torch.randn(1, 256, *hw, device=dev).half(), torch.randn(1, 128, *hw, device=dev).half()
-    xs = [torch.randn(1, c, *hw, device=dev).half() for c in inputs]
-    with torch.inference_mode():
-        want = ConvGRU.forward(gru, h, czr[:, :128], czr[:, 128:], cq, *xs).float()
-        step = M._FusedGRU(gru, h.clone(), czr, cq)
-        for i, x in enumerate(xs, 1):
-            step.copy(i, x)
-        step.step()
-        got = step.h.float()
-        state_in_hx = step.hx[:, :128].float()
-    torch.testing.assert_close(got, want, rtol=0, atol=0.01)
-    torch.testing.assert_close(state_in_hx, got, rtol=0, atol=0)
+    ref = BasicMultiUpdateBlock(M._config(), hidden_dims=[128] * 3, out_dims=6).to(dev).eval()
+    for p in ref.parameters():  # the vendored convs are not initialised
+        torch.nn.init.normal_(p, std=0.02)
+    new = copy.deepcopy(ref)
+    M._prepare_grus(new)
+    cl, sizes = torch.channels_last, ((24, 40), (14, 23), (7, 12))
+    net = [torch.randn(batch, 128, *hw, device=dev).tanh().half().contiguous(memory_format=cl) for hw in sizes]
+    ctx = [torch.randn(batch, 384, *hw, device=dev).half().contiguous(memory_format=cl) for hw in sizes]
+    flow = torch.randn(batch, 6, *sizes[0], device=dev)
+    inp = [c.float().split(128, 1) for c in ctx]
+    want = [h.float() for h in net]
+    want = ref(want, inp, iter32=True, iter16=False, iter08=False, update=False)
+    want = ref(want, inp, iter32=True, iter16=True, iter08=False, update=False)
+    want, _, want_delta = ref(want, inp, None, flow, iter32=True, iter16=True, return_mask=False)
+    with torch.autocast("cuda", dtype=torch.float16):
+        delta = M._iteration(new, net, ctx, flow)
+    for a, b in zip([*net, delta], [*want, want_delta], strict=True):
+        torch.testing.assert_close(a.float(), b.float(), rtol=0, atol=0.01)

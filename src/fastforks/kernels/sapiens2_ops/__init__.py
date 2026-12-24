@@ -1,8 +1,8 @@
 """Sapiens2 fp16 kernels.
 
 The attention input (q / k RMSNorm, RoPE, repeated key / value heads) and the decoder's InstanceNorm + SiLU, with the
-roundings of the portable path. `FastBlocks` runs the block GEMMs on `vit_gemm` (fp16 accumulation, the residual,
-LayerScale and SwiGLU in the GEMM epilogues) and the attention on fastbb `Flash64`.
+roundings of the portable path. `FastBlocks` runs the block GEMMs on `vit_gemm` (the residual, LayerScale and SwiGLU in
+the GEMM epilogues) and the attention on fastbb `Flash64`.
 """
 
 from pathlib import Path
@@ -11,7 +11,7 @@ from typing import Any
 import torch
 from torch import nn
 
-from fastforks._core.kernels import CubinModule, cubin_library, half_rate_fp32_acc, linear
+from fastforks._core.kernels import CubinModule, cubin_library, linear
 from fastforks.kernels import cudnn_hacc, vit_gemm
 from fastforks.kernels.fastbb import Flash64
 
@@ -74,8 +74,7 @@ class FastBlocks:
     Packs each block's q / k / v projections into one matrix (the originals become views of it), so one GEMM
     produces all three, and reorders the SwiGLU gate / up rows in place for the `vit_gemm` epilogue (the block's own
     `ffn.forward` is not usable afterwards); `block` is `Layer.forward` with the fused steps and `norm_act` is
-    InstanceNorm + SiLU; `deconv` / `conv` run the decoder convolutions with fp16 accumulation on GeForce cards
-    (cuDNN, twice the fp32-accumulate rate there; each is followed by an InstanceNorm).
+    InstanceNorm + SiLU; `conv` runs the decoder's convolutions on `cudnn_hacc`.
     """
 
     def __init__(
@@ -90,7 +89,6 @@ class FastBlocks:
         self.ops, self.vit, self.flash = load(device), vit_gemm.load(device), Flash64("hh")
         self.sin, self.cos = (t.contiguous() for t in rope)
         self.extra, self.eps = extra, eps
-        self.hacc = half_rate_fp32_acc(device)
         for layer in blocks:
             a: Any = layer.attn
             if a.wq.weight.shape[0] // a.heads != HEAD_DIM:
@@ -129,14 +127,6 @@ class FastBlocks:
         """The decoder's InstanceNorm + SiLU of a channels-last map, in place."""
         return inorm_silu_(self.ops, x, eps)
 
-    def deconv(self, x: torch.Tensor, w: torch.Tensor) -> torch.Tensor:
-        """The decoder's transposed convolution (stride 2, padding 1) of a channels-last map."""
-        if self.hacc:
-            return cudnn_hacc.deconv_half_acc(x, w, (1, 1), (2, 2))
-        return torch.nn.functional.conv_transpose2d(x, w, None, 2, 1)
-
     def conv(self, x: torch.Tensor, w: torch.Tensor, bias: torch.Tensor | None, pad: int = 0) -> torch.Tensor:
         """A decoder convolution (stride 1) of a channels-last map."""
-        if self.hacc:
-            return cudnn_hacc.conv_half_acc(x, w, bias, (pad, pad), (1, 1))
-        return torch.nn.functional.conv2d(x, w, bias, padding=pad)
+        return cudnn_hacc.conv_half_acc(x, w, bias, (pad, pad), (1, 1))

@@ -20,12 +20,13 @@ rotations give upstream's covariance. The spherical harmonics are rotated as ups
 polynomials).
 
 fp16 and kernels: fp16 weights under autocast (upstream trains in fp32), the warped features and correlations in
-fp16; kernels adds cuDNN fp16-accumulate convs and fp16-accumulate GEMMs. The Gaussian adapter runs in fp32.
+fp16; kernels adds fused convs and GEMMs. The Gaussian adapter runs in fp32.
 """
 
 from __future__ import annotations
 
 import functools
+import sys
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
@@ -34,7 +35,6 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from fastforks._core.half import fp16_accumulate
 from fastforks._core.mlx_cast import to_run_dtype
 from fastforks._core.patch import override
 from fastforks._core.sampling import grid_sample
@@ -54,6 +54,7 @@ from fastforks.multiview._runner import (
 )
 from fastforks.multiview._swin import CrossAttention, reuse_projections, swin_transformer, window_attention
 from fastforks.shared import mlx_wrap
+from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.group_norm import fast_group_norms, fuse_group_silu
 from fastforks.shared.instance_norm import fuse_unimatch_encoder
 from fastforks.shared.sine_position import add_window_grid, window_grid
@@ -236,6 +237,8 @@ def correlation(  # noqa: PLR0913 - camera geometry and execution precision
 class Net(nn.Module):
     """`EncoderCostVolume`'s modules at inference (same attribute names: the checkpoint keys after `encoder.`)."""
 
+    cat: Callable[..., torch.Tensor] = staticmethod(torch.cat)  # kernels: `cudnn_hacc.cat`
+
     def __init__(self) -> None:  # noqa: D107
         super().__init__()
         self.backbone = Backbone()
@@ -275,7 +278,7 @@ class Net(nn.Module):
         costs = correlation(
             feat, k, c2w, disp, dtype=head.weight.dtype, fused=self.fused_correlation, scalar_maps=scalar_maps
         )
-        corr = torch.cat((to_run_dtype(costs, feat.dtype), feat), 1)  # .to: a no-op in the float32 MLX twin
+        corr = self.cat((to_run_dtype(costs, feat.dtype), feat), 1)  # .to: a no-op in the float32 MLX twin
         del costs
         corr = p.corr_refine_net(corr) + p.regressor_residual(corr)
         pdf = F.softmax(p.depth_head_lowres(corr).float(), dim=1)
@@ -283,10 +286,10 @@ class Net(nn.Module):
         pdf_max = F.interpolate(pdf.max(dim=1, keepdim=True)[0], scale_factor=4)
         disps = F.interpolate(coarse, scale_factor=4, mode="bilinear", align_corners=True)
         x = images.to(feat.dtype)
-        up = p.upsampler(torch.cat((feat, cnn), 1))
+        up = p.upsampler(self.cat((feat, cnn), 1))
         coarse_maps = (to_run_dtype(disps, x.dtype), to_run_dtype(pdf_max, x.dtype))  # .to: a no-op in the MLX twin
-        refined = p.refine_unet(torch.cat((x, p.proj_feature(up), *coarse_maps), 1))
-        raw = p.to_gaussians(torch.cat((refined, x, up), 1))
+        refined = p.refine_unet(self.cat((x, p.proj_feature(up), *coarse_maps), 1))
+        raw = p.to_gaussians(self.cat((refined, x, up), 1))
         delta, density = p.to_disparity(refined).float().split(1, dim=1)
         fine = (disps + delta).clamp(lo.view(v, 1, 1, 1), hi.view(v, 1, 1, 1))
         return 1.0 / fine[:, 0], pdf_max, density[:, 0].sigmoid(), raw
@@ -490,7 +493,7 @@ def _transformer_forward(
 
 
 class Kernels(_Base):
-    """fp16: cuDNN fp16-accumulate convs, fp16-accumulate GEMMs, the swin windows as one fused attention."""
+    """fp16: fused convs and GEMMs, the swin windows as one fused attention."""
 
     def __init__(self, ctx: Context) -> None:  # noqa: D107
         super().__init__(ctx)
@@ -498,10 +501,11 @@ class Kernels(_Base):
 
         cudnn_hacc.load(ctx.device)
         self.net.fused_correlation = cuda_accumulate
+        self.net.cat = cudnn_hacc.cat
         fuse_unimatch_encoder(self.net)  # the CNN's instance norms + ReLU / residual tails on fastbb, NHWC
         group_silu.load(ctx.device)
         fuse_group_silu(self.net)  # the refiner UNet's GroupNorm + SiLU pairs, fp16 NHWC in one pass
-        if cudnn_hacc.route_convs(self.net) == 0:
+        if cudnn_hacc.route_convs(self.net.modules()) == 0:
             msg = "MVSplat kernels: no conv routed through cudnn_hacc"
             raise RuntimeError(msg)
         for layer in self.net.modules():
@@ -509,13 +513,17 @@ class Kernels(_Base):
                 override(layer, window_attention, "window_attention")
             elif isinstance(layer, MultiViewFeatureTransformer):
                 override(layer, _transformer_forward)
+        self.graphs = SmallShapeGraphs(super().forward, pixels=sys.maxsize, capture_after=cudnn_hacc.capture_after())
 
     def forward(
         self, images: torch.Tensor, intrinsics: torch.Tensor, cam_to_world: torch.Tensor, depth_range: torch.Tensor
     ) -> dict[str, torch.Tensor]:
-        """`_Base.forward` with fp16-accumulate GEMMs."""
-        with fp16_accumulate():
-            return super().forward(images, intrinsics, cam_to_world, depth_range)
+        """`_Base.forward`, replayed from the input shapes' CUDA graph once captured."""
+        return self.graphs(images, intrinsics, cam_to_world, depth_range)
+
+    def release_graphs(self) -> None:
+        """Free the CUDA graphs and their memory pool."""
+        self.graphs.release()
 
 
 class MetalKernels(Portable):

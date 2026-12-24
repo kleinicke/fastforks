@@ -273,7 +273,8 @@ __device__ __forceinline__ void aggregate_k(const float* __restrict__ cost, cons
         fwn[n] = fw[(size_t)n * HW + p];
     }
     float m = -INFINITY, ssum = 0.f, acc = 0.f;
-    float probs_raw[64];   // only used for the confidence (D <= 64)
+    extern __shared__ float probs[][128];  // [D][128], only used for the confidence
+    const int tid = threadIdx.x;
     for (int d = 0; d < D; d++) {
         const float* dm = depth + (size_t)d * HW;
         const float* cm = cost + (size_t)d * HW;
@@ -293,7 +294,7 @@ __device__ __forceinline__ void aggregate_k(const float* __restrict__ cost, cons
         }
 #pragma unroll
         for (int n = 0; n < NB; n++) c += bil(cm, i00[n], dx[n], dy[n], ax[n], ay[n]) * (wts[n] / wsum);
-        if (out_conf) probs_raw[d & 63] = c;
+        if (out_conf) probs[d][tid] = c;
         float val = inverse ? (float)d : dm[p];
         if (c > m) {
             float sc = expf(m - c);
@@ -317,11 +318,11 @@ __device__ __forceinline__ void aggregate_k(const float* __restrict__ cost, cons
     if (out_conf) {
         // confidence = sum of probabilities at depth_index-1 .. depth_index+2, depth_index = long(sum_d d * p_d)
         float idx = 0.f;
-        for (int d = 0; d < D; d++) idx += (float)d * (expf(probs_raw[d] - m) / ssum);
+        for (int d = 0; d < D; d++) idx += (float)d * (expf(probs[d][tid] - m) / ssum);
         int k = min(max((int)idx, 0), D - 1);
         float cf = 0.f;
         for (int j = k - 1; j <= k + 2; j++)
-            if (j >= 0 && j < D) cf += expf(probs_raw[j] - m) / ssum;
+            if (j >= 0 && j < D) cf += expf(probs[j][tid] - m) / ssum;
         out_conf[p] = cf;
     }
 }
@@ -352,7 +353,6 @@ __device__ __forceinline__ void feat_weight_k(const __half* __restrict__ ref, co
 
 // hypotheses: base samples (perturbation around prev depth, or given random samples) + propagation, sorted ascending.
 // prev: [HW] (perturb mode) ; base: [Db, HW] (given mode, prev == nullptr). nx, ny: [P, HW]. out: [Db + P, HW]
-template <int MAXD>
 __device__ __forceinline__ void hypo_k(const float* __restrict__ prev, const float* __restrict__ base,
                                               const float* __restrict__ nx, const float* __restrict__ ny,
                                               float* __restrict__ out, int Db, int P, float inv_min, float inv_max,
@@ -360,17 +360,18 @@ __device__ __forceinline__ void hypo_k(const float* __restrict__ prev, const flo
     int HW = H * W;
     int p = blockIdx.x * 128 + threadIdx.x;
     if (p >= HW) return;
-    float v[MAXD];
+    extern __shared__ float v[][128];  // [Db + P][128]; a local array would go to the stack
+    const int t = threadIdx.x;
     int n = 0;
     if (prev) {
         float id = 1.f / prev[p];
         for (int k = -Db / 2; k < Db / 2; k++) {
             float s = id + inv_interval * (float)k;
             s = fminf(fmaxf(s, inv_max), inv_min);
-            v[n++] = 1.f / s;
+            v[n++][t] = 1.f / s;
         }
     } else {
-        for (int k = 0; k < Db; k++) v[n++] = base[(size_t)k * HW + p];
+        for (int k = 0; k < Db; k++) v[n++][t] = base[(size_t)k * HW + p];
     }
     if (P > 0) {
         // propagation samples the middle base hypothesis map. In perturb mode that map is a function of prev:
@@ -391,17 +392,17 @@ __device__ __forceinline__ void hypo_k(const float* __restrict__ prev, const flo
                 }
                 c[j] = s;
             }
-            v[n++] = (c[0] * (1.f - ax) + c[1] * ax) * (1.f - ay) + (c[2] * (1.f - ax) + c[3] * ax) * ay;
+            v[n++][t] = (c[0] * (1.f - ax) + c[1] * ax) * (1.f - ay) + (c[2] * (1.f - ax) + c[3] * ax) * ay;
         }
     }
-    // insertion sort (n <= MAXD)
+    // insertion sort
     for (int i = 1; i < n; i++) {
-        float key = v[i];
+        float key = v[i][t];
         int j = i - 1;
-        while (j >= 0 && v[j] > key) { v[j + 1] = v[j]; j--; }
-        v[j + 1] = key;
+        while (j >= 0 && v[j][t] > key) { v[j + 1][t] = v[j][t]; j--; }
+        v[j + 1][t] = key;
     }
-    for (int i = 0; i < n; i++) out[(size_t)i * HW + p] = v[i];
+    for (int i = 0; i < n; i++) out[(size_t)i * HW + p] = v[i][t];
 }
 
 // ---------------------------------------------------------------- entry points (one per channel / group config)
@@ -442,16 +443,16 @@ extern "C" __global__ void __launch_bounds__(128) pmn_feat_weight_64_8(const __h
         const float* w, float* fw, int H, int W) {
     feat_weight_k<64, 8>(ref, nx, ny, w, fw, H, W);
 }
-// 9 neighbours, D <= 64. grid (ceil(HW/128)); out_conf may be null.
+// 9 neighbours. grid (ceil(HW/128)); out_conf may be null, else 512 D bytes of shared memory.
 extern "C" __global__ void __launch_bounds__(128) pmn_aggregate(const float* cost, const float* depth, const float* nx,
         const float* ny, const float* fw, float* out_depth, float* out_conf, float inv_max, float inv_range,
         float inv_scale, int D, int H, int W, int inverse) {
     aggregate_k<9>(cost, depth, nx, ny, fw, out_depth, out_conf, inv_max, inv_range, inv_scale, D, H, W, inverse);
 }
-// Db + P <= 64. grid (ceil(HW/128)); prev or base is null; nx / ny null when P == 0.
+// grid (ceil(HW/128)), 512 (Db + P) bytes of shared memory; prev or base is null; nx / ny null when P == 0.
 extern "C" __global__ void __launch_bounds__(128) pmn_hypo(const float* prev, const float* base, const float* nx,
         const float* ny, float* out, int Db, int P, float inv_min, float inv_max, float inv_interval, int H, int W) {
-    hypo_k<64>(prev, base, nx, ny, out, Db, P, inv_min, inv_max, inv_interval, H, W);
+    hypo_k(prev, base, nx, ny, out, Db, P, inv_min, inv_max, inv_interval, H, W);
 }
 
 // the `_dl` forms (hypothesis loop per thread; Orin: view weights 41 -> 28 ms, costs 63 -> 55 ms per call)

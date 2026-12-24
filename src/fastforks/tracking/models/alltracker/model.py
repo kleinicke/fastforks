@@ -10,7 +10,7 @@ The anchor frame of a 1- or 2-frame direction is the query itself (visible). Onl
 upsampled (8x convex), and only for the frames it keeps; the tracks are the query plus that flow, sampled bilinearly
 at the query (upstream's evaluation rounds the query to a pixel). The visibility is upstream's `visible * confident`
 raised to `ln 0.5 / ln 0.6`, so that > 0.5 is upstream's 0.6 threshold. `Kernels` runs the ConvNeXt blocks, the update
-block and the heads in float16 through fvm_conv (fused convs / GEMMs with their epilogues, fp16 accumulation).
+block and the heads in float16 through fvm_conv (fused convs / GEMMs with their epilogues).
 """
 
 from __future__ import annotations
@@ -21,13 +21,12 @@ from typing import TYPE_CHECKING, cast
 
 import torch
 import torch.nn.functional as F
-from torch.nn.attention import SDPBackend, sdpa_kernel
 
 from fastforks._core.checkpoint import check_fits
-from fastforks._core.half import fp16_accumulate, half_weights
+from fastforks._core.half import half_weights
 from fastforks._core.mlx_cast import to_float32
-from fastforks._core.sampling import correlation_grid
 from fastforks._core.upload import device_tensor
+from fastforks.kernels import cudnn_hacc
 from fastforks.shared import mlx_wrap
 from fastforks.tracking._runner import Forward, Runner
 
@@ -43,8 +42,6 @@ from .net.alltracker import (
     upsample,
 )
 from .params import Params
-
-_ORIN = (8, 7)  # Jetson Orin's compute capability
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -240,7 +237,6 @@ class Portable(Runner):
         return Forward(self.net, fn)
 
 
-RELU, GELU, GELU_TANH = 1, 5, 6  # fixed: fused-epilogue activation codes (fastforks._optimize.conv_ops)
 CL = torch.channels_last
 
 
@@ -265,11 +261,11 @@ def _bias(conv: torch.nn.Conv2d) -> torch.Tensor:
 
 def _cnblock2d(m: CNBlock2d) -> Callable[[torch.Tensor], torch.Tensor]:
     """`CNBlock2d.forward` on the depthwise and fused-GEMM kernels (NHWC fp16; layer scale folded into the MLP)."""
-    from fastforks._optimize.conv_ops import dwconv, lin  # noqa: PLC0415 - loads the fvm_conv kernels (kernels mode only)
+    from fastforks._optimize.conv_ops import GELU, dwconv, lin, rsc  # noqa: PLC0415 - loads the fvm_conv kernels (kernels mode only)
 
     layers = tuple(b for b in m.block if not isinstance(b, (torch.nn.Identity, torch.nn.GELU)))
     conv, ln, fc1, fc2 = cast("tuple[torch.nn.Conv2d, torch.nn.LayerNorm, torch.nn.Linear, torch.nn.Linear]", layers)
-    wd, bd = conv.weight.detach()[:, 0].permute(1, 2, 0).half().contiguous(), _b(conv.bias)
+    wd, bd = rsc(conv.weight).half(), _b(conv.bias)
     ls = m.layer_scale.detach().view(-1)
     w1, b1 = _w(fc1.weight), _b(fc1.bias)
     w2, b2 = _w(fc2.weight * ls[:, None]), _b(fc2.bias * ls)
@@ -290,17 +286,13 @@ def _cnblock2d(m: CNBlock2d) -> Callable[[torch.Tensor], torch.Tensor]:
 def _cnblock1d(m: CNBlock1d) -> Callable[[torch.Tensor, int], torch.Tensor]:
     """`CNBlock1d.forward` with the projections and the MLP as fused GEMMs (fp16; one q / k / v GEMM).
 
-    The attention over the 16 frames runs as two batched GEMMs and a softmax (the attention scale folded into the
-    q projection): at 16 tokens and head size 16 that is 6x faster than the flash / memory-efficient SDPA kernels. On a
-    Jetson Orin (sm_87) it is the other way round: cuBLAS 12.6 runs these batches of 16 x 16 GEMMs as strided gemv
-    kernels (1.9 s of a 4.1 s call at 480 x 854), the memory-efficient SDPA kernel does the attention in 0.25 s.
+    The attention scale is folded into the q projection.
     """
-    from fastforks._optimize.conv_ops import lin  # noqa: PLC0415 - loads the fvm_conv kernels (kernels mode only)
+    from fastforks._optimize.conv_ops import GELU_TANH, lin  # noqa: PLC0415 - loads the fvm_conv kernels (kernels mode only)
 
     blk = m.block
     at, mlp, heads = blk.attn, blk.mlp, blk.attn.heads
     eps1, eps2 = blk.norm1.eps, blk.norm2.eps
-    sdpa = torch.cuda.get_device_capability(at.to_q.weight.device) == _ORIN
     scale = (at.to_q.out_features // heads) ** -0.5
     wqkv = _w(torch.cat([at.to_q.weight * scale, at.to_kv.weight]))
     bqkv = _b(torch.cat([at.to_q.bias * scale, at.to_kv.bias]))
@@ -312,39 +304,44 @@ def _cnblock1d(m: CNBlock1d) -> Callable[[torch.Tensor, int], torch.Tensor]:
     @torch.autocast("cuda", enabled=False)  # fp16 LayerNorm / softmax outputs (float32 statistics)
     def forward(x: torch.Tensor, s: int) -> torch.Tensor:
         bs, c, h, w = x.shape
-        t = x.half().reshape(bs // s, s, c, h * w).permute(0, 3, 1, 2).reshape(-1, s, c)  # (b h w) s c
-        n = t.shape[0]
+        t = x.half().permute(0, 2, 3, 1).reshape(-1, s, h * w, c).transpose(1, 2).contiguous().view(-1, s, c)
+        n = t.shape[0]  # b h w
         qkv = lin(F.layer_norm(t, (c,), eps=eps1), wqkv, bqkv).view(n, s, 3, heads, -1).permute(2, 0, 3, 1, 4)
-        if sdpa:
-            q, k, v = (z.contiguous() for z in qkv)
-            with sdpa_kernel(SDPBackend.EFFICIENT_ATTENTION):
-                a = F.scaled_dot_product_attention(q, k, v, scale=1.0)
-        else:
-            a = (qkv[0] @ qkv[1].transpose(-1, -2)).softmax(-1) @ qkv[2]
-        a = a.transpose(1, 2).reshape(n, s, c)
-        y = lin(a, wo, bo, res=t)
+        a = F.scaled_dot_product_attention(*qkv, scale=1.0)
+        del qkv
+        y = lin(a.transpose(1, 2).reshape(n, s, c), wo, bo, res=t)
         y = lin(lin(F.layer_norm(y, (c,), eps=eps2), w1, b1, act=GELU_TANH), w2, b2, res=y)
         t = torch.addcmul(t, ls, y)
-        return t.view(bs // s, h * w, s, c).permute(0, 2, 3, 1).reshape(bs, c, h, w)
+        return t.view(-1, h * w, s, c).transpose(1, 2).reshape(bs, h, w, c).permute(0, 3, 1, 2)
 
     return forward
 
 
+class _Pyramid(CorrPyramid):
+    """`CorrPyramid` on the fused GEMM."""
+
+    @staticmethod
+    def products(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+        """`a @ b / sqrt(C)`, one GEMM per frame."""
+        from fastforks._optimize.conv_ops import lin  # noqa: PLC0415 - loads the fvm_conv kernels (kernels mode only)
+
+        a = (a / a.shape[1] ** 0.5).contiguous()
+        if b.shape[-1] % 8:
+            return a @ b
+        out = b.new_empty((b.shape[0], a.shape[0], b.shape[-1]))
+        for y, w in zip(out, b.mT.contiguous(), strict=True):
+            lin(a, w, out=y)
+        return out
+
+
 def _sample_windows(pyramid: CorrPyramid, coords: torch.Tensor, padding: int) -> torch.Tensor:
-    """Sample in the stored dtype, appending zero channels before the motion encoder's first convolution."""
+    """The windows with `padding` zero channels before the motion encoder's first convolution."""
+    from fastforks.kernels import locotrack_sample  # noqa: PLC0415 - kernels mode only
+
     n, _, h, w = coords.shape
-    centres = coords.permute(0, 2, 3, 1).reshape(-1, 2)
-    offsets = pyramid.delta[:, 0, 0]
-    windows = []
-    for level, corr in enumerate(pyramid.levels):
-        grid = correlation_grid(
-            centres / 2**level, offsets, (corr.shape[-2], corr.shape[-1]), multiply=True, dtype=corr.dtype
-        )
-        values = F.grid_sample(corr, grid, align_corners=True, padding_mode="border")
-        windows.append(values.view(n, h, w, -1))
-    if padding:
-        windows.append(windows[0].new_zeros(n, h, w, padding))
-    return torch.cat(windows, -1).half().permute(0, 3, 1, 2)
+    channels = len(pyramid.levels) * pyramid.delta[..., 0].numel() + padding
+    out = locotrack_sample.windows(pyramid.levels, coords.permute(0, 2, 3, 1).reshape(-1, 2), channels)
+    return out.view(n, h, w, channels).permute(0, 3, 1, 2)
 
 
 class _Update:
@@ -358,9 +355,9 @@ class _Update:
 
     def __init__(self, net: AllTracker) -> None:
         """Repacked fp16 weights of `net`'s update block and heads."""
-        from fastforks._optimize.conv_ops import conv_fused  # noqa: PLC0415 - loads the fvm_conv kernels
+        from fastforks._optimize.conv_ops import RELU, conv_fused  # noqa: PLC0415 - loads the fvm_conv kernels
 
-        self.conv = conv_fused
+        self.conv, self.relu = conv_fused, RELU
         u: UpdateBlock = net.update_block
         me = u.motion_encoder
         self.cc = me.convc1.in_channels
@@ -396,7 +393,7 @@ class _Update:
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:  # fmt: skip
         """`AllTracker.window` on the kernels."""
         s, _, h, w = fmaps.shape
-        corr_fn = CorrPyramid(anchor.half(), fmaps.half())
+        corr_fn = _Pyramid(anchor.half(), fmaps.half())
         ys, xs = torch.meshgrid(
             torch.arange(h, device=anchor.device, dtype=torch.float32),
             torch.arange(w, device=anchor.device, dtype=torch.float32),
@@ -408,23 +405,25 @@ class _Update:
         ctxfeat = ctxfeat + net.time_embed(s).half()[:, :, None, None]
         ctx = self.c(ctxfeat.contiguous(memory_format=CL), self.cmp_ctx)  # compressor context term + bias
         flowfeat = flowfeat.contiguous(memory_format=CL)
-        pad = flows8.new_zeros(s, self.cmp.shape[1] - 2 * DIM - 2, h, w, dtype=torch.float16)
-        zeros6 = flows8.new_zeros(s, 6, h, w, dtype=torch.float16)
+        pad, zeros6 = (
+            torch.zeros((s, c, h, w), device=anchor.device, dtype=torch.float16).contiguous(memory_format=CL)
+            for c in (self.cmp.shape[1] - 2 * DIM - 2, 6)
+        )
         for _ in range(iters):
             corr = _sample_windows(corr_fn, coords1 + flows8, self.ccp - self.cc)
-            fl = flows8.half()
-            cor = self.c(self.c(corr, self.c1, RELU), self.c2, RELU)
-            flo = self.c(self.c(torch.cat([fl, zeros6], 1), self.f1, RELU), self.f2, RELU)
-            mot = self.c(torch.cat([cor, flo], 1), self.mc, RELU)
-            x = torch.cat([flowfeat, mot[:, : DIM - 2], fl, visconfs8.half(), pad], 1)
+            fl, vis = (t.to(torch.float16, memory_format=CL) for t in (flows8, visconfs8))
+            cor = self.c(self.c(corr, self.c1, self.relu), self.c2, self.relu)
+            flo = self.c(self.c(torch.cat([fl, zeros6], 1), self.f1, self.relu), self.f2, self.relu)
+            mot = self.c(torch.cat([cor, flo], 1), self.mc, self.relu)
+            x = torch.cat([flowfeat, mot[:, : DIM - 2], fl, vis, pad], 1)
             x = self.conv(x, self.cmp, None, ctx, [0, 0], [1, 1], 0)
             for attn, conv in zip(self.attn, self.conv2d, strict=True):
                 x = conv(attn(x, s))
             flowfeat = self.c(x, self.final)
-            d = self.c(self.c(flowfeat, self.h1, RELU), self.h2)
+            d = self.c(self.c(flowfeat, self.h1, self.relu), self.h2)
             flows8 = flows8 + d[:, :2].float()
             visconfs8 = visconfs8 + d[:, 2:4].float()
-        return flows8, visconfs8, self.c(self.c(flowfeat, self.u1, RELU), self.u2)
+        return flows8, visconfs8, self.c(self.c(flowfeat, self.u1, self.relu), self.u2)
 
 
 class Kernels(Portable):
@@ -444,13 +443,8 @@ class Kernels(Portable):
                 m.forward = _cnblock2d(m)  # ty: ignore[invalid-assignment]  # per-instance override
                 del m.block, m.layer_scale
         half_weights(net, channels_last=False)
-
-    def __call__(
-        self, frames: Callable[[int], torch.Tensor], n: int, size: tuple[int, int], queries: torch.Tensor
-    ) -> dict[str, torch.Tensor]:
-        """Tracks and visibility of the queries."""
-        with fp16_accumulate():
-            return super().__call__(frames, n, size, queries)
+        cudnn_hacc.load(ctx.device)
+        cudnn_hacc.route_convs(net.modules(), exact=True)
 
     def module(self) -> torch.nn.Module:
         """No exportable module: the blocks run kernel launches."""

@@ -432,7 +432,7 @@ def main() -> int:  # noqa: C901, PLR0912, PLR0915 - one linear pass over every 
         # card text vs numbers
         for mm in re.finditer(
             r"[^.\n]*(not measured|unmeasured|to be measured|TODO)[^.\n]*",
-            re.sub(r"(?m)^\s*#.*$|^.*fp32_accumulate.*$", "", text),
+            re.sub(r"(?m)^\s*#.*$", "", text),
             re.IGNORECASE,
         ):
             prob(ref, "card text", "-", f"card says: {mm.group(0).strip()[:120]}")

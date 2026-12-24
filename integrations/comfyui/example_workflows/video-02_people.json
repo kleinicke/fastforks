@@ -338,7 +338,7 @@
    "properties": {},
    "widgets_values": [
     "person",
-    "grounding-dino-tiny",
+    "dfine-l-coco",
     "sam2.1-hiera-tiny",
     "auto",
     "auto",
@@ -468,7 +468,8 @@
     5.0,
     30.0,
     0.3,
-    4
+    4,
+    "openpose"
    ]
   },
   {

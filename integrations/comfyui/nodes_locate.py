@@ -18,12 +18,10 @@ from .nodes import (
     _mm,
     _Node,
     _out_device,
-    labels,
+    check_model,
     load,
-    model_id,
     model_input,
     node_errors,
-    unlisted,
 )
 from .nodes_geometry import _folder
 from .nodes_pipelines import _backend_tip, _Pipeline
@@ -39,10 +37,10 @@ def _check(cls: type[_Node], backend: str | None, values: dict[str, str | None])
         return msg
     drops = cls.dropdowns()
     for name, value in values.items():
-        if value is None or value in {NO_FEATURES, NO_RETRIEVAL}:
+        if value in {NO_FEATURES, NO_RETRIEVAL}:
             continue
-        if model_id(value) not in {model_id(e) for e in labels(drops[name].ids())}:
-            return unlisted(value, drops[name])
+        if (msg := check_model(value, drops[name])) is not True:
+            return msg
     return True
 
 

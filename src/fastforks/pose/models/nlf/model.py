@@ -18,8 +18,9 @@ from fastforks._core.checkpoint import load_strict
 from fastforks._core.runner import host as host_code
 from fastforks._core.sampling import grid_sample
 from fastforks._optimize import optimize
-from fastforks.pose._runner import Forward, Pose3DRunner, in_buckets
+from fastforks.pose._runner import Forward, Pose3DRunner, direct_capture, in_buckets
 from fastforks.shared.bn_fold import fuse_conv_bn
+from fastforks.shared.cuda_graphs import SmallShapeGraphs
 
 from . import host, net
 
@@ -145,19 +146,28 @@ class Portable(Pose3DRunner):
 class Kernels(Portable):
     """CUDA float16: the network through `fastforks._optimize` (fused conv + SiLU / residual / squeeze-excite).
 
-    The field read-out and the box geometry are the portable ones.
+    The network and the decoding replay a CUDA graph per number of crops where that is faster (one crop: the launches
+    take longer than the kernels). The field read-out and the box geometry are the portable ones.
     """
 
     def __init__(self, ctx: Context) -> None:
         """The portable network, then its optimized version (replaces it: one set of weights)."""
         super().__init__(ctx)
         self.net = optimize(self.net, mode="kernels", device=ctx.device, family="cnn")
+        self.graphs = SmallShapeGraphs(self._eager, pixels=host.SIZE**2, capture_warmup=not direct_capture(ctx))
 
-    def _decoded(self, crops: torch.Tensor) -> torch.Tensor:
+    def release_graphs(self) -> None:
+        """Free the CUDA graphs and their memory pool on the device."""
+        self.graphs.release()
+
+    def _eager(self, crops: torch.Tensor) -> torch.Tensor:
         """Crops -> `[N, 24, 6]`, the features in float16 as in the portable float16 network."""
         native = cast("Callable[[torch.Tensor], torch.Tensor]", self.net.forward_native)  # set by `optimize`
         got = net.decode(native(crops), self.weights, self.biases)
         return torch.cat((got.pixels, got.points, got.uncertainty[..., None]), -1)
+
+    def _decoded(self, crops: torch.Tensor) -> torch.Tensor:
+        return self.graphs(crops)
 
 
 RUNNERS = {"portable": Portable, "kernels": Kernels}

@@ -35,6 +35,8 @@ fold of the original file (an unfolded stand-in computes `x / sqrt(1 + eps) + be
 from __future__ import annotations
 
 import copy
+import itertools
+import re
 from typing import Any, TypeVar, cast
 
 import torch
@@ -147,6 +149,18 @@ def fuse_conv_bn(conv: _C, bn: _BN) -> _C:
     fused.weight = nn.Parameter(w.detach(), conv.weight.requires_grad)
     fused.bias = nn.Parameter(b.detach(), conv.weight.requires_grad)
     return fused
+
+
+def fold_batchnorms(net: torch.nn.Module) -> None:
+    """Fold each eval BatchNorm2d into the conv before it: in a `Sequential`, or `bnN` / `normN` behind `convN`."""
+    for mod in list(net.modules()):
+        named = [(re.sub("^(bn|norm)", "conv", n), n) for n, _ in mod.named_children()]
+        in_order = list(itertools.pairwise(mod._modules)) if isinstance(mod, torch.nn.Sequential) else []  # noqa: SLF001
+        for a, b in named + in_order:
+            conv, bn = getattr(mod, a, None), getattr(mod, b)
+            if isinstance(conv, torch.nn.Conv2d) and isinstance(bn, torch.nn.BatchNorm2d):
+                fold_bn(conv, bn)
+                setattr(mod, b, torch.nn.Identity())
 
 
 def fold_bn(conv: _Conv, bn: _BN, **arith: Any) -> None:  # noqa: ANN401 - fold_conv_bn's keywords

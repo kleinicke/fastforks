@@ -59,7 +59,7 @@ class Kernels(Runner):
     """Our CUDA engine (`fastforks.shared.raft_engine`): no correlation volume, fused GRU and conv epilogues.
 
     The lookup computes the correlation on the fly from a pooled fmap2 pyramid (O(HW) memory); fp16 activations with
-    fp16-accumulate convolutions, fp32 correlation sums and flow state. A repeated input shape up to `_GRAPH_PIXELS`
+    fused convolutions, fp32 correlation sums and flow state. A repeated input shape up to `_GRAPH_PIXELS`
     replays a CUDA graph (`fastforks.shared.cuda_graphs`): the eager pass is launch-bound there.
     """
 
@@ -68,7 +68,7 @@ class Kernels(Runner):
     def __init__(self, ctx: Context) -> None:
         """Build the engine."""
         super().__init__(ctx)
-        from fastforks.kernels import cudnn_hacc, cutlass_conv, raft_flow  # noqa: PLC0415 - needs the kernel libraries
+        from fastforks.kernels import cudnn_hacc, raft_flow  # noqa: PLC0415 - needs the kernel libraries
         from fastforks.shared.raft_engine import Engine  # noqa: PLC0415
 
         d = ctx.device
@@ -76,10 +76,7 @@ class Kernels(Runner):
         check_fits(
             RAFT(LARGE if ctx.params.size == "large" else SMALL).state_dict(), sd, f"{ctx.variant.ref} checkpoint"
         )
-        self.engine = Engine(
-            sd, d, raft_flow.load(d), cutlass_conv.load(d), cudnn_hacc.load(d), ctx.params.iters,
-            large=ctx.params.size == "large",
-        )  # fmt: skip
+        self.engine = Engine(sd, d, raft_flow.load(d), ctx.params.iters, large=ctx.params.size == "large")
         self.adjacent = self.engine.adjacent
         self._graphs = SmallShapeGraphs(
             self.engine,
@@ -87,7 +84,7 @@ class Kernels(Runner):
             graphs=_GRAPHS,
             enabled=ctx.params.cuda_graphs,
             capture_after=cudnn_hacc.capture_after(),
-            capture_warmup=sys.platform != "linux" or cudnn_hacc.BUILD_AFTER > 0,
+            capture_warmup=sys.platform != "linux",
         )
 
     def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:

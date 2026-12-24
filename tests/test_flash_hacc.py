@@ -1,36 +1,40 @@
-"""flash_hacc: fp16-accumulate flash attention agrees with SDPA (head dims 64, 40, 80, 72, 96, 56, padded 32; ragged).
+"""flash_hacc: fp16-accumulate flash attention agrees with SDPA (head dims 8 to 256, masks, packed segments).
 
 The default kernels accumulate the scores in fp32: raw scores beyond the fp16 range (SD2.1 UNets: |q.k| ~ 3e5) must
-stay exact, there and in every caller.
+stay exact, there and in every caller. P V accumulates in fp16 and must not overflow either.
 """
 
 from __future__ import annotations
 
 import itertools
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 import torch
 import torch.nn.functional as F
+from torch.nn.attention import SDPBackend, sdpa_kernel
 
 from fastforks._core.errors import KernelUnavailableError
+from fastforks._core.torch_ops import ops_of, swapped
 from fastforks.kernels import flash_hacc
 from fastforks.shared.midas_beit.net.beit import gen_relative_position_index
 
 
 @pytest.mark.gpu
-@pytest.mark.parametrize("d", [64, 40, 80, 72, 96, 56, 32])
+@pytest.mark.parametrize("d", flash_hacc.DIMS)
 @pytest.mark.parametrize(("nq", "nk"), [(1000, 1000), (333, 77)])
-@pytest.mark.parametrize("tiles", [1, 2])
 @pytest.mark.parametrize("scores", ["fp32", "fp16"])
-def test_matches_sdpa(d: int, nq: int, nk: int, tiles: int, scores: str) -> None:
+def test_matches_sdpa(d: int, nq: int, nk: int, scores: str) -> None:
+    if scores == "fp16" and d > flash_hacc.HEAD_DIM:
+        pytest.skip("fp32 scores only")
     if not torch.cuda.is_available():
         pytest.skip("no CUDA")
     g = torch.Generator("cuda").manual_seed(d + nq)
     h = 3
     qkv = [torch.randn(1, n, h, d, device="cuda", generator=g).half().transpose(1, 2) for n in (nq, nk, nk)]
     try:
-        o = flash_hacc.attention(*qkv, tiles=tiles, fp16_scores=scores == "fp16")
+        o = flash_hacc.attention(*qkv, fp16_scores=scores == "fp16")
     except KernelUnavailableError as e:
         pytest.skip(str(e))
     ref = F.scaled_dot_product_attention(*qkv)
@@ -38,11 +42,123 @@ def test_matches_sdpa(d: int, nq: int, nk: int, tiles: int, scores: str) -> None
     assert (o.float() - ref.float()).abs().max().item() < 5e-3
 
 
+def _launched(
+    monkeypatch: pytest.MonkeyPatch, *args: Any, every: bool = False, **kwargs: Any
+) -> tuple[list[str], torch.Tensor]:
+    """The kernels an SDPA call of a model runs, and its result."""
+    names, launch = [], flash_hacc._launch
+    with monkeypatch.context() as m, torch.inference_mode(), swapped(ops_of(["flash_hacc"], every=every)):
+        m.setattr(flash_hacc, "_launch", lambda name, *a, **k: (names.append(name), launch(name, *a, **k))[1])
+        return names, F.scaled_dot_product_attention(*args, **kwargs)
+
+
+def _masks(b: int, h: int, nq: int, nk: int) -> dict[str, torch.Tensor | None]:
+    keep = torch.rand(b, 1, nq, nk, device="cuda") > 0.3
+    keep[..., 0] = True
+    bias = torch.randn(b, h, nq, nk, device="cuda") * 2
+    return {
+        "none": None,
+        "bool": keep,
+        "keys": keep[:, :, :1],
+        "queries": bias[..., :1].half(),
+        "float32": bias,
+        "heads": bias[:1].half(),
+        "2-D": bias[0, 0].half(),
+        "-inf": bias.masked_fill(~keep, -torch.inf).half(),
+        "strided": bias.transpose(0, 1).contiguous().transpose(0, 1).half(),
+    }
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("d", range(8, 257, 8))
+def test_a_models_attention(d: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every head dim, mask form and tile count of `F.scaled_dot_product_attention` in a `kernels` call."""
+    torch.manual_seed(d)
+    for b, h, nq, nk in ((2, 3, 70, 77), (1, 2, 1, 8), (90, 3, 130, 65)):
+        q, k, v = (torch.randn(b, n, h, d, device="cuda").half().transpose(1, 2) for n in (nq, nk, nk))
+        for name, mask in _masks(b, h, nq, nk).items():
+            launched, out = _launched(monkeypatch, q, k, v, mask, scale=0.2, every=True)
+            floats = mask if mask is None or mask.dtype is torch.bool else mask.float()
+            with sdpa_kernel(SDPBackend.MATH):
+                want = F.scaled_dot_product_attention(q.float(), k.float(), v.float(), floats, scale=0.2)
+            assert len(launched) == 1, name
+            assert out.shape == want.shape
+            assert (out.float() - want).abs().max() < 2e-3 * v.abs().max(), (name, b)
+
+
+@pytest.mark.gpu
+def test_which_calls_the_kernels_take(monkeypatch: pytest.MonkeyPatch) -> None:
+    """fp16 inference calls; PyTorch's function for all others, with its results."""
+    q = torch.randn(2, 8, 2048, 64, device="cuda").half()
+
+    def launched(*args: Any, every: bool = False, **kwargs: Any) -> bool:
+        names, out = _launched(monkeypatch, *args, every=every, **kwargs)
+        with sdpa_kernel(SDPBackend.MATH):  # the others fault on unaligned tensors
+            want = F.scaled_dot_product_attention(*args, **kwargs)
+        assert (out.float() - want.float()).abs().max() < 5e-3
+        assert (out.shape, out.dtype) == (want.shape, want.dtype)
+        return bool(names)
+
+    assert launched(q, q, q)
+    assert launched(q[0], q[0], q[0], torch.ones(2048, 2048, device="cuda", dtype=torch.bool))  # 3-D, a 2-D mask
+    assert launched(*(torch.randn(8193, device="cuda").half()[1:].view(1, 1, 128, 64).expand(64, 8, -1, -1),) * 3)
+    assert not launched(q.float(), q.float(), q.float())
+    assert not launched(q, q, q, is_causal=True)
+    assert not launched(q[:1, :, :64], q[:1, :, :64], q[:1, :, :64])  # a short call
+    assert launched(q[:1, :, :64], q[:1, :, :64], q[:1, :, :64], every=True)
+    assert not launched(q[:1, :, :1], q[:1], q[:1])  # few queries, long keys: PyTorch splits the keys
+    assert not launched(q[..., :60], q[..., :60], q[..., :60])
+    more = torch.ones(2, 1, 2048, 2048, device="cuda", dtype=torch.bool)
+    with swapped(flash_hacc.TORCH_OPS), pytest.raises(RuntimeError, match="must match"):  # as PyTorch
+        F.scaled_dot_product_attention(q[:1], q[:1], q[:1], more)
+    with torch.autocast("cuda"):
+        assert launched(q.float(), q.float(), q.float())
+    x = torch.randn(1, 8, 2048, 64, device="cuda", requires_grad=True)
+    with torch.enable_grad(), swapped(flash_hacc.TORCH_OPS), torch.autocast("cuda"):
+        assert F.scaled_dot_product_attention(x, x, x).requires_grad
+    with torch.inference_mode(), swapped(flash_hacc.TORCH_OPS):
+        assert F.scaled_dot_product_attention(q[:0], q[:0], q[:0]).shape == (0, 8, 2048, 64)
+        assert F.scaled_dot_product_attention(q[:, :, :0], q, q).shape == (2, 8, 0, 64)
+        assert not F.scaled_dot_product_attention(q, q[:, :, :0], q[:, :, :0]).any()
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize(("nq", "nk", "few"), [(8, 4096, True), (1024, 8, True), (8, 100, False), (600, 600, False)])
+def test_float32_attention_of_few_rows(nq: int, nk: int, few: bool) -> None:  # noqa: FBT001
+    q, k, v = (torch.randn(2, 8, n, 16, device="cuda") for n in (nq, nk, nk))
+    with torch.inference_mode():
+        assert flash_hacc._few(q, k, every=True) == few
+        for scale in (None, 0.5):
+            ref = F.scaled_dot_product_attention(q, k, v, scale=scale)
+            got = flash_hacc.scaled_dot_product_attention(q, k, v, scale=scale, every=True)
+            torch.testing.assert_close(got, ref, rtol=0, atol=2e-5)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("d", [8, 40, 64, 72, 128, 192, 256])
+def test_large_values_do_not_overflow(d: int) -> None:
+    """Equal scores and v ~ 6e3: the plain sum over a tile of 64 keys is 6 times the fp16 range."""
+    q = torch.ones(2, 3, 300, d, device="cuda").half()
+    v = (5e3 + 2e3 * torch.rand(2, 3, 300, d, device="cuda")).half()
+    ref = F.scaled_dot_product_attention(*map(torch.Tensor.float, (q, q, v)))
+    torch.testing.assert_close(flash_hacc.attention(q, q, v).float(), ref, rtol=2e-3, atol=0)
+
+
+@pytest.mark.gpu
+def test_a_query_without_keys_is_zero() -> None:
+    q = torch.randn(1, 2, 100, 64, device="cuda").half()
+    keep = torch.ones(1, 1, 100, 100, dtype=torch.bool, device="cuda")
+    keep[:, :, 7] = False
+    keep[:, :, 9, :64] = False
+    out = flash_hacc.attention(q, q, q, bias=flash_hacc._rows(keep, 100))
+    ref = F.scaled_dot_product_attention(q.float(), q.float(), q.float(), attn_mask=keep)
+    assert not out[:, :, 7].any()
+    torch.testing.assert_close(out.float(), ref, rtol=0, atol=5e-3)
+
+
 @pytest.mark.gpu
 @pytest.mark.parametrize("cross", [False, True])
-@pytest.mark.parametrize("tiles", [1, 2])
-@pytest.mark.parametrize("scores", ["fp32", "fp16"])
-def test_varlen_equals_per_segment_attention(*, cross: bool, tiles: int, scores: str) -> None:
+def test_varlen_equals_per_segment_attention(*, cross: bool) -> None:
     """Packed segments (LightGlue's sides `[m_0, n_0, m_1, n_1, ...]`), strided q / k / v: each segment's queries
     over its own keys or (`cross`) its partner's give the bits of `attention` on that segment alone."""
     if not torch.cuda.is_available():
@@ -50,22 +166,19 @@ def test_varlen_equals_per_segment_attention(*, cross: bool, tiles: int, scores:
     lens = [300, 1, 700, 513, 64, 130]
     cu = [0, *itertools.accumulate(lens)]
     keys = [j ^ 1 if cross else j for j in range(len(lens))]
-    g = torch.Generator("cuda").manual_seed(tiles + 2 * cross)
+    g = torch.Generator("cuda").manual_seed(1 + 2 * cross)
     qkv = torch.randn(cu[-1], 3, 4, 64, device="cuda", generator=g).half() * 2
     q, k, v = qkv.unbind(1)  # row stride 768
     layout = [
         torch.tensor(t, device="cuda", dtype=torch.int32) for t in (cu, [cu[j] for j in keys], [lens[j] for j in keys])
     ]
-    fp16 = scores == "fp16"
     try:
-        out = flash_hacc.varlen(q, k, v, *layout, max(lens), tiles=tiles, fp16_scores=fp16)
+        out = flash_hacc.varlen(q, k, v, *layout, max(lens))
     except KernelUnavailableError as e:
         pytest.skip(str(e))
     for s, j in enumerate(keys):
         a, b, c, e = cu[s], cu[s + 1], cu[j], cu[j + 1]
-        ref = flash_hacc.attention(
-            *(t[None].transpose(1, 2) for t in (q[a:b], k[c:e], v[c:e])), tiles=tiles, fp16_scores=fp16
-        )
+        ref = flash_hacc.attention(*(t[None].transpose(1, 2) for t in (q[a:b], k[c:e], v[c:e])))
         assert torch.equal(out[a:b], ref[0].transpose(0, 1)), s
 
 
@@ -98,9 +211,8 @@ def test_varlen_rejects_other_layouts(change: dict[str, torch.Tensor]) -> None:
 
 @pytest.mark.gpu
 @pytest.mark.parametrize(("kh", "kw"), [(17, 24), (8, 10)])
-@pytest.mark.parametrize("tiles", [1, 2])
 @pytest.mark.parametrize("scores", ["fp32", "fp16"])
-def test_rel_pos_matches_dense_bias(kh: int, kw: int, tiles: int, scores: str) -> None:
+def test_rel_pos_matches_dense_bias(kh: int, kw: int, scores: str) -> None:
     if not torch.cuda.is_available():
         pytest.skip("no CUDA")
     g = torch.Generator("cuda").manual_seed(kh * kw)
@@ -109,7 +221,7 @@ def test_rel_pos_matches_dense_bias(kh: int, kw: int, tiles: int, scores: str) -
     rel_h = (torch.randn(b, h, n, kh, device="cuda", generator=g) * 0.5).half()
     rel_w = (torch.randn(b, h, n, kw, device="cuda", generator=g) * 0.5).half()
     try:
-        o = flash_hacc.attention_rp(q, k, v, rel_h, rel_w, kw, tiles=tiles, fp16_scores=scores == "fp16")
+        o = flash_hacc.attention_rp(q, k, v, rel_h, rel_w, kw, fp16_scores=scores == "fp16")
     except KernelUnavailableError as e:
         pytest.skip(str(e))
     keys = torch.arange(n, device="cuda")
@@ -165,7 +277,7 @@ def test_large_scores_stay_exact(d: int) -> None:
 
 @pytest.mark.gpu
 def test_sd2_self_attention_large_scores() -> None:
-    """The SD2 fast path (flash from FLASH_MIN_TOKENS tokens) equals the module's own SDPA attention at SD2.1 scales."""
+    """The SD2 fast path during a `kernels` call equals the module's own SDPA attention at SD2.1 scales."""
     if not torch.cuda.is_available():
         pytest.skip("no CUDA")
     from fastforks.shared.sd2.net import fast, unet  # noqa: PLC0415 - GPU-only test
@@ -175,12 +287,26 @@ def test_sd2_self_attention_large_scores() -> None:
     with torch.no_grad():
         a.to_q.weight.mul_(60)
         a.to_k.weight.mul_(8)
-    x = torch.randn(2, fast.FLASH_MIN_TOKENS + 512, 320, device="cuda").half()
+    x = torch.randn(2, 1536, 320, device="cuda").half()
     try:
         with torch.inference_mode():
-            o = fast.Fast.self_attention(SimpleNamespace(gemm=None), SimpleNamespace(attn1=a), x)
+            with swapped(flash_hacc.TORCH_OPS):
+                o = fast.Fast.self_attention(SimpleNamespace(gemm=None), SimpleNamespace(attn1=a), x)
             o, ref = a.to_out[0](o), a(x)
     except KernelUnavailableError as e:
         pytest.skip(str(e))
     assert torch.isfinite(o).all()
     assert (o.float() - ref.float()).abs().max().item() < 2e-2 * ref.abs().max().item()
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize(("keys", "d"), [(49, 32), (64, 48), (196, 40), (256, 128)])
+def test_window_attention_rounds_like_pytorch(keys: int, d: int) -> None:
+    """Few keys and a bias: the partial sum of 64 keys is the output, so it must not round in fp16."""
+    torch.manual_seed(keys)
+    q, k, v = (torch.randn(16, 4, keys, d, device="cuda").half() for _ in range(3))
+    bias = torch.randn(1, 4, keys, keys, device="cuda").half()
+    exact = F.scaled_dot_product_attention(q.double(), k.double(), v.double(), attn_mask=bias.double())
+    ours = flash_hacc.attention(q, k, v, bias=flash_hacc._rows(bias, keys))
+    theirs = F.scaled_dot_product_attention(q, k, v, attn_mask=bias)
+    assert (ours - exact).norm() < 1.05 * (theirs - exact).norm()

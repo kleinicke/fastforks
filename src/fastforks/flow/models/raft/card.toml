@@ -46,7 +46,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["raft_flow", "cutlass_conv", "cudnn_hacc"]
+kernels = ["raft_flow", "cudnn_hacc", "fvm_conv", "gru_conv"]
 # CUDA graphs (kernels): the engine's pass is launch-bound on small inputs; batch x padded H x W <= 1M replays a CUDA
 # graph, captured on a shape's 4th call, at most 2 shapes per model (Windows RTX 5060 Ti, ms: raft-small 544x960
 # 15.2 -> 10.1, 720x1280 20.5 -> 16.2; raft-large 544x960 25.0 -> 23.9). The graph pool stays reserved (raft-large

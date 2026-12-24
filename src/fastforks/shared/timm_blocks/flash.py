@@ -43,7 +43,7 @@ def _block_forward(self: Block, x: torch.Tensor) -> torch.Tensor:
     q, kk, v = k.gemm(self.norm1(x), a.qkv.weight, a.qkv.bias).view(b, n, 3, a.num_heads, d).unbind(2)
     flash = cast("Flash64", a.flash)  # set by `use_flash_attention`
     x = k.gemm(flash(q, kk, v, d**-0.5).view(b, n, c), a.proj.weight, a.proj.bias, res=x.contiguous())
-    hid = k.gemm(self.norm2(x), m.fc1.weight, m.fc1.bias, act=k.gelu)
+    hid = k.gemm(self.norm2(x), m.fc1.weight, m.fc1.bias, act="gelu")
     return k.gemm(hid, m.fc2.weight, m.fc2.bias, res=x, out=x)
 
 
@@ -52,8 +52,8 @@ def use_flash_attention(model: nn.Module, variant: str = "hh", fused: DptFused |
 
     q, k and v are read as views of the packed qkv (SDPA's input needs a permute and its output a transpose copy).
     The `Flash64` probes its first launches and widens its accumulation if one overflows (see `fastbb.Flash64`).
-    `fused`: every timm `Block` (Linear MLP, no layer scale) also runs its GEMMs on this `dpt_fused` library (fp16
-    accumulation, bias / GELU / residual in the epilogues). Returns the number of attention modules changed.
+    `fused`: every timm `Block` (Linear MLP, no layer scale) also runs its GEMMs on this `dpt_fused` library (bias /
+    GELU / residual in the epilogues). Returns the number of attention modules changed.
 
     Raises:
         TypeError: An attention has q / k norms.

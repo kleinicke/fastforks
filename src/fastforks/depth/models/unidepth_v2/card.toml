@@ -36,7 +36,7 @@ mps_dtypes = ["float32"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["fastbb", "cudnn_hacc", "dpt_fused"]
+kernels = ["fastbb", "cudnn_hacc", "fvm_conv", "dpt_fused", "torch_ln", "flash_hacc", "torch_resize"]
 
 [[papers]]
 title = "UniDepthV2: Universal Monocular Metric Depth Estimation Made Simpler"

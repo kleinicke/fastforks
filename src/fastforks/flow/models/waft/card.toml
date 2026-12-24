@@ -32,7 +32,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["igev", "cutlass_conv", "cudnn_hacc", "fastbb", "dpt_fused"]
+kernels = ["igev", "cudnn_hacc", "fvm_conv", "fastbb", "dpt_fused", "torch_ln", "torch_resize"]
 
 [[papers]]
 title = "WAFT: Warping-Alone Field Transforms for Optical Flow"

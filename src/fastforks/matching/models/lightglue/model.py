@@ -131,7 +131,7 @@ class Portable(Runner):
     with_extractor = True  # False: the runner brings its own extractor (MLX DISK)
     packed_half = False  # the packed matcher's GEMMs on float16 operands (`fastforks.shared.lightglue.prepare`)
     packed_fused = False  # its elementwise steps in `lightglue_ops` kernels
-    packed_hacc = False  # its GEMMs and attention with float16 accumulation (`vit_gemm`, `flash_hacc`)
+    packed_hacc = False  # its GEMMs on `vit_gemm`, its attention on `flash_hacc`
     _packed: Weights | None = None
 
     def __init__(self, ctx: Context) -> None:
@@ -194,8 +194,8 @@ class Kernels(Portable):
     On CUDA, LightGlue runs as the packed forward (`match_many`, also for one pair) with float16 GEMM operands and
     float32 accumulation; the rotary split, the FFN's LayerNorm + GELU and the residual adds run in `lightglue_ops`
     kernels (the PyTorch ops' bits on the same GEMM products; the GEMMs run without their bias epilogue). In float16
-    (the default) the GEMMs accumulate in float16 (`vit_gemm`, with the bias and the rotary encoding in the epilogue)
-    and the attention multiplies P V with float16 accumulation (`flash_hacc`), on the float32 residual stream.
+    (the default) the GEMMs run on `vit_gemm` (the bias and the rotary encoding in the epilogue) and the attention on
+    `flash_hacc` (P V accumulated in float16), on the float32 residual stream.
 
     ALIKED's feature extractor replays from a CUDA graph per input size (`cuda_graphs`). Scoring and NMS run
     outside the graph to reduce the memory its pool retains. The full-size descriptor map is not formed

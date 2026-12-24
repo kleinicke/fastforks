@@ -34,7 +34,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["fastbb", "dpt_fused"]
+kernels = ["fastbb", "dpt_fused", "torch_ln", "torch_resize"]
 
 [[papers]]
 title = "UniK3D: Universal Camera Monocular 3D Estimation"

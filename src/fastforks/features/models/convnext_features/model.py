@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any, cast
 import torch
 import torch.nn.functional as F
 
-from fastforks._core.half import fp16_accumulate, graph_sized
+from fastforks._core.half import fp16_accumulate
 from fastforks._optimize import optimize
 from fastforks.features._runner import Forward, Runner
 from fastforks.shared import libnet
@@ -90,7 +90,7 @@ class Kernels(Runner):
         super().__init__(ctx)
         net = _network(ctx)
         self.hidden_size, self.num_layers = net.num_features, len(net.stages)
-        self.trunk = Trunk(net, ctx.device, dw_ln="dw_conv" in ctx.card.kernel_libs_on(ctx.device))
+        self.trunk = Trunk(net, ctx.device)
         self.norm = tuple(t.detach().float().to(ctx.device) for t in (net.head.norm.weight, net.head.norm.bias))
         self._graphs = SmallShapeGraphs(self._forward, pixels=_GRAPH_PIXELS, graphs=_GRAPHS)
 
@@ -105,12 +105,11 @@ class Kernels(Runner):
     def release_graphs(self) -> None:
         """Free the CUDA graphs and their memory pool on the device."""
         self._graphs.release()
-        self.trunk.release()
 
     def __call__(self, image: torch.Tensor, layers: tuple[int, ...]) -> dict[str, torch.Tensor]:
         """Features of a resized, normalised batch (`layers` is always empty: the card has no hidden_states)."""
         del layers
-        with torch.autocast("cuda", enabled=False), fp16_accumulate(), graph_sized():
+        with torch.autocast("cuda", enabled=False):
             out = self._graphs(image)
         return {"last_hidden_state": out[:, 1:], "pooler_output": out[:, 0]}
 

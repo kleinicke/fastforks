@@ -1,14 +1,14 @@
 """DAT: the two gated features fused into the projection's input; the rectangle-window attention in one pass.
 
 `overlap_attention`: HAT's overlapping cross-attention (keys / values from a larger window) by the same kernel.
-`pixel_shuffle`: the Swin super-resolution upsamplers' bias add and shuffle in one pass.
+`pixel_shuffle`: the shuffle of the Swin super-resolution upsamplers without layout copies.
 """
 
 from pathlib import Path
 
 import torch
 
-from fastforks._core.kernels import cubin_library, linear
+from fastforks._core.kernels import cubin_library, linear, shared_memory
 
 SIGNATURES = {
     "interaction": "pppppiilllllll",
@@ -17,8 +17,8 @@ SIGNATURES = {
     "win_heads16v": "pppllllllliiiiiiiiifiiii",
     "win_heads32v": "pppllllllliiiiiiiiifiiii",
     "overlap_heads32v": "pppllllllliiiiiiifi",
-    "shuffle_bias2": "pppiil",
-    "shuffle_bias3": "pppiil",
+    "shuffle2": "ppiil",
+    "shuffle3": "ppiil",
 }
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 
@@ -138,14 +138,19 @@ def window_attention(  # noqa: PLR0913, PLR0917 - the window geometry
     )
 
 
-def overlap_supported(d: int, window: int, overlap: int) -> bool:
-    """Whether `overlap_attention` covers head size `d`, `window`² queries and `overlap`² keys (99 KB shared memory)."""
+def _overlap_smem(window: int, overlap: int) -> int:
+    return 2 * overlap**2 * (32 + 8) * 2 + (window + overlap - 1) ** 2 * 4  # K, V and the table
+
+
+def overlap_supported(d: int, window: int, overlap: int, device: torch.device) -> bool:
+    """Whether `overlap_attention` covers head size `d`, `window`² queries and `overlap`² keys on `device`."""
     return (
         d % 8 == 0
         and 0 < d <= 32  # noqa: PLR2004 - the largest shared-memory head
         and window in {8, 16}
-        and window <= overlap <= 24  # noqa: PLR2004 - K, V and the table in shared memory
+        and window <= overlap <= 24  # noqa: PLR2004 - the kernel's largest table
         and overlap % 8 == 0
+        and _overlap_smem(window, overlap) <= shared_memory(device)
     )
 
 
@@ -178,7 +183,7 @@ def overlap_attention(  # noqa: PLR0913, PLR0917 - the window geometry
         or table.shape != (heads, (window + overlap - 1) ** 2)
         or out.shape != (b, h, w, c)
         or c != heads * d
-        or not overlap_supported(d, window, overlap)
+        or not overlap_supported(d, window, overlap, qkv.device)
         or h % window
         or w % window
         or not 0 <= first <= hk - h
@@ -210,12 +215,12 @@ def overlap_attention(  # noqa: PLR0913, PLR0917 - the window geometry
         first,
         float(scale),
         heads,
-        smem=2 * overlap**2 * (32 + 8) * 2 + table.shape[1] * 4,  # K, V and the table
+        smem=_overlap_smem(window, overlap),
     )
 
 
-def pixel_shuffle(x: torch.Tensor, scale: int, bias: torch.Tensor | None = None) -> torch.Tensor:
-    """`nn.PixelShuffle(scale)(x + bias)` of a channels-last fp16 map in one pass, the result channels-last."""
+def pixel_shuffle(x: torch.Tensor, scale: int) -> torch.Tensor:
+    """`nn.PixelShuffle(scale)(x)` of a channels-last fp16 map in one pass, the result channels-last."""
     n, k, h, w = x.shape
     c = k // scale**2
     if (
@@ -225,20 +230,10 @@ def pixel_shuffle(x: torch.Tensor, scale: int, bias: torch.Tensor | None = None)
         or x.dtype != torch.float16
         or not x.is_contiguous(memory_format=torch.channels_last)
         or x.data_ptr() % 16
-        or (
-            bias is not None
-            and (
-                bias.shape != (k,)
-                or bias.dtype != x.dtype
-                or bias.device != x.device
-                or not bias.is_contiguous()
-                or bias.data_ptr() % 16
-            )
-        )
     ):
-        msg = "Expected a channels-last fp16 map of 8n * scale² channels (scale 2 or 3) and its aligned bias"
+        msg = "Expected a channels-last fp16 map of 8n * scale² channels (scale 2 or 3)"
         raise ValueError(msg)
     y = torch.empty((n, c, h * scale, w * scale), device=x.device, dtype=x.dtype, memory_format=torch.channels_last)
     count = n * h * w * (c // 8)
-    load(x.device).launch(f"shuffle_bias{scale}", *linear(count), x, y, bias, w, c, count)
+    load(x.device).launch(f"shuffle{scale}", *linear(count), x, y, w, c, count)
     return y

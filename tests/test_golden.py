@@ -16,7 +16,6 @@ boolean option named like a stored output (MoGe `normals`) is on.
 from __future__ import annotations
 
 import ast
-import contextlib
 import datetime as dt
 import gc
 import hashlib
@@ -62,7 +61,6 @@ from fastforks._core.errors import BackendUnavailableError, WeightsDownloadError
 from fastforks._core.image import to_rgb_batch
 from fastforks._core.preprocess import resize_crop, scale
 from fastforks._core.tasks import spec
-from fastforks.kernels import cudnn_hacc
 from fastforks.promptable_segmentation._api import _normalised
 from synth import clip, clip_prompts, concepts, image, pair, prompt_kwargs, prompts, scene, size, texts
 
@@ -251,8 +249,7 @@ def run(  # noqa: PLR0913 - the golden run's settings
     """The model's output maps of each call on the golden's input, and its backend.
 
     The input is the synthetic image / pair, or the real image a golden stores as `input` (RGB; `want` supplies it).
-    `built`: a second call with every `cudnn_hacc` plan built at once (the first call of a new size runs torch
-    convolutions; see `fastforks.kernels.cudnn_hacc`).
+    `built`: a second call too, with the plans and tables the first one built.
     """
     m = API[TASK[ref]].load(ref, mode=mode, device=device, dtype=dtype, **(opts or {}))
     return calls_of(m, ref, want, built=built)
@@ -264,8 +261,7 @@ def calls_of(
     """`run` on a loaded model `m`."""
     calls = [forward(m, ref, want)]
     if built:
-        with _plans_at_once():
-            calls.append(forward(m, ref, want))
+        calls.append(forward(m, ref, want))
     return [c for c, _ in calls], calls[-1][1]
 
 
@@ -277,15 +273,6 @@ def _scene(m: Any) -> tuple[Any, dict[str, torch.Tensor]]:
     maps = {k: getattr(r, k) for k in spec("multiview").standard if k not in {*given, "gaussians"}} | dict(r.extras)
     g = r.gaussians  # feed-forward splatting: the per-pixel Gaussians (golden option voxel_size = 0)
     return r, maps | ({f"gaussians.{k}": getattr(g, k) for k in multiview.Gaussians.__dataclass_fields__} if g else {})
-
-
-@contextlib.contextmanager
-def _plans_at_once() -> Any:
-    old, cudnn_hacc.BUILD_AFTER = cudnn_hacc.BUILD_AFTER, 0
-    try:
-        yield
-    finally:
-        cudnn_hacc.BUILD_AFTER = old
 
 
 def forward(m: Any, ref: str, want: dict[str, np.ndarray] | None) -> tuple[dict[str, torch.Tensor], Any]:  # noqa: C901, PLR0912, PLR0915 - one branch per task
@@ -901,8 +888,6 @@ def test_mlx_graph_switch(ref, monkeypatch):
 
 
 def _manifest(lib: str) -> kernels.KernelManifest | None:
-    if lib == "cudnn_hacc":  # its binary only builds cuDNN's plans on the host (the ctypes path's plans, see
-        return None  # test_native_build_gives_the_ctypes_plan): validated per cuDNN version, like its tag
     path = kernels.platform_manifest(Path(kernels.__file__).parents[1] / "kernels" / lib / "manifest.toml")
     return kernels.read_manifest(path) if path.is_file() else None  # None: cuDNN libraries (tagged by version)
 
@@ -1066,7 +1051,7 @@ def test_wrapper_symbols():
     assert _wrapper_symbols("vol_norm", symbols, "no wrapper named") == set()
     flash = set(_manifest("flash_hacc").symbols)  # f-string launch names: the symbols each can form
     attention = _wrapper_symbols("flash_hacc", flash, "flash_hacc.attention(q, k, v)")
-    assert {"flash64s_m1", "flash40_m2", "flash64s_rp_m1"} <= attention
+    assert {"flash64s", "flash40b", "flash64s_rp"} <= attention
     assert not any(s.startswith("varlen") for s in attention)
     assert _wrapper_symbols("flash_hacc", flash, "flash_hacc.varlen(q)") == {s for s in flash if s.startswith("varlen")}
 

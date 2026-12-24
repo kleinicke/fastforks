@@ -1,7 +1,7 @@
 """Build kernel-library binaries (one per target) and regenerate their `manifest.toml`.
 
     uv sync --group kernels
-    uv run python tools/build_kernels.py [LIB ...] [--cutlass DIR] [--jobs N] [--cuda-home DIR] [--ccbin GCC]
+    uv run python tools/build_kernels.py [LIB ...] [--jobs N] [--cuda-home DIR] [--ccbin GCC]
 
 Binaries go to `build/kernels/<lib>/` (point `FASTFORKS_KERNEL_PATH` at `build/kernels` to use them before they
 are published). The default toolkit is the pip `nvidia-cuda-nvcc` of the `kernels` dependency group (local
@@ -58,9 +58,6 @@ JETSON = sys.platform == "linux" and platform.machine() == "aarch64"
 JETSON_TARGETS = ["sm_87", "compute_87"]  # every Jetson Orin; the PTX is JIT-compiled on newer aarch64 GPUs (Thor)
 # Fixed, so every checkout compiles the same source path; build_lib refuses it unless it is ours and private.
 STAGE = Path(r"C:\fastforks-build" if WINDOWS else "/tmp/fastforks-build")  # noqa: S108 - owner (and mode) checked
-# Windows stand-ins for POSIX headers some sources include (`<dlfcn.h>`): on the include path of the DLL builds that
-# use them, so the shared sources and the Linux build ids stay unchanged.
-WIN_INCLUDE = ROOT / "tools" / "win_include"
 
 
 def _check_stage() -> None:
@@ -223,14 +220,6 @@ def host_toolchain(nvcc_build: str, ccbin: str, glibc_patch: bool, msvc: dict[st
     }
 
 
-def cutlass_version(cutlass: Path) -> tuple[str, bytes]:
-    """(`major.minor.patch` + commit if a git checkout, bytes of `version.h`) of a CUTLASS checkout."""
-    header = (cutlass / "include" / "cutlass" / "version.h").read_bytes()
-    ver = ".".join(v.decode() for v in re.findall(rb"#define CUTLASS_(?:MAJOR|MINOR|PATCH) (\d+)", header))
-    git = subprocess.run(["git", "-C", cutlass, "rev-parse", "HEAD"], capture_output=True, text=True, check=False)
-    return (f"{ver} {git.stdout.strip()}" if git.returncode == 0 else ver), header
-
-
 def gencode(target: str) -> str:
     kind, num = target.split("_")
     return f"-gencode=arch=compute_{num},code={kind}_{num}"
@@ -276,7 +265,7 @@ def refresh_symbols(*names: str) -> None:
 
 
 def nvcc_cmd(  # noqa: PLR0913, PLR0917 - internal helper, all inputs needed
-    cuda: Path, src_dir: Path, cfg: dict, target: str, out: Path, cutlass: Path | None, ccbin: str, exports: Path
+    cuda: Path, src_dir: Path, cfg: dict, target: str, out: Path, ccbin: str, exports: Path
 ) -> list[str]:
     host = [] if WINDOWS else [f"-ccbin={ccbin}"]  # Windows: the vcvars environment's cl.exe (--use-local-env)
     cmd = [str(cuda / "bin" / "nvcc"), *host, *cfg["flags"], gencode(target), f"-I{cuda_include(cuda)}"]
@@ -336,8 +325,8 @@ def nvcc_cmd(  # noqa: PLR0913, PLR0917 - internal helper, all inputs needed
             f"-ffile-prefix-map={src_dir}=.",
             "-Xlinker",
             "--strip-all",  # same bytes from every checkout and run; ctypes needs only the dynamic symbols
-            # CUTLASS's trace.h includes <iostream>, which ties the library to the build compiler's libstdc++ (GCC 14:
-            # GLIBCXX_3.4.32, newer than e.g. Ubuntu 22.04's); the ctypes C ABI shares no C++ objects with the caller.
+            # No tie to the build compiler's libstdc++ (GCC 14: GLIBCXX_3.4.32, newer than e.g. Ubuntu 22.04's); the
+            # ctypes C ABI shares no C++ objects with the caller.
             "-Xcompiler",
             "-static-libstdc++",
             "-Xcompiler",
@@ -345,20 +334,17 @@ def nvcc_cmd(  # noqa: PLR0913, PLR0917 - internal helper, all inputs needed
             "-Xlinker",
             f"--version-script={exports}",  # export only our C API, not the static libstdc++ copy
         ]
-    if "cutlass" in cfg.get("needs", []):
-        if cutlass is None or not (cutlass / "include" / "cutlass" / "cutlass.h").is_file():
-            sys.exit("this library needs the CUTLASS v4.7.1 headers: --cutlass DIR")
-        trim = f"/d1trimfile:{cutlass}\\" if WINDOWS else f"-ffile-prefix-map={cutlass}=cutlass"
-        cmd += [f"-I{cutlass / 'include'}", "-Xcompiler", trim]
-    if WINDOWS and win_shims(src_dir, cfg):
-        cmd.append(f"-I{WIN_INCLUDE}")
-    return [*cmd, "-o", str(out), *(str(src_dir / s) for s in cfg["sources"])]
+    return [*cmd, "-o", str(out), *(str(src_dir / s) for s in cfg["sources"] if s.endswith(".cu"))]
 
 
-def win_shims(lib_dir: Path, cfg: dict) -> list[Path]:
-    """The `tools/win_include` headers (POSIX headers MSVC lacks, e.g. `<dlfcn.h>`) the library's sources include."""
-    text = "\n".join((lib_dir / s).read_text(encoding="utf-8") for s in cfg["sources"])
-    return [p for p in sorted(WIN_INCLUDE.glob("*.h")) if re.search(rf"#include\s*<{re.escape(p.name)}>", text)]
+def stack_frames(path: Path, cuda: Path) -> str:
+    """The kernels of a binary with a stack frame: a run-time indexed array or spilled registers, slow in a hot loop."""
+    tool = shutil.which("cuobjdump", path=f"{cuda / 'bin'}{os.pathsep}{os.environ.get('PATH', '')}")
+    if tool is None:  # the pip and conda-forge toolkits come without it
+        return "unknown (no cuobjdump)"
+    elf = subprocess.run([tool, "-elf", path], check=False, capture_output=True, text=True).stdout
+    frames = re.findall(r"function: (\w+)\(0x\w+\)\s+frame size: 0x(\w+)", elf)
+    return ", ".join(f"{kernel} {int(size, 16)} B" for kernel, size in frames if int(size, 16)) or "none"
 
 
 def lf_bytes(path: Path) -> bytes:
@@ -366,17 +352,10 @@ def lf_bytes(path: Path) -> bytes:
     return path.read_bytes().replace(b"\r\n", b"\n")
 
 
-def build_hashes(
-    lib_dir: Path, cfg: dict, tk: str, toolchain: dict[str, str], cutlass: Path | None
-) -> tuple[str, hashlib._Hash]:
-    """(build id, sources hash) of a library; adds the CUTLASS version to `toolchain` when it needs CUTLASS."""
+def build_hashes(lib_dir: Path, cfg: dict, tk: str, toolchain: dict[str, str]) -> tuple[str, hashlib._Hash]:
+    """(build id, sources hash) of a library."""
     h = hashlib.sha256(lf_bytes(lib_dir / "build.toml") + tk.encode() + RECIPE.encode())
-    if "cutlass" in cfg.get("needs", []) and cutlass is not None:
-        toolchain["cutlass"], header = cutlass_version(cutlass)
-        h.update(header)
     h.update(repr(sorted(toolchain.items())).encode())  # same id <=> same sources, settings and toolchain
-    # Windows header shims, only for the libraries that include one (b"" for the others: their id is unchanged)
-    h.update(b"".join(lf_bytes(p) for p in (win_shims(lib_dir, cfg) if WINDOWS else [])))
     src = hashlib.sha256(lf_bytes(lib_dir / "build.toml"))
     for s in cfg["sources"]:
         h.update(lf_bytes(lib_dir / s))
@@ -384,10 +363,9 @@ def build_hashes(
     return h.hexdigest()[:12], src
 
 
-def build_lib(  # noqa: PLR0913, PLR0917 - internal helper, all inputs needed
+def build_lib(
     name: str,
     cuda: Path,
-    cutlass: Path | None,
     jobs: int,
     glibc_patch: bool,  # noqa: FBT001
     ccbin: str,
@@ -397,7 +375,7 @@ def build_lib(  # noqa: PLR0913, PLR0917 - internal helper, all inputs needed
     tk, nvcc_build = toolkit(cuda / "bin" / "nvcc")
     msvc = msvc_env() if WINDOWS else None
     toolchain = host_toolchain(nvcc_build, ccbin, glibc_patch, msvc)
-    build_id, src = build_hashes(lib_dir, cfg, tk, toolchain, cutlass)
+    build_id, src = build_hashes(lib_dir, cfg, tk, toolchain)
     out_dir = ROOT / "build" / "kernels" / name
     out_dir.mkdir(parents=True, exist_ok=True)
     ext = ".fatbin" if cfg["kind"] == "cubin" else ".dll" if WINDOWS else ".so"
@@ -415,9 +393,10 @@ def build_lib(  # noqa: PLR0913, PLR0917 - internal helper, all inputs needed
     _check_stage()
     src_dir.mkdir(exist_ok=True)
     for s in cfg["sources"]:  # same bytes for the same build id; replace() keeps concurrent builds safe
-        tmp_src = src_dir / f".{s}.{os.getpid()}"
+        name_ = Path(s).name  # a shared header (`../fused_conv.h`) goes next to the library's own sources
+        tmp_src = src_dir / f".{name_}.{os.getpid()}"
         tmp_src.write_bytes((lib_dir / s).read_bytes())
-        tmp_src.replace(src_dir / s)
+        tmp_src.replace(src_dir / name_)
     base = dict(msvc if msvc is not None else os.environ)
     path = base.pop("Path", "") or base.pop("PATH", "")  # Windows environment keys are case-insensitive
     env = dict(base, PATH=f"{tools}{os.pathsep}{path}")
@@ -427,8 +406,9 @@ def build_lib(  # noqa: PLR0913, PLR0917 - internal helper, all inputs needed
             return
         tmp = files[target].with_suffix(".tmp")
         print(f"{name} {target} ...", flush=True)
-        subprocess.run(nvcc_cmd(cuda, src_dir, cfg, target, tmp, cutlass, ccbin, exports), check=True, env=env)
+        subprocess.run(nvcc_cmd(cuda, src_dir, cfg, target, tmp, ccbin, exports), check=True, env=env)
         tmp.replace(files[target])
+        print(f"{name} {target}: stack frames: {stack_frames(files[target], cuda)}", flush=True)
 
     with ThreadPoolExecutor(jobs) as pool:
         list(pool.map(one, targets))
@@ -462,8 +442,7 @@ def build_lib(  # noqa: PLR0913, PLR0917 - internal helper, all inputs needed
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("libs", nargs="*", help="library names (default: all with a build.toml)")
-    ap.add_argument("--cutlass", type=Path, default=os.environ.get("CUTLASS_DIR"), help="CUTLASS checkout")
-    ap.add_argument("--jobs", type=int, default=4, help="parallel nvcc processes (CUTLASS: ~3 GB RAM each)")
+    ap.add_argument("--jobs", type=int, default=4, help="parallel nvcc processes")
     ap.add_argument("--cuda-home", type=Path, help="CUDA toolkit (default: the pip nvidia-cuda-nvcc)")
     ap.add_argument("--ccbin", default="gcc", help="host compiler (default: gcc)")
     ap.add_argument("--symbols", action="store_true", help="only refresh the [symbols] tables (no build)")
@@ -482,7 +461,7 @@ def main() -> None:
         if skipped := sorted(set(names) - win):
             print(f"skipping the cubin libraries (built on Linux, they load on Windows): {', '.join(skipped)}")
         for name in (n for n in names if n in win):
-            build_lib(name, cuda, a.cutlass, a.jobs, False, a.ccbin)  # noqa: FBT003 - no glibc
+            build_lib(name, cuda, a.jobs, False, a.ccbin)  # noqa: FBT003 - no glibc
         return
     header = (cuda_include(cuda) / "crt" / "math_functions.h").read_text(encoding="utf-8")
     patched = "_NV_RSQRT_SPECIFIER" in header
@@ -492,7 +471,7 @@ def main() -> None:
             " with an older sysroot"
         )
     for name in names:
-        build_lib(name, cuda, a.cutlass, a.jobs, patched, a.ccbin)
+        build_lib(name, cuda, a.jobs, patched, a.ccbin)
 
 
 if __name__ == "__main__":

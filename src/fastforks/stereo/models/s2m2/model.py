@@ -125,7 +125,7 @@ _GRAPHS = 2  # fixed: graph cache policy
 
 
 class Kernels(_S2M2Runner):
-    """Our kernels: fp16 with fp16-accumulate convolutions and fused attention / matching kernels.
+    """Our kernels: fp16 with fused convolution, attention and matching kernels.
 
     A repeated input shape up to `_GRAPH_PIXELS` replays a CUDA graph (`fastforks.shared.cuda_graphs`): the eager
     pass is launch-bound there.
@@ -137,12 +137,7 @@ class Kernels(_S2M2Runner):
         from .kernels.inference import prepare_kernels  # noqa: PLC0415 - needs the kernel libraries
 
         self.net = _net(ctx)
-        prepare_kernels(
-            self.net,
-            hacc=True,
-            kernels=True,
-            share_qkv_weights=ctx.variant.ref == "s2m2-xl@1" and _direct_half_load(ctx),
-        )
+        prepare_kernels(self.net, share_qkv_weights=ctx.variant.ref == "s2m2-xl@1" and _direct_half_load(ctx))
         self._graphs = SmallShapeGraphs(
             self._run,
             pixels=_GRAPH_PIXELS,

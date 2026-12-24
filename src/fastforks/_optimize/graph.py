@@ -5,7 +5,8 @@ from __future__ import annotations
 import contextlib
 import itertools
 import operator
-from typing import TYPE_CHECKING
+import sys
+from typing import TYPE_CHECKING, Any
 
 import torch
 import torch.nn.functional as F
@@ -14,48 +15,79 @@ from torch import fx, nn
 from fastforks._core.patch import base_type, is_base
 
 from . import ops
+from .conv_ops import GELU, GELU_TANH, HARDSWISH, LEAKY, LEAKY_001, RELU, RELU6, SIGMOID, SILU, SLOPE, TANH
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator
+    from collections.abc import Generator
 
-# activation code of the fused ops: 1 relu, 2 relu6, 3 silu, 4 hardswish, 5 gelu, 6 gelu (tanh)
 ACTS: dict[object, int] = {
-    nn.ReLU: 1,
-    nn.ReLU6: 2,
-    nn.SiLU: 3,
-    nn.Hardswish: 4,
-    F.relu: 1,
-    F.relu6: 2,
-    F.silu: 3,
-    F.hardswish: 4,
-    torch.relu: 1,
+    nn.ReLU: RELU,
+    nn.ReLU6: RELU6,
+    nn.SiLU: SILU,
+    nn.Hardswish: HARDSWISH,
+    F.relu: RELU,
+    F.relu6: RELU6,
+    F.silu: SILU,
+    F.hardswish: HARDSWISH,
+    torch.relu: RELU,
 }
+MORE = {nn.Sigmoid: SIGMOID, torch.sigmoid: SIGMOID, F.sigmoid: SIGMOID, nn.Tanh: TANH, torch.tanh: TANH, F.tanh: TANH}
+METHODS = {"relu": RELU, "relu_": RELU, "sigmoid": SIGMOID, "tanh": TANH}
 ADDS = (operator.add, torch.add, operator.iadd)
-
-
-# ops that write into an argument: their graph nodes have no users but must stay
-INPLACE: frozenset[Callable[..., object]] = frozenset(
-    {ops.conv_fused_into, ops.conv_tc_into, ops.pw_into, ops.chan_gather, ops.mbconv_into}
-)
+MULS = (operator.mul, torch.mul)
 
 
 def dce(g: fx.Graph) -> None:
-    """Dead-code elimination that keeps the in-place ops."""
-    g.eliminate_dead_code(is_impure_node=lambda n: n.is_impure() or n.target in INPLACE)
+    """Dead-code elimination that keeps the ops that write into an argument, whose nodes may have no users."""
+    g.eliminate_dead_code(is_impure_node=lambda n: n.is_impure() or "out" in n.kwargs or n.target is ops.chan_gather)
 
 
-def act_of(node: fx.Node, mods: dict[str, nn.Module]) -> int | None:
-    """Activation code of `node` if it is a supported activation call, else None."""
+def timm_types(module: str, *names: str) -> tuple[Any, ...] | None:
+    """The classes `names` of the imported `timm.<module>` (None if timm or one of them is absent: nothing to match)."""
+    mod = sys.modules.get(f"timm.{module}")
+    found = tuple(getattr(mod, n, None) for n in names)
+    return None if mod is None or None in found else found
+
+
+def gelu_of(act: object) -> int:
+    """GELU / GELU_TANH for torch's and timm's GELU modules (exact or tanh), else 0."""
+    if is_base(act, nn.GELU):
+        return {"none": GELU, "tanh": GELU_TANH}.get(act.approximate, 0)
+    cls = timm_types("layers.activations", "GELU", "GELUTanh")
+    if cls is not None and is_base(act, cls[0]):
+        return GELU
+    return GELU_TANH if cls is not None and is_base(act, cls[1]) else 0
+
+
+def act_of(node: fx.Node, mods: dict[str, nn.Module], *, every: bool = False) -> int | None:
+    """Activation code of `node` if it is a supported activation call, else None.
+
+    `every`: also the codes only `conv_fused`, `epilogue` and `dwconv` have (`SLOPE`: see `slope_of`).
+    """
+    act = None
     if node.op == "call_module":
         m = mods[str(node.target)]
-        if is_base(m, nn.GELU):
-            return 5 if m.approximate == "none" else 6
-        return ACTS.get(base_type(m))
-    if node.op == "call_function":
-        return ACTS.get(node.target)
-    if node.op == "call_method" and node.target in {"relu", "relu_"}:
-        return 1
-    return None
+        act = gelu_of(m) or ACTS.get(base_type(m)) or MORE.get(base_type(m))
+    elif node.op == "call_function":
+        if node.target is F.gelu:
+            act = GELU_TANH if node.kwargs.get("approximate") == "tanh" else GELU
+        else:
+            act = ACTS.get(node.target) or MORE.get(node.target)
+    elif node.op == "call_method":
+        act = METHODS.get(str(node.target))
+    if act is None and (slope := slope_of(node, mods)) is not None:
+        act = {0.2: LEAKY, 0.01: LEAKY_001}.get(slope, SLOPE)
+    return act if every or act is None or act <= GELU_TANH else None
+
+
+def slope_of(node: fx.Node, mods: dict[str, nn.Module]) -> float | None:
+    """The slope (0 to less than 1) of a leaky relu, else None."""
+    slope = None
+    if node.op == "call_module" and is_base(m := mods[str(node.target)], nn.LeakyReLU):
+        slope = m.negative_slope
+    elif node.op == "call_function" and node.target is F.leaky_relu:
+        slope = node.args[1] if len(node.args) > 1 else node.kwargs.get("negative_slope", 0.01)
+    return slope if isinstance(slope, float) and 0 <= slope < 1 else None
 
 
 def attr(gm: fx.GraphModule, node: object) -> torch.Tensor | None:

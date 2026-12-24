@@ -14,9 +14,9 @@ the choice between the linear and the refined fit (the refined one unless its co
 instead of a host branch, so a call has no device-to-host sync.
 
 `portable`: plain PyTorch, the network in float32 or float16 (SDPA attention); the head's upsampling, the ray map
-and the fit always in float32. `kernels`: the `fastbb` ViT (flash attention, `dpt_fused` block GEMMs, fp16
-accumulate), `cudnn_hacc` decoder convolutions, the network and the camera fit replayed from a CUDA graph per input
-shape.
+and the fit always in float32. `kernels`: the `fastbb` ViT (flash attention, `dpt_fused` block
+GEMMs), `cudnn_hacc` decoder convolutions, `pinhole_fit`; the network and the camera fit replayed from a CUDA
+graph per input shape.
 """
 
 from __future__ import annotations
@@ -31,14 +31,13 @@ from torch import nn
 
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.mlx_cast import to_float32
-from fastforks._core.patch import is_base, override
 from fastforks._core.runner import host
 from fastforks._core.upload import device_tensor
 from fastforks.calibration._runner import Forward, Runner
-from fastforks.kernels import cudnn_hacc, dpt_fused
+from fastforks.kernels import cudnn_hacc, dpt_fused, pinhole_fit
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
-from fastforks.shared.depth_anything_v2 import FastViT, fp16_accumulate, sdpa_attention, vit_large
+from fastforks.shared.depth_anything_v2 import FastViT, sdpa_attention, vit_large
 from fastforks.shared.depth_anything_v2.net.dinov2 import DinoVisionTransformer
 
 from .net.dpt_light_decoder import LightDPTDecoder
@@ -139,7 +138,7 @@ def fit(rays: torch.Tensor, h: int, w: int, iters: int) -> torch.Tensor:
     """Pinhole `(fx, fy, cx, cy)` `[B, 4]` of rays `[B, h * w, 3]` (float32): linear fit, Gauss-Newton refinement.
 
     As upstream `Calibrator` with the `AnyCalib` defaults (`res_tangent="fitted"`, `solver="normal"`, all pixels);
-    a failed linear fit gives NaN (upstream: RANSAC).
+    a failed linear fit gives NaN (upstream: RANSAC). `kernels.pinhole_fit.fit` is the same in CUDA kernels.
     """
     cam = Pinhole()
     x = torch.arange(w, device=rays.device, dtype=rays.dtype)
@@ -164,6 +163,7 @@ class _AnyCalib(Runner):
     Params = Params
     batch = None
     net: _Net
+    fit = staticmethod(fit)
 
     def _rays(self, x: torch.Tensor) -> torch.Tensor:
         """float32 rays `[B, 3, h, w]` of the network input `x` (float32 in [0, 1])."""
@@ -173,7 +173,8 @@ class _AnyCalib(Runner):
         """Pinhole `(fx, fy, cx, cy)` `[B, 4]` in pixels of the network input `x`: network, then the camera fit."""
         rays = self._rays(x)
         with torch.autocast(x.device.type, enabled=False):
-            return fit(rays.permute(0, 2, 3, 1).reshape(rays.shape[0], -1, 3), *x.shape[-2:], self.ctx.params.gn_iters)
+            rays = rays.permute(0, 2, 3, 1).flatten(1, 2)
+            return self.fit(rays, *x.shape[-2:], self.ctx.params.gn_iters)
 
     @host
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
@@ -227,14 +228,15 @@ class Portable(_AnyCalib):
 
 
 def _capture_warmup(x: torch.Tensor) -> bool:
-    """Keep the checked warm-up for deferred plans, exotic layouts and other platforms."""
-    return sys.platform != "linux" or cudnn_hacc.BUILD_AFTER > 0 or not x.is_contiguous()
+    """Keep the checked warm-up for exotic layouts and other platforms."""
+    return sys.platform != "linux" or not x.is_contiguous()
 
 
 class Kernels(_AnyCalib):
-    """`fastbb` ViT-L (flash attention, fused block GEMMs), `cudnn_hacc` decoder, network + fit in a CUDA graph."""
+    """`fastbb` ViT-L (flash attention, fused block GEMMs), `cudnn_hacc` decoder, `pinhole_fit`, all in a CUDA graph."""
 
-    module = Runner.module  # fp16-accumulate GEMMs and convolutions are cuBLAS / cuDNN modes, not exportable operators
+    fit = staticmethod(pinhole_fit.fit)
+    module = Runner.module  # our kernels are not exportable operators
 
     def __init__(self, ctx: Context) -> None:
         """Build the network on the CPU, convert it to fp16, move it to the device."""
@@ -242,20 +244,17 @@ class Kernels(_AnyCalib):
         net = build(ctx)
         mean, std = net.image_mean, net.image_std
         # erf GELU on every card: the tanh form moves the focal length past the golden (Orin Nano: mean 0.79 vs 0.03 px)
-        self.fast = FastViT(net.vit, "hh", None, fused=dpt_fused.load(ctx.device), gelu=dpt_fused.ACT_GELU)
+        self.fast = FastViT(net.vit, fused=dpt_fused.load(ctx.device))
         net.decoder.half()
         net.head.half()
         self.net = net.to(ctx.device)
         self.fast.vit, self.fast.pos_fp32 = net.vit, self.fast.pos_fp32.to(ctx.device)
         net.image_mean, net.image_std = mean.to(ctx.device), std.to(ctx.device)
         cudnn_hacc.load(ctx.device)
-        for m in (*net.decoder.modules(), *net.head.modules()):
-            if is_base(m, torch.nn.Conv2d) and m.groups == 1 and m.padding_mode == "zeros" and m.padding != "same":
-                m.weight.data = m.weight.data.contiguous(memory_format=torch.channels_last)
-                override(m, cudnn_hacc.module_conv)
+        cudnn_hacc.route_convs([*net.decoder.modules(), *net.head.modules()])
         after = cudnn_hacc.capture_after()
-        # the network and the camera fit (its ~2,000 small Gauss-Newton launches are host-bound on Windows)
-        eager = super()._camera
+        pinhole_fit.load(ctx.device)
+        eager = super()._camera  # the network and the camera fit
         self.graphs = (
             GraphCache(eager, graphs=1, capture_after=after, capture_warmup=_capture_warmup)
             if ctx.params.cuda_graphs
@@ -264,7 +263,7 @@ class Kernels(_AnyCalib):
 
     def _rays(self, x: torch.Tensor) -> torch.Tensor:
         net, fast = self.net, self.fast
-        with torch.autocast("cuda", enabled=False), fp16_accumulate():
+        with torch.autocast("cuda", enabled=False):
             t = fast.tokens((x - net.image_mean) / net.image_std)
             outs = []
             for i, blk in enumerate(fast.blocks):

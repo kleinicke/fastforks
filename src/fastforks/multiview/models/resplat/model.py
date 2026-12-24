@@ -18,7 +18,7 @@ upstream's training bounds (`near`, `far`); the network is not scale invariant (
 
 fp16 and kernels: fp16 weights under autocast (upstream evaluates under bf16 autocast); Gaussian activations, the
 renderer and the refinement bookkeeping run in fp32. kernels adds the `fastbb` DINOv2 (flash attention,
-fp16-accumulate GEMMs), cuDNN fp16-accumulate convs, and `gsraster`'s CUDA rasteriser and exact kNN in place of
+fused GEMMs), fused convs, and `gsraster`'s CUDA rasteriser and exact kNN in place of
 `render.py` and the pooled torch kNN. portable_mlx (`mlx.py`) runs the whole network by hand in MLX
 (`mlx_net.py`: the encoder, `net/mlx_refine.py`: the refinement with Metal kernels) on NumPy arrays, without torch.
 """
@@ -26,6 +26,7 @@ fp16-accumulate GEMMs), cuDNN fp16-accumulate convs, and `gsraster`'s CUDA raste
 from __future__ import annotations
 
 import functools
+import sys
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -34,10 +35,10 @@ import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.deferred_init import skipped_init
-from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
-from fastforks.kernels import cudnn_hacc, depthsplat_corr, knn_attention, vit_gemm
+from fastforks._optimize.conv_ops import linear
+from fastforks.kernels import cudnn_hacc, depthsplat_corr, dpt_fused, knn_attention, vit_gemm
 from fastforks.multiview._runner import Forward, Runner, f64, invert, matrix_quaternion, quaternion_product
 from fastforks.multiview._weights import assign_inference_weights
 from fastforks.multiview.models.depthsplat.model import (
@@ -46,7 +47,11 @@ from fastforks.multiview.models.depthsplat.model import (
     normalized_intrinsics,
 )
 from fastforks.shared import mlx_wrap
+from fastforks.shared.bn_fold import fold_batchnorms
+from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.depth_anything_v2 import use_fast_vit
+from fastforks.shared.group_norm import fuse_group_silu
+from fastforks.shared.instance_norm import fuse_unimatch_encoder
 
 from .neighbours import compiled_neighbours, neighbours
 from .net.mv_unimatch import MultiViewUniMatch
@@ -182,13 +187,13 @@ class Net(nn.Module):
         self.register_buffer("std", std, persistent=False)
 
     def encode(  # noqa: C901, PLR0912, PLR0915 - upstream EncoderReSplat.forward in one piece
-        self, images: torch.Tensor, k: torch.Tensor, c2w: torch.Tensor, near: float, far: float
+        self, images: torch.Tensor, k: torch.Tensor, c2w: torch.Tensor, bounds: torch.Tensor
     ) -> dict[str, torch.Tensor]:
         """Upstream `EncoderReSplat.forward`.
 
-        Images `[V, 3, h, w]` in `[0, 1]`, normalised intrinsics `[V, 3, 3]`, camera-to-world `[V, 4, 4]` -> depth
-        `[V, h, w]`, match probability `[V, 1, h', w']`, the initial Gaussians
-        (view-major, camera-frame `x y z w` rotations; fp32) and the condition features.
+        Images `[V, 3, h, w]` in `[0, 1]`, normalised intrinsics `[V, 3, 3]`, camera-to-world `[V, 4, 4]` and depth
+        bounds `[2]` -> depth `[V, h, w]`, match probability `[V, 1, h', w']`, the initial Gaussians (view-major,
+        camera-frame `x y z w` rotations; fp32) and the condition features.
         """
         p, (v, _, h, w), dev = self.p, images.shape, images.device
         nn_matrix = None
@@ -198,7 +203,7 @@ class Net(nn.Module):
                 xyz = xyz.cpu()
             dist = (xyz[:, :, None] - xyz[:, None]).norm(dim=-1)  # upstream torch.cdist (no ONNX conversion)
             nn_matrix = torch.argsort(dist)[:, :, : NEIGHBOURS + 1].to(c2w.device)
-        bounds = device_tensor((near, far), device=dev).view(2, 1, 1).expand(2, 1, v)
+        bounds = bounds.view(2, 1, 1).expand(2, 1, v)
         res = self.depth_predictor(
             images[None], attn_splits_list=[2], min_depth=1.0 / bounds[1], max_depth=1.0 / bounds[0],
             intrinsics=k[None], extrinsics=c2w[None], nn_matrix=nn_matrix,
@@ -363,7 +368,7 @@ class Net(nn.Module):
         self, images: torch.Tensor, k: torch.Tensor, c2w: torch.Tensor, near: float, far: float, steps: int
     ) -> tuple[torch.Tensor, torch.Tensor, dict[str, torch.Tensor]]:
         """Depth `[V, h, w]`, match probability `[V, 1, h', w']` and the Gaussians (view-major `[V, n, ...]`)."""
-        g = self.encode(images, k, c2w, near, far)
+        g = self.encode(images, k, c2w, device_tensor((near, far), device=images.device))
         if steps:
             out = self.refine(g, images, k, c2w, near, far, steps)
         else:
@@ -562,7 +567,7 @@ def _point_block(m: TransformerBlock, pxo: tuple, knn_idx: torch.Tensor) -> torc
         projection = m.attn.qkv
         qkv = x.new_empty((x.shape[0], projection.out_features))
         for part, out in zip(x.split(CHUNK), qkv.split(CHUNK), strict=True):
-            torch.mm(m.norm1(part).half(), projection.weight.t(), out=out)
+            linear(m.norm1(part).half(), projection.weight, out=out)
         neighbours = knn_attention.attention(qkv, knn_idx)
         del qkv
         x = x + m.attn.proj(neighbours)
@@ -581,14 +586,15 @@ def _point_block(m: TransformerBlock, pxo: tuple, knn_idx: torch.Tensor) -> torc
 
 
 class Kernels(_Base):
-    """fp16: `fastbb` DINOv2, cuDNN fp16-accumulate convs, `gsraster`'s CUDA rasteriser (refinement renders) and kNN."""
+    """fp16: `fastbb` DINOv2, fused convs, `gsraster`'s CUDA rasteriser (refinement renders) and kNN."""
 
     def __init__(self, ctx: Context) -> None:  # noqa: D107
         super().__init__(ctx)
-        from fastforks.kernels import fastbb, gsraster  # noqa: PLC0415 - kernels only
+        from fastforks.kernels import fastbb, group_silu, gsraster  # noqa: PLC0415 - kernels only
 
         fastbb.load(ctx.device)
         cudnn_hacc.load(ctx.device)
+        group_silu.load(ctx.device)
         mod = gsraster.load(ctx.device)
         self.net.render = functools.partial(gsraster.render, mod)
         for m in self.net.modules():
@@ -602,21 +608,23 @@ class Kernels(_Base):
         knn_attention.load(ctx.device)
         depthsplat_corr.load(ctx.device)
         override(self.net.depth_predictor, _fused_cost_volume, "cost_volume")
-        use_fast_vit(self.net.depth_predictor.pretrained)
-        if cudnn_hacc.route_convs(self.net) == 0:
+        use_fast_vit(self.net.depth_predictor.pretrained, fused=dpt_fused.load(ctx.device))
+        fuse_unimatch_encoder(self.net)
+        fuse_group_silu(self.net)
+        for layer in (self.net.update_feature.layer1, self.net.update_feature.layer2):
+            fold_batchnorms(layer)
+            for block in layer:
+                override(block, cudnn_hacc.resnet_block)
+        if cudnn_hacc.route_convs(self.net.modules()) == 0:
             msg = "ReSplat kernels: no conv routed through cudnn_hacc"
             raise RuntimeError(msg)
+        # the renders of the refinement read their number of tile intersections back: no graph can hold them
+        self.graphs = SmallShapeGraphs(self.net.encode, pixels=sys.maxsize, capture_after=cudnn_hacc.capture_after())
+        self.net.encode = self.graphs  # ty: ignore[invalid-assignment]
 
-    def forward(
-        self,
-        images: torch.Tensor,
-        intrinsics: torch.Tensor,
-        cam_to_world: torch.Tensor,
-        depth_range: torch.Tensor | None = None,
-    ) -> dict[str, torch.Tensor]:
-        """`_Base.forward` with fp16-accumulate GEMMs."""
-        with fp16_accumulate():
-            return super().forward(images, intrinsics, cam_to_world, depth_range)
+    def release_graphs(self) -> None:
+        """Free the encoder's CUDA graphs and their memory pool."""
+        self.graphs.release()
 
 
 _MlxEncode = mlx_wrap.port(Portable, attrs=(), methods=("net.encode",))

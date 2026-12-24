@@ -20,7 +20,6 @@ The estimated intrinsics have the principal point at the image centre and square
 
 from __future__ import annotations
 
-import logging
 from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
@@ -379,10 +378,8 @@ class Portable(_Dense):
 
 # ------------------------------------------------------------------------------------------------ kernels
 # kernels-only dependencies (after the portable part)
-from fastforks._core.errors import KernelUnavailableError  # noqa: E402
 from fastforks._core.preprocess import IMAGENET_MEAN, IMAGENET_STD  # noqa: E402
-from fastforks.kernels import pad_conv  # noqa: E402
-from fastforks.kernels.dpt_fused import ACT_RELU, DptFused  # noqa: E402
+from fastforks.kernels.dpt_fused import DptFused  # noqa: E402
 from fastforks.kernels.dpt_fused import load as load_dpt_fused  # noqa: E402
 from fastforks.shared.depth_anything_v2.fast_vit import _flash  # noqa: E402
 from fastforks.shared.depth_anything_v2.fused import (  # noqa: E402 - shared DPT conversions
@@ -392,15 +389,11 @@ from fastforks.shared.depth_anything_v2.fused import (  # noqa: E402 - shared DP
 )
 
 
-def _pad(x: torch.Tensor, *, relu: bool) -> torch.Tensor:
-    """Replicate-pad an NHWC tensor by 1 (after a ReLU: `relu(pad(x)) = pad(relu(x))`)."""
+def _relu_pad(x: torch.Tensor) -> torch.Tensor:
+    """The ReLU of an NHWC tensor, replicate-padded by 1."""
     b, h, w, c = x.shape
     p = x.new_empty((b, h + 2, w + 2, c))
-    inner = p[:, 1:-1, 1:-1]
-    if relu:
-        torch.clamp_min(x, 0, out=inner)
-    else:
-        inner.copy_(x)
+    torch.clamp_min(x, 0, out=p[:, 1:-1, 1:-1])
     # both borders of an axis in one strided copy (rows 0, h+1 <- 1, h); rows first, so the corners follow
     if h > 1:
         p[:, :: h + 1] = p[:, 1 : h + 1 : h - 1]
@@ -416,7 +409,7 @@ def _pad(x: torch.Tensor, *, relu: bool) -> torch.Tensor:
 
 
 def _rconv(m: nn.Module, device: torch.device) -> tuple[torch.Tensor, torch.Tensor]:
-    """A 3x3 replicate-padded conv -> (weight `[K, 3, 3, C]` fp16, bias fp16), run on a `_pad`-ed input."""
+    """A 3x3 replicate-padded conv -> (weight `[K, 3, 3, C]` fp16, bias fp16), run on a replicate-padded input."""
     if not (
         isinstance(m, nn.Conv2d)
         and m.padding_mode == "replicate"
@@ -438,32 +431,12 @@ def _fp32_1x1(m: nn.Conv2d, device: torch.device) -> tuple[torch.Tensor, torch.T
     return w.detach().float()[:, :, 0, 0].t().contiguous().to(device), b.detach().float().to(device)
 
 
-PAD_EPILOGUE = True  # fixed: implementation switch, not an architecture constant
-"""MoGe's stacks write the replicate-padded (and ReLU'd) conv inputs from the producing kernels' epilogues
-(`pad_conv`), instead of separate `_pad` copy passes; bit-equal, -2.9 to -3.1 ms at 720x1280.
-Without a `pad_conv` binary (e.g. no Windows build yet) the `_pad` path runs."""
-
-
-def _pad_conv(device: torch.device) -> pad_conv.PadConv | None:
-    if not PAD_EPILOGUE:
-        return None
-    try:
-        return pad_conv.load(device)
-    except KernelUnavailableError as exc:
-        logging.getLogger(__name__).info("MoGe keeps the separate replicate-pad passes: %s", exc.reason)
-        return None
-
-
 class _FusedStack:
-    """A ConvStack in NHWC fp16 on dpt_fused: 3x3 replicate convs as `_pad` + conv, level inputs in the epilogues.
+    """A ConvStack in NHWC fp16 on dpt_fused: the kernels write the inputs of the 3x3 convs replicate-padded."""
 
-    With `pk` (`pad_conv`), the producers of the conv inputs write them replicate-padded (bit-equal).
-    """
-
-    def __init__(self, cs: ConvStack, k: DptFused, device: torch.device, pk: pad_conv.PadConv | None = None) -> None:
+    def __init__(self, cs: ConvStack, k: DptFused, device: torch.device) -> None:
         """Convert the stack's weights."""
         self.k = k
-        self.pk = pk
         self.inp = [_linear_1x1(m, device) for m in cs.input_blocks]
         self.res = [
             [
@@ -483,56 +456,23 @@ class _FusedStack:
         ob = cs.output_blocks[-1]
         self.out = _fp32_1x1(ob, device) if isinstance(ob, nn.Conv2d) else None
 
-    def _conv(self, x: torch.Tensor, c: tuple[torch.Tensor, torch.Tensor], **kw: Any) -> torch.Tensor:  # noqa: ANN401 - epilogue options
-        return self.k.conv(x, c[0], c[1], **kw)
-
     def _run_levels(
         self,
         x: torch.Tensor,
         adds: Iterator[torch.Tensor | None],
         outputs: list[torch.Tensor] | None,
     ) -> torch.Tensor:
-        """Decode from the level-0 projection, keeping all levels only for the neck."""
-        if self.pk is not None:
-            return self._run_levels_padded(x, adds, outputs)
-        k = self.k
-        n = len(self.res)
-        for i in range(n):
-            for c1, c2 in self.res[i]:
-                y = self._conv(_pad(x, relu=True), c1)
-                x = self._conv(_pad(y, relu=True), c2, res=x, out=x)
-                del y
-            if outputs is not None:
-                outputs.append(x)
-            if i < n - 1:
-                pre, c = self.up[i]
-                _, h, w, _ = x.shape
-                if pre is None:
-                    padded = _pad(k.bilinear(x, (2 * h, 2 * w), align_corners=False), relu=False)
-                else:
-                    _, wg, bg, s = pre
-                    padded = _pad(k.gemm(x, wg, bg, shuffle=(h, w, s, s)), relu=False)
-                res = next(adds)  # per call (a head's projections, the neck's uv tables): written in place
-                x = self._conv(padded, c, res=res, out=res)
-                del padded, res
-        return x
+        """Decode from the level-0 projection, keeping all levels only for the neck.
 
-    def _run_levels_padded(
-        self,
-        x: torch.Tensor,
-        adds: Iterator[torch.Tensor | None],
-        outputs: list[torch.Tensor] | None,
-    ) -> torch.Tensor:
-        """`_run_levels` with padded epilogue stores: `px` = pad(relu(x)), the input of the next block."""
-        pk = self.pk
-        assert pk is not None  # noqa: S101 - caller checked
-        n = len(self.res)
-        px = _pad(x, relu=True)
+        Each kernel writes the next conv's input itself: `px` = pad(relu(x)), the input of the next block.
+        """
+        k, n = self.k, len(self.res)
+        px = _relu_pad(x)
         for i in range(n):
             blocks = self.res[i]
             for j, (c1, c2) in enumerate(blocks):
-                py = pk.conv(px, *c1, act=ACT_RELU, padded=True)
-                x = pk.conv(py, *c2, res=x, out=x, y2=px if j < len(blocks) - 1 else None)
+                py = k.conv(px, *c1, padded=px.new_empty((*px.shape[:3], c1[0].shape[0])))
+                x = k.conv(py, *c2, res=x, out=x, padded=px if j < len(blocks) - 1 else None)
                 del py
             px = x.new_empty(0)  # free level i's padded input; the resampler conv writes level i + 1's
             if outputs is not None:
@@ -541,13 +481,13 @@ class _FusedStack:
                 pre, c = self.up[i]
                 _, h, w, _ = x.shape
                 if pre is None:
-                    padded = pk.bilinear(x, (2 * h, 2 * w), align_corners=False)
+                    padded = k.bilinear(x, (2 * h, 2 * w), align_corners=False, padded=True)
                 else:
                     _, wg, bg, s = pre
-                    padded = pk.gemm(x, wg, bg, shuffle=(h, w, s, s))
-                res = next(adds)
+                    padded = k.gemm(x, wg, bg, shuffle=(h, w, s, s), padded=True)
+                res = next(adds)  # per call (a head's projections, the neck's uv tables): written in place
                 px = padded.new_empty((*padded.shape[:3], c[0].shape[0]))
-                x = pk.conv(padded, *c, res=res, out=res, y2=px)
+                x = k.conv(padded, *c, res=res, out=res, padded=px)
                 del padded, res
         return x
 
@@ -570,8 +510,8 @@ class _FusedStack:
 class _MoGeViT(FusedViT):
     """`FusedViT` that also returns the last layer's normalised class token, tracked in float32.
 
-    The metric scale comes from the class token alone, so its fp16 residual stream (and the fp16-accumulating GEMMs)
-    gave a uniform ~1 % scale error. The class row keeps a float32 residual: each block's fused GEMMs still update the
+    The metric scale comes from the class token alone, so an fp16 residual stream shifts
+    the scale of the whole map. The class row keeps a float32 residual: each block's fused GEMMs still update the
     whole fp16 stream (the patch tokens attend to the class token's fp16 copy), and the class row's own increments are
     recomputed from its attention output with cuBLAS GEMVs (fp16 weights, fp32 accumulation) and added in float32.
     """
@@ -606,7 +546,7 @@ class _MoGeViT(FusedViT):
         b, c = image.shape[0], vit.embed_dim
         t = torch.empty((b, gh * gw + 1, c), device=image.device, dtype=torch.float16)
         for i in range(b):
-            k.gemm(cols[i], self.w_patch, self.b_patch, res=pos, out=t[i, 1:], acc32=True)
+            k.gemm(cols[i], self.w_patch, self.b_patch, res=pos, out=t[i, 1:])
         del cols
         c32 = cls.float().expand(b, c)
         outs = []
@@ -621,7 +561,7 @@ class _MoGeViT(FusedViT):
             c32 = self._cls_block(i, c32, att.view(b, -1, c)[:, 0])
             k.gemm(att, a.proj.weight, a.proj.bias, scale=g1, res=t, out=t)
             del qkv, att
-            hid = k.gemm(blk.norm2(t), m.fc1.weight, m.fc1.bias, act=k.gelu)
+            hid = k.gemm(blk.norm2(t), m.fc1.weight, m.fc1.bias, act="gelu")
             k.gemm(hid, m.fc2.weight, m.fc2.bias, scale=g2, res=t, out=t)
             del hid
             if i in layers:
@@ -669,7 +609,7 @@ def uv_tables(
 
 
 class Kernels(_Dense):
-    """`dpt_fused` kernels: fused-epilogue CUTLASS GEMMs / convs (fp16 accumulation), flash attention, NHWC fp16 neck.
+    """`dpt_fused` kernels: fused-epilogue GEMMs / convs, flash attention, NHWC fp16 neck.
 
     The input resize (bilinear, antialiased) and the metric-scale MLP run in PyTorch (fp32); the encoder's output
     projections are accumulating GEMMs, the constant view-plane inputs per-size bias tables in the epilogues; the
@@ -695,9 +635,8 @@ class Kernels(_Dense):
         ]
         self.proj_b = sum(p.get_parameter("bias").detach().float() for p in enc.output_projections).half().to(dev)  # ty: ignore[unresolved-attribute] - sum of tensors
         self.neck_wf, self.neck_uv = neck_inputs(net.neck, dev)
-        pk = _pad_conv(dev)
-        self.neck = _FusedStack(net.neck, k, dev, pk)
-        self.heads = {n: _FusedStack(getattr(net, n), k, dev, pk) for n in ("points_head", "mask_head", "normal_head")}
+        self.neck = _FusedStack(net.neck, k, dev)
+        self.heads = {n: _FusedStack(getattr(net, n), k, dev) for n in ("points_head", "mask_head", "normal_head")}
         self.scale_head = net.scale_head.float().to(dev)
         self.refiner = net.refiner.half().to(dev) if net.refiner is not None else None
         if self.refiner is not None:

@@ -298,9 +298,9 @@ class Portable(InteractiveRunner):
             msg = "nnInteractive needs a volume with nonzero voxels (it crops to their bounding box)"
             raise InputError(msg)
         lo, hi = [e[0] for e in extent], [e[1] for e in extent]  # ty: ignore[not-subscriptable]
-        image = v[lo[0] : hi[0], lo[1] : hi[1], lo[2] : hi[2]].float().clone()
-        image -= image.mean()
-        image /= image.std()
+        image = v[lo[0] : hi[0], lo[1] : hi[1], lo[2] : hi[2]].float()
+        std, mean = torch.std_mean(image)
+        image = torch.addcmul(-mean / std, image, 1 / std)  # one pass over what can be 200 M voxels
         inter = torch.zeros((7, *image.shape), dtype=torch.float16, device=v.device)
         target = torch.zeros(v.shape, dtype=torch.uint8, device=v.device)
         return Session(tuple(v.shape), tuple(lo), image, inter, target)  # ty: ignore[invalid-argument-type]
@@ -484,7 +484,7 @@ class Portable(InteractiveRunner):
 
 
 class Kernels(Portable):
-    """Portable + conv bias, InstanceNorm and LeakyReLU as one in-place kernel (`vol_norm`) on the fp16 feature maps."""
+    """Portable + the convolution blocks on the kernels (`_nnunet_kernels`) for the fp16 feature maps."""
 
     def __init__(self, ctx: Context) -> None:
         """Load `vol_norm` (float16: and `cudnn_hacc`) first, then the network."""

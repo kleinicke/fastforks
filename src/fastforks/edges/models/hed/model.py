@@ -102,7 +102,7 @@ class _Net:
             if i:
                 h = conv_ops.maxpool(h, (2, 2), (2, 2), (0, 0))
             for w, b in convs:
-                h = conv_ops.conv_fused(h, w, b, None, (1, 1), (1, 1), 1)
+                h = conv_ops.conv_fused(h, w, b, None, (1, 1), (1, 1), conv_ops.RELU)
             sides.append(projection(h))
         return sides
 

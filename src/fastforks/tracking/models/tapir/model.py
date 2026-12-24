@@ -11,18 +11,23 @@ same way. The visibility is upstream's `(1 - sigmoid(occlusion)) * (1 - sigmoid(
 from __future__ import annotations
 
 import contextlib
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 import torch
 import torch.nn.functional as F
 
 from fastforks._core.checkpoint import check_fits
-from fastforks._core.half import fp16_accumulate, half_weights
+from fastforks._core.half import half_weights
+from fastforks._core.patch import base_type, override
 from fastforks._core.upload import device_tensor
+from fastforks.kernels import cudnn_hacc
+from fastforks.kernels.locotrack_sample import map_points, temporal_mix
+from fastforks.kernels.torch_ln import norm_rows
+from fastforks.tracking import _resnet
 from fastforks.tracking._mlx import port as mlx_port
 from fastforks.tracking._runner import Forward, NoParams, Runner
 
-from .net.tapir import SIZE, TAPIR, PIPsConvBlock
+from .net.tapir import SIZE, TAPIR, BlockV2, Features, PIPsConvBlock
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -119,43 +124,41 @@ class Portable(Runner):
         return Forward(self.net, fn)
 
 
-GELU_TANH = 6  # fixed: fused-epilogue activation code (fastforks._optimize.conv_ops)
-
-
 def _w4(w: torch.Tensor) -> torch.Tensor:
     """A Linear weight `[out, in]` as the fused GEMM's fp16 `[out, in, 1, 1]` channels-last filter."""
     return w.detach().half().reshape(*w.shape, 1, 1).contiguous(memory_format=torch.channels_last)
 
 
-def _rsc(w: torch.Tensor) -> torch.Tensor:
-    """A depthwise Conv1d filter `[C, 1, R]` as the depthwise kernel's fp16 `[R, 1, C]`."""
-    return w.detach()[:, 0].T.half().contiguous()[:, None]
+def _taps(up: torch.nn.Conv1d, last: torch.nn.Conv1d) -> torch.Tensor:
+    """The weights of the block's two temporal convs, as `temporal_mix` reads them."""
+    chains = [
+        torch.cat([up.weight[i::4, 0].T, up.bias[None, i::4], last.weight[i::4, 0].T])  # ty: ignore[not-subscriptable]
+        for i in range(4)
+    ]
+    return torch.cat([*chains, last.bias.unflatten(0, (-1, 4)).sum(1)[None]]).detach().half().contiguous()  # ty: ignore[unresolved-attribute]
 
 
 def _block(m: PIPsConvBlock) -> Callable[[torch.Tensor], torch.Tensor]:
-    """`PIPsConvBlock.forward` in fp16 on the depthwise and fused-GEMM kernels.
+    """`PIPsConvBlock.forward` in fp16: the temporal convs in one pass, the channel MLP as two fused GEMMs."""
+    from fastforks._optimize.conv_ops import GELU_TANH, lin  # noqa: PLC0415 - loads the fvm_conv kernels (kernels mode only)
 
-    Both temporal convs run over `[N, 4C, T, 1]` (the input channels repeated 4x for the channel multiplier; GELU-tanh
-    epilogue on the first), the channel MLP as fused GEMMs (GELU-tanh epilogue); the residual stream stays float32.
-    """
-    from fastforks._optimize.conv_ops import dwconv, lin  # noqa: PLC0415 - loads the fvm_conv kernels (kernels mode only)
-
-    ln0, ln1, mix = m.layer_norm, m.layer_norm_1, m.conv_channels_mixer
-    w1, b1 = _rsc(m.mlp1_up.weight), cast("torch.Tensor", m.mlp1_up.bias).detach().half()
-    w2, b2 = _rsc(m.mlp1_up_1.weight), cast("torch.Tensor", m.mlp1_up_1.bias).detach().half()
+    (g0, eps0), (g1, eps1) = ((ln.weight.detach().half(), ln.eps) for ln in (m.layer_norm, m.layer_norm_1))
+    taps, mix = _taps(m.mlp1_up, m.mlp1_up_1), m.conv_channels_mixer
     wu, bu = _w4(mix.mlp2_up.weight), mix.mlp2_up.bias.detach().half()
     wd, bd = _w4(mix.mlp2_down.weight), mix.mlp2_down.bias.detach().half()
 
     def forward(x: torch.Tensor) -> torch.Tensor:
-        n, t, c = x.shape
-        y = ln0(x).half().repeat_interleave(4, -1).view(n, t, 1, 4 * c).permute(0, 3, 1, 2)
-        y = dwconv(dwconv(y, w1, b1, [1, 1], [1, 0], GELU_TANH), w2, b2, [1, 1], [1, 0], 0)
-        # the 4 channels of each input channel summed as a 4-wide mean x 4 (the mean rounded to fp16; half the time of
-        # `.sum(-1)`)
-        x = torch.add(x, F.avg_pool1d(y.permute(0, 2, 3, 1).view(n * t, 1, 4 * c), 4, 4).view(n, t, c), alpha=4)
-        return x + lin(lin(ln1(x).half(), wu, bu, act=GELU_TANH), wd, bd)  # fp32 residual stream
+        x = temporal_mix(x, norm_rows(x, g0, None, eps0), taps)
+        y = lin(norm_rows(x, g1, None, eps1), wu, bu, act=GELU_TANH, exact=True)
+        return lin(y, wd, bd, res=x, exact=True)
 
     return forward
+
+
+def _features(net: TAPIR, *args: torch.Tensor) -> Features:
+    """`TAPIR.features` with the frame grids in fp16, which every product with them reads."""
+    f = base_type(net).features(net, *args)
+    return f._replace(hires=f.hires.half(), lowres=f.lowres.half())
 
 
 def _cost_correlate(grid: torch.Tensor, coords: torch.Tensor, q: torch.Tensor) -> torch.Tensor:
@@ -168,14 +171,18 @@ def _cost_correlate(grid: torch.Tensor, coords: torch.Tensor, q: torch.Tensor) -
     _, p, _, s, _ = coords.shape
     qt = q.transpose(1, 2) if q.ndim == coords.ndim - 1 else q[:, None].expand(b, t, p, c)  # [B, T, P, C]
     cost = torch.matmul(qt.reshape(b * t, p, c), grid.reshape(b * t, h * w, c).transpose(1, 2))  # [B * T, P, H * W]
-    y = coords.transpose(1, 2).reshape(b * t * p, 1, s, 2)
-    y = (2 * (y / h) - 1).flip(-1).to(grid.dtype)  # as `map_coordinates_2d` (normalised by the height, grid dtype)
-    out = F.grid_sample(cost.view(b * t * p, 1, h, w), y, mode="bilinear", align_corners=False, padding_mode="zeros")
-    return out.view(b, t, p, s).transpose(1, 2)
+    y = coords.transpose(1, 2).reshape(b * t * p, s, 2)
+    y = (2 * (y / h) - 1).flip(-1)  # as `map_coordinates_2d` (normalised by the height)
+    return map_points(cost.view(b * t * p, h, w), y).view(b, t, p, s).transpose(1, 2)
+
+
+def _first_conv(m: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
+    """One channel's strides are also those of an NCHW map: as channels-last, for a channels-last output."""
+    return cudnn_hacc.module_conv(m, x[:, 0, ..., None].permute(0, 3, 1, 2))
 
 
 class Kernels(Portable):
-    """The fp16 portable pass, fp16 accumulation, the PIPs mixer blocks on depthwise / fused-GEMM kernels.
+    """The fp16 portable pass, the PIPs mixer blocks on depthwise / fused-GEMM kernels.
 
     The refinement's local correlations come from cost volumes (`_cost_correlate`); the queries are initialised 16 at
     a time and tracked about 6144 / frames at a time (`chunks`).
@@ -185,22 +192,16 @@ class Kernels(Portable):
         """The portable network with the kernel forwards of the mixer blocks (fp16 filters captured in closures)."""
         super().__init__(ctx)
         self.net.correlate = _cost_correlate
-        # Channels-last cost-volume convs: hid1 writes NHWC, so cuDNN runs hid2 / hid3 without layout transposes
-        # (480 x 854, 24 frames: tapir 90.4 -> 87.4 ms, BootsTAPIR 121.0 -> 118.1 ms). hid1 then runs another cuDNN
-        # kernel (Cin 1): tracks move by 6e-4 px on average (kgap_trt/tapir_cl). The ResNet stays NCHW: channels-last,
-        # it runs slower (tapir +5 ms).
-        for k in ("hid1", "hid2", "hid3"):
-            self.net.torch_cost_volume_track_mods[k].to(memory_format=torch.channels_last)
+        override(self.net, _features, "features")
+        cudnn_hacc.route_convs(
+            [self.net.resnet_torch.initial_conv, *self.net.torch_cost_volume_track_mods.children()], exact=True
+        )
+        override(self.net.torch_cost_volume_track_mods["hid1"], _first_conv)
         for m in self.net.modules():
-            if isinstance(m, PIPsConvBlock):
+            if isinstance(m, BlockV2):
+                override(m, _resnet.block)
+            elif isinstance(m, PIPsConvBlock):
                 m.forward = _block(m)  # ty: ignore[invalid-assignment]  # per-instance override
-
-    def __call__(
-        self, frames: Callable[[int], torch.Tensor], n: int, size: tuple[int, int], queries: torch.Tensor
-    ) -> dict[str, torch.Tensor]:
-        """Tracks and visibility of the queries."""
-        with fp16_accumulate():
-            return super().__call__(frames, n, size, queries)
 
     def chunks(self, n: int) -> tuple[int, int | None]:
         """64 to 256 tracks a pass (6144 mixer rows: fastest from 24 to 96 frames), initialised 16 at a time.

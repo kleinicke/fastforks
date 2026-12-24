@@ -28,7 +28,6 @@ from torch import nn
 
 from fastforks._core.checkpoint import Inert, load_strict
 from fastforks._core.deferred_init import skipped_init
-from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
 from fastforks.kernels import cudnn_hacc, dpt_fused
@@ -523,9 +522,6 @@ class Portable(_Base):
         return Forward(self.net, lambda _net, *inputs: self.forward(*inputs))
 
 
-_fp16_accumulate = fp16_accumulate
-
-
 class _StemPool(nn.Module):
     """ReLU + MaxPool(2, 1) + ReflectionPad(1, 2, 1, 2) + BlurPool(4, stride 2) on channels-last fp16, one kernel."""
 
@@ -545,11 +541,11 @@ class _StemPool(nn.Module):
 
 
 class Kernels(_Base):
-    """Kernels path: fp16-accumulate convs and GEMMs, flash attention, fused cost-volume / stem kernels.
+    """Kernels path: fused convs and GEMMs, flash attention, fused cost-volume / stem kernels.
 
-    Both ViTs run through the fastbb flash-attention kernel (fp32 `q k^T`) with fp16-accumulate GEMMs; the conv nets
-    (matching encoder, cost-volume patch embedding, DPT head) through `cnn_kernels` (fp16 channels-last, fp16-accumulate
-    cuDNN / CUTLASS convs, fused BatchNorm and instance-norm kernels). The `mvsanywhere` kernels compute the whole
+    Both ViTs run through the fastbb flash-attention kernel (fp32 `q k^T`) with fused GEMMs; the conv nets
+    (matching encoder, cost-volume patch embedding, DPT head) through `cnn_kernels` (fp16 channels-last,
+    fused convs, BatchNorm and instance-norm kernels). The `mvsanywhere` kernels compute the whole
     cost volume per pixel and plane (warp, MLP, softmax over the views, at most 16 sources) and the matching encoder's
     stem pooling.
 
@@ -592,8 +588,8 @@ class Kernels(_Base):
             net.cv_fusers.to(device=ctx.device, dtype=torch.float16)
         self.net = net.to(ctx.device)
         fused = dpt_fused.load(ctx.device)
-        self.fv = FastViT(net.vit, "fh", None, fused=fused)
-        self.fcv = FastViT(net.cv_vit, "fh", None, fused=fused)
+        self.fv = FastViT(net.vit, fused=fused)
+        self.fcv = FastViT(net.cv_vit, fused=fused)
         net.cv_fusers.half()
         for mod in (net.matching, net.cv_patch_embed, net.dpt):
             prepare_generic(mod, ctx.device)
@@ -615,7 +611,7 @@ class Kernels(_Base):
                 graphs=2,
                 share_inputs=(0,),  # same image geometry with an explicit or inferred depth range
                 capture_after=cudnn_hacc.capture_after(),
-                capture_warmup=cudnn_hacc.BUILD_AFTER > 0,
+                capture_warmup=False,
             )
             if ctx.params.cuda_graphs
             else None
@@ -684,12 +680,12 @@ class Kernels(_Base):
         return t + self.fcv.pos_embed(h // MATCH, w // MATCH)
 
     def cv_block(self, i: int, t: torch.Tensor) -> torch.Tensor:
-        """Fast block (call under `cv_encoder`'s fp16-accumulate context)."""
+        """Fast block."""
         return self.fcv.block(self.fcv.blocks[i], t)
 
     def cv_encoder(self, cv: torch.Tensor, feats: Sequence[tuple[torch.Tensor, torch.Tensor]]) -> list[torch.Tensor]:
-        """See `_Base.cv_encoder` (fp16, fp16-accumulate GEMMs)."""
-        with torch.autocast("cuda", enabled=False), _fp16_accumulate():
+        """See `_Base.cv_encoder` (fp16)."""
+        with torch.autocast("cuda", enabled=False):
             return super().cv_encoder(cv, feats)
 
 

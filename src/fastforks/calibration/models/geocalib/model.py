@@ -12,49 +12,39 @@ a batch); the LM linear solve runs on the device (upstream copies each step's 3x
 estimate (covariance) is not computed.
 
 `portable`: plain PyTorch, the network in float32 or float16, the LM fit always in float32. `kernels`: the network in
-float16 with fp16-accumulate convolutions (`cudnn_hacc`) and GEMMs, replayed from a CUDA graph per input shape, and
-each LM step replayed from a CUDA graph per field shape (the host still checks the early stop after every step).
+float16 with fused convolutions (`fused_net.py`), the LM fit in the kernels of `pinhole_fit`; both replay from one CUDA
+graph per input shape.
 """
 
 from __future__ import annotations
 
-import functools
 import sys
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING
 
 import torch
 import torch.nn.functional as F
 
 from fastforks._core.checkpoint import load_strict
-from fastforks._core.half import fp16_accumulate
+from fastforks._core.half import tf32_matmul
 from fastforks._core.mlx_cast import to_float32, to_run_dtype
-from fastforks._core.patch import is_base, override
+from fastforks._core.patch import override
 from fastforks._core.runner import host
 from fastforks._core.upload import device_tensor
 from fastforks.calibration._runner import Forward, Runner
-from fastforks.kernels import cudnn_hacc
+from fastforks.kernels import cudnn_hacc, pinhole_fit
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
 
+from . import fused_net
 from .net.geocalib import GeoCalib
 from .net.gravity import Gravity
-from .net.lm_optimizer import get_trivial_estimation, optimizer_step, update_lambda
 from .net.modules import NMF2D
-from .net.perspective_fields import ImageGrid
 from .params import Params
 
 if TYPE_CHECKING:
     from fastforks.calibration._runner import Context
 
     from .net.camera import BaseCamera
-
-
-_FIELDS = ("up_field", "up_confidence", "latitude_field", "latitude_confidence")  # the LM fit's inputs
-
-
-def _total(costs: dict[str, torch.Tensor]) -> torch.Tensor:
-    """Upstream's total cost `sum(c.mean(-1) for c in costs.values())` (the same values: 0 + x is exact)."""
-    return functools.reduce(torch.add, (c.mean(-1) for c in costs.values()))
 
 
 def _gauss(sigma: float, device: torch.device) -> torch.Tensor:
@@ -138,19 +128,21 @@ class _GeoCalib(Runner):
     net: GeoCalib
 
     def _fields(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
-        """Up / latitude fields and confidences (float32) of the network input `x`."""
+        """Up / latitude fields and confidences of the network input `x`."""
         raise NotImplementedError
 
     @host
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """Camera and gravity of `[B, 3, H, W]` RGB in `[0, 1]`."""
         p = self.ctx.params
-        x, scales, crop = preprocess(image, p.resize, p.edge)
-        data = {k: v.float() for k, v in self._fields(x).items()} | {"scales": scales}
-        with torch.autocast(image.device.type, enabled=False):
-            out = self._fit(data)
-        camera = out["camera"].undo_scale_crop({"scales": scales, "crop_pad": crop})
-        gravity = out["gravity"]
+        return self._calibrate(*preprocess(image, p.resize, p.edge))
+
+    def _calibrate(self, x: torch.Tensor, scales: torch.Tensor, crop: torch.Tensor) -> dict[str, torch.Tensor]:
+        """Camera of the input image and gravity from the output of `preprocess`."""
+        fields = self._fields(x)
+        with torch.autocast(x.device.type, enabled=False):
+            camera, gravity = self._fit(fields, scales)
+        camera = camera.undo_scale_crop({"scales": scales, "crop_pad": crop})
         result = {
             "intrinsics": camera.K,
             "gravity": gravity.vec3d,
@@ -162,9 +154,10 @@ class _GeoCalib(Runner):
             result["k1"] = camera.k1
         return result
 
-    def _fit(self, data: dict[str, torch.Tensor]) -> dict[str, Any]:
-        """The LM fit of the fields in `data`: `{"camera": ..., "gravity": ...}` (upstream `LMOptimizer.forward`)."""
-        return self.net.optimizer(data)
+    def _fit(self, fields: dict[str, torch.Tensor], scales: torch.Tensor) -> tuple[BaseCamera, Gravity]:
+        """The LM fit of the fields (upstream `LMOptimizer.forward`)."""
+        out = self.net.optimizer({k: v.float() for k, v in fields.items()} | {"scales": scales})
+        return out["camera"], out["gravity"]
 
     def module(self) -> torch.nn.Module:
         """The network with its pre-processing and fit: `[B, 3, H, W]` in `[0, 1]` -> intrinsics `[B, 3, 3]`."""
@@ -205,119 +198,46 @@ def _nmf_fp32(self: NMF2D, x: torch.Tensor) -> torch.Tensor:
     return to_run_dtype(NMF2D.forward(self, to_float32(x)), x.dtype)
 
 
-def _depthwise(self: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
-    """A depthwise conv as `fvm_conv`'s channels-last kernel (cuDNN's grouped fp16 conv is 3x slower on the Orin)."""
-    from fastforks._optimize.conv_ops import dwconv  # noqa: PLC0415 - loads fvm_conv (kernels mode only)
-
-    weight = cast("torch.Tensor", self.weight_rsc)  # the channels-last copy `optimize` stores
-    return dwconv(x, weight, self.bias, self.stride, cast("tuple[int, int]", self.padding), 0)
-
-
 class Kernels(Portable):
-    """float16 network with fp16-accumulate convolutions (`cudnn_hacc`) and GEMMs, a CUDA graph per input shape.
+    """float16 network with fused convolutions, the LM fit in kernels; a CUDA graph per input shape."""
 
-    The depthwise convs (SegNeXt's strip convs, ConvNeXt-style 3 x 3) run as `fvm_conv`'s channels-last kernel.
-    """
-
-    module = Runner.module  # fp16-accumulate GEMMs are a cuBLAS mode, not an exportable operator
+    module = Runner.module  # the fused GEMMs are not exportable
 
     def __init__(self, ctx: Context) -> None:
-        """Build the fp16 network, route its dense convolutions through `cudnn_hacc`, set up the graph cache."""
+        """Build the fp16 network on our kernels, set up the graph cache."""
         super().__init__(ctx)  # the card's kernels dtype is float16
         cudnn_hacc.load(ctx.device)
-        for m in self.net.modules():
-            if is_base(m, torch.nn.Conv2d) and m.groups == 1 and m.padding_mode == "zeros" and m.padding != "same":
-                m.weight.data = m.weight.data.contiguous(memory_format=torch.channels_last)
-                override(m, cudnn_hacc.module_conv_fused_bias)
-            elif is_base(m, torch.nn.Conv2d) and m.groups == m.in_channels == m.out_channels and m.in_channels % 8 == 0:
-                m.register_buffer("weight_rsc", m.weight.detach()[:, 0].permute(1, 2, 0).contiguous(), persistent=False)
-                override(m, _depthwise)
+        pinhole_fit.load(ctx.device)
+        fused_net.fuse(self.net)
         after = cudnn_hacc.capture_after()
         self.graphs = (
-            GraphCache(
-                self._eager,
-                graphs=1,
-                capture_after=after,
-                capture_warmup=sys.platform != "linux" or cudnn_hacc.BUILD_AFTER > 0,
-            )
+            GraphCache(super()._calibrate, graphs=1, capture_after=after, capture_warmup=sys.platform != "linux")
             if ctx.params.cuda_graphs
             else None
         )
-        self.step_graphs = GraphCache(self._step, graphs=2) if ctx.params.cuda_graphs else None
-        self._step_shape: tuple[int, int, type[BaseCamera]] | None = None  # the step being run: grid h, w, camera class
 
-    def _eager(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
-        with fp16_accumulate():
-            return _features(self.net, x.half().contiguous(memory_format=torch.channels_last))
-
+    @tf32_matmul()  # the NMF's products on the tensor cores, still float32 sums
     def _fields(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
-        out = None if self.graphs is None else self.graphs.run((x.device, x.dtype, tuple(x.shape)), x)
-        return self._eager(x) if out is None else out
+        return _features(self.net, x.half().contiguous(memory_format=torch.channels_last))
 
-    def _fit(self, data: dict[str, torch.Tensor]) -> dict[str, Any]:
-        """Upstream's LM loop with each step replayed from a CUDA graph per field shape (`_step`).
+    def _fit(self, fields: dict[str, torch.Tensor], scales: torch.Tensor) -> tuple[BaseCamera, Gravity]:
+        opt = self.net.optimizer
+        confidences = fields["up_confidence"], fields["latitude_confidence"]
+        focal, gravity = pinhole_fit.fit_perspective(
+            fields["up_field"], fields["latitude_field"], confidences, scales, opt.num_steps
+        )
+        b, _, h, w = fields["up_field"].shape
+        size = torch.stack((focal.new_full((b,), w), focal.new_full((b,), h)), -1)
+        return opt.camera_model(torch.cat((size, focal, size / 2), -1)), Gravity(gravity)
 
-        The host reads the step's convergence flag after every step and stops at the first converged one, as upstream
-        (`early_stop`: `torch.allclose` of the new and previous costs, a sync per step).
-        """
-        if self.step_graphs is None:
-            return super()._fit(data)
-        opt: Any = self.net.optimizer  # upstream's annotations do not match its values (camera tuples, dicts)
-        camera, gravity = cast("Any", get_trivial_estimation)(data, opt.camera_model)
-        opt.setup_optimization_and_priors(data, shared_intrinsics=opt.shared_intrinsics)
-        if opt.shared_intrinsics or opt.conf.fix_lambda or not opt.conf.early_stop or "camera_R_rig" in data:
-            msg = "the graphed LM fit implements per-image intrinsics with adaptive damping and early stop only"
-            raise NotImplementedError(msg)
-        grid = ImageGrid.from_camera(camera)
-        errors = opt.calculate_residuals(camera, gravity, data, grid=grid)
-        costs, weights = opt.calculate_costs(errors, data)
-        cost = _total(costs)
-        lamb = data[next(iter(data))].new_ones(camera.shape[0]) * opt.conf.lambda_
-        state = (camera._data, gravity._data, lamb, cost, *errors.values(), *weights.values())  # noqa: SLF001
-        fixed = (grid.pixels, *(data[k] for k in _FIELDS))
-        key = (grid.height, grid.width, type(camera), tuple(t.shape for t in state + fixed))
-        self._step_shape = (grid.height, grid.width, type(camera))
-        for _ in range(opt.num_steps):
-            out = self.step_graphs.run(key, *state, *fixed)
-            out = self._step(*state, *fixed) if out is None else out
-            state, converged = out[:-1], out[-1]
-            static = self.step_graphs.static_inputs(key)
-            if static is not None:  # the next replays read the fields from the graph's buffers (no copies)
-                fixed = static[len(state) :]
-            if converged:
-                break
-        return {"camera": type(camera)(state[0]), "gravity": Gravity(state[1])}
-
-    def _step(self, *tensors: torch.Tensor) -> tuple[torch.Tensor, ...]:
-        """One step of upstream `LMOptimizer.optimize` on tensors: state in, new state and convergence flag out.
-
-        `(camera, gravity, damping, cost, up / latitude residuals, up / latitude weights, pixels, fields...)` ->
-        `(camera, gravity, damping, cost, residuals, weights, converged)`; `converged` is upstream's early stop.
-        """
-        if self._step_shape is None:
-            msg = "_step runs inside _fit"
-            raise RuntimeError(msg)
-        h, w, camera_type = self._step_shape
-        opt: Any = self.net.optimizer  # upstream's annotations do not match its values (camera tuples, dicts)
-        cam, grav, lamb, prev_cost, up_res, lat_res, up_w, lat_w, pixels, *fields = tensors
-        camera, gravity, grid = camera_type(cam), Gravity(grav), ImageGrid(h, w, pixels)
-        data = dict(zip(_FIELDS, fields, strict=True))
-        errors = {"up_residual": up_res, "latitude_residual": lat_res}
-        weights = {"up_weights": up_w, "latitude_weights": lat_w}
-        grad, hess = opt.setup_system(camera, gravity, errors, weights, grid=grid)
-        camera, gravity = opt.update_estimate(camera, gravity, optimizer_step(grad, hess, lamb))
-        errors = opt.calculate_residuals(camera, gravity, data, grid=grid)
-        costs, weights = opt.calculate_costs(errors, data)
-        cost = _total(costs)
-        lamb = update_lambda(lamb, prev_cost, cost)
-        converged = torch.isclose(cost, prev_cost, rtol=opt.conf.rtol, atol=opt.conf.atol).all()  # torch.allclose
-        return (camera._data, gravity._data, lamb, cost, *errors.values(), *weights.values(), converged)  # noqa: SLF001
+    def _calibrate(self, x: torch.Tensor, scales: torch.Tensor, crop: torch.Tensor) -> dict[str, torch.Tensor]:
+        out = None if self.graphs is None else self.graphs.run((x.device, tuple(x.shape)), x, scales, crop)
+        return super()._calibrate(x, scales, crop) if out is None else out
 
     def release_graphs(self) -> None:
-        """Free the CUDA graphs and their memory pools."""
-        for graphs in (self.graphs, self.step_graphs):
-            if graphs is not None:
-                graphs.release()
+        """Free the CUDA graphs and their memory pool."""
+        if self.graphs is not None:
+            self.graphs.release()
 
 
 RUNNERS = {

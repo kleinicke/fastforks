@@ -7,11 +7,9 @@ then to the image size.
 
 `portable` runs the modules with every BatchNorm folded into its conv (fp16 channels-last on CUDA; dilated depthwise
 convs in NCHW, where cuDNN is 4-5x faster). `kernels` keeps every BatchNorm as an fp32 per-channel affine applied in the
-conv epilogue, with the activation and the bottleneck residual in the same pass: every dense conv with channel counts
-divisible by 8 (dilated, strided and residual ones included) is one `seg_conv` CUTLASS kernel with that epilogue, as in
-our fork, each depthwise conv one direct `seg_conv` kernel, HRNet's fuse layers sum in the conv epilogues and
-one upsample + add kernel per term; the RGB stem and the classifier run on `fastforks.shared.cnn_kernels` (cuDNN
-fp16-accumulate graphs or CUTLASS convs plus the epilogue pass).
+conv epilogue, with the activation and the bottleneck residual in the same pass (`fastforks.shared.cnn_kernels`: every
+dense and depthwise conv is one `fvm_conv` kernel); HRNet's fuse layers sum in the conv epilogues and one upsample + add
+kernel per term.
 """
 
 from __future__ import annotations
@@ -26,7 +24,7 @@ from torch import nn
 from fastforks._core import kernels
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.patch import base_type, is_base, override
-from fastforks.kernels import cudnn_hacc, seg_conv, seg_up
+from fastforks.kernels import cudnn_hacc, seg_up
 from fastforks.segmentation._runner import Forward, Runner, scale
 from fastforks.segmentation.models.mmseg import net as mm
 from fastforks.shared import cnn_kernels as cm
@@ -41,14 +39,10 @@ if TYPE_CHECKING:
     from fastforks.segmentation._runner import Context
 
 _Mod = Any  # a module patched with our attributes (`_s`, `_t`) and forward
-# CUDA graphs (kernels): up to a 512 x 512 network input the eager forward is host-bound (the Python conv epilogue
-# hooks and plan launches take longer than the GPU runs them); a repeated input shape replays a graph
+# CUDA graphs (kernels): up to a 512 x 512 network input the eager forward is host-bound (the Python conv
+# hooks and kernel launches take longer than the GPU runs them); a repeated input shape replays a graph
 _GRAPH_PIXELS = 512 * 512  # fixed: the ADE20K test size of square images; larger inputs are GPU-bound
 _GRAPHS = 2  # fixed: graph cache policy
-# kernels: every dense conv with C, K % 8 == 0 (dilated, strided and residual ones included) as one `seg_conv` CUTLASS
-# kernel with the BN affine, residual and ReLU in its epilogue, as in our fork; False: cnn_kernels only (A/B)
-_SEG_CONV = True  # fixed: implementation switch
-_SEG_ACT = {0: 0, cm.ACT["relu"]: 1}  # cnn_kernels activation code -> seg_conv's
 # kernels: HRNet fuse layers with the running sum in the conv epilogues and one upsample + add (+ ReLU) kernel per
 # upsampled term, as our fork; False: the upstream forward (A/B)
 _HR_FUSE = True  # fixed: implementation switch
@@ -72,69 +66,21 @@ def network(ctx: Context) -> mm.EncoderDecoder:
 
 
 # ------------------------------------------------------------------------------------------------ kernels forwards
-def _conv(  # noqa: PLR0913, PLR0917 - conv module, input and the epilogue terms
-    conv: _Mod,
-    x: torch.Tensor,
-    s: torch.Tensor | None = None,
-    t: torch.Tensor | None = None,
-    act: int = 0,
-    r: torch.Tensor | None = None,
-) -> torch.Tensor:
-    """`act(conv(x) * s + t + r)`: one `seg_conv` kernel for a marked conv (`_seg`), else `cnn_kernels.conv_ep`."""
-    if getattr(conv, "_segdw", None) is not None and r is None and act in _SEG_ACT and x.dtype == torch.float16:
-        x = x.contiguous(memory_format=cm.CL)
-        n, c, h, w = x.shape
-        (kh, kw), (ph, pw), (sh, sw), (dh, dw) = conv.kernel_size, conv.padding, conv.stride, conv.dilation
-        ho, wo = (h + 2 * ph - dh * (kh - 1) - 1) // sh + 1, (w + 2 * pw - dw * (kw - 1) - 1) // sw + 1
-        y = torch.empty((n, c, ho, wo), device=x.device, dtype=x.dtype, memory_format=cm.CL)
-        if s is None and t is None:
-            t = conv._bias32  # noqa: SLF001 - set by prepare_convs
-        lib = seg_conv.load(x.device)
-        geo = {"padding": (ph, pw), "stride": (sh, sw), "dilation": (dh, dw), "act": _SEG_ACT[act]}
-        if lib.dwconv(x, conv._segdw, y, s, t, **geo):  # noqa: SLF001
-            return y
-    if getattr(conv, "_seg", False) and act in _SEG_ACT and x.dtype == torch.float16 and x.dim() == 4:  # noqa: PLR2004
-        x = x.contiguous(memory_format=cm.CL)
-        n, _, h, w = x.shape
-        k = conv.weight.shape[0]
-        (kh, kw), (ph, pw), (sh, sw), (dh, dw) = conv.kernel_size, conv.padding, conv.stride, conv.dilation
-        ho, wo = (h + 2 * ph - dh * (kh - 1) - 1) // sh + 1, (w + 2 * pw - dw * (kw - 1) - 1) // sw + 1
-        if r is not None:
-            r = r.contiguous(memory_format=cm.CL)
-        if r is None or (r.shape == (n, k, ho, wo) and r.dtype == torch.float16):
-            y = torch.empty((n, k, ho, wo), device=x.device, dtype=x.dtype, memory_format=cm.CL)
-            if s is None and t is None:
-                t = conv._bias32  # noqa: SLF001 - set by prepare_convs
-            pads, strides, dils = (ph, pw), (sh, sw), (dh, dw)
-            lib = seg_conv.load(x.device)
-            if lib.conv(x, conv.weight, y, s, t, r, padding=pads, stride=strides, dilation=dils, act=_SEG_ACT[act]):
-                return y if k == conv.out_channels else y[:, : conv.out_channels]
-    return cm.conv_ep(conv, x, s, t, act, r=r)
-
-
-def _plain_conv(self: _Mod, x: torch.Tensor) -> torch.Tensor:
-    return _conv(self, x)
-
-
-def _fused_conv_bn(self: _Mod, x: torch.Tensor) -> torch.Tensor:
-    return _conv(self.conv, x, self.s, self.t, self.act)
-
-
 def _conv_module(self: _Mod, x: torch.Tensor) -> torch.Tensor:
-    return _conv(self.conv, x, self.conv._s, self.conv._t, cm.ACT["relu"] if self.act else 0)  # noqa: SLF001
+    return cm.conv_ep(self.conv, x, self.conv._s, self.conv._t, cm.ACT["relu"] if self.act else 0)  # noqa: SLF001
 
 
 def _basic(self: _Mod, x: torch.Tensor) -> torch.Tensor:
     idt = x if self.downsample is None else self.downsample(x)
-    y = _conv(self.conv1, x, self.conv1._s, self.conv1._t, cm.ACT["relu"])  # noqa: SLF001
-    return _conv(self.conv2, y, self.conv2._s, self.conv2._t, cm.ACT["relu"], r=idt)  # noqa: SLF001
+    y = cm.conv_ep(self.conv1, x, self.conv1._s, self.conv1._t, cm.ACT["relu"])  # noqa: SLF001
+    return cm.conv_ep(self.conv2, y, self.conv2._s, self.conv2._t, cm.ACT["relu"], r=idt)  # noqa: SLF001
 
 
 def _bottleneck(self: _Mod, x: torch.Tensor) -> torch.Tensor:
     idt = x if self.downsample is None else self.downsample(x)
-    y = _conv(self.conv1, x, self.conv1._s, self.conv1._t, cm.ACT["relu"])  # noqa: SLF001
-    y = _conv(self.conv2, y, self.conv2._s, self.conv2._t, cm.ACT["relu"])  # noqa: SLF001
-    return _conv(self.conv3, y, self.conv3._s, self.conv3._t, cm.ACT["relu"], r=idt)  # noqa: SLF001
+    y = cm.conv_ep(self.conv1, x, self.conv1._s, self.conv1._t, cm.ACT["relu"])  # noqa: SLF001
+    y = cm.conv_ep(self.conv2, y, self.conv2._s, self.conv2._t, cm.ACT["relu"])  # noqa: SLF001
+    return cm.conv_ep(self.conv3, y, self.conv3._s, self.conv3._t, cm.ACT["relu"], r=idt)  # noqa: SLF001
 
 
 def _up_add(y: torch.Tensor, z: torch.Tensor, mid: list[int], *, relu: bool, inplace: bool) -> torch.Tensor:
@@ -180,20 +126,20 @@ def _hrmodule(self: _Mod, x: list[torch.Tensor]) -> list[torch.Tensor]:
             for k, sub in enumerate(chain):
                 f = sub[0]  # FusedConvBN (fuse_sequentials); its BN / ReLU slots are Identity
                 if k < len(chain) - 1:
-                    h = _conv(f.conv, h, f.s, f.t, f.act)
+                    h = cm.conv_ep(f.conv, h, f.s, f.t, f.act)
                 else:
-                    h = _conv(f.conv, h, f.s, f.t, cm.ACT["relu"] if j == i - 1 and i == nb - 1 else 0, r=y)
+                    h = cm.conv_ep(f.conv, h, f.s, f.t, cm.ACT["relu"] if j == i - 1 and i == nb - 1 else 0, r=y)
             y, fresh = h, True
         for j in range(i + 1, nb):
             f, up = row[j][0], row[j][2]
-            z = _conv(f.conv, x[j], f.s, f.t, 0)
+            z = cm.conv_ep(f.conv, x[j], f.s, f.t, 0)
             mid = [int(t * float(up.scale)) for t in z.shape[-2:]]
             y, fresh = _up_add(y, z, mid, relu=j == nb - 1, inplace=fresh), True
         out.append(y)
     return out
 
 
-def _prepare_kernels(model: nn.Module, device: torch.device, *, hacc: bool = True) -> None:
+def _prepare_kernels(model: nn.Module, device: torch.device) -> None:
     """Patch `model` (fp32, eval, on `device`) for the kernels path.
 
     Raises:
@@ -215,22 +161,8 @@ def _prepare_kernels(model: nn.Module, device: torch.device, *, hacc: bool = Tru
             override(m, fwd)
     cm.patch_norms(model)  # the rest (HRNet's stem) as standalone affine kernels
     cm.prepare_convs(model)
-    _mark_hacc(model, hacc=hacc)
-    if _SEG_CONV:
-        _mark_seg(model, device)
     if _HR_FUSE:
         _mark_hr(model)
-
-
-def _mark_hacc(model: nn.Module, *, hacc: bool) -> None:
-    """cnn_kernels marks dilation-1 convs only; cudnn_hacc runs dilated ones too (convs `seg_conv` does not take)."""
-    for m in model.modules():
-        if is_base(m, nn.Conv2d):
-            conv: _Mod = m
-            dilated = (
-                m.groups == 1 and m.dilation != (1, 1) and m.padding_mode == "zeros" and m.weight.shape[0] % 8 == 0
-            )
-            conv._hacc = hacc and (dilated or getattr(conv, "_hacc", False))  # noqa: SLF001
 
 
 def _mark_hr(model: nn.Module) -> None:
@@ -250,39 +182,6 @@ def _hr_fusable(m: mm.HRModule) -> bool:
             if j < i and not all(isinstance(sub[0], cm.FusedConvBN) for sub in f):
                 return False
     return True
-
-
-def _mark_seg(model: nn.Module, device: torch.device) -> None:
-    """Route the FusedConvBN runs, every dense conv with `C, K % 8 == 0` and the depthwise ones through `seg_conv`.
-
-    Raises:
-        KernelUnavailableError: No `seg_conv` binary for this GPU / driver.
-    """
-    seg_conv.load(device)
-    for m in model.modules():
-        if isinstance(m, cm.FusedConvBN):
-            override(m, _fused_conv_bn)
-        elif (
-            is_base(m, nn.Conv2d)
-            and m.groups == 1
-            and m.padding_mode == "zeros"
-            and isinstance(m.padding, tuple)
-            and m.weight.shape[0] % 8 == 0
-            and m.weight.shape[1] % 8 == 0
-        ):
-            conv: _Mod = m
-            conv._seg = True  # noqa: SLF001
-            override(conv, _plain_conv)
-        elif (
-            is_base(m, nn.Conv2d)
-            and m.groups == m.in_channels == m.out_channels
-            and m.in_channels % 8 == 0
-            and m.padding_mode == "zeros"
-            and isinstance(m.padding, tuple)
-        ):  # depthwise (DeepLabV3+ separable ASPP): the direct kernel; cuDNN's channels-last fp16 ones are 4-5x slower
-            conv: _Mod = m
-            conv._segdw = m.weight.detach()[:, 0].permute(1, 2, 0).contiguous().half()  # noqa: SLF001 - [R, S, C]
-            override(conv, _plain_conv)
 
 
 # ------------------------------------------------------------------------------------------------ portable forwards
@@ -400,14 +299,14 @@ class Portable(Runner):
 
 
 class Kernels(Portable):
-    """BatchNorm as fp32 conv epilogues of `seg_conv` CUTLASS convs (dilated included); fused upsampling."""
+    """BatchNorm, activation and residual inside the conv kernels; fused upsampling."""
 
     fused = True
 
     def __init__(self, ctx: Context) -> None:  # noqa: D107 - see Portable
         Runner.__init__(self, ctx)
         net = network(ctx).to(ctx.device)
-        _prepare_kernels(net, ctx.device, hacc=ctx.params.hacc)
+        _prepare_kernels(net, ctx.device)
         self.net = net
         self._graphs = SmallShapeGraphs(
             self._eager, pixels=_GRAPH_PIXELS, graphs=_GRAPHS, capture_after=cudnn_hacc.capture_after()

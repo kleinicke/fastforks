@@ -15,9 +15,12 @@ from fastforks._core.memory import fits_free_memory
 from fastforks._core.patch import base_type, override
 from fastforks._core.tracing import in_onnx_export
 from fastforks._core.volume_ops import corr_windows
+from fastforks._optimize.conv_ops import GELU, lin, linear
 from fastforks.flow._runner import Forward, Runner
-from fastforks.kernels import fastbb, flow_upsample, raft_flow
+from fastforks.kernels import cudnn_hacc, flow_upsample, raft_flow, torch_ln
 from fastforks.shared import libnet, mlx_wrap
+from fastforks.shared.cnn_kernels import conv_ep, prepare_convs
+from fastforks.shared.cnn_kernels.raft import prepare_update
 from fastforks.shared.cuda_graphs import SmallShapeGraphs, TunablePairGraph
 from fastforks.shared.cuda_softmax import softmax_rows_
 from fastforks.shared.instance_norm import RELU, instance_norm, is_in_resblock, resblock_forward
@@ -29,16 +32,9 @@ if TYPE_CHECKING:
 
     from .net.FlowFormer.LatentCostFormer.attention import BroadMultiHeadAttention, MultiHeadAttention
     from .net.FlowFormer.LatentCostFormer.cnn import BasicEncoder
-    from .net.FlowFormer.LatentCostFormer.decoder import MemoryDecoder
+    from .net.FlowFormer.LatentCostFormer.decoder import CrossAttentionLayer, MemoryDecoder
     from .net.FlowFormer.LatentCostFormer.encoder import CostPerceiverEncoder, MemoryEncoder, PatchEmbed
     from .net.FlowFormer.LatentCostFormer.gma import Aggregate, Attention
-    from .net.FlowFormer.LatentCostFormer.gru import BasicMotionEncoder, GMAUpdateBlock, SepConvGRU
-
-    class _FusedGRU(SepConvGRU):
-        """A `SepConvGRU` after `fuse()`: z and r of each direction in one conv."""
-
-        convzr1: torch.nn.Conv2d
-        convzr2: torch.nn.Conv2d
 
 
 RADIUS = 4  # fixed: upstream's `encode_flow_token` window: (2 r + 1)^2 = 81 costs per pixel
@@ -106,100 +102,8 @@ class Portable(TunablePairGraph, Runner):
         return Forward(self.net, lambda net, a, b: _forward(net, a, b, fp16=fp16))
 
 
-def _gru_fp32_state(gru: _FusedGRU, h: torch.Tensor, x: torch.Tensor) -> torch.Tensor:
-    """Compute convolution gates in fp16, and update recurrent state in float32.
-
-    Both passes read one channels-last fp16 `[h | x]` buffer: `x` is cast into it once, then `h` and `r h` are
-    written over its first channels (upstream concatenates and casts four times). `(1 - z) h + z q` as `lerp`.
-    """
-    b, hd, height, width = h.shape
-    hx = torch.empty(
-        (b, hd + x.shape[1], height, width), dtype=torch.float16, device=h.device, memory_format=torch.channels_last
-    )
-    hx[:, hd:] = x
-    return _gru_hx(gru, h, hx)
-
-
-def _unbiased(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
-    """`conv(x)` before its bias: cuDNN adds a bias as a separate pass, which the next kernel takes over."""
-    return conv._conv_forward(x, conv.weight, None)  # noqa: SLF001 - torch's own padding-mode handling
-
-
-def _conv_relu(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
-    """`relu(conv(x))` with the bias and the relu as one pass (`raft_flow.bias_res_relu_`, the same fp16 roundings)."""
-    return raft_flow.bias_res_relu_(_unbiased(conv, x), conv.bias)
-
-
-def _gru_hx(gru: _FusedGRU, h: torch.Tensor, hx: torch.Tensor) -> torch.Tensor:
-    """`_gru_fp32_state` on its `[h | x]` buffer with `x` already in place (the first `h.shape[1]` channels free)."""
-    hd = h.shape[1]
-    hx[:, :hd] = h
-    # fused gates, the convs' bias passes in them (older builds: below)
-    if (z := flow_upsample.gru_state(_unbiased(gru.convzr1, hx), gru.convzr1.bias, h, hx)) is not None:
-        h = flow_upsample.gru_blend(_unbiased(gru.convq1, hx), gru.convq1.bias, z, h, hx)
-        z = flow_upsample.gru_state(_unbiased(gru.convzr2, hx), gru.convzr2.bias, h, hx)
-        return flow_upsample.gru_blend(_unbiased(gru.convq2, hx), gru.convq2.bias, cast("torch.Tensor", z), h, None)
-    for gate_name, candidate in (("convzr1", gru.convq1), ("convzr2", gru.convq2)):
-        gate = cast("torch.nn.Conv2d", getattr(gru, gate_name))
-        hx[:, :hd] = h
-        z, r = gate(hx).float().sigmoid_().chunk(2, dim=1)
-        torch.mul(r, h, out=hx[:, :hd])
-        h = torch.lerp(h, candidate(hx).float().tanh_(), z)
-    return h
-
-
-def _update_block(  # noqa: PLR0913, PLR0917 - upstream GMAUpdateBlock.forward's arguments
-    block: GMAUpdateBlock,
-    net: torch.Tensor,
-    inp: torch.Tensor,
-    corr: torch.Tensor,
-    flow: torch.Tensor,
-    attention: tuple[torch.Tensor, ...],
-    upsample: bool = True,  # noqa: FBT001, FBT002 - upstream's signature
-) -> tuple[torch.Tensor, torch.Tensor | None, torch.Tensor]:
-    """Upstream `GMAUpdateBlock.forward` with the GRU input `[inp | motion | global]` written into its fp16 buffer.
-
-    Upstream concatenates the three float32 maps NCHW and the GRU casts them to its channels-last fp16 buffer, a
-    transposing copy (Orin, 1080p: 17 ms per iteration). Here the motion features and so the aggregated ones are
-    channels last (`_motion_encoder`), `inp` is cast once per forward, and each part is copied into its slice.
-    """
-    motion = block.encoder(flow, corr)
-    glob = block.aggregator(attention, motion)
-    cached = block.__dict__.get("_inp")
-    if cached is None or cached[0] is not inp:
-        cached = block.__dict__["_inp"] = (inp, _half_cl(inp))
-    b, hd, height, width = net.shape
-    parts = (cached[1], motion, glob)
-    hx = torch.empty(
-        (b, hd + sum(p.shape[1] for p in parts), height, width),
-        dtype=torch.float16,
-        device=net.device,
-        memory_format=torch.channels_last,
-    )
-    c = hd
-    for p in parts:
-        hx[:, c : c + p.shape[1]] = p
-        c += p.shape[1]
-    net = _gru_hx(cast("_FusedGRU", block.gru), net, hx)
-    delta_flow = block.flow_head(net)
-    mask = 0.25 * block.mask(net) if upsample else None
-    return net, mask, delta_flow
-
-
 def _half_cl(x: torch.Tensor) -> torch.Tensor:
     return x.to(torch.float16, memory_format=torch.channels_last)
-
-
-def _motion_encoder(enc: BasicMotionEncoder, flow: torch.Tensor, corr: torch.Tensor) -> torch.Tensor:
-    """Upstream `BasicMotionEncoder.forward` with fp16 channels-last convs; the features out in float32.
-
-    `convf1` stays float32: the flow it reads reaches hundreds of pixels at 1080p, where float16 steps are 1/8 px.
-    The features come out float32 channels last (`_update_block` copies them into the GRU buffer).
-    """
-    cor = _conv_relu(enc.convc2, _conv_relu(enc.convc1, _half_cl(corr)))
-    flo = _conv_relu(enc.convf2, _half_cl(torch.relu_(enc.convf1(flow))))
-    out = _conv_relu(enc.conv, torch.cat([cor, flo], dim=1))
-    return torch.cat([out.float(), flow.contiguous(memory_format=torch.channels_last)], dim=1)  # channels last
 
 
 def _upsample(_decoder: torch.nn.Module, flow: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
@@ -313,7 +217,6 @@ class _Embed:
     ffn0_x: torch.Tensor  # its token half, fp16 `[C, 2 C]` (transposed)
     ffn0_bias: torch.Tensor  # fp32
     ffn2: tuple[torch.Tensor, torch.Tensor]  # `ffn_with_coord.2` as a linear, fp16
-    norm: tuple[torch.Tensor, torch.Tensor]  # the LayerNorm's weight and bias, fp32 (`fastbb.ln_lastdim`)
     s2d: tuple[torch.Tensor, torch.Tensor, torch.Tensor] | None = None  # integrated GPUs: `_s2d_weights`
     position: dict[tuple[int, int], torch.Tensor] = field(default_factory=dict)  # `_patch_position`, per grid
 
@@ -356,8 +259,8 @@ def _patch_embed(pe: PatchEmbed, x: torch.Tensor, *, share_position: bool = Fals
     ReLU fused (`cudnn_convolution_relu`: 1080p, 1024 maps, 12.4 -> 7.5 ms, the bias added in float32). The first 1 x 1
     conv of `ffn_with_coord` is split at its concatenation: its position half is the same for every map
     (`_patch_position`, the bias of a GEMM over the maps' tokens), and both 1 x 1 convs are GEMMs over the tokens,
-    which channels last already are. The LayerNorm is `fastbb.ln_lastdim` on the fp16 tokens (fp32 statistics and
-    weights; Orin, 1024 maps: 22.3 -> 4.1 ms against torch's fp16 LayerNorm; autocast ran it on an fp32 copy).
+    which channels last already are. The LayerNorm is `torch_ln.norm16` on the fp16 tokens (fp32 statistics;
+    Orin, 1024 maps: 22.3 -> 4.1 ms against torch's fp16 LayerNorm; autocast ran it on an fp32 copy).
     """
     assert share_position  # noqa: S101 - the kernels encoder's only call
     e: _Embed = pe.__dict__["_kernels"]
@@ -368,22 +271,20 @@ def _patch_embed(pe: PatchEmbed, x: torch.Tensor, *, share_position: bool = Fals
         y = torch.cudnn_convolution_relu(
             x.half(), conv0.weight, conv0.bias, conv0.stride, cast("tuple[int, int]", conv0.padding), (1, 1), 1
         )
-        y = torch.cudnn_convolution_relu(
-            y, conv1.weight, conv1.bias, conv1.stride, cast("tuple[int, int]", conv1.padding), (1, 1), 1
-        )
+        y = cudnn_hacc.module_conv(conv1, y, act=RELU)
     return _embed_tail(pe, e, y)
 
 
 def _embed_tail(pe: PatchEmbed, e: _Embed, y: torch.Tensor) -> tuple[torch.Tensor, tuple]:
     """`_patch_embed` after `proj`'s first two convs: the third conv, the coordinate MLP and the LayerNorm."""
     conv2 = e.convs[2]
-    y = F.conv2d(y, conv2.weight, conv2.bias, conv2.stride, conv2.padding)
+    y = cudnn_hacc.module_conv(conv2, y)
     b, c, h, w = y.shape
     tokens = y.permute(0, 2, 3, 1).reshape(b, h * w, c)  # a view: `y` is channels last
     position = _patch_position(pe, e, h, w, y.device)
     y = torch.baddbmm(position.expand(b, -1, -1), tokens, e.ffn0_x.expand(b, -1, -1)).relu_()
-    y = F.linear(y, *e.ffn2)
-    return fastbb.ln_lastdim(y.contiguous(), *e.norm, pe.norm.eps, bias_free=False), (h, w)
+    y = linear(y, *e.ffn2)
+    return torch_ln.norm16(pe.norm, y), (h, w)
 
 
 def _prepare_patch_embed(pe: PatchEmbed) -> None:
@@ -391,8 +292,8 @@ def _prepare_patch_embed(pe: PatchEmbed) -> None:
     convs = tuple(m for m in pe.proj if isinstance(m, torch.nn.Conv2d))
     for m in convs:
         m.half().to(memory_format=torch.channels_last)
+    cudnn_hacc.route_convs(convs[1:], exact=True)
     ffn0, ffn2 = (cast("torch.nn.Conv2d", pe.ffn_with_coord[i]) for i in (0, 2))
-    norm = pe.norm
     w0 = ffn0.weight.detach().float().flatten(1)
     conv0, conv1, conv2 = convs  # patch size 8
     assert ffn0.bias is not None and ffn2.bias is not None  # noqa: S101, PT018 - upstream's convs have biases
@@ -402,7 +303,6 @@ def _prepare_patch_embed(pe: PatchEmbed) -> None:
         ffn0_x=w0[:, : cast("int", pe.dim)].t().half().contiguous(),
         ffn0_bias=ffn0.bias.detach().float(),
         ffn2=(ffn2.weight.detach().flatten(1).half(), ffn2.bias.detach().half()),
-        norm=(norm.weight.detach().float().contiguous(), norm.bias.detach().float().contiguous()),
         s2d=_s2d_weights(conv0, conv1) if _integrated(conv0.weight.device) else None,
     )
     blocked = (
@@ -528,12 +428,37 @@ def _broad_attention(att: BroadMultiHeadAttention, q: torch.Tensor, k: torch.Ten
     if (heads, tokens, d) == (8, 4, 4) and q.dtype == torch.float16:  # the Small model: one pass (`flow_upsample`)
         qs = (q[0].view(tokens, heads, d).permute(1, 0, 2) * att.scale).float().reshape(heads * tokens, d)
         out = flow_upsample.broad_attention(qs.contiguous(), k.contiguous(), v.contiguous())
-        if out is not None:  # older builds: the GEMM path below
+        if out is not None:
             return out
     w = torch.block_diag(*(q[0].view(tokens, heads, d).permute(1, 2, 0) * att.scale))  # [heads d, heads I]
     scores = torch.matmul(k.reshape(n * j, -1), w).view(n, j, heads, tokens)
     out = torch.einsum("njhi,njhd->nihd", scores.softmax(1), v.view(n, j, heads, d))
     return out.reshape(n, tokens, heads * d)
+
+
+def _cross_attend(  # noqa: PLR0913, PLR0917 - upstream's arguments
+    m: CrossAttentionLayer,
+    query: torch.Tensor,
+    key: torch.Tensor | None,
+    value: torch.Tensor | None,
+    memory: torch.Tensor,
+    query_coord: torch.Tensor,
+    _patch_size: int,
+    _size: tuple[int, int],
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Upstream `CrossAttentionLayer.forward` in float16 but for the position encoding: fused GEMMs."""
+    if key is None or value is None:
+        memory = memory.half()
+        key, value = m.k(memory), m.v(memory)
+    from .net.FlowFormer.LatentCostFormer.attention import LinearPositionEmbeddingSine  # noqa: PLC0415 - needs timm
+
+    position = LinearPositionEmbeddingSine(query_coord.permute(0, 2, 3, 1).reshape(-1, 1, 2), dim=m.dim)
+    q = lin((torch_ln.norm16(m.norm1, query) + position).half(), m.q.weight, m.q.bias)
+    x = torch.cat([m.multi_head_attn(q, key, value), query], dim=2)
+    x = lin(x, m.proj.weight, m.proj.bias, query)
+    up, down = cast("tuple[torch.nn.Linear, torch.nn.Linear]", (m.ffn[0], m.ffn[3]))
+    y = lin(torch_ln.norm16(m.norm2, x), up.weight, up.bias, act=GELU)
+    return lin(y, down.weight, down.bias, x), key, value
 
 
 def _token_attention(att: MultiHeadAttention, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
@@ -627,7 +552,7 @@ def _gma_aggregate(agg: Aggregate, attention: tuple[torch.Tensor, ...], fmap: to
     `to_v` is an fp16 channels-last conv: its `[B, H W, C]` tokens are a view, and so is the result as an image.
     """
     b, _, h, w = fmap.shape
-    v = agg.to_v(_half_cl(fmap)).flatten(2).transpose(1, 2)  # contiguous: channels last
+    v = conv_ep(agg.to_v, fmap).flatten(2).transpose(1, 2)  # contiguous: channels last
     if len(attention) == 1:
         out = torch.bmm(attention[0], v)
     else:
@@ -656,7 +581,8 @@ def _bounded_basic_forward(m: BasicEncoder, x: torch.Tensor) -> torch.Tensor:
 
 
 def _prepare_basic(m: BasicEncoder) -> None:
-    m.half().to(memory_format=torch.channels_last)
+    m.half()
+    cudnn_hacc.route_convs(m.modules(), exact=True)
     for block in m.modules():
         if is_in_resblock(block):
             override(block, resblock_forward)
@@ -677,21 +603,13 @@ class Kernels(Portable):
     def __init__(self, ctx: Context) -> None:
         """Run the motion encoder and GMA values in float16 and fuse the last prediction's upsampling."""
         super().__init__(ctx)
+        cudnn_hacc.load(ctx.device)
         self.deferred = True  # no volume: `_Volume`
-        gru = self.net.get_submodule("memory_decoder.update_block.gru")
-        for name in ("convzr1", "convq1", "convzr2", "convq2"):
-            gru.get_submodule(name).half().to(memory_format=torch.channels_last)
-        override(gru, _gru_fp32_state)
         block = self.net.memory_decoder.update_block
-        from .net.FlowFormer.LatentCostFormer.gru import GMAUpdateBlock  # noqa: PLC0415 - as the imports below
-
-        if isinstance(block, GMAUpdateBlock):
-            override(block, _update_block)
-        # The flow head stays float32: its updates accumulate over the iterations (1080p: mean 0.00072 -> 0.00062 px).
-        block.encoder.half().to(memory_format=torch.channels_last)
-        block.encoder.convf1.float()
-        override(block.encoder, _motion_encoder)
-        block.get_submodule("aggregator.to_v").half().to(memory_format=torch.channels_last)
+        for t in block.get_submodule("mask.2").parameters():
+            t.data *= 0.25  # upstream scales the mask
+        prepare_update(block)
+        prepare_convs(block.get_submodule("aggregator.to_v"))
         override(self.net.memory_decoder, _upsample, "upsample_flow")
         override(self.net.memory_encoder, _corr, "corr")
         from .net.FlowFormer.LatentCostFormer.cnn import BasicEncoder  # noqa: PLC0415 - needs timm
@@ -705,12 +623,18 @@ class Kernels(Portable):
         override(self.net.memory_decoder, lookup, "encode_flow_token")
         override(self.net.memory_decoder.att, _gma_attention)
         override(self.net.get_submodule("memory_decoder.update_block.aggregator"), _gma_aggregate)
-        from .net.FlowFormer.LatentCostFormer.twins import GlobalSubSampleAttnRPE  # noqa: PLC0415 - needs timm
+        from .net.FlowFormer.LatentCostFormer import twins  # noqa: PLC0415 - needs timm
 
         override(self.net.memory_encoder.cost_perceiver_encoder.input_layer.multi_head_attn, _broad_attention)
-        override(self.net.memory_decoder.decoder_layer.cross_attend.multi_head_attn, _token_attention)
+        attend = self.net.memory_decoder.decoder_layer.cross_attend
+        for m in (attend.q, attend.k, attend.v, attend.proj, attend.ffn):
+            m.half()
+        override(attend, _cross_attend)
+        override(attend.multi_head_attn, _token_attention)
+        flow_token = self.net.memory_decoder.flow_token_encoder.half()
+        cudnn_hacc.route_convs(flow_token.modules())
         for m in self.net.modules():
-            if isinstance(m, GlobalSubSampleAttnRPE):
+            if isinstance(m, (twins.GlobalSubSampleAttnRPE, twins.LocallyGroupedAttnRPE)):
                 m.__dict__["_sdpa"] = True  # read by its forward
         self._graphs = SmallShapeGraphs(
             self._eager,

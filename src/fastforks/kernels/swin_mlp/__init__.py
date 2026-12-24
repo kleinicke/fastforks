@@ -13,7 +13,7 @@ from typing import NamedTuple
 
 import torch
 
-from fastforks._core.kernels import cubin_library
+from fastforks._core.kernels import cubin_library, shared_memory
 
 # C -> padded fc1 K / fc2 rows
 WIDTHS = {144: 144, 180: 192, 212: 224, 240: 240, 244: 256, 276: 288, 308: 320}
@@ -45,9 +45,15 @@ class Prepared(NamedTuple):
     eps: float
 
 
-def supported(channels: int, *, post: bool = False) -> bool:
-    """Whether a kernel covers C = `channels` (any hidden width, padded to the chunk)."""
-    return f"swin_mlp_{'post' if post else 'pre'}_{WIDTHS.get(channels)}" in CONFIGS
+def _smem(warps: int, cp: int) -> int:
+    return 2 * (16 * warps * (cp + 8) + 2 * _HC * (cp + 8) + 2 * cp * (_HC + 8))
+
+
+def supported(channels: int, device: torch.device, *, post: bool = False) -> bool:
+    """Whether a kernel covers C = `channels` (any hidden width, padded to the chunk) and fits `device` (not Turing)."""
+    cp = WIDTHS.get(channels, 0)
+    warps = CONFIGS.get(f"swin_mlp_{'post' if post else 'pre'}_{cp}")
+    return warps is not None and _smem(warps, cp) <= shared_memory(device)
 
 
 def prepare(fc1: torch.nn.Linear, fc2: torch.nn.Linear, norm: torch.nn.LayerNorm, *, post: bool = False) -> Prepared:
@@ -67,9 +73,8 @@ def prepare(fc1: torch.nn.Linear, fc2: torch.nn.Linear, norm: torch.nn.LayerNorm
     w2[:c, :h] = fc2.weight.detach()
     w2 = w2.view(cp, hp // hc, hc).transpose(0, 1).contiguous()
     b2 = fc2.bias.detach().float().contiguous() if fc2.bias is not None else torch.zeros(c, device=dev)
-    smem = 2 * (16 * warps * (cp + 8) + 2 * hc * (cp + 8) + 2 * cp * (hc + 8))
     return Prepared(
-        kernel, 16 * warps, smem, hp, w1, b1, w2, b2,
+        kernel, 16 * warps, _smem(warps, cp), hp, w1, b1, w2, b2,
         norm.weight.detach().float().contiguous(), norm.bias.detach().float().contiguous(), float(norm.eps),
     )  # fmt: skip
 

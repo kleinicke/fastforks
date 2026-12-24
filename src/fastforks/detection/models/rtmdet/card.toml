@@ -56,7 +56,7 @@ mlx_dtypes = ["float32", "float16"]
 # headroom is (one graph per batch size; decoding and NMS are per image already); TF32 buys nothing over fp16 here and
 # bf16 has no fused conv kernels; larger graphs are done (the whole network plus decoding is one graph); FP8 / INT8
 # needs calibration and moves box AP, so it belongs to a TensorRT export, not to this mode.
-kernels = ["cudnn_hacc", "fvm_conv", "fvm_extra", "fvm_mb", "fvm_r3"]  # the whole network through fastforks._optimize (fused conv + SiLU, residual, concat); one CUDA graph
+kernels = ["cudnn_hacc", "fvm_conv", "fvm_extra", "fvm_mb", "fvm_r3", "dw_conv", "torch_resize"]  # the whole network through fastforks._optimize (fused conv + SiLU, residual, concat); one CUDA graph
 
 [output]
 label_set = "coco-80"

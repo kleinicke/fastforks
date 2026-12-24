@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, cast
 import torch
 from torch import fx, nn
 
-from fastforks._core.patch import base_type, is_base, override
+from fastforks._core.patch import base_type, is_base
 from fastforks.shared.bn_fold import fold_conv_bn, fuse_conv_bn
 
 if TYPE_CHECKING:
@@ -519,37 +519,3 @@ def _fold_bn(model: nn.Module, *, probe: bool) -> tuple[nn.Module, dict[str, int
     except Exception as e:  # noqa: BLE001 - optional extra fold
         log.debug("fx conv/bn fuse skipped (%s)", type(e).__name__)
     return gm, rep
-
-
-def _hacc_forward(self: nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
-    from fastforks.kernels.cudnn_hacc import conv_half_acc  # noqa: PLC0415 - optional cuDNN frontend
-
-    return conv_half_acc(x, self.weight, self.bias, list(self.padding), list(self.stride))  # ty: ignore[invalid-argument-type]
-
-
-def hacc_copy(model: nn.Module) -> nn.Module:
-    """Shallow copy of the module tree whose dense fp16 convs (groups 1) run as fp16-accumulate cuDNN convs.
-
-    Parameters are shared with `model` (no extra memory).
-    """
-    memo: dict[int, nn.Module] = {}
-
-    def clone(mod: nn.Module) -> nn.Module:
-        if id(mod) in memo:
-            return memo[id(mod)]
-        c = copy.copy(mod)
-        c._modules = {k: (clone(v) if v is not None else None) for k, v in mod._modules.items()}
-        memo[id(mod)] = c
-        if (
-            is_base(mod, nn.Conv2d)
-            and mod.groups == 1
-            and mod.dilation == (1, 1)
-            and mod.padding_mode == "zeros"
-            and not isinstance(mod.padding, str)
-            and mod.weight.dtype == torch.half
-        ):
-            mod.weight.data = mod.weight.data.contiguous(memory_format=torch.channels_last)
-            override(c, _hacc_forward)
-        return c
-
-    return clone(model)

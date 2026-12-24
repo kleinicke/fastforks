@@ -12,11 +12,7 @@ fp16 weights and activations on CUDA, tokens kept as `[B, H, W, C]` (so token <-
 and value projections merged into one GEMM, SDPA attention, and the all-MLP head re-associated: `linear_fuse(cat(up(
 proj_i(f_i))))` equals `sum_i up((W_i proj_i) f_i)` (bilinear upsampling commutes with per-pixel affine maps), so
 each stage's projection and its slice of the fuse layer (and the batch norm) fold into one GEMM at the stage's own
-resolution. `kernels` runs the whole network with fp16 accumulation in the cuBLAS GEMMs and the Mix-FFN depthwise 3x3 +
-GELU as one kernel. The encoder linears stay cuBLAS: measured per layer, the fused CUTLASS GEMM (`lin`) was slower
-than cuBLAS with fp16 accumulation at every SegFormer-B0 and B5 linear shape (small K / N; the bias / residual
-epilogue does not make up for it), so those layers are a documented per-layer dispatch to the torch op, not a missing
-kernel.
+resolution. `kernels` runs the Mix-FFN depthwise 3x3 + GELU as one kernel and the linear layers as fused GEMMs.
 """
 
 from __future__ import annotations
@@ -26,7 +22,6 @@ from typing import TYPE_CHECKING, Any
 import torch
 import torch.nn.functional as F
 
-from fastforks._optimize import fp16_accumulate
 from fastforks._optimize import ops as fvm
 from fastforks.segmentation._runner import Forward, Runner, scale
 from fastforks.shared import mlx_wrap
@@ -42,23 +37,20 @@ if TYPE_CHECKING:
 # replays a graph
 _GRAPH_PIXELS = 1 << 62  # fixed: every size
 _GRAPHS = 2  # fixed: graph cache policy
-_GELU = 5  # fixed: fvm activation code of exact (erf) GELU, the Mix-FFN activation of every SegFormer
 _MIN_SIDE = 29  # fixed: smallest network input side (stage 1: 1/4 grid >= 8, the spatial-reduction kernel)
 _Hf = Any  # transformers modules: attribute access the type checker cannot follow
 
 
 def _add_ln(x: torch.Tensor, r: torch.Tensor, norm: torch.nn.LayerNorm) -> tuple[torch.Tensor, torch.Tensor]:
-    """Kernels: `s = x + r` (fp16) and `norm(s)` in one `window_norm` pass on fp16 CUDA tokens `[B, N, C]`."""
-    from fastforks.kernels import window_norm  # noqa: PLC0415 - kernels backend only
+    """Kernels: `s = x + r` (fp16) and `norm(s)` in one `torch_ln` pass on fp16 CUDA tokens `[B, N, C]`."""
+    from fastforks.kernels import torch_ln  # noqa: PLC0415 - kernels backend only
 
-    c = x.shape[-1]
-    if not (x.is_cuda and x.dtype == r.dtype == torch.float16 and window_norm.supported(c) and x.is_contiguous()):
+    if not (x.is_cuda and x.dtype == r.dtype == torch.float16):
         s = x + r
         return s, norm(s)
-    shape = x.shape
-    affine = (norm.get_buffer("_affine_w"), norm.get_buffer("_affine_b"), norm.eps)
-    s, y = window_norm.add_layer_norm(x.view(1, 1, -1, c), r.contiguous().view(1, 1, -1, c), affine)
-    return s.view(shape), y.view(shape)
+    c = x.shape[-1]
+    s, y = torch_ln.add_layer_norm(x.reshape(1, 1, -1, c), r.reshape(1, 1, -1, c), (norm.weight, norm.bias, norm.eps))
+    return s.view(x.shape), y.view(x.shape)
 
 
 class _Net(torch.nn.Module):
@@ -84,7 +76,7 @@ class _Net(torch.nn.Module):
                 bufs = {"_kv_w": kv_w, "_kv_b": kv_b}
                 if kernels:
                     dw = mlp.dwconv.dwconv.weight  # [C, 1, 3, 3] -> [3, 3, C]
-                    bufs["_dw"] = dw.detach()[:, 0].permute(1, 2, 0).contiguous()
+                    bufs["_dw"] = fvm.rsc(dw)
                     if a.sequence_reduction_ratio > 1:
                         sr = a.sequence_reduction.sequence_reduction
                         a.register_buffer(
@@ -100,16 +92,6 @@ class _Net(torch.nn.Module):
             # Kernels has no exportable module. Only the packed projections and folded head move to the device.
             del model.decode_head
         self.to(dtype)
-        self._affine_fp32()
-
-    def _affine_fp32(self) -> None:
-        """Kernels: fp32 copies of the block and stage LayerNorm affines for `window_norm` (as torch's LN upcasts)."""
-        if not self.kernels:
-            return
-        for st in self.stages:
-            for m in (*(n for b in st.blocks for n in (b.layernorm_before, b.layernorm_after)), st.layer_norm):
-                m.register_buffer("_affine_w", m.weight.detach().float(), persistent=False)
-                m.register_buffer("_affine_b", m.bias.detach().float(), persistent=False)
 
     def _fold_head(self, h: _Hf) -> None:
         c = h.config.decoder_hidden_size
@@ -124,8 +106,10 @@ class _Net(torch.nn.Module):
             self.register_buffer(f"head_w{i}", (sc[:, None] * (wi @ lp.proj.weight.double())).float(), persistent=False)
             bias = bias + sc * (wi @ lp.proj.bias.double())
         self.register_buffer("head_b", bias.float(), persistent=False)
-        self.register_buffer("cls_w", h.classifier.weight.detach().flatten(1).clone(), persistent=False)
-        self.register_buffer("cls_b", h.classifier.bias.detach().clone(), persistent=False)
+        self.classes = h.classifier.out_channels
+        pad = -self.classes % 8 if self.kernels else 0  # our GEMM writes multiples of 8
+        self.register_buffer("cls_w", F.pad(h.classifier.weight.detach().flatten(1), (0, 0, 0, pad)), persistent=False)
+        self.register_buffer("cls_b", F.pad(h.classifier.bias.detach(), (0, pad)), persistent=False)
 
     def _reduce(self, a: _Hf, y: torch.Tensor, h: int, w: int) -> torch.Tensor:
         if a.sequence_reduction_ratio <= 1:
@@ -165,7 +149,7 @@ class _Net(torch.nn.Module):
         o = F.scaled_dot_product_attention(q, kv[:, :, 0].transpose(1, 2), kv[:, :, 1].transpose(1, 2), scale=a.scaling)
         x, y = _add_ln(x, F.linear(o.transpose(1, 2).flatten(2), a.o_proj.weight, a.o_proj.bias), b.layernorm_after)
         y = F.linear(y, mlp.fc1.weight, mlp.fc1.bias).unflatten(1, (h, w)).permute(0, 3, 1, 2)  # channels-last view
-        y = fvm.dwconv(y, b._dw, mlp.dwconv.dwconv.bias, [1, 1], [1, 1], _GELU)  # noqa: SLF001
+        y = fvm.dwconv(y, b._dw, mlp.dwconv.dwconv.bias, [1, 1], [1, 1], fvm.GELU)  # noqa: SLF001
         return _add_ln(x, F.linear(y.permute(0, 2, 3, 1).flatten(1, 2), mlp.fc2.weight, mlp.fc2.bias), norm)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -205,7 +189,7 @@ class _Net(torch.nn.Module):
             acc = y.contiguous() if acc is None else acc.add_(y)
             del y
         assert acc is not None  # noqa: S101 - four stages
-        return F.linear(F.relu_(acc.add_(self.head_b)), self.cls_w, self.cls_b)
+        return F.linear(F.relu_(acc.add_(self.head_b)), self.cls_w, self.cls_b)[..., : self.classes]
 
     def _up_add(self, acc: torch.Tensor, y: torch.Tensor) -> bool:
         """Kernels: `acc += resize(y)` (fp16 NHWC) as one `seg_up` kernel, PyTorch's fp16 resize then add."""
@@ -229,7 +213,6 @@ class Portable(Runner):
         """Build the network."""
         super().__init__(ctx)
         self.net = _Net(pretrained(ctx), ctx.torch_dtype, kernels=False).to(ctx.device)
-        self.acc = False
         self.fused = False  # kernels: logits resize and argmax by `seg_up`
 
     def _input(self, image: torch.Tensor) -> tuple[torch.Tensor, tuple[tuple[int, int], ...]]:
@@ -248,9 +231,6 @@ class Portable(Runner):
         return (s if self.fused else s.contiguous()), steps  # NCHW: faster PyTorch bilinear upsampling
 
     def _forward(self, x: torch.Tensor) -> torch.Tensor:
-        if self.acc:
-            with fp16_accumulate():
-                return self.net(x)
         return self.net(x)
 
     def _run(self, image: torch.Tensor) -> torch.Tensor:
@@ -272,12 +252,11 @@ class Portable(Runner):
 
 
 class Kernels(Portable):
-    """fp16-accumulate GEMMs, depthwise conv + GELU in one kernel, fused upsampling; a CUDA graph per repeated shape."""
+    """Fused GEMMs, depthwise conv + GELU in one kernel, fused upsampling; a CUDA graph per repeated shape."""
 
     def __init__(self, ctx: Context) -> None:  # noqa: D107 - see Portable
         Runner.__init__(self, ctx)
         self.net = _Net(pretrained(ctx), ctx.torch_dtype, kernels=True).to(ctx.device)
-        self.acc = True
         self.fused = True
         self._graphs = SmallShapeGraphs(super()._forward, pixels=_GRAPH_PIXELS, graphs=_GRAPHS)
 

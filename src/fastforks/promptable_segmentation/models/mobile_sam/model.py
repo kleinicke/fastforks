@@ -7,7 +7,7 @@ Anything's own (`fastforks.shared.sam_prompt`).
 
 The TinyViT image encoder (MBConv stage, three stages of window attention + depthwise conv + MLP, conv neck) runs
 through `fastforks._optimize`: BatchNorm folding and fp16 channels-last in `portable`, the fused convolution kernels
-in `kernels`. Its neck's `LayerNorm2d`s run in float32.
+in `kernels`. Its neck's `LayerNorm2d`s sum in float32.
 """
 
 from __future__ import annotations
@@ -18,9 +18,10 @@ import torch
 
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.mlx_cast import to_float32
+from fastforks._core.patch import override
 from fastforks._optimize import optimize
 from fastforks.promptable_segmentation._runner import Forward, Runner
-from fastforks.shared import mlx_wrap
+from fastforks.shared import mlx_wrap, sam_decoder
 from fastforks.shared.cuda_graphs import GraphCache, SmallShapeGraphs
 from fastforks.shared.sam_prompt import decode, postprocess_masks, prepare, scale_prompts
 from fastforks.shared.sam_prompt.net.mask_decoder import MaskDecoder
@@ -98,6 +99,10 @@ class _Sam(Runner):
         super().__init__(ctx)
         sam = _sam(ctx)
         trunk = Trunk(sam.image_encoder, float32_neck=self.float32_neck)
+        if ctx.mode == "kernels":  # the kernel sums in float32
+            trunk.norm = sam.image_encoder.neck[1]
+            for m in (trunk.norm, sam.image_encoder.neck[3]):
+                override(m, sam_decoder.channel_norm)
         self.trunk: FastModel = optimize(
             trunk, mode=ctx.mode, device=ctx.device, fp16=ctx.dtype == "float16", family="cnn", retain_original=False
         )
@@ -181,11 +186,13 @@ class Kernels(_Sam):
 
     The prompt encoder and mask decoder are launch-bound, so up to `GRAPH_PROMPTS` prompts of a repeated prompt layout
     replay a CUDA graph (`fastforks.shared.cuda_graphs`; `release_graphs()` frees its pool).
+    The decoder's transformer and upscaling run in float16 (`shared.sam_decoder`).
     """
 
     def __init__(self, ctx: Context) -> None:
         """As `_Sam`, plus the prompt-decode graph cache."""
         super().__init__(ctx)
+        sam_decoder.fuse(self.sam.prompt_encoder, self.sam.mask_decoder)
         self.cache = (
             GraphCache(self._graph_forward, graphs=GRAPHS, share_inputs=(0,)) if ctx.params.cuda_graphs else None
         )

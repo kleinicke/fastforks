@@ -1,16 +1,15 @@
-"""Kernels-mode DINOv2 ViT: fp16 weights and activations, fp16-accumulate GEMMs, flash attention kernel (head_dim 64).
+"""Kernels-mode DINOv2 ViT: fp16 weights and activations, fused GEMMs, flash attention kernel (head_dim 64).
 
 `use_fast_vit(vit)` replaces `get_intermediate_layers` of a `DinoVisionTransformer` (the Depth Anything V2 / DEFOM /
 WAFT backbone) by a general version (any input size that is a multiple of the patch size, nothing compiled or tuned
 per size). The block maths is the upstream pre-norm block (`x + ls1 * attn(norm1 x)`, `x + ls2 * mlp(norm2 x)`); only
 the precision and the kernels change:
 
-- weights and activations in fp16, autocast off inside, cuBLAS GEMMs with fp16 accumulation (GeForce tensor cores run
-  twice as fast; `torch.backends.cuda.matmul.allow_fp16_accumulation`)
+- weights and activations in fp16, autocast off inside, the GEMMs fused with bias, residual and activation (`dpt_fused`)
 - attention: the `fastbb` flash kernel reads q / k / v straight from the packed qkv GEMM output and writes
   `[B, N, heads * 64]` for the projection (no transposes). `attn="hh"`: fp16 accumulation for `q k^T` and `p v`
-  (fastest), `"fh"`: fp32 `q k^T`, `"ff"`: fp32 for both (SDPA-flash precision); an fp16 overflow (NaN) on the
-  first calls switches to the next variant (`fastforks.kernels.fastbb.Flash64`)
+  (fastest), `"fh"`: fp32 `q k^T`, `"ff"`: fp32 for both (SDPA-flash precision), default `flash_variant`'s; an fp16
+  overflow (NaN) on the first calls switches to the next variant (`fastforks.kernels.fastbb.Flash64`)
 - residual + LayerScale as one in-place `addcmul`
 - positional embedding interpolated once per grid size (fp32 bicubic, upstream formula), cached
 
@@ -28,12 +27,10 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from fastforks._core.half import fp16_accumulate as _fp16_accumulate  # re-exported for the ViT families
 from fastforks._core.patch import override
 from fastforks._core.upload import retain_for_cuda_graph
-from fastforks.kernels import torch_ln, vit_gemm
-from fastforks.kernels.dpt_fused import DEEP_K, DptFused
-from fastforks.kernels.fastbb import Flash64
+from fastforks.kernels import vit_gemm
+from fastforks.kernels.fastbb import Flash64, check_flash64
 from fastforks.shared.host_blocks import StreamedModuleList
 from fastforks.shared.patches import positioned_tokens
 
@@ -41,17 +38,24 @@ from .net.dinov2_layers.mlp import Mlp
 from .net.dinov2_layers.swiglu_ffn import SwiGLUFFN
 
 if TYPE_CHECKING:
-    import contextlib
     from collections.abc import Sequence
+
+    from fastforks.kernels.dpt_fused import DptFused
 
     from .net.dinov2 import DinoVisionTransformer
 
 HEAD_DIM = 64
 POS_SIZES = 8  # position tables kept (one per patch grid; video at one size always hits)
-FUSED_ROWS = 512
-"""`FastViT(fused=...)` runs calls of at least this many tokens (B * N) on the fused-epilogue GEMMs. Measured on DINOv2
-(RTX 5060 Ti): 82 / 257 / 362 tokens are up to 13 % slower fused (ViT-S / B; ViT-L even), 577 and more are 0-7 %
-(ViT-S at 1370: ~20 %) faster; splitting single GEMMs between the two paths did not move the crossover."""
+
+
+def flash_variant(width: int) -> str:
+    """The `Flash64` variant for a DINOv2 ViT of this width: fp32 `q k^T` for ViT-B and ViT-g.
+
+    One of their first blocks has a large part common to all keys (ViT-B block 3: |q k^T| of 7000 rms), which cancels
+    in the softmax but not in an fp16 sum. "hh" gives them 2-5 x the output error of portable fp16 (MoGe-2 ViT-B depth
+    2.0e-3 against 5.7e-4, "fh" 6.8e-4); ViT-S / L stay at portable's.
+    """
+    return "fh" if width in {768, 1536} else "hh"
 
 
 def _flash(qkv: torch.Tensor, scale: float, attn: Flash64) -> torch.Tensor:
@@ -60,11 +64,9 @@ def _flash(qkv: torch.Tensor, scale: float, attn: Flash64) -> torch.Tensor:
     return attn(*qkv.unbind(2), scale).view(b, n, h * d)
 
 
-def _streamed_fast_block(
-    block: torch.nn.Module, x: torch.Tensor, fast: FastViT, norm: torch_ln.GridNorm = nn.Module.__call__
-) -> torch.Tensor:
+def _streamed_fast_block(block: torch.nn.Module, x: torch.Tensor, fast: FastViT) -> torch.Tensor:
     """Use the selected CUDA attention and GEMMs with the currently staged block."""
-    return fast.block(block, x, norm)
+    return fast.block(block, x)
 
 
 def pos_table(vit: Any, table: torch.Tensor, h0: int, w0: int) -> torch.Tensor:  # noqa: ANN401 - DINOv2 module
@@ -91,14 +93,12 @@ class FastViT:
     def __init__(  # noqa: PLR0913 - the switches of the ViT families
         self,
         vit: Any,  # noqa: ANN401 - duck-typed DINOv2 module
-        attn: str,
-        out_dtype: torch.dtype | None,
+        attn: str | None = None,
         *,
         swiglu: vit_gemm.VitGemm | None = None,
         cache_pos: bool = True,
         fused: DptFused | None = None,
         weight_device: torch.device | None = None,
-        gelu: int | None = None,
     ) -> None:
         """Check the structure, keep the fp32 position table, convert the ViT to fp16 in place.
 
@@ -107,10 +107,9 @@ class FastViT:
         reordered in place for it, so the FFN's own `forward` is not usable afterwards).
         `cache_pos`: keep the fp32 table and the interpolated tables (False: no persistent memory, the fp16 model's
         table is interpolated in fp32 on each call, as upstream on an fp16 model).
-        `fused`: run the block GEMMs of large calls (`FUSED_ROWS`) with the `dpt_fused` epilogues (bias, GELU,
-        LayerScale in fp32 + residual, in place): fewer launches, no FFN-output temporaries.
+        `fused`: run the block GEMMs with the `dpt_fused` epilogues (bias, GELU, LayerScale in fp32 + residual, in
+        place): fewer launches, no FFN-output temporaries.
         `weight_device`: convert and transfer each tensor in one operation for a resident model.
-        `gelu`: the fused FFN epilogue (default `fused.gelu`, the card's; `ACT_GELU` for outputs the tanh form biases).
         """
         if vit.embed_dim % vit.num_heads or vit.embed_dim // vit.num_heads != HEAD_DIM:
             msg = f"fast ViT needs head_dim {HEAD_DIM}, got {vit.embed_dim}/{vit.num_heads}"
@@ -131,14 +130,13 @@ class FastViT:
         self.cache_pos = cache_pos  # upstream interpolates the fp32 table (unused without the cache)
         self.pos_fp32 = vit.pos_embed.detach().float().clone() if cache_pos else torch.empty(0)
         self.vit = (vit.half() if weight_device is None else vit.to(device=weight_device, dtype=torch.float16)).eval()
-        self.attn, self.out_dtype = Flash64(attn), out_dtype  # ValueError on an unknown variant
+        self.attn = Flash64(attn or flash_variant(vit.embed_dim))  # ValueError: unknown variant
         self.swiglu = swiglu
         for b in blocks if swiglu is not None else ():
             if isinstance(b.mlp, SwiGLUFFN):
                 vit_gemm.pack_swiglu_(b.mlp.w12)
         self._pos: dict[tuple[int, int], torch.Tensor] = {}
         self.fused = fused
-        self.gelu = gelu
         self._scales: dict[int, torch.Tensor] = {}  # fp32 LayerScale of the fused epilogues, per LayerScale module
 
     @property
@@ -205,35 +203,23 @@ class FastViT:
         """softmax(q k^T * scale) v of the packed qkv `[B, N, 3, H, 64]` -> `[B, N, H * 64]` (the flash kernel)."""
         return _flash(qkv, scale, self.attn)
 
-    def accumulate(self) -> contextlib.AbstractContextManager[None]:
-        """Context of the GEMMs: fp16 accumulation (subclasses without the kernels / flag return a null context)."""
-        return _fp16_accumulate()
-
-    def _project_qkv(self, projection: nn.Linear, x: torch.Tensor) -> torch.Tensor:
-        return F.linear(x, projection.weight, projection.bias)
-
-    def block(
-        self,
-        blk: Any,  # noqa: ANN401 - duck-typed DINOv2 block
-        x: torch.Tensor,
-        norm: torch_ln.GridNorm = nn.Module.__call__,
-    ) -> torch.Tensor:
+    def block(self, blk: Any, x: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - duck-typed DINOv2 block
         """One pre-norm block (eval, no drop path)."""
         a, m = blk.attn, blk.mlp
         b, n, c = x.shape
         h = a.num_heads
-        if self.fused is not None and b * n >= FUSED_ROWS:
-            return self._fused(self.fused, blk, x, norm)
-        qkv = self._project_qkv(a.qkv, norm(blk.norm1, x)).view(b, n, 3, h, c // h)
+        if self.fused is not None:
+            return self._fused(self.fused, blk, x)
+        qkv = a.qkv(blk.norm1(x)).view(b, n, 3, h, c // h)
         o = F.linear(self.attend(qkv, (c // h) ** -0.5), a.proj.weight, a.proj.bias)
         del qkv
         g1 = getattr(blk.ls1, "gamma", None)
         x = torch.addcmul(x, o, g1) if g1 is not None else x + o
         del o
         if isinstance(m, SwiGLUFFN):  # silu(x1) * x2 of the packed w12 output in the GEMM epilogue
-            o = F.linear(self._swiglu(norm(blk.norm2, x), m), m.w3.weight, m.w3.bias)
+            o = F.linear(self._swiglu(blk.norm2(x), m), m.w3.weight, m.w3.bias)
         else:
-            o = F.linear(F.gelu(F.linear(norm(blk.norm2, x), m.fc1.weight, m.fc1.bias)), m.fc2.weight, m.fc2.bias)
+            o = F.linear(F.gelu(F.linear(blk.norm2(x), m.fc1.weight, m.fc1.bias)), m.fc2.weight, m.fc2.bias)
         g2 = getattr(blk.ls2, "gamma", None)
         return x.addcmul_(o, g2) if g2 is not None else x.add_(o)
 
@@ -251,30 +237,21 @@ class FastViT:
             s = self._scales[id(ls)] = g.detach().float()
         return s
 
-    def _fused(
-        self,
-        k: DptFused,
-        blk: Any,  # noqa: ANN401 - duck-typed DINOv2 block
-        x: torch.Tensor,
-        norm: torch_ln.GridNorm,
-    ) -> torch.Tensor:
-        """`block` on the fused-epilogue GEMMs; FFN outputs with `DEEP_K` inputs and LayerScale stay in cuBLAS."""
+    def _fused(self, k: DptFused, blk: Any, x: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - duck-typed DINOv2 block
+        """`block` on the fused-epilogue GEMMs."""
         a, m = blk.attn, blk.mlp
         b, n, c = x.shape
         h = a.num_heads
-        qkv = k.gemm(norm(blk.norm1, x), a.qkv.weight, a.qkv.bias).view(b, n, 3, h, c // h)
+        qkv = k.gemm(blk.norm1(x), a.qkv.weight, a.qkv.bias).view(b, n, 3, h, c // h)
         x = k.gemm(self.attend(qkv, (c // h) ** -0.5), a.proj.weight, a.proj.bias, scale=self._scale(blk.ls1), res=x)
         del qkv  # Release the packed attention projection before allocating the wider MLP output.
-        y = norm(blk.norm2, x)
+        y = blk.norm2(x)
         if isinstance(m, SwiGLUFFN):
             hid, out = self._swiglu(y, m), m.w3
         else:
-            hid, out = k.gemm(y, m.fc1.weight, m.fc1.bias, act=k.gelu if self.gelu is None else self.gelu), m.fc2
+            hid, out = k.gemm(y, m.fc1.weight, m.fc1.bias, act="gelu"), m.fc2
         del y
-        g2 = self._scale(blk.ls2)
-        if out.in_features >= DEEP_K and g2 is not None:
-            return x.addcmul_(F.linear(hid, out.weight, out.bias), blk.ls2.gamma)
-        return k.gemm(hid, out.weight, out.bias, scale=g2, res=x, out=x)
+        return k.gemm(hid, out.weight, out.bias, scale=self._scale(blk.ls2), res=x, out=x)
 
     def get_intermediate_layers(
         self,
@@ -284,11 +261,11 @@ class FastViT:
         return_class_token: bool = False,  # noqa: FBT001, FBT002 - upstream signature
         norm: bool = True,  # noqa: FBT001, FBT002 - upstream signature
     ) -> tuple:
-        """Same contract as `DinoVisionTransformer.get_intermediate_layers` (outputs in `out_dtype`, default fp16)."""
+        """Same contract as `DinoVisionTransformer.get_intermediate_layers` (fp16 outputs)."""
         nb = len(self.blocks)
         layers = set(range(nb - n, nb)) if isinstance(n, int) else set(n)
         outs = []
-        with torch.autocast("cuda", enabled=False), self.accumulate():
+        with torch.autocast("cuda", enabled=False):
             t = self.tokens(x)
             for i, blk in enumerate(self.blocks):
                 t = self.block(blk, t)
@@ -299,8 +276,6 @@ class FastViT:
         if len(outs) != len(layers):
             msg = f"only {len(outs)} / {len(layers)} blocks found"
             raise ValueError(msg)
-        if self.out_dtype is not None:
-            outs = [o.to(self.out_dtype) for o in outs]
         vit = self.vit
         cls = [o[:, 0] for o in outs]
         outs = [o[:, 1 + vit.num_register_tokens :] for o in outs]
@@ -316,34 +291,27 @@ class FastViT:
 def use_fast_vit(
     vit: DinoVisionTransformer,
     *,
-    attn: str = "hh",
-    out_dtype: torch.dtype | None = None,
+    attn: str | None = None,
     cache_pos: bool = True,
-    fused: DptFused | None = None,
+    fused: DptFused,
 ) -> FastViT:
     """Route `vit.get_intermediate_layers` through the fast fp16 path (the ViT is converted to fp16 in place).
 
     Args:
         vit: A `DinoVisionTransformer` (eval).
-        attn: Attention precision, `"hh"` (fastest), `"fh"` or `"ff"`.
-        out_dtype: Dtype of the returned tokens (default fp16; DEFOM's bf16 DPT heads want bf16).
+        attn: Attention precision, `"hh"` (fastest), `"fh"` or `"ff"`; default: the width's (`flash_variant`).
         cache_pos: Keep the fp32 position table and the interpolated tables on the device (see `FastViT`).
-        fused: The `dpt_fused` library: fused-epilogue block GEMMs in large calls (see `FastViT`).
+        fused: The `dpt_fused` library: fused-epilogue block GEMMs (see `FastViT`).
     """
-    fast = FastViT(vit, attn, out_dtype, cache_pos=cache_pos, fused=fused)
+    fast = FastViT(vit, attn, cache_pos=cache_pos, fused=fused)
     # the ViT holds `fast` through its `get_intermediate_layers`: a strong reference back would be a cycle
     fast._vit = weakref.ref(vit)  # noqa: SLF001
     vit.get_intermediate_layers = fast.get_intermediate_layers  # ty: ignore[invalid-assignment]  # per-instance override
     return fast
 
 
-def fp16_accumulate() -> contextlib.AbstractContextManager[None]:
-    """Context in which cuBLAS GEMMs accumulate in fp16 (`torch.backends.cuda.matmul.allow_fp16_accumulation`)."""
-    return _fp16_accumulate()
-
-
 def flash_attention(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, scale: float, attn: Flash64) -> torch.Tensor:
-    """softmax(q k^T * scale) v with the `fastbb` flash kernel (no mask), for ViTs whose blocks `FastViT` can't run.
+    """softmax(q k^T * scale) v with the `fastbb` flash kernel (no mask), for blocks `FastViT` can't run.
 
     Args:
         q: `[B, N, H, 64]` fp16 CUDA, any strides with the last dim contiguous (e.g. a view into a packed qkv, or a
@@ -354,9 +322,15 @@ def flash_attention(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, scale: fl
         attn: The model's `Flash64` (accumulation precision and overflow fallback, see the module docstring).
 
     Returns:
-        `[B, N, H, 64]` contiguous; `.view(B, N, H * 64)` feeds the output projection.
+        `[B, N, H * 64]`: the output projection's input.
     """
-    if q.shape[-1] != HEAD_DIM or any(t.stride(-1) != 1 or t.shape != q.shape for t in (q, k, v)):
-        msg = f"flash_attention: [B, N, H, {HEAD_DIM}] views with a contiguous last dim, got {q.shape}"
-        raise ValueError(msg)
-    return attn(q, k, v, scale)
+    check_flash64(q, k, v)
+    b, n, h, d = q.shape
+    return attn(q, k, v, scale).view(b, n, h * d)
+
+
+def sdpa_tokens(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, scale: float) -> torch.Tensor:
+    """`flash_attention` with PyTorch's SDPA: any device, dtype and head dim; `k` and `v` may have more tokens."""
+    b, n, h, d = q.shape
+    o = F.scaled_dot_product_attention(q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2), scale=scale)
+    return o.transpose(1, 2).reshape(b, n, h * d)

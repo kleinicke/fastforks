@@ -6,8 +6,8 @@ the network). fastforks then resizes the logits to the image size (bilinear, hal
 fixed-size face parsers.
 
 `portable` folds the BatchNorms into the convs, skips the two auxiliary heads (training-only outputs that `test.py`
-discards) and runs fp16 channels-last on CUDA. No kernels runner: fp16-accumulate convolutions (`cudnn_hacc`) were
-slower (2.77 vs 2.41 ms at 512 x 512).
+discards) and runs fp16 channels-last on CUDA. `kernels` runs the convs as fused kernels
+(`shared.cnn_kernels`) and replays a CUDA graph per input shape.
 """
 
 from __future__ import annotations
@@ -18,11 +18,14 @@ import torch
 import torch.nn.functional as F
 
 from fastforks._core.checkpoint import load_strict
+from fastforks._core.patch import override
+from fastforks.kernels import cudnn_hacc
 from fastforks.segmentation._runner import Forward, Runner, scale
 from fastforks.segmentation.models.bisenet.net import BiSeNet
+from fastforks.segmentation.models.bisenet.net.bisenet import BasicBlock, ConvBNReLU
 from fastforks.shared import mlx_wrap
 from fastforks.shared.bn_fold import fold_conv_bn
-from fastforks.shared.cnn_kernels import prepare_generic
+from fastforks.shared.cnn_kernels import ACT, conv_ep, prepare_generic
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.seginfer import resize, target_size, upsample, upsample_argmax
 
@@ -111,6 +114,10 @@ class Portable(Runner):
         return Forward(self.net, lambda _net, image: self(image)["logits"])
 
 
+def _conv_relu(m: ConvBNReLU, x: torch.Tensor) -> torch.Tensor:
+    return conv_ep(m.conv, x, act=ACT["relu"])
+
+
 class Kernels(Portable):
     """Run the convolution blocks with fused CUDA kernels."""
 
@@ -120,6 +127,11 @@ class Kernels(Portable):
         """Prepare the convolution blocks for inference."""
         super().__init__(ctx)
         prepare_generic(self.net, ctx.device)
+        for m in self.net.modules():
+            if isinstance(m, BasicBlock):
+                override(m, cudnn_hacc.resnet_block)
+            elif isinstance(m, ConvBNReLU):
+                override(m, _conv_relu)
         self.graphs = SmallShapeGraphs(super()._network, pixels=2**20)
 
     def _network(self, x: torch.Tensor) -> torch.Tensor:

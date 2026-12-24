@@ -149,7 +149,7 @@ def test_fused_rotary_scale_follows_the_module() -> None:
     kernels._scales = weakref.WeakKeyDictionary()
     for _ in range(20):
         ls = _LayerScale(8)
-        assert torch.equal(kernels._scale(ls), ls.gamma)
+        assert torch.equal(kernels.scale(ls), ls.gamma)
         del ls
     assert not kernels._scales
 

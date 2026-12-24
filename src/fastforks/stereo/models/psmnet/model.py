@@ -163,7 +163,7 @@ class Portable(Runner):
 
 
 class Kernels(Runner):
-    """Our kernels: fp16-accumulate convolutions, conv + BatchNorm + activation fused into one epilogue, fp16."""
+    """Our kernels: conv + BatchNorm + activation in one kernel, fp16."""
 
     Params = Params
     _GRAPH_PIXELS = 384 * 640  # fixed: cap the pool at the measured launch-bound sizes
@@ -171,20 +171,19 @@ class Kernels(Runner):
     def __init__(self, ctx: Context) -> None:
         """Build the network and the kernel state."""
         super().__init__(ctx)
-        from fastforks.shared.cnn_kernels import hacc_padded_deconvs, prepare_generic  # noqa: PLC0415 - kernel libraries
+        from fastforks.shared.cnn_kernels import prepare_generic  # noqa: PLC0415 - kernel libraries
 
         self.net = _net(ctx, fold=False)  # prepare_generic fuses each conv + BatchNorm run into the epilogue itself
-        if not prepare_generic(self.net, ctx.device, dilated="seg_conv" in ctx.card.kernel_libs_on(ctx.device)):
+        if not prepare_generic(self.net, ctx.device):
             msg = "kernels: no conv + BatchNorm run was fused (the module tree changed)"
             raise RuntimeError(msg)
-        hacc_padded_deconvs(self.net)  # the hourglasses' upsampling convs
         self._graphs = SmallShapeGraphs(
             self._disparity,
             pixels=self._GRAPH_PIXELS,
             enabled=ctx.params.cuda_graphs,
             capture_after=cudnn_hacc.capture_after(),
             one_shape=True,
-            capture_warmup=cudnn_hacc.BUILD_AFTER > 0,
+            capture_warmup=False,
         )
 
     def _disparity(self, left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:

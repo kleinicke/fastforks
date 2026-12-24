@@ -3,9 +3,8 @@
 The portable forward (`net/inference.py`) on the shared kernel libraries:
 
 prepare_kernels(model, device), then predict_flow on the normalized images followed by conditional refinement:
-  - fp16 weights; the convs outside the Restormer blocks as fp16-accumulate cuDNN graphs (`cudnn_hacc`) or CUTLASS
-    conv + epilogue (`cutlass_conv`), bias / InstanceNorm / ReLU in the `igev` epilogue kernels
-    (`fastforks.shared.cnn_kernels`); the Restormer blocks on the `fastbb` LayerNorm / depthwise / GELU-gate kernels
+  - fp16 weights; the convs outside the Restormer blocks through `fastforks.shared.cnn_kernels` (bias and ReLU in the
+    conv's epilogue); the Restormer blocks on the `fastbb` LayerNorm / depthwise / GELU-gate kernels
     (`kernels.restormer`)
   - NormalizationRefinement: warp, normalisation and the final residual sum in fp32 as upstream, its hourglass of
     conv + BN + ReLU in fp16 channels-last with BN in the conv epilogue (portable runs it all in fp32: 75 ms of the
@@ -25,6 +24,7 @@ from fastforks._core.kernels import linear
 from fastforks.kernels import fastbb, raft
 from fastforks.shared import cnn_kernels
 from fastforks.shared.cnn_kernels import ACT, CL, conv_ep, instance_norm
+from fastforks.shared.cnn_kernels.igev import prepare_basic_conv, refinement_unet
 
 from ..net.extractor import TransformerBlock
 from ..net.inference import _upsample
@@ -34,7 +34,6 @@ from .restormer import swap_blocks
 
 SIG = ACT["sigmoid"]
 RELU = ACT["relu"]
-LEAKY = 0.2  # refinement.conv2d's LeakyReLU (the epilogue kernels have 0.01 only)
 LOOK = 40  # corr_lookup output channels (4 levels x 9 taps + 4 zero)
 
 
@@ -122,53 +121,19 @@ def predict_flow(model: nn.Module, k: torch.Tensor, i1: torch.Tensor, i2: torch.
     return flow
 
 
-def _bc(b: nn.Module, x: torch.Tensor) -> torch.Tensor:
-    """refinement BasicConv: relu(bn(conv(x))) with the BN affine in the epilogue."""
-    return conv_ep(b.conv, x, b._s, b._t, RELU if b.relu else 0)
-
-
-def _c2x(c: nn.Module, x: torch.Tensor, rem: int) -> torch.Tensor:
-    """refinement Conv2x (concat = True in every NormalizationRefinement block)."""
-    return _bc(c.conv2, torch.cat((_bc(c.conv1, x), rem), 1))
-
-
 def _refinement(r: nn.Module, low_disp: torch.Tensor, left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
     """NormalizationRefinement.forward(low_disp, left, right) (full-resolution flow, fp32 images); returns -disp."""
     disp = -low_disp
     w = disp.shape[3]
     warped = disp_warp(right, disp)
     disp = disp / w * 1024
-    c1 = r.conv1
-    x1 = torch.nn.functional.leaky_relu_(
-        conv_ep(c1[0], torch.cat((warped - left, left), 1).half().contiguous(memory_format=CL), c1._s, c1._t), LEAKY
-    )
+    x1 = r.conv1(torch.cat((warped - left, left), 1).half().contiguous(memory_format=CL))
     c2 = r.conv2  # fp32: the normalised disparity reaches ~1000, fp16 steps there are 0.5
     x2 = torch.nn.functional.conv2d(disp, c2[0].weight, None, 1, 1)
-    x2 = torch.nn.functional.leaky_relu_(x2 * c2._s.view(1, -1, 1, 1) + c2._t.view(1, -1, 1, 1), LEAKY)
-    x = _bc(r.conv_start, torch.cat((x1, x2.half()), 1).contiguous(memory_format=CL))
+    x2 = torch.nn.functional.leaky_relu_(x2 * c2._s.view(1, -1, 1, 1) + c2._t.view(1, -1, 1, 1), 0.2)
+    x = [r.conv_start(torch.cat((x1, x2.half()), 1).contiguous(memory_format=CL))]
     del warped, x1, x2
-    rem0 = x
-    x = rem1 = _bc(r.conv1a, x)
-    x = rem2 = _bc(r.conv2a, x)
-    x = rem3 = _bc(r.conv3a, x)
-    x = rem4 = _bc(r.conv4a, x)
-    x = rem3 = _c2x(r.deconv4a, x, rem3)
-    x = rem2 = _c2x(r.deconv3a, x, rem2)
-    x = rem1 = _c2x(r.deconv2a, x, rem1)
-    x = rem0 = _c2x(r.deconv1a, x, rem0)
-    x = rem1 = _c2x(r.conv1b, x, rem1)
-    x = rem2 = _c2x(r.conv2b, x, rem2)
-    x = rem3 = _c2x(r.conv3b, x, rem3)
-    x = _c2x(r.conv4b, x, rem4)
-    del rem4
-    x = _c2x(r.deconv4b, x, rem3)
-    del rem3
-    x = _c2x(r.deconv3b, x, rem2)
-    del rem2
-    x = _c2x(r.deconv2b, x, rem1)
-    del rem1
-    x = _c2x(r.deconv1b, x, rem0)
-    del rem0
+    x = refinement_unet(r, x)
     residual = conv_ep(r.final_conv, x).float()
     new = torch.nn.functional.leaky_relu(disp + residual)
     return -(new / 1024 * w)
@@ -185,9 +150,9 @@ def _prepare_refinement(r: nn.Module, device: torch.device) -> None:
     """BN affines (fp32) of the refinement's conv blocks; its convs on the kernels except the fp32 disparity conv."""
     for m in r.modules():
         if hasattr(m, "use_bn"):  # BasicConv
-            m._s, m._t = cnn_kernels.bn_affine(m.bn, m.conv)
-    for seq in (r.conv1, r.conv2):
-        seq._s, seq._t = cnn_kernels.bn_affine(seq[1], seq[0])
+            prepare_basic_conv(m, RELU)
+    cnn_kernels.fuse_sequentials(r.conv1)
+    r.conv2._s, r.conv2._t = cnn_kernels.bn_affine(r.conv2[1], r.conv2[0])
     for name, child in r.named_children():
         if name != "conv2":
             cnn_kernels.prepare_convs(child)
@@ -204,7 +169,7 @@ def prepare_kernels(model: nn.Module, device: torch.device) -> torch.Tensor:
         BackendUnavailableError: A Restormer block does not fit the fastbb kernels (the reason says which).
         RuntimeError: No conv was routed through the kernels or no Restormer block was found (the module tree changed).
     """
-    cnn_kernels.load(device)  # raises if a library or cuDNN is unusable: no silent fallback to PyTorch convs
+    cnn_kernels.load(device)  # raises if a library is unusable: no silent fallback to PyTorch convs
     k = raft.load(device)
     fastbb.load(device)
     model.eval()
@@ -244,6 +209,6 @@ def prepare_kernels(model: nn.Module, device: torch.device) -> torch.Tensor:
         msg = "DLNR kernels: no Restormer TransformerBlock found"
         raise RuntimeError(msg)
     if not any(getattr(m, "_hacc", False) for m in model.modules()):
-        msg = "DLNR kernels: no conv was routed through the fp16-accumulate kernels"
+        msg = "DLNR kernels: no conv was routed through the fused kernels"
         raise RuntimeError(msg)
     return k

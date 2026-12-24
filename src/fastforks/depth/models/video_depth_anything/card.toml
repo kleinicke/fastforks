@@ -47,7 +47,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["fastbb", "dpt_fused", "frame_attn"]  # frame_attn: the motion modules on NHWC rows (attention, LayerNorm + encoding, GEGLU; Orin Nano 480x640 366 -> 148 ms)
+kernels = ["fastbb", "dpt_fused", "frame_attn", "torch_resize"]  # frame_attn: the motion modules on NHWC rows (attention, LayerNorm + encoding, GEGLU; Orin Nano 480x640 366 -> 148 ms)
 
 [[papers]]
 title = "Video Depth Anything: Consistent Depth Estimation for Super-Long Videos"

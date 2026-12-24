@@ -46,7 +46,7 @@ Commercial use: yes.
 - Licence evidence: https://huggingface.co/MIC-DKFZ/nnFoundationCNN/blob/f443c09319988e833b3d9589bf95909e4443d7b2/README.md ; https://huggingface.co/MIC-DKFZ/nnFoundationViT/blob/c691f2115140458ec64017712eb8ebbc8dde6ae4/README.md ; https://github.com/MIC-DKFZ/dynamic-network-architectures/blob/main/LICENSE
 - Training data: 2.1 million CT, MRI and PET volumes from 125 institutional and public datasets (Human Radiome Project); the dataset list is not published with the weights. Share-alike: models fine-tuned from these weights are adapted material under CC-BY-SA-4.0.
 - Options: `stream` = False (speed only)
-- Kernel libraries: `flash_hacc`, `vit_gemm`, `vol_norm`
+- Kernel libraries: `flash_hacc`, `fvm_conv`, `vit_gemm`, `vol_norm`
 - Variants: `nnfoundation-cnn`, `nnfoundation-vit`
 - Public ONNX / TensorRT export is unavailable for `nnfoundation-vit` (the default FP16 TensorRT engine diverges from portable on real CT crops. The standalone FP32 result uses a separate head-grouped export).
 - Outputs: features
@@ -78,13 +78,12 @@ CPU, float32: max |diff| <= 1.8e-06 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `nnfoundation-cnn` | 0.00063 / 0.00378 | RTX 5060 Ti, torch 2.14.1+cu130 | `flash_hacc@8f1771df409d:sm_120`, `vit_gemm@1ace44bff523:sm_120`, `vol_norm@e93b43fce2f2:sm_120` |
-| `nnfoundation-vit` | 0.00665 / 0.03047 | RTX 5060 Ti, torch 2.14.1+cu130 | `flash_hacc@8f1771df409d:sm_120`, `vit_gemm@1ace44bff523:sm_120`, `vol_norm@e93b43fce2f2:sm_120` |
+| `nnfoundation-cnn` | 0.00062 / 0.0037 | RTX 5060 Ti, torch 2.14.1+cu130 | `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `vit_gemm@33e0178907df:sm_120`, `vol_norm@09aa28242968:sm_120` |
+| `nnfoundation-vit` | 0.00537 / 0.02743 | RTX 5060 Ti, torch 2.14.1+cu130 | `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `vit_gemm@33e0178907df:sm_120`, `vol_norm@09aa28242968:sm_120` |
 
 ### Limitations
 
 - CUDA portable and kernels accept stream=True to stage CNN levels or ViT blocks from pinned host memory. On the 192³ nnFoundation ViT reference, peak allocated memory during load and inference on an RTX 5060 Ti fell from 1,665 to 673 MiB in both modes.
-- Kernels peak allocated is equal to portable, but the cuDNN workspace next to the large conv maps (1.4 GiB and 0.3 GiB workspaces) fragments the allocator: peak reserved is ~580 MiB above portable.
 - A standalone fixed 192³ FP32 TensorRT ViT engine matched portable FP32 encoder features on eight CT crops. The standalone run took 7.02 s per crop with an estimated 8,452 MiB peak, versus 9.46 s and 2,864 MiB for portable FP32.
 
 </details>
@@ -109,7 +108,7 @@ Commercial use: **no** (weights: CC-BY-NC-SA-4.0).
 - Weights licence: CC-BY-NC-SA-4.0
 - Licence evidence: https://huggingface.co/MIC-DKFZ/nnInteractive/blob/3f308d751c00644e4fde6f09c600264b393b21b5/nnInteractive_v1.0/LICENSE ; https://github.com/MIC-DKFZ/nnInteractive/blob/master/LICENSE
 - Training data: 120+ volumetric 3D datasets (CT, MRI, PET, 3D microscopy; readme) with simulated prompts.
-- Kernel libraries: `cudnn_hacc`, `vol_norm`
+- Kernel libraries: `cudnn_hacc`, `fvm_conv`, `vol_norm`
 - Variants: `nninteractive`
 - Outputs: mask
 - Input size: any D x H x W volume and its voxel spacing (resampled to the model spacing, sliding window)
@@ -136,7 +135,7 @@ CPU, float32: max |diff| <= 0.0 vs the original. GPU, float16 (the default), por
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `nninteractive` | 0.00022 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `vol_norm@e93b43fce2f2:sm_120` |
+| `nninteractive` | 5e-05 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@143c7854f85d:sm_120`, `vol_norm@09aa28242968:sm_120` |
 
 ### Limitations
 
@@ -187,7 +186,7 @@ Warm inference time and peak reserved GPU memory for the same input with both se
   - `totalsegmentator-v3-total-small-3mm`: TotalSegmentator CT dataset v3 (Updated CT labels and pediatric scans.)
   - `totalsegmentator-v3-total-single`: TotalSegmentator CT dataset v3 (Updated CT labels and pediatric scans.)
 - Options: `stream` = False (speed only)
-- Kernel libraries: `cudnn_hacc`, `vol_norm`
+- Kernel libraries: `cudnn_hacc`, `fvm_conv`, `vol_norm`
 - Variants: `totalsegmentator-total`, `totalsegmentator-total-3mm`, `totalsegmentator-total-6mm`, `totalsegmentator-v3-total`, `totalsegmentator-v3-total-3mm`, `totalsegmentator-v3-total-6mm`, `totalsegmentator-v3-total-small`, `totalsegmentator-v3-total-small-3mm`, `totalsegmentator-v3-total-single`
 - Outputs: labels
 - Input size: any D x H x W volume and its voxel spacing (resampled to the model spacing, sliding window)
@@ -263,15 +262,15 @@ CPU, float32: max |diff| <= 0.0 vs the original. GPU, float16 (the default), por
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `totalsegmentator-total` | 0.00016 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `vol_norm@e93b43fce2f2:sm_120` |
-| `totalsegmentator-total-3mm` | 0.00069 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `vol_norm@e93b43fce2f2:sm_120` |
-| `totalsegmentator-total-6mm` | 0.00049 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `vol_norm@e93b43fce2f2:sm_120` |
-| `totalsegmentator-v3-total` | 0.00025 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `vol_norm@e93b43fce2f2:sm_120` |
-| `totalsegmentator-v3-total-3mm` | 0.00058 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `vol_norm@e93b43fce2f2:sm_120` |
-| `totalsegmentator-v3-total-6mm` | 0.00124 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `vol_norm@e93b43fce2f2:sm_120` |
-| `totalsegmentator-v3-total-small` | 0.0006 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `vol_norm@e93b43fce2f2:sm_120` |
-| `totalsegmentator-v3-total-small-3mm` | 0.00164 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `vol_norm@e93b43fce2f2:sm_120` |
-| `totalsegmentator-v3-total-single` | 0.0004 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `vol_norm@e93b43fce2f2:sm_120` |
+| `totalsegmentator-total` | 7e-05 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@143c7854f85d:sm_120`, `vol_norm@09aa28242968:sm_120` |
+| `totalsegmentator-total-3mm` | 0.00031 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@143c7854f85d:sm_120`, `vol_norm@09aa28242968:sm_120` |
+| `totalsegmentator-total-6mm` | 0.00043 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@143c7854f85d:sm_120`, `vol_norm@09aa28242968:sm_120` |
+| `totalsegmentator-v3-total` | 0.00014 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@143c7854f85d:sm_120`, `vol_norm@09aa28242968:sm_120` |
+| `totalsegmentator-v3-total-3mm` | 0.00029 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@143c7854f85d:sm_120`, `vol_norm@09aa28242968:sm_120` |
+| `totalsegmentator-v3-total-6mm` | 0.00054 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@143c7854f85d:sm_120`, `vol_norm@09aa28242968:sm_120` |
+| `totalsegmentator-v3-total-small` | 0.0004 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@143c7854f85d:sm_120`, `vol_norm@09aa28242968:sm_120` |
+| `totalsegmentator-v3-total-small-3mm` | 0.00133 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@143c7854f85d:sm_120`, `vol_norm@09aa28242968:sm_120` |
+| `totalsegmentator-v3-total-single` | 0.00018 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@143c7854f85d:sm_120`, `vol_norm@09aa28242968:sm_120` |
 
 ### Limitations
 

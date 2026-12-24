@@ -11,8 +11,8 @@ Follows the official repo's COCO evaluation (`main.py --eval`, batch size 1, so 
   others are mapped to the 80 contiguous `coco-80` labels, then `score_threshold` and `max_detections` apply.
 
 Portable runs the backbone and transformer in float16 on CUDA (channels-last); the heads, softmax and box decoding
-stay float32. Kernels runs the dense ResNet convs as `fvm_conv` implicit GEMMs with bias / residual / ReLU in the
-epilogue (the 3-channel stem as a `cudnn_hacc` conv) and the transformer GEMMs with fp16 accumulation.
+stay float32. Kernels runs each ResNet conv with its bias / residual / ReLU as one fused kernel (`cudnn_hacc`)
+and the transformer GEMMs as fused ones.
 """
 
 from __future__ import annotations
@@ -21,7 +21,6 @@ from typing import TYPE_CHECKING
 
 import torch
 
-from fastforks._core.half import fp16_accumulate
 from fastforks._core.mlx_cast import keep_float32
 from fastforks._core.upload import device_tensor
 from fastforks.detection._convs import Convs, FusedConvs, resnet_stage
@@ -130,7 +129,7 @@ _GRAPH_PIXELS = 1_100_000  # fixed: batch x H x W, a speed threshold (not the ar
 
 
 class Kernels(Portable):
-    """`fvm_conv` convs with fused bias / residual / ReLU, the stem on `cudnn_hacc`, fp16-accumulate GEMMs.
+    """Convs with fused bias / residual / ReLU (`cudnn_hacc`), fused GEMMs.
 
     A repeated network input shape up to `_GRAPH_PIXELS` replays the network from a CUDA graph
     (`fastforks.shared.cuda_graphs`); resizing and the post-processing stay eager.
@@ -145,7 +144,7 @@ class Kernels(Portable):
             pixels=_GRAPH_PIXELS,
             enabled=ctx.params.cuda_graphs,
             capture_after=cudnn_hacc.capture_after(),
-            capture_warmup=cudnn_hacc.BUILD_AFTER > 0,
+            capture_warmup=False,
         )
         self._resize = None  # `torch_resize` where the card lists it: the input in one launch, from uint8 images
         if "torch_resize" in ctx.card.kernel_libs_on(ctx.device):
@@ -179,8 +178,7 @@ class Kernels(Portable):
         return torch.addcmul(-mean / std, x, 1 / std, out=torch.empty_like(x))
 
     def _network(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-        with fp16_accumulate():
-            return self.net.head(features(self.net, x.to(self.dt).contiguous(memory_format=self.mf), self.cv))
+        return self.net.head(features(self.net, x.to(self.dt).contiguous(memory_format=self.mf), self.cv))
 
     def _logits(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         return self.graphs(x)

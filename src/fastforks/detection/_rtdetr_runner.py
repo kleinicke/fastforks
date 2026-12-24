@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 import torch
 
 from fastforks._core.errors import InputError
-from fastforks._core.half import fp16_accumulate, tf32_matmul
+from fastforks._core.half import tf32_matmul
 from fastforks._core.mlx_cast import keep_float32
 from fastforks._core.upload import device_tensor
 from fastforks.detection._convs import FusedConvs
@@ -122,7 +122,7 @@ def _quantise(x: torch.Tensor, label: str) -> torch.Tensor:
 
 
 class Kernels(Portable):
-    """cuDNN fused convs (`cudnn_hacc`), fp16-accumulate GEMMs, CUDA graph replay, `detr_ops` input step + attention."""
+    """Fused convs (`cudnn_hacc`) and GEMMs, CUDA graph replay, `detr_ops` input step + attention."""
 
     uint8_input = False
     conv_modules: tuple[type, ...] = (ConvBn, RepVgg)  # modules whose `cv` runs their convolutions
@@ -134,7 +134,7 @@ class Kernels(Portable):
     tf32_heads = True
 
     def __init__(self, ctx: Context) -> None:
-        """Build the network, route its convs through `cudnn_hacc` / cuDNN fused calls."""
+        """Build the network, route its convs through `cudnn_hacc`."""
         super().__init__(ctx)
         cv = self.convs(self.cudnn_hacc.load(ctx.device), ctx.device)
         for m in self.net.modules():
@@ -147,7 +147,7 @@ class Kernels(Portable):
                 self._eager,
                 graphs=1,
                 capture_after=self._capture_at - 1,
-                capture_warmup=self.cudnn_hacc.BUILD_AFTER > 0,
+                capture_warmup=False,
             )
             if ctx.params.cuda_graphs
             else None
@@ -174,7 +174,7 @@ class Kernels(Portable):
 
         The float32 heads' GEMMs run as TF32 when `tf32_heads` (the rest of the network is float16).
         """
-        with fp16_accumulate(), tf32_matmul() if self.tf32_heads else contextlib.nullcontext():
+        with tf32_matmul() if self.tf32_heads else contextlib.nullcontext():
             return torch.cat(self.net(x), dim=-1)
 
     def _forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:

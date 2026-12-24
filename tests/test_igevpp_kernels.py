@@ -11,22 +11,16 @@ import torch
 from fastforks import stereo
 from fastforks._core.errors import WeightsError
 from fastforks._core.patch import base_type
-from fastforks.kernels import cudnn_hacc
 from fastforks.shared.cnn_kernels import CL
 from fastforks.stereo.models.great_igev.kernels import inference as gx
 from fastforks.stereo.models.igev_plusplus.kernels import inference as ix
+from fastforks.stereo.models.igev_plusplus.net.submodule import build_gwc_volume_fast
 from synth import pair
 
 pytestmark = [pytest.mark.model, pytest.mark.gpu]
 
 REFS = ["igev-plusplus-sceneflow@1", "great-igev-sceneflow@1"]
 SIZE = (67, 99)  # small and odd: padding, and widths below the 1/4-resolution disparity range
-
-
-@pytest.fixture(autouse=True)
-def _plans_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
-    """cuDNN plans on a geometry's first call: every call runs the same convolutions."""
-    monkeypatch.setattr(cudnn_hacc, "BUILD_AFTER", 0)
 
 
 def _load(ref: str) -> stereo.StereoModel:
@@ -114,4 +108,4 @@ def test_great_kernels_match_module_forwards():
 def test_igevpp_gwc_volume_wider_than_image():
     _load("igev-plusplus-sceneflow@1")  # loads the kernels
     left, right = _rand(2, 96, 5, 11, seed=1), _rand(2, 96, 5, 11, seed=2)
-    _close(ix.gwc_volume(left, right, 48), ix.build_gwc_volume_fast(left, right, 48, 8, channels_last=True), 1e-3)
+    _close(ix.gwc_volume96(left, right, 48), build_gwc_volume_fast(left, right, 48, 8, channels_last=True), 1e-3)

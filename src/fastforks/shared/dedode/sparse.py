@@ -75,14 +75,10 @@ def sample(
     weights = torch.stack(((1 - wx) * (1 - wy), wx * (1 - wy), (1 - wx) * wy, wx * wy))
     weights = weights.masked_fill((ix < 0) | (ix >= w) | (iy < 0) | (iy >= h), 0)
     ix, iy = ix.clamp(0, w - 1), iy.clamp(0, h - 1)
-    pack = torch.cat((features.pop(0), context), dim=1).half().contiguous(memory_format=torch.channels_last)
+    first = layer.first(features.pop(0).half(), context.half())
     del context
-    x0 = layer.block1(pack)
-    del pack
-    hidden = layer.hidden_blocks(x0)
-    # Reuse the private conv output, with the original separate half rounding for add and divide.
-    hidden.add_(x0).div_(1.4)
-    del x0
+    hidden = layer.hidden(first)
+    del first
     points = hidden[0, :, iy, ix].unsqueeze(0).contiguous(memory_format=torch.channels_last)
     del hidden
     delta = layer.out_conv(points)[0]

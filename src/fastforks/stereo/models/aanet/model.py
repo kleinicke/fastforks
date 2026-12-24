@@ -113,7 +113,7 @@ _GRAPHS = 2  # fixed: graph cache policy
 
 
 class Kernels(Runner):
-    """Our kernels: fp16-accumulate convolutions, conv + BatchNorm + activation fused into one epilogue, fp16.
+    """Our kernels: conv + BatchNorm + activation in one kernel, fp16.
 
     A repeated input shape up to `_GRAPH_PIXELS` replays a CUDA graph (`fastforks.shared.cuda_graphs`): the eager
     pass is launch-bound there.
@@ -127,7 +127,7 @@ class Kernels(Runner):
         from .kernels.inference import forward_kernels, prepare_kernels  # noqa: PLC0415 - needs the kernel libraries
 
         self.net = _net(ctx)
-        prepare_kernels(self.net, ctx.device, leaky_blocks="hitnet_conv" in ctx.card.kernel_libs_on(ctx.device))
+        prepare_kernels(self.net, ctx.device)
         self._forward = forward_kernels
         self._graphs = SmallShapeGraphs(
             self._run,

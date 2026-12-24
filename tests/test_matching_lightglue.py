@@ -214,7 +214,7 @@ def test_float16_extractor_keeps_float32_outputs(extractor) -> None:
 
 @pytest.mark.gpu
 def test_disk_split_head_preserves_dense_scores() -> None:
-    """Check all logits before NMS, including maps on both sides of the CUTLASS tile change."""
+    """Check all logits before NMS, including maps on both sides of a tile change."""
     if not torch.cuda.is_available():
         pytest.skip("no CUDA")
     from fastforks.shared import cnn_kernels  # noqa: PLC0415
@@ -224,12 +224,17 @@ def test_disk_split_head_preserves_dense_scores() -> None:
     except WeightsError as e:
         pytest.skip(f"disk-lightglue weights not available: {e}")
     head = model._runner.net.extractor.unet.unet.path_up[-1].conv[3]
+    weight = torch.cat([head.desc.weight, head.heat.weight])
+    whole = torch.nn.Conv2d(*weight.shape[1::-1], weight.shape[2:], padding=head.desc.padding, device="cuda")
+    whole.weight.data, whole.bias.data = weight.float(), torch.cat([head.desc.bias, head.heat.bias]).float()
+    cnn_kernels.prepare_convs(whole)
     gen = torch.Generator(device="cuda").manual_seed(7)
     with torch.inference_mode():
         for h, w in ((64, 96), (80, 96), (240, 320)):
-            x = torch.randn((1, head.full.in_channels, h, w), generator=gen, device="cuda", dtype=torch.float16)
+            x = torch.randn((1, whole.in_channels, h, w), generator=gen, device="cuda", dtype=torch.float16)
             x = x.contiguous(memory_format=torch.channels_last)
-            torch.testing.assert_close(head(x), cnn_kernels.conv_ep(head.full, x), rtol=0, atol=0)
+            full = cnn_kernels.conv_ep(whole, x)[:, : head.out_channels]
+            torch.testing.assert_close(head(x), full, rtol=0, atol=0)
 
 
 @pytest.mark.gpu

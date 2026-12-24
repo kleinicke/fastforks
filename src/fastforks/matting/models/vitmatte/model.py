@@ -12,9 +12,8 @@ chunked dense bias mask instead (`shared.sam_attention`: faster than cuDNN or th
 blocks' channel LayerNorms through `F.layer_norm` (float32 statistics in float16). Interpolated position embeddings
 and relative tables are cached per token grid. The decoder is upstream's modules. fp32 or fp16 weights and activations.
 
-`kernels`: fp16; the backbone's GEMMs on `dpt_fused` (fused bias / GELU / residual epilogues, fp16 accumulation; the
-patch embedding with fp32 accumulation) and its 3 x 3 convs as NHWC implicit GEMMs; the decoder's conv + BatchNorm +
-ReLU as one cuDNN fp16-accumulate conv with an fp32 affine epilogue each (`shared.cnn_kernels`).
+`kernels`: fp16; the backbone's GEMMs (fused bias / GELU / residual epilogues) and its 3 x 3 convs on `dpt_fused`; the
+decoder's conv + BatchNorm + ReLU as one fused kernel each (`shared.cnn_kernels`).
 """
 
 from __future__ import annotations
@@ -27,8 +26,7 @@ import torch.nn.functional as F
 
 from fastforks._core.mlx_cast import to_run_dtype
 from fastforks._core.mps import fence
-from fastforks.kernels import bilinear_cl, cudnn_hacc, torch_ln
-from fastforks.kernels.dpt_fused import ACT_GELU
+from fastforks.kernels import cudnn_hacc, torch_resize
 from fastforks.kernels.dpt_fused import load as load_dpt_fused
 from fastforks.matting._runner import Forward, Runner, scale
 from fastforks.shared import mlx_wrap, sam_attention
@@ -105,10 +103,8 @@ def _augmented(
     return qa, ka, va
 
 
-# Dispatch thresholds: below them (the admitted 320x480 graph, bit-exact receipt) the SDPA route stays. Global blocks
-# count their tokens, windowed blocks all rows (1080p: 45 windows of 196 tokens, vitmatte-b 82.8 -> 75.7 ms).
+# below it (the admitted 320x480 graph, bit-exact receipt) the SDPA route stays for the global blocks
 _RP_MIN_TOKENS = 1024  # fixed: dispatch threshold, not architecture
-_RP_WINDOW_ROWS = 2048  # fixed: dispatch threshold, not architecture
 
 
 def _attend(  # noqa: PLR0913
@@ -230,7 +226,7 @@ class Portable(_Matting):
             hw = (y.shape[1], y.shape[2])
             y, pad_hw = _partition(y, ws)
             n = y.shape[0]
-            y = a.proj(_attend(a.qkv(y.view(n, ws * ws, -1)), a.num_heads, rel, (ws, ws)))
+            y = a.proj(_attend(a.qkv(y.reshape(n, ws * ws, -1)), a.num_heads, rel, (ws, ws)))
             y = _unpartition(y.view(n, ws, ws, -1), ws, pad_hw, hw)
         else:
             b, h, w, c = y.shape
@@ -291,7 +287,7 @@ class _FusedLayer:
 
 
 class Kernels(_Matting):
-    """fp16: backbone on `dpt_fused` GEMMs / convs with SDPA (flash) attention, decoder on fused cuDNN convs."""
+    """fp16: backbone on `dpt_fused` GEMMs / convs with SDPA (flash) attention, decoder on fused convs."""
 
     _SMALL_WIDTH = 384  # fixed: ViTMatte-S backbone width
     _GRAPH_PIXELS_SMALL = 512 * 768  # fixed: padded work limit where the smaller backbone benefits
@@ -303,9 +299,8 @@ class Kernels(_Matting):
         dev = ctx.device
         net = _cpu_net(ctx)
         self.k: DptFused = load_dpt_fused(dev)
-        self.ln = torch_ln.norm if "torch_ln" in ctx.card.kernel_libs_on(dev) else torch_ln.reference
         load_cnn(dev)
-        bilinear_cl.load(dev)
+        torch_resize.load(dev)
         emb = net.backbone.embeddings
         conv = emb.projection
         self.ps = int(conv.kernel_size[0])
@@ -320,7 +315,9 @@ class Kernels(_Matting):
         self.affine = [bn_affine(c.batch_norm) for c in self.convs]
         head = dec.matting_head.matting_convs
         self.head_affine = bn_affine(head[1], head[0])
-        prepare_convs(dec)  # fp16, channels-last; the >= 128-channel convs on the CUTLASS fused kernel
+        last = self.convs[-1].conv  # its input: 4 pixel channels (`_decoder` pads them to 8), 64 of the decoder
+        last.weight.data = torch.cat((F.pad(last.weight[:, :4], (0, 0, 0, 0, 0, 4)), last.weight[:, 4:]), 1)
+        prepare_convs(dec)  # fp16, channels-last
         small = ctx.params.hidden_size == self._SMALL_WIDTH
         # ViTMatte-S has a lower reserved peak with its patch input held by the native allocator.
         self._release_patch_inputs = not small or torch.cuda.get_allocator_backend() != "native"
@@ -332,8 +329,8 @@ class Kernels(_Matting):
             capture_after=cudnn_hacc.capture_after(),
             size=self._graph_pixels,
             one_shape=True,
-            # Linux native uses the geometry and convolution plans prepared by the preceding eager requests.
-            capture_warmup=sys.platform != "linux" or cudnn_hacc.BUILD_AFTER > 0,
+            # Linux native uses the geometry prepared by the preceding eager requests.
+            capture_warmup=sys.platform != "linux",
         )
 
     def _graph_pixels(self, image: torch.Tensor, _trimap: torch.Tensor) -> int:
@@ -350,42 +347,37 @@ class Kernels(_Matting):
         return {"alpha": self._graphs(image, trimap)}
 
     def _attention(self, b: _FusedLayer, x: torch.Tensor, rel: Rel) -> torch.Tensor:
-        """`[B, h, w, C]` (normed, partitioned) -> attention output before proj, rows `[B * h * w, C]`."""
-        bw, h, w, c = x.shape
-        qkv = self.k.gemm(x.reshape(-1, c), *b.qkv).view(bw, h * w, 3 * c)
-        direct_pack = not b.ws and bw * h * w >= _DIRECT_PACK_ROWS
-        rp = bw * h * w >= _RP_WINDOW_ROWS if b.ws else h * w >= _RP_MIN_TOKENS
+        """`[B, h, w, C]` (normed) -> attention output before proj, rows `[B * h * w, C]`."""
+        n, h, w, c = x.shape
+        qkv = self.k.gemm(x.view(-1, c), *b.qkv).view(n, h * w, 3 * c)
+        if b.ws:  # the kernels pad, partition and append the relative terms in one pass
+            window = b.ws, b.ws
+            parts = [sam_attention.attend_rows(q, b.qkv[1], b.heads, rel, (h, w), window) for q in qkv]
+            return parts[0] if n == 1 else torch.cat(parts)
+        direct_pack, rp = n * h * w >= _DIRECT_PACK_ROWS, h * w >= _RP_MIN_TOKENS
         return _attend(qkv, b.heads, rel, (h, w), direct_pack=direct_pack, rp=rp).reshape(-1, c)
 
     def _layer(self, b: _FusedLayer, x: torch.Tensor, rel: Rel) -> torch.Tensor:
         k = self.k
         bs, th, tw, c = x.shape
-        y = self.ln(x, *b.n1)
-        if b.ws:
-            y, pad_hw = _partition(y, b.ws)
-            o = k.gemm(self._attention(b, y, rel), *b.proj).view(-1, b.ws, b.ws, c)
-            x = x + _unpartition(o, b.ws, pad_hw, (th, tw))
-            del o
-            rows = x.view(-1, c)
-        else:
-            rows = k.gemm(self._attention(b, y, rel), *b.proj, res=x.view(-1, c))
-        del y
-        hid = k.gemm(self.ln(rows, *b.n2), *b.fc1, act=ACT_GELU)
+        rows = k.gemm(self._attention(b, F.layer_norm(x, (c,), *b.n1), rel), *b.proj, res=x.view(-1, c))
+        hid = k.gemm(F.layer_norm(rows, (c,), *b.n2), *b.fc1, act="gelu")
         rows = k.gemm(hid, *b.fc2, res=rows, out=rows)
         del hid
         if b.res is not None:
             w1, w2, w3, (n1, n2, n3) = b.res
-            y = F.gelu(self.ln(k.gemm(rows, w1), *n1))
+            n = (w2.shape[0],)
+            y = F.gelu(F.layer_norm(k.gemm(rows, w1), n, *n1))
             y = k.conv(y.view(bs, th, tw, -1).contiguous(), w2, padding=1)
-            y = F.gelu(self.ln(y, *n2)).view(-1, w2.shape[0])
-            y = self.ln(k.gemm(y, w3), *n3)
+            y = F.gelu(F.layer_norm(y, n, *n2)).view(-1, *n)
+            y = F.layer_norm(k.gemm(y, w3), (c,), *n3)
             rows = rows.add_(y)
         return rows.view(bs, th, tw, c)
 
     def _decoder(self, feats: torch.Tensor, x: torch.Tensor) -> torch.Tensor:
         relu = ACT["relu"]
         n = len(self.net.decoder.convstream.convs)
-        details = [x]
+        details = [cudnn_hacc.pad8(x)]
         for conv, (s, t) in zip(self.convs[:n], self.affine[:n], strict=True):
             details.append(conv_ep(conv.conv, details[-1], s, t, relu))
 
@@ -395,7 +387,7 @@ class Kernels(_Matting):
             # x2 by size (the same 0.5 source scale as `scale_factor=2`), written straight into the concatenation;
             # PyTorch's channels-last bilinear is slow on the Orin
             assert detail.shape[-2:] == (2 * y.shape[2], 2 * y.shape[3])  # noqa: S101 - the decoder's x2 stages
-            return conv_ep(conv, bilinear_cl.cat_resized(detail, y), scale, shift, relu)
+            return conv_ep(conv, torch_resize.cat_resized(detail, y), scale, shift, relu)
 
         y = feats
         stages = list(zip(self.convs[n:], self.affine[n:], strict=True))
@@ -418,12 +410,12 @@ class Kernels(_Matting):
         x = x.half()
         p = x.view(b, cin, th, ps, tw, ps).permute(0, 2, 4, 1, 3, 5).reshape(b * th * tw, cin * ps * ps)
         pos, rel = self.geometry(th, tw)
-        h = k.gemm(p, *self.patch, acc32=True).view(b, th, tw, -1).add_(pos)
+        h = k.gemm(p, *self.patch).view(b, th, tw, -1).add_(pos)
         if self._release_patch_inputs:
             del p
         for layer, r in zip(self.layers, rel, strict=True):
             h = self._layer(layer, h, r)
-        return self._decoder(h.permute(0, 3, 1, 2), x.contiguous(memory_format=CL))
+        return self._decoder(h.permute(0, 3, 1, 2), x)
 
     def release_graphs(self) -> None:
         """Free the CUDA graph and its memory pool."""

@@ -179,20 +179,20 @@ def test_cudnn_reachable_calls_use_the_shared_sampler():
 
 @pytest.mark.parametrize("radius", [0, 3, 4])
 @pytest.mark.parametrize("size", [(7, 11), (49, 64), (135, 240)])
-@pytest.mark.parametrize("dtype", [None, torch.float16])
+@pytest.mark.parametrize("multiply", [False, True])
 def test_correlation_grid_preserves_offset_order_and_rounding(
-    radius: int, size: tuple[int, int], dtype: torch.dtype | None
+    radius: int, size: tuple[int, int], *, multiply: bool
 ) -> None:
     h, w = size
     centres = torch.tensor([[-2.25, 0.125], [w - 0.5, h + 0.75], [0.0, 0.0], [1.01, 3.99]])
     d = torch.arange(-radius, radius + 1, dtype=torch.float32)
     offsets = torch.stack(torch.meshgrid(d, d, indexing="ij"), dim=-1)
     x, y = (centres[:, None, None] + offsets).unbind(-1)
-    if dtype is None:
+    if not multiply:
         expected = torch.stack((2 * x / (w - 1) - 1, 2 * y / (h - 1) - 1), -1)
     else:
-        expected = torch.stack((x * (2 / (w - 1)) - 1, y * (2 / (h - 1)) - 1), -1).to(dtype)
-    actual = correlation_grid(centres, d, size, multiply=dtype is not None, dtype=dtype)
+        expected = torch.stack((x * (2 / (w - 1)) - 1, y * (2 / (h - 1)) - 1), -1)
+    actual = correlation_grid(centres, d, size, multiply=multiply)
     torch.testing.assert_close(actual, expected, rtol=0, atol=0)
 
 

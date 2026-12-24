@@ -1,4 +1,4 @@
-"""Dual-softmax matching in a single dense correlation matrix."""
+"""Dual-softmax matching in a single dense correlation matrix; LoFTR's attention in its fine windows."""
 
 from pathlib import Path
 
@@ -13,6 +13,7 @@ SIGNATURES = {
     "write_matches": "ppppppfii",
     "lse_parts": "pppii",
     "assign_maxima": "pppppppii",
+    "window_attention": "pppp",
 }
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 
@@ -140,3 +141,14 @@ def assignment_matches(
     valid0 = mutual0 & (mscores0 > threshold)
     valid1 = mutual1 & valid0.gather(0, m1)
     return torch.where(valid0, m0, -1), torch.where(valid1, m1, -1), mscores0, mscores1
+
+
+def window_attention(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
+    """LoFTR's linear attention, 8 heads of 16, of fp16 `[N, 25, 128]` windows."""
+    if any(t.shape != (len(q), 25, 128) or t.dtype != torch.float16 or not t.is_contiguous() for t in (q, k, v)):
+        msg = "Expected contiguous fp16 [N, 25, 128] windows"
+        raise ValueError(msg)
+    out = torch.empty_like(q)
+    if len(q):
+        load(q.device).launch("window_attention", (len(q), 1, 1), (128, 1, 1), q, k, v, out)
+    return out

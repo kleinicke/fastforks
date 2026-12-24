@@ -24,8 +24,6 @@ def test_lin_equals_conv_route(  # noqa: PLR0913, PLR0917 - one shape per case
     from fastforks._optimize import conv_ops as C  # noqa: PLC0415
 
     monkeypatch.setattr(C, "_lin_timed", lambda _dev: False)  # the fused route (a timed host may pick cuBLAS)
-    if res and act == 0 and m < C.LIN_MAX_ROWS and m * 2 * k * n_out >= C.LIN_MIN_WORK:
-        pytest.skip("this shape takes the cuBLAS dispatch")
     g = torch.Generator("cuda").manual_seed(0)
     h = torch.half
     x = torch.randn(2, m, k, device="cuda", dtype=h, generator=g)
@@ -55,6 +53,7 @@ def test_timed_lin_matches_the_fused_route(m: int, k: int, n_out: int, monkeypat
     want = C.lin(x, w, b, None, 1)
     monkeypatch.setattr(C, "_lin_timed", lambda _dev: True)
     monkeypatch.setattr(C, "_CHOICE", {})
+    monkeypatch.setattr(C, "_TIMED_CFGS", (-1, 2, 5))  # the Jetson's own tiles are only in its build
     got = C.lin(x, w, b, None, 1)
     assert len(C._CHOICE) == 1
     torch.testing.assert_close(got, want, rtol=0, atol=0.01 * float(want.abs().max()))

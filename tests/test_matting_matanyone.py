@@ -83,6 +83,7 @@ def _decoder_inputs() -> tuple:
     torch.manual_seed(7)
     dec = mat.MaskDecoder(_config(CONFIG).model).eval().to("cuda", memory_format=torch.channels_last)
     mat.override(dec.sensory_update, mat._sensory_update)
+    dec.sensory_update.transform.half()  # as `Kernels`
     h, w = 288, 512
     dims = CONFIG["model"]["pixel_encoder"]["ms_dims"]
     feats = [torch.randn(1, d, h >> s, w >> s, device="cuda") for d, s in zip(dims, (4, 3, 2, 1, 0), strict=True)]

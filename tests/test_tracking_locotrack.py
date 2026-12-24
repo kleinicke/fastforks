@@ -141,14 +141,16 @@ def test_initial_heat_matches_autocast_path() -> None:
     torch.testing.assert_close(points.view(1, n, t, 2), soft_argmax(heat) * 4, rtol=0, atol=0.05)
 
 
+@pytest.mark.gpu
 @pytest.mark.parametrize(("hw", "kernel", "stride"), [((8, 7), 3, 2), ((7, 7), 5, 4), ((2, 2), 2, 2), ((24, 16), 3, 1)])
 def test_implicit_padding_matches_same(hw: tuple[int, int], kernel: int, stride: int) -> None:
-    from fastforks.tracking.models.locotrack.model import _same_conv  # noqa: PLC0415
-    from fastforks.tracking.models.locotrack.net.locotrack import same_conv  # noqa: PLC0415
+    from fastforks.tracking._resnet import same_conv  # noqa: PLC0415
+    from fastforks.tracking.models.locotrack.net import locotrack  # noqa: PLC0415
 
-    conv = same_conv(3, 8, kernel, stride)
-    x = torch.randn(2, 3, *hw)
-    torch.testing.assert_close(_same_conv(conv, x), conv(x))
+    conv = locotrack.same_conv(8, 16, kernel, stride).cuda()
+    x = torch.randn(2, 8, *hw, device="cuda").half()
+    want = conv(x.float())
+    torch.testing.assert_close(same_conv(conv.half(), x).float(), want, rtol=0, atol=5e-3)
 
 
 @pytest.mark.gpu
@@ -232,10 +234,8 @@ def test_dense_sampling_matches_the_scalar_kernel(c: int, hw: int) -> None:
 @pytest.mark.gpu
 @pytest.mark.parametrize(("c", "add"), [(256, True), (256, False), (128, True), (1024, True)])
 def test_add_layer_norm_matches_torch(c: int, *, add: bool) -> None:
-    from fastforks.kernels.locotrack_sample import add_layer_norm, has_add_layer_norm  # noqa: PLC0415
+    from fastforks.kernels.locotrack_sample import add_layer_norm  # noqa: PLC0415
 
-    if not has_add_layer_norm(torch.device("cuda")):
-        pytest.skip("a locotrack_sample build without add_layer_norm_half")
     torch.manual_seed(7)
     ln = torch.nn.LayerNorm(c, device="cuda")
     with torch.no_grad():

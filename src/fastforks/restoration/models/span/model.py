@@ -15,8 +15,7 @@ import torch.nn.functional as F
 
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.errors import WeightsError
-from fastforks._core.half import fp16_accumulate
-from fastforks._core.patch import is_base, override
+from fastforks._core.patch import override
 from fastforks.kernels import cudnn_hacc, sr_conv, sr_ops
 from fastforks.restoration._runner import Forward, Runner
 from fastforks.shared import mlx_wrap
@@ -118,14 +117,8 @@ def _span_features(m: SPAN, x: torch.Tensor, cat: torch.Tensor) -> None:
     c = cat.shape[1] // 4
     base, mid, first, tap = (cat[:, i * c : (i + 1) * c] for i in range(4))
 
-    def into_base(y: torch.Tensor, bias: torch.Tensor | None) -> None:  # the bias add stores into the slice
-        if bias is None:
-            base.copy_(y)
-        else:
-            torch.add(y, bias.view(1, -1, 1, 1), out=base)
-
-    # 3 input channels: cuDNN (sr_conv on 8 zero-padded channels: +2.5 % error vs float32, span/RESULTS.md)
-    cudnn_hacc.conv_half_acc((x - m.mean) * m.img_range, *_conv_args(m.conv_1), (1, 1), (1, 1), epilogue=into_base)
+    # 3 input channels: `cudnn_hacc` pads them (sr_conv takes multiples of 8)
+    cudnn_hacc.conv_half_acc((x - m.mean) * m.img_range, *_conv_args(m.conv_1), (1, 1), (1, 1), out=base)
     # dense scratch (tap / mid slices as scratch: -30 % peak, +6 % time); the gate in place from block 3 on
     t1, t2, ya = (torch.empty_like(base, memory_format=torch.channels_last) for _ in range(3))
     y = base
@@ -142,15 +135,15 @@ def _span_features(m: SPAN, x: torch.Tensor, cat: torch.Tensor) -> None:
 def _span_packed(m: SPAN, x: torch.Tensor) -> torch.Tensor:
     """`_span` on `sr_conv`: bias + SiLU and the gated residual in the conv epilogues, no torch.cat.
 
-    conv_1's bias add stores into its slice; conv_cat (1 x 1, cuDNN) with its bias fused; the upsampler conv on
-    `sr_conv` when its channels are 8-aligned (x4); each buffer freed once read.
+    conv_1's bias add stores into its slice; the upsampler conv on `sr_conv` when its channels are 8-aligned (x4); each
+    buffer freed once read.
     """
     n, _, h, w = x.shape
     c = m.conv_2.eval_conv.out_channels
     cat = torch.empty((n, 4 * c, h, w), device=x.device, dtype=x.dtype, memory_format=torch.channels_last)
     _span_features(m, x, cat)
     cc, up = m.conv_cat, m.upsampler[0]
-    y = cudnn_hacc.conv_half_acc(cat, cc.weight, cc.bias, cc.padding, cc.stride, cc.dilation, fuse_bias=True)
+    y = cudnn_hacc.conv_half_acc(cat, cc.weight, cc.bias, cc.padding, cc.stride, cc.dilation)
     del cat
     if up.out_channels % 8:
         return m.upsampler(y)
@@ -180,9 +173,9 @@ def _packable(net: SPAN) -> bool:
 
 
 class Kernels(Portable):
-    """float16, channels-last, fp16-accumulate convolutions (`cudnn_hacc`)."""
+    """float16, channels-last, fused convolutions (`cudnn_hacc`)."""
 
-    module = Runner.module  # fp16-accumulate convolutions are cuDNN plans, not exportable operators
+    module = Runner.module  # our kernels are not exportable operators
 
     def __init__(self, ctx: Context) -> None:
         """Build the network and route its convolutions through `cudnn_hacc`."""
@@ -191,22 +184,18 @@ class Kernels(Portable):
         cudnn_hacc.load(ctx.device)
         sr_ops.load(ctx.device)
         # sr_conv when the shapes allow: bias + SiLU / the gated residual in the conv epilogues, conv_cat's inputs
-        # written in place (span-x2 512^2: 12.04 -> 9.03 ms, bit-identical)
+        # written in place
         if _packable(self.net):
             sr_conv.load(ctx.device)
             override(self.net, _span_packed)
         else:
             override(self.net, _span)
-        for m in self.net.modules():
-            if is_base(m, torch.nn.Conv2d):
-                m.weight.data = m.weight.data.contiguous(memory_format=torch.channels_last)
-                override(m, cudnn_hacc.module_conv)
+        cudnn_hacc.route_convs(self.net.modules())
 
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """The upscaled batch."""
         x = image.to(torch.float16).contiguous(memory_format=torch.channels_last)
-        with fp16_accumulate():
-            return {"image": self._net(x)}
+        return {"image": self._net(x)}
 
 
 RUNNERS = {

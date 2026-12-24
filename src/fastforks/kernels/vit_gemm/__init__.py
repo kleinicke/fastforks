@@ -1,4 +1,4 @@
-"""Fused fp16 GEMMs for ViT blocks with RoPE and SwiGLU / GEGLU epilogues (`vit_gemm.cu`; fp16 accumulation).
+"""Fused fp16 GEMMs for ViT blocks with RoPE and SwiGLU / GEGLU epilogues (`vit_gemm.cu`).
 
 The `dpt_fused` GEMM (`(acc + bias) * scale + res`) plus epilogues that finish a DINOv3 block's packed GEMMs
 in registers: `swiglu` (the gate / up GEMM writes `silu(gate) * up` directly; `geglu` with the exact GELU, the SD2
@@ -16,12 +16,12 @@ from pathlib import Path
 
 import torch
 
-from fastforks._core.kernels import cuda_device, current_stream, half_rate_fp32_acc, shared_library
-from fastforks.kernels._gemm import gemm_tile, row_stride
+from fastforks._core.kernels import cuda_device, current_stream, shared_library
+from fastforks.kernels._gemm import products, row_stride, tile
 
 _P = ctypes.c_void_p
 _I = ctypes.c_int
-_PLAIN, _SWIGLU, _ROPE, _GEGLU, _GELU = 0, 1, 2, 3, 4
+_PLAIN, _SWIGLU, _ROPE, _GEGLU, _GELU, _GLU = 0, 1, 2, 3, 4, 5
 _HEAD = 64  # fixed: the RoPE epilogue's head size
 
 
@@ -67,6 +67,10 @@ def rope_rows(t: torch.Tensor, width: int) -> torch.Tensor:
     return torch.cat((torch.stack((lo, hi), 2).flatten(0, 3), v)).contiguous()
 
 
+def _ptr(t: torch.Tensor | None) -> int | None:
+    return None if t is None else t.data_ptr()
+
+
 def _vector(t: torch.Tensor | None, dtype: torch.dtype, n: int, what: str) -> int | None:
     if t is None:
         return None
@@ -81,9 +85,6 @@ class VitGemm:
 
     Attributes:
         tag: `name@build_id:target`.
-        sms: Number of SMs of the device (tile rule).
-        integrated: A Jetson-class GPU (`integrated_gemm_cfg`).
-        full_rate: The card runs fp32-accumulate tensor-core math at full rate (datacenter / pro cards, not GeForce).
     """
 
     def __init__(self, device: torch.device) -> None:
@@ -93,22 +94,7 @@ class VitGemm:
             KernelUnavailableError: No usable binary for this GPU / driver.
         """
         self.lib, self.tag = shared_library(Path(__file__).with_name("manifest.toml"), device)
-        props = torch.cuda.get_device_properties(device)
-        self.sms = props.multi_processor_count
-        self.capability = (props.major, props.minor)
-        self.integrated = bool(props.is_integrated)
-        self.full_rate = not half_rate_fp32_acc(device)
         self.lib.vit_gemm.argtypes = [_I, _I, _I, _I, _P, _I, _P, ctypes.POINTER(EpiArgs), _P]
-
-    def gemm_cfg(self, m: int, n: int, k: int) -> int:
-        """Fixed tile rule (as `DptFused.gemm_cfg`).
-
-        On full-rate cards 128x256 for deep (K >= 1024) GEMMs of >= 4 waves of such tiles, else 128x128 for >= 2
-        waves, else narrower.
-        """
-        return gemm_tile(
-            m, n, k, self.sms, capability=self.capability, integrated=self.integrated, full_rate=self.full_rate
-        )
 
     def gemm(  # noqa: PLR0913 - the epilogue terms
         self,
@@ -121,6 +107,7 @@ class VitGemm:
         out: torch.Tensor | None = None,
         swiglu: bool = False,
         geglu: bool = False,
+        glu: bool = False,
         gelu: bool = False,
         rope: tuple[torch.Tensor, int, int, float] | None = None,
     ) -> torch.Tensor:
@@ -128,7 +115,7 @@ class VitGemm:
 
         `gelu`: the exact GELU of the result (a Linear and `nn.GELU`, no residual). `swiglu`: w (and bias) in
         `swiglu_rows` order; the result is `[..., N / 2]`. `geglu`: the same with the exact
-        GELU (`[gate; up]` rows, GEGLU's `proj` halves swapped). `rope = (cs, tokens, prefix,
+        GELU (`[gate; up]` rows, GEGLU's `proj` halves swapped), `glu`: with none. `rope = (cs, tokens, prefix,
         q_scale)`: w (and bias) in `rope_rows` order for q | k | v of width N / 3; x rows are sequences of `tokens`
         tokens whose first `prefix` are not rotated; cs is fp32 `[tokens - prefix, 2, 32]` (cos | sin). `out`
         (optional, may alias `res`) gets the result.
@@ -140,8 +127,13 @@ class VitGemm:
         if w.dtype != torch.float16 or not w.is_contiguous() or w.shape[1] != k:
             msg = f"vit_gemm: weight must be contiguous fp16 [N, {k}], got {tuple(w.shape)}"
             raise ValueError(msg)
-        glu = swiglu or geglu
-        ny = n // 2 if glu else n
+        gated = swiglu or geglu or glu
+        cfg = tile(m, n, k, x.get_device())
+        plain = scale is res is out is rope is None and not (gated or gelu)
+        x, weight, bias = products(x, w, bias, m, plain=plain)
+        if weight is None and plain:
+            return x
+        ny = n // 2 if gated else n
         y = out if out is not None else x.new_empty((*x.shape[:-1], ny))
         e = EpiArgs(
             _vector(bias, torch.float16, n, "bias"),
@@ -150,7 +142,7 @@ class VitGemm:
             0 if res is None else row_stride(res, m, n, "res", "vit_gemm"),
             y.data_ptr(),
             row_stride(y, m, ny, "out", "vit_gemm"),
-            _SWIGLU if swiglu else _GEGLU if geglu else _GELU if gelu else _PLAIN,
+            _SWIGLU if swiglu else _GEGLU if geglu else _GLU if glu else _GELU if gelu else _PLAIN,
         )
         if rope is not None:
             cs, tokens, prefix, qs = rope
@@ -161,7 +153,7 @@ class VitGemm:
                 msg = f"vit_gemm: RoPE needs {m} rows of {tokens}-token sequences and a q | k | v weight"
                 raise ValueError(msg)
             e.mode, e.cs, e.ntok, e.npre, e.cw, e.qs = _ROPE, cs.data_ptr(), tokens, prefix, n // 3, qs
-        rc = self.lib.vit_gemm(self.gemm_cfg(m, n, k), m, n, k, x.data_ptr(), lda, w.data_ptr(), e, current_stream())
+        rc = self.lib.vit_gemm(cfg, m, n, k, x.data_ptr(), lda, _ptr(weight), e, current_stream())
         if rc:
             reason = {1: "geometry / alignment not supported", -1: "unknown tile configuration"}.get(rc, "CUDA error")
             msg = f"vit_gemm: gemm failed ({reason}, status {rc})"

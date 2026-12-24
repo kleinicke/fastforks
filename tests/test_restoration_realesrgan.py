@@ -106,24 +106,12 @@ def test_packed_dense_block_matches_concatenation() -> None:
     torch.manual_seed(41)
     m = ResidualDenseBlock(32, 16).cuda().half().to(memory_format=torch.channels_last)
     for conv in (m.conv1, m.conv2, m.conv3, m.conv4, m.conv5):
-        override(conv, cudnn_hacc.module_conv_fused_bias)
+        override(conv, cudnn_hacc.module_conv)
     x = torch.randn(2, 32, 11, 13, device="cuda", dtype=torch.float16).to(memory_format=torch.channels_last)
     with torch.inference_mode():
         want = m(x)
         got = _dense(m, x)
     torch.testing.assert_close(got, want, rtol=0.002, atol=0.0005)
-
-
-def test_growth_tile_preserves_small_sums_and_other_devices() -> None:
-    from fastforks.kernels.sr_conv import _tile  # noqa: PLC0415
-
-    pixels = 128 * 128
-    assert _tile(32, pixels - 1, capability=(12, 0)) == 1
-    assert _tile(32, pixels, capability=(12, 0)) == 3
-    assert _tile(32, pixels, capability=(8, 9)) == 2
-    assert _tile(32, pixels, capability=(8, 7)) == 2
-    assert _tile(64, pixels, capability=(8, 7)) == 7
-    assert _tile(64, pixels, capability=(12, 0)) == 4
 
 
 @pytest.mark.gpu
@@ -175,11 +163,8 @@ def test_sr_conv_rejects_mismatched_operands() -> None:
     ("k", "side", "slope"),
     [(32, 16, 0.2), (32, 128, 0.2), (64, 16, 0.2), (64, 128, 0.2), (128, 16, 0.2), (256, 128, 0.2), (64, 128, 0.0)],
 )
-def test_sr_conv_every_tile_matches_conv_leaky(k: int, side: int, slope: float) -> None:
-    """Each `_tile` configuration (narrow / wide, 32 to 256 output channels) computes `leaky(conv(x) + bias, slope)`.
-
-    Slope 0 is InSPyReNet's ReLU.
-    """
+def test_sr_conv_matches_conv_leaky(k: int, side: int, slope: float) -> None:
+    """`leaky(conv(x) + bias, slope)` at 32 to 256 output channels; slope 0 is InSPyReNet's ReLU."""
     import torch.nn.functional as F  # noqa: PLC0415
 
     from fastforks.kernels import sr_conv  # noqa: PLC0415

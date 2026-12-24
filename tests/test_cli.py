@@ -413,7 +413,7 @@ def test_doctor_names_noncommercial_weights_apart_from_missing_libraries(capsys,
     assert "install the libraries" not in line
 
 
-def _doctor_kernels(monkeypatch, capsys, driver, arch=(8, 9), cuda=True):  # noqa: FBT002 - test helper
+def _doctor_kernels(monkeypatch, capsys, driver, arch=(8, 9), *, name="NVIDIA L4", cuda=True):  # noqa: PLR0913 - test helper
     """`doctor`'s models without their kernels on a patched GPU and driver: {reason: number of models}."""
     from fastforks._core import kernels  # noqa: PLC0415
 
@@ -421,27 +421,26 @@ def _doctor_kernels(monkeypatch, capsys, driver, arch=(8, 9), cuda=True):  # noq
     monkeypatch.setattr(kernels, "_host", lambda: "linux")
     monkeypatch.setattr(torch.cuda, "is_available", lambda: cuda)
     monkeypatch.setattr(torch.cuda, "get_device_capability", lambda _d=None: arch)
-    monkeypatch.setattr(torch.cuda, "get_device_name", lambda _d=None: "NVIDIA GPU")
+    monkeypatch.setattr(torch.cuda, "get_device_name", lambda _d=None: name)
     monkeypatch.setattr(kernels, "locate", lambda *_a, **_k: pytest.fail("looked for a binary"))
+    monkeypatch.setattr(torch.backends.cudnn, "version", lambda: 92400)  # its first call looks at the real GPU
     assert cli.main(["doctor"]) == 0
     lines = [x for x in capsys.readouterr().out.splitlines() if x.startswith("slower than possible")]
     return {x.partition(": ")[2]: int(x.split()[3]) for x in lines}
 
 
 def test_doctor_counts_the_models_an_old_driver_keeps_on_portable(monkeypatch, capsys):
-    old = _doctor_kernels(monkeypatch, capsys, (12, 2))
-    assert list(old) == [
-        "driver supports CUDA 12.2, kernels need >= 13.0; update the NVIDIA driver to >= 580",
-    ]
-    assert _doctor_kernels(monkeypatch, capsys, (13, 0)) == {}
-    older = _doctor_kernels(monkeypatch, capsys, (11, 8))  # 12.x libraries too: their floor is another line
-    assert sum(older.values()) > sum(old.values())
+    assert _doctor_kernels(monkeypatch, capsys, (12, 2)) == {}
+    ((reason, models),) = _doctor_kernels(monkeypatch, capsys, (11, 8)).items()
+    assert reason == "driver supports CUDA 11.8, kernels need >= 12.0; update the NVIDIA driver to >= 525"
+    assert models > 500
 
 
 def test_doctor_names_the_gpu_and_torch_as_reasons(monkeypatch, capsys):
-    (reason,) = _doctor_kernels(monkeypatch, capsys, (13, 0), arch=(7, 5))
-    assert reason.startswith("no binary for sm_75 (built: ")
-    assert reason.endswith("need an RTX 30 series / A100 GPU or newer")
+    (reason,) = _doctor_kernels(monkeypatch, capsys, (13, 0), arch=(6, 1))
+    assert reason == "no binary for sm_61; the kernels need an RTX 20 series / T4 GPU or newer"
+    (reason,) = _doctor_kernels(monkeypatch, capsys, (13, 0), arch=(7, 5), name="NVIDIA GeForce GTX 1660")
+    assert reason == "NVIDIA GeForce GTX 1660 has no tensor cores; the kernels need an RTX 20 series / T4 GPU or newer"
     (reason,) = _doctor_kernels(monkeypatch, capsys, (12, 2), cuda=False)
     assert "has no usable CUDA; install a PyTorch build" in reason
 
@@ -781,7 +780,7 @@ def test_conditional_download_requests_per_target(monkeypatch):
     entries = [registry.resolve_any("clip-b16-openai")]
     requests = dict(cli._kernel_requests(entries, ["sm_87", "12.0", "121"], all_archs=False))
     assert requests["torch_ln"] == ["sm_87", "12.0", "121"]
-    assert requests["flash_hacc"] == ["12.0", "121"]  # a desktop target covers every desktop GPU from sm_80
+    assert requests["flash_hacc"] == ["12.0", "121"]  # a desktop target covers every desktop GPU from sm_75
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
     monkeypatch.setattr(torch.cuda, "get_device_capability", lambda: (8, 7))
     requests = dict(cli._kernel_requests(entries, [], all_archs=False))

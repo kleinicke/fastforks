@@ -8,7 +8,7 @@ then every frame decodes the active queries against the frame and their memory o
 follow upstream (pixel edges at integers) inside, pixel centres at integers outside. The visibility is
 `sigmoid(logit - ln 4)`, so that > 0.5 is upstream's 0.8 threshold; frames before a query's frame give the query
 position with visibility 0. `Kernels` runs the ViT blocks on fastbb / dpt_fused (fp16, fused RoPE, flash attention)
-and the rest in float16 with fp16 accumulation.
+and the rest in float16.
 """
 
 from __future__ import annotations
@@ -21,10 +21,11 @@ import torch
 from torch.nn import functional as F
 
 from fastforks._core.checkpoint import check_fits
-from fastforks._core.half import fp16_accumulate, half_weights
+from fastforks._core.half import half_weights
 from fastforks._core.runner import host
 from fastforks._core.upload import device_tensor
 from fastforks.shared import mlx_wrap
+from fastforks.shared.bn_fold import fold_batchnorms
 from fastforks.tracking._runner import Forward, Runner
 
 from .net.track_on import D, Frame, TrackOn2
@@ -84,6 +85,7 @@ def track(  # noqa: PLR0913, PLR0917 - the runner call's arguments plus params a
     *,
     features: Callable[[torch.Tensor], Iterable[Frame]],
     compact_history: bool = False,
+    state: torch.dtype = torch.float32,
     step: Callable[[torch.Tensor, torch.Tensor, torch.Tensor, Frame], tuple[torch.Tensor, ...]] | None = None,
 ) -> dict[str, torch.Tensor]:
     """`{"tracks": [T, Q, 2], "visibility": [T, Q]}` of frames `frames(t)` `[1, 3, H, W]` in `[0, 1]`."""
@@ -103,10 +105,10 @@ def track(  # noqa: PLR0913, PLR0917 - the runner call's arguments plus params a
     scale = device_tensor((w / params.width, h / params.height), device=xy.device, dtype=xy.dtype)
     tracks = queries.new_zeros(n, total, 2)
     logits = queries.new_full((n, total), -math.inf)
-    q_init = queries.new_zeros(total, D)
+    q_init = queries.new_zeros(total, D, dtype=state)
     # No point can have a history before the first prompt. While the window fills, append in place.
     slots = min(params.memory, n - 1) if compact_history else params.memory
-    memory = queries.new_zeros(total, slots, D)
+    memory = queries.new_zeros(total, slots, D, dtype=state)
     mask = torch.ones(total, slots, dtype=torch.bool, device=dev)
     region = torch.autocast(dev.type, amp) if amp is not None else contextlib.nullcontext()
     active = 0
@@ -120,16 +122,16 @@ def track(  # noqa: PLR0913, PLR0917 - the runner call's arguments plus params a
                 while new < total and qt_sorted[new] <= t:
                     new += 1
                 if new > active:
-                    q_init[active:new] = net.sample(frame, xy_sorted[active:new]).float()
+                    q_init[active:new] = net.sample(frame, xy_sorted[active:new])
                     active = new
                 used = min(t - qt_sorted[0], slots) if compact_history else slots
                 p, v, q = step(q_init[:active], mask[:active, :used], memory[:active, :used], frame)
                 tracks[t, :active], logits[t, :active] = p.float() * scale, v.float()
                 if used < slots:
-                    memory[:active, used] = q.float()
+                    memory[:active, used] = q
                     mask[:active, used] = False
                 elif t + 1 < n:
-                    memory[:active] = torch.cat([memory[:active, 1:], q.float()[:, None]], 1)
+                    memory[:active] = torch.cat([memory[:active, 1:], q[:, None].to(state)], 1)
                     mask[:active] = torch.cat([mask[:active, 1:], mask.new_zeros(active, 1)], 1)
                 del frame
             # Release the current features before the next encoder call allocates its workspace.
@@ -150,6 +152,7 @@ class Portable(Runner):
     Params = Params
     compiled_methods = ("_features",)
     _compact_history = False
+    _state = torch.float32  # of the queries and their memory between two frames
 
     def __init__(self, ctx: Context) -> None:
         """Build the network."""
@@ -191,7 +194,8 @@ class Portable(Runner):
             self.amp,
             features=self._features,
             step=self._frame_step,
-            compact_history=self._compact_history and torch.backends.cuda.matmul.allow_fp16_accumulation,
+            compact_history=self._compact_history,
+            state=self._state,
         )
 
     def module(self) -> torch.nn.Module:
@@ -208,9 +212,10 @@ class Portable(Runner):
 
 
 class Kernels(Portable):
-    """The fp16 pass with fp16 accumulation; the ViT blocks on the fastbb / dpt_fused kernels."""
+    """The fp16 pass; the ViT blocks on the fastbb / dpt_fused kernels."""
 
     compiled_methods = ("__call__",)  # keep the kernel checks around the full tracking call
+    _state = torch.float16
 
     def __init__(self, ctx: Context) -> None:
         """The portable network in fp16 autocast with kernel ViT blocks (weights repacked once)."""
@@ -218,8 +223,9 @@ class Kernels(Portable):
         self.amp = torch.float16
         from .kernels import install, install_convs  # noqa: PLC0415 - loads the kernel libraries (kernels mode only)
 
+        fold_batchnorms(self.net.backbone.vit_encoder.spm)
         install(self.net)
-        # Smaller projection batches and FP32 accumulation can change cuBLAS rounding.
+        # Attending only to the filled history changes the GEMMs' shapes and with them their rounding: where measured.
         profile = (torch.cuda.get_device_capability(ctx.device), ctx.params.support_grid, ctx.params.memory)
         self._compact_history = profile == _COMPACT_PROFILE
         # the rest of the network kept fp32 weights (requires_grad=False: no autocast weight cache), cast to fp16 by
@@ -231,6 +237,7 @@ class Kernels(Portable):
         # The deformable-attention value in fp16 once per frame: the six blocks' `value_proj` each cast it (same bits).
         return self.net.iter_features(video, torch.float16)
 
+    @torch.autocast("cuda", enabled=False)  # the decoder is fp16; what needs fp32 says so
     def _frame_step(
         self, q_init: torch.Tensor, mask: torch.Tensor, memory: torch.Tensor, frame: Frame
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
@@ -252,8 +259,7 @@ class Kernels(Portable):
         h, w = size
         hn, wn = self.net.size
         source = resized if h > hn or w > wn else frames
-        with fp16_accumulate():
-            return super().__call__(source, n, size, queries)
+        return super().__call__(source, n, size, queries)
 
     def module(self) -> torch.nn.Module:
         """No exportable module: the blocks run kernel launches."""

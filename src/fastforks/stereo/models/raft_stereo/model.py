@@ -86,14 +86,14 @@ class Kernels(TunableStereoGraph, Runner):
     def __init__(self, ctx: Context) -> None:
         """Build the engine."""
         super().__init__(ctx)
-        from fastforks.kernels import cudnn_hacc, cutlass_conv, raft  # noqa: PLC0415 - needs the kernel libraries
+        from fastforks.kernels import raft  # noqa: PLC0415 - needs the kernel libraries
 
         from .kernels.engine import Engine  # noqa: PLC0415
 
         d = ctx.device
         sd = ctx.state_dict()
         check_weights(sd, f"{ctx.variant.ref} checkpoint")  # the converter reads the tensors it needs by name
-        self.engine = Engine(sd, d, raft.load(d), cutlass_conv.load(d), cudnn_hacc.load(d), ctx.params.iters)
+        self.engine = Engine(sd, d, raft.load(d), ctx.params.iters)
 
     def _forward_pair(self, left: torch.Tensor, right: torch.Tensor) -> dict[str, torch.Tensor]:
         """Disparity of one `[1, 3, H, W]` pair in `[0, 1]`."""

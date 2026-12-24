@@ -57,7 +57,7 @@ Commercial use: yes.
   - `siglip2-l16-256-text`: WebLI (Google web image-text data, not released) (WebLI image-text pairs (multilingual), sigmoid contrastive loss plus captioning / self-distillation / masked prediction (SigLIP 2 paper); not released)
   - `bioclip-text`: TreeOfLife-10M (iNat21, BIOSCAN-1M and Encyclopedia of Life images with their taxonomic names)
   - `bioclip-2-text`: TreeOfLife-200M (GBIF, EOL, BIOSCAN-5M and FathomNet images with their taxonomic names)
-- Kernel libraries: `fvm_conv`
+- Kernel libraries: `fvm_conv`, `torch_ln`, `flash_hacc`, `torch_resize`
 - Variants: `clip-b32-openai-text`, `clip-b16-openai-text`, `clip-l14-openai-text`, `siglip2-b16-256-text`, `siglip2-l16-256-text`, `bioclip-text`, `bioclip-2-text`
 - Outputs: descriptor
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -108,18 +108,18 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `clip-b32-openai-text` | 0.00095 / 0.00405 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120` |
-| `clip-b16-openai-text` | 0.0005 / 0.00173 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120` |
-| `clip-l14-openai-text` | 0.00048 / 0.00154 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120` |
-| `siglip2-b16-256-text` | 0.0002 / 0.00074 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120` |
-| `siglip2-l16-256-text` | 0.00028 / 0.00094 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120` |
-| `bioclip-text` | 0.00073 / 0.00246 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120` |
-| `bioclip-2-text` | 0.00065 / 0.0021 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120` |
+| `clip-b32-openai-text` | 0.00095 / 0.0041 | RTX 5060 Ti, torch 2.14.1+cu130 | `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `clip-b16-openai-text` | 0.0005 / 0.00166 | RTX 5060 Ti, torch 2.14.1+cu130 | `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `clip-l14-openai-text` | 0.00048 / 0.00155 | RTX 5060 Ti, torch 2.14.1+cu130 | `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `siglip2-b16-256-text` | 0.00018 / 0.00067 | RTX 5060 Ti, torch 2.14.1+cu130 | `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `siglip2-l16-256-text` | 0.00027 / 0.00087 | RTX 5060 Ti, torch 2.14.1+cu130 | `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `bioclip-text` | 0.00078 / 0.00257 | RTX 5060 Ti, torch 2.14.1+cu130 | `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `bioclip-2-text` | 0.00065 / 0.00209 | RTX 5060 Ti, torch 2.14.1+cu130 | `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 ### Limitations
 
 - Requires the optional transformers library (the networks are its `CLIPModel` / `SiglipModel`) and, for SigLIP 2, its `tokenizers` dependency.
-- The kernels backend (CUDA, fp16) speeds up the image tower only (fused fp16-accumulate GEMMs, a CUDA graph per batch size); `encode_text` runs the portable text tower. An Apple MLX port of both towers runs with `device="mlx"` (fp32, fp16).
+- The kernels backend (CUDA, fp16) speeds up the image tower only (fused GEMMs, a CUDA graph per batch size); `encode_text` runs the portable text tower. An Apple MLX port of both towers runs with `device="mlx"` (fp32, fp16).
 - Text is truncated to the context (CLIP 77 tokens, SigLIP 2 64 tokens, the end token kept); SigLIP 2 lower-cases its text as the original tokenizer does. CLIP prompts are expected to be clean Unicode (the ftfy repair of the original tokenizer is left out).
 - The SigLIP 2 checkpoints are the fixed-resolution 256 px models (`model_type: siglip`); the NaFlex variants are not included. SigLIP 2 scores are independent per label (sigmoid with the checkpoint's scale and bias), CLIP scores are a softmax over the labels given.
 - For OpenAI CLIP and SigLIP 2, the reference in parity checks and benchmarks is the Hugging Face transformers 5.19.0 port with the authors' weights (openai/clip-vit-*, google/siglip2-*-patch16-256); the authors' openai/CLIP and big_vision code was not run.
@@ -157,7 +157,7 @@ Warm inference time and peak reserved GPU memory for the same input with both se
 - Licence evidence: https://github.com/amaralibey/Bag-of-Queries/blob/1a4965ea7dfd9bd0dd846adf7a0e430f68101d12/LICENSE ; https://github.com/amaralibey/Bag-of-Queries/releases/tag/v1.0
 - Training data: LVD-142M (DINOv2's curated web-image set, not released), GSV-Cities (Google Street View images of 62k places in 40 cities) (DINOv2 ViT-B/14 (LVD-142M) with its last two blocks and the aggregator trained on GSV-Cities at 320 x 320 (README, Training).)
 - Options: `stream` = False (speed only)
-- Kernel libraries: `fastbb`, `dpt_fused`
+- Kernel libraries: `fastbb`, `dpt_fused`, `fvm_conv`, `cudnn_hacc`, `torch_ln`, `flash_hacc`, `torch_resize`
 - Variants: `boq-dinov2`
 - Outputs: descriptor
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -184,7 +184,7 @@ CPU, float32: max |diff| <= 1e-05 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `boq-dinov2` | 0.01726 / 0.05735 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120` |
+| `boq-dinov2` | 0.00603 / 0.02017 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@408275e6b146:sm_120`, `fastbb@898934c44c84:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 ### Limitations
 
@@ -215,7 +215,7 @@ Commercial use: **no** (weights: LicenseRef-noncommercial).
 - Licence evidence: https://huggingface.co/bytedance-research/LVFace/blob/b12702ab1f5c721748e054a66dc90e1edd1f0724/README.md (metadata: license mit; License section: 'the models downloaded from our repo follow the above license policy (which is for non-commercial research purposes only)') ; https://github.com/deepinsight/insightface/blob/master/recognition/partial_fc/README.md (Glint360K licence)
 - Training data: Glint360K (InsightFace: 17.1 M face images of 360k identities) (Trained on Glint360K (model table of the HF README); the dataset and the models trained on it are non-commercial research only (InsightFace).)
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `fvm_conv`
+- Kernel libraries: `fvm_conv`, `torch_ln`, `flash_hacc`, `torch_resize`
 - Variants: `lvface-t`, `lvface-s`, `lvface-b`, `lvface-l`
 - Outputs: descriptor
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -257,16 +257,16 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `lvface-t` | 0.00013 / 0.00042 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120` |
-| `lvface-s` | 0.00018 / 0.00059 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120` |
-| `lvface-b` | 0.00013 / 0.00046 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120` |
-| `lvface-l` | 0.00011 / 0.00035 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120` |
+| `lvface-t` | 0.00012 / 0.00041 | RTX 5060 Ti, torch 2.14.1+cu130 | `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `lvface-s` | 0.0001 / 0.0003 | RTX 5060 Ti, torch 2.14.1+cu130 | `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `lvface-b` | 0.00011 / 0.00035 | RTX 5060 Ti, torch 2.14.1+cu130 | `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `lvface-l` | 9e-05 / 0.00028 | RTX 5060 Ti, torch 2.14.1+cu130 | `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 ### Limitations
 
 - Face crops only: the network expects a face aligned to the standard 112 x 112 five-point template (as insightface's `norm_crop`); whole photos or unaligned crops give unreliable descriptors. Detection and alignment are not part of the model.
 - Weights are for non-commercial research use: the model card says MIT, but its README states the models are for non-commercial research only, and Glint360K itself (and models trained on it) is non-commercial research data per InsightFace. Listed as non-commercial (`LicenseRef-noncommercial`).
-- The kernels backend (CUDA, fp16) accumulates the token GEMMs in fp16 and replays the network from a CUDA graph per batch size, captured on its second call; the first call of a new batch size runs eagerly (`cuda_graphs=false`: always eager, no graph pool).
+- The kernels backend (CUDA, fp16) replays the network from a CUDA graph per batch size, captured on its second call; the first call of a new batch size runs eagerly (`cuda_graphs=false`: always eager, no graph pool).
 
 </details>
 
@@ -299,7 +299,7 @@ Warm inference time and peak reserved GPU memory for the same input with both se
 - Licence evidence: https://github.com/gmberton/MegaLoc/blob/5fe0dd697c4a70ba3e23607f6716ab3c606b16db/LICENSE ; https://huggingface.co/gberton/MegaLoc/blob/a0f34722c4297ff787e022433799250180860af7/README.md
 - Training data: LVD-142M (DINOv2's curated web-image set, not released), GSV-Cities (Google Street View images of 62k places in 40 cities), Mapillary Street-Level Sequences, MegaScenes (Internet photo collections of scenes from Wikimedia Commons), ScanNet (RGB-D scans of indoor scenes), San Francisco eXtra Large (street-view images of San Francisco) (Fine-tuned from DINOv2 ViT-B/14 (LVD-142M) on GSV-Cities, MSLS, MegaScenes, ScanNet and SF-XL (paper, arXiv 2502.17237, Sec. 2); MSLS and ScanNet carry non-commercial terms. Only the weights licence (MIT) counts for the commercial flag.)
 - Options: `stream` = False (speed only)
-- Kernel libraries: `fastbb`, `dpt_fused`
+- Kernel libraries: `fastbb`, `dpt_fused`, `fvm_conv`, `torch_ln`, `torch_resize`
 - Variants: `megaloc`
 - Outputs: descriptor
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -326,7 +326,7 @@ CPU, float32: max |diff| <= 8.8e-08 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `megaloc` | 0.01356 / 0.04384 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120` |
+| `megaloc` | 0.00556 / 0.0182 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@408275e6b146:sm_120`, `fastbb@898934c44c84:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 ### Limitations
 

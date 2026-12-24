@@ -41,8 +41,7 @@ def weighted(features: torch.Tensor, indices: torch.Tensor, attention: torch.Ten
     if out.numel():
         features = features.contiguous(memory_format=torch.channels_last)
         lib = load(features.device)
-        # one thread per sample with 16-byte loads and stores (bit-equal), else a warp per pixel; builds older than
-        # `weighted8` (its manifest does not list it) run the warp kernel
+        # one thread per sample with 16-byte loads and stores (bit-equal), else a warp per pixel
         vec = (
             "weighted8" in lib.symbols
             and channels % 8 == 0

@@ -40,7 +40,7 @@ Build with `docker build --secret id=hf_token,env=HF_TOKEN .` (or leave the secr
   prints where each file resolves from. "Resolvable" includes `FASTFORKS_WEIGHTS_PATH` / `FASTFORKS_KERNEL_PATH` and the
   Hugging Face / torch hub caches; in a clean build stage those are empty, so every hit is in `FASTFORKS_CACHE`. `--dry-run` lists
   the size and licence class per model first and fetches nothing.
-- GPU -> `--arch`: RTX 30xx `sm_86`, A100 `sm_80`, RTX 40xx / L4 `sm_89`, H100 `sm_90`, B200 `sm_100`, RTX 50xx `sm_120` (all in [Other GPUs](OTHER_GPUS.md#what-runs-where)); several: `--arch sm_89,sm_120`.
+- GPU -> `--arch`: RTX 20xx / T4 `sm_75`, RTX 30xx `sm_86`, A100 `sm_80`, RTX 40xx / L4 `sm_89`, H100 `sm_90`, B200 `sm_100`, RTX 50xx `sm_120` (all in [Other GPUs](OTHER_GPUS.md#what-runs-where)); several: `--arch sm_89,sm_120`.
 - `--arch` takes `sm_89`, `8.9` or `native`, validated against the kernel manifest and resolved as at run time (an
   `sm_86` GPU gets the binary the runtime would pick). `--arch` needs `--kernels` and excludes `--all-archs`; targets like `sm_90a` are not offered (use `sm_90`); an all-archs set is
   needlessly large for an image.

@@ -472,7 +472,7 @@ class GraphedDecode(_Sam2):
 
 
 class Kernels(GraphedDecode):
-    """dpt_fused kernels: fused-epilogue CUTLASS GEMMs (fp16 accumulation); SDPA flash attention.
+    """dpt_fused kernels: fused-epilogue GEMMs; SDPA flash attention.
 
     With `cuda_graphs` the decoder replays one CUDA graph per prompt layout up to `GRAPH_PROMPTS` prompts.
     `cuda_graphs_encoder` also enables an encoder graph, for workloads that benefit from keeping its workspace.

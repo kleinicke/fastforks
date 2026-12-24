@@ -24,7 +24,6 @@ SIGNATURES = {
     "vol_ct_norm_f": "ppiilllllllffff",
     "vol_ct_norm_h": "ppiilllllllffff",
     "vol_merge_u8": "pppiiiilllllll",
-    "vol_residual_act_h": "pplf",
     "in_stats_h": "ppiip",
     "in_final_h": "pppppiiifp",
     "in_apply_h": "ppliifp",
@@ -32,8 +31,11 @@ SIGNATURES = {
     "vol_gaussian_h": "pppiiil",
     "vol_gaussian_fix_h": "ppl",
     "vol_accum_h": "pppiiiillli",
-    "vol_head_accum_h": "pppppiiiill",
-    "vol_resize_labels_h": "pppiiiiiiiiiilllfff",
+    "vol_head_accum32_h": "pppppiiiill",
+    "vol_head_accum64_h": "pppppiiiill",
+    "vol_head_accum128_h": "pppppiiiill",
+    "vol_resize_labels1_h": "pppppiiiiiiiiiiiiilllllfff",
+    "vol_resize_labels2_h": "pppppiiiiiiiiiiiiilllllfff",
     "vol_rotary_padded66_h": "ppppiilll",
     "vol_residual_ln_h": "ppppppilf",
 }
@@ -47,10 +49,8 @@ _ROTARY_WARPS = 8
 _WARP_SIZE = 32
 _CUDA_GRID_YZ_MAX = 65535
 _LN_MAX = 2048  # 4 floats x 32 lanes x 16 vectors per lane (vol_residual_ln_h)
-HEAD_CIN = 32  # input channels of the fused head (vol_head_accum_h)
-_HEAD_ROW = 128  # voxels per staged row chunk (threads per block)
-_HEAD_SMEM = 48 * 1024
-_HEAD_CLASSES = 40  # measured: 40 classes 2.27 -> 1.42 ms per 112^2 x 128 window, 64 classes 3.48 -> 3.78 (cuDNN wins)
+_HEAD_TILES = {32: (128, 30 * 1024), 64: (256, 36 * 1024), 128: (256, 48 * 1024)}  # classes: threads, shared memory
+_RESIZE_OWN, _RESIZE_PAGE = 16, 640  # channels of a thread, their distance in shared memory (vol_resize_labels*_h)
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 
 
@@ -213,56 +213,49 @@ def accumulate_(out: torch.Tensor, logits: torch.Tensor, gaussian: torch.Tensor)
 
 
 def head_supported(head: torch.nn.Module) -> bool:
-    """Whether `head_accumulate_` runs this 1x1x1 convolution head faster than cuDNN (few classes: memory-bound)."""
+    """Whether `head_accumulate_` runs this module: a 1x1x1 convolution of a multiple of 8 channels."""
     return (
         isinstance(head, torch.nn.Conv3d)
-        and head.in_channels == HEAD_CIN
-        and head.out_channels <= _HEAD_CLASSES
+        and head.in_channels % _V8 == 0
         and head.kernel_size == (1, 1, 1)
         and head.groups == 1
         and head.bias is not None
     )
 
 
-def head_accumulate_(
-    out: torch.Tensor, features: torch.Tensor, weight: torch.Tensor, bias: torch.Tensor, gaussian: torch.Tensor
-) -> None:
-    """`accumulate_(out, head(features), gaussian)` for a 1x1x1 head with `HEAD_CIN` inputs, without the logits.
+def head_accumulate_(out: torch.Tensor, features: torch.Tensor, head: torch.nn.Conv3d, gaussian: torch.Tensor) -> None:
+    """`out += head(features) * gaussian` in one pass, with FP32 sums.
 
-    The head's roundings are cuDNN's plus its bias add: FP32 sums rounded to FP16, then the FP16 bias added.
-    `out`: FP16 `[C, D, H, W]` with strides `(1, ., ., C)`; `features`: FP16 `[HEAD_CIN, D, H, W]` channels-last
-    contiguous; `weight`: contiguous FP32 `[C, HEAD_CIN]`; `bias`: FP16 `[C]`; `gaussian`: contiguous FP16 `[D, H, W]`.
+    `out`: FP16 `[classes, D, H, W]` with strides `(1, ., ., classes)`; `features`: FP16 `[C, D, H, W]`, channels-last
+    contiguous; `head`: FP16 (`head_supported`); `gaussian`: contiguous FP16 `[D, H, W]`.
     """
-    c = out.shape[0] if out.ndim else 0
-    pitch = c | 1
-    smem = c * HEAD_CIN * 4 + _HEAD_ROW * pitch * 2
+    weight, bias = head.weight, head.bias
     if (
-        out.ndim != 4  # noqa: PLR2004 - [C, D, H, W]
+        out.ndim != 4  # noqa: PLR2004 - [classes, D, H, W]
         or not out.is_cuda
         or out.stride(0) != 1
-        or out.stride(3) != c
-        or features.shape != (HEAD_CIN, *out.shape[1:])
+        or out.stride(3) != out.shape[0]
+        or features.shape[1:] != out.shape[1:]
         or not features.permute(1, 2, 3, 0).is_contiguous()
-        or features.data_ptr() % _VECTOR_BYTES
-        or weight.shape != (c, HEAD_CIN)
-        or weight.dtype != torch.float32
-        or not weight.is_contiguous()
-        or bias.shape != (c,)
+        or bias is None
+        or weight.shape != (out.shape[0], features.shape[0], 1, 1, 1)
         or gaussian.shape != out.shape[1:]
         or not gaussian.is_contiguous()
-        or any(t.dtype != torch.float16 for t in (out, features, bias, gaussian))
-        or any(t.device != out.device for t in (features, weight, bias, gaussian))
-        or smem > _HEAD_SMEM
+        or any(t.dtype != torch.float16 or t.device != out.device for t in (out, features, weight, bias, gaussian))
+        or any(t.data_ptr() % _VECTOR_BYTES for t in (features, weight, bias))
     ):
-        msg = "head_accumulate_ needs CUDA FP16 channels-last features / output, FP32 [C, 32] weights and FP16 bias"
+        msg = "head_accumulate_ needs CUDA FP16 channels-last features and output, an FP16 head and contiguous weights"
         raise ValueError(msg)
-    _, d, h, w = out.shape
+    classes, d, h, w = out.shape
+    tile = min((t for t in _HEAD_TILES if t >= classes), default=128)
+    threads, smem = _HEAD_TILES[tile]
     if out.numel():
         load(out.device).launch(
-            "vol_head_accum_h",
-            (d * h, 1, 1),
-            (_HEAD_ROW, 1, 1),
-            *(out, features, weight, bias, gaussian, c, pitch, h, w, out.stride(1), out.stride(2)),
+            f"vol_head_accum{tile}_h",
+            (-(-w // 128) * -(-classes // tile), h, d),  # 128 voxels of a line
+            (threads, 1, 1),
+            *(out, features, weight, bias, gaussian),
+            *(features.shape[0], classes, h, w, out.stride(1), out.stride(2)),
             smem=smem,
         )
 
@@ -271,13 +264,20 @@ def resize_labels_(  # noqa: PLR0913 - source slab and destination position in t
     out: torch.Tensor,
     current: torch.Tensor,
     previous: torch.Tensor | None,
+    norm: torch.Tensor | None = None,
+    previous_norm: torch.Tensor | None = None,
     *,
     first_src_z: int,
     first_out_z: int,
     src_depth: int,
     dst_depth: int,
 ) -> None:
-    """Trilinearly resample FP16 scores in FP32 and write uint8 argmax labels on the destination grid."""
+    """The labels (uint8 argmax, ties: the first) of FP16 scores after trilinear resampling in FP32.
+
+    `out`: the planes from `first_out_z` on, of `dst_depth`; `current`: `[C, D, H, W]`, those from `first_src_z` on, of
+    `src_depth`; `previous`: the plane before, contiguous `[H, W, C]`. `norm` `[D, H, W]` and `previous_norm` `[H, W]`:
+    window weights the scores are still to be divided by.
+    """
     if (
         current.ndim != 4  # noqa: PLR2004 - [C, D, H, W]
         or current.stride(0) != 1
@@ -309,26 +309,34 @@ def resize_labels_(  # noqa: PLR0913 - source slab and destination position in t
     ):
         msg = "Previous score plane must match the current slab's CUDA device, dtype, height, width and channels"
         raise ValueError(msg)
+    lanes = 1
+    while lanes * _RESIZE_OWN < channels:
+        lanes *= 2
+    high, wide = {1: (16, 32), 2: (16, 16), 4: (8, 16), 8: (8, 8), 16: (4, 8)}[lanes]  # outputs of a block
+    shared = src_h <= out_h  # the outputs of a block read at most high + 1 rows, otherwise 2 each
+    high = high if shared else high // 2
+    for t, shape in ((norm, current.shape[1:]), (previous_norm, (src_h, src_w))):
+        if t is not None and (
+            t.shape != shape or t.dtype != current.dtype or t.device != current.device or t.stride(-1) != 1
+        ):
+            msg = f"Window weights must be CUDA FP16 {tuple(shape)} with consecutive columns"
+            raise ValueError(msg)
+    if (norm is None) != (previous_norm is None) and previous is not None:
+        msg = "The previous plane needs its window weights too"
+        raise ValueError(msg)
+    if previous_norm is not None:
+        previous_norm = previous_norm.contiguous()
+    strides = current.stride()[1:]
+    odd = any(s % 2 for s in (channels, *strides)) or current.data_ptr() % 4
     load(out.device).launch(
-        "vol_resize_labels_h",
-        *kernels.linear(out.numel() * 32),
-        out,
-        current,
-        previous,
-        channels,
-        src_depth,
-        src_h,
-        src_w,
-        first_src_z,
-        available,
-        out_h,
-        out_w,
-        out_depth,
-        first_out_z,
-        *current.stride()[1:],
-        src_depth / dst_depth,
-        src_h / out_h,
-        src_w / out_w,
+        "vol_resize_labels1_h" if odd else "vol_resize_labels2_h",
+        (-(-out_h // high) * -(-out_w // wide), 1, 1),
+        (high * wide * lanes, 1, 1),
+        *(out, current, previous, norm, previous_norm, channels, src_depth, src_h, src_w, first_src_z),
+        *(out_h, out_w, out_depth, first_out_z, high, wide, lanes, int(shared), *strides),
+        *((0, 0) if norm is None else norm.stride()[:2]),
+        *(src_depth / dst_depth, src_h / out_h, src_w / out_w),
+        smem=_RESIZE_PAGE * _RESIZE_OWN * 4,
     )
 
 
@@ -348,8 +356,7 @@ def supported(x: torch.Tensor) -> bool:
 def residual_supported(x: torch.Tensor, residual: torch.Tensor) -> bool:
     """Whether a residual can be fused into the aligned activation's in-place epilogue."""
     return (
-        x.nbytes >= 4 << 20
-        and supported(x)
+        supported(x)
         and supported(residual)
         and residual.device == x.device
         and residual.shape == x.shape
@@ -357,13 +364,62 @@ def residual_supported(x: torch.Tensor, residual: torch.Tensor) -> bool:
     )
 
 
-def residual_act_(x: torch.Tensor, residual: torch.Tensor, slope: float) -> bool:
-    """Combine the FP16 add and the FP32 slope application on large owned activations when supported."""
-    if not residual_supported(x, residual):
-        return False
-    vectors = x.numel() // _V8
-    load(x.device).launch("vol_residual_act_h", *kernels.linear(vectors), x, residual, vectors, slope)
-    return True
+def scales(
+    x: torch.Tensor,
+    weight: torch.Tensor,
+    bias: torch.Tensor,
+    eps: float,
+    *,
+    conv_bias: torch.Tensor | None = None,
+) -> torch.Tensor:
+    """`[N, C, 2]`: scale and shift of `InstanceNorm3d` for each channel of `x` (+ `conv_bias`, rounded to fp16)."""
+    if not supported(x):
+        msg = "Volume norm needs a nonempty, aligned CUDA fp16 channels-last volume with channels divisible by 8"
+        raise ValueError(msg)
+    n, c = x.shape[:2]
+    if any(
+        t.dtype != x.dtype or t.device != x.device or t.shape != (c,) or not t.is_contiguous() for t in (weight, bias)
+    ):
+        msg = "Volume norm needs contiguous fp16 scale and bias vectors with one element per channel"
+        raise ValueError(msg)
+    s = x[0, 0].numel()
+    lib = load(x.device)
+    stats = torch.empty((n, c, 2), dtype=torch.float32, device=x.device)
+    c8 = c // _V8
+    rows = max(_ROWS // c8, 1)
+    blocks = min(max(s // (rows * 64), 1), 1024)
+    partial = torch.empty((n, blocks, c, 2), dtype=torch.float32, device=x.device)
+    lib.launch("in_stats_h", (blocks, n, 1), (c8, rows, 1), x, partial, s, c, conv_bias, smem=rows * c8 * 16 * 4)
+    final = (x, partial, stats, weight, bias, blocks, s, c, float(eps), conv_bias)
+    lib.launch("in_final_h", ((c + 31) // 32, n, 1), (32, 8, 1), *final)
+    return stats
+
+
+def apply_(  # noqa: PLR0913 - the residual's epilogue
+    x: torch.Tensor,
+    stats: torch.Tensor,
+    slope: float,
+    *,
+    conv_bias: torch.Tensor | None = None,
+    residual: torch.Tensor | None = None,
+    residual_slope: float = 1.0,
+) -> torch.Tensor:
+    """`leaky_relu(x * scale + shift, slope)` in place (`scales`); with a residual `leaky_relu(.. + residual)` of it."""
+    if residual is not None and not residual_supported(x, residual):
+        msg = "Expected a non-overlapping, aligned residual with the same activation shape and layout"
+        raise ValueError(msg)
+    n, c = x.shape[:2]
+    if not supported(x) or stats.shape != (n, c, 2) or stats.dtype != torch.float32 or not stats.is_contiguous():
+        msg = "Volume norm needs an fp16 channels-last volume and contiguous fp32 [N, C, 2] scales and shifts"
+        raise ValueError(msg)
+    total = x.numel() // _V8
+    lib = load(x.device)
+    args = (*kernels.linear(total), x, stats, total, x[0, 0].numel(), c, float(slope), conv_bias)
+    if residual is None:
+        lib.launch("in_apply_h", *args)
+    else:
+        lib.launch("in_apply_residual_h", *args, residual, float(residual_slope))
+    return x
 
 
 def norm_act_(  # noqa: PLR0913 - two distinct bias vectors in the convolution and normalization
@@ -374,59 +430,16 @@ def norm_act_(  # noqa: PLR0913 - two distinct bias vectors in the convolution a
     slope: float,
     *,
     conv_bias: torch.Tensor | None = None,
-    residual: torch.Tensor | None = None,
-    residual_slope: float = 1.0,
 ) -> torch.Tensor:
     """Normalize and activate in place, optionally adding the convolution bias with fp16 rounding first."""
-    if not supported(x):
-        msg = "Volume norm needs a nonempty, aligned CUDA fp16 channels-last volume with channels divisible by 8"
-        raise ValueError(msg)
-    if residual is not None and not residual_supported(x, residual):
-        msg = "Expected a non-overlapping, aligned residual with the same activation shape and layout"
-        raise ValueError(msg)
-    n, c = x.shape[:2]
-    if any(
-        t.dtype != x.dtype or t.device != x.device or t.shape != (c,) or not t.is_contiguous() for t in (weight, bias)
-    ):
-        msg = "Volume norm needs contiguous fp16 scale and bias vectors with one element per channel"
-        raise ValueError(msg)
     if conv_bias is not None:
-        if conv_bias.dtype != x.dtype or conv_bias.device != x.device or conv_bias.shape != (c,):
+        if conv_bias.dtype != x.dtype or conv_bias.device != x.device or conv_bias.shape != x.shape[1:2]:
             msg = "Expected one convolution bias per channel on the activation device and dtype"
             raise ValueError(msg)
         conv_bias = conv_bias.contiguous()
         if conv_bias.data_ptr() % _VECTOR_BYTES:
             conv_bias = conv_bias.clone()
-    s = x[0, 0].numel()
-    lib = load(x.device)
-    stats = torch.empty((n, c, 2), dtype=torch.float32, device=x.device)
-    c8 = c // _V8
-    rows = max(_ROWS // c8, 1)
-    blocks = min(max(s // (rows * 64), 1), 1024)
-    partial = torch.empty((n, blocks, c, 2), dtype=torch.float32, device=x.device)
-    lib.launch("in_stats_h", (blocks, n, 1), (c8, rows, 1), x, partial, s, c, conv_bias, smem=rows * c8 * 16 * 4)
-    lib.launch(
-        "in_final_h",
-        ((c + 31) // 32, n, 1),
-        (32, 8, 1),
-        x,
-        partial,
-        stats,
-        weight,
-        bias,
-        blocks,
-        s,
-        c,
-        float(eps),
-        conv_bias,
-    )
-    total = n * s * c8
-    apply = (*kernels.linear(total), x, stats, total, s, c, float(slope), conv_bias)
-    if residual is None:
-        lib.launch("in_apply_h", *apply)
-    else:
-        lib.launch("in_apply_residual_h", *apply, residual, float(residual_slope))
-    return x
+    return apply_(x, scales(x, weight, bias, eps, conv_bias=conv_bias), slope, conv_bias=conv_bias)
 
 
 class ImageNorm(torch.nn.Module):

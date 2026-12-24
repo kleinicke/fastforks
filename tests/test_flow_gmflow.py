@@ -289,11 +289,11 @@ def test_window_order_transformer_is_upstreams(splits: int, size: tuple[int, int
         torch.testing.assert_close(g, w, rtol=0, atol=1e-3)
 
 
-@pytest.mark.parametrize(("scales", "refine"), [(1, 0), (2, 0), (2, 6)])
+@pytest.mark.parametrize(("scales", "refine"), [(1, 0), (2, 0), pytest.param(2, 6, marks=pytest.mark.gpu)])
 def test_packed_projections_preserve_inputs_and_precision(scales: int, refine: int) -> None:
     """Pack self QKV and cross KV, keeping the cross query and FP32 propagation separate."""
-    net = _net(scales, refine)
-    original = set(net.state_dict())
+    net = _net(scales, refine).to("cuda" if refine else "cpu")  # the refinement's GRU loads its kernels
+    original = {name for name in net.state_dict() if not name.startswith("refine.gru.")}  # packed by its kernels
     propagation = net.feature_flow_attn.q_proj.weight.detach().clone()
     family._prepare_half(net)
     assert set(net.state_dict()) == original

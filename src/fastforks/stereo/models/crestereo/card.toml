@@ -40,12 +40,12 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["crestereo", "fastbb", "igev", "cutlass_conv", "cudnn_hacc"]
+kernels = ["crestereo", "fastbb", "igev", "cudnn_hacc", "fvm_conv", "gru_conv", "torch_resize"]
 mps_kernels = ["stereo_metal"]
 mlx_kernels = ["crestereo_mlx", "graph_mlx"]
 mlx_dtypes = ["float32", "float16"]
 # CUDA graphs (kernels): the kernels forward is launch-bound on small inputs; batch x padded H x W <= 1M (up to
-# 1280x720) replays a CUDA graph, captured on a shape's 4th call (after its `cudnn_hacc` plans), at most 2 shapes per
+# 1280x720) replays a CUDA graph, captured on a shape's 4th call, at most 2 shapes per
 # model (Windows KITTI 104 -> 77 ms, 720x1280 165 -> 142 ms). The graph pool stays reserved (KITTI 828 vs 298 MiB
 # eager, 720x1280 1.5 vs 0.5 GB) until `model.release_graphs()`; `cuda_graphs=False` turns it off. Larger inputs are
 # GPU-bound and run eagerly (Middlebury-H 233 vs 229 ms with a graph, for 2.4 vs 0.9 GB reserved)

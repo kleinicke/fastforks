@@ -148,7 +148,7 @@ class MetalKernels(Portable):
 
 
 class Kernels(TunableStereoGraph, Runner):
-    """Our kernels: fused geometry lookup / GRU / epilogues, CUTLASS 3-D convolutions, fp16-accumulate convolutions."""
+    """Our kernels: fused geometry lookup, GRU, 2-D and 3-D convolutions."""
 
     Params = Params
 

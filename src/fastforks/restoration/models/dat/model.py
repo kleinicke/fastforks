@@ -30,19 +30,19 @@ from torch import nn
 
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.errors import WeightsError
-from fastforks._core.half import fp16_accumulate, fp32_accumulate
-from fastforks._core.patch import is_base, override
-from fastforks.kernels import cudnn_hacc, dat_interaction
+from fastforks._core.patch import override
+from fastforks._optimize.conv_ops import GELU, linear
+from fastforks.kernels import channel_attn, cudnn_hacc, dat_interaction
 from fastforks.restoration._runner import Crop, Forward, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.bn_fold import fuse_conv_bn
 from fastforks.shared.cuda_graphs import TunableUpscaler
-from fastforks.shared.sr_layer_norm import fast_layer_norm
 from fastforks.shared.swin_sr import attention, checkpoint_upsampler, roll, stripe_pixelshuffle, token_attention
 from fastforks.shared.swin_sr.fused_upsample import fuse_pixelshuffle
 
 from .net import DAT
 from .net.dat_arch import (
+    DATB,
     SGFN,
     Adaptive_Channel_Attention,
     Adaptive_Spatial_Attention,
@@ -256,27 +256,23 @@ def _ffn(m: SGFN, x: torch.Tensor, h: int, w: int) -> torch.Tensor:
     return m.fc2(x1 * _tokens(sg.conv(_image(sg.norm(x2), h, w))))
 
 
-def _cuda_ffn(m: SGFN, x: torch.Tensor, h: int, w: int) -> torch.Tensor:
-    """Finish the spatial gate before allocating the independent value branch."""
-    act = m.act
+def _cuda_ffn(m: SGFN, x: torch.Tensor, h: int, w: int, skip: torch.Tensor) -> torch.Tensor:
+    """`_ffn` (+ `skip`) that finishes the spatial gate before it allocates the independent value branch."""
     if (
-        not is_base(act, nn.GELU)
+        cudnn_hacc.act_code(m.act) != GELU
         or m.training
         or torch.is_grad_enabled()
         or torch.compiler.is_compiling()
         or torch.jit.is_tracing()
     ):
-        return _ffn(m, x, h, w)
-    half, fc1, sg = m.fc2.in_features, m.fc1, m.sg
-    bias = fc1.bias
-    gate = F.linear(x, fc1.weight[half:], None if bias is None else bias[half:])
-    gate = sg.norm(torch.ops.aten.gelu_(gate, approximate=act.approximate))
+        return skip + _ffn(m, x, h, w)
+    sg = m.sg
+    value_wb, gate_wb = vars(m)["_fc1"]
+    gate = sg.norm(linear(x, *gate_wb, act=GELU))
     gate = _tokens(sg.conv(_image(gate, h, w)))
-    value = F.linear(x, fc1.weight[:half], None if bias is None else bias[:half])
-    torch.ops.aten.gelu_(value, approximate=act.approximate)
-    value.mul_(gate)
+    value = linear(x, *value_wb, act=GELU, times=gate)
     del gate
-    return m.fc2(value)
+    return linear(value, m.fc2.weight, m.fc2.bias, skip)
 
 
 def _interact(
@@ -297,8 +293,9 @@ def _spatial_block(  # noqa: PLR0913 - separate CUDA gate and attention mask spe
     mix: Callable = _interact,
     compact_mask: bool = False,
     window: Callable | None = None,
+    skip: torch.Tensor | None = None,
 ) -> torch.Tensor:
-    """`Adaptive_Spatial_Attention.forward` with its convolutions on channels-last views (no transposed copies).
+    """`Adaptive_Spatial_Attention.forward` (+ `skip`), its convolutions on channels-last views (no transposed copies).
 
     `window(attn, qkv, into, shift)`: each branch's (shifted) window attention in one call, straight from the
     `[3, b, h, w, c / 2]` QKV view into the output view.
@@ -350,77 +347,52 @@ def _spatial_block(  # noqa: PLR0913 - separate CUDA gate and attention mask spe
     del v
     channel_map = m.channel_interaction(conv).view(b, 1, c)
     spatial_map = m.spatial_interaction(_image(att, h, w))
-    return m.proj(mix(att, conv.flatten(2).transpose(1, 2), channel_map, spatial_map.flatten(2).transpose(1, 2)))
+    att = mix(att, conv.flatten(2).transpose(1, 2), channel_map, spatial_map.flatten(2).transpose(1, 2))
+    return m.proj(att) if skip is None else linear(att, m.proj.weight, m.proj.bias, skip)
 
 
-_SPLIT_K = 4096  # fixed: measured (RTX 5060 Ti), 2048-16384 tokens per partial product within 10 %
+def _scores(tokens: torch.Tensor, heads: int) -> torch.Tensor:
+    """`normalize(q) @ normalize(k)^T` per head, `[b, heads, d, d]`, sums over all tokens `[b, n, 3 c]` of (q, k, v)."""
+    q, k, _ = tokens.unflatten(-1, (3, heads, -1)).permute(2, 0, 3, 4, 1).unbind()
+    return F.normalize(q, dim=-1) @ F.normalize(k, dim=-1).transpose(-2, -1)
 
 
-def _split_k_scores(q: torch.Tensor, k: torch.Tensor) -> torch.Tensor:
-    """Per-head `q @ k^T` of `[B, heads, d, N]` over all `N` tokens as split-K float32-output GEMMs.
-
-    cuBLAS runs the `d x d` products with K = N (262144 at 512 x 512) on one slow kernel (1.6 ms for d = 10, 6 heads);
-    here the all-heads `[heads d, N]` rows (a unit-stride view of the token layout) multiply in `N / 4096` chunks with
-    float32 outputs, are summed in float32 and the per-head diagonal blocks are kept (0.2 ms). The scores stay
-    float32-accumulated, as `fp32_accumulate` gave, and round to the input dtype once.
-    """
-    b, heads, d, n = q.shape
-    c = heads * d
-    qm, km = q.reshape(b, c, n), k.reshape(b, c, n)
-    full = n // _SPLIT_K * _SPLIT_K
-    out = []
-    for i in range(b):
-        qa, ka = qm[i], km[i]
-        s = None
-        with fp32_accumulate():  # float32 GEMM outputs need it under `fp16_accumulate`
-            if full:
-                qs = qa[:, :full].unflatten(1, (-1, _SPLIT_K)).transpose(0, 1)  # [chunks, heads d, 4096]
-                ks = ka[:, :full].unflatten(1, (-1, _SPLIT_K)).permute(1, 2, 0)  # [chunks, 4096, heads d]
-                s = torch.bmm(qs, ks, out_dtype=torch.float32).sum(0)
-            if n > full:
-                r = torch.mm(qa[:, full:], ka[:, full:].T, out_dtype=torch.float32)
-                s = r if s is None else s + r
-        out.append(cast("torch.Tensor", s).view(heads, d, heads, d).diagonal(dim1=0, dim2=2).permute(2, 0, 1))
-    return torch.stack(out).to(q.dtype)
-
-
-def _channel_block(  # noqa: PLR0913 - a CUDA gate and the fp32 scores, like `_spatial_block`
+def _channel_block(  # noqa: PLR0913 - upstream's arguments, the CUDA kernels and the shortcut
     m: Adaptive_Channel_Attention,
     x: torch.Tensor,
     h: int,
     w: int,
     *,
-    mix: Callable = _interact,
-    fp32_scores: bool = False,
-    blockdiag_av: bool = False,
+    cuda: bool = False,
+    skip: torch.Tensor | None = None,
 ) -> torch.Tensor:
-    """`Adaptive_Channel_Attention.forward` with its convolutions on channels-last views (no transposed copies).
+    """`Adaptive_Channel_Attention.forward` (+ `skip`), its convolutions on channels-last views (no transposed copies).
 
-    `fp32_scores`: q k^T (a sum over all h * w tokens) accumulates in fp32 also under `fp16_accumulate`
-    (`_split_k_scores`). An fp16 accumulator cannot add the many small products of the normalized q and k (a 512 x 512
-    tile: 262144 terms, sum at most 1): DAT x4 kernels then differed from portable by up to 112 / 255 on a photo.
-    `blockdiag_av`: `attn @ v` as one GEMM of the token-major v (a strided view of the qkv output) with the heads'
-    `d x d` maps as one block-diagonal `c x c` matrix, written token-major (no permute copy). cuBLAS's per-head
-    `[d, d] @ [d, N]` on the strided v took 4.5 ms (dat-light, 256 x 256 tokens, Orin Nano), this 0.46 ms.
+    `cuda`: the scores by `channel_attn` where it takes them, the interaction by `dat_interaction`, `attn @ v` as one
+    GEMM of the token-major v (a strided view of the qkv output) with the heads' `d x d` maps as one block-diagonal
+    `c x c` matrix, written token-major (no permute copy). cuBLAS's per-head `[d, d] @ [d, N]` on the strided v took
+    4.5 ms (dat-light, 256 x 256 tokens, Orin Nano), this 0.46 ms.
     """
     b, n, c = x.shape
-    qkv = m.qkv(x).reshape(b, n, 3, m.num_heads, c // m.num_heads).permute(2, 0, 3, 4, 1)  # 3, b, heads, d, n
-    q, k, v = F.normalize(qkv[0], dim=-1), F.normalize(qkv[1], dim=-1), qkv[2]
-    scores = _split_k_scores(q, k) if fp32_scores else q @ k.transpose(-2, -1)
-    attn = (scores * m.temperature).softmax(dim=-1)
-    del q, k
-    if blockdiag_av:
-        heads, d = attn.shape[1], attn.shape[-1]
-        bd = attn.new_zeros(b, heads, d, heads, d)
+    heads = m.num_heads
+    qkv = m.qkv(x)
+    scores = channel_attn.scores if cuda and channel_attn.fits(qkv, heads) else _scores
+    attn = (scores(qkv, heads) * m.temperature).softmax(dim=-1)
+    v = qkv[..., 2 * c :]
+    if cuda:
+        d = c // heads
+        bd = v.new_zeros(b, heads, d, heads, d)
         bd.diagonal(dim1=1, dim2=3).copy_(attn.permute(0, 2, 3, 1))
-        att = torch.bmm(qkv[2].permute(0, 3, 1, 2).reshape(b, n, c), bd.view(b, c, c).transpose(1, 2))
+        att = torch.bmm(v, bd.view(b, c, c).transpose(1, 2))
     else:
-        att = (attn @ v).permute(0, 3, 1, 2).reshape(b, n, c)
-    conv = m.dwconv(_image(qkv[2].permute(0, 3, 1, 2).reshape(b, n, c), h, w))
+        att = (attn @ v.unflatten(-1, (heads, -1)).permute(0, 2, 3, 1)).permute(0, 3, 1, 2).reshape(b, n, c)
+    conv = m.dwconv(_image(v, h, w))
     del v, qkv, attn
     channel_map = m.channel_interaction(_image(att, h, w))
     spatial_map = _tokens(m.spatial_interaction(conv))
-    return m.proj(mix(conv.flatten(2).transpose(1, 2), att, channel_map.flatten(1)[:, None], spatial_map))
+    mix = dat_interaction.interaction if cuda else _interact
+    att = mix(conv.flatten(2).transpose(1, 2), att, channel_map.flatten(1)[:, None], spatial_map)
+    return m.proj(att) if skip is None else linear(att, m.proj.weight, m.proj.bias, skip)
 
 
 def _group(m: ResidualGroup, x: torch.Tensor, x_size: tuple[int, int], skip: float = 1.0) -> torch.Tensor:
@@ -532,40 +504,41 @@ class Portable(TunableUpscaler[DAT], Runner):
         return Forward(self.net, lambda net, image: net(image.to(dtype)))
 
 
-_HACC_MIN_CHANNELS = 64  # fixed: measured, narrower convolutions run slower through cudnn_hacc
-
-
 def _window(attn: Spatial_Attention, qkv: torch.Tensor, into: torch.Tensor, shift: tuple[int, int]) -> None:
     dat_interaction.window_attention(qkv, attn.get_buffer("table"), into, (attn.H_sp, attn.W_sp), shift, attn.scale)
 
 
-def _cuda_spatial(m: Adaptive_Spatial_Attention, x: torch.Tensor, h: int, w: int) -> torch.Tensor:
-    return _spatial_block(m, x, h, w, mix=dat_interaction.interaction, compact_mask=True, window=_window)
+def _cuda_spatial(m: Adaptive_Spatial_Attention, x: torch.Tensor, h: int, w: int, skip: torch.Tensor) -> torch.Tensor:
+    mix = dat_interaction.interaction
+    return _spatial_block(m, x, h, w, mix=mix, compact_mask=True, window=_window, skip=skip)
 
 
-def _cuda_spatial_unfused(m: Adaptive_Spatial_Attention, x: torch.Tensor, h: int, w: int) -> torch.Tensor:
-    return _spatial_block(m, x, h, w, mix=dat_interaction.interaction, compact_mask=True)
+def _cuda_spatial_unfused(
+    m: Adaptive_Spatial_Attention, x: torch.Tensor, h: int, w: int, skip: torch.Tensor
+) -> torch.Tensor:
+    return _spatial_block(m, x, h, w, mix=dat_interaction.interaction, compact_mask=True, skip=skip)
 
 
-def _cuda_channel(m: Adaptive_Channel_Attention, x: torch.Tensor, h: int, w: int) -> torch.Tensor:
-    return _channel_block(m, x, h, w, mix=dat_interaction.interaction, fp32_scores=True, blockdiag_av=True)
+def _cuda_channel(m: Adaptive_Channel_Attention, x: torch.Tensor, h: int, w: int, skip: torch.Tensor) -> torch.Tensor:
+    return _channel_block(m, x, h, w, cuda=True, skip=skip)
+
+
+def _cuda_block(m: DATB, x: torch.Tensor, x_size: tuple[int, int]) -> torch.Tensor:
+    """`DATB.forward` with each shortcut inside the last GEMM of its branch."""
+    x = m.attn(m.norm1(x), *x_size, skip=x)
+    return m.ffn(m.norm2(x), *x_size, skip=x)
 
 
 class Kernels(Portable):
-    """float16, fp16-accumulate GEMMs and dense convolutions of at least 64 channels in and out (`cudnn_hacc`).
+    """float16, fused GEMMs, and dense convolutions of at least 64 channels in and out on `cudnn_hacc`."""
 
-    The narrower ones (DAT-light's 60-channel convolutions, the 1 x 1 convolutions of the channel interactions) were
-    slower through `cudnn_hacc` (DAT-light 512 x 512: 300 ms and 2.9 GB vs 268 ms and 1.5 GB; DAT unchanged).
-    """
-
-    module = Runner.module  # fp16-accumulate convolutions are cuDNN plans, not exportable operators
+    module = Runner.module  # our kernels are not exportable operators
 
     def __init__(self, ctx: Context) -> None:
         """Build the network and route its dense convolutions through `cudnn_hacc`."""
         super().__init__(ctx)
         self._capture_after = cudnn_hacc.capture_after()
         cudnn_hacc.load(ctx.device)
-        fast_layer_norm(self.net, ctx.device)
         for m in self.net.modules():
             if isinstance(m, Adaptive_Spatial_Attention):
                 # both branches' windows in one kernel each, straight from the QKV tokens (no window, roll, padding
@@ -583,22 +556,21 @@ class Kernels(Portable):
                     override(m, _cuda_spatial_unfused)
             elif isinstance(m, Adaptive_Channel_Attention):
                 override(m, _cuda_channel)
+            elif isinstance(m, DATB):
+                override(m, _cuda_block)
             elif isinstance(m, SGFN):
                 override(m, _cuda_ffn)
-            elif (
-                is_base(m, torch.nn.Conv2d)
-                and m.groups == 1
-                and min(m.in_channels, m.out_channels) >= _HACC_MIN_CHANNELS
-            ):
-                override(m, cudnn_hacc.module_conv)
+                vars(m)["_fc1"] = list(
+                    zip(m.fc1.weight.chunk(2), m.fc1.bias.chunk(2), strict=True)
+                )  # the gate's halves
+        cudnn_hacc.route_convs(self.net.modules())
         fuse_pixelshuffle(self.net)
         if self.net.upsampler == "pixelshuffle":
             stripe_pixelshuffle(self.net, self.net.upscale)
 
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """The upscaled batch."""
-        with fp16_accumulate():
-            return {"image": self._net(image.to(torch.float16))}
+        return {"image": self._net(image.to(torch.float16))}
 
 
 RUNNERS = {

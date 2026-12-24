@@ -17,14 +17,15 @@ import torch
 
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.errors import WeightsError
-from fastforks._core.half import fp16_accumulate
-from fastforks._core.patch import is_base, override
+from fastforks._core.patch import override
+from fastforks._optimize import conv_ops
 from fastforks.kernels import cudnn_hacc
 from fastforks.restoration._runner import Forward, Runner
 from fastforks.shared.cuda_graphs import TunableUpscaler
-from fastforks.shared.group_norm import fast_group_norms
+from fastforks.shared.group_norm import fast_group_norms, group_norm_add_
 
 from .net import realplksr
+from .net.realplksr_arch import EA, PLKBlock
 from .params import Params
 
 if TYPE_CHECKING:
@@ -76,25 +77,37 @@ class Portable(TunableUpscaler[realplksr], Runner):
         return Forward(self.net, lambda net, image: net(image.to(dtype).contiguous(memory_format=fmt)))
 
 
-class Kernels(Portable):
-    """float16, channels-last, fp16-accumulate convolutions (`cudnn_hacc`)."""
+def _block(m: Any, x: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - a `PLKBlock`
+    """`PLKBlock.forward`: the activations and the gate in the convs' passes, the skip in the GroupNorm's last one."""
+    first, _, second = m.channel_mixer
+    y = m.lk(second(cudnn_hacc.module_conv(first, x, act=conv_ops.MISH)))
+    if isinstance(m.attn, EA) and y.shape[1] % 8 == 0:
+        conv = m.attn.f[0]
+        y = conv_ops.conv_fused(y, conv.weight, conv.bias, None, conv.padding, conv.stride, conv_ops.SIGMOID, times=y)
+    else:
+        y = m.attn(y)
+    return group_norm_add_(m.norm, m.refine(y), x)
 
-    module = Runner.module  # fp16-accumulate convolutions are cuDNN plans, not exportable operators
+
+class Kernels(Portable):
+    """float16, channels-last, fused convolutions (`cudnn_hacc`)."""
+
+    module = Runner.module  # our kernels are not exportable operators
 
     def __init__(self, ctx: Context) -> None:
         """Build the network and route its convolutions through `cudnn_hacc`."""
         super().__init__(ctx)
         self._capture_after = cudnn_hacc.capture_after()
         cudnn_hacc.load(ctx.device)
+        cudnn_hacc.route_convs(self.net.modules())
         for m in self.net.modules():
-            if is_base(m, torch.nn.Conv2d):
-                override(m, cudnn_hacc.module_conv_fused_bias)
+            if isinstance(m, PLKBlock):
+                override(m, _block)
 
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """The upscaled batch."""
         x = image.to(torch.float16).contiguous(memory_format=self.fmt)
-        with fp16_accumulate():
-            return {"image": self._net(x)}
+        return {"image": self._net(x)}
 
 
 RUNNERS = {"portable": Portable, "kernels": Kernels}

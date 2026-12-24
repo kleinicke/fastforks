@@ -18,15 +18,14 @@ from .nodes import (
     _mm,
     _Node,
     _out_device,
+    check_model,
     each,
-    labels,
     load,
     model_id,
     model_input,
     node_errors,
     progress_bar,
     takes,
-    unlisted,
 )
 from .nodes_pipelines import _Pipeline, _size
 from .nodes_sfm import BACKENDS, _backend_error, _helper
@@ -394,10 +393,7 @@ class Parallax(_Pipeline):
         """The depth model and backend as every pipeline node, then the inpaint model."""
         if (msg := super().VALIDATE_INPUTS(model, backend)) is not True:
             return msg
-        helper = cls.dropdowns()["inpaint"]
-        if inpaint is not None and model_id(inpaint) not in {model_id(e) for e in labels(helper.ids())}:
-            return unlisted(inpaint, helper)
-        return True
+        return check_model(inpaint, cls.dropdowns()["inpaint"])
 
     def run(  # noqa: PLR0913 - the node's inputs
         self,
@@ -456,6 +452,12 @@ class RemovalSegmenter(_Node):
         return "samurai" in fastforks.model_card(mid).options
 
 
+class RemovalDetector(TrackDetector):
+    """The `detector` dropdown of Remove video objects: the text names anything, so the default is open-vocabulary."""
+
+    DEFAULT = "grounding-dino-tiny"  # the library's default (Apache-2.0)
+
+
 def _removal_backend_tip() -> str:
     return (
         "auto: what measured fastest on this machine (our CUDA kernels where faster, else PyTorch). portable: plain"
@@ -487,7 +489,7 @@ class RemoveObjects(_Tracking):
         "flow": RemovalFlow,
         "inpaint": Inpaint,
         "segmenter": RemovalSegmenter,
-        "detector": TrackDetector,
+        "detector": RemovalDetector,
     }
 
     @classmethod
@@ -497,16 +499,18 @@ class RemoveObjects(_Tracking):
         return out
 
     @classmethod
-    def VALIDATE_INPUTS(  # noqa: N802 - ComfyUI's name  # ty: ignore[invalid-method-override]
+    def VALIDATE_INPUTS(  # noqa: N802, PLR0913, PLR0917 - ComfyUI's names  # ty: ignore[invalid-method-override]
         cls,
         flow: str | None = None,
         inpaint: str | None = None,
         segmenter: str | None = None,
         detector: str | None = None,
         backend: str | None = None,
+        text: str | None = None,
     ) -> bool | str:
-        """The model dropdowns and the backend (no MLX)."""
-        return cls._check(backend, {"flow": flow, "inpaint": inpaint, "segmenter": segmenter, "detector": detector})
+        """The model dropdowns and the backend (no MLX). Only a text prompt uses the detector."""
+        models = {"flow": flow, "inpaint": inpaint, "segmenter": segmenter, "detector": detector}
+        return cls._check(backend, models, unused="" if text and text.strip() else "detector")
 
     @classmethod
     def INPUT_TYPES(cls) -> dict[str, Any]:  # noqa: N802 - ComfyUI's name

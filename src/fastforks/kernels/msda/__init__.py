@@ -5,7 +5,6 @@ from pathlib import Path
 import torch
 import torch.nn.functional as F
 
-from fastforks._core.half import fp32_accumulate
 from fastforks._core.kernels import cubin_library, linear
 
 SIGNATURES = {
@@ -87,10 +86,10 @@ def fusion(  # noqa: PLR0913, PLR0917 - the four projections and two masks of th
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Grounding DINO's image <-> text attention from one logits matrix (upstream's float16 logits).
 
-    q / image_values `[B, image tokens, heads * d]` (q already scaled), k / text_values `[B, text tokens, heads * d]`,
-    masks True = padding. Returns the image `[B, image tokens, heads * d]` and text `[B, text tokens, heads * d]`
-    outputs. A build with only the sampler uses two SDPA calls. With both softmax kernels the logits
-    are one GEMM `[B, heads, image, text]` (text padded to a multiple of 8); image queries
+    q / image_values `[B, image tokens, heads * d]`, k / text_values `[B, text tokens, heads * d]` (q or k already
+    scaled), masks True = padding. Returns the image `[B, image tokens, heads * d]` and text `[B, text tokens, heads *
+    d]` outputs. A build with only the sampler uses two SDPA calls. With both softmax kernels the logits are one GEMM
+    `[B, heads, image, text]` (text padded to a multiple of 8); image queries
     softmax its rows over the text tokens, text queries its columns over the image tokens (both in float).
     """
     b, nv, width = q.shape
@@ -101,6 +100,7 @@ def fusion(  # noqa: PLR0913, PLR0917 - the four projections and two masks of th
         msg = "The fused fusion softmax needs CUDA fp16, at most 256 text tokens and a head size divisible by 8"
         raise ValueError(msg)
     lib = load(q.device)
+    from fastforks._optimize.conv_ops import lin  # noqa: PLC0415 - it imports the kernels package
 
     def split(t: torch.Tensor) -> torch.Tensor:
         return t.view(b, t.shape[1], heads, d).transpose(1, 2)
@@ -134,7 +134,9 @@ def fusion(  # noqa: PLR0913, PLR0917 - the four projections and two masks of th
     tmask = F.pad(tmask, (0, ntp - nt), value=True).contiguous()
     vmask = q.new_zeros((b, nv), dtype=torch.bool) if image_pad is None else image_pad.to(torch.bool).contiguous()
 
-    s = torch.matmul(split(q), split(k).transpose(-1, -2))  # [B, heads, image, text]
+    s = q.new_empty((heads, nv, ntp))  # one GEMM per head
+    for out, x, w in zip(s, q[0].split(d, 1), split(k)[0].contiguous(), strict=True):
+        lin(x, w, out=out)
     chunks = -(-nv // _FUSION_CHUNK)
     part = s.new_empty((b * heads, chunks, ntp, 2), dtype=torch.float32)
     lib.launch("fusion_col_stats", (chunks, b * heads, 1), (128, 1, 1), s, vmask, part, nv, ntp, heads)
@@ -143,8 +145,8 @@ def fusion(  # noqa: PLR0913, PLR0917 - the four projections and two masks of th
     pt = torch.empty_like(s)
     rows = b * heads * nv
     lib.launch("fusion_probs", ((rows + 7) // 8, 1, 1), (256, 1, 1), s, pt, lse, tmask, vmask, nv, ntp, heads, rows)
-    image = q.new_empty((b, nv, heads, d))
-    torch.matmul(s, split(text_values), out=image.transpose(1, 2))
-    with fp32_accumulate():  # a sum over every image token: float16 accumulation could overflow
-        text = torch.matmul(pt.transpose(-1, -2), split(image_values))[:, :, :nt]
-    return image.view(b, nv, width), text.transpose(1, 2).reshape(b, nt, width)
+    image = q.new_empty((nv, width))
+    for out, x, w in zip(image.split(d, 1), s, split(text_values)[0].mT.contiguous(), strict=True):
+        lin(x, w, out=out)
+    text = torch.matmul(pt.transpose(-1, -2), split(image_values)[0])[:, :nt]
+    return image[None], text.transpose(0, 1).reshape(b, nt, width)

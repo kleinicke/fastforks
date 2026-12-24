@@ -37,7 +37,7 @@ mlx_dtypes = ["float32", "float16"]
 [modes.kernels]
 # The embedded DINOv3 encoder runs in the same mode and must also work offline.
 kernels = ["fastbb", "dpt_fused", "vit_gemm", "torch_ln", "torch_resize"]
-kernel_targets = { torch_ln = ["linux:sm_120"], torch_resize = ["linux:sm_120"] }
+kernel_targets = { torch_ln = ["linux:sm_120"] }
 
 [[papers]]
 title = "INSID3: Training-Free In-Context Segmentation with DINOv3"

@@ -83,11 +83,7 @@ def _assert_close(model: pose.PoseModel, got: Pose, want: Pose, what: str) -> No
 
 
 def _eager(r: Any, img: torch.Tensor, boxes: torch.Tensor) -> dict[str, torch.Tensor]:
-    """Disable replay without changing the runner's GEMM selection.
-
-    ViTPose uses the same dispatch in eager and captured calls. Forcing the
-    classifier's `graph_sized` context only here switches small batches to cuBLAS.
-    """
+    """The same call without graph replay."""
     cache, r.graphs.cache = r.graphs.cache, None
     try:
         return r(img, boxes)

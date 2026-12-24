@@ -44,11 +44,6 @@ def same_max_pool2(x: torch.Tensor) -> torch.Tensor:
     return F.max_pool2d(F.pad(x, (0, 1, 0, 1)), 2, 1)
 
 
-def rec_pool(x: torch.Tensor) -> torch.Tensor:
-    """The recognition feature's 3 x 2 average pool."""
-    return F.avg_pool2d(x, (3, 2))
-
-
 class _Stem(nn.Module):
     def __init__(self, cin: int, mid: int, cout: int, text_rec: bool) -> None:
         super().__init__()
@@ -109,7 +104,6 @@ class PPHGNetV2B4(nn.Module):
         self.det = det
         self.stem = _Stem(3, 32, 48, text_rec=not det)
         self.stages = nn.ModuleList(_HGStage(*c) for c in (HGNET_DET if det else HGNET_REC))
-        self.pool: Callable[[torch.Tensor], torch.Tensor] = rec_pool  # swappable (kernels mode: fvm_conv)
         if not det:  # upstream creates (unused) fc layers here; the exported model drops them
             self.out_channels = 2048
 
@@ -119,7 +113,7 @@ class PPHGNetV2B4(nn.Module):
         for stage in self.stages:
             x = stage(x)
             outs.append(x)
-        return outs if self.det else self.pool(x)
+        return outs if self.det else F.avg_pool2d(x, (3, 2))
 
 
 def make_divisible(v: float, divisor: int = 16) -> int:

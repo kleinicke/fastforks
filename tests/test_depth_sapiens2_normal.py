@@ -72,16 +72,13 @@ def test_prepare_resize_branch_exports(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("channels", [3, 8, 128])
 @pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
-def test_shuffle_stores_biased_phases_in_channels_last(channels: int, device: str) -> None:
+def test_shuffle_stores_phases_in_channels_last(channels: int, device: str) -> None:
     if device == "cuda" and not torch.cuda.is_available():
         pytest.skip("no CUDA device")
     torch.manual_seed(326)
     x = torch.randn(2, 4 * channels, 13, 17, device=device, dtype=torch.float16).contiguous(
         memory_format=torch.channels_last
     )
-    bias = torch.randn(4 * channels, device=device, dtype=x.dtype)
-    expected = F.pixel_shuffle(x + bias.view(1, -1, 1, 1), 2)
-    actual = _shuffle_cl(x, bias)
-    assert torch.equal(actual, expected)
+    actual = _shuffle_cl(x)
+    assert torch.equal(actual, F.pixel_shuffle(x, 2))
     assert actual.is_contiguous(memory_format=torch.channels_last)
-    assert torch.equal(_shuffle_cl(x), F.pixel_shuffle(x, 2))

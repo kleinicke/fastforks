@@ -105,7 +105,7 @@ class Portable(dinov2.Portable):
 
 
 class Kernels(dinov2.Kernels):
-    """fastbb + dpt_fused: fp16 weights / activations, flash attention (the DINOv2 family's), fp16-accumulate GEMMs."""
+    """fastbb + dpt_fused: fp16 weights / activations, flash attention (the DINOv2 family's), fused GEMMs."""
 
     Params = Params
     network = staticmethod(_network)

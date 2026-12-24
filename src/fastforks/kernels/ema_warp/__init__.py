@@ -245,8 +245,8 @@ def flow_input(frames: torch.Tensor, time: torch.Tensor, predictions: Sequence[P
 def flow_prediction(z: torch.Tensor) -> torch.Tensor:
     """A block's prediction `[N, 16, 4H, 4W]` from the parity conv `z` `[N, 208, H + 1, W + 1]` of its last layer.
 
-    The layer is a stride-2 4x4 transposed conv to 52 channels (`shared.up_deconv.parity_weight`, its bias already
-    added) and `PixelShuffle(2)`. Lanes: flow (4), mask, features (8), zeros.
+    The layer is a stride-2 4x4 transposed conv to 52 channels (RIFE's `_parity_weight`, its bias
+    already added) and `PixelShuffle(2)`. Lanes: flow (4), mask, features (8), zeros.
 
     Raises:
         ValueError: `z` is not such a channels-last float16 map.

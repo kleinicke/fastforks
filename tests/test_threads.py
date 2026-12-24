@@ -19,7 +19,6 @@ import torch
 from fastforks._core import files
 from fastforks._core.files import FileSpec, locate
 from fastforks._core.tasks import spec
-from fastforks.kernels import cudnn_hacc
 from fastforks.shared import cuda_graphs
 from synth import image, pair
 from test_files import SYMLINKS
@@ -247,7 +246,7 @@ def test_repeated_calls_are_flat_and_repeatable(ref, mode):
 # ----------------------------
 
 # one per family kind of kernels runner: cudnn_hacc plans (all), CUDA graphs (the four graph families: separate capture
-# code), CUTLASS + ViT (FoundationStereo), a depth ViT + DPT head, a classifier CNN
+# code), fused convs + ViT (FoundationStereo), a depth ViT + DPT head, a classifier CNN
 GRAPH_REFS = [
     "fast-acvnet-plus-generalization@1",
     "las2-s@1",
@@ -262,11 +261,10 @@ FIRST_REFS = [
     "depth-anything-v2-s@1",
     "resnet50.tv2_in1k@1",
     "dinov3-convnext-tiny@1",  # fvm_conv max, CUDA graph from the second call
-    "raft-small@1",  # the flow engines: raw raft_flow launches around CUTLASS and cudnn_hacc convs
+    "raft-small@1",  # the flow engines: raw raft_flow launches around fused convs
     "sea-raft-s@1",
 ]
 FIRST_SIZE = (328, 584)  # used by no other test: the call below is the first at this size in the process
-OPT_IN_SIZE = (264, 488)  # used by no other test either (BUILD_AFTER = 3 opt-in)
 
 
 def _calls_with_captures(model: Any, ref: str, size: tuple[int, int], n: int, monkeypatch: Any) -> tuple[list, list]:
@@ -294,8 +292,7 @@ def test_kernels_first_call_equals_warm_call(ref, monkeypatch):
     """Calls 1-6 at a new size are bitwise equal (cuDNN plans are built on a geometry's first call).
 
     The graph families capture their CUDA graph on call 4 (`cudnn_hacc.capture_after()`) and replay it on calls 5-6:
-    the graph runs the eager plans. With `cudnn_hacc.BUILD_AFTER = 3` (the old default) calls 1-3 ran torch
-    convolutions and differed (S2M2-S: mean 0.012 px, max 2.3 px).
+    the graph runs the eager plans.
     """
     if not torch.cuda.is_available():
         pytest.skip("no CUDA device")
@@ -307,29 +304,6 @@ def test_kernels_first_call_equals_warm_call(ref, monkeypatch):
         assert captured == [4], f"{ref}: CUDA graph captured on calls {captured}, expected [4]"
     elif ref == "dinov3-convnext-tiny@1":  # `SmallShapeGraphs`: captured on the size's second call, replayed after
         assert captured == [2], f"{ref}: CUDA graph captured on calls {captured}, expected [2]"
-
-
-@pytest.mark.gpu
-@pytest.mark.model
-@pytest.mark.usefixtures("graph_lifecycle")
-def test_kernels_build_after_opt_in_on_a_graph_model(monkeypatch):
-    """`BUILD_AFTER = 3` (set before loading): calls 1-3 run torch convs, call 4 builds the plans and captures.
-
-    Calls 4-6 (capture, two replays) are bitwise equal; calls 1-3 differ slightly from them.
-    """
-    if not torch.cuda.is_available():
-        pytest.skip("no CUDA device")
-    ref = "fast-acvnet-plus-generalization@1"
-    monkeypatch.setattr(cudnn_hacc, "BUILD_AFTER", 3)
-    model = API[TASK[ref]].load(ref, device="cuda", mode="kernels")
-    outs, captured = _calls_with_captures(model, ref, OPT_IN_SIZE, 6, monkeypatch)
-    assert captured == [4]
-    assert torch.equal(outs[3], outs[5])
-    assert torch.equal(outs[4], outs[5])
-    for i in range(3):
-        diff = (outs[i] - outs[5]).abs()
-        assert not torch.equal(outs[i], outs[5]), f"call {i + 1}: expected torch convs, got the plans' output"
-        assert diff.mean() < 0.05, f"call {i + 1}: mean diff {diff.mean()} px"
 
 
 @pytest.mark.gpu

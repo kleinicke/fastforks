@@ -57,17 +57,12 @@ class Block(nn.Module):
             in_dim, out_dim, kernel_size, bn_momentum, norm_type_name
         )
         self.enable_amp = enable_amp
-        # fastforks: kernels mode sets this to `x -> relu(conv_depthwise(x))` in one pass (BatchNorm folded, bf16)
-        self.depthwise = None
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         with autocast(x, self.amp):
-            if self.depthwise is not None:
-                x = self.depthwise(x)
-            else:
-                x = self.conv_depthwise(x)
-                x = self.norm(x)
-                x = self.relu(x)
+            x = self.conv_depthwise(x)
+            x = self.norm(x)
+            x = self.relu(x)
             if x.is_contiguous(memory_format=torch.channels_last):  # fastforks: the 1x1 conv as a GEMM with its bias
                 w = self.conv_pointwise.weight
                 return F.linear(x.permute(0, 2, 3, 1), w.view(w.shape[:2]), self.conv_pointwise.bias).permute(0, 3, 1, 2)
@@ -154,6 +149,10 @@ class ConvRefiner(nn.Module):
             out[:, i : i + rows] = self.proj(f[:, i : i + rows].float())
         return out
 
+    def _heads(self, z: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:  # fastforks: a method of its own
+        z = z.float()
+        return self.warp_head(z), self.confidence_head(z)
+
     def forward(
         self,
         *,
@@ -179,7 +178,7 @@ class ConvRefiner(nn.Module):
             f_B = self._project(f_B)
         with torch.no_grad():
             f_BA = bhwc_grid_sample(
-                f_B, prev_warp, mode=self.cfg.grid_sample_mode, align_corners=False
+                f_B.to(prev_warp.dtype), prev_warp, mode=self.cfg.grid_sample_mode, align_corners=False
             )
         im_A_coords = get_normalized_grid(B, H_A, W_A, device=prev_warp.device)
         in_displacement = prev_warp - im_A_coords
@@ -215,10 +214,7 @@ class ConvRefiner(nn.Module):
         z = self.block1(d)
         del d
         z = self.hidden_blocks(z)
-        z = z.float()
-
-        displacement = self.warp_head(z)
-        delta_confidence = self.confidence_head(z)
+        displacement, delta_confidence = self._heads(z)
         displacement = displacement.permute(0, 2, 3, 1)
         delta_confidence = delta_confidence.permute(0, 2, 3, 1)
         displacement = displacement.view(B, H_A, W_A, self.cfg.warp_dim)

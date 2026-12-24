@@ -13,19 +13,21 @@ float32 / int64 on the device, without host syncs.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import torch
 import torch.nn.functional as F
 
+from fastforks._core.patch import override
 from fastforks._core.runner import host
 from fastforks._core.upload import device_tensor
 from fastforks.edges._runner import Forward, Runner, to_detect, to_detect_cuda, to_input
 from fastforks.shared import mlx_wrap
-from fastforks.shared.cnn_kernels import prepare_generic
+from fastforks.shared.cnn_kernels import conv_ep, conv_residual, prepare_generic
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 
 from .net import MobileV2_MLSD_Large
+from .net.mbv2_mlsd_large import BlockTypeB, ConvBNReLU, InvertedResidual
 from .params import TOPK, Params
 
 if TYPE_CHECKING:
@@ -194,6 +196,26 @@ class Portable(Runner):
 GRAPH_PIXELS = 4 * 512 * 512  # fixed: a speed threshold, not the architecture
 
 
+def _residual_block(m: Any, x: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - a `BlockTypeB`
+    """`conv2(relu(conv1(x)) + x)`; x are outputs of relus, so another relu behind the sum changes nothing."""
+    c = m.conv1[0]
+    return m.conv2(conv_ep(c.conv, x, c.s, c.t, c.act, r=x, after=True))
+
+
+def _inverted_residual(m: InvertedResidual, x: torch.Tensor) -> torch.Tensor:
+    return conv_residual(m.conv, x, x)
+
+
+def _fold_pad(m: Any) -> None:  # noqa: ANN401 - a stride-2 `ConvBNReLU`
+    """The zeros right of and below an even-sized map, for a depthwise conv: as zero rows and columns of its weight."""
+    conv = m[0]
+    if conv.groups == 1:
+        return
+    m.stride = 1  # its forward pads for stride 2
+    conv.weight = torch.nn.Parameter(F.pad(conv.weight, (2, 0, 2, 0)), requires_grad=False)
+    conv.kernel_size, conv.padding = (5, 5), (2, 2)
+
+
 class Kernels(Portable):
     """Run the convolution blocks with fused CUDA kernels, the detect-size resize as `cv_resample`."""
 
@@ -204,7 +226,14 @@ class Kernels(Portable):
     def __init__(self, ctx: Context) -> None:
         """Prepare the convolution blocks for inference."""
         super().__init__(ctx)
-        prepare_generic(self.net, ctx.device, dilated="seg_conv" in ctx.card.kernel_libs_on(ctx.device))
+        for m in self.net.modules():
+            if isinstance(m, ConvBNReLU) and m.stride == 2:  # noqa: PLR2004
+                _fold_pad(m)
+            elif isinstance(m, BlockTypeB):
+                override(m, _residual_block)
+            elif isinstance(m, InvertedResidual) and m.use_res_connect:
+                override(m, _inverted_residual)
+        prepare_generic(self.net, ctx.device)
         forward = super()._detect_lines
         self.graphs = SmallShapeGraphs(forward, pixels=GRAPH_PIXELS, enabled=ctx.params.cuda_graphs)
 

@@ -56,6 +56,7 @@ from fastforks._core.outputs import NumpyOutputs
 from fastforks._core.runner import Context, Runner, RunnerFallback
 from fastforks._core.sizes import SizeRange, size_range
 from fastforks._core.tasks import spec
+from fastforks._core.torch_ops import Ops, ops_of, swapped
 from fastforks._core.upload import to_device
 from fastforks.shared import sdpa
 from fastforks.shared.arena import compact_runner
@@ -165,8 +166,8 @@ after_import("torch", lambda: sys.modules["torch"].serialization.add_safe_global
 
 MLX = "mlx"  # `load(..., device="mlx")`: the Apple MLX backend (`fastforks._core.mlx`), not a `torch.device`
 
-# Calls on CUDA (and MPS) devices run one at a time per process: kernels runners (and some portable ones) set
-# process-global torch state around their GEMMs and attention (`torch.backends.cuda.matmul.allow_fp16_accumulation`, the
+# Calls on CUDA (and MPS) devices run one at a time per process: some runners set process-global torch state around
+# their GEMMs and attention (portable: `torch.backends.cuda.matmul.allow_fp16_accumulation`; the
 # SDPA backend switches of `torch.nn.attention.sdpa_kernel`); two calls in parallel threads would see each other's
 # settings and return different outputs (FoundationStereo kernels: up to ~1 px). Apple MPS calls take the same lock:
 # PyTorch's MPS backend does not encode commands from several threads safely, and `mps._quiet_nd_padding` uses the
@@ -533,6 +534,7 @@ class Model:
         self.weights = runner.ctx.user_weights
         self._runner = runner
         self._streamed_blocks: list[HostBlocks] = []
+        self._torch_ops: Ops = {}  # `kernels` on CUDA: the torch functions its libraries replace during a call
         self._lock = threading.Lock()
         self._pid = os.getpid()  # loaded in this process; see `_warn_if_forked`
         self._fork_warned = False
@@ -695,7 +697,7 @@ class Model:
 
         The first call of an input size pays one-time costs: on `device="mlx"` the graph is exported, translated and
         tuned (0.1 s to minutes, see `docs/plans/mlx-sweep.md`; `FASTFORKS_MLX_PLAN_CACHE=<dir>` keeps that work on
-        disk for the next process); the kernels backend builds its plans and graphs; `compile()` compiles. Calling
+        disk for the next process); the kernels backend captures its CUDA graphs; `compile()` compiles. Calling
         this at start-up moves that cost out of the first request. The inputs are those of `fastforks bench` (a
         textured image or stereo pair, a centre point prompt, `views` views for multi-view models); the outputs are
         discarded. A model whose network input does not depend on the image size (a classifier's fixed resize) needs
@@ -922,6 +924,7 @@ class Model:
             on_device,
             det,
             sdpa.policy(self._device, self._runner.sdpa_auto),  # SDPA backends without flash (`fastforks.shared.sdpa`)
+            swapped(self._torch_ops) if self._torch_ops else contextlib.nullcontext(),
             torch.inference_mode(),
             _no_autocast(self._device),
             graph_request(allow_replay=self._graph_admission()) if cuda else contextlib.nullcontext(),
@@ -1679,6 +1682,10 @@ def check_options(card: ModelCard, options: Mapping[str, Any], model: str | None
     if not isinstance(options, Mapping):
         msg = f"options must be a dict such as {{'iters': 8}}, got {type(options).__name__}"
         raise OptionsError(msg)
+    if "fp32_accumulate" in options:  # an option until 0.5.0
+        msg = "fp32_accumulate has no effect (an error after 2027-01-20); more exact: mode='portable', dtype='float32'"
+        warnings.warn(msg, FutureWarning, stacklevel=6)  # the caller of `<task>.load`
+        options = {k: v for k, v in options.items() if k != "fp32_accumulate"}
     unknown = set(options) - set(card.options) - set(card.option_aliases)
     if unknown:
         hints = []
@@ -1873,8 +1880,11 @@ def _build(  # noqa: PLR0913 - the resolved arguments of `load_model`
         runner = _construct(rcls, ctx)
     if mode == "kernels" and device.type == "cuda":
         claim_kernels_device(device)
-        if "torch_ln" in card.kernel_libs_on(device) and runner.auto_patch_layer_norm:
-            importlib.import_module("fastforks.kernels.torch_ln").patch(runner)
+        if "fvm_conv" in card.kernel_libs_on(device):
+            every = hasattr(runner, "release_graphs")
+            importlib.import_module("fastforks._optimize.conv_ops").fuse_linears(runner, every=every)
+            if every:
+                importlib.import_module("fastforks.kernels.cudnn_hacc").route_patches(runner)
     adapt_to_device(runner, mode, device)
     if device.type == "cuda":
         if os.environ.get("FASTFORKS_ARENA") == "1":  # experimental, off by default (not verified on every family)
@@ -1892,6 +1902,8 @@ def _build(  # noqa: PLR0913 - the resolved arguments of `load_model`
     )
     model = cls(runner, backend, options)
     model._streamed_blocks = groups
+    if mode == "kernels" and device.type == "cuda":
+        model._torch_ops = ops_of(card.kernel_libs_on(device), every=hasattr(runner, "release_graphs"))
     _settle(device)
     return model
 

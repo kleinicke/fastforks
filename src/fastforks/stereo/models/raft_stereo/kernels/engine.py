@@ -2,9 +2,8 @@
 
 Default architecture (3 GRU levels at 1/4, n_downsample 2), batch 1, fp16 NHWC activations, fp32 disparity state.
 
-- Convolutions: cuDNN fp16-accumulate convs on channel slices of packed NHWC buffers (`cudnn_hacc.conv_into`),
-  or CUTLASS implicit-GEMM convs with the bias / BatchNorm / activation / GRU math fused into the epilogue
-  (`cutlass_conv`) where that is faster (fixed size rules, measured on the RTX 5060 Ti).
+- Convolutions: one kernel each with the bias / BatchNorm, activation and residual (`fvm_conv`) or the GRU math
+  (`gru_conv`) in its epilogue, on channel slices of packed NHWC buffers.
 - Everything else (InstanceNorm, GRU gates and update, correlation GEMM, pyramid, lookup, resampling, flow head
   output, convex upsampling) is a custom kernel (`raft`).
 - Buffers are ordinary PyTorch tensors allocated per call: the encoder activations are freed before the correlation
@@ -24,47 +23,20 @@ from typing import TYPE_CHECKING, Any
 import torch
 
 from fastforks._core.kernels import linear
-from fastforks.kernels.cutlass_conv import ConvEpiArgs, narrow_cfg
+from fastforks.kernels import gru_conv
+from fastforks.kernels.cudnn_hacc import pad8
 from fastforks.shared.cuda_graphs import side_stream
-from fastforks.shared.raft_engine import S
+from fastforks.shared.raft_engine import RELU, TANH, Convs, S, half_weight, pad_in, pad_out, up8
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
     from fastforks._core.kernels import CubinModule
-    from fastforks.kernels.cudnn_hacc import CudnnHalfConv
-    from fastforks.kernels.cutlass_conv import FusedConvs
 
 CX = (256, 256, 128)  # x-part channels of the GRU inputs at 1/4, 1/8, 1/16
-IN_CHUNK = 1024  # pixels per InstanceNorm partial-statistics block
 _PAD = 32
-_FUSED_MIN_K = 128
-_BIG, _MID = 10000, 4000  # pixel-count thresholds of the tile-config rules
-
-
-def fused_cfg_zr(p: int) -> int | None:
-    """CUTLASS tile config of the fused z|r conv, or None = cuDNN conv + `gru_zr` (faster for 4000 <= P < 10000)."""
-    return None if _MID <= p < _BIG else 0
-
-
-def fused_cfg_q(p: int) -> int:
-    """CUTLASS tile config of the fused q conv + state update."""
-    return 0 if p >= _BIG else 1
-
-
-def fused_cfg_affine(p: int, k: int, device: torch.device) -> int:
-    """CUTLASS tile config of conv + bias/BN + activation; K < 128 outputs use the narrow tiles."""
-    if k < _FUSED_MIN_K:
-        return narrow_cfg(p, k, device)
-    return 0 if p >= _BIG else 1
-
-
-def _krsc(w: torch.Tensor, device: torch.device) -> torch.Tensor:
-    return w.detach().half().permute(0, 2, 3, 1).contiguous().to(device)
 
 
 class Weights:
-    """Inference weights from an upstream RAFT-Stereo state dict (default architecture): KRSC fp16 conv weights,
+    """Inference weights from an upstream RAFT-Stereo state dict (default architecture): fp16 conv weights,
     BatchNorm folded into per-channel fp32 scale `s` / shift `t`."""
 
     def __init__(self, sd: dict[str, torch.Tensor], device: torch.device) -> None:
@@ -75,7 +47,8 @@ class Weights:
         dev = device
 
         def conv(name: str, key: str) -> torch.Tensor | None:
-            self.w[name] = _krsc(sd[key + ".weight"], dev)
+            w = sd[key + ".weight"]
+            self.w[name] = half_weight(pad_in(w, up8(w.shape[1])), dev)  # the images' 3 channels: to 8
             return sd.get(key + ".bias")
 
         def bn(name: str, conv_key: str, norm_key: str) -> None:
@@ -127,32 +100,29 @@ class Weights:
             k = f"{u}.{gname}"
             self.gru.append(
                 {
-                    "zr": _krsc(torch.cat([sd[k + ".convz.weight"], sd[k + ".convr.weight"]], 0), dev),
-                    "q": _krsc(sd[k + ".convq.weight"], dev),
+                    "zr": half_weight(torch.cat([sd[k + ".convz.weight"], sd[k + ".convr.weight"]], 0), dev),
+                    "q": half_weight(sd[k + ".convq.weight"], dev),
                     "bz": sd[k + ".convz.bias"].half().to(dev),
                     "br": sd[k + ".convr.bias"].half().to(dev),
                     "bq": sd[k + ".convq.bias"].half().to(dev),
                 }
             )
         e = f"{u}.encoder"
-        w = sd[e + ".convc1.weight"]  # input channels padded 36 -> 40 (16-byte rows)
-        self.w["convc1"] = _krsc(torch.cat([w, w.new_zeros(w.shape[0], 40 - w.shape[1], 1, 1)], 1), dev)
-        self.t["convc1"] = sd[e + ".convc1.bias"].to(dev)
+        bias("convc1", e + ".convc1")
         bias("convc2", e + ".convc2")
         bias("convf2", e + ".convf2")
         self.convf1_w = sd[e + ".convf1.weight"][:, 0].contiguous().to(dev)
         self.convf1_b = sd[e + ".convf1.bias"].contiguous().to(dev)
-        w, b = sd[e + ".conv.weight"], sd[e + ".conv.bias"]  # outputs padded 126 -> 128: [motion | flow_x, 0]
-        self.w["mconv"] = _krsc(torch.cat([w, w.new_zeros(128 - w.shape[0], *w.shape[1:])], 0), dev)
-        self.t["mconv"] = torch.cat([b, b.new_zeros(128 - b.shape[0])]).to(dev)
-        bias("fh1", f"{u}.flow_head.conv1")
-        self.fh2_w = _krsc(sd[f"{u}.flow_head.conv2.weight"][:1], dev)
+        w, b = pad_out(sd[e + ".conv.weight"], sd[e + ".conv.bias"], 128)  # [126 motion | flow_x, 0]
+        self.w["mconv"], self.t["mconv"] = half_weight(w, dev), b.to(dev)
+        self.fh1_b = conv("fh1", f"{u}.flow_head.conv1").to(dev)  # bias + ReLU: in the output kernel
+        self.fh2_w = half_weight(sd[f"{u}.flow_head.conv2.weight"][:1], dev)
         self.fh2_b = sd[f"{u}.flow_head.conv2.bias"][:1].half().to(dev)
         bias("mask1", f"{u}.mask.0")
         bias("mask2", f"{u}.mask.2")
 
 
-class Engine:
+class Engine(Convs):
     """The kernels forward pass of the default RAFT-Stereo architecture."""
 
     def __init__(
@@ -160,146 +130,24 @@ class Engine:
         sd: dict[str, torch.Tensor],
         device: torch.device,
         k: CubinModule,
-        fused: FusedConvs,
-        convs: CudnnHalfConv,
         iters: int,
     ) -> None:
-        """Convert the weights; `k`, `fused`, `convs` are the loaded `raft`, `cutlass_conv`, `cudnn_hacc` libraries."""
-        self.device = device
-        self.W = Weights(sd, device)
+        """Convert the weights; `k` is the loaded `raft`."""
+        super().__init__(device, Weights(sd, device), k)
+        self.grus = gru_conv.load(device)
         self.iters = iters
-        self.k, self.fused, self.convs = k, fused, convs
-        self._flow_runs = "flow_head_out_br_run" in k.symbols
         self.side = side_stream(device, driver_owned=True)
-        self._unfusable: set[str] = set()  # convs whose geometry the CUTLASS kernel rejected: cuDNN from then on
-
-    def _new(self, h: int, w: int, c: int) -> torch.Tensor:
-        return torch.empty(h, w, c, device=self.device, dtype=torch.half)
-
-    # ---- convolutions
-    def conv_raw(self, x: S, w: torch.Tensor, y: S, stride: int = 1) -> None:
-        kk, r, _, c = w.shape
-        if c != x.c or kk != y.c:  # the kernel trusts these: a mismatch would read / write out of bounds
-            raise ValueError(f"conv weight {tuple(w.shape)} does not fit {x.c} -> {y.c} channels")
-        self.convs.conv_into(x.t4(), w.permute(0, 3, 1, 2), y.t4(), r // 2, stride)
-
-    def conv(self, x: S, name: str, stride: int = 1, out: S | None = None) -> S:
-        w = self.W.w[name]
-        if out is None:
-            out = S(self._new((x.h - 1) // stride + 1, (x.w - 1) // stride + 1, w.shape[0]))
-        self.conv_raw(x, w, out, stride)
-        return out
-
-    def affine(
-        self,
-        y: S,
-        name: str,
-        mode: int,
-        r: S | None = None,
-        out: S | None = None,
-        out2: S | None = None,
-        flow: tuple[torch.Tensor, int] | None = None,
-    ) -> S:
-        """Per-channel affine (BN scale/shift or bias) + activation of conv output y, in place or into out (+ out2)."""
-        o = y if out is None else out
-        self.k.launch(
-            "affine_act",
-            *linear(y.p * y.c // 8),
-            y.ptr,
-            y.ctot,
-            o.ptr,
-            o.ctot,
-            0 if out2 is None else out2.ptr,
-            0 if out2 is None else out2.ctot,
-            self.W.s.get(name),
-            self.W.t.get(name),
-            0 if r is None else r.ptr,
-            0 if r is None else r.ctot,
-            y.p,
-            y.c,
-            mode,
-            None if flow is None else flow[0],
-            0 if flow is None else flow[1],
-        )
-        return o
-
-    def conv_act(
-        self,
-        x: S,
-        name: str,
-        mode: int,
-        stride: int = 1,
-        out: S | None = None,
-        out2: S | None = None,
-        r: S | None = None,
-        flow: tuple[torch.Tensor, int] | None = None,
-        tmp: S | None = None,
-    ) -> S:
-        """affine(conv(x)): one fused-epilogue conv where the operands allow it, else conv into `tmp` (or a new
-        buffer when `out` is None) followed by `affine_act`. mode: 0 none, 1 ReLU, 2 tanh, 3 ReLU(y + r)."""
-        w = self.W.w[name]
-        kk, _, _, c = w.shape
-        ho, wo = (x.h - 1) // stride + 1, (x.w - 1) // stride + 1
-        cfg = fused_cfg_affine(ho * wo, kk, x.buf.device)
-        if x.full and c % 8 == 0 and name not in self._unfusable:
-            o = S(self._new(ho, wo, kk)) if out is None else out
-            s, t = self.W.s.get(name), self.W.t.get(name)
-            e = ConvEpiArgs(
-                2,
-                mode,
-                0 if r is None else r.ptr,
-                0 if r is None else r.ctot,
-                o.ptr,
-                o.ctot,
-                None,
-                0 if out2 is None else out2.ctot,
-                None if out2 is None else out2.ptr,
-                None,
-                None if s is None else s.data_ptr(),
-                None if t is None else t.data_ptr(),
-                None if flow is None else flow[0].data_ptr(),
-                0 if flow is None else flow[1],
-            )
-            if self.fused.conv(cfg, x.buf, w, (x.h, x.w), e, stride=stride):
-                return o
-            self._unfusable.add(name)  # geometry not supported by the kernel
-        y = self.conv(x, name, stride, out=tmp if out is not None else None)
-        return self.affine(y, name, mode, r=r, out=out, out2=out2, flow=flow)
-
-    def in_stats(self, y: S) -> torch.Tensor:
-        if not y.full:
-            raise ValueError("instance-norm statistics need a full (unpadded) tensor")
-        p, c = y.p, y.c
-        nblk = (p + IN_CHUNK - 1) // IN_CHUNK
-        part = torch.empty(nblk * 2 * c, device=self.device, dtype=torch.float32)
-        st = torch.empty(2 * c, device=self.device, dtype=torch.float32)
-        self.k.launch(
-            "in_stats_partial", (nblk, 1, 1), ((256 // (c // 8)) * (c // 8), 1, 1), y.ptr, p, c, IN_CHUNK, part
-        )
-        self.k.launch("in_stats_final", (c, 1, 1), (32, 1, 1), part, nblk, c, p, IN_CHUNK, 1e-5, st)
-        return st
-
-    def in_apply(
-        self, y: S, st: torch.Tensor, mode: int = 0, r: S | None = None, st_r: torch.Tensor | None = None
-    ) -> None:
-        """y = IN(y), then mode 0: ReLU(y), 1: ReLU(y + IN(r)), 2: ReLU(y + r) (in place)."""
-        n = y.p * y.c
-        self.k.launch("in_apply", *linear(n // 8), y.ptr, st, 0 if r is None else r.ptr, st_r, y.ptr, n, y.c, mode)
 
     # ---- encoders
     def res_block(self, x: S, name: str, stride: int, *, ds: bool, batch: bool) -> S:
         if batch:
-            r = self.conv_act(x, name + ".ds", 0, stride) if ds else x
-            y = self.conv_act(x, name + ".c1", 1, stride)
-            return self.conv_act(y, name + ".c2", 3, r=r)
+            r = self.conv(x, name + ".ds", 0, stride) if ds else x
+            return self.conv(self.conv(x, name + ".c1", RELU, stride), name + ".c2", RELU, r=r)
         d = st_d = None
         if ds:
-            d = self.conv(x, name + ".ds", stride)
+            d = self.conv(x, name + ".ds", 0, stride)
             st_d = self.in_stats(d)
-        y = self.conv(x, name + ".c1", stride)
-        self.in_apply(y, self.in_stats(y), 0)
-        o = self.conv(y, name + ".c2")
-        del y
+        o = self.conv(self.in_conv(x, name + ".c1", stride), name + ".c2")
         st = self.in_stats(o)
         if ds:
             self.in_apply(o, st, 1, d, st_d)
@@ -308,19 +156,24 @@ class Engine:
         return o
 
     def prep_image(self, img: torch.Tensor, hp: int, wp: int, top: int, left: int) -> S:
-        """float32 [3, H, W] in [0, 1] -> replicate-padded fp16 NHWC in [-1, 1]."""
+        """float32 [3, H, W] in [0, 1] -> replicate-padded fp16 NHWC in [-1, 1], zero-padded to 8 channels."""
         _, h, w = img.shape
         out = self._new(hp, wp, 3)
         self.k.launch("prep_image_chw", *linear(hp * wp), img, out, h, w, hp, wp, top, left)
-        return S(out)
+        return S(pad8(S(out).t4())[0].permute(1, 2, 0))
 
-    def fnet(self, img: S, out: S) -> None:
-        x = self.conv(img, "fnet.conv1")
-        self.in_apply(x, self.in_stats(x), 0)
+    def fnet(self, x: S, out: S) -> None:
+        x = self.in_conv(x, "fnet.conv1")
         for li, stride in ((1, 1), (2, 2), (3, 2)):
             x = self.res_block(x, f"fnet.layer{li}.0", stride, ds=stride > 1, batch=False)
             x = self.res_block(x, f"fnet.layer{li}.1", 1, ds=False, batch=False)
-        self.conv_act(x, "fnet.conv2", 0, out=out, tmp=out)
+        self.conv(x, "fnet.conv2", out=out)
+
+    def _state(self, x: S, name: str, h: S, h0: S | None) -> None:
+        """The initial state tanh(conv(x)) into `h` and its packed copy."""
+        self.conv(x, name, TANH, out=h)
+        if h0 is not None:
+            h0.buf.copy_(h.buf[:, :, : h.c])
 
     def context_head(self, x: S, lvl: int, head: str, L: dict[str, Any]) -> None:
         # the level's long-lived buffers are allocated here, after the full-resolution encoder stage is freed
@@ -335,22 +188,22 @@ class Engine:
         h_sl = S(L["A"][lvl], 0, 128)
         h0 = S(L["h0"]) if lvl == 0 else None
         if head == "outputs32":
-            self.conv_act(x, f"cnet.{head}.0.conv", 2, out=h_sl, out2=h0)
-            inp = self.conv_act(x, f"cnet.{head}.1.conv", 1)
+            self._state(x, f"cnet.{head}.0.conv", h_sl, h0)
+            inp = self.conv(x, f"cnet.{head}.1.conv", RELU)
         else:
             o = self.res_block(x, f"cnet.{head}.0.rb", 1, ds=False, batch=True)
-            self.conv_act(o, f"cnet.{head}.0.conv", 2, out=h_sl, out2=h0)
+            self._state(o, f"cnet.{head}.0.conv", h_sl, h0)
             o = self.res_block(x, f"cnet.{head}.1.rb", 1, ds=False, batch=True)
-            inp = self.conv_act(o, f"cnet.{head}.1.conv", 1)
+            inp = self.conv(o, f"cnet.{head}.1.conv", RELU)
             del o
-        z = self.conv_act(inp, f"zqr.{lvl}", 0)
+        z = self.conv(inp, f"zqr.{lvl}")
         g = self.W.gru[lvl]
         self.k.launch(
             "prep_context", *linear(z.p * 128), z.buf, g["bz"], g["br"], g["bq"], L["czr"][lvl], L["cq"][lvl], z.p
         )
 
     def cnet(self, img: S, L: dict[str, Any]) -> None:
-        x = self.conv_act(img, "cnet.conv1", 1)
+        x = self.conv(img, "cnet.conv1", RELU)
         for li, stride in ((1, 1), (2, 2), (3, 2)):
             x = self.res_block(x, f"cnet.layer{li}.0", stride, ds=stride > 1, batch=True)
             x = self.res_block(x, f"cnet.layer{li}.1", 1, ds=False, batch=True)
@@ -371,86 +224,46 @@ class Engine:
             kind, *linear(hd * wd * 16), sb, cs, hs, ws, da.data_ptr() + off, db.data_ptr() + off, wide, hd, wd, 128
         )
 
-    def _gru_calls(self, L: dict[str, Any], lvl: int) -> tuple[Callable[[], None] | None, Callable[[], None]]:
-        """Fused launchers of one level (the launch arguments are the same every iteration: built once per pass)."""
-        A, B, g = L["A"][lvl], L["B"][lvl], self.W.gru[lvl]
-        h, w, wide = A.shape
-        zr = L["zr"][lvl]
-        cfg = fused_cfg_zr(h * w)
-        zr_call = (  # z -> zr[:, :128], r*h -> B[:, :128]
-            None
-            if cfg is None
-            else self.fused.bind(
-                cfg,
-                A,
-                g["zr"],
-                (h, w),
-                ConvEpiArgs(0, 0, L["czr"][lvl].data_ptr(), 256, zr.data_ptr(), 256, A.data_ptr(), wide, B.data_ptr()),
-            )
-        )
-        h0 = L["h0"].data_ptr() if lvl == 0 else None
-        q_call = self.fused.bind(  # h updated in place in A (not read by the q conv), + packed copy h0 at 1/4
-            fused_cfg_q(h * w),
-            B,
-            g["q"],
-            (h, w),
-            ConvEpiArgs(1, 0, L["cq"][lvl].data_ptr(), 128, zr.data_ptr(), 256, A.data_ptr(), wide, None, h0),
-        )
-        return zr_call, q_call
-
     def gru(self, L: dict[str, Any], lvl: int) -> None:
-        zr_call, q_call = L["epi"][lvl]
-        if zr_call is None:
-            A, zr = L["A"][lvl], L["zr"][lvl]
-            self.conv_raw(S(A), self.W.gru[lvl]["zr"], S(zr))
-            p, wide = A.shape[0] * A.shape[1], A.shape[2]
-            self.k.launch("gru_zr", *linear(p * 16), zr, L["czr"][lvl], A, L["B"][lvl], wide, p)
-        else:
-            zr_call()
-        q_call()
+        """One step, h updated in place in A; at 1/4 also the packed copy h0."""
+        A, B, z, g = S(L["A"][lvl]).t4(), S(L["B"][lvl]).t4(), S(L["z"][lvl], 0, 128).t4(), self.W.gru[lvl]
+        h = A[:, :128]
+        self.grus.gates(A, g["zr"], h, z, B[:, :128], ctx=S(L["czr"][lvl]).t4())
+        outs = (h, S(L["h0"]).t4()) if lvl == 0 else (h,)
+        self.grus.state(B, g["q"], h, z, outs, ctx=S(L["cq"][lvl]).t4())
 
     def motion(self, L: dict[str, Any]) -> None:
         k, W = self.k, self.W
         h2, w2, p = L["h2"], L["w2"], L["p2"]
-        A0, B0, t64, t128 = L["A"][0], L["B"][0], S(L["t64"]), S(L["t128"])
+        A0, B0 = L["A"][0], L["B"][0]
         k.launch("corr_lookup", *linear(p), *L["corr"], *L["corr_w"], L["coords"], L["look"], p)
-        self.conv_act(S(L["look"]), "convc1", 1, out=S(L["mc1"]), tmp=S(L["mc1"]))
-        self.conv_act(S(L["mc1"]), "convc2", 1, out=S(L["mot_in"], 0, 64), tmp=t64)
+        mc1 = self.conv(S(L["look"]), "convc1", RELU, out=S(L["mc1"]))
+        self.conv(mc1, "convc2", RELU, out=S(L["mot_in"], 0, 64))
         grid = ((w2 + 15) // 16, (h2 + 15) // 16, 1)
         k.launch("convf1_direct", grid, (16, 16, 1), L["coords"], h2, w2, W.convf1_w, W.convf1_b, L["f1"])
-        self.conv_act(S(L["f1"]), "convf2", 1, out=S(L["mot_in"], 64, 64), tmp=t64)
+        self.conv(S(L["f1"]), "convf2", RELU, out=S(L["mot_in"], 64, 64))
         # motion features [relu(conv) (126) | flow_x, 0] into the x-slot of both level-0 GRU buffers
-        self.conv_act(
-            S(L["mot_in"]), "mconv", 1, out=S(A0, 128, 128), out2=S(B0, 128, 128), flow=(L["coords"], w2), tmp=t128
-        )
+        x = S(L["mot_in"])
+        self.conv(x, "mconv", RELU, out=S(A0, 128, 128), copy=S(B0, 128, 128), flow_x=(126, L["coords"]))
 
     def flow_head(self, L: dict[str, Any]) -> None:
-        self.conv(S(L["h0"]), "fh1", out=S(L["fh"]))  # bias + ReLU fused into the output kernel
-        # The earlier build assigns a warp to each pixel. The new launch covers 16-pixel row runs.
-        if self._flow_runs:
-            name = "flow_head_out_br_run"
-            warps = L["h2"] * ((L["w2"] + 15) // 16)
-        else:
-            name = "flow_head_out_br"
-            warps = L["p2"]
-        grid = ((warps * 32 + 255) // 256, 1, 1)
-        self.k.launch(
-            name, grid, (256, 1, 1), L["fh"], self.W.t["fh1"], L["h2"], L["w2"], self.W.fh2_w,
-            self.W.fh2_b, L["coords"],
-        )  # fmt: skip
+        self.conv(S(L["h0"]), "fh1", out=S(L["fh"]))
+        grid = ((L["h2"] * ((L["w2"] + 15) // 16) * 32 + 255) // 256, 1, 1)  # a warp per 16 pixels of a row
+        args = L["fh"], self.W.fh1_b, L["h2"], L["w2"], self.W.fh2_w, self.W.fh2_b, L["coords"]
+        self.k.launch("flow_head_out_br_run", grid, (256, 1, 1), *args)
 
     def iteration(self, L: dict[str, Any]) -> None:
         main = torch.cuda.current_stream(self.device)
         self.side.wait_stream(main)
         with torch.cuda.stream(self.side):
             self.motion(L)
-        self.resample("pool2x_dual", L, 1, 2, 0)
+        self.resample("pool2x_into", L, 1, 2, 0)
         self.gru(L, 2)
-        self.resample("pool2x_dual", L, 0, 1, 0)
-        self.resample("interp_dual", L, 2, 1, 128)
+        self.resample("pool2x_into", L, 0, 1, 0)
+        self.resample("interp_into", L, 2, 1, 128)
         self.gru(L, 1)
         main.wait_stream(self.side)
-        self.resample("interp_dual", L, 1, 0, 128)
+        self.resample("interp_into", L, 1, 0, 128)
         self.gru(L, 0)
         self.flow_head(L)
 
@@ -492,21 +305,16 @@ class Engine:
 
         # loop buffers
         L["B"] = [self._new(hh, ww, 128 + cx) for (hh, ww), cx in zip(sizes, CX, strict=True)]  # [r*h | x]
-        L["zr"] = [self._new(hh, ww, 256) for hh, ww in sizes]
-        L["q"] = [self._new(hh, ww, 128) for hh, ww in sizes]
-        for name, c in (("look", 40), ("mc1", 64), ("mot_in", 128), ("f1", 64), ("t64", 64)):
+        for name, c in (("look", 40), ("mc1", 64), ("mot_in", 128), ("f1", 64), ("fh", 256)):
             L[name] = self._new(h2, w2, c)
-        L["t128"] = L["q"][0]  # motion conv output: consumed before gru(0) writes q[0]
-        L["fh"] = L["zr"][0]  # flow head hidden: zr[0] is dead after gru(0)
-        L["epi"] = [self._gru_calls(L, lvl) for lvl in range(3)]
+        L["z"] = [L["fh"], *(self._new(hh, ww, 128) for hh, ww in sizes[1:])]  # fh: written after the last use of z[0]
         for _ in range(self.iters):
             self.iteration(L)
         fh, h0, coords = L["fh"], L["h0"], L["coords"]
         del L  # free the loop buffers before the mask head
 
         # mask head + convex upsampling (unpadded output)
-        m1 = self.conv_act(S(h0), "mask1", 1, out=S(fh), tmp=S(fh))
-        m2 = self.conv_act(m1, "mask2", 0)
+        m2 = self.conv(self.conv(S(h0), "mask1", RELU, out=S(fh)), "mask2")
         out = torch.empty(h, w, device=self.device, dtype=torch.float32)
         k.launch("upsample_out", *linear(h * w), coords, m2.buf, h2, w2, top, lft, h, w, out, 0)
         return out.neg_()  # upstream's flow_x = -disparity

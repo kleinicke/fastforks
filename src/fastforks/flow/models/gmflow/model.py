@@ -8,7 +8,7 @@ flow propagation) is one fused `scaled_dot_product_attention`, so the `[H*W, H*W
 is never written (the kernels runner computes global matching and propagation as GEMMs over chunks of query rows,
 `_chunked`). On CUDA in fp16 the CNN, the Transformer, the upsampling head and the refinement block run
 under autocast; positions, matching, propagation, warping, correlation lookup and the flow stay float32 (the kernels
-runner's refinement correlation reads the CNN's fp16 features and accumulates in float32, `_FlowCorrelation`).
+runner's refinement correlation reads the CNN's fp16 features and accumulates in float32, `_flow_correlation`).
 """
 
 from __future__ import annotations
@@ -22,17 +22,20 @@ import torch.nn.functional as F
 
 from fastforks._core.checkpoint import check_fits
 from fastforks._core.half import half_weights
+from fastforks._core.kernels import shared_memory
 from fastforks._core.mlx_cast import to_float32, to_run_dtype
 from fastforks._core.patch import override
 from fastforks._core.tracing import fixed_onnx_shape
 from fastforks._core.upload import retain_for_cuda_graph
+from fastforks._optimize.conv_ops import linear
 from fastforks.flow._runner import Forward, Runner, encoded_pairs
-from fastforks.kernels import fastbb, flow_upsample, gmflow, gmflow_match, raft_flow, vit_gemm
+from fastforks.kernels import cudnn_hacc, flow_upsample, gmflow, gmflow_match, raft_flow, torch_ln, vit_gemm
 from fastforks.shared import mlx_wrap
 from fastforks.shared.activations import InplaceGELU
 from fastforks.shared.cnn_kernels import CL
+from fastforks.shared.cnn_kernels.raft import prepare_update
 from fastforks.shared.cuda_graphs import SmallShapeGraphs, TunablePairGraph
-from fastforks.shared.instance_norm import RELU, instance_norm, is_in_resblock, resblock_forward
+from fastforks.shared.instance_norm import fuse_unimatch_encoder
 from fastforks.shared.sine_position import add_window_grid, window_grid
 
 from .net.attention import sdpa
@@ -50,7 +53,7 @@ if TYPE_CHECKING:
     from fastforks.flow._runner import Context
 
     from .net.attention import SelfAttnPropagation
-    from .net.reg_refine import BasicUpdateBlock
+    from .net.trident_conv import MultiScaleTridentConv
 
 
 _EXPORT_SCORES = 256 << 20  # fixed: bound each global ONNX score matrix to 256 MiB
@@ -93,7 +96,7 @@ def _fused_match(query: torch.Tensor, key: torch.Tensor, value: torch.Tensor) ->
     """`attend` in one `gmflow_match` pass for 128-channel float32 features and 2-channel values, else None."""
     if not FUSED_MATCH or query.shape[-1] != gmflow_match.CHANNELS or value.shape[-1] != 2:  # noqa: PLR2004
         return None
-    library = gmflow_match.load(query.device)
+    library = gmflow_match.load(query.device) if shared_memory(query.device) >= gmflow_match.SMEM else None
     if library is None:
         return None
     b, n, m = query.shape[0], query.shape[1], key.shape[1]
@@ -143,79 +146,18 @@ def _chunked(
 _PROPAGATION_BYTES = 96 << 20  # fixed: CUDA workspace budget for local feature windows
 
 
-_CORR_GATHER = 24 << 20  # fixed: bytes of gathered feature rows per chunk, L2-resident (25.9 vs 28.2 ms at 256 MiB)
+def _flow_correlation(feature0: torch.Tensor, feature1: torch.Tensor) -> Callable[[torch.Tensor], torch.Tensor]:
+    """The refinement's correlation at the flow by `raft_flow`: fp16 features, fp32 sums, no sampled window.
 
-
-class _FlowCorrelation:
-    """`local_correlation_with_flow` (zeros padding) as dot products at integer positions (CUDA refinement, NHWC).
-
-    The window offsets are integers and the flow is shared by a pixel's window, so all its samples have the same
-    bilinear fraction: each correlation is the bilinear blend of the dot products at the `(2R + 2)^2` integer positions
-    around the flow target. Those are gathered rows of the second feature map in its own dtype (the fp16 features of
-    the autocast CNN, exact) with float32 accumulation; upstream's `grid_sample` writes `(2R + 1)^2` float32 samples per
-    pixel instead. 1080p, one refinement: 26 vs 36 ms; max difference 2e-4 on correlations up to 5.
+    At most 1.8e-3 from `local_correlation_with_flow` on correlations up to 4.8 (the fp16 output).
     """
+    lookup = raft_flow.single_level_lookup(raft_flow.load(feature0.device), feature0, feature1)
 
-    def __init__(self, feature0: torch.Tensor, feature1: torch.Tensor, radius: int) -> None:
-        b, c, h, w = feature0.shape
-        self.shape, self.radius = (b, c, h, w), radius
-        rows = feature1.flatten(2).transpose(1, 2)
-        self.table = torch.cat([rows, rows.new_zeros((b, 1, c))], dim=1).flatten(0, 1)  # [B * (HW + 1), C]; 0 row
-        self.query = feature0.flatten(2).transpose(1, 2).reshape(b * h * w, 1, c)
-        self.offsets = torch.arange(-radius, radius + 2, device=feature0.device)
-        self.base = torch.arange(b, device=feature0.device)[:, None, None] * (h * w + 1)  # each image's first row
-        self.y = torch.arange(h, device=feature0.device, dtype=torch.float32)[:, None]
-        self.x = torch.arange(w, device=feature0.device, dtype=torch.float32)[None]
+    def correlate(flow: torch.Tensor) -> torch.Tensor:
+        windows = lookup(flow).permute(0, 2, 3, 1).unflatten(-1, (2 * REFINE_RADIUS + 1, -1))  # [.., x, y]
+        return windows.transpose(-1, -2).flatten(-2).permute(0, 3, 1, 2)  # GMFlow's [y, x], channels-last
 
-    def __call__(self, flow: torch.Tensor) -> torch.Tensor:
-        """`[B, (2R+1)^2, H, W]` float32 correlation at the flow `[B, 2, H, W]`."""
-        b, c, h, w = self.shape
-        k = 2 * self.radius + 2
-        x, y = (self.x + flow[:, 0]).reshape(b, -1), (self.y + flow[:, 1]).reshape(b, -1)
-        x0, y0 = x.floor(), y.floor()
-        wx, wy = (x - x0)[..., None, None], (y - y0)[..., None, None]
-        gx = x0.long()[..., None, None] + self.offsets  # [B, N, 1, k]
-        gy = y0.long()[..., None, None] + self.offsets[:, None]  # [B, N, k, 1]
-        inside = (gx >= 0) & (gx < w) & (gy >= 0) & (gy < h)
-        index = (torch.where(inside, gy * w + gx, h * w) + self.base).reshape(b * h * w, k * k)
-        dots = torch.empty((b * h * w, 1, k * k), device=flow.device, dtype=torch.float32)
-        step = max(1, _CORR_GATHER // (k * k * c * self.table.element_size()))
-        for start in range(0, b * h * w, step):
-            rows = self.table.index_select(0, index[start : start + step].reshape(-1)).view(-1, k * k, c)
-            torch.bmm(
-                self.query[start : start + step],
-                rows.transpose(1, 2),
-                out_dtype=torch.float32,
-                out=dots[start : start + step],
-            )
-        dots = dots.view(b, h * w, k, k)
-        corr = (1 - wy) * ((1 - wx) * dots[:, :, :-1, :-1] + wx * dots[:, :, :-1, 1:]) + wy * (
-            (1 - wx) * dots[:, :, 1:, :-1] + wx * dots[:, :, 1:, 1:]
-        )
-        return (corr.reshape(b, h, w, -1) / c**0.5).permute(0, 3, 1, 2)  # channels-last, as the refinement block runs
-
-
-def _flow_correlation(
-    feature0: torch.Tensor, feature1: torch.Tensor, radius: int
-) -> Callable[[torch.Tensor], torch.Tensor]:
-    """The refinement's correlation at the flow (kernels): `raft_flow`'s on-the-fly window on integrated GPUs.
-
-    `_FlowCorrelation` gathers each pixel's 10 x 10 feature rows, about 25 KB a pixel written and read again: on a
-    Jetson Orin (shared LPDDR5) one refinement at 1080p took 255 ms, `corr_tile_c128_r4_l1` (8 x 4 pixels a block as
-    one tensor-core GEMM over their shared window, fp32 sums, fp16 output) 57 ms; max difference 1.8e-3 on
-    correlations up to 4.8 (fp16 rounding). The kernel's window is x-offset-major: transposed to GMFlow's y-major one.
-    Discrete GPUs keep the L2-sized gather chunks (not measured there).
-    """
-    dev = feature0.device
-    if radius == 4 and feature0.shape[1] == 128 and torch.cuda.get_device_properties(dev).is_integrated:  # noqa: PLR2004 - the kernel's fixed radius and channels
-        lookup = raft_flow.single_level_lookup(raft_flow.load(dev), feature0, feature1)
-        order = torch.arange(81, device=dev).view(9, 9).t().reshape(-1)
-
-        def correlate(flow: torch.Tensor) -> torch.Tensor:
-            return lookup(flow).permute(0, 2, 3, 1)[..., order].permute(0, 3, 1, 2)  # channels-last
-
-        return correlate
-    return _FlowCorrelation(feature0, feature1, radius)
+    return correlate
 
 
 def _propagate_strips(
@@ -230,7 +172,7 @@ def _propagate_strips(
     tokens = feature.flatten(2).transpose(1, 2)
     query = attn.q_proj(tokens).view(batch, height, width, channels)
     if (out := gmflow.local_propagate(query, attn.k_proj(tokens).view_as(query), flow, radius)) is not None:
-        return out  # one pass, no unfolded windows (older builds: below)
+        return out  # one pass, no unfolded windows
     if rows >= height:
         return attn(feature, flow, local_window_attn=True, local_window_radius=radius)
     key = attn.k_proj(tokens).transpose(1, 2).view(batch, channels, height, width)
@@ -325,7 +267,7 @@ def _decode(  # noqa: PLR0913, PLR0915 - original per-scale decoder
     mask = flow
     if fused:  # the CNN's own features (fp16 under autocast), not the float32 copies; a channels-last refinement block
         last = len(SCALES[params.scales]) - 1
-        correlate = _flow_correlation(features1[last], features2[last], REFINE_RADIUS)
+        correlate = _flow_correlation(features1[last], features2[last])
         hidden, context = (x.contiguous(memory_format=torch.channels_last) for x in (hidden, context))
     else:
         correlate = lambda f: local_correlation_with_flow(  # noqa: E731
@@ -412,10 +354,10 @@ def _window_layer(
     if packed is None:
         q, k, v = layer.q_proj(inputs[0]), layer.k_proj(inputs[1]), layer.v_proj(inputs[1])
     elif layer.no_ffn:
-        q, k, v = F.linear(inputs[0], packed).chunk(3, dim=-1)
+        q, k, v = linear(inputs[0], packed).chunk(3, dim=-1)
     else:
         q = layer.q_proj(inputs[0])
-        k, v = F.linear(inputs[1], packed).chunk(2, dim=-1)
+        k, v = linear(inputs[1], packed).chunk(2, dim=-1)
     if groups is None:
         # Keep the strided views of the packed projections. SDPA needs only the channels contiguous.
         q, k, v = (x.view(b * windows, 1, n // windows, c) for x in (q, k, v))
@@ -451,25 +393,27 @@ def _feed_forward(
     """The cross-attention MLP with a fused first projection and GELU.
 
     Autocast's `norm1` writes float32 that the concatenation keeps and the MLP's first projection casts back to fp16:
-    `fastbb.ln_lastdim` (fp32 statistics) writes the fp16 values directly and the MLP takes `cat(low, norm1)` with
-    `low` the fp16 source the projections already read. Orin 1080p: 352 ms of float32 LayerNorms over 84 calls,
-    a third of them this one. `norm2` and the float32 residual add stay float32 as upstream's, in one pass
-    (`gmflow.add_layer_norm`: no cast, LayerNorm and add over float32 copies).
+    `torch_ln` (fp32 statistics) writes the fp16 values directly into the MLP's rows `[norm1 | low]` (the first
+    weight's columns are swapped, `_prepare_half`) with `low` the fp16 source the projections already read. Orin
+    1080p: 352 ms of float32 LayerNorms over 84 calls, a third of them this one. `norm2` and the float32 residual add
+    stay float32 as upstream's, in one pass (`gmflow.add_layer_norm`: no cast, LayerNorm and add over float32 copies).
     """
-    norm = layer.norm1
-    message = fastbb.ln_lastdim(message.contiguous(), norm.weight, norm.bias, norm.eps, bias_free=False)
-    step = max(128, (2**25 // (source.shape[0] * layer.mlp[0].out_features)) // 128 * 128)
+    c, norm = source.shape[-1], (*torch_ln.affine16(layer.norm1), layer.norm1.eps)
+    step = max(128, 2**25 // layer.mlp[0].out_features // 128 * 128)
     result = torch.empty_like(source)
+    source, low, message, out = (x.view(1, -1, c) for x in (source, low, message, result))  # so that slices are dense
     gemm = vit_gemm.load(source.device)
     for start in range(0, source.shape[1], step):
         part = slice(start, min(start + step, source.shape[1]))
-        # Fuse the 256 -> 1024 projection with its exact GELU. The tensor cores accumulate in
-        # fp16 here. Keep the second projection and the float32 residual normalization unchanged.
-        hidden = gemm.gemm(torch.cat((low[:, part], message[:, part]), dim=-1), layer.mlp[0].weight, gelu=True)
+        # The 256 -> 1024 projection with its exact GELU in one pass.
+        rows = torch_ln.padded_layer_norm(message[:, part], norm, 2 * c)
+        rows[..., c:] = low[:, part]
+        hidden = gemm.gemm(rows, layer.mlp[0].weight, gelu=True)
+        del rows
         update = layer.mlp[2](hidden)
         del hidden
-        if gmflow.add_layer_norm(source[:, part], update, layer.norm2, result[:, part]) is None:  # older builds
-            torch.add(source[:, part], layer.norm2(update), out=result[:, part])
+        if gmflow.add_layer_norm(source[:, part], update, layer.norm2, out[:, part]) is None:
+            torch.add(source[:, part], layer.norm2(update), out=out[:, part])
         del update
     return result
 
@@ -516,92 +460,10 @@ def _window_transformer(
     return feature0, feature1
 
 
-def _refine_forward(self: BasicUpdateBlock, net, inp, corr, flow, *, upsample=True):  # noqa: ANN001, ANN202, PLR0913 - upstream's names
-    """Upstream `BasicUpdateBlock.forward`, channels-last, with the GRU input cast to the autocast dtype once.
-
-    The motion features end in the float32 flow, so upstream's `[context, motion]` concatenation is float32 and each of
-    the GRU's six convolutions (and its concatenations with the fp16 hidden state) re-casts all 256 channels. Every
-    consumer casts it to the autocast dtype, so casting it once gives the same values.
-
-    The block's convolutions run channels-last (Kernels moves its weights; the hidden state, context and correlation
-    come channels-last): cuDNN's fp16 kernels are NHWC, so NCHW tensors were converted on every convolution.
-    """
-    flow = flow.contiguous(memory_format=torch.channels_last)
-    motion = self.encoder(flow, corr)
-    if net.dtype == torch.float16 and _fused_gru(self.gru):  # the GRU input cast into its buffer (exact: autocast)
-        c, ci = net.shape[1], inp.shape[1]
-        size = (net.shape[0], c + ci + motion.shape[1], *net.shape[2:])
-        hx = torch.empty(size, dtype=torch.float16, device=net.device, memory_format=CL)
-        hx[:, c : c + ci] = inp
-        hx[:, c + ci :] = motion
-        net = _gru_hx(self.gru, net.contiguous(memory_format=CL), hx)
-    else:
-        inp = torch.cat([inp, motion], dim=1)
-        if torch.is_autocast_enabled(inp.device.type):
-            inp = inp.to(torch.get_autocast_dtype(inp.device.type))
-        net = self.gru(net, inp)
-    delta_flow = self.flow_head(net)
-    mask = self.mask(net) if self.mask is not None and upsample else None
-    return net, mask, delta_flow
-
-
-def _half_conv(conv: torch.nn.Conv2d) -> tuple[torch.Tensor, torch.Tensor]:
-    """`conv`'s fp16 weight and bias as autocast casts them on every call, cast once."""
-    cached = conv.__dict__.get("_half")
-    if cached is None:
-        cached = conv.__dict__["_half"] = (
-            conv.weight.detach().half().contiguous(memory_format=CL),
-            cast("torch.Tensor", conv.bias).detach().half(),
-        )
-    return cached
-
-
-def _gru_forward(self: Any, h: torch.Tensor, x: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - a torch module, typed dynamically
-    """Upstream `SepConvGRU.forward` under fp16 autocast on one `[h | x]` buffer, its gate math in `gmflow`'s kernels.
-
-    Upstream concatenates `[h, x]` and `[r h, x]` (384 channels) four times and runs the sigmoids, products and the
-    blend as separate fp16 passes; here `x` is written once, the convs run without their bias (cuDNN adds it as a
-    separate pass) and `gru_zr` / `gru_q` add it and do the gate math with upstream's fp16 roundings.
-    """
-    c = h.shape[1]
-    hx = torch.empty((h.shape[0], c + x.shape[1], *h.shape[2:]), dtype=torch.float16, device=h.device, memory_format=CL)
-    hx[:, c:] = x
-    return _gru_hx(self, h, hx)
-
-
-def _gru_hx(self: Any, h: torch.Tensor, hx: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - a torch module, typed dynamically
-    """`_gru_forward` on its `[h | x]` buffer with `x` already in place."""
-    hx[:, : h.shape[1]] = h
-    gates = ((self.convz1, self.convr1, self.convq1), (self.convz2, self.convr2, self.convq2))
-    with torch.autocast(h.device.type, enabled=False):
-        for step, (cz, cr, cq) in enumerate(gates):
-            (wz, bz), (wr, br), (wq, bq) = _half_conv(cz), _half_conv(cr), _half_conv(cq)
-            z = gmflow.gru_zr(cz._conv_forward(hx, wz, None), cr._conv_forward(hx, wr, None), bz, br, h, hx)  # noqa: SLF001 - torch's padding handling
-            h = gmflow.gru_q(cq._conv_forward(hx, wq, None), bq, z, h, hx if step == 0 else None)  # noqa: SLF001 - as above
-    return h
-
-
-def _fused_gru(gru: Any) -> bool:  # noqa: ANN401 - a torch module, typed dynamically
-    """Whether `_gru_forward` runs `gru`'s next call: fp16 autocast and a build with the kernels (older: upstream's)."""
-    return gru.convz1.weight.is_cuda and torch.is_autocast_enabled("cuda") and gmflow.has_gru(gru.convz1.weight.device)
-
-
-def _encoder_forward(self: Any, x: torch.Tensor) -> list[torch.Tensor]:  # noqa: ANN401 - a torch module, typed dynamically
-    """`CNNEncoder.forward` in fp16 channels-last, the stem ReLU inside its instance-norm pass (autocast's dtypes)."""
-    x = instance_norm(self.norm1, self.conv1(x.half().contiguous(memory_format=CL)), RELU, inplace=True)
-    x = self.conv2(self.layer3(self.layer2(self.layer1(x))))
-    return [x] if self.num_branch == 1 else self.trident_conv([x] * self.num_branch)
-
-
-def _fuse_encoder(encoder: Any) -> None:  # noqa: ANN401 - a torch module, typed dynamically
-    """Run the CNN's instance norms with their ReLUs and residual adds on the `fastbb` kernels (fp16, in place)."""
-    blocks = [m for m in encoder.modules() if type(m).__name__ == "ResidualBlock"]
-    if encoder.return_all_scales or not all(is_in_resblock(b) for b in blocks):
-        return
-    for block in blocks:
-        override(block, resblock_forward)
-    override(encoder, _encoder_forward)
-    encoder.to(memory_format=CL)
+def _trident(m: MultiScaleTridentConv, inputs: list[torch.Tensor]) -> list[torch.Tensor]:
+    """`MultiScaleTridentConv.forward`: the one weight at each scale's stride and padding."""
+    steps = zip(inputs, m.paddings, m.strides, strict=True)
+    return [cudnn_hacc.conv_half_acc(x, m.weight, m.bias, p, s, exact=True) for x, p, s in steps]
 
 
 def _encode_pair(
@@ -625,7 +487,7 @@ def _prepare_half(net: UniMatch) -> None:
     half_weights(net.transformer, channels_last=False)
     if net.reg_refine:
         half_weights(net.refine_proj, channels_last=False)
-        half_weights(net.refine, channels_last=False)
+        prepare_update(net.refine)
     else:
         half_weights(net.upsampler, channels_last=False)
     for layer in net.transformer.modules():
@@ -635,6 +497,9 @@ def _prepare_half(net: UniMatch) -> None:
             projections = [layer.k_proj, layer.v_proj]
             if layer.no_ffn:
                 projections.insert(0, layer.q_proj)
+            else:
+                first = cast("torch.nn.Linear", layer.mlp[0])
+                first.weight.data = first.weight.data.roll(layer.dim, 1)  # `_feed_forward`'s rows
             weight = torch.cat([proj.weight.detach() for proj in projections])
             layer.register_buffer("packed_weight", weight, persistent=False)
 
@@ -662,11 +527,16 @@ class Kernels(Portable):
         override(self.net.transformer, _window_transformer)
         if self.fp16:
             vit_gemm.load(ctx.device)
+            cudnn_hacc.load(ctx.device)
             _prepare_half(self.net)
-            _fuse_encoder(self.net.backbone)
-        if ctx.params.refine:
+            fuse_unimatch_encoder(self.net)
+            cudnn_hacc.route_convs(self.net.backbone.modules(), exact=True)
+            if not ctx.params.refine:
+                cudnn_hacc.route_convs(self.net.upsampler.modules(), exact=True)
+            if ctx.params.scales > 1:
+                override(self.net.backbone.trident_conv.half().to(memory_format=CL), _trident)
+        elif ctx.params.refine:
             self.net.refine.to(memory_format=torch.channels_last)
-            override(self.net.refine, _refine_forward)
         self._graphs = SmallShapeGraphs(
             super()._flow, pixels=_GRAPH_PIXELS, graphs=_GRAPHS, enabled=ctx.params.cuda_graphs
         )

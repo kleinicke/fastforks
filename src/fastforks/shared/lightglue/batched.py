@@ -13,8 +13,8 @@ set and gets its assignment head `log_assignment[i]` there; pruning drops its to
 `prepare(net, half=True)` (CUDA): the transformer's GEMMs take float16 inputs and weights with float32 accumulation,
 on a float32 residual stream (with a float16 copy as the GEMM input); the attention runs on float16 as upstream's.
 Without it the GEMMs are float32 as upstream's. Results agree with the per-pair forward up to float rounding.
-`prepare(net, half=True, fused=True, hacc=True)` (kernels mode in float16): the GEMMs accumulate in float16 with their
-biases in the epilogue (`vit_gemm`; the self attention's rotary encoding too) and the attention multiplies P V with
+`prepare(net, half=True, fused=True, hacc=True)` (kernels mode in float16): the GEMMs run on `vit_gemm` with their
+biases in the epilogue (the self attention's rotary encoding too) and the attention multiplies P V with
 float16 accumulation (`flash_hacc.varlen`, float32 scores), on the same float32 residual stream.
 """
 
@@ -44,7 +44,6 @@ _FLASH_FLAGS = (0.0, False, False)  # varlen flash: dropout, causal, debug mask
 _HEAD_DIM, _FFN_WIDTH = 64, 512  # `lightglue_ops`' shapes
 _TOKEN_BYTES = 4096  # CUDA: pairs per packed forward while their tokens' layer working set fits in L2 at this size
 _CHUNK = 256  # tokens per block of `lightglue_ops.adapt` and `compact`
-_FLASH_TILES = 1  # `flash_hacc.varlen`: 64-row query tiles per block
 
 Features = tuple[dict[str, torch.Tensor], dict[str, torch.Tensor]]  # upstream's `image0`, `image1` dicts
 Match = tuple[torch.Tensor, torch.Tensor]  # `[S, 2]` keypoint index pairs, `[S]` scores
@@ -179,8 +178,8 @@ def prepare(net: LightGlue, *, half: bool = False, fused: bool = False, hacc: bo
     float32 as upstream. `fused` (with `half`, 64-wide heads, 256-wide descriptors): the rotary split, the FFN's
     LayerNorm + GELU and the residual add in `lightglue_ops` kernels, with the GEMM biases (`mm` instead of `addmm`;
     cuBLAS can pick another kernel for it, so results may differ in the last bits), and the early stop / pruning step
-    in two (same bits). `hacc` (with `fused`): the transformer's GEMMs and attention with float16 accumulation
-    (`vit_gemm`, `flash_hacc`; not the same bits, the float16 run dtype's path).
+    in two (same bits). `hacc` (with `fused`): the transformer's GEMMs on `vit_gemm`, its attention on
+    `flash_hacc` (not the same bits, the float16 run dtype's path).
     """
     with torch.no_grad():
         return Weights(net, half=half, fused=fused, hacc=hacc)
@@ -376,7 +375,7 @@ class _Packed:
         gemm, s = self.w.gemm, len(self.lens)
         rope = (self.cos.view(t, 2, -1), t, 0, 1.0)
         q, k, v = gemm.gemm(self._gemm_in(), layer.qkv_w, layer.qkv_b, rope=rope).view(t, 3, self.w.heads, -1).unbind(1)
-        context = self.w.flash.varlen(q, k, v, self.cu, self.cu[:s], self.own, max(self.lens), tiles=_FLASH_TILES)
+        context = self.w.flash.varlen(q, k, v, self.cu, self.cu[:s], self.own, max(self.lens))
         gemm.gemm(context.view(t, c), layer.out_w, layer.out_b, out=cast("torch.Tensor", self.xh)[:, c:])
         self._ffn(layer.ffn[0])
 
@@ -386,7 +385,7 @@ class _Packed:
         gemm, s = self.w.gemm, len(self.lens)
         y = gemm.gemm(self._gemm_in(), layer.cx_w, layer.cx_b)  # [T, 2C]: to_qk | to_v
         qk, v = y.view(t, 2, self.w.heads, -1).unbind(1)
-        message = self.w.flash.varlen(qk, qk, v, self.cu, self.cuk[:s], self.used, max(self.lens), tiles=_FLASH_TILES)
+        message = self.w.flash.varlen(qk, qk, v, self.cu, self.cuk[:s], self.used, max(self.lens))
         gemm.gemm(message.view(t, c), layer.to_w, layer.to_b, out=cast("torch.Tensor", self.xh)[:, c:])
         self._ffn(layer.ffn[1])
 

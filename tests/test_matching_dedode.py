@@ -97,6 +97,37 @@ def test_detector_packs_context_after_bilinear_resize(size: tuple[int, int]) -> 
     torch.testing.assert_close(actual, expected, rtol=0, atol=0)
 
 
+@pytest.mark.gpu
+@pytest.mark.parametrize("folded", [False, True])  # LoMa folds its BatchNorms
+@torch.inference_mode()
+def test_kernel_refiner_matches_the_module(*, folded: bool) -> None:
+    """A conv for each map instead of a joined one, the ReLUs, the residual and its factor inside the convs."""
+    from fastforks.matching._dedode_kernels import prepare  # noqa: PLC0415
+    from fastforks.matching.models.dedode.model import fold_batch_norms  # noqa: PLC0415
+    from fastforks.shared.dedode import VGG11_BN, Detector  # noqa: PLC0415
+
+    torch.manual_seed(5)
+    zoo = {"8": (512, 32, 16), "4": (272, 24, 8), "2": (136, 16, 8), "1": (72, 16, 1)}
+    net = Detector((zoo, 2), VGG11_BN).eval().cuda()
+    for m in net.modules():
+        if isinstance(m, torch.nn.BatchNorm2d):
+            m.weight.uniform_(0.5, 1.5)
+            m.bias.normal_()
+            m.running_mean.normal_()
+    maps = [
+        (torch.randn(1, 512, 9, 7).cuda(), None),
+        (torch.randn(1, 256, 9, 7).cuda(), torch.randn(1, 16, 9, 7).cuda()),
+    ]
+    layers = [net.decoder.layers[s] for s in ("8", "4")]
+    want = [layer(*m) for layer, m in zip(layers, maps, strict=True)]
+    if folded:
+        fold_batch_norms(net)
+    prepare(net, torch.device("cuda", 0))
+    for layer, m, y in zip(layers, maps, want, strict=True):
+        half = [None if v is None else v.half().contiguous(memory_format=torch.channels_last) for v in m]
+        torch.testing.assert_close(layer(*half).float(), y, rtol=0, atol=2e-3 * y.abs().max().item())
+
+
 @pytest.mark.parametrize("ref", ["dedode-v2-g", "loma-b", "loma-r", "loma-l", "loma-g"])
 def test_dino_rejects_partial_patches_before_loading_weights(ref: str) -> None:
     from fastforks._core.errors import OptionsError  # noqa: PLC0415

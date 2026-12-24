@@ -39,7 +39,7 @@ mlx_dtypes = ["float32", "float16"]
 # (tools/golden/cas_gwcnet.py, patches/cas-gwcnet-align-corners.patch).
 
 [modes.kernels]
-kernels = ["cfnet_volume", "igev", "cutlass_conv", "cudnn_hacc", "stereo_regress"]
+kernels = ["cfnet_volume", "igev", "cudnn_hacc", "fvm_conv", "stereo_regress", "torch_resize"]
 
 # Upstream also links a KITTI 2015 fine-tuned Cas-GwcNet-c: not added.
 

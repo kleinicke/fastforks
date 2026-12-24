@@ -22,7 +22,7 @@ from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
 from fastforks.shared.pil_resize import pil_bicubic, pil_bicubic_cuda
 
-from .lean import AddLN, LeanDecoding, torch_add_ln, window_norm_add_ln
+from .lean import AddLN, LeanDecoding, fused_add_ln, torch_add_ln
 from .net import IMAGE, PARSeq
 from .params import CHARSET, Params
 
@@ -136,13 +136,13 @@ class Portable(Runner):
 
 
 class Kernels(Portable):
-    """Fixed-point CUDA resampling; the residual add + LayerNorm pairs of the CUDA decoding on `window_norm` (fp16)."""
+    """Fixed-point CUDA resampling; the residual add + LayerNorm pairs of the CUDA decoding on `torch_ln` (fp16)."""
 
     fused_resize = True
     module = Runner.module
 
     def _add_ln(self) -> AddLN:
-        return window_norm_add_ln() if self.dtype == torch.float16 else torch_add_ln
+        return fused_add_ln if self.dtype == torch.float16 else torch_add_ln
 
 
 class _Decoding(Portable):

@@ -29,21 +29,21 @@ checkpoints. `from_pretrained` ignores the weight repo, `filename`, `cache_dir` 
 from the fastforks model cache). `FASTFORKS_COMMERCIAL_ONLY=1` blocks the non-commercial ones.
 """
 
-# ruff: noqa: PLR0917, PLR0913, PLR0912, C901, FBT001, FBT002 - signatures copied from the original library
+# ruff: noqa: PLR0917, PLR0913, FBT001, FBT002 - signatures copied from the original library
 
 from __future__ import annotations
 
-import colorsys
 import math
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 import numpy as np
 import torch
 import torch.nn.functional as tf
-from PIL import Image, ImageDraw
+from PIL import Image
 
 from fastforks._core.errors import ArgumentError
 from fastforks._core.netsize import check_network_size
+from fastforks.pose._openpose import draw_pose as _draw_pose
 
 if TYPE_CHECKING:
     from fastforks.detection import DetectionResult
@@ -371,66 +371,6 @@ class ZoeDetector(_DepthDetector):
         vmin, vmax = np.percentile(d.numpy(), [2, 85])
         d = 1.0 - (d - vmin) / (vmax - vmin if vmax > vmin else 1.0)
         return _out(d.clamp(0, 1), _target_size(*img.shape[:2], image_resolution), output_type)
-
-
-# OpenPose BODY_18 limbs (1-based in the original), colours and the hand skeleton
-_LIMBS = [(2, 3), (2, 6), (3, 4), (4, 5), (6, 7), (7, 8), (2, 9), (9, 10), (10, 11), (2, 12), (12, 13),
-          (13, 14), (2, 1),
-          (1, 15), (15, 17), (1, 16), (16, 18)]  # fmt: skip
-_COLORS = [(255, 0, 0), (255, 85, 0), (255, 170, 0), (255, 255, 0), (170, 255, 0), (85, 255, 0), (0, 255, 0),
-           (0, 255, 85),
-           (0, 255, 170), (0, 255, 255), (0, 170, 255), (0, 85, 255), (0, 0, 255), (85, 0, 255), (170, 0, 255),
-           (255, 0, 255), (255, 0, 170), (255, 0, 85)]  # fmt: skip
-_HAND = [(0, 1), (1, 2), (2, 3), (3, 4), (0, 5), (5, 6), (6, 7), (7, 8), (0, 9), (9, 10), (10, 11), (11, 12), (0, 13),
-         (13, 14), (14, 15), (15, 16), (0, 17), (17, 18), (18, 19), (19, 20)]  # fmt: skip
-_BODY_18 = (0, -1, 6, 8, 10, 5, 7, 9, 12, 14, 16, 11, 13, 15, 2, 1, 4, 3)  # COCO-17 index of each OpenPose point
-
-
-def _draw_pose(
-    xy: np.ndarray, c: np.ndarray, size: tuple[int, int], *, body: bool, hands: bool, face: bool, thr: float,
-) -> np.ndarray:  # fmt: skip
-    """OpenPose-style picture on black: `xy` `[P, 133, 2]` pixels of the output image, `c` `[P, 133]` scores."""
-    h, w = size
-    canvas = Image.new("RGB", (w, h))
-    dr = ImageDraw.Draw(canvas)
-    for kp, sc in zip(xy, c, strict=True):
-        order = [max(k, 0) for k in _BODY_18]
-        b, bs = kp[order].copy(), sc[order].copy()
-        b[1], bs[1] = (kp[5] + kp[6]) / 2, min(sc[5], sc[6])
-        if body:
-            for (i, j), col in zip(_LIMBS, _COLORS, strict=False):
-                if bs[i - 1] < thr or bs[j - 1] < thr:
-                    continue
-                (x0, y0), (x1, y1) = b[i - 1], b[j - 1]
-                length = math.hypot(x1 - x0, y1 - y0)
-                ang = math.atan2(y1 - y0, x1 - x0)
-                ca, sa = math.cos(ang), math.sin(ang)
-                pts = []
-                for t in np.linspace(0, 2 * math.pi, 24, endpoint=False):  # ellipse (length / 2, 4) around the midpoint
-                    ex, ey = length / 2 * math.cos(t), 4 * math.sin(t)
-                    pts.append(((x0 + x1) / 2 + ex * ca - ey * sa, (y0 + y1) / 2 + ex * sa + ey * ca))
-                dr.polygon(pts, fill=tuple(int(v * 0.6) for v in col))
-            for k in range(18):
-                if bs[k] >= thr:
-                    x, y = b[k]
-                    dr.ellipse([x - 4, y - 4, x + 4, y + 4], fill=_COLORS[k])
-        if hands:
-            for sl in (slice(91, 112), slice(112, 133)):
-                p, s = kp[sl], sc[sl]
-                for e, (i, j) in enumerate(_HAND):
-                    if s[i] >= thr and s[j] >= thr:
-                        r, g, bl = colorsys.hsv_to_rgb(e / len(_HAND), 1, 1)
-                        dr.line([tuple(p[i]), tuple(p[j])], fill=(int(r * 255), int(g * 255), int(bl * 255)), width=2)
-                for k in range(21):
-                    if s[k] >= thr:
-                        x, y = p[k]
-                        dr.ellipse([x - 4, y - 4, x + 4, y + 4], fill=(0, 0, 255))
-        if face:
-            for k in range(23, 91):
-                if sc[k] >= thr:
-                    x, y = kp[k]
-                    dr.ellipse([x - 3, y - 3, x + 3, y + 3], fill=(255, 255, 255))
-    return np.asarray(canvas)
 
 
 class _PoseBase(_Detector):

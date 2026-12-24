@@ -10,13 +10,14 @@ import torch
 
 from fastforks._core.kernels import cubin_library
 
+MAX_LEVELS = 4
+STRUCTS = {"Levels": "piiilllll" * MAX_LEVELS}  # by-value kernel parameter structs (checked by tests/test_kernels.py)
 SIGNATURES = {
-    "detr_deform": "pppppiiiiiilf" + "piiilllll" * 4,
+    "detr_deform": "pppppiiiiiilf" + STRUCTS["Levels"],
     "prepare_pass1": "ppppiiiiil",
     "prepare_pass2": "ppppiiiiiil",
 }
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
-MAX_LEVELS = 4
 MAX_POINTS = 64  # per head, all levels
 
 

@@ -51,7 +51,7 @@ mps_dtypes = ["float32"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["msda", "torch_ln", "fvm_seg"]
+kernels = ["msda", "torch_ln", "fvm_seg", "fvm_conv", "flash_hacc", "torch_resize"]
 
 [output]
 label_set = "coco-80"  # the default queries; `text=` replaces them per call

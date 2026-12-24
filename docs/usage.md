@@ -449,7 +449,7 @@ reference code is recorded (the "Parity" rows of the model pages).
 | `mode` | runs on | what you get |
 |---|---|---|
 | `"portable"` | CPU, CUDA, Apple silicon ([MPS](#apple-silicon-mps)), other PyTorch devices where the network's ops exist | the original network in plain PyTorch, checked against the reference |
-| `"kernels"` (CUDA) | NVIDIA GPU, compute capability >= 8.0, [driver 580 or newer for all models](OTHER_GPUS.md#what-runs-where) | our CUDA kernels, faster than portable ([benchmarks](benchmarks.md) per model); memory is similar, sometimes higher. Raises `BackendUnavailableError` (its subclass `KernelUnavailableError` for a missing GPU or binary) with the reason if it cannot run here; never falls back silently |
+| `"kernels"` (CUDA) | NVIDIA GPU, compute capability >= 8.0, [driver 525 or newer, on Windows 580](OTHER_GPUS.md#what-runs-where) | our CUDA kernels, faster than portable ([benchmarks](benchmarks.md) per model); memory is similar, sometimes higher. Raises `BackendUnavailableError` (its subclass `KernelUnavailableError` for a missing GPU or binary) with the reason if it cannot run here; never falls back silently |
 | `"kernels"` (Metal) | Apple silicon, macOS, the families listed under [Apple silicon](#apple-silicon-mps) | Metal kernels, compiled on the device on first use; same error behaviour: a family without them raises `BackendUnavailableError` on `device="mps"`, it is never replaced by MLX |
 | either, with `device="mlx"` | Apple silicon, the `mlx` extra, the families with an [MLX port](#apple-silicon-mlx) | the same network through Apple's MLX instead of PyTorch MPS; `kernels` adds Metal kernels run by MLX. A family without a port raises `BackendUnavailableError` |
 | `"auto"` (default) | anywhere | `kernels` if it can run and the recorded measurements prefer it for this model, else `portable` (a few plain ViT classifiers gain nothing from kernels); on `device="mps"` it may also take the model's MLX port ([what auto picks on a Mac](#what-auto-picks-on-a-mac)). The choice is logged once per load (WARNING if kernels fails on a CUDA device, else INFO) and recorded in `result.backend` |
@@ -497,8 +497,8 @@ activations, outputs and other processes. If the budget is too large, inference 
 
 Precision of `kernels` (CUDA): the card's `kernels` dtype (float16; bfloat16 for one family; see the
 [table](OTHER_GPUS.md#what-each-family-runs-on)); some heads and box / mask steps stay float32 (noted on the card).
-Families that list `cudnn_hacc` also accumulate convolutions in float16: faster on GeForce, a larger error than portable
-float16. Each family's GPU golden tolerances ("Parity" on the model pages) bound the error. On MPS the Metal `kernels`
+Our convolution and matrix kernels sum in float16 with a correction every few steps, which is fast on GeForce and nearly
+as exact as float32 sums. Each family's GPU golden tolerances ("Parity" on the model pages) bound the error. On MPS the Metal `kernels`
 run float16 for stereo and float32 for MoGe-3 and VGGT.
 
 Every model is checked against reference outputs: saved results of the original code at a pinned commit, which the
@@ -539,8 +539,8 @@ One name per concept across families; the old (upstream) names are accepted as a
 
 Options are checked at load (`OptionsError`) against the bounds and choices on the card, the same ones
 `fastforks info MODEL` and the model pages list (e.g. MoGe `resolution_level` 0 to 9). Options marked "speed only"
-(`cuda_graphs`) give the same results up to floating-point rounding, "precision only" (`fp16_accumulate`,
-`fp32_accumulate`) trade accuracy against speed; all others change the outputs.
+(`cuda_graphs`) give the same results up to floating-point rounding, "precision only" (`fp16_accumulate`)
+trade accuracy against speed; all others change the outputs.
 
 What a model takes and returns, without loading weights: `depth.model_card("moge-2-vitl-normal").contract()` lists the
 inputs (required, optional or unused: e.g. `intrinsics`, `depth_range`, prompts), the outputs with units and pixel /
@@ -1397,9 +1397,8 @@ for frame in frames:  # numpy HWC uint8, torch or PIL; keep the size fixed, call
     boxes = det(frame, score_threshold=0.5)  # score threshold can be overridden per call
 ```
 
-`kernels` can keep cuDNN plans and eligible CUDA graphs per input size. A stream of many different sizes can grow
-reserved memory, up to 512 cuDNN plans and a per-model cap on graphs. Fixed sizes or a few size buckets limit that
-growth. `del model; gc.collect(); torch.cuda.empty_cache()` releases a model's share. Host RSS of a GPU process is mostly the CUDA / cuDNN libraries
+`kernels` keeps CUDA graphs for repeated input sizes. A stream of many different sizes can grow reserved memory, up to a
+per-model cap on graphs. Fixed sizes or a few size buckets limit that growth. `del model; gc.collect(); torch.cuda.empty_cache()` releases a model's share. Host RSS of a GPU process is mostly the CUDA / cuDNN libraries
 (about 1.1 GB for plain PyTorch with one conv and one GEMM, 2.3 GB for a detection model).
 
 CPU-only install: take PyTorch's CPU wheel first (`pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu`; take torchvision from the same index, the PyPI one is a CUDA build that breaks against `torch+cpu`), then `pip install fastforks-core`: the lean
@@ -1453,9 +1452,9 @@ allocation (GPU buffers only); on the CPU no memory.
 
 | | portable | kernels (CUDA) |
 |---|---|---|
-| OS | Linux, macOS (Apple silicon, [MPS](#apple-silicon-mps)), any PyTorch platform | Linux x86-64 (glibc >= 2.34), [Windows](#windows) x64; [driver 580 or newer, some models from 525 on](OTHER_GPUS.md#what-runs-where) |
-| GPU | CPU, CUDA, MPS (validated); other PyTorch devices untested | NVIDIA sm_80 or newer: RTX 30, 40, 50 series, A100, H100, B200 |
-| RTX 20 / GTX 16 (sm_75) | works | no binary: `auto` uses portable, `mode="kernels"` raises |
+| OS | Linux, macOS (Apple silicon, [MPS](#apple-silicon-mps)), any PyTorch platform | Linux x86-64 (glibc >= 2.34), [Windows](#windows) x64; [driver 525 or newer, on Windows 580](OTHER_GPUS.md#what-runs-where) |
+| GPU | CPU, CUDA, MPS (validated); other PyTorch devices untested | NVIDIA with tensor cores: RTX 20, 30, 40, 50 series, T4, A100, H100, B200 |
+| GTX 16 and older | works | none: `auto` uses portable, `mode="kernels"` raises |
 | Python / PyTorch | 3.10-3.14, torch >= 2.8 | same |
 
 The `kernels` column is the CUDA kernels; on Apple silicon the Metal kernels run for some families ([Apple silicon](#apple-silicon-mps)), and a few families also run through Apple's MLX ([MLX](#apple-silicon-mlx): Apple silicon, the `mlx` extra). Kernels were tuned and measured on an RTX 5060 Ti only; see [Other GPUs](OTHER_GPUS.md). Before Ampere, bfloat16 is

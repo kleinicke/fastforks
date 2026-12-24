@@ -18,8 +18,7 @@ import torch
 from torch import nn
 
 from fastforks._core.errors import BackendUnavailableError
-from fastforks._core.patch import override
-from fastforks.kernels import fastbb, torch_ln
+from fastforks.kernels import fastbb
 from fastforks.shared.instance_norm import fuse_nmrf_encoder
 
 from ..net.inference import LN16, forward, prepare
@@ -105,19 +104,7 @@ def prepare_kernels(model: nn.Module, device: torch.device) -> nn.Module:
             m.half()
     model.to(device)
     fuse_nmrf_encoder(model)
-    if device.type == "cuda":
-        torch_ln.load(device)
-        for m in model.modules():
-            if isinstance(m, LN16):
-                override(m, _ln16_forward)
     return model
-
-
-def _ln16_forward(mod: LN16, x: torch.Tensor) -> torch.Tensor:
-    """`LN16` over the last dim through `torch_ln` (the same bits as ATen's fp16 layer norm, faster on Orin)."""
-    if x.dtype != torch.float16:
-        return LN16.forward(mod, x)
-    return torch_ln.norm(x, mod.weight, mod.bias, mod.eps)
 
 
 @torch.no_grad()

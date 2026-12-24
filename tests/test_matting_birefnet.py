@@ -15,7 +15,7 @@ from fastforks._core import registry
 from fastforks._core.errors import KernelUnavailableError
 from fastforks._core.half import fp16_accumulate
 from fastforks._core.upload import capture_uploads
-from fastforks.kernels import vit_gemm, window_norm
+from fastforks.kernels import torch_ln, vit_gemm
 from fastforks.matting.models.birefnet import model
 from fastforks.matting.models.birefnet.net.birefnet import SUM_CAT, _cat_tail, _sum, image2patches
 from fastforks.matting.models.birefnet.net.modules.aspp import _ASPPModuleDeformable
@@ -171,25 +171,23 @@ def test_swin_gemm_path_is_as_close_as_the_modules() -> None:
 @pytest.mark.gpu
 @torch.inference_mode()
 def test_swin_norm_path_is_as_close_as_the_modules() -> None:
-    """`fast(norm=window_norm)` (BiRefNet, BEN2, InSPyReNet): every LayerNorm on `window_norm`, the shifted blocks'
-    roll, window gather and padding inside their two norms, as close to the fp32 network as the modules' fp16
-    LayerNorms (padded windows and shifts: 72 x 88 input)."""
+    """`fast(norm=torch_ln)` (BiRefNet, BEN2, InSPyReNet): the blocks' roll, window gather and padding inside their two
+    norms, as close to the fp32 network as the modules' fp16 LayerNorms (padded windows and shifts: 72 x 88 input)."""
     try:
-        if not window_norm.shifts(torch.device("cuda")):
-            pytest.skip("window_norm build without the shifted-window kernels")
+        torch_ln.load(torch.device("cuda"))
     except KernelUnavailableError as e:
         pytest.skip(str(e))
     calls = []
 
-    def spy(name):  # records the call and forwards to `window_norm.<name>`
+    def spy(name):  # records the call and forwards to `torch_ln.<name>`
         def call(*args, **kwargs):
             calls.append((name, kwargs.get("shift", 0)))
-            return getattr(window_norm, name)(*args, **kwargs)
+            return getattr(torch_ln, name)(*args, **kwargs)
 
         return call
 
-    funcs = {n: spy(n) for n in ("layer_norm_windows", "add_layer_norm", "layer_norm")}
-    norm = types.SimpleNamespace(supported=window_norm.supported, shifts=window_norm.shifts, **funcs)
+    funcs = {n: spy(n) for n in ("layer_norm_windows", "add_layer_norm")}
+    norm = types.SimpleNamespace(fits_windows=torch_ln.fits_windows, **funcs)
     torch.manual_seed(0)
     nets = [
         SwinTransformer(embed_dim=64, depths=[2, 2], num_heads=[2, 4], window_size=4, out_indices=(0, 1))
@@ -205,10 +203,9 @@ def test_swin_norm_path_is_as_close_as_the_modules() -> None:
     fast(kern.half(), norm=norm)  # ty: ignore[invalid-argument-type]
     x = torch.randn(1, 3, 72, 88, device="cuda")
     want, got_plain, got_kern = ref(x), plain(x.half()), kern(x.half())
-    # 4 blocks (2 shifted by 2): both norms each; patch embedding, one patch merging, two stage outputs
+    # 4 blocks (2 shifted by 2): both norms each
     assert sorted(calls) == sorted(
         [("layer_norm_windows", 0), ("layer_norm_windows", 2), ("add_layer_norm", 0), ("add_layer_norm", 2)] * 2
-        + [("layer_norm", 0)] * 4
     )
     for w, p, k in zip(want, got_plain, got_kern, strict=True):
         err_plain, err_kern = (p.float() - w).abs(), (k.float() - w).abs()

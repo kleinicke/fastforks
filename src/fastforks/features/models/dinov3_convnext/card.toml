@@ -38,7 +38,7 @@ mps_dtypes = ["float32", "float16"]
 [modes.kernels]
 mlx_kernels = ["cnn_mlx"]
 mlx_dtypes = ["float32", "float16"]
-kernels = ["fs", "fvm_conv", "fvm_seg"]  # _optimize.conv_ops (fvm_conv) + fvm_seg: the only libraries this family imports
+kernels = ["dw_conv", "fvm_conv", "fvm_seg", "torch_ln", "torch_resize"]  # _optimize.conv_ops (fvm_conv) + fvm_seg
 
 [[papers]]
 title = "DINOv3"

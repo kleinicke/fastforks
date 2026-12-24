@@ -14,9 +14,9 @@ Both follow upstream `DefaultPredictor` + `GeneralizedRCNN.inference` (model-zoo
   (`grid_sample`) and thresholded at 0.5 (CPU: per box, CUDA: whole image in 1 GB chunks, as upstream)
 
 Portable runs the convolutions and FCs in float16 on CUDA (channels-last; FrozenBatchNorm folded); ROIAlign, box
-decoding, NMS and mask pasting stay float32 (box coordinates need float32). Kernels runs the 8-aligned dense convs
-(ResNet, FPN, RPN, mask head) as `fvm_conv` implicit GEMMs with bias / residual / ReLU in the epilogue, the 3-channel
-stem as an fp16-accumulate cuDNN conv (`cudnn_hacc`) and the box head with fp16-accumulate GEMMs. On Apple MLX
+decoding, NMS and mask pasting stay float32 (box coordinates need float32). Kernels runs each conv
+(ResNet, FPN, RPN, mask head) with its bias / residual / ReLU as one fused kernel (`cudnn_hacc`) and the box head on
+fused GEMMs. On Apple MLX
 (`MlxPortable`) the network, ROIAlign (one Metal kernel over the levels) and the heads are `mlx_net`'s; the selection
 between them (`_Select`: top-k, box decoding, NMS, mask pasting) is the same PyTorch code on the CPU.
 """
@@ -30,13 +30,13 @@ import torch
 import torch.nn.functional as F
 
 from fastforks._core.checkpoint import NUMPY_ARRAYS
-from fastforks._core.half import fp16_accumulate
 from fastforks._core.upload import device_tensor
 from fastforks.detection._convs import Convs, FusedConvs, upsample2x
 from fastforks.detection._ops import ops
 from fastforks.detection._runner import Forward, Runner
 from fastforks.kernels import cudnn_hacc, detr_ops
 from fastforks.shared import mlx_wrap
+from fastforks.shared.activations import linear_relu
 from fastforks.shared.pil_resize import pil_passes, resize_rgb_levels
 
 from .net import Rcnn, fold_frozen_bn
@@ -406,8 +406,8 @@ class _Rcnn(_Select):
 
     def _box_head(self, x: torch.Tensor) -> torch.Tensor:
         bh = self.net.roi_heads.box_head
-        x = F.relu_(F.linear(x.flatten(1).to(self.dt), bh.fc1.weight, bh.fc1.bias))
-        return F.relu_(F.linear(x, bh.fc2.weight, bh.fc2.bias)).float()
+        x = linear_relu(bh.fc1, x.flatten(1).to(self.dt))
+        return linear_relu(bh.fc2, x).float()
 
     def _detections(
         self, levels: list[torch.Tensor], proposals: torch.Tensor, size: tuple[int, int], threshold: float
@@ -423,13 +423,13 @@ class _Rcnn(_Select):
         if mh is None:
             msg = f"{self.ctx.variant.ref} has no mask head"
             raise RuntimeError(msg)
-        if boxes.shape[0] == 0:  # no detections: the fused cuDNN / fp16-accumulate convs reject an empty batch
+        if boxes.shape[0] == 0:  # no detections: nothing to run
             side = 2 * self.ctx.params.mask_pool
             return levels[0].new_zeros(0, 1, side, side)
         x = self._input(pool(levels, boxes, self.ctx.params.mask_pool, self.tv))
         for c in mh.convs():
             x = self.cv.conv_relu(c, x)
-        x = F.relu_(F.conv_transpose2d(x, mh.deconv.weight, mh.deconv.bias, stride=2))
+        x = self.cv.deconv_relu(mh.deconv, x)
         logits = Convs.conv(self.cv, mh.predictor, x).float()
         return logits[torch.arange(logits.shape[0], device=logits.device), classes][:, None].sigmoid()
 
@@ -469,12 +469,14 @@ class Portable(_Rcnn):
 
 
 class Kernels(_Rcnn):
-    """cuDNN fused conv + ReLU (+ residual), fp16-accumulate convs (`cudnn_hacc`) and GEMMs."""
+    """Fused conv + ReLU (+ residual) (`cudnn_hacc`) and GEMMs."""
 
     def __init__(self, ctx: Context) -> None:
         """Build the network, load `cudnn_hacc` and `fvm_conv`."""
         super().__init__(ctx)
         self.cv = FusedConvs(cudnn_hacc.load(ctx.device), ctx.device)
+        if (mask := self.net.roi_heads.mask_head) is not None:
+            cudnn_hacc.fuse_deconv(mask.deconv)
         self._resize = None  # `torch_resize` where the card lists it: the input in one launch, from uint8 images
         if "torch_resize" in ctx.card.kernel_libs_on(ctx.device):
             from fastforks.kernels import torch_resize  # noqa: PLC0415 - optional kernel library
@@ -507,11 +509,6 @@ class Kernels(_Rcnn):
         out = torch.empty(shape, device=x.device, dtype=self.dt, memory_format=self.mf).zero_()
         torch.sub(x.flip(1).mul_(255).round_(), mean.view(1, 3, 1, 1), out=out[:, :, :h, :w])
         return out, size
-
-    def __call__(self, image: torch.Tensor, score_threshold: float) -> dict[str, torch.Tensor]:
-        """As portable, with fp16-accumulate cuBLAS GEMMs for the box head."""
-        with fp16_accumulate():
-            return super().__call__(image, score_threshold)
 
 
 RUNNERS = {"portable": Portable, "kernels": Kernels}

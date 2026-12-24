@@ -8,7 +8,6 @@ import torch.nn.functional as F
 from .corr import CorrBlock
 from .extractor import ResNetFPN16x, WeightsEnum
 from .gma import Attention
-from .layer import conv3x3
 from .update import GMAUpdateBlock
 from .utils import InputPadder, coords_grid
 
@@ -48,7 +47,7 @@ class MEMFOF(nn.Module):  # fastforks: no PyTorchModelHubMixin
 
         self.cnet = ResNetFPN16x(9, dim * 2, backbone, backbone_weights)
 
-        self.init_conv = conv3x3(2 * dim, 2 * dim)
+        self.init_conv = nn.Conv2d(2 * dim, 2 * dim, kernel_size=3, padding=1)
 
         self.upsample_weight = nn.Sequential(
             nn.Conv2d(dim, dim * 2, 3, padding=1),

@@ -334,6 +334,7 @@ def test_pose_batch_size_passes_each_images_boxes(pack: Any, monkeypatch: pytest
     class Result:
         keypoints = torch.tensor([[[1.0, 1.0], [2.0, 2.0]]])
         keypoint_scores = torch.tensor([[0.9, 0.8]])
+        keypoint_names = ("a", "b")
         skeleton = ((0, 1),)
 
         def to_list(self) -> list[dict[str, Any]]:
@@ -478,14 +479,14 @@ def test_errors_name_the_backend_input(pack: Any) -> None:
     import fastforks  # noqa: PLC0415
 
     nodes = pack.nodes
-    err = fastforks.KernelUnavailableError("cutlass_conv", "no binary", model="psmnet")
+    err = fastforks.KernelUnavailableError("gru_conv", "no binary", model="psmnet")
     with pytest.raises(fastforks.KernelUnavailableError) as info, nodes.node_errors():
         raise err
     assert str(info.value) == (
-        "psmnet (backend='kernels'): kernel library 'cutlass_conv' unavailable: no binary; use backend='auto' to fall"
+        "psmnet (backend='kernels'): kernel library 'gru_conv' unavailable: no binary; use backend='auto' to fall"
         " back to portable"
     )
-    assert info.value.library == "cutlass_conv"
+    assert info.value.library == "gru_conv"
     assert nodes.backend_words("padding_mode='zeros', mode='portable'") == "padding_mode='zeros', backend='portable'"
     assert nodes.backend_words("or device='mlx' (its Apple MLX port)") == "or backend='mlx' (its Apple MLX port)"
     msg = "mode='x'"
@@ -529,6 +530,10 @@ def test_licence_errors_in_each_pack(pack: Any) -> None:
         text = nodes.node_words(dep, str(dep), commercial_only=commercial_only)
         assert '`python_embeded\\python.exe -m pip install -U "fastforks-core[timm]"`' in text
         assert "non-commercial" not in text  # a permissive extra: no licence words
+
+    # with the `fastforks` metapackage installed the library names its extras; the nodes always name the core's
+    old = fastforks.MissingDependencyError("x needs timm, which is not installed: pip install 'fastforks[timm]'")
+    assert '`python_embeded\\python.exe -m pip install "fastforks-core[timm]"`' in nodes.node_words(old, str(old))
 
     only = fastforks.LicenceError("x: commercial use is 'no', and FASTFORKS_COMMERCIAL_ONLY=1 refuses models")
     assert nodes.node_words(only, str(only)) == str(only)  # the user's own commercial-only switch: nothing to add
@@ -793,6 +798,8 @@ def test_pack_metadata() -> None:
     """Both packs: registry metadata, their own requirements, no env-var or .bat instructions; the licence notice."""
     import tomllib  # noqa: PLC0415
 
+    import build_dists  # noqa: PLC0415 - tools/
+
     meta = {d.name: tomllib.loads((d / "pyproject.toml").read_text(encoding="utf-8")) for d in (PACK, COMMERCIAL_PACK)}
     assert {d: m["project"]["name"] for d, m in meta.items()} == {
         "comfyui": "fastforks",
@@ -813,17 +820,25 @@ def test_pack_metadata() -> None:
     # the packs call API of this version (`registry.allow_noncommercial`, `device="mlx"`): no older core satisfies;
     # MLX (the `mlx` backends, and what `auto` picks on a Mac) as fastforks-core's `mlx` extra asks for it
     deps = meta["comfyui"]["project"]["dependencies"]
-    assert [deps[0], deps[-1]] == [f"fastforks>={core}", mlx]
+    assert [deps[0], deps[-1]] == [f"fastforks-core[nc,timm,torchvision]>={core}", mlx]
     # the SfM node (pycolmap: wheels for Windows / Linux x86_64 and macOS arm64 only), the Volume node (nibabel) and
     # Scan codes (tapirscan: no Windows arm64 wheel)
     extra = deps[1:-1]
     assert [e.split(">=")[0] for e in extra] == ["pycolmap", "nibabel", "tapirscan"]
     assert all(sys_platform in extra[0] for sys_platform in ("win32", "linux", "darwin")), extra[0]
     assert meta["comfyui-commercial"]["project"]["dependencies"] == [
-        f"fastforks-core[timm,transformers]>={core}",
+        f"fastforks-core[timm,torchvision]>={core}",
         *extra,
         mlx,
     ]
+    # also not through fastforks-nc: no onnxruntime (the CPU package overwrites the onnxruntime-gpu of other packs) and
+    # no transformers (>= 5.19 upgrades it under the packs that run with an older one)
+    extras = dict(project["optional-dependencies"])
+    dists = tomllib.loads((PACK.parents[1] / "dists.toml").read_text(encoding="utf-8"))
+    extras["nc"] = build_dists.library_requirements(dists["fastforks-nc"], extras)
+    for m in meta.values():
+        picked = m["project"]["dependencies"][0].split("[")[1].split("]")[0].split(",")
+        assert not [r for e in picked for r in extras[e] if r.startswith(("onnx", "transformers"))]
     assert {m["project"]["version"] for m in meta.values()} == {core}
     assert meta["comfyui-commercial"]["tool"]["comfy"]["DisplayName"].endswith("(commercial use)")
     assert meta["comfyui-commercial"]["tool"]["comfy"]["includes"] == ["fastforks_comfyui", "example_workflows"]
@@ -892,6 +907,43 @@ def test_outputs_are_named_and_defaults_are_listed(pack: Any, monkeypatch: pytes
                 assert pack.nodes.model_id(inputs[name][1]["default"]) == want, (key, name)
 
 
+def test_default_models_need_only_what_the_packs_install(pack: Any) -> None:
+    """A node works right after the install; the exceptions have no model of their kind without transformers."""
+    only = {("Parse", "model"), ("TextQuery", "model"), ("VisionLanguage", "model"), ("RemoveObjects", "detector")}
+    needy = set()
+    for key, node, _ in pack.nodes._NODES:
+        for name, dropdown in node.dropdowns().items():
+            for mid in filter(None, (dropdown.DEFAULT, dropdown.COMMERCIAL_DEFAULT)):
+                if not set(pack.nodes.fastforks.model_card(mid).extras) <= {"timm", "torchvision"}:
+                    needy.add((key, name))
+    assert needy == only
+
+
+def test_a_model_without_its_library_says_how_to_install_it(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """An older transformers (ComfyUI installs its own): the check before the run and the tooltip name the command."""
+    from fastforks._core import registry  # noqa: PLC0415
+
+    nodes = pack.nodes
+    old = "transformers>=5.19,<6, found 4.57.1"
+    monkeypatch.setattr(registry, "_problem", lambda lib: old if lib == "transformers" else None)
+    command = '`python_embeded\\python.exe -m pip install -U "fastforks-core[transformers]"`'
+    why = str(nodes.Detect.VALIDATE_INPUTS("rf-detr-s-coco"))
+    assert why.startswith(f"rf-detr-s-coco needs {old}: ")
+    assert command in why
+    assert nodes.Detect.VALIDATE_INPUTS(nodes.Detect.DEFAULT) is True
+    tip = nodes._model_input.__wrapped__(nodes.Detect)[1]["tooltip"]
+    assert "rf-detr-s-coco" in tip.split("Not runnable yet: ")[1]
+    assert command in tip
+    assert "Not runnable yet" not in nodes._model_input.__wrapped__(nodes.Depth)[1]["tooltip"]
+
+    full = pack.NODE_CLASS_MAPPINGS
+    assert command in str(full["FastforksTrackObjects"].VALIDATE_INPUTS(detector="grounding-dino-tiny"))
+    assert full["FastforksTrackObjects"].VALIDATE_INPUTS(detector="dfine-l-coco") is True
+    remove = full["FastforksRemoveObjects"]  # its detector runs only for a text prompt
+    assert command in str(remove.VALIDATE_INPUTS(detector="grounding-dino-tiny", text="person"))
+    assert remove.VALIDATE_INPUTS(detector="grounding-dino-tiny", text=" ") is True
+
+
 def test_tagged_and_plain_values_validate(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     """A saved value validates in every dropdown with its licence tag, without it, or with another tag."""
     monkeypatch.setattr(pack.fp, "get_filename_list", lambda _: [], raising=False)
@@ -957,6 +1009,57 @@ def test_draw_pose(pack: Any) -> None:
     assert out.shape == (3, 16, 16)
     assert out[0, 2, 7] == 1  # limb 0 is red
     assert out[:, 12, 7].sum() == 0  # keypoint 2 scores 0
+
+
+@pytest.mark.parametrize("label_set", ["coco-keypoints-17", "coco-wholebody-133", "halpe-26", "ap10k-17"])
+def test_pose_style(pack: Any, monkeypatch: pytest.MonkeyPatch, label_set: str) -> None:
+    """`openpose` (the default) is controlnet_aux's picture for models with the COCO body, `skeleton` ours; animals
+    get ours either way. The keypoints JSON does not depend on it."""
+    from fastforks._core import labels  # noqa: PLC0415
+    from fastforks.compat import controlnet_aux  # noqa: PLC0415
+    from fastforks.pose import PoseResult  # noqa: PLC0415
+
+    nodes, names = pack.nodes, labels.label_set(label_set)
+    k = len(names)
+    r = PoseResult(
+        boxes=torch.tensor([[0.0, 0.0, 160.0, 120.0]]),
+        scores=torch.ones(1),
+        keypoints=torch.rand(1, k, 2, generator=torch.manual_seed(0)) * torch.tensor([160.0, 120.0]),
+        keypoint_scores=torch.linspace(1.0, 0.0, k)[None],
+        keypoint_names=names,
+        skeleton=((5, 6), (5, 7), (0, 16)),
+        model="m",
+        backend=None,
+    )
+
+    class Model:
+        device = torch.device("cpu")
+        needs_boxes = False
+
+        def __call__(self, _x: torch.Tensor, *, boxes: Any) -> Any:
+            assert boxes is None
+            return r
+
+    monkeypatch.setattr(nodes, "load", lambda *_a, **_k: Model())
+    monkeypatch.setattr(nodes, "each", lambda n, fn: [fn(i) for i in range(n)])
+    kw = {"image": torch.rand(1, 120, 160, 3), "model": "m", "backend": "auto", "dtype": "auto"}
+    kw |= {"keypoint_threshold": 0.3, "line_width": 2}
+    (default, keypoints), (skeleton, same) = nodes.Pose().run(**kw), nodes.Pose().run(**kw, style="skeleton")
+    assert keypoints == same
+    ours = pack.convert.draw_pose(r.keypoints, r.keypoint_scores, r.skeleton, (120, 160), threshold=0.3, width=2)
+    assert torch.equal(skeleton[0], ours.permute(1, 2, 0))
+    if label_set == "ap10k-17":
+        assert torch.equal(default, skeleton)
+        return
+    whole = k == 133
+    xy, c = r.keypoints.numpy(), r.keypoint_scores.numpy()
+    want = controlnet_aux._draw_pose(xy, c, (120, 160), body=True, hands=whole, face=whole, thr=0.3)
+    assert torch.equal((default[0] * 255).round().byte(), torch.from_numpy(want.copy()))
+    assert not torch.equal(default, skeleton)
+    for node in (nodes.Pose, pack.NODE_CLASS_MAPPINGS["FastforksTrackPoses"]):
+        optional = node.INPUT_TYPES()["optional"]
+        assert list(optional)[-1] == "style"  # last: the widget values of saved workflows keep their places
+        assert optional["style"][1]["default"] == "openpose"
 
 
 def test_labels_and_unload_hook(pack: Any) -> None:

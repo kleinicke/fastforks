@@ -14,8 +14,7 @@ import torch
 
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.errors import WeightsError
-from fastforks._core.half import fp16_accumulate
-from fastforks._core.patch import is_base, override
+from fastforks._core.patch import override
 from fastforks.kernels import cudnn_hacc, sr_conv, sr_ops
 from fastforks.restoration._runner import Forward, Runner
 from fastforks.shared import mlx_wrap
@@ -95,9 +94,9 @@ def _compact(m: SRVGGNetCompact, x: torch.Tensor) -> torch.Tensor:
 
 
 class Kernels(Portable):
-    """float16, channels-last, fp16-accumulate convolutions (`sr_conv` with the PReLU fused, else `cudnn_hacc`)."""
+    """float16, channels-last, fused convolutions (`sr_conv` with the PReLU fused, else `cudnn_hacc`)."""
 
-    module = Runner.module  # fp16-accumulate convolutions are cuDNN plans, not exportable operators
+    module = Runner.module  # our kernels are not exportable operators
 
     def __init__(self, ctx: Context) -> None:
         """Build the network and route its convolutions through `cudnn_hacc`."""
@@ -107,15 +106,12 @@ class Kernels(Portable):
         sr_ops.load(ctx.device)
         sr_conv.load(ctx.device)
         override(self.net, _compact)
-        for m in self.net.modules():
-            if is_base(m, torch.nn.Conv2d):
-                override(m, cudnn_hacc.module_conv)
+        cudnn_hacc.route_convs(self.net.modules())
 
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """The upscaled batch."""
         x = image.to(torch.float16).contiguous(memory_format=self.fmt)
-        with fp16_accumulate():
-            return {"image": self._net(x)}
+        return {"image": self._net(x)}
 
 
 RUNNERS = {

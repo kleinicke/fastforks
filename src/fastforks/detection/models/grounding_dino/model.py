@@ -17,7 +17,6 @@ each a box in image pixels.
 
 from __future__ import annotations
 
-import contextlib
 import math
 import sys
 from dataclasses import dataclass
@@ -27,8 +26,6 @@ import torch
 import torch.nn.functional as F
 
 from fastforks._core.errors import InputError
-from fastforks._core.half import fp16_accumulate
-from fastforks._core.kernels import half_rate_fp32_acc
 from fastforks._core.labels import label_set
 from fastforks._core.mlx_cast import to_float32
 from fastforks._core.patch import base_type, override
@@ -86,7 +83,8 @@ def _attention_forward(  # noqa: PLR0913, PLR0917 - transformers' signature
 
     The runner constructs both the flattened features and spatial shapes from the same maps, so the check cannot fail;
     it read the shapes back from the device in each of the 12 layers (a host sync each), and ONNX tracing cannot
-    trace it. Only calls asking for the attention maps run upstream's forward.
+    trace it. Nor does it mask the values: every pixel is valid (`Portable.image`). Only calls asking for the attention
+    maps run upstream's forward.
     """
     if output_attentions:
         return base_type(self).forward(
@@ -110,8 +108,6 @@ def _attention_forward(  # noqa: PLR0913, PLR0917 - transformers' signature
     batch, queries, _ = hidden_states.shape
     length = encoder_hidden_states.shape[1]
     value = self.value_proj(encoder_hidden_states)
-    if attention_mask is not None:
-        value = value.masked_fill(~attention_mask[..., None], 0.0)
     value = value.view(batch, length, self.n_heads, self.d_model // self.n_heads)
     offsets = self.sampling_offsets(hidden_states).view(batch, queries, self.n_heads, self.n_levels, self.n_points, 2)
     weights = self.attention_weights(hidden_states).view(batch, queries, self.n_heads, self.n_levels * self.n_points)
@@ -187,8 +183,8 @@ def _bi_attention_kernels(
     if vision_features.dtype != torch.float16 or nv * (-(-nt // 8) * 8) < _FUSION_MIN:
         return _bi_attention_forward(self, vision_features, text_features, vision_attention_mask, text_attention_mask)
     ov, ot = msda.fusion(
-        self.vision_proj(vision_features) * self.scale,
-        self.text_proj(text_features),
+        self.vision_proj(vision_features),
+        self.text_proj(text_features) * self.scale,  # the smaller factor of the logits
         self.values_text_proj(text_features),
         self.values_vision_proj(vision_features),
         text_attention_mask,
@@ -453,6 +449,23 @@ class Portable(Runner):
         return {"boxes": out, "scores": scores, "labels": flat % n}
 
 
+def _multihead_kernels(  # noqa: PLR0913, PLR0917 - transformers' signature
+    self: Any,  # noqa: ANN401 - upstream attention module
+    queries: torch.Tensor,
+    keys: torch.Tensor,
+    values: torch.Tensor,
+    attention_mask: torch.Tensor | None = None,
+    output_attentions: bool = False,  # noqa: ARG001, FBT001, FBT002 - the callers ask for the maps and drop them
+) -> tuple[torch.Tensor, None]:
+    """Upstream's attention (matrix products and a softmax) as `F.scaled_dot_product_attention`, without the maps."""
+    q, k, v = (
+        layer(x).unflatten(-1, (self.num_attention_heads, -1)).transpose(1, 2)
+        for layer, x in ((self.query, queries), (self.key, keys), (self.value, values))
+    )
+    out = F.scaled_dot_product_attention(q, k, v, attention_mask)
+    return self.out_proj(out.transpose(1, 2).flatten(2)), None
+
+
 def _float_copy(mod: torch.nn.Module) -> torch.nn.Module:
     import copy  # noqa: PLC0415
 
@@ -462,9 +475,8 @@ def _float_copy(mod: torch.nn.Module) -> torch.nn.Module:
 class Kernels(Portable):
     """Fused multi-scale sampling and fusion softmax kernels, Swin gathers; FFN ReLUs in the GEMM epilogue.
 
-    On GeForce cards (fp32 accumulation at half the tensor-core rate) the float16 GEMMs accumulate in float16; the
-    fusion's text-side GEMM, a sum over every image token, keeps float32 (`msda.fusion`). COCO val2017 every 10th
-    image, grounding-dino-tiny, RTX 5060 Ti: box mAP 51.07 -> 51.04, 43.1 -> 38.0 ms per image.
+    The float16 linear layers run on the fused GEMM; the fusion's text-side GEMM, a sum over every image token, stays
+    on cuBLAS with float32 sums (`msda.fusion`).
     """
 
     module = Runner.module
@@ -479,19 +491,13 @@ class Kernels(Portable):
                 mod.forward = msda.sample
             elif type(mod).__name__ in {"GroundingDinoBiMultiHeadAttention", "MMGroundingDinoBiMultiHeadAttention"}:
                 override(mod, _bi_attention_kernels)
+            elif type(mod).__name__ in {"GroundingDinoMultiheadAttention", "MMGroundingDinoMultiheadAttention"}:
+                override(mod, _multihead_kernels)
             elif type(mod).__name__.endswith(("DeformableLayer", "DecoderLayer")) and isinstance(
                 mod.activation_fn, torch.nn.ReLU
             ):
                 override(mod.fc1, _linear_relu)
                 mod.activation_fn = torch.nn.Identity()
-        self._acc = fp16_accumulate if half_rate_fp32_acc(ctx.device) else contextlib.nullcontext
-
-    def image(
-        self, x: torch.Tensor, feat: torch.Tensor, att: torch.Tensor, pos: torch.Tensor
-    ) -> tuple[torch.Tensor, torch.Tensor]:
-        """`Portable.image` with float16-accumulate GEMMs where they run at twice the rate (also inside a recording)."""
-        with self._acc():
-            return super().image(x, feat, att, pos)
 
 
 RUNNERS = {

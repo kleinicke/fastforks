@@ -22,6 +22,8 @@ class Config:
     gated: bool  # gated SiLU MLP (ViT-H+) instead of GELU
     rope_theta: float = 100.0
     eps: float = 1e-5
+    images: bool = True  # False: a transformer on given tokens, no embeddings
+    key_bias: bool = False
 
 
 CONFIGS = {
@@ -29,6 +31,9 @@ CONFIGS = {
     "vitb16": Config(768, 12, 12, 3072, gated=False),
     "vitl16": Config(1024, 16, 24, 4096, gated=False),
     "vith16plus": Config(1280, 20, 32, 5120, gated=True),
+    # RoMa v2: its descriptor (ViT-L up to the last layer it reads) and its matcher
+    "vitl16-18": Config(1024, 16, 18, 4096, gated=False),
+    "vitb16-tokens": Config(768, 12, 12, 3072, gated=False, eps=1e-6, images=False, key_bias=True),
 }
 
 

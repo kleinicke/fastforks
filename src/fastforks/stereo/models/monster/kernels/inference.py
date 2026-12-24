@@ -6,9 +6,8 @@ the stereo-zoo configuration: MONSTER_REMP=fast, FASTBB_VIT=hh-g1) on the shared
 `prepare_kernels(model, device)`, then `forward_kernels(model, left, right, iters)` (images `[1, 3, H, W]`, 0..255, multiple
 of 32):
   - the IGEV kernels machinery (`fastforks.shared.cnn_kernels`) for the whole model incl. the Depth Anything V2 DPT heads:
-    pure fp16 NHWC weights, BatchNorm as fp32 affine in the conv epilogue, fp16-accumulate cuDNN convs, conv +
-    epilogue as one CUTLASS kernel for >= 128 output channels
-  - the DINOv2 ViT-L as the fastbb fp16 ViT (flash attention kernel with fp16 accumulation, fp16-accumulate GEMMs)
+    pure fp16 NHWC weights, conv, BatchNorm (as an fp32 affine) and activation in one kernel
+  - the DINOv2 ViT-L as the fastbb fp16 ViT (flash attention kernel with fp16 accumulation, fused GEMMs)
   - ConvGRUs with merged z|r convs and fused gates for the IGEV update block and both mixed update blocks; the mixed
     motion encoders read one [geometry lookup | flaw | 0] buffer per view and write straight into the GRU buffers
   - geometry / correlation lookup as one kernel on the fp16 level-0 volumes (level 1 pooled on the fly)
@@ -16,17 +15,14 @@ of 32):
   - fp32 disparity states, convex upsampling only where the result is used
 
 Explicit PyTorch ops (not fallbacks; the kernel libraries have no such kernel): the group-wise correlation volume
-(`gwc_volume_blocks` GEMMs, the fork used an `igev` kernel this build does not ship) and REMP's LeakyReLU(0.2) after
-the conv epilogue (the fork fused it as epilogue activation `leaky02`). Dilated convs run as PyTorch fp16 convs
-(cuDNN's fp16-accumulate graphs do not support dilation), as in the fork.
+(`gwc_volume_blocks` GEMMs, the fork used an `igev` kernel this build does not ship).
 
 MonSter++ (same authors, the same kernels code in our forks) runs this forward and prepare with its own network
 modules (`submodule`) and its `igevpp` correlation-volume kernel (`gwc_volume`).
 """
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from types import ModuleType
-from typing import Any
 
 import torch
 import torch.nn.functional as F
@@ -35,20 +31,16 @@ from torch import nn
 from fastforks._core.patch import base_type, override
 from fastforks.kernels import dpt_fused, stereo_ops, stereo_warp
 from fastforks.shared import cnn_kernels
-from fastforks.shared.cnn_kernels import (
-    ACT,
-    CL,
-    conv_ep,
-    conv_ep_into,
-    conv_fused,
-    epilogue,
-)
+from fastforks.shared.cnn_kernels import ACT, CL
 from fastforks.shared.cnn_kernels.igev import (
     GeoLookup,
     basic_conv_in_forward,
-    conv_gru_fast,
+    gru_init,
     merge_gru_zr,
+    motion_fill,
     prepare_basic_conv,
+    refinement_unet,
+    update_block,
 )
 from fastforks.shared.depth_anything_v2 import use_fast_vit
 from fastforks.stereo._volume import gwc_volume_blocks
@@ -58,105 +50,20 @@ from ..net.inference import warp
 from ..net.monster import compute_scale_shift
 from ..net.submodule import disparity_regression
 
+MIXED_ITERS = 7  # the last iterations update the stereo and the mono disparity (upstream)
+
 
 def _h16(x: torch.Tensor) -> torch.Tensor:
     return x.half().contiguous(memory_format=CL)
 
 
 # ------------------------------------------------------------------------------------------------ update blocks
-
-
-def _ctx_block(c_list: list[torch.Tensor], blk: nn.Module) -> list[tuple[torch.Tensor, torch.Tensor]]:
-    """(czr, cq) per level for an update block from the shared context conv outputs (+ that block's GRU biases)."""
-    out = []
-    for c, g in zip(c_list, (blk.gru04, blk.gru08, blk.gru16), strict=True):
-        Hd = c.shape[1] // 3
-        bz, br, bq = g.convz.bias.float(), g.convr.bias.float(), g.convq.bias.float()
-        czr = epilogue(c[:, : 2 * Hd].contiguous(memory_format=CL), None, torch.cat([bz, br]).contiguous(), 0)
-        cq = epilogue(c[:, 2 * Hd :].contiguous(memory_format=CL), None, bq.contiguous(), 0)
-        out.append((czr, cq))
-    return out
-
-
-def _motion_fill_fused(enc: nn.Module, disp: torch.Tensor, corr: torch.Tensor) -> tuple[str, torch.Tensor, int]:
-    """IGEV motion encoder fused: the motion conv (127 outputs + 1 zero pad) writes from its epilogue into the x slot
-    of the GRU's [h | x] and [r*h | x] buffers; disp then overwrites the pad channel."""
-    _, _, hh, ww = disp.shape
-    cor = conv_ep(enc.convc1, corr, act=ACT["relu"])
-    d = conv_ep(enc.convd1, disp, act=ACT["relu"])
-    cd = torch.empty((1, 128, hh, ww), device=cor.device, dtype=cor.dtype, memory_format=CL)
-    for m, x, c0 in ((enc.convc2, cor, 0), (enc.convd2, d, 64)):
-        conv_ep_into(m, x, cd, c0, act=ACT["relu"])
-    del cor, d
-
-    def fill(bufs: list[torch.Tensor], c0: int) -> None:
-        if conv_fused(enc.conv, cd, None, enc.conv._bias32, ACT["relu"], out=(bufs[0], c0), out2=(bufs[1], c0)) is None:
-            raise RuntimeError("fused motion conv unsupported")
-        for b in bufs:
-            b[:, c0 + 127 : c0 + 128].copy_(disp)
-
-    return ("fill", fill, 128)
-
-
-def _mix_fill(
-    enc: nn.Module, d_own: torch.Tensor, c_own: torch.Tensor, d_oth: torch.Tensor, c_oth: torch.Tensor
-) -> tuple[str, torch.Tensor, int]:
-    """BasicMotionEncoder_mix2 on the [corr | flaw | 0] buffers; the conv / conv_mono outputs (63 channels + the zero
-    pad) and both disparities written straight into the GRU's [h | x] / [r*h | x] buffers (no cats)."""
-    R = ACT["relu"]
-    _, _, hh, ww = d_own.shape
-    ins = []
-    for c1, c2, dd1, dd2, cv, corr, d in (
-        (enc.convc1, enc.convc2, enc.convd1, enc.convd2, enc.conv, c_own, d_own),
-        (enc.convc1_mono, enc.convc2_mono, enc.convd1_mono, enc.convd2_mono, enc.conv_mono, c_oth, d_oth),
-    ):
-        cd = torch.empty((1, 128, hh, ww), device=d.device, dtype=d.dtype, memory_format=CL)
-        conv_ep_into(c2, conv_ep(c1, corr, act=R), cd, 0, act=R)
-        conv_ep_into(dd2, conv_ep(dd1, d, act=R), cd, 64, act=R)
-        ins.append((cv, cd, d))
-
-    def fill(bufs: list[torch.Tensor], c0: int) -> None:
-        for j, (cv, cd, d) in enumerate(ins):
-            o = slice(c0 + 64 * j, c0 + 64 * j + 64)
-            conv_ep_into(cv, cd, bufs[0], o.start, act=R)
-            bufs[0][:, o.stop - 1 : o.stop].copy_(d)
-            bufs[1][:, o].copy_(bufs[0][:, o])
-
-    return ("fill", fill, 128)
-
-
-def _heads(blk: nn.Module, net: nn.Module, compute_mask: bool) -> tuple[torch.Tensor, torch.Tensor]:
-    d = conv_ep(blk.disp_head.conv1, net[0], act=ACT["relu"])
-    delta = conv_ep(blk.disp_head.conv2, d)
-    mask = conv_ep(blk.mask_feat_4[0], net[0], act=ACT["relu"]) if compute_mask else None
-    return mask, delta
-
-
-def _update_fast(
-    blk: nn.Module, net: nn.Module, ctx: Sequence[Any], corr: torch.Tensor, disp: torch.Tensor, compute_mask: bool
+def _update_mix(
+    blk: nn.Module, net: list, ctx: list, d_own: torch.Tensor, own: torch.Tensor, d_oth: torch.Tensor, oth: torch.Tensor
 ) -> torch.Tensor:
-    """BasicMultiUpdateBlock.forward (3 levels, inference; net updated in place)."""
-    conv_gru_fast(blk.gru16, net[2], ctx[2], [("pool2x", net[1])])
-    conv_gru_fast(blk.gru08, net[1], ctx[1], [("pool2x", net[0]), ("interp", net[2])])
-    conv_gru_fast(blk.gru04, net[0], ctx[0], [_motion_fill_fused(blk.encoder, disp, corr), ("interp", net[1])])
-    return _heads(blk, net, compute_mask)
-
-
-def _update_mix_fast(
-    blk: nn.Module,
-    net: nn.Module,
-    ctx: Sequence[Any],
-    d_own: torch.Tensor,
-    c_own: torch.Tensor,
-    d_oth: torch.Tensor,
-    c_oth: torch.Tensor,
-    compute_mask: bool,
-) -> torch.Tensor:
-    """BasicMultiUpdateBlock_mix2.forward (3 levels, inference; net updated in place)."""
-    conv_gru_fast(blk.gru16, net[2], ctx[2], [("pool2x", net[1])])
-    conv_gru_fast(blk.gru08, net[1], ctx[1], [("pool2x", net[0]), ("interp", net[2])])
-    conv_gru_fast(blk.gru04, net[0], ctx[0], [_mix_fill(blk.encoder, d_own, c_own, d_oth, c_oth), ("interp", net[1])])
-    return _heads(blk, net, compute_mask)
+    """BasicMultiUpdateBlock_mix2 (`update_block`) on the disparities and [corr | flaw | 0] buffers of both branches."""
+    motion = [motion_fill(blk.encoder, d_own, own), motion_fill(blk.encoder, d_oth, oth, "_mono")]
+    return update_block(blk, net, ctx, motion).float()
 
 
 def _corr_flaw(
@@ -175,66 +82,19 @@ def _corr_flaw(
 
 
 # ------------------------------------------------------------------------------------------------ REMP
-def _cbr(seq_or_basic: nn.Module, x: torch.Tensor, act: int) -> torch.Tensor:
-    """conv (no bias) + BN + activation: BN and ReLU in the conv epilogue; LeakyReLU(0.2) (refinement.conv2d) as a
-    separate in-place pass."""
-    if isinstance(seq_or_basic, nn.Sequential):  # refinement.conv2d: Conv2d, BN, LeakyReLU(0.2)
-        c, bn = seq_or_basic[0], seq_or_basic[1]
-        return F.leaky_relu_(conv_ep(c, x, bn._s, bn._t, 0), 0.2)
-    return conv_ep(seq_or_basic.conv, x, seq_or_basic.bn._s, seq_or_basic.bn._t, act)  # BasicConv_now
-
-
-def _c2x(m: nn.Module, x: torch.Tensor, rem: int) -> torch.Tensor:
-    """Conv2x_now (concat): conv1 (stride 2 / deconv 4x4 s2) + BN + ReLU, cat with rem, conv2 + BN + ReLU."""
-    x = _cbr(m.conv1, x, ACT["relu"])
-    return _cbr(m.conv2, torch.cat([x, rem], 1), ACT["relu"])
-
-
 def remp_fast(
     R: int, disp_mono: torch.Tensor, disp_stereo: torch.Tensor, left: torch.Tensor, right: torch.Tensor
 ) -> torch.Tensor:
     """REMP.forward with fp16 NHWC convs; warps, flaws and the residual disparity add in fp32 (images in [-1, 1])."""
-    relu = ACT["relu"]
     fm = _h16(torch.cat([warp(right, disp_mono) - left, left], 1))
     fs = _h16(torch.cat([warp(right, disp_stereo) - left, left], 1))
-    x = torch.cat(
-        [
-            _cbr(R.conv1_mono, fm, 0), _cbr(R.conv2_mono, _h16(disp_mono), 0),
-            _cbr(R.conv1_stereo, fs, 0), _cbr(R.conv2_stereo, _h16(disp_stereo), 0),
-        ],
-        1,
-    )  # fmt: skip
+    x = [R.conv1_mono(fm), R.conv2_mono(_h16(disp_mono)), R.conv1_stereo(fs), R.conv2_stereo(_h16(disp_stereo))]
     del fm, fs
-    x = _cbr(R.conv_start, x, relu)
-    u = R.RefinementBlock
-    rem0 = x
-    x = rem1 = _cbr(u.conv1a, x, relu)
-    x = rem2 = _cbr(u.conv2a, x, relu)
-    x = rem3 = _cbr(u.conv3a, x, relu)
-    x = rem4 = _cbr(u.conv4a, x, relu)
-    x = rem3 = _c2x(u.deconv4a, x, rem3)
-    x = rem2 = _c2x(u.deconv3a, x, rem2)
-    x = rem1 = _c2x(u.deconv2a, x, rem1)
-    x = rem0 = _c2x(u.deconv1a, x, rem0)
-    x = rem1 = _c2x(u.conv1b, x, rem1)
-    x = rem2 = _c2x(u.conv2b, x, rem2)
-    x = rem3 = _c2x(u.conv3b, x, rem3)
-    x = _c2x(u.conv4b, x, rem4)
-    del rem4
-    x = _c2x(u.deconv4b, x, rem3)
-    del rem3
-    x = _c2x(u.deconv3b, x, rem2)
-    del rem2
-    x = _c2x(u.deconv2b, x, rem1)
-    del rem1
-    x = _c2x(u.deconv1b, x, rem0)
-    del rem0
-    low = R.LFE(x.float().mean((2, 3), keepdim=True).half())  # AP + LFE (1 x 1)
-    l0, l1, l2 = R.LMC[0], R.LMC[1], R.LMC[3]  # conv, conv + ReLU, conv + sigmoid
-    motif = conv_ep(l2, conv_ep(l1, conv_ep(l0, x), act=relu), act=ACT["sigmoid"])
-    x = torch.lerp(low.expand_as(x), x, motif)  # (1 - motif) * low + motif * x
-    x = conv_ep(R.final_conv, x.contiguous(memory_format=CL))
-    return F.leaky_relu(disp_stereo + x.float(), 0.01)
+    x = [R.conv_start(torch.cat(x, 1))]
+    x = refinement_unet(R.RefinementBlock, x)
+    low = R.LFE(x.float().mean((2, 3), keepdim=True))  # AP + LFE (1 x 1)
+    x = torch.lerp(low.expand_as(x), x, R.LMC(x))  # (1 - motif) * low + motif * x
+    return F.leaky_relu(disp_stereo + R.final_conv(x).float(), 0.01)
 
 
 # ------------------------------------------------------------------------------------------------ forward
@@ -293,66 +153,42 @@ def forward_kernels(
 
     cnet_list = self.feat_transfer_cnet(fml, [stem_16x, stem_8x, stem_4x])
     del fml, stem_8x, stem_16x, stem_4x
-    net_list = [torch.tanh(x[0]).contiguous(memory_format=CL) for x in cnet_list]
-    c_list = [conv_ep(conv, torch.relu(x[1])) for x, conv in zip(cnet_list, self.context_zqr_convs, strict=True)]
+    net, ctx = gru_init(cnet_list, self.context_zqr_convs)  # `net` is updated in place
     del cnet_list
-    fit_at = iters - 7
-    mix_from = max(0, fit_at)
-    ctx = _ctx_block(c_list, self.update_block) if mix_from else []
-    mixed_contexts = None
-    net_mono = [x.clone() for x in net_list]
+    net_mono = [x.clone() for x in net]
 
     geo_fn = GeoLookup(match_left, match_right, geo_encoding_volume, self.args.corr_radius)
     del geo_encoding_volume, match_left, match_right
     feature_left, feature_right = _h16(fl0), _h16(fr0)  # The warp and subtraction still run in FP32.
     del fl0, fr0
 
-    b, _, h, w = init_disp.shape
+    ub, mix, mix_mono = self.update_block, self.update_block_mix_stereo, self.update_block_mix_mono
     disp = init_disp.float()
-    disp_h = torch.empty((b, 1, h, w), device=disp.device, dtype=torch.float16)
-    dm_h = torch.empty_like(disp_h)
-    mask_feat_4 = mask_mono = cs = cm = None
+    cs = cm = None
     for itr in range(iters):
-        if itr == mix_from:  # the IGEV-block stage ends: its contexts go, the mixed blocks' are built (less memory)
-            ctx.clear()
-            mixed_contexts = (
-                _ctx_block(c_list, self.update_block_mix_stereo),
-                _ctx_block(c_list, self.update_block_mix_mono),
-            )
-            c_list.clear()
-        geo_feat = geo_fn(disp)
-        disp_h.copy_(disp)
-        last = itr == iters - 1
-        if mixed_contexts is None:
-            mask_feat_4, delta_disp = _update_fast(self.update_block, net_list, ctx, geo_feat, disp_h, last)
-        else:
-            if itr == fit_at:
-                for i in range(b):
-                    scale, shift = compute_scale_shift(disp_mono_4x[i].clone().squeeze(1), disp[i].clone().squeeze(1))
-                    disp_mono_4x[i] = scale * disp_mono_4x[i] + shift
-            dm_h.copy_(disp_mono_4x)
-            cs = _corr_flaw(geo_feat, feature_right, feature_left, disp, cs)
-            cm = _corr_flaw(geo_fn(disp_mono_4x), feature_right, feature_left, disp_mono_4x, cm)
-            mask_feat_4, delta_disp = _update_mix_fast(
-                self.update_block_mix_stereo, net_list, mixed_contexts[0], disp_h, cs, dm_h, cm, last
-            )
-            mask_mono, delta_mono = _update_mix_fast(
-                self.update_block_mix_mono, net_mono, mixed_contexts[1], dm_h, cm, disp_h, cs, last
-            )
-            disp_mono_4x = disp_mono_4x + delta_mono.float()
-            del delta_mono
-        disp = disp + delta_disp.float()
-        del geo_feat, delta_disp
+        if itr < iters - MIXED_ITERS:
+            disp = disp + update_block(ub, net, ctx, [motion_fill(ub.encoder, disp.half(), geo_fn(disp))]).float()
+            continue
+        if itr == iters - MIXED_ITERS:
+            for i in range(disp.shape[0]):
+                scale, shift = compute_scale_shift(disp_mono_4x[i].clone().squeeze(1), disp[i].clone().squeeze(1))
+                disp_mono_4x[i] = scale * disp_mono_4x[i] + shift
+        cs = _corr_flaw(geo_fn(disp), feature_right, feature_left, disp, cs)
+        cm = _corr_flaw(geo_fn(disp_mono_4x), feature_right, feature_left, disp_mono_4x, cm)
+        d, dm = disp.half(), disp_mono_4x.half()
+        disp = disp + _update_mix(mix, net, ctx, d, cs, dm, cm)
+        disp_mono_4x = disp_mono_4x + _update_mix(mix_mono, net_mono, ctx, dm, cm, d, cs)
 
-    del geo_fn, feature_left, feature_right, net_list, net_mono, ctx, mixed_contexts, cs, cm, init_disp, disp_h, dm_h
+    mask, mask_mono = mix.mask_feat_4(net[0]), mix_mono.mask_feat_4(net_mono[0])
+    del geo_fn, feature_left, feature_right, net, net_mono, ctx, cs, cm
 
     def up(dl: torch.Tensor, mask: torch.Tensor, stem: torch.Tensor) -> torch.Tensor:
         xspx = self.spx_2_gru(mask, stem)
         return stereo_ops.convex_upsample(dl, self.spx_gru(xspx))
 
-    disp_up = up(disp, mask_feat_4, stem_2x)
+    disp_up = up(disp, mask, stem_2x)
     disp_mono_up = up(disp_mono_4x, mask_mono, stem_2x)
-    del stem_2x, mask_feat_4, mask_mono
+    del stem_2x, mask, mask_mono
     return disp_up + remp_fast(self.REMP, disp_mono_up, disp_up, im1, im2)
 
 
@@ -363,13 +199,12 @@ def prepare_kernels(
     """Load the kernel libraries for `device` and patch `model` (on `device`, eval) for forward_kernels.
 
     `net_modules`: the family's `net.submodule` (its BasicConv / BasicConv_IN classes)."""
-    cnn_kernels.load(device)  # raises if a library or cuDNN is unusable: no silent fallback to PyTorch convs
+    cnn_kernels.load(device)  # raises if a library is unusable: no silent fallback to PyTorch convs
     stereo_ops.load(device)
     model.eval()
     a = model.args
     if a.n_gru_layers != 3 or a.corr_levels != 2 or list(a.hidden_dims) != [128] * 3:
         raise ValueError(f"{name} kernels path: 3 GRU levels, 2 correlation levels, hidden dims 128 only")
-    # merged z|r conv weights of all GRUs (before the dtype cast; biases go into the context, see _ctx_block)
     for blk in (model.update_block, model.update_block_mix_stereo, model.update_block_mix_mono):
         merge_gru_zr(blk.gru04, blk.gru08, blk.gru16)
     for m in model.modules():
@@ -378,6 +213,12 @@ def prepare_kernels(
             prepare_basic_conv(m)
         elif t is net_modules.BasicConv_IN:
             override(m, basic_conv_in_forward)
+    conv_relu = base_type(model.REMP.conv_start)  # `refinement.BasicConv_now` of this family's `net`
+    for m in model.REMP.modules():
+        if base_type(m) is conv_relu:
+            prepare_basic_conv(m, ACT["relu"])
+    cnn_kernels.fuse_sequentials(model.REMP)
+    cnn_kernels.fuse_acts(model.REMP)
     # the mixed motion encoders read [corr | flaw | 0] buffers padded to a multiple of 8 channels: pad convc1's input
     cin = (2 * (8 + 1) * (2 * a.corr_radius + 1) + 96 + 7) // 8 * 8
     for blk in (model.update_block_mix_stereo, model.update_block_mix_mono):
@@ -385,9 +226,6 @@ def prepare_kernels(
             w = c.weight.data
             c.weight.data = torch.cat([w, w.new_zeros(w.shape[0], cin - w.shape[1], *w.shape[2:])], 1)
             c.in_channels = cin
-    use_fast_vit(model.mono_encoder, attn="hh", fused=dpt_fused.load(device))
+    use_fast_vit(model.mono_encoder, fused=dpt_fused.load(device))
     cnn_kernels.patch_norms(model)  # remaining BatchNorms (DPT-free; REMP's) and bare InstanceNorms
     cnn_kernels.prepare_convs(model)
-    for blk in (model.update_block,):  # the fused motion conv needs 128 (127 + pad) CUTLASS outputs
-        if not getattr(blk.encoder.conv, "_fuse", False) or blk.encoder.conv.weight.shape[0] != 128:
-            raise RuntimeError(f"{name} kernels path: motion conv not CUTLASS-fusable")

@@ -46,7 +46,7 @@ mlx_dtypes = ["float32", "float16"]
 # epilogue), fvm depthwise convolutions, one CUDA graph per batch size.
 # Not built: the window partition + LayerNorm + qkv GEMM of the windowed stage as one gather kernel (two layout copies
 # per block today), and the local depthwise 3x3 fused with the following LayerNorm.
-kernels = ["fvm_conv"]  # _optimize.conv_ops (fvm_conv): the only library this family imports
+kernels = ["fvm_conv", "torch_ln", "flash_hacc", "dw_conv", "torch_resize"]  # _optimize.conv_ops (fvm_conv): the only library this family imports
 
 [output]
 label_set = "imagenet-1k"

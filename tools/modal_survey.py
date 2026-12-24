@@ -12,12 +12,9 @@ Then, cheapest first:
     uvx modal run tools/modal_survey.py::main --gpu L4             # every ref, same file (resumes)
     uvx modal run tools/modal_survey.py::main --gpu H100 --only "resnet50.a1_in1k vit_base_patch16_224.augreg_in21k"
     uvx modal run tools/modal_survey.py::profile --gpu L4 --only depth-pro --out trace.jsonl   # kernel groups
-    uvx modal run tools/modal_survey.py::shootout --gpu L4 --out gemm.json                     # GEMM tiles vs cuBLAS
-    uvx modal run tools/modal_survey.py::sweep --gpu L4 --out calls.json    # every kernels call of a forward
-    uvx modal run tools/modal_survey.py::convs --gpu L4 --out convs.json    # CUTLASS conv tile configs vs cuDNN
-    uvx modal run tools/modal_survey.py::goldens --gpu A10 --select marigold # GPU golden parity (no --record)
+    uvx modal run tools/modal_survey.py::tiles --gpu L4 --out tiles.jsonl    # GEMM / conv tiles (fit_tiles.py)
+    uvx modal run tools/modal_survey.py::suite --gpu A10 --args "tests/test_golden.py -k marigold"  # GPU tests
     uvx modal run tools/modal_survey.py::sections --gpu L4 --out sections.json  # wall time by section
-    uvx modal run tools/modal_survey.py::lab --gpu L4 --spec lab.json --out lab-out.json  # kernel variants
     FASTFORKS_MODAL_LOCAL_KERNELS=1 uvx modal run tools/modal_survey.py::main --gpu L4 --only depth-pro \
         --modes kernels --force                                  # an unpublished build/kernels, re-measured
 
@@ -43,6 +40,7 @@ from __future__ import annotations
 import dataclasses
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -144,17 +142,6 @@ def _with_source(img: modal.Image) -> modal.Image:
 
 
 image = _with_source(_deps)
-CUTLASS = "/opt/cutlass"
-# `kernel_lab.py` sources built in the container: gcc, the kernels group's pip nvcc, the CUTLASS headers
-lab_image = _with_source(
-    _deps.apt_install("build-essential")
-    .run_commands(
-        f"cd {REPO} && UV_PROJECT_ENVIRONMENT=/usr/local uv sync --frozen --inexact --no-install-project "
-        "--no-default-groups " + " ".join(f"--group {g}" for g in (*GROUPS, "kernels")),
-        f"git clone --depth 1 --branch v4.7.1 https://github.com/NVIDIA/cutlass {CUTLASS}",
-    )
-    .env({"FASTFORKS_LAB_CUTLASS": CUTLASS})
-)
 
 
 def _sh(*cmd: str, cwd: Path = REPO) -> int:
@@ -308,51 +295,28 @@ def trace(only: str, modes: str = "portable kernels") -> str:
     return out.read_text(encoding="utf-8") if out.is_file() else ""
 
 
-@app.function(image=image, volumes={str(VOL): volume}, cpu=4, memory=16384, timeout=1800)
-def gemm(m: str = "20195 577") -> str:
-    """`tools/gemm_shootout.py` on this GPU: `dpt_fused` tile configurations vs cuBLAS / cuBLASLt, as JSON."""
-    _sh("nvidia-smi", "--query-gpu=name,power.limit,clocks.max.sm", "--format=csv")
-    out = VOL / "traces" / "gemm.json"
-    out.parent.mkdir(parents=True, exist_ok=True)
-    _sh(PY, "tools/gemm_shootout.py", "--m", *m.split(), "--out", str(out))
-    return out.read_text(encoding="utf-8") if out.is_file() else ""
-
-
-@app.function(image=image, volumes={str(VOL): volume}, cpu=4, memory=32768, timeout=1800)
-def calls(model: str = "depth-pro") -> str:
-    """`tools/call_sweep.py` on this GPU: every `dpt_fused` / attention call of one forward vs cuBLAS / cuDNN / SDPA."""
-    _sh("nvidia-smi", "--query-gpu=name,power.limit,clocks.max.sm", "--format=csv")
-    _weights_path()
-    out = VOL / "traces" / "calls.json"
-    out.parent.mkdir(parents=True, exist_ok=True)
-    _sh(PY, "tools/call_sweep.py", "--model", model, "--out", str(out))
-    return out.read_text(encoding="utf-8") if out.is_file() else ""
-
-
-@app.function(image=image, volumes={str(VOL): volume}, cpu=4, memory=32768, timeout=1800)
-def cutlass_convs(model: str = "crestereo-eth3d") -> str:
-    """`tools/conv_sweep.py` on this GPU: every CUTLASS conv call of one forward, tile configs 0-7 vs cuDNN."""
-    _sh("nvidia-smi", "--query-gpu=name,power.limit,clocks.max.sm", "--format=csv")
-    _weights_path()
-    out = VOL / "traces" / "convs.json"
-    out.parent.mkdir(parents=True, exist_ok=True)
-    _sh(PY, "tools/conv_sweep.py", "--model", model, "--out", str(out))
-    return out.read_text(encoding="utf-8") if out.is_file() else ""
+@app.function(image=image, cpu=2, memory=8192, timeout=3600)
+def tile_times(seconds: int) -> str:
+    """`tools/fit_tiles.py` on this GPU: its measurements."""
+    out = Path("/tmp/tiles.jsonl")  # noqa: S108 - container scratch
+    _sh(PY, "tools/fit_tiles.py", "--seconds", str(seconds), "--data", str(out))
+    return out.read_text(encoding="utf-8")
 
 
 test_image = image.add_local_dir(ROOT / "tests", f"{REPO}/tests", ignore=["**/__pycache__", "**/.pytest_cache"])
 
 
-@app.function(image=test_image, volumes={str(VOL): volume}, cpu=4, memory=32768, timeout=3600)
-def golden_tests(k: str) -> str:
-    """`pytest -m gpu tests/test_golden.py -k <k>` on this GPU (parity only: never `--record`); returns the summary."""
+# cpu / memory are billed at the larger of request and use, and may go above the request
+@app.function(image=test_image, volumes={str(VOL): volume}, cpu=2, memory=8192, timeout=3 * 3600)
+def gpu_tests(args: str) -> int:
+    """`pytest -m gpu <args>` on this GPU, one line per test as it runs (parity only: never `--record`)."""
+    _sh("nvidia-smi", "--query-gpu=name,driver_version", "--format=csv,noheader")
     _weights_path()
     _goldens()
-    r = subprocess.run(
-        [PY, "-m", "pytest", "-m", "gpu", "tests/test_golden.py", "-k", k, "-q", "-rfEs", "--no-header", "-p",
-         "no:cacheprovider"], cwd=REPO, capture_output=True, text=True, check=False,
-    )  # fmt: skip
-    return r.stdout[-20000:] + r.stderr[-4000:]
+    os.environ["FF_TEST_DEFAULT_CACHES"] = os.environ["FASTFORKS_NONCOMMERCIAL"] = "1"  # the volume's caches
+    return _sh(
+        PY, "-m", "pytest", "-p", "no:cacheprovider", "-m", "gpu", "-v", "-rfEs", "--tb=short", *shlex.split(args)
+    )
 
 
 @app.function(image=image, volumes={str(VOL): volume}, cpu=4, memory=32768, timeout=1800)
@@ -363,32 +327,6 @@ def section_times(model: str = "depth-pro") -> str:
     out = VOL / "traces" / "sections.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     _sh(PY, "tools/section_time.py", "--model", model, "--out", str(out))
-    return out.read_text(encoding="utf-8") if out.is_file() else ""
-
-
-@app.function(image=lab_image, volumes={str(VOL): volume}, cpu=8, memory=32768, timeout=3600)
-def lab_run(spec: str) -> str:
-    """`tools/kernel_lab.py` on this GPU: `spec` is its JSON with each source's text in place of its path."""
-    import json  # noqa: PLC0415
-
-    _sh("nvidia-smi", "--query-gpu=name,power.limit,clocks.max.sm", "--format=csv")
-    _weights_path()
-    _scene()
-    d = Path("/tmp/lab")  # noqa: S108 - container scratch
-    d.mkdir(parents=True, exist_ok=True)
-    sp = json.loads(spec)
-    for name, text in sp.get("sources", {}).items():
-        (d / f"{name}.cu").write_text(text, encoding="utf-8")
-        sp["sources"][name] = f"{name}.cu"
-    (d / "spec.json").write_text(json.dumps(sp), encoding="utf-8")
-    import torch  # noqa: PLC0415 - the image's torch
-
-    gpu = re.sub(r"[^a-z0-9]+", "-", torch.cuda.get_device_name().lower()).strip("-")
-    out = VOL / "traces" / f"lab-{gpu}-{int(time.time())}.json"  # concurrent runs on other GPUs do not collide
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.unlink(missing_ok=True)
-    img = VOL / "data/Middlebury/MiddEval3/trainingH/Motorcycle/im0.png"
-    _sh(PY, "tools/kernel_lab.py", "--spec", str(d / "spec.json"), "--image", str(img), "--out", str(out))
     return out.read_text(encoding="utf-8") if out.is_file() else ""
 
 
@@ -508,46 +446,21 @@ def profile(out: str, gpu: str = "L4", only: str = "depth-pro", modes: str = "po
 
 
 @app.local_entrypoint()
-def shootout(out: str, gpu: str = "L4", m: str = "20195 577") -> None:
-    """GEMM shoot-out (`tools/gemm_shootout.py`) on one GPU, JSON to `--out`."""
-    Path(out).write_text(gemm.with_options(gpu=gpu).remote(m), encoding="utf-8")
+def tiles(out: str, gpu: str = "L4", seconds: int = 600) -> None:
+    """Times of the fused convs' tiles on one GPU, appended to `--out` (`tools/fit_tiles.py --seconds 0` fits them)."""
+    with Path(out).open("a", encoding="utf-8") as f:
+        f.write(tile_times.with_options(gpu=gpu).remote(seconds))
     print(f"{out} written")
 
 
 @app.local_entrypoint()
-def sweep(out: str, gpu: str = "L4", model: str = "depth-pro") -> None:
-    """Per-call sweep (`tools/call_sweep.py`) of one model's kernels forward on one GPU, JSON to `--out`."""
-    Path(out).write_text(calls.with_options(gpu=gpu).remote(model), encoding="utf-8")
-    print(f"{out} written")
-
-
-@app.local_entrypoint()
-def convs(out: str, gpu: str = "L4", model: str = "crestereo-eth3d") -> None:
-    """CUTLASS conv sweep (`tools/conv_sweep.py`) of one model's kernels forward on one GPU, JSON to `--out`."""
-    Path(out).write_text(cutlass_convs.with_options(gpu=gpu).remote(model), encoding="utf-8")
-    print(f"{out} written")
-
-
-@app.local_entrypoint()
-def goldens(select: str, gpu: str = "L4") -> None:
-    """GPU golden parity (`tests/test_golden.py -m gpu -k <select>`) on one GPU; prints pytest's summary."""
-    print(golden_tests.with_options(gpu=gpu).remote(select))
+def suite(args: str, gpu: str = "L4") -> None:
+    """`pytest -m gpu <args>` on one GPU, e.g. `--args "tests/test_golden.py -k marigold"`."""
+    sys.exit(gpu_tests.with_options(gpu=gpu).remote(args))
 
 
 @app.local_entrypoint()
 def sections(out: str, gpu: str = "L4", model: str = "depth-pro") -> None:
     """Section timing (`tools/section_time.py`) of one model's kernels forward on one GPU, JSON to `--out`."""
     Path(out).write_text(section_times.with_options(gpu=gpu).remote(model), encoding="utf-8")
-    print(f"{out} written")
-
-
-@app.local_entrypoint()
-def lab(spec: str, out: str, gpu: str = "L4") -> None:
-    """Kernel lab (`tools/kernel_lab.py`): the variants of `--spec` on one GPU, JSON to `--out`."""
-    import json  # noqa: PLC0415
-
-    sp = json.loads(Path(spec).read_text(encoding="utf-8"))
-    base = Path(spec).resolve().parent
-    sp["sources"] = {n: (base / p).read_text(encoding="utf-8") for n, p in sp.get("sources", {}).items()}
-    Path(out).write_text(lab_run.with_options(gpu=gpu).remote(json.dumps(sp)), encoding="utf-8")
     print(f"{out} written")

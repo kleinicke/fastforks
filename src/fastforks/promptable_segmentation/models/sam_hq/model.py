@@ -198,7 +198,7 @@ class Portable(_Sam):
 
 
 class Kernels(_Sam):
-    """dpt_fused kernels: fused-epilogue CUTLASS GEMMs (fp16 accumulation) and the neck conv; SDPA flash attention.
+    """dpt_fused kernels: fused-epilogue GEMMs and the neck conv; SDPA flash attention.
 
     The prompt encoder and mask decoder are launch-bound, so up to `GRAPH_PROMPTS` prompts of a repeated prompt
     layout replay a CUDA graph (`fastforks.shared.cuda_graphs`; `release_graphs()` frees its pool).

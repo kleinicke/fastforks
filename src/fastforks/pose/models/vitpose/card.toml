@@ -32,7 +32,6 @@ input = "imagenet"  # the runner crops each box at 256 x 192 and normalises the 
 
 [options]
 stream = { default = false, effect = "speed" }  # stage transformer blocks from host RAM on CUDA
-fp32_accumulate = { default = false, effect = "precision" }  # true: kernels run every GEMM through cuBLAS with fp32 accumulation (the portable precision, with the CUDA graphs); slower on GeForce (half-rate fp32 accumulation)
 
 [params]
 dim = 768
@@ -51,7 +50,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["fvm_conv", "torch_ln"]  # token GEMMs with fused bias / GELU / residual epilogues; the patch conv on 4 channels-last channels; wired, not listed yet: flash_hacc attention (head dim 64), cudnn_hacc decoder deconvs
+kernels = ["fvm_conv", "torch_ln", "cudnn_hacc", "flash_hacc"]  # token GEMMs with fused bias / GELU / residual epilogues; the patch conv on 4 channels-last channels; the decoder's transposed convs with their ReLU
 mps_kernels = ["pose_metal"]  # patch embedding and decoder as GEMMs + Metal overlap-add, DARK decoding in one pass
 # no mps_dtype: float16 stays; M1 Pro, vitpose-base: 7-10 % faster than float32 (25.6 vs 28.1 ms, 2 people), 0.04 px mean / 0.33 px p99 from the golden
 

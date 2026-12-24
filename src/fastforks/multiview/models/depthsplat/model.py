@@ -19,7 +19,7 @@ rotations give upstream's covariance. The spherical harmonics are rotated as ups
 directions `S`).
 
 fp16 and kernels: fp16 weights under autocast (upstream trains in fp32 / bf16 mixed); kernels adds the `fastbb` DINOv2
-(flash attention, fp16-accumulate GEMMs) and cuDNN fp16-accumulate convs. The Gaussian adapter runs in fp32.
+(flash attention, fused GEMMs) and fused convs. The Gaussian adapter runs in fp32.
 
 Apple MLX (`portable_mlx`): the network is hand-written (`mlx_net.py`: UniMatch CNN and transformer, the DINOv2
 branch, the plane-sweep cost volume, the U-Net, the two DPT upsamplers, the Gaussian head); the Gaussian decode above
@@ -28,6 +28,7 @@ stays on the host.
 
 from __future__ import annotations
 
+import sys
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -35,7 +36,6 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import override
 from fastforks._core.tracing import in_onnx_export
 from fastforks._core.upload import device_tensor, to_device
@@ -52,7 +52,7 @@ from fastforks.multiview._runner import (
 )
 from fastforks.multiview._swin import CrossAttention, reuse_projections, swin_transformer, window_attention
 from fastforks.shared import mlx_wrap
-from fastforks.shared.cuda_graphs import GraphCache
+from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.depth_anything_v2 import use_fast_vit
 from fastforks.shared.group_norm import fuse_group_silu
 from fastforks.shared.instance_norm import fuse_unimatch_encoder
@@ -449,17 +449,17 @@ def _transformer_forward(
 
 
 class Kernels(_Base):
-    """fp16: the `fastbb` DINOv2 (flash attention, fp16-accumulate GEMMs), cuDNN fp16-accumulate convs."""
+    """fp16: the `fastbb` DINOv2 (flash attention, fused GEMMs), fused convs."""
 
     def __init__(self, ctx: Context) -> None:  # noqa: D107
         super().__init__(ctx)
-        from fastforks.kernels import cudnn_hacc, fastbb, group_silu  # noqa: PLC0415 - kernels only
+        from fastforks.kernels import cudnn_hacc, dpt_fused, fastbb, group_silu  # noqa: PLC0415 - kernels only
 
         depthsplat_corr.load(ctx.device)
         override(self.net.depth_predictor, _fused_cost_volume, "cost_volume")
         fastbb.load(ctx.device)
         cudnn_hacc.load(ctx.device)
-        use_fast_vit(self.net.depth_predictor.pretrained)
+        use_fast_vit(self.net.depth_predictor.pretrained, fused=dpt_fused.load(ctx.device))
         fuse_unimatch_encoder(self.net)  # the CNN's instance norms + ReLU / residual tails on fastbb, NHWC
         group_silu.load(ctx.device)
         fuse_group_silu(self.net)  # the refiner UNet's GroupNorm + SiLU pairs, fp16 NHWC in one pass
@@ -467,33 +467,25 @@ class Kernels(_Base):
             if isinstance(layer, TransformerLayer):
                 override(layer, window_attention, "window_attention")
         override(self.net.depth_predictor.transformer, _transformer_forward)
-        if cudnn_hacc.route_convs(self.net) == 0:
+        if cudnn_hacc.route_convs(self.net.modules()) == 0:
             msg = "DepthSplat kernels: no conv routed through cudnn_hacc"
             raise RuntimeError(msg)
         self.net.half_gaussian_inputs = True
         # about 2000 launches per call: WDDM's per-launch cost made Windows host-bound (wall 102 vs GPU 88 ms)
         after = cudnn_hacc.capture_after()
-        self.graphs = GraphCache(self._eager, graphs=2, capture_after=after) if ctx.params.cuda_graphs else None
-
-    def _eager(
-        self, images: torch.Tensor, intrinsics: torch.Tensor, cam_to_world: torch.Tensor, depth_range: torch.Tensor
-    ) -> dict[str, torch.Tensor]:
-        with fp16_accumulate():
-            return super().forward(images, intrinsics, cam_to_world, depth_range)
+        self.graphs = SmallShapeGraphs(
+            super().forward, pixels=sys.maxsize, enabled=ctx.params.cuda_graphs, capture_after=after
+        )
 
     def forward(
         self, images: torch.Tensor, intrinsics: torch.Tensor, cam_to_world: torch.Tensor, depth_range: torch.Tensor
     ) -> dict[str, torch.Tensor]:
-        """`_Base.forward` with fp16-accumulate GEMMs, replayed from the input shapes' CUDA graph once captured."""
-        inputs = (images, intrinsics, cam_to_world, depth_range)
-        key = tuple((t.device, t.dtype, tuple(t.shape)) for t in inputs)
-        out = self.graphs.run(key, *inputs) if self.graphs is not None else None
-        return self._eager(*inputs) if out is None else out
+        """`_Base.forward`, replayed from the input shapes' CUDA graph once captured."""
+        return self.graphs(images, intrinsics, cam_to_world, depth_range)
 
     def release_graphs(self) -> None:
         """Free the CUDA graphs and their memory pool."""
-        if self.graphs is not None:
-            self.graphs.release()
+        self.graphs.release()
 
 
 RUNNERS = {"portable": Portable, "kernels": Kernels}

@@ -72,7 +72,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `anyline` | 8e-05 / 2e-05 | RTX 5060 Ti, torch 2.14.1+cu130 | `cv_resample@ce86cc373684:sm_120`, `edge_components@d6becc089ab3:sm_120`, `smish@255046f9f723:sm_120` |
+| `anyline` | 8e-05 / 2e-05 | RTX 5060 Ti, torch 2.14.1+cu130 | `cv_resample@ea9bcde9f39e:sm_120`, `edge_components@b53122dc17a9:sm_120`, `smish@f48eac85e995:sm_120` |
 
 ### Limitations
 
@@ -101,7 +101,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/huggingface/controlnet_aux/blob/b1aac318b15c4e65a21bc516dc236ad4bf593d46/src/controlnet_aux/hed/__init__.py ; https://huggingface.co/lllyasviel/Annotators
 - Training data: Not stated for these checkpoints (lllyasviel/Annotators, ControlNet 1.1); HED (Xie and Tu) trains on BSDS500; this re-trained model states no data.
 - Options: `short_side` = 512 (>= 64; also `resolution`; also `detect_resolution`), `safe` = False
-- Kernel libraries: `cv_resample`, `fvm_conv`
+- Kernel libraries: `cv_resample`, `fvm_conv`, `torch_resize`
 - Variants: `hed`
 - Outputs: edges
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -129,7 +129,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `hed` | 6e-05 / 0.00098 | RTX 5060 Ti, torch 2.14.1+cu130 | `cv_resample@ce86cc373684:sm_120`, `fvm_conv@6d85b96c7969:sm_120` |
+| `hed` | 2e-05 / 0.00036 | RTX 5060 Ti, torch 2.14.1+cu130 | `cv_resample@ea9bcde9f39e:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 </details>
 
@@ -156,7 +156,7 @@ Commercial use: **no** (weights: LicenseRef-none).
 - Licence evidence: https://github.com/huggingface/controlnet_aux/blob/b1aac318b15c4e65a21bc516dc236ad4bf593d46/src/controlnet_aux/lineart/LICENSE ; https://huggingface.co/lllyasviel/Annotators
 - Training data: Not stated for these checkpoints (lllyasviel/Annotators, ControlNet 1.1); informative-drawings trains on unpaired photographs and line drawings.
 - Options: `short_side` = 512 (>= 64; also `resolution`; also `detect_resolution`)
-- Kernel libraries: `vol_norm`, `igev`, `cutlass_conv`, `cudnn_hacc`, `cv_resample`
+- Kernel libraries: `vol_norm`, `igev`, `cudnn_hacc`, `fvm_conv`, `cv_resample`, `torch_resize`
 - Variants: `lineart`, `lineart-coarse`
 - Outputs: edges
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -190,8 +190,8 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `lineart` | 0.0001 / 0.0007 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `cv_resample@ce86cc373684:sm_120`, `igev@9e0975f1e04d:sm_120`, `vol_norm@e93b43fce2f2:sm_120` |
-| `lineart-coarse` | 0.00013 / 0.00094 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `cv_resample@ce86cc373684:sm_120`, `igev@9e0975f1e04d:sm_120`, `vol_norm@e93b43fce2f2:sm_120` |
+| `lineart` | 9e-05 / 0.00055 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cv_resample@ea9bcde9f39e:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `igev@bbdce20417ff:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `vol_norm@09aa28242968:sm_120` |
+| `lineart-coarse` | 0.00011 / 0.00065 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cv_resample@ea9bcde9f39e:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `igev@bbdce20417ff:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `vol_norm@09aa28242968:sm_120` |
 
 </details>
 
@@ -216,7 +216,7 @@ Commercial use: **no** (weights: LicenseRef-none).
 - Licence evidence: https://github.com/huggingface/controlnet_aux/blob/b1aac318b15c4e65a21bc516dc236ad4bf593d46/src/controlnet_aux/lineart_anime/LICENSE ; https://huggingface.co/lllyasviel/Annotators
 - Training data: Not stated for these checkpoints (lllyasviel/Annotators, ControlNet 1.1); ControlNet 1.1 describes the anime line art model as trained on anime illustrations and their line drawings.
 - Options: `short_side` = 512 (>= 64; also `resolution`; also `detect_resolution`), `cuda_graphs` = True (speed only)
-- Kernel libraries: `cv_resample`, `vol_norm`, `sr_ops`
+- Kernel libraries: `cv_resample`, `vol_norm`, `fvm_conv`, `cudnn_hacc`, `torch_resize`
 - Variants: `lineart-anime`
 - Outputs: edges
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -244,7 +244,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `lineart-anime` | 6e-05 / 0.00052 | RTX 5060 Ti, torch 2.14.1+cu130 | `cv_resample@ce86cc373684:sm_120`, `sr_ops@bdc1ebcdeb83:sm_120`, `vol_norm@e93b43fce2f2:sm_120` |
+| `lineart-anime` | 9e-05 / 0.00078 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cv_resample@ea9bcde9f39e:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `vol_norm@09aa28242968:sm_120` |
 
 </details>
 
@@ -269,7 +269,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/lhwcv/mlsd_pytorch/blob/2312205254e66911703decf775f626995d260f17/LICENSE ; https://github.com/lhwcv/mlsd_pytorch/tree/2312205254e66911703decf775f626995d260f17/models
 - Training data: Not stated for this checkpoint; the M-LSD paper trains on the Wireframe dataset (Huang et al. 2018, no licence stated).
 - Options: `short_side` = 512 (>= 64; also `resolution`; also `detect_resolution`), `thr_v` = 0.1 (0.0 to 1.0), `thr_d` = 0.1 (>= 0.0), `cuda_graphs` = True (speed only)
-- Kernel libraries: `cv_resample`, `igev`, `cutlass_conv`, `cudnn_hacc`
+- Kernel libraries: `cv_resample`, `igev`, `cudnn_hacc`, `fvm_conv`, `dw_conv`, `torch_resize`
 - Variants: `mlsd`
 - Public TensorRT export is unavailable for `mlsd` (the public graph diverges from portable FP32 in TensorRT 11.4. The standalone benchmark uses a separate CNN graph and PyTorch line decoding).
 - Outputs: edges, lines
@@ -297,7 +297,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `mlsd` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `cv_resample@ce86cc373684:sm_120`, `igev@9e0975f1e04d:sm_120` |
+| `mlsd` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cv_resample@ea9bcde9f39e:sm_120`, `dw_conv@2853e1f4a792:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `igev@bbdce20417ff:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 ### Limitations
 
@@ -326,7 +326,7 @@ Commercial use: **no** (code: LicenseRef-research-only (noncommercial); weights:
 - Licence evidence: https://github.com/huggingface/controlnet_aux/blob/b1aac318b15c4e65a21bc516dc236ad4bf593d46/src/controlnet_aux/pidi/LICENSE ; https://github.com/hellozhuo/pidinet/blob/master/LICENSE ; https://huggingface.co/lllyasviel/Annotators
 - Training data: Not stated for these checkpoints (lllyasviel/Annotators, ControlNet 1.1). The file name matches the paper's table 5 BSDS500 model.
 - Options: `short_side` = 512 (>= 64; also `resolution`; also `detect_resolution`), `apply_filter` = False, `safe` = False
-- Kernel libraries: `cv_resample`, `fvm_conv`
+- Kernel libraries: `cv_resample`, `fvm_conv`, `dw_conv`, `torch_resize`
 - Variants: `pidinet`
 - Outputs: edges
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -354,7 +354,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `pidinet` | 0.00019 / 0.00189 | RTX 5060 Ti, torch 2.14.1+cu130 | `cv_resample@ce86cc373684:sm_120`, `fvm_conv@6d85b96c7969:sm_120` |
+| `pidinet` | 0.00021 / 0.00208 | RTX 5060 Ti, torch 2.14.1+cu130 | `cv_resample@ea9bcde9f39e:sm_120`, `dw_conv@2853e1f4a792:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 </details>
 
@@ -407,7 +407,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `teed` | 0.00023 / 0.00137 | RTX 5060 Ti, torch 2.14.1+cu130 | `cv_resample@ce86cc373684:sm_120`, `smish@255046f9f723:sm_120` |
+| `teed` | 0.00023 / 0.00137 | RTX 5060 Ti, torch 2.14.1+cu130 | `cv_resample@ea9bcde9f39e:sm_120`, `smish@f48eac85e995:sm_120` |
 
 </details>
 

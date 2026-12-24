@@ -10,17 +10,8 @@ from .config import Config
 import contextvars
 from collections.abc import Callable
 
-# fastforks: every resize goes through `interpolate`, F.interpolate unless the kernels backend sets `INTERPOLATE` for
-# its forward (fastforks.kernels.bilinear_cl, same bits)
-INTERPOLATE = contextvars.ContextVar('INTERPOLATE', default=F.interpolate)
-
-
-def interpolate(*args, **kwargs):
-    return INTERPOLATE.get()(*args, **kwargs)
-
-
 # fastforks: the multi-scale input's `cat([x, resize(x_)])`; the kernels backend sets `CAT_RESIZED`
-# (bilinear_cl.cat_resized: the resize written straight into the cat's channels, same bits)
+# (torch_resize.cat_resized: the resize written straight into the cat's channels, same bits)
 CAT_RESIZED = contextvars.ContextVar('CAT_RESIZED', default=None)
 
 
@@ -28,7 +19,7 @@ def _cat_resized(x, x_):
     cat_resized = CAT_RESIZED.get()
     if cat_resized is not None:
         return cat_resized(x, x_, align_corners=True)
-    return torch.cat([x, interpolate(x_, size=x.shape[2:], mode='bilinear', align_corners=True)], dim=1)
+    return torch.cat([x, F.interpolate(x_, size=x.shape[2:], mode='bilinear', align_corners=True)], dim=1)
 
 
 # fastforks: the decoder's `cat((a + b, detail), 1)` with the sum written straight into the concatenation's first
@@ -104,7 +95,7 @@ class BiRefNet(nn.Module):  # fastforks: no PyTorchModelHubMixin
             x1, x2, x3, x4 = self.bb(x)
         if self.config.mul_scl_ipt:
             B, C, H, W = x.shape
-            x_pyramid = interpolate(x, size=(H//2, W//2), mode='bilinear', align_corners=True)
+            x_pyramid = F.interpolate(x, size=(H//2, W//2), mode='bilinear', align_corners=True)
             if self.config.mul_scl_ipt == 'cat':
                 if self.config.bb in ['vgg16', 'vgg16bn', 'resnet50']:
                     x1_ = self.bb.conv1(x_pyramid); x2_ = self.bb.conv2(x1_); x3_ = self.bb.conv3(x2_); x4_ = self.bb.conv4(x3_)
@@ -113,18 +104,18 @@ class BiRefNet(nn.Module):  # fastforks: no PyTorchModelHubMixin
                 x1, x2, x3, x4 = (_cat_resized(a, b) for a, b in ((x1, x1_), (x2, x2_), (x3, x3_), (x4, x4_)))
             elif self.config.mul_scl_ipt == 'add':
                 x1_, x2_, x3_, x4_ = self.bb(x_pyramid)
-                x1 = x1 + interpolate(x1_, size=x1.shape[2:], mode='bilinear', align_corners=True)
-                x2 = x2 + interpolate(x2_, size=x2.shape[2:], mode='bilinear', align_corners=True)
-                x3 = x3 + interpolate(x3_, size=x3.shape[2:], mode='bilinear', align_corners=True)
-                x4 = x4 + interpolate(x4_, size=x4.shape[2:], mode='bilinear', align_corners=True)
+                x1 = x1 + F.interpolate(x1_, size=x1.shape[2:], mode='bilinear', align_corners=True)
+                x2 = x2 + F.interpolate(x2_, size=x2.shape[2:], mode='bilinear', align_corners=True)
+                x3 = x3 + F.interpolate(x3_, size=x3.shape[2:], mode='bilinear', align_corners=True)
+                x4 = x4 + F.interpolate(x4_, size=x4.shape[2:], mode='bilinear', align_corners=True)
         class_preds = self.cls_head(self.avgpool(x4).view(x4.shape[0], -1)) if self.training and self.config.auxiliary_classification else None
         if self.config.cxt:
             x4 = torch.cat(
                 (
                     *[
-                        interpolate(x1, size=x4.shape[2:], mode='bilinear', align_corners=True),
-                        interpolate(x2, size=x4.shape[2:], mode='bilinear', align_corners=True),
-                        interpolate(x3, size=x4.shape[2:], mode='bilinear', align_corners=True),
+                        F.interpolate(x1, size=x4.shape[2:], mode='bilinear', align_corners=True),
+                        F.interpolate(x2, size=x4.shape[2:], mode='bilinear', align_corners=True),
+                        F.interpolate(x3, size=x4.shape[2:], mode='bilinear', align_corners=True),
                     ][-len(self.config.cxt):],
                     x4
                 ),
@@ -231,22 +222,22 @@ class Decoder(nn.Module):
             x, x1, x2, x3, x4 = features
         size_x1_to_x4_template = [(x.shape[2] // (2 ** i), x.shape[3] // (2 ** i)) for i in (2, 3, 4, 5)]
         if self.use_pyramid_neck:
-            x1 = interpolate(x1, size=size_x1_to_x4_template[0], mode='bilinear', align_corners=True)
+            x1 = F.interpolate(x1, size=size_x1_to_x4_template[0], mode='bilinear', align_corners=True)
             x1 = self.pyramid_neck_x1(x1)
 
-            x2 = interpolate(x2, size=size_x1_to_x4_template[1], mode='bilinear', align_corners=True)
+            x2 = F.interpolate(x2, size=size_x1_to_x4_template[1], mode='bilinear', align_corners=True)
             x2 = self.pyramid_neck_x2(x2)
 
-            x3 = interpolate(x3, size=size_x1_to_x4_template[2], mode='bilinear', align_corners=True)
+            x3 = F.interpolate(x3, size=size_x1_to_x4_template[2], mode='bilinear', align_corners=True)
             x3 = self.pyramid_neck_x3(x3)
 
-            x4 = interpolate(x4, size=size_x1_to_x4_template[3], mode='bilinear', align_corners=True)
+            x4 = F.interpolate(x4, size=size_x1_to_x4_template[3], mode='bilinear', align_corners=True)
             x4 = self.pyramid_neck_x4(x4)
         outs = []
 
         if self.config.dec_ipt:
             patches_batch = image2patches(x, patch_ref=x4, transformation='b c (hg h) (wg w) -> b (c hg wg) h w') if self.split else x
-            x4 = torch.cat((x4, self.ipt_blk5(interpolate(patches_batch, size=x4.shape[2:], mode='bilinear', align_corners=True))), 1)
+            x4 = torch.cat((x4, self.ipt_blk5(F.interpolate(patches_batch, size=x4.shape[2:], mode='bilinear', align_corners=True))), 1)
         p4 = self.decoder_block4(x4)
         m4 = self.conv_ms_spvn_4(p4) if self.config.ms_supervision and self.training else None
         if self.config.out_ref:
@@ -254,7 +245,7 @@ class Decoder(nn.Module):
             if self.training:
                 # >> GT:
                 m4_dia = m4
-                gdt_label_main_4 = gdt_gt * interpolate(m4_dia, size=gdt_gt.shape[2:], mode='bilinear', align_corners=True)
+                gdt_label_main_4 = gdt_gt * F.interpolate(m4_dia, size=gdt_gt.shape[2:], mode='bilinear', align_corners=True)
                 outs_gdt_label.append(gdt_label_main_4)
                 # >> Pred:
                 gdt_pred_4 = self.gdt_convs_pred_4(p4_gdt)
@@ -262,14 +253,14 @@ class Decoder(nn.Module):
             gdt_attn_4 = self.gdt_convs_attn_4(p4_gdt).sigmoid()
             # >> Finally:
             p4 = p4 * gdt_attn_4
-        _p4 = interpolate(p4, size=x3.shape[2:], mode='bilinear', align_corners=True)
+        _p4 = F.interpolate(p4, size=x3.shape[2:], mode='bilinear', align_corners=True)
         _p3 = _sum(_p4, self.lateral_block4(x3), self.ipt_blk4.conv_out.out_channels if self.config.dec_ipt else 0)  # fastforks: SUM_CAT
         # fastforks: free the consumed decoder workspaces before the larger stages.
         del p4, _p4
 
         if self.config.dec_ipt:
             patches_batch = image2patches(x, patch_ref=_p3, transformation='b c (hg h) (wg w) -> b (c hg wg) h w') if self.split else x
-            _p3 = _cat_tail(_p3, self.ipt_blk4(interpolate(patches_batch, size=x3.shape[2:], mode='bilinear', align_corners=True)))
+            _p3 = _cat_tail(_p3, self.ipt_blk4(F.interpolate(patches_batch, size=x3.shape[2:], mode='bilinear', align_corners=True)))
         p3 = self.decoder_block3(_p3)
         m3 = self.conv_ms_spvn_3(p3) if self.config.ms_supervision and self.training else None
         if self.config.out_ref:
@@ -279,7 +270,7 @@ class Decoder(nn.Module):
                 # m3 --dilation--> m3_dia
                 # G_3^gt * m3_dia --> G_3^m, which is the label of gradient
                 m3_dia = m3
-                gdt_label_main_3 = gdt_gt * interpolate(m3_dia, size=gdt_gt.shape[2:], mode='bilinear', align_corners=True)
+                gdt_label_main_3 = gdt_gt * F.interpolate(m3_dia, size=gdt_gt.shape[2:], mode='bilinear', align_corners=True)
                 outs_gdt_label.append(gdt_label_main_3)
                 # >> Pred:
                 # p3 --conv--BN--> F_3^G, where F_3^G predicts the \hat{G_3} with xx
@@ -290,13 +281,13 @@ class Decoder(nn.Module):
             # >> Finally:
             # p3 = p3 * A_3^G
             p3 = p3 * gdt_attn_3
-        _p3 = interpolate(p3, size=x2.shape[2:], mode='bilinear', align_corners=True)
+        _p3 = F.interpolate(p3, size=x2.shape[2:], mode='bilinear', align_corners=True)
         _p2 = _sum(_p3, self.lateral_block3(x2), self.ipt_blk3.conv_out.out_channels if self.config.dec_ipt else 0)  # fastforks: SUM_CAT
         del p3, _p3
 
         if self.config.dec_ipt:
             patches_batch = image2patches(x, patch_ref=_p2, transformation='b c (hg h) (wg w) -> b (c hg wg) h w') if self.split else x
-            _p2 = _cat_tail(_p2, self.ipt_blk3(interpolate(patches_batch, size=x2.shape[2:], mode='bilinear', align_corners=True)))
+            _p2 = _cat_tail(_p2, self.ipt_blk3(F.interpolate(patches_batch, size=x2.shape[2:], mode='bilinear', align_corners=True)))
         p2 = self.decoder_block2(_p2)
         m2 = self.conv_ms_spvn_2(p2) if self.config.ms_supervision and self.training else None
         if self.config.out_ref:
@@ -304,7 +295,7 @@ class Decoder(nn.Module):
             if self.training:
                 # >> GT:
                 m2_dia = m2
-                gdt_label_main_2 = gdt_gt * interpolate(m2_dia, size=gdt_gt.shape[2:], mode='bilinear', align_corners=True)
+                gdt_label_main_2 = gdt_gt * F.interpolate(m2_dia, size=gdt_gt.shape[2:], mode='bilinear', align_corners=True)
                 outs_gdt_label.append(gdt_label_main_2)
                 # >> Pred:
                 gdt_pred_2 = self.gdt_convs_pred_2(p2_gdt)
@@ -312,22 +303,22 @@ class Decoder(nn.Module):
             gdt_attn_2 = self.gdt_convs_attn_2(p2_gdt).sigmoid()
             # >> Finally:
             p2 = p2 * gdt_attn_2
-        _p2 = interpolate(p2, size=x1.shape[2:], mode='bilinear', align_corners=True)
+        _p2 = F.interpolate(p2, size=x1.shape[2:], mode='bilinear', align_corners=True)
         _p1 = _sum(_p2, self.lateral_block2(x1), self.ipt_blk2.conv_out.out_channels if self.config.dec_ipt else 0)  # fastforks: SUM_CAT
         del p2, _p2
 
         if self.config.dec_ipt:
             patches_batch = image2patches(x, patch_ref=_p1, transformation='b c (hg h) (wg w) -> b (c hg wg) h w') if self.split else x
-            _p1 = _cat_tail(_p1, self.ipt_blk2(interpolate(patches_batch, size=x1.shape[2:], mode='bilinear', align_corners=True)))
+            _p1 = _cat_tail(_p1, self.ipt_blk2(F.interpolate(patches_batch, size=x1.shape[2:], mode='bilinear', align_corners=True)))
         _p1 = self.decoder_block1(_p1)
         # fastforks: fp16 CUDA inference projects _p1 before the resize (below)
         strips = self.config.dec_ipt and _p1.is_cuda and _p1.dtype == torch.float16 and not self.training and not torch.compiler.is_compiling()
         if not strips:
-            _p1 = interpolate(_p1, size=x.shape[2:], mode='bilinear', align_corners=True)
+            _p1 = F.interpolate(_p1, size=x.shape[2:], mode='bilinear', align_corners=True)
 
         if self.config.dec_ipt:
             patches_batch = image2patches(x, patch_ref=x if strips else _p1, transformation='b c (hg h) (wg w) -> b (c hg wg) h w') if self.split else x  # fastforks: _p1 at x's size
-            reference = interpolate(patches_batch, size=x.shape[2:], mode='bilinear', align_corners=True)
+            reference = F.interpolate(patches_batch, size=x.shape[2:], mode='bilinear', align_corners=True)
             if strips:
                 # fastforks: the final projection is pointwise and the resize linear, so _p1's part of it runs first, in
                 # fp32: one channel resized instead of 192, no 1024 x 1024 x 192 map (1080p kernels 114 -> 105 ms, 134 MB
@@ -335,7 +326,7 @@ class Decoder(nn.Module):
                 w = self.conv_out1[0].weight
                 c = _p1.shape[1]
                 head = F.conv2d(_p1.float(), w[:, :c].float())
-                p1_out = interpolate(head, size=x.shape[2:], mode='bilinear', align_corners=True)
+                p1_out = F.interpolate(head, size=x.shape[2:], mode='bilinear', align_corners=True)
                 if self.detail_head is not None:  # fastforks kernels: the branch as one kernel
                     p1_out = self.detail_head(reference, p1_out.contiguous())
                 else:

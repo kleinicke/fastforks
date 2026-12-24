@@ -36,7 +36,7 @@ from torch.nn.attention import SDPBackend, sdpa_kernel
 from fastforks._core.checkpoint import load_strict
 from fastforks.detection._runner import Forward, Runner
 from fastforks.kernels import cellpose_ops
-from fastforks.kernels.dpt_fused import ACT_GELU, DptFused
+from fastforks.kernels.dpt_fused import DptFused
 from fastforks.shared import sam_attention
 from fastforks.shared.percentile import percentiles
 
@@ -404,10 +404,8 @@ class Kernels(Portable):
     Each block's global attention runs on `shared.sam_attention.attend_rp` (`flash_hacc.attention_rp`: the
     decomposed bias added inside the flash kernel, fp32 scores; 16 tiles 256.5 -> 220.0 ms, peak -160 MiB); without
     it the operands are built in one kernel from the packed qkv (`kernels.cellpose_ops.aug_prep`: the bias folded
-    into a head dim of 128, the `augmented` form) and attended by cuDNN. The projection + bias + residual,
-    fc1 + bias + erf GELU and fc2 + bias + residual are `dpt_fused` fp16-accumulate GEMMs with their epilogues fused
-    (DSB 2018 AP as with fp32 accumulation, -18 % time). On GeForce (fp32 accumulation at half rate) the qkv
-    projection is one too; elsewhere it stays cuBLAS with fp32 accumulation.
+    into a head dim of 128, the `augmented` form) and attended by cuDNN. q | k | v + bias, projection + bias +
+    residual, fc1 + bias + erf GELU and fc2 + bias + residual are `dpt_fused` GEMMs with their epilogues fused.
     Normalisation, tiling and the mask post-processing are portable's.
     """
 
@@ -435,7 +433,7 @@ class Kernels(Portable):
         a, m, k = blk.attn, blk.mlp, self.gemm
         t = x.reshape(b, h * w, c)
         y = F.layer_norm(t, (c,), blk.norm1.weight, blk.norm1.bias, 1e-6)
-        qkv = F.linear(y, a.qkv.weight, a.qkv.bias) if k.full_rate else k.gemm(y, a.qkv.weight, a.qkv.bias)
+        qkv = k.gemm(y, a.qkv.weight, a.qkv.bias)
         o = sam_attention.attend_rp(qkv, HEADS, rel, (h, w))
         if o is None:
             qa, ka, v = cellpose_ops.aug_prep(self.ops, qkv, HEADS, *tables)
@@ -445,7 +443,7 @@ class Kernels(Portable):
         del qkv
         t = k.gemm(o, a.proj.weight, a.proj.bias, res=t)
         y = F.layer_norm(t, (c,), blk.norm2.weight, blk.norm2.bias, 1e-6)
-        hid = k.gemm(y, m.lin1.weight, m.lin1.bias, act=ACT_GELU)
+        hid = k.gemm(y, m.lin1.weight, m.lin1.bias, act="gelu")
         return k.gemm(hid, m.lin2.weight, m.lin2.bias, res=t, out=t).view(b, h, w, c)
 
     def _forward(self, tiles: torch.Tensor) -> torch.Tensor:

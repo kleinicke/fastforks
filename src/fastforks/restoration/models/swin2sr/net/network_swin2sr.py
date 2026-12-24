@@ -1007,9 +1007,7 @@ class Swin2SR(nn.Module):
             if rows < x.shape[-2]:
                 x = self._nearest_in_strips(x, rows)
             else:
-                x = self.lrelu(self.conv_up1(F.interpolate(x, scale_factor=2, mode="nearest")))
-                x = self.lrelu(self.conv_up2(F.interpolate(x, scale_factor=2, mode="nearest")))
-                x = self.conv_last(self.lrelu(self.conv_hr(x)))
+                x = self._nearest_reconstruct(x)
         else:
             # for image denoising and JPEG compression artifact reduction
             x_first = self.conv_first(x)

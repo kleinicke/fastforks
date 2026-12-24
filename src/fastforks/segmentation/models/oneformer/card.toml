@@ -38,7 +38,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["fvm_seg", "group_silu", "mask_up", "vit_gemm"]
+kernels = ["cudnn_hacc", "fvm_seg", "group_silu", "mask_up", "vit_gemm", "fvm_conv", "torch_ln", "flash_hacc", "swin_attn", "torch_resize"]
 
 [output]
 label_set = "ade20k-150"

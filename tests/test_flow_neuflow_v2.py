@@ -39,9 +39,10 @@ def test_card_variants() -> None:
         card, variant = cards[vid]
         assert list(variant.licence.get("training_data", card.licence.training_data)) == data, vid
         assert card.options["iters"] == 8, vid
-        assert card.cuda_kernel_libs((8, 7), platform="linux") == ("raft_flow", "flow_upsample", "cudnn_hacc")
-        assert card.cuda_kernel_libs((12, 0), platform="linux") == ("raft_flow", "cudnn_hacc")
-        assert card.cuda_kernel_libs((8, 9), platform="win32") == ("raft_flow", "cudnn_hacc")
+        libs = "raft_flow", "cudnn_hacc", "fvm_conv", "torch_resize"
+        assert card.cuda_kernel_libs((8, 7), platform="linux") == (libs[0], "flow_upsample", *libs[1:])
+        assert card.cuda_kernel_libs((12, 0), platform="linux") == libs
+        assert card.cuda_kernel_libs((8, 9), platform="win32") == libs
     assert set(flow.list_models()) >= set(VARIANTS)
 
 

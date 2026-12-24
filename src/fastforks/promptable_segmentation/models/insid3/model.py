@@ -256,7 +256,7 @@ class Portable(Runner):
 
 
 class Kernels(Portable):
-    """`fastforks.features` DINOv3 kernels (fastbb flash attention, dpt_fused fp16-accumulate GEMMs)."""
+    """`fastforks.features` DINOv3 kernels (fastbb flash attention, dpt_fused GEMMs)."""
 
     encoder_mode = "kernels"
 

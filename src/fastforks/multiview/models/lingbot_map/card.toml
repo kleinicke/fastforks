@@ -42,7 +42,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["fastbb", "cudnn_hacc", "dpt_fused", "rope_affine", "torch_ln"]
+kernels = ["fastbb", "cudnn_hacc", "fvm_conv", "dpt_fused", "rope_affine", "torch_ln", "flash_hacc", "few_rows", "torch_resize"]
 
 [[papers]]
 title = "LingBot-Map: Geometric Context Transformer for Streaming 3D Reconstruction"

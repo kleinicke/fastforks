@@ -10,7 +10,6 @@ import torch
 from fastforks import interpolation
 from fastforks._core import registry
 from fastforks._core.bench import synthetic_pair
-from fastforks._core.half import fp16_accumulate
 from fastforks.interpolation.models.ema_vfi.model import (
     Kernels,
     Params,
@@ -153,7 +152,7 @@ def test_refine_warped_tta_replay_matches_staged(weights: Path) -> None:
         assert runner.graphs.graphs
         actual = model(b, a, timestep=0.25).frame
         t = torch.full((1, 1, 1, 1), 0.25, device=a.device)
-        with fp16_accumulate():
+        with model._session():  # the call's own layer norms
             reference = _frame(runner.net, (b, a), t, runner.cache, tta=True)
     torch.testing.assert_close(actual, reference, atol=0, rtol=0)
 

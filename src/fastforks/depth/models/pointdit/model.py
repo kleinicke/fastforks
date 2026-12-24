@@ -22,12 +22,12 @@ from fastforks._core.errors import OptionsError
 from fastforks._core.model import load_variant
 from fastforks.depth._runner import Forward, Runner, scale
 from fastforks.features._api import TASK, FeaturesModel
-from fastforks.kernels.dpt_fused import DEEP_K, DptFused
+from fastforks.kernels.dpt_fused import DptFused
 from fastforks.kernels.fastbb import Flash64
 from fastforks.kernels.pointdit_norm import normalize_rope
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
-from fastforks.shared.depth_anything_v2.fast_vit import _flash, _fp16_accumulate
+from fastforks.shared.depth_anything_v2.fast_vit import _flash
 from fastforks.shared.host_blocks import StreamedModuleList
 
 from .net import (
@@ -195,8 +195,6 @@ class Kernels(Portable):
         del qkv
         g, u = k.gemm(rms(x, blk.a2[s]), blk.w12, blk.b12[s]).chunk(2, -1)
         hid = F.silu(g, inplace=True).mul_(u)
-        if blk.w3.shape[1] >= DEEP_K:  # deep down GEMMs: cuBLAS (fp32 accumulate)
-            return x.addcmul_(F.linear(hid, blk.w3, blk.b3), blk.g2h[s])
         return k.gemm(hid, blk.w3, blk.b3, scale=blk.g2[s], res=x, out=x)
 
     def _sample_k(self, cond: torch.Tensor, cs: torch.Tensor) -> torch.Tensor:
@@ -205,10 +203,10 @@ class Kernels(Portable):
         c16 = cond.half()
         z = None
         for s, (step, one_minus_t) in enumerate(net.schedule):
-            x = c16 if z is None else k.gemm(z.half(), net.wp, res=c16, acc32=True)
+            x = c16 if z is None else k.gemm(z.half(), net.wp, res=c16)
             for blk in net.blocks:
                 x = blk(x, self._block, s, cs)
-            out = k.gemm(rms(x, 1.0), net.final_w[s], net.final_b[s], acc32=True).float()
+            out = k.gemm(rms(x, 1.0), net.final_w[s], net.final_b[s]).float()
             z = out.mul_(step / one_minus_t) if z is None else z.add_(out.sub_(z), alpha=step / one_minus_t)
         if z is None:  # steps >= 1 (the card's sampler)
             msg = "no sampling steps"
@@ -222,10 +220,9 @@ class Kernels(Portable):
         self.encoder.release_graphs()
 
     def _sample(self, cond: torch.Tensor, h: int, w: int) -> torch.Tensor:
-        with torch.autocast("cuda", enabled=False), _fp16_accumulate(), self._lock:
-            if (
-                not self.ctx.params.stream and cond.numel() <= _GRAPH_WORK
-            ):  # larger calls: launches are cheap next to the GEMMs, no graph memory
+        with torch.autocast("cuda", enabled=False), self._lock:
+            small = cond.numel() <= _GRAPH_WORK  # larger calls: launches are cheap next to the GEMMs, no graph memory
+            if not self.ctx.params.stream and (small or self._cache.measures()):
                 key = (tuple(cond.shape), h, w)
                 static = self._cache.static_inputs(key)
                 # Capture owns an immutable RoPE input. Replays pass it back without a copy and do not depend on

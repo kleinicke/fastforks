@@ -1,4 +1,4 @@
-"""Kernels-mode Depth Anything V2 on the `dpt_fused` kernels (CUTLASS fp16-accumulate GEMMs / convs, fused epilogues).
+"""Kernels-mode Depth Anything V2 on the `dpt_fused` kernels (GEMMs / convs with fused epilogues).
 
 Same maths as upstream `infer_image` / `DepthAnythingV2.forward`, reordered where exact:
 
@@ -6,7 +6,6 @@ Same maths as upstream `infer_image` / `DepthAnythingV2.forward`, reordered wher
   rows; the patch embedding is one GEMM whose epilogue adds the bias and the (cached) position embedding
 - ViT blocks: qkv + bias, proj + bias * LayerScale + residual, fc1 + bias + GELU, fc2 + bias * LayerScale + residual
   as fused GEMMs (LayerScale in fp32 in the epilogue); attention = the fastbb flash kernel; LayerNorm in PyTorch.
-  The patch-embedding GEMM accumulates in fp32 (K = 588 pixels; fp16 accumulation there dominated the error)
 - DPT head in dense NHWC fp16: projections as GEMMs on the token rows, kernel == stride deconvolutions as one GEMM
   with a pixel-shuffle epilogue, residual conv units as two fused convs (ReLU / residual / skip add / ReLU copy in the
   epilogues), the fusion 1x1 `out_conv` before the bilinear upsample (both linear), NHWC bilinear kernel
@@ -24,7 +23,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.preprocess import IMAGENET_MEAN, IMAGENET_STD
-from fastforks.kernels.dpt_fused import ACT_RELU, DptFused, shuffle_weights
+from fastforks.kernels.dpt_fused import DptFused, shuffle_weights
 from fastforks.shared.depth_anything_v2.fast_vit import POS_SIZES, FastViT, _flash
 
 if TYPE_CHECKING:
@@ -56,20 +55,19 @@ def _linear_1x1(m: nn.Module, device: torch.device) -> tuple[torch.Tensor, torch
 class FusedViT(FastViT):
     """DINOv2 with fused-epilogue GEMMs (`features`); weights converted on the CPU, then moved to `device`."""
 
-    def __init__(  # noqa: PLR0913 - the switches
+    def __init__(
         self,
         vit: Any,  # noqa: ANN401 - duck-typed DINOv2 module
         device: torch.device,
         k: DptFused,
-        attn: str = "hh",
-        gelu: int | None = None,
+        attn: str | None = None,
         *,
         res32: bool = False,
     ) -> None:
         """Check and convert the ViT (fp16, LayerScale kept in fp32), move it to `device`.
 
-        `attn`: the flash variant; `gelu`: the MLP epilogue (default `k.gelu`, the card's). `res32`: also keep the
-        LayerNorms in fp32 for `block32` / `norm32` (a float32 residual stream).
+        `attn`: the flash variant (default: `FastViT`'s). `res32`: also keep the LayerNorms in fp32 for `block32` /
+        `norm32` (a float32 residual stream).
         """
         blocks = list(vit.blocks)
         ln32 = [
@@ -83,7 +81,7 @@ class FusedViT(FastViT):
             )
             for b in blocks
         ]
-        super().__init__(vit, attn, None)  # structure checks, fp16 in place, fp32 position table
+        super().__init__(vit, attn)  # structure checks, fp16 in place, fp32 position table
         if vit.chunked_blocks or len(self.blocks) != len(blocks) or vit.register_tokens is not None:
             msg = "dpt_fused ViT: chunked blocks / register tokens not supported"
             raise ValueError(msg)
@@ -99,7 +97,6 @@ class FusedViT(FastViT):
         wp = torch.zeros(c, self.kp, dtype=torch.float16)
         wp[:, :kin] = conv.weight.detach().reshape(c, kin)
         self.k = k
-        self.gelu: int = k.gelu if gelu is None else gelu
         self.w_patch = wp.to(device)
         self.b_patch = conv.bias.detach().half().to(device)
         self.gammas = [tuple(g.to(device) if g is not None else None for g in gs) for gs in gammas]
@@ -128,7 +125,7 @@ class FusedViT(FastViT):
         qkv = k.gemm(blk.norm1(x), a.qkv.weight, a.qkv.bias).view(b, n, 3, h, c // h)
         k.gemm(_flash(qkv, (c // h) ** -0.5, self.attn), a.proj.weight, a.proj.bias, scale=g1, res=x, out=x)
         del qkv  # The attention and projection have consumed it. Free it before the MLP workspace.
-        hid = k.gemm(blk.norm2(x), m.fc1.weight, m.fc1.bias, act=self.gelu)
+        hid = k.gemm(blk.norm2(x), m.fc1.weight, m.fc1.bias, act="gelu")
         k.gemm(hid, m.fc2.weight, m.fc2.bias, scale=g2, res=x, out=x)
         return x
 
@@ -151,7 +148,7 @@ class FusedViT(FastViT):
         h = a.num_heads
         qkv = k.gemm(self.norm32(x, i, 0), a.qkv.weight, a.qkv.bias).view(b, n, 3, h, c // h)
         x += k.gemm(_flash(qkv, (c // h) ** -0.5, self.attn), a.proj.weight, a.proj.bias, scale=g1)
-        hid = k.gemm(self.norm32(x, i, 1), m.fc1.weight, m.fc1.bias, act=self.gelu)
+        hid = k.gemm(self.norm32(x, i, 1), m.fc1.weight, m.fc1.bias, act="gelu")
         x += k.gemm(hid, m.fc2.weight, m.fc2.bias, scale=g2)
         return x
 
@@ -172,7 +169,7 @@ class FusedViT(FastViT):
         t = torch.empty((b, gh * gw + 1, vit.embed_dim), device=image.device, dtype=torch.float16)
         t[:, 0] = cls
         for i in range(b):
-            k.gemm(cols[i], self.w_patch, self.b_patch, res=pos, out=t[i, 1:], acc32=True)
+            k.gemm(cols[i], self.w_patch, self.b_patch, res=pos, out=t[i, 1:])
         return t
 
     def features(
@@ -234,10 +231,10 @@ class Fusion:
             if u1 is None:
                 msg = "dpt_fused head: lateral input without a residual unit"
                 raise ValueError(msg)
-            t = self._conv(relu, u1[0], act=ACT_RELU)
+            t = self._conv(relu, u1[0], act="relu")
             self._conv(t, u1[1], res=skip, res2=x, y2=relu, out=x)
             del t
-        t = self._conv(relu, u2[0], act=ACT_RELU)
+        t = self._conv(relu, u2[0], act="relu")
         return self._conv(t, u2[1], res=x, out=x)
 
     def _fuse_project(self, i: int, x: torch.Tensor, skip: torch.Tensor | None, relu: torch.Tensor) -> torch.Tensor:
@@ -330,7 +327,7 @@ class FusedHead(Fusion):
         k = self.k
         o = k.bilinear(p, (14 * gh, 14 * gw), align_corners=True)
         del p
-        o = self._conv(o, self.oc2, act=ACT_RELU)
+        o = self._conv(o, self.oc2, act="relu")
         z = k.head_dot(o, self.w_last, self.b_last)
         if not self.sigmoid:
             return z

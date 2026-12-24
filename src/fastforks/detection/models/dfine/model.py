@@ -5,20 +5,14 @@ Follows the official deploy script (`references/deploy/dfine_torch.py`): the inp
 from the encoder output -> deformable decoder whose layers refine each box edge as a distribution over distances
 (fine-grained distribution refinement); the postprocess is RT-DETR's, so this family reuses its runner: portable runs
 the backbone, encoder and decoder layers in float16 on CUDA, the query selection, the box refinement and the heads in
-float32; kernels adds the fp16-accumulate convolutions, our depthwise kernel and replays the network from a CUDA graph.
+float32; kernels adds our dense and depthwise convolution kernels and replays the network from a CUDA graph.
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from torch.nn import functional as F
-
-from fastforks._core.half import fp32_accumulate
-from fastforks._core.patch import override
 from fastforks.detection import _rtdetr_runner as base
-from fastforks.detection._convs import DepthwiseConvs
-from fastforks.detection._rtdetr import ConvBn
 from fastforks.kernels import cudnn_hacc, detr_ops
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
@@ -58,41 +52,24 @@ class Portable(base.Portable):
         )
 
 
-def _aifi_linear_float_accumulate(self: torch.nn.Linear, x: torch.Tensor) -> torch.Tensor:
-    with fp32_accumulate():
-        return F.linear(x, self.weight, self.bias)
-
-
 class Kernels(base.Kernels, Portable):
-    """The RT-DETR runner's kernels (`cudnn_hacc`, `detr_ops`, fp16 GEMMs, CUDA graph); depthwise convs by fvm_conv."""
+    """The RT-DETR runner's kernels (`cudnn_hacc`, `detr_ops`, fused GEMMs, CUDA graph)."""
 
     cudnn_hacc = cudnn_hacc
     detr_ops = detr_ops
     GraphCache = GraphCache
-    convs = DepthwiseConvs
     fold_lab = True  # HGNetV2's affine blocks: scale into the convolution, the bias as one scalar add
 
     def __init__(self, ctx: Context) -> None:
-        """Use wider accumulation at the Nano checkpoint's sensitive encoder projection."""
+        """RT-DETR's kernels, then D-FINE's own blocks."""
         super().__init__(ctx)
-        dw = None
-        if "dw_conv" in ctx.card.kernel_libs_on(ctx.device):  # unrolled depthwise convs, same bits
-            from fastforks.kernels import dw_conv  # noqa: PLC0415 - optional kernel library
-
-            dw = dw_conv
-            dw.load(ctx.device)
         for m in self.net.modules():
-            if dw is not None and isinstance(m, ConvBn) and isinstance(m.cv, DepthwiseConvs):
-                m.cv.dw = dw
             if isinstance(m, DeformableAttention):
                 m.use_kernel(detr_ops)
             if self.fold_lab and isinstance(m, HgConv) and m.lab is not None:
                 m.lab.fold(m.conv)
             if isinstance(m, RepNcspElan4) and m.conv1.cv.slices:  # 8-aligned branches: fused convs, in-place slices
                 m.pad_channels()
-        if ctx.variant.ref == "dfine-n-coco@1":
-            net: Any = self.net
-            override(net.encoder.aifi.linear1, _aifi_linear_float_accumulate)
 
 
 RUNNERS = {

@@ -4,13 +4,9 @@
 // (B * nW * nH * N * N) nor a mask tensor is materialised. The window's Q, K and V (144 x 32 each) fit in shared memory.
 #include <cuda_fp16.h>
 #include <stdint.h>
+#include "tensor_core.h"
 
 __device__ __forceinline__ uint32_t smem_u32(const void* p) { return (uint32_t)__cvta_generic_to_shared(p); }
-__device__ __forceinline__ void cp_async16(uint32_t dst, const void* src) {
-    asm volatile("cp.async.cg.shared.global [%0], [%1], 16;\n" ::"r"(dst), "l"(src));
-}
-__device__ __forceinline__ void cp_async_commit() { asm volatile("cp.async.commit_group;\n" ::); }
-__device__ __forceinline__ void cp_async_wait0() { asm volatile("cp.async.wait_group 0;\n" ::); }
 __device__ __forceinline__ void ldsm_x4(uint32_t addr, uint32_t& r0, uint32_t& r1, uint32_t& r2, uint32_t& r3) {
     asm volatile("ldmatrix.sync.aligned.m8n8.x4.shared.b16 {%0,%1,%2,%3}, [%4];\n"
                  : "=r"(r0), "=r"(r1), "=r"(r2), "=r"(r3) : "r"(addr));
@@ -18,12 +14,6 @@ __device__ __forceinline__ void ldsm_x4(uint32_t addr, uint32_t& r0, uint32_t& r
 __device__ __forceinline__ void ldsm_x4_t(uint32_t addr, uint32_t& r0, uint32_t& r1, uint32_t& r2, uint32_t& r3) {
     asm volatile("ldmatrix.sync.aligned.m8n8.x4.trans.shared.b16 {%0,%1,%2,%3}, [%4];\n"
                  : "=r"(r0), "=r"(r1), "=r"(r2), "=r"(r3) : "r"(addr));
-}
-// D(f32) = A * B + C(f32), m16n8k16
-__device__ __forceinline__ void mma_f32(float* d, const uint32_t* a, uint32_t b0, uint32_t b1) {
-    asm volatile("mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%0,%1,%2,%3};\n"
-                 : "+f"(d[0]), "+f"(d[1]), "+f"(d[2]), "+f"(d[3])
-                 : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), "r"(b0), "r"(b1));
 }
 __device__ __forceinline__ uint32_t pack_h2(float lo, float hi) {
     __half2 h = __floats2half2_rn(lo, hi);
@@ -63,12 +53,12 @@ __device__ __forceinline__ void swin_attn_impl(const __half* __restrict__ q, con
         const int c = tid + i * THREADS, row = c >> 2, ch = c & 3;
         const long long off = base + (long long)row * st + ch * 8;
         const int s = swz(row, ch);
-        cp_async16(smem_u32(sQ + s), q + off);
-        cp_async16(smem_u32(sK + s), k + off);
-        cp_async16(smem_u32(sV + s), v + off);
+        cp16(smem_u32(sQ + s), q + off);
+        cp16(smem_u32(sK + s), k + off);
+        cp16(smem_u32(sV + s), v + off);
     }
-    cp_async_commit();
-    cp_async_wait0();
+    cp_commit();
+    cp_wait<0>();
     __syncthreads();
 
     const int r0 = warp * 16;
@@ -104,8 +94,8 @@ __device__ __forceinline__ void swin_attn_impl(const __half* __restrict__ q, con
                 uint32_t b0, b1, b2, b3;
                 ldsm_x4(smem_u32(sK + swz((c0 + t + (lane >> 4)) * 8 + (lane & 7), kk * 2 + ((lane >> 3) & 1))), b0, b1,
                         b2, b3);
-                mma_f32(s[t], qa[kk], b0, b1);
-                mma_f32(s[t + 1], qa[kk], b2, b3);
+                mma16816(s[t], qa[kk], b0, b1);
+                mma16816(s[t + 1], qa[kk], b2, b3);
             }
         }
         float mx_a = NEG_INF, mx_b = NEG_INF;
@@ -166,8 +156,8 @@ __device__ __forceinline__ void swin_attn_impl(const __half* __restrict__ q, con
                 uint32_t b0, b1, b2, b3;
                 ldsm_x4_t(smem_u32(sV + swz(kc * 16 + (lane & 7) + ((lane >> 3) & 1) * 8, u + (lane >> 4))), b0, b1, b2,
                           b3);
-                mma_f32(acc[u], pf[j], b0, b1);
-                mma_f32(acc[u + 1], pf[j], b2, b3);
+                mma16816(acc[u], pf[j], b0, b1);
+                mma16816(acc[u + 1], pf[j], b2, b3);
             }
         }
     }

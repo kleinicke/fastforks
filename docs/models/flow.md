@@ -88,7 +88,7 @@ Commercial use: yes.
   - `flowformer-small-things`: FlyingChairs (Freiburg), Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa)
   - `flowformer-small-sintel`: FlyingChairs (Freiburg), Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), MPI Sintel optical flow, KITTI stereo / optical flow 2012 / 2015, HCI HD1K optical flow benchmark
 - Options: `cuda_graphs` = True (speed only), `iters` = 32 (>= 1)
-- Kernel libraries: `flow_upsample`, `raft_flow`, `fastbb`
+- Kernel libraries: `cudnn_hacc`, `flow_upsample`, `raft_flow`, `fastbb`, `fvm_conv`, `torch_ln`, `flash_hacc`, `gru_conv`
 - Variants: `flowformer-small-chairs`, `flowformer-small-things`, `flowformer-small-sintel`
 - Outputs: flow
 - Input size: any H x W >= 64, padded to a multiple of 8
@@ -137,9 +137,9 @@ CPU, float32: max |diff| <= 0.0001 vs the original. GPU, float32 (the default), 
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `flowformer-small-chairs` | 0.00044 / 0.00173 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `flow_upsample@f04744f34ea7:sm_120`, `raft_flow@6e1c8530f1b3:sm_120` |
-| `flowformer-small-things` | 0.00046 / 0.00253 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `flow_upsample@f04744f34ea7:sm_120`, `raft_flow@6e1c8530f1b3:sm_120` |
-| `flowformer-small-sintel` | 0.00031 / 0.00125 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `flow_upsample@f04744f34ea7:sm_120`, `raft_flow@6e1c8530f1b3:sm_120` |
+| `flowformer-small-chairs` | 0.00083 / 0.00448 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@898934c44c84:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `gru_conv@4617cfb96460:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120` |
+| `flowformer-small-things` | 0.00115 / 0.00663 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@898934c44c84:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `gru_conv@4617cfb96460:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120` |
+| `flowformer-small-sintel` | 0.0014 / 0.00799 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@898934c44c84:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `gru_conv@4617cfb96460:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120` |
 
 ### Limitations
 
@@ -176,7 +176,7 @@ Commercial use: yes.
   - `flowseek-t-things`: TartanAir, FlyingChairs (Freiburg), Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa) (TartanAir, FlyingChairs, then FlyingThings3D (part of SceneFlow))
   - `flowseek-t-things-notartan`: FlyingChairs (Freiburg), Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa) (FlyingChairs, then FlyingThings3D (part of SceneFlow))
 - Options: `iters` = 4 (>= 1), `corr` = auto (one of 'auto', 'volume', 'window'; speed only)
-- Kernel libraries: `cudnn_hacc`, `dpt_fused`, `flowseek_corr`, `flow_upsample`, `raft_flow`
+- Kernel libraries: `cudnn_hacc`, `fvm_conv`, `fastbb`, `dpt_fused`, `flowseek_corr`, `flow_upsample`, `raft_flow`, `dw_conv`, `torch_ln`, `torch_resize`
 - Variants: `flowseek-t`, `flowseek-t-things`, `flowseek-t-things-notartan`
 - Outputs: flow
 - Input size: any H x W >= 128, resized or padded inside the model
@@ -214,8 +214,8 @@ CPU, float32: max |diff| <= 0.001 vs the original. GPU, float16 (the default), p
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
 | `flowseek-t` | 0.00713 / 0.04033 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@2dd983796ead:sm_120`, `flow_upsample@f04744f34ea7:sm_120`, `flowseek_corr@a93d9888c1a2:sm_120`, `raft_flow@6e1c8530f1b3:sm_120` |
-| `flowseek-t-things` | 0.00447 / 0.02084 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@2dd983796ead:sm_120`, `flow_upsample@f04744f34ea7:sm_120`, `flowseek_corr@a93d9888c1a2:sm_120`, `raft_flow@6e1c8530f1b3:sm_120` |
-| `flowseek-t-things-notartan` | 0.00299 / 0.01332 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@2dd983796ead:sm_120`, `flow_upsample@f04744f34ea7:sm_120`, `flowseek_corr@a93d9888c1a2:sm_120`, `raft_flow@6e1c8530f1b3:sm_120` |
+| `flowseek-t-things` | 0.00499 / 0.02371 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@408275e6b146:sm_120`, `dw_conv@2853e1f4a792:sm_120`, `fastbb@898934c44c84:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `flowseek_corr@88eb059bcfef:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `flowseek-t-things-notartan` | 0.0028 / 0.01319 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@408275e6b146:sm_120`, `dw_conv@2853e1f4a792:sm_120`, `fastbb@898934c44c84:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `flowseek_corr@88eb059bcfef:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 </details>
 
@@ -262,7 +262,7 @@ Commercial use: yes.
   - `gmflow-scale2-regrefine6-kitti`: FlyingChairs (Freiburg), Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), KITTI stereo / optical flow 2012 / 2015, not stated by the authors (FlyingChairs, FlyingThings3D, Virtual KITTI 2 (no dataset entry here yet, hence 'unstated'), then KITTI 2012 + 2015 (upstream scripts/gmflow_scale2_regrefine6_train.sh, stages vkitti2 and kitti_mix))
   - `gmflow-scale2-regrefine6-mixdata`: MODEL_ZOO.md: "trained on several mixed public datasets" (not listed)
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `fastbb`, `flow_upsample`, `gmflow`, `gmflow_match`, `raft_flow`, `vit_gemm`
+- Kernel libraries: `cudnn_hacc`, `fastbb`, `flow_upsample`, `gmflow`, `gmflow_match`, `raft_flow`, `vit_gemm`, `fvm_conv`, `torch_ln`, `flash_hacc`, `gru_conv`, `torch_resize`
 - Variants: `gmflow-scale1-things`, `gmflow-scale1-mixdata`, `gmflow-scale2-things`, `gmflow-scale2-sintel`, `gmflow-scale2-mixdata`, `gmflow-scale2-regrefine6-things`, `gmflow-scale2-regrefine6-sintelft`, `gmflow-scale2-regrefine6-kitti`, `gmflow-scale2-regrefine6-mixdata`
 - Outputs: flow
 - Input size:
@@ -356,15 +356,15 @@ CPU, float32: max |diff| <= 0.0001 vs the original. GPU, float16 (the default), 
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `gmflow-scale1-things` | 0.00268 / 0.00962 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `flow_upsample@f04744f34ea7:sm_120`, `gmflow@a295a1829b40:sm_120`, `gmflow_match@988c3da8d740:sm_120`, `raft_flow@6e1c8530f1b3:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
-| `gmflow-scale1-mixdata` | 0.00283 / 0.01288 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `flow_upsample@f04744f34ea7:sm_120`, `gmflow@a295a1829b40:sm_120`, `gmflow_match@988c3da8d740:sm_120`, `raft_flow@6e1c8530f1b3:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
-| `gmflow-scale2-things` | 0.00175 / 0.00654 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `flow_upsample@f04744f34ea7:sm_120`, `gmflow@a295a1829b40:sm_120`, `gmflow_match@988c3da8d740:sm_120`, `raft_flow@6e1c8530f1b3:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
-| `gmflow-scale2-sintel` | 0.00193 / 0.00957 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `flow_upsample@f04744f34ea7:sm_120`, `gmflow@a295a1829b40:sm_120`, `gmflow_match@988c3da8d740:sm_120`, `raft_flow@6e1c8530f1b3:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
-| `gmflow-scale2-mixdata` | 0.00193 / 0.00808 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `flow_upsample@f04744f34ea7:sm_120`, `gmflow@a295a1829b40:sm_120`, `gmflow_match@988c3da8d740:sm_120`, `raft_flow@6e1c8530f1b3:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
-| `gmflow-scale2-regrefine6-things` | 0.00105 / 0.00554 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `flow_upsample@f04744f34ea7:sm_120`, `gmflow@a295a1829b40:sm_120`, `gmflow_match@988c3da8d740:sm_120`, `raft_flow@6e1c8530f1b3:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
-| `gmflow-scale2-regrefine6-sintelft` | 0.00111 / 0.00761 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `flow_upsample@f04744f34ea7:sm_120`, `gmflow@a295a1829b40:sm_120`, `gmflow_match@988c3da8d740:sm_120`, `raft_flow@6e1c8530f1b3:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
-| `gmflow-scale2-regrefine6-kitti` | 0.00188 / 0.01209 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `flow_upsample@f04744f34ea7:sm_120`, `gmflow@a295a1829b40:sm_120`, `gmflow_match@988c3da8d740:sm_120`, `raft_flow@6e1c8530f1b3:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
-| `gmflow-scale2-regrefine6-mixdata` | 0.00115 / 0.00914 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `flow_upsample@f04744f34ea7:sm_120`, `gmflow@a295a1829b40:sm_120`, `gmflow_match@988c3da8d740:sm_120`, `raft_flow@6e1c8530f1b3:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
+| `gmflow-scale1-things` | 0.0028 / 0.00942 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@898934c44c84:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `gmflow@bc21ee17bf5c:sm_120`, `gmflow_match@87d394854ac6:sm_120`, `gru_conv@4617cfb96460:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `vit_gemm@33e0178907df:sm_120` |
+| `gmflow-scale1-mixdata` | 0.00254 / 0.0085 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@898934c44c84:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `gmflow@bc21ee17bf5c:sm_120`, `gmflow_match@87d394854ac6:sm_120`, `gru_conv@4617cfb96460:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `vit_gemm@33e0178907df:sm_120` |
+| `gmflow-scale2-things` | 0.00185 / 0.00971 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@898934c44c84:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `gmflow@bc21ee17bf5c:sm_120`, `gmflow_match@87d394854ac6:sm_120`, `gru_conv@4617cfb96460:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `vit_gemm@33e0178907df:sm_120` |
+| `gmflow-scale2-sintel` | 0.00193 / 0.00948 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@898934c44c84:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `gmflow@bc21ee17bf5c:sm_120`, `gmflow_match@87d394854ac6:sm_120`, `gru_conv@4617cfb96460:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `vit_gemm@33e0178907df:sm_120` |
+| `gmflow-scale2-mixdata` | 0.00197 / 0.00732 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@898934c44c84:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `gmflow@bc21ee17bf5c:sm_120`, `gmflow_match@87d394854ac6:sm_120`, `gru_conv@4617cfb96460:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `vit_gemm@33e0178907df:sm_120` |
+| `gmflow-scale2-regrefine6-things` | 0.00095 / 0.00486 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@898934c44c84:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `gmflow@bc21ee17bf5c:sm_120`, `gmflow_match@87d394854ac6:sm_120`, `gru_conv@4617cfb96460:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `vit_gemm@33e0178907df:sm_120` |
+| `gmflow-scale2-regrefine6-sintelft` | 0.00113 / 0.0079 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@898934c44c84:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `gmflow@bc21ee17bf5c:sm_120`, `gmflow_match@87d394854ac6:sm_120`, `gru_conv@4617cfb96460:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `vit_gemm@33e0178907df:sm_120` |
+| `gmflow-scale2-regrefine6-kitti` | 0.00191 / 0.01094 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@898934c44c84:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `gmflow@bc21ee17bf5c:sm_120`, `gmflow_match@87d394854ac6:sm_120`, `gru_conv@4617cfb96460:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `vit_gemm@33e0178907df:sm_120` |
+| `gmflow-scale2-regrefine6-mixdata` | 0.00126 / 0.01089 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@898934c44c84:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `gmflow@bc21ee17bf5c:sm_120`, `gmflow_match@87d394854ac6:sm_120`, `gru_conv@4617cfb96460:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `vit_gemm@33e0178907df:sm_120` |
 
 ### Limitations
 
@@ -392,7 +392,7 @@ Commercial use: yes.
 - Licence evidence: <https://huggingface.co/Kristen-Z/MegaFlow/blob/b4c5c33800b8fa88e047d2eb70ae74b0feca606d/README.md>
 - Training data: FlyingChairs (Freiburg), TartanAir, Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), MPI Sintel optical flow, KITTI stereo / optical flow 2012 / 2015, HCI HD1K optical flow benchmark (FlyingChairs, FlyingThings3D (part of SceneFlow), TartanAir, then a mix with Sintel, KITTI 2015 and HD1K, as upstream's README lists the training datasets)
 - Options: `iters` = 8 (>= 1)
-- Kernel libraries: `fastbb`, `cudnn_hacc`, `raft_flow`, `dpt_fused`, `rope_affine`, `torch_ln`
+- Kernel libraries: `fastbb`, `cudnn_hacc`, `fvm_conv`, `raft_flow`, `dpt_fused`, `dw_conv`, `rope_affine`, `torch_ln`, `flash_hacc`, `torch_resize`
 - Variants: `megaflow`
 - Outputs: flow
 - Input size: any H x W >= 64, padded to a multiple of 8
@@ -418,7 +418,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `megaflow` | 0.00185 / 0.00612 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `raft_flow@6e1c8530f1b3:sm_120`, `rope_affine@3329fc5fb32d:sm_120`, `torch_ln@14774effda82:sm_120` |
+| `megaflow` | 0.00107 / 0.00496 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@408275e6b146:sm_120`, `dw_conv@2853e1f4a792:sm_120`, `fastbb@898934c44c84:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `rope_affine@365035e646f7:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 ### Limitations
 
@@ -453,7 +453,7 @@ Commercial use: yes.
   - `memflow-sintel`: FlyingChairs (Freiburg), Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), MPI Sintel optical flow, KITTI stereo / optical flow 2012 / 2015, HCI HD1K optical flow benchmark (as memflow, then fine-tuned on a mix of FlyingThings3D, Sintel, KITTI 2015 and HD1K (upstream stage 'sintel'))
   - `memflow-kitti`: FlyingChairs (Freiburg), Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), MPI Sintel optical flow, KITTI stereo / optical flow 2012 / 2015, HCI HD1K optical flow benchmark (as memflow-sintel, then fine-tuned on KITTI 2015)
 - Options: `corr` = auto (one of 'auto', 'volume', 'window'; speed only), `cuda_graphs` = True (speed only), `iters` = 15 (>= 1)
-- Kernel libraries: `raft_flow`, `dw_conv`
+- Kernel libraries: `raft_flow`, `dw_conv`, `cudnn_hacc`, `fvm_conv`, `fastbb`, `torch_resize`
 - Variants: `memflow`, `memflow-sintel`, `memflow-kitti`
 - Outputs: flow
 - Input size: any H x W >= 128, padded to a multiple of 8
@@ -497,9 +497,9 @@ CPU, float32: max |diff| <= 4.2e-05 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `memflow` | 0.00075 / 0.00296 | RTX 5060 Ti, torch 2.14.1+cu130 | `dw_conv@fbaaf88d6894:sm_120`, `raft_flow@6e1c8530f1b3:sm_120` |
-| `memflow-sintel` | 0.00055 / 0.00261 | RTX 5060 Ti, torch 2.14.1+cu130 | `dw_conv@fbaaf88d6894:sm_120`, `raft_flow@6e1c8530f1b3:sm_120` |
-| `memflow-kitti` | 0.00067 / 0.0029 | RTX 5060 Ti, torch 2.14.1+cu130 | `dw_conv@fbaaf88d6894:sm_120`, `raft_flow@6e1c8530f1b3:sm_120` |
+| `memflow` | 0.00064 / 0.00282 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@2853e1f4a792:sm_120`, `fastbb@898934c44c84:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `memflow-sintel` | 0.00053 / 0.00219 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@2853e1f4a792:sm_120`, `fastbb@898934c44c84:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `memflow-kitti` | 0.00066 / 0.00256 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@2853e1f4a792:sm_120`, `fastbb@898934c44c84:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 ### Limitations
 
@@ -542,7 +542,7 @@ Commercial use: yes.
   - `memfof-sintel`: TartanAir, Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), MPI Sintel optical flow, KITTI stereo / optical flow 2012 / 2015, HCI HD1K optical flow benchmark (TartanAir, FlyingThings3D, the TSKH mix, then fine-tuned on Sintel)
   - `memfof-spring`: TartanAir, Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), MPI Sintel optical flow, KITTI stereo / optical flow 2012 / 2015, HCI HD1K optical flow benchmark, Spring (scene flow / optical flow / stereo, University of Stuttgart) (TartanAir, FlyingThings3D, the TSKH mix, then fine-tuned on Spring)
 - Options: `iters` = 8 (>= 1)
-- Kernel libraries: `cudnn_hacc`, `dpt_fused`, `raft_flow`, `flow_upsample`, `fs`
+- Kernel libraries: `cudnn_hacc`, `dpt_fused`, `raft_flow`, `flow_upsample`, `dw_conv`, `fvm_conv`, `torch_ln`, `torch_resize`
 - Variants: `memfof`, `memfof-kitti`, `memfof-sintel`, `memfof-spring`
 - Outputs: flow
 - Input size:
@@ -591,9 +591,9 @@ CPU, float32: max |diff| <= 1e-05 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `memfof` | 0.00085 / 0.00321 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@2dd983796ead:sm_120`, `flow_upsample@f04744f34ea7:sm_120`, `fs@f6f8de2cca1e:sm_120`, `raft_flow@6e1c8530f1b3:sm_120` |
-| `memfof-kitti` | 0.00051 / 0.00233 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@2dd983796ead:sm_120`, `flow_upsample@f04744f34ea7:sm_120`, `fs@f6f8de2cca1e:sm_120`, `raft_flow@6e1c8530f1b3:sm_120` |
-| `memfof-sintel` | 0.00063 / 0.00276 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@2dd983796ead:sm_120`, `flow_upsample@f04744f34ea7:sm_120`, `fs@f6f8de2cca1e:sm_120`, `raft_flow@6e1c8530f1b3:sm_120` |
+| `memfof` | 0.00094 / 0.00451 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@408275e6b146:sm_120`, `dw_conv@2853e1f4a792:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `memfof-kitti` | 0.0005 / 0.00244 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@408275e6b146:sm_120`, `dw_conv@2853e1f4a792:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `memfof-sintel` | 0.0006 / 0.00274 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@408275e6b146:sm_120`, `dw_conv@2853e1f4a792:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 | `memfof-spring` | 0.00097 / 0.00589 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@2dd983796ead:sm_120`, `flow_upsample@f04744f34ea7:sm_120`, `fs@f6f8de2cca1e:sm_120`, `raft_flow@6e1c8530f1b3:sm_120` |
 
 ### Limitations
@@ -629,7 +629,7 @@ Commercial use: yes.
   - `neuflow-v2-sintel`: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), MPI Sintel optical flow, KITTI stereo / optical flow 2012 / 2015, HCI HD1K optical flow benchmark (FlyingThings3D (part of SceneFlow), then upstream's 'sintel' stage: Sintel, KITTI 2015, HD1K and FlyingThings3D)
   - `neuflow-v2-things`: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa) (FlyingThings3D (part of SceneFlow), upstream's 'things' stage)
 - Options: `iters` = 8 (>= 1), `cuda_graphs` = True (speed only)
-- Kernel libraries: `raft_flow`, `flow_upsample` (linux:sm_87), `cudnn_hacc`
+- Kernel libraries: `raft_flow`, `flow_upsample` (linux:sm_87), `cudnn_hacc`, `fvm_conv`, `torch_resize`
 - Variants: `neuflow-v2`, `neuflow-v2-sintel`, `neuflow-v2-things`
 - Outputs: flow
 - Input size: any H x W >= 32, padded to a multiple of 16
@@ -707,7 +707,7 @@ Commercial use: yes.
   - `raft-large`: FlyingChairs (Freiburg), Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), MPI Sintel optical flow, KITTI stereo / optical flow 2012 / 2015, HCI HD1K optical flow benchmark (FlyingChairs, FlyingThings3D, then fine-tuned on a mix of Sintel, KITTI 2015, HD1K and FlyingThings3D (clean pass))
   - `raft-large-kitti`: FlyingChairs (Freiburg), Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), MPI Sintel optical flow, KITTI stereo / optical flow 2012 / 2015, HCI HD1K optical flow benchmark (as raft-large, then fine-tuned on KITTI 2015)
 - Options: `iters` = 12 (>= 1), `corr` = auto (one of 'auto', 'volume', 'window'; speed only), `cuda_graphs` = True (speed only)
-- Kernel libraries: `raft_flow`, `cutlass_conv`, `cudnn_hacc`
+- Kernel libraries: `raft_flow`, `cudnn_hacc`, `fvm_conv`, `gru_conv`
 - Variants: `raft-large`, `raft-large-things`, `raft-large-kitti`, `raft-small`
 - Outputs: flow
 - Input size: any H x W >= 128, padded to a multiple of 8
@@ -764,10 +764,10 @@ CPU, float32: max |diff| <= 0.00012 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `raft-large` | 0.00091 / 0.00429 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `raft_flow@6e1c8530f1b3:sm_120` |
-| `raft-large-things` | 0.00108 / 0.00469 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `raft_flow@6e1c8530f1b3:sm_120` |
-| `raft-large-kitti` | 0.00095 / 0.00437 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `raft_flow@6e1c8530f1b3:sm_120` |
-| `raft-small` | 0.00229 / 0.00959 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `raft_flow@6e1c8530f1b3:sm_120` |
+| `raft-large` | 0.00091 / 0.00432 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@143c7854f85d:sm_120`, `gru_conv@4617cfb96460:sm_120`, `raft_flow@7dcd38df9399:sm_120` |
+| `raft-large-things` | 0.00091 / 0.00407 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@143c7854f85d:sm_120`, `gru_conv@4617cfb96460:sm_120`, `raft_flow@7dcd38df9399:sm_120` |
+| `raft-large-kitti` | 0.00089 / 0.00421 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@143c7854f85d:sm_120`, `gru_conv@4617cfb96460:sm_120`, `raft_flow@7dcd38df9399:sm_120` |
+| `raft-small` | 0.0023 / 0.01035 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@143c7854f85d:sm_120`, `gru_conv@4617cfb96460:sm_120`, `raft_flow@7dcd38df9399:sm_120` |
 
 ### Limitations
 
@@ -797,7 +797,7 @@ Commercial use: yes.
 - Licence evidence: <https://github.com/visinf/ReCoVEr/blob/503a27e38bad1080bd29da91df74c5523e11f8d8/LICENSE>
 - Training data: TartanAir, FlyingChairs (Freiburg), Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), MPI Sintel optical flow, KITTI stereo / optical flow 2012 / 2015, HCI HD1K optical flow benchmark (TartanAir, FlyingChairs, FlyingThings3D (part of SceneFlow), then a mix of FlyingThings3D, Sintel, KITTI 2015 and HD1K (TSKH), as upstream's config/recover_*/Tartan*.json stages)
 - Options: `iters` = 4 (>= 1), `cuda_graphs` = True (speed only)
-- Kernel libraries: `recover_motion`, `flow_upsample`, `cudnn_hacc`, `dpt_fused`, `fvm_conv`
+- Kernel libraries: `recover_motion`, `flow_upsample`, `cudnn_hacc`, `dpt_fused`, `fvm_conv`, `dw_conv`, `torch_ln`
 - Variants: `recover-cx`, `recover-rn`, `recover-mn`
 - Outputs: flow
 - Input size: any H x W >= 64, padded to a multiple of 8
@@ -831,9 +831,9 @@ CPU, float32: max |diff| <= 0.0001 vs the original. GPU, float16 (the default), 
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `recover-cx` | 0.00239 / 0.0075 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@2dd983796ead:sm_120`, `flow_upsample@f04744f34ea7:sm_120`, `fvm_conv@6d85b96c7969:sm_120`, `recover_motion@19f53c9206b0:sm_120` |
-| `recover-rn` | 0.00229 / 0.00957 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@2dd983796ead:sm_120`, `flow_upsample@f04744f34ea7:sm_120`, `fvm_conv@6d85b96c7969:sm_120`, `recover_motion@19f53c9206b0:sm_120` |
-| `recover-mn` | 0.00663 / 0.01959 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@2dd983796ead:sm_120`, `flow_upsample@f04744f34ea7:sm_120`, `fvm_conv@6d85b96c7969:sm_120`, `recover_motion@19f53c9206b0:sm_120` |
+| `recover-cx` | 0.00155 / 0.00602 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@408275e6b146:sm_120`, `dw_conv@2853e1f4a792:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `recover_motion@ffcc19fa1e25:sm_120`, `torch_ln@bd15fd36f563:sm_120` |
+| `recover-rn` | 0.00183 / 0.00835 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@408275e6b146:sm_120`, `dw_conv@2853e1f4a792:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `recover_motion@ffcc19fa1e25:sm_120`, `torch_ln@bd15fd36f563:sm_120` |
+| `recover-mn` | 0.00622 / 0.01764 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@408275e6b146:sm_120`, `dw_conv@2853e1f4a792:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `recover_motion@ffcc19fa1e25:sm_120`, `torch_ln@bd15fd36f563:sm_120` |
 
 </details>
 
@@ -870,7 +870,7 @@ Commercial use: yes.
   - `sea-raft-s-kitti`: TartanAir, FlyingChairs (Freiburg), Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), MPI Sintel optical flow, KITTI stereo / optical flow 2012 / 2015, HCI HD1K optical flow benchmark (TartanAir, FlyingChairs, FlyingThings3D, the TSKH mix, then fine-tuned on KITTI 2015)
   - `sea-raft-s-spring`: TartanAir, FlyingChairs (Freiburg), Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), MPI Sintel optical flow, KITTI stereo / optical flow 2012 / 2015, HCI HD1K optical flow benchmark, Spring (scene flow / optical flow / stereo, University of Stuttgart) (TartanAir, FlyingChairs, FlyingThings3D, the TSKH mix, then fine-tuned on Spring)
 - Options: `iters` = 4 (>= 1), `corr` = auto (one of 'auto', 'volume', 'window'; speed only)
-- Kernel libraries: `raft_flow`, `cutlass_conv`, `cudnn_hacc`
+- Kernel libraries: `raft_flow`, `fvm_conv`, `dw_conv`, `torch_ln`
 - Variants: `sea-raft-m`, `sea-raft-m-kitti`, `sea-raft-m-spring`, `sea-raft-m-things`, `sea-raft-s`, `sea-raft-s-kitti`, `sea-raft-s-spring`
 - Outputs: flow
 - Input size:
@@ -931,13 +931,13 @@ CPU, float32: max |diff| <= 0.00025 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `sea-raft-m` | 0.001 / 0.00522 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `raft_flow@6e1c8530f1b3:sm_120` |
-| `sea-raft-m-kitti` | 0.00097 / 0.00465 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `raft_flow@6e1c8530f1b3:sm_120` |
-| `sea-raft-m-spring` | 0.00156 / 0.01061 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `raft_flow@6e1c8530f1b3:sm_120` |
-| `sea-raft-m-things` | 0.00101 / 0.00572 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `raft_flow@6e1c8530f1b3:sm_120` |
-| `sea-raft-s` | 0.00147 / 0.0074 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `raft_flow@6e1c8530f1b3:sm_120` |
-| `sea-raft-s-kitti` | 0.00119 / 0.00617 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `raft_flow@6e1c8530f1b3:sm_120` |
-| `sea-raft-s-spring` | 0.00217 / 0.00894 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `raft_flow@6e1c8530f1b3:sm_120` |
+| `sea-raft-m` | 0.00105 / 0.00503 | RTX 5060 Ti, torch 2.14.1+cu130 | `dw_conv@2853e1f4a792:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120` |
+| `sea-raft-m-kitti` | 0.00089 / 0.00625 | RTX 5060 Ti, torch 2.14.1+cu130 | `dw_conv@2853e1f4a792:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120` |
+| `sea-raft-m-spring` | 0.00117 / 0.00539 | RTX 5060 Ti, torch 2.14.1+cu130 | `dw_conv@2853e1f4a792:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120` |
+| `sea-raft-m-things` | 0.00078 / 0.00419 | RTX 5060 Ti, torch 2.14.1+cu130 | `dw_conv@2853e1f4a792:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120` |
+| `sea-raft-s` | 0.00112 / 0.00519 | RTX 5060 Ti, torch 2.14.1+cu130 | `dw_conv@2853e1f4a792:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120` |
+| `sea-raft-s-kitti` | 0.00108 / 0.00558 | RTX 5060 Ti, torch 2.14.1+cu130 | `dw_conv@2853e1f4a792:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120` |
+| `sea-raft-s-spring` | 0.0024 / 0.01848 | RTX 5060 Ti, torch 2.14.1+cu130 | `dw_conv@2853e1f4a792:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120` |
 
 </details>
 
@@ -965,7 +965,7 @@ Commercial use: yes.
   - `waft-a1-kitti`: TartanAir, FlyingChairs (Freiburg), Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), MPI Sintel optical flow, KITTI stereo / optical flow 2012 / 2015, HCI HD1K optical flow benchmark (TartanAir, FlyingChairs, FlyingThings3D, then fine-tuned on KITTI 2015 (5000 steps; the config does not name the starting checkpoint, counted as the TSKH stage as in SEA-RAFT))
   - `waft-a1-sintel`: TartanAir, FlyingChairs (Freiburg), Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), MPI Sintel optical flow, KITTI stereo / optical flow 2012 / 2015, HCI HD1K optical flow benchmark (TartanAir, FlyingChairs, FlyingThings3D, then the mix of FlyingThings3D, Sintel, KITTI 2015 and HD1K (TSKH))
 - Options: `cuda_graphs` = True (speed only), `iters` = 5 (>= 1)
-- Kernel libraries: `igev`, `cutlass_conv`, `cudnn_hacc`, `fastbb`, `dpt_fused`
+- Kernel libraries: `igev`, `cudnn_hacc`, `fvm_conv`, `fastbb`, `dpt_fused`, `torch_ln`, `torch_resize`
 - Variants: `waft-a1`, `waft-a1-kitti`, `waft-a1-sintel`
 - Outputs: flow
 - Input size: any H x W >= 112, resized or padded inside the model
@@ -1000,9 +1000,9 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `waft-a1` | 0.00436 / 0.01751 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `igev@9e0975f1e04d:sm_120` |
-| `waft-a1-kitti` | 0.00567 / 0.02475 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `igev@9e0975f1e04d:sm_120` |
-| `waft-a1-sintel` | 0.00341 / 0.01295 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `igev@9e0975f1e04d:sm_120` |
+| `waft-a1` | 0.00211 / 0.01092 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@408275e6b146:sm_120`, `fastbb@898934c44c84:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `igev@bbdce20417ff:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `waft-a1-kitti` | 0.00231 / 0.00941 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@408275e6b146:sm_120`, `fastbb@898934c44c84:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `igev@bbdce20417ff:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `waft-a1-sintel` | 0.0017 / 0.00655 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@408275e6b146:sm_120`, `fastbb@898934c44c84:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `igev@bbdce20417ff:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 </details>
 

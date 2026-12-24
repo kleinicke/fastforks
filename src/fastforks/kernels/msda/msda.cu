@@ -49,8 +49,6 @@ extern "C" __global__ void deform_sample8(const half* value, const int64_t* shap
     constexpr int V = 8, V2 = V / 2;
     struct alignas(16) Vec { half2 h[V2]; };
     const int groups = channels / V, n = (int)(count / V);
-    int hs[8], ws[8]; int64_t st[8];
-    for (int l = 0; l < levels; ++l) { hs[l] = shapes[2*l]; ws[l] = shapes[2*l+1]; st[l] = start[l]; }
     for (int i = blockIdx.x * blockDim.x + threadIdx.x; i < n; i += blockDim.x * gridDim.x) {
         int row = i / groups, grp = i - row * groups;
         int head = row % heads, batch = row / heads / queries;
@@ -59,7 +57,8 @@ extern "C" __global__ void deform_sample8(const half* value, const int64_t* shap
         #pragma unroll
         for (int c = 0; c < V; ++c) total[c] = __float2half(0.f);
         for (int l = 0; l < levels; ++l) {
-            int h = hs[l], w = ws[l];
+            int h = shapes[2*l], w = shapes[2*l+1];
+            int64_t token0 = batch*(int64_t)length + start[l];
             float accum[V];
             #pragma unroll
             for (int c = 0; c < V; ++c) accum[c] = 0.f;
@@ -79,7 +78,7 @@ extern "C" __global__ void deform_sample8(const half* value, const int64_t* shap
                     for (int ix=0; ix<2; ++ix) {
                         int yy=top+iy, xx=left+ix;
                         if (xx>=0 && xx<w && yy>=0 && yy<h) {
-                            int64_t token = batch*(int64_t)length + st[l] + yy*w + xx;
+                            int64_t token = token0 + yy*w + xx;
                             float cw = (ix?dx:1.f-dx)*(iy?dy:1.f-dy);
                             Vec v = vv[token*heads*groups];
                             #pragma unroll

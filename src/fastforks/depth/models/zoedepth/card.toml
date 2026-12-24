@@ -41,7 +41,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["cudnn_hacc", "bilinear_cl", "dpt_fused", "flash_hacc", "torch_ln", "zoe_attractor"]
+kernels = ["cudnn_hacc", "fvm_conv", "torch_resize", "dpt_fused", "flash_hacc", "torch_ln", "zoe_attractor"]
 
 [[papers]]
 title = "ZoeDepth: Zero-shot Transfer by Combining Relative and Metric Depth"

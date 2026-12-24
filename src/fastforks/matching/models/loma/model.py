@@ -408,7 +408,7 @@ class Kernels(Portable):
             if "dpt_fused" in ctx.card.kernel_libs_on(ctx.device):
                 fastbb.load(ctx.device)
                 encoder = self.net.descriptor.encoder
-                encoder.fast = FastViT(self.net.dinov2, "fh", None, cache_pos=False, fused=dpt_fused.load(ctx.device))
+                encoder.fast = FastViT(self.net.dinov2, "fh", cache_pos=False, fused=dpt_fused.load(ctx.device))
                 override(encoder, _descriptor_features)
 
     def release_graphs(self) -> None:

@@ -21,15 +21,14 @@ from fastforks._core.errors import InputError
 from fastforks._core.patch import override
 from fastforks._core.runner import host
 from fastforks._core.upload import device_tensor
-from fastforks._optimize.conv_ops import conv_fused
+from fastforks._optimize.conv_ops import LEAKY_001, RELU, conv_fused, lin, linear
 from fastforks.kernels import dual_softmax, fvm_conv
 from fastforks.matching._pairs import with_features
 from fastforks.matching._runner import Forward, Runner
 from fastforks.shared import cnn_kernels, mlx_wrap
 from fastforks.shared.cnn_kernels import conv_ep
-from fastforks.shared.sr_layer_norm import fast_layer_norm
 
-from .net.loftr import BasicBlock, FinePreprocess, LocalFeatureTransformer, LoFTR, LoFTREncoderLayer, ResNetFPN_8_2
+from .net.loftr import BasicBlock, FinePreprocess, LoFTR, LoFTREncoderLayer, ResNetFPN_8_2
 from .params import DIVISOR, GRAY, Params, resized_size
 
 if TYPE_CHECKING:
@@ -164,15 +163,15 @@ def _fvm_prepare(conv: nn.Module, bn: nn.Module | None = None) -> None:
     zero through ReLU, LeakyReLU and the residuals).
     """
     conv = cast("nn.Conv2d", conv)
-    w = conv.weight.detach().float()
-    b = conv.bias.detach().float() if conv.bias is not None else w.new_zeros(w.shape[0])
+    k, c = conv.weight.shape[:2]
+    w = F.pad(conv.weight.detach().float(), (0, 0, 0, 0, 0, -c % 8, 0, -k % 8))
     if bn is not None:
         s, b = cnn_kernels.bn_affine(bn, conv)
         w = w * s.view(-1, 1, 1, 1)
-    k, c = w.shape[:2]
-    w = F.pad(w, (0, 0, 0, 0, 0, -c % 8, 0, -k % 8))
+    else:
+        b = w.new_zeros(w.shape[0]) if conv.bias is None else F.pad(conv.bias.detach().float(), (0, -k % 8))
     conv.weight.data = w.half().contiguous(memory_format=torch.channels_last)
-    conv.bias = nn.Parameter(F.pad(b, (0, -k % 8)).half(), requires_grad=False)
+    conv.bias = nn.Parameter(b.half(), requires_grad=False)
 
 
 def _fvm(conv: nn.Module, x: torch.Tensor, act: int, res: torch.Tensor | None = None) -> torch.Tensor:
@@ -182,9 +181,9 @@ def _fvm(conv: nn.Module, x: torch.Tensor, act: int, res: torch.Tensor | None = 
 
 def _block_fvm(self: BasicBlock, x: torch.Tensor) -> torch.Tensor:
     """`relu(bn2(conv2(relu(bn1(conv1(x))))) + shortcut)`: BN folded, ReLU and the residual in the conv epilogues."""
-    y = _fvm(self.conv1, x, 1)
+    y = _fvm(self.conv1, x, RELU)
     r = x if self.downsample is None else _fvm(self.downsample[0], x, 0)
-    return _fvm(self.conv2, y, 1, r)
+    return _fvm(self.conv2, y, RELU, r)
 
 
 def _pyramid_fvm(self: ResNetFPN_8_2, stem: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
@@ -195,39 +194,34 @@ def _pyramid_fvm(self: ResNetFPN_8_2, stem: torch.Tensor) -> tuple[torch.Tensor,
     coarse = _fvm(self.layer3_outconv, self.layer3(x2), 0)
     up = F.interpolate(coarse, scale_factor=2.0, mode="bilinear", align_corners=True)
     x2 = _fvm(self.layer2_outconv, x2, 0, up)
-    x2 = _fvm(self.layer2_outconv2[3], F.leaky_relu_(_fvm(self.layer2_outconv2[0], x2, 0)), 0)
+    x2 = _fvm(self.layer2_outconv2[3], _fvm(self.layer2_outconv2[0], x2, LEAKY_001), 0)
     up = F.interpolate(x2, scale_factor=2.0, mode="bilinear", align_corners=True)
     fine = _fvm(self.layer1_outconv, x1, 0, up)
-    fine = _fvm(self.layer1_outconv2[3], F.leaky_relu_(_fvm(self.layer1_outconv2[0], fine, 0)), 0)
+    fine = _fvm(self.layer1_outconv2[3], _fvm(self.layer1_outconv2[0], fine, LEAKY_001), 0)
     return coarse, fine
 
 
 def _coarse_matches(
     self: LoFTR, feat0: torch.Tensor, feat1: torch.Tensor, hw0: tuple[int, int], hw1: tuple[int, int]
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    """Use the upstream first maximum per row, testing borders only after mutual selection.
+    """The mutual maxima of the dual softmax in two passes over the similarity, tested for the borders afterwards.
 
     The similarity is one float16 GEMM with float32 accumulation and output (exact products), 1 / (C temperature) its
-    alpha.
+    alpha. LightGlue's assignment with all points matchable is the dual softmax.
     """
     f0, f1 = feat0[0], feat1[0]
     zero = f0.new_zeros((), dtype=torch.float32)
     logits = torch.addmm(zero, f0, f1.mT, torch.float32, beta=0, alpha=1 / (f0.shape[-1] * self.temperature))
-    p = dual_softmax.normalize_(logits)
-    scores, cols = p.max(1)
-    keep = (scores > self.thr) & (scores == p.amax(0)[cols])
+    sure = zero.new_zeros(max(logits.shape))
+    cols, _, scores, _ = dual_softmax.assignment_matches(logits, sure[: len(f0)], sure[: len(f1)], self.thr)
+    keep = cols >= 0
     if self.border_rm:
-        keep &= self._inside(hw0, p.device) & self._inside(hw1, p.device)[cols]
+        keep &= self._inside(hw0, keep.device) & self._inside(hw1, keep.device)[cols]
     rows = torch.where(keep)[0]
     return rows, cols[rows], scores[rows]
 
 
-# The fine stage position-major: the windows' tokens stored `[W * W, n, C]` (row `j * n + i`: position j of window
-# i), returned as `[n, W * W, C]` views as upstream. Then each (window, head) attention matrix `[W * W, D]` is a
-# uniform-stride view (batch stride D), so the per-head GEMMs run on the projections in place (no head transposes).
-
-
-def _fine_preprocess_pm(  # noqa: PLR0913, PLR0917 - FinePreprocess.forward's signature
+def _fine_preprocess(  # noqa: PLR0913, PLR0917 - FinePreprocess.forward's signature
     self: FinePreprocess,
     feat_f0: torch.Tensor,
     feat_f1: torch.Tensor,
@@ -240,79 +234,37 @@ def _fine_preprocess_pm(  # noqa: PLR0913, PLR0917 - FinePreprocess.forward's si
     """`FinePreprocess.forward`: the merge layer split (window part per token + coarse part per window, no cat)."""
     w, r, n = self.W, self.W // 2, i_ids.shape[0]
     cf = self.d_model_f
-    c = F.linear(self.down_proj(torch.cat([feat_c0[0, i_ids], feat_c1[0, j_ids]], 0)), self.merge_feat.weight[:, cf:])
+    c = linear(self.down_proj(torch.cat([feat_c0[0, i_ids], feat_c1[0, j_ids]], 0)), self.merge_feat.weight[:, cf:])
     c = c.add_(self.merge_feat.bias)
     out = []
-    for k, (feat, ids) in enumerate(((feat_f0, i_ids), (feat_f1, j_ids))):
+    for feat, ids, coarse in ((feat_f0, i_ids, c[:n]), (feat_f1, j_ids, c[n:])):
         wc = (feat.shape[-1] + 2 * r - w) // stride + 1
         x = F.pad(feat[0].permute(1, 2, 0), (0, 0, r, r, r, r))  # [H + 2r, W + 2r, C]
-        d = torch.arange(w, device=feat.device)[:, None]
-        rows = ((ids // wc) * stride + d)[:, None]  # [W, 1, n]
-        cols = ((ids % wc) * stride + d)[None]  # [1, W, n]
-        win = x.reshape(-1, cf)[(rows * x.shape[1] + cols).reshape(-1)]  # [W * W * n, C]
-        out.append(F.linear(win, self.merge_feat.weight[:, :cf]).view(w * w, n, cf).add_(c[k * n : (k + 1) * n]))
-    return out[0].transpose(0, 1), out[1].transpose(0, 1)
+        d = torch.arange(w, device=feat.device)
+        rows = ((ids // wc) * stride)[:, None, None] + d[:, None]  # [n, W, 1]
+        cols = ((ids % wc) * stride)[:, None, None] + d  # [n, 1, W]
+        win = x.reshape(-1, cf)[(rows * x.shape[1] + cols).reshape(-1)]  # [n * W * W, C]
+        out.append(linear(win, self.merge_feat.weight[:, :cf]).view(n, w * w, cf).add_(coarse[:, None]))
+    return out[0], out[1]
 
 
-def _attention_pm(layer: LoFTREncoderLayer, x: torch.Tensor, src: torch.Tensor) -> torch.Tensor:
-    """`linear_attention` + projections on `[S, n, C]` windows.
-
-    v gets a ones column per head (zero-padded to D + 8), so `k^T v` also gives the keys' mean and `q (k^T v)` the
-    normaliser.
-    """
-    s, n, c = x.shape
-    h, eps = layer.nhead, 1e-6
-    d = c // h
-    da, b = d + 8, n * h
-    q = F.elu_(F.linear(x, layer.q_proj.weight)).add_(1)
-    k = F.elu_(F.linear(src, layer.k_proj.weight)).add_(1)
-    v = F.linear(src, *layer.__dict__["_v_ones"])  # [S, n, H, D + 8]: v / S | 1 / S | 0
-    qb = q.as_strided((b, s, d), (d, b * d, 1))
-    kv = torch.bmm(k.as_strided((b, s, d), (d, b * d, 1)).mT, v.as_strided((b, s, da), (da, b * da, 1)))
-    num = x.new_empty(s, n, h, da)
-    torch.bmm(qb, kv, out=num.as_strided((b, s, da), (da, b * da, 1)))
-    return torch.div(num[..., :d], num[..., d : d + 1] + eps / s).view(s, n, c)
+def _fine_layer(layer: LoFTREncoderLayer, x: torch.Tensor, source: torch.Tensor) -> torch.Tensor:
+    """`LoFTREncoderLayer.forward` on the fine windows (the MLP's input cat as two GEMMs)."""
+    msg = dual_softmax.window_attention(
+        linear(x, layer.q_proj.weight), linear(source, layer.k_proj.weight), linear(source, layer.v_proj.weight)
+    )
+    msg = layer.norm1(linear(msg, layer.merge.weight))
+    wx, wm = layer.__dict__["_mlp0"]
+    hid = lin(msg, wm, res=lin(x, wx), act=RELU)
+    return layer.norm2(linear(hid, cast("nn.Linear", layer.mlp[2]).weight)).add_(x)
 
 
-def _layer_pm(layer: LoFTREncoderLayer, x: torch.Tensor, src: torch.Tensor) -> torch.Tensor:
-    """`LoFTREncoderLayer.forward` on `[S, n, C]` (the MLP's input cat as two GEMMs)."""
-    c = x.shape[-1]
-    msg = layer.norm1(F.linear(_attention_pm(layer, x, src), layer.merge.weight)).view(-1, c)
-    w1 = cast("nn.Linear", layer.mlp[0]).weight
-    hid = torch.addmm(F.linear(x.view(-1, c), w1[:, :c]), msg, w1[:, c:].t()).relu_()
-    return layer.norm2(F.linear(hid, cast("nn.Linear", layer.mlp[2]).weight)).view_as(x).add_(x)
-
-
-def _fine_transformer_pm(
-    self: LocalFeatureTransformer, feat0: torch.Tensor, feat1: torch.Tensor
-) -> tuple[torch.Tensor, torch.Tensor]:
-    """`LocalFeatureTransformer.forward` on `[n, S, C]` views of position-major windows."""
-    a, b = feat0.transpose(0, 1).contiguous(), feat1.transpose(0, 1).contiguous()
-    for block, name in zip(self.layers, self.layer_names, strict=True):
-        layer = cast("LoFTREncoderLayer", block)
-        if name == "self":
-            a, b = _layer_pm(layer, a, a), _layer_pm(layer, b, b)
-        else:
-            a = _layer_pm(layer, a, b)
-            b = _layer_pm(layer, b, a)
-    return a.transpose(0, 1), b.transpose(0, 1)
-
-
-def _prepare_fine_pm(net: LoFTR) -> None:
-    """The fine layers' `[v / S | 1 / S | 0]` projections per head (S = W x W, the upstream scaling of v)."""
-    s = net.fine_preprocess.W**2
-    for block in net.loftr_fine.layers:
-        layer = cast("LoFTREncoderLayer", block)
-        wv = layer.v_proj.weight.detach()
-        c, h = wv.shape[1], layer.nhead
-        d = c // h
-        w = wv.new_zeros(h, d + 8, c)
-        w[:, :d] = (wv.float() / s).view(h, d, c)
-        bias = wv.new_zeros(h, d + 8)
-        bias[:, d] = 1 / s
-        layer.__dict__["_v_ones"] = (w.view(-1, c), bias.view(-1))
-    override(net.fine_preprocess, _fine_preprocess_pm)
-    override(net.loftr_fine, _fine_transformer_pm)
+def _prepare_fine(net: LoFTR) -> None:
+    for layer in net.loftr_fine.layers:
+        w = cast("nn.Linear", cast("LoFTREncoderLayer", layer).mlp[0]).weight.detach()
+        layer.__dict__["_mlp0"] = [t.contiguous() for t in w.chunk(2, 1)]
+        override(layer, _fine_layer)
+    override(net.fine_preprocess, _fine_preprocess)
 
 
 class Kernels(Portable):
@@ -343,9 +295,7 @@ class Kernels(Portable):
             _fvm_prepare(seq[3])
         override(bb, _fpn_forward)
         override(bb, _pyramid_fvm, "_pyramid")
-        fast_layer_norm(self.net.loftr.loftr_coarse, ctx.device)
-        fast_layer_norm(self.net.loftr.loftr_fine, ctx.device)
-        _prepare_fine_pm(self.net.loftr)
+        _prepare_fine(self.net.loftr)
         override(self.net.loftr, _coarse_matches, "coarse_matches")
 
 

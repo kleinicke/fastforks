@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from typing import Any
 
 import torch
 
@@ -106,8 +107,32 @@ def add_uv_position_(x: torch.Tensor, aspect: float, ratio: float, *, coord_dtyp
     return add_uv_table_(x, uv_table(x, aspect, ratio, coord_dtype=coord_dtype))
 
 
+def add_kept_uv_position_(  # noqa: PLR0913 - one table's key
+    tables: dict[tuple[Any, ...], torch.Tensor],
+    x: torch.Tensor,
+    aspect: float,
+    ratio: float,
+    *,
+    coord_dtype: torch.dtype,
+    sizes: int = 8,
+) -> torch.Tensor:
+    """`add_uv_position_` with the tables of the last `sizes` maps in `tables` (a dozen short launches each)."""
+    with torch.cuda.device(x.device):
+        # A captured graph must own the table even after later sizes evict it.
+        if torch.cuda.is_current_stream_capturing():
+            return add_uv_position_(x, aspect, ratio, coord_dtype=coord_dtype)
+        stream = torch.cuda.current_stream().cuda_stream
+    key = (*x.shape[1:], aspect, ratio, x.dtype, x.device, stream)
+    if key not in tables:
+        if len(tables) >= sizes:
+            del tables[next(iter(tables))]
+        tables[key] = uv_table(x, aspect, ratio, coord_dtype=coord_dtype)
+    return add_uv_table_(x, tables[key])
+
+
 def dpt_position(self: torch.nn.Module, x: torch.Tensor, W: int, H: int, ratio: float = 0.1) -> torch.Tensor:  # noqa: N803 - upstream names
     """Override the VGGT and AnySplat heads' position step while retaining the original export path."""
     if eager_uv(x):
-        return add_uv_position_(x, W / H, ratio, coord_dtype=x.dtype)
+        tables = self.__dict__.setdefault("_uv_tables", {})
+        return add_kept_uv_position_(tables, x, W / H, ratio, coord_dtype=x.dtype)
     return base_type(self)._apply_pos_embed(self, x, W, H, ratio)  # noqa: SLF001

@@ -8,7 +8,7 @@ and the logits are resized bilinearly to the (unpadded) crop size. The averaged 
 
 The head's batch norm is folded into the classifier (one `[150, C]` matrix applied to the tokens). `portable` runs the
 ViT with SDPA attention (fp16 on CUDA); `kernels` with the fastbb fp16 path (flash attention with fp32 softmax,
-fp16-accumulate GEMMs).
+fused GEMMs).
 """
 
 from __future__ import annotations
@@ -198,7 +198,7 @@ class Portable(Runner):
 
 
 class Kernels(Portable):
-    """fastbb fp16 ViT: flash attention (fp32 softmax) and fp16-accumulate GEMMs; fused upsampling."""
+    """fastbb fp16 ViT: flash attention (fp32 softmax) and fused GEMMs; fused upsampling."""
 
     fused = True
 

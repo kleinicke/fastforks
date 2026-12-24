@@ -3,7 +3,7 @@ name = "BiRefNet"
 summary = "BiRefNet (Zheng et al., CAAI AIR 2024): bilateral reference network for high-resolution dichotomous image segmentation and background removal. A Swin Transformer v1 encoder at full and half resolution feeds a decoder with deformable ASPP blocks, image patches as reference and gradient attention; one foreground mask per image. `rmbg-2.0`: BRIA's RMBG-2.0 weights for this network (non-commercial, gated)."
 tier = "experimental"
 outputs = ["alpha"]
-uses = ["cnn_kernels", "cspnext", "cuda_graphs", "deform_conv", "mlx_matting", "mlx_port", "mlx_rsu", "mlx_swin_net", "mlx_wrap", "swin_v1"]  # fastforks.shared modules this family imports
+uses = ["bn_fold", "cnn_kernels", "cspnext", "cuda_graphs", "deform_conv", "mlx_matting", "mlx_port", "mlx_rsu", "mlx_swin_net", "mlx_wrap", "swin_v1"]  # fastforks.shared modules this family imports
 
 [upstream]
 repo = "https://github.com/ZhengPeng7/BiRefNet"
@@ -29,7 +29,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["deform_conv", "cudnn_hacc", "vit_gemm", "window_norm", "swin_attn", "bilinear_cl", "birefnet_ops"]
+kernels = ["deform_conv", "cudnn_hacc", "fvm_conv", "vit_gemm", "torch_ln", "swin_attn", "torch_resize", "birefnet_ops", "flash_hacc"]
 
 [[papers]]
 title = "Bilateral Reference for High-Resolution Dichotomous Image Segmentation"

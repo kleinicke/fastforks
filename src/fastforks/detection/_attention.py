@@ -13,6 +13,8 @@ from fastforks._core.tracing import in_onnx_export
 class Attention(nn.Module):
     """`nn.MultiheadAttention` (batch first, no masks) with its parameter names, as scaled-dot-product attention."""
 
+    linear = staticmethod(F.linear)  # kernels mode: `conv_ops.linear` (`conv_ops.fuse_linears`)
+
     def __init__(self, d: int, heads: int) -> None:
         """Create the parameters."""
         super().__init__()
@@ -25,7 +27,7 @@ class Attention(nn.Module):
         """`[B, S, d]` queries, keys, values -> `[B, Sq, d]`."""
         d = q.shape[-1]
         w, b = self.in_proj_weight, self.in_proj_bias
-        q, k, v = (F.linear(t, w[i * d : (i + 1) * d], b[i * d : (i + 1) * d]) for i, t in enumerate((q, k, v)))
+        q, k, v = (self.linear(t, w[i * d : (i + 1) * d], b[i * d : (i + 1) * d]) for i, t in enumerate((q, k, v)))
         q, k, v = (t.unflatten(-1, (self.heads, -1)).transpose(1, 2) for t in (q, k, v))
         out = F.scaled_dot_product_attention(q, k, v)
         return self.out_proj(out.transpose(1, 2).flatten(2))

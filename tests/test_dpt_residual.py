@@ -3,7 +3,7 @@
 import pytest
 import torch
 
-from fastforks.kernels.dpt_fused import ACT_RELU, DptFused
+from fastforks.kernels.dpt_fused import DptFused
 from fastforks.shared.depth_anything_v2.fused import FusedHead, _conv
 
 
@@ -26,10 +26,10 @@ def test_dpt_residual_reuses_only_consumed_buffers(*, with_skip: bool) -> None:
     # Independent outputs for every convolution, as in the unfused workspace allocation.
     expected, activation = x, relu
     if skip is not None:
-        t = head._conv(activation, units[0][0], act=ACT_RELU)
+        t = head._conv(activation, units[0][0], act="relu")
         activation = torch.empty_like(skip)
         expected = head._conv(t, units[0][1], res=skip, res2=x, y2=activation)
-    t = head._conv(activation, units[1][0], act=ACT_RELU)
+    t = head._conv(activation, units[1][0], act="relu")
     expected = head._conv(t, units[1][1], res=expected)
     actual = head._residual(0, x, skip, relu)
     assert actual.data_ptr() == x.data_ptr()

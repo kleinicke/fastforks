@@ -90,6 +90,18 @@ def _no_network(*_a, **_k):
 
 
 @pytest.fixture
+def block_memory():
+    """`block_memory(n)`: skip where a block cannot have the `n` bytes of shared memory it needs (Turing: 64 KB)."""
+    from fastforks._core.kernels import shared_memory  # noqa: PLC0415
+
+    def need(n: int) -> None:
+        if n > (has := shared_memory(0)):
+            pytest.skip(f"a block needs {n} bytes of shared memory, this GPU has {has}")
+
+    return need
+
+
+@pytest.fixture
 def graph_lifecycle():
     """Capture every repeated shape: graph mechanics without the measurement that decides in production."""
     from fastforks.shared import cuda_graphs  # noqa: PLC0415

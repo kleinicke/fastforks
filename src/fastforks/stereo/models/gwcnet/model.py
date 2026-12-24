@@ -121,7 +121,7 @@ class Portable(Runner):
 
 
 class Kernels(Runner):
-    """Our kernels: fp16-accumulate convolutions, conv + BatchNorm + activation fused into one epilogue, fp16."""
+    """Our kernels: conv + BatchNorm + activation in one kernel, fp16."""
 
     Params = Params
     _GRAPH_PIXELS = 384 * 640  # fixed: cap the pool at the measured launch-bound sizes
@@ -129,11 +129,10 @@ class Kernels(Runner):
     def __init__(self, ctx: Context) -> None:
         """Build the network and the kernel state."""
         super().__init__(ctx)
-        from fastforks.shared.cnn_kernels import hacc_padded_deconvs, prepare_generic  # noqa: PLC0415 - kernel libraries
+        from fastforks.shared.cnn_kernels import prepare_generic  # noqa: PLC0415 - kernel libraries
 
         self.net = _net(ctx)
-        prepare_generic(self.net, ctx.device, dilated="seg_conv" in ctx.card.kernel_libs_on(ctx.device))
-        hacc_padded_deconvs(self.net)  # the hourglasses' upsampling convs
+        prepare_generic(self.net, ctx.device)
         self._graphs = SmallShapeGraphs(
             self._disparity,
             pixels=self._GRAPH_PIXELS,

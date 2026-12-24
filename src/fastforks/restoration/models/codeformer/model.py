@@ -23,7 +23,7 @@ from fastforks._core.patch import override
 from fastforks.kernels import cudnn_hacc
 from fastforks.restoration._runner import Crop, Forward, Runner, aligned_face
 from fastforks.shared import mlx_wrap
-from fastforks.shared.cuda_graphs import GraphCache
+from fastforks.shared.cuda_graphs import plan_graphs
 
 from .net import CodeFormer
 from .net.codeformer_arch import adaptive_instance_normalization
@@ -148,12 +148,7 @@ class Kernels(Runner):
         self.net.eval().to(ctx.device)
         prepare_kernels(self.net, ctx.device, fast_norm="norm_act" in ctx.card.kernel_libs_on(ctx.device))  # same bits
         self._forward = forward_kernels
-        after = cudnn_hacc.capture_after()
-        self.graphs = (
-            GraphCache(self._eager, graphs=1, capture_after=after, capture_warmup=cudnn_hacc.BUILD_AFTER > 0)
-            if p.cuda_graphs
-            else None
-        )
+        self.graphs = plan_graphs(self._eager, cudnn_hacc.capture_after(), enabled=p.cuda_graphs)
 
     pad = Portable.pad
 

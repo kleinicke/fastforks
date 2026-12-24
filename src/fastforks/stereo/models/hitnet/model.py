@@ -101,7 +101,7 @@ _GRAPHS = 2  # fixed: graph cache policy
 
 
 class Kernels(_HitnetRunner):
-    """Our kernels: fused fp16-accumulate CUTLASS convolutions, cost / SAD kernels without intermediate volumes.
+    """Our kernels: fused convolutions, cost / SAD kernels without intermediate volumes.
 
     A repeated input shape up to `_GRAPH_PIXELS` replays a CUDA graph (`fastforks.shared.cuda_graphs`):
     the eager pass is launch-bound there. The padding runs inside the feature-head kernel.
@@ -113,7 +113,7 @@ class Kernels(_HitnetRunner):
         from .kernels import KernelsHITNet  # noqa: PLC0415 - needs the kernel libraries
 
         self.net = _net(ctx)
-        self.max = KernelsHITNet(self.net, ctx.device, acc32=ctx.params.conv_acc32)
+        self.max = KernelsHITNet(self.net, ctx.device, exact=ctx.params.exact_sums)
         self._graphs = SmallShapeGraphs(
             self._forward, pixels=_GRAPH_PIXELS, graphs=_GRAPHS, enabled=ctx.params.cuda_graphs
         )

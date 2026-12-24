@@ -7,7 +7,6 @@ import pytest
 import torch
 
 from fastforks._core.errors import OptionsError
-from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import override
 from fastforks.pose.models.vitpose import model
 from fastforks.shared.host_blocks import StreamedModuleList
@@ -32,7 +31,7 @@ def test_streamed_person_batches(mode: str) -> None:
         for block in [*resident, *blocks]:
             override(block, model._staged_kernel_block)
     staged = StreamedModuleList(blocks, torch.device("cuda"))
-    with torch.inference_mode(), fp16_accumulate():
+    with torch.inference_mode():
         for people in (1, 3, 1):
             x = torch.randn(people, 192, arch.dim, device="cuda", dtype=torch.float16)
             expected = x

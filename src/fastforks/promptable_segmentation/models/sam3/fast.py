@@ -1,13 +1,12 @@
-"""Kernels image encoder of SAM 3: ViT trunk and neck in fp16 with fp16 accumulation (port of the FastViT).
+"""Kernels image encoder of SAM 3: ViT trunk and neck in fp16 (port of the FastViT).
 
 - trunk: q / k / v packed into one GEMM whose `vit_gemm` epilogue writes q / k rotated (RoPE) and q scaled, the
   residual stream kept in window order (9 windows of 24 x 24 tokens) between the global layers, fastbb flash
-  attention (`hh`: fp16 scores and accumulation), dpt_fused GEMMs with fp16 accumulation, fused residuals and a
-  bias + GELU epilogue (the GELU implementation follows the existing dpt_fused device policy). The pairwise RoPE
+  attention (`hh`: fp16 scores and accumulation), dpt_fused GEMMs with the residuals and GELU fused. The pairwise RoPE
   layout becomes the epilogue's half-split one by reordering each q / k head's weight rows (evens, then odds): q . k
   is unchanged by the same permutation of both, v keeps its order.
-- neck: channels-last fp16 convolutions. On measured devices the non-overlapping upsamplers and pointwise
-  projections use `dpt_fused` GEMMs, leaving the 3 x 3 convolutions on `cudnn_hacc`.
+- neck: channels-last fp16 convolutions on `cudnn_hacc`. On measured devices the non-overlapping upsamplers and
+  pointwise projections use `dpt_fused` GEMMs.
 
 Input: the normalised `[1, 3, 1008, 1008]` image; output: the three neck levels in float16 (channels-last).
 """
@@ -16,14 +15,14 @@ from __future__ import annotations
 
 import sys
 from collections import deque
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import torch
 import torch.nn.functional as F
 
 from fastforks._core.errors import BackendUnavailableError
-from fastforks._core.half import fp16_accumulate, fp32_accumulate
-from fastforks.kernels import cudnn_hacc, fastbb, sam3_fpn, sam3_tracker, torch_ln, vit_gemm
+from fastforks._optimize.conv_ops import Deconv
+from fastforks.kernels import cudnn_hacc, fastbb, sam3_fpn, sam3_tracker, vit_gemm
 from fastforks.kernels.dpt_fused import DptFused, shuffle_weights
 from fastforks.shared.host_blocks import HostBlocks
 from fastforks.shared.patches import patch_rows
@@ -33,9 +32,7 @@ from .net.sam3 import GRID, HEAD, rope_tables
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-    from fastforks.kernels.flash32 import Flash32
-
-    from .net.sam3 import Attention, FpnLayer, PixelDecoder, VisionEncoder, ViTLayer
+    from .net.sam3 import FpnLayer, PixelDecoder, VisionEncoder, ViTLayer
     from .net.tracker import RoPEAttention
 
 
@@ -59,20 +56,12 @@ def _bias(conv: torch.nn.Conv2d | torch.nn.ConvTranspose2d) -> torch.Tensor:
 
 
 class FastEncoder:
-    """`VisionEncoder` (trunk + neck) in fp16 with fp16 accumulation, for the 1008 x 1008 input only."""
+    """`VisionEncoder` (trunk + neck) in fp16, for the 1008 x 1008 input only."""
 
     def __init__(
-        self,
-        enc: VisionEncoder,
-        device: torch.device,
-        *,
-        stream: bool = False,
-        consume: bool = False,
-        fast_ln: bool = False,
+        self, enc: VisionEncoder, device: torch.device, *, stream: bool = False, consume: bool = False
     ) -> None:
         """Convert the CPU float32 encoder to fp16 (packed q / k / v, channels-last convs) on `device`.
-
-        `fast_ln`: the LayerNorms in `torch_ln` (one read of the row, same bits): [5184, 1024] 37 -> 12 us.
 
         Raises:
             BackendUnavailableError: An unexpected structure (head size, window grid), or a kernel library is unusable.
@@ -87,7 +76,6 @@ class FastEncoder:
         fastbb.load(device)
         cudnn_hacc.load(device)
         self.device, self.dim, self.heads, self.window = device, dim, heads, window
-        self.ln = torch_ln.norm if fast_ln else torch_ln.reference
         self.fused = DptFused(device)
         self.vit = vit_gemm.load(device)
         self.flash = fastbb.Flash64("hh")
@@ -142,7 +130,7 @@ class FastEncoder:
             "fc2_b": h(m.fc2.bias),
         }
 
-    def _fpn(self, f: FpnLayer, device: torch.device) -> list[tuple[str, torch.Tensor, torch.Tensor]]:
+    def _fpn(self, f: FpnLayer, device: torch.device) -> list[tuple[str, Any, torch.Tensor]]:
         cl = torch.channels_last
         ops = []
         for layer in f.scale_layers:
@@ -154,8 +142,8 @@ class FastEncoder:
                         raise BackendUnavailableError(msg)
                     ops.append(("shuffle", rows, bias))
                     continue
-                w = layer.weight.detach().half().to(device, memory_format=cl)
-                ops.append(("deconv", w, _bias(layer).half().to(device).view(1, -1, 1, 1)))
+                up = Deconv(layer.weight.detach().half().to(device), (0, 0), (2, 2))
+                ops.append(("deconv", up, _bias(layer).half().to(device)))
             else:
                 ops.append(("gelu", torch.empty(0), torch.empty(0)))
         for conv in (f.proj1, f.proj2):
@@ -178,7 +166,7 @@ class FastEncoder:
         """One layer on `[B, N, C]` fp16 (windows: `B` = 9, `N` = 576; global: `B` = 1, `N` = 5184)."""
         b, n, c = x.shape
         window, eps1, eps2 = layout
-        y = self.ln(x, p["ln1_w"], p["ln1_b"], eps1)
+        y = F.layer_norm(x, (c,), p["ln1_w"], p["ln1_b"], eps1)
         rope = (self.ropes[window], n, 0, HEAD**-0.5)
         qkv = self.vit.gemm(y, p["qkv_w"], p["qkv_b"], rope=rope).view(b, n, 3, self.heads, HEAD)
         del y
@@ -186,8 +174,8 @@ class FastEncoder:
         del qkv
         x = self.fused.gemm(o, p["o_w"], p["o_b"], res=x, out=x)
         del o
-        y = self.ln(x, p["ln2_w"], p["ln2_b"], eps2).view(b * n, c)
-        hid = self.fused.gemm(y, p["fc1_w"], p["fc1_b"], act=self.fused.gelu)
+        y = F.layer_norm(x, (c,), p["ln2_w"], p["ln2_b"], eps2).view(b * n, c)
+        hid = self.fused.gemm(y, p["fc1_w"], p["fc1_b"], act="gelu")
         return self.fused.gemm(hid.view(b, n, -1), p["fc2_w"], p["fc2_b"], res=x, out=x)
 
     def trunk(self, image: torch.Tensor) -> torch.Tensor:
@@ -202,11 +190,10 @@ class FastEncoder:
     def trunk_patches(self, patches: torch.Tensor) -> torch.Tensor:
         """Encode contiguous token-major patches for each input frame."""
         batch = patches.shape[0]
-        with fp32_accumulate():
-            x = F.linear(patches.flatten(0, 1), self.patch).view(batch, GRID, GRID, -1)
+        x = F.linear(patches.flatten(0, 1), self.patch).view(batch, GRID, GRID, -1)
         h = w = GRID
         c = x.shape[-1]
-        x = self.ln(x + self.pos, *self.ln_pre)
+        x = F.layer_norm(x + self.pos, x.shape[-1:], *self.ln_pre)
         s, k = self.window, GRID // self.window
 
         def part(z: torch.Tensor) -> torch.Tensor:  # [B, 72, 72, C] -> [B * 9, 576, C]
@@ -226,7 +213,7 @@ class FastEncoder:
             x = unpart(x)
         return x.view(batch, h, w, c)
 
-    def _level(self, ops: list[tuple[str, torch.Tensor, torch.Tensor]], x: torch.Tensor) -> torch.Tensor:
+    def _level(self, ops: list[tuple[str, Any, torch.Tensor]], x: torch.Tensor) -> torch.Tensor:
         for kind, w, b in ops:
             if kind in ("shuffle", "linear"):
                 shuffle = (x.shape[2], x.shape[3], 2, 2) if kind == "shuffle" else None
@@ -234,7 +221,7 @@ class FastEncoder:
                 x = self.fused.gemm(rows, w, b, shuffle=shuffle).permute(0, 3, 1, 2)
                 del rows
             elif kind == "deconv":
-                x = cudnn_hacc.deconv_half_acc(x, w, (0, 0), (2, 2)).add_(b)
+                x = w(x, b)
             elif kind == "gelu":
                 x = F.gelu(x)
             else:
@@ -244,23 +231,19 @@ class FastEncoder:
 
     def __call__(self, image: torch.Tensor) -> list[torch.Tensor]:
         """Normalised `[1, 3, 1008, 1008]` -> the neck levels `[1, 256, 288 | 144 | 72, ...]` float16."""
-        with fp16_accumulate():
-            t = self.trunk(image).permute(0, 3, 1, 2)  # NHWC storage = channels-last NCHW
-            return [self._level(ops, t) for ops in self.neck]
+        t = self.trunk(image).permute(0, 3, 1, 2)  # NHWC storage = channels-last NCHW
+        return [self._level(ops, t) for ops in self.neck]
 
 
 def pixel_decode(decoder: PixelDecoder, feats: list[torch.Tensor]) -> torch.Tensor:
     """Run the two fine mask stages while keeping each convolution result in its original storage.
 
-    The 3x3 convolutions accumulate in float16 with the bias fused (`cudnn_hacc`, channels-last weights from
-    `Kernels`), as the neck's: -1.3 ms at 1024 against cuDNN's float32-accumulating kernels and a separate bias add.
+    The 3x3 convolutions run on `cudnn_hacc` as the neck's, their weights channels-last from `Kernels`.
     """
     x = feats[-1]
     for conv, norm, skip in zip(decoder.conv_layers, decoder.norms, reversed(feats[:-1]), strict=True):
         conv = cast("torch.nn.Conv2d", conv)
-        x = cudnn_hacc.conv_half_acc(
-            sam3_fpn.nearest_add(x, skip), conv.weight, conv.bias, (1, 1), (1, 1), fuse_bias=True
-        )
+        x = cudnn_hacc.conv_half_acc(sam3_fpn.nearest_add(x, skip), conv.weight, conv.bias, (1, 1), (1, 1))
         # Retain the reduction layout and fp16 rounding points of group_norm_relu.
         b, c, h, w = x.shape
         norm = cast("torch.nn.GroupNorm", norm)
@@ -274,20 +257,6 @@ def pixel_decode(decoder: PixelDecoder, feats: list[torch.Tensor]) -> torch.Tens
         shift = norm.bias.float() - (m.float()[..., None] * scale.view(b, g, -1)).view(b, c)
         sam3_fpn.affine_relu_(x, scale.half(), shift.half())
     return x
-
-
-def detr_self_attention(self: Attention, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
-    """`Attention.forward` without a bias on `flash32` (`self.flash`: head dim 32, fp16 scores and accumulation).
-
-    The DETR encoder's self-attention over the 72 x 72 tokens; the kernel reads the `[B, N, heads, 32]` views.
-    """
-    out_dtype, dt = q.dtype, self.q_proj.weight.dtype
-    q, k, v = q.to(dt), k.to(dt), v.to(dt)
-    b, n, c = q.shape
-    d = c // self.heads
-    qh, kh, vh = (p(t).view(b, n, self.heads, d) for p, t in ((self.q_proj, q), (self.k_proj, k), (self.v_proj, v)))
-    o = cast("Flash32", self.flash)(qh, kh, vh, d**-0.5)
-    return self.o_proj(o.view(b, n, c)).to(out_dtype)
 
 
 def tracker_attention(  # noqa: PLR0913, PLR0917 - the upstream attention signature

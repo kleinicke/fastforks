@@ -33,10 +33,9 @@ from fastforks._core.errors import (
     MissingDependencyError,
     install_hint,
 )
-from fastforks._core.half import graph_sized
 from fastforks._core.runner import Runner
-from fastforks._optimize import HACC_PIX, optimize
-from fastforks.shared.cuda_graphs import SmallShapeGraphs, TunableImageGraph, graph_replay_allowed
+from fastforks._optimize import optimize
+from fastforks.shared.cuda_graphs import SmallShapeGraphs, TunableImageGraph
 
 from . import Params, mlx_runner
 
@@ -314,7 +313,7 @@ class Portable(TunableImageGraph, _LibRunner):
     def module(self) -> torch.nn.Module:
         """The optimised network (shared weights): transformed images `[B, 3, h, w]` -> logits.
 
-        On CUDA the model call runs its fp16 GEMMs with cuBLAS fp16 accumulation (a process-global flag that tracing
+        On CUDA the portable call runs its fp16 GEMMs with cuBLAS fp16 accumulation (a process-global flag that tracing
         cannot capture); this module does not, so its logits differ from the call within the GPU golden tolerance
         (`tests/test_golden.py::test_gpu_module`). Set `torch.backends.cuda.matmul.allow_fp16_accumulation = True`
         around a compiled / exported call to match the call. On the CPU both are the same float32 computation.
@@ -322,54 +321,27 @@ class Portable(TunableImageGraph, _LibRunner):
         return self.net.traceable()
 
 
-# CUDA graphs (kernels): below the big-input switch (batch x crop x crop < `HACC_PIX`, batch <= 7 at 224) the eager
-# forward is launch-bound (the host issues the ~100-300 kernels slower than the GPU runs them: MobileNetV2 1.0 ms eager
-# vs 0.3 GPU); a repeated batch shape replays a CUDA graph, captured on its second call
-_GRAPH_PIXELS = HACC_PIX - 1  # fixed: the launch-bound range ends where the big-input (cudnn_hacc) path starts
+# CUDA graphs (kernels): small batches are launch-bound (the host issues the ~100-300 kernels slower than the GPU runs
+# them: MobileNetV2 1.0 ms eager vs 0.3 GPU); a repeated batch shape replays a CUDA graph
+_GRAPH_PIXELS = 16 * 224 * 224  # fixed: batch x crop x crop, where no timing decides
 _GRAPHS = 2  # fixed: graph cache policy (the crop is fixed, so a key is a batch size)
 
 
 class Kernels(_LibRunner):
     """Our kernels through `fastforks._optimize` (fp16-accumulate convolutions, fused epilogues and attention).
 
-    A repeated small batch (`_GRAPH_PIXELS`) replays a CUDA graph (`fastforks.shared.cuda_graphs`): the eager forward is
-    launch-bound there. By default, a small call admitted for graphs runs its token GEMMs of at most
-    `conv_ops.LIN_GRAPH_ROWS` rows on cuBLAS (`graph_sized`: faster in a replay), so replays and the eager first call
-    agree. Some single-crop models fix the GEMM choice independently of replay. Each call returns a fresh tensor.
-    `release_graphs()` frees the graphs and their pool.
+    A repeated batch shape replays a CUDA graph where the eager forward is launch-bound (`shared.cuda_graphs`).
+    Each call returns a fresh tensor. `release_graphs()` frees the graphs and their pool.
     """
 
-    _graph_capture_warmup = True
+    _graph_capture_warmup = sys.platform != "linux"  # the first eager call prepares the capture on Linux
 
     def __init__(self, ctx: Context) -> None:
         """Build and optimise the network; set up the graph cache."""
         super().__init__(ctx)
-        # On SM120, toggling small GEMMs at capture can change logits and even the top class.
-        # Use the same GEMMs for each affected single crop whether or not its graph replays.
-        self._single_cublas: bool | None = None
-        if (
-            sys.platform == "linux"
-            and ctx.device.type == "cuda"
-            and torch.cuda.get_device_capability(ctx.device) == (12, 0)
-        ):
-            if ctx.card.family == "vit":
-                self._single_cublas = True
-            elif (
-                ctx.card.family in {"deit", "dinov2_linear_cls", "convnextv2", "swin", "nsfw_vit"}
-                or ctx.variant.ref == "wd-convnext-tagger-v3@1"
-            ):
-                self._single_cublas = False
-        if "dw_conv" in ctx.card.kernel_libs_on(ctx.device):  # ConvNeXt dwconv + LayerNorm in one launch
-            from fastforks._optimize.transformer import convnext_dw_ln  # noqa: PLC0415
-
-            self.net.report["convnext_dw_ln"] = convnext_dw_ln(self.net)
         self._graphs = SmallShapeGraphs(
-            self.net, pixels=_GRAPH_PIXELS, graphs=_GRAPHS, capture_warmup=self._needs_capture_warmup
+            self.net, pixels=_GRAPH_PIXELS, graphs=_GRAPHS, capture_warmup=self._graph_capture_warmup
         )
-
-    def _needs_capture_warmup(self, image: torch.Tensor) -> bool:
-        # The preceding eager call already prepared the fixed single crop with these fused GEMMs.
-        return self._graph_capture_warmup and not (self._single_cublas is False and image.shape[0] == 1)
 
     def release_graphs(self) -> None:
         """Free the CUDA graphs and their memory pool on the device."""
@@ -377,19 +349,13 @@ class Kernels(_LibRunner):
 
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """Logits `[B, classes]` of a transformed batch (a CUDA graph replay for small repeated batches)."""
-        small = image.is_cuda and image.shape[0] * image.shape[-2] * image.shape[-1] <= _GRAPH_PIXELS
-        cublas = self._single_cublas if image.shape[0] == 1 else None
-        if cublas is None:
-            cublas = graph_replay_allowed()
-        with graph_sized() if small and cublas else contextlib.nullcontext():
-            return {"logits": self._graphs(image)}
+        return {"logits": self._graphs(image)}
 
 
 class CNNKernels(Kernels):
     """Apply convolution rewrites to a registry network with a validated CNN kernels mode."""
 
     family = "cnn"
-    _graph_capture_warmup = sys.platform != "linux"  # the first eager crop prepares this capture on Linux
 
 
 class PoolKernels(CNNKernels):

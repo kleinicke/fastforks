@@ -125,19 +125,21 @@ class Portable(Runner):
 
 
 class Kernels(Portable):
-    """Half-precision upstream network with packed-QKV fastbb backbone attention."""
+    """Half-precision upstream network with packed-QKV fastbb backbone attention, fused GEMMs and convs."""
 
     module = Runner.module  # custom attention is not an exportable PyTorch operator
 
     def __init__(self, ctx: Context) -> None:
-        """Load the same weights, then replace the DINOv2 attention with the declared kernel backend."""
+        """Load the same weights, then replace the DINOv2 layers and the projector convs with the declared kernels."""
         super().__init__(ctx)
         from fastforks.shared.rfdetr.kernels import (  # noqa: PLC0415 - CUDA backend only
             prepare_graph,
             use_fast_attention,
+            use_fast_layers,
         )
 
         use_fast_attention(self.net)
+        use_fast_layers(self.net)
         # The authors offer this fixed-shape inference path and spatial-tensor cache for graph capture.
         prepare_graph(self.net)
         self.graphs = GraphCache(self.net, graphs=1)

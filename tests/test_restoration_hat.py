@@ -91,12 +91,12 @@ def test_last_group_scale() -> None:
 
 @pytest.mark.gpu
 def test_padded_cab_input_matches_plain() -> None:
-    """A `_pad_cab` CAB maps the padded norm (`padded_layer_norm`, 192 channels) and the plain 180-channel one alike."""
+    """A `_pad_cab` CAB maps the padded norm (`aligned_norm`, 192 channels) and the plain 180-channel one alike."""
     from fastforks._core.patch import override  # noqa: PLC0415
     from fastforks.kernels import cudnn_hacc  # noqa: PLC0415
     from fastforks.restoration.models.hat.model import _pad_cab  # noqa: PLC0415
     from fastforks.restoration.models.hat.net.hat_arch import CAB  # noqa: PLC0415
-    from fastforks.shared.sr_layer_norm import fast_layer_norm, padded_layer_norm  # noqa: PLC0415
+    from fastforks.shared.swin_sr.token_attention import aligned_norm  # noqa: PLC0415
 
     torch.manual_seed(0)
     dev, (h, w), c = torch.device("cuda"), (48, 40), 180
@@ -109,8 +109,7 @@ def test_padded_cab_input_matches_plain() -> None:
             if isinstance(m, torch.nn.Conv2d):
                 override(m, cudnn_hacc.module_conv)
         _pad_cab(cab)
-        fast_layer_norm(norm, dev)
-        wide = padded_layer_norm(norm, x)
+        wide = aligned_norm(norm, x)
         assert wide.shape == (1, h * w, 192)
         assert not wide[..., c:].any()
         for normalized in (wide, norm(x)):
@@ -163,7 +162,6 @@ def test_token_ocab_matches_sdpa(dim: int, monkeypatch: pytest.MonkeyPatch) -> N
     """The OCAB on raster tokens, in one pass and in stripes, against the SDPA path; its input is only read."""
     from fastforks.restoration.models.hat import model  # noqa: PLC0415
     from fastforks.restoration.models.hat.net.hat_arch import OCAB  # noqa: PLC0415
-    from fastforks.shared.sr_layer_norm import fast_layer_norm  # noqa: PLC0415
     from fastforks.shared.swin_sr import fused_mlp, pad_heads, token_attention  # noqa: PLC0415
 
     torch.manual_seed(0)
@@ -177,7 +175,6 @@ def test_token_ocab_matches_sdpa(dim: int, monkeypatch: pytest.MonkeyPatch) -> N
     x = torch.randn(2, size[0] * size[1], dim, device="cuda", dtype=torch.float16)
     with torch.inference_mode():
         want = model._ocab(block, x, size, table)
-        fast_layer_norm(block, x.device)
         fused_mlp.attach(block)
         assert token_attention.attach_overlap(block)
         x_before = x.clone()

@@ -2,12 +2,11 @@
 
 The hot path is explicit (plans built once from the fp32 modules, before the rest of the network is cast):
 
-- features: EdgeNeXt stem, downsampling and `ConvBlock`s as fused CUTLASS convs (LayerNorm / GELU / layer scale +
+- features: EdgeNeXt stem, downsampling and `ConvBlock`s as fused convs (LayerNorm / GELU / layer scale +
   residual in the kernels); `SplitTransposeBlock`s and the decoder (`Conv2xDownScale`) stay modules.
 - cost volume: group-wise correlation and concatenation in one kernel, straight into the channels-last 3-D buffer.
-- cost aggregation: every 3-D conv with its BatchNorm folded, bias, activation and residual in one CUTLASS conv; the
-  28-channel volumes zero-padded to 32 (exact); stride-2 transposed convs as 8 parity-class 2x2x2 convs writing
-  into their output voxels; the trilinear x4 upsample fused with its sum.
+- cost aggregation: every 3-D conv with its BatchNorm folded, bias, activation and residual in one fused conv; the
+  28-channel volumes zero-padded to 32 (exact); the trilinear x4 upsample fused with its sum.
 - classifier: the 3-tap disparity conv as one 2-D conv (the taps as output channels) + soft-argmax in one kernel.
 - GRU: persistent zero-padded buffers, convs writing into channel slices of their concatenations, one geometry
   lookup kernel (both levels; level 1 pooled on the fly), two gate kernels, the mask head only after the last
@@ -27,6 +26,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.patch import is_base
+from fastforks._optimize.conv_ops import Deconv, dwconv
 from fastforks.kernels import ffs_cutlass as ffs_kernels
 from fastforks.kernels.ffs_cutlass import (
     ACT_GELU,
@@ -51,10 +51,6 @@ if TYPE_CHECKING:
 
 CL, CL3 = torch.channels_last, torch.channels_last_3d
 CORR_LEVELS = 2  # the lookup kernel's pyramid
-CFG_WIDE = 7  # 128 x 128 tiles: wide GRU convs (measured best at KITTI and Midd-H alike, gru_cfg)
-CFG_HX = 8
-CFG_MLP = 9  # 128 x 64: EdgeNeXt fc1
-CFG_HEAD = 13  # the 8-channel disparity head
 
 _Box: TypeAlias = "torch.Tensor | list[torch.Tensor]"  # a tensor, or one in a box (see `_take`)
 
@@ -131,7 +127,6 @@ class _PConv:
         stride: tuple[int, int] = (1, 1),
         act: int = ACT_NONE,
         scale: torch.Tensor | None = None,
-        cfg: int = -1,
     ) -> None:
         w0 = srcs[0][0][0]
         wt = w0.new_zeros((kout, cin, *w0.shape[2:]))
@@ -144,11 +139,11 @@ class _PConv:
                 wt[od : od + no, idst : idst + ni] = w[o0 : o0 + no, i0 : i0 + ni]
             if b is not None:
                 bt[od : od + no] = b[o0 : o0 + no]
-        self.k, self.pad, self.stride, self.act, self.cfg = k, pad, stride, act, cfg
+        self.k, self.pad, self.stride, self.act = k, pad, stride, act
         self.w = wt.half().contiguous(memory_format=CL)
         self.b = bt.half()
         self.c8 = None
-        if cin == 8 and kout <= 16 and stride == (1, 1) and cfg < 0:
+        if cin == kout == 8 and stride == (1, 1):  # the tiles of the shared kernel are mostly empty
             self.c8 = stem_c8_weight(wt.half())
 
     @classmethod
@@ -174,9 +169,7 @@ class _PConv:
                 self.act,
             )
         k = self.k
-        return k.conv2d(
-            x, self.w, self.b, pad=self.pad, stride=self.stride, act=self.act, res=res, out=out, cfg=self.cfg
-        )
+        return k.conv2d(x, self.w, self.b, pad=self.pad, stride=self.stride, act=self.act, res=res, out=out)
 
 
 class _C3:
@@ -212,51 +205,23 @@ class _C3:
         return self.k.conv3d(x, self.w, self.b, pad=self.pad, stride=self.stride, act=self.act, res=res, gate=gate)
 
 
-class _Sub3:
-    """Stride-2 ConvTranspose3d (k 4 / p 1, or k 3 / p 1 / output_padding 1) + folded BatchNorm + activation as 8
-    parity-class 2x2x2 convs, each writing straight into its output voxels (sub-pixel decomposition, same sums)."""
+class _Up3:
+    """ConvTranspose3d + folded BatchNorm + bias + activation, channels zero-padded to 8."""
 
-    def __init__(self, k: FfsCutlass, conv: nn.ConvTranspose3d, bn: nn.Module | None, act: int) -> None:
-        ks, op = tuple(conv.kernel_size), tuple(conv.output_padding)
-        if (
-            not is_base(conv, nn.ConvTranspose3d)
-            or conv.groups != 1
-            or conv.stride != (2, 2, 2)
-            or conv.padding != (1, 1, 1)
-            or conv.dilation != (1, 1, 1)
-            or any(not ((kk == 4 and o == 0) or (kk == 3 and o == 1)) for kk, o in zip(ks, op, strict=True))
-        ):
+    def __init__(self, conv: nn.ConvTranspose3d, bn: nn.Module | None, act: int) -> None:
+        if conv.groups != 1 or conv.dilation != (1, 1, 1):
             raise _unsupported(f"transposed 3-D conv {conv}")
-        w = conv.weight.detach().float()  # [Cin, Cout, kd, kh, kw]
-        cin, cout = w.shape[:2]
-        s, t = _bn(bn, cout, w.device)
-        w = w * s.view(1, -1, 1, 1, 1)
+        w = conv.weight.detach().float()  # [C, K, T, R, S]
+        c, k = w.shape[:2]
+        s, t = _bn(bn, k, w.device)
         b = t if conv.bias is None else conv.bias.detach().float() * s + t
-        kp, cp = p8(cout), p8(cin)
-        self.subs = []
-        for rd in (0, 1):
-            for rh in (0, 1):
-                for rw in (0, 1):
-                    ws = w.new_zeros((kp, cp, 2, 2, 2))
-                    for jd in (0, 1):
-                        for jh in (0, 1):
-                            for jw in (0, 1):
-                                kd, kh, kw = 3 - rd - 2 * jd, 3 - rh - 2 * jh, 3 - rw - 2 * jw  # 2 - r - 2 j + pad
-                                if kd < ks[0] and kh < ks[1] and kw < ks[2] and min(kd, kh, kw) >= 0:
-                                    ws[:cout, :cin, jd, jh, jw] = w[:, :, kd, kh, kw].t()
-                    self.subs.append((ws.half().contiguous(memory_format=CL3), (-rd, -rh, -rw)))
-        bt = w.new_zeros(kp)
-        bt[:cout] = b
-        self.k, self.act, self.ks, self.op, self.kp = k, act, ks, op, kp
-        self.b = bt.half()
+        wt = w.new_zeros((p8(c), p8(k), *w.shape[2:]))
+        wt[:c, :k] = w * s.view(1, -1, 1, 1, 1)
+        self.deconv = Deconv(wt.half(), conv.padding, conv.stride, conv.output_padding)
+        self.b, self.act = F.pad(b, (0, p8(k) - k)).half(), act
 
     def __call__(self, x: torch.Tensor) -> torch.Tensor:
-        n, _, *sp = x.shape
-        size = [(i - 1) * 2 - 2 + kk + o for i, kk, o in zip(sp, self.ks, self.op, strict=True)]
-        y = torch.empty((n, self.kp, *size), device=x.device, dtype=x.dtype, memory_format=CL3)
-        for w, off in self.subs:
-            self.k.conv3d_subpixel(x, w, self.b, self.act, y, off)
-        return y
+        return self.deconv(x, self.b, None, self.act)
 
 
 class _Gate:
@@ -345,7 +310,7 @@ class _Cost:
         if isinstance(m, Conv):
             act = ACT_LEAKY if m.relu else ACT_NONE
             if is_base(m.conv, nn.ConvTranspose3d):
-                f = _Sub3(k, m.conv, m.norm, act)
+                f = _Up3(m.conv, m.norm, act)
                 return lambda x, _f=None: f(x)
             raise _unsupported(f"Conv {m.conv}")
         if isinstance(m, Conv3dNormActReduced):
@@ -534,7 +499,7 @@ class FfsForward:
             raise _unsupported("EdgeNeXt ConvBlock")
         w = dw.weight.detach()[:, 0].permute(1, 2, 0).contiguous().half()
         b = (dw.bias.detach() if dw.bias is not None else torch.zeros(c, device=w.device)).half()
-        fc1 = _PConv.of(self.k, _wb(blk.mlp.fc1), (0, 0), act=ACT_GELU, cfg=CFG_MLP)
+        fc1 = _PConv.of(self.k, _wb(blk.mlp.fc1), (0, 0), act=ACT_GELU)
         fc2 = _PConv.of(self.k, _wb(blk.mlp.fc2), (0, 0), scale=blk.gamma.detach().float())
         return (w, b, dw.padding, self._ln(blk.norm), fc1, fc2)
 
@@ -568,14 +533,14 @@ class FfsForward:
         self.convc1 = _PConv(k, [((wc1[:, perm], bc1), 0, n1, 0)], ins, self.ccorr, p8(n1), (0, 0), act=ACT_RELU)
         c2, d2 = enc.convc2.out_channels, enc.convd2.out_channels
         self.c2p, self.cenc = p8(c2), p8(c2) + p8(d2)
-        self.convc2 = _PConv.of(k, _wb(enc.convc2), (1, 1), act=ACT_RELU, cfg=CFG_WIDE)
+        self.convc2 = _PConv.of(k, _wb(enc.convc2), (1, 1), act=ACT_RELU)
         self.convd1 = _PConv.of(k, _wb(enc.convd1), tuple(enc.convd1.padding), cin=8, act=ACT_RELU)
         self.convd2 = _PConv.of(k, _wb(enc.convd2), tuple(enc.convd2.padding), act=ACT_RELU)
         self.conv = _PConv(
             k, [(_wb(enc.conv), 0, c_mo, 0)], [(0, c2, 0), (c2, d2, p8(c2))], self.cenc, c_mo, (1, 1), act=ACT_RELU
         )
         self.cmf = p8(c_inp + c_mo + 1)  # motion features [inp | encoder | disp | 0]
-        self.conv0 = _PConv.of(k, _wb(gru.conv0[0]), (1, 1), cin=self.cmf, act=ACT_RELU, cfg=CFG_HX)
+        self.conv0 = _PConv.of(k, _wb(gru.conv0[0]), (1, 1), cin=self.cmf, act=ACT_RELU)
         c1o = gru.conv1[0].out_channels
         self.chx, self.chx2 = self.cxp + self.hdp, p8(c1o)  # hx = [x | h]
         self.conv1 = _PConv(
@@ -585,12 +550,12 @@ class FfsForward:
         zr_in = [(0, gru.small_gru.convz.in_channels, 0)]
         hp = self.hdp
 
-        def zr(m: nn.Module, cfg: int = -1) -> _PConv:
+        def zr(m: nn.Module) -> _PConv:
             pad = tuple(m.convz.padding)
             srcs = [(_wb(m.convz), 0, hd, 0), (_wb(m.convr), 0, hd, hp)]
-            return _PConv(k, srcs, zr_in, self.chx2, 2 * hp, pad, act=ACT_SIGMOID, cfg=cfg)
+            return _PConv(k, srcs, zr_in, self.chx2, 2 * hp, pad, act=ACT_SIGMOID)
 
-        self.zr_s, self.zr_l = zr(gru.small_gru, CFG_WIDE), zr(gru.large_gru)
+        self.zr_s, self.zr_l = zr(gru.small_gru), zr(gru.large_gru)
         q_in = [(0, hd, 0), (hd, cx, hp)]
 
         def q(m: nn.Module) -> _PConv:
@@ -611,10 +576,10 @@ class FfsForward:
             if blk.dwconv.bias is not None:
                 dwb[:c36] = blk.dwconv.bias.detach().float()
             gam = blk.gamma.detach().float() if blk.gamma is not None else None
-            pw1 = _PConv.of(k, _wb(blk.pwconv1), (0, 0), cin=cdh, act=ACT_GELU, cfg=CFG_WIDE)
+            pw1 = _PConv.of(k, _wb(blk.pwconv1), (0, 0), cin=cdh, act=ACT_GELU)
             pw2 = _PConv.of(k, _wb(blk.pwconv2), (0, 0), kout=cdh, scale=gam)
             self.enx.append((dw.half().contiguous(), dwb.half(), tuple(blk.dwconv.padding), pw1, pw2))
-        self.dh_out = _PConv.of(k, _wb(seq[4]), (1, 1), cin=cdh, kout=8, cfg=CFG_HEAD)
+        self.dh_out = _PConv.of(k, _wb(seq[4]), (1, 1), cin=cdh, kout=8)
 
     # -------------------------------------------------------------------------------------------- forward
     def _ln_apply(self, x: torch.Tensor, ln: tuple) -> torch.Tensor:
@@ -635,7 +600,7 @@ class FfsForward:
                     x = blk(x).contiguous(memory_format=CL)
                     continue
                 w, b, pad, ln, fc1, fc2 = blk
-                t = self._ln_apply(k.dwconv(x, w, b, pad), ln)
+                t = self._ln_apply(dwconv(x, w, b, padding=pad), ln)
                 x = fc2(fc1(t), res=x)
             outs.append(x)
         x4, x8, x16, x32 = outs
@@ -749,5 +714,5 @@ class FfsForward:
         k.gru_out(zrs, zrl, qs, ql, st["att"], st["h"], st["hx"], self.cxp)
         t = self.dh0(nc(st["h"]))
         for dw, dwb, pad, pw1, pw2 in self.enx:
-            t = pw2(pw1(k.dwconv(t, dw, dwb, pad)), res=t)
+            t = pw2(pw1(dwconv(t, dw, dwb, padding=pad)), res=t)
         return self.dh_out(t)[:, 0].float()

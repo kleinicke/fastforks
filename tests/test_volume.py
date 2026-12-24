@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import json
 from dataclasses import replace
 from typing import TYPE_CHECKING
@@ -75,23 +76,33 @@ def test_cuda_label_merge_maps_and_preserves_background() -> None:
 
 @pytest.mark.gpu
 @pytest.mark.parametrize("stride", [(2, 2, 2), (1, 2, 2)])
-def test_cuda_decoder_transpose_bands_match_full_map(stride: tuple[int, int, int]) -> None:
-    """A band beginning between transpose phases reads exactly the same skip and upsampled planes."""
-    plan = _nnunet.read_plan(_plans(), _DATASET)
+def test_cuda_decoder_slabs_match_full_map(monkeypatch: pytest.MonkeyPatch, stride: tuple[int, int, int]) -> None:
+    """A slab beginning between transpose phases reads exactly the same skip and upsampled planes."""
+    from fastforks.volume import _nnunet_kernels  # noqa: PLC0415 - CUDA kernels only
+
     channels = 16
     kwargs = {"device": "cuda", "dtype": torch.float16, "memory_format": torch.channels_last_3d}
-    stage = _nnunet._Stacked(1, 2 * channels, channels, (3, 3, 3), (1, 1, 1), plan).eval().to(**kwargs)
-    up = torch.nn.ConvTranspose3d(channels, channels, stride, stride).eval().to(**kwargs)
+    block = _nnunet._ConvNormAct(2 * channels, channels, (3, 3, 3), (1, 1, 1), _nnunet.read_plan(_plans(), _DATASET))
+    block = block.eval().requires_grad_(requires_grad=False).to(**kwargs)
+    up = torch.nn.ConvTranspose3d(channels, channels, stride, stride).eval().requires_grad_(requires_grad=False)
+    up = up.to(**kwargs)
     gen = torch.Generator("cuda").manual_seed(48)
-    source = torch.randn(2, channels, 8, 9, 11, device="cuda", dtype=torch.float16, generator=gen)
+    source = torch.randn(2, channels, 17, 9, 11, device="cuda", dtype=torch.float16, generator=gen)
     source = source.contiguous(memory_format=torch.channels_last_3d)
     with torch.inference_mode():
-        full = up(source)
-        skip = torch.randn(full.shape, device=full.device, dtype=full.dtype, generator=gen)
+        skip = torch.randn(up(source).shape, device="cuda", dtype=torch.float16, generator=gen)
         skip = skip.contiguous(memory_format=torch.channels_last_3d)
-        want = _nnunet._decode_into_skip(stage, full, skip.clone(), 5)
-        actual = _nnunet._decode_into_skip(stage, source, skip, 5, up=up)
-    torch.testing.assert_close(actual, want, atol=0, rtol=0)
+        read = functools.partial(_nnunet_kernels._joined, up, source)
+        want = _nnunet_kernels._brick(block, functools.partial(read, skip), skip.shape[2])
+        monkeypatch.setattr(_nnunet_kernels, "_SLAB_BYTES", 0)
+        over = skip.clone(memory_format=torch.preserve_format)
+        actual = _nnunet_kernels._brick(block, functools.partial(read, over), skip.shape[2], over)
+        joined = torch.cat((_nnunet._upsample(up, source), skip), 1)
+        plain = F.conv3d(joined.float(), block.conv.weight.float(), padding=1)
+    assert actual.x is over
+    torch.testing.assert_close(actual.x, want.x, atol=0, rtol=0)
+    torch.testing.assert_close(actual.scale, want.scale, atol=1e-5, rtol=1e-5)
+    torch.testing.assert_close(want.x.float(), plain, atol=4e-3, rtol=1e-3)
 
 
 @pytest.mark.gpu
@@ -160,7 +171,7 @@ def _plans(scheme: str = "CTNormalization") -> dict:
         "network_class_name": f"{_DNA}.PlainConvUNet",
         "arch_kwargs": {
             "n_stages": 2,
-            "features_per_stage": [4, 8],
+            "features_per_stage": [8, 16],
             "kernel_sizes": [[3, 3, 3], [3, 3, 3]],
             "strides": [[1, 1, 1], [2, 2, 2]],
             "n_conv_per_stage": [1, 1],
@@ -334,26 +345,61 @@ def test_fused_window_accumulation_preserves_rounding(channels: int) -> None:
 
 
 @pytest.mark.gpu
-@pytest.mark.parametrize("classes", [19, 32])
-def test_fused_head_accumulation_matches_head_then_accumulate(classes: int) -> None:
-    """vol_head_accum_h = cuDNN 1x1 head + bias, then accumulate_ (rows longer than one staged chunk, a window)."""
+@pytest.mark.parametrize(("channels", "classes"), [(8, 118), (16, 2), (32, 19), (32, 64), (64, 300)])
+def test_fused_head_accumulation_matches_head_then_accumulate(channels: int, classes: int) -> None:
+    """vol_head_accum*_h = the head, then accumulate_, in a window whose lines are longer than a tile."""
     from fastforks.kernels import vol_norm  # noqa: PLC0415 - CUDA kernel only
 
     if not torch.cuda.is_available():
         pytest.skip("no CUDA device")
     torch.manual_seed(3)
     mem = {"dtype": torch.float16, "device": "cuda"}
-    head = torch.nn.Conv3d(vol_norm.HEAD_CIN, classes, 1).to(**mem, memory_format=torch.channels_last_3d).eval()
+    head = torch.nn.Conv3d(channels, classes, 1).to(**mem, memory_format=torch.channels_last_3d).eval()
     assert vol_norm.head_supported(head)
-    features = torch.randn(3, 5, 131, vol_norm.HEAD_CIN, **mem).permute(3, 0, 1, 2)
+    features = torch.randn(3, 5, 131, channels, **mem).permute(3, 0, 1, 2)
     out = torch.randn(4, 7, 140, classes, **mem).permute(3, 0, 1, 2)
     weight = torch.rand(3, 5, 131, **mem)
     window = (slice(None), slice(1, 4), slice(2, 7), slice(5, 136))
     with torch.inference_mode():
         reference = out.clone()
         vol_norm.accumulate_(reference[window], head(features[None])[0], weight)
-        vol_norm.head_accumulate_(out[window], features, head.weight.reshape(classes, -1).float(), head.bias, weight)
+        vol_norm.head_accumulate_(out[window], features, head, weight)
     torch.testing.assert_close(out, reference, atol=4e-3, rtol=2e-3)
+    window = torch.zeros_like(out, dtype=torch.bool)
+    window[:, 1:4, 2:7, 5:136] = True
+    assert torch.equal(out[~window], reference[~window])
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize(
+    ("channels", "source", "size"),
+    [
+        (2, (1, 1, 1), (5, 6, 7)),
+        (7, (8, 9, 10), (8, 9, 10)),
+        (25, (12, 40, 41), (30, 13, 9)),
+        (64, (5, 33, 31), (6, 61, 65)),
+        (105, (10, 60, 50), (37, 100, 111)),
+        (256, (30, 20, 20), (7, 21, 50)),
+    ],
+)
+def test_label_resize_matches_torch(channels: int, source: tuple[int, int, int], size: tuple[int, int, int]) -> None:
+    """Scores with many ties, as a slice of a wider map, up and down in every direction."""
+    from fastforks.kernels import vol_norm  # noqa: PLC0415 - CUDA kernel only
+
+    if not torch.cuda.is_available():
+        pytest.skip("no CUDA device")
+    d, h, w = source
+    gen = torch.Generator("cuda").manual_seed(0)
+    scores = torch.randn(d, h + 2, w + 3, channels, device="cuda", generator=gen).mul(2).round().half()
+    scores = scores.permute(3, 0, 1, 2)[:, :, 2:, 3:]
+    want = F.interpolate(scores[None].float(), size=size, mode="trilinear", align_corners=False)[0].argmax(0)
+    got = torch.empty(size, dtype=torch.uint8, device="cuda")
+    grid = {"first_src_z": 0, "first_out_z": 0, "src_depth": d, "dst_depth": size[0]}
+    vol_norm.resize_labels_(got, scores, None, **grid)
+    assert torch.equal(got.long(), want)
+    norm = torch.randint(-3, 4, (d, h + 1, w + 1), device="cuda", generator=gen).float().exp2().half()[:, 1:, 1:]
+    vol_norm.resize_labels_(got, scores * norm, None, norm, **grid)
+    assert torch.equal(got.long(), want)
 
 
 @pytest.mark.gpu
@@ -422,14 +468,18 @@ def test_overlapping_decoder_features_preserve_completed_scores(*, normalize: bo
     tiling = net, 5
     with torch.inference_mode():
         expected = torch.cat(
-            [t.clone() for _, t in predictor._completed_head_tiles(x, steps, tiling, 11, normalize=normalize)], dim=1
+            [
+                (t if n is None else t / n).clone()
+                for _, t, n in predictor._completed_head_tiles(x, steps, tiling, 11, normalize=normalize)
+            ],
+            dim=1,
         )
         actual = torch.empty_like(expected)
         end = 0
-        for at, scores in predictor._completed_feature_overlap(x, steps, tiling, normalize=normalize):
+        for at, scores, norm in predictor._completed_feature_overlap(x, steps, tiling, normalize=normalize):
             assert at == end
             end += scores.shape[1]
-            actual[:, at:end] = scores
+            actual[:, at:end] = scores if norm is None else scores / norm
         assert end == x.shape[1]
     torch.testing.assert_close(actual, expected, atol=0, rtol=0)
 
@@ -437,13 +487,13 @@ def test_overlapping_decoder_features_preserve_completed_scores(*, normalize: bo
 @pytest.mark.gpu
 def test_tiled_decoder_preserves_consumed_skip_halo(folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """The tiled convolution reads the original skip at each boundary and handles its final partial tile."""
-    if not torch.cuda.is_available():
-        pytest.skip("no CUDA device")
+    from fastforks.volume import _nnunet_kernels  # noqa: PLC0415 - CUDA kernels only
+
     model = volume.load(folder, mode="kernels", device="cuda", folds=(0,), mirror=False)
     ct = np.random.default_rng(29).normal(0, 400, (19, 16, 16)).astype(np.float32)
     spacing = (2.0, 1.5, 1.5)
     expected = model(ct, spacing=spacing).labels
-    monkeypatch.setattr(_nnunet, "_DECODER_TILE_BYTES", 3 * 2 * 4 * 16 * 16 * 2)
+    monkeypatch.setattr(_nnunet_kernels, "_SLAB_BYTES", 0)
     assert torch.equal(model(ct, spacing=spacing).labels, expected)
 
 
@@ -671,7 +721,7 @@ def test_residual_encoder_unet() -> None:
     assert "encoder.stages.0.blocks.0.skip.0.conv.weight" not in keys  # stride 1, same width: identity
     block = net.encoder.stages[1].blocks[0]
     assert isinstance(block, _nnunet._BasicBlock)
-    x = torch.randn(1, 4, 8, 8, 8)
+    x = torch.randn(1, 8, 8, 8, 8)
     with torch.no_grad():
         c1 = F.leaky_relu(block.conv1.norm(block.conv1.conv(x)), 0.01)
         proj = block.skip[1]

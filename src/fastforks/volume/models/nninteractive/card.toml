@@ -32,7 +32,7 @@ mps_dtypes = ["float32"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["cudnn_hacc", "vol_norm"]  # portable + InstanceNorm + LeakyReLU in place; fp16-accumulate 3x3x3 convs
+kernels = ["cudnn_hacc", "fvm_conv", "vol_norm"]  # 3x3x3 convs that apply the InstanceNorm and LeakyReLU before them
 
 [[papers]]
 title = "nnInteractive: Redefining 3D Promptable Segmentation"

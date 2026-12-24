@@ -14,22 +14,21 @@ blocks in one launch (`_interpolate_fused`).
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import torch
 import torch.nn.functional as F
 
 from fastforks._core.checkpoint import check_fits
-from fastforks._core.half import fp16_accumulate
-from fastforks._core.patch import base_type, override
+from fastforks._core.patch import override
 from fastforks._core.sampling import grid_sample
+from fastforks._optimize.conv_ops import LEAKY, deconv_weight
 from fastforks.interpolation._runner import Forward, Runner
-from fastforks.kernels import cudnn_hacc, ema_warp, hitnet_conv
-from fastforks.shared.cuda_graphs import GraphCache
-from fastforks.shared.up_deconv import parity_weight
+from fastforks.kernels import cudnn_hacc, ema_warp
+from fastforks.shared.cuda_graphs import plan_graphs
 
 from .net import IFNet
-from .net.IFNet_HDv3 import Head, ResConv
+from .net.IFNet_HDv3 import ResConv
 from .params import Params
 
 if TYPE_CHECKING:
@@ -297,95 +296,32 @@ def _res_conv(m: ResConv, x: torch.Tensor) -> torch.Tensor:
     return m.relu(m.conv(x) + x)  # beta folded into the conv
 
 
-_HC_MIN_CHANNELS = 32  # fixed: `hitnet_conv` is slower than cuDNN below (RTX 5060 Ti: 16 channels 2x, 24 1.05x)
+def _leaky_res(m: ResConv, x: torch.Tensor) -> torch.Tensor:
+    return cudnn_hacc.module_conv(m.conv, x, res=x, act=LEAKY)  # beta folded into the conv
 
 
-def _hc(conv: torch.nn.Conv2d, x: torch.Tensor, res: torch.Tensor | None) -> torch.Tensor:
-    """`leaky_relu(conv(x) (+ res), 0.2)` of a 3x3 padding-1 conv in one `hitnet_conv` launch (fp16, channels-last)."""
-    n, _, h, w = x.shape
-    sh, sw = cast("tuple[int, int]", conv.stride)
-    y = torch.empty(
-        n, conv.out_channels, (h - 1) // sh + 1, (w - 1) // sw + 1,
-        device=x.device, dtype=torch.float16, memory_format=torch.channels_last,
-    )  # fmt: skip
-    bias = cast("torch.Tensor", conv.bias)
-    hitnet_conv.load(x.device).conv(x, conv.weight, bias, res, y, (1, 1), (sh, sw), (1, 1), hitnet_conv.ACT_LEAKY)
-    return y
+def _parity_weight(w: torch.Tensor) -> torch.Tensor:
+    """The `[4K, C, 2, 2]` conv weight of a `[C, K, 4, 4]` stride-2 padding-1 transposed conv.
 
-
-def _hc_leaky(m: torch.nn.Sequential, x: torch.Tensor) -> torch.Tensor:
-    return _hc(cast("torch.nn.Conv2d", m[0]), x, None)
-
-
-def _hc_res(m: ResConv, x: torch.Tensor) -> torch.Tensor:
-    return _hc(m.conv, x, x)  # beta folded into the conv
-
-
-def _hc_fits(conv: torch.nn.Module) -> bool:
-    return (
-        isinstance(conv, torch.nn.Conv2d)
-        and conv.groups == 1
-        and conv.kernel_size == (3, 3)
-        and conv.padding == (1, 1)
-        and conv.dilation == (1, 1)
-        and conv.bias is not None
-        and conv.in_channels >= _HC_MIN_CHANNELS
-        and conv.in_channels % 8 == 0
-        and conv.out_channels % 8 == 0
-    )
-
-
-def _leaky_convs(net: torch.nn.Module) -> None:
-    """IFBlock convs + LeakyReLU(0.2) (+ the ResConvs' residual) on `hitnet_conv`, fp16 channels-last weights.
-
-    One launch each instead of a cuDNN conv, an add and a `leaky_relu_` (rife-4.25: 44 of the 50 IFBlock convs).
+    Output channel `(2a + b) K + o` of that conv (padding 1) at `(i + a, j + b)` is the transposed conv's at
+    `(2i + a, 2j + b)`.
     """
-    for m in net.modules():
-        if isinstance(m, ResConv) and _hc_fits(m.conv):
-            override(m, _hc_res)
-        elif (
-            isinstance(m, torch.nn.Sequential)
-            and len(m) == 2  # noqa: PLR2004 - upstream `conv()`: Conv2d, LeakyReLU
-            and isinstance(m[1], torch.nn.LeakyReLU)
-            and m[1].negative_slope == 0.2  # noqa: PLR2004 - the kernel's slope
-            and _hc_fits(m[0])
-        ):
-            override(m, _hc_leaky)
-
-
-def _to_parity(m: torch.nn.ConvTranspose2d) -> None:
-    """Prepare `_parity_conv`: the 2x2 conv's weight, and its bias (the output channels of all four parities)."""
-    m.parity = parity_weight(m.weight.data)
-    m.parity_bias = cast("torch.Tensor", m.bias).data.repeat(4)
-
-
-def _parity_conv(m: torch.nn.ConvTranspose2d, x: torch.Tensor) -> torch.Tensor:
-    """The 2x2 parity conv (`parity_weight`) of the stride-2 4x4 transposed conv `m`, channels-last."""
-    weight, bias = cast("torch.Tensor", m.parity), cast("torch.Tensor", m.parity_bias)
-    return cudnn_hacc.conv_half_acc(x, weight, bias, (1, 1), (1, 1), fuse_bias=True)
+    odd_rows_first = deconv_weight(w, (2, 2))
+    return odd_rows_first.unflatten(0, (4, -1)).flip(0).flatten(0, 1).contiguous(memory_format=torch.channels_last)
 
 
 def _last_parity(m: torch.nn.Sequential, x: torch.Tensor) -> torch.Tensor:
-    """IFBlock `lastconv` up to its parity conv: `ema_warp.flow_prediction` / `flow_blend` gather it."""
-    return _parity_conv(cast("torch.nn.ConvTranspose2d", m[0]), x)
+    """IFBlock `lastconv` up to its transposed conv's four phases, for `ema_warp.flow_prediction` / `flow_blend`."""
+    conv: Any = m[0]
+    return cudnn_hacc.conv_half_acc(x, conv.weight, conv.parity_bias, (1, 1), (1, 1))
 
 
-def _encode_into(head: Head, x: torch.Tensor, out: torch.Tensor) -> None:
-    """`out.copy_(head(x))`, the last transposed conv written straight into the channel slice `out`.
-
-    Parity `(a, b)` of output pixel `(i, j)` is channel `(2a + b) K + o` of the parity conv at `(i + a, j + b)`: in a
-    channels-last `z` that offset is linear in `a` and `b`, so one `[N, K, H, 2, W, 2]` view of `z` is the output.
-    """
-    for conv in (head.cnn0, head.cnn1, head.cnn2):
-        x = head.relu(conv(x))
-    z = _parity_conv(head.cnn3, x)
-    n, k, h2, w2 = out.shape
-    sn, sc, sh, sw = z.stride()
-    if sc != 1:
-        msg = "Expected a channels-last parity conv output"
-        raise ValueError(msg)
-    v = z.as_strided((n, k, h2 // 2, 2, w2 // 2, 2), (sn, 1, sh, 2 * k + sh, sw, k + sw))
-    out.view(n, k, h2 // 2, 2, w2 // 2, 2).copy_(v)
+def _encode_into(head: Any, x: torch.Tensor, out: torch.Tensor) -> None:  # noqa: ANN401 - a `Head`
+    """`out[:, 3:7].copy_(head(x))`, the other channels zero (`Kernels` pads the last weight)."""
+    x = head.relu(head.cnn0(x))
+    for conv in (head.cnn1, head.cnn2):
+        x = cudnn_hacc.module_conv(conv, x, act=LEAKY)
+    head.cnn3._deconv(x, head.cnn3.bias, out=out)  # noqa: SLF001 - `cudnn_hacc.fuse_deconv`
 
 
 # Lane of `ema_warp.flow_input` that holds each input channel of an IFBlock: images, features (first, second frame of
@@ -408,8 +344,8 @@ def _frames(net: IFNet, x: torch.Tensor) -> torch.Tensor:
     src = torch.empty((2 * b, 8, h, w), device=x.device, dtype=x.dtype, memory_format=torch.channels_last)
     for side, image in enumerate(x.split(3, 1)):
         dest = src[side * b : (side + 1) * b]
+        _encode_into(net.encode, image, dest)
         dest[:, :3].copy_(image)
-        _encode_into(net.encode, image, dest[:, 3:7])
     return src
 
 
@@ -439,16 +375,16 @@ def _fold_res_convs(net: torch.nn.Module) -> None:
 
 
 class Kernels(Portable):
-    """float16, channels-last, fp16-accumulate convs (`cudnn_hacc`, `hitnet_conv`), one kernel between two blocks.
+    """float16, channels-last, fused convs with their activations, one kernel between two blocks.
 
     One CUDA graph per shape.
     """
 
-    module = Runner.module  # fp16-accumulate convolutions are cuDNN plans, not exportable operators
+    module = Runner.module  # our kernels are not exportable operators
     # one pair per graph replay: batched pairs are not faster (480 x 640: 3.3 vs 3.1 ms, 720p 8.6 vs 10.4); eagerly
     # `batch_pixels` (7 pairs 480 x 854, Linux, no graph: 27 vs 54 ms)
     graph_batch = 1
-    deterministic_cudnn = False  # its convolutions are `cudnn_hacc` plans, not cuDNN's algorithm choice
+    deterministic_cudnn = False  # its transposed convs are our kernel's, without atomics
 
     def __init__(self, ctx: Context) -> None:
         """Build the network (residual scales folded), route the convolutions through `cudnn_hacc`."""
@@ -456,30 +392,26 @@ class Kernels(Portable):
         cudnn_hacc.load(ctx.device)
         ema_warp.load(ctx.device)
         net = self.net
-        _to_parity(net.encode.cnn3)
+        up: Any = net.encode.cnn3
+        up.weight.data, up.bias.data = F.pad(up.weight.data, (0, 0, 0, 0, 3, 1)), F.pad(up.bias.data, (3, 1))
+        last = []
         for block in (net.block0, net.block1, net.block2, net.block3, net.block4):
             _to_lanes(cast("torch.nn.Conv2d", block.conv0.get_submodule("0.0")))
-            _to_parity(cast("torch.nn.ConvTranspose2d", block.lastconv[0]))
+            conv: Any = block.lastconv[0]
+            conv.weight.data, conv.parity_bias = _parity_weight(conv.weight.data), conv.bias.data.repeat(4)
+            last.append(conv)
             override(block.lastconv, _last_parity)
         # the 3-channel stem convs stay cuDNN's: `cudnn_hacc` runs them as a generic implicit GEMM (RTX 5060 Ti 1080p:
         # 0.63 ms for the two, 18.66 -> 18.24 ms per frame)
+        convs = (m for m in net.modules() if getattr(m, "in_channels", 8) >= 8 and m not in last)  # noqa: PLR2004
+        cudnn_hacc.route_convs(convs)
         for m in net.modules():
-            if isinstance(m, torch.nn.Conv2d) and base_type(m) is torch.nn.Conv2d and m.in_channels >= 8:  # noqa: PLR2004
-                m.weight.data = m.weight.data.contiguous(memory_format=torch.channels_last)
-                override(m, cudnn_hacc.module_conv_fused_bias)
-        if "hitnet_conv" in ctx.card.kernel_libs_on(ctx.device):
-            hitnet_conv.load(ctx.device)
-            _leaky_convs(net)
-        after = cudnn_hacc.capture_after()
-        self.graphs = (
-            GraphCache(self._eager, graphs=1, capture_after=after, capture_warmup=cudnn_hacc.BUILD_AFTER > 0)
-            if ctx.params.cuda_graphs
-            else None
-        )
+            if isinstance(m, ResConv):
+                override(m, _leaky_res)
+        self.graphs = plan_graphs(self._eager, cudnn_hacc.capture_after(), enabled=ctx.params.cuda_graphs)
 
     def _eager(self, x: torch.Tensor, timestep: torch.Tensor) -> torch.Tensor:
-        with fp16_accumulate():
-            return _interpolate_fused(self.net, _frames(self.net, x), timestep, self.ctx.params.scales)
+        return _interpolate_fused(self.net, _frames(self.net, x), timestep, self.ctx.params.scales)
 
     @staticmethod
     def _pair(image1: torch.Tensor, image2: torch.Tensor) -> torch.Tensor:
@@ -496,9 +428,8 @@ class Kernels(Portable):
     def frames(self, image1: torch.Tensor, image2: torch.Tensor, timesteps: tuple[float, ...]) -> list[torch.Tensor]:
         """Keep the half-precision stem and time inputs identical to the single-frame path."""
         x = self._pair(image1, image2)
-        with fp16_accumulate():
-            src = _frames(self.net, x)
-            return [_interpolate_fused(self.net, src, self._time(x, t), self.ctx.params.scales) for t in timesteps]
+        src = _frames(self.net, x)
+        return [_interpolate_fused(self.net, src, self._time(x, t), self.ctx.params.scales) for t in timesteps]
 
     def __call__(self, image1: torch.Tensor, image2: torch.Tensor, timestep: float) -> dict[str, torch.Tensor]:
         """The frame at `timestep` of a padded batch. One graph handles every timestep of the same shape."""

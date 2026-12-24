@@ -3,8 +3,8 @@
 Flash attention with optional fp16 accumulation (`Flash64`: the one launcher, with the overflow fallback), window
 attention with relative-position embeddings. `fastbb_kernels.cu`, from the `fastbb` backbone package and our NMRF
 fork. Used by the DINOv2 ViT fast path (`fastforks.shared.depth_anything_v2`), the fp16 instance-norm statistics /
-apply passes, the NMRF / BridgeDepth window attention (`win_rpe_attn`), DLNR's Restormer extractor (`ln_lastdim_v*`,
-`dwconv3_nhwc`, `dwgate_v*`) and the in-place DINOv3 RoPE on the packed qkv (`rope_qk_h`,
+apply passes, the NMRF / BridgeDepth window attention (`win_rpe_attn`), DLNR's Restormer extractor
+(`dwgate_v*`) and the in-place DINOv3 RoPE on the packed qkv (`rope_qk_h`,
 `fastforks.features.models.dinov3`).
 """
 
@@ -18,7 +18,8 @@ from typing import TYPE_CHECKING
 
 import torch
 
-from fastforks._core.kernels import checked, checking, cubin_library, defer_check
+from fastforks._core.kernels import checked, checking, cubin_library, defer_check, half_rate_fp32_acc, shared_memory
+from fastforks.kernels._gemm import newer_tensor_cores, torch_attention
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -33,12 +34,9 @@ SIGNATURES = {
     "in_apply_h": "pppppp" + "iii" + "f" + "i",
     "in_apply_b": "pppppp" + "iii" + "f" + "i",
     "win_rpe_attn": "pii" + "pi" + "p" + "i" * 8 + "f" + "p" + "iiii",
-    **{f"ln_lastdim_v{v}": "pppplifii" for v in (1, 2, 4, 8)},
     **{f"dwgate_v{v}": "ppppiiii" for v in (1, 2, 4)},
-    "dwconv3_nhwc": "ppppiiii",
     "rope_qk_h": "ppiiiif",
 }
-LN_MAX_C = 2048  # ln_lastdim: 32 threads x 8 vectors x 8 channels
 IN_STATS_SMEM = 256 * 16 * 4  # dynamic shared memory of in_stats_*
 
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
@@ -122,6 +120,9 @@ class Flash64:
 
     def __call__(self, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, scale: float) -> torch.Tensor:
         """softmax(q k^T * scale) v of fp16 CUDA `[B, N, heads, 64]` views (unit last stride) -> `[B, N, heads, 64]`."""
+        if q.shape[1] >= 64 and newer_tensor_cores(q.get_device()):  # noqa: PLR2004 - as `flash_hacc.attention`
+            q, k, v = q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2)
+            return torch_attention(q, k, v, scale=scale).transpose(1, 2).contiguous()
         if self.probe <= 0 or torch.cuda.is_current_stream_capturing():
             return self._run(self.variant, q, k, v, scale)
         if not checking():  # outside a model call: this launch alone
@@ -156,6 +157,8 @@ class Flash64:
     def _run(variant: str, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, scale: float) -> torch.Tensor:
         b, n, h, d = q.shape
         o = torch.empty((b, n, h, d), device=q.device, dtype=q.dtype)
+        if variant == "hh" and not half_rate_fp32_acc(q.device):
+            variant = "fh"  # exact scores, and 6 % faster on an L4
         rm = _flash_tile(q.device, variant, n, b * h)
         br = 64 * rm
         load(q.device).launch(
@@ -182,7 +185,7 @@ def win_rpe_attn_reason(device: torch.device, *, ws: int, n: int) -> str | None:
     threads = (wpc * t + 31) // 32 * 32
     smem = ((2 * ws - 1) ** 2 * 96 + 2 * wpc * t * 32) * 2
     limit = load(device).max_threads("win_rpe_attn")
-    smem_limit = torch.cuda.get_device_properties(device).shared_memory_per_block_optin
+    smem_limit = shared_memory(device)
     if threads > limit:
         return f"win_rpe_attn: {t} tokens per window ({ws} x {ws} cells x {n}) need {threads} threads, limit {limit}"
     if smem > smem_limit:
@@ -277,40 +280,6 @@ def _vec(t: torch.Tensor, numel: int, dtype: torch.dtype) -> bool:
     return t.dtype == dtype and t.numel() == numel and t.is_contiguous() and t.device.type == "cuda"
 
 
-def ln_lastdim(
-    x: torch.Tensor, w: torch.Tensor, b: torch.Tensor | None, eps: float, *, bias_free: bool
-) -> torch.Tensor:
-    """LayerNorm over the last dim of a contiguous fp16 tensor (C % 8 == 0, C <= 2048), fp32 `w` / `b`.
-
-    bias_free: Restormer's BiasFree variant `x * rstd * w`.
-    """
-    ch = x.shape[-1]
-    if (
-        x.dtype != torch.float16
-        or not x.is_contiguous()
-        or ch % 8
-        or ch > LN_MAX_C
-        or not _aligned(x, to=16)  # read as uint4
-        or not _vec(w, ch, torch.float32)
-        or (b is not None and not _vec(b, ch, torch.float32))
-    ):
-        msg = (
-            f"ln_lastdim: contiguous 16-byte aligned fp16 [..., C % 8 == 0, C <= {LN_MAX_C}], contiguous fp32 [C]"
-            f" weight / bias; got {x.dtype} {tuple(x.shape)}"
-        )
-        raise ValueError(msg)
-    y = torch.empty_like(x)
-    m = x.numel() // ch
-    g = 1  # threads per row (up to a warp), 8 channels per vector
-    while g < 32 and g * 8 < ch:  # noqa: PLR2004 - warp size
-        g *= 2
-    v = next(v for v in (1, 2, 4, 8) if g * 8 * v >= ch)  # vectors per thread (template variant)
-    load(x.device).launch(
-        f"ln_lastdim_v{v}", ((m * g + 255) // 256, 1, 1), (256, 1, 1), x, w, b, y, m, ch, eps, int(bias_free), g
-    )
-    return y
-
-
 def dwgate(x: torch.Tensor, w: torch.Tensor, b: torch.Tensor | None) -> torch.Tensor:
     """Restormer GDFN core `gelu(dw3x3(x)[:h]) * dw3x3(x)[h:]`.
 
@@ -336,30 +305,4 @@ def dwgate(x: torch.Tensor, w: torch.Tensor, b: torch.Tensor | None) -> torch.Te
     y = x.new_empty((n, hh, ww, h))
     total = n * hh * ((ww + 3) // 4) * (h // v)
     load(x.device).launch(f"dwgate_v{v}", ((total + 127) // 128, 1, 1), (128, 1, 1), x, w, b, y, n, hh, ww, h)
-    return y
-
-
-def dwconv3(x: torch.Tensor, w: torch.Tensor, b: torch.Tensor | None) -> torch.Tensor:
-    """Depthwise 3x3 conv (stride 1, zero pad 1) on NHWC fp16 `x [N, H, W, C]`.
-
-    `x` contiguous with C % 8 == 0, fp16 weight `[3, 3, C]` and bias `[C]`.
-    """
-    n, hh, ww, c = x.shape
-    if (
-        x.dtype != torch.float16
-        or not x.is_contiguous()
-        or c % 8
-        or w.shape != (3, 3, c)
-        or not _vec(w, 9 * c, torch.float16)
-        or (b is not None and not _vec(b, c, torch.float16))
-        or not _aligned(x, w, b, to=16)  # read as uint4
-    ):
-        msg = (
-            f"dwconv3: contiguous 16-byte aligned fp16 [N, H, W, C % 8 == 0], fp16 [3, 3, C] weight and [C] bias,"
-            f" got {tuple(x.shape)} {tuple(w.shape)}"
-        )
-        raise ValueError(msg)
-    y = torch.empty_like(x)
-    total = n * hh * ((ww + 1) // 2) * (c // 8)
-    load(x.device).launch("dwconv3_nhwc", ((total + 127) // 128, 1, 1), (128, 1, 1), x, w, b, y, n, hh, ww, c // 8)
     return y

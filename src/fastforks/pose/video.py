@@ -20,10 +20,10 @@ import numpy as np
 
 from fastforks._core import arrays
 from fastforks._core.errors import InputError
-from fastforks._core.labels import label_set
 from fastforks._core.lazy import lazy
 from fastforks._core.outputs import short_repr
 from fastforks.detection._video import BATCH, as_frames, clip_boxes, input_device, model_input, query, track_clip
+from fastforks.pose._openpose import BODY_18, WHOLEBODY, has_body
 from fastforks.tracking.filters import HostOneEuroFilter, OneEuroFilter
 
 if TYPE_CHECKING:
@@ -37,11 +37,6 @@ if TYPE_CHECKING:
 else:
     torch = lazy("torch")
 __all__ = ["PoseVideo", "openpose_people", "track_poses"]
-
-# OpenPose BODY_18 (COCO-18) from COCO-17: nose, neck (between the shoulders), right arm, left arm, right leg,
-# left leg, right / left eye, right / left ear
-_BODY_18 = (0, -1, 6, 8, 10, 5, 7, 9, 12, 14, 16, 11, 13, 15, 2, 1, 4, 3)
-_WHOLEBODY = 133  # COCO-WholeBody: body 0-16, feet 17-22, face 23-90, left hand 91-111, right hand 112-132
 
 
 @dataclass(frozen=True)
@@ -130,7 +125,7 @@ def openpose_people(
     Raises:
         InputError: Keypoints that do not start with the 17 COCO body points (`names[:17]`).
     """
-    if tuple(names[:17]) != label_set("coco-keypoints-17"):
+    if not has_body(names):
         msg = (
             "OpenPose JSON needs a pose model whose keypoints start with the 17 COCO body points (RTMPose, DWPose,"
             f" ViTPose, ...); this one has {list(names[:5])}..."
@@ -140,13 +135,13 @@ def openpose_people(
     xy: Any = np.asarray(keypoints, np.float32) if host else cast("torch.Tensor", keypoints).float().cpu()
     c: Any = np.asarray(scores, np.float32) if host else cast("torch.Tensor", scores).float().cpu()
     neck_xy, neck_c = (xy[:, 5] + xy[:, 6]) / 2, (np.minimum if host else torch.minimum)(c[:, 5], c[:, 6])
-    order: Any = np.array([max(k, 0) for k in _BODY_18]) if host else torch.tensor([max(k, 0) for k in _BODY_18])
+    order: Any = np.array([max(k, 0) for k in BODY_18]) if host else torch.tensor([max(k, 0) for k in BODY_18])
     body_xy, body_c = xy[:, order], c[:, order]
     body_xy[:, 1], body_c[:, 1] = neck_xy, neck_c
     people = []
     for p in range(xy.shape[0]):
         person = {"person_id": [-1], "pose_keypoints_2d": _flat(body_xy[p], body_c[p], threshold)}
-        if len(names) == _WHOLEBODY:
+        if len(names) == WHOLEBODY:
             person["face_keypoints_2d"] = _flat(xy[p, 23:91], c[p, 23:91], threshold)
             person["hand_left_keypoints_2d"] = _flat(xy[p, 91:112], c[p, 91:112], threshold)
             person["hand_right_keypoints_2d"] = _flat(xy[p, 112:133], c[p, 112:133], threshold)

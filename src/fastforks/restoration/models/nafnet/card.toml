@@ -40,7 +40,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["cudnn_hacc", "nafnet_gate", "dpt_fused"]  # fp16-accumulate dense convolutions
+kernels = ["cudnn_hacc", "fvm_conv", "nafnet_gate", "dpt_fused", "vit_gemm", "torch_ln", "torch_resize"]  # fused dense convolutions
 
 [[papers]]
 title = "Simple Baselines for Image Restoration"

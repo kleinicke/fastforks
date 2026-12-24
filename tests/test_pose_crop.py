@@ -14,7 +14,6 @@ import torch
 
 from fastforks._core import registry
 from fastforks._core.errors import InputError
-from fastforks.kernels import cudnn_hacc
 from fastforks.pose import _api
 from fastforks.pose._runner import BUCKETS, direct_capture, in_buckets
 from fastforks.pose.models.rtmpose import model as rtmpose
@@ -192,7 +191,6 @@ def test_direct_capture_requires_prepared_plans_and_default_weights(monkeypatch)
     ctx.variant.ref = "rtmpose-t@1"
     monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.setattr(platform, "machine", lambda: "x86_64")
-    monkeypatch.setattr(cudnn_hacc, "BUILD_AFTER", 0)
     assert direct_capture(ctx)
     ctx.params.flip_test = True
     assert not direct_capture(ctx)
@@ -201,9 +199,6 @@ def test_direct_capture_requires_prepared_plans_and_default_weights(monkeypatch)
         setattr(ctx, attr, {})
         assert not direct_capture(ctx)
         setattr(ctx, attr, None)
-    monkeypatch.setattr(cudnn_hacc, "BUILD_AFTER", 1)
-    assert not direct_capture(ctx)
-    monkeypatch.setattr(cudnn_hacc, "BUILD_AFTER", 0)
     ctx.params = SimpleNamespace()  # ViTPose has no flip_test option.
     assert direct_capture(ctx)
     monkeypatch.setattr(platform, "machine", lambda: "aarch64")

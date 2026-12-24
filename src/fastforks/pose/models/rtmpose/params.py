@@ -26,4 +26,3 @@ class Params(Arch):
     """Card `[params]` + variant `params` + `[options]`."""
 
     flip_test: bool  # average with the mirrored crop (option; the reference's COCO AP protocol)
-    conv_accumulation_channels: int = 0  # zero keeps the standard kernel recipe

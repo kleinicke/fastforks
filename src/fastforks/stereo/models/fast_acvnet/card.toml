@@ -5,10 +5,6 @@ tier = "stable"
 outputs = ["disparity"]
 uses = ["cnn_kernels", "cuda_graphs", "mlx_port", "mlx_stereo", "mlx_strips", "mlx_wrap", "mobilenetv2"]  # fastforks.shared modules this family imports
 
-limitations = [
-  "Kernels at 994 x 1482 reserve 960 MB vs 756 MB portable (peak allocated 664 vs 651 MB; original 1441 MB), 34 % faster; the difference is cached allocator blocks of the CUDA graph / cuDNN workspaces.",
-]
-
 [upstream]
 repo = "https://github.com/gangweix/Fast-ACVNet"
 commit = "61d5375e1816f124f4417cea506eeaddac1504e4"
@@ -44,20 +40,11 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["igev", "cutlass_conv", "cudnn_hacc", "acv_volume"]
+kernels = ["igev", "cudnn_hacc", "fvm_conv", "acv_volume", "dw_conv"]
 # CUDA graphs (kernels): the kernels forward is launch-bound on small inputs; batch x H x W <= 500k (up to KITTI 375x1242)
 # replays a CUDA graph, captured on a shape's 4th call (below), at most 2 shapes per model (Fast-ACVNet+ 640x480 7.8 vs
 # 14.0 ms eager). The graph pool stays reserved (up to ~2x eager reserved memory) until `model.release_graphs()`;
 # `cuda_graphs=False` turns it off. Larger inputs are GPU-bound and run eagerly
-# New sizes (`cudnn_hacc` per-shape dispatch): a new padded size builds its fp16-accumulate cuDNN plans on its first
-# call (all calls give the same output) and captures its CUDA graph on the 4th (time after 4 warm-up calls per size); a
-# stream of new sizes around 640x480 costs Fast-ACVNet+ 28.6 ms per call (with the deferral below 16.9).
-# Measured below with the earlier deferral, now
-# `fastforks.kernels.cudnn_hacc.BUILD_AFTER = 3`: first 3 calls on torch convs, builds on the 4th (~120 ms incl. the
-# call at ETH3D sizes), so a stream of new sizes pays no builds: Midd-H evaluation 38.3 vs 59.1 ms portable mean per
-# pair (Fast-ACVNet+ 45.7 vs 67.9; before 139 / 152). ETH3D, where 2 padded sizes
-# repeat 16 and 8 times: 18.9 vs 18.8 ms (Fast-ACVNet+ 19.8 vs 20.5; before the cheaper plan builds 25.0 / 26.0)
-
 [[papers]]
 title = "Accurate and Efficient Stereo Matching via Attention Concatenation Volume"
 url = "https://arxiv.org/abs/2209.12699"

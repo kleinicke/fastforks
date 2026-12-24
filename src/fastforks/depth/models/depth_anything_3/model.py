@@ -436,7 +436,7 @@ class _FastBackbone:
         if vit.embed_dim // vit.num_heads != HEAD_DIM:
             msg = f"fast DA3 ViT needs head_dim {HEAD_DIM}"
             raise ValueError(msg)
-        self.k, self.flash = k, Flash64("hh")
+        self.k, self.flash = k, Flash64(flash_variant(vit.embed_dim))
         self.pos32 = vit.pos_embed.detach().float().to(device)  # upstream interpolates the table in fp32
         self.gammas = [tuple(g.detach().float().to(device) for g in (b.ls1.gamma, b.ls2.gamma)) for b in vit.blocks]
         for blk in vit.blocks:
@@ -526,11 +526,11 @@ class _FastBackbone:
                 q, kk = self._rotate(q, *rope), self._rotate(kk, *rope)
             else:
                 q, kk = self.rotate(q, kk, *rope)
-        o = flash_attention(q, kk, v, HEAD_DIM**-0.5, self.flash).view(b, n, c)
+        o = flash_attention(q, kk, v, HEAD_DIM**-0.5, self.flash)
         x = k.gemm(o, a.proj.weight, a.proj.bias, scale=g1, res=x)
         y = blk.norm2(x)
         if isinstance(m, Mlp):
-            y = k.gemm(y, m.fc1.weight, m.fc1.bias, act=k.gelu)
+            y = k.gemm(y, m.fc1.weight, m.fc1.bias, act="gelu")
             return k.gemm(y, m.fc2.weight, m.fc2.bias, scale=g2, res=x, out=x)
         if self.swiglu is not None:
             hid = self.swiglu.gemm(y, m.w12.weight, m.w12.bias, swiglu=True)
@@ -544,7 +544,7 @@ class _FastBackbone:
         h0, w0 = x.shape[-2] // PATCH, x.shape[-1] // PATCH
         rl_cos, rl_sin, rg_cos, rg_sin = self.rope(h0, w0) if self.alt >= 0 else (None,) * 4
         outs, cam = [], None
-        with torch.autocast("cuda", enabled=False), fp16_accumulate():
+        with torch.autocast("cuda", enabled=False):
             t = vit.patch_embed(x.half())
             t = positioned_tokens(t, vit.cls_token, self.pos_embed(h0, w0))
             local = t
@@ -643,7 +643,7 @@ class _FusedHead(Fusion):
                     p[..., : channels // 2].add_(horizontal[None, None])
                     p[..., channels // 2 :].add_(vertical[None, lo:hi, None])
                 for dest, (c3, w, bias) in zip(maps, self.out, strict=True):
-                    o = self._conv(p, c3, act=ACT_RELU)[0, start - lo : stop - lo].flatten(0, 1).float()
+                    o = self._conv(p, c3, act="relu")[0, start - lo : stop - lo].flatten(0, 1).float()
                     torch.addmm(bias, o, w, out=dest[batch, start:stop].flatten(0, 1))
                     del o
                 del p
@@ -695,7 +695,7 @@ class _FusedHead(Fusion):
             p[..., channels // 2 :].add_(vertical.half()[None, :, None])
         maps = []
         for c3, w, bias in self.out:
-            o = self._conv(p, c3, act=ACT_RELU)
+            o = self._conv(p, c3, act="relu")
             maps.append(
                 torch.addmm(bias, o.view(-1, o.shape[-1]).float(), w).view(*o.shape[:3], -1).permute(0, 3, 1, 2)
             )
@@ -703,7 +703,7 @@ class _FusedHead(Fusion):
 
 
 class Kernels(_Dense):
-    """`dpt_fused` kernels: fused-epilogue CUTLASS GEMMs / convs (fp16 accumulation), flash attention, NHWC fp16 head.
+    """`dpt_fused` kernels: fused-epilogue GEMMs / convs, flash attention, NHWC fp16 head.
 
     The 1x1 output convs, activations and camera decoder run in fp32.
     """
@@ -761,10 +761,10 @@ class Kernels(_Dense):
 
 # after the portable part: kernels-only dependencies
 from fastforks.kernels import dpt_resize, rope_affine, vit_gemm  # noqa: E402
-from fastforks.kernels.dpt_fused import ACT_RELU, DptFused  # noqa: E402
+from fastforks.kernels.dpt_fused import DptFused  # noqa: E402
 from fastforks.kernels.dpt_fused import load as load_dpt_fused  # noqa: E402
 from fastforks.kernels.fastbb import Flash64  # noqa: E402
-from fastforks.shared.depth_anything_v2 import flash_attention, fp16_accumulate  # noqa: E402
+from fastforks.shared.depth_anything_v2.fast_vit import flash_attention, flash_variant  # noqa: E402
 
 RUNNERS = {
     "portable": Portable,

@@ -428,10 +428,10 @@ def test_card_kernels_match_imports(task):
     Metal runner that AlexNet never calls. GPU parity tests separately check the libraries actually launched for
     each exercised input, including CUDA graph capture and cuDNN half-accumulate calls.
     """
-    # The CUDA loader patches the constructed runner for card-gated kernels (e.g. torch_ln).
-    # These imports are possible even when no individual family imports the library directly.
-    loader = (SRC / "_core" / "model.py").read_text(encoding="utf-8")
-    patches = {name for name in _GATED.findall(loader) if f'import_module("fastforks.kernels.{name}").patch(' in loader}
+    # A `kernels` call swaps PyTorch's functions for those of the card's libraries that have some (`TORCH_OPS`).
+    patches = {
+        p.parent.name for p in (SRC / "kernels").glob("*/__init__.py") if "\nTORCH_OPS = " in p.read_text("utf-8")
+    }
     # A task can also dispatch its input conversion before the family runner is called.
     # Require both a card check and a real import in that task's API.
     api = SRC / task / "_api.py"
@@ -659,9 +659,9 @@ def test_core_licence_covers_core_shared_and_kernels():
 
 def test_cutlass_kernels_are_in_the_third_party_notices():
     notices = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
-    for kernel, expression in _meta_licences("kernels").items():
-        if "BSD-3-Clause" in _terms(expression):
-            assert f"`{kernel}`" in notices, f"kernel {kernel} (BSD-3-Clause) is missing in THIRD_PARTY_NOTICES.md"
+    for path in (SRC / "kernels").glob("*/manifest*.toml"):
+        if "BSD-3-Clause" in _terms(tomllib.loads(path.read_text(encoding="utf-8"))["licence"]):
+            assert f"`{path.parent.name}`" in notices, f"{path} (BSD-3-Clause) is missing in THIRD_PARTY_NOTICES.md"
 
 
 def _model_constants(path: Path):

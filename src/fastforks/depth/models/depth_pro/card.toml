@@ -36,7 +36,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["fastbb", "dpt_fused"]
+kernels = ["fastbb", "dpt_fused", "torch_ln", "torch_resize"]
 
 [[papers]]
 title = "Depth Pro: Sharp Monocular Metric Depth in Less Than a Second"

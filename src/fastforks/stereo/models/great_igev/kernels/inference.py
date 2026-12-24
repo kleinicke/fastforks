@@ -1,8 +1,8 @@
 """Kernels inference path for GREAT-IGEV (general: any input size, no per-size compilation / tuning).
 
-The IGEV machinery of our IGEV-Stereo kernels path (`shared/cnn_kernels/igev.py`): fp16 weights, BatchNorm as an fp32 affine in the conv epilogue, fp16-accumulate cuDNN / CUTLASS convs with
-fused epilogues, fused ConvGRU, one-kernel geometry lookup, context encoder in row strips. GREAT's attention modules
-run on these convs, plus our `igevpp` kernels:
+The IGEV machinery of our IGEV-Stereo kernels path (`shared/cnn_kernels/igev.py`): fp16 weights, BatchNorm as an fp32
+affine in the conv epilogue, fused convs and ConvGRU, one-kernel geometry lookup, context encoder in row strips.
+GREAT's attention modules run on these convs, plus our `igevpp` kernels:
   - LayerNorm as one kernel per call (fp32 statistics and affine),
   - outlook attention as two kernels (logits + softmax + window sum, fold): no k^4 logits tensor, no unfold,
   - volume attention + feed-forward as two kernels (softmax statistics over D, then a per-token update in registers),
@@ -13,7 +13,6 @@ prepare_kernels(model, device), then forward_kernels(model, left, right, iters) 
 """
 
 import torch
-import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.kernels import linear
@@ -24,10 +23,11 @@ from fastforks.shared import cnn_kernels
 from fastforks.shared.cnn_kernels import ACT, CL, conv_ep
 from fastforks.shared.cnn_kernels.igev import (
     GeoLookup,
+    gru_init,
     merge_gru_zr,
+    motion_fill,
     patch_blocks,
-    prepare_context,
-    update_block_fast,
+    update_block,
 )
 from fastforks.shared.igev_blocks.net import extractor, submodule
 from fastforks.shared.igev_blocks.net.submodule import disparity_regression
@@ -43,19 +43,6 @@ STRIP_PIXELS = 2 * 2**20  # context-encoder full-res stage processed in row stri
 # ------------------------------------------------------------------------------------------------ GREAT attention
 _OUTLOOK = {(7, 8), (5, 16), (3, 32), (3, 48)}  # (kernel size, channels) with an outlook kernel
 _VOL = {8, 16, 32, 48}  # volume-attention channels with a kernel
-
-
-def _layer_norm_forward(self: nn.Module, x: torch.Tensor) -> torch.Tensor:
-    """nn.LayerNorm over the last dim: one kernel (fp32 statistics + affine) for contiguous fp16 rows."""
-    c = x.shape[-1]
-    if not (x.dtype == torch.float16 and x.is_cuda and c % 8 == 0 and x.is_contiguous()):
-        return F.layer_norm(x, self.normalized_shape, self.weight, self.bias, self.eps)
-    y = torch.empty_like(x)
-    p = x.numel() // c
-    igevpp_kernels.load(x.device).launch(
-        "layer_norm_rows", *linear(p), x, c, y, c, self._w32, self._b32, p, c, self.eps
-    )  # fmt: skip
-    return y
 
 
 def _outlook_forward(self: nn.Module, x: torch.Tensor) -> torch.Tensor:
@@ -183,10 +170,7 @@ def _prepare_attention(model: nn.Module) -> None:
     """fp32 copies (before the fp16 cast) for the attention kernels; the split cc_stem[0] convs; the overrides."""
     for m in model.modules():
         t = base_type(m)
-        if t is nn.LayerNorm and m.weight is not None and m.bias is not None:
-            m._w32, m._b32 = m.weight.detach().float().contiguous(), m.bias.detach().float().contiguous()
-            override(m, _layer_norm_forward)
-        elif t is transformers.OutlookAttentionLayer:
+        if t is transformers.OutlookAttentionLayer:
             kk = m.kernel_size**2
             m._wa = m.to_attn.weight.detach()[: kk * kk].reshape(kk * kk, -1).float().contiguous()
             m._ba = m.to_attn.bias.detach()[: kk * kk].float().contiguous()
@@ -232,40 +216,27 @@ def forward_kernels(self: nn.Module, image1: torch.Tensor, image2: torch.Tensor,
 
     cnet_list = self.cnet(im1, num_layers=self.args.n_gru_layers)
     del im1
-    net_list = [torch.tanh(x[0]) for x in cnet_list]
-    inp_list = [torch.relu(x[1]) for x in cnet_list]
+    net, ctx = gru_init(cnet_list, self.context_zqr_convs)  # `net` is updated in place
     del cnet_list
-    ctx = prepare_context(self, inp_list)
 
-    b, _, h, w = init_disp.shape
-    disp = init_disp.float()
-    disp_h = torch.empty((b, 1, h, w), device=disp.device, dtype=torch.float16, memory_format=CL)
-    mask_feat_4 = None
-    for itr in range(iters):
-        geo_feat = geo_fn(disp)
-        disp_h.copy_(disp)
-        net_list, mask_feat_4, delta_disp = update_block_fast(
-            self.update_block, net_list, ctx, geo_feat, disp_h, itr == iters - 1
-        )
-        disp = disp + delta_disp.float()
+    disp, ub = init_disp.float(), self.update_block
+    for _ in range(iters):
+        disp = disp + update_block(ub, net, ctx, [motion_fill(ub.encoder, disp.half(), geo_fn(disp))]).float()
 
-    xspx = self.spx_2_gru(mask_feat_4, stem_2x)
+    xspx = self.spx_2_gru(ub.mask_feat_4(net[0]), stem_2x)
     return stereo_ops.convex_upsample(disp, self.spx_gru(xspx))
 
 
 # ------------------------------------------------------------------------------------------------ prepare
 def prepare_kernels(model: nn.Module, device: torch.device) -> None:
     """Load the kernel libraries for `device` and patch `model` (on `device`, eval) for forward_kernels."""
-    cnn_kernels.load(device)  # raises if a library or cuDNN is unusable: no silent fallback to PyTorch convs
+    cnn_kernels.load(device)  # raises if a library is unusable: no silent fallback to PyTorch convs
     stereo_ops.load(device)
     igevpp_kernels.load(device)
     model.eval()
     ub = model.update_block
-    merge_gru_zr(ub.gru04, ub.gru08, ub.gru16)  # merged z|r convs (biases: context, see prepare_context)
+    merge_gru_zr(ub.gru04, ub.gru08, ub.gru16)
     patch_blocks(model, submodule, extractor, STRIP_PIXELS)
     _prepare_attention(model)
     cnn_kernels.patch_norms(model)  # remaining BatchNorms (incl. the backbone's BatchNormAct2d) and bare InstanceNorms
     cnn_kernels.prepare_convs(model)
-    cnn_kernels.fuse_narrow(
-        model.cnet
-    )  # 64 / 96-channel context convs as CUTLASS narrow tiles (+ the ResidualBlock tail)

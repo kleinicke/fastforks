@@ -19,13 +19,11 @@ from .nodes import (
     DTYPES,
     _mm,
     _Node,
+    check_model,
     common,
-    labels,
     load,
-    model_id,
     model_input,
     node_errors,
-    unlisted,
 )
 from .nodes_geometry import _folder
 
@@ -148,11 +146,10 @@ class SfM(_Node):
         if backend is not None and (msg := _backend_error(backend)):
             return msg
         for value, base in ((matcher, Matcher), (retrieval, Retrieval)):
-            if value is None or value == NO_RETRIEVAL:
+            if value == NO_RETRIEVAL:
                 continue
-            helper = _helper(base, commercial_only=cls.COMMERCIAL_ONLY)
-            if model_id(value) not in {model_id(e) for e in labels(helper.ids())}:
-                return unlisted(value, helper)
+            if (msg := check_model(value, _helper(base, commercial_only=cls.COMMERCIAL_ONLY))) is not True:
+                return msg
         return True
 
     def run(  # noqa: PLR0913 - the node's inputs

@@ -199,7 +199,7 @@ class Portable(_Sam):
 
 
 class Kernels(_Sam):
-    """dpt_fused kernels: fused-epilogue CUTLASS GEMMs (fp16 accumulation) and the neck conv; SDPA flash attention.
+    """dpt_fused kernels: fused-epilogue GEMMs and the neck conv; SDPA flash attention.
 
     The prompt encoder and mask decoder are launch-bound (~200 small kernels: 6 ms per call for 1.3 ms of GPU work on
     an RTX 5060 Ti under Windows), so up to `GRAPH_PROMPTS` prompts of a repeated prompt layout replay a CUDA graph

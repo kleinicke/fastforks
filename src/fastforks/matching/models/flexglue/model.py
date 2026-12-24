@@ -25,10 +25,11 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from fastforks._core.half import fp16_accumulate, half_weights
+from fastforks._core.half import half_weights
 from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
-from fastforks.kernels import entmax_top, flash_hacc, image_normalize, ln_rope, torch_ln, vit_gemm
+from fastforks.kernels import entmax_top, flash_hacc, image_normalize, ln_rope, vit_gemm
+from fastforks.kernels.torch_ln import affine16, norm16
 from fastforks.matching._runner import FeatureMatcher, Forward, ImageGeometry, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.aliked import ALIKED, lazy
@@ -216,7 +217,7 @@ def _descriptor_forward(descriptor: Descriptor, image: torch.Tensor) -> torch.Te
 class _Descriptor16(nn.Module):
     """The descriptor in float16: the ConvNeXt backbone as fused kernels (`convnext_trunk.Trunk`), the head autocast.
 
-    Float16 channels-last activations and residual stream (autocast keeps the residual in float32), fp16-accumulate
+    Float16 channels-last activations and residual stream (autocast keeps the residual in float32), fused
     GEMMs and fp32-statistics LayerNorms; the stage maps go to the unchanged `LinearConvHead`.
     """
 
@@ -234,36 +235,13 @@ class _Descriptor16(nn.Module):
     def forward(self, image: torch.Tensor) -> torch.Tensor:
         """Dense features `[B, 256, h / 8, w / 8]` as `Descriptor.forward`."""
         x = image_normalize.normalize(image, self.mean, self.std)
-        with torch.autocast("cuda", enabled=False), fp16_accumulate():
+        with torch.autocast("cuda", enabled=False):
             features = self.trunk.features(x)
         return self.head(features).contiguous()
 
 
-def _w16(mod: nn.LayerNorm) -> tuple[torch.Tensor, torch.Tensor]:
-    """The float16 roundings of `mod`'s float32 weight and bias, cached on the module."""
-    w = mod.__dict__.get("_w16")
-    if w is None:
-        w = mod.__dict__["_w16"] = (mod.weight.half(), mod.bias.half())
-    return w
-
-
-def _ln16(mod: nn.LayerNorm, x: torch.Tensor) -> torch.Tensor:
-    """`mod(x)` on a float16 `x` in float16 (float32 statistics) instead of autocast's float32 copy.
-
-    Autocast runs LayerNorm in float32: a float32 copy of `x`, PyTorch's one-block-a-row kernel (idle for the 64-wide
-    q / k rows) and a float32 output the next op casts back. 64-wide head rows take `ln_rope` (a half-warp a row),
-    the rest `torch_ln`; both give `F.layer_norm`'s float16 bits.
-    """
-    x = x.contiguous()
-    norm = ln_rope.layer_norm if x.shape[-1] == ln_rope.HEAD_DIM else torch_ln.layer_norm
-    return norm(x, *_w16(mod), mod.eps)
-
-
 def _lin16(mod: nn.Linear, x: torch.Tensor) -> torch.Tensor:
-    """`mod(x)` on a float16 `x` with fp16-accumulate tensor-core products (`vit_gemm`).
-
-    Autocast's cuBLAS GEMMs accumulate in float32, which runs GeForce tensor cores at half rate.
-    """
+    """`mod(x)` on a float16 `x` as a fused GEMM (`vit_gemm`)."""
     return vit_gemm.load(x.device).gemm(x, mod.weight, mod.bias)
 
 
@@ -277,25 +255,25 @@ def _attention16(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor) -> torch.Ten
 
 
 def _ffn16(ffn: nn.Sequential, x: torch.Tensor) -> torch.Tensor:
-    """`ffn(x)` (Linear, LayerNorm, GELU, Linear) in float16, the Linears fp16-accumulate."""
+    """`ffn(x)` (Linear, LayerNorm, GELU, Linear) in float16, the Linears as fused GEMMs."""
     first, norm, last = cast("nn.Linear", ffn[0]), cast("nn.LayerNorm", ffn[1]), cast("nn.Linear", ffn[3])
-    return _lin16(last, F.gelu(_ln16(norm, _lin16(first, x))))
+    return _lin16(last, F.gelu(norm16(norm, _lin16(first, x))))
 
 
 def _self16(block: SelfBlock, x: torch.Tensor, encoding: torch.Tensor) -> torch.Tensor:
-    """`SelfBlock.forward` in float16 (`_ln16` norms, `_lin16` projections, `_attention16`), float32 residual.
+    """`SelfBlock.forward` in float16 (`norm16` norms, `_lin16` projections, `_attention16`), float32 residual.
 
     `ln_rope.qkv_ln_rope` splits the interleaved Wqkv output, LayerNorms q / k and rotates them in one pass, in the bits
     of the float16 ops (`F.layer_norm`, then `apply_rotary` with the float16-rounded encoding; both norms use eps 1e-5).
     """
     low = x.half()
-    w_q, w_k = _w16(block.q_norm), _w16(block.k_norm)
+    w_q, w_k = affine16(block.q_norm), affine16(block.k_norm)
     qkv = _lin16(block.Wqkv, low)
     q, k, v = ln_rope.qkv_ln_rope(
         qkv, block.num_heads, q_norm=w_q, k_norm=w_k, enc=encoding.half(), eps=block.q_norm.eps
     )
     message = _lin16(block.out_proj, _attention16(q, k, v))
-    return x + _ffn16(block.ffn, torch.cat([low, _ln16(block.message_norm, message)], -1))
+    return x + _ffn16(block.ffn, torch.cat([low, norm16(block.message_norm, message)], -1))
 
 
 def _cross16(block: CrossBlock, x0: torch.Tensor, x1: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
@@ -305,11 +283,11 @@ def _cross16(block: CrossBlock, x0: torch.Tensor, x1: torch.Tensor) -> tuple[tor
         _lin16(mod, x).unflatten(-1, (block.num_heads, -1))
         for mod, x in ((block.to_qk, low0), (block.to_qk, low1), (block.to_v, low0), (block.to_v, low1))
     )
-    qk0, qk1 = _ln16(block.qk_norm, qk0), _ln16(block.qk_norm, qk1)
+    qk0, qk1 = norm16(block.qk_norm, qk0), norm16(block.qk_norm, qk1)
     m0 = _lin16(block.to_out, _attention16(qk0, qk1, v1))
     m1 = _lin16(block.to_out, _attention16(qk1, qk0, v0))
-    x0 = x0 + _ffn16(block.ffn, torch.cat([low0, _ln16(block.message_norm, m0)], -1))
-    x1 = x1 + _ffn16(block.ffn, torch.cat([low1, _ln16(block.message_norm, m1)], -1))
+    x0 = x0 + _ffn16(block.ffn, torch.cat([low0, norm16(block.message_norm, m0)], -1))
+    x1 = x1 + _ffn16(block.ffn, torch.cat([low1, norm16(block.message_norm, m1)], -1))
     return x0, x1
 
 
@@ -326,7 +304,7 @@ class Kernels(Portable):
     ALIKED (`fastforks.shared.aliked.lazy`) convolves its four feature levels with the score head's first 1 x 1
     convolution before upsampling them, the full-size 128-channel map is not formed: the score map up to float32
     rounding; its full-resolution block1, first level and score head run as two float32 kernels (`aliked_stem`).
-    In float16 the matcher's linear layers (`vit_gemm`) and attention (`flash_hacc`) accumulate in float16,
+    In float16 the matcher's linear layers run on `vit_gemm`, its attention on `flash_hacc`,
     its q / k LayerNorms and rotary run fused (`ln_rope`, same bits), and the descriptor's ConvNeXt runs as
     `_Descriptor16`. The match head's sorted top-512 runs as one kernel (`entmax_top`, same bits).
     """
@@ -339,8 +317,7 @@ class Kernels(Portable):
         descriptor = self.net.descriptor
         if self.net.amp == torch.float16:
             # the trunk reads the float32 weights (LayerScale folded in float32); dropping the backbone frees them
-            dw_ln = "dw_conv" in ctx.card.kernel_libs_on(ctx.device)
-            descriptor = _Descriptor16(descriptor, Trunk(descriptor.backbone, ctx.device, dw_ln=dw_ln))
+            descriptor = _Descriptor16(descriptor, Trunk(descriptor.backbone, ctx.device))
             self.net.descriptor = descriptor
             # run only under float16 autocast, which recast their requires_grad=False fp32 weights on every call
             half_weights(descriptor, channels_last=False)

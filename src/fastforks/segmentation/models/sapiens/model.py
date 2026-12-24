@@ -9,8 +9,8 @@ tensors are read (`fastforks._core.checkpoint.torchscript_state_dict`).
 Both runners run the network as functional ops on its weights (`fast_sapiens.py`): the decoder
 channels-last, the InstanceNorm statistics in fp32 and the normalisation fused with the SiLU in place (the batch-8
 decoder maps are 2.4 GB each in fp16). `portable` (friendly) is plain PyTorch: SDPA attention, cuDNN
-convolutions, fp16 on CUDA. `kernels` (kernels) adds fp16-accumulate cuBLAS GEMMs, the `fastbb` flash attention
-kernel (head_dim 64, fp32 `q k^T`) and fp16-accumulate cuDNN convolutions / transposed convolutions (`cudnn_hacc`).
+convolutions, fp16 on CUDA. `kernels` (kernels) adds fused GEMMs, the `fastbb` flash attention kernel (head_dim
+64, fp32 `q k^T`) and the decoder's convolutions on `cudnn_hacc`.
 Apple MLX runs the network written in MLX operations (`mlx_net.py`).
 """
 
@@ -26,9 +26,8 @@ import torch.nn.functional as F
 from fastforks._core import mps
 from fastforks._core.checkpoint import torchscript_state_dict
 from fastforks._core.errors import BackendUnavailableError, OptionsError
-from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import override
-from fastforks.kernels import affine_silu, cudnn_hacc, dpt_fused, fastbb, torch_ln
+from fastforks.kernels import affine_silu, cudnn_hacc, dpt_fused, fastbb
 from fastforks.segmentation._runner import Forward, Runner, scale
 from fastforks.segmentation.models.sapiens.net import IN_EPS, LN_EPS, PATCH, Layer, Sapiens
 from fastforks.segmentation.models.sapiens.params import Params
@@ -112,7 +111,7 @@ class _Functional(SapiensStage, Runner):
         net.to(device=ctx.device, dtype=dtype, memory_format=cl)  # ty: ignore[no-matching-overload]
         head = net.decode_head
         self.patch_w = net.backbone.patch_embed.projection.weight.contiguous(memory_format=cl)
-        self.deconv = [m.weight.contiguous(memory_format=cl) for m in head.deconvs]
+        self.deconvs = head.deconvs  # channels-last, no biases
         self.convs = [(m.weight.contiguous(memory_format=cl), m.bias) for m in head.convs]
         self.seg_w = head.conv_seg.weight.contiguous(memory_format=cl)
         self.net = net
@@ -121,10 +120,10 @@ class _Functional(SapiensStage, Runner):
     def _conv(self, x: torch.Tensor, w: torch.Tensor, b: torch.Tensor | None, stride: int) -> torch.Tensor:
         return F.conv2d(x, w, b, stride)
 
-    def _deconv(self, x: torch.Tensor, w: torch.Tensor) -> torch.Tensor:
+    def _deconv(self, x: torch.Tensor, m: torch.nn.ConvTranspose2d) -> torch.Tensor:
         if x.device.type == "mps":  # torch's op is 3x slower there
-            return mps.conv_transpose(x, w, None, 2, 1)
-        return F.conv_transpose2d(x, w, None, 2, 1)
+            return mps.conv_transpose(x, m.weight, None, 2, 1)
+        return F.conv_transpose2d(x, m.weight, None, 2, 1)
 
     def _attn(self, layer: Layer, x: torch.Tensor) -> torch.Tensor:
         """SDPA on the packed qkv."""
@@ -161,8 +160,8 @@ class _Functional(SapiensStage, Runner):
                 t = apply(t, self)
         f = F.layer_norm(t, (c,), bb.ln1.weight, bb.ln1.bias, LN_EPS).view(b, gh, gw, c).permute(0, 3, 1, 2)
         del t
-        for w in self.deconv:
-            f = self._deconv(f, w)
+        for m in self.deconvs:
+            f = self._deconv(f, m)
             f = self._normalize(f)
         # Drop the previous feature map before InstanceNorm allocates its reduction workspace.
         for w, bias in self.convs:
@@ -221,11 +220,8 @@ class Portable(_Functional):
         return Forward(self.net, lambda _net, image: self._run(image))
 
 
-_fp16_accumulate = fp16_accumulate
-
-
 class Kernels(_Functional):
-    """fast path: fp16, fastbb flash attention, fp16-accumulate GEMMs and cuDNN convolutions, `seg_up` resizing."""
+    """fast path: fp16, fastbb flash attention, fused GEMMs and convolutions, `seg_up` resizing."""
 
     fused = True
 
@@ -238,10 +234,11 @@ class Kernels(_Functional):
         super().__init__(ctx, torch.float16)
         fastbb.load(ctx.device)
         affine_silu.load(ctx.device)
-        torch_ln.load(ctx.device)
         self.flash = fastbb.Flash64("fh")
         self._flash_probe = self.flash
         self.cv = cudnn_hacc.load(ctx.device)
+        for m in self.deconvs:
+            cudnn_hacc.fuse_deconv(m)
         self.gemm = dpt_fused.load(ctx.device)
         # Each decoder conv feeds an InstanceNorm without affine, which cancels a per-channel bias exactly: skip the
         # bias add (a full pass over [768, H/2, W/2]: 45 ms of 593 at 1024 x 768 on Orin).
@@ -255,32 +252,30 @@ class Kernels(_Functional):
     def _conv(self, x: torch.Tensor, w: torch.Tensor, b: torch.Tensor | None, stride: int) -> torch.Tensor:
         return self.cv.conv(x, w, b, (0, 0), (stride, stride))
 
-    def _deconv(self, x: torch.Tensor, w: torch.Tensor) -> torch.Tensor:
-        return self.cv.deconv(x, w, (1, 1), (2, 2))
-
-    def _attn(self, layer: Layer, x: torch.Tensor) -> torch.Tensor:
-        """Flash attention on the packed qkv `[B, N, 3, H, 64]` -> `[B, N, C]` (no transposes)."""
-        b, n, c = x.shape
-        h = c // FLASH_HEAD_DIM
-        qkv = F.linear(x, layer.attn.qkv.weight, layer.attn.qkv.bias).view(b, n, 3, h, FLASH_HEAD_DIM)
-        out = self.flash(*qkv.unbind(2), FLASH_HEAD_DIM**-0.5)
-        return F.linear(out.view(b, n, c), layer.attn.proj.weight, layer.attn.proj.bias)
+    def _deconv(self, x: torch.Tensor, m: torch.nn.ConvTranspose2d) -> torch.Tensor:
+        return cudnn_hacc.module_deconv(m, x)
 
     def _layer(self, layer: Layer, x: torch.Tensor) -> torch.Tensor:
-        x = x + self._attn(layer, torch_ln.norm(x, layer.ln1.weight, layer.ln1.bias, LN_EPS))
-        fc1, fc2 = layer.ffn.fc
-        y = torch_ln.norm(x, layer.ln2.weight, layer.ln2.bias, LN_EPS)
-        hidden = self.gemm.gemm(y, fc1.weight, fc1.bias, act=self.gemm.gelu)
+        b, n, c = x.shape
+        a, (fc1, fc2) = layer.attn, layer.ffn.fc
+        y = layer.ln1(x)
+        qkv = self.gemm.gemm(y, a.qkv.weight, a.qkv.bias).view(b, n, 3, c // FLASH_HEAD_DIM, FLASH_HEAD_DIM)
+        o = self.flash(*qkv.unbind(2), FLASH_HEAD_DIM**-0.5).view(b, n, c)
+        del qkv
+        x = self.gemm.gemm(o, a.proj.weight, a.proj.bias, res=x)
+        del o
+        y = layer.ln2(x)
+        hidden = self.gemm.gemm(y, fc1.weight, fc1.bias, act="gelu")
         return self.gemm.gemm(hidden, fc2.weight, fc2.bias, res=x, out=x)
 
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """Logits `[B, 28, H, W]` of a batch."""
-        with torch.autocast("cuda", enabled=False), _fp16_accumulate():
+        with torch.autocast("cuda", enabled=False):
             return super().__call__(image)
 
     def labels(self, image: torch.Tensor) -> torch.Tensor:
         """Labels `[B, H, W]` of a batch (see `_Functional.labels`)."""
-        with torch.autocast("cuda", enabled=False), _fp16_accumulate():
+        with torch.autocast("cuda", enabled=False):
             return super().labels(image)
 
 

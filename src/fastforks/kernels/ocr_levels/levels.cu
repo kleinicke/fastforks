@@ -1,66 +1,12 @@
+#include <cuda_fp16.h>
 #include <stdint.h>
+#include "tensor_core.h"
 
 extern "C" __global__ void bgr_bytes(const float* src, uint8_t* dst, int64_t plane, int64_t count) {
     for (int64_t i = int64_t(blockIdx.x)*blockDim.x+threadIdx.x; i < count; i += int64_t(blockDim.x)*gridDim.x) {
         const int channel = (i / plane) % 3;
         dst[i] = uint8_t(fminf(255.f, fmaxf(0.f, nearbyintf(src[i + (2 - 2*channel)*plane] * 255.f))));
     }
-}
-
-// Depthwise KxK convolution (stride 1, zero pad K / 2, groups == channels) on NCHW fp16 maps, float32 accumulation.
-// Block: one plane (n, c), an output tile of TH x 64 (TH = 8 * 4 rows), the input tile + halo and the K x K weights in
-// shared memory; each thread computes 8 vertically adjacent outputs of one column (each input row read once per thread).
-// PyTorch's generic depthwise kernel runs PP-OCRv6's 9x9 layers at ~0.5 TMAC/s; this one at the float32 FMA rate.
-#include <cuda_fp16.h>
-template <int K>
-__device__ __forceinline__ void dw_nchw(const __half* __restrict__ x, const __half* __restrict__ w,
-                                        const __half* __restrict__ bias, __half* __restrict__ out, int C, int H, int W) {
-    constexpr int TW = 64, RT = 8, TH = 4 * RT, P = K / 2, IW = TW + K - 1, IH = TH + K - 1;
-    __shared__ float tile[IH][IW + 1];
-    __shared__ float wk[K * K];
-    const int plane = blockIdx.z, c = plane % C;
-    const int x0 = blockIdx.x * TW, y0 = blockIdx.y * TH;
-    const __half* src = x + (long long)plane * H * W;
-    for (int i = threadIdx.x; i < K * K; i += blockDim.x) wk[i] = __half2float(w[c * K * K + i]);
-    for (int i = threadIdx.x; i < IH * IW; i += blockDim.x) {
-        const int r = i / IW, q = i % IW, gy = y0 + r - P, gx = x0 + q - P;
-        tile[r][q] = (gy >= 0 && gy < H && gx >= 0 && gx < W) ? __half2float(src[(long long)gy * W + gx]) : 0.f;
-    }
-    __syncthreads();
-    const int tx = threadIdx.x % TW, ty = (threadIdx.x / TW) * RT;
-    float wr[K * K];
-#pragma unroll
-    for (int i = 0; i < K * K; ++i) wr[i] = wk[i];
-    float acc[RT];
-    const float b = bias ? __half2float(bias[c]) : 0.f;
-#pragma unroll
-    for (int r = 0; r < RT; ++r) acc[r] = b;
-#pragma unroll
-    for (int ir = 0; ir < RT + K - 1; ++ir) {
-        float v[K];
-#pragma unroll
-        for (int j = 0; j < K; ++j) v[j] = tile[ty + ir][tx + j];
-#pragma unroll
-        for (int r = 0; r < RT; ++r) {
-            const int i = ir - r;
-            if (i >= 0 && i < K) {
-#pragma unroll
-                for (int j = 0; j < K; ++j) acc[r] = fmaf(v[j], wr[i * K + j], acc[r]);
-            }
-        }
-    }
-    const int gx = x0 + tx;
-    if (gx >= W) return;
-    __half* dst = out + (long long)plane * H * W;
-#pragma unroll
-    for (int r = 0; r < RT; ++r) {
-        const int gy = y0 + ty + r;
-        if (gy < H) dst[(long long)gy * W + gx] = __float2half_rn(acc[r]);
-    }
-}
-extern "C" __global__ void __launch_bounds__(256) dw_nchw_k9(const __half* x, const __half* w, const __half* bias,
-                                                             __half* out, int C, int H, int W) {
-    dw_nchw<9>(x, w, bias, out, C, H, W);
 }
 
 // Epilogue of a 1x1 convolution run as a matmul on NCHW fp16 maps: out = act(y + bias[c]) with act none / relu / exact
@@ -462,116 +408,6 @@ extern "C" __global__ void cat_nhwc_f16(uint4* __restrict__ out, int H, int W, i
     }
 }
 
-// Depthwise K x K convolution, row stride SH (1 or 2), column stride 1, zero padding (ph, pw), channels-last fp16
-// x [B, H, W, C] (C % 2 == 0), weights [K, K, C], bias [C] or null, y [B, P, Q, C] with pixel stride 2 * ldy2 (a channel
-// slice of a wider buffer, or ldy2 == C2). One thread = 2 channels x R rows x 8 consecutive outputs: each input row
-// segment is loaded once for the 8 outputs of all R rows (fvm_conv's dwconv_tw reloads inputs and weights per output
-// pair: PP-OCRv6-medium's 9x9 at 256 x 272 x 480 1.8 ms, one row per thread 1.38, two 0.91).
-// fp32 sums from the bias, taps in row-major order per output (input rows ascending), act 0 none / 1 relu / 4 hardswish,
-// rounded to fp16, then with `aff` fp16(y * fa + fc): fvm_conv's dwconv and affine_act bit for bit.
-template <int K, int R, int SH>
-__device__ __forceinline__ void dw_nhwc(const __half2* __restrict__ x, const __half2* __restrict__ w,
-                                        const __half2* __restrict__ b, __half2* __restrict__ y, int H, int W, int C2,
-                                        int P, int Q, int ph, int pw, int act, int aff, float fa, float fc, int ldy2,
-                                        int64_t total) {
-    constexpr int OW = 8, L = OW + K - 1;
-    const int qt = (Q + OW - 1) / OW, pt = (P + R - 1) / R;
-    const bool i32 = total <= 0x7fffffff;  // 32-bit index math (64-bit divisions cost ~100 instructions each)
-    for (int64_t i = int64_t(blockIdx.x) * blockDim.x + threadIdx.x; i < total; i += int64_t(blockDim.x) * gridDim.x) {
-        int c, q0, p0;
-        int64_t n;
-        if (i32) {
-            const unsigned u = unsigned(i), t1 = u / unsigned(C2), t2 = t1 / unsigned(qt);
-            c = int(u - t1 * unsigned(C2));
-            q0 = int(t1 - t2 * unsigned(qt)) * OW;
-            p0 = int(t2 % unsigned(pt)) * R;
-            n = t2 / unsigned(pt);
-        } else {
-            c = int(i % C2);
-            int64_t t = i / C2;
-            q0 = int(t % qt) * OW;
-            t /= qt;
-            p0 = int(t % pt) * R;
-            n = t / pt;
-        }
-        float2 acc[R][OW];
-        const float2 bias = b ? __half22float2(b[c]) : make_float2(0.f, 0.f);
-#pragma unroll
-        for (int j = 0; j < R; ++j)
-#pragma unroll
-            for (int o = 0; o < OW; ++o) acc[j][o] = bias;
-        constexpr int HI = (R - 1) * SH + K;  // input rows of the R output rows
-        __half2 nv[L];                         // the next input row, loaded one row ahead (raw fp16)
-        const auto fetch = [&](int hi) {
-            const int h = p0 * SH - ph + hi;
-            const bool in = h >= 0 && h < H;
-            const __half2* row = x + (n * H + (in ? h : 0)) * W * C2 + c;
-#pragma unroll
-            for (int l = 0; l < L; ++l) {
-                const int ww = q0 - pw + l;
-                nv[l] = in && ww >= 0 && ww < W ? row[int64_t(ww) * C2] : __floats2half2_rn(0.f, 0.f);
-            }
-        };
-        fetch(0);
-#pragma unroll
-        for (int hi = 0; hi < HI; ++hi) {
-            const int h = p0 * SH - ph + hi;
-            float2 v[L];
-#pragma unroll
-            for (int l = 0; l < L; ++l) v[l] = __half22float2(nv[l]);
-            if (hi + 1 < HI) fetch(hi + 1);
-            if (h < 0 || h >= H) continue;
-#pragma unroll
-            for (int j = 0; j < R; ++j) {
-                const int r = hi - j * SH;  // output row p0 + j's tap row
-                if (r < 0 || r >= K) continue;
-#pragma unroll
-                for (int s = 0; s < K; ++s) {
-                    const float2 g = __half22float2(w[(r * K + s) * C2 + c]);
-#pragma unroll
-                    for (int o = 0; o < OW; ++o) {
-                        acc[j][o].x += v[o + s].x * g.x;
-                        acc[j][o].y += v[o + s].y * g.y;
-                    }
-                }
-            }
-        }
-#pragma unroll
-        for (int j = 0; j < R; ++j) {
-            if (p0 + j >= P) break;
-            __half2* out = y + ((n * P + p0 + j) * Q + q0) * ldy2 + c;
-#pragma unroll
-            for (int o = 0; o < OW; ++o) {
-                if (q0 + o >= Q) break;
-                float2 a = acc[j][o];
-                if (act == 1) a = make_float2(fmaxf(a.x, 0.f), fmaxf(a.y, 0.f));
-                if (act == 4)
-                    a = make_float2(a.x * fminf(fmaxf(a.x + 3.f, 0.f), 6.f) * (1.f / 6.f),
-                                    a.y * fminf(fmaxf(a.y + 3.f, 0.f), 6.f) * (1.f / 6.f));
-                __half2 h = __floats2half2_rn(a.x, a.y);
-                if (aff) {
-                    const float2 f = __half22float2(h);
-                    h = __floats2half2_rn(f.x * fa + fc, f.y * fa + fc);
-                }
-                out[int64_t(o) * ldy2] = h;
-            }
-        }
-    }
-}
-
-#define DW_NHWC(NAME, K, R, SH)                                                                                         \
-    extern "C" __global__ void __launch_bounds__(128, 4) NAME(const __half2* x, const __half2* w, const __half2* b,    \
-                                                             __half2* y, int H, int W, int C2, int P, int Q, int ph,   \
-                                                             int pw, int act, int aff, float fa, float fc, int ldy2,   \
-                                                             int64_t total) {                                          \
-        dw_nhwc<K, R, SH>(x, w, b, y, H, W, C2, P, Q, ph, pw, act, aff, fa, fc, ldy2, total);                         \
-    }
-DW_NHWC(dw_nhwc3_f16, 3, 4, 1)  // 3 x 3 with stride 2 as fast as dwconv_tw: not instantiated
-DW_NHWC(dw_nhwc5_f16, 5, 2, 1)  // rows per thread: more spill the 4-block register limit (3 rows with the hardswish epilogue)
-DW_NHWC(dw_nhwc5s2_f16, 5, 2, 2)
-DW_NHWC(dw_nhwc7_f16, 7, 2, 1)
-DW_NHWC(dw_nhwc9_f16, 9, 2, 1)
-
 // Direct convolution for few channels (the PP-HGNetV2 stems: 3 -> 16..64 3x3 stride 2, 24 -> 12 and 12 -> 24 2x2 SAME),
 // channels-last fp16 x [B, H, W, Ci], weight [Co, R, S, Ci] (Co * R * S * Ci <= 4096, Co % 4 == 0), bias [Co] or null,
 // zero padding (ph, pw before; the far side by bounds), y [B, P, Q, Co]. One thread = one output pixel x 4 output
@@ -681,13 +517,6 @@ extern "C" __global__ void __launch_bounds__(256)
 // the 2x middle map never stored. One warp = 16 input pixels, both stages on tensor cores (mma m16n8k16, fp32 sums):
 // [16 px, C] x [C, C] per first-stage tap s, the middle tile (+ bias, relu, rounded to fp16 as when it is stored) is
 // the A operand of [16 px, C] x [C, 4 (pad 8)]. x channels-last [N, H, W, C], w1 [(s, m), C], w2 [m, (e, f)].
-__device__ __forceinline__ void mma16816(float* c, const uint32_t* a, uint32_t b0, uint32_t b1) {
-    asm volatile(
-        "mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%0,%1,%2,%3};\n"
-        : "+f"(c[0]), "+f"(c[1]), "+f"(c[2]), "+f"(c[3])
-        : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), "r"(b0), "r"(b1));
-}
-
 __device__ __forceinline__ uint32_t relu_h2(float a, float b) {
     const __half2 h = __floats2half2_rn(fmaxf(a, 0.f), fmaxf(b, 0.f));
     return *reinterpret_cast<const uint32_t*>(&h);

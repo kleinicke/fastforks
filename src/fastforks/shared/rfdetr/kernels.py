@@ -1,17 +1,16 @@
-"""Packed-QKV fastbb attention for RF-DETR's windowed DINOv2 backbone, fvm_conv depthwise for its Seg head."""
+"""Packed-QKV fastbb attention and fused GEMMs for RF-DETR's windowed DINOv2 backbone, fused convs behind it."""
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 import torch
-import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.errors import KernelUnavailableError
-from fastforks._core.half import fp16_accumulate
-from fastforks._core.patch import base_type, override
-from fastforks._optimize.conv_ops import dwconv
+from fastforks._core.patch import override
+from fastforks._optimize.conv_ops import GELU, dwconv, linear, rsc
+from fastforks.kernels import cudnn_hacc
 from fastforks.kernels.fastbb import Flash64
 from fastforks.shared.rfdetr.attention import PackedAttention
 from fastforks.shared.rfdetr.build import export_path
@@ -36,7 +35,7 @@ class _Attention(PackedAttention):
             msg = "RF-DETR fastbb does not return attention weights"
             raise KernelUnavailableError(LIBRARY, msg)
         batch, tokens, _ = hidden_states.shape
-        qkv = F.linear(hidden_states, self.qkv.weight, self.qkv.bias).view(batch, tokens, 3, self.heads, HEAD_DIM)
+        qkv = linear(hidden_states, self.qkv.weight, self.qkv.bias).view(batch, tokens, 3, self.heads, HEAD_DIM)
         context = self.flash(*qkv.unbind(2), HEAD_DIM**-0.5)
         return context.reshape(batch, tokens, self.dim), None
 
@@ -72,21 +71,8 @@ def use_fast_blocks(net: nn.Module) -> None:
 
     for module in net.modules():
         if isinstance(module, DepthwiseConvBlock) and module.dwconv.groups % 8 == 0:
-            module.register_buffer(
-                "w_rsc", module.dwconv.weight.detach()[:, 0].permute(1, 2, 0).contiguous(), persistent=False
-            )
+            module.register_buffer("w_rsc", rsc(module.dwconv.weight), persistent=False)
             override(module, _block)
-
-
-def _encoder(self: nn.Module, x: torch.Tensor) -> Any:  # noqa: ANN401 - vendored DINOv2 feature list
-    """The ViT encoder with fp16-accumulate GEMMs (2x the fp32-accumulate rate on GeForce)."""
-    with fp16_accumulate():
-        return base_type(self).forward(self, x)
-
-
-def use_fp16_accumulate(net: Any) -> None:  # noqa: ANN401 - lazy vendored LWDETR API
-    """Accumulate the DINOv2 GEMMs in fp16; the decoder and heads keep fp32 accumulation (masks and boxes drift)."""
-    override(net.backbone[0].encoder, _encoder)
 
 
 def _wide_fc2(self: nn.Linear, x: torch.Tensor) -> torch.Tensor:
@@ -100,10 +86,42 @@ def _wide_fc2(self: nn.Linear, x: torch.Tensor) -> torch.Tensor:
     return y.reshape(*x.shape[:-1], self.out_features).to(x.dtype)
 
 
-def use_wide_dino_fc2(net: Any) -> None:  # noqa: ANN401 - lazy vendored RF-DETR API
-    """Use a wide output for the DINOv2 MLP projections that feed Seg-M's mask head."""
-    for layer in net.backbone[0].encoder.encoder.encoder.layer:
-        override(layer.mlp.fc2, _wide_fc2)
+def _layer(
+    self: Any,  # noqa: ANN401 - vendored WindowedDinov2WithRegistersLayer
+    x: torch.Tensor,
+    output_attentions: bool = False,  # noqa: FBT001, FBT002 - upstream signature
+    run_full_attention: bool = False,  # noqa: FBT001, FBT002
+) -> tuple[torch.Tensor]:
+    """The layer's forward with the residuals and GELU in the GEMMs, whose weights hold the LayerScale."""
+    y, windows = self.norm1(x), self.num_windows**2 if run_full_attention else 1
+    y = self.attention.attention(y.view(x.shape[0] // windows, -1, x.shape[2]), output_attentions)[0].view(x.shape)
+    out, fc1, fc2 = self.attention.output.dense, self.mlp.fc1, self.mlp.fc2
+    x = linear(y, out.weight, out.bias, res=x)
+    y = linear(self.norm2(x), fc1.weight, fc1.bias, act=GELU)
+    return (linear(y, fc2.weight, fc2.bias, res=x),)
+
+
+def use_fast_layers(net: nn.Module) -> None:
+    """Fused GEMMs for the DINOv2 layers and the projector's convs (after `use_fast_attention`)."""
+    from .net.models.backbone.dinov2_with_windowed_attn import (  # noqa: PLC0415 - optional transformers
+        Dinov2WithRegistersMLP,
+        WindowedDinov2WithRegistersLayer,
+    )
+    from .net.models.backbone.projector import ConvX, MultiScaleProjector  # noqa: PLC0415 - optional transformers
+
+    for module in net.modules():
+        if isinstance(module, WindowedDinov2WithRegistersLayer) and isinstance(module.mlp, Dinov2WithRegistersMLP):
+            mlp, attention = cast("Any", module.mlp), cast("Any", module.attention)
+            for layer, scale in ((attention.output.dense, module.layer_scale1), (mlp.fc2, module.layer_scale2)):
+                gamma = scale.lambda1.data.float()
+                layer.weight.data = (layer.weight.data.float() * gamma[:, None]).to(layer.weight.dtype)
+                layer.bias.data = (layer.bias.data.float() * gamma).to(layer.bias.dtype)
+            override(module, _layer)
+        elif isinstance(module, MultiScaleProjector):
+            for conv in module.modules():
+                if isinstance(conv, ConvX):
+                    conv.channels_last = True
+            cudnn_hacc.route_convs(module.modules())
 
 
 def prepare_graph(net: Any) -> None:  # noqa: ANN401 - lazy vendored LWDETR API

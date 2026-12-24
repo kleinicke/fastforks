@@ -215,7 +215,7 @@ class Portable(Runner):
 
 
 # ------------------------------------------------------------------------------------------------ kernels
-from fastforks.kernels.dpt_fused import ACT_GELU, DptFused, shuffle_weights  # noqa: E402
+from fastforks.kernels.dpt_fused import DptFused, shuffle_weights  # noqa: E402
 from fastforks.kernels.dpt_fused import load as load_dpt_fused  # noqa: E402
 from fastforks.kernels.fastbb import Flash64  # noqa: E402
 from fastforks.shared.depth_anything_v2.fused import FusedViT  # noqa: E402 - the dpt_fused ViT
@@ -237,7 +237,7 @@ class _ViT(FusedViT):
         t = torch.empty((b, gh * gw + 1, vit.embed_dim), device=x.device, dtype=torch.float16)
         t[:, 0] = cls
         for i in range(b):
-            k.gemm(cols[i], self.w_patch, self.b_patch, res=pos, out=t[i, 1:], acc32=True)
+            k.gemm(cols[i], self.w_patch, self.b_patch, res=pos, out=t[i, 1:])
         outs = []
         for i in range(LAYERS[-1] + 1):
             t = self._block(i, t)
@@ -304,12 +304,12 @@ class _Head:
         t = k.conv(t, *self.lr)
         t = k.bilinear(t, size, align_corners=True)
         t = _pad_reflect(t)
-        t = F.leaky_relu_(k.conv(t, *self.hr), SLOPE)
+        t = k.conv(t, *self.hr, act="leaky")
         return F.linear(t, *self.out).permute(0, 3, 1, 2)
 
 
 class Kernels(Runner):
-    """`dpt_fused` kernels: fused-epilogue GEMMs / convs (fp16 accumulation), flash attention, NHWC fp16 decoder.
+    """`dpt_fused` kernels: fused-epilogue GEMMs / convs, flash attention, NHWC fp16 decoder.
 
     Encoder as `FusedViT`; the camera-prompt cross-attention layers as GEMMs (residuals in the epilogues) + flash
     attention; the kernel == stride deconvolutions as shuffling GEMMs; the residual conv units with LayerScale folded
@@ -331,7 +331,7 @@ class Kernels(Runner):
         dec: Any = net.pixel_decoder
         rm: Any = dec.radial_module
         # exact GELU throughout: the tanh form's bias shifts the depth scale past the golden's tolerance
-        self.vit = _ViT(net.pixel_encoder, dev, k, gelu=ACT_GELU)
+        self.vit = _ViT(net.pixel_encoder, dev, k)
         self.adapters = [(_w(a).to(dev), _b(a).to(dev)) for a in dec.input_adapter.input_adapters]
         self.camera = (dec.camera_token_adapter.to(dev), dec.angular_module.to(dev))  # fp32, run under autocast
         self.prompts = []
@@ -360,15 +360,15 @@ class Kernels(Runner):
         kv = k.gemm(nc(emb), wkv).view(b, n, 2, heads, 64)
         q = k.gemm(nx(x), wq).view(b, n, heads, 64)
         o = flash_attention(q, kv[:, :, 0], kv[:, :, 1], 0.125, self.flash)
-        k.gemm(o.view(b, n, c), wo, res=x, out=x)
-        hid = k.gemm(nm(x), w1, b1, act=ACT_GELU)
+        k.gemm(o, wo, res=x, out=x)
+        hid = k.gemm(nm(x), w1, b1, act="gelu")
         return k.gemm(hid, w2, b2, res=x, out=x)
 
     def _rcu(self, r: tuple, z: torch.Tensor) -> torch.Tensor:
         """`z + gamma * conv2(leaky(conv1(leaky(z))))`, in place on `z` (gamma folded into conv2)."""
         w1, b1, w2, b2 = r
-        o = self.k.conv(F.leaky_relu(z, SLOPE), w1, b1, padding=1)
-        return self.k.conv(F.leaky_relu_(o, SLOPE), w2, b2, padding=1, res=z, out=z)
+        o = self.k.conv(F.leaky_relu(z, SLOPE), w1, b1, padding=1, act="leaky")
+        return self.k.conv(o, w2, b2, padding=1, res=z, out=z)
 
     def __call__(self, image: torch.Tensor, intrinsics: torch.Tensor | None) -> dict[str, torch.Tensor]:
         """Metric depth, points and confidence of a batch."""

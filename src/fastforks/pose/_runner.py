@@ -75,19 +75,12 @@ PEOPLE = BUCKETS[-1]  # fixed: people per `estimate_batch` call the core gathers
 
 
 def direct_capture(ctx: Context) -> bool:
-    """Skip a redundant warmup when the first eager crop batch prepares the convolution plans."""
+    """Skip a redundant warmup where the first eager crop batch has done the set-up."""
     # HRNet W48 at 384 already uses direct capture on all Linux CUDA devices.
     if sys.platform != "linux" or (platform.machine() != "x86_64" and ctx.variant.ref != "hrnet-w48-384@1"):
         return False
 
-    from fastforks.kernels import cudnn_hacc  # noqa: PLC0415 - only the CUDA runners call this
-
-    return (
-        ctx.user_weights is None
-        and ctx.user_state is None
-        and not getattr(ctx.params, "flip_test", False)
-        and cudnn_hacc.BUILD_AFTER == 0
-    )
+    return ctx.user_weights is None and ctx.user_state is None and not getattr(ctx.params, "flip_test", False)
 
 
 def in_buckets(forward: Callable[[torch.Tensor], torch.Tensor], crops: torch.Tensor) -> torch.Tensor:

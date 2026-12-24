@@ -45,7 +45,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["fvm_conv"]  # ConvNeXt blocks, update block and heads: depthwise 7 x 7 and fused convs / GEMMs (ReLU / GELU / residual epilogues), one q/k/v GEMM, fp16 accumulation
+kernels = ["cudnn_hacc", "fvm_conv", "torch_ln", "flash_hacc", "locotrack_sample", "dw_conv", "torch_resize"]  # ConvNeXt blocks, update block and heads: depthwise 7 x 7 and fused convs / GEMMs (ReLU / GELU / residual epilogues), one q/k/v GEMM
 
 [[papers]]
 title = "AllTracker: Efficient Dense Point Tracking at High Resolution"

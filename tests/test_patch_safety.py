@@ -4,7 +4,6 @@ of shared state, stale transformed-weight caches, structural BN folding, exact V
 from __future__ import annotations
 
 import copy
-import gc
 import threading
 
 import pytest
@@ -12,7 +11,7 @@ import torch
 from torch import nn
 
 from fastforks._core.deferred_init import float32_default
-from fastforks._optimize import conv_ops, ops, patch
+from fastforks._optimize import conv_ops, patch
 
 timm = pytest.importorskip("timm")
 CL = torch.channels_last
@@ -40,34 +39,6 @@ def _two(mk):
     a = mk().eval()
     torch.manual_seed(1)
     return a, mk().eval()
-
-
-# --- finding 3: the stem_c8 packed-weight cache --------------------------------------------------------------------
-
-
-@pytest.mark.slow
-def test_stem_c8_cache_hits_follows_writes_and_drops_dead_weights():
-    w = torch.randn(16, 8, 3, 3)
-    a = conv_ops._stem_c8_weight(w)
-    assert conv_ops._stem_c8_weight(w) is a  # a hit (WeakKeyDictionary raised "Boolean value of Tensor" here)
-    w.mul_(2)  # in-place write: bumps the version
-    b = conv_ops._stem_c8_weight(w)
-    assert b is not a
-    assert torch.equal(b, 2 * a)
-    w.data = torch.randn(16, 8, 3, 3)  # new storage
-    assert not torch.equal(conv_ops._stem_c8_weight(w), b)
-    n = len(conv_ops._STEM_C8_W)
-    del w
-    gc.collect()
-    assert len(conv_ops._STEM_C8_W) == n - 1
-
-
-def test_stem_c8_cache_accepts_inference_tensor_weights():
-    """ComfyUI loads weights in inference mode; such tensors have no version counter (reading it raised)."""
-    with torch.inference_mode():
-        w = torch.randn(16, 8, 3, 3)
-    a = conv_ops._stem_c8_weight(w)
-    assert conv_ops._stem_c8_weight(w) is a
 
 
 # --- finding 4: transformed-weight caches follow load_state_dict ------------------------------------------------
@@ -252,21 +223,7 @@ def _cuda():
 
 
 @pytest.mark.gpu
-def test_xdw_rejects_more_than_8_taps():
-    dev = _cuda()
-    x = torch.randn(1, 16, 32, 32, device=dev).half().contiguous(memory_format=CL)
-    w1, b1 = torch.randn(32, 16, device=dev).half(), torch.zeros(32, device=dev).half()
-    for k, ok in ((7, True), (9, False)):
-        wd, bd = torch.randn(k, k, 32, device=dev).half() * 0.2, torch.zeros(32, device=dev).half()
-        if ok:
-            ops.xdw(x, w1, b1, wd, bd, 32, (1, 1), (k // 2, k // 2), (0, 0))
-        else:
-            with pytest.raises(ValueError, match="xdw"):  # the kernel's tap loops stop at 8
-                ops.xdw(x, w1, b1, wd, bd, 32, (1, 1), (k // 2, k // 2), (0, 0))
-
-
-@pytest.mark.gpu
-def test_mobilenet_with_9x9_depthwise_is_not_fused_into_xdw():
+def test_mobilenet_with_9x9_depthwise():
     dev = _cuda()
     torchvision = pytest.importorskip("torchvision")
     torch.manual_seed(0)
@@ -284,90 +241,7 @@ def test_mobilenet_with_9x9_depthwise_is_not_fused_into_xdw():
     x = torch.randn(2, 3, 96, 96, device=dev)
     ref = copy.deepcopy(m).to(dev)(x)
     fast = patch(m.to(dev), mode="kernels")
-    assert fast.report["xdw"] == 8  # 10 expand -> depthwise pairs, the two 9x9 ones stay unfused
     assert _rel(fast(x), ref) < 2e-2
-
-
-@pytest.mark.gpu
-@pytest.mark.usefixtures("graph_lifecycle")
-def test_small_pw_measurements_preserve_cutlass_outputs(monkeypatch):
-    dev = _cuda()
-    if not ops._small_pw_device(torch.cuda.current_device()):
-        pytest.skip("small pointwise plans are specific to the measured GPU and PyTorch build")
-    gen = torch.Generator(device=dev).manual_seed(7)
-
-    def inputs(m, c, k):
-        x = torch.randn(1, m, 1, c, dtype=torch.float16, device=dev, generator=gen).permute(0, 3, 1, 2)
-        w = torch.randn(k, c, 1, 1, dtype=torch.float16, device=dev, generator=gen)
-        b = torch.randn(k, dtype=torch.float16, device=dev, generator=gen)
-        return x, w, b
-
-    def unexpected(*_args):
-        pytest.fail("measured cuBLASLt plan fell back to CUTLASS")
-
-    for (bias, act), shapes in ops._SMALL_PW.items():
-        for m, c, k in sorted(shapes):
-            x, w, b = inputs(m, c, k)
-            args = (x, w, b if bias else None, None, act)
-            expected = ops.pw(*args, force=-1)
-            with monkeypatch.context() as trial:
-                trial.setattr(ops, "conv_fused", unexpected)
-                actual = ops.pw(*args)
-            assert torch.equal(actual, expected), (m, c, k, bias, act)
-
-    # A different channel count at the same spatial size can change accumulation order.
-    x, w, b = inputs(196, 192, 64)
-    monkeypatch.setattr(ops, "_lib", unexpected)
-    assert torch.equal(ops.pw(x, w, b, None, 0), ops.pw(x, w, b, None, 0, force=-1))
-    x, w, b = inputs(196, 192, 192)
-    with monkeypatch.context() as eager:
-        eager.setattr(ops, "graph_replay_allowed", lambda: False)
-        assert torch.equal(ops.pw(x, w, b, None, 0), ops.pw(x, w, b, None, 0, force=-1))
-    monkeypatch.setattr(ops, "_small_pw_device", lambda _index: False)
-    assert torch.equal(ops.pw(x, w, b, None, 0), ops.pw(x, w, b, None, 0, force=-1))
-
-
-@pytest.mark.gpu
-def test_pw_bias_is_per_call_under_threads():
-    dev = _cuda()
-    torch.manual_seed(0)
-    nt, it = 4, 2000
-    x = torch.randn(1, 64, 16, 16, device=dev).half().contiguous(memory_format=CL)
-    w = (torch.randn(256, 64, 1, 1, device=dev) * 0.1).half().contiguous(memory_format=CL)
-    biases = [torch.full((256,), float(i * 100), device=dev).half() for i in range(nt)]
-    refs = [ops.pw(x, w, b, None, 0, 1)[0, 0, 0, 0].item() for b in biases]
-    outs: list[list[torch.Tensor]] = [[] for _ in range(nt)]
-    start = threading.Barrier(nt)
-
-    def worker(i: int) -> None:
-        start.wait()
-        for _ in range(it):
-            outs[i].append(ops.pw(x, w, biases[i], None, 0, 1)[0, 0, 0, 0])
-
-    threads = [threading.Thread(target=worker, args=(i,)) for i in range(nt)]
-    for t in threads:
-        t.start()
-    for t in threads:
-        t.join()
-    torch.cuda.synchronize()
-    bad = [int((torch.stack(outs[i]).float() != refs[i]).sum()) for i in range(nt)]
-    assert bad == [0] * nt  # unlocked: another thread's bias pointer on the shared cuBLASLt plan
-
-
-@pytest.mark.gpu
-def test_stem_c8_conv_repeated_and_after_a_weight_write():
-    dev = _cuda()
-    torch.manual_seed(0)
-    x = torch.randn(1, 8, 32, 32, device=dev).half().contiguous(memory_format=CL)
-    w = (torch.randn(16, 8, 3, 3, device=dev) * 0.1).half().contiguous(memory_format=CL)
-    b = torch.zeros(16, device=dev).half()
-    ref = torch.nn.functional.conv2d(x.float(), w.float(), b.float(), padding=1)
-    for scale in (1, 1, 2):
-        if scale == 2:
-            with torch.no_grad():
-                w.mul_(2)
-        y = ops.conv_fused(x, w, b, None, (1, 1), (1, 1), 0)
-        assert _rel(y, scale * ref) < 1e-2
 
 
 @pytest.mark.gpu
@@ -592,5 +466,5 @@ def test_fp16_kernels_reject_other_dtypes(op, bad):
         "dw_bias": lambda: conv_ops.dwconv(x, wd, bd.to(f), [1, 1], [1, 0], 0),
         "dw_weight": lambda: conv_ops.dwconv(x, wd.to(f), bd, [1, 1], [1, 0], 0),
     }
-    with pytest.raises(ValueError, match=f"{bad} must be float16"):
+    with pytest.raises(ValueError, match=f"{bad} must be float16|dwconv needs .* fp16"):
         calls[op]()

@@ -35,8 +35,8 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["cudnn_hacc", "fvm_conv", "fvm_extra", "fvm_mb", "fvm_r3", "seg_up", "window_norm", "torch_ln"]  # fastforks._optimize.ops loads the fvm five; SegFormer runs fvm_conv
-# Per-layer dispatch (kernels): the encoder linears run cuBLAS (torch ops), not the fused CUTLASS GEMM, which measured slower
+kernels = ["fvm_conv", "fvm_extra", "fvm_mb", "fvm_r3", "seg_up", "torch_ln", "flash_hacc", "dw_conv", "torch_resize"]  # fastforks._optimize.ops loads the fvm five; SegFormer runs fvm_conv
+# Per-layer dispatch (kernels): the encoder linears run cuBLAS (torch ops), not the fused GEMM, which measured slower
 # at every B0 / B5 linear shape (K, N <= 512 and 25600 rows at most); the Mix-FFN depthwise conv + GELU is the fused
 # kernel. B0 max 5.49 vs 5.85 ms portable at 512 x 512 (interleaved runs).
 mlx_kernels = ["graph_mlx"]  # the network written in MLX (`mlx_net`), its Mix-FFN depthwise convs a Metal kernel (both modes)

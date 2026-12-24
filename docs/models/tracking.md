@@ -46,7 +46,7 @@ Commercial use: yes.
 - Licence evidence: <https://huggingface.co/aharley/alltracker>
 - Training data: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), FlyingChairs (Freiburg), Spring (scene flow / optical flow / stereo, University of Stuttgart), HCI HD1K optical flow benchmark, KITTI stereo / optical flow 2012 / 2015, TartanAir, not stated by the authors (Upstream README: stage 1 on Kubric MOVi-F, stage 2 on a mix of point tracking data (Kubric, PointOdyssey, Dynamic Replica and point tracks made from FlyingThings3D, Monkaa, Driving, SPRING) and optical flow data (FlyingChairs, FlyingThings3D, Monkaa, Driving, AutoFlow, SPRING, VIPER, HD1K, KITTI, TartanAir). Kubric, PointOdyssey, Dynamic Replica, AutoFlow and VIPER have no dataset entry here yet ("unstated").)
 - Options: `iters` = 4 (>= 1)
-- Kernel libraries: `fvm_conv`
+- Kernel libraries: `cudnn_hacc`, `fvm_conv`, `torch_ln`, `flash_hacc`, `locotrack_sample`, `dw_conv`, `torch_resize`
 - Variants: `alltracker`, `alltracker-tiny`
 - Public ONNX / TensorRT export is unavailable for `alltracker`, `alltracker-tiny` (torch.export fails (TorchExportError, step 1/3 of the ONNX export)).
 - Outputs: tracks, visibility
@@ -83,8 +83,8 @@ CPU, float32: max |diff| <= 2.3e-05 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `alltracker` | 0.00125 / 0.00626 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120` |
-| `alltracker-tiny` | 0.00119 / 0.00662 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120` |
+| `alltracker` | 0.00066 / 0.00328 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@2853e1f4a792:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `locotrack_sample@3a054fb0d3af:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `alltracker-tiny` | 0.00091 / 0.00525 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@2853e1f4a792:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `locotrack_sample@3a054fb0d3af:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 ### Limitations
 
@@ -119,7 +119,7 @@ Commercial use: yes.
 - Weights licence: Apache-2.0
 - Licence evidence: <https://github.com/google-deepmind/tapnet/blob/ceedd60bb9f6c9f7c74796e4445aff6c6ddf7c9b/README.md#license-and-disclaimer>
 - Training data: Upstream: TAPIR is trained on synthetic Kubric MOVi-E sequences (the panning variant); BootsTAPIR is further trained with BootsTAP self-training on about 15 million unlabelled real video clips (not released). None has a dataset entry here yet.
-- Kernel libraries: `fvm_conv`
+- Kernel libraries: `cudnn_hacc`, `fvm_conv`, `locotrack_sample`, `torch_ln`, `dw_conv`, `torch_resize`
 - Variants: `bootstapir`, `tapir`
 - Outputs: tracks, visibility
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -152,8 +152,8 @@ CPU, float32: max |diff| <= 3.5e-05 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `bootstapir` | 0.00586 / 0.0221 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120` |
-| `tapir` | 0.00437 / 0.01497 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120` |
+| `bootstapir` | 0.00305 / 0.01564 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@2853e1f4a792:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `locotrack_sample@3a054fb0d3af:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `tapir` | 0.00478 / 0.02428 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@2853e1f4a792:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `locotrack_sample@3a054fb0d3af:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 ### Limitations
 
@@ -184,7 +184,7 @@ Commercial use: **no** (code: CC-BY-NC-4.0 (noncommercial); weights: CC-BY-NC-4.
 - Weights licence: CC-BY-NC-4.0
 - Licence evidence: https://github.com/facebookresearch/co-tracker/blob/82e02e8029753ad4ef13cf06be7f4fc5facdda4d/LICENSE.md (CC BY-NC 4.0); https://github.com/facebookresearch/co-tracker/blob/82e02e8029753ad4ef13cf06be7f4fc5facdda4d/README.md#license; https://huggingface.co/facebook/cotracker3/blob/bf55ea50d4390e1820a267f131cd6587240fb2c5/README.md (license: cc-by-nc-4.0)
 - Training data: Upstream paper: trained on synthetic Kubric MOVi-F sequences, then fine-tuned by pseudo-labelling about 15k real internet videos with other trackers (not released). No dataset entry here yet.
-- Kernel libraries: `fvm_conv`, `cotracker_corr`, `locotrack_sample`, `cotracker_window`
+- Kernel libraries: `cudnn_hacc`, `fvm_conv`, `cotracker_corr`, `fastbb`, `torch_resize`, `cotracker_window`, `torch_ln`, `flash_hacc`
 - Variants: `cotracker3-offline`, `cotracker3-online`
 - Outputs: tracks, visibility
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -220,8 +220,8 @@ CPU, float32: max |diff| <= 6e-05 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `cotracker3-offline` | 0.0015 / 0.00673 | RTX 5060 Ti, torch 2.14.1+cu130 | `cotracker_corr@c06c3b3f1cd6:sm_120`, `cotracker_window@19c4673f25d4:sm_120`, `fvm_conv@6d85b96c7969:sm_120`, `locotrack_sample@d8b0e53ebb59:sm_120` |
-| `cotracker3-online` | 0.00154 / 0.01228 | RTX 5060 Ti, torch 2.14.1+cu130 | `cotracker_corr@c06c3b3f1cd6:sm_120`, `cotracker_window@19c4673f25d4:sm_120`, `fvm_conv@6d85b96c7969:sm_120`, `locotrack_sample@d8b0e53ebb59:sm_120` |
+| `cotracker3-offline` | 0.00086 / 0.00527 | RTX 5060 Ti, torch 2.14.1+cu130 | `cotracker_corr@6f358af52c44:sm_120`, `cotracker_window@c330a037a6a5:sm_120`, `cudnn_hacc@cudnn92400`, `fastbb@898934c44c84:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `cotracker3-online` | 0.00094 / 0.0071 | RTX 5060 Ti, torch 2.14.1+cu130 | `cotracker_corr@6f358af52c44:sm_120`, `cotracker_window@c330a037a6a5:sm_120`, `cudnn_hacc@cudnn92400`, `fastbb@898934c44c84:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 ### Limitations
 
@@ -254,7 +254,7 @@ Commercial use: yes.
 - Weights licence: Apache-2.0
 - Licence evidence: https://huggingface.co/datasets/hamacojr/LocoTrack-pytorch-weights/blob/a8754d0edfd9e53713dcb31ee21734aac8b727cf/README.md (license: apache-2.0); https://github.com/KU-CVLAB/LocoTrack/blob/3385a233a270160b253a69050c6a3934527f7775/LICENSE (Apache-2.0)
 - Training data: Upstream README: trained on the panning Kubric MOVi-E sequences (synthetic, released as hamacojr/LocoTrack-panning-MOVi-E). No dataset entry here yet.
-- Kernel libraries: `fvm_conv`, `locotrack_sample`
+- Kernel libraries: `cudnn_hacc`, `fvm_conv`, `locotrack_sample`, `flash_hacc`, `torch_resize`
 - Variants: `locotrack-b`, `locotrack-s`
 - Outputs: tracks, visibility
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -296,8 +296,8 @@ CPU, float32: max |diff| <= 2.3e-05 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `locotrack-b` | 0.00195 / 0.00927 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120`, `locotrack_sample@d8b0e53ebb59:sm_120` |
-| `locotrack-s` | 0.00151 / 0.00617 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120`, `locotrack_sample@d8b0e53ebb59:sm_120` |
+| `locotrack-b` | 0.00149 / 0.00902 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `locotrack_sample@3a054fb0d3af:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `locotrack-s` | 0.00181 / 0.01789 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `locotrack_sample@3a054fb0d3af:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 ### Limitations
 
@@ -328,7 +328,7 @@ Commercial use: yes.
 - Licence evidence: <https://github.com/google-deepmind/tapnet/blob/ceedd60bb9f6c9f7c74796e4445aff6c6ddf7c9b/README.md#license-and-disclaimer>
 - Training data: Upstream: TAPNext is trained on synthetic Kubric MOVi-F sequences and fine-tuned with BootsTAP self-training on unlabelled real videos (not released); TAPNext++ is further fine-tuned on PointOdyssey and Kubric-1024 (1024-frame synthetic sequences). None has a dataset entry here yet.
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `fvm_conv`, `tapnext_state`
+- Kernel libraries: `fvm_conv`, `tapnext_state`, `torch_ln`, `flash_hacc`, `torch_resize`
 - Variants: `tapnext`, `tapnext-pp`
 - Outputs: tracks, visibility
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -362,8 +362,8 @@ CPU, float32: max |diff| <= 4.6e-05 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `tapnext` | 0.00369 / 0.02116 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120`, `tapnext_state@be3777b468c9:sm_120` |
-| `tapnext-pp` | 0.00415 / 0.02383 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120`, `tapnext_state@be3777b468c9:sm_120` |
+| `tapnext` | 0.00145 / 0.00878 | RTX 5060 Ti, torch 2.14.1+cu130 | `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `tapnext_state@a54d28b7937e:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `tapnext-pp` | 0.0021 / 0.01467 | RTX 5060 Ti, torch 2.14.1+cu130 | `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `tapnext_state@a54d28b7937e:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 ### Limitations
 
@@ -397,7 +397,7 @@ Commercial use: yes.
 - Training data: Upstream README / paper: Track-On2 trained on Kubric MOVi-F (synthetic, 64-frame clips); Track-On-R fine-tuned on real-world videos with pseudo-labels from an ensemble of trackers (verifier). Neither has a dataset entry here yet. The frozen DINOv3 ViT-S+/16 was pretrained on LVD-1689M (not released).
 - Licence note: The DINOv3 ViT-S+/16 weights and net/dinov3.py are under the DINOv3 License (Meta: attribution and conditions apply); read it before commercial use. The Track-On code and checkpoints are MIT.
 - Options: `memory` = 72 (>= 1), `support_grid` = 20 (>= 0)
-- Kernel libraries: `fastbb`, `dpt_fused`, `msda`, `cudnn_hacc`
+- Kernel libraries: `fastbb`, `dpt_fused`, `vit_gemm`, `msda`, `cudnn_hacc`, `fvm_conv`, `torch_ln`, `flash_hacc`, `dw_conv`, `torch_resize`
 - Variants: `track-on2`, `track-on-r`
 - Public ONNX / TensorRT export is unavailable for `track-on2`, `track-on-r` (torch.export stops at a data-dependent branch (the query start frames, model.py:117)).
 - Outputs: tracks, visibility
@@ -434,8 +434,8 @@ CPU, float32: max |diff| <= 1.8e-05 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `track-on2` | 0.00306 / 0.01406 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `msda@427b6252629e:sm_120` |
-| `track-on-r` | 0.00265 / 0.01369 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `msda@427b6252629e:sm_120` |
+| `track-on2` | 0.02683 / 0.50175 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@408275e6b146:sm_120`, `dw_conv@2853e1f4a792:sm_120`, `fastbb@898934c44c84:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `msda@066355506891:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `vit_gemm@33e0178907df:sm_120` |
+| `track-on-r` | 0.00784 / 0.09707 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@408275e6b146:sm_120`, `dw_conv@2853e1f4a792:sm_120`, `fastbb@898934c44c84:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `msda@066355506891:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `vit_gemm@33e0178907df:sm_120` |
 
 ### Limitations
 

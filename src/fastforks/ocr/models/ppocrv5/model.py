@@ -26,7 +26,7 @@ from fastforks._core.patch import base_type
 from fastforks._core.runner import host
 from fastforks._core.upload import to_device
 from fastforks._optimize import conv_ops
-from fastforks.kernels import fvm_conv, ocr_levels
+from fastforks.kernels import cudnn_hacc, ocr_levels
 from fastforks.ocr import _crop
 from fastforks.ocr._runner import (
     DET_MEAN,
@@ -239,16 +239,15 @@ def fold_head_bn(net: torch.nn.Module) -> None:
             setattr(branch, bn_name, torch.nn.Identity())
 
 
-_HARDSWISH = 4  # fixed: fvm_conv's epilogue code of hardswish
 _CL = torch.channels_last
 
 
 class _FvmRep(torch.nn.Module):
     """A folded `_RepLayer` (`fold_affine`) on fvm_conv, float16 channels-last: conv + bias + hardswish in one kernel.
 
-    Depthwise layers run `_depthwise` (float32 accumulation, as PyTorch's kernel), the 1 x 1 layers `conv_fused`; an
-    `act_lab` that is still there is one `affine_act` pass. 1080p page (22 lines): recogniser 55.7 -> 23.9 ms, detector
-    7.1 -> 5.9 ms; texts as before and the recogniser's argmax as close to float32 (3 vs 5 of 7.4k positions differ).
+    An `act_lab` that is still there runs in the depthwise kernel, or behind a 1 x 1 layer as an `epilogue` pass. 1080p
+    page (22 lines): recogniser 55.7 -> 23.9 ms, detector 7.1 -> 5.9 ms; texts as before and the recogniser's argmax as
+    close to float32 (3 vs 5 of 7.4k positions differ).
     """
 
     def __init__(self, layer: _RepLayer) -> None:
@@ -259,24 +258,22 @@ class _FvmRep(torch.nn.Module):
             raise ValueError(msg)
         self.depthwise = conv.groups == conv.in_channels > 1
         self.stride, self.padding = _geometry(conv)
-        self.act = _HARDSWISH if layer.act else 0
-        self.nhwc = _dw_nhwc(conv, self.act)
+        self.act = conv_ops.HARDSWISH if layer.act else 0
         w = conv.weight.detach()
-        self.weight = w[:, 0].permute(1, 2, 0).contiguous() if self.depthwise else w.contiguous(memory_format=_CL)
+        self.weight = conv_ops.rsc(w) if self.depthwise else w.contiguous(memory_format=_CL)
         self.bias = conv.bias.detach()
         a, c = _affine(layer.act_lab) if layer.act_lab is not None else (1.0, 0.0)
         k = conv.out_channels
         self.affine: tuple[torch.Tensor, torch.Tensor] | None = None
-        self.consts: tuple[float, float] | None = None
-        if (a, c) != (1.0, 0.0):
+        self.consts = (a, c)
+        if self.consts != (1.0, 0.0):
             self.affine = (w.new_full((k,), a, dtype=torch.float32), w.new_full((k,), c, dtype=torch.float32))
-            self.consts = (a, c)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         if self.depthwise:
-            return _depthwise(self, x)
+            return conv_ops.dwconv(x, self.weight, self.bias, self.stride, self.padding, self.act, affine=self.consts)
         y = conv_ops.conv_fused(x, self.weight, self.bias, None, self.padding, self.stride, self.act)
-        return y if self.affine is None else conv_ops.affine_act(y, *self.affine, 0)
+        return y if self.affine is None else conv_ops.epilogue(y, scale=self.affine[0], shift=self.affine[1], out=y)
 
 
 def _geometry(conv: torch.nn.Conv2d) -> tuple[tuple[int, int], tuple[int, int]]:
@@ -284,45 +281,13 @@ def _geometry(conv: torch.nn.Conv2d) -> tuple[tuple[int, int], tuple[int, int]]:
     return cast("tuple[int, int]", conv.stride), cast("tuple[int, int]", conv.padding)
 
 
-def _dw_nhwc(conv: torch.nn.Conv2d, act: int) -> bool:
-    """Whether a depthwise conv fits `ocr_levels.depthwise_nhwc` (`DW_TAPS`: 3 / 5 / 7 / 9 taps, stride 1 or (2, 1))."""
-    k = conv.kernel_size
-    return (
-        conv.groups == conv.in_channels > 1
-        and k[0] == k[1]
-        and (k[0], *conv.stride) in ocr_levels.DW_TAPS
-        and act in {0, 1, 4}
-    )
-
-
-def _depthwise(layer: _FvmRep | _FvmConvBN, x: torch.Tensor, out: torch.Tensor | None = None) -> torch.Tensor:
-    """A folded depthwise layer (+ its affine) on `ocr_levels.depthwise_nhwc` where it fits, else on fvm_conv.
-
-    Bit-equal; `out` is a channel slice to write into. v5-server's 5 x 5 layers of a rec batch 97 -> 55 us, of the
-    detector 56 -> 38 us.
-    """
-    consts = getattr(layer, "consts", None)
-    if layer.nhwc:
-        y = ocr_levels.depthwise_nhwc(
-            x, layer.weight, layer.bias, layer.padding, layer.act, stride=layer.stride, affine=consts, out=out
-        )
-        if y is not None:
-            return y
-    y = conv_ops.dwconv(x, layer.weight, layer.bias, layer.stride, layer.padding, layer.act)
-    if consts is not None:  # an `_FvmRep` with its affine
-        y = conv_ops.affine_act(y, *cast("tuple[torch.Tensor, torch.Tensor]", layer.affine), 0)
-    if out is not None:
-        conv_ops.copy_into(out, y)
-    return y if out is None else out
-
-
-_ACT_CODES = {torch.nn.Identity: 0, torch.nn.ReLU: 1, torch.nn.SiLU: 3}  # fixed: fvm_conv's epilogue codes
+_ACT_CODES = {torch.nn.Identity: 0, torch.nn.ReLU: conv_ops.RELU, torch.nn.SiLU: conv_ops.SILU}
 
 
 class _FvmConvBN(torch.nn.Module):
     """A float16 `ConvBN` on fvm_conv, channels-last: BatchNorm folded into the conv, bias + activation in its epilogue.
 
-    Depthwise convs run `_depthwise` (float32 accumulation).
+    Dense convs run on `cudnn_hacc`, which pads their channels, depthwise ones on `dw_conv`.
     """
 
     @torch.no_grad()
@@ -335,34 +300,17 @@ class _FvmConvBN(torch.nn.Module):
         self.depthwise = conv.groups == conv.in_channels > 1
         self.stride, self.padding = _geometry(conv)
         self.act = _ACT_CODES[base_type(layer.act)]
-        self.nhwc = _dw_nhwc(conv, self.act)
         self.out_channels = conv.out_channels
-        self.weight = w[:, 0].permute(1, 2, 0).contiguous() if self.depthwise else w.contiguous(memory_format=_CL)
+        self.weight = conv_ops.rsc(w) if self.depthwise else w.contiguous(memory_format=_CL)
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
+    def forward(self, x: torch.Tensor, out: torch.Tensor | None = None) -> torch.Tensor:
+        """The layer; a depthwise one writes into the channel slice `out`."""
         if self.depthwise:
-            return _depthwise(self, x)
-        return conv_ops.conv_fused(x, self.weight, self.bias, None, self.padding, self.stride, self.act)
-
-
-class _ConvBNCL(torch.nn.Module):
-    """A `ConvBN` (cuDNN) with the BatchNorm folded, on a channels-last input: the 3-channel stems fvm_conv cannot run.
-
-    The channels-last copy of the input costs less than cuDNN's NCHW kernel and the BatchNorm pass it saves.
-    """
-
-    @torch.no_grad()
-    def __init__(self, layer: ConvBN) -> None:
-        super().__init__()
-        conv = layer.conv
-        s, t = _bn_scale_shift(layer.bn, conv.weight)
-        self.weight = (conv.weight.float() * s.view(-1, 1, 1, 1)).to(conv.weight.dtype).contiguous(memory_format=_CL)
-        self.bias = t.to(conv.weight.dtype)
-        self.stride, self.padding, self.groups, self.act = conv.stride, conv.padding, conv.groups, layer.act
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        x = x.contiguous(memory_format=_CL)
-        return self.act(F.conv2d(x, self.weight, self.bias, self.stride, self.padding, groups=self.groups))
+            return conv_ops.dwconv(x, self.weight, self.bias, self.stride, self.padding, self.act, out=out)
+        odd = self.weight.shape[0] % 8 or self.weight.shape[1] % 8  # the stems and heads: exact sums
+        return cudnn_hacc.conv_half_acc(
+            x, self.weight, self.bias, self.padding, self.stride, act=self.act, exact=bool(odd)
+        )
 
 
 def _fvm_ready(layer: ConvBN) -> bool:
@@ -372,17 +320,15 @@ def _fvm_ready(layer: ConvBN) -> bool:
         base_type(layer.act) in _ACT_CODES
         and conv.bias is None
         and conv.dilation == (1, 1)
-        and c % 8 == 0
-        and k % 8 == 0
-        and (g == 1 or g == c == k)
+        and (g == 1 or (g == c == k and c % 8 == 0))
     )
 
 
 class _FvmHGBlock(torch.nn.Module):
     """A `_HGBlock` on `_FvmConvBN` layers without the concatenation: the same values, written in place.
 
-    Each layer writes its output into its channel slice of one channels-last buffer (`conv_fused_into`, or a light
-    layer's `_depthwise`) and the next layer reads the slice in place. With `next_mid` set (the next block of
+    Each layer writes its output into its channel slice of one channels-last buffer (`conv_fused`, or a light
+    layer's depthwise conv) and the next layer reads the slice in place. With `next_mid` set (the next block of
     the stage) the output goes straight into the first channels of the next block's buffer, which then skips its copy.
     """
 
@@ -407,10 +353,10 @@ class _FvmHGBlock(torch.nn.Module):
             k = _out_channels(layer)
             out = buf[:, o : o + k]
             if isinstance(layer, _FvmConvBN):
-                conv_ops.conv_fused_into(y, layer.weight, layer.bias, None, layer.padding, layer.stride, layer.act, out)
+                conv_ops.conv_fused(y, layer.weight, layer.bias, None, layer.padding, layer.stride, layer.act, out=out)
             else:  # a light layer: its depthwise conv writes into the slice
                 light = cast("_LightConvBN", layer)
-                _depthwise(cast("_FvmConvBN", light.conv2), light.conv1(y), out)
+                light.conv2(light.conv1(y), out)
             y, o = out, o + k
         y, e = self.squeeze(buf), self.excitation
         if not self.next_mid:
@@ -418,7 +364,7 @@ class _FvmHGBlock(torch.nn.Module):
             return y + x if self.identity else y
         k = e.out_channels
         out = torch.empty((n, k + self.next_mid, h, w), dtype=x.dtype, device=x.device, memory_format=_CL)[:, :k]
-        conv_ops.conv_fused_into(y, e.weight, e.bias, None, e.padding, e.stride, e.act, out)
+        conv_ops.conv_fused(y, e.weight, e.bias, None, e.padding, e.stride, e.act, out=out)
         return out.add_(x) if self.identity else out
 
 
@@ -428,11 +374,6 @@ def _fvm_same_max_pool2(x: torch.Tensor) -> torch.Tensor:
     fvm_conv pads with -inf; the HGNet stem's input is >= 0, so that equals the zero padding.
     """
     return conv_ops.maxpool(x, (2, 2), (1, 1), (1, 1))[:, :, 1:, 1:]
-
-
-def _fvm_rec_pool(x: torch.Tensor) -> torch.Tensor:
-    """`rec_pool` on fvm_conv (bitwise as PyTorch's; 384 -> 125 us per rec batch)."""
-    return conv_ops.avgpool(x, (3, 2), (3, 2), (0, 0))
 
 
 def _out_channels(layer: torch.nn.Module) -> int:
@@ -538,9 +479,9 @@ class _FvmIntraCL(torch.nn.Module):
             y = conv_ops.conv_fused(y, w, b, None, p, (1, 1), 0)
         w, b = self.ret
         if out is None:
-            out = conv_ops.conv_fused(y, w, b, None, (0, 0), (1, 1), 1)
+            out = conv_ops.conv_fused(y, w, b, None, (0, 0), (1, 1), conv_ops.RELU)
         else:
-            conv_ops.conv_fused_into(y, w, b, None, (0, 0), (1, 1), 1, out)
+            conv_ops.conv_fused(y, w, b, None, (0, 0), (1, 1), conv_ops.RELU, out=out)
         return out.add_(x)
 
 
@@ -647,7 +588,7 @@ class _FvmRSEFPN(torch.nn.Module):
             for i in range(n):
                 wi, bi = ws[i, off : off + k * ci].view(k, ci, 1, 1), bs[i, j * k : (j + 1) * k]
                 r = None if res is None else res[i : i + 1]
-                conv_ops.conv_fused_into(c[i : i + 1], wi, bi, r, (0, 0), (1, 1), 0, y[i : i + 1])
+                conv_ops.conv_fused(c[i : i + 1], wi, bi, r, (0, 0), (1, 1), 0, out=y[i : i + 1])
             ys.append(y)
             off += k * ci
         res = None  # frees the last upsampled residual
@@ -657,39 +598,27 @@ class _FvmRSEFPN(torch.nn.Module):
         out = torch.empty((n, 4 * q, h, wd), dtype=y.dtype, device=y.device, memory_format=_CL)
         conv = conv_ops.conv_fused
         ps = [conv(t, wc, None, None, (1, 1), (1, 1), 0) for t, wc in zip(ys[:-1], self.inp[:-1], strict=True)]
-        ps.append(conv_ops.conv_fused_into(ys[-1], self.inp[-1], None, None, (1, 1), (1, 1), 0, out[:, 3 * q :]))
+        ps.append(conv_ops.conv_fused(ys[-1], self.inp[-1], None, None, (1, 1), (1, 1), 0, out=out[:, 3 * q :]))
         s = _se_scale(_means(ps), self.se_inp)
         for i, p in enumerate(ps[:3]):
             _up(p, 8 >> i, out[:, i * q : (i + 1) * q])
         return out, s
 
 
-def _shuffle2(g: torch.Tensor, k: int, out: torch.Tensor | None = None) -> torch.Tensor:
-    """`[N, (i, j, k), h, w]` channels-last (a 2 x 2 stride-2 transposed conv as a GEMM) -> `[N, k, 2h, 2w]`."""
-    n, _, h, w = g.shape
-    if out is None:
-        out = torch.empty((n, k, 2 * h, 2 * w), dtype=g.dtype, device=g.device, memory_format=_CL)
-    out.permute(0, 2, 3, 1).view(n, h, 2, w, 2, k).copy_(g.permute(0, 2, 3, 1).view(n, h, w, 2, 2, k).transpose(2, 3))
-    return out
-
-
-def _convt_gemm(convt: torch.nn.ConvTranspose2d, bn: torch.nn.Module) -> tuple[torch.Tensor, torch.Tensor]:
-    """A 2 x 2 stride-2 `ConvTranspose2d` (+ eval BatchNorm) as 1 x 1 conv weights `[(i, j, k), C, 1, 1]` and bias."""
+def _convt(convt: torch.nn.ConvTranspose2d, bn: torch.nn.Module) -> tuple[conv_ops.Deconv, torch.Tensor]:
+    """A `ConvTranspose2d` (+ eval BatchNorm) as a fused transposed conv and its bias."""
     s, t = _bn_scale_shift(bn, convt.weight)
-    w = convt.weight.float() * s.view(1, -1, 1, 1)  # [C, k, i, j]
-    b = cast("torch.Tensor", convt.bias).float() * s + t
-    c, k = w.shape[:2]
-    return w.permute(2, 3, 1, 0).reshape(4 * k, c, 1, 1).half().contiguous(), b.repeat(4).half()
+    w, b = convt.weight.float() * s.view(1, -1, 1, 1), cast("torch.Tensor", convt.bias).float() * s + t
+    return conv_ops.Deconv(w.half(), (0, 0), (2, 2)), b.half()
 
 
 class _FvmDBHead(torch.nn.Module):
     """A `DBHead` on fvm_conv, channels-last.
 
-    The BatchNorms are folded and the 2 x 2 stride-2 transposed convs run as GEMMs (+ pixel-shuffle copy for `f`).
-    Without the local refinement (mobile) `f` is never built: the shrink logits come from `conv2`'s GEMM output in one
-    GEMM with the 4 phases of `conv3` (block diagonal), and the sigmoid writes them shuffled 4 x 4. The server's
+    The BatchNorms are folded. Without the local refinement (mobile) both 2 x 2 stride-2 transposed convs run in one
+    launch (`ocr_levels.db_head`), or one after the other for the sizes it does not take. The server's
     local 3 x 3 refinement over `[shrink, up(f)]` runs at `f`'s resolution: the shrink map stays split in its four
-    2 x 2 phases (the conv3 GEMM's output), and each output phase is a 2 x 2 conv over `[f, shrink phases]` (the
+    2 x 2 phases (`conv3` as a GEMM), and each output phase is a 2 x 2 conv over `[f, shrink phases]` (the
     3 x 3 taps that hit the same source pixel summed), so one 2 x 2 conv with 4 x the channels replaces the
     full-resolution 3 x 3 conv (2.25 x fewer products, no upsampled copy).
     """
@@ -704,15 +633,14 @@ class _FvmDBHead(torch.nn.Module):
         b1 = br.conv1.bias.float() if br.conv1.bias is not None else torch.zeros((), device=s.device)
         self.w1 = (br.conv1.weight.float() * s.view(-1, 1, 1, 1)).contiguous(memory_format=_CL)  # float32
         self.conv1 = (self.w1.half(), (b1 * s + t).half())
-        self.conv2 = _convt_gemm(br.conv2, br.conv_bn2)
-        w3 = br.conv3.weight.float()  # [q, 1, 2, 2]
-        w3, b3 = w3.permute(0, 2, 3, 1).reshape(w3.shape[0], 4), cast("torch.Tensor", br.conv3.bias).float()
+        self.conv2, self.bias2 = _convt(br.conv2, br.conv_bn2)
+        w3, self.bias3 = br.conv3.weight.half().contiguous(), cast("torch.Tensor", br.conv3.bias).half()  # [q, 1, 2, 2]
         self.local = None
-        if not head.local:  # [(i, j, q), (i, j, c, d)]: conv2 phase (i, j), conv3 phase (c, d)
-            self.conv3 = (torch.block_diag(*[w3] * 4).half(), b3.repeat(16).half())
-            self.tail = (br.conv3.weight.half().contiguous(), b3.half())  # ocr_levels.db_head's
+        if not head.local:
+            self.conv3 = conv_ops.Deconv(w3, (0, 0), (2, 2))
+            self.tail = (self.conv2.parts[0][0].contiguous(), self.bias2.repeat(4), w3, self.bias3)
             return
-        self.conv3 = (w3.half(), b3.half())
+        self.w3 = w3.flatten(1)
         last3 = head.last_3
         s, t = _bn_scale_shift(last3.bn, last3.conv.weight)
         w = last3.conv.weight.float() * s.view(-1, 1, 1, 1)  # [q, 1 + q, 3, 3]: input 0 the shrink map, then up(f)
@@ -737,28 +665,22 @@ class _FvmDBHead(torch.nn.Module):
             h1 = torch.empty((n, self.w1.shape[0], h, w), dtype=x.dtype, device=x.device, memory_format=_CL)
             for i in range(n):
                 wi = (self.w1 * s[i].view(1, -1, 1, 1)).half()
-                conv_ops.conv_fused_into(x[i : i + 1], wi, self.conv1[1], None, (1, 1), (1, 1), 1, h1[i : i + 1])
+                conv_ops.conv_fused(
+                    x[i : i + 1], wi, self.conv1[1], None, (1, 1), (1, 1), conv_ops.RELU, out=h1[i : i + 1]
+                )
         else:
-            h1 = conv_ops.conv_fused(x, *self.conv1, None, (1, 1), (1, 1), 1)
-        if self.local is None and (out := ocr_levels.db_head(h1, *self.conv2, *self.tail)) is not None:
-            return out  # conv2 + relu, conv3 + sigmoid in one launch
-        g = conv_ops.conv_fused(h1, *self.conv2, None, (0, 0), (1, 1), 1)
-        del h1
-        n, q4, h, w = g.shape
-        q = q4 // 4
+            h1 = conv_ops.conv_fused(x, *self.conv1, None, (1, 1), (1, 1), conv_ops.RELU)
         if self.local is None:
-            z = torch.addmm(self.conv3[1], g.permute(0, 2, 3, 1).reshape(-1, q4), self.conv3[0])
-            out = torch.empty((n, 1, 4 * h, 4 * w), dtype=g.dtype, device=g.device)
-            ov = out.view(n, h, 2, 2, w, 2, 2)  # row 4y + 2i + c, column 4x + 2j + d
-            torch.sigmoid(z.view(n, h, w, 2, 2, 2, 2).permute(0, 1, 3, 5, 2, 4, 6), out=ov)
-            return out
+            if (out := ocr_levels.db_head(h1, *self.tail)) is not None:
+                return out  # conv2 + relu, conv3 + sigmoid in one launch
+            return self.conv3(self.conv2(h1, self.bias2, act=conv_ops.RELU), self.bias3, act=conv_ops.SIGMOID)
+        n, _, h, w = h1.shape
+        h, w, q = 2 * h, 2 * w, self.conv2.k
         wl, bl = self.local
-        buf = torch.empty((n, wl.shape[1], 2 * h, 2 * w), dtype=g.dtype, device=g.device, memory_format=_CL)
-        f = _shuffle2(g, q, buf[:, :q])
-        del g
-        h, w = 2 * h, 2 * w
-        w3, b3 = self.conv3
-        z = torch.addmm(b3, f.permute(0, 2, 3, 1).reshape(-1, q), w3)  # shrink logits by 2 x 2 phase
+        buf = torch.empty((n, wl.shape[1], h, w), dtype=h1.dtype, device=h1.device, memory_format=_CL)
+        f = self.conv2(h1, self.bias2, act=conv_ops.RELU, out=buf[:, :q])
+        del h1
+        z = torch.addmm(self.bias3, f.permute(0, 2, 3, 1).reshape(-1, q), self.w3)  # shrink logits by 2 x 2 phase
         buf[:, q : q + 4].permute(0, 2, 3, 1).copy_(z.view(n, h, w, 4)).sigmoid_()
         del z
         buf[:, q + 4 :].zero_()  # the channels padded to 8 (zero weights; no NaN from uninitialised memory)
@@ -767,7 +689,7 @@ class _FvmDBHead(torch.nn.Module):
         for start in range(0, h, self.rows):
             end = min(start + self.rows, h)
             top = max(0, start - 1)
-            y = conv_ops.conv_fused(buf[:, :, top : min(end + 1, h)], wl, bl, None, (1, 1), (1, 1), 1)
+            y = conv_ops.conv_fused(buf[:, :, top : min(end + 1, h)], wl, bl, None, (1, 1), (1, 1), conv_ops.RELU)
             p = torch.addmm(b1, y.permute(0, 2, 3, 1).reshape(-1, y.shape[1]), w1).view(n, -1, w + 1, 4)
             pl[:, start : end + 1] = p[:, start - top : end + 1 - top]
         out = torch.empty((n, 1, 2 * h, 2 * w), dtype=buf.dtype, device=buf.device)
@@ -781,8 +703,7 @@ class _FvmDBHead(torch.nn.Module):
 def _pad_classes(head: CTCHead) -> None:
     """Pad the CTC classifier to a multiple of 8 classes: zero weights and a -inf bias (zero probability, never best).
 
-    `softmax_best` of the padded logits is that of the unpadded ones; cuBLAS takes its 16-byte aligned fp16 GEMM
-    instead of the align1 one (Orin, 2016 x 120 -> 18385 classes: 4.3 -> 2.5 ms per line batch).
+    `softmax_best` of the padded logits is that of the unpadded ones; the fused GEMM only takes multiples of 8.
     """
     fc = head.fc
     k = fc.out_features
@@ -812,15 +733,14 @@ class Kernels(Portable):
         super().__init__(ctx)
         if ctx.params.server:
             if self.dtype == torch.float16 and ctx.device.type == "cuda":
-                fvm_conv.load(ctx.device)
-                fvm_conv_bns(self.det)
-                fvm_conv_bns(self.rec)
+                cudnn_hacc.load(ctx.device)
                 det, rec = cast("Detector", self.det), cast("Recognizer", self.rec)
                 det_bb, rec_bb = cast("PPHGNetV2B4", det.backbone), cast("PPHGNetV2B4", rec.backbone)
                 det_bb.stem.max_pool = rec_bb.stem.max_pool = _fvm_same_max_pool2
-                rec_bb.pool = _fvm_rec_pool
                 det.neck = _FvmLKPAN(cast("LKPAN", det.neck))  # ty: ignore[invalid-assignment] - same call signature
                 det.head = _FvmDBHead(det.head)  # ty: ignore[invalid-assignment]
+                fvm_conv_bns(self.det)
+                fvm_conv_bns(self.rec)
             prepare_generic(self.det, ctx.device)
             prepare_generic(self.rec, ctx.device)
         else:
@@ -828,16 +748,17 @@ class Kernels(Portable):
             fold_affine(self.rec)
             fold_head_bn(self.det)
             if self.dtype == torch.float16 and ctx.device.type == "cuda":
-                fvm_conv.load(ctx.device)
+                cudnn_hacc.load(ctx.device)
                 fvm_rep_layers(self.det)
                 fvm_rep_layers(self.rec)
                 det = cast("Detector", self.det)
                 bb = cast("PPLCNetV3", det.backbone)
-                bb.conv1 = _ConvBNCL(bb.conv1)  # ty: ignore[invalid-assignment] - same call signature
                 self._det_channels_last = True  # pages in the stem's layout (`_det_input`)
                 det.neck = _FvmRSEFPN(cast("RSEFPN", det.neck), bb.layer_list)  # ty: ignore[invalid-assignment]
                 bb.layer_list = torch.nn.ModuleList(torch.nn.Identity() for _ in bb.layer_list)
                 det.head = _FvmDBHead(det.head)  # ty: ignore[invalid-assignment]
+                fvm_conv_bns(self.det)
+                fvm_conv_bns(self.rec)
         self.det_graphs = SmallShapeGraphs(super()._detect, pixels=_DETECTOR_GRAPH_PIXELS)
         rec_head = cast("Recognizer", self.rec).head
         rec_head.logits = True  # the softmax and the greedy step in one pass (`_ctc_best`)

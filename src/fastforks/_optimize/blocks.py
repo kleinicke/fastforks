@@ -81,8 +81,8 @@ def _fold64(conv: nn.Conv2d, bn: nn.BatchNorm2d) -> tuple[torch.Tensor, torch.Te
     )
 
 
-def _r(v: int, m: int) -> int:
-    return (v + m - 1) // m * m
+def _r8(v: int) -> int:
+    return (v + 7) // 8 * 8
 
 
 def _pw64(  # noqa: PLR0913, PLR0917 - weight + bias + two index maps + two sizes
@@ -117,8 +117,8 @@ def _halves(h: int, q: int, f0: Callable[[int], int], f1: Callable[[int], int]) 
 class FastShuffleNetV2(nn.Module):
     """torchvision ShuffleNetV2 rebuilt on fvm kernels.
 
-    big=False: one fused mbconv kernel per unit (best at small batch); big=True: same layout and weights, standard
-    kernels per unit (fused 1x1 reading the channel slice in place, depthwise, fused 1x1 into the output slice, gather).
+    Per unit: a fused 1x1 conv that reads its channel slice in place, a depthwise conv, a fused 1x1 conv into the output
+    slice and the gather of the passed-through channels.
     """
 
     stem_wt: torch.Tensor
@@ -128,10 +128,9 @@ class FastShuffleNetV2(nn.Module):
 
     raw_input = True  # the stem reads the fp32 NCHW input directly
 
-    def __init__(self, tv: _Blk, *, big: bool = False) -> None:  # noqa: PLR0915 - one layout walk
+    def __init__(self, tv: _Blk) -> None:  # noqa: PLR0915 - one layout walk
         """Build from an eval torchvision ShuffleNetV2 (CPU copy, fp32)."""
         super().__init__()
-        self.big = big
         dt = torch.float16
         w, b = _fold64(tv.conv1[0], tv.conv1[1])
         self.stem_in_chans = w.shape[1]  # FastModel checks the input channels (the stem kernel reads any)
@@ -139,20 +138,20 @@ class FastShuffleNetV2(nn.Module):
         self.register_buffer("stem_b", b.to(dt))
         pin = list(range(w.shape[0]))  # physical -> logical channel of the current buffer
         self.units = nn.ModuleList()
-        self.meta: list[tuple[bool, int, int, int]] = []  # per unit: (downsample, Q, cin_off, cin)
+        self.meta: list[tuple[int, int, int]] = []  # per unit: (stride, Q, first input channel)
         for stage in (tv.stage2, tv.stage3, tv.stage4):
             for blk in stage:
                 u: _Blk = nn.Module()
-                b2 = blk.branch2
-                w21, b21 = _fold64(b2[0], b2[1])
-                wd2, bd2 = _fold64(b2[3], b2[4])
-                w23, b23 = _fold64(b2[5], b2[6])
+                main = blk.branch2
+                w21, b21 = _fold64(main[0], main[1])
+                wd2, bd2 = _fold64(main[3], main[4])
+                w23, b23 = _fold64(main[5], main[6])
                 bf = w23.shape[0]
                 h = bf // 2
-                q = _r(h, 8)
+                q = _r8(h)
                 cphys = len(pin)
                 ds = blk.stride > 1
-                ep = _r(bf, 32)
+                ep = _r8(bf)
                 rows2 = _halves(h, q, lambda i: i, lambda i, h=h: h + i)  # P2 slots then B2 slots
                 if ds:
                     cols, cin_off, cin = list(pin), 0, cphys
@@ -161,40 +160,27 @@ class FastShuffleNetV2(nn.Module):
                     clog = sum(1 for p in pin if p >= 0)
                     cols = [p - clog // 2 if p >= 0 else -1 for p in pin[half:]]
                     cin_off, cin = half, cphys - half
-                w1, b1 = _pw64(w21, b21, list(range(bf)), cols, ep, _r(cin, 16))
+                w1, b1 = _pw64(w21, b21, list(range(bf)), cols, ep, cin)
                 wd, bd = _dw64(wd2, bd2, list(range(bf)), ep)
-                w3, b3 = _pw64(w23, b23, rows2, list(range(bf)), 2 * q, ep)
-                for k, v in (("w1", w1), ("b1", b1), ("wd", wd), ("bd", bd), ("w2", w3), ("b2", b3)):
-                    u.register_buffer(k, v.to(dt))
-                u.register_buffer("colmap", torch.tensor([q + 8 * j for j in range(2 * q // 8)], dtype=torch.int32))
-                outer = [8 * j for j in range(q // 8)] + [3 * q + 8 * j for j in range(q // 8)]
-                if ds:
-                    wd1, bd1 = _fold64(blk.branch1[0], blk.branch1[1])
-                    w12, b12 = _fold64(blk.branch1[2], blk.branch1[3])
-                    ep1 = _r(cphys, 32)
-                    wd1p, bd1p = _dw64(wd1, bd1, list(pin), ep1)
-                    w12p, b12p = _pw64(w12, b12, rows2, list(pin) + [-1] * (ep1 - cphys), 2 * q, ep1)
-                    for k, v in (("wd1", wd1p), ("bd1", bd1p), ("w12", w12p), ("b12", b12p)):
-                        u.register_buffer(k, v.to(dt))
-                    u.register_buffer("colmap1", torch.tensor(outer, dtype=torch.int32))
+                w2, b2 = _pw64(w23, b23, rows2, list(range(bf)), 2 * q, ep)
+                weights = {"w1": w1, "b1": b1, "wd": wd, "bd": bd, "w2": w2, "b2": b2}
+                if ds:  # its other branch fills P1 and B1
+                    wd1, bd1 = _dw64(*_fold64(blk.branch1[0], blk.branch1[1]), list(pin), cphys)
+                    w, b = _pw64(*_fold64(blk.branch1[2], blk.branch1[3]), rows2, list(pin), 2 * q, cphys)
+                    weights |= {"wd1": wd1, "bd1": bd1, "wp": w[:q], "bp": b[:q], "wb": w[q:], "bb": b[q:]}
                 else:  # passthrough x1 = input logical 0 .. C/2-1 -> P1 (x1[i], i < h) and B1 (x1[h + i])
                     where = {p: k for k, p in enumerate(pin) if p >= 0}
                     gsrc = _halves(h, q, lambda i, wh=where: wh[i], lambda i, wh=where, h=h: wh[h + i])
                     u.register_buffer("gsrc", torch.tensor(gsrc, dtype=torch.int32))
+                    outer = [*range(0, q, 8), *range(3 * q, 4 * q, 8)]
                     u.register_buffer("gdst", torch.tensor(outer, dtype=torch.int32))
-                if big:  # standard-kernel weights: [K, C, 1, 1] / [R, S, C] views of the same values
-                    u.register_buffer("k1", u.w1[:, :cin].reshape(ep, cin, 1, 1).contiguous(memory_format=_CL))
-                    u.register_buffer("k3", u.w2.reshape(2 * q, ep, 1, 1).contiguous(memory_format=_CL))
-                    if ds:
-                        u.register_buffer("kd1", u.wd1[:, :, :cphys].contiguous())
-                        u.register_buffer("bd1c", u.bd1[:cphys].contiguous())
-                        w12c = u.w12[:, :cphys]
-                        u.register_buffer("k12a", w12c[:q].reshape(q, cphys, 1, 1).contiguous(memory_format=_CL))
-                        u.register_buffer("k12b", w12c[q:].reshape(q, cphys, 1, 1).contiguous(memory_format=_CL))
-                        u.register_buffer("b12a", u.b12[:q].contiguous())
-                        u.register_buffer("b12b", u.b12[q:].contiguous())
+                for k, v in weights.items():
+                    t = v.to(dt)
+                    if t.dim() == 2:  # noqa: PLR2004 - a 1 x 1 conv
+                        t = t[:, :, None, None].contiguous(memory_format=_CL)
+                    u.register_buffer(k, t.clone())
                 self.units.append(u)
-                self.meta.append((ds, q, cin_off, cin))
+                self.meta.append((blk.stride, q, cin_off))
                 # output physical map: P1 -> 2i, P2 -> 2i+1, B2 -> 2(h+i)+1, B1 -> 2(h+i)
                 pin = _halves(h, q, lambda i: 2 * i, lambda i: 2 * i + 1) + _halves(
                     h, q, lambda i, h=h: 2 * (h + i) + 1, lambda i, h=h: 2 * (h + i)
@@ -214,103 +200,22 @@ class FastShuffleNetV2(nn.Module):
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """Logits [N, classes] (fp16) from the fp32 NCHW image batch."""
-        if self.big:
-            return self._forward_big(x)
         x = self._stem(x)
-        for u, (ds, q, cin_off, cin) in zip(self._units(), self.meta, strict=True):
-            n, _, hh, ww = x.shape
-            ho, wo = ((hh + 1) // 2, (ww + 1) // 2) if ds else (hh, ww)
-            out = torch.empty((n, 4 * q, ho, wo), device=x.device, dtype=x.dtype, memory_format=_CL)
-            if ds:
-                ops.mbconv_into(
-                    x,
-                    None,
-                    None,
-                    u.wd1,
-                    u.bd1,
-                    u.w12,
-                    u.b12,
-                    [2, 2],
-                    [1, 1],
-                    [0, 0, 1],
-                    0,
-                    cin,
-                    out,
-                    u.colmap1,
-                    None,
-                    None,
-                )
-                ops.mbconv_into(
-                    x,
-                    u.w1,
-                    u.b1,
-                    u.wd,
-                    u.bd,
-                    u.w2,
-                    u.b2,
-                    [2, 2],
-                    [1, 1],
-                    [1, 0, 1],
-                    cin_off,
-                    cin,
-                    out,
-                    u.colmap,
-                    None,
-                    None,
-                )
-            else:
-                ops.mbconv_into(
-                    x,
-                    u.w1,
-                    u.b1,
-                    u.wd,
-                    u.bd,
-                    u.w2,
-                    u.b2,
-                    [1, 1],
-                    [1, 1],
-                    [1, 0, 1],
-                    cin_off,
-                    cin,
-                    out,
-                    u.colmap,
-                    u.gsrc,
-                    u.gdst,
-                )
-            x = out
-        x = ops.conv_fused(x, self.w5, self.b5, None, [0, 0], [1, 1], 1)
-        return self.fc(x.mean((2, 3)))
-
-    def _forward_big(self, x: torch.Tensor) -> torch.Tensor:
-        x = self._stem(x)
-        for u, (ds, q, cin_off, cin) in zip(self._units(), self.meta, strict=True):
-            n, _, hh, ww = x.shape
-            if ds:
-                out = torch.empty(
-                    (n, 4 * q, (hh + 1) // 2, (ww + 1) // 2), device=x.device, dtype=x.dtype, memory_format=_CL
-                )
-                d1 = ops.dwconv(x, u.kd1, u.bd1c, [2, 2], [1, 1], 0)
-                ops.conv_fused_into(d1, u.k12a, u.b12a, None, [0, 0], [1, 1], 1, out[:, :q])
-                ops.conv_fused_into(d1, u.k12b, u.b12b, None, [0, 0], [1, 1], 1, out[:, 3 * q :])
-                h = ops.conv_fused(x, u.k1, u.b1, None, [0, 0], [1, 1], 1)
-                h = ops.dwconv(h, u.wd, u.bd, [2, 2], [1, 1], 0)
-            else:
-                out = torch.empty((n, 4 * q, hh, ww), device=x.device, dtype=x.dtype, memory_format=_CL)
-                h = ops.conv_fused(x[:, cin_off : cin_off + cin], u.k1, u.b1, None, [0, 0], [1, 1], 1)
-                h = ops.dwconv(h, u.wd, u.bd, [1, 1], [1, 1], 0)
+        for u, (step, q, cin_off) in zip(self._units(), self.meta, strict=True):
+            h = ops.conv_fused(x[:, cin_off:], u.w1, u.b1, None, [0, 0], [1, 1], ops.RELU)
+            h = ops.dwconv(h, u.wd, u.bd, [step, step], [1, 1], 0)
+            size = h.shape[0], 4 * q, *h.shape[2:]
+            out = torch.empty(size, device=x.device, dtype=h.dtype, memory_format=_CL)
+            ops.conv_fused(h, u.w2, u.b2, None, [0, 0], [1, 1], ops.RELU, out=out[:, q : 3 * q])
+            if step == 1:
                 ops.chan_gather(x, out, u.gsrc, u.gdst)
-            ops.conv_fused_into(h, u.k3, u.b2, None, [0, 0], [1, 1], 1, out[:, q : 3 * q])
+            else:
+                h = ops.dwconv(x, u.wd1, u.bd1, [step, step], [1, 1], 0)
+                ops.conv_fused(h, u.wp, u.bp, None, [0, 0], [1, 1], ops.RELU, out=out[:, :q])
+                ops.conv_fused(h, u.wb, u.bb, None, [0, 0], [1, 1], ops.RELU, out=out[:, 3 * q :])
             x = out
-        x = ops.conv_fused(x, self.w5, self.b5, None, [0, 0], [1, 1], 1)
+        x = ops.conv_fused(x, self.w5, self.b5, None, [0, 0], [1, 1], ops.RELU)
         return self.fc(x.mean((2, 3)))
-
-
-def build_shufflenet(tv: _Blk, device: torch.device) -> tuple[FastShuffleNetV2, FastShuffleNetV2]:
-    """(small-batch, big-batch) fast ShuffleNetV2 pair from a torchvision model (built from an fp32 CPU copy)."""
-    import copy  # noqa: PLC0415
-
-    cpu = copy.deepcopy(tv).float().eval().cpu()
-    return FastShuffleNetV2(cpu).to(device), FastShuffleNetV2(cpu, big=True).to(device)
 
 
 # --- EfficientViT LiteMLA (timm efficientvit_mit), kernels ------------------------------------------------------------
@@ -348,7 +253,7 @@ class FastLiteMLA(nn.Module):
         c = dw.weight.shape[0]
         self.k = dw.kernel_size[0]
         self.groups = gp.groups
-        self.register_buffer("wd", dw.weight.detach()[:, 0].permute(1, 2, 0).contiguous())
+        self.register_buffer("wd", ops.rsc(dw.weight))
         self.register_buffer("bd", dw.bias.detach() if dw.bias is not None else None)
         self.register_buffer("w2c", gp.weight.detach().contiguous(memory_format=_CL))  # [C, 32, 1, 1]
         self.register_buffer("b2g", gp.bias.detach() if gp.bias is not None else None)

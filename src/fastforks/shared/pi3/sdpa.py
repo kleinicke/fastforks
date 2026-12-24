@@ -19,7 +19,7 @@ def attention(
     if q.dtype != torch.bfloat16 or attn_mask is not None:
         backends = [SDPBackend.MATH, SDPBackend.EFFICIENT_ATTENTION]
     elif torch.backends.cuda.is_flash_attention_available():
-        backends = [SDPBackend.FLASH_ATTENTION]
+        backends = [SDPBackend.FLASH_ATTENTION, SDPBackend.EFFICIENT_ATTENTION]  # Turing cards have no flash
     else:  # Windows wheels have no flash: a FLASH-only list raised "No available kernel" there
         backends = [SDPBackend.EFFICIENT_ATTENTION, SDPBackend.MATH, SDPBackend.CUDNN_ATTENTION]
     with sdpa_kernel(backends):

@@ -1,10 +1,13 @@
-"""LocoTrack's 7 x 7 local sampling into correlation layout, its fused initial estimate, CMDTop's GroupNorm + ReLU."""
+"""LocoTrack's 7 x 7 local sampling into correlation layout, its fused initial estimate, CMDTop's GroupNorm + ReLU.
+
+Also TAPIR's temporal mixing (`temporal_mix`) and cost lookup (`map_points`), and AllTracker's (`windows`).
+"""
 
 from pathlib import Path
 
 import torch
 
-from fastforks._core.kernels import cubin_library
+from fastforks._core.kernels import cubin_library, linear
 
 SIGNATURES = {
     "sample_float": "pppiiiiillllll",
@@ -19,6 +22,9 @@ SIGNATURES = {
     "in_finish": "ppppp" + "iiif",
     "in_apply": "pppiil",
     "add_layer_norm_half": "pppppiif",
+    "temporal_mix": "pppplii",
+    "windows": "ppp" + "liii" + "f",
+    "map_points": "ppp" + "liii",
 }
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 
@@ -220,11 +226,6 @@ def group_norm_relu(x: torch.Tensor, norm: Norm, *, a: int = 1) -> torch.Tensor:
     return x
 
 
-def has_add_layer_norm(device: torch.device) -> bool:
-    """Whether this device's build has `add_layer_norm_half`."""
-    return "add_layer_norm_half" in load(device).symbols
-
-
 def add_layer_norm(h: torch.Tensor, y: torch.Tensor | None, ln: torch.nn.LayerNorm) -> torch.Tensor:
     """`h += y` in place (float32 `[..., C]`, fp16 `y`), then `ln(h)` in fp16: the pre-LayerNorm residual step.
 
@@ -261,4 +262,51 @@ def add_layer_norm(h: torch.Tensor, y: torch.Tensor | None, ln: torch.nn.LayerNo
             c,
             ln.eps,
         )
+    return out
+
+
+def temporal_mix(x: torch.Tensor, z: torch.Tensor, taps: torch.Tensor) -> torch.Tensor:
+    """`x + sum_i conv(gelu(conv(z, w1_i) + b1_i), w2_i) + b2_i`, 4 depthwise 3-tap chains a channel along T.
+
+    fp16 `[N, T, C]` maps, the GELU in its tanh form, zero padding, one rounding. `taps` `[29, C]` fp16: `w1_i` (3),
+    `b1_i`, `w2_i` (3) for each chain, then the sum of the `b2_i`.
+    """
+    n, t, c = x.shape
+    if (
+        any(a.dtype != torch.float16 or not a.is_contiguous() or a.data_ptr() % 8 for a in (x, z, taps))
+        or z.shape != x.shape
+        or taps.shape != (29, c)
+        or c % 4
+    ):
+        msg = "Expected contiguous fp16 [N, T, C] maps, C % 4 == 0, and fp16 taps [29, C]"
+        raise ValueError(msg)
+    y = torch.empty_like(x)
+    if x.numel():
+        count = n * (c // 4)
+        load(x.device).launch("temporal_mix", (-(-count // 256), 1, 1), (256, 1, 1), x, z, taps, y, count, t, c)
+    return y
+
+
+def windows(levels: list[torch.Tensor], centres: torch.Tensor, channels: int) -> torch.Tensor:
+    """The 9 x 9 bilinear samples, x offset first, of the fp16 maps `[P, 1, h, w]` around `[P, 2]` fp32 (x, y) centres.
+
+    Samples outside a map take its edge. Level `i` is at `centres / 2**i`; `[P, channels]` with zeros behind the levels.
+    """
+    count = centres.shape[0]
+    out = centres.new_empty((count, channels), dtype=torch.float16)
+    k = load(centres.device)
+    centres = centres.contiguous()
+    for i, maps in enumerate(levels):
+        size = (count, *maps.shape[-2:], channels, 0.5**i)
+        k.launch("windows", (-(-count // 28), 1, 1), (9, 28, 1), maps.contiguous(), centres, out[:, 81 * i :], *size)
+    out[:, 81 * len(levels) :] = 0
+    return out
+
+
+def map_points(maps: torch.Tensor, grid: torch.Tensor) -> torch.Tensor:
+    """`grid_sample(align_corners=False)` of fp16 maps `[N, h, w]` at fp32 points `[N, P, 2]`: fp16 `[N, P]`."""
+    out = maps.new_empty(grid.shape[:2])
+    if out.numel():
+        size = out.numel(), out.shape[1], *maps.shape[1:]
+        load(maps.device).launch("map_points", *linear(out.numel()), maps.contiguous(), grid.contiguous(), out, *size)
     return out

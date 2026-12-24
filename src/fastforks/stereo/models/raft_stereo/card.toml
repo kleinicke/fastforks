@@ -31,7 +31,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["raft", "cutlass_conv", "cudnn_hacc"]
+kernels = ["raft", "cudnn_hacc", "fvm_conv", "gru_conv"]
 mps_kernels = ["stereo_metal"]
 mlx_kernels = ["conv_mlx", "graph_mlx"]
 mlx_dtypes = ["float32", "float16"]

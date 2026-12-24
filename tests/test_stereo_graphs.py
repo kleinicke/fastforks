@@ -17,9 +17,8 @@ pytestmark = [pytest.mark.model, pytest.mark.gpu]
 
 
 @pytest.fixture(autouse=True)
-def _plans_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
-    """cuDNN plans on a geometry's first call, graphs on a shape's second (the default is its 4th)."""
-    monkeypatch.setattr(cudnn_hacc, "BUILD_AFTER", 0)
+def _graphs_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Graphs on a shape's second call (the default is its 4th)."""
     monkeypatch.setattr(cudnn_hacc, "CAPTURE_AFTER", 1)
 
 

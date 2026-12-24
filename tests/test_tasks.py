@@ -1278,6 +1278,20 @@ def test_seginfer_eomt_windows(length, crop, want):
     assert starts[-1] + min(crop, length) == length
 
 
+def test_eomt_joins_its_windows_as_the_mean_where_they_overlap():
+    from fastforks.segmentation.models.eomt.model import _joined  # noqa: PLC0415
+
+    x, ys, xs = torch.rand(2, 3, 23, 16), [0, 6, 13], [0, 6]
+    windows, total, count = [], torch.zeros_like(x), torch.zeros_like(x)
+    for i, y in enumerate(ys):
+        for j, z in enumerate(xs):
+            windows.append(w := x[..., y : y + 10, z : z + 10] + i + j)
+            total[..., y : y + 10, z : z + 10] += w
+            count[..., y : y + 10, z : z + 10] += 1
+    got = _joined([_joined(windows[i : i + 2], xs, 3) for i in range(0, 6, 2)], ys, 2)
+    torch.testing.assert_close(got, total / count)
+
+
 @pytest.mark.parametrize(
     ("hw", "crop", "stride"),
     [((37, 53), (16, 16), (12, 12)), ((10, 9), (16, 16), (8, 8)), ((33, 17), (16, 8), (10, 5))],

@@ -1,9 +1,8 @@
-"""HITNet kernels path: fp16-accumulate fused convolutions and fused cost kernels (any size, nothing compiled per size).
+"""HITNet kernels path: fused convolutions and fused cost kernels (any size, nothing compiled per size).
 
 The same network and weights as `net/hitnet.py`; what changes:
-  - convolutions with 8 | C: `hitnet_conv` (CUTLASS implicit GEMM, fp16 accumulation, dilation supported) with
-    bias, residual and LeakyReLU(0.2) in the epilogue; output channels are zero-padded to a multiple of 8 (sliced off
-    afterwards). The 13-channel hypothesis convolution stays on cuDNN under autocast.
+  - convolutions with 8 | C are one kernel with bias, residual and LeakyReLU(0.2) (`conv_ops.FusedConv`). The
+    13-channel hypothesis convolution stays on cuDNN under autocast.
   - the full-resolution head: the first feature convolution reads the raw images and does the padding, gray
     conversion and scaling itself (`img_conv3`); the 2x2 transposed convolutions + LeakyReLU write their cropped
     output straight into the skip concatenation (`deconv2x2`).
@@ -20,8 +19,8 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from fastforks.kernels import hitnet, hitnet_conv
-from fastforks.kernels.hitnet_conv import FusedConv
+from fastforks._optimize.conv_ops import FusedConv
+from fastforks.kernels import fvm_conv, hitnet
 
 from .net.hitnet import HYP, HITNet, LevelInit, LevelProp, Refinement, ResBlock, ResNet, upsample_hyp
 
@@ -82,15 +81,15 @@ def _grid(total: int) -> tuple[tuple[int, int, int], tuple[int, int, int]]:
 class KernelsHITNet:
     """The network of a `HITNet` on the fused kernels."""
 
-    def __init__(self, net: HITNet, device: torch.device, *, acc32: bool = False) -> None:
-        """Load the kernel libraries for `device`; `acc32`: the fused convolutions accumulate in fp32.
+    def __init__(self, net: HITNet, device: torch.device, *, exact: bool = False) -> None:
+        """Load the kernel libraries for `device`; `exact`: see `conv_ops.conv_fused`.
 
-        Raises `KernelUnavailableError` when there is no binary.
+        Raises:
+            KernelUnavailableError: There is no binary for it.
         """
-        self.net = net
-        self.acc32 = acc32
+        self.net, self.exact = net, exact
         self.k: CubinModule = hitnet.load(device)
-        self.lib = hitnet_conv.load(device)
+        fvm_conv.load(device)
         self._conv: dict[int, FusedConv] = {}
         self._first: dict[int, FusedConv] = {}
         fe = net.fe
@@ -124,14 +123,14 @@ class KernelsHITNet:
         conv = cast("nn.Conv2d", conv)
         f = self._conv.get(id(conv))
         if f is None:
-            f = self._conv[id(conv)] = FusedConv(conv, self.lib, acc32=self.acc32)
+            f = self._conv[id(conv)] = FusedConv(conv, exact=self.exact)
         return f
 
     def fc_first(self, conv: nn.Module) -> FusedConv:
         """The fused wrapper of `conv` cut to its first output channel (built once)."""
         f = self._first.get(id(conv))
         if f is None:
-            f = self._first[id(conv)] = FusedConv(cast("nn.Conv2d", conv), self.lib, out=1, acc32=self.acc32)
+            f = self._first[id(conv)] = FusedConv(cast("nn.Conv2d", conv), out=1, exact=self.exact)
         return f
 
     def resnet(self, net: nn.Module, x: torch.Tensor, *, first: bool = False) -> torch.Tensor:
@@ -141,7 +140,7 @@ class KernelsHITNet:
         for r in net.res:
             block = cast("ResBlock", r)
             x = self.fc(block.conv2)(self.fc(block.conv1)(x), res=x)
-        return (self.fc_first if first else self.fc)(net.convn)(x, act=hitnet_conv.ACT_NONE)
+        return (self.fc_first if first else self.fc)(net.convn)(x, act=0)
 
     def deconv_into(self, i: int, x: torch.Tensor, out: torch.Tensor, skip: torch.Tensor | None = None) -> None:
         """`out[:, :K] = lrelu(conv_upsample[i](x))` cropped to `out`, `out[:, K:] = skip` (channels-last buffers)."""

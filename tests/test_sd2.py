@@ -27,10 +27,15 @@ def test_replay_keeps_every_seeded_draw_when_a_module_changes_size() -> None:
 
 @torch.inference_mode()
 def test_constant_projections_are_only_released_for_owned_unets(monkeypatch: pytest.MonkeyPatch) -> None:
-    def conv(_self: Fast, x: torch.Tensor, c: torch.nn.Conv2d, bias: torch.Tensor | None = None) -> torch.Tensor:
-        return torch.nn.functional.conv2d(
-            x, c.weight, c.bias if bias is None else bias, c.stride, c.padding, c.dilation
-        )
+    def conv(
+        _self: Fast,
+        x: torch.Tensor,
+        c: torch.nn.Conv2d,
+        bias: torch.Tensor | None = None,
+        res: torch.Tensor | float = 0,
+    ) -> torch.Tensor:
+        b = c.bias if bias is None else bias
+        return torch.nn.functional.conv2d(x, c.weight, b, c.stride, c.padding, c.dilation) + res
 
     # Exercise the fixed-prompt path on CPU with the same layout and bias inputs.
     monkeypatch.setattr(Fast, "conv", conv)

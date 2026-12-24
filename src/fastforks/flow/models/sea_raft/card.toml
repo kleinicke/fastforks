@@ -38,7 +38,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["raft_flow", "cutlass_conv", "cudnn_hacc"]
+kernels = ["raft_flow", "fvm_conv", "dw_conv", "torch_ln"]
 mps_kernels = ["flow_metal"]  # correlation window lookup without the volume
 
 [[papers]]

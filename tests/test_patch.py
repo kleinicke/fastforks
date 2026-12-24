@@ -141,7 +141,7 @@ def test_fast_vit_no_reference_cycle(gc_off):
     from fastforks.shared.depth_anything_v2.net.dinov2 import DinoVisionTransformer  # noqa: PLC0415
 
     vit = DinoVisionTransformer(img_size=28, patch_size=14, embed_dim=64, depth=1, num_heads=1, block_chunks=0)
-    fast = use_fast_vit(vit)
+    fast = use_fast_vit(vit, fused=None)
     assert fast.vit is vit
     ref = weakref.ref(vit)
     del vit
@@ -159,7 +159,7 @@ def test_fast_vit_subclasses_hold_the_vit():
         return DinoVisionTransformer(img_size=28, patch_size=14, embed_dim=64, depth=1, num_heads=1, block_chunks=0)
 
     vit = tiny()
-    fast = FastViT(vit, "hh", None)
+    fast = FastViT(vit, "hh")
     ref = weakref.ref(vit)
     del vit
     assert fast.vit is ref()
@@ -169,14 +169,14 @@ def test_fast_vit_subclasses_hold_the_vit():
 
 
 @pytest.mark.gpu
-@pytest.mark.parametrize(("ffn", "ratio"), [("mlp", 4), ("swiglu", 4), ("mlp", 64)])  # 64: FFN output with DEEP_K
-def test_fast_vit_fused_blocks_match_cublas(ffn, ratio):
-    """`FastViT(fused=...)`: calls of `FUSED_ROWS` tokens and more run the fused GEMMs, to the cuBLAS blocks' values."""
+@pytest.mark.parametrize(("ffn", "ratio"), [("mlp", 4), ("swiglu", 4), ("mlp", 64)])  # 64: 8192 deep sums
+def test_fast_vit_fused_blocks_run_every_gemm(ffn, ratio):
+    """`FastViT(fused=...)`: all block GEMMs run fused, no further from float32 than the cuBLAS blocks."""
     import copy  # noqa: PLC0415
 
-    from fastforks.kernels.dpt_fused import DEEP_K, DptFused  # noqa: PLC0415 - needs the GPU library
+    from fastforks.kernels import vit_gemm  # noqa: PLC0415 - needs the GPU library
+    from fastforks.kernels.dpt_fused import DptFused  # noqa: PLC0415 - needs the GPU library
     from fastforks.shared.depth_anything_v2 import FastViT  # noqa: PLC0415 - needs the DINOv2 net
-    from fastforks.shared.depth_anything_v2.fast_vit import FUSED_ROWS  # noqa: PLC0415
     from fastforks.shared.depth_anything_v2.net.dinov2 import DinoVisionTransformer  # noqa: PLC0415
 
     torch.manual_seed(0)
@@ -185,27 +185,27 @@ def test_fast_vit_fused_blocks_match_cublas(ffn, ratio):
         init_values=0.5, block_chunks=0,
     )  # fmt: skip
     dev = torch.device("cuda")
-    from fastforks.kernels import vit_gemm  # noqa: PLC0415 - needs the GPU library
-
+    ref = copy.deepcopy(vit).to(dev).eval()
     glu = vit_gemm.load(dev)
-    plain = FastViT(copy.deepcopy(vit), "ff", None, swiglu=glu)
     kern, calls = DptFused(dev), []
     gemm = kern.gemm
     kern.gemm = lambda *a, **k: calls.append(1) or gemm(*a, **k)
-    fused = FastViT(vit, "ff", None, swiglu=glu, fused=kern)
+    plain = FastViT(copy.deepcopy(vit), "ff", swiglu=glu)
+    fused = FastViT(vit, "ff", swiglu=glu, fused=kern)
     for f in (plain, fused):
         f.vit, f.pos_fp32 = f.vit.to(dev), f.pos_fp32.to(dev)
     with torch.inference_mode():
-        small = torch.randn(1, 3, 14 * 8, 14 * 12, device=dev).half()  # 97 tokens: the cuBLAS blocks in both
-        assert torch.equal(fused.get_intermediate_layers(small)[0], plain.get_intermediate_layers(small)[0])
-        assert not calls
-        big = torch.randn(1, 3, 14 * 23, 14 * 23, device=dev).half()
-        assert FUSED_ROWS <= 23 * 23 + 1
-        got, want = fused.get_intermediate_layers(big)[0].float(), plain.get_intermediate_layers(big)[0].float()
-    # FFN outputs with DEEP_K inputs stay in cuBLAS; the SwiGLU input projection runs on vit_gemm, not DptFused
-    assert len(calls) == 3 * (3 if ffn == "swiglu" or ratio * 128 >= DEEP_K else 4)
-    # measured: bit-equal with the GELU FFN, 1.8e-5 with SwiGLU
-    assert ((got - want).abs().mean() / want.abs().mean()).item() < 2.7e-5
+        errors = []
+        for h, w in ((8, 12), (23, 23)) * 4:
+            x = torch.randn(1, 3, 14 * h, 14 * w, device=dev).half()
+            calls.clear()
+            want = ref.get_intermediate_layers(x.float())[0]
+            errors.append(
+                [(f.get_intermediate_layers(x)[0].float() - want).norm() / want.norm() for f in (plain, fused)]
+            )
+            assert len(calls) == 3 * (3 if ffn == "swiglu" else 4)  # the SwiGLU input projection runs on vit_gemm
+        cublas, ours = map(sum, zip(*errors, strict=True))
+        assert ours < 1.02 * cublas  # storing fp16 dominates the shallow sums: within 1 % on an RTX 5060 Ti
 
 
 def test_defom_max_encoder_fuses_all_resblocks():
@@ -213,8 +213,8 @@ def test_defom_max_encoder_fuses_all_resblocks():
     from fastforks.stereo.models.defom_stereo.kernels.encoder import optimize_encoder  # noqa: PLC0415 - DEFOM only
     from fastforks.stereo.models.defom_stereo.net.extractor import BasicEncoder  # noqa: PLC0415
 
-    info = optimize_encoder(BasicEncoder(64, output_dim=256, norm_fn="instance", downsample=2), keep_bf16=("convd",))
-    assert info["fused_blocks"] == 6, info
+    info = optimize_encoder(BasicEncoder(64, output_dim=256, norm_fn="instance", downsample=2))
+    assert info["blocks"] == 6, info
     assert info["instance_norm"] > 0, info
 
 

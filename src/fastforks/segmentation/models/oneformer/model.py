@@ -9,7 +9,7 @@ sigmoid(mask_q)`. The task input is the tokenised "the task is semantic" (the au
 The network runs through `fastforks.shared.maskformer` (gather-based Swin windows, SDPA): `portable` in plain PyTorch
 (fp16 with channels-last convs on CUDA; the query transformer stays float32, its task token computed once in
 float32), `kernels` adds the `fvm_seg` kernels (Swin LayerNorm + window gathers, fused multi-scale deformable attention)
-and fp16-accumulate GEMMs; with `mask_up` one kernel forms the scores or labels per output tile (both
+and fused GEMMs; with `mask_up` one kernel forms the scores or labels per output tile (both
 resizes and the sigmoid bit-identical, the class sums on the tensor cores) without the image-size masks; beyond its
 limits it forms the activated masks per row block.
 """
@@ -173,7 +173,7 @@ class Portable(Runner):
 
 
 class Kernels(Portable):
-    """`fvm_seg` kernels (Swin LayerNorm + window gathers, multi-scale deformable attention), fp16-accumulate GEMMs."""
+    """`fvm_seg` kernels (Swin LayerNorm + window gathers, multi-scale deformable attention), fused GEMMs."""
 
     kernels = True
     module = Runner.module
@@ -182,6 +182,11 @@ class Kernels(Portable):
         """Build the network: Swin on `vit_gemm` / gated `swin_attn`, `group_silu` GroupNorms."""
         super().__init__(ctx)
         self.net.use_kernel_libs(ctx.card.kernel_libs_on(ctx.device), ctx.device)
+
+    def release_graphs(self) -> None:
+        """Free the CUDA graphs and their memory pool."""
+        if self.net.graphs is not None:
+            self.net.graphs.release()
 
 
 RUNNERS = {

@@ -24,13 +24,12 @@ from .nodes import (
     _mm,
     _Node,
     _out_device,
+    check_model,
     each,
-    labels,
     load,
     model_id,
     model_input,
     node_errors,
-    unlisted,
 )
 from .nodes_geometry import _folder
 from .nodes_scene import _MODEL_3D_TIP, file_3d
@@ -605,10 +604,7 @@ class TwoPhotoDepth(_Pipeline):
         """The stereo model and backend as every pipeline node, then the matcher."""
         if (msg := super().VALIDATE_INPUTS(model, backend)) is not True:
             return msg
-        helper = cls.dropdowns()["matcher"]
-        if matcher is not None and model_id(matcher) not in {model_id(e) for e in labels(helper.ids())}:
-            return unlisted(matcher, helper)
-        return True
+        return check_model(matcher, cls.dropdowns()["matcher"])
 
     def run(  # noqa: PLR0913 - the node's inputs
         self,

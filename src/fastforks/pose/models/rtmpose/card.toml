@@ -2,7 +2,7 @@ schema = 2
 name = "RTMPose"
 summary = "RTMPose (Jiang et al. 2023): real-time top-down 2D human pose from OpenMMLab: a CSPNeXt CNN backbone and a SimCC head (a gated attention unit over one token per keypoint, then x and y classified as 1D bins at half-pixel resolution, no heatmaps). The body7 checkpoints (trained on seven public pose datasets) return the 17 COCO keypoints; the DWPose ones (Yang et al. 2023, distilled on COCO-WholeBody + UBody, the pose model of ControlNet's openpose preprocessors) the 133 COCO-WholeBody keypoints (body, feet, face, both hands). The RTMW ones (Jiang et al. 2024: a PAFPN neck and a two-scale head on the same backbone, trained on 14 datasets) return the same 133 keypoints more accurately. More model-zoo checkpoints of the same network: `-halpe26` (body + feet, 26 keypoints), `-hand5` (21 keypoints of a hand box), `-face6` (106 face landmarks of a face box) and `-ap10k` (17 keypoints of an animal box). Takes person boxes (e.g. from `fastforks.detection`) and crops each at 256 x 192 (or 384 x 288; hand, face and animal boxes: 256 x 256); vendored from mmpose (no mmpose / mmcv dependency). The portable `module()` maps crops to SimCC logits."
 tier = "stable"
-uses = ["cspnext", "cuda_graphs", "mlx_port", "mlx_wrap", "padded_conv", "precise_conv", "topdown"]  # shared modules imported directly by this family
+uses = ["cspnext", "cuda_graphs", "mlx_port", "mlx_wrap", "topdown"]  # shared modules imported directly by this family
 outputs = ["keypoints", "keypoint_scores", "boxes", "scores"]
 
 [upstream]
@@ -29,7 +29,6 @@ widen = 0.75
 keypoints = 17
 height = 256
 width = 192
-conv_accumulation_channels = 0  # kernels: zero keeps the standard fp16 accumulation recipe
 neck = false  # true: RTMW (PAFPN neck + two-scale head)
 
 [modes.portable]
@@ -38,7 +37,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["pose_warp", "cudnn_hacc", "fvm_conv", "fvm_extra", "fvm_mb", "fvm_r3"]  # the CSPNeXt backbone through fastforks._optimize (fused conv + SiLU, residual, concat); fp16 SimCC head
+kernels = ["pose_warp", "cudnn_hacc", "fvm_conv", "fvm_extra", "fvm_mb", "fvm_r3", "dw_conv", "torch_resize"]  # the CSPNeXt backbone through fastforks._optimize (fused conv + SiLU, residual, concat); fp16 SimCC head
 mps_kernels = ["pose_metal"]  # the OpenCV-style crops in one pass (the network: portable; fp16 is not faster on MPS)
 mps_dtype = "float32"  # fp16 is not faster on MPS and moves unsure keypoints more (dwpose-l: up to 81 px)
 
@@ -170,7 +169,7 @@ weights = [{ name = "rtmw-l-cocktail14-384x288.pth", size = 230299153, sha256 = 
 [[variants]]
 id = "rtmw-x-384"  # RTMW-x, 384 x 288; COCO-WholeBody val whole-body AP 70.2
 revision = 1
-params = { deepen = 1.33, widen = 1.25, height = 384, width = 288, keypoints = 133, neck = true, conv_accumulation_channels = 64 }
+params = { deepen = 1.33, widen = 1.25, height = 384, width = 288, keypoints = 133, neck = true }
 output = { label_set = "coco-wholebody-133" }
 licence = { training_data = ["coco-wholebody", "ubody", "aic", "crowdpose", "mpii", "jhmdb", "halpe", "posetrack18", "coco", "imagenet-1k"], training_note = "Cocktail14: AI Challenger, CrowdPose, MPII, sub-JHMDB, Halpe, PoseTrack18, COCO-WholeBody, UBody, Human-Art, WFLW, 300W, COFW, LaPa and InterHand2.6M (the last six are not in the dataset list; several are research-only); the CSPNeXt backbone was pre-trained on ImageNet-1k and on body / whole-body keypoints" }
 weights = [{ name = "rtmw-x-cocktail14-384x288.pth", size = 369720404, sha256 = "f840f2044fe46cb3821b7cea86be83e1f6cba406ccd28f5475ac010412dcda95", url = "https://download.openmmlab.com/mmpose/v1/projects/rtmw/rtmw-x_simcc-cocktail14_pt-ucoco_270e-384x288-f840f204_20231122.pth" }]

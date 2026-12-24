@@ -11,12 +11,11 @@ import torch
 from fastforks import interpolation
 from fastforks._core import registry
 from fastforks._core.bench import synthetic_pair
-from fastforks._core.cards import ModelCard
 from fastforks._core.errors import InputError
 from fastforks.interpolation.models.rife import model as rife
 from fastforks.interpolation.models.rife.model import _interpolate
 from fastforks.interpolation.models.rife.net import IFNet
-from fastforks.kernels import ema_warp
+from fastforks.kernels import cudnn_hacc, ema_warp
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -98,20 +97,18 @@ def test_kernels_captures_its_graph(weights: Path) -> None:
 @pytest.mark.gpu
 @pytest.mark.slow
 @pytest.mark.usefixtures("graph_lifecycle")
-def test_hitnet_conv_leaky_convs_match_cudnn(weights: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Card listing `hitnet_conv`: the IFBlock convs of >= 32 channels run conv + bias (+ residual) + leaky as one."""
+def test_fused_leaky_convs_match_portable(weights: Path) -> None:
+    """The IFBlock convs run conv + bias (+ residual) + leaky as one kernel each."""
     if not torch.cuda.is_available():
         pytest.skip("no CUDA")
     a, b = synthetic_pair(256, 384, torch.device("cuda"), shift=3)
-    want = interpolation.load("rife-4.25", weights=weights, mode="kernels", device="cuda")(a, b).frame
-    libs = ModelCard.kernel_libs_on
-    monkeypatch.setattr(ModelCard, "kernel_libs_on", lambda card, device: (*libs(card, device), "hitnet_conv"))
+    want = interpolation.load("rife-4.25", weights=weights, mode="portable", device="cuda")(a, b).frame
     model = interpolation.load("rife-4.25", weights=weights, mode="kernels", device="cuda")
     fused = [dict(getattr(type(m), "_fastforks_methods", ())).get("forward") for m in model._runner.net.modules()]
-    assert fused.count(rife._hc_res) == sum(isinstance(m, rife.ResConv) for m in model._runner.net.modules())  # c4 32
-    assert rife._hc_leaky in fused
+    assert fused.count(rife._leaky_res) == sum(isinstance(m, rife.ResConv) for m in model._runner.net.modules())
+    assert cudnn_hacc._sequential in fused
     got = model(a, b).frame
-    assert (got - want).abs().mean() < 1e-3  # fp16 accumulation in both; only the summation order differs
+    assert (got - want).abs().mean() < 1e-3
 
 
 def test_folded_residual_scale_survives_reload() -> None:
@@ -212,14 +209,13 @@ def test_flow_input_is_the_staged_block_input(before: tuple[int, ...], scale: in
 
 @pytest.mark.gpu
 def test_flow_prediction_and_blend_match_the_staged_output() -> None:
-    """The gather of the parity conv is `PixelShuffle(2)(deconv(x))`; the blend is upstream's warp and lerp."""
+    """The gather of the four phases is `PixelShuffle(2)(deconv(x))`; the blend is upstream's warp and lerp."""
     frames, _, predictions = _flow_block_case((16, 8, 4, 2))
     rng = torch.Generator("cuda").manual_seed(6)
     deconv = torch.nn.ConvTranspose2d(8, 52, 4, 2, 1).cuda().half()
     x = torch.randn(2, 8, 16, 96, device="cuda", generator=rng).half().to(memory_format=torch.channels_last)
-    rife._to_parity(deconv)
     with torch.inference_mode():
-        z = rife._parity_conv(deconv, x)
+        z = torch.nn.functional.conv2d(x, rife._parity_weight(deconv.weight), deconv.bias.repeat(4), padding=1)
         want = torch.nn.functional.pixel_shuffle(deconv.float()(x.float()), 2)
         last = ema_warp.flow_prediction(z)
         torch.testing.assert_close(last[:, :13].float(), want, rtol=0, atol=2e-3)

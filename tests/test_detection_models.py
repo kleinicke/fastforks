@@ -365,13 +365,13 @@ def test_upsample2x_equals_nearest_interpolate(hw: tuple[int, int], channels_las
 @pytest.mark.parametrize("depthwise", [False, True])
 @pytest.mark.parametrize(("k", "stride"), [(1, 1), (3, 1), (3, 2)])
 def test_conv_silu_matches_conv_then_silu(depthwise: bool, k: int, stride: int) -> None:  # noqa: FBT001 - parametrized
-    """`conv_silu` (fvm epilogue / depthwise kernel; RT-DETR, D-FINE) = `silu(conv(x))` of the same convs in fp16."""
+    """`conv_silu` (dense and depthwise kernel; RT-DETR, D-FINE) = `silu(conv(x))` of the same convs in fp16."""
     _cuda("cuda")
-    from fastforks.detection._convs import Convs, DepthwiseConvs, FusedConvs  # noqa: PLC0415
+    from fastforks.detection._convs import Convs, FusedConvs  # noqa: PLC0415
     from fastforks.kernels import cudnn_hacc  # noqa: PLC0415
 
     dev = torch.device("cuda")
-    cv = (DepthwiseConvs if depthwise else FusedConvs)(cudnn_hacc.load(dev), dev)
+    cv = FusedConvs(cudnn_hacc.load(dev), dev)
     torch.manual_seed(k + stride)
     conv = torch.nn.Conv2d(64, 64, k, stride, k // 2, groups=64 if depthwise else 1)
     conv = conv.to(dev, torch.float16, memory_format=torch.channels_last)  # as the runners prepare it

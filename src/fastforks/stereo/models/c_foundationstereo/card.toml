@@ -3,7 +3,7 @@ name = "C-FoundationStereo"
 summary = "NVIDIA's commercially licensed FoundationStereo releases (TAO code): C-FoundationStereo-S (DepthAnything-ViT-S + CNN features, 3D cost-volume filtering with disparity transformer, ConvGRU, 22 iterations), the distilled C-Fast-FoundationStereo (EdgeNeXt features, 8 iterations) and the same network with the research checkpoint (Fast-FoundationStereo)."
 tier = "stable"
 outputs = ["disparity"]
-uses = ["bn_fold", "cnn_kernels", "cuda_graphs", "depth_anything_v2", "edgenext", "igev_blocks", "mlx_foundationstereo", "mlx_wrap", "sdpa"]  # fastforks.shared modules this family imports
+uses = ["bn_fold", "cnn_kernels", "cuda_graphs", "depth_anything_v2", "edgenext", "foundation_update", "igev_blocks", "mlx_foundationstereo", "mlx_wrap"]  # fastforks.shared modules this family imports
 limitations = [
   "ONNX export needs torch >= 2.14 (older exporters fail on this network).",
 ]
@@ -49,7 +49,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["igev", "cutlass_conv", "cudnn_hacc", "fastbb", "fs", "fs_cutlass", "cfs", "ffs_cutlass", "stereo_ops"]
+kernels = ["igev", "cudnn_hacc", "fvm_conv", "fastbb", "fs", "cfs", "ffs_cutlass", "stereo_ops", "gru_conv", "dpt_fused", "torch_ln", "flash_hacc", "dw_conv", "torch_resize"]
 
 [[papers]]
 title = "FoundationStereo: Zero-Shot Stereo Matching"

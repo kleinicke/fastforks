@@ -42,17 +42,9 @@ mps_dtypes = ["float32", "float16"]
 [modes.kernels]
 mlx_kernels = ["cnn_mlx"]
 mlx_dtypes = ["float32", "float16"]
-# Own runner (model.py), measured on an RTX 5060 Ti against the generic `_optimize` ConvNeXt path (what ConvNeXt V2
-# gets: fused GEMMs with the LayerScale folded into the second one, fvm depthwise conv, one CUDA graph):
-#   kept: fvm_seg LayerNorm (0-4 % at batch 1, 7-13 % at batch 8), fused stem / downsampling convolutions (1-2 %),
-#     cuBLAS for GEMMs of <= 600 rows (7-12 % at batch 1), cuDNN depthwise conv for maps of <= 256 rows (3-7 % at
-#     batch 1 of the 224 variants).
-#   not kept: fp32-accumulate second GEMM for wide layers (no accuracy gain, Large 3.45 -> 3.88 ms), cuBLAS above 600
-#     rows (slower at batch 8), cuDNN depthwise conv everywhere (wins at batch 8, loses at batch 4 and at 384).
-#   LayerNorm fused into the depthwise conv would need a new kernel (the norm needs the whole channel vector of a
-#     pixel, the conv writes channel by channel): not built.
+# Own runner (`shared.convnext_trunk`): faster than the generic `_optimize` path, which ConvNeXt V2 gets.
 # Datacenter tuning ideas and measurement limits: docs/plans/datacenter-tuning.md.
-kernels = ["fs", "fvm_conv", "fvm_seg"]  # _optimize.conv_ops (fvm_conv) + fvm_seg: the only libraries this family imports
+kernels = ["dw_conv", "fvm_conv", "fvm_seg", "torch_ln", "torch_resize"]  # _optimize.conv_ops (fvm_conv) + fvm_seg: the only libraries this family imports
 
 [output]
 label_set = "imagenet-1k"

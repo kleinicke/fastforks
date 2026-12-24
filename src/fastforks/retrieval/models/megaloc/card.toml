@@ -35,7 +35,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["fastbb", "dpt_fused"]
+kernels = ["fastbb", "dpt_fused", "fvm_conv", "torch_ln", "torch_resize"]
 
 [[papers]]
 title = "MegaLoc: One Retrieval to Place Them All"

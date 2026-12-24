@@ -2,8 +2,8 @@
 
 Conventions (as the DINOv3 backbone): a shape is captured after `capture_after` eager calls (at least 1, so one-off
 shapes never capture; default 1: on its second call. All calls for a key within its first inference request run
-eagerly, even when one request repeats the same shape internally. Models on `cudnn_hacc` plans capture on the 4th
-call, so a stream of new sizes seen 1-3 times captures nothing. When the cache is full a
+eagerly, even when one request repeats the same shape internally. Models with `cudnn_hacc.capture_after()` capture on
+the 4th call, so a stream of new sizes seen 1-3 times captures nothing. When the cache is full a
 graph unused for `stale` graph-sized calls makes room, else the new shape runs eagerly; a capture failure (OOM,
 unsupported op) is logged as a warning, marks the shape eager for good and frees what the capture allocated before the
 capture ends (required by the `cudaMallocAsync` allocator, see `free_captured`); a capture (failed or not) empties the
@@ -83,13 +83,13 @@ def count_replays() -> Generator[list[int], None, None]:
 
 _FAILED = 256  # fixed: shapes remembered as not capturable
 _LARGER = 2  # fixed: a new shape this many times larger than every held graph's input frees the graphs
-_EAGER_RUNS = 2  # fixed: timed eager calls per shape; the faster one counts (the first may build plans)
+_EAGER_RUNS = 2  # fixed: timed eager calls per shape; the faster one counts (the first may set things up)
 _SETTLE_RUNS = 5  # fixed: untimed first replays: a power-limited GPU runs up to 25 % faster after a capture's pause
 _REPLAY_RUNS = 3  # fixed: timed replays before a graph that saves too little is dropped
 _LAUNCH_BOUND = 2.0  # fixed: an eager call of more GPU time than this many times its launch time hardly waited
 _WORTH = 0.95  # fixed: a replay slower than this share of the eager call is not worth a graph's memory
 _MEMORY_SHARE = 10  # fixed: a graph pool takes at most 1 / this of the device memory and leaves as much free
-GRAPH_CALLS = 15  # calls of one input size after which its graph is captured and judged (3 eager for cuDNN plans)
+GRAPH_CALLS = 15  # calls of one input size after which its graph is captured and judged
 _PATIENCE = (4, 64)  # fixed: first and largest number of extra eager calls after a graph that did not pay off
 
 # serialises the warm-ups + captures on the shared capture stream (reentrant: a captured forward may hold it again)
@@ -556,12 +556,16 @@ class GraphCache:
             count[0] += 1
         return _copy(out) if post is None else post(out)
 
+    def measures(self) -> bool:
+        """Whether timing decides which shapes get a graph; else every repeated one does (Windows, forced admission)."""
+        return self._measure and sys.platform == "linux" and _GRAPH_ADMISSION.get() is None
+
     def _trial(self, key: Hashable, *, idle: bool) -> _Trial | None:
-        """The measurements of `key`, or None where every repeated shape is captured (Windows, forced admission).
+        """The measurements of `key`, or None where nothing is measured.
 
         A shape judged by queued calls (a warm-up loop, say) gets a second trial once a call finds the GPU idle.
         """
-        if not self._measure or sys.platform != "linux" or _GRAPH_ADMISSION.get() is not None:
+        if not self.measures():
             return None
         trial = self._trials.get(key)
         if trial is None or (trial.graph is False and trial.queued and idle):
@@ -774,15 +778,21 @@ class GraphCache:
             empty_graph_cache(device, released=True)
 
 
+def plan_graphs(forward: Callable[..., Any], capture_after: int, *, enabled: bool) -> GraphCache | None:
+    """One graph for a forward that its `capture_after` eager calls warm up; None if disabled."""
+    return GraphCache(forward, graphs=1, capture_after=capture_after, capture_warmup=False) if enabled else None
+
+
 _Output = TypeVar("_Output")
 
 
 class SmallShapeGraphs(Generic[_Output]):
-    """A kernels forward that replays a `GraphCache` graph for small inputs and runs eagerly otherwise.
+    """A kernels forward that replays a `GraphCache` graph where that is faster and runs eagerly otherwise.
 
-    Small means `batch x H x W` of the first input (or `size(*inputs)`) <= `pixels` (launch-bound: the host issues the
-    kernels slower than the GPU runs them); larger inputs are GPU-bound, where a graph's pool would only cost memory:
-    such an input first frees the graphs of earlier small shapes (they capture again when a shape repeats).
+    On Linux the cache times each shape itself (`GraphCache.measures`). Elsewhere a graph is for small inputs only:
+    `batch x H x W` of the first input (or `size(*inputs)`) <= `pixels` (launch-bound: the host issues the kernels
+    slower than the GPU runs them). Larger inputs are GPU-bound, where a graph's pool would only cost memory: such an
+    input first frees the graphs of earlier small shapes (they capture again when a shape repeats).
     `enabled=False` (option `cuda_graphs = false`) keeps every call eager; `release()` frees the graphs and their pool.
     """
 
@@ -801,7 +811,7 @@ class SmallShapeGraphs(Generic[_Output]):
         """`forward(*tensors) -> Tensor`; at most `graphs` shapes keep a graph (see `GraphCache`).
 
         `size(*inputs)` replaces `batch x H x W` of the first input as the size compared with `pixels` (a forward
-        that resizes its input inside: the network size).
+        that resizes its input inside: the network size; `sys.maxsize`: never a graph).
         `one_shape` captures only consecutive requests of one signature and releases it before running another.
         Use it when the forward replaces size-dependent buffers a graph may read or to limit overlapping allocations.
         `capture_warmup` controls whether the native allocator runs a separate forward before the first capture
@@ -829,9 +839,9 @@ class SmallShapeGraphs(Generic[_Output]):
         allowed = graph_replay_allowed()
         if not allowed and not cache.graphs:
             return self.forward(*inputs)
-        small = (self.size(*inputs) if self.size else x.shape[0] * x.shape[-2] * x.shape[-1]) <= self.pixels
         key = None
-        if small:
+        size = self._size(*inputs)
+        if size <= self.pixels or (cache.measures() and size < sys.maxsize):
             if self.one_shape:
                 key = (x.device, tuple((t.dtype, t.shape, t.stride()) for t in inputs))
             else:
@@ -848,6 +858,10 @@ class SmallShapeGraphs(Generic[_Output]):
             if out is not None:
                 return out
         return self.forward(*inputs)
+
+    def _size(self, *inputs: torch.Tensor) -> int:
+        x = inputs[0]
+        return self.size(*inputs) if self.size else x.shape[0] * x.shape[-2] * x.shape[-1]
 
     def release(self) -> None:
         """Free the graphs and their memory pool (no-op when graphs are off)."""

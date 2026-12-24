@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from fastforks._core.checkpoint import check_fits
 from fastforks._core.half import half_weights
 from fastforks._core.kernels import half_rate_fp32_acc
-from fastforks._core.patch import is_base, override
+from fastforks._core.patch import override
 from fastforks.flow._runner import Forward, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs, TunablePairGraph
@@ -80,7 +80,7 @@ def _norm_act(block: ConvBlock, norm: torch.nn.BatchNorm2d, x: torch.Tensor) -> 
 
     if (y := flow_upsample.bn_leaky_(x, norm, block.relu.negative_slope)) is not None:
         return y
-    return block.relu(norm(x))  # older builds, other layouts
+    return block.relu(norm(x))
 
 
 def _conv_block(block: ConvBlock, x: torch.Tensor) -> torch.Tensor:
@@ -91,31 +91,6 @@ def _conv_block(block: ConvBlock, x: torch.Tensor) -> torch.Tensor:
     """
     x = _norm_act(block, block.norm1, block.conv1(x))
     return _norm_act(block, block.norm2, block.conv2(x))
-
-
-def _use_hacc(net: torch.nn.Module) -> int:
-    """Run the 8-aligned dense convs on `cudnn_hacc` (fp16 accumulation); returns how many.
-
-    GeForce only (fp32 accumulation at half rate there): RTX 5060 Ti 1080x1920 pair 51.0 -> 41.6 ms; 375x1242 does not
-    move (launch-bound, graph replay).
-    """
-    from torch import nn  # noqa: PLC0415 - kernels only
-
-    from fastforks.kernels import cudnn_hacc  # noqa: PLC0415 - kernels only
-
-    n = 0
-    for c in net.modules():
-        if (
-            is_base(c, nn.Conv2d)
-            and c.groups == 1
-            and c.padding_mode == "zeros"
-            and not isinstance(c.padding, str)
-            and c.in_channels % 8 == 0
-            and c.out_channels % 8 == 0
-        ):
-            override(c, cudnn_hacc.module_conv if c.bias is None else cudnn_hacc.module_conv_fused_bias)
-            n += 1
-    return n
 
 
 _GRAPH_PIXELS = 1_000_000  # fixed: batch x padded H x W; launch-bound up to 544x960, 720x1280 still gains 6 %
@@ -146,7 +121,7 @@ class Kernels(Portable):
             from fastforks.kernels import cudnn_hacc  # noqa: PLC0415 - kernels only
 
             cudnn_hacc.load(ctx.device)
-            _use_hacc(self.net)
+            cudnn_hacc.route_convs(self.net.modules(), exact=True)
         self._graphs = SmallShapeGraphs(self._run, pixels=_GRAPH_PIXELS, graphs=_GRAPHS, enabled=ctx.params.cuda_graphs)
 
     def _run(self, image1: torch.Tensor, image2: torch.Tensor) -> torch.Tensor:

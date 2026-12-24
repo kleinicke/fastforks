@@ -48,7 +48,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["cudnn_hacc", "fvm_conv", "pil_resample"]
+kernels = ["cudnn_hacc", "fvm_conv", "pil_resample", "torch_ln", "flash_hacc"]
 
 [output]
 label_set = "table-structure-6"

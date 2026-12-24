@@ -1338,7 +1338,8 @@ TRACE_REL, TRACE_ABS = 0.10, 0.05  # a group is flagged when the library spends 
 KERNEL_CLASSES = (  # first match wins: substring of the lower-case kernel family name
     ("attention", ("flash", "fmha", "attention", "sdpa")),
     ("conv", ("conv", "fprop", "dgrad", "wgrad", "implicit", "winograd", "nhwckrsc", "cudnn")),
-    ("gemm", ("gemm", "gemv", "cutlass", "cublas", "matmul", "splitk", "xmma")),
+    # `fused_kernel` runs convs too
+    ("gemm", ("gemm", "gemv", "cutlass", "cublas", "matmul", "splitk", "xmma", "fused_kernel")),
     ("layout / copy", COPY),
     ("norm", ("norm",)),
     ("softmax", ("softmax",)),

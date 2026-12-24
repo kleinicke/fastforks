@@ -9,7 +9,7 @@ from pathlib import Path
 import torch
 from torch import nn
 
-from fastforks._core.kernels import CubinModule, cubin_library
+from fastforks._core.kernels import CubinModule, cubin_library, shared_memory
 
 SIGNATURES = {"grid_mlp": "ppppppppiil"}
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
@@ -17,6 +17,15 @@ load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 WIDTH = 64
 _THREADS = 256  # fixed: the kernel's launch bound
 _POINTS_PER_WARP = 32  # fixed: two m16 tiles per warp
+
+
+def _smem(layers: int) -> int:
+    return layers * (WIDTH * WIDTH * 2 + WIDTH * 4) + WIDTH * 4
+
+
+def supported(layers: int, device: torch.device) -> bool:
+    """Whether the weights of `layers` hidden layers fit into shared memory (TripoSR's 8: not on Turing)."""
+    return _smem(layers) <= shared_memory(device)
 
 
 def fragments(hidden: list[nn.Linear]) -> tuple[torch.Tensor, torch.Tensor]:
@@ -57,7 +66,6 @@ def grid_mlp(  # noqa: PLR0913, PLR0917 - the kernel's arguments
     layers = frag.shape[0]
     out = torch.empty(r, r, r, device=xy.device)
     total = r**3
-    smem = layers * (frag[0].numel() * 2 + WIDTH * 4) + WIDTH * 4
     warps = -(-total // _POINTS_PER_WARP)
     sms = torch.cuda.get_device_properties(xy.device).multi_processor_count
     blocks = min(-(-warps // (_THREADS // 32)), sms * 4)
@@ -76,6 +84,6 @@ def grid_mlp(  # noqa: PLR0913, PLR0917 - the kernel's arguments
         r,
         layers,
         total,
-        smem=smem,
+        smem=_smem(layers),
     )
     return out

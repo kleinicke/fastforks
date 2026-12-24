@@ -3,6 +3,7 @@ transformers network, on a small random network (CPU)."""
 
 from __future__ import annotations
 
+import pytest
 import torch
 
 from fastforks import matting
@@ -20,9 +21,10 @@ def test_card() -> None:
     assert matting.model_card("vitmatte-b").contract().inputs["trimap"] == "required"
 
 
-def test_portable_matches_network() -> None:
-    """Window + global blocks, residual blocks, interpolated position embedding and relative tables; an image whose
-    sides are not multiples of 32 (padding) and a token grid that is not a multiple of the window."""
+@pytest.mark.parametrize("height", [70, 30])
+def test_portable_matches_network(height: int) -> None:
+    """Window + global blocks, residual blocks, interpolated position embedding and relative tables; images whose
+    sides are not multiples of 32 (padding), a token grid that is no multiple of the window and one row of windows."""
     torch.manual_seed(0)
     cfg = Config(
         hidden_size=64,
@@ -47,9 +49,9 @@ def test_portable_matches_network() -> None:
     run = object.__new__(model.Portable)
     run.net, run.dtype = net, torch.float32
     run.geometry = model._Geometry(net, torch.float32, torch.device("cpu"))
-    image, trimap = torch.rand(2, 3, 70, 120), torch.rand(2, 1, 70, 120)
+    image, trimap = torch.rand(2, 3, height, 120), torch.rand(2, 1, height, 120)
     x = model.pixel_values(image, trimap, Io(input="mean_std", mean=(0.5,) * 3, std=(0.5,) * 3))
-    assert x.shape == (2, 4, 96, 128)
+    assert x.shape == (2, 4, -(-height // 32) * 32, 128)
     with torch.no_grad():
         torch.testing.assert_close(run._net(x), net(x), atol=2e-5, rtol=1e-4)
 

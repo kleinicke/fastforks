@@ -94,7 +94,7 @@ class Kernels(_Scaled):
     """Our CUDA engine (`kernels/engine.py`): no correlation volume, fused conv epilogues, folded ConvNeXt blocks.
 
     The lookup computes the correlation on the fly from a pooled fmap2 pyramid (O(HW) memory); fp16 activations with
-    fp16-accumulate convolutions, fp32 correlation sums and flow state.
+    fused convolutions, fp32 correlation sums and flow state.
     """
 
     Params = Params
@@ -102,7 +102,7 @@ class Kernels(_Scaled):
     def __init__(self, ctx: Context) -> None:
         """Build the engine."""
         super().__init__(ctx)
-        from fastforks.kernels import cudnn_hacc, cutlass_conv, raft_flow  # noqa: PLC0415 - needs the kernel libraries
+        from fastforks.kernels import raft_flow  # noqa: PLC0415 - needs the kernel libraries
 
         from .kernels.engine import Engine  # noqa: PLC0415
 
@@ -110,9 +110,7 @@ class Kernels(_Scaled):
         sd = ctx.state_dict()
         net = _net(ctx.params.size)
         check_fits(net.state_dict(), sd, f"{ctx.variant.ref} checkpoint")
-        self.engine = Engine(
-            sd, net.cfg, d, raft_flow.load(d), cutlass_conv.load(d), cudnn_hacc.load(d), ctx.params.iters
-        )
+        self.engine = Engine(sd, net.cfg, d, raft_flow.load(d), ctx.params.iters)
 
         self.adjacent = self.engine.adjacent
 

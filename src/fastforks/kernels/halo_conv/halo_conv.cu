@@ -1,26 +1,19 @@
-// 3 x 3 stride-1 (padding 1) convolutions with few channels (C, K = 32 .. 64) on halo tiles, NHWC fp16, fp16
-// accumulation on mma.sync m16n8k16. The implicit-GEMM convs (fvm_conv's CUTLASS conv_fused, fvm_r3's gconv2) re-read
-// the input once per tap and keep 64 .. 128 output channels per tile: on HRNet's 32-channel branch that is half the
-// MMA width wasted and ~2x the memory bound. Here a persistent CTA keeps all weights in shared memory, stages one
-// 16 x 24 output tile plus its 1-pixel halo once (cp.async; the next tile loads while the epilogue runs) and runs all
-// 9 taps from it.
-//
-// Same bits as the conv it replaces (the MMA chain of every output is the same instruction sequence):
-//   ORD 0: fvm_conv conv_fused (CUTLASS fprop, optimized iterator): 32-channel blocks outermost, then taps r, s, then
-//          the two k16 halves; epilogue act(float(acc) + bias + res) rounded once.
-//   ORD 1: fvm_r3 gconv2: taps outermost, then 16-channel blocks; epilogue __hadd2(acc, bias), ReLU on half2.
-//   (C <= 32: both orders are the same.)
+// 3 x 3 stride-1 (padding 1) convolutions with 32 or 48 channels on halo tiles, NHWC fp16, fp16
+// accumulation on mma.sync m16n8k16. The implicit-GEMM conv (fused_conv.h) re-reads the input once per tap. Here a
+// persistent CTA keeps all weights in shared memory, stages one 16 x 24 output tile plus its 1-pixel halo once
+// (cp.async; the next tile loads while the epilogue runs) and runs all 9 taps from it: 32-channel blocks outermost,
+// then taps r, s, then the two k16 halves; epilogue act(float(acc) + bias + res) rounded once.
 //
 //   y = act(conv(x, w) + bias[k] (+ res[n, p, q, k]))   x [N, H, W, ldx] (channel slice of a wider map allowed),
-//   w [K, 3, 3, C], res [N, H, W, K] packed, y [N, H, W, ldy]; bias fp16, or fp32 with fb = 1 (ORD 0 only: then the
-//   epilogue is cutlass_conv's mode-2 affine, float(acc) + bias (+ res), rounded once)
+//   w [K, 3, 3, C], res [N, H, W, K] packed, y [N, H, W, ldy]; bias fp16, or fp32 with fb = 1
 //
 // NRM instances first replace every in-image input value of channel c by group_silu's normalize_silu8 with unit
 // weight and zero bias, half(v / (1 + expf(-v))) for v = (x - mean[n, c]) * rstd[n, c] (stats float2 [N * C]); the
 // zero padding stays zero. That is InstanceNorm + SiLU applied to x before the conv, without writing it out.
 #include <cuda_fp16.h>
+#include "tensor_core.h"
 
-__device__ __forceinline__ float act_cutlass(float v, int act) {  // fvm_conv act_f
+__device__ __forceinline__ float act_f(float v, int act) {
     switch (act) {
         case 1: return fmaxf(v, 0.f);
         case 2: return fminf(fmaxf(v, 0.f), 6.f);
@@ -31,30 +24,10 @@ __device__ __forceinline__ float act_cutlass(float v, int act) {  // fvm_conv ac
     }
     return v;
 }
-__device__ __forceinline__ float act_r3(float v, int act) {  // fvm_r3 actf (gconv2)
-    switch (act) {
-        case 1: return fmaxf(v, 0.f);
-        case 2: return fminf(fmaxf(v, 0.f), 6.f);
-        case 3: return __fdividef(v, 1.f + __expf(-v));
-        case 4: return v * fminf(fmaxf(v + 3.f, 0.f), 6.f) * (1.f / 6.f);
-    }
-    return v;
-}
-
 __device__ __forceinline__ unsigned smem_u32(const void* p) { return (unsigned)__cvta_generic_to_shared(p); }
-__device__ __forceinline__ void cp16(void* dst, const void* src, bool pred) {
-    asm volatile("cp.async.cg.shared.global [%0], [%1], 16, %2;\n" ::"r"(smem_u32(dst)), "l"(src), "r"(pred ? 16 : 0));
-}
-__device__ __forceinline__ void cp_commit() { asm volatile("cp.async.commit_group;\n" ::); }
-template <int N>
-__device__ __forceinline__ void cp_wait() { asm volatile("cp.async.wait_group %0;\n" ::"n"(N)); }
 __device__ __forceinline__ void ldsm4(unsigned* r, const void* p) {
     asm volatile("ldmatrix.sync.aligned.m8n8.x4.shared.b16 {%0,%1,%2,%3}, [%4];\n"
                  : "=r"(r[0]), "=r"(r[1]), "=r"(r[2]), "=r"(r[3]) : "r"(smem_u32(p)));
-}
-__device__ __forceinline__ void mma16816(unsigned* d, const unsigned* a, unsigned b0, unsigned b1) {
-    asm volatile("mma.sync.aligned.m16n8k16.row.col.f16.f16.f16.f16 {%0,%1}, {%2,%3,%4,%5}, {%6,%7}, {%0,%1};\n"
-                 : "+r"(d[0]), "+r"(d[1]) : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), "r"(b0), "r"(b1));
 }
 __device__ __forceinline__ __half2 u2h(unsigned u) { return *reinterpret_cast<__half2*>(&u); }
 // The fast path of nvcc's IEEE n / d (sm_80 .. sm_120: MUFU.RCP, one Newton step, a correction FMA), without its
@@ -74,13 +47,15 @@ __device__ __forceinline__ float div_fast(float n, float d) {
 // halves swapped every 4 rows (8 consecutive rows of an ldmatrix hit 8 different bank groups).
 __device__ __forceinline__ int swz(int row, int half) { return (half ^ ((row >> 2) & 1)) * 8; }
 
-// WY x WX warps, each 4 x 8 output pixels: output tile TH x TW = 4 WY x 8 WX.
-template <int C, int K, int ORD, int WY, int WX, bool NRM>
+// WY x WX warps, each 4 x 8 output pixels: output tile TH x TW = 4 WY x 8 WX. 16 x 24 pixels were the fastest of
+// 8x1, 4x2, 4x3, 6x2 warps on HRNet's shapes (results/kgap_trt/hrnet_halo).
+constexpr int WY = 4, WX = 3;
+template <int C, bool NRM>
 __device__ __forceinline__ void halo3(const __half* __restrict__ x, int ldx, const __half* __restrict__ w,
                                       const void* __restrict__ bias, int fb, const __half* __restrict__ res,
                                       __half* __restrict__ y, int ldy, int N, int H, int W, int act,
                                       const float2* __restrict__ stats) {
-    constexpr int PL = C / 16, NJ = K / 8, NT = 32 * WY * WX, TH = 4 * WY, TW = 8 * WX, HWD = TW + 2;
+    constexpr int K = C, PL = C / 16, NJ = K / 8, NT = 32 * WY * WX, TH = 4 * WY, TW = 8 * WX, HWD = TW + 2;
     constexpr int NPIX = (TH + 2) * HWD;
     static_assert(C % 16 == 0 && K % 16 == 0, "16-channel planes, pairs of n8 tiles");
     static_assert(NT % (PL * 2) == 0, "every thread loads (and normalizes) the same 8 channels of each pixel");
@@ -120,7 +95,7 @@ __device__ __forceinline__ void halo3(const __half* __restrict__ x, int ldx, con
         const int bx = tile % txn, by = (tile / txn) % tyn, n = tile / txn / tyn;
         // C = 48 (1 CTA / SM): the residual is read into registers before the MMAs, so its latency hides behind them.
         // C = 32 keeps 2 CTAs / SM (80 registers); there the other CTA hides it and the 24 extra registers would not fit.
-        constexpr bool PRE = ORD == 0 && C > 32;
+        constexpr bool PRE = C > 32;
         unsigned rr[2][2][NJ];
         if (PRE && res) {
 #pragma unroll
@@ -176,15 +151,14 @@ __device__ __forceinline__ void halo3(const __half* __restrict__ x, int ldx, con
         for (int i = 0; i < 2; ++i)
 #pragma unroll
             for (int j = 0; j < NJ; ++j) acc[i][j][0] = acc[i][j][1] = 0u;
-        constexpr int OUTER = ORD == 0 ? (PL + 1) / 2 : 9, MID = ORD == 0 ? 9 : PL, INNER = ORD == 0 ? 2 : 1;
 #pragma unroll
-        for (int o = 0; o < OUTER; ++o)
+        for (int o = 0; o < (PL + 1) / 2; ++o)
 #pragma unroll
-            for (int mi = 0; mi < MID; ++mi)
+            for (int tap = 0; tap < 9; ++tap)
 #pragma unroll
-                for (int kk = 0; kk < INNER; ++kk) {
-                    const int pl = ORD == 0 ? o * 2 + kk : mi, tap = ORD == 0 ? mi : o;
-                    if (pl >= PL) continue;  // compile time: a half-empty last 32-channel block adds exact zeros
+                for (int kk = 0; kk < 2; ++kk) {
+                    const int pl = o * 2 + kk;
+                    if (pl >= PL) continue;  // compile time: a half-empty last 32-channel block
                     const int r = tap / 3, s = tap % 3;
                     unsigned af[2][4];
 #pragma unroll
@@ -219,28 +193,19 @@ __device__ __forceinline__ void halo3(const __half* __restrict__ x, int ldx, con
 #pragma unroll
                     for (int j = 0; j < NJ; ++j) {
                         int col = j * 8 + t4 * 2;
-                        __half2 a = u2h(acc[i][j][h]), v;
-                        if (ORD == 1) {  // gconv2
-                            __half2 hb = bias ? reinterpret_cast<const __half2*>(bias)[col / 2] : __float2half2_rn(0.f);
-                            v = __hadd2(a, hb);
-                            if (act == 1) v = __hmax2(v, __float2half2_rn(0.f));
-                            else if (act) { float2 f = __half22float2(v); v = __floats2half2_rn(act_r3(f.x, act), act_r3(f.y, act)); }
-                        } else {  // conv_fused
-                            float2 f = __half22float2(a);
-                            if (bias) {
-                                float2 b = fb ? reinterpret_cast<const float2*>(bias)[col / 2]
-                                              : __half22float2(reinterpret_cast<const __half2*>(bias)[col / 2]);
-                                f.x += b.x;
-                                f.y += b.y;
-                            }
-                            if (res) {
-                                float2 r2 = __half22float2(PRE ? u2h(rr[i][h][j]) : *reinterpret_cast<const __half2*>(res + pix * K + col));
-                                f.x += r2.x;
-                                f.y += r2.y;
-                            }
-                            v = __halves2half2(__float2half(act_cutlass(f.x, act)), __float2half(act_cutlass(f.y, act)));
+                        float2 f = __half22float2(u2h(acc[i][j][h]));
+                        if (bias) {
+                            float2 b = fb ? reinterpret_cast<const float2*>(bias)[col / 2]
+                                          : __half22float2(reinterpret_cast<const __half2*>(bias)[col / 2]);
+                            f.x += b.x;
+                            f.y += b.y;
                         }
-                        *reinterpret_cast<__half2*>(y + pix * ldy + col) = v;
+                        if (res) {
+                            float2 r2 = __half22float2(PRE ? u2h(rr[i][h][j]) : *reinterpret_cast<const __half2*>(res + pix * K + col));
+                            f.x += r2.x;
+                            f.y += r2.y;
+                        }
+                        *reinterpret_cast<__half2*>(y + pix * ldy + col) = __floats2half2_rn(act_f(f.x, act), act_f(f.y, act));
                     }
                 }
         }
@@ -248,18 +213,15 @@ __device__ __forceinline__ void halo3(const __half* __restrict__ x, int ldx, con
     cp_wait<0>();
 }
 
-#define HALO3(C, K, ORD, WY, WX, NRM, SFX)                                                                                 \
-    extern "C" __global__ void __launch_bounds__(32 * WY * WX) halo3_c##C##_k##K##_o##ORD##_w##WY##x##WX##SFX(        \
-        const __half* x, int ldx, const __half* w, const void* bias, int fb, const __half* res, __half* y, int ldy,       \
-        int N, int H, int W, int act, const float2* stats) {                                                               \
-        halo3<C, K, ORD, WY, WX, NRM>(x, ldx, w, bias, fb, res, y, ldy, N, H, W, act, stats);                              \
+#define HALO3(NAME, C, NRM)                                                                                           \
+    extern "C" __global__ void __launch_bounds__(32 * WY * WX) NAME(                                                  \
+        const __half* x, int ldx, const __half* w, const void* bias, int fb, const __half* res, __half* y, int ldy,   \
+        int N, int H, int W, int act, const float2* stats) {                                                          \
+        halo3<C, NRM>(x, ldx, w, bias, fb, res, y, ldy, N, H, W, act, stats);                                    \
     }
-// 4 x 3 warps (16 x 24 pixels) was the fastest of 8x1, 4x2, 4x3, 6x2 on HRNet's shapes (results/kgap_trt/hrnet_halo)
-HALO3(32, 32, 0, 4, 3, false, )
-HALO3(32, 32, 1, 4, 3, false, )
-HALO3(48, 48, 0, 4, 3, false, )
-HALO3(48, 48, 1, 4, 3, false, )
-HALO3(48, 48, 0, 4, 3, true, _n)  // WAFT-Stereo resconv: IN + SiLU -> conv
+HALO3(halo3_c32, 32, false)
+HALO3(halo3_c48, 48, false)
+HALO3(halo3_c48_norm, 48, true)  // WAFT-Stereo resconv: IN + SiLU -> conv
 
 // up_add: HRNet's fuse layers. y = relu?(((a + up(t0, s0)) + up(t1, s1)) + ...) for up to 4 terms, up(t, s) the
 // nearest upsampling by an integer s (s = 1: a plain add). The bits of the chain it replaces (cnn.add_upsampled /

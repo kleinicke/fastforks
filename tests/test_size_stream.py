@@ -151,7 +151,6 @@ def _call(m: Any, task: str, hw: tuple[int, int]) -> dict[str, torch.Tensor]:
 def test_size_stream(task: str, ref: str, monkeypatch: pytest.MonkeyPatch) -> None:
     if not torch.cuda.is_available():
         pytest.skip("no CUDA")
-    monkeypatch.setattr(cudnn_hacc, "BUILD_AFTER", 0)  # plans on a geometry's first call: replays == eager calls
     monkeypatch.setattr(cudnn_hacc, "CAPTURE_AFTER", 1)  # graphs on a shape's second call
     try:
         m = API[task].load(ref, mode="kernels", device="cuda")

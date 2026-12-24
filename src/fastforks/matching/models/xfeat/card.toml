@@ -38,7 +38,7 @@ mps_dtypes = ["float32"]
 mlx_dtypes = ["float32"]
 
 [modes.kernels]
-kernels = ["dual_softmax", "keypoint_nms"]
+kernels = ["dual_softmax", "keypoint_nms", "torch_resize"]
 dtype = "float32"
 
 [[papers]]

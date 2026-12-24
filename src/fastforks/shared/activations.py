@@ -25,9 +25,14 @@ def linear_relu(layer: nn.Linear, x: torch.Tensor) -> torch.Tensor:
     """Apply a biased linear layer and ReLU in one CUDA GEMM for inference.
 
     ReLU commutes with rounding for finite values. Call only where the linear output has no other
-    consumers. The cuBLASLt epilogue has no autograd formula and does not apply autocast.
+    consumers. The epilogues (the fused GEMM's, else cuBLASLt's) have no autograd formula and do not apply autocast.
     """
     bias = layer.bias
+    if getattr(layer, "fused", False):  # kernels mode (`conv_ops.fuse_linears`)
+        from fastforks._optimize.conv_ops import RELU, lin, lin_fits  # noqa: PLC0415
+
+        if lin_fits(x, layer.weight):
+            return lin(x, layer.weight, bias, act=RELU)
     if (
         bias is None
         or not x.is_cuda
@@ -40,6 +45,14 @@ def linear_relu(layer: nn.Linear, x: torch.Tensor) -> torch.Tensor:
         or torch.is_autocast_enabled("cuda")
     ):
         return F.relu(F.linear(x, layer.weight, bias))
-    rows = x.reshape(-1, x.shape[-1])
-    y = torch._addmm_activation(bias, rows, layer.weight.t())  # noqa: SLF001 - cuBLASLt ReLU epilogue
+    y = torch._addmm_activation(bias, x.view(-1, x.shape[-1]), layer.weight.t())  # noqa: SLF001
     return y.view(*x.shape[:-1], y.shape[-1])
+
+
+def linear_gelu(layer: nn.Linear, x: torch.Tensor) -> torch.Tensor:
+    """`F.gelu(layer(x))`; one GEMM in kernels mode (`conv_ops.fuse_linears`)."""
+    if (fused := vars(layer).get("fused")) is None:
+        return F.gelu(layer(x))
+    from fastforks._optimize.conv_ops import GELU  # noqa: PLC0415
+
+    return fused(x, layer.weight, layer.bias, act=GELU)

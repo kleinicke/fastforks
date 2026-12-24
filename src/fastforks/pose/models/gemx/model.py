@@ -53,7 +53,7 @@ class BodyPose:
         load_strict(head, net.head_state(state), what, assign=True)
         self.head = head.eval().to(device, torch.float32)
         self.device, self.dtype = device, dtype
-        if kernels is not None:  # fastbb flash attention, fused fp16-accumulate GEMMs, RoPE, CUDA graphs
+        if kernels is not None:  # fastbb flash attention, fused GEMMs, RoPE, CUDA graphs
             params = DinoParams(arch=ARCH, fp16_accumulate=False)
             runner = dino.Kernels(dataclasses.replace(kernels, params=params, user_state=backbone_state(sd)))
             runner.net.periods = backbone_periods(sd)
@@ -174,7 +174,7 @@ class Portable(MeshRunner):
 
 
 class Kernels(Portable):
-    """The backbone on DINOv3's `Kernels` (fastbb flash attention, fused fp16-accumulate GEMMs, RoPE, CUDA graphs)."""
+    """The backbone on DINOv3's `Kernels` (fastbb flash attention, fused GEMMs, RoPE, CUDA graphs)."""
 
     def __init__(self, ctx: Context) -> None:
         """`Portable`, with the folded head (`FOLD_HEAD`) and the SOMA fit's rotations (`cuda.FAST_FIT`)."""

@@ -24,7 +24,7 @@ def tracer(leaf: type[torch.nn.Module]) -> torch.fx.Tracer:
 def fold_residual_adds(net: torch.nn.Module, graph: torch.fx.Graph, leaf: type[torch.nn.Module]) -> None:
     """Replace `leaf_a(x) + leaf_b(...)` (the RSU block tail) by `leaf_a(x, leaf_b(...))`: `leaf_a` adds the residual.
 
-    For leaves whose output is a ReLU's (non-negative), run by `cnn_kernels.conv_relu_add` with a second argument.
+    For leaves whose output is a ReLU's (non-negative), run by `cnn_kernels.conv_ep(r=..., after=True)`.
     """
     order = {node: i for i, node in enumerate(graph.nodes)}
 

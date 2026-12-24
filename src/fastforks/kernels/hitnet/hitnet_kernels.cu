@@ -351,16 +351,11 @@ struct CatPart {
   int f32, c;
   long long sn, sc, sy, sx;
 };
-extern "C" __global__ void cat_cl(__half* __restrict__ out, int N, int H, int W, int Ct, const void* p0, int f0,
-                                  int c0, long long s0n, long long s0c, long long s0y, long long s0x, const void* p1,
-                                  int f1, int c1, long long s1n, long long s1c, long long s1y, long long s1x,
-                                  const void* p2, int f2, int c2, long long s2n, long long s2c, long long s2y,
-                                  long long s2x, const void* p3, int f3, int c3, long long s3n, long long s3c,
-                                  long long s3y, long long s3x) {
-  const CatPart q[CAT_PARTS] = {{p0, f0, c0, s0n, s0c, s0y, s0x},
-                                {p1, f1, c1, s1n, s1c, s1y, s1x},
-                                {p2, f2, c2, s2n, s2c, s2y, s2x},
-                                {p3, f3, c3, s3n, s3c, s3y, s3x}};
+struct CatParts {  // by value: read from the parameters, an array filled from arguments would sit on the stack
+  CatPart q[CAT_PARTS];
+};
+extern "C" __global__ void cat_cl(__half* __restrict__ out, int N, int H, int W, int Ct, CatParts parts) {
+  const CatPart* q = parts.q;
   const long long P = (long long)N * H * W;
   for (long long p = blockIdx.x * (long long)blockDim.x + threadIdx.x; p < P;
        p += (long long)gridDim.x * blockDim.x) {

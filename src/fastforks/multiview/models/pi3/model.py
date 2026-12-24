@@ -11,7 +11,7 @@ The fp16 and kernels paths (`_Fast`): encoder and decoder in pure fp16 (no autoc
 frame / global decoder blocks the q/k LayerNorm + 2D RoPE run as 4 full passes (affine-free group_norm over q and k,
 LN affine folded into per-token RoPE tables), the 15 head-decoder blocks apply RoPE the same way (no q/k norm); the
 patch heads (`PatchHead`) and the camera head run in fp32 (upstream disables autocast there). Kernels: the shared
-fast DINOv2 encoder and the `fastbb` head-dim-64 flash kernel with fp16 accumulation, fp16-accumulate GEMMs.
+fast DINOv2 encoder and the `fastbb` head-dim-64 flash kernel with fp16 accumulation, fused GEMMs.
 """
 
 from __future__ import annotations
@@ -20,20 +20,16 @@ from typing import TYPE_CHECKING, Any
 
 import torch
 import torch.nn.functional as F
-from torch import nn
 
 from fastforks._core.errors import OptionsError
-from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import override
-from fastforks._core.upload import device_tensor
 from fastforks.multiview._pi3 import camera_rotation, outputs
 from fastforks.multiview._runner import Forward, Runner, TunableViews
 from fastforks.multiview._weights import assign_inference_weights
 from fastforks.shared import mlx_wrap
-from fastforks.shared.depth_anything_v2 import FastViT, vit_large
 from fastforks.shared.host_blocks import StreamedModuleList
 from fastforks.shared.pi3.net.rope import RotaryPositionEmbedding2D
-from fastforks.shared.qk_affine import FusedRotary, cached_qk_affine, rotary_block
+from fastforks.shared.qk_affine import RotaryKernels, RotaryViT, Tables, staged_block, token_positions
 from fastforks.shared.rope2d import rope_forward
 
 from .net.pi3 import Pi3
@@ -41,8 +37,6 @@ from .params import PATCH, Params, network_size
 
 if TYPE_CHECKING:
     from fastforks.multiview._runner import Context
-
-ROPE_FREQ = 100.0  # fixed: upstream pos_type "rope100"
 
 
 def _net(ctx: Context) -> Pi3:
@@ -126,22 +120,13 @@ def _sdpa_forward(self: Any, x: torch.Tensor, attn_bias: torch.Tensor | None = N
     return self.proj(o.transpose(1, 2).reshape(b, n, c))
 
 
-def _staged_block(
-    block: nn.Module, x: torch.Tensor, tab: tuple[torch.Tensor, torch.Tensor], runner: _Fast
-) -> torch.Tensor:
-    """Apply the selected attention backend to the decoder weights staged for this block."""
-    return runner.block(block, x, tab)
-
-
-class _Fast(TunableViews, _Base):
+class _Fast(TunableViews, RotaryViT, _Base):
     """fp16 encoder + decoder with fused q/k-norm + RoPE, fp32 patch and camera heads (see the module docstring)."""
 
-    rotary: FusedRotary | None = None  # kernels runners: the blocks' GEMMs and q/k norm + RoPE in fused passes
+    dinov2 = "encoder"
 
     def __init__(self, ctx: Context) -> None:
         super().__init__(ctx)
-        self._aff: dict[int, tuple[torch.Tensor, torch.Tensor]] = {}
-        self.dt = torch.float32 if ctx.dtype == "float32" else torch.float16
         net: Any = self.net  # vendored modules (untyped attributes)
         a0 = net.decoder[0].attn
         if a0.head_dim != 64 or net.camera_decoder.blocks[0].attn.head_dim != 64:  # noqa: PLR2004 - fused path
@@ -157,40 +142,11 @@ class _Fast(TunableViews, _Base):
         net.register_token.data = net.register_token.data.half()
         if ctx.params.stream:
             for block in net.decoder:
-                override(block, _staged_block)
+                override(block, staged_block)
             net.decoder = StreamedModuleList(net.decoder, ctx.device)
         net.to(ctx.device)
 
-    def patch_tokens(self, x: torch.Tensor) -> torch.Tensor:
-        """DINOv2 patch tokens `[B*S, P, C]` of normalised images."""
-        return self.net.encoder(x, is_training=True)["x_norm_patchtokens"]
-
-    def attention(self, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, scale: float) -> torch.Tensor:
-        """`[B, N, heads, 64]` q / k / v -> `[B, N, heads * 64]`."""
-        b, n, h, d = q.shape
-        o = F.scaled_dot_product_attention(q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2), scale=scale)
-        return o.transpose(1, 2).reshape(b, n, h * d)
-
-    def qk_affine(self, a: Any) -> tuple[torch.Tensor, torch.Tensor]:  # noqa: ANN401 - vendored AttentionRope
-        return cached_qk_affine(a, self._aff)
-
-    def rope_tables(self, pos: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-        """Per-token RoPE tables `[B, N, 1, 1, 64]` of positions `[B, N, 2]`: cos and sign-folded sin."""
-        n = pos.shape[1] + 1  # positions < token count: a static table size (no `pos.max()` sync)
-        inv = 1.0 / (ROPE_FREQ ** (torch.arange(0, 32, 2, device=pos.device).float() / 32))
-        f = torch.outer(torch.arange(n, device=pos.device).float(), inv).to(self.dt)  # upstream: angles in the dtype
-        f = torch.cat([f, f], -1)
-        cc, sc = f.cos(), f.sin()
-        cos = torch.cat([F.embedding(pos[..., 0], cc), F.embedding(pos[..., 1], cc)], -1)
-        sgn = device_tensor([-1.0] * 16 + [1.0] * 16, device=pos.device, dtype=self.dt).repeat(2)
-        sin = torch.cat([F.embedding(pos[..., 0], sc), F.embedding(pos[..., 1], sc)], -1) * sgn
-        return cos[:, :, None, None], sin[:, :, None, None]
-
-    def block(self, blk: Any, x: torch.Tensor, tab: tuple[torch.Tensor, torch.Tensor]) -> torch.Tensor:  # noqa: ANN401 - vendored BlockRope
-        """Apply the shared rotary block with this runner's attention implementation."""
-        return rotary_block(blk, x, tab, attention=self.attention, affine=self.qk_affine, fused=self.rotary)
-
-    def head(self, dec: Any, h: torch.Tensor, tab: tuple[torch.Tensor, torch.Tensor]) -> torch.Tensor:  # noqa: ANN401 - vendored TransformerDecoder
+    def head(self, dec: Any, h: torch.Tensor, tab: Tables) -> torch.Tensor:  # noqa: ANN401 - vendored TransformerDecoder
         """Upstream `TransformerDecoder.forward` (5 RoPE blocks, per view)."""
         h = dec.projects(h)
         for blk in dec.blocks:
@@ -221,10 +177,7 @@ class _Fast(TunableViews, _Base):
             hidden = torch.cat([reg, pt.to(self.dt)], 1)
             del pt, reg
             p = hidden.shape[1]
-            pos = net.position_getter(b * s, hp, wp, x.device) + 1
-            pos = torch.cat([torch.zeros(b * s, net.patch_start_idx, 2, device=x.device, dtype=pos.dtype), pos], 1)
-            tf = self.rope_tables(pos)  # frame view [B*S, P, ...]
-            tg = (tf[0].view(b, s * p, 1, 1, -1), tf[1].view(b, s * p, 1, 1, -1))  # global view
+            tf, tg = self.rope_tables(net.rope, token_positions(net, b * s, hp, wp, x.device), b)
             last: list[torch.Tensor] = []
             nd = len(net.decoder)
             for i, blk in enumerate(net.decoder):
@@ -276,46 +229,8 @@ class Portable(_Fast):
         return Forward(self.net, lambda _net, *inputs: self.forward(*inputs))
 
 
-class Kernels(_Fast):
-    """The shared fast DINOv2, `fastbb` flash attention (fp16 accumulation), fp16-accumulate GEMMs."""
-
-    def __init__(self, ctx: Context) -> None:  # noqa: D107
-        super().__init__(ctx)
-        from fastforks.kernels import fastbb  # noqa: PLC0415 - kernels only
-
-        fastbb.load(ctx.device)
-        self.rotary = FusedRotary(ctx.device)
-        self.flash, self.check_flash64 = fastbb.Flash64("hh"), fastbb.check_flash64
-        enc = self.net.encoder
-        with torch.device("meta"):
-            vit = vit_large(
-                img_size=518,
-                patch_size=PATCH,
-                num_register_tokens=4,
-                interpolate_antialias=True,
-                interpolate_offset=0.0,
-                block_chunks=0,
-                init_values=1.0,
-            )
-        del vit.mask_token  # Pi3's encoder removes the unused masking token.
-        vit.load_state_dict(enc.state_dict(), strict=True, assign=True)
-        self.encoder = FastViT(vit.eval(), "hh", None, fused=self.rotary.dpt)
-        self.net.encoder = nn.Identity().eval()  # the fast copy owns the weights now
-
-    def predict(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
-        """Keep the kernels-only accumulation context out of the portable decoder loop traced by Dynamo."""
-        with fp16_accumulate():
-            return super().predict(x)
-
-    def patch_tokens(self, x: torch.Tensor) -> torch.Tensor:
-        """The shared fast DINOv2 (`FastViT`) on Pi3's encoder weights."""
-        return self.encoder.get_intermediate_layers(x, 1)[0]
-
-    def attention(self, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, scale: float) -> torch.Tensor:
-        """`fastbb` flash64 (fp16 in / out, fp16 P.V accumulation) on strided `[B, N, heads, 64]` views."""
-        b, n, h, d = q.shape
-        self.check_flash64(q, k, v)
-        return self.flash(q, k, v, scale).view(b, n, h * d)
+class Kernels(RotaryKernels, _Fast):
+    """The shared fast DINOv2, `fastbb` flash attention (fp16 accumulation), fused GEMMs."""
 
 
 class _Upstream(Portable):

@@ -348,12 +348,12 @@ class _FrameMotion:
     `[rows, 8 C]` workspace); proj_out with the module input added in its epilogue.
     """
 
-    def __init__(self, module: nn.Module, k: DptFused, acc32: bool) -> None:  # noqa: FBT001 - one flag
+    def __init__(self, module: nn.Module, k: DptFused) -> None:
         from fastforks.kernels import frame_attn  # noqa: PLC0415 - gated lib
 
         tt = cast("TemporalModule", module).temporal_transformer
         (blk,) = cast("list[TemporalTransformerBlock]", list(tt.transformer_blocks))
-        self.k, self.fa, self.acc32 = k, frame_attn, acc32
+        self.k, self.fa = k, frame_attn
         self.gn = (tt.norm.num_groups, tt.norm.weight, tt.norm.bias, tt.norm.eps)
         self.proj_in, self.proj_out = (tt.proj_in.weight, tt.proj_in.bias), (tt.proj_out.weight, tt.proj_out.bias)
         attention = cast("list[TemporalAttention]", list(blk.attention_blocks))
@@ -396,26 +396,23 @@ class _FrameMotion:
 
     def __call__(self, x: torch.Tensor) -> torch.Tensor:
         """Refined NHWC maps of one clip's `[F, gh, gw, C]` (F <= 32)."""
-        k, fa, a32 = self.k, self.fa, self.acc32
+        k, fa = self.k, self.fa
         f, gh, gw, c = x.shape
         p, m = gh * gw, x.numel() // c
         groups, gw_, gb, eps = self.gn
-        h = k.gemm(fa.group_norm(x, groups, gw_, gb, eps).view(m, c), *self.proj_in, acc32=a32)
+        h = k.gemm(fa.group_norm(x, groups, gw_, gb, eps).view(m, c), *self.proj_in)
         for ln, pe, wqkv, (wo, bo), heads, sc in self.attn:
-            qkv = k.gemm(fa.layer_norm(h, *ln, pe=pe[:f], positions=p), wqkv, acc32=a32)
-            k.gemm(fa.attention(qkv, f, p, heads, sc), wo, bo, res=h, out=h, acc32=a32)
+            qkv = k.gemm(fa.layer_norm(h, *ln, pe=pe[:f], positions=p), wqkv)
+            k.gemm(fa.attention(qkv, f, p, heads, sc), wo, bo, res=h, out=h)
             del qkv
         n = fa.layer_norm(h, *self.ff_norm)
         rows = max(1, self.ff_chunk // (16 * c))  # the [rows, 8 C] fp16 GEGLU projection
         for i in range(0, m, rows):
-            u = k.gemm(n[i : i + rows], *self.ff1, acc32=a32)
-            k.gemm(fa.geglu(u), *self.ff2, res=h[i : i + rows], out=h[i : i + rows], acc32=a32)
+            u = k.gemm(n[i : i + rows], *self.ff1)
+            k.gemm(fa.geglu(u), *self.ff2, res=h[i : i + rows], out=h[i : i + rows])
             del u
         del n
-        return k.gemm(h, *self.proj_out, res=x.view(m, c), acc32=a32).view(f, gh, gw, c)
-
-
-_FRAME_ACC32 = True  # fixed: fp32-accumulate GEMMs in the frame_attn motion modules
+        return k.gemm(h, *self.proj_out, res=x.view(m, c)).view(f, gh, gw, c)
 
 
 class _TemporalHead(FusedHead):
@@ -433,9 +430,7 @@ class _TemporalHead(FusedHead):
 
     def use_frame_attn(self) -> None:
         """Run the motion modules on `frame_attn` (after the head's fp16 conversion)."""
-        self.frame = [
-            _FrameMotion(mm, self.k, _FRAME_ACC32) if _FrameMotion.supported(mm) else None for mm in self.motion
-        ]
+        self.frame = [_FrameMotion(mm, self.k) if _FrameMotion.supported(mm) else None for mm in self.motion]
 
     def _temporal(self, i: int, x: torch.Tensor) -> torch.Tensor:
         fast = self.frame[i] if self.frame else None
@@ -497,7 +492,7 @@ class _TemporalHead(FusedHead):
 class Kernels(_Video):
     """fp16 network: the `fastbb` DINOv2 (`use_fast_vit`, `dpt_fused` epilogues) and the `dpt_fused` head.
 
-    `use_fast_vit`: fp16-accumulate GEMMs and flash attention; the head: `_TemporalHead` (the 1-channel output conv in
+    `use_fast_vit`: fused GEMMs and flash attention; the head: `_TemporalHead` (the 1-channel output conv in
     fp32), SDPA temporal attention in its motion modules.
     """
 

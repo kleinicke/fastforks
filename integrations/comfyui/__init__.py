@@ -20,7 +20,7 @@ except ModuleNotFoundError as e:  # ComfyUI shows this message under the pack's 
     if e.name != "fastforks":
         raise
     msg = (
-        "The fastforks pack needs the fastforks package (fastforks-core with every model family) in ComfyUI's Python:"
+        "The fastforks pack needs fastforks-core (with every model family) in ComfyUI's Python:"
         " run `python -m pip install -r requirements.txt` in this folder with that Python (ComfyUI portable on"
         " Windows: `..\\..\\..\\python_embeded\\python.exe -m pip install -r requirements.txt`)"
     )

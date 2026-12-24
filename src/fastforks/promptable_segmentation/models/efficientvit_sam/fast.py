@@ -27,7 +27,7 @@ if TYPE_CHECKING:
     from .net.sam import EfficientViTSamImageEncoder
 
 EMBED = 64  # fixed: SAM's image embedding is 64 x 64 (the mask decoder's dense positional encoding)
-WIDE = 1024  # fixed: linear 1x1 convs from at least this many channels accumulate in float32 (see `wide_points`)
+WIDE = 1024  # fixed: linear 1x1 convs from at least this many channels sum exactly (see `wide_points`)
 
 
 class Upsample(torch.nn.Module):
@@ -71,12 +71,6 @@ class Trunk(torch.nn.Module):
         return self.neck(self.backbone(x))["sam_encoder"]
 
 
-def point(x: torch.Tensor, w: torch.Tensor, bias: torch.Tensor | None, res: torch.Tensor | None) -> torch.Tensor:
-    """Linear 1x1 conv (+ residual) through cuDNN: fp16 in and out, float32 accumulation."""
-    y = F.conv2d(x, w, bias)
-    return y if res is None else y + res
-
-
 def tensor_eps(net: torch.nn.Module, device: torch.device) -> int:
     """Each upstream `LiteMLA`'s `eps` (1e-15) as a one-element float32 tensor (same values in PyTorch); how many.
 
@@ -93,27 +87,20 @@ def tensor_eps(net: torch.nn.Module, device: torch.device) -> int:
 
 
 def wide_points(gm: fx.GraphModule, wide: int = WIDE) -> int:
-    """Fused linear 1x1 convs from >= `wide` channels  ==>  `point` (cuDNN); returns how many.
+    """Sum the fused linear 1x1 convs from >= `wide` channels exactly (`conv_fused(..., exact=True)`); returns how many.
 
-    These are the projections of the wide MBConv expansions (folded weights up to 150, biases up to 580): the fused
-    kernels accumulate their sum in fp16 and lose it there (L2 mask error 0.20 mean / 0.48 p99 of the golden's
-    median, against 0.016 / 0.046 with float32 accumulation; `portable` 0.013 / 0.048).
+    These are the projections of the wide MBConv expansions (folded weights up to 150, biases up to 580).
     """
     n = 0
-    for node in list(gm.graph.nodes):
-        if node.op != "call_function" or node.target not in {ops.conv_fused, ops.pw}:
+    for node in gm.graph.nodes:
+        if node.op != "call_function" or node.target is not ops.conv_fused:
             continue
         a: tuple[Any, ...] = node.args
         w = attr(gm, a[1])
-        plain = node.target is ops.pw or (list(a[4]) == [0, 0] and list(a[5]) == [1, 1])  # no padding, stride 1
-        linear = plain and a[4 if node.target is ops.pw else 6] == 0
+        linear = list(a[4]) == [0, 0] and list(a[5]) == [1, 1] and a[6] == 0  # no padding, stride 1, no activation
         if w is None or w.shape[2:] != (1, 1) or w.shape[1] < wide or not linear:
             continue
-        with gm.graph.inserting_before(node):
-            new = gm.graph.call_function(point, (a[0], a[1], a[2], a[3]))
-        node.replace_all_uses_with(new)
-        gm.graph.erase_node(node)
+        node.update_kwarg("exact", True)  # noqa: FBT003 - fx's signature
         n += 1
-    gm.graph.lint()
     gm.recompile()
     return n

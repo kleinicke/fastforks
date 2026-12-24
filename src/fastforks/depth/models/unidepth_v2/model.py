@@ -21,10 +21,12 @@ import torch
 import torch.nn.functional as F
 
 from fastforks._core.checkpoint import load_strict
-from fastforks._core.half import fp16_accumulate, half_weights
+from fastforks._core.half import half_weights
+from fastforks._optimize.conv_ops import linear
 from fastforks.depth._runner import Forward, Runner, scale
 from fastforks.kernels import cudnn_hacc, dpt_fused
 from fastforks.shared import mlx_wrap
+from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.depth_anything_v2 import use_sdpa_attention
 from fastforks.shared.depth_anything_v2.fast_vit import FastViT
 
@@ -115,9 +117,6 @@ def _restore(
     return out
 
 
-_fp16_accumulate = fp16_accumulate
-
-
 def _pad_reflect(x: torch.Tensor, p: int) -> torch.Tensor:
     """`F.pad(x, (p,) * 4, mode="reflect")` for a channels-last `x`, channels-last out.
 
@@ -143,7 +142,7 @@ class _ViT(FastViT):
 
     def __init__(self, vit: Any, attn: str, fused: dpt_fused.DptFused | None) -> None:  # noqa: ANN401 - vendored ViT
         """As `FastViT`; upstream's `train()` override returns `None`, so `eval()` cannot be chained."""
-        super().__init__(vit, attn, None, fused=fused)
+        super().__init__(vit, attn, fused=fused)
         self.vit = vit
 
     def tokens(self, x: torch.Tensor) -> torch.Tensor:
@@ -155,24 +154,24 @@ class _ViT(FastViT):
         return t + self.pos_embed(h // vit.patch_size, w // vit.patch_size)
 
 
-def _conv_hacc(x: torch.Tensor, c: Any) -> torch.Tensor:  # noqa: ANN401 - a vendored Conv2d
-    """fp16 channels-last conv (fp16 accumulation); reflect padding as a separate pad."""
+def _conv_hacc(x: torch.Tensor, c: Any, *, leaky: bool = False) -> torch.Tensor:  # noqa: ANN401 - a vendored Conv2d
+    """fp16 channels-last conv (+ LeakyReLU(0.01)) on `cudnn_hacc`; reflect padding as a separate pad."""
     p = c.padding[0]
     if c.padding_mode == "reflect" and p > 0:
         x = _pad_reflect(x, p)
         p = 0
-    return cudnn_hacc.conv_half_acc(x, c.weight, c.bias, [p, p], list(c.stride), list(c.dilation))
+    act = cudnn_hacc.conv_ops().LEAKY_001 if leaky else 0
+    return cudnn_hacc.conv_half_acc(x, c.weight, c.bias, [p, p], c.stride, c.dilation, act=act)
 
 
-def _conv_plain(x: torch.Tensor, c: Any) -> torch.Tensor:  # noqa: ANN401 - a vendored Conv2d
-    """fp16 channels-last conv; reflect padding as a separate pad."""
+def _conv_plain(x: torch.Tensor, c: Any, *, leaky: bool = False) -> torch.Tensor:  # noqa: ANN401 - a vendored Conv2d
+    """fp16 channels-last conv (+ LeakyReLU(0.01)); reflect padding as a separate pad."""
     p = c.padding[0]
     if c.padding_mode == "reflect" and p > 0:
         x = _pad_reflect(x, p)
         p = 0
-    return F.conv2d(x, c.weight, c.bias, c.stride, p, c.dilation, c.groups).contiguous(
-        memory_format=torch.channels_last
-    )
+    y = F.conv2d(x, c.weight, c.bias, c.stride, p, c.dilation, c.groups).contiguous(memory_format=torch.channels_last)
+    return F.leaky_relu_(y) if leaky else y
 
 
 def _interp_plain(x: torch.Tensor, size: tuple[int, int], *, align_corners: bool) -> torch.Tensor:
@@ -198,25 +197,20 @@ class _SdpaViT(_ViT):
         q, k, v = (t.transpose(1, 2) for t in qkv.unbind(2))
         return F.scaled_dot_product_attention(q, k, v, scale=scale).transpose(1, 2).reshape(b, n, h * d)
 
-    def accumulate(self) -> contextlib.AbstractContextManager[None]:
-        """No fp16 accumulation: the portable path keeps the default GEMM precision."""
-        return contextlib.nullcontext()
-
 
 class _Fast:
     """The fp16 depth path: fp16 ViT, fp16 channels-last conv decoder, the decoder's attention part as upstream.
 
-    Kernels and the fp16 Portable differ in the ViT (flash kernel or SDPA), the convolution and the GEMM accumulation
-    context only. The decoder's attention part runs under fp16 autocast, as upstream (its Linear / Conv weights are
-    stored in fp16, which gives the same results as fp32 weights).
+    Kernels and the fp16 Portable differ in the ViT (flash kernel or SDPA), the convolution and the GEMMs only. The
+    decoder's attention part runs under fp16 autocast, as upstream (its Linear / Conv weights are stored in fp16, which
+    gives the same results as fp32 weights).
     """
 
-    def __init__(
-        self, ctx: Context, net: UniDepthV2, vit: _ViT, conv: Callable[..., torch.Tensor], acc: Callable[[], Any]
-    ) -> None:
+    def __init__(self, ctx: Context, net: UniDepthV2, vit: _ViT, conv: Callable[..., torch.Tensor]) -> None:
         """Convert the decoder of `net` (`vit` has converted the encoder)."""
-        self.ctx, self.net, self.vit, self._conv, self._acc = ctx, net, vit, conv, acc
+        self.ctx, self.net, self.vit, self._conv = ctx, net, vit, conv
         self.interp: Callable[..., torch.Tensor] = _interp_plain  # Kernels sets the NHWC kernel
+        self.linear: Callable[..., torch.Tensor] = F.linear  # Kernels: the fused GEMM
         self.dec: Any = net.pixel_decoder
         self.head: Any = net.pixel_decoder.depth_layer
         half_weights(net.pixel_decoder, channels_last=False)
@@ -240,9 +234,7 @@ class _Fast:
 
     def _rcu(self, r: Any, x: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - vendored ResidualConvUnit
         """`x + gamma * conv2(act(conv1(act(x))))` (no norms), in place on `x`."""
-        slope = r.activation.negative_slope
-        o = self._conv(F.leaky_relu(x, slope), r.conv1)
-        o = self._conv(F.leaky_relu_(o, slope), r.conv2)
+        o = self._conv(self._conv(F.leaky_relu(x), r.conv1, leaky=True), r.conv2)
         return x.addcmul_(o, r.gamma.view(1, -1, 1, 1))
 
     def _out(self, x: torch.Tensor, mlp: Any, lr: Any, hr: Any, size: tuple[int, int]) -> torch.Tensor:  # noqa: ANN401 - vendored Sequential
@@ -251,15 +243,12 @@ class _Fast:
         LayerNorm + Linear, conv, upsample, conv, LeakyReLU, 1x1 conv (identity interpolations dropped).
         """
         ln, lin = mlp[0], mlp[1]
-        t = F.linear(
-            F.layer_norm(x.permute(0, 2, 3, 1), ln.normalized_shape, ln.weight, ln.bias, ln.eps), lin.weight, lin.bias
-        )
+        t = lin(F.layer_norm(x.permute(0, 2, 3, 1), ln.normalized_shape, ln.weight, ln.bias, ln.eps))
         y = self._conv(t.permute(0, 3, 1, 2), lr)
         del t
         y = self.interp(y, size, align_corners=True)
-        c0, act, c1 = hr[0], hr[1], hr[2]
-        y = F.leaky_relu_(self._conv(y, c0), act.negative_slope)
-        return F.linear(y.permute(0, 2, 3, 1), c1.weight.view(c1.weight.shape[0], -1), c1.bias)
+        y = self._conv(y, hr[0], leaky=True)
+        return F.linear(y.permute(0, 2, 3, 1), hr[2].weight.view(hr[2].weight.shape[0], -1), hr[2].bias)
 
     def __call__(self, image: torch.Tensor, intrinsics: torch.Tensor | None) -> dict[str, torch.Tensor]:
         """Run a batch."""
@@ -271,7 +260,7 @@ class _Fast:
         del x
         dec, hd = self.dec, self.head
         k_net = None
-        with torch.autocast("cuda", dtype=torch.float16), self._acc():
+        with torch.autocast("cuda", dtype=torch.float16):
             feats = dec.input_adapter([t.view(b, h, w, -1) for t, _ in outs])
             if cam is None:  # predicted camera (upstream computes it also with a given camera, then ignores it)
                 toks = dec.camera_token_adapter([c[:, None] for _, c in outs])
@@ -294,23 +283,22 @@ class _Fast:
             cond = [p(f.reshape(b, h * w, -1), remb) for p, f in zip(hd.prompt_camera, feats, strict=False)]
             del feats, remb
             lat = hd.to_latents(cond.pop(0))
-        with self._acc():
-            z = lat.view(b, h, w, -1).permute(0, 3, 1, 2).contiguous(memory_format=torch.channels_last)
-            del lat
-            for i, u in enumerate(hd.ups):
-                k, cout, wm, bias = self.pf[i]
-                y = F.linear(cond.pop(0).reshape(b * h * w, -1).half(), wm, bias)  # [(b h w), (i j c)]
-                zv = z.permute(0, 2, 3, 1).view(b, h, k, w, k, cout)
-                zv.add_(y.view(b, h, w, k, k, cout).permute(0, 1, 3, 2, 4, 5))
-                del zv, y
-                for r in u.convs:
-                    z = self._rcu(r, z)
-                z = self._conv(z, u.up[0])
-                z = self.interp(z, (z.shape[2] * 2, z.shape[3] * 2), align_corners=False)
-            logd = self._out(z, hd.depth_mlp[-1], hd.to_depth_lr, hd.to_depth_hr, (nh, nw))
-            logc = None
-            if self.ctx.params.confidence:
-                logc = self._out(z, hd.confidence_mlp, hd.to_confidence_lr, hd.to_confidence_hr, (nh, nw))
+        z = lat.view(b, h, w, -1).permute(0, 3, 1, 2).contiguous(memory_format=torch.channels_last)
+        del lat
+        for i, u in enumerate(hd.ups):
+            k, cout, wm, bias = self.pf[i]
+            y = self.linear(cond.pop(0).reshape(b * h * w, -1).half(), wm, bias)  # [(b h w), (i j c)]
+            zv = z.permute(0, 2, 3, 1).view(b, h, k, w, k, cout)
+            zv.add_(y.view(b, h, w, k, k, cout).permute(0, 1, 3, 2, 4, 5))
+            del zv, y
+            for r in u.convs:
+                z = self._rcu(r, z)
+            z = self._conv(z, u.up[0])
+            z = self.interp(z, (z.shape[2] * 2, z.shape[3] * 2), align_corners=False)
+        logd = self._out(z, hd.depth_mlp[-1], hd.to_depth_lr, hd.to_depth_hr, (nh, nw))
+        logc = None
+        if self.ctx.params.confidence:
+            logc = self._out(z, hd.confidence_mlp, hd.to_confidence_lr, hd.to_confidence_hr, (nh, nw))
         radius = torch.exp(logd.float().clamp(-8.0, 8.0) + 2.0).permute(0, 3, 1, 2)
         conf = None if logc is None else torch.exp(logc.float().clamp(-8.0, 8.0)).permute(0, 3, 1, 2)
         return _restore(g, rays.float() * radius, conf, k_net, intrinsics)
@@ -337,9 +325,7 @@ class Portable(Runner):
         use_sdpa_attention(self.net)
         self.fast = None
         if ctx.dtype == "float16":
-            self.fast = _Fast(
-                ctx, self.net, _SdpaViT(self.net.pixel_encoder, "hh", None), _conv_plain, contextlib.nullcontext
-            )
+            self.fast = _Fast(ctx, self.net, _SdpaViT(self.net.pixel_encoder, "hh", None), _conv_plain)
 
     def _run(self, image: torch.Tensor, intrinsics: torch.Tensor | None) -> dict[str, torch.Tensor]:
         if self.fast is not None:
@@ -359,10 +345,10 @@ class Portable(Runner):
 
 
 class Kernels(Runner):
-    """fastbb ViT (flash attention, fp16-accumulating GEMMs) and an fp16 channels-last conv decoder.
+    """fastbb ViT (flash attention, fused GEMMs) and an fp16 channels-last conv decoder.
 
-    The decoder convs are cuDNN fp16-accumulate convs, the bilinear upsamples the dpt_fused NHWC kernel; the decoder's
-    attention part runs as upstream under fp16 autocast.
+    The decoder convs run on `cudnn_hacc`, the bilinear upsamples on the dpt_fused NHWC kernel; the decoder's attention
+    part runs as upstream under fp16 autocast.
     """
 
     intrinsics = "optional"
@@ -375,11 +361,22 @@ class Kernels(Runner):
         cudnn_hacc.load(ctx.device)
         self.net = _net(ctx)
         vit = _ViT(self.net.pixel_encoder, "hh", dpt_fused.load(ctx.device))
-        self.fast = _Fast(ctx, self.net, vit, _conv_hacc, _fp16_accumulate)
-        self.fast.interp = _interp_nhwc
+        self.fast = _Fast(ctx, self.net, vit, _conv_hacc)
+        self.fast.interp, self.fast.linear = _interp_nhwc, linear
+        self._graphs = SmallShapeGraphs(self._estimate, pixels=0, one_shape=True)  # where timing says that it pays off
+
+    def _estimate(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
+        return self.fast(image, None)
+
+    def release_graphs(self) -> None:
+        """Free the CUDA graph and its memory pool."""
+        self._graphs.release()
 
     def __call__(self, image: torch.Tensor, intrinsics: torch.Tensor | None) -> dict[str, torch.Tensor]:
         """Metric depth, points, confidence and (without given intrinsics) estimated intrinsics of a batch."""
+        if intrinsics is None:
+            return self._graphs(image)
+        self._graphs.release()  # calls of other sizes can evict the position table that the graph reads
         return self.fast(image, intrinsics)
 
 

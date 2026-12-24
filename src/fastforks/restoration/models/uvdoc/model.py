@@ -88,9 +88,8 @@ GRAPH_PIXELS = 4 * 712 * 488  # fixed: a speed threshold, not the architecture
 class Kernels(Portable):
     """Channels-last fp16 convs with fused conv-BN(-residual)-ReLU epilogues, the network from a CUDA graph.
 
-    `shared.cnn_kernels` epilogues; the unused 3-D grid head is skipped. The convs' fp16-accumulate plans are timed on
-    their first call (`tune`: the dilated 5x5 convs' first plans were up to 6x slower; first call +0.09 s). 512 x 512,
-    RTX 5060 Ti: 4.17 -> 1.31 ms with the measured graph (torch.compile 1.98 ms).
+    `shared.cnn_kernels` epilogues; the unused 3-D grid head is skipped. 512 x 512, RTX 5060 Ti: 4.17 -> 1.31 ms with
+    the measured graph (torch.compile 1.98 ms).
     """
 
     module = Runner.module
@@ -103,7 +102,7 @@ class Kernels(Portable):
             if isinstance(m, ResidualBlockWithDilation):  # the BN affines while fp32 (`bn_affine` folds the conv bias)
                 m._affines = (*bn_affine(m.bn1, _conv(m.conv1)), *bn_affine(m.bn2, _conv(m.conv2)))  # noqa: SLF001
                 override(m, _residual_block)
-        prepare_generic(self.net, ctx.device, tune=True)
+        prepare_generic(self.net, ctx.device)
         self.dtype = torch.float16
         self.graphs = SmallShapeGraphs(self._points, pixels=GRAPH_PIXELS, enabled=ctx.params.cuda_graphs)
 

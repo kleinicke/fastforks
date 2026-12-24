@@ -4,8 +4,8 @@ Same maths as upstream `ImageEncoderViT.forward`, fp16 weights and activations:
 
 - patch embedding: the 16 x 16 stride-16 conv as one GEMM over the patch rows (fp32 accumulation, K = 768), the
   epilogue adds the bias and the position embedding
-- blocks: qkv + bias, proj + bias + residual, lin1 + bias + GELU (erf), lin2 + bias + residual as fused GEMMs with
-  fp16 accumulation, on the unpadded token rows (the qkv of a window-padding token is its bias); LayerNorm in PyTorch
+- blocks: qkv + bias, proj + bias + residual, lin1 + bias + GELU (erf), lin2 + bias + residual as fused GEMMs
+  on the unpadded token rows (the qkv of a window-padding token is its bias); LayerNorm in PyTorch
   (fp32 statistics); attention with the decomposed relative-position bias folded into an augmented q / k
   (`shared.sam_attention.attend_rows`: in windowed blocks the `sam_ops` kernels partition into windows and build the
   operands in one pass, SDPA flash, one pass back to rows; global blocks in PyTorch). The input is always padded to
@@ -25,7 +25,6 @@ import torch
 import torch.nn.functional as F
 
 from fastforks._core.errors import BackendUnavailableError
-from fastforks.kernels.dpt_fused import ACT_GELU
 from fastforks.shared.sam_attention import attend_rows
 
 from .fast import rel_tables
@@ -95,7 +94,7 @@ class FusedEncoder:
         win = (b.ws, b.ws) if b.ws else (t, t)
         o = attend_rows(k.gemm(y, *b.qkv), b.qkv[1], b.heads, b.rel, (t, t), win)
         rows = k.gemm(o, *b.proj, res=rows)
-        hid = k.gemm(F.layer_norm(rows, (c,), *b.n2[:2], b.n2[2]), *b.lin1, act=ACT_GELU)
+        hid = k.gemm(F.layer_norm(rows, (c,), *b.n2[:2], b.n2[2]), *b.lin1, act="gelu")
         return k.gemm(hid, *b.lin2, res=rows, out=rows).view(1, t, t, c)
 
     def __call__(self, x: torch.Tensor) -> torch.Tensor:
@@ -116,7 +115,7 @@ class FusedEncoder:
         first = None
         with torch.autocast("cuda", enabled=False):
             p = x.half().view(3, t, ps, t, ps).permute(1, 3, 0, 2, 4).reshape(t * t, 3 * ps * ps)
-            h = k.gemm(p, *self.patch, res=self.pos, acc32=True).view(1, t, t, c)
+            h = k.gemm(p, *self.patch, res=self.pos).view(1, t, t, c)
             for b in self.blocks:
                 h = self._block(b, h)
                 if early and first is None and not b.ws:

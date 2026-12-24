@@ -2,11 +2,8 @@
 
 from __future__ import annotations
 
-from contextlib import nullcontext
-
 import torch
 
-from fastforks._core.half import fp32_accumulate
 from fastforks._core.tracing import in_onnx_export
 
 _MAP_BYTES = 64 * 1024**2  # working set of float32 dot products
@@ -48,9 +45,8 @@ def sample_costs(
     if fast_tiles and not export and step >= 64:  # noqa: PLR2004 - aligned rows per cuBLAS tile
         step = step // 64 * 64
     half = not export and feat.is_cuda and feat.dtype == other.dtype == torch.float16
-    # cuBLAS rejects a float output under allow_fp16_accumulation. Scope this to the dot
-    # products so that projecting the next camera keeps the network's original precision.
-    with torch.autocast(feat.device.type, enabled=False), fp32_accumulate() if half else nullcontext():
+    half = half and not torch.backends.cuda.matmul.allow_fp16_accumulation  # then cuBLAS refuses a float32 output
+    with torch.autocast(feat.device.type, enabled=False):
         q, k = feat.flatten(2).transpose(1, 2), other.flatten(2)
         if not half:
             q, k = q.float(), k.float()

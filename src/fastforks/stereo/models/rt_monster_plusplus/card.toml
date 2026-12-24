@@ -5,10 +5,6 @@ tier = "stable"
 outputs = ["disparity"]
 uses = ["cnn_kernels", "cuda_graphs", "depth_anything_v2", "mlx_monster", "mlx_port", "mlx_rt_monster", "mlx_wrap", "monster_fit"]  # fastforks.shared modules this family imports
 
-limitations = [
-  "Kernels at 994 x 1482 peak 2631 MB (reserved 3436) vs 2581 MB (2658) portable and 2922 MB original, 21 % faster than portable; the difference is cached CUDA-graph / cuDNN workspace blocks.",
-]
-
 [upstream]
 repo = "https://github.com/Junda24/MonSter-plusplus"
 commit = "9167101af8fbe93c706707daa7a8181089c8b1b4"
@@ -38,27 +34,16 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["monster_gwc", "stereo_ops", "igev", "cutlass_conv", "cudnn_hacc", "fastbb"]
+kernels = ["monster_gwc", "stereo_ops", "igev", "cudnn_hacc", "fvm_conv", "fastbb", "gru_conv", "dpt_fused", "torch_resize"]
 mlx_kernels = ["graph_mlx"]  # the network written in MLX (`shared.mlx_rt_monster`, both modes); the group-wise correlation volume, warps and lookups Metal kernels; Winograd convs gain nothing on it (fp16 612 ms either way)
 mlx_dtypes = ["float32", "float16"]
 # Kernels: the portable fp16 path with the ViT-S as the fp16 DINOv2 of fastforks.shared.depth_anything_v2 and every other
-# conv on the fp16-accumulate cuDNN / CUTLASS kernels (fastforks.shared.cnn_kernels, BN / activation in the epilogue).
-# Middlebury-H 93.9 vs 113.7 ms (our earlier fork's fast path 119.5); peak alloc 2660 vs 2595 MB, +65 MB (+2.5 %, likely
-# the cnn_kernels conv workspaces); KITTI 38.7 vs 42.5 ms (eager). The kernels forward is launch-bound
+# conv on the fused conv kernels (fastforks.shared.cnn_kernels, BN / activation in the epilogue). It is launch-bound
 # on small inputs (~1100 launches): batch x H x W <= 700k (KITTI, 375x1242 -> 31.3 vs 41.4 ms eager) replays a CUDA
 # graph, captured on a shape's 4th call (below), at most 2 shapes per model (a third shape runs eagerly until a graph is
 # unused for 64 calls). The graph pool stays reserved (~1.1 GB at KITTI size, 2.5 GB peak while capturing) until
 # `model.release_graphs()`; `cuda_graphs=False` turns it off. Larger inputs (Middlebury-H) are
 # GPU-bound and run eagerly.
-# New sizes (`cudnn_hacc` per-shape dispatch): a new padded size builds its fp16-accumulate cuDNN plans on its first
-# call (all calls give the same output) and captures its CUDA graph on the 4th (time after 4 warm-up calls per size); a
-# stream of new sizes around 640x480 costs 56.0 ms per call (with the deferral below 50.3).
-# Measured below with the earlier deferral, now
-# `fastforks.kernels.cudnn_hacc.BUILD_AFTER = 3`: first 3 calls on torch convs, builds on the 4th (~150 ms incl. the
-# call at ETH3D sizes), so a stream of new sizes pays no builds: Midd-H evaluation 99.2 vs 107.5 ms portable mean per
-# pair (before 241.1). ETH3D, where 2 padded sizes repeat 16 and 8 times: 38.7 vs
-# 40.5 ms (before the cheaper plan builds 48.5).
-
 # Upstream's test-mode schedule is fixed (1 / 1 / 2 updates at 1/16 /
 # 1/8 / 1/4), so there is no iteration option. Upstream also publishes KITTI 2012 / 2015 fine-tunes (same Hugging Face
 # repo); not added yet.

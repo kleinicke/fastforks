@@ -26,15 +26,13 @@ import torch
 
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.errors import WeightsError
-from fastforks._core.half import fp16_accumulate
-from fastforks._core.patch import is_base, override
+from fastforks._core.patch import override
 from fastforks._core.tracing import in_onnx_export
-from fastforks.kernels import cudnn_hacc, sr_norm
+from fastforks.kernels import cudnn_hacc
 from fastforks.kernels.shift_windows import rearrange, reverse_residual
 from fastforks.restoration._runner import Crop, Forward, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import TunableUpscaler
-from fastforks.shared.sr_layer_norm import fast_layer_norm, padded_layer_norm
 from fastforks.shared.swin_sr import (
     checkpoint_upsampler,
     pad_heads,
@@ -48,7 +46,7 @@ from fastforks.shared.swin_sr import (
     window_attention,
 )
 from fastforks.shared.swin_sr.fused_mlp import attach, residual_mlp_
-from fastforks.shared.swin_sr.fused_upsample import fuse_pixelshuffle
+from fastforks.shared.swin_sr.fused_upsample import fuse_nearest, fuse_pixelshuffle
 from fastforks.shared.swin_sr.window_tiles import WINDOW_STREAM_BYTES, can_stream, window_tiles
 
 from .net import SwinIR
@@ -99,19 +97,19 @@ _LAST_SCALE = 64.0  # fixed: float16 headroom of the last group's residual sum, 
 _TAIL_TILE_BYTES = 64 * 1024**2
 
 
-def _upsample_nearest_strips(m: SwinIR, x: torch.Tensor) -> torch.Tensor:
+def _upsample_nearest_strips(m: Any, x: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - `SwinIR`, its `head` below
     """Run the independent nearest and convolution tail with two low-resolution halo rows."""
     b, c, h, w = x.shape
     scale = m.upscale
     rows = max(1, _TAIL_TILE_BYTES // (b * c * scale**2 * w * x.element_size()))
     if rows >= h or torch.compiler.is_compiling() or torch.jit.is_tracing() or torch.is_grad_enabled():
-        return SwinIR.upsample_nearest(m, x)
+        return m.head(x)
 
     out = x.new_empty((b, m.conv_last.out_channels, scale * h, scale * w))
     for start in range(0, h, rows):
         end = min(start + rows, h)
         first, last = max(0, start - 2), min(h, end + 2)
-        tile = SwinIR.upsample_nearest(m, x[..., first:last, :])
+        tile = m.head(x[..., first:last, :])
         out[..., scale * start : scale * end, :].copy_(tile[..., scale * (start - first) : scale * (end - first), :])
     return out
 
@@ -133,6 +131,7 @@ class Portable(TunableUpscaler[SwinIR], Runner):
         p = ctx.params
         self.net = _network(ctx)
         if ctx.device.type == "cuda" and ctx.dtype == "float16" and p.upsampler == "nearest+conv":
+            override(self.net, SwinIR.upsample_nearest, "head")
             override(self.net, _upsample_nearest_strips, "upsample_nearest")
         for m in self.net.modules():
             if isinstance(m, WindowAttention):
@@ -198,8 +197,7 @@ def _window_block(m: SwinTransformerBlock, x: torch.Tensor, x_size: tuple[int, i
         if token_attention.bands(m, x, x_size):  # large images, into the norm's buffer (2026-12-21_large_token.md)
             normalized = m.norm1(x)
             return residual_mlp_(m, token_attention.residual_attention(m, normalized, x, x_size, into=normalized))
-        wide = x.shape[-1] in sr_norm.PADDED and isinstance(m.norm1, torch.nn.LayerNorm)
-        normalized = padded_layer_norm(m.norm1, x) if wide else m.norm1(x)  # 16-byte rows for the QKV GEMM
+        normalized = token_attention.aligned_norm(m.norm1, x)
         attended = token_attention.residual_attention(m, normalized, x, x_size, residual=False)
         del normalized  # `x + attended` in the MLP kernel
         return residual_mlp_(m, x, add=attended)
@@ -224,31 +222,30 @@ def _window_block(m: SwinTransformerBlock, x: torch.Tensor, x_size: tuple[int, i
 
 
 class Kernels(Portable):
-    """float16, fp16-accumulate GEMMs and convolutions (`cudnn_hacc`)."""
+    """float16, fused GEMMs and convolutions (`cudnn_hacc`)."""
 
-    module = Runner.module  # fp16-accumulate convolutions are cuDNN plans, not exportable operators
+    module = Runner.module  # our kernels are not exportable operators
 
     def __init__(self, ctx: Context) -> None:
         """Build the network and route its convolutions through `cudnn_hacc`."""
         super().__init__(ctx)
         self._capture_after = cudnn_hacc.capture_after()
         cudnn_hacc.load(ctx.device)
-        fast_layer_norm(self.net, ctx.device)
         for m in self.net.modules():
             if isinstance(m, SwinTransformerBlock):
                 override(m, _window_block)
                 attach(m)
                 token_attention.attach(m)
-            if is_base(m, torch.nn.Conv2d):
-                override(m, cudnn_hacc.module_conv)
+        cudnn_hacc.route_convs(self.net.modules())
         fuse_pixelshuffle(self.net)
+        if self.net.upsampler == "nearest+conv":
+            fuse_nearest(self.net, "head")
         if self.net.upsampler == "pixelshuffle":
             stripe_pixelshuffle(self.net, self.net.upscale)
 
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """The upscaled batch."""
-        with fp16_accumulate():
-            return {"image": self._net(image.to(torch.float16))}
+        return {"image": self._net(image.to(torch.float16))}
 
 
 def _skeleton(p: Params) -> SwinIR:

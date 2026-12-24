@@ -22,14 +22,12 @@ import torch
 import torch.nn.functional as F
 
 from fastforks._core.checkpoint import check_fits
-from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import base_type, override
 from fastforks._optimize import ops as fvm
 from fastforks.interpolation._runner import Forward, Runner
 from fastforks.kernels import cudnn_hacc, ema_warp, sr_ops
-from fastforks.shared.cuda_graphs import GraphCache
+from fastforks.shared.cuda_graphs import plan_graphs
 from fastforks.shared.swin_sr import roll
-from fastforks.shared.up_deconv import parity_weight
 
 from .net import MotionFormer, MultiScaleFlow
 from .net.feature_extractor import Mlp, window_partition, window_reverse
@@ -542,45 +540,21 @@ class Portable(Runner):
         return Forward(self.net, run)
 
 
-_GELU = 5  # fixed: fvm activation code of exact (erf) GELU, the MLP activation
-
-
-def _conv_prelu(conv: torch.nn.Conv2d, act: torch.nn.PReLU, x: torch.Tensor) -> torch.Tensor:
-    """`prelu(conv(x) + bias)`: the fp16-accumulate conv, then bias + PReLU in one in-place pass (`sr_ops`)."""
-
-    def epilogue(y: torch.Tensor, bias: torch.Tensor | None) -> None:
-        if bias is None:  # no cuDNN plan: the torch conv added the bias
-            y.copy_(F.prelu(y, act.weight))
-        else:
-            sr_ops.bias_activation(y, bias, act.weight)
-
-    return cudnn_hacc.conv_half_acc(
-        x, conv.weight, conv.bias, cast("tuple[int, int]", conv.padding), conv.stride, conv.dilation, epilogue=epilogue
-    )
-
-
-def _deconv_prelu(deconv: torch.nn.ConvTranspose2d, act: torch.nn.PReLU, x: torch.Tensor) -> torch.Tensor:
-    """`prelu(deconv(x) + bias)` of the 4x4 stride-2 transposed conv: a 2x2 parity conv, then gather + bias + PReLU."""
-    z = cudnn_hacc.conv_half_acc(x, deconv.parity, None, (1, 1), (1, 1))  # ty: ignore[invalid-argument-type]
-    return sr_ops.deconv_gather(z, deconv.bias, act.weight)
+def _conv_prelu(conv: Any, act: torch.nn.PReLU, x: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - see `_fusable`
+    """`prelu(conv(x) + bias)`: the conv, then bias + PReLU in one in-place pass (`sr_ops`)."""
+    if isinstance(conv, torch.nn.ConvTranspose2d):
+        y = conv._deconv(x)  # noqa: SLF001 - `cudnn_hacc.fuse_deconv`
+    else:
+        y = cudnn_hacc.conv_half_acc(x, conv.weight, None, conv.padding, conv.stride, conv.dilation)
+    return sr_ops.bias_activation(y, conv.bias, act.weight)
 
 
 def _fusable(m: torch.nn.Module, act: torch.nn.Module) -> bool:
-    """`m` then `act` is a dense conv or the Unet's 4x4 stride-2 transposed conv, then a per-channel PReLU."""
+    """`m` then `act` is a dense conv or transposed conv with a bias, then a per-channel PReLU."""
     if not (isinstance(act, torch.nn.PReLU) and act.weight.numel() == getattr(m, "out_channels", 0) > 1):
         return False
-    if isinstance(m, torch.nn.Conv2d) and base_type(m) is torch.nn.Conv2d:
-        return m.groups == 1 and m.bias is not None
-    return (
-        isinstance(m, torch.nn.ConvTranspose2d)
-        and base_type(m) is torch.nn.ConvTranspose2d
-        and m.kernel_size == (4, 4)
-        and m.stride == (2, 2)
-        and m.padding == (1, 1)
-        and m.groups == 1
-        and m.bias is not None
-        and m.out_channels % 8 == 0
-    )
+    conv = base_type(m) in (torch.nn.Conv2d, torch.nn.ConvTranspose2d)
+    return conv and getattr(m, "groups", 0) == 1 and getattr(m, "bias", None) is not None
 
 
 _UNET_ZEROS_AT = 13  # fixed: after img0, img1, warped0, warped1 (3 channels each) and mask, before the flow (4)
@@ -589,7 +563,7 @@ _UNET_ZEROS_AT = 13  # fixed: after img0, img1, warped0, warped1 (3 channels eac
 def _pad_input(conv: torch.nn.Conv2d, at: int) -> int:
     """Insert zero input channels at `at` so the conv has a multiple of 8 inputs; returns how many.
 
-    cuDNN otherwise pads the 49/70-channel NHWC input itself on every call (a full extra copy at the input's size).
+    `cudnn_hacc` otherwise pads the 49/70-channel input on every call (a full extra copy).
     The caller feeds zero channels at the same place.
     """
     pad = -conv.in_channels % 8
@@ -609,11 +583,7 @@ def _sequential(seq: torch.nn.Sequential, x: torch.Tensor) -> torch.Tensor:
     while i < len(mods):
         m = mods[i]
         if i + 1 < len(mods) and _fusable(m, mods[i + 1]):
-            act = cast("torch.nn.PReLU", mods[i + 1])
-            if isinstance(m, torch.nn.Conv2d):
-                x = _conv_prelu(m, act, x)
-            else:
-                x = _deconv_prelu(cast("torch.nn.ConvTranspose2d", m), act, x)
+            x = _conv_prelu(m, cast("torch.nn.PReLU", mods[i + 1]), x)
             i += 2
         else:
             x = m(x)
@@ -622,20 +592,17 @@ def _sequential(seq: torch.nn.Sequential, x: torch.Tensor) -> torch.Tensor:
 
 
 def _mlp(mlp: Mlp, x: torch.Tensor, h: int, w: int) -> torch.Tensor:
-    """fc1, then the depthwise 3x3 with its bias and GELU as one `fvm_conv` kernel on the token map (no transposes)."""
+    """fc1, then the depthwise 3x3 with its bias and GELU as one kernel on the token map (no transposes)."""
     y = mlp.fc1(x)
     b, n, c = y.shape
-    dw = mlp.dwconv.dwconv
-    z = fvm.dwconv(
-        y.view(b, h, w, c).permute(0, 3, 1, 2), cast("torch.Tensor", dw.w_rsc), dw.bias, [1, 1], [1, 1], _GELU
-    )
+    z = cudnn_hacc.module_depthwise(mlp.dwconv.dwconv, y.view(b, h, w, c).permute(0, 3, 1, 2), act=fvm.GELU)
     return mlp.fc2(z.permute(0, 2, 3, 1).reshape(b, n, c))
 
 
 class Kernels(Portable):
-    """float16, channels-last, fp16-accumulate convs and transposed convs (`cudnn_hacc`), one CUDA graph per shape."""
+    """float16, channels-last, fused convs and transposed convs (`cudnn_hacc`), one CUDA graph per shape."""
 
-    module = Runner.module  # fp16-accumulate convolutions are cuDNN plans, not exportable operators
+    module = Runner.module  # our kernels are not exportable operators
 
     def __init__(self, ctx: Context) -> None:
         """Build the network, route the dense convolutions through `cudnn_hacc`."""
@@ -644,21 +611,15 @@ class Kernels(Portable):
         ema_warp.load(ctx.device)
         sr_ops.load(ctx.device)
         fvm.libraries(ctx.device)
+        cudnn_hacc.route_convs(self.net.modules())
         for m in self.net.modules():
-            if isinstance(m, torch.nn.Conv2d) and base_type(m) is torch.nn.Conv2d and m.groups == 1:
-                override(m, cudnn_hacc.module_conv_fused_bias)
-            elif isinstance(m, torch.nn.ConvTranspose2d) and base_type(m) is torch.nn.ConvTranspose2d:
-                override(m, cudnn_hacc.module_deconv)  # Unet's up blocks: kernel 4, stride 2, padding 1, groups 1
-                m.register_buffer("parity", parity_weight(m.weight.detach()), persistent=False)
-            elif (
+            if (
                 isinstance(m, torch.nn.Sequential)
                 and base_type(m) is torch.nn.Sequential
                 and any(_fusable(a, b) for a, b in itertools.pairwise(m))
             ):
                 override(m, _sequential)
-            elif isinstance(m, Mlp) and base_type(m) is Mlp and m.fc1.out_features % 8 == 0:
-                dw = m.dwconv.dwconv
-                dw.register_buffer("w_rsc", dw.weight.detach()[:, 0].permute(1, 2, 0).contiguous(), persistent=False)
+            elif isinstance(m, Mlp) and base_type(m) is Mlp and cudnn_hacc.fuse_depthwise(m.dwconv.dwconv):
                 override(m, _mlp)
         for hd in self.net.modules():
             if isinstance(hd, Head) and base_type(hd) is Head:
@@ -666,16 +627,10 @@ class Kernels(Portable):
                 conv = cast("torch.nn.Conv2d", stem[0])
                 hd.pad_in = _pad_input(conv, conv.in_channels)  # ty: ignore[invalid-assignment] - extra channel count
         self.net.unet.pad_in = _pad_input(self.net.unet.down0.conv1[0], _UNET_ZEROS_AT)  # ty: ignore[invalid-assignment] - extra channel count
-        after = cudnn_hacc.capture_after()
-        self.graphs = (
-            GraphCache(self._eager, graphs=1, capture_after=after, capture_warmup=cudnn_hacc.BUILD_AFTER > 0)
-            if ctx.params.cuda_graphs
-            else None
-        )
+        self.graphs = plan_graphs(self._eager, cudnn_hacc.capture_after(), enabled=ctx.params.cuda_graphs)
 
     def _eager(self, image1: torch.Tensor, image2: torch.Tensor, t: torch.Tensor) -> torch.Tensor:
-        with fp16_accumulate():
-            return _frame(self.net, (image1, image2), t, self.cache, tta=self.ctx.params.tta, fused=True)
+        return _frame(self.net, (image1, image2), t, self.cache, tta=self.ctx.params.tta, fused=True)
 
     def __call__(self, image1: torch.Tensor, image2: torch.Tensor, timestep: float) -> dict[str, torch.Tensor]:
         """The frame at `timestep` of a padded batch (the time is a graph input: one graph for every time)."""
@@ -685,9 +640,8 @@ class Kernels(Portable):
         return {"frame": self._eager(image1, image2, t) if out is None else out}
 
     def frames(self, image1: torch.Tensor, image2: torch.Tensor, timesteps: tuple[float, ...]) -> list[torch.Tensor]:
-        """Use the fused warps with the same accumulation policy throughout the sequence."""
-        with fp16_accumulate():
-            return self._frames(image1, image2, timesteps, fused=True)
+        """Use the fused warps throughout the sequence."""
+        return self._frames(image1, image2, timesteps, fused=True)
 
     def release_graphs(self) -> None:
         """Free the CUDA graph and its memory pool."""

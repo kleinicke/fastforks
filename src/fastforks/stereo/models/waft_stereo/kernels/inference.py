@@ -3,11 +3,10 @@
 Port of our WAFT-Stereo fork's `cuda-kernels` branch (model/waft_fast.py @ 8dec350) on the shared kernel libraries.
 
 `prepare_kernels(model, device)`, then `forward_kernels(model, left, right)` (images `[B, 3, H, W]`, 0..255, any size):
-  - LoRA adapters merged into the base weights (W + B A alpha / r, exact up to rounding), DINOv2 as the fastbb fp16 ViT (flash kernel, fp16-accumulate GEMMs)
+  - LoRA adapters merged into the base weights (W + B A alpha / r, exact up to rounding), DINOv2 as the fastbb fp16 ViT (flash kernel, fused GEMMs)
   - the iterative ViT's attention through the same fastbb flash kernel (`timm_blocks.flash`; SDPA's cuDNN kernel
     before), its linears as `dpt_fused` GEMMs with bias / GELU / residual in the epilogues
-  - pure fp16 weights and NHWC activations; every conv through `cnn_kernels.conv_ep` (fp16-accumulate cuDNN graphs, or CUTLASS
-    with the epilogue fused for >= 128 output channels)
+  - pure fp16 weights and NHWC activations; every conv through `cnn_kernels.conv_ep`
   - the pre-activation `resconv` blocks as InstanceNorm + SiLU in one epilogue each and conv + bias + residual in
     another, the 1x1-conv `Mlp`s as conv + bias + GELU
   - the test path only: no training-time outputs (bin upsampling of the proposal, per-iteration info / disparity
@@ -98,7 +97,7 @@ def _in_act_conv(
         and halo_conv.supported(x, conv.weight, conv.stride, conv.padding)
         and (r is None or r.shape == (x.shape[0], conv.out_channels, *x.shape[2:]))
     ):
-        return halo_conv.conv3(x, conv.weight, conv._bias32, r, 0, 0, pre=group_stats(x, x.shape[1], eps))
+        return halo_conv.conv3(x, conv.weight, conv._bias32, r, 0, pre=group_stats(x, x.shape[1], eps))
     return conv_ep(conv, _in_act(x, eps, ACT["silu"], inplace=inplace, gsilu=gsilu), r=r)
 
 
@@ -196,14 +195,8 @@ def prepare_kernels(model: WAFT, device: torch.device, *, fast_norm: bool = Fals
         wide.bias.data = fc1.bias.data.clone()
         model.delta_proj.fc1 = wide
     cnn_kernels.prepare_generic(model, device)
-    # The 48 / 96-channel convs (ResNet stages, refinement): CUTLASS narrow tiles with the bias in the epilogue instead
-    # of cuDNN + a separate affine pass (994 x 1482: 204 -> 197 ms, same peak); the Mlp's fc1 also takes its GELU.
-    cnn_kernels.fuse_narrow(model, 48)
     if halo:  # 48-channel 3x3 convs, residual + batch 2 included (kgap_trt/waft_res)
         cnn_kernels.use_halo(model, device)
-    for m in model.modules():
-        if isinstance(m, Mlp) and getattr(m.fc1, "_fuse", False):
-            m.fc1._wave = True  # the CUTLASS epilogue's GELU
     use_flash_attention(model, fused=fused)  # the iterative ViT (DINOv2's blocks are not timm `Attention`s)
     # `WAFT.normalize_image`'s constants, on the device once: its `new_tensor` is a host copy per call
     model._image_mean = torch.tensor([0.485, 0.456, 0.406], device=device).view(1, 3, 1, 1)

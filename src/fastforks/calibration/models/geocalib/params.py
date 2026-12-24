@@ -13,7 +13,7 @@ class Params:
         resize: Shorter side of the network input.
         edge: The network input is cropped to multiples of this.
         camera_model: The LM fit's camera model (`pinhole`, `simple_radial`).
-        cuda_graphs: Option: kernels replays the network and each LM step from CUDA graphs.
+        cuda_graphs: Option: kernels replays the network and the LM fit from a CUDA graph.
     """
 
     resize: int

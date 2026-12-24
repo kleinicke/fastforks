@@ -3,7 +3,7 @@ name = "fastforks-core"
 version = "0.5.0"
 description = "Fast, typed inference for published vision models: portable PyTorch and custom-kernel backends."
 readme = "README.md"
-license = "Apache-2.0 AND BSD-3-Clause AND MIT"  # + shared/cnn_kernels (MIT) and the CUTLASS-linked kernels (BSD-3-Clause); tests/test_policy.py checks
+license = "Apache-2.0 AND BSD-3-Clause AND MIT"  # + e.g. shared/cnn_kernels (MIT), shared/aliked (BSD-3-Clause); tests/test_policy.py checks
 license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md", "src/fastforks/shared/*/LICENSE*"]
 authors = [{ name = "Florian Nick", email = "coding@f-kleinicke.de" }]
 requires-python = ">=3.10"
@@ -123,7 +123,11 @@ packages = ["src/fastforks"]
 # A plain build (`pip install .`) carries every model family, like `pip install -e .`, but no golden files and no
 # kernel sources; its licence metadata names only the core licences (see each model card). tools/build_dists.py builds
 # the release wheels: it extends this exclude so the core one keeps the permissive families, plus dists.toml's.
-exclude = ["src/fastforks/*/models/*/golden.toml", "src/fastforks/kernels/*/*.cu"]
+exclude = [
+  "src/fastforks/*/models/*/golden.toml",
+  "src/fastforks/kernels/*.h",
+  "src/fastforks/kernels/*/*.cu",
+]
 
 [tool.uv]
 default-groups = ["dev", "cu130"]

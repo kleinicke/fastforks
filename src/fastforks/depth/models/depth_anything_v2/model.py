@@ -164,11 +164,6 @@ class Portable(TunableImageStage["torch.Tensor"], Runner):
         return Forward(self.net, lambda _net, image: self._run(image))
 
 
-# flash attention variant per encoder (fastbb `flash64_*`): fp16 QK^T accumulation ("hh") keeps ViT-S / L within
-# 1.3e-3 / 2.4e-3 rel p99 of the fp32 reference, ViT-B needs fp32 QK^T ("fh": 5.6e-3 -> 2.6e-3, +0.9 ms at 518x770)
-_KERNELS_ATTN = {"vitb": "fh"}
-
-
 # CUDA graphs (kernels): the ~120-launch pass is launch-bound on Windows at the default short side; the network size,
 # not the image's, sets the cost and the graph pool. ViT-S, ms: network 518x518 5.2 -> 3.1, 518x770 5.2 -> 4.7 (the GPU
 # time), 728x728 7.0 -> 6.6, 728x1082 10.9 -> 10.6: above ~640k pixels a graph only costs memory
@@ -178,7 +173,7 @@ _GRAPHS = 2  # fixed: graph cache policy
 
 
 class Kernels(Runner):
-    """dpt_fused kernels: fused-epilogue CUTLASS GEMMs / convs (fp16 accumulation), flash attention, NHWC fp16 head.
+    """dpt_fused kernels: fused-epilogue GEMMs / convs, flash attention, NHWC fp16 head.
 
     The input resize + normalisation, the patch embedding and the position embedding are fused too; the 1-channel
     output conv runs in fp32. Weights are converted on the CPU, so the GPU holds only the fp16 network. A repeated
@@ -190,13 +185,13 @@ class Kernels(Runner):
 
     def __init__(self, ctx: Context) -> None:
         """Build the network on the CPU, convert it, move it to the device."""
-        from fastforks.kernels.dpt_fused import load as load_dpt_fused  # noqa: PLC0415 - torch runners only
+        from fastforks.kernels import dpt_fused  # noqa: PLC0415 - torch runners only
         from fastforks.shared.depth_anything_v2.fused import FusedHead, FusedViT  # noqa: PLC0415
 
         super().__init__(ctx)
         net = _cpu_net(ctx)
-        k = load_dpt_fused(ctx.device)
-        self.vit = FusedViT(net.pretrained, ctx.device, k, _KERNELS_ATTN.get(ctx.params.arch, "hh"))
+        k = dpt_fused.load(ctx.device)
+        self.vit = FusedViT(net.pretrained, ctx.device, k)
         self.head = FusedHead(net.depth_head, ctx.device, k)
         self.layers = net.intermediate_layer_idx[net.encoder]
         self._graphs = SmallShapeGraphs(

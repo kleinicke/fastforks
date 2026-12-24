@@ -30,7 +30,7 @@ edge = 32  # the resized image is centre-cropped to multiples of this
 camera_model = "pinhole"
 
 [options]
-cuda_graphs = { default = true, effect = "speed" }  # kernels: replay the network and each LM step from CUDA graphs (false: eager)
+cuda_graphs = { default = true, effect = "speed" }  # kernels: replay the network and the LM fit from a CUDA graph (false: eager)
 
 [modes.portable]
 cuda_dtype = "float16"  # the network; the NMF and the LM fit run in float32
@@ -38,7 +38,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["cudnn_hacc"]
+kernels = ["cudnn_hacc", "fvm_conv", "dw_conv", "pinhole_fit", "torch_resize"]
 
 [[papers]]
 title = "GeoCalib: Learning Single-image Calibration with Geometric Optimization"

@@ -9,6 +9,7 @@
 // Three-stage pipeline, one barrier per query: outputs of q, y-pass of q + 1, x-pass of q + 2 (its loads first).
 #include <cuda_fp16.h>
 #include <stdint.h>
+#include "tensor_core.h"
 
 namespace {
 
@@ -224,22 +225,8 @@ namespace {
 // tile rows (one per warp) and columns, queries per chunk, S row stride in halves (no bank conflicts)
 constexpr int CTY = 8, CTX = 16, KQ = 16, SST = KQ + 8;
 
-__device__ __forceinline__ void mma16816(float* d, const uint4& a, uint32_t b0, uint32_t b1) {
-    asm volatile(
-        "mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, "
-        "{%0,%1,%2,%3};"
-        : "+f"(d[0]), "+f"(d[1]), "+f"(d[2]), "+f"(d[3])
-        : "r"(a.x), "r"(a.y), "r"(a.z), "r"(a.w), "r"(b0), "r"(b1));
-}
-
 // a "beats" b for torch's argmax: larger, NaN above everything (ties: the caller keeps the lower class)
 __device__ __forceinline__ bool beats(float a, float b) { return a > b || (a != a && b == b); }
-
-// 4-byte asynchronous copy global -> shared (zero fill when bytes == 0)
-__device__ __forceinline__ void cp_async4(void* dst, const void* src, int bytes) {
-    asm volatile("cp.async.ca.shared.global [%0], [%1], 4, %2;\n" ::"r"(static_cast<uint32_t>(__cvta_generic_to_shared(dst))),
-                 "l"(src), "r"(bytes));
-}
 
 // Walks items k = tid, tid + NT, .. of a [KQ][n] grid as (query, position) without divisions.
 struct Walk {
@@ -307,9 +294,9 @@ __device__ __forceinline__ void mc_impl(const __half* __restrict__ m, const uint
         for (int k = tid; k < KQ * RW; k += NT, w.next(RW)) {
             const int q = qc * KQ + w.qi;
             const bool ok = q < Q;
-            cp_async4(raw + k, m + (ok ? q * plane + rt[w.kk] : 0), ok ? 4 : 0);
+            cp4(raw + k, m + (ok ? q * plane + rt[w.kk] : 0), ok);
         }
-        asm volatile("cp.async.commit_group;\n" ::);
+        cp_commit();
     };
 
     auto xpass = [&]() {
@@ -368,14 +355,14 @@ __device__ __forceinline__ void mc_impl(const __half* __restrict__ m, const uint
 #pragma unroll
             for (int mt = 0; mt < MT; ++mt) {
                 const uint4 f = __ldg(af + mt * 32);
-                mma16816(acc[mt][0], f, b[0][0], b[0][1]);
-                mma16816(acc[mt][1], f, b[1][0], b[1][1]);
+                mma16816(acc[mt][0], &f.x, b[0][0], b[0][1]);
+                mma16816(acc[mt][1], &f.x, b[1][0], b[1][1]);
             }
         }
     };
 
     prefetch(0);
-    asm volatile("cp.async.wait_all;\n" ::);
+    cp_wait_all();
     __syncthreads();
     xpass();
     __syncthreads();
@@ -383,7 +370,7 @@ __device__ __forceinline__ void mc_impl(const __half* __restrict__ m, const uint
         if (qc + 1 < KC) prefetch(qc + 1);  // raw is free: xpass(qc) is behind the last barrier
         ypass();
         if (qc > 0) mma(qc - 1);
-        asm volatile("cp.async.wait_all;\n" ::);
+        cp_wait_all();
         __syncthreads();
         outputs(qc);
         if (qc + 1 < KC) xpass();

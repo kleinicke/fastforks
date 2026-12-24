@@ -801,8 +801,7 @@ def test_failed_items_return_their_page_locked_slots():
 def test_concurrent_pipelines_match_loops():
     """Two run_many iterators of two kernels models, interleaved, plus calls in the loop body: each equals a loop.
 
-    Fast-ACVNet+ kernels builds cuDNN plans after a few calls per geometry (`kernels.begin_call` accounting); the
-    process-wide CUDA call lock keeps that per call while the other pipeline's thread calls hitnet.
+    The process-wide CUDA call lock keeps one model's call apart from the call of the other pipeline's thread.
     """
     _cuda()
     from fastforks import stereo  # noqa: PLC0415

@@ -6,7 +6,7 @@ outputs = ["disparity"]
 uses = ["cnn_kernels", "cuda_graphs", "mlx_port", "mlx_stereo", "mlx_wrap"]  # fastforks.shared modules this family imports
 limitations = [
   "The original code's KITTI 2012 / 2015 fine-tuned weights are not included.",
-  "The dominant 3D convolutions run in cuDNN in both modes, so kernels gains less over portable than for other stereo models. Portable is slightly slower than the original code at 994x1482 but allocates less than half the memory.",
+  "Portable is slightly slower than the original code at 994x1482 but allocates less than half the memory.",
 ]
 
 [upstream]
@@ -36,7 +36,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["cfnet_volume", "igev", "cutlass_conv", "cudnn_hacc", "stereo_regress"]
+kernels = ["cfnet_volume", "igev", "cudnn_hacc", "fvm_conv", "stereo_regress"]
 
 # Upstream also links KITTI 2012 / 2015 fine-tuned weights (a second archive): not added yet. Both variants are the
 # last SceneFlow epoch (checkpoint_000015) of the one upstream archive.

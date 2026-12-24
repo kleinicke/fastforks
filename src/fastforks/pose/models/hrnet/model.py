@@ -122,7 +122,7 @@ class Portable(TunableTopDown):
 
 
 class Kernels(Portable):
-    """CUDA: the network through `fastforks._optimize` (fp16, channels-last, fp16-accumulating convs for big batches).
+    """CUDA: the network through `fastforks._optimize` (fp16, channels-last, fused convs).
 
     The network and decoding can replay as one CUDA graph per crop batch size (`in_buckets`).
     With `cuda_graphs = false` the runner stays eager. Cropping and the mapping back always run eagerly.

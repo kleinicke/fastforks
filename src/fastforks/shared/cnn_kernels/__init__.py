@@ -6,54 +6,53 @@ our forks (v8, IGEV `cuda-kernels`, the stereo zoo `zoo_fastgen`):
 - weights pure fp16, channels-last (NHWC / NDHWC); activations stay channels-last through every patched module
 - BatchNorm is kept as an fp32 per-channel affine `(s, t)` applied in the conv epilogue: folding it into fp16 weights
   loses precision
-- convs run as fp16-accumulate cuDNN graphs (`cudnn_hacc`, ConvTranspose as conv_dgrad); output channels are padded
-  to a multiple of 8 and dropped again by `conv_ep`; bias / affine / residual / activation are one `igev` epilogue
-- conv + epilogue as one CUTLASS kernel (`cutlass_conv`) for >= 128 output channels (64/96-channel convs are as fast
-  or faster on cuDNN + a separate pass); a geometry CUTLASS does not support falls back to cuDNN for that module
+- a conv, transposed or not, with its bias / affine / residual / activation is one kernel (`fvm_conv`); a conv's output
+  channels are padded to a multiple of 8 and dropped again by `conv_ep`
+- the convs it does not take run as cuDNN graphs (`cudnn_hacc`) with one pass for their epilogue behind them
+- a conv can write into channel slices of the next inputs, a GRU's do their gate math on the way (`igev.gru_step`)
 
 Use: `load(device)` (raises if a library is unusable), compute BN affines with `bn_affine` while the model is fp32,
-then `prepare_convs(model)`; or `prepare_generic(model, device)` for plain `Sequential(conv, BN, act)` nets. `tune`
-(fixed-size models): the cuDNN convs, dilated ones included, run the fastest plan timed per geometry (`cudnn_hacc`).
+then `prepare_convs(model)`; or `prepare_generic(model, device)` for plain `Sequential(conv, BN, act)` nets.
 """
 
 from __future__ import annotations
 
-import copy
+import itertools
 from typing import TYPE_CHECKING, Any, TypeAlias
 
 import torch
 import torch.nn.functional as F
 from torch import nn
 
-from fastforks._core.kernels import cuda_device, linear
+from fastforks._core.kernels import linear
 from fastforks._core.patch import base_type, is_base, override
-from fastforks.kernels import cudnn_hacc, cutlass_conv, halo_conv, seg_conv
+from fastforks._optimize import conv_ops
+from fastforks.kernels import cudnn_hacc, fvm_conv, halo_conv
 from fastforks.kernels import igev as igev_kernels
-from fastforks.kernels.cudnn_hacc import conv_half_acc, deconv_half_acc
-from fastforks.kernels.cutlass_conv import ConvEpiArgs, narrow_cfg
+from fastforks.kernels.cudnn_hacc import conv_half_acc
 from fastforks.shared.bn_fold import bn_scale_shift, fold_bn  # noqa: F401 - fold_bn: re-exported (callers import it here)
 from fastforks.shared.up_deconv import up_deconv_weight
 
 if TYPE_CHECKING:
     from fastforks._core.kernels import CubinModule
 
-# A module this file patches: it carries our attributes (`_s`, `_bias32`, `_fuse`, ...) and a replaced `forward`;
+# A module this file patches: it carries our attributes (`_s`, `_bias32`, `_fused`, ...) and a replaced `forward`;
 # torch types every attribute of an `nn.Module` as `Tensor | Module`, which cannot describe that.
 Patched: TypeAlias = Any
 CL = torch.channels_last
-# activation codes of the epilogue kernels (affine_act / cutlass_conv)
-ACT = {"none": 0, "relu": 1, "leaky": 2, "tanh": 3, "sigmoid": 4, "relu6": 5, "silu": 6, "gelu": 7}
+# `conv_ops`' activation codes
+ACT = {"none": 0, "relu": 1, "relu6": 2, "silu": 3, "gelu": 5, "gelu_tanh": 6, "sigmoid": 9, "tanh": 10}
+ACT |= {"leaky02": 7, "leaky": 8}  # LeakyReLU(0.2) and torch's default slope 0.01
 CONVS = (nn.Conv2d, nn.Conv3d, nn.ConvTranspose2d, nn.ConvTranspose3d)
 BATCH_NORMS = (nn.BatchNorm2d, nn.BatchNorm3d)
-FUSE_MIN_CHANNELS = 128
-_CUTLASS_ACT = {ACT["none"]: 0, ACT["relu"]: 1, ACT["gelu"]: 4}  # ACT -> the cutlass_conv epilogue's act code
-_ACT_MODULES = {nn.ReLU: ACT["relu"], nn.ReLU6: ACT["relu6"], nn.Sigmoid: ACT["sigmoid"], nn.Tanh: ACT["tanh"]}
-_HALO_ACT = {ACT["none"]: 0, ACT["relu"]: 1}  # ACT -> halo_conv's act code
-_LEAKY_SLOPE = 0.01  # the only LeakyReLU slope the kernels implement
+_ACT_MODULES = {
+    nn.ReLU: ACT["relu"],
+    nn.ReLU6: ACT["relu6"],
+    nn.SiLU: ACT["silu"],
+    nn.Sigmoid: ACT["sigmoid"],
+    nn.Tanh: ACT["tanh"],
+}
 _KERNELS: dict[int | None, CubinModule] = {}  # device index -> igev kernels (filled by load)
-_CUTLASS: dict[int | None, cutlass_conv.FusedConvs] = {}  # device index -> cutlass_conv library
-_HACC: dict[int | None, cudnn_hacc.CudnnHalfConv] = {}  # device index -> cudnn_hacc instance
-_SEG: dict[int | None, seg_conv.SegConv] = {}  # device index -> seg_conv library (dilated convs; prepare_generic)
 
 
 def load(device: torch.device) -> None:
@@ -63,9 +62,10 @@ def load(device: torch.device) -> None:
         KernelUnavailableError: A library has no usable binary, or cuDNN is unusable: there is no silent
             fallback to PyTorch convs.
     """
-    k, fc = igev_kernels.load(device), cutlass_conv.load(device)
-    _HACC[k.device.index] = cudnn_hacc.load(device)
-    _KERNELS[k.device.index], _CUTLASS[k.device.index] = k, fc
+    fvm_conv.load(device)
+    cudnn_hacc.load(device)
+    k = igev_kernels.load(device)
+    _KERNELS[k.device.index] = k
 
 
 def kernels(device: torch.device) -> CubinModule:
@@ -78,78 +78,22 @@ def memory_format(dim: int) -> torch.memory_format:
     return CL if dim == 4 else torch.channels_last_3d  # noqa: PLR2004 - 4-D: NCHW
 
 
-def fused_cfg(pixels: int) -> int:
-    """CUTLASS tile config, fixed size rule (RTX 5060 Ti): 128x128x32/3 stages, 64x128x64/4 for small problems."""
-    return 0 if pixels >= 7000 else 1  # noqa: PLR2004 - measured crossover
-
-
-def _rows(x: torch.Tensor) -> tuple[int, int, int] | None:
-    """(pixels, channels, row stride) of a dense channels-last fp16 tensor, else None."""
-    if x.dim() not in {4, 5} or not x.is_contiguous(memory_format=memory_format(x.dim())) or x.dtype != torch.float16:
-        return None
-    c = x.shape[1]
-    return x.numel() // c, c, c
-
-
-def epilogue(
+def epilogue(  # noqa: PLR0913 - the terms
     y: torch.Tensor,
     s: torch.Tensor | None = None,
     t: torch.Tensor | None = None,
     act: int = 0,
     r: torch.Tensor | None = None,
+    *,
+    after: bool = False,
 ) -> torch.Tensor:
-    """In place `y = act(y * s + t + r)`; `y` channels-last fp16, `s` / `t` fp32 `[C]` or None, `r` like `y` or None.
+    """`act(y * s + t + r)`, in place for a packed channels-last `y`; `after`: `relu(act(...) + r)`.
 
-    Other layouts / dtypes run the same math in PyTorch (fp32, then cast back).
+    fp16, `s` / `t` fp32 `[C]` (more of them: `bn_affine`'s padding, not used), `r` like `y`.
     """
-    ry = _rows(y)
-    if ry is None or (r is not None and (_rows(r) is None or r.shape != y.shape)):
-        return _epilogue_torch(y, s, t, act, r)
-    p, c, stride = ry
-    vec = c % 8 == 0
-    n = p * (c // 8) if vec else p * c
-    rc = 0 if r is None else c
-    name = ("affine_act8" if vec else "affine_act") + (
-        "x" if act > ACT["relu6"] else ""
-    )  # silu / gelu: extended kernels
-    kernels(y.device).launch(name, *linear(n), y, stride, s, t, r, rc, p, c, act)
-    return y
-
-
-def _epilogue_torch(
-    y: torch.Tensor, s: torch.Tensor | None, t: torch.Tensor | None, act: int, r: torch.Tensor | None
-) -> torch.Tensor:
-    shape = (1, -1) + (1,) * (y.dim() - 2)
-    yf = y.float()
-    if s is not None:
-        yf = yf * s.view(shape)
-    if t is not None:
-        yf = yf + t.view(shape)
-    if r is not None:
-        yf = yf + r.float()
-    acts = (
-        lambda v: v,
-        F.relu,
-        lambda v: F.leaky_relu(v, _LEAKY_SLOPE),
-        torch.tanh,
-        torch.sigmoid,
-        F.relu6,
-        F.silu,
-        F.gelu,
-    )
-    return y.copy_(acts[act](yf))
-
-
-def _fusable(m: Patched, x: torch.Tensor, act: int, r: torch.Tensor | None) -> bool:
-    return (
-        getattr(m, "_fuse", False)
-        and r is None
-        and (act in {ACT["none"], ACT["relu"]} or (act in _CUTLASS_ACT and getattr(m, "_wave", False)))
-        and x.dim() == 4  # noqa: PLR2004 - 2-D convs only
-        and x.dtype == torch.float16
-        and x.shape[0] == 1
-        and x.is_contiguous(memory_format=CL)
-    )
+    y = y.contiguous(memory_format=memory_format(y.dim()))
+    s, t = (None if v is None else v[: y.shape[1]] for v in (s, t))
+    return conv_ops.epilogue(y, None, r, act, scale=s, shift=t, after=after, out=y)
 
 
 def conv_ep(  # noqa: PLR0913 - conv module, input and the epilogue terms
@@ -160,107 +104,81 @@ def conv_ep(  # noqa: PLR0913 - conv module, input and the epilogue terms
     act: int = 0,
     *,
     r: torch.Tensor | None = None,
+    after: bool = False,
     keep_pad: bool = False,
+    out: torch.Tensor | None = None,
+    copy: torch.Tensor | None = None,
+    extra: torch.Tensor | None = None,
 ) -> torch.Tensor:
-    """`act(conv(x) * s + t + r)` for a prepared conv module (Conv / ConvTranspose 2d / 3d, any groups).
+    """`act(conv(x) * s + t + r)` for a prepared conv module (Conv / ConvTranspose 2d / 3d, any groups), `x` as fp16.
 
-    `t` defaults to the conv bias; with `s` (BatchNorm) pass `t = shift + bias * s` (`bn_affine` does). `keep_pad`
-    keeps the zero output channels the weights were padded with.
+    `t` defaults to the conv bias; with `s` (BatchNorm) pass `t = shift + bias * s` (`bn_affine` does). `after`:
+    `relu(act(...) + r)`. `keep_pad` keeps the zero output channels the weights were padded with. `out`: written and
+    returned, padded channels included; the channels from a multiple of 8 on of a channels-last buffer. `copy`: a second
+    one of these. `extra`: a map for the first padded channel of `out`.
     """
     if t is None and s is None:
         t = m._bias32  # noqa: SLF001 - set by prepare_convs
+    x, deconv = x.half(), getattr(m, "_deconv", None)
+    k = m.weight.shape[0] if deconv is None else deconv.k
+    if extra is not None and k == m.out_channels:
+        msg = "conv_ep: no padded channel for the extra map"
+        raise ValueError(msg)
+    if out is not None:
+        out, copy = out[:, :k], None if copy is None else copy[:, :k]
     if (
         getattr(m, "_halo", False)
         and s is None
-        and act in _HALO_ACT
+        and act <= ACT["relu"]
         and halo_conv.supported(x, m.weight, m.stride, m.padding)
-        and (r is None or r.shape == (x.shape[0], m.out_channels, *x.shape[2:]))
+        and (r is None or (r.shape == (x.shape[0], k, *x.shape[2:]) and not after))
+        and out is None
     ):
-        return halo_conv.conv3(x, m.weight, t, r, _HALO_ACT[act], 0)
-    if _fusable(m, x, act, r):
-        y = conv_fused(m, x, s, t, _CUTLASS_ACT[act])
-        if y is not None:
-            return y if y.shape[1] == m.out_channels or keep_pad else y[:, : m.out_channels]
-    if getattr(m, "_seg", False) and act in {ACT["none"], ACT["relu"]}:
-        y = conv_dilated(m, x, s, t, act, r)
-        if y is not None:
-            return y
-    y = conv_raw(m, x)
-    if s is not None or t is not None or act or r is not None:
-        y = epilogue(y, s, t, act, r)
-    if y.shape[1] != m.out_channels and not keep_pad:
-        y = y[:, : m.out_channels]
-    return y
+        return halo_conv.conv3(x, m.weight, t, r, act)
+    fused = getattr(m, "_fused", False)
+    b, t = (m.bias, None) if (fused or deconv is not None) and s is None and t is m._bias32 else (None, t)  # noqa: SLF001
+    if deconv is not None:
+        s, t = (None if v is None else v[:k] for v in (s, t))
+        y = _put(deconv(x, b, r, act, scale=s, shift=t, after=after, out=out), k, None, None, copy)
+    elif fused:
+        at = {"padding": m.padding, "stride": m.stride, "dilation": m.dilation}
+        put = {"out": out, "copy": copy}
+        if extra is not None:
+            put["extra"] = (m.out_channels, extra.float().contiguous())
+        y = conv_ops.conv_fused(_pad_in(m, x), m.weight, b, r, act=act, scale=s, shift=t, after=after, **at, **put)
+    else:
+        if (taps := getattr(m, "_taps", None)) is not None:
+            code, act = (act, 0) if r is None else (0, act)
+            s, t = (None if v is None else v[: m.out_channels] for v in (s, t))
+            y = conv_ops.dwconv(x, taps, None, m.stride, m.padding, code, m.dilation, scale=s, shift=t)
+            s = t = None
+        else:
+            y = conv_raw(m, x)
+        if s is not None or t is not None or act or r is not None:
+            y = epilogue(y, s, t, act, r, after=after)
+        y = _put(y, m.out_channels, extra, out, copy)
+    return y if keep_pad or out is not None else cudnn_hacc.first_channels(y, m.out_channels)
 
 
-def conv_relu_add(m: Patched, x: torch.Tensor, r: torch.Tensor) -> torch.Tensor:
-    """`relu(conv(x) + bias) + r` for a prepared conv module and a non-negative `r` (e.g. another ReLU's output).
-
-    One CUTLASS kernel for a conv marked for it: its residual epilogue rounds the ReLU to fp16 and adds `r` in fp16,
-    the result of `conv_ep(m, x, act=ACT["relu"]) + r` (its final ReLU is the identity for `r >= 0`); other convs run
-    exactly that.
-    """
-    if _fusable(m, x, ACT["relu"], None) and r.shape[1] == m.weight.shape[0] and _rows(r) and r.data_ptr() % 16 == 0:
-        y = conv_fused(m, x, None, m._bias32, 3, res=r)  # noqa: SLF001 - set by prepare_convs
-        if y is not None:
-            return y
-    return conv_ep(m, x, act=ACT["relu"]) + r
+def _put(
+    y: torch.Tensor, at: int, extra: torch.Tensor | None, out: torch.Tensor | None, copy: torch.Tensor | None
+) -> torch.Tensor:
+    if extra is not None:
+        y[:, at : at + 1] = extra
+    if copy is not None:
+        copy.copy_(y)
+    return y if out is None else out.copy_(y)
 
 
-def conv_ep_into(  # noqa: PLR0913 - conv module, input, destination and the epilogue terms
-    m: Patched,
-    x: torch.Tensor,
-    dest: torch.Tensor,
-    c0: int,
-    *,
-    s: torch.Tensor | None = None,
-    t: torch.Tensor | None = None,
-    act: int = 0,
-) -> None:
-    """`conv_ep(m, x, s, t, act, keep_pad=True)` written into `dest[:, c0 : c0 + K]` (K: the padded output channels).
-
-    The same conv plan and epilogue as `conv_ep`, without its output tensor and the copy into `dest`: the CUTLASS
-    kernel stores into the slice (`conv_fused`'s `out`), a cuDNN conv writes it (`cudnn_hacc` `conv_into`) and the
-    epilogue runs on it at `dest`'s row stride. `dest`: a channels-last fp16 `[1, C, H, W]` buffer, `c0` a multiple
-    of 8. Other convs (dilated, transposed, 3-D) run `conv_ep` and copy.
-    """
-    if t is None and s is None:
-        t = m._bias32  # noqa: SLF001 - set by prepare_convs
-    k = m.weight.shape[0]
-    aligned = c0 % 8 == 0 and k % 8 == 0 and dest.data_ptr() % 16 == 0
-    if aligned and _fusable(m, x, act, None) and conv_fused(m, x, s, t, _CUTLASS_ACT[act], out=(dest, c0)) is not None:
-        return
-    y = dest[:, c0 : c0 + k]
-    pad, st, dil = m.padding, m.stride, m.dilation
-    plain = (
-        getattr(m, "_hacc", False)
-        and x.dim() == 4  # noqa: PLR2004 - 2-D convs
-        and x.is_contiguous(memory_format=CL)
-        and len(set(pad)) == 1
-        and len(set(st)) == 1
-        and set(dil) == {1}
-        and dest.is_contiguous(memory_format=CL)
-        and dest.shape[0] == 1
-        and dest.dtype == torch.float16
-        and aligned
-    )
-    if not plain:
-        y.copy_(conv_ep(m, x, s, t, act, keep_pad=True))
-        return
-    _HACC[x.device.index].conv_into(x, m.weight, y, pad[0], st[0], tune=getattr(m, "_hacc_tune", False))
-    if s is not None or t is not None or act:
-        p, c = y.shape[2] * y.shape[3], dest.shape[1]
-        name = "affine_act8" + ("x" if act > ACT["relu6"] else "")
-        kernels(y.device).launch(name, *linear(p * (k // 8)), y, c, s, t, None, 0, p, k, act)
+def _pad_in(m: Patched, x: torch.Tensor) -> torch.Tensor:
+    """`x` with the zero channels of `m`'s padded weights (a stem's, `_mark`)."""
+    return x if x.shape[1] == m.weight.shape[1] else cudnn_hacc.pad8(x)
 
 
 def conv_raw(m: Patched, x: torch.Tensor) -> torch.Tensor:
     """The convolution of a prepared conv module without bias, channels-last (padded output channels included)."""
     if getattr(m, "_hacc", False):
-        tune = getattr(m, "_hacc_tune", False)
-        return conv_half_acc(x, m.weight, None, list(m.padding), list(m.stride), list(m.dilation), tune=tune)
-    if getattr(m, "_hacc_t", False):
-        return deconv_half_acc(x, m.weight, list(m.padding), list(m.stride), list(m.output_padding))
+        return conv_half_acc(_pad_in(m, x), m.weight, None, list(m.padding), list(m.stride), list(m.dilation))
     mf = memory_format(x.dim())
     if isinstance(m, (nn.ConvTranspose2d, nn.ConvTranspose3d)):
         f = F.conv_transpose2d if x.dim() == 4 else F.conv_transpose3d  # noqa: PLR2004
@@ -271,141 +189,17 @@ def conv_raw(m: Patched, x: torch.Tensor) -> torch.Tensor:
     return f(x, m.weight, None, m.stride, m.padding, m.dilation, m.groups).contiguous(memory_format=mf)
 
 
-def conv_dilated(  # noqa: PLR0913, PLR0917 - conv module, input and the epilogue terms
-    m: Patched,
-    x: torch.Tensor,
-    s: torch.Tensor | None,
-    t: torch.Tensor | None,
-    act: int,
-    r: torch.Tensor | None,
-) -> torch.Tensor | None:
-    """`act(conv(x) * s + t + r)` of a dilated conv (`_seg`) as one `seg_conv` CUTLASS kernel (fp16 accumulation).
-
-    Only for `act` none / relu, a dense 16-byte aligned channels-last fp16 `x` (and `r` of the output's shape); else
-    None and the caller runs the conv + epilogue.
-    """
-    if x.dim() != 4 or _rows(x) is None or x.data_ptr() % 16:  # noqa: PLR2004 - 2-D convs
-        return None
-    n, _, h, w = x.shape
-    k = m.weight.shape[0]
-    (kh, kw), (ph, pw), (sh, sw), (dh, dw) = m.kernel_size, m.padding, m.stride, m.dilation
-    ho, wo = (h + 2 * ph - dh * (kh - 1) - 1) // sh + 1, (w + 2 * pw - dw * (kw - 1) - 1) // sw + 1
-    if r is not None and (r.shape != (n, k, ho, wo) or _rows(r) is None or r.data_ptr() % 16):
-        return None
-    y = torch.empty((n, k, ho, wo), device=x.device, dtype=x.dtype, memory_format=CL)
-    geo = {"padding": (ph, pw), "stride": (sh, sw), "dilation": (dh, dw), "act": act}
-    return y if _SEG[x.device.index].conv(x, m.weight, y, s, t, r, **geo) else None
-
-
-def cutlass(  # noqa: PLR0913, PLR0917 - the kernel's argument list
-    cfg: int,
-    x: torch.Tensor,
-    w: torch.Tensor,
-    hw: tuple[int, int],
-    e: ConvEpiArgs,
-    padding: tuple[int, int] | None = None,
-    stride: int = 1,
-) -> bool:
-    """One CUTLASS launch; `w` is the channels-last `[K, C, R, S]` weight. False: geometry not supported."""
-    return _CUTLASS[x.device.index].conv(cfg, x, w.permute(0, 2, 3, 1), hw, e, stride=stride, padding=padding)
-
-
-def conv_fused(  # noqa: PLR0913, PLR0917 - conv module, input, epilogue terms and destinations
-    m: Patched,
-    x: torch.Tensor,
-    s: torch.Tensor | None,
-    t: torch.Tensor | None,
-    act: int,
-    out: tuple[torch.Tensor, int] | None = None,
-    out2: tuple[torch.Tensor, int] | None = None,
-    res: torch.Tensor | None = None,
-) -> torch.Tensor | None:
-    """2-D conv + epilogue as one CUTLASS kernel; None if the geometry is unsupported (the module then uses cuDNN).
-
-    The decision is per input size: a size the kernel rejected is remembered on the module and goes straight to
-    cuDNN; other sizes keep the kernel (`fuse_ok`).
-
-    `res` (with the kernel's `act` 3, not `ACT`): the ResidualBlock tail `relu(res + relu(conv * s + t))`, `res` a
-    dense channels-last fp16 tensor of the output's shape.
-
-    `out` / `out2`: `(buffer, channel offset)` destinations inside wider channels-last fp16 buffers (`out2`: a second
-    copy with the same shape); the offset is a multiple of 8 and the output's channels fit behind it.
-
-    A batch runs as one launch per image (the kernel convolves one image).
-
-    Raises:
-        RuntimeError: `out` / `out2` / `res` do not fit the output, or `res` is combined with `out`.
-    """
-    n, _, h, w = x.shape
-    bad = m.__dict__.get("_fuse_bad")
-    if bad is not None and (h, w) in bad:
-        return None
-    k = m.weight.shape[0]
-    (kh, kw), (ph, pw), (st, _) = m.kernel_size, m.padding, m.stride
-    ho, wo = (h + 2 * ph - kh) // st + 1, (w + 2 * pw - kw) // st + 1
-    if out is None:
-        y = torch.empty((n, k, ho, wo), device=x.device, dtype=x.dtype, memory_format=CL)
-        yp, ys = y.data_ptr(), k
-    else:
-        y, c0 = out
-        _check_dest(out, n, k, (ho, wo), "out")
-        if res is not None:  # the kernel reads the residual at the output's row stride
-            msg = "conv_fused: `res` with `out` is not supported"
-            raise RuntimeError(msg)
-        yp, ys = y.data_ptr() + 2 * c0, y.shape[1]
-    y2p = None
-    if out2 is not None:
-        _check_dest(out2, n, k, (ho, wo), "out2")
-        if out2[0].shape != y.shape:
-            msg = f"conv_fused: out2 {tuple(out2[0].shape)} must have the shape of out {tuple(y.shape)}"
-            raise RuntimeError(msg)
-        y2p = out2[0].data_ptr() + 2 * out2[1]
-    if res is not None and (res.shape != (n, k, ho, wo) or _rows(res) is None or res.data_ptr() % 16):
-        msg = f"conv_fused: res must be dense channels-last fp16 ({n}, {k}, {ho}, {wo}) tensor, got {tuple(res.shape)}"
-        raise RuntimeError(msg)
-    sp, tp = 0 if s is None else s.data_ptr(), 0 if t is None else t.data_ptr()
-    rp = 0 if res is None else res.data_ptr()
-    wave = k < FUSE_MIN_CHANNELS or getattr(m, "_wave", False)
-    cfg = narrow_cfg(ho * wo, k, x.device) if wave else fused_cfg(ho * wo)
-    step = 2 * ho * wo * ys  # bytes per image of `y` / `out2` (fp16); `res` has the row stride of `y`
-    for i in range(n):
-        o = i * step
-        e = ConvEpiArgs(2, act, rp and rp + o, ys, yp + o, ys, None, ys, y2p and y2p + o, None, sp, tp)
-        if not cutlass(cfg, x[i : i + 1], m.weight, (h, w), e, padding=(ph, pw), stride=st):
-            m.__dict__.setdefault("_fuse_bad", set()).add((h, w))  # this input size runs on cuDNN from now on
-            return None
-    return y
-
-
-def fuse_ok(m: Patched, h: int, w: int) -> bool:
-    """`m` is marked for the CUTLASS kernel and an `h` x `w` input was not rejected by it before."""
-    return getattr(m, "_fuse", False) and (h, w) not in m.__dict__.get("_fuse_bad", ())
-
-
-def _check_dest(dest: tuple[torch.Tensor, int], n: int, k: int, hw: tuple[int, int], name: str) -> None:
-    """`dest = (y, c0)` can take `n` `k`-channel outputs of size `hw` at channel offset `c0` (16-byte stores)."""
-    (y, c0), (ho, wo) = dest, hw
-    if not (
-        y.dim() == 4  # noqa: PLR2004 - NCHW
-        and y.dtype == torch.float16
-        and y.is_contiguous(memory_format=CL)
-        and tuple(y.shape[2:]) == (ho, wo)
-        and y.shape[0] == n
-        and y.data_ptr() % 16 == 0
-    ):
-        msg = f"conv_fused: {name} must be a channels-last fp16 ({n}, C, {ho}, {wo}) buffer, got {tuple(y.shape)}"
-        raise RuntimeError(msg)
-    if c0 < 0 or c0 % 8 or c0 + k > y.shape[1]:
-        msg = f"conv_fused: {name} channel offset {c0} must be a multiple of 8 with {c0} + {k} <= {y.shape[1]}"
-        raise RuntimeError(msg)
-
-
 # ------------------------------------------------------------------------------------------------ norms
 def bn_affine(bn: Patched, conv: Patched = None) -> tuple[torch.Tensor, torch.Tensor]:
-    """Eval BatchNorm as an fp32 affine `(s, t)`; with `conv`, its bias goes into `t` (call before the fp16 cast)."""
+    """Eval BatchNorm as an fp32 affine `(s, t)` (call before the fp16 cast).
+
+    With `conv`, its bias goes into `t` and both are zero-padded to a multiple of 8, like the conv's output.
+    """
     s, t = bn_scale_shift(bn.weight, bn.bias, bn.running_mean, bn.running_var, bn.eps)
     if conv is not None and conv.bias is not None:
         t = t + conv.bias.float() * s
+    if conv is not None:
+        s, t = (F.pad(v, (0, -v.shape[0] % 8)) for v in (s, t))
     return s.contiguous(), t.contiguous()
 
 
@@ -422,12 +216,13 @@ def _stats_kernel(x: torch.Tensor, eps: float) -> tuple[torch.Tensor, torch.Tens
     eps >= 0: the instance-norm affine (rstd, -mean * rstd); eps < 0: (mean, biased variance). One read of `x`, no fp32
     copy (the torch path below converts the map, 2 full passes + a 2x-sized temporary).
     """
-    rows = _rows(x)
-    k = _KERNELS.get(x.device.index) if x.is_cuda else None
-    if rows is None or k is None or x.shape[1] % 8 or x.shape[1] > _STATS_MAX_C or x.data_ptr() % 16:
-        return None
+    k = _KERNELS.get(x.device.index) if x.is_cuda and x.dtype == torch.float16 else None
     n, c = x.shape[:2]
-    p = rows[0] // n
+    if k is None or c % 8 or c > _STATS_MAX_C or x.data_ptr() % 16:
+        return None
+    if not x.is_contiguous(memory_format=memory_format(x.dim())):
+        return None
+    p = x.numel() // (n * c)
     nblk = min(_STATS_BLOCKS, -(-p // (256 // (c // 8))))
     part = torch.empty((n, nblk, 2 * c), device=x.device, dtype=torch.float64)
     k.launch("in_stats8", (nblk, n, 1), (256, 1, 1), x, p, c, part)
@@ -467,18 +262,20 @@ def instance_affine(x: torch.Tensor, eps: float) -> tuple[torch.Tensor, torch.Te
     return rstd, -mean * rstd
 
 
-def instance_norm(x: torch.Tensor, eps: float, act: int = 0) -> torch.Tensor:
-    """`act(InstanceNorm(x))` (no affine) in place on a channels-last `x`, one epilogue per sample."""
+def instance_norm(
+    x: torch.Tensor, eps: float, act: int = 0, r: torch.Tensor | None = None, *, after: bool = False
+) -> torch.Tensor:
+    """`epilogue` of InstanceNorm (no affine), in place on a packed channels-last `x`."""
+    x = x.contiguous(memory_format=memory_format(x.dim()))
     rstd, shift = instance_affine(x, eps)
-    if x.shape[0] == 1:
-        return epilogue(x, rstd.view(-1).contiguous(), shift.view(-1).contiguous(), act)
     for i in range(x.shape[0]):  # the epilogue's scale / shift are per channel
-        epilogue(x[i : i + 1], rstd[i].view(-1).contiguous(), shift[i].view(-1).contiguous(), act)
+        s, t = (v[i].view(-1).contiguous() for v in (rstd, shift))
+        epilogue(x[i : i + 1], s, t, act, None if r is None else r[i : i + 1], after=after)
     return x
 
 
 def _instance_norm_forward(self: Patched, x: torch.Tensor) -> torch.Tensor:
-    return instance_norm(x.contiguous(memory_format=CL), self.eps)
+    return instance_norm(x, self.eps, getattr(self, "_act", 0))
 
 
 def _bn_forward(self: Patched, x: torch.Tensor) -> torch.Tensor:
@@ -491,8 +288,14 @@ def act_code(m: Patched) -> int | None:
     if m is None or isinstance(m, nn.Identity):
         return 0
     if isinstance(m, nn.LeakyReLU):
-        return ACT["leaky"] if abs(m.negative_slope - _LEAKY_SLOPE) < 1e-12 else None  # noqa: PLR2004
+        return {0.2: ACT["leaky02"], 0.01: ACT["leaky"]}.get(m.negative_slope)
+    if isinstance(m, nn.GELU):  # `InplaceGELU` too
+        return ACT["gelu"] if m.approximate == "none" else ACT["gelu_tanh"]
     return _ACT_MODULES.get(base_type(m))
+
+
+def _plain_instance_norm(m: Patched) -> bool:
+    return is_base(m, nn.InstanceNorm2d) and not m.affine and not m.track_running_stats
 
 
 def patch_norms(model: Patched) -> None:
@@ -508,7 +311,7 @@ def patch_norms(model: Patched) -> None:
             code = act_code(a)
             m._act, m._post = (0, a) if code is None else (code, None)  # noqa: SLF001
             override(m, _bn_forward)
-        elif is_base(m, nn.InstanceNorm2d) and not m.affine and not m.track_running_stats:
+        elif _plain_instance_norm(m):
             override(m, _instance_norm_forward)  # torch's returns NCHW for an NHWC input
 
 
@@ -552,139 +355,54 @@ def patch_reflection_pads(model: Patched) -> None:
 
 # ------------------------------------------------------------------------------------------------ convs
 def _conv_forward(self: Patched, x: torch.Tensor) -> torch.Tensor:
-    return conv_ep(self, x)
+    return conv_ep(self, x, act=getattr(self, "_act", 0))
 
 
-HACC_DECONV_CHANNELS = 64  # `hacc_padded_deconvs`: at most this many input channels
+def _mark(m: Patched) -> None:
+    """Choose how `conv_ep` runs a conv.
 
-
-def hacc_padded_deconvs(model: nn.Module, max_in_channels: int = HACC_DECONV_CHANNELS) -> int:
-    """Run a prepared model's output-padded `ConvTranspose3d`s (groups and dilation 1) through `cudnn_hacc` too.
-
-    `prepare_convs` leaves them on torch's fp32-accumulate data gradient; a model opts in where its goldens validate it.
-    Only those with at most `max_in_channels` input channels: the stride-2 3x3x3 stereo-hourglass upsampling on an RTX
-    5060 Ti, 64 -> 32 at 24 x 68 x 120: 3.61 -> 1.35 ms, but 128 -> 64 at 12 x 34 x 60: 0.37 -> 1.01 ms (cuDNN's first
-    half-compute plan). Returns the number of convs marked.
+    `_fused`, `_deconv`: `fvm_conv` with the epilogue inside, `_taps`: `dw_conv`, `_hacc`: `cudnn_hacc`. Dense convs
+    get their output channels zero-padded to a multiple of 8, `conv_ep` drops them;
+    wide stems their input channels too.
     """
-    n = 0
-    for m in model.modules():
-        if (
-            base_type(m) is nn.ConvTranspose3d
-            and any(m.output_padding)
-            and m.groups == 1
-            and all(d == 1 for d in m.dilation)
-            and m.in_channels <= max_in_channels
-        ):
-            m.weight.data = m.weight.data.contiguous(memory_format=memory_format(m.weight.dim()))
-            m._hacc_t = True  # noqa: SLF001
-            n += 1
-    return n
+    m._bias32 = None if m.bias is None else m.bias.float().contiguous()  # noqa: SLF001
+    w, zeros = m.weight.data, m.padding_mode == "zeros" and not isinstance(m.padding, str)
+    kind = base_type(m)
+    if kind is nn.Conv2d and zeros and cudnn_hacc.fuse_depthwise(m):
+        return
+    if kind in {nn.ConvTranspose2d, nn.ConvTranspose3d} and cudnn_hacc.fuse_deconv(m):
+        return
+    if kind in {nn.Conv2d, nn.Conv3d} and zeros and m.groups == 1:
+        pad = -w.shape[0] % 8
+        padded = torch.cat([w, w.new_zeros(pad, *w.shape[1:])], 0)
+        if padded.shape[1] % 8 and cudnn_hacc.pads_to_fused(padded.shape, more=True):
+            padded = cudnn_hacc.pad8(padded)
+        m._fused = cudnn_hacc.fits_fused(padded.shape, m.dilation, m.padding, m.stride)  # noqa: SLF001
+        if m._fused or all(d == 1 for d in m.dilation):  # noqa: SLF001 - cuDNN's first plan of a dilated one can be slow
+            m._hacc, w = True, padded  # noqa: SLF001
+            if m.bias is not None:
+                m.bias.data, m._bias32 = F.pad(m.bias.data, (0, pad)), F.pad(m._bias32, (0, pad))  # noqa: SLF001
+    m.weight.data = w.contiguous(memory_format=memory_format(w.dim()))
 
 
-def _mark_hacc(model: Patched, *, tune: bool = False) -> None:
-    """Mark the fp16 convs cuDNN's fp16-accumulate graphs support.
-
-    Groups 1, dilation 1 (any with `tune`: the first heuristic plan of a dilated conv can be several times slower than
-    torch's), zero padding, no output padding; conv output channels are zero-padded to a multiple of 8 (`conv_ep` drops
-    them).
-    """
-    for m in model.modules():
-        if (
-            base_type(m) in {nn.ConvTranspose2d, nn.ConvTranspose3d}
-            and m.groups == 1
-            and all(d == 1 for d in m.dilation)
-            and not any(m.output_padding)
-        ):
-            m.weight.data = m.weight.data.contiguous(memory_format=memory_format(m.weight.dim()))
-            m._hacc_t = True  # noqa: SLF001
-        if (
-            base_type(m) in {nn.Conv2d, nn.Conv3d}
-            and m.groups == 1
-            and (tune or all(d == 1 for d in m.dilation))
-            and m.padding_mode == "zeros"
-            and not isinstance(m.padding, str)
-        ):
-            w = m.weight.data
-            if w.shape[0] % 8:
-                pad = torch.zeros((8 - w.shape[0] % 8, *w.shape[1:]), dtype=w.dtype, device=w.device)
-                w = torch.cat([w, pad], 0)
-                if m._bias32 is not None:  # noqa: SLF001
-                    m._bias32 = torch.cat([m._bias32, m._bias32.new_zeros(pad.shape[0])]).contiguous()  # noqa: SLF001
-            m.weight.data = w.contiguous(memory_format=memory_format(w.dim()))
-            m._hacc = True  # noqa: SLF001
-            m._hacc_tune = tune  # noqa: SLF001
-
-
-def _fuse_rule(m: Patched, min_channels: int = FUSE_MIN_CHANNELS) -> bool:
-    return (
-        is_base(m, nn.Conv2d)
-        and m.groups == 1
-        and tuple(m.dilation) == (1, 1)
-        and m.stride[0] == m.stride[1]
-        and m.weight.shape[0] >= min_channels
-        and m.weight.shape[0] % 8 == 0
-        and m.weight.shape[1] % 8 == 0
-        and isinstance(m.padding, tuple)
-        and m.padding_mode == "zeros"
-    )
-
-
-def _seg_rule(m: Patched) -> bool:
-    return (
-        is_base(m, nn.Conv2d)
-        and m.groups == 1
-        and tuple(m.dilation) != (1, 1)
-        and m.out_channels % 8 == 0
-        and m.in_channels % 8 == 0
-        and isinstance(m.padding, tuple)
-        and m.padding_mode == "zeros"
-    )
-
-
-def prepare_convs(model: Patched, *, fuse: bool = True, tune: bool = False) -> None:
+def prepare_convs(model: Patched) -> None:
     """Cast `model` to fp16 and route every conv through `conv_ep`.
 
-    Keeps an fp32 copy of each conv bias (`_bias32`), makes weights channels-last, marks the fp16-accumulate cuDNN
-    convs (`tune`: see the module docstring) and (with `fuse`) the CUTLASS-fused ones. Convs with a padding mode other
-    than zeros keep PyTorch.
+    Keeps an fp32 copy of each conv bias (`_bias32`). Convs with a padding mode other than zeros keep PyTorch.
     """
     model.half()
     for m in model.modules():
         if isinstance(m, CONVS):
-            m._bias32 = None if m.bias is None else m.bias.float().contiguous()  # noqa: SLF001
-            m.weight.data = m.weight.data.contiguous(memory_format=memory_format(m.weight.dim()))
-    _mark_hacc(model, tune=tune)
-    for m in model.modules():
-        if base_type(m) in CONVS and m.padding_mode == "zeros":
-            override(m, _conv_forward)
-            m._fuse = fuse and _fuse_rule(m)  # noqa: SLF001
-
-
-def fuse_narrow(model: Patched, min_channels: int = 64) -> int:
-    """Also route the convs with `min_channels <= out < 128` through the CUTLASS kernel (narrow tiles).
-
-    Call after `prepare_convs`; returns how many. For the BatchNorm context encoders, where it beats cuDNN + a separate
-    pass.
-    """
-    n = 0
-    for m in model.modules():
-        if (
-            base_type(m) in CONVS
-            and m.padding_mode == "zeros"
-            and not getattr(m, "_fuse", False)
-            and _fuse_rule(m, min_channels)
-        ):
-            m._fuse = True  # noqa: SLF001
-            n += 1
-    return n
+            _mark(m)
+            if base_type(m) in CONVS and m.padding_mode == "zeros":
+                override(m, _conv_forward)
 
 
 def use_halo(model: Patched, device: torch.device) -> int:
     """Route the prepared 3x3 stride-1 convs with C = K = 32 / 48 through `halo_conv` (`conv_ep` without BN affine).
 
-    A gated library: call only when the card lists `halo_conv` (after `prepare_convs`); returns how many. Any batch, a
-    residual in the epilogue; without residual the bits of the CUTLASS narrow kernel (`conv_fused`), else those of a
-    float32 epilogue over an fp16-accumulated conv (no longer cuDNN's sum order).
+    A gated library: call only when the card lists `halo_conv` (after `prepare_convs`); returns how many. It runs the
+    maps big enough for it (`halo_conv.supported`), any batch, with a residual in the epilogue.
     """
     halo_conv.load(device)
     n = 0
@@ -723,44 +441,6 @@ class FusedConvBN(nn.Module):
         return conv_ep(self.conv, x, self.s, self.t, self.act)
 
 
-class FirstChannels(nn.Module):
-    """`x[:, :n]`."""
-
-    def __init__(self, n: int) -> None:
-        """Keep the first `n` channels."""
-        super().__init__()
-        self.n = n
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        """The first `n` channels of `x` (a view)."""
-        return x[:, : self.n]
-
-
-def pad_deconv_out(m: nn.Module) -> nn.Module:
-    """`m` with its output channels zero-padded to a multiple of 8, the padding sliced off after it (call while fp32).
-
-    cuDNN's fp16 NHWC transposed-conv kernels need 8 | output channels; with 9 channels (the superpixel upsampling
-    weights of LAS2) a layout transform of the full-resolution output runs around the conv.
-
-    Raises:
-        TypeError: `m` is not a `ConvTranspose2d` with groups 1.
-    """
-    if not isinstance(m, nn.ConvTranspose2d) or m.groups != 1:
-        msg = f"pad_deconv_out: needs a ConvTranspose2d with groups 1, got {m}"
-        raise TypeError(msg)
-    k = -(-m.out_channels // 8) * 8
-    if k == m.out_channels:
-        return m
-    d = copy.deepcopy(m)
-    w = m.weight.detach()
-    d.weight = nn.Parameter(torch.cat((w, w.new_zeros(w.shape[0], k - m.out_channels, *w.shape[2:])), 1))
-    if m.bias is not None:
-        b = m.bias.detach()
-        d.bias = nn.Parameter(torch.cat((b, b.new_zeros(k - m.out_channels))))
-    d.out_channels = k
-    return nn.Sequential(d, FirstChannels(m.out_channels))
-
-
 def fuse_sequentials(model: Patched) -> int:
     """Replace `conv -> BatchNorm [-> activation]` runs inside every `nn.Sequential` by `FusedConvBN`.
 
@@ -796,6 +476,20 @@ def fuse_sequentials(model: Patched) -> int:
             n += 1
             i = j
     return n
+
+
+def fuse_acts(model: Patched) -> None:
+    """`conv -> activation` and `InstanceNorm2d -> activation` inside every `nn.Sequential`: one kernel each.
+
+    The activation joins the epilogue of the module before it (`prepare_convs`, `patch_norms`), its slot becomes
+    `nn.Identity`. Exact for ReLU, one rounding to fp16 less for the others.
+    """
+    for seq in [m for m in model.modules() if isinstance(m, nn.Sequential)]:
+        for (_, m), (name, nxt) in itertools.pairwise(list(seq._modules.items())):  # noqa: SLF001
+            conv = base_type(m) in CONVS and m.padding_mode == "zeros"
+            if (conv or _plain_instance_norm(m)) and (code := act_code(nxt)):
+                m._act = code  # noqa: SLF001
+                seq._modules[name] = nn.Identity()  # noqa: SLF001
 
 
 def _join_act(m: nn.Module, nxt: nn.Module | None) -> bool:
@@ -846,25 +540,6 @@ def stereo_hourglass(hg: Patched, x: torch.Tensor) -> torch.Tensor:
     return conv_residual(hg.conv6, up, hg.redir1(x), ACT["relu"])
 
 
-def fuse_selective(model: Patched, ratio: int = 4) -> int:
-    """Keep the CUTLASS conv + epilogue only for stride > 1 convs and 1x1 expansions (out >= `ratio` x in channels).
-
-    Call after `prepare_convs` / `prepare_generic`. The kept convs choose tiles by wave count (`narrow_cfg`, also for
-    >= 128 channels) and may fuse GELU; every other conv runs on cuDNN fp16-accumulate + the epilogue pass. Rule from
-    per-conv GPU times (CUDA graphs) on LAS2 at 384x1248 and 994x1482: the 128-wide tile configs of `fused_cfg` were up
-    to 2x slower than the wave rule, and cuDNN beat every config on 1x1 projections and stride-1 3x3 convs by up to
-    1.5x. Returns the number of convs kept on CUTLASS.
-    """
-    n = 0
-    for m in model.modules():
-        if getattr(m, "_fuse", False):
-            k, c, kh, kw = m.weight.shape
-            keep = m.stride[0] > 1 or (kh == kw == 1 and k >= ratio * c)
-            m._fuse = m._wave = keep  # noqa: SLF001
-            n += keep
-    return n
-
-
 # ------------------------------------------------------------------------------------------------ upsampling
 def up_deconv(conv: nn.Conv2d) -> nn.ConvTranspose2d:
     """`conv(nearest_2x(x))` (3x3, padding 1, stride 1) as one transposed conv of `x` (exact up to rounding).
@@ -896,14 +571,11 @@ def up_deconv(conv: nn.Conv2d) -> nn.ConvTranspose2d:
     return d
 
 
-def prepare_generic(
-    model: Patched, device: torch.device, *, fuse: bool = True, tune: bool = False, dilated: bool = False
-) -> int:
+def prepare_generic(model: Patched, device: torch.device) -> int:
     """Kernels path for a plain CNN on `device` (fp32, eval): fused conv-BN-act runs, norm kernels, fp16 convs.
 
     The model code must then feed fp16 channels-last inputs and keep softmax / regression in fp32 itself. Returns the
-    number of fused `Sequential` runs. `dilated` (the card lists `seg_conv`): dilated 2-D convs with 8-aligned channels
-    run with their epilogue as one `seg_conv` CUTLASS kernel (`conv_dilated`) instead of cuDNN + a separate pass.
+    number of fused `Sequential` runs.
 
     Raises:
         KernelUnavailableError: See `load`.
@@ -912,10 +584,5 @@ def prepare_generic(
     model.eval()
     n = fuse_sequentials(model)
     patch_norms(model)
-    prepare_convs(model, fuse=fuse, tune=tune)
-    if dilated:
-        _SEG[cuda_device(device).index] = seg_conv.load(device)
-        for m in model.modules():
-            if _seg_rule(m):
-                m._seg = True  # noqa: SLF001
+    prepare_convs(model)
     return n

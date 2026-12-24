@@ -36,9 +36,6 @@ if TYPE_CHECKING:
 
 __all__ = ["Encoder", "Norm", "Plan", "Predictor", "UNet", "gaussian", "read_plan", "sliding_steps"]
 
-_DECODER_TILE_BYTES = 144 << 20  # FP16 concatenated input to the first decoder convolution
-_LARGE_DECODER_TILE_BYTES = 320 << 20  # fixed: larger bands amortize transposition at two-window resolution
-_BAND_TRANSPOSE_BYTES = 2 * _LARGE_DECODER_TILE_BYTES  # whole upsampled map size that benefits from banding
 _TAPS_UP_ELEMENTS = 1 << 21  # fixed: below it the cuDNN transpose is as fast or faster (8^3 x 320: 0.072 vs 0.082 ms)
 _HEAD_TILE_BYTES = 128 << 20  # FP16 output budget per segmentation projection
 # fixed: `_ConvNormAct.forward_` convolves depth slabs of about this size, for maps of at least four slabs (224^3, 32
@@ -52,14 +49,13 @@ def conv3d(
 ) -> torch.Tensor:
     """`conv`'s convolution of `x` with `bias` (`padding` replaces its own), as `F.conv3d`.
 
-    A convolution the kernels runners mark `half_acc` (`fuse_blocks`) runs on `cudnn_hacc` in float16 inference: fp16
-    accumulation, tuned plans (the first heuristic plan is up to 2.4x slower on some nnU-Net 3x3x3 geometries).
+    A convolution the kernels runners mark `half_acc` (`fuse_blocks`) runs on `cudnn_hacc` in float16 inference.
     """
     pad = conv.padding if padding is None else padding
     if getattr(conv, "half_acc", False) and x.is_cuda and x.dtype == torch.float16 and not torch.is_grad_enabled():
         from fastforks.kernels import cudnn_hacc  # noqa: PLC0415 - kernels only
 
-        return cudnn_hacc.conv_half_acc(x, conv.weight, bias, pad, conv.stride, conv.dilation, tune=True)  # ty: ignore[invalid-argument-type]
+        return cudnn_hacc.conv_half_acc(x, conv.weight, bias, pad, conv.stride, conv.dilation)  # ty: ignore[invalid-argument-type]
     return F.conv3d(x, conv.weight, bias, conv.stride, pad, conv.dilation, conv.groups)
 
 
@@ -108,18 +104,6 @@ class _ConvNormAct(nn.Module):
     def forward_(self, y: torch.Tensor, depth: int) -> torch.Tensor:
         """`forward(y)` written over `y`, the convolution `depth` slices at a time (`slab_depth`)."""
         return self.norm_act(_conv_slabs_(self.conv, y, self.conv.bias, depth))
-
-
-def _bias_norm_act(block: _ConvNormAct, y: torch.Tensor) -> torch.Tensor:
-    """CUDA epilogue for a convolution whose bias has yet to be added."""
-    from fastforks.kernels import vol_norm  # noqa: PLC0415 - kernels only
-
-    bias = block.conv.bias
-    if vol_norm.supported(y):
-        return vol_norm.norm_act_(y, block.norm.weight, block.norm.bias, block.norm.eps, block.slope, conv_bias=bias)
-    if bias is not None:
-        y.add_(bias.view(1, -1, 1, 1, 1))
-    return block.norm_act(y)
 
 
 def slab_depth(conv: nn.Conv3d, y: torch.Tensor) -> int:
@@ -233,44 +217,12 @@ class _BasicBlock(nn.Module):
             ops.append(_ConvNormAct(cin, cout, ones, ones, plan, act=False, bias=False))
         self.skip = nn.Sequential(*ops) if ops else None
         self.slope = plan.slope
-        self.fuse_residual = False
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         res = x if self.skip is None else self.skip(x)
         y = self.conv1(x)
         depth = slab_depth(self.conv2.conv, y)  # conv2 over conv1's map: one map less at the peak
-        residual_epilogue = None
-        if (
-            self.fuse_residual
-            and y.is_cuda
-            and not torch.is_grad_enabled()
-            and not torch.compiler.is_compiling()
-            and not torch.jit.is_tracing()
-            and not in_onnx_export()
-        ):
-            from fastforks.kernels import vol_norm  # noqa: PLC0415 - CUDA kernels only
-
-            residual_epilogue = vol_norm.residual_act_
-            if vol_norm.residual_supported(y, res):
-                conv = self.conv2.conv
-                y = _conv_slabs_(conv, y, None, depth) if depth else conv3d(conv, y, None)
-                if vol_norm.residual_supported(y, res):
-                    norm = self.conv2.norm
-                    return vol_norm.norm_act_(
-                        y,
-                        norm.weight,
-                        norm.bias,
-                        norm.eps,
-                        self.conv2.slope,
-                        conv_bias=conv.bias,
-                        residual=res,
-                        residual_slope=self.slope,
-                    )
-                return F.leaky_relu_(_bias_norm_act(self.conv2, y).add_(res), self.slope)
-
         y = self.conv2.forward_(y, depth) if depth else self.conv2(y)
-        if residual_epilogue is not None and residual_epilogue(y, res, self.slope):
-            return y
         return F.leaky_relu_(y.add_(res), self.slope)
 
 
@@ -345,92 +297,28 @@ class _Decoder(nn.Module):
             for s in range(n - 1)
         )
         self.seg_layers = nn.ModuleList(nn.Conv3d(f[-(s + 2)], plan.n_outputs, 1) for s in range(n - 1))
-        self.tile_skip = False
 
     def features(self, skips: Sequence[torch.Tensor], *, consume: bool = False) -> torch.Tensor:
         owned = consume and isinstance(skips, list)
         pending = skips if owned else list(skips)
         x = pending.pop()
         for up, layer in zip(self.transpconvs, self.stages, strict=True):
-            stage = cast("_Stacked", layer)
-            depth = _decoder_tile_depth(stage, pending[-1]) if owned and self.tile_skip else 0
-            if depth:
-                skip = pending.pop()
-                if skip.numel() * skip.element_size() >= _BAND_TRANSPOSE_BYTES:
-                    x = _decode_into_skip(stage, x, skip, depth, up=cast("nn.ConvTranspose3d", up))
-                else:
-                    x = _decode_into_skip(stage, _upsample(cast("nn.ConvTranspose3d", up), x), skip, depth)
-                del skip
-            else:
-                x = stage(_cat_consuming(up, x, pending.pop()))
+            x = self.up_stage(cast("nn.ConvTranspose3d", up), cast("_Stacked", layer), x, pending, owned)
         return x
+
+    def up_stage(
+        self,
+        up: nn.ConvTranspose3d,
+        stage: _Stacked,
+        x: torch.Tensor,
+        pending: list[torch.Tensor],
+        owned: bool,  # noqa: ARG002, FBT001 - the kernels write over a consumed skip
+    ) -> torch.Tensor:
+        """`stage(cat(up(x), skip))` with the last of the `pending` skips, taken off the list."""
+        return stage(_cat_consuming(up, x, pending.pop()))
 
     def forward(self, skips: Sequence[torch.Tensor], *, consume: bool = False) -> torch.Tensor:
         return self.seg_layers[-1](self.features(skips, consume=consume))
-
-
-def _decoder_tile_depth(stage: _Stacked, skip: torch.Tensor) -> int:
-    """Number of full-resolution planes processed at once, where a skip can be safely reused."""
-    conv = cast("_ConvNormAct", stage.convs[0]).conv
-    if (
-        not skip.is_cuda
-        or skip.dtype != torch.float16
-        or torch.is_grad_enabled()
-        or torch.compiler.is_compiling()
-        or (conv.kernel_size[0], conv.padding[0]) != (3, 1)
-        or not skip.is_contiguous(memory_format=torch.channels_last_3d)
-    ):
-        return 0
-    plane_bytes = 2 * skip[:, :, 0].numel() * skip.element_size()
-    budget = (
-        _LARGE_DECODER_TILE_BYTES
-        if skip.numel() * skip.element_size() >= _BAND_TRANSPOSE_BYTES
-        else _DECODER_TILE_BYTES
-    )
-    depth = max(2, budget // plane_bytes)
-    return depth if depth * 4 <= skip.shape[2] else 0
-
-
-def _decode_into_skip(
-    stage: _Stacked, source: torch.Tensor, skip: torch.Tensor, tile: int, *, up: nn.ConvTranspose3d | None = None
-) -> torch.Tensor:
-    """Convolve depth tiles from the upsampled features and write the output over the consumed skip."""
-    first = cast("_ConvNormAct", stage.convs[0])
-    conv = first.conv
-    depth = skip.shape[2]
-    padding = cast("tuple[int, int, int]", conv.padding)
-    inner = (0, *padding[1:])
-    held = None
-    for start in range(0, depth, tile):
-        stop = min(start + tile, depth)
-        lo, hi = max(0, start - 1), min(depth, stop + 1)
-        if up is None:
-            upsampled = source[:, :, lo:hi]
-        else:
-            # The transpose uses kernel=stride and zero padding. It needs only the low-res planes overlapping this tile.
-            stride = up.stride[0]
-            start_plane, stop_plane = lo // stride, (hi + stride - 1) // stride
-            offset = start_plane * stride
-            upsampled = _upsample(up, source[:, :, start_plane:stop_plane])[:, :, lo - offset : hi - offset]
-        joined = torch.cat((upsampled, skip[:, :, lo:hi]), dim=1).contiguous(memory_format=torch.channels_last_3d)
-        del upsampled
-        if start > 0 and stop < depth:
-            part = conv3d(conv, joined, None, inner)
-        else:
-            part = conv3d(conv, joined, None)[:, :, start - lo : stop - lo]
-        if held is not None:
-            skip[:, :, start - 1].copy_(held)
-        if stop < depth:
-            # The next tile still needs this plane of the original skip as its low halo.
-            skip[:, :, start : stop - 1].copy_(part[:, :, :-1])
-            held = part[:, :, -1].clone()
-        else:
-            skip[:, :, start:stop].copy_(part)
-        del joined, part
-    x = _bias_norm_act(first, skip)
-    for conv_block in stage.convs[1:]:
-        x = conv_block(x)
-    return x
 
 
 def _cat_consuming(up: nn.Module, x: torch.Tensor, skip: torch.Tensor) -> torch.Tensor:
@@ -774,7 +662,16 @@ class Predictor:
         """Labels of logits `[heads, ...]` (argmax; regions: sigmoid > 0.5 in class order, later wins)."""
         regions = self.plan.regions
         if regions is None:
-            return logits.argmax(0).to(_labels_dtype(self.plan.n_labels))
+            dtype = _labels_dtype(self.plan.n_labels)
+            if not (self.cuda_kernels and self.channels_last and logits.is_cuda and dtype == torch.uint8):
+                return logits.argmax(0).to(dtype)
+            from fastforks.kernels import vol_norm  # noqa: PLC0415 - kernels mode only
+
+            labels, depth = torch.empty(logits.shape[1:], dtype=dtype, device=logits.device), logits.shape[1]
+            vol_norm.resize_labels_(
+                labels, logits, None, first_src_z=0, first_out_z=0, src_depth=depth, dst_depth=depth
+            )
+            return labels
         if seg is None:
             seg = torch.zeros(logits.shape[1:], dtype=_labels_dtype(self.plan.n_labels), device=logits.device)
         for i in range(logits.shape[0]):
@@ -826,14 +723,15 @@ class Predictor:
         self._gauss = gaussian(self.plan.patch_size, x.device, cuda_kernels=True)
         steps = sliding_steps(x.shape[1:], self.plan.patch_size, self.step)
         out = torch.empty(tuple(shape), dtype=torch.uint8, device=x.device)
-        previous = None
+        previous = previous_norm = None
         next_row = 0
-        for padded_start, scores in self._completed_slabs(x, steps, normalize=True):
+        for padded_start, scores, norm in self._completed_slabs(x, steps, normalize=True):
             start = max(padded_start, keep[0].start)
             end = min(padded_start + scores.shape[1], keep[0].stop)
             if end <= start:
                 continue
-            current = scores[:, start - padded_start : end - padded_start, keep[1], keep[2]]
+            window = slice(start - padded_start, end - padded_start), keep[1], keep[2]
+            current, weights = scores[(slice(None), *window)], None if norm is None else norm[window]
             source_start, source_end = start - keep[0].start, end - keep[0].start
             available = bisect_right(right, source_end - 1, lo=next_row)
             if available != next_row:
@@ -841,6 +739,8 @@ class Predictor:
                     out[next_row:available],
                     current,
                     previous,
+                    weights,
+                    previous_norm,
                     first_src_z=source_start,
                     first_out_z=next_row,
                     src_depth=src_depth,
@@ -851,6 +751,7 @@ class Predictor:
                 break
             # The next target slab may still interpolate from the last plane before the ring buffer reuses it.
             previous = current[:, -1].permute(1, 2, 0).clone(memory_format=torch.contiguous_format)
+            previous_norm = None if weights is None else weights[-1].clone(memory_format=torch.contiguous_format)
         if next_row != depth:
             msg = f"Volume resampling finished {next_row} of {depth} target slices"
             raise RuntimeError(msg)
@@ -916,14 +817,17 @@ class Predictor:
             return out
         labels = torch.empty((d, h, w), dtype=_labels_dtype(p.n_labels), device=x.device)
         # For hard labels on the model grid, argmax and sign can use the sums directly for one fold.
-        for start, values in self._completed_slabs(x, steps, normalize=len(self.nets) > 1):
+        for start, values, _ in self._completed_slabs(x, steps, normalize=len(self.nets) > 1):
             labels[start : start + values.shape[1]] = self.decide(values)
         return labels
 
     def _completed_slabs(
         self, x: torch.Tensor, steps: Sequence[Sequence[int]], *, normalize: bool
-    ) -> Iterator[tuple[int, torch.Tensor]]:
-        """Yield complete slabs before reusing their space in the sliding-window ring buffer."""
+    ) -> Iterator[tuple[int, torch.Tensor, torch.Tensor | None]]:
+        """Yield complete slabs before reusing their space in the sliding-window ring buffer.
+
+        A slab's start, its scores and, with one network and `normalize`, the weights they are still to be divided by.
+        """
         p = self.plan
         k0, k1, k2 = p.patch_size
         d, h, w = x.shape[1:]
@@ -958,8 +862,10 @@ class Predictor:
             end = steps[0][i + 1] if i + 1 < len(steps[0]) else d
             for physical, local in depth_slices(a, end - a, k0):
                 done = acc[:, :, physical]
-                values = self._average(done, n[physical]) if n is not None else done[0]
-                yield a + local.start, values
+                if n is not None and len(self.nets) > 1:
+                    yield a + local.start, self._average(done, n[physical]), None
+                else:
+                    yield a + local.start, done[0], None if n is None else n[physical]
                 if i + 1 < len(steps[0]):
                     done.zero_()
                     if n is not None:
@@ -973,7 +879,7 @@ class Predictor:
         capacity: int,
         *,
         normalize: bool,
-    ) -> Iterator[tuple[int, torch.Tensor]]:
+    ) -> Iterator[tuple[int, torch.Tensor, torch.Tensor | None]]:
         """Hold the output features for one row of windows and finish one score tile at a time.
 
         A plane remains live only until all the windows that cover it have been merged. The ring holds at most the
@@ -1009,13 +915,11 @@ class Predictor:
     @staticmethod
     def _ready_head_planes(
         acc: torch.Tensor, norm: torch.Tensor | None, start: int, length: int
-    ) -> Iterator[tuple[int, torch.Tensor]]:
-        """Yield completed scores, then reset the corresponding ring slots for reuse."""
+    ) -> Iterator[tuple[int, torch.Tensor, torch.Tensor | None]]:
+        """Yield completed scores and their weights, then reset the corresponding ring slots for reuse."""
         for physical, local in depth_slices(start, length, acc.shape[2]):
             values = acc[0, :, physical]
-            if norm is not None:
-                values.div_(norm[physical])
-            yield start + local.start, values
+            yield start + local.start, values, None if norm is None else norm[physical]
             values.zero_()
             if norm is not None:
                 norm[physical].zero_()
@@ -1027,7 +931,7 @@ class Predictor:
         tiling: tuple[UNet, int],
         *,
         normalize: bool,
-    ) -> Iterator[tuple[int, torch.Tensor]]:
+    ) -> Iterator[tuple[int, torch.Tensor, torch.Tensor | None]]:
         """Keep overlap in decoder features and project only the score planes that are ready.
 
         Visit retained windows in their original depth/y/x order, preserving the FP16 weighted sum of every voxel.
@@ -1181,16 +1085,8 @@ class Predictor:
         a, b, c = position
         depth, height, width = features.shape[2:]
         ys, xs = slice(b, b + height), slice(c, c + width)
-        scores = fused_head = None
-        if (
-            isinstance(head, nn.Conv3d)  # narrows for ty; head_supported checks it
-            and head.bias is not None
-            and vol_norm.head_supported(head)
-            and features[0].permute(1, 2, 3, 0).is_contiguous()
-        ):
-            fused_head = (head.weight.reshape(head.out_channels, -1).float(), head.bias)  # [C, 32]: tiny, per tile
-        else:
-            scores = head(features)[0]
+        fits = vol_norm.head_supported(head) and features[0].permute(1, 2, 3, 0).is_contiguous()
+        scores = None if fits else head(features)[0]
         fused = scores is None or scores.permute(1, 2, 3, 0).is_contiguous()
         if scores is not None and not fused:
             scores.mul_(self._gauss[k : k + depth])
@@ -1198,7 +1094,7 @@ class Predictor:
             target = acc[0, :, physical, ys, xs]
             weights = self._gauss[k + local.start : k + local.stop]
             if scores is None:
-                vol_norm.head_accumulate_(target, features[0, :, local], *fused_head, weights)  # ty: ignore[not-iterable]
+                vol_norm.head_accumulate_(target, features[0, :, local], cast("nn.Conv3d", head), weights)
             elif fused:
                 vol_norm.accumulate_(target, scores[:, local], weights)
             else:

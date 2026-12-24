@@ -16,7 +16,8 @@ from torch.nn import functional as F
 from fastforks._core.checkpoint import mismatch_details
 from fastforks._core.errors import CheckpointMismatchError, InputError
 from fastforks._core.runner import Forward, host
-from fastforks.kernels import torch_ln
+from fastforks._optimize.conv_ops import fuse_linears
+from fastforks.kernels import cudnn_hacc
 from fastforks.shared.cuda_graphs import SmallShapeGraphs, graph_replay_allowed
 from fastforks.vision_language._runner import Runner
 
@@ -181,6 +182,8 @@ class Portable(Runner):
         limit: int,
     ) -> tuple[torch.Tensor, str, dict[str, object]]:
         """Generate and decode a single task response."""
+        from transformers import GenerationConfig  # noqa: PLC0415 - optional dependency
+
         if limit > self.max_length:
             msg = f"max_new_tokens must be at most {self.max_length}"
             raise InputError(msg)
@@ -189,13 +192,16 @@ class Portable(Runner):
         emb = torch.cat([features, words], dim=1)
         mask = torch.ones_like(x)
         encoder = self.net.model.language_model.encoder(inputs_embeds=emb, attention_mask=mask)
-        ids = self.net.generate(
-            input_ids=x,
-            encoder_outputs=encoder,
-            attention_mask=mask,
+        options = self._processors(encoder.last_hidden_state, beams)
+        # without a config of its own, `generate` builds and validates the model's default config on every call
+        config = GenerationConfig(
             num_beams=beams,
             max_new_tokens=limit,
-            **self._processors(encoder.last_hidden_state, beams),
+            no_repeat_ngram_size=options.pop("no_repeat_ngram_size", None),
+            early_stopping=None if beams > 1 else False,  # None: the model's, which warns for one beam
+        )
+        ids = self.net.generate(
+            input_ids=x, encoder_outputs=encoder, attention_mask=mask, generation_config=config, **options
         )[0]
         text = self.processor.tokenizer.decode(ids.tolist(), skip_special_tokens=False)
         parsed = self.processor.post_process_generation(text, task=task, image_size=size)
@@ -203,15 +209,17 @@ class Portable(Runner):
 
 
 class Kernels(Portable):
-    """CUDA LayerNorm for the vision tower and device-side trigram suppression."""
+    """Our convolutions, GEMMs, attention and LayerNorm; trigrams suppressed on the device."""
 
-    auto_patch_layer_norm = False
     module = Runner.module
 
     def __init__(self, ctx: Context) -> None:
         """Load the checkpoint and configure the vision encoder."""
         super().__init__(ctx)
-        torch_ln.patch(self.net.model.vision_tower)
+        cudnn_hacc.load(ctx.device)
+        # exact sums: 94 and 57 of 100 captions and detections equal float32's instead of 91 and 51, in the same time
+        cudnn_hacc.route_convs(self.net.modules(), exact=True)
+        fuse_linears(self.net, every=True, exact=True)
         self.decoder_graph = None
 
     def release_graphs(self) -> None:
@@ -225,7 +233,7 @@ class Kernels(Portable):
         if self.net.generation_config.no_repeat_ngram_size == _TRIGRAM:
             options.update(logits_processor=[_NoRepeatTrigram()], no_repeat_ngram_size=0)
         if sys.platform == "linux" and self.ctx.params.cuda_graphs and graph_replay_allowed():
-            from .decoder import DecoderGraph  # noqa: PLC0415 - varlen requires the measured torch build
+            from .decoder import DecoderGraph  # noqa: PLC0415 - imports transformers (optional)
 
             if self.decoder_graph is None:
                 self.decoder_graph = DecoderGraph(self.net)

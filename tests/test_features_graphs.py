@@ -484,11 +484,7 @@ def test_timm_two_threads(timm_model, monkeypatch):
 
 @pytest.mark.usefixtures("graph_lifecycle")
 def test_timm_eager_above_graph_work(timm_model, monkeypatch):
-    """Above `_GRAPH_WORK` the kernels run eagerly (no graph, no PyTorch fallback), on the fused GEMM kernels.
-
-    The graph-sized call is the one the GPU goldens validate (`test_golden.py`: 112 px is below the threshold); the
-    two differ by the GEMMs' fp16 rounding (cuBLAS below `conv_ops.LIN_GRAPH_ROWS` rows in a graph-sized call).
-    """
+    """Above `_GRAPH_WORK` the kernels run eagerly (no graph, no PyTorch fallback)."""
     model = timm_model
     model.release_graphs()
     img = _img(5)

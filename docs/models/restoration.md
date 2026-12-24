@@ -66,7 +66,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/advimman/lama/blob/786f5936b27fb3dacd2b1ad799e4de968ea697e7/LICENSE ; https://github.com/advimman/lama/blob/786f5936b27fb3dacd2b1ad799e4de968ea697e7/README.md ; https://huggingface.co/smartywu/big-lama/blob/05cb2be7f8dbe6ca7c6e78f4fc827a4b2baaa4a9/README.md
 - Training data: Places365-Challenge (8 M scene images, 365 categories) (big-lama: Places365-Challenge (about 4.5 M images used) with LaMa's random wide / box masks, 256 x 256 crops (paper Sec. 4 and README).)
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `cudnn_hacc`, `hitnet_conv`, `fft_layout`
+- Kernel libraries: `cudnn_hacc`, `fvm_conv`, `fft_layout`
 - Variants: `big-lama`
 - Outputs: image
 - Input size: any H x W >= 16, padded to a multiple of 8
@@ -92,7 +92,7 @@ CPU, float32: max |diff| <= 1e-05 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `big-lama` | 0.00024 / 0.00442 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fft_layout@8d0ed286fcc0:sm_120`, `hitnet_conv@2f47e916a370:sm_120` |
+| `big-lama` | 0.00023 / 0.00437 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fft_layout@8c3ef293bd13:sm_120`, `fvm_conv@143c7854f85d:sm_120` |
 
 ### Limitations
 
@@ -122,7 +122,7 @@ Commercial use: **no** (code: LicenseRef-noncommercial (noncommercial); weights:
 - Licence evidence: https://github.com/sczhou/CodeFormer/blob/b33cc7d639d6545bfcccc7e0bc6ae51f24e79c2b/LICENSE ; https://github.com/sczhou/CodeFormer/blob/b33cc7d639d6545bfcccc7e0bc6ae51f24e79c2b/README.md (weights: https://github.com/sczhou/CodeFormer/releases/tag/v0.1.0)
 - Training data: Flickr-Faces-HQ (FFHQ, 70k face images) (Paper Sec. 4.1: FFHQ (70 000 faces, resized to 512 x 512) with synthetic degradations (blur, downsampling, noise, JPEG).)
 - Options: `fidelity` = 0.5 (0.0 to 1.0; also `fidelity_weight`), `cuda_graphs` = True (speed only)
-- Kernel libraries: `igev`, `cutlass_conv`, `cudnn_hacc`, `group_silu`, `fvm_conv`, `sr_ops`, `norm_act`
+- Kernel libraries: `igev`, `cudnn_hacc`, `group_silu`, `fvm_conv`, `norm_act`
 - Variants: `codeformer`
 - Outputs: image
 - Input size: any H x W >= 512, padded to a multiple of 32
@@ -148,7 +148,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `codeformer` | 0.00182 / 0.02264 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `fvm_conv@6d85b96c7969:sm_120`, `group_silu@235de3003a5f:sm_120`, `igev@9e0975f1e04d:sm_120`, `norm_act@85c1ca5313fb:sm_120`, `sr_ops@bdc1ebcdeb83:sm_120` |
+| `codeformer` | 0.00118 / 0.0165 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@143c7854f85d:sm_120`, `group_silu@96337e01a960:sm_120`, `igev@bbdce20417ff:sm_120`, `norm_act@cc7b7e967525:sm_120` |
 
 ### Limitations
 
@@ -179,7 +179,7 @@ Commercial use: yes.
 - Training data: DIV2K (NTIRE 2017 super-resolution, 1000 2K images), Flickr2K (2650 2K Flickr images, EDSR) (options/Train/train_DAT_x4.yml: DF2K (DIV2K + Flickr2K), bicubic-downsampled, fine-tuned from the x2 model.)
   - `dat-2-x4`: DIV2K (NTIRE 2017 super-resolution, 1000 2K images), Flickr2K (2650 2K Flickr images, EDSR) (options/Train/train_DAT_2_x4.yml: DF2K (DIV2K + Flickr2K), bicubic-downsampled, fine-tuned from the x2 model.)
   - `dat-light-x4`: DIV2K (NTIRE 2017 super-resolution, 1000 2K images), Flickr2K (2650 2K Flickr images, EDSR) (options/Train/train_DAT_light_x4.yml: DF2K (DIV2K + Flickr2K), bicubic-downsampled, fine-tuned from the x2 model.)
-- Kernel libraries: `cudnn_hacc`, `sr_norm`, `dat_interaction`
+- Kernel libraries: `cudnn_hacc`, `fvm_conv`, `torch_ln`, `dat_interaction`, `channel_attn`, `dw_conv`, `torch_resize`
 - Variants: `dat-x4`, `dat-2-x4`, `dat-light-x4`
 - Outputs: image
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -213,9 +213,9 @@ CPU, float32: max |diff| <= 3.6e-06 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `dat-x4` | 0.00048 / 0.00179 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dat_interaction@bd4fc0aecf94:sm_120`, `sr_norm@500dafae1ddb:sm_120` |
-| `dat-2-x4` | 0.00061 / 0.00229 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dat_interaction@bd4fc0aecf94:sm_120`, `sr_norm@500dafae1ddb:sm_120` |
-| `dat-light-x4` | 0.00039 / 0.00141 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dat_interaction@bd4fc0aecf94:sm_120`, `sr_norm@500dafae1ddb:sm_120` |
+| `dat-x4` | 0.0003 / 0.00112 | RTX 5060 Ti, torch 2.14.1+cu130 | `channel_attn@3de4ae6df1c0:sm_120`, `cudnn_hacc@cudnn92400`, `dat_interaction@675e6325a85c:sm_120`, `dw_conv@2853e1f4a792:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `dat-2-x4` | 0.00034 / 0.00125 | RTX 5060 Ti, torch 2.14.1+cu130 | `channel_attn@3de4ae6df1c0:sm_120`, `cudnn_hacc@cudnn92400`, `dat_interaction@675e6325a85c:sm_120`, `dw_conv@2853e1f4a792:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `dat-light-x4` | 0.00068 / 0.00246 | RTX 5060 Ti, torch 2.14.1+cu130 | `channel_attn@3de4ae6df1c0:sm_120`, `cudnn_hacc@cudnn92400`, `dat_interaction@675e6325a85c:sm_120`, `dw_conv@2853e1f4a792:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 </details>
 
@@ -240,7 +240,7 @@ Commercial use: yes.
 - Weights licence: MIT
 - Licence evidence: https://github.com/ming053l/DRCT/blob/c0a8b51e69241cf7f8ae598053235ff498517935/LICENSE ; https://github.com/ming053l/DRCT/blob/c0a8b51e69241cf7f8ae598053235ff498517935/README.md (model zoo: https://drive.google.com/drive/folders/1QJHdSfo-0eFNb96i8qzMJAPw31u9qZ7U)
 - Training data: ImageNet-1k (ILSVRC 2012 classification), DIV2K (NTIRE 2017 super-resolution, 1000 2K images), Flickr2K (2650 2K Flickr images, EDSR) (Paper / options/train/train_DRCT_SRx4_finetune_from_ImageNet_pretrain.yml: pretrained on ImageNet, fine-tuned on DF2K (DIV2K + Flickr2K), bicubic-downsampled. The README does not say which training option produced the released files.)
-- Kernel libraries: `cudnn_hacc`, `sr_norm`, `shift_windows`, `swin_mlp`, `dat_interaction`
+- Kernel libraries: `cudnn_hacc`, `fvm_conv`, `torch_ln`, `shift_windows`, `swin_mlp`, `dat_interaction`, `flash_hacc`
 - Variants: `drct-x4`, `drct-l-x4`
 - Outputs: image
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -272,8 +272,8 @@ CPU, float32: max |diff| <= 2e-06 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `drct-x4` | 0.00044 / 0.00159 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dat_interaction@bd4fc0aecf94:sm_120`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@500dafae1ddb:sm_120`, `swin_mlp@32a0870624a3:sm_120` |
-| `drct-l-x4` | 0.00047 / 0.00175 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dat_interaction@bd4fc0aecf94:sm_120`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@500dafae1ddb:sm_120`, `swin_mlp@32a0870624a3:sm_120` |
+| `drct-x4` | 0.00031 / 0.00113 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dat_interaction@675e6325a85c:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `shift_windows@06238082b92c:sm_120`, `swin_mlp@1f5a359215b8:sm_120`, `torch_ln@bd15fd36f563:sm_120` |
+| `drct-l-x4` | 0.00032 / 0.00122 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dat_interaction@675e6325a85c:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `shift_windows@06238082b92c:sm_120`, `swin_mlp@1f5a359215b8:sm_120`, `torch_ln@bd15fd36f563:sm_120` |
 
 </details>
 
@@ -297,7 +297,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/TencentARC/GFPGAN/blob/7552a7791caad982045a7bbe5634bbf1cd5c8679/LICENSE ; https://github.com/TencentARC/GFPGAN/blob/7552a7791caad982045a7bbe5634bbf1cd5c8679/README.md (weights: https://github.com/TencentARC/GFPGAN/releases/tag/v1.3.0)
 - Training data: Flickr-Faces-HQ (FFHQ, 70k face images) (Paper Sec. 4.1: FFHQ (70 000 faces, resized to 512 x 512) with synthetic degradations (blur, downsampling, noise, JPEG); the StyleGAN2 prior is also trained on FFHQ.)
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `cudnn_hacc`, `dpt_fused`, `seg_up`, `style_weights`
+- Kernel libraries: `cudnn_hacc`, `fvm_conv`, `dpt_fused`, `seg_up`, `style_weights`
 - Variants: `gfpgan-v1.4`
 - Outputs: image
 - Input size: any H x W >= 512, padded to a multiple of 32
@@ -323,7 +323,7 @@ CPU, float32: max |diff| <= 6.3e-06 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `gfpgan-v1.4` | 0.00034 / 0.00139 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@2dd983796ead:sm_120`, `seg_up@28c57b50bfb8:sm_120`, `style_weights@bfae2c2ef906:sm_120` |
+| `gfpgan-v1.4` | 0.00026 / 0.0011 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@408275e6b146:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `seg_up@d3d71cd9cb7e:sm_120`, `style_weights@eeb2ce2983aa:sm_120` |
 
 ### Limitations
 
@@ -357,7 +357,7 @@ Commercial use: yes.
 - Training data: ImageNet-1k (ILSVRC 2012 classification), DIV2K (NTIRE 2017 super-resolution, 1000 2K images), Flickr2K (2650 2K Flickr images, EDSR) (options/train/train_HAT_SRx4_ImageNet_from_scratch.yml then train_HAT_SRx4_finetune_from_ImageNet_pretrain.yml: pretrained on ImageNet, fine-tuned on DF2K (DIV2K + Flickr2K), bicubic-downsampled.)
   - `hat-s-x4`: DIV2K (NTIRE 2017 super-resolution, 1000 2K images), Flickr2K (2650 2K Flickr images, EDSR) (options/train/train_HAT-S_SRx4_finetune_from_SRx2.yml: DF2K (DIV2K + Flickr2K), bicubic-downsampled, fine-tuned from the x2 model.)
   - `real-hat-gan-x4`: DIV2K (NTIRE 2017 super-resolution, 1000 2K images), Flickr2K (2650 2K Flickr images, EDSR), OutdoorSceneTraining (OST, SFTGAN) (options/train/train_Real_HAT_SRx4_mse_model.yml then train_Real_HAT_GAN_SRx4_finetune_from_mse_model.yml: DF2K + OST with Real-ESRGAN degradations (README: the released model without USM-sharpened ground truth).)
-- Kernel libraries: `cudnn_hacc`, `sr_norm`, `shift_windows`, `swin_mlp`, `dat_interaction`
+- Kernel libraries: `cudnn_hacc`, `fvm_conv`, `torch_ln`, `shift_windows`, `swin_mlp`, `dat_interaction`, `torch_resize`
 - Variants: `hat-x4`, `hat-s-x4`, `real-hat-gan-x4`
 - Outputs: image
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -397,9 +397,9 @@ CPU, float32: max |diff| <= 3e-06 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `hat-x4` | 0.00054 / 0.00201 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dat_interaction@bd4fc0aecf94:sm_120`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@500dafae1ddb:sm_120`, `swin_mlp@32a0870624a3:sm_120` |
-| `hat-s-x4` | 0.0005 / 0.00183 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dat_interaction@bd4fc0aecf94:sm_120`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@500dafae1ddb:sm_120`, `swin_mlp@32a0870624a3:sm_120` |
-| `real-hat-gan-x4` | 0.00044 / 0.00156 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dat_interaction@bd4fc0aecf94:sm_120`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@500dafae1ddb:sm_120`, `swin_mlp@32a0870624a3:sm_120` |
+| `hat-x4` | 0.00035 / 0.0013 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dat_interaction@675e6325a85c:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `shift_windows@06238082b92c:sm_120`, `swin_mlp@1f5a359215b8:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `hat-s-x4` | 0.00036 / 0.00135 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dat_interaction@675e6325a85c:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `shift_windows@06238082b92c:sm_120`, `swin_mlp@1f5a359215b8:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `real-hat-gan-x4` | 0.00027 / 0.00098 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dat_interaction@675e6325a85c:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `shift_windows@06238082b92c:sm_120`, `swin_mlp@1f5a359215b8:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 </details>
 
@@ -425,7 +425,7 @@ Commercial use: yes.
 - Training data: GoPro deblurring (GOPRO_Large, Nah et al. 2017: 3214 blurred / sharp frame pairs) (options/train/GoPro/NAFNet-width64.yml: GoPro train (2103 blurred / sharp pairs), 256 x 256 crops.)
   - `nafnet-sidd`: Smartphone Image Denoising Dataset (SIDD, noisy / ground-truth smartphone photos) (options/train/SIDD/NAFNet-width64.yml: SIDD-Medium sRGB (320 noisy / clean pairs), 256 x 256 crops.)
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `cudnn_hacc`, `nafnet_gate`, `dpt_fused`
+- Kernel libraries: `cudnn_hacc`, `fvm_conv`, `nafnet_gate`, `dpt_fused`, `vit_gemm`, `torch_ln`, `torch_resize`
 - Variants: `nafnet-gopro`, `nafnet-sidd`
 - Outputs: image
 - Input size: any H x W >= 1, resized or padded inside the model
@@ -455,8 +455,8 @@ CPU, float32: max |diff| <= 0.003 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `nafnet-gopro` | 0.01006 / 0.4662 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@2dd983796ead:sm_120`, `nafnet_gate@95f8dd127200:sm_120` |
-| `nafnet-sidd` | 0.00028 / 0.00103 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@2dd983796ead:sm_120`, `nafnet_gate@95f8dd127200:sm_120` |
+| `nafnet-gopro` | 0.01465 / 0.85289 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@408275e6b146:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `nafnet_gate@9e4b78bb6623:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `vit_gemm@33e0178907df:sm_120` |
+| `nafnet-sidd` | 0.00027 / 0.00094 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@408275e6b146:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `nafnet_gate@9e4b78bb6623:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `vit_gemm@33e0178907df:sm_120` |
 
 </details>
 
@@ -479,7 +479,7 @@ Commercial use: yes.
 - Weights licence: BSD-3-Clause
 - Licence evidence: https://github.com/xinntao/Real-ESRGAN/blob/a4abfb2979a7bbff3f69f58f58ae324608821e27/LICENSE ; https://github.com/xinntao/Real-ESRGAN/releases/tag/v0.2.5.0
 - Training data: DIV2K (NTIRE 2017 super-resolution, 1000 2K images), Flickr2K (2650 2K Flickr images, EDSR), OutdoorSceneTraining (OST, SFTGAN) (docs/Training.md: DF2K (DIV2K + Flickr2K) + OST HR images with Real-ESRGAN's synthetic degradations; the general v3 model's data is not named further.)
-- Kernel libraries: `cudnn_hacc`, `sr_ops`, `sr_conv`
+- Kernel libraries: `cudnn_hacc`, `fvm_conv`, `sr_ops`, `sr_conv`
 - Variants: `realesr-general-x4v3`
 - Outputs: image
 - Input size: any H x W >= 1, resized or padded inside the model
@@ -505,7 +505,7 @@ CPU, float32: max |diff| <= 1e-06 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `realesr-general-x4v3` | 0.00063 / 0.00266 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `sr_conv@dd0c4e65928d:sm_120`, `sr_ops@bdc1ebcdeb83:sm_120` |
+| `realesr-general-x4v3` | 0.00042 / 0.00176 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@143c7854f85d:sm_120`, `sr_conv@7dd6323eb884:sm_120`, `sr_ops@52d613ad2e66:sm_120` |
 
 </details>
 
@@ -531,7 +531,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/xinntao/Real-ESRGAN/blob/a4abfb2979a7bbff3f69f58f58ae324608821e27/LICENSE ; https://github.com/xinntao/Real-ESRGAN/releases ; https://github.com/XPixelGroup/BasicSR/blob/8d56e3a045f9fb3e1d8872f92ee4a4f07f886b0a/LICENSE.txt
 - Training data: DIV2K (NTIRE 2017 super-resolution, 1000 2K images), Flickr2K (2650 2K Flickr images, EDSR), OutdoorSceneTraining (OST, SFTGAN) (docs/Training.md: DF2K (DIV2K + Flickr2K) + OST, HR images only; the anime model: anime images (not named).)
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `cudnn_hacc`, `sr_ops`, `sr_conv`
+- Kernel libraries: `cudnn_hacc`, `fvm_conv`, `sr_ops`, `sr_conv`
 - Variants: `realesrgan-x4plus`, `realesrgan-x2plus`, `realesrgan-x4plus-anime-6b`
 - Outputs: image
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -565,9 +565,9 @@ CPU, float32: max |diff| <= 1e-05 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `realesrgan-x4plus` | 0.00111 / 0.00694 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `sr_conv@dd0c4e65928d:sm_120`, `sr_ops@bdc1ebcdeb83:sm_120` |
-| `realesrgan-x2plus` | 0.00293 / 0.01327 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `sr_conv@dd0c4e65928d:sm_120`, `sr_ops@bdc1ebcdeb83:sm_120` |
-| `realesrgan-x4plus-anime-6b` | 0.00098 / 0.00727 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `sr_conv@dd0c4e65928d:sm_120`, `sr_ops@bdc1ebcdeb83:sm_120` |
+| `realesrgan-x4plus` | 0.00067 / 0.0036 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@143c7854f85d:sm_120`, `sr_conv@7dd6323eb884:sm_120`, `sr_ops@52d613ad2e66:sm_120` |
+| `realesrgan-x2plus` | 0.00132 / 0.006 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@143c7854f85d:sm_120`, `sr_conv@7dd6323eb884:sm_120`, `sr_ops@52d613ad2e66:sm_120` |
+| `realesrgan-x4plus-anime-6b` | 0.00068 / 0.00478 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@143c7854f85d:sm_120`, `sr_conv@7dd6323eb884:sm_120`, `sr_ops@52d613ad2e66:sm_120` |
 
 </details>
 
@@ -590,7 +590,7 @@ Commercial use: yes.
 - Weights licence: CC-BY-4.0
 - Licence evidence: https://github.com/neosr-project/neosr/blob/31c7022620c682cf0961c8634d60787179145c5b/license.txt ; https://github.com/Phhofm/models/releases/tag/4xNomosWebPhoto_RealPLKSR
 - Training data: Nomos-v2 (neosr's 6000-image multipurpose super-resolution set) (Release notes: Nomos-v2 (6000 photos, neosr's dataset) with realistic noise, lens blur, JPEG and WebP degradations; pretrained from neosr's 4x_realplksr_gan_pretrain.)
-- Kernel libraries: `cudnn_hacc`
+- Kernel libraries: `cudnn_hacc`, `fvm_conv`
 - Variants: `realplksr-nomoswebphoto-x4`
 - Outputs: image
 - Input size: any H x W >= 1, resized or padded inside the model
@@ -616,7 +616,7 @@ CPU, float32: max |diff| <= 1.4e-06 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `realplksr-nomoswebphoto-x4` | 0.00031 / 0.00118 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400` |
+| `realplksr-nomoswebphoto-x4` | 0.00024 / 0.00089 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@143c7854f85d:sm_120` |
 
 </details>
 
@@ -644,7 +644,7 @@ Commercial use: yes.
   - `restormer-derain`: Rain13K (13712 synthetic rainy / clean pairs merged from Rain14000, Rain1800, Rain800, Rain12; MPRNet's training set) (Deraining/Options/Deraining_Restormer.yml: Rain13K (13712 synthetic rainy / clean pairs), progressive patch sizes 128 to 384.)
   - `restormer-sidd`: Smartphone Image Denoising Dataset (SIDD, noisy / ground-truth smartphone photos) (Denoising/Options/RealDenoising_Restormer.yml: SIDD-Medium sRGB (320 noisy / clean pairs), progressive patch sizes 128 to 384.)
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `cudnn_hacc`, `fastbb`
+- Kernel libraries: `cudnn_hacc`, `fvm_conv`, `fastbb`, `torch_ln`, `channel_attn`, `dw_conv`
 - Variants: `restormer-deblur`, `restormer-derain`, `restormer-sidd`
 - Outputs: image
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -679,9 +679,9 @@ CPU, float32: max |diff| <= 0.0001 vs the original. GPU, float16 (the default), 
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `restormer-deblur` | 0.00015 / 0.00054 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@7d058322634d:sm_120` |
-| `restormer-derain` | 0.00021 / 0.00079 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@7d058322634d:sm_120` |
-| `restormer-sidd` | 0.00019 / 0.0007 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@7d058322634d:sm_120` |
+| `restormer-deblur` | 0.00015 / 0.00052 | RTX 5060 Ti, torch 2.14.1+cu130 | `channel_attn@3de4ae6df1c0:sm_120`, `cudnn_hacc@cudnn92400`, `dw_conv@2853e1f4a792:sm_120`, `fastbb@898934c44c84:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `torch_ln@bd15fd36f563:sm_120` |
+| `restormer-derain` | 0.0002 / 0.00075 | RTX 5060 Ti, torch 2.14.1+cu130 | `channel_attn@3de4ae6df1c0:sm_120`, `cudnn_hacc@cudnn92400`, `dw_conv@2853e1f4a792:sm_120`, `fastbb@898934c44c84:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `torch_ln@bd15fd36f563:sm_120` |
+| `restormer-sidd` | 0.00018 / 0.00068 | RTX 5060 Ti, torch 2.14.1+cu130 | `channel_attn@3de4ae6df1c0:sm_120`, `cudnn_hacc@cudnn92400`, `dw_conv@2853e1f4a792:sm_120`, `fastbb@898934c44c84:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `torch_ln@bd15fd36f563:sm_120` |
 
 </details>
 
@@ -752,8 +752,8 @@ CPU, float32: max |diff| <= 0.02 vs the original. GPU, bfloat16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `seedvr2-3b` | 0.00315 / 0.02246 | RTX 5060 Ti, torch 2.14.1+cu130 | `nf4@7c56ba44efe2:sm_120` |
-| `seedvr2-7b` | 0.00341 / 0.02051 | RTX 5060 Ti, torch 2.14.1+cu130 | `nf4@7c56ba44efe2:sm_120` |
+| `seedvr2-3b` | 0.00315 / 0.02246 | RTX 5060 Ti, torch 2.14.1+cu130 | `nf4@7aeb107be3b5:sm_120` |
+| `seedvr2-7b` | 0.00341 / 0.02051 | RTX 5060 Ti, torch 2.14.1+cu130 | `nf4@7aeb107be3b5:sm_120` |
 
 ### Limitations
 
@@ -792,7 +792,7 @@ Commercial use: yes.
 - Weights licence: Apache-2.0
 - Licence evidence: https://github.com/hongyuanyu/SPAN/blob/c77a5917759f09e66fbc7124220c5afc5ee221e5/LICENSE.txt ; https://github.com/hongyuanyu/SPAN/blob/c77a5917759f09e66fbc7124220c5afc5ee221e5/README.md
 - Training data: DIV2K (NTIRE 2017 super-resolution, 1000 2K images), Flickr2K (2650 2K Flickr images, EDSR) (Paper Sec. 4.1: DF2K (DIV2K + Flickr2K) HR images, bicubic-downsampled.)
-- Kernel libraries: `cudnn_hacc`, `sr_ops`, `sr_conv`
+- Kernel libraries: `cudnn_hacc`, `fvm_conv`, `sr_ops`, `sr_conv`
 - Variants: `span-x4`, `span-x2`
 - Outputs: image
 - Input size: any H x W >= 4, resized or padded inside the model
@@ -822,8 +822,8 @@ CPU, float32: max |diff| <= 1e-05 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `span-x4` | 0.00072 / 0.00299 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `sr_conv@dd0c4e65928d:sm_120`, `sr_ops@bdc1ebcdeb83:sm_120` |
-| `span-x2` | 0.00159 / 0.0166 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `sr_conv@dd0c4e65928d:sm_120`, `sr_ops@bdc1ebcdeb83:sm_120` |
+| `span-x4` | 0.00036 / 0.00136 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@143c7854f85d:sm_120`, `sr_conv@7dd6323eb884:sm_120`, `sr_ops@52d613ad2e66:sm_120` |
+| `span-x2` | 0.00144 / 0.0147 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@143c7854f85d:sm_120`, `sr_conv@7dd6323eb884:sm_120`, `sr_ops@52d613ad2e66:sm_120` |
 
 </details>
 
@@ -848,7 +848,7 @@ Commercial use: yes.
 - Weights licence: Apache-2.0
 - Licence evidence: https://github.com/mv-lab/swin2sr/blob/6f25d7689813f7dd12c5a212b638066fa71bc9e6/LICENSE ; https://github.com/mv-lab/swin2sr/releases/tag/v0.0.1
 - Training data: DIV2K (NTIRE 2017 super-resolution, 1000 2K images), Flickr2K (2650 2K Flickr images, EDSR) (README, Results: trained mainly on DIV2K and Flickr2K, setup as SwinIR (classical SR: bicubic-downsampled HR images).)
-- Kernel libraries: `cudnn_hacc`, `sr_norm`, `shift_windows`, `swin_mlp`, `qk_cosine`, `dat_interaction`
+- Kernel libraries: `cudnn_hacc`, `fvm_conv`, `torch_ln`, `shift_windows`, `swin_mlp`, `qk_cosine`, `dat_interaction`, `torch_resize`
 - Variants: `swin2sr-x4`, `swin2sr-x2`, `swin2sr-x4-real`
 - Outputs: image
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -882,13 +882,9 @@ CPU, float32: max |diff| <= 1.4e-05 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `swin2sr-x4` | 0.00054 / 0.00201 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dat_interaction@bd4fc0aecf94:sm_120`, `qk_cosine@d389232fae39:sm_120`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@500dafae1ddb:sm_120`, `swin_mlp@32a0870624a3:sm_120` |
-| `swin2sr-x2` | 0.00063 / 0.00235 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dat_interaction@bd4fc0aecf94:sm_120`, `qk_cosine@d389232fae39:sm_120`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@500dafae1ddb:sm_120`, `swin_mlp@32a0870624a3:sm_120` |
-| `swin2sr-x4-real` | 0.00037 / 0.00136 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dat_interaction@bd4fc0aecf94:sm_120`, `qk_cosine@d389232fae39:sm_120`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@500dafae1ddb:sm_120`, `swin_mlp@32a0870624a3:sm_120` |
-
-### Limitations
-
-- Kernels peak allocated is equal to portable, but the cuDNN workspace next to the large conv maps fragments the allocator: peak reserved is ~80 MiB above portable.
+| `swin2sr-x4` | 0.00037 / 0.00141 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dat_interaction@675e6325a85c:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `qk_cosine@a440c44cc1f8:sm_120`, `shift_windows@06238082b92c:sm_120`, `swin_mlp@1f5a359215b8:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `swin2sr-x2` | 0.0003 / 0.00111 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dat_interaction@675e6325a85c:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `qk_cosine@a440c44cc1f8:sm_120`, `shift_windows@06238082b92c:sm_120`, `swin_mlp@1f5a359215b8:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `swin2sr-x4-real` | 0.00026 / 0.00098 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dat_interaction@675e6325a85c:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `qk_cosine@a440c44cc1f8:sm_120`, `shift_windows@06238082b92c:sm_120`, `swin_mlp@1f5a359215b8:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 </details>
 
@@ -916,7 +912,7 @@ Commercial use: yes.
 - Training data: DIV2K (NTIRE 2017 super-resolution, 1000 2K images), Flickr2K (2650 2K Flickr images, EDSR) (README, Training and testing: classical SR on DF2K (DIV2K + Flickr2K) HR images, bicubic-downsampled.)
   - `swinir-m-x4-real`: DIV2K (NTIRE 2017 super-resolution, 1000 2K images), Flickr2K (2650 2K Flickr images, EDSR), OutdoorSceneTraining (OST, SFTGAN) (README, Training and testing: real-world SR, SwinIR-M on DIV2K + Flickr2K + OST HR images with BSRGAN degradations.)
   - `swinir-l-x4-real`: DIV2K (NTIRE 2017 super-resolution, 1000 2K images), Flickr2K (2650 2K Flickr images, EDSR), OutdoorSceneTraining (OST, SFTGAN), Waterloo Exploration Database (4744 natural images), Flickr-Faces-HQ (FFHQ, 70k face images), Manga109 (109 Japanese manga volumes), SCUT-CTW1500 (curved scene text) (README, Training and testing: real-world SR, SwinIR-L on DIV2K + Flickr2K + OST + WED + FFHQ (first 2000) + Manga109 + SCUT-CTW1500 (first 100) with BSRGAN degradations.)
-- Kernel libraries: `cudnn_hacc`, `sr_norm`, `shift_windows`, `swin_mlp`, `dat_interaction`
+- Kernel libraries: `cudnn_hacc`, `fvm_conv`, `torch_ln`, `shift_windows`, `swin_mlp`, `dat_interaction`, `torch_resize`
 - Variants: `swinir-m-x4`, `swinir-m-x2`, `swinir-m-x4-real`, `swinir-l-x4-real`
 - Outputs: image
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -955,10 +951,10 @@ CPU, float32: max |diff| <= 1.4e-05 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `swinir-m-x4` | 0.00052 / 0.00188 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dat_interaction@bd4fc0aecf94:sm_120`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@500dafae1ddb:sm_120`, `swin_mlp@32a0870624a3:sm_120` |
-| `swinir-m-x2` | 0.00038 / 0.00138 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dat_interaction@bd4fc0aecf94:sm_120`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@500dafae1ddb:sm_120`, `swin_mlp@32a0870624a3:sm_120` |
-| `swinir-m-x4-real` | 0.00125 / 0.00487 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dat_interaction@bd4fc0aecf94:sm_120`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@500dafae1ddb:sm_120`, `swin_mlp@32a0870624a3:sm_120` |
-| `swinir-l-x4-real` | 0.00081 / 0.00388 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dat_interaction@bd4fc0aecf94:sm_120`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@500dafae1ddb:sm_120`, `swin_mlp@32a0870624a3:sm_120` |
+| `swinir-m-x4` | 0.00034 / 0.00127 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dat_interaction@675e6325a85c:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `shift_windows@06238082b92c:sm_120`, `swin_mlp@1f5a359215b8:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `swinir-m-x2` | 0.00028 / 0.00101 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dat_interaction@675e6325a85c:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `shift_windows@06238082b92c:sm_120`, `swin_mlp@1f5a359215b8:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `swinir-m-x4-real` | 0.00076 / 0.00308 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dat_interaction@675e6325a85c:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `shift_windows@06238082b92c:sm_120`, `swin_mlp@1f5a359215b8:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `swinir-l-x4-real` | 0.00051 / 0.00241 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dat_interaction@675e6325a85c:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `shift_windows@06238082b92c:sm_120`, `swin_mlp@1f5a359215b8:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 </details>
 
@@ -982,7 +978,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/tanguymagne/UVDoc/blob/4c9b82b537057aff2526e6dd118a847cdd072e82/LICENSE ; https://github.com/tanguymagne/UVDoc/blob/4c9b82b537057aff2526e6dd118a847cdd072e82/README.md
 - Training data: Doc3D (synthetic rendered documents with 3-D shape, Stony Brook), UVDoc dataset (pseudo-photorealistic deformed documents, ETH Zurich IGL) (README / train.py: a mix of Doc3D (with the authors' added 2-D / 3-D grids) and the UVDoc dataset.)
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `igev`, `cutlass_conv`, `cudnn_hacc`
+- Kernel libraries: `igev`, `cudnn_hacc`, `fvm_conv`, `torch_resize`
 - Variants: `uvdoc`
 - Outputs: image
 - Input size: any H x W >= 8, resized or padded inside the model
@@ -998,7 +994,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `uvdoc` | 0.00184 / 0.01278 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120` |
+| `uvdoc` | 0.0016 / 0.01226 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@143c7854f85d:sm_120`, `igev@bbdce20417ff:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 ### Limitations
 

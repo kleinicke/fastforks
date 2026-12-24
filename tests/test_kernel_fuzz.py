@@ -4,7 +4,7 @@ large, negative offsets).
 
 `FASTFORKS_FUZZ_SEEDS=n` runs n seeds per op (default 3: one per value range). The tail errors of every case (max and
 p99.9 of |got - ref| relative to max |ref|) are recorded as test properties (`--junitxml`) and, with
-`FASTFORKS_FUZZ_LOG=<file>`, appended there as JSON lines; the half-accumulate paths (CUTLASS fp16-accumulate convs,
+`FASTFORKS_FUZZ_LOG=<file>`, appended there as JSON lines; the half-accumulate paths (the fused convs,
 cuDNN fp16-accumulate convs, flash64 `hh`) report them per magnitude.
 """
 
@@ -21,9 +21,8 @@ import torch
 import torch.nn.functional as F
 
 from fastforks._core.cards import Io
-from fastforks._core.half import cublas_gemms
 from fastforks._core.preprocess import resize_crop, resize_crop_scale_kernel, scale
-from fastforks._optimize import cnn, conv_ops, ops
+from fastforks._optimize import cnn, conv_ops
 from fastforks.kernels import (
     affine_silu,
     cudnn_hacc,
@@ -37,7 +36,6 @@ from fastforks.kernels import (
     resize_cat,
     resize_cat_px,
     seg_up,
-    sr_norm,
     torch_resize,
     vol_norm,
 )
@@ -87,6 +85,11 @@ def _rng(seed: int, name: str) -> random.Random:
     return random.Random(f"{name}:{seed}")  # noqa: S311 - test shapes
 
 
+def _ints(g: torch.Generator, top: int, *shape: int) -> torch.Tensor:
+    """fp16 integers in [-top, top]: sums of their products are exact in fp32, in any order."""
+    return torch.randint(-top, top + 1, shape, generator=g).half()
+
+
 def _randn(g: torch.Generator, *shape: int, mag: float = 1.0, offset: float = 0.0) -> torch.Tensor:
     return torch.randn(shape, generator=g) * mag + offset * mag
 
@@ -122,19 +125,10 @@ def _half_cl(t: torch.Tensor, dev: torch.device) -> torch.Tensor:
     return t.to(dev).half().contiguous(memory_format=CL)
 
 
+_FUSED = 3e-3  # of the largest value: the fused convs over 30 seeds reach 1.3e-3, halo_conv 2.2e-3
+
+
 # --- fvm_conv (generic graphs: arbitrary shapes from user models) -----------------------------------------------------
-
-
-@pytest.mark.parametrize("seed", SEEDS)
-def test_depthwise9(dev, seed, record_property):
-    """PP-OCRv6's depthwise 9x9 (stride 1, padding 4) on NCHW fp16 maps, off its 64x32 tiles, with and without bias."""
-    r, g, mag = _rng(seed, "depthwise9"), _gen(seed), MAGS[seed % 3]
-    n, c, h, w = r.choice((1, 2)), r.randint(1, 40), r.randint(1, 75), r.randint(1, 140)
-    x = _randn(g, n, c, h, w, mag=mag).to(dev).half()
-    wt, b = (_randn(g, c, 1, 9, 9) / 9).to(dev).half(), _randn(g, c, mag=mag).to(dev).half()
-    for bias in (None, b):
-        ref = F.conv2d(x.float(), wt.float(), None if bias is None else bias.float(), padding=4, groups=c)
-        _cmp(record_property, "depthwise9", ocr_levels.depthwise9(x, wt, bias), ref, 2e-3, shape=[n, c, h, w])
 
 
 @pytest.mark.parametrize("seed", SEEDS)
@@ -185,117 +179,99 @@ def test_ocr_se_scale(dev, seed):
     assert torch.equal(ocr_levels.se_scale(full, None, low, k), full + up), (n, c, hgt, wid, k)
 
 
-@pytest.mark.parametrize("seed", SEEDS)
-def test_ocr_depthwise_nhwc(dev, seed):
-    """The NHWC depthwise conv equals fvm_conv's `dwconv` (+ `affine_act`) bit for bit, also into a channel slice.
-
-    Every `DW_TAPS` kernel (K 3/5/7/9, row stride 2 at K 5), act none / relu / hardswish, bias or not, odd sizes.
-    """
-    r, g = _rng(seed, "depthwise_nhwc"), _gen(seed)
-    k, sh, sw = r.choice(sorted(ocr_levels.DW_TAPS))
-    c, act, aff = r.choice((8, 24, 96, 256)), r.choice((0, 1, 4)), r.random() < 0.5
-    n, hgt, wid, pad = r.choice((1, 2)), r.randint(k, 50), r.randint(k, 70), r.choice((0, k // 2))
-    x = _randn(g, n, c, hgt, wid).to(dev).half().contiguous(memory_format=CL)
-    w = (_randn(g, k, k, c) / k).to(dev).half()
-    b = None if r.random() < 0.3 else _randn(g, c).to(dev).half()
-    fa, fc = (r.uniform(0.5, 2), r.uniform(-1, 1)) if aff else (1.0, 0.0)
-    ref = conv_ops.dwconv(x, w, b, (sh, sw), (pad, pad), act)
-    if aff:
-        ref = conv_ops.affine_act(ref, torch.full((c,), fa, device=dev), torch.full((c,), fc, device=dev), 0)
-    kw = {"stride": (sh, sw), "affine": (fa, fc) if aff else None}
-    got = ocr_levels.depthwise_nhwc(x, w, b, (pad, pad), act, **kw)
-    assert torch.equal(got, ref), (n, c, hgt, wid, k, sh, pad, act, aff)
-    assert got.is_contiguous(memory_format=CL)
-    wide = torch.zeros(n, c + 8, *ref.shape[2:], dtype=x.dtype, device=dev).contiguous(memory_format=CL)
-    assert ocr_levels.depthwise_nhwc(x, w, b, (pad, pad), act, out=wide[:, 8:], **kw) is not None
-    assert torch.equal(wide[:, 8:], ref)
-    assert not wide[:, :8].any()
-    bf = None if b is None else b.float()
-    conv = F.conv2d(x.float(), w.float().permute(2, 0, 1).unsqueeze(1), bf, (sh, sw), pad, 1, c)
-    conv = FVM_ACT[act](conv) * fa + fc
-    torch.testing.assert_close(got.float(), conv, rtol=2e-3, atol=4e-3 * conv.abs().max().item())
-    assert ocr_levels.depthwise_nhwc(x[:, :6].contiguous(memory_format=CL), w, b, (pad, pad), act) is None
+DW_CASES = (  # taps, stride, dilation: the unrolled kernels, then the general ones
+    *(((k, k), (st, st), (1, 1)) for k in (3, 5, 7, 9) for st in (1, 2)),
+    ((15, 15), (1, 1), (1, 1)),
+    ((1, 21), (1, 1), (1, 1)),
+    ((7, 1), (1, 2), (1, 1)),
+    ((4, 6), (1, 1), (1, 1)),
+    *(((k, k), (2, 1), (1, 1)) for k in (3, 5)),
+    *(((k, k), (1, 2), (1, 1)) for k in (3, 5)),
+    ((3, 3), (1, 1), (12, 12)),
+    ((2, 3), (3, 2), (2, 1)),
+    ((1, 1), (1, 1), (1, 1)),
+)
 
 
 @pytest.mark.parametrize("seed", SEEDS)
-def test_dw_conv(dev, seed):
-    """dw_conv equals fvm_conv's `dwconv` (+ an fp16 `add_` of the shift) bit for bit: every K / stride / vec / tw,
-    act none / relu / silu, odd sizes, channel-slice input and output."""
-    r, g, mag = _rng(seed, "dw_conv"), _gen(seed), MAGS[seed % 3]
-    k, st = r.choice(dw_conv._KS), r.choice(dw_conv._STRIDES)
-    c, act, pad = 2 * r.randint(1, 140), r.choice((0, 1, 3)), r.choice((0, k // 2))
-    n, hgt, wid = r.choice((1, 2)), r.randint(k, 45), r.randint(k, 60)
-    wide = _randn(g, n, c + 6, hgt, wid, mag=mag).to(dev).half().contiguous(memory_format=CL)
-    w = (_randn(g, k, k, c) / k).to(dev).half()
-    b = None if r.random() < 0.3 else _randn(g, c, mag=mag).to(dev).half()
-    shift = r.choice((None, r.uniform(-1, 1)))
-    for x in (wide[:, :c].contiguous(memory_format=CL), wide[:, 6:]):
-        assert dw_conv.supported(x, w, (st, st), (pad, pad))
-        c8 = -(-c // 8) * 8  # fvm_conv needs C % 8 == 0: zero channels added, then dropped
-        xp = F.pad(x, (0, 0, 0, 0, 0, c8 - c)).contiguous(memory_format=CL)
-        bp = None if b is None else F.pad(b, (0, c8 - c))
-        ref = conv_ops.dwconv(xp, F.pad(w, (0, c8 - c)), bp, (st, st), (pad, pad), act)[:, :c]
-        if shift is not None:
-            ref = ref.add_(shift)
-        ld = dw_conv._pixel_ld(x)
-        for vec in (v for v in dw_conv._VECS if c % v == ld % v == x.storage_offset() % v == 0):
-            for tw in dw_conv._TWS:
-                got = dw_conv.dwconv(x, w, b, (st, st), (pad, pad), act, shift, vec=vec, tw=tw)
-                assert torch.equal(got.view(torch.int16), ref.view(torch.int16)), (n, c, hgt, wid, k, st, vec, tw)
-        out = torch.zeros(n, c + 4, *ref.shape[2:], dtype=x.dtype, device=dev).contiguous(memory_format=CL)
-        dw_conv.dwconv(x, w, b, (st, st), (pad, pad), act, shift, out=out[:, 4:])
-        assert torch.equal(out[:, 4:].view(torch.int16), ref.view(torch.int16))
-        assert not out[:, :4].any()
+@pytest.mark.parametrize(("taps", "stride", "dilation"), DW_CASES)
+def test_dw_conv(dev, seed, taps, stride, dilation):
+    """`dwconv` equals F.conv2d bit for bit where fp32 is exact (small integers): small and large maps, channel slices
+    in and out, bias, scale, shift, residual, activation (a leaky relu too), affine."""
+    r, g = _rng(seed, f"dw_conv{taps}{stride}{dilation}"), _gen(seed)
+    reach = [d * (t - 1) + 1 for t, d in zip(taps, dilation, strict=True)]
+    for size in (1, 90):
+        n, c, act = r.choice((1, 2)), 4 * r.randint(1, 40), r.choice((0, 1, 2, conv_ops.SLOPE))
+        pad = [r.choice((0, t // 2)) for t in reach]
+        h, w = (max(1, t - 2 * p) + size + r.randint(0, 9) for t, p in zip(reach, pad, strict=True))
+        wide, weight = _half_cl(_ints(g, 8, n, c + 8, h, w), dev), _ints(g, 3, *taps, c).to(dev)
+        bias, scale, shift = (_ints(g, 8, c).to(dev) if r.random() < 0.7 else None for _ in range(3))
+        scale, shift = (None if t is None else t.float() / 4 for t in (scale, shift))
+        a, b = affine = (0.5, 0.0) if act == conv_ops.SLOPE else r.choice(((1.0, 0.0), (0.5, 3.0)))
+        for x in (wide[:, :c].contiguous(memory_format=CL), wide[:, 4 : 4 + c], wide[:, 8:].contiguous()):
+            ref = F.conv2d(
+                x.float(), weight.float().permute(2, 0, 1)[:, None], None if bias is None else bias.float(), stride,
+                pad, dilation, c,
+            )  # fmt: skip
+            ref = ref if scale is None else ref * scale.view(-1, 1, 1)
+            ref = ref if shift is None else ref + shift.view(-1, 1, 1)
+            res = _half_cl(_ints(g, 8, n, c + 4, *ref.shape[2:]), dev)[:, 4:] if r.random() < 0.5 else None
+            ref = ref if res is None else ref + res.float()
+            ref = (F.leaky_relu(ref, a) if act == conv_ops.SLOPE else FVM_ACT[act](ref) * a + b).half()
+            kw = {"scale": scale, "shift": shift, "affine": affine, "res": res}
+            got = dw_conv.dwconv(x, weight, bias, stride, pad, act, dilation, **kw)
+            assert got.is_contiguous(memory_format=CL)
+            assert torch.equal(got, ref), (n, c, h, w, pad, act)
+            out = torch.full((n, c + 4, *ref.shape[2:]), 7.0, dtype=x.dtype, device=dev).contiguous(memory_format=CL)
+            dw_conv.dwconv(x, weight, bias, stride, pad, act, dilation, out=out[:, 4:], **kw)
+            assert torch.equal(out[:, 4:], ref)
+            assert (out[:, :4] == 7).all()
+    with pytest.raises(ValueError, match="C % 4"):
+        dw_conv.dwconv(wide[:, :3], weight[..., :3].contiguous(), None, stride, pad)
 
 
 @pytest.mark.parametrize("seed", SEEDS)
-def test_dw7_layer_norm(dev, seed):
-    """dw_conv's 7 x 7 depthwise conv + LayerNorm (every ConvNeXt width) equals `dwconv` then an fp32 LayerNorm within
-    fp16 rounding: batch 1 / 2, odd sizes down to 1 x 1, channel-slice input; NCHW input is refused."""
-    r, g, mag = _rng(seed, "dw7_ln"), _gen(seed), MAGS[seed % 3]
-    c, n, hgt, wid = r.choice(dw_conv.LN_CHANNELS), r.choice((1, 2)), r.randint(1, 30), r.randint(1, 41)
-    wide = _randn(g, n, c + 8, hgt, wid, mag=mag).to(dev).half().contiguous(memory_format=CL)
-    w = (_randn(g, 7, 7, c) / 7).to(dev).half()
-    b, lw, lb = (_randn(g, c, mag=m).to(dev).half() for m in (mag, 1.0, 1.0))
-    for x in (wide[:, :c].contiguous(memory_format=CL), wide[:, 8:]):
-        conv = dw_conv.dwconv(x, w, b, (1, 1), (3, 3)).permute(0, 2, 3, 1).float()
-        ref = F.layer_norm(conv, (c,), lw.float(), lb.float(), 1e-6)
-        got = dw_conv.dw7_layer_norm(x, w, b, lw, lb, 1e-6)
-        assert got.shape == (n, hgt, wid, c)
-        assert got.is_contiguous()
-        torch.testing.assert_close(got.float(), ref, rtol=2e-3, atol=2e-3 * ref.abs().max().item())
-    if hgt > 1 and wid > 1:
-        with pytest.raises(ValueError, match="channels-last"):
-            dw_conv.dw7_layer_norm(wide[:, :c].contiguous(), w, b, lw, lb, 1e-6)
+def test_dw_conv_tiles(dev, seed, monkeypatch):
+    """Cards other than GeForce read the inputs of 5 x 5 and 7 x 7 taps from a tile: the unrolled kernels' bits."""
+    r, g = _rng(seed, "dw_conv_tiles"), _gen(seed)
+    for k in (5, 7):
+        n, c, h, w, act = r.choice((1, 2)), 4 * r.randint(1, 12), r.randint(1, 35), r.randint(1, 35), r.randrange(7)
+        x, weight = _half_cl(_randn(g, n, c, h, w), dev), (_randn(g, k, k, c) / k).to(dev).half()
+        bias, got = _randn(g, c).to(dev).half(), []
+        for geforce in (True, False):
+            monkeypatch.setattr(dw_conv, "half_rate_fp32_acc", lambda _, geforce=geforce: geforce)
+            dw_conv._plan.cache_clear()
+            got.append(dw_conv.dwconv(x, weight, bias, padding=(k // 2, k // 2), act=act))
+        assert torch.equal(*got)
+    dw_conv._plan.cache_clear()
 
 
 @pytest.mark.parametrize("seed", SEEDS)
-def test_halo_conv(dev, seed):
-    """halo_conv's 3 x 3 convs have the bits of `conv_fused` (order 0, residual, every act) and `gconv2` (order 1):
-    C = K in 32 / 48, odd sizes off the 16 x 24 tile, channel-slice input and output."""
+def test_halo_conv(dev, seed, record_property, block_memory):
+    """halo_conv's 3 x 3 convs: C = K in 32 / 48, residual, every act, sizes off the 16 x 24 tile, channel-slice input
+    and output; maps too small to win are not `supported`."""
     r, g, mag = _rng(seed, "halo_conv"), _gen(seed), MAGS[seed % 3]
     c, n, hgt, wid = r.choice((32, 48)), r.choice((1, 2)), r.randint(1, 37), r.randint(2, 53)
+    block_memory(halo_conv._smem(c, c))
     wide = _half_cl(_randn(g, n, c + 8, hgt, wid, mag=mag), dev)
     wt = _half_cl(_randn(g, c, c, 3, 3) / math.sqrt(9 * c), dev)
     b = _randn(g, c, mag=mag).to(dev).half() if r.random() < 0.8 else None
     res = _half_cl(_randn(g, n, c, hgt, wid, mag=mag), dev)
     for x in (wide[:, :c].contiguous(memory_format=CL), wide[:, 8:]):
-        assert halo_conv.supported(x, wt, (1, 1), (1, 1))
         for act in (r.randrange(7), 1):
             for rr in (None, res):
-                ref = conv_ops.conv_fused(x, wt, b, rr, [1, 1], [1, 1], act)
-                assert torch.equal(halo_conv.conv3(x, wt, b, rr, act, 0).view(torch.int16), ref.view(torch.int16))
-            a1 = min(act, 4)  # gconv2's acts
-            ref = ops.gconv2(x, wt, b, (1, 1), (1, 1), 1, a1)
-            assert torch.equal(halo_conv.conv3(x, wt, b, None, a1, 1).view(torch.int16), ref.view(torch.int16))
+                pre = F.conv2d(x.float(), wt.float(), None if b is None else b.float(), padding=1)
+                ref = FVM_ACT[act](pre if rr is None else pre + rr.float())
+                got = halo_conv.conv3(x, wt, b, rr, act)
+                _cmp(record_property, "halo_conv", got, ref, _FUSED, pre=pre, mag=mag, shape=[n, c, hgt, wid, act])
         out = torch.zeros(n, c + 16, hgt, wid, dtype=x.dtype, device=dev).contiguous(memory_format=CL)
-        halo_conv.conv3(x, wt, b, res, 1, 0, out=out[:, 8 : 8 + c])
-        ref = conv_ops.conv_fused(x, wt, b, res, [1, 1], [1, 1], 1)
-        assert torch.equal(out[:, 8 : 8 + c].view(torch.int16), ref.view(torch.int16))
+        halo_conv.conv3(x, wt, b, res, 1, out=out[:, 8 : 8 + c])
+        assert torch.equal(out[:, 8 : 8 + c], halo_conv.conv3(x, wt, b, res, 1))
         assert not out[:, :8].any()
         assert not out[:, 8 + c :].any()
-    with pytest.raises(ValueError, match="residual"):
-        halo_conv.conv3(x, wt, b, res, 1, 1)
+    assert not halo_conv.supported(x, wt, (1, 1), (1, 1))
+    big = torch.empty(1, c, 512, 512, dtype=torch.half, device=dev)
+    assert halo_conv.supported(big, wt, (1, 1), (1, 1))
 
 
 @pytest.mark.parametrize("seed", SEEDS)
@@ -321,39 +297,44 @@ def test_halo_conv_up_add(dev, seed):
         got = halo_conv.up_add(a, tuple(terms), scales, relu)
         assert torch.equal(got.view(torch.int16), ref.view(torch.int16))
     assert not halo_conv.up_add_supported(a, (terms[0][:, :, :, :-1],), (scales[0],))
+    # a term one pixel wide, a channel slice: its rows lie apart by the buffer's channels
+    a, wide = _half_cl(_randn(g, 1, c, 16, 8), dev), _half_cl(_randn(g, 1, 2 * c, 2, 1), dev)
+    got = halo_conv.up_add(a, (wide[:, :c],), (8,), relu=False)
+    assert torch.equal(got, cnn.add_upsampled(a, wide[:, :c].contiguous(), 8))
 
 
 @pytest.mark.parametrize("seed", SEEDS)
-def test_halo_conv_ep(dev, seed):
-    """`cnn_kernels.use_halo`: `conv_ep` runs halo_conv with the float32 bias. Without residual the bits of the CUTLASS
-    narrow kernel (`cnn_kernels.conv_fused`); with a residual (batch 2) close to the float32 conv."""
+def test_halo_conv_ep(dev, seed, monkeypatch, block_memory):
+    """`cnn_kernels.use_halo`: `conv_ep` runs big maps on halo_conv, with the float32 bias and a residual."""
     r, g, mag = _rng(seed, "halo_conv_ep"), _gen(seed), MAGS[seed % 3]
-    c, hgt, wid = r.choice((32, 48)), r.randint(1, 37), r.randint(2, 53)
+    c, hgt, wid = r.choice((32, 48)), r.randint(300, 330), r.randint(300, 330)
+    block_memory(halo_conv._smem(c, c))
     conv = torch.nn.Conv2d(c, c, 3, padding=1)
     with torch.no_grad():
         conv.weight.copy_(_randn(g, c, c, 3, 3) / math.sqrt(9 * c))
         conv.bias.copy_(_randn(g, c, mag=mag))
     model = torch.nn.Sequential(conv).to(dev)
     cnn_kernels.prepare_generic(model, dev)
-    cnn_kernels.fuse_narrow(model, 32)
     assert cnn_kernels.use_halo(model, dev) == 1
-    x = _half_cl(_randn(g, 1, c, hgt, wid, mag=mag), dev)
-    for act in (cnn_kernels.ACT["none"], cnn_kernels.ACT["relu"]):
-        ref = cnn_kernels.conv_fused(conv, x, None, conv._bias32, act)
-        assert torch.equal(cnn_kernels.conv_ep(conv, x, act=act).view(torch.int16), ref.view(torch.int16))
+    calls, conv3 = [], halo_conv.conv3
+    monkeypatch.setattr(halo_conv, "conv3", lambda *a, **k: calls.append(1) or conv3(*a, **k))
     x, res = (_half_cl(_randn(g, 2, c, hgt, wid, mag=mag), dev) for _ in range(2))
-    ref = F.conv2d(x.float(), conv.weight.float(), conv._bias32, padding=1) + res.float()
-    got = cnn_kernels.conv_ep(conv, x, r=res).float()
-    torch.testing.assert_close(got, ref, rtol=5e-3, atol=5e-3 * ref.abs().max().item())
+    pre = F.conv2d(x.float(), conv.weight.float(), conv._bias32, padding=1)
+    tol = {"rtol": 5e-3, "atol": 5e-3 * pre.abs().max().item()}
+    torch.testing.assert_close(cnn_kernels.conv_ep(conv, x).float(), pre, **tol)
+    torch.testing.assert_close(cnn_kernels.conv_ep(conv, x, act=cnn_kernels.ACT["relu"]).float(), pre.relu(), **tol)
+    torch.testing.assert_close(cnn_kernels.conv_ep(conv, x, r=res).float(), pre + res.float(), **tol)
+    assert len(calls) == 3
 
 
 @pytest.mark.parametrize("seed", SEEDS)
-def test_halo_conv_pre(dev, seed):
+def test_halo_conv_pre(dev, seed, block_memory):
     """`halo_conv.conv3(pre=stats)` (InstanceNorm + SiLU on the input tiles) has the bits of group_silu's pass, then
     conv3: batch 1-2, residual or not, odd sizes; a constant channel (x = mean: the u = 0 division path) and one with an
     outlier (u < -41: the 1 + exp(-u) > 2^60 path)."""
     r, g, mag = _rng(seed, "halo_conv_pre"), _gen(seed), MAGS[seed % 3]
     c, eps = halo_conv.PRE_CHANNELS, 1e-5
+    block_memory(halo_conv._smem(c, c))
     norm = torch.nn.GroupNorm(c, c, eps).to(dev, torch.float16)
     norm.weight.data.fill_(1)
     norm.bias.data.zero_()
@@ -366,8 +347,8 @@ def test_halo_conv_pre(dev, seed):
         x[:, 1, 0, 0] = -1000.0
         x = _half_cl(x, dev)
         res = _half_cl(_randn(g, n, c, hgt, wid, mag=mag), dev) if n == 2 else None
-        ref = halo_conv.conv3(group_silu.group_silu(norm, x, inplace=False), wt, b, res, 0, 0)
-        got = halo_conv.conv3(x, wt, b, res, 0, 0, pre=group_silu.group_stats(x, c, eps))
+        ref = halo_conv.conv3(group_silu.group_silu(norm, x, inplace=False), wt, b, res, 0)
+        got = halo_conv.conv3(x, wt, b, res, 0, pre=group_silu.group_stats(x, c, eps))
         assert torch.equal(got.view(torch.int16), ref.view(torch.int16)), (n, hgt, wid)
 
 
@@ -693,12 +674,12 @@ def _cv2_det_input(bgr: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
 
 @pytest.mark.parametrize("seed", SEEDS)
 def test_fvm_conv_fused(dev, seed, record_property):
-    """act(conv + bias (+ residual)) on CUTLASS (fp16 accumulate), incl. the 8-channel stem and a channel slice."""
+    """act(conv + bias (+ residual)) on the fused conv, incl. the 8-channel stem and a channel slice."""
     rng, g, mag = _rng(seed, "conv_fused"), _gen(seed), MAGS[seed % 3]
     for case in range(6):
         n, c, k = rng.choice((1, 2)), 8 * rng.randint(1, 12), 8 * rng.randint(1, 10)
         if case == 0:
-            c, k = 8, rng.choice((8, 16))  # stem_c8
+            c, k = 8, rng.choice((8, 16))  # the few-channel tiles
         r = rng.choice((1, 3, 5, 7))
         st, pad = rng.choice((1, 2)), rng.choice((0, r // 2))
         h, w = rng.randint(max(1, r - 2 * pad), 37), rng.randint(max(1, r - 2 * pad), 41)
@@ -718,42 +699,40 @@ def test_fvm_conv_fused(dev, seed, record_property):
             "fvm conv_fused",
             got,
             FVM_ACT[act](pre),
-            2e-2,
+            _FUSED,
             pre=pre,
             mag=mag,
             shape=[n, c, h, w, k, r, st, pad, act],
         )
 
 
-@pytest.mark.parametrize(
-    ("case", "want"),
-    [
-        ((64, 128, 240, 3, False), 8),
-        ((128, 128, 80, 3, True), 7),
-        ((256, 256, 40, 3, False), 2),
-        ((256, 128, 56, 1, False), 7),
-        ((256, 1024, 40, 1, True), 7),
-        ((96, 72, 33, 1, False), -1),
-    ],
-)
-def test_fvm_conv_tile_rule_is_bit_exact(dev, case, want):
-    """The shape rule's tile config (`conv_ops.tile_cfg`) gives the same bits as another 32-deep K-tile config."""
-    c, k, hw, r, res = case
-    if torch.cuda.get_device_properties(dev).multi_processor_count == 36:  # the measured GPU
-        assert conv_ops.tile_cfg(hw * hw, k, c, r * r, dev) == want
-    g = _gen(c + k)
-    x = _half_cl(_randn(g, 1, c, hw, hw), dev)
-    wt = _half_cl(_randn(g, k, c, r, r) / math.sqrt(c * r * r), dev)
-    b = _randn(g, k).to(dev).half()
-    rr = _half_cl(_randn(g, 1, k, hw, hw), dev) if res else None
-    pad = [r // 2] * 2
-    got = conv_ops.conv_fused(x, wt, b, rr, pad, [1, 1], 1)
-    assert torch.equal(got, conv_ops.conv_fused(x, wt, b, rr, pad, [1, 1], 1, cfg=9))
+@pytest.mark.parametrize("seed", SEEDS)
+def test_fvm_deconv(dev, seed, record_property):
+    """act(transposed conv + bias (+ residual)) of maps and volumes, any stride, padding and output padding."""
+    rng, g, mag = _rng(seed, "deconv"), _gen(seed), MAGS[seed % 3]
+    for case in range(8):
+        nd = 2 + case % 2
+        n, c, k = rng.choice((1, 2)), 8 * rng.randint(1, 12), rng.choice((8 * rng.randint(1, 10), rng.randint(1, 13)))
+        t, st = ([rng.randint(1, 5) for _ in range(nd)] for _ in "ts")
+        pad, more = [rng.randrange(i) for i in t], [rng.randrange(i) for i in st]
+        # at least one output row: (i - 1) * stride - 2 * padding + taps + output padding > 0
+        least = [max(1, 1 - (i - 2 * p + o - 1) // s) for i, s, p, o in zip(t, st, pad, more, strict=True)]
+        size = [i + rng.randint(0, 24 if nd == 2 else 7) for i in least]
+        cl, f = (CL, F.conv_transpose2d) if nd == 2 else (torch.channels_last_3d, F.conv_transpose3d)
+        x = _randn(g, n, c, *size, mag=mag, offset=rng.choice((0.0, -0.5))).to(dev).half().contiguous(memory_format=cl)
+        wt = (_randn(g, c, k, *t) / math.sqrt(c * math.prod(t))).to(dev).half()
+        b = _randn(g, k, mag=mag).to(dev).half() if rng.random() < 0.7 else None
+        pre = f(x.float(), wt.float(), None if b is None else b.float(), st, pad, more)
+        res = _randn(g, *pre.shape, mag=mag).to(dev).half() if rng.random() < 0.5 else None
+        pre, act = pre + (0 if res is None else res.float()), rng.randrange(7)
+        got = conv_ops.Deconv(wt, pad, st, more)(x, b, res, act)
+        shape = [n, c, *size, k, *t, *st, *pad, *more, act]
+        _cmp(record_property, "fvm deconv", got, FVM_ACT[act](pre), _FUSED, pre=pre, mag=mag, shape=shape)
 
 
 @pytest.mark.parametrize("seed", SEEDS)
 def test_fvm_conv_fused_into_slice(dev, seed, record_property):
-    """`conv_fused_into` writes a channel slice of a wider buffer and leaves the other channels alone."""
+    """`conv_fused(out=...)` writes a channel slice of a wider buffer and leaves the other channels alone."""
     rng, g, mag = _rng(seed, "conv_into"), _gen(seed), MAGS[seed % 3]
     n, c, k, h, w = (
         rng.choice((1, 2)),
@@ -766,9 +745,9 @@ def test_fvm_conv_fused_into_slice(dev, seed, record_property):
     wt = _half_cl(_randn(g, k, c, 3, 3) / math.sqrt(9 * c), dev)
     buf = _half_cl(_randn(g, n, k + 16, h, w), dev)
     keep = buf.clone()
-    conv_ops.conv_fused_into(x, wt, None, None, [1, 1], [1, 1], 1, buf[:, 8 : 8 + k])
+    conv_ops.conv_fused(x, wt, None, None, [1, 1], [1, 1], 1, out=buf[:, 8 : 8 + k])
     ref = F.relu(F.conv2d(x.float(), wt.float(), None, 1, 1))
-    _cmp(record_property, "fvm conv_fused_into", buf[:, 8 : 8 + k], ref, 2e-2, mag=mag, shape=[n, c, h, w, k])
+    _cmp(record_property, "fvm conv_fused_into", buf[:, 8 : 8 + k], ref, _FUSED, mag=mag, shape=[n, c, h, w, k])
     torch.testing.assert_close(buf[:, :8], keep[:, :8], rtol=0, atol=0)
     torch.testing.assert_close(buf[:, 8 + k :], keep[:, 8 + k :], rtol=0, atol=0)
 
@@ -779,55 +758,32 @@ def test_fvm_conv_fused_into_stride_contract(dev):
     x = _half_cl(_randn(g, 2, 16, 1, 1), dev)
     wt = _half_cl(_randn(g, 24, 16, 3, 3) / 12, dev)
     buf = _half_cl(_randn(g, 2, 40, 1, 1), dev)
-    conv_ops.conv_fused_into(x, wt, None, None, [1, 1], [1, 1], 1, buf[:, 8:32])
+    conv_ops.conv_fused(x, wt, None, None, [1, 1], [1, 1], 1, out=buf[:, 8:32])
     ref = F.relu(F.conv2d(x.float(), wt.float(), None, 1, 1))
-    torch.testing.assert_close(buf[:, 8:32].float(), ref, rtol=2e-2, atol=2e-2)
+    torch.testing.assert_close(buf[:, 8:32].float(), ref, rtol=_FUSED, atol=_FUSED)
     x = _half_cl(_randn(g, 2, 16, 5, 7), dev)
     wide = _half_cl(_randn(g, 4, 24, 5, 7), dev)
     with pytest.raises(ValueError, match="channel slice"):
-        conv_ops.conv_fused_into(x, wt, None, None, [1, 1], [1, 1], 1, wide[::2])
+        conv_ops.conv_fused(x, wt, None, None, [1, 1], [1, 1], 1, out=wide[::2])
 
 
 @pytest.mark.parametrize("seed", SEEDS)
 def test_fvm_pointwise_ops(dev, seed, record_property):
-    """dwconv, max / avg pool (ceil mode, count_include_pad), affine_act on a slice, input_nhwc8."""
-    rng, g, mag = _rng(seed, "fvm_pw"), _gen(seed), MAGS[seed % 3]
+    """max pool (ceil mode), epilogue of a slice, input_nhwc8."""
+    rng, g, mag = _rng(seed, "epilogue"), _gen(seed), MAGS[seed % 3]
     for _ in range(3):
         n, c, h, w = rng.choice((1, 2)), 8 * rng.randint(1, 9), rng.randint(1, 33), rng.randint(1, 35)
         x = _half_cl(_randn(g, n, c, h, w, mag=mag, offset=rng.choice((0.0, -1.0))), dev)
-        r = rng.choice((3, 5, 7)) if min(h, w) >= 3 else 1
-        st, pad = rng.choice((1, 2)), r // 2
-        wr = _randn(g, r, r, c) / r
-        b = _randn(g, c, mag=mag)
-        act = rng.randrange(7)
-        got = conv_ops.dwconv(x, wr.to(dev).half().contiguous(), b.to(dev).half(), [st, st], [pad, pad], act)
-        wq, bq = wr.half().float().permute(2, 0, 1)[:, None].to(dev), b.half().float().to(dev)
-        pre = F.conv2d(x.float(), wq, bq, st, pad, groups=c)
-        _cmp(
-            record_property,
-            "fvm dwconv",
-            got,
-            FVM_ACT[act](pre),
-            5e-3,
-            pre=pre,
-            mag=mag,
-            shape=[n, c, h, w, r, st, act],
-        )
-
         kp = rng.choice((2, 3)) if min(h, w) >= 3 else 1
         sp, pp, ceil = rng.choice((1, 2)), rng.randint(0, kp // 2), rng.random() < 0.5
         got = conv_ops.maxpool(x, [kp, kp], [sp, sp], [pp, pp], ceil)
         _cmp(record_property, "fvm maxpool", got, F.max_pool2d(x.float(), kp, sp, pp, 1, ceil), 0.0, mag=mag)
-        cip = rng.random() < 0.5
-        got = conv_ops.avgpool(x, [kp, kp], [sp, sp], [pp, pp], cip)
-        ref = F.avg_pool2d(x.float(), kp, sp, pp, False, cip)  # noqa: FBT003
-        _cmp(record_property, "fvm avgpool", got, ref, 2e-3, mag=mag, shape=[n, c, h, w, kp, sp, pp, cip])
 
-        xb = _half_cl(_randn(g, n, c + 8, h, w, mag=mag), dev)
+        xb, act = _half_cl(_randn(g, n, c + 8, h, w, mag=mag), dev), rng.randrange(7)
         s, t = _randn(g, c).to(dev), _randn(g, c, mag=mag).to(dev)
-        got = conv_ops.affine_act(xb[:, 8:], s, t, act)
+        got = conv_ops.epilogue(xb[:, 8:], act=act, scale=s, shift=t)
         pre = xb[:, 8:].float() * s.view(1, -1, 1, 1) + t.view(1, -1, 1, 1)
-        _cmp(record_property, "fvm affine_act", got, FVM_ACT[act](pre), 2e-3, pre=pre, mag=mag)
+        _cmp(record_property, "fvm epilogue", got, FVM_ACT[act](pre), 2e-3, pre=pre, mag=mag)
 
         ci = rng.randint(1, 8)
         xi = _randn(g, n, ci, h, w, mag=mag).to(dev)
@@ -838,7 +794,7 @@ def test_fvm_pointwise_ops(dev, seed, record_property):
 
 @pytest.mark.parametrize("seed", SEEDS)
 def test_fvm_lin(dev, seed, record_property):
-    """Token GEMM `act(x @ w^T + b (+ res))` on the fused 1x1 conv (fp16 accumulate)."""
+    """Token GEMM `act(x @ w^T + b (+ res))`, also from and into a column slice of a wider matrix (the same bits)."""
     rng, g, mag = _rng(seed, "lin"), _gen(seed), MAGS[seed % 3]
     for _ in range(3):
         b_, t, k, nout = rng.choice((1, 2)), rng.randint(1, 300), 8 * rng.randint(1, 64), 8 * rng.randint(1, 48)
@@ -849,41 +805,23 @@ def test_fvm_lin(dev, seed, record_property):
         act = rng.choice((0, 1, 5))
         got = conv_ops.lin(x, w4, bias, res, act)
         ref = F.linear(x.float(), w4.float().view(nout, k), bias.float()) + (0 if res is None else res.float())
-        _cmp(record_property, "fvm lin", got, FVM_ACT[act](ref), 2e-2, pre=ref, mag=mag, shape=[b_, t, k, nout, act])
-        with cublas_gemms():  # every GEMM through cuBLAS (fp32 accumulation): only the fp16 output rounding
-            got = conv_ops.lin(x, w4, bias, res, act)
-        _cmp(record_property, "lin cublas", got, FVM_ACT[act](ref), 2e-3, pre=ref, mag=mag, shape=[b_, t, k, nout, act])
+        _cmp(record_property, "fvm lin", got, FVM_ACT[act](ref), _FUSED, pre=ref, mag=mag, shape=[b_, t, k, nout, act])
+        wide, out = F.pad(x.view(-1, k), (8, 16)), x.new_full((b_ * t, nout + 24), 7.0)
+        conv_ops.lin(wide[:, 8 : 8 + k], w4.view(nout, k), bias, res, act, out[:, 16 : 16 + nout])
+        assert torch.equal(out[:, 16 : 16 + nout], got.view(-1, nout))
+        assert (out[:, :16] == 7).all()
+        assert (out[:, 16 + nout :] == 7).all()
 
 
 # --- fastbb ---------------------------------------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("seed", SEEDS)
-def test_fastbb_ln_dwconv(dev, seed, record_property):
-    """ln_lastdim (all four vector widths, bias-free), dwconv3_nhwc, dwgate (all three vector widths)."""
-    rng, g, mag = _rng(seed, "fastbb_ln"), _gen(seed), MAGS[seed % 3]
-    for i in range(4):
-        rows, c = rng.randint(1, 700), 8 * rng.choice((rng.randint(1, 4), rng.randint(5, 32), rng.randint(33, 256)))
-        x = _randn(g, rows, c, mag=mag, offset=rng.choice((0.0, 3.0))).to(dev).half()
-        w, b = _randn(g, c).to(dev), _randn(g, c).to(dev)
-        bias_free = i % 2 == 1
-        got = fastbb.ln_lastdim(x, w, None if bias_free else b, 1e-5, bias_free=bias_free)
-        xf = x.float()
-        if bias_free:  # Restormer BiasFree: x * rstd * w (variance around the mean, x not centred)
-            ref = xf * torch.rsqrt(xf.var(-1, unbiased=False, keepdim=True) + 1e-5) * w
-        else:
-            ref = F.layer_norm(xf, (c,), w, b, 1e-5)
-        _cmp(record_property, "fastbb ln_lastdim", got, ref, 5e-3, mag=mag, shape=[rows, c, bias_free])
-
+def test_fastbb_dwgate(dev, seed, record_property):
+    """dwgate (all three vector widths)."""
+    rng, g = _rng(seed, "fastbb_dwconv"), _gen(seed)
     n, h, w_ = rng.choice((1, 2)), rng.randint(1, 19), rng.randint(1, 23)
-    c = 8 * rng.randint(1, 12)
-    x = _randn(g, n, h, w_, c, mag=mag).to(dev).half()
-    wt, b = (_randn(g, 3, 3, c) / 3).to(dev).half(), _randn(g, c, mag=mag).to(dev).half()
-    got = fastbb.dwconv3(x, wt, b)
-    ref = F.conv2d(x.float().permute(0, 3, 1, 2), wt.float().permute(2, 0, 1)[:, None], b.float(), 1, 1, groups=c)
-    _cmp(record_property, "fastbb dwconv3", got, ref.permute(0, 2, 3, 1), 5e-3, mag=mag, shape=[n, h, w_, c])
-
-    gm = min(mag, 30.0)  # the gate multiplies two convs: 1e3 inputs overflow fp16 (as in PyTorch)
+    gm = min(MAGS[seed % 3], 30.0)  # the gate multiplies two convs: 1e3 inputs overflow fp16 (as in PyTorch)
     for hh in (rng.randint(1, 20) * 4, rng.randint(1, 20) * 4 + 2, rng.randint(0, 20) * 2 + 1):  # v4, v2, v1
         x = _randn(g, n, h, w_, 2 * hh, mag=gm).to(dev).half()
         wt, b = (_randn(g, 9, 2 * hh) / 3).to(dev), _randn(g, 2 * hh, mag=gm).to(dev)
@@ -921,26 +859,6 @@ def test_fastbb_flash64(dev, seed, variant, record_property):
         got = _flash(k, qkv, rm, variant)
         ref = F.scaled_dot_product_attention(*qkv.float().permute(2, 0, 3, 1, 4)).transpose(1, 2)
         _cmp(record_property, f"fastbb flash64_{variant}", got, ref, 2e-2, mag=mag, shape=[b, n, h, rm])
-
-
-@pytest.mark.parametrize("variant", ["hh", "fh", "ff"])
-@pytest.mark.parametrize("seed", SEEDS)
-def test_flash32(dev, seed, variant, record_property):
-    """flash32 (head dim 32, gated off) on strided `[B, N, heads, 32]` views of a packed qkv, tokens off the 64 tile."""
-    from fastforks._core.errors import KernelUnavailableError  # noqa: PLC0415
-    from fastforks.kernels import flash32  # noqa: PLC0415 - unpublished library
-
-    try:
-        flash32.load(dev)
-    except KernelUnavailableError:
-        pytest.skip("flash32 binary not built")
-    rng, g = _rng(seed, f"flash32_{variant}"), _gen(seed)
-    mag = (1.0, 0.05, 6.0)[seed % 3]  # q k^T logits ~ mag^2 * 5.7: up to ~200 before the scale (softmax saturates)
-    b, n, h = rng.choice((1, 2)), rng.choice((1, rng.randint(2, 63), rng.randint(65, 400))), rng.randint(1, 9)
-    qkv = _randn(g, b, n, 3, h, 32, mag=mag).to(dev).half()
-    got = flash32.Flash32(variant, probe=0)(qkv[:, :, 0], qkv[:, :, 1], qkv[:, :, 2], 32**-0.5)
-    ref = F.scaled_dot_product_attention(*qkv.float().permute(2, 0, 3, 1, 4)).transpose(1, 2)
-    _cmp(record_property, f"flash32_{variant}", got, ref, 2e-2, mag=mag, shape=[b, n, h])
 
 
 @pytest.mark.parametrize("seed", SEEDS)
@@ -1043,28 +961,6 @@ def test_maskformer_group_norm_cl(dev, seed, record_property):
     info = {"shape": [n, c, h, w], "groups": groups, "mag": mag}
     _cmp(record_property, "maskformer_gn_cl", got, F.relu(pre), 2e-3, pre=pre, **info)
     _cmp(record_property, "maskformer_gn_nchw", plain, F.relu(pre), 2e-3, pre=pre, **info)
-
-
-@pytest.mark.parametrize("seed", SEEDS)
-def test_attn128(dev, seed, record_property):
-    """attn128 against SDPA on MultiheadAttention's layout: q [Lq, B, 128], k / v views of a packed
-    [Lk, B, 256] projection, lengths off the 64-row tiles (1 key, partial last tiles)."""
-    from fastforks._core.errors import KernelUnavailableError  # noqa: PLC0415
-    from fastforks.kernels import attn128  # noqa: PLC0415
-
-    try:
-        attn128.load(dev)
-    except KernelUnavailableError:
-        pytest.skip("attn128 binary not built")
-    rng, g = _rng(seed, "attn128"), _gen(seed)
-    mag = (1.0, 0.05, 3.0)[seed % 3]  # q k^T / sqrt(128) logits up to ~mag^2 * 4
-    for lq, lk in ((rng.randint(1, 200), 1), (rng.randint(1, 300), rng.randint(2, 400)), (64, 128)):
-        b = rng.choice((1, 2))
-        q = _randn(g, lq, b, 128, mag=mag).to(dev).half()
-        kv = _randn(g, lk, b, 256, mag=mag).to(dev).half()
-        q, k, v = q.transpose(0, 1), kv[..., :128].transpose(0, 1), kv[..., 128:].transpose(0, 1)
-        ref = F.scaled_dot_product_attention(q.float(), k.float(), v.float())
-        _cmp(record_property, "attn128", attn128.attention(q, k, v), ref, 1e-2, mag=mag, shape=[b, lq, lk])
 
 
 @pytest.mark.parametrize("seed", SEEDS)
@@ -1360,37 +1256,6 @@ def test_volume_padded_rotary_rounding(dev):
     assert torch.equal(got.view(torch.int16), expected.view(torch.int16))
 
 
-@pytest.mark.parametrize("seed", SEEDS)
-def test_restoration_row_layer_norm(dev, seed, record_property):
-    """Four- and eight-element vectors agree with an FP32 tokenwise normalization rounded to FP16."""
-    rng, generator, mag = _rng(seed, "sr_norm"), _gen(seed), MAGS[seed % 3]
-    for channels in (60, 144, 180, 240, 308, 536, 1020, 2048):
-        rows = rng.randint(1, 511)
-        x = _randn(generator, rows, channels, mag=mag).to(dev).half()
-        w, b = (_randn(generator, channels).to(dev) for _ in range(2))
-        expected = F.layer_norm(x.float(), (channels,), w, b, 1e-5)
-        got = sr_norm.layer_norm(x, w, b, 1e-5)
-        _cmp(record_property, "restoration row LayerNorm", got, expected, 5e-3, mag=mag, shape=[rows, channels])
-
-
-@pytest.mark.parametrize("channels", [180, 240])
-def test_restoration_layer_norm_fp16_rounding(dev, channels):
-    """Low-variance, shifted rows keep the exact CUDA PyTorch FP16 result."""
-    rows = 821
-    generator = _gen(8390)
-    x = (_randn(generator, rows * channels + 4) * 0.003 - 7).to(dev).half()[4:].view(rows, channels)
-    w, b = (_randn(generator, channels).to(dev).half() for _ in range(2))
-    eps = 1e-5 / 64**2
-    expected = F.layer_norm(x, (channels,), w, b, eps)
-    actual = sr_norm.layer_norm_ordered(x, w, b, eps)
-    assert torch.equal(actual.view(torch.int16), expected.view(torch.int16))
-    if channels in sr_norm.PADDED:  # the same rows, zero channels after them
-        wide = sr_norm.PADDED[channels]
-        padded = sr_norm.layer_norm_ordered(x, w, b, eps, padded=True)
-        assert padded.shape == (rows, wide)
-        assert torch.equal(padded.view(torch.int16), F.pad(expected, (0, wide - channels)).view(torch.int16))
-
-
 # --- NF4 dequantization (nf4) ---------------------------------------------------------------------------------------
 
 
@@ -1484,7 +1349,7 @@ def test_cudnn_hacc_conv(dev, seed, record_property):
         got = conv.conv(x, wt, b, [pad] * len(sp), [st] * len(sp))
         fn = F.conv3d if three_d else F.conv2d
         ref = fn(x.float(), wt.float(), b.float(), st, pad)
-        _cmp(record_property, "cudnn_hacc conv", got, ref, 2e-2, mag=mag, shape=[n, c, *sp, k, r, st])
+        _cmp(record_property, "cudnn_hacc conv", got, ref, _FUSED, mag=mag, shape=[n, c, *sp, k, r, st])
 
 
 # --- RAFT (raft_flow): the lookup without a correlation volume, the coordinate grid, both upsamplings ----------------
@@ -1557,10 +1422,11 @@ def test_raft_flow(dev, seed, large, record_property):
 
 @pytest.mark.parametrize("move", ["smooth", "random", "border"])
 @pytest.mark.parametrize("c", [256, 1024])
-def test_raft_flow_corr_tile_matches_warp(dev, c, move):
-    """`corr_tile` (tensor-core tiles, per-level warp fallback) equals the warp-per-pixel `corr_lookup` up to fp32
-    summation order: smooth flow (the GEMM path), random windows (the fallback), windows over the border; sizes off
-    the 8 x 4 tile, output stride with zero padding."""
+def test_raft_flow_corr_tile(dev, c, move):
+    """`corr_tile` (tensor-core tiles, per-level warp fallback) against the all-pairs lookup in float32: smooth flow
+    (the GEMM path), random windows (the fallback), windows over the border; sizes off the 8 x 4 tile, output stride
+    with zero padding."""
+    from fastforks.flow.models.raft import net  # noqa: PLC0415
     from fastforks.kernels import raft_flow  # noqa: PLC0415
 
     g = torch.Generator(device=dev).manual_seed(c + len(move))
@@ -1580,12 +1446,12 @@ def test_raft_flow_corr_tile_matches_warp(dev, c, move):
         xy = torch.stack((xx + 0.9 * w, yy - 0.7 * h), -1).float()
     xy = xy.float().contiguous()
     stride = 4 * 81 + 4
-    got, want = (torch.full((h, w, stride), float("nan"), device=dev, dtype=torch.half) for _ in range(2))
-    k, scale = raft_flow.load(dev), 1 / math.sqrt(c)
-    raft_flow.corr_lookup(k, f"corr_tile_c{c}_r4", f1, pyr, h, w, xy, got, stride, scale)
-    raft_flow.corr_lookup(k, f"corr_lookup_c{c}_r4", f1, pyr, h, w, xy, want, stride, scale)
+    got, scale = torch.full((h, w, stride), float("nan"), device=dev, dtype=torch.half), 1 / math.sqrt(c)
+    raft_flow.corr_lookup(raft_flow.load(dev), f"corr_tile_c{c}_r4", f1, pyr, h, w, xy, got, stride, scale)
     assert not got[..., 4 * 81 :].any()
-    torch.testing.assert_close(got, want, rtol=2e-3, atol=2e-3)  # one fp16 rounding step of |corr| < 8
+    volumes = [torch.einsum("abc,hwc->abhw", f1.float(), f.float()).flatten(0, 1)[:, None] * scale for f in pyr]
+    want = net._lookup(volumes, xy.permute(2, 0, 1)[None], 4)[0].permute(1, 2, 0)
+    torch.testing.assert_close(got[..., : 4 * 81].float(), want, rtol=2e-3, atol=2e-3)  # fp16 rounding of |corr| < 8
 
 
 @pytest.mark.gpu
@@ -1683,59 +1549,53 @@ def test_dpt_resize_rows(dev, shape, size):
 
 
 @pytest.mark.parametrize("seed", SEEDS)
-def test_conv_dilated(dev, seed):
-    """cnn_kernels.conv_ep of a dilated conv on seg_conv (`prepare_generic(dilated=True)`) matches the fp32 conv with
-    the affine + ReLU / residual epilogue within the fp16-accumulation bound: 8-128 channels, 3x3 / 5x5 / 3x5 kernels,
-    unequal dilation, padding and stride; a misaligned input takes the cuDNN fallback."""
-    r, g = _rng(seed, "conv_dilated"), _gen(seed)
+def test_conv_ep(dev, seed):
+    """cnn_kernels.conv_ep matches the fp32 conv with the affine + ReLU / residual epilogue within the
+    fp16-accumulation bound: 8-128 channels, 3x3 / 5x5 / 3x5 kernels, unequal dilation, padding and stride."""
+    r, g = _rng(seed, "conv_ep"), _gen(seed)
     for _ in range(6):
         c, k, n = 8 * r.randint(1, 16), 8 * r.randint(1, 16), r.choice((1, 2))
         ks = r.choice(((3, 3), (5, 5), (3, 5)))
-        dil = (r.randint(2, 6), r.randint(1, 6))
+        dil = (r.randint(1, 6), r.randint(1, 6))
         pad = tuple(r.randint(0, d * (q // 2)) for d, q in zip(dil, ks, strict=True))
         stride = (r.choice((1, 2)), r.choice((1, 2)))
         conv = torch.nn.Conv2d(c, k, ks, stride, pad, dil, bias=r.random() < 0.5)
-        model = torch.nn.Sequential(conv).to(dev).eval()
-        cnn_kernels.prepare_generic(model, dev, dilated=True)
-        assert conv._seg
-        h, w = r.randint(max(ks) * max(dil), 90), r.randint(max(ks) * max(dil), 90)
+        cnn_kernels.prepare_generic(torch.nn.Sequential(conv).to(dev), dev)
+        h, w = (r.randint(max(ks) * max(dil), 90) for _ in range(2))
         x = _randn(g, n, c, h, w).to(dev, torch.float16).contiguous(memory_format=CL)
         s, t = (torch.rand(k, generator=g) + 0.5).to(dev), _randn(g, k).to(dev)
         ref = F.conv2d(x.float(), conv.weight.float(), None, stride, pad, dil)
         ref = ref * s.view(1, -1, 1, 1) + t.view(1, -1, 1, 1)
         res = _randn(g, *ref.shape).to(dev, torch.float16).contiguous(memory_format=CL)
-        flat = torch.empty(x.numel() + 1, device=dev, dtype=torch.float16)
-        moved = flat[1:].view(n, h, w, c).permute(0, 3, 1, 2).copy_(x)  # 2-byte aligned: the cuDNN fallback
         tol = 2e-2 * (1 + ref.abs()) + 5e-4 * (c * ks[0] * ks[1]) ** 0.5
-        cases = ((x, 1, None, ref.relu()), (x, 0, res, ref + res.float()), (moved, 1, None, ref.relu()))
-        for a, act, rr, want in cases:
-            if a is x and n == 1:
-                assert cnn_kernels.conv_dilated(conv, a, s, t, act, rr) is not None
-            got = cnn_kernels.conv_ep(conv, a, s, t, act, r=rr)
-            assert got.shape == want.shape
+        for act, rr, want in ((1, None, ref.relu()), (0, res, ref + res.float())):
+            got = cnn_kernels.conv_ep(conv, x, s, t, act, r=rr)
             assert bool(((got.float() - want).abs() <= tol).all()), (n, c, k, ks, dil, pad, stride, h, w, act)
 
 
 def test_torch_resize_table_stream_and_capture(dev):
-    table = torch_resize._table
-    cache = torch_resize._stream_table
+    cache = torch_resize._stream_tables
+
+    def table(n: int) -> torch.Tensor:
+        return torch_resize._tables((n, 80), (257, 40), torch.float32, dev)[0]
+
     cache.cache_clear()
     a, b = torch.cuda.Stream(device=dev), torch.cuda.Stream(device=dev)
     with torch.cuda.stream(a):
-        weights, _, _ = table(931, 257, torch.float32, dev)
+        weights = table(931)
     with torch.cuda.stream(b):
-        other, _, _ = table(931, 257, torch.float32, dev)
+        other = table(931)
     torch.cuda.synchronize(dev)
     assert weights.data_ptr() != other.data_ptr()
     assert torch.equal(weights, other)
     graph = torch.cuda.CUDAGraph()
     before = cache.cache_info()
     with torch.cuda.graph(graph, stream=b):
-        recorded, _, _ = table(931, 257, torch.float32, dev)
+        recorded = table(931)
         result = recorded.clone()
     assert cache.cache_info() == before
     for width in range(500, 500 + torch_resize._TABLE_CACHE_SIZE + 1):
-        table(width, 257, torch.float32, dev)
+        table(width)
     assert cache.cache_info().currsize == torch_resize._TABLE_CACHE_SIZE
     graph.replay()
     torch.cuda.synchronize(dev)

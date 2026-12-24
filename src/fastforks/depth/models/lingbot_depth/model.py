@@ -203,7 +203,7 @@ class Portable(Runner):
 
 # ------------------------------------------------------------------------------------------------ kernels
 class Kernels(Runner):
-    """`dpt_fused` kernels: fused-epilogue CUTLASS GEMMs / convs (fp16 accumulation), flash attention, NHWC fp16 neck.
+    """`dpt_fused` kernels: fused-epilogue GEMMs / convs, flash attention, NHWC fp16 neck.
 
     The ViT runs per sample on its own token count (class + image + the depth tokens it has), the patch embeddings and
     the output projection (class token in its bias) are GEMMs; the input resize (bilinear, antialiased) is PyTorch,
@@ -275,9 +275,9 @@ class Kernels(Runner):
             for i in range(b):
                 idx = tok[i].nonzero()[:, 0]
                 t16 = torch.empty((1 + n + idx.numel(), vit.vit.embed_dim), device=image.device, dtype=torch.float16)
-                k.gemm(icols[i], vit.w_patch, vit.b_patch, res=pos1, out=t16[1 : n + 1], acc32=True)
+                k.gemm(icols[i], vit.w_patch, vit.b_patch, res=pos1, out=t16[1 : n + 1])
                 if idx.numel():
-                    k.gemm(dcols[i, idx], self.w_depth, self.b_depth, res=pos2[idx], out=t16[n + 1 :], acc32=True)
+                    k.gemm(dcols[i, idx], self.w_depth, self.b_depth, res=pos2[idx], out=t16[n + 1 :])
                 t = t16.float()[None]  # the residual stream in float32, as upstream's autocast
                 t[0, 0] = cls
                 for j in range(len(vit.blocks)):

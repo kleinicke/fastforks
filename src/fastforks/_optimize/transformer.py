@@ -13,19 +13,19 @@ kernels:      the token-wise linear layers run as fused fp16 GEMMs (fvm_conv: 1x
 from __future__ import annotations
 
 import itertools
-import sys
 from typing import TYPE_CHECKING, Any
 
 import torch
 import torch.nn.functional as F
 from torch import nn
 
-from fastforks._core.patch import base_type, is_base, on_load, override
+from fastforks._core.patch import is_base, on_load, override
 from fastforks.kernels import torch_ln
 
 from . import ops
-from .conv_ops import lin  # re-exported: `transformer.lin`
+from .conv_ops import GELU, GELU_TANH, SILU, epilogue, lin, rsc  # `lin` re-exported: `transformer.lin`
 from .fold import hooked
+from .graph import gelu_of, timm_types
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -40,9 +40,6 @@ def _modules(model: nn.Module) -> Iterator[_Blk]:
     return (m for m in model.modules() if not any(hooked(d) for d in itertools.islice(m.modules(), 1, None)))
 
 
-_SILU = 3
-_GELU = 5
-_GELU_TANH = 6
 _QUICK_GELU = 1.702  # QuickGELU(x) = x * sigmoid(1.702 x) = SiLU(1.702 x) / 1.702 (CLIP)
 
 
@@ -54,31 +51,14 @@ def _is_id(m: object) -> bool:
     return m is None or is_base(m, nn.Identity)
 
 
-def _timm(module: str, *names: str) -> tuple[Any, ...] | None:
-    """The classes `names` of the imported `timm.<module>` (None if timm or one of them is absent: nothing to match)."""
-    mod = sys.modules.get(f"timm.{module}")
-    found = tuple(getattr(mod, n, None) for n in names)
-    return None if mod is None or None in found else found
-
-
 def _own_forwards(*mods: object) -> bool:
     """No instance-level `forward` replaced on any of `mods` (the class forward is the one matched)."""
     return not any("forward" in getattr(m, "__dict__", {}) for m in mods)
 
 
-def _gelu(act: object) -> int:
-    """_GELU / _GELU_TANH for torch's and timm's GELU modules (exact or tanh), else 0."""
-    if is_base(act, nn.GELU):
-        return {"none": _GELU, "tanh": _GELU_TANH}.get(act.approximate, 0)
-    cls = _timm("layers.activations", "GELU", "GELUTanh")
-    if cls is not None and is_base(act, cls[0]):
-        return _GELU
-    return _GELU_TANH if cls is not None and is_base(act, cls[1]) else 0
-
-
 def _quick_gelu(act: object) -> bool:
     """Timm's QuickGELU (OpenAI / DFN / MetaCLIP CLIP towers)."""
-    cls = _timm("layers.activations", "QuickGELU")
+    cls = timm_types("layers.activations", "QuickGELU")
     return cls is not None and is_base(act, cls[0])
 
 
@@ -127,7 +107,7 @@ def _alias(params: list[nn.Parameter], packed: torch.Tensor, rows: list[int] | N
 
 def _cnx_ok(blk: _Blk) -> bool:
     """An unmodified timm ConvNeXtBlock with a Linear Mlp / GlobalResponseNormMlp (exactly `_cnx_portable`'s math)."""
-    cls = _timm("models.convnext", "ConvNeXtBlock", "Mlp", "GlobalResponseNormMlp", "DropPath")
+    cls = timm_types("models.convnext", "ConvNeXtBlock", "Mlp", "GlobalResponseNormMlp", "DropPath")
     if cls is None or not is_base(blk, cls[0]):
         return False
     m = blk.mlp
@@ -140,7 +120,7 @@ def _cnx_ok(blk: _Blk) -> bool:
         and is_base(m.fc2, nn.Linear)
         and _is_id(blk.shortcut)
         and _id_or(blk.drop_path, cls[3])
-        and _gelu(m.act) != 0  # exact or tanh (WD ConvNeXt tagger)
+        and gelu_of(m.act) != 0  # exact or tanh (WD ConvNeXt tagger)
         and m.fc1.bias is not None
         and m.fc2.bias is not None
         and _is_id(getattr(m, "norm", None))
@@ -162,6 +142,13 @@ def _grn(blk: _Blk, h: torch.Tensor) -> torch.Tensor:
     return torch.addcmul(g.bias.view(1, 1, 1, -1), h, s)
 
 
+def _grn_kernels(blk: _Blk, h: torch.Tensor) -> torch.Tensor:
+    if len(h) > 1:  # the epilogue's factors are per channel, not per image
+        return _grn(blk, h)
+    scale = torch_ln.response_scale(h, blk.mlp.grn.weight, blk._grn_eps)
+    return epilogue(h.permute(0, 3, 1, 2), scale=scale, shift=blk._grn_b).permute(0, 2, 3, 1)
+
+
 def _cnx_portable(self: _Blk, x: torch.Tensor) -> torch.Tensor:
     shortcut = x
     h = self.conv_dw(x).permute(0, 2, 3, 1)  # channels-last: a free [N, H, W, C] view
@@ -178,16 +165,10 @@ def _cnx_portable(self: _Blk, x: torch.Tensor) -> torch.Tensor:
 def _cnx_kernels(self: _Blk, x: torch.Tensor) -> torch.Tensor:
     c = self.conv_dw
     shortcut = x.contiguous(memory_format=torch.channels_last)
-    dw_ln = self.__dict__.get("_dw_ln")  # `dw_conv.dw7_layer_norm` (`convnext_dw_ln`)
-    if dw_ln is not None:
-        nm = self.norm
-        h = dw_ln(shortcut, self._w_rsc, c.bias, nm.weight, nm.bias, nm.eps)
-    else:
-        h = ops.dwconv(shortcut, self._w_rsc, c.bias, list(c.stride), list(c.padding), 0).permute(0, 2, 3, 1)
-        h = self.norm(h)
+    h = self.norm(ops.dwconv(shortcut, self._w_rsc, c.bias, c.stride, c.padding).permute(0, 2, 3, 1))
     h = lin(h, self._w1, self.mlp.fc1.bias, act=self._act)
     if hasattr(self, "_grn_eps"):
-        h = _grn(self, h)
+        h = _grn_kernels(self, h)
     return lin(h, self._w2_4, self._b2_g, res=shortcut.permute(0, 2, 3, 1)).permute(0, 3, 1, 2)
 
 
@@ -215,39 +196,6 @@ def patch_convnext(model: nn.Module, mode: str) -> int:
     return n
 
 
-def convnext_dw_ln(model: nn.Module) -> int:
-    """Kernels ConvNeXt blocks (`patch_convnext`): the 7 x 7 depthwise conv and the LayerNorm in one `dw_conv` launch.
-
-    For runners whose card lists the `dw_conv` library; returns the count.
-    """
-    from fastforks.kernels import dw_conv  # noqa: PLC0415 - optional kernel library
-
-    lns = (nn.LayerNorm, *(_timm("layers", "LayerNorm") or ()))  # timm's: F.layer_norm unless `_fast_norm`
-    n = 0
-    for blk in _modules(model):
-        if "_w_rsc" not in blk._buffers:
-            continue
-        c, nm = blk.conv_dw, blk.norm
-        if (
-            base_type(nm) in lns
-            and not getattr(nm, "_fast_norm", False)
-            and _own_forwards(nm)
-            and c.kernel_size == (7, 7)
-            and c.stride == (1, 1)
-            and c.padding == (3, 3)
-            and c.bias is not None
-            and c.in_channels in dw_conv.LN_CHANNELS
-            and nm.normalized_shape == (c.in_channels,)
-            and nm.weight is not None
-            and nm.bias is not None
-            and nm.weight.dtype == torch.float16
-        ):
-            dw_conv.load(c.weight.device)
-            blk._dw_ln = dw_conv.dw7_layer_norm
-            n += 1
-    return n
-
-
 def _cnx_kprep(blk: _Blk) -> None:
     fc2, g = blk.mlp.fc2, blk.gamma
     if g is not None:
@@ -261,13 +209,15 @@ def _cnx_kprep(blk: _Blk) -> None:
     _reg(
         blk,
         {
-            "_w_rsc": blk.conv_dw.weight.data[:, 0].permute(1, 2, 0).contiguous(),
+            "_w_rsc": rsc(blk.conv_dw.weight),
             "_w1": _w4(blk.mlp.fc1.weight),
             "_w2_4": _w4(fc2.weight),
             "_b2_g": fc2.bias,
         },
     )
-    blk._act = _gelu(blk.mlp.act)
+    blk._act = gelu_of(blk.mlp.act)
+    if hasattr(blk, "_grn_eps"):
+        _reg(blk, {"_grn_b": blk.mlp.grn.bias.float()})
 
 
 def _cnx_reload(blk: _Blk, _keys: object) -> None:
@@ -320,9 +270,6 @@ def _tower_values(
     q, k, v = qkv
     b, n, h, d = v.shape
     scale = block.attn.scale
-    flash = block.__dict__.get("_flash")  # (runner's packed attention, minimum token count)
-    if flash is not None and n >= flash[1] and mask is None and not causal:
-        return flash[0](q, k, v, scale).view(b, n, h * d)
     out = F.scaled_dot_product_attention(
         q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2), attn_mask=mask, is_causal=causal, scale=scale
     )
@@ -334,35 +281,20 @@ def _vit_kernels(
     x: torch.Tensor,
     attn_mask: torch.Tensor | None = None,
     is_causal: bool = False,  # noqa: FBT001, FBT002 - timm's signature
-    *,
-    short_norm: bool = False,
 ) -> torch.Tensor:
     a = self.attn
     b, n, c = x.shape
     h = a.num_heads
-    normed = torch_ln.dense_native(self.norm1, x) if short_norm else self.norm1(x)
+    normed = self.norm1(x)
     qkv = lin(normed, self._w_qkv, a.qkv.bias).view(b, n, 3, h, c // h)
     del normed
     o = _tower_values(self, qkv.unbind(2), attn_mask, causal=is_causal)
     x = lin(o, self._w_proj, self._b_proj, res=x)
     n2 = self.norm2
-    if self._ln2_w is None:
-        h = torch_ln.dense_native(n2, x) if short_norm else n2(x)
-    elif short_norm:
-        h = torch.layer_norm(x, n2.normalized_shape, self._ln2_w, self._ln2_b, n2.eps)
-    else:  # folded norm2 affine; `_ln_norm`: `torch_ln.norm` when the card lists it (same bits)
-        h = self.__dict__.get("_ln_norm", _layer_norm)(x, self._ln2_w, self._ln2_b, n2.eps)
+    # `_ln2_w`: the folded norm2 affine
+    h = n2(x) if self._ln2_w is None else F.layer_norm(x, n2.normalized_shape, self._ln2_w, self._ln2_b, n2.eps)
     y = lin(h, self._w_fc1, self._b_fc1, act=self._act)
     return lin(y, self._w_fc2, self._b_fc2, res=x)
-
-
-def plain_vit_norms(block: _Blk) -> bool:
-    """Whether both normalizations in a patched timm block can share native grid dispatch."""
-    return type(block).forward is _vit_kernels and torch_ln.patchable(block.norm1) and torch_ln.patchable(block.norm2)
-
-
-def _layer_norm(x: torch.Tensor, w: torch.Tensor, b: torch.Tensor, eps: float) -> torch.Tensor:
-    return F.layer_norm(x, x.shape[-1:], w, b, eps)
 
 
 def _vit_act(mod: _Blk) -> int:
@@ -372,7 +304,7 @@ def _vit_act(mod: _Blk) -> int:
         return 0
     if a.qkv.bias is None or a.proj.bias is None or m.fc1.bias is None or m.fc2.bias is None:
         return 0
-    return _SILU if _quick_gelu(m.act) else _gelu(m.act)
+    return SILU if _quick_gelu(m.act) else gelu_of(m.act)
 
 
 def _vit_prep(mod: _Blk) -> None:
@@ -385,7 +317,7 @@ def _vit_prep(mod: _Blk) -> None:
     g1, g2 = _gamma(mod.ls1), _gamma(mod.ls2)
     quick = _quick_gelu(m.act)
     n2 = mod.norm2
-    tln = _timm("layers.norm", "LayerNorm")
+    tln = timm_types("layers.norm", "LayerNorm")
     ln2 = (
         quick
         and (is_base(n2, nn.LayerNorm) or (tln is not None and is_base(n2, tln[0])))
@@ -450,7 +382,7 @@ def _vit_ok(mod: _Blk) -> bool:
     norm, gated attention, a head width other than dim / heads, other LayerScale / DropPath modules, forwards replaced
     on the instance, and the many other timm modules that are also called `Block` (BEiT, Twins, PVT, ...).
     """
-    cls = _timm("models.vision_transformer", "Block", "Attention", "Mlp", "LayerScale", "DropPath")
+    cls = timm_types("models.vision_transformer", "Block", "Attention", "Mlp", "LayerScale", "DropPath")
     if cls is None or not is_base(mod, cls[0]):
         return False
     a, m = mod.attn, mod.mlp
@@ -501,7 +433,7 @@ def patch_swin_portable(model: nn.Module) -> int:
     """Timm's own SDPA attention path (`fused_attn = True`) instead of the manual q @ k^T path."""
     n = 0
     for m in _modules(model):
-        cls = _timm("models.swin_transformer", "WindowAttention")
+        cls = timm_types("models.swin_transformer", "WindowAttention")
         if cls is not None and is_base(m, cls[0]) and hasattr(m, "fused_attn"):
             m.fused_attn = True
             n += 1
@@ -599,7 +531,7 @@ def _swin_prep(st: _Blk) -> bool:
             },
         )
         b._ff_nw = nw
-        b._act = _gelu(m.act)
+        b._act = gelu_of(m.act)
     st._ff_hw = (h, w)
     return True
 
@@ -612,7 +544,9 @@ def _swin_reload(st: _Blk, _keys: object) -> None:
 def patch_swin_kernels(model: nn.Module) -> int:
     """Window-major fused path for every timm SwinTransformerStage at its native resolution; returns the count."""
     n = 0
-    cls = _timm("models.swin_transformer", "SwinTransformerStage", "SwinTransformerBlock", "WindowAttention", "Mlp")
+    cls = timm_types(
+        "models.swin_transformer", "SwinTransformerStage", "SwinTransformerBlock", "WindowAttention", "Mlp"
+    )
     if cls is None:
         return 0
     for st in _modules(model):
@@ -623,7 +557,7 @@ def patch_swin_kernels(model: nn.Module) -> int:
             and is_base(b.attn, cls[2])
             and is_base(b.mlp, cls[3])
             and _own_forwards(b, b.attn, b.mlp)
-            and _gelu(b.mlp.act) != 0  # exact or tanh
+            and gelu_of(b.mlp.act) != 0  # exact or tanh
             and b.attn.qkv.bias is not None
             and b.attn.proj.bias is not None
             for b in st.blocks
@@ -640,7 +574,7 @@ def patch_swin_kernels(model: nn.Module) -> int:
 
 def _eva_ok(blk: _Blk) -> bool:
     """An unmodified timm EvaBlock / EvaAttention (separate q / k / v, no q / k norm) with a SwiGLU MLP."""
-    cls = _timm("models.eva", "EvaBlock", "EvaAttention", "SwiGLU")
+    cls = timm_types("models.eva", "EvaBlock", "EvaAttention", "SwiGLU")
     if cls is None or not (is_base(blk, cls[0]) and is_base(blk.attn, cls[1]) and is_base(blk.mlp, cls[2])):
         return False
     a, m = blk.attn, blk.mlp
@@ -758,10 +692,10 @@ def patch_eva(model: nn.Module) -> int:
 
 def _pe_ok(blk: _Blk) -> bool:
     """An unmodified timm EvaBlock: `AttentionRope` (fused qkv, interleaved RoPE, no q / k norm, no GQA) and `Mlp`."""
-    cls = _timm("models.eva", "EvaBlock")
-    lay = _timm("layers.attention", "AttentionRope")
-    mlp = _timm("layers.mlp", "Mlp")
-    dp = _timm("layers.drop", "DropPath")
+    cls = timm_types("models.eva", "EvaBlock")
+    lay = timm_types("layers.attention", "AttentionRope")
+    mlp = timm_types("layers.mlp", "Mlp")
+    dp = timm_types("layers.drop", "DropPath")
     if cls is None or lay is None or mlp is None or not is_base(blk, cls[0]):
         return False
     a, m = blk.attn, blk.mlp
@@ -783,7 +717,7 @@ def _pe_ok(blk: _Blk) -> bool:
         and getattr(a, "gate", None) is None
         and not getattr(a, "rotate_half", False)
         and all(p.bias is not None for p in (a.qkv, a.proj, m.fc1, m.fc2))
-        and _gelu(m.act) != 0
+        and gelu_of(m.act) != 0
         and all(_id_or(x, *(dp or ())) for x in (blk.drop_path1, blk.drop_path2))
     )
 
@@ -936,7 +870,7 @@ def patch_pe(model: nn.Module, mode: str) -> int:
             n += 1
         elif _pe_ok(blk):
             _pe_prep(blk)
-            blk._act = _gelu(blk.mlp.act)
+            blk._act = gelu_of(blk.mlp.act)
             override(blk, _pe_kernels)
             on_load(blk, _pe_reload)
             n += 1
@@ -946,7 +880,7 @@ def patch_pe(model: nn.Module, mode: str) -> int:
 # --- HF transformers SiglipEncoderLayer ----------------------------------------------------------------------------
 
 _HF_TANH = ("PytorchGELUTanh", "GELUTanh", "NewGELUActivation", "GELUPytorchTanh")
-_HF_ACTS = {"gelu_pytorch_tanh": _GELU_TANH, "gelu_new": _GELU_TANH, "gelu": _GELU}
+_HF_ACTS = {"gelu_pytorch_tanh": GELU_TANH, "gelu_new": GELU_TANH, "gelu": GELU}
 
 
 def _siglip_kernels(
@@ -980,9 +914,9 @@ def patch_hf_siglip(model: nn.Module) -> int:
         a, m = lay.self_attn, lay.mlp
         an = type(m.activation_fn).__name__
         act = (
-            _GELU_TANH
+            GELU_TANH
             if an in _HF_TANH
-            else _GELU
+            else GELU
             if an == "GELUActivation"
             else _HF_ACTS.get(getattr(getattr(m, "config", None), "hidden_act", ""), 0)
         )

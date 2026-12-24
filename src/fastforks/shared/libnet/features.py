@@ -26,10 +26,9 @@ from typing import TYPE_CHECKING, Any
 import torch
 
 from fastforks._core.errors import OptionsError
-from fastforks._core.half import cublas_gemms, fp16_accumulate, graph_sized
+from fastforks._core.half import fp16_accumulate
 from fastforks._optimize import optimize, transformer
 from fastforks.features._runner import Forward, Runner, TunableFeatures
-from fastforks.kernels import torch_ln
 from fastforks.shared.cuda_graphs import GraphCache
 
 from . import _mapped_timm_implementation, build, timm
@@ -41,7 +40,7 @@ if TYPE_CHECKING:
     from fastforks._optimize import FastModel
     from fastforks.features._runner import Context
 
-__all__ = ["Kernels", "MetalKernels", "Params", "Portable", "TowerKernels"]
+__all__ = ["Kernels", "MetalKernels", "Params", "Portable"]
 
 _TABLES = 8  # fixed: cache policy, resampled position / RoPE tables kept (the most recently used patch grids)
 # CUDA graphs (kernels) while the call is CPU launch bound: up to this many activations B * N * C (ViT-B up to ~460 px,
@@ -55,7 +54,6 @@ class _Walk:
 
     def __init__(self, net: Any) -> None:  # noqa: ANN401 - a timm VisionTransformer / Eva (before `optimize`)
         """Keep float32 copies of the position table and the RoPE module (before the fp16 cast)."""
-        self.plain_norms = False
         self.eva = type(net).__name__ == "Eva"
         pos = getattr(net, "pos_embed", None)
         self.pos32 = None if pos is None else pos.detach().float().clone()
@@ -142,14 +140,8 @@ class _Walk:
             t = t + pos if pos is not None else t
         t = net.norm_pre(t)
         hs = [t] if 0 in layers else []
-        short_norm = self.plain_norms and self._cacheable() and torch_ln.short_eager(t)
         for i, blk in enumerate(net.blocks, 1):
-            if short_norm:
-                t = blk(t, short_norm=True)
-            elif self.eva:
-                t = blk(t, rope=rope)
-            else:
-                t = blk(t)
+            t = blk(t, rope=rope) if self.eva else blk(t)
             if i in layers:
                 hs.append(t)
         return net.norm(t), hs
@@ -159,7 +151,6 @@ class _TimmFeatures(Runner):
     """Shared part of `Portable` and `Kernels`: build the timm network, optimise it, walk it."""
 
     batch = None  # any batch size
-    _fp32_area = 0  # optional per-image limit for towers sensitive to FP16 accumulation on short grids
     Params = Params
     optimize_mode: str | None = None  # the `optimize` mode if not `ctx.mode`
 
@@ -211,9 +202,7 @@ class _TimmFeatures(Runner):
         """(`last_hidden_state`, `pooler_output`, hidden states) in the network's dtype; `used`: see `_Walk.run`."""
         net = self.net
         x = self.fast._input(net, image)  # noqa: SLF001 - the optimizer's input conversion (dtype, layout)
-        # Base precision on the patch grid alone. Batching or asking for intermediate layers must not change it.
-        gemm = cublas_gemms if self._fp32_area and image.shape[-2] * image.shape[-1] <= self._fp32_area else self.gemm
-        with gemm():
+        with self.gemm():
             last, hs = self.walk.run(net, x, layers, used)
             return last, self.pool(net, last), hs
 
@@ -268,18 +257,13 @@ class Portable(_TimmFeatures, TunableFeatures):
 class Kernels(_TimmFeatures):
     """Our kernels through `fastforks._optimize` (fused fp16 GEMMs with bias / GELU / residual epilogues, RoPE kernel).
 
-    Small calls without hidden states (`_GRAPH_WORK`) replay a CUDA graph per input shape, captured on its second
-    call (launch bound there); `release_graphs()` frees them. Every small call, graph or eager, with or without hidden
-    states, runs its GEMMs of at most `conv_ops.LIN_GRAPH_ROWS` rows on cuBLAS (`graph_sized`; faster in a replay,
-    slower eagerly than the fused kernels), so an image's features do not depend on the graph cache or on `layers`.
+    Calls without hidden states replay a CUDA graph per input shape where timing says that it pays off, elsewhere
+    (Windows) the small ones (`_GRAPH_WORK`: launch bound); `release_graphs()` frees them.
     """
 
     def __init__(self, ctx: Context) -> None:
         """Build and optimise the network; set up the graph cache."""
         super().__init__(ctx)
-        # fused fp16-accumulate GEMMs and cuBLAS with fp16 accumulation (GeForce: 2x the fp32-accumulate rate), or
-        # every GEMM through cuBLAS with fp32 accumulation (the portable precision inside the CUDA graphs)
-        self.gemm = cublas_gemms if ctx.params.fp32_accumulate else fp16_accumulate
         self.patch: int = self.net.patch_embed.patch_size[0]
         self.graphs: GraphCache | None = (
             None if self.stream else GraphCache(self._captured, graphs=_GRAPHS, capture_warmup=self._needs_warmup)
@@ -287,26 +271,16 @@ class Kernels(_TimmFeatures):
 
     def _needs_warmup(self, image: torch.Tensor) -> bool:
         """A hidden-state or larger eager request may have evicted a pending capture's shape tables."""
-        from fastforks.kernels import cudnn_hacc  # noqa: PLC0415 - CUDA capture only
-
         h, w = image.shape[-2:]
-        return (
-            sys.platform != "linux"
-            or cudnn_hacc.BUILD_AFTER > 0
-            or not self.walk.has_tables(h // self.patch, w // self.patch, self.ctx.torch_dtype, image.device)
+        return sys.platform != "linux" or not self.walk.has_tables(
+            h // self.patch, w // self.patch, self.ctx.torch_dtype, image.device
         )
 
-    def _small(self, image: torch.Tensor) -> bool:
-        """Whether the call is small enough for a graph: `_GRAPH_WORK` activations over the patch tokens."""
+    def _graphable(self, image: torch.Tensor) -> bool:
+        """Whether the call may get a graph: any that is timed, else `_GRAPH_WORK` activations over the patch tokens."""
         b, _, h, w = image.shape
-        return image.is_cuda and b * h * w * self.hidden_size <= _GRAPH_WORK * self.patch**2
-
-    def _forward(
-        self, image: torch.Tensor, layers: tuple[int, ...], used: list[tuple[Any, Any]] | None = None
-    ) -> tuple[torch.Tensor, torch.Tensor, list]:
-        """As the base class; a small call dispatches its GEMMs as its graph does (`graph_sized`)."""
-        with graph_sized() if self._small(image) else contextlib.nullcontext():
-            return super()._forward(image, layers, used)
+        timed = self.graphs is not None and self.graphs.measures()
+        return image.is_cuda and (timed or b * h * w * self.hidden_size <= _GRAPH_WORK * self.patch**2)
 
     def _joined(self, image: torch.Tensor, used: list[tuple[Any, Any]] | None = None) -> torch.Tensor:
         """`[B, N * C + P]` float32: `last_hidden_state`, then `pooler_output`, flattened (one tensor for the graph)."""
@@ -332,7 +306,7 @@ class Kernels(_TimmFeatures):
         if layers:
             return self._run(image, layers)
         j = None
-        if self.graphs is not None and self._small(image):
+        if self.graphs is not None and self._graphable(image):
             key = (image.device, image.dtype, tuple(image.shape))
             j = self.graphs.run(key, image, post=lambda out: out[0].clone())
         if j is None:
@@ -340,54 +314,6 @@ class Kernels(_TimmFeatures):
         p, c = self.patch, self.hidden_size
         n = self.num_prefix_tokens + (image.shape[-2] // p) * (image.shape[-1] // p)
         return {"last_hidden_state": j[:, : n * c].view(-1, n, c), "pooler_output": j[:, n * c :]}
-
-
-_TOWER_TILES = {64: 1, 72: 1, 80: 2, 96: 2}  # measured attention tile counts by head width
-
-
-def _tower_attention(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, scale: float) -> torch.Tensor:
-    """Read the three packed projections as views. Keep QK scores in float32."""
-    from fastforks.kernels import flash_hacc  # noqa: PLC0415 - CUDA only
-
-    d = q.shape[-1]
-    if scale != d**-0.5:
-        msg = "Image tower flash attention requires standard head scaling"
-        raise ValueError(msg)
-    out = flash_hacc.attention(q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2), tiles=_TOWER_TILES[d])
-    return out.transpose(1, 2)
-
-
-class TowerKernels(Kernels):
-    """Image towers with mixed accumulation for long patch sequences on GeForce SM120."""
-
-    def _flash_min_tokens(self, head_dim: int) -> int | None:
-        """CLIP and SigLIP 2. Keep the 96-wide SigLIP 2 Giant on SDPA."""
-        return 1024 if head_dim in (64, 72, 80) else None
-
-    def __init__(self, ctx: Context) -> None:
-        """Install the same packed attention on resident blocks and on the shells of streamed blocks."""
-        super().__init__(ctx)
-        # Decide once per grid without bypassing block hooks or changing the graph-capture path.
-        self.walk.plain_norms = (
-            not self.stream
-            and "torch_ln" in ctx.card.kernel_libs_on(ctx.device)
-            and all(transformer.plain_vit_norms(block) for block in self.net.blocks)
-        )
-        if (
-            ctx.params.fp32_accumulate
-            or ctx.user_weights is not None
-            or ctx.user_state is not None
-            or ctx.device.type != "cuda"
-            or "flash_hacc" not in ctx.card.kernel_libs_on(ctx.device)
-        ):
-            return
-        blocks = self.net.blocks.shells if self.stream else self.net.blocks
-        for block in blocks:
-            a = block.attn
-            d = self.hidden_size // a.num_heads
-            threshold = self._flash_min_tokens(d)
-            if threshold is not None and a.scale == d**-0.5:
-                block._flash = (_tower_attention, threshold)  # noqa: SLF001 - optimizer's packed QKV hook
 
 
 class MetalKernels(Portable):

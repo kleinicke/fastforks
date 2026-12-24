@@ -89,11 +89,18 @@ def test_scale_constants_ignore_the_default_dtype():
     assert torch.equal(want, after)
 
 
-@pytest.mark.parametrize(("replay", "sizes"), [(True, [1, 1, 1, 1, 1]), (False, [2, 2, 1])])
-def test_graph_batch_only_while_graphs_replay(monkeypatch, replay, sizes):
-    """`graph_batch` (one input per captured graph) applies only while graphs replay; eagerly `batch_pixels` batches."""
+@pytest.mark.parametrize(
+    ("platform", "replay", "sizes"),
+    [("win32", True, [1, 1, 1, 1, 1]), ("win32", False, [2, 2, 1]), ("linux", True, [2, 2, 1])],
+)
+def test_graph_batch_only_while_graphs_replay(monkeypatch, platform, replay, sizes):
+    """`graph_batch` (one input per captured graph) applies only while graphs replay; else `batch_pixels` batches.
+
+    On Linux graphs of any batch are timed.
+    """
     import contextlib  # noqa: PLC0415
 
+    monkeypatch.setattr(core_model, "sys", types.SimpleNamespace(platform=platform))
     monkeypatch.setattr(core_model, "graph_replay_allowed", lambda: replay)
     runner = types.SimpleNamespace(batch=None, batch_pixels=2 * 4 * 4, graph_batch=1)
     stub = types.SimpleNamespace(_runner=runner, _session=lambda **_: contextlib.nullcontext())

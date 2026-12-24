@@ -80,7 +80,7 @@ _GRAPHS = 2  # fixed: graph cache policy
 
 
 class Kernels(Runner):
-    """Our kernels: fused-norm encoder, adaptive group correlation, fused GRU epilogues, fp16-accumulate convs.
+    """Our kernels: fused-norm encoder, adaptive group correlation, fused GRU epilogues, fused convs.
 
     A repeated input shape up to `_GRAPH_PIXELS` replays a CUDA graph (`fastforks.shared.cuda_graphs`): the eager
     pass is launch-bound there.
@@ -100,7 +100,7 @@ class Kernels(Runner):
             graphs=_GRAPHS,
             enabled=ctx.params.cuda_graphs,
             capture_after=cudnn_hacc.capture_after(),
-            capture_warmup=sys.platform != "linux" or cudnn_hacc.BUILD_AFTER > 0,
+            capture_warmup=sys.platform != "linux",
         )
 
     def release_graphs(self) -> None:

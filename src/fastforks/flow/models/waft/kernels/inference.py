@@ -2,12 +2,11 @@
 
 Same recipe as WAFT-Stereo's: `prepare_kernels(net, device)`, then `forward_kernels(net, image1, image2, iters)`
 (images `[B, 3, H, W]`, 0..255):
-  - Depth Anything's DINOv2 as the fp16 `fastbb` ViT (flash kernel, fp16-accumulate GEMMs, `use_fast_vit`)
+  - Depth Anything's DINOv2 as the fp16 `fastbb` ViT (flash kernel, fused GEMMs, `use_fast_vit`)
   - the refinement ViT's attention through the same `fastbb` flash kernel (q, k, v read as views of the packed
     qkv; SDPA's cuDNN kernel took 2.7 ms per block at 1080p); its linears as `dpt_fused` GEMMs with bias / GELU /
     residual in the epilogues
-  - pure fp16 weights and NHWC activations; every conv through `cnn_kernels.conv_ep` (fp16-accumulate cuDNN graphs, or
-    CUTLASS with the epilogue fused for >= 128 output channels)
+  - pure fp16 weights and NHWC activations; every conv through `cnn_kernels.conv_ep`
   - the two DPT heads' bilinear resizes through `dpt_fused`'s NHWC kernel (bit-identical, 4x PyTorch's NHWC one)
   - the pre-activation `resconv` blocks as GELU + (conv + bias + GELU) + (conv + bias + residual)
   - flow state, warp coordinates, grid sampling and the softmax upsampling in fp32; only the last iteration is
@@ -107,7 +106,7 @@ def prepare_kernels(net: ViTWarpV8, device: torch.device) -> None:
     use_flash_attention(net.refine_net, fused=fused)  # its blocks' GEMMs on dpt_fused, epilogues fused
     # The inputs written part by part get zero channels (and the convs reading them zero weights) up to a multiple of
     # 8: 16-byte pixels, so the writes are vectorized copies (the warp's 3 C + 2 channel input at 1080p: 194 channels,
-    # 3.6 ms of copies per iteration) and cuDNN does not pad the stem's C + 3 channel input (3.2 ms per conv at 1080p).
+    # 3.6 ms of copies per iteration) and the stem's C + 3 channel input is not padded on every call.
     for conv in (net.warp_linear, net.fnet.ds1.conv[1], net.fnet.ds1.skip_conv):
         if pad := -conv.in_channels % 8:
             conv.weight = nn.Parameter(F.pad(conv.weight.data, (0, 0, 0, 0, 0, pad)), requires_grad=False)
@@ -120,7 +119,6 @@ def prepare_kernels(net: ViTWarpV8, device: torch.device) -> None:
     out_conv.bias = nn.Parameter(F.pad(out_conv.bias.data, (0, extra)), requires_grad=False)
     out_conv.out_channels += extra
     cnn_kernels.prepare_generic(net, device)
-    cnn_kernels.fuse_narrow(net, 48)  # 64 / 96-channel convs: the bias in the CUTLASS epilogue (1080p -1.5 %)
 
 
 def _upsample(net: ViTWarpV8, flow: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:

@@ -353,8 +353,8 @@ Prebuilt CUDA kernels of the [fastforks](https://github.com/kleinicke/fastforks)
 library, build and GPU architecture. fastforks downloads them on demand and checks each against the SHA-256 in the
 library's `manifest.toml`; nothing here is loaded without that check.
 
-Our kernel code is Apache-2.0 (`LICENSE`). Libraries built against CUTLASS headers also contain CUTLASS code
-(BSD-3-Clause, see `THIRD_PARTY_NOTICES.md`). The toolkit and host compiler of every build are in its manifest.
+Our kernel code is Apache-2.0 (`LICENSE`). Libraries built against CUTLASS headers (until v0.5.1) also contain CUTLASS
+code (BSD-3-Clause, see `THIRD_PARTY_NOTICES.md`). The toolkit and host compiler of every build are in its manifest.
 
 | library | build | CUDA | targets | licence | derived from |
 |---|---|---|---|---|---|

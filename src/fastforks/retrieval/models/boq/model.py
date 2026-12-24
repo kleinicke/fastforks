@@ -7,8 +7,8 @@ layer, then cross-attention of 64 learned queries), a linear layer over the 128 
 The queries' self-attention does not depend on the image; it is computed once at load (float32).
 
 `portable`: plain PyTorch, float32 or float16 weights / activations (SDPA attention). `kernels`: the backbone as
-`FastViT` (fastbb flash attention, `dpt_fused` block GEMMs, fp16 accumulation), the aggregator in fp16; small batches
-replay one CUDA graph per batch size.
+`FastViT` (fastbb flash attention, `dpt_fused` block GEMMs), the aggregator in fp16 with its conv, GEMMs and
+attention on the fused kernels; small batches replay one CUDA graph per batch size.
 """
 
 from __future__ import annotations
@@ -183,17 +183,18 @@ class Kernels(_BoQ):
 
     def __init__(self, ctx: Context) -> None:
         """Build the network on the CPU, convert it to fp16, move it to the device."""
-        from fastforks.kernels import dpt_fused  # noqa: PLC0415
+        from fastforks.kernels import cudnn_hacc, dpt_fused  # noqa: PLC0415
         from fastforks.shared.cuda_graphs import SmallShapeGraphs  # noqa: PLC0415
         from fastforks.shared.depth_anything_v2 import FastViT  # noqa: PLC0415
 
         super().__init__(ctx)
         vit, agg = _networks(ctx)
         queries = _queries(agg)
-        self.fast = FastViT(vit, "fh", None, fused=dpt_fused.load(ctx.device))  # ViT-B: fp32 q k^T
+        self.fast = FastViT(vit, fused=dpt_fused.load(ctx.device))
         self.staged = self.fast.stage_blocks(ctx.device) if ctx.params.stream else None
         self.fast.vit, self.fast.pos_fp32 = vit.to(ctx.device), self.fast.pos_fp32.to(ctx.device)
         self.agg = agg.half().to(ctx.device)
+        cudnn_hacc.route_convs(self.agg.modules())
         self.queries = [q.to(ctx.device, torch.float16) for q in queries]
         s = ctx.params.size
         self.graphs = SmallShapeGraphs(
@@ -202,11 +203,9 @@ class Kernels(_BoQ):
 
     def _run(self, x: torch.Tensor) -> torch.Tensor:
         fast = self.fast
-        from fastforks.shared.depth_anything_v2 import fp16_accumulate  # noqa: PLC0415
 
         with torch.autocast("cuda", enabled=False):
-            with fp16_accumulate():
-                t = fast.run_blocks(fast.tokens(x), self.staged)
+            t = fast.run_blocks(fast.tokens(x), self.staged)
             return _aggregate(self.agg, self.queries, _grid(t, x))
 
     def _descriptor(self, x: torch.Tensor) -> torch.Tensor:

@@ -20,8 +20,9 @@ import torch.nn.functional as F
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.errors import WeightsError
 from fastforks._core.mlx_cast import to_run_dtype
-from fastforks._core.patch import is_base, override
-from fastforks.kernels import cudnn_hacc, fastbb
+from fastforks._core.patch import override
+from fastforks._optimize.conv_ops import lin, lin_fits
+from fastforks.kernels import channel_attn, cudnn_hacc, fastbb, torch_ln
 from fastforks.restoration._runner import Crop, Forward, Runner
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 
@@ -93,31 +94,36 @@ def _fold_attention(m: Attention, device: torch.device | str) -> None:
     override(m, _attention)
 
 
-def _head_attention(m: Attention, x: torch.Tensor) -> torch.Tensor:
-    """Form only the per-head channel products, then fold the head projections into one value GEMM.
+def _scores(tokens: torch.Tensor, heads: int) -> torch.Tensor:
+    """`channel_attn.scores` in plain PyTorch, for the tokens it does not take."""
+    q, k, _ = tokens.float().unflatten(-1, (3, heads, -1)).permute(2, 0, 3, 4, 1).unbind()
+    return F.normalize(q, dim=-1) @ F.normalize(k, dim=-1).mT
 
-    Iterate over images so the token views of interleaved Q/K/V remain strided views even for B > 1.
-    """
+
+def _head_attention(m: Attention, x: torch.Tensor, res: torch.Tensor | None = None) -> torch.Tensor:
+    """Form only the per-head channel products, then fold the head projections into one value GEMM; `res` plus it."""
     b, c, h, w = x.shape
-    heads, width = m.num_heads, c // m.num_heads
     tokens = m.qkv_dwconv(m.qkv(x)).permute(0, 2, 3, 1).reshape(b, h * w, 3 * c)
-    norms = torch.linalg.vector_norm(tokens[..., : 2 * c], dim=1, dtype=torch.float32).clamp_min_(1e-12)
-    temperature: torch.Tensor = m.scale  # ty: ignore[invalid-assignment]
+    scores = channel_attn.scores if channel_attn.fits(tokens, m.num_heads) else _scores
+    scale: torch.Tensor = m.scale  # ty: ignore[invalid-assignment]
     proj: torch.Tensor = m.proj  # ty: ignore[invalid-assignment]
-    matrices = []
-    for values, norm in zip(tokens.unbind(), norms.unbind(), strict=True):
-        q, k, _ = values.view(h * w, 3, heads, width).permute(1, 2, 0, 3).unbind()
-        nq, nk = norm.view(2, heads, width).unbind()
-        gram = _gram(q, k) * (temperature / nq).unsqueeze(-1) / nk.unsqueeze(-2)
-        matrices.append(torch.bmm(gram.softmax(-1).mT, proj).reshape(c, c))
-    mat = to_run_dtype(matrices[0].unsqueeze(0) if b == 1 else torch.stack(matrices), tokens.dtype)
-    return torch.bmm(tokens[..., 2 * c :], mat).view(b, h, w, c).permute(0, 3, 1, 2)
+    mat = (scores(tokens, m.num_heads) * scale).softmax(-1).mT @ proj  # [b, heads, d, c]
+    mat = mat.view(b, c, c).mT.to(tokens.dtype).contiguous()  # [b, c out, c in]
+    v = tokens[..., 2 * c :]
+    if not lin_fits(v, mat[0]):
+        out = torch.bmm(v, mat.mT).view(b, h, w, c).permute(0, 3, 1, 2)
+        return out if res is None else res + out
+    out = v.new_empty((b, h * w, c))
+    rows = None if res is None else res.permute(0, 2, 3, 1).flatten(1, 2)
+    for i in range(b):
+        lin(v[i], mat[i], res=None if rows is None else rows[i], out=out[i])
+    return out.view(b, h, w, c).permute(0, 3, 1, 2)
 
 
 def _fold_head_attention(m: Attention, device: torch.device | str) -> None:
     heads = m.num_heads
     c = m.project_out.in_channels
-    m.scale = m.temperature.detach().view(heads, 1).float().to(device)
+    m.scale = m.temperature.detach().view(heads, 1, 1).float().to(device)
     m.proj = m.project_out.weight.detach()[:, :, 0, 0].T.reshape(heads, c // heads, c).float().contiguous().to(device)
     del m.temperature, m.project_out
     override(m, _head_attention)
@@ -208,8 +214,8 @@ def _gate_ffn(m: FeedForward, _device: torch.device | str) -> None:
     override(m, _fused_ffn)
 
 
-def _fused_ffn(m: FeedForward, x: torch.Tensor) -> torch.Tensor:
-    return m.project_out(_gated_features(m, x))
+def _fused_ffn(m: FeedForward, x: torch.Tensor, res: torch.Tensor | None = None) -> torch.Tensor:
+    return cudnn_hacc.module_conv(m.project_out, _gated_features(m, x), res=res)
 
 
 def _gated_features(m: FeedForward, x: torch.Tensor) -> torch.Tensor:
@@ -220,28 +226,29 @@ def _gated_features(m: FeedForward, x: torch.Tensor) -> torch.Tensor:
 def _tiled_ffn(m: FeedForward, norm: torch.nn.Module, x: torch.Tensor, rows: int) -> torch.Tensor:
     """Normalize and gate a stripe at a time, writing its residual sum directly to the output."""
     height = x.shape[-2]
-    out = torch.empty_like(x)
+    out, project = torch.empty_like(x), m.project_out
     for start in range(0, height, rows):
         stop = min(start + rows, height)
         # The 3x3 depthwise kernel reads one more row on either side of the output stripe.
         lo, hi = max(0, start - 1), min(height, stop + 1)
-        gated = _gated_features(m, norm(x[:, :, lo:hi]))
-        residual = m.project_out(gated[:, :, start - lo : stop - lo])
-        torch.add(x[:, :, start:stop], residual, out=out[:, :, start:stop])
-        del gated, residual
+        gated = _gated_features(m, norm(x[:, :, lo:hi]))[:, :, start - lo : stop - lo]
+        for i in range(len(x)):
+            res, to = x[i : i + 1, :, start:stop], out[i : i + 1, :, start:stop]
+            cudnn_hacc.conv_half_acc(gated[i : i + 1], project.weight, project.bias, (0, 0), (1, 1), res=res, out=to)
+        del gated
     return out
 
 
 def _cuda_block(m: TransformerBlock, x: torch.Tensor) -> torch.Tensor:
-    """Keep high-resolution feed-forward activations bounded to a row tile."""
+    """The residual sums in the GEMMs before them; high-resolution feed-forward activations bounded to a row tile."""
     x = x.contiguous(memory_format=torch.channels_last)
-    x = x + m.attn(m.norm1(x))
+    x = m.attn(m.norm1(x), x)
     height, width = x.shape[-2:]
     row_bytes = x.shape[0] * width * m.ffn.project_in.out_channels * x.element_size()
     if height > 1 and row_bytes * height > _FFN_TILE_BYTES:
         rows = min(_FFN_TILE_ROWS, max(1, _FFN_TILE_BYTES // row_bytes))
         return _tiled_ffn(m.ffn, m.norm2, x, rows)
-    return x + m.ffn(m.norm2(x))
+    return m.ffn(m.norm2(x), x)
 
 
 def _fold_norm(norm: torch.nn.Module, conv: torch.nn.Conv2d) -> torch.nn.Module:
@@ -273,17 +280,13 @@ class _Norm(torch.nn.Module):
 
 
 class _CudaNorm(_Norm):
-    """Read and write the channels-last activation in one CUDA pass."""
-
-    def __init__(self, norm: _Norm, unit_weight: torch.Tensor) -> None:
-        super().__init__(with_bias=norm.with_bias)
-        self.register_buffer("unit_weight", unit_weight, persistent=False)
+    """Read and write the channels-last fp16 activation in one CUDA pass."""
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """Normalize a half-precision activation with the affine already folded."""
-        tokens = x.permute(0, 2, 3, 1).contiguous()
-        weight = self.get_buffer("unit_weight")
-        return fastbb.ln_lastdim(tokens, weight, None, _EPS, bias_free=not self.with_bias).permute(0, 3, 1, 2)
+        return torch_ln.norm_rows(x.permute(0, 2, 3, 1), None, None, _EPS, bias_free=not self.with_bias).permute(
+            0, 3, 1, 2
+        )
 
 
 def _restore(net: Restormer, image: torch.Tensor) -> torch.Tensor:
@@ -374,58 +377,29 @@ class Portable(Runner):
         return Forward(self.net, lambda net, image: net(image.to(dtype).contiguous(memory_format=fmt)))
 
 
-def _hacc_conv(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
-    return cudnn_hacc.conv_half_acc(
-        x,
-        conv.weight,
-        conv.bias,
-        conv.padding,  # ty: ignore[invalid-argument-type] - Restormer uses integer padding
-        conv.stride,
-        conv.dilation,
-        fuse_bias=conv.kernel_size == (1, 1),
-    )
-
-
-def _attention_depthwise(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
-    """Depthwise Q/K/V convolution in the channels-last activation layout."""
-    tokens = x.permute(0, 2, 3, 1).contiguous()
-    return fastbb.dwconv3(tokens, conv.get_buffer("_qkv_packed"), None).permute(0, 3, 1, 2)
-
-
 class Kernels(Portable):
-    """Channels-last FP16 convolutions (`cudnn_hacc`) and packed Q/K/V depthwise convolutions (`fastbb`).
+    """Channels-last FP16 convolutions (`cudnn_hacc`) and the gated depthwise convolutions of the FFNs (`fastbb`).
 
-    The attention GEMMs keep float32 accumulation (the `q^T k` sums run over all pixels).
+    The `q^T k` sums of the attention run over all pixels in float32 (`channel_attn`).
     """
 
     _prepare_attention = staticmethod(_fold_head_attention)
     _prepare_ffn = staticmethod(_gate_ffn)
-    module = Runner.module  # fp16-accumulate convolutions are cuDNN plans, not exportable operators
+    module = Runner.module  # our kernels are not exportable operators
     _GRAPH_PIXELS = 192 * 256  # fixed: cap the graph pool at launch-bound patch sizes
 
     def __init__(self, ctx: Context) -> None:
-        """Build the network and route its dense convolutions through `cudnn_hacc`."""
+        """Build the network and route its convolutions through `cudnn_hacc`."""
         super().__init__(ctx)
         cudnn_hacc.load(ctx.device)
         fastbb.load(ctx.device)
-        unit_weights: dict[int, torch.Tensor] = {}
+        cudnn_hacc.route_convs(self.net.modules())
         for m in self.net.modules():
-            if is_base(m, torch.nn.Conv2d) and m.groups == 1:
-                override(m, _hacc_conv)
-            elif isinstance(m, TransformerBlock):
+            if isinstance(m, TransformerBlock):
                 override(m, _cuda_block)
-                dw = m.attn.qkv_dwconv
-                if dw.out_channels % 8 == 0 and dw.bias is None:
-                    weight = dw.weight.detach().view(dw.out_channels, 3, 3).permute(1, 2, 0).contiguous()
-                    dw.register_buffer("_qkv_packed", weight, persistent=False)
-                    override(dw, _attention_depthwise)
-                channels = m.attn.qkv.in_channels
-                if channels % 8 or channels > fastbb.LN_MAX_C:
-                    continue  # arbitrary-width checkpoint variants use the generic channel normalization
-                if channels not in unit_weights:
-                    unit_weights[channels] = torch.ones(channels, device=ctx.device, dtype=torch.float32)
-                for name in ("norm1", "norm2"):
-                    m.register_module(name, _CudaNorm(getattr(m, name), unit_weights[channels]))
+                if m.attn.qkv.in_channels % 8 == 0:  # else the generic channel normalization
+                    for name in ("norm1", "norm2"):
+                        m.register_module(name, _CudaNorm(with_bias=getattr(m, name).with_bias))
         self._graphs = SmallShapeGraphs(
             self._restore_image,
             pixels=self._GRAPH_PIXELS,

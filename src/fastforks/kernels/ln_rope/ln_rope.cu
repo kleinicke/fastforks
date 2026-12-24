@@ -97,17 +97,3 @@ extern "C" __global__ void __launch_bounds__(128) qkv_ln_rope64(const uint2* __r
         v[row * 16 + lane] = pv;
     }
 }
-
-// x, y [rows, 64]: y = LN(x) (F.layer_norm bits).
-extern "C" __global__ void __launch_bounds__(128) ln64(const uint2* __restrict__ x, const uint2* __restrict__ gamma,
-    const uint2* __restrict__ beta, uint2* __restrict__ y, long long rows, float eps) {
-    const int lane = threadIdx.x % 16;
-    const long long block_row = blockIdx.x * (long long)(blockDim.x / 16) + threadIdx.x / 16;
-    const bool store = block_row < rows;
-    const long long row = store ? block_row : rows - 1;
-    const uint2 x4 = x[row * 16 + lane];
-    uint2 packed;
-    ln4(reinterpret_cast<const __half*>(&x4), gamma[lane], beta[lane], eps, reinterpret_cast<__half*>(&packed));
-    if (store)
-        y[row * 16 + lane] = packed;
-}

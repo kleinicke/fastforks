@@ -40,7 +40,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["patchmatchnet", "seg_up"]  # seg_up: the FPN upsample + add on integrated GPUs
+kernels = ["patchmatchnet", "fvm_conv", "seg_up", "torch_resize"]  # seg_up: the FPN upsample + add on integrated GPUs
 
 [[papers]]
 title = "PatchmatchNet: Learned Multi-View Patchmatch Stereo"

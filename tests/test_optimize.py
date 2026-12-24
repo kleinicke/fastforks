@@ -15,7 +15,7 @@ from torch import fx, nn
 
 from fastforks._core.deferred_init import deferred_init
 from fastforks._core.errors import BackendUnavailableError, OptionsError
-from fastforks._optimize import COVERED, FastModel, _family, cnn, fold, graph, ops, optimize, patch
+from fastforks._optimize import COVERED, FastModel, _family, cnn, conv_ops, fold, graph, ops, optimize, patch
 
 
 class _Tiny(nn.Module):
@@ -78,7 +78,7 @@ def test_shared_module_lookups_follow_replacements_and_preserve_parameter_paths(
 
 
 def test_shared_module_lookups_keep_efficientvit_sam_wide_projections():
-    from fastforks.promptable_segmentation.models.efficientvit_sam.fast import point, wide_points  # noqa: PLC0415
+    from fastforks.promptable_segmentation.models.efficientvit_sam.fast import wide_points  # noqa: PLC0415
 
     model = nn.Sequential(nn.Sequential(nn.Conv2d(16, 8, 1)))
     nodes = fx.Graph()
@@ -90,9 +90,8 @@ def test_shared_module_lookups_keep_efficientvit_sam_wide_projections():
     graph.share_module_lookups(gm)
     assert weight.target is getattr
     assert wide_points(gm, wide=16) == 1
-    assert any(node.target is point for node in gm.graph.nodes)
-    image = torch.randn(1, 16, 3, 5)
-    torch.testing.assert_close(gm(image), model(image), rtol=0, atol=0)
+    assert [node.kwargs for node in gm.graph.nodes if node.target is ops.conv_fused] == [{"exact": True}]
+    assert graph.attr(gm, weight) is model.get_submodule("0.0").weight
 
 
 def test_mode_validated():
@@ -164,7 +163,7 @@ def test_cudnn_hacc_geometry():
     x, w = torch.zeros(2, 8, 13, 17), torch.zeros(16, 8, 3, 3)
     for pad, stride, dil in (((1, 1), (1, 1), (1, 1)), ((2, 4), (1, 2), (2, 4)), ((0, 0), (2, 1), (3, 2))):
         want = torch.nn.functional.conv2d(x, w, None, stride, pad, dil).shape
-        assert cudnn_hacc._out_shape(x, w, pad, stride, dgrad=False, dilation=dil) == list(want)
+        assert cudnn_hacc._out_shape(x, w, cudnn_hacc._Geometry(pad, stride, dil)) == list(want)
     with pytest.raises(TypeError, match="fp16 only"):
         cudnn_hacc._check_inputs(x, w.half())
 
@@ -499,6 +498,181 @@ class _ScaledBn(nn.Module):
         return self.gamma.reshape(1, -1, 1, 1) * self.bn(self.conv(x))
 
 
+class _AffineBlock(nn.Module):
+    """HGNetV2's aggregation: every layer's output, scaled and shifted by learned numbers, joined for a 1x1 conv."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.stem = nn.Conv2d(8, 16, 3, padding=1)
+        self.dense = nn.Conv2d(16, 24, 3, padding=1)
+        self.light = nn.Conv2d(24, 24, 5, padding=2, groups=24)
+        self.join = nn.Conv2d(64, 8, 1)
+        self.s, self.t = (nn.Parameter(torch.tensor([v])) for v in (-0.75, 0.375))
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        a = self.stem(x)
+        b = self.s * F.relu(self.dense(a)) + self.t
+        c = F.relu(self.light(b)) * self.s + self.t
+        return self.join(torch.cat([a, b, c], 1))
+
+
+@pytest.mark.gpu
+def test_affine_blocks_and_concats_go_into_the_convs():
+    torch.manual_seed(5)
+    net, x = _AffineBlock().cuda().eval(), torch.randn(2, 8, 13, 17, device="cuda")
+    with torch.inference_mode():
+        want = net(x)
+        gm = fx.symbolic_trace(net.half().to(memory_format=torch.channels_last))
+        for p in (cnn.fuse_graph, cnn.fuse_dw, cnn.cat_into):
+            p(gm)
+        graph.finish(gm)
+        got = gm(x.half().to(memory_format=torch.channels_last))
+    left = {n.target for n in gm.graph.nodes if n.op == "call_function"}
+    assert left == {ops.conv_fused, ops.dwconv, cnn.cat_buffer, operator.getitem}
+    torch.testing.assert_close(got.float(), want, rtol=2e-3, atol=4e-3)
+
+
+class _TailBlock(nn.Module):
+    """Shortcuts of depthwise convs, products of convs, a gate, leaky relus and a pooling mixer."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.stem = nn.Conv2d(8, 16, 3, padding=1)
+        self.a, self.b, self.gate, self.out = (nn.Conv2d(16, 16, 1) for _ in range(4))
+        self.near, self.wide = (nn.Conv2d(16, 16, k, padding=k // 2, groups=16) for k in (3, 7))
+        self.leaky, self.hard = nn.LeakyReLU(0.1), nn.Hardsigmoid()
+        self.gamma = nn.Parameter(torch.linspace(-0.5, 0.5, 16)[:, None, None])
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        x = self.leaky(self.stem(x))
+        x = x + self.near(x)
+        x = F.gelu(self.a(x)) * self.b(x)
+        x = F.leaky_relu(self.wide(x) + x, 0.3)
+        x = x * self.hard(self.gate(x.mean((2, 3), keepdim=True)))
+        x = x + (F.avg_pool2d(x, 3, 1, 1) - x) * self.gamma
+        return torch.tanh(self.out(x))
+
+
+@pytest.mark.gpu
+def test_shortcuts_products_and_activations_go_into_the_convs():
+    torch.manual_seed(5)
+    net, x = _TailBlock().cuda().eval(), torch.randn(2, 8, 13, 17, device="cuda")
+    with torch.inference_mode():
+        want = net(x)
+        gm = fx.symbolic_trace(net.half().to(memory_format=torch.channels_last))
+        for p in (cnn.fuse_graph, cnn.fuse_dw, cnn.fuse_products, cnn.fuse_blends):
+            p(gm)
+        graph.finish(gm)
+        got = gm(x.half().to(memory_format=torch.channels_last))
+    left = [n.target for n in gm.graph.nodes if n.op.startswith("call")]
+    assert left.count(ops.conv_fused) == 5
+    assert set(left) == {ops.conv_fused, cnn.dw_add, conv_ops.epilogue, F.avg_pool2d, "mean", operator.mul}  # the gate
+    torch.testing.assert_close(got.float(), want, rtol=4e-3, atol=8e-3)
+
+
+class _Odd(nn.Module):
+    """Patterns the passes meet next to those they are for; 16 channels of 12 x 16 pixels, or of one."""
+
+    def __init__(self, forward: str) -> None:
+        super().__init__()
+        self.stem, self.out = nn.Conv2d(8, 16, 3, padding=1), nn.Conv2d(16, 8, 1)
+        self.a, self.b = (nn.Conv2d(16, 16, 3, padding=1) for _ in range(2))
+        self.join, self.fc = nn.Conv2d(48, 16, 1), nn.Linear(16, 16)
+        self.narrow, self.near = nn.Conv2d(16, 12, 1), nn.Conv2d(12, 12, 3, padding=1, groups=12)
+        self.wide = nn.Conv2d(12, 16, 1)
+        self.row = nn.Parameter(torch.linspace(-1, 1, 16))
+        self.kind = forward
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.out(getattr(self, self.kind)(F.relu(self.stem(x))))
+
+    def product_of_a_sum(self, x: torch.Tensor) -> torch.Tensor:
+        return (self.a(x) + x.mean((2, 3), keepdim=True)) * self.b(x).tanh()
+
+    def map_joined_twice(self, x: torch.Tensor) -> torch.Tensor:
+        a = F.relu(self.a(x))
+        return self.join(torch.cat([a, torch.cat([a, self.b(x)], 1)], 1))
+
+    def shortcut_of_one_pixel(self, x: torch.Tensor) -> torch.Tensor:
+        x = self.narrow(x.mean((2, 3), keepdim=True))
+        return self.wide(F.relu(self.near(x) + x))
+
+    def hard_gate(self, x: torch.Tensor) -> torch.Tensor:
+        return x * F.hardsigmoid(self.fc(x.mean((2, 3))))[:, :, None, None]
+
+    def token_gate(self, x: torch.Tensor) -> torch.Tensor:
+        y = x.mean((2, 3))
+        return x * (y * torch.sigmoid(self.fc(y)))[:, :, None, None]
+
+    def squared_gate(self, x: torch.Tensor) -> torch.Tensor:
+        gate = torch.sigmoid(self.a(x))
+        return gate * gate
+
+    def blend_with_one(self, x: torch.Tensor) -> torch.Tensor:
+        return x + (1 - x) * self.row[:, None, None]
+
+    def factors_of_a_row(self, x: torch.Tensor) -> torch.Tensor:
+        return self.a(x) * self.row.exp()
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("kind", [k for k in vars(_Odd) if k not in {"__init__", "forward"} and k[0] != "_"])
+def test_patterns_next_to_the_fused_ones(kind):
+    torch.manual_seed(5)
+    net, x = _Odd(kind).cuda().eval(), torch.randn(2, 8, 12, 16, device="cuda")
+    with torch.inference_mode():
+        want = net(x)
+        torch.testing.assert_close(optimize(net, mode="kernels", family="cnn")(x), want, rtol=4e-3, atol=8e-3)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("copied", [False, True])
+def test_learned_affines_follow_a_load(copied):
+    x, nets, wants = torch.randn(2, 8, 13, 17, device="cuda"), [], []
+    for seed in range(2):
+        torch.manual_seed(seed)
+        net = _AffineBlock().cuda().eval()
+        net.s.data += seed
+        with torch.no_grad():
+            wants.append(net(x))
+        nets.append(optimize(net, mode="kernels", family="cnn"))
+    fast = copy.deepcopy(nets[0]) if copied else nets[0]
+    fast.load_state_dict(nets[1].state_dict())
+    with torch.no_grad():
+        torch.testing.assert_close(fast(x), wants[1], rtol=4e-3, atol=8e-3)
+
+
+class _TokenBlock(nn.Module):
+    """A shortcut around two linear layers with a layer scale, and one that broadcasts."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.stem = nn.Conv2d(8, 16, 1)
+        self.fc1, self.fc2, self.head = nn.Linear(16, 32), nn.Linear(32, 16), nn.Linear(16, 24)
+        self.gamma, self.token = nn.Parameter(torch.linspace(-1, 1, 16)), nn.Parameter(torch.randn(1, 24))
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        x = self.stem(x).flatten(2).transpose(1, 2)
+        x = x + self.gamma * self.fc2(F.gelu(self.fc1(x)))
+        return F.relu(self.head(x) + self.token)
+
+
+@pytest.mark.gpu
+def test_shortcuts_and_activations_go_into_the_linear_layers():
+    torch.manual_seed(5)
+    net, x = _TokenBlock().cuda().eval(), torch.randn(2, 8, 13, 17, device="cuda")
+    with torch.inference_mode():
+        want = net(x)
+        gm = fx.symbolic_trace(net)
+        cnn.fold_layer_scale(gm)
+        gm.half()
+        assert cnn.fuse_fc(gm) == 3
+        graph.finish(gm)
+        got = gm(x.half())
+    assert {n.target for n in gm.graph.nodes if n.op == "call_function"} == {conv_ops.linear}
+    torch.testing.assert_close(got.float(), want, rtol=4e-3, atol=8e-3)
+
+
 def test_fold_layer_scale_into_a_batchnorm() -> None:
     torch.manual_seed(0)
     m = _ScaledBn().eval()
@@ -661,6 +835,22 @@ def test_pad_split_convs_keeps_the_output():
     torch.testing.assert_close(gm(x), ref)
 
 
+def test_replace_mean_is_exact():
+    """Spatial means become 1 x 1 adaptive pools; other axes, dtypes and 5-D maps stay means."""
+
+    class Net(nn.Module):
+        def forward(self, x):
+            a = x * x.mean((2, 3), keepdim=True) + torch.mean(x, dim=[2, 3], keepdim=True)
+            return a, x.mean((2, 3)), x.mean(1), x.mean((2, 3), dtype=torch.float64)
+
+    net = fx.symbolic_trace(Net())
+    assert cnn.replace_mean(net) == 3
+    net.recompile()
+    for x in (torch.randn(2, 5, 7, 9), torch.randn(2, 5, 7, 9, 3)):
+        for got, want in zip(net(x), Net()(x), strict=True):
+            torch.testing.assert_close(got, want)
+
+
 def test_replace_upsample_is_exact():
     """nn.Upsample(bilinear) becomes a channels_last interpolate with identical values."""
 
@@ -758,17 +948,14 @@ def test_replace_maxpool_functional():
 
 
 @pytest.mark.parametrize(
-    ("c", "k", "hw", "stride", "narrow"),
-    [
-        (48, 48, (540, 960), 1, True),  # hrnet-w48 branch: 16-wide gconv2 tiles, big -> CUTLASS
-        (32, 48, (540, 960), 2, True),
-        (48, 48, (4, 64), 1, False),  # tiny: gconv2 wins
-        (48, 32, (540, 960), 1, False),  # K % 32 == 0: wide tiles
-        (48, 64, (540, 960), 1, False),
-        (32, 16, (540, 960), 1, False),  # one 16-channel tile
-    ],
+    ("channels", "groups", "left"), [(104, 8, 1), (72, 3, 1), (96, 12, 6), (128, 32, 8), (64, 4, 4), (100, 4, 4)]
 )
-def test_conv_tc_routes_narrow_tiles_to_cutlass(c, k, hw, stride, narrow) -> None:
-    x = torch.empty(1, c, *hw, device="meta")
-    w = torch.empty(k, c, 3, 3, device="meta")
-    assert ops._tc_narrow(x, w, (stride, stride)) is narrow
+def test_widen_groups(channels: int, groups: int, left: int) -> None:
+    """Groups of a width off the multiples of 16 are joined with zero weights between them: the same result."""
+    conv = nn.Conv2d(channels, channels, 3, padding=1, groups=groups).half()
+    gm = fx.symbolic_trace(nn.Sequential(conv))
+    x = torch.randn(2, channels, 7, 9, dtype=torch.float64)
+    want = copy.deepcopy(gm).double()(x)
+    assert cnn.widen_groups(gm) == (left != groups)
+    assert gm.get_submodule("0").groups == left
+    torch.testing.assert_close(gm.double()(x), want)

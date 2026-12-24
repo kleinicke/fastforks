@@ -6,8 +6,9 @@ import torch
 
 from fastforks._core.kernels import cubin_library, linear
 
-SIGNATURES = {"history_update": "ppppppli", "history_eager": "ppppppli", "recurrent_update": "pppppppppli"}
+SIGNATURES = {"history_update": "ppppppli", "history_eager": "ppppppli", "recurrent_update": "pppppppppii"}
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
+_HEAD, _ROWS = 64, 64  # channels of a gate's block, rows of a CUDA block (state.cu)
 
 
 def history_update(
@@ -54,30 +55,26 @@ def history_eager(
 def recurrent_update(  # noqa: PLR0913, PLR0917
     y: torch.Tensor,
     conv: torch.Tensor,
-    gate: torch.Tensor,
-    decay: torch.Tensor,
+    gates: tuple[torch.Tensor, torch.Tensor],
     a_param: torch.Tensor,
     first: torch.Tensor | None,
     h: torch.Tensor | None,
     *,
     inplace: bool,
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    """Advance the float32 hidden state and apply the half output projection gate."""
+    """Advance the float32 hidden state by `conv` and apply the half output projection gate `y`.
+
+    `gates`: the fp16 weights `[heads, 128, 64]` and float32 biases `[heads, 128]` of the block-diagonal products of
+    `conv` that give the logits of the input gate (the first 64 rows of a head) and of the decay.
+    """
+    heads = y.shape[-1] // _HEAD
+    if gates[0].shape != (heads, 2 * _HEAD, _HEAD) or gates[0].dtype is not torch.float16:
+        msg = f"Expected fp16 gate weights {(heads, 2 * _HEAD, _HEAD)}, got {tuple(gates[0].shape)}"
+        raise ValueError(msg)
     out = torch.empty_like(y)
     state = h if h is not None and inplace else y.new_empty(y.shape[1:], dtype=torch.float32)
-    load(y.device).launch(
-        "recurrent_update",
-        *linear(y.numel()),
-        y,
-        conv,
-        gate.contiguous(),
-        decay.contiguous(),
-        a_param,
-        first,
-        h,
-        state,
-        out,
-        y.numel(),
-        y.shape[-1],
-    )
+    if rows := y.numel() // y.shape[-1]:
+        grid = -(-rows // _ROWS), heads, 1
+        args = y, conv, *gates, a_param, first, h, state, out, rows, heads
+        load(y.device).launch("recurrent_update", grid, (128, 1, 1), *args)
     return out, state

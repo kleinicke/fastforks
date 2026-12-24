@@ -1,6 +1,4 @@
 
-import contextvars  # fastforks
-from collections.abc import Callable  # fastforks
 import math
 import torch
 import torch.nn as nn
@@ -65,13 +63,8 @@ def rescale_to(x, scale_factor: float = 2, interpolation='nearest'):
     return F.interpolate(x, scale_factor=scale_factor, mode=interpolation)
 
 
-# fastforks: the bilinear resizes go through `INTERPOLATE`, F.interpolate unless the kernels backend sets it for its
-# forward (fastforks.kernels.bilinear_cl, same bits)
-INTERPOLATE: contextvars.ContextVar[Callable[..., torch.Tensor]] = contextvars.ContextVar('INTERPOLATE', default=F.interpolate)
-
-
 def resize_as(x, y, interpolation='bilinear'):
-    return INTERPOLATE.get()(x, size=y.shape[-2:], mode=interpolation)
+    return F.interpolate(x, size=y.shape[-2:], mode=interpolation)
 
 
 def _upsample2_strips(layers, x):
@@ -344,8 +337,8 @@ class BEN_Base(nn.Module):
         h, w = features[0].shape[-2:]
         # Only the two downsampled shallow maps are used by the decoder.
         shallow = self.shallow(x)
-        shallow_low = INTERPOLATE.get()(shallow, size=(2 * h, 2 * w), mode="bilinear")
-        shallow_mid = INTERPOLATE.get()(shallow, size=(4 * h, 4 * w), mode="bilinear")
+        shallow_low = F.interpolate(shallow, size=(2 * h, 2 * w), mode="bilinear")
+        shallow_mid = F.interpolate(shallow, size=(4 * h, 4 * w), mode="bilinear")
         del shallow
         outputs = []
 

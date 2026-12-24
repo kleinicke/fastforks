@@ -7,7 +7,6 @@ outputs = ["features"]
 
 limitations = [
   "CUDA portable and kernels accept stream=True to stage CNN levels or ViT blocks from pinned host memory. On the 192³ nnFoundation ViT reference, peak allocated memory during load and inference on an RTX 5060 Ti fell from 1,665 to 673 MiB in both modes.",
-  "Kernels peak allocated is equal to portable, but the cuDNN workspace next to the large conv maps (1.4 GiB and 0.3 GiB workspaces) fragments the allocator: peak reserved is ~580 MiB above portable.",
   "A standalone fixed 192³ FP32 TensorRT ViT engine matched portable FP32 encoder features on eight CT crops. The standalone run took 7.02 s per crop with an estimated 8,452 MiB peak, versus 9.46 s and 2,864 MiB for portable FP32.",
 ]
 
@@ -35,7 +34,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["flash_hacc", "vit_gemm", "vol_norm"]  # CNN: in-place InstanceNorm, LeakyReLU; ViT: rotary, SwiGLU GEMM, P V
+kernels = ["flash_hacc", "fvm_conv", "vit_gemm", "vol_norm"]  # CNN: 3x3x3 convs, InstanceNorm, LeakyReLU; ViT: rotary, SwiGLU GEMM, P V
 
 [[papers]]
 title = "nnFoundation: 3D Foundation Models for Radiology"

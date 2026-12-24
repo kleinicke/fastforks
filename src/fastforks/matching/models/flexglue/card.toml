@@ -35,7 +35,7 @@ min_size = 32
 max_keypoints = { default = 2048, min = 1 }  # ALIKED keypoints per image (upstream README usage: max_num_keypoints=2048)
 long_side = { default = 1024, min = 0 }  # ALIKED's image: long side, aspect kept (LightGlue extractor resize 1024; 0 = the input size)
 size = { default = 512, min = 32 }  # the descriptor's image: side of the square (upstream `describe_resize`), a multiple of 32
-cuda_graphs = { default = false, effect = "speed" }  # opt in to replay the descriptor in kernels mode
+cuda_graphs = { default = true, effect = "speed" }  # kernels: replay the descriptor from a CUDA graph (false: eager, no extra memory)
 
 [params]
 threshold = 0.1  # confidence (geometric mean of both directions) a match needs (upstream `filter_threshold`)
@@ -47,7 +47,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]  # hand-written MLX: the descriptor (ConvNeXt), the 9-layer transformer and the match head; ALIKED is the shared hand port; residual stream, head and the match filter float32
 
 [modes.kernels]
-kernels = ["aliked_stem", "entmax_top", "flash_hacc", "fs", "fvm_conv", "fvm_seg", "image_normalize", "ln_rope", "torch_ln", "vit_gemm"]
+kernels = ["aliked_stem", "entmax_top", "flash_hacc", "dw_conv", "fvm_conv", "fvm_seg", "image_normalize", "ln_rope", "torch_ln", "vit_gemm", "torch_resize"]
 
 [[papers]]
 title = "FlexGlue: Sparse-to-Dense Feature Matching and Visual Disambiguation"

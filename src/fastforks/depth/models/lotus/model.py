@@ -142,7 +142,7 @@ class Portable(DiffusionStage, Runner):
 
 
 class Kernels(DiffusionStage, Runner):
-    """float16 channels-last, cuDNN fp16-accumulate convs, constants of the prompt, timestep and task computed once."""
+    """float16 channels-last, fused convs, constants of the prompt, timestep and task computed once."""
 
     batch = 1
     Params = Params

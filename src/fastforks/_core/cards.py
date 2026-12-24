@@ -267,11 +267,11 @@ _JETSON_ORIN = (8, 7)
 
 
 def _desktop_arch(arch: tuple[int, int]) -> bool:
-    return arch >= (8, 0) and arch != _JETSON_ORIN
+    return arch >= (7, 5) and arch != _JETSON_ORIN
 
 
 def _covers(targets: tuple[str, ...], platform: str, arch: tuple[int, int]) -> bool:
-    """Whether `platform` and `arch` match a target; a desktop target covers every desktop GPU from sm_80."""
+    """Whether `platform` and `arch` match a target; a desktop target covers every desktop GPU from sm_75."""
     for target in targets:
         where, sm = target.split(":sm_")
         want = (int(sm[:-1]), int(sm[-1]))
@@ -312,7 +312,7 @@ class ModelCard:
         kernels_dtype: Main compute dtype of the kernels backend (on Apple MPS: `mps_kernels_dtype` if set).
         kernel_libs: All CUDA libraries used by the kernels backend (empty if kernels is unsupported).
         kernel_targets: Optional per-library restrictions to platforms and CUDA compute capabilities. A desktop
-            target (sm_80 or newer, not the Jetson Orin's sm_87) stands for every desktop GPU from sm_80 on that
+            target (sm_75 or newer, not the Jetson Orin's sm_87) stands for every desktop GPU from sm_75 on that
             platform: the x86 builds carry the same kernels for all of them.
         mps_kernel_libs: Metal kernel libraries of the kernels backend on Apple MPS (card `[modes.kernels]
             mps_kernels`); empty if kernels does not run there.

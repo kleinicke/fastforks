@@ -345,7 +345,7 @@ def _cuda_stage(  # noqa: PLR0913 - matches StageVolume
 
 
 class Kernels(Runner):
-    """Our kernels: fp16-accumulate convs, conv + BatchNorm fused into one epilogue, fp16 (`FP32_MODULES`: fp32)."""
+    """Our kernels: conv + BatchNorm in one kernel, fp16 (`FP32_MODULES`: fp32)."""
 
     deterministic_cudnn = True  # as Portable: the default transposed 3D convs fall back to a slow atomic fp32 engine
     Params = Params
@@ -354,7 +354,7 @@ class Kernels(Runner):
     def __init__(self, ctx: Context) -> None:
         """Build the network and the kernel state."""
         super().__init__(ctx)
-        from fastforks.shared.cnn_kernels import hacc_padded_deconvs, prepare_generic, up_deconv  # noqa: PLC0415 - kernel libraries
+        from fastforks.shared.cnn_kernels import prepare_generic, up_deconv  # noqa: PLC0415 - kernel libraries
 
         self.net = _net(ctx)
         keep = {name: getattr(self.net, name) for name in FP32_MODULES}
@@ -367,7 +367,6 @@ class Kernels(Runner):
         if not prepare_generic(self.net, ctx.device):
             msg = "kernels: no conv + BatchNorm run was fused (the module tree changed)"
             raise RuntimeError(msg)
-        hacc_padded_deconvs(self.net)  # the hourglasses' upsampling convs
         for c0 in (self.net.confidence0_s3, self.net.confidence0_s2):  # zero inputs for the padded stage volumes
             conv = next(m for m in c0.modules() if is_base(m, nn.Conv3d))
             w = conv.weight.data

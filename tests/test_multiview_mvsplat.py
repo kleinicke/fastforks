@@ -5,7 +5,6 @@ import torch
 
 from fastforks._core import registry
 from fastforks._core.cards import require_available
-from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import override
 from fastforks.multiview import _plane_sweep
 from fastforks.multiview._runner import project_harmonics
@@ -66,20 +65,17 @@ def test_points_behind_neighbour_sample_zero(*, scalar_maps: bool) -> None:
 
 @pytest.mark.gpu
 @torch.inference_mode()
-def test_cost_map_dispatch_and_half_accumulation() -> None:
-    """The fp32 output GEMM must also work inside the kernels runner's half-accumulate region."""
+def test_cost_map_dispatch() -> None:
     q = torch.ones(4, 128, 8, 8, device="cuda", dtype=torch.float16)
     grid = torch.zeros(4, 2, 64, 2, device="cuda", dtype=torch.float16)
     large = q.new_empty(4, 128, 64, 68)
     assert not _plane_sweep.use_cost_maps(q, 128, fused=True)
-    with torch.autocast("cuda", dtype=torch.float16), fp16_accumulate():
+    with torch.autocast("cuda", dtype=torch.float16):
         assert _plane_sweep.use_cost_maps(q, 128, fused=True)
         assert not _plane_sweep.use_cost_maps(q[:2], 128, fused=True)
         assert not _plane_sweep.use_cost_maps(large, 128, fused=True)
         assert _plane_sweep.use_cost_maps(large, 128)
-        before = torch.backends.cuda.matmul.allow_fp16_accumulation
         got = _plane_sweep.sample_costs(q, q, grid, fast_tiles=True)
-        assert torch.backends.cuda.matmul.allow_fp16_accumulation == before
     torch.testing.assert_close(got, torch.full((4, 2, 8, 8), 128.0, device="cuda"))
 
 

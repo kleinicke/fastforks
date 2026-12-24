@@ -54,7 +54,7 @@ Commercial use: yes.
 - Licence evidence: <https://huggingface.co/CIDAS/clipseg-rd64-refined/blob/999e0328d9e10b484360c477313983f9afdd7050/README.md>
 - Training data: PhraseCut (referring-phrase masks on Visual Genome images) (The decoder is trained on PhraseCut (extended with visual prompts in the paper; the refined rd64 checkpoint, reduce_dim 64); the CLIP towers are OpenAI's frozen ViT-B/16, trained on web image-text pairs that were not released (CLIPSeg paper, arXiv:2112.10003).)
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `fvm_conv`
+- Kernel libraries: `fvm_conv`, `cudnn_hacc`, `torch_ln`, `flash_hacc`, `torch_resize`
 - Variants: `clipseg`
 - Outputs: boxes, scores, masks
 - Input size: any H x W >= 1, resized inside to the fixed encoder input 352x352 (the default export size)
@@ -79,7 +79,7 @@ CPU, float32: max |diff| <= 0.0005 vs the original. GPU, float16 (the default), 
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `clipseg` | 0.01273 / 0.081 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120` |
+| `clipseg` | 0.01305 / 0.07758 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 ### Limitations
 
@@ -111,7 +111,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/facebookresearch/EdgeTAM/blob/7711e012a30a2402c4eaab637bdb00a521302c91/README.md (License section: the model checkpoints and code are under Apache 2.0); checkpoints/edgetam.pt is a file of that tree
 - Training data: distilled from SAM 2 on SA-1B and the SA-V video dataset per the paper; SA-V itself is under CC BY 4.0, SA-1B under its research licence
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `cudnn_hacc`, `fvm_conv`, `fvm_extra`, `fvm_mb`, `fvm_r3`
+- Kernel libraries: `cudnn_hacc`, `fvm_conv`, `fvm_extra`, `fvm_mb`, `fvm_r3`, `flash_hacc`, `torch_ln`, `dw_conv`, `torch_resize`
 - Variants: `edgetam`
 - Outputs: pred_masks, iou_scores
 - Input size: any H x W >= 1, resized inside to the fixed encoder input 1024x1024 (the default export size)
@@ -138,7 +138,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `edgetam` | 0.00931 / 0.04069 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120` |
+| `edgetam` | 0.00724 / 0.02336 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@2853e1f4a792:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `fvm_extra@d9b8f8f45c9a:sm_120`, `fvm_mb@2029aba65675:sm_120`, `fvm_r3@202cbf438e6a:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 ### Limitations
 
@@ -170,7 +170,7 @@ Commercial use: yes.
 - Licence evidence: https://huggingface.co/mit-han-lab/efficientvit-sam/blob/a2f0c5929196a13ef1ffc9338d3f9e482e1e0e68/README.md (license: apache-2.0, with LICENSE.txt); code: https://github.com/mit-han-lab/efficientvit/blob/de7d7733cc0329f391b33f1f459271562ec27bd5/LICENSE
 - Training data: distilled from SAM ViT-H, then trained on SA-1B (11M licensed images, 1.1B automatically generated masks) per the paper; the dataset itself is under the SA-1B research licence
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `fvm_conv`, `fvm_extra`, `fvm_mb`, `fvm_r3`
+- Kernel libraries: `fvm_conv`, `fvm_extra`, `fvm_mb`, `fvm_r3`, `torch_ln`, `flash_hacc`, `dw_conv`, `cudnn_hacc`, `torch_resize`
 - Variants: `efficientvit-sam-l0`, `efficientvit-sam-l1`, `efficientvit-sam-l2`, `efficientvit-sam-xl0`, `efficientvit-sam-xl1`
 - Outputs: pred_masks, iou_scores
 - Input size: any H x W >= 1, resized inside to the fixed encoder input 1024x1024 (the default export size)
@@ -217,11 +217,11 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `efficientvit-sam-l0` | 0.00977 / 0.02641 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120` |
+| `efficientvit-sam-l0` | 0.0083 / 0.02176 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@2853e1f4a792:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `fvm_extra@d9b8f8f45c9a:sm_120`, `fvm_mb@2029aba65675:sm_120`, `fvm_r3@202cbf438e6a:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 | `efficientvit-sam-l1` | 0.0096 / 0.03486 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120` |
-| `efficientvit-sam-l2` | 0.01609 / 0.04618 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120` |
-| `efficientvit-sam-xl0` | 0.00539 / 0.01405 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120` |
-| `efficientvit-sam-xl1` | 0.00311 / 0.00859 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120` |
+| `efficientvit-sam-l2` | 0.01782 / 0.04767 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@2853e1f4a792:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `fvm_extra@d9b8f8f45c9a:sm_120`, `fvm_mb@2029aba65675:sm_120`, `fvm_r3@202cbf438e6a:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `efficientvit-sam-xl0` | 0.0049 / 0.01331 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@2853e1f4a792:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `fvm_extra@d9b8f8f45c9a:sm_120`, `fvm_mb@2029aba65675:sm_120`, `fvm_r3@202cbf438e6a:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `efficientvit-sam-xl1` | 0.00307 / 0.00656 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@2853e1f4a792:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `fvm_extra@d9b8f8f45c9a:sm_120`, `fvm_mb@2029aba65675:sm_120`, `fvm_r3@202cbf438e6a:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 ### Limitations
 
@@ -250,7 +250,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/visinf/INSID3/blob/0c165a10cf52ab91f335883d06260de86854adbe/LICENSE (Apache-2.0); backbone weights: https://huggingface.co/facebook/dinov3-vitl16-pretrain-lvd1689m (DINOv3 License, gated)
 - Training data: training-free; the DINOv3 backbone: LVD-1689M (1.689B curated Instagram images, self-supervised), not released
 - Licence note: The INSID3 code is Apache-2.0; it ships no weights of its own and runs the DINOv3 ViT-L/16 checkpoint, which is under the DINOv3 License (Meta: attribution and conditions apply; gated on Hugging Face); read it before commercial use.
-- Kernel libraries: `fastbb`, `dpt_fused`, `vit_gemm`, `torch_ln` (linux:sm_120), `torch_resize` (linux:sm_120)
+- Kernel libraries: `fastbb`, `dpt_fused`, `vit_gemm`, `torch_ln` (linux:sm_120), `torch_resize`
 - Variants: `insid3-vitl16`
 - Outputs: similarity, masks
 - Input size: any H x W >= 1, resized inside to the fixed encoder input 1024x1024 (the default export size)
@@ -277,7 +277,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `insid3-vitl16` | 0.00038 / 0.00117 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `torch_ln@14774effda82:sm_120`, `torch_resize@2f05612ec626:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
+| `insid3-vitl16` | 0.00034 / 0.00088 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@408275e6b146:sm_120`, `fastbb@898934c44c84:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `vit_gemm@33e0178907df:sm_120` |
 
 </details>
 
@@ -301,7 +301,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/ChaoningZhang/MobileSAM/blob/f706ad9c4eb7f219c00d9050e46328518ffb65d2/LICENSE (Apache-2.0; weights/mobile_sam.pt is in the same tree and the README names no other terms); the same file from a co-author: https://huggingface.co/dhkim2810/MobileSAM/blob/4e2e5245fe9dc63096d575d36e70eb39b03b3aba/README.md (license: mit); TinyViT: https://github.com/microsoft/Cream/blob/4a13c4091e78f9abd2160e7e01c02e48c1cf8fb9/LICENSE
 - Training data: image encoder distilled from SAM ViT-H on 1 % of SA-1B (about 100k images) per the README and paper; prompt encoder and mask decoder are SAM's (trained on SA-1B: 11M licensed images, 1.1B automatically generated masks); the dataset itself is under the SA-1B research licence
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `fvm_conv`, `fvm_extra`, `fvm_mb`, `fvm_r3`
+- Kernel libraries: `fvm_conv`, `fvm_extra`, `fvm_mb`, `fvm_r3`, `torch_ln`, `flash_hacc`, `dw_conv`, `cudnn_hacc`, `torch_resize`
 - Variants: `mobile-sam`
 - Outputs: pred_masks, iou_scores
 - Input size: any H x W >= 1, resized inside to the fixed encoder input 1024x1024 (the default export size)
@@ -329,7 +329,7 @@ CPU, float32: max |diff| <= 0.0013 vs the original. GPU, float16 (the default), 
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `mobile-sam` | 0.00536 / 0.02698 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@6d85b96c7969:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120` |
+| `mobile-sam` | 0.0012 / 0.00545 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@2853e1f4a792:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `fvm_extra@d9b8f8f45c9a:sm_120`, `fvm_mb@2029aba65675:sm_120`, `fvm_r3@202cbf438e6a:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 ### Limitations
 
@@ -359,7 +359,7 @@ Commercial use: yes.
 - Weights licence: Apache-2.0
 - Licence evidence: https://huggingface.co/lkeab/hq-sam/blob/09b02a333b37772133eff3997bdba997867374b7/README.md (license: apache-2.0); code: https://github.com/SysCV/sam-hq/blob/e696978d60352dc9a26b12631cd91781502c6546/LICENSE
 - Training data: the HQ head is trained on HQSeg-44K (six existing fine-mask datasets, per the paper; their terms were not checked) on top of SAM's frozen weights (SA-1B, under the SA-1B research licence)
-- Kernel libraries: `dpt_fused`, `flash_hacc`, `sam_ops`
+- Kernel libraries: `dpt_fused`, `flash_hacc`, `sam_ops`, `torch_ln`, `torch_resize`
 - Variants: `sam-hq-vit-b`, `sam-hq-vit-l`, `sam-hq-vit-h`
 - Outputs: pred_masks, iou_scores
 - Input size: any H x W >= 1, resized inside to the fixed encoder input 1024x1024 (the default export size)
@@ -396,9 +396,9 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `sam-hq-vit-b` | 0.00231 / 0.00741 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `flash_hacc@8f1771df409d:sm_120`, `sam_ops@72670c638cc3:sm_120` |
+| `sam-hq-vit-b` | 0.00059 / 0.00236 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@408275e6b146:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `sam_ops@e2149f5452a3:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 | `sam-hq-vit-l` | 0.00282 / 0.00995 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `flash_hacc@8f1771df409d:sm_120`, `sam_ops@72670c638cc3:sm_120` |
-| `sam-hq-vit-h` | 0.00134 / 0.00544 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `flash_hacc@8f1771df409d:sm_120`, `sam_ops@72670c638cc3:sm_120` |
+| `sam-hq-vit-h` | 0.00084 / 0.00344 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@408275e6b146:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `sam_ops@e2149f5452a3:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 ### Limitations
 
@@ -428,7 +428,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/facebookresearch/segment-anything/blob/main/README.md (License section: model checkpoints and code under Apache 2.0)
 - Training data: SA-1B (11M licensed images, 1.1B automatically generated masks) per the paper; the dataset itself is under the SA-1B research licence
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `dpt_fused`, `flash_hacc`, `sam_ops`
+- Kernel libraries: `dpt_fused`, `flash_hacc`, `sam_ops`, `torch_ln`, `torch_resize`
 - Variants: `sam-vit-b`, `sam-vit-l`, `sam-vit-h`
 - Outputs: pred_masks, iou_scores
 - Input size: any H x W >= 1, resized inside to the fixed encoder input 1024x1024 (the default export size)
@@ -462,9 +462,9 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `sam-vit-b` | 0.001 / 0.00657 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `flash_hacc@8f1771df409d:sm_120`, `sam_ops@72670c638cc3:sm_120` |
-| `sam-vit-l` | 0.01472 / 0.06274 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `flash_hacc@8f1771df409d:sm_120`, `sam_ops@72670c638cc3:sm_120` |
-| `sam-vit-h` | 0.00354 / 0.01206 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `flash_hacc@8f1771df409d:sm_120`, `sam_ops@72670c638cc3:sm_120` |
+| `sam-vit-b` | 0.00035 / 0.0016 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@408275e6b146:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `sam_ops@e2149f5452a3:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `sam-vit-l` | 0.0131 / 0.05551 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@408275e6b146:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `sam_ops@e2149f5452a3:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `sam-vit-h` | 0.00163 / 0.00578 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@408275e6b146:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `sam_ops@e2149f5452a3:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 ### Limitations
 
@@ -496,7 +496,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/facebookresearch/sam2/blob/main/README.md (License section: model checkpoints and code under Apache 2.0)
 - Training data: SA-1B and the SA-V video dataset (plus internal data) per the paper; SA-V itself is under CC BY 4.0, SA-1B under its research licence
 - Options: `samurai` = False, `cuda_graphs` = True (speed only), `cuda_graphs_encoder` = False (speed only)
-- Kernel libraries: `dpt_fused`, `flash_hacc`, `sr_norm`, `window_norm`
+- Kernel libraries: `dpt_fused`, `flash_hacc`, `torch_ln`, `torch_resize`
 - Variants: `sam2.1-hiera-tiny`, `sam2.1-hiera-small`, `sam2.1-hiera-base-plus`, `sam2.1-hiera-large`
 - Outputs: pred_masks, iou_scores
 - Input size: any H x W >= 1, resized inside to the fixed encoder input 1024x1024 (the default export size)
@@ -540,10 +540,10 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `sam2.1-hiera-tiny` | 0.00332 / 0.01532 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `flash_hacc@8f1771df409d:sm_120`, `sr_norm@500dafae1ddb:sm_120`, `window_norm@728c7cfd1e3d:sm_120` |
+| `sam2.1-hiera-tiny` | 0.00212 / 0.01127 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@408275e6b146:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 | `sam2.1-hiera-small` | 0.00402 / 0.01282 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `flash_hacc@8f1771df409d:sm_120`, `sr_norm@500dafae1ddb:sm_120`, `window_norm@728c7cfd1e3d:sm_120` |
-| `sam2.1-hiera-base-plus` | 0.00294 / 0.01464 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `flash_hacc@8f1771df409d:sm_120`, `sr_norm@500dafae1ddb:sm_120`, `window_norm@728c7cfd1e3d:sm_120` |
-| `sam2.1-hiera-large` | 0.01704 / 0.0619 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@2dd983796ead:sm_120`, `flash_hacc@8f1771df409d:sm_120`, `sr_norm@500dafae1ddb:sm_120`, `window_norm@728c7cfd1e3d:sm_120` |
+| `sam2.1-hiera-base-plus` | 0.00089 / 0.00282 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@408275e6b146:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `sam2.1-hiera-large` | 0.00585 / 0.01719 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@408275e6b146:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 ### Limitations
 
@@ -583,7 +583,7 @@ Warm inference time and peak reserved GPU memory for the same input with both se
 - Training data: the SA-Co data engine's image and video annotations plus public and internal datasets per the paper; not released as one dataset
 - Licence note: The weights use Meta's SAM License, not Apache-2.0; its terms were not re-checked here.
 - Options: `stream` = False (speed only), `cuda_graphs` = True (speed only)
-- Kernel libraries: `fastbb`, `cudnn_hacc`, `dpt_fused`, `sam3_fpn`, `sam3_tracker`, `sam3_resize`, `torch_ln` (linux:sm_120), `vit_gemm`
+- Kernel libraries: `fastbb`, `cudnn_hacc`, `fvm_conv`, `dpt_fused`, `sam3_fpn`, `sam3_tracker`, `sam3_resize`, `torch_ln` (linux:sm_120), `vit_gemm`, `flash_hacc`
 - Variants: `sam3`, `sam3.1`
 - Outputs: boxes, scores, masks
 - Input size: any H x W >= 1, resized inside to the fixed encoder input 1008x1008 (the default export size)
@@ -614,8 +614,8 @@ CPU, float32: max |diff| <= 0.0005 vs the original. GPU, float16 (the default), 
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `sam3` | 0.13468 / 0.76417 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `sam3_fpn@41c390d9b837:sm_120`, `sam3_resize@9fc75790cedf:sm_120`, `sam3_tracker@e8c0241b36fa:sm_120`, `torch_ln@14774effda82:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
-| `sam3.1` | 0.14315 / 0.76059 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `sam3_fpn@41c390d9b837:sm_120`, `sam3_resize@9fc75790cedf:sm_120`, `sam3_tracker@e8c0241b36fa:sm_120`, `torch_ln@14774effda82:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
+| `sam3` | 0.13406 / 0.76531 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@408275e6b146:sm_120`, `fastbb@898934c44c84:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `sam3_fpn@02a7ffaeabbb:sm_120`, `sam3_resize@0198b355a3d8:sm_120`, `sam3_tracker@bac7e6c07270:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `vit_gemm@33e0178907df:sm_120` |
+| `sam3.1` | 0.14271 / 0.76245 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@408275e6b146:sm_120`, `fastbb@898934c44c84:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `sam3_fpn@02a7ffaeabbb:sm_120`, `sam3_resize@0198b355a3d8:sm_120`, `sam3_tracker@bac7e6c07270:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `vit_gemm@33e0178907df:sm_120` |
 
 ### Limitations
 

@@ -26,6 +26,8 @@ import torch.nn.functional as F
 
 from fastforks._core.sampling import grid_sample
 from fastforks._core.upload import retain_for_cuda_graph
+from fastforks._optimize.conv_ops import RELU, Deconv, input_nhwc8
+from fastforks.kernels import seg_up
 from fastforks.multiview._runner import Forward, Runner, f64, invert, take
 from fastforks.shared import mlx_wrap
 from fastforks.shared.bn_fold import fold_conv_bn
@@ -294,6 +296,9 @@ class _Base(Runner):
     def _cbr(self, x: torch.Tensor, w: torch.Tensor, b: torch.Tensor | None, stride: int, pad: int) -> torch.Tensor:
         return F.relu(F.conv2d(x, w, b, stride, pad))
 
+    def _up(self, x: torch.Tensor) -> torch.Tensor:
+        return F.relu(F.conv_transpose2d(x, *self.r_deconv, 2, 1, 1))
+
     def features(self, x: torch.Tensor) -> dict[int, torch.Tensor]:
         """FeatureNet: stage -> `[N, C, h, w]` features (channels-last)."""
         taps = {}
@@ -323,7 +328,7 @@ class _Base(Runner):
         d = depth.to(self.dt).contiguous(memory_format=torch.channels_last)
         d = F.relu(F.conv2d(d, *self.r_conv1, 1, 1))
         d = self._cbr(d, *self.r_conv2, 1, 1)
-        d = F.relu(F.conv_transpose2d(d, self.r_deconv[0], self.r_deconv[1], 2, 1, 1))
+        d = self._up(d)
         res = F.conv2d(self._cbr(torch.cat((d, c0), 1), *self.r_conv3, 1, 1), self.r_res, None, 1, 1)
         depth = F.interpolate(depth, scale_factor=2.0, mode="nearest") + res.float()
         return depth * (dmax - dmin).view(1, 1, 1, 1) + dmin.view(1, 1, 1, 1)
@@ -377,13 +382,12 @@ class _Base(Runner):
 
     # ------------------------------------------------------------------ forward
     def prepare(self, images: torch.Tensor) -> tuple[torch.Tensor, dict[int, torch.Tensor]]:
-        """Per-image work of a scene: the network-size images (CNN dtype, channels-last) and their features."""
+        """Per-image work of a scene: the network-size images and their features."""
         _, _, h0, w0 = images.shape
         h, w = round(h0 / MULTIPLE) * MULTIPLE, round(w0 / MULTIPLE) * MULTIPLE
         if (h, w) != (h0, w0):
             images = F.interpolate(images, (h, w), mode="bilinear", align_corners=False)
-        x = self._cnn_input(images)
-        return x, self.features(x)
+        return images, self.features(self._cnn_input(images))
 
     def _cnn_input(self, images: torch.Tensor) -> torch.Tensor:
         """The CNNs' input: the images in the CNN dtype, channels-last."""
@@ -396,7 +400,7 @@ class _Base(Runner):
 
     def predict(  # noqa: PLR0913, PLR0917 - the prepared scene and the cameras
         self,
-        x: torch.Tensor,  # [>= 1, C, h, w]: the reference first (only it is used); C = 3, or 8 zero-padded
+        x: torch.Tensor,  # [>= 1, 3, h, w]: the reference first (only it is used)
         feats: dict[int, torch.Tensor],
         size: tuple[int, int],
         intrinsics: torch.Tensor,
@@ -427,7 +431,7 @@ class _Base(Runner):
         if depth is None or conf is None:
             msg = "PatchmatchNet: the last stage returned no depth / confidence"
             raise RuntimeError(msg)
-        depth = self.refine(x[:1], depth, dmin, dmax)
+        depth = self.refine(self._cnn_input(x[:1]), depth, dmin, dmax)
         if (h, w) != (h0, w0):
             depth = F.interpolate(depth, (h0, w0), mode="bilinear", align_corners=False)
         conf = F.interpolate(conf, (h0, w0), mode="nearest")
@@ -606,11 +610,13 @@ class Portable(_Base):
         return Forward(self.ref, lambda _net, *inputs: self.forward(*inputs))
 
 
-_PADDED_IMAGE_CHANNELS = 8  # fixed: pad RGB for faster FP16 cuDNN convolutions on integrated GPUs
+def _pad_in(w: torch.Tensor) -> torch.Tensor:
+    """A conv weight for the image zero-padded to 8 channels."""
+    return F.pad(w, (0, 0, 0, 0, 0, 8 - w.shape[1])).contiguous(memory_format=torch.channels_last)
 
 
 class Kernels(_Base):
-    """Kernels path: fp16 channels-last CNNs, fused conv + bias + ReLU (cuDNN), fused PatchMatch kernels.
+    """Kernels path: fp16 channels-last CNNs, fused PatchMatch kernels.
 
     The `patchmatchnet` kernels never materialise warped features: one pass per (pixel, hypothesis) warps every source,
     correlates, weights the views and runs the similarity net; one per pixel aggregates the neighbours' costs, takes the
@@ -626,6 +632,7 @@ class Kernels(_Base):
         self._dl = "pmn_cost_dl_64_8" in self.kern.symbols  # builds before them: one launch row per hypothesis
         self.configs = CONFIGS
         super().__init__(ctx)
+        self.deconv = Deconv(self.r_deconv[0], (1, 1), (2, 2), (1, 1))
         for st in self.stages:
             c = self.feat_channels(st)
             if st.nsample + st.propagate > MAX_HYPOTHESES:
@@ -644,44 +651,27 @@ class Kernels(_Base):
         )
         self._inv: tuple[float, float] | None = None  # `host_range` of the call being captured
         self._lock = threading.Lock()
-        # integrated GPUs: the images zero-padded to 8 channels, the two image convs' weights to match (same sums,
-        # fp16 rounding aside): cuDNN's 3-channel fp16 conv took 89 ms on the Orin at 5 x 1024 x 1536, 8 channels
-        # 10.6 ms. Discrete GPUs: not measured, 3 channels as before.
-        self._image_c = 3
-        if torch.cuda.get_device_properties(ctx.device).is_integrated:
-            self._image_c = _PADDED_IMAGE_CHANNELS
-            w, b, s, p = self.feat[0]
-            self.feat[0] = (self._pad_in(w), b, s, p)
-            self.r_conv0 = (self._pad_in(self.r_conv0[0]), self.r_conv0[1])
-        # integrated GPUs: the FPN's upsample + add as one channels-last pass (`seg_up.up_add`, PyTorch's fp16 resize
-        # + add): torch's channels-last bilinear upsampling took 9.7 + 13.2 ms on the Orin (NCHW 2.5 + 3.4 ms)
-        self._seg_up = None
-        if torch.cuda.get_device_properties(ctx.device).is_integrated:
-            from fastforks.kernels import seg_up  # noqa: PLC0415 - kernel lib only in kernels
+        # the images zero-padded to 8 channels, the two image convs' weights to match (same sums, fp16 rounding aside):
+        # cuDNN's 3-channel fp16 conv takes twice as long as an 8-channel one (on the Orin 8 times)
+        w, b, stride, pad = self.feat[0]
+        self.feat[0] = (_pad_in(w), b, stride, pad)
+        self.r_conv0 = (_pad_in(self.r_conv0[0]), self.r_conv0[1])
 
-            self._seg_up = seg_up
-
-    def _pad_in(self, w: torch.Tensor) -> torch.Tensor:
-        return F.pad(w, (0, 0, 0, 0, 0, self._image_c - w.shape[1])).contiguous(memory_format=torch.channels_last)
+    def _up(self, x: torch.Tensor) -> torch.Tensor:
+        return self.deconv(x, self.r_deconv[1], act=RELU)
 
     def _up_add(self, z: torch.Tensor, base: torch.Tensor) -> torch.Tensor:
-        if self._seg_up is None:
-            return super()._up_add(z, base)
+        """The FPN's upsample + add as one channels-last pass."""
         cl = torch.channels_last
         z, base = z.contiguous(memory_format=cl), base.contiguous(memory_format=cl)
         out = torch.empty_like(base, memory_format=cl)
         nhwc = (0, 2, 3, 1)
         size = (base.shape[-2], base.shape[-1])
-        self._seg_up.up_add(z.permute(nhwc), base.permute(nhwc), out.permute(nhwc), size, relu=False)
+        seg_up.up_add(z.permute(nhwc), base.permute(nhwc), out.permute(nhwc), size, relu=False)
         return out
 
     def _cnn_input(self, images: torch.Tensor) -> torch.Tensor:
-        if self._image_c == images.shape[1]:
-            return super()._cnn_input(images)
-        n, c, h, w = images.shape
-        x = torch.zeros((n, h, w, self._image_c), dtype=self.dt, device=images.device).permute(0, 3, 1, 2)
-        x[:, :c] = images
-        return x
+        return input_nhwc8(images)
 
     def _dtype(self) -> torch.dtype:
         return torch.float16
@@ -730,8 +720,8 @@ class Kernels(_Base):
     def _cbr(self, x: torch.Tensor, w: torch.Tensor, b: torch.Tensor | None, stride: int, pad: int) -> torch.Tensor:
         return torch.cudnn_convolution_relu(x, w, b, (stride, stride), (pad, pad), (1, 1), 1)
 
-    def _launch(self, name: str, grid: tuple[int, int, int], *args: Any) -> None:  # noqa: ANN401 - kernel args
-        self.kern.launch(name, grid, (128, 1, 1), *args)
+    def _launch(self, name: str, grid: tuple[int, int, int], *args: Any, smem: int = 0) -> None:  # noqa: ANN401 - kernel args
+        self.kern.launch(name, grid, (128, 1, 1), *args, smem=smem)
 
     def _view_weights(  # noqa: PLR0913, PLR0917 - the kernel's operands
         self,
@@ -830,6 +820,7 @@ class Kernels(_Base):
                         0.0,
                         h,
                         w,
+                        smem=512 * ds.shape[0],
                     )
             else:
                 ds = torch.empty((st.nsample + n_prop, hw), device=f.device)
@@ -837,8 +828,11 @@ class Kernels(_Base):
                 prev = depth.reshape(hw).contiguous()
                 interval = (imin - imax) * st.scale
                 self._launch(
-                    "pmn_hypo", (blocks, 1, 1), prev, None, nx, ny, ds, st.nsample, n_prop, imin, imax, interval, h, w
-                )
+                    "pmn_hypo",
+                    (blocks, 1, 1),
+                    prev, None, nx, ny, ds, st.nsample, n_prop, imin, imax, interval, h, w,
+                    smem=512 * ds.shape[0],
+                )  # fmt: skip
             d = ds.shape[0]
             if d > MAX_HYPOTHESES:
                 msg = f"PatchmatchNet kernels: {d} depth hypotheses at stage {st.stage}; they hold {MAX_HYPOTHESES}"
@@ -852,6 +846,7 @@ class Kernels(_Base):
                 "pmn_aggregate",
                 (blocks, 1, 1),
                 cost, ds, enx, eny, fw, out, cf, imax, imin - imax, 1.0 / st.scale, d, h, w, int(final),
+                smem=0 if cf is None else 512 * d,
             )  # fmt: skip
             depth = out.clone() if it < st.iters else out
             if cf is not None:

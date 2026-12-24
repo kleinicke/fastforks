@@ -3,17 +3,10 @@
 // cuBLAS with fp16 accumulation. Nothing here depends on the input size.
 #include <cuda_fp16.h>
 #include <stdint.h>
+#include "tensor_core.h"
 
 // ------------------------------------------------------------------------------------------------ helpers
 __device__ __forceinline__ uint32_t smem_u32(const void* p) { return (uint32_t)__cvta_generic_to_shared(p); }
-
-__device__ __forceinline__ void cp_async16(uint32_t dst, const void* src, bool valid) {
-    int n = valid ? 16 : 0;  // src-size 0 -> zero fill
-    asm volatile("cp.async.cg.shared.global [%0], [%1], 16, %2;\n" ::"r"(dst), "l"(src), "r"(n));
-}
-__device__ __forceinline__ void cp_async_commit() { asm volatile("cp.async.commit_group;\n" ::); }
-template <int N>
-__device__ __forceinline__ void cp_async_wait() { asm volatile("cp.async.wait_group %0;\n" ::"n"(N)); }
 
 __device__ __forceinline__ void ldsm_x4(uint32_t addr, uint32_t& r0, uint32_t& r1, uint32_t& r2, uint32_t& r3) {
     asm volatile("ldmatrix.sync.aligned.m8n8.x4.shared.b16 {%0,%1,%2,%3}, [%4];\n"
@@ -22,17 +15,6 @@ __device__ __forceinline__ void ldsm_x4(uint32_t addr, uint32_t& r0, uint32_t& r
 __device__ __forceinline__ void ldsm_x4_t(uint32_t addr, uint32_t& r0, uint32_t& r1, uint32_t& r2, uint32_t& r3) {
     asm volatile("ldmatrix.sync.aligned.m8n8.x4.trans.shared.b16 {%0,%1,%2,%3}, [%4];\n"
                  : "=r"(r0), "=r"(r1), "=r"(r2), "=r"(r3) : "r"(addr));
-}
-// D(f16) = A * B + C(f16)   m16n8k16
-__device__ __forceinline__ void mma_f16(uint32_t* d, const uint32_t* a, uint32_t b0, uint32_t b1) {
-    asm volatile("mma.sync.aligned.m16n8k16.row.col.f16.f16.f16.f16 {%0,%1}, {%2,%3,%4,%5}, {%6,%7}, {%0,%1};\n"
-                 : "+r"(d[0]), "+r"(d[1]) : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), "r"(b0), "r"(b1));
-}
-// D(f32) = A * B + C(f32)
-__device__ __forceinline__ void mma_f32(float* d, const uint32_t* a, uint32_t b0, uint32_t b1) {
-    asm volatile("mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%0,%1,%2,%3};\n"
-                 : "+f"(d[0]), "+f"(d[1]), "+f"(d[2]), "+f"(d[3])
-                 : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), "r"(b0), "r"(b1));
 }
 __device__ __forceinline__ uint32_t pack_h2(float lo, float hi) {
     __half2 h = __floats2half2_rn(lo, hi);
@@ -78,7 +60,7 @@ __device__ __forceinline__ void flash_fwd_impl(const __half* __restrict__ q, con
     for (int i = 0; i < BR * 8 / 128; ++i) {
         int c = tid + i * 128, row = c >> 3, ch = c & 7;
         int n = q0 + row;
-        cp_async16(smem_u32(&sQ[swz(row, ch)]), qb + (long long)min(n, N - 1) * qsn + ch * 8, n < N);
+        cp16(smem_u32(&sQ[swz(row, ch)]), qb + (long long)min(n, N - 1) * qsn + ch * 8, n < N);
     }
     auto load_kv = [&](int buf, int k0) {
 #pragma unroll
@@ -87,12 +69,12 @@ __device__ __forceinline__ void flash_fwd_impl(const __half* __restrict__ q, con
             int n = k0 + row;
             bool ok = n < N;
             int nn = min(n, N - 1);
-            cp_async16(smem_u32(&sK[buf][swz(row, ch)]), kb + (long long)nn * ksn + ch * 8, ok);
-            cp_async16(smem_u32(&sV[buf][swz(row, ch)]), vb + (long long)nn * vsn + ch * 8, ok);
+            cp16(smem_u32(&sK[buf][swz(row, ch)]), kb + (long long)nn * ksn + ch * 8, ok);
+            cp16(smem_u32(&sV[buf][swz(row, ch)]), vb + (long long)nn * vsn + ch * 8, ok);
         }
     };
     load_kv(0, 0);
-    cp_async_commit();
+    cp_commit();
 
     // running state: rows (lane>>2) and (lane>>2)+8 of each of the RM m-tiles of this warp
     float m_r[RM][2], l_r[RM][2];
@@ -108,7 +90,7 @@ __device__ __forceinline__ void flash_fwd_impl(const __half* __restrict__ q, con
 
     const int nblk = (N + BC - 1) / BC;
     for (int j = 0; j < nblk; ++j) {
-        cp_async_wait<0>();
+        cp_wait<0>();
         __syncthreads();
         if (j == 0) {
 #pragma unroll
@@ -121,7 +103,7 @@ __device__ __forceinline__ void flash_fwd_impl(const __half* __restrict__ q, con
                 }
         }
         if (j + 1 < nblk) load_kv((j + 1) & 1, (j + 1) * BC);
-        cp_async_commit();
+        cp_commit();
         const __half* K_ = sK[j & 1];
         const __half* V_ = sV[j & 1];
 
@@ -143,8 +125,8 @@ __device__ __forceinline__ void flash_fwd_impl(const __half* __restrict__ q, con
                     ldsm_x4(smem_u32(&K_[swz(row, ch)]), b0, b1, b2, b3);
 #pragma unroll
                     for (int mi = 0; mi < RM; ++mi) {
-                        mma_f16(sh[mi][t], qf[mi][kk], b0, b1);
-                        mma_f16(sh[mi][t + 1], qf[mi][kk], b2, b3);
+                        mma16816(sh[mi][t], qf[mi][kk], b0, b1);
+                        mma16816(sh[mi][t + 1], qf[mi][kk], b2, b3);
                     }
                 }
 #pragma unroll
@@ -169,8 +151,8 @@ __device__ __forceinline__ void flash_fwd_impl(const __half* __restrict__ q, con
                     ldsm_x4(smem_u32(&K_[swz(row, ch)]), b0, b1, b2, b3);
 #pragma unroll
                     for (int mi = 0; mi < RM; ++mi) {
-                        mma_f32(s[mi][t], qf[mi][kk], b0, b1);
-                        mma_f32(s[mi][t + 1], qf[mi][kk], b2, b3);
+                        mma16816(s[mi][t], qf[mi][kk], b0, b1);
+                        mma16816(s[mi][t + 1], qf[mi][kk], b2, b3);
                     }
                 }
         }
@@ -242,8 +224,8 @@ __device__ __forceinline__ void flash_fwd_impl(const __half* __restrict__ q, con
                     ldsm_x4_t(smem_u32(&V_[swz(row, ch)]), b0, b1, b2, b3);
 #pragma unroll
                     for (int mi = 0; mi < RM; ++mi) {
-                        mma_f16(ot[mi][u], pf[mi][kc], b0, b1);
-                        mma_f16(ot[mi][u + 1], pf[mi][kc], b2, b3);
+                        mma16816(ot[mi][u], pf[mi][kc], b0, b1);
+                        mma16816(ot[mi][u + 1], pf[mi][kc], b2, b3);
                     }
                 }
 #pragma unroll
@@ -264,8 +246,8 @@ __device__ __forceinline__ void flash_fwd_impl(const __half* __restrict__ q, con
                     ldsm_x4_t(smem_u32(&V_[swz(row, ch)]), b0, b1, b2, b3);
 #pragma unroll
                     for (int mi = 0; mi < RM; ++mi) {
-                        mma_f32(oacc[mi][u], pf[mi][kc], b0, b1);
-                        mma_f32(oacc[mi][u + 1], pf[mi][kc], b2, b3);
+                        mma16816(oacc[mi][u], pf[mi][kc], b0, b1);
+                        mma16816(oacc[mi][u + 1], pf[mi][kc], b2, b3);
                     }
                 }
         }
@@ -572,64 +554,6 @@ extern "C" __global__ void win_rpe_attn(const __half* __restrict__ qkv, int ld_i
 
 // ------------------------------------------------------------------------------------------------ Restormer blocks (NHWC)
 // From fastbb.normconv / fastbb.fused (exp 006, used by our DLNR fork's Restormer extractor).
-// LayerNorm over the last (channel) dim of a contiguous [M, C] fp16 tensor, C % 8 == 0, C <= 2048; fp32 two-pass in
-// registers. mode 0: (x - mean) * rstd * w + b (b optional); mode 1 (Restormer BiasFree): x * rstd * w (rstd from the
-// variance about the mean). G = threads per row (power of two <= 32, one 16-byte vector each, VPT vectors per thread);
-// launch ceil(M * G / 256) blocks of 256.
-template <int VPT>
-__device__ __forceinline__ void ln_impl(const __half* __restrict__ x, const float* __restrict__ w, const float* __restrict__ b,
-                                        __half* __restrict__ y, long long M, int C, float eps, int mode, int G) {
-    int lane_in_row = threadIdx.x % G;
-    long long row = (blockIdx.x * (long long)blockDim.x + threadIdx.x) / G;
-    bool valid = row < M;
-    float v[VPT][8];
-    float s = 0.f;
-#pragma unroll
-    for (int u = 0; u < VPT; ++u) {
-        int c = (lane_in_row + u * G) * 8;
-        if (valid && c < C) {
-            uint4 q = __ldg(reinterpret_cast<const uint4*>(x + row * C + c));
-            const __half* hq = reinterpret_cast<const __half*>(&q);
-#pragma unroll
-            for (int k = 0; k < 8; ++k) { v[u][k] = __half2float(hq[k]); s += v[u][k]; }
-        } else {
-#pragma unroll
-            for (int k = 0; k < 8; ++k) v[u][k] = 0.f;
-        }
-    }
-    for (int o = G / 2; o > 0; o >>= 1) s += __shfl_xor_sync(0xffffffffu, s, o, G);
-    float mean = s / C, ss = 0.f;
-#pragma unroll
-    for (int u = 0; u < VPT; ++u) {
-        int c = (lane_in_row + u * G) * 8;
-        if (c < C)
-#pragma unroll
-            for (int k = 0; k < 8; ++k) { float d = v[u][k] - mean; ss += d * d; }
-    }
-    for (int o = G / 2; o > 0; o >>= 1) ss += __shfl_xor_sync(0xffffffffu, ss, o, G);
-    float rstd = rsqrtf(ss / C + eps);
-    if (!valid) return;
-#pragma unroll
-    for (int u = 0; u < VPT; ++u) {
-        int c = (lane_in_row + u * G) * 8;
-        if (c >= C) continue;
-        __align__(16) __half o8[8];
-#pragma unroll
-        for (int k = 0; k < 8; ++k) {
-            float r = mode == 0 ? (v[u][k] - mean) * rstd * w[c + k] + (b ? b[c + k] : 0.f) : v[u][k] * rstd * w[c + k];
-            o8[k] = __float2half(r);
-        }
-        *reinterpret_cast<uint4*>(y + row * C + c) = *reinterpret_cast<const uint4*>(o8);
-    }
-}
-#define LN_K(V) extern "C" __global__ void __launch_bounds__(256) ln_lastdim_v##V(const __half* x, const float* w, \
-    const float* b, __half* y, long long M, int C, float eps, int mode, int G) { ln_impl<V>(x, w, b, y, M, C, eps, mode, G); }
-LN_K(1)
-LN_K(2)
-LN_K(4)
-LN_K(8)
-#undef LN_K
-
 // Restormer GDFN core: depthwise 3x3 (stride 1, zero pad 1) over 2h channels + GELU(erf) gate
 //   y[n, p, c] = gelu(dw(x)[c]) * dw(x)[c + h],  x [N, H, W, 2h] NHWC fp16, w fp32 [9][2h], bias fp32 [2h] or null
 // one thread = V channels (h % V == 0) x TW = 4 consecutive output pixels of a row; consecutive threads = consecutive
@@ -726,69 +650,6 @@ DWG_K(1)
 DWG_K(2)
 DWG_K(4)
 #undef DWG_K
-
-// depthwise 3x3 conv (stride 1, zero pad 1, groups == C), NHWC fp16 [N, H, W, C], C % 8 == 0, weight fp16 [3, 3, C],
-// bias fp16 [C] or null; one thread = 8 channels x 2 consecutive output columns, fp32 accumulation.
-// Launch ceil(N * H * ceil(W / 2) * C / 8 / 128) blocks of 128.
-extern "C" __global__ void __launch_bounds__(128) dwconv3_nhwc(const __half* __restrict__ x, const __half* __restrict__ w,
-                                                               const __half* __restrict__ b, __half* __restrict__ y,
-                                                               int N, int H, int W, int C8) {
-    constexpr int TW = 2;
-    long long i = blockIdx.x * (long long)blockDim.x + threadIdx.x;
-    int QT = (W + TW - 1) / TW;
-    long long total = (long long)N * H * QT * C8;
-    if (i >= total) return;
-    int c = i % C8; long long t = i / C8; int qt = t % QT; t /= QT; int p = t % H; int n = t / H;
-    int q0 = qt * TW;
-    float acc[TW][8], bb[8];
-    if (b) {
-        uint4 bv = __ldg(reinterpret_cast<const uint4*>(b) + c);
-        const __half* hb = reinterpret_cast<const __half*>(&bv);
-#pragma unroll
-        for (int k = 0; k < 8; ++k) bb[k] = __half2float(hb[k]);
-    } else {
-#pragma unroll
-        for (int k = 0; k < 8; ++k) bb[k] = 0.f;
-    }
-#pragma unroll
-    for (int j = 0; j < TW; ++j)
-#pragma unroll
-        for (int k = 0; k < 8; ++k) acc[j][k] = bb[k];
-#pragma unroll
-    for (int r = 0; r < 3; ++r) {
-        int hh = p - 1 + r; if (hh < 0 || hh >= H) continue;
-        const __half* xrow = x + ((long long)n * H + hh) * W * C8 * 8;
-#pragma unroll
-        for (int l = 0; l < TW + 2; ++l) {
-            int ww = q0 - 1 + l; if (ww < 0 || ww >= W) continue;
-            uint4 v = __ldg(reinterpret_cast<const uint4*>(xrow + (long long)ww * C8 * 8) + c);
-            float xv[8];
-            const __half2* hv = reinterpret_cast<const __half2*>(&v);
-#pragma unroll
-            for (int k = 0; k < 4; ++k) { float2 f = __half22float2(hv[k]); xv[2 * k] = f.x; xv[2 * k + 1] = f.y; }
-#pragma unroll
-            for (int j = 0; j < TW; ++j) {
-                int s2 = l - j;
-                if (s2 < 0 || s2 >= 3) continue;
-                uint4 g = __ldg(reinterpret_cast<const uint4*>(w + (r * 3 + s2) * C8 * 8) + c);
-                const __half2* hg = reinterpret_cast<const __half2*>(&g);
-#pragma unroll
-                for (int k = 0; k < 4; ++k) {
-                    float2 f = __half22float2(hg[k]);
-                    acc[j][2 * k] += xv[2 * k] * f.x; acc[j][2 * k + 1] += xv[2 * k + 1] * f.y;
-                }
-            }
-        }
-    }
-#pragma unroll
-    for (int j = 0; j < TW; ++j) {
-        int q = q0 + j; if (q >= W) break;
-        __align__(16) __half o[8];
-#pragma unroll
-        for (int k = 0; k < 8; ++k) o[k] = __float2half(acc[j][k]);
-        reinterpret_cast<uint4*>(y + (((long long)n * H + p) * W + q) * C8 * 8)[c] = *reinterpret_cast<uint4*>(o);
-    }
-}
 
 // DINOv3 RoPE, in place on q and k of a packed qkv buffer [B, N, 3, H, 64] fp16 (patch tokens only; the first P tokens
 // = cls + registers are not rotated). cs: fp32 table [N - P, 2, 32] = cos | sin (dims j and j + 32 share an angle).

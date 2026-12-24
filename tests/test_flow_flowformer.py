@@ -158,17 +158,20 @@ def test_cuda_cost_maps_pad_the_final_rows(rows: int) -> None:
     torch.testing.assert_close(actual, expected, rtol=0, atol=0)
 
 
+@pytest.mark.gpu
 def test_kernels_gma_matrix_rows_and_fused_attention(monkeypatch: pytest.MonkeyPatch) -> None:
     """Cached and fused CUDA attention rows agree with caching the complete matrix."""
     from fastforks.flow.models.flowformer import model  # noqa: PLC0415
     from fastforks.flow.models.flowformer.net.FlowFormer.LatentCostFormer import gma  # noqa: PLC0415
+    from fastforks.shared import cnn_kernels  # noqa: PLC0415
 
     torch.manual_seed(0)
-    att = gma.Attention(args=None, dim=16, max_pos_size=7, heads=1, dim_head=16).eval()
-    agg = gma.Aggregate(args=None, dim=16, heads=1, dim_head=16).eval()
+    att = gma.Attention(args=None, dim=16, max_pos_size=7, heads=1, dim_head=16).eval().cuda()
+    agg = gma.Aggregate(args=None, dim=16, heads=1, dim_head=16).eval().cuda()
     agg.gamma.data.fill_(1.0)
-    agg.to_v.half()
-    fmap = torch.randn(2, 16, 5, 6)
+    cnn_kernels.load(torch.device("cuda", 0))
+    cnn_kernels.prepare_convs(agg.to_v)
+    fmap = torch.randn(2, 16, 5, 6, device="cuda")
     with torch.inference_mode():
         whole = model._gma_attention(att, fmap)
         monkeypatch.setattr(model, "GMA_CUDA_MATRIX_BYTES", 2 * 30 * 2 * 7)  # 7 of 30 rows per image

@@ -34,7 +34,7 @@ Commercial use: yes.
 - Licence evidence: <https://huggingface.co/florence-community/Florence-2-base/blob/00921df66db728a9ceb750f5eca43e5c203a2051/README.md>
 - Training data: Florence Large-scale Dataset (FLD-5B) (Florence-2 trained on FLD-5B.)
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `torch_ln`
+- Kernel libraries: `cudnn_hacc`, `dw_conv`, `flash_hacc`, `fvm_conv`, `torch_ln`
 - Variants: `florence-2-base`
 - Outputs: token_ids, text, parsed
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -50,7 +50,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `florence-2-base` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `torch_ln@14774effda82:sm_120` |
+| `florence-2-base` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@2853e1f4a792:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `torch_ln@bd15fd36f563:sm_120` |
 
 ### Limitations
 

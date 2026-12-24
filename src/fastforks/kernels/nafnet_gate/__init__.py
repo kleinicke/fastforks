@@ -1,5 +1,6 @@
-"""NAFNet's depthwise 3 x 3 convolution and SimpleGate in one CUDA launch."""
+"""NAFNet's depthwise 3 x 3 convolution with its SimpleGate in one launch, and the local channel attention's passes."""
 
+import math
 from pathlib import Path
 
 import torch
@@ -11,14 +12,12 @@ SIGNATURES = {
     "depthwise_gate_tile": "ppppiiil",
     "depthwise_gate_rows": "ppppiiiiiiil",
     "depthwise_gate_rows_tile": "ppppiiiiiiil",
-    "channel_norm": "ppilf",
+    "box_mean": "ppiiiilllll",
     "scale_replicate": "ppiiiiil",
 }
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 
-
-NORM_CHANNELS = (64, 128, 256, 512, 1024)
-_NORM_ROWS = 8  # one warp per pixel
+_LANE, _BOX_THREADS = 8, 256  # channels a thread sums
 _TILE_CHANNELS = 64  # 32 lanes each load two channels
 _TILE_WIDTH = 16  # four warps each compute four neighboring pixels
 _MAX_GRID_X, _MAX_GRID_Y = 2**31 - 1, 65535
@@ -100,21 +99,35 @@ def depthwise_gate_rows(  # noqa: PLR0913 - crop geometry alongside the kernel i
     _launch_gate(x, weight, bias, out, (rows, src_top, out.shape[-2], dst_top))
 
 
-def channel_norm(x: torch.Tensor, eps: float) -> torch.Tensor:
-    """Normalize each pixel over its channels without allocating tensors of means and variances."""
-    if not x.is_cuda or x.dtype != torch.float16 or x.ndim != 4 or x.shape[1] not in NORM_CHANNELS:  # noqa: PLR2004 - NCHW
-        msg = f"Expected a CUDA fp16 NCHW tensor with one of {NORM_CHANNELS} channels"
+def _means(  # noqa: PLR0913 - the axis
+    x: torch.Tensor, shape: tuple[int, ...], window: int, *, lines: int, count: int, step: int, line: tuple[int, int]
+) -> torch.Tensor:
+    y = torch.empty(shape, dtype=x.dtype, device=x.device, memory_format=torch.channels_last)
+    n, c = shape[:2]
+    grid = (-(-lines * (c // _LANE) // _BOX_THREADS), n, 1)
+    sizes = lines, count, window, c // _LANE, step, *line, math.prod(x.shape[1:]), math.prod(y.shape[1:])
+    if n:
+        load(x.device).launch("box_mean", grid, (_BOX_THREADS, 1, 1), x, y, *sizes)
+    return y
+
+
+def box_mean(x: torch.Tensor, kh: int, kw: int) -> torch.Tensor:
+    """The means of every `kh x kw` window of a packed channels-last map, `[N, C, H - kh + 1, W - kw + 1]`.
+
+    Along the height, then the width: float32 sums, one fp16 rounding between the two.
+    """
+    n, c, h, w = x.shape
+    if (
+        not (x.is_cuda and x.dtype is torch.float16 and x.is_contiguous(memory_format=torch.channels_last))
+        or c % _LANE
+        or x.data_ptr() % 16
+        or not (0 < kh <= h and 0 < kw <= w)
+    ):
+        msg = f"Expected a packed channels-last CUDA fp16 map of 8 n channels and a window inside it, got {x.shape}"
         raise ValueError(msg)
-    packed = x.contiguous(memory_format=torch.channels_last)
-    if packed.data_ptr() % _HALF2_ALIGNMENT:
-        packed = packed.clone()
-    n, c, h, w = packed.shape
-    rows = n * h * w
-    out = torch.empty_like(packed)
-    if rows:
-        grid = (min(_MAX_GRID_X, (rows + _NORM_ROWS - 1) // _NORM_ROWS), 1, 1)
-        load(x.device).launch("channel_norm", grid, (32, _NORM_ROWS, 1), packed, out, c, rows, eps)
-    return out
+    oh, ow = h - kh + 1, w - kw + 1
+    x = _means(x, (n, c, oh, w), kh, lines=w, count=h, step=w * c, line=(c, c))
+    return _means(x, (n, c, oh, ow), kw, lines=oh, count=w, step=c, line=(w * c, ow * c))
 
 
 def scale_replicate_(x: torch.Tensor, scores: torch.Tensor) -> torch.Tensor:

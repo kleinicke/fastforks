@@ -7,10 +7,8 @@ channels_last=True, kernels=True.
 prepare_kernels(model, device), then forward_kernels(model, left, right, iters) (images [1, 3, H, W], 0..255, /32):
   - pure fp16 weights once; BatchNorm kept as an fp32 per-channel affine applied in the conv epilogue (folding it into
     the fp16 weights loses precision); NHWC / NDHWC throughout, layout-preserving norms
-  - convs: fp16-accumulate cuDNN graphs (`cudnn_hacc`, also for ConvTranspose2d/3d as conv_dgrad); output channels
-    zero-padded to a multiple of 8; bias / BN affine / residual / activation as one `igev` epilogue kernel
-  - conv + epilogue as one CUTLASS kernel (`cutlass_conv`) for >= 128 output channels (64/96-channel convs are as
-    fast or faster as cuDNN + a separate pass); a geometry the CUTLASS kernel does not support runs on cuDNN
+  - convs: conv, bias / BN affine, residual and activation in one kernel (`fvm_conv`), transposed ones too, a few
+    small ones as cuDNN graphs (`cudnn_hacc`); output channels zero-padded to a multiple of 8
   - ConvGRU without the 3 cats + 6 elementwise passes per level: merged z|r conv whose epilogue writes z and r*h into
     a second [r*h | x] buffer, the q conv updates h in place; pool / interp inputs written straight into the buffers
   - geometry-volume lookup as one kernel on the fp16 level-0 volumes (level 1 pooled on the fly): Midd-F geometry +
@@ -30,10 +28,11 @@ from fastforks.shared import cnn_kernels
 from fastforks.shared.cnn_kernels import CL
 from fastforks.shared.cnn_kernels.igev import (
     GeoLookup,
+    gru_init,
     merge_gru_zr,
+    motion_fill,
     patch_blocks,
-    prepare_context,
-    update_block_fast,
+    update_block,
 )
 from fastforks.shared.igev_blocks.net import extractor, submodule
 from fastforks.shared.igev_blocks.net.submodule import disparity_regression
@@ -78,38 +77,25 @@ def forward_kernels(self: nn.Module, image1: torch.Tensor, image2: torch.Tensor,
 
     cnet_list = self.cnet(im1, num_layers=self.args.n_gru_layers)
     del im1
-    net_list = [torch.tanh(x[0]) for x in cnet_list]
-    inp_list = [torch.relu(x[1]) for x in cnet_list]
+    net, ctx = gru_init(cnet_list, self.context_zqr_convs)  # `net` is updated in place
     del cnet_list
-    ctx = prepare_context(self, inp_list)
 
-    b, _, h, w = init_disp.shape
-    disp = init_disp.float()
-    disp_h = torch.empty((b, 1, h, w), device=disp.device, dtype=torch.float16, memory_format=CL)
-    mask_feat_4 = None
-    for itr in range(iters):
-        geo_feat = geo_fn(disp)
-        disp_h.copy_(disp)
-        net_list, mask_feat_4, delta_disp = update_block_fast(
-            self.update_block, net_list, ctx, geo_feat, disp_h, itr == iters - 1
-        )
-        disp = disp + delta_disp.float()
+    disp, ub = init_disp.float(), self.update_block
+    for _ in range(iters):
+        disp = disp + update_block(ub, net, ctx, [motion_fill(ub.encoder, disp.half(), geo_fn(disp))]).float()
 
-    xspx = self.spx_2_gru(mask_feat_4, stem_2x)
+    xspx = self.spx_2_gru(ub.mask_feat_4(net[0]), stem_2x)
     return stereo_ops.convex_upsample(disp, self.spx_gru(xspx))
 
 
 # ------------------------------------------------------------------------------------------------ prepare
 def prepare_kernels(model: nn.Module, device: torch.device) -> None:
     """Load the kernel libraries for `device` and patch `model` (on `device`, eval) for forward_kernels."""
-    cnn_kernels.load(device)  # raises if a library or cuDNN is unusable: no silent fallback to PyTorch convs
+    cnn_kernels.load(device)  # raises if a library is unusable: no silent fallback to PyTorch convs
     stereo_ops.load(device)
     model.eval()
     ub = model.update_block
-    merge_gru_zr(ub.gru04, ub.gru08, ub.gru16)  # merged z|r convs (biases: context, see prepare_context)
+    merge_gru_zr(ub.gru04, ub.gru08, ub.gru16)
     patch_blocks(model, submodule, extractor, STRIP_PIXELS)
     cnn_kernels.patch_norms(model)  # remaining BatchNorms (incl. the backbone's BatchNormAct2d) and bare InstanceNorms
     cnn_kernels.prepare_convs(model)
-    cnn_kernels.fuse_narrow(
-        model.cnet
-    )  # 64 / 96-channel context convs as CUTLASS narrow tiles (+ the ResidualBlock tail)

@@ -13,7 +13,6 @@ from synth import image
 def test_card():
     card = fastforks.vision_language.model_card("florence-2-base")
     assert set(card.modes) == {"portable", "kernels"}
-    assert card.kernel_libs == ("torch_ln",)
     assert set(card.contract().outputs) == {"token_ids", "text", "parsed"}
 
 

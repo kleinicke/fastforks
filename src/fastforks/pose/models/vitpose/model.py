@@ -19,7 +19,6 @@ another keypoint's heatmap); here they keep their argmax: the score says they we
 
 from __future__ import annotations
 
-import functools
 from contextlib import nullcontext
 from typing import TYPE_CHECKING, Any, cast
 
@@ -28,7 +27,6 @@ import torch.nn.functional as F
 
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.errors import OptionsError
-from fastforks._core.half import cublas_gemms, fp16_accumulate
 from fastforks._core.patch import override
 from fastforks._core.preprocess import IMAGENET_MEAN, IMAGENET_STD
 from fastforks._core.sampling import grid_sample
@@ -42,12 +40,9 @@ from .net import Block, ViTPose, convert
 from .params import CLIP, PADDING, PATCH, PATCH_PAD, RADIUS, SIGMA, UPSAMPLE, Arch, Params
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
     from fastforks.pose._runner import Context
 
 UPSAMPLE_OUT = 4  # fixed: architecture (heatmaps at 1/4 of the network input)
-GELU = 5  # fixed: fused-GEMM epilogue code of the exact (erf) GELU (`fastforks._optimize.transformer`)
 _MAPPED_CHECKPOINTS = frozenset(("vitpose-plus-large@1", "vitpose-plus-huge@1"))
 
 
@@ -232,21 +227,19 @@ def _simple_head(
     return torch.einsum("pkyhj,yih->pkij", z, a) + bias
 
 
-def _block(
-    b: Block, w: tuple[torch.Tensor, ...], x: torch.Tensor, attn: Callable[..., torch.Tensor] | None = None
-) -> torch.Tensor:
+def _block(b: Block, w: tuple[torch.Tensor, ...], x: torch.Tensor) -> torch.Tensor:
     """`Block.forward` with the token GEMMs fused with their bias / GELU / residual epilogues (fvm_conv).
 
-    `w`: the qkv, proj, fc1, fc2 weights as `_w4` filters. `attn`: the attention of `[B, H, N, d]` q, k, v (SDPA).
+    `w`: the qkv, proj, fc1, fc2 weights as `_w4` filters.
     """
-    from fastforks._optimize.conv_ops import lin  # noqa: PLC0415 - loads the fvm_conv kernels (kernels mode only)
+    from fastforks._optimize.conv_ops import GELU, lin  # noqa: PLC0415 - loads the fvm_conv kernels (kernels mode only)
 
     bsz, n, c = x.shape
     h = b.heads
-    y = b.norm1(x)  # `torch_ln` when the card lists it
+    y = b.norm1(x)
     w_qkv, w_proj, w_fc1, w_fc2 = w
     q, k, v = lin(y, w_qkv, b.qkv.bias).view(bsz, n, 3, h, c // h).permute(2, 0, 3, 1, 4).unbind(0)
-    o = (attn or F.scaled_dot_product_attention)(q, k, v).transpose(1, 2).reshape(bsz, n, c)
+    o = F.scaled_dot_product_attention(q, k, v).transpose(1, 2).reshape(bsz, n, c)
     x = lin(o, w_proj, b.proj.bias, res=x)
     y = lin(b.norm2(x), w_fc1, b.fc1.bias, act=GELU)
     return lin(y, w_fc2, b.fc2.bias, res=x)
@@ -261,9 +254,9 @@ def _staged_kernel_block(block: Block, x: torch.Tensor) -> torch.Tensor:
 class Kernels(Portable):
     """Our kernels: fused fp16 GEMMs, flash attention, a CUDA graph per crop batch size.
 
-    fvm_conv token GEMMs with bias / GELU / residual epilogues (fp16 accumulation; option `fp32_accumulate`: cuBLAS
-    with fp32), flash attention, the cuDNN fp16 channels-last decoder; network + heatmap decoding replay from a CUDA
-    graph per crop batch size (`in_buckets`). Cropping and the mapping to the image run eagerly (one launch each).
+    fvm_conv token GEMMs with bias / GELU / residual epilogues, flash attention, the decoder's transposed convs on the
+    fused kernel; network + heatmap decoding replay from a CUDA graph per crop batch size (`in_buckets`). Cropping and
+    the mapping to the image run eagerly (one launch each).
     """
 
     def __init__(self, ctx: Context) -> None:
@@ -274,35 +267,15 @@ class Kernels(Portable):
         pw = self.net.patch.weight.detach()
         self.patch_w = F.pad(pw, (0, 0, 0, 0, 0, 1)).contiguous(memory_format=torch.channels_last)  # C 3 -> 4
         self.net.head.to(memory_format=torch.channels_last)
-        self.gemm = cublas_gemms if ctx.params.fp32_accumulate else fp16_accumulate
-        libs = () if ctx.params.stream or ctx.params.fp32_accumulate else ctx.card.kernel_libs_on(ctx.device)
-        self.attn = None
-        b0 = self.blocks[0] if self.blocks else None
-        if "flash_hacc" in libs and b0 is not None:  # fp16-accumulate P V on its native head dims (padded 32: slower)
-            from fastforks.kernels import flash_hacc  # noqa: PLC0415 - kernels only
-
-            if b0.qkv.in_features // b0.heads in flash_hacc.NATIVE_DIMS:
-                flash_hacc.load(ctx.device)
-                self.attn = functools.partial(flash_hacc.attention, tiles=1)
-        self.deconvs = []
-        after = 1
         head = self.net.head
-        if isinstance(head[0], torch.nn.ConvTranspose2d) and "cudnn_hacc" in libs:
+        if isinstance(head[0], torch.nn.ConvTranspose2d) and not ctx.params.stream:
             from fastforks.kernels import cudnn_hacc  # noqa: PLC0415 - kernels only
 
-            for layer in (head[0], head[2]):
-                if (
-                    not isinstance(layer, torch.nn.ConvTranspose2d)
-                    or layer.bias is None
-                    or isinstance(layer.padding, str)
-                ):
-                    msg = "ViTPose classic decoder needs two biased deconvolutions with numeric padding"
-                    raise ValueError(msg)
-                self.deconvs.append((layer.weight, layer.bias[:, None, None], layer.padding, layer.stride))
             cudnn_hacc.load(ctx.device)
-            after = cudnn_hacc.capture_after()
+            # PyTorch runs the 1 x 1 output conv as a GEMM
+            cudnn_hacc.route_convs(m for m in head.modules() if not isinstance(m, torch.nn.Conv2d))
         self.simple: tuple[torch.Tensor, ...] | None = None
-        if not self.deconvs and isinstance(head[1], torch.nn.Upsample):  # `_simple_head`
+        if isinstance(head[1], torch.nn.Upsample):  # `_simple_head`
             conv, dev = head[2], ctx.device
             if not isinstance(conv, torch.nn.Conv2d) or conv.bias is None:
                 msg = "ViTPose simple decoder needs a biased output convolution"
@@ -314,7 +287,7 @@ class Kernels(Portable):
             self._decoded,
             pixels=BUCKETS[-1] * ctx.params.height * ctx.params.width,
             enabled=not ctx.params.stream,
-            capture_after=after,
+            capture_after=1,
             capture_warmup=not direct_capture(ctx),
         )
 
@@ -331,29 +304,19 @@ class Kernels(Portable):
         return F.conv2d(x, self.patch_w, net.patch.bias, PATCH, PATCH_PAD).flatten(2).transpose(1, 2) + net.pos
 
     def _head(self, f: torch.Tensor) -> torch.Tensor:
-        """The decoder on `cudnn_hacc` deconvolutions (+ bias, ReLU) when on, else the module's."""
-        if self.simple is not None:
-            return _simple_head(f, *self.simple)
-        if not self.deconvs:
-            return self.net.head(f)
-        from fastforks.kernels.cudnn_hacc import deconv_half_acc  # noqa: PLC0415 - kernels only
-
-        for weight, bias, padding, stride in self.deconvs:
-            f = deconv_half_acc(f, weight, padding, stride).add_(bias).relu_()
-        return self.net.head[4](f)
+        return self.net.head(f) if self.simple is None else _simple_head(f, *self.simple)
 
     def _decoded(self, crops: torch.Tensor) -> torch.Tensor:
         """`[P, K, 3]` float32 (x, y in heatmap pixels after DARK, score) of crops in [0, 1] at the network size."""
-        with self.gemm():
-            if self.ctx.params.stream:
-                t = self.net.tokens(((crops - self.mean) / self.std).half())
-                for block in self.net.blocks:
-                    t = block(t)
-            else:
-                t = self._tokens(crops)
-                for b, w in zip(self.blocks, self.w4, strict=True):
-                    t = _block(b, w, t, self.attn)
-            hm = self._head(self.net.feature_map(t).contiguous(memory_format=torch.channels_last)).float()
+        if self.ctx.params.stream:
+            t = self.net.tokens(((crops - self.mean) / self.std).half())
+            for block in self.net.blocks:
+                t = block(t)
+        else:
+            t = self._tokens(crops)
+            for b, w in zip(self.blocks, self.w4, strict=True):
+                t = _block(b, w, t)
+        hm = self._head(self.net.feature_map(t).contiguous(memory_format=torch.channels_last)).float()
         coords, score = decode(hm)
         return torch.cat([coords, score[..., None]], -1)
 

@@ -16,7 +16,7 @@ from typing import cast
 
 import torch
 
-from fastforks._core.kernels import cubin_library
+from fastforks._core.kernels import cubin_library, shared_memory
 
 _MT = (2, 4, 6, 8, 10)  # `mask_cls` instances: 16-class tiles
 SIGNATURES = {
@@ -49,7 +49,7 @@ def _tile(
         p = _plan(hm, mid, crop, size, tx)
         if p[3] <= 48 * 1024:
             return tx, p
-    if p[3] <= torch.cuda.get_device_properties(masks.device).shared_memory_per_block_optin:
+    if p[3] <= shared_memory(masks.device):
         return 64, p
     return None
 
@@ -113,8 +113,7 @@ def classify_supported(
         and size[0] < 2**19
         and masks.shape[3] % 2 == 0  # 4-byte mask words
         and masks.data_ptr() % 4 == 0
-        and _cls_smem(masks, mid, crop, size)[4]
-        <= torch.cuda.get_device_properties(masks.device).shared_memory_per_block_optin
+        and _cls_smem(masks, mid, crop, size)[4] <= shared_memory(masks.device)
     )
 
 

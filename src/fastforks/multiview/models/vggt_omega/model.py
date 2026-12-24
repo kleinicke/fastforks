@@ -12,7 +12,7 @@ embed (24 blocks) and aggregator (24 frame + 24 inter-frame blocks) with fp16 we
 residual stream (upstream runs them under bf16 autocast with fp32 LayerNorms and RoPE), the k-bias mask folded into the
 qkv bias, LayerScale + residual as addcmul into the fp32 stream; DPT dense head fp16 channels-last with the two final
 1x1 convs (depth / confidence) as one fp32 linear; camera head fp32 as upstream. Kernels = `kernels`: the `fastbb`
-head-dim-64 flash kernel with fp16 accumulation, fp16-accumulate `dpt_fused` GEMMs (fc1 with its GELU epilogue), and
+head-dim-64 flash kernel with fp16 accumulation, `dpt_fused` GEMMs (fc1 with its GELU epilogue), and
 the Triton fusions as the `vggt_omega` CUDA kernels (LayerNorm fp32 -> fp16, residual add + LayerNorm, in-place q / k
 LayerNorm + RoPE with the softmax scale folded into q: the flash kernel accumulates q k^T in fp16, unscaled q
 overflows on real views).
@@ -23,20 +23,20 @@ from __future__ import annotations
 import contextlib
 import contextvars
 import itertools
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import torch
 import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.errors import OptionsError
-from fastforks._core.half import fp16_accumulate
 from fastforks.multiview._dense import fuse_pyramid
 from fastforks.multiview._runner import Forward, Runner, TunableViews, invert
 from fastforks.shared import mlx_wrap
+from fastforks.shared.depth_anything_v2.fast_vit import flash_attention, sdpa_tokens
 from fastforks.shared.host_blocks import StreamedModuleList
 from fastforks.shared.rope2d import eager_rotation, rotate_halves_
-from fastforks.shared.sine_position import add_uv_position_, add_uv_table_, eager_uv, uv_table
+from fastforks.shared.sine_position import add_kept_uv_position_, eager_uv
 
 from .net.models.aggregator import slice_expand_and_flatten
 from .net.models.heads.dense_head import custom_interpolate
@@ -240,15 +240,11 @@ def _rot(x: torch.Tensor, p: int, sin: torch.Tensor, cos: torch.Tensor) -> torch
     return torch.cat((x[:, :p], y), 1) if p else y
 
 
-def _fp16_accumulate(*, on: bool) -> contextlib.AbstractContextManager[None]:
-    return fp16_accumulate() if on else contextlib.nullcontext()
-
-
 class _Fast(_Base):
     """`FastVGGTOmega` (see the module docstring); float32 keeps the upstream modules."""
 
     fast_attention = False  # fastbb flash attention for large enough calls
-    gacc = False  # fp16-accumulate GEMMs (except the MLP fc2)
+    fused = False  # kernels runners: block weights packed for the fused GEMMs
     dense_chunk = 8  # views per dense-head chunk (upstream frames_chunk_size)
 
     def __init__(self, ctx: Context) -> None:
@@ -269,7 +265,7 @@ class _Fast(_Base):
             raise ValueError(msg)
         target = torch.device("cpu") if ctx.params.stream else ctx.device
         groups = [
-            [_Blk(b, target, kernels=self.gacc) for b in modules]
+            [_Blk(b, target, kernels=self.fused) for b in modules]
             for modules in (pe.blocks, agg.frame_blocks, agg.inter_frame_blocks)
         ]
         self.pe_blocks, self.frame, self.inter = self._stage(*groups) if ctx.params.stream else groups
@@ -305,9 +301,7 @@ class _Fast(_Base):
 
     def attention(self, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, scale: float) -> torch.Tensor:
         """`[B, N, heads, 64]` q / k / v -> `[B, N, heads * 64]` (torch SDPA)."""
-        b, n, h, d = q.shape
-        o = F.scaled_dot_product_attention(q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2), scale=scale)
-        return o.transpose(1, 2).reshape(b, n, h * d)
+        return sdpa_tokens(q, k, v, scale)
 
     def _qk_attn(self, p: _Blk, qkv: torch.Tensor, rope: tuple[torch.Tensor, torch.Tensor] | None, pre: int) -> Any:  # noqa: ANN401
         d = qkv.shape[-1]
@@ -331,13 +325,7 @@ class _Fast(_Base):
         x = torch.addcmul(x, o.view(b, n, c), p.g1)
         del o
         y = F.gelu(F.linear(self.ln(x, p.n2, p.eps2), p.w1, p.b1))
-        if self.gacc:  # fc2 accumulates in fp32 (`nofc2`)
-            torch.backends.cuda.matmul.allow_fp16_accumulation = False
-            o = F.linear(y, p.w2, p.b2)
-            torch.backends.cuda.matmul.allow_fp16_accumulation = True
-        else:
-            o = F.linear(y, p.w2, p.b2)
-        o = o.view(b, n, c)
+        o = F.linear(y, p.w2, p.b2).view(b, n, c)
         return torch.addcmul(x, o, p.g2) if torch.is_grad_enabled() else x.addcmul_(o, p.g2)
 
     def patch_embed(self, x: torch.Tensor) -> torch.Tensor:
@@ -406,17 +394,7 @@ class _Fast(_Base):
             )
             pe = position_grid_to_embed(pe, x.shape[1]) * 0.1
             return x + pe.permute(2, 0, 1)[None].to(x.dtype)
-        # A captured graph must own the table even after later sizes evict it.
-        with torch.cuda.device(x.device):
-            if torch.cuda.is_current_stream_capturing():
-                return add_uv_position_(x, width / height, 0.1, coord_dtype=torch.float32)
-            stream = torch.cuda.current_stream(x.device).cuda_stream
-        key = (tuple(x.shape[1:]), width, height, x.dtype, x.device, stream)
-        if key not in self._pos:
-            if len(self._pos) >= _POS_SIZES:
-                del self._pos[next(iter(self._pos))]
-            self._pos[key] = uv_table(x, width / height, 0.1, coord_dtype=torch.float32)
-        return add_uv_table_(x, self._pos[key])
+        return add_kept_uv_position_(self._pos, x, width / height, 0.1, coord_dtype=torch.float32, sizes=_POS_SIZES)
 
     def _dense_chunk(  # noqa: PLR0913, PLR0917 - one chunk of the dense head
         self, toks: list[torch.Tensor | None], b: int, s0: int, s1: int, h: int, w: int
@@ -448,7 +426,7 @@ class _Fast(_Base):
     def _predict(self, x: torch.Tensor, encode: Callable[[torch.Tensor], torch.Tensor]) -> dict[str, torch.Tensor]:
         b, s, _, h, w = x.shape
         stage = self.staged.session() if self.staged is not None else contextlib.nullcontext()
-        with torch.autocast("cuda", enabled=False), _fp16_accumulate(on=self.gacc), stage:
+        with torch.autocast("cuda", enabled=False), stage:
             toks, camera = self.aggregate(x, encode(x))
         pose = self.net.camera_head([camera], patch_token_start=camera.shape[2])  # ty: ignore[call-non-callable]
         c = self.dense_chunk
@@ -477,9 +455,9 @@ class Portable(_Fast):
 
 
 class Kernels(_Fast):
-    """kernels: `fastbb` flash attention (fp16 accumulation), fp16-acc `dpt_fused` GEMMs, `vggt_omega` fusions."""
+    """kernels: `fastbb` flash attention (fp16 accumulation), `dpt_fused` GEMMs, `vggt_omega` fusions, fused convs."""
 
-    gacc = True
+    fused = True
     dense_chunk = 2  # bound full-resolution features while refining multiple views
 
     def encoded_video_window(
@@ -494,7 +472,8 @@ class Kernels(_Fast):
 
     def __init__(self, ctx: Context) -> None:  # noqa: D107
         super().__init__(ctx)
-        from fastforks.kernels import dpt_fused, fastbb  # noqa: PLC0415 - kernels only
+        from fastforks._optimize.conv_ops import half_linears  # noqa: PLC0415 - kernels only
+        from fastforks.kernels import cudnn_hacc, dpt_fused, fastbb  # noqa: PLC0415 - kernels only
 
         fastbb.load(ctx.device)
         self.flash = fastbb.Flash64("hh")
@@ -504,6 +483,12 @@ class Kernels(_Fast):
         self.dpt = dpt_fused.load(ctx.device)
         self.max_c = vggt_omega.LN_MAX_C
         self.qk_rows = vggt_omega.QK_ROWS
+        cudnn_hacc.load(ctx.device)
+        dense, camera = cast("Any", (self.net.dense_head, self.net.camera_head))
+        cudnn_hacc.route_convs(dense.modules())
+        for b in camera.trunk:
+            b.attn.qkv.bias.data *= b.attn.qkv.bias_mask  # its own forward does this in every call
+        half_linears(camera.trunk)
 
     def rope_tables(self, sin: torch.Tensor, cos: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         """fp32 tables (the kernel rotates in fp32, as the Triton kernel)."""
@@ -577,18 +562,14 @@ class Kernels(_Fast):
         y = torch.empty(b * n, c, device=x.device, dtype=torch.float16)
         self._ln_launch("omega_add_ln", b * n, x, o, p.g1, x1, y, p.n2[0], p.n2[1], c, p.eps2)
         del o
-        hdn = self.dpt.gemm(y, p.w1, p.b1, act=self.dpt.gelu)  # fc1 + bias + erf GELU in one epilogue
+        hdn = self.dpt.gemm(y, p.w1, p.b1, act="gelu")  # fc1 + bias + erf GELU in one epilogue
         del y
-        # fc2 accumulates in fp16 too: ETH3D (13 sets) AbsRel / a2 / a5 / a10 as with fp32 accumulation, -13 % runtime
         o = self.dpt.gemm(hdn, p.w2, p.b2)
         return x1.addcmul_(o.view(b, n, c), p.g2)
 
     def attention(self, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, scale: float) -> torch.Tensor:
         """`fastbb` flash64 (fp16 in / out, fp16 P.V accumulation) on `[B, N, heads, 64]` views; SDPA when tiny."""
-        b, n, h, d = q.shape
-        if d != 64 or b * n * h * d < SMALL_WORK:  # noqa: PLR2004 - the kernel's head dim
-            return super().attention(q, k, v, scale)
-        return self.flash(q, k, v, scale).view(b, n, h * d)
+        return sdpa_tokens(q, k, v, scale) if q.numel() < SMALL_WORK else flash_attention(q, k, v, scale, self.flash)
 
 
 class _Upstream(Portable):

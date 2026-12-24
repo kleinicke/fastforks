@@ -1,3 +1,4 @@
+#include <cuda_fp16.h>
 #include <stdint.h>
 #include <math.h>
 
@@ -160,5 +161,43 @@ extern "C" __global__ void assign_maxima(const float* x, const float* a, const f
         for (int w = 1; w < 8; ++w) keep_max(v, vi, sv[w][lane], si[w][lane]);
         col_val[int64_t(blockIdx.y) * cols + col] = v;
         col_idx[int64_t(blockIdx.y) * cols + col] = vi;
+    }
+}
+
+// LoFTR's linear attention inside its 5 x 5 fine windows, 8 heads of 16: with f = elu + 1,
+// f(q) (sum f(k)^T v) / (f(q) sum f(k) + 1e-6). q, k, v, out: fp16 [windows, 25, 128], sums in float32. A block per window.
+extern "C" __global__ void __launch_bounds__(128) window_attention(const half* q, const half* k, const half* v, half* out) {
+    constexpr int T = 25, C = 128, D = 16;
+    __shared__ __align__(16) half f[2][T][C];
+    const int c = threadIdx.x, head = c / D * D;
+    const int64_t first = int64_t(blockIdx.x) * T * C + c;
+    auto feature = [](half h) { const float x = h; return __float2half_rn(x > 0.f ? x + 1.f : __expf(x)); };
+    auto load = [&](int which, int t, float* row) {
+        #pragma unroll
+        for (int g = 0; g < D; g += 8) {
+            const uint4 raw = *reinterpret_cast<const uint4*>(f[which][t] + head + g);
+            const half* h = reinterpret_cast<const half*>(&raw);
+            #pragma unroll
+            for (int e = 0; e < 8; ++e) row[g + e] = h[e];
+        }
+    };
+    for (int t = 0; t < T; ++t) {
+        f[0][t][c] = feature(q[first + t * C]);
+        f[1][t][c] = feature(k[first + t * C]);
+    }
+    __syncthreads();
+    float kv[D] = {}, sum[D] = {}, row[D];
+    for (int t = 0; t < T; ++t) {
+        const float x = v[first + t * C];
+        load(1, t, row);
+        #pragma unroll
+        for (int e = 0; e < D; ++e) { kv[e] += row[e] * x; sum[e] += row[e]; }
+    }
+    for (int t = 0; t < T; ++t) {
+        float num = 0.f, den = 1e-6f;
+        load(0, t, row);
+        #pragma unroll
+        for (int e = 0; e < D; ++e) { num += row[e] * kv[e]; den += row[e] * sum[e]; }
+        out[first + t * C] = __float2half_rn(num / den);
     }
 }

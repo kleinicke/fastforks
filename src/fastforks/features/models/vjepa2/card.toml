@@ -35,7 +35,7 @@ cuda_dtype = "float16"
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["vjepa2_ops", "fastbb", "dpt_fused"]
+kernels = ["vjepa2_ops", "fastbb", "dpt_fused", "torch_ln", "torch_resize"]
 
 [[papers]]
 title = "V-JEPA 2: Self-Supervised Video Models Enable Understanding, Prediction and Planning"

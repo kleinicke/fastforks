@@ -18,9 +18,6 @@ def test_card() -> None:
     assert variant.outputs == ("alpha",)
     assert card.licence.code == card.licence.weights == "MIT"
     assert "ben2" in matting.list_models()
-    assert "attn128" in card.cuda_kernel_libs((12, 0), platform="linux")
-    assert "attn128" not in card.cuda_kernel_libs((8, 7), platform="linux")
-    assert "attn128" not in card.cuda_kernel_libs((12, 0), platform="win32")
 
 
 def test_patches() -> None:

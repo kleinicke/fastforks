@@ -13,7 +13,7 @@ rotary encoding; LayerNorm, GELU and a cast in each FFN; the residual add and it
 
 Each takes its GEMM's float32 product without the bias and adds the bias first: `mm(out_dtype=float32)` costs ~17 us of
 host time per call, `addmm` with the bias ~33 us. With a float32 output, `acc + bias` rounds once either way.
-`ln_gelu` and `residual` also take a float16 product with its bias (the fp16-accumulate matcher's `vit_gemm`).
+`ln_gelu` and `residual` also take a float16 product with its bias (`vit_gemm`).
 """
 
 from __future__ import annotations

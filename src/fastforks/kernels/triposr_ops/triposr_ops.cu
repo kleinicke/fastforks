@@ -1,5 +1,6 @@
 #include <cuda_fp16.h>
 #include <stdint.h>
+#include "tensor_core.h"
 
 // TripoSR's NeRF decoder on the regular marching-cubes grid, one fused kernel (the portable `density_grid` after the
 // per-plane first layer). Point (i, j, k) of the r^3 grid starts from the fp32 per-plane maps of the first layer,
@@ -21,14 +22,6 @@ __device__ __forceinline__ float r16(float x) { return __half2float(__float2half
 __device__ __forceinline__ uint32_t pack(float lo, float hi) {
     __half2 h = __floats2half2_rn(lo, hi);
     return *reinterpret_cast<uint32_t*>(&h);
-}
-
-__device__ __forceinline__ void mma(float* c, const uint32_t* a, uint2 b) {
-    asm volatile(
-        "mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, "
-        "{%0,%1,%2,%3};\n"
-        : "+f"(c[0]), "+f"(c[1]), "+f"(c[2]), "+f"(c[3])
-        : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), "r"(b.x), "r"(b.y));
 }
 
 // SiLU of fp16-rounded values, rounded to fp16, as an A-fragment register.
@@ -94,7 +87,7 @@ extern "C" __global__ void __launch_bounds__(256) grid_mlp(const float* __restri
                 for (int n = 0; n < NT; ++n) {
                     const uint2 b = lw[(kt * NT + n) * 32 + lane];
 #pragma unroll
-                    for (int m = 0; m < MT; ++m) mma(acc[m][n], a[m][kt], b);
+                    for (int m = 0; m < MT; ++m) mma16816(acc[m][n], a[m][kt], b.x, b.y);
                 }
             }
 #pragma unroll

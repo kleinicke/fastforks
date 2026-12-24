@@ -31,9 +31,9 @@ import torch
 import torch.nn.functional as F
 
 from fastforks._core.errors import InputError
-from fastforks._core.half import fp16_accumulate
 from fastforks._core.preprocess import resize_levels
 from fastforks._core.upload import device_tensor
+from fastforks.kernels import cudnn_hacc
 from fastforks.promptable_segmentation._runner import Context, Forward, Runner, scale
 from fastforks.shared import mlx_wrap
 from fastforks.shared.clip_tokenizer import ClipTokenizer
@@ -44,7 +44,6 @@ from fastforks.shared.text_cache import TextCache
 from .params import CONTEXT, SIZE, TEXT_CACHE, Params
 
 QUICK_GELU = 1.702  # fixed: QuickGELU(x) = x * sigmoid(1.702 x) = SiLU(1.702 x) / 1.702
-SILU = 3  # fixed: fused-GEMM epilogue code of SiLU (`fastforks._optimize.conv_ops`)
 
 
 def box(mask: torch.Tensor) -> torch.Tensor:
@@ -229,13 +228,14 @@ def _w4(w: torch.Tensor) -> torch.Tensor:
 class Kernels(Portable):
     """Fused fp16 GEMMs in the vision tower, the vision tower and the decoder from CUDA graphs.
 
-    The GEMM epilogues fuse bias, SiLU (QuickGELU's 1.702 folded into the weights) and residuals; cuBLAS runs with
-    fp16 accumulation elsewhere.
+    The GEMM epilogues fuse bias, SiLU (QuickGELU's 1.702 folded into the weights) and residuals.
     """
 
     def __init__(self, ctx: Context) -> None:
         """The portable network with the fused-GEMM filters attached; the graph caches."""
         super().__init__(ctx)
+        cudnn_hacc.load(ctx.device)
+        cudnn_hacc.route_convs(self.net.decoder.transposed_convolution.modules())
         for lay in self.layers:
             a, m = lay.self_attn, lay.mlp
             with torch.no_grad():
@@ -253,7 +253,7 @@ class Kernels(Portable):
 
     def layer(self, lay: Any, x: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - a CLIPSegEncoderLayer
         """`CLIPSegEncoderLayer.forward` with fused GEMM epilogues."""
-        from fastforks._optimize.conv_ops import lin  # noqa: PLC0415 - loads the fvm_conv kernels (kernels mode only)
+        from fastforks._optimize.conv_ops import SILU, lin  # noqa: PLC0415 - loads the fvm_conv kernels (kernels mode only)
 
         a, m = lay.self_attn, lay.mlp
         b, n, c = x.shape
@@ -267,12 +267,10 @@ class Kernels(Portable):
         return lin(y, lay.ff_k_2, m.fc2.bias, res=x)
 
     def _encode(self, x: torch.Tensor) -> tuple[torch.Tensor, ...]:
-        with fp16_accumulate():
-            return Portable.encode(self, x)
+        return Portable.encode(self, x)
 
     def _decode16(self, *args: torch.Tensor) -> torch.Tensor:
-        with fp16_accumulate():
-            return self.decode(args[:-1], args[-1])
+        return self.decode(args[:-1], args[-1])
 
     def _graphed(self, *args: torch.Tensor) -> Any:  # noqa: ANN401 - the encoder's tuple or the decoder's tensor
         return self._encode(*args) if len(args) == 1 else self._decode16(*args)

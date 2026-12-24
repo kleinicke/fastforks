@@ -41,7 +41,7 @@ mps_dtypes = ["float32"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["fastbb", "dpt_fused", "cudnn_hacc"]
+kernels = ["fastbb", "dpt_fused", "cudnn_hacc", "fvm_conv", "torch_ln", "pinhole_fit", "torch_resize"]
 
 [[papers]]
 title = "AnyCalib: On-Manifold Learning for Model-Agnostic Single-View Camera Calibration"

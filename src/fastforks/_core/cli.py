@@ -321,13 +321,14 @@ def _kernel_manifest(lib: str) -> Path:
 
 
 def _kernel_files(lib: str, *, archs: Sequence[str], all_archs: bool) -> list[tuple[str, FileSpec]]:
-    """`(tag:target, file)` pairs to fetch; libraries without a manifest (e.g. cuDNN-backed) have no binaries.
+    """`(tag:target, file)` pairs to fetch; libraries without a manifest (`cudnn_hacc`) have no binaries.
 
     For this GPU only the build its driver loads; with `--arch` / `--all-archs` (for other machines) the older-driver
     `compat` build too. Shared libraries: the build of this OS (`platform_manifest`).
     """
     from fastforks._core.kernels import (  # noqa: PLC0415 - imports torch
         for_driver,
+        gpu_reason,
         platform_reason,
         read_manifest,
         select_target,
@@ -352,6 +353,9 @@ def _kernel_files(lib: str, *, archs: Sequence[str], all_archs: bool) -> list[tu
         if reason := platform_reason(manifest):  # binaries for this machine: none it cannot load
             print(f"note: skipping {lib}: {reason}", file=sys.stderr)
             return []
+        if reason := gpu_reason(torch.device("cuda")):
+            msg = f"{lib}: {reason}"
+            raise FastforksError(msg)
         caps = [torch.cuda.get_device_capability()]
         builds = [for_driver(manifest)]
     targets: dict[str, tuple[int, int]] = {}
@@ -936,10 +940,9 @@ def _stereo_run(args: argparse.Namespace) -> int:
 
 def _kernel_status(lib: str, arch: tuple[int, int] | None, driver: tuple[int, int] | None, cudnn: str) -> str:
     """Which binary of `lib` kernels would use on a GPU of compute capability `arch`, and whether it is local."""
+    if lib == "cudnn_hacc":  # no binary of its own: a router to `fvm_conv` and cuDNN
+        return f"our conv kernels (fvm_conv); cuDNN for the few they do not take ({cudnn})"
     path = _kernel_manifest(lib)
-    if lib == "cudnn_hacc":  # cuDNN runs the convs; its binary only builds the plans faster (ctypes without it)
-        builder = _binary_status(lib, path, arch, driver) if path.is_file() else "none"
-        return f"cuDNN plans via the cuDNN backend API ({cudnn}); plan builder: {builder}"
     if not path.is_file():
         return "no kernel build for this host"
     return _binary_status(lib, path, arch, driver)
@@ -1018,7 +1021,7 @@ def _env(_args: argparse.Namespace) -> None:
     import torch  # noqa: PLC0415 - heavy, only for these commands
 
     from fastforks import __version__  # noqa: PLC0415
-    from fastforks._core.kernels import DRIVER_LIB, driver_version  # noqa: PLC0415
+    from fastforks._core.kernels import DRIVER_LIB, driver_version, gpu_reason  # noqa: PLC0415
 
     try:
         driver: tuple[int, int] | None = driver_version()
@@ -1053,7 +1056,11 @@ def _env(_args: argparse.Namespace) -> None:
             f"supports CUDA {driver[0]}.{driver[1]}" if driver else f"no NVIDIA driver ({DRIVER_LIB}) found"
         )
         rows["gpu"] = f"{torch.cuda.get_device_name()}, sm_{arch[0]}{arch[1]}" if arch else "no usable CUDA GPU"
-        libs = sorted({lib for card in cards for lib in (card.cuda_kernel_libs(arch) if arch else card.kernel_libs)})
+        unusable = gpu_reason(torch.device("cuda")) if arch else None
+        if unusable:
+            rows["kernels"] = f"unusable here: {unusable}"
+        used = [] if unusable else cards
+        libs = sorted({lib for card in used for lib in (card.cuda_kernel_libs(arch) if arch else card.kernel_libs)})
         by_status: dict[str, list[str]] = {}  # identical lines (most libraries) collapse into one
         for lib in libs:
             by_status.setdefault(_kernel_status(lib, arch, driver, cudnn), []).append(lib)
@@ -1257,8 +1264,7 @@ def _without_kernels() -> dict[str, list[str]]:
         card = registry.variant_card(family, variant)
         if _no_auto_kernels(card, variant, device, fp32=False, want=None) is None:
             libs = card.kernel_libs_on(device) if torch.cuda.is_available() else card.kernel_libs
-            # cudnn_hacc's binary only builds its plans faster (`_kernel_status`)
-            reasons = {r for lib in libs if lib != "cudnn_hacc" and (r := problem(lib))}
+            reasons = {r for lib in libs if lib != "cudnn_hacc" and (r := problem(lib))}  # cudnn_hacc has no binary
             if reasons:
                 out.setdefault("; ".join(sorted(reasons)), []).append(ref)
     return out

@@ -72,17 +72,23 @@ def test_load_file_matches_vendored_upstream(tmp_path: Path, upsampler: str) -> 
 @pytest.mark.gpu
 @pytest.mark.filterwarnings("ignore:torch.meshgrid")
 @pytest.mark.parametrize(("dim", "heads", "shift"), [(180, 6, 0), (180, 6, 4), (60, 6, 4)])
-def test_token_attention_matches_cosine_window_path(dim: int, heads: int, shift: int) -> None:
+def test_token_attention_matches_cosine_window_path(
+    dim: int, heads: int, shift: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Cosine attention on the raster tokens (q / k normalised by `qk_cosine`) = the kernels runner's window path.
 
     The res-post-norm wiring is checked exactly with a zero residual: the norm divides by the attention output's own
     spread, so it scales any fp16 difference of the attention up (dim 60: 4 ulps -> 0.03).
     """
+    from fastforks._optimize import conv_ops  # noqa: PLC0415
     from fastforks.kernels.shift_windows import rearrange, reverse_residual  # noqa: PLC0415
     from fastforks.restoration.models.swin2sr import model  # noqa: PLC0415
     from fastforks.restoration.models.swin2sr.net.network_swin2sr import SwinTransformerBlock  # noqa: PLC0415
     from fastforks.shared.swin_sr import shift_mask, token_attention, window_attention  # noqa: PLC0415
 
+    # the GEMM and its tile follow the row count and round differently: the bands and the one pass get the same one
+    for name, value in (("_LINEAR_MIN", 0), ("_PAIR_MIN", (0, 0)), ("tile", lambda *_a, **_k: 0)):
+        monkeypatch.setattr(conv_ops, name, value)
     torch.manual_seed(0)
     window, (h, w) = 8, (16, 24)
     block = SwinTransformerBlock(dim, (h, w), heads, window_size=window, shift_size=shift)
@@ -117,7 +123,7 @@ def test_token_attention_matches_cosine_window_path(dim: int, heads: int, shift:
     assert torch.equal(post, block.norm1(plain))
     bare = token_attention.residual_attention(block, x, x, (h, w), post_norm=block.norm1, residual=False)
     assert torch.equal(bare, post)  # `x` left to the MLP kernel's fold
-    with torch.inference_mode():  # large images: bands (`addmm(out=)`, no autograd), one window row each
+    with torch.inference_mode():  # large images: bands (`linear(out=)`, no autograd), one window row each
         one_pass = token_attention.residual_attention(block, x, x, (h, w))
         banded = token_attention._banded(block, x, x, (h, w), 1, torch.empty_like(x), None, None)
         plain = token_attention._banded(block, x, zero, (h, w), 1, torch.empty_like(x), None, None)

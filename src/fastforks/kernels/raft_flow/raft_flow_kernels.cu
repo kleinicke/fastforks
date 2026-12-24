@@ -5,17 +5,9 @@
 #include <cuda_fp16.h>
 #include <stdint.h>
 #include <limits.h>
+#include "tensor_core.h"
 
 #define GRID_STRIDE(i, n) for (long long i = (long long)blockIdx.x * blockDim.x + threadIdx.x; i < (n); i += (long long)blockDim.x * gridDim.x)
-
-// ---------------------------------------------------------------------------------------------------------------
-// Input: float32 planar [3, H, W] (already scaled to [-1, 1] and padded by the runner) -> fp16 NHWC, 3 channels.
-extern "C" __global__ void prep_image(const float* __restrict__ src, __half* __restrict__ dst, long long P) {
-    GRID_STRIDE(i, P) {
-#pragma unroll
-        for (int c = 0; c < 3; ++c) dst[i * 3 + c] = __float2half(src[c * P + i]);
-    }
-}
 
 // ---------------------------------------------------------------------------------------------------------------
 // InstanceNorm (as the `raft` library). Pass 1: per (pixel chunk, channel) fp32 sums of (x - a) and (x - a)^2 around
@@ -116,40 +108,6 @@ extern "C" __global__ void in_apply(const __half* x, const float* __restrict__ s
             o[k] = a;
         }
         *reinterpret_cast<uint4*>(out + i) = *reinterpret_cast<const uint4*>(o);
-    }
-}
-
-// ---------------------------------------------------------------------------------------------------------------
-// Per-channel affine + activation of an NHWC slice y (C % 8 == 0), written to slice o and optionally also to slice o2:
-//   v = y * s[c] + t[c]   (s == nullptr: scale 1; t == nullptr: shift 0), fp32 math, rounded to fp16
-//   mode 0: v      1: relu(v)      2: tanh(v)      3: relu(fp16(relu(v)) + r)   (residual r: a slice, fp16 add)
-extern "C" __global__ void affine_act(const __half* y, int ystride, __half* o, int ostride, __half* o2, int o2stride,
-                                      const float* __restrict__ s, const float* __restrict__ t,
-                                      const __half* __restrict__ r, int rstride, long long P, int C, int mode) {
-    const int CV = C / 8;
-    GRID_STRIDE(i, P * CV) {
-        long long p = i / CV;
-        int c0 = (int)(i % CV) * 8;
-        uint4 yv = *reinterpret_cast<const uint4*>(y + p * ystride + c0);
-        const __half* yh = reinterpret_cast<const __half*>(&yv);
-        uint4 rv = make_uint4(0, 0, 0, 0);
-        if (mode == 3) rv = *reinterpret_cast<const uint4*>(r + p * rstride + c0);
-        const __half* rh = reinterpret_cast<const __half*>(&rv);
-        __align__(16) __half out[8];
-#pragma unroll
-        for (int k = 0; k < 8; ++k) {
-            int c = c0 + k;
-            float v = __half2float(yh[k]);
-            if (s) v *= s[c];
-            if (t) v += t[c];
-            if (mode == 1) v = fmaxf(v, 0.f);
-            else if (mode == 2) v = tanhf(v);
-            __half hv = __float2half(mode == 3 ? fmaxf(v, 0.f) : v);
-            if (mode == 3) hv = hrelu(__hadd(hv, rh[k]));
-            out[k] = hv;
-        }
-        *reinterpret_cast<uint4*>(o + p * ostride + c0) = *reinterpret_cast<const uint4*>(out);
-        if (o2) *reinterpret_cast<uint4*>(o2 + p * o2stride + c0) = *reinterpret_cast<const uint4*>(out);
     }
 }
 
@@ -305,25 +263,11 @@ __device__ __forceinline__ void corr_lookup_body(const __half* __restrict__ f1, 
 #define CORR_TILE_LD (CORR_TILE_KC + 8)
 #define CORR_TILE_SMEM (2 * (32 + CORR_TILE_N) * CORR_TILE_LD * 2)
 
-__device__ __forceinline__ void cp_async16(void* dst, const void* src, bool valid) {
-    const unsigned s = (unsigned)__cvta_generic_to_shared(dst);
-    asm volatile("cp.async.cg.shared.global [%0], [%1], 16, %2;\n" ::"r"(s), "l"(src), "r"(valid ? 16 : 0));
-}
-__device__ __forceinline__ void cp_async_commit() { asm volatile("cp.async.commit_group;\n" ::); }
-template <int N>
-__device__ __forceinline__ void cp_async_wait() { asm volatile("cp.async.wait_group %0;\n" ::"n"(N)); }
 __device__ __forceinline__ void ldsm_x4(unsigned (&r)[4], const __half* p) {
     const unsigned s = (unsigned)__cvta_generic_to_shared(p);
     asm volatile("ldmatrix.sync.aligned.m8n8.x4.shared.b16 {%0, %1, %2, %3}, [%4];\n"
                  : "=r"(r[0]), "=r"(r[1]), "=r"(r[2]), "=r"(r[3])
                  : "r"(s));
-}
-__device__ __forceinline__ void mma16816(float (&c)[4], const unsigned (&a)[4], unsigned b0, unsigned b1) {
-    asm volatile(
-        "mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%0, %1, %2, %3}, {%4, %5, %6, %7}, {%8, %9}, "
-        "{%0, %1, %2, %3};\n"
-        : "+f"(c[0]), "+f"(c[1]), "+f"(c[2]), "+f"(c[3])
-        : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), "r"(b0), "r"(b1));
 }
 
 template <int C, int R, int L>
@@ -390,14 +334,14 @@ __device__ __forceinline__ void corr_tile_body(const __half* __restrict__ f1, co
                 for (int c = tid; c < TP * Q; c += 256) {
                     const int r = c / Q, q = c % Q, y = ty0 + r / TW, x = tx0 + r % TW;
                     const bool v = y < h0 && x < w0;
-                    cp_async16(A + r * LD + q * 8, f1 + (v ? (long long)y * w0 + x : 0) * C + k0 + q * 8, v);
+                    cp16(A + r * LD + q * 8, f1 + (v ? (long long)y * w0 + x : 0) * C + k0 + q * 8, v);
                 }
                 for (int c = tid; c < np * Q; c += 256) {
                     const int n = c / Q, q = c % Q, gx = bx + n % bw, gy = cy + n / bw;
                     const bool v = gx >= 0 && gx < wl && gy >= 0 && gy < hl;
-                    cp_async16(B + n * LD + q * 8, lvl + (v ? (long long)gy * wl + gx : 0) * C + k0 + q * 8, v);
+                    cp16(B + n * LD + q * 8, lvl + (v ? (long long)gy * wl + gx : 0) * C + k0 + q * 8, v);
                 }
-                cp_async_commit();
+                cp_commit();
             };
             float acc[2][4][4];
 #pragma unroll
@@ -412,9 +356,9 @@ __device__ __forceinline__ void corr_tile_body(const __half* __restrict__ f1, co
             for (int kc = 0; kc < C / KC; ++kc) {
                 if (kc + 1 < C / KC) {
                     load((kc + 1) & 1, (kc + 1) * KC);
-                    cp_async_wait<1>();
+                    cp_wait<1>();
                 } else {
-                    cp_async_wait<0>();
+                    cp_wait<0>();
                 }
                 __syncthreads();
                 if (active) {
@@ -486,28 +430,15 @@ __device__ __forceinline__ void corr_tile_body(const __half* __restrict__ f1, co
     }
 }
 
-// raft-large: C = 256, radius 4 (324 channels); raft-small: C = 128, radius 3 (196 channels). blockDim = 256.
-extern "C" __global__ void __launch_bounds__(256) corr_lookup_c256_r4(const __half* f1, const __half* l0, const __half* l1,
-                                                                      const __half* l2, const __half* l3, int h0, int w0,
-                                                                      const float* coords, __half* out, int ostride,
-                                                                      float scale) {
-    corr_lookup_body<256, 4, 4, __half, false>(f1, l0, l1, l2, l3, h0, w0, coords, out, ostride, scale);
-}
+// raft-small: C = 128, radius 3, four levels (196 channels). blockDim = 256. Not called where the tiled one exists.
 extern "C" __global__ void __launch_bounds__(256) corr_lookup_c128_r3(const __half* f1, const __half* l0, const __half* l1,
                                                                       const __half* l2, const __half* l3, int h0, int w0,
                                                                       const float* coords, __half* out, int ostride,
                                                                       float scale) {
     corr_lookup_body<128, 3, 4, __half, false>(f1, l0, l1, l2, l3, h0, w0, coords, out, ostride, scale);
 }
-// MEMFOF: C = 1024, radius 4, four levels (324 channels).
-extern "C" __global__ void __launch_bounds__(256) corr_lookup_c1024_r4(const __half* f1, const __half* l0, const __half* l1,
-                                                                       const __half* l2, const __half* l3, int h0, int w0,
-                                                                       const float* coords, __half* out, int ostride,
-                                                                       float scale) {
-    corr_lookup_body<1024, 4, 4, __half, false>(f1, l0, l1, l2, l3, h0, w0, coords, out, ostride, scale);
-}
-// Tiled (tensor-core) variants of the three pyramid lookups above: grid (ceil(w0 / 8), ceil(h0 / 4)), 256 threads,
-// CORR_TILE_SMEM bytes of dynamic shared memory.
+// Tiled (tensor-core) lookups: grid (ceil(w0 / 8), ceil(h0 / 4)), 256 threads, CORR_TILE_SMEM bytes of dynamic shared
+// memory. C = 1024 (MEMFOF) and C = 256 (raft-large) with radius 4 (324 channels), C = 128 (raft-small) with radius 3.
 extern "C" __global__ void __launch_bounds__(256, 2) corr_tile_c1024_r4(const __half* f1, const __half* l0, const __half* l1,
                                                                       const __half* l2, const __half* l3, int h0, int w0,
                                                                       const float* coords, __half* out, int ostride,
@@ -627,57 +558,6 @@ extern "C" __global__ void convflow1(const float* __restrict__ coords, int H, in
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// ConvGRU gates for any hidden size HD (% 8 == 0), after a raw z|r conv (zr: [P][zs], z in [0, HD), r in [HD, 2HD)):
-// z = sigmoid(zr + b) written back into zr[:HD]; rh = sigmoid(r + b) * h written into the rh slice (stride hs, as h).
-extern "C" __global__ void gru_zr(__half* zr, int zs, const float* __restrict__ b, const __half* __restrict__ h,
-                                  __half* __restrict__ rh, int hs, long long P, int HD) {
-    const int CV = HD / 8;
-    GRID_STRIDE(i, P * CV) {
-        const long long p = i / CV;
-        const int c = (int)(i % CV) * 8;
-        const uint4 zv = *reinterpret_cast<const uint4*>(zr + p * zs + c);
-        const uint4 rv = *reinterpret_cast<const uint4*>(zr + p * zs + HD + c);
-        const uint4 hv = *reinterpret_cast<const uint4*>(h + p * hs + c);
-        const __half *zh = reinterpret_cast<const __half*>(&zv), *rr = reinterpret_cast<const __half*>(&rv);
-        const __half* hh = reinterpret_cast<const __half*>(&hv);
-        __align__(16) __half oz[8], orh[8];
-#pragma unroll
-        for (int k = 0; k < 8; ++k) {
-            const float zp = __half2float(__float2half(__half2float(zh[k]) + b[c + k]));
-            const float rp = __half2float(__float2half(__half2float(rr[k]) + b[HD + c + k]));
-            oz[k] = __float2half(1.f / (1.f + __expf(-zp)));
-            orh[k] = __hmul(__float2half(1.f / (1.f + __expf(-rp))), hh[k]);
-        }
-        *reinterpret_cast<uint4*>(zr + p * zs + c) = *reinterpret_cast<const uint4*>(oz);
-        *reinterpret_cast<uint4*>(rh + p * hs + c) = *reinterpret_cast<const uint4*>(orh);
-    }
-}
-
-// State update after a raw q conv (q: [P][HD]): h = h + z (tanh(q + b) - h) in place in the h slice, optionally also
-// into a packed copy h2 ([P][HD]).
-extern "C" __global__ void gru_update(const __half* __restrict__ q, const float* __restrict__ b, const __half* __restrict__ zr,
-                                      int zs, __half* h, int hs, __half* h2, long long P, int HD) {
-    const int CV = HD / 8;
-    GRID_STRIDE(i, P * CV) {
-        const long long p = i / CV;
-        const int c = (int)(i % CV) * 8;
-        const uint4 qv = *reinterpret_cast<const uint4*>(q + p * HD + c);
-        const uint4 zv = *reinterpret_cast<const uint4*>(zr + p * zs + c), hv = *reinterpret_cast<const uint4*>(h + p * hs + c);
-        const __half *qh = reinterpret_cast<const __half*>(&qv), *zh = reinterpret_cast<const __half*>(&zv);
-        const __half* hh = reinterpret_cast<const __half*>(&hv);
-        __align__(16) __half o[8];
-#pragma unroll
-        for (int k = 0; k < 8; ++k) {
-            const float qq = tanhf(__half2float(__float2half(__half2float(qh[k]) + b[c + k])));
-            const float hf = __half2float(hh[k]), z = __half2float(zh[k]);
-            o[k] = __float2half(hf + z * (qq - hf));
-        }
-        *reinterpret_cast<uint4*>(h + p * hs + c) = *reinterpret_cast<const uint4*>(o);
-        if (h2) *reinterpret_cast<uint4*>(h2 + p * HD + c) = *reinterpret_cast<const uint4*>(o);
-    }
-}
-
-// ---------------------------------------------------------------------------------------------------------------
 // Flow head output conv (3x3, FH -> 2, padding 1) fused with the coords update: coords[p] += fp16(b + conv(fh)).
 // fh: packed [P][FH] (relu already applied); w: KRSC fp16 [2][3][3][FH]; b: fp16 [2]. One warp per pixel, each lane
 // covers FH / 32 channels (8 or 4), then a warp reduction.
@@ -788,149 +668,5 @@ extern "C" __global__ void upsample_bilinear(const float* __restrict__ coords, i
             const float v = h0l * (w0l * f(q00) + w1l * f(q01)) + h1l * (w0l * f(q10) + w1l * f(q11));
             out[(long long)c * H * W + i] = 8.f * v;
         }
-    }
-}
-
-// ---------------------------------------------------------------------------------------------------------------
-// SEA-RAFT ConvNeXt block front: 7 x 7 depthwise conv (zero padding 3, fp32 bias) of C channels of a slice x (pixel
-// stride xs), rounded to fp16 as the autocast conv output, then LayerNorm over the C channels in fp32 (two-pass,
-// weight g, bias be, eps) -> packed fp16 out [P][C]. w: fp32 [49][C] (tap-major). Block (C / 8, DW_ROWS): one thread
-// per 8 channels of DW_TX consecutive pixels of one row, so each input vector is loaded once per tap row.
-#define DW_TX 8
-#define DW_ROWS 4
-template <int C>
-__device__ __forceinline__ void dwconv7_ln_body(const __half* __restrict__ x, int xs, int H, int W,
-                                                const float* __restrict__ w, const float* __restrict__ b,
-                                                const float* __restrict__ g, const float* __restrict__ be, float eps,
-                                                __half* __restrict__ out) {
-    constexpr int CV = C / 8;
-    __shared__ float red[DW_ROWS][DW_TX][CV];
-    __shared__ float stat[DW_ROWS][DW_TX];
-    const int cv = threadIdx.x, ty = threadIdx.y, c0 = cv * 8;
-    const int spr = (W + DW_TX - 1) / DW_TX;
-    const long long seg = (long long)blockIdx.x * DW_ROWS + ty;
-    const bool live = seg < (long long)H * spr;
-    const int y = live ? (int)(seg / spr) : 0, x0 = live ? (int)(seg % spr) * DW_TX : 0;
-    float acc[DW_TX][8];
-#pragma unroll
-    for (int o = 0; o < DW_TX; ++o)
-#pragma unroll
-        for (int k = 0; k < 8; ++k) acc[o][k] = b[c0 + k];
-    if (live) {
-#pragma unroll 1
-        for (int ky = 0; ky < 7; ++ky) {
-            const int iy = y + ky - 3;
-            if (iy < 0 || iy >= H) continue;
-            float wr[7][8];
-#pragma unroll
-            for (int kx = 0; kx < 7; ++kx) {
-                const float4 w0 = *reinterpret_cast<const float4*>(w + (ky * 7 + kx) * C + c0);
-                const float4 w1 = *reinterpret_cast<const float4*>(w + (ky * 7 + kx) * C + c0 + 4);
-                wr[kx][0] = w0.x; wr[kx][1] = w0.y; wr[kx][2] = w0.z; wr[kx][3] = w0.w;
-                wr[kx][4] = w1.x; wr[kx][5] = w1.y; wr[kx][6] = w1.z; wr[kx][7] = w1.w;
-            }
-#pragma unroll
-            for (int ix = 0; ix < DW_TX + 6; ++ix) {
-                const int gx = x0 + ix - 3;
-                if (gx < 0 || gx >= W) continue;
-                const uint4 v = *reinterpret_cast<const uint4*>(x + ((long long)iy * W + gx) * xs + c0);
-                const __half* hv = reinterpret_cast<const __half*>(&v);
-                float f[8];
-#pragma unroll
-                for (int k = 0; k < 8; ++k) f[k] = __half2float(hv[k]);
-#pragma unroll
-                for (int kx = 0; kx < 7; ++kx) {
-                    const int o = ix - kx;
-                    if (o < 0 || o >= DW_TX) continue;
-#pragma unroll
-                    for (int k = 0; k < 8; ++k) acc[o][k] = fmaf(f[k], wr[kx][k], acc[o][k]);
-                }
-            }
-        }
-    }
-    // fp16 rounding of the conv output, then the mean
-#pragma unroll
-    for (int o = 0; o < DW_TX; ++o) {
-        float s = 0.f;
-#pragma unroll
-        for (int k = 0; k < 8; ++k) {
-            acc[o][k] = __half2float(__float2half(acc[o][k]));
-            s += acc[o][k];
-        }
-        red[ty][o][cv] = s;
-    }
-    __syncthreads();
-    if (cv < DW_TX) {
-        float s = 0.f;
-        for (int i = 0; i < CV; ++i) s += red[ty][cv][i];
-        stat[ty][cv] = s / (float)C;
-    }
-    __syncthreads();
-#pragma unroll
-    for (int o = 0; o < DW_TX; ++o) {
-        const float m = stat[ty][o];
-        float s = 0.f;
-#pragma unroll
-        for (int k = 0; k < 8; ++k) s += (acc[o][k] - m) * (acc[o][k] - m);
-        red[ty][o][cv] = s;
-    }
-    __syncthreads();
-    float mean[DW_TX];
-#pragma unroll
-    for (int o = 0; o < DW_TX; ++o) mean[o] = stat[ty][o];
-    __syncthreads();
-    if (cv < DW_TX) {
-        float s = 0.f;
-        for (int i = 0; i < CV; ++i) s += red[ty][cv][i];
-        stat[ty][cv] = rsqrtf(s / (float)C + eps);
-    }
-    __syncthreads();
-    if (!live) return;
-    float gg[8], bb[8];
-#pragma unroll
-    for (int k = 0; k < 8; ++k) {
-        gg[k] = g[c0 + k];
-        bb[k] = be[c0 + k];
-    }
-#pragma unroll
-    for (int o = 0; o < DW_TX; ++o) {
-        if (x0 + o >= W) break;
-        const float r = stat[ty][o];
-        __align__(16) __half v[8];
-#pragma unroll
-        for (int k = 0; k < 8; ++k) v[k] = __float2half((acc[o][k] - mean[o]) * r * gg[k] + bb[k]);
-        *reinterpret_cast<uint4*>(out + ((long long)y * W + x0 + o) * C + c0) = *reinterpret_cast<const uint4*>(v);
-    }
-}
-extern "C" __global__ void __launch_bounds__(384 / 8 * DW_ROWS) dwconv7_ln_384(
-    const __half* x, int xs, int H, int W, const float* w, const float* b, const float* g, const float* be, float eps,
-    __half* out) {
-    dwconv7_ln_body<384>(x, xs, H, W, w, b, g, be, eps, out);
-}
-
-// x = [relu]((x + bias) + res) in place, eight fp16 channels per thread (each add rounds to fp16 as the separate ops
-// do); bias (C values) and res (same layout as x) may be null. `packs` = C / 8, `n8` = element count / 8.
-extern "C" __global__ void bias_res_relu8(__half* __restrict__ x, const __half* __restrict__ bias,
-                                          const __half* __restrict__ res, long long n8, int packs, int relu) {
-    GRID_STRIDE(i, n8) {
-        uint4 a = reinterpret_cast<const uint4*>(x)[i];
-        __half2* ah = reinterpret_cast<__half2*>(&a);
-        if (bias) {
-            const uint4 b = reinterpret_cast<const uint4*>(bias)[i % packs];
-            const __half2* bh = reinterpret_cast<const __half2*>(&b);
-#pragma unroll
-            for (int k = 0; k < 4; ++k) ah[k] = __hadd2(ah[k], bh[k]);
-        }
-        if (res) {
-            const uint4 r = reinterpret_cast<const uint4*>(res)[i];
-            const __half2* rh = reinterpret_cast<const __half2*>(&r);
-#pragma unroll
-            for (int k = 0; k < 4; ++k) ah[k] = __hadd2(ah[k], rh[k]);
-        }
-        if (relu) {
-#pragma unroll
-            for (int k = 0; k < 4; ++k) ah[k] = __hmax2(ah[k], __float2half2_rn(0.f));
-        }
-        reinterpret_cast<uint4*>(x)[i] = a;
     }
 }

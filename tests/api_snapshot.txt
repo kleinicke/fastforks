@@ -1518,23 +1518,18 @@ option edges.teed.cuda_graphs
 option edges.teed.safe_steps
 option edges.teed.short_side aliases detect_resolution,resolution
 option features.bioclip.fp16_accumulate
-option features.bioclip.fp32_accumulate
 option features.bioclip.stream
 option features.c_radio.fp16_accumulate
-option features.c_radio.fp32_accumulate
 option features.c_radio.stream
 option features.clip.fp16_accumulate
-option features.clip.fp32_accumulate
 option features.clip.stream
 option features.dinov2.fp16_accumulate
 option features.dinov2.stream
 option features.dinov3.fp16_accumulate
 option features.dinov3.stream
 option features.perception_encoder.fp16_accumulate
-option features.perception_encoder.fp32_accumulate
 option features.perception_encoder.stream
 option features.siglip2.fp16_accumulate
-option features.siglip2.fp32_accumulate
 option features.siglip2.stream
 option features.tipsv2.fp16_accumulate
 option features.tipsv2.stream
@@ -1644,7 +1639,6 @@ option pose.rtmo.cuda_graphs
 option pose.rtmo.score_threshold
 option pose.rtmpose.flip_test
 option pose.sapiens2_pose.flip_test
-option pose.vitpose.fp32_accumulate
 option pose.vitpose.stream
 option pose.yunet.cuda_graphs
 option pose.yunet.score_threshold

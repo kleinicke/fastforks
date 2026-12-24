@@ -9,7 +9,7 @@ Same math as `PARSeq._autoregressive` (and `forward` with one refinement), reord
   instead of embedding, normalising and projecting the whole context again.
 - The AR row of the causal mask is all visible, so no mask is built or applied.
 - Residual add + LayerNorm pairs (encoder blocks, decoder layer) go through `add_ln`: plain PyTorch in `portable`,
-  one `window_norm` pass in `kernels` (fp16; same fp16 sum, fp32 statistics).
+  one `torch_ln` pass in `kernels` (fp16; same fp16 sum, fp32 statistics).
 
 Output: `memory`, the token ids `tgt` `[B, 26]` (begin token first) and the refinement's context length.
 """
@@ -23,6 +23,8 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
+from fastforks.shared.activations import linear_gelu
+
 from .net import MAX_LENGTH, Block, DecoderLayer, PARSeq
 
 AddLN = Callable[[torch.Tensor, torch.Tensor, nn.LayerNorm], tuple[torch.Tensor, torch.Tensor]]
@@ -34,29 +36,13 @@ def torch_add_ln(x: torch.Tensor, r: torch.Tensor, norm: nn.LayerNorm) -> tuple[
     return s, norm(s)
 
 
-def window_norm_add_ln() -> AddLN:
-    """`torch_add_ln` on the published `window_norm` kernel for fp16 CUDA tokens (fp32 affine copies cached)."""
-    from fastforks.kernels import window_norm  # noqa: PLC0415 - CUDA library, kernels mode only
+def fused_add_ln(x: torch.Tensor, r: torch.Tensor, norm: nn.LayerNorm) -> tuple[torch.Tensor, torch.Tensor]:
+    """`torch_add_ln` of fp16 CUDA tokens in one `torch_ln` pass."""
+    from fastforks.kernels import torch_ln  # noqa: PLC0415 - CUDA library, kernels mode only
 
-    affine: dict[int, tuple[torch.Tensor, torch.Tensor, float]] = {}
-
-    def add_ln(x: torch.Tensor, r: torch.Tensor, norm: nn.LayerNorm) -> tuple[torch.Tensor, torch.Tensor]:
-        c = x.shape[-1]
-        if (
-            x.dtype != torch.float16
-            or not x.is_cuda
-            or not window_norm.supported(c)
-            or not (x.is_contiguous() and r.is_contiguous())
-        ):
-            return torch_add_ln(x, r, norm)
-        p = affine.get(id(norm))
-        if p is None:
-            p = affine[id(norm)] = (norm.weight.float().contiguous(), norm.bias.float().contiguous(), norm.eps)
-        shape = x.shape
-        s, y = window_norm.add_layer_norm(x.reshape(1, 1, -1, c), r.reshape(1, 1, -1, c), p)
-        return s.view(shape), y.view(shape)
-
-    return add_ln
+    c = x.shape[-1]
+    s, y = torch_ln.add_layer_norm(x.reshape(1, 1, -1, c), r.reshape(1, 1, -1, c), (norm.weight, norm.bias, norm.eps))
+    return s.view(x.shape), y.view(x.shape)
 
 
 class LeanDecoding:
@@ -126,7 +112,7 @@ class LeanDecoding:
             q2 = F.linear(dl.norm1(x), ca.in_proj_weight[:c], ca.in_proj_bias[:c]).view(b, h, 1, d)
             o2 = F.scaled_dot_product_attention(q2, k_mem, v_mem).reshape(b, c)
             x, n2 = self.add_ln(x, ca.out_proj(o2), dl.norm2)
-            _, y = self.add_ln(x, dl.linear2(F.gelu(dl.linear1(n2))), dec.norm)
+            _, y = self.add_ln(x, dl.linear2(linear_gelu(dl.linear1, n2)), dec.norm)
             tgt[:, j] = net.head(y).argmax(-1)
             if stop and bool((tgt == net.eos).any(-1).all()):
                 return memory, tgt, j

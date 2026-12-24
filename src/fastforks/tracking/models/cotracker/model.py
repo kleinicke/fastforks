@@ -41,11 +41,11 @@ import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.checkpoint import check_fits
-from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import override
-from fastforks.kernels import cotracker_corr, cotracker_window
-from fastforks.kernels.locotrack_sample import instance_norm_relu
+from fastforks.kernels import cotracker_corr, cotracker_window, torch_resize
+from fastforks.kernels.cudnn_hacc import route_convs
 from fastforks.shared import mlx_wrap
+from fastforks.shared.instance_norm import RELU, instance_norm, resblock_forward
 from fastforks.tracking._mlx import port as mlx_port
 from fastforks.tracking._runner import Forward, Runner
 
@@ -60,7 +60,7 @@ if TYPE_CHECKING:
 
     from fastforks.tracking._runner import Context
 
-    from .net.blocks import AttnBlock, BasicEncoder, ResidualBlock
+    from .net.blocks import AttnBlock, BasicEncoder
     from .net.cotracker import CrossAttnBlock, EfficientUpdateFormer
 
 SIZE = (384, 512)  # fixed: upstream model_resolution (H, W), the predictor's interp_shape
@@ -68,7 +68,6 @@ ITERS = 6  # fixed: upstream predictors' iterations
 SUPPORT_GRID = 6  # fixed: the offline predictor's support grid (6 x 6 frame-0 queries)
 THRESHOLD = {False: 0.9, True: 0.6}  # fixed: upstream predictors' visibility thresholds (offline, online)
 FRAME_CHUNK = 16  # fixed: memory chunking of the feature CNN, not an architecture value
-GELU, GELU_TANH = 5, 6  # fixed: fused-epilogue activation codes (fastforks._optimize.conv_ops)
 FAST_WINDOW = True  # fixed: implementation switch, not an architecture constant
 """Kernels: the correlation windows from `cotracker_window` (16-byte loads, same values)."""
 FUSED_CORRELATION = True  # fixed: implementation switch, not an architecture constant
@@ -437,7 +436,7 @@ def _updateformer(uf: EfficientUpdateFormer, in_pad: int) -> Callable[[torch.Ten
 
     One q/k/v GEMM per self-attention block, the residual adds and the GELU (tanh) in the GEMM epilogues, SDPA.
     """
-    from fastforks._optimize.conv_ops import lin  # noqa: PLC0415 - loads the fvm_conv kernels (kernels mode only)
+    from fastforks._optimize.conv_ops import GELU_TANH, lin  # noqa: PLC0415 - loads the fvm_conv kernels (kernels mode only)
 
     def mlp(m: nn.Module) -> tuple[torch.Tensor, ...]:
         fc1, fc2 = cast("nn.Linear", m.fc1), cast("nn.Linear", m.fc2)
@@ -508,38 +507,24 @@ def _updateformer(uf: EfficientUpdateFormer, in_pad: int) -> Callable[[torch.Ten
 
 
 def _encoder(enc: BasicEncoder) -> Callable[[torch.Tensor], torch.Tensor]:
-    """`BasicEncoder.forward` on channels-last fp16 maps: each InstanceNorm + ReLU one kernel, in place.
-
-    Every convolution but the last feeds an InstanceNorm (no affine), which removes its bias: the biases are skipped.
-    """
-    ones = {c: torch.ones(c, device=enc.conv1.weight.device) for c in (64, 128, 256)}  # not 96: 256 % 12 != 0
-    zeros = {c: torch.zeros(c, device=enc.conv1.weight.device) for c in ones}
-
-    def conv(m: nn.Module, x: torch.Tensor) -> torch.Tensor:
-        m = cast("nn.Conv2d", m)
-        return F.conv2d(x, m.weight, None, m.stride, m.padding)
-
-    def norm_relu(x: torch.Tensor) -> torch.Tensor:
-        c = x.shape[1]
-        if c not in ones:
-            return _inorm(x).relu_()
-        return instance_norm_relu(x, ones[c], zeros[c], 1e-5, inplace=True)
-
-    def block(blk: nn.Module, x: torch.Tensor) -> torch.Tensor:
-        blk = cast("ResidualBlock", blk)
-        y = norm_relu(conv(blk.conv2, norm_relu(conv(blk.conv1, x))))
-        if blk.downsample is None:  # x is a ReLU output: the sum of two non-negative maps needs no ReLU
-            return y.add_(x)
-        return y.add_(_inorm(conv(blk.downsample[0], x))).relu_()
+    """`BasicEncoder.forward` on channels-last fp16 maps: ReLUs and sums in the norms' passes, the resizes in place."""
+    route_convs(enc.modules(), exact=True)  # the features are matched
+    layers = (enc.layer1, enc.layer2, enc.layer3, enc.layer4)
+    wide = [layer[-1].conv2.out_channels for layer in layers]
 
     def forward(x: torch.Tensor) -> torch.Tensor:
-        size = (x.shape[2] // enc.stride, x.shape[3] // enc.stride)
-        x = norm_relu(conv(enc.conv1, x))
-        outs = []
-        for layer in (enc.layer1, enc.layer2, enc.layer3, enc.layer4):
-            x = block(layer[1], block(layer[0], x))
-            outs.append(F.interpolate(x, size, mode="bilinear", align_corners=True))
-        return enc.conv3(norm_relu(conv(enc.conv2, torch.cat(outs, 1))))
+        n, _, h, w = x.shape
+        x = instance_norm(enc.norm1, enc.conv1(x), RELU, inplace=True)
+        size, cl = (n, sum(wide), h // enc.stride, w // enc.stride), torch.channels_last
+        maps, at = None, 0
+        for layer, c in zip(layers, wide, strict=True):
+            for block in layer:
+                x = resblock_forward(block, x)
+            if maps is None:  # not before: the first layer needs the most memory
+                maps = torch.empty(size, dtype=x.dtype, device=x.device, memory_format=cl)
+            torch_resize.resize_into(maps[:, at : at + c], x, align_corners=True)
+            at += c
+        return enc.conv3(instance_norm(enc.norm2, enc.conv2(maps), RELU, inplace=True))
 
     return forward
 
@@ -552,7 +537,7 @@ class Kernels(Portable):
     def __init__(self, ctx: Context) -> None:
         """The portable network with kernel forwards (fp16 weights captured in closures)."""
         super().__init__(ctx)
-        from fastforks._optimize.conv_ops import lin  # noqa: PLC0415 - loads the fvm_conv kernels
+        from fastforks._optimize.conv_ops import GELU, lin  # noqa: PLC0415 - loads the fvm_conv kernels
 
         core = self.core
         core.net.fnet.forward = _encoder(core.net.fnet)  # ty: ignore[invalid-assignment]  # per-instance override
@@ -568,13 +553,6 @@ class Kernels(Portable):
             return lin(lin(x, w1, core.c1b, act=GELU), w2, core.c2b)
 
         core.mlp = mlp
-
-    def __call__(
-        self, frames: Callable[[int], torch.Tensor], n: int, size: tuple[int, int], queries: torch.Tensor
-    ) -> dict[str, torch.Tensor]:
-        """Tracks and visibility of the queries."""
-        with fp16_accumulate():
-            return super().__call__(frames, n, size, queries)
 
     def module(self) -> torch.nn.Module:
         """No exportable module: the transformer runs kernel launches."""

@@ -1,6 +1,6 @@
 // C-FoundationStereo-S disparity transformer (TAO's CostVolumeDisparityAttention, 'standard' q/k/v layout):
-// d_model 28, 4 heads x 7 (padded to 8 for flash SDPA), dim_feedforward 28, post-norm layers. Two kernels per layer
-// around torch's flash SDPA: tao_qkv (q|k|v projections into the padded head layout) and tao_post (out_proj + residual
+// d_model 28, 4 heads x 7 (padded to 8 for the flash kernel), dim_feedforward 28, post-norm layers. Two kernels a layer
+// around `flash_hacc.attention`: tao_qkv (q|k|v projections into the padded heads) and tao_post (out_proj + residual
 // + LN1 + FFN + residual + LN2). fp16 storage, fp32 math, fp16 rounding where torch's fp16 path rounds.
 #include <cuda_fp16.h>
 
@@ -65,8 +65,8 @@ extern "C" __global__ void __launch_bounds__(128) tao_qkv(const __half* __restri
     }
 }
 
-// x = LN2(y + W2 gelu(W1 y + b1) + b2), y = LN1(x + Wo o + bo); o = attention output in the padded (N, 4, L, 8)
-// layout. In place on x. P = [Wo 28x28 | bo | g1 | n1 | W1 28x28 | b1 | W2 28x28 | b2 | g2 | n2] (fp32).
+// x = LN2(y + W2 gelu(W1 y + b1) + b2), y = LN1(x + Wo o + bo); o = attention output, padded and laid out (N, L, 4, 8).
+// In place on x. P = [Wo 28x28 | bo | g1 | n1 | W1 28x28 | b1 | W2 28x28 | b2 | g2 | n2] (fp32).
 extern "C" __global__ void __launch_bounds__(128) tao_post(const __half* __restrict__ o, __half* x, long long T, int L,
         const float* __restrict__ P) {
     const int NP = 3 * TC * TC + 7 * TC;
@@ -81,7 +81,8 @@ extern "C" __global__ void __launch_bounds__(128) tao_post(const __half* __restr
     TAO_WARPS(t, T) {
         long long n = t / L;
         int l = (int)(t - n * L);
-        float a = on ? __half2float(o[tao_slot(n, L, l * TC + lane)]) : 0.f;
+        const int f = on ? l * TC + lane : 0, r = f % (7 * L);  // see tao_slot
+        float a = on ? __half2float(o[((n * L + r / 7) * 4 + f / (7 * L)) * 8 + r % 7]) : 0.f;
         float xv = on ? __half2float(x[t * TC + lane]) : 0.f;
         float y = r16(r16(tao_mv(Wo, a, lane) + bo[j]) + xv);
         y = r16(tao_ln(y, on, g1[j], n1[j]));

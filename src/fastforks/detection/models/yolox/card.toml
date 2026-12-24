@@ -46,7 +46,7 @@ mlx_dtypes = ["float32", "float16"]
 [modes.kernels]
 mlx_kernels = ["conv_mlx"]
 mlx_dtypes = ["float32", "float16"]
-kernels = ["cudnn_hacc", "fvm_conv", "fvm_extra", "fvm_mb", "fvm_r3"]  # the whole network through fastforks._optimize (fused conv + SiLU, residual, concat); one CUDA graph
+kernels = ["cudnn_hacc", "fvm_conv", "fvm_extra", "fvm_mb", "fvm_r3", "dw_conv", "torch_resize"]  # the whole network through fastforks._optimize (fused conv + SiLU, residual, concat); one CUDA graph
 
 [output]
 label_set = "coco-80"

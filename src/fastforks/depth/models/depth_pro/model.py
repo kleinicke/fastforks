@@ -356,9 +356,9 @@ class _KernelsNet:
         self.fov_down, self.fov_head = fov.downsample.float().to(device), fov.head.float().to(device)
         # exact GELU throughout: the tanh form's bias shifts the focal length past the golden's tolerance (in every
         # encoder: the FOV head reads the patch features too)
-        self.pvit = FusedViT(enc.patch_encoder, device, k, gelu=ACT_GELU)
-        self.ivit = FusedViT(enc.image_encoder, device, k, gelu=ACT_GELU)
-        self.fvit = FusedViT(fov.encoder[0], device, k, gelu=ACT_GELU, attn="ff", res32=True)
+        self.pvit = FusedViT(enc.patch_encoder, device, k)
+        self.ivit = FusedViT(enc.image_encoder, device, k)
+        self.fvit = FusedViT(fov.encoder[0], device, k, attn="ff", res32=True)
         self.streams = (side_stream(device, 0), side_stream(device, 1)) if streams else None
 
     def _vit(self, fv: FusedViT, cols: torch.Tensor) -> torch.Tensor:
@@ -366,7 +366,7 @@ class _KernelsNet:
         pos, cls = fv._pos_tables(24, 24)  # noqa: SLF001 - the DAv2 kernels helper's tables
         t = torch.empty((1, 577, fv.vit.embed_dim), device=self.device, dtype=torch.float16)
         t[0, 0] = cls
-        self.k.gemm(cols, fv.w_patch, fv.b_patch, res=pos, out=t[0, 1:], acc32=True)
+        self.k.gemm(cols, fv.w_patch, fv.b_patch, res=pos, out=t[0, 1:])
         for i in range(len(fv.blocks)):
             t = fv._block(i, t)  # noqa: SLF001 - in place
         return fv.vit.norm(t[0, 1:])
@@ -391,7 +391,7 @@ class _KernelsNet:
         """
         (w1, b1, _, _), (w2, b2, _, _) = prm
         k = self.k
-        t = k.conv(r.pop(), w1, b1, padding=1, act=ACT_RELU)
+        t = k.conv(r.pop(), w1, b1, padding=1, act="relu")
         y2 = torch.empty_like(t) if relu_out else None
         y = k.conv(t, w2, b2, padding=1, res=x, res2=res2, y2=y2, out=x if inplace else None)
         return y, [y2] if relu_out else []  # ty: ignore[invalid-return-type]
@@ -412,7 +412,7 @@ class _KernelsNet:
         for v in (x, x1, x2):
             s = v.shape[-1]
             cols = k.patches(v, (s, s), 16, pv.kp, _MEAN, _MEAN)[0]  # the last: the 384x384 image's patches
-            k.gemm(cols, pv.w_patch, pv.b_patch, out=e[o : o + cols.shape[0]], acc32=True)
+            k.gemm(cols, pv.w_patch, pv.b_patch, out=e[o : o + cols.shape[0]])
             o += cols.shape[0]
         pos, cls = pv._pos_tables(24, 24)  # noqa: SLF001 - the DAv2 kernels helper's tables
         t = torch.empty((self.tok.shape[0], 577, c), device=self.device, dtype=torch.float16)
@@ -477,7 +477,7 @@ class _KernelsNet:
     def _decode_tail(self, latent: torch.Tensor, feat: torch.Tensor) -> torch.Tensor:
         """Upsample the preceding decoder feature only for the rows consumed by each tail band."""
         k = self.k
-        _, source_h, source_w, channels = feat.shape
+        _, source_h, source_w, _ = feat.shape
         height, width = 2 * source_h, 2 * source_w
         latent_size = SIZE // 16
         up = height // latent_size
@@ -486,12 +486,7 @@ class _KernelsNet:
         halo = 6  # Two residual blocks and the head each apply two 3x3 convolutions.
         rows = 128
         weights, bias = self.fdec[0]
-        min_source_rows = (height % rows or rows) // 2
-        # The halo boundaries round to the latent grid (a multiple of 2 output rows). Keep the same
-        # GEMM kernel even for the shortest band, so the arithmetic matches the whole-frame shuffle.
-        banded = up % 2 == 0 and k.gemm_cfg(
-            min_source_rows * source_w, weights.shape[0], channels, ACT_NONE
-        ) == k.gemm_cfg(source_h * source_w, weights.shape[0], channels, ACT_NONE)
+        banded = up % 2 == 0  # the halo boundaries round to the latent grid (a multiple of 2 output rows)
         if not banded:
             feat = k.gemm(feat, weights, bias, shuffle=(source_h, source_w, 2, 2))
 
@@ -521,9 +516,9 @@ class _KernelsNet:
         hb = torch.empty((*feat.shape[:3], self.h0[0].shape[0] + 8), device=self.device, dtype=torch.float16)
         hb[..., -8:] = self.h0_const
         k.conv(feat, *self.h0, padding=1, out=hb[..., :-8])
-        y = k.conv(hb, *self.h1, padding=1, act=ACT_RELU)
+        y = k.conv(hb, *self.h1, padding=1, act="relu")
         del hb
-        z = k.gemm(y, *self.h2, act=ACT_RELU)
+        z = k.gemm(y, *self.h2, act="relu")
         return _pixel_shuffle(z[..., :4].float())
 
     def __call__(self, x: torch.Tensor, *, with_fov: bool) -> tuple[torch.Tensor, torch.Tensor | None]:
@@ -538,7 +533,7 @@ class _KernelsNet:
 
 
 class Kernels(Runner):
-    """`dpt_fused` kernels: fused-epilogue CUTLASS GEMMs / convs (fp16 accumulation), flash attention, NHWC fp16 maps.
+    """`dpt_fused` kernels: fused-epilogue GEMMs / convs, flash attention, NHWC fp16 maps.
 
     The image and FOV ViTs run on side streams next to the patch encoder. Converted on the CPU.
     """
@@ -565,7 +560,7 @@ class Kernels(Runner):
 _MEAN = (0.5, 0.5, 0.5)  # fixed: upstream Normalize([0.5] * 3, [0.5] * 3) (mean = std)
 
 # after the portable part: kernels-only dependencies
-from fastforks.kernels.dpt_fused import ACT_GELU, ACT_NONE, ACT_RELU, DptFused  # noqa: E402
+from fastforks.kernels.dpt_fused import DptFused  # noqa: E402
 from fastforks.kernels.dpt_fused import load as load_dpt_fused  # noqa: E402
 from fastforks.shared.depth_anything_v2.fused import (  # noqa: E402 - shared conversions
     FusedViT,

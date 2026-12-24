@@ -59,7 +59,7 @@ def test_core_wheel_has_exactly_the_permissive_families(wheels):
     assert nc, "no family outside the core wheel any more: drop fastforks-nc from dists.toml"
     assert _families(wheels["fastforks_core"]) == want - nc
     assert _families(wheels["fastforks_nc"]) == nc
-    assert not [n for n in wheels["fastforks_core"] if n.endswith(("golden.toml", ".cu"))]
+    assert not [n for n in wheels["fastforks_core"] if n.endswith(("golden.toml", ".cu", ".h"))]
 
 
 @pytest.mark.slow
@@ -77,4 +77,4 @@ def test_plain_build_has_every_family(plain_wheel):
     """TM-1: `pip install .` / `uv pip install .` from a checkout installs every model family, like `-e .`."""
     want = {f"{c.task}/{c.family}" for t in registry.TASKS for c, _ in registry.cards(t).values()}
     assert _families(plain_wheel) == want
-    assert not [n for n in plain_wheel if n.endswith(("golden.toml", ".cu"))]
+    assert not [n for n in plain_wheel if n.endswith(("golden.toml", ".cu", ".h"))]

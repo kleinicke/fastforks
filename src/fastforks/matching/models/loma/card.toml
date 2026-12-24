@@ -51,7 +51,7 @@ mps_dtypes = ["float32"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["loma_descriptor", "igev", "cutlass_conv", "cudnn_hacc", "seg_up", "fastbb", "dpt_fused"]
+kernels = ["loma_descriptor", "igev", "cudnn_hacc", "fvm_conv", "seg_up", "fastbb", "dpt_fused", "torch_ln", "flash_hacc", "dw_conv", "torch_resize"]
 kernel_targets = { fastbb = ["linux:sm_120"], dpt_fused = ["linux:sm_120"] }
 
 [[papers]]

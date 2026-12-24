@@ -107,8 +107,7 @@ def test_mmseg_kernels_graphs(monkeypatch: pytest.MonkeyPatch) -> None:
     """mmseg kernels replay a graph for a repeated small input (<= 512 x 512): == eager; larger inputs stay eager."""
     if not torch.cuda.is_available():
         pytest.skip("no CUDA")
-    monkeypatch.setattr(cudnn_hacc, "BUILD_AFTER", 0)  # plans on the first call, the graph on the second
-    monkeypatch.setattr(cudnn_hacc, "CAPTURE_AFTER", 1)
+    monkeypatch.setattr(cudnn_hacc, "CAPTURE_AFTER", 1)  # the graph on the second call
     try:
         m = segmentation.load(REFS[0], mode="kernels", device="cuda")
     except WeightsError as e:
@@ -134,3 +133,28 @@ def test_mmseg_kernels_graphs(monkeypatch: pytest.MonkeyPatch) -> None:
     assert not g.cache.graphs  # a GPU-bound input frees the small shapes' graphs (and runs eagerly)
     m.release_graphs()
     assert not g.cache.graphs
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize(
+    ("c", "zhw", "scale", "yhw"),
+    [(48, (16, 32), 2, (32, 64)), (96, (13, 17), 2, (25, 33)), (48, (7, 9), 8, (50, 70)), (18, (13, 17), 2, (25, 33))],
+)
+@pytest.mark.parametrize("relu", [False, True])
+def test_hrnet_up_add(c: int, zhw: tuple[int, int], scale: int, yhw: tuple[int, int], *, relu: bool) -> None:
+    """`seg_up.up_add` (8 or 2 channels per thread) = fp16 PyTorch `relu?(y + resize(resize(z, z * scale), y size))`."""
+    from fastforks.segmentation.models.mmseg import model as mmm  # noqa: PLC0415 - needs the GPU library
+    from fastforks.segmentation.models.mmseg import net  # noqa: PLC0415
+
+    dev = torch.device("cuda")
+    kernels.reset_fallbacks()
+    g = torch.Generator(device=dev).manual_seed(0)
+    y = torch.randn(1, c, *yhw, device=dev, generator=g).half().contiguous(memory_format=torch.channels_last)
+    z = torch.randn(1, c, *zhw, device=dev, generator=g).half().contiguous(memory_format=torch.channels_last)
+    mid = [t * scale for t in zhw]
+    ref = y + net.resize(net.resize(z, mid), yhw)
+    ref = ref.relu() if relu else ref
+    out = mmm._up_add(y, z, mid, relu=relu, inplace=False)
+    assert not kernels.fallbacks()
+    err = (out.float() - ref.float()).abs()
+    assert bool((err <= 2e-3 * (1 + ref.float().abs())).all()), err.max().item()

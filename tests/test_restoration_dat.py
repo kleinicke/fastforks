@@ -104,17 +104,15 @@ def test_interaction_strided_tokens() -> None:
 
 @pytest.mark.gpu
 @pytest.mark.parametrize("scale", [2, 3])
-@pytest.mark.parametrize("bias", [False, True])
-def test_pixel_shuffle(scale: int, *, bias: bool) -> None:
-    """One pass equals the bias add and `nn.PixelShuffle`, exactly."""
+def test_pixel_shuffle(scale: int) -> None:
+    """One pass equals `nn.PixelShuffle`, exactly."""
     from fastforks.kernels.dat_interaction import pixel_shuffle  # noqa: PLC0415
 
     g = torch.Generator(device="cuda").manual_seed(5)
     k = 24 * scale**2
     x = torch.randn(2, k, 7, 11, device="cuda", dtype=torch.float16, generator=g).to(memory_format=torch.channels_last)
-    b = torch.randn(k, device="cuda", dtype=x.dtype, generator=g) if bias else None
-    expected = torch.pixel_shuffle(x if b is None else x + b[None, :, None, None], scale)
-    got = pixel_shuffle(x, scale, b)
+    expected = torch.pixel_shuffle(x, scale)
+    got = pixel_shuffle(x, scale)
     assert got.is_contiguous(memory_format=torch.channels_last)
     assert torch.equal(got, expected)
 
@@ -122,7 +120,7 @@ def test_pixel_shuffle(scale: int, *, bias: bool) -> None:
 @pytest.mark.gpu
 @torch.inference_mode()
 def test_fused_upsampler_matches_modules() -> None:
-    """`fuse_pixelshuffle` on routed convolutions: bit-equal, a three-channel tail keeps its `nn.PixelShuffle`."""
+    """`fuse_pixelshuffle` is bit-equal; a three-channel tail keeps its `nn.PixelShuffle`."""
     from fastforks._core.patch import override  # noqa: PLC0415
     from fastforks.kernels import cudnn_hacc  # noqa: PLC0415
     from fastforks.shared.swin_sr.fused_upsample import fuse_pixelshuffle  # noqa: PLC0415
@@ -137,7 +135,7 @@ def test_fused_upsampler_matches_modules() -> None:
         override(m, cudnn_hacc.module_conv)
     expected = net(x)
     fuse_pixelshuffle(net)
-    assert [name for name, _ in net.named_parameters()] == ["0.weight", "1.bias", "2.weight", "2.bias"]
+    assert [type(m) is shuffle for m in (net[1], net[3])] == [False, True]
     assert torch.equal(net(x), expected)
 
 

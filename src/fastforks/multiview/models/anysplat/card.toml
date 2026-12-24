@@ -10,10 +10,6 @@ licence_notes = [
   "Upstream's Gaussian head file (vggt_dpt_gs_head.py) carries a stale Naver CC BY-NC-SA header from DUSt3R although the class used here is new code on the VGGT DPT head; this family reimplements that head (GSHead in model.py) and vendors none of the Naver-headed files.",
 ]
 
-limitations = [
-  "Kernels peak allocated is equal to portable, but the cuDNN workspace next to the large conv output (257 MiB in the DPT head) fragments the allocator: peak reserved is ~260 MiB above portable.",
-]
-
 [output]
 kind = "scale_invariant"  # the scene is normalised as VGGT: depth, points, translations and Gaussians share one unknown scale
 
@@ -43,7 +39,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["fastbb", "cudnn_hacc", "rope_affine", "dpt_fused", "torch_ln"]
+kernels = ["fastbb", "cudnn_hacc", "fvm_conv", "rope_affine", "dpt_fused", "torch_ln", "flash_hacc", "few_rows", "torch_resize"]
 
 [[papers]]
 title = "AnySplat: Feed-forward 3D Gaussian Splatting from Unconstrained Views"

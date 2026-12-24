@@ -18,7 +18,7 @@ from fastforks.shared.sam2.net.transformer import Attention
 @pytest.mark.parametrize("variant", model_card("sam2.1-hiera-tiny").variants, ids=lambda v: v.id)
 def test_head_dims_are_native(variant: Any) -> None:
     """Every Hiera stage doubles the width and the heads: one head dim per variant, a native flash_hacc one."""
-    assert variant.params["embed_dim"] // variant.params["num_heads"] in flash_hacc.NATIVE_DIMS
+    assert variant.params["embed_dim"] // variant.params["num_heads"] in flash_hacc.DIMS
 
 
 @pytest.mark.parametrize(("h", "w"), [(8, 8), (7, 9), (3, 5)])

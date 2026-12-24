@@ -303,7 +303,7 @@ def test_kernels_graphs_match_eager() -> None:
         eager = fastforks.load("depthsplat-small-re10k", mode="kernels", device="cuda", cuda_graphs=False)
     except WeightsError as e:
         pytest.skip(f"depthsplat weights not available: {e}")
-    assert eager._runner.graphs is None
+    assert eager._runner.graphs.cache is None
     sizes = [bench_inputs(graphed, BenchSize(h, w, 8)) for h, w in ((120, 160), (96, 200))]
     with torch.inference_mode():
         for args, kw in [sizes[0]] * 5 + [sizes[1]] * 5 + [sizes[0]]:
@@ -311,7 +311,7 @@ def test_kernels_graphs_match_eager() -> None:
             assert got.keys() == want.keys()
             for k, v in want.items():
                 torch.testing.assert_close(got[k], v, rtol=0, atol=0, msg=k)
-    graphs = graphed._runner.graphs
+    graphs = graphed._runner.graphs.cache
     assert len(graphs.graphs) == 2, f"want one graph per input size (failed: {list(graphs._failed)})"
     graphed.release_graphs()
     assert not graphs.graphs

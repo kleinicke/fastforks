@@ -25,7 +25,7 @@ from fastforks.kernels import dual_softmax, keypoint_nms
 from fastforks.matching._runner import FeatureMatcher, Forward, ImageGeometry, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import CapturedModule
-from fastforks.shared.lightglue import LightGlue, assignment, resize_long
+from fastforks.shared.lightglue import LightGlue, assignment, match_many, prepare, resize_long
 
 from .net.model import BasicLayer, XFeatModel
 from .net.xfeat import XFeat
@@ -265,6 +265,12 @@ def _maxima(_extractor: XFeat, x: torch.Tensor, threshold: float = 0.05, kernel_
     return nn.utils.rnn.pad_sequence(positions, batch_first=True)
 
 
+def _packed_matcher(net: Any, data: dict[str, dict[str, torch.Tensor]]) -> dict[str, list[torch.Tensor]]:  # noqa: ANN401
+    """LighterGlue with both images' keypoints in one forward: half the launches."""
+    out = match_many(net, [(data["image0"], data["image1"])], net.packed)[0]
+    return {"matches": [out["matches"]], "scores": [out["scores"]]}
+
+
 class Kernels(Portable):
     """IEEE FP32 dense extractor with fused BatchNorm + ReLU (from a CUDA graph), fused threshold + maxima."""
 
@@ -290,6 +296,9 @@ class Kernels(Portable):
         if self.net.matcher is not None and dev.type == "cuda" and dual_softmax.has_assignment(dev):
             # LighterGlue's head in two passes over the similarity matrix (`shared.lightglue.assignment`)
             self.net.matcher.assignment = assignment.fused
+        if self.net.matcher is not None:
+            self.net.matcher.packed = prepare(self.net.matcher)
+            override(self.net.matcher, _packed_matcher)
 
     def release_graphs(self) -> None:
         """Release captured extractor graphs."""

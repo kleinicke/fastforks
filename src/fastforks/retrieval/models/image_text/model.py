@@ -24,7 +24,6 @@ from typing import TYPE_CHECKING, Any
 import torch
 import torch.nn.functional as F
 
-from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import override
 from fastforks._core.preprocess import resize_levels
 from fastforks._core.runner import host
@@ -128,7 +127,6 @@ class Portable(Texts, Runner):
 
 
 _QUICK_GELU = 1.702  # fixed: CLIP's quick_gelu, y * sigmoid(1.702 y) = silu(1.702 y) / 1.702
-_ACT = {"quick_gelu": 3, "gelu": 5, "gelu_pytorch_tanh": 6}  # fixed: the fused epilogue's codes (SiLU, GELU, tanh GELU)
 
 
 def _w4(w: torch.Tensor) -> torch.Tensor:
@@ -155,23 +153,25 @@ class Kernels(Portable):
     """fp16: the image tower's encoder layers with fused GEMM epilogues (`fvm_conv`), replayed from a CUDA graph.
 
     Each vision encoder layer runs one qkv GEMM, SDPA, and `_optimize.conv_ops.lin` GEMMs with bias / activation
-    (CLIP's QuickGELU via rescaled SiLU, BioCLIP's GELU, SigLIP's tanh GELU) / residual epilogues, all
-    accumulating in fp16; the embeddings, the pooling and the projection are transformers' modules. The image tower
+    (CLIP's QuickGELU via rescaled SiLU, BioCLIP's GELU, SigLIP's tanh GELU) / residual epilogues;
+    the embeddings, the pooling and the projection are transformers' modules. The image tower
     after the resize runs from one CUDA graph per batch size (captured on its second call). The text tower is the
     portable one.
     """
 
     def __init__(self, ctx: Context) -> None:
         """The portable network with the fused filters attached to the vision layers; the graph cache."""
+        from fastforks._optimize.conv_ops import GELU, GELU_TANH, SILU  # noqa: PLC0415 - kernels mode only
+
         super().__init__(ctx)
         vcfg = self.net.config.vision_config
-        act = _ACT[vcfg.hidden_act]
+        act = {"quick_gelu": SILU, "gelu": GELU, "gelu_pytorch_tanh": GELU_TANH}[vcfg.hidden_act]
         for lay in self.net.vision_model.encoder.layers:
             a, m = lay.self_attn, lay.mlp
             with torch.no_grad():
                 wqkv = torch.cat([a.q_proj.weight, a.k_proj.weight, a.v_proj.weight])
                 bqkv = torch.cat([a.q_proj.bias, a.k_proj.bias, a.v_proj.bias]).half()
-                f = _QUICK_GELU if act == _ACT["quick_gelu"] else 1.0
+                f = _QUICK_GELU if act == SILU else 1.0
                 bufs = {"ff_qkv": _w4(wqkv), "ff_bqkv": bqkv, "ff_o": _w4(a.out_proj.weight)}
                 bufs |= {"ff_1": _w4(m.fc1.weight.float() * f), "ff_b1": (m.fc1.bias.float() * f).half()}
                 bufs["ff_2"] = _w4(m.fc2.weight.float() / f)
@@ -187,8 +187,7 @@ class Kernels(Portable):
 
     def _descriptor(self, x: torch.Tensor) -> torch.Tensor:
         """Normalised fp16 network input -> unit descriptors `[B, dim]` float32."""
-        with fp16_accumulate():
-            return F.normalize(_tensor(self.net.get_image_features(pixel_values=x)).float(), dim=-1)
+        return F.normalize(_tensor(self.net.get_image_features(pixel_values=x)).float(), dim=-1)
 
     def _features(self, image: torch.Tensor) -> torch.Tensor:
         x = self.pixels(image).to(self.ctx.torch_dtype)

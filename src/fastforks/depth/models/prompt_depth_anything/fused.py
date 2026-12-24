@@ -12,13 +12,17 @@ are those of `depth_anything_v2.fused`. Added here, all in dense NHWC fp16 like 
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import torch
 import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.upload import device_tensor
-from fastforks.kernels.dpt_fused import ACT_RELU, DptFused
 from fastforks.shared.depth_anything_v2.fused import FusedHead, FusedViT, _Conv, _conv
+
+if TYPE_CHECKING:
+    from fastforks.kernels.dpt_fused import DptFused
 
 __all__ = ["FusedViT", "PromptFusedHead"]
 
@@ -53,8 +57,8 @@ class PromptFusedHead(FusedHead):
         _, _, (wo, bo) = self.fusion[i]
         z = self._residual(i, x0, x1, relu)
         c0, c1, c2 = self.prompt_convs[i]
-        t = self._conv(self.k.bilinear(prompt, (z.shape[1], z.shape[2]), align_corners=False), c0, act=ACT_RELU)
-        t = self._conv(t, c1, act=ACT_RELU)
+        t = self._conv(self.k.bilinear(prompt, (z.shape[1], z.shape[2]), align_corners=False), c0, act="relu")
+        t = self._conv(t, c1, act="relu")
         self._conv(t, c2, res=z, out=z)
         del t
         return self.k.bilinear(self.k.gemm(z, wo, bo), size, align_corners=True)
@@ -91,7 +95,7 @@ class PromptFusedHead(FusedHead):
         z = self._conv(z, self.oc1)
         o = k.bilinear(z, (14 * gh, 14 * gw), align_corners=True)
         del z
-        o = self._conv(o, self.oc2, act=ACT_RELU)
+        o = self._conv(o, self.oc2, act="relu")
         return torch.sigmoid(
             F.linear(o.float(), self.w_last[None], device_tensor(self.b_last, dtype=torch.float32, device=o.device))
         )[..., 0]

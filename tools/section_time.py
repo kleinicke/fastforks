@@ -104,8 +104,7 @@ def _sections(net: Any, x: torch.Tensor) -> dict:  # noqa: ANN401 - depth-pro's 
 def _family(name: str) -> str:
     n = name.lower()
     for fam, keys in (
-        ("dpt_gemm", ("fused_gemm",)),
-        ("dpt_conv", ("fused_conv",)),
+        ("fused", ("fused_kernel",)),
         ("flash64", ("flash64", "flash_fwd", "fastbb")),
         ("layer_norm", ("layer_norm", "layernorm")),
         ("dpt_other", ("dpt_", "patches", "bilinear", "head_dot")),

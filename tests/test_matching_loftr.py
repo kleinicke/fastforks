@@ -8,8 +8,14 @@ import torch
 from fastforks import matching
 from fastforks._core import registry
 from fastforks.matching._pairs import PairCache
-from fastforks.matching.models.loftr.model import Matcher, Params, Portable, resized_size
-from fastforks.matching.models.loftr.net.loftr import FinePreprocess, LocalFeatureTransformer, sine_encoding
+from fastforks.matching.models.loftr.model import Matcher, Params, Portable, _coarse_matches, resized_size
+from fastforks.matching.models.loftr.net.loftr import (
+    FinePreprocess,
+    LocalFeatureTransformer,
+    LoFTR,
+    linear_attention,
+    sine_encoding,
+)
 
 
 def test_cards() -> None:
@@ -81,3 +87,33 @@ def test_loftr_reuse_keeps_backbone_batch_size(budget: int) -> None:
     if budget == 4_000_000:
         assert batches == [2, 1, 1]
     assert "features" not in vars(runner.net.loftr)
+
+
+@pytest.mark.gpu
+def test_window_attention_is_linear_attention() -> None:
+    if not torch.cuda.is_available():
+        pytest.skip("no CUDA")
+    from fastforks.kernels import dual_softmax  # noqa: PLC0415 - loads the kernels
+
+    torch.manual_seed(0)
+    q, k, v = (torch.randn(7, 25, 128, device="cuda").half() for _ in range(3))
+    want = linear_attention(q.float(), k.float(), v.float(), 8)
+    torch.testing.assert_close(dual_softmax.window_attention(q, k, v).float(), want, rtol=0, atol=2e-3)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("border_rm", [0, 2])
+@torch.inference_mode()
+def test_kernel_coarse_matches_are_upstreams(border_rm: int) -> None:
+    if not torch.cuda.is_available():
+        pytest.skip("no CUDA")
+    torch.manual_seed(0)
+    net = LoFTR(temp_bug_fix=True, border_rm=border_rm)
+    f0 = torch.randn(1, 12 * 20, 256, device="cuda")
+    f1 = torch.cat((f0[:, torch.randperm(240, device="cuda")], torch.randn(1, 60, 256, device="cuda")), 1)
+    want = net.coarse_matches(f0, f1, (12, 20), (15, 20))
+    rows, cols, scores = _coarse_matches(net, f0.half(), f1.half(), (12, 20), (15, 20))
+    assert len(want[0]) > 50
+    assert torch.equal(rows, want[0])
+    assert torch.equal(cols, want[1])
+    torch.testing.assert_close(scores, want[2], rtol=1e-3, atol=1e-4)

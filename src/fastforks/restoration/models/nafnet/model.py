@@ -21,9 +21,8 @@ import torch.nn.functional as F
 
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.errors import WeightsError
-from fastforks._core.half import fp16_accumulate
-from fastforks._core.patch import is_base, override
-from fastforks.kernels import cudnn_hacc, dpt_fused, nafnet_gate
+from fastforks._core.patch import override
+from fastforks.kernels import cudnn_hacc, dpt_fused, nafnet_gate, vit_gemm
 from fastforks.restoration._runner import Forward, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
@@ -261,40 +260,27 @@ def _scale_features(m: NAFBlock, x: torch.Tensor) -> torch.Tensor:
         # The same 1x1 projection is applied at every pixel. Project each valid
         # window once before replicating its boundary scores.
         kh, kw = min(h, pool.window), min(w, pool.window)
-        means = _box_mean(x, kh, kw).to(dtype=x.dtype, memory_format=torch.channels_last)
-        scores = m.sca[1](means).contiguous(memory_format=torch.channels_last)
+        scores = m.sca[1](nafnet_gate.box_mean(x, kh, kw)).contiguous(memory_format=torch.channels_last)
         return nafnet_gate.scale_replicate_(x, scores)
     return x.mul_(m.sca(x))
-
-
-def _kernel_norm(x: torch.Tensor, eps: float) -> torch.Tensor:
-    if x.shape[1] in nafnet_gate.NORM_CHANNELS:
-        return nafnet_gate.channel_norm(x, eps)
-    return _norm(x, eps)
 
 
 def _depthwise_features(m: NAFBlock, inp: torch.Tensor, fused: dpt_fused.DptFused) -> torch.Tensor:
     """Keep the complete gated map for attention, but build it with bounded 3x3 halo stripes."""
 
     def project(x: torch.Tensor) -> torch.Tensor:
-        return _pointwise(m.conv1, _kernel_norm(x, m.norm1.eps), fused)
+        return _pointwise(m.conv1, _norm(x, m.norm1.eps), fused)
 
     def gate(x: torch.Tensor) -> torch.Tensor:
         return nafnet_gate.depthwise_gate(project(x), m.gate_weight, m.conv2.bias)  # ty: ignore[invalid-argument-type]
 
-    b, c, h, w = inp.shape
+    b, _, h, w = inp.shape
     projected = m.conv1.out_channels
     max_rows = _DEPTHWISE_TILE_BYTES // (b * w * projected * inp.element_size())
     if h <= max(1, max_rows):
         return gate(inp)
     rows = max(1, max_rows - 2)  # account for the two halo rows in an interior stripe
     bands = (h + rows - 1) // rows
-    # Keep the full-frame GEMM algorithm even for the shortest stripe. The rule is monotone in the row count.
-    if fused.gemm_cfg(b * (h // bands) * w, projected, c, dpt_fused.ACT_NONE) != fused.gemm_cfg(
-        b * h * w, projected, c, dpt_fused.ACT_NONE
-    ):
-        return gate(inp)
-
     out = torch.empty((b, projected // 2, h, w), device=inp.device, dtype=inp.dtype, memory_format=torch.channels_last)
     for i in range(bands):
         start, end = i * h // bands, (i + 1) * h // bands
@@ -332,9 +318,9 @@ def _fused_block(m: NAFBlock, inp: torch.Tensor) -> torch.Tensor:
 
 def _finish_fused_gate(m: NAFBlock, y: torch.Tensor, fused: dpt_fused.DptFused) -> torch.Tensor:
     """Finish the pointwise gate and reuse its freshly computed residual as the destination."""
-    a, b = _pointwise(m.conv4, _kernel_norm(y, m.norm2.eps), fused).chunk(2, 1)
-    gated = a * b
-    del a, b
+    rows = _norm(y, m.norm2.eps).permute(0, 2, 3, 1).contiguous()
+    gated = vit_gemm.load(y.device).gemm(rows, m.conv4.weight.flatten(1), m.conv4.bias, glu=True).permute(0, 3, 1, 2)
+    del rows
     return _pointwise(m.conv5, gated, fused, y, overwrite_residual=True)
 
 
@@ -375,7 +361,7 @@ def _restore(net: NAFNet, image: torch.Tensor) -> torch.Tensor:
 class Kernels(Portable):
     """Channels-last fp16 convolutions with a fused depthwise convolution and SimpleGate."""
 
-    module = Runner.module  # fp16-accumulate convolutions are cuDNN plans, not exportable operators
+    module = Runner.module  # our kernels are not exportable operators
     _GRAPH_PIXELS = 256 * 384  # fixed: small restoration patches where replay reduces launch overhead
 
     def __init__(self, ctx: Context) -> None:
@@ -390,10 +376,11 @@ class Kernels(Portable):
                 m.register_buffer("gate_weight", weight, persistent=False)
                 if fused is None:  # custom checkpoints can have channels outside tensor-core alignment
                     override(m, _gated_block)
-                else:
-                    override(m, _fused_block)
-            elif is_base(m, torch.nn.Conv2d) and m.groups == 1:
-                override(m, cudnn_hacc.module_conv)
+                    continue
+                override(m, _fused_block)
+                for p in m.conv4.parameters():
+                    p.data = vit_gemm.swiglu_rows(p)
+        cudnn_hacc.route_convs(self.net.modules())
 
         if fused is not None:
             for i, stage in enumerate(self.net.ups):
@@ -405,12 +392,11 @@ class Kernels(Portable):
             enabled=ctx.params.cuda_graphs,
             capture_after=cudnn_hacc.capture_after(),
             one_shape=True,
-            capture_warmup=cudnn_hacc.BUILD_AFTER > 0,
+            capture_warmup=False,
         )
 
     def _restore_image(self, image: torch.Tensor) -> torch.Tensor:
-        with fp16_accumulate():
-            return self.net(image)
+        return self.net(image)
 
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """The restored batch."""

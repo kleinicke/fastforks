@@ -150,8 +150,12 @@ def _model_input(node: type[_Node]) -> tuple[tuple[str, ...], dict[str, Any]]:
         if missing:
             tip += (
                 f" Not installed: {len(missing)} more {task} models with non-commercial or GPL code (e.g."
-                f" {', '.join(missing[:3])}); they need {NC_DIST} in ComfyUI's Python (this pack's requirements.txt)."
+                f" {', '.join(missing[:3])}); they need {NC_EXTRA} in ComfyUI's Python (this pack's requirements.txt)."
             )
+    checked: dict[str, str | None] = {}
+    own = (m for m in ids if not m.startswith(_FILE))
+    if blocked := [m for m in own if registry.problems(registry.resolve_any(m)[0], checked=checked)]:
+        tip += f" Not runnable yet: {', '.join(blocked)}. {library_error(blocked[0])}"
     return tuple(entries), {"default": pick, "tooltip": "fastforks model id." + _DOWNLOAD_TIP + tip}
 
 
@@ -177,8 +181,9 @@ def backend_words(text: str) -> str:
 
 NC_ENV = registry.NONCOMMERCIAL_ENV  # the library's own switch for library users; the packs never set it
 NC_EXTRA = "fastforks-core[nc]"  # the model families with non-commercial or GPL code (dists.toml `fastforks-nc`)
-NC_DIST = "fastforks"  # the PyPI metapackage (fastforks-core[nc,libs]) the default pack installs
-_SPEC = re.compile(r"fastforks-core\[[\w,-]+\]")
+# an extra in the library's pip hints, of either package. The nodes name fastforks-core's: with an older `fastforks`
+# installed, its own extra would put the core back to that version
+_SPEC = re.compile(r"\bfastforks(?:-core)?(\[[\w,-]+\])")
 # set while a node of the commercial pack runs (`_Node.execute`): `load` refuses other models, errors name the pack
 _COMMERCIAL_RUN: contextvars.ContextVar[bool] = contextvars.ContextVar("fastforks_comfyui_commercial", default=False)
 _RUNNING: contextvars.ContextVar[type[_Node] | None] = contextvars.ContextVar("fastforks_comfyui_node", default=None)
@@ -200,7 +205,7 @@ def comfy_hint(error: fastforks.FastforksError, text: str, *, commercial_only: b
     A `pip install` of fastforks extras gets the commands for ComfyUI's Python. In the commercial pack a model of
     `fastforks-core[nc]` or with non-commercial weights gets the fastforks pack instead (`ONLY_FULL`).
     """
-    specs = list(dict.fromkeys(_SPEC.findall(text))) if "pip install" in text else []
+    specs = [f"fastforks-core{e}" for e in dict.fromkeys(_SPEC.findall(text))] if "pip install" in text else []
     licence = isinstance(error, fastforks.LicenceError) and NC_ENV in text
     if commercial_only and (NC_EXTRA in specs or licence):
         return f"In ComfyUI: this model {ONLY_FULL}."
@@ -263,7 +268,7 @@ def licence_state(*, commercial_only: bool = False) -> str:
         f" {registry.COMMERCIAL_ONLY_ENV}=1 refuses models not cleared for commercial use"
     )
     if missing:
-        spec = f'"{NC_DIST}"'
+        spec = f'"{NC_EXTRA}"'
         line += (
             f". {len(missing)} models with non-commercial or GPL code (e.g. {', '.join(missing[:3])}) are not"
             f" installed: to add them, {pip_words(spec)}"
@@ -276,6 +281,30 @@ def _only_full(mid: str) -> bool:
     if registry.task_of(mid) is not None:
         return not commercial(mid)
     return any(registry._known_models(t).get(mid.lower()) == "fastforks-nc" for t in registry.TASKS)  # noqa: SLF001
+
+
+def library_error(label: str) -> str:
+    """Why this Python cannot run a dropdown entry (a library is missing or too old) and the pip command; "": it can."""
+    if label.startswith(_FILE):
+        return ""
+    mid = model_id(label)
+    try:
+        registry.require(fastforks.model_card(mid), mid)
+    except fastforks.FastforksError as e:
+        return node_words(e, str(e))
+    return ""
+
+
+def check_model(label: str | None, node: type[_Node], *, used: bool = True) -> bool | str:
+    """ComfyUI's check of one model dropdown (`node` lists its ids): `True`, or why the value cannot run.
+
+    Any licence tag passes. `used`: this run loads the model, so the libraries it needs must be there.
+    """
+    if label is None:  # linked or absent: checked when the node runs
+        return True
+    if model_id(label) not in {model_id(e) for e in labels(node.ids())}:
+        return unlisted(label, node)
+    return (used and library_error(label)) or True
 
 
 def unlisted(label: str, node: type[_Node]) -> str:
@@ -917,8 +946,9 @@ class _Node:
 
         Accepts a listed entry, or the same id with another licence tag (workflows saved before a tag changed). For
         any other value (a workflow from another install) returns why: in fastforks-commercial a model only the
-        fastforks pack offers, else an id that is not installed or unknown. `None`: linked or absent, checked when the
-        node runs (`load`). `backend`: a listed entry, or one of an earlier version (`_OLD_BACKENDS`; `load` maps it).
+        fastforks pack offers, else an id that is not installed or unknown. A model whose libraries are missing or too
+        old returns the pip command (`library_error`). `None`: linked or absent, checked when the node runs (`load`).
+        `backend`: a listed entry, or one of an earlier version (`_OLD_BACKENDS`; `load` maps it).
         """
         if backend is not None and backend not in BACKENDS and backend not in _OLD_BACKENDS:
             return f"backend must be one of {', '.join(BACKENDS)}, got {backend!r}"
@@ -927,7 +957,7 @@ class _Node:
             return True
         entries = spec[0]
         if model in entries or model_id(model) in {model_id(e) for e in entries}:
-            return True
+            return library_error(model) or True
         return unlisted(model, cls)
 
     def execute(self, **inputs: Any) -> tuple[Any, ...]:  # noqa: ANN401 - ComfyUI's inputs
@@ -1273,7 +1303,7 @@ class Detect(_Node):
     RETURN_TYPES = ("MASK", "STRING")
     RETURN_NAMES = ("mask", "detections")
     TASK = "detection"
-    DEFAULT = "rf-detr-s-coco"
+    DEFAULT = "dfine-l-coco"  # Apache-2.0; needs no transformers, unlike RF-DETR
 
     @classmethod
     def INPUT_TYPES(cls) -> dict[str, Any]:  # noqa: N802 - ComfyUI's name
@@ -1330,12 +1360,26 @@ class Detect(_Node):
         return convert.to_mask([o[0] for o in out], _out_device()), convert.to_json([o[1] for o in out])
 
 
+POSE_STYLE = {
+    "style": (
+        ["openpose", "skeleton"],
+        {
+            "default": "openpose",
+            "tooltip": "openpose: the picture a pose ControlNet needs (OpenPose colours and joints; with whole-body"
+            " models also hands and face). skeleton: the model's own keypoints and limbs, line_width wide. Models"
+            " without the 17 COCO body points (animals, hands or faces only) always draw the skeleton.",
+        },
+    )
+}
+_WIDTH_TIP = "Limb width in pixels of the skeleton style (openpose has fixed widths)."
+
+
 class Pose(_Node):
-    """Human (or animal) keypoints, drawn as skeletons on black (pose ControlNet input) and as JSON."""
+    """Human (or animal) keypoints, drawn on black (`style` openpose: the pose ControlNet input) and as JSON."""
 
     DESCRIPTION = (
-        "Keypoints as a skeleton image and as JSON. Top-down models use the boxes of a Detect node (people; animals for"
-        " AP-10K models)."
+        "Keypoints as a pose image (style openpose: the pose ControlNet input) and as JSON. Top-down models use the"
+        " boxes of a Detect node (people; animals for AP-10K models)."
     )
     RETURN_TYPES = ("IMAGE", "STRING")
     RETURN_NAMES = ("preview", "keypoints")
@@ -1354,9 +1398,9 @@ class Pose(_Node):
                 "image": ("IMAGE",),
                 **common(cls),
                 "keypoint_threshold": ("FLOAT", {"default": 0.3, "min": 0.0, "max": 1.0, "step": 0.01}),
-                "line_width": ("INT", {"default": 4, "min": 1, "max": 64}),
+                "line_width": ("INT", {"default": 4, "min": 1, "max": 64, "tooltip": _WIDTH_TIP}),
             },
-            "optional": {"detections": ("STRING", {"forceInput": True, "tooltip": tip}), **BATCH},
+            "optional": {"detections": ("STRING", {"forceInput": True, "tooltip": tip}), **BATCH, **POSE_STYLE},
         }
 
     def run(  # noqa: PLR0913 - one argument per input
@@ -1370,6 +1414,7 @@ class Pose(_Node):
         line_width: int,
         detections: str = "",
         batch_size: int = 1,
+        style: str = "openpose",
     ) -> tuple[torch.Tensor, str]:
         """Estimate the people of every image (`batch_size` images per model call)."""
         m = load(model, backend, dtype)
@@ -1383,7 +1428,14 @@ class Pose(_Node):
 
         def finish(r: Any) -> tuple[torch.Tensor, list[dict[str, Any]]]:  # noqa: ANN401 - a pose result
             drawn = convert.draw_pose(
-                r.keypoints, r.keypoint_scores, r.skeleton, (h, w), threshold=keypoint_threshold, width=line_width
+                r.keypoints,
+                r.keypoint_scores,
+                r.skeleton,
+                (h, w),
+                threshold=keypoint_threshold,
+                width=line_width,
+                style=style,
+                names=r.keypoint_names,
             )
             return drawn, r.to_list()
 

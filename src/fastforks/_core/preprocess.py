@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     import torch.nn.functional as F
 
     from fastforks._core.cards import Io
+    from fastforks._core.model import Model
 else:
     torch = lazy("torch")
     F = lazy("torch.nn.functional")
@@ -160,21 +161,30 @@ def resize_levels(image: torch.Tensor, size: tuple[int, int], *, cubic: bool = F
     return y.float() if cpu else y.round().clamp_(0, 255)
 
 
+def resize_library(model: Model) -> Any:  # noqa: ANN401 - a kernel module or None
+    """The `lib` of `resize_crop_scale_kernel`: `torch_resize` where the model's kernels include it."""
+    if model.backend.mode != "kernels" or "torch_resize" not in model.card.kernel_libs_on(model.device):
+        return None
+    from fastforks.kernels import torch_resize  # noqa: PLC0415 - optional kernel library
+
+    return torch_resize
+
+
 def resize_crop_scale_kernel(
     x: torch.Tensor,
     io: Io,
-    lib: Any,  # noqa: ANN401 - kernel module
+    lib: Any,  # noqa: ANN401 - `resize_library`
     *,
     target: tuple[int, int] | None = None,
 ) -> torch.Tensor | None:
     """`scale(resize_crop(x, io), io)` with `torch_resize.resize_crop` (`lib`), same bits.
 
     For features, pass the patch-aligned target to resize the full image without a crop.
-    Resize and scale the requested window in one or two launches. None where it does not apply (no antialiased
-    resize, padding, a crop larger than the resize, an unsupported input).
+    Resize and scale the requested window in one or two launches. None where it does not apply (no `lib`, no
+    antialiased resize, padding, a crop larger than the resize, an unsupported input).
     """
     h, w = x.shape[-2:]
-    if io.interpolation not in ("bilinear", "bicubic"):
+    if lib is None or io.interpolation not in ("bilinear", "bicubic"):
         return None
     if target is None:
         if io.pad_square is not None or not io.resize:

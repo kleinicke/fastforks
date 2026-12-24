@@ -13,6 +13,8 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
+from fastforks.shared.activations import linear_gelu
+
 PATCH = (4, 8)  # fixed: the released models' patch size
 IMAGE = (32, 128)  # fixed: their input size
 MAX_LENGTH = 25  # fixed: max_label_length
@@ -42,7 +44,7 @@ class Mlp(nn.Module):
         self.fc2 = nn.Linear(hidden, dim)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return self.fc2(F.gelu(self.fc1(x)))
+        return self.fc2(linear_gelu(self.fc1, x))
 
 
 class Block(nn.Module):
@@ -136,7 +138,7 @@ class DecoderLayer(nn.Module):
             x = x + self.cross_attn(self.norm1(x), memory, memory, need_weights=False)[0]
         else:
             x = x + self._cross(self.norm1(x), memory_kv)
-        return x + self.linear2(F.gelu(self.linear1(self.norm2(x))))
+        return x + self.linear2(linear_gelu(self.linear1, self.norm2(x)))
 
 
 class Decoder(nn.Module):

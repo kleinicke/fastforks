@@ -17,7 +17,7 @@ from fastforks._core import arrays
 from fastforks._core.errors import FastforksError
 from fastforks._core.lazy import lazy
 
-WARMUP = 8  # calls before timing: a new size gets its cuDNN plans on the 1st or 4th call, a CUDA graph by the 6th
+WARMUP = 8  # calls before timing: a new size gets its CUDA graph by the 6th
 SLOW_S = 5.0  # a model that has warmed up for this long is launched far faster than it runs: 4 calls are enough
 
 if TYPE_CHECKING:

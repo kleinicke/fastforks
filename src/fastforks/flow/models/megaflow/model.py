@@ -10,8 +10,8 @@ RoPE fused as in the VGGT port (only the four layers the head reads are kept), h
 channels-last, the global correlation as one fp32 SDPA call (values: the pixel grid centred on the image, so no
 `[HW, HW]` matrix), the local correlation in pixel chunks (no `[HW, C, 81]` window tensor), the temporal attention
 of the update block as what it is on a pair (a length-1 sequence: `proj(v)`), no `torch.cuda.empty_cache()` per
-iteration. Kernels: the `fastbb` head-dim-64 flash kernel and the shared fast DINOv2, fp16-accumulate GEMMs, cuDNN
-fp16-accumulate convolutions and the correlation windows computed on the fly (`raft_flow`).
+iteration. Kernels: the `fastbb` head-dim-64 flash kernel and the shared fast DINOv2, fused GEMMs and
+convolutions and the correlation windows computed on the fly (`raft_flow`).
 """
 
 from __future__ import annotations
@@ -26,18 +26,18 @@ import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.checkpoint import check_fits, load_strict
-from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import override
 from fastforks._core.sampling import grid_sample
 from fastforks._core.upload import device_tensor
-from fastforks.flow._raft import coords_grid
+from fastforks.flow._raft import coords_grid, fuse_convnext
 from fastforks.flow._runner import Forward, Runner
 from fastforks.shared import mlx_wrap
+from fastforks.shared.bn_fold import fold_batchnorms
 from fastforks.shared.cuda_graphs import TunablePairGraph
-from fastforks.shared.depth_anything_v2 import FastViT, vit_large
-from fastforks.shared.qk_affine import FusedRotary, cached_qk_affine, rotary_block
+from fastforks.shared.qk_affine import RotaryKernels, RotaryViT, token_positions
 from fastforks.shared.sine_position import add_uv_position_, eager_uv
 
+from .net.layer import BasicBlock
 from .net.megaflow import MegaFlow, slice_expand_and_flatten
 from .net.model_utils import create_uv_grid, position_grid_to_embed, upsample_flow_with_mask
 from .params import Params
@@ -47,7 +47,6 @@ if TYPE_CHECKING:
 
     from fastforks._core.kernels import CubinModule
     from fastforks.flow._runner import Context
-    from fastforks.kernels.dpt_fused import DptFused
 
 PATCH = 14  # fixed: the ViT patch size
 WIDTH = 952  # fixed: upstream `fix_width`, the aggregator's trained input width
@@ -66,6 +65,7 @@ def _net(ctx: Context) -> MegaFlow:
     check_fits(net.state_dict(), sd, checkpoint)
     if direct:
         load_strict(net, sd, checkpoint, assign=True)
+        fold_batchnorms(net.backbone)
         return net.eval().requires_grad_(requires_grad=False).to(device=ctx.device, dtype=torch.float16)
     net.load_state_dict(sd)
     return net.eval().requires_grad_(requires_grad=False).to(ctx.device)
@@ -135,13 +135,12 @@ def _temporal(blk: Any, x: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - vend
     return t.permute(0, 3, 1, 2)
 
 
-class _Fast(TunablePairGraph, Runner):
+class _Fast(TunablePairGraph, RotaryViT, Runner):
     """float32: the upstream modules; float16: the fused fp16 path (see the module docstring)."""
 
     dtypes = ("float32", "float16")
     Params = Params
-    gacc = False  # fp16-accumulate GEMMs
-    rotary: FusedRotary | None = None  # kernels runners: the blocks' GEMMs and q/k norm + RoPE in fused passes
+    dinov2 = "patch_embed"
 
     def __init__(self, ctx: Context) -> None:
         """Build the network; for float16 convert it."""
@@ -162,7 +161,6 @@ class _Fast(TunablePairGraph, Runner):
         ):
             msg = "MegaFlow fast path: unexpected network structure"
             raise ValueError(msg)
-        self._aff: dict[int, tuple[torch.Tensor, torch.Tensor]] = {}
         self.lookup: Callable[..., torch.Tensor] | None = None
         if not self.fp16:
             return
@@ -172,33 +170,6 @@ class _Fast(TunablePairGraph, Runner):
         override(net.flow_head, _pos_embed, "_apply_pos_embed")
 
     # ------------------------------------------------------------------------------------------------ aggregator
-    def patch_tokens(self, x: torch.Tensor) -> torch.Tensor:
-        """DINOv2 patch tokens `[B*S, P, C]` (fp16) of normalised fp16 images."""
-        return self.net.patch_embed(x)["x_norm_patchtokens"]
-
-    def attention(self, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, scale: float) -> torch.Tensor:
-        """`[B, N, heads, 64]` q / k / v -> `[B, N, heads * 64]`."""
-        b, n, h, d = q.shape
-        o = F.scaled_dot_product_attention(q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2), scale=scale)
-        return o.transpose(1, 2).reshape(b, n, h * d)
-
-    def qk_affine(self, a: Any) -> tuple[torch.Tensor, torch.Tensor]:  # noqa: ANN401 - vendored Attention
-        return cached_qk_affine(a, self._aff)
-
-    def rope_tables(self, pos: torch.Tensor, b: int, s: int, p: int) -> tuple[torch.Tensor, torch.Tensor]:
-        """Per-token RoPE tables `[B, S*P, 1, 1, 64]`: cos and sign-folded sin (rot(x) = swap(x) * sign)."""
-        rope: Any = self.net.rope
-        cc, sc = rope._compute_frequency_components(32, p + 1, pos.device, torch.float16)  # noqa: SLF001 - pos <= p
-        q = pos.view(b, s * p, 2)
-        cos = torch.cat([F.embedding(q[..., 0], cc), F.embedding(q[..., 1], cc)], -1)
-        sgn = device_tensor([-1.0] * 16 + [1.0] * 16, device=pos.device, dtype=torch.float16).repeat(2)
-        sin = torch.cat([F.embedding(q[..., 0], sc), F.embedding(q[..., 1], sc)], -1) * sgn
-        return cos[:, :, None, None], sin[:, :, None, None]
-
-    def block(self, blk: Any, x: torch.Tensor, tab: tuple[torch.Tensor, torch.Tensor]) -> torch.Tensor:  # noqa: ANN401 - vendored Block
-        """Apply the shared rotary block with this runner's attention implementation."""
-        return rotary_block(blk, x, tab, attention=self.attention, affine=self.qk_affine, fused=self.rotary)
-
     def aggregate(self, x: torch.Tensor, b: int) -> list[torch.Tensor | None]:
         """Upstream `extract_feature` in fp16 on `[B*2, 3, h, w]`: the token lists of `LAYERS` (others `None`)."""
         net: Any = self.net
@@ -206,11 +177,9 @@ class _Fast(TunablePairGraph, Runner):
         pt = self.patch_tokens(x)
         c = pt.shape[-1]
         tokens = torch.cat([slice_expand_and_flatten(net.register_token, b, s), pt], 1)
-        pos = net.position_getter(b * s, x.shape[-2] // PATCH, x.shape[-1] // PATCH, device=x.device) + 1
-        pos = torch.cat([torch.zeros(b * s, net.patch_start_idx, 2, device=x.device, dtype=pos.dtype), pos], 1)
         p = tokens.shape[1]
-        tg = self.rope_tables(pos, b, s, p)  # global view
-        tf = (tg[0].view(b * s, p, 1, 1, -1), tg[1].view(b * s, p, 1, 1, -1))  # frame view
+        pos = token_positions(net, b * s, x.shape[-2] // PATCH, x.shape[-1] // PATCH, x.device)
+        tf, tg = self.rope_tables(net.rope, pos, b)
         out: list[torch.Tensor | None] = [None] * len(net.frame_blocks)
         for i in range(max(LAYERS) + 1):
             tokens = self.block(net.frame_blocks[i], tokens.view(b * s, p, c), tf)
@@ -250,8 +219,7 @@ class _Fast(TunablePairGraph, Runner):
         # Run the full-size CNN before retaining the transformer's intermediate tokens.
         cnn = net.backbone(x.half().contiguous(memory_format=torch.channels_last))
         del x
-        with self.accumulate():
-            toks = self.aggregate(xr.half(), b)
+        toks = self.aggregate(xr.half(), b)
         feats = net.flow_head(
             toks, images=xr.view(b, 2, 3, rh, WIDTH), patch_start_idx=net.patch_start_idx, cnn_features=cnn
         )
@@ -276,9 +244,6 @@ class _Fast(TunablePairGraph, Runner):
             raise ValueError(msg)
         del hid, inp, corr_fn
         return upsample_flow_with_mask(flow, mask.float(), upsample_factor=UP)
-
-    def accumulate(self) -> contextlib.AbstractContextManager[None]:
-        return fp16_accumulate() if self.gacc else contextlib.nullcontext()
 
     def forward(self, image1: torch.Tensor, image2: torch.Tensor) -> torch.Tensor:
         """Flow `[B, 2, H, W]` of a padded, normalised batch."""
@@ -310,22 +275,6 @@ class Portable(_Fast):
         return Forward(self.net, lambda _net, image1, image2: self.forward(image1, image2))
 
 
-def _fast_patch_embed(pe: nn.Module, attn: str, fused: DptFused) -> FastViT:
-    """The aggregator's DINOv2 (ViT-L/14, 4 registers) rebuilt as the shared ViT -> fast fp16 path (`fastbb` flash)."""
-    with torch.device("meta"):
-        vit = vit_large(
-            img_size=518,
-            patch_size=PATCH,
-            num_register_tokens=4,
-            interpolate_antialias=True,
-            interpolate_offset=0.0,
-            block_chunks=0,
-            init_values=1.0,
-        )
-    vit.load_state_dict(pe.state_dict(), strict=True, assign=True)
-    return FastViT(vit.eval(), attn, None, fused=fused)
-
-
 def _kernel_lookup(k: CubinModule, f0: torch.Tensor, f1: torch.Tensor) -> Callable[[torch.Tensor], torch.Tensor]:
     """The 9 x 9 correlation window computed on the fly by `raft_flow`'s lookup: O(HW) memory, no window tensor.
 
@@ -337,40 +286,29 @@ def _kernel_lookup(k: CubinModule, f0: torch.Tensor, f1: torch.Tensor) -> Callab
     return single_level_lookup(k, f0, f1)
 
 
-class Kernels(_Fast):
-    """`fastbb` flash attention + fast DINOv2, fp16-accumulate GEMMs and convs, on-the-fly correlation windows."""
-
-    gacc = True
+class Kernels(RotaryKernels, _Fast):
+    """`fastbb` flash attention + fast DINOv2, fused GEMMs and convs, on-the-fly correlation windows."""
 
     def __init__(self, ctx: Context) -> None:
         """Build the network, convert it and bind the kernels."""
         super().__init__(ctx)
-        from fastforks.kernels import cudnn_hacc, fastbb, raft_flow  # noqa: PLC0415 - kernels only
+        from fastforks.kernels import cudnn_hacc, raft_flow  # noqa: PLC0415 - kernels only
+        from fastforks.shared.cnn_kernels.raft import prepare_motion  # noqa: PLC0415
 
-        fastbb.load(ctx.device)
-        self.rotary = FusedRotary(ctx.device)
-        self.flash, self.check_flash64 = fastbb.Flash64("hh"), fastbb.check_flash64
-        cudnn_hacc.load(ctx.device)
         net: Any = self.net
-        self.patch_embed = _fast_patch_embed(net.patch_embed, "hh", self.rotary.dpt)
-        net.patch_embed = nn.Identity().eval()  # the fast copy owns the weights now
-        if sum(cudnn_hacc.route_convs(m) for m in (net.flow_head, net.backbone)) == 0:
-            msg = "MegaFlow kernels: no conv routed through cudnn_hacc"
-            raise RuntimeError(msg)
+        for m in net.backbone.modules():
+            if isinstance(m, BasicBlock):
+                override(m, cudnn_hacc.raft_block)
+        cudnn_hacc.join_act(net.backbone)
+        cudnn_hacc.join_act(net.refine.flow_head)
+        for block in net.refine.refine:
+            fuse_convnext(block, self.rotary.dpt)
         c1 = net.refine.encoder.convc1  # the kernel's window is x-offset major: transpose the input channels
         side = 2 * RADIUS + 1
         c1.weight.data = c1.weight.data.view(-1, side, side, 1, 1).transpose(1, 2).reshape(c1.weight.shape).contiguous()
+        prepare_motion(net.refine.encoder)
+        self.route_convs(net.flow_head, net.backbone, net.refine, net.refine_proj)
         self.raft = raft_flow.load(ctx.device)
-
-    def patch_tokens(self, x: torch.Tensor) -> torch.Tensor:
-        """The shared fast DINOv2 (`FastViT`) on the aggregator's patch embed weights."""
-        return self.patch_embed.get_intermediate_layers(x, 1)[0]
-
-    def attention(self, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, scale: float) -> torch.Tensor:
-        """`fastbb` flash64 (fp16 in / out, fp16 P.V accumulation) on strided `[B, N, heads, 64]` views."""
-        b, n, h, d = q.shape
-        self.check_flash64(q, k, v)
-        return self.flash(q, k, v, scale).view(b, n, h * d)
 
     def correlate(self, f0: torch.Tensor, f1: torch.Tensor) -> Callable[[torch.Tensor], torch.Tensor]:
         """The windows from the `raft_flow` lookup kernel."""

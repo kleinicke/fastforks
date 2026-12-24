@@ -2,13 +2,13 @@
 
 What runs where (everything else is the portable math, in PyTorch):
 
-- feature encoder: one image at a time (half the activations of a batch of 2), fp16 channels-last; convs as
-  fp16-accumulate cuDNN graphs (`cudnn_hacc`); the instance norms (fp32 statistics), their ReLUs and the residual
+- feature encoder: one image at a time (half the activations of a batch of 2), fp16 channels-last; convs on
+  the fused conv (`cudnn_hacc`); the instance norms (fp32 statistics), their ReLUs and the residual
   adds are fastbb passes; the conv biases in front of an instance norm are dropped (the norm removes them); the
   3-channel image is zero-padded to 8
 - correlation: one `crestereo.agcl_corr` kernel per iteration (warp + 4-group 3 x 3 / 1 x 9 correlation, with the
   learned offsets at 1/16 and 1/8), fp16 features, fp32 flow / offsets / sampling positions
-- update block: CUTLASS convs with fused epilogues (`cutlass_conv`); the motion encoder writes into the GRU input
+- update block: convs with fused epilogues (`fvm_conv`, `gru_conv`); the motion encoder writes into the GRU input
   buffers `[h | motion]` / `[r*h | motion]` (`flow_pack` puts the flow tail there); the GRU context convs (input
   channels 128:256, constant within a stage, with the biases) run once per stage; the z|r conv computes the gates
   and r*h in its epilogue, the q conv the state update (in place, plus the copy into the next z|r input)
@@ -27,10 +27,9 @@ from torch import nn
 
 from fastforks._core.kernels import linear
 from fastforks.kernels import crestereo as crestereo_kernels
-from fastforks.kernels import fastbb
-from fastforks.kernels.cutlass_conv import ConvEpiArgs
+from fastforks.kernels import fastbb, gru_conv
 from fastforks.shared import cnn_kernels
-from fastforks.shared.cnn_kernels import ACT, CL, conv_ep, conv_fused, conv_raw, cutlass, fused_cfg, prepare_convs
+from fastforks.shared.cnn_kernels import ACT, CL, conv_ep, conv_raw, prepare_convs
 
 from ..portable import _attention, _resize
 
@@ -132,10 +131,17 @@ class Engine:
             **_gru_convs(ub.gru),
         }
         self.c: Any = nn.ModuleDict(convs).to(device)
-        prepare_convs(self.c)
-        # used as they are: encoder (cuDNN, batch 2), offsets, motion encoder, flow head, mask head
-        prepare_convs(net.fnet, fuse=False)
-        for m in (net.conv_offset_8, net.conv_offset_16, enc.convc2, enc.convf2, ub.flow_head, ub.mask):
+        # derived convs, then those used as they are: encoder, offsets, motion encoder, flow head, mask head
+        for m in (
+            self.c,
+            net.fnet,
+            net.conv_offset_8,
+            net.conv_offset_16,
+            enc.convc2,
+            enc.convf2,
+            ub.flow_head,
+            ub.mask,
+        ):
             prepare_convs(m)
 
     # ------------------------------------------------------------------------------------------------ encoder
@@ -172,15 +178,6 @@ class Engine:
         return conv_ep(f.conv2, y)
 
     # ------------------------------------------------------------------------------------------------ update
-    @staticmethod
-    def _into(
-        m: nn.Module, x: torch.Tensor, out: tuple[torch.Tensor, int], out2: tuple[torch.Tensor, int] | None = None
-    ) -> None:
-        """relu(conv + bias) written into channel slices of wider buffers (CUTLASS epilogue)."""
-        if conv_fused(m, x, None, m._bias32, RELU, out=out, out2=out2) is None:
-            msg = f"cutlass_conv: geometry {tuple(x.shape)} * {tuple(m.weight.shape)} not supported"
-            raise RuntimeError(msg)
-
     def _offset(self, conv: nn.Module, fmap: torch.Tensor, rng: float) -> torch.Tensor:
         """`range * (sigmoid(conv_offset(fmap)) - 0.5) * 2`, fp32 NCHW `[1, 18, h, w]`."""
         return (rng * (torch.sigmoid(conv_ep(conv, fmap).float()) - 0.5) * 2.0).contiguous()
@@ -199,7 +196,7 @@ class Engine:
 
         `hidden` (channels-last) is the GRU state and is updated in place.
         """
-        c, ub, k = self.c, self.net.update_block, self.k
+        c, ub, k, gru = self.c, self.net.update_block, self.k, gru_conv.load(hidden.device)
         _, _, h, w = hidden.shape
         p = h * w
 
@@ -210,34 +207,25 @@ class Engine:
         net = hidden.contiguous(memory_format=CL)  # updated in place: no caller reads `hidden` after the stage
         hx[:, :HD] = net
         ctx = {d: conv_ep(c[f"ctx{d}"], inp) for d in (1, 2)}  # [1, 384]: z | r | q context terms
-        cfg = fused_cfg(p)
         corr_grid = linear(p * 32)
         flow = flow.float().contiguous().clone()
         _check_agcl(fmap1, fmap2, flow, extra)
         for itr in range(iters):
             k.launch("agcl_corr", *corr_grid, fmap1, fmap2, flow, extra, corr, 1, h, w, CORR_CH, int(itr % 2 == 1))
             cor = conv_ep(c["convc1"], corr, act=RELU)
-            self._into(ub.encoder.convc2, cor, (cf, 0))
+            conv_ep(ub.encoder.convc2, cor, act=RELU, out=cf)
             del cor  # free before the next temporaries (peak memory)
             k.launch("flow_pack", *linear(p), flow, f8, None, None, 1, p, 2 * HD)
             flo = conv_ep(c["convf1"], f8, act=RELU)
-            self._into(ub.encoder.convf2, flo, (cf, 192))
+            conv_ep(ub.encoder.convf2, flo, act=RELU, out=cf[:, 192:])
             del flo
-            self._into(c["motion"], cf, (hx, HD), (rhx, HD))
+            conv_ep(c["motion"], cf, act=RELU, out=hx[:, HD:], copy=rhx[:, HD:])
             k.launch("flow_pack", *linear(p), flow, None, hx, rhx, 1, p, 2 * HD)  # motion = [conv out | flow]
             for d in (1, 2):
-                zr, q, cp = c[f"zr{d}"], c[f"q{d}"], ctx[d].data_ptr()
-                e0 = ConvEpiArgs(0, 0, cp, 3 * HD, z.data_ptr(), HD, hx.data_ptr(), 2 * HD, rhx.data_ptr())
-                e1 = ConvEpiArgs(
-                    1, 0, cp + 2 * 2 * HD, 3 * HD, z.data_ptr(), HD, net.data_ptr(), HD, None, hx.data_ptr(),
-                    None, None, None, 0, 2 * HD,
-                )  # fmt: skip
-                if not (
-                    cutlass(0, hx, zr.weight, (h, w), e0, padding=zr.padding)
-                    and cutlass(cfg, rhx, q.weight, (h, w), e1, padding=q.padding)
-                ):
-                    msg = "cutlass_conv: GRU conv geometry not supported"
-                    raise RuntimeError(msg)
+                zr, q = c[f"zr{d}"], c[f"q{d}"]
+                gru.gates(hx, zr.weight, net, z, rhx[:, :HD], ctx=ctx[d][:, : 2 * HD], padding=zr.padding)
+                outs = (net, hx[:, :HD])
+                gru.state(rhx, q.weight, net, z, outs, ctx=ctx[d][:, 2 * HD :], padding=q.padding)
             delta = conv_ep(ub.flow_head.conv2, conv_ep(ub.flow_head.conv1, net, act=RELU))
             flow.add_(delta.float())
         del hx, rhx, z, cf, corr, f8, ctx  # the stage buffers: free before the mask head

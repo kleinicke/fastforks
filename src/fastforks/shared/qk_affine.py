@@ -1,4 +1,9 @@
-"""Shared rotary transformer blocks and query/key normalization for multi-view models and optical flow."""
+"""The rotary ViT of VGGT, AnySplat, LingBot-Map, Pi3 and MegaFlow: a DINOv2 ViT-L/14, then frame / global blocks.
+
+`RotaryViT` is the runners' PyTorch side, `RotaryKernels` the kernels': flash attention, fused GEMMs and rotation, the
+patch embedding as `FastViT`, the heads' convs on `cudnn_hacc`. The families keep their token layout, streaming and
+heads.
+"""
 
 import functools
 import weakref
@@ -7,8 +12,16 @@ from typing import Any
 
 import torch
 import torch.nn.functional as F
+from torch import nn
 
+from fastforks._core.mlx_cast import to_run_dtype
+from fastforks._core.runner import Context, Runner
+from fastforks._core.upload import device_tensor
+from fastforks.shared.depth_anything_v2 import FastViT, vit_large
+from fastforks.shared.depth_anything_v2.fast_vit import flash_attention, sdpa_tokens
 from fastforks.shared.rope2d import add_swapped_, eager_rotation
+
+Tables = tuple[torch.Tensor, torch.Tensor]  # per-token RoPE cos and sign-folded sin `[B, N, 1, 1, 64]`
 
 
 @functools.cache
@@ -61,7 +74,7 @@ def cached_qk_affine(
 
 
 class FusedRotary:
-    """The kernels runners' parts of `rotary_block`: `dpt_fused` GEMMs (fp16 accumulation) and `rope_affine`.
+    """The kernels runners' parts of `rotary_block`: `dpt_fused` GEMMs, `rope_affine` and `fastbb` flash attention.
 
     fc1 + GELU and both `LayerScale * (out + bias) + residual` finish in the GEMMs' registers (LayerScale in fp32, one
     rounding instead of the two of `addcmul`). Not differentiable: `rotary_block` takes the PyTorch path under autograd.
@@ -69,9 +82,11 @@ class FusedRotary:
 
     def __init__(self, device: torch.device) -> None:
         """Load the libraries for `device`."""
-        from fastforks.kernels import dpt_fused, rope_affine  # noqa: PLC0415 - kernels runners only
+        from fastforks.kernels import dpt_fused, fastbb, rope_affine  # noqa: PLC0415 - kernels runners only
 
         rope_affine.load(device)
+        fastbb.load(device)
+        self.flash = fastbb.Flash64("hh")
         self._rope = rope_affine
         self.dpt = dpt_fused.load(device)
         self.linear = self.dpt.gemm
@@ -82,7 +97,7 @@ class FusedRotary:
         self,
         qk: torch.Tensor,
         affine: tuple[torch.Tensor, torch.Tensor] | None,
-        tab: tuple[torch.Tensor, torch.Tensor],
+        tab: Tables,
         eps: float,
     ) -> torch.Tensor:
         """The q/k LayerNorm (`affine`; None: no norm) + RoPE in one pass, rounded as the PyTorch ops.
@@ -99,7 +114,7 @@ class FusedRotary:
             raise ValueError(msg)
         return out
 
-    def _scale(self, ls: Any) -> torch.Tensor | None:  # noqa: ANN401 - vendored LayerScale / Identity
+    def scale(self, ls: Any) -> torch.Tensor | None:  # noqa: ANN401 - vendored LayerScale / Identity
         """The LayerScale `gamma` in fp32, cached per module; None without LayerScale."""
         if not hasattr(ls, "gamma"):
             return None
@@ -108,19 +123,11 @@ class FusedRotary:
             s = self._scales[ls] = ls.gamma.detach().float().contiguous()
         return s
 
-    def residuals(self, blk: Any, x: torch.Tensor, o: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - vendored Block
-        """The block after its attention `o`: `x + ls1 * proj(o)`, then `+ ls2 * mlp(norm2(.))`. Only reads `x`."""
-        a, m = blk.attn, blk.mlp
-        x = self.linear(o, a.proj.weight, a.proj.bias, scale=self._scale(blk.ls1), res=x)
-        del o
-        hidden = self.linear(blk.norm2(x), m.fc1.weight, m.fc1.bias, act=self.dpt.gelu)
-        return self.linear(hidden, m.fc2.weight, m.fc2.bias, scale=self._scale(blk.ls2), res=x, out=x)
-
 
 def _rotary_attention(  # noqa: PLR0913 - see `rotary_block`
     a: Any,  # noqa: ANN401 - vendored attention
     xn: torch.Tensor,
-    tab: tuple[torch.Tensor, torch.Tensor],
+    tab: Tables,
     *,
     attention: Callable[[torch.Tensor, torch.Tensor, torch.Tensor, float], torch.Tensor],
     affine: Callable[[Any], tuple[torch.Tensor, torch.Tensor]],
@@ -148,24 +155,36 @@ def _rotary_attention(  # noqa: PLR0913 - see `rotary_block`
 def rotary_block(  # noqa: PLR0913 - runner-specific attention, affine cache and kernels
     blk: Any,  # noqa: ANN401 - vendored VGGT and Pi3 blocks
     x: torch.Tensor,
-    tab: tuple[torch.Tensor, torch.Tensor],
+    tab: Tables,
     *,
     attention: Callable[[torch.Tensor, torch.Tensor, torch.Tensor, float], torch.Tensor],
     affine: Callable[[Any], tuple[torch.Tensor, torch.Tensor]],
     fused: FusedRotary | None,
 ) -> torch.Tensor:
-    """Apply rotary attention and the GELU MLP to frame or global tokens.
+    """Apply rotary attention and the GELU MLP to frame or global tokens (only reads `x`: a head may still need it).
 
-    Pi3's output heads omit Q/K normalization and LayerScale. The input may still be needed by another head, so only
-    reuse private intermediates. `fused`: the kernels runners' passes (unused under autograd).
+    `fused`: the kernels runners' passes (unused under autograd).
     """
     if torch.is_grad_enabled():
         fused = None
-    attend = functools.partial(_rotary_attention, blk.attn, tab=tab, attention=attention, affine=affine, fused=fused)
-    if fused is not None:
-        return fused.residuals(blk, x, attend(blk.norm1(x)))
+    # the attention output as a temporary: `residuals` frees it before the MLP
+    return residuals(
+        blk, x, _rotary_attention(blk.attn, blk.norm1(x), tab, attention=attention, affine=affine, fused=fused), fused
+    )
+
+
+def residuals(blk: Any, x: torch.Tensor, o: torch.Tensor, fused: FusedRotary | None) -> torch.Tensor:  # noqa: ANN401 - vendored Block
+    """The block after its attention `o`: `x + ls1 * proj(o)`, then `+ ls2 * mlp(norm2(.))`. Only reads `x`.
+
+    Pi3's output heads have no LayerScale.
+    """
     a, m = blk.attn, blk.mlp
-    o = F.linear(attend(blk.norm1(x)), a.proj.weight, a.proj.bias)
+    if fused is not None:
+        x = fused.linear(o, a.proj.weight, a.proj.bias, scale=fused.scale(blk.ls1), res=x)
+        del o
+        hidden = fused.linear(blk.norm2(x), m.fc1.weight, m.fc1.bias, act="gelu")
+        return fused.linear(hidden, m.fc2.weight, m.fc2.bias, scale=fused.scale(blk.ls2), res=x, out=x)
+    o = F.linear(o, a.proj.weight, a.proj.bias)
     x = torch.addcmul(x, o, blk.ls1.gamma) if hasattr(blk.ls1, "gamma") else x + o
     del o
     hidden = F.linear(blk.norm2(x), m.fc1.weight, m.fc1.bias)
@@ -174,3 +193,99 @@ def rotary_block(  # noqa: PLR0913 - runner-specific attention, affine cache and
     if hasattr(blk.ls2, "gamma"):
         return torch.addcmul(x, out, blk.ls2.gamma) if torch.is_grad_enabled() else x.addcmul_(out, blk.ls2.gamma)
     return x + out if torch.is_grad_enabled() else x.add_(out)
+
+
+def token_positions(owner: Any, views: int, rows: int, cols: int, device: torch.device) -> torch.Tensor:  # noqa: ANN401 - vendored aggregator
+    """The (y, x) RoPE positions `[views, N, 2]` of a view's tokens: patches from (1, 1), special tokens (0, 0)."""
+    pos = owner.position_getter(views, rows, cols, device=device) + 1
+    return torch.cat([pos.new_zeros(views, owner.patch_start_idx, 2), pos], 1)
+
+
+def staged_block(blk: nn.Module, x: torch.Tensor, tab: Tables, runner: "RotaryViT") -> torch.Tensor:
+    """The forward of a block of a `StreamedModuleList`: the runner's `block` on the weights now on the device."""
+    return runner.block(blk, x, tab)
+
+
+class RotaryViT(Runner):
+    """A runner's DINOv2 patch tokens and rotary blocks in PyTorch; list it before the family's own base class."""
+
+    dinov2 = "aggregator.patch_embed"  # the patch embedding's path in `net`
+    rotary: FusedRotary | None = None  # the kernels' passes
+    net: Any
+
+    def __init__(self, ctx: Context) -> None:
+        """Build the family's network."""
+        super().__init__(ctx)
+        self._aff: dict[int, tuple[torch.Tensor, torch.Tensor]] = {}
+        self.dt = torch.float32 if ctx.dtype == "float32" else torch.float16
+
+    def patch_tokens(self, x: torch.Tensor) -> torch.Tensor:
+        """DINOv2 patch tokens `[B*S, P, C]` of normalised images."""
+        return self.net.get_submodule(self.dinov2)(x, is_training=True)["x_norm_patchtokens"]
+
+    def attention(self, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, scale: float) -> torch.Tensor:
+        """`[B, N, heads, 64]` q / k / v -> `[B, N, heads * 64]`."""
+        return sdpa_tokens(q, k, v, scale)
+
+    def qk_affine(self, a: Any) -> tuple[torch.Tensor, torch.Tensor]:  # noqa: ANN401 - vendored Attention
+        """The weights and biases of the q / k LayerNorms."""
+        return cached_qk_affine(a, self._aff)
+
+    def rope_tables(self, rope: Any, pos: torch.Tensor, b: int) -> tuple[Tables, Tables]:  # noqa: ANN401 - vendored RoPE
+        """Tables of the tokens at `pos` `[B*S, N, 2]` for the frame `[B*S, N, ..]` and global `[B, S*N, ..]` blocks.
+
+        The sin carries the rotation's sign: rot(x) = swap(x) * sign.
+        """
+        cc, sc = rope._compute_frequency_components(32, pos.shape[1] + 1, pos.device, self.dt)  # noqa: SLF001 - pos <= N
+        sign = device_tensor([-1.0] * 16 + [1.0] * 16, device=pos.device, dtype=self.dt).repeat(2)
+        cos, sin = F.embedding(pos, cc).flatten(-2), F.embedding(pos, sc).flatten(-2) * sign
+        # in the run dtype: the MLX twin's float32 tables would lift a float16 replay to float32
+        frame = to_run_dtype(cos, self.dt)[:, :, None, None], to_run_dtype(sin, self.dt)[:, :, None, None]
+        return frame, (frame[0].view(b, -1, 1, 1, 64), frame[1].view(b, -1, 1, 1, 64))
+
+    def block(self, blk: Any, x: torch.Tensor, tab: Tables) -> torch.Tensor:  # noqa: ANN401 - vendored Block
+        """One frame or global block."""
+        return rotary_block(blk, x, tab, attention=self.attention, affine=self.qk_affine, fused=self.rotary)
+
+
+class RotaryKernels(RotaryViT):
+    """`RotaryViT` on the kernels; list it before the family's PyTorch runner."""
+
+    rotary: FusedRotary
+
+    def __init__(self, ctx: Context) -> None:
+        """Move the DINOv2 weights of the built network to the shared `FastViT`."""
+        super().__init__(ctx)
+        self.rotary = FusedRotary(ctx.device)
+        with torch.device("meta"):
+            vit = vit_large(
+                img_size=518,
+                patch_size=14,
+                num_register_tokens=4,
+                interpolate_antialias=True,
+                interpolate_offset=0.0,
+                block_chunks=0,
+                init_values=1.0,
+            )
+        del vit.mask_token  # unused, and Pi3 has none
+        state = self.net.get_submodule(self.dinov2).state_dict()
+        vit.load_state_dict({k: v for k, v in state.items() if k != "mask_token"}, strict=True, assign=True)
+        self.vit = FastViT(vit.eval(), fused=self.rotary.dpt)
+        self.net.set_submodule(self.dinov2, nn.Identity().eval())
+
+    def route_convs(self, *heads: nn.Module) -> None:
+        """The convolutions of `heads` on `cudnn_hacc`."""
+        from fastforks.kernels import cudnn_hacc  # noqa: PLC0415 - kernels runners only
+
+        cudnn_hacc.load(self.ctx.device)
+        if cudnn_hacc.route_convs(m for h in heads for m in h.modules()) == 0:
+            msg = f"{type(self).__module__}: no convolution routed through cudnn_hacc"
+            raise RuntimeError(msg)
+
+    def patch_tokens(self, x: torch.Tensor) -> torch.Tensor:
+        """DINOv2 patch tokens `[B*S, P, C]` (fp16) of normalised images from `FastViT`."""
+        return self.vit.get_intermediate_layers(x, 1)[0]
+
+    def attention(self, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, scale: float) -> torch.Tensor:
+        """`fastbb` flash attention (fp16 accumulation) on strided fp16 `[B, N, heads, 64]` views."""
+        return flash_attention(q, k, v, scale, self.rotary.flash)

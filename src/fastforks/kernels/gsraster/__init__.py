@@ -13,6 +13,7 @@ from pathlib import Path
 import torch
 
 from fastforks._core.kernels import CubinModule, cubin_library, linear
+from fastforks._core.upload import device_tensor
 
 TILE = 16  # fixed: gsplat's tile size, TILE in gsraster.cu
 CTA = 64  # threads per tile block, CTA in gsraster.cu
@@ -50,7 +51,7 @@ def render(  # noqa: PLR0913, PLR0917 - the renderer's signature
     w2c[:, :3, :3] = rt
     w2c[:, :3, 3] = -(rt @ c2w[:, :3, 3:4])[..., 0]
     w2c[:, 3, 3] = 1.0
-    k = (k_norm.float() * torch.tensor((w, h, 1.0), device=dev)[:, None]).contiguous()
+    k = (k_norm.float() * device_tensor((w, h, 1.0), device=dev)[:, None]).contiguous()
     campos = c2w[:, :3, 3].contiguous()
     tw, th = (w + TILE - 1) // TILE, (h + TILE - 1) // TILE
     ntiles = tw * th

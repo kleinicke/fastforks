@@ -80,7 +80,7 @@ _GRAPHS = 2  # fixed: graph cache policy
 
 
 class Kernels(Runner):
-    """Our kernels: the portable fp16 path with the fp16 DINOv2 and the convs on the fp16-accumulate kernels.
+    """Our kernels: the portable fp16 path with the fp16 DINOv2 and the convs on the fused kernels.
 
     The 4th call at a small shape (<= `_GRAPH_PIXELS`) captures a CUDA graph of the forward; later calls at it
     replay the graph (31 vs 41 ms at 375x1242, ~1.1 GB more reserved memory until `release_graphs()`).

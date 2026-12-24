@@ -94,6 +94,8 @@ class DepthEmbed(nn.Module):
     Carries the attributes `DinoVisionTransformer.interpolate_pos_encoding` reads (same interpolation as upstream).
     """
 
+    fill = staticmethod(_fill)  # kernels mode: `patch_fill.fill`
+
     def __init__(self, dim: int) -> None:  # noqa: D107
         super().__init__()
         self.depth_heatmap_encoder = nn.ModuleList([nn.Conv2d(2, dim, g, stride=g) for g in GRIDS])
@@ -122,7 +124,7 @@ class DepthEmbed(nn.Module):
                 xs = torch.einsum("bihjw,uh,vw->bijuv", dp, pm, pm)
                 ms = torch.einsum("bihjw,uh,vw->bijuv", mp, pm, pm)
             ms = ms.reshape(-1, 1, g, g)
-            heat = _fill(xs.reshape(-1, 1, g, g) / (ms + _POOL_EPS), ms >= _POOL_EPS, g - 1)
+            heat = self.fill(xs.reshape(-1, 1, g, g) / (ms + _POOL_EPS), ms >= _POOL_EPS, g - 1)
             cols += [heat.view(b, gh * gw, g * g), ms.view(b, gh * gw, g * g)]
         # getattr, not get_parameter: in a `float32_call` (MLX replay) the weights are plain tensors
         enc: list[torch.Tensor] = [getattr(c, n) for c in self.depth_heatmap_encoder for n in ("weight", "bias")]

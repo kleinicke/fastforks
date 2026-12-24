@@ -32,13 +32,10 @@ def group_norm(norm: nn.GroupNorm, x: torch.Tensor) -> torch.Tensor:
     return F.group_norm(x, norm.num_groups, norm.weight, norm.bias, norm.eps)
 
 
-def group_norm_stats(norm: nn.GroupNorm, x: torch.Tensor) -> torch.Tensor:
-    """`norm(x)`; every 4-D channels-last input from per-channel statistics (RealPLKSR: wins below the thresholds)."""
+def _affine(norm: nn.GroupNorm, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """The float32 `[B, C]` factors and offsets with which `norm(x) = x * factor + offset`."""
     b, c = x.shape[:2]
     g = norm.num_groups
-    if x.dim() != _NCHW or x.is_contiguous() or not x.is_contiguous(memory_format=torch.channels_last):
-        return F.group_norm(x, g, norm.weight, norm.bias, norm.eps)
-    out = torch.float32 if torch.is_autocast_enabled(x.device.type) else x.dtype  # autocast runs GroupNorm in fp32
     var, mean = torch.var_mean(x, dim=(2, 3), correction=0)
     var, mean = var.float().view(b, g, -1), mean.float().view(b, g, -1)
     mg = mean.mean(2, keepdim=True)
@@ -48,7 +45,27 @@ def group_norm_stats(norm: nn.GroupNorm, x: torch.Tensor) -> torch.Tensor:
     shift = -mg * a
     if norm.bias is not None:
         shift = shift + norm.bias.float().view(1, g, -1)
-    return torch.addcmul(shift.reshape(b, c, 1, 1).to(out), x.to(out), a.reshape(b, c, 1, 1).to(out))
+    return a.reshape(b, c), shift.reshape(b, c)
+
+
+def group_norm_stats(norm: nn.GroupNorm, x: torch.Tensor) -> torch.Tensor:
+    """`norm(x)`; every 4-D channels-last input from per-channel statistics (RealPLKSR: wins below the thresholds)."""
+    if x.dim() != _NCHW or x.is_contiguous() or not x.is_contiguous(memory_format=torch.channels_last):
+        return F.group_norm(x, norm.num_groups, norm.weight, norm.bias, norm.eps)
+    out = torch.float32 if torch.is_autocast_enabled(x.device.type) else x.dtype  # autocast runs GroupNorm in fp32
+    a, shift = _affine(norm, x)
+    return torch.addcmul(shift[..., None, None].to(out), x.to(out), a[..., None, None].to(out))
+
+
+def group_norm_add_(norm: nn.GroupNorm, x: torch.Tensor, res: torch.Tensor) -> torch.Tensor:
+    """`norm(x) + res` into the channels-last fp16 CUDA map `x`, one pass behind the statistics."""
+    from fastforks._optimize import conv_ops  # noqa: PLC0415 - CUDA kernels only
+
+    a, shift = _affine(norm, x)
+    for i in range(len(x)):
+        one = x[i : i + 1]
+        conv_ops.epilogue(one, res=res[i : i + 1], scale=a[i], shift=shift[i], out=one)
+    return x
 
 
 def fast_group_norms(net: nn.Module, *, always: bool = False) -> int:

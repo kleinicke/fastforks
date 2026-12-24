@@ -29,8 +29,7 @@ mps_dtypes = ["float32"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["cudnn_hacc", "igev", "cutlass_conv", "window_norm", "vit_gemm", "swin_attn", "bilinear_cl", "attn128"]
-kernel_targets = { attn128 = ["linux:sm_120"] }  # Single-head decoder cross-attention
+kernels = ["cudnn_hacc", "fvm_conv", "igev", "torch_ln", "vit_gemm", "swin_attn", "torch_resize", "flash_hacc"]
 
 [options]
 cuda_graphs = { default = false, effect = "speed" }  # opt in to replay for repeated inputs when GPU memory allows

@@ -91,6 +91,7 @@ def _stub(device: str) -> types.SimpleNamespace:
         _device=torch.device(device),
         backend=types.SimpleNamespace(device=device),
         _runner=types.SimpleNamespace(deterministic_cudnn=False, sdpa_auto=None),
+        _torch_ops={},
         _lock=threading.RLock(),
     )
 

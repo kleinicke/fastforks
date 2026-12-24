@@ -134,12 +134,11 @@ def test_disabled_replay_matches_capture(ref: str) -> None:
 
 @pytest.mark.parametrize("ref", ["resnet18.tv_in1k@1", "resnet50.tv2_in1k@1", "resnet152.tv2_in1k@1", *REFS[:2]])
 def test_large_classification_resize(ref: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The measured single-crop path keeps the same results as torch at both input sizes."""
+    """The one-pass input (resize, crop, normalise) keeps the results of torch's steps."""
     if sys.platform != "linux" or not torch.cuda.is_available() or torch.cuda.get_device_capability() != (12, 0):
         pytest.skip("needs SM120")
     model = _load(ref)
-    active = not ref.startswith("resnet152.")
-    assert (model._resize is not None) == active
+    assert model._resize is not None
     for h, w in [(480, 640), (2160, 3840)]:
         image = torch.rand(3, h, w, device="cuda", generator=torch.Generator("cuda").manual_seed(7))
         with monkeypatch.context() as patch:

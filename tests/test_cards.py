@@ -18,7 +18,9 @@ S2M2_CARD = MODELS / "s2m2/card.toml"
 
 @pytest.fixture
 def data():
-    return tomllib.loads(S2M2_CARD.read_text(encoding="utf-8"))
+    d = tomllib.loads(S2M2_CARD.read_text(encoding="utf-8"))
+    d["modes"]["kernels"]["kernels"] = ["s2m2", "cudnn_hacc", "fvm_conv", "gru_conv", "torch_ln"]
+    return d
 
 
 @pytest.fixture
@@ -34,7 +36,7 @@ def parse(d):
 def test_parses(data):
     card = parse(data)
     assert card.modes == ("portable", "kernels")
-    assert card.kernel_libs == ("s2m2", "s2m2_cutlass", "cudnn_hacc")
+    assert card.kernel_libs == ("s2m2", "cudnn_hacc", "fvm_conv", "gru_conv", "torch_ln")
     assert card.licence.code_class == "noncommercial"
     assert card.io.pad_fill == "family"
     assert card.params["refine_iter"] == 3
@@ -320,15 +322,15 @@ def test_papers_and_official(data):
 def test_kernel_targets_cover_desktop_gpus_of_the_platform(data, monkeypatch):
     import torch  # noqa: PLC0415
 
-    data["modes"]["kernels"]["kernel_targets"] = {"s2m2_cutlass": ["linux:sm_120"]}
+    data["modes"]["kernels"]["kernel_targets"] = {"gru_conv": ["linux:sm_120"]}
     card = parse(data)
-    other = ("s2m2", "cudnn_hacc")
-    for arch in ((12, 0), (12, 1), (10, 0), (9, 0), (8, 9), (8, 6), (8, 0)):  # one x86 build for all of them
+    other = ("s2m2", "cudnn_hacc", "fvm_conv", "torch_ln")
+    for arch in ((12, 0), (12, 1), (10, 0), (9, 0), (8, 9), (8, 6), (8, 0), (7, 5)):  # one x86 build for all of them
         assert card.cuda_kernel_libs(arch, platform="linux") == card.kernel_libs
-    assert card.cuda_kernel_libs((7, 5), platform="linux") == other
+    assert card.cuda_kernel_libs((7, 0), platform="linux") == other
     assert card.cuda_kernel_libs((8, 7), platform="linux") == other  # Jetson Orin: its own build
     assert card.cuda_kernel_libs((12, 0), platform="win32") == other
-    data["modes"]["kernels"]["kernel_targets"] = {"s2m2_cutlass": ["linux:sm_87"]}
+    data["modes"]["kernels"]["kernel_targets"] = {"gru_conv": ["linux:sm_87"]}
     card = parse(data)
     assert card.cuda_kernel_libs((8, 7), platform="linux") == card.kernel_libs
     assert card.cuda_kernel_libs((8, 6), platform="linux") == other
@@ -357,7 +359,6 @@ def test_kernel_targets_exposed_in_contract():
     resolved = registry.variant_card(card, variant)
     assert resolved.contract().to_dict()["modes"]["kernels"]["kernel_targets"] == {
         "flash_hacc": ["linux:sm_120"],
-        "torch_resize": ["linux:sm_120"],
     }
 
 
@@ -370,7 +371,13 @@ def test_kernel_targets_exposed_in_contract():
         {"s2m2": ["linux:sm_120", "linux:sm_120"]},
         {"s2m2": ["sm_120"]},
         {"s2m2": ["linux:sm_90a"]},
-        {"s2m2": ["linux:sm_120"], "s2m2_cutlass": ["linux:sm_120"], "cudnn_hacc": ["linux:sm_120"]},
+        {
+            "s2m2": ["linux:sm_120"],
+            "gru_conv": ["linux:sm_120"],
+            "cudnn_hacc": ["linux:sm_120"],
+            "fvm_conv": ["linux:sm_120"],
+            "torch_ln": ["linux:sm_120"],
+        },
     ],
 )
 def test_malformed_kernel_targets(data, invalid):
@@ -380,16 +387,19 @@ def test_malformed_kernel_targets(data, invalid):
 
 
 def test_variant_omits_unused_kernels_before_target_selection(data):
-    data["modes"]["kernels"]["kernel_targets"] = {"s2m2_cutlass": ["linux:sm_120"]}
-    data["variants"][0]["omit_kernels"] = ["s2m2_cutlass"]
+    data["modes"]["kernels"]["kernel_targets"] = {"gru_conv": ["linux:sm_120"]}
+    data["variants"][0]["omit_kernels"] = ["gru_conv"]
     card = parse(data)
     scoped = registry.variant_card(card, card.variants[0])
-    assert scoped.kernel_libs == ("s2m2", "cudnn_hacc")
+    assert scoped.kernel_libs == ("s2m2", "cudnn_hacc", "fvm_conv", "torch_ln")
     assert not scoped.kernel_targets
-    assert "s2m2_cutlass" in card.kernel_libs
+    assert "gru_conv" in card.kernel_libs
 
 
-@pytest.mark.parametrize("invalid", ["s2m2", ["unknown"], ["s2m2", "s2m2"], ["s2m2", "s2m2_cutlass", "cudnn_hacc"]])
+@pytest.mark.parametrize(
+    "invalid",
+    ["s2m2", ["unknown"], ["s2m2", "s2m2"], ["s2m2", "cudnn_hacc", "fvm_conv", "gru_conv", "torch_ln"]],
+)
 def test_bad_kernel_subset(data, invalid):
     data["variants"][0]["omit_kernels"] = invalid
     with pytest.raises(CardError, match="omit_kernels"):

@@ -23,7 +23,7 @@ def volume(  # noqa: PLR0913 - planes, geometry, samples and the channel alignme
 ) -> torch.Tensor:
     """Form one NCDHW volume from four fp16 feature planes; samples are optional for uniform disparities.
 
-    `align`: zero channels appended up to a multiple of it (cuDNN's fast fp16 conv engines need 8).
+    `align`: zero channels appended up to a multiple of it (the fused conv takes multiples of 8).
     """
     gl, gr, cl, cr = features
     b, cg, h, w = gl.shape

@@ -32,8 +32,8 @@ from torch import nn
 from fastforks._core.checkpoint import check_fits, load_strict
 from fastforks._core.deferred_init import skipped_init
 from fastforks._core.errors import WeightsError
-from fastforks._core.half import fp16_accumulate
 from fastforks._core.model import eager_in_compile
+from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
 from fastforks.kernels import tapnext_state
 from fastforks.shared import mlx_wrap
@@ -50,6 +50,7 @@ from .net.tapnext import (
     EncoderBlock,
     MLPBlock,
     RecurrentBlock,
+    RMSNorm,
     TAPNext,
     from_jax,
     posemb_sincos_2d,
@@ -226,9 +227,6 @@ class Portable(Runner):
         return Forward(self.net, fn)
 
 
-GELU, GELU_TANH = 5, 6  # fused-epilogue activation codes (fastforks._optimize.conv_ops)
-
-
 def _w4(w: torch.Tensor) -> torch.Tensor:
     """A Linear weight `[out, in]` as the fused GEMM's fp16 `[out, in, 1, 1]` channels-last filter."""
     return w.detach().half().reshape(*w.shape, 1, 1).contiguous(memory_format=torch.channels_last)
@@ -261,15 +259,24 @@ def _initial_graph_state(video: torch.Tensor, queries: int) -> tuple[torch.Tenso
     return (hidden, history) * DEPTH
 
 
+def _rms_norm(m: RMSNorm, x: torch.Tensor) -> torch.Tensor:
+    return F.rms_norm(x, x.shape[-1:], _t(m.weight), 1e-6)
+
+
 def _recurrent(m: RecurrentBlock) -> Callable[..., Any]:
     """`RecurrentBlock.forward` with fused GEMMs (GELU-tanh epilogue on the gate branch)."""
-    from fastforks._optimize.conv_ops import lin  # noqa: PLC0415 - loads the fvm_conv kernels (kernels mode only)
+    from fastforks._optimize.conv_ops import GELU_TANH, lin  # noqa: PLC0415 - loads the fvm_conv kernels (kernels mode only)
 
     wy, by, wx, bx = _w4(m.linear_y.weight), _t(m.linear_y.bias), _w4(m.linear_x.weight), _t(m.linear_x.bias)
     wo, bo = _w4(m.linear_out.weight), _t(m.linear_out.bias)
     cell = m.rg_lru
     weight, bias = _t(m.conv_1d.w), _t(m.conv_1d.b)
     a_param = F.softplus(cell.a_param.detach().float())
+    pair = cell.input_gate, cell.a_gate
+    gates = (
+        torch.cat([_t(g.w) for g in pair], 2).detach().mT.half().contiguous(),
+        torch.cat([_t(g.b) for g in pair], 1).detach().float(),
+    )
 
     def forward(
         x: torch.Tensor, cache: tuple[torch.Tensor, torch.Tensor] | _RingState | None, first: torch.Tensor | None = None
@@ -280,9 +287,7 @@ def _recurrent(m: RecurrentBlock) -> Callable[..., Any]:
         if isinstance(cache, _RingState):
             hidden, history, order, initial = cache
             conv = tapnext_state.history_update(x, weight, bias, order, history)
-            value, _ = tapnext_state.recurrent_update(
-                y, conv, cell.input_gate(conv), cell.a_gate(conv), a_param, initial, hidden, inplace=True
-            )
+            value, _ = tapnext_state.recurrent_update(y, conv, gates, a_param, initial, hidden, inplace=True)
             return lin(value, wo, bo), cache
         if x.shape[0] != 1:
             previous = (cache[0], cache[1].float()) if cache is not None else None
@@ -290,33 +295,31 @@ def _recurrent(m: RecurrentBlock) -> Callable[..., Any]:
             return value, (hidden, history.half())
         previous, history = cache if cache is not None else (None, None)
         conv, history = tapnext_state.history_eager(x, weight, bias, history)
-        value, state = tapnext_state.recurrent_update(
-            y, conv, cell.input_gate(conv), cell.a_gate(conv), a_param, first, previous, inplace=False
-        )
+        value, state = tapnext_state.recurrent_update(y, conv, gates, a_param, first, previous, inplace=False)
         return lin(value, wo, bo), (state, history)
 
     return forward
 
 
 def _mlp(m: MLPBlock) -> Callable[[torch.Tensor], torch.Tensor]:
-    """`MLPBlock.forward`: both up-projections in one fused GEMM, the gate's GELU-tanh before the down-projection."""
-    from fastforks._optimize.conv_ops import lin  # noqa: PLC0415 - loads the fvm_conv kernels (kernels mode only)
+    """`MLPBlock.forward` with fused GEMMs (GELU-tanh epilogue on the gate)."""
+    from fastforks._optimize.conv_ops import GELU_TANH, lin  # noqa: PLC0415 - loads the fvm_conv kernels (kernels mode only)
 
     w = _t(m.ffw_up.w).detach()  # [2, C, 4C]
-    wu, bu = _w4(torch.cat([w[0], w[1]], 1).T), _t(m.ffw_up.b).detach().flatten().half()
+    (wg, wu), (bg, bu) = map(_w4, w.mT), _t(m.ffw_up.b).detach().half().flatten(1)
     wd, bd = _w4(m.ffw_down.weight), _t(m.ffw_down.bias)
     cast("torch.nn.Parameter", m.ffw_up.w).data = w.new_empty(0)  # the merged filter replaces it
 
     def forward(x: torch.Tensor) -> torch.Tensor:
-        gate, up = lin(x.half(), wu, bu).chunk(2, -1)
-        return lin(F.gelu(gate, approximate="tanh") * up, wd, bd)
+        x = x.half()
+        return lin(lin(x, wg, bg, act=GELU_TANH).mul_(lin(x, wu, bu)), wd, bd)
 
     return forward
 
 
 def _encoder(m: EncoderBlock) -> Callable[[torch.Tensor], torch.Tensor]:
     """`EncoderBlock.forward` with fused GEMMs (exact GELU epilogue on the MLP's first layer) and SDPA."""
-    from fastforks._optimize.conv_ops import lin  # noqa: PLC0415 - loads the fvm_conv kernels (kernels mode only)
+    from fastforks._optimize.conv_ops import GELU, lin  # noqa: PLC0415 - loads the fvm_conv kernels (kernels mode only)
 
     a = m.self_attention
     fc1, fc2 = cast("nn.Linear", m.mlp[0]), cast("nn.Linear", m.mlp[3])
@@ -334,14 +337,17 @@ def _encoder(m: EncoderBlock) -> Callable[[torch.Tensor], torch.Tensor]:
 
 
 class Kernels(Portable):
-    """The fp16 portable pass with fused GEMMs (bias / GELU / GELU-tanh epilogues) and fp16 accumulation."""
+    """The fp16 portable pass with fused GEMMs (bias / GELU / GELU-tanh epilogues)."""
 
     def __init__(self, ctx: Context) -> None:
         """The portable fp16 network with the fused-GEMM forwards (fp16 filters captured in closures)."""
         super().__init__(ctx)
         tapnext_state.load(ctx.device)
         for m in self.net.modules():
-            if isinstance(m, RecurrentBlock):
+            if isinstance(m, RMSNorm):
+                m.weight = m.scale.detach().float() + 1
+                override(m, _rms_norm)
+            elif isinstance(m, RecurrentBlock):
                 m.forward = _recurrent(m)  # ty: ignore[invalid-assignment]  # per-instance override
             elif isinstance(m, MLPBlock):
                 m.forward = _mlp(m)  # ty: ignore[invalid-assignment]  # per-instance override
@@ -422,7 +428,7 @@ class Kernels(Portable):
         self, frames: Callable[[int], torch.Tensor], n: int, size: tuple[int, int], queries: torch.Tensor
     ) -> dict[str, torch.Tensor]:
         """Tracks and visibility of the queries."""
-        with self._lock, fp16_accumulate():
+        with self._lock:
             step = self._step
             if sys.platform == "linux" and n > 1 and self.steps is not None:
                 step = partial(self._step, capture_first_frame=True)

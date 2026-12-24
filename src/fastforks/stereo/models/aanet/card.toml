@@ -36,17 +36,10 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["deform_conv", "igev", "cutlass_conv", "cudnn_hacc", "hitnet_conv"]  # hitnet_conv: the StereoDRNet refinement's dilated LeakyReLU blocks
+kernels = ["deform_conv", "igev", "cudnn_hacc", "fvm_conv", "torch_resize"]
 mps_kernels = ["stereo_metal"]
-# New sizes (`cudnn_hacc` per-shape dispatch): a new padded size builds its fp16-accumulate cuDNN plans on its first
-# call (all calls give the same output). Measured below with the earlier deferral, now
-# `fastforks.kernels.cudnn_hacc.BUILD_AFTER = 3`: first 3 calls on torch convs, builds on the 4th, so a stream of new
-# sizes pays no builds. The deformable convs run on `deform_conv` (fused
-# sampling + mask + conv + BN/ReLU, no column buffer). Mean ms per pair, kernels vs portable (kernels before deform_conv): AANet
-# Midd-H 100.3 vs 144.1 (147.0), ETH3D 39.8 vs 56.7 (88.1); AANet+ Midd-H 93.8 vs 243.9 (208.0), ETH3D 71.2 vs 88.4
-# (79.8); AANet+ Midd-H peak allocated 778 vs 5312 MB.
 # CUDA graphs (kernels): the kernels forward is launch-bound on small inputs; batch x padded H x W <= 500k (up to KITTI
-# 375x1242) replays a CUDA graph, captured on a shape's 4th call (after its `cudnn_hacc` plans), at most 2 shapes per
+# 375x1242) replays a CUDA graph, captured on a shape's 4th call, at most 2 shapes per
 # model (Windows AANet KITTI 43-60 -> 28 ms). The graph pool stays reserved (KITTI 770 vs 272 MiB eager) until
 # `model.release_graphs()`; `cuda_graphs=False` turns it off. Larger inputs are GPU-bound and run eagerly (720x1280
 # 60.4 vs 57.9 ms with a graph, for 1.5 vs 0.5 GB reserved). The kernels refinement warps on a pixel grid made on the

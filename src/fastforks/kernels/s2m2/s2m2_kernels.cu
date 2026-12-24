@@ -1,76 +1,25 @@
-// Small size-independent CUDA kernels for S2M2 inference (NHWC fp16 rows [P, C]). Compiled once to a cubin
-// (kernels.py), launched on torch's current stream. Pattern from IGEV-general / RAFT-Stereo exp 002.
+// Size-independent kernels for S2M2 inference (NHWC fp16 rows [P, C]).
 #include <cuda_fp16.h>
 #include <stdint.h>
+#include "tensor_core.h"
 
 #define GRID_STRIDE(i, n) for (long long i = blockIdx.x * (long long)blockDim.x + threadIdx.x; i < (n); i += (long long)gridDim.x * blockDim.x)
 
-__device__ __forceinline__ float act_f(float v, int mode) {
-    switch (mode) {
-        case 1: return fmaxf(v, 0.f);                                     // relu
-        case 3: return tanhf(v);
-        case 4: return 1.f / (1.f + expf(-v));                            // sigmoid
-        case 6: return 0.5f * v * (1.f + erff(v * 0.70710678118654752f)); // exact GELU (nn.GELU default)
-        case 7: return fminf(fmaxf(1.f / (1.f + expf(-v)), 0.01f), 0.99f); // sigmoid + clamp (FeatureFusion gate)
-        default: return v;
-    }
-}
-
-// y[p, c] = act(y[p, c] + b[c]) (+ r[p, c])   in place; b / r may be null. r is added after the activation.
-extern "C" __global__ void bias_act(__half* y, const float* __restrict__ b, const __half* __restrict__ r,
-                                    long long P, int C, int mode) {
-    GRID_STRIDE(i, P * C) {
-        int c = (int)(i % C);
-        float v = __half2float(y[i]);
-        if (b) v += b[c];
-        v = act_f(v, mode);
-        if (r) v += __half2float(r[i]);
-        y[i] = __float2half(v);
-    }
-}
-
-// 8 channels per thread, 16-byte accesses (C multiple of 8, 16-byte aligned pointers)
-extern "C" __global__ void bias_act8(__half* y, const float* __restrict__ b, const __half* __restrict__ r,
-                                     long long P, int C, int mode) {
+// FeatureFusion: y += z1 + clamp(w, .01, .99) (z0 - z1); y, w [P, C], z0, z1 [P, zs] (the halves of a concat buffer); C % 8 == 0
+extern "C" __global__ void gate_mix8(__half* y, const __half* __restrict__ w, const __half* __restrict__ z0,
+                                     const __half* __restrict__ z1, long long P, int C, long long zs) {
     const int CV = C / 8;
     GRID_STRIDE(i, P * CV) {
-        int c0 = (int)(i % CV) * 8;
-        uint4 raw = reinterpret_cast<uint4*>(y)[i];
-        __half* hv = reinterpret_cast<__half*>(&raw);
-        uint4 rraw;
-        __half* rv = reinterpret_cast<__half*>(&rraw);
-        if (r) rraw = reinterpret_cast<const uint4*>(r)[i];
-#pragma unroll
-        for (int k = 0; k < 8; ++k) {
-            float v = __half2float(hv[k]);
-            if (b) v += b[c0 + k];
-            v = act_f(v, mode);
-            if (r) v += __half2float(rv[k]);
-            hv[k] = __float2half(v);
-        }
-        reinterpret_cast<uint4*>(y)[i] = raw;
-    }
-}
-
-// FeatureFusion output: y = (y + b) + z1 + w * (z0 - z1)   (all [P, C] dense, C multiple of 8)
-extern "C" __global__ void gate_mix8(__half* y, const float* __restrict__ b, const __half* __restrict__ w,
-                                     const __half* __restrict__ z0, const __half* __restrict__ z1, long long P, int C) {
-    const int CV = C / 8;
-    GRID_STRIDE(i, P * CV) {
-        int c0 = (int)(i % CV) * 8;
+        const long long p = i / CV, c = i % CV * 8;
         uint4 ry = reinterpret_cast<uint4*>(y)[i];
-        uint4 rw = reinterpret_cast<const uint4*>(w)[i];
-        uint4 r0 = reinterpret_cast<const uint4*>(z0)[i];
-        uint4 r1 = reinterpret_cast<const uint4*>(z1)[i];
+        const uint4 rw = reinterpret_cast<const uint4*>(w)[i];
+        const uint4 r0 = *reinterpret_cast<const uint4*>(z0 + p * zs + c), r1 = *reinterpret_cast<const uint4*>(z1 + p * zs + c);
         __half* hy = reinterpret_cast<__half*>(&ry);
-        const __half* hw = reinterpret_cast<const __half*>(&rw);
-        const __half* h0 = reinterpret_cast<const __half*>(&r0);
-        const __half* h1 = reinterpret_cast<const __half*>(&r1);
 #pragma unroll
         for (int k = 0; k < 8; ++k) {
-            float a = __half2float(h0[k]), c = __half2float(h1[k]);
-            float v = __half2float(hy[k]) + (b ? b[c0 + k] : 0.f);
-            hy[k] = __float2half(v + c + __half2float(hw[k]) * (a - c));
+            const float g = fminf(fmaxf(__half2float(reinterpret_cast<const __half*>(&rw)[k]), 0.01f), 0.99f);
+            const float a = __half2float(reinterpret_cast<const __half*>(&r0)[k]), b = __half2float(reinterpret_cast<const __half*>(&r1)[k]);
+            hy[k] = __float2half(__half2float(hy[k]) + b + g * (a - b));
         }
         reinterpret_cast<uint4*>(y)[i] = ry;
     }
@@ -182,49 +131,6 @@ extern "C" __global__ void ot_final(const __half* __restrict__ cv, const float* 
     }
 }
 
-// ------------------------------------------------------------------------------------------------ layer norm
-// y[p, :] = (x[p, :] - mean) * rsqrt(var + eps), no affine (the attention blocks' LayerNorms), fp32 statistics
-// (two passes over registers: mean, then centered variance). One warp per row, C % 4 == 0, C <= 1024.
-extern "C" __global__ void ln_rows(const __half* __restrict__ x, __half* __restrict__ y, long long P, int C, float eps) {
-    long long row = (blockIdx.x * (long long)blockDim.x + threadIdx.x) >> 5;
-    int lane = threadIdx.x & 31;
-    if (row >= P) return;
-    const uint2* xr = reinterpret_cast<const uint2*>(x + row * C);
-    int nv = C >> 2;
-    float v[8][4];
-    float s = 0.f;
-#pragma unroll
-    for (int k = 0; k < 8; ++k) {
-        int c = lane + 32 * k;
-        if (c < nv) {
-            uint2 raw = __ldg(xr + c);
-            const __half* h = reinterpret_cast<const __half*>(&raw);
-#pragma unroll
-            for (int e = 0; e < 4; ++e) { v[k][e] = __half2float(h[e]); s += v[k][e]; }
-        }
-    }
-    for (int o = 16; o; o >>= 1) s += __shfl_xor_sync(0xffffffffu, s, o);
-    float mean = s / C, q = 0.f;
-#pragma unroll
-    for (int k = 0; k < 8; ++k)
-        if (lane + 32 * k < nv)
-#pragma unroll
-            for (int e = 0; e < 4; ++e) { float d = v[k][e] - mean; q += d * d; }
-    for (int o = 16; o; o >>= 1) q += __shfl_xor_sync(0xffffffffu, q, o);
-    float rstd = rsqrtf(q / C + eps);
-    uint2* yr = reinterpret_cast<uint2*>(y + row * C);
-#pragma unroll
-    for (int k = 0; k < 8; ++k) {
-        int c = lane + 32 * k;
-        if (c < nv) {
-            __align__(8) __half o4[4];
-#pragma unroll
-            for (int e = 0; e < 4; ++e) o4[e] = __float2half((v[k][e] - mean) * rstd);
-            yr[c] = *reinterpret_cast<const uint2*>(o4);
-        }
-    }
-}
-
 // ------------------------------------------------------------------------------------------------ upsampling / fusion
 // bilinear x2 (align_corners=False, = F.interpolate(scale_factor=2)) of NHWC x [N, H, W, C] into y with pixel stride ys
 // (y may be a channel slot of a wider concat buffer). 8 channels per thread, fp32 math in torch's order.
@@ -255,32 +161,6 @@ extern "C" __global__ void up2x_nhwc8(const __half* __restrict__ x, __half* __re
             o[k] = __float2half(hy * (hx * __half2float(a00[k]) + lx * __half2float(a01[k])) +
                                 ly * (hx * __half2float(a10[k]) + lx * __half2float(a11[k])));
         *reinterpret_cast<uint4*>(y + pix * ys + cv * 8) = *reinterpret_cast<const uint4*>(o);
-    }
-}
-
-// FeatureFusion output with z0 / z1 read from a concat buffer (row stride zs): y = (y + b) + z1 + w * (z0 - z1)
-extern "C" __global__ void gate_mix8s(__half* y, const float* __restrict__ b, const __half* __restrict__ w,
-                                      const __half* __restrict__ z0, const __half* __restrict__ z1, long long P, int C,
-                                      long long zs) {
-    const int CV = C / 8;
-    GRID_STRIDE(i, P * CV) {
-        int c0 = (int)(i % CV) * 8;
-        long long p = i / CV;
-        uint4 ry = reinterpret_cast<uint4*>(y)[i];
-        uint4 rw = reinterpret_cast<const uint4*>(w)[i];
-        uint4 r0 = *reinterpret_cast<const uint4*>(z0 + p * zs + c0);
-        uint4 r1 = *reinterpret_cast<const uint4*>(z1 + p * zs + c0);
-        __half* hy = reinterpret_cast<__half*>(&ry);
-        const __half* hw = reinterpret_cast<const __half*>(&rw);
-        const __half* h0 = reinterpret_cast<const __half*>(&r0);
-        const __half* h1 = reinterpret_cast<const __half*>(&r1);
-#pragma unroll
-        for (int k = 0; k < 8; ++k) {
-            float a = __half2float(h0[k]), c = __half2float(h1[k]);
-            float v = __half2float(hy[k]) + (b ? b[c0 + k] : 0.f);
-            hy[k] = __float2half(v + c + __half2float(hw[k]) * (a - c));
-        }
-        reinterpret_cast<uint4*>(y)[i] = ry;
     }
 }
 
@@ -526,13 +406,6 @@ extern "C" __global__ void cv_lookup_otf(const __half* __restrict__ x, const flo
 #define AT_D 384
 #define AT_BN 32
 #define AT_LD (AT_D + 8)
-__device__ __forceinline__ void cp16(void* s, const void* g, bool ok) {
-    unsigned sa = (unsigned)__cvta_generic_to_shared(s);
-    int n = ok ? 16 : 0;
-    asm volatile("cp.async.cg.shared.global [%0], [%1], 16, %2;\n" :: "r"(sa), "l"(g), "r"(n));
-}
-__device__ __forceinline__ void cp_commit() { asm volatile("cp.async.commit_group;\n" ::); }
-template <int N> __device__ __forceinline__ void cp_wait() { asm volatile("cp.async.wait_group %0;\n" :: "n"(N)); }
 __device__ __forceinline__ void ldm_x4(unsigned& r0, unsigned& r1, unsigned& r2, unsigned& r3, const void* p) {
     unsigned a = (unsigned)__cvta_generic_to_shared(p);
     asm volatile("ldmatrix.sync.aligned.m8n8.x4.shared.b16 {%0,%1,%2,%3}, [%4];\n" : "=r"(r0), "=r"(r1), "=r"(r2), "=r"(r3) : "r"(a));
@@ -540,10 +413,6 @@ __device__ __forceinline__ void ldm_x4(unsigned& r0, unsigned& r1, unsigned& r2,
 __device__ __forceinline__ void ldm_x4t(unsigned& r0, unsigned& r1, unsigned& r2, unsigned& r3, const void* p) {
     unsigned a = (unsigned)__cvta_generic_to_shared(p);
     asm volatile("ldmatrix.sync.aligned.m8n8.x4.trans.shared.b16 {%0,%1,%2,%3}, [%4];\n" : "=r"(r0), "=r"(r1), "=r"(r2), "=r"(r3) : "r"(a));
-}
-__device__ __forceinline__ void mma16(unsigned* c, const unsigned* a, unsigned b0, unsigned b1) {
-    asm volatile("mma.sync.aligned.m16n8k16.row.col.f16.f16.f16.f16 {%0,%1}, {%2,%3,%4,%5}, {%6,%7}, {%0,%1};\n"
-                 : "+r"(c[0]), "+r"(c[1]) : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), "r"(b0), "r"(b1));
 }
 __device__ __forceinline__ unsigned h2u(__half2 h) { return *reinterpret_cast<unsigned*>(&h); }
 __device__ __forceinline__ __half2 u2h(unsigned u) { return *reinterpret_cast<__half2*>(&u); }
@@ -605,8 +474,8 @@ extern "C" __global__ void __launch_bounds__(128) attn_d384(
                 unsigned b0, b1, b2, b3;
                 const int mid = lane >> 3;
                 ldm_x4(b0, b1, b2, b3, sK + (np * 16 + (mid >> 1) * 8 + (lane & 7)) * AT_LD + kk * 16 + (mid & 1) * 8);
-                mma16(s[2 * np], qf[kk], b0, b1);
-                mma16(s[2 * np + 1], qf[kk], b2, b3);
+                mma16816(s[2 * np], qf[kk], b0, b1);
+                mma16816(s[2 * np + 1], qf[kk], b2, b3);
             }
         }
         __syncthreads();                           // all warps done with sK
@@ -662,8 +531,8 @@ extern "C" __global__ void __launch_bounds__(128) attn_d384(
                 unsigned b0, b1, b2, b3;
                 const int mid = lane >> 3;
                 ldm_x4t(b0, b1, b2, b3, sV + (j * 16 + (mid & 1) * 8 + (lane & 7)) * AT_LD + np * 16 + (mid >> 1) * 8);
-                mma16(oacc[2 * np], a, b0, b1);
-                mma16(oacc[2 * np + 1], a, b2, b3);
+                mma16816(oacc[2 * np], a, b0, b1);
+                mma16816(oacc[2 * np + 1], a, b2, b3);
             }
         }
         __syncthreads();                           // all warps done with sV

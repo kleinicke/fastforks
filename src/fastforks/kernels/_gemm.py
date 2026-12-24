@@ -1,12 +1,32 @@
-"""Common host-side geometry checks and tile selection for the fused CUDA matrix multiplications."""
+"""Common host-side geometry checks and tile selection of the fused CUDA convs and GEMMs (`fused_conv.h`)."""
 
 from __future__ import annotations
 
 import functools
+import inspect
+import math
+from typing import TYPE_CHECKING
 
 import torch
+import torch.nn.functional as F
 
-from fastforks._core.kernels import integrated_gemm_cfg
+from fastforks._core.kernels import half_rate_fp32_acc
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+
+ACC32 = 64
+"""Tile + `ACC32`: the same tile with fp32 accumulators, for cards that run them at full rate. Without it, for GeForce:
+fp16 sums with their rounding errors added back (`Fp16Steps` in `fused_conv.h`)."""
+EXACT = 128
+"""Tile + `EXACT`: fp16 sums keep all their rounding errors: half the error, 14 % more time. Fp32 sums ignore it."""
+
+
+def need_act(op: str, act: int, most: int) -> None:
+    """Raise for a code of `_optimize/conv_ops.py` above `most`: a kernel that does not know it computes another one."""
+    if not 0 <= act <= most:
+        msg = f"{op}: activation {act} is not one of the codes 0 to {most}"
+        raise ValueError(msg)
 
 
 def row_stride(t: torch.Tensor, m: int, n: int, what: str, library: str) -> int:
@@ -25,49 +45,143 @@ def row_stride(t: torch.Tensor, m: int, n: int, what: str, library: str) -> int:
         raise ValueError(msg) from None
 
 
-def _consumer_tile(rows: int, n: int, k: int, sms: int, default: int) -> int:
-    """Compare waves of 128x128 and 128x64 blocks on half-rate GeForce GPUs (measured on the 36-SM SM120).
+def pixel_stride(t: torch.Tensor) -> int:
+    """Pixel stride of a channels-last `[N, C, H, W]` view with evenly spaced pixels (e.g. a channel slice), else 0.
 
-    A 64-wide block avoids a mostly empty last column for narrow projections. For larger
-    projections it has to save enough of the last wave to offset its lower throughput.
-    Above five waves that saving no longer consistently pays. Every tile reduces K in
-    the same order. See docs/plans/datacenter-tuning.md for the sweep.
+    Size-1 dims may carry any stride (PyTorch keeps NCHW strides on 1x1 maps) and are skipped.
     """
-    if n <= 64:  # noqa: PLR2004 - one narrow column
-        return 2
-    if n < 448 or n % 64 or k < 768 or (n % 128 and k < 2 * n):  # noqa: PLR2004 - measured range
-        return default
-    waves = (rows * ((n + 127) // 128) + sms - 1) // sms
-    narrow = (rows * (n // 64) + sms - 1) // sms
-    if default == 0 and waves <= 5 and 3 * narrow <= 5 * waves:  # noqa: PLR2004 - allow for the throughput gap
-        return 2
-    if default == 2 and k >= 1024 and (waves, narrow) == (2, 4):  # noqa: PLR2004 - no wave saving
-        return 0
-    return default
+    return stride_of(t.shape, t.stride())
 
 
-@functools.lru_cache(maxsize=256)
-def gemm_tile(  # noqa: PLR0913 - matrix dimensions and device traits
-    m: int,
-    n: int,
-    k: int,
-    sms: int,
+def stride_of(shape: Sequence[int], stride: Sequence[int]) -> int:
+    """`pixel_stride` of a tensor of this shape and strides."""
+    (n, c, h, w), (s0, s1, s2, s3) = shape, stride
+    ld = s3 if w > 1 else s2 if h > 1 else s0 if n > 1 else -(-c // 8) * 8
+    ok = ld >= c and (c == 1 or s1 == 1) and (h == 1 or s2 == w * ld) and (n == 1 or s0 == h * w * ld)
+    return ld if ok else 0
+
+
+_TILES = {
+    0: (128, 128, 1),
+    1: (64, 128, 1),
+    2: (128, 64, 1),
+    3: (64, 64, 1),
+    4: (128, 32, 1),
+    5: (32, 64, 2),
+    6: (32, 32, 4),
+    7: (64, 256, 1),
+    8: (128, 256, 1),
+}
+"""Tile: its rows and columns, the groups of warps that split the channels."""
+_HALF_RATE = {0: 775, 1: 415, 2: 415, 3: 225, 4: 300, 5: 270, 6: 340}
+_FULL_RATE = {0: 775, 1: 495, 2: 510, 3: 275, 4: 350, 5: 370, 6: 520, 7: 870, 8: 1440}
+"""The tiles for cards with fp32 sums at half and at full rate, and their costs per 32 channels (`tools/fit_tiles.py`).
+
+GeForce: clock cycles, 3000 GEMMs and convs on an RTX 5060 Ti; the choice is 0.7 % slower than the best tile on average,
+0.5 % weighted by time, and never better with tile 8. Full rate: 473 GEMMs and convs of our models on an L4, which
+computes at its power limit, where larger tiles need less power and run at a higher clock; 0.6 % and 0.7 %, with
+GeForce's costs 4 % and 6 %. 184 random ones on an A10: 0.9 % and 1.9 %, with GeForce's costs 1.5 % and 4.4 %.
+116 on an A100, which rarely reaches its limit: 0.8 % and 0.7 % without tile 8, 2.2 % and 4.4 % with it; H100 alike.
+"""
+_ROOMY = {(8, 0), (9, 0), (10, 0)}  # compute capabilities with power to spare: A100, H100, B200
+
+
+@functools.lru_cache(maxsize=4096)
+def tile(m: int, n: int, k: int, device: int, *, taps: int = 1) -> int:
+    """The tile of a GEMM or conv on CUDA device `device`: M x N output, `k` columns / channels of x, `taps` = R * S.
+
+    + `ACC32` on cards that sum in fp32 at full rate. Tiles 5 and 6 add the sums of parts of the channels, so their
+    results differ from the others' in the last bit.
+    """
+    p = torch.cuda.get_device_properties(device)
+    acc, costs = (0, _HALF_RATE) if half_rate_fp32_acc(torch.device("cuda", device)) else (ACC32, _FULL_RATE)
+    if (p.major, p.minor) in _ROOMY:
+        costs = {t: c for t, c in costs.items() if t != 8}  # noqa: PLR2004
+
+    def waves(tm: int, tn: int) -> float:
+        return -(-m // tm) * -(-n // tn) / p.multi_processor_count
+
+    if p.is_integrated:
+        # Orin Nano, ViT GEMMs: 128x128 wins once it fills the SMs (128x64 7-30 % slower, 64x64 25-60 %), 128x256 only
+        # the MLP's fc2 of ViT-L and larger (11.3 TFLOPS against 8.6)
+        if n <= 32:  # noqa: PLR2004
+            return acc + (4 if waves(128, 32) >= 0.5 else 3)  # noqa: PLR2004
+        if k >= 4096 and waves(128, 256) >= 8:  # noqa: PLR2004
+            return acc + 8
+        return acc + (0 if waves(128, 128) >= 1 else 2 if waves(128, 64) >= 1 else 3)
+
+    return acc + cheapest(costs, m, n, k, taps, p.multi_processor_count)
+
+
+def cheapest(costs: Mapping[int, float], m: int, n: int, k: int, taps: int, sms: int) -> int:  # noqa: PLR0913, PLR0917
+    """The tile with the lowest cost on a GPU with `sms` SMs: whole waves count, and half of them their fill."""
+    stages = math.ceil(taps * k / 32) if k <= 16 and taps * k >= 32 else taps * math.ceil(k / 32)  # noqa: PLR2004 - `Few`
+
+    def cost(t: int) -> float:
+        tm, tn, split = _TILES[t]
+        w = -(-m // tm) * -(-n // tn) / sms
+        if split > 1 and w > 2:  # noqa: PLR2004 - an SM has memory for two of these blocks
+            return math.inf
+        return (math.ceil(w) + w) * costs[t] * math.ceil(stages / split)
+
+    return min(costs, key=cost)
+
+
+# PyTorch's own: during a model call the names in `torch.nn.functional` hold our drop-ins
+torch_linear = inspect.unwrap(F.linear)
+torch_attention = inspect.unwrap(F.scaled_dot_product_attention)
+
+
+@functools.lru_cache
+def newer_tensor_cores(device: int) -> bool:
+    """Whether this GPU (H100, H200, B200) has tensor-core instructions that NVIDIA's libraries use and we do not."""
+    return torch.cuda.get_device_capability(device)[0] in {9, 10}
+
+
+@functools.lru_cache
+def _a100(device: int) -> bool:
+    return torch.cuda.get_device_capability(device) == (8, 0)
+
+
+def by_cublas(device: int, macs: int, k: int, *, plain: bool) -> bool:
+    """Whether cuBLAS computes a GEMM of so many multiply-adds, K = `k`, sooner than our kernel.
+
+    On an H100 ours reach 330 TFLOPS and cuBLAS 600, but then an epilogue (not `plain`) is a second launch: 5-10 us
+    more, and it reads and writes the output again, which dominates with small K (160: the smallest measured).
+    An A100 only profits with long K, the last product of a large ViT: few tiles, which do not fill its 108 SMs.
+    """
+    if _a100(device):
+        return k >= 4096  # noqa: PLR2004
+    return newer_tensor_cores(device) and (macs > 7e8 if plain else macs > 1e9 and k >= 160)  # noqa: PLR2004
+
+
+def products(  # noqa: PLR0913, PLR0917 - the conv's arguments
+    x: torch.Tensor,
+    w: torch.Tensor,
+    bias: torch.Tensor | None,
+    rows: int,
+    stride: Sequence[int] = (),
+    padding: Sequence[int] = (),
+    dilation: Sequence[int] | int = 1,
     *,
-    integrated: bool,
-    full_rate: bool,
-    wide: bool = True,
-    capability: tuple[int, int] | None = None,
-) -> int:
-    """Common CUTLASS fp16 tile indices. Cache integer geometry only, never tensor or device handles."""
-    if integrated:
-        return integrated_gemm_cfg(m, n, sms, k)
-    tiles_m = -(-m // 128)
-    if full_rate and wide and k >= 1024 and tiles_m * -(-n // 256) >= 4 * sms:  # noqa: PLR2004 - deep GEMMs
-        return 4
-    if tiles_m * -(-n // 64) < sms:
-        return 3
-    default = 0 if tiles_m * -(-n // 128) >= 2 * sms else 2
-    # The choice follows wave counts, so it carries to every GeForce from Ampere on and to any SM count.
-    if capability is not None and capability >= (8, 6) and not full_rate:
-        return _consumer_tile(tiles_m, n, k, sms, default)
-    return default
+    plain: bool = False,
+) -> tuple[torch.Tensor, torch.Tensor | None, torch.Tensor | None]:
+    """x, w and the bias as given, or for a large product on a datacentre card: (product, None, bias).
+
+    The product is cuBLAS's x @ w^T + bias (w `[N, K]`; the returned bias is None) or cuDNN's conv without bias, packed
+    `[rows, N]`. The kernels of `fused_conv.h` take either; without a weight they run only the epilogue. `plain`: a GEMM
+    without one.
+    Convs stay ours if they are small or 1 x 1, read a slice of a wider map (cuDNN gets a copy) or have channels not
+    divisible by 32 (cuDNN has no newer kernel: 60 x 180 channels take it 446 us and us 250).
+    """
+    newer = newer_tensor_cores(x.get_device())
+    if not (newer or _a100(x.get_device())):
+        return x, w, bias
+    macs, n, k = rows * w.numel(), *w.shape[:2]
+    if w.ndim == 2:  # noqa: PLR2004
+        cublas = by_cublas(x.get_device(), macs, k, plain=plain)
+        return (torch_linear(x, w, bias), None, None) if cublas else (x, w, bias)
+    if not newer or macs <= 2e9 or (n | k) % 32 or max(w.shape[2:]) == 1 or x.stride(-1) != k:  # noqa: PLR2004
+        return x, w, bias
+    conv = torch.conv2d if w.ndim == 4 else torch.conv3d  # noqa: PLR2004
+    return conv(x, w, None, stride, padding, dilation), None, bias

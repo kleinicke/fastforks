@@ -2,7 +2,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from .gma import Aggregate  # fastforks: relative imports
-from .layer import ConvNextBlock
+from fastforks.flow._raft import ConvNextBlock
 
 
 class BasicMotionEncoder(nn.Module):

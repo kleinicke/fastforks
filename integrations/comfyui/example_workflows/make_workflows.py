@@ -572,13 +572,14 @@ def w05_detection() -> WF:
     g = WF()
     note(
         g,
-        "Object detection: DETR-family, YOLOX and RF-DETR. Output is a mask of the boxes and a "
+        "Object detection: DETR-family, YOLOX and RTMDet. Output is a mask of the boxes and a "
         "text list. Load a photo with people and objects to see more than example.png's one figure. "
         "Set `classes` (e.g. 'person, car') to filter, raise score_threshold to cut noise. "
-        "For open-vocabulary detection swap in grounding-dino-tiny and type what to find in `classes`.",
+        "For open-vocabulary detection swap in grounding-dino-tiny (it needs transformers >= 5.19) and type what to "
+        "find in `classes`.",
     )
     img = load(g, "example.png", 0, 0)
-    for k, m in enumerate(["rf-detr-s-coco", "yolox-s", "rtdetrv2-s-coco", "dfine-s-coco"]):
+    for k, m in enumerate(["dfine-l-coco", "yolox-s", "rtdetrv2-s-coco", "rtmdet-m-coco"]):
         y = k * 420
         n = g.add("FastforksDetect", 380, y, size=(330, 260), title=role("FastforksDetect", k), model=m, image=(img, 0))
         preview(g, n, 740, y, slot=0, mask=True)
@@ -592,8 +593,9 @@ def w06_pose() -> WF:
     g = WF()
     note(
         g,
-        "Pose estimation (skeleton overlay). Top-down models (rtmpose/vitpose/dwpose) need person "
-        "boxes, the one-stage rtmo-m finds people itself (the detector node on the left feeds the others). "
+        "Pose estimation, drawn as pose ControlNets need it (`style` openpose). Top-down models "
+        "(rtmpose/vitpose/dwpose) need person boxes, the one-stage rtmo-m finds people itself (the detector node on "
+        "the left feeds the others). "
         "dwpose-l is the same network as the DWPose of comfyui_controlnet_aux (dw-ll), so those two compare "
         "like for like; switch `model` to rtmw-x for whole body.",
     )
@@ -1163,7 +1165,7 @@ def w24_photo_effects_remove() -> WF:
     b = g.add("ImageBatch", 330, y, size=(200, 50), image1=(imgs[0], 0), image2=(imgs[1], 0))
     b = g.add("ImageBatch", 330, y + 120, size=(200, 50), image1=(b, 0), image2=(imgs[2], 0))
     b = g.add("ImageBatch", 330, y + 240, size=(200, 50), image1=(b, 0), image2=(imgs[3], 0))
-    rm = g.add("FastforksRemoveObjects", 600, y, size=(330, 420), frames=(b, 0), text="person")
+    rm = g.add("FastforksRemoveObjects", 600, y, size=(330, 420), frames=(b, 0), text="person", detector="dfine-l-coco")
     preview(g, rm, 960, y)
     preview(g, rm, 960, y + 360, slot=1, mask=True)
     return g

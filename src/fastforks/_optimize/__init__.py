@@ -1,4 +1,3 @@
-# ruff: noqa: SLF001 - patches library modules in place
 """`fastforks.patch(model, mode=...)`: fast inference for classifiers built with timm, torchvision or HF transformers.
 
 The model stays the user's model: the passes fold, cast and patch it in place (BatchNorm folded into convs, fp16
@@ -12,8 +11,9 @@ Modes (`mode="auto"`, the default: kernels where it applies, else portable; the 
         cuBLAS GEMMs (`torch.backends.cuda.matmul.allow_fp16_accumulation`). Any model; the passes that do not apply
         are skipped and `FastModel.report` lists what was applied. On CPU the model stays fp32.
     kernels: everything in portable plus the prebuilt fvm_* CUDA kernels (fused conv + bias + residual + activation,
-        depthwise / grouped / stem / pooling kernels, fused transformer GEMMs) and fp16-accumulate cuDNN convs for
-        large inputs. Only for the covered architectures (`COVERED`); anything else raises BackendUnavailableError.
+        depthwise / grouped / stem / pooling kernels, fused GEMMs for the linear layers) and fp16-accumulate cuDNN
+        convs for large inputs. Only for the covered architectures (`COVERED`); anything else raises
+        BackendUnavailableError.
 
 Covered architectures (kernels; validated on the fast-vision-models zoo checkpoints):
     torchvision: AlexNet, VGG, Inception3, ResNet, DenseNet, SqueezeNet, MobileNetV2 / V3, ShuffleNetV2, EfficientNet
@@ -48,9 +48,6 @@ __all__ = ["COVERED", "FastModel", "optimize", "patch"]
 log = logging.getLogger(__name__)
 
 MODES = ("portable", "kernels")
-# big-input switch: from this many output pixels (batch * H * W) the kernels CNN path uses the fp16-accumulate cuDNN
-# copy (no fused kernels) / the ShuffleNet standard-kernel net; smaller inputs are launch bound.
-HACC_PIX = 8 * 224 * 224
 
 _CNN = frozenset({
     # torchvision
@@ -98,21 +95,16 @@ class FastModel(nn.Module):
             e.g. `.config`, `.pretrained_cfg`).
     """
 
-    def __init__(
-        self, net: nn.Module, original: nn.Module, mode: str, report: dict[str, Any], big: nn.Module | None = None
-    ) -> None:
-        """Wrap `net`; `big` (sharing the weights) runs inputs with batch * H * W >= HACC_PIX."""
+    def __init__(self, net: nn.Module, original: nn.Module, mode: str, report: dict[str, Any]) -> None:
+        """Wrap `net`."""
         super().__init__()
         self.net = net
         self.mode = mode
         self.report = report
-        self._big = [big]  # a list: not registered (parameters are shared with net)
         self._orig = [original]
         self._half = bool(report.get("fp16"))
         self._acc = bool(report.get("fp16_accumulate"))
         self.eval()  # inference only: `module()` and export must not see training-mode branches
-        if big is not None:
-            big.eval()
         hacc = (report["cudnn_hacc"],) if "cudnn_hacc" in report else ()
         dtype = "float16" if self._half else "float32"
         self.backend = Backend(mode, report["device"], dtype, (*report.get("kernels", ()), *hacc))  # ty: ignore[invalid-argument-type]
@@ -241,17 +233,11 @@ class FastModel(nn.Module):
                 "wrong; patch a fresh copy with mode='portable' (differentiable) or run under torch.no_grad()"
             )
             raise RuntimeError(msg)
-        net = self.net
-        big = self._big[0]
-        # per-shape dispatch inside kernels, not a fallback: launch-bound inputs (< HACC_PIX) run the same optimized
-        # network on plain fp16 cuDNN convs (faster than the fp16-accumulate ones there); documented on the cards
-        if big is not None and x.dim() == 4 and x.shape[0] * x.shape[2] * x.shape[3] >= HACC_PIX:  # noqa: PLR2004
-            net = big
-        xi = self._input(net, x)
+        xi = self._input(self.net, x)
         if not self._acc:  # see `traceable()`
-            return net(*args, **{key: xi}, **kwargs) if key else net(xi, *args, **kwargs)
+            return self.net(*args, **{key: xi}, **kwargs) if key else self.net(xi, *args, **kwargs)
         with fp16_accumulate():
-            return net(*args, **{key: xi}, **kwargs) if key else net(xi, *args, **kwargs)
+            return self.net(*args, **{key: xi}, **kwargs) if key else self.net(xi, *args, **kwargs)
 
 
 def _family(names: set[str]) -> str | None:
@@ -441,13 +427,11 @@ def optimize(  # noqa: PLR0913 - the one entry point: argument checks, then the 
         report["kernels"] = libs
     with torch.no_grad(), float32_default():  # tensors made by the passes: float32 whatever the caller's default
         if mode == "kernels" and type(model).__name__ == "ShuffleNetV2" and hasattr(model, "stage2"):
-            from .blocks import build_shufflenet  # noqa: PLC0415
+            from .blocks import FastShuffleNetV2  # noqa: PLC0415
 
-            small, big = build_shufflenet(model, dev)
-            report.update(fp16=True, fp16_accumulate=True, shufflenet_units=len(small.units))
-            fast = FastModel(small, model if retain_original else small, mode, report, big=big)
-            fast._shuffle_big = big
-            return fast
+            net = FastShuffleNetV2(copy.deepcopy(model).float().cpu()).to(dev)
+            report.update(fp16=True, shufflenet_units=len(net.units))
+            return FastModel(net, model if retain_original else net, mode, report)
         return _optimize(
             model,
             mode,
@@ -513,7 +497,7 @@ def _optimize(  # noqa: C901, PLR0912, PLR0913, PLR0915, PLR0917 - one pass pipe
             blocks.relpos_mask_layout(net)
     report["fp16"] = half
     report["channels_last"] = cuda or cpu_cl
-    report["fp16_accumulate"] = half and cuda
+    report["fp16_accumulate"] = half and cuda and not is_kernels
     nmax = 0
     if family == "convnext":
         n = transformer.patch_convnext(net, mode)
@@ -542,7 +526,6 @@ def _optimize(  # noqa: C901, PLR0912, PLR0913, PLR0915, PLR0917 - one pass pipe
         n = transformer.patch_vit_blocks(net, mode)
         report["vit_blocks"] = n
         nmax += n if is_kernels else 0
-    big = None
     if is_kernels and family == "cnn":
         nfused = 0
         if isinstance(net, fx.GraphModule):
@@ -551,10 +534,10 @@ def _optimize(  # noqa: C901, PLR0912, PLR0913, PLR0915, PLR0917 - one pass pipe
             else:
                 from . import cnn  # noqa: PLC0415 - CUDA graph rewrites
 
-                nfused = cnn.replace_maxpool(net) + cnn.replace_avgpool(net)
+                nfused = cnn.replace_maxpool(net)
                 report["npool"] = nfused
         report["fused_convs"] = nfused
-        if not nfused:  # untraceable / nothing fused: fp16-accumulate cuDNN convs for big inputs instead
+        if not nfused:  # untraceable / nothing fused: conv by conv instead
             from fastforks.kernels import cudnn_hacc  # noqa: PLC0415
 
             try:
@@ -564,11 +547,7 @@ def _optimize(  # noqa: C901, PLR0912, PLR0913, PLR0915, PLR0917 - one pass pipe
                     raise
                 log.info("%s: cudnn_hacc: %s", type(model).__name__, e)
             else:
-                report["cudnn_hacc_min_pixels"] = (
-                    HACC_PIX  # smaller inputs: plain fp16 convs (documented per-shape dispatch)
-                )
-                big = fold.hacc_copy(net)
-                nmax += 1
+                nmax += cudnn_hacc.route_convs(net.modules())
         else:
             nmax += 1
     if is_kernels and not nmax:
@@ -582,27 +561,30 @@ def _optimize(  # noqa: C901, PLR0912, PLR0913, PLR0915, PLR0917 - one pass pipe
         log.info("%s; using portable", msg.removeprefix("optimize(mode='kernels'): "))
         mode = report["mode"] = "portable"
         report.pop("kernels", None)
+        report["fp16_accumulate"] = half
+    if mode == "kernels":
+        from .conv_ops import fuse_linears  # noqa: PLC0415 - loads the kernel library
+
+        fuse_linears(net)
     log.info("optimize(%s): %s", mode, report)
-    return FastModel(net, model if retain_original else net, mode, report, big=big)
+    return FastModel(net, model if retain_original else net, mode, report)
 
 
 def _fuse_cnn(gm: fx.GraphModule, names: set[str], report: dict[str, Any]) -> int:
     from . import blocks, cnn, graph  # noqa: PLC0415
 
     with graph.deferred_recompile(gm):  # the passes recompile once, at the end
+        report["wide_groups"] = cnn.widen_groups(gm)
         n = cnn.fuse_all(gm)
-        for k in ("npad", "raw_input", "pad8", "nbnact", "ninto", "nmergecat", "ncatinto", "npool", "nstempool"):
+        for k in ("npad", "raw_input", "pad8", "nfc", "nbnact", "ninto", "nmergecat", "ncatinto", "npool", "nstempool"):
             report[k] = int(getattr(gm, k, 0))
-        report["xdw"] = cnn.fuse_xdw(gm)
         if "LiteMLA" in names:
             report["litemla"] = blocks.patch_litemla(gm)
         report["gconv"] = cnn.fuse_gconv(gm)
         report["dwmult"] = cnn.fuse_dwmult(gm)
-        # half2 depthwise not for FastViT: re-parameterized RepMixer activations are too large for fp16 accumulation
-        report["dw2"] = 0 if "RepMixer" in names else cnn.to_dw2(gm)
-        report["gconv2"], report["se_scale"] = cnn.fuse_regnet(gm)
-        report["conv_tc"] = cnn.to_conv_tc(gm)
-        report["pw"] = cnn.to_pw(gm)
+        report["se_scale"] = cnn.fuse_se_scale(gm)
+        report["products"] = cnn.fuse_products(gm)
+        report["blends"] = cnn.fuse_blends(gm)
         report["upsample_cl"] = cnn.replace_upsample(gm)
         report["upsample_add"] = cnn.fuse_upsample_add(gm)
         graph.share_module_lookups(gm)

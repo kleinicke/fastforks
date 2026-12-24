@@ -14,7 +14,7 @@ import threading
 from typing import TYPE_CHECKING, Any, TypeGuard, TypeVar
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
 
     from torch import nn
 
@@ -108,3 +108,28 @@ def on_load(module: nn.Module, hook: Callable[[Any, Any], None]) -> None:
     """
     if hook not in module._load_state_dict_post_hooks.values():  # noqa: SLF001 - torch's hook table
         module.register_load_state_dict_post_hook(hook)
+
+
+def reachable(root: object) -> Iterator[nn.Module]:
+    """Every module reachable from `root` once: through modules, dicts, lists, tuples and fastforks objects.
+
+    A runner keeps its networks in any attribute.
+    """
+    from torch import Tensor, nn  # noqa: PLC0415 - this module is imported without torch
+
+    seen: set[int] = set()
+    todo = [root]
+    while todo:
+        obj = todo.pop()
+        if id(obj) in seen or isinstance(obj, (Tensor, type)):
+            continue
+        seen.add(id(obj))
+        if isinstance(obj, nn.Module):
+            yield obj
+            todo.extend(obj.children())
+        elif isinstance(obj, dict):
+            todo.extend(obj.values())
+        elif isinstance(obj, (list, tuple)):
+            todo.extend(obj)
+        elif type(obj).__module__.startswith("fastforks.") and hasattr(obj, "__dict__"):
+            todo.extend(vars(obj).values())

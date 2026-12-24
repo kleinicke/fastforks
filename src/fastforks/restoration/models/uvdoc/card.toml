@@ -42,7 +42,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["igev", "cutlass_conv", "cudnn_hacc"]  # shared.cnn_kernels: fp16 channels-last convs, fused conv-BN-act
+kernels = ["igev", "cudnn_hacc", "fvm_conv", "torch_resize"]  # shared.cnn_kernels: fp16 channels-last convs, fused conv-BN-act
 
 [[papers]]
 title = "UVDoc: Neural Grid-based Document Unwarping"

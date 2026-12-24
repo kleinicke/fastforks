@@ -5,7 +5,6 @@ from __future__ import annotations
 import types
 from typing import TYPE_CHECKING
 
-from fastforks.kernels import cudnn_hacc
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.stereo._runner import Forward, IgevMetal, Runner
@@ -67,16 +66,14 @@ class Portable(Runner):
         return Forward(self.net, self._run)
 
 
-# graph vs eager, measured: -9.0 % at KITTI 384x1248, -4.6 % at 544x960, -0.7 % at 736x1280
-_GRAPH_PIXELS = 500_000  # fixed: batch x padded H x W; launch-bound up to KITTI 384x1248
+_GRAPH_PIXELS = 480 * 640  # fixed: batch x padded H x W where the cache does not time the calls (Windows)
 _GRAPHS = 2  # fixed: graph cache policy
 
 
 class Kernels(Runner):
-    """Our kernels: fused geometry lookup, fp16-accumulate convolutions with fused epilogues, fused ConvGRU.
+    """Our kernels: fused geometry lookup, convolutions with fused epilogues, fused ConvGRU.
 
-    With `cuda_graphs` (off by default: -9 % at KITTI for +1.3 GB reserved), a repeated input shape up to
-    `_GRAPH_PIXELS` replays a CUDA graph (`fastforks.shared.cuda_graphs`).
+    With `cuda_graphs`, a repeated input shape replays a CUDA graph where that is faster (`SmallShapeGraphs`).
     """
 
     Params = Params
@@ -94,7 +91,6 @@ class Kernels(Runner):
             pixels=_GRAPH_PIXELS,
             graphs=_GRAPHS,
             enabled=ctx.params.cuda_graphs,
-            capture_after=cudnn_hacc.BUILD_AFTER,
         )
 
     def release_graphs(self) -> None:

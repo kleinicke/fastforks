@@ -22,13 +22,11 @@ import torch.nn.functional as F
 
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.errors import WeightsError
-from fastforks._core.half import fp16_accumulate
 from fastforks._core.mlx_cast import to_float32, to_run_dtype
-from fastforks._core.patch import is_base, override
 from fastforks.kernels import cudnn_hacc, dpt_fused, seg_up, style_weights
 from fastforks.restoration._runner import Crop, Forward, Runner, aligned_face
 from fastforks.shared import mlx_wrap
-from fastforks.shared.cuda_graphs import GraphCache
+from fastforks.shared.cuda_graphs import plan_graphs
 
 from .net import GFPGANv1Clean
 from .net.stylegan2_clean_arch import ModulatedConv2d
@@ -74,7 +72,7 @@ def _hacc(x: torch.Tensor, w: torch.Tensor, b: torch.Tensor | None, padding: int
         msg = "cudnn_hacc convolutions have groups 1"
         raise ValueError(msg)
     w = w.contiguous(memory_format=torch.channels_last)
-    return cudnn_hacc.conv_half_acc(x, w, b, (padding, padding), (1, 1), fuse_bias=True)
+    return cudnn_hacc.conv_half_acc(x, w, b, (padding, padding), (1, 1))
 
 
 def _weights(m: ModulatedConv2d, style: torch.Tensor, gain: float) -> torch.Tensor:
@@ -116,24 +114,28 @@ def _modconv(  # noqa: PLR0913, PLR0917 - style, convolution and the selected we
 def _resblock(
     m: ResBlock,
     x: torch.Tensor,
-    conv: Callable[[torch.nn.Conv2d, torch.Tensor], torch.Tensor],
+    leaky: Callable[[torch.nn.Conv2d, torch.Tensor], torch.Tensor],
     up_add: Callable[[torch.Tensor, torch.Tensor], torch.Tensor] | None = None,
     interp: Callable[[torch.Tensor, float], torch.Tensor] = _bilinear,
 ) -> torch.Tensor:
     """`ResBlock.forward`; upsampling: the 1x1 skip before the bilinear upsampling (both linear, no bias).
 
-    `up_add(z, out)`: `out + upsample(z)` of the upsampling blocks in one pass (kernels).
+    `leaky(conv, x)`: a convolution with its LeakyReLU(0.2); `up_add(z, out)`: `out + upsample(z)` of the upsampling
+    blocks in one pass (kernels).
     """
-    out = F.leaky_relu_(conv(m.conv1, x), 0.2)
-    out = F.leaky_relu_(conv(m.conv2, interp(out, m.scale_factor)), 0.2)
+    out = leaky(m.conv1, x)
+    out = leaky(m.conv2, interp(out, m.scale_factor))
     if m.scale_factor > 1 and up_add is not None:
-        return up_add(conv(m.skip, x), out)
-    skip = interp(conv(m.skip, x), m.scale_factor) if m.scale_factor > 1 else conv(m.skip, interp(x, m.scale_factor))
-    return out + skip
+        return up_add(m.skip(x), out)
+    return out + (interp(m.skip(x), m.scale_factor) if m.scale_factor > 1 else m.skip(interp(x, m.scale_factor)))
 
 
-def _module_conv(m: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
-    return m(x)
+def _leaky(m: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
+    return F.leaky_relu_(m(x), 0.2)
+
+
+def _leaky_hacc(m: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
+    return cudnn_hacc.module_conv(m, x, act=cudnn_hacc.conv_ops().LEAKY)
 
 
 def _seg_up_add(z: torch.Tensor, out: torch.Tensor) -> torch.Tensor:
@@ -151,19 +153,19 @@ def _forward(  # noqa: PLR0913, PLR0917 - the network, its input and the selecte
     pack: Callable[[ModulatedConv2d, torch.Tensor, float], torch.Tensor] = _weights,
     up_add: Callable[[torch.Tensor, torch.Tensor], torch.Tensor] | None = None,
     interp: Callable[[torch.Tensor, float], torch.Tensor] = _bilinear,
+    leaky: Callable[[torch.nn.Conv2d, torch.Tensor], torch.Tensor] = _leaky,
 ) -> torch.Tensor:
     """`GFPGANv1Clean.forward(x, return_rgb=False, randomize_noise=False)[0]` (v1.3 / v1.4 configs).
 
     v1.3 / v1.4: input_is_latent, different_w, sft_half; `noise` = the decoder's noise buffers times each StyleConv's
     noise weight.
     """
-    mc = _module_conv
-    feat = F.leaky_relu_(m.conv_body_first(x), 0.2)
+    feat = leaky(m.conv_body_first, x)
     skips = []
     for block in m.conv_body_down:
-        feat = _resblock(block, feat, mc, interp=interp)  # ty: ignore[invalid-argument-type]
+        feat = _resblock(block, feat, leaky, interp=interp)  # ty: ignore[invalid-argument-type]
         skips.append(feat)
-    feat = F.leaky_relu_(m.final_conv(feat), 0.2)
+    feat = leaky(m.final_conv, feat)
     latent = m.final_linear(feat.flatten(1)).view(feat.shape[0], -1, m.num_style_feat)
     d = m.stylegan_decoder
     sqrt2 = 2**0.5
@@ -186,7 +188,7 @@ def _forward(  # noqa: PLR0913, PLR0917 - the network, its input and the selecte
         i = 2 * j + 1
         out = style_conv(convs[2 * j], out, latent[:, i], noise[i])
         # Each resolution's SFT depends only on its current U-Net feature. Consume each map as it is produced.
-        feat = _resblock(block, feat + skips.pop(), mc, up_add, interp)  # ty: ignore[invalid-argument-type]
+        feat = _resblock(block, feat + skips.pop(), leaky, up_add, interp)  # ty: ignore[invalid-argument-type]
         second = out[:, out.shape[1] // 2 :]
         second.mul_(m.condition_scale[j](feat)).add_(m.condition_shift[j](feat))
         del second
@@ -246,12 +248,12 @@ class Portable(Runner):
 
 
 class Kernels(Portable):
-    """float16, channels-last, fp16-accumulate convolutions (`cudnn_hacc`, modulated ones included); one face a call.
+    """float16, channels-last, fused convolutions (`cudnn_hacc`, modulated ones included); one face a call.
 
     The faces replay from a CUDA graph per input shape (about 350 launches a face, host-bound on Windows).
     """
 
-    module = Runner.module  # fp16-accumulate convolutions are cuDNN plans, not exportable operators
+    module = Runner.module  # our kernels are not exportable operators
 
     def __init__(self, ctx: Context) -> None:
         """Build the network and route its convolutions through `cudnn_hacc`."""
@@ -262,20 +264,13 @@ class Kernels(Portable):
             if isinstance(m, ModulatedConv2d):
                 weight = m.weight[0].detach().contiguous(memory_format=torch.channels_last)
                 m.weight = torch.nn.Parameter(weight.unsqueeze(0), requires_grad=False)
-            if is_base(m, torch.nn.Conv2d):
-                override(m, cudnn_hacc.module_conv_fused_bias)
-        after = cudnn_hacc.capture_after()
-        self.graphs = (
-            GraphCache(self._eager, graphs=1, capture_after=after, capture_warmup=cudnn_hacc.BUILD_AFTER > 0)
-            if ctx.params.cuda_graphs
-            else None
-        )
+        cudnn_hacc.route_convs(self.net.modules())
+        self.graphs = plan_graphs(self._eager, cudnn_hacc.capture_after(), enabled=ctx.params.cuda_graphs)
 
     def _eager(self, image: torch.Tensor) -> torch.Tensor:
         x = (image.to(torch.float16) * 2 - 1).contiguous(memory_format=self.fmt)
-        with fp16_accumulate():
-            ops = (_hacc, _cuda_weights, _seg_up_add)
-            out = [_forward(self.net, x[i : i + 1], self.noise, *ops, self.interp) for i in range(x.shape[0])]
+        ops = (_hacc, _cuda_weights, _seg_up_add)
+        out = [_forward(self.net, x[i : i + 1], self.noise, *ops, self.interp, _leaky_hacc) for i in range(x.shape[0])]
         faces = out[0] if len(out) == 1 else torch.cat(out)
         return (faces.float() + 1) / 2
 

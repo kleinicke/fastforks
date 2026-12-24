@@ -2,7 +2,7 @@ schema = 2
 name = "EdgeTAM"
 summary = "EdgeTAM (Zhou et al. 2025, Meta AI), image mode: SAM 2 with the Hiera image encoder replaced by a RepViT-M1 (a re-parameterised mobile CNN) feeding SAM 2's FPN neck, prompt encoder and mask decoder with high-resolution skip features; masks from points, boxes and mask logits, the same outputs as SAM 2.1. EdgeTAM's video predictor (the 2D spatial perceiver and the memory modules) is not ported: there is no `video`. The portable `module()` is the image encoder only."
 tier = "experimental"
-uses = ["cuda_graphs", "libnet", "mlx_skeleton", "mlx_wrap", "sam2"]  # fastforks.shared modules this family imports
+uses = ["cuda_graphs", "libnet", "mlx_skeleton", "mlx_wrap", "sam2", "sam_decoder"]  # fastforks.shared modules this family imports
 outputs = ["pred_masks", "iou_scores"]
 limitations = [
   "Image mode only: EdgeTAM's video predictor (2D spatial perceiver, memory attention, memory encoder) is not ported, so `video` is not available; use the SAM 2.1 family for video.",
@@ -32,12 +32,12 @@ library = "timm"  # the RepViT trunk is built by timm
 cuda_graphs = { default = true, effect = "speed" }  # kernels: replay prompt decoding (up to 4 prompts)
 
 [modes.portable]
-cuda_dtype = "float16"  # image encoder; prompt encoder / mask decoder stay float32
+cuda_dtype = "float16"  # image encoder; prompt encoder / mask decoder stay float32 (kernels: its transformer and upscaling float16)
 mps_dtypes = ["float32", "float16"]  # Apple MPS (PyTorch), checked against PyTorch CPU float32
 mlx_dtypes = ["float32", "float16"]  # Apple MLX (`device="mlx"`): the trunk in `mlx_net`, SAM 2's prompt side in `sam2.mlx_heads`
 
 [modes.kernels]
-kernels = ["cudnn_hacc", "fvm_conv", "fvm_extra", "fvm_mb", "fvm_r3"]  # the RepViT trunk through `_optimize` (fused fp16 convolutions)
+kernels = ["cudnn_hacc", "fvm_conv", "fvm_extra", "fvm_mb", "fvm_r3", "flash_hacc", "torch_ln", "dw_conv", "torch_resize"]  # the RepViT trunk through `_optimize` (fused fp16 convolutions)
 
 [[papers]]
 title = "EdgeTAM: On-Device Track Anything Model"

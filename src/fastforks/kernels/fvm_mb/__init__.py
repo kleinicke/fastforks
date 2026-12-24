@@ -1,7 +1,6 @@
-"""MBConv-family classification kernels of fast-vision-models (`fvm_mb.cu`; fp16 NHWC).
+"""Classification kernels of fast-vision-models (`fvm_mb.cu`; fp16 NHWC).
 
-Fused inverted-residual block (ShuffleNetV2 units), grouped conv, expand 1x1 + depthwise, depthwise with channel
-multiplier, channel gather, EfficientViT ReLU linear attention and the direct stem conv.
+Depthwise conv with channel multiplier, channel gather, EfficientViT ReLU linear attention and the direct stem conv.
 The tensor-level wrappers are in `fastforks._optimize.ops`.
 """
 
@@ -18,10 +17,7 @@ if TYPE_CHECKING:
     import torch
 
 SIGNATURES = {
-    "fvm_mbconv": "pppppppppppp" + "i" * 24 + "p",
-    "fvm_gconv": "ppppiiiiiiiiiiiiip",
     "fvm_dwmult": "ppppiiiiiiiiiiiip",
-    "fvm_xdw": "pppppp" + "i" * 16 + "p",
     "fvm_chan_gather": "ppppliiip",
     "fvm_linattn2": "pppiiiifp",
     "fvm_stem_direct": "pipppiiiiiiiiiiiip",

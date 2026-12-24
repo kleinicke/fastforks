@@ -10,7 +10,6 @@ from typing import TYPE_CHECKING
 
 import torch
 
-from fastforks._core.half import fp16_accumulate
 from fastforks.kernels import fvm_conv, ocr_levels
 from fastforks.ocr import _crop
 from fastforks.ocr._runner import Runner
@@ -58,11 +57,9 @@ class Portable(v5.Portable):
 
 
 class Kernels(Portable):
-    """`Portable` with the image levels and depthwise 9x9 kernels, 1x1 convs as matmuls and CUDA graphs of the networks.
+    """`Portable` with the image level kernels, 1x1 convs as matmuls and CUDA graphs of the networks.
 
     In float16 both networks run channels-last with their convolutions on fvm_conv (`Program.fvm_convs`).
-
-    The recogniser's GEMMs accumulate in fp16 (2x the GeForce tensor rate; medium -10 ms at 1080x1920, texts equal).
     """
 
     module = Runner.module
@@ -80,7 +77,7 @@ class Kernels(Portable):
         return v5.det_page(bgr, self.dtype, channels_last=self.det.memory_format == torch.channels_last)
 
     def __init__(self, ctx: Context) -> None:
-        """Route the 1x1 convolutions to cuBLAS and capture graphs per input shape."""
+        """Rewrite both networks for the kernels and capture graphs per input shape."""
         super().__init__(ctx)
         for net in (self.det, self.rec):
             net.pointwise_as_matmul()
@@ -88,15 +85,14 @@ class Kernels(Portable):
         self.rec.channels_last()
         if self.dtype == torch.float16 and ctx.device.type == "cuda":
             fvm_conv.load(ctx.device)
-            self.det.channels_last()  # the depthwise 9x9 on fvm_conv too: medium 27.7 -> 19.4 ms at 1088x1920
+            self.det.channels_last()
             for net in (self.det, self.rec):
                 net.fvm_convs()
                 net.se_gates()
                 net.nhwc_concats()
                 net.residual_adds()
-        else:
-            self.det.depthwise9_kernel()
         self._rec_bias = self.rec.logits_head()  # the bias, softmax and greedy step in one pass (`_ctc_best`)
+        self.rec.fused_linears()
         self.det_graphs = SmallShapeGraphs(super()._detect, pixels=_DET_GRAPH_PIXELS)
         self.rec_graphs = SmallShapeGraphs(self._recognise_fp16, pixels=2**22)
 
@@ -116,8 +112,7 @@ class Kernels(Portable):
         return self._recognise_fp16
 
     def _recognise_fp16(self, x: torch.Tensor) -> torch.Tensor:
-        with fp16_accumulate():
-            return super()._recognise(x)
+        return super()._recognise(x)
 
     def release_graphs(self) -> None:
         """Release captured activation buffers."""

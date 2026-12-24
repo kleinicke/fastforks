@@ -16,30 +16,32 @@ association or precision:
   Every LayerNorm is scale-invariant, so LayerScale / s goes into those weights, the embeddings and queries are scaled
   once and each LayerNorm's eps becomes eps / s^2: exact in real arithmetic.
 - DINOv3 RoPE: cos / sin computed once per window size in float32 (as transformers), q / k patch tokens rotated in
-  place in the packed GEMM output.
+  place in the packed GEMM output (`kernels`: in its epilogue, by `vit_gemm`).
 - Upscale blocks channels-last, their LayerNorm2d on the NHWC view; the mask logits are one batched GEMM.
 
 `portable`: SDPA attention, fp16 on CUDA. `kernels`: the `fastbb` flash-attention kernel (head_dim 64, fp32 `q k^T`,
-reading q / k / v as strided views of the packed GEMM output), fp16-accumulate GEMMs, and on the `dpt_fused` GEMMs the
-projection biases with the residual add and the first MLP layer's GELU in the epilogue.
+reading q / k / v as strided views of the packed GEMM output), and the `dpt_fused` GEMMs with the biases, the
+residual adds and the first MLP layer's GELU in the epilogue.
 """
 
 from __future__ import annotations
 
-import contextlib
 from typing import TYPE_CHECKING, Any
 
 import torch
 import torch.nn.functional as F
 
 from fastforks._core.errors import BackendUnavailableError
-from fastforks._core.half import fp16_accumulate
-from fastforks.kernels import dpt_fused, fastbb
+from fastforks._optimize.conv_ops import GELU
+from fastforks.kernels import cudnn_hacc, dpt_fused, fastbb, vit_gemm
 from fastforks.segmentation._runner import Forward, Runner, scale
 from fastforks.segmentation.models.eomt.params import Params
 from fastforks.shared import mlx_wrap
+from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.seginfer import (
+    class_probs,
     eomt_windows,
+    fused_semantic,
     mask_semantic,
     pretrained,
     resize,
@@ -55,10 +57,6 @@ _Hf = Any  # transformers modules: attribute access the type checker cannot foll
 _FLASH = "fh"  # fixed: fastbb flash variant, fp32 q k^T and fp16 p v (fp16 q k^T loses accuracy at 1029 tokens)
 _ROPE_SIZES = 8  # fixed: cache policy, RoPE tables kept (one per patch grid; video at one size always hits)
 _HEAD_DIM = 64  # fixed: the fastbb flash kernel's head size (EoMT ViT-L: 1024 / 16 heads)
-
-
-def _fp16_accumulate(*, enabled: bool) -> contextlib.AbstractContextManager[None]:
-    return fp16_accumulate() if enabled else contextlib.nullcontext()
 
 
 def _fold_layer(layer: _Hf, s: float) -> None:
@@ -115,7 +113,15 @@ class _Net(torch.nn.Module):
             rope.inv_freq = inv_freq  # RoPE angles in float32, as transformers
         self.rope = rope
         self.flash = fastbb.Flash64(_FLASH)
+        self.rope_rows = False  # q / k / v weights in the order of `vit_gemm`'s RoPE epilogue (`fuse_rope`)
         self._rope: dict[tuple[int, int], tuple[torch.Tensor, torch.Tensor]] = {}
+
+    def fuse_rope(self) -> None:
+        """Order the q / k / v weights for the GEMM that rotates q and k in its epilogue."""
+        width, self.rope_rows = self.cfg.hidden_size, True
+        for layer in self.model.layers:
+            layer.ff_qkv_w = vit_gemm.rope_rows(layer.ff_qkv_w, width)
+            layer.ff_qkv_b = vit_gemm.rope_rows(layer.ff_qkv_b, width)
 
     def _cos_sin(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         key = (x.shape[-2], x.shape[-1])
@@ -124,7 +130,11 @@ class _Net(torch.nn.Module):
             assert self.rope is not None  # noqa: S101 - DINOv3 only
             cos, sin = self.rope(x[:1].float())
             dt = self.model.layernorm.weight.dtype
-            found = (cos.to(dt)[None, :, None], sin.to(dt)[None, :, None])
+            if self.rope_rows:  # both halves of a head turn by the same angles
+                half = _HEAD_DIM // 2
+                found = torch.stack((cos[:, :half], sin[:, :half]), 1), cos
+            else:
+                found = (cos.to(dt)[None, :, None], sin.to(dt)[None, :, None])
             if type(found[0]) is torch.Tensor:  # not a traced one (an MLX export's fake tensor)
                 if len(self._rope) >= _ROPE_SIZES:
                     del self._rope[next(iter(self._rope))]
@@ -136,9 +146,15 @@ class _Net(torch.nn.Module):
         h = layer.ff_heads
         fused = self.kernels and x.is_cuda and x.dtype == torch.float16 and self.cfg.hidden_act == "gelu"
         fg = dpt_fused.load(x.device) if fused else None
-        # q / k / v stays in cuBLAS: the fused tile is slower there (Orin, 2 windows: 1.46 vs 1.26 ms)
-        qkv = F.linear(layer.norm1(x), layer.ff_qkv_w, layer.ff_qkv_b).view(b, n, 3, h, c // h)
-        if cs is not None:  # rotate the patch tokens of q and k (the last `cos.shape[1]` tokens)
+        # Orin: q / k / v in cuBLAS, the fused tile is slower there (2 windows: 1.46 vs 1.26 ms)
+        linear = F.linear if fg is None or fg.integrated else fg.gemm
+        if cs is not None and self.rope_rows:
+            rope = cs[0], n, n - len(cs[0]), 1.0
+            qkv = vit_gemm.load(x.device).gemm(layer.norm1(x), layer.ff_qkv_w, layer.ff_qkv_b, rope=rope)
+        else:
+            qkv = linear(layer.norm1(x), layer.ff_qkv_w, layer.ff_qkv_b)
+        qkv = qkv.view(b, n, 3, h, c // h)
+        if cs is not None and not self.rope_rows:  # rotate the patch tokens of q and k (the last `cos.shape[1]` tokens)
             cos, sin = cs
             t = qkv[:, n - cos.shape[1] :, :2]
             t1, t2 = t.chunk(2, -1)
@@ -148,12 +164,12 @@ class _Net(torch.nn.Module):
         else:
             q, k, v = (t.transpose(1, 2) for t in qkv.unbind(2))
             o = F.scaled_dot_product_attention(q, k, v, scale=layer.ff_scale).transpose(1, 2).reshape(b, n, c)
-        if fg is not None:  # bias + residual and bias + GELU in the GEMM epilogues; fc2 (K = DEEP_K) stays in cuBLAS
+        if fg is not None:  # bias, residual and GELU in the GEMM epilogues
             x = fg.gemm(o, layer.ff_out_w, layer.ff_out_b, res=x)
-            y = fg.gemm(layer.norm2(x), layer.ff_fc1.weight, layer.ff_fc1.bias, act=fg.gelu)
-        else:
-            x = x + F.linear(o, layer.ff_out_w, layer.ff_out_b)
-            y = layer.ff_act(layer.ff_fc1(layer.norm2(x)))
+            y = fg.gemm(layer.norm2(x), layer.ff_fc1.weight, layer.ff_fc1.bias, act="gelu")
+            return fg.gemm(y, layer.ff_fc2_w, layer.ff_fc2_b, res=x, out=x)
+        x = x + F.linear(o, layer.ff_out_w, layer.ff_out_b)
+        y = layer.ff_act(layer.ff_fc1(layer.norm2(x)))
         return x.add_(F.linear(y, layer.ff_fc2_w, layer.ff_fc2_b))
 
     def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
@@ -188,12 +204,32 @@ class _Net(torch.nn.Module):
         q = t[:, :nq]
         p = t[:, nq + 1 + cfg.num_register_tokens :].reshape(b, gh, gw, c).permute(0, 3, 1, 2)  # channels-last view
         for blk in m.upscale_block.block:
-            p = blk.conv2(blk.activation(blk.conv1(p)))
+            fused = self.kernels and cfg.hidden_act == "gelu" and type(blk.conv1).forward is cudnn_hacc.module_deconv
+            p = cudnn_hacc.module_deconv(blk.conv1, p, act=GELU) if fused else blk.activation(blk.conv1(p))
+            p = blk.conv2(p)
             ln = blk.layernorm2d
             p = F.layer_norm(p.permute(0, 2, 3, 1), (c,), ln.weight, ln.bias, ln.eps).permute(0, 3, 1, 2)
         h4, w4 = p.shape[-2:]
         masks = torch.bmm(m.mask_head(q), p.permute(0, 2, 3, 1).reshape(b, h4 * w4, c).transpose(1, 2))
         return masks.view(b, nq, h4, w4), m.class_predictor(q)
+
+
+def _joined(windows: list[torch.Tensor], starts: list[int], axis: int) -> torch.Tensor:
+    """Windows that start at `starts` along `axis` as one map, the mean where two neighbours overlap."""
+    if len(windows) == 1:
+        return windows[0]
+    before, s = windows[0], windows[0].shape[axis]
+    size = list(before.shape)
+    size[axis] = starts[-1] + s
+    out, lap = before.new_empty(size), 0
+    for i, (w, at) in enumerate(zip(windows, starts, strict=True)):
+        if i:
+            lap = starts[i - 1] + s - at
+            torch.lerp(before.narrow(axis, s - lap, lap), w.narrow(axis, 0, lap), 0.5, out=out.narrow(axis, at, lap))
+        alone = (starts[i + 1] - at if i + 1 < len(starts) else s) - lap
+        out.narrow(axis, at + lap, alone).copy_(w.narrow(axis, lap, alone))
+        before = w
+    return out
 
 
 class Portable(Runner):
@@ -211,34 +247,34 @@ class Portable(Runner):
         p = ctx.params
         self.net = _Net(pretrained(ctx), ctx.torch_dtype, res_scale=p.res_scale, kernels=self.kernels).to(ctx.device)
 
+    def _windows(self, crops: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        return self.net(crops)
+
     def _merged(self, image: torch.Tensor) -> torch.Tensor:
         """Semantic scores of one image `[1, 150, rh, rw]` at the network input size (windows averaged), net dtype."""
         h, w = image.shape[-2:]
         x = scale(resize(image, target_size(h, w, self.ctx.params.resize), pil=True), self.ctx.io)
         s = self.ctx.params.window
         rh, rw = x.shape[-2:]
-        wins = [(y, z) for y in eomt_windows(rh, s) for z in eomt_windows(rw, s)]
-        crops = torch.cat([x[..., y : y + s, z : z + s] for y, z in wins])
-        with _fp16_accumulate(enabled=self.kernels and x.is_cuda and self.ctx.torch_dtype == torch.float16):
-            masks, classes = self.net(crops)
-        # The resized query logits and accumulated scores are disposable during CUDA inference.
-        inplace = x.is_cuda and torch.is_inference_mode_enabled() and not torch.compiler.is_compiling()
-        masks = resize(masks, crops.shape[-2:])
-        logits = mask_semantic(masks, classes, None, inplace=inplace)
+        ys, xs = eomt_windows(rh, s), eomt_windows(rw, s)
+        crops = torch.cat([x[..., y : y + s, z : z + s] for y in ys for z in xs])
+        masks, classes = self._windows(crops)
+        size = (crops.shape[2], crops.shape[3])
+        logits = self._scores(masks, classes, size)
         del masks, classes, x, crops
-        if len(wins) == 1 and (rh, rw) == (s, s):
-            return logits
-        if len(wins) * s * s == rh * rw:  # the windows tile the image (no overlap): every count is 1, place them
-            out = logits.new_empty((1, logits.shape[1], rh, rw))
-            for (y, z), lg in zip(wins, logits, strict=True):
-                out[0, :, y : y + s, z : z + s] = lg
-            return out
-        out = logits.new_zeros((1, logits.shape[1], rh, rw))
-        count = logits.new_zeros((1, 1, rh, rw))
-        for (y, z), lg in zip(wins, logits, strict=True):
-            out[..., y : y + s, z : z + s] += lg
-            count[..., y : y + s, z : z + s] += 1
-        return out.div_(count) if inplace else out / count
+        n = len(xs)
+        return _joined([_joined(logits[i : i + n], xs, 3) for i in range(0, len(logits), n)], ys, 2)
+
+    def _scores(self, masks: torch.Tensor, classes: torch.Tensor, size: tuple[int, int]) -> list[torch.Tensor]:
+        """The semantic scores `[1, 150, *size]` of each window."""
+        if self.kernels:
+            probs = class_probs(classes, masks.dtype)
+            fused = [fused_semantic(m[None], p[None], size, size, size) for m, p in zip(masks, probs, strict=True)]
+            if (out := [t for t in fused if t is not None]) and len(out) == len(masks):
+                return out
+        # The resized query logits are disposable during CUDA inference.
+        inplace = masks.is_cuda and torch.is_inference_mode_enabled() and not torch.compiler.is_compiling()
+        return list(mask_semantic(resize(masks, size), classes, None, inplace=inplace).split(1))
 
     def _run(self, image: torch.Tensor) -> torch.Tensor:
         h, w = image.shape[-2:]  # `resize` to the image size (no-op at equal size), fused by `seg_up` in kernels
@@ -259,10 +295,26 @@ class Portable(Runner):
 
 
 class Kernels(Portable):
-    """`fastbb` flash attention (fp32 `q k^T`) on the packed qkv GEMM output, fp16-accumulate GEMMs."""
+    """`fastbb` flash attention (fp32 `q k^T`) on the packed qkv GEMM output, fused GEMMs."""
 
     kernels = True
     module = Runner.module
+
+    def __init__(self, ctx: Context) -> None:
+        """Build the network, its transposed convs on `cudnn_hacc`."""
+        super().__init__(ctx)
+        cudnn_hacc.load(ctx.device)
+        cudnn_hacc.route_convs(self.net.model.upscale_block.modules())
+        if self.net.rope is not None and not dpt_fused.load(ctx.device).integrated and ctx.dtype == "float16":
+            self.net.fuse_rope()
+        self._graphs = SmallShapeGraphs(super()._windows, pixels=0)  # where timing says that it pays off: fast GPUs
+
+    def _windows(self, crops: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        return self._graphs(crops)
+
+    def release_graphs(self) -> None:
+        """Free the CUDA graphs and their memory pool."""
+        self._graphs.release()
 
 
 RUNNERS = {

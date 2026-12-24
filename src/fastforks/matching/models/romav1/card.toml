@@ -42,7 +42,7 @@ mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
 dtype = "float16"  # as portable
-kernels = ["fastbb", "romav2"]  # fused DINOv2 and local correlation at three refinement scales
+kernels = ["fastbb", "romav2", "dpt_fused", "cudnn_hacc", "fvm_conv", "torch_ln", "flash_hacc", "dw_conv", "torch_resize"]  # fused DINOv2 and convs, local correlation at three refinement scales
 
 [[papers]]
 title = "RoMa: Robust Dense Feature Matching"

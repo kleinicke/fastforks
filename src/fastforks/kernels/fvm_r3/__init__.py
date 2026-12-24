@@ -1,7 +1,6 @@
 """Round-3 classification kernels of fast-vision-models (`fvm_r3.cu`; fp16 NHWC).
 
-Tensor-core grouped / small-C dense conv (gconv2), SE scale, depthwise conv with half2 accumulation, fused stem conv +
-max pool, and the cuBLASLt 1x1 conv (bound at run time to the libcublasLt PyTorch loaded).
+Tensor-core grouped conv (gconv2), SE scale and fused stem conv + max pool.
 The tensor-level wrappers are in `fastforks._optimize.ops`.
 """
 
@@ -20,9 +19,7 @@ if TYPE_CHECKING:
 SIGNATURES = {
     "fvm_gconv2": "ppppiiiiiiiiiiiiiiip",
     "fvm_se_scale": "pppilip",
-    "fvm_dwconv2": "ppppiiiiiiiiiiip",
     "fvm_stem_pool": "pipppiiiiiiiiiiiiiiiiip",
-    "fvm_pw": "pppppliiiiiipzp",
 }
 
 

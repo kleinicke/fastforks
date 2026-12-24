@@ -5,11 +5,10 @@ own: every dropdown lists fastforks ids of that task.
 
 - **fastforks** (`integrations/comfyui`, the default): every fastforks model, those not cleared for commercial use
   tagged `[non-commercial]`. Some models are for non-commercial use only; using each within its licence is your
-  responsibility (see [Licences](#licences)). It installs the `fastforks` package (`fastforks-core` with every model
-  family).
+  responsibility (see [Licences](#licences)). It installs `fastforks-core[nc,timm,torchvision]`: every model family.
 - **fastforks-commercial** (`integrations/comfyui-commercial`, not in the Comfy registry; from a clone): the same nodes with only the models cleared for
   commercial use (code and weights licence); it never downloads non-commercial weights. It installs
-  `fastforks-core[timm,transformers]`.
+  `fastforks-core[timm,torchvision]`.
 
 Each pack's README (`integrations/comfyui/README.md`, `integrations/comfyui-commercial/README.md`) lists its nodes and
 models, generated from the registry (`tools/gen_comfyui_readme.py`).
@@ -36,15 +35,32 @@ mklink /J ComfyUI\custom_nodes\comfyui-fastforks C:\path\to\fastforks\integratio
 python_embeded\python.exe -m pip install -r ComfyUI\custom_nodes\comfyui-fastforks\requirements.txt
 ```
 
-`requirements.txt` installs `fastforks>=0.3.0` from PyPI and keeps ComfyUI's torch (it needs torch >= 2.8); use
-`pip install -e "./fastforks[libs]"` instead to run the cloned source (it has every model family). For the commercial-only pack link
-`integrations/comfyui-commercial` instead (it finds the nodes in `integrations/comfyui` next to it); its
-`requirements.txt` installs `fastforks-core[timm,transformers]>=0.3.0`. Installing the repository URL with
-ComfyUI-Manager's "Install via Git URL" clones the root, which is not a node pack.
+`requirements.txt` installs `fastforks-core` from PyPI and keeps ComfyUI's torch (it needs torch >= 2.8); use
+`pip install -e "./fastforks[timm,torchvision,transformers]"` instead to run the cloned source (it has every model
+family). For the commercial-only pack link `integrations/comfyui-commercial` instead (it finds the nodes in
+`integrations/comfyui` next to it). Installing the repository URL with ComfyUI-Manager's "Install via Git URL" clones
+the root, which is not a node pack.
+
+Some models need transformers >= 5.19: RF-DETR, Grounding DINO, OWLv2, LW-DETR, CLIPSeg, EoMT, Mask2Former, OneFormer,
+SegFormer (also Parse clothes / face), Florence-2 and Text query. The packs do not install it, because it upgrades
+transformers for every node pack of that ComfyUI. A node whose model needs it says so before it runs. To install it, run
+this with ComfyUI's Python and restart ComfyUI (ComfyUI portable: `python_embeded\python.exe -m pip ...`):
+
+```bash
+python -m pip install -U "fastforks-core[transformers]"
+```
+
+Versions up to 0.5.0 also installed the CPU `onnxruntime`, which replaces the `onnxruntime-gpu` other node packs use. If
+that happened to you, run this with ComfyUI's Python:
+
+```bash
+pip uninstall fastforks onnxruntime onnxruntime-gpu   # `fastforks` is an empty package; the library is fastforks-core
+pip install onnxruntime-gpu
+```
 
 Apple silicon: both packs' requirements also install Apple's `mlx` there (an environment marker; nothing on other
 platforms). With it `auto` runs a model through its MLX port where that is faster than PyTorch MPS, and the `mlx`
-backend works. A source install has it with `pip install -e "./fastforks[libs,mlx]"`. Without `mlx` every model
+backend works. A source install has it with the `mlx` extra. Without `mlx` every model
 still runs on MPS with `auto` and `portable`, and `mlx` fails with the pip line.
 
 Windows: the `kernels` backend works like on Linux (the DLLs download once, like the weights, and need no C++ toolchain). A
@@ -64,7 +80,7 @@ so a ComfyUI folder below ~140 characters needs no long-path setting.
 | Segment (SAM) | IMAGE, points `x,y; x,y`, box `x0,y0,x1,y1`, text (SAM 3, CLIPSeg) | MASK |
 | Segment like a reference (INSID3) | IMAGE, reference IMAGE batch, one reference MASK per reference (nonzero = the concept) | MASK: what the references mark, found in each image (references embedded once) |
 | Detect objects | IMAGE, score threshold, classes (open-vocabulary query or class filter) | MASK, STRING (JSON boxes) |
-| Pose | IMAGE, detections (JSON of a Detect node; top-down models) | IMAGE (skeletons on black), STRING (JSON keypoints) |
+| Pose | IMAGE, detections (JSON of a Detect node; top-down models), `style`: `openpose` (default; the picture a pose ControlNet needs, whole-body models also draw hands and face) or `skeleton` (the model's own keypoints and limbs, `line_width` px wide; animal, hand and face models always draw this) | IMAGE (poses on black), STRING (JSON keypoints) |
 | Interpolate frames | IMAGE batch, multiplier | IMAGE batch with `multiplier - 1` new frames per pair |
 | Classify | IMAGE, top k | STRING (`classes`) |
 | Tag (WD tagger) | IMAGE, general / character thresholds (0.35 / 0.75) | STRING: Danbooru tags, most likely first |
@@ -105,10 +121,10 @@ so a ComfyUI folder below ~140 characters needs no long-path setting.
 | Image to 3D mesh (TripoSR) | TripoSR (image-to-3D models): one IMAGE (a single object), optional MASK of the object (or an RGBA image; the object is cut out and centred on grey), `resolution` (marching cubes grid, default 256), `size` (0 = keep the model's own scale; else the longest side in `unit` `m` / `mm`), format `glb` (turned to y up), `ply`, `obj` or `stl`, `filename_prefix` | STRING (mesh path under `output/`), FILE_3D (`model_3d`, for 3D viewer nodes) |
 | Multi-view mesh | VGGT, MapAnything, LingBot-Map, ... (models that return depth and cameras): IMAGE batch (views of one scene), `reference_view`, fusion `voxel_size` (0: auto), `min_agree`, `tolerance`, `min_weight`, `remove_islands`, `smooth`, format `glb` (turned to y up), `ply`, `obj` or `stl` | IMAGE (depth, one scale for all views), STRING (JSON cameras), STRING (mesh path under `output/`), FILE_3D (the mesh, for ComfyUI's Preview 3D (Advanced) and Save 3D) |
 | Video to 3D scene | the same models: IMAGE batch of video frames or a folder of `.png` / `.jpg` frames, keyframe `step` (0: every frame) and `max_gap`, model `window` and `overlap`, export `colmap_scene`, `nerfstudio_scene` or `none`, mesh `none` / `glb` / `ply` / `obj` / `stl` | IMAGE (depth of up to 16 keyframes), STRING (JSON cameras of the keyframes), STRING (scene folder under `output/`), STRING (mesh path), FILE_3D (the mesh, or empty) |
-| Track objects | detector (Grounding DINO, OWLv2, ...) dropdown: IMAGE batch (frames of one video), `classes` (comma-separated text), `score_threshold`, `hold` (frames a lost track is kept), `line_width` | IMAGE (preview, box and ID per track), STRING (JSON tracks) |
+| Track objects | detector (D-FINE, ...: the 80 COCO classes; Grounding DINO, OWLv2: any text) dropdown: IMAGE batch (frames of one video), `classes` (comma-separated text), `score_threshold`, `hold` (frames a lost track is kept), `line_width` | IMAGE (preview, box and ID per track), STRING (JSON tracks) |
 | Retrieve similar images | MegaLoc, BoQ, DINOv2, ...: IMAGE batch (queries), optional `gallery` IMAGE batch, `mode` `top_k` or `pairs`, `k` | STRING (`index`, JSON) |
-| Track and segment objects | detector (Grounding DINO, OWLv2, ...) and segmenter (SAM 2.1, ...) dropdowns: IMAGE batch (frames of one video), `classes` (comma-separated text), `score_threshold`, `hold` (frames a lost track is kept), `track_id` (0 = all) | IMAGE (preview, one colour per track ID), MASK batch (pixels of `track_id`, or of every track), STRING (JSON tracks) |
-| Track poses | person detector and top-down pose model (RTMPose, ViTPose, DWPose, ...) dropdowns: IMAGE batch, `score_threshold`, One-Euro `min_cutoff` (Hz; 0 = no smoothing) and `beta`, `fps`, `keypoint_threshold`, `line_width` (px) | IMAGE (skeletons drawn), STRING (JSON keypoints with track IDs), STRING (OpenPose JSON, one per frame) |
+| Track and segment objects | detector (D-FINE, ...: the 80 COCO classes; Grounding DINO, OWLv2: any text) and segmenter (SAM 2.1, ...) dropdowns: IMAGE batch (frames of one video), `classes` (comma-separated text), `score_threshold`, `hold` (frames a lost track is kept), `track_id` (0 = all) | IMAGE (preview, one colour per track ID), MASK batch (pixels of `track_id`, or of every track), STRING (JSON tracks) |
+| Track poses | person detector and top-down pose model (RTMPose, ViTPose, DWPose, ...) dropdowns: IMAGE batch, `score_threshold`, One-Euro `min_cutoff` (Hz; 0 = no smoothing) and `beta`, `fps`, `keypoint_threshold`, `line_width` (px), `style` as Pose | IMAGE (poses on black), STRING (JSON keypoints with track IDs), STRING (OpenPose JSON, one per frame) |
 | Anonymize faces | face detector (RetinaFace, YuNet) and optional `people` detector (`none` = faces only; RF-DETR Seg covers the person masks, box models the boxes) dropdowns: IMAGE (or batch), `method` `blur` / `pixelate`, `blocks`, `margin` (share of the face box), `score_threshold`, `video` (track faces through the batch) with `hold` (frames a missed face stays covered) | IMAGE (anonymized), MASK (covered pixels), STRING (JSON face boxes) |
 | Localize photos in an SfM model | retrieval (or `none`: all model photos) and matcher dropdowns: IMAGE batch (new photos of the scene), `model_path` (a COLMAP model folder, e.g. Structure from motion's output), `images_folder` (the model's photos), `references`, `ransac_px`, `focal_px` (0 = the model's camera); no MLX path | STRING (JSON pose per photo) |
 | Change detection | matcher and features (DINOv2, ..., or `none`: colour only) dropdowns: `before`, `after` IMAGE (one photo each), `align` `homography` (same standpoint or a flat scene) / `warp` (a moved camera, dense matcher) / `none`, `threshold` (0 = Otsu), `min_area` (share of the image), `max_size`; no MLX path | MASK (`mask`: changed regions), MASK (`score` 0-1), IMAGE (`preview`: changes tinted and boxed), IMAGE (`aligned`: the second photo warped onto the first), STRING (JSON boxes) |

@@ -46,7 +46,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["fvm_conv"]  # vision-tower GEMMs with fused bias / SiLU (folded QuickGELU) / residual epilogues, fp16 accumulation, CUDA graphs
+kernels = ["fvm_conv", "cudnn_hacc", "torch_ln", "flash_hacc", "torch_resize"]  # vision-tower GEMMs with fused bias / SiLU (folded QuickGELU) / residual epilogues, CUDA graphs
 
 [[papers]]
 title = "Image Segmentation Using Text and Image Prompts"

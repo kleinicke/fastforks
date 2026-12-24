@@ -3,7 +3,7 @@ name = "FlowFormer Small"
 summary = "FlowFormer Small (ECCV 2022): convolutional features, a latent cost-memory transformer and recurrent flow decoding. The authors' Small checkpoints, with plain float32 inference."
 tier = "experimental"
 outputs = ["flow"]
-uses = ["cspnext", "cuda_graphs", "cuda_softmax", "instance_norm", "libnet", "mlx_convcore", "mlx_flow", "mlx_twins", "mlx_wrap"]
+uses = ["cnn_kernels", "cspnext", "cuda_graphs", "cuda_softmax", "instance_norm", "libnet", "mlx_convcore", "mlx_flow", "mlx_twins", "mlx_wrap"]
 limitations = [
   "Rebuild older TensorRT engines. TensorRT 11.4 can silently compute incorrect attention scores with the earlier broadcast Einsum. New exports use matrix multiplication.",
   "Small numerical differences can grow over 32 decoder updates. Across three checkpoints and 200 KITTI pairs per checkpoint, TensorRT and portable FP32 differed by up to 0.21 px in mean endpoint error at 1080 x 1920. Individual pairs differed by up to 22.33 px at that size and 23.15 px at 375 x 1242.",
@@ -73,7 +73,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["flow_upsample", "raft_flow", "fastbb"]
+kernels = ["cudnn_hacc", "flow_upsample", "raft_flow", "fastbb", "fvm_conv", "torch_ln", "flash_hacc", "gru_conv"]
 dtype = "float32"
 
 [[papers]]

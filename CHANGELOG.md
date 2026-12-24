@@ -19,16 +19,48 @@
     option `refine` is `iters`.
   - `ModelCard`, `Backend`, `ImageLike`, `SizeRange` and `TensorRTEngine` are only in `fastforks`, not in the task
     packages. `ModelCard.option_renamed` is gone.
-- Faster CUDA `kernels` mode (float16, RTX 5060 Ti):
+- Faster CUDA `kernels` mode (float16, RTX 5060 Ti). Convolutions, linear layers, attention and layer norms of all
+  models now run on a few kernels of our own instead of cuDNN, cuBLAS and CUTLASS. 244 models, at least one per
+  architecture, at 480x640: time -17 %, peak memory -7 % (geometric means). 196 of them are more than 5 % faster, four are
+  2-3 % slower (YuNet, Depth Pro, Depth Anything V2 S and L).
+  - Stereo: PSMNet, GwcNet and Cascade GwcNet -34 to -39 %, SEA-RAFT -27 to -32 %, CREStereo -30 %.
+  - GeoCalib -58 %, AnyCalib -48 %, NAFNet (GoPro) -42 %, MobileSAM -40 %, DAT -33 %, EfficientViT-SAM -32 %, DRCT -22 %.
+  - RoMa v1 198 -> 120 ms and v2 327 -> 176 ms, LoMa 84 -> 51 ms, DeDoDe v2 143 -> 96 ms.
+  - MemFlow 96 -> 31 ms, TAPIR 86 -> 50 ms, Track-On 376 -> 236 ms, TAPNext 314 -> 258 ms.
+  - TotalSegmentator v3 small 3 mm 749 -> 299 ms, total 3 mm 909 -> 614 ms.
+  - FlowFormer 78 -> 61 ms, GMFlow with refinement 60 -> 49 ms.
   - RIFE 4.26 at 1080p 16.0 -> 6.8 ms, peak memory 582 -> 447 MB.
-  - MiDaS BEiT-L at 994x1482 50 -> 27 ms. ZoeDepth 46 -> 39 ms, 2078 -> 1498 MB.
-  - OneFormer at 1024x2048 70 -> 57 ms, 1681 -> 844 MB.
-  - VGGT, Pi3 and LingBot-Map with 8 views 11-14 %, MegaFlow at 1080p 7 %.
-- CUDA kernels load on more NVIDIA drivers. Native code built with any CUDA 12.x (13.x) toolkit now loads on every
-  driver of that major version, as NVIDIA's minor version compatibility allows. Driver 580 is enough for all kernels (it
-  was 590 for some). Drivers from 525 on load the kernels that have a CUDA 12.8 build (it was 570); 13 more libraries
-  have one, so that is 139 of 225 model families (it was 95). Not yet tested on drivers older than a build's toolkit. A
-  library the driver rejects raises `KernelUnavailableError` when it loads, so `auto` still falls back to portable.
+  - MiDaS BEiT-L at 994x1482 50 -> 27 ms. ZoeDepth 34 -> 28 ms. OMNI-DC 72 -> 53 ms.
+  - OneFormer at 1024x2048 70 -> 57 ms, 1681 -> 844 MB. VGGT and AnySplat use 400 MB less.
+  - MatAnyone 74 -> 47 ms, Florence-2 57 -> 38 ms, PARSeq -35 %, ViTMatte -27 %, EdgeTAM -22 %, RF-DETR -20 %.
+  - New CUDA graphs: AnySplat, MVSplat and ReSplat now take half the time, Mask2Former -34 %, NLF -12 %. GREAT-IGEV and
+    FlexGlue use theirs by default.
+- The same change on datacentre cards, time against the former kernels: A100 -13 % (87 models), H100 -23 % (72), B200
+  -37 % (21). On H100 and B200 large products and convolutions stay with cuBLAS and cuDNN, which have faster
+  instructions there.
+- CUDA kernels for Turing cards (RTX 20 series, T4): on a T4 1.5x as fast as `portable` in the median of 34 models. RTX 20
+  itself is not tested. GTX 16 cards have no tensor cores and stay on `portable`.
+- Sums in these kernels are now close to float32 accuracy at the same speed, so the option `fp32_accumulate` is gone. It
+  still works with a warning until 2027-01-20.
+- Fixed in `portable` mode: ViTMatte on images at most 224 px high and wider than that.
+- Fixed in `kernels` mode: MonSter++ (mean error 0.13 -> 0.003 px against float32), overflow of large sums, DISK on
+  images without features, LoFTR on pairs without matches, empty inputs, and FoundationStereo keeping 49 MB after the
+  model was deleted.
+- All 225 model families with CUDA kernels run on NVIDIA drivers from 525 on (CUDA 12.x; it was 95). Driver 580 or newer
+  loads slightly faster builds of some kernels. Not yet tested on drivers older than a build's toolkit. A library the
+  driver rejects raises `KernelUnavailableError` when it loads, so `auto` still falls back to portable.
+- ComfyUI pack:
+  - It installs `fastforks-core` with the libraries it needs instead of `fastforks`, so no CPU `onnxruntime` any more. That
+    package can replace the `onnxruntime-gpu` of other node packs; see [how to repair it](docs/comfyui.md#install).
+  - It no longer upgrades transformers. The models that need version 5.19 or newer (RF-DETR, Grounding DINO, OWLv2,
+    LW-DETR, CLIPSeg, EoMT, Mask2Former, OneFormer, SegFormer, Florence-2, text queries) say so in the node, with the pip
+    command.
+  - Detect objects, Track objects and Track and segment objects start with `dfine-l-coco`, which needs no transformers.
+    Saved workflows keep their model. To find objects by any text, pick Grounding DINO or OWLv2.
+  - Pose and Track poses draw the OpenPose picture that pose ControlNets need. The new input `style` switches back to
+    `skeleton`, the drawing of earlier versions.
+- 0.4.1 showed `moge-2-vits-normal`, `moge-2-vitb-normal`, `moge-2-vitl-normal` and `moge-3-vitl` without the
+  non-commercial label. Their weights are CC-BY-NC-SA-4.0; the label is there since 0.5.0.
 - `fastforks doctor` lists the models that run on portable because their kernels cannot load on this machine, with the
   reason and the fix.
 

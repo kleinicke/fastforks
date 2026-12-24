@@ -12,7 +12,6 @@ from typing import TYPE_CHECKING, Any, cast
 import torch
 import torch.nn.functional as F
 
-from fastforks._core.half import fp16_accumulate, graph_sized
 from fastforks._core.runner import Runner
 from fastforks.shared import libnet
 from fastforks.shared.convnext_trunk import Trunk
@@ -39,7 +38,7 @@ class Kernels(Runner):
         """Build timm's network from the checkpoint and keep its weights as fp16 channels-last kernel operands."""
         super().__init__(ctx)
         net = cast("Any", libnet.build(ctx))
-        self.trunk = Trunk(net, ctx.device, dw_ln="dw_conv" in ctx.card.kernel_libs_on(ctx.device))
+        self.trunk = Trunk(net, ctx.device)
         head = net.head
         self.head = tuple(
             t.detach().float().to(ctx.device) for t in (head.norm.weight, head.norm.bias, head.fc.weight, head.fc.bias)
@@ -56,13 +55,10 @@ class Kernels(Runner):
     def release_graphs(self) -> None:
         """Free the CUDA graphs and their memory pool on the device."""
         self._graphs.release()
-        self.trunk.release()
 
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """Logits `[B, classes]` of a transformed batch (a CUDA graph replay for small repeated batches)."""
-        # `graph_sized` for every call, eager or captured, so the two agree: past `_GRAPH_PIXELS` no GEMM has few
-        # enough rows for it to change anything (21 x 49 rows at 224)
-        with torch.autocast("cuda", enabled=False), fp16_accumulate(), graph_sized():
+        with torch.autocast("cuda", enabled=False):
             return {"logits": self._graphs(image)}
 
 

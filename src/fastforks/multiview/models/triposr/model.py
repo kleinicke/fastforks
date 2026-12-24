@@ -418,7 +418,9 @@ class Kernels(Portable):
         self.b_last = last.bias[:1].float().contiguous()
 
     def density(self, decoder: nn.Sequential, planes: torch.Tensor, res: int) -> torch.Tensor:
-        """`density_grid` by the fused kernel."""
+        """`density_grid` by the fused kernel where it fits."""
+        if not triposr_ops.supported(len(self.frag), planes.device):
+            return super().density(decoder, planes, res)
         xy, xz, yz = plane_maps(decoder, planes, res)
         return triposr_ops.grid_mlp(self.ops, xy, xz, yz, self.frag, self.bias, self.w_last, self.b_last)
 

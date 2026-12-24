@@ -1,27 +1,99 @@
-"""Flash attention forward (head dims 40, 56, 64, 72, 80, 96) with fp16-accumulate tensor-core products.
+"""Flash attention forward (head dims of 8 n <= 256) with fp16-accumulate tensor-core products.
 
-P V always accumulates in fp16 (P <= 1). The scores Q K^T accumulate in fp32 by default; `fp16_scores=True` takes the
-faster fp16-accumulate kernel, only for callers whose raw scores |q.k| stay far below the fp16 range (SD2.1 UNets reach
-3e5: inf/NaN in fp16).
+P V accumulates in fp16, a tile of 64 or 32 keys at a time (safe for |v| < 8000), and in fp32 with a `bias`. The scores
+Q K^T accumulate in fp32; `fp16_scores=True` takes the faster fp16-accumulate kernel (d <= 64), only for callers whose
+raw scores |q.k| stay far below the fp16 range (SD2.1 UNets reach 3e5: inf/NaN in fp16).
+
+During a `kernels` call `scaled_dot_product_attention` stands in for PyTorch's (`_core.torch_ops`), whose kernels
+accumulate both products in fp32, at half the rate on GeForce cards: 1200 windows of 256 tokens, 6 heads of 128 with a
+bias take 16.6 ms there and 5.9 ms here on an RTX 5060 Ti.
 """
 
+from __future__ import annotations
+
 import math
+from functools import cache
 from pathlib import Path
 
 import torch
 import torch.nn.functional as F
 
 from fastforks._core.kernels import cubin_library
+from fastforks.kernels._gemm import newer_tensor_cores, torch_attention
 
-NATIVE_DIMS = (64, 40, 80, 72, 96, 56)  # head dims with own kernels; other multiples of 8 below 64 are padded to 64
-SIGNATURES = {f"flash{d}{s}_m{m}": "pppp" + "l" * 12 + "iif" for d in NATIVE_DIMS for s in ("", "s") for m in (1, 2)}
-SIGNATURES.update({f"flash64{s}_rp_m{m}": "pppppp" + "l" * 18 + "iifi" for s in ("", "s") for m in (1, 2)})
-SIGNATURES["flash64s_table_m2"] = "ppppp" + "l" * 13 + "iifi"
-SIGNATURES.update({f"varlen64{s}_m{m}": "ppppppp" + "l" * 8 + "f" for s in ("", "s") for m in (1, 2)})
+# the compiled head dims; others run on the next one, zero columns after
+DIMS = (8, 32, 40, 48, 56, 64, 72, 80, 96, 128, 192, 256)
+_DIM = [next(n for n in DIMS if n >= 8 * i) for i in range(DIMS[-1] // 8 + 1)]  # by d / 8
+_ARGS = "pppp" + "l" * 12 + "iifi"  # q k v o, their (batch, head, row) strides, rows, keys, scale, columns / 8
+SIGNATURES = {
+    **{f"flash{d}s": _ARGS for d in DIMS},
+    "flash64": _ARGS,  # fp16 scores
+    **{f"flash{d}b": _ARGS + "plll" for d in DIMS},
+    **{f"flash64{s}_rp": _ARGS + "pp" + "l" * 6 + "i" for s in ("", "s")},
+    "flash64s_table": _ARGS + "pli",
+    "varlen64s": "ppppppp" + "l" * 8 + "f",
+}
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 HEAD_DIM = 64
-_ROWS = 64  # query rows per block and m16 tile (4 warps)
-_LOG2E_8 = math.log2(math.e) / math.sqrt(HEAD_DIM)  # the 64-dim kernels' exp2 score scale
+_ROWS = 64  # query rows per block
+_LOG2E = math.log2(math.e)  # the kernels' exp2 score scale
+_MAX_GRID = 65535  # CUDA's limit of batch and heads
+
+
+def _fits(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor) -> bool:
+    """fp16 `[B, H, N, d]` with d = 8 n <= 256, contiguous 16-byte aligned heads."""
+    b, h, _, d = q.shape
+    q0, q1, q2, q3 = q.stride()
+    k0, k1, k2, k3 = k.stride()
+    v0, v1, v2, v3 = v.stride()
+    return (
+        q.dtype is k.dtype is v.dtype is torch.float16
+        and d % 8 == 0
+        and 0 < d <= DIMS[-1]
+        and k.shape == v.shape == (b, h, k.shape[2], d)
+        and q3 == k3 == v3 == 1
+        and not (q0 | q1 | q2 | k0 | k1 | k2 | v0 | v1 | v2) % 8
+        and not (q.data_ptr() | k.data_ptr() | v.data_ptr()) % 16
+        and max(b, h) <= _MAX_GRID
+    )
+
+
+def _launch(
+    name: str, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, *extra: torch.Tensor | int, scale: float
+) -> torch.Tensor:
+    """Run the kernel `flash{name}`; a new `[B, H, Nq, d]` view of `[B, Nq, H, d]`."""
+    b, h, nq, d = q.shape
+    out = q.new_empty((b, nq, h, d)).transpose(1, 2)
+    if out.numel():
+        strides = *q.stride()[:3], *k.stride()[:3], *v.stride()[:3], nq * h * d, d, h * d
+        grid = (-(-nq // _ROWS), h, b)
+        args = nq, k.shape[2], scale * _LOG2E, d // 8, *extra
+        load(q.device).launch(f"flash{name}", grid, (128, 1, 1), q, k, v, out, *strides, *args)
+    return out
+
+
+def _attention(  # noqa: PLR0913 - the kernel options
+    q: torch.Tensor,
+    k: torch.Tensor,
+    v: torch.Tensor,
+    *,
+    bias: torch.Tensor | None = None,
+    scale: float | None = None,
+    fp16_scores: bool = False,
+) -> torch.Tensor:
+    """`attention` of tensors that fit."""
+    if bias is None and k.shape[2] >= _ROWS and newer_tensor_cores(q.get_device()):
+        # PyTorch runs cuDNN's kernel there: 0.5-0.9 times ours on an H100 (31 shapes); it wastes less than 64 keys
+        return torch_attention(q, k, v, scale=scale).transpose(1, 2).contiguous().transpose(1, 2)
+    d = q.shape[-1]
+    dim = _DIM[d // 8]
+    scale = d**-0.5 if scale is None else scale
+    if bias is not None:
+        strides = (0 if n == 1 else s for n, s in zip(bias.shape[:3], bias.stride()[:3], strict=True))
+        return _launch(f"{dim}b", q, k, v, bias, *strides, scale=scale)
+    if fp16_scores:
+        return _launch("64", q, k, v, scale=scale)
+    return _launch(f"{dim}s", q, k, v, scale=scale)
 
 
 def attention(  # noqa: PLR0913 - the kernel options
@@ -29,49 +101,117 @@ def attention(  # noqa: PLR0913 - the kernel options
     k: torch.Tensor,
     v: torch.Tensor,
     *,
-    tiles: int = 2,
-    scale_dim: int | None = None,
+    bias: torch.Tensor | None = None,
+    scale: float | None = None,
     fp16_scores: bool = False,
 ) -> torch.Tensor:
-    """`softmax(q k^T / sqrt(d)) v` for fp16 `[B, H, N, d]` tensors (any batch/head/token strides, d contiguous).
+    """`softmax(q k^T * scale + bias) v` for fp16 `[B, H, N, d]` tensors (any batch/head/token strides, d contiguous).
 
-    d = 40, 56, 64, 72, 80 or 96, or another multiple of 8 below 64 (zero-padded to 64).
+    `d`: a multiple of 8 up to 256 (64 with `fp16_scores`). `scale`: default `d ** -0.5`. `bias`: fp16
+    `[B or 1, H or 1, Nq or 1, Nk]`, its rows readable up to a multiple of 8 keys (`_rows` pads them).
     Returns a new `[B, H, Nq, d]` tensor laid out `[B, Nq, H, d]` in memory (a transposed view), as the caller's
     `[B, Nq, H * d]` output projection wants.
     """
-    b, h, nq, d = q.shape
-    nk = k.shape[2]
-    if d not in NATIVE_DIMS and 0 < d < HEAD_DIM and d % 8 == 0:  # zero columns change no score or used output
-        pad = (0, HEAD_DIM - d)
-        q, k, v = (F.pad(t, pad) for t in (q, k, v))
-        return attention(q, k, v, tiles=tiles, scale_dim=d, fp16_scores=fp16_scores)[..., :d]
-    if (
-        d not in NATIVE_DIMS
-        or k.shape != (b, h, nk, d)
-        or v.shape != (b, h, nk, d)
-        or any(t.dtype != torch.float16 or t.stride(-1) != 1 or t.data_ptr() % 16 for t in (q, k, v))
-        or any(t.stride(i) % 8 for t in (q, k, v) for i in range(3))
-    ):
-        msg = f"Expected fp16 [B, H, N, d] tensors, d in {NATIVE_DIMS}, unit head-dim stride and 16-byte aligned rows"
+    if not _fits(q, k, v) or k.shape[2] == 0 or (fp16_scores and (bias is not None or q.shape[-1] > HEAD_DIM)):
+        msg = f"Expected fp16 [B, H, N, d] tensors, d = 8 n <= {DIMS[-1]}, contiguous 16-byte aligned head dims"
         raise ValueError(msg)
-    out = q.new_empty((b, nq, h, d)).transpose(1, 2)
-    strides = [*q.stride()[:3], *k.stride()[:3], *v.stride()[:3], *out.stride()[:3]]
-    block_rows = 4 * 16 * tiles
-    grid = (-(-nq // block_rows), h, b)
-    load(q.device).launch(
-        f"flash{d}{'' if fp16_scores else 's'}_m{tiles}",
-        grid,
-        (128, 1, 1),
-        q,
-        k,
-        v,
-        out,
-        *strides,
-        nq,
-        nk,
-        math.log2(math.e) / math.sqrt(scale_dim or d),
-    )
-    return out
+    return _attention(q, k, v, bias=bias, scale=scale, fp16_scores=fp16_scores)
+
+
+def _rows(mask: torch.Tensor, keys: int) -> torch.Tensor:
+    """An SDPA mask (bool or float, 4-D) as `attention`'s `bias`: one copy of what broadcasts, whole vectors of keys."""
+    mask = mask[tuple(slice(1) if s == 0 else slice(None) for s in mask.stride()[:3])]
+    if mask.dtype is torch.bool:
+        mask = mask.half().log_()  # 0 where it attends, else -inf
+    mask = mask.half()
+    s = mask.stride()
+    if keys % 8 or mask.shape[3] != keys or s[3] != 1 or (s[0] | s[1] | s[2]) % 2 or mask.data_ptr() % 4:
+        mask = F.pad(mask.expand(-1, -1, -1, keys).contiguous(), (0, -keys % 8))
+    return mask
+
+
+@cache
+def _gpu(device: torch.device) -> tuple[int, bool]:
+    p = torch.cuda.get_device_properties(device)
+    return p.multi_processor_count, bool(p.is_integrated)
+
+
+def _worth(q: torch.Tensor, keys: int, *, masked: bool, every: bool) -> bool:
+    """Whether a kernel takes this head dim and is faster than PyTorch's, its host time included unless `every`."""
+    b, h, nq, d = q.shape
+    blocks = b * h * -(-nq // _ROWS)
+    if d % 8 or d > DIMS[-1] or blocks * keys == 0:
+        return False
+    if not masked:
+        sms, integrated = _gpu(q.device)
+        # PyTorch's flash kernel splits long keys over the idle SMs (one query, 4096 keys: 12 vs 53 us), and is faster
+        # from 128 keys on on integrated GPUs (Orin, SAM 2's 196 keys: 0.34 vs 0.44 ms)
+        if (blocks < sms and keys > 8 * _ROWS) or (integrated and keys >= 2 * _ROWS):
+            return False
+    # PyTorch's takes 15 us less host time, 30 with a mask
+    return every or blocks * (keys + 512) * d >= (1 << 22 if masked else 1 << 24)
+
+
+def _attend(
+    q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, mask: torch.Tensor | None, scale: float | None
+) -> torch.Tensor | None:
+    """The attention of `[B, H, N, d]` tensors, or None if the kernels do not take it."""
+    if torch.is_autocast_enabled("cuda") and torch.get_autocast_dtype("cuda") is torch.float16:
+        q, k, v = q.half(), k.half(), v.half()
+    if q.dtype is not torch.float16:
+        return None
+    if not _fits(q, k, v):
+        q, k, v = q.contiguous(), k.contiguous(), v.contiguous()
+        if not _fits(q, k, v):
+            return None
+    if mask is not None:
+        mask = mask[(None,) * (4 - mask.ndim)]
+        if any(m not in {1, n} for m, n in zip(mask.shape, (*q.shape[:3], k.shape[2]), strict=True)):
+            return None  # the mask has more images or heads
+        mask = _rows(mask, k.shape[2])
+    return _attention(q, k, v, bias=mask, scale=scale)
+
+
+def _few(q: torch.Tensor, k: torch.Tensor, *, every: bool) -> bool:
+    """Whether float32 attention of a few queries or keys is faster as matrix products (SAM's mask decoders).
+
+    PyTorch's kernel runs a block of 64 queries over all the keys on one SM: 8 x 8 queries and 4096 keys take it 330 us
+    and the products 20.
+    """
+    few, many = sorted((q.shape[2], k.shape[2]))
+    if q.dtype is not torch.float32 or torch.is_autocast_enabled("cuda") or not 0 < few <= _ROWS or many < 8 * _ROWS:
+        return False
+    return every or few == q.shape[2]  # few keys gain less than the launches cost
+
+
+def scaled_dot_product_attention(  # noqa: PLR0913, PLR0917 - PyTorch's signature
+    query: torch.Tensor,
+    key: torch.Tensor,
+    value: torch.Tensor,
+    attn_mask: torch.Tensor | None = None,
+    dropout_p: float = 0.0,
+    is_causal: bool = False,  # noqa: FBT001, FBT002
+    *,
+    scale: float | None = None,
+    enable_gqa: bool = False,
+    every: bool = False,
+) -> torch.Tensor:
+    """`torch.nn.functional.scaled_dot_product_attention`."""
+    if query.is_cuda and torch.is_inference_mode_enabled() and not (dropout_p or is_causal or enable_gqa):
+        q, k, v, mask = query, key, value, attn_mask
+        if one := query.ndim == 3:  # noqa: PLR2004 - one head; the mask per image
+            q, k, v = q[:, None], k[:, None], v[:, None]
+            mask = mask[:, None] if mask is not None and mask.ndim == 3 else mask  # noqa: PLR2004
+        fits = q.ndim == k.ndim == v.ndim == 4  # noqa: PLR2004
+        if fits and _worth(q, k.shape[2], masked=mask is not None, every=every):
+            out = _attend(q, k, v, mask, scale)
+            if out is not None:
+                return out[:, 0] if one else out
+        if fits and mask is None and _few(q, k, every=every):
+            scores = (q * (q.shape[-1] ** -0.5 if scale is None else scale)) @ k.transpose(-2, -1)
+            out = scores.softmax(-1) @ v
+            return out[:, 0] if one else out
+    return torch_attention(query, key, value, attn_mask, dropout_p, is_causal, scale=scale, enable_gqa=enable_gqa)
 
 
 def attention_rp(  # noqa: PLR0913, PLR0917
@@ -82,7 +222,6 @@ def attention_rp(  # noqa: PLR0913, PLR0917
     rel_w: torch.Tensor,
     kw: int,
     *,
-    tiles: int = 2,
     fp16_scores: bool = False,
 ) -> torch.Tensor:
     """`softmax(q k^T / sqrt(d) + rel_h[:, :, :, key // kw] + rel_w[:, :, :, key % kw]) v`, d = 64.
@@ -91,53 +230,23 @@ def attention_rp(  # noqa: PLR0913, PLR0917
     key `j` sits at row `j // kw`, column `j % kw` of the key grid; `kw` and the width of `rel_w` are even.
     Returns the layout of `attention`.
     """
-    b, h, nq, d = q.shape
-    nk = k.shape[2]
+    rows = q.shape[:3]
     if (
-        d != HEAD_DIM
+        not _fits(q, k, v)
+        or q.shape[-1] != HEAD_DIM
         or kw % 2
         or rel_w.shape[-1] % 2
-        or rel_h.shape[:3] != (b, h, nq)
-        or rel_w.shape[:3] != (b, h, nq)
-        or k.shape != (b, h, nk, d)
-        or v.shape != (b, h, nk, d)
-        or any(t.dtype != torch.float16 or t.stride(-1) != 1 or t.data_ptr() % 16 for t in (q, k, v))
-        or any(t.stride(i) % 8 for t in (q, k, v) for i in range(3))
+        or rel_h.shape[:3] != rows
+        or rel_w.shape[:3] != rows
         or any(t.dtype != torch.float16 or t.stride(-1) != 1 or t.data_ptr() % 4 for t in (rel_h, rel_w))
-        or rel_w.stride(2) % 2
-        or any(s % 2 for s in rel_w.stride()[:2])
+        or any(s % 2 for s in rel_w.stride()[:3])
     ):
         msg = (
             "Expected fp16 [B, H, N, 64] q/k/v and fp16 [B, H, Nq, width] relative-position tables with even key width"
         )
         raise ValueError(msg)
-    out = q.new_empty((b, nq, h, d)).transpose(1, 2)
-    strides = [
-        *q.stride()[:3],
-        *k.stride()[:3],
-        *v.stride()[:3],
-        *out.stride()[:3],
-        *rel_h.stride()[:3],
-        *rel_w.stride()[:3],
-    ]
-    grid = (-(-nq // (4 * 16 * tiles)), h, b)
-    load(q.device).launch(
-        f"flash64{'' if fp16_scores else 's'}_rp_m{tiles}",
-        grid,
-        (128, 1, 1),
-        q,
-        k,
-        v,
-        out,
-        rel_h,
-        rel_w,
-        *strides,
-        nq,
-        nk,
-        math.log2(math.e) / math.sqrt(HEAD_DIM),
-        kw,
-    )
-    return out
+    extra = (rel_h, rel_w, *rel_h.stride()[:3], *rel_w.stride()[:3], kw)
+    return _launch(f"64{'' if fp16_scores else 's'}_rp", q, k, v, *extra, scale=HEAD_DIM**-0.5)
 
 
 def attention_table(
@@ -150,15 +259,13 @@ def attention_table(
     kernel looks each entry up, so the `[H, N, N]` bias is never formed. Scores accumulate in fp32. Returns the layout
     of `attention`.
     """
-    b, h, n, d = q.shape
+    h, n = q.shape[1:3]
     grid_h = (n - 1) // grid_w
     if (
-        d != HEAD_DIM
+        not _fits(q, k, v)
+        or q.shape[-1] != HEAD_DIM
         or n != grid_h * grid_w + 1
         or k.shape != q.shape
-        or v.shape != q.shape
-        or any(t.dtype != torch.float16 or t.stride(-1) != 1 or t.data_ptr() % 16 for t in (q, k, v))
-        or any(t.stride(i) % 8 for t in (q, k, v) for i in range(3))
         or table.shape != (h, (2 * grid_h - 1) * (2 * grid_w - 1) + 3)
         or table.dtype != torch.float16
         or table.stride(-1) != 1
@@ -166,14 +273,10 @@ def attention_table(
     ):
         msg = "Expected fp16 [B, H, 1 + grid_h * grid_w, 64] q/k/v and an fp16 [H, entries] bias table of that grid"
         raise ValueError(msg)
-    out = q.new_empty((b, n, h, d)).transpose(1, 2)
-    strides = [*q.stride()[:3], *k.stride()[:3], *v.stride()[:3], *out.stride()[:3], table.stride(0)]
-    grid = (-(-n // (2 * _ROWS)), h, b)
-    load(q.device).launch("flash64s_table_m2", grid, (128, 1, 1), q, k, v, out, table, *strides, n, n, _LOG2E_8, grid_w)
-    return out
+    return _launch("64s_table", q, k, v, table, table.stride(0), grid_w, scale=HEAD_DIM**-0.5)
 
 
-def varlen(  # noqa: PLR0913, PLR0917 - the packed layout and the kernel options
+def varlen(  # noqa: PLR0913, PLR0917 - the packed layout
     q: torch.Tensor,
     k: torch.Tensor,
     v: torch.Tensor,
@@ -181,9 +284,6 @@ def varlen(  # noqa: PLR0913, PLR0917 - the packed layout and the kernel options
     kstart: torch.Tensor,
     klen: torch.Tensor,
     max_len: int,
-    *,
-    tiles: int = 1,
-    fp16_scores: bool = False,
 ) -> torch.Tensor:
     """`softmax(q k^T / 8) v` per packed segment of token-major fp16 `[T, H, 64]` tensors.
 
@@ -215,8 +315,8 @@ def varlen(  # noqa: PLR0913, PLR0917 - the packed layout and the kernel options
     if s and max_len:
         strides = (qs[1], qs[0], ks[1], ks[0], vs[1], vs[0], d, h * d)  # head, row strides; out is contiguous
         load(q.device).launch(
-            f"varlen64{'' if fp16_scores else 's'}_m{tiles}",
-            (-(-max_len // (_ROWS * tiles)), h, s),
+            "varlen64s",
+            (-(-max_len // _ROWS), h, s),
             (128, 1, 1),
             q,
             k,
@@ -226,6 +326,9 @@ def varlen(  # noqa: PLR0913, PLR0917 - the packed layout and the kernel options
             kstart,
             klen,
             *strides,
-            _LOG2E_8,
+            _LOG2E / math.sqrt(HEAD_DIM),
         )
     return out
+
+
+TORCH_OPS = {"scaled_dot_product_attention": scaled_dot_product_attention}  # `_core.torch_ops`: during a `kernels` call

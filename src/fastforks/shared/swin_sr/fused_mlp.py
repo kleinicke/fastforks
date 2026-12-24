@@ -32,7 +32,7 @@ def attach(block: nn.Module, *, post: bool = False) -> bool:
         and fc1.weight.is_cuda
         and fc1.weight.dtype == torch.float16
         and fc2.out_features == fc1.in_features
-        and swin_mlp.supported(fc1.in_features, post=post)
+        and swin_mlp.supported(fc1.in_features, fc1.weight.device, post=post)
     ):
         return False
     swin_mlp.load(fc1.weight.device)

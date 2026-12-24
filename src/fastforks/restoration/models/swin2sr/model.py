@@ -25,14 +25,12 @@ import torch
 
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.errors import WeightsError
-from fastforks._core.half import fp16_accumulate
-from fastforks._core.patch import is_base, override
+from fastforks._core.patch import override
 from fastforks.kernels import cudnn_hacc, qk_cosine
 from fastforks.kernels.shift_windows import rearrange, reverse_residual
 from fastforks.restoration._runner import Crop, Forward, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import TunableUpscaler
-from fastforks.shared.sr_layer_norm import fast_layer_norm
 from fastforks.shared.swin_sr import (
     checkpoint_upsampler,
     pad_heads,
@@ -42,7 +40,7 @@ from fastforks.shared.swin_sr import (
     window_attention,
 )
 from fastforks.shared.swin_sr.fused_mlp import attach, residual_mlp_
-from fastforks.shared.swin_sr.fused_upsample import fuse_pixelshuffle
+from fastforks.shared.swin_sr.fused_upsample import fuse_nearest, fuse_pixelshuffle
 from fastforks.shared.swin_sr.window_tiles import WINDOW_STREAM_BYTES, can_stream, window_tiles
 
 from .net import Swin2SR
@@ -255,16 +253,15 @@ def _qk_norm(qkv: torch.Tensor, cosine: torch.Tensor, heads: int, d: int) -> Non
 
 
 class Kernels(Portable):
-    """float16, fp16-accumulate GEMMs and convolutions (`cudnn_hacc`)."""
+    """float16, fused GEMMs and convolutions (`cudnn_hacc`)."""
 
-    module = Runner.module  # fp16-accumulate convolutions are cuDNN plans, not exportable operators
+    module = Runner.module  # our kernels are not exportable operators
 
     def __init__(self, ctx: Context) -> None:
         """Build the network and route its convolutions through `cudnn_hacc`."""
         super().__init__(ctx)
         self._capture_after = cudnn_hacc.capture_after()
         cudnn_hacc.load(ctx.device)
-        fast_layer_norm(self.net, ctx.device)
         for m in self.net.modules():
             if isinstance(m, WindowAttention):
                 m.qk_norm = _qk_norm  # ty: ignore[invalid-assignment] - extra callback for fused QK normalization
@@ -272,14 +269,14 @@ class Kernels(Portable):
                 override(m, _window_block)
                 attach(m, post=True)
                 token_attention.attach(m)
-            if is_base(m, torch.nn.Conv2d):
-                override(m, cudnn_hacc.module_conv)
+        cudnn_hacc.route_convs(self.net.modules())
         fuse_pixelshuffle(self.net)
+        if self.net.upsampler == "nearest+conv":
+            fuse_nearest(self.net, "_nearest_reconstruct")
 
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """The upscaled batch."""
-        with fp16_accumulate():
-            return {"image": self._net(image.to(torch.float16))}
+        return {"image": self._net(image.to(torch.float16))}
 
 
 def _skeleton(p: Params, *, strip: bool = False) -> Swin2SR:

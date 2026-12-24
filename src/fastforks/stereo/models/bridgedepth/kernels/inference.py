@@ -6,28 +6,35 @@ The portable path (`net/inference.py`: float16 autocast, float16 LayerNorms) on 
     relative-position embeddings on q / k / v, mask, online softmax and the output in one pass, fp32 math, reading
     the packed qkv projection and writing the [windows, T, C] input of the output projection (no permute copies)
   - the Depth Anything V2 ViT of the mono branch as the fp16 DINOv2 of `fastforks.shared.depth_anything_v2`
-    (`use_fast_vit`: fp16-accumulate GEMMs, `fastbb` flash attention)
+    (`use_fast_vit`: fused GEMMs, `fastbb` flash attention)
+  - every dense conv of the encoder, the mono branch's DPT head and the proposal network on the fused conv
+    (`cudnn_hacc.route_convs`), the DPT head's ReLUs and residual adds in its epilogue
   - the stereo encoder's instance norms on the `fastbb` norm kernels, fp16 channels-last with the ReLUs and residual
     adds fused (`fastforks.shared.instance_norm.fuse_nmrf_encoder`; Scene Flow 994 x 1482 352 -> 335 ms)
+  - the 31 channels of the disparity's embedding zero-padded to 32: the layers that read them next to the 128 of the
+    tokens are fused GEMMs then, as the MLPs with their GELU
 """
 
-import sys
 from collections.abc import Callable
 from functools import partial
 from typing import TYPE_CHECKING
 
 import torch
+import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.errors import BackendUnavailableError
-from fastforks._core.patch import override
-from fastforks.kernels import fastbb, torch_ln
+from fastforks._core.half import half_forward
+from fastforks._core.patch import base_type, override
+from fastforks._optimize.conv_ops import GELU, linear, rsc
+from fastforks.kernels import cudnn_hacc, dpt_fused, fastbb
 from fastforks.shared.depth_anything_v2 import use_fast_vit
 from fastforks.shared.instance_norm import fuse_nmrf_encoder
 
 from ..net.bridgedepth import BridgeDepth
 from ..net.inference import LN16, forward, prepare
-from ..net.nmp import WindowAttention
+from ..net.nmp import Mlp, WindowAttention
+from ..net.nmrf import NMRF
 
 if TYPE_CHECKING:
     from fastforks._core.metal import MetalLibrary
@@ -73,51 +80,24 @@ def _swap(mod: nn.Module, make: Callable[[WindowAttention], nn.Module]) -> int:
     return count
 
 
-_NCHW_DIMS = 4
-_NCHW_DIMS = 4
-_OUT_CONV_MIN_PIXELS = 307_200
-_OUT_CONV_BAND_ROWS = 64
+def _mlp(self: Mlp, x: torch.Tensor) -> torch.Tensor:
+    return linear(linear(x, self.fc1.weight, self.fc1.bias, act=GELU), self.fc2.weight, self.fc2.bias)
 
 
-def _can_band_out_conv(conv: nn.Conv2d, x: torch.Tensor) -> bool:
-    return (
-        not (torch.compiler.is_compiling() or torch.jit.is_tracing() or torch.is_grad_enabled() or conv.training)
-        and x.is_cuda
-        and x.dtype == torch.float32
-        and x.ndim == _NCHW_DIMS
-        and x.shape[0] == 1
-        and x.is_contiguous()
-        and x.shape[2] > _OUT_CONV_BAND_ROWS
-        and x.shape[2] * x.shape[3] >= _OUT_CONV_MIN_PIXELS
-        and conv.weight.dtype == torch.float16
-        and torch.is_autocast_enabled("cuda")
-        and torch.get_autocast_dtype("cuda") == torch.float16
-    )
+def _padded_embedding(self: NMRF, *args: torch.Tensor, **kwargs: int) -> tuple[torch.Tensor, torch.Tensor]:
+    x, disparity = base_type(self).construct_hypothesis_embedding(self, *args, **kwargs)
+    return x, F.pad(disparity, (0, 1))
 
 
-def _bands_out_conv(conv: nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
-    b, _, h, w = x.shape
-    out = x.new_empty((b, conv.out_channels, h, w), dtype=torch.float16)
-    for start in range(0, h, _OUT_CONV_BAND_ROWS):
-        stop = min(start + _OUT_CONV_BAND_ROWS, h)
-        band = x[:, :, start:stop].to(dtype=torch.float16, memory_format=torch.contiguous_format)
-        out[:, :, start:stop].copy_(nn.Conv2d.forward(conv, band))
-        del band
-    return out
-
-
-def _out_conv_forward(conv: nn.Conv2d, input: torch.Tensor) -> torch.Tensor:  # noqa: A002 - Conv2d keyword  # noqa: A002 - Conv2d keyword
-    """Bound the FP16 autocast copy and cuDNN workspace of the final mono 1x1 projection."""
-    if _can_band_out_conv(conv, input):
-        return _bands_out_conv(conv, input)
-    return nn.Conv2d.forward(conv, input)
-
-
-def _ln16_forward(mod: LN16, x: torch.Tensor) -> torch.Tensor:
-    """`LN16` over the last dim through `torch_ln` (the same bits; ATen's kernel: 6 ms for [93744, 128] on Orin)."""
-    if x.dtype != torch.float16:
-        return LN16.forward(mod, x)
-    return torch_ln.norm(x, mod.weight, mod.bias, mod.eps)
+def _fuse_layers(model: BridgeDepth) -> None:
+    """The MLPs and the layers that read the disparity's embedding as fused GEMMs."""
+    override(model.stereo_encoder, _padded_embedding, "construct_hypothesis_embedding")
+    for name, m in model.named_modules():
+        if isinstance(m, Mlp):
+            override(m, _mlp)
+        elif name.rsplit(".", 1)[-1] in {"q", "k", "qkv", "projq", "projkv"} and m.in_features % 8:
+            m.weight.data = F.pad(m.weight.data, (0, 1))
+            m.in_features += 1
 
 
 @torch.no_grad()
@@ -145,29 +125,28 @@ def prepare_kernels(model: BridgeDepth, device: torch.device, *, stage_on_cpu: b
         raise RuntimeError(msg)
     if not stage_on_cpu:
         model.to(device)
-    fast = use_fast_vit(model.mono.pretrained)
+    fast = use_fast_vit(model.mono.pretrained, fused=dpt_fused.load(device))
     # fp16 weights: autocast cast every conv / linear weight and `LN16` every LayerNorm weight to fp16 on each call
     # (about 1100 copies); the casts are the same values, so the disparity is bit-identical. `get_v` stays fp32:
     # `get_rpe` also multiplies by its weight outside the conv, in fp32 by promotion.
-    keep = {id(m.get_v) for m in model.modules() if isinstance(getattr(m, "get_v", None), nn.Conv2d)}
+    keep = {id(m.get_v): m.get_v for m in model.modules() if isinstance(getattr(m, "get_v", None), nn.Conv2d)}
     for m in model.modules():
         if isinstance(m, LN16):
             m.weight.data, m.bias.data = m.weight.data.half(), m.bias.data.half()
         elif isinstance(m, (nn.Linear, nn.Conv1d, nn.Conv2d, nn.ConvTranspose2d)) and id(m) not in keep:
             m.half()
     fuse_nmrf_encoder(model.stereo_encoder)
+    _fuse_layers(model)
     if stage_on_cpu:
         model.to(device)
         # The helper is not a registered submodule. Move its preserved float32 table explicitly.
         fast.pos_fp32 = fast.pos_fp32.to(device)
-    if device.type == "cuda":
-        torch_ln.load(device)
-        for m in model.modules():
-            if isinstance(m, LN16) and not m.chw:
-                override(m, _ln16_forward)
-    if sys.platform == "linux" and device.type == "cuda":
-        out_conv = model.mono.depth_head.scratch.refinenet1.out_conv
-        override(out_conv, _out_conv_forward)
+    cudnn_hacc.load(device)
+    cudnn_hacc.route_convs(model.modules())
+    for conv in keep.values():
+        conv._taps = rsc(conv.weight.half())  # for `module_depthwise`
+        override(conv, cudnn_hacc.module_depthwise)
+    override(model.mono.depth_head, half_forward)  # autocast would upsample the 256 channels in fp32
     return model
 
 

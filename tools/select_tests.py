@@ -12,10 +12,11 @@ tests/test_golden.py and tools/speed_check.py, without other tasks' modules), an
 shared and kernels modules only: the framework (_core, _optimize, the task modules) imports lazily what a card or a call
 asks for (`kernel_libs`, a task's save path), and the harness seeds drop kernel libraries for the same reason. A package
 that loads its submodules with `pkgutil.iter_modules` (the task specs) imports all of them. A file that is not a module
-(kernel source, manifest, card.toml, golden.toml, a JSON table) belongs to its package; a deleted one to its nearest
-existing package, except the ref tables (`REF_TABLES`: auto_portable.json, sizes.json, validated.json): with a git
-range they select the families whose refs occur in their changed lines. A git range limited to existing golden
-reference records selects those revisions when the manifest's shared settings are unchanged. Changing
+(kernel source, manifest, card.toml, golden.toml, a JSON table) belongs to its package, a header shared by kernel
+libraries to each one that includes it; a deleted one to its nearest existing package, except the ref tables
+(`REF_TABLES`: auto_portable.json, sizes.json, validated.json): with a git range they
+select the families whose refs occur in their changed lines. A git range limited to existing golden reference records
+selects those revisions when the manifest's shared settings are unchanged. Changing
 tests/test_golden.py selects every family. Changing a `GATE_TOOLS` file selects the fast tier. pyproject.toml / uv.lock
 select every family and flag `release` (dependencies changed: use the broad gate). When both git snapshots are
 available, an edit limited to the local package version in either file leaves the dependency selection unchanged. Edits
@@ -178,6 +179,13 @@ class Graph:
             d = d.parent
         return file
 
+    def owners(self, file: str) -> set[str]:
+        """`owner(file)`, or for a shared kernel header the libraries whose sources include it."""
+        include = f'#include "{Path(file).name}"'
+        sources = (self.root / "src").rglob("*.cu") if file.endswith(".h") else ()
+        users = {self.owner(self.rel(p)) for p in sources if include in p.read_text(encoding="utf-8")}
+        return users or {self.owner(file)}
+
 
 def _imported_names(tree: ast.AST, pkg: str, *, lazy: bool) -> set[str]:
     """Absolute module names `tree` imports (`from a import b`: `a` and `a.b`); `pkg`: the file's package."""
@@ -327,13 +335,13 @@ def select(  # noqa: PLR0913 - the source snapshots and local selection mode are
     fixtures = fixture_refs or {}
     tables = {c: _table_refs(fams, diff(c)) for c in changed if diff and REF_TABLES.fullmatch(c)}
     owners = {
-        c: graph.owner(c)
+        c: graph.owners(c)
         for c in changed
         if c not in GATE_TOOLS and c not in tables and c not in fixtures and c not in card_text
     }
     for name, cl in closures.items():
         family = fams[name]
-        why = sorted(c for c, o in owners.items() if o in cl or (sel.release and c in dependencies))
+        why = sorted(c for c, o in owners.items() if o & cl or (sel.release and c in dependencies))
         why += sorted(c for c, hit in tables.items() if hit[name])
         manifest = f"{family['dir']}/golden.toml"
         refs = family["refs"] if why else list(fixtures.get(manifest, ()))
@@ -347,7 +355,7 @@ def select(  # noqa: PLR0913 - the source snapshots and local selection mode are
     if full:
         sel.fast = ["tests"]
         return sel
-    checks = set(_fast_checks(graph, sel, fams, set(owners.values()), affected_fast=affected_fast))
+    checks = set(_fast_checks(graph, sel, fams, set().union(*owners.values()), affected_fast=affected_fast))
     sel.fast = sorted(checks | {path for path in card_checks if (root / path).is_file()})
     return sel
 

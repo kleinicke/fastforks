@@ -2,10 +2,8 @@
 
 For the RRDB networks (Real-ESRGAN / ESRGAN): a growth conv reads the block's first channels in place and stores bias +
 LeakyReLU(0.2) into its own slice; conv5 adds the block's (and the RRDB's) scaled residual. Also any dense 3x3 conv +
-bias + LeakyReLU(0.2) (FILM), per-channel PReLU (SRVGGNetCompact), SiLU or SPAN's gated residual: one pass instead of
-a cuDNN conv and a separate activation. fp16 accumulation, as the `cudnn_hacc` convolutions it replaces. The problem
-size is a runtime argument: nothing is compiled or tuned per size; the tile shape follows a fixed rule of the output
-width and pixel count (`_tile`).
+bias + LeakyReLU(0.2), per-channel PReLU (SRVGGNetCompact), SiLU or SPAN's gated residual in one pass. The problem size
+is a runtime argument: nothing is compiled or tuned per size.
 """
 
 from __future__ import annotations
@@ -18,13 +16,14 @@ from typing import TYPE_CHECKING
 import torch
 
 from fastforks._core.kernels import cuda_device, current_stream, shared_library
+from fastforks.kernels._gemm import products, tile
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
 
 class SrArgs(ctypes.Structure):
-    """Epilogue arguments (`struct SrArgs` in sr_conv.cu). Null pointers are 0."""
+    """Epilogue arguments (`struct EpiArgs` in sr_conv.cu). Null pointers are 0."""
 
     _fields_ = (
         ("mode", ctypes.c_int),
@@ -94,7 +93,6 @@ class SrConvs:
         """
         self.lib, self.tag = shared_library(Path(__file__).with_name("manifest.toml"), device)
         self.device = cuda_device(device)
-        self.capability = torch.cuda.get_device_capability(self.device)
         self.lib.sr_conv3x3.argtypes = [
             ctypes.c_int,
             ctypes.c_void_p,
@@ -117,8 +115,7 @@ class SrConvs:
             msg = "sr_conv: input and output batch and spatial dimensions must match"
             raise ValueError(msg)
         xs, ds = _pixel_stride(x, self.device), _pixel_stride(out, self.device)
-        cfg = _tile(k, n * h * w, capability=self.capability)
-        layout = (cfg, xs, n, h, w, c, k)
+        layout = (tile(n * h * w, k, c, self.device.index, taps=9), xs, n, h, w, c, k)
 
         def launch(weight: torch.Tensor, bias: torch.Tensor) -> None:
             _check_weights(weight, bias, c, k, self.device)
@@ -146,9 +143,8 @@ class SrConvs:
         """`out = leaky(conv(x) + bias, scale)` (`scale` 0: ReLU), PReLU (with `prelu`) or a residual epilogue.
 
         With `residual`: `o = scale (conv(x) + bias) + residual`, then `outer_scale o + outer` with `outer`; `copy`: a
-        second destination of the result. `prelu`: `[K]` fp16 slopes; negative values are multiplied by their channel's
-        slope in fp16 (`sr_ops.bias_activation`'s rounding). `silu`: SiLU instead of the leaky ReLU; `gate`: SPAN's
-        gated residual `(v + gate) * (sigmoid(v) - 0.5)` (`sr_ops.residual(attention=True)`'s rounding).
+        second destination of the result. `prelu`: `[K]` fp16 slopes. `silu`: SiLU instead of the leaky ReLU; `gate`:
+        SPAN's gated residual `(v + gate) * (sigmoid(v) - 0.5)`. fp32 up to the one rounding of the result.
 
         `x`, `out`, `residual`, `outer`: fp16 NHWC views (channel slices of packed buffers allowed) of one batch and
         size; `weight` `[K, C, 3, 3]` fp16 channels-last, `bias` `[K]` fp16. `out` must not overlap `x`; it may be
@@ -186,7 +182,7 @@ class SrConvs:
             e.mode, e.r, e.rs = 4, gate.data_ptr(), _pixel_stride(gate, self.device)
         if copy is not None:
             e.d2, e.d2s = copy.data_ptr(), _pixel_stride(copy, self.device)
-        cfg = _tile(k, n * h * w, capability=self.capability)
+        cfg = tile(n * h * w, k, c, self.device.index, taps=9)
         self._launch(x, weight, e, (cfg, _pixel_stride(x, self.device), n, h, w, c, k))
         return out
 
@@ -197,41 +193,12 @@ class SrConvs:
         if torch.cuda.current_device() != self.device.index:
             msg = f"sr_conv: expected current CUDA device {self.device}"
             raise RuntimeError(msg)
-        rc = self.lib.sr_conv3x3(
-            cfg, x.data_ptr(), xs, weight.data_ptr(), n, h, w, c, k, ctypes.byref(e), current_stream()
-        )
+        sums, taps, _ = products(x, weight, None, n * h * w, (1, 1), (1, 1))
+        at = None if taps is None else taps.data_ptr()
+        rc = self.lib.sr_conv3x3(cfg, sums.data_ptr(), xs, at, n, h, w, c, k, ctypes.byref(e), current_stream())
         if rc:
             msg = f"sr_conv: conv {tuple(x.shape)} * {tuple(weight.shape)} failed (code {rc})"
             raise RuntimeError(msg)
-
-
-_WIDE_PIXELS = 128 * 128  # output pixels from which the 256-row tiles win
-
-
-def _tile(k: int, pixels: int, *, capability: tuple[int, int]) -> int:
-    """The tile configuration of `sr_conv3x3` for `k` output channels and `pixels` output pixels (batch included).
-
-    RTX 5060 Ti, 3x3 convs: 64 -> 32 0.391 -> 0.349 ms (cfg 1 -> 2), 128 -> 128 at 2 x 540 x 960 5.80 (4) -> 4.37 (8).
-    33 to 64 output channels take cfg 4 (its 32 x 32 warp tiles carry the PReLU / SiLU / gate epilogues better than
-    cfg 9's 32 x 64: 48 -> 48 at 512 x 512 gate 0.449 -> 0.343 ms, SiLU 0.360 -> 0.302; whole models span-x4 512 x 512
-    9.28 -> 7.88 ms, realesr-general-x4v3 13.25 -> 12.03, realesrgan-x4plus 256 x 256 53.5 -> 53.0, FILM / GIMM-VFI /
-    InSPyReNet tied). cfg 4, 7, 8 and 9 sum in the same order (bit-identical
-    results); cfg 1 and 2 differ by fp16 rounding (K tile 64 vs 32).
-
-    SM120: cfg 3 has the same accumulation order as cfg 2 with 128-row tiles instead of 256. RTX 5060 Ti,
-    Real-ESRGAN x4plus at 512 x 512: 212.0 -> 194.3 ms, x4plus-anime-6b: 68.5 -> 63.5 ms. Keep cfg 1 on small
-    inputs because changing the reduction tile there also changes the fp16 sums.
-
-    Jetson Orin (8 SMs): cfg 7's 256-row tiles for 33 to 64 output channels from 128 x 128 pixels, 64 -> 64 at
-    512 x 512 3.05 -> 2.55 ms; realesr-general-x4v3 512 x 512 110.9 -> 97.4 ms.
-    """
-    if k <= 32:  # noqa: PLR2004 - growth convs
-        if pixels < _WIDE_PIXELS:
-            return 1
-        return 3 if k == 32 and capability == (12, 0) else 2  # noqa: PLR2004 - SM120 growth convs
-    if k <= 64:  # noqa: PLR2004 - conv5, conv_body, FILM's 64-channel convs, SRVGGNetCompact, SPAN
-        return 7 if capability == (8, 7) and pixels >= _WIDE_PIXELS else 4
-    return 8
 
 
 @functools.cache

@@ -3,7 +3,7 @@ name = "EfficientViT-SAM"
 summary = "EfficientViT-SAM (Zhang, Cai et al. 2024, MIT Han lab): Segment Anything with the ViT-H image encoder replaced by an EfficientViT (conv stages + ReLU linear attention) distilled from it; SAM's prompt encoder and mask decoder, so points, boxes and mask logits work the same. The portable `module()` is the image encoder only."
 tier = "stable"
 outputs = ["pred_masks", "iou_scores"]
-uses = ["cuda_graphs", "mlx_convcore", "mlx_port", "mlx_sam_heads", "mlx_skeleton", "mlx_wrap", "sam_prompt"]  # fastforks.shared modules this family imports
+uses = ["cuda_graphs", "mlx_convcore", "mlx_port", "mlx_sam_heads", "mlx_skeleton", "mlx_wrap", "sam_decoder", "sam_prompt"]  # fastforks.shared modules this family imports
 
 limitations = [
   "On the RTX 5060 Ti at 3840 × 2160 with 12 point prompts and 36 output masks, EfficientViT-SAM L0 used 621 MiB portable and 626 MiB kernels, down from 1,546 and 1,552 MiB. Masks, scores and logits matched bit for bit. Paired latency was 37.0 to 38.6 ms portable and 35.3 to 36.9 ms kernels.",
@@ -29,12 +29,12 @@ input = "imagenet"  # upstream mean / std (123.675, 116.28, 103.53) / (58.395, 5
 image_size = 1024  # the prompt frame: prompts and masks live in SAM's 1024 square whatever the encoder input
 
 [modes.portable]
-cuda_dtype = "float16"  # image encoder; prompt encoder / mask decoder stay float32
+cuda_dtype = "float16"  # image encoder; prompt encoder / mask decoder stay float32 (kernels: its transformer and upscaling float16)
 mps_dtypes = ["float32"]
 mlx_dtypes = ["float32"]
 
 [modes.kernels]
-kernels = ["fvm_conv", "fvm_extra", "fvm_mb", "fvm_r3"]  # fused fp16 image encoder; the prompt decode of up to 4 prompts replays a CUDA graph (float32, bit-identical; `release_graphs()` frees them)
+kernels = ["fvm_conv", "fvm_extra", "fvm_mb", "fvm_r3", "torch_ln", "flash_hacc", "dw_conv", "cudnn_hacc", "torch_resize"]  # fused fp16 image encoder; the prompt decode of up to 4 prompts replays a CUDA graph (`release_graphs()` frees them)
 
 [options]
 cuda_graphs = { default = true, effect = "speed" }  # kernels: replay CUDA graphs of the image encoder (512 px inputs: the l variants) and of the decode of up to 4 prompts (false: eager, no extra memory)

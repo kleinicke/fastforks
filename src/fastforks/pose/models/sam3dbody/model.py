@@ -6,12 +6,13 @@ comes from the MHR body model (`mhr`).
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 import torch
 
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.runner import host
+from fastforks._optimize.conv_ops import half_linears
 from fastforks.features.models.dinov3.model import _KERNELS_ATTN, epilogue_rows
 from fastforks.features.models.dinov3.model import Kernels as DinoKernels
 from fastforks.features.models.dinov3.native import backbone_periods, backbone_state
@@ -23,7 +24,6 @@ from fastforks.kernels.fastbb import load as load_kernels
 from fastforks.pose._runner import Forward, MeshRunner
 from fastforks.shared.arena import upload
 from fastforks.shared.cuda_graphs import GraphCache
-from fastforks.shared.depth_anything_v2.fast_vit import _fp16_accumulate
 
 from . import net
 from .mhr import MHR
@@ -164,26 +164,25 @@ class _FastBackbone(DinoKernels):
 
     def __call__(self, image: torch.Tensor) -> torch.Tensor:  # ty: ignore[invalid-method-override]
         """Final-norm tokens `[B, 5 + h w, C]` (float16) of a normalised float16 batch."""
-        with torch.autocast("cuda", enabled=False), _fp16_accumulate():
+        with torch.autocast("cuda", enabled=False):
             return self._forward(image, ())[0]
 
 
 class Kernels(Portable):
     """float16 on CUDA: the backbone on the DINOv3 kernels (fastbb, dpt_fused, vit_gemm) and the MHR rig kernels.
 
-    The decoders stay float32 PyTorch as in portable, except the cross-attention key / value projections of the 1024
-    image tokens (float16: -7 ms a person, keypoints move 0.01 px mean); each decoder pass replays
-    a CUDA graph (the passes launch thousands of small kernels: graphs cut a one-person call by about a third).
+    The decoder layers' products and attention run in float16, their norms, sums and the heads in float32; each decoder
+    pass replays a CUDA graph (the passes launch thousands of small kernels: graphs cut a one-person call by about a
+    third).
     """
 
     def __init__(self, ctx: Context) -> None:
-        """Portable's build with the kernels; float16 image key / values; CUDA graphs of the decoder passes."""
+        """Portable's build with the kernels; float16 decoder products; CUDA graphs of the decoder passes."""
         super().__init__(ctx)
         if ctx.device.type == "cuda":
             est = self.estimator
             for hand in (False, True):
-                for layer in cast("net.Decoder", est.net.branch("decoder", hand=hand)).layers:
-                    cast("net.DecoderLayer", layer).cross_attn.half_context_()
+                half_linears(est.net.branch("decoder", hand=hand))
             # body: the first pass and the prompted one (1-4 prompts for one person); hand: both crops share a shape
             est.graphs = {False: GraphCache(est._body, graphs=5), True: GraphCache(est._hand, graphs=1)}  # noqa: SLF001
 

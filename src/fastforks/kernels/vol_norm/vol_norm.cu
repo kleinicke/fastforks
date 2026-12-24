@@ -7,7 +7,6 @@
 //               stats, in place.
 //   in_apply_h: y = x * scale + shift (fp32), y = y >= 0 ? y : slope * y, stored fp16; 8 channels per thread.
 #include <cuda_fp16.h>
-#include <cassert>
 #include <cmath>
 #include <stdint.h>
 
@@ -20,19 +19,6 @@ static __device__ __forceinline__ __half2 residual_act(__half2 x, __half2 skip, 
     // The original residual add stores half before LeakyReLU promotes to float.
     const auto sum = __half22float2(__hadd2_rn(x, skip));
     return __floats2half2_rn(sum.x > 0.f ? sum.x : sum.x * slope, sum.y > 0.f ? sum.y : sum.y * slope);
-}
-
-extern "C" __global__ void vol_residual_act_h(uint4* __restrict__ out, const uint4* __restrict__ skip,
-                                               int64_t vectors, float slope) {
-    for (int64_t i = (int64_t)blockIdx.x * blockDim.x + threadIdx.x; i < vectors;
-         i += (int64_t)gridDim.x * blockDim.x) {
-        H8 a, b;
-        a.u = out[i];
-        b.u = skip[i];
-#pragma unroll
-        for (int j = 0; j < 4; ++j) a.h[j] = residual_act(a.h[j], b.h[j], slope);
-        out[i] = a.u;
-    }
 }
 
 template <bool Packed, typename Index>
@@ -70,65 +56,63 @@ extern "C" __global__ void vol_accum_h(__half* __restrict__ out, const __half* _
     }
 }
 
-// The 1x1x1 segmentation head (32 input channels) fused into vol_accum_h, with the same roundings as the cuDNN head,
-// its separate bias add and vol_accum_h: logit = fp16(fp32 dot) + bias (fp16), out += fp16(logit * gaussian).
-// features: [D, H, W, 32] fp16, 16-byte aligned; weight: fp32 [C, 32]; out: [C, D, H, W] with x stride C, so one
-// (z, y) row of the tile is contiguous. One block per row: the logits of up to HEAD_ROW voxels are staged in shared
-// memory (stride `pitch` halves, odd for an even C against bank conflicts) and added to the row in order.
-constexpr int HEAD_CIN = 32;
-constexpr int HEAD_ROW = 128;
+// The 1x1x1 segmentation head of a window, weighted and added to the volume's scores: out += (features * weight + bias) * gaussian.
+// A block takes 128 voxels of a line and 32, 64 or 128 classes. features [D, H, W, C] fp16 (C % 8 == 0) and weight [classes, C], 16-byte
+// aligned; out [D, H, W, classes] in a larger volume, consecutive along W.
+struct EpiArgs {
+    __half* out;  // a line
+    const __half* gaussian;
+};
+#include "fused_conv.h"
 
-extern "C" __global__ void __launch_bounds__(HEAD_ROW) vol_head_accum_h(
-    __half* __restrict__ out, const uint4* __restrict__ features, const float* __restrict__ weight,
-    const __half* __restrict__ bias, const __half* __restrict__ gaussian, int channels, int pitch, int h, int w,
-    int64_t oz, int64_t oy) {
-    extern __shared__ float smem[];
-    float* wsh = smem;
-    __half* stage = reinterpret_cast<__half*>(smem + channels * HEAD_CIN);
-    for (int i = threadIdx.x; i < channels * HEAD_CIN; i += blockDim.x) wsh[i] = weight[i];
-    const int row = blockIdx.x;
-    __half* dst = out + (row / h) * oz + (row % h) * oy;
-    for (int x0 = 0; x0 < w; x0 += HEAD_ROW) {
-        const int n = min(HEAD_ROW, w - x0);
-        __syncthreads();  // weights loaded, previous stage consumed
-        if ((int)threadIdx.x < n) {
-            const int64_t voxel = (int64_t)row * w + x0 + threadIdx.x;
-            float f[HEAD_CIN];
+DEVICE void store(EpiArgs const& a, long long p, int n, int N, float (&v)[8]) {
+    const float g = __half2float(a.gaussian[p]);
+    __half* const to = a.out + p * N + n;
+    const bool pairs = !(N % 2 || (uintptr_t)to % 4);
+    __half2 old[4];  // all loads before the first store: they do not wait for each other
 #pragma unroll
-            for (int v = 0; v < HEAD_CIN / 8; ++v) {
-                H8 p;
-                p.u = features[voxel * (HEAD_CIN / 8) + v];
+    for (int k = 0; k < 8; k += 2)
+        if (n + k < N) old[k / 2] = pairs ? *reinterpret_cast<__half2*>(to + k) : __halves2half2(to[k], to[k + (n + k + 1 < N)]);
 #pragma unroll
-                for (int j = 0; j < 4; ++j) {
-                    const float2 t = __half22float2(p.h[j]);
-                    f[8 * v + 2 * j] = t.x;
-                    f[8 * v + 2 * j + 1] = t.y;
-                }
-            }
-            const __half g = gaussian[voxel];
-            __half* s = stage + threadIdx.x * pitch;
-            for (int c = 0; c < channels; ++c) {
-                const float4* wc = reinterpret_cast<const float4*>(wsh + c * HEAD_CIN);
-                float sum = 0.f;
-#pragma unroll
-                for (int v = 0; v < HEAD_CIN / 4; ++v) {
-                    const float4 q = wc[v];
-                    sum = fmaf(f[4 * v], q.x, sum);
-                    sum = fmaf(f[4 * v + 1], q.y, sum);
-                    sum = fmaf(f[4 * v + 2], q.z, sum);
-                    sum = fmaf(f[4 * v + 3], q.w, sum);
-                }
-                s[c] = __hmul_rn(__hadd_rn(__float2half_rn(sum), bias[c]), g);
-            }
-        }
-        __syncthreads();
-        __half* d = dst + (int64_t)x0 * channels;
-        for (int i = threadIdx.x; i < n * channels; i += blockDim.x) {
-            const int voxel = i / channels;
-            d[i] = __hadd_rn(d[i], stage[voxel * pitch + i - voxel * channels]);
+    for (int k = 0; k < 8; k += 2) {
+        const float2 o = __half22float2(old[k / 2]);
+        const __half2 sum = __floats2half2_rn(fmaf(v[k], g, o.x), fmaf(v[k + 1], g, o.y));
+        if (n + k >= N) continue;
+        if (pairs) *reinterpret_cast<__half2*>(to + k) = sum;
+        else {
+            to[k] = sum.x;
+            if (n + k + 1 < N) to[k + 1] = sum.y;
         }
     }
 }
+
+template <class F>
+DEVICE void head_accumulate(__half* out, const __half* features, const __half* weight, const __half* bias, const __half* gaussian,
+                            int channels, int classes, int h, int w, int64_t oz, int64_t oy) {
+    extern __shared__ __align__(128) char smem[];
+    const int64_t line = ((int64_t)blockIdx.z * h + blockIdx.y) * w;
+    const int across = (classes + F::TN - 1) / F::TN, n = blockIdx.x % across * F::TN, m = blockIdx.x / across * F::TM;
+    constexpr int one = 1 << 30;  // image: a line of voxels, those behind its end are padding
+    const Conv p{features + line * channels, weight, 1, 1, w, channels, classes, 1, 1, 0, 0, 1, 1, 1, w, channels, bias};
+    const typename F::Params P{p, {out + blockIdx.z * oz + blockIdx.y * oy, gaussian + line}, one, one, one, true, false};
+    float acc[4 * F::Frags];
+    Columns k;
+    F::run(P, m, n, (unsigned)__cvta_generic_to_shared(smem), threadIdx.x / 32, acc, k);
+    F::finish(p, P.e, w, classes, m, n, reinterpret_cast<float*>(smem), threadIdx.x / 32, acc, k);
+}
+#define HEAD(TN, WN, THREADS, BLOCKS)                                                                                        \
+    extern "C" __global__ void __launch_bounds__(THREADS, BLOCKS) vol_head_accum##TN##_h(                                    \
+        __half* __restrict__ out, const __half* __restrict__ features, const __half* __restrict__ weight,                    \
+        const __half* __restrict__ bias, const __half* __restrict__ gaussian, int channels, int classes, int h, int w,       \
+        int64_t oz, int64_t oy) {                                                                                            \
+        using Tile = Fused<Fp32, false, 128, TN, WN, 3>;                                                                     \
+        static_assert(Tile::Threads == THREADS && Tile::PerSM == BLOCKS, "launch bounds");                                   \
+        head_accumulate<Tile>(out, features, weight, bias, gaussian, channels, classes, h, w, oz, oy);                       \
+    }
+HEAD(32, 32, 128, 4)
+HEAD(64, 32, 256, 2)
+HEAD(128, 64, 256, 2)
+#undef HEAD
 
 // The same half-pixel coordinates and order of operations as PyTorch's CUDA trilinear upsampling.
 struct SamplingAxis {
@@ -143,110 +127,113 @@ static __device__ __forceinline__ SamplingAxis resample_axis(int out, int size, 
     return {lo, lo + (lo < size - 1), 1.f - weight, weight};
 }
 
-static __device__ __forceinline__ float interpolate_plane(const __half* plane, int64_t ys, int64_t xs,
-                                                          SamplingAxis y, SamplingAxis x, int c) {
-    const __half* r0 = plane + y.base * ys + c;
-    const __half* r1 = plane + y.next * ys + c;
-    return y.w0 * (x.w0 * __half2float(r0[x.base * xs]) + x.w1 * __half2float(r0[x.next * xs]))
-         + y.w1 * (x.w0 * __half2float(r1[x.base * xs]) + x.w1 * __half2float(r1[x.next * xs]));
-}
+// Labels of scores resampled as PyTorch's CUDA trilinear upsampling does it (along x, then y, then z), for a slab of source
+// planes `first_src`, ... and the output planes `first_out`, ... that end in it. `previous`: the plane before `first_src`, packed.
+// A block takes `high` x `wide` outputs of a plane through all output planes, `lanes` threads each. A thread has `OWN` channels:
+// per source plane it interpolates them along x for one source row (`shared`: a row serves several outputs) into shared memory,
+// then along y, and keeps the last two planes for the outputs between them. `Packed`: scores in aligned pairs. `norm` or null: the
+// scores are to be divided by these weights [D, H, W] of a wider volume, those before `first_src` by `previous_norm`, packed.
+constexpr int OWN = 16;
+constexpr int PAGE = 640;  // values of a channel index in shared memory: [source row][x][lane]
 
-static __device__ __forceinline__ float2 interpolate_plane2(const __half* plane, int64_t ys, int64_t xs,
-                                                           SamplingAxis y, SamplingAxis x, int c) {
-    const __half* r0 = plane + y.base * ys + c;
-    const __half* r1 = plane + y.next * ys + c;
-    const auto a = __half22float2(*reinterpret_cast<const __half2*>(r0 + x.base * xs));
-    const auto b = __half22float2(*reinterpret_cast<const __half2*>(r0 + x.next * xs));
-    const auto d = __half22float2(*reinterpret_cast<const __half2*>(r1 + x.base * xs));
-    const auto e = __half22float2(*reinterpret_cast<const __half2*>(r1 + x.next * xs));
-    return {y.w0 * (x.w0 * a.x + x.w1 * b.x) + y.w1 * (x.w0 * d.x + x.w1 * e.x),
-            y.w0 * (x.w0 * a.y + x.w1 * b.y) + y.w1 * (x.w0 * d.y + x.w1 * e.y)};
-}
-
-static __device__ __forceinline__ bool larger(float v, int c, float best, int index) {
-    return v > best || (v == best && c < index) || (isnan(v) && (!isnan(best) || c < index));
-}
-
-template <bool Packed, typename Index>
-__device__ __forceinline__ void resize_labels_h(
+template <bool Packed>
+__device__ __forceinline__ void resize_labels(
     uint8_t* __restrict__ out, const __half* __restrict__ current, const __half* __restrict__ previous,
-    int channels, int src_d, int src_h, int src_w, int first_src_z, int available_src,
-    int out_h, int out_w, int out_depth, int first_out_z,
-    int64_t zs, int64_t ys, int64_t xs, float zscale, float yscale, float xscale) {
-    const int lane = threadIdx.x % 32, warp = threadIdx.x / 32, warps = blockDim.x / 32;
-    const Index points = (Index)out_depth * out_h * out_w;
-    for (Index i = (Index)blockIdx.x * warps + warp; i < points; i += (Index)gridDim.x * warps) {
-        const Index row = i / out_w;
-        const auto z = resample_axis(first_out_z + row / out_h, src_d, zscale);
-        const auto y = resample_axis(row % out_h, src_h, yscale);
-        const auto x = resample_axis(i % out_w, src_w, xscale);
-        const int d0 = z.base - first_src_z, d1 = z.next - first_src_z;
-        assert(d0 >= -1 && d1 < available_src && (d0 >= 0 || previous));
-        const __half* a = d0 < 0 ? previous : current + zs * d0;
-        const __half* b = d1 < 0 ? previous : current + zs * d1;
-        const int64_t y0 = d0 < 0 ? (int64_t)src_w * channels : ys, x0 = d0 < 0 ? channels : xs;
-        const int64_t y1 = d1 < 0 ? (int64_t)src_w * channels : ys, x1 = d1 < 0 ? channels : xs;
+    const __half* __restrict__ norm, const __half* __restrict__ previous_norm, int channels, int src_d, int src_h, int src_w,
+    int first_src, int out_h, int out_w, int out_depth, int first_out, int high, int wide, int lanes, int shared, int64_t zs,
+    int64_t ys, int64_t xs, int64_t norm_zs, int64_t norm_ys, float zscale, float yscale, float xscale) {
+    extern __shared__ __align__(128) char smem[];
+    const int across = (out_w + wide - 1) / wide, y0 = blockIdx.x / across * high, x0 = blockIdx.x % across * wide;
+    const int lane = threadIdx.x % lanes, iy = threadIdx.x / lanes / wide, ix = threadIdx.x / lanes % wide;
+    const auto x = resample_axis(min(x0 + ix, out_w - 1), src_w, xscale);
+    const auto row = [&](int i) { return resample_axis(min(y0 + i, out_h - 1), src_h, yscale); };
+    const int top = row(0).base, rows = shared ? row(high - 1).next - top + 1 : 2 * high;
+    const auto y = row(iy);
+    const int line = wide * lanes;
+    float* const mine = reinterpret_cast<float*>(smem) + ix * lanes + lane;
+    const float* const upper = mine + (shared ? y.base - top : 2 * iy) * line;
+    const float* const lower = shared ? upper + (y.next - y.base) * line : upper + line;
+    int own = 0;  // channels: pairs `lane`, `lane + lanes`, ...
+#pragma unroll
+    for (int j = 0; j < OWN; ++j) own += (lane + j / 2 * lanes) * 2 + j % 2 < channels;
+    for (int j = own; j < OWN; ++j)  // the others: NaN, never larger
+        for (int r = iy; r < rows; r += high) mine[j * PAGE + r * line] = NAN;
+    float before[OWN], now[OWN];
+#pragma unroll
+    for (int j = 0; j < OWN; ++j) now[j] = 0.f;
+    for (int i = 0, k = -1; i < out_depth;) {
+        const auto z = resample_axis(first_out + i, src_d, zscale);
+        if (k != z.base + 1) {  // the next source plane; behind the last one: that one again
+            k = k < z.base ? z.base : k + 1;
+            const int plane = min(k, src_d - 1);
+            const bool old = plane < first_src;
+            const int64_t dy = old ? (int64_t)src_w * channels : ys, dx = old ? channels : xs;
+            const __half* from = (old ? previous : current + (plane - first_src) * zs) + x.base * dx + lane * 2;
+            const int64_t right = (x.next - x.base) * dx;
+            const __half* by = old ? previous_norm : norm + (plane - first_src) * norm_zs;
+            __syncthreads();
+            for (int r = iy; r < rows; r += high) {
+                const int line_in = shared ? top + r : r % 2 ? row(r / 2).next : row(r / 2).base;
+                const __half *a = from + line_in * dy, *b = by + line_in * (old ? src_w : norm_ys);
+                const float w0 = norm ? x.w0 / __half2float(b[x.base]) : x.w0, w1 = norm ? x.w1 / __half2float(b[x.next]) : x.w1;
+                __half2 u[OWN / 2], v[OWN / 2];
+#pragma unroll
+                for (int j = 0; j < OWN / 2; ++j) {  // no branches: loads wait for each other across them
+                    const __half* p = a + (2 * j < own ? j * lanes * 2 : 0);
+                    const auto pair = [&](const __half* p) {
+                        return Packed ? *reinterpret_cast<const __half2*>(p) : __halves2half2(p[0], p[2 * j + 1 < own]);
+                    };
+                    u[j] = pair(p), v[j] = pair(p + right);
+                }
+#pragma unroll
+                for (int j = 0; j < OWN / 2; ++j) {
+                    const float2 p = __half22float2(u[j]), q = __half22float2(v[j]);
+                    float* to = mine + 2 * j * PAGE + r * line;
+                    if (2 * j < own) to[0] = w0 * p.x + w1 * q.x;
+                    if (2 * j + 1 < own) to[PAGE] = w0 * p.y + w1 * q.y;
+                }
+            }
+            __syncthreads();
+#pragma unroll
+            for (int j = 0; j < OWN; ++j) {
+                before[j] = now[j];
+                now[j] = y.w0 * upper[j * PAGE] + y.w1 * lower[j * PAGE];
+            }
+            continue;
+        }
         float best = -INFINITY;
-        int index = channels;
-        if constexpr (Packed) {
-            for (int c = lane * 2; c < channels; c += 64) {
-                const auto v0 = interpolate_plane2(a, y0, x0, y, x, c);
-                const auto v1 = interpolate_plane2(b, y1, x1, y, x, c);
-                const auto lo = z.w0 * v0.x + z.w1 * v1.x;
-                const auto hi = z.w0 * v0.y + z.w1 * v1.y;
-                if (larger(lo, c, best, index)) {
-                    best = lo;
-                    index = c;
-                }
-                if (larger(hi, c + 1, best, index)) {
-                    best = hi;
-                    index = c + 1;
-                }
-            }
-        } else {
-            for (int c = lane; c < channels; c += 32) {
-                const auto v = z.w0 * interpolate_plane(a, y0, x0, y, x, c)
-                             + z.w1 * interpolate_plane(b, y1, x1, y, x, c);
-                if (larger(v, c, best, index)) {
-                    best = v;
-                    index = c;
-                }
-            }
+        int index = 0;
+#pragma unroll
+        for (int j = 0; j < OWN; ++j) {
+            const float v = z.w0 * before[j] + z.w1 * now[j];
+            if (v > best) best = v, index = j;
         }
-        for (int delta = 16; delta > 0; delta /= 2) {
-            const auto v = __shfl_down_sync(0xffffffff, best, delta);
-            const auto c = __shfl_down_sync(0xffffffff, index, delta);
-            if (larger(v, c, best, index)) {
-                best = v;
-                index = c;
-            }
+        index = (lane + index / 2 * lanes) * 2 + index % 2;
+        for (int d = lanes / 2; d; d /= 2) {  // the first of equal scores
+            const float v = __shfl_xor_sync(~0u, best, d);
+            const int c = __shfl_xor_sync(~0u, index, d);
+            if (v > best || (v == best && c < index)) best = v, index = c;
         }
-        if (!lane) out[i] = (uint8_t)index;
+        if (!lane && y0 + iy < out_h && x0 + ix < out_w)
+            out[((int64_t)i * out_h + y0 + iy) * out_w + x0 + ix] = (uint8_t)index;
+        ++i;
     }
 }
 
-extern "C" __global__ void vol_resize_labels_h(
-    uint8_t* __restrict__ out, const __half* __restrict__ current, const __half* __restrict__ previous,
-    int channels, int src_d, int src_h, int src_w, int first_src_z, int available_src,
-    int out_h, int out_w, int out_depth, int first_out_z,
-    int64_t zs, int64_t ys, int64_t xs, float zscale, float yscale, float xscale) {
-    const bool packed = channels >= 64 && !((channels | zs | ys | xs) & 1)
-                        && !(((uintptr_t)current | (uintptr_t)previous) & 3);
-    const bool narrow = (int64_t)out_depth * out_h * out_w <= INT32_MAX;
-#define RESIZE(PACKED, INDEX) resize_labels_h<PACKED, INDEX>(out, current, previous, \
-    channels, src_d, src_h, src_w, first_src_z, available_src, out_h, out_w, out_depth, first_out_z, \
-    zs, ys, xs, zscale, yscale, xscale)
-    if (packed && narrow) {
-        RESIZE(true, uint32_t);
-    } else if (packed) {
-        RESIZE(true, int64_t);
-    } else if (narrow) {
-        RESIZE(false, uint32_t);
-    } else {
-        RESIZE(false, int64_t);
+#define RESIZE(HALVES)                                                                                                       \
+    extern "C" __global__ void __launch_bounds__(512, 2) vol_resize_labels##HALVES##_h(                                      \
+        uint8_t* __restrict__ out, const __half* __restrict__ current, const __half* __restrict__ previous,                  \
+        const __half* __restrict__ norm, const __half* __restrict__ previous_norm, int channels, int src_d, int src_h,       \
+        int src_w, int first_src, int out_h, int out_w, int out_depth, int first_out, int high, int wide, int lanes,         \
+        int shared, int64_t zs, int64_t ys, int64_t xs, int64_t norm_zs, int64_t norm_ys, float zscale, float yscale,        \
+        float xscale) {                                                                                                      \
+        resize_labels<HALVES == 2>(out, current, previous, norm, previous_norm, channels, src_d, src_h, src_w, first_src,    \
+                                   out_h, out_w, out_depth, first_out, high, wide, lanes, shared, zs, ys, xs, norm_zs,       \
+                                   norm_ys, zscale, yscale, xscale);                                                         \
     }
+RESIZE(1)
+RESIZE(2)
 #undef RESIZE
-}
 
 // grid (blocks, N), block (C / 8, rows); shared rows * C * 2 floats
 extern "C" __global__ void in_stats_h(const __half* __restrict__ x, float* __restrict__ stats, int S, int C, const __half* conv_bias) {

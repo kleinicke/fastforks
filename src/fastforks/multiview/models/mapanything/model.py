@@ -21,8 +21,9 @@ upstream's `load_images` instead crops to fixed aspect-ratio sizes) unless they 
 The fp16 and kernels paths are `mapanything/fast.py` (`FastMapAnything`): encoder
 fp16 (weights, stream, attention); info sharing fp16 GEMMs / attention with an fp32 residual stream, LayerScale and
 final norm (upstream: bf16 autocast); DPT fp16 channels-last with the last 1x1 conv fp32; pose / scale heads fp32 (as
-upstream). Kernels: the `fastbb` head-dim-64 flash kernel (fp16 accumulation) in every attention, fp16-accumulate
-GEMMs in the encoder and info sharing (the SwiGLU in the gate / up GEMM epilogue) except the SwiGLU down projection.
+upstream). Kernels: the `fastbb` head-dim-64 flash kernel (fp16 accumulation) in every attention, fused
+GEMMs in the encoder and info sharing (the SwiGLU in the gate / up GEMM epilogue), the convs of the DPT and the pose
+head on `cudnn_hacc`.
 """
 
 from __future__ import annotations
@@ -37,12 +38,15 @@ import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.errors import OptionsError
-from fastforks._core.half import fp16_accumulate
 from fastforks._core.mlx_cast import to_run_dtype
+from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
-from fastforks.kernels import map_geometry, vit_gemm
+from fastforks._optimize import conv_ops
+from fastforks.kernels import cudnn_hacc, map_geometry, vit_gemm
 from fastforks.multiview._runner import Forward, Runner
 from fastforks.shared import mlx_wrap
+from fastforks.shared.cuda_graphs import SmallShapeGraphs
+from fastforks.shared.depth_anything_v2.fast_vit import flash_attention, sdpa_tokens
 from fastforks.shared.host_blocks import HostBlocks
 from fastforks.shared.projection import can_project_fp32, project_fp32
 
@@ -130,16 +134,18 @@ class _InfoSharing(nn.Module):
         self.view_pos_table = nn.Parameter(torch.empty(1, DIM))
 
 
-class _RCU(nn.Module):
-    """DPT residual conv unit: x + conv2(relu(conv1(relu(x))))."""
+class ResidualConvUnit(nn.Module):
+    """DPT residual conv unit (the name `cudnn_hacc.route_convs` knows)."""
 
-    def __init__(self) -> None:
+    def __init__(self) -> None:  # noqa: D107
         super().__init__()
         self.conv1 = nn.Conv2d(256, 256, 3, padding=1)
         self.conv2 = nn.Conv2d(256, 256, 3, padding=1)
+        self.activation = nn.ReLU()
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return self.conv2(F.relu(self.conv1(F.relu(x)))) + x
+        """`x + conv2(relu(conv1(relu(x))))`."""
+        return self.conv2(self.activation(self.conv1(self.activation(x)))) + x
 
 
 class _Fusion(nn.Module):
@@ -148,8 +154,8 @@ class _Fusion(nn.Module):
     def __init__(self, *, skip: bool) -> None:
         super().__init__()
         if skip:
-            self.resConfUnit1 = _RCU()
-        self.resConfUnit2 = _RCU()
+            self.resConfUnit1 = ResidualConvUnit()
+        self.resConfUnit2 = ResidualConvUnit()
         self.out_conv = nn.Conv2d(256, 256, 1)
 
     def forward(self, x: torch.Tensor, skip: torch.Tensor | None = None) -> torch.Tensor:
@@ -220,7 +226,7 @@ class _PoseHead(nn.Module):
         x = self.proj(x)
         for blk in self.res_conv:
             x = blk(x)
-        x = self.more_mlps(x.mean((2, 3)))
+        x = self.more_mlps(x.float().mean((2, 3)))
         q = self.fc_rot(x)
         return self.fc_t(x), q / q.norm(dim=1, keepdim=True).clip(min=1e-8)
 
@@ -370,10 +376,6 @@ def edge_mask(pts: torch.Tensor, depth: torch.Tensor, mask: torch.Tensor) -> tor
 
 
 # ---------------------------------------------------------------------------------------------- runners
-def _fp16_accumulate(*, on: bool) -> contextlib.AbstractContextManager[None]:
-    return fp16_accumulate() if on else contextlib.nullcontext()
-
-
 class _Blk:
     """Prepared parameters of one `_Block`: GEMM weights and norms in `dt`, LayerScales in `gdt`, on `device`."""
 
@@ -485,7 +487,6 @@ class _Common(Runner):
 
 
 class _Base(_Common):
-    gacc = False  # fp16-accumulate GEMMs in the encoder and info sharing
     dense_chunk = 8  # views per DPT chunk
     compact_dense_features = False
     glu_rows = False  # w12 / b12 in `vit_gemm.swiglu_rows` order (`swiglu_in` with the fused epilogue)
@@ -525,9 +526,7 @@ class _Base(_Common):
     # ------------------------------------------------------------------ transformer
     def attention(self, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
         """`[B, N, heads, 64]` q / k / v -> `[B, N, heads * 64]` (torch SDPA)."""
-        b, n, h, d = q.shape
-        o = F.scaled_dot_product_attention(q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2))
-        return o.transpose(1, 2).reshape(b, n, h * d)
+        return sdpa_tokens(q, k, v, q.shape[-1] ** -0.5)
 
     @staticmethod
     def linear(x: torch.Tensor, w: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
@@ -565,7 +564,6 @@ class _Base(_Common):
         x = self.residual_linear(x, self.attention(q, k, v), p.wp, p.bp, p.g1)
         del q, k, v, y
         h = self.swiglu_in(F.layer_norm(x.to(self.dt), (c,), *p.n2, 1e-6), p.w12, p.b12)
-        # the K = 4096 down projection too (fp16 accumulate in Kernels: ETH3D AbsRel +0.0002, -10 % runtime)
         return self.residual_linear(x, h, p.w3, p.b3, p.g2, inplace=True)
 
     def pos_embed(self, gh: int, gw: int) -> torch.Tensor:
@@ -592,9 +590,8 @@ class _Base(_Common):
         t = F.conv2d(x.to(self.dt), *self.pe, stride=PATCH)
         v, _, gh, gw = t.shape
         t = torch.cat([self.cls.expand(v, -1, -1), t.flatten(2).transpose(1, 2)], 1) + self.pos_embed(gh, gw)
-        with _fp16_accumulate(on=self.gacc):
-            for p in blocks:
-                t = self.block(p, t)
+        for p in blocks:
+            t = self.block(p, t)
         return t
 
     def share(
@@ -611,12 +608,11 @@ class _Base(_Common):
         x = torch.cat([t.view(1, v * (n + 1), c), self.net.scale_token.view(1, 1, c)], 1)
         outs = []
         for i, p in enumerate(blocks):
-            with _fp16_accumulate(on=self.gacc):  # ETH3D AbsRel / d1.25 as with fp32 accumulation, -10 % runtime
-                if i % 2 == 0:  # global: all views + the scale token
-                    x = self.block(p, x)
-                else:  # per view: the scale token sits out
-                    y = self.block(p, x[:, :-1].reshape(v, n + 1, c))
-                    x = torch.cat([y.view(1, -1, c), x[:, -1:]], 1)
+            if i % 2 == 0:  # global: all views + the scale token
+                x = self.block(p, x)
+            else:  # per view: the scale token sits out
+                y = self.block(p, x[:, :-1].reshape(v, n + 1, c))
+                x = torch.cat([y.view(1, -1, c), x[:, -1:]], 1)
             if i == self.info_count - 1 or i in INTERMEDIATE:
                 normalized = info.norm(x)
                 if i != self.info_count - 1 and self.compact_dense_features:
@@ -740,10 +736,17 @@ class Portable(_Base):
         return Forward(self.net, lambda _net, *inputs: self.forward(*inputs))
 
 
-class Kernels(_Base):
-    """`fastbb` flash attention (fp16 accumulation) everywhere, fp16-accumulate encoder / info-sharing GEMMs."""
+def _res_conv(m: _ResConv, x: torch.Tensor) -> torch.Tensor:
+    """`_ResConv.forward`, its ReLUs in the convs' passes."""
+    y = x
+    for conv in (m.res_conv1, m.res_conv2, m.res_conv3):
+        y = cudnn_hacc.module_conv(conv, y, act=conv_ops.RELU)
+    return x + y
 
-    gacc = True
+
+class Kernels(_Base):
+    """`fastbb` flash attention (fp16 accumulation) everywhere, fused encoder / info-sharing GEMMs."""
+
     glu_rows = True
 
     compact_dense_features = True
@@ -754,10 +757,26 @@ class Kernels(_Base):
 
         fastbb.load(ctx.device)
         self.dpt = dpt_fused.load(ctx.device)
-        self._scales: dict[int, torch.Tensor] = {}
         self.glu = vit_gemm.load(ctx.device)
         map_geometry.load(ctx.device)
-        self.flash, self.check_flash64 = fastbb.Flash64("hh"), fastbb.check_flash64
+        cudnn_hacc.load(ctx.device)
+        pose: Any = self.net.pose_head
+        for m in (pose.proj, pose.res_conv):
+            m.half()
+        for m in pose.res_conv:
+            override(m, _res_conv)
+        cudnn_hacc.route_convs(itertools.chain(self.net.dense_head.modules(), pose.modules()), exact=True)
+        self.flash = fastbb.Flash64("hh")  # not `flash_variant`: fp32 scores do not lower its error (72 images)
+        # Where timing says that it pays off: fast GPUs, few views.
+        self._graphs = SmallShapeGraphs(super().predict, pixels=0, enabled=self.host is None, one_shape=True)
+
+    def predict(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
+        """Images `[V, 3, h, w]` in [0, 1] (network size) -> the maps at the network size."""
+        return self._graphs(x)
+
+    def release_graphs(self) -> None:
+        """Free the CUDA graph and its memory pool."""
+        self._graphs.release()
 
     @staticmethod
     def mask_edges(pts: torch.Tensor, depth: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
@@ -769,8 +788,8 @@ class Kernels(_Base):
         return map_geometry.project(y, self.head_w, self.head_b)
 
     def linear(self, x: torch.Tensor, w: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
-        """The fp16-accumulate CUTLASS GEMM (8-15 % faster than cuBLAS) where cuBLAS would accumulate in fp16."""
-        if x.dtype == torch.float16 and torch.backends.cuda.matmul.allow_fp16_accumulation:
+        """The fused GEMM in fp16."""
+        if x.dtype == torch.float16:
             return self.dpt.gemm(x, w, b)
         return F.linear(x, w, b)
 
@@ -784,29 +803,25 @@ class Kernels(_Base):
         *,
         inplace: bool = False,
     ) -> torch.Tensor:
-        """The projection, layer scale and residual add in one GEMM epilogue (fp16 stream)."""
-        if x.dtype != torch.float16 or a.dtype != torch.float16 or torch.is_grad_enabled():
+        """The projection, layer scale and (fp16 stream) residual add in one GEMM epilogue."""
+        if a.dtype != torch.float16 or torch.is_grad_enabled():
             return super().residual_linear(x, a, w, b, g, inplace=inplace)
-        acc32 = not torch.backends.cuda.matmul.allow_fp16_accumulation
-        g32 = self._scales.get(id(g))
-        if g32 is None:
-            g32 = self._scales[id(g)] = g.float().contiguous()  # the epilogue wants fp32 [N]
-        return self.dpt.gemm(a, w, b, scale=g32, res=x, out=x if inplace else None, acc32=acc32)
+        g = g.float()  # the epilogue's dtype
+        if x.dtype != torch.float16:
+            o = self.dpt.gemm(a, w, b, scale=g)
+            return x.add_(o) if inplace else x + o
+        return self.dpt.gemm(a, w, b, scale=g, res=x, out=x if inplace else None)
 
     def swiglu_in(self, x: torch.Tensor, w: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
-        """The gate / up GEMM with the SwiGLU in its epilogue (`vit_gemm`, fp16 accumulation; `swiglu_rows` order)."""
-        if x.dtype == torch.float16 and torch.backends.cuda.matmul.allow_fp16_accumulation:
+        """The gate / up GEMM with the SwiGLU in its epilogue (`vit_gemm`; `swiglu_rows` order)."""
+        if x.dtype == torch.float16:
             return self.glu.gemm(x, w, b, swiglu=True)
         o = F.linear(x, w, b).unflatten(-1, (-1, 2, 4))  # groups of 4 gate then 4 up columns
         return F.silu(o[..., 0, :]).mul_(o[..., 1, :]).flatten(-2)
 
     def attention(self, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
         """`fastbb` flash64 (fp16, fp16 P.V accumulation) on strided `[B, N, heads, 64]` views; SDPA if small."""
-        b, n, h, d = q.shape
-        if b * n * h * d < SMALL_WORK:
-            return super().attention(q, k, v)
-        self.check_flash64(q, k, v)
-        return self.flash(q, k, v, d**-0.5).view(b, n, h * d)
+        return super().attention(q, k, v) if q.numel() < SMALL_WORK else flash_attention(q, k, v, 64**-0.5, self.flash)
 
 
 # MLX: `mlx.RUNNERS` (torch-free)

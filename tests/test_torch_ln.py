@@ -1,103 +1,183 @@
-"""`torch_ln` (fp16 LayerNorm, one warp a row) gives the same bits as `F.layer_norm`."""
+"""`torch_ln`: as close to float64 as PyTorch's LayerNorm / RMSNorm; the window layouts equal the separate steps."""
 
-from unittest.mock import Mock
+from collections.abc import Callable
 
 import pytest
 import torch
 import torch.nn.functional as F
 
-from fastforks._core.errors import KernelUnavailableError
+from fastforks._core.torch_ops import ops_of, swapped
 from fastforks.kernels import torch_ln
 
-
-@pytest.mark.gpu
-@pytest.mark.parametrize("c", [4, 36, 256, 300, 768, 1024, 1280, 3076, 4096])
-def test_layer_norm_bit_equal(c: int) -> None:
-    try:
-        torch_ln.load(torch.device("cuda"))
-    except KernelUnavailableError:
-        pytest.skip("torch_ln binary not built")
-    rng = torch.Generator(device="cuda").manual_seed(c)
-    w = torch.randn(c, device="cuda", generator=rng).half()
-    b = torch.randn(c, device="cuda", generator=rng).half()
-    for scale, shift in ((1.0, 0.0), (300.0, -100.0)):
-        x = (torch.randn(2, 67, c, device="cuda", generator=rng) * scale + shift).half()
-        assert torch_ln.supported(x, w, b)
-        assert torch.equal(torch_ln.layer_norm(x, w, b, 1e-6), F.layer_norm(x, (c,), w, b, 1e-6))
+pytestmark = pytest.mark.gpu
+HALF, FLOAT = torch.float16, torch.float32
 
 
-@pytest.mark.gpu
-def test_short_eager_norm_dispatch(monkeypatch: pytest.MonkeyPatch) -> None:
-    x = torch.randn(513, 768, device="cuda", dtype=torch.float16)
-    w, b = torch.ones_like(x[0]), torch.zeros_like(x[0])
-    kernel = Mock(return_value=x)
-    monkeypatch.setattr(torch_ln, "layer_norm", kernel)
-    monkeypatch.setattr(torch_ln, "_eager_limit", lambda _device: 384 * 1024)
+@pytest.fixture(autouse=True)
+def _inference():
+    with torch.inference_mode():
+        yield
 
-    short = x[:-1]
-    assert torch.equal(torch_ln.norm(short, w, b, 1e-6), torch_ln.reference(short, w, b, 1e-6))
-    kernel.assert_not_called()
-    torch_ln.norm(x, w, b, 1e-6)
-    kernel.assert_called_once_with(x, w, b, 1e-6)
-    kernel.reset_mock()
+
+def _affine(c: int, dtype: torch.dtype = HALF) -> tuple[torch.Tensor, torch.Tensor]:
+    g = torch.Generator("cuda").manual_seed(c)
+    return tuple((torch.randn(c, device="cuda", generator=g) * s + m).to(dtype) for s, m in ((0.5, 1), (0.1, 0)))
+
+
+def _norm(c: int) -> torch_ln.Norm:
+    return (*_affine(c), 1e-6)
+
+
+def _exact(x: torch.Tensor, w: torch.Tensor | None, b: torch.Tensor | None, eps: float, kind: str) -> torch.Tensor:
+    x = x.double()
+    mean = x.mean(-1, keepdim=True)
+    square = (x if kind == "rms" else x - mean).square().mean(-1, keepdim=True)
+    y = (x - mean if kind == "layer" else x) / (square + eps).sqrt()
+    y = y if w is None else y * w.double()
+    return y if b is None else y + b.double()
+
+
+def _as_close(got: torch.Tensor, other: torch.Tensor, want: torch.Tensor) -> None:
+    assert got.shape == want.shape
+    assert got.dtype is other.dtype
+    ours, theirs = ((t.double() - want).abs() for t in (got, other))
+    last = (
+        0 if got.dtype is HALF else torch.finfo(FLOAT).eps * want.abs().max()
+    )  # float32: both differ in the last bits
+    assert ours.max() <= 1.01 * theirs.max() + last
+    assert ours.mean() <= 1.01 * theirs.mean() + last / 8
+
+
+@pytest.mark.parametrize("dtype", [HALF, FLOAT])
+@pytest.mark.parametrize("c", [4, 28, 36, 64, 180, 256, 300, 768, 1024, 1280, 2044, 4096])
+def test_norms_are_as_close_as_pytorchs(c: int, dtype: torch.dtype) -> None:
+    w, b = _affine(c, dtype)
+    g = torch.Generator("cuda").manual_seed(c)
+    for scale, shift in ((1.0, 0.0), (300.0, -100.0), (0.003, -7.0)):
+        x = (torch.randn(2, 67, c, device="cuda", generator=g) * scale + shift).to(dtype)
+        for affine in ((w, b), (w, None), (None, None)):
+            got = torch_ln._norm(x, *affine, 1e-6)
+            _as_close(got, F.layer_norm(x, (c,), *affine, 1e-6), _exact(x, *affine, 1e-6, "layer"))
+        got = torch_ln._norm(x, w, None, 1e-6, torch_ln._RMS)
+        _as_close(got, F.rms_norm(x, (c,), w, 1e-6), _exact(x, w, None, 1e-6, "rms"))
+
+
+@pytest.mark.parametrize("bias", [True, False])
+def test_bias_free_norm(*, bias: bool) -> None:
+    """Restormer's variant divides by the deviation and keeps the mean."""
+    w, b = _affine(48)
+    x = torch.randn(77, 48, device="cuda").half() * 3 + 1
+    b = b if bias else None
+    y = torch_ln.norm_rows(x, w, b, 1e-5, bias_free=True)
+    s = x.float()
+    plain = s * torch.rsqrt(s.var(-1, correction=0, keepdim=True) + 1e-5) * w.float() + (0 if b is None else b.float())
+    _as_close(y, plain.half(), _exact(x, w, b, 1e-5, "free"))
+
+
+def test_strided_empty_and_short_rows() -> None:
+    w, b = _affine(64)
+    x = torch.randn(64, 300, device="cuda").half()
+    assert torch.equal(torch_ln.norm_rows(x.t(), w, b, 1e-5), torch_ln.norm_rows(x.t().contiguous(), w, b, 1e-5))
+    assert torch_ln.norm_rows(x.t()[:0], w, b, 1e-5).shape == (0, 64)
+    assert torch_ln.layer_norm(x.t()[:0], (64,), w, b).shape == (0, 64)
+    with pytest.raises(ValueError, match="4 n"):
+        torch_ln.norm_rows(x[:, :6], w[:6], b[:6], 1e-5)
+
+
+def test_padded_rows() -> None:
+    n = _norm(180)
+    x = torch.randn(3, 41, 180, device="cuda").half()
+    torch.full((3, 41, 192), float("nan"), device="cuda", dtype=HALF)  # freed: the rows' memory
+    y = torch_ln.padded_layer_norm(x, n, 192)
+    assert torch.equal(y[..., :180], torch_ln.norm_rows(x, *n))
+    assert not y[..., 180:].any()
+
+
+def _partition(x: torch.Tensor, ws: int, shift: int) -> torch.Tensor:
+    """Zero padding, Swin's roll and `window_partition`."""
+    b, h, w, c = x.shape
+    x = torch.roll(F.pad(x, (0, 0, 0, -w % ws, 0, -h % ws)), (-shift, -shift), (1, 2))
+    hp, wp = x.shape[1:3]
+    return x.view(b, hp // ws, ws, wp // ws, ws, c).transpose(2, 3).reshape(-1, ws, ws, c)
+
+
+def _unpartition(r: torch.Tensor, ws: int, shape: torch.Size, shift: int) -> torch.Tensor:
+    b, h, w, c = shape
+    hp, wp = h + -h % ws, w + -w % ws
+    x = r.view(b, hp // ws, wp // ws, ws, ws, c).transpose(2, 3).reshape(b, hp, wp, c)
+    return torch.roll(x, (shift, shift), (1, 2))[:, :h, :w]
+
+
+SHAPES = [(1, 16, 16, 96, 8, 0), (2, 13, 17, 192, 4, 0), (1, 6, 10, 36, 4, 0), (1, 16, 16, 96, 8, 4)]
+SHAPES += [(2, 13, 17, 192, 4, 2), (1, 9, 9, 384, 14, 7), (1, 6, 10, 36, 4, 1)]
+
+
+@pytest.mark.parametrize("case", SHAPES)
+def test_window_layouts(case: tuple[int, ...]) -> None:
+    b, h, w, c, ws, shift = case
+    torch.manual_seed(0)
+    x = (torch.randn(b, h, w, c, device="cuda") * 3).half()
+    n, shape = _norm(c), torch_ln.windows_shape(x, ws)
+    torch.full(shape, float("nan"), device="cuda", dtype=HALF)  # freed: padding rows left unwritten would show
+    got = torch_ln.layer_norm_windows(x, n, ws, shift=shift)
+    assert torch.equal(got, _partition(torch_ln.norm_rows(x, *n), ws, shift))
+    r = torch.randn(shape, device="cuda").half()
+    s, y = torch_ln.add_layer_norm(x, r, n, window=ws, shift=shift)
+    assert torch.equal(s, x + _unpartition(r, ws, x.shape, shift))
+    assert torch.equal(y, torch_ln.norm_rows(s, *n))
+
+
+def test_add_without_windows_and_wrong_layouts() -> None:
+    x, r = torch.randn(2, 2, 5, 7, 32, device="cuda").half()
+    n = _norm(32)
+    s, y = torch_ln.add_layer_norm(x, r, n)
+    assert torch.equal(s, x + r)
+    assert torch.equal(y, torch_ln.norm_rows(s, *n))
+    with pytest.raises(ValueError, match="residual"):
+        torch_ln.add_layer_norm(x, r, n, window=4)
+    with pytest.raises(ValueError, match="shift 4 needs"):
+        torch_ln.layer_norm_windows(x, n, 4, shift=4)
+
+
+def _launches(monkeypatch: pytest.MonkeyPatch, call: Callable[[], torch.Tensor]) -> int:
+    seen, run = [], torch_ln._run
+    with monkeypatch.context() as m:
+        m.setattr(torch_ln, "_run", lambda *a, **k: (seen.append(a[0]), run(*a, **k)))
+        call()
+    return len(seen)
+
+
+def test_which_calls_the_kernel_takes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A model's fp16 / fp32 rows; PyTorch's kernel for other layouts and autograd, and for short maps."""
+    monkeypatch.setattr(torch_ln, "_quick_rows", lambda _: 1024)
+    x = torch.randn(1024, 64, device="cuda").half()
+    with swapped(ops_of(["torch_ln"])):
+        assert _launches(monkeypatch, lambda: F.layer_norm(x, (64,))) == 0
+        assert _launches(monkeypatch, lambda: F.layer_norm(x.repeat(2, 1), (64,))) == 1
+    with swapped(ops_of(["torch_ln"], every=True)):
+        norm = torch.nn.LayerNorm(64, device="cuda", dtype=HALF)
+        assert _launches(monkeypatch, lambda: norm(x)) == 1
+        assert _launches(monkeypatch, lambda: F.layer_norm(x.float(), (64,))) == 1
+        assert _launches(monkeypatch, lambda: F.rms_norm(x, (64,), eps=1e-6)) == 1
+        assert _launches(monkeypatch, lambda: F.layer_norm(x.view(1024, 8, 8), (8, 8))) == 0
+        with torch.autocast("cuda"):
+            assert _launches(monkeypatch, lambda: F.layer_norm(x, (64,))) == 1
+            assert F.layer_norm(x, (64,)).dtype is FLOAT
+        with torch.inference_mode(mode=False), torch.enable_grad():
+            leaf = torch.randn(9, 64, device="cuda", requires_grad=True)
+            assert F.layer_norm(leaf, (64,)).requires_grad
+
+
+def test_norm16_keeps_fp16_under_autocast() -> None:
+    norm = torch.nn.LayerNorm(64, device="cuda")
+    x = torch.randn(9, 64, device="cuda").half()
     with torch.autocast("cuda"):
-        torch_ln.norm(short, w, b, 1e-6)
-    kernel.assert_called_once_with(short, w, b, 1e-6)
-    kernel.reset_mock()
-    monkeypatch.setattr(torch.cuda, "is_current_stream_capturing", lambda: True)
-    torch_ln.norm(short, w, b, 1e-6)
-    kernel.assert_called_once_with(short, w, b, 1e-6)
+        assert torch.equal(torch_ln.norm16(norm, x), torch_ln.norm_rows(x, *torch_ln.affine16(norm), norm.eps))
 
 
-@pytest.mark.gpu
-def test_norm_falls_back() -> None:
-    x = torch.randn(5, 12, device="cuda").half()
-    w, b = torch.ones(12, device="cuda").half(), torch.zeros(12, device="cuda").half()
-    cases = ((x.float(), w.float(), b.float()), (x[:, :8], w[:8], b[:8]), (x, None, None), (x[:, 2:], w[2:], b[2:]))
-    for args in cases:
-        assert not torch_ln.supported(*args)
-        assert torch.equal(torch_ln.norm(*args, 1e-5), torch_ln.reference(*args, 1e-5))
-
-
-def test_patch_takes_plain_last_dim_layer_norms() -> None:
-    """`patch` (what `_build` runs for a card listing `torch_ln`) reroutes plain last-dim `nn.LayerNorm`s only."""
-
-    class Sub(torch.nn.LayerNorm):
-        pass
-
-    net = torch.nn.Sequential(torch.nn.LayerNorm(8), torch.nn.Linear(8, 8), Sub(8), torch.nn.LayerNorm((2, 8)))
-    other = torch.nn.LayerNorm(8)
-    shared = torch.nn.LayerNorm(8)
-    root = {"net": net, "more": [(other, shared)], "again": shared}
-    x = torch.randn(3, 2, 8)
-    want = [m(x) for m in (net, other)]
-    assert torch_ln.patch(root) == 3  # net[0], other, shared once; not the subclass, not the 2-dim norm
-    assert type(net[0]).forward is torch_ln._forward
-    assert type(net[2]) is Sub
-    assert type(net[3]) is torch.nn.LayerNorm
-    assert all(torch.equal(m(x), w) for m, w in zip((net, other), want, strict=True))  # CPU: the reference path
-
-
-@pytest.mark.gpu
-def test_dense_grid_dispatch_reads_each_layers_affine(monkeypatch: pytest.MonkeyPatch) -> None:
-    layers = torch.nn.ModuleList([torch.nn.LayerNorm(64, eps=eps) for eps in (1e-5, 1e-3)]).cuda().half()
-    x = torch.randn(2, 257, 64, device="cuda", dtype=torch.float16)
-    with torch.no_grad():
-        layers[1].bias.fill_(0.25)
-    assert torch_ln.dense_grid_forward(layers[0], x) is torch.nn.LayerNorm.forward
-    assert torch_ln.patch(layers) == 2
-    monkeypatch.setattr(torch_ln, "_eager_limit", lambda _device: x.numel())
-    eager = torch_ln.dense_grid_forward(layers[0], x)
-    assert eager is torch_ln.dense_native
-    try:
-        torch_ln.load(x.device)
-    except KernelUnavailableError:
-        pytest.skip("torch_ln binary not built")
-    monkeypatch.setattr(torch_ln, "_eager_limit", lambda _device: 0)
-    kernel = torch_ln.dense_grid_forward(layers[0], x)
-    assert kernel is torch_ln._dense_kernel
-    for layer in layers:
-        want = torch_ln.reference(x, layer.weight, layer.bias, layer.eps)
-        assert torch.equal(eager(layer, x), want)
-        assert torch.equal(kernel(layer, x), want)
-    assert torch_ln.dense_grid_forward(layers[0], x[:, :-1]) is torch_ln._forward
+@pytest.mark.parametrize(("rows", "c"), [((1, 7, 5), 40), ((1, 32, 24), 384), ((1, 14, 14), 2048)])
+def test_response_scale_is_convnext_v2s(rows, c):
+    x, weight = (torch.randn(*s, c, device="cuda", dtype=torch.float16) for s in (rows, ()))
+    norms = x.double().square().sum((0, 1, 2)).sqrt()
+    want = 1 + weight.double() * norms / (norms.mean() + 1e-6)
+    assert (torch_ln.response_scale(x, weight, 1e-6) - want).abs().max() < 1e-5

@@ -1,17 +1,18 @@
 """Inference-only fast path for S2M2 (general: any input size, no per-size compile / autotune / cudnn.benchmark).
 
-prepare_kernels(model, hacc=True) then model.forward_fast(img0, img1) (images [1,3,H,W], values 0..255, padded /32).
+prepare_kernels(model) then model.forward_fast(img0, img1) (images [1,3,H,W], values 0..255, padded /32).
   - pure fp16 weights + activations, channels_last everywhere: conv <-> transformer permutes become free views
     (upstream: NCHW tensors -> cuDNN nchw<->nhwc conversions + .contiguous() copies, ~10 % of the time)
+  - convs and linear layers with their bias, activation and residual in one kernel (`conv_ops`), the
+    ConvGRU's with its gate math (`gru_conv`); they write straight into the buffers the next ones read
   - attention: fused q|k|v projection, SDPA on strided views (no head transposes), residual folded into the output
-    projection (addmm_), in-place FFN residual; the relative-PE attention of the feature pyramid no longer builds the
-    [N, N, 32] PE tensor (2.1 GB at Midd-F): pe_sum = attention marginals over rows / columns x small 1D tables (exact)
+    projection; the relative-PE attention of the feature pyramid no longer builds the [N, N, 32] PE tensor (2.1 GB at
+    Midd-F): pe_sum = attention marginals over rows / columns x small 1D tables (exact)
   - Unet / MRT up path: 1x1 conv before bilinear x2 (linear ops commute; 4x fewer conv FLOPs)
   - initial disparity (optimal transport): rows are independent -> processed in row chunks (bounded memory), fp32
   - refinement: disparity / conf / occ kept fp32; cost-volume lookup = 1D linear interpolation by gather with fp32
     coordinates (upstream: grid_sample with fp16 coordinates, 0.5 px steps beyond x = 512)
   - CNN backbone one image at a time, GroupNorm as 2 in-place passes; full-res tail (upsampling) without 9x unfold
-  - hacc: fp16-accumulate cuDNN convs (precompiled engines only, ~ms per new shape), cudnn_conv.py
 """
 
 import math
@@ -23,12 +24,13 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from fastforks._core.kernels import linear
+from fastforks._core.kernels import CubinModule, linear
 from fastforks._core.patch import base_type, is_base, override
+from fastforks._optimize import conv_ops
+from fastforks.kernels import cudnn_hacc, gru_conv
 from fastforks.kernels import s2m2 as s2m2_kernels
-from fastforks.kernels import s2m2_cutlass
 from fastforks.kernels.cudnn_hacc import conv_half_acc
-from fastforks.kernels.s2m2_cutlass import epi_args
+from fastforks.shared.row_strips import row_strips
 
 from ..net.attentions import BasicAttnBlock, ConvBlock2D, CrossAttn, GlobalAttnBlock, SelfAttn
 from ..net.feature_fusion import FeatureFusion
@@ -39,27 +41,14 @@ from ..net.unet import Unet
 from ..net.utils import custom_sinc
 
 CL = torch.channels_last
-# Fixed configuration of the validated kernels path (the research fork read these from S2M2_* environment variables).
-_SDPA_ALWAYS = False  # True: SDPA even where the fp16-accumulate explicit attention is faster
-_ATT16 = True  # fp16-accumulate explicit attention GEMMs for head_dim > 256
-_CUT_CONV = True  # CUTLASS fused-epilogue convs (rule: kxk C>=128, 1x1 C>=768)
-_CUT_LIN = True  # CUTLASS for linears with a residual
-_PAIR_ATTN = True  # both images' attention in one call
-_RELPE_FLASH = True  # rel-PE attention as one flash call with one-hot values
 OT_BYTES = 512 * 2**20  # working-set budget of one optimal-transport row chunk
-# on-the-fly cost volume (no [h, w, w] correlation volume): "1" always, "0" never, "auto": when the volume would exceed
-# CV_OTF_BYTES (the lookup path then keeps the two LayerNormed feature maps, 2*h*w*C fp16, instead of h*w*w fp16)
-_CV_OTF = "auto"
+# on-the-fly cost volume (no [h, w, w] correlation volume) when the volume would exceed CV_OTF_BYTES: the lookup path then
+# keeps the two LayerNormed feature maps, 2*h*w*C fp16, instead of h*w*w fp16
 CV_OTF_BYTES = 256 * 2**20
-_INPLACE_ATTN = True  # row-attention blocks write their strips back in place
-_ATTN384 = True  # fused flash-style kernel for head_dim 384 (XL level 0)
-# low-memory mode for very large inputs (exact; slower GRU): ConvGRU in row strips instead of full-size fused buffers.
-# "auto": when one image's 1/4-res C-channel map exceeds LOWMEM_BYTES (XL: > ~16 MP input)
-_LOWMEM = "auto"
+# low-memory mode for very large inputs (exact; slower GRU): ConvGRU in row strips instead of full-size fused buffers,
+# when one image's 1/4-res C-channel map exceeds LOWMEM_BYTES (XL: > ~16 MP input)
 LOWMEM_BYTES = 768 * 2**20
 GRU_STRIP_BYTES = 128 * 2**20
-_INPLACE_CB = True  # Unet ConvBlock2D strips written back in place
-_INPLACE_BB = True  # backbone conv2 block written back in place (exact)
 CV_CHUNK_BYTES = 256 * 2**20  # correlation rows materialized at a time for the optimal transport (on-the-fly mode)
 ATTN_BYTES = 256 * 2**20  # budget of one explicit (relative-PE) attention score chunk
 
@@ -68,228 +57,70 @@ def _cl(x: torch.Tensor) -> torch.Tensor:
     return x.contiguous(memory_format=CL)
 
 
-# ------------------------------------------------------------------------------------------------ epilogues
-_OPT = {"kern": False, "hacc": False, "cut": False}
-ACT: dict[type, int] = {nn.GELU: 6, nn.ReLU: 1, nn.Sigmoid: 4}
-_ACT_T = {
-    0: lambda v: v,
-    1: torch.relu_,
-    3: torch.tanh_,
-    4: torch.sigmoid_,
-    6: torch.ops.aten.gelu_,
-    7: lambda v: v.sigmoid_().clamp_(0.01, 0.99),
-}
+# ------------------------------------------------------------------------------------------------ convs
+RELU, GELU, SIGMOID = 1, 5, 9  # activation codes of `conv_ops`
+ACT: dict[type, int] = {nn.GELU: GELU, nn.ReLU: RELU, nn.Sigmoid: SIGMOID}
 _K = [None]
+_GRU: list[Any] = [None]
 
 
-def kern() -> torch.Tensor:
+def kern() -> CubinModule:
     """s2m2 kernels of the device prepare_kernels() ran on (one device per process)."""
-    return _K[0]
+    return cast("CubinModule", _K[0])
 
 
-def _dense_rows(y: torch.Tensor, cl: bool) -> torch.Tensor | None:
-    """C if y is dense [P, C] rows (channels-last 4D if cl, else row-major), else None."""
-    if y.dtype != torch.half:
-        return None
-    if cl:
-        return y.shape[1] if y.dim() == 4 and y.is_contiguous(memory_format=CL) else None
-    return y.shape[-1] if y.is_contiguous() else None
-
-
-def epi(
-    y: torch.Tensor, b: torch.Tensor | None = None, act: int = 0, r: torch.Tensor | None = None, cl: bool = True
+def conv(
+    m: nn.Module, x: torch.Tensor, act: int = 0, r: torch.Tensor | None = None, out: torch.Tensor | None = None
 ) -> torch.Tensor:
-    """in place: y = act(y + b) (+ r). y channels-last 4D (cl) or row-major [..., C]; b fp32 [C] or None."""
-    if b is None and act == 0 and r is None:
-        return y
-    C = _dense_rows(y, cl) if _OPT["kern"] else None
-    if C is not None and (r is None or (r.shape == y.shape and _dense_rows(r, cl) == C)):
-        P = y.numel() // C
-        k = kern()
-        if C % 8 == 0:
-            k.launch(
-                "bias_act8",
-                *linear(P * (C // 8)),
-                y,
-                0 if b is None else b,
-                0 if r is None else r,
-                P,
-                C,
-                act,
-            )
-        else:
-            k.launch(
-                "bias_act",
-                *linear(P * C),
-                y,
-                0 if b is None else b,
-                0 if r is None else r,
-                P,
-                C,
-                act,
-            )
-        return y
-    if b is not None:
-        y = y.add_(b.to(y.dtype).view((1, -1, 1, 1) if cl else (-1,)))
-    y = _ACT_T[act](y)
-    return y.add_(r) if r is not None else y
-
-
-def conv_raw(m: nn.Module, x: torch.Tensor) -> torch.Tensor:
-    """prepared Conv2d m without its bias, channels-last out."""
-    if m._hacc:
-        return conv_half_acc(x, m.weight, None, list(m.padding), list(m.stride), list(m.dilation))
-    return _cl(F.conv2d(x, m.weight, None, m.stride, m.padding))
-
-
-def _cut_conv(
-    w: int,
-    b: torch.Tensor,
-    x: torch.Tensor,
-    padding: int,
-    stride: int,
-    act: int,
-    r: torch.Tensor | None,
-    out: torch.Tensor | None = None,
-) -> torch.Tensor | None:
-    """CUTLASS conv with the bias / act / residual epilogue fused (s2m2_cutlass.cu mode 0); None if not applicable.
-    out: dense channels-last destination of the right shape (else allocated)."""
-    x = _cl(x)
-    N, C, H, W = x.shape
-    K, _, R, S = w.shape
-    Ho, Wo = (H + 2 * padding[0] - R) // stride + 1, (W + 2 * padding[1] - S) // stride + 1
-    if r is not None and (tuple(r.shape) != (N, K, Ho, Wo) or not r.is_contiguous(memory_format=CL)):
-        return None
-    if out is not None and (tuple(out.shape) != (N, K, Ho, Wo) or not out.is_contiguous(memory_format=CL)):
-        return None
-    y = out if out is not None else torch.empty((N, K, Ho, Wo), device=x.device, dtype=x.dtype, memory_format=CL)
-    if not cut().conv(_tile(R, S), x, w, padding, stride, epi_args(0, act, b, r, K, y, K)):
-        return None
-    return y
-
-
-def _tile(R: int, S: int) -> torch.Tensor:
-    """fixed tile rule (bench/s2m2_cutlass_probe.py): 1x1 convs / linears 128x128x32 with 8 warps (cfg 8), spatial
-    convs 128x128x32 with 4 warps (cfg 0, = cuDNN's precompiled tile)."""
-    return 8 if R * S == 1 else 0
-
-
-def conv_ep(m: nn.Module, x: torch.Tensor, act: int = 0, r: torch.Tensor | None = None) -> torch.Tensor:
-    """Conv2d m (bias kept aside as fp32 m._b32) + one epilogue pass: act(conv(x) + b) (+ r)."""
-    if not hasattr(m, "_b32"):
-        return epi(_cl(m(x)), None, act, r)
-    if (getattr(m, "_cut", False) and (act or r is not None or m._b32 is not None)) or (
-        r is not None and getattr(m, "_cut_res", False)
-    ):
-        y = _cut_conv(m.weight, m._b32, x, m.padding, m.stride[0], act, r)
-        if y is not None:
-            return y
-    return epi(conv_raw(m, x), m._b32, act, r)
+    """act(conv(x) + b (+ r)) of the prepared Conv2d m; out: a channels-last tensor or channel slice to write into."""
+    m = cast("Any", m)
+    return conv_half_acc(x, m.weight, m.bias, m.padding, m.stride, m.dilation, res=r, act=act, out=out)
 
 
 def _conv_forward(self: nn.Module, x: torch.Tensor) -> torch.Tensor:
-    return conv_ep(self, x)
+    return conv(self, x)
 
 
 def lin(
-    w: int,
-    b: torch.Tensor,
+    w: torch.Tensor,
+    b: torch.Tensor | None,
     x: torch.Tensor,
     act: int = 0,
     r: torch.Tensor | None = None,
     out: torch.Tensor | None = None,
 ) -> torch.Tensor:
-    """x [..., C] row-major @ w[K, C]^T, then act(. + b) (+ r) in one pass. hacc: as a 1x1 fp16-accumulate cuDNN conv.
-    out: optional dense [P, K] destination (CUTLASS path writes it directly, else copied)."""
-    C = x.shape[-1]
-    K = w.shape[0]
-    x2 = x.reshape(-1, C)
-    P = x2.shape[0]
-    if out is not None:
-        y = lin(w, b, x, act, r)
-        if y.data_ptr() != out.data_ptr():
-            out.copy_(y.reshape(out.shape))
-        return out
-    if (
-        (r is not None or b is not None or act)
-        and _CUT_LIN
-        and _OPT["cut"]
-        and C % 8 == 0
-        and K % 8 == 0
-        and K >= 128
-        and x2.is_contiguous()
-    ):
-        r2 = None if r is None else r.reshape(-1, K)
-        if r2 is None or r2.is_contiguous():  # CUTLASS 1x1 conv with bias / act / residual in the epilogue (one pass)
-            y = _LIN_OUT[0] if _LIN_OUT[0] is not None else torch.empty((P, K), device=x.device, dtype=x.dtype)
-            x4 = torch.as_strided(x2, (1, C, 1, P), (P * C, 1, P * C, C))
-            if cut().conv(8, x4, w.view(K, C, 1, 1), (0, 0), 1, epi_args(0, act, b, r2, K, y, K)):
-                return y.view(*x.shape[:-1], K)
-    if _OPT["hacc"]:
-        x4 = torch.as_strided(x2, (1, C, 1, P), (P * C, 1, P * C, C))
-        y = conv_half_acc(x4, w.view(K, C, 1, 1), None, [0, 0], [1, 1]).permute(0, 2, 3, 1).reshape(P, K)
-    else:
-        y = torch.mm(x2, w.t())
-    y = epi(y, b, act, None if r is None else r.reshape(-1, K), cl=False)
-    return y.view(*x.shape[:-1], K)
+    """act(x @ w[K, C]^T + b (+ r)) of rows x [..., C] in one pass, b fp32; out: dense [P, K] destination."""
 
+    def rows(t: torch.Tensor) -> torch.Tensor:  # [1, C, P, 1]
+        return t.reshape(1, -1, 1, t.shape[-1]).permute(0, 3, 1, 2)
 
-_LIN_OUT = [None]  # destination for the next CUTLASS residual linear (set by _ffn_ with out=)
+    r4, o4 = (None if t is None else rows(t) for t in (r, out))
+    y = conv_ops.conv_fused(rows(x), w[:, :, None, None], None, r4, (0, 0), (1, 1), act, shift=b, out=o4)
+    return y.permute(0, 2, 3, 1).view(*x.shape[:-1], w.shape[0])
 
 
 def run_seq(seq: nn.Module, x: torch.Tensor, r: torch.Tensor | None = None) -> torch.Tensor:
-    """nn.Sequential with conv + activation fused into one epilogue (kern) or in-place activations; r = residual
-    added after the last module (only if it is a conv)."""
-    mods = list(seq)
-    i = 0
-    while i < len(mods):
-        m = mods[i]
-        nxt = mods[i + 1] if i + 1 < len(mods) else None
-        last = i + 1 == len(mods)
-        if hasattr(m, "_b32") and base_type(nxt) in ACT:
-            x = conv_ep(m, x, ACT[base_type(nxt)], r if i + 2 == len(mods) else None)
-            if i + 2 == len(mods):
-                r = None
-            i += 2
-            continue
-        if hasattr(m, "_b32") and last and r is not None:
-            x = conv_ep(m, x, 0, r)
-            r = None
-        elif base_type(m) in ACT:
-            x = _ACT_T[ACT[base_type(m)]](x)
-        else:
+    """nn.Sequential with each conv's activation in its epilogue; r = residual of the last module, a conv."""
+    mods = list(cast("nn.Sequential", seq))
+    while mods:
+        m = mods.pop(0)
+        if not is_base(m, nn.Conv2d):
             x = m(x)
-        i += 1
-    return x if r is None else x.add_(r)
+            continue
+        act = ACT.get(base_type(mods[0]), 0) if mods else 0
+        if act:
+            mods.pop(0)
+        x = conv(m, x, act, None if mods else r)
+    return x
 
 
 STRIP_BYTES = 32 * 2**20  # inputs of one row strip of a local (conv / row-attention) block
 
 
-def strips(fn: Callable[..., torch.Tensor], xs: list[torch.Tensor], halo: int, per_image: bool = False) -> torch.Tensor:
-    """y = fn(*xs) for a block that is local in y (receptive field +-halo rows; halo 0 = row-wise), evaluated in row
-    strips with halo so only one strip of the block's intermediates is alive. Exact: zero padding at a strip edge only
-    touches halo rows, which are dropped. Small inputs: one call."""
-    H, W = xs[0].shape[-2:]
-    per_row = sum(x.shape[0] * x.shape[1] for x in xs) * W * xs[0].element_size()
-    rows = max(8, STRIP_BYTES // per_row)
-    if rows + 2 * halo >= H:
-        return fn(*xs)
-    N = xs[0].shape[0]
-    # per_image (block independent per batch element): batch-1 row strips of channels-last tensors are dense views
-    groups = [slice(i, i + 1) for i in range(N)] if per_image and N > 1 else [slice(0, N)]
-    rows = rows * (N if per_image else 1)
-    out = None
-    for g in groups:
-        for r0 in range(0, H, rows):
-            r1 = min(H, r0 + rows)
-            a, b = max(0, r0 - halo), min(H, r1 + halo)
-            y = fn(*[x[g, :, a:b] for x in xs])
-            if out is None:
-                out = torch.empty((N, y.shape[1], H, W), device=y.device, dtype=y.dtype, memory_format=CL)
-            out[g, :, r0:r1] = y[:, :, r0 - a : r0 - a + r1 - r0]
-            del y
-    return out
+def strips(fn: Callable[..., torch.Tensor], xs: list[torch.Tensor], halo: int) -> torch.Tensor:
+    """`row_strips` with strips of STRIP_BYTES."""
+    per_row = sum(x.shape[0] * x.shape[1] for x in xs) * xs[0].shape[3] * xs[0].element_size()
+    return row_strips(fn, xs, max(8, STRIP_BYTES // per_row), halo)
 
 
 def strips_inplace(fn: Callable[..., torch.Tensor], x: torch.Tensor, halo: int) -> torch.Tensor:
@@ -333,9 +164,9 @@ def strips_into_inplace(fn: Callable[..., torch.Tensor], x: torch.Tensor, halo: 
 
 
 def strips_into(fn: Callable[..., torch.Tensor], xs: list[torch.Tensor], halo: int, cout: int) -> torch.Tensor:
-    """per-image row strips (as strips(..., per_image=True)) for blocks that write their result rows straight into the
-    output: fn(strip_xs, top, nrows, dst) writes rows [top, top + nrows) of the strip's result into dst (a dense
-    channels-last [1, cout, nrows, W] view of the output). No per-strip output copy."""
+    """strips() per image for blocks that write their result rows straight into the output (no per-strip copy):
+    fn(strip_xs, top, nrows, dst) writes rows [top, top + nrows) of the strip's result into dst, a dense channels-last
+    [1, cout, nrows, W] view of the output."""
     N, _, H, W = xs[0].shape
     per_row = sum(x.shape[1] for x in xs) * W * xs[0].element_size()
     rows = max(8, STRIP_BYTES // per_row) * N
@@ -348,17 +179,6 @@ def strips_into(fn: Callable[..., torch.Tensor], xs: list[torch.Tensor], halo: i
     return out
 
 
-def up_conv(seq: nn.Module, x: torch.Tensor) -> torch.Tensor:
-    """Sequential(Upsample(x2 bilinear), Conv1x1) evaluated as conv1x1 then upsample (exact up to rounding)."""
-    y = _cl(seq[1](x))
-    N, C, H, W = y.shape
-    if _OPT["kern"] and C % 8 == 0:
-        out = torch.empty((N, C, 2 * H, 2 * W), device=y.device, dtype=y.dtype, memory_format=CL)
-        _up2x_into(y, out, C)
-        return out
-    return _cl(F.interpolate(y, scale_factor=2, mode="bilinear", align_corners=False))
-
-
 def _up2x_into(y: torch.Tensor, dst: torch.Tensor, ys: torch.Tensor, oy0: int = 0, nrows: int | None = None) -> None:
     """bilinear x2 of channels-last y into dst (pointer of a channels-last tensor or slot view, pixel stride ys);
     only output rows [oy0, oy0 + nrows) if given."""
@@ -369,31 +189,12 @@ def _up2x_into(y: torch.Tensor, dst: torch.Tensor, ys: torch.Tensor, oy0: int = 
 
 
 def ff_up(ff: nn.Module, z_skip: torch.Tensor, seq: nn.Module, z_low: torch.Tensor) -> torch.Tensor:
-    """FeatureFusion(z_skip, up_conv(seq, z_low)) without materializing the upsampled tensor or the concat copy: z_skip
-    is copied into slot 0 of the concat buffer, the x2 upsampling kernel writes slot 1, the gate mix reads both slots."""
-    y = _cl(seq[1](z_low))
-    N, C, h, w = y.shape
+    """FeatureFusion(z_skip, Sequential(Upsample(x2 bilinear), Conv1x1)(z_low)) without materializing the upsampled tensor
+    or the concat copy: conv before upsampling (exact up to rounding); z_skip is copied into slot 0 of the concat buffer,
+    the x2 upsampling kernel writes slot 1, the gate mix reads both slots."""
+    y = conv(cast("Any", seq)[1], z_low)
+    N, C, _, _ = y.shape
     H, W = z_skip.shape[-2:]
-    if not (
-        _OPT["kern"]
-        and ff.use_gate
-        and C % 8 == 0
-        and z_skip.shape[1] == C
-        and (2 * h, 2 * w) == (H, W)
-        and ff.feature_fusion[0].kernel_size == (1, 1)
-    ):
-        return ff(
-            z_skip,
-            _cl(F.interpolate(y, scale_factor=2, mode="bilinear", align_corners=False))
-            if not _OPT["kern"]
-            else up_conv(seq, z_low),
-        )
-    if not (getattr(ff.feature_fusion[2], "_cut", False)):
-        zc = torch.empty((N, 2 * C, H, W), device=y.device, dtype=y.dtype, memory_format=CL)
-        zc[:, :C] = z_skip
-        _up2x_into(y, zc[:, C:], 2 * C)
-        del y
-        return _ff_cat_strips(ff, zc, C)
     # per-image row strips: the concat buffer exists only for one strip (memory), output rows written in place
     out = torch.empty((N, C, H, W), device=y.device, dtype=y.dtype, memory_format=CL)
     rows = max(8, STRIP_BYTES // (2 * C * W * y.element_size()))
@@ -403,172 +204,62 @@ def ff_up(ff: nn.Module, z_skip: torch.Tensor, seq: nn.Module, z_low: torch.Tens
             zc = torch.empty((1, 2 * C, r1 - r0, W), device=y.device, dtype=y.dtype, memory_format=CL)
             zc[:, :C] = z_skip[i : i + 1, :, r0:r1]
             _up2x_into(y[i : i + 1], zc[:, C:], 2 * C, r0, r1 - r0)
-            _ff_core_cat_into(ff, zc, out[i : i + 1, :, r0:r1])
+            _ff_core(ff, zc, 0, out[i : i + 1, :, r0:r1])
             del zc
     return out
 
 
 def ff_down(ff: nn.Module, z_skip: torch.Tensor, seq: nn.Module, z_hi: torch.Tensor) -> torch.Tensor:
-    """FeatureFusion(z_skip, Sequential(AvgPool2d(2), Conv1x1)(z_hi)) with the 1x1 conv (CUTLASS, bias epilogue) writing
-    straight into slot 1 of the concat buffer (no cat copy of the conv output)."""
-    conv = seq[1]
-    C = z_skip.shape[1]
-    if not (
-        _OPT["cut"]
-        and ff.use_gate
-        and ff.feature_fusion[0].kernel_size == (1, 1)
-        and conv.weight.shape[0] == C
-        and C % 8 == 0
-        and conv.weight.shape[1] % 8 == 0
-        and hasattr(conv, "_b32")
-    ):
-        return ff(z_skip, run_seq(seq, z_hi))
-    p = _cl(seq[0](z_hi))
-    N, _, H, W = p.shape
-    if tuple(z_skip.shape[-2:]) != (H, W):
-        return ff(z_skip, run_seq(seq, z_hi))
+    """FeatureFusion(z_skip, Sequential(AvgPool2d(2), Conv1x1)(z_hi)) with the 1x1 conv writing straight into slot 1 of
+    the concat buffer."""
+    pool, conv1 = cast("Any", seq)
+    N, C, H, W = z_skip.shape
+    p = pool(z_hi)
     zc = torch.empty((N, 2 * C, H, W), device=p.device, dtype=p.dtype, memory_format=CL)
-    if not cut().conv(8, p, conv.weight, (0, 0), 1, epi_args(0, 0, conv._b32, None, 0, zc[:, C:], 2 * C)):
-        return ff(z_skip, run_seq(seq, z_hi))
+    conv(conv1, p, out=zc[:, C:])
     del p
     zc[:, :C] = z_skip
-    return _ff_cat_strips(ff, zc, C)
+    return strips_into(lambda t, top, n, dst: _ff_core(ff, t[0], top, dst), [zc], 0, C)
 
 
-def _ff_cat_strips(ff: nn.Module, zc: torch.Tensor, C: int) -> torch.Tensor:
-    if getattr(ff.feature_fusion[2], "_cut", False) and C % 8 == 0:
-        return strips_into(lambda t, top, n, dst: _ff_core_cat_into(ff, t[0], dst), [zc], 0, C)
-    return strips(lambda t: _ff_core_cat(ff, t), [zc], 0, per_image=True)
-
-
-def _ff_core_cat_into(self: nn.Module, z: torch.Tensor, dst: torch.Tensor) -> None:
-    """_ff_core_cat writing into dst: the output 1x1 conv (CUTLASS, raw) writes dst, the gate mix runs in place on it."""
-    C = z.shape[1] // 2
-    f = self.feature_fusion
-    if not (getattr(f[2], "_cut", False) and C % 8 == 0):
-        dst.copy_(_ff_core_cat(self, z))
-        return
-    g = self.feature_gate
+def _ff_core(self: nn.Module, z: torch.Tensor, top: int, dst: torch.Tensor) -> None:
+    """FeatureFusion on one image's strip z = [z0 | z1], whose rows from `top` on are those of dst; the first convs read
+    the others (halo)."""
+    m, C, n = cast("Any", self), dst.shape[1], dst.shape[2]
     z = _cl(z)
-    w = conv_ep(g[2], conv_ep(g[0], z, 6), 7)
-    h = conv_ep(f[0], z, 6)
-    if not cut().conv(8, h, f[2].weight, (0, 0), 1, epi_args(0, 0, None, None, 0, dst, C)) or not (
-        w.shape == dst.shape and _dense_rows(w, True) == C
-    ):
-        dst.copy_(_ff_core_cat(self, z))
-        return
-    del h
-    P = dst.numel() // C
-    k = kern()
-    k.launch("gate_mix8s", *linear(P * (C // 8)), dst, f[2]._b32, w, z, z[:, C:], P, C, 2 * C)
 
+    def two(seq: nn.Module, act: int = 0, out: torch.Tensor | None = None) -> torch.Tensor:
+        c0, _, c1 = cast("nn.Sequential", seq)[:3]
+        return conv(c1, conv(c0, z, GELU)[:, :, top : top + n], act, out=out)
 
-def _ff_core_cat(self: nn.Module, z: torch.Tensor) -> torch.Tensor:
-    """_ff_core on the concat input z = [z0 | z1] (1x1 kernels: halo 0)."""
-    z = _cl(z)
-    C = z.shape[1] // 2
-    g, f = self.feature_gate, self.feature_fusion
-    w = conv_ep(g[2], conv_ep(g[0], z, 6), 7)
-    out = conv_raw(f[2], conv_ep(f[0], z, 6))
-    if w.shape == out.shape and _dense_rows(w, True) == C and _dense_rows(out, True) == C and C % 8 == 0:
-        P = out.numel() // C
-        k = kern()
-        k.launch("gate_mix8s", *linear(P * (C // 8)), out, f[2]._b32, w, z, z[:, C:], P, C, 2 * C)
-        return out
-    z0, z1 = z[:, :C], z[:, C:]
-    out = epi(out, f[2]._b32)
-    return out.add_(torch.sub(z0, z1).mul_(w)).add_(z1)
+    w = two(m.feature_gate, SIGMOID)
+    two(m.feature_fusion, out=dst)
+    z = z[:, :, top : top + n]
+    kern().launch("gate_mix8", *linear(dst.numel() // 8), dst, w, z, z[:, C:], dst.numel() // C, C, 2 * C)
 
 
 def _ln(x: torch.Tensor) -> torch.Tensor:
-    C = x.shape[-1]
-    if _OPT["kern"] and x.dtype == torch.half and x.is_contiguous() and C % 4 == 0 and C <= 1024:
-        y = torch.empty_like(x)
-        P = x.numel() // C
-        k = kern()
-        k.launch("ln_rows", *(((P * 32 + 255) // 256, 1, 1), (256, 1, 1)), x, y, P, C, 1e-5)
-        return y
     return F.layer_norm(x, x.shape[-1:])
 
 
 # ------------------------------------------------------------------------------------------------ conv blocks
 def _ff_forward(self: nn.Module, z0: torch.Tensor, z1: torch.Tensor) -> torch.Tensor:
-    k = self.feature_fusion[0].kernel_size[0]
-    return strips(lambda a, b: _ff_core(self, _cl(a), _cl(b)), [z0, z1], k // 2, per_image=True)
-
-
-def _ff_core(self: nn.Module, z0: torch.Tensor, z1: torch.Tensor) -> torch.Tensor:
-    z = torch.cat([z0, z1], dim=1)
-    if not self.use_gate:
-        return run_seq(self.feature_fusion, z)
-    g, f = self.feature_gate, self.feature_fusion
-    if _OPT["kern"]:
-        w = conv_ep(g[2], conv_ep(g[0], z, 6), 7)
-        out = conv_raw(f[2], conv_ep(f[0], z, 6))
-        del z
-        if (
-            all(_dense_rows(t, True) == out.shape[1] and t.shape == out.shape for t in (w, z0, z1))
-            and out.shape[1] % 8 == 0
-        ):
-            P = out.numel() // out.shape[1]
-            k = kern()
-            k.launch(
-                "gate_mix8",
-                *linear(P * (out.shape[1] // 8)),
-                out,
-                f[2]._b32,
-                w,
-                z0,
-                z1,
-                P,
-                out.shape[1],
-            )
-            return out
-        out = epi(out, f[2]._b32)
-    else:
-        w = run_seq(g, z).clamp_(0.01, 0.99)
-        out = run_seq(f, z)
-        del z
-    d = torch.sub(z0, z1).mul_(w)
-    return out.add_(d).add_(z1)
+    """The FeatureFusion with 3x3 convs, in row strips."""
+    return strips_into(lambda t, top, n, dst: _ff_core(self, torch.cat(t, 1), top, dst), [z0, z1], 1, z0.shape[1])
 
 
 def _convblock_forward(self: nn.Module, z: torch.Tensor) -> torch.Tensor:
-    l1 = self.convs_1x[2]
-    if (
-        _OPT["cut"]
-        and getattr(l1, "_cut_res", False)
-        and hasattr(l1, "_b32")
-        and _INPLACE_CB
-        and l1.weight.shape[0] == z.shape[1]
-        and z.is_contiguous(memory_format=CL)
-    ):
-        # in place (no call site reuses a ConvBlock2D input: Unet enc*/dec* get temporaries)
-        return strips_into_inplace(lambda t, top, n, dst: _convblock_core_into(self, _cl(t[0]), top, n, dst), z, 2)
-    if _OPT["cut"] and getattr(l1, "_cut_res", False) and hasattr(l1, "_b32"):
-        return strips_into(
-            lambda t, top, n, dst: _convblock_core_into(self, _cl(t[0]), top, n, dst),
-            [z],
-            2,
-            l1.weight.shape[0],
-        )
-    return strips(lambda t: _convblock_core(self, _cl(t)), [z], 2, per_image=True)
+    """ConvBlock2D in place (no call site reuses its input: Unet enc*/dec* get temporaries)."""
+    return strips_into_inplace(lambda t, top, n, dst: _convblock_core(self, _cl(t[0]), top, n, dst), _cl(z), 2)
 
 
-def _convblock_core_into(self: nn.Module, z: torch.Tensor, top: torch.Tensor, n: int, dst: torch.Tensor) -> None:
+def _convblock_core(self: nn.Module, z: torch.Tensor, top: int, n: int, dst: torch.Tensor) -> None:
     """3x3 path on the strip with halo; the pointwise 1x1 path only on the strip's own rows, its last conv adds the 3x3
-    path as residual and writes the output rows (CUTLASS epilogue) straight into dst."""
-    a = run_seq(self.convs, z)
-    zi, ai = z[:, :, top : top + n], a[:, :, top : top + n]
-    c0, c2 = self.convs_1x[0], self.convs_1x[2]
-    h = conv_ep(c0, zi, ACT[base_type(self.convs_1x[1])])
-    if _cut_conv(c2.weight, c2._b32, h, c2.padding, 1, 0, ai, out=dst) is None:
-        dst.copy_(conv_ep(c2, h, 0, _cl(ai)))
-
-
-def _convblock_core(self: nn.Module, z: torch.Tensor) -> torch.Tensor:
-    a = run_seq(self.convs, z)
-    return run_seq(self.convs_1x, z, r=a)
+    path as residual and writes the output rows straight into dst."""
+    m = cast("Any", self)
+    a = run_seq(m.convs, z)
+    c0, act, c1 = m.convs_1x
+    conv(c1, conv(c0, z[:, :, top : top + n], ACT[base_type(act)]), r=a[:, :, top : top + n], out=dst)
 
 
 # ------------------------------------------------------------------------------------------------ attention
@@ -584,39 +275,31 @@ def _qkv(attn: nn.Module, zn: torch.Tensor) -> torch.Tensor:
 def sdpa(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, out: torch.Tensor | None = None) -> torch.Tensor | None:
     """flash attention needs head_dim <= 256; above (XL level 0: one 384-d head) PyTorch falls back to the sm80
     mem-efficient kernel, slower here than explicit fp16 matmul + softmax (called on row strips: bounded memory)."""
-    if q.shape[-1] <= 256 or _SDPA_ALWAYS:
+    if q.shape[-1] <= 256:
         o = F.scaled_dot_product_attention(q, k, v)
         if out is not None:
             out.copy_(o.transpose(1, 2).reshape(out.shape))
         return o
-    if _ATTN384 and _OPT["kern"] and q.shape[-1] == 384 and q.dtype == torch.half and q.is_cuda:
+    if q.shape[-1] == 384 and q.dtype == torch.half and q.is_cuda:
         y = _attn384(q, k, v, out)
         if y is not False:
             return y
-    mm = torch.backends.cuda.matmul
-    prev = mm.allow_fp16_accumulation
-    mm.allow_fp16_accumulation = (
-        _OPT["hacc"] and _ATT16
-    )  # fp16-accumulate cuBLAS GEMMs (2x tensor-core rate on GeForce)
-    try:
-        n, h, L, d = q.shape
-        q3, k3, v3 = (t.reshape(n * h, t.shape[2], d) for t in (q, k, v))  # views for the strided q|k|v slices
-        a = torch.baddbmm(
-            q3.new_empty(()).expand(n * h, L, k3.shape[1]),
-            q3,
-            k3.transpose(1, 2),
-            beta=0,
-            alpha=d**-0.5,
-        ).softmax(-1)  # scale inside the GEMM: no extra pass over q
-        if out is not None and h == 1:  # [n, L, d] rows of the caller's merged output buffer: no merge / cat copy
-            torch.bmm(a, v3, out=out.view(n, L, d))
-            return None
-        o = torch.bmm(a, v3).view(n, h, L, d)
-        if out is not None:
-            out.copy_(o.transpose(1, 2).reshape(out.shape))
-        return o
-    finally:
-        mm.allow_fp16_accumulation = prev
+    n, h, L, d = q.shape
+    q3, k3, v3 = (t.reshape(n * h, t.shape[2], d) for t in (q, k, v))  # views for the strided q|k|v slices
+    a = torch.baddbmm(
+        q3.new_empty(()).expand(n * h, L, k3.shape[1]),
+        q3,
+        k3.transpose(1, 2),
+        beta=0,
+        alpha=d**-0.5,
+    ).softmax(-1)  # scale inside the GEMM: no extra pass over q
+    if out is not None and h == 1:  # [n, L, d] rows of the caller's merged output buffer: no merge / cat copy
+        torch.bmm(a, v3, out=out.view(n, L, d))
+        return None
+    o = torch.bmm(a, v3).view(n, h, L, d)
+    if out is not None:
+        out.copy_(o.transpose(1, 2).reshape(out.shape))
+    return o
 
 
 def _attn384(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, out: torch.Tensor | None = None) -> torch.Tensor | bool:
@@ -681,7 +364,7 @@ def _cross(attn: nn.Module, z: torch.Tensor, seq_shape: tuple[int, ...]) -> torc
         return _heads(t[s], n, attn.num_heads, attn.head_dim)
 
     a, b = slice(0, B), slice(B, None)
-    if attn.head_dim > 256 and not _SDPA_ALWAYS:  # explicit path writes both halves into one buffer (no cat)
+    if attn.head_dim > 256:  # explicit path writes both halves into one buffer (no cat)
         o = torch.empty((z.numel() // z.shape[-1], D), device=z.device, dtype=z.dtype)
         half = o.shape[0] // 2
         sdpa(hv(q, a), hv(k, b), hv(v, b), out=o[:half])
@@ -717,7 +400,7 @@ def _attn_rel_pe(attn: nn.Module, q: torch.Tensor, k: torch.Tensor, v: torch.Ten
     Tx, Ty, h, w = pe
     n, H, N, hd = q.shape
     d2 = (hd + w + h + 7) // 8 * 8
-    if _OPT["kern"] and _RELPE_FLASH and d2 <= 256:
+    if d2 <= 256:
         return _attn_rel_pe_flash(attn, q, k, v, pe, d2)
     out = torch.empty((n, H, N, hd), device=q.device, dtype=q.dtype)
     per = max(1, ATTN_BYTES // (N * N * 2 * 3))
@@ -791,15 +474,8 @@ def _pe_tables(
 
 def _ffn_(ffn: nn.Module, z: torch.Tensor, out: torch.Tensor | None = None) -> torch.Tensor:
     """FFN block with residual; out: dense [P, C] destination (rows of the block's output strip: no strip copy)."""
-    l1, l2 = ffn.ffn[0], ffn.ffn[2]
-    hdn = lin(l1.weight, l1._b32, _ln(z), act=6)
-    if out is None:
-        return lin(l2.weight, l2._b32, hdn, r=z)
-    _LIN_OUT[0] = out
-    try:
-        return lin(l2.weight, l2._b32, hdn, r=z, out=out)
-    finally:
-        _LIN_OUT[0] = None
+    l1, _, l2 = cast("Any", ffn).ffn
+    return lin(l2.weight, l2._b32, lin(l1.weight, l1._b32, _ln(z), act=GELU), r=z, out=out)
 
 
 def _attn_pair(attn: nn.Module, z0: torch.Tensor, z1: torch.Tensor, cross: bool) -> list[torch.Tensor]:
@@ -816,7 +492,7 @@ def _attn_pair(attn: nn.Module, z0: torch.Tensor, z1: torch.Tensor, cross: bool)
     for a in (0, 1):
         b = 1 - a if cross else a
         q, k, v = hv(qkv[a], 0), hv(qkv[b], 1), hv(qkv[b], 2)
-        if attn.head_dim > 256 and not _SDPA_ALWAYS:
+        if attn.head_dim > 256:
             o = torch.empty((z0.numel() // z0.shape[-1], D), device=z0.device, dtype=z0.dtype)
             sdpa(q, k, v, out=o)
         else:
@@ -834,7 +510,7 @@ def _basic_attn_pair_forward(self: nn.Module, z: torch.Tensor) -> torch.Tensor:
     rows = max(8, STRIP_BYTES // (N * C * W * z.element_size()))
     # in place: a strip's output rows depend only on the same input rows, which are fully read (into new tensors) by the
     # first attention of the strip; no call site reuses the block input (forward_fast keeps its own copy of py4[0])
-    out = z if _INPLACE_ATTN else torch.empty_like(z, memory_format=CL)
+    out = z
     for r0 in range(0, H, rows):
         r1 = min(H, r0 + rows)
         zs = [z[i : i + 1, :, r0:r1].permute(0, 2, 3, 1) for i in (0, 1)]  # [1, rows, W, C] dense views
@@ -853,7 +529,7 @@ def _basic_attn_pair_forward(self: nn.Module, z: torch.Tensor) -> torch.Tensor:
 def _basic_attn_forward(self: nn.Module, z: torch.Tensor, pe: torch.Tensor | None = None) -> torch.Tensor:
     """1D (row-wise) attention block on a channels-last [B, C, H, W] tensor, in row strips; returns channels-last."""
     N, C, H, W = z.shape
-    if N == 2 and _OPT["kern"] and _PAIR_ATTN and max(8, STRIP_BYTES // (N * C * W * z.element_size())) < H:
+    if N == 2 and max(8, STRIP_BYTES // (N * C * W * z.element_size())) < H:
         return _basic_attn_pair_forward(self, z)  # several strips: avoid the strip copies (one strip: no copies anyway)
     return strips(lambda t: _basic_attn_core(self, t), [z], 0)
 
@@ -954,14 +630,7 @@ def _group_norm_(x: torch.Tensor, gn: nn.Module) -> torch.Tensor:
     """GroupNorm in place on a channels-last tensor (2 passes: stats, x*s + t)."""
     N, C, H, W = x.shape
     G = gn.num_groups
-    if (
-        _OPT["kern"]
-        and x.dtype == torch.half
-        and x.is_contiguous(memory_format=CL)
-        and (C // G) % 8 == 0
-        and G <= 32
-        and C // 8 <= 256
-    ):
+    if x.dtype == torch.half and x.is_contiguous(memory_format=CL) and (C // G) % 8 == 0 and G <= 32 and C // 8 <= 256:
         k = kern()
         CV = C // 8
         # deterministic: per-block fp64 partials (fixed-order block reduction, no atomics), summed here in fixed order
@@ -1015,33 +684,15 @@ def _encoder_forward(self: nn.Module, x: torch.Tensor) -> tuple[torch.Tensor, to
     def stem(t: torch.Tensor) -> torch.Tensor:
         return run_seq(self.conv1_down, run_seq(self.conv0, t))
 
-    H, W = x.shape[-2:]
-    rows = max(64, (STRIP_BYTES // (self.norm1.num_channels * W)) // 2 * 2)  # C-ch half-res output per full-res row
-    if rows + 2 * STEM_HALO >= H:
-        x2 = stem(x)
-    else:
-        x2 = None
-        for r0 in range(0, H, rows):
-            r1 = min(H, r0 + rows)
-            a, b = max(0, r0 - STEM_HALO), min(H, r1 + STEM_HALO)
-            y = stem(x[:, :, a:b])
-            if x2 is None:
-                x2 = torch.empty(
-                    (y.shape[0], y.shape[1], (H + 1) // 2, y.shape[3]),
-                    device=y.device,
-                    dtype=y.dtype,
-                    memory_format=CL,
-                )
-            t = (r0 - a) // 2
-            x2[:, :, r0 // 2 : (r1 + 1) // 2] = y[:, :, t : t + (r1 + 1) // 2 - r0 // 2]
-            del y
+    rows = max(64, (STRIP_BYTES // (self.norm1.num_channels * x.shape[3])) // 2 * 2)  # C-ch half-res output per row
+    x2 = row_strips(stem, [x], rows, STEM_HALO, 2)
     x2 = _group_norm_(x2, self.norm1)
 
     def blk(t: torch.Tensor) -> torch.Tensor:
         t = _cl(t)
         return run_seq(self.conv2, t, r=t)
 
-    x2 = strips_inplace(blk, x2, 2) if _INPLACE_BB else strips(blk, [x2], 2)
+    x2 = strips_inplace(blk, x2, 2)
     return self.conv2_down(x2), x2
 
 
@@ -1054,7 +705,7 @@ def _dispinit_forward(
     Returns disparity, conf, occ [1,1,h,w] fp32 and the raw correlation [h, w, w] fp16."""
     if feature.shape[0] != 2:
         raise ValueError(f"batch size 1 only (left + right features), got {feature.shape[0]}")
-    if _OPT["kern"] and _use_otf(*feature.shape[2:], feature.shape[1]):
+    if _use_otf(*feature.shape[2:], feature.shape[1]):
         return _dispinit_otf(self, feature)
     f = F.layer_norm(
         feature.permute(0, 2, 3, 1).contiguous(),
@@ -1067,7 +718,7 @@ def _dispinit_forward(
     cv = torch.bmm(f[0], f[1].transpose(1, 2))  # [h, w(left i), w(right j)]
     del f
     dev = cv.device
-    if _OPT["kern"] and cv.is_contiguous():
+    if cv.is_contiguous():
         return _ot_kernels(self, cv, h, w)
     mask = torch.triu(torch.ones((w, w), dtype=torch.bool, device=dev), diagonal=1) if self.use_positivity else None
     marg = torch.cat([torch.ones([w], device=dev), torch.full([1], float(w), device=dev)]) / (2 * w)
@@ -1112,10 +763,6 @@ def _dispinit_forward(
 
 
 def _use_otf(h: int, w: int, C: int) -> bool:
-    if _CV_OTF == "1":
-        return C in (64, 128, 192, 256, 384, 512)
-    if _CV_OTF == "0":
-        return False
     return C in (64, 128, 192, 256, 384, 512) and h * w * w * 2 > CV_OTF_BYTES
 
 
@@ -1302,70 +949,36 @@ class FastCostVolume:
 
 
 # ------------------------------------------------------------------------------------------------ refiners
-def _gru_forward(self: nn.Module, h: int, x: torch.Tensor) -> int:
-    for zr, q in ((self.convzr1, self.convq1), (self.convzr2, self.convq2)):
-        hx = torch.cat([h, x], dim=1)
-        zr_ = zr(hx).sigmoid_()
-        C = h.shape[1]
-        z, r = zr_[:, :C], zr_[:, C:]
-        hx[:, :C] = r * h
-        qv = q(hx).tanh_()
-        del hx
-        h = torch.addcmul(h, z, qv.sub_(h))  # (1-z) h + z q
-    return h
-
-
-_CUT = [None]
-
-
-def cut() -> torch.Tensor:
-    return _CUT[0]
-
-
-def _gru_forward_fused(self: nn.Module, h: int, x: torch.Tensor) -> torch.Tensor:
-    """ConvGRU with the CUTLASS fused-epilogue convs (s2m2_cutlass.cu): z|r conv writes z and r*h (into the [r*h | x]
-    buffer B) from registers, q conv writes h + z (tanh(q) - h) back into the [h | x] buffer A (and, after the second
-    stage, into a dense hidden buffer for the update heads). No cat, no gate passes. The buffers persist across the
-    refinement iterations (self._bufs, dropped by forward_fast): h stays in A, only x is copied per call."""
-    N, C, H, W = h.shape
-    if x.shape[1] != C or C % 8 or not h.is_cuda:
-        return _gru_forward(self, h, x)
+def _gru_forward(self: nn.Module, h: torch.Tensor, x: torch.Tensor) -> torch.Tensor:
+    """ConvGRU on `gru_conv`: the z|r conv writes z and r*h (into the [r*h | x] buffer B), the q conv writes
+    h + z (tanh(q) - h) back into the [h | x] buffer A (and, after the second stage, into a dense hidden buffer for the
+    update heads). No cat, no gate passes. The buffers persist across the refinement iterations (self._bufs, dropped by
+    forward_fast): h stays in A, only x is copied per call."""
+    m, C = cast("Any", self), h.shape[1]
     bufs = getattr(self, "_bufs", None)
-    if bufs is None or bufs[0].shape != (N, 2 * C, H, W):
-        A = torch.empty((N, 2 * C, H, W), device=h.device, dtype=h.dtype, memory_format=CL)
-        bufs = self._bufs = (A, torch.empty_like(h, memory_format=CL))
+    if bufs is None or bufs[1].shape != h.shape:
+        A = torch.empty((h.shape[0], 2 * C, *h.shape[2:]), device=h.device, dtype=h.dtype, memory_format=CL)
+        bufs = m._bufs = (A, torch.empty_like(h, memory_format=CL))
     A, Hd = bufs  # persistent; B and Z are per call (not held during the next refine_unet)
-    B = torch.empty_like(A)
-    Z = torch.empty_like(h, memory_format=CL)
+    B, Z = torch.empty_like(A), torch.empty_like(Hd)
+    state = A[:, :C]
     if h.data_ptr() != Hd.data_ptr():  # not our own output of the previous iteration (whose h is already in A)
-        A[:, :C] = h
+        state.copy_(h)
     A[:, C:] = x
     B[:, C:] = x
-    cc = cut()
-    for s, (zr, q) in enumerate(((self.convzr1, self.convq1), (self.convzr2, self.convq2))):
-        e1 = epi_args(1, 0, zr._b32, h=A, hs=2 * C, z=Z, zs=C, y=B, ys=2 * C, split=C)
-        e2 = epi_args(2, 0, q._b32, h=A, hs=2 * C, z=Z, zs=C, y=A, ys=2 * C, y2=Hd if s else None, y2s=C)
-        if not (cc.conv(0, A, zr.weight, list(zr.padding), 1, e1) and cc.conv(0, B, q.weight, list(q.padding), 1, e2)):
-            raise RuntimeError("s2m2_cutlass: GRU conv not supported")
+    lib = _GRU[0]
+    for zr, q, outs in ((m.convzr1, m.convq1, (state,)), (m.convzr2, m.convq2, (state, Hd))):
+        lib.gates(A, zr.weight, state, Z, B[:, :C], bias=zr._b32, padding=zr.padding)
+        lib.state(B, q.weight, state, Z, outs, bias=q._b32, padding=q.padding)
     return Hd
 
 
 def _gru_strips(gru: nn.Module, h: int, x: torch.Tensor) -> torch.Tensor:
     """ConvGRU in row strips (halo 4: vertical 5x1 z|r conv, then q conv on r*h) -> new hidden; only one strip of the
     GRU buffers alive (low-memory mode). Exact: zero padding at a strip edge only reaches the dropped halo rows."""
-    N, C, H, W = h.shape
-    halo = 4
+    _, C, _, W = h.shape
     rows = max(32, GRU_STRIP_BYTES // (2 * C * W * h.element_size()))
-    if rows + 2 * halo >= H:
-        return _gru_forward_fused(gru, h, x) if _OPT["cut"] else gru(h, x)
-    out = torch.empty_like(h, memory_format=CL)
-    for r0 in range(0, H, rows):
-        r1 = min(H, r0 + rows)
-        a, b = max(0, r0 - halo), min(H, r1 + halo)
-        hs, xs = _cl(h[:, :, a:b]), _cl(x[:, :, a:b])
-        y = _gru_forward_fused(gru, hs, xs) if _OPT["cut"] else gru(hs, xs)
-        out[:, :, r0:r1] = y[:, :, r0 - a : r0 - a + r1 - r0]
-        del y, hs, xs
+    out = row_strips(lambda *t: gru(*map(_cl, t)), [h, x], rows, 4)
     gru._bufs = None
     return out
 
@@ -1413,7 +1026,7 @@ def _local_refiner_forward(
     if self._lowmem:
         hidden = _gru_strips(self.gru, hidden, refine)
     else:
-        hidden = _gru_forward_fused(self.gru, hidden, refine) if _OPT["cut"] else self.gru(hidden, refine)
+        hidden = self.gru(hidden, refine)
     du = run_seq(self.disp_update, hidden).float()
     cu = run_seq(self.conf_occ_update, hidden).float()
     conf = torch.sigmoid(cu[:, 0:1] + conf_logit)
@@ -1425,8 +1038,7 @@ def _local_refiner_forward(
 def _convex_kernel(X: torch.Tensor, mask: torch.Tensor, f: torch.Tensor) -> torch.Tensor | None:
     b, c, h, w = X.shape
     if not (
-        _OPT["kern"]
-        and b == 1
+        b == 1
         and X.dtype == torch.float32
         and X.is_contiguous()
         and mask.dtype == torch.half
@@ -1527,9 +1139,7 @@ def forward_fast(
             f"got {tuple(img0.shape)} / {tuple(img1.shape)} (batch > 1: call once per pair)"
         )
     C = self.feature_channels
-    lowmem = _LOWMEM == "1" or (
-        _LOWMEM == "auto" and C * (img0.shape[-2] // 4) * (img0.shape[-1] // 4) * 2 > LOWMEM_BYTES
-    )
+    lowmem = C * (img0.shape[-2] // 4) * (img0.shape[-1] // 4) * 2 > LOWMEM_BYTES
     self.refiner._lowmem = lowmem  # per model, not a module global: two S2M2 models may run in one process
     n0 = _cl(((img0 / 255.0 - 0.5) * 2).half())
     n1 = _cl(((img1 / 255.0 - 0.5) * 2).half())
@@ -1555,15 +1165,10 @@ def forward_fast(
     del f4_0, f4_1
     py4, py8, py16, py32 = self.feat_pyramid(feature_4x)
     del feature_4x
-    if _INPLACE_ATTN:  # the transformer overwrites its inputs: keep image 0 of py4 (feature fusion) as a copy
-        py0 = py4[0:1].clone(memory_format=CL)
-        pl = [py4, py8, py16, py32]
-        del py4, py8, py16, py32
-        tr4 = self.transformer(pl)
-    else:
-        tr4 = self.transformer(py4, py8, py16, py32)
-        del py8, py16, py32
-        py0 = py4[0:1]
+    py0 = py4[0:1].clone(memory_format=CL)  # the transformer overwrites its inputs: keep image 0 for the feature fusion
+    pl = [py4, py8, py16, py32]
+    del py4, py8, py16, py32
+    tr4 = self.transformer(pl)
     disp, conf, occ, cv = self.disp_init(tr4)
     tr0 = tr4[0:1]
     disp = self.global_refiner(tr0, disp, conf)
@@ -1610,27 +1215,6 @@ def forward_fast(
     return up, None, None
 
 
-class _PSConv(nn.Module):
-    """ConvTranspose2d with kernel == stride, no padding, as a 1x1 conv to (ky, kx, Cout) channels + one NHWC pixel
-    shuffle copy (exact: every output pixel gets exactly one tap). cuDNN's transposed conv here: ~10x slower."""
-
-    def __init__(self, t: torch.Tensor) -> None:
-        super().__init__()
-        ci, co, kh, kw = t.weight.shape
-        self.k, self.co = (kh, kw), co
-        self.conv = nn.Conv2d(ci, kh * kw * co, 1).to(t.weight)
-        self.conv.weight.data = t.weight.data.permute(2, 3, 1, 0).reshape(kh * kw * co, ci, 1, 1).contiguous()
-        b = t.bias.data if t.bias is not None else torch.zeros(co, dtype=t.weight.dtype, device=t.weight.device)
-        self.conv.bias.data = b.repeat(kh * kw)  # bias=True conv, never None
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        y = self.conv(_cl(x))  # channels-last [N, kh*kw*co, H, W]
-        N, _, H, W = y.shape
-        kh, kw = self.k
-        t = y.permute(0, 2, 3, 1).view(N, H, W, kh, kw, self.co).permute(0, 1, 3, 2, 4, 5)
-        return t.reshape(N, H * kh, W * kw, self.co).permute(0, 3, 1, 2)  # channels-last view
-
-
 def _tconv_as_conv(t: torch.Tensor) -> torch.Tensor:
     """stride-1 ConvTranspose2d == Conv2d with the flipped, transposed kernel and padding k - 1 - p (exact)."""
     ci, co, kh, kw = t.weight.shape
@@ -1650,15 +1234,10 @@ def _tconv_as_conv(t: torch.Tensor) -> torch.Tensor:
 def _replace_tconvs(model: nn.Module) -> None:
     for parent in list(model.modules()):
         for name, t in list(parent.named_children()):
-            if (
-                not is_base(t, nn.ConvTranspose2d)
-                or t.groups != 1
-                or any(d != 1 for d in t.dilation)
-                or any(t.output_padding)
-            ):
+            if not is_base(t, nn.ConvTranspose2d) or t.groups != 1 or any(d != 1 for d in t.dilation):
                 continue
-            if tuple(t.stride) == tuple(t.kernel_size) and not any(t.padding):
-                setattr(parent, name, _PSConv(t))
+            if max(t.stride) > 1 and cudnn_hacc.fuse_deconv(t):
+                override(t, cudnn_hacc.module_deconv)
             elif all(s == 1 for s in t.stride) and all(
                 p <= k - 1 for p, k in zip(cast("tuple[int, ...]", t.padding), t.kernel_size, strict=True)
             ):
@@ -1679,19 +1258,8 @@ def _bind(m: nn.Module, fn: Callable[..., torch.Tensor]) -> None:
     override(m, fn)
 
 
-def prepare_kernels(
-    model: nn.Module,
-    hacc: bool = True,
-    kernels: bool = True,
-    cutlass: bool | None = None,
-    *,
-    share_qkv_weights: bool = False,
-) -> torch.Tensor:
-    """In place: fp16 + channels_last weights, fused projections, fast forwards. Returns #convs on fp16-acc cuDNN.
-    kernels: conv / linear bias + activation (+ residual) as one custom epilogue kernel (s2m2_kernels.cu, compiled once)."""
-    if cutlass is None:
-        cutlass = hacc
-    _OPT.update(kern=kernels, hacc=hacc, cut=cutlass)
+def prepare_kernels(model: nn.Module, *, share_qkv_weights: bool = False) -> None:
+    """In place: fp16 + channels_last weights, fused projections, fast forwards."""
     model.half().to(memory_format=CL)
     for m in model.modules():
         if isinstance(m, nn.Linear):
@@ -1741,7 +1309,6 @@ def prepare_kernels(
             _bind(m, _upmask1_forward)
         elif (
             is_base(m, nn.AvgPool2d)
-            and kernels
             and m.kernel_size in (2, (2, 2))
             and m.stride in (2, (2, 2), None)
             and m.padding in (0, (0, 0))
@@ -1755,39 +1322,11 @@ def prepare_kernels(
                 delattr(m, "convr" + s)
     override(model, forward_fast, "forward_fast")
     _replace_tconvs(model)
-    n = 0
     for m in model.modules():
-        if (
-            is_base(m, nn.Conv2d)
-            and m.groups == 1
-            and all(d == 1 for d in m.dilation)
-            and m.padding_mode == "zeros"
-            and not isinstance(m.padding, str)
-        ):
+        if is_base(m, nn.Conv2d):
             m.weight.data = _cl(m.weight.data)
-            cast("Any", m)._b32 = None if m.bias is None else m.bias.float().contiguous()
-            cast("Any", m)._hacc = hacc
-            K, C, R, S = m.weight.shape
-            # fixed shape-class rule from bench/s2m2_cutlass_probe.py (no per-size choice): CUTLASS + fused epilogue
-            # beats cuDNN + separate pass for spatial convs with >= 256 in/out channels and for 1x1 convs (8-warp tile)
-            cast("Any", m)._cut = (
-                cutlass
-                and _CUT_CONV
-                and C % 8 == 0
-                and K % 8 == 0
-                and m.stride[0] == m.stride[1]
-                and K >= 128
-                and ((R * S > 1 and C >= 256 and K >= 256) or R * S == 1)
-            )
-            # 1x1 convs with a residual: CUTLASS + (bias, residual) epilogue beats cuDNN + a 3-operand pass
-            cast("Any", m)._cut_res = (
-                cutlass and _CUT_CONV and C % 8 == 0 and K % 8 == 0 and K >= 128 and R * S == 1 and m.stride[0] == 1
-            )
+            cast("Any", m)._b32 = None if m.bias is None else m.bias.float().contiguous()  # the GRU's
             override(m, _conv_forward)
-            n += 1
     device = next(model.parameters()).device
-    if kernels:
-        _K[0] = s2m2_kernels.load(device)
-    if cutlass:
-        _CUT[0] = s2m2_cutlass.load(device)
-    return n
+    cudnn_hacc.load(device)
+    _K[0], _GRU[0] = s2m2_kernels.load(device), gru_conv.load(device)

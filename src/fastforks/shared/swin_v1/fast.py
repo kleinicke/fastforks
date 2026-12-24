@@ -11,10 +11,8 @@ mask (upstream materialises it `[B * nW, nH, N, N]`, 100 MB per stage-1 block of
 The token stream also stays contiguous: upstream's `flatten(2).transpose(1, 2)` patch tokens made every stage-1
 residual add and LayerNorm read a transposed tensor.
 
-With `norm` (the `window_norm` kernels, fp16 CUDA): a block normalises straight into its zero-padded (and, shifted,
-rolled) windows and adds the window-ordered attention output to the residual inside its second LayerNorm (no gathers;
-a build without the shifted kernels keeps the gathers of the shifted blocks). The patch embedding's, patch merging's
-and stage outputs' LayerNorms run on `window_norm.layer_norm` too.
+With `norm` (the `torch_ln` kernels, fp16 CUDA): a block normalises straight into its zero-padded (and, shifted,
+rolled) windows and adds the window-ordered attention output to the residual inside its second LayerNorm (no gathers).
 
 With `attn` (the `swin_attn` kernel; fp16 CUDA, 12 x 12 windows, head dim 32): the window attention reads the bias table
 and computes the shift mask itself, so no `bias + mask` sum is materialised (fp32 accumulation, as SDPA's).
@@ -32,7 +30,7 @@ from typing import TYPE_CHECKING, Any
 import torch
 import torch.nn.functional as F
 
-from fastforks._core.patch import base_type, override
+from fastforks._core.patch import override
 from fastforks._core.upload import capture_uploads_active, retain_for_cuda_graph
 from fastforks.shared import sdpa
 
@@ -61,21 +59,13 @@ def fast(
         backbone: A `SwinTransformer`.
         sdpa_auto: The window attention's own `fastforks.shared.sdpa` priority list under `FASTFORKS_SDPA=auto`
             (`Runner.sdpa_auto`, for a model whose other attention keeps the runner's order); None: the runner's.
-        gemm: the fp16 blocks' GEMMs on `vit_gemm` (fp16 accumulation, as cuBLAS under `fp16_accumulate`): qkv and
-            projection with the bias in the epilogue (BiRefNet 1080p: 11.7 -> 10.0 ms), the MLP as fc1 with the GELU
-            in its epilogue and fc2 adding the residual in place. None: the modules'.
-        norm: `fastforks.kernels.window_norm` for the fp16 LayerNorms (fused with the window layout and the attention
-            residual add). None: the modules' LayerNorms.
+        gemm: the fp16 blocks' GEMMs on `vit_gemm`: qkv and projection with the bias in the epilogue (BiRefNet 1080p:
+            11.7 -> 10.0 ms), the MLP as fc1 with the GELU in its epilogue and fc2 adding the residual in place. None:
+            the modules'.
+        norm: `fastforks.kernels.torch_ln` for the blocks' fp16 LayerNorms, fused with the window layout and the
+            attention's residual add. None: the modules' LayerNorms.
         attn: `fastforks.kernels.swin_attn` for the window attention where it applies. None: SDPA.
     """
-    if norm is not None:  # the LayerNorms outside the blocks
-        embed, merges = getattr(backbone.patch_embed, "norm", None), [layer.downsample for layer in backbone.layers]
-        outs = [getattr(backbone, f"norm{i}", None) for i in getattr(backbone, "out_indices", ())]
-        for m in (embed, *(getattr(d, "norm", None) for d in merges), *outs):
-            if isinstance(m, torch.nn.LayerNorm) and m.weight is not None and m.bias is not None:
-                override(m, _norm_forward)
-                m._fast_norm = norm  # noqa: SLF001
-                m._fast_affine = None  # noqa: SLF001 - fp32 (weight, bias, eps), on the first call
     for layer in backbone.layers:
         override(layer, _layer_forward)
         for blk in layer.blocks:
@@ -87,7 +77,6 @@ def fast(
             exact_gelu = isinstance(act, torch.nn.GELU) and act.approximate == "none"
             blk._fast_gemm = gemm if exact_gelu else None  # noqa: SLF001
             blk._fast_norm = norm  # noqa: SLF001
-            blk._fast_affine = None  # noqa: SLF001 - fp32 (weight, bias, eps) of norm1 / norm2, on the first call
 
 
 class _Geometry:
@@ -174,14 +163,11 @@ def _block_forward(self: Any, x: torch.Tensor, mask_matrix: object = None) -> to
     g = _geometry(self.H, self.W, self.window_size, self.shift_size, x.device, x.dtype)
     attn, heads, n, ws = self.attn, self.attn.num_heads, self.window_size**2, self.window_size
     gemm = self._fast_gemm if x.dtype == torch.float16 else None
-    wn = self._fast_norm
-    if wn is not None and not (x.dtype == torch.float16 and x.is_cuda and x.is_contiguous() and wn.supported(c)):
-        wn = None
-    affine = None if wn is None else _affine(self)
-    # an older build without the shifted kernels: the shifted blocks keep the gathers
-    fused = wn is not None and affine is not None and (not self.shift_size or wn.shifts(x.device))
+    wn, x4 = self._fast_norm, x.view(b, self.H, self.W, c)
+    norm1, norm2 = ((m.weight, m.bias, m.eps) for m in (self.norm1, self.norm2))
+    fused = wn is not None and wn.fits_windows(x4, norm1) and wn.fits_windows(x4, norm2)
     if fused:  # LayerNorm straight into the zero-padded (rolled) windows
-        t = wn.layer_norm_windows(x.view(b, self.H, self.W, c), affine[0], ws, shift=self.shift_size).view(b, -1, c)
+        t = wn.layer_norm_windows(x4, norm1, ws, shift=self.shift_size).view(b, -1, c)
     else:
         t = self.norm1(x).index_select(1, g.to_windows)  # [B, nW * N, C]
         if g.padding.numel():
@@ -201,13 +187,8 @@ def _block_forward(self: Any, x: torch.Tensor, mask_matrix: object = None) -> to
     del q, k, v
     o = o.reshape(b, g.windows * n, c)  # o: [.., N, nH, Dh], the fused kernels' output layout
     o = attn.proj(o) if gemm is None else gemm.gemm(o, attn.proj.weight, attn.proj.bias)
-    if wn is not None and affine is not None:  # x + attention, and norm2 of it, in one pass
-        x4 = x.view(b, self.H, self.W, c)
-        if fused:
-            r, window, shift = o.view(-1, ws, ws, c), ws, self.shift_size
-        else:
-            r, window, shift = o.index_select(1, g.to_image).view(x4.shape), 0, 0
-        s, y = wn.add_layer_norm(x4, r, affine[1], window=window, shift=shift)
+    if fused:  # x + attention, and norm2 of it, in one pass
+        s, y = wn.add_layer_norm(x4, o.view(-1, ws, ws, c), norm2, window=ws, shift=self.shift_size)
         x, y = s.view(x.shape), y.view(x.shape)
     else:
         x = x + o.index_select(1, g.to_image)
@@ -218,32 +199,6 @@ def _block_forward(self: Any, x: torch.Tensor, mask_matrix: object = None) -> to
         return x + mlp(y)
     h = gemm.gemm(y, mlp.fc1.weight, mlp.fc1.bias, gelu=True)
     return gemm.gemm(h, mlp.fc2.weight, mlp.fc2.bias, res=x, out=x)  # x: this block's own sum
-
-
-def _norm_forward(self: Any, x: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - a LayerNorm
-    """`window_norm.layer_norm` of fp16 CUDA tokens (contiguous, as `F.layer_norm` makes them); else the module's."""
-    wn, c = self._fast_norm, x.shape[-1]
-    if x.dtype == torch.float16 and x.is_cuda and x.numel() and wn.supported(c) and self.normalized_shape == (c,):
-        x = x.contiguous()
-        if x.data_ptr() % 16 == 0:
-            a = self._fast_affine
-            if a is None:
-                a = self._fast_affine = (self.weight.float().contiguous(), self.bias.float().contiguous(), self.eps)
-            return wn.layer_norm(x, a)
-    return base_type(self).forward(self, x)
-
-
-def _affine(blk: Any) -> tuple[tuple[torch.Tensor, torch.Tensor, float], ...] | None:  # noqa: ANN401 - a SwinTransformerBlock
-    """`window_norm`'s fp32 (weight, bias, eps) of `norm1` and `norm2` (None: a norm without affine parameters)."""
-    a = blk._fast_affine  # noqa: SLF001
-    if a is None:
-        norms = (blk.norm1, blk.norm2)
-        if not all(isinstance(m, torch.nn.LayerNorm) and m.weight is not None and m.bias is not None for m in norms):
-            blk._fast_norm = None  # noqa: SLF001
-            return None
-        a = tuple((m.weight.float().contiguous(), m.bias.float().contiguous(), m.eps) for m in norms)
-        blk._fast_affine = a  # noqa: SLF001
-    return a
 
 
 def _attention(

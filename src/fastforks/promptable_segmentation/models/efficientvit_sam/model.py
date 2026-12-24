@@ -22,7 +22,7 @@ from fastforks._core.checkpoint import load_strict
 from fastforks._core.mlx_cast import to_float32
 from fastforks._optimize import optimize
 from fastforks.promptable_segmentation._runner import Forward, Runner
-from fastforks.shared import mlx_wrap
+from fastforks.shared import mlx_wrap, sam_decoder
 from fastforks.shared.cuda_graphs import GraphCache, SmallShapeGraphs
 from fastforks.shared.sam_prompt import decode, postprocess_masks, prepare, scale_prompts
 from fastforks.shared.sam_prompt.net.mask_decoder import MaskDecoder
@@ -233,19 +233,22 @@ def _linux_native_l1(ctx: Context) -> bool:
 class Kernels(_Sam):
     """Our kernels: fused fp16 convolutions and the LiteMLA linear-attention kernel (`fastforks._optimize`).
 
-    The linear 1x1 convs from 1024 and more channels accumulate in float32 (`fast.wide_points`). The prompt encoder
+    The linear 1x1 convs from 1024 and more channels sum exactly (`fast.wide_points`). The prompt encoder
     and mask decoder are launch-bound, so up to `GRAPH_PROMPTS` prompts of a repeated prompt layout replay a CUDA
     graph (`fastforks.shared.cuda_graphs`; `release_graphs()` frees its pool).
+    The decoder's transformer and upscaling run in float16 (`shared.sam_decoder`), except those of XL.
     """
 
     def __init__(self, ctx: Context) -> None:
-        """As `_Sam`, plus the float32-accumulate point convs and the prompt-decode graph cache."""
+        """As `_Sam`, plus the exact point convs and the prompt-decode graph cache."""
         super().__init__(ctx)
         net = self.trunk.net
         if not isinstance(net, fx.GraphModule):
             msg = "the kernels image encoder is not a traced graph"
             raise TypeError(msg)
         self.trunk.report["points"] = wide_points(net)
+        if ctx.params.input_size < 1024:  # noqa: PLR2004 - XL: 8 % of a call, but three times the error of the scores
+            sam_decoder.fuse(self.sam.prompt_encoder, self.sam.mask_decoder)
         self._defer_decoder = ctx.params.cuda_graphs and _linux_native_l1(ctx)
         # The ordinary eager call already prepares the fixed encoder and the exact decoder layout.
         warmup = not self._defer_decoder

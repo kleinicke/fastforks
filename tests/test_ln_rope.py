@@ -1,4 +1,4 @@
-"""`ln_rope`: 64-wide fp16 LayerNorm and FlexGlue's fused qkv split + q / k LayerNorm + rotary, bit-equal to PyTorch."""
+"""`ln_rope`: FlexGlue's fused qkv split + q / k LayerNorm + rotary, bit-equal to PyTorch."""
 
 import pytest
 import torch
@@ -14,17 +14,6 @@ def _require() -> None:
         ln_rope.load(torch.device("cuda"))
     except KernelUnavailableError:
         pytest.skip("ln_rope binary not built")
-
-
-@pytest.mark.gpu
-@pytest.mark.parametrize("rows", [1, 7, 4097])
-def test_layer_norm_bit_equal(rows: int) -> None:
-    _require()
-    g = torch.Generator(device="cuda").manual_seed(rows)
-    w, b = (torch.randn(64, device="cuda", generator=g).half() for _ in range(2))
-    for scale, shift in ((1.0, 0.0), (300.0, -100.0)):
-        x = (torch.randn(rows, 64, device="cuda", generator=g) * scale + shift).half()
-        assert torch.equal(ln_rope.layer_norm(x, w, b, 1e-5), F.layer_norm(x, (64,), w, b, 1e-5))
 
 
 @pytest.mark.gpu
@@ -49,10 +38,7 @@ def test_qkv_ln_rope_bit_equal(n: int, heads: int) -> None:
 
 @pytest.mark.gpu
 def test_rejects_unsupported() -> None:
-    x = torch.randn(4, 64, device="cuda").half()
     w = torch.ones(64, device="cuda").half()
-    with pytest.raises(ValueError, match="64"):
-        ln_rope.layer_norm(x[:, :32], w[:32], w[:32], 1e-5)
     with pytest.raises(ValueError, match="shapes"):
         ln_rope.qkv_ln_rope(
             torch.zeros(1, 4, 190, device="cuda").half(),

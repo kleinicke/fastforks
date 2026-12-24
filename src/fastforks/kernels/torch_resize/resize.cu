@@ -1,14 +1,17 @@
-// PyTorch-exact resizes of NCHW planes: the same float32 operations in the same order as ATen CUDA (torch 2.14), so
-// the outputs are bit-equal to F.interpolate(..., mode="bilinear", align_corners=False[, antialias=True]).
+// PyTorch's resizes: the same float32 operations in the same order as ATen CUDA (torch 2.14), so the outputs are
+// bit-equal to F.interpolate's.
 //
-// bilinear (`upsample_bilinear2d_out_frame`): src = max(scale * (dst + 0.5) - 0.5, 0) with one fma, the second tap
-// clamped at the border, the two rows with the low-index multiply-add contraction of ATen (fma(w0, a, w1 * b)).
-// `bl_norm_*` first maps every tap v to (v - lo) / den (per image, `minmax_h`), i.e. resizes a min-max normalised map
+// bilinear (`upsample_bilinear2d_out_frame`): src = max(scale * (dst + 0.5) - 0.5, 0) with one fma, or scale * dst
+// (align_corners); the second tap clamped at the border, the two rows with the low-index multiply-add contraction of
+// ATen (fma(w0, a, w1 * b); NHWC, its float32 channels-last kernel: the first row's is fma(w1, b, w0 * a)). nearest:
+// src = floor(dst * scale) or floor((dst + 0.5) * scale). bicubic (`cubic_*`, A = -0.75): 4 x 4 taps clamped at the
+// border, along x, then y.
+// `resize_norm_*` first map every tap v to (v - lo) / den (per image, `minmax_h`), i.e. resize a min-max normalised map
 // without writing it.
-// antialias (`upsample_gen2d_aa_out_frame`): per output index the triangle filter span and its normalised weights
-// (`aa_table`, as `_compute_weights`), then per pixel the rows of the span reduced along x (stored as the element
-// type, as ATen's shared buffer), then along y. `aa_*` can also write per-block maxima of each image (`part`) for a
-// following `norm_cl` (u2net: x / max(x), mean / std, fp16 channels-last network input).
+// antialias (`upsample_gen2d_aa_out_frame`): per output index the filter span and its normalised weights (`aa_table`,
+// as `_compute_weights`), then per pixel the rows of the span reduced along x (stored as the element type, as ATen's
+// shared buffer), then along y; in one launch (`aa_*`) or the rows in one before (`aa_rows_*`).
+// `avg_*`, `sum_*`: PyTorch's average pools with float32 sums.
 #include <cuda_fp16.h>
 #include <stdint.h>
 
@@ -37,8 +40,15 @@ __device__ __forceinline__ float nmin(float a, float b) { return (b < a || b != 
 
 // ---------------------------------------------------------------------------------------------------- bilinear
 
-__device__ __forceinline__ void taps(int o, int in, float r, int& i0, int& i1, float& l0, float& l1) {
-    float s = __fmaf_rn(r, (float)o + 0.5f, -0.5f);
+enum { ALIGN = 1, NEAREST = 2, EXACT = 4, NHWC = 8 };  // `mode` of the resizes (0: bilinear, align_corners=False)
+
+// the source indices of output index o and their weights
+__device__ __forceinline__ void taps(int o, int in, float r, int mode, int& i0, int& i1, float& l0, float& l1) {
+    if (mode >= NEAREST) {
+        i0 = i1 = min((int)floorf(__fmul_rn(mode == EXACT ? (float)o + 0.5f : (float)o, r)), in - 1);
+        return;
+    }
+    float s = mode == ALIGN ? __fmul_rn(r, (float)o) : __fmaf_rn(r, (float)o + 0.5f, -0.5f);
     s = s < 0.f ? 0.f : s;
     i0 = (int)s;
     i1 = i0 + (i0 < in - 1 ? 1 : 0);
@@ -46,55 +56,249 @@ __device__ __forceinline__ void taps(int o, int in, float r, int& i0, int& i1, f
     l0 = __fsub_rn(1.f, l1);
 }
 
-// rows strided over gridDim.x blocks of one row of threads (persistent: an image-sized grid of small tiles is bound by
-// block launches, 1024² -> 1080 x 1920 62 -> 20 us), planes over gridDim.y
-template <typename TI, typename TO, bool NORM>
-__device__ __forceinline__ void bl_impl(const TI* __restrict__ x, TO* __restrict__ y, const float* __restrict__ lo_den,
-                                        int planes, int C, int ih, int iw, int oh, int ow, float rh, float rw) {
-    long long in_plane = (long long)ih * iw, out_plane = (long long)oh * ow;
-    bool copy = ih == oh && iw == ow;  // ATen: a plain copy
-    for (int oy = blockIdx.x; oy < oh; oy += gridDim.x) {
-        int h0 = oy, h1 = oy;
-        float a0 = 1.f, a1 = 0.f;
-        if (!copy) taps(oy, ih, rh, h0, h1, a0, a1);
-        long long r0 = (long long)h0 * iw, r1 = (long long)h1 * iw;
-        for (int ox = threadIdx.x; ox < ow; ox += blockDim.x) {
-            int w0 = ox, w1 = ox;
-            float b0 = 1.f, b1 = 0.f;
-            if (!copy) taps(ox, iw, rw, w0, w1, b0, b1);
-            long long o = (long long)oy * ow + ox;
-            for (int p = blockIdx.y; p < planes; p += gridDim.y) {
-                const TI* q = x + p * in_plane;
-                float lo = 0.f, den = 1.f;
-                if (NORM) lo = lo_den[2 * (p / C)], den = lo_den[2 * (p / C) + 1];
-                if (copy) {
-                    float v = ld(q + o);
-                    if (NORM) v = __fdiv_rn(__fsub_rn(v, lo), den);
-                    y[p * out_plane + o] = cvt<TO>(v);
-                    continue;
-                }
-                float v00 = ld(q + r0 + w0), v01 = ld(q + r0 + w1), v10 = ld(q + r1 + w0), v11 = ld(q + r1 + w1);
-                if (NORM) {
-                    v00 = __fdiv_rn(__fsub_rn(v00, lo), den);
-                    v01 = __fdiv_rn(__fsub_rn(v01, lo), den);
-                    v10 = __fdiv_rn(__fsub_rn(v10, lo), den);
-                    v11 = __fdiv_rn(__fsub_rn(v11, lo), den);
-                }
-                float row0 = __fmaf_rn(b0, v00, __fmul_rn(b1, v01));
-                float row1 = __fmaf_rn(b0, v10, __fmul_rn(b1, v11));
-                y[p * out_plane + o] = cvt<TO>(__fmaf_rn(a0, row0, __fmul_rn(a1, row1)));
-            }
-        }
+// what one thread moves: 16 bytes of a channels-last map (8 halves, 4 floats), or one value
+__device__ __forceinline__ void get(const uint4* p, float (&v)[8]) {
+    const uint4 u = __ldg(p);
+    const __half2* h = reinterpret_cast<const __half2*>(&u);
+#pragma unroll
+    for (int i = 0; i < 4; ++i) {
+        const float2 f = __half22float2(h[i]);
+        v[2 * i] = f.x, v[2 * i + 1] = f.y;
     }
 }
+__device__ __forceinline__ void put(uint4* p, const float (&v)[8]) {
+    uint4 u;
+    __half2* h = reinterpret_cast<__half2*>(&u);
+#pragma unroll
+    for (int i = 0; i < 4; ++i) h[i] = __floats2half2_rn(v[2 * i], v[2 * i + 1]);
+    *p = u;
+}
+__device__ __forceinline__ void get(const float4* p, float (&v)[4]) {
+    const float4 u = __ldg(p);
+    v[0] = u.x, v[1] = u.y, v[2] = u.z, v[3] = u.w;
+}
+__device__ __forceinline__ void put(float4* p, const float (&v)[4]) { *p = make_float4(v[0], v[1], v[2], v[3]); }
+template <typename T>
+__device__ __forceinline__ void get(const T* p, float (&v)[1]) { v[0] = ld(p); }
+template <typename T>
+__device__ __forceinline__ void put(T* p, const float (&v)[1]) { *p = cvt<T>(v[0]); }
 
-#define BL_ARGS(TI, TO) \
-    const TI *x, TO *y, const float *lo_den, int planes, int C, int ih, int iw, int oh, int ow, float rh, float rw
-#define BL_CALL(TI, TO, NORM) bl_impl<TI, TO, NORM>(x, y, lo_den, planes, C, ih, iw, oh, ow, rh, rw)
-extern "C" __global__ void __launch_bounds__(256) bl_f(BL_ARGS(float, float)) { BL_CALL(float, float, false); }
-extern "C" __global__ void __launch_bounds__(256) bl_h(BL_ARGS(__half, __half)) { BL_CALL(__half, __half, false); }
-extern "C" __global__ void __launch_bounds__(256) bl_norm_h(BL_ARGS(__half, float)) { BL_CALL(__half, float, true); }
-extern "C" __global__ void __launch_bounds__(256) bl_norm_f(BL_ARGS(float, float)) { BL_CALL(float, float, true); }
+// Maps are `planes` of h x w pixels of `packs` Vs of N channels: a channels-last batch, or (one pack, N = 1) the planes
+// of an NCHW one. A block's threads take the packs of neighbouring pixels of an output row (x), which `cols` blocks
+// share, of every `groups`-th plane (y: several planes of short rows); an image-sized output is strided over the blocks
+// (small blocks launched once are bound by their launches, 1024² -> 1080 x 1920: 62 -> 20 us).
+// f(row, pack, first pixel, pixel step, first plane)
+template <typename F>
+__device__ __forceinline__ void rows(int oh, int packs, int cols, int groups, F f) {
+    const int side = blockDim.x / packs, planes = blockDim.y;
+    for (int j = blockIdx.x; j < oh * cols * (groups / planes); j += gridDim.x)
+        f(j / cols % oh, threadIdx.x % packs, j % cols * side + threadIdx.x / packs, cols * side,
+          j / cols / oh * planes + threadIdx.y);
+}
+
+// a thread's pixels of its row, in every plane it has; `setup` makes the x taps
+template <typename S, typename F>
+__device__ __forceinline__ void pixels(int ox, int ow, int step, int group, int planes, int groups, S setup, F pixel) {
+    if (planes <= groups)  // its own loop: ptxas unrolls it (2 x)
+        for (; ox < ow && group < planes; ox += step) setup(ox), pixel(ox, group);
+    else
+        for (; ox < ow; ox += step) {
+            setup(ox);
+            for (int p = group; p < planes; p += groups) pixel(ox, p);
+        }
+}
+
+// `lx`, `ly`: the maps' pixel strides in Vs (more than `packs`: channel slices of wider maps, as when the resize writes
+// into a concatenation); NORM: the taps are (v - lo) / den of their image of C planes
+#define RESIZE_ARGS                                                                                                   \
+    const float *lo_den, int C, int planes, int ih, int iw, int oh, int ow, int packs, int lx, int ly, int cols,      \
+        int groups, float rh, float rw, int mode
+template <int N, bool NORM, typename TI, typename TO>
+__device__ __forceinline__ void resize_impl(const TI* __restrict__ x, TO* __restrict__ y, RESIZE_ARGS) {
+    const bool nhwc = mode & NHWC;
+    mode &= ~NHWC;
+    const int plane = ih * iw * lx, out = oh * ow * ly;  // Vs of a plane: below 2^31, so 32-bit offsets in one
+    rows(oh, packs, cols, groups, [&](int oy, int pack, int ox, int step, int group) {
+        int h0, h1, w0, w1;
+        float a0, a1, b0, b1;
+        taps(oy, ih, rh, mode, h0, h1, a0, a1);
+        const int r0 = h0 * iw * lx + pack, r1 = h1 * iw * lx + pack;
+        auto pixel = [&](int ox, int p) {
+            const TI* q = x + (long long)p * plane;
+            TO* o = y + (long long)p * out + ((oy * ow + ox) * ly + pack);
+            auto at = [&](int i, float(&v)[N]) {
+                get(q + i, v);
+                if (NORM) v[0] = __fdiv_rn(__fsub_rn(v[0], lo_den[2 * (p / C)]), lo_den[2 * (p / C) + 1]);
+            };
+            float a[N], b[N], c[N], d[N];
+            at(r0 + (nhwc ? w1 : w0) * lx, a);  // ATen's: the first row's sum in the other order
+            if (mode < NEAREST) {
+                at(r0 + (nhwc ? w0 : w1) * lx, b);
+                at(r1 + w0 * lx, c);
+                at(r1 + w1 * lx, d);
+#pragma unroll
+                for (int i = 0; i < N; ++i)
+                    a[i] = __fmaf_rn(a0, __fmaf_rn(nhwc ? b1 : b0, a[i], __fmul_rn(nhwc ? b0 : b1, b[i])),
+                                     __fmul_rn(a1, __fmaf_rn(b0, c[i], __fmul_rn(b1, d[i]))));
+            }
+            put(o, a);
+        };
+        pixels(ox, ow, step, group, planes, groups, [&](int ox) { taps(ox, iw, rw, mode, w0, w1, b0, b1); }, pixel);
+    });
+}
+
+#define RESIZE(name, TI, TO, N, NORM)                                                                                 \
+    extern "C" __global__ void __launch_bounds__(256) name(const TI* x, TO* y, RESIZE_ARGS) {                         \
+        resize_impl<N, NORM>(x, y, lo_den, C, planes, ih, iw, oh, ow, packs, lx, ly, cols, groups, rh, rw, mode);     \
+    }
+RESIZE(resize_h8, uint4, uint4, 8, false)
+RESIZE(resize_f4, float4, float4, 4, false)
+RESIZE(resize_h, __half, __half, 1, false)
+RESIZE(resize_f, float, float, 1, false)
+RESIZE(resize_norm_h, __half, float, 1, true)
+RESIZE(resize_norm_f, float, float, 1, true)
+
+// ATen's cubic weights (`get_cubic_upsampling_coefficients`) of output index o, the first of its 4 inputs is i0
+__device__ __forceinline__ void cubic(int o, float r, int mode, int& i0, float (&c)[4]) {
+    const float A = -0.75f, s = mode & ALIGN ? __fmul_rn(r, (float)o) : __fmaf_rn(r, (float)o + 0.5f, -0.5f);
+    const float f = floorf(s), t = s - f, u = 1.f - t;
+    auto near = [&](float x) { return ((A + 2) * x - (A + 3)) * x * x + 1; };
+    auto far = [&](float x) { return ((A * x - 5 * A) * x + 8 * A) * x - 4 * A; };
+    i0 = (int)f - 1;
+    c[0] = far(t + 1.f), c[1] = near(t), c[2] = near(u), c[3] = far(u + 1.f);
+}
+
+template <int N, typename V>
+__device__ __forceinline__ void cubic_impl(const V* __restrict__ x, V* __restrict__ y, RESIZE_ARGS) {
+    const int plane = ih * iw * lx, out = oh * ow * ly;
+    rows(oh, packs, cols, groups, [&](int oy, int pack, int ox, int step, int group) {
+        int y0, x0;
+        float cy[4], cx[4];
+        cubic(oy, rh, mode, y0, cy);
+        auto pixel = [&](int ox, int p) {
+            const V* q = x + (long long)p * plane + pack;
+            float v[4][N], s[4][N];
+#pragma unroll
+            for (int k = 0; k < 4; ++k) {
+                const int row = min(max(y0 + k, 0), ih - 1) * iw;
+#pragma unroll
+                for (int j = 0; j < 4; ++j) get(q + (row + min(max(x0 + j, 0), iw - 1)) * lx, v[j]);
+#pragma unroll
+                for (int i = 0; i < N; ++i)
+                    s[k][i] = v[0][i] * cx[0] + v[1][i] * cx[1] + v[2][i] * cx[2] + v[3][i] * cx[3];
+            }
+#pragma unroll
+            for (int i = 0; i < N; ++i)
+                s[0][i] = s[0][i] * cy[0] + s[1][i] * cy[1] + s[2][i] * cy[2] + s[3][i] * cy[3];
+            put(y + (long long)p * out + ((oy * ow + ox) * ly + pack), s[0]);
+        };
+        pixels(ox, ow, step, group, planes, groups, [&](int ox) { cubic(ox, rw, mode, x0, cx); }, pixel);
+    });
+}
+
+#define CUBIC(name, V, N)                                                                                             \
+    extern "C" __global__ void __launch_bounds__(256) name(const V* x, V* y, RESIZE_ARGS) {                           \
+        cubic_impl<N>(x, y, lo_den, C, planes, ih, iw, oh, ow, packs, lx, ly, cols, groups, rh, rw, mode);            \
+    }
+CUBIC(cubic_h8, uint4, 8)
+CUBIC(cubic_f4, float4, 4)
+CUBIC(cubic_h, __half, 1)
+CUBIC(cubic_f, float, 1)
+
+// the inputs [a, b) of output p: AvgPool2d's (kernel k, stride s) or, k = 0, AdaptiveAvgPool2d's
+__device__ __forceinline__ void window(int p, int in, int out, int k, int s, int pad, int& a, int& b) {
+    a = k ? max(p * s - pad, 0) : (int)((long long)p * in / out);
+    b = k ? min(p * s - pad + k, in) : (int)(((long long)(p + 1) * in + out - 1) / out);
+}
+
+#define POOL_ARGS                                                                                                     \
+    int planes, int h, int w, int packs, int P, int Q, int cols, int groups, int kh, int kw, int sh, int sw, int ph,  \
+        int pw, int area
+#define POOL_PASS planes, h, w, packs, P, Q, cols, groups, kh, kw, sh, sw, ph, pw, area
+
+// average pools to P x Q (`area`: the divisor, 0: each window's inputs), small windows: a thread sums one, in ATen's
+// order
+template <int N, typename V>
+__device__ __forceinline__ void avg_impl(const V* __restrict__ x, V* __restrict__ y, POOL_ARGS) {
+    const int plane = h * w * packs, out = P * Q * packs;
+    rows(P, packs, cols, groups, [&](int oy, int pack, int ox, int step, int group) {
+        int y0, y1, x0, x1;
+        window(oy, h, P, kh, sh, ph, y0, y1);
+        const V* q = x + (long long)group * plane + (y0 * w * packs + pack);
+        V* o = y + (long long)group * out + (oy * Q * packs + pack);
+        for (; ox < Q; ox += step) {
+            window(ox, w, Q, kw, sw, pw, x0, x1);
+            const float n = (float)(area ? area : (y1 - y0) * (x1 - x0));
+            const V* row0 = q + x0 * packs;
+            V* po = o + ox * packs;
+            for (int p = group; p < planes; p += groups) {
+                float s[N], v[N];
+#pragma unroll
+                for (int i = 0; i < N; ++i) s[i] = 0.f;
+                const V* row = row0;
+                for (int r = y0; r < y1; ++r, row += w * packs)
+                    for (int c = 0; c < x1 - x0; ++c) {
+                        get(row + c * packs, v);
+#pragma unroll
+                        for (int i = 0; i < N; ++i) s[i] += v[i];
+                    }
+#pragma unroll
+                for (int i = 0; i < N; ++i) s[i] = __fdiv_rn(s[i], n);
+                put(po, s);
+                row0 += (long long)groups * plane, po += (long long)groups * out;
+            }
+        }
+    });
+}
+
+// few large windows: a warp sums one, a block has those of blockDim.y neighbouring packs
+template <int N, typename V>
+__device__ __forceinline__ void sum_impl(const V* __restrict__ x, V* __restrict__ y, POOL_ARGS) {
+    const int pack = blockIdx.x * blockDim.y + threadIdx.y;
+    if (pack >= packs) return;
+    int y0, y1, x0, x1;
+    window(blockIdx.y / Q, h, P, kh, sh, ph, y0, y1);
+    window(blockIdx.y % Q, w, Q, kw, sw, pw, x0, x1);
+    const int k = x1 - x0, dr = 32 / k, dc = 32 % k;
+    float s[N], v[4][N];
+#pragma unroll
+    for (int i = 0; i < N; ++i) s[i] = 0.f;
+    const V* in = x + (long long)blockIdx.z * (h * w * packs) + pack;
+    for (int r = y0 + threadIdx.x / k, c = x0 + threadIdx.x % k; r < y1;) {
+#pragma unroll
+        for (int u = 0; u < 4; ++u) {  // 4 loads in flight
+#pragma unroll
+            for (int i = 0; i < N; ++i) v[u][i] = 0.f;
+            if (r < y1) get(in + (r * w + c) * packs, v[u]);
+            r += dr, c += dc;
+            if (c >= x1) c -= k, ++r;
+        }
+#pragma unroll
+        for (int u = 0; u < 4; ++u)
+#pragma unroll
+            for (int i = 0; i < N; ++i) s[i] += v[u][i];
+    }
+#pragma unroll
+    for (int i = 0; i < N; ++i)
+        for (int o = 16; o; o >>= 1) s[i] += __shfl_xor_sync(0xffffffffu, s[i], o);
+    if (threadIdx.x) return;
+    const float n = (float)(area ? area : (y1 - y0) * k);
+#pragma unroll
+    for (int i = 0; i < N; ++i) s[i] = __fdiv_rn(s[i], n);
+    put(y + ((long long)blockIdx.z * P * Q + blockIdx.y) * packs + pack, s);
+}
+
+#define POOLS(s, V, N)                                                                                                \
+    extern "C" __global__ void __launch_bounds__(256) avg_##s(const V* x, V* y, POOL_ARGS) {                          \
+        avg_impl<N>(x, y, POOL_PASS);                                                                                 \
+    }                                                                                                                 \
+    extern "C" __global__ void __launch_bounds__(256) sum_##s(const V* x, V* y, POOL_ARGS) {                          \
+        sum_impl<N>(x, y, POOL_PASS);                                                                                 \
+    }
+POOLS(h8, uint4, 8)
+POOLS(f4, float4, 4)
+POOLS(h, __half, 1)
+POOLS(f, float, 1)
 
 // lo_den[2 b] = min, lo_den[2 b + 1] = max(max - min, tiny) of image b (n elements, contiguous); one block per image
 template <typename T>
@@ -173,19 +377,18 @@ extern "C" __global__ void __launch_bounds__(1024) minmax_f(const float* x, floa
     minmax_impl(x, lo_den, n, tiny);
 }
 
-// float32 bilinear output (oy, ox) of one plane q (ih x iw), as `bl_f` of q converted to float
+// float32 bilinear output (oy, ox) of one plane q (ih x iw), as `resize_f` of q converted to float
 template <typename TI>
 __device__ __forceinline__ float bl_at(const TI* __restrict__ q, int ih, int iw, int oh, int ow, float rh, float rw,
                                        int oy, int ox) {
     if (ih == oh && iw == ow) return ld(q + (long long)oy * iw + ox);
     int h0, h1, w0, w1;
     float a0, a1, b0, b1;
-    taps(oy, ih, rh, h0, h1, a0, a1);
-    taps(ox, iw, rw, w0, w1, b0, b1);
+    taps(oy, ih, rh, 0, h0, h1, a0, a1);
+    taps(ox, iw, rw, 0, w0, w1, b0, b1);
     const TI *r0 = q + (long long)h0 * iw, *r1 = q + (long long)h1 * iw;
-    float row0 = __fmaf_rn(b0, ld(r0 + w0), __fmul_rn(b1, ld(r0 + w1)));
-    float row1 = __fmaf_rn(b0, ld(r1 + w0), __fmul_rn(b1, ld(r1 + w1)));
-    return __fmaf_rn(a0, row0, __fmul_rn(a1, row1));
+    return __fmaf_rn(a0, __fmaf_rn(b0, ld(r0 + w0), __fmul_rn(b1, ld(r0 + w1))),
+                     __fmul_rn(a1, __fmaf_rn(b0, ld(r1 + w0), __fmul_rn(b1, ld(r1 + w1)))));
 }
 
 // min / max over the whole block, in every thread
@@ -285,10 +488,10 @@ __device__ __forceinline__ float cubic(float x) {
 }
 
 // span (xmin, xsize) and normalised weights of output index i: ATen's `_compute_weights_span` / `_compute_weights`
-// with the bilinear (triangle, `filt` 0) or bicubic (`filt` 1) filter. ATen's `center = scale * (i + 0.5)` (a double product, exact, rounded to float:
-// compiled as a float multiply) is contracted into `center -+ support` and `xmin - center` (one fma each), the `+ 0.5`
-// is added in double, and the fp16 weights are stored as half and divided by the half-rounded total (c10
-// `Half /= float`).
+// with the bilinear (triangle, `filt` 0) or bicubic (`filt` 1) filter. ATen's `center = scale * (i + 0.5)` (a double
+// product, exact, rounded to float: compiled as a float multiply) is contracted into `center -+ support` and
+// `xmin - center` (one fma each), the `+ 0.5` is added in double, and the fp16 weights are stored as half and divided by
+// the half-rounded total (c10 `Half /= float`).
 extern "C" __global__ void aa_table(float* __restrict__ w, int2* __restrict__ span, int in, int out, float scale,
                                     int interp, int half, int filt) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
@@ -321,67 +524,6 @@ extern "C" __global__ void aa_table(float* __restrict__ w, int2* __restrict__ sp
     span[i] = make_int2(xmin, xsize);
 }
 
-// out[p] (oh x ow) of in[p] (ih x iw), planes p = b * C + c; with `part`, also each block's max of every image
-// (part[b * blocks + block], blocks = gridDim.x * gridDim.y)
-template <typename T>
-__device__ __forceinline__ void aa_impl(const T* __restrict__ x, T* __restrict__ y, const float* __restrict__ wx,
-                                        const int2* __restrict__ sx, const float* __restrict__ wy,
-                                        const int2* __restrict__ sy, float* __restrict__ part, int B, int C, int ih,
-                                        int iw, int oh, int ow, int nx, int ny) {
-    int ox = blockIdx.x * blockDim.x + threadIdx.x, oy = blockIdx.y * blockDim.y + threadIdx.y;
-    bool ok = ox < ow && oy < oh;
-    int2 xs = make_int2(0, 0), ys = make_int2(0, 0);
-    const float *wxp = wx, *wyp = wy;
-    if (ok) {
-        xs = sx[ox];
-        ys = sy[oy];
-        wxp = wx + (long long)ox * nx;
-        wyp = wy + (long long)oy * ny;
-    }
-    long long in_plane = (long long)ih * iw, out_plane = (long long)oh * ow;
-    int tid = threadIdx.y * blockDim.x + threadIdx.x, nt = blockDim.x * blockDim.y;
-    __shared__ float red[32];
-    for (int b = 0; b < B; ++b) {
-        float m = __int_as_float(0xff800000);
-        if (ok) {
-            for (int c = 0; c < C; ++c) {
-                long long p = (long long)b * C + c;
-                const T* src = x + p * in_plane + (long long)ys.x * iw + xs.x;
-                float acc = 0.f;
-                for (int r = 0; r < ys.y; ++r) {
-                    const T* q = src + (long long)r * iw;
-                    float h = __fmul_rn(ld(q), wxp[0]);
-#pragma unroll 4
-                    for (int j = 1; j < xs.y; ++j) h = __fmaf_rn(ld(q + j), wxp[j], h);
-                    h = rnd<T>(h);
-                    acc = r == 0 ? __fmul_rn(h, wyp[0]) : __fmaf_rn(h, wyp[r], acc);  // float products, contracted
-                }
-                T o = cvt<T>(acc);
-                y[p * out_plane + (long long)oy * ow + ox] = o;
-                m = nmax(m, rnd<T>(acc));
-            }
-        }
-        if (part) {  // block max of image b
-            for (int o = 16; o; o >>= 1) m = nmax(m, __shfl_xor_sync(0xffffffffu, m, o));
-            if ((tid & 31) == 0) red[tid >> 5] = m;
-            __syncthreads();
-            if (tid < 32) {
-                m = tid < nt / 32 ? red[tid] : __int_as_float(0xff800000);
-                for (int o = 16; o; o >>= 1) m = nmax(m, __shfl_xor_sync(0xffffffffu, m, o));
-                if (tid == 0) part[(long long)b * gridDim.x * gridDim.y + blockIdx.y * gridDim.x + blockIdx.x] = m;
-            }
-            __syncthreads();
-        }
-    }
-}
-
-#define AA_ARGS(T)                                                                                                    \
-    const T *x, T *y, const float *wx, const int2 *sx, const float *wy, const int2 *sy, float *part, int B, int C,    \
-        int ih, int iw, int oh, int ow, int nx, int ny
-#define AA_CALL(T) aa_impl<T>(x, y, wx, sx, wy, sy, part, B, C, ih, iw, oh, ow, nx, ny)
-extern "C" __global__ void __launch_bounds__(256) aa_f(AA_ARGS(float)) { AA_CALL(float); }
-extern "C" __global__ void __launch_bounds__(256) aa_h(AA_ARGS(__half)) { AA_CALL(__half); }
-
 // u2net input: fp16 channels-last [B, H, W, 3] of ((x / max(m, tiny)) - mean[c]) / std[c] (x float32 NCHW, 3
 // channels, m = max over the `blocks` partial maxima of the image)
 extern "C" __global__ void __launch_bounds__(256) norm_cl(const float* __restrict__ x, const float* __restrict__ part,
@@ -407,65 +549,90 @@ extern "C" __global__ void __launch_bounds__(256) norm_cl(const float* __restric
     o[2] = __float2half_rn(__fdiv_rn(__fsub_rn(__fdiv_rn(q[2 * hw], m), m2), s2));
 }
 
-// classification input (`resize_crop` + `scale`): the [top, top + oh) x [left, left + ow) window of the antialiased
-// resize (tables of the full resize) of float32 RGB NCHW x, clamped to [0, 1] (flags & 1, torch.clamp: NaN kept),
-// then times `mul` (flags & 2) or (v - mean[c]) / std[c] (flags & 4); float32 NCHW [B, 3, oh, ow], planes over z.
-// With `t` (`aa_rows`: the x pass of input rows [r0, r0 + R) at the window's columns), only the y pass is left.
-extern "C" __global__ void __launch_bounds__(256) aa_crop(const float* __restrict__ x, const float* __restrict__ t,
-                                                          float* __restrict__ y, const float* __restrict__ wx,
-                                                          const int2* __restrict__ sx, const float* __restrict__ wy,
-                                                          const int2* __restrict__ sy, int ih, int iw, int oh, int ow,
-                                                          int top, int left, int nx, int ny, int r0, int R, int flags,
-                                                          float mul, float m0, float m1, float m2, float s0, float s1,
-                                                          float s2) {
-    int ox = blockIdx.x * blockDim.x + threadIdx.x, oy = blockIdx.y * blockDim.y + threadIdx.y;
-    if (ox >= ow || oy >= oh) return;
-    int2 ys = sy[oy + top];
-    const float* wyp = wy + (long long)(oy + top) * ny;
-    long long p = blockIdx.z;
-    float acc = 0.f;
-    if (t) {
-        const float* q = t + (p * R + ys.x - r0) * ow + ox;
-        for (int r = 0; r < ys.y; ++r) {
-            float h = q[(long long)r * ow];
-            acc = r == 0 ? __fmul_rn(h, wyp[0]) : __fmaf_rn(h, wyp[r], acc);
+// the [top, top + oh) x [left, left + ow) window of the antialiased resize (tables of the full resize) of every plane
+// of x (over z), then its value map: clamped to [0, 1] (flags & 1, torch.clamp: NaN kept), times `mul` (flags & 2),
+// (v - mean[c]) / std[c] (flags & 4, RGB). With `t` (`aa_rows_*`: the x pass of input rows [r0, r0 + R) at the
+// window's columns), only the y pass is left. `part`: each block's maximum, [plane][block]
+template <typename T>
+__device__ __forceinline__ void aa_impl(const T* __restrict__ x, const T* __restrict__ t, T* __restrict__ y,
+                                        const float* __restrict__ wx, const int2* __restrict__ sx,
+                                        const float* __restrict__ wy, const int2* __restrict__ sy,
+                                        float* __restrict__ part, int ih, int iw, int oh, int ow, int top, int left,
+                                        int nx, int ny, int r0, int R, int flags, float mul, float m0, float m1,
+                                        float m2, float s0, float s1, float s2) {
+    const int ox = blockIdx.x * blockDim.x + threadIdx.x, oy = blockIdx.y * blockDim.y + threadIdx.y;
+    const long long p = blockIdx.z;
+    float lo = 0.f, hi = __int_as_float(0xff800000);
+    if (ox < ow && oy < oh) {
+        const int2 ys = sy[oy + top];
+        const float* wyp = wy + (long long)(oy + top) * ny;
+        float acc = 0.f;
+        if (t) {
+            const T* q = t + (p * R + ys.x - r0) * ow + ox;
+            for (int r = 0; r < ys.y; ++r) {
+                const float h = ld(q + (long long)r * ow);
+                acc = r == 0 ? __fmul_rn(h, wyp[0]) : __fmaf_rn(h, wyp[r], acc);
+            }
+        } else {
+            const int2 xs = sx[ox + left];
+            const float* wxp = wx + (long long)(ox + left) * nx;
+            const T* q = x + (p * ih + ys.x) * iw + xs.x;
+            for (int r = 0; r < ys.y; ++r, q += iw) {
+                float h = __fmul_rn(ld(q), wxp[0]);
+                for (int j = 1; j < xs.y; ++j) h = __fmaf_rn(ld(q + j), wxp[j], h);
+                h = rnd<T>(h);
+                acc = r == 0 ? __fmul_rn(h, wyp[0]) : __fmaf_rn(h, wyp[r], acc);  // float products, contracted
+            }
         }
-    } else {
-        int2 xs = sx[ox + left];
-        const float* wxp = wx + (long long)(ox + left) * nx;
-        const float* src = x + p * ih * iw + (long long)ys.x * iw + xs.x;
-        for (int r = 0; r < ys.y; ++r) {
-            const float* q = src + (long long)r * iw;
-            float h = __fmul_rn(__ldg(q), wxp[0]);
-            for (int j = 1; j < xs.y; ++j) h = __fmaf_rn(__ldg(q + j), wxp[j], h);
-            acc = r == 0 ? __fmul_rn(h, wyp[0]) : __fmaf_rn(h, wyp[r], acc);
+        if (flags) acc = rnd<T>(acc);
+        if ((flags & 1) && acc == acc) acc = fminf(fmaxf(acc, 0.f), 1.f);
+        if (flags & 2) acc = __fmul_rn(acc, mul);
+        if (flags & 4) {
+            const int c = (int)(p % 3);
+            const float m = c == 0 ? m0 : c == 1 ? m1 : m2, sd = c == 0 ? s0 : c == 1 ? s1 : s2;
+            acc = __fdiv_rn(__fsub_rn(acc, m), sd);
         }
+        y[(p * oh + oy) * ow + ox] = cvt<T>(acc);
+        hi = rnd<T>(acc);
     }
-    int c = (int)(p % 3);
-    if ((flags & 1) && acc == acc) acc = fminf(fmaxf(acc, 0.f), 1.f);
-    if (flags & 2) acc = __fmul_rn(acc, mul);
-    if (flags & 4) {
-        float m = c == 0 ? m0 : c == 1 ? m1 : m2, sd = c == 0 ? s0 : c == 1 ? s1 : s2;
-        acc = __fdiv_rn(__fsub_rn(acc, m), sd);
-    }
-    y[p * oh * ow + (long long)oy * ow + ox] = acc;
+    if (!part) return;
+    block_minmax(lo, hi);
+    if (threadIdx.x == 0 && threadIdx.y == 0)
+        part[(p * gridDim.y + blockIdx.y) * gridDim.x + blockIdx.x] = hi;
 }
 
-// the x pass of `aa_crop`: t[p, r, ox] = the span sum of input row r0 + r at output column left + ox (as ATen's row
+// the x pass of `aa_impl`: t[p, r, ox] = the span sum of input row r0 + r at output column left + ox (as ATen's row
 // sums: first product, then fmas in tap order)
-extern "C" __global__ void __launch_bounds__(256) aa_rows(const float* __restrict__ x, float* __restrict__ t,
-                                                          const float* __restrict__ wx, const int2* __restrict__ sx,
-                                                          int ih, int iw, int ow, int left, int nx, int r0, int R) {
-    int ox = blockIdx.x * blockDim.x + threadIdx.x, r = blockIdx.y * blockDim.y + threadIdx.y;
+template <typename T>
+__device__ __forceinline__ void aa_rows_impl(const T* __restrict__ x, T* __restrict__ t, const float* __restrict__ wx,
+                                             const int2* __restrict__ sx, int ih, int iw, int ow, int left, int nx,
+                                             int r0, int R) {
+    const int ox = blockIdx.x * blockDim.x + threadIdx.x, r = blockIdx.y * blockDim.y + threadIdx.y;
     if (ox >= ow || r >= R) return;
-    long long p = blockIdx.z;
-    int2 xs = sx[ox + left];
+    const long long p = blockIdx.z;
+    const int2 xs = sx[ox + left];
     const float* wxp = wx + (long long)(ox + left) * nx;
-    const float* q = x + (p * ih + r0 + r) * iw + xs.x;
-    float h = __fmul_rn(__ldg(q), wxp[0]);
-    for (int j = 1; j < xs.y; ++j) h = __fmaf_rn(__ldg(q + j), wxp[j], h);
-    t[(p * R + r) * ow + ox] = h;
+    const T* q = x + (p * ih + r0 + r) * iw + xs.x;
+    float h = __fmul_rn(ld(q), wxp[0]);
+    for (int j = 1; j < xs.y; ++j) h = __fmaf_rn(ld(q + j), wxp[j], h);
+    t[(p * R + r) * ow + ox] = cvt<T>(h);
 }
+
+#define AA_KERNELS(s, T)                                                                                              \
+    extern "C" __global__ void __launch_bounds__(256) aa_##s(                                                         \
+        const T* x, const T* t, T* y, const float* wx, const int2* sx, const float* wy, const int2* sy, float* part,  \
+        int ih, int iw, int oh, int ow, int top, int left, int nx, int ny, int r0, int R, int flags, float mul,       \
+        float m0, float m1, float m2, float s0, float s1, float s2) {                                                 \
+        aa_impl(x, t, y, wx, sx, wy, sy, part, ih, iw, oh, ow, top, left, nx, ny, r0, R, flags, mul, m0, m1, m2, s0,  \
+                s1, s2);                                                                                              \
+    }                                                                                                                 \
+    extern "C" __global__ void __launch_bounds__(256) aa_rows_##s(const T* x, T* t, const float* wx, const int2* sx,  \
+                                                                  int ih, int iw, int ow, int left, int nx, int r0,   \
+                                                                  int R) {                                            \
+        aa_rows_impl(x, t, wx, sx, ih, iw, ow, left, nx, r0, R);                                                      \
+    }
+AA_KERNELS(f, float)
+AA_KERNELS(h, __half)
 
 // Pillow's two fixed-point passes (bilinear / bicubic taps of `pil_resize.pil_passes`) in one launch from uint8 RGB
 // levels: the RT-DETR family input. src: uint8 [B, 3, H, W]. Pass one along y if v1 (taps i1 / w1 per output row), else

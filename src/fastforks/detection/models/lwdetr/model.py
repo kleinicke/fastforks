@@ -15,16 +15,17 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import torch
+import torch.nn.functional as F
 
-from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import is_base, override
 from fastforks._core.preprocess import resize_levels
 from fastforks._core.upload import device_tensor
+from fastforks._optimize.conv_ops import GELU, SILU, linear
 from fastforks.detection._runner import Forward, Runner, split_kept
 from fastforks.kernels import cudnn_hacc
 from fastforks.shared import mlx_wrap
 from fastforks.shared.bn_fold import fuse_conv_bn
-from fastforks.shared.cuda_graphs import GraphCache
+from fastforks.shared.cuda_graphs import plan_graphs
 from fastforks.shared.seginfer import pretrained
 
 from .params import MEAN, STD, UNUSED_IDS, Params  # noqa: F401
@@ -189,25 +190,60 @@ class Portable(Runner):
         )
 
 
-class Kernels(Portable):
-    """float16, fp16-accumulate convs (`cudnn_hacc`) and GEMMs; network + top-k replay from a CUDA graph per shape."""
+def _conv_layer(m: Any, x: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - a `LwDetrConvNormLayer`, its norm folded
+    act = cudnn_hacc.act_code(m.activation) or SILU  # transformers has a SiLU class of its own
+    return cudnn_hacc.module_conv(m.conv, x, act=act)
 
-    module = Runner.module  # fp16-accumulate GEMMs are a cuBLAS mode, not an exportable operator
+
+def _c2f_layer(m: Any, x: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - a `LwDetrC2FLayer`
+    """Its forward without the copy to channels-first maps."""
+    maps = list(m.conv1(x).split(m.hidden_channels, 1))
+    for block in m.bottlenecks:
+        maps.append(block(maps[-1]))
+    return m.conv2(torch.cat(maps, 1))
+
+
+def _vit_layer(m: Any, x: torch.Tensor, **_: object) -> torch.Tensor:  # noqa: ANN401 - a `LwDetrViTLayer`
+    """Its forward with GELU and the shortcuts inside the GEMMs (`_fuse_vit_layer`: the scales are in the weights)."""
+    a, mlp, y = m.attention, m.intermediate, m.layernorm_before(x)
+    if not m.window:
+        y = y.reshape(len(x) // m.num_windows, -1, x.shape[-1])
+    qkv = linear(y, a.qkv_weight, a.qkv_bias, every=True).unflatten(-1, (3, -1, a.head_dim)).transpose(1, 3)
+    y = F.scaled_dot_product_attention(*qkv.unbind(2)).transpose(1, 2).reshape(x.shape)
+    x = linear(y, a.o_proj.weight, a.o_proj.bias, x, every=True)
+    y = linear(m.layernorm_after(x), mlp.fc1.weight, mlp.fc1.bias, act=GELU, every=True)
+    return linear(y, mlp.fc2.weight, mlp.fc2.bias, x, every=True)
+
+
+def _fuse_vit_layer(m: Any) -> None:  # noqa: ANN401 - a `LwDetrViTLayer`
+    a, parts = m.attention, (m.attention.q_proj, m.attention.k_proj, m.attention.v_proj)
+    bias = [p.weight.new_zeros(len(p.weight)) if p.bias is None else p.bias for p in parts]  # none for the keys
+    a.register_buffer("qkv_weight", torch.cat([p.weight for p in parts]), persistent=False)
+    a.register_buffer("qkv_bias", torch.cat(bias), persistent=False)
+    del a.q_proj, a.k_proj, a.v_proj
+    for fc, gamma in ((a.o_proj, m.gamma_1), (m.intermediate.fc2, m.gamma_2)):
+        fc.weight.data, fc.bias.data = fc.weight * gamma[:, None], fc.bias * gamma
+    override(m, _vit_layer)
+
+
+class Kernels(Portable):
+    """float16, fused convs (`cudnn_hacc`) and GEMMs; network + top-k replay from a CUDA graph per shape."""
+
+    module = Runner.module  # the fused GEMMs are not exportable
 
     def __init__(self, ctx: Context) -> None:
         """Build the network, route its convolutions (groups 1) through `cudnn_hacc`, set up the graph cache."""
         super().__init__(ctx)
         cudnn_hacc.load(ctx.device)
-        for m in self.net.modules():
-            if is_base(m, torch.nn.Conv2d) and m.groups == 1 and m.padding_mode == "zeros" and m.padding != "same":
-                m.weight.data = m.weight.data.contiguous(memory_format=torch.channels_last)
-                override(m, cudnn_hacc.module_conv)
-        after = cudnn_hacc.capture_after()
-        self.graphs = (
-            GraphCache(self._eager, graphs=1, capture_after=after, capture_warmup=cudnn_hacc.BUILD_AFTER > 0)
-            if ctx.params.cuda_graphs
-            else None
-        )
+        cudnn_hacc.route_convs(self.net.modules())
+        for m in list(self.net.modules()):
+            if hasattr(m, "gamma_1"):
+                _fuse_vit_layer(m)
+            elif is_base(getattr(m, "conv", None), torch.nn.Conv2d) and hasattr(m, "activation"):
+                override(m, _conv_layer)
+            elif hasattr(m, "bottlenecks"):
+                override(m, _c2f_layer)
+        self.graphs = plan_graphs(self._eager, cudnn_hacc.capture_after(), enabled=ctx.params.cuda_graphs)
 
     def _eager(self, x: torch.Tensor) -> tuple[torch.Tensor, ...]:
         """Normalisation, network and top-k selection of `square`'s `x`, the graph's forward.
@@ -216,8 +252,7 @@ class Kernels(Portable):
         measured 0.1 ms at best, for up to 48 MiB more reserved. The normalisation takes the one `size` x `size` shape
         and so costs the graph only its float32 input.
         """
-        with fp16_accumulate():
-            return self.select(*self.net(self.normalise(x)))
+        return self.select(*self.net(self.normalise(x)))
 
     def _selected(self, x: torch.Tensor) -> tuple[torch.Tensor, ...]:
         out = None if self.graphs is None else self.graphs.run((x.device, x.dtype, tuple(x.shape)), x)

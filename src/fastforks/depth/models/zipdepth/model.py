@@ -10,7 +10,7 @@ conv + batch norm folded into single convolutions).
 
 `kernels`: eagerly the fp16 call is bound by its ~200 kernel launches (about 1.2 ms of GPU work, 5-7 ms per call on
 Windows); the whole call replays from a CUDA graph, with the conv + ReLU pairs as fused `fvm_conv` kernels (another
-12 % inside the graph). cuDNN fp16-accumulate plans (`cudnn_hacc`) were 10 % slower than cuDNN's own fp16 convolutions.
+12 % inside the graph).
 """
 
 from __future__ import annotations
@@ -121,9 +121,6 @@ class _GraphMlx(Portable):
         return _restore(self._mlx(_prepare(self.ctx, image)), image.shape[-2:])
 
 
-_RELU = 1  # fixed: the fused conv epilogue's ReLU code (`fastforks._optimize.conv_ops`)
-
-
 def _dense(c: torch.nn.Conv2d) -> torch.Tensor:
     """The fp32 weight of a (grouped) 1x1 convolution as a dense `[O, I, 1, 1]` block-diagonal weight."""
     g, o, i = c.groups, c.out_channels, c.in_channels // c.groups
@@ -177,10 +174,12 @@ class _Fusion(torch.nn.Module):
     """
 
     def __init__(self, m: UltraLightFusion) -> None:
+        from fastforks._optimize.conv_ops import RELU  # noqa: PLC0415 - kernels mode only
+
         super().__init__()
         s, t = _bn_affine(m.bn)
         self.low = _FusedConv(_dense(m.proj_low) * s.view(-1, 1, 1, 1), None, 0)
-        self.high = _FusedConv(_dense(m.proj_high) * s.view(-1, 1, 1, 1), t, _RELU)
+        self.high = _FusedConv(_dense(m.proj_high) * s.view(-1, 1, 1, 1), t, RELU)
 
     def forward(self, x_high: torch.Tensor, x_low: torch.Tensor) -> torch.Tensor:
         up = F.interpolate(self.low(x_low), size=x_high.shape[2:], mode="bilinear", align_corners=False)
@@ -231,22 +230,22 @@ class _CrossScale(torch.nn.Module):
         self.down = _FusedConv(_dense(m.high_to_low) * 0.3, None, 0)
 
     def forward(self, x_high: torch.Tensor, x_low: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-        from fastforks._optimize.conv_ops import avgpool  # noqa: PLC0415 - loads fvm_conv (kernels mode only)
-
         up = self.up(F.interpolate(x_low, size=x_high.shape[2:], mode="nearest"), x_high)
-        return up, self.down(avgpool(x_high, (2, 2), (2, 2), (0, 0)), x_low)
+        return up, self.down(F.avg_pool2d(x_high, 2), x_low)
 
 
 def _kernelize(net: ZipDepth) -> None:
     """Swap the fused fp32 network's blocks for their `fvm_conv` forms (before `pure_half`, which converts them)."""
+    from fastforks._optimize.conv_ops import RELU  # noqa: PLC0415 - kernels mode only
+
     enc, dec = net.encoder, net.decoder
     stem = enc.stem_half.conv  # 3 input channels, padded to the 8 of `input_nhwc8`
     w = F.pad(stem.weight.detach().float(), (0, 0, 0, 0, 0, 8 - stem.in_channels))
-    enc.set_submodule("stem_half", _FusedConv(w, stem.bias, _RELU, cast("tuple[int, int]", stem.padding), stem.stride))
+    enc.set_submodule("stem_half", _FusedConv(w, stem.bias, RELU, cast("tuple[int, int]", stem.padding), stem.stride))
     for m in list(net.modules()):
         c, act = getattr(m, "conv", None), getattr(m, "act", None)
         if isinstance(m, _Fused) and isinstance(c, torch.nn.Conv2d) and isinstance(act, torch.nn.ReLU):
-            m.set_submodule("conv", _FusedConv.of(c, _RELU))
+            m.set_submodule("conv", _FusedConv.of(c, RELU))
             m.act = torch.nn.Identity()
     for i, b in enumerate(enc.stage2):
         if isinstance(b, MinimalMultiScale):

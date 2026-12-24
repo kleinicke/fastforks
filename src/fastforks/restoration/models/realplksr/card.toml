@@ -38,7 +38,7 @@ mlx_dtypes = ["float32", "float16"]
 [modes.kernels]
 mlx_kernels = ["conv_mlx", "graph_mlx"]  # the hand-written MLX network (both modes): Winograd F(4,3) 3x3 convolutions, Mish, GroupNorm statistics
 mlx_dtypes = ["float32", "float16"]
-kernels = ["cudnn_hacc"]  # fp16-accumulate convolutions, channels-last
+kernels = ["cudnn_hacc", "fvm_conv"]  # fused convolutions, channels-last
 
 [[papers]]
 title = "Partial Large Kernel CNNs for Efficient Super-Resolution"

@@ -12,7 +12,6 @@ from typing import TYPE_CHECKING, Any, cast
 import torch
 import torch.nn.functional as F
 
-from fastforks._core.half import fp16_accumulate, graph_sized
 from fastforks._core.layout import sdpa_mask
 from fastforks._core.runner import Runner
 from fastforks.shared import libnet
@@ -24,7 +23,6 @@ if TYPE_CHECKING:
 # CUDA graphs while the call is launch bound or close to it: up to this many input pixels (batch x H x W)
 _GRAPH_PIXELS = 1 << 20  # fixed: batch <= 20 at 224, <= 7 at 384, <= 4 at 512 (as ConvNeXt; not tuned per family)
 _GRAPHS = 4  # fixed: graph cache policy (the crop is fixed, so a key is a batch size)
-_GELU = 5  # fixed: fvm activation code
 _IN_CHANNELS = 8  # fixed: `input_nhwc8` pads the image's channels to 8
 
 _Conv = tuple[torch.Tensor, torch.Tensor, list[int], list[int]]  # weight, bias, stride, padding
@@ -69,12 +67,11 @@ def _block(blk: Any, dev: torch.device) -> tuple[Any, ...]:  # noqa: ANN401 - a 
 class Kernels(Runner):
     """fvm_conv kernels on fp16 channels-last activations, the head in float32.
 
-    Patch embedding, MBConv and patch-merging convolutions as fused CUTLASS convolutions (bias + GELU, and the MBConv
-    residual, in the epilogue) and fvm depthwise convolutions; in the attention blocks the qkv / projection / MLP
-    GEMMs as fused GEMMs (bias + GELU or residual in the epilogue; cuBLAS for GEMMs of at most 600 rows,
-    `graph_sized`), attention as `scaled_dot_product_attention` with the gathered bias table, the local depthwise
-    convolution on the token map without a layout copy. Calls of up to `_GRAPH_PIXELS` replay a CUDA graph per batch
-    size, captured on its second call.
+    Patch embedding, MBConv and patch-merging convolutions as fused convolutions (bias + GELU, and the
+    MBConv residual, in the epilogue) and fvm depthwise convolutions; in the attention blocks the qkv / projection /
+    MLP GEMMs as fused GEMMs (bias + GELU or residual in the epilogue), attention as `scaled_dot_product_attention`
+    with the gathered bias table, the local depthwise convolution on the token map without a layout copy. Calls of
+    up to `_GRAPH_PIXELS` replay a CUDA graph per batch size, captured on its second call.
     """
 
     batch = None
@@ -123,11 +120,11 @@ class Kernels(Runner):
     def _forward(self, image: torch.Tensor) -> torch.Tensor:
         """Normalised `[B, 3, H, W]` float32 -> logits `[B, classes]` float32."""
         ops = self.ops
-        x = self._cv(self._cv(ops.input_nhwc8(image), self.embed[0], _GELU), self.embed[1], 0)
+        x = self._cv(self._cv(ops.input_nhwc8(image), self.embed[0], ops.GELU), self.embed[1], 0)
         for c1, c2, c3 in self.mbconvs:
-            x = self._cv(self._cv(self._cv(x, c1, _GELU), c2, _GELU), c3, _GELU, res=x)
+            x = self._cv(self._cv(self._cv(x, c1, ops.GELU), c2, ops.GELU), c3, ops.GELU, res=x)
         for (d1, d2, d3), ws, heads, blocks in self.stages:
-            x = self._cv(self._cv(self._cv(x, d1, _GELU), d2, _GELU), d3, 0)
+            x = self._cv(self._cv(self._cv(x, d1, ops.GELU), d2, ops.GELU), d3, 0)
             x = x.permute(0, 2, 3, 1)  # [B, H, W, C]: a view of the channels-last map
             b, h, w, c = x.shape
             if h % ws or w % ws:
@@ -143,7 +140,7 @@ class Kernels(Runner):
                     x = x + t.view(b, nh, nw, ws, ws, c).transpose(2, 3).reshape(b, h, w, c)
                 x = self._cv(x.permute(0, 3, 1, 2), blk[4], 0).permute(0, 2, 3, 1)
                 nm, fc1, fc2 = blk[5:]
-                t = ops.lin(F.layer_norm(x, (c,), nm[0], nm[1], self.eps), fc1[0], fc1[1], act=_GELU)
+                t = ops.lin(F.layer_norm(x, (c,), nm[0], nm[1], self.eps), fc1[0], fc1[1], act=ops.GELU)
                 x = ops.lin(t, fc2[0], fc2[1], res=x)
             x = x.permute(0, 3, 1, 2)
         nw_, nb_, fw, fb = self.head
@@ -156,8 +153,7 @@ class Kernels(Runner):
 
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """Logits `[B, classes]` of a transformed batch (a CUDA graph replay for small repeated batches)."""
-        # `graph_sized` for every call, eager or captured, so the two agree
-        with torch.autocast("cuda", enabled=False), fp16_accumulate(), graph_sized():
+        with torch.autocast("cuda", enabled=False):
             return {"logits": self._graphs(image)}
 
 

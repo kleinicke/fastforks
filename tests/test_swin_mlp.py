@@ -6,7 +6,11 @@ import torch
 from torch import nn
 
 from fastforks._core.half import fp16_accumulate
+from fastforks.kernels import swin_mlp
 from fastforks.shared.swin_sr import fused_mlp
+
+SMALLEST = min(swin_mlp._smem(warps, int(name.rsplit("_", 1)[1])) for name, warps in swin_mlp.CONFIGS.items())
+"""Shared memory of the smallest block: none fits Turing."""
 
 
 class _Mlp(nn.Module):
@@ -42,7 +46,8 @@ def _reference(block: _Block, x: torch.Tensor, *, post: bool) -> torch.Tensor:
     [(144, False), (180, False), (212, False), (240, False), (244, False), (276, False), (308, False), (180, True)],
 )
 @torch.inference_mode()
-def test_fused_mlp_matches_module_path(c: int, post: bool) -> None:  # noqa: FBT001 - parametrized
+def test_fused_mlp_matches_module_path(c: int, post: bool, block_memory) -> None:  # noqa: FBT001 - parametrized
+    block_memory(SMALLEST)
     torch.manual_seed(c)
     block = _Block(c).cuda().half().eval()
     x = torch.randn(2, 1037, c, device="cuda").half()  # 2074 rows: not a multiple of any block's rows
@@ -64,11 +69,12 @@ def test_fused_mlp_matches_module_path(c: int, post: bool) -> None:  # noqa: FBT
 @pytest.mark.gpu
 @pytest.mark.parametrize("terms", ["add", "add+add2", "add+padded", "add+padded+gate", "add, post"])
 @torch.inference_mode()
-def test_folded_residual_matches_separate_adds(terms: str) -> None:
+def test_folded_residual_matches_separate_adds(terms: str, block_memory) -> None:
     """The attention projection and HAT's scaled convolution (`add`, `add2`) summed in the kernel's load: bit-equal to
     the separate fp16 adds before the kernel, written into `add`, the block input only read; `add2` also with padded
     rows (HAT-x4: 180 of 184 channels) and gated per batch and channel (HAT's channel attention, rounded as
     `add2 * gate`), and before a post-norm MLP (Swin2SR). A non-contiguous `x` takes the unfused adds."""
+    block_memory(SMALLEST)
     block, post = _Block(180).cuda().half().eval(), terms.endswith("post")
     assert fused_mlp.attach(block, post=post)
     x, add = torch.randn(2, 1037, 180, device="cuda").half(), torch.randn(2, 1037, 180, device="cuda").half()
@@ -105,8 +111,9 @@ def test_attach_declines_uncovered_blocks() -> None:
 
 @pytest.mark.gpu
 @torch.inference_mode()
-def test_block_without_drop_path() -> None:
+def test_block_without_drop_path(block_memory) -> None:
     """HAT's OCAB has no `drop_path`: the module-call fallback and the kernel both run it."""
+    block_memory(SMALLEST)
     block = _Block(180).cuda().half().eval()
     del block.drop_path
     x = torch.randn(300, 180, device="cuda").half()

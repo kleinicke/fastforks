@@ -21,12 +21,13 @@ import torch.nn.functional as F
 
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.errors import OptionsError
+from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import override
 from fastforks.features._runner import Forward, Runner, TunableFeatures
-from fastforks.kernels import dpt_fused, torch_ln, vit_gemm
+from fastforks.kernels import dpt_fused, vit_gemm
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.depth_anything_v2 import FastViT, vit_base, vit_giant2, vit_large, vit_small
-from fastforks.shared.depth_anything_v2.fast_vit import _fp16_accumulate, pos_table
+from fastforks.shared.depth_anything_v2.fast_vit import pos_table
 from fastforks.shared.depth_anything_v2.net.dinov2 import DinoVisionTransformer
 from fastforks.shared.depth_anything_v2.net.dinov2_layers import SwiGLUFFN
 from fastforks.shared.host_blocks import StreamedModuleList
@@ -159,7 +160,7 @@ class Portable(TunableFeatures):
 
     def _run(self, x: torch.Tensor, layers: tuple[int, ...]) -> dict[str, torch.Tensor]:
         net = self.net
-        with _fp16_accumulate() if self.acc else contextlib.nullcontext():
+        with fp16_accumulate() if self.acc else contextlib.nullcontext():
             t = net.prepare_tokens_with_masks(x.half() if self.half else x)
             hs = t.new_empty((t.shape[0], len(layers), *t.shape[1:]), dtype=torch.float32) if layers else None
             index = 0
@@ -185,12 +186,6 @@ class Portable(TunableFeatures):
         return Forward(self.net, lambda _net, x: self._run(x, ())["last_hidden_state"])
 
 
-# flash attention precision per size (fastbb `flash64_*`): "hh" = fp16 q k^T + p v accumulation (fastest), "fh" =
-# fp32 q k^T. 006 rel-L2 of the patch tokens vs fp32 at 1022 px: hh S 0.006 / B 0.021 / L 0.007 / g 0.012, fh B 0.008,
-# g 0.007; ViT-B and ViT-g use fh (B: as Depth Anything V2's kernels encoder).
-_KERNELS_ATTN = {"vits": "hh", "vitb": "fh", "vitl": "hh", "vitg": "fh"}
-
-
 # CUDA graphs while the call is CPU launch bound: up to this many activations B * N * C (ViT-S up to ~510 px, ViT-L
 # up to ~310 px); larger calls are GPU bound, a graph there only keeps its memory pool, so they run eagerly
 _GRAPH_WORK = 1 << 19  # fixed: launch-bound threshold (ViT-L 224 graphed; ViT-S 640x480 is GPU bound: no gain)
@@ -198,10 +193,9 @@ _GRAPHS = 4  # fixed: graph cache policy, not architecture
 
 
 class Kernels(Runner):
-    """fastbb + dpt_fused + vit_gemm: fp16 weights / activations, flash attention, fp16-accumulate GEMMs.
+    """fastbb + dpt_fused + vit_gemm: fp16 weights / activations, flash attention, fused GEMMs.
 
-    Calls of at least `FUSED_ROWS` tokens run the block GEMMs with fused epilogues (bias, GELU, LayerScale + residual);
-    smaller ones in cuBLAS with GELU and the residual in PyTorch. The ViT-g SwiGLU gate / up GEMM always runs in
+    The block GEMMs run with fused epilogues (bias, GELU, LayerScale + residual), the ViT-g SwiGLU gate / up GEMM in
     `vit_gemm` with the SiLU gate in its epilogue. Outputs are returned as float32.
     Small calls without hidden states (`_GRAPH_WORK`) replay a CUDA graph per input shape, captured on its second call
     (launch bound there); `release_graphs()` frees them.
@@ -220,8 +214,6 @@ class Kernels(Runner):
         weight_device = _giant_weight_device(ctx)
         self.fast = self.fast_vit(
             vit,
-            _KERNELS_ATTN[ctx.params.arch],
-            None,
             swiglu=vit_gemm.load(ctx.device) if ctx.params.arch == "vitg" else None,
             fused=dpt_fused.load(ctx.device),
             weight_device=weight_device,
@@ -236,21 +228,19 @@ class Kernels(Runner):
     def _run(self, image: torch.Tensor, layers: tuple[int, ...]) -> tuple[torch.Tensor, torch.Tensor | None]:
         """Return the fp16 final state and the requested states stacked in FP32."""
         fast = self.fast
-        with torch.autocast("cuda", enabled=False), _fp16_accumulate():
+        with torch.autocast("cuda", enabled=False):
             t = fast.tokens(image)
-            # All blocks share a dense grid. Streamed blocks bind fresh aligned weights on each call.
-            norm = torch_ln.dense_grid_forward(fast.vit.norm, t)
             hs = t.new_empty((t.shape[0], len(layers), *t.shape[1:]), dtype=torch.float32) if layers else None
             index = 0
             if hs is not None and 0 in layers:
                 hs[:, index].copy_(t)
                 index += 1
             for i, blk in enumerate(self.staged if self.staged is not None else fast.blocks, 1):
-                t = blk(t, fast, norm) if self.staged is not None else fast.block(blk, t, norm)
+                t = blk(t, fast) if self.staged is not None else fast.block(blk, t)
                 if hs is not None and i in layers:
                     hs[:, index].copy_(t)
                     index += 1
-            return norm(fast.vit.norm, t), hs
+            return fast.vit.norm(t), hs
 
     def _last(self, image: torch.Tensor) -> torch.Tensor:
         return self._run(image, ())[0].float()

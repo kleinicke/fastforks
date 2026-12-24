@@ -121,8 +121,7 @@ def test_kernels_graph_replays_network_and_decoding(monkeypatch: pytest.MonkeyPa
     """Kernels replays the decoded anchors of a repeated shape from a CUDA graph: eager values, new outputs, opt-out."""
     if not torch.cuda.is_available():
         pytest.skip("no CUDA")
-    monkeypatch.setattr(cudnn_hacc, "BUILD_AFTER", 0)  # plans on the first call, the graph on the second
-    monkeypatch.setattr(cudnn_hacc, "CAPTURE_AFTER", 1)
+    monkeypatch.setattr(cudnn_hacc, "CAPTURE_AFTER", 1)  # the graph on the second call
     try:
         model = pose.load("retinaface-mobilenet0.25", mode="kernels", device="cuda")
     except WeightsError as e:

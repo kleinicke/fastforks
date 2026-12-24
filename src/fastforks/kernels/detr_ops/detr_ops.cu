@@ -18,14 +18,13 @@ __device__ __forceinline__ float tap(const Level& L, long long base, int x, int 
     return (x >= 0 && x < L.w && y >= 0 && y < L.h) ? __half2float(L.p[base + y * L.sy + x * L.sx]) : 0.f;
 }
 
-#define LEVEL_ARGS(i)                                                                                              \
-    const __half *p##i, int h##i, int w##i, int n##i, long long sb##i, long long sh##i, long long sc##i,          \
-        long long sy##i, long long sx##i
+struct Levels {  // by value: read from the parameters, an array filled from arguments would sit on the stack
+    Level v[4];
+};
 
 extern "C" __global__ void __launch_bounds__(256) detr_deform(
     const __half* off, const __half* logits, const __half* ref, const __half* scale, __half* out, int off_row,
-    int logit_row, int queries, int heads, int dh, int levels, long long total, float offset_scale, LEVEL_ARGS(0),
-    LEVEL_ARGS(1), LEVEL_ARGS(2), LEVEL_ARGS(3)) {
+    int logit_row, int queries, int heads, int dh, int levels, long long total, float offset_scale, Levels lv) {
     const long long t = (long long)blockIdx.x * blockDim.x + threadIdx.x;
     if (t >= total) return;
     const int c = (int)(t % dh);
@@ -33,12 +32,8 @@ extern "C" __global__ void __launch_bounds__(256) detr_deform(
     const int head = (int)(rh % heads);
     const long long row = rh / heads;
     const long long b = row / queries;
-    const Level lv[4] = {{p0, h0, w0, n0, sb0, sh0, sc0, sy0, sx0},
-                         {p1, h1, w1, n1, sb1, sh1, sc1, sy1, sx1},
-                         {p2, h2, w2, n2, sb2, sh2, sc2, sy2, sx2},
-                         {p3, h3, w3, n3, sb3, sh3, sc3, sy3, sx3}};
     int n = 0;
-    for (int l = 0; l < levels; ++l) n += lv[l].n;
+    for (int l = 0; l < levels; ++l) n += lv.v[l].n;
     const __half* lg = logits + row * logit_row + (long long)head * n;
     const __half* o = off + row * off_row + (long long)head * n * 2;
     float m = -INFINITY;
@@ -51,7 +46,7 @@ extern "C" __global__ void __launch_bounds__(256) detr_deform(
     float acc = 0.f;
     int j = 0;
     for (int l = 0; l < levels; ++l) {
-        const Level& L = lv[l];
+        const Level& L = lv.v[l];
         const long long base = b * L.sb + head * L.sh + c * L.sc;
         for (int k = 0; k < L.n; ++k, ++j) {
             const float sc = __half2float(scale[j]);

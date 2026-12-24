@@ -1,4 +1,4 @@
-"""Tensor conversions between ComfyUI and fastforks (torch only, no ComfyUI import).
+"""Tensor conversions between ComfyUI and fastforks (no ComfyUI import).
 
 ComfyUI passes images as IMAGE `[B, H, W, C]` float32 in `[0, 1]` and masks as MASK `[B, H, W]` float32 in `[0, 1]`;
 fastforks takes channel-first images `[3, H, W]` in `[0, 1]` and returns maps on the model's device.
@@ -17,6 +17,8 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import torch
+
+from fastforks.pose import _openpose
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -379,8 +381,10 @@ def draw_pose(  # noqa: PLR0913 - the fields of one image's pose result
     *,
     threshold: float,
     width: int,
+    style: str = "skeleton",
+    names: Sequence[str] = (),
 ) -> torch.Tensor:
-    """Skeletons on black, `[3, H, W]` in `[0, 1]`: limbs and keypoints scoring at least `threshold`.
+    """Poses on black, `[3, H, W]` in `[0, 1]`: limbs and keypoints scoring at least `threshold`.
 
     Args:
         keypoints: `[P, K, 2]` pixels.
@@ -388,10 +392,17 @@ def draw_pose(  # noqa: PLR0913 - the fields of one image's pose result
         skeleton: Limbs as keypoint index pairs.
         size: `(H, W)`.
         threshold: Minimum keypoint score to draw.
-        width: Line width in pixels.
+        width: Line width in pixels (`skeleton`).
+        style: `openpose` (the pose ControlNet picture) needs the COCO body points; other models get `skeleton`.
+        names: The model's keypoint names (`openpose`).
     """
     from PIL import Image, ImageDraw  # noqa: PLC0415 - only this node draws
 
+    if style == "openpose" and _openpose.has_body(names):
+        whole = len(names) == _openpose.WHOLEBODY
+        kp, sc = keypoints.float().cpu().numpy(), scores.float().cpu().numpy()
+        drawn = _openpose.draw_pose(kp, sc, size, body=True, hands=whole, face=whole, thr=threshold)
+        return torch.from_numpy(drawn.copy()).permute(2, 0, 1).float().div_(255)
     h, w = size
     canvas = Image.new("RGB", (w, h))
     draw = ImageDraw.Draw(canvas)

@@ -16,13 +16,13 @@ import torch.nn.functional as F
 
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.errors import WeightsError
-from fastforks._core.half import fp16_accumulate
-from fastforks._core.patch import is_base, override
+from fastforks._core.patch import override
+from fastforks._optimize.conv_ops import LEAKY, Deconv
 from fastforks.kernels import cudnn_hacc, sr_conv, sr_ops
 from fastforks.restoration._runner import Crop, Forward, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs, TunableUpscaler
-from fastforks.shared.up_deconv import parity_weight, up_deconv_weight
+from fastforks.shared.up_deconv import up_deconv_weight
 
 from .net import RRDBNet
 from .net.rrdbnet_arch import RRDB, ResidualDenseBlock
@@ -37,32 +37,19 @@ if TYPE_CHECKING:
 _TAIL_TILE_BYTES = 56 * 1024**2  # upper target per high-resolution 64-channel feature map
 
 
-_Ups = list[tuple[torch.Tensor, torch.Tensor]]  # parity-conv weight and bias of each nearest 2x + conv
+_Ups = list[tuple[Deconv, torch.Tensor]]  # each nearest 2x + conv as a transposed conv, its bias
 
 
 def _upsample(m: RRDBNet, feature: torch.Tensor, ups: _Ups | None = None) -> torch.Tensor:
     if ups is None:
         y = m.lrelu(m.conv_up1(F.interpolate(feature, scale_factor=2, mode="nearest")))
         y = m.lrelu(m.conv_up2(F.interpolate(y, scale_factor=2, mode="nearest")))
-    else:  # kernels: each nearest 2x + conv as one fp16-accumulate 2x2 parity conv, then gather + bias + LeakyReLU
-        y = feature
-        for w, b in ups:
-            y = sr_ops.deconv_gather(cudnn_hacc.conv_half_acc(y, w, None, (1, 1), (1, 1)), b, leaky=True)
-        # conv_hr's bias (where cuDNN's plan has none) and LeakyReLU in one pass: the broadcast add_ alone took 3 ms
-        # per 64-channel 464 x 1024 band on the Orin; same fp16 roundings as add_ + leaky_relu_
-        c = m.conv_hr
-        y = cudnn_hacc.conv_half_acc(
-            y, c.weight, c.bias, (1, 1), c.stride, c.dilation, fuse_bias=True, epilogue=_bias_lrelu
-        )
-        return m.conv_last(y)
-    return m.conv_last(m.lrelu(m.conv_hr(y)))
-
-
-def _bias_lrelu(y: torch.Tensor, bias: torch.Tensor | None) -> None:
-    if bias is None:
-        F.leaky_relu_(y, 0.2)
     else:
-        sr_ops.bias_activation(y, bias)
+        y = feature
+        for up, b in ups:
+            y = up(y, b, act=LEAKY)
+        return m.conv_last(cudnn_hacc.module_conv(m.conv_hr, y, act=LEAKY))
+    return m.conv_last(m.lrelu(m.conv_hr(y)))
 
 
 def _upsample_stripes(m: RRDBNet, feature: torch.Tensor, ups: _Ups | None = None) -> torch.Tensor:
@@ -174,15 +161,9 @@ def _dense(m: ResidualDenseBlock, x: torch.Tensor) -> torch.Tensor:
         (b, m.conv5.in_channels, h, w), device=x.device, dtype=x.dtype, memory_format=torch.channels_last
     )
     packed[:, :c].copy_(x)
-    backend = cudnn_hacc.load(x.device)
-    # the conv writes a contiguous temporary (cuDNN would copy a strided destination); one kernel adds bias + LeakyReLU
-    # while storing it into its slice
-    grown = torch.empty(
-        (b, m.conv1.out_channels, h, w), device=x.device, dtype=x.dtype, memory_format=torch.channels_last
-    )
     for conv in (m.conv1, m.conv2, m.conv3, m.conv4):
-        backend.conv_into(packed[:, :c], conv.weight, grown, padding=1, stride=1)
-        sr_ops.bias_leaky_store(grown, packed[:, c : c + conv.out_channels], conv.get_parameter("bias"))
+        out = packed[:, c : c + conv.out_channels]
+        cudnn_hacc.conv_half_acc(packed[:, :c], conv.weight, conv.bias, (1, 1), (1, 1), act=LEAKY, out=out)
         c += conv.out_channels
     return sr_ops.residual(m.conv5(packed), x)
 
@@ -248,9 +229,9 @@ def _fusable(m: RRDBNet) -> bool:
 
 
 class Kernels(Portable):
-    """float16, channels-last, fp16-accumulate convolutions (`cudnn_hacc`)."""
+    """float16, channels-last, fused convolutions (`cudnn_hacc`)."""
 
-    module = Runner.module  # fp16-accumulate convolutions are cuDNN plans, not exportable operators
+    module = Runner.module  # our kernels are not exportable operators
     _GRAPH_PIXELS = 192 * 256  # fixed: launch-bound x2 patches before pixel unshuffle
     _GRAPH_SCALE = 2  # fixed: the x4 forwards are already GPU-bound at this size
 
@@ -259,16 +240,14 @@ class Kernels(Portable):
         super().__init__(ctx)
         cudnn_hacc.load(ctx.device)
         sr_ops.load(ctx.device)
-        # the dense blocks on sr_conv: growth convs read their packed input in place (cuDNN copied it first) with bias +
-        # LeakyReLU, conv5 with both residuals in the epilogue (x4plus 512^2: 324.9 -> 255.4 ms)
+        # the dense blocks on sr_conv: growth convs read their packed input in place, with bias + LeakyReLU, conv5 with
+        # both residuals in the epilogue
         self.blocks = _blocks(self.net) if _fusable(self.net) else None
         if self.blocks is not None:
             sr_conv.load(ctx.device)
-        # 4 instead of 9 multiply-adds per pixel and no upsampled maps (anime-6b 512^2: 129.7 -> 119.9 ms, error against
-        # float32 unchanged); the transposed conv as its 2x2 parity conv + gather (cuDNN's 64-channel transposed convs
-        # run 1.3-1.5x slower)
+        # 4 instead of 9 multiply-adds per pixel and no upsampled maps
         self.ups: _Ups = [
-            (parity_weight(up_deconv_weight(c.weight.detach())), c.get_parameter("bias"))
+            (Deconv(up_deconv_weight(c.weight.detach()), (1, 1), (2, 2)), c.get_parameter("bias"))
             for c in (self.net.conv_up1, self.net.conv_up2)
         ]
         for m in self.net.modules():
@@ -276,8 +255,7 @@ class Kernels(Portable):
                 override(m, _dense)
             elif isinstance(m, RRDB):
                 override(m, _rrdb)
-            if is_base(m, torch.nn.Conv2d):
-                override(m, cudnn_hacc.module_conv_fused_bias)
+        cudnn_hacc.route_convs(self.net.modules())
         self._upscale_graphs = SmallShapeGraphs(
             self._upscale,
             pixels=self._GRAPH_PIXELS,
@@ -287,8 +265,7 @@ class Kernels(Portable):
         )
 
     def _upscale(self, image: torch.Tensor) -> torch.Tensor:
-        with fp16_accumulate():
-            return _stripe_forward(self.net, image, self.ups, blocks=self.blocks)
+        return _stripe_forward(self.net, image, self.ups, blocks=self.blocks)
 
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """The upscaled batch."""

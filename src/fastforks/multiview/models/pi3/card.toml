@@ -44,7 +44,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["fastbb", "dpt_fused", "rope_affine", "torch_ln"]
+kernels = ["fastbb", "dpt_fused", "rope_affine", "torch_ln", "fvm_conv", "torch_resize"]
 
 [[papers]]
 title = "π³: Permutation-Equivariant Visual Geometry Learning"

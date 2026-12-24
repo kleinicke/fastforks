@@ -229,6 +229,11 @@ class GroupAttnRPE(nn.Module):
         x = self.proj_drop(x)
         return x
 
+def _half_attention(q, k, v, scale):
+    """fastforks: the fused attention in float16, its result in the inputs' dtype."""
+    return F.scaled_dot_product_attention(q.half(), k.half(), v.half(), scale=scale).to(q.dtype)
+
+
 class LocallyGroupedAttnRPEContext(nn.Module):
     """ LSA: self attention within a group
     """
@@ -294,10 +299,14 @@ class LocallyGroupedAttnRPEContext(nn.Module):
             B, _h * _w, self.ws * self.ws, 1, self.num_heads, C // self.num_heads).permute(3, 0, 1, 4, 2, 5)[0]
         k = self.k(x_qk).reshape(
             B, _h * _w, self.ws * self.ws, 1, self.num_heads, C // self.num_heads).permute(3, 0, 1, 4, 2, 5)[0]
-        attn = (q @ k.transpose(-2, -1)) * self.scale
-        attn = attn.softmax(dim=-1)
-        attn = self.attn_drop(attn)
-        attn = (attn @ v).transpose(2, 3).reshape(B, _h, _w, self.ws, self.ws, C)
+        if getattr(self, "_sdpa", False):  # fastforks: kernels mode, in float16
+            attn = _half_attention(q, k, v, self.scale)
+        else:
+            attn = (q @ k.transpose(-2, -1)) * self.scale
+            attn = attn.softmax(dim=-1)
+            attn = self.attn_drop(attn)
+            attn = attn @ v
+        attn = attn.transpose(2, 3).reshape(B, _h, _w, self.ws, self.ws, C)
         x = attn.transpose(2, 3).reshape(B, _h * self.ws, _w * self.ws, C)
         if pad_r > 0 or pad_b > 0:
             x = x[:, :H, :W, :].contiguous()
@@ -518,7 +527,9 @@ class GlobalSubSampleAttnRPE(nn.Module):
         # fastforks: TensorRT can lower SDPA to an 8 GiB score tensor at 1080p.
         if fixed_onnx_shape(*q.shape, *k.shape):
             attended = export_attention(q, k, v, scale=self.scale)
-        elif getattr(self, "_sdpa", False) or (
+        elif getattr(self, "_sdpa", False):  # fastforks: kernels mode, in float16
+            attended = _half_attention(q, k, v, self.scale)
+        elif (
             q.is_cuda and torch.compiler.is_compiling() and not self.training
         ):  # fastforks: fused attention, no score matrices (torch.compile at 1080 x 1920: an 8 GiB score matrix)
             attended = F.scaled_dot_product_attention(q, k, v, scale=self.scale)

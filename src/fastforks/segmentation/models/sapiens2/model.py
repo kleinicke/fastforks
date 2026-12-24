@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING
 import torch
 import torch.nn.functional as F
 
+from fastforks.kernels import cudnn_hacc
 from fastforks.kernels.sapiens2_ops import FastBlocks
 from fastforks.segmentation._runner import Forward, Runner, scale
 from fastforks.segmentation.models.sapiens2.net import IN_EPS, PATCH, Sapiens2, rope_tables
@@ -74,7 +75,7 @@ class Portable(SapiensStage, Runner):
         self.rope = rope_tables(periods.to(ctx.device), *ctx.params.grid)  # from the bf16 checkpoint buffer  # ty: ignore[invalid-argument-type]
         head = net.decode_head
         cl = torch.channels_last
-        self.deconv = [m.weight.contiguous(memory_format=cl) for m in head.deconvs]
+        self.deconvs = head.deconvs  # channels-last, no biases
         self.convs = [(m.weight.contiguous(memory_format=cl), m.bias) for m in head.convs]
         self.seg_w = head.conv_seg.weight.contiguous(memory_format=cl)
         self.net = net
@@ -88,9 +89,9 @@ class Portable(SapiensStage, Runner):
         """The decoder's InstanceNorm + SiLU."""
         return inorm_silu_(x)
 
-    def _deconv(self, x: torch.Tensor, w: torch.Tensor) -> torch.Tensor:
+    def _deconv(self, x: torch.Tensor, m: torch.nn.ConvTranspose2d) -> torch.Tensor:
         """The decoder's transposed convolution."""
-        return F.conv_transpose2d(x, w, None, 2, 1)
+        return F.conv_transpose2d(x, m.weight, None, 2, 1)
 
     def _conv(self, x: torch.Tensor, w: torch.Tensor, bias: torch.Tensor | None) -> torch.Tensor:
         """A decoder 1 x 1 convolution."""
@@ -99,11 +100,11 @@ class Portable(SapiensStage, Runner):
     def _forward_crop(self, x: torch.Tensor) -> torch.Tensor:
         """Normalised float32 input -> logits at the input size (compute dtype, NCHW)."""
         f = features(self.net.backbone, x.to(self.dtype), self._block)
-        for w in self.deconv:
-            f = self._norm_act(self._deconv(f, w))
+        for m in self.deconvs:
+            f = self._norm_act(self._deconv(f, m))
         for w, bias in self.convs:
             f = self._norm_act(self._conv(f, w, bias))
-        return F.conv2d(f, self.seg_w, self.net.decode_head.conv_seg.bias).contiguous()
+        return self._conv(f, self.seg_w, self.net.decode_head.conv_seg.bias).contiguous()
 
     def _run(self, image: torch.Tensor) -> torch.Tensor:
         return upsample(self._grid(_prepare(image, self.ctx)), (tuple(image.shape[-2:]),))
@@ -134,6 +135,8 @@ class Kernels(Portable):
         super().__init__(ctx)
         self.fast = FastBlocks(ctx.device, self.net.backbone.blocks, self.rope, EXTRA_TOKENS, RMS_EPS)
         self._flash_probe = self.fast.flash
+        for m in self.deconvs:
+            cudnn_hacc.fuse_deconv(m)
 
     def _block(self, layer: torch.nn.Module, t: torch.Tensor) -> torch.Tensor:
         return self.fast.block(layer, t)
@@ -141,8 +144,8 @@ class Kernels(Portable):
     def _norm_act(self, x: torch.Tensor) -> torch.Tensor:
         return self.fast.norm_act(x, IN_EPS)
 
-    def _deconv(self, x: torch.Tensor, w: torch.Tensor) -> torch.Tensor:
-        return self.fast.deconv(x, w)
+    def _deconv(self, x: torch.Tensor, m: torch.nn.ConvTranspose2d) -> torch.Tensor:
+        return cudnn_hacc.module_deconv(m, x)
 
     def _conv(self, x: torch.Tensor, w: torch.Tensor, bias: torch.Tensor | None) -> torch.Tensor:
         return self.fast.conv(x, w, bias)

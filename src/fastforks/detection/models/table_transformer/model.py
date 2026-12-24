@@ -22,7 +22,6 @@ from typing import TYPE_CHECKING
 
 import torch
 
-from fastforks._core.half import fp16_accumulate
 from fastforks._core.upload import device_tensor
 from fastforks.detection._convs import FusedConvs, resnet_stage
 from fastforks.detection._runner import Forward, Runner, rank_kept
@@ -119,7 +118,7 @@ class Portable(Runner):
 
 
 class Kernels(Portable):
-    """Bicubic CUDA resize, fused ResNet-18 and half-accumulate transformer with float32 output heads."""
+    """Bicubic CUDA resize, fused ResNet-18 and transformer GEMMs, float32 output heads."""
 
     module = Runner.module
 
@@ -142,8 +141,7 @@ class Kernels(Portable):
         x = cv.max_pool(cv.conv_relu(bb.conv1, x), 3, 2, 1)
         for layer in (bb.layer1, bb.layer2, bb.layer3, bb.layer4):
             x = resnet_stage(layer, x, cv)
-        with fp16_accumulate():
-            return self.net.head(cv.conv(self.net.input_proj, x))
+        return self.net.head(cv.conv(self.net.input_proj, x))
 
 
 RUNNERS = {"portable": Portable, "kernels": Kernels}

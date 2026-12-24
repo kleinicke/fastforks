@@ -50,8 +50,8 @@ Commercial use: yes.
 - Licence evidence: https://github.com/cvg/FlexGlue/blob/99920296d082c9405ebfd612d674efe288e74881/README.md#license ; https://github.com/Shiaoming/ALIKED/blob/683d7c65197395c0b3f01ebe76e1084a27e73a65/LICENSE
 - Training data: FlexGlue: the README states no training data and the training code is not released (see the paper). The DINOv3 ConvNeXt-B backbone was pretrained on LVD-1689M (Meta, not released); ALIKED was trained on MegaDepth.
 - Licence note: The checkpoint includes the DINOv3 ConvNeXt-B backbone weights (`extractor.backbone.*`): the DINOv3 License (Meta: attribution and conditions apply) covers them; read it before commercial use.
-- Options: `max_keypoints` = 2048 (>= 1), `long_side` = 1024 (>= 0), `size` = 512 (>= 32), `cuda_graphs` = False (speed only)
-- Kernel libraries: `aliked_stem`, `entmax_top`, `flash_hacc`, `fs`, `fvm_conv`, `fvm_seg`, `image_normalize`, `ln_rope`, `torch_ln`, `vit_gemm`
+- Options: `max_keypoints` = 2048 (>= 1), `long_side` = 1024 (>= 0), `size` = 512 (>= 32), `cuda_graphs` = True (speed only)
+- Kernel libraries: `aliked_stem`, `entmax_top`, `flash_hacc`, `dw_conv`, `fvm_conv`, `fvm_seg`, `image_normalize`, `ln_rope`, `torch_ln`, `vit_gemm`, `torch_resize`
 - Variants: `aliked-flexglue`
 - Outputs: keypoints1, keypoints2, pairs, scores
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -78,7 +78,7 @@ CPU, float32: max |diff| <= 0.0001 vs the original. GPU, float16 (the default), 
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `aliked-flexglue` | 0.00072 / 0.00172 | RTX 5060 Ti, torch 2.14.1+cu130 | `aliked_stem@df7746c33cbe:sm_120`, `entmax_top@6bf3eb336ce8:sm_120`, `flash_hacc@8f1771df409d:sm_120`, `fs@f6f8de2cca1e:sm_120`, `fvm_conv@6d85b96c7969:sm_120`, `fvm_seg@41af7fb27ec2:sm_120`, `image_normalize@592f5511307a:sm_120`, `ln_rope@06879de80af1:sm_120`, `torch_ln@14774effda82:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
+| `aliked-flexglue` | 0.00072 / 0.00172 | RTX 5060 Ti, torch 2.14.1+cu130 | `aliked_stem@42fce8d761b4:sm_120`, `dw_conv@2853e1f4a792:sm_120`, `entmax_top@f60062c5eae2:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `fvm_seg@c80743e83ff5:sm_120`, `image_normalize@ffa98b4df28b:sm_120`, `ln_rope@96b41f83582b:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `vit_gemm@33e0178907df:sm_120` |
 
 ### Limitations
 
@@ -111,7 +111,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/cvg/LightGlue/blob/5a650c444718caffc2669dc0094cde908f42dd73/README.md#license ; https://github.com/Shiaoming/ALIKED/blob/683d7c65197395c0b3f01ebe76e1084a27e73a65/LICENSE ; https://github.com/cvlab-epfl/disk/blob/8dc6d4d65b47210f629e21ad1fbfb56944b11696/LICENSE.txt
 - Training data: MegaDepth (Internet photo collections with SfM / MVS depth) (LightGlue: pretrained on synthetic homographies of the Oxford-Paris 1M distractor images (Flickr; no dataset entry here), fine-tuned on MegaDepth. ALIKED and DISK: trained on MegaDepth.)
 - Options: `max_keypoints` = 2048 (>= 1), `long_side` = 1024 (>= 0), `cuda_graphs` = True (speed only), `pack_pairs` = True
-- Kernel libraries: `igev`, `cutlass_conv`, `cudnn_hacc`, `norm_act`, `resize_cat`, `aliked_sddh`, `aliked_stem`, `deform_conv`, `lightglue_ops`, `vit_gemm`, `flash_hacc`
+- Kernel libraries: `igev`, `cudnn_hacc`, `fvm_conv`, `norm_act`, `resize_cat`, `aliked_sddh`, `aliked_stem`, `deform_conv`, `lightglue_ops`, `vit_gemm`, `flash_hacc`, `torch_resize`
 - Variants: `aliked-lightglue`, `disk-lightglue`
 - Public ONNX / TensorRT export is unavailable for `aliked-lightglue` (torch.export stops at a data-dependent branch (masks.sum() == 0)).
 - Public ONNX / TensorRT export is unavailable for `disk-lightglue` (torch.export fails on the variable keypoint counts).
@@ -148,8 +148,8 @@ CPU, float32: max |diff| <= 3e-05 vs the original. GPU, portable float32 and ker
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `aliked-lightglue` | 0.00347 / 0.00754 | RTX 5060 Ti, torch 2.14.1+cu130 | `aliked_sddh@c02410c90ea4:sm_120`, `aliked_stem@df7746c33cbe:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `deform_conv@bed8be26c52e:sm_120`, `flash_hacc@8f1771df409d:sm_120`, `igev@9e0975f1e04d:sm_120`, `lightglue_ops@2b0e4b510fd0:sm_120`, `norm_act@85c1ca5313fb:sm_120`, `resize_cat@60f9273249a3:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
-| `disk-lightglue` | 0.00933 / 0.5 | RTX 5060 Ti, torch 2.14.1+cu130 | `aliked_sddh@c02410c90ea4:sm_120`, `aliked_stem@df7746c33cbe:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `deform_conv@bed8be26c52e:sm_120`, `flash_hacc@8f1771df409d:sm_120`, `igev@9e0975f1e04d:sm_120`, `lightglue_ops@2b0e4b510fd0:sm_120`, `norm_act@85c1ca5313fb:sm_120`, `resize_cat@60f9273249a3:sm_120`, `vit_gemm@1ace44bff523:sm_120` |
+| `aliked-lightglue` | 0.00347 / 0.00754 | RTX 5060 Ti, torch 2.14.1+cu130 | `aliked_sddh@b94172c3b2da:sm_120`, `aliked_stem@42fce8d761b4:sm_120`, `cudnn_hacc@cudnn92400`, `deform_conv@82cbd7857d95:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `igev@bbdce20417ff:sm_120`, `lightglue_ops@a051f91e306f:sm_120`, `norm_act@cc7b7e967525:sm_120`, `resize_cat@028ed2922835:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `vit_gemm@33e0178907df:sm_120` |
+| `disk-lightglue` | 0.00998 / 0.5 | RTX 5060 Ti, torch 2.14.1+cu130 | `aliked_sddh@b94172c3b2da:sm_120`, `aliked_stem@42fce8d761b4:sm_120`, `cudnn_hacc@cudnn92400`, `deform_conv@82cbd7857d95:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `igev@bbdce20417ff:sm_120`, `lightglue_ops@a051f91e306f:sm_120`, `norm_act@cc7b7e967525:sm_120`, `resize_cat@028ed2922835:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `vit_gemm@33e0178907df:sm_120` |
 
 ### Limitations
 
@@ -185,7 +185,7 @@ Commercial use: yes.
 - Training data: MegaDepth (Internet photo collections with SfM / MVS depth) (Detector v2 and descriptors: MegaDepth (README training section, papers); DINOv2 (-G, frozen): LVD-142M (Meta).)
   - `dedode-v2-g`: MegaDepth (Internet photo collections with SfM / MVS depth), LVD-142M (DINOv2's curated web-image set, not released)
 - Options: `size` = 784 (>= 56), `max_keypoints` = 10000 (>= 1)
-- Kernel libraries: `dual_softmax`, `igev`, `cutlass_conv`, `cudnn_hacc`
+- Kernel libraries: `dual_softmax`, `igev`, `cudnn_hacc`, `fvm_conv`, `dw_conv`, `torch_resize`
 - Variants: `dedode-v2-b`, `dedode-v2-g`
 - Public TensorRT export is unavailable for `dedode-v2-b` (FP16 loses 2.54 pose AUC@5 points on MegaDepth; the fixed FP32 build is measured separately).
 - Public TensorRT export is unavailable for `dedode-v2-g` (the full fixed FP32 graph fails pose estimation on a pair that portable solves at 12.88 degrees. The validated descriptor-only FP32 build is measured separately).
@@ -220,8 +220,8 @@ CPU, float32: max |diff| <= 0.011 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `dedode-v2-b` | 0.00206 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dual_softmax@6a9335bac0ab:sm_120`, `igev@9e0975f1e04d:sm_120` |
-| `dedode-v2-g` | 0.00206 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dual_softmax@6a9335bac0ab:sm_120`, `igev@9e0975f1e04d:sm_120` |
+| `dedode-v2-b` | 0.00155 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dual_softmax@7870c96e0e9c:sm_120`, `dw_conv@2853e1f4a792:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `igev@bbdce20417ff:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `dedode-v2-g` | 0.00155 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dual_softmax@7870c96e0e9c:sm_120`, `dw_conv@2853e1f4a792:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `igev@bbdce20417ff:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 ### Limitations
 
@@ -255,7 +255,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/zju3dv/LoFTR/blob/df7ca80f917334b94cfbe32cc2901e09a80e70a8/LICENSE ; https://huggingface.co/kornia/loftr/tree/0fb3b456cf176746709c38fa9cf80695a1c82dac
 - Training data: MegaDepth (Internet photo collections with SfM / MVS depth) (loftr-outdoor: MegaDepth. loftr-indoor: ScanNet (ScanNet terms of use: non-commercial research), README training section.)
 - Options: `long_side` = 840 (>= 0)
-- Kernel libraries: `dual_softmax`, `igev`, `cutlass_conv`, `cudnn_hacc`, `fvm_conv`, `sr_norm`
+- Kernel libraries: `dual_softmax`, `igev`, `cudnn_hacc`, `fvm_conv`, `torch_ln`, `torch_resize`
 - Variants: `loftr-outdoor`, `loftr-indoor`
 - Public ONNX / TensorRT export is unavailable for `loftr-outdoor` (torch.export stops at a data-dependent branch (loftr.py:190)).
 - Public TensorRT export is unavailable for `loftr-indoor` (fixed 768 x 1024 TensorRT loses 5.27 AUC@20 points in FP16 and 2.58 AUC@10 points in FP32 on ScanNet).
@@ -290,8 +290,8 @@ CPU, float32: max |diff| <= 3e-05 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `loftr-outdoor` | 0.00215 / 0.01472 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dual_softmax@6a9335bac0ab:sm_120`, `fvm_conv@6d85b96c7969:sm_120`, `igev@9e0975f1e04d:sm_120`, `sr_norm@500dafae1ddb:sm_120` |
-| `loftr-indoor` | 0.00166 / 0.00956 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dual_softmax@6a9335bac0ab:sm_120`, `fvm_conv@6d85b96c7969:sm_120`, `igev@9e0975f1e04d:sm_120`, `sr_norm@500dafae1ddb:sm_120` |
+| `loftr-outdoor` | 0.00197 / 0.01412 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dual_softmax@7870c96e0e9c:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `igev@bbdce20417ff:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `loftr-indoor` | 0.00149 / 0.00846 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dual_softmax@7870c96e0e9c:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `igev@bbdce20417ff:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 ### Limitations
 
@@ -329,7 +329,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/davnords/loma/blob/ecc947d44ddc9d50387e887bbedc743d65ffac00/README.md#license ; https://github.com/Parskatt/dad/blob/41b9e86a1a3ae52128485cc1094aa4952ef489ba/LICENSE ; https://github.com/Parskatt/DeDoDe/blob/6d156183f4dc84cd704ae779eebc8350995c5b06/README.md#license
 - Training data: MegaDepth (Internet photo collections with SfM / MVS depth) (Matcher: MegaDepth (paper); DaD: MegaDepth-based distillation (DaD paper); DeDoDe-G descriptor: MegaDepth; B, L, G and R include frozen DINOv2 (LVD-142M). B64 and B128 use VGG descriptors.)
 - Options: `cuda_graphs` = True (speed only), `max_keypoints` = 2048 (>= 1), `long_side` = 1024 (>= 16), `size` = 784 (>= 56)
-- Kernel libraries: `loma_descriptor`, `igev`, `cutlass_conv`, `cudnn_hacc`, `seg_up`, `fastbb` (linux:sm_120), `dpt_fused` (linux:sm_120)
+- Kernel libraries: `loma_descriptor`, `igev`, `cudnn_hacc`, `fvm_conv`, `seg_up`, `fastbb` (linux:sm_120), `dpt_fused` (linux:sm_120), `torch_ln`, `flash_hacc`, `dw_conv`, `torch_resize`
 - Variants: `loma-b`, `loma-b64`, `loma-b128`, `loma-l`, `loma-g`, `loma-r`
 - Public TensorRT export is unavailable for `loma-b` (the bundled BF16 build reduces relative pose AUC@5 by 9.87 points on 50 MegaDepth pairs; use ONNX export and a separate engine build).
 - Outputs: keypoints1, keypoints2, pairs, scores
@@ -406,12 +406,12 @@ CPU, float32: max |diff| <= 0.011 vs the original. GPU, portable bfloat16 and ke
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `loma-b` | 0.00667 / 0.35388 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `igev@9e0975f1e04d:sm_120`, `loma_descriptor@a249ce2993af:sm_120`, `seg_up@28c57b50bfb8:sm_120` |
-| `loma-b64` | 0.00749 / 0.38179 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `loma_descriptor@a249ce2993af:sm_120`, `seg_up@28c57b50bfb8:sm_120` |
-| `loma-b128` | 0.00667 / 0.35388 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `loma_descriptor@a249ce2993af:sm_120`, `seg_up@28c57b50bfb8:sm_120` |
-| `loma-l` | 0.00667 / 0.35388 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `igev@9e0975f1e04d:sm_120`, `loma_descriptor@a249ce2993af:sm_120`, `seg_up@28c57b50bfb8:sm_120` |
-| `loma-g` | 0.00667 / 0.35388 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `igev@9e0975f1e04d:sm_120`, `loma_descriptor@a249ce2993af:sm_120`, `seg_up@28c57b50bfb8:sm_120` |
-| `loma-r` | 0.00667 / 0.35388 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `igev@9e0975f1e04d:sm_120`, `loma_descriptor@a249ce2993af:sm_120`, `seg_up@28c57b50bfb8:sm_120` |
+| `loma-b` | 0.00794 / 0.39758 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@408275e6b146:sm_120`, `dw_conv@2853e1f4a792:sm_120`, `fastbb@898934c44c84:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `igev@bbdce20417ff:sm_120`, `loma_descriptor@527f9b147055:sm_120`, `seg_up@d3d71cd9cb7e:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `loma-b64` | 0.00744 / 0.39927 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@2853e1f4a792:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `igev@bbdce20417ff:sm_120`, `loma_descriptor@527f9b147055:sm_120`, `seg_up@d3d71cd9cb7e:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `loma-b128` | 0.00794 / 0.39758 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@2853e1f4a792:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `igev@bbdce20417ff:sm_120`, `loma_descriptor@527f9b147055:sm_120`, `seg_up@d3d71cd9cb7e:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `loma-l` | 0.00794 / 0.39758 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@408275e6b146:sm_120`, `dw_conv@2853e1f4a792:sm_120`, `fastbb@898934c44c84:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `igev@bbdce20417ff:sm_120`, `loma_descriptor@527f9b147055:sm_120`, `seg_up@d3d71cd9cb7e:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `loma-g` | 0.00794 / 0.39758 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@408275e6b146:sm_120`, `dw_conv@2853e1f4a792:sm_120`, `fastbb@898934c44c84:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `igev@bbdce20417ff:sm_120`, `loma_descriptor@527f9b147055:sm_120`, `seg_up@d3d71cd9cb7e:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `loma-r` | 0.00794 / 0.39758 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@408275e6b146:sm_120`, `dw_conv@2853e1f4a792:sm_120`, `fastbb@898934c44c84:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `igev@bbdce20417ff:sm_120`, `loma_descriptor@527f9b147055:sm_120`, `seg_up@d3d71cd9cb7e:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 ### Limitations
 
@@ -449,7 +449,7 @@ Commercial use: yes.
 - Training data: MegaDepth (Internet photo collections with SfM / MVS depth) (roma_outdoor: MegaDepth (upstream README / paper). The frozen DINOv2 was pretrained on LVD-142M (not released).)
 - Licence note: The DINOv2 ViT-L/14 weights are the second weight file (Meta's release, Apache-2.0).
 - Options: `coarse_size` = 560 (>= 14), `fine_size` = 864 (>= 0)
-- Kernel libraries: `fastbb`, `romav2`
+- Kernel libraries: `fastbb`, `romav2`, `dpt_fused`, `cudnn_hacc`, `fvm_conv`, `torch_ln`, `flash_hacc`, `dw_conv`, `torch_resize`
 - Variants: `romav1`
 - Public ONNX / TensorRT export is unavailable for `romav1` (the ONNX converter fails on the exported program (ConversionError, step 3/3)).
 - Outputs: warp, certainty
@@ -478,7 +478,7 @@ CPU, float32: max |diff| <= 4.3e-05 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `romav1` | 0.00052 / 0.00269 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `romav2@8e53c9cfd7d0:sm_120` |
+| `romav1` | 0.00052 / 0.00208 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@408275e6b146:sm_120`, `dw_conv@2853e1f4a792:sm_120`, `fastbb@898934c44c84:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `romav2@5150da83d04c:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 ### Limitations
 
@@ -511,7 +511,7 @@ Commercial use: yes.
 - Training data: Upstream README: a mix of wide-baseline matching datasets following UFM and MapAnything (MegaDepth and others; see the paper); none has a dataset entry here yet. The frozen DINOv3 descriptor was pretrained on LVD-1689M (not released).
 - Licence note: The checkpoint includes the DINOv3 ViT-L/16 weights, and net/dinov3.py and net/vit/ come from DINOv3: the DINOv3 License (Meta: attribution and conditions apply) covers those parts; read it before commercial use.
 - Options: `coarse_size` = 800 (>= 16), `fine_size` = 1280 (>= 0), `keep_descriptors` = 0 (>= 0; speed only)
-- Kernel libraries: `romav2`
+- Kernel libraries: `romav2`, `cudnn_hacc`, `fvm_conv`, `torch_ln`, `fastbb`, `dpt_fused`, `vit_gemm`, `dw_conv`, `torch_resize`
 - Variants: `romav2`
 - Outputs: warp, certainty
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -539,7 +539,7 @@ CPU, float32: max |diff| <= 1.6e-05 vs the original. GPU, bfloat16 (the default)
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `romav2` | 0.00573 / 0.02077 | RTX 5060 Ti, torch 2.14.1+cu130 | `romav2@8e53c9cfd7d0:sm_120` |
+| `romav2` | 0.00457 / 0.01521 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@408275e6b146:sm_120`, `dw_conv@2853e1f4a792:sm_120`, `fastbb@898934c44c84:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `romav2@5150da83d04c:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `vit_gemm@33e0178907df:sm_120` |
 
 ### Limitations
 
@@ -570,7 +570,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/verlab/accelerated_features/blob/e92685f57f8318b18725c5c8c0bd28c7fe188d9a/LICENSE ; https://github.com/verlab/accelerated_features/blob/e92685f57f8318b18725c5c8c0bd28c7fe188d9a/README.md#license
 - Training data: MegaDepth (Internet photo collections with SfM / MVS depth), COCO 2017 (train, instance annotations) (XFeat: MegaDepth and synthetic warps of a 20k-image COCO 2017 subset (README training section). LighterGlue: trained with GlueFactory (README; MegaDepth, data not otherwise stated).)
 - Options: `max_keypoints` = 4096 (>= 1), `long_side` = 0 (>= 0)
-- Kernel libraries: `dual_softmax`, `keypoint_nms`
+- Kernel libraries: `dual_softmax`, `keypoint_nms`, `torch_resize`
 - Variants: `xfeat`, `xfeat-lighterglue`
 - Public ONNX / TensorRT export is unavailable for `xfeat` (torch.export stops at a data-dependent branch (NMS / keypoint selection)).
 - Public ONNX / TensorRT export is unavailable for `xfeat-lighterglue` (torch.export stops at the data-dependent torch.nonzero keypoint selection (net/xfeat.py lines 90 and 214, model.py line 209); a fixed-k masked selection would change the output semantics).
@@ -605,8 +605,8 @@ CPU, float32: max |diff| <= 3e-05 vs the original. GPU, float32 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `xfeat` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `keypoint_nms@3197f5fcd2db:sm_120` |
-| `xfeat-lighterglue` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `dual_softmax@6a9335bac0ab:sm_120`, `keypoint_nms@3197f5fcd2db:sm_120` |
+| `xfeat` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `keypoint_nms@499273bd55f8:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `xfeat-lighterglue` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `dual_softmax@7870c96e0e9c:sm_120`, `keypoint_nms@499273bd55f8:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 ### Limitations
 

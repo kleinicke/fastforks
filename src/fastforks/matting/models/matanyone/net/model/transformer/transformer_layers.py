@@ -39,7 +39,8 @@ class SelfAttention(nn.Module):
             q = k = v = x
 
         r = x
-        x = self.self_attn(q, k, v, attn_mask=attn_mask, key_padding_mask=key_padding_mask)[0]
+        # fastforks: need_weights=False (SDPA; upstream also computes the unused averaged attention weights)
+        x = self.self_attn(q, k, v, attn_mask=attn_mask, key_padding_mask=key_padding_mask, need_weights=False)[0]
         return r + self.dropout(x)
 
 

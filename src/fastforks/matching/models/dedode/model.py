@@ -145,7 +145,7 @@ def load_matcher(ctx: Context, *, kernels: bool = False) -> Matcher:
     if ctx.device.type == "cuda":  # not on CPU: the float32 reference parity
         if net.dinov2 is not None:
             fold_layer_scale(net.dinov2)
-        if kernels:  # fastforks: conv + BN + ReLU fused in the epilogue of fp16 cuDNN / CUTLASS convs, no BN fold
+        if kernels:  # fastforks: conv + BN + ReLU fused in the epilogue of fp16 convs, no BN fold
             net.match_descriptors = dual_softmax.matches
             net.sparse = True
             cnn_kernels.load(ctx.device)

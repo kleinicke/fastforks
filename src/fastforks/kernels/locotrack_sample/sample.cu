@@ -522,3 +522,108 @@ extern "C" __global__ void __launch_bounds__(256) add_layer_norm_half(
         }
     }
 }
+
+__device__ inline float gelu_tanh(float v) {
+    float t;  // to 2^-11, as the fp16 rounding of a GELU of its own
+    asm("tanh.approx.f32 %0, %1;" : "=f"(t) : "f"(v * (.7978845608f + .0356774081f * v * v)));
+    return .5f * v * (1.f + t);
+}
+
+// TAPIR's temporal mixing: y = x + for every channel the sum of 4 chains conv(gelu(conv(z))), 3 taps along T each, zero
+// padding. x, z, y: [N, T, C], C a multiple of 4. w: [29, C]: per chain the taps, bias and second taps; the second biases'
+// sum. A thread runs 4 channels of one track down T, its sums in float32.
+extern "C" __global__ void __launch_bounds__(256) temporal_mix(const uint2* x, const uint2* z, const uint2* w, uint2* y,
+                                                               int64_t count, int t, int c) {
+    const int64_t i = int64_t(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (i >= count) return;
+    const int v = c / 4, lane = i % v;
+    const int64_t first = i / v * t * v + lane;
+    auto load = [](const uint2* p, float* f) {
+        const uint2 raw = *p;
+        const __half2* h = reinterpret_cast<const __half2*>(&raw);
+        const float2 a = __half22float2(h[0]), b = __half22float2(h[1]);
+        f[0] = a.x; f[1] = a.y; f[2] = b.x; f[3] = b.y;
+    };
+    float taps[29][4];
+    #pragma unroll
+    for (int k = 0; k < 29; ++k) load(w + k * v + lane, taps[k]);
+    float before[4] = {}, now[4], next[4], sum[3][4] = {};  // rows j - 1, j, j + 1 of z; the sums of the same rows
+    load(z + first, now);
+    for (int j = 0; j < t; ++j) {
+        #pragma unroll
+        for (int e = 0; e < 4; ++e) next[e] = 0.f;
+        if (j + 1 < t) load(z + first + int64_t(j + 1) * v, next);
+        #pragma unroll
+        for (int e = 0; e < 4; ++e) {
+            #pragma unroll
+            for (int m = 0; m < 28; m += 7) {
+                const float h = gelu_tanh(before[e] * taps[m][e] + now[e] * taps[m + 1][e] + next[e] * taps[m + 2][e] + taps[m + 3][e]);
+                sum[0][e] += h * taps[m + 6][e];
+                sum[1][e] += h * taps[m + 5][e];
+                sum[2][e] += h * taps[m + 4][e];
+            }
+        }
+        #pragma unroll
+        for (int r = 0; r < 2; ++r) {  // row j - 1 is complete, and the last one behind it
+            if (r == 0 ? j > 0 : j + 1 == t) {
+                const int64_t at = first + int64_t(j - 1 + r) * v;
+                float old[4];
+                load(x + at, old);
+                #pragma unroll
+                for (int e = 0; e < 4; ++e) old[e] += sum[r][e] + taps[28][e];
+                uint2 out;
+                __half2* o = reinterpret_cast<__half2*>(&out);
+                o[0] = __floats2half2_rn(old[0], old[1]); o[1] = __floats2half2_rn(old[2], old[3]);
+                y[at] = out;
+            }
+        }
+        #pragma unroll
+        for (int e = 0; e < 4; ++e) {
+            before[e] = now[e]; now[e] = next[e];
+            sum[0][e] = sum[1][e]; sum[1][e] = sum[2][e]; sum[2][e] = 0.f;
+        }
+    }
+}
+
+// AllTracker's correlation lookup: the 9 x 9 bilinear samples of each centre's own [h, w] map, edges clamped, x offset
+// first. All share the centre's fraction: 10 x 10 cells. A thread writes the 9 y offsets of one x offset.
+extern "C" __global__ void __launch_bounds__(252) windows(const half* maps, const float2* centres, half* out,
+                                                          int64_t count, int h, int w, int stride, float scale) {
+    const int64_t p = int64_t(blockIdx.x) * blockDim.y + threadIdx.y;
+    if (p >= count) return;
+    const float x = fminf(fmaxf(centres[p].x * scale, -8.f), w + 8.f), y = fminf(fmaxf(centres[p].y * scale, -8.f), h + 8.f);
+    const int ix = __float2int_rd(x), iy = __float2int_rd(y), a = threadIdx.x;
+    const float fx = x - ix, fy = y - iy;
+    const half* map = maps + p * h * w;
+    const int x0 = min(max(ix + a - 4, 0), w - 1), x1 = min(max(ix + a - 3, 0), w - 1);
+    float above = 0.f;
+    #pragma unroll
+    for (int j = 0; j < 10; ++j) {
+        const half* row = map + min(max(iy + j - 4, 0), h - 1) * w;
+        const float left = row[x0], value = left + (float(row[x1]) - left) * fx;
+        if (j) out[p * stride + a * 9 + j - 1] = __float2half_rn(above + (value - above) * fy);
+        above = value;
+    }
+}
+
+// Bilinear samples of each [h, w] map at its own points: grid_sample (align_corners=False, zeros outside) with float32
+// coordinates on an fp16 map. A thread per sample.
+extern "C" __global__ void __launch_bounds__(256) map_points(const half* maps, const float2* grid, half* out, int64_t count,
+                                                             int points, int h, int w) {
+    const int64_t i = int64_t(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (i >= count) return;
+    const float x = ((grid[i].x + 1.f) * w - 1.f) * .5f, y = ((grid[i].y + 1.f) * h - 1.f) * .5f;
+    float sum = 0.f;
+    if (x > -1.f && x < w && y > -1.f && y < h) {
+        const int ix = __float2int_rd(x), iy = __float2int_rd(y);
+        const float fx = x - ix, fy = y - iy;
+        const half* map = maps + i / points * h * w;
+        #pragma unroll
+        for (int k = 0; k < 4; ++k) {
+            const int cx = ix + k % 2, cy = iy + k / 2;
+            if (unsigned(cx) < unsigned(w) && unsigned(cy) < unsigned(h))
+                sum += float(map[cy * w + cx]) * (k % 2 ? fx : 1.f - fx) * (k / 2 ? fy : 1.f - fy);
+        }
+    }
+    out[i] = __float2half_rn(sum);
+}

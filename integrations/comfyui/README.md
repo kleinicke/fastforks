@@ -16,11 +16,14 @@ structure from motion (COLMAP) and medical volume segmentation.
 > weights licence; GPL code: its copyleft terms): their dropdown entries are tagged `[non-commercial]`, and installing
 > this pack is your opt-in to download their weights. Using each model within its licence is your responsibility
 > (`fastforks info MODEL` shows the licences). For commercial work, set the environment variable
-> `FASTFORKS_COMMERCIAL_ONLY=1` before starting ComfyUI: models not cleared for commercial use are then refused.
+> `FASTFORKS_COMMERCIAL_ONLY=1` before starting ComfyUI: models not cleared for commercial use are then refused. The
+> pack [fastforks-commercial](../comfyui-commercial), installed from a clone, lists only cleared models.
 
 Install with ComfyUI-Manager or `comfy node install fastforks`; from a fastforks clone see
 [docs/comfyui.md](../../docs/comfyui.md#install). On Apple silicon the requirements include Apple's `mlx`, which
-the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends) is
+the `auto` and `mlx` backends use. A few models (RF-DETR, Grounding DINO, CLIPSeg, SegFormer, ...) need transformers >=
+5.19, which the pack does not install: the node then shows the command, see
+[docs/comfyui.md](../../docs/comfyui.md#install). The node reference (inputs, outputs, backends) is
 [docs/comfyui.md](../../docs/comfyui.md).
 
 ## Nodes and models

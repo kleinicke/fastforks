@@ -39,7 +39,7 @@ def resize(x: torch.Tensor, h: int, w: int, kind: Kind, *, levels: bool = True) 
     iy, wy = _tables(height, h, kind, x.device)
     out = x.new_empty((b, c, h, w), dtype=torch.float32)
     lib = load(x.device)
-    # The original cubic kernel also rounds levels. Newer builds optimize that case.
+    # `cv_cubic` rounds levels too; `cv_cubic_lv` is the faster kernel for them
     if kind == "cubic" and levels and "cv_cubic_lv" in lib.symbols:
         lib.launch(
             "cv_cubic_lv",
