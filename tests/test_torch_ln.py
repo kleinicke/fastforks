@@ -175,6 +175,18 @@ def test_norm16_keeps_fp16_under_autocast() -> None:
         assert torch.equal(torch_ln.norm16(norm, x), torch_ln.norm_rows(x, *torch_ln.affine16(norm), norm.eps))
 
 
+def test_half_norms_leave_what_the_kernel_does_not_take() -> None:
+    """ReSplat-base normalises rows of 8192 channels, wider than the kernel."""
+    for c in (256, 2 * torch_ln.MAX_CHANNELS):
+        norm, x = torch.nn.LayerNorm(c, device="cuda"), torch.randn(3, 5, c, device="cuda").half()
+        with torch.inference_mode(), torch.autocast("cuda"):
+            want = norm(x)
+            torch_ln.half_norms(norm)
+            got = norm(x)
+        assert got.dtype is (torch.float16 if c == 256 else torch.float32)
+        assert (got - want).abs().max() < 4e-3
+
+
 @pytest.mark.parametrize(("rows", "c"), [((1, 7, 5), 40), ((1, 32, 24), 384), ((1, 14, 14), 2048)])
 def test_response_scale_is_convnext_v2s(rows, c):
     x, weight = (torch.randn(*s, c, device="cuda", dtype=torch.float16) for s in (rows, ()))

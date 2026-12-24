@@ -251,11 +251,12 @@ def norm16(mod: nn.LayerNorm, x: torch.Tensor) -> torch.Tensor:
 
 
 def _half_forward(self: nn.LayerNorm, x: torch.Tensor) -> torch.Tensor:
-    return norm16(self, x) if x.dtype is torch.float16 else nn.LayerNorm.forward(self, x)
+    y = _norm(x, *affine16(self), self.eps) if x.dtype is torch.float16 else None
+    return nn.LayerNorm.forward(self, x) if y is None else y
 
 
 def half_norms(net: nn.Module) -> None:
-    """`norm16` for fp16 rows in every plain `nn.LayerNorm` of `net`: networks under autocast stay in fp16 there."""
+    """`norm16` for the fp16 rows our kernel takes in every plain `nn.LayerNorm` of `net`: no float32 under autocast."""
     for m in net.modules():
         if type(m) is nn.LayerNorm and len(m.normalized_shape) == 1 and m.bias is not None:
             override(m, _half_forward)

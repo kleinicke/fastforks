@@ -181,17 +181,6 @@ def test_compact_lookup_uses_scaled_public_export(weights: Path, monkeypatch: py
 
 
 @torch.inference_mode()
-def test_kernels_aggregate_matches_upstream() -> None:
-    """The product of the attention matrix as one linear layer per image."""
-    agg = gma.Aggregate(16, 1, 16).half().eval()
-    agg.gamma.fill_(1)
-    rng = torch.Generator().manual_seed(7)
-    fmap = torch.randn(2, 16, 10, 12, generator=rng).half().contiguous(memory_format=torch.channels_last)
-    attn = torch.randn(2, 1, 120, 120, generator=rng).softmax(-1).half()
-    torch.testing.assert_close(memfof._aggregate(agg, attn, fmap), agg(attn, fmap), rtol=0, atol=0.002)
-
-
-@torch.inference_mode()
 def test_refine_motion_packs_only_after_full_precision_aggregation() -> None:
     from fastforks.flow.models.memfof.net.update import GMAUpdateBlock  # noqa: PLC0415
 

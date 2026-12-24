@@ -16,7 +16,6 @@ from fastforks._core.half import half_weights
 from fastforks._core.patch import override
 from fastforks._core.tracing import fixed_onnx_shape
 from fastforks._core.volume_ops import corr_windows
-from fastforks._optimize.conv_ops import matmul
 from fastforks.flow._raft import ConvNextBlock, corr_lookup, fuse_convnext
 from fastforks.flow._runner import Forward, Runner
 from fastforks.kernels import cudnn_hacc, dpt_fused, raft_flow
@@ -216,15 +215,6 @@ def _kernel_lookup(k: CubinModule, f1: torch.Tensor, f2: torch.Tensor) -> Callab
     return lookup
 
 
-def _aggregate(agg: Aggregate, attn: torch.Tensor, fmap: torch.Tensor) -> torch.Tensor:
-    """`Aggregate.forward` of MEMFOF's one head, its product on the fused GEMM."""
-    b, _, h, w = fmap.shape
-    out = matmul(attn[:, 0], agg.to_v(fmap).flatten(2).transpose(1, 2)).view(b, h, w, -1).permute(0, 3, 1, 2)
-    if agg.project is not None:
-        out = agg.project(out)
-    return fmap + agg.gamma * out
-
-
 def _refine_motion(
     block: GMAUpdateBlock,
     net: torch.Tensor,
@@ -269,7 +259,6 @@ class Kernels(Portable):
         for m in self.net.modules():
             if isinstance(m, BasicBlock):
                 override(m, cudnn_hacc.resnet_block)
-        override(self.net.update_block.aggregator, _aggregate)
         self.lookup = functools.partial(_kernel_lookup, raft_flow.load(ctx.device))
         head = self.net.upsample_weight[-1]
         # Only the second 9 x 16² logits produce the forward flow returned by this task.

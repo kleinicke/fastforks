@@ -33,7 +33,6 @@ from torch import nn
 from fastforks._core.export_sampling import export_bilinear
 from fastforks._core.sampling import correlation_grid, grid_sample, separable_windows
 from fastforks._core.tracing import in_onnx_export
-from fastforks._optimize.conv_ops import matmul
 from fastforks.flow._raft import coords_grid, pooled_pyramid, volume_wont_fit, window_lookup
 from fastforks.shared.cuda_softmax import softmax_rows_
 
@@ -279,12 +278,13 @@ class MemFlowNet(nn.Module):
             with torch.autocast("cuda", torch.float16, enabled=fp16):
                 motion = ub.encoder(flow, corr)
                 v = ub.aggregator.to_v(motion).flatten(2).transpose(1, 2)[:, None].contiguous()
-                parts = []
                 if matrix is not None:
-                    parts.append(matmul(matrix, v[:, 0])[:, None])
-                if q.shape[2]:
-                    parts.append(F.scaled_dot_product_attention(q, k, v, scale=scale))
-                readout = parts[0] if len(parts) == 1 else torch.cat(parts, 2)
+                    readout = torch.empty_like(v)
+                    torch.matmul(matrix, v[:, 0], out=readout[:, 0, :rows])
+                    if q.shape[2]:
+                        readout[:, :, rows:] = F.scaled_dot_product_attention(q, k, v, scale=scale)
+                else:
+                    readout = F.scaled_dot_product_attention(q, k, v, scale=scale)
                 readout = readout[:, 0].transpose(1, 2).reshape(motion.shape)
                 net, delta = ub(net, inp, motion, motion + ub.aggregator.gamma * readout)
             coords1 = coords1 + delta.float()

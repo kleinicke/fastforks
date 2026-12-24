@@ -15,7 +15,7 @@ from fastforks._core.memory import fits_free_memory
 from fastforks._core.patch import base_type, override
 from fastforks._core.tracing import in_onnx_export
 from fastforks._core.volume_ops import corr_windows
-from fastforks._optimize.conv_ops import GELU, lin, linear, matmul
+from fastforks._optimize.conv_ops import GELU, lin, linear
 from fastforks.flow._runner import Forward, Runner
 from fastforks.kernels import cudnn_hacc, flow_upsample, raft_flow, torch_ln
 from fastforks.shared import libnet, mlx_wrap
@@ -554,11 +554,13 @@ def _gma_aggregate(agg: Aggregate, attention: tuple[torch.Tensor, ...], fmap: to
     b, _, h, w = fmap.shape
     v = conv_ep(agg.to_v, fmap).flatten(2).transpose(1, 2)  # contiguous: channels last
     if len(attention) == 1:
-        out = matmul(attention[0], v)
+        out = torch.bmm(attention[0], v)
     else:
         matrix, q, k = attention
-        rest = F.scaled_dot_product_attention(q, k, v[:, None], scale=1.0)[:, 0]
-        out = torch.cat([matmul(matrix, v), rest], 1)
+        rows = matrix.shape[1]
+        out = v.new_empty(v.shape)
+        torch.bmm(matrix, v, out=out[:, :rows])
+        out[:, rows:] = F.scaled_dot_product_attention(q, k, v[:, None], scale=1.0)[:, 0]
     out = out.view(b, h, w, -1).permute(0, 3, 1, 2)
     if agg.project is not None:
         out = agg.project(out.float())
