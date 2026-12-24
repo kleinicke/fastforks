@@ -34,7 +34,7 @@ from typing import TYPE_CHECKING, Any
 import torch
 from torch import fx, nn
 
-from fastforks._core.deferred_init import float32_default
+from fastforks._core.deferred_init import torch_defaults
 from fastforks._core.errors import BackendUnavailableError, KernelUnavailableError, OptionsError
 from fastforks._core.half import fp16_accumulate  # re-exported: `fastforks._optimize.fp16_accumulate`
 from fastforks._core.kernels import cuda_device
@@ -425,7 +425,7 @@ def optimize(  # noqa: PLR0913 - the one entry point: argument checks, then the 
     report: dict[str, Any] = {"mode": mode, "family": family or "generic", "device": str(dev)}
     if libs:
         report["kernels"] = libs
-    with torch.no_grad(), float32_default():  # tensors made by the passes: float32 whatever the caller's default
+    with torch.no_grad(), torch_defaults():  # tensors made by the passes: float32 whatever the caller's default
         if mode == "kernels" and type(model).__name__ == "ShuffleNetV2" and hasattr(model, "stage2"):
             from .blocks import FastShuffleNetV2  # noqa: PLC0415
 

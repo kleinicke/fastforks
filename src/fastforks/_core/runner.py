@@ -295,6 +295,14 @@ class Runner(abc.ABC):  # noqa: B024 - abstract `__call__` is declared by each t
         """
         return {}
 
+    @property
+    def replays(self) -> bool:
+        """Whether CUDA graphs replay the network, so its short calls take our kernels too (`torch_ops.ops_of(every=)`).
+
+        Default: the runner has `release_graphs`. A runner whose graphs cover a small part of a call says `False`.
+        """
+        return hasattr(self, "release_graphs")
+
     def networks(self) -> tuple[torch.nn.Module, ...]:
         """Every network a call runs, for device adaptations (Apple MPS: `mps.adapt` on the portable runners).
 

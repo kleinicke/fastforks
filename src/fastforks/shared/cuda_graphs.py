@@ -163,24 +163,24 @@ def _starts_idle(device: torch.device, *, ask: bool) -> bool:
     return ask and (idle or torch.cuda.current_stream(device).query())
 
 
-def default_torch_settings(runner: Runner) -> bool:
-    """Whether the process-wide settings a graph would freeze are PyTorch's defaults, as the runner was tested with."""
+def frozen_settings(runner: Runner) -> tuple[bool | str, ...] | str:
+    """PyTorch's process-wide settings that a graph freezes, or the name of the one that forbids graphs."""
     cudnn, cuda = torch.backends.cudnn, torch.backends.cuda
-    if (
-        torch.are_deterministic_algorithms_enabled()
-        or not cudnn.enabled
-        or cudnn.benchmark
-        or (cudnn.deterministic and not runner.deterministic_cudnn)
-        or cuda.matmul.allow_fp16_accumulation
-        or not (cuda.flash_sdp_enabled() and cuda.mem_efficient_sdp_enabled())
-        or not (cuda.math_sdp_enabled() and cuda.cudnn_sdp_enabled())
-        or os.getenv(sdpa.ENV, "auto").strip().lower() not in ("", "auto", "torch")
-    ):
-        return False
+    sdp = cuda.flash_sdp_enabled(), cuda.mem_efficient_sdp_enabled(), cuda.math_sdp_enabled(), cuda.cudnn_sdp_enabled()
+    changed = {
+        "torch.use_deterministic_algorithms": torch.are_deterministic_algorithms_enabled(),
+        "torch.backends.cudnn.enabled": not cudnn.enabled,
+        "torch.backends.cudnn.deterministic": cudnn.deterministic and not runner.deterministic_cudnn,
+        "torch.backends.cuda.matmul.allow_fp16_accumulation": cuda.matmul.allow_fp16_accumulation,
+        "torch.backends.cuda.enable_*_sdp": not all(sdp),
+        sdpa.ENV: os.getenv(sdpa.ENV, "auto").strip().lower() not in ("", "auto", "torch"),
+    }
+    if any(changed.values()):
+        return next(name for name, on in changed.items() if on)
     try:
-        return cudnn.allow_tf32 and torch.get_float32_matmul_precision() == "highest"
+        return cudnn.allow_tf32, torch.get_float32_matmul_precision()
     except RuntimeError:  # the legacy getters are off once backend-specific precision modes differ
-        return False
+        return "torch.backends.*.fp32_precision"
 
 
 if TYPE_CHECKING:
@@ -618,6 +618,9 @@ class GraphCache:
 
     def _add(self, key: Hashable, inputs: tuple[torch.Tensor, ...], trial: _Trial | None) -> tuple[Any, bool]:
         """Capture `key`: `(entry or None, capture failed)`."""
+        if trial is not None and not _fits(0, inputs[0].device):
+            trial.graph, trial.queued = False, True  # the device is full: ask again at a later idle call
+            return None, False
         if len(self.graphs) >= self._max and not self._evict():
             return None, False
         del self._seen[key]

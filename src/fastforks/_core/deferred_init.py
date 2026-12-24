@@ -34,7 +34,7 @@ else:
     torch = lazy("torch")
 
 
-__all__ = ["deferred_init", "deferred_library_inits", "float32_default", "skipped_init", "trunc_normal_", "twin_wanted"]
+__all__ = ["deferred_init", "deferred_library_inits", "skipped_init", "torch_defaults", "trunc_normal_", "twin_wanted"]
 
 twin_wanted: contextvars.ContextVar[bool] = contextvars.ContextVar("twin_wanted", default=False)
 """Set by a port that converts the network it builds: `libnet.build` then builds the lazy twin."""
@@ -178,7 +178,7 @@ def skipped_init() -> Generator[_Skipped]:
 
 
 _dt_lock = threading.Lock()
-_dt_users = 0  # threads inside `float32_default`
+_dt_users = 0  # threads inside `torch_defaults` that found another default dtype
 _dt_saved: torch.dtype | None = None  # the default dtype before the first one entered (set on entry)
 
 
@@ -213,13 +213,25 @@ def deferred_library_inits(modules: Iterable[ModuleType], names: Sequence[str]) 
                 setattr(module, name, fn)
 
 
-@contextlib.contextmanager
-def float32_default() -> Generator[None]:
-    """`torch.get_default_dtype()` is float32 inside the block (a network built here gets float32 parameters).
+_AS_TESTED = contextlib.nullcontext()
 
-    Builds must not depend on the caller's `torch.set_default_dtype` (e.g. float64): the requested dtype is what runs.
-    The default dtype is process-wide: refcounted under a lock, the last thread out restores the value from before the
-    first one entered (another thread building its own tensors at that moment also gets float32 defaults).
+
+def torch_defaults() -> contextlib.AbstractContextManager[None]:
+    """New tensors are float32 on the CPU inside the block, whatever the caller made PyTorch's defaults.
+
+    For builds and calls: neither may depend on `torch.set_default_dtype` or `torch.set_default_device`.
+    """
+    if torch.get_default_dtype() is torch.float32 and not _dt_users and torch.get_default_device().type == "cpu":
+        return _AS_TESTED
+    return _torch_defaults()
+
+
+@contextlib.contextmanager
+def _torch_defaults() -> Generator[None]:
+    """The default device is the thread's, the default dtype the process's.
+
+    The dtype is refcounted under a lock: the last thread out restores the value from before the first one entered
+    (another thread making its own tensors at that moment also gets float32 defaults).
     """
     global _dt_users, _dt_saved  # noqa: PLW0603 - process-wide refcount
     with _dt_lock:
@@ -229,7 +241,8 @@ def float32_default() -> Generator[None]:
                 torch.set_default_dtype(torch.float32)
         _dt_users += 1
     try:
-        yield
+        with _AS_TESTED if torch.get_default_device().type == "cpu" else torch.device("cpu"):
+            yield
     finally:
         with _dt_lock:
             _dt_users -= 1

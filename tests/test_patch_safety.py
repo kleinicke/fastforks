@@ -10,7 +10,7 @@ import pytest
 import torch
 from torch import nn
 
-from fastforks._core.deferred_init import float32_default
+from fastforks._core.deferred_init import torch_defaults
 from fastforks._optimize import conv_ops, patch
 
 timm = pytest.importorskip("timm")
@@ -184,18 +184,18 @@ def test_patch_ignores_a_float64_default_dtype():
         torch.set_default_dtype(old)
 
 
-def test_float32_default_is_refcounted_across_threads():
+def test_torch_defaults_is_refcounted_across_threads():
     old = torch.get_default_dtype()
     entered, a_out = threading.Barrier(2), threading.Event()
     seen: dict[str, torch.dtype] = {}
 
     def a() -> None:
-        with float32_default():
+        with torch_defaults():
             entered.wait()
         a_out.set()
 
     def b() -> None:
-        with float32_default():
+        with torch_defaults():
             entered.wait()
             a_out.wait()
             seen["b"] = torch.get_default_dtype()

@@ -71,8 +71,11 @@ def interleave(  # noqa: PLR0913 - inputs, weights and four stages
     every transformer state before decoding the first latent. The runner bounds group size by image area.
     """
     states = [enter(x) for x in images]
-    for i, block in enumerate(blocks):
-        step(i, block, states)
+    try:
+        for i, block in enumerate(blocks):
+            step(i, block, states)
+    finally:  # `HostBlocks.run` holds its lock until it ends: an error the caller keeps would keep it too
+        getattr(blocks, "close", lambda: None)()
     latents = [leave(state) for state in states]
     del states
     return [decode(x) for x in latents]

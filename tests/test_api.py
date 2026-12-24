@@ -310,6 +310,28 @@ def test_device_errors(monkeypatch, device, match):
     assert core_model.resolve_device(None) == torch.device("cpu")
 
 
+def test_an_nvidia_gpu_that_torch_cannot_use_is_named_once(monkeypatch, caplog):
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    monkeypatch.delenv("CUDA_VISIBLE_DEVICES", raising=False)
+    monkeypatch.setattr(core_model, "driver_with_gpu", lambda: (12, 8))
+    core_model._explain_cpu.cache_clear()
+    core_model.resolve_device("cpu")
+    assert not caplog.messages
+    for _ in range(2):
+        core_model.resolve_device(None)
+    assert len(caplog.messages) == 1
+    assert "up to CUDA 12.8" in caplog.messages[0]
+    for hidden, gpu in ((True, (12, 8)), (False, None)):  # hidden on purpose; no GPU
+        core_model._explain_cpu.cache_clear()
+        monkeypatch.setattr(core_model, "driver_with_gpu", lambda gpu=gpu: gpu)
+        with monkeypatch.context() as m:
+            if hidden:
+                m.setenv("CUDA_VISIBLE_DEVICES", "")
+            core_model.resolve_device(None)
+    assert len(caplog.messages) == 1
+    core_model._explain_cpu.cache_clear()
+
+
 def test_load_device_error_names_mlx():
     card, _ = registry.resolve("stereo", "psmnet-sceneflow")
     with pytest.raises(OptionsError, match=r"invalid device 'mlx:0'.*'mlx'"):

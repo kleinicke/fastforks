@@ -75,7 +75,7 @@ def test_gpu_bound_shape_stays_eager() -> None:
 @pytest.mark.parametrize("reason", ["no gain", "memory"])
 def test_graph_that_is_not_worth_it_is_dropped(monkeypatch: pytest.MonkeyPatch, reason: str) -> None:
     if reason == "memory":
-        monkeypatch.setattr(cuda_graphs, "_fits", lambda _pool, _device: False)
+        monkeypatch.setattr(cuda_graphs, "_fits", lambda pool, _device: pool == 0)
     else:
         monkeypatch.setattr(cuda_graphs, "_WORTH", 0.0)
     cache = GraphCache(_launches)
@@ -86,6 +86,21 @@ def test_graph_that_is_not_worth_it_is_dropped(monkeypatch: pytest.MonkeyPatch, 
             assert out is None or torch.equal(out, x + i + 300)
         assert replays[0] == (0 if reason == "memory" else 8)  # five to settle, three timed
     assert not cache.graphs
+
+
+def test_full_device_gets_its_graph_once_there_is_room(monkeypatch: pytest.MonkeyPatch) -> None:
+    room = [False]
+    monkeypatch.setattr(cuda_graphs, "_fits", lambda _pool, _device: room[0])
+    cache = GraphCache(_launches)
+    x = torch.zeros(8, device="cuda")
+    for free in room[0], True:
+        room[0] = free
+        with count_replays() as replays:
+            for _ in range(24):
+                _call(cache, x)
+                torch.cuda.synchronize()
+            assert (replays[0] > 0) is free
+            assert bool(cache.graphs) is free
 
 
 def test_timing_decides_above_the_size_limit_too() -> None:

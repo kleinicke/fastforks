@@ -35,7 +35,7 @@ from fastforks._core.arguments import bind_error
 from fastforks._core.cards import Dtype, planned_reason, require_available
 from fastforks._core.checkpoint import mismatch_details, torch_mismatch
 from fastforks._core.compat import add_note
-from fastforks._core.deferred_init import deferred_init, float32_default
+from fastforks._core.deferred_init import deferred_init, torch_defaults
 from fastforks._core.errors import (
     ArgumentError,
     BackendUnavailableError,
@@ -50,7 +50,7 @@ from fastforks._core.errors import (
 )
 from fastforks._core.files import stamped
 from fastforks._core.image import late_ranges, to_rgb_batch
-from fastforks._core.kernels import begin_call, checked, cuda_device
+from fastforks._core.kernels import begin_call, checked, cuda_device, driver_with_gpu
 from fastforks._core.lazy import after_import, lazy
 from fastforks._core.outputs import NumpyOutputs
 from fastforks._core.runner import Context, Runner, RunnerFallback
@@ -62,7 +62,7 @@ from fastforks.shared import sdpa
 from fastforks.shared.arena import compact_runner
 from fastforks.shared.cuda_graphs import (
     count_replays,
-    default_torch_settings,
+    frozen_settings,
     graph_replay_allowed,
     graph_request,
 )
@@ -175,19 +175,26 @@ _GPU_CALLS = threading.RLock()
 
 
 @contextlib.contextmanager
-def _deterministic_cudnn() -> Generator[None]:
-    """`torch.backends.cudnn.deterministic = True` for one CUDA call (restored after; under `_GPU_CALLS`).
+def _cudnn_as_tested(*, deterministic: bool) -> Generator[None]:
+    """Set cuDNN's process-wide switches for one CUDA call (restored after; under `_GPU_CALLS`).
 
-    For runners with `deterministic_cudnn`: cuDNN's default transposed-conv algorithms accumulate with atomics, and
-    the GRU / cost-volume families amplify the last-bit differences (portable IGEV++ fp32 at Middlebury-H: up to 16 px
-    max, 0.0017 px mean between two calls on the same input).
+    `benchmark`, on in many scripts, is off: its trials cannot run inside a CUDA graph's capture.
+    `deterministic`: cuDNN's default transposed-conv algorithms accumulate with atomics, and the GRU / cost-volume
+    families amplify the last-bit differences (portable IGEV++ fp32 at Middlebury-H: up to 16 px max, 0.0017 px mean
+    between two calls on the same input).
     """
-    old = torch.backends.cudnn.deterministic
-    torch.backends.cudnn.deterministic = True
+    cudnn = torch.backends.cudnn
+    old = cudnn.benchmark, cudnn.deterministic
+    cudnn.benchmark, cudnn.deterministic = False, deterministic or old[1]
     try:
         yield
     finally:
-        torch.backends.cudnn.deterministic = old
+        cudnn.benchmark, cudnn.deterministic = old
+
+
+@functools.cache
+def _warn_no_graphs(setting: str) -> None:
+    logging.getLogger("fastforks").warning("%s is set: models run without CUDA graphs, small ones slower", setting)
 
 
 def _drop_trace_frames(error: BaseException) -> None:
@@ -240,7 +247,7 @@ def _typo_checked(fn: Callable[..., Any]) -> Callable[..., Any]:
             forked.check_mlx(self.variant.ref)
         kind = arrays.resolve_outputs(outputs)
         try:
-            with late_ranges():
+            with late_ranges(), contextlib.nullcontext() if self.__dict__.get("_arrays") else torch_defaults():
                 out = fn(self, *args, **kwargs)
         except TypeError as e:
             if isinstance(e, ArgumentError):
@@ -537,6 +544,7 @@ class Model:
         self._lock = threading.Lock()
         self._pid = os.getpid()  # loaded in this process; see `_warn_if_forked`
         self._fork_warned = False
+        self._graph_settings: tuple[bool | str, ...] = ()
         self._min_size = 0  # the documented minimum (`size_range().reject_below`), read on the first call
         self._result_device: torch.device | None = None  # set when an MLX port stands in for Apple MPS
         if backend.mode == "kernels" and backend.device != MLX:  # MLX runners hold no PyTorch graph to break
@@ -781,11 +789,14 @@ class Model:
 
     def release_graphs(self) -> None:
         """Free any CUDA graphs and private memory pools held by this runner."""
+        # Some runners use graph-owned tensors downstream of the replay, until the inference call ends.
+        with _GPU_CALLS if self._device.type == "cuda" else contextlib.nullcontext(), self._lock:
+            self._release()
+
+    def _release(self) -> None:
         release = getattr(self._runner, "release_graphs", None)
         if release is not None:
-            # Some runners use graph-owned tensors downstream of the replay, until the inference call ends.
-            with _GPU_CALLS if self._device.type == "cuda" else contextlib.nullcontext(), self._lock:
-                release()
+            release()
 
     def example_inputs(
         self, height: int | None = None, width: int | None = None, *, batch: int = 1
@@ -899,14 +910,20 @@ class Model:
         off = os.getenv("FASTFORKS_CUDA_GRAPHS", "1") == "0" or os.getenv("FASTFORKS_ARENA") == "1"
         if off or hasattr(self._runner, "_ff_eager"):  # the runner's `torch.compile` bridge
             return False
-        return None if sys.platform != "linux" or default_torch_settings(self._runner) else False
+        if sys.platform != "linux":
+            return None
+        settings = frozen_settings(self._runner)
+        if isinstance(settings, str):
+            _warn_no_graphs(settings)
+            return False
+        if settings != self._graph_settings:  # the graphs so far froze the old ones
+            self._release()
+            self._graph_settings = settings
+        return None
 
     @contextlib.contextmanager
     def _session(self) -> Generator[None]:
-        """Locks, CUDA device guard, SDPA policy, inference mode, no inherited autocast, deterministic cuDNN if asked.
-
-        `Runner.deterministic_cudnn` asks for deterministic cuDNN.
-        """
+        """Locks, the CUDA device, inference mode and PyTorch's process-wide settings as the models were tested."""
         if _FORKED:
             self._warn_if_forked()
         if self.__dict__.get("_arrays"):  # NumPy in and out: no torch state to set
@@ -917,13 +934,14 @@ class Model:
         on_device = torch.cuda.device(self._device) if cuda else contextlib.nullcontext()
         if cuda:
             warmup.wait(self._device)
-        det = _deterministic_cudnn() if cuda and self._runner.deterministic_cudnn else contextlib.nullcontext()
+        cudnn = _cudnn_as_tested(deterministic=self._runner.deterministic_cudnn) if cuda else contextlib.nullcontext()
         gpu = cuda or self._device.type == "mps" or self.backend.device == MLX  # MLX: one Metal stream per process
         with (
             _GPU_CALLS if gpu else contextlib.nullcontext(),
             self._lock,
             on_device,
-            det,
+            torch_defaults(),
+            cudnn,
             sdpa.policy(self._device, self._runner.sdpa_auto),  # SDPA backends without flash (`fastforks.shared.sdpa`)
             swapped(self._torch_ops) if self._torch_ops else contextlib.nullcontext(),
             torch.inference_mode(),
@@ -1615,6 +1633,7 @@ def resolve_device(device: str | torch.device | None, card: ModelCard | None = N
     if device is None:
         if torch.cuda.is_available():
             return cuda_device(torch.device("cuda"))
+        _explain_cpu()
         on_mps = card is not None and bool(card.portable_mps_dtypes) and torch.backends.mps.is_available()
         return torch.device("mps" if on_mps else "cpu")
     try:
@@ -1638,6 +1657,18 @@ def resolve_device(device: str | torch.device | None, card: ModelCard | None = N
         msg = f"device {device!r}: MPS is not available in this torch build / on this machine"
         raise OptionsError(msg)
     return cuda_device(dev)
+
+
+@functools.cache
+def _explain_cpu() -> None:
+    """One warning if there is an NVIDIA GPU that this PyTorch cannot use (Windows: `pip install torch` has no CUDA)."""
+    if "CUDA_VISIBLE_DEVICES" not in os.environ and (cuda := driver_with_gpu()) is not None:
+        logging.getLogger("fastforks").warning(
+            "models run on the CPU: torch %s cannot use this machine's NVIDIA GPU. Install a CUDA build of PyTorch "
+            "(https://pytorch.org/get-started/locally, the driver supports up to CUDA %d.%d), or pass device='cpu'",
+            torch.__version__,
+            *cuda,
+        )
 
 
 @functools.cache
@@ -1882,9 +1913,8 @@ def _build(  # noqa: PLR0913 - the resolved arguments of `load_model`
     if mode == "kernels" and device.type == "cuda":
         claim_kernels_device(device)
         if "fvm_conv" in card.kernel_libs_on(device):
-            every = hasattr(runner, "release_graphs")
-            importlib.import_module("fastforks._optimize.conv_ops").fuse_linears(runner, every=every)
-            if every:
+            importlib.import_module("fastforks._optimize.conv_ops").fuse_linears(runner, every=runner.replays)
+            if runner.replays:
                 importlib.import_module("fastforks.kernels.cudnn_hacc").route_patches(runner)
     adapt_to_device(runner, mode, device)
     if device.type == "cuda":
@@ -1904,7 +1934,7 @@ def _build(  # noqa: PLR0913 - the resolved arguments of `load_model`
     model = cls(runner, backend, options)
     model._streamed_blocks = groups
     if mode == "kernels" and device.type == "cuda":
-        model._torch_ops = ops_of(card.kernel_libs_on(device), every=hasattr(runner, "release_graphs"))
+        model._torch_ops = ops_of(card.kernel_libs_on(device), every=runner.replays)
     _settle(device)
     return model
 
@@ -1916,7 +1946,7 @@ def _construct(rcls: type[Runner], ctx: Context) -> Runner:
             return rcls(ctx)
         # the checkpoint overwrites the initial values: skip the random fill; the build runs at the requested dtype
         # whatever the caller's `torch.set_default_dtype`
-        with deferred_init(), float32_default():
+        with deferred_init(), torch_defaults():
             return rcls(ctx)
     except (RuntimeError, KeyError) as e:  # CheckpointMismatchError is a WeightsError, a RuntimeError
         error = None if ctx.user_weights is None else _mismatch(e, ctx.user_weights, ctx.variant.ref)

@@ -175,6 +175,8 @@ class Kernels(Portable):
     third).
     """
 
+    replays = False  # the backbone, most of a call, runs without graphs
+
     def __init__(self, ctx: Context) -> None:
         """Portable's build with the kernels; float16 decoder products; CUDA graphs of the decoder passes."""
         super().__init__(ctx)
@@ -184,6 +186,11 @@ class Kernels(Portable):
                 half_linears(est.net.branch("decoder", hand=hand))
             # body: the first pass and the prompted one (1-4 prompts for one person); hand: both crops share a shape
             est.graphs = {False: GraphCache(est._body, graphs=5), True: GraphCache(est._hand, graphs=1)}  # noqa: SLF001
+
+    def release_graphs(self) -> None:
+        """Drop the decoder passes' CUDA graphs."""
+        for cache in (self.estimator.graphs or {}).values():
+            cache.release()
 
     def _make_mhr(self, sd: dict[str, torch.Tensor], device: torch.device) -> MHR:
         return FastMHR(sd, device)
