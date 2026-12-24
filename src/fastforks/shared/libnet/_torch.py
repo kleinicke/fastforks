@@ -33,6 +33,7 @@ from fastforks._core.errors import (
     MissingDependencyError,
     install_hint,
 )
+from fastforks._core.lazy import import_torchvision
 from fastforks._core.runner import Runner
 from fastforks._optimize import optimize
 from fastforks.shared.cuda_graphs import SmallShapeGraphs, TunableImageGraph
@@ -123,14 +124,13 @@ def torchvision() -> ModuleType:
         MissingDependencyError: torchvision is not installed.
     """
     try:
-        import torchvision  # noqa: PLC0415 - optional dependency (extra `torchvision`)
+        return import_torchvision()  # optional dependency (extra `torchvision`)
     except ImportError as e:
         msg = (
             f"this model is built by torchvision, which is not installed or cannot be imported ({e})"
             f": {install_hint('torchvision')}"
         )
         raise MissingDependencyError(msg) from e
-    return torchvision
 
 
 def _mapped_timm_implementation(ctx: Context, index: int = 0) -> str | None:

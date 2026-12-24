@@ -29,7 +29,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-__all__ = ["after_import", "imported", "lazy"]
+__all__ = ["after_import", "import_torchvision", "imported", "lazy"]
 
 
 class _Lazy(types.ModuleType):
@@ -136,3 +136,32 @@ def after_import(name: str, step: Callable[[], None]) -> None:
     with contextlib.suppress(ValueError):
         sys.meta_path.remove(_FINDER)
     sys.meta_path.insert(0, _FINDER)
+
+
+def import_torchvision(name: str = "torchvision") -> types.ModuleType:
+    """`importlib.import_module(name)` without `torch._dynamo`, which takes 0.7 s of every process.
+
+    torchvision/ops/roi_align.py (0.29) imports one function from there and calls it only in deterministic mode. While
+    torchvision is imported, a stand-in takes the place of that module and loads the real one when it is used.
+    """
+    utils = "torch._dynamo.utils"
+    if "torch._dynamo" in sys.modules or name in sys.modules:
+        return importlib.import_module(name)
+    standin = types.ModuleType(utils)
+
+    def real(attribute: str) -> Any:  # noqa: ANN401 - the real module's attribute
+        if sys.modules.get(utils) is standin:
+            del sys.modules[utils]
+        return getattr(importlib.import_module(utils), attribute)
+
+    def is_compile_supported(device_type: str) -> bool:
+        return real("is_compile_supported")(device_type)
+
+    # `__getattr__`: another thread may import dynamo in the meantime
+    standin.__dict__.update(__getattr__=real, is_compile_supported=is_compile_supported)
+    sys.modules[utils] = standin
+    try:
+        return importlib.import_module(name)
+    finally:
+        if sys.modules.get(utils) is standin:
+            del sys.modules[utils]

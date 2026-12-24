@@ -4,9 +4,19 @@ import io
 
 import numpy as np
 import pytest
+import torch
 from PIL import Image, ImageOps
+from PIL.PngImagePlugin import PngImageFile
 
-from fastforks._core.image import decode_image, image_info, image_size, orient_points, read_images, to_rgb_batch
+from fastforks._core.image import (
+    _say_rotated,
+    decode_image,
+    image_info,
+    image_size,
+    orient_points,
+    read_images,
+    to_rgb_batch,
+)
 
 W, H = 6, 4
 
@@ -76,3 +86,26 @@ def test_read_images_and_paths(tmp_path):
     assert next(read_images([p])).shape[:2] == (W, H)
     assert image_size(p) == (H, W)
     assert to_rgb_batch(str(p), "cpu").shape[-2:] == (W, H)
+
+
+@pytest.mark.parametrize("late", [False, True])
+def test_png_size_reads_no_pixels(monkeypatch, late):
+    """The orientation may stand before or behind the pixels; only the second case needs Pillow's full read."""
+    data = _file(6)
+    if late:  # move the eXIf chunk behind the pixels
+        at = data.index(b"eXIf") - 4
+        end = at + 12 + int.from_bytes(data[at : at + 4], "big")
+        data = data[:at] + data[end:-12] + data[at:end] + data[-12:]
+    want = decode_image(data).shape[1::-1]
+    loads = []
+    load = PngImageFile.load
+    monkeypatch.setattr(PngImageFile, "load", lambda im: (loads.append(1), load(im))[1])
+    assert image_size(data) == want
+    assert bool(loads) == late
+
+
+def test_a_rotated_pil_image_is_named_once(caplog):
+    _say_rotated.cache_clear()
+    for _ in range(2):
+        assert to_rgb_batch(Image.open(io.BytesIO(_file(6, "JPEG"))), torch.device("cpu")).shape == (1, 3, H, W)
+    assert [r.message.count("EXIF rotation") for r in caplog.records] == [1]

@@ -296,17 +296,18 @@ def test_resampled_labels_keep_first_tie_and_compact_dtype(heads: int) -> None:
     assert got.dtype == (torch.uint8 if heads < 256 else torch.int16)
 
 
-def test_nnunet_folder_with_safetensors(folder: Path, tmp_path: Path) -> None:
+@pytest.mark.parametrize("fold_name", ["fold_0", "fold_all"])  # nnU-Net's model hub: fold_all, safetensors
+def test_nnunet_folder_with_safetensors(folder: Path, tmp_path: Path, fold_name: str) -> None:
     from safetensors.torch import save_file  # noqa: PLC0415 - only the safetensors fixture needs the writer
 
     path = tmp_path / "Dataset002_Tiny" / folder.name
-    fold = path / "fold_0"
+    fold = path / fold_name
     fold.mkdir(parents=True)
     for name in ("plans.json", "dataset.json"):
         (path / name).write_bytes((folder / name).read_bytes())
     state = dict(_net().state_dict()) | {"__nnunet_checkpoint_state__": torch.zeros(1, dtype=torch.uint8)}
     save_file(state, fold / "checkpoint_final.safetensors", metadata={"inference_allowed_mirroring_axes": "[0,1,2]"})
-    model = volume.load(path, mode="portable", device="cpu", checkpoint="checkpoint_final.safetensors")
+    model = volume.load(path, mode="portable", device="cpu")
     reference = volume.load(folder, mode="portable", device="cpu", folds=(0,))
     ct = torch.arange(16**3, dtype=torch.float32).view(16, 16, 16)
     opts = {"spacing": (2.0, 1.5, 1.5)}

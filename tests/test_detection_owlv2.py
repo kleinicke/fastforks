@@ -69,6 +69,7 @@ def test_text_input_checks() -> None:
     assert m._queries(None) is None
     assert m._queries(["cat", "remote control"]) == ("cat", "remote control")
     assert m._queries("cat") == ("cat",)
+    assert m._queries("cat, remote control") == ("cat", "remote control")  # as segment_instances reads it
     for bad in ([], [""], ["cat", "  "], ["cat", 3]):
         with pytest.raises(InputError, match="non-empty"):
             m._queries(bad)

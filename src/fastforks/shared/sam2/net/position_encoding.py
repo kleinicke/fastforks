@@ -28,7 +28,7 @@ class PositionEmbeddingSine(nn.Module):
         scale: Optional[float] = None,
         # Following settings only relevant
         # for warmping up cache for compilation
-        warmup_cache: bool = True,
+        warmup_cache: bool = False,  # fastforks: the first image fills the cache, on its own device
         image_size: int = 1024,
         strides: Tuple[int] = (4, 8, 16, 32),
     ):

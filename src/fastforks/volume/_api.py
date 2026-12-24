@@ -541,7 +541,7 @@ def load(  # noqa: PLR0913 - the arguments of every task's `load` + the nnU-Net 
     device: str | torch.device | None = None,
     dtype: Dtype | torch.dtype | None = None,
     weights: str | os.PathLike[str] | None = None,
-    folds: Sequence[int] | None = None,
+    folds: Sequence[int | str] | None = None,
     step: float | None = None,
     mirror: bool | None = None,
     checkpoint: str | None = None,
@@ -564,11 +564,11 @@ def load(  # noqa: PLR0913 - the arguments of every task's `load` + the nnU-Net 
         dtype: As every task's `load`.
         **options: Load options of a model id. nnU-Net paths accept `stream=True` for CUDA part transfers.
         weights: Your own copy of a model id's weights; not for a path.
-        folds: nnU-Net folder: folds to ensemble; `None`: every `fold_<k>` with the checkpoint.
+        folds: nnU-Net folder: folds to ensemble; `None`: every `fold_<k>` with the checkpoint, else `fold_all`.
         step: nnU-Net path: sliding-window step (fraction of the patch; `None`: nnU-Net's default 0.5).
         mirror: nnU-Net path: test-time mirroring along the axes the checkpoint allows (`None`: on, nnU-Net's default).
-        checkpoint: nnU-Net folder: checkpoint file name in the fold folders (`None`: `checkpoint_final.pth`).
-            For a safetensors export, pass `checkpoint="checkpoint_final.safetensors"`.
+        checkpoint: nnU-Net folder: checkpoint file name in the fold folders (`None`: `checkpoint_final.pth`, else
+            `checkpoint_final.safetensors`).
 
     Returns:
         The loaded model: a `VolumeModel`, or a `VolumeEncoder` / `VolumeInteractive` for those cards.
@@ -614,7 +614,7 @@ def _load_nnunet(  # noqa: PLR0913 - the arguments of `load` + the nnU-Net optio
     mode: ModeArg,
     device: str | torch.device | None,
     dtype: Dtype | torch.dtype | None,
-    folds: Sequence[int] | None,
+    folds: Sequence[int | str] | None,
     step: float,
     mirror: bool,
     checkpoint: str | None,
@@ -627,12 +627,15 @@ def _load_nnunet(  # noqa: PLR0913 - the arguments of `load` + the nnU-Net optio
     if p.is_file() and (folds is not None or checkpoint is not None):
         msg = f"{str(path)!r} is a checkpoint file: folds= and checkpoint= are for model folders"
         raise OptionsError(msg)
-    checkpoint = checkpoint or "checkpoint_final.pth"
+    if checkpoint is None:  # nnU-Net 2.9 and its model hub write safetensors
+        names = ("checkpoint_final.pth", "checkpoint_final.safetensors")
+        checkpoint = next((n for n in names if any(p.glob(f"fold_*/{n}"))), names[0])
     if p.is_file():
         parts, root, embedded, folds = (p.name,), p.parent, True, ()
     else:
         if folds is None:
-            folds = sorted(int(d.name[5:]) for d in p.glob("fold_*") if (d / checkpoint).is_file())
+            found = [d.name[5:] for d in p.glob("fold_*") if (d / checkpoint).is_file()]
+            folds = sorted(int(k) for k in found if k.isdigit()) or [k for k in found if k == "all"]
             if not folds:
                 msg = f"{str(path)!r}: no fold_<k>/{checkpoint}"
                 raise WeightsError(msg)

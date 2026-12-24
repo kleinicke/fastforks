@@ -69,3 +69,26 @@ print("eager" if frames == [False, False] else f"traced {frames}")
 def test_loads_leave_dynamo_out_and_its_import_arms_the_eager_wrappers():
     out = subprocess.run([sys.executable, "-c", EAGER], capture_output=True, text=True, check=True)
     assert out.stdout.strip() == "eager"
+
+
+TORCHVISION = """
+import sys, torch
+from fastforks._core.lazy import import_torchvision
+ops = import_torchvision("torchvision.ops")
+assert "torch._dynamo.utils" not in sys.modules, "importing torchvision must not import dynamo"
+boxes = [torch.tensor([[0.0, 0.0, 4.0, 4.0]])]
+x = torch.arange(64.0).view(1, 1, 8, 8)
+want = ops.roi_align(x, boxes, 2)
+torch.use_deterministic_algorithms(True)
+assert torch.equal(ops.roi_align(x, boxes, 2), want)
+sys.modules["torchvision.ops.roi_align"].is_compile_supported("cpu")  # what deterministic mode asks on a GPU
+assert "torch._dynamo" in sys.modules
+print("ok")
+"""
+
+
+@pytest.mark.slow
+def test_torchvision_is_imported_without_dynamo():
+    pytest.importorskip("torchvision")
+    out = subprocess.run([sys.executable, "-c", TORCHVISION], capture_output=True, text=True, check=False)
+    assert out.stdout.strip() == "ok", out.stderr

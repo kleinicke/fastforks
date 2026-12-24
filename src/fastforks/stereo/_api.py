@@ -186,8 +186,9 @@ class StereoModel(core.Model):
         Args:
             lefts: Left images: a directory (its image files, `IMAGE_SUFFIXES`), a glob pattern (`*`, `?`, `[...]`,
                 `**` for subfolders), or a list / iterable of paths, numpy arrays and tensors (mixed is fine; a
-                generator is consumed in a worker thread, a few pairs ahead). Directories and patterns are sorted
-                naturally (`frame_2` before `frame_10`). Pairs match by position.
+                generator is consumed in a worker thread, a few pairs ahead: it must yield a new array for each frame,
+                not one buffer that it fills again). Directories and patterns are sorted naturally (`frame_2` before
+                `frame_10`). Pairs match by position.
             rights: Right images, the same way and the same number.
             rig: The calibration of all pairs: a calibration file (`stereo.geometry.read_calib`), a `StereoRig`, its
                 `Rectification` (reuses its maps), or a `RectifiedRig` for rectified images. Each pair is then

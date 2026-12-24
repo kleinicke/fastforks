@@ -40,7 +40,8 @@ def _fused(m: Conv3XC, x: torch.Tensor) -> torch.Tensor:
 def _skeleton(p: Params) -> SPAN:
     """The network of `p` without its checkpoint (built on the CPU: upstream makes its mean with `torch.Tensor`)."""
     with torch.device("cpu"):
-        return SPAN(3, 3, feature_channels=p.channels, upscale=p.scale)
+        norm = {} if p.norm else {"img_range": 1.0, "rgb_mean": (0.0, 0.0, 0.0)}
+        return SPAN(3, 3, feature_channels=p.channels, upscale=p.scale, **norm)
 
 
 def _network(ctx: Context) -> SPAN:
@@ -216,12 +217,11 @@ def from_checkpoint(sd: Mapping[str, torch.Tensor]) -> tuple[str, dict[str, Any]
     first, up = sd["conv_1.sk.weight"], sd.get("upsampler.0.weight")
     scale = round((up.shape[0] / 3) ** 0.5) if up is not None else 0
     problems = []
-    if "no_norm" in sd:
-        problems.append("no input normalisation (fastforks: the DIV2K mean, x 255)")
     if first.shape[1] != 3 or up is None or up.shape[0] != 3 * scale**2:  # noqa: PLR2004 - RGB
         problems.append("not 3 input and output channels")
     if problems:
         msg = f"SPAN checkpoint with {', '.join(problems)}: not supported"
         raise WeightsError(msg)
     variant = f"span-x{scale}" if scale in {2, 4} else "span-x4"
-    return variant, {"scale": scale, "channels": first.shape[0]}, dict(sd)
+    params = {"scale": scale, "channels": first.shape[0], "norm": "no_norm" not in sd}
+    return variant, params, {k: v for k, v in sd.items() if k != "no_norm"}

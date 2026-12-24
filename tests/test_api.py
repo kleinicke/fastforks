@@ -289,6 +289,7 @@ def test_kernels_on_mps_without_metal_kernels():
 
 def test_kernels_one_device_per_process(monkeypatch):
     monkeypatch.setattr(core_model, "_KERNELS_DEVICE", [])
+    core_model.claim_kernels_device(torch.device("cuda:1"), check=True)  # a build that may fail claims nothing
     core_model.claim_kernels_device(torch.device("cuda:0"))
     core_model.claim_kernels_device(torch.device("cuda:0"))
     with pytest.raises(BackendUnavailableError, match="one process per GPU"):

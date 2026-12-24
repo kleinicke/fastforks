@@ -1687,11 +1687,14 @@ def _torch_device(dev: torch.device) -> torch.device:
     return dev
 
 
-def claim_kernels_device(device: torch.device) -> None:
-    """Kernel handles and buffers of `kernels` are process-wide: allow one CUDA device per process."""
+def claim_kernels_device(device: torch.device, *, check: bool = False) -> None:
+    """Kernel handles and buffers of `kernels` are process-wide: allow one CUDA device per process.
+
+    `check`: only raise if another device has them (before a build, which may still fail).
+    """
     with _KERNELS_DEVICE_LOCK:
         if not _KERNELS_DEVICE:
-            _KERNELS_DEVICE.append(device)
+            _KERNELS_DEVICE.extend([] if check else [device])
         elif _KERNELS_DEVICE[0] != device:
             msg = (
                 f"kernels already runs on {_KERNELS_DEVICE[0]} in this process; use one process per GPU (got {device})"
@@ -1894,6 +1897,8 @@ def _build(  # noqa: PLR0913 - the resolved arguments of `load_model`
     weights: tuple[Path, ...] | None = None,
     state: Mapping[str, torch.Tensor] | None = None,
 ) -> M:
+    if mode == "kernels" and device.type == "cuda":
+        claim_kernels_device(device, check=True)
     if device.type == "cuda":
         warmup.start(device)  # CUDA library start-up overlaps with the build below
     # Kernel libraries are checked before any weights are fetched, so `kernels` fails fast.

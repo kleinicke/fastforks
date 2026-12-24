@@ -25,12 +25,13 @@ import ctypes
 import functools
 import io
 import itertools
+import logging
 import os
 import sys
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextvars import ContextVar
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, TypeAlias, TypeGuard, cast
+from typing import IO, TYPE_CHECKING, Any, TypeAlias, TypeGuard, cast
 
 import numpy as np
 
@@ -276,10 +277,26 @@ def _exif_on(exif: bool | None = None) -> bool:  # noqa: FBT001 - a tri-state, n
     return os.environ.get("FASTFORKS_EXIF_ORIENTATION", "1").strip().lower() not in {"0", "false", "off", "no"}
 
 
-def _orientation(im: Image.Image) -> int:
-    """The EXIF orientation (1-8) of an opened file; 1 when absent, damaged or out of range."""
+def _late_metadata(png: IO[bytes]) -> bool:
+    """Whether a PNG file has text or EXIF chunks after its pixels (reads the chunk headers only)."""
+    png.seek(len(_PNG_SIGNATURE))
+    pixels = False
+    while len(head := png.read(8)) == 8:  # noqa: PLR2004 - length, type; then the data and a CRC of 4 bytes
+        if pixels and head[4:] in {b"eXIf", b"tEXt", b"zTXt", b"iTXt"}:
+            return True
+        pixels |= head[4:] == b"IDAT"
+        png.seek(int.from_bytes(head[:4], "big") + 4, os.SEEK_CUR)
+    return False
+
+
+def _orientation(im: Image.Image, *, header: bool = False) -> int:
+    """The EXIF orientation (1-8) of an opened file; 1 when absent, damaged or out of range.
+
+    `header`: the pixels are not wanted. Pillow decodes a PNG to look for metadata behind them.
+    """
     try:
-        value = int(im.getexif().get(_EXIF_ORIENTATION, 1))
+        fast = header and im.format == "PNG" and not _late_metadata(cast("Any", im).fp)
+        value = int((Image.Image.getexif(im) if fast else im.getexif()).get(_EXIF_ORIENTATION, 1))
     except Exception:  # noqa: BLE001 - a damaged EXIF block must not fail the decode
         return 1
     return value if 1 <= value <= _MAX_ORIENTATION else 1
@@ -320,7 +337,7 @@ def image_info(source: str | os.PathLike[str] | bytes | bytearray | io.BytesIO) 
         else source
     )
     with Image.open(fp) as im:
-        return im.size, _orientation(im)
+        return im.size, _orientation(im, header=True)
 
 
 def image_size(
@@ -331,15 +348,27 @@ def image_size(
     return (h, w) if _exif_on(exif) and orientation >= _FIRST_SWAPPED else (w, h)
 
 
+@functools.cache
+def _say_rotated() -> None:
+    """One warning per process: a PIL image from a phone lies on its side, the same file by path does not."""
+    logging.getLogger("fastforks").warning(
+        "a PIL image has an EXIF rotation, which is not applied: pass the file's path, or %s first",
+        "PIL.ImageOps.exif_transpose(image)",
+    )
+
+
 def _pil_image(im: Image.Image) -> np.ndarray:
     """`_pil_array` of a passed PIL image; a lazily opened truncated or oversized file is an `InputError`."""
     try:
-        return _pil_array(im, "PIL image: ")
+        arr = _pil_array(im, "PIL image: ")
     except InputError:
         raise
     except (OSError, ValueError, Image.DecompressionBombError) as e:
         msg = f"cannot read the PIL image: {e}"
         raise InputError(msg) from e
+    if "exif" in im.info and _exif_on() and _orientation(im) > 1:
+        _say_rotated()
+    return arr
 
 
 def _pil_array(im: Image.Image, where: str, *, gray16: bool = False) -> np.ndarray:
@@ -412,7 +441,10 @@ def _from_numpy(img: np.ndarray, *, host: bool = False) -> Any:  # noqa: ANN401 
             raise InputError(msg)
         return img[None] if img.ndim == 2 else np.moveaxis(img, -1, -3)  # noqa: PLR2004 - HW has no channel axis
     try:
-        t = torch.from_numpy(np.require(img, requirements="CW"))  # PIL arrays are read-only: copy those
+        if img.ndim >= _RGB and img.strides[-1] < 0:  # `bgr[..., ::-1]`: NumPy copies it five times slower than torch
+            t = torch.from_numpy(np.require(img[..., ::-1], requirements="CW")).flip(-1)
+        else:
+            t = torch.from_numpy(np.require(img, requirements="CW"))  # PIL arrays are read-only: copy those
     except TypeError as e:  # object, string, datetime arrays
         msg = f"unsupported image dtype {img.dtype} (use uint8, uint16 or float in [0, 1])"
         raise InputError(msg) from e

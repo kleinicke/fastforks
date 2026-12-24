@@ -178,6 +178,8 @@ class RestorationModel(core.Model):
         if not need:
             msg = f"{self.variant.ref} does not use a mask; call it without one"
             raise InputError(msg)
+        if arrays.is_tensor(mask) or isinstance(mask, np.ndarray):
+            mask = mask * 1.0 if str(mask.dtype).endswith("bool") else mask  # as `sam(...).masks`
         m = to_rgb_batch(mask, self._device)[:, :1]
         if m.shape[-2:] != x.shape[-2:] or m.shape[0] not in {1, x.shape[0]}:
             msg = (

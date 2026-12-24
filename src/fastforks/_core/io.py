@@ -10,10 +10,11 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from functools import cache
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from fastforks._core import arrays
 from fastforks._core.errors import InputError
 
 try:  # Intel ISA-L: same deflate format as zlib, several times faster
@@ -186,6 +187,7 @@ def atomic_write(path: str | os.PathLike[str], write: Callable[[Path], None]) ->
     killed mid-write leaves at most one stale hidden file per output, which the next write of that output replaces.
     """
     path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.stem}.fastforks-tmp{path.suffix}")
     try:
         write(tmp)
@@ -226,6 +228,7 @@ def write_map(
     if a.ndim != 2:  # noqa: PLR2004 - [H, W]
         msg = f"a map must be [H, W], got shape {a.shape}"
         raise InputError(msg)
+    path.parent.mkdir(parents=True, exist_ok=True)
     if suffix in {".tif", ".tiff"}:
         write_tiff(path, a, bits, description)
     elif suffix == ".npy":
@@ -247,6 +250,7 @@ MAP_SUFFIXES = (".tif", ".tiff", ".npy", ".pfm", ".png")
 """The suffixes `write_map` writes."""
 
 _U8, _U16 = 255, 65535
+_PNG_LEVEL = 1  # deflate level: 2-7 times faster than Pillow's default 6, files a few percent larger
 
 
 def _write_png(path: Path, a: np.ndarray) -> None:
@@ -254,7 +258,7 @@ def _write_png(path: Path, a: np.ndarray) -> None:
     from PIL import Image  # noqa: PLC0415 - only for this format
 
     if a.dtype.kind == "b":
-        Image.fromarray(a).save(path)  # mode "1": reads back as bool
+        Image.fromarray(a).save(path, compress_level=_PNG_LEVEL)  # mode "1": reads back as bool
         return
     if a.dtype.kind not in "iu":
         msg = (
@@ -266,7 +270,7 @@ def _write_png(path: Path, a: np.ndarray) -> None:
     if lo < 0 or hi > _U16:
         msg = f"a .png holds values in 0..{_U16}, the map has {lo}..{hi}; use .npy"
         raise InputError(msg)
-    Image.fromarray(a.astype(np.uint8 if hi <= _U8 else np.uint16)).save(path)
+    Image.fromarray(a.astype(np.uint8 if hi <= _U8 else np.uint16)).save(path, compress_level=_PNG_LEVEL)
 
 
 _PNG_SCALE = 256.0
@@ -287,7 +291,9 @@ def write_png_x256(path: str | Path, a: np.ndarray) -> None:
         msg = f"a map must be [H, W], got shape {a.shape}"
         raise InputError(msg)
     a = np.nan_to_num(a, nan=0.0, posinf=0.0, neginf=0.0)
-    Image.fromarray(np.clip(a * _PNG_SCALE, 0, _U16).round().astype(np.uint16)).save(path)
+    out = np.clip(a * _PNG_SCALE, 0, _U16).round().astype(np.uint16)
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    Image.fromarray(out).save(path, compress_level=_PNG_LEVEL)
 
 
 IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".npy")
@@ -297,26 +303,33 @@ FLOW_SUFFIXES = (".flo", ".npy")
 _FLO_TAG = 202021.25  # Middlebury .flo magic ("PIEH")
 
 
-def write_rgb(path: str | Path, a: np.ndarray) -> None:
+def _rgb8(a: torch.Tensor | np.ndarray) -> np.ndarray:
+    """`[3, H, W]` in `[0, 1]` as `[H, W, 3]` uint8 (rounded, clipped, NaN is 0), plane by plane where `a` is."""
+    if isinstance(a, np.ndarray):
+        return np.stack([(np.nan_to_num(p).clip(0.0, 1.0) * 255.0 + 0.5).astype(np.uint8) for p in a], -1)
+    import torch  # noqa: PLC0415 - a tensor: it is loaded
+
+    planes = [p.float().clamp(0, 1).nan_to_num_(0).mul_(255).add_(0.5).to(torch.uint8) for p in a.detach()]
+    return torch.stack(planes, -1).cpu().numpy()
+
+
+def write_rgb(path: str | Path, a: torch.Tensor | np.ndarray) -> None:
     """An RGB image `[3, H, W]` float in `[0, 1]`: `.png` / `.jpg` 8-bit (rounded, clipped), `.npy` float32 as is."""
     path = Path(path)
     if path.suffix.lower() == ".npy":
         with path.open("wb") as f:
-            np.save(f, np.asarray(a, dtype=np.float32))
+            np.save(f, arrays.to_numpy(a).astype(np.float32, copy=False))
         return
     from PIL import Image  # noqa: PLC0415 - only for this format
 
-    u8 = (np.clip(np.nan_to_num(a.transpose(1, 2, 0)), 0.0, 1.0) * 255.0 + 0.5).astype(np.uint8)
-    if path.suffix.lower() == ".png":
-        Image.fromarray(u8).save(path)
-    else:
-        Image.fromarray(u8).save(path, quality=95)
+    options: dict[str, Any] = {"compress_level": _PNG_LEVEL} if path.suffix.lower() == ".png" else {"quality": 95}
+    Image.fromarray(_rgb8(a)).save(path, **options)
 
 
-def write_flow(path: str | Path, a: np.ndarray) -> None:
+def write_flow(path: str | Path, a: torch.Tensor | np.ndarray) -> None:
     """A flow `[2, H, W]` (dx, dy): `.flo` (Middlebury: `[H, W, 2]` float32 after a 12-byte header) or `.npy` as is."""
     path = Path(path)
-    a = np.asarray(a, dtype=np.float32)
+    a = arrays.to_numpy(a).astype(np.float32, copy=False)
     with path.open("wb") as f:
         if path.suffix.lower() == ".npy":
             np.save(f, a)

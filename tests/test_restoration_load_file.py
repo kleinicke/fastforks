@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import warnings
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 import pytest
@@ -67,6 +68,24 @@ def test_span_safetensors(tmp_path: Path) -> None:
     m = restoration.load(tmp_path / "2x-span.safetensors", mode="portable", device="cpu", dtype="float32")
     assert m.variant.id == "span-x2"
     _check(m, net, 2)
+
+
+def test_span_without_input_norm(tmp_path: Path) -> None:
+    """Files trained with neosr's defaults carry an empty `no_norm` key: mean 0, range 1."""
+    torch.manual_seed(0)
+    net = SPAN(3, 3, feature_channels=48, upscale=2, img_range=1.0, rgb_mean=(0.0, 0.0, 0.0)).eval()
+    torch.save(net.state_dict() | {"no_norm": torch.zeros(1)}, tmp_path / "2x-neosr.pth")
+    _check(restoration.load(tmp_path / "2x-neosr.pth", mode="portable", device="cpu", dtype="float32"), net, 2)
+
+
+def test_masks_may_be_bool() -> None:
+    """`sam(...).masks` (bool, tensor or array) masks the same pixels as a gray image."""
+    model = SimpleNamespace(
+        _runner=SimpleNamespace(mask="required"), _device=torch.device("cpu"), variant=SimpleNamespace(ref="x")
+    )
+    x, m = torch.rand(1, 3, 4, 6), torch.rand(4, 6) > 0.5
+    for mask in (m, m.numpy(), m.byte().mul(255), m.float()):
+        assert torch.equal(restoration.RestorationModel._mask(model, mask, x)[0, 0], m.float())
 
 
 def test_swinir_small(tmp_path: Path) -> None:

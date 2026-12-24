@@ -142,12 +142,12 @@ class DepthResult(MapOutputs):
 
     def _save_float_png(self, path: str | Path, key: str | None) -> bool:
         """Write a float map as a uint16 PNG; `False` (nothing written) for an integer or bool map."""
-        m = self._map(key)
+        m = arrays.to_numpy(self._map(key))
         if m.dtype.kind != "f":
             return False
         if key in {None, *self._save_fields}:
             if self.mask is not None:
-                m = np.where(self._map("mask"), m, np.nan)
+                m = np.where(arrays.to_numpy(self._map("mask")), m, np.nan)
             if self.kind != "metric":
                 m = _full_range(m, zero=self.kind == "scale_invariant")
         write_png_x256(path, m)

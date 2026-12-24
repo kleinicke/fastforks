@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING
 import torch
 
 from fastforks._core.errors import MissingDependencyError, install_hint
+from fastforks._core.lazy import import_torchvision
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -35,14 +36,13 @@ def ops() -> ModuleType:
         MissingDependencyError: torchvision is not installed.
     """
     try:
-        import torchvision.ops  # noqa: PLC0415 - optional dependency (extra `torchvision`)
+        return import_torchvision("torchvision.ops")  # optional dependency (extra `torchvision`)
     except ImportError as e:
         msg = (
             f"detection models need torchvision's NMS / ROIAlign operators;"
             f" torchvision is not installed or cannot be imported ({e}): {install_hint('torchvision')}"
         )
         raise MissingDependencyError(msg) from e
-    return torchvision.ops
 
 
 @functools.cache

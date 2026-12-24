@@ -30,7 +30,7 @@ class Params:
     """
 
     parts: tuple[str, ...]
-    folds: tuple[int, ...] = (0,)
+    folds: tuple[int | str, ...] = (0,)
     step: float = 0.5
     mirror: bool = True
     configuration: str = ""
@@ -40,7 +40,11 @@ class Params:
 
 
 def weight_names(
-    parts: Sequence[str], folds: Sequence[int], checkpoint: str = "checkpoint_final.pth", *, embedded: bool = False
+    parts: Sequence[str],
+    folds: Sequence[int | str],
+    checkpoint: str = "checkpoint_final.pth",
+    *,
+    embedded: bool = False,
 ) -> list[str]:
     """The weight file names of a variant, in the order the runner reads them."""
     if embedded:

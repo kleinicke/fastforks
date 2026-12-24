@@ -23,6 +23,14 @@ CPU = torch.device("cpu")
 RGB = np.arange(2 * 3 * 3, dtype=np.uint8).reshape(2, 3, 3)  # H=2, W=3, C=3
 
 
+@pytest.mark.parametrize("dtype", [np.uint8, np.float32])
+def test_flipped_channels(dtype):
+    """`bgr[..., ::-1]` of an image or a batch."""
+    a = (np.random.default_rng(0).random((2, 5, 7, 3)) * (255 if dtype == np.uint8 else 1)).astype(dtype)
+    for x in (a, a[0]):
+        assert torch.equal(to_rgb_batch(x[..., ::-1], CPU), to_rgb_batch(x[..., ::-1].copy(), CPU))
+
+
 def test_numpy_hwc_uint8():
     t = to_rgb_batch(RGB, CPU)
     assert t.shape == (1, 3, 2, 3)

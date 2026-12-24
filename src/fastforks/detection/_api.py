@@ -18,6 +18,7 @@ from fastforks._core.instances import Instances
 from fastforks._core.labels import label_set
 from fastforks._core.lazy import lazy
 from fastforks._core.model import Backend
+from fastforks.detection._video import names_list
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -67,7 +68,7 @@ class DetectionModel(core.Model):
         self.class_names = label_set(self.variant.output_info["label_set"])
 
     def __call__(
-        self, image: ImageLike, *, score_threshold: float | None = None, text: Sequence[str] | None = None
+        self, image: ImageLike, *, score_threshold: float | None = None, text: str | Sequence[str] | None = None
     ) -> DetectionResult | list[DetectionResult]:
         """Detect the instances in an image (resized as the model was evaluated; see the card's `[params]`).
 
@@ -113,7 +114,7 @@ class DetectionModel(core.Model):
         overlap: float = 0.05,
         iou_threshold: float = 0.15,
         score_threshold: float | None = None,
-        text: Sequence[str] | None = None,
+        text: str | Sequence[str] | None = None,
     ) -> DetectionResult:
         """Detect small objects across a large image, using overlapping tiles.
 
@@ -128,7 +129,7 @@ class DetectionModel(core.Model):
                 The last window on each axis aligns with the image edge and may overlap more.
             iou_threshold: Suppress boxes of the same class above this intersection over union.
             score_threshold: Minimum class score applied to each tile.
-            text: Class names for an open-vocabulary detector.
+            text: Class names for an open-vocabulary detector: a list, or one string split at its commas.
 
         Returns:
             Detections sorted by score. The number of results may exceed the per-tile limit.
@@ -207,13 +208,13 @@ class DetectionModel(core.Model):
         """True if the model takes `text` class names at call time (OWLv2, Grounding DINO)."""
         return self._runner.open_vocabulary
 
-    def _queries(self, text: Sequence[str] | None) -> tuple[str, ...] | None:
+    def _queries(self, text: str | Sequence[str] | None) -> tuple[str, ...] | None:
         if text is None:
             return None
         if not self.open_vocabulary:
             msg = f"{self.variant.ref} has a fixed label set and takes no text (open-vocabulary models do)"
             raise InputError(msg)
-        names = (text,) if isinstance(text, str) else tuple(text)
+        names = tuple(names_list(text) or ()) if isinstance(text, str) else tuple(text)
         if not names or not all(isinstance(s, str) and s.strip() for s in names):
             msg = f"text must be a non-empty list of non-empty strings, got {text!r}"
             raise InputError(msg)
