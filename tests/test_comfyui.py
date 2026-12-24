@@ -1189,7 +1189,7 @@ def test_load_keeps_models_while_memory_lasts(pack: Any, monkeypatch: pytest.Mon
     monkeypatch.setattr(nodes, "_cache", nodes.OrderedDict())
     monkeypatch.setitem(sys.modules, "mlx.core", SimpleNamespace(clear_cache=lambda: cleared.append("mlx")))
     monkeypatch.setattr(nodes.fastforks, "load", fake_load)
-    monkeypatch.setattr(nodes, "_weights_bytes", lambda _: 2**20)
+    monkeypatch.setattr(nodes, "_weights_bytes", lambda *_: 2**20)
     monkeypatch.setattr(mm, "get_torch_device", lambda: torch.device("cpu"), raising=False)
     monkeypatch.setattr(mm, "free_memory", lambda need, *_, **__: asked.append(need) or [])
     ids = ["depth-anything-v2-s", "birefnet-lite", "sam2.1-hiera-small", "rife-4.26", "realesr-general-x4v3"]
@@ -1197,7 +1197,8 @@ def test_load_keeps_models_while_memory_lasts(pack: Any, monkeypatch: pytest.Mon
         for mid in ids:
             nodes.load(mid, "auto", "auto")
     assert loads == ids  # each loaded once
-    assert asked == [2 * 2**20 + 2**30] * len(ids)  # room asked before each load, never on a cache hit
+    room = 3 * 2**29  # for the activations, also when the model is cached
+    assert asked == [int(1.2 * 2**20) + room] * len(ids) + [room] * (2 * len(ids))
     assert not cleared
     assert not released
     monkeypatch.setattr(nodes, "_MAX_CACHED", 2)
@@ -1251,7 +1252,7 @@ def test_backend_dropdown_is_the_same_four_entries_everywhere(pack: Any, monkeyp
     mps = torch.device("mps")
     monkeypatch.setattr(nodes, "_cache", nodes.OrderedDict())
     monkeypatch.setattr(nodes.fastforks, "load", fake_load)
-    monkeypatch.setattr(nodes, "_weights_bytes", lambda _: 2**20)
+    monkeypatch.setattr(nodes, "_weights_bytes", lambda *_: 2**20)
     monkeypatch.setattr(mm, "get_torch_device", lambda: mps, raising=False)
     monkeypatch.setattr(mm, "free_memory", lambda *_, **__: [], raising=False)
     for entry in ("auto", "portable", "kernels", "mlx", "mlx portable"):
@@ -1291,7 +1292,7 @@ def test_kernels_backend_reaches_the_mlx_kernels_only_on_a_mac(
 
     monkeypatch.setattr(nodes, "_cache", nodes.OrderedDict())
     monkeypatch.setattr(nodes.fastforks, "load", fake_load)
-    monkeypatch.setattr(nodes, "_weights_bytes", lambda _: 2**20)
+    monkeypatch.setattr(nodes, "_weights_bytes", lambda *_: 2**20)
     monkeypatch.setattr(mm, "get_torch_device", lambda: torch.device(device), raising=False)
     monkeypatch.setattr(mm, "free_memory", lambda *_, **__: [], raising=False)
     if runs_on:

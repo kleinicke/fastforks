@@ -5,7 +5,7 @@ import torch
 
 from fastforks.kernels import fft_layout
 
-pytestmark = pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA")
+pytestmark = [pytest.mark.gpu, pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA")]
 
 SHAPES = [(1, 192, 135, 240), (2, 40, 17, 33), (1, 3, 1, 1), (3, 64, 31, 32)]
 

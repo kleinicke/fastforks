@@ -129,12 +129,12 @@ from fastforks import (
 det = detection.load("faster-rcnn-r50-fpn-3x-coco")
 det("street.jpg", score_threshold=0.5).to_list()  # dicts: box, class_name, score
 # defaults of every detection family: score >= 0.05, at most 100 boxes (load options score_threshold, max_detections)
-# a batch gives list[DetectionResult] (one per image; the only task that returns a list, the others a batched result)
+# a batch gives list[DetectionResult] (one per image); pose, OCR and sparse matching also return a list, the others a batched result
 sam = promptable_segmentation.load("sam-vit-b")
 # one point (x, y) in pixels, label 1 = foreground: masks [3, H, W] bool (3 candidates), iou_scores [3]
 r = sam("cat.jpg", input_points=[[320, 240]], input_labels=[1])
 best = r.masks[r.iou_scores.argmax()]  # [H, W]; several prompts add a leading axis; also input_boxes=, text= (SAM 3)
-# SAM 3's text prompt cuts scores with threshold= (a call keyword only), detection with score_threshold=
+# text prompts (SAM 3) and detectors drop results below score_threshold=
 multiview.load("mvsanywhere")(
     ["a.jpg", "b.jpg"], intrinsics=K, cam_to_world=poses
 ).depth  # [1, H, W]: the reference view (reference= picks it)

@@ -421,9 +421,7 @@ def test_device_tensor_matches_torch_tensor() -> None:
         assert torch.equal(got, want)
 
 
-@pytest.mark.parametrize(
-    "device", ["cpu", pytest.param("cuda", marks=pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA"))]
-)
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
 def test_to_host_matches_cpu(device: str) -> None:
     """`to_host`: the `.cpu()` values and dtypes of mixed tensors (CUDA ones via pinned buffers, one wait)."""
     ts = (torch.arange(6, dtype=torch.float16, device=device).view(2, 3), torch.tensor([3, -1], device=device))

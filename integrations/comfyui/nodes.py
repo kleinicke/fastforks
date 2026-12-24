@@ -60,6 +60,7 @@ BACKENDS = ["auto", "portable", "kernels", "mlx"]
 _OLD_BACKENDS = {"mlx portable": "mlx"}  # entries of earlier versions: workflows saved with them still load
 DTYPES = ["auto", "float32", "float16", "bfloat16"]
 _TAGS = {"no": " [non-commercial]", "unclear": " [licence unclear]"}
+_ACTIVATIONS = 3 * 2**29  # 1.5 GiB: with 1.2 x the weights, enough for 98 % of our measured peaks (882 rows)
 _MAX_CACHED = 8  # memory decides first (`make_room`): a workflow cycling a few nodes reloads none
 _FILE = "file: "  # dropdown prefix of a checkpoint file of ComfyUI's `models/upscale_models`
 _files: dict[str, tuple[float, str | None]] = {}  # path -> (mtime, `restoration._api._checkpoint_family`)
@@ -349,10 +350,11 @@ def _mm() -> Any:  # noqa: ANN401 - comfy.model_management (untyped)
     return mm
 
 
-def _weights_bytes(mid: str) -> int:
+def _weights_bytes(mid: str, dtype: str) -> int:
+    """Size of the model's weight files: of the float16 copies where they exist and `dtype` is not float32."""
     card = fastforks.model_card(mid)
     variant = next(v for v in card.variants if v.ref == card.variant_ref)
-    return sum(f.size or 0 for f in variant.weights)
+    return sum((f if dtype == "float32" else getattr(f, "fp16", None) or f).size or 0 for f in variant.weights)
 
 
 def upscale_files() -> list[str]:
@@ -429,8 +431,12 @@ def load(label: str, backend: str, dtype: str, options: dict[str, Any] | None = 
     crosses = backend == "kernels" and device.type == "mps" and _offers_mlx()
     key = (mid, version, backend, dtype, str(device), tuple(sorted((options or {}).items())), crosses)
     if key in _cache:
-        _cache.move_to_end(key)
-        return _cache[key]
+        model = _cache.pop(key)  # `make_room` must not drop the model that is about to run
+        try:
+            mm.free_memory(_ACTIVATIONS, device)  # ComfyUI may have filled the card since the last run
+        finally:
+            _cache[key] = model
+        return model
     while len(_cache) >= _MAX_CACHED:
         _, evicted = _cache.popitem(last=False)
         _release_graphs(evicted)
@@ -447,7 +453,8 @@ def load(label: str, backend: str, dtype: str, options: dict[str, Any] | None = 
             raise fastforks.LicenceError(msg)
         # weights + activations: ComfyUI unloads its own models, then `make_room` our least recently used ones, until
         # this much is free (no-op if it already is)
-        mm.free_memory(2 * (file.stat().st_size if file else _weights_bytes(mid)) + 2**30, device)
+        weights = file.stat().st_size if file else _weights_bytes(mid, dtype)
+        mm.free_memory(int(1.2 * weights) + _ACTIVATIONS, device)
 
         def build() -> fastforks.Model:
             return restoration.load(file, **kw) if file else fastforks.load(mid, **(options or {}), **kw)

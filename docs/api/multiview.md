@@ -34,7 +34,7 @@ plain arrays (`depth`, `intrinsics`, `cam_to_world`, optional `images`, `mask`):
 import fastforks
 from fastforks import multiview
 
-model = fastforks.load("multiview", "mapanything-apache")
+model = fastforks.load("mapanything-apache")
 result = model(images)  # list of views of one scene
 mesh = multiview.fuse(result)  # Mesh: vertices, faces, colors
 mesh.save("scene.ply")  # .ply / .obj / .stl / .glb

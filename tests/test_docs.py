@@ -124,6 +124,7 @@ def test_public_functions_document_their_args():
 
 
 _DOC_FILES = [ROOT / "README.md", ROOT / "CONTRIBUTING.md", *sorted((ROOT / "docs").glob("*.md"))]
+_DOC_FILES += sorted((ROOT / "docs" / "api").glob("*.md"))
 _ID = r"([a-z0-9][\w.\-]*(?:@\d+)?)"
 _QUOTED = re.compile(rf"""\b(\w+)\.(?:load|model_card)\(["']{_ID}["']""")
 _CLI = re.compile(rf"fastforks (?:bench|info|download|export) {_ID}")

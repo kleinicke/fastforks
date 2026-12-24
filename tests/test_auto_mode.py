@@ -59,6 +59,7 @@ def test_explicit_kernels_mode_ignores_the_list(monkeypatch):
         stereo.load("s2m2-s", mode="kernels", device="cpu")
 
 
+@pytest.mark.gpu
 @pytest.mark.skipif(not __import__("torch").cuda.is_available(), reason="needs CUDA")
 def test_auto_dtype_error_names_the_modes():
     from fastforks import matching  # noqa: PLC0415

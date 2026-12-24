@@ -71,6 +71,8 @@
   holds only 10 or 12 bits.
 - nnU-Net models trained on fold `all` and SPAN upscalers without `norm` (the default of neosr) load. LaMa takes bool
   masks. The ComfyUI edges node has the resolution and the M-LSD thresholds.
+- ComfyUI: a node asks for as much memory as its model needs. For large models it was up to 11 GB too much, which threw
+  the loaded diffusion model out, and a cached model asked for nothing.
 - Results that change, because they were wrong:
   - MVSplat: `depth` is now the depth along the optical axis. It was the distance to the camera.
   - UniDepth V2 and UniK3D: `confidence` is higher where the depth is better. It was the predicted error.

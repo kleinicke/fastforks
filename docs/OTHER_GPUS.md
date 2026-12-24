@@ -10,7 +10,7 @@ other hardware, how to check your setup, and how to measure your GPU and send us
 It needs all of the following:
 
 - Linux on x86-64 with glibc 2.28 or newer, Windows x64, or Jetson Orin with its own aarch64 builds.
-- An NVIDIA GPU with compute capability 8.0 or newer.
+- An NVIDIA GPU with tensor cores: compute capability 7.5 (T4, RTX 20) or newer.
 - On x86-64 Linux, driver 525 or newer (CUDA 12.x): every kernel library has a CUDA 12.8 build. From driver 580 on
   (CUDA 13.x) some libraries load a CUDA 13.0 build instead, mostly 0-2 % faster per model (HITNet 13 %). This follows NVIDIA's
   [minor version compatibility](https://docs.nvidia.com/deploy/cuda-compatibility/minor-version-compatibility.html): native
