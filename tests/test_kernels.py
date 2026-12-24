@@ -200,6 +200,7 @@ def _manifest_id(path: Path) -> str:
     return path.parent.name + path.name.removeprefix("manifest").removesuffix(".toml").replace(".", "-")
 
 
+@pytest.mark.builds
 @pytest.mark.parametrize("path", MANIFESTS, ids=_manifest_id)
 def test_manifest_is_current(path):
     """The committed manifest belongs to the committed sources (rebuild with tools/build_kernels.py otherwise)."""
@@ -404,6 +405,7 @@ def test_refresh_symbols_checks_all_sources_before_writing(tmp_path, monkeypatch
     assert updated["sources_sha256"] == digest
 
 
+@pytest.mark.builds
 @pytest.mark.parametrize("path", MANIFESTS, ids=_manifest_id)
 def test_manifest_symbols_are_current(path):
     """`[symbols]` matches the sources (refresh with `tools/build_kernels.py --symbols`)."""

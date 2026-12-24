@@ -1023,6 +1023,7 @@ def test_linux_validation_distinguishes_desktop_and_jetson(monkeypatch, machine)
     assert _validation_manifest("flow_upsample", ("win32:sm_89",)) is None
 
 
+@pytest.mark.builds
 @pytest.mark.parametrize("ref", sorted(GOLDEN))
 def test_kernels_validated(ref):
     """Every kernels variant was GPU-validated with the kernel builds in the current manifests (no GPU needed)."""

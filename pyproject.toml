@@ -417,6 +417,7 @@ markers = [
   "gpu: needs a CUDA GPU",
   "mps: needs an Apple GPU (MPS)",
   "mlx: needs an Apple GPU and the mlx extra (device='mlx')",
+  "builds: the kernel binaries of every platform belong to the sources (an own CI job: red until the release builds)",
   "slow: takes > 1 s; skipped without --slow (release suite, the tests of changed code)",
 ]
 

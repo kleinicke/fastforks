@@ -104,8 +104,11 @@ def test_the_guard_scan_finds_a_missing_marker():
         "@pytest.mark.gpu\ndef test_b():\n    if not torch.cuda.is_available():\n        pytest.skip('x')\n"
         "def test_c():\n    pytest.importorskip('mlx.core')\n"
     )
-    found = {fn.name: _needs(fn) - marks for fn, marks in _tests(ast.parse(src))}
+    tree = ast.parse(src)
+    found = {fn.name: _needs(fn, tree) - marks for fn, marks in _tests(tree)}
     assert found == {"test_a": {"gpu"}, "test_b": set(), "test_c": {"mlx"}}
+    tree = ast.parse("pytestmark = pytest.mark.skipif(not torch.cuda.is_available())\ndef test_d(): pass\n")
+    assert _needs(tree.body[1], tree) == {"gpu"}
 
 
 def test_gpu_suite_classes_name_existing_gpu_files():
