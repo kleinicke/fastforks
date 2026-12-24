@@ -27,7 +27,8 @@ On Linux the cache decides by measurement whether a shape gets a graph (`_Trial`
 only if the GPU was waiting for the host's launches, times the replays once the GPU clock has settled, and drops a
 graph that saves too little or takes too much memory. The timing reads CUDA events at later calls and never waits for
 the GPU. A call queued behind earlier ones hides the waits, so a "no" from such calls is checked again once a call
-finds the GPU idle. When sizes keep changing, a graph dropped before it paid for its capture doubles the eager calls
+finds the GPU idle. So does another process on the GPU, which nothing here can see: "the GPU was busy" is checked again
+now and then. When sizes keep changing, a graph dropped before it paid for its capture doubles the eager calls
 needed before the next one.
 """
 
@@ -88,6 +89,7 @@ _EAGER_RUNS = 2  # fixed: timed eager calls per shape; the faster one counts (th
 _SETTLE_RUNS = 5  # fixed: untimed first replays: a power-limited GPU runs up to 25 % faster after a capture's pause
 _REPLAY_RUNS = 3  # fixed: timed replays before a graph that saves too little is dropped
 _LAUNCH_BOUND = 2.0  # fixed: an eager call of more GPU time than this many times its launch time hardly waited
+_CHECK_AGAIN = 64  # fixed: eager calls after "the GPU was busy" until it is measured again (2 timed calls)
 _WORTH = 0.95  # fixed: a replay slower than this share of the eager call is not worth a graph's memory
 _MORE_GRAPHS = 8  # fixed: a cache whose pool stays small keeps up to this many graphs (a server's batch sizes)
 _MORE_BYTES = 256 << 20  # fixed: such a small pool; graphs share it, so a smaller batch hardly adds to a larger one's
@@ -354,6 +356,7 @@ class _Trial:
         self.graph: bool | None = None  # the verdict; None: not decided yet
         self.only_idle = only_idle  # times only calls that find the GPU idle
         self.queued = False  # timed a call queued behind earlier work, which hides waits for the host
+        self.waits = -1  # eager calls until a "no" is checked again; -1: it is final
         self.host = self.eager = self.replay = math.inf  # ms: launching an eager call, its GPU time, a replay's
         self.eager_runs = self.replay_runs = 0
         self.cost = 0.0  # ms of the capture, to be earned back
@@ -402,6 +405,15 @@ class _Trial:
             self.eager, self.host = gpu, host
         if self.eager_runs >= _EAGER_RUNS and self.eager > _LAUNCH_BOUND * self.host:
             self.graph = False  # the GPU was busy all along: a graph would only cost memory
+            self.waits = _CHECK_AGAIN  # unless it was another process that kept it busy
+
+    def settled(self, *, idle: bool) -> bool:
+        """Whether the verdict is "no graph" and holds for this call; asked once per call."""
+        if self.graph is not False or (self.queued and idle):
+            return False
+        if self.waits > 0:
+            self.waits -= 1
+        return self.waits != 0
 
     def paid_off(self) -> bool:
         """The replays since the capture saved more time than the capture took."""
@@ -483,8 +495,8 @@ class GraphCache:
         `before_replay(static inputs)` can reset persistent state after the preceding replay is ordered.
         """
         known = self._trials.get(key)
-        ask = self._measure and sys.platform == "linux" and (known is None or known.graph is None or known.queued)
-        idle = _starts_idle(inputs[0].device, ask=ask)
+        ask = known is None or known.graph is None or known.queued or known.waits == 1
+        idle = _starts_idle(inputs[0].device, ask=ask and self._measure and sys.platform == "linux")
         if self._runs_eagerly(key, inputs[0], idle=idle):
             return None
         failed = captured = False
@@ -538,7 +550,7 @@ class GraphCache:
                 self._release_for_large_input(key, first)
             return True
         judged = None if self.graphs or _GRAPH_ADMISSION.get() is not None else self._trials.get(key)
-        return judged is not None and judged.graph is False and not (judged.queued and idle)
+        return judged is not None and judged.settled(idle=idle)
 
     def _replay(
         self,
@@ -566,12 +578,13 @@ class GraphCache:
     def _trial(self, key: Hashable, *, idle: bool) -> _Trial | None:
         """The measurements of `key`, or None where nothing is measured.
 
-        A shape judged by queued calls (a warm-up loop, say) gets a second trial once a call finds the GPU idle.
+        A shape judged by queued calls (a warm-up loop, say) gets a second trial once a call finds the GPU idle, one
+        that found the GPU busy after `_CHECK_AGAIN` calls.
         """
         if not self.measures():
             return None
         trial = self._trials.get(key)
-        if trial is None or (trial.graph is False and trial.queued and idle):
+        if trial is None or (trial.graph is False and not trial.settled(idle=idle)):
             trial = self._trials[key] = _Trial(only_idle=trial is not None)
         self._trials.move_to_end(key)
         if len(self._trials) > _FAILED:

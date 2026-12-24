@@ -166,6 +166,32 @@ def test_verdict_of_queued_calls_is_checked_on_an_idle_gpu(monkeypatch: pytest.M
     assert not cache._trials["k"].queued
 
 
+@pytest.mark.parametrize("other_graph", [False, True])
+def test_a_gpu_kept_busy_by_another_process_is_asked_again(
+    monkeypatch: pytest.MonkeyPatch, *, other_graph: bool
+) -> None:
+    """Its time slices look like GPU work of ours; the shape gets its graph once they are gone."""
+    cache = GraphCache(_launches)
+    x = torch.zeros(8, device="cuda")
+    if other_graph:
+        for _ in range(4):
+            _call(cache, torch.zeros(9, device="cuda"), "other")
+        assert cache.graphs
+    monkeypatch.setattr(cuda_graphs, "_CHECK_AGAIN", 5)
+    monkeypatch.setattr(cuda_graphs, "_LAUNCH_BOUND", 0.0)
+    for _ in range(4):
+        _call(cache, x)
+    assert cache.rejected("k")
+    assert not cache._trials["k"].queued
+    monkeypatch.setattr(cuda_graphs, "_LAUNCH_BOUND", 1e9)
+    with count_replays() as replays:
+        for i in range(12):
+            out = _call(cache, x + i)
+            assert out is None or torch.equal(out, x + i + 300)
+        assert 4 <= replays[0] <= 6
+    assert not cache._trials["k"].queued
+
+
 def test_unmeasured_forward_runs_only_in_captures() -> None:
     """A forward that updates its inputs in place must not run for a measurement next to the caller's own step."""
 
