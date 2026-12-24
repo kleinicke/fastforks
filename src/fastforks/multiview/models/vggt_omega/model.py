@@ -139,7 +139,11 @@ class _Base(_Common):
         if ctx.params.stream and ctx.device.type != "cuda":
             msg = "stream=True requires CUDA for VGGT-Omega block transfers"
             raise OptionsError(msg)
-        self.net = _net(ctx)
+        self.net = self.network(ctx)
+
+    def network(self, ctx: Context) -> Any:  # noqa: ANN401 - LoopMap runs these blocks with its own network
+        """The network on the CPU with its weights."""
+        return _net(ctx)
 
 
 class _StagedCalls:
@@ -272,15 +276,17 @@ class _Fast(_Base):
         # The prepared weights replace the FP32 transformer. Only the heads and token/position parameters move next.
         pe.blocks, agg.frame_blocks, agg.inter_frame_blocks = nn.ModuleList(), nn.ModuleList(), nn.ModuleList()
         dh = net.dense_head
-        last = (dh.proj, dh.proj_conf)
-        dh.proj = dh.proj_conf = None
+        last = {name: getattr(dh, name) for name in ("proj", "proj_conf") if hasattr(dh, name)}  # LoopMap: depth only
+        for name in last:
+            setattr(dh, name, None)
         dh.half().to(memory_format=torch.channels_last)
-        dh.proj, dh.proj_conf = last
+        for name, conv in last.items():
+            setattr(dh, name, conv)
         net.to(ctx.device)
         self.pe_conv = (pe.patch_embed.proj.weight.detach().half(), pe.patch_embed.proj.bias.detach().half())
         self.pe_norm = (pe.norm.weight.detach().float(), pe.norm.bias.detach().float(), pe.norm.eps)
-        self.head_w = torch.cat([last[0].weight.flatten(1), last[1].weight.flatten(1)]).float()  # [2 r^2, 256]
-        self.head_b = torch.cat([last[0].bias, last[1].bias]).float()
+        self.head_w = torch.cat([conv.weight.flatten(1) for conv in last.values()]).float()  # [maps * r^2, 256]
+        self.head_b = torch.cat([conv.bias for conv in last.values()]).float()
         self.head_norm = (dh.norm.weight.detach().float(), dh.norm.bias.detach().float(), dh.norm.eps)
 
     def _stage(self, patch: Any, frame: Any, inter: Any) -> tuple[list[_Stage], list[_Stage], list[_Stage]]:  # noqa: ANN401
@@ -361,9 +367,23 @@ class _Fast(_Base):
         b, s, _, h, w = images.shape
         cam = slice_expand_and_flatten(agg.camera_token, b, s)
         reg = slice_expand_and_flatten(agg.register_token, b, s)
-        tokens = torch.cat([cam, reg, pt], 1).float()
-        _, n, c = tokens.shape
-        sin, cos = agg.rope_embed(H=h // agg.patch_size, W=w // agg.patch_size)
+        out, special, _ = self.alternate(
+            torch.cat([cam, reg, pt], 1).float().unflatten(0, (b, s)), h // agg.patch_size, w // agg.patch_size
+        )
+        return out, special
+
+    def alternate(
+        self, tokens: torch.Tensor, rows: int, cols: int, *, dense: bool = True
+    ) -> tuple[list[torch.Tensor | None], torch.Tensor, torch.Tensor]:
+        """The frame and inter-frame blocks on FP32 `[B, S, N, C]` tokens (not modified).
+
+        Returns:
+            The cached layers' normalized FP16 patch features (`dense`), the last layer's camera and register tokens
+            `[B, S, 1 + R, 2 C]` and its inter-frame tokens `[B, S, N, C]`, both FP32.
+        """
+        agg: Any = self.net.aggregator
+        b, s, n, c = tokens.shape
+        sin, cos = agg.rope_embed(H=rows, W=cols)
         rope = self.rope_tables(sin, cos)
         pre = agg.patch_token_start
         out: list[torch.Tensor | None] = []
@@ -376,14 +396,14 @@ class _Fast(_Base):
                 cr = self.inter[i](self.block, fr[:, :, :pre].reshape(b, s * pre, c)).view(b, s, pre, c)
                 t4 = torch.cat([cr, fr[:, :, pre:]], 2)
             tokens = t4
-            if i in agg.cached_layer_indices:
+            if dense and i in agg.cached_layer_indices:
                 patches = self._head_tokens(fr[:, :, pre:], t4[:, :, pre:])
                 out.append(patches.view(b, s, n - pre, 2 * c))
                 del patches
             else:
                 out.append(None)
             if i + 1 == agg.depth:
-                return out, torch.cat((fr[:, :, :pre], t4[:, :, :pre]), dim=-1)
+                return out, torch.cat((fr[:, :, :pre], t4[:, :, :pre]), dim=-1), t4
         msg = "VGGT-Omega aggregator has no blocks"
         raise RuntimeError(msg)
 
@@ -399,25 +419,28 @@ class _Fast(_Base):
     def _dense_chunk(  # noqa: PLR0913, PLR0917 - one chunk of the dense head
         self, toks: list[torch.Tensor | None], b: int, s0: int, s1: int, h: int, w: int
     ) -> tuple[torch.Tensor, torch.Tensor]:
+        o = self.dense_logits(toks, s0, s1, h, w)  # depth, confidence
+        depth = torch.exp(o[:, 0])[..., None]
+        conf = 1.0 + torch.exp(o[:, 1])
+        return depth.view(b, s1 - s0, h, w, 1), conf.view(b, s1 - s0, h, w)
+
+    def dense_logits(self, toks: list[torch.Tensor | None], s0: int, s1: int, h: int, w: int) -> torch.Tensor:
+        """The dense head on views `s0` to `s1`: FP32 `[B * (s1 - s0), maps, h, w]` before the exponential."""
         dh: Any = self.net.dense_head
         ph, pw = h // dh.patch_size, w // dh.patch_size
-        n = (s1 - s0) * b
         feats = []
         for fi, li in enumerate(dh.intermediate_layer_idx):
             t = toks[li]
             if t is None:
                 msg = f"VGGT-Omega: aggregator layer {li} is not cached"
                 raise RuntimeError(msg)
-            y = dh.projects[fi](t[:, s0:s1].reshape(n, ph, pw, -1).permute(0, 3, 1, 2))
+            y = dh.projects[fi](t[:, s0:s1].reshape(-1, ph, pw, t.shape[-1]).permute(0, 3, 1, 2))
             feats.append(dh.resize_layers[fi](self._pos_embed(y, w, h)))
         fused = fuse_pyramid(dh.scratch, feats, custom_interpolate) if eager_uv(feats[0]) else dh.scratch_forward(feats)
         fused = self._pos_embed(fused, w, h)
         r = dh.final_shuffle_factor
-        o = F.linear(fused.permute(0, 2, 3, 1).float(), self.head_w, self.head_b)  # [n, h, w, 2 r^2] fp32
-        o = F.pixel_shuffle(o.permute(0, 3, 1, 2), r)  # [n, 2, H, W]: depth, confidence logits
-        depth = torch.exp(o[:, 0])[..., None]
-        conf = 1.0 + torch.exp(o[:, 1])
-        return depth.view(b, s1 - s0, h, w, 1), conf.view(b, s1 - s0, h, w)
+        o = F.linear(fused.permute(0, 2, 3, 1).float(), self.head_w, self.head_b)  # [n, h, w, maps * r^2] fp32
+        return F.pixel_shuffle(o.permute(0, 3, 1, 2), r)
 
     def predict(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
         """`FastVGGTOmega.__call__`."""
@@ -428,7 +451,7 @@ class _Fast(_Base):
         stage = self.staged.session() if self.staged is not None else contextlib.nullcontext()
         with torch.autocast("cuda", enabled=False), stage:
             toks, camera = self.aggregate(x, encode(x))
-        pose = self.net.camera_head([camera], patch_token_start=camera.shape[2])  # ty: ignore[call-non-callable]
+        pose = self.net.camera_head([camera], patch_token_start=camera.shape[2])
         c = self.dense_chunk
         ds, cs = zip(*[self._dense_chunk(toks, b, i, min(i + c, s), h, w) for i in range(0, s, c)], strict=True)
         return {"pose_enc": pose, "depth": torch.cat(ds, 1), "depth_conf": torch.cat(cs, 1)}
