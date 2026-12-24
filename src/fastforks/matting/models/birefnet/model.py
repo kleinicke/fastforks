@@ -2,7 +2,7 @@
 
 Inference as the HF model card: the image resized to `size x size` (bilinear, antialiased, as torchvision `Resize`),
 ImageNet normalisation, the network's last prediction through a sigmoid, resized back to the image size (bicubic,
-clamped to [0, 1]; upstream resizes the 8-bit mask with PIL's default bicubic filter).
+antialiased, clamped to [0, 1]; upstream resizes the 8-bit mask with PIL's bicubic filter, which is antialiased).
 
 `portable`: upstream's modules in plain PyTorch, fp32 or fp16 weights and activations (the authors' `half()`), SDPA
 window attention in the Swin encoder (BiRefNet's `SDPA_enabled`). `kernels`: fp16 channels-last; each deformable
@@ -64,7 +64,7 @@ class _Matting(TunableImageGraph, Runner):
         s = self.ctx.params.size
         x = F.interpolate(image, (s, s), mode="bilinear", align_corners=False, antialias=True)
         y = self._net(scale(x, self.ctx.io).to(self.dtype)).float().sigmoid()
-        y = F.interpolate(y, image.shape[-2:], mode="bicubic", align_corners=False)
+        y = F.interpolate(y, image.shape[-2:], mode="bicubic", align_corners=False, antialias=True)
         return {"alpha": y[:, 0].clamp(0, 1)}
 
     def module(self) -> torch.nn.Module:

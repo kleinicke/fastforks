@@ -108,7 +108,8 @@ def _restore(
     pts = _postprocess(points.float(), g.padded, g.paddings)
     out = {"depth": pts[:, 2], "points": pts.permute(0, 2, 3, 1)}
     if confidence is not None:
-        out["confidence"] = _postprocess(confidence.float(), g.padded, g.paddings)[:, 0]
+        # fastforks: the network predicts the error of its depth (upstream returns that as "confidence")
+        out["confidence"] = torch.exp(-_postprocess(confidence.float(), g.padded, g.paddings)[:, 0])
     if intrinsics is None and k_net is not None:
         sx, sy = g.scales  # fastforks: per axis (upstream `_postprocess_intrinsics`: the scalar resize factor)
         out["intrinsics"] = (

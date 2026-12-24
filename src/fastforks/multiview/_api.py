@@ -406,6 +406,8 @@ class MultiViewModel(core.Model):
             run_c2w[:, :3, 3] -= c2w[0, :3, 3]
             run_c2w = run_c2w.to(self._device, torch.float32)
         rng = self._depth_range(depth_range)
+        if rng is None and r.range_from_baselines:
+            _check_baselines(_host_array(cast("ArrayLike", cam_to_world)))
         refs = self._references(reference, n)
         with self._session():
             # per-scene work (e.g. the features of every view) once for several references; for one, a plain call
@@ -727,6 +729,14 @@ def _check_camera(t: torch.Tensor, name: str, size: tuple[int, int] | None) -> N
         raise InputError(msg)
     if size is not None:
         _check_principal_point(host, *size)
+
+
+def _check_baselines(cam_to_world: np.ndarray) -> None:
+    """Refuse cameras that all stand in one place."""
+    places = cam_to_world[:, :3, 3].astype(np.float64)
+    if np.abs(places - places[0]).max() <= 1e-9 * np.abs(places).max():
+        msg = "all cameras stand in the same place, so their images show no depth: give other views, or depth_range"
+        raise InputError(msg)
 
 
 def _host_array(value: ArrayLike) -> np.ndarray:

@@ -87,6 +87,16 @@ class Clip:
         return to_rgb_stack([self.frames[i] for i in ids], self.device, lambda shapes: _check_frames(shapes, ids, size))
 
 
+def _full_range(m: np.ndarray, *, zero: bool) -> np.ndarray:
+    """`m` such that `write_png_x256` stores its smallest value (`zero`: the value 0) as 1 and its largest as 65535."""
+    ok = np.isfinite(m) & (m > 0) if zero else np.isfinite(m)
+    if not ok.any():
+        return np.zeros_like(m)
+    low, high = 0.0 if zero else float(m[ok].min()), float(m[ok].max())
+    share = (np.where(ok, m, low).astype(np.float64) - low) / ((high - low) or 1.0)
+    return np.where(ok, (1 + 65534 * share) / 256, 0)
+
+
 @dataclass(frozen=True)
 class DepthResult(MapOutputs):
     """Output of a monocular depth model; maps are on the model's device and aligned with the input image.
@@ -131,14 +141,15 @@ class DepthResult(MapOutputs):
     _save_suffixes = MAP_SUFFIXES + CLOUD_SUFFIXES
 
     def _save_float_png(self, path: str | Path, key: str | None) -> bool:
-        """Write a float map as the x256 uint16 PNG; `False` (nothing written) for an integer or bool map."""
+        """Write a float map as a uint16 PNG; `False` (nothing written) for an integer or bool map."""
         m = self._map(key)
         if isinstance(m, np.ndarray):
             is_float = m.dtype.kind == "f"
         else:
             is_float, m = m.is_floating_point(), m.detach().float().cpu().numpy()
         if is_float:
-            write_png_x256(path, m)
+            relative = self.kind != "metric" and key in {None, *self._save_fields}
+            write_png_x256(path, _full_range(m, zero=self.kind == "scale_invariant") if relative else m)
         return is_float
 
     def save(
@@ -154,10 +165,10 @@ class DepthResult(MapOutputs):
 
         `.ply` / `.las` / `.laz` write the finite `points` inside `mask`, coloured by the input image (`key` and `bits`
         are for maps); a metric result without `points` but with `depth` and `intrinsics` writes the unprojected depth.
-        `max_depth=` drops points with z beyond it (metres; default: all). A `.png` of a float map (`depth`,
-        `inverse_depth`) is a uint16 PNG of value x 256 with 0 = invalid, as the stereo disparity PNG (clipped at
-        255.996, non-finite and negative values 0): metric depth in metres keeps 1/256 m resolution. `key="mask"`
-        writes the bool mask as a 1-bit PNG.
+        `max_depth=` drops points with z beyond it (metres; default: all). A `.png` of metric `depth` or
+        `inverse_depth` is a uint16 PNG of value x 256 with 0 = invalid, as the stereo disparity PNG (clipped at
+        255.996, non-finite and negative values 0): 1/256 m resolution. Of the other kinds, whose scale is unknown, it
+        is stretched to 1..65535 (0 = invalid). `key="mask"` writes the bool mask as a 1-bit PNG.
 
         Args:
             path: Output file; the suffix selects the format.

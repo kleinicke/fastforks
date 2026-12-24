@@ -11,6 +11,6 @@ relative = true
 gpu_extra = [["confidence", 0.011, 0.032], ["points", 0.027, 0.069]]
 
 [refs."unik3d-vitl@1"]
-sha256 = "ba7c1475d2b5fd2745ea26d979904346412fcc5449c6fcbe5fc59d9a4effda17"
+sha256 = "3e37354d6bb51503983db42496f9afc17076f3543a55892388dc4d12975ab659"
 upstream = "https://github.com/lpiccinelli-eth/UniK3D@29f7862f3c3ee79c53ef0153dfc901ce511df575"
-settings = "CPU float32, infer(rgb) without camera, resolution_level 9, bilinear, torch 2.14.1+cu130"
+settings = "CPU float32, infer(rgb) without camera, resolution_level 9, bilinear, torch 2.14.1+cu130; confidence: exp(-upstream's predicted error)"

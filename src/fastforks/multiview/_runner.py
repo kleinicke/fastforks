@@ -84,6 +84,7 @@ class Runner(core.Runner):
         intrinsics: Use of the camera intrinsics.
         cam_to_world: Use of the camera poses.
         depth_range: Use of a `(near, far)` depth search range.
+        range_from_baselines: Without `depth_range` the range follows from the distances between the cameras.
         per_view: `True`: predicts every view; `False`: the reference view (`images[0]`) only.
         min_views: Fewest views per call.
         max_views: Most views per call (`None`: no limit).
@@ -92,6 +93,7 @@ class Runner(core.Runner):
     intrinsics: ClassVar[Use] = "unused"
     cam_to_world: ClassVar[Use] = "unused"
     depth_range: ClassVar[Use] = "unused"
+    range_from_baselines: ClassVar[bool] = False
     per_view: ClassVar[bool] = True
     min_views: ClassVar[int] = 1
     max_views: ClassVar[int | None] = None

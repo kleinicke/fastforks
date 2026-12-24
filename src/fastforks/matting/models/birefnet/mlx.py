@@ -64,7 +64,7 @@ class MlxPortable(Runner):
         s, (h, w) = self.ctx.params.size, x.shape[2:]
         x = mm.normalise(mm.resize_aa(x, (s, s)), self.ctx.io)
         y = mx.concatenate([self.mlx(x[i : i + 1]) for i in range(x.shape[0])])  # the network takes one image
-        alpha = mx.clip(mm.resize_cubic(y, (h, w)), 0, 1)[:, 0].astype(mx.float32)
+        alpha = mx.clip(mm.resize_aa(y, (h, w), cubic=True), 0, 1)[:, 0].astype(mx.float32)
         mx.eval(alpha)
         return {"alpha": np.array(alpha)}
 

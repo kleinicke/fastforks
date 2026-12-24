@@ -10,8 +10,8 @@ gpu_p99 = 0.02
 relative = true
 
 [refs."unidepth-v2-vitl14@1"]
-sha256 = "8986b6eae39dc268c7ff78c424e4275b8f7fce69f30cfaa8003be07304e02655"
+sha256 = "b74d6a5c8598f5d031055683a5dc9876ddc6f7fb897e3a1ffffae3b2fe309f30"
 upstream = "https://github.com/lpiccinelli-eth/UniDepth@8d8cfe4c7ee15297099983607febf0d4f32eb3d6"
 patch = "unidepth-v2-per-axis-intrinsics.patch"
 patch_sha256 = "fc003679d4bae611973bd5cdc98b53c5b1f9981d4f9564e3813e5415c5e092db"
-settings = "CPU float32, infer(rgb) without camera, resolution_level unset, torch 2.14.1+cu130"
+settings = "CPU float32, infer(rgb) without camera, resolution_level unset, torch 2.14.1+cu130; confidence: exp(-upstream's predicted error)"

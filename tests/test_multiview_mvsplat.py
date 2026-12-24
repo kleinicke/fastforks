@@ -10,11 +10,14 @@ from fastforks.multiview import _plane_sweep
 from fastforks.multiview._runner import project_harmonics
 from fastforks.multiview._swin import window_attention
 from fastforks.multiview.models.mvsplat.model import (
+    RAW_DIM,
     MultiViewFeatureTransformer,
     TransformerLayer,
     _portable_transformer,
     _poses,
+    _ray_length,
     _transformer_forward,
+    gaussians,
 )
 
 
@@ -22,6 +25,16 @@ def test_onnx_and_tensorrt_are_available() -> None:
     _, variant = registry.resolve("multiview", "mvsplat-re10k@1")
     require_available(variant, "onnx")
     require_available(variant, "tensorrt")
+
+
+def test_depth_is_z() -> None:
+    """The network predicts distances along the rays: divided by the rays' lengths they are the centres' z."""
+    h, w = 6, 8
+    k = torch.tensor([[[0.8, 0.0, 0.45], [0.0, 1.1, 0.55], [0.0, 0.0, 1.0]]])
+    ray = torch.rand(1, h, w, generator=torch.Generator().manual_seed(0)) + 1
+    raw = torch.zeros(1, RAW_DIM, h, w)
+    centres = gaussians(raw, ray, torch.ones(1, h, w), k, torch.eye(4)[None])["gaussians/means"]
+    torch.testing.assert_close(centres[:, 2].view(1, h, w), ray / _ray_length(k, ray.shape[-2:]))
 
 
 @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])

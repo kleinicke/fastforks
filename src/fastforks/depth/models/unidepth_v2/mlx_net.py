@@ -511,7 +511,7 @@ class Engine:
         y = lerp2(mx.concatenate(maps, axis=-1), g.back_rows, g.back_cols)
         out = {"points": y[..., :3], "depth": y[..., 2]}
         if confidence:
-            out["confidence"] = y[..., 3]
+            out["confidence"] = mx.exp(-y[..., 3])  # the network predicts the error
         if fit is not None:
             fx, fy, cx, cy = fit
             k = mx.stack(

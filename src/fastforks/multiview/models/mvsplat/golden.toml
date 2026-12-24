@@ -9,6 +9,6 @@ gpu_mean = 0.02
 gpu_p99 = 0.25
 
 [refs."mvsplat-re10k@1"]
-sha256 = "5a85cde6884164d2a968abdfd7cfaa341889f11bbaeaba098b515a334b6b188c"
+sha256 = "926da9fe3bb3afc3628ba451cc5b94a353d9536be20c8b0cbc091223db090855"
 upstream = "https://github.com/donydchen/mvsplat@01f9a28edb5eb68416e7e63b01f8d90c3bdfbf01"
-settings = "CPU float32, synth scene (4 views) at 120x160 -> network 192x256, torch 2.14.1+cu130"
+settings = "CPU float32, synth scene (4 views) at 120x160 -> network 192x256, torch 2.14.1+cu130; depth: upstream's distance along the ray converted to z"

@@ -388,6 +388,13 @@ def gaussians(
     }
 
 
+def _ray_length(k_norm: torch.Tensor, hw: torch.Size) -> torch.Tensor:
+    """`[V, h, w]`: length of the ray through each pixel centre up to z = 1. The network's depth is along the rays."""
+    ys, xs = ((torch.arange(n, device=k_norm.device, dtype=torch.float32) + 0.5) / n for n in hw)
+    xy1 = torch.stack((*torch.meshgrid(xs, ys, indexing="xy"), torch.ones(hw, device=k_norm.device)), -1)
+    return (xy1.reshape(1, -1, 3) @ invert(k_norm.float()).mT).norm(dim=-1).view(-1, *hw)
+
+
 class _Base(Runner):
     intrinsics = "required"
     cam_to_world = "required"
@@ -434,7 +441,8 @@ class _Base(Runner):
         def up(t: torch.Tensor) -> torch.Tensor:
             return F.interpolate(t.float(), (h0, w0), mode="bilinear", align_corners=False)[:, 0]
 
-        return {"depth": up(depth[:, None]), "confidence": up(prob)} | gaussians(raw, depth, opacity, k, c2w)
+        z = depth / _ray_length(k, depth.shape[-2:])
+        return {"depth": up(z[:, None]), "confidence": up(prob)} | gaussians(raw, depth, opacity, k, c2w)
 
     def __call__(
         self,

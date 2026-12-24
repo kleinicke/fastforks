@@ -77,7 +77,8 @@ def _restore(g: Geometry, logr: torch.Tensor, logc: torch.Tensor | None, rays: t
     pts = _postprocess(points, g)
     out = {"depth": pts[:, 2], "points": pts.permute(0, 2, 3, 1)}
     if logc is not None:
-        out["confidence"] = _postprocess(torch.exp(logc.float().clip(-8.0, 10.0)), g)[:, 0]
+        # fastforks: the network predicts the error of its log depth (upstream returns that as "confidence")
+        out["confidence"] = torch.exp(-_postprocess(torch.exp(logc.float().clip(-8.0, 10.0)), g)[:, 0])
     return out
 
 

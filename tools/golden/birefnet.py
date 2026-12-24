@@ -6,8 +6,8 @@ transformers, timm, kornia, einops), CPU float32, the safetensors loaded strictl
 Rachel Michetti; `IMAGE_SHA256`; stored as `input`; the synthetic test image is all background for one model and all
 foreground for the other). Pre- and post-processing as the HF model card on float tensors: resize to 1024 x 1024
 (bilinear, antialiased: torchvision `Resize` on tensors), ImageNet normalisation, `model(x)[-1].sigmoid()`, bicubic
-resize back to the image size, clamped to [0, 1] (the card resizes the 8-bit mask with PIL; float keeps the golden free
-of rounding).
+resize back to the image size, antialiased and clamped to [0, 1] (the card resizes the 8-bit mask with PIL, whose filter
+is antialiased; float keeps the golden free of rounding).
 
     FASTFORKS_GOLDEN_PATH=... python tools/golden/birefnet.py birefnet <HF snapshot> <weights.safetensors> COFFEE_PNG
 """
@@ -65,7 +65,7 @@ def predict(net: Any, x: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - the HF
     y = F.interpolate(x, (SIZE, SIZE), mode="bilinear", align_corners=False, antialias=True)
     mean, std = (torch.tensor(v, device=x.device)[:, None, None] for v in (MEAN, STD))
     y = net(((y - mean) / std).to(p.dtype))[-1].float().sigmoid()
-    return F.interpolate(y, x.shape[-2:], mode="bicubic", align_corners=False)[:, 0].clamp(0, 1)
+    return F.interpolate(y, x.shape[-2:], mode="bicubic", align_corners=False, antialias=True)[:, 0].clamp(0, 1)
 
 
 def main() -> None:
@@ -87,7 +87,7 @@ def main() -> None:
         patch=None,
         settings=(
             f"CPU float32, HF birefnet.py + weights {repo}@{rev}, {SIZE}x{SIZE} bilinear antialiased, ImageNet "
-            f"normalisation, sigmoid, bicubic back, coffee.png, torch {torch.__version__}"
+            f"normalisation, sigmoid, bicubic antialiased back, coffee.png, torch {torch.__version__}"
         ),
         task="matting",
     )

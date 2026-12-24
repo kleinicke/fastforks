@@ -50,6 +50,7 @@ if TYPE_CHECKING:
 IMG_LAYERS = (0, 2, 4, 5, 8, 11)  # fixed: upstream image-encoder layers (2 for the patch embed, 4 for the fusers)
 CV_LAYERS = (2, 5, 8, 11)  # fixed: upstream cost-volume ViT fuser / output layers
 PLANES = 64  # fixed: upstream matching_num_depth_bins
+SAME_PLACE = 0.01  # fixed: a source this close to the reference, of the largest distance, does not set the range
 MATCH = 4  # fixed: matching features at 1/4 of the network size
 MULTIPLE = 16  # fixed: the network size is a multiple of the ViT stride (16 after the 14/16 resize)
 CHUNK = 4  # fixed: depth planes per cost-volume step (fastest at 448x672)
@@ -183,6 +184,8 @@ def geometry(k: torch.Tensor, c2w: torch.Tensor, h: int, w: int) -> Geometry:
     ray = invert(km[0])[:3, :3] @ pix
     fp, r, tm = _pose_distance(cur_t_src)
     dist = src_t_cur[:, :3, 3].norm(dim=-1)
+    far = dist.max()
+    near = torch.where(dist >= SAME_PLACE * far, dist, far).min()  # fastforks: upstream takes `dist.min()`
     fx_over_w = km[1, 0, 0] / w  # upstream get_heuristic_depth_range: first source's fx at the image size
     return Geometry(
         proj=(km[1:] @ src_t_cur)[:, :3],
@@ -190,7 +193,7 @@ def geometry(k: torch.Tensor, c2w: torch.Tensor, h: int, w: int) -> Geometry:
         cray=F.normalize(ray, dim=0),
         pose=torch.stack([_unit_max(fp), r, _unit_max(tm)], 1),
         cams=cur_t_src[:, :3, 3],
-        rng=torch.stack([dist.min() * fx_over_w, dist.max() * fx_over_w / 0.01]),
+        rng=torch.stack([near * fx_over_w, far * fx_over_w / 0.01]),
     )
 
 
@@ -308,6 +311,7 @@ class _Base(Runner):
     intrinsics = "required"
     cam_to_world = "required"
     depth_range = "optional"
+    range_from_baselines = True
     per_view = False
     min_views = 2
     batch = None
