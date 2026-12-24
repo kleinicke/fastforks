@@ -1207,6 +1207,26 @@ def test_load_keeps_models_while_memory_lasts(pack: Any, monkeypatch: pytest.Mon
     assert cleared == ["mlx"] * (len(ids) - 1)
 
 
+def test_edges_take_a_resolution_and_the_mlsd_thresholds(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    nodes, seen = pack.nodes, []
+
+    def fake_load(mid: str, _backend: str, _dtype: str, options: Any = None) -> Any:
+        seen.append((mid, options))
+        return lambda _x: types.SimpleNamespace(edges=torch.zeros(8, 8))
+
+    monkeypatch.setattr(nodes, "load", fake_load)
+    monkeypatch.setattr(nodes, "each_result", lambda image, m, _n, fn: [fn(m(x), None) for x in image])
+    kw = {"image": torch.zeros(1, 8, 8, 3), "backend": "auto", "dtype": "auto"}
+    nodes.Edges().run(model="lineart", **kw)
+    nodes.Edges().run(model="lineart", resolution=1024, **kw)
+    nodes.Edges().run(model="mlsd", resolution=8, mlsd_length=20.0, **kw)
+    assert seen == [
+        ("lineart", {}),
+        ("lineart", {"short_side": 1024}),
+        ("mlsd", {"short_side": 64, "thr_v": 0.1, "thr_d": 20.0}),
+    ]
+
+
 def test_backend_dropdown_is_the_same_four_entries_everywhere(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     """`auto` / `portable` / `kernels` / `mlx` on every platform; `mlx` is `device="mlx"`, old entries still load."""
     nodes, mm = pack.nodes, pack.mm

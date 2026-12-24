@@ -1105,13 +1105,39 @@ class Edges(_Node):
     @classmethod
     def INPUT_TYPES(cls) -> dict[str, Any]:  # noqa: N802 - ComfyUI's name
         """ComfyUI inputs."""
-        return {"required": {"image": ("IMAGE",), **common(cls)}, "optional": BATCH}
+        resolution = (
+            "Short side in pixels the image is resized to for the network. 0: the model's own (512, AnyLine 1280). Set "
+            "it to the size you generate at (e.g. 1024 for SDXL or Flux) for sharp, thin lines; memory grows with it."
+        )
+        score = "Only for mlsd: line segments with a lower score are dropped (0: keep all)."
+        length = "Only for mlsd: line segments shorter than this (in pixels at half resolution) are dropped."
+        return {
+            "required": {"image": ("IMAGE",), **common(cls)},
+            "optional": {
+                **BATCH,
+                "resolution": ("INT", {"default": 0, "min": 0, "max": 4096, "step": 64, "tooltip": resolution}),
+                "mlsd_score": ("FLOAT", {"default": 0.1, "min": 0.0, "max": 1.0, "step": 0.01, "tooltip": score}),
+                "mlsd_length": ("FLOAT", {"default": 0.1, "min": 0.0, "max": 200.0, "step": 0.1, "tooltip": length}),
+            },
+        }
 
-    def run(
-        self, *, image: torch.Tensor, model: str, backend: str, dtype: str, batch_size: int = 1
+    def run(  # noqa: PLR0913 - the node's inputs
+        self,
+        *,
+        image: torch.Tensor,
+        model: str,
+        backend: str,
+        dtype: str,
+        batch_size: int = 1,
+        resolution: int = 0,
+        mlsd_score: float = 0.1,
+        mlsd_length: float = 0.1,
     ) -> tuple[torch.Tensor]:
         """Run the model on every image."""
-        m = load(model, backend, dtype)
+        options: dict[str, Any] = {"short_side": max(resolution, 64)} if resolution else {}
+        if "thr_v" in fastforks.model_card(model_id(model)).options:
+            options |= {"thr_v": mlsd_score, "thr_d": mlsd_length}
+        m = load(model, backend, dtype, options)
         maps = each_result(image, m, batch_size, lambda r, k: at(r.edges, k).float().unsqueeze(0).expand(3, -1, -1))
         return (convert.to_image(maps, _out_device()),)
 
