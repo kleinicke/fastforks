@@ -381,7 +381,17 @@ class DepthModel(core.Model):
         ):  # one sync, as the other input checks
             msg = "prompt_depth must be finite and positive (metres); fill missing LiDAR pixels before the call"
             raise InputError(msg)
+        if self._runner.prompt_scale:
+            self._check_measured((torch.isfinite(p) & (p > 0)).flatten(1).any(1).tolist())
         return p.expand(batch, -1, -1)[:, None].contiguous()  # [B, 1, h, w]
+
+    def _check_measured(self, measured: list[bool]) -> None:
+        if not all(measured):
+            msg = (
+                f"prompt_depth {measured.index(False)} has no measured value (finite and > 0, in metres): "
+                f"{self.variant.ref} takes its scale from it"
+            )
+            raise InputError(msg)
 
     def _prompt_host(self, p: ArrayLike, batch: int) -> np.ndarray:
         """`_prompt` for an array runner: the prompt as a NumPy `[B, 1, h, w]` array."""
@@ -398,6 +408,8 @@ class DepthModel(core.Model):
         if not self._runner.prompt_sparse and not bool(np.isfinite(p).all() and np.min(p) > 0):
             msg = "prompt_depth must be finite and positive (metres); fill missing LiDAR pixels before the call"
             raise InputError(msg)
+        if self._runner.prompt_scale:
+            self._check_measured((np.isfinite(p) & (p > 0)).any((1, 2)).tolist())
         return np.ascontiguousarray(np.broadcast_to(p, (batch, *p.shape[1:]))[:, None])
 
     def _intrinsics(self, k: ArrayLike | None, batch: int) -> torch.Tensor | None:

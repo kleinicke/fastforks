@@ -340,7 +340,7 @@ class VolumeEncoder(core.Model):
             The feature maps, finest first.
 
         Raises:
-            InputError: Wrong number of dimensions or channels, or a side above `max_size`.
+            InputError: Wrong number of dimensions or channels, a side above `max_size`, or NaN / infinite voxels.
         """
         x = _volume(volume, self.channels, self.variant.ref, host=self._device is arrays.HOST)
         if self.max_size is not None and max(x.shape[1:]) > self.max_size:
@@ -348,6 +348,7 @@ class VolumeEncoder(core.Model):
             raise InputError(msg)
         with self._session():
             x = _float32(x, self._device)
+            _check_intensities(x, self.variant.ref)
             maps = self._runner(x)["features"]
             if len(maps) != len(self.strides):
                 msg = f"{self.variant.ref}: runner returned {len(maps)} feature maps for strides {self.strides}"
@@ -370,7 +371,9 @@ class VolumeSession:
         self._model = model
         self.shape = tuple(int(n) for n in volume.shape[1:])
         with model._session():  # noqa: SLF001 - the model's locks and device guard
-            self._state = model._runner.start(volume.to(model._device, torch.float32))  # noqa: SLF001
+            x = volume.to(model._device, torch.float32)  # noqa: SLF001
+            _check_intensities(x, model.variant.ref)
+            self._state = model._runner.start(x)  # noqa: SLF001
 
     def _run(self, prompt: str, *args: Any) -> VolumeMask:  # noqa: ANN401
         m = self._model
@@ -405,10 +408,11 @@ class VolumeSession:
         return self._run("point", p, positive)
 
     def add_box(self, box: Sequence[Sequence[float]], *, positive: bool = True) -> VolumeMask:
-        """Draw a box `[[z0, z1], [y0, y1], [x0, x1]]` (half-open; a 2D box spans one slice, e.g. `[z, z + 1]`).
+        """Draw a box in one slice: `[[z0, z1], [y0, y1], [x0, x1]]` (half-open), one of them `[i, i + 1]`.
 
         Raises:
-            InputError: Not three `[start, end]` pairs with `0 <= start < end <= size`.
+            InputError: Not three `[start, end]` pairs with `0 <= start < end <= size`, or a box through several slices
+                of every axis (the released weights have only seen boxes drawn in one slice).
         """
         b = [tuple(float(c) for c in ax) for ax in box]
         if len(b) != len(self.shape) or not all(
@@ -416,6 +420,13 @@ class VolumeSession:
             for ax, n in zip(b, self.shape, strict=True)
         ):
             msg = f"box must be [[z0, z1], [y0, y1], [x0, x1]] with 0 <= start < end <= {self.shape}, got {box!r}"
+            raise InputError(msg)
+        if min(math.ceil(end) - math.floor(start) for start, end in b) > 1:
+            mid = [int(sum(ax) / 2) for ax in b]
+            msg = (
+                f"box {box!r} spans several slices on every axis; the model knows boxes drawn in one slice only: give "
+                f"one axis one voxel, e.g. [[{mid[0]}, {mid[0] + 1}], ...] for the middle axial slice"
+            )
             raise InputError(msg)
         return self._run("box", b, positive)
 
@@ -482,7 +493,7 @@ class VolumeInteractive(core.Model):
             volume: `[D, H, W]` or `[C, D, H, W]` (numpy or torch), e.g. from `fastforks.volume.read_nifti`.
 
         Raises:
-            InputError: Wrong number of dimensions or channels, or no nonzero voxel.
+            InputError: Wrong number of dimensions or channels, NaN or infinite voxels, or no nonzero voxel.
         """
         return VolumeSession(self, _volume(volume, self.channels, self.variant.ref))
 

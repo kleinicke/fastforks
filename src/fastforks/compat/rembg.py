@@ -23,6 +23,7 @@ Runtime; `alpha_matting=True` and `vitmatte=True` both run ViTMatte on a trimap 
 
 from __future__ import annotations
 
+import functools
 import io
 from typing import TYPE_CHECKING, Any
 
@@ -61,13 +62,18 @@ SESSIONS: dict[str, str] = {
 NONCOMMERCIAL = frozenset({"bria-rmbg", "rmbg-2.0"})
 sessions_names = list(SESSIONS)
 _DEFAULT = "birefnet-general"
-_VITMATTE = {"small": "vitmatte-s", "base": "vitmatte-b"}  # rembg's `vitmatte_model`: "<small|base>-<dataset>"
+_VITMATTE = {"small-composition-1k": "vitmatte-s", "base-composition-1k": "vitmatte-b"}  # rembg's `vitmatte_model`
 
 
 def _model(name: str, **kwargs: Any) -> MattingModel:  # noqa: ANN401 - load options
     from fastforks import matting  # noqa: PLC0415 - torch-free import of this module
 
     return matting.load(name, **kwargs)
+
+
+@functools.lru_cache(maxsize=1)
+def _vitmatte_model(name: str) -> MattingModel:
+    return _model(name)  # kept, as a session keeps its model
 
 
 class BaseSession:
@@ -155,12 +161,12 @@ def _trimap(mask: np.ndarray, fg: int, bg: int, erode: int) -> np.ndarray:
 
 
 def _vitmatte(img: Image.Image, mask: Image.Image, name: str | None, fg: int, bg: int, erode: int) -> Image.Image:
-    kind = (name or "base-composition-1k").split("-")[0]
+    kind = name or "base-composition-1k"
     if kind not in _VITMATTE:
-        msg = f"vitmatte_model={name!r}: fastforks has ViTMatte 'small-...' and 'base-...'"
+        msg = f"vitmatte_model={name!r}: fastforks has {', '.join(_VITMATTE)}"
         raise ArgumentError(msg)
     tri = _trimap(np.asarray(mask), fg, bg, erode)
-    out = _model(_VITMATTE[kind])(img.convert("RGB"), trimap=tri).alpha
+    out = _vitmatte_model(_VITMATTE[kind])(img.convert("RGB"), trimap=tri).alpha
     return _to_mask(out)
 
 

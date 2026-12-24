@@ -300,6 +300,7 @@ class Portable(InteractiveRunner):
         lo, hi = [e[0] for e in extent], [e[1] for e in extent]  # ty: ignore[not-subscriptable]
         image = v[lo[0] : hi[0], lo[1] : hi[1], lo[2] : hi[2]].float()
         std, mean = torch.std_mean(image)
+        std = std.clamp_min(1e-8)  # a constant volume
         image = torch.addcmul(-mean / std, image, 1 / std)  # one pass over what can be 200 M voxels
         inter = torch.zeros((7, *image.shape), dtype=torch.float16, device=v.device)
         target = torch.zeros(v.shape, dtype=torch.uint8, device=v.device)

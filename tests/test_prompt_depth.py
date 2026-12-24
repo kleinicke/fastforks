@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import importlib
+
 import numpy as np
 import pytest
+import torch
 
 from fastforks import InputError, WeightsError, depth
 from fastforks._core import registry
@@ -44,6 +47,21 @@ def test_prompt_errors(model: depth.DepthModel) -> None:
         with pytest.raises(InputError):
             model(img, prompt_depth=bad)
     assert model(img, prompt_depth=p).depth.shape[-2:] == (56, 84)
+
+
+@pytest.mark.parametrize("ref", ["omni-dc", "any2full-l"])
+def test_a_prompt_without_a_measured_value_is_an_error_where_it_sets_the_scale(ref: str) -> None:
+    """OMNI-DC and Any2Full take their metres from the prompt alone; one empty map in a batch is named."""
+    card, variant = registry.resolve("depth", ref)
+    m = object.__new__(depth.DepthModel)
+    m._runner = importlib.import_module(f"fastforks.depth.models.{card.family}.model").Portable
+    m._device, m.variant = torch.device("cpu"), variant
+    p = np.stack([sparse_prompt(), np.full((12, 18), np.nan, np.float32)])
+    with pytest.raises(InputError, match="prompt_depth 1 has no measured value"):
+        m._prompt(p, 2)
+    with pytest.raises(InputError, match="prompt_depth 0 has no measured value"):
+        m._prompt_host(np.zeros((12, 18), np.float32), 1)
+    assert m._prompt(p[0], 2).shape == (2, 1, 12, 18)
 
 
 def test_prompt_unused_rejected() -> None:

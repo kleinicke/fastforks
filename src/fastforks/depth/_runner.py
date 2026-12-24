@@ -52,6 +52,7 @@ class Runner(core.Runner):
             uses them if given (else it estimates them or assumes a default). `"required"`: it needs them.
         prompt_depth: `"required"`: the network takes a metric depth map besides the image.
         prompt_sparse: The depth map may have missing values (0, negative, NaN or inf); else it must be dense.
+        prompt_scale: The metres come only from the depth map, so each one needs at least one measured value.
         assumed_camera: Without `intrinsics` an `"optional"` metric model assumes this camera ("a 1000 px focal
             length"); the call warns that the metres are then only right for it. Empty: it estimates the camera.
         video: A video model: `__call__` takes one video `[T, 3, H, W]` in time order (the model's `video`); a call
@@ -64,6 +65,7 @@ class Runner(core.Runner):
     intrinsics: ClassVar[Literal["unused", "optional", "required"]] = "unused"
     prompt_depth: ClassVar[Literal["unused", "required"]] = "unused"
     prompt_sparse: ClassVar[bool] = False
+    prompt_scale: ClassVar[bool] = False
     video: ClassVar[bool] = False
     clip_frames: ClassVar[bool] = False
     assumed_camera: ClassVar[str] = ""

@@ -93,6 +93,8 @@ def test_unsupported_arguments_raise():
         rb.remove(_img(), session=_Stub(), decontaminate=True)
     with pytest.raises(ArgumentError, match="vitmatte_model"):
         rb._vitmatte(_img(), Image.new("L", (40, 30)), "tiny-x", 240, 10, 10)
+    with pytest.raises(ArgumentError, match="small-composition-1k"):  # other weights than asked for: not silently
+        rb._vitmatte(_img(), Image.new("L", (40, 30)), "small-distinctions-646", 240, 10, 10)
 
 
 @pytest.mark.parametrize("name", ["LeresDetector", "NormalBaeDetector", "SamDetector", "CannyDetector"])

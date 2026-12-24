@@ -1,5 +1,6 @@
 """MatAnyone: the chunked memory readout (`_read`) equals upstream's one-pass `MemoryManager.read`; fp16 aux masks."""
 
+import inspect
 import types
 
 import pytest
@@ -48,6 +49,19 @@ def test_chunked_read_matches_one_pass() -> None:
     out = _read(mem, *args, **kw)
     assert out.keys() == ref.keys() == {1}
     torch.testing.assert_close(out[1], ref[1], atol=1e-5, rtol=1e-5)
+
+
+@pytest.mark.parametrize("n", [1, 2, 3, 7])
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
+def test_track_returns_every_frame_in_pageable_memory(n: int, device: str) -> None:
+    """A long video's alpha is not page-locked: on CUDA it goes through two pinned frames."""
+    alphas = torch.rand(n, 40, 30, device=device)
+    runner = types.SimpleNamespace(
+        ctx=types.SimpleNamespace(device=torch.device(device)), _alphas=lambda _f, _n, _m: iter(alphas)
+    )
+    out = inspect.unwrap(mat.Portable.track)(runner, lambda _t: None, n, (40, 30), alphas[0])["alpha"]
+    assert not out.is_pinned()
+    assert torch.equal(out, alphas.cpu())
 
 
 @pytest.mark.gpu

@@ -366,7 +366,7 @@ class VolumePost(_Node):
     RETURN_NAMES = ("labels_path", "statistics", "meshes_folder", "preview", "model_3d")
     OUTPUT_TOOLTIPS = (
         "The cleaned labels (NIfTI, the input's grid), or the input path when nothing is cleaned.",
-        "JSON {class name: {label, voxels, volume_ml, bbox, centroid, intensity, intensity_std}}.",
+        "JSON {class name: {label, voxels, volume_ml, bbox, centroid, intensity, intensity_std, cut}}.",
         "",
         "",
         _MODEL_3D_TIP + " All labels in one file next to the folder, coloured as in the preview (stl: no colours).",

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import functools
+import inspect
 import json
 from dataclasses import replace
 from typing import TYPE_CHECKING
@@ -796,18 +798,14 @@ def test_read_nifti_of_a_text_file_says_what_is_wrong(tmp_path: Path) -> None:
         volume.read_nifti(bad)
 
 
-def test_read_dicom_matches_nifti_convention(tmp_path: Path) -> None:
-    """A synthetic LPS DICOM series (files in shuffled name order) reads as the RAS-canonical HU array of read_nifti."""
+def _dicom_series(series: Path, hu: np.ndarray, *, tilt: float = 0.0) -> Path:
+    """`hu` `[4, 5, 6]` as LPS slices 2.5 mm apart (file names in another order), each `tilt` mm further along y."""
     pytest.importorskip("pydicom")
     pytest.importorskip("nibabel")
     from pydicom.dataset import FileDataset, FileMetaDataset  # noqa: PLC0415
     from pydicom.uid import ExplicitVRLittleEndian, generate_uid  # noqa: PLC0415
 
-    rng = np.random.default_rng(0)
-    hu = rng.integers(-1000, 1000, (4, 5, 6)).astype(np.int16)  # [slice, row, col] in HU
-    series = tmp_path / "series"
     series.mkdir()
-    (series / "README.txt").write_text("not dicom", encoding="utf-8")
     order = [2, 0, 3, 1]  # file name order differs from position order
     for k in range(4):
         meta = FileMetaDataset()
@@ -819,10 +817,47 @@ def test_read_dicom_matches_nifti_convention(tmp_path: Path) -> None:
         ds.PhotometricInterpretation, ds.BitsAllocated, ds.BitsStored, ds.HighBit = "MONOCHROME2", 16, 16, 15
         ds.PixelRepresentation, ds.PixelSpacing = 0, [0.5, 0.75]
         ds.ImageOrientationPatient = [1, 0, 0, 0, 1, 0]  # standard axial LPS
-        ds.ImagePositionPatient = [10.0, 20.0, 100.0 + 2.5 * k]
+        ds.ImagePositionPatient = [10.0, 20.0 + tilt * k, 100.0 + 2.5 * k]
         ds.RescaleSlope, ds.RescaleIntercept = 1, -1024
         ds.PixelData = (hu[k].astype(np.int32) + 1024).astype(np.uint16).tobytes()
         ds.save_as(series / f"f{order[k]}.dcm", enforce_file_format=True)
+    return series
+
+
+def _hu() -> np.ndarray:
+    return np.random.default_rng(0).integers(-1000, 1000, (4, 5, 6)).astype(np.int16)  # [slice, row, col]
+
+
+def test_read_dicom_keeps_the_shear_of_a_tilted_gantry(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    """Slices shifted along y: right coordinates in mm, the distance between the slices as spacing, a warning."""
+    from fastforks.volume._nifti import index_to_world  # noqa: PLC0415 - next to its test
+
+    series = _dicom_series(tmp_path / "series", _hu(), tilt=1.0)
+    with caplog.at_level("WARNING", logger="fastforks.volume"):
+        vol, meta = volume.read_dicom(series)
+    assert "shifted by 1.00 mm" in caplog.text
+    assert meta.spacing == (2.5, 0.5, 0.75)
+    assert np.array_equal(vol, _hu()[:, ::-1, ::-1].astype(np.float32))
+    first_pixel_of_last_slice = index_to_world(meta) @ [3, 4, 5, 1]  # rows and columns are flipped in the array
+    assert np.allclose(first_pixel_of_last_slice, [-10.0, -23.0, 107.5, 1.0])
+
+
+def test_read_dicom_rejects_a_localizer_in_the_folder(tmp_path: Path) -> None:
+    series = _dicom_series(tmp_path / "series", _hu())
+    import pydicom  # noqa: PLC0415
+
+    ds = pydicom.dcmread(series / "f0.dcm")
+    ds.ImageOrientationPatient = [1, 0, 0, 0, 0, -1]
+    ds.save_as(series / "f0.dcm")
+    with pytest.raises(InputError, match="orientation"):
+        volume.read_dicom(series)
+
+
+def test_read_dicom_matches_nifti_convention(tmp_path: Path) -> None:
+    """A synthetic LPS DICOM series (files in shuffled name order) reads as the RAS-canonical HU array of read_nifti."""
+    hu = _hu()
+    series = _dicom_series(tmp_path / "series", hu)
+    (series / "README.txt").write_text("not dicom", encoding="utf-8")
     vol, meta = volume.read_dicom(series)
     assert meta.spacing == (2.5, 0.5, 0.75)
     assert meta.shape == (4, 5, 6)
@@ -929,3 +964,26 @@ def test_session_add_point_keyword(monkeypatch) -> None:
     s.add_point(point=(1, 2, 3), positive=False)
     p = (1.0, 2.0, 3.0)
     assert calls == [("point", p, True), ("point", p, False)]
+    s.add_box([[1, 2], [0, 5], [0, 6]])
+    s.add_box([[0, 4], [2.2, 2.8], [0, 6]])  # within one voxel
+    assert [c[0] for c in calls[2:]] == ["box", "box"]
+    with pytest.raises(InputError, match="one slice"):
+        s.add_box([[0, 4], [0, 5], [0, 6]])
+
+
+def test_nan_volumes_are_rejected_by_encoders_and_sessions() -> None:
+    """NaN would make the whole z-scored input NaN: an empty mask or NaN features without a word."""
+    from types import SimpleNamespace  # noqa: PLC0415 - this test only
+
+    from fastforks.volume._api import VolumeEncoder, VolumeSession  # noqa: PLC0415 - next to its test
+
+    bad = np.zeros((4, 5, 6), np.float32)
+    bad[1, 2, 3] = np.nan
+    enc = object.__new__(VolumeEncoder)
+    enc.channels, enc.max_size, enc._device = 1, None, torch.device("cpu")
+    enc.variant = SimpleNamespace(ref="stand-in@1")
+    enc._session = contextlib.nullcontext
+    with pytest.raises(InputError, match="NaN"):
+        inspect.unwrap(VolumeEncoder.__call__)(enc, bad)
+    with pytest.raises(InputError, match="NaN"):
+        VolumeSession(enc, torch.from_numpy(bad)[None])

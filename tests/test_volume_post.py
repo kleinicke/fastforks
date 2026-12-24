@@ -127,11 +127,16 @@ def test_statistics(tmp_path):
     assert liver.bbox == ((2, 6), (3, 5), (4, 12))
     assert liver.centroid == pytest.approx((3.5 * 2.0, 3.5 * 1.0, 7.5 * 0.5))
     assert liver.intensity == pytest.approx((63 * 40 + 50) / 64)
+    assert liver.cut  # two voxels from the border
+    inner = np.zeros((10, 12, 14), np.uint8)
+    inner[3:7, 3:9, 3:11] = 1
+    assert not volume.statistics(inner, spacing=(1, 1, 1))["1"].cut
     assert stats["spleen"].voxels == 0
     assert stats["spleen"].centroid is None
     saved = json.loads((tmp_path / "s.json").read_text())
     assert saved["liver"]["volume"] == pytest.approx(64.0)
     assert saved["spleen"]["volume"] == 0
+    assert (saved["liver"]["cut"], saved["spleen"]["cut"]) == (True, False)
     assert set(volume.statistics(lab, spacing=(1, 1, 1))) == {"1"}
     with pytest.raises(InputError, match="voxel size"):
         volume.statistics(lab)

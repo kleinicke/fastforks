@@ -35,6 +35,7 @@ else:
 __all__ = ["LabelStats", "clean", "connected_components", "meshes", "statistics"]
 
 Connectivity = Literal[6, 18, 26]
+_BORDER = 3  # voxels: a label this close to the scan's border counts as cut off (as TotalSegmentator's statistics)
 _Labels: TypeAlias = "VolumeResult | np.ndarray | torch.Tensor"
 
 
@@ -50,6 +51,8 @@ class LabelStats:
         centroid: Centre of mass in mm: scanner RAS coordinates with `meta`, else `index * spacing`; `None` if empty.
         intensity: Mean image value (e.g. HU) inside the label, `None` without an image or if empty.
         intensity_std: Standard deviation of the image values inside the label, `None` like `intensity`.
+        cut: The label reaches the border of the scan, so the organ probably continues outside and `volume_ml` is only
+            the visible part (TotalSegmentator's own `--statistics` writes 0 for these).
     """
 
     __repr__ = short_repr
@@ -61,6 +64,7 @@ class LabelStats:
     centroid: tuple[float, float, float] | None
     intensity: float | None = None
     intensity_std: float | None = None
+    cut: bool = False
 
 
 def connected_components(mask: np.ndarray | torch.Tensor, connectivity: Connectivity = 26) -> torch.Tensor:
@@ -202,7 +206,9 @@ def statistics(
             inside = values[box][own]
             mean, std = float(inside.mean()), float(inside.std(correction=0))
         bbox = tuple((b.start, b.stop) for b in box)
-        out[name] = LabelStats(value, len(idx), len(idx) * voxel_ml, bbox, tuple(float(c) for c in centre), mean, std)  # ty: ignore[invalid-argument-type]
+        cut = any(a < _BORDER or b > n - _BORDER for (a, b), n in zip(bbox, lab.shape, strict=True))
+        xyz = tuple(float(c) for c in centre)
+        out[name] = LabelStats(value, len(idx), len(idx) * voxel_ml, bbox, xyz, mean, std, cut)  # ty: ignore[invalid-argument-type]
     if path is not None:
         table = {name: {"volume": s.volume_ml * 1000, "intensity": s.intensity or 0.0} | dataclasses.asdict(s)
                  for name, s in out.items()}  # fmt: skip

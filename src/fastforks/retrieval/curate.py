@@ -246,7 +246,7 @@ def _load(model: str | Model, mode: str, dev: torch.device) -> tuple[Any, str]:
 
 
 def _native(name: str) -> int:
-    m = re.search(r"siglip2-[a-z0-9]+-(\d+)", name)
+    m = re.search(r"-(\d{3})(?=-|@|$)", name)  # siglip2-b16-256, pe-core-l14-336, clip-h14-378-dfn5b
     return int(m.group(1)) if m else 224
 
 

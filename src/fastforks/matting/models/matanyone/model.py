@@ -390,13 +390,28 @@ class Portable(Runner):
     def track(
         self, frames: Callable[[int], torch.Tensor], n_frames: int, size: tuple[int, int], mask: torch.Tensor
     ) -> dict[str, torch.Tensor]:
-        """Alpha `[T, H, W]` float32 on the CPU (pinned on CUDA), each frame copied as it is done."""
-        cuda = self.ctx.device.type == "cuda"
-        out = torch.empty((n_frames, *size), dtype=torch.float32, pin_memory=cuda)
-        for t, alpha in enumerate(self._alphas(frames, n_frames, mask)):
-            out[t].copy_(alpha, non_blocking=cuda)
-        if cuda:
-            torch.cuda.synchronize(self.ctx.device)
+        """Alpha `[T, H, W]` float32 on the CPU, each frame copied as it is done.
+
+        On CUDA through two pinned frames: the whole result in pinned memory (15 GB for a minute of 1080p) could not be
+        swapped out.
+        """
+        out = torch.empty((n_frames, *size), dtype=torch.float32)
+        alphas = enumerate(self._alphas(frames, n_frames, mask))
+        if self.ctx.device.type != "cuda":
+            for t, alpha in alphas:
+                out[t].copy_(alpha)
+            return {"alpha": out}
+        ring = torch.empty((2, *size), dtype=torch.float32, pin_memory=True)
+        done = [torch.cuda.Event(), torch.cuda.Event()]
+        for t, alpha in alphas:
+            if t >= len(done):  # the copy of frame t - 2: finished long ago, its pinned frame is used again
+                done[t % 2].synchronize()
+                out[t - 2].copy_(ring[t % 2])
+            ring[t % 2].copy_(alpha, non_blocking=True)
+            done[t % 2].record()
+        for t in range(max(0, n_frames - 2), n_frames):
+            done[t % 2].synchronize()
+            out[t].copy_(ring[t % 2])
         return {"alpha": out}
 
 

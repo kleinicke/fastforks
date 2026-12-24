@@ -118,6 +118,7 @@ class Portable(Runner):
     Params = Params
     prompt_depth = "required"
     prompt_sparse = True
+    prompt_scale = True
 
     def __init__(self, ctx: Context) -> None:
         """Build the network."""
@@ -179,6 +180,7 @@ class Kernels(Runner):
     Params = Params
     prompt_depth = "required"
     prompt_sparse = True
+    prompt_scale = True
 
     def __init__(self, ctx: Context) -> None:
         """Build the network on the CPU, convert it, move it to the device."""
