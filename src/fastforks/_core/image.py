@@ -698,11 +698,10 @@ def _check_ranges(bounds: Sequence[tuple[torch.Tensor, torch.Tensor] | None]) ->
         and all(lo.device == device for lo, _ in given)
         and not torch.compiler.is_compiling()
     ):
-        stats = (
-            torch.stack(given[0])[None] if len(given) == 1 else torch.stack([torch.stack(b) for b in given])
-        )  # [n, 2]
-        host = torch.empty(stats.shape, dtype=stats.dtype, pin_memory=True)
-        host.copy_(stats, non_blocking=True)
+        host = torch.empty((len(given), 2), dtype=given[0][0].dtype, pin_memory=True)
+        for row, b in zip(host, given, strict=True):  # no `stack`: many models use its GPU kernels for nothing else
+            for value, bound in zip(row, b, strict=True):
+                value.copy_(bound, non_blocking=True)
         event = torch.cuda.Event()
         event.record(torch.cuda.current_stream(device))
         late.append((event, host))

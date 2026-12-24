@@ -11,11 +11,13 @@ one variant per family (pull requests; the nightly run checks all). A ref with a
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
 from urllib.parse import quote
 
 import goldens as store
 from fastforks._core import registry
+from fastforks._core.errors import WeightsError
 from fastforks._core.files import FileSpec, download, sha256_of
 from select_tests import git_changed, select
 
@@ -82,14 +84,21 @@ def main() -> None:
         selected = smallest(selected)
     if a.required:
         a.required.write_text("".join(f"{ref}\n" for ref in selected), encoding="utf-8")
+    missing = []
     for ref in selected:
         file, published, sha256 = store.platform_golden(ref, goldens[ref])  # this OS's (a per-OS golden, if any)
         dest = a.dir / file
         if dest.is_file() and sha256_of(dest) == sha256:
             continue
         remote = quote(published, safe="")
-        download(GOLDEN_URL.format(file=remote), dest, FileSpec(file, sha256))
+        try:
+            download(GOLDEN_URL.format(file=remote), dest, FileSpec(file, sha256))
+        except WeightsError as e:  # the tests can still use the others
+            missing.append(f"{ref}: {e}")
+            continue
         print(f"{ref}: {dest}")
+    if missing:
+        sys.exit(f"{len(missing)} of {len(selected)} goldens could not be downloaded:\n" + "\n".join(missing))
 
 
 if __name__ == "__main__":

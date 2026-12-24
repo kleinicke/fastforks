@@ -1404,6 +1404,26 @@ BatchNorm: fine-tune the timm / torchvision model and pass its `state_dict` file
 - Images as uploaded bytes: pass `bytes`, `bytearray` or `io.BytesIO` of the encoded file; corrupt data raises `InputError`.
 - Image inputs also take an `http://` or `https://` URL (`model("https://example.com/cat.jpg")`; downloaded, 30 s timeout, 100 MB cap).
 
+A detection service with FastAPI (`uvicorn service:app`). The endpoint is a plain `def`, which FastAPI runs in a
+thread; in an `async def` the model would block all other requests:
+
+```python
+import fastforks
+from fastapi import FastAPI, HTTPException, UploadFile
+from fastforks import detection
+
+app = FastAPI()
+model = detection.load("rtmdet-s")
+model.warmup([(720, 1280)])  # the size you serve
+
+@app.post("/detect")
+def detect(file: UploadFile):
+    try:
+        return model(file.file.read(), score_threshold=0.4).to_list()
+    except (fastforks.InputError, fastforks.ArgumentError) as e:
+        raise HTTPException(422, str(e)) from e
+```
+
 ## Notes for deployments
 
 Per-frame loop (mono depth, detection, classification): load once, warm up at the frame size, then call per frame.

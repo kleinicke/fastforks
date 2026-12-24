@@ -50,6 +50,7 @@
   matches). NMRF -20 %, AllTracker-tiny -28 %, BootsTAPIR -12 %, ReSplat small -20 % and base -15 %, MemFlow at 1080p
   -11 %, DeDoDe v2 G -7 %. D-FINE and DEIM resize uint8 images in one step.
 - `mode="auto"` picks the kernels for 11 more models on Linux; it still used old timings for them.
+- Models that need no cuDNN convolution (transformers and most small CNNs) load without starting cuDNN.
 - Fixed with PyTorch 2.16 (what pip installs since 2026-12-17): checkpoints saved before PyTorch 1.6 did not load
   (`WeightsError`), among them U²-Net, RetinaFace, GFPGAN, VGG and AANet.
 - Kernels run on Linux with glibc 2.28 or newer (RHEL 8, Ubuntu 20.04, Debian 11; it was 2.34), and with NVIDIA's CUDA

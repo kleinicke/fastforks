@@ -10,6 +10,7 @@ gpu_p99 = 0.005
 gpu_extra = [["masks", 0.006, 0.5]]
 
 [refs."insid3-vitl16@1"]
+gated = true
 sha256 = "066a811611e94fd79873441c20c0c28d32cafa751e22c3ba243492c65acb164c"
 upstream = "https://github.com/visinf/INSID3@0c165a10cf52ab91f335883d06260de86854adbe"
 settings = "CPU float32, INSID3.predict_mask (bilinear) on the repo's cat example shrunk by 4, transformers DINOv3ViTModel eager, torch 2.14.1+cu130"

@@ -32,7 +32,8 @@ def conv(monkeypatch: pytest.MonkeyPatch) -> cudnn_hacc.CudnnHalfConv:
     if not torch.cuda.is_available():
         pytest.skip("no CUDA")
     monkeypatch.setattr(cudnn_hacc, "fits_fused", lambda *_: False)
-    cudnn_hacc.load(torch.device("cuda"))  # the self-test
+    cudnn_hacc.load(torch.device("cuda"))
+    assert cudnn_hacc._works(torch.device("cuda", 0))
     return cudnn_hacc.CudnnHalfConv()  # own plan cache
 
 
@@ -288,6 +289,25 @@ def test_graph_cache_capture_after() -> None:
     torch.testing.assert_close(cache.run("k", x), x * 2)  # 4th call: captured
     assert len(cache.graphs) == 1
     assert GraphCache(lambda x: x, capture_after=0)._capture_after == 1  # one-off shapes never capture
+
+
+def test_torch_runs_the_convs_when_cudnn_plans_do_not_work(
+    conv: cudnn_hacc.CudnnHalfConv, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    x, w = _xw(16, 24)
+
+    def broken(*_: object) -> list[object]:
+        raise cudnn_hacc._backend.CudnnError
+
+    monkeypatch.setattr(cudnn_hacc._backend, "heuristics", broken)
+    cudnn_hacc._works.cache_clear()
+    try:
+        y = conv.conv(x, w, None, (1, 1), (1, 1))
+    finally:
+        cudnn_hacc._works.cache_clear()
+        kernels.reset_fallbacks()
+    torch.testing.assert_close(y, torch.nn.functional.conv2d(x, w, padding=1), rtol=0, atol=1e-2)
+    assert "does not work on sm_" in caplog.text
 
 
 def test_no_workspace_stays_resident() -> None:

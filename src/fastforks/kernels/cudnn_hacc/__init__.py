@@ -12,7 +12,8 @@ PyTorch loaded: no extra package.
 
 Nothing is compiled or tuned per size: the first precompiled plan in cuDNN's heuristic order runs, without engines 0
 (reference, very slow), 8 (crashes on sm_120) and 28 (legacy, slow on 3x1 convs). Without such a plan PyTorch's conv
-runs, counted in `fastforks._core.kernels.fallbacks()`; `load` tests one small conv, so a cuDNN without any raises.
+runs, counted in `fastforks._core.kernels.fallbacks()`. cuDNN itself starts, and is tested on one small conv, when the
+first plan of the process is needed: many models never need one.
 
 cuDNN older than 9.10 (JetPack 6's 9.3 on a Jetson Orin) runs every conv but the transposed ones, and its first plan is
 poor: all precompiled plans and torch's conv are timed on a geometry's first call and the fastest stays (`_fastest`;
@@ -184,11 +185,11 @@ class CudnnHalfConv:
     """
 
     def __init__(self) -> None:
-        """Create the cuDNN handle.
+        """Check cuDNN's version.
 
         Raises:
-            KernelUnavailableError: cuDNN's library (`libcudnn.so.9`) cannot be loaded, is older than
-                `_backend.MIN_VERSION` or gives no handle.
+            KernelUnavailableError: cuDNN's library (`libcudnn.so.9`) cannot be loaded or is older than
+                `_backend.MIN_VERSION`.
         """
         try:
             v = _backend.version()
@@ -198,7 +199,6 @@ class CudnnHalfConv:
                     f"needs cuDNN >= {_backend.version_str(_backend.MIN_VERSION)}, torch loaded cuDNN "
                     f"{_backend.version_str(v)}: install a newer torch (or its nvidia-cudnn-cu12/13 wheel)",
                 )
-            self.handle = _backend.create_handle()
             self.tag = f"cudnn_hacc@cudnn{v}"
             self._tune_all = v < _TUNE_ALL_BELOW
         except (OSError, AttributeError, _backend.CudnnError) as e:
@@ -207,6 +207,11 @@ class CudnnHalfConv:
         self._stream = -1  # the stream the handle is bound to
         # the handle's stream binding + execute, and the plan cache, are shared by all threads (tuning runs convs in it)
         self._lock = threading.RLock()
+
+    @functools.cached_property
+    def handle(self) -> _backend.Handle:
+        """The cuDNN handle, made for the first plan (its start-up takes about 0.1 s)."""
+        return _backend.create_handle()
 
     def _build(self, x: torch.Tensor, w: torch.Tensor, g: _Geometry, *, tune: bool = False) -> _Plan | None:
         """The first precompiled plan in cuDNN's heuristic order for a channels-last output, None without any.
@@ -290,7 +295,8 @@ class CudnnHalfConv:
             if key in self._plans:
                 e = self._plans.pop(key)
             else:
-                e = self._build(x, w, g, tune=self._tune_all and not torch.cuda.is_current_stream_capturing())
+                eager = not torch.cuda.is_current_stream_capturing()
+                e = None if eager and not _works(x.device) else self._build(x, w, g, tune=self._tune_all and eager)
             self._plans[key] = e  # most recently used last
             if len(self._plans) > MAX_PLANS:
                 del self._plans[next(iter(self._plans))]
@@ -505,8 +511,8 @@ def _instance() -> CudnnHalfConv:
 
 
 @functools.cache
-def _self_test(device: torch.device) -> None:
-    """One 3x3 conv through a half-compute plan, compared with torch: cuDNN must work on `device` at all."""
+def _works(device: torch.device) -> bool:
+    """Whether a 3x3 conv through a half-compute plan gives PyTorch's result; else its convs run, after a warning."""
     with torch.cuda.device(device):
         rng = torch.Generator(device).manual_seed(0)
         x = torch.randn(1, 16, 8, 8, device=device, generator=rng).half().contiguous(memory_format=torch.channels_last)
@@ -525,20 +531,19 @@ def _self_test(device: torch.device) -> None:
             reason = f"{type(err).__name__}: {err}"
         if reason:
             arch = "sm_{}{}".format(*torch.cuda.get_device_capability(device))
-            raise KernelUnavailableError(_NAME, f"unusable on {arch} ({conv.tag}): {reason}")
+            log.warning("%s does not work on %s (%s), some convolutions run slower: %s", conv.tag, arch, device, reason)
+        return not reason
 
 
 def load(device: torch.device) -> CudnnHalfConv:
-    """Return the process-wide instance after a self-test on `device` (once per device).
+    """Return the process-wide instance.
 
     Raises:
-        KernelUnavailableError: Not a CUDA device, or cuDNN's backend API cannot run fp16 half-compute convolutions
-            here.
+        KernelUnavailableError: Not a CUDA device, our conv kernels do not run on it, or cuDNN is missing or too old.
     """
     if device.type != "cuda":
         raise KernelUnavailableError(_NAME, f"needs a CUDA device, got {device}")
     fvm_conv.load(device)
-    _self_test(cuda_device(device))
     return _instance()
 
 

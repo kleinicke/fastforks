@@ -12,8 +12,10 @@ gpu_p99 = 0.0012  # measured 7.86e-4
 sha256 = "028454898dfe7d54ba35d3c86d9c71aea70b808103091aab7a3496329f43088d"
 upstream = "https://github.com/google-research/pointdit@11f53a30aeb4d34d49d2beda655ee6f19b2ad7f8"
 settings = "CPU float32, wild-image resize to ~1024 tokens (416x624), 3 Euler steps, DINOv3 hub @6876159a from the HF checkpoint, torch 2.14.1+cu130"
+gated = true
 
 [refs."pointdit-l-512@1"]
 sha256 = "0cb73c0e647cb4bd90a8994853c3ee49a51de2eb4badc9904298098855599eec"
 upstream = "https://github.com/google-research/pointdit@11f53a30aeb4d34d49d2beda655ee6f19b2ad7f8"
 settings = "CPU float32, wild-image resize to ~1024 tokens (416x624), 3 Euler steps, DINOv3 hub @6876159a from the HF checkpoint, torch 2.14.1+cu130"
+gated = true
