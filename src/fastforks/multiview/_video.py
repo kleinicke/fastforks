@@ -34,6 +34,7 @@ _FRAME_SUFFIXES = (".png", ".jpg", ".jpeg")
 _MOTION_SIDE = 128  # long side of the thumbnails whose shift measures the motion
 _SHARP_SIDE = 640  # long side at which the Laplacian variance measures the sharpness
 _ALIGN_POINTS = 4096  # pixels per overlap view used for the window alignment
+_WINDOW = 24  # keyframes per call of a model without a memory of its own
 
 
 def keyframes(
@@ -93,7 +94,7 @@ def video_scene(  # noqa: PLR0913
     *,
     step: float | None = 0.1,
     max_gap: int = 30,
-    window: int = 24,
+    window: int | None = None,
     overlap: int = 12,
 ) -> MultiViewResult:
     """Cameras and depth of a video's keyframes, from a feed-forward model run in overlapping windows.
@@ -110,7 +111,8 @@ def video_scene(  # noqa: PLR0913
         frames: The frames in time order, as for `keyframes`.
         step: Keyframe spacing, as for `keyframes`; `None` uses every frame.
         max_gap: Most frames between keyframes, as for `keyframes`.
-        window: Keyframes per model call (memory grows with it).
+        window: Keyframes per model call (memory grows with it). `None`: 24; all of them (at most 1024) for a model
+            made for long videos (`lingbot-map`), which drifts less in one call than in windows.
         overlap: Keyframes shared by consecutive windows (at least 1; more aligns more robustly).
 
     Returns:
@@ -120,11 +122,13 @@ def video_scene(  # noqa: PLR0913
     Raises:
         InputError: A model that needs cameras, invalid frames or options, or windows whose shared keyframes have no
             valid depth in common.
+        torch.OutOfMemoryError: Too many keyframes per call for the GPU; the message names `window`.
     """
     r = model._runner  # noqa: SLF001 - the model's own contract
     if not r.per_view or "required" in (r.intrinsics, r.cam_to_world):
         msg = f"{model.variant.ref} needs cameras: video_scene takes a model that estimates them (e.g. vggt-1b)"
         raise InputError(msg)
+    window = window if window is not None else r.max_views or _WINDOW  # `max_views`: a causal model with its own memory
     for name, value, low in (("window", window, max(2, r.min_views)), ("overlap", overlap, 1)):
         if isinstance(value, bool) or not isinstance(value, int) or value < low:
             msg = f"{name} must be an int >= {low}, got {value!r}"
@@ -147,10 +151,7 @@ def video_scene(  # noqa: PLR0913
     first = None
     for lo in starts:
         idx = list(range(lo, min(lo + window, len(picks))))
-        res = predict(lo, frames_at(lo))
-        if res.depth is None or res.cam_to_world is None or res.intrinsics is None:
-            msg = f"{model.variant.ref} returned no depth with cameras: nothing to chain"
-            raise InputError(msg)
+        res = _window(model, predict, lo, frames_at(lo))
         raw = _window_maps(res)
         shared = idx[: len(placed) - lo]
         # The leading overlap supplies alignment samples. Transfer complete maps only for new views.
@@ -245,6 +246,26 @@ def _window_predictor(
     window_fn = getattr(runner, "video_window", None)
     call = model if window_fn is None else partial(model._predict_views, window_fn)  # noqa: SLF001
     return lambda _lo, frames: call(frames)
+
+
+def _window(
+    model: MultiViewModel,
+    predict: Callable[[int, list[ImageLike]], MultiViewResult],
+    lo: int,
+    frames: list[ImageLike],
+) -> MultiViewResult:
+    """The result of the window that starts at keyframe `lo`: it has depth and cameras."""
+    ref, n = model.variant.ref, len(frames)
+    try:
+        res = predict(lo, frames)
+    except torch.OutOfMemoryError as e:
+        advice = f"window={_WINDOW}" if n > _WINDOW else "a smaller window= and overlap="
+        msg = f"{ref}: {n} keyframes per call do not fit the GPU: pass {advice} or smaller frames; {e}"
+        raise torch.OutOfMemoryError(msg) from e
+    if res.depth is None or res.cam_to_world is None or res.intrinsics is None:
+        msg = f"{ref} returned no depth with cameras: nothing to chain"
+        raise InputError(msg)
+    return res
 
 
 def _frames(frames: object) -> Sequence[ImageLike] | np.ndarray | torch.Tensor:
