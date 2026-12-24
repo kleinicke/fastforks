@@ -1413,7 +1413,7 @@ from fastapi import FastAPI, HTTPException, UploadFile
 from fastforks import detection
 
 app = FastAPI()
-model = detection.load("rtmdet-s")
+model = detection.load("rtmdet-s-coco")
 model.warmup([(720, 1280)])  # the size you serve
 
 @app.post("/detect")
