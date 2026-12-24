@@ -220,6 +220,24 @@ def test_depth_and_normals(pack: Any) -> None:
     assert torch.allclose(c.normals_image(up)[:, 0, 0], torch.tensor([0.5, 1.0, 0.5]))
 
 
+def test_depth_of_a_clip_is_scaled_as_a_whole(pack: Any) -> None:
+    """Frame by frame (the clip can fill the GPU), but the same picture as `depth_image` of the whole clip."""
+    c = pack.convert
+    clip = torch.rand(4, 5, 7) * 9 - 1
+    clip[2] = float("nan")  # a frame without a valid pixel
+    for given, kind in (
+        ({"depth": clip}, None),
+        ({"depth": clip}, "affine_invariant"),
+        ({"inverse_depth": clip}, None),
+    ):
+        d, inv = given.get("depth"), given.get("inverse_depth")
+        out = c.depth_clip(d, inv, kind=kind)
+        assert out.shape == (4, 5, 7, 3)
+        assert torch.equal(out.permute(3, 0, 1, 2), c.depth_image(d, inv, kind=kind))
+    with pytest.raises(ValueError, match="no depth"):
+        c.depth_clip(None, None)
+
+
 def test_stereo_scale_ignores_outliers(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     """Stereo: a few huge disparities saturate instead of squashing the rest dark; Depth keeps min / max."""
     disp = torch.linspace(10.0, 20.0, 1000).reshape(20, 50)

@@ -234,25 +234,61 @@ def depth_image(
     and `1 - clip` quantiles of its valid pixels instead, so that a few outliers do not squash the rest of the map to
     one gray (the pixels beyond them saturate to black / white).
     """
+    inv = _nearness(depth, inverse_depth, kind)
+    lo, hi = _quantiles(inv, torch.isfinite(inv), clip) if clip else _range(inv)
+    return _gray(inv, lo, hi).unsqueeze(0).expand(_RGB, *inv.shape)
+
+
+def depth_clip(
+    depth: torch.Tensor | None,
+    inverse_depth: torch.Tensor | None,
+    *,
+    kind: str | None = None,
+    device: torch.device | str = "cpu",
+) -> torch.Tensor:
+    """The maps `[T, H, W]` of a video as IMAGE `[T, H, W, 3]` on `device`: `depth_image` with one scale for the clip.
+
+    One frame at a time: the clip can fill most of the GPU, so that no second copy of it fits.
+    """
+    maps = depth if inverse_depth is None else inverse_depth
+    count = 0 if maps is None else len(maps)
+
+    def near(t: int) -> torch.Tensor:
+        return _nearness(*(None if m is None else m[t] for m in (depth, inverse_depth)), kind)
+
+    ranges = [_range(near(t)) for t in range(count)]
+    if maps is None or not ranges:
+        msg = "the model returned no depth maps"
+        raise ValueError(msg)
+    lo, hi = torch.stack([r[0] for r in ranges]).amin(), torch.stack([r[1] for r in ranges]).amax()
+    out = torch.empty(*maps.shape, _RGB, device=device)
+    for t in range(count):
+        out[t] = _gray(near(t), lo, hi).unsqueeze(-1).to(device)
+    return out
+
+
+def _nearness(depth: torch.Tensor | None, inverse_depth: torch.Tensor | None, kind: str | None) -> torch.Tensor:
+    """A map that is larger for nearer pixels (see `depth_image`)."""
     if inverse_depth is not None:
-        inv = torch.as_tensor(inverse_depth).float()  # the array runners (stereo) return NumPy
-    elif depth is not None:
-        d = torch.as_tensor(depth).float()
-        if kind in ("affine_invariant", "affine_invariant_log"):
-            inv = -d
-        else:
-            inv = torch.where(torch.isfinite(d) & (d > 0), 1 / d, torch.zeros_like(d))
-    else:
+        return torch.as_tensor(inverse_depth).float()  # the array runners (stereo) return NumPy
+    if depth is None:
         msg = "the model returned neither depth nor inverse_depth"
         raise ValueError(msg)
-    valid = torch.isfinite(inv)
-    # the valid pixels' range without a host sync (none valid: every pixel is black below)
-    if clip:
-        lo, hi = _quantiles(inv, valid, clip)
-    else:
-        lo, hi = torch.where(valid, inv, math.inf).amin(), torch.where(valid, inv, -math.inf).amax()
-    scaled = ((inv - lo) / (hi - lo).clamp_min(torch.finfo(torch.float32).tiny)).clamp(0, 1)
-    return torch.where(valid, scaled, 0).unsqueeze(0).expand(_RGB, *inv.shape)
+    d = torch.as_tensor(depth).float()
+    if kind in ("affine_invariant", "affine_invariant_log"):
+        return -d
+    return torch.where(torch.isfinite(d) & (d > 0), 1 / d, torch.zeros_like(d))
+
+
+def _range(values: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """Smallest and largest finite value, without a host sync (none finite: inf, -inf; `_gray` is black then)."""
+    valid = torch.isfinite(values)
+    return torch.where(valid, values, math.inf).amin(), torch.where(valid, values, -math.inf).amax()
+
+
+def _gray(values: torch.Tensor, lo: torch.Tensor, hi: torch.Tensor) -> torch.Tensor:
+    scaled = ((values - lo) / (hi - lo).clamp_min(torch.finfo(torch.float32).tiny)).clamp(0, 1)
+    return torch.where(torch.isfinite(values), scaled, 0)
 
 
 def _quantiles(values: torch.Tensor, valid: torch.Tensor, clip: float) -> tuple[torch.Tensor, torch.Tensor]:

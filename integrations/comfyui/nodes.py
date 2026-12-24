@@ -1062,9 +1062,7 @@ class VideoDepth(_Node):
         video = frames[..., :3].permute(0, 3, 1, 2)  # on the host: the library moves one window at a time
         with node_errors():
             r = m.video(video)  # ty: ignore[unresolved-attribute]
-        # [3, T, H, W]: scaled by the clip's min and max
-        maps = convert.depth_image(r.depth, r.inverse_depth, kind=r.kind)
-        return (convert.to_image([maps[:, t] for t in range(maps.shape[1])], _out_device()),)
+        return (convert.depth_clip(r.depth, r.inverse_depth, kind=r.kind, device=_out_device()),)
 
 
 class Normals(_Node):
