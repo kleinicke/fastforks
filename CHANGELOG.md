@@ -44,6 +44,32 @@
   itself is not tested. GTX 16 cards have no tensor cores and stay on `portable`.
 - Sums in these kernels are now close to float32 accuracy at the same speed, so the option `fp32_accumulate` is gone. It
   still works with a warning until 2027-01-20.
+- Faster attention kernels: C-RADIO, RF-DETR, OWLv2 and TinyViT, on L4 and A100 up to 37 % per attention call.
+  LingBot-Depth 199 -> 159 ms. XFeat 6.6 -> 4.7 ms and with LighterGlue 15.2 -> 13.3 ms (float16 extractor, as many
+  matches). NMRF -20 %, AllTracker-tiny -28 %, BootsTAPIR -12 %, ReSplat small -20 % and base -15 %, MemFlow at 1080p
+  -11 %, DeDoDe v2 G -7 %. D-FINE and DEIM resize uint8 images in one step.
+- `mode="auto"` picks the kernels for 11 more models on Linux; it still used old timings for them.
+- Fixed with PyTorch 2.16 (what pip installs since 2026-12-17): checkpoints saved before PyTorch 1.6 did not load
+  (`WeightsError`), among them U²-Net, RetinaFace, GFPGAN, VGG and AANet.
+- Kernels run on Linux with glibc 2.28 or newer (RHEL 8, Ubuntu 20.04, Debian 11; it was 2.34), and with NVIDIA's CUDA
+  compatibility package (new CUDA on clusters with an older driver).
+- A warning says so if the machine has an NVIDIA GPU that the installed PyTorch cannot use, e.g. after
+  `pip install torch` on Windows. Until now the models just ran slowly on the CPU.
+- Results that change, because they were wrong:
+  - MVSplat: `depth` is now the depth along the optical axis. It was the distance to the camera.
+  - UniDepth V2 and UniK3D: `confidence` is higher where the depth is better. It was the predicted error.
+  - BiRefNet: the mask is resized back with antialiasing, as in the authors' code.
+  - MVSAnywhere: a view from the same place as the reference no longer spoils the depth range.
+  - A `.png` of a relative depth map uses the full 16-bit range. It was nearly black or clipped. Metric depth is
+    unchanged (value x 256).
+- Fixed: a hang after an error inside a model with streamed weights. PyTorch defaults that the calling program changed
+  (default dtype or device, `cudnn.benchmark`) no longer change results or break a load.
+- Fixed: a DICOM series with a missing slice or an unreadable file raises `InputError` instead of returning a wrong
+  volume.
+- Fixed: `result.matches()`, `result.verify()` and `zero_shot` with NumPy outputs, `verify` with negative match scores,
+  ReSplat on invalid points, S2M2 at some resolutions, and odometry, stitching, mosaics, change detection, volume
+  statistics and board calibration on Apple MPS (float64 does not exist there).
+- Fixed: when the GPU memory was nearly full, a model gave up on its CUDA graph for good. It now tries again later.
 - Fixed in `portable` mode: ViTMatte on images at most 224 px high and wider than that.
 - Fixed in `kernels` mode: MonSter++ (mean error 0.13 -> 0.003 px against float32), overflow of large sums, DISK on
   images without features, LoFTR on pairs without matches, empty inputs, and FoundationStereo keeping 49 MB after the
