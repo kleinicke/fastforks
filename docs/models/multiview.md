@@ -53,7 +53,7 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 - Licence note: AnySplat's code and checkpoint are MIT; its VGGT copy (net/) is under the VGGT License (commercial use allowed). The checkpoint was fine-tuned from VGGT-1B, whose own weights are CC-BY-NC-4.0: the AnySplat authors release theirs as MIT.
 - Licence note: Upstream's Gaussian head file (vggt_dpt_gs_head.py) carries a stale Naver CC BY-NC-SA header from DUSt3R although the class used here is new code on the VGGT DPT head; this family reimplements that head (GSHead in model.py) and vendors none of the Naver-headed files.
 - Options: `long_side` = 448 (>= 14), `voxel_size` = 0.002 (>= 0.0)
-- Kernel libraries: `fastbb`, `cudnn_hacc`, `fvm_conv`, `rope_affine`, `dpt_fused`, `torch_ln`, `flash_hacc`, `few_rows`, `torch_resize`
+- Kernel libraries: `cudnn_hacc`, `fvm_conv`, `rope_affine`, `dpt_fused`, `torch_ln`, `flash_hacc`, `few_rows`, `torch_resize`
 - Variants: `anysplat`
 - Outputs: depth, confidence, world_points, intrinsics, cam_to_world, gaussians; kind: `scale_invariant`
 - Input size: any H x W >= 1, resized or padded inside the model
@@ -82,7 +82,7 @@ CPU, float32: max |diff| <= 1.3e-05 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `anysplat` | 0.0007 / 0.0023 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@2dd983796ead:sm_120`, `fastbb@7d058322634d:sm_120`, `rope_affine@3329fc5fb32d:sm_120`, `torch_ln@14774effda82:sm_120` |
+| `anysplat` | 0.00029 / 0.00072 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@30c8eb245b04:sm_120`, `few_rows@c7981aca4669:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `rope_affine@365035e646f7:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 </details>
 
@@ -138,7 +138,7 @@ CPU, float32: max |diff| <= 1.6e-05 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `depthsplat-small-re10k` | 0.00162 / 0.00654 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `depthsplat_corr@3701b725c50f:sm_120`, `dpt_fused@30c8eb245b04:sm_120`, `fastbb@898934c44c84:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `group_silu@96337e01a960:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `depthsplat-small-re10k` | 0.00162 / 0.00655 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `depthsplat_corr@4f0cfcd2d46f:sm_120`, `dpt_fused@30c8eb245b04:sm_120`, `fastbb@3cffe2b84096:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `group_silu@96337e01a960:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 ### Limitations
 
@@ -167,7 +167,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/Robbyant/lingbot-map/blob/b9dd1b1/LICENSE.txt and https://huggingface.co/robbyant/lingbot-map (no licence field)
 - Training data: Per the README: a stage-1 bidirectional (VGGT-style) checkpoint, then streaming training; datasets are not listed
 - Options: `stream` = False (speed only), `long_side` = 518 (>= 14), `scale_frames` = 8 (>= 1), `window` = 64 (>= 1)
-- Kernel libraries: `fastbb`, `cudnn_hacc`, `fvm_conv`, `dpt_fused`, `rope_affine`, `torch_ln`, `flash_hacc`, `few_rows`, `torch_resize`
+- Kernel libraries: `cudnn_hacc`, `fvm_conv`, `dpt_fused`, `rope_affine`, `torch_ln`, `flash_hacc`, `few_rows`, `torch_resize`
 - Variants: `lingbot-map`
 - Outputs: depth, confidence, intrinsics, cam_to_world; kind: `scale_invariant`
 - Input size: any H x W >= 1, resized or padded inside the model
@@ -199,7 +199,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `lingbot-map` | 0.00013 / 0.00046 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@30c8eb245b04:sm_120`, `fastbb@898934c44c84:sm_120`, `few_rows@c7981aca4669:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `rope_affine@365035e646f7:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `lingbot-map` | 0.00018 / 0.00065 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@30c8eb245b04:sm_120`, `few_rows@c7981aca4669:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `rope_affine@365035e646f7:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 ### Limitations
 
@@ -292,7 +292,7 @@ Commercial use: yes.
 - Licence note: The map-anything-apache weights are Apache-2.0, but the repository does not list the datasets they were trained on (the paper names the commercially usable subset), so their training-data terms are unclear here.
 - Licence note: The CC-BY-NC facebook/map-anything checkpoint is not packaged.
 - Options: `stream` = False (speed only), `long_side` = 518 (>= 14; also `resolution`)
-- Kernel libraries: `dpt_fused`, `fastbb`, `vit_gemm`, `map_geometry`, `cudnn_hacc`, `fvm_conv`, `torch_ln`, `torch_resize`
+- Kernel libraries: `dpt_fused`, `flash_hacc`, `vit_gemm`, `map_geometry`, `cudnn_hacc`, `fvm_conv`, `torch_ln`, `torch_resize`
 - Variants: `mapanything-apache`
 - Outputs: depth, confidence, mask, world_points, intrinsics, cam_to_world, metric_scale (in `extras`); kind: `metric`
 - Input size: any H x W >= 1, resized or padded inside the model
@@ -324,7 +324,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `mapanything-apache` | 0.00051 / 0.00082 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@30c8eb245b04:sm_120`, `fastbb@898934c44c84:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `map_geometry@08f0fefa3f54:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `vit_gemm@e7bbfa845c63:sm_120` |
+| `mapanything-apache` | 0.00057 / 0.00096 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@30c8eb245b04:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `map_geometry@08f0fefa3f54:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `vit_gemm@e7bbfa845c63:sm_120` |
 
 ### Limitations
 
@@ -354,7 +354,7 @@ Commercial use: **no** (code: LicenseRef-noncommercial AND CC-BY-NC-SA-4.0 (nonc
 - Training data: Synthetic data per the paper (arXiv 2411.14390): Hypersim, TartanAir, BlendedMVG, MatrixCity, VKITTI2, Dynamic Replica, MVS-Synth, SAIL-VOS 3D; DINOv2 / Depth Anything V2 initialisation
 - Licence note: Niantic's non-commercial licence covers the code and the checkpoint; the BlurPool stem comes from Adobe's antialiased-cnns (CC-BY-NC-SA-4.0).
 - Options: `long_side` = 640 (>= 64), `refinement_steps` = 1 (>= 0), `cuda_graphs` = True (speed only)
-- Kernel libraries: `fastbb`, `igev`, `cudnn_hacc`, `fvm_conv`, `mvsanywhere`, `dpt_fused`, `torch_ln`, `torch_resize`
+- Kernel libraries: `flash_hacc`, `igev`, `cudnn_hacc`, `fvm_conv`, `mvsanywhere`, `dpt_fused`, `torch_ln`, `torch_resize`
 - Variants: `mvsanywhere`
 - Outputs: depth, mask, sky (in `extras`), depth_range (in `extras`); kind: `metric`
 - Input size: any H x W >= 1, resized or padded inside the model
@@ -386,7 +386,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `mvsanywhere` | 3e-05 / 0.00015 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@30c8eb245b04:sm_120`, `fastbb@898934c44c84:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `igev@bbdce20417ff:sm_120`, `mvsanywhere@ba7db6f033f2:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `mvsanywhere` | 4e-05 / 0.00014 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@30c8eb245b04:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `igev@bbdce20417ff:sm_120`, `mvsanywhere@039429ff5f55:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 ### Limitations
 
@@ -447,7 +447,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `mvsplat-re10k` | 0.00125 / 0.00424 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@898934c44c84:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `group_silu@96337e01a960:sm_120`, `mvsplat_corr@b70256440a92:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `mvsplat-re10k` | 0.00125 / 0.00424 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@3cffe2b84096:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `group_silu@96337e01a960:sm_120`, `mvsplat_corr@b70256440a92:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 ### Limitations
 
@@ -507,7 +507,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `patchmatchnet` | 6e-05 / 0.00021 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@1584c68ba45d:sm_120`, `patchmatchnet@a5f0274f4b9f:sm_120`, `seg_up@df59973f53e0:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `patchmatchnet` | 6e-05 / 0.00021 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@1584c68ba45d:sm_120`, `patchmatchnet@a5f0274f4b9f:sm_120`, `seg_up@ad9968b8d8e4:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 ### Limitations
 
@@ -547,7 +547,7 @@ Warm inference time and peak reserved GPU memory for the same input with both se
 - Training data: Per the paper (arXiv 2507.13347): a mixture of public synthetic and real multi-view datasets; DINOv2 initialisation. The README restricts the weights to non-commercial use because of the training datasets.
 - Licence note: The Pi3 code is BSD-3-Clause, but the README licenses the Pi3 weights CC-BY-NC-4.0 (non-commercial); the Hugging Face card's bsd-2-clause tag is overridden by that statement.
 - Options: `stream` = False (speed only), `pixel_limit` = 255000 (>= 196)
-- Kernel libraries: `fastbb`, `dpt_fused`, `rope_affine`, `torch_ln`, `fvm_conv`, `torch_resize`
+- Kernel libraries: `flash_hacc`, `dpt_fused`, `rope_affine`, `torch_ln`, `fvm_conv`, `torch_resize`
 - Variants: `pi3`
 - Outputs: depth, confidence, world_points, cam_to_world; kind: `scale_invariant`
 - Input size: any H x W >= 1, resized or padded inside the model
@@ -580,7 +580,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `pi3` | 0.00026 / 0.00085 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@30c8eb245b04:sm_120`, `fastbb@898934c44c84:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `rope_affine@365035e646f7:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `pi3` | 0.00106 / 0.00168 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@30c8eb245b04:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `rope_affine@365035e646f7:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 ### Limitations
 
@@ -675,7 +675,7 @@ Commercial use: `resplat-small-dl3dv`: yes; `resplat-base-re10k`: **no** (weight
   - `resplat-base-re10k`: RealEstate10K (camera trajectories of YouTube real-estate videos) (RealEstate10K (YouTube videos, camera poses from ORB-SLAM; research use per its release), from a DepthSplat / Depth Anything V2 Base (CC-BY-NC-4.0) depth initialisation.)
 - Licence note: Code and checkpoints are MIT. The Base RealEstate10K checkpoint's monocular branch is initialised from Depth Anything V2 Base (CC-BY-NC-4.0) and is labelled non-commercial; the Small DL3DV checkpoint builds on Depth Anything V2 Small (Apache-2.0).
 - Options: `long_side` = 0 (>= 0), `iters` = 2 (>= 0)
-- Kernel libraries: `fastbb`, `cudnn_hacc`, `fvm_conv`, `group_silu`, `gsraster`, `depthsplat_corr`, `knn_attention`, `vit_gemm`, `dpt_fused`, `torch_resize`
+- Kernel libraries: `fastbb`, `flash_hacc`, `cudnn_hacc`, `fvm_conv`, `group_silu`, `gsraster`, `depthsplat_corr`, `knn_attention`, `vit_gemm`, `dpt_fused`, `torch_resize`
 - Variants: `resplat-small-dl3dv`, `resplat-base-re10k`
 - Public ONNX / TensorRT export is unavailable for `resplat-small-dl3dv` (torch.export cannot capture data-dependent Gaussian renderer shapes).
 - Outputs: depth, confidence, gaussians; kind: `metric`
@@ -716,8 +716,8 @@ CPU, float32: max |diff| <= 5e-05 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `resplat-small-dl3dv` | 0.00369 / 0.01081 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `depthsplat_corr@3701b725c50f:sm_120`, `dpt_fused@30c8eb245b04:sm_120`, `fastbb@898934c44c84:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `group_silu@96337e01a960:sm_120`, `gsraster@a39e35159798:sm_120`, `knn_attention@f39712ed36af:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `vit_gemm@e7bbfa845c63:sm_120` |
-| `resplat-base-re10k` | 0.0026 / 0.00887 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `depthsplat_corr@3701b725c50f:sm_120`, `dpt_fused@30c8eb245b04:sm_120`, `fastbb@898934c44c84:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `group_silu@96337e01a960:sm_120`, `gsraster@a39e35159798:sm_120`, `knn_attention@f39712ed36af:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `vit_gemm@e7bbfa845c63:sm_120` |
+| `resplat-small-dl3dv` | 0.00358 / 0.01008 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `depthsplat_corr@4f0cfcd2d46f:sm_120`, `dpt_fused@30c8eb245b04:sm_120`, `fastbb@3cffe2b84096:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `group_silu@96337e01a960:sm_120`, `gsraster@a39e35159798:sm_120`, `knn_attention@f39712ed36af:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `vit_gemm@e7bbfa845c63:sm_120` |
+| `resplat-base-re10k` | 0.00232 / 0.00863 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `depthsplat_corr@4f0cfcd2d46f:sm_120`, `dpt_fused@30c8eb245b04:sm_120`, `fastbb@3cffe2b84096:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `group_silu@96337e01a960:sm_120`, `gsraster@a39e35159798:sm_120`, `knn_attention@f39712ed36af:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `vit_gemm@e7bbfa845c63:sm_120` |
 
 ### Limitations
 
@@ -751,7 +751,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/VAST-AI-Research/TripoSR/blob/107cefdc244c39106fa830359024f6a2f1c78871/LICENSE and https://huggingface.co/stabilityai/TripoSR/blob/5b521936b01fbe1890f6f9baed0254ab6351c04a/README.md (license: mit)
 - Training data: Objaverse (Deitke et al. 2023): ~800K 3D objects from Sketchfab, rendered views (Per the report (arXiv 2403.02151): a curated subset of Objaverse rendered with varied lighting; the encoder is initialised from DINO ViT-B/16.)
 - Options: `resolution` = 256 (16 to 1024), `threshold` = 25.0 (>= 0.0)
-- Kernel libraries: `dpt_fused`, `fastbb`, `triposr_ops`, `vit_gemm`, `torch_ln`, `flash_hacc`, `torch_resize`
+- Kernel libraries: `dpt_fused`, `triposr_ops`, `vit_gemm`, `torch_ln`, `flash_hacc`, `torch_resize`
 - Variants: `triposr`
 - Outputs: mesh, triplane (in `extras`); kind: `scale_invariant`
 - Input size: any H x W >= 1, resized or padded inside the model
@@ -767,7 +767,7 @@ CPU, float32: max |diff| <= 0.05 vs the original. GPU, float16 (the default), po
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `triposr` | 0.00204 / 0.01243 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@30c8eb245b04:sm_120`, `fastbb@898934c44c84:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `triposr_ops@9d8d36bc2e40:sm_120`, `vit_gemm@e7bbfa845c63:sm_120` |
+| `triposr` | 0.00202 / 0.01186 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@30c8eb245b04:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `triposr_ops@7873981bd653:sm_120`, `vit_gemm@e7bbfa845c63:sm_120` |
 
 ### Limitations
 
@@ -800,7 +800,7 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 - Training data: Per the paper (arXiv 2503.11651): Co3Dv2, BlendMVS, DL3DV, MegaDepth, Kubric, WildRGB, ScanNet, HyperSim, Mapillary, Habitat, Replica, MVS-Synth, PointOdyssey, Virtual KITTI, Aria Synthetic Environments, Aria Digital Twin; DINOv2 initialisation
 - Licence note: The VGGT code licence allows commercial use, but the VGGT-1B weights are CC-BY-NC-4.0; Meta's separately licensed commercial checkpoint is not packaged.
 - Options: `stream` = False (speed only), `long_side` = 518 (>= 14)
-- Kernel libraries: `dpt_fused`, `rope_affine`, `fastbb`, `cudnn_hacc`, `fvm_conv`, `torch_ln`, `flash_hacc`, `few_rows`, `torch_resize`
+- Kernel libraries: `dpt_fused`, `rope_affine`, `cudnn_hacc`, `fvm_conv`, `torch_ln`, `flash_hacc`, `few_rows`, `torch_resize`
 - Variants: `vggt-1b`
 - Outputs: depth, confidence, world_points, intrinsics, cam_to_world, points_confidence (in `extras`); kind: `scale_invariant`
 - Input size: any H x W >= 1, resized or padded inside the model
@@ -832,7 +832,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `vggt-1b` | 0.00012 / 0.00056 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@30c8eb245b04:sm_120`, `fastbb@898934c44c84:sm_120`, `few_rows@c7981aca4669:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `rope_affine@365035e646f7:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `vggt-1b` | 0.00023 / 0.00091 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@30c8eb245b04:sm_120`, `few_rows@c7981aca4669:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `rope_affine@365035e646f7:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 ### Limitations
 
@@ -862,7 +862,7 @@ Commercial use: **no** (code: LicenseRef-FAIR-Noncommercial-Research (noncommerc
 - Training data: Per the repository README: a mixture of public multi-view datasets (uCO3D annotations released); DINOv3 initialisation. The 512 checkpoint is recommended for in-the-wild use, not benchmarking (vggt_omega_1b_416_reproduce.pt is the benchmark reference).
 - Licence note: Code and weights are under the FAIR Noncommercial Research License; the checkpoint is gated on Hugging Face (accept the licence there) and not mirrored.
 - Options: `stream` = False (speed only), `area_side` = 512 (>= 16; also `resolution`)
-- Kernel libraries: `fastbb`, `vggt_omega`, `dpt_fused`, `cudnn_hacc`, `fvm_conv`, `torch_ln`, `torch_resize`
+- Kernel libraries: `flash_hacc`, `vggt_omega`, `dpt_fused`, `cudnn_hacc`, `fvm_conv`, `torch_ln`, `torch_resize`
 - Variants: `vggt-omega-1b-512`
 - Outputs: depth, confidence, intrinsics, cam_to_world; kind: `scale_invariant`
 - Input size: any H x W >= 1, resized or padded inside the model
@@ -894,7 +894,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `vggt-omega-1b-512` | 0.00023 / 0.00071 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@30c8eb245b04:sm_120`, `fastbb@898934c44c84:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `vggt_omega@d18e830d4f7b:sm_120` |
+| `vggt-omega-1b-512` | 0.00018 / 0.00052 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@30c8eb245b04:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `vggt_omega@d18e830d4f7b:sm_120` |
 
 ### Limitations
 

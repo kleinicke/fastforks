@@ -354,7 +354,7 @@ Commercial use: yes.
 - Training data: the model card: synthetic human-motion video rendered from NVIDIA's in-house motion capture and real-world visual data under licences permitting commercial use; the datasets are not named
 - Licence note: The weights use the NVIDIA Open Model License (commercial use allowed, conditions apply); read it before commercial use. The repository's LICENSE file holds the Apache License 2.0, the model card names the NVIDIA licence.
 - Licence note: The checkpoint holds a DINOv3 ViT-H+ backbone: the DINOv3 License (Meta: attribution and conditions apply) is taken to cover it as well; upstream does not mention it.
-- Kernel libraries: `fastbb`, `dpt_fused`, `vit_gemm`, `torch_ln`
+- Kernel libraries: `flash_hacc`, `dpt_fused`, `vit_gemm`, `torch_ln`
 - Variants: `gem-x-body`
 - Outputs: keypoints, keypoint_scores, boxes, scores, keypoints_3d, vertices, translation, focal, local_rotations, shape_params, scale_params; label_set: `soma-77`
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -370,7 +370,7 @@ CPU, float32: max |diff| <= 0.004 vs the original. GPU, portable float32 and ker
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `gem-x-body` | 0.02932 / 0.09367 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@30c8eb245b04:sm_120`, `fastbb@898934c44c84:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `vit_gemm@e7bbfa845c63:sm_120` |
+| `gem-x-body` | 0.0358 / 0.11866 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@30c8eb245b04:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `vit_gemm@e7bbfa845c63:sm_120` |
 
 ### Limitations
 
@@ -709,7 +709,7 @@ Commercial use: yes.
 - Licence evidence: <https://github.com/roboflow/rf-detr/blob/5b22dfc0940697ce1abdfa681a5f7392b3eddbfb/README.md#keypoints>
 - Training data: COCO 2017 (train, instance annotations), LVD-142M (DINOv2's curated web-image set, not released) (Author README: pretrained on COCO person keypoints; DINOv2-small backbone originates from LVD-142M pretraining. Full intermediate training provenance is not stated.)
 - Options: `score_threshold` = 0.5 (0.0 to 1.0)
-- Kernel libraries: `rfdetr_input`, `fastbb`, `torch_ln`, `fvm_conv`, `flash_hacc`, `cudnn_hacc`
+- Kernel libraries: `rfdetr_input`, `torch_ln`, `fvm_conv`, `flash_hacc`, `cudnn_hacc`
 - Variants: `rf-detr-keypoint-preview`
 - Outputs: keypoints, keypoint_scores, boxes, scores; label_set: `coco-keypoints-17`
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -737,7 +737,7 @@ CPU, float32: max |diff| <= 0.0001 vs the original. GPU, float16 (the default), 
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `rf-detr-keypoint-preview` | 0.06369 / 0.18789 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@898934c44c84:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `rfdetr_input@f2471867f313:sm_120`, `torch_ln@bd15fd36f563:sm_120` |
+| `rf-detr-keypoint-preview` | 0.08379 / 0.21301 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `rfdetr_input@f2471867f313:sm_120`, `torch_ln@64851dd6b84f:sm_120` |
 
 ### Limitations
 
@@ -851,7 +851,7 @@ Commercial use: yes.
 - Training data: images with body mesh annotations from the paper's data engine and public datasets; not released as one dataset
 - Licence note: Code and weights use Meta's SAM License (conditions apply); read it before commercial use.
 - Licence note: The image backbone runs on fastforks' DINOv3 module with the weights of this checkpoint.
-- Kernel libraries: `fastbb`, `dpt_fused`, `vit_gemm`, `mhr_rig`, `torch_ln`, `flash_hacc`, `fvm_conv`, `torch_resize`
+- Kernel libraries: `dpt_fused`, `vit_gemm`, `mhr_rig`, `torch_ln`, `flash_hacc`, `fvm_conv`, `torch_resize`
 - Variants: `sam-3d-body-dinov3-h`
 - Outputs: keypoints, keypoint_scores, boxes, scores, keypoints_3d, vertices, translation, focal, global_rot, body_pose, hand_pose, scale_params, shape_params, expression_params, model_params, joint_coords, joint_rotations, hand_boxes, hands_used; label_set: `mhr-70`
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -868,7 +868,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, portable float32 and ker
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `sam-3d-body-dinov3-h` | 0.06661 / 0.3752 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@30c8eb245b04:sm_120`, `fastbb@898934c44c84:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `mhr_rig@a79ef9b1498c:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `vit_gemm@e7bbfa845c63:sm_120` |
+| `sam-3d-body-dinov3-h` | 0.07972 / 0.29074 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@30c8eb245b04:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `mhr_rig@a79ef9b1498c:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `vit_gemm@e7bbfa845c63:sm_120` |
 
 ### Limitations
 
@@ -907,7 +907,7 @@ Commercial use: unclear (treat as no) (weights: other).
 - Training data: Pretraining on Humans-1B (Meta-internal, not released); pose fine-tuning on Shutterstock, Goliath and 3PO keypoint annotations (Meta, not released).
 - Licence note: Sapiens2 License (custom, Meta): commercial use allowed, but with use restrictions (no surveillance, biometric identification, deepfakes, inferring sensitive attributes, military use); redistribution must include the licence. https://github.com/facebookresearch/sapiens2/blob/main/LICENSE.md
 - Options: `flip_test` = False
-- Kernel libraries: `sapiens2_ops`, `pose_heatmap`, `vit_gemm`, `fastbb`, `cudnn_hacc`, `fvm_conv`, `torch_ln`
+- Kernel libraries: `sapiens2_ops`, `pose_heatmap`, `vit_gemm`, `flash_hacc`, `cudnn_hacc`, `fvm_conv`, `torch_ln`
 - Variants: `sapiens2-pose-0.4b`, `sapiens2-pose-1b`
 - Outputs: keypoints, keypoint_scores, boxes, scores; label_set: `goliath-308`
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -939,8 +939,8 @@ CPU, float32: max |diff| <= 0.006 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `sapiens2-pose-0.4b` | 1.71844 / 0.12305 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@898934c44c84:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `pose_heatmap@d3a7cfe6aff2:sm_120`, `sapiens2_ops@62f51ad35e02:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `vit_gemm@e7bbfa845c63:sm_120` |
-| `sapiens2-pose-1b` | 0.02125 / 0.07748 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@898934c44c84:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `pose_heatmap@d3a7cfe6aff2:sm_120`, `sapiens2_ops@62f51ad35e02:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `vit_gemm@e7bbfa845c63:sm_120` |
+| `sapiens2-pose-0.4b` | 1.7175 / 0.14633 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `pose_heatmap@d3a7cfe6aff2:sm_120`, `sapiens2_ops@62f51ad35e02:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `vit_gemm@e7bbfa845c63:sm_120` |
+| `sapiens2-pose-1b` | 0.02157 / 0.06989 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `pose_heatmap@d3a7cfe6aff2:sm_120`, `sapiens2_ops@62f51ad35e02:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `vit_gemm@e7bbfa845c63:sm_120` |
 
 ### Limitations
 
@@ -1038,12 +1038,12 @@ CPU, float32: max |diff| <= 0.005 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `vitpose-base-simple` | 0.01691 / 0.11031 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `torch_ln@bd15fd36f563:sm_120` |
-| `vitpose-base` | 0.03439 / 0.21587 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `torch_ln@bd15fd36f563:sm_120` |
-| `vitpose-plus-small` | 0.0238 / 0.10462 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `torch_ln@bd15fd36f563:sm_120` |
-| `vitpose-plus-base` | 0.0345 / 0.16793 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `torch_ln@bd15fd36f563:sm_120` |
-| `vitpose-plus-large` | 0.03213 / 0.40467 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `torch_ln@bd15fd36f563:sm_120` |
-| `vitpose-plus-huge` | 0.01222 / 0.06397 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `torch_ln@bd15fd36f563:sm_120` |
+| `vitpose-base-simple` | 0.01691 / 0.11031 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `torch_ln@64851dd6b84f:sm_120` |
+| `vitpose-base` | 0.03439 / 0.21587 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `torch_ln@64851dd6b84f:sm_120` |
+| `vitpose-plus-small` | 0.0238 / 0.10462 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `torch_ln@64851dd6b84f:sm_120` |
+| `vitpose-plus-base` | 0.0345 / 0.16793 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `torch_ln@64851dd6b84f:sm_120` |
+| `vitpose-plus-large` | 0.03213 / 0.40467 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `torch_ln@64851dd6b84f:sm_120` |
+| `vitpose-plus-huge` | 0.01222 / 0.06397 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `torch_ln@64851dd6b84f:sm_120` |
 
 ### Limitations
 

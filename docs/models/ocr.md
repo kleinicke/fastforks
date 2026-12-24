@@ -72,8 +72,8 @@ CPU, float32: max |diff| <= 0.001 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `parseq` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `pil_resample@1a4110dd918b:sm_120`, `torch_ln@bd15fd36f563:sm_120` |
-| `parseq-tiny` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `pil_resample@1a4110dd918b:sm_120`, `torch_ln@bd15fd36f563:sm_120` |
+| `parseq` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `pil_resample@1a4110dd918b:sm_120`, `torch_ln@64851dd6b84f:sm_120` |
+| `parseq-tiny` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `pil_resample@1a4110dd918b:sm_120`, `torch_ln@64851dd6b84f:sm_120` |
 
 </details>
 

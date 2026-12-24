@@ -95,7 +95,7 @@ def _gpu(device: torch.device) -> tuple[int, bool]:
 def _is_wide(device: torch.device, heads: int, nq: int, *, fp16_scores: bool) -> bool:
     """Whether `nq` queries of `heads` heads of 64 (of all images) run faster in blocks of `_WIDE` rows than of `_ROWS`.
 
-    An SM runs its blocks side by side, so their number per SM counts. Measured on an RTX 5060 Ti, an L4 and an A100, 53
+    An SM runs its blocks side by side, so their number per SM counts. Measured on an RTX 5060 Ti, an L4 and an A100, 50
     shapes each: up to 37 % faster, and within 1 % of the better one on average. A single wide block with fp32 scores
     is slower where they run at half the rate.
     """

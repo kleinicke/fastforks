@@ -766,7 +766,7 @@ class Kernels(_Base):
         for m in pose.res_conv:
             override(m, _res_conv)
         cudnn_hacc.route_convs(itertools.chain(self.net.dense_head.modules(), pose.modules()), exact=True)
-        self.flash = flash_hacc.Flash64()  # not `fp16_scores`: fp32 scores do not lower its error (72 images)
+        self.flash = flash_hacc.Flash64()  # not `fits_fp16_scores`: fp32 scores do not lower its error (72 images)
         # Where timing says that it pays off: fast GPUs, few views.
         self._graphs = SmallShapeGraphs(super().predict, pixels=0, enabled=self.host is None, one_shape=True)
 
