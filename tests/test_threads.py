@@ -17,6 +17,7 @@ import pytest
 import torch
 
 from fastforks._core import files
+from fastforks._core.bench import WARMUP
 from fastforks._core.files import FileSpec, locate
 from fastforks._core.tasks import spec
 from fastforks.shared import cuda_graphs
@@ -207,10 +208,10 @@ def leak_check(ref: str, mode: str, same: int = 100, alternating: int = 50) -> d
         torch.cuda.synchronize()
         mem[phase] = (torch.cuda.memory_allocated(), torch.cuda.memory_reserved())
 
-    run("warm", [LEAK_SIZES[0]] * cuda_graphs.GRAPH_CALLS)
+    run("warm", [LEAK_SIZES[0]] * WARMUP)
     run("same", [LEAK_SIZES[0]] * same)
     # twice as many: a rejected graph frees the other size's too, which is then captured again
-    run("alternating", [*LEAK_SIZES] * (2 * cuda_graphs.GRAPH_CALLS))
+    run("alternating", [*LEAK_SIZES] * (2 * WARMUP))
     run("settled", [LEAK_SIZES[i % 2] for i in range(alternating)])
     peak = torch.cuda.max_memory_allocated()
     return {

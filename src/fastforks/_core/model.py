@@ -61,7 +61,6 @@ from fastforks._core.upload import to_device
 from fastforks.shared import sdpa
 from fastforks.shared.arena import compact_runner
 from fastforks.shared.cuda_graphs import (
-    GRAPH_CALLS,
     count_replays,
     default_torch_settings,
     graph_replay_allowed,
@@ -767,10 +766,12 @@ class Model:
         Returns:
             Whether the call now replays a graph.
         """
+        from fastforks._core.bench import WARMUP  # noqa: PLC0415 - not needed for inference
+
         msg = "CUDA graphs are chosen automatically: the tune_cuda_graphs methods are removed after 2027-01-20"
         warnings.warn(msg, FutureWarning, stacklevel=2)
         replayed = 0
-        for _ in range(GRAPH_CALLS):
+        for _ in range(WARMUP):
             with count_replays() as count:
                 self(*images, **kwargs)
             if self._device.type == "cuda":

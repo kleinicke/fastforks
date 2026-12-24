@@ -89,7 +89,6 @@ _REPLAY_RUNS = 3  # fixed: timed replays before a graph that saves too little is
 _LAUNCH_BOUND = 2.0  # fixed: an eager call of more GPU time than this many times its launch time hardly waited
 _WORTH = 0.95  # fixed: a replay slower than this share of the eager call is not worth a graph's memory
 _MEMORY_SHARE = 10  # fixed: a graph pool takes at most 1 / this of the device memory and leaves as much free
-GRAPH_CALLS = 15  # calls of one input size after which its graph is captured and judged
 _PATIENCE = (4, 64)  # fixed: first and largest number of extra eager calls after a graph that did not pay off
 
 # serialises the warm-ups + captures on the shared capture stream (reentrant: a captured forward may hold it again)

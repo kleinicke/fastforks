@@ -25,8 +25,8 @@ A mode or dtype the card does not offer becomes an `unsupported` row, never a me
 in a fresh process; a crash or timeout becomes a `failed` row, out of memory an `oom` row.
 
 - cuda / rocm: the worker is tools/merge_check.py's (tools/speed_check.py's worker plus the golden step), so timing,
-  memory (`torch-peak`) and startup fields are exactly those of the reference floor: first call, 3 warm-up calls,
-  peak reset, median of 3 rounds x median of 5 synchronised calls.
+  memory (`torch-peak`) and startup fields are exactly those of the reference floor
+  (`speed_check.PROTOCOL`).
 - mlx: the mps worker and protocol (an MLX call returns host tensors, so every call is complete when it returns);
   memory `process-footprint`, MLX's buffer cache capped as in every MLX load. Rows record the `mlx` version.
   `first_call_s` is that of `load(...)` followed at once by the call: a load leaves Metal starting on background
@@ -74,7 +74,7 @@ from typing import TYPE_CHECKING, Any
 
 import _devices
 import merge_rows
-from speed_check import PHOTOS, SCENES, STANDARD, SWAPPED, VIEWS, _commit, _photo, _px, floor_rows
+from speed_check import PHOTOS, PROTOCOL, SCENES, STANDARD, SWAPPED, VIEWS, _commit, _photo, _px, floor_rows
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -633,9 +633,7 @@ def run(a: argparse.Namespace) -> int:
     env, commit = _env(online=a.online), os.environ.get("FASTFORKS_COMMIT") or _commit()  # no .git: modal_survey
     common = {k: info[k] for k in _ENV_KEYS if k in info}
     common |= {"date": time.strftime("%F"), "commit": commit, "protocol_id": "warm-median"}
-    common["protocol"] = {"mps": MPS_PROTOCOL, "mlx": MPS_PROTOCOL, "cpu": CPU_PROTOCOL}.get(
-        dev.backend
-    ) or "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5"
+    common["protocol"] = {"mps": MPS_PROTOCOL, "mlx": MPS_PROTOCOL, "cpu": CPU_PROTOCOL}.get(dev.backend) or PROTOCOL
     todo = plan(dev, a.only, a.modes, subset=a.subset)
     for n, job in enumerate(todo, 1):
         if not a.force and (job["ref"], job["mode"], job["dtype"], job["input"]) in done:

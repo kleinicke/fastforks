@@ -11,10 +11,10 @@
 
 `run` measures one (ref, mode) per subprocess (a timeout or crash becomes an error row), appends JSON rows to `--out`.
 Protocol per input (smallest first, same inputs as the floor rows: real KITTI / Middlebury images where the floor names
-them, else the task's synthetic `bench_inputs`; their build's cached memory released): first call, 8 warm-up calls
-(3 when they take over 5 s), peak reset, then 3 rounds of 5 timed calls (CUDA-synchronised); `ms` = median of the
+them, else the task's synthetic `bench_inputs`; their build's cached memory released): first call, 15 warm-up calls
+(3 when they take over 5 s), then 3 rounds of 5 timed calls (CUDA-synchronised); `ms` = median of the
 round medians, `noise` = (max - min) /
-median of the round medians, peaks = max over the first and the timed calls. Each (ref, side, mode) runs in a fresh
+median of the round medians, peaks = max over all calls. Each (ref, side, mode) runs in a fresh
 process (`cold`): `torch_import_s`, `cuda_init_s`, `import_s` (the fastforks task module), `load_s` (the load call until
 the model is on the GPU; fork side: the fork's own imports included), per input `first_call_s` and its peak
 (`peak_first_*_mb`; `first_call_cold` on the job's first input, later inputs are a new shape in the warm process). Each
@@ -94,8 +94,9 @@ ALLOW = ROOT / "docs" / "data" / "speed_allowlist.json"
 MODES = ("portable", "kernels")
 NEW_MODES = ("compile", "tensorrt")  # portable + `model.compile()`; the fp16 TensorRT engine of portable
 COMPILE_DATA = ROOT / "docs" / "data" / "speed_compile.jsonl"
-WARMUP, RUNS, ROUNDS = 8, 5, 3  # a CUDA graph is captured by the 6th call
+WARMUP, RUNS, ROUNDS = 15, 5, 3  # as fastforks._core.bench, which the python of a fork side may not have
 WARMUP_S = 5.0  # a model this slow is not launch-bound: 3 warm-up calls
+PROTOCOL = f"first call, {WARMUP} warm-up, peak of all calls, median of {ROUNDS} rounds x median of {RUNS}"
 TOL_MS, TOL_MB, TOL_MB_ABS, TOL_STATIC = 0.05, 0.05, 8, 0.03
 SCENES = {  # floor scene prefix -> left image (right: image_3 / im1; flow: the next frame _11), under $FASTFORKS_DATA
     "KITTI": _scene_path(DATA, "KITTI/training/image_2/000000_10.png"),
@@ -335,7 +336,7 @@ def _sync() -> None:
 
 
 def measure(call: Callable[[], Any]) -> dict[str, Any]:
-    """First call, WARMUP calls, peak reset, ROUNDS x RUNS timed calls."""
+    """First call, WARMUP calls, ROUNDS x RUNS timed calls; the peak covers all of them."""
     import torch  # noqa: PLC0415
 
     _sync()
@@ -351,7 +352,6 @@ def measure(call: Callable[[], Any]) -> dict[str, Any]:
             break
         call()
         _sync()
-    torch.cuda.reset_peak_memory_stats()
     rounds, allt = [], []
     for _ in range(ROUNDS):
         ts = []
@@ -373,8 +373,8 @@ def measure(call: Callable[[], Any]) -> dict[str, Any]:
         "first_call_s": round(first, 3),
         "peak_first_alloc_mb": round(pf[0]),
         "peak_first_reserved_mb": round(pf[1]),
-        "peak_alloc_mb": round(max(pf[0], torch.cuda.max_memory_allocated() / 2**20)),
-        "peak_reserved_mb": round(max(pf[1], torch.cuda.max_memory_reserved() / 2**20)),
+        "peak_alloc_mb": round(torch.cuda.max_memory_allocated() / 2**20),
+        "peak_reserved_mb": round(torch.cuda.max_memory_reserved() / 2**20),
     }
 
 
@@ -1009,7 +1009,7 @@ def worker(spec: dict[str, Any]) -> int:
         "gpu": torch.cuda.get_device_name(),
         "torch": torch.__version__,
         "date": time.strftime("%F"),
-        "protocol": f"first call, {WARMUP} warm-up, peak reset, median of {ROUNDS} rounds x median of {RUNS}",
+        "protocol": PROTOCOL,
         "cold": not spec.get("warm_worker", False),  # grouped golden-only workers may reuse a process
         "torch_import_s": round(torch_import_s, 2),
         "cuda_init_s": round(cuda_init_s, 2),

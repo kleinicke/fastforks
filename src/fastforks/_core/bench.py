@@ -17,7 +17,7 @@ from fastforks._core import arrays
 from fastforks._core.errors import FastforksError
 from fastforks._core.lazy import lazy
 
-WARMUP = 8  # calls before timing: a new size gets its CUDA graph by the 6th
+WARMUP = 15  # calls before timing: a new size's CUDA graph is captured and kept or dropped by then
 SLOW_S = 5.0  # a model that has warmed up for this long is launched far faster than it runs: 4 calls are enough
 
 if TYPE_CHECKING:
@@ -98,7 +98,7 @@ def median_ms(fn: Any, *, device: str | None, runs: int = 10, warmup: int = WARM
     times = []
     begin = time.perf_counter()
     for i in range(warmup):
-        if i >= WARMUP // 2 and time.perf_counter() - begin > SLOW_S:
+        if i >= 4 and time.perf_counter() - begin > SLOW_S:  # noqa: PLR2004 - see SLOW_S
             break
         fn()
         sync()
