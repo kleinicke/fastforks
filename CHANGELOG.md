@@ -63,7 +63,8 @@
   need the same file download it once. `HF_ENDPOINT` (an `https://` mirror) works for all Hugging Face files.
 - On Linux, weights that are not in the file cache are read with several requests at a time (4 times as fast on our SSD).
 - `model.warmup(sizes)` calls the model until its CUDA graph is captured and timed, not only once.
-- Every function that takes a video also takes a folder of images.
+- Every function that takes a video also takes a folder of images. `result.save("x.json")` of detections and instances
+  contains the masks as COCO run lengths.
 - `fastforks doctor MODEL` runs a model once and says what is wrong or slow on this machine. `fastforks env` lists every
   `FASTFORKS_*` variable that is set. `fastforks bench` uses the allocator setting of the published numbers.
 - New warnings, once per process: the model returned NaN, a PIL image has a rotation that is not applied, a uint16 image

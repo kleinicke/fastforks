@@ -54,18 +54,22 @@ def test_flow_result(tmp_path: Path) -> None:
 
 
 def test_instances_and_pose_json(tmp_path: Path) -> None:
-    """`save` writes `to_list()` without masks; `PoseResult` is `Instances` and indexing keeps its keypoints."""
+    """`save` writes `to_list()`, masks as COCO run lengths; indexing a `PoseResult` keeps its keypoints."""
     det = Instances(
         torch.tensor([[0.0, 0, 2, 2], [1, 1, 3, 3]]),
         torch.tensor([0.9, 0.4]),
         torch.tensor([1, 0]),
-        torch.ones(2, 4, 4, dtype=torch.bool),
+        torch.tensor([[[1, 0, 0], [1, 1, 0]], [[0, 0, 0], [0, 1, 1]]], dtype=torch.bool),
         ("cat", "dog"),
         "m",
         "portable",
     )
     det.save(tmp_path / "d.json")
     rows = json.loads((tmp_path / "d.json").read_text(encoding="utf-8"))
+    assert [r.pop("segmentation") for r in rows] == [
+        {"size": [2, 3], "counts": [0, 2, 1, 1, 2]},  # down the columns: 11 01 00
+        {"size": [2, 3], "counts": [3, 1, 1, 1]},  # 00 01 01
+    ]
     assert rows == [{k: v for k, v in d.items() if k != "mask"} for d in det.to_list()]
     assert rows[0]["class_name"] == "dog"
     with pytest.raises(InputError, match=r"writes \.json"):

@@ -14,6 +14,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
+import numpy as np
+
 from fastforks._core import arrays
 from fastforks._core.errors import InputError
 from fastforks._core.io import atomic_write
@@ -51,6 +53,14 @@ def bounded_binary_masks(
         stop = start + group
         torch.gt(upsample(logits[start:stop], size), 0, out=masks[start:stop])
     return masks
+
+
+def _rle(mask: np.ndarray) -> dict[str, list[int]]:
+    """COCO's uncompressed run lengths of a `[H, W]` bool mask: down the columns, the first run is background."""
+    flat = mask.T.reshape(-1)
+    ends = np.flatnonzero(flat[1:] != flat[:-1]) + 1
+    counts = np.diff(ends, prepend=0, append=flat.size).tolist()
+    return {"size": list(mask.shape), "counts": [0, *counts] if flat[0] else counts}
 
 
 @dataclass(frozen=True)
@@ -135,9 +145,10 @@ class Instances(NumpyOutputs):
         return out
 
     def save(self, path: str | Path) -> None:
-        """Write `to_list()` as a `.json` file (a list with one object per instance; masks are left out).
+        """Write `to_list()` as a `.json` file: a list with one object per instance.
 
-        Write a mask as a 1-bit PNG with `fastforks.save(path, result.masks[i])`.
+        A mask becomes COCO's uncompressed run-length code `segmentation: {size: [H, W], counts: [...]}`, which
+        `pycocotools.mask.frPyObjects` reads. `fastforks.save(path, result.masks[i])` writes one as a 1-bit PNG.
 
         Raises:
             InputError: The suffix is not `.json`.
@@ -149,6 +160,10 @@ class Instances(NumpyOutputs):
             )
             raise InputError(msg)
         rows = [{k: v for k, v in d.items() if k != "mask"} for d in self.to_list()]
+        if self.masks is not None:
+            masks = self.masks if arrays.is_array(self.masks) else to_host(self.masks)[0].numpy()
+            for row, mask in zip(rows, masks, strict=True):
+                row["segmentation"] = _rle(mask)
         text = json.dumps(rows) + "\n"
 
         def write(tmp: Path) -> None:

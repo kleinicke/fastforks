@@ -721,7 +721,7 @@ segmentation (`masks`), matting and edges; classification and features results h
 fields). Restoration and interpolation results write their image (`.png` / `.jpg` 8-bit, `.npy` float32), flow results
 `.flo` (Middlebury) or `.npy`, volume results `.nii.gz` (on the input file's grid: call with `meta=`) or `.npy`; a
 batch of these takes `{i}` in the path (`"out_{i}.png"`). Instance results (detection, concept segmentation, pose:
-`PoseResult` is an `Instances` with keypoints) write `to_list()` as `.json` (masks left out). `result.save(path)` writes the primary map (`disparity`, `depth` or `inverse_depth`, `labels`, `masks`;
+`PoseResult` is an `Instances` with keypoints) write `to_list()` as `.json` (masks as COCO run lengths, `segmentation: {size, counts}`). `result.save(path)` writes the primary map (`disparity`, `depth` or `inverse_depth`, `labels`, `masks`;
 `key="confidence"` or an `extras` name picks another) as one `[H, W]` file; the suffix selects the format, and an
 unknown suffix raises with the list this result accepts. Batches are not split (pass one image per call; leading
 dimensions of size 1 are dropped; for several masks write one, `fastforks.save("m.png", r.masks[i])`); a multi-view
@@ -802,16 +802,25 @@ result.save("disparity.tif", bits=10)  # 7-10x smaller than raw, error <= 0.05 %
 
 ## Video and repeated sizes
 
-Every video method takes the frames as a list of images, a `[T, H, W, 3]` / `[T, 3, H, W]` batch or a folder of images
-(in natural order). Video files are not decoded: extract them with `ffmpeg -i clip.mp4 frames/%05d.png`, or read them
-with OpenCV, whose frames are BGR:
+Every video method takes the frames as a list of images, a `[T, H, W, 3]` / `[T, 3, H, W]` batch, a folder of images
+(in natural order) or any object with `len(video)` and `video[i]`. fastforks does not decode video files. Read them with
+another library, for example OpenCV, which is about ten times as fast as going through a folder of PNG files:
 
 ```python
 import cv2
 
-video, frames = cv2.VideoCapture("clip.mp4"), []
-while (read := video.read())[0]:
-    frames.append(read[1][..., ::-1])  # BGR -> RGB
+class Video:
+    def __init__(self, path):
+        self.file, self.next = cv2.VideoCapture(path), 0
+
+    def __len__(self):
+        return int(self.file.get(cv2.CAP_PROP_FRAME_COUNT))
+
+    def __getitem__(self, i):
+        if i != self.next:  # seeking is slow, and only some methods need it
+            self.file.set(cv2.CAP_PROP_POS_FRAMES, i)
+        self.next = i + 1
+        return self.file.read()[1][..., ::-1]  # BGR -> RGB
 ```
 
 On CUDA, small models spend more time launching GPU work from Python than computing. When you call a model
@@ -1386,15 +1395,23 @@ for p in sorted(pathlib.Path("images").glob("*.jpg")):
     model(p).save(f"out/{p.stem}.tif")
 ```
 
-With a small model the JPEG decode (about 10 ms for 2 MP on one core) costs more than the network. `read_images`
-decodes the next files in background threads while the model runs; same pixels, same results:
+With a small model, reading a JPEG (about 10 ms for 2 MP on one core) and writing the result take longer than the
+network. `read_images` decodes the next files in background threads, and a second pool can write the results:
 
 ```python
+import collections
+from concurrent.futures import ThreadPoolExecutor
 import fastforks
 
 paths = sorted(pathlib.Path("images").glob("*.jpg"))
-for p, image in zip(paths, fastforks.read_images(paths)):
-    model(image).save(f"out/{p.stem}.tif")
+with ThreadPoolExecutor(4) as writers:
+    pending = collections.deque()
+    for p, image in zip(paths, fastforks.read_images(paths, workers=8)):
+        pending.append(writers.submit(model(image).save, f"out/{p.stem}.tif"))
+        if len(pending) > 8:  # each waiting result holds GPU memory
+            pending.popleft().result()
+    for f in pending:
+        f.result()  # raises if a file could not be written
 ```
 
 A pair or view list given as files in one call (matching, stereo, flow, multiview) is decoded in parallel.
