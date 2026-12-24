@@ -12,7 +12,7 @@ It needs all of the following:
 - Linux on x86-64 with glibc 2.34 or newer, Windows x64, or Jetson Orin with its own aarch64 builds.
 - An NVIDIA GPU with compute capability 8.0 or newer.
 - On x86-64 Linux, driver 525 or newer (CUDA 12.x): every kernel library has a CUDA 12.8 build. From driver 580 on
-  (CUDA 13.x) some libraries load a CUDA 13.0 build instead, up to 3 % faster per model. This follows NVIDIA's
+  (CUDA 13.x) some libraries load a CUDA 13.0 build instead, mostly 0-2 % faster per model (HITNet 13 %). This follows NVIDIA's
   [minor version compatibility](https://docs.nvidia.com/deploy/cuda-compatibility/minor-version-compatibility.html): native
   code built with any 12.x toolkit runs on every 12.x driver, 13.x code on every 13.x driver. We have not tested drivers
   older than a library's toolkit; one that rejects a library puts the model on `portable` (`auto`) or raises (`kernels`),
