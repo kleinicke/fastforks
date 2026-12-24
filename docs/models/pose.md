@@ -10,62 +10,71 @@ Measured on RTX 5060 Ti, torch 2.14.1+cu130; `fastforks bench MODEL --size HxW` 
 
 Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 Pro 16 GB (MLX, fp16)](../devices/apple-m1-pro-mlx-16gb.md), [NVIDIA L4](../devices/l4-22gb.md), [NVIDIA L40S](../devices/l40s-44gb.md), [NVIDIA A10](../devices/a10-22gb.md), [NVIDIA A100-SXM4-40GB](../devices/a100-sxm4-40gb.md), [NVIDIA RTX PRO 6000](../devices/rtx-pro-6000-96gb.md), [Jetson Orin Nano Super 8 GB](../devices/jetson-orin-nano-super-8gb.md); [across devices](../benchmarks.md#other-devices).
 
-| model | commercial | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
-|---|---|---|---|
-| [`dwpose-l`](#rtmpose) | yes | 4.50, 39.6x ‡ | 262, 0.68x |
-| [`dwpose-l-384`](#rtmpose) | yes | 9.23, 21.0x ‡ | 362, 0.44x |
-| [`dwpose-m`](#rtmpose) | yes | 3.32, 49.5x ‡ | 208, 0.26x |
-| [`dwpose-s`](#rtmpose) | yes | 2.03, 85.0x ‡ | 202, 0.24x |
-| [`dwpose-t`](#rtmpose) | yes | 1.92, 83.2x ‡ | 144, 0.17x |
-| [`gem-x-body`](#gemx) | yes | 120 | 2356 |
-| [`hrnet-w32`](#hrnet) | yes | 8.45, 20.8x ‡ | 234, 0.72x |
-| [`hrnet-w32-384`](#hrnet) | yes | 16.0, 11.9x ‡ | 384, 0.51x |
-| [`hrnet-w48`](#hrnet) | yes | 13.2, 15.2x ‡ | 274, 0.59x |
-| [`hrnet-w48-384`](#hrnet) | yes | 27.8, 8.8x ‡ | 420, 0.45x |
-| [`mediapipe-face-landmarker`](#mediapipe_face) | yes | no kernels | no kernels |
-| [`mediapipe-hand-landmarker`](#mediapipe_hand) | yes | no kernels | no kernels |
-| [`nlf-l`](#nlf) | no | 35.1, 3.1x | 482, 0.73x |
-| [`retinaface-mobilenet0.25`](#retinaface) | yes | 1.93, 39.3x | 172, 1.6x |
-| [`retinaface-resnet50`](#retinaface) | yes | 11.1, 7.1x | 474, 0.97x |
-| [`rf-detr-keypoint-preview`](#rfdetr_keypoint) | yes | 8.01, 2.4x | 226, 0.93x |
-| [`rtmo-l`](#rtmo) | yes | 5.78, 3.0x ‡ | 220, 0.34x |
-| [`rtmo-m`](#rtmo) | yes | 4.25, 3.4x ‡ | 170, 0.47x |
-| [`rtmo-s`](#rtmo) | yes | 2.84, 4.0x ‡ | 140, 0.64x |
-| [`rtmo-t`](#rtmo) | yes | 2.16, 5.2x ‡ | 114, 1.1x |
-| [`rtmpose-l`](#rtmpose) | yes | 4.10, 39.3x ‡ | 248, 0.22x |
-| [`rtmpose-l-384`](#rtmpose) | yes | 8.09, 21.1x ‡ | 368, 0.9x |
-| [`rtmpose-l-halpe26`](#rtmpose) | yes | 4.10, 40.0x ‡ | 248, 0.47x |
-| [`rtmpose-l-halpe26-384`](#rtmpose) | yes | 8.11, 25.4x ‡ | 370, 0.36x |
-| [`rtmpose-m`](#rtmpose) | yes | 2.97, 60.1x ‡ | 216, 0.59x |
-| [`rtmpose-m-384`](#rtmpose) | yes | 5.99, 27.9x ‡ | 270, 0.46x |
-| [`rtmpose-m-ap10k`](#rtmpose) | yes | 3.76, 49.5x ‡ | 224, 0.28x |
-| [`rtmpose-m-face6`](#rtmpose) | yes | 4.01, 49.5x ‡ | 240, 0.34x |
-| [`rtmpose-m-halpe26`](#rtmpose) | yes | 3.00, 59.8x ‡ | 218, 0.69x |
-| [`rtmpose-m-halpe26-384`](#rtmpose) | yes | 6.07, 31.6x ‡ | 290, 0.38x |
-| [`rtmpose-m-hand5`](#rtmpose) | yes | 3.77, 50.9x ‡ | 224, 0.47x |
-| [`rtmpose-s`](#rtmpose) | yes | 1.83, 87.7x ‡ | 186, 0.39x |
-| [`rtmpose-s-face6`](#rtmpose) | yes | 2.27, 104.4x ‡ | 232, 0.43x |
-| [`rtmpose-s-halpe26`](#rtmpose) | yes | 1.83, 94.0x ‡ | 188, 0.94x |
-| [`rtmpose-t`](#rtmpose) | yes | 1.71, 88.2x ‡ | 146, 0.3x |
-| [`rtmpose-t-face6`](#rtmpose) | yes | 2.19, 85.9x ‡ | 196, 0.42x |
-| [`rtmpose-t-halpe26`](#rtmpose) | yes | 1.71, 100.3x ‡ | 146, 1.0x |
-| [`rtmpose-x-halpe26-384`](#rtmpose) | yes | 15.7, 13.8x ‡ | 462, 0.83x |
-| [`rtmw-l`](#rtmpose) | yes | 7.43, 27.3x ‡ | 310, 0.44x |
-| [`rtmw-l-384`](#rtmpose) | yes | 16.3, 16.8x ‡ | 432, 0.42x |
-| [`rtmw-m`](#rtmpose) | yes | 5.42, 31.2x ‡ | 256, 0.78x |
-| [`rtmw-x`](#rtmpose) | yes | 12.0, 17.2x ‡ | 382, 0.6x |
-| [`rtmw-x-384`](#rtmpose) | yes | 35.6, 8.2x ‡ | 536, 0.3x |
-| [`sam-3d-body-dinov3-h`](#sam3dbody) | yes | 163, 3.5x ‡ (512x512) | 2264, 0.61x |
-| [`sapiens2-pose-0.4b`](#sapiens2_pose) | unclear | 59.5, 4.9x (335x500) | 1100, 0.45x |
-| [`sapiens2-pose-1b`](#sapiens2_pose) | unclear | 173, 3.2x (335x500) | 3494, 0.51x |
-| [`vitpose-base`](#vitpose) | yes | 11.2, 9.4x ‡ | 352, 0.58x |
-| [`vitpose-base-simple`](#vitpose) | yes | 11.5, 9.5x ‡ | 350, 0.5x |
-| [`vitpose-plus-base`](#vitpose) | yes | 11.2, 10.1x ‡ | 352, 0.47x |
-| [`vitpose-plus-huge`](#vitpose) | yes | 62.3, 3.9x ‡ | 1502, 0.36x |
-| [`vitpose-plus-large`](#vitpose) | yes | 32.6, 5.1x ‡ | 772, 0.36x |
-| [`vitpose-plus-small`](#vitpose) | yes | 5.49, 19.0x ‡ | 190, 0.61x |
-| [`yunet-n`](#yunet) | yes | 1.54, 3.9x | 86, 0.51x |
-| [`yunet-s`](#yunet) | yes | 1.36, 4.1x | 86, 0.58x |
+Best at their speed, fastest first:
+
+- COCO keypoint AP (person boxes given): [`rtmpose-s-halpe26`](#rtmpose) (1.8 ms, 70.0), [`rtmpose-l-halpe26`](#rtmpose) (4.1 ms, 78.5), [`rtmpose-l-384`](#rtmpose) (8.1 ms, 79.9), [`rtmpose-x-halpe26-384`](#rtmpose) (15.7 ms, 80.4).
+- Poses without a person detector, COCO keypoint AP: [`rtmo-s`](#rtmo) (2.8 ms, 68.5), [`rtmo-l`](#rtmo) (5.8 ms, 74.8).
+- Face detection, WIDER FACE hard AP: [`yunet-n`](#yunet) (1.5 ms, 0.81), [`retinaface-resnet50`](#retinaface) (11.1 ms, 0.84).
+- Face landmarks, LaPa mean error (%): [`rtmpose-s-face6`](#rtmpose) (2.3 ms, 1.69), [`rtmpose-m-face6`](#rtmpose) (4.0 ms, 1.53).
+
+Whole body with hands and face: `dwpose-*`, `rtmw-*`; hands: `rtmpose-m-hand5`, `mediapipe-hand-landmarker`; animals: `rtmpose-m-ap10k`; 3D bodies: `sam-3d-body-dinov3-h`, `nlf-l`, `gem-x-body`.
+
+| model | commercial | COCO keypoint AP (person boxes given) ↑ | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
+|---|---|---|---|---|
+| [`dwpose-l`](#rtmpose) | yes | 74.0 | 4.50, 39.6x ‡ | 262, 0.68x |
+| [`dwpose-l-384`](#rtmpose) | yes | 75.6 | 9.23, 21.0x ‡ | 362, 0.44x |
+| [`dwpose-m`](#rtmpose) | yes | 71.8 | 3.32, 49.5x ‡ | 208, 0.26x |
+| [`dwpose-s`](#rtmpose) | yes | 65.5 | 2.03, 85.0x ‡ | 202, 0.24x |
+| [`dwpose-t`](#rtmpose) | yes | 60.1 | 1.92, 83.2x ‡ | 144, 0.17x |
+| [`gem-x-body`](#gemx) | yes | – | 120 | 2356 |
+| [`hrnet-w32`](#hrnet) | yes | 76.5 | 8.45, 20.8x ‡ | 234, 0.72x |
+| [`hrnet-w32-384`](#hrnet) | yes | 77.7 | 16.0, 11.9x ‡ | 384, 0.51x |
+| [`hrnet-w48`](#hrnet) | yes | 76.7 | 13.2, 15.2x ‡ | 274, 0.59x |
+| [`hrnet-w48-384`](#hrnet) | yes | 77.6 | 27.8, 8.8x ‡ | 420, 0.45x |
+| [`mediapipe-face-landmarker`](#mediapipe_face) | yes | – | no kernels | no kernels |
+| [`mediapipe-hand-landmarker`](#mediapipe_hand) | yes | – | no kernels | no kernels |
+| [`nlf-l`](#nlf) | no | – | 35.1, 3.1x | 482, 0.73x |
+| [`retinaface-mobilenet0.25`](#retinaface) | yes | – | 1.93, 39.3x | 172, 1.6x |
+| [`retinaface-resnet50`](#retinaface) | yes | – | 11.1, 7.1x | 474, 0.97x |
+| [`rf-detr-keypoint-preview`](#rfdetr_keypoint) | yes | – | 8.01, 2.4x | 226, 0.93x |
+| [`rtmo-l`](#rtmo) | yes | – | 5.78, 3.0x ‡ | 220, 0.34x |
+| [`rtmo-m`](#rtmo) | yes | – | 4.25, 3.4x ‡ | 170, 0.47x |
+| [`rtmo-s`](#rtmo) | yes | – | 2.84, 4.0x ‡ | 140, 0.64x |
+| [`rtmo-t`](#rtmo) | yes | – | 2.16, 5.2x ‡ | 114, 1.1x |
+| [`rtmpose-l`](#rtmpose) | yes | 78.0 | 4.10, 39.3x ‡ | 248, 0.22x |
+| [`rtmpose-l-384`](#rtmpose) | yes | 79.9 | 8.09, 21.1x ‡ | 368, 0.9x |
+| [`rtmpose-l-halpe26`](#rtmpose) | yes | 78.5 | 4.10, 40.0x ‡ | 248, 0.47x |
+| [`rtmpose-l-halpe26-384`](#rtmpose) | yes | 80.0 | 8.11, 25.4x ‡ | 370, 0.36x |
+| [`rtmpose-m`](#rtmpose) | yes | 75.6 | 2.97, 60.1x ‡ | 216, 0.59x |
+| [`rtmpose-m-384`](#rtmpose) | yes | 78.0 | 5.99, 27.9x ‡ | 270, 0.46x |
+| [`rtmpose-m-ap10k`](#rtmpose) | yes | – | 3.76, 49.5x ‡ | 224, 0.28x |
+| [`rtmpose-m-face6`](#rtmpose) | yes | – | 4.01, 49.5x ‡ | 240, 0.34x |
+| [`rtmpose-m-halpe26`](#rtmpose) | yes | 76.2 | 3.00, 59.8x ‡ | 218, 0.69x |
+| [`rtmpose-m-halpe26-384`](#rtmpose) | yes | 78.3 | 6.07, 31.6x ‡ | 290, 0.38x |
+| [`rtmpose-m-hand5`](#rtmpose) | yes | – | 3.77, 50.9x ‡ | 224, 0.47x |
+| [`rtmpose-s`](#rtmpose) | yes | 69.8 | 1.83, 87.7x ‡ | 186, 0.39x |
+| [`rtmpose-s-face6`](#rtmpose) | yes | – | 2.27, 104.4x ‡ | 232, 0.43x |
+| [`rtmpose-s-halpe26`](#rtmpose) | yes | 70.0 | 1.83, 94.0x ‡ | 188, 0.94x |
+| [`rtmpose-t`](#rtmpose) | yes | 65.2 | 1.71, 88.2x ‡ | 146, 0.3x |
+| [`rtmpose-t-face6`](#rtmpose) | yes | – | 2.19, 85.9x ‡ | 196, 0.42x |
+| [`rtmpose-t-halpe26`](#rtmpose) | yes | 65.3 | 1.71, 100.3x ‡ | 146, 1.0x |
+| [`rtmpose-x-halpe26-384`](#rtmpose) | yes | 80.4 | 15.7, 13.8x ‡ | 462, 0.83x |
+| [`rtmw-l`](#rtmpose) | yes | 76.9 | 7.43, 27.3x ‡ | 310, 0.44x |
+| [`rtmw-l-384`](#rtmpose) | yes | 79.5 | 16.3, 16.8x ‡ | 432, 0.42x |
+| [`rtmw-m`](#rtmpose) | yes | 74.6 | 5.42, 31.2x ‡ | 256, 0.78x |
+| [`rtmw-x`](#rtmpose) | yes | 77.4 | 12.0, 17.2x ‡ | 382, 0.6x |
+| [`rtmw-x-384`](#rtmpose) | yes | 79.6 | 35.6, 8.2x ‡ | 536, 0.3x |
+| [`sam-3d-body-dinov3-h`](#sam3dbody) | yes | – | 163, 3.5x ‡ (512x512) | 2264, 0.61x |
+| [`sapiens2-pose-0.4b`](#sapiens2_pose) | unclear | – | 59.5, 4.9x (335x500) | 1100, 0.45x |
+| [`sapiens2-pose-1b`](#sapiens2_pose) | unclear | – | 173, 3.2x (335x500) | 3494, 0.51x |
+| [`vitpose-base`](#vitpose) | yes | 76.4 | 11.2, 9.4x ‡ | 352, 0.58x |
+| [`vitpose-base-simple`](#vitpose) | yes | 76.3 | 11.5, 9.5x ‡ | 350, 0.5x |
+| [`vitpose-plus-base`](#vitpose) | yes | 78.6 | 11.2, 10.1x ‡ | 352, 0.47x |
+| [`vitpose-plus-huge`](#vitpose) | yes | 80.9 | 62.3, 3.9x ‡ | 1502, 0.36x |
+| [`vitpose-plus-large`](#vitpose) | yes | 80.5 | 32.6, 5.1x ‡ | 772, 0.36x |
+| [`vitpose-plus-small`](#vitpose) | yes | 76.8 | 5.49, 19.0x ‡ | 190, 0.61x |
+| [`yunet-n`](#yunet) | yes | – | 1.54, 3.9x | 86, 0.51x |
+| [`yunet-s`](#yunet) | yes | – | 1.36, 4.1x | 86, 0.58x |
 
 ‡ The original prepares its input on the CPU (resize or crop, then the upload), as its authors' code does. fastforks does this on the GPU, from an image that is already there: part of the speed-up is this step.
 

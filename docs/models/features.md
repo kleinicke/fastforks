@@ -10,70 +10,76 @@ Measured on RTX 5060 Ti, torch 2.14.1+cu130; `fastforks bench MODEL --size HxW` 
 
 Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 Pro 16 GB (MLX, fp16)](../devices/apple-m1-pro-mlx-16gb.md), [NVIDIA L4](../devices/l4-22gb.md), [NVIDIA L40S](../devices/l40s-44gb.md), [NVIDIA A10](../devices/a10-22gb.md), [NVIDIA A100-SXM4-40GB](../devices/a100-sxm4-40gb.md), [NVIDIA RTX PRO 6000](../devices/rtx-pro-6000-96gb.md), [Jetson Orin Nano Super 8 GB](../devices/jetson-orin-nano-super-8gb.md); [across devices](../benchmarks.md#other-devices).
 
-| model | commercial | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
-|---|---|---|---|
-| [`bioclip`](#bioclip) | yes | 1.41, 3.7x | 242, 0.58x |
-| [`bioclip-2`](#bioclip) | yes | 6.11, 1.7x | 660, 0.54x |
-| [`c-radio-v3-b`](#c_radio) | yes | 1.36, 4.2x | 248, 0.53x |
-| [`c-radio-v3-g`](#c_radio) | yes | 10.7, 2.8x | 2310, 0.51x |
-| [`c-radio-v3-h`](#c_radio) | yes | 7.43, 2.3x | 1308, 0.49x |
-| [`c-radio-v3-l`](#c_radio) | yes | 3.28, 3.3x | 706, 0.55x |
-| [`c-radio-v4-h`](#c_radio) | yes | 7.40, 2.3x | 1308, 0.21x |
-| [`c-radio-v4-so400m`](#c_radio) | yes | 4.14, 2.8x | 908, 0.22x |
-| [`clip-b16-laion2b`](#clip) | yes | 1.36, 3.9x | 230, 0.55x |
-| [`clip-b16-openai`](#clip) | yes | 1.36, 4.2x | 250, 0.6x |
-| [`clip-h14-378-dfn5b`](#clip) | no | 8.24, 2.4x | 1312, 0.5x |
-| [`clip-h14-dfn5b`](#clip) | no | 8.54, 2.3x | 1292, 0.5x |
-| [`clip-h14-laion2b`](#clip) | yes | 8.27, 2.3x | 1272, 0.49x |
-| [`clip-l14-336-openai`](#clip) | yes | 4.76, 2.3x | 668, 0.54x |
-| [`clip-l14-datacompxl`](#clip) | yes | 4.76, 2.1x | 670, 0.55x |
-| [`clip-l14-dfn2b`](#clip) | no | 4.76, 2.2x | 690, 0.57x |
-| [`clip-l14-laion2b`](#clip) | yes | 4.76, 2.1x | 670, 0.55x |
-| [`clip-l14-openai`](#clip) | yes | 4.76, 2.3x | 690, 0.57x |
-| [`convnext_base.fb_in22k`](#convnext_features) | yes | 1.96, 3.9x | 216, 0.54x |
-| [`convnext_large.fb_in22k`](#convnext_features) | yes | 3.23, 3.3x | 434, 0.52x |
-| [`convnext_small.fb_in22k`](#convnext_features) | yes | 1.79, 4.2x | 150, 0.6x |
-| [`convnext_tiny.fb_in22k`](#convnext_features) | yes | 1.10, 3.5x | 110, 0.65x |
-| [`dinov2-vitb14`](#dinov2) | yes | 1.59, 2.8x | 240, 0.62x |
-| [`dinov2-vitb14-reg`](#dinov2) | yes | 1.62, 2.6x | 240, 0.62x |
-| [`dinov2-vitg14`](#dinov2) | yes | 12.5, 2.7x | 2400, 0.54x |
-| [`dinov2-vitg14-reg`](#dinov2) | yes | 12.6, 2.7x | 2402, 0.55x |
-| [`dinov2-vitl14`](#dinov2) | yes | 4.71, 2.1x | 680, 0.56x |
-| [`dinov2-vitl14-reg`](#dinov2) | yes | 4.70, 2.3x | 680, 0.55x |
-| [`dinov2-vits14`](#dinov2) | yes | 0.933, 3.5x | 94, 0.71x |
-| [`dinov2-vits14-reg`](#dinov2) | yes | 0.937, 4.4x | 94, 0.71x |
-| [`dinov3-convnext-base`](#dinov3_convnext) | yes | 2.19, 3.0x | 214, 0.92x |
-| [`dinov3-convnext-large`](#dinov3_convnext) | yes | 3.61, 1.9x | 452, 1.1x |
-| [`dinov3-convnext-small`](#dinov3_convnext) | yes | 1.98 | 132, 0.79x |
-| [`dinov3-convnext-tiny`](#dinov3_convnext) | yes | 1.22 | 110, 0.86x |
-| [`dinov3-vitb16`](#dinov3) | yes | 1.35, 5.0x | 194, 0.94x |
-| [`dinov3-vith16plus`](#dinov3) | yes | 7.83, 2.0x | 1668, 0.92x |
-| [`dinov3-vitl16`](#dinov3) | yes | 3.12, 3.6x | 640, 1.0x |
-| [`dinov3-vits16`](#dinov3) | yes | 0.863, 7.5x | 50, 0.42x |
-| [`pe-core-b16-224`](#perception_encoder) | yes | 1.47, 4.9x | 268, 0.61x |
-| [`pe-core-g14-448`](#perception_encoder) | yes | 17.0, 3.1x | 3696, 0.49x |
-| [`pe-core-l14-336`](#perception_encoder) | yes | 4.97, 3.6x | 672, 0.53x |
-| [`pe-core-s16-384`](#perception_encoder) | yes | 1.05, 6.7x | 96, 0.66x |
-| [`pe-core-t16-384`](#perception_encoder) | yes | 0.782, 8.6x | 50, 0.71x |
-| [`pe-spatial-b16-512`](#perception_encoder) | yes | 1.40, 5.0x | 248, 0.59x |
-| [`pe-spatial-g14-448`](#perception_encoder) | yes | 16.9, 3.1x | 3676, 0.5x |
-| [`pe-spatial-l14-448`](#perception_encoder) | yes | 4.87, 3.5x | 672, 0.55x |
-| [`pe-spatial-s16-512`](#perception_encoder) | yes | 1.02, 6.6x | 96, 0.67x |
-| [`pe-spatial-t16-512`](#perception_encoder) | yes | 0.771, 8.5x | 50, 0.74x |
-| [`siglip2-b16-256`](#siglip2) | yes | 1.43, 4.3x | 248, 0.57x |
-| [`siglip2-b16-512`](#siglip2) | yes | 1.44, 4.2x | 268, 0.61x |
-| [`siglip2-g16-256`](#siglip2) | yes | 10.7, 2.9x | 2312, 0.51x |
-| [`siglip2-g16-384`](#siglip2) | yes | 10.7, 2.9x | 2312, 0.51x |
-| [`siglip2-l16-256`](#siglip2) | yes | 3.36, 3.3x | 670, 0.53x |
-| [`siglip2-l16-512`](#siglip2) | yes | 3.35, 3.3x | 670, 0.53x |
-| [`siglip2-so400m14-224`](#siglip2) | yes | 4.32, 2.9x | 892, 0.49x |
-| [`siglip2-so400m14-378`](#siglip2) | yes | 4.33, 2.9x | 912, 0.5x |
-| [`siglip2-so400m16-256`](#siglip2) | yes | 4.21, 3.0x | 890, 0.49x |
-| [`siglip2-so400m16-512`](#siglip2) | yes | 4.21, 2.9x | 910, 0.5x |
-| [`tipsv2-b14`](#tipsv2) | yes | 1.58, 4.5x | 238, 0.62x |
-| [`tipsv2-l14`](#tipsv2) | yes | 5.35, 2.7x | 658, 0.54x |
-| [`vjepa2-vitg-fpc64-256`](#vjepa2) | yes | 14.2, 7.3x | 2140, 0.47x |
-| [`vjepa2-vitl-fpc64-256`](#vjepa2) | yes | 5.32, 12.2x | 658, 0.46x |
+Best at their speed, fastest first:
+
+- ImageNet 20-nearest-neighbour top-1 (%): [`convnext_tiny.fb_in22k`](#convnext_features) (1.1 ms, 66.8), [`convnext_base.fb_in22k`](#convnext_features) (2.0 ms, 73.0), [`dinov3-vitl16`](#dinov3) (3.1 ms, 75.9), [`dinov3-vith16plus`](#dinov3) (7.8 ms, 79.5).
+
+The ConvNeXts learned ImageNet-22k's labels, which helps them here; for dense tasks (matching, depth, segmentation) take `dinov3-*` or `dinov2-*`. Animals and plants: `bioclip*`.
+
+| model | commercial | ImageNet 20-nearest-neighbour top-1 (%) ↑ | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
+|---|---|---|---|---|
+| [`bioclip`](#bioclip) | yes | – | 1.41, 3.7x | 242, 0.58x |
+| [`bioclip-2`](#bioclip) | yes | – | 6.11, 1.7x | 660, 0.54x |
+| [`c-radio-v3-b`](#c_radio) | yes | 57.7 | 1.36, 4.2x | 248, 0.53x |
+| [`c-radio-v3-g`](#c_radio) | yes | 71.0 | 10.7, 2.8x | 2310, 0.51x |
+| [`c-radio-v3-h`](#c_radio) | yes | 69.6 | 7.43, 2.3x | 1308, 0.49x |
+| [`c-radio-v3-l`](#c_radio) | yes | 67.1 | 3.28, 3.3x | 706, 0.55x |
+| [`c-radio-v4-h`](#c_radio) | yes | 71.4 | 7.40, 2.3x | 1308, 0.21x |
+| [`c-radio-v4-so400m`](#c_radio) | yes | 70.0 | 4.14, 2.8x | 908, 0.22x |
+| [`clip-b16-laion2b`](#clip) | yes | 54.2 | 1.36, 3.9x | 230, 0.55x |
+| [`clip-b16-openai`](#clip) | yes | 52.0 | 1.36, 4.2x | 250, 0.6x |
+| [`clip-h14-378-dfn5b`](#clip) | no | 65.0 | 8.24, 2.4x | 1312, 0.5x |
+| [`clip-h14-dfn5b`](#clip) | no | 68.9 | 8.54, 2.3x | 1292, 0.5x |
+| [`clip-h14-laion2b`](#clip) | yes | 62.6 | 8.27, 2.3x | 1272, 0.49x |
+| [`clip-l14-336-openai`](#clip) | yes | 58.9 | 4.76, 2.3x | 668, 0.54x |
+| [`clip-l14-datacompxl`](#clip) | yes | 62.4 | 4.76, 2.1x | 670, 0.55x |
+| [`clip-l14-dfn2b`](#clip) | no | 66.8 | 4.76, 2.2x | 690, 0.57x |
+| [`clip-l14-laion2b`](#clip) | yes | 59.3 | 4.76, 2.1x | 670, 0.55x |
+| [`clip-l14-openai`](#clip) | yes | 58.6 | 4.76, 2.3x | 690, 0.57x |
+| [`convnext_base.fb_in22k`](#convnext_features) | yes | 73.0 | 1.96, 3.9x | 216, 0.54x |
+| [`convnext_large.fb_in22k`](#convnext_features) | yes | 75.2 | 3.23, 3.3x | 434, 0.52x |
+| [`convnext_small.fb_in22k`](#convnext_features) | yes | 71.7 | 1.79, 4.2x | 150, 0.6x |
+| [`convnext_tiny.fb_in22k`](#convnext_features) | yes | 66.8 | 1.10, 3.5x | 110, 0.65x |
+| [`dinov2-vitb14`](#dinov2) | yes | 67.8 | 1.59, 2.8x | 240, 0.62x |
+| [`dinov2-vitb14-reg`](#dinov2) | yes | 69.2 | 1.62, 2.6x | 240, 0.62x |
+| [`dinov2-vitg14`](#dinov2) | yes | 70.7 | 12.5, 2.7x | 2400, 0.54x |
+| [`dinov2-vitg14-reg`](#dinov2) | yes | 72.6 | 12.6, 2.7x | 2402, 0.55x |
+| [`dinov2-vitl14`](#dinov2) | yes | 72.1 | 4.71, 2.1x | 680, 0.56x |
+| [`dinov2-vitl14-reg`](#dinov2) | yes | 73.1 | 4.70, 2.3x | 680, 0.55x |
+| [`dinov2-vits14`](#dinov2) | yes | 59.2 | 0.933, 3.5x | 94, 0.71x |
+| [`dinov2-vits14-reg`](#dinov2) | yes | 60.0 | 0.937, 4.4x | 94, 0.71x |
+| [`dinov3-convnext-base`](#dinov3_convnext) | yes | 69.9 | 2.19, 3.0x | 214, 0.92x |
+| [`dinov3-convnext-large`](#dinov3_convnext) | yes | 73.3 | 3.61, 1.9x | 452, 1.1x |
+| [`dinov3-convnext-small`](#dinov3_convnext) | yes | 67.2 | 1.98 | 132, 0.79x |
+| [`dinov3-convnext-tiny`](#dinov3_convnext) | yes | 62.4 | 1.22 | 110, 0.86x |
+| [`dinov3-vitb16`](#dinov3) | yes | 66.5 | 1.35, 5.0x | 194, 0.94x |
+| [`dinov3-vith16plus`](#dinov3) | yes | 79.5 | 7.83, 2.0x | 1668, 0.92x |
+| [`dinov3-vitl16`](#dinov3) | yes | 75.9 | 3.12, 3.6x | 640, 1.0x |
+| [`dinov3-vits16`](#dinov3) | yes | 55.4 | 0.863, 7.5x | 50, 0.42x |
+| [`pe-core-b16-224`](#perception_encoder) | yes | 58.5 | 1.47, 4.9x | 268, 0.61x |
+| [`pe-core-g14-448`](#perception_encoder) | yes | 60.5 | 17.0, 3.1x | 3696, 0.49x |
+| [`pe-core-l14-336`](#perception_encoder) | yes | 66.3 | 4.97, 3.6x | 672, 0.53x |
+| [`pe-core-s16-384`](#perception_encoder) | yes | 45.4 | 1.05, 6.7x | 96, 0.66x |
+| [`pe-core-t16-384`](#perception_encoder) | yes | 33.2 | 0.782, 8.6x | 50, 0.71x |
+| [`pe-spatial-b16-512`](#perception_encoder) | yes | 13.6 | 1.40, 5.0x | 248, 0.59x |
+| [`pe-spatial-g14-448`](#perception_encoder) | yes | 16.3 | 16.9, 3.1x | 3676, 0.5x |
+| [`pe-spatial-l14-448`](#perception_encoder) | yes | 17.1 | 4.87, 3.5x | 672, 0.55x |
+| [`pe-spatial-s16-512`](#perception_encoder) | yes | 8.0 | 1.02, 6.6x | 96, 0.67x |
+| [`pe-spatial-t16-512`](#perception_encoder) | yes | 5.5 | 0.771, 8.5x | 50, 0.74x |
+| [`siglip2-b16-256`](#siglip2) | yes | 53.9 | 1.43, 4.3x | 248, 0.57x |
+| [`siglip2-b16-512`](#siglip2) | yes | 26.5 | 1.44, 4.2x | 268, 0.61x |
+| [`siglip2-g16-256`](#siglip2) | yes | 68.0 | 10.7, 2.9x | 2312, 0.51x |
+| [`siglip2-g16-384`](#siglip2) | yes | 69.1 | 10.7, 2.9x | 2312, 0.51x |
+| [`siglip2-l16-256`](#siglip2) | yes | 64.6 | 3.36, 3.3x | 670, 0.53x |
+| [`siglip2-l16-512`](#siglip2) | yes | 65.1 | 3.35, 3.3x | 670, 0.53x |
+| [`siglip2-so400m14-224`](#siglip2) | yes | 66.1 | 4.32, 2.9x | 892, 0.49x |
+| [`siglip2-so400m14-378`](#siglip2) | yes | 59.9 | 4.33, 2.9x | 912, 0.5x |
+| [`siglip2-so400m16-256`](#siglip2) | yes | 59.5 | 4.21, 3.0x | 890, 0.49x |
+| [`siglip2-so400m16-512`](#siglip2) | yes | 67.2 | 4.21, 2.9x | 910, 0.5x |
+| [`tipsv2-b14`](#tipsv2) | yes | 59.2 | 1.58, 4.5x | 238, 0.62x |
+| [`tipsv2-l14`](#tipsv2) | yes | 63.4 | 5.35, 2.7x | 658, 0.54x |
+| [`vjepa2-vitg-fpc64-256`](#vjepa2) | yes | 45.4 | 14.2, 7.3x | 2140, 0.47x |
+| [`vjepa2-vitl-fpc64-256`](#vjepa2) | yes | 33.3 | 5.32, 12.2x | 658, 0.46x |
 
 <a id="bioclip"></a>
 

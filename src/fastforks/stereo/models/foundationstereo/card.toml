@@ -19,8 +19,8 @@ commit = "6e8806816b533e4d13ddbb95ffa907b797060a62"
 code = "LicenseRef-NVIDIA-Source-Code-License-NC AND Apache-2.0"  # NVIDIA code + the shared DINOv2 / Depth Anything V2 / EdgeNeXt modules (Apache-2.0)
 weights = "LicenseRef-NVIDIA-Source-Code-License-NC"
 files = ["LICENSE"]
-training_data = ["unstated"]
-training_note = "Foundation Stereo Dataset (FSD, synthetic, NVIDIA) plus SceneFlow, Falling Things, Sintel, CREStereo, InStereo2K and others; no per-dataset terms checked"
+training_data = ["fsd", "sceneflow", "sintel", "crestereo", "falling_things", "instereo2k", "vkitti2"]
+training_note = "the paper (arXiv 2501.09898, section 4.1) lists these seven sets for the foundation model; none holds ETH3D, Middlebury or KITTI images"
 evidence = "https://github.com/NVlabs/FoundationStereo/blob/6e8806816b533e4d13ddbb95ffa907b797060a62/readme.md#L158"
 
 [io]

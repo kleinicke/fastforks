@@ -7,7 +7,7 @@ uses = ["mlx_resize", "mlx_wrap", "sd2"]  # fastforks.shared modules this family
 limitations = [
   "Diffusion model: the seeded noise comes from a CPU generator and differs from the original code's CUDA generator for the same seed.",
   "A traced or exported module reuses the noise of its traced shape.",
-  "Kernels time is dominated by unfused elementwise kernels (GroupNorm / SiLU / adds).",
+  "PointDiT-L (pointdit-l-512) gives the same kind of depth in a third of the time with a lower error on NYUv2 and iBims-1.",
 ]
 
 licence_notes = [
@@ -34,7 +34,7 @@ input = "0-255"  # the runner resizes (longest side to long_side, bilinear, anti
 pad = "none"
 
 [options]
-steps = { default = 4, min = 1, max = 1000 }  # DDIM denoising steps (original default for v1-1: 4); fewer is faster, more is not more accurate
+steps = { default = 4, min = 1, max = 1000 }  # DDIM denoising steps (original default for v1-1: 4); the Marigold paper (arXiv 2505.09358, table I) reports NYUv2 AbsRel 5.9 % with 1 step and 5.7 % with 4; more is not more accurate
 long_side = { default = 768, min = 0, aliases = ["processing_res"] }  # longest side of the network input (original default); 0 = the input size
 seed = 2024  # seed of the initial noise (CPU generator); the output depends on it
 

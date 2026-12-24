@@ -10,74 +10,82 @@ Measured on RTX 5060 Ti, torch 2.14.1+cu130; `fastforks bench MODEL --size HxW` 
 
 Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 Pro 16 GB (MLX, fp16)](../devices/apple-m1-pro-mlx-16gb.md), [NVIDIA L4](../devices/l4-22gb.md), [NVIDIA L40S](../devices/l40s-44gb.md), [NVIDIA A10](../devices/a10-22gb.md), [NVIDIA A100-SXM4-40GB](../devices/a100-sxm4-40gb.md), [NVIDIA RTX PRO 6000](../devices/rtx-pro-6000-96gb.md), [Jetson Orin Nano Super 8 GB](../devices/jetson-orin-nano-super-8gb.md); [across devices](../benchmarks.md#other-devices).
 
-| model | commercial | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
-|---|---|---|---|
-| [`cellpose-sam`](#cellpose_sam) | yes | 1454 (2048x2048) | 1820 |
-| [`deepforest-bird`](#deepforest) | yes | 9.75, 3.6x | 220, 0.41x |
-| [`deepforest-tree`](#deepforest) | yes | 10.2, 3.5x | 220, 0.41x |
-| [`deim-l-coco`](#dfine) | yes | 4.55, 7.9x ‡ | 194, 0.6x |
-| [`deim-m-coco`](#dfine) | yes | 3.48, 9.0x ‡ | 152, 0.61x |
-| [`deim-n-coco`](#dfine) | yes | 1.78, 13.8x ‡ | 98, 0.79x |
-| [`deim-s-coco`](#dfine) | yes | 2.44, 10.8x ‡ | 130, 0.72x |
-| [`deim-x-coco`](#dfine) | yes | 6.85, 6.0x ‡ | 280, 0.56x |
-| [`detr-r101-coco`](#detr) | yes | 8.76, 9.0x ‡ | 326, 0.51x |
-| [`detr-r50-coco`](#detr) | yes | 7.00, 7.9x ‡ | 290, 0.54x |
-| [`dfine-l-coco`](#dfine) | yes | 4.54, 8.2x ‡ | 194, 0.59x |
-| [`dfine-m-coco`](#dfine) | yes | 3.47, 8.9x ‡ | 152, 0.59x |
-| [`dfine-n-coco`](#dfine) | yes | 1.78, 13.7x ‡ | 98, 0.8x |
-| [`dfine-s-coco`](#dfine) | yes | 2.44, 10.5x ‡ | 130, 0.71x |
-| [`dfine-x-coco`](#dfine) | yes | 6.83, 6.6x ‡ | 280, 0.57x |
-| [`faster-rcnn-r50-fpn-3x-coco`](#rcnn) | yes | 13.3, 3.1x | 392, 0.55x |
-| [`grounding-dino-base`](#grounding_dino) | yes | 94.3, 2.4x ‡ | 1122, 0.36x |
-| [`grounding-dino-tiny`](#grounding_dino) | yes | 72.1, 2.8x ‡ | 926, 0.34x |
-| [`llmdet-base`](#grounding_dino) | yes | 103, 2.2x ‡ | 1564, 0.49x |
-| [`llmdet-large`](#grounding_dino) | yes | 308, 2.8x ‡ | 2168, 0.2x |
-| [`llmdet-tiny`](#grounding_dino) | yes | 80.5, 2.5x ‡ | 1324, 0.48x |
-| [`lw-detr-large-coco`](#lwdetr) | yes | 5.63, 4.0x ‡ | 278, 0.73x |
-| [`lw-detr-medium-coco`](#lwdetr) | yes | 3.82, 6.1x ‡ | 192, 0.7x |
-| [`lw-detr-small-coco`](#lwdetr) | yes | 2.80, 7.1x ‡ | 154, 0.93x |
-| [`lw-detr-tiny-coco`](#lwdetr) | yes | 2.20, 7.5x ‡ | 144, 1.1x |
-| [`lw-detr-xlarge-coco`](#lwdetr) | yes | 9.47, 2.7x ‡ | 412, 0.48x |
-| [`mask-rcnn-r50-fpn-3x-coco`](#rcnn) | yes | 14.9, 2.9x | 412, 0.63x |
-| [`mm-grounding-dino-base`](#grounding_dino) | yes | 103, 2.3x ‡ | 1564, 0.51x |
-| [`mm-grounding-dino-large`](#grounding_dino) | yes | 343, 2.5x ‡ | 3624, 0.34x |
-| [`mm-grounding-dino-tiny`](#grounding_dino) | yes | 72.1, 2.8x ‡ | 928, 0.34x |
-| [`owlv2-b16`](#owlv2) | yes | 23.8, 3.9x ‡ | 488, 0.51x |
-| [`owlv2-l14`](#owlv2) | yes | 110, 1.9x ‡ | 1170, 0.45x |
-| [`rf-detr-l-coco`](#rfdetr) | yes | 4.85, 2.4x | 198, 0.82x |
-| [`rf-detr-m-coco`](#rfdetr) | yes | 3.46, 3.4x | 168, 0.97x |
-| [`rf-detr-n-coco`](#rfdetr) | yes | 2.08, 5.0x | 154, 0.96x |
-| [`rf-detr-s-coco`](#rfdetr) | yes | 2.96, 3.8x | 162, 0.68x |
-| [`rf-detr-seg-2xl-coco`](#rfdetr) | yes | 15.5, 1.6x | 400, 1.1x |
-| [`rf-detr-seg-l-coco`](#rfdetr) | yes | 6.17, 2.5x | 178, 0.36x |
-| [`rf-detr-seg-m-coco`](#rfdetr) | yes | 5.01, 2.9x | 190, 0.45x |
-| [`rf-detr-seg-n-coco`](#rfdetr) | yes | 3.40, 3.8x | 158, 0.53x |
-| [`rf-detr-seg-s-coco`](#rfdetr) | yes | 3.96, 3.3x | 170, 0.45x |
-| [`rf-detr-seg-xl-coco`](#rfdetr) | yes | 9.85, 1.9x | 236, 0.95x |
-| [`rtdetrv2-l-coco`](#rtdetrv2) | yes | 4.55, 6.7x ‡ | 224, 0.54x |
-| [`rtdetrv2-m-coco`](#rtdetrv2) | yes | 3.23, 5.3x ‡ | 210, 0.83x |
-| [`rtdetrv2-ms-coco`](#rtdetrv2) | yes | 3.77, 6.0x ‡ | 212, 0.59x |
-| [`rtdetrv2-s-coco`](#rtdetrv2) | yes | 2.58, 5.5x ‡ | 184, 0.84x |
-| [`rtdetrv2-x-coco`](#rtdetrv2) | yes | 6.78, 5.4x ‡ | 320, 0.54x |
-| [`rtdetrv4-l-coco`](#dfine) | yes | 4.56, 6.2x ‡ | 194, 0.62x |
-| [`rtdetrv4-m-coco`](#dfine) | yes | 3.49, 7.1x ‡ | 152, 0.6x |
-| [`rtdetrv4-s-coco`](#dfine) | yes | 2.46, 8.6x ‡ | 130, 0.67x |
-| [`rtdetrv4-x-coco`](#dfine) | yes | 6.85, 5.0x ‡ | 280, 0.53x |
-| [`rtmdet-l-coco`](#rtmdet) | yes | 4.82, 4.0x ‡ | 302, 0.96x |
-| [`rtmdet-m-coco`](#rtmdet) | yes | 3.73, 3.9x ‡ | 172, 0.87x |
-| [`rtmdet-m-person`](#rtmdet) | yes | 3.38, 4.2x ‡ | 172, 0.87x |
-| [`rtmdet-nano-person`](#rtmdet) | yes | 1.42, 9.1x ‡ | 44, 1.5x |
-| [`rtmdet-s-coco`](#rtmdet) | yes | 2.22, 5.4x ‡ | 112, 1.2x |
-| [`rtmdet-tiny-coco`](#rtmdet) | yes | 2.12, 5.0x ‡ | 80, 1.2x |
-| [`rtmdet-x-coco`](#rtmdet) | yes | 7.90, 3.1x ‡ | 300, 0.58x |
-| [`tatr-detection`](#table_transformer) | yes | 1.74 | 146 |
-| [`tatr-structure`](#table_transformer) | yes | 2.48 | 154 |
-| [`tatr-structure-v1.1`](#table_transformer) | yes | 2.48 | 154 |
-| [`yolox-l`](#yolox) | yes | 4.34, 3.5x ‡ | 250, 0.84x |
-| [`yolox-m`](#yolox) | yes | 2.99, 4.1x ‡ | 176, 1.1x |
-| [`yolox-s`](#yolox) | yes | 1.96, 5.3x ‡ | 108, 1.2x |
-| [`yolox-tiny`](#yolox) | yes | 1.47, 6.6x ‡ | 80, 1.4x |
-| [`yolox-x`](#yolox) | yes | 7.22, 2.4x ‡ | 286, 0.57x |
+Best at their speed, fastest first:
+
+- COCO box AP: [`deim-n-coco`](#dfine) (1.8 ms, 44.4), [`rf-detr-s-coco`](#rfdetr) (3.0 ms, 52.5), [`rtdetrv4-l-coco`](#dfine) (4.6 ms, 55.3), [`rtdetrv4-x-coco`](#dfine) (6.8 ms, 57.9).
+- Instance masks, COCO mask AP: [`rf-detr-seg-s-coco`](#rfdetr) (4.0 ms, 42.8), [`rf-detr-seg-l-coco`](#rfdetr) (6.2 ms, 46.0), [`rf-detr-seg-xl-coco`](#rfdetr) (9.8 ms, 48.1), [`rf-detr-seg-2xl-coco`](#rfdetr) (15.5 ms, 49.4).
+- People only, COCO box AP: [`rtmdet-nano-person`](#rtmdet) (1.4 ms, 36.9), [`rtmdet-m-person`](#rtmdet) (3.4 ms, 60.2).
+
+Objects named in a text: `mm-grounding-dino-*`, `llmdet-*`, `owlv2-*`. Cells: `cellpose-sam`; trees and birds from the air: `deepforest-*`; tables: `tatr-*`. `lw-detr-*` and `yolox-*` were measured on fewer images: their AP (under each model) cannot be compared with this list.
+
+| model | commercial | COCO box AP ↑ | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
+|---|---|---|---|---|
+| [`cellpose-sam`](#cellpose_sam) | yes | – | 1454 (2048x2048) | 1820 |
+| [`deepforest-bird`](#deepforest) | yes | – | 9.75, 3.6x | 220, 0.41x |
+| [`deepforest-tree`](#deepforest) | yes | – | 10.2, 3.5x | 220, 0.41x |
+| [`deim-l-coco`](#dfine) | yes | 54.7 | 4.55, 7.9x ‡ | 194, 0.6x |
+| [`deim-m-coco`](#dfine) | yes | 52.4 | 3.48, 9.0x ‡ | 152, 0.61x |
+| [`deim-n-coco`](#dfine) | yes | 44.4 | 1.78, 13.8x ‡ | 98, 0.79x |
+| [`deim-s-coco`](#dfine) | yes | 49.5 | 2.44, 10.8x ‡ | 130, 0.72x |
+| [`deim-x-coco`](#dfine) | yes | 56.9 | 6.85, 6.0x ‡ | 280, 0.56x |
+| [`detr-r101-coco`](#detr) | yes | 44.0 | 8.76, 9.0x ‡ | 326, 0.51x |
+| [`detr-r50-coco`](#detr) | yes | 43.6 | 7.00, 7.9x ‡ | 290, 0.54x |
+| [`dfine-l-coco`](#dfine) | yes | 54.2 | 4.54, 8.2x ‡ | 194, 0.59x |
+| [`dfine-m-coco`](#dfine) | yes | 52.0 | 3.47, 8.9x ‡ | 152, 0.59x |
+| [`dfine-n-coco`](#dfine) | yes | 43.0 | 1.78, 13.7x ‡ | 98, 0.8x |
+| [`dfine-s-coco`](#dfine) | yes | 49.9 | 2.44, 10.5x ‡ | 130, 0.71x |
+| [`dfine-x-coco`](#dfine) | yes | 56.3 | 6.83, 6.6x ‡ | 280, 0.57x |
+| [`faster-rcnn-r50-fpn-3x-coco`](#rcnn) | yes | 41.6 | 13.3, 3.1x | 392, 0.55x |
+| [`grounding-dino-base`](#grounding_dino) | yes | 57.1 | 94.3, 2.4x ‡ | 1122, 0.36x |
+| [`grounding-dino-tiny`](#grounding_dino) | yes | 51.0 | 72.1, 2.8x ‡ | 926, 0.34x |
+| [`llmdet-base`](#grounding_dino) | yes | – | 103, 2.2x ‡ | 1564, 0.49x |
+| [`llmdet-large`](#grounding_dino) | yes | – | 308, 2.8x ‡ | 2168, 0.2x |
+| [`llmdet-tiny`](#grounding_dino) | yes | – | 80.5, 2.5x ‡ | 1324, 0.48x |
+| [`lw-detr-large-coco`](#lwdetr) | yes | – | 5.63, 4.0x ‡ | 278, 0.73x |
+| [`lw-detr-medium-coco`](#lwdetr) | yes | – | 3.82, 6.1x ‡ | 192, 0.7x |
+| [`lw-detr-small-coco`](#lwdetr) | yes | – | 2.80, 7.1x ‡ | 154, 0.93x |
+| [`lw-detr-tiny-coco`](#lwdetr) | yes | – | 2.20, 7.5x ‡ | 144, 1.1x |
+| [`lw-detr-xlarge-coco`](#lwdetr) | yes | – | 9.47, 2.7x ‡ | 412, 0.48x |
+| [`mask-rcnn-r50-fpn-3x-coco`](#rcnn) | yes | 42.1 | 14.9, 2.9x | 412, 0.63x |
+| [`mm-grounding-dino-base`](#grounding_dino) | yes | 53.0 | 103, 2.3x ‡ | 1564, 0.51x |
+| [`mm-grounding-dino-large`](#grounding_dino) | yes | – | 343, 2.5x ‡ | 3624, 0.34x |
+| [`mm-grounding-dino-tiny`](#grounding_dino) | yes | 51.5 | 72.1, 2.8x ‡ | 928, 0.34x |
+| [`owlv2-b16`](#owlv2) | yes | 46.1 | 23.8, 3.9x ‡ | 488, 0.51x |
+| [`owlv2-l14`](#owlv2) | yes | 47.9 | 110, 1.9x ‡ | 1170, 0.45x |
+| [`rf-detr-l-coco`](#rfdetr) | yes | 56.4 | 4.85, 2.4x | 198, 0.82x |
+| [`rf-detr-m-coco`](#rfdetr) | yes | 54.4 | 3.46, 3.4x | 168, 0.97x |
+| [`rf-detr-n-coco`](#rfdetr) | yes | 48.2 | 2.08, 5.0x | 154, 0.96x |
+| [`rf-detr-s-coco`](#rfdetr) | yes | 52.5 | 2.96, 3.8x | 162, 0.68x |
+| [`rf-detr-seg-2xl-coco`](#rfdetr) | yes | 57.5 | 15.5, 1.6x | 400, 1.1x |
+| [`rf-detr-seg-l-coco`](#rfdetr) | yes | 54.8 | 6.17, 2.5x | 178, 0.36x |
+| [`rf-detr-seg-m-coco`](#rfdetr) | yes | 53.5 | 5.01, 2.9x | 190, 0.45x |
+| [`rf-detr-seg-n-coco`](#rfdetr) | yes | 48.4 | 3.40, 3.8x | 158, 0.53x |
+| [`rf-detr-seg-s-coco`](#rfdetr) | yes | 51.1 | 3.96, 3.3x | 170, 0.45x |
+| [`rf-detr-seg-xl-coco`](#rfdetr) | yes | 56.9 | 9.85, 1.9x | 236, 0.95x |
+| [`rtdetrv2-l-coco`](#rtdetrv2) | yes | 54.5 | 4.55, 6.7x ‡ | 224, 0.54x |
+| [`rtdetrv2-m-coco`](#rtdetrv2) | yes | 49.8 | 3.23, 5.3x ‡ | 210, 0.83x |
+| [`rtdetrv2-ms-coco`](#rtdetrv2) | yes | 52.0 | 3.77, 6.0x ‡ | 212, 0.59x |
+| [`rtdetrv2-s-coco`](#rtdetrv2) | yes | 49.3 | 2.58, 5.5x ‡ | 184, 0.84x |
+| [`rtdetrv2-x-coco`](#rtdetrv2) | yes | 55.5 | 6.78, 5.4x ‡ | 320, 0.54x |
+| [`rtdetrv4-l-coco`](#dfine) | yes | 55.3 | 4.56, 6.2x ‡ | 194, 0.62x |
+| [`rtdetrv4-m-coco`](#dfine) | yes | 53.6 | 3.49, 7.1x ‡ | 152, 0.6x |
+| [`rtdetrv4-s-coco`](#dfine) | yes | 51.5 | 2.46, 8.6x ‡ | 130, 0.67x |
+| [`rtdetrv4-x-coco`](#dfine) | yes | 57.9 | 6.85, 5.0x ‡ | 280, 0.53x |
+| [`rtmdet-l-coco`](#rtmdet) | yes | 52.4 | 4.82, 4.0x ‡ | 302, 0.96x |
+| [`rtmdet-m-coco`](#rtmdet) | yes | 49.1 | 3.73, 3.9x ‡ | 172, 0.87x |
+| [`rtmdet-m-person`](#rtmdet) | yes | – | 3.38, 4.2x ‡ | 172, 0.87x |
+| [`rtmdet-nano-person`](#rtmdet) | yes | – | 1.42, 9.1x ‡ | 44, 1.5x |
+| [`rtmdet-s-coco`](#rtmdet) | yes | 45.4 | 2.22, 5.4x ‡ | 112, 1.2x |
+| [`rtmdet-tiny-coco`](#rtmdet) | yes | 40.5 | 2.12, 5.0x ‡ | 80, 1.2x |
+| [`rtmdet-x-coco`](#rtmdet) | yes | 52.9 | 7.90, 3.1x ‡ | 300, 0.58x |
+| [`tatr-detection`](#table_transformer) | yes | – | 1.74 | 146 |
+| [`tatr-structure`](#table_transformer) | yes | – | 2.48 | 154 |
+| [`tatr-structure-v1.1`](#table_transformer) | yes | – | 2.48 | 154 |
+| [`yolox-l`](#yolox) | yes | – | 4.34, 3.5x ‡ | 250, 0.84x |
+| [`yolox-m`](#yolox) | yes | – | 2.99, 4.1x ‡ | 176, 1.1x |
+| [`yolox-s`](#yolox) | yes | – | 1.96, 5.3x ‡ | 108, 1.2x |
+| [`yolox-tiny`](#yolox) | yes | – | 1.47, 6.6x ‡ | 80, 1.4x |
+| [`yolox-x`](#yolox) | yes | – | 7.22, 2.4x ‡ | 286, 0.57x |
 
 ‡ The original prepares its input on the CPU (resize or crop, then the upload), as its authors' code does. fastforks does this on the GPU, from an image that is already there: part of the speed-up is this step.
 

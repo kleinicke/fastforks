@@ -6,82 +6,93 @@
 
 Input: a rectified left / right image pair. Output: a disparity map (pixels, left view).
 
-Measured on RTX 5060 Ti, torch 2.14.1+cu130; `fastforks bench MODEL --size HxW` measures yours. The summary uses one input, 994x1482: kernels time with its speed-up over the faster original run, and kernels peak reserved memory with its ratio to the smaller original one. Where measured (one variant per family), a variant's table also lists portable under `torch.compile` and the fp16 TensorRT engine of portable ([export](../export.md); memory: the engine's device memory + torch's peak). – = not measured; no kernels = the family has no kernels backend (reason under its table). Reserved memory is the allocator's cache: kernels (CUDA graphs, cuDNN workspaces) can reserve a few percent to some tens of percent more than portable at the same allocated peak. The accuracy column is lower-is-better (ETH3D bad > 1 px (%)).
+Measured on RTX 5060 Ti, torch 2.14.1+cu130; `fastforks bench MODEL --size HxW` measures yours. The summary uses one input, 994x1482: kernels time with its speed-up over the faster original run, and kernels peak reserved memory with its ratio to the smaller original one. Where measured (one variant per family), a variant's table also lists portable under `torch.compile` and the fp16 TensorRT engine of portable ([export](../export.md); memory: the engine's device memory + torch's peak). – = not measured; no kernels = the family has no kernels backend (reason under its table). Reserved memory is the allocator's cache: kernels (CUDA graphs, cuDNN workspaces) can reserve a few percent to some tens of percent more than portable at the same allocated peak.
 
 Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 Pro 16 GB (MLX, fp16)](../devices/apple-m1-pro-mlx-16gb.md), [NVIDIA L4](../devices/l4-22gb.md), [NVIDIA L40S](../devices/l40s-44gb.md), [NVIDIA A10](../devices/a10-22gb.md), [NVIDIA A100-SXM4-40GB](../devices/a100-sxm4-40gb.md), [NVIDIA RTX PRO 6000](../devices/rtx-pro-6000-96gb.md), [Jetson Orin Nano Super 8 GB](../devices/jetson-orin-nano-super-8gb.md); [across devices](../benchmarks.md#other-devices).
 
-| model | commercial | ETH3D bad > 1 px (%) ↓ | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
-|---|---|---|---|---|
-| [`aanet-plus-sceneflow`](#aanet) | yes | 18.50 | 77.5, 2.5x | 922, 0.24x |
-| [`aanet-sceneflow`](#aanet) | yes | 14.64 | 75.9, 2.3x | 866, 0.77x |
-| [`bridgedepth-rvc-pretrain`](#bridgedepth) | no | 1.22 ? | 355, 1.3x | 2322, 0.73x |
-| [`bridgedepth-sf`](#bridgedepth) | no | 1.24 | 350, 1.3x | 2270, 0.73x |
-| [`c-fast-foundationstereo`](#c_foundationstereo) (max_disp 192, valid_iters 8) | yes | 2.20 | 135 | 1242 |
-| [`c-foundationstereo-s`](#c_foundationstereo) | yes | 1.24 | 1300 | 3648 |
-| [`cas-gwcnet-c-sceneflow`](#cas_gwcnet) | yes | 7.85 | 153, 2.5x | 1656, 0.56x |
-| [`cas-gwcnet-gc-sceneflow`](#cas_gwcnet) | yes | 8.09 | 180 | 2250 |
-| [`cfnet-sceneflow`](#cfnet) | yes | 5.60 | 143 | 1390 |
-| [`crestereo-eth3d`](#crestereo) | yes | 1.39 † | 229, 7.0x | 732, 0.42x |
-| [`defom-stereo-vitl-sceneflow`](#defom_stereo) | no | 2.44 | 617 | 3696 |
-| [`dlnr-middlebury`](#dlnr) | yes | 34.38 | 213, 2.8x | 962, 0.27x |
-| [`dlnr-sceneflow`](#dlnr) | yes | 30.27 | 214, 2.8x | 1606, 0.45x |
-| [`fast-acvnet-generalization`](#fast_acvnet) | yes | 6.51 | 36.1 | 670 |
-| [`fast-acvnet-kitti12`](#fast_acvnet) | yes | 19.06 | 36.1 | 670 |
-| [`fast-acvnet-kitti15`](#fast_acvnet) | yes | 17.59 | 36.1 | 670 |
-| [`fast-acvnet-plus-generalization`](#fast_acvnet) | yes | 6.20 | 38.6 | 654 |
-| [`fast-acvnet-plus-kitti12`](#fast_acvnet) | yes | 21.62 | 38.6 | 654 |
-| [`fast-acvnet-plus-kitti15`](#fast_acvnet) | yes | 21.63 | 38.6 | 654 |
-| [`fast-acvnet-plus-sceneflow`](#fast_acvnet) | yes | 12.62 | 38.6 | 654 |
-| [`fast-acvnet-sceneflow`](#fast_acvnet) | yes | 8.43 | 36.2 | 670 |
-| [`fast-foundationstereo`](#c_foundationstereo) (max_disp 192, valid_iters 8) | no | 1.72 | 135 | 1242 |
-| [`foundationstereo-vit-l`](#foundationstereo) | no | 0.65 ? | 1438, 2.9x | 3806, 0.43x |
-| [`foundationstereo-vit-s`](#foundationstereo) | no | 1.10 ? | 1114, 3.2x | 2794, 0.38x |
-| [`great-igev-eth3d`](#great_igev) | yes | 0.49 † | 393 | 1730 |
-| [`great-igev-kitti`](#great_igev) | yes | 23.36 | 391 | 1732 |
-| [`great-igev-middlebury`](#great_igev) (max_disp 768) | yes | 27.53 ? | 579 | 2628 |
-| [`great-igev-sceneflow`](#great_igev) | yes | 4.44 | 392 | 1730 |
-| [`gwcnet-g-sceneflow`](#gwcnet) | yes | 9.59 | 131, 2.7x | 1816, 0.34x |
-| [`gwcnet-gc-sceneflow`](#gwcnet) | yes | 10.96 | 149 | 1956 |
-| [`hitnet-eth3d`](#hitnet) | yes | 0.93 † | 22.8 | 754 |
-| [`hitnet-middlebury-d400`](#hitnet) | yes | 7.07 | 49.0 | 1600 |
-| [`igev-plusplus-eth3d`](#igev_plusplus) | yes | 0.50 † | 383 | 1510 |
-| [`igev-plusplus-kitti12`](#igev_plusplus) | yes | 26.78 | 385 | 1510 |
-| [`igev-plusplus-kitti15`](#igev_plusplus) | yes | 25.50 | 384 | 1510 |
-| [`igev-plusplus-middlebury`](#igev_plusplus) | yes | 18.46 ? | 384 | 1510 |
-| [`igev-plusplus-sceneflow`](#igev_plusplus) | yes | 4.66 | 384 | 1510 |
-| [`igev-stereo-eth3d`](#igev_stereo) | yes | 0.56 † | 281, 3.4x | 1168, 0.6x |
-| [`igev-stereo-kitti12`](#igev_stereo) | yes | 26.02 | 281, 3.4x | 1168, 0.6x |
-| [`igev-stereo-kitti15`](#igev_stereo) | yes | 24.63 | 281, 3.4x | 1168, 0.6x |
-| [`igev-stereo-middlebury`](#igev_stereo) | yes | 19.80 ? | 281, 3.4x | 1168, 0.6x |
-| [`igev-stereo-sceneflow`](#igev_stereo) | yes | 4.04 | 280, 3.4x | 1168, 0.6x |
-| [`las2-h`](#las2) | yes | 2.14 ? | 53.6 | 960 |
-| [`las2-l`](#las2) | yes | 2.24 ? | 30.1 | 362 |
-| [`las2-m`](#las2) | yes | 2.98 ? | 18.1 | 336 |
-| [`las2-s`](#las2) | yes | 4.10 ? | 14.3 | 320 |
-| [`mocha-v1-sceneflow`](#mocha_stereo) | yes | 4.35 | 451, 3.2x | 1676, 0.42x |
-| [`mocha-v2-sceneflow`](#mocha_stereo) | yes | 3.82 | 446, 2.9x | 1674, 0.42x |
-| [`monster-mix-all`](#monster) | no | 1.25 † | 623 | 2200 |
-| [`monster-plusplus-mix-all`](#monster_plusplus) | no | 1.08 ? | 635, 6.8x | 2198, 0.34x |
-| [`monster-sceneflow`](#monster) | no | 1.34 | 624 | 2200 |
-| [`nmrf-sceneflow`](#nmrf) | yes | 3.81 | 164, 1.9x | 924, 0.45x |
-| [`psmnet-sceneflow`](#psmnet) | yes | 15.13 | 140 | 1960 |
-| [`raft-stereo-eth3d`](#raft_stereo) | yes | 2.61 † | 275 | 738 |
-| [`raft-stereo-middlebury`](#raft_stereo) | yes | 2.79 | 274 | 758 |
-| [`raft-stereo-sceneflow`](#raft_stereo) | yes | 2.60 | 274 | 758 |
-| [`rt-monster-plusplus-mix-all`](#rt_monster_plusplus) | no | 2.05 ? | 48.2 | 954 |
-| [`s2m2-l`](#s2m2) | no | 0.82 ? | 376, 2.7x | 1568, 0.38x |
-| [`s2m2-m`](#s2m2) | no | 0.95 ? | 248, 2.7x | 1162, 0.4x |
-| [`s2m2-s`](#s2m2) | no | 1.10 ? | 113, 3.1x | 820, 0.41x |
-| [`s2m2-xl`](#s2m2) | no | 0.52 ? | 682, 2.6x | 2274, 0.37x |
-| [`selective-igev-eth3d-finetune`](#selective_igev) | yes | 0.32 † | 340 | 1194 |
-| [`selective-igev-eth3d-train`](#selective_igev) | yes | 0.78 † | 341, 4.3x | 1172, 0.54x |
-| [`selective-igev-kitti12`](#selective_igev) | yes | 24.07 | 341, 4.3x | 1172, 0.54x |
-| [`selective-igev-kitti15`](#selective_igev) | yes | 24.26 | 341, 4.3x | 1172, 0.54x |
-| [`selective-igev-middlebury-finetune`](#selective_igev) | yes | 24.24 | 341, 4.3x | 1172, 0.54x |
-| [`selective-igev-middlebury-train`](#selective_igev) | yes | 10.25 | 341, 4.3x | 1172, 0.54x |
-| [`selective-igev-sceneflow`](#selective_igev) | yes | 6.06 | 341, 4.3x | 1172, 0.54x |
-| [`waft-stereo-b`](#waft_stereo) | no | 0.74 ? | 269, 4.2x | 1518, 0.26x |
-| [`waft-stereo-s`](#waft_stereo) | yes | 0.95 ? | 196, 3.5x | 1050, 0.31x |
+Best at their speed, fastest first:
+
+- ETH3D bad > 1 px (%): [`las2-m`](#las2) (18.1 ms, 2.98), [`las2-l`](#las2) (30.1 ms, 2.24), [`las2-h`](#las2) (53.6 ms, 2.14), [`waft-stereo-s`](#waft_stereo) (195.7 ms, 0.95).
+  - Better at their speed, not for commercial use: [`fast-foundationstereo`](#c_foundationstereo) (134.8 ms, 1.72), [`waft-stereo-b`](#waft_stereo) (269.0 ms, 0.74), [`foundationstereo-vit-l`](#foundationstereo) (1438.4 ms, 0.65).
+  - Better at their speed, but training data not stated: [`rt-monster-plusplus-mix-all`](#rt_monster_plusplus) (48.2 ms, 2.05, non-commercial), [`s2m2-s`](#s2m2) (113.5 ms, 1.10, non-commercial), [`s2m2-xl`](#s2m2) (681.9 ms, 0.52, non-commercial).
+- Middlebury half size bad > 2 px (%): [`las2-m`](#las2) (18.1 ms, 11.24), [`las2-h`](#las2) (53.6 ms, 9.27), [`waft-stereo-s`](#waft_stereo) (195.7 ms, 4.77), [`c-foundationstereo-s`](#c_foundationstereo) (1300.0 ms, 3.87).
+  - Better at their speed, not for commercial use: [`fast-foundationstereo`](#c_foundationstereo) (134.8 ms, 7.17), [`waft-stereo-b`](#waft_stereo) (269.0 ms, 3.38), [`foundationstereo-vit-l`](#foundationstereo) (1438.4 ms, 2.48).
+  - Better at their speed, but training data not stated: [`s2m2-s`](#s2m2) (113.5 ms, 3.24, non-commercial), [`s2m2-l`](#s2m2) (375.8 ms, 2.85, non-commercial), [`s2m2-xl`](#s2m2) (681.9 ms, 2.33, non-commercial).
+
+ETH3D has small grey images, Middlebury large indoor photos with fine detail.
+
+| model | commercial | ETH3D bad > 1 px (%) ↓ | Middlebury half size bad > 2 px (%) ↓ | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
+|---|---|---|---|---|---|
+| [`aanet-plus-sceneflow`](#aanet) | yes | 18.50 | 29.86 | 77.5, 2.5x | 922, 0.24x |
+| [`aanet-sceneflow`](#aanet) | yes | 14.64 | 32.16 | 75.9, 2.3x | 866, 0.77x |
+| [`bridgedepth-rvc-pretrain`](#bridgedepth) | no | 1.22 | 6.37 | 355, 1.3x | 2322, 0.73x |
+| [`bridgedepth-sf`](#bridgedepth) | no | 1.24 | 10.00 | 350, 1.3x | 2270, 0.73x |
+| [`c-fast-foundationstereo`](#c_foundationstereo) (max_disp 192, valid_iters 8) | yes | 2.20 | 7.82 | 135 | 1242 |
+| [`c-foundationstereo-s`](#c_foundationstereo) | yes | 1.24 | 3.87 | 1300 | 3648 |
+| [`cas-gwcnet-c-sceneflow`](#cas_gwcnet) | yes | 7.85 | 30.07 | 153, 2.5x | 1656, 0.56x |
+| [`cas-gwcnet-gc-sceneflow`](#cas_gwcnet) | yes | 8.09 | 23.83 | 180 | 2250 |
+| [`cfnet-sceneflow`](#cfnet) | yes | 5.60 | 21.32 | 143 | 1390 |
+| [`crestereo-eth3d`](#crestereo) | yes | 1.39 † | 4.86 † | 229, 7.0x | 732, 0.42x |
+| [`defom-stereo-vitl-sceneflow`](#defom_stereo) | no | 2.44 | 6.02 | 617 | 3696 |
+| [`dlnr-middlebury`](#dlnr) | yes | 34.38 | 7.18 † | 213, 2.8x | 962, 0.27x |
+| [`dlnr-sceneflow`](#dlnr) | yes | 30.27 | 11.42 | 214, 2.8x | 1606, 0.45x |
+| [`fast-acvnet-generalization`](#fast_acvnet) | yes | 6.51 | 18.60 | 36.1 | 670 |
+| [`fast-acvnet-kitti12`](#fast_acvnet) | yes | 19.06 | 28.21 | 36.1 | 670 |
+| [`fast-acvnet-kitti15`](#fast_acvnet) | yes | 17.59 | 28.69 | 36.1 | 670 |
+| [`fast-acvnet-plus-generalization`](#fast_acvnet) | yes | 6.20 | 18.69 | 38.6 | 654 |
+| [`fast-acvnet-plus-kitti12`](#fast_acvnet) | yes | 21.62 | 29.87 | 38.6 | 654 |
+| [`fast-acvnet-plus-kitti15`](#fast_acvnet) | yes | 21.63 | 28.09 | 38.6 | 654 |
+| [`fast-acvnet-plus-sceneflow`](#fast_acvnet) | yes | 12.62 | 33.29 | 38.6 | 654 |
+| [`fast-acvnet-sceneflow`](#fast_acvnet) | yes | 8.43 | 25.55 | 36.2 | 670 |
+| [`fast-foundationstereo`](#c_foundationstereo) (max_disp 192, valid_iters 8) | no | 1.72 | 7.17 | 135 | 1242 |
+| [`foundationstereo-vit-l`](#foundationstereo) | no | 0.65 | 2.48 | 1438, 2.9x | 3806, 0.43x |
+| [`foundationstereo-vit-s`](#foundationstereo) | no | 1.10 | 3.30 | 1114, 3.2x | 2794, 0.38x |
+| [`great-igev-eth3d`](#great_igev) | yes | 0.49 † | 11.21 ? | 393 | 1730 |
+| [`great-igev-kitti`](#great_igev) | yes | 23.36 | 18.00 | 391 | 1732 |
+| [`great-igev-middlebury`](#great_igev) (max_disp 768) | yes | 27.53 ? | 4.14 † | 579 | 2628 |
+| [`great-igev-sceneflow`](#great_igev) | yes | 4.44 | 11.16 | 392 | 1730 |
+| [`gwcnet-g-sceneflow`](#gwcnet) | yes | 9.59 | 25.84 | 131, 2.7x | 1816, 0.34x |
+| [`gwcnet-gc-sceneflow`](#gwcnet) | yes | 10.96 | 25.63 | 149 | 1956 |
+| [`hitnet-eth3d`](#hitnet) | yes | 0.93 † | 17.27 | 22.8 | 754 |
+| [`hitnet-middlebury-d400`](#hitnet) | yes | 7.07 | 7.51 † | 49.0 | 1600 |
+| [`igev-plusplus-eth3d`](#igev_plusplus) | yes | 0.50 † | 10.60 | 383 | 1510 |
+| [`igev-plusplus-kitti12`](#igev_plusplus) | yes | 26.78 | 21.25 | 385 | 1510 |
+| [`igev-plusplus-kitti15`](#igev_plusplus) | yes | 25.50 | 20.69 | 384 | 1510 |
+| [`igev-plusplus-middlebury`](#igev_plusplus) | yes | 18.46 ? | 4.79 † | 384 | 1510 |
+| [`igev-plusplus-sceneflow`](#igev_plusplus) | yes | 4.66 | 10.56 | 384 | 1510 |
+| [`igev-stereo-eth3d`](#igev_stereo) | yes | 0.56 † | 11.90 ? | 281, 3.4x | 1168, 0.6x |
+| [`igev-stereo-kitti12`](#igev_stereo) | yes | 26.02 | 17.33 | 281, 3.4x | 1168, 0.6x |
+| [`igev-stereo-kitti15`](#igev_stereo) | yes | 24.63 | 19.32 | 281, 3.4x | 1168, 0.6x |
+| [`igev-stereo-middlebury`](#igev_stereo) | yes | 19.80 ? | 5.48 † | 281, 3.4x | 1168, 0.6x |
+| [`igev-stereo-sceneflow`](#igev_stereo) | yes | 4.04 | 11.93 | 280, 3.4x | 1168, 0.6x |
+| [`las2-h`](#las2) | yes | 2.14 | 9.27 | 53.6 | 960 |
+| [`las2-l`](#las2) | yes | 2.24 | 11.85 | 30.1 | 362 |
+| [`las2-m`](#las2) | yes | 2.98 | 11.24 | 18.1 | 336 |
+| [`las2-s`](#las2) | yes | 4.10 | 16.18 | 14.3 | 320 |
+| [`mocha-v1-sceneflow`](#mocha_stereo) | yes | 4.35 | 9.56 | 451, 3.2x | 1676, 0.42x |
+| [`mocha-v2-sceneflow`](#mocha_stereo) | yes | 3.82 | 10.77 | 446, 2.9x | 1674, 0.42x |
+| [`monster-mix-all`](#monster) | no | 1.25 † | 7.84 † | 623 | 2200 |
+| [`monster-plusplus-mix-all`](#monster_plusplus) | no | 1.08 ? | 3.75 ? | 635, 6.8x | 2198, 0.34x |
+| [`monster-sceneflow`](#monster) | no | 1.34 | 10.16 | 624 | 2200 |
+| [`nmrf-sceneflow`](#nmrf) | yes | 3.81 | 13.35 | 164, 1.9x | 924, 0.45x |
+| [`psmnet-sceneflow`](#psmnet) | yes | 15.13 | 36.07 | 140 | 1960 |
+| [`raft-stereo-eth3d`](#raft_stereo) | yes | 2.61 † | 11.98 ? | 275 | 738 |
+| [`raft-stereo-middlebury`](#raft_stereo) | yes | 2.79 | 7.21 † | 274 | 758 |
+| [`raft-stereo-sceneflow`](#raft_stereo) | yes | 2.60 | 11.23 | 274 | 758 |
+| [`rt-monster-plusplus-mix-all`](#rt_monster_plusplus) | no | 2.05 ? | 11.02 ? | 48.2 | 954 |
+| [`s2m2-l`](#s2m2) | no | 0.82 ? | 2.85 ? | 376, 2.7x | 1568, 0.38x |
+| [`s2m2-m`](#s2m2) | no | 0.95 ? | 3.28 ? | 248, 2.7x | 1162, 0.4x |
+| [`s2m2-s`](#s2m2) | no | 1.10 ? | 3.24 ? | 113, 3.1x | 820, 0.41x |
+| [`s2m2-xl`](#s2m2) | no | 0.52 ? | 2.33 ? | 682, 2.6x | 2274, 0.37x |
+| [`selective-igev-eth3d-finetune`](#selective_igev) | yes | 0.32 † | 12.34 | 340 | 1194 |
+| [`selective-igev-eth3d-train`](#selective_igev) | yes | 0.78 † | 8.01 | 341, 4.3x | 1172, 0.54x |
+| [`selective-igev-kitti12`](#selective_igev) | yes | 24.07 | 20.09 | 341, 4.3x | 1172, 0.54x |
+| [`selective-igev-kitti15`](#selective_igev) | yes | 24.26 | 19.64 | 341, 4.3x | 1172, 0.54x |
+| [`selective-igev-middlebury-finetune`](#selective_igev) | yes | 24.24 | 5.67 † | 341, 4.3x | 1172, 0.54x |
+| [`selective-igev-middlebury-train`](#selective_igev) | yes | 10.25 | 5.99 † | 341, 4.3x | 1172, 0.54x |
+| [`selective-igev-sceneflow`](#selective_igev) | yes | 6.06 | 11.80 | 341, 4.3x | 1172, 0.54x |
+| [`waft-stereo-b`](#waft_stereo) | no | 0.74 | 3.38 | 269, 4.2x | 1518, 0.26x |
+| [`waft-stereo-s`](#waft_stereo) | yes | 0.95 | 4.77 | 196, 3.5x | 1050, 0.31x |
 
 † trained or fine-tuned on this dataset's public images; not a zero-shot result.
 
@@ -176,7 +187,7 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 - Weights licence: CC-BY-NC-4.0
 - Licence evidence: <https://github.com/aeolusguan/BridgeDepth/blob/9a231601e6981d3536fa6a78ebaccebc1edb99a4/README.md#L40>
 - Training data: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa)
-  - `bridgedepth-rvc-pretrain`: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), NVIDIA Falling Things (FAT), CREStereo synthetic stereo dataset (Megvii), TartanAir, MPI Sintel stereo, not stated by the authors (configs/rvc_pretrain.yaml: Scene Flow, Falling Things, CREStereo, TartanAir, CARLA high-res, Sintel, Virtual KITTI 2 (started from l_sf, Scene Flow); README recommends it for in-the-wild use)
+  - `bridgedepth-rvc-pretrain`: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), NVIDIA Falling Things (FAT), CREStereo synthetic stereo dataset (Megvii), TartanAir, HR-VS (high-resolution virtual stereo, Yang et al. CVPR 2019), MPI Sintel stereo, Virtual KITTI 2 (Naver Labs Europe, synthetic) (configs/rvc_pretrain.yaml: Scene Flow, Falling Things, CREStereo, TartanAir, CARLA high-res, Sintel, Virtual KITTI 2 (started from l_sf, Scene Flow); README recommends it for in-the-wild use)
 - Licence note: The weights embed Depth Anything V2 weights released under CC-BY-NC-4.0, so they are non-commercial even though the code is MIT.
 - Options: `cuda_graphs` = True (speed only)
 - Kernel libraries: `fastbb`, `torch_ln`, `dpt_fused`, `fvm_conv`, `cudnn_hacc`, `flash_hacc`, `dw_conv`, `torch_resize`
@@ -209,9 +220,9 @@ Use all 15 trainingH pairs with a shared centre crop and edge padding. Score val
 | `bridgedepth-sf` | ETH3D two-view train, bad > 1 px % / EPE | 1.25 / 0.230 | 1.25 / 0.229 | fails (RuntimeError: invalid dtype for bias - should match query's dtype) | 1.24 / 0.229 | 1.25 / 0.230 | 1.24 / 0.229 |  |  |
 | `bridgedepth-sf` | Middlebury 2014 trainingH, bad > 2 px % / EPE | 9.97 / 2.111 | 9.99 / 2.109 | fails (RuntimeError: invalid dtype for bias - should match query's dtype) | 10.00 / 2.111 | 9.97 / 2.112 | 10.00 / 2.109 |  |  |
 | `bridgedepth-sf` | Middlebury 2014 trainingH, fixed 375 x 1242, bad > 2 px % / EPE |  |  |  |  | 6.46 / 1.774 |  | 6.46 / 1.774 |  |
-| `bridgedepth-rvc-pretrain` | ETH3D two-view train, bad > 1 px % / EPE | 1.22 / 0.191 | 1.22 / 0.192 | fails (RuntimeError: invalid dtype for bias - should match query's dtype) | 1.22 / 0.191 | 1.22 / 0.191 | 1.22 / 0.191 |  | possibly in the training data |
-| `bridgedepth-rvc-pretrain` | Middlebury 2014 trainingH, bad > 2 px % / EPE | 6.35 / 0.950 | 6.35 / 0.948 | fails (RuntimeError: invalid dtype for bias - should match query's dtype) | 6.38 / 0.953 | 6.35 / 0.950 | 6.37 / 0.952 |  | possibly in the training data |
-| `bridgedepth-rvc-pretrain` | Middlebury 2014 trainingH, fixed 375 x 1242, bad > 2 px % / EPE |  |  |  |  | 3.40 / 0.889 |  | 3.40 / 0.889 | possibly in the training data |
+| `bridgedepth-rvc-pretrain` | ETH3D two-view train, bad > 1 px % / EPE | 1.22 / 0.191 | 1.22 / 0.192 | fails (RuntimeError: invalid dtype for bias - should match query's dtype) | 1.22 / 0.191 | 1.22 / 0.191 | 1.22 / 0.191 |  |  |
+| `bridgedepth-rvc-pretrain` | Middlebury 2014 trainingH, bad > 2 px % / EPE | 6.35 / 0.950 | 6.35 / 0.948 | fails (RuntimeError: invalid dtype for bias - should match query's dtype) | 6.38 / 0.953 | 6.35 / 0.950 | 6.37 / 0.952 |  |  |
+| `bridgedepth-rvc-pretrain` | Middlebury 2014 trainingH, fixed 375 x 1242, bad > 2 px % / EPE |  |  |  |  | 3.40 / 0.889 |  | 3.40 / 0.889 |  |
 
 Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 468fba10, 2026-11-05; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 468fba10 / 938a6cc7, 2026-11-05 to 2026-11-19; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 468fba10, 2026-11-05; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 938a6cc7, 2026-11-19.
 
@@ -726,7 +737,7 @@ Commercial use: **no** (code: LicenseRef-NVIDIA-Source-Code-License-NC AND Apach
 - Code licence: LicenseRef-NVIDIA-Source-Code-License-NC AND Apache-2.0 (noncommercial); files: `LICENSE`
 - Weights licence: LicenseRef-NVIDIA-Source-Code-License-NC
 - Licence evidence: <https://github.com/NVlabs/FoundationStereo/blob/6e8806816b533e4d13ddbb95ffa907b797060a62/readme.md#L158>
-- Training data: Foundation Stereo Dataset (FSD, synthetic, NVIDIA) plus SceneFlow, Falling Things, Sintel, CREStereo, InStereo2K and others; no per-dataset terms checked
+- Training data: Foundation Stereo Dataset (FSD, NVIDIA synthetic), Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), MPI Sintel stereo, CREStereo synthetic stereo dataset (Megvii), NVIDIA Falling Things (FAT), InStereo2K, Virtual KITTI 2 (Naver Labs Europe, synthetic) (the paper (arXiv 2501.09898, section 4.1) lists these seven sets for the foundation model; none holds ETH3D, Middlebury or KITTI images)
 - Licence note: Code and weights are under the NVIDIA Source Code License-NC (non-commercial research use only). Our kernels for this family count as derived work and inherit the NC limit; the family ships in fastforks-nc.
 - Options: `iters` = 32 (>= 1)
 - Kernel libraries: `fs`, `cudnn_hacc`, `fvm_conv`, `flash_hacc`, `stereo_ops`, `gru_conv`, `dpt_fused`, `torch_ln`, `dw_conv`, `torch_resize`
@@ -746,10 +757,10 @@ Original = the original code named under Details, same checkpoint and protocol.
 
 | variant | dataset | original fp32 | original fp16 | portable | portable fp32 | kernels | note |
 |---|---|---|---|---|---|---|---|
-| `foundationstereo-vit-l` | ETH3D two-view train, bad > 1 px % / EPE | 0.65 / 0.168 | 0.65 / 0.168 | 0.65 / 0.168 | 0.65 / 0.168 | 0.65 / 0.168 | possibly in the training data |
-| `foundationstereo-vit-l` | Middlebury 2014 trainingH, bad > 2 px % / EPE | 2.48 / 0.562 | 2.48 / 0.561 | 2.47 / 0.561 | 2.49 / 0.562 | 2.48 / 0.561 | possibly in the training data |
-| `foundationstereo-vit-s` | ETH3D two-view train, bad > 1 px % / EPE | 1.10 / 0.202 | 1.10 / 0.202 | 1.10 / 0.202 | 1.10 / 0.202 | 1.10 / 0.202 | possibly in the training data |
-| `foundationstereo-vit-s` | Middlebury 2014 trainingH, bad > 2 px % / EPE | 3.32 / 0.679 | 3.32 / 0.681 | 3.32 / 0.680 | 3.32 / 0.679 | 3.30 / 0.680 | possibly in the training data |
+| `foundationstereo-vit-l` | ETH3D two-view train, bad > 1 px % / EPE | 0.65 / 0.168 | 0.65 / 0.168 | 0.65 / 0.168 | 0.65 / 0.168 | 0.65 / 0.168 |  |
+| `foundationstereo-vit-l` | Middlebury 2014 trainingH, bad > 2 px % / EPE | 2.48 / 0.562 | 2.48 / 0.561 | 2.47 / 0.561 | 2.49 / 0.562 | 2.48 / 0.561 |  |
+| `foundationstereo-vit-s` | ETH3D two-view train, bad > 1 px % / EPE | 1.10 / 0.202 | 1.10 / 0.202 | 1.10 / 0.202 | 1.10 / 0.202 | 1.10 / 0.202 |  |
+| `foundationstereo-vit-s` | Middlebury 2014 trainingH, bad > 2 px % / EPE | 3.32 / 0.679 | 3.32 / 0.681 | 3.32 / 0.680 | 3.32 / 0.679 | 3.30 / 0.680 |  |
 
 Measured on NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 468fba10, 2026-11-05.
 
@@ -1207,14 +1218,14 @@ Use all 15 trainingH pairs with a shared centre crop and edge padding. Score val
 
 | variant | dataset | original fp32 | original fp16 | original half | portable | portable fp32 | kernels | TensorRT | note |
 |---|---|---|---|---|---|---|---|---|---|
-| `las2-s` | ETH3D two-view train, bad > 1 px % / EPE | 4.10 / 0.382 | 4.10 / 0.382 | 4.10 / 0.383 | 4.10 / 0.382 | 4.10 / 0.382 | 4.10 / 0.383 |  | possibly in the training data |
-| `las2-s` | Middlebury 2014 trainingH, bad > 2 px % / EPE | 16.19 / 3.464 | 16.18 / 3.460 | 16.19 / 3.462 | 16.18 / 3.460 | 16.19 / 3.464 | 16.18 / 3.461 |  | possibly in the training data |
-| `las2-m` | ETH3D two-view train, bad > 1 px % / EPE | 2.97 / 0.310 | 2.97 / 0.310 | 2.97 / 0.310 | 2.97 / 0.310 | 2.98 / 0.310 | 2.98 / 0.310 |  | possibly in the training data |
-| `las2-m` | Middlebury 2014 trainingH, bad > 2 px % / EPE | 11.24 / 2.324 | 11.23 / 2.324 | 11.26 / 2.325 | 11.23 / 2.324 | 11.24 / 2.324 | 11.24 / 2.324 |  | possibly in the training data |
-| `las2-l` | ETH3D two-view train, bad > 1 px % / EPE | 2.24 / 0.268 | 2.24 / 0.268 | 4.57 / 0.389 | 2.24 / 0.268 | 2.24 / 0.268 | 2.24 / 0.268 |  | possibly in the training data |
-| `las2-l` | Middlebury 2014 trainingH, bad > 2 px % / EPE | 11.87 / 2.615 | 11.85 / 2.614 | 17.75 / 3.202 | 11.85 / 2.614 | 11.87 / 2.615 | 11.85 / 2.614 |  | possibly in the training data |
-| `las2-h` | ETH3D two-view train, bad > 1 px % / EPE | 2.14 / 0.258 | 2.14 / 0.258 | 5.54 / 0.338 | 2.13 / 0.258 | 2.14 / 0.258 | 2.14 / 0.258 |  | possibly in the training data |
-| `las2-h` | Middlebury 2014 trainingH, bad > 2 px % / EPE | 9.27 / 2.141 | 9.28 / 2.141 | 12.62 / 2.546 | 9.27 / 2.141 | 9.27 / 2.141 | 9.27 / 2.141 |  | possibly in the training data |
+| `las2-s` | ETH3D two-view train, bad > 1 px % / EPE | 4.10 / 0.382 | 4.10 / 0.382 | 4.10 / 0.383 | 4.10 / 0.382 | 4.10 / 0.382 | 4.10 / 0.383 |  |  |
+| `las2-s` | Middlebury 2014 trainingH, bad > 2 px % / EPE | 16.19 / 3.464 | 16.18 / 3.460 | 16.19 / 3.462 | 16.18 / 3.460 | 16.19 / 3.464 | 16.18 / 3.461 |  |  |
+| `las2-m` | ETH3D two-view train, bad > 1 px % / EPE | 2.97 / 0.310 | 2.97 / 0.310 | 2.97 / 0.310 | 2.97 / 0.310 | 2.98 / 0.310 | 2.98 / 0.310 |  |  |
+| `las2-m` | Middlebury 2014 trainingH, bad > 2 px % / EPE | 11.24 / 2.324 | 11.23 / 2.324 | 11.26 / 2.325 | 11.23 / 2.324 | 11.24 / 2.324 | 11.24 / 2.324 |  |  |
+| `las2-l` | ETH3D two-view train, bad > 1 px % / EPE | 2.24 / 0.268 | 2.24 / 0.268 | 4.57 / 0.389 | 2.24 / 0.268 | 2.24 / 0.268 | 2.24 / 0.268 |  |  |
+| `las2-l` | Middlebury 2014 trainingH, bad > 2 px % / EPE | 11.87 / 2.615 | 11.85 / 2.614 | 17.75 / 3.202 | 11.85 / 2.614 | 11.87 / 2.615 | 11.85 / 2.614 |  |  |
+| `las2-h` | ETH3D two-view train, bad > 1 px % / EPE | 2.14 / 0.258 | 2.14 / 0.258 | 5.54 / 0.338 | 2.13 / 0.258 | 2.14 / 0.258 | 2.14 / 0.258 |  |  |
+| `las2-h` | Middlebury 2014 trainingH, bad > 2 px % / EPE | 9.27 / 2.141 | 9.28 / 2.141 | 12.62 / 2.546 | 9.27 / 2.141 | 9.27 / 2.141 | 9.27 / 2.141 |  |  |
 | `las2-h` | Middlebury 2014 trainingH, fixed 375 x 1242, bad > 2 px % / EPE |  |  |  | 6.26 / 1.748 |  |  | 6.22 / 1.747 | possibly in the training data |
 
 Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 11abf708 / 468fba10, 2026-11-05 to 2026-11-19; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 468fba10, 2026-11-05; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 468fba10, 2026-11-05; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 11abf708, 2026-11-19.
@@ -1837,7 +1848,7 @@ Commercial use: `waft-stereo-s`: yes; `waft-stereo-b`: **no** (weights: CC-BY-NC
 - Weights licence: BSD-3-Clause
   - `waft-stereo-b`: CC-BY-NC-4.0
 - Licence evidence: https://github.com/princeton-vl/WAFT-Stereo/blob/c534320860f4bbb2c0df896e3ccb95de49284aec/LICENSE; vendored files (net/*.py) checked against c534320: none carries an NVIDIA or FoundationStereo header, original only credits FoundationStereo in its README, so BSD-3-Clause holds
-- Training data: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), not stated by the authors (SceneFlow, TartanAir, CREStereo, Falling Things, Sintel, Virtual KITTI 2, UnrealStereo4K, WMGStereo, CARLA, Spring, TartanGround, FSD (configs/SynLarge/*.yaml); only SceneFlow is in datasets.toml)
+- Training data: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), TartanAir, CREStereo synthetic stereo dataset (Megvii), NVIDIA Falling Things (FAT), MPI Sintel stereo, Virtual KITTI 2 (Naver Labs Europe, synthetic), UnrealStereo4K (SMD-Nets, synthetic), WMGStereo-150k (Princeton, synthetic), HR-VS (high-resolution virtual stereo, Yang et al. CVPR 2019), Spring (scene flow / optical flow / stereo, University of Stuttgart), TartanGround (synthetic), Foundation Stereo Dataset (FSD, NVIDIA synthetic) (all twelve synthetic sets of upstream's configs/SynLarge/*.yaml; none holds ETH3D, Middlebury or KITTI images)
 - Licence note: WAFT-Stereo-B is labelled CC-BY-NC-4.0 conservatively although the Hugging Face card says BSD-3-Clause: the checkpoint embeds a fine-tuned Depth Anything V2 ViT-B whose original weights are CC-BY-NC-4.0.
 - Licence note: Both checkpoints were trained on data that includes NVIDIA's FSD dataset, whose terms for commercial use of trained models are unclear; the status does not depend on the training data.
 - Options: `cuda_graphs` = True (speed only)
@@ -1863,11 +1874,11 @@ All 200 KITTI 2015 training pairs, padded on the right and bottom. D1 is the sha
 
 | variant | dataset | original fp32 | original fp16 | original half | portable | portable fp32 | kernels | TensorRT | note |
 |---|---|---|---|---|---|---|---|---|---|
-| `waft-stereo-s` | ETH3D two-view train, bad > 1 px % / EPE | 0.95 / 0.177 | 0.95 / 0.177 | 0.95 / 0.178 | 0.95 / 0.177 | 0.95 / 0.177 | 0.95 / 0.177 |  | possibly in the training data |
-| `waft-stereo-s` | Middlebury 2014 trainingH, bad > 2 px % / EPE | 4.75 / 0.895 | 4.74 / 0.895 | 4.73 / 0.896 | 4.75 / 0.895 | 4.75 / 0.895 | 4.77 / 0.897 |  | possibly in the training data |
-| `waft-stereo-b` | ETH3D two-view train, bad > 1 px % / EPE | 0.74 / 0.163 | 0.74 / 0.163 | 0.76 / 0.165 | 0.74 / 0.163 | 0.74 / 0.163 | 0.74 / 0.163 |  | possibly in the training data |
-| `waft-stereo-b` | Middlebury 2014 trainingH, bad > 2 px % / EPE | 3.38 / 0.728 | 3.39 / 0.728 | 3.37 / 0.732 | 3.38 / 0.729 | 3.39 / 0.728 | 3.38 / 0.728 |  | possibly in the training data |
-| `waft-stereo-b` | KITTI 2015 stereo training, fixed 384 x 1248, D1 % / EPE |  |  |  |  | 2.90 / 0.880 |  | 2.90 / 0.880 | possibly in the training data |
+| `waft-stereo-s` | ETH3D two-view train, bad > 1 px % / EPE | 0.95 / 0.177 | 0.95 / 0.177 | 0.95 / 0.178 | 0.95 / 0.177 | 0.95 / 0.177 | 0.95 / 0.177 |  |  |
+| `waft-stereo-s` | Middlebury 2014 trainingH, bad > 2 px % / EPE | 4.75 / 0.895 | 4.74 / 0.895 | 4.73 / 0.896 | 4.75 / 0.895 | 4.75 / 0.895 | 4.77 / 0.897 |  |  |
+| `waft-stereo-b` | ETH3D two-view train, bad > 1 px % / EPE | 0.74 / 0.163 | 0.74 / 0.163 | 0.76 / 0.165 | 0.74 / 0.163 | 0.74 / 0.163 | 0.74 / 0.163 |  |  |
+| `waft-stereo-b` | Middlebury 2014 trainingH, bad > 2 px % / EPE | 3.38 / 0.728 | 3.39 / 0.728 | 3.37 / 0.732 | 3.38 / 0.729 | 3.39 / 0.728 | 3.38 / 0.728 |  |  |
+| `waft-stereo-b` | KITTI 2015 stereo training, fixed 384 x 1248, D1 % / EPE |  |  |  |  | 2.90 / 0.880 |  | 2.90 / 0.880 |  |
 
 Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 468fba10, 2026-11-05; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 468fba10 / ba3a401e, 2026-11-05 to 2026-11-18; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 468fba10, 2026-11-05; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks ba3a401e, 2026-11-18.
 
@@ -1899,7 +1910,7 @@ Commercial status per variant: `yes` if the code and the weights licence both al
 |---|---|---|---|---|---|---|
 | [`aanet-plus-sceneflow`](#aanet) | portable, kernels | Apache-2.0 | Apache-2.0 (assumed from code) | sceneflow | yes | disparity |
 | [`aanet-sceneflow`](#aanet) | portable, kernels | Apache-2.0 | Apache-2.0 (assumed from code) | sceneflow | yes | disparity |
-| [`bridgedepth-rvc-pretrain`](#bridgedepth) | portable, kernels | MIT | CC-BY-NC-4.0 | sceneflow, falling_things, crestereo, tartanair, sintel, unstated | **no** (weights: CC-BY-NC-4.0) | disparity |
+| [`bridgedepth-rvc-pretrain`](#bridgedepth) | portable, kernels | MIT | CC-BY-NC-4.0 | sceneflow, falling_things, crestereo, tartanair, hr_vs, sintel, vkitti2 | **no** (weights: CC-BY-NC-4.0) | disparity |
 | [`bridgedepth-sf`](#bridgedepth) | portable, kernels | MIT | CC-BY-NC-4.0 | sceneflow | **no** (weights: CC-BY-NC-4.0) | disparity |
 | [`c-fast-foundationstereo`](#c_foundationstereo) | portable, kernels | Apache-2.0 | LicenseRef-NVIDIA-Open-Model-Agreement | fsd, nvidia-internal, stereo4d | yes | disparity |
 | [`c-foundationstereo-s`](#c_foundationstereo) | portable, kernels | Apache-2.0 | LicenseRef-NVIDIA-Open-Model-License | fsd, crestereo, tartanair | yes | disparity |
@@ -1919,8 +1930,8 @@ Commercial status per variant: `yes` if the code and the weights licence both al
 | [`fast-acvnet-plus-sceneflow`](#fast_acvnet) | portable, kernels | MIT | MIT (assumed from code) | sceneflow | yes | disparity |
 | [`fast-acvnet-sceneflow`](#fast_acvnet) | portable, kernels | MIT | MIT (assumed from code) | sceneflow | yes | disparity |
 | [`fast-foundationstereo`](#c_foundationstereo) | portable, kernels | Apache-2.0 | LicenseRef-NVIDIA-Source-Code-License-NC | fsd | **no** (weights: LicenseRef-NVIDIA-Source-Code-License-NC) | disparity |
-| [`foundationstereo-vit-l`](#foundationstereo) | portable, kernels | LicenseRef-NVIDIA-Source-Code-License-NC AND Apache-2.0 | LicenseRef-NVIDIA-Source-Code-License-NC | unstated | **no** (code: LicenseRef-NVIDIA-Source-Code-License-NC AND Apache-2.0 (noncommercial); weights: LicenseRef-NVIDIA-Source-Code-License-NC) | disparity |
-| [`foundationstereo-vit-s`](#foundationstereo) | portable, kernels | LicenseRef-NVIDIA-Source-Code-License-NC AND Apache-2.0 | LicenseRef-NVIDIA-Source-Code-License-NC | unstated | **no** (code: LicenseRef-NVIDIA-Source-Code-License-NC AND Apache-2.0 (noncommercial); weights: LicenseRef-NVIDIA-Source-Code-License-NC) | disparity |
+| [`foundationstereo-vit-l`](#foundationstereo) | portable, kernels | LicenseRef-NVIDIA-Source-Code-License-NC AND Apache-2.0 | LicenseRef-NVIDIA-Source-Code-License-NC | fsd, sceneflow, sintel, crestereo, falling_things, instereo2k, vkitti2 | **no** (code: LicenseRef-NVIDIA-Source-Code-License-NC AND Apache-2.0 (noncommercial); weights: LicenseRef-NVIDIA-Source-Code-License-NC) | disparity |
+| [`foundationstereo-vit-s`](#foundationstereo) | portable, kernels | LicenseRef-NVIDIA-Source-Code-License-NC AND Apache-2.0 | LicenseRef-NVIDIA-Source-Code-License-NC | fsd, sceneflow, sintel, crestereo, falling_things, instereo2k, vkitti2 | **no** (code: LicenseRef-NVIDIA-Source-Code-License-NC AND Apache-2.0 (noncommercial); weights: LicenseRef-NVIDIA-Source-Code-License-NC) | disparity |
 | [`great-igev-eth3d`](#great_igev) | portable, kernels | Apache-2.0 | Apache-2.0 (assumed from code) | sceneflow, crestereo, instereo2k, eth3d, unstated | yes | disparity |
 | [`great-igev-kitti`](#great_igev) | portable, kernels | Apache-2.0 | Apache-2.0 (assumed from code) | sceneflow, kitti | yes | disparity |
 | [`great-igev-middlebury`](#great_igev) | portable, kernels | Apache-2.0 | Apache-2.0 (assumed from code) | sceneflow, crestereo, instereo2k, hr_vs, middlebury, falling_things, unstated | yes | disparity |
@@ -1965,8 +1976,8 @@ Commercial status per variant: `yes` if the code and the weights licence both al
 | [`selective-igev-middlebury-finetune`](#selective_igev) | portable, kernels | MIT | MIT (assumed from code) | sceneflow, middlebury | yes | disparity |
 | [`selective-igev-middlebury-train`](#selective_igev) | portable, kernels | MIT | MIT (assumed from code) | sceneflow, middlebury | yes | disparity |
 | [`selective-igev-sceneflow`](#selective_igev) | portable, kernels | MIT | MIT (assumed from code) | sceneflow | yes | disparity |
-| [`waft-stereo-b`](#waft_stereo) | portable, kernels | BSD-3-Clause | CC-BY-NC-4.0 | sceneflow, unstated | **no** (weights: CC-BY-NC-4.0) | disparity |
-| [`waft-stereo-s`](#waft_stereo) | portable, kernels | BSD-3-Clause | BSD-3-Clause | sceneflow, unstated | yes | disparity |
+| [`waft-stereo-b`](#waft_stereo) | portable, kernels | BSD-3-Clause | CC-BY-NC-4.0 | sceneflow, tartanair, crestereo, falling_things, sintel, vkitti2, unrealstereo4k, wmgstereo, hr_vs, spring, tartanground, fsd | **no** (weights: CC-BY-NC-4.0) | disparity |
+| [`waft-stereo-s`](#waft_stereo) | portable, kernels | BSD-3-Clause | BSD-3-Clause | sceneflow, tartanair, crestereo, falling_things, sintel, vkitti2, unrealstereo4k, wmgstereo, hr_vs, spring, tartanground, fsd | yes | disparity |
 
 </details>
 
@@ -1985,5 +1996,10 @@ Commercial status per variant: `yes` if the code and the weights licence both al
 | `hr_vs` | [HR-VS (high-resolution virtual stereo, Yang et al. CVPR 2019)](https://github.com/gengshan-y/high-res-stereo/blob/bd657d4e855c8dfa3ba1eeb7b894111b9ac14646/README.md) | not stated | unclear |
 | `fsd` | [Foundation Stereo Dataset (FSD, NVIDIA synthetic)](https://github.com/NVlabs/FoundationStereo/blob/6e8806816b533e4d13ddbb95ffa907b797060a62/README.md) | LicenseRef-NVIDIA-Source-Code-License-NC | no |
 | `tartanair` | [TartanAir](https://theairlab.org/tartanair-dataset/) | CC-BY-4.0 | yes |
+| `vkitti2` | [Virtual KITTI 2 (Naver Labs Europe, synthetic)](https://europe.naverlabs.com/proxy-virtual-worlds-vkitti-2/) | CC-BY-NC-SA-3.0 | no |
+| `unrealstereo4k` | [UnrealStereo4K (SMD-Nets, synthetic)](https://huggingface.co/datasets/fabiotosi92/UnrealStereo4K) | MIT | yes |
+| `wmgstereo` | [WMGStereo-150k (Princeton, synthetic)](https://huggingface.co/datasets/princeton-vl/WMGStereo) | BSD-3-Clause | yes |
+| `tartanground` | [TartanGround (synthetic)](https://huggingface.co/datasets/theairlabcmu/TartanGround) | CC-BY-4.0 | yes |
 | `stereo4d` | [Stereo4D (stereo YouTube videos)](https://github.com/Stereo4d/stereo4d-code/blob/3f40d4139d6ed4126b50ae13cea80e77bd2affd9/README.md) | CC-BY-4.0 | unclear |
 | `nvidia-internal` | [NVIDIA internal proprietary data](https://huggingface.co/nvidia/c-fast-foundationstereo/blob/53a84e28a368f37e699776250215fcb450d6a109/README.md) | not stated | unclear |
+| `spring` | [Spring (scene flow / optical flow / stereo, University of Stuttgart)](https://spring-benchmark.org/) | CC-BY-4.0 | yes |

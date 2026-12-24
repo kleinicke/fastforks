@@ -10,25 +10,29 @@ Measured on RTX 5060 Ti, torch 2.14.1+cu130; `fastforks bench MODEL --size HxW` 
 
 Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 Pro 16 GB (MLX, fp16)](../devices/apple-m1-pro-mlx-16gb.md), [NVIDIA L4](../devices/l4-22gb.md), [NVIDIA L40S](../devices/l40s-44gb.md), [NVIDIA A10](../devices/a10-22gb.md), [NVIDIA A100-SXM4-40GB](../devices/a100-sxm4-40gb.md), [NVIDIA RTX PRO 6000](../devices/rtx-pro-6000-96gb.md), [Jetson Orin Nano Super 8 GB](../devices/jetson-orin-nano-super-8gb.md); [across devices](../benchmarks.md#other-devices).
 
-| model | commercial | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
-|---|---|---|---|
-| [`aliked-flexglue`](#flexglue) | yes | 112, 3.1x | 896, 0.47x |
-| [`aliked-lightglue`](#lightglue) | yes | 35.1, 1.2x | 1324, 0.97x |
-| [`dedode-v2-b`](#dedode) | yes | 189, 1.7x | 1246, 0.63x |
-| [`dedode-v2-g`](#dedode) | yes | 332, 2.0x | 1984, 0.8x |
-| [`disk-lightglue`](#lightglue) | yes | 49.2, 2.4x | 778, 0.32x |
-| [`loftr-indoor`](#loftr) | yes | 61.3, 3.9x | 878, 0.46x |
-| [`loftr-outdoor`](#loftr) | yes | 61.2, 3.9x | 878, 0.47x |
-| [`loma-b`](#loma) | yes | 183, 2.1x | 1230, 0.35x |
-| [`loma-b128`](#loma) | yes | 93.8, 2.4x | 546, 0.32x |
-| [`loma-b64`](#loma) | yes | 84.8, 2.3x | 542, 0.42x |
-| [`loma-g`](#loma) | yes | 229, 1.9x | 1566, 0.38x |
-| [`loma-l`](#loma) | yes | 193, 2.0x | 1282, 0.35x |
-| [`loma-r`](#loma) | yes | 183, 2.1x | 1230, 0.35x |
-| [`romav1`](#romav1) | yes | 201, 1.9x | 1738, 0.42x |
-| [`romav2`](#romav2) | yes | 327, 2.3x | 1696, 0.17x |
-| [`xfeat`](#xfeat) | yes | 6.59, 1.3x | 152, 0.87x |
-| [`xfeat-lighterglue`](#xfeat) | yes | 19.8, 1.2x | 478, 1.0x |
+Best at their speed, fastest first:
+
+- MegaDepth-1500 pose AUC@5 deg (%): [`xfeat`](#xfeat) (6.6 ms, 26.2), [`xfeat-lighterglue`](#xfeat) (19.8 ms, 39.1), [`aliked-lightglue`](#lightglue) (35.1 ms, 50.7), [`loma-b64`](#loma) (84.8 ms, 55.1), [`romav1`](#romav1) (200.9 ms, 62.4), [`romav2`](#romav2) (327.2 ms, 62.9).
+
+| model | commercial | MegaDepth-1500 pose AUC@5 deg (%) ↑ | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
+|---|---|---|---|---|
+| [`aliked-flexglue`](#flexglue) | yes | – | 112, 3.1x | 896, 0.47x |
+| [`aliked-lightglue`](#lightglue) | yes | 50.7 | 35.1, 1.2x | 1324, 0.97x |
+| [`dedode-v2-b`](#dedode) | yes | – | 189, 1.7x | 1246, 0.63x |
+| [`dedode-v2-g`](#dedode) | yes | – | 332, 2.0x | 1984, 0.8x |
+| [`disk-lightglue`](#lightglue) | yes | – | 49.2, 2.4x | 778, 0.32x |
+| [`loftr-indoor`](#loftr) | yes | – | 61.3, 3.9x | 878, 0.46x |
+| [`loftr-outdoor`](#loftr) | yes | 50.6 | 61.2, 3.9x | 878, 0.47x |
+| [`loma-b`](#loma) | yes | 54.0 | 183, 2.1x | 1230, 0.35x |
+| [`loma-b128`](#loma) | yes | 55.3 | 93.8, 2.4x | 546, 0.32x |
+| [`loma-b64`](#loma) | yes | 55.1 | 84.8, 2.3x | 542, 0.42x |
+| [`loma-g`](#loma) | yes | 54.3 | 229, 1.9x | 1566, 0.38x |
+| [`loma-l`](#loma) | yes | 55.0 | 193, 2.0x | 1282, 0.35x |
+| [`loma-r`](#loma) | yes | 53.2 | 183, 2.1x | 1230, 0.35x |
+| [`romav1`](#romav1) | yes | 62.4 | 201, 1.9x | 1738, 0.42x |
+| [`romav2`](#romav2) | yes | 62.9 | 327, 2.3x | 1696, 0.17x |
+| [`xfeat`](#xfeat) | yes | 26.2 | 6.59, 1.3x | 152, 0.87x |
+| [`xfeat-lighterglue`](#xfeat) | yes | 39.1 | 19.8, 1.2x | 478, 1.0x |
 
 <a id="flexglue"></a>
 

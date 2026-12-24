@@ -10,23 +10,30 @@ Measured on RTX 5060 Ti, torch 2.11.0+cu128, torch 2.14.1+cu130; `fastforks benc
 
 Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 Pro 16 GB (MLX, fp16)](../devices/apple-m1-pro-mlx-16gb.md), [NVIDIA L4](../devices/l4-22gb.md), [NVIDIA L40S](../devices/l40s-44gb.md), [NVIDIA A10](../devices/a10-22gb.md), [NVIDIA A100-SXM4-40GB](../devices/a100-sxm4-40gb.md), [NVIDIA RTX PRO 6000](../devices/rtx-pro-6000-96gb.md), [Jetson Orin Nano Super 8 GB](../devices/jetson-orin-nano-super-8gb.md); [across devices](../benchmarks.md#other-devices).
 
-| model | commercial | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
-|---|---|---|---|
-| [`anysplat`](#anysplat) | no | 392, 2.4x | 4574, 0.58x |
-| [`depthsplat-small-re10k`](#depthsplat) | yes | 71.6, 2.4x | 836, 0.11x |
-| [`lingbot-map`](#lingbot_map) | yes | 490, 2.2x | 4110, 0.54x |
-| [`loopmap`](#loopmap) | no | no kernels | no kernels |
-| [`mapanything-apache`](#mapanything) | yes | 447, 4.9x | 3868, 0.42x |
-| [`mvsanywhere`](#mvsanywhere) | no | 41.6, 5.6x | 700, 0.43x |
-| [`mvsplat-re10k`](#mvsplat) | yes | 88.6, 4.2x | 1440, 0.38x |
-| [`patchmatchnet`](#patchmatchnet) | yes | 9.50, 7.1x | 292, 0.78x |
-| [`pi3`](#pi3) | no | 513, 2.0x | 2314, 0.52x |
-| [`pi3x`](#pi3x) | no | no kernels | no kernels |
-| [`resplat-base-re10k`](#resplat) | no | 1074, 2.6x | 5014, 0.37x |
-| [`resplat-small-dl3dv`](#resplat) | yes | 303, 1.8x | 1310, 0.22x |
-| [`triposr`](#triposr) | yes | 80.9 (512x512) | 1156 |
-| [`vggt-1b`](#vggt) | no | 541, 2.3x | 3972, 0.5x |
-| [`vggt-omega-1b-512`](#vggt_omega) | no | 384, 2.4x | 3030, 0.51x |
+Best at their speed, fastest first:
+
+- DTU depth AbsRel: [`patchmatchnet`](#patchmatchnet) (9.5 ms, 0.0087).
+  - Better at their speed, not for commercial use: [`mvsanywhere`](#mvsanywhere) (41.6 ms, 0.0077), [`vggt-1b`](#vggt) (541.2 ms, 0.0026).
+
+`patchmatchnet` and `mvsanywhere` need the camera poses; `vggt-*`, `pi3*`, `mapanything-apache` and `lingbot-map` find them. The `*splat*` models make Gaussians for new views, `triposr` a mesh from one photo.
+
+| model | commercial | DTU depth AbsRel ↓ | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
+|---|---|---|---|---|
+| [`anysplat`](#anysplat) | no | 0.0109 | 392, 2.4x | 4574, 0.58x |
+| [`depthsplat-small-re10k`](#depthsplat) | yes | 0.0976 | 71.6, 2.4x | 836, 0.11x |
+| [`lingbot-map`](#lingbot_map) | yes | 0.0304 | 490, 2.2x | 4110, 0.54x |
+| [`loopmap`](#loopmap) | no | 0.0050 | no kernels | no kernels |
+| [`mapanything-apache`](#mapanything) | yes | 0.0875 | 447, 4.9x | 3868, 0.42x |
+| [`mvsanywhere`](#mvsanywhere) | no | 0.0077 | 41.6, 5.6x | 700, 0.43x |
+| [`mvsplat-re10k`](#mvsplat) | yes | 0.0438 | 88.6, 4.2x | 1440, 0.38x |
+| [`patchmatchnet`](#patchmatchnet) | yes | 0.0087 | 9.50, 7.1x | 292, 0.78x |
+| [`pi3`](#pi3) | no | 0.0070 | 513, 2.0x | 2314, 0.52x |
+| [`pi3x`](#pi3x) | no | 0.0114 | no kernels | no kernels |
+| [`resplat-base-re10k`](#resplat) | no | 0.1395 | 1074, 2.6x | 5014, 0.37x |
+| [`resplat-small-dl3dv`](#resplat) | yes | 0.4233 | 303, 1.8x | 1310, 0.22x |
+| [`triposr`](#triposr) | yes | – | 80.9 (512x512) | 1156 |
+| [`vggt-1b`](#vggt) | no | 0.0026 | 541, 2.3x | 3972, 0.5x |
+| [`vggt-omega-1b-512`](#vggt_omega) | no | 0.0050 | 384, 2.4x | 3030, 0.51x |
 
 <a id="anysplat"></a>
 

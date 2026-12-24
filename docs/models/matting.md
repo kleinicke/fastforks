@@ -6,26 +6,38 @@
 
 Input: one RGB image (trimap-guided models also a trimap: background / unknown / foreground). Output: an alpha matte `[H, W]` in [0, 1] at the input size: 1 = foreground (background removal, dichotomous / salient object segmentation).
 
-Measured on RTX 5060 Ti, torch 2.14.1+cu130; `fastforks bench MODEL --size HxW` measures yours. The summary uses one input, 1080x1920: kernels time with its speed-up over the faster original run, and kernels peak reserved memory with its ratio to the smaller original one. Where measured (one variant per family), a variant's table also lists portable under `torch.compile` and the fp16 TensorRT engine of portable ([export](../export.md); memory: the engine's device memory + torch's peak). – = not measured; no kernels = the family has no kernels backend (reason under its table). Reserved memory is the allocator's cache: kernels (CUDA graphs, cuDNN workspaces) can reserve a few percent to some tens of percent more than portable at the same allocated peak. The accuracy column is lower-is-better (DIS-VD MAE).
+Measured on RTX 5060 Ti, torch 2.14.1+cu130; `fastforks bench MODEL --size HxW` measures yours. The summary uses one input, 1080x1920: kernels time with its speed-up over the faster original run, and kernels peak reserved memory with its ratio to the smaller original one. Where measured (one variant per family), a variant's table also lists portable under `torch.compile` and the fp16 TensorRT engine of portable ([export](../export.md); memory: the engine's device memory + torch's peak). – = not measured; no kernels = the family has no kernels backend (reason under its table). Reserved memory is the allocator's cache: kernels (CUDA graphs, cuDNN workspaces) can reserve a few percent to some tens of percent more than portable at the same allocated peak.
 
 Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 Pro 16 GB (MLX, fp16)](../devices/apple-m1-pro-mlx-16gb.md), [NVIDIA L4](../devices/l4-22gb.md), [NVIDIA L40S](../devices/l40s-44gb.md), [NVIDIA A10](../devices/a10-22gb.md), [NVIDIA A100-SXM4-40GB](../devices/a100-sxm4-40gb.md), [NVIDIA RTX PRO 6000](../devices/rtx-pro-6000-96gb.md), [Jetson Orin Nano Super 8 GB](../devices/jetson-orin-nano-super-8gb.md); [across devices](../benchmarks.md#other-devices).
 
+Best at their speed, fastest first:
+
+- DIS-VD MAE: [`u2netp`](#u2net) (2.5 ms, 0.1531), [`u2net`](#u2net) (4.4 ms, 0.1485), [`isnet`](#isnet) (8.9 ms, 0.0768), [`birefnet-lite`](#birefnet) (35.5 ms, 0.0446), [`ben2`](#ben2) (54.2 ms, 0.0421), [`birefnet`](#birefnet) (81.8 ms, 0.0338).
+  - Better at their speed, not for commercial use: [`rmbg-2.0`](#birefnet) (82.0 ms, 0.0205).
+  - Better at their speed, but training data not stated: [`isnet-general-use`](#isnet) (8.9 ms, 0.0157).
+
+`vitmatte-*` refine a rough mask (trimap) and `matanyone` follows a person through a video.
+
 | model | commercial | DIS-VD MAE ↓ | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|---|
-| [`ben2`](#ben2) | yes | 0.0403 | 54.2, 3.7x | 1032, 0.37x |
-| [`birefnet`](#birefnet) | yes | 0.0325 | 81.8, 2.9x | 1294, 0.67x |
-| [`birefnet-lite`](#birefnet) | yes | – | 35.5, 2.1x | 846, 0.87x |
-| [`inspyrenet`](#inspyrenet) | yes | – | 47.1, 5.1x | 1524, 0.47x |
-| [`inspyrenet-fast`](#inspyrenet) | yes | – | 11.0, 6.5x | 478, 0.57x |
-| [`isnet`](#isnet) | yes | – | 8.91, 4.3x | 334, 0.32x |
-| [`isnet-general-use`](#isnet) | yes | – | 8.91, 4.3x | 334, 0.32x |
+| [`ben2`](#ben2) | yes | 0.0421 | 54.2, 3.7x | 1032, 0.37x |
+| [`birefnet`](#birefnet) | yes | 0.0338 | 81.8, 2.9x | 1294, 0.67x |
+| [`birefnet-lite`](#birefnet) | yes | 0.0446 | 35.5, 2.1x | 846, 0.87x |
+| [`inspyrenet`](#inspyrenet) | yes | 0.0129 † | 47.1, 5.1x | 1524, 0.47x |
+| [`inspyrenet-fast`](#inspyrenet) | yes | 0.0420 † | 11.0, 6.5x | 478, 0.57x |
+| [`isnet`](#isnet) | yes | 0.0768 | 8.91, 4.3x | 334, 0.32x |
+| [`isnet-general-use`](#isnet) | yes | 0.0157 ? | 8.91, 4.3x | 334, 0.32x |
 | [`matanyone`](#matanyone) | no | – | 459, 2.7x | 1564, 0.49x |
-| [`rmbg-2.0`](#birefnet) | no | – | 82.0, 1.8x | 1294, 0.65x |
-| [`u2net`](#u2net) | yes | – | 4.43, 3.6x | 236, 0.47x |
-| [`u2net-human-seg`](#u2net) | yes | – | 4.43, 3.6x | 236, 0.47x |
-| [`u2netp`](#u2net) | yes | – | 2.50, 5.9x | 130, 0.41x |
+| [`rmbg-2.0`](#birefnet) | no | 0.0205 | 82.0, 1.8x | 1294, 0.65x |
+| [`u2net`](#u2net) | yes | 0.1485 | 4.43, 3.6x | 236, 0.47x |
+| [`u2net-human-seg`](#u2net) | yes | 0.1717 | 4.43, 3.6x | 236, 0.47x |
+| [`u2netp`](#u2net) | yes | 0.1531 | 2.50, 5.9x | 130, 0.41x |
 | [`vitmatte-b`](#vitmatte) | yes | – | 75.3, 3.4x | 1054, 0.21x |
 | [`vitmatte-s`](#vitmatte) | yes | – | 47.2, 3.0x | 868, 0.34x |
+
+† trained or fine-tuned on this dataset's public images; not a zero-shot result.
+
+? training data not stated; overlap with this dataset's public images cannot be excluded.
 
 <a id="ben2"></a>
 
@@ -182,8 +194,8 @@ Each image at its own size against its binary mask: MAE of the alpha, max F-beta
 
 | variant | dataset | original fp32 | portable | portable fp32 | kernels | note |
 |---|---|---|---|---|---|---|
-| `inspyrenet` | DIS5K validation (DIS-VD), every 2nd image (235), MAE / max F-beta | 0.0129 / 0.9699 | 0.0129 / 0.9699 | 0.0129 / 0.9699 | 0.0129 / 0.9699 |  |
-| `inspyrenet-fast` | DIS5K validation (DIS-VD), every 2nd image (235), MAE / max F-beta | 0.0420 / 0.8952 | 0.0420 / 0.8952 | 0.0420 / 0.8952 | 0.0420 / 0.8953 |  |
+| `inspyrenet` | DIS5K validation (DIS-VD), every 2nd image (235), MAE / max F-beta | 0.0129 / 0.9699 | 0.0129 / 0.9699 | 0.0129 / 0.9699 | 0.0129 / 0.9699 | trained on this dataset's public images; not a zero-shot result |
+| `inspyrenet-fast` | DIS5K validation (DIS-VD), every 2nd image (235), MAE / max F-beta | 0.0420 / 0.8952 | 0.0420 / 0.8952 | 0.0420 / 0.8952 | 0.0420 / 0.8953 | trained on this dataset's public images; not a zero-shot result |
 
 Measured on NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 45a5c91f, 2026-11-13.
 
@@ -241,7 +253,7 @@ Each image at its own size against its binary mask: MAE of the alpha, max F-beta
 
 | variant | dataset | original fp32 | portable | portable fp32 | kernels | note |
 |---|---|---|---|---|---|---|
-| `isnet-general-use` | DIS5K validation (DIS-VD), every 2nd image (235), MAE / max F-beta | 0.0157 / 0.9624 | 0.0157 / 0.9624 | 0.0157 / 0.9624 | 0.0157 / 0.9624 |  |
+| `isnet-general-use` | DIS5K validation (DIS-VD), every 2nd image (235), MAE / max F-beta | 0.0157 / 0.9624 | 0.0157 / 0.9624 | 0.0157 / 0.9624 | 0.0157 / 0.9624 | possibly in the training data |
 | `isnet` | DIS5K validation (DIS-VD), every 2nd image (235), MAE / max F-beta | 0.0768 / 0.7820 | 0.0768 / 0.7821 | 0.0768 / 0.7820 | 0.0768 / 0.7821 |  |
 
 Measured on NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 45a5c91f, 2026-11-13.

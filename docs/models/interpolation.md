@@ -10,18 +10,22 @@ Measured on RTX 5060 Ti, torch 2.14.1+cu130; `fastforks bench MODEL --size HxW` 
 
 Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 Pro 16 GB (MLX, fp16)](../devices/apple-m1-pro-mlx-16gb.md), [NVIDIA L4](../devices/l4-22gb.md), [NVIDIA L40S](../devices/l40s-44gb.md), [NVIDIA A10](../devices/a10-22gb.md), [NVIDIA A100-SXM4-40GB](../devices/a100-sxm4-40gb.md), [NVIDIA RTX PRO 6000](../devices/rtx-pro-6000-96gb.md), [Jetson Orin Nano Super 8 GB](../devices/jetson-orin-nano-super-8gb.md); [across devices](../benchmarks.md#other-devices).
 
-| model | commercial | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
-|---|---|---|---|
-| [`ema-vfi`](#ema_vfi) | yes | 125, 2.4x | 2560, 0.6x |
-| [`ema-vfi-small`](#ema_vfi) | yes | 47.5, 2.6x | 1638, 0.69x |
-| [`ema-vfi-small-t`](#ema_vfi) | yes | 47.5, 2.4x | 1638, 0.69x |
-| [`ema-vfi-t`](#ema_vfi) | yes | 126, 2.3x | 2560, 0.6x |
-| [`film`](#film) | yes | 181, 2.6x | 2612, 0.73x |
-| [`gimm-vfi-r`](#gimm_vfi) | no | 850 | 4956 |
-| [`gimm-vfi-r-p`](#gimm_vfi) | no | 851 | 4956 |
-| [`rife-4.25`](#rife) | yes | 18.3, 1.3x | 686, 0.59x |
-| [`rife-4.25-lite`](#rife) | yes | 14.6, 1.5x | 656, 0.54x |
-| [`rife-4.26`](#rife) | yes | 18.3, 1.3x | 686, 0.59x |
+Best at their speed, fastest first:
+
+- DAVIS PSNR (dB): [`rife-4.26`](#rife) (18.3 ms, 27.24), [`ema-vfi-small-t`](#ema_vfi) (47.5 ms, 28.65), [`ema-vfi-t`](#ema_vfi) (125.5 ms, 29.07).
+
+| model | commercial | DAVIS PSNR (dB) ↑ | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
+|---|---|---|---|---|
+| [`ema-vfi`](#ema_vfi) | yes | 27.67 | 125, 2.4x | 2560, 0.6x |
+| [`ema-vfi-small`](#ema_vfi) | yes | 27.44 | 47.5, 2.6x | 1638, 0.69x |
+| [`ema-vfi-small-t`](#ema_vfi) | yes | 28.65 | 47.5, 2.4x | 1638, 0.69x |
+| [`ema-vfi-t`](#ema_vfi) | yes | 29.07 | 126, 2.3x | 2560, 0.6x |
+| [`film`](#film) | yes | 27.63 | 181, 2.6x | 2612, 0.73x |
+| [`gimm-vfi-r`](#gimm_vfi) | no | 28.94 | 850 | 4956 |
+| [`gimm-vfi-r-p`](#gimm_vfi) | no | 28.81 | 851 | 4956 |
+| [`rife-4.25`](#rife) | yes | 27.13 | 18.3, 1.3x | 686, 0.59x |
+| [`rife-4.25-lite`](#rife) | yes | 26.81 | 14.6, 1.5x | 656, 0.54x |
+| [`rife-4.26`](#rife) | yes | 27.24 | 18.3, 1.3x | 686, 0.59x |
 
 <a id="ema_vfi"></a>
 

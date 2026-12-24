@@ -20,7 +20,7 @@ import statistics
 import sys
 from collections import Counter
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 if sys.version_info >= (3, 11):
     import tomllib
@@ -1561,8 +1561,20 @@ def _accuracy(task: str, by: dict[tuple[str, str], dict], mode: str, dataset: st
     return cell + (" (NaN / inf output)" if err else "")
 
 
+# (eval, model id or family) -> mark, where the card's list of training sets does not settle it
+_KNOWN_OVERLAP = {
+    ("dis-vd", "inspyrenet"): _DAGGER,  # its model zoo: trained on DIS-TR / VD / TE1-4
+    ("dis-vd", "isnet-general-use"): "?",  # training data not named; a fifth of the academic model's error
+    ("eth3d", "las2"): "",  # arXiv 2606.24457, table II: trained without the four target domains
+    ("middH", "las2"): "",
+}
+
+
 def _overlap(card: ModelCard, v: Variant, dataset: str) -> str:
     """Mark of an accuracy cell: dagger if the training data holds the eval images, `?` if unstated, else ''."""
+    for name in (v.id, card.family):
+        if (known := _KNOWN_OVERLAP.get((dataset.removesuffix("-every2"), name))) is not None:
+            return known
     train = _EVAL_TRAIN_ID.get(dataset)
     if train is None:
         return ""
@@ -1743,9 +1755,11 @@ def _mem_ratio(mem: object, *originals: dict | None) -> str:
 def _summary_table(task: str, speed: dict[str, list[dict]], rows: dict[str, list[dict]], size: str) -> list[str]:
     """One row per model id; speed cells are the speed rows at `size`, else the fixed-size table's cells."""
     fixed = _fixed_sizes()
-    ov = {r["id"]: r for r in _overview_rows(task, fixed, speed, rows)}
-    acc_col = _OVERVIEW_ACC.get(task)
-    head = ["model", "commercial"] + ([f"{acc_col[2]} \u2193"] if acc_col else [])
+    overview_rows = _overview_rows(task, fixed, speed, rows)
+    ov = {r["id"]: r for r in overview_rows}
+    scores = _SCORES.get(task, ())
+    columns = _score_columns(task, overview_rows)
+    head = ["model", "commercial", *(_score_title(scores[i]) for i in columns)]
     head += ["kernels time (ms),<br>speed-up vs original", "kernels peak memory (MiB, reserved),<br>ratio to original"]
     body: list[list[str]] = []
     marks = set()
@@ -1771,16 +1785,16 @@ def _summary_table(task: str, speed: dict[str, list[dict]], rows: dict[str, list
             + (f" ({setting(card.variants, v)})" if setting(card.variants, v) else ""),
             card.status(v).commercial,
         ]
-        if acc_col:
-            err = _DASH if r["error"] is None else r["fmt"].format(r["error"]) + (f" {r['mark']}" if r["mark"] else "")
-            marks.add(r["mark"])
-            cells.append(err)
+        for i in columns:
+            value, mark = r["scores"][i] or (None, "")
+            marks.add(mark)
+            cells.append(_DASH if value is None else scores[i].fmt.format(value) + (f" {mark}" if mark else ""))
         body.append([*cells, _ms_str(ms) + speedup + (f" ({at})" if size != at else ""), mem])
     lines = _md_table(head, body)
     lines += _host_legend(lines)
     for m in (_DAGGER, "?"):
         lines += ["", _LEGEND[m]] if m in marks else []
-    return lines
+    return [*_guide(task, [{**r, "link": f"#{r['family']}"} for r in overview_rows]), *lines]
 
 
 TASK_IO = {
@@ -1911,7 +1925,6 @@ def render(task: str, *, cold_rows: dict[str, list[dict]] | None = None) -> str:
             f"{_DASH} = not measured; no kernels = the family has no kernels backend (reason under its table). "
             "Reserved memory is the allocator's cache: kernels (CUDA graphs, cuDNN workspaces) can reserve a few "
             "percent to some tens of percent more than portable at the same allocated peak."
-            + (f" The accuracy column is lower-is-better ({_OVERVIEW_ACC[task][2]})." if task in _OVERVIEW_ACC else "")
         ),
         "",
         _other_devices_line("../"),
@@ -2058,23 +2071,113 @@ _STD_SIZE = {
     "multiview": "8x512x640",
 }
 _STD_DEFAULT = "1080x1920"
-# task -> (dataset, metric key, column title, format); lower is better. Tasks without an entry have no real-data eval.
-_OVERVIEW_ACC = {
-    "stereo": ("eth3d", "bad", "ETH3D bad > 1 px (%)", "{:.2f}"),
-    "depth": ("nyu", "rel_absrel", "NYUv2 AbsRel (scale+shift aligned)", "{:.4f}"),
-    "flow": ("kitti2015-train", "epe", "KITTI 2015 train EPE (px)", "{:.3f}"),
-    "matting": ("dis-vd", "mae", "DIS-VD MAE", "{:.4f}"),
-}
-_PICK_NOTES = {
+
+
+class _Score(NamedTuple):
+    """One measurement that compares models of a task: a line of picks, and a column if it covers half of the models."""
+
+    title: str
+    dataset: str
+    key: str
+    fmt: str = "{:.1f}"
+    higher: bool = True  # a higher value is better
+    gain: float = 0.5  # the smallest difference worth a slower model
+
+
+_SCORES = {
+    "stereo": (
+        _Score("ETH3D bad > 1 px (%)", "eth3d", "bad", "{:.2f}", higher=False, gain=0.05),
+        _Score("Middlebury half size bad > 2 px (%)", "middH", "bad", "{:.2f}", higher=False, gain=0.2),
+    ),
     "depth": (
-        "AbsRel here measures relative depth after aligning scale and shift per image. The table does not measure "
-        "accuracy in metres. For metric depth the commercial filter includes `da3metric-large` (supply "
-        "`intrinsics=`) and `zoedepth-nk`. It excludes MoGe (CC BY-NC-SA 4.0 weights), `metric3d-vit-large` "
-        "(no weights licence on record) and `unidepth-v2-vitl14`. "
-        "See the [depth page](models/depth.md) for `kind` and `intrinsics=`."
+        _Score("NYUv2 AbsRel (scale+shift aligned)", "nyu", "rel_absrel", "{:.4f}", higher=False, gain=0.001),
+        _Score("Depth in metres, NYUv2 AbsRel", "nyu", "met_absrel", "{:.4f}", higher=False, gain=0.002),
+        _Score("Surface normals, NYUv2 mean angle (deg)", "nyu-normals", "ang_mean", higher=False, gain=0.2),
+    ),
+    "classification": (_Score("ImageNet top-1 (%)", "imagenet-val-subset5000-seed0", "top1"),),
+    "segmentation": (_Score("ADE20K mIoU (%)", "ade20k-val", "miou"),),
+    "matting": (_Score("DIS-VD MAE", "dis-vd-every2", "mae", "{:.4f}", higher=False, gain=0.001),),
+    "edges": (_Score("BSDS500 ODS (%)", "bsds500-test-first75-no-thinning", "ods"),),
+    "promptable_segmentation": (
+        _Score("COCO mIoU, one point per object (%)", "coco-val2017-every10", "miou_best"),
+        _Score("Text prompts, COCO mask AP", "coco-val2017-every10-text", "mask_map"),
+        _Score("Objects in videos, DAVIS 2017 J&F (%)", "davis2017-val-every3", "jf"),
+    ),
+    "detection": (
+        _Score("COCO box AP", "coco-val2017-every10", "box_map"),
+        _Score("Instance masks, COCO mask AP", "coco-val2017-every10", "mask_map"),
+        _Score("People only, COCO box AP", "coco-val2017-every10-person", "person_ap"),
+    ),
+    "ocr": (_Score("IIIT5K words read right (%)", "iiit5k-test-lexicon-free", "word_accuracy"),),
+    "pose": (
+        _Score("COCO keypoint AP (person boxes given)", "coco-val2017-every1-keypoints-gtbox", "keypoint_ap"),
+        _Score("Poses without a person detector, COCO keypoint AP", "coco-val2017-every1-keypoints", "keypoint_ap"),
+        _Score("Face detection, WIDER FACE hard AP", "widerface-val-every4", "ap_hard", "{:.2f}", gain=0.01),
+        _Score(
+            "Face landmarks, LaPa mean error (%)",
+            "lapa-test-landmarks-gtbox",
+            "nme_pct",
+            "{:.2f}",
+            higher=False,
+            gain=0.05,
+        ),
+    ),
+    "features": (
+        _Score("ImageNet 20-nearest-neighbour top-1 (%)", "imagenet-val-knn-train10000-test5000-seed0-k20", "top1"),
+    ),
+    "retrieval": (
+        _Score("Places, St Lucia recall@1 (%)", "st-lucia", "r1"),
+        _Score("Images by text, COCO recall@1 (%)", "coco-val2017-every5-captions", "t2i_r1"),
+    ),
+    "calibration": (_Score("LaMAR field of view AUC@5 deg (%)", "lamar2k", "vfov_auc5"),),
+    "multiview": (
+        _Score("DTU depth AbsRel", "dtu-scans1-9-24-33-75-view24", "absrel", "{:.4f}", higher=False, gain=0.0005),
+    ),
+    "flow": (_Score("KITTI 2015 train EPE (px)", "kitti2015-train", "epe", "{:.3f}", higher=False, gain=0.05),),
+    "matching": (_Score("MegaDepth-1500 pose AUC@5 deg (%)", "megadepth1500", "auc5"),),
+    "tracking": (_Score("TAP-Vid DAVIS average Jaccard (%)", "tapvid-davis-first-every3", "aj"),),
+    "interpolation": (_Score("DAVIS PSNR (dB)", "davis2017-triplets180", "psnr", "{:.2f}", gain=0.1),),
+    "volume": (
+        _Score("CT organs at 3 mm, Dice", "totalseg-subset-3mm", "dice", "{:.3f}", gain=0.005),
+        _Score("CT organs at 1.5 mm, Dice", "totalseg-subset-1.5mm-8", "dice", "{:.3f}", gain=0.005),
     ),
 }
-_TRADEOFF = 1.25  # best trade-off: the fastest model within this factor of the best error
+# what the numbers do not show: which models are made for which job (no hand-typed measurements here)
+_PICK_NOTES = {
+    "stereo": "ETH3D has small grey images, Middlebury large indoor photos with fine detail.",
+    "depth": (
+        "Depth in metres: `da3metric-large` needs the focal length (`intrinsics=`), "
+        "`depth-anything-v2-metric-hypersim-*` are for rooms and `-vkitti-*` for streets. Videos without flicker: "
+        "`video-depth-anything-*` (their time here is one image; a clip takes far less per frame). Filling in a "
+        "sensor's depth map: `any2full-*`, `lingbot-depth`, `prompt-depth-anything-*`, `omni-dc`."
+    ),
+    "classification": "Other labels: `wd-*-tagger-v3` (tags of drawings), `falconsai-nsfw-vit`, `pplcnet-doc-ori` "
+    "(which way up a page is), `docling-figure-classifier-v2.5`.",
+    "segmentation": "Other labels: `bisenet-face-parsing` and `segformer-b5-face-parsing` (parts of a face), "
+    "`segformer-b2-clothes`, `sapiens*` (body parts).",
+    "matting": "`vitmatte-*` refine a rough mask (trimap) and `matanyone` follows a person through a video.",
+    "edges": "BSDS500 measures outlines as people draw them. `lineart*` and `anyline` make line drawings for image "
+    "generators, `mlsd` straight lines.",
+    "detection": "Objects named in a text: `mm-grounding-dino-*`, `llmdet-*`, `owlv2-*`. Cells: `cellpose-sam`; trees "
+    "and birds from the air: `deepforest-*`; tables: `tatr-*`. `lw-detr-*` and `yolox-*` were measured on fewer images: "
+    "their AP (under each model) cannot be compared with this list.",
+    "pose": "Whole body with hands and face: `dwpose-*`, `rtmw-*`; hands: `rtmpose-m-hand5`, "
+    "`mediapipe-hand-landmarker`; animals: `rtmpose-m-ap10k`; 3D bodies: `sam-3d-body-dinov3-h`, `nlf-l`, "
+    "`gem-x-body`.",
+    "features": "The ConvNeXts learned ImageNet-22k's labels, which helps them here; for dense tasks (matching, depth, "
+    "segmentation) take `dinov3-*` or `dinov2-*`. Animals and plants: `bioclip*`.",
+    "retrieval": "Faces: `lvface-*`. Animals and plants: `bioclip*`.",
+    "multiview": "`patchmatchnet` and `mvsanywhere` need the camera poses; `vggt-*`, `pi3*`, `mapanything-apache` and "
+    "`lingbot-map` find them. The `*splat*` models make Gaussians for new views, `triposr` a mesh from one photo.",
+    "restoration": "Upscaling real photos and video frames: `realesrgan-*` and `realesr-general-x4v3` (fast), "
+    "`swinir-l-x4-real` and `real-hat-gan-x4` (slower). Clean images that were only made smaller: `span-*` (fast), "
+    "`dat-light-x4`, `swinir-m-*`, `hat-x4` (slow); on photos with noise or JPEG blocks these look soft. "
+    "`drct-x4`, `swin2sr-x4` and `dat-x4` are slower than an equally good one of these. "
+    "Blur, noise, rain: `nafnet-*`, `restormer-*`. Faces: `gfpgan-v1.4`, `codeformer`. Removing objects: `big-lama`. "
+    "Curved pages: `uvdoc`.",
+    "volume": "Any part you point at: `nninteractive`. Your own nnU-Net: `volume.load(folder)`.",
+}
+_STEP = 1.5  # neighbouring picks differ in speed by at least this factor
 _DASH = "\u2013"
 _CELL = re.compile(r"^([\d.]+) ms(?: \(n=\d+\))? / (\d+) / (\d+)$")
 
@@ -2113,6 +2216,17 @@ def _fixed_cell(speed_row: dict | None, table_cell: object) -> object:
     return table_cell
 
 
+def _scored(card: ModelCard, v: Variant, score: _Score, rows: list[dict]) -> tuple[float, str] | None:
+    """(value, mark) of one variant: kernels before portable; None if it was not measured."""
+    by = {
+        _eval_mode(r): m[score.key]
+        for r in rows
+        if r["dataset"] == score.dataset and score.key in (m := r.get("metrics") or r)
+    }
+    value = next((by[m] for m in ("kernels", "portable", "portable32") if m in by), None)
+    return None if value is None else (value, _overlap(card, v, score.dataset))
+
+
 def _overview_rows(task: str, fixed: dict, speed: dict[str, list[dict]], acc: dict[str, list[dict]]) -> list[dict]:
     """One dict per variant of `task`: card data, fixed-size cells, original code and accuracy."""
     size = _std_input(task)
@@ -2123,7 +2237,6 @@ def _overview_rows(task: str, fixed: dict, speed: dict[str, list[dict]], acc: di
         if any(r["input"] == size for r in originals)
         else max((r["input"] for r in originals), key=lambda s: int(s.split("x")[0]) * int(s.split("x")[1]), default="")
     )
-    dataset, key, _, fmt = _OVERVIEW_ACC.get(task, (None, None, None, None))
     rows = []
     seen = set()
     for card, _ in registry.cards(task).values():
@@ -2150,15 +2263,13 @@ def _overview_rows(task: str, fixed: dict, speed: dict[str, list[dict]], acc: di
                 speedup = (pt[0] / mx[0], "portable")
             else:
                 speedup = None
-            a = {_eval_mode(r): r for r in acc.get(v.id, []) if r["dataset"] == dataset}
-            a_row = a.get("kernels") or a.get("portable") or a.get("portable32")
-            mark = _overlap(card, v, dataset) if a_row and dataset else ""
             best = mx if isinstance(mx, tuple) else pt if isinstance(pt, tuple) else None
             rows.append(
                 {
                     "id": v.id,
                     "name": _name(v),
                     "link": f"models/{task}.md#{_slug(card.name)}",
+                    "family": card.family,
                     "commercial": card.status(v).commercial,
                     "kernels": mx,
                     "portable": pt,
@@ -2168,53 +2279,89 @@ def _overview_rows(task: str, fixed: dict, speed: dict[str, list[dict]], acc: di
                     "port_oom": pt is None and (v.id, "portable", size) in _oom(),
                     "orig_size": osz,
                     "speedup": speedup,
-                    "error": a_row[key] if a_row else None,
-                    "mark": mark,
+                    "scores": [_scored(card, v, score, acc.get(v.id, [])) for score in _SCORES.get(task, ())],
                     "ms": best[0] if best else None,
                     "at": at,
                 }
             )
     rows.sort(key=lambda r: (r["ms"] is None, r["ms"] or 0.0, r["id"]))
-    return [{**r, "std": size, "fmt": fmt} for r in rows]
+    return [{**r, "std": size} for r in rows]
 
 
-def _picks(rows: list[dict]) -> list[str]:
-    """The 'which model' bullets of one task, by fixed rules over the table rows."""
-    timed = [r for r in rows if r["ms"] is not None]
-    scored = [r for r in rows if r["error"] is not None and not r["mark"]]
+def _front(rows: list[dict], i: int, score: _Score) -> list[dict]:
+    """The rows that are the most accurate at their speed by score `i`, fastest first, `_STEP` apart in time."""
 
-    def best(pool: list[dict], key: str) -> dict | None:
-        return min(pool, key=lambda r: (r[key], r["ms"] if r["ms"] is not None else 1e18, r["id"]), default=None)
+    def error(r: dict) -> float:
+        return -r["scores"][i][0] if score.higher else r["scores"][i][0]
 
-    def fmt(r: dict, *, error: bool = False) -> str:
-        ms = f"{r['ms']:.1f} ms" if r["ms"] is not None else NM
-        err = f", error {r['fmt'].format(r['error'])}" if error and r["error"] is not None else ""
-        return f"[`{r['name']}`]({r['link']}) ({ms}{err})"
+    front: list[dict] = []
+    for r in sorted(rows, key=lambda r: (r["ms"], error(r), r["id"])):
+        if not front or error(r) <= error(front[-1]) - score.gain:
+            front.append(r)
+    kept: list[dict] = []
+    for r in reversed(front):  # the most accurate one always stays
+        if not kept or r["ms"] * _STEP <= kept[-1]["ms"]:
+            kept.append(r)
+    return kept[::-1]
 
+
+def _picks(task: str, rows: list[dict]) -> list[str]:
+    """The 'which model' bullets of one task: per score, the models that are the most accurate at their speed.
+
+    First those that may be used commercially, then what is better but may not, then what is better but may have been
+    trained on the images of the check.
+    """
     out = []
-    fast = best(timed, "ms")
-    if fast:
-        out.append(f"- Fastest: {fmt(fast)}.")
-    if scored:
-        top = best(scored, "error")
-        out.append(f"- Most accurate: {fmt(top, error=True)}.")
-        near = [r for r in scored if r["ms"] is not None and r["error"] <= _TRADEOFF * top["error"]]
-        trade = best(near, "ms")
-        if trade and trade is not top:
-            out.append(f"- Best trade-off: {fmt(trade, error=True)}.")
-    com = [r for r in timed if r["commercial"] == "yes"]
-    if com:
-        out.append(f"- Fastest commercially usable: {fmt(best(com, 'ms'))}.")
-        com_scored = [r for r in scored if r["commercial"] == "yes"]
-        if com_scored:
-            out.append(f"- Most accurate commercially usable: {fmt(best(com_scored, 'error'), error=True)}.")
-    return out or ["- No timed model."]
+    for i, score in enumerate(_SCORES.get(task, ())):
+        pool = [r for r in rows if r["ms"] is not None and r["scores"][i]]
+        clean = [r for r in pool if not r["scores"][i][1]]
+        free = _front([r for r in clean if r["commercial"] == "yes"], i, score)
+        others = [r for r in _front(clean, i, score) if r["commercial"] != "yes"]
+        unsure = [r for r in _front([r for r in pool if r["scores"][i][1] != _DAGGER], i, score) if r["scores"][i][1]]
+        lists = [
+            (label, picks)
+            for label, picks in (
+                ("", free),
+                ("Better at their speed, not for commercial use", others),
+                ("Better at their speed, but training data not stated", unsure),
+            )
+            if picks
+        ]
+        for n, (label, picks) in enumerate(lists):
+            names = ", ".join(
+                f"[`{r['name']}`]({r['link']}) ({r['ms']:.1f} ms, {score.fmt.format(r['scores'][i][0])}"
+                f"{', non-commercial' if r['commercial'] != 'yes' and picks is unsure else ''})"
+                for r in picks
+            )
+            title = "  - " + label if n else f"- {score.title}" + (f" ({label[0].lower()}{label[1:]})" if label else "")
+            out.append(f"{title}: {names}.")
+    return out
+
+
+def _guide(task: str, rows: list[dict]) -> list[str]:
+    """The picks of a task and what its numbers do not show."""
+    picks = _picks(task, rows)
+    return [
+        *(["Best at their speed, fastest first:", "", *picks, ""] if picks else []),
+        *([_PICK_NOTES[task], ""] if task in _PICK_NOTES else []),
+    ]
+
+
+def _score_title(score: _Score) -> str:
+    return score.title + (" \u2191" if score.higher else " \u2193")
+
+
+def _score_columns(task: str, rows: list[dict]) -> list[int]:
+    """The scores of `task` that at least half of its models have."""
+    n = len(_SCORES.get(task, ()))
+    return [i for i in range(n) if 2 * sum(r["scores"][i] is not None for r in rows) >= len(rows)]
 
 
 def _overview_task(task: str, fixed: dict, speed: dict, acc: dict) -> list[str]:
     rows = _overview_rows(task, fixed, speed, acc)
     std = rows[0]["std"]
-    acc_col = _OVERVIEW_ACC.get(task)
+    scores = _SCORES.get(task, ())
+    columns = _score_columns(task, rows)
     lines = [
         f"## {_title(task)}",
         "",
@@ -2222,11 +2369,9 @@ def _overview_task(task: str, fixed: dict, speed: dict, acc: dict) -> list[str]:
         if task == "multiview"
         else f"{len(rows)} models; size {std}.",
         "",
-        *_picks(rows),
-        *(["", _PICK_NOTES[task]] if task in _PICK_NOTES else []),
-        "",
+        *_guide(task, rows),
     ]
-    head = ["model", "commercial use"] + ([acc_col[2]] if acc_col else [])
+    head = ["model", "commercial use", *(_score_title(scores[i]) for i in columns)]
     head += [
         "original time (ms, its size)",
         "portable time (ms)",
@@ -2238,10 +2383,10 @@ def _overview_task(task: str, fixed: dict, speed: dict, acc: dict) -> list[str]:
     body = []
     for r in rows:
         cells = [f"[`{r['name']}`]({r['link']})", r["commercial"]]
-        if acc_col:
-            err = _DASH if r["error"] is None else r["fmt"].format(r["error"]) + (f" {r['mark']}" if r["mark"] else "")
-            marks.add(r["mark"])
-            cells.append(err)
+        for i in columns:
+            value, mark = r["scores"][i] or (None, "")
+            marks.add(mark)
+            cells.append(_DASH if value is None else scores[i].fmt.format(value) + (f" {mark}" if mark else ""))
         sp = r["speedup"]
         cells += [
             f"OOM ({r['orig_size']})"
@@ -2291,9 +2436,12 @@ def overview() -> str:
         ),
         "- commercial use: `yes` only if the code and the weights licence both allow it.",
         (
-            f"- Accuracy is a check on public images, not a leaderboard: {_DAGGER} = trained on that data, "
-            "? = training data not stated; the most-accurate picks skip both. Best trade-off = the fastest model "
-            f"within {_TRADEOFF:g}x of the lowest error."
+            "- Best at their speed = no other model of the task is as fast and more accurate; the lists go in steps of "
+            f"at least {_STEP:g}x in time. Many of the other models are here to compare with papers."
+        ),
+        (
+            f"- Accuracy is a check on public images, not a leaderboard: {_DAGGER} = trained on that data (never "
+            "listed as best), ? = training data not stated."
         ),
         (
             "- Peak memory = the kernels run's peak allocated GPU memory (CUDA, weights included); the model pages' "

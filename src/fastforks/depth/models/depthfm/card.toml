@@ -8,6 +8,7 @@ limitations = [
   "Flow model on a noised latent: the seeded noise comes from a CPU generator and differs from the original code's device generator for the same seed.",
   "A traced or exported module reuses the noise of its traced shape.",
   "The network input sides are rounded to multiples of 64, so the aspect ratio changes slightly.",
+  "PointDiT-L and Marigold are both faster and more accurate on NYUv2; DepthFM is here to reproduce its paper.",
 ]
 
 licence_notes = [

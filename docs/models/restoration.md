@@ -10,6 +10,8 @@ Measured on RTX 5060 Ti, torch 2.14.1+cu130; `fastforks bench MODEL --size HxW` 
 
 Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 Pro 16 GB (MLX, fp16)](../devices/apple-m1-pro-mlx-16gb.md), [NVIDIA L4](../devices/l4-22gb.md), [NVIDIA L40S](../devices/l40s-44gb.md), [NVIDIA A10](../devices/a10-22gb.md), [NVIDIA A100-SXM4-40GB](../devices/a100-sxm4-40gb.md), [NVIDIA RTX PRO 6000](../devices/rtx-pro-6000-96gb.md), [Jetson Orin Nano Super 8 GB](../devices/jetson-orin-nano-super-8gb.md); [across devices](../benchmarks.md#other-devices).
 
+Upscaling real photos and video frames: `realesrgan-*` and `realesr-general-x4v3` (fast), `swinir-l-x4-real` and `real-hat-gan-x4` (slower). Clean images that were only made smaller: `span-*` (fast), `dat-light-x4`, `swinir-m-*`, `hat-x4` (slow); on photos with noise or JPEG blocks these look soft. `drct-x4`, `swin2sr-x4` and `dat-x4` are slower than an equally good one of these. Blur, noise, rain: `nafnet-*`, `restormer-*`. Faces: `gfpgan-v1.4`, `codeformer`. Removing objects: `big-lama`. Curved pages: `uvdoc`.
+
 | model | commercial | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|
 | [`big-lama`](#lama) | yes | 19.7, 1.9x | 284, 0.99x |

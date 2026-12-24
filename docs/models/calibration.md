@@ -10,10 +10,14 @@ Measured on RTX 5060 Ti, torch 2.14.1+cu130; `fastforks bench MODEL --size HxW` 
 
 Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 Pro 16 GB (MLX, fp16)](../devices/apple-m1-pro-mlx-16gb.md), [NVIDIA L4](../devices/l4-22gb.md), [NVIDIA L40S](../devices/l40s-44gb.md), [NVIDIA A10](../devices/a10-22gb.md), [NVIDIA A100-SXM4-40GB](../devices/a100-sxm4-40gb.md), [NVIDIA RTX PRO 6000](../devices/rtx-pro-6000-96gb.md), [Jetson Orin Nano Super 8 GB](../devices/jetson-orin-nano-super-8gb.md); [across devices](../benchmarks.md#other-devices).
 
-| model | commercial | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
-|---|---|---|---|
-| [`anycalib-pinhole`](#anycalib) | yes | 13.7, 2.8x | 784, 0.58x |
-| [`geocalib-pinhole`](#geocalib) | yes | 29.0, 3.7x | 494, 0.89x |
+Best at their speed, fastest first:
+
+- LaMAR field of view AUC@5 deg (%): [`anycalib-pinhole`](#anycalib) (13.7 ms, 51.5).
+
+| model | commercial | LaMAR field of view AUC@5 deg (%) ↑ | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
+|---|---|---|---|---|
+| [`anycalib-pinhole`](#anycalib) | yes | 51.5 | 13.7, 2.8x | 784, 0.58x |
+| [`geocalib-pinhole`](#geocalib) | yes | 41.6 | 29.0, 3.7x | 494, 0.89x |
 
 <a id="anycalib"></a>
 

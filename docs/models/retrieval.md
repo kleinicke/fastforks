@@ -10,6 +10,13 @@ Measured on RTX 5060 Ti, torch 2.14.1+cu130; `fastforks bench MODEL --size HxW` 
 
 Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 Pro 16 GB (MLX, fp16)](../devices/apple-m1-pro-mlx-16gb.md), [NVIDIA L4](../devices/l4-22gb.md), [NVIDIA L40S](../devices/l40s-44gb.md), [NVIDIA A10](../devices/a10-22gb.md), [NVIDIA A100-SXM4-40GB](../devices/a100-sxm4-40gb.md), [NVIDIA RTX PRO 6000](../devices/rtx-pro-6000-96gb.md), [Jetson Orin Nano Super 8 GB](../devices/jetson-orin-nano-super-8gb.md); [across devices](../benchmarks.md#other-devices).
 
+Best at their speed, fastest first:
+
+- Places, St Lucia recall@1 (%): [`boq-dinov2`](#boq) (2.9 ms, 99.9).
+- Images by text, COCO recall@1 (%): [`siglip2-b16-256-text`](#image_text) (1.9 ms, 70.1).
+
+Faces: `lvface-*`. Animals and plants: `bioclip*`.
+
 | model | commercial | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|
 | [`bioclip-2-text`](#image_text) | yes | 5.74 | 968 |

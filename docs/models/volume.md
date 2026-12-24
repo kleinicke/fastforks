@@ -10,6 +10,13 @@ Measured on RTX 5060 Ti, torch 2.10.0+cu130, torch 2.14.1+cu130; `fastforks benc
 
 Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 Pro 16 GB (MLX, fp16)](../devices/apple-m1-pro-mlx-16gb.md), [NVIDIA L4](../devices/l4-22gb.md), [NVIDIA L40S](../devices/l40s-44gb.md), [NVIDIA A10](../devices/a10-22gb.md), [NVIDIA A100-SXM4-40GB](../devices/a100-sxm4-40gb.md), [NVIDIA RTX PRO 6000](../devices/rtx-pro-6000-96gb.md), [Jetson Orin Nano Super 8 GB](../devices/jetson-orin-nano-super-8gb.md); [across devices](../benchmarks.md#other-devices).
 
+Best at their speed, fastest first:
+
+- CT organs at 3 mm, Dice: [`totalsegmentator-v3-total-3mm`](#totalsegmentator) (40.1 ms, 0.877).
+- CT organs at 1.5 mm, Dice: [`totalsegmentator-v3-total-single`](#totalsegmentator) (1567.5 ms, 0.954).
+
+Any part you point at: `nninteractive`. Your own nnU-Net: `volume.load(folder)`.
+
 | model | commercial | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|
 | [`nnfoundation-cnn`](#nnfoundation) | yes | 168, 1.6x ‡ | 2796, 0.6x |

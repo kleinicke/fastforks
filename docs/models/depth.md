@@ -6,9 +6,20 @@
 
 Input: one RGB image. Output: a depth or inverse-depth map. `kind` (a card field, `result.kind`) says what the numbers mean: `metric` = metres; `scale_invariant`, `affine_invariant`, `affine_invariant_log` (log depth) and `affine_invariant_inverse` are relative (unknown scale or shift, not metres). Metric models that use the focal length take `model(image, intrinsics=K)` (K `[3, 3]`, pixels of the input): `metric3d-vit-large` and `da3metric-large` need it for correct metres (`da3metric-large`: metres = output x focal / 300; without `intrinsics=` a 300 px focal length is assumed, wrong for a real camera). `unidepth-v2-vitl14`, `unik3d-vitl`, `depth-pro` and MoGe estimate the camera themselves (given `intrinsics=` replace `fx`); `zoedepth-nk` and the relative models (`da3mono-large` too) take none. Normals-only models (`kind` `none`) return `result.normals` `[B, H, W, 3]` (unit vectors, camera frame: x right, y down, z forward).
 
-Measured on RTX 5060 Ti, torch 2.14.1+cu130; `fastforks bench MODEL --size HxW` measures yours. The summary uses one input, 994x1482: kernels time with its speed-up over the faster original run, and kernels peak reserved memory with its ratio to the smaller original one. Where measured (one variant per family), a variant's table also lists portable under `torch.compile` and the fp16 TensorRT engine of portable ([export](../export.md); memory: the engine's device memory + torch's peak). – = not measured; no kernels = the family has no kernels backend (reason under its table). Reserved memory is the allocator's cache: kernels (CUDA graphs, cuDNN workspaces) can reserve a few percent to some tens of percent more than portable at the same allocated peak. The accuracy column is lower-is-better (NYUv2 AbsRel (scale+shift aligned)).
+Measured on RTX 5060 Ti, torch 2.14.1+cu130; `fastforks bench MODEL --size HxW` measures yours. The summary uses one input, 994x1482: kernels time with its speed-up over the faster original run, and kernels peak reserved memory with its ratio to the smaller original one. Where measured (one variant per family), a variant's table also lists portable under `torch.compile` and the fp16 TensorRT engine of portable ([export](../export.md); memory: the engine's device memory + torch's peak). – = not measured; no kernels = the family has no kernels backend (reason under its table). Reserved memory is the allocator's cache: kernels (CUDA graphs, cuDNN workspaces) can reserve a few percent to some tens of percent more than portable at the same allocated peak.
 
 Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 Pro 16 GB (MLX, fp16)](../devices/apple-m1-pro-mlx-16gb.md), [NVIDIA L4](../devices/l4-22gb.md), [NVIDIA L40S](../devices/l40s-44gb.md), [NVIDIA A10](../devices/a10-22gb.md), [NVIDIA A100-SXM4-40GB](../devices/a100-sxm4-40gb.md), [NVIDIA RTX PRO 6000](../devices/rtx-pro-6000-96gb.md), [Jetson Orin Nano Super 8 GB](../devices/jetson-orin-nano-super-8gb.md); [across devices](../benchmarks.md#other-devices).
+
+Best at their speed, fastest first:
+
+- NYUv2 AbsRel (scale+shift aligned): [`zipdepth-base`](#zipdepth) (2.3 ms, 0.0765), [`depth-anything-v2-s`](#depth_anything_v2) (4.6 ms, 0.0509), [`da3metric-large`](#depth_anything_3) (14.4 ms, 0.0398), [`marigold-v2-depth`](#marigold_v2) (3804.8 ms, 0.0386).
+  - Better at their speed, not for commercial use: [`unidepth-v2-vitl14`](#unidepth_v2) (62.2 ms, 0.0355).
+- Depth in metres, NYUv2 AbsRel: [`depth-anything-v2-metric-hypersim-s`](#depth_anything_v2) (4.8 ms, 0.1790), [`zoedepth-nk`](#zoedepth) (69.5 ms, 0.1189).
+  - Better at their speed, not for commercial use: [`moge-2-vitb-normal`](#moge) (35.8 ms, 0.0917), [`moge-2-vitl-normal`](#moge) (70.8 ms, 0.0758).
+- Surface normals, NYUv2 mean angle (deg): [`lotus-normal-g-v1-1`](#lotus) (114.5 ms, 16.6).
+  - Better at their speed, not for commercial use: [`moge-2-vitb-normal`](#moge) (35.8 ms, 15.2), [`metric3d-vit-large`](#metric3d) (90.8 ms, 13.7).
+
+Depth in metres: `da3metric-large` needs the focal length (`intrinsics=`), `depth-anything-v2-metric-hypersim-*` are for rooms and `-vkitti-*` for streets. Videos without flicker: `video-depth-anything-*` (their time here is one image; a clip takes far less per frame). Filling in a sensor's depth map: `any2full-*`, `lingbot-depth`, `prompt-depth-anything-*`, `omni-dc`.
 
 | model | commercial | NYUv2 AbsRel (scale+shift aligned) ↓ | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|---|
@@ -277,9 +288,9 @@ Commercial use: `depth-anything-v2-s`, `depth-anything-v2-metric-hypersim-s`, `d
   - `depth-anything-v2-metric-hypersim-s`: Fine-tuned from the relative Depth Anything V2 Small on Hypersim (indoor, synthetic) per the metric_depth README
   - `depth-anything-v2-metric-hypersim-b`: The Apache-2.0 tag on the hub card does not relicense the CC-BY-NC-4.0 parent, so the weights are treated as non-commercial. Fine-tuned from the relative Depth Anything V2 Base on Hypersim (indoor, synthetic) per the metric_depth README
   - `depth-anything-v2-metric-hypersim-l`: The Apache-2.0 tag on the hub card does not relicense the CC-BY-NC-4.0 parent, so the weights are treated as non-commercial. Fine-tuned from the relative Depth Anything V2 Large on Hypersim (indoor, synthetic) per the metric_depth README
-  - `depth-anything-v2-metric-vkitti-s`: Fine-tuned from the relative Depth Anything V2 Small on Virtual KITTI 2 (outdoor driving, synthetic) per the metric_depth README
-  - `depth-anything-v2-metric-vkitti-b`: The Apache-2.0 tag on the hub card does not relicense the CC-BY-NC-4.0 parent, so the weights are treated as non-commercial. Fine-tuned from the relative Depth Anything V2 Base on Virtual KITTI 2 (outdoor driving, synthetic) per the metric_depth README
-  - `depth-anything-v2-metric-vkitti-l`: The Apache-2.0 tag on the hub card does not relicense the CC-BY-NC-4.0 parent, so the weights are treated as non-commercial. Fine-tuned from the relative Depth Anything V2 Large on Virtual KITTI 2 (outdoor driving, synthetic) per the metric_depth README
+  - `depth-anything-v2-metric-vkitti-s`: Virtual KITTI 2 (Naver Labs Europe, synthetic), not stated by the authors (Fine-tuned from the relative Depth Anything V2 Small on Virtual KITTI 2 (outdoor driving, synthetic) per the metric_depth README)
+  - `depth-anything-v2-metric-vkitti-b`: Virtual KITTI 2 (Naver Labs Europe, synthetic), not stated by the authors (The Apache-2.0 tag on the hub card does not relicense the CC-BY-NC-4.0 parent, so the weights are treated as non-commercial. Fine-tuned from the relative Depth Anything V2 Base on Virtual KITTI 2 (outdoor driving, synthetic) per the metric_depth README)
+  - `depth-anything-v2-metric-vkitti-l`: Virtual KITTI 2 (Naver Labs Europe, synthetic), not stated by the authors (The Apache-2.0 tag on the hub card does not relicense the CC-BY-NC-4.0 parent, so the weights are treated as non-commercial. Fine-tuned from the relative Depth Anything V2 Large on Virtual KITTI 2 (outdoor driving, synthetic) per the metric_depth README)
   - `distill-any-depth-s`: Distilled from Depth Anything V2 and GenPercept teachers on 200K unlabeled SA-1B images per the paper (arXiv 2502.19204)
   - `distill-any-depth-b`: Initialised from the CC-BY-NC-4.0 Depth Anything V2 Base weights (author statement, GitHub issue 8), so the weights are treated as non-commercial. Distilled from Depth Anything V2 and GenPercept teachers on 200K unlabeled SA-1B images per the paper (arXiv 2502.19204)
   - `distill-any-depth-l`: Initialised from the CC-BY-NC-4.0 Depth Anything V2 Large weights, so the weights are treated as derived (non-commercial). Distilled from Depth Anything V2 and GenPercept teachers on 200K unlabeled SA-1B images per the paper (arXiv 2502.19204)
@@ -526,6 +537,7 @@ CPU, float32: max |diff| <= 0.0001 vs the original. GPU, float16 (the default), 
 - Flow model on a noised latent: the seeded noise comes from a CPU generator and differs from the original code's device generator for the same seed.
 - A traced or exported module reuses the noise of its traced shape.
 - The network input sides are rounded to multiples of 64, so the aspect ratio changes slightly.
+- PointDiT-L and Marigold are both faster and more accurate on NYUv2; DepthFM is here to reproduce its paper.
 
 </details>
 
@@ -709,7 +721,7 @@ CPU, float32: max |diff| <= 0.0001 vs the original. GPU, float16 (the default), 
 
 - Diffusion model: the seeded noise comes from a CPU generator and differs from the original code's CUDA generator for the same seed.
 - A traced or exported module reuses the noise of its traced shape.
-- Kernels time is dominated by unfused elementwise kernels (GroupNorm / SiLU / adds).
+- PointDiT-L (pointdit-l-512) gives the same kind of depth in a third of the time with a lower error on NYUv2 and iBims-1.
 
 </details>
 
@@ -1741,9 +1753,9 @@ Commercial status per variant: `yes` if the code and the weights licence both al
 | [`depth-anything-v2-metric-hypersim-b`](#depth_anything_v2) | portable, kernels | Apache-2.0 | CC-BY-NC-4.0 | unstated | **no** (weights: CC-BY-NC-4.0) | inverse_depth, depth |
 | [`depth-anything-v2-metric-hypersim-l`](#depth_anything_v2) | portable, kernels | Apache-2.0 | CC-BY-NC-4.0 | unstated | **no** (weights: CC-BY-NC-4.0) | inverse_depth, depth |
 | [`depth-anything-v2-metric-hypersim-s`](#depth_anything_v2) | portable, kernels | Apache-2.0 | Apache-2.0 | unstated | yes | inverse_depth, depth |
-| [`depth-anything-v2-metric-vkitti-b`](#depth_anything_v2) | portable, kernels | Apache-2.0 | CC-BY-NC-4.0 | unstated | **no** (weights: CC-BY-NC-4.0) | inverse_depth, depth |
-| [`depth-anything-v2-metric-vkitti-l`](#depth_anything_v2) | portable, kernels | Apache-2.0 | CC-BY-NC-4.0 | unstated | **no** (weights: CC-BY-NC-4.0) | inverse_depth, depth |
-| [`depth-anything-v2-metric-vkitti-s`](#depth_anything_v2) | portable, kernels | Apache-2.0 | Apache-2.0 | unstated | yes | inverse_depth, depth |
+| [`depth-anything-v2-metric-vkitti-b`](#depth_anything_v2) | portable, kernels | Apache-2.0 | CC-BY-NC-4.0 | vkitti2, unstated | **no** (weights: CC-BY-NC-4.0) | inverse_depth, depth |
+| [`depth-anything-v2-metric-vkitti-l`](#depth_anything_v2) | portable, kernels | Apache-2.0 | CC-BY-NC-4.0 | vkitti2, unstated | **no** (weights: CC-BY-NC-4.0) | inverse_depth, depth |
+| [`depth-anything-v2-metric-vkitti-s`](#depth_anything_v2) | portable, kernels | Apache-2.0 | Apache-2.0 | vkitti2, unstated | yes | inverse_depth, depth |
 | [`depth-anything-v2-s`](#depth_anything_v2) | portable, kernels | Apache-2.0 | Apache-2.0 | unstated | yes | inverse_depth, depth |
 | [`depth-pro`](#depth_pro) | portable, kernels | LicenseRef-Apple-Sample-Code | LicenseRef-research-only | unstated | **no** (weights: LicenseRef-research-only) | depth, intrinsics |
 | [`depthfm-v1`](#depthfm) | portable, kernels | MIT | LicenseRef-CreativeML-OpenRAIL-PlusPlus-M AND LicenseRef-CreativeML-OpenRAIL-M | unstated | yes | depth |
@@ -1788,6 +1800,7 @@ Commercial status per variant: `yes` if the code and the weights licence both al
 | `kitti` | [KITTI stereo / optical flow 2012 / 2015](https://www.cvlibs.net/datasets/kitti/) | CC-BY-NC-SA-3.0 | no |
 | `nyu` | [NYU Depth V2](https://cs.nyu.edu/~fergus/datasets/nyu_depth_v2.html) | not stated | unclear |
 | `tartanair` | [TartanAir](https://theairlab.org/tartanair-dataset/) | CC-BY-4.0 | yes |
+| `vkitti2` | [Virtual KITTI 2 (Naver Labs Europe, synthetic)](https://europe.naverlabs.com/proxy-virtual-worlds-vkitti-2/) | CC-BY-NC-SA-3.0 | no |
 | `coco` | [COCO 2017 (train, instance annotations)](https://cocodataset.org/#termsofuse) | CC-BY-4.0 | unclear |
 | `objects365` | [Objects365 (train, box annotations)](https://www.objects365.org/download.html) | CC-BY-4.0 | no |
 | `ade20k` | [ADE20K (SceneParsing, 150 classes)](https://ade20k.csail.mit.edu/terms/) | LicenseRef-noncommercial | no |

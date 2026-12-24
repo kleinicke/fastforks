@@ -74,5 +74,5 @@ id = "bridgedepth-rvc-pretrain"
 planned = { tensorrt = "TensorRT 11.4 still fails the Myelin tactic check at 994 x 1482 and 375 x 1242" }
 revision = 1
 params = { backbone = "convnext", backbone_channels = 128 }
-licence = { training_data = ["sceneflow", "falling_things", "crestereo", "tartanair", "sintel", "unstated"], training_note = "configs/rvc_pretrain.yaml: Scene Flow, Falling Things, CREStereo, TartanAir, CARLA high-res, Sintel, Virtual KITTI 2 (started from l_sf, Scene Flow); README recommends it for in-the-wild use" }
+licence = { training_data = ["sceneflow", "falling_things", "crestereo", "tartanair", "hr_vs", "sintel", "vkitti2"], training_note = "configs/rvc_pretrain.yaml: Scene Flow, Falling Things, CREStereo, TartanAir, CARLA high-res, Sintel, Virtual KITTI 2 (started from l_sf, Scene Flow); README recommends it for in-the-wild use" }
 weights = [{ name = "bridge_rvc_pretrain.pth", size = 1439973233, sha256 = "4cb8d0395e6733a92f1d998077dc08b4e6b17a1b4f9cd814593cf8cf8c8842f9", url = "https://huggingface.co/aeolusguan/BridgeDepth/resolve/4a96016c4cf01473f90ba80ff5983af7cfb026d3/bridge_rvc_pretrain.pth" }]

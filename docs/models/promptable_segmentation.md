@@ -10,29 +10,35 @@ Measured on RTX 5060 Ti, torch 2.14.1+cu130; `fastforks bench MODEL --size HxW` 
 
 Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 Pro 16 GB (MLX, fp16)](../devices/apple-m1-pro-mlx-16gb.md), [NVIDIA L4](../devices/l4-22gb.md), [NVIDIA L40S](../devices/l40s-44gb.md), [NVIDIA A10](../devices/a10-22gb.md), [NVIDIA A100-SXM4-40GB](../devices/a100-sxm4-40gb.md), [NVIDIA RTX PRO 6000](../devices/rtx-pro-6000-96gb.md), [Jetson Orin Nano Super 8 GB](../devices/jetson-orin-nano-super-8gb.md); [across devices](../benchmarks.md#other-devices).
 
-| model | commercial | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
-|---|---|---|---|
-| [`clipseg`](#clipseg) | yes | 2.82, 5.4x ‡ | 412, 1.0x |
-| [`edgetam`](#edgetam) | yes | 7.22, 3.0x ‡ | 150, 0.32x |
-| [`efficientvit-sam-l0`](#efficientvit_sam) | yes | 4.48, 5.9x | 272, 1.2x |
-| [`efficientvit-sam-l1`](#efficientvit_sam) | yes | 5.18, 5.8x | 254, 0.91x |
-| [`efficientvit-sam-l2`](#efficientvit_sam) | yes | 6.03, 5.7x | 326, 0.95x |
-| [`efficientvit-sam-xl0`](#efficientvit_sam) | yes | 9.75, 2.9x | 492, 0.73x |
-| [`efficientvit-sam-xl1`](#efficientvit_sam) | yes | 15.3, 2.7x | 686, 0.67x |
-| [`insid3-vitl16`](#insid3) | yes | 141, 5.1x | 1778, 1.0x |
-| [`mobile-sam`](#mobile_sam) | yes | 7.07, 3.3x | 314, 1.1x |
-| [`sam-hq-vit-b`](#sam_hq) | yes | 24.4, 4.2x | 456, 0.26x |
-| [`sam-hq-vit-h`](#sam_hq) | yes | 125, 2.5x | 1700, 0.39x |
-| [`sam-hq-vit-l`](#sam_hq) | yes | 59.3, 3.4x | 894, 0.3x |
-| [`sam-vit-b`](#sam) | yes | 22.2, 4.4x | 378, 0.21x |
-| [`sam-vit-h`](#sam) | yes | 122, 2.5x | 1686, 0.31x |
-| [`sam-vit-l`](#sam) | yes | 56.9, 3.5x | 860, 0.25x |
-| [`sam2.1-hiera-base-plus`](#sam2) | yes | 17.1, 2.8x | 404, 0.47x |
-| [`sam2.1-hiera-large`](#sam2) | yes | 38.0, 2.3x | 710, 0.47x |
-| [`sam2.1-hiera-small`](#sam2) | yes | 11.0, 3.8x | 334, 0.5x |
-| [`sam2.1-hiera-tiny`](#sam2) | yes | 9.69, 3.9x | 322, 0.51x |
-| [`sam3`](#sam3) | yes | 98.7, 2.6x | 2014, 0.95x |
-| [`sam3.1`](#sam3) | yes | 93.7, 2.8x | 1842, 0.87x |
+Best at their speed, fastest first:
+
+- COCO mIoU, one point per object (%): [`efficientvit-sam-l2`](#efficientvit_sam) (6.0 ms, 56.3), [`efficientvit-sam-xl0`](#efficientvit_sam) (9.7 ms, 58.9), [`efficientvit-sam-xl1`](#efficientvit_sam) (15.3 ms, 59.4), [`sam2.1-hiera-large`](#sam2) (38.0 ms, 64.9).
+- Text prompts, COCO mask AP: [`sam3.1`](#sam3) (93.7 ms, 45.0).
+- Objects in videos, DAVIS 2017 J&F (%): [`sam2.1-hiera-tiny`](#sam2) (9.7 ms, 83.8), [`sam2.1-hiera-large`](#sam2) (38.0 ms, 85.9).
+
+| model | commercial | COCO mIoU, one point per object (%) ↑ | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
+|---|---|---|---|---|
+| [`clipseg`](#clipseg) | yes | – | 2.82, 5.4x ‡ | 412, 1.0x |
+| [`edgetam`](#edgetam) | yes | 50.3 | 7.22, 3.0x ‡ | 150, 0.32x |
+| [`efficientvit-sam-l0`](#efficientvit_sam) | yes | 54.6 | 4.48, 5.9x | 272, 1.2x |
+| [`efficientvit-sam-l1`](#efficientvit_sam) | yes | 55.4 | 5.18, 5.8x | 254, 0.91x |
+| [`efficientvit-sam-l2`](#efficientvit_sam) | yes | 56.3 | 6.03, 5.7x | 326, 0.95x |
+| [`efficientvit-sam-xl0`](#efficientvit_sam) | yes | 58.9 | 9.75, 2.9x | 492, 0.73x |
+| [`efficientvit-sam-xl1`](#efficientvit_sam) | yes | 59.4 | 15.3, 2.7x | 686, 0.67x |
+| [`insid3-vitl16`](#insid3) | yes | – | 141, 5.1x | 1778, 1.0x |
+| [`mobile-sam`](#mobile_sam) | yes | 51.5 | 7.07, 3.3x | 314, 1.1x |
+| [`sam-hq-vit-b`](#sam_hq) | yes | 52.2 | 24.4, 4.2x | 456, 0.26x |
+| [`sam-hq-vit-h`](#sam_hq) | yes | 56.1 | 125, 2.5x | 1700, 0.39x |
+| [`sam-hq-vit-l`](#sam_hq) | yes | 56.1 | 59.3, 3.4x | 894, 0.3x |
+| [`sam-vit-b`](#sam) | yes | 52.9 | 22.2, 4.4x | 378, 0.21x |
+| [`sam-vit-h`](#sam) | yes | 58.0 | 122, 2.5x | 1686, 0.31x |
+| [`sam-vit-l`](#sam) | yes | 57.9 | 56.9, 3.5x | 860, 0.25x |
+| [`sam2.1-hiera-base-plus`](#sam2) | yes | 58.8 | 17.1, 2.8x | 404, 0.47x |
+| [`sam2.1-hiera-large`](#sam2) | yes | 64.9 | 38.0, 2.3x | 710, 0.47x |
+| [`sam2.1-hiera-small`](#sam2) | yes | 59.4 | 11.0, 3.8x | 334, 0.5x |
+| [`sam2.1-hiera-tiny`](#sam2) | yes | 57.6 | 9.69, 3.9x | 322, 0.51x |
+| [`sam3`](#sam3) | yes | – | 98.7, 2.6x | 2014, 0.95x |
+| [`sam3.1`](#sam3) | yes | – | 93.7, 2.8x | 1842, 0.87x |
 
 ‡ The original prepares its input on the CPU (resize or crop, then the upload), as its authors' code does. fastforks does this on the GPU, from an image that is already there: part of the speed-up is this step.
 

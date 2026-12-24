@@ -111,6 +111,10 @@
 - All 225 model families with CUDA kernels run on NVIDIA drivers from 525 on (CUDA 12.x; it was 95). Driver 580 or newer
   loads slightly faster builds of some kernels. Not yet tested on drivers older than a build's toolkit. A library the
   driver rejects raises `KernelUnavailableError` when it loads, so `auto` still falls back to portable.
+- Docs: the [overview](docs/overview.md) and the model pages start with the models that are the most accurate at their
+  speed, commercially usable ones first, and say which model is made for which job. The tables show accuracy for all
+  tasks that have it, and the examples use better models. The training data of WAFT-Stereo, FoundationStereo and
+  BridgeDepth (rvc) is now listed.
 - ComfyUI pack:
   - It installs `fastforks-core` with the libraries it needs instead of `fastforks`, so no CPU `onnxruntime` any more. That
     package can replace the `onnxruntime-gpu` of other node packs; see [how to repair it](docs/comfyui.md#install).

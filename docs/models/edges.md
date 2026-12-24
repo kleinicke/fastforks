@@ -10,16 +10,22 @@ Measured on RTX 5060 Ti, torch 2.14.1+cu130; `fastforks bench MODEL --size HxW` 
 
 Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 Pro 16 GB (MLX, fp16)](../devices/apple-m1-pro-mlx-16gb.md), [NVIDIA L4](../devices/l4-22gb.md), [NVIDIA L40S](../devices/l40s-44gb.md), [NVIDIA A10](../devices/a10-22gb.md), [NVIDIA A100-SXM4-40GB](../devices/a100-sxm4-40gb.md), [NVIDIA RTX PRO 6000](../devices/rtx-pro-6000-96gb.md), [Jetson Orin Nano Super 8 GB](../devices/jetson-orin-nano-super-8gb.md); [across devices](../benchmarks.md#other-devices).
 
-| model | commercial | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
-|---|---|---|---|
-| [`anyline`](#anyline) | yes | 13.6 | 312 |
-| [`hed`](#hed) | yes | 5.22 | 224 |
-| [`lineart`](#lineart) | no | 9.19 | 224 |
-| [`lineart-anime`](#lineart_anime) | no | 4.71 | 284 |
-| [`lineart-coarse`](#lineart) | no | 9.20 | 224 |
-| [`mlsd`](#mlsd) | yes | 6.69 | 208 |
-| [`pidinet`](#pidinet) | no | 8.78 | 302 |
-| [`teed`](#teed) | yes | 1.26 | 84 |
+Best at their speed, fastest first:
+
+- BSDS500 ODS (%): [`teed`](#teed) (1.3 ms, 51.6), [`hed`](#hed) (5.2 ms, 61.6).
+
+BSDS500 measures outlines as people draw them. `lineart*` and `anyline` make line drawings for image generators, `mlsd` straight lines.
+
+| model | commercial | BSDS500 ODS (%) ↑ | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
+|---|---|---|---|---|
+| [`anyline`](#anyline) | yes | 46.6 | 13.6 | 312 |
+| [`hed`](#hed) | yes | 61.6 | 5.22 | 224 |
+| [`lineart`](#lineart) | no | 49.2 | 9.19 | 224 |
+| [`lineart-anime`](#lineart_anime) | no | 38.2 | 4.71 | 284 |
+| [`lineart-coarse`](#lineart) | no | 42.9 | 9.20 | 224 |
+| [`mlsd`](#mlsd) | yes | – | 6.69 | 208 |
+| [`pidinet`](#pidinet) | no | 58.8 | 8.78 | 302 |
+| [`teed`](#teed) | yes | 51.6 | 1.26 | 84 |
 
 <a id="anyline"></a>
 

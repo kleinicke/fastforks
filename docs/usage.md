@@ -70,7 +70,7 @@ Stereo matching ([models](models/stereo.md), [API](api/stereo.md)):
 ```python
 from fastforks import stereo
 
-model = stereo.load("igev-stereo-sceneflow")  # our kernels on a supported GPU, else portable PyTorch (GPU or CPU)
+model = stereo.load("las2-m")  # our kernels on a supported GPU, else portable PyTorch (GPU or CPU)
 result = model("left.png", "right.png")
 result.disparity  # [H, W] float32 tensor on the model's device, pixels at the input resolution (x_left - x_right)
 result.backend  # what ran: Backend(mode='kernels', device='cuda:0', dtype='float16', kernels=(...))
@@ -126,11 +126,11 @@ from fastforks import (
     retrieval,
 )
 
-det = detection.load("faster-rcnn-r50-fpn-3x-coco")
+det = detection.load("rf-detr-s-coco")
 det("street.jpg", score_threshold=0.5).to_list()  # dicts: box, class_name, score
 # defaults of every detection family: score >= 0.05, at most 100 boxes (load options score_threshold, max_detections)
 # a batch gives list[DetectionResult] (one per image); pose, OCR and sparse matching also return a list, the others a batched result
-sam = promptable_segmentation.load("sam-vit-b")
+sam = promptable_segmentation.load("sam2.1-hiera-small")
 # one point (x, y) in pixels, label 1 = foreground: masks [3, H, W] bool (3 candidates), iou_scores [3]
 r = sam("cat.jpg", input_points=[[320, 240]], input_labels=[1])
 best = r.masks[r.iou_scores.argmax()]  # [H, W]; several prompts add a leading axis; also input_boxes=, text= (SAM 3)
@@ -172,7 +172,7 @@ checkpoint via `volume.load(path, folds=..., step=..., mirror=...)`:
 from fastforks import volume
 
 ct, meta = volume.read_nifti("ct.nii.gz")  # [D, H, W] float32 (RAS-canonical), meta.spacing in mm
-seg = volume.load("totalsegmentator-total-3mm")(ct, meta=meta)  # or spacing=(d, h, w); seg.save("seg.nii.gz")
+seg = volume.load("totalsegmentator-v3-total-3mm")(ct, meta=meta)  # or spacing=(d, h, w); seg.save("seg.nii.gz")
 seg.labels  # [D, H, W] uint8 class index on the input grid; seg.class_names {1: "spleen", ...}
 volume.write_nifti("seg.nii.gz", seg.labels.cpu().numpy(), meta)  # on the grid of ct.nii.gz
 ```
@@ -1329,7 +1329,7 @@ import torch
 
 from fastforks import stereo
 
-model = stereo.load("igev-stereo-sceneflow", mode="portable")
+model = stereo.load("las2-m", mode="portable")
 module = model.module()
 compiled = torch.compile(module, fullgraph=True)
 program = torch.export.export(module, model.example_inputs(384, 1248))
@@ -1505,8 +1505,8 @@ lists every flag.
 ## Speed check
 
 ```
-fastforks bench igev-stereo-sceneflow                            # portable and kernels side by side, median of 10 runs
-fastforks bench igev-stereo-sceneflow --mode portable --dtype float32 --size 544x960
+fastforks bench las2-m                                           # portable and kernels side by side, median of 10 runs
+fastforks bench las2-m --mode portable --dtype float32 --size 544x960
 fastforks bench depth-anything-v2-s --device cpu --size 518x518
 ```
 

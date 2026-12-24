@@ -73,6 +73,30 @@ licence = "CC-BY-4.0"  # "licensed under a Creative Commons Attribution 4.0 Inte
 commercial = "yes"
 url = "https://theairlab.org/tartanair-dataset/"
 
+[vkitti2]
+name = "Virtual KITTI 2 (Naver Labs Europe, synthetic)"
+licence = "CC-BY-NC-SA-3.0"  # "may be used for non-commercial purposes only and is subject to the Creative Commons Attribution-NonCommercial-ShareAlike 3.0" (read 2026-12-25)
+commercial = "no"
+url = "https://europe.naverlabs.com/proxy-virtual-worlds-vkitti-2/"
+
+[unrealstereo4k]
+name = "UnrealStereo4K (SMD-Nets, synthetic)"
+licence = "MIT"  # Hugging Face dataset card: licence mit; the SMD-Nets repository's LICENSE is MIT too (read 2026-12-25)
+commercial = "yes"
+url = "https://huggingface.co/datasets/fabiotosi92/UnrealStereo4K"
+
+[wmgstereo]
+name = "WMGStereo-150k (Princeton, synthetic)"
+licence = "BSD-3-Clause"  # Hugging Face dataset card (read 2026-12-25)
+commercial = "yes"
+url = "https://huggingface.co/datasets/princeton-vl/WMGStereo"
+
+[tartanground]
+name = "TartanGround (synthetic)"
+licence = "CC-BY-4.0"  # "licensed under the Creative Commons Attribution 4.0 International License" (dataset card, read 2026-12-25)
+commercial = "yes"
+url = "https://huggingface.co/datasets/theairlabcmu/TartanGround"
+
 [stereo4d]
 name = "Stereo4D (stereo YouTube videos)"
 licence = "CC-BY-4.0"  # annotations "under CC license" (CC BY 4.0; repo LICENSE file: CC0-1.0); the videos have no stated terms

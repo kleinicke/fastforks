@@ -23,8 +23,8 @@ commit = "c534320860f4bbb2c0df896e3ccb95de49284aec"
 code = "BSD-3-Clause"
 weights = "BSD-3-Clause"  # Hugging Face model card of MemorySlices/WAFT-Stereo: license bsd-3-clause
 files = ["LICENSE"]
-training_data = ["sceneflow", "unstated"]
-training_note = "SceneFlow, TartanAir, CREStereo, Falling Things, Sintel, Virtual KITTI 2, UnrealStereo4K, WMGStereo, CARLA, Spring, TartanGround, FSD (configs/SynLarge/*.yaml); only SceneFlow is in datasets.toml"
+training_data = ["sceneflow", "tartanair", "crestereo", "falling_things", "sintel", "vkitti2", "unrealstereo4k", "wmgstereo", "hr_vs", "spring", "tartanground", "fsd"]
+training_note = "all twelve synthetic sets of upstream's configs/SynLarge/*.yaml; none holds ETH3D, Middlebury or KITTI images"
 evidence = "https://github.com/princeton-vl/WAFT-Stereo/blob/c534320860f4bbb2c0df896e3ccb95de49284aec/LICENSE; vendored files (net/*.py) checked against c534320: none carries an NVIDIA or FoundationStereo header, original only credits FoundationStereo in its README, so BSD-3-Clause holds"  # code; the weights' licence is from https://huggingface.co/MemorySlices/WAFT-Stereo (README front matter)
 
 [io]

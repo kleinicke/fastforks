@@ -23,17 +23,17 @@ By default (`mode="auto"`) fastforks uses kernels where they can run and the rec
 
 | task | package | call → result | example models |
 |---|---|---|---|
-| [stereo matching](https://fastforks.dev/tasks/stereo) | `fastforks.stereo` | `model(left, right)` → disparity | `igev-stereo-sceneflow`, `raft-stereo-middlebury`, `las2-s` |
-| [optical flow](https://fastforks.dev/tasks/flow) | `fastforks.flow` | `model(image1, image2)` → per-pixel motion `[2, H, W]` (dx, dy in pixels) | `raft-large`, `raft-small` |
+| [stereo matching](https://fastforks.dev/tasks/stereo) | `fastforks.stereo` | `model(left, right)` → disparity | `las2-m`, `waft-stereo-s`, `igev-stereo-sceneflow` |
+| [optical flow](https://fastforks.dev/tasks/flow) | `fastforks.flow` | `model(image1, image2)` → per-pixel motion `[2, H, W]` (dx, dy in pixels) | `neuflow-v2-things`, `raft-large`, `waft-a1` |
 | [dense matching](https://fastforks.dev/tasks/matching) | `fastforks.matching` | `model(image1, image2)` → for every pixel of image1 its position in image2 `[2, H1, W1]` (pixels) and a certainty `[H1, W1]` | `romav2`, `romav1` |
 | [structure from motion](https://fastforks.dev/sfm) | `fastforks.matching.sfm` | `colmap_database(images, db)` → COLMAP database (retrieval, matching, verification); `reconstruct(images, out)` → camera poses + sparse points | `loma-b` (default), `aliked-lightglue` (fast), `disk-lightglue` |
-| [monocular depth](https://fastforks.dev/tasks/depth) | `fastforks.depth` | `model(image)` → depth or inverse depth | `depth-anything-v2-s`, `moge-2-vitl-normal`, `depth-pro` |
+| [monocular depth](https://fastforks.dev/tasks/depth) | `fastforks.depth` | `model(image)` → depth or inverse depth | `depth-anything-v2-s`, `da3metric-large`, `moge-2-vitl-normal` |
 | [multi-view depth](https://fastforks.dev/tasks/multiview) | `fastforks.multiview` | `model(images)` → depth, points, cameras per view; calibrated MVS (mvsanywhere, patchmatchnet) also take `intrinsics=`, `cam_to_world=` (patchmatchnet also needs `depth_range=(near, far)` and returns the reference view only); VGGT / MapAnything / AnySplat: images only; AnySplat also returns `result.gaussians` (3DGS, `.save("x.ply")`) | `mvsanywhere`, `vggt-1b`, `mapanything-apache` |
-| [image classification](https://fastforks.dev/tasks/classification) | `fastforks.classification` | `model(image)` → logits, `top(k)` | `resnet50.tv2_in1k`, `efficientnet_b0.tv_in1k`, `vit_base_patch16_224.augreg2_in21k_ft_in1k`, `wd-vit-tagger-v3`, `falconsai-nsfw-vit` |
-| [semantic segmentation](https://fastforks.dev/tasks/segmentation) | `fastforks.segmentation` | `model(image)` → label map | `segformer-b0-ade20k`, `mask2former-swinl-ade20k`, `eomt-l-dinov2-ade20k`, `segformer-b2-clothes`, `bisenet-face-parsing` |
-| [promptable segmentation: SAM / SAM 2](https://fastforks.dev/tasks/promptable_segmentation) | `fastforks.promptable_segmentation` | `model(image, input_points=[[x, y]], input_labels=[1])` or `input_boxes=` → `masks [3, H, W]` bool + `iou_scores [3]` (one point) | `sam-vit-b`, `sam2.1-hiera-large` |
+| [image classification](https://fastforks.dev/tasks/classification) | `fastforks.classification` | `model(image)` → logits, `top(k)` | `resnet50.tv2_in1k`, `tiny_vit_21m_224.dist_in22k_ft_in1k`, `eva02_large_patch14_448`, `wd-vit-tagger-v3`, `falconsai-nsfw-vit` |
+| [semantic segmentation](https://fastforks.dev/tasks/segmentation) | `fastforks.segmentation` | `model(image)` → label map | `segnext-mscan-b-ade20k`, `eomt-l-dinov2-ade20k`, `segformer-b2-clothes`, `bisenet-face-parsing` |
+| [promptable segmentation: SAM / SAM 2](https://fastforks.dev/tasks/promptable_segmentation) | `fastforks.promptable_segmentation` | `model(image, input_points=[[x, y]], input_labels=[1])` or `input_boxes=` → `masks [3, H, W]` bool + `iou_scores [3]` (one point) | `efficientvit-sam-xl0`, `sam2.1-hiera-small`, `sam2.1-hiera-large` |
 | [promptable segmentation: SAM 3 concepts](https://fastforks.dev/tasks/promptable_segmentation) | `fastforks.promptable_segmentation` | `model(image, text="cat")` and / or exemplar boxes `input_boxes=` → every instance of the concept | `sam3` |
-| [object detection](https://fastforks.dev/tasks/detection) | `fastforks.detection` | `model(image)` → boxes, labels, scores | `faster-rcnn-r50-fpn-3x-coco`, `mask-rcnn-r50-fpn-3x-coco` |
+| [object detection](https://fastforks.dev/tasks/detection) | `fastforks.detection` | `model(image)` → boxes, labels, scores | `rf-detr-s-coco`, `rtdetrv4-x-coco`, `rf-detr-seg-l-coco` (masks) |
 | [matting / background removal](https://fastforks.dev/tasks/matting) | `fastforks.matting` | `model(image)` → alpha `[H, W]` in [0, 1] (1 = foreground) | `birefnet`, `birefnet-lite`, `ben2`, `isnet-general-use`, `u2net`, `inspyrenet` |
 | [line art / edge maps](https://fastforks.dev/tasks/edges) | `fastforks.edges` | `model(image)` → edges `[H, W]` in [0, 1] (1 = line), ControlNet preprocessors | `lineart`, `lineart-coarse` |
 | [vision language](docs/models/vision_language.md) | `fastforks.vision_language` | `model(image, prompt="<CAPTION>")` → text, tokens and structured answers | `florence-2-base` |
@@ -42,25 +42,25 @@ By default (`mode="auto"`) fastforks uses kernels where they can run and the rec
 | [frame interpolation](https://fastforks.dev/tasks/interpolation) | `fastforks.interpolation` | `model(frame1, frame2, timestep=0.5)` → `frame [3, H, W]` RGB in [0, 1] | `rife-4.25`, `rife-4.26`, `rife-4.25-lite`, `gimm-vfi-r`, `gimm-vfi-r-p`, `ema-vfi`, `ema-vfi-small`, `ema-vfi-t`, `ema-vfi-small-t`, `film` |
 | [image retrieval / place recognition](https://fastforks.dev/tasks/retrieval) | `fastforks.retrieval` | `model(image)` → descriptor `[D]` (unit norm); `retrieval.top_k(queries, database)`, `retrieval.pairs(descriptors)` | `megaloc` |
 | [camera calibration](https://fastforks.dev/tasks/calibration) | `fastforks.calibration` | `model(image)` → intrinsics `[3, 3]`, gravity `[3]`, roll / pitch / vertical FoV (rad) | `geocalib-pinhole`, `anycalib-pinhole` |
-| [image restoration / upscaling](https://fastforks.dev/tasks/restoration) | `fastforks.restoration` | `model(image)` (`tile=512` for large images) → `image [3, sH, sW]` RGB in [0, 1], s = `model.scale` | `realesrgan-x4plus`, `realesrgan-x2plus`, `realesrgan-x4plus-anime-6b`, `hat-x4`, `dat-x4`, `codeformer`, `realesr-general-x4v3`, `realplksr-nomoswebphoto-x4`, `gfpgan-v1.4` |
-| [human pose](https://fastforks.dev/tasks/pose) | `fastforks.pose` | `model(image, boxes=person_boxes)` → 17 COCO keypoints (133 whole-body for DWPose) with scores per person | `rtmpose-m`, `vitpose-plus-base`, `rtmpose-l-384` |
-| [3D medical segmentation](https://fastforks.dev/tasks/volume) | `fastforks.volume` | `model(ct, meta=meta)` (`volume.read_nifti`) or `model(ct, spacing=...)` → `labels [D, H, W]` per voxel (117 TotalSegmentator classes); `volume.load(folder)` for any nnU-Net v2 export | `totalsegmentator-total`, `totalsegmentator-total-3mm` |
+| [image restoration / upscaling](https://fastforks.dev/tasks/restoration) | `fastforks.restoration` | `model(image)` (`tile=512` for large images) → `image [3, sH, sW]` RGB in [0, 1], s = `model.scale` | `realesrgan-x4plus`, `realesrgan-x2plus`, `realesrgan-x4plus-anime-6b`, `swinir-l-x4-real`, `hat-x4`, `codeformer`, `realesr-general-x4v3`, `realplksr-nomoswebphoto-x4`, `gfpgan-v1.4` |
+| [human pose](https://fastforks.dev/tasks/pose) | `fastforks.pose` | `model(image, boxes=person_boxes)` → 17 COCO keypoints (133 whole-body for DWPose) with scores per person | `rtmpose-l-halpe26`, `rtmo-l` (no person detector needed), `vitpose-plus-base` |
+| [3D medical segmentation](https://fastforks.dev/tasks/volume) | `fastforks.volume` | `model(ct, meta=meta)` (`volume.read_nifti`) or `model(ct, spacing=...)` → `labels [D, H, W]` per voxel (117 TotalSegmentator classes); `volume.load(folder)` for any nnU-Net v2 export | `totalsegmentator-v3-total-3mm`, `totalsegmentator-v3-total-single` (1.5 mm) |
 | [feature backbones](https://fastforks.dev/tasks/features) | `fastforks.features` | `model(image)` → token features, image embedding | `dinov2-vitb14`, `dinov3-vitl16`, `dinov3-convnext-small` |
 
 The task links go to the model pages, which list every model of the task with its licences, accuracy, speed and
 memory. Not sure which model to use? The
 [overview](https://fastforks.dev/models) compares them per task and names the
-fastest, the most accurate and the best commercially usable ones.
+most accurate ones at each speed, commercially usable ones first.
 
 ```python
 from fastforks import stereo
 
-model = stereo.load("igev-stereo-sceneflow")  # kernels on a supported NVIDIA GPU or Apple silicon, else portable
+model = stereo.load("las2-m")  # kernels on a supported NVIDIA GPU or Apple silicon, else portable
 result = model("left.png", "right.png")
 result.disparity  # [H, W] float32 tensor, pixels
 result.backend  # which backend ran, on which device
 
-cpu_model = stereo.load("igev-stereo-sceneflow", device="cpu")  # also with a CUDA build of PyTorch
+cpu_model = stereo.load("las2-m", device="cpu")  # also with a CUDA build of PyTorch
 ```
 
 One line per task (families built on timm, torchvision or transformers need that extra; see the install table below):
@@ -76,7 +76,7 @@ segmentation.load("dinov2-s-linear-ade20k")("street.jpg").labels  # [H, W] class
 ```
 
 `mode="kernels"` or `mode="portable"` forces a backend; kernels raises with the reason if it cannot run here instead of
-silently falling back. `fastforks bench igev-stereo-sceneflow` times both on your machine. For deployment, a
+silently falling back. `fastforks bench las2-m` times both on your machine. For deployment, a
 TensorRT engine can be faster for small networks such as classifiers and detectors (see
 [export](https://fastforks.dev/export)).
 The [usage guide](https://fastforks.dev/usage) has a quickstart per task and covers
@@ -197,7 +197,7 @@ fastforks info depth-anything-v2-s                                       # one m
 fastforks download [MODEL ...] [--kernels]                               # fetch weights and kernels ahead of time
 fastforks stereo run LEFT RIGHT --model MODEL --out DIR                  # a stereo model over many pairs (folders or globs)
 fastforks sfm IMAGES OUT [--reconstruct] [--matcher MODEL]               # image folder -> COLMAP database (-> poses + points)
-fastforks bench igev-stereo-sceneflow [--mode auto|portable|kernels] [--size HxW]  # portable and kernels side by side
+fastforks bench las2-m [--mode auto|portable|kernels] [--size HxW]       # portable and kernels side by side
 fastforks export MODEL --format onnx|trt [--size HxW] [--fp16] [-o FILE]
 fastforks doctor                                                         # which models can run here, and what blocks the others
 fastforks doctor raft-small                                              # device, mode and kernels one model gets here, and why

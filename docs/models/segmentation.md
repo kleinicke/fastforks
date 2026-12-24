@@ -10,33 +10,40 @@ Measured on RTX 5060 Ti, torch 2.14.1+cu130; `fastforks bench MODEL --size HxW` 
 
 Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 Pro 16 GB (MLX, fp16)](../devices/apple-m1-pro-mlx-16gb.md), [NVIDIA L4](../devices/l4-22gb.md), [NVIDIA L40S](../devices/l40s-44gb.md), [NVIDIA A10](../devices/a10-22gb.md), [NVIDIA A100-SXM4-40GB](../devices/a100-sxm4-40gb.md), [NVIDIA RTX PRO 6000](../devices/rtx-pro-6000-96gb.md), [Jetson Orin Nano Super 8 GB](../devices/jetson-orin-nano-super-8gb.md); [across devices](../benchmarks.md#other-devices).
 
-| model | commercial | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
-|---|---|---|---|
-| [`bisenet-face-parsing`](#bisenet) | yes | 2.38, 10.2x ‡ | 208, 1.0x |
-| [`deeplabv3-r101-d8-ade20k`](#mmseg) | yes | 20.2, 2.7x | 400, 0.19x |
-| [`deeplabv3plus-r101-d8-ade20k`](#mmseg) | yes | 18.0, 3.0x | 432, 0.21x |
-| [`dinov2-b-linear-ade20k`](#dinov2_linear) | yes | 19.8, 2.0x | 822, 0.37x |
-| [`dinov2-l-linear-ade20k`](#dinov2_linear) | yes | 51.5, 1.9x | 1240, 0.4x |
-| [`dinov2-s-linear-ade20k`](#dinov2_linear) | yes | 11.8, 2.1x | 550, 0.27x |
-| [`eomt-l-dinov2-ade20k`](#eomt) | yes | 34.9, 1.8x | 1304, 0.37x |
-| [`eomt-l-dinov3-ade20k`](#eomt) | yes | 38.8, 1.9x | 1306, 0.37x |
-| [`fcn-r101-d8-ade20k`](#mmseg) | yes | 16.6, 2.8x | 374, 0.18x |
-| [`hrnet-w48-fcn-ade20k`](#mmseg) | yes | 11.2, 4.3x | 350, 0.19x |
-| [`mask2former-swinl-ade20k`](#mask2former) | no | 50.2, 2.9x | 1216, 0.33x |
-| [`oneformer-swinl-ade20k`](#oneformer) | yes | 70.1, 2.9x | 1998, 0.26x |
-| [`pspnet-r101-d8-ade20k`](#mmseg) | yes | 25.0, 1.9x | 368, 0.18x |
-| [`sapiens-seg-0.3b-goliath`](#sapiens) | no | 83.3, 2.1x | 1600, 0.59x |
-| [`sapiens-seg-1b-goliath`](#sapiens) | no | 170, 2.1x | 3286, 0.56x |
-| [`sapiens2-seg-0.4b`](#sapiens2) | unclear | 62.5 (2048x1536) | 1218 |
-| [`sapiens2-seg-1b`](#sapiens2) | unclear | 170 (2048x1536) | 3480 |
-| [`segformer-b0-ade20k`](#segformer) (resize 2048x512) | no | 2.94, 5.9x | 170, 0.1x |
-| [`segformer-b2-clothes`](#segformer) (resize 512x512) | no | 3.85, 3.8x | 214, 0.45x |
-| [`segformer-b5-ade20k`](#segformer) (resize 2048x640) | no | 25.6, 2.8x | 474, 0.19x |
-| [`segformer-b5-face-parsing`](#segformer) (resize 512x512) | no | 9.53, 3.9x | 338, 0.57x |
-| [`segnext-mscan-b-ade20k`](#segnext) | yes | 12.4, 2.7x | 230, 0.13x |
-| [`segnext-mscan-l-ade20k`](#segnext) | yes | 20.8, 2.5x | 312, 0.17x |
-| [`segnext-mscan-s-ade20k`](#segnext) | yes | 8.12, 2.9x | 206, 0.12x |
-| [`segnext-mscan-t-ade20k`](#segnext) | yes | 5.82, 3.6x | 166, 0.1x |
+Best at their speed, fastest first:
+
+- ADE20K mIoU (%): [`segnext-mscan-s-ade20k`](#segnext) (8.1 ms, 42.8), [`segnext-mscan-b-ade20k`](#segnext) (12.4 ms, 47.0), [`segnext-mscan-l-ade20k`](#segnext) (20.8 ms, 48.9), [`eomt-l-dinov2-ade20k`](#eomt) (34.9 ms, 57.4).
+  - Better at their speed, not for commercial use: [`segformer-b0-ade20k`](#segformer) (2.9 ms, 34.7).
+
+Other labels: `bisenet-face-parsing` and `segformer-b5-face-parsing` (parts of a face), `segformer-b2-clothes`, `sapiens*` (body parts).
+
+| model | commercial | ADE20K mIoU (%) ↑ | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
+|---|---|---|---|---|
+| [`bisenet-face-parsing`](#bisenet) | yes | – | 2.38, 10.2x ‡ | 208, 1.0x |
+| [`deeplabv3-r101-d8-ade20k`](#mmseg) | yes | 43.6 | 20.2, 2.7x | 400, 0.19x |
+| [`deeplabv3plus-r101-d8-ade20k`](#mmseg) | yes | 44.4 | 18.0, 3.0x | 432, 0.21x |
+| [`dinov2-b-linear-ade20k`](#dinov2_linear) | yes | 45.1 | 19.8, 2.0x | 822, 0.37x |
+| [`dinov2-l-linear-ade20k`](#dinov2_linear) | yes | 45.1 | 51.5, 1.9x | 1240, 0.4x |
+| [`dinov2-s-linear-ade20k`](#dinov2_linear) | yes | 42.4 | 11.8, 2.1x | 550, 0.27x |
+| [`eomt-l-dinov2-ade20k`](#eomt) | yes | 57.4 | 34.9, 1.8x | 1304, 0.37x |
+| [`eomt-l-dinov3-ade20k`](#eomt) | yes | 57.6 | 38.8, 1.9x | 1306, 0.37x |
+| [`fcn-r101-d8-ade20k`](#mmseg) | yes | 39.4 | 16.6, 2.8x | 374, 0.18x |
+| [`hrnet-w48-fcn-ade20k`](#mmseg) | yes | 40.1 | 11.2, 4.3x | 350, 0.19x |
+| [`mask2former-swinl-ade20k`](#mask2former) | no | 53.7 | 50.2, 2.9x | 1216, 0.33x |
+| [`oneformer-swinl-ade20k`](#oneformer) | yes | 54.4 | 70.1, 2.9x | 1998, 0.26x |
+| [`pspnet-r101-d8-ade20k`](#mmseg) | yes | 44.4 | 25.0, 1.9x | 368, 0.18x |
+| [`sapiens-seg-0.3b-goliath`](#sapiens) | no | – | 83.3, 2.1x | 1600, 0.59x |
+| [`sapiens-seg-1b-goliath`](#sapiens) | no | – | 170, 2.1x | 3286, 0.56x |
+| [`sapiens2-seg-0.4b`](#sapiens2) | unclear | – | 62.5 (2048x1536) | 1218 |
+| [`sapiens2-seg-1b`](#sapiens2) | unclear | – | 170 (2048x1536) | 3480 |
+| [`segformer-b0-ade20k`](#segformer) (resize 2048x512) | no | 34.7 | 2.94, 5.9x | 170, 0.1x |
+| [`segformer-b2-clothes`](#segformer) (resize 512x512) | no | – | 3.85, 3.8x | 214, 0.45x |
+| [`segformer-b5-ade20k`](#segformer) (resize 2048x640) | no | 48.3 | 25.6, 2.8x | 474, 0.19x |
+| [`segformer-b5-face-parsing`](#segformer) (resize 512x512) | no | – | 9.53, 3.9x | 338, 0.57x |
+| [`segnext-mscan-b-ade20k`](#segnext) | yes | 47.0 | 12.4, 2.7x | 230, 0.13x |
+| [`segnext-mscan-l-ade20k`](#segnext) | yes | 48.9 | 20.8, 2.5x | 312, 0.17x |
+| [`segnext-mscan-s-ade20k`](#segnext) | yes | 42.8 | 8.12, 2.9x | 206, 0.12x |
+| [`segnext-mscan-t-ade20k`](#segnext) | yes | 39.9 | 5.82, 3.6x | 166, 0.1x |
 
 ‡ The original prepares its input on the CPU (resize or crop, then the upload), as its authors' code does. fastforks does this on the GPU, from an image that is already there: part of the speed-up is this step.
 

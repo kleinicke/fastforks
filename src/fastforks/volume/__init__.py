@@ -5,7 +5,7 @@ from fastforks import volume
 
 ct, meta = volume.read_nifti("ct.nii.gz")  # [D, H, W] float32, RAS-canonical; needs fastforks-core[nifti]
 # ct, meta = volume.read_dicom("series_folder")  # same convention from a DICOM series; needs fastforks-core[dicom]
-model = volume.load("totalsegmentator-total")
+model = volume.load("totalsegmentator-v3-total-3mm")
 result = model(ct, meta=meta)  # or spacing=(d, h, w) in mm
 result.labels  # [D, H, W] uint8 labels on the input grid; result.class_names[k] names label k
 result.save("labels.nii.gz")  # back in the file's orientation and affine (volume.write_nifti with meta)

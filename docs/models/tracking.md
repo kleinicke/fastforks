@@ -10,20 +10,25 @@ Measured on RTX 5060 Ti, torch 2.14.1+cu130; `fastforks bench MODEL --size HxW` 
 
 Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 Pro 16 GB (MLX, fp16)](../devices/apple-m1-pro-mlx-16gb.md), [NVIDIA L4](../devices/l4-22gb.md), [NVIDIA L40S](../devices/l40s-44gb.md), [NVIDIA A10](../devices/a10-22gb.md), [NVIDIA A100-SXM4-40GB](../devices/a100-sxm4-40gb.md), [NVIDIA RTX PRO 6000](../devices/rtx-pro-6000-96gb.md), [Jetson Orin Nano Super 8 GB](../devices/jetson-orin-nano-super-8gb.md); [across devices](../benchmarks.md#other-devices).
 
-| model | commercial | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
-|---|---|---|---|
-| [`alltracker`](#alltracker) | yes | 191, 2.5x | 936, 0.4x |
-| [`alltracker-tiny`](#alltracker) | yes | 186, 2.3x | 996, 0.45x |
-| [`bootstapir`](#tapir) | yes | 118, 2.1x | 676, 0.87x |
-| [`cotracker3-offline`](#cotracker) | no | 132, 1.9x | 1124, 0.45x |
-| [`cotracker3-online`](#cotracker) | no | 150, 2.2x | 968, 0.51x |
-| [`locotrack-b`](#locotrack) | yes | 67.0, 3.0x | 628, 0.8x |
-| [`locotrack-s`](#locotrack) | yes | 49.8, 3.9x | 604, 0.74x |
-| [`tapir`](#tapir) | yes | 87.7, 2.1x | 578, 1.0x |
-| [`tapnext`](#tapnext) | yes | 324, 2.8x | 858, 0.45x |
-| [`tapnext-pp`](#tapnext) | yes | 382, 3.9x | 1074, 0.63x |
-| [`track-on-r`](#track_on) | yes | 618, 3.3x | 1170, 0.61x |
-| [`track-on2`](#track_on) | yes | 633, 3.1x | 1174, 0.75x |
+Best at their speed, fastest first:
+
+- TAP-Vid DAVIS average Jaccard (%): [`locotrack-b`](#locotrack) (67.0 ms, 67.3), [`tapnext`](#tapnext) (324.4 ms, 71.0).
+  - Better at their speed, not for commercial use: [`cotracker3-online`](#cotracker) (150.2 ms, 70.2).
+
+| model | commercial | TAP-Vid DAVIS average Jaccard (%) ↑ | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
+|---|---|---|---|---|
+| [`alltracker`](#alltracker) | yes | 67.4 | 191, 2.5x | 936, 0.4x |
+| [`alltracker-tiny`](#alltracker) | yes | 65.3 | 186, 2.3x | 996, 0.45x |
+| [`bootstapir`](#tapir) | yes | 65.5 | 118, 2.1x | 676, 0.87x |
+| [`cotracker3-offline`](#cotracker) | no | 65.1 | 132, 1.9x | 1124, 0.45x |
+| [`cotracker3-online`](#cotracker) | no | 70.2 | 150, 2.2x | 968, 0.51x |
+| [`locotrack-b`](#locotrack) | yes | 67.3 | 67.0, 3.0x | 628, 0.8x |
+| [`locotrack-s`](#locotrack) | yes | 64.8 | 49.8, 3.9x | 604, 0.74x |
+| [`tapir`](#tapir) | yes | 62.7 | 87.7, 2.1x | 578, 1.0x |
+| [`tapnext`](#tapnext) | yes | 71.0 | 324, 2.8x | 858, 0.45x |
+| [`tapnext-pp`](#tapnext) | yes | 71.5 | 382, 3.9x | 1074, 0.63x |
+| [`track-on-r`](#track_on) | yes | 71.1 | 618, 3.3x | 1170, 0.61x |
+| [`track-on2`](#track_on) | yes | 69.7 | 633, 3.1x | 1174, 0.75x |
 
 <a id="alltracker"></a>
 

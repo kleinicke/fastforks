@@ -6,9 +6,14 @@
 
 Input: two RGB images (consecutive frames). Output: per-pixel motion from the first to the second (dx, dy in pixels).
 
-Measured on RTX 5060 Ti, torch 2.14.1+cu130; `fastforks bench MODEL --size HxW` measures yours. The summary uses one input, 1080x1920: kernels time with its speed-up over the faster original run, and kernels peak reserved memory with its ratio to the smaller original one. Where measured (one variant per family), a variant's table also lists portable under `torch.compile` and the fp16 TensorRT engine of portable ([export](../export.md); memory: the engine's device memory + torch's peak). – = not measured; no kernels = the family has no kernels backend (reason under its table). Reserved memory is the allocator's cache: kernels (CUDA graphs, cuDNN workspaces) can reserve a few percent to some tens of percent more than portable at the same allocated peak. The accuracy column is lower-is-better (KITTI 2015 train EPE (px)).
+Measured on RTX 5060 Ti, torch 2.14.1+cu130; `fastforks bench MODEL --size HxW` measures yours. The summary uses one input, 1080x1920: kernels time with its speed-up over the faster original run, and kernels peak reserved memory with its ratio to the smaller original one. Where measured (one variant per family), a variant's table also lists portable under `torch.compile` and the fp16 TensorRT engine of portable ([export](../export.md); memory: the engine's device memory + torch's peak). – = not measured; no kernels = the family has no kernels backend (reason under its table). Reserved memory is the allocator's cache: kernels (CUDA graphs, cuDNN workspaces) can reserve a few percent to some tens of percent more than portable at the same allocated peak.
 
 Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 Pro 16 GB (MLX, fp16)](../devices/apple-m1-pro-mlx-16gb.md), [NVIDIA L4](../devices/l4-22gb.md), [NVIDIA L40S](../devices/l40s-44gb.md), [NVIDIA A10](../devices/a10-22gb.md), [NVIDIA A100-SXM4-40GB](../devices/a100-sxm4-40gb.md), [NVIDIA RTX PRO 6000](../devices/rtx-pro-6000-96gb.md), [Jetson Orin Nano Super 8 GB](../devices/jetson-orin-nano-super-8gb.md); [across devices](../benchmarks.md#other-devices).
+
+Best at their speed, fastest first:
+
+- KITTI 2015 train EPE (px): [`raft-small`](#raft) (36.5 ms, 7.834), [`neuflow-v2-things`](#neuflow_v2) (56.8 ms, 4.095), [`flowseek-t-things-notartan`](#flowseek) (143.1 ms, 3.937), [`waft-a1`](#waft) (357.6 ms, 2.621).
+  - Better at their speed, but training data not stated: [`gmflow-scale1-mixdata`](#gmflow) (160.4 ms, 3.697), [`gmflow-scale2-mixdata`](#gmflow) (389.5 ms, 2.390), [`gmflow-scale2-regrefine6-mixdata`](#gmflow) (692.8 ms, 1.315).
 
 | model | commercial | KITTI 2015 train EPE (px) ↓ | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|---|
@@ -259,7 +264,7 @@ Commercial use: yes.
   - `gmflow-scale2-sintel`: FlyingChairs (Freiburg), Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), MPI Sintel optical flow, KITTI stereo / optical flow 2012 / 2015, HCI HD1K optical flow benchmark (FlyingChairs, FlyingThings3D, then upstream's 'sintel' stage: Sintel, KITTI 2015, HD1K and FlyingThings3D)
   - `gmflow-scale2-mixdata`: MODEL_ZOO.md: "trained on several mixed public datasets" (not listed)
   - `gmflow-scale2-regrefine6-sintelft`: FlyingChairs (Freiburg), Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), MPI Sintel optical flow, KITTI stereo / optical flow 2012 / 2015, HCI HD1K optical flow benchmark (FlyingChairs, FlyingThings3D, the 'sintel' stage (Sintel, KITTI 2015, HD1K, FlyingThings3D), then fine-tuned on Sintel)
-  - `gmflow-scale2-regrefine6-kitti`: FlyingChairs (Freiburg), Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), KITTI stereo / optical flow 2012 / 2015, not stated by the authors (FlyingChairs, FlyingThings3D, Virtual KITTI 2 (no dataset entry here yet, hence 'unstated'), then KITTI 2012 + 2015 (upstream scripts/gmflow_scale2_regrefine6_train.sh, stages vkitti2 and kitti_mix))
+  - `gmflow-scale2-regrefine6-kitti`: FlyingChairs (Freiburg), Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), Virtual KITTI 2 (Naver Labs Europe, synthetic), KITTI stereo / optical flow 2012 / 2015 (FlyingChairs, FlyingThings3D, Virtual KITTI 2, then KITTI 2012 + 2015 (upstream scripts/gmflow_scale2_regrefine6_train.sh, stages vkitti2 and kitti_mix))
   - `gmflow-scale2-regrefine6-mixdata`: MODEL_ZOO.md: "trained on several mixed public datasets" (not listed)
 - Options: `cuda_graphs` = True (speed only)
 - Kernel libraries: `cudnn_hacc`, `fastbb`, `flow_upsample`, `gmflow`, `gmflow_match`, `raft_flow`, `vit_gemm`, `fvm_conv`, `torch_ln`, `flash_hacc`, `gru_conv`, `torch_resize`
@@ -1023,7 +1028,7 @@ Commercial status per variant: `yes` if the code and the weights licence both al
 | [`gmflow-scale1-mixdata`](#gmflow) | portable, kernels | MIT AND Apache-2.0 AND BSD-3-Clause | MIT AND Apache-2.0 AND BSD-3-Clause (assumed from code) | unstated | yes | flow |
 | [`gmflow-scale1-things`](#gmflow) | portable, kernels | MIT AND Apache-2.0 AND BSD-3-Clause | MIT AND Apache-2.0 AND BSD-3-Clause (assumed from code) | flyingchairs, sceneflow | yes | flow |
 | [`gmflow-scale2-mixdata`](#gmflow) | portable, kernels | MIT AND Apache-2.0 AND BSD-3-Clause | MIT AND Apache-2.0 AND BSD-3-Clause (assumed from code) | unstated | yes | flow |
-| [`gmflow-scale2-regrefine6-kitti`](#gmflow) | portable, kernels | MIT AND Apache-2.0 AND BSD-3-Clause | MIT AND Apache-2.0 AND BSD-3-Clause (assumed from code) | flyingchairs, sceneflow, kitti, unstated | yes | flow |
+| [`gmflow-scale2-regrefine6-kitti`](#gmflow) | portable, kernels | MIT AND Apache-2.0 AND BSD-3-Clause | MIT AND Apache-2.0 AND BSD-3-Clause (assumed from code) | flyingchairs, sceneflow, vkitti2, kitti | yes | flow |
 | [`gmflow-scale2-regrefine6-mixdata`](#gmflow) | portable, kernels | MIT AND Apache-2.0 AND BSD-3-Clause | MIT AND Apache-2.0 AND BSD-3-Clause (assumed from code) | unstated | yes | flow |
 | [`gmflow-scale2-regrefine6-sintelft`](#gmflow) | portable, kernels | MIT AND Apache-2.0 AND BSD-3-Clause | MIT AND Apache-2.0 AND BSD-3-Clause (assumed from code) | flyingchairs, sceneflow, sintel-flow, kitti, hd1k | yes | flow |
 | [`gmflow-scale2-regrefine6-things`](#gmflow) | portable, kernels | MIT AND Apache-2.0 AND BSD-3-Clause | MIT AND Apache-2.0 AND BSD-3-Clause (assumed from code) | flyingchairs, sceneflow | yes | flow |
@@ -1067,6 +1072,7 @@ Commercial status per variant: `yes` if the code and the weights licence both al
 | `sceneflow` | [Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa)](https://lmb.informatik.uni-freiburg.de/resources/datasets/SceneFlowDatasets.en.html) | LicenseRef-research-only | no |
 | `kitti` | [KITTI stereo / optical flow 2012 / 2015](https://www.cvlibs.net/datasets/kitti/) | CC-BY-NC-SA-3.0 | no |
 | `tartanair` | [TartanAir](https://theairlab.org/tartanair-dataset/) | CC-BY-4.0 | yes |
+| `vkitti2` | [Virtual KITTI 2 (Naver Labs Europe, synthetic)](https://europe.naverlabs.com/proxy-virtual-worlds-vkitti-2/) | CC-BY-NC-SA-3.0 | no |
 | `flyingchairs` | [FlyingChairs (Freiburg)](https://lmb.informatik.uni-freiburg.de/resources/datasets/FlyingChairs.en.html) | LicenseRef-research-only | no |
 | `sintel-flow` | [MPI Sintel optical flow](https://sintel.is.tue.mpg.de/license) | LicenseRef-noncommercial | no |
 | `hd1k` | [HCI HD1K optical flow benchmark](https://hci-benchmark.iwr.uni-heidelberg.de/) | not stated | unclear |
