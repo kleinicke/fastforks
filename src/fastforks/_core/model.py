@@ -52,6 +52,7 @@ from fastforks._core.files import stamped
 from fastforks._core.image import late_ranges, to_rgb_batch
 from fastforks._core.kernels import begin_call, checked, cuda_device, driver_with_gpu, torch_remedy
 from fastforks._core.lazy import after_import, lazy
+from fastforks._core.nan_check import NanCheck
 from fastforks._core.outputs import NumpyOutputs
 from fastforks._core.runner import Context, Runner, RunnerFallback
 from fastforks._core.sizes import SizeRange, size_range
@@ -556,6 +557,7 @@ class Model:
         self._pid = os.getpid()  # loaded in this process; see `_warn_if_forked`
         self._fork_warned = False
         self._graph_settings: tuple[bool | str, ...] = ()
+        self._nan_check = NanCheck(self.variant.ref, self.card.task)
         self._fits: int | None = None  # pixels of one step after an out-of-memory error; see `_steps`
         self._min_size = 0  # the documented minimum (`size_range().reject_below`), read on the first call
         self._result_device: torch.device | None = None  # set when an MLX port stands in for Apple MPS
@@ -1116,6 +1118,7 @@ class Model:
                 want_dtype = "torch.bool" if k in task.bool_outputs else "numbers (torch.bool only for masks)"
                 msg = f"{self.variant.ref}: runner returned a {v.dtype} {k}; {k} maps must be {want_dtype}"
                 raise CardError(msg)
+        self._nan_check(out.values())
         if not cast:
             return dict(out)
         return {k: v if k in task.bool_outputs else arrays.float32(v) for k, v in out.items()}

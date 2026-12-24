@@ -1475,7 +1475,8 @@ emulated, so models that use it compute in float32 there.
 
 - `BackendUnavailableError` / `KernelUnavailableError`: `mode="kernels"` cannot run here. The message names the
   reason (GPU too old, no binary, driver). `mode="auto"` falls back to portable instead. `fastforks env` shows the
-  binaries your GPU would use, `fastforks doctor` which models run without their kernels on this machine and why.
+  binaries your GPU would use, `fastforks doctor` which models run without their kernels on this machine and why,
+  `fastforks doctor MODEL` what `load` picks for one model.
 - A kernel or weight download fails: check the network, or fetch ahead with `fastforks download MODEL --kernels` and
   copy the cache (see [Docker images](docker.md)). `FASTFORKS_OFFLINE=1` forbids downloads.
 - Gated weights (for example VGGT-Omega, DINOv3): fastforks never handles your Hugging Face token; gated downloads go

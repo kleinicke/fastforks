@@ -418,6 +418,7 @@ def _doctor_kernels(monkeypatch, capsys, driver, arch=(8, 9), *, name="NVIDIA L4
     from fastforks._core import kernels  # noqa: PLC0415
 
     monkeypatch.setattr(kernels, "driver_version", lambda: driver)
+    monkeypatch.setattr(kernels, "driver_with_gpu", lambda: driver)
     monkeypatch.setattr(kernels, "_host", lambda: "linux")
     monkeypatch.setattr(torch.cuda, "is_available", lambda: cuda)
     monkeypatch.setattr(torch.cuda, "get_device_capability", lambda _d=None: arch)
@@ -442,7 +443,29 @@ def test_doctor_names_the_gpu_and_torch_as_reasons(monkeypatch, capsys):
     (reason,) = _doctor_kernels(monkeypatch, capsys, (13, 0), arch=(7, 5), name="NVIDIA GeForce GTX 1660")
     assert reason == "NVIDIA GeForce GTX 1660 has no tensor cores; the kernels need an RTX 20 series / T4 GPU or newer"
     (reason,) = _doctor_kernels(monkeypatch, capsys, (12, 2), cuda=False)
-    assert "has no usable CUDA; install a PyTorch build" in reason
+    assert "has no usable CUDA; `pip install" in reason
+    assert reason.endswith("whl/cu126`")
+
+
+def test_doctor_model_says_what_load_picks(monkeypatch, capsys):
+    from fastforks._core import model as core_model  # noqa: PLC0415
+
+    monkeypatch.setattr(core_model, "resolve_device", lambda _device, _card: torch.device("cpu"))
+    monkeypatch.setenv("FASTFORKS_ARENA", "1")
+    assert cli.main(["doctor", "raft-small"]) == 0
+    rows = dict(x.split(maxsplit=1) for x in capsys.readouterr().out.splitlines())
+    assert rows["model"] == "raft-small@1"
+    assert rows["mode"] == "portable"
+    assert rows["why"].endswith("kernels need a GPU")
+    monkeypatch.setattr(core_model, "resolve_device", lambda _device, _card: torch.device("cuda", 0))
+    monkeypatch.setattr(core_model, "claim_kernels_device", lambda _device, **_: None)
+    monkeypatch.setattr(core_model, "_kernel_tags", lambda *_: ("raft_flow@1", "dw_conv@2"))
+    assert cli.main(["doctor", "raft-small"]) == 0
+    out = capsys.readouterr().out
+    assert "kernels, float16" in out
+    assert "raft_flow@1, dw_conv@2" in out
+    assert cli.main(["env"]) == 0
+    assert "FASTFORKS_ARENA=1" in capsys.readouterr().out
 
 
 def test_doctor_reports_no_kernels_line_without_an_nvidia_driver(apple_gpu, capsys):

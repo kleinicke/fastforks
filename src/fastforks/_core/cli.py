@@ -1067,9 +1067,11 @@ def _env(_args: argparse.Namespace) -> None:
         for text, group in by_status.items():
             rows[f"kernels {group[0]}" if len(group) == 1 else f"kernels ({len(group)} libraries)"] = text
     rows["cache"] = _cache_text()
-    rows["switches"] = ", ".join(
-        f"{name.removeprefix('FASTFORKS_').lower()} {_flag_text(name)}"
-        for name in (OFFLINE_ENV, registry.NONCOMMERCIAL_ENV, registry.COMMERCIAL_ONLY_ENV)
+    flags = (OFFLINE_ENV, registry.NONCOMMERCIAL_ENV, registry.COMMERCIAL_ONLY_ENV)
+    rows["switches"] = ", ".join(f"{name.removeprefix('FASTFORKS_').lower()} {_flag_text(name)}" for name in flags)
+    rows["variables"] = (
+        ", ".join(f"{k}={v}" for k, v in sorted(os.environ.items()) if k.startswith("FASTFORKS_") and k not in flags)
+        or "no other FASTFORKS_* is set"
     )
     for k, val in rows.items():
         print(f"{k:22} {val}")
@@ -1270,7 +1272,49 @@ def _without_kernels() -> dict[str, list[str]]:
     return out
 
 
+def _doctor_model(name: str) -> None:
+    """What `load(name)` uses on this machine and why not more. Fetches its kernel binaries, not the weights."""
+    from fastforks._core.model import (  # noqa: PLC0415 - `load`'s own rules
+        _kernel_tags,
+        _mlx_for_mps,
+        _no_auto_kernels,
+        claim_kernels_device,
+        resolve_device,
+    )
+
+    card, variant = registry.resolve_any(name)
+    device = resolve_device(None, card)
+    rows = {"model": variant.ref, "device": str(device)}
+    if missing := registry.problems(card):
+        rows["cannot run"] = f"{', '.join(f'{k}: {why}' for k, why in missing.items())} ({install_hint(*card.extras)})"
+    rows["weights"] = "local" if _weights_local(card, variant) else "not here yet (`load` downloads them)"
+    if device.type == "mps" and (route := _mlx_for_mps(card, variant, "auto", None)):
+        rows["mode"] = f"{route[0]}, {route[1]}, through MLX"
+    else:
+        reason, tags = _no_auto_kernels(card, variant, device, fp32=False, want=None), ()
+        if reason is None:
+            try:
+                if device.type == "cuda":
+                    claim_kernels_device(device, check=True)
+                tags = _kernel_tags(card, variant, device)
+            except BackendUnavailableError as e:
+                reason = str(e)
+        if reason is None:
+            rows["mode"] = f"kernels, {card.kernels_dtype_on(device)}"
+            rows["kernel libraries"] = ", ".join(tags)
+        else:
+            rows["mode"] = "portable" + (f", {card.portable_cuda_dtype}" if device.type == "cuda" else "")
+            rows["why not kernels"] = reason
+    for k, val in rows.items():
+        print(f"{k:22} {val}")
+
+
 def _doctor(args: argparse.Namespace) -> None:
+    """`doctor`: this machine, or with a model id what that model gets here."""
+    _doctor_model(args.model) if args.model else _doctor_machine(args)
+
+
+def _doctor_machine(args: argparse.Namespace) -> None:
     """Optional libraries, the models that cannot run or run without their kernels (with the remedy), then `env`."""
     import importlib.metadata as md  # noqa: PLC0415
 
@@ -1319,6 +1363,15 @@ def _doctor(args: argparse.Namespace) -> None:
     else:
         step = "fastforks download MODEL [--kernels] to fetch weights (and kernel binaries) ahead of first use"
     print(f"{'next step':22} {step}")
+
+
+def _add_doctor(sub: argparse._SubParsersAction) -> None:
+    p = sub.add_parser(
+        "doctor", help="optional libraries, models that cannot run or run without their kernels (and why), then `env`"
+    )
+    p.add_argument("model", nargs="?", help="only this model: the device and backend `load` picks here, and why")
+    p.set_defaults(run=_doctor)
+    sub.add_parser("env", help="versions, GPU and kernel binaries (for bug reports)").set_defaults(run=_env)
 
 
 def _weights_local(card: ModelCard, v: Variant) -> bool:
@@ -1427,11 +1480,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     p.add_argument("--fp16", action="store_true", help="the validated reduced precision (default float32)")
     p.add_argument("--output", "-o", help="file to write (default MODEL_HxW_DTYPE.onnx|engine)")
     p.set_defaults(run=_export)
-    sub.add_parser(
-        "doctor", help="optional libraries, models that cannot run or run without their kernels (and why), then `env`"
-    ).set_defaults(run=_doctor)
-    sub.add_parser("env", help="versions, GPU and kernel binaries (for bug reports)").set_defaults(run=_env)
-    for add in (_add_stereo, _add_sfm, _add_calibrate):
+    for add in (_add_doctor, _add_stereo, _add_sfm, _add_calibrate):
         add(sub)
     return _run(ap.parse_args(argv))
 

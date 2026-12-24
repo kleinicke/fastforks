@@ -200,6 +200,7 @@ fastforks sfm IMAGES OUT [--reconstruct] [--matcher MODEL]               # image
 fastforks bench igev-stereo-sceneflow [--mode auto|portable|kernels] [--size HxW]  # portable and kernels side by side
 fastforks export MODEL --format onnx|trt [--size HxW] [--fp16] [-o FILE]
 fastforks doctor                                                         # which models can run here, and what blocks the others
+fastforks doctor raft-small                                              # device, mode and kernels one model gets here, and why
 fastforks env                                                            # versions, GPU, kernel binaries (for bug reports)
 ```
 
