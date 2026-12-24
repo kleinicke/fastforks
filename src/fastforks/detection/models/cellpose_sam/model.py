@@ -177,7 +177,8 @@ def flow_qc(m: torch.Tensor, dp: torch.Tensor, threshold: float) -> torch.Tensor
     for _ in range(niter):
         t[meds] += 1
         t[centre] = (t[nb] * wn).sum(0) / 9
-    mu = torch.stack([t[nb[2]] - t[nb[1]], t[nb[4]] - t[nb[3]]]).double()
+    g = t[nb[1:5]] * wn[1:5]  # a touching cell counts as background (upstream v4.3)
+    mu = torch.stack([g[1] - g[0], g[3] - g[2]]).double()
     mu = mu / (1e-60 + mu.pow(2).sum(0).sqrt())
     err = (mu - (dp[:, y - 1, x - 1] / 5.0).double()).pow(2).sum(0)
     merr = torch.zeros(k + 1, dtype=torch.float64, device=m.device).index_add_(0, lab, err) / cnt
@@ -296,8 +297,7 @@ def masks(flows: torch.Tensor, p: Params) -> torch.Tensor:
 
 
 def instances(m: torch.Tensor, prob: torch.Tensor, score_threshold: float) -> dict[str, torch.Tensor]:
-    """The masks of the label map `m` as instances, best mean cell probability first."""
-    h, w = m.shape
+    """The masks of the label map `m` as instances, best mean cell probability first; `label_map` in that order."""
     k = int(m.max())
     dev = m.device
     if k == 0:
@@ -305,7 +305,7 @@ def instances(m: torch.Tensor, prob: torch.Tensor, score_threshold: float) -> di
             "boxes": torch.zeros(0, 4, device=dev),
             "scores": torch.zeros(0, device=dev),
             "labels": torch.zeros(0, dtype=torch.long, device=dev),
-            "masks": torch.zeros(0, h, w, dtype=torch.bool, device=dev),
+            "label_map": m.int(),
         }
     y, x = m.nonzero().unbind(1)
     lab = m[y, x]
@@ -327,11 +327,13 @@ def instances(m: torch.Tensor, prob: torch.Tensor, score_threshold: float) -> di
     ).float()
     order = score.argsort(descending=True, stable=True)
     order = order[score[order] >= score_threshold]
+    rank = torch.zeros(k + 1, dtype=torch.int32, device=dev)
+    rank[order + 1] = torch.arange(1, len(order) + 1, dtype=torch.int32, device=dev)
     return {
         "boxes": boxes[order],
         "scores": score[order],
         "labels": torch.zeros(order.shape[0], dtype=torch.long, device=dev),
-        "masks": m[None] == (order + 1)[:, None, None],
+        "label_map": rank[m],
     }
 
 

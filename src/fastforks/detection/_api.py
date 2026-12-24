@@ -5,8 +5,10 @@ from __future__ import annotations
 import math
 import numbers
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
+
+import numpy as np
 
 from fastforks._core import arrays
 from fastforks._core import model as core
@@ -18,10 +20,12 @@ from fastforks._core.instances import Instances
 from fastforks._core.labels import label_set
 from fastforks._core.lazy import lazy
 from fastforks._core.model import Backend
+from fastforks._core.outputs import short_repr
 from fastforks.detection._video import names_list
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
+    from pathlib import Path
 
     import torch
 
@@ -42,7 +46,63 @@ class DetectionResult(Instances):
     The fields are those of `fastforks._core.instances.Instances`; their names are the keys of the Hugging Face
     transformers `post_process_object_detection` dicts (`scores`, `labels`, `boxes`; mask models add `masks`).
     `len(result)` is the number of detections; `result.to_list()` gives one plain dict per detection.
+
+    Attributes:
+        label_map: Cell models (Cellpose-SAM): `[H, W]` int32, `i + 1` in the pixels of instance `i`, 0 elsewhere; else
+            `None`. `masks` (N x H x W bytes) is then built from it when it is first read. A selection (`result[...]`)
+            has the `masks` of its instances and no `label_map`.
     """
+
+    label_map: torch.Tensor | None = None
+
+    def __post_init__(self) -> None:
+        """Leave `masks` out until it is read, if there is a label map to build it from (`__getattr__`)."""
+        if self.masks is None and self.label_map is not None:
+            object.__delattr__(self, "masks")
+
+    def __getattr__(self, name: str) -> Any:  # noqa: ANN401 - only called for an attribute that is not set
+        """`masks`, built from `label_map` and kept."""
+        if name != "masks" or self.__dict__.get("label_map") is None:
+            msg = f"{type(self).__name__!r} object has no attribute {name!r}"
+            raise AttributeError(msg)
+        object.__setattr__(self, "masks", self.label_map[None] == self._ids()[:, None, None])  # ty: ignore[not-subscriptable]
+        return self.masks
+
+    def _ids(self) -> Any:  # noqa: ANN401 - a tensor or an array
+        """The value of each instance in `label_map`."""
+        m, n = self.label_map, len(self) + 1
+        if arrays.is_array(m):
+            return np.arange(1, n, dtype=np.int32)
+        return torch.arange(1, n, dtype=torch.int32, device=m.device)  # ty: ignore[unresolved-attribute]
+
+    def _unbuilt(self) -> DetectionResult:
+        """This result, with `masks` None if they are not built."""
+        if "masks" in self.__dict__:
+            return self
+        new = object.__new__(type(self))
+        new.__dict__.update(self.__dict__, masks=None)
+        return new
+
+    def __getitem__(self, index: int | slice | torch.Tensor) -> DetectionResult:
+        """`Instances.__getitem__`; of a label map only the selected masks are built."""
+        m, built = self.label_map, "masks" in self.__dict__
+        if m is None:
+            return super().__getitem__(index)
+        whole = replace(self, masks=self.masks if built else self._ids(), label_map=None)
+        part = super(DetectionResult, whole).__getitem__(index)
+        ids: Any = part.masks
+        return part if built else replace(part, masks=m[None] == ids[:, None, None])
+
+    def __repr__(self) -> str:
+        """The shapes of the tensors (`masks` left out until it is built)."""
+        return short_repr(self._unbuilt())
+
+    def _moved(self, move: Callable[[Any], Any]) -> DetectionResult:
+        return super(DetectionResult, self._unbuilt())._moved(move)
+
+    def save(self, path: str | Path) -> None:
+        """`Instances.save`: a `.json` file without the masks."""
+        super(DetectionResult, self._unbuilt()).save(path)
 
 
 class DetectionModel(core.Model):
@@ -248,6 +308,7 @@ class DetectionModel(core.Model):
     def _result(
         self, out: dict[str, torch.Tensor], x: torch.Tensor, options: Mapping[str, Any], names: tuple[str, ...] | None
     ) -> DetectionResult:
+        label_map = out.pop("label_map", None)
         n = out["boxes"].shape[0] if "boxes" in out else 0
         shapes = {"boxes": (n, 4), "scores": (n,), "labels": (n,), "masks": (n, *x.shape[-2:])}
         self._check_outputs(out, shapes)
@@ -261,6 +322,7 @@ class DetectionModel(core.Model):
             model=self.variant.ref,
             backend=self.backend,
             options=options,
+            label_map=label_map,
         )
 
 

@@ -2,23 +2,35 @@
 
 from __future__ import annotations
 
+import copy
 import itertools
+import json
+import pickle
 from collections import deque
+from typing import TYPE_CHECKING
 
 import numpy as np
 import pytest
 import torch
 
+from fastforks import Backend
+from fastforks._core import arrays
+from fastforks.detection import DetectionResult
+from fastforks.detection.models.cellpose_sam import host
 from fastforks.detection.models.cellpose_sam.model import (
     TILE,
     Params,
     fill_holes,
+    flow_qc,
     instances,
     masks,
     pads,
     renumber,
     starts,
 )
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 @pytest.mark.parametrize("n", [1, 100, 239, 240, 241, 256, 383, 512, 677, 2048])
@@ -137,6 +149,33 @@ def test_masks_of_synthetic_flows(flow_threshold: float) -> None:
         assert (a & b).sum() / (a | b).sum() > 0.9
 
 
+def _flow_alone(cell: np.ndarray, niter: int) -> np.ndarray:
+    """Unit flows `[2, H, W]` of one mask with nothing around it: heat from its centre, 0 outside."""
+    y, x = np.nonzero(cell)
+    centre = np.argmin((y - round(y.mean())) ** 2 + (x - round(x.mean())) ** 2)
+    t = np.zeros((cell.shape[0] + 2, cell.shape[1] + 2))
+    for _ in range(niter):
+        t[y[centre] + 1, x[centre] + 1] += 1
+        t[1:-1, 1:-1] = sum(np.roll(t, (a, b), (0, 1)) for a in (-1, 0, 1) for b in (-1, 0, 1))[1:-1, 1:-1] * cell / 9
+    g = np.stack([t[2:, 1:-1] - t[:-2, 1:-1], t[1:-1, 2:] - t[1:-1, :-2]])
+    return g / (1e-60 + np.sqrt((g**2).sum(0))) * cell
+
+
+def test_flow_check_ignores_touching_cells() -> None:
+    """A large cell ringed by small ones, each with exactly its own flows: no cell has an error (upstream v4.3)."""
+    m = np.zeros((72, 72), np.int64)
+    for i in range(16):
+        a = 2 * np.pi * i / 16
+        m[_disk(m.shape, 36 + 25 * np.sin(a), 36 + 25 * np.cos(a), 5.5)] = i + 2
+    m[_disk(m.shape, 36, 36, 21)] = 1
+    m = renumber(torch.from_numpy(m)).numpy()
+    ends = [np.nonzero(m == k) for k in range(1, 18)]
+    niter = 2 * max(np.ptp(y) + np.ptp(x) + 4 for y, x in ends)
+    dp = sum(_flow_alone(m == k, niter) for k in range(1, 18)) * 5
+    assert np.array_equal(flow_qc(torch.from_numpy(m), torch.from_numpy(dp), 1e-9).numpy(), m)
+    assert np.array_equal(host.flow_qc(m, dp, 1e-9), m)
+
+
 def test_instances() -> None:
     m = torch.zeros(8, 10, dtype=torch.long)
     m[1:3, 2:5] = 1
@@ -148,7 +187,52 @@ def test_instances() -> None:
         [torch.sigmoid(torch.tensor(3.0)).item(), torch.sigmoid(torch.tensor(1.0)).item()]
     )
     assert d["labels"].tolist() == [0, 0]
-    assert torch.equal(d["masks"][0], m == 2)
-    assert torch.equal(d["masks"][1], m == 1)
-    assert len(instances(m, prob, 0.8)["scores"]) == 1
-    assert instances(torch.zeros_like(m), prob, 0.0)["masks"].shape == (0, 8, 10)
+    assert d["label_map"].dtype == torch.int32
+    assert torch.equal(d["label_map"], torch.where(m > 0, 3 - m, 0))  # 1: the best score
+    best = instances(m, prob, 0.8)
+    assert len(best["scores"]) == 1
+    assert torch.equal(best["label_map"], (m == 2).int())
+    assert not instances(torch.zeros_like(m), prob, 0.0)["label_map"].any()
+    for t, p in ((m, 0.0), (m, 0.8), (torch.zeros_like(m), 0.0)):
+        want, got = instances(t, prob, p), host.instances(t.numpy(), prob.numpy(), p)
+        assert np.array_equal(got["label_map"], want["label_map"])
+        assert got["label_map"].dtype == np.int32
+
+
+@pytest.mark.parametrize("kind", ["torch", "numpy"])
+def test_masks_are_built_from_the_label_map_when_read(kind: str, tmp_path: Path) -> None:
+    label_map = torch.tensor([[1, 1, 0], [0, 3, 2], [3, 3, 2]], dtype=torch.int32)
+    want = torch.stack([label_map == i for i in (1, 2, 3)]).numpy()
+
+    def result() -> DetectionResult:
+        r = DetectionResult(
+            boxes=torch.zeros(3, 4),
+            scores=torch.tensor([0.9, 0.8, 0.7]),
+            labels=torch.zeros(3, dtype=torch.long),
+            masks=None,
+            class_names=("cell",),
+            model="test",
+            backend=Backend("portable", "cpu", "float32"),
+            label_map=label_map,
+        )
+        return arrays.convert(r, kind)
+
+    r = result()
+    r.save(tmp_path / "cells.json")
+    assert len(json.loads((tmp_path / "cells.json").read_text())) == 3
+    for unread in (r, r.cpu(), copy.copy(r)):
+        assert "masks" not in repr(unread)
+        assert "masks" not in vars(unread)
+    keep = r.scores > 0.75
+    for index in (0, -1, slice(1, 3), keep, [2, 2, 0]):
+        rows = [index] if isinstance(index, int) else index
+        for whole in (r, result()):  # `r.masks` is read below: both ways of selecting
+            part = whole[index]
+            assert np.array_equal(part.masks, want[arrays.to_numpy(rows) if arrays.is_tensor(rows) else rows])
+            assert part.label_map is None
+        assert np.array_equal(r.masks, want)
+    assert np.array_equal(result().numpy()["masks"], want)
+    assert np.array_equal(result().to_list()[1]["mask"], want[1])
+    assert np.array_equal(pickle.loads(pickle.dumps(result())).masks, want)  # noqa: S301 - own bytes
+    with pytest.raises(AttributeError, match="label_maps"):
+        _ = r.label_maps

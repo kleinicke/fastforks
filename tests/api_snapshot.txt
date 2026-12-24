@@ -729,6 +729,7 @@ field fastforks.depth.measure.Measurement.plane: Plane | None
 field fastforks.depth.measure.Measurement.points: torch.Tensor
 field fastforks.depth.measure.Measurement.volume: float | None
 field fastforks.depth.measure.Measurement.width: float | None
+field fastforks.detection._api.DetectionResult.label_map: torch.Tensor | None
 field fastforks.detection._tracks.ObjectTracks.boxes: torch.Tensor | np.ndarray
 field fastforks.detection._tracks.ObjectTracks.ids: torch.Tensor | np.ndarray
 field fastforks.detection._tracks.ObjectTracks.labels: torch.Tensor | np.ndarray | None

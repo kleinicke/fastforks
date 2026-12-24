@@ -94,7 +94,7 @@ Commercial use: yes.
 
 <details><summary>Details</summary>
 
-- Original code: <https://github.com/MouseLand/cellpose> at `a54cb48849b7`
+- Original code: <https://github.com/MouseLand/cellpose> at `9a86c9a448a3`
 - Code licence: BSD-3-Clause (permissive); files: `LICENSE`
 - Weights licence: BSD-3-Clause
 - Licence evidence: https://huggingface.co/mouseland/cellpose-sam/blob/7c61431b5fbb078f3296754bd15d9f51b320f837/README.md (license: bsd-3-clause) ; https://github.com/MouseLand/cellpose/blob/a54cb48849b7e225a81e8e43dcb042d42427f543/LICENSE
@@ -135,7 +135,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 - Training data includes non-commercial (CC-BY-NC) datasets; the weights themselves are BSD-3-Clause.
 - 2D only, no diameter rescale and no test-time augmentation (upstream `eval` defaults: diameter None, niter 200). Very small or very large cells (outside roughly 7 to 100 px diameter) segment worse; rescale the image first.
-- Masks are dense `[N, H, W]` booleans, N x H x W bytes: about 1 GB for 250 cells in a 2048 x 2048 image. For very many cells, tile the image yourself.
+- `result.label_map` holds all cells in one `[H, W]` int32 map (`i + 1` in cell `i`). `result.masks` is built from it when it is first read and takes N x H x W bytes: about 1 GB for 250 cells in a 2048 x 2048 image.
 - `kernels` (CUDA) speeds up only the tile network (attention without a dense bias mask, fused GEMM epilogues: 8 tiles 216 -> 164 ms on an RTX 5060 Ti); flow following and masks run as in `portable`.
 - On Apple MLX the tile network runs hand-written in float16 or float32; the tiling, flow following and masks run in PyTorch on the CPU.
 

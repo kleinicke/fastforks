@@ -140,7 +140,8 @@ def flow_qc(m: np.ndarray, dp: np.ndarray, threshold: float) -> np.ndarray:
     for _ in range(niter):
         t[meds] += 1
         t[centre] = (t[nb] * wn).sum(0) / 9
-    mu = np.stack([t[nb[2]] - t[nb[1]], t[nb[4]] - t[nb[3]]]).astype(np.float64)
+    g = t[nb[1:5]] * wn[1:5]  # a touching cell counts as background (upstream v4.3)
+    mu = np.stack([g[1] - g[0], g[3] - g[2]]).astype(np.float64)
     mu = mu / (1e-60 + np.sqrt((mu**2).sum(0)))
     err = ((mu - (dp[:, y - 1, x - 1] / 5.0).astype(np.float64)) ** 2).sum(0)
     merr = np.bincount(lab, weights=err, minlength=k + 1) / cnt
@@ -242,15 +243,14 @@ def clean(m: np.ndarray, dp: np.ndarray, p: Params) -> np.ndarray:
 
 
 def instances(m: np.ndarray, prob: np.ndarray, score_threshold: float) -> dict[str, np.ndarray]:
-    """The masks of the label map `m` as instances, best mean cell probability first."""
-    h, w = m.shape
+    """The masks of the label map `m` as instances, best mean cell probability first; `label_map` in that order."""
     k = int(m.max())
     if k == 0:
         return {
             "boxes": np.zeros((0, 4), np.float32),
             "scores": np.zeros(0, np.float32),
             "labels": np.zeros(0, np.int64),
-            "masks": np.zeros((0, h, w), bool),
+            "label_map": m.astype(np.int32),
         }
     y, x = np.nonzero(m)
     lab = m[y, x]
@@ -268,9 +268,11 @@ def instances(m: np.ndarray, prob: np.ndarray, score_threshold: float) -> dict[s
     ).astype(np.float32)
     order = np.argsort(-score, kind="stable")
     order = order[score[order] >= score_threshold]
+    rank = np.zeros(k + 1, np.int32)
+    rank[order + 1] = np.arange(1, len(order) + 1, dtype=np.int32)
     return {
         "boxes": boxes[order],
         "scores": score[order],
         "labels": np.zeros(len(order), np.int64),
-        "masks": m[None] == (order + 1)[:, None, None],
+        "label_map": rank[m],
     }
