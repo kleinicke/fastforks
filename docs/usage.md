@@ -738,7 +738,7 @@ files). Result tensors are inference tensors: `.clone()` one before an in-place 
 | `.tif` / `.tiff` | float32 TIFF, deflate + floating-point predictor; opens in tifffile, OpenCV, Pillow, GDAL |
 | `.npy` | raw float32; bool and integer maps (labels, masks) keep their dtype (`bool`, `int64`, ...) |
 | `.pfm` | raw float32, bottom row first (Middlebury) |
-| `.png` | integer and bool maps (labels, masks): 1-bit for bool, 8-bit for 0..255, 16-bit for 0..65535; float maps are refused, except a stereo disparity or a depth result (`depth`, `inverse_depth`): uint16, value x 256, 0 = invalid, clipped at 255.996 (KITTI convention; metric depth keeps 1/256 m) (run_many / `stereo run` with `rig=` write depth: not `.png`) |
+| `.png` | integer and bool maps (labels, masks): 1-bit for bool, 8-bit for 0..255, 16-bit for 0..65535; float maps are refused, except a stereo disparity or a depth result (`depth`, `inverse_depth`): uint16, 0 = invalid, value x 256 clipped at 255.996 (KITTI convention; metric depth keeps 1/256 m), or stretched to 1..65535 for relative depth (run_many / `stereo run` with `rig=` write depth: not `.png`) |
 | `.ply`, `.las` / `.laz` | point clouds: stereo with `rig=`, multi-view (all views merged; without `world_points`: depth unprojected with `intrinsics` and `cam_to_world`, header units: those of the given `cam_to_world`), depth results with `points` or metric `depth` + `intrinsics` (the finite points inside `mask`), coloured; see below |
 
 Point clouds (`.ply`, `.las` / `.laz`) are metric in OpenCV axes (x right, y down, z forward) unless `axes=` says
@@ -812,8 +812,8 @@ On Linux each model decides this while it runs, for every input size:
 
 So keep the frame size fixed (or use a few sizes) and give a new size about 15 calls before you measure it. Sizes that
 keep changing run normally. `model.release_graphs()` frees the memory of the graphs, `FASTFORKS_CUDA_GRAPHS=0` turns
-them off for the process, and `cuda_graphs=False` for one model where the card lists the option. A process that changes
-PyTorch's global precision or determinism settings runs without graphs.
+them off for the process, and `cuda_graphs=False` for one model where the card lists the option. Graphs are also off,
+with one warning, while deterministic algorithms, deterministic cuDNN or a changed attention backend are set in PyTorch.
 
 Stereo models also have `model.run_many(lefts, rights)` for a stream of pairs; it returns a pipeline that starts working at once, a bounded `prefetch` pairs ahead (with `save_to=`, files may appear before the first iteration). Iterate it (`for r in ...`, or `list(...)` with `save_to=`) to drain it; to stop early use `with model.run_many(...) as p: for r in p: ...` or `p.close()` (it finishes the writes in progress and drops the other queued pairs); a plain `break` does not close a pipeline that is still referenced. Outputs for the same input are
 bitwise equal between calls and processes, except portable Fast-ACVNet on CUDA (differences of 1-3 px on
@@ -1452,7 +1452,7 @@ allocation (GPU buffers only); on the CPU no memory.
 
 | | portable | kernels (CUDA) |
 |---|---|---|
-| OS | Linux, macOS (Apple silicon, [MPS](#apple-silicon-mps)), any PyTorch platform | Linux x86-64 (glibc >= 2.34), [Windows](#windows) x64; [driver 525 or newer, on Windows 580](OTHER_GPUS.md#what-runs-where) |
+| OS | Linux, macOS (Apple silicon, [MPS](#apple-silicon-mps)), any PyTorch platform | Linux x86-64 (glibc >= 2.28), [Windows](#windows) x64; [driver 525 or newer, on Windows 580](OTHER_GPUS.md#what-runs-where) |
 | GPU | CPU, CUDA, MPS (validated); other PyTorch devices untested | NVIDIA with tensor cores: RTX 20, 30, 40, 50 series, T4, A100, H100, B200 |
 | GTX 16 and older | works | none: `auto` uses portable, `mode="kernels"` raises |
 | Python / PyTorch | 3.10-3.14, torch >= 2.8 | same |

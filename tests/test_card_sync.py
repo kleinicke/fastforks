@@ -85,16 +85,13 @@ def test_find_pinned_takes_the_first_source_with_the_recorded_hash(tmp_path):
 
 def test_kernel_glibc_floor_checks_linked_versions(tmp_path):
     lib = tmp_path / "ops.so"
-    lib.write_bytes(b"GLIBC_2.2.5\0")
-    stage_hf._check_glibc(lib)
-    lib.write_bytes(b"GLIBC_2.9\0GLIBC_2.34\0GLIBCXX_3.4.32\0")
-    stage_hf._check_glibc(lib)
-    lib.write_bytes(b"GLIBC_2.2.5\0GLIBC_2.38\0GLIBC_2.34\0")
-    with pytest.raises(SystemExit, match=r"requires glibc 2\.38"):
-        stage_hf._check_glibc(lib)
-    lib.write_bytes(b"")
-    with pytest.raises(SystemExit, match="missing glibc"):
-        stage_hf._check_glibc(lib)
+    for ok in (b"GLIBC_2.2.5\0", b"GLIBC_2.9\0GLIBC_2.28\0GLIBCXX_3.4.32\0"):
+        lib.write_bytes(ok)
+        stage_hf.check_glibc(lib)
+    for bad, error in ((b"GLIBC_2.2.5\0GLIBC_2.34\0GLIBC_2.28\0", r"requires glibc 2\.34"), (b"", "missing glibc")):
+        lib.write_bytes(bad)
+        with pytest.raises(SystemExit, match=error):
+            stage_hf.check_glibc(lib)
 
 
 def test_stage_kernels_checks_all_platforms_before_copying(tmp_path, monkeypatch):

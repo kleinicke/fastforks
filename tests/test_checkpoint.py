@@ -89,6 +89,7 @@ def test_zip_files_are_mmapped_legacy_files_are_read(tmp_path, monkeypatch, zip_
 
     def spy(*args, **kwargs):
         seen.update(kwargs)
+        assert mmap or not kwargs["weights_only"]  # PyTorch 2.16 refuses the legacy format there
         return real(*args, **kwargs)
 
     monkeypatch.setattr(torch, "load", spy)

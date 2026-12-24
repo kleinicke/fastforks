@@ -78,7 +78,9 @@ def _base() -> dict[tuple[str, str], object]:
     """The globals every torch checkpoint may reference (built at first use: importing this module skips torch)."""
     return {
         ("collections", "OrderedDict"): OrderedDict,
-        ("torch._utils", "_rebuild_tensor_v2"): torch._utils._rebuild_tensor_v2,  # noqa: SLF001 - torch's own tensor pickle
+        # torch's own tensor pickles
+        ("torch._utils", "_rebuild_tensor_v2"): torch._utils._rebuild_tensor_v2,  # noqa: SLF001
+        ("torch._utils", "_rebuild_tensor"): torch._utils._rebuild_tensor,  # noqa: SLF001
         **{("torch", f"{s}Storage"): getattr(torch, f"{s}Storage") for s in _STORAGES},
         **{
             (m, n): getattr(builtins, n)
@@ -199,10 +201,10 @@ def _module(table: Mapping[tuple[str, str], object], path: Path) -> types.Simple
 def restricted_load(path: Path, extra: Mapping[tuple[str, str], object] | None = None) -> Any:  # noqa: ANN401 - whatever the file holds
     """Read a checkpoint on the CPU; only tensors, plain containers and the `extra` globals may be unpickled.
 
-    Without `extra` this is `torch.load(weights_only=True)`. With it, a pickle module that resolves exactly the base
-    table plus `extra` reads the file. Zip files are memory-mapped; the legacy (pre-1.6) format is detected and read
-    normally. A file that is neither (a plain pickle, e.g. MegEngine's `.mge`) is read by the same restricted
-    unpickler; it needs `extra` (`NUMPY_ARRAYS` for numpy arrays).
+    Without `extra` a zip file goes through `torch.load(weights_only=True)`. With it, and for the legacy (pre-1.6)
+    format, which PyTorch 2.16 refuses there, a pickle module that resolves exactly the base table plus `extra` reads
+    the file. Zip files are memory-mapped. A file that is neither (a plain pickle, e.g. MegEngine's `.mge`) is read by
+    the same restricted unpickler; it needs `extra` (`NUMPY_ARRAYS` for numpy arrays).
 
     Args:
         path: Checkpoint file.
@@ -227,11 +229,11 @@ def restricted_load(path: Path, extra: Mapping[tuple[str, str], object] | None =
                 raise WeightsError(msg)
             with path.open("rb") as f:
                 return _module({**_base(), **extra}, path).load(f)
-        if not extra:  # torch's own `weights_only` unpickler is the stricter one; ours is only for the extra globals
+        if not extra and not legacy:  # torch's own `weights_only` unpickler is the stricter one
             with warnings.catch_warnings():  # torch announces its scan of sparse tensors: nothing to act on
                 warnings.filterwarnings("ignore", "Validating sparse tensor invariants", UserWarning)
-                return torch.load(path, map_location="cpu", mmap=not legacy, weights_only=True)
-        table = {**_base(), **extra}
+                return torch.load(path, map_location="cpu", mmap=True, weights_only=True)
+        table = {**_base(), **(extra or {})}
         return torch.load(
             path, map_location="cpu", mmap=not legacy, weights_only=False, pickle_module=_module(table, path)
         )

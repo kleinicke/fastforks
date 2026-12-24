@@ -42,7 +42,7 @@ from fastforks._core.files import FileSpec, cache_root, locate, read_caches, sea
 from fastforks._core.lazy import lazy
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Mapping, Sequence
+    from collections.abc import Callable, Iterable, Mapping
 
     import torch
 else:
@@ -152,41 +152,39 @@ def select_target(targets: Iterable[str], arch: tuple[int, int]) -> str | None:
 
 _WINDOWS = sys.platform == "win32"
 DRIVER_LIB = "nvcuda.dll" if _WINDOWS else "libcuda.so.1"  # the CUDA driver API library of this platform
+_DRIVER_DIRS = (
+    "/usr/lib/x86_64-linux-gnu",
+    "/usr/lib/aarch64-linux-gnu/nvidia",  # Jetson (L4T)
+    "/usr/lib/aarch64-linux-gnu",
+    "/usr/lib64",
+    "/usr/lib",
+    "/lib/x86_64-linux-gnu",
+    "/usr/lib/wsl/lib",
+)
 
 
-def _libcuda_path() -> str:
-    """Absolute path of the driver library (`ctypes.util.find_library` knows ldconfig; no `LD_LIBRARY_PATH` search).
+def _open_driver() -> ctypes.CDLL:
+    """The driver library.
 
     Windows: `nvcuda.dll` from the system directory, where the NVIDIA driver installs it (an absolute path: the DLL
-    search order would also try the current directory and `PATH`).
+    search order would also try the current directory and `PATH`). Linux: by its name, as PyTorch opens it. On clusters
+    and in containers with NVIDIA's CUDA compatibility package that is another file than the one in the system
+    directories, which are only the fallback; the two next to each other fail with `CUDA_ERROR_NOT_INITIALIZED`.
     """
     if _WINDOWS:
-        return _system_lib(DRIVER_LIB, (os.path.join(os.environ.get("SYSTEMROOT", r"C:\Windows"), "System32"),))  # noqa: PTH118
-    return _system_lib(
-        "libcuda.so.1",
-        (
-            "/usr/lib/x86_64-linux-gnu",
-            "/usr/lib/aarch64-linux-gnu/nvidia",  # Jetson (L4T)
-            "/usr/lib/aarch64-linux-gnu",
-            "/usr/lib64",
-            "/usr/lib",
-            "/lib/x86_64-linux-gnu",
-            "/usr/lib/wsl/lib",
-        ),
-    )
-
-
-def _system_lib(name: str, dirs: Sequence[str]) -> str:
-    """`dir/name` for the first of `dirs` that has it, else the bare `name` (the loader's default search)."""
-    for d in dirs:
-        if os.path.isfile(os.path.join(d, name)):  # noqa: PTH113, PTH118 - cheap, no Path objects at import
-            return os.path.join(d, name)  # noqa: PTH118
-    return name
+        return ctypes.CDLL(os.path.join(os.environ.get("SYSTEMROOT", r"C:\Windows"), "System32", DRIVER_LIB))  # noqa: PTH118
+    try:
+        return ctypes.CDLL(DRIVER_LIB)
+    except OSError:
+        for d in _DRIVER_DIRS:
+            if os.path.isfile(path := os.path.join(d, DRIVER_LIB)):  # noqa: PTH113, PTH118 - cheap, no Path objects
+                return ctypes.CDLL(path)
+        raise
 
 
 @functools.cache
 def _libcuda() -> ctypes.CDLL:
-    lib = ctypes.CDLL(_libcuda_path())
+    lib = _open_driver()
     lib.cuLaunchKernel.argtypes = [
         ctypes.c_void_p,
         *[ctypes.c_uint] * 7,
@@ -257,6 +255,18 @@ def driver_version() -> tuple[int, int]:
     v = ctypes.c_int()
     _check(_libcuda().cuDriverGetVersion(ctypes.byref(v)), "cuDriverGetVersion")
     return v.value // 1000, v.value % 1000 // 10
+
+
+def driver_with_gpu() -> tuple[int, int] | None:
+    """`driver_version()` if the driver finds a GPU, without asking PyTorch; `None` without one or without a driver."""
+    n = ctypes.c_int()
+    try:
+        lib = _libcuda()
+    except OSError:
+        return None
+    if lib.cuInit(0) != 0 or lib.cuDeviceGetCount(ctypes.byref(n)) != 0 or n.value == 0:
+        return None
+    return driver_version()
 
 
 def trim_cuda_graph_pool(device_index: int) -> None:

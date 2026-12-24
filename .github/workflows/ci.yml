@@ -37,7 +37,7 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: uv sync --frozen --no-default-groups --group dev --group cpu
-      - run: uv pip install ${{ matrix.torch }} --index-url https://download.pytorch.org/whl/cpu
+      - run: uv pip install --upgrade ${{ matrix.torch }} --index-url https://download.pytorch.org/whl/cpu # not only the locked version
       # Reference outputs of the original code (huggingface.co/datasets/fastforks/reference-outputs); the golden tests
       # run once the repository variable GOLDENS_PUBLIC=true is set, else they skip.
       - name: Golden outputs of affected models (smallest variant per family on pull requests)

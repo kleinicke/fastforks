@@ -8,6 +8,7 @@ import io
 import os
 import re
 import stat
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -227,7 +228,23 @@ def test_metric3d_torch_load_is_weights_only():
     assert all("weights_only=True" in c for c in calls)
 
 
-def test_driver_libs_load_by_absolute_path(monkeypatch, tmp_path):
-    (tmp_path / "libcuda.so.1").write_bytes(b"")
-    assert kernels._system_lib("libcuda.so.1", [str(tmp_path)]) == str(tmp_path / "libcuda.so.1")
-    assert kernels._system_lib("libcuda.so.1", [str(tmp_path / "none")]) == "libcuda.so.1"
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows loads it from System32 only")
+def test_the_driver_library_is_the_one_that_pytorch_opens(monkeypatch, tmp_path):
+    opened = []
+
+    def cdll(path):
+        opened.append(path)
+        if path == kernels.DRIVER_LIB and missing:
+            raise OSError(path)
+        return path
+
+    monkeypatch.setattr(kernels.ctypes, "CDLL", cdll)
+    monkeypatch.setattr(kernels, "_DRIVER_DIRS", (str(tmp_path / "none"), str(tmp_path)))
+    (tmp_path / kernels.DRIVER_LIB).write_bytes(b"")
+    missing = False
+    assert kernels._open_driver() == kernels.DRIVER_LIB
+    missing = True
+    assert kernels._open_driver() == str(tmp_path / kernels.DRIVER_LIB)
+    (tmp_path / kernels.DRIVER_LIB).unlink()
+    with pytest.raises(OSError, match="libcuda"):
+        kernels._open_driver()

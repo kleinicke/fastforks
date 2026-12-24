@@ -7,7 +7,8 @@ Binaries go to `build/kernels/<lib>/` (point `FASTFORKS_KERNEL_PATH` at `build/k
 are published). The default toolkit is the pip `nvidia-cuda-nvcc` of the `kernels` dependency group (local
 development); `--cuda-home` selects another one, `--ccbin` its host compiler. CUDA < 13.1 headers clash with the
 `rsqrt` declarations of glibc >= 2.42 unless patched (`shared/patches/cuda13.0-glibc2.42-rsqrt.patch`); the check
-below uses the glibc the host compiler builds against.
+below uses the glibc the host compiler builds against. A `shared` library must run on glibc 2.28, so it needs a
+`--ccbin` with a sysroot that old: conda-forge's `gxx_linux-64` with `sysroot_linux-64=2.28`.
 
 Use `--symbols` to refresh function hashes after a change to the hash calculation. Each selected manifest must
 match the build configuration and CUDA sources. If any differ, the command leaves all selected manifests unchanged.
@@ -55,6 +56,7 @@ URL = "https://huggingface.co/fastforks/kernel-libs/resolve/main/{lib}/{file}"
 RECIPE = "4"
 WINDOWS = sys.platform == "win32"
 JETSON = sys.platform == "linux" and platform.machine() == "aarch64"
+MAX_GLIBC = (2, 28)  # what PyTorch's x86-64 wheels need (RHEL 8, Ubuntu 20.04, Debian 11 and newer)
 JETSON_TARGETS = ["sm_87", "compute_87"]  # every Jetson Orin; the PTX is JIT-compiled on newer aarch64 GPUs (Thor)
 # Fixed, so every checkout compiles the same source path; build_lib refuses it unless it is ours and private.
 STAGE = Path(r"C:\fastforks-build" if WINDOWS else "/tmp/fastforks-build")  # noqa: S108 - owner (and mode) checked
@@ -201,6 +203,19 @@ def host_glibc(ccbin: str) -> tuple[int, int]:
     ).stdout
     ver = dict(re.findall(r"#define __GLIBC(_MINOR)?__ (\d+)", out))
     return (int(ver[""]), int(ver["_MINOR"])) if len(ver) == 2 else (0, 0)  # noqa: PLR2004 - major + minor
+
+
+def check_glibc(path: Path) -> None:
+    """Exit if a Linux x86-64 library needs a newer glibc than PyTorch's wheels do.
+
+    Read from the versions in the ELF string table: a newer build host does not always mean that newer symbols are used.
+    """
+    versions = [(int(a), int(b)) for a, b in re.findall(rb"GLIBC_(\d+)\.(\d+)(?:\.\d+)?\x00", path.read_bytes())]
+    if not versions:
+        sys.exit(f"{path}: missing glibc symbol versions in Linux shared library")
+    if max(versions) > MAX_GLIBC:
+        need, most = (".".join(map(str, v)) for v in (max(versions), MAX_GLIBC))
+        sys.exit(f"{path}: requires glibc {need}; build with a --ccbin whose sysroot has glibc {most}")
 
 
 def host_toolchain(nvcc_build: str, ccbin: str, glibc_patch: bool, msvc: dict[str, str] | None) -> dict[str, str]:  # noqa: FBT001
@@ -407,6 +422,8 @@ def build_lib(
         tmp = files[target].with_suffix(".tmp")
         print(f"{name} {target} ...", flush=True)
         subprocess.run(nvcc_cmd(cuda, src_dir, cfg, target, tmp, ccbin, exports), check=True, env=env)
+        if ext == ".so" and not JETSON:
+            check_glibc(tmp)
         tmp.replace(files[target])
         print(f"{name} {target}: stack frames: {stack_frames(files[target], cuda)}", flush=True)
 
