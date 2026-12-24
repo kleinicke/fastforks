@@ -60,7 +60,6 @@ from fastforks._core.tasks import spec
 from fastforks._core.torch_ops import Ops, ops_of, swapped
 from fastforks._core.upload import to_device
 from fastforks.shared import sdpa
-from fastforks.shared.arena import compact_runner
 from fastforks.shared.cuda_graphs import (
     count_replays,
     frozen_settings,
@@ -926,8 +925,8 @@ class Model:
 
     def _graph_admission(self) -> bool | None:
         """False: no CUDA graphs in this call; None: the graph caches decide per input shape."""
-        off = os.getenv("FASTFORKS_CUDA_GRAPHS", "1") == "0" or os.getenv("FASTFORKS_ARENA") == "1"
-        if off or hasattr(self._runner, "_ff_eager"):  # the runner's `torch.compile` bridge
+        # `_ff_eager`: the runner's `torch.compile` bridge
+        if os.getenv("FASTFORKS_CUDA_GRAPHS", "1") == "0" or hasattr(self._runner, "_ff_eager"):
             return False
         if sys.platform != "linux":
             return None
@@ -1989,8 +1988,6 @@ def _build(  # noqa: PLR0913 - the resolved arguments of `load_model`
                 importlib.import_module("fastforks.kernels.cudnn_hacc").route_patches(runner)
     adapt_to_device(runner, mode, device)
     if device.type == "cuda":
-        if os.environ.get("FASTFORKS_ARENA") == "1":  # experimental, off by default (not verified on every family)
-            compact_runner(runner)  # the build's freed copies / casts leave holes in the reserved memory: one arena
         warmup.wait(device)  # the loaded model starts on a clean device: no warm-up step (cuBLAS workspace) still live
         torch.cuda.empty_cache()  # nor the build's freed buffers (device checkpoint copies, casts) as reserved memory
     backend = Backend(
