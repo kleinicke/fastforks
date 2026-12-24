@@ -398,9 +398,9 @@ def _otsu(values: torch.Tensor, bins: int = 256) -> float:
     """Otsu's threshold of scores in [0, 1] (the split that maximises the between-class variance)."""
     if values.numel() < 2:  # noqa: PLR2004
         return 1.0
-    hist = torch.histc(values.float(), bins, 0, 1).double()
+    hist = torch.histc(values.float(), bins, 0, 1).cpu().double()
     p = hist / hist.sum()
-    centers = (torch.arange(bins, device=p.device, dtype=torch.float64) + 0.5) / bins
+    centers = (torch.arange(bins, dtype=torch.float64) + 0.5) / bins
     w0 = p.cumsum(0)
     m = (p * centers).cumsum(0)
     between = (m[-1] * w0 - m) ** 2 / (w0 * (1 - w0)).clamp_min(1e-12)

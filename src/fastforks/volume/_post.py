@@ -176,6 +176,8 @@ def statistics(
         msg = "statistics needs the voxel size: a VolumeResult, or spacing= / meta="
         raise InputError(msg)
     voxel_ml = math.prod(sp) / 1000
+    if lab.device.type == "mps":  # no float64 there
+        lab = lab.cpu()
     values = None
     if image is not None:
         values = _as_tensor(image).to(lab.device, torch.float64)

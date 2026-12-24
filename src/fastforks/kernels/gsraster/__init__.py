@@ -114,4 +114,5 @@ def knn(mod: CubinModule, k: int, p: torch.Tensor) -> torch.Tensor:
     box = torch.cat((tiles.amin(1), tiles.amax(1)), 1).contiguous()
     idx = torch.empty(n, big, dtype=torch.int64, device=p.device)
     mod.launch(f"gsr_knn{big}", (nt, 1, 1), (KNN_TILE // 2, 1, 1), packed, box, idx, n)
+    idx.clamp_(max=n - 1)  # a NaN point has no nearest one: the callers read rows by these indices
     return idx if big == k else idx[:, :k]

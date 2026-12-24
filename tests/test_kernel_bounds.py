@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 import torch
+import torch.nn.functional as F
 
 from fastforks._core import kernels
 from fastforks._optimize import conv_ops
@@ -179,6 +180,22 @@ def test_attn_d384_large_qk_matches_fp32(mag):
     assert torch.isfinite(o).all()
     err = (o.float() - ref).abs().max().item() / ref.abs().max().item()
     assert err < 2e-2, err
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("scale", [1, 4])
+def test_s2m2_convex_upsampling_of_a_channel_view(scale):
+    """The mask is a 9-channel view of the fused convolution's 16: same result as softmax and 3x3 sum in float32."""
+    dev = torch.device("cuda")
+    s2m2._K[0] = s2m2_kernels.load(dev)
+    g = torch.Generator(device=dev).manual_seed(0)
+    h, w = 37, 53
+    x = torch.rand((1, 3, h, w), device=dev, generator=g) * 100
+    wide = torch.randn((1, 16, scale * h, scale * w), device=dev, generator=g).half().contiguous(memory_format=CL)
+    near = F.unfold(F.pad(x, (1, 1, 1, 1), mode="replicate"), 3).view(3, 9, h, w)
+    near = near.repeat_interleave(scale, -2).repeat_interleave(scale, -1)
+    want = (near * wide[:, :9].float().softmax(1)).sum(1)[None]
+    torch.testing.assert_close(s2m2._convex_up(x, wide[:, :9], scale), want, rtol=1e-5, atol=1e-4)
 
 
 @pytest.mark.gpu

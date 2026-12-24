@@ -187,14 +187,15 @@ def _cpu_net(ctx: Context) -> Net:
 def _scale_shift(p: torch.Tensor, t: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     """Upstream `compute_scale_and_shift_full` (all-ones mask): least squares `t ~ s * p + b`; `(1, 0)` if singular."""
     p, t = p.flatten().float(), t.flatten().float()
-    a00, a01, a11 = (p * p).sum().double(), p.sum().double(), float(p.numel())
-    b0, b1 = (p * t).sum().double(), t.sum().double()
+    host = "cpu" if p.device.type == "mps" else p.device  # MPS has no float64
+    a00, a01, b0, b1 = torch.stack(((p * p).sum(), p.sum(), (p * t).sum(), t.sum())).to(host).double()
+    a11 = float(p.numel())
     det = a00 * a11 - a01 * a01
     ok = det != 0
     safe = torch.where(ok, det, torch.ones_like(det))
     s = torch.where(ok, (a11 * b0 - a01 * b1) / safe, torch.ones_like(det))
     b = torch.where(ok, (-a01 * b0 + a00 * b1) / safe, torch.zeros_like(det))
-    return s.float(), b.float()
+    return s.float().to(p.device), b.float().to(p.device)
 
 
 def _blend(

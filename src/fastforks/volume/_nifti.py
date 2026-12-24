@@ -17,6 +17,8 @@ if TYPE_CHECKING:
 
 __all__ = ["VolumeMeta", "read_dicom", "read_nifti", "write_nifti"]
 
+_SLICE_GAP = 1.5  # fixed: a missing slice doubles the distance; positions are often rounded to 0.1 mm
+
 
 @dataclass(frozen=True)
 class VolumeMeta:
@@ -92,7 +94,8 @@ def read_dicom(path: str | os.PathLike[str]) -> tuple[np.ndarray, VolumeMeta]:
     the folder are skipped; `write_nifti` writes labels back onto the series' grid.
 
     Raises:
-        InputError: no readable slices, mixed slice sizes, or duplicate slice positions (several series in one folder).
+        InputError: no slices, a damaged file, mixed slice sizes, duplicate slice positions (several series in one
+            folder), or a missing slice.
     """
     nib = _nib()
     try:
@@ -101,15 +104,18 @@ def read_dicom(path: str | os.PathLike[str]) -> tuple[np.ndarray, VolumeMeta]:
         msg = f"reading DICOM needs pydicom: {install_hint('dicom')}"
         raise MissingDependencyError(msg) from e
     root = os.fspath(path)
-    files = sorted(str(f) for f in Path(root).iterdir()) if os.path.isdir(root) else [root]  # noqa: PTH112
+    files = sorted(str(f) for f in Path(root).iterdir() if f.is_file()) if os.path.isdir(root) else [root]  # noqa: PTH112
     ds = []
     for f in files:
         try:
             d = pydicom.dcmread(f, force=False)
-            if hasattr(d, "PixelData") and hasattr(d, "ImagePositionPatient"):
-                ds.append(d)
-        except Exception:  # noqa: BLE001, S112 - other files in the folder (DICOMDIR, readme, ...)
+        except pydicom.errors.InvalidDicomError:  # a readme, ...
             continue
+        except Exception as e:
+            msg = f"{f}: unreadable DICOM file ({e or type(e).__name__})"
+            raise InputError(msg) from e
+        if hasattr(d, "PixelData") and hasattr(d, "ImagePositionPatient"):  # not DICOMDIR
+            ds.append(d)
     if not ds:
         msg = f"{root}: no DICOM image slices (with PixelData and ImagePositionPatient) found; give the series folder"
         raise InputError(msg)
@@ -122,8 +128,16 @@ def read_dicom(path: str | os.PathLike[str]) -> tuple[np.ndarray, VolumeMeta]:
     if len({d.pixel_array.shape for d in ds}) != 1:
         msg = f"{root}: slices differ in size (several series in one folder?); give a folder with one series"
         raise InputError(msg)
-    if len(ds) > 1 and float(np.diff(pos).min()) < 1e-3:  # noqa: PLR2004
+    steps = np.diff(pos)
+    if len(ds) > 1 and steps.min() < 1e-3:  # noqa: PLR2004
         msg = f"{root}: two slices share one position (several series in one folder?); give a folder with one series"
+        raise InputError(msg)
+    if len(ds) > 1 and steps.max() > _SLICE_GAP * np.median(steps):
+        i = int(np.argmax(steps))
+        msg = (
+            f"{root}: {steps[i]:.2f} mm between the slices at {pos[i]:.2f} and {pos[i + 1]:.2f} mm, usually "
+            f"{np.median(steps):.2f} mm: a slice is missing. Volumes need evenly spaced slices"
+        )
         raise InputError(msg)
     arr = np.stack(
         [
@@ -133,7 +147,7 @@ def read_dicom(path: str | os.PathLike[str]) -> tuple[np.ndarray, VolumeMeta]:
         ]
     ).astype(np.float32)
     dr, dc = (float(v) for v in ds[0].PixelSpacing)  # row spacing (between rows), column spacing
-    dz = float(np.diff(pos).mean()) if len(ds) > 1 else float(getattr(ds[0], "SliceThickness", 1.0))
+    dz = float(steps.mean()) if len(ds) > 1 else float(getattr(ds[0], "SliceThickness", 1.0))
     p0 = np.asarray(ds[0].ImagePositionPatient, dtype=np.float64)
     lps = np.eye(4)
     lps[:3, 0], lps[:3, 1], lps[:3, 2], lps[:3, 3] = row_dir * dc, col_dir * dr, normal * dz, p0

@@ -123,8 +123,7 @@ class RetrievalModel(core.Model):
         with self._session():
             out: Any = self._runner.encode_text(items)  # an array from an array runner
         self._check_outputs({"descriptor": out}, {"descriptor": (len(items), self.dim)})
-        if arrays.is_array(out):  # an array runner: the container `fastforks.set_outputs` chose
-            out = self._finish(out, arrays.get_outputs())
+        out = self._finish(out, arrays.get_outputs())
         return cast("torch.Tensor", out[0] if one else out)  # an array under NumPy outputs
 
     def zero_shot(self, image: ImageLike, labels: Sequence[str], template: str = "a photo of a {}.") -> torch.Tensor:

@@ -1035,53 +1035,11 @@ def _local_refiner_forward(
 
 
 # ------------------------------------------------------------------------------------------------ upsampling
-def _convex_kernel(X: torch.Tensor, mask: torch.Tensor, f: torch.Tensor) -> torch.Tensor | None:
-    b, c, h, w = X.shape
-    if not (
-        b == 1
-        and X.dtype == torch.float32
-        and X.is_contiguous()
-        and mask.dtype == torch.half
-        and mask.shape[1] == 9
-        and mask.is_contiguous(memory_format=CL)
-        and tuple(mask.shape[2:]) == (f * h, f * w)
-    ):
-        return None
+def _convex_up(X: torch.Tensor, mask: torch.Tensor, f: int) -> torch.Tensor:
+    """Convex `f` times upsampling of X `[1, c, h, w]` float32: softmax of mask `[1, 9, f h, f w]` over 3x3 neighbours."""
+    _, c, h, w = X.shape
     out = torch.empty((1, c, f * h, f * w), device=X.device)
-    k = kern()
-    k.launch("convex_up", *linear(f * h * f * w), X, mask, out, c, h, w, f)
-    return out
-
-
-def _upsample4x_multi(X: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
-    """convex 4x upsampling of X [1,c,h,w] fp32 with 9-neighbour weights mask [1,9,4h,4w] (softmax), no 9x unfold."""
-    y = _convex_kernel(X, mask, 4)
-    if y is not None:
-        return y
-    b, c, h, w = X.shape
-    wts = mask.float().softmax(dim=1)
-    Xp = F.pad(X, (1, 1, 1, 1), mode="replicate")
-    out = torch.zeros((b, c, h, 4, w, 4), device=X.device)
-    for k in range(9):
-        i, j = divmod(k, 3)
-        out.addcmul_(
-            Xp[:, :, i : i + h, j : j + w][:, :, :, None, :, None],
-            wts[:, k : k + 1].reshape(b, 1, h, 4, w, 4),
-        )
-    return out.view(b, c, 4 * h, 4 * w)
-
-
-def _filter1x_multi(X: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
-    y = _convex_kernel(X, mask, 1)
-    if y is not None:
-        return y
-    b, c, H, W = X.shape
-    wts = mask.float().softmax(dim=1)
-    Xp = F.pad(X, (1, 1, 1, 1), mode="replicate")
-    out = torch.zeros_like(X)
-    for k in range(9):
-        i, j = divmod(k, 3)
-        out.addcmul_(Xp[:, :, i : i + H, j : j + W], wts[:, k : k + 1])
+    kern().launch("convex_up", *linear(f * h * f * w), X.contiguous(), _cl(mask), out, c, h, w, f)
     return out
 
 
@@ -1197,7 +1155,7 @@ def forward_fast(
         f2_0 = tuple(t.to(n0.device, non_blocking=True).permute(0, 3, 1, 2) for t in f2_0)
     mask4 = self.upsample_mask_4x_refine(hidden, f2_0[0], True) if early else self.upsample_mask_4x_refine(hidden, f2_0)
     X = torch.cat([disp * 4, occ, conf], 1) if full_outputs else disp * 4
-    up = _upsample4x_multi(X, mask4)
+    up = _convex_up(X, mask4, 4)
     del mask4
     fw = (
         self.upsample_mask_1x(_cl(up[:, 0:1].half()), n0, f2_0[1], True)
@@ -1209,7 +1167,7 @@ def forward_fast(
         up = _filter2x_multi(up, fw)
         up[:, 0:1] *= 2
     else:
-        up = _filter1x_multi(up, fw)
+        up = _convex_up(up, fw, 1)
     if full_outputs:
         return up[:, 0:1], up[:, 1:2], up[:, 2:3]
     return up, None, None

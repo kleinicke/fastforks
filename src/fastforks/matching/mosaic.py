@@ -392,8 +392,8 @@ def _render(
     valid, value = [], []
     for i in ids:
         vals, weight = _sample(photos[i], homs[i], slice(0, small[0]), slice(0, small[1]), 1 / q)
-        valid.append((weight > 0).reshape(-1).double())
-        value.append(vals.norm(dim=0).reshape(-1).double())
+        valid.append((weight > 0).reshape(-1))
+        value.append(vals.norm(dim=0).reshape(-1))
     gains = solve_gains(torch.stack(valid), torch.stack(value))
     if blend == "feather":
         num = torch.zeros(3, *size, device=dev)

@@ -830,6 +830,12 @@ def test_read_dicom_matches_nifti_convention(tmp_path: Path) -> None:
     assert np.allclose(meta.affine @ [0, 0, 0, 1], [-10.0, -20.0, 100.0, 1.0])
     with pytest.raises(InputError, match="no DICOM"):
         volume.read_dicom(tmp_path / "series" / "README.txt")
+    lost = (series / "f0.dcm").rename(tmp_path / "f0.dcm")  # the second of the four slices
+    with pytest.raises(InputError, match=r"5\.00 mm between the slices at 100\.00 and 105\.00 mm.* 3\.75 mm"):
+        volume.read_dicom(series)
+    (series / "f0.dcm").write_bytes(lost.read_bytes()[:200])
+    with pytest.raises(InputError, match=r"f0\.dcm|missing"):
+        volume.read_dicom(series)
 
 
 def test_unsupported_networks() -> None:

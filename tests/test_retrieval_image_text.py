@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 import torch
 
+import fastforks
 from fastforks._core import registry
 from fastforks._core.errors import InputError
 from fastforks.retrieval import RetrievalModel, pairs, top_k
@@ -174,6 +175,13 @@ def test_numpy_zero_shot_search_pairs_match_torch(*, sigmoid: bool) -> None:
     assert isinstance(p, np.ndarray)
     assert p.dtype == np.float32
     np.testing.assert_allclose(p, t.zero_shot(torch.from_numpy(img), labels, template="{}").numpy(), rtol=1e-6)
+    fastforks.set_outputs("numpy")
+    try:
+        q = t.zero_shot(torch.from_numpy(img), labels, template="{}")
+    finally:
+        fastforks.set_outputs(None)
+    assert isinstance(q, np.ndarray)
+    np.testing.assert_allclose(q, p, rtol=1e-6)
     db = img.reshape(4, 3)
     for x, y in zip(a.search("a", db, k=3), t.search("a", torch.from_numpy(db), k=3), strict=True):
         assert isinstance(x, np.ndarray)

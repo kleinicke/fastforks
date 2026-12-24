@@ -73,6 +73,20 @@ def test_box_knn_matches_exhaustive_search(device: str, k: int, monkeypatch: pyt
     assert torch.equal(d.gather(1, indices), d.topk(k, largest=False).values)
 
 
+@pytest.mark.gpu
+def test_kernel_knn_indices_are_rows_with_a_nan_point() -> None:
+    """A NaN point (an overflowed depth) has no neighbours; its indices must still be rows of the points."""
+    points = torch.randn(1000, 3, generator=torch.Generator().manual_seed(0))
+    points[123] = float("nan")
+    points = points.cuda()
+    idx = gsraster.knn(gsraster.load(points.device), 8, points)
+    assert 0 <= int(idx.min()) <= int(idx.max()) < 1000
+    keep = torch.arange(1000, device="cuda") != 123
+    d = (points[keep][:, None] - points[keep][None]).square().sum(-1)
+    got = (points[keep][:, None] - points[idx[keep]]).square().sum(-1)
+    assert torch.equal(got, d.topk(8, largest=False).values)
+
+
 @pytest.mark.slow
 @pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
 @torch.inference_mode()
