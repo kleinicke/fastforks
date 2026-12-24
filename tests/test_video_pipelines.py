@@ -149,6 +149,21 @@ def test_segment_instances_ids_masks_and_held_tracks() -> None:
     json.dumps(rows)
 
 
+def test_segment_instances_reads_each_frame_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    from fastforks.depth._api import Clip  # noqa: PLC0415 - the loader it uses
+
+    read: list[int] = []
+    load = Clip.__getitem__
+    monkeypatch.setattr(Clip, "__getitem__", lambda self, index: read.extend(index) or load(self, index))
+    det, calls = _Detector(_two_objects, ("cat", "ball"), open_vocabulary=True), []
+    out = promptable_segmentation.segment_instances(
+        _video(10), "cat, ball", detector=det, segmenter=_Sam(), progress=lambda *a: calls.append(a)
+    )
+    assert read == list(range(10))
+    assert calls == [(i, 20) for i in range(8, 17)] + [(i, 20) for i in range(18, 21)]  # batches of 8 frames
+    assert out.ids.tolist() == [1, 2]
+
+
 def test_segment_instances_labels_widen_for_large_ids() -> None:
     from fastforks.promptable_segmentation.video_instances import _fit, _paint  # noqa: PLC0415 - the helpers
 
@@ -163,6 +178,8 @@ def test_segment_instances_labels_widen_for_large_ids() -> None:
         masks[0, 1] = True
         wide[1] = _paint(masks, np.array([top]), np.array([[0.0, 0.0, 4.0, 2.0]]), wide.dtype)
         assert int(wide[1, 1, 0]) == top
+        tensor = _paint(torch.from_numpy(masks), np.array([top]), np.array([[0.0, 0.0, 4.0, 2.0]]), wide.dtype)
+        np.testing.assert_array_equal(tensor.numpy(), wide[1])
 
 
 def test_segment_instances_closed_vocabulary_keeps_named_classes() -> None:
