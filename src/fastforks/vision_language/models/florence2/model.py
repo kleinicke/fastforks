@@ -182,8 +182,6 @@ class Portable(Runner):
         limit: int,
     ) -> tuple[torch.Tensor, str, dict[str, object]]:
         """Generate and decode a single task response."""
-        from transformers import GenerationConfig  # noqa: PLC0415 - optional dependency
-
         if limit > self.max_length:
             msg = f"max_new_tokens must be at most {self.max_length}"
             raise InputError(msg)
@@ -194,7 +192,7 @@ class Portable(Runner):
         encoder = self.net.model.language_model.encoder(inputs_embeds=emb, attention_mask=mask)
         options = self._processors(encoder.last_hidden_state, beams)
         # without a config of its own, `generate` builds and validates the model's default config on every call
-        config = GenerationConfig(
+        config = type(self.net.generation_config)(
             num_beams=beams,
             max_new_tokens=limit,
             no_repeat_ngram_size=options.pop("no_repeat_ngram_size", None),
