@@ -21,8 +21,8 @@
     packages. `ModelCard.option_renamed` is gone.
 - Faster CUDA `kernels` mode (float16, RTX 5060 Ti). Convolutions, linear layers, attention and layer norms of all
   models now run on a few kernels of our own instead of cuDNN, cuBLAS and CUTLASS. 244 models, at least one per
-  architecture, at 480x640: time -17 %, peak memory -7 % (geometric means). 196 of them are more than 5 % faster, four are
-  2-3 % slower (YuNet, Depth Pro, Depth Anything V2 S and L).
+  architecture, at 480x640: time -18 %, peak memory -7 % (geometric means). 197 of them are more than 5 % faster, four are
+  2 % slower (Depth Pro, Depth Anything V2 S and L, Real-ESRGAN general x4).
   - Stereo: PSMNet, GwcNet and Cascade GwcNet -34 to -39 %, SEA-RAFT -27 to -32 %, CREStereo -30 %.
   - GeoCalib -58 %, AnyCalib -48 %, NAFNet (GoPro) -42 %, MobileSAM -40 %, DAT -33 %, EfficientViT-SAM -32 %, DRCT -22 %.
   - RoMa v1 198 -> 120 ms and v2 327 -> 176 ms, LoMa 84 -> 51 ms, DeDoDe v2 143 -> 96 ms.
@@ -31,6 +31,8 @@
   - FlowFormer 78 -> 61 ms, GMFlow with refinement 60 -> 49 ms.
   - RIFE 4.26 at 1080p 16.0 -> 6.8 ms, peak memory 582 -> 447 MB.
   - MiDaS BEiT-L at 994x1482 50 -> 27 ms. ZoeDepth 34 -> 28 ms. OMNI-DC 72 -> 53 ms.
+  - Segmentation label maps only compare the classes that can win at a place: SegFormer-B0 2.1 -> 1.2 ms, HRNet-W48 FCN
+    9.8 -> 6.3 ms, SegNeXt-B 8.6 -> 5.4 ms and 203 -> 145 MB. The labels are the same as before.
   - OneFormer at 1024x2048 70 -> 57 ms, 1681 -> 844 MB. VGGT and AnySplat use 400 MB less.
   - MatAnyone 74 -> 47 ms, Florence-2 57 -> 38 ms, PARSeq -35 %, ViTMatte -27 %, EdgeTAM -22 %, RF-DETR -20 %.
   - New CUDA graphs: AnySplat, MVSplat and ReSplat now take half the time, Mask2Former -34 %, NLF -12 %. GREAT-IGEV and
