@@ -43,7 +43,7 @@ from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
 from fastforks._optimize import conv_ops
 from fastforks.kernels import cudnn_hacc, map_geometry, vit_gemm
-from fastforks.multiview._runner import Forward, Runner
+from fastforks.multiview._runner import Forward, Runner, resize_views
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.depth_anything_v2.fast_vit import flash_attention, sdpa_tokens
@@ -436,6 +436,7 @@ class _Common(Runner):
     per_view = True
     min_views = 1
     batch = None
+    uint8_input = True
     Params = Params
 
     def predict(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
@@ -452,9 +453,7 @@ class _Common(Runner):
         """The runner's inputs -> the maps of `__call__`."""
         h0, w0 = images.shape[-2:]
         hn, wn = network_size(h0, w0, self.ctx.params.long_side)
-        x = images.float()
-        if (hn, wn) != (h0, w0):
-            x = F.interpolate(x, (hn, wn), mode="bicubic", align_corners=False, antialias=True).clamp(0, 1)
+        x = resize_views(images, (hn, wn))
         with torch.autocast(x.device.type, enabled=False):
             out = self.predict(x)
         if (hn, wn) == (h0, w0):

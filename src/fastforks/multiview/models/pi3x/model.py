@@ -12,7 +12,7 @@ import torch.nn.functional as F
 
 from fastforks._core.patch import override
 from fastforks.multiview._pi3 import Pi3ViT, camera_rotation, outputs
-from fastforks.multiview._runner import Context, Forward, Runner
+from fastforks.multiview._runner import Context, Forward, Runner, resize_views
 from fastforks.multiview._weights import assign_inference_weights, pack_autocast_projections
 from fastforks.shared.pi3.net.rope import RotaryPositionEmbedding2D
 from fastforks.shared.pi3.resize import PATCH, network_size
@@ -37,6 +37,7 @@ def _grid_rotation(layer: RotaryPositionEmbedding2D, tokens: torch.Tensor, posit
 class Portable(Runner):
     """Pi3X predicts metric-scale points and poses, with the selected reference as origin."""
 
+    uint8_input = True
     Params = Params
     dtypes = ("float32", "bfloat16")
     mps_dtypes = ("float32", "float16")  # MPS autocast, distinct from the CUDA bfloat16 path
@@ -70,9 +71,7 @@ class Portable(Runner):
         """Resize each RGB view to the network patch grid."""
         h, w = images.shape[-2:]
         hn, wn = network_size(h, w, self.ctx.params.pixel_limit)
-        if (hn, wn) != (h, w):
-            images = F.interpolate(images, (hn, wn), mode="bicubic", align_corners=False, antialias=True).clamp(0, 1)
-        return images, hn, wn
+        return resize_views(images, (hn, wn)), hn, wn
 
     def predict(self, images: torch.Tensor, **hints: Any) -> dict[str, torch.Tensor]:  # noqa: ANN401 - `Pi3X.forward`
         """Upstream `Pi3X.forward` of one scene `[1, S, 3, hn, wn]` in `[0, 1]`."""

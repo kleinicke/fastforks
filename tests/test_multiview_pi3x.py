@@ -2,12 +2,14 @@
 
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 import torch
 from safetensors.torch import save_file
 
 from fastforks import multiview
 from fastforks._core.errors import InputError
+from fastforks.multiview._runner import resize_views
 from fastforks.multiview.models.pi3x import model as port
 from fastforks.multiview.models.pi3x.net.layers.conv_head import ConvHead
 
@@ -49,6 +51,20 @@ def test_public_depth_priors_follow_the_reference_order(tmp_path, monkeypatch):
     for invalid in (depths[:, :-1], -torch.ones_like(depths), torch.full_like(depths, float("nan"))):
         with pytest.raises(InputError, match="depths"):
             model(images, depths=invalid)
+
+
+def test_photos_stay_uint8_until_each_view_is_resized(tmp_path, monkeypatch):
+    monkeypatch.setattr(port, "Pi3X", _DepthEcho)
+    weights = tmp_path / "weights.safetensors"
+    save_file({"anchor": torch.zeros(1)}, weights)
+    model = multiview.load("pi3x", device="cpu", pixel_limit=28 * 42, weights=weights)
+    photos = np.random.default_rng(0).integers(0, 256, (3, 50, 70, 3), dtype=np.uint8)
+    want = model._images(photos / np.float32(255))
+    for given in (photos, list(photos)):
+        x = model._images(given)
+        assert x.dtype == torch.uint8
+        for size in ((28, 42), (50, 70)):
+            torch.testing.assert_close(resize_views(x, size), resize_views(want, size), rtol=0, atol=1e-6)
 
 
 def test_recover_intrinsics_in_input_pixel_coordinates():

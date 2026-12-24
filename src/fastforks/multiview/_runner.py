@@ -45,6 +45,7 @@ if TYPE_CHECKING:
     from typing import Protocol
 
     import torch
+    import torch.nn.functional as F
 
     from fastforks._core.runner import Forward
 
@@ -54,9 +55,10 @@ if TYPE_CHECKING:
 
 else:
     torch = lazy("torch")
+    F = lazy("torch.nn.functional")
 
 
-__all__ = ["Context", "Forward", "NoParams", "Runner", "Use", "invert", "scale", "take"]
+__all__ = ["Context", "Forward", "NoParams", "Runner", "Use", "invert", "resize_views", "scale", "take"]
 
 
 def __getattr__(name: str) -> object:
@@ -119,7 +121,8 @@ class Runner(core.Runner):
         """Run one scene.
 
         Args:
-            images: `[N, 3, H, W]` float32 RGB in `[0, 1]` on `ctx.device`, the reference view first.
+            images: `[N, 3, H, W]` float32 RGB in `[0, 1]` on `ctx.device`, the reference view first (8-bit photos as
+                uint8 with `uint8_input`: `resize_views`).
             intrinsics: `[N, 3, 3]` float32 pixel matrices of `images`, or `None`.
             cam_to_world: `[N, 4, 4]` camera-to-world matrices (float32; float64 if given as float64, on MPS float32
                 relative to the first camera), or `None`.
@@ -152,6 +155,21 @@ class Runner(core.Runner):
             return self(images[order], k, c2w, depth_range)
 
         return predict
+
+
+def resize_views(images: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
+    """The views `[N, 3, H, W]` as float32 RGB in `[0, 1]` at `size` (bicubic, antialiased).
+
+    uint8 views become float32 one at a time: twelve-megapixel photos take 144 MB each in float32.
+    """
+    if images.dtype != torch.uint8:
+        if images.shape[-2:] == size:
+            return images
+        return F.interpolate(images, size, mode="bicubic", align_corners=False, antialias=True).clamp(0, 1)
+    out = torch.empty((len(images), 3, *size), device=images.device)
+    for i in range(len(images)):
+        out[i : i + 1] = resize_views(images[i : i + 1] / 255.0, size)
+    return out
 
 
 def take(t: torch.Tensor, order: torch.Tensor) -> torch.Tensor:

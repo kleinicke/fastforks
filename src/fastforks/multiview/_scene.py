@@ -54,11 +54,13 @@ def save_scene(
 
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
-    if image_names is None and image is not None:
+    if image_names is None and colors is not None:
         from PIL import Image  # noqa: PLC0415 - only for writing images
 
         (folder / "images").mkdir(exist_ok=True)
-        for name, px in zip(names, np.rint(np.clip(colors, 0, 1) * np.float32(255)).astype(np.uint8), strict=True):
+        if colors.dtype != np.uint8:
+            colors = np.rint(np.clip(colors, 0, 1) * np.float32(255)).astype(np.uint8)
+        for name, px in zip(names, colors, strict=True):
             Image.fromarray(px).save(folder / name)
     k = _array(result.intrinsics).astype(np.float64)
     c2w = _array(result.cam_to_world).astype(np.float64)

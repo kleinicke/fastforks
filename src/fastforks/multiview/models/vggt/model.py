@@ -27,7 +27,7 @@ from torch import nn
 from fastforks._core.errors import OptionsError
 from fastforks._core.patch import override
 from fastforks.kernels import few_rows
-from fastforks.multiview._runner import Forward, Runner, TunableViews, invert
+from fastforks.multiview._runner import Forward, Runner, TunableViews, invert, resize_views
 from fastforks.multiview._weights import assign_inference_weights
 from fastforks.shared import mlx_wrap
 from fastforks.shared.host_blocks import StreamedModuleList
@@ -121,14 +121,13 @@ class _Common(TunableViews, Runner):
     per_view = True
     min_views = 1
     batch = None
+    uint8_input = True
     Params = Params
 
     def resize(self, images: torch.Tensor) -> tuple[torch.Tensor, int, int]:
         h0, w0 = images.shape[-2:]
         hn, wn = network_size(h0, w0, self.ctx.params.long_side)
-        if (hn, wn) != (h0, w0):
-            images = F.interpolate(images, (hn, wn), mode="bicubic", align_corners=False, antialias=True).clamp(0, 1)
-        return images, hn, wn
+        return resize_views(images, (hn, wn)), hn, wn
 
     def predict(self, x: torch.Tensor, *, point_maps: bool = True) -> dict[str, torch.Tensor]:
         """Images `[1, S, 3, hn, wn]` -> upstream prediction dict."""

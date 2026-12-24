@@ -12,7 +12,7 @@ from fastforks._core.errors import BackendUnavailableError, OptionsError
 from fastforks._core.patch import override
 from fastforks._core.tracing import in_onnx_export
 from fastforks.multiview._dense import fuse_pyramid
-from fastforks.multiview._runner import Context, Forward, Runner, invert
+from fastforks.multiview._runner import Context, Forward, Runner, invert, resize_views
 from fastforks.multiview._weights import assign_inference_weights, pack_autocast_projections
 from fastforks.multiview.models.vggt_omega import model as vggt_omega
 from fastforks.shared.rope2d import rotate_halves_
@@ -91,6 +91,7 @@ def _network(ctx: Context) -> tuple[LoopMap, dict[str, torch.Tensor]]:
 class _Loop(Runner):
     """Decode the selected refinement into reference-relative cameras and depth."""
 
+    uint8_input = True
     Params = Params
     net: LoopMap
 
@@ -117,9 +118,7 @@ class _Loop(Runner):
         h, w = images.shape[-2:]
         scale = self.ctx.params.long_side / max(h, w)
         hn, wn = (16 * max(1, math.floor(v * scale / 16 + 0.5)) for v in (h, w))
-        if (h, w) != (hn, wn):
-            images = F.interpolate(images, (hn, wn), mode="bicubic", antialias=True, align_corners=False).clamp(0, 1)
-        return images, hn, wn
+        return resize_views(images, (hn, wn)), hn, wn
 
     def _predict(
         self, images: torch.Tensor, encode: Callable[[torch.Tensor], torch.Tensor] | None = None

@@ -103,7 +103,7 @@ def video_scene(  # noqa: PLR0913
     through the model; each window is moved into the frame of the first by a similarity transform (scale, rotation,
     translation) fitted to the depth points of the shared keyframes (least squares, refitted without the worst 20 %).
     Shared keyframes keep the earlier window's prediction. The result is in the camera frame of the first keyframe
-    and its maps are on the CPU (about 45 MB per 1080p keyframe: pass smaller frames for long videos); save it with
+    and its maps are on the CPU (about 25 MB per 1080p keyframe: pass smaller frames for long videos); save it with
     `result.save_scene(folder, "colmap")` or mesh it with `multiview.fuse(result)`.
 
     Args:

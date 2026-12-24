@@ -13,7 +13,7 @@ import pytest
 import torch
 from PIL import Image
 
-from fastforks import InputError, OptionsError
+from fastforks import InputError, OptionsError, multiview
 from fastforks.multiview import MultiViewResult, unproject
 from fastforks.multiview._scene import _quaternion
 from fastforks.stereo import geometry as g
@@ -81,6 +81,21 @@ def test_round_trip_through_read_calib(tmp_path, fmt, views):
         name = (names[a], names[b]) if fmt == "colmap" else (f"images/{names[a]}", f"images/{names[b]}")
         _check_rig(g.read_calib(path, fmt, names=name), r, a, b)
     assert sorted(p.name for p in (tmp_path / "images").iterdir()) == names
+
+
+def test_photos_kept_as_uint8_write_the_same_files(tmp_path):
+    photos = torch.randint(0, 256, (3, 3, H, W), dtype=torch.uint8, generator=torch.Generator().manual_seed(0))
+    r = _result(3)
+    clouds = []
+    for name, image in (("uint8", photos), ("float32", photos / 255.0)):
+        object.__setattr__(r, "_image", image)
+        for fmt in ("colmap", "nerfstudio"):
+            r.save_scene(tmp_path / name, fmt)
+        clouds.append(multiview.fuse(r, voxel_size=0.5))
+    files = [sorted(p for p in (tmp_path / name).rglob("*") if p.is_file()) for name in ("uint8", "float32")]
+    assert len(files[0]) == 8
+    assert [p.read_bytes() for p in files[0]] == [p.read_bytes() for p in files[1]]
+    assert torch.equal(clouds[0].colors, clouds[1].colors)
 
 
 def test_colmap_poses_points_and_pixels(tmp_path):
