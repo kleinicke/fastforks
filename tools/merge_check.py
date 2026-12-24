@@ -181,7 +181,9 @@ def golden_step(model: Any, spec: dict[str, Any], common: dict[str, Any], calls:
         kernels.reset_fallbacks()
         got, backend = tg.calls_of(m, ref, want, built=tg.gpu_built(ref, spec["mode"]))
         err = tg.gpu_parity(ref, spec["mode"], want, got, backend)
-        row |= {"golden": "pass", "golden_mean": round(float(err.mean()), 5)}
+        problems = tg.loaded_checks.problems(m)
+        row |= {"golden": "fail", "error": "; ".join(problems)[:600]} if problems else {"golden": "pass"}
+        row |= {"golden_mean": round(float(err.mean()), 5)}
         row["golden_p99"] = round(float(np.percentile(err, 99)), 5)
     except pytest.skip.Exception as e:
         row |= {"golden": "skip", "golden_msg": str(e)[:300]}

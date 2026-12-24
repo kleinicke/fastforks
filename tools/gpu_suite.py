@@ -9,7 +9,7 @@ Phases (see docs/dev_log.md "GPU suite runner"):
      (VRAM budget `--vram-gb`, RAM guard `--ram-gb` read from the unit's cgroup, OMP threads = cores / workers).
   2. serial: big-model and timed / measured tests, one pytest process at a time, alone on the GPU.
   3. rerun: every test that failed in phase 1 is rerun alone (phase 2 style); a pass there is logged as DIFF.
-Classification is data: `tools/gpu_suite_classes.toml` (timed files, parallel-ok overrides, per-file chunk size) plus
+Classification is data: `tools/gpu_suite_classes.toml` (timed files, parallel-ok overrides) plus
 per-ref VRAM from `docs/data/*.jsonl` (peak_reserved_mb). A file whose source uses timing / memory-measuring APIs is
 serial by default. Every lock group (`--lock`, env `FF_GPU_LOCK`) starts units for `--group-sec` seconds, then ends.
 The log has one named line per test (`PASSED|FAILED|ERROR|SKIPPED <nodeid>`); `--skip-done LOG` (repeatable) skips ids
@@ -92,10 +92,8 @@ class Classes:
         cfg = tomllib.loads((HERE / "gpu_suite_classes.toml").read_text())
         self.serial = set(cfg.get("serial_files", []))
         self.parallel_ok = set(cfg.get("parallel_ok_files", []))
-        self.chunk = cfg.get("chunk", {})
         self.correct = set(cfg.get("correctness_files", []))  # not timed: big refs share the GPU, estimate capped
         self.cap_gb = cfg.get("correctness_cap_gb", 4.0)
-        self.file_gb = cfg.get("file_vram_gb", {})  # per-file VRAM estimate; replaces the per-ref table (see toml)
         self.worktree, self.big, self.default_gb = worktree, big_gb, default_gb
         self.vram = vram_table(worktree)
         self.refs = sorted(self.vram, key=len, reverse=True)
@@ -111,12 +109,9 @@ class Classes:
         return self._timed[path]
 
     def gb(self, nodeid: str) -> float | None:
-        """VRAM estimate (GB) of a test: its file's, else the largest ref it names, else None."""
-        path = nodeid.split("::", 1)[0]
-        if path in self.file_gb:
-            return self.file_gb[path]
+        """VRAM estimate (GB) of a test: the largest ref it names, else None."""
         hits = [self.vram[r] for r in self.refs if r in nodeid]
-        if hits and path in self.correct:
+        if hits and nodeid.split("::", 1)[0] in self.correct:
             return min(max(hits), self.cap_gb)
         return max(hits) if hits else None
 
@@ -175,7 +170,7 @@ def make_units(ids: list[str], cls: Classes, times: dict[str, float], chunk_sec:
     units = []
     for path, group in by_file.items():
         per = times.get(path, DEFAULT_SEC)
-        size = max(1, min(int(chunk_sec / per), cls.chunk.get(path, 10**6)))
+        size = max(1, int(chunk_sec / per) // 2) * 2  # a golden's portable and kernels tests stay together
         for k in range(0, len(group), size):
             part = group[k : k + size]
             est = per * len(part)

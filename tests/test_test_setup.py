@@ -115,7 +115,7 @@ def test_gpu_suite_classes_name_existing_gpu_files():
     """`tools/gpu_suite_classes.toml`: every file exists, none is in both lists, parallel-ok files have a gpu test."""
     cfg = tomllib.loads((ROOT / "tools" / "gpu_suite_classes.toml").read_text(encoding="utf-8"))
     serial, parallel = cfg.get("serial_files", []), cfg.get("parallel_ok_files", [])
-    named = [*serial, *parallel, *cfg.get("chunk", {})]
+    named = [*serial, *parallel, *cfg.get("correctness_files", [])]
     missing = [f for f in named if not (ROOT / f).is_file()]
     assert not missing, f"stale entries in gpu_suite_classes.toml: {missing}"
     assert not set(serial) & set(parallel), f"both serial and parallel-ok: {sorted(set(serial) & set(parallel))}"

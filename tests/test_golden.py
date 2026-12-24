@@ -10,7 +10,8 @@ points whose reference confidence is below it are not position-compared, as the 
 near-equal peaks of unsure keypoints and a matching warp is undefined outside the overlap), and `kernels` must not hand
 any work to PyTorch (`fastforks._core.kernels.fallbacks()`). Kernels families on `cudnn_hacc` are checked on two calls:
 the first call of a new size (torch convolutions until a geometry's plan is built) and one with every plan built. A
-boolean option named like a stored output (MoGe `normals`) is on.
+boolean option named like a stored output (MoGe `normals`) is on. The GPU test also makes the checks of
+`tests/loaded_checks.py` on the model it has loaded.
 """
 
 from __future__ import annotations
@@ -25,13 +26,14 @@ import re
 import sys
 import warnings
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pytest
 import torch
 
 import goldens
+import loaded_checks
 from fastforks import (
     calibration,
     classification,
@@ -63,6 +65,9 @@ from fastforks._core.preprocess import resize_crop, scale
 from fastforks._core.tasks import spec
 from fastforks.promptable_segmentation._api import _normalised
 from synth import clip, clip_prompts, concepts, image, pair, prompt_kwargs, prompts, scene, size, texts
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 FAMILIES = goldens.load_all(registry.TASKS)
 GOLDEN = {ref: e for fam in FAMILIES.values() for ref, e in fam["refs"].items()}
@@ -245,14 +250,22 @@ def run(  # noqa: PLR0913 - the golden run's settings
     opts: dict[str, Any] | None = None,
     want: dict[str, np.ndarray] | None = None,
     built: bool = False,
+    loaded: Callable[[Any], None] | None = None,
+    called: Callable[[Any], None] | None = None,
 ) -> tuple[list[dict[str, torch.Tensor]], Any]:
     """The model's output maps of each call on the golden's input, and its backend.
 
     The input is the synthetic image / pair, or the real image a golden stores as `input` (RGB; `want` supplies it).
-    `built`: a second call too, with the plans and tables the first one built.
+    `built`: a second call too, with the plans and tables the first one built. `loaded` and `called` get the model
+    after the load and after the calls.
     """
     m = API[TASK[ref]].load(ref, mode=mode, device=device, dtype=dtype, **(opts or {}))
-    return calls_of(m, ref, want, built=built)
+    if loaded is not None:
+        loaded(m)
+    result = calls_of(m, ref, want, built=built)
+    if called is not None:
+        called(m)
+    return result
 
 
 def calls_of(
@@ -768,10 +781,20 @@ def test_gpu(ref, mode, request, monkeypatch):
 
         monkeypatch.setattr(kernels.CubinModule, "launch", spy)
         monkeypatch.setattr(_backend, "execute", spy_cudnn)
+    base = loaded_checks.before_load()
+    problems: list[str] = []
     calls, backend = run_or_skip(
-        ref, mode=mode, device="cuda", opts=options(ref, want), want=want, built=gpu_built(ref, mode)
+        ref,
+        mode=mode,
+        device="cuda",
+        opts=options(ref, want),
+        want=want,
+        built=gpu_built(ref, mode),
+        loaded=lambda _: problems.extend(loaded_checks.memory_problems(ref, mode, base)),
+        called=lambda m: problems.extend(loaded_checks.problems(m)),
     )
     err = gpu_parity(ref, mode, want, calls, backend)
+    assert not problems, "; ".join(problems)
     card = API[TASK[ref]].model_card(ref)
     declared = set(card.kernel_libs_on(torch.device("cuda")))
     _declared_launches(ref, declared, used_libraries)
