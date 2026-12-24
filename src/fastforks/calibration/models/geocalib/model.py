@@ -36,6 +36,7 @@ from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
 
 from . import fused_net
+from .host import resize_taps
 from .net.geocalib import GeoCalib
 from .net.gravity import Gravity
 from .net.modules import NMF2D
@@ -47,26 +48,11 @@ if TYPE_CHECKING:
     from .net.camera import BaseCamera
 
 
-def _gauss(sigma: float, device: torch.device) -> torch.Tensor:
-    """The 1-D Gaussian of kornia's of `resize(antialias=True)`: odd size `max(4 sigma, 3)`, normalised."""
-    k = int(max(4.0 * sigma, 3))
-    k += 1 - k % 2
-    x = torch.arange(k, dtype=torch.float32, device=device) - k // 2
-    g = torch.exp(-(x**2) / (2.0 * sigma**2))
-    return g / g.sum()
-
-
-def _blur(x: torch.Tensor, gy: torch.Tensor, gx: torch.Tensor) -> torch.Tensor:
-    """Separable blur with reflect borders (kornia `gaussian_blur2d`), x then y."""
-    c = x.shape[1]
-    ky, kx = gy.numel(), gx.numel()
-    if kx > 1:
-        x = F.pad(x, (kx // 2, kx // 2, 0, 0), mode="reflect")
-        x = F.conv2d(x, gx.view(1, 1, 1, kx).expand(c, 1, 1, kx), groups=c)
-    if ky > 1:
-        x = F.pad(x, (0, 0, ky // 2, ky // 2), mode="reflect")
-        x = F.conv2d(x, gy.view(1, 1, ky, 1).expand(c, 1, ky, 1), groups=c)
-    return x
+def _axis(n: int, target: int, device: torch.device) -> torch.Tensor:
+    """`host.resize_taps` as a `[target, n]` matrix on `device`."""
+    columns, weights = resize_taps(n, target)
+    m = torch.zeros((target, n), device=device)
+    return m.scatter_(1, device_tensor(columns, device=device), device_tensor(weights, device=device))
 
 
 def preprocess(image: torch.Tensor, side: int, edge: int) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
@@ -78,12 +64,8 @@ def preprocess(image: torch.Tensor, side: int, edge: int) -> tuple[torch.Tensor,
     h, w = image.shape[-2:]
     aspect = w / h
     nh, nw = (side, int(side * aspect)) if aspect >= 1 else (int(side / aspect), side)
-    x = image
-    fy, fx = h / nh, w / nw
-    if max(fy, fx) > 1:  # kornia antialiasing: a Gaussian blur before the bilinear resize, only when shrinking
-        sy, sx = max((fy - 1.0) / 2.0, 0.001), max((fx - 1.0) / 2.0, 0.001)
-        x = _blur(x, _gauss(sy, x.device) if h > 1 else x.new_ones(1), _gauss(sx, x.device) if w > 1 else x.new_ones(1))
-    x = F.interpolate(x, size=(nh, nw), mode="bilinear", align_corners=None)
+    # blur and resize in one product per axis: only the output's lines are computed, not a blurred full-size photo
+    x = _axis(h, nh, image.device) @ (image.float() @ _axis(w, nw, image.device).T)  # width first: no copy of the photo
     pw, ph = (nw // edge) * edge - nw, (nh // edge) * edge - nh  # fit_to_multiple(crop=True): pads <= 0
     left, top = pw // 2, ph // 2
     x = x[..., -top : nh + ph - top, -left : nw + pw - left]

@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import numpy as np
 import pytest
 import torch
+import torch.nn.functional as F
 
 from fastforks import calibration
 from fastforks._core import registry
+from fastforks.calibration.models.geocalib import host
 from fastforks.calibration.models.geocalib.model import preprocess
 from fastforks.calibration.models.geocalib.net.camera import Pinhole
 from fastforks.calibration.models.geocalib.net.gravity import Gravity
@@ -71,6 +74,27 @@ def test_preprocess_shapes() -> None:
     x, _, crop = preprocess(torch.rand(2, 3, 300, 400), 320, 32)  # upscaled: no blur
     assert x.shape == (2, 3, 320, 416)
     assert crop.tolist() == [-10.0, 0.0]
+
+
+@pytest.mark.parametrize("size", [(270, 480), (500, 330), (64, 70), (321, 1200)])
+def test_resize_equals_kornias_blur_and_bilinear(size: tuple[int, int]) -> None:
+    """One product per axis = the blur of the whole photo (reflect borders), then the bilinear resize."""
+    x = torch.rand(2, 3, *size, generator=torch.Generator().manual_seed(0))
+    side = 64
+    new = [int(n * side / min(size)) for n in size]
+    y = x
+    if min(size) > side:
+        for dim, n, m in ((3, size[1], new[1]), (2, size[0], new[0])):
+            sigma = max((n / m - 1) / 2, 0.001)
+            k = int(max(4 * sigma, 3)) | 1
+            g = torch.exp(-((torch.arange(k) - k // 2.0) ** 2) / (2 * sigma**2))
+            pad = [k // 2, k // 2, 0, 0] if dim == 3 else [0, 0, k // 2, k // 2]
+            weight = (g / g.sum()).view(1, 1, *((1, k) if dim == 3 else (k, 1))).expand(3, 1, -1, -1)
+            y = F.conv2d(F.pad(y, pad, mode="reflect"), weight, groups=3)
+    want = F.interpolate(y, size=new, mode="bilinear")
+    got, _, _ = preprocess(x, side, 1)
+    torch.testing.assert_close(got, want, rtol=0, atol=1e-6)
+    np.testing.assert_allclose(host.preprocess(x.numpy(), side, 1)[0], want.numpy(), rtol=0, atol=1e-6)
 
 
 def test_optimizer_step_solves_and_fails_to_zero() -> None:

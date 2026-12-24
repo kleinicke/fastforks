@@ -7,11 +7,12 @@ manifold, log focal length, adaptive damping, early stop), without PyTorch.
 
 from __future__ import annotations
 
+import functools
 from typing import TYPE_CHECKING
 
 import numpy as np
 
-from fastforks.shared.torch_cpu_np import linear_matrix
+from fastforks.shared.torch_cpu_np import linear_taps
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -40,23 +41,33 @@ def _gauss(sigma: float) -> np.ndarray:
     return (g / g.sum()).astype(F32)
 
 
-def _blur_matrix(n: int, sigma: float) -> np.ndarray:
-    """`[n, n]` matrix of the 1-D Gaussian blur with reflect borders."""
-    g = _gauss(sigma)
+@functools.lru_cache(maxsize=16)
+def resize_taps(n: int, target: int) -> tuple[np.ndarray, np.ndarray]:
+    """One axis of the resize: kornia's antialiasing blur (reflect borders, only when shrinking), then bilinear.
+
+    Returns:
+        `(columns, weights)`, both `[target, K]`: output `i` is the sum of `weights[i] * x[columns[i]]`.
+    """
+    (i0, i1), (w0, w1) = linear_taps(n, target)
+    factor = n / target
+    g = _gauss(max((factor - 1.0) / 2.0, 0.001)) if factor > 1 and n > 1 else np.ones(1, F32)
     r = len(g) // 2
-    padded = np.pad(np.eye(n, dtype=F32), ((r, r), (0, 0)), mode="reflect")
-    out = np.zeros((n, n), F32)
-    for i, gi in enumerate(g):
-        out += gi * padded[i : i + n]
-    return out
+    k = min(len(g) + 1, n)
+    first = np.clip(i0 - r, 0, n - k)[:, None]  # the reflected taps fall into the same window
+    weights = np.zeros((target, k), F32)
+    rows = np.arange(target)[:, None]
+    period = max(2 * (n - 1), 1)
+    for i, w in ((i0, w0), (i1, w1)):
+        at = np.abs(i[:, None] + np.arange(-r, r + 1)) % period
+        np.add.at(weights, (rows, np.minimum(at, period - at) - first), np.asarray(w, F32)[:, None] * g)
+    return first + np.arange(k), weights
 
 
 def _axis(n: int, target: int) -> np.ndarray:
-    """One axis of the resize: kornia's antialiasing blur (only when shrinking), then the bilinear resample."""
-    m = linear_matrix(n, target)
-    factor = n / target
-    if factor > 1 and n > 1:
-        m = m @ _blur_matrix(n, max((factor - 1.0) / 2.0, 0.001))
+    """`resize_taps` as a `[target, n]` matrix."""
+    m = np.zeros((target, n), F32)
+    columns, weights = resize_taps(n, target)
+    np.put_along_axis(m, columns, weights, 1)
     return m
 
 
