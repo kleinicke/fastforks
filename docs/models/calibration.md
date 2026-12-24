@@ -127,7 +127,7 @@ CPU, float32: max |diff| <= 0.0032 vs the original. GPU, float16 (the default), 
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `geocalib-pinhole` | 0.01317 / 0.05927 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@2853e1f4a792:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `pinhole_fit@1053cacfd8eb:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `geocalib-pinhole` | 0.01329 / 0.05981 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@2853e1f4a792:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `pinhole_fit@1053cacfd8eb:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 ### Limitations
 
