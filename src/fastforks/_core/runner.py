@@ -127,12 +127,13 @@ class Context:
         """`dtype` as a `torch.dtype`."""
         return getattr(torch, self.dtype)
 
-    def weights(self) -> list[Path]:
+    def weights(self, *, allow_download: bool = True) -> list[Path]:
         """Local paths of the variant's weight files: verified (downloaded if needed), or the user's."""
         if self.user_weights is not None:
             return list(self.user_weights)
         # a float16 CUDA network may get the float16 copy of a file (bit-identical after the load's cast)
-        return registry.weights(self.card, self.variant, half=self.dtype == "float16" and self.device.type == "cuda")
+        half = self.dtype == "float16" and self.device.type == "cuda"
+        return registry.weights(self.card, self.variant, allow_download=allow_download, half=half)
 
     def state_arrays(
         self,

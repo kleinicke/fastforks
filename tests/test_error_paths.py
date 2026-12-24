@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 import torch
 
-from fastforks import InputError, ModelNotFoundError, OptionsError, WeightsDownloadError, stereo
+from fastforks import InputError, ModelNotFoundError, OptionsError, WeightsDownloadError, depth, stereo
 from fastforks._core import files, kernels, registry
 from fastforks._core import model as core
 from fastforks._core.errors import KernelUnavailableError, WeightsError
@@ -43,6 +43,8 @@ def test_load_errors_name_the_path_rule(tmp_path, monkeypatch):
     (tmp_path / "weights_dir").mkdir()
     with pytest.raises(ModelNotFoundError, match=r"pass './weights_dir'"):
         fastforks.load("weights_dir")
+    with pytest.raises(ModelNotFoundError, match=r"weights of that Hugging Face repo: .*depth-anything-v2-s"):
+        depth.load("depth-anything/Depth-Anything-V2-Small-hf")
     with pytest.raises(ModelNotFoundError, match=r"no such file or directory: '/no/such/dir'.*is a path"):
         fastforks.load("/no/such/dir")
     # one error class for a typo among the load arguments or the options

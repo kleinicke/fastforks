@@ -92,16 +92,21 @@ def synthetic_image(height: int, width: int, device: torch.device) -> torch.Tens
     return synthetic_pair(height, width, device)[0]
 
 
-def median_ms(fn: Any, *, device: str | None, runs: int = 10, warmup: int = WARMUP) -> float:  # noqa: ANN401 - any callable
-    """Median wall time of `fn()` in ms after `warmup` calls (on a GPU `device`, synchronised before and after each)."""
-    sync = {"cuda": torch.cuda.synchronize, "mps": torch.mps.synchronize}.get(device or "", lambda: None)
-    times = []
+def warm_up(fn: Any, sync: Any = lambda: None, calls: int = WARMUP) -> None:  # noqa: ANN401 - any callables
+    """Call `fn()` (and `sync()`) until it is at its final speed: `calls` times, or 4 to `SLOW_S` seconds."""
     begin = time.perf_counter()
-    for i in range(warmup):
+    for i in range(calls):
         if i >= 4 and time.perf_counter() - begin > SLOW_S:  # noqa: PLR2004 - see SLOW_S
             break
         fn()
         sync()
+
+
+def median_ms(fn: Any, *, device: str | None, runs: int = 10, warmup: int = WARMUP) -> float:  # noqa: ANN401 - any callable
+    """Median wall time of `fn()` in ms after `warmup` calls (on a GPU `device`, synchronised before and after each)."""
+    sync = {"cuda": torch.cuda.synchronize, "mps": torch.mps.synchronize}.get(device or "", lambda: None)
+    times = []
+    warm_up(fn, sync, warmup)
     for _ in range(runs):
         sync()
         start = time.perf_counter()

@@ -11,6 +11,7 @@ import sys
 import tarfile
 import tempfile
 import threading
+import time
 import urllib.error
 import warnings
 import zipfile
@@ -398,6 +399,18 @@ def test_hub_url_rewrites_only_our_repos(monkeypatch):
     assert files.hub_url("https://example.com/fastforks/x") == "https://example.com/fastforks/x"
 
 
+def test_hf_endpoint_is_a_mirror_of_every_repo(monkeypatch):
+    other = "https://huggingface.co/someone/repo/resolve/main/w.pth"
+    ours = "https://huggingface.co/fastforks/raft/resolve/main/w.pth"
+    monkeypatch.delenv(files.HF_ENDPOINT_ENV, raising=False)
+    monkeypatch.setenv("HF_ENDPOINT", "https://mirror.example/")
+    monkeypatch.setenv("HF_TOKEN", "secret")
+    assert files.hub_url(other) == "https://mirror.example/someone/repo/resolve/main/w.pth"
+    assert not files._request(files.hub_url(ours)).unredirected_hdrs  # the token stays with huggingface.co
+    monkeypatch.setenv("HF_ENDPOINT", "http://mirror.example")  # not encrypted
+    assert files.hub_url(other) == other
+
+
 def test_hf_token_goes_only_to_our_repos(monkeypatch):
     ours = "https://huggingface.co/fastforks/kernel-libs/resolve/main/raft/raft-sm_120.cubin"
     golden = "https://huggingface.co/datasets/fastforks/reference-outputs/resolve/main/raft@1.npz"
@@ -737,6 +750,34 @@ def test_dropped_downloads_are_resumed(plan, resumes, ranges, tmp_path, monkeypa
         server.shutdown()
         server.server_close()
     assert handler.ranges == ranges
+
+
+def test_the_same_file_is_downloaded_once(tmp_path, monkeypatch, caplog):
+    """Two workers with an empty cache: the second waits and uses the first one's file."""
+    monkeypatch.setattr(files, "_LOCK_POLL_S", 0.01)
+    fetched, started, go = [], threading.Event(), threading.Event()
+
+    def fetch(url, path, *_):
+        fetched.append(url)
+        started.set()
+        go.wait(5)
+        path.write_bytes(b"payload")
+        return hashlib.sha256(b"payload").hexdigest()
+
+    monkeypatch.setattr(files, "_fetch", fetch)
+    out = tmp_path / "c" / "w.bin"
+    args = ("https://example.com/w.bin", out, spec_for(b"payload"))
+    workers = [threading.Thread(target=files.download, args=args) for _ in range(2)]
+    workers[0].start()
+    started.wait(5)
+    workers[1].start()
+    while "waiting for another process" not in caplog.text and workers[1].is_alive():
+        time.sleep(0.01)
+    go.set()
+    for w in workers:
+        w.join(5)
+    assert len(fetched) == 1
+    assert [p.name for p in out.parent.iterdir()] == ["w.bin"]
 
 
 def _hf_snapshot(hub, rev: str, data: bytes):

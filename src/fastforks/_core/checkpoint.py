@@ -267,6 +267,7 @@ _SAFETENSORS_DTYPES = {
 }
 _READ_CHUNK = 1 << 30  # fixed: below Windows' 2 GiB limit of one read() call
 _PREFETCH_CHUNK = 16 << 20  # fixed: bytes of one read-ahead read
+_COLD_READERS, _COLD_CHUNK = 4, 8 << 20  # `read_cold`: 37 MB/s where page faults read 6-16 MB/s (a slow SSD)
 _SAFETENSORS_MMAP_MIN_BYTES = 1 << 20  # fixed: small tensors keep the shared mapping
 
 
@@ -469,6 +470,35 @@ def read_ahead_files(paths: Sequence[Path]) -> threading.Thread:
             _read_ahead_threads[p] = thread
         thread.start()
     return thread
+
+
+def read_cold(paths: Sequence[Path]) -> None:
+    """Start reading the files that are not in the page cache (Linux only), with several requests at a time.
+
+    A load maps its file and reads it page by page as the tensors are copied, which gives the disk one small request
+    after another. Skipped if the files would not fit in half of the free memory.
+    """
+
+    def run(path: Path, first: int, size: int) -> None:
+        with contextlib.suppress(OSError), path.open("rb", buffering=0) as f:
+            buf = bytearray(_COLD_CHUNK)
+            for start in range(first * _COLD_CHUNK, size, _COLD_READERS * _COLD_CHUNK):
+                f.seek(start)
+                f.readinto(buf)
+
+    if sys.platform != "linux":
+        return
+    with contextlib.suppress(OSError, ValueError, StopIteration):
+        lines = Path("/proc/meminfo").read_text(encoding="ascii").splitlines()
+        free = int(next(x for x in lines if x.startswith("MemAvailable")).split()[1]) << 10
+        for path in paths:
+            with path.open("rb", buffering=0) as f:
+                size = path.stat().st_size
+                free -= 2 * size
+                if free < 0 or _checkpoint_is_cached(f):
+                    continue
+            for k in range(_COLD_READERS):
+                threading.Thread(target=run, args=(path, k, size), name="fastforks-read-cold", daemon=True).start()
 
 
 class SafetensorsReader:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import collections
 import pickle
 import sys
+import threading
 import types
 import zipfile
 
@@ -368,3 +369,21 @@ def test_read_ahead_files_reads_in_order_with_one_thread(tmp_path, monkeypatch: 
     assert seen == ["text.pth", "unet.pth", "vae.pth"]
     monkeypatch.undo()
     checkpoint.read_ahead_files(paths).join(5)  # the real reads end without an error
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux only")
+def test_read_cold_reads_only_what_is_not_cached(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / "w.bin"
+    path.write_bytes(b"x" * 1000)
+    monkeypatch.setattr(checkpoint, "_COLD_CHUNK", 64)
+    before = set(threading.enumerate())
+    opened = []
+    real = type(path).open
+    monkeypatch.setattr(type(path), "open", lambda p, *a, **k: opened.append(p) or real(p, *a, **k))
+    for cached, opens in ((True, 1), (False, 1 + 4)):
+        monkeypatch.setattr(checkpoint, "_checkpoint_is_cached", lambda _f, cached=cached: cached)
+        opened.clear()
+        checkpoint.read_cold([path, tmp_path / "missing"])
+        for t in set(threading.enumerate()) - before:
+            t.join(5)
+        assert opened.count(path) == opens

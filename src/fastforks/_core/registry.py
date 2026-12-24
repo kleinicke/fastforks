@@ -465,6 +465,17 @@ def default_tags(task: str) -> Mapping[str, tuple[ModelCard, Variant]]:
     return MappingProxyType(found)
 
 
+def _of_hf_repo(name: str, task: str | None) -> list[str]:
+    """The model ids whose weights come from the Hugging Face repo `name` (`-hf`: its transformers copy)."""
+    root = f"https://huggingface.co/{name.removesuffix('-hf').lower()}/"
+    return [
+        mid
+        for t in (TASKS if task is None else (task,))
+        for mid, (_, v) in cards(t).items()
+        if any((w.url or "").lower().startswith(root) for w in v.weights)
+    ]
+
+
 def _not_found(model_id: str, task: str | None) -> ModelNotFoundError:
     """The error for an id that `task` (`None`: every task) does not have, with the most useful hint."""
     from fastforks._core.api import is_path  # noqa: PLC0415 - only on an error
@@ -476,7 +487,8 @@ def _not_found(model_id: str, task: str | None) -> ModelNotFoundError:
             else f"{model_id!r} is no model id, and a local path needs a '/' or a checkpoint suffix: "
             f"pass './{model_id}'"
         )
-        return ModelNotFoundError(msg)
+        ours = _of_hf_repo(model_id, task)
+        return ModelNotFoundError(f"{msg}; the weights of that Hugging Face repo: {', '.join(ours)}" if ours else msg)
     other = task_of(model_id) if task is not None else None
     if other is not None:
         msg = f"{model_id!r} is a {other} model, not a {task} model: fastforks.{other}.load({model_id!r})"

@@ -51,6 +51,7 @@ results: the model it builds is the same as from the float32 file. A float32 fil
 | `FASTFORKS_MLX_GRAPH` | `1` = diagnostics only: every family whose [MLX](#apple-silicon-mlx) network is written by hand builds the exported-graph translation it replaced instead (the family's `GRAPH_RUNNERS`; the libnet classifiers' generic translation), to A/B the two (`tools/mlx_core_ab.py`); any other value: no effect |
 | `FASTFORKS_CUDA_GRAPHS` | `0` = no [CUDA graph replay](#video-and-repeated-sizes) in this process |
 | `FASTFORKS_SDPA` | which `scaled_dot_product_attention` backends CUDA calls may use, in priority order: `auto` (default: PyTorch's order where the build has flash, as the Linux wheels do; without flash, as in the Windows wheels, cuDNN, then memory-efficient, then math; logged), `torch` (PyTorch's order everywhere), or a priority list of `flash`, `cudnn`, `efficient`, `math`: `efficient,math,cudnn` is PyTorch's own order without flash (see `fastforks.shared.sdpa`); a call none of the listed backends supports raises. A policy without flash also runs the SAM / HQ-SAM / ViTMatte global attention as SDPA with a dense bias mask (`fastforks.shared.sam_attention`, logged) |
+| `HF_ENDPOINT` | an `https://` mirror of huggingface.co, as for `huggingface_hub`: all Hugging Face files come from there (hash-checked as always) |
 | `FASTFORKS_HF_ENDPOINT` | redirects only our own Hugging Face repos (kernels, mirrored weights) to a mirror or `file://` stand-in, not the authors' hosts; for a full mirror use `FASTFORKS_WEIGHTS_PATH` |
 | `HF_TOKEN` | sent only to our own Hugging Face repos (private or rate-limited access); other repos: `huggingface_hub`'s own login |
 
@@ -1231,7 +1232,7 @@ print(model.backend.mode, model.backend.device, model.backend.kernels)  # kernel
   takes from a fraction of a second (hand-written ports such as depth-anything-v2, dinov2) through 1 to 10 s (most
   detectors, segmenters, matting and depth nets) to about 20 s (depth-pro, swin2sr) on an M1 Pro, a new input size
   costs most of it again, and the result lives only in the process. Two ways to move it out of the first request:
-  `model.warmup([(1080, 1920), (720, 1280)])` calls the model once per size on synthetic inputs at start-up, and
+  `model.warmup([(1080, 1920), (720, 1280)])` calls the model with synthetic inputs of each size at start-up, and
   `FASTFORKS_MLX_PLAN_CACHE=<dir>` keeps the exported graph (without weights: the parameters are bound by name on
   load) and the tuning decisions per model, load options and input size on disk, so a later process skips the export
   and the timing trials. That removes most of the first call's extra time (rt-monster++ kernels fp16 3.8 -> 0.75 s,
@@ -1362,9 +1363,8 @@ BatchNorm: fine-tune the timm / torchvision model and pass its `state_dict` file
 
 - One model per process and GPU: calls hold a process-wide lock, so threads add no throughput; scale with
   processes (load the model inside each worker, see Processes below) or one process per GPU.
-- Warm up before the first request, at the sizes you serve: one call with a real image or
-  `torch.rand(1, 3, height, width)` (images are in [0, 1]; `example_inputs` are normalised, for export only); the first
-  call at a new size runs eagerly (and with `kernels` captures graphs).
+- Warm up before the first request: `model.warmup([(height, width), ...])` with the sizes you serve. It calls the model
+  about 15 times per size, until a CUDA graph is captured and timed.
 - Cap the input size yourself (e.g. resize to a few buckets): one 48 MP upload keeps the reserved GPU memory high
   (allocator cache); `torch.cuda.empty_cache()` after such a request gives it back.
 - Map errors to HTTP: `InputError` / `ArgumentError` (bad image, bad keyword) to 4xx, other `FastforksError`

@@ -269,7 +269,7 @@ def pairs(descriptors: torch.Tensor | RetrievalResult, k: int = 20) -> torch.Ten
 
     Args:
         descriptors: `[N, dim]` descriptors of all images.
-        k: Neighbours per image (at most `N - 1`).
+        k: Neighbours per image (all others if there are fewer).
 
     Returns:
         `[P, 2]` int64 image indices on the descriptors' device.
@@ -277,7 +277,8 @@ def pairs(descriptors: torch.Tensor | RetrievalResult, k: int = 20) -> torch.Ten
     Raises:
         InputError: As `top_k`.
     """
-    j: Any = top_k(descriptors, None, k)[1]
+    others = _matrix(descriptors, "descriptors").shape[0] - 1
+    j: Any = top_k(descriptors, None, others if isinstance(k, int) and k > others > 0 else k)[1]
     if arrays.is_array(j):
         i = np.broadcast_to(np.arange(j.shape[0])[:, None], j.shape)
         if j.shape[0] <= 1 << 31:

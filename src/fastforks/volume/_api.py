@@ -22,6 +22,7 @@ from fastforks._core.io import atomic_write, check_suffix
 from fastforks._core.lazy import lazy
 from fastforks._core.model import Backend
 from fastforks._core.outputs import NumpyOutputs
+from fastforks._core.upload import own_copy
 from fastforks.volume._nifti import VolumeMeta, write_nifti
 
 if TYPE_CHECKING:
@@ -174,7 +175,7 @@ def _float32(x: Any, device: torch.device) -> Any:  # noqa: ANN401 - tensor or a
     if isinstance(x, np.ndarray):
         with np.errstate(over="ignore"):  # a float64 beyond float32's range: inf, as torch casts it
             return x.astype(np.float32, copy=False)
-    return x.to(device, torch.float32, non_blocking=x.device.type != "mps")  # off MPS: awaited
+    return own_copy(x, device).to(device, torch.float32, non_blocking=x.device.type != "mps")  # off MPS: awaited
 
 
 def _check_intensities(x: Any, ref: str) -> None:  # noqa: ANN401 - tensor or array

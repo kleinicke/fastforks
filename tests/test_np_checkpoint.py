@@ -11,6 +11,8 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
+from fastforks._core import np_checkpoint  # noqa: E402
+from fastforks._core.errors import WeightsError  # noqa: E402
 from fastforks._core.np_checkpoint import UnsupportedFormatError, load_arrays  # noqa: E402
 
 if TYPE_CHECKING:
@@ -86,3 +88,13 @@ def test_imports_no_torch() -> None:
 
     code = "import sys; from fastforks._core import np_checkpoint; assert 'torch' not in sys.modules, 'torch imported'"
     subprocess.run([sys.executable, "-c", code], check=True)
+
+
+@pytest.mark.parametrize(
+    "args", [(0, (11,), (1,)), (8, (3,), (1,)), (0, (2, 2), (9, 1)), (0, (3,), (-1,)), (-1, (1,), (1,)), (10, (), ())]
+)
+def test_a_tensor_outside_its_storage_is_refused(args: tuple) -> None:
+    storage = np_checkpoint._Storage(np.float32, np.arange(10, dtype=np.float32), bf16=False)
+    with pytest.raises(WeightsError, match="outside its storage"):
+        np_checkpoint._rebuild_tensor(storage, *args)
+    assert np_checkpoint._rebuild_tensor(storage, 4, (2, 3), (3, 1)).tolist() == [[4, 5, 6], [7, 8, 9]]

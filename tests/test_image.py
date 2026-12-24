@@ -536,3 +536,21 @@ def test_every_video_method_names_the_ffmpeg_command(task):
     }.get(task, lambda: model.video("clip.mp4"))
     with pytest.raises(InputError, match=r"ffmpeg -i clip\.mp4"):
         call()
+
+
+@pytest.mark.gpu
+def test_a_page_locked_frame_may_be_refilled_after_the_call() -> None:
+    """A camera's ring buffer: the upload is still queued behind GPU work when the caller writes the next frame."""
+    if not torch.cuda.is_available():
+        pytest.skip("no CUDA")
+    cuda = torch.device("cuda")
+    busy = torch.randn(4096, 4096, device=cuda)
+    frame = torch.full((3, 1080, 1920), 200, dtype=torch.uint8).pin_memory()
+    for keep_uint8 in (False, True):
+        frame.fill_(200)
+        for _ in range(20):
+            busy = busy @ busy
+            busy /= busy.abs().max()
+        got = to_rgb_batch(frame, cuda, keep_uint8=keep_uint8)
+        frame.zero_()
+        assert (got == (200 if keep_uint8 else 200 / 255)).all()

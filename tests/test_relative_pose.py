@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import logging
 
 import numpy as np
 import pytest
@@ -355,6 +356,29 @@ def test_auto_missing_kernels_warns_once(monkeypatch: pytest.MonkeyPatch, caplog
     assert len(calls) == 1
     with pytest.raises(KernelUnavailableError):
         rp._solver("kernels", dev)
+
+
+def test_auto_tries_a_failed_kernel_download_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    from fastforks._core import kernels as core  # noqa: PLC0415
+    from fastforks._core.errors import WeightsDownloadError  # noqa: PLC0415
+
+    now, calls = [1000.0], []
+
+    def offline(device: torch.device) -> str:
+        calls.append(device)
+        if len(calls) == 1:
+            lib, why = "ransac", "no network"
+            raise KernelUnavailableError(lib, why) from WeightsDownloadError(why)
+        return "loaded"
+
+    monkeypatch.setattr(core, "_AUTO_FAILED", {})
+    monkeypatch.setattr(core.time, "monotonic", lambda: now[0])
+    log, dev = logging.getLogger("fastforks"), torch.device("cuda")
+    assert core.auto_kernels(offline, dev, log) is None
+    assert core.auto_kernels(offline, dev, log) is None
+    assert len(calls) == 1
+    now[0] += 301
+    assert core.auto_kernels(offline, dev, log) == "loaded"
 
 
 def _pair_inputs() -> tuple:

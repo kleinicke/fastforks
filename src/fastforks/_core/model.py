@@ -33,7 +33,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal, TypeVar, cast, get_arg
 from fastforks._core import arrays, forked, mps, registry, warmup
 from fastforks._core.arguments import bind_error
 from fastforks._core.cards import Dtype, planned_reason, require_available
-from fastforks._core.checkpoint import mismatch_details, torch_mismatch
+from fastforks._core.checkpoint import mismatch_details, read_cold, torch_mismatch
 from fastforks._core.compat import add_note
 from fastforks._core.deferred_init import deferred_init, torch_defaults
 from fastforks._core.errors import (
@@ -714,29 +714,34 @@ class Model:
         return self
 
     def warmup(self, sizes: Sequence[tuple[int, int]], *, views: int = 8) -> Self:
-        """Run one call per input size on synthetic inputs, so that the first real call of each size is warm.
+        """Call the model with synthetic inputs of each size, so that the first real call of a size is warm.
 
         The first call of an input size pays one-time costs: on `device="mlx"` the graph is exported, translated and
         tuned (0.1 s to minutes, see `docs/plans/mlx-sweep.md`; `FASTFORKS_MLX_PLAN_CACHE=<dir>` keeps that work on
-        disk for the next process); the kernels backend captures its CUDA graphs; `compile()` compiles. Calling
-        this at start-up moves that cost out of the first request. The inputs are those of `fastforks bench` (a
+        disk for the next process); on CUDA a graph is captured and timed over about 15 calls; `compile()` compiles.
+        Calling this at start-up moves that cost out of the first request. The inputs are those of `fastforks bench` (a
         textured image or stereo pair, a centre point prompt, `views` views for multi-view models); the outputs are
-        discarded. A model whose network input does not depend on the image size (a classifier's fixed resize) needs
-        one size.
+        discarded. A model whose network input does not depend on the image size (a classifier's fixed resize) needs one
+        size.
 
         Args:
-            sizes: `(height, width)` image sizes in pixels, each called once in this order.
+            sizes: `(height, width)` image sizes in pixels, in this order. On CUDA each runs for 15 calls or 5 seconds.
             views: Views per scene for multi-view models.
 
         Returns:
             `self`.
         """
-        from fastforks._core.bench import BenchSize, bench_inputs  # noqa: PLC0415 - not needed for inference
+        from fastforks._core.bench import WARMUP, BenchSize, bench_inputs, warm_up  # noqa: PLC0415 - not for inference
 
         for height, width in sizes:
             args, kwargs = bench_inputs(self, BenchSize(int(height), int(width), views))
+            cuda = self._device.type == "cuda"
             with torch.inference_mode():
-                self(*args, **kwargs)
+                warm_up(
+                    functools.partial(self, *args, **kwargs),
+                    functools.partial(torch.cuda.synchronize, self._device) if cuda else lambda: None,
+                    WARMUP if cuda else 1,
+                )
         return self
 
     def size_range(self) -> SizeRange:
@@ -1968,6 +1973,8 @@ def _build(  # noqa: PLR0913 - the resolved arguments of `load_model`
     ctx = Context(card, variant, mode, device, dtype, params, tags, weights, state)
     groups = []
     if device.type == "cuda":
+        with contextlib.suppress(WeightsError):  # not on this machine yet: the build downloads them
+            read_cold(ctx.weights(allow_download=False))
         from fastforks.shared.host_blocks import collect_blocks  # noqa: PLC0415 - torch CUDA runners only
 
         with collect_blocks() as groups:

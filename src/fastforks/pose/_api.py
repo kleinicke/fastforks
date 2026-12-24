@@ -20,6 +20,7 @@ from fastforks._core.labels import label_set
 from fastforks._core.lazy import lazy
 from fastforks._core.model import Backend
 from fastforks._core.tasks import spec
+from fastforks._core.upload import to_device
 from fastforks.pose._runner import PEOPLE, MeshRunner, Pose3DRunner, TopDown
 
 if TYPE_CHECKING:
@@ -572,7 +573,7 @@ def _boxes_tensor(value: Any, device: torch.device, *, check_fractions: bool = F
         raise InputError(msg)
     t = t.astype(np.float32)
     _validate_boxes(t, check_fractions=check_fractions)
-    return cast("torch.Tensor", t) if host else torch.from_numpy(t).to(device, non_blocking=device.type == "cuda")
+    return cast("torch.Tensor", t) if host else to_device(torch.from_numpy(t), device)
 
 
 def _cuda_boxes(value: Any, device: torch.device) -> bool:  # noqa: ANN401 - a public box argument

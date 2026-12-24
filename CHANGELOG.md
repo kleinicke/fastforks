@@ -59,7 +59,10 @@
   written in 190 instead of 450 ms (16-bit: 120 instead of 810 ms), and models that need torchvision load 0.7 s faster.
   `track_objects` and the other trackers read the next frames while the GPU works.
 - A batch that does not fit the GPU is split and runs in parts. Until now it ended with an out-of-memory error.
-- Downloads continue where they stopped and try again after a network error or a busy server.
+- Downloads continue where they stopped and try again after a network error or a busy server. Several processes that
+  need the same file download it once. `HF_ENDPOINT` (an `https://` mirror) works for all Hugging Face files.
+- On Linux, weights that are not in the file cache are read with several requests at a time (4 times as fast on our SSD).
+- `model.warmup(sizes)` calls the model until its CUDA graph is captured and timed, not only once.
 - Every function that takes a video also takes a folder of images.
 - `fastforks doctor MODEL` runs a model once and says what is wrong or slow on this machine. `fastforks env` lists every
   `FASTFORKS_*` variable that is set. `fastforks bench` uses the allocator setting of the published numbers.
@@ -78,6 +81,9 @@
   (default dtype or device, `cudnn.benchmark`) no longer change results or break a load.
 - Fixed: `run_many` with a generator that reuses one array paired the wrong images. SAM 2 and EdgeTAM used memory on the
   first GPU also when loaded elsewhere. `result.save` creates a missing folder.
+- Fixed: an image in page-locked memory that is overwritten right after the call (a camera's ring buffer) could give the
+  model the next frame. RANSAC stayed on the slow path for good after one failed download of its kernels. On Windows, a
+  cache made in an elevated prompt could not be read by a normal one. `retrieval.pairs` works with fewer than 21 images.
 - Fixed: a DICOM series with a missing slice or an unreadable file raises `InputError` instead of returning a wrong
   volume.
 - Fixed: `result.matches()`, `result.verify()` and `zero_shot` with NumPy outputs, `verify` with negative match scores,

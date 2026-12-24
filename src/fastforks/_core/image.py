@@ -39,6 +39,7 @@ import numpy as np
 from fastforks._core import arrays
 from fastforks._core.errors import InputError
 from fastforks._core.lazy import lazy
+from fastforks._core.upload import own_copy
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterable, Iterator, Sequence
@@ -564,7 +565,7 @@ def to_rgb_stack(
         for i, img in enumerate(decoded):
             frame = _as_tensor(img)
             if device.type == "cuda":
-                torch.div(frame.to(device, non_blocking=True), 255.0, out=out[i : i + 1])
+                torch.div(own_copy(frame, device).to(device, non_blocking=True), 255.0, out=out[i : i + 1])
             else:
                 out[i : i + 1].copy_(frame).div_(255.0)
         return out
@@ -730,6 +731,7 @@ def _to_rgb(
     c = t.shape[1]  # 1, 3 or 4 (checked by `_as_tensor`)
     if c == _RGBA:
         t = t[:, :_RGB]
+    t = own_copy(t, device)
     bounds = None
     lazy = t.device.type != "mps"  # an unawaited copy off MPS reads the host tensor before its values arrive
     if t.is_floating_point():

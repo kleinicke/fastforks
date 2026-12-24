@@ -37,7 +37,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, TypeVar
 
 from fastforks._core.compat import tomllib
-from fastforks._core.errors import CardError, KernelUnavailableError, WeightsError
+from fastforks._core.errors import CardError, KernelUnavailableError, WeightsDownloadError, WeightsError
 from fastforks._core.files import FileSpec, cache_root, locate, read_caches, search_path
 from fastforks._core.lazy import lazy
 
@@ -862,24 +862,27 @@ def note_fallback(library: str, what: str) -> None:
 
 
 T = TypeVar("T")
-_AUTO_FAILED: dict[tuple[object, str], KernelUnavailableError] = {}
+_AUTO_FAILED: dict[tuple[object, str], float] = {}  # when to try again
+_AUTO_RETRY_S = 300.0
 
 
 def auto_kernels(load: Callable[[torch.device], T], device: torch.device, logger: logging.Logger) -> T | None:
     """`mode="auto"` of a per-call function: the kernel library `load(device)`, or None for the portable path.
 
-    A library that cannot load is remembered for the process, so calls do not retry it (a missing binary costs an
-    HTTP 404, ~120 ms, per try), and one WARNING says so: the portable path can be orders of magnitude slower
-    (fundamental-matrix RANSAC ~400x), which an INFO hid.
+    A library that cannot load is remembered for the process, so calls do not retry it, and one WARNING says so: the
+    portable path can be orders of magnitude slower (fundamental-matrix RANSAC ~400x), which an INFO hid. A failed
+    download is tried again after five minutes (the server may be back; a missing file costs ~120 ms per try).
     """
     key = load, str(device)
-    if key in _AUTO_FAILED:
+    if time.monotonic() < _AUTO_FAILED.get(key, 0.0):
         return None
     try:
         return load(device)
     except KernelUnavailableError as e:
         with _FALLBACK_LOCK:
-            first = _AUTO_FAILED.setdefault(key, e) is e
+            first = key not in _AUTO_FAILED
+            retry = isinstance(e.__cause__, WeightsDownloadError)
+            _AUTO_FAILED[key] = time.monotonic() + _AUTO_RETRY_S if retry else math.inf
         if first:
             logger.warning(
                 "%s kernels unavailable on %s (%s); mode='auto' runs the much slower portable path",
