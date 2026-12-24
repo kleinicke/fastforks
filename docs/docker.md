@@ -9,9 +9,10 @@ the file and the `fastforks download` command that fetches it, instead of reachi
 FROM python:3.12-slim AS build
 ENV FASTFORKS_CACHE=/opt/fastforks-cache VIRTUAL_ENV=/opt/venv PATH=/opt/venv/bin:$PATH
 RUN python -m venv $VIRTUAL_ENV
-# torch is a dependency of fastforks; for a specific CUDA build add e.g. --index-url https://download.pytorch.org/whl/cu130
-# (it must match the kernels, see `fastforks env`). For a lean or commercial image install fastforks-core with the extras
-# the models you ship need, e.g. "fastforks-core[timm]" (see the README).
+# torch is a dependency of fastforks. For hosts with NVIDIA driver 525 to 575 install a CUDA 12 build of it first:
+#   RUN pip install torch torchvision --index-url https://download.pytorch.org/whl/cu126
+# For a lean or commercial image install fastforks-core with the extras the models you ship need, e.g.
+# "fastforks-core[timm]" (see the README).
 RUN --mount=type=cache,target=/root/.cache/pip pip install fastforks
 # explicit model list; --arch = the GPUs this image runs on (no GPU needed to build). Drop --kernels for CPU-only.
 # HF_TOKEN (gated or private repos) only as a BuildKit secret: never ENV / ARG, it would stay in a layer.
@@ -66,6 +67,7 @@ images holding non-commercial weights to public registries**. `fastforks info MO
 
 ## Offline installs (wheelhouse)
 
-On a machine with network: `pip download fastforks torch -d wheelhouse` (add `--index-url https://download.pytorch.org/whl/cu130`
-for a CUDA build of torch that matches the kernels), then copy `wheelhouse/` and the cache (`fastforks download ...`).
+On a machine with network: `pip download fastforks -d wheelhouse` (for another CUDA build of torch first
+`pip download torch torchvision -d wheelhouse --index-url https://download.pytorch.org/whl/cu126`, then add
+`--find-links wheelhouse` to the first command), then copy `wheelhouse/` and the cache (`fastforks download ...`).
 On the air-gapped machine: `pip install --no-index --find-links wheelhouse fastforks`.

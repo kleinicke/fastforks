@@ -35,7 +35,7 @@ def test_range_without_core_padding_and_fixed_crop():
 
 def test_tested_max_and_not_measured():
     r = SizeRange(min_size=32, multiple=32, tested_max=(1080, 1920), tested_alloc_mib=2048, tested_reserved_mib=3072)
-    assert "tested up to 1080x1920 (largest size that ran; 2.0 GiB peak allocated, 3.0 reserved)" in r.describe()
+    assert "tested up to 1080x1920 (largest size that ran; portable: 3.0 GiB reserved)" in r.describe()
     assert "no limit found" in SizeRange(min_size=1, multiple=1, tested_max=CAP).describe()
     assert "not measured yet" in SizeRange(min_size=32, multiple=32).describe()
     assert "tested" not in r.describe(tested=False)

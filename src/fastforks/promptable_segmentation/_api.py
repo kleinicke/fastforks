@@ -316,10 +316,9 @@ class PromptableSegmentationModel(core.Model):
     def _embed_tensor(self, x: torch.Tensor, *, reusable: bool = False) -> ImageEmbeddings:
         """The image encoder on a batch from `_to_batch`."""
         size = (int(x.shape[-2]), int(x.shape[-1]))
-        b = max(1, self._runner.batch or x.shape[0])
         with self._session():
             embed = self._runner.embed_for_prompts if reusable else self._runner.embed
-            parts = [embed(x[i : i + b]) for i in range(0, x.shape[0], b)]
+            parts = self._steps(lambda part: embed(x[part]), x.shape, self._runner.batch)
         features = parts[0] if len(parts) == 1 else {k: arrays.cat([p[k] for p in parts]) for k in parts[0]}
         return ImageEmbeddings(features, size, self.variant.ref, self.backend, self.options)
 

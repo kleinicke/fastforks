@@ -51,9 +51,11 @@ class SizeRange:
         reject_below: Shortest side the call accepts: the card minimum or the smallest square side that ran,
             not the pad multiple (inputs below `min_size` but not below this are padded, e.g. 48x640 for a multiple
             of 64); 0: `min_size`.
-        tested_max: Largest `(H, W)` measured, or `None` (not measured yet).
-        tested_alloc_mib: Peak allocated GPU memory at `tested_max`, MiB.
-        tested_reserved_mib: Peak reserved GPU memory at `tested_max`, MiB.
+        tested_max: Largest `(H, W)` measured with `mode="portable"`, or `None` (not measured yet).
+        tested_alloc_mib: Peak allocated GPU memory of that call, MiB.
+        tested_reserved_mib: Peak reserved GPU memory of that call, MiB.
+        kernels_memory: `(input, MiB allocated, MiB reserved)`: the peak GPU memory of the kernels, weights included,
+            at the task's standard input, e.g. `("1080x1920", 372, 420)`; `None`: no kernels or not measured.
         export_size: Default `(H, W)` of `export_onnx` / `export_tensorrt`, or `None`: give a size (stereo, depth,
             segmentation, detection). Classification: the card's crop; promptable segmentation: the encoder side;
             else the task's (features 224).
@@ -68,6 +70,7 @@ class SizeRange:
     tested_max: tuple[int, int] | None = None
     tested_alloc_mib: int = 0
     tested_reserved_mib: int = 0
+    kernels_memory: tuple[str, int, int] | None = None
     reject_below: int = 0
     export_size: tuple[int, int] | None = None
 
@@ -81,7 +84,7 @@ class SizeRange:
         """One-line text of the range, e.g. `any H x W >= 64, padded to a multiple of 32; tested up to 1080x1920`.
 
         Args:
-            tested: Append the largest size measured (or "not measured yet").
+            tested: Append the largest size measured (or "not measured yet") and the GPU memory.
         """
         if self.native:
             side = f"{self.native[0]}x{self.native[1]}"
@@ -103,17 +106,23 @@ class SizeRange:
             return text
         if self.tested_max:
             h, w = self.tested_max
-            mem = (
-                f"{self.tested_alloc_mib / 1024:.1f} GiB peak allocated, {self.tested_reserved_mib / 1024:.1f} reserved"
-            )
             limit = "no limit found, largest size tried" if (h, w) == CAP else "largest size that ran"
-            return f"{text}; tested up to {h}x{w} ({limit}; {mem})"
-        return f"{text}; tested size: not measured yet"
+            text += f"; tested up to {h}x{w} ({limit}; portable: {self.tested_reserved_mib / 1024:.1f} GiB reserved)"
+        else:
+            text += "; tested size: not measured yet"
+        if self.kernels_memory:
+            size, _, reserved = self.kernels_memory
+            text += f"; kernels at {size}: {reserved / 1024:.1f} GiB reserved"
+        return text
 
 
 @cache
 def _data() -> dict[str, dict[str, Any]]:
-    """`{"min": {ref: smallest square side that runs}, "max": {ref: [H, W, MiB allocated, MiB reserved]}}`."""
+    """The tables by ref.
+
+    `min`: the smallest square side that runs; `max`: portable's `[H, W, MiB allocated, MiB reserved]`; `kernels`:
+    `[input, MiB allocated, MiB reserved]` (written by tools/gen_docs.py).
+    """
     return json.loads(Path(__file__).with_name("sizes.json").read_text(encoding="utf-8"))
 
 
@@ -138,6 +147,8 @@ def size_range(variant: Variant, card: ModelCard | None = None) -> SizeRange:
     kw: dict[str, Any] = {}
     if row:
         kw = {"tested_max": (row[0], row[1]), "tested_alloc_mib": row[2], "tested_reserved_mib": row[3]}
+    if ours := data["kernels"].get(variant.ref):
+        kw["kernels_memory"] = tuple(ours)
     encoder = 0
     if card and card.task == "promptable_segmentation":
         encoder = int(card.params.get("image_size", ENCODER_SIDE.get(card.family, 0)))

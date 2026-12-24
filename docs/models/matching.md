@@ -185,7 +185,7 @@ Commercial use: yes.
 - Training data: MegaDepth (Internet photo collections with SfM / MVS depth) (Detector v2 and descriptors: MegaDepth (README training section, papers); DINOv2 (-G, frozen): LVD-142M (Meta).)
   - `dedode-v2-g`: MegaDepth (Internet photo collections with SfM / MVS depth), LVD-142M (DINOv2's curated web-image set, not released)
 - Options: `size` = 784 (>= 56), `max_keypoints` = 10000 (>= 1)
-- Kernel libraries: `dual_softmax`, `igev`, `cudnn_hacc`, `fvm_conv`, `dw_conv`, `torch_resize`
+- Kernel libraries: `dual_softmax`, `igev`, `cudnn_hacc`, `fvm_conv`, `dw_conv`, `torch_resize`, `flash_hacc`
 - Variants: `dedode-v2-b`, `dedode-v2-g`
 - Public TensorRT export is unavailable for `dedode-v2-b` (FP16 loses 2.54 pose AUC@5 points on MegaDepth; the fixed FP32 build is measured separately).
 - Public TensorRT export is unavailable for `dedode-v2-g` (the full fixed FP32 graph fails pose estimation on a pair that portable solves at 12.88 degrees. The validated descriptor-only FP32 build is measured separately).
@@ -220,8 +220,8 @@ CPU, float32: max |diff| <= 0.011 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `dedode-v2-b` | 0.00119 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dual_softmax@7870c96e0e9c:sm_120`, `dw_conv@2853e1f4a792:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `igev@bbdce20417ff:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
-| `dedode-v2-g` | 0.00119 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dual_softmax@7870c96e0e9c:sm_120`, `dw_conv@2853e1f4a792:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `igev@bbdce20417ff:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `dedode-v2-b` | 0.00119 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dual_softmax@7870c96e0e9c:sm_120`, `dw_conv@2853e1f4a792:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `igev@bbdce20417ff:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `dedode-v2-g` | 0.00119 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dual_softmax@7870c96e0e9c:sm_120`, `dw_conv@2853e1f4a792:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `igev@bbdce20417ff:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 ### Limitations
 
@@ -570,7 +570,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/verlab/accelerated_features/blob/e92685f57f8318b18725c5c8c0bd28c7fe188d9a/LICENSE ; https://github.com/verlab/accelerated_features/blob/e92685f57f8318b18725c5c8c0bd28c7fe188d9a/README.md#license
 - Training data: MegaDepth (Internet photo collections with SfM / MVS depth), COCO 2017 (train, instance annotations) (XFeat: MegaDepth and synthetic warps of a 20k-image COCO 2017 subset (README training section). LighterGlue: trained with GlueFactory (README; MegaDepth, data not otherwise stated).)
 - Options: `max_keypoints` = 4096 (>= 1), `long_side` = 0 (>= 0)
-- Kernel libraries: `dual_softmax`, `keypoint_nms`, `torch_resize`
+- Kernel libraries: `cudnn_hacc`, `dual_softmax`, `fvm_conv`, `keypoint_nms`, `torch_resize`
 - Variants: `xfeat`, `xfeat-lighterglue`
 - Public ONNX / TensorRT export is unavailable for `xfeat` (torch.export stops at a data-dependent branch (NMS / keypoint selection)).
 - Public ONNX / TensorRT export is unavailable for `xfeat-lighterglue` (torch.export stops at the data-dependent torch.nonzero keypoint selection (net/xfeat.py lines 90 and 214, model.py line 209); a fixed-k masked selection would change the output semantics).
@@ -601,12 +601,12 @@ Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 
 
 ### Parity
 
-CPU, float32: max |diff| <= 3e-05 vs the original. GPU, float32 (the default), portable and kernels: mean |diff| <= 0.0001 and p99 <= 0.001 (absolute error of the output `keypoints1`).
+CPU, float32: max |diff| <= 3e-05 vs the original. GPU, portable float32 and kernels float16 (the defaults): mean |diff| <= 0.0001 and p99 <= 0.001 (absolute error of the output `keypoints1`).
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `xfeat` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `keypoint_nms@499273bd55f8:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
-| `xfeat-lighterglue` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `dual_softmax@7870c96e0e9c:sm_120`, `keypoint_nms@499273bd55f8:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `xfeat` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@1584c68ba45d:sm_120`, `keypoint_nms@499273bd55f8:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `xfeat-lighterglue` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dual_softmax@7870c96e0e9c:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `keypoint_nms@499273bd55f8:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 ### Limitations
 
@@ -614,7 +614,7 @@ CPU, float32: max |diff| <= 3e-05 vs the original. GPU, float32 (the default), p
 - One image pair per call internally (batches run pair by pair); the keypoint counts differ per image.
 - Whole-model ONNX and TensorRT export stops at the data-dependent keypoint counts. `torch.compile` runs with graph breaks.
 - `xfeat` (mutual nearest neighbours) has no learned confidence: its scores are the descriptors' cosine similarities.
-- On CUDA, kernels uses IEEE FP32 convolutions (wide 3 x 3 ones as im2col + FP32 GEMM). Portable follows PyTorch's cuDNN precision setting. On 32 checked MegaDepth pairs, kernels kept 99.999 % of the keypoints and 99.7-100 % of the matches of portable at IEEE FP32.
+- On CUDA, kernels runs the feature extractor in float16. On 300 MegaDepth pairs it finds as many matches as in float32, 97-98 % of them the same to 0.1 px.
 
 </details>
 

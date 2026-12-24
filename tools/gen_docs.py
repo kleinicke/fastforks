@@ -16,6 +16,7 @@ import functools
 import json
 import math
 import re
+import statistics
 import sys
 from collections import Counter
 from pathlib import Path
@@ -2852,6 +2853,93 @@ def _nav_problems() -> list[str]:
     return out + [f"docs/devices/{s}.md: not in docs/data/devices.toml" for s in sorted(pages - slugs - hidden)]
 
 
+SIZES = ROOT / "src" / "fastforks" / "_core" / "sizes.json"
+_GAIN_BEGIN, _GAIN_END = "<!-- gain:begin", "<!-- gain:end -->"
+
+
+def _gain_block() -> str:
+    """The README's speed-up sentence: kernels against portable, each model once at its task's standard input."""
+    speed, gains = _speed_rows(), []
+    for task in registry.TASKS:
+        for _, v in registry.cards(task).values():
+            rows = speed.get(v.id, [])
+            at = {r["mode"]: r for r in rows if r["input"] == _at(rows, _std_input(task))}
+            if {"portable", "kernels"} <= at.keys() and _comparison_compatible(at["portable"], at["kernels"]):
+                gains.append(at["portable"]["ms"] / at["kernels"]["ms"])
+    _, median, upper = statistics.quantiles(gains, n=4)
+    return "\n".join(
+        [
+            f"{_GAIN_BEGIN} (tools/gen_docs.py, from docs/data/speed.jsonl) -->",
+            f"  On an RTX 5060 Ti the median of {len(gains)} models is {median:.1f}x faster than portable, a quarter",
+            f"  are {upper:.1f}x or more, the best {max(gains):.0f}x ([benchmarks](https://fastforks.dev/benchmarks)).",
+            f"  {_GAIN_END}",
+        ]
+    )
+
+
+_EXTRAS_BEGIN, _EXTRAS_END = "<!-- extras:begin", "<!-- extras:end -->"
+
+
+def _extras_block() -> str:
+    """The README's table of the models that need an extra, from the cards."""
+    need: dict[str, list[str]] = {}
+    for task in registry.TASKS:
+        variants = registry.cards(task).values()
+        for extra, n in sorted(Counter(e for card, _ in variants for e in card.extras).items()):
+            count = f"{n} of {len(variants)}" if n < len(variants) else f"all {n}"
+            need.setdefault(extra, []).append(f"{task.replace('_', ' ')} ({count})")
+    rows = [f"| `[{extra}]` | {', '.join(tasks)} |" for extra, tasks in sorted(need.items())]
+    return "\n".join(
+        [
+            f"{_EXTRAS_BEGIN} (tools/gen_docs.py, from the model cards) -->",
+            "| Extra | Models that need it |",
+            "| --- | --- |",
+            *rows,
+            _EXTRAS_END,
+        ]
+    )
+
+
+_ENGINE_BEGIN, _ENGINE_END = "<!-- engine:begin", "<!-- engine:end -->"
+
+
+def _engine_block() -> str:
+    """Per task: the time of a kernels call over the time of the TensorRT engine (docs/export.md)."""
+    speed = _speed_rows()
+    tasks = {v.id: t for t in registry.TASKS for _, v in registry.cards(t).values()}
+    ratios: dict[str, list[float]] = {}
+    for (model_id, method, size), row in _compile_rows().items():
+        ours = [r for r in speed.get(model_id, []) if r["mode"] == "kernels" and r["input"] == size]
+        whole = method == "tensorrt" and "fails" not in row and not _backend_part(row)  # not one part of the model
+        if whole and ours and model_id in tasks:
+            ratios.setdefault(tasks[model_id], []).append(ours[-1]["ms"] / row["ms"])
+    enough = 5  # pairs of a task
+    rows = sorted((r for r in ratios.items() if len(r[1]) >= enough), key=lambda r: -statistics.median(r[1]))
+    return "\n".join(
+        [
+            f"{_ENGINE_BEGIN} (tools/gen_docs.py, from docs/data/speed*.jsonl) -->",
+            "| task | measured pairs | kernels call / TensorRT engine (median) |",
+            "|---|---|---|",
+            *(f"| {t.replace('_', ' ')} | {len(x)} | {statistics.median(x):.2f} |" for t, x in rows),
+            _ENGINE_END,
+        ]
+    )
+
+
+def _sizes_json() -> str:
+    """`_core/sizes.json` with the GPU memory of the kernels at each model's standard input, from speed.jsonl."""
+    speed, ours = _speed_rows(), {}
+    for task in registry.TASKS:
+        for _, v in registry.cards(task).values():
+            rows = [r for r in speed.get(v.id, []) if r["mode"] == "kernels" and r.get("peak_reserved_mb")]
+            at = _at(rows, _std_input(task))
+            for r in rows:  # the newest is the last
+                if r["input"] == at:
+                    ours[v.ref] = [at, r["peak_alloc_mb"], r["peak_reserved_mb"]]
+    old = json.loads(SIZES.read_text(encoding="utf-8"))
+    return json.dumps({**old, "kernels": ours}, sort_keys=True, separators=(",", ":")) + "\n"
+
+
 def _with_block(text: str, begin: str, end: str, block: str) -> str:
     head, rest = text.split(begin, 1)
     return head + block + rest.split(end, 1)[1]
@@ -2871,7 +2959,16 @@ def main() -> None:
         return
     cold_rows = _cold_rows()
     bench, gpus = ROOT / "docs" / "benchmarks.md", ROOT / "docs" / "OTHER_GPUS.md"
+    readme, export = ROOT / "README.md", ROOT / "docs" / "export.md"
     outputs = {
+        readme: _with_block(
+            _with_block(readme.read_text(encoding="utf-8"), _GAIN_BEGIN, _GAIN_END, _gain_block()),
+            _EXTRAS_BEGIN,
+            _EXTRAS_END,
+            _extras_block(),
+        ),
+        SIZES: _sizes_json(),
+        export: _with_block(export.read_text(encoding="utf-8"), _ENGINE_BEGIN, _ENGINE_END, _engine_block()),
         bench: _with_block(
             _with_block(
                 _with_block(bench.read_text(encoding="utf-8"), _OTHER_BEGIN, _OTHER_END, _other_block()),

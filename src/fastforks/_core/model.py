@@ -50,7 +50,7 @@ from fastforks._core.errors import (
 )
 from fastforks._core.files import stamped
 from fastforks._core.image import late_ranges, to_rgb_batch
-from fastforks._core.kernels import begin_call, checked, cuda_device, driver_with_gpu
+from fastforks._core.kernels import begin_call, checked, cuda_device, driver_with_gpu, torch_remedy
 from fastforks._core.lazy import after_import, lazy
 from fastforks._core.outputs import NumpyOutputs
 from fastforks._core.runner import Context, Runner, RunnerFallback
@@ -266,7 +266,18 @@ def _typo_checked(fn: Callable[..., Any]) -> Callable[..., Any]:
     return call
 
 
-_METAL_OOM = re.compile(r"metal::malloc|insufficient memory|out ?of ?memory", re.IGNORECASE)
+_GPU_FULL = re.compile(r"metal::malloc|insufficient memory|out ?of ?memory", re.IGNORECASE)
+
+
+_GPU_FULL_ADVICE = (
+    "fastforks: not enough free GPU memory for this input. Pass a smaller input or fewer images per call, call "
+    "model.release_graphs(), or set PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True before the start"
+)
+
+
+def _gpu_full(e: Exception) -> bool:
+    """Whether `e` is an out-of-memory error of CUDA, MPS or Metal."""
+    return isinstance(e, RuntimeError) and _GPU_FULL.search(f"{type(e).__name__}: {e}") is not None
 
 
 def _mlx_call_failed(error: BaseException) -> bool:
@@ -278,7 +289,7 @@ def _mlx_call_failed(error: BaseException) -> bool:
         seen.add(id(e))
         if graph is not None and isinstance(e, graph.UnsupportedOp):
             return True
-        if isinstance(e, MemoryError) or (isinstance(e, RuntimeError) and _METAL_OOM.search(str(e))):
+        if isinstance(e, MemoryError) or (isinstance(e, RuntimeError) and _GPU_FULL.search(str(e))):
             return True
         e = e.__cause__
     return False
@@ -545,6 +556,7 @@ class Model:
         self._pid = os.getpid()  # loaded in this process; see `_warn_if_forked`
         self._fork_warned = False
         self._graph_settings: tuple[bool | str, ...] = ()
+        self._fits: int | None = None  # pixels of one step after an out-of-memory error; see `_steps`
         self._min_size = 0  # the documented minimum (`size_range().reject_below`), read on the first call
         self._result_device: torch.device | None = None  # set when an MLX port stands in for Apple MPS
         if backend.mode == "kernels" and backend.device != MLX:  # MLX runners hold no PyTorch graph to break
@@ -949,7 +961,12 @@ class Model:
             graph_request(allow_replay=self._graph_admission()) if cuda else contextlib.nullcontext(),
         ):
             begin_call()
-            yield
+            try:
+                yield
+            except Exception as e:
+                if sys.version_info >= (3, 11) and not hasattr(e, "__notes__") and _gpu_full(e):
+                    e.add_note(_GPU_FULL_ADVICE)
+                raise
 
     def _warn_if_forked(self) -> None:
         """Once per model: it was loaded in the parent of this `fork()`ed process (TF-3). An MLX model raises."""
@@ -1010,13 +1027,51 @@ class Model:
         """
         first = next(x for x in inputs if x is not None)
         r = self._runner
-        n, pixels = first.shape[0], r.batch_pixels
         with self._session():
             graphed = r.graph_batch is not None and sys.platform != "linux" and graph_replay_allowed()
-            step = r.graph_batch if graphed else r.batch
-            step = step or (max(1, pixels // (first.shape[-2] * first.shape[-1])) if pixels else n)
-            outs = [fn(*(None if x is None else x[i : i + step] for x in inputs)) for i in range(0, n, step)]
+            outs = self._steps(
+                lambda part: fn(*(None if x is None else x[part] for x in inputs)),
+                first.shape,
+                r.graph_batch if graphed else r.batch,
+            )
         return {k: arrays.cat([o[k] for o in outs]) if len(outs) > 1 else outs[0][k] for k in outs[0]}
+
+    def _steps(self, fn: Callable[[slice], _Result], shape: Sequence[int], step: int | None) -> list[_Result]:
+        """`fn` on slices of a batch of `shape` (`[N, ..., H, W]`): `step` inputs each, else as `batch_pixels` allow.
+
+        A slice that does not fit into the GPU memory is halved, and so are the later ones of this model.
+        """
+        n, area, limit = shape[0], shape[-2] * shape[-1], self._runner.batch_pixels
+        step = step or (max(1, limit // area) if limit else n)
+        if self._fits is not None:
+            step = min(step, max(1, self._fits // area))
+        outs: list[_Result] = []
+        start = 0
+        while start < n:
+            part = slice(start, min(n, start + step))
+            try:
+                outs.append(fn(part))
+            except Exception as e:
+                step = part.stop - start
+                if step == 1 or not _gpu_full(e):
+                    raise
+            else:
+                start = part.stop
+                continue
+            # after the `except` block: its traceback holds the tensors of the failed call
+            step //= 2
+            self._fits = step * area
+            self._release()
+            if self._device.type == "cuda":
+                torch.cuda.empty_cache()
+            logging.getLogger(f"fastforks.{self.card.task}").warning(
+                "%s: %d inputs of %d x %d px do not fit into the free GPU memory at once; running %d at a time",
+                self.variant.ref,
+                part.stop - start,
+                *shape[-2:],
+                step,
+            )
+        return outs
 
     def _check_outputs(
         self,
@@ -1664,10 +1719,11 @@ def _explain_cpu() -> None:
     """One warning if there is an NVIDIA GPU that this PyTorch cannot use (Windows: `pip install torch` has no CUDA)."""
     if "CUDA_VISIBLE_DEVICES" not in os.environ and (cuda := driver_with_gpu()) is not None:
         logging.getLogger("fastforks").warning(
-            "models run on the CPU: torch %s cannot use this machine's NVIDIA GPU. Install a CUDA build of PyTorch "
-            "(https://pytorch.org/get-started/locally, the driver supports up to CUDA %d.%d), or pass device='cpu'",
+            "models run on the CPU: torch %s cannot use this machine's NVIDIA GPU (its driver supports up to CUDA "
+            "%d.%d); %s, or pass device='cpu'",
             torch.__version__,
             *cuda,
+            torch_remedy(cuda),
         )
 
 

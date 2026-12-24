@@ -449,7 +449,7 @@ reference code is recorded (the "Parity" rows of the model pages).
 | `mode` | runs on | what you get |
 |---|---|---|
 | `"portable"` | CPU, CUDA, Apple silicon ([MPS](#apple-silicon-mps)), other PyTorch devices where the network's ops exist | the original network in plain PyTorch, checked against the reference |
-| `"kernels"` (CUDA) | NVIDIA GPU, compute capability >= 8.0, [driver 525 or newer, on Windows 580](OTHER_GPUS.md#what-runs-where) | our CUDA kernels, faster than portable ([benchmarks](benchmarks.md) per model); memory is similar, sometimes higher. Raises `BackendUnavailableError` (its subclass `KernelUnavailableError` for a missing GPU or binary) with the reason if it cannot run here; never falls back silently |
+| `"kernels"` (CUDA) | NVIDIA RTX 20 series, T4 or newer, [driver 525 or newer, on Windows 580](OTHER_GPUS.md#what-runs-where) | our CUDA kernels, faster than portable ([benchmarks](benchmarks.md) per model), usually with less memory. Raises `BackendUnavailableError` (its subclass `KernelUnavailableError` for a missing GPU or binary) with the reason if it cannot run here; never falls back silently |
 | `"kernels"` (Metal) | Apple silicon, macOS, the families listed under [Apple silicon](#apple-silicon-mps) | Metal kernels, compiled on the device on first use; same error behaviour: a family without them raises `BackendUnavailableError` on `device="mps"`, it is never replaced by MLX |
 | either, with `device="mlx"` | Apple silicon, the `mlx` extra, the families with an [MLX port](#apple-silicon-mlx) | the same network through Apple's MLX instead of PyTorch MPS; `kernels` adds Metal kernels run by MLX. A family without a port raises `BackendUnavailableError` |
 | `"auto"` (default) | anywhere | `kernels` if it can run and the recorded measurements prefer it for this model, else `portable` (a few plain ViT classifiers gain nothing from kernels); on `device="mps"` it may also take the model's MLX port ([what auto picks on a Mac](#what-auto-picks-on-a-mac)). The choice is logged once per load (WARNING if kernels fails on a CUDA device, else INFO) and recorded in `result.backend` |
@@ -1483,8 +1483,11 @@ emulated, so models that use it compute in float32 there.
   (`hf auth login`, or `huggingface_hub.login()` in Python), then load again. By hand:
   `hf download <repo> <file> --revision <rev>` (the error prints it) puts the file in the hub cache, or use a copy on
   `FASTFORKS_WEIGHTS_PATH` or `weights=PATH`.
-- `CUDA out of memory`: use a smaller input, `mode="portable"` (often less memory), or `release_graphs()` on models
-  that replay CUDA graphs. `fastforks info MODEL` shows the largest size tested.
+- `CUDA out of memory`: a batch that does not fit is split by itself. For one image use a smaller input, `tile=512` for
+  restoration models, `model.release_graphs()`, or set `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` before the
+  start.
+- Models run on the CPU although the machine has an NVIDIA GPU: PyTorch has no CUDA or needs a newer driver, see
+  [Install](index.md#install).
 - A model fails in `load` naming a missing package: install the extra it names, for example `fastforks-core[transformers]`.
 
 ### SAM 3D Body and Objects

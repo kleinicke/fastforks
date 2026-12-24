@@ -174,4 +174,28 @@ reproduces with fastforks 0.2.0.
 variant per family at its standard size, same run). At 994x1482 the engine is faster for LAS2-S (10.3 vs 14.3 ms),
 the same for Depth Anything V2 S (4.5 ms) and slower for HITNet, CREStereo, IGEV, RAFT and S2M2 (`kernels` 1.2-1.3x
 faster). `kernels` uses the same weights and accepts any supported input size without a build step.
+
+In general the engine is faster for small networks and the kernels for the larger ones. A value above 1 means that the
+engine is faster; it is timed alone, without resizing, NMS and the result object, which the kernels call includes:
+
+<!-- engine:begin (tools/gen_docs.py, from docs/data/speed*.jsonl) -->
+| task | measured pairs | kernels call / TensorRT engine (median) |
+|---|---|---|
+| ocr | 7 | 4.07 |
+| classification | 103 | 1.64 |
+| detection | 55 | 1.44 |
+| retrieval | 11 | 1.40 |
+| features | 60 | 1.16 |
+| edges | 12 | 1.09 |
+| interpolation | 8 | 1.04 |
+| depth | 47 | 1.00 |
+| multiview | 8 | 0.94 |
+| matting | 13 | 0.93 |
+| flow | 46 | 0.84 |
+| stereo | 62 | 0.83 |
+| restoration | 31 | 0.77 |
+| matching | 5 | 0.65 |
+| segmentation | 27 | 0.60 |
+<!-- engine:end -->
+
 A TensorRT engine is tied to its GPU model, TensorRT version and fixed size or optimization profile.

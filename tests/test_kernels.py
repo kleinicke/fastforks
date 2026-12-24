@@ -558,6 +558,12 @@ def test_binary_rejects_other_platforms(monkeypatch, patch, match):
         kernels.binary(m, torch.device("cuda", 0))
 
 
+def test_torch_remedy():
+    assert kernels.torch_remedy((13, 2)).endswith("whl/cu130`")
+    assert kernels.torch_remedy((12, 0)).endswith("whl/cu126`")
+    assert "driver" in kernels.torch_remedy((11, 4))
+
+
 @pytest.mark.parametrize(("os_name", "machine"), [("linux", "x86_64"), ("win32", "AMD64")])
 def test_cubin_libraries_pass_the_platform_gate(monkeypatch, os_name, machine):
     """A cubin is loaded by the driver API on Linux and Windows alike: the gate lets both through to the CUDA checks."""

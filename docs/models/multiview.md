@@ -138,7 +138,7 @@ CPU, float32: max |diff| <= 1.6e-05 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `depthsplat-small-re10k` | 0.00162 / 0.00655 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `depthsplat_corr@4f0cfcd2d46f:sm_120`, `dpt_fused@30c8eb245b04:sm_120`, `fastbb@3cffe2b84096:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `group_silu@96337e01a960:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `depthsplat-small-re10k` | 0.00162 / 0.00645 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `depthsplat_corr@4f0cfcd2d46f:sm_120`, `dpt_fused@30c8eb245b04:sm_120`, `fastbb@3cffe2b84096:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `group_silu@96337e01a960:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 ### Limitations
 
@@ -447,7 +447,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `mvsplat-re10k` | 0.00125 / 0.00424 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@3cffe2b84096:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `group_silu@96337e01a960:sm_120`, `mvsplat_corr@b70256440a92:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `mvsplat-re10k` | 0.00115 / 0.00367 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@3cffe2b84096:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `group_silu@96337e01a960:sm_120`, `mvsplat_corr@b70256440a92:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 ### Limitations
 
@@ -477,7 +477,7 @@ Commercial use: yes.
 - Training data: DTU Robot Image Data Sets (MVS 2014) (The released checkpoint (checkpoints/params_000007.ckpt) is trained on DTU (README); the paper evaluates it zero-shot on Tanks and Temples and ETH3D)
 - Licence note: The code is MIT; the checkpoint ships in the repository without a licence of its own (MIT assumed) and is trained on DTU, whose terms of use are not stated.
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `patchmatchnet`, `fvm_conv`, `seg_up`, `torch_resize`
+- Kernel libraries: `patchmatchnet`, `fvm_conv`, `cudnn_hacc`, `seg_up`, `torch_resize`
 - Variants: `patchmatchnet`
 - Outputs: depth, confidence; kind: `metric`
 - Input size: any H x W >= 5, resized or padded inside the model
@@ -507,7 +507,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `patchmatchnet` | 6e-05 / 0.00021 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@1584c68ba45d:sm_120`, `patchmatchnet@a5f0274f4b9f:sm_120`, `seg_up@ad9968b8d8e4:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `patchmatchnet` | 6e-05 / 0.00022 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@1584c68ba45d:sm_120`, `patchmatchnet@a5f0274f4b9f:sm_120`, `seg_up@ad9968b8d8e4:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 ### Limitations
 
@@ -675,7 +675,7 @@ Commercial use: `resplat-small-dl3dv`: yes; `resplat-base-re10k`: **no** (weight
   - `resplat-base-re10k`: RealEstate10K (camera trajectories of YouTube real-estate videos) (RealEstate10K (YouTube videos, camera poses from ORB-SLAM; research use per its release), from a DepthSplat / Depth Anything V2 Base (CC-BY-NC-4.0) depth initialisation.)
 - Licence note: Code and checkpoints are MIT. The Base RealEstate10K checkpoint's monocular branch is initialised from Depth Anything V2 Base (CC-BY-NC-4.0) and is labelled non-commercial; the Small DL3DV checkpoint builds on Depth Anything V2 Small (Apache-2.0).
 - Options: `long_side` = 0 (>= 0), `iters` = 2 (>= 0)
-- Kernel libraries: `fastbb`, `flash_hacc`, `cudnn_hacc`, `fvm_conv`, `group_silu`, `gsraster`, `depthsplat_corr`, `knn_attention`, `vit_gemm`, `dpt_fused`, `torch_resize`
+- Kernel libraries: `fastbb`, `flash_hacc`, `cudnn_hacc`, `fvm_conv`, `group_silu`, `gsraster`, `depthsplat_corr`, `knn_attention`, `vit_gemm`, `dpt_fused`, `torch_ln`, `torch_resize`
 - Variants: `resplat-small-dl3dv`, `resplat-base-re10k`
 - Public ONNX / TensorRT export is unavailable for `resplat-small-dl3dv` (torch.export cannot capture data-dependent Gaussian renderer shapes).
 - Outputs: depth, confidence, gaussians; kind: `metric`
@@ -716,8 +716,8 @@ CPU, float32: max |diff| <= 5e-05 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `resplat-small-dl3dv` | 0.00358 / 0.01008 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `depthsplat_corr@4f0cfcd2d46f:sm_120`, `dpt_fused@30c8eb245b04:sm_120`, `fastbb@3cffe2b84096:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `group_silu@96337e01a960:sm_120`, `gsraster@a39e35159798:sm_120`, `knn_attention@f39712ed36af:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `vit_gemm@e7bbfa845c63:sm_120` |
-| `resplat-base-re10k` | 0.00232 / 0.00863 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `depthsplat_corr@4f0cfcd2d46f:sm_120`, `dpt_fused@30c8eb245b04:sm_120`, `fastbb@3cffe2b84096:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `group_silu@96337e01a960:sm_120`, `gsraster@a39e35159798:sm_120`, `knn_attention@f39712ed36af:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `vit_gemm@e7bbfa845c63:sm_120` |
+| `resplat-small-dl3dv` | 0.00361 / 0.01005 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `depthsplat_corr@4f0cfcd2d46f:sm_120`, `dpt_fused@30c8eb245b04:sm_120`, `fastbb@3cffe2b84096:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `group_silu@96337e01a960:sm_120`, `gsraster@a39e35159798:sm_120`, `knn_attention@f39712ed36af:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `vit_gemm@e7bbfa845c63:sm_120` |
+| `resplat-base-re10k` | 0.00257 / 0.00914 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `depthsplat_corr@4f0cfcd2d46f:sm_120`, `dpt_fused@30c8eb245b04:sm_120`, `fastbb@3cffe2b84096:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `group_silu@96337e01a960:sm_120`, `gsraster@a39e35159798:sm_120`, `knn_attention@f39712ed36af:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `vit_gemm@e7bbfa845c63:sm_120` |
 
 ### Limitations
 

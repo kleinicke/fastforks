@@ -453,7 +453,7 @@ Commercial use: yes.
   - `memflow-sintel`: FlyingChairs (Freiburg), Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), MPI Sintel optical flow, KITTI stereo / optical flow 2012 / 2015, HCI HD1K optical flow benchmark (as memflow, then fine-tuned on a mix of FlyingThings3D, Sintel, KITTI 2015 and HD1K (upstream stage 'sintel'))
   - `memflow-kitti`: FlyingChairs (Freiburg), Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), MPI Sintel optical flow, KITTI stereo / optical flow 2012 / 2015, HCI HD1K optical flow benchmark (as memflow-sintel, then fine-tuned on KITTI 2015)
 - Options: `corr` = auto (one of 'auto', 'volume', 'window'; speed only), `cuda_graphs` = True (speed only), `iters` = 15 (>= 1)
-- Kernel libraries: `raft_flow`, `dw_conv`, `cudnn_hacc`, `fvm_conv`, `fastbb`, `torch_resize`
+- Kernel libraries: `raft_flow`, `dw_conv`, `cudnn_hacc`, `fvm_conv`, `fastbb`, `torch_resize`, `flash_hacc`
 - Variants: `memflow`, `memflow-sintel`, `memflow-kitti`
 - Outputs: flow
 - Input size: any H x W >= 128, padded to a multiple of 8
@@ -497,9 +497,9 @@ CPU, float32: max |diff| <= 4.2e-05 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `memflow` | 0.00055 / 0.0024 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@2853e1f4a792:sm_120`, `fastbb@3cffe2b84096:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
-| `memflow-sintel` | 0.0005 / 0.0019 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@2853e1f4a792:sm_120`, `fastbb@3cffe2b84096:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
-| `memflow-kitti` | 0.00067 / 0.00262 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@2853e1f4a792:sm_120`, `fastbb@3cffe2b84096:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `memflow` | 0.00055 / 0.0024 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@2853e1f4a792:sm_120`, `fastbb@3cffe2b84096:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `memflow-sintel` | 0.0005 / 0.0019 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@2853e1f4a792:sm_120`, `fastbb@3cffe2b84096:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `memflow-kitti` | 0.00067 / 0.00262 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@2853e1f4a792:sm_120`, `fastbb@3cffe2b84096:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 ### Limitations
 
@@ -629,7 +629,7 @@ Commercial use: yes.
   - `neuflow-v2-sintel`: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), MPI Sintel optical flow, KITTI stereo / optical flow 2012 / 2015, HCI HD1K optical flow benchmark (FlyingThings3D (part of SceneFlow), then upstream's 'sintel' stage: Sintel, KITTI 2015, HD1K and FlyingThings3D)
   - `neuflow-v2-things`: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa) (FlyingThings3D (part of SceneFlow), upstream's 'things' stage)
 - Options: `iters` = 8 (>= 1), `cuda_graphs` = True (speed only)
-- Kernel libraries: `raft_flow`, `flow_upsample` (linux:sm_87), `cudnn_hacc`, `fvm_conv`, `torch_resize`
+- Kernel libraries: `raft_flow`, `flow_upsample` (linux:sm_87), `cudnn_hacc`, `fvm_conv`, `torch_resize`, `flash_hacc`
 - Variants: `neuflow-v2`, `neuflow-v2-sintel`, `neuflow-v2-things`
 - Outputs: flow
 - Input size: any H x W >= 32, padded to a multiple of 16

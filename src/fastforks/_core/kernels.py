@@ -269,6 +269,15 @@ def driver_with_gpu() -> tuple[int, int] | None:
     return driver_version()
 
 
+def torch_remedy(driver: tuple[int, int]) -> str:
+    """How to get a PyTorch that uses the GPU of a machine whose driver supports CUDA `driver`."""
+    if driver < (12, 0):
+        return _driver_remedy((12, 0))
+    index = "cu130" if driver >= (13, 0) else "cu126"  # a CUDA 12 build runs on every CUDA 12 driver
+    url = f"https://download.pytorch.org/whl/{index}"
+    return f"`pip install --force-reinstall torch torchvision --index-url {url}`"
+
+
 def trim_cuda_graph_pool(device_index: int) -> None:
     """Return unused CUDA graph allocator memory on this device to the driver."""
     lib = _libcuda()
@@ -417,7 +426,8 @@ def device_target(manifest: KernelManifest, device: torch.device) -> str:
     if reason := platform_reason(manifest):
         raise KernelUnavailableError(name, reason)
     if not torch.cuda.is_available():
-        remedy = "install a PyTorch build for a CUDA version your driver supports (or check CUDA_VISIBLE_DEVICES)"
+        driver = driver_with_gpu()
+        remedy = "check the NVIDIA driver and CUDA_VISIBLE_DEVICES" if driver is None else torch_remedy(driver)
         raise KernelUnavailableError(name, f"torch {torch.__version__} has no usable CUDA; {remedy}")
     try:
         drv = driver_version()

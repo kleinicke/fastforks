@@ -97,12 +97,11 @@ class DetectionModel(core.Model):
         if self._runner.batch == 1 or names is not None or x.shape[0] == 1:
             results = [self._detect(x[i : i + 1], threshold, options, names) for i in range(x.shape[0])]
         else:
-            step = self._runner.batch or x.shape[0]
             with self._session():
-                outs = [
-                    o for i in range(0, x.shape[0], step) for o in self._runner.detect_batch(x[i : i + step], threshold)
-                ]
-            results = [self._result(out, x, options, None) for out in outs]
+                parts = self._steps(
+                    lambda part: self._runner.detect_batch(x[part], threshold), x.shape, self._runner.batch
+                )
+            results = [self._result(out, x, options, None) for part in parts for out in part]
         return results if is_batch(image) else results[0]
 
     @core._typo_checked  # noqa: SLF001 - preserve the standard outputs and device guards

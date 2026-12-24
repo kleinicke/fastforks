@@ -472,14 +472,13 @@ class PoseModel(core.Model):
 
     def _raw_images(self, x: torch.Tensor) -> list[dict[str, torch.Tensor]]:
         """A one-stage runner on a batch: `batch` images per `estimate_batch` call (`None`: as `batch_pixels` allow)."""
-        pixels = self._runner.batch_pixels
-        step = self._runner.batch or (max(1, pixels // (x.shape[-2] * x.shape[-1])) if pixels else x.shape[0])
-        outs: list[dict[str, torch.Tensor]] = []
-        for s in range(0, x.shape[0], step):
-            chunk = x[s : s + step]
-            with self._session():
-                outs += self._runner.estimate_batch(chunk, cast("list[torch.Tensor]", [None] * chunk.shape[0]))
-        return outs
+
+        def run(part: slice) -> list[dict[str, torch.Tensor]]:
+            chunk = x[part]
+            return self._runner.estimate_batch(chunk, cast("list[torch.Tensor]", [None] * chunk.shape[0]))
+
+        with self._session():
+            return [out for part in self._steps(run, x.shape, self._runner.batch) for out in part]
 
     def _raw_batch(self, x: torch.Tensor, boxes: list[torch.Tensor | None]) -> list[dict[str, torch.Tensor]]:
         """A `TopDown` runner on a batch: the images with people in groups of up to `PEOPLE` boxes, one call each."""

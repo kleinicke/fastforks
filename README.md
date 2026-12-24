@@ -13,9 +13,11 @@ Every model has two backends; kernels run only where the GPU and driver fit (oth
   CUDA and Apple MPS; other PyTorch devices are untested. On Apple silicon,
   many models also have an [MLX](https://fastforks.dev/usage#apple-silicon-mlx) port.
 - **kernels**: the same network with our CUDA kernels (NVIDIA RTX 20 series or newer, Linux or Windows x86-64) and, for 19 families, Metal
-  kernels on Apple silicon. Across the models and sizes we measured, the median is 1.6x faster than portable, with a
-  quarter at 2.5x or more and the best at 11x (small classifiers at batch 1). A few plain ViT classifiers gain nothing
-  ([benchmarks](https://fastforks.dev/benchmarks)).
+  kernels on Apple silicon.
+  <!-- gain:begin (tools/gen_docs.py, from docs/data/speed.jsonl) -->
+  On an RTX 5060 Ti the median of 613 models is 2.1x faster than portable, a quarter
+  are 2.9x or more, the best 11x ([benchmarks](https://fastforks.dev/benchmarks)).
+  <!-- gain:end -->
 
 By default (`mode="auto"`) fastforks uses kernels where they can run and the recorded measurements prefer them, and portable everywhere else.
 
@@ -74,15 +76,24 @@ segmentation.load("dinov2-s-linear-ade20k")("street.jpg").labels  # [H, W] class
 ```
 
 `mode="kernels"` or `mode="portable"` forces a backend; kernels raises with the reason if it cannot run here instead of
-silently falling back. `fastforks bench igev-stereo-sceneflow` times both on your machine. For deployment, TensorRT can
-be faster than kernels for a few models (see [export](https://fastforks.dev/export)).
+silently falling back. `fastforks bench igev-stereo-sceneflow` times both on your machine. For deployment, a
+TensorRT engine can be faster for small networks such as classifiers and detectors (see
+[export](https://fastforks.dev/export)).
 The [usage guide](https://fastforks.dev/usage) has a quickstart per task and covers
 precision, batches, video, several GPUs, `torch.compile`, ONNX and TensorRT export, and loading your own weights.
 
 ## Install
 
-Install PyTorch for your platform first ([pytorch.org](https://pytorch.org/get-started/locally/)); fastforks uses the
-build you have, CUDA or CPU-only. Then:
+fastforks uses the PyTorch you have. The one that pip installs by itself is right for Linux with an NVIDIA driver 580 or
+newer and for Macs. On other machines install PyTorch first:
+
+| Machine | First |
+| --- | --- |
+| Windows, driver 580 or newer | `pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130` |
+| Driver 525 to 575, or a GTX 10 / V100 GPU | `pip install torch torchvision --index-url https://download.pytorch.org/whl/cu126` |
+| No NVIDIA GPU | `pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu` |
+
+`nvidia-smi` shows the driver version. Then:
 
 ```
 pip install fastforks                            # all models + timm, torchvision, transformers, ONNX, and MLX on Apple silicon
@@ -104,21 +115,18 @@ pip install "fastforks-core[mlx]"                # Apple MLX backend (device="ml
 pip install "fastforks-core[libs]"               # timm, torchvision, transformers and ONNX at once
 ```
 
-Without an extra, every task works except these (`MissingDependencyError` names the extra when one is missing):
+`MissingDependencyError` names the extra a model needs:
 
-| Task | Needs |
+<!-- extras:begin (tools/gen_docs.py, from the model cards) -->
+| Extra | Models that need it |
 | --- | --- |
-| classification | `[timm]` (11 models) or `[torchvision]` (15 models) |
-| segmentation | `[transformers]` (SegFormer, Mask2Former, ...); the other 10 models need none |
-| detection | `[transformers]` for RF-DETR, Grounding DINO, OWLv2 and LW-DETR, `[torchvision]` for the R-CNN, YOLOX, RTMDet, RF-DETR and DeepForest models |
-| CLIPSeg, Florence-2, image-text retrieval | `[transformers]` |
-| volume | `[nifti]` for `read_nifti` / `write_nifti`, `[dicom]` for `read_dicom` |
-| stereo, depth, features, other promptable segmentation, multi-view | none |
-| ONNX / TensorRT export | `[onnx]` / `[tensorrt]` |
+| `[timm]` | classification (88 of 103), promptable segmentation (1 of 21), features (42 of 62), flow (3 of 43) |
+| `[torchvision]` | classification (15 of 103), detection (26 of 66), vision language (all 1), pose (1 of 54) |
+| `[transformers]` | segmentation (8 of 25), promptable segmentation (1 of 21), detection (25 of 66), vision language (all 1), pose (1 of 54), retrieval (7 of 13) |
+<!-- extras:end -->
 
-`pip install fastforks` pulls a default torch build, which may be CPU-only on your platform. For a CUDA build install torch
-first from [pytorch.org](https://pytorch.org/get-started/locally/) (e.g. `pip install torch torchvision --index-url
-https://download.pytorch.org/whl/cu130`, or `.../whl/cpu` for a CPU-only machine; install `torchvision` from the same index, or the `[torchvision]` extra pulls a mismatched build and `import torchvision` fails); `python -c "import torch; print(torch.cuda.is_available())"` should print `True`.
+`python -c "import torch; print(torch.cuda.is_available())"` prints `True` if PyTorch can use the GPU. Always install
+`torchvision` from the same index as `torch`, or `import torchvision` fails.
 
 From a git checkout (every model, like `fastforks`):
 
