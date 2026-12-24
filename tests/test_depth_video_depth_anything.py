@@ -10,7 +10,7 @@ import torch
 import torch.nn.functional as F
 
 from fastforks import InputError, depth
-from fastforks._core import registry
+from fastforks._core import arrays, registry
 from fastforks.depth._runner import Runner as DepthRunner
 from fastforks.depth.models.video_depth_anything import model
 from fastforks.depth.models.video_depth_anything.model import INFER_LEN, KEYFRAMES, OVERLAP, Params, network_size
@@ -150,6 +150,30 @@ def test_clip_reads_only_the_frames_asked_for(monkeypatch: pytest.MonkeyPatch) -
         clip = Clip(given, torch.device("cpu"))
         assert clip.shape == (50, 3, 11, 16)
         torch.testing.assert_close(runner._video(clip), want, rtol=0, atol=0)
+
+
+@pytest.mark.gpu
+def test_numpy_results_keep_one_window_on_the_device(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With NumPy results the device memory does not grow with the video; the depth is the same."""
+    from fastforks.depth._api import Clip  # noqa: PLC0415
+
+    monkeypatch.setattr(model, "scale", lambda x, _io: x)
+    frames = np.random.default_rng(0).integers(0, 256, (120, 33, 48, 3), np.uint8)
+    runner = _Fake(Params("vits", 28, metric=False))
+    monkeypatch.setattr(runner, "_window", lambda feats, _h, _w, valid: F.relu(feats[0].mean(1))[:valid])
+    clip = Clip(frames, torch.device("cuda"))
+    want = runner._video(clip)
+    assert want.is_cuda
+    monkeypatch.setattr(arrays, "_chosen", "numpy")
+    peaks = []
+    for n in (60, 120):
+        torch.cuda.reset_peak_memory_stats()
+        start = torch.cuda.memory_allocated()
+        got = runner._video(Clip(frames[:n], torch.device("cuda")))
+        peaks.append(torch.cuda.max_memory_allocated() - start)
+        assert not got.is_cuda
+    assert peaks[0] == peaks[1]
+    torch.testing.assert_close(got, want.cpu(), rtol=0, atol=0)
 
 
 class _ClipFrames(DepthRunner):
