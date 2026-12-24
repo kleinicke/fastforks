@@ -4,13 +4,13 @@ Conventions (as the DINOv3 backbone): a shape is captured after `capture_after` 
 shapes never capture; default 1: on its second call. All calls for a key within its first inference request run
 eagerly, even when one request repeats the same shape internally. Models with `cudnn_hacc.capture_after()` capture on
 the 4th call, so a stream of new sizes seen 1-3 times captures nothing. A cache is full with `graphs` graphs, or with
-`_MORE_GRAPHS` while the pool they share is below `_MORE_BYTES`. Then a graph unused for `stale` graph-sized calls makes
-room, else the new shape runs eagerly; a capture failure (OOM, unsupported op) is logged as a warning, marks the shape
-eager for good and frees what the capture allocated before the capture ends (required by the `cudaMallocAsync`
-allocator, see `free_captured`); a capture (failed or not) empties the allocator cache once, after the lock is
-released; calls hold a per-cache lock and wait for the previous call's stream, so threads / streams never read each
-other's static buffers; `release()` frees the pool on the
-device. Under `CAPTURE_LOCK`, the cache is emptied before a separate warm-up, when the capture stream cannot reuse
+`_MORE_GRAPHS` while the pool they share is below `_MORE_BYTES` and fewer than `graphs` of them are still being timed.
+Then a graph unused for `stale` graph-sized calls makes room, else the new shape runs eagerly; a capture failure (OOM,
+unsupported op) is logged as a warning, marks the shape eager for good and frees what the capture allocated before the
+capture ends (required by the `cudaMallocAsync` allocator, see `free_captured`); a capture (failed or not) empties the
+allocator cache once, after the lock is released; calls hold a per-cache lock and wait for the previous call's stream,
+so threads / streams never read each other's static buffers; `release()` frees the pool on the device.
+Under `CAPTURE_LOCK`, the cache is emptied before a separate warm-up, when the capture stream cannot reuse
 the caller's cached blocks, and before capture, when the private pool cannot reuse those blocks or the warm-up's.
 Either set would otherwise stay reserved beside the next allocations (aliked-lightglue's capture call:
 3874 -> 2612 -> 1494 MiB peak reserved).
@@ -661,7 +661,10 @@ class GraphCache:
     def _takes_more(self) -> bool:
         """Whether another graph beyond `graphs` costs little memory (`cudaMallocAsync` does not report its pools)."""
         small = len(self.graphs) < _MORE_GRAPHS and self._pool_bytes < _MORE_BYTES
-        return small and self._measure and torch.cuda.get_allocator_backend() == "native"
+        # graphs still being timed may turn out useless: no more of them at once than without the extra room
+        held = [self._trials.get(key) for key in self.graphs]
+        proven = sum(trial is not None and trial.graph is None for trial in held) < self._max
+        return small and proven and self._measure and torch.cuda.get_allocator_backend() == "native"
 
     def _static_input(self, i: int, x: torch.Tensor) -> torch.Tensor:
         if i in self._share_inputs:

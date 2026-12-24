@@ -60,6 +60,7 @@ frame by a similarity fit on the shared keyframes' depth. Video files are not de
 from fastforks import multiview
 
 # ffmpeg -i clip.mp4 frames/%05d.png
+# VGGT's weights are non-commercial: they download only with FASTFORKS_NONCOMMERCIAL=1
 model = multiview.load("vggt-1b", device="cuda")
 scene = multiview.video_scene(model, "frames/")  # MultiViewResult, one entry per keyframe; views = frame indices
 scene.save_scene("scene", "colmap")  # images + sparse/0 for gsplat / nerfstudio / COLMAP MVS

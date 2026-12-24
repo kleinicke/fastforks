@@ -2159,8 +2159,8 @@ _PICK_NOTES = {
     "edges": "BSDS500 measures outlines as people draw them. `lineart*` and `anyline` make line drawings for image "
     "generators, `mlsd` straight lines.",
     "detection": "Objects named in a text: `mm-grounding-dino-*`, `llmdet-*`, `owlv2-*`. Cells: `cellpose-sam`; trees "
-    "and birds from the air: `deepforest-*`; tables: `tatr-*`. `lw-detr-*` and `yolox-*` were measured on fewer images: "
-    "their AP (under each model) cannot be compared with this list.",
+    "and birds from the air: `deepforest-*`; tables: `tatr-*`. `lw-detr-*` and `yolox-*` were measured on fewer "
+    "images: their AP (under each model) cannot be compared with this list.",
     "pose": "Whole body with hands and face: `dwpose-*`, `rtmw-*`; hands: `rtmpose-m-hand5`, "
     "`mediapipe-hand-landmarker`; animals: `rtmpose-m-ap10k`; 3D bodies: `sam-3d-body-dinov3-h`, `nlf-l`, "
     "`gem-x-body`.",

@@ -583,7 +583,7 @@ def test_ratio_uses_known_timing_boundaries_and_preserves_legacy_rows():
     legacy_original_scope = "cpu-ct-to-cpu-labels-per-call-load"
     assert g._speed_scope(original)["comparison_scope"] == legacy_original_scope
     assert g._ratio(original, resident) == g.DASH
-    assert g._ratio(original, resident | {"note": ""}) == "10.0x"
+    assert g._ratio(original, resident | {"note": ""}) == f"10.0x {g._HOST}"  # the original's CPU work is in its time
     host = "cpu-ct-to-cpu-labels"
     assert g._ratio(original, resident | {"comparison_scope": host}) == g.DASH
     assert g._ratio(original | {"comparison_scope": host}, resident | {"comparison_scope": host}) == "10.0x"
@@ -685,7 +685,7 @@ def test_legacy_native_edges_and_parseq_output_boundaries():
     trt = rgb | {"mode": "tensorrt", "ms": 5}
     assert g._ratio(original, trt) == g.DASH
     assert g._ratio(original, trt | {"comparison_scope": "cuda-rgb-to-cpu-edge-map"}) == "6.0x"
-    assert g._ratio(original, trt | {"input": "720x1280"}) == "6.0x"
+    assert g._ratio(original, trt | {"input": "720x1280"}) == f"6.0x {g._HOST}"
 
     word = {"ref": "parseq", "input": "32x128", "scene": "synthetic"}
     original = word | {"mode": "upstream", "ms": 15}

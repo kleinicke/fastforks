@@ -275,7 +275,8 @@ def test_eval_overlap_marked_in_measured_columns():
     assert "trained on" in rows["hitnet-eth3d", "ETH3D"]
     assert "trained on" in rows["selective-igev-middlebury-finetune", "Middlebury"]
     assert "trained on" in rows["igev-stereo-eth3d", "ETH3D"]  # the card lists ETH3D (submission model)
-    assert rows["bridgedepth-rvc-pretrain", "ETH3D"] == "possibly in the training data"
+    assert rows["monster-plusplus-mix-all", "ETH3D"] == "possibly in the training data"
+    assert rows["bridgedepth-rvc-pretrain", "ETH3D"] == ""  # its config names every set
     assert rows["aanet-sceneflow", "Middlebury"] == ""
 
 
@@ -376,7 +377,8 @@ def test_summary_table_matches_the_speed_tables():
     speed = gen_docs._speed_rows()
     row = next(r for r in speed["crestereo-eth3d"] if r["mode"] == "kernels" and r["input"] == "994x1482")
     page = (ROOT / "docs" / "models" / "stereo.md").read_text(encoding="utf-8")
-    assert f"| [`crestereo-eth3d`](#crestereo) | yes | 1.39 \u2020 | {gen_docs._ms_str(row['ms'])}, " in page
+    ms = gen_docs._ms_str(row["ms"])
+    assert f"| [`crestereo-eth3d`](#crestereo) | yes | 1.39 \u2020 | 4.86 \u2020 | {ms}, " in page
 
 
 def test_summary_times_are_rounded_on_every_page():

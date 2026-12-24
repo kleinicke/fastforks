@@ -25,6 +25,7 @@ min_size = 4
 [params]
 scale = 4
 channels = 48
+norm = true
 
 [modes.portable]
 cuda_dtype = "float16"

@@ -11,4 +11,4 @@ class Params:
 
     scale: int  # 4 or 2
     channels: int  # feature channels (48 in the release models)
-    norm: bool = True  # subtract the DIV2K mean and multiply by 255 (neosr trains without: a `no_norm` key)
+    norm: bool  # subtract the DIV2K mean and multiply by 255 (neosr trains without: a `no_norm` key)

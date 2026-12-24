@@ -1408,6 +1408,7 @@ A detection service with FastAPI (`uvicorn service:app`). The endpoint is a plai
 thread; in an `async def` the model would block all other requests:
 
 ```python
+# needs: pip install "fastforks-core[torchvision]" fastapi python-multipart uvicorn
 import fastforks
 from fastapi import FastAPI, HTTPException, UploadFile
 from fastforks import detection
