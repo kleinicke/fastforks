@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import re
 import warnings
 from types import SimpleNamespace
@@ -19,6 +20,7 @@ from fastforks.restoration._api import _checkpoint_family
 from fastforks.restoration.models.dat.net import DAT
 from fastforks.restoration.models.hat.net import HAT
 from fastforks.restoration.models.realesrgan.net import RRDBNet
+from fastforks.restoration.models.realesrgan.net.rrdbnet_arch import RRDB
 from fastforks.restoration.models.span.net import SPAN
 from fastforks.restoration.models.swinir.net import SwinIR
 
@@ -26,20 +28,32 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
-_NEW = {"conv_first.": "model.0.", "conv_up1.": "model.3.", "conv_up2.": "model.6.", "conv_hr.": "model.8."}
+
+class _Skip(torch.nn.Module):
+    def __init__(self, sub: torch.nn.Module) -> None:
+        super().__init__()
+        self.sub = sub
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return x + self.sub(x)
 
 
-def _old_esrgan_keys(sd: dict[str, torch.Tensor], blocks: int) -> dict[str, torch.Tensor]:
-    """RRDBNet's keys in the old ESRGAN `model.N` layout (the community upscalers' format)."""
-    names = {**_NEW, "conv_body.": f"model.1.sub.{blocks}.", "conv_last.": "model.10."}
-    out = {}
-    for k, v in sd.items():
-        if m := re.match(r"body\.(\d+)\.rdb(\d)\.conv(\d)\.", k):
-            out[f"model.1.sub.{m.group(1)}.RDB{m.group(2)}.conv{m.group(3)}.0.{k[m.end() :]}"] = v
-        else:
-            prefix = next(p for p in names if k.startswith(p))
-            out[names[prefix] + k[len(prefix) :]] = v
-    return out
+def _old_esrgan(stages: int, blocks: int = 2, feat: int = 16, grow: int = 8, channels: int = 3) -> torch.nn.Sequential:
+    """ESRGAN's first network (`RRDB_Net` of its `architecture.py`): one list of layers, `stages` 2x upsamplings."""
+
+    def conv(c_in: int, c_out: int) -> torch.nn.Conv2d:
+        return torch.nn.Conv2d(c_in, c_out, 3, 1, 1)
+
+    act = torch.nn.LeakyReLU(0.2)
+    trunk = torch.nn.Sequential(*(RRDB(feat, grow) for _ in range(blocks)), conv(feat, feat))
+    ups = [m for _ in range(stages) for m in (torch.nn.Upsample(scale_factor=2), conv(feat, feat), act)]
+    return torch.nn.Sequential(conv(channels, feat), _Skip(trunk), *ups, conv(feat, feat), act, conv(feat, 3)).eval()
+
+
+def _old_keys(net: torch.nn.Sequential) -> dict[str, torch.Tensor]:
+    """Its state dict in the files: `model.1.sub.0.RDB1.conv1.0.weight`."""
+    rename = functools.partial(re.sub, r"\.rdb(\d)\.conv(\d)\.", r".RDB\1.conv\2.0.")
+    return {f"model.{rename(k)}": v for k, v in net.state_dict().items()}
 
 
 def _check(m: restoration.RestorationModel, net: torch.nn.Module, scale: int) -> None:
@@ -51,14 +65,56 @@ def _check(m: restoration.RestorationModel, net: torch.nn.Module, scale: int) ->
     assert m.scale == scale
 
 
-def test_old_esrgan_keys(tmp_path: Path) -> None:
+@pytest.mark.parametrize("stages", [0, 1, 2, 3])
+def test_old_esrgan_files(tmp_path: Path, stages: int) -> None:
+    """1x, 2x, 4x and 8x files of the community (`model.N` keys)."""
     torch.manual_seed(0)
-    net = RRDBNet(num_in_ch=3, num_out_ch=3, scale=4, num_feat=64, num_block=2, num_grow_ch=32).eval()
-    torch.save(_old_esrgan_keys(net.state_dict(), 2), tmp_path / "4x-community.pth")
-    assert _checkpoint_family(tmp_path / "4x-community.pth") == "realesrgan"
-    m = restoration.load(tmp_path / "4x-community.pth", mode="portable", device="cpu", dtype="float32")
-    assert m.variant.id == "realesrgan-x4plus"
-    _check(m, net, 4)
+    net = _old_esrgan(stages)
+    path = tmp_path / "community.pth"
+    torch.save(_old_keys(net), path)
+    assert _checkpoint_family(path) == "realesrgan"
+    m = restoration.load(path, mode="portable", device="cpu", dtype="float32")
+    assert m.variant.id == ("realesrgan-x2plus" if stages == 1 else "realesrgan-x4plus")
+    _check(m, net, 2**stages)
+
+
+def test_old_esrgan_file_with_unshuffled_input(tmp_path: Path) -> None:
+    torch.manual_seed(0)
+    net = _old_esrgan(2, channels=12)
+    torch.save(_old_keys(net), tmp_path / "2x.pth")
+    m = restoration.load(tmp_path / "2x.pth", mode="portable", device="cpu", dtype="float32")
+    _check(m, torch.nn.Sequential(torch.nn.PixelUnshuffle(2), net), 2)
+    assert m(synthetic_image(17, 23, torch.device("cpu"))).image.shape == (1, 3, 34, 46)
+
+
+@pytest.mark.parametrize("stages", [1, 2])
+def test_bsrgan_files(tmp_path: Path, stages: int) -> None:
+    """BSRGAN, RealSR and ESRGAN's second code: `RRDB_trunk` keys, BSRGANx2 with one upsampling stage."""
+    torch.manual_seed(0)
+    net = _old_esrgan(stages)
+    ups = {f"{3 * i}.": f"upconv{i}." for i in range(1, stages + 1)}
+    names = {"0.": "conv_first.", "1.sub.2.": "trunk_conv.", **ups}
+    names |= {f"{3 * stages + 2}.": "HRconv.", f"{3 * stages + 4}.": "conv_last."}
+    sd = {}
+    for k, v in net.state_dict().items():
+        new = re.sub(r"^1\.sub\.(\d)\.rdb(\d)", r"RRDB_trunk.\1.RDB\2", k)
+        old = next((p for p in names if new.startswith(p)), "")
+        sd[f"netG.{names.get(old, '')}{new[len(old) :]}"] = v
+    torch.save({"params-ema": sd}, tmp_path / "BSRGAN.pth")
+    _check(restoration.load(tmp_path / "BSRGAN.pth", mode="portable", device="cpu", dtype="float32"), net, 2**stages)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("stages", [0, 1, 3])
+def test_esrgan_files_on_the_kernels(tmp_path: Path, stages: int) -> None:
+    torch.manual_seed(0)
+    net = _old_esrgan(stages, feat=64, grow=32)
+    torch.save(_old_keys(net), tmp_path / "net.pth")
+    m = restoration.load(tmp_path / "net.pth", mode="kernels", device="cuda")
+    img = synthetic_image(64, 256, torch.device("cuda"))  # 8x: its last convs run in stripes
+    with torch.inference_mode():
+        want, got = net.cuda()(img), m._runner(img)["image"]
+    torch.testing.assert_close(got.float(), want, rtol=0, atol=5e-3 * float(want.abs().max()))
 
 
 def test_span_safetensors(tmp_path: Path) -> None:
@@ -155,6 +211,10 @@ def test_unsupported(tmp_path: Path) -> None:
     torch.save(gray.state_dict(), tmp_path / "gray.pth")
     with pytest.raises(WeightsError, match=r"output channels 1 \(fastforks: 3\).*not supported"):
         restoration.load(tmp_path / "gray.pth")
+    plus = _old_keys(_old_esrgan(2)) | {"model.1.sub.0.RDB1.conv1x1.weight": torch.zeros(8, 16, 1, 1)}
+    torch.save(plus, tmp_path / "plus.pth")
+    with pytest.raises(WeightsError, match=r"other layers \(model\.1\.sub\.0\.RDB1\.conv1x1\.weight\): not supported"):
+        restoration.load(tmp_path / "plus.pth")
     with pytest.raises(WeightsError, match="no such file"):
         restoration.load(tmp_path / "missing.pth")
 

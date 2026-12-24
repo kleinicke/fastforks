@@ -71,6 +71,8 @@
   `FASTFORKS_*` variable that is set. `fastforks bench` uses the allocator setting of the published numbers.
 - New warnings, once per process: the model returned NaN, a PIL image has a rotation that is not applied, a uint16 image
   holds only 10 or 12 bits.
+- `restoration.load(path)` and the ComfyUI Upscale node read more ESRGAN files: BSRGAN and RealSR, and 1x, 2x and 8x
+  files in the oldest layout (most community upscalers).
 - nnU-Net models trained on fold `all` and SPAN upscalers without `norm` (the default of neosr) load. LaMa takes bool
   masks. The ComfyUI edges node has the resolution and the M-LSD thresholds.
 - ComfyUI: a node asks for as much memory as its model needs. For large models it was up to 11 GB too much, which threw

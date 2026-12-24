@@ -1,5 +1,6 @@
 # Ported from XPixelGroup/BasicSR basicsr/archs/rrdbnet_arch.py (Apache-2.0, see ../LICENSE-BasicSR), the network
-# of Real-ESRGAN (xinntao/Real-ESRGAN, BSD-3-Clause, see ../LICENSE). fastforks patches: no registry, relative import.
+# of Real-ESRGAN (xinntao/Real-ESRGAN, BSD-3-Clause, see ../LICENSE). fastforks patches: no registry, relative import, any number of
+# 2x upsampling stages (`num_up`, community files) instead of two.
 import torch
 from torch import nn
 from torch.nn import functional as F
@@ -87,38 +88,37 @@ class RRDBNet(nn.Module):
             Default: 64
         num_block (int): Block number in the trunk network. Defaults: 23
         num_grow_ch (int): Channels for each growth. Default: 32.
+        num_up (int): 2x upsampling stages; with more than `scale` needs, the input is pixel-unshuffled.
     """
 
-    def __init__(self, num_in_ch, num_out_ch, scale=4, num_feat=64, num_block=23, num_grow_ch=32):
+    def __init__(self, num_in_ch, num_out_ch, scale=4, num_feat=64, num_block=23, num_grow_ch=32, num_up=2):
         super(RRDBNet, self).__init__()
         self.scale = scale
-        if scale == 2:
-            num_in_ch = num_in_ch * 4
-        elif scale == 1:
-            num_in_ch = num_in_ch * 16
+        self.unshuffle = 2**num_up // scale  # 1 for scale 4, 2 for scale 2, 4 for scale 1 with two stages
+        num_in_ch = num_in_ch * self.unshuffle**2
         self.conv_first = nn.Conv2d(num_in_ch, num_feat, 3, 1, 1)
         self.body = make_layer(RRDB, num_block, num_feat=num_feat, num_grow_ch=num_grow_ch)
         self.conv_body = nn.Conv2d(num_feat, num_feat, 3, 1, 1)
         # upsample
-        self.conv_up1 = nn.Conv2d(num_feat, num_feat, 3, 1, 1)
-        self.conv_up2 = nn.Conv2d(num_feat, num_feat, 3, 1, 1)
+        self.num_up = num_up
+        for i in range(num_up):
+            self.add_module(f"conv_up{i + 1}", nn.Conv2d(num_feat, num_feat, 3, 1, 1))
         self.conv_hr = nn.Conv2d(num_feat, num_feat, 3, 1, 1)
         self.conv_last = nn.Conv2d(num_feat, num_out_ch, 3, 1, 1)
 
         self.lrelu = nn.LeakyReLU(negative_slope=0.2, inplace=True)
 
+    def ups(self):
+        """The convolutions of the 2x upsampling stages."""
+        return [getattr(self, f"conv_up{i + 1}") for i in range(self.num_up)]
+
     def forward(self, x):
-        if self.scale == 2:
-            feat = pixel_unshuffle(x, scale=2)
-        elif self.scale == 1:
-            feat = pixel_unshuffle(x, scale=4)
-        else:
-            feat = x
+        feat = pixel_unshuffle(x, scale=self.unshuffle) if self.unshuffle > 1 else x
         feat = self.conv_first(feat)
         body_feat = self.conv_body(self.body(feat))
         feat = feat + body_feat
         # upsample
-        feat = self.lrelu(self.conv_up1(F.interpolate(feat, scale_factor=2, mode='nearest')))
-        feat = self.lrelu(self.conv_up2(F.interpolate(feat, scale_factor=2, mode='nearest')))
+        for conv in self.ups():
+            feat = self.lrelu(conv(F.interpolate(feat, scale_factor=2, mode='nearest')))
         out = self.conv_last(self.lrelu(self.conv_hr(feat)))
         return out

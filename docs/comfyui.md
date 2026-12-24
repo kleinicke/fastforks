@@ -274,8 +274,8 @@ LingBot-Depth, OMNI-DC, Any2Full); a mask or references, Inpaint (LaMa), Video m
 reference (INSID3).
 
 Upscale also lists the files in `models/upscale_models` (`file: <name>`) whose architecture fastforks reads, detected
-from the weights (`fastforks.restoration.load(path)`): ESRGAN / Real-ESRGAN (old or new key names), Compact (SRVGG),
-SPAN, SwinIR, Swin2SR, HAT, DAT, DRCT, RealPLKSR, NAFNet, Restormer. Other files are not listed; `load(path)` names
+from the weights (`fastforks.restoration.load(path)`): ESRGAN / Real-ESRGAN / BSRGAN (1x to 8x), Compact (SRVGG), SPAN,
+SwinIR, Swin2SR, HAT, DAT, DRCT, RealPLKSR, NAFNet, Restormer. Other files are not listed; `load(path)` names
 the reason.
 
 Weights and kernels already in the fastforks cache, the Hugging Face or torch hub cache are used in place; missing

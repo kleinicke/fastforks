@@ -386,7 +386,7 @@ def bench_inputs(model: RestorationModel, size: BenchSize) -> BenchInputs:
 
 list_models, model_card, _load = task_api(TASK, RestorationModel)
 
-_WRAPPERS = ("params_ema", "params", "state_dict", "model")  # BasicSR / training-framework checkpoint entries
+_WRAPPERS = ("params_ema", "params-ema", "params", "state_dict", "model", "net")  # entries of training frameworks
 
 
 def _read(path: Path) -> dict[str, torch.Tensor]:
@@ -397,7 +397,7 @@ def _read(path: Path) -> dict[str, torch.Tensor]:
         if isinstance(inner, dict):
             sd = inner
             break
-    return {k.removeprefix("module."): v for k, v in sd.items() if isinstance(v, torch.Tensor)}
+    return {k.removeprefix("module.").removeprefix("netG."): v for k, v in sd.items() if isinstance(v, torch.Tensor)}
 
 
 def _detect(sd: Mapping[str, torch.Tensor], name: str) -> tuple[ModelCard, str, dict[str, Any], dict[str, Any]]:

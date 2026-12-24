@@ -41,11 +41,11 @@ _Ups = list[tuple[Deconv, torch.Tensor]]  # each nearest 2x + conv as a transpos
 
 
 def _upsample(m: RRDBNet, feature: torch.Tensor, ups: _Ups | None = None) -> torch.Tensor:
+    y = feature
     if ups is None:
-        y = m.lrelu(m.conv_up1(F.interpolate(feature, scale_factor=2, mode="nearest")))
-        y = m.lrelu(m.conv_up2(F.interpolate(y, scale_factor=2, mode="nearest")))
+        for conv in m.ups():
+            y = m.lrelu(conv(F.interpolate(y, scale_factor=2, mode="nearest")))
     else:
-        y = feature
         for up, b in ups:
             y = up(y, b, act=LEAKY)
         return m.conv_last(cudnn_hacc.module_conv(m.conv_hr, y, act=LEAKY))
@@ -53,13 +53,14 @@ def _upsample(m: RRDBNet, feature: torch.Tensor, ups: _Ups | None = None) -> tor
 
 
 def _upsample_stripes(m: RRDBNet, feature: torch.Tensor, ups: _Ups | None = None) -> torch.Tensor:
-    """The two 2x upconvolutions and two output convolutions need just two input halo rows on either side."""
+    """Any number of 2x upconvolutions and the two output convolutions need two input halo rows on either side."""
     b, c, h, w = feature.shape
-    rows = max(1, _TAIL_TILE_BYTES // (b * c * 16 * w * feature.element_size()))
+    s = 2**m.num_up
+    rows = max(1, _TAIL_TILE_BYTES // (b * c * s * s * w * feature.element_size()))
     if rows >= h:
         return _upsample(m, feature, ups)
     out = torch.empty(
-        (b, m.conv_last.out_channels, 4 * h, 4 * w),
+        (b, m.conv_last.out_channels, s * h, s * w),
         device=feature.device,
         dtype=feature.dtype,
         memory_format=torch.channels_last,
@@ -68,7 +69,7 @@ def _upsample_stripes(m: RRDBNet, feature: torch.Tensor, ups: _Ups | None = None
         end = min(start + rows, h)
         lo, hi = max(0, start - 2), min(h, end + 2)
         tile = _upsample(m, feature[:, :, lo:hi], ups)
-        out[:, :, 4 * start : 4 * end].copy_(tile[:, :, 4 * (start - lo) : 4 * (end - lo)])
+        out[:, :, s * start : s * end].copy_(tile[:, :, s * (start - lo) : s * (end - lo)])
     return out
 
 
@@ -97,7 +98,7 @@ def _blocks(m: RRDBNet) -> _Blocks:
 def _stripe_forward(
     m: RRDBNet, x: torch.Tensor, ups: _Ups | None = None, *, blocks: _Blocks | None = None
 ) -> torch.Tensor:
-    feature = F.pixel_unshuffle(x, 4 // m.scale) if m.scale in (1, 2) else x
+    feature = F.pixel_unshuffle(x, m.unshuffle) if m.unshuffle > 1 else x
     feature = m.conv_first(feature)
     feature = _fused_trunk(m, feature, blocks) if blocks is not None else feature + m.conv_body(m.body(feature))
     return _upsample_stripes(m, feature, ups)
@@ -105,7 +106,9 @@ def _stripe_forward(
 
 def _skeleton(p: Params) -> RRDBNet:
     """The network of `p` without weights."""
-    return RRDBNet(3, 3, scale=p.scale, num_feat=p.num_feat, num_block=p.num_block, num_grow_ch=p.num_grow)
+    return RRDBNet(
+        3, 3, scale=p.scale, num_feat=p.num_feat, num_block=p.num_block, num_grow_ch=p.num_grow, num_up=p.stages
+    )
 
 
 def _network(ctx: Context) -> RRDBNet:
@@ -133,10 +136,10 @@ class Portable(TunableUpscaler[RRDBNet], Runner):
         self.net.eval().to(ctx.device, getattr(torch, ctx.dtype)).to(memory_format=self.fmt)
 
     def pad(self, x: torch.Tensor) -> tuple[torch.Tensor, Crop]:
-        """x2 / x1: reflect padding at the bottom and right to multiples of 2 / 4 (`RealESRGANer.pre_process`)."""
+        """Pixel-unshuffled input: reflect padding, bottom and right, to its multiples (`RealESRGANer.pre_process`)."""
         h, w = x.shape[-2:]
-        mod = {2: 2, 1: 4}.get(self.ctx.params.scale)
-        if mod and (h % mod or w % mod):
+        mod = self.net.unshuffle
+        if h % mod or w % mod:
             x = F.pad(x, (0, -w % mod, 0, -h % mod), mode="reflect")
         return x, Crop(0, 0, h, w)
 
@@ -232,8 +235,8 @@ class Kernels(Portable):
     """float16, channels-last, fused convolutions (`cudnn_hacc`)."""
 
     module = Runner.module  # our kernels are not exportable operators
-    _GRAPH_PIXELS = 192 * 256  # fixed: launch-bound x2 patches before pixel unshuffle
-    _GRAPH_SCALE = 2  # fixed: the x4 forwards are already GPU-bound at this size
+    # fixed: launch-bound x2 patches before pixel unshuffle; without it the forwards are GPU-bound at this size
+    _GRAPH_PIXELS = 192 * 256
 
     def __init__(self, ctx: Context) -> None:
         """Build the network and route its convolutions through `cudnn_hacc`."""
@@ -248,7 +251,7 @@ class Kernels(Portable):
         # 4 instead of 9 multiply-adds per pixel and no upsampled maps
         self.ups: _Ups = [
             (Deconv(up_deconv_weight(c.weight.detach()), (1, 1), (2, 2)), c.get_parameter("bias"))
-            for c in (self.net.conv_up1, self.net.conv_up2)
+            for c in self.net.ups()
         ]
         for m in self.net.modules():
             if isinstance(m, ResidualDenseBlock):
@@ -259,7 +262,7 @@ class Kernels(Portable):
         self._upscale_graphs = SmallShapeGraphs(
             self._upscale,
             pixels=self._GRAPH_PIXELS,
-            enabled=ctx.params.cuda_graphs and (ctx.params.scale == self._GRAPH_SCALE or sys.platform == "linux"),
+            enabled=ctx.params.cuda_graphs and (self.net.unshuffle > 1 or sys.platform == "linux"),
             capture_after=cudnn_hacc.capture_after(),
             one_shape=True,
         )
@@ -293,49 +296,59 @@ GRAPH_RUNNERS = {
     ),
 }
 
-# ESRGAN's original `model.N` layout (old-arch ESRGAN files, e.g. 4x-UltraSharp) -> BasicSR's RRDBNet names
-_OLD = {"model.0.": "conv_first.", "model.3.": "conv_up1.", "model.6.": "conv_up2.", "model.8.": "conv_hr."}
-_OLD_RDB = re.compile(r"model\.1\.sub\.(\d+)\.RDB(\d)\.conv(\d)\.0\.")
-_SCALES = {3: 4, 12: 2, 48: 1}  # conv_first input channels -> scale (x2, x1: pixel-unshuffled input)
-_VARIANTS = {4: "realesrgan-x4plus", 2: "realesrgan-x2plus"}
+_RDB = (  # the dense blocks of the older key layouts (`_named`)
+    re.compile(r"model\.1\.sub\.(\d+)\.RDB(\d)\.conv(\d)\.0\."),
+    re.compile(r"RRDB_trunk\.(\d+)\.RDB(\d)\.conv(\d)\."),
+)
+_SCALES = {4: "realesrgan-x4plus", 2: "realesrgan-x2plus"}  # scale -> the variant a file is loaded as
 
 
-def _new_keys(sd: Mapping[str, torch.Tensor]) -> dict[str, torch.Tensor]:
-    """The old ESRGAN layout under RRDBNet's keys (x4 with two upsampling convs; others keep a `model.` key)."""
-    blocks = {int(m.group(1)) for k in sd if (m := _OLD_RDB.match(k))}
-    trunk = f"model.1.sub.{len(blocks)}."
+def _named(sd: Mapping[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+    """Files of older ESRGAN code under BasicSR's names; keys of other layers stay as they are.
+
+    ESRGAN's first releases number the layers (`model.N`, most community files, e.g. 4x-UltraSharp): the upsampling
+    convs are 3, 6, ..., the output convs the last two. ESRGAN, RealSR and BSRGAN then used `RRDB_trunk`.
+    """
+    names = {"RRDB_trunk.": "body.", "trunk_conv.": "conv_body.", "HRconv.": "conv_hr."}
+    names |= {f"upconv{i}.": f"conv_up{i}." for i in (1, 2, 3)}
+    if "model.0.weight" in sd:
+        last = max(int(k.split(".")[1]) for k in sd if k.startswith("model."))
+        trunk = max(int(k.split(".")[3]) for k in sd if k.startswith("model.1.sub."))
+        names = {"model.0.": "conv_first.", f"model.1.sub.{trunk}.": "conv_body."}
+        names |= {f"model.{3 * i}.": f"conv_up{i}." for i in range(1, (last - 4) // 3 + 1)}
+        names |= {f"model.{last - 2}.": "conv_hr.", f"model.{last}.": "conv_last."}
     out = {}
     for k, v in sd.items():
-        if m := _OLD_RDB.match(k):
-            out[f"body.{m.group(1)}.rdb{m.group(2)}.conv{m.group(3)}.{k[m.end() :]}"] = v
+        if m := next((m for r in _RDB if (m := r.match(k))), None):
+            out[f"body.{m[1]}.rdb{m[2]}.conv{m[3]}.{k[m.end() :]}"] = v
             continue
-        prefix = next((p for p in (*_OLD, trunk, "model.10.") if k.startswith(p)), None)
-        name = {trunk: "conv_body.", "model.10.": "conv_last.", **_OLD}.get(prefix) if prefix else None
-        out[name + k[len(prefix) :] if name and prefix else k] = v
+        old = next((p for p in names if k.startswith(p)), "")
+        out[names.get(old, "") + k[len(old) :]] = v
     return out
 
 
 def from_checkpoint(sd: Mapping[str, torch.Tensor]) -> tuple[str, dict[str, Any], dict[str, Any]] | None:
-    """`load(path)`: an RRDBNet (Real-ESRGAN / ESRGAN; BasicSR or old `model.N` keys) as a variant, params, keys."""
-    if "model.1.sub.0.RDB1.conv1.0.weight" in sd:
-        sd = _new_keys(sd)
+    """`load(path)`: an RRDBNet (Real-ESRGAN, ESRGAN, BSRGAN, RealSR; `_named`) as a variant, params, keys."""
+    if "model.1.sub.0.RDB1.conv1.0.weight" in sd or "RRDB_trunk.0.RDB1.conv1.weight" in sd:
+        sd = _named(sd)
     elif "body.0.rdb1.conv1.weight" not in sd:
         return None
     blocks = len({k.split(".")[1] for k in sd if k.startswith("body.")})
+    stages = len({k.split(".")[0] for k in sd if k.startswith("conv_up")})
     first, grow = sd["conv_first.weight"], sd["body.0.rdb1.conv1.weight"]
-    last = sd.get("conv_last.weight")
-    problems = [
-        f"{what} {got} (fastforks: {want})"
-        for what, got, want in (("output channels", None if last is None else last.shape[0], 3),)
-        if got != want
-    ]
-    if first.shape[1] not in _SCALES:
-        problems.append(f"input channels {first.shape[1]} (fastforks: 3 for x4, 12 for x2, 48 for x1)")
-    if "conv_up2.weight" not in sd or any(k.startswith("model.") for k in sd):
-        problems.append("not two x2 upsampling stages (fastforks: x4, or x2 / x1 with a pixel-unshuffled input)")
+    unshuffle = {3: 1, 12: 2, 48: 4}.get(first.shape[1], 0)
+    params = {"stages": stages, "num_block": blocks, "num_feat": first.shape[0], "num_grow": grow.shape[0]}
+    params["scale"] = scale = 2**stages // unshuffle if unshuffle else 0
+    problems = []
+    if not scale:
+        problems.append(f"input channels {first.shape[1]} with {stages} x2 upsampling stages")
+    if (last := sd.get("conv_last.weight")) is None or last.shape[0] != 3:  # noqa: PLR2004 - RGB
+        problems.append(f"output channels {None if last is None else last.shape[0]} (fastforks: 3)")
+    with torch.device("meta"):
+        other = sorted(sd.keys() ^ _skeleton(Params(**params, cuda_graphs=False)).state_dict().keys()) if scale else []
+    if other:
+        problems.append(f"other layers ({', '.join(other[:3])}{', ...' if len(other) > 3 else ''})")  # noqa: PLR2004
     if problems:
         msg = f"RRDBNet (ESRGAN) checkpoint with {', '.join(problems)}: not supported"
         raise WeightsError(msg)
-    scale = _SCALES[first.shape[1]]
-    params = {"scale": scale, "num_block": blocks, "num_feat": first.shape[0], "num_grow": grow.shape[0]}
-    return _VARIANTS.get(scale, "realesrgan-x4plus"), params, dict(sd)
+    return _SCALES.get(scale, "realesrgan-x4plus"), params, dict(sd)

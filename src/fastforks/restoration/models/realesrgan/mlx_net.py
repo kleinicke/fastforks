@@ -98,7 +98,7 @@ def _steps(dtype: mx.Dtype) -> dict[str, Callable[..., Any]]:
 
 
 class Network:
-    """`RRDBNet.forward`: `[B, 3, H, W]` float32 in `[0, 1]` (padded as `Portable.pad`) -> `[B, 3, 4H', 4W']`."""
+    """`RRDBNet.forward`: `[B, 3, H, W]` float32 in `[0, 1]` (padded as `Portable.pad`) -> `[B, 3, sH, sW]`."""
 
     def __init__(self, net: RRDBNet, dtype: str, *, kernels: bool) -> None:
         """The arrays of `net` (float32, or the meta skeleton on a cache hit) in `dtype`."""
@@ -114,8 +114,9 @@ class Network:
             for b in net.body
         ]
         self.body_conv = c(net.conv_body)
-        self.tail_p = {"up1": c(net.conv_up1), "up2": c(net.conv_up2), "hr": c(net.conv_hr), "last": c(net.conv_last)}
-        self.unshuffle = {2: 2, 1: 4}.get(int(net.scale))
+        self.ups = [c(conv) for conv in net.ups()]
+        self.tail_p = {"hr": c(net.conv_hr), "last": c(net.conv_last)}
+        self.unshuffle = int(net.unshuffle)
         self.feat = int(net.conv_hr.in_channels)
 
     @staticmethod
@@ -153,10 +154,10 @@ class Network:
         p = self.tail_p
 
         def tail(t: mx.array) -> mx.array:  # each conv its own step: their Winograd transforms are not all held
-            return conv(hr(up(up(t, p["up1"]), p["up2"]), p["hr"]), p["last"])
+            return conv(hr(functools.reduce(up, self.ups, t), p["hr"]), p["last"])
 
         y = x.transpose(0, 2, 3, 1).astype(self.dtype)
-        if self.unshuffle:
+        if self.unshuffle > 1:
             y = unshuffle(y, self.unshuffle)
         f = conv(y, self.first)
         y = f
@@ -170,8 +171,9 @@ class Network:
             y = rrdb(y, block)
         y = cnn.conv(y, self.body_conv, residual=f)  # inside the last step's pipeline: one small conv
         b, _, w, _ = y.shape
-        row = b * self.feat * 16 * w * self.dtype.size
-        out = swin.bands(tail, y, scale=4, halo=2, row_bytes=row, limit=TAIL_BAND_BYTES)
+        s = 2 ** len(self.ups)
+        row = b * self.feat * s * s * w * self.dtype.size
+        out = swin.bands(tail, y, scale=s, halo=2, row_bytes=row, limit=TAIL_BAND_BYTES)
         return out.transpose(0, 3, 1, 2).astype(mx.float32)
 
     def __call__(self, x: mx.array) -> mx.array:
