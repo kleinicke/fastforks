@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import itertools
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -135,6 +136,21 @@ def test_a_frame_array_runs_the_detector_per_batch_size_frames() -> None:
     batched = track_objects(video, detector, batch_size=2)
     assert calls == [(2, 4, 6, 3), (2, 4, 6, 3), (1, 4, 6, 3)]
     assert [t.ids.tolist() for t in batched] == [t.ids.tolist() for t in per_frame] == [[1]] * 5
+
+
+def test_a_folder_of_frames(tmp_path: Path) -> None:
+    for t in range(3):
+        (tmp_path / f"{t}.png").touch()
+    seen = []
+
+    def detector(frame: str) -> np.ndarray:
+        seen.append(Path(frame).name)
+        return np.array([[100.0, 100.0, 140.0, 200.0, 0.9]])
+
+    assert [t.ids.tolist() for t in track_objects(tmp_path, detector)] == [[1]] * 3
+    assert seen == ["0.png", "1.png", "2.png"]
+    with pytest.raises(InputError, match="ffmpeg"):
+        track_objects("clip.mp4", detector)
 
 
 def test_low_score_detections_extend_tracks() -> None:

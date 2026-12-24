@@ -22,6 +22,7 @@ import numpy as np
 
 from fastforks._core import arrays
 from fastforks._core.errors import InputError
+from fastforks._core.image import video_frames
 from fastforks._core.lazy import lazy
 from fastforks._core.outputs import short_repr
 from fastforks._core.sampling import grid_sample
@@ -29,12 +30,11 @@ from fastforks._core.upload import to_device
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Sequence
-    from pathlib import Path
 
     import torch
     import torch.nn.functional as tf
 
-    from fastforks._core.image import ImageLike
+    from fastforks._core.image import ImageLike, VideoLike
     from fastforks.detection._api import DetectionModel
     from fastforks.flow._api import FlowModel
     from fastforks.promptable_segmentation._api import PromptableSegmentationModel
@@ -77,7 +77,7 @@ class RemovedVideo:
 
 
 def remove_objects(  # noqa: PLR0913 - the video, the prompt kinds and the models
-    frames: Sequence[ImageLike] | np.ndarray | torch.Tensor | str | Path,
+    frames: VideoLike,
     masks: torch.Tensor | np.ndarray | None = None,
     *,
     text: str | Sequence[str] | None = None,
@@ -144,7 +144,6 @@ def remove_objects(  # noqa: PLR0913 - the video, the prompt kinds and the model
     from fastforks import flow as flow_task  # noqa: PLC0415 - the task modules, loaded when called
     from fastforks import restoration  # noqa: PLC0415
     from fastforks.depth._api import Clip  # noqa: PLC0415 - the frame loader of `DepthModel.video`
-    from fastforks.flow.stabilize import _frames  # noqa: PLC0415
 
     prompts = {"masks": masks, "text": text, "boxes": boxes, "points": points}
     given = [(k, v) for k, v in prompts.items() if v is not None]
@@ -154,7 +153,7 @@ def remove_objects(  # noqa: PLR0913 - the video, the prompt kinds and the model
     if dilate < 0:
         msg = f"dilate must be >= 0 pixels, got {dilate}"
         raise InputError(msg)
-    frames = _frames(frames)
+    frames = video_frames(frames)
     if len(frames) < 2:  # noqa: PLR2004
         msg = f"remove_objects needs a video of at least 2 frames, got {len(frames)}"
         raise InputError(msg)

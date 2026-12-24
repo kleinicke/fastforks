@@ -12,10 +12,10 @@ from __future__ import annotations
 import math
 import warnings
 from dataclasses import dataclass
-from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
 from fastforks._core.errors import InputError
+from fastforks._core.image import VideoLike, video_frames
 from fastforks._core.lazy import lazy
 from fastforks._core.outputs import short_repr
 from fastforks._core.sampling import grid_sample
@@ -23,13 +23,9 @@ from fastforks.matching.homography import estimate_homography
 from fastforks.tracking.filters import smooth_path
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
-
-    import numpy as np
     import torch
     import torch.nn.functional as tf
 
-    from fastforks._core.image import ImageLike
     from fastforks.depth._api import Clip
     from fastforks.flow._api import FlowModel
 else:
@@ -78,7 +74,7 @@ class StabilizedVideo:
 
 
 def stabilize(  # noqa: PLR0913 - the video and the options
-    frames: Sequence[ImageLike] | np.ndarray | torch.Tensor | str | Path,
+    frames: VideoLike,
     *,
     smoothing: float = 15.0,
     max_crop: float | None = 0.1,
@@ -132,7 +128,7 @@ def stabilize(  # noqa: PLR0913 - the video and the options
         msg = f"motion must be 'similarity', 'affine' or 'homography', got {motion!r}"
         raise InputError(msg)
     model = task.load(flow, mode=mode, device=device) if isinstance(flow, str) else flow
-    clip = Clip(_frames(frames), model.device)
+    clip = Clip(video_frames(frames), model.device)
     if clip.shape[0] < 2:  # noqa: PLR2004
         msg = f"a video needs at least 2 frames, got {clip.shape[0]}"
         raise InputError(msg)
@@ -157,20 +153,6 @@ def stabilize(  # noqa: PLR0913 - the video and the options
     pixels = centre.inverse() @ torch.stack((warp, path, smoothed)) @ centre
     out, mask = _render(clip, pixels[0])
     return StabilizedVideo(out, mask, _normalise(pixels[0]), pixels[1], pixels[2], zoom, inliers.float())
-
-
-def _frames(
-    frames: Sequence[ImageLike] | np.ndarray | torch.Tensor | str | Path,
-) -> Sequence[ImageLike] | np.ndarray | torch.Tensor:
-    if isinstance(frames, (str, Path)) and Path(frames).is_dir():
-        from fastforks.matching.sfm import IMAGE_SUFFIXES  # noqa: PLC0415 - heavy module, only for folders
-
-        root = Path(frames)
-        return sorted(str(p) for p in root.iterdir() if p.suffix.lower() in IMAGE_SUFFIXES and p.is_file())
-    if isinstance(frames, (str, Path, bytes)) or not hasattr(frames, "__len__") or len(frames) == 0:
-        msg = f"frames must be a list of frames, a [T, ...] batch or a folder of images, got {frames!r:.80}"
-        raise InputError(msg)
-    return frames
 
 
 def _shift(x: float, y: float) -> torch.Tensor:

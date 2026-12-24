@@ -16,7 +16,7 @@ from fastforks._core.api import task_api
 from fastforks._core.arguments import typo_checked_load
 from fastforks._core.bench import BenchInputs, BenchSize, input_device, synthetic_image
 from fastforks._core.errors import InputError, ModelNotFoundError
-from fastforks._core.image import ImageLike, is_batch, to_rgb_batch
+from fastforks._core.image import ImageLike, VideoLike, is_batch, to_rgb_batch, video_frames
 from fastforks._core.instances import Instances
 from fastforks._core.lazy import lazy
 from fastforks._core.model import Backend, Dtype, ModeArg
@@ -449,7 +449,7 @@ class PromptableSegmentationModel(core.Model):
 
     def get_video_embeddings(
         self,
-        frames: Sequence[ImageLike] | np.ndarray | torch.Tensor,
+        frames: VideoLike,
         *,
         prompts: Literal["spatial", "text"] = "spatial",
     ) -> VideoEmbeddings:
@@ -478,7 +478,7 @@ class PromptableSegmentationModel(core.Model):
         return VideoEmbeddings(features, size, self.variant.ref, self.backend, prompts, self.options)
 
     def _video_frames(
-        self, frames: Sequence[ImageLike] | np.ndarray | torch.Tensor | VideoEmbeddings, *, text: bool = False
+        self, frames: VideoLike | VideoEmbeddings, *, text: bool = False
     ) -> tuple[Callable[[int], torch.Tensor], int, tuple[int, int]]:
         if isinstance(frames, VideoEmbeddings):
             if (
@@ -496,13 +496,8 @@ class PromptableSegmentationModel(core.Model):
                 msg = "video embeddings contain no frames"
                 raise InputError(msg)
             return StoredVideoFrames(frames.features, self._runner.ctx.device), len(frames), frames.image_size
-        if isinstance(frames, str | bytes) or not hasattr(frames, "__len__") or not hasattr(frames, "__getitem__"):
-            msg = f"frames must be a sequence of frames or a [T, ...] frame batch, got {type(frames).__name__}"
-            raise InputError(msg)
+        frames = video_frames(frames)
         n = len(frames)
-        if n == 0:
-            msg = "video has no frames"
-            raise InputError(msg)
         first = self._frame(frames, 0, keep_uint8=self._runner.uint8_input)
         size = (int(first.shape[-2]), int(first.shape[-1]))
 
@@ -517,7 +512,7 @@ class PromptableSegmentationModel(core.Model):
 
     def video(
         self,
-        frames: Sequence[ImageLike] | np.ndarray | torch.Tensor | VideoEmbeddings,
+        frames: VideoLike | VideoEmbeddings,
         *,
         input_points: PromptLike | None = None,
         input_labels: PromptLike | None = None,
@@ -531,7 +526,7 @@ class PromptableSegmentationModel(core.Model):
 
         Args:
             frames: The frames in order: a sequence of images (paths, PIL, numpy HWC, torch CHW; one size), or a
-                `[T, H, W, 3]` numpy / `[T, 3, H, W]` torch batch.
+                `[T, H, W, 3]` numpy / `[T, 3, H, W]` torch batch, or a folder of images.
             input_points: `[P, N, 2]` (or `[N, 2]`) point `(x, y)` in pixels of frame 0.
             input_labels: `[P, N]` (or `[N]`) point labels: 1 foreground, 0 background, -1 padding.
             input_boxes: `[P, 4]` (or `[4]`) box `(x0, y0, x1, y1)` in pixels of frame 0.
@@ -812,7 +807,7 @@ class ConceptSegmentationModel(PromptableSegmentationModel):
 
     def concept_video(
         self,
-        frames: Sequence[ImageLike] | np.ndarray | torch.Tensor | VideoEmbeddings,
+        frames: VideoLike | VideoEmbeddings,
         *,
         text: str,
         max_objects: int = 16,

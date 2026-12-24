@@ -15,7 +15,7 @@ from fastforks._core import runner as _core_runner
 from fastforks._core.api import task_api
 from fastforks._core.bench import BenchInputs, BenchSize, input_device, synthetic_image
 from fastforks._core.errors import InputError
-from fastforks._core.image import ImageLike, is_batch, to_rgb_batch, unbatch
+from fastforks._core.image import ImageLike, VideoLike, is_batch, to_rgb_batch, unbatch, video_frames
 from fastforks._core.lazy import lazy
 from fastforks._core.model import Backend
 from fastforks._core.netsize import check_network_size
@@ -252,17 +252,16 @@ class FeaturesModel(core.Model):
         )
         return self._features(out, image, idx, hw)
 
-    def video(
-        self, frames: Sequence[ImageLike] | np.ndarray | torch.Tensor, *, size: Size = None, layers: Layers = ()
-    ) -> FeaturesResult:
+    def video(self, frames: VideoLike, *, size: Size = None, layers: Layers = ()) -> FeaturesResult:
         """Features of one clip (video encoders such as V-JEPA 2).
 
         The frames are resized (never cropped) like a single image and normalised; the clip's tokens are the
         `(T / tubelet, h, w)` grid, frame by frame (`FeaturesResult.grid_t`), with no prefix token.
 
         Args:
-            frames: The frames in time order: a sequence of images (paths, PIL, numpy HWC, torch CHW; one size) or a
-                `[T, H, W, 3]` / `[T, 3, H, W]` batch. `T` must be a multiple of the model's `tubelet` (2).
+            frames: The frames in time order: a sequence of images (paths, PIL, numpy HWC, torch CHW; one size), a
+                `[T, H, W, 3]` / `[T, 3, H, W]` batch or a folder of images. `T` must be a multiple of the model's
+                `tubelet` (2).
             size: As in a call (`None`: each side rounded to the nearest multiple of `stride`).
             layers: As in a call.
 
@@ -281,18 +280,12 @@ class FeaturesModel(core.Model):
             raise InputError(msg)
         if hasattr(frames, "ndim"):  # a numpy or torch frame batch
             x = to_rgb_batch(cast("torch.Tensor", frames), self._device)
-        elif isinstance(frames, str | bytes) or not hasattr(frames, "__len__"):
-            msg = f"frames must be a sequence of frames or a [T, ...] frame batch, got {type(frames).__name__}"
-            raise InputError(msg)
         else:
-            parts = [to_rgb_batch(f, self._device) for f in frames]
+            parts = [to_rgb_batch(f, self._device) for f in video_frames(frames)]
             for t, f in enumerate(parts):
                 if f.shape[0] != 1 or f.shape[-2:] != parts[0].shape[-2:]:
                     msg = f"video frame {t} has shape {tuple(f.shape)}; frames must be single images of one size"
                     raise InputError(msg)
-            if not parts:
-                msg = f"{self.variant.ref}: a clip has a multiple of {r.tubelet} frames, got 0"
-                raise InputError(msg)
             # an array (MLX) runner's frames are NumPy where the types say torch
             joined: Any = np.concatenate(parts) if isinstance(parts[0], np.ndarray) else torch.cat(parts)
             x = joined

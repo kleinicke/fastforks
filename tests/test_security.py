@@ -20,7 +20,7 @@ import pytest
 from fastforks._core import checkpoint, files, kernels
 from fastforks._core.errors import KernelUnavailableError, WeightsDownloadError, WeightsError
 from fastforks._core.files import FileSpec
-from fastforks._core.redirects import HttpsRedirects
+from fastforks._core.transfer import HttpsRedirects
 
 needs_non_root = pytest.mark.skipif(
     hasattr(os, "geteuid") and os.geteuid() == 0, reason="permission checks do not apply to root"

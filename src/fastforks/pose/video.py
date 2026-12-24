@@ -31,7 +31,7 @@ if TYPE_CHECKING:
 
     import torch
 
-    from fastforks._core.image import ImageLike
+    from fastforks._core.image import VideoLike
     from fastforks.detection._api import DetectionModel
     from fastforks.pose._api import PoseModel
 else:
@@ -156,7 +156,7 @@ def _flat(xy: Any, c: Any, threshold: float) -> list[float]:  # noqa: ANN401 - t
 
 
 def track_poses(  # noqa: PLR0913 - the video, the two models, the smoothing and the tracker
-    frames: Sequence[ImageLike] | np.ndarray | torch.Tensor | str | Path,
+    frames: VideoLike,
     *,
     detector: str | DetectionModel = "rtmdet-m-person",
     model: str | PoseModel = "rtmpose-m",

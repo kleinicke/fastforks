@@ -17,7 +17,7 @@ import numpy as np
 
 from fastforks._core import arrays
 from fastforks._core.errors import InputError
-from fastforks._core.image import _as_tensor, _is_pil, image_size, is_batch, is_url
+from fastforks._core.image import _as_tensor, _is_pil, image_size, is_batch, is_url, natural_key
 from fastforks._core.io import atomic_write, write_map
 from fastforks._core.lazy import lazy
 from fastforks._core.pipeline import Done, OnError, Pipeline, default_prefetch, default_workers
@@ -58,7 +58,6 @@ Images: TypeAlias = "str | os.PathLike[str] | Iterable[ImageLike] | np.ndarray |
 IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".bmp", ".webp", ".tif", ".tiff", ".ppm", ".pgm")
 """Files a directory given to `run_many` contributes (case-insensitive)."""
 _MAGIC = re.compile(r"[*?[]")
-_DIGITS = re.compile(r"(\d+)")
 _FORMATS = (".tif", ".tiff", ".npy", ".pfm", ".png")
 _BATCH = 4
 
@@ -69,11 +68,6 @@ class _Pair:
     left: ImageLike
     right: ImageLike
     out: Path | None
-
-
-def natural_key(text: str) -> tuple[list[int | str], str]:
-    """Sort key that orders the digit runs numerically: `frame_2` before `frame_10`."""
-    return [int(t) if t.isdigit() else t.casefold() for t in _DIGITS.split(text)], text
 
 
 def _stem(img: str | os.PathLike[str]) -> str:

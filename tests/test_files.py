@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 
 from fastforks import WeightsDownloadError, WeightsHashError
-from fastforks._core import files
+from fastforks._core import files, transfer
 from fastforks._core.files import FileSpec, locate
 
 ENV = "FF_TEST_PATH"
@@ -682,6 +682,61 @@ def test_http_responses_are_closed(tmp_path, monkeypatch):
         server.shutdown()
         server.server_close()
     assert not [u.exc_value for u in unraisable]
+
+
+class _Flaky(http.server.BaseHTTPRequestHandler):
+    """Serves `data`; the first answers follow `plan`: "busy" = 503, "cut" = half of what was asked for, then closed."""
+
+    data = bytes(range(256)) * 40
+    plan: list[str]
+    ranges: list[str | None]
+    resumes: bool
+
+    def do_GET(self):
+        self.ranges.append(self.headers.get("Range"))
+        step = self.plan.pop(0) if self.plan else "all"
+        if step == "busy":
+            self.send_error(503)
+            return
+        start = int((self.ranges[-1] or "bytes=0-")[6:-1]) if self.resumes else 0
+        body = self.data[start:]
+        self.send_response(206 if start else 200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body[: len(body) // 2] if step == "cut" else body)
+
+    def log_message(self, format: str, *args: object) -> None:  # noqa: A002 - http.server API
+        pass
+
+
+@pytest.mark.parametrize(
+    ("plan", "resumes", "ranges"),
+    [
+        (["cut", "cut"], True, [None, "bytes=5120-", "bytes=7680-"]),
+        (["cut", "busy"], False, [None, "bytes=5120-", "bytes=5120-"]),  # the server sends everything again
+        (["busy"], True, [None, None]),
+        (["busy"] * 9, True, [None] * 4),  # gives up
+        (["cut"] + ["busy"] * 9, True, [None] + ["bytes=5120-"] * 4),
+    ],
+)
+def test_dropped_downloads_are_resumed(plan, resumes, ranges, tmp_path, monkeypatch):
+    monkeypatch.setattr(transfer, "RETRY_WAIT_S", (0.0,) * 3)
+    handler = type("H", (_Flaky,), {"plan": list(plan), "ranges": [], "resumes": resumes})
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url, out = f"http://127.0.0.1:{server.server_address[1]}/w.bin", tmp_path / "w.bin"
+    try:
+        if len(plan) > 3:
+            with pytest.raises(WeightsDownloadError, match="503"):
+                files.download(url, out, spec_for(handler.data))
+            assert not out.exists()
+        else:
+            files.download(url, out, spec_for(handler.data))
+            assert out.read_bytes() == handler.data
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert handler.ranges == ranges
 
 
 def _hf_snapshot(hub, rev: str, data: bytes):

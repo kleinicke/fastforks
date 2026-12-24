@@ -26,11 +26,10 @@ from fastforks.detection._video import as_frames, clip_boxes, input_device, name
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
-    from pathlib import Path
 
     import torch
 
-    from fastforks._core.image import ImageLike
+    from fastforks._core.image import VideoLike
     from fastforks.detection._api import DetectionModel
     from fastforks.detection._tracks import ObjectTracks
     from fastforks.promptable_segmentation._api import PromptableSegmentationModel
@@ -76,7 +75,7 @@ class VideoInstances:
 
 
 def segment_instances(  # noqa: PLR0913 - the video, the prompt, the two models and the tracker
-    frames: Sequence[ImageLike] | np.ndarray | torch.Tensor | str | Path,
+    frames: VideoLike,
     text: str | Sequence[str],
     *,
     detector: str | DetectionModel = "grounding-dino-tiny",

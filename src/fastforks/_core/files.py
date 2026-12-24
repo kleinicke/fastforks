@@ -70,6 +70,8 @@ from fastforks._core.errors import OptionsError, WeightsDownloadError, WeightsHa
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterator, Sequence
 
+    from fastforks._core.transfer import Download
+
 log = logging.getLogger(__name__)
 
 _CHUNK = 1 << 22
@@ -182,7 +184,7 @@ def _opener() -> urllib.request.OpenerDirector:
     """The download opener, built on first use: building it loads the system certificates (~12 ms of an import)."""
     import urllib.request  # noqa: PLC0415 - downloads only (http.client, email and ssl: ~7 ms of an import)
 
-    from fastforks._core.redirects import HttpsRedirects  # noqa: PLC0415 - imports urllib.request
+    from fastforks._core.transfer import HttpsRedirects  # noqa: PLC0415 - imports urllib.request
 
     return urllib.request.build_opener(HttpsRedirects)
 
@@ -670,7 +672,7 @@ def _check_space(directory: Path, n: int | None) -> None:
         raise OSError(errno.ENOSPC, msg)
 
 
-def _copy(src: IO[bytes], out: Path, limit: int | None, what: str, progress: _Progress | None = None) -> str:
+def _copy(src: IO[bytes] | Download, out: Path, limit: int | None, what: str, progress: _Progress | None = None) -> str:
     """Stream `src` into `out`, at most `limit` bytes; returns the SHA-256 of the bytes."""
     h, n = hashlib.sha256(), 0
     with out.open("wb") as f:
@@ -731,22 +733,16 @@ def _ping(url: str) -> None:
 
 def _fetch(url: str, out: Path, limit: int | None, total: int | None) -> str:
     """Stream `url` into `out`, at most `limit` bytes (`total`: the recorded size); returns the SHA-256 of the bytes."""
-    try:
-        resp = _opener().open(_request(url), timeout=60)
-    except urllib.error.HTTPError as e:
-        # The error holds its response (also one ending a redirect chain) open; the exception often lives on in a
-        # reference cycle (a skipped test, the mirror fallback), and gc may then finalize the socket first:
-        # "ResourceWarning: unclosed <ssl.SSLSocket [closed]>". Redirect responses are closed by urllib itself.
-        e.close()
-        raise
-    with resp:
-        return _copy(resp, out, limit, url, _Progress(url, total or _content_length(resp)))
+    from fastforks._core.transfer import Download  # noqa: PLC0415 - downloads only
 
+    def get(start: int) -> IO[bytes]:
+        req = _request(url)
+        if start:
+            req.add_header("Range", f"bytes={start}-")
+        return _opener().open(req, timeout=60)
 
-def _content_length(resp: IO[bytes]) -> int | None:
-    """The response's `Content-Length` (for the progress of a file without a recorded size), None if not sent."""
-    value = getattr(resp, "headers", {}).get("Content-Length")
-    return int(value) if value and value.isdigit() else None
+    with contextlib.closing(Download(url, get)) as src:
+        return _copy(src, out, limit, url, _Progress(url, total or src.size))
 
 
 def _place(part: Path, digest: str, spec: FileSpec, dest: Path, url: str) -> None:

@@ -92,7 +92,7 @@ models differ in the camera: `metric3d-vit-large` and `da3metric-large` need the
 too small for a real camera), `unidepth-v2-vitl14`, `unik3d-vitl`, `depth-pro` and MoGe estimate the camera (given
 `intrinsics=` replace `fx`) and return it as `result.intrinsics`, `zoedepth-nk` takes none. `fastforks info MODEL` shows `kind`.
 
-Video depth: `depth.load("video-depth-anything-s").video(frames)` takes the frames of one clip (a list of images or a `[T, H, W, 3]` array)
+Video depth: `depth.load("video-depth-anything-s").video(frames)` takes the frames of one clip (a list of images, a `[T, H, W, 3]` array or a folder)
 and returns `[T, H, W]` maps that are consistent over time. Calling the model itself with a list or batch treats every
 frame as an independent image (flicker; the call warns for a video model).
 
@@ -800,6 +800,18 @@ result.save("disparity.tif", bits=10)  # 7-10x smaller than raw, error <= 0.05 %
 
 ## Video and repeated sizes
 
+Every video method takes the frames as a list of images, a `[T, H, W, 3]` / `[T, 3, H, W]` batch or a folder of images
+(in natural order). Video files are not decoded: extract them with `ffmpeg -i clip.mp4 frames/%05d.png`, or read them
+with OpenCV, whose frames are BGR:
+
+```python
+import cv2
+
+video, frames = cv2.VideoCapture("clip.mp4"), []
+while (read := video.read())[0]:
+    frames.append(read[1][..., ::-1])  # BGR -> RGB
+```
+
 On CUDA, small models spend more time launching GPU work from Python than computing. When you call a model
 repeatedly with the same input size, FastForks records that work once as a CUDA graph and replays it. Small detectors,
 classifiers and encoders often run 2 to 3 times faster this way, with the same outputs.
@@ -869,8 +881,7 @@ turns the outlier search off. A text model (`siglip2-b16-256-text`, `clip-b16-op
 
 Three pipelines share one first stage: a detector in every frame, then ByteTrack, which gives every object an id that
 stays the same across frames. `score_threshold` starts and extends tracks; weaker detections (down to 0.1) only extend
-existing ones. Frames are a folder of images (natural order), a list or a `[T, H, W, 3]` / `[T, 3, H, W]` batch;
-video files are not decoded (`ffmpeg -i clip.mp4 frames/%05d.png`).
+existing ones. The frames are given [as for every video method](#video-and-repeated-sizes).
 
 ```python
 from fastforks import pose, promptable_segmentation

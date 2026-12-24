@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import functools
 import http.server
+import importlib
 import struct
 import threading
+import types
 import warnings
 import zlib
 
@@ -15,7 +17,7 @@ from PIL import Image
 import fastforks
 from fastforks import InputError
 from fastforks._core import image as image_mod
-from fastforks._core.image import interleaved, to_rgb_batch, unbatch
+from fastforks._core.image import interleaved, to_rgb_batch, unbatch, video_frames
 from fastforks._core.upload import device_tensor, to_host
 from fastforks.stereo import pipeline
 
@@ -484,3 +486,44 @@ def test_integer_conversion_matches_interleaved_division(device: str, dtype: typ
         got = to_rgb_batch(source, target)
         assert got.is_contiguous()
         torch.testing.assert_close(got, expected, rtol=0, atol=0)
+
+
+def test_video_frames(tmp_path):
+    clip = np.zeros((3, 2, 4, 3), np.uint8)
+    assert video_frames(clip) is clip
+    for name in ("f_10.png", "f_2.PNG", "f_1.tif", "notes.txt"):
+        (tmp_path / name).touch()
+    assert [p.rsplit("f_")[-1] for p in video_frames(tmp_path)] == ["1.tif", "2.PNG", "10.png"]
+    (tmp_path / "empty").mkdir()
+    for bad, match in (
+        ("clip.mp4", r"ffmpeg -i clip\.mp4"),
+        (tmp_path / "empty", "has no frames"),
+        ([], "video has no frames"),
+        (b"mp4", "got bytes"),
+        (iter([clip[0]]), "got list_iterator"),
+    ):
+        with pytest.raises(InputError, match=match):
+            video_frames(bad)
+
+
+@pytest.mark.parametrize("task", ["depth", "features", "matting", "tracking", "promptable_segmentation"])
+def test_every_video_method_names_the_ffmpeg_command(task):
+    cls = {
+        "depth": "DepthModel",
+        "features": "FeaturesModel",
+        "matting": "MattingModel",
+        "tracking": "TrackingModel",
+        "promptable_segmentation": "PromptableSegmentationModel",
+    }[task]
+    api = importlib.import_module(f"fastforks.{task}")
+    model = object.__new__(getattr(api, cls))
+    model._device = CPU
+    model._runner = types.SimpleNamespace(video=True, clip_frames=False, tubelet=2, prompts=("points",))
+    model.variant = types.SimpleNamespace(ref=task)
+    call = {
+        "matting": lambda: model.video("clip.mp4", mask=RGB[..., 0]),
+        "tracking": lambda: model("clip.mp4", [[0, 1, 1]]),
+        "promptable_segmentation": lambda: model.video("clip.mp4", input_points=[[1, 1]]),
+    }.get(task, lambda: model.video("clip.mp4"))
+    with pytest.raises(InputError, match=r"ffmpeg -i clip\.mp4"):
+        call()

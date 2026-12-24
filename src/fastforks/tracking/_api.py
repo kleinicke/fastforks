@@ -14,13 +14,13 @@ from fastforks._core import model as core
 from fastforks._core.api import task_api
 from fastforks._core.bench import BenchInputs, BenchSize, input_device, synthetic_image
 from fastforks._core.errors import InputError
-from fastforks._core.image import ImageLike, deferred_ranges
+from fastforks._core.image import VideoLike, deferred_ranges, video_frames
 from fastforks._core.lazy import lazy
 from fastforks._core.model import Backend
 from fastforks._core.outputs import NumpyOutputs
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Mapping
 
     import torch
 
@@ -32,7 +32,6 @@ else:
 __all__ = ["Backend", "TrackingModel", "TrackingResult", "list_models", "load", "model_card"]
 
 TASK = "tracking"
-VideoLike = "Sequence[ImageLike] | np.ndarray | torch.Tensor"
 BENCH_FRAMES = 24  # fixed: frames of the `fastforks bench` video
 BENCH_GRID = 16  # fixed: its queries, a 16 x 16 grid on frame 0
 
@@ -110,7 +109,7 @@ class TrackingModel(core.Model):
         height, width = resolve_size(self, height, width)
         return synthetic_video(8 * batch, height, width, self._device), grid_queries(height, width, 4, self._device)
 
-    def __call__(self, video: Sequence[ImageLike] | np.ndarray | torch.Tensor, queries: Any) -> TrackingResult:  # noqa: ANN401 - array-like
+    def __call__(self, video: VideoLike, queries: Any) -> TrackingResult:  # noqa: ANN401 - array-like
         """Track query points through a video from each query's frame on.
 
         Online models (see the card's limitations) track forward only: before a query's frame its track holds no
@@ -124,7 +123,7 @@ class TrackingModel(core.Model):
 
         Args:
             video: The frames in order: a sequence of images (paths, PIL, numpy HWC, torch CHW; one size), or a
-                `[T, H, W, 3]` numpy / `[T, 3, H, W]` torch batch.
+                `[T, H, W, 3]` numpy / `[T, 3, H, W]` torch batch, or a folder of images.
             queries: `[Q, 3]` (or `[3]`) `(t, x, y)`: the frame index of each query point and its position in pixels
                 of that frame (pixel centres at integer coordinates).
 
@@ -135,13 +134,8 @@ class TrackingModel(core.Model):
             InputError: An empty or mixed-size video, too small frames, or queries that are not `[Q, 3]`, have a
                 frame index outside the video or a non-integer one, or a position outside the frames (x and y swapped).
         """
-        if isinstance(video, str | bytes) or not hasattr(video, "__len__") or not hasattr(video, "__getitem__"):
-            msg = f"video must be a sequence of frames or a [T, ...] frame batch, got {type(video).__name__}"
-            raise InputError(msg)
+        video = video_frames(video, "video")
         n = len(video)
-        if n == 0:
-            msg = "video has no frames"
-            raise InputError(msg)
         first = self._frame(video, 0)
         size = (int(first.shape[-2]), int(first.shape[-1]))
 

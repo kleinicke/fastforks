@@ -27,6 +27,7 @@ import io
 import itertools
 import logging
 import os
+import re
 import sys
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextvars import ContextVar
@@ -53,6 +54,9 @@ ImageLike: TypeAlias = (  # a string: importing this module does not import torc
 )
 """Anything `to_rgb_batch` accepts."""
 
+VideoLike: TypeAlias = "Sequence[ImageLike] | np.ndarray | torch.Tensor | str | os.PathLike[str]"
+"""The frames of a video: a sequence of images, a `[T, H, W, 3]` / `[T, 3, H, W]` batch or a folder of images."""
+
 _INT_MAX = {"uint8": 255.0, "uint16": 65535.0}  # by dtype name (torch's without its `torch.` prefix)
 _PIL_MODES = ("L", "I;16", "I;16L", "I;16B", "RGB", "RGBA")  # read as they are
 _PIL_TO_RGB = ("P", "1", "LA")  # 8-bit or less per channel: convert("RGB") is lossless
@@ -73,6 +77,8 @@ _LOSSLESS_FIX = (
     " (HWC, uint16 or float in [0, 1])"
 )
 _RGB, _RGBA = 3, 4
+_DIGITS = re.compile(r"(\d+)")
+_FRAMES = (".png", ".jpg", ".jpeg", ".bmp", ".webp", ".tif", ".tiff")  # of a folder given as a video
 _BATCH_DIMS = 4
 _URL_TIMEOUT_S, _URL_MAX_BYTES = 30, 100 * 2**20
 _FILE = (str, os.PathLike, bytes, bytearray, io.BytesIO)  # inputs `decode_image` reads
@@ -236,6 +242,39 @@ def read_images(
         finally:  # error or abandoned loop: drop what has not started
             for f in ahead:
                 f.cancel()
+
+
+def natural_key(text: str) -> tuple[list[int | str], str]:
+    """Sort key that orders the digit runs numerically: `frame_2` before `frame_10`."""
+    return [int(t) if t.isdigit() else t.casefold() for t in _DIGITS.split(text)], text
+
+
+def video_frames(frames: object, what: str = "frames") -> Sequence[ImageLike] | np.ndarray | torch.Tensor:
+    """The frames of a video argument as an indexable sequence (a folder: its image files in natural order).
+
+    Raises:
+        InputError: A video file, a folder without images, no frames, or not a sequence.
+    """
+    if isinstance(frames, str | os.PathLike):
+        path = Path(frames)
+        if not path.is_dir():
+            msg = (
+                f"{path} is not a folder of frames: video files are not decoded (FFmpeg is LGPL); extract the frames "
+                f"first, e.g. `ffmpeg -i {path.name} frames/%05d.png`, and pass the folder"
+            )
+            raise InputError(msg)
+        files = sorted((p for p in path.iterdir() if p.suffix.lower() in _FRAMES), key=lambda p: natural_key(p.name))
+        if not files:
+            msg = f"{path} has no frames ({', '.join(_FRAMES)})"
+            raise InputError(msg)
+        return [str(p) for p in files]
+    if isinstance(frames, bytes) or not hasattr(frames, "__len__") or not hasattr(frames, "__getitem__"):
+        msg = f"{what} must be a sequence of frames, a [T, ...] batch or a folder, got {type(frames).__name__}"
+        raise InputError(msg)
+    if len(cast("Any", frames)) == 0:
+        msg = "video has no frames"
+        raise InputError(msg)
+    return cast("Any", frames)
 
 
 def _threads() -> ThreadPoolExecutor:

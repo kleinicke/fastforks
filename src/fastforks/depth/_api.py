@@ -13,7 +13,7 @@ from fastforks._core import model as core
 from fastforks._core.api import task_api
 from fastforks._core.bench import BenchInputs, BenchSize, input_device, synthetic_image
 from fastforks._core.errors import InputError
-from fastforks._core.image import ImageLike, is_batch, to_rgb_batch, to_rgb_stack
+from fastforks._core.image import ImageLike, VideoLike, is_batch, to_rgb_batch, to_rgb_stack, video_frames
 from fastforks._core.io import MAP_SUFFIXES, check_suffix, write_png_x256
 from fastforks._core.lazy import lazy
 from fastforks._core.model import Backend
@@ -272,14 +272,14 @@ class DepthModel(core.Model):
         maps = self._batched(self._runner, x, k, *(() if p is None else (p,)))
         return self._result(maps, x, k, batched=is_batch(image))
 
-    def video(self, frames: Sequence[ImageLike] | np.ndarray | torch.Tensor) -> DepthResult:
+    def video(self, frames: VideoLike) -> DepthResult:
         """Depth of every frame of one video, consistent over time (video models, e.g. Video Depth Anything).
 
         Calling a video model with a batch gives independent frames; `video` runs the frames as one clip.
 
         Args:
             frames: The frames in time order: a sequence of images (paths, PIL, numpy HWC, torch CHW; one size), or a
-                `[T, H, W, 3]` / `[T, 3, H, W]` batch.
+                `[T, H, W, 3]` / `[T, 3, H, W]` batch, or a folder of images.
 
         Returns:
             The result with maps `[T, h, w]`, frame `t` at index `t`.
@@ -296,28 +296,16 @@ class DepthModel(core.Model):
             return self._finish(self._clip_video(frames), arrays.get_outputs())
         if isinstance(frames, np.ndarray | torch.Tensor):
             x = to_rgb_batch(frames, self._device)
-        elif isinstance(frames, str | bytes) or not hasattr(frames, "__len__"):
-            msg = f"frames must be a sequence of frames or a [T, ...] frame batch, got {type(frames).__name__}"
-            raise InputError(msg)
         else:
-            if len(frames) == 0:
-                msg = "video has no frames"
-                raise InputError(msg)
-            x = to_rgb_stack(frames, self._device, _check_frames)
+            x = to_rgb_stack(cast("Sequence[ImageLike]", video_frames(frames)), self._device, _check_frames)
         self._check_size(x)
         with self._session():
             maps = self._runner(x, None)
         return self._finish(self._result(maps, x, None, batched=True), arrays.get_outputs())
 
-    def _clip_video(self, frames: Sequence[ImageLike] | np.ndarray | torch.Tensor) -> DepthResult:
+    def _clip_video(self, frames: VideoLike) -> DepthResult:
         """`video` of a `clip_frames` runner: the frames are converted and moved to the device as it asks for them."""
-        if isinstance(frames, str | bytes) or not hasattr(frames, "__len__") or not hasattr(frames, "__getitem__"):
-            msg = f"frames must be a sequence of frames or a [T, ...] frame batch, got {type(frames).__name__}"
-            raise InputError(msg)
-        if len(frames) == 0:
-            msg = "video has no frames"
-            raise InputError(msg)
-        clip = Clip(frames, self._device)
+        clip = Clip(video_frames(frames), self._device)
         self._check_size(clip.first)
         with self._session():
             maps = self._runner(cast("torch.Tensor", clip), None)  # a `clip_frames` runner reads a Clip

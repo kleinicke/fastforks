@@ -10,8 +10,10 @@ import numpy as np
 from fastforks._core import arrays
 from fastforks._core.arrays import Outputs, is_tensor
 from fastforks._core.errors import InputError
+from fastforks._core.image import video_frames
 from fastforks._core.lazy import lazy
 from fastforks.detection._tracks import LOW_SCORE, ByteTracker, ObjectTracks
+from fastforks.shared.frame_prefetch import prefetch, prefetch_tensors
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -129,9 +131,15 @@ def track_clip(  # noqa: PLR0913 - the clip, the detector and its query, the tra
     bt.outputs = outputs
     out: list[FrameTracks] = []
     n = clip.shape[0]
-    for start in range(0, n, BATCH):
-        ids = list(range(start, min(n, start + BATCH)))
-        x = clip[ids]
+    batches = [list(range(start, min(n, start + BATCH))) for start in range(0, n, BATCH)]
+
+    def load(k: int) -> Any:  # noqa: ANN401 - a tensor, or an array runner's array
+        return clip[batches[k]]
+
+    # the next frames are read while these are tracked
+    host = clip.device is arrays.HOST
+    for batch in prefetch(load, len(batches)) if host else prefetch_tensors(load, len(batches), clip.device):
+        x = batch
         if isinstance(x, np.ndarray):  # an array runner's frames `[B, 3, H, W]`: as a BHWC image batch
             x = np.ascontiguousarray(x.transpose(0, 2, 3, 1))
         found = detector(x, score_threshold=min(LOW_SCORE, score_threshold), text=text)
@@ -157,9 +165,7 @@ def track_rows(t: ObjectTracks, class_names: Sequence[str]) -> list[dict[str, An
 
 def as_frames(frames: Any) -> Any:  # noqa: ANN401 - see the pipelines' `frames`
     """A video's frames as an indexable sequence: a folder's images (natural order), a list or a `[T, ...]` batch."""
-    from fastforks.multiview._video import _frames  # noqa: PLC0415 - the frame loader of the video pipelines
-
     if (isinstance(frames, np.ndarray) or is_tensor(frames)) and frames.ndim != 4:  # noqa: PLR2004
         msg = f"a frame batch must be [T, H, W, 3] or [T, 3, H, W], got shape {tuple(frames.shape)}"
         raise InputError(msg)
-    return _frames(frames)
+    return video_frames(frames)

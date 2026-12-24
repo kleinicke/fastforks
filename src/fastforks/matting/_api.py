@@ -12,13 +12,13 @@ from fastforks._core import model as core
 from fastforks._core.api import task_api
 from fastforks._core.bench import BenchInputs, BenchSize, input_device, synthetic_image
 from fastforks._core.errors import InputError
-from fastforks._core.image import ImageLike, deferred_ranges, to_rgb_batch, unbatch
+from fastforks._core.image import ImageLike, VideoLike, deferred_ranges, to_rgb_batch, unbatch, video_frames
 from fastforks._core.lazy import lazy
 from fastforks._core.model import Backend
 from fastforks._core.outputs import MapOutputs, NumpyOutputs
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Mapping
 
     import torch
 
@@ -115,14 +115,14 @@ class MattingModel(core.Model):
         maps = unbatch(self._batched(run, x, t), image)
         return MattingResult(maps["alpha"], self.variant.ref, self.backend, self.options)
 
-    def video(self, frames: Sequence[ImageLike] | np.ndarray | torch.Tensor, *, mask: ImageLike) -> VideoMattingResult:
+    def video(self, frames: VideoLike, *, mask: ImageLike) -> VideoMattingResult:
         """Matte the object masked on the first frame through a video (models with `video`, MatAnyone).
 
         Frames are read and processed one at a time; the alpha of each frame goes to the CPU.
 
         Args:
             frames: The frames in order: a sequence of images (paths, PIL, numpy HWC, torch CHW; one size), or a
-                `[T, H, W, 3]` numpy / `[T, 3, H, W]` torch batch.
+                `[T, H, W, 3]` numpy / `[T, 3, H, W]` torch batch, or a folder of images.
             mask: The object on frame 0: a gray image of the frame size, nonzero = the object; read like `image`.
 
         Returns:
@@ -134,13 +134,8 @@ class MattingModel(core.Model):
         if not self._runner.video:
             msg = f"{self.variant.ref} does not matte video"
             raise InputError(msg)
-        if isinstance(frames, str | bytes) or not hasattr(frames, "__len__") or not hasattr(frames, "__getitem__"):
-            msg = f"frames must be a sequence of frames or a [T, ...] frame batch, got {type(frames).__name__}"
-            raise InputError(msg)
+        frames = video_frames(frames)
         n = len(frames)
-        if n == 0:
-            msg = "video has no frames"
-            raise InputError(msg)
         first = self._frame(frames, 0)
         size = (int(first.shape[-2]), int(first.shape[-1]))
 
