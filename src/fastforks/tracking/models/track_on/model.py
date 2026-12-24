@@ -18,7 +18,6 @@ import math
 from typing import TYPE_CHECKING
 
 import torch
-from torch.nn import functional as F
 
 from fastforks._core.checkpoint import check_fits
 from fastforks._core.half import half_weights
@@ -26,6 +25,7 @@ from fastforks._core.runner import host
 from fastforks._core.upload import device_tensor
 from fastforks.shared import mlx_wrap
 from fastforks.shared.bn_fold import fold_batchnorms
+from fastforks.tracking._clip import read_frames
 from fastforks.tracking._runner import Forward, Runner
 
 from .net.track_on import D, Frame, TrackOn2
@@ -37,7 +37,6 @@ if TYPE_CHECKING:
     from fastforks.tracking._runner import Context
 
 
-_COMPACT_PROFILE = ((12, 0), 20, 72)  # measured CUDA capability, support grid and memory length
 FRAME_CHUNK = 8  # fixed: memory chunking of the feature pass, not an architecture value
 MPS_FRAME_CHUNK = 4  # fixed: on MPS, 22 % less peak memory for about 1 % more time
 VIS_SHIFT = math.log(0.8 / 0.2)  # fixed: maps upstream's 0.8 visibility threshold to 0.5
@@ -116,7 +115,7 @@ def track(  # noqa: PLR0913, PLR0917 - the runner call's arguments plus params a
     with region:
         chunk = MPS_FRAME_CHUNK if dev.type == "mps" else FRAME_CHUNK
         for s in range(qt_sorted[0] if total else n, n, chunk):
-            feats = features(torch.cat([frames(t) for t in range(s, min(n, s + chunk))]))
+            feats = features(read_frames(frames, range(s, min(n, s + chunk)), net.size))
             for t, frame in enumerate(feats, s):
                 new = active
                 while new < total and qt_sorted[new] <= t:
@@ -215,6 +214,7 @@ class Kernels(Portable):
     """The fp16 pass; the ViT blocks on the flash_hacc / dpt_fused kernels."""
 
     compiled_methods = ("__call__",)  # keep the kernel checks around the full tracking call
+    _compact_history = True
     _state = torch.float16
 
     def __init__(self, ctx: Context) -> None:
@@ -225,9 +225,6 @@ class Kernels(Portable):
 
         fold_batchnorms(self.net.backbone.vit_encoder.spm)
         install(self.net)
-        # Attending only to the filled history changes the GEMMs' shapes and with them their rounding: where measured.
-        profile = (torch.cuda.get_device_capability(ctx.device), ctx.params.support_grid, ctx.params.memory)
-        self._compact_history = profile == _COMPACT_PROFILE
         # the rest of the network kept fp32 weights (requires_grad=False: no autocast weight cache), cast to fp16 by
         # every conv / Linear of every frame; stored in fp16 the outputs are bit-identical (480 x 854: 1128 -> 1101 ms)
         half_weights(self.net, channels_last=False)
@@ -246,20 +243,6 @@ class Kernels(Portable):
         from .kernels import compact_step  # noqa: PLC0415 - only the CUDA runner needs the kernel module
 
         return compact_step(self.net, q_init, mask, memory, frame)
-
-    def __call__(
-        self, frames: Callable[[int], torch.Tensor], n: int, size: tuple[int, int], queries: torch.Tensor
-    ) -> dict[str, torch.Tensor]:
-        """Tracks and visibility of the queries."""
-
-        def resized(t: int) -> torch.Tensor:
-            return F.interpolate(frames(t), self.net.size, mode="bilinear", align_corners=False)
-
-        # Reduce each large frame before concatenating the encoder batch. Track coordinates still use the input size.
-        h, w = size
-        hn, wn = self.net.size
-        source = resized if h > hn or w > wn else frames
-        return super().__call__(source, n, size, queries)
 
     def module(self) -> torch.nn.Module:
         """No exportable module: the blocks run kernel launches."""

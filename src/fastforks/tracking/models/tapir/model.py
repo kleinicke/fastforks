@@ -14,7 +14,6 @@ import contextlib
 from typing import TYPE_CHECKING
 
 import torch
-import torch.nn.functional as F
 
 from fastforks._core.checkpoint import check_fits
 from fastforks._core.half import half_weights
@@ -24,6 +23,7 @@ from fastforks.kernels import cudnn_hacc
 from fastforks.kernels.locotrack_sample import map_points, temporal_mix
 from fastforks.kernels.torch_ln import norm_rows
 from fastforks.tracking import _resnet
+from fastforks.tracking._clip import queries_per_pass, read_frames
 from fastforks.tracking._mlx import port as mlx_port
 from fastforks.tracking._runner import Forward, NoParams, Runner
 
@@ -67,9 +67,7 @@ def track(  # noqa: PLR0913, PLR0917 - the runner call's arguments plus the auto
     hires, lowres = [], []
     with region:
         for s in range(0, n, FRAME_CHUNK):
-            video = torch.cat([frames(t) for t in range(s, min(n, s + FRAME_CHUNK))])
-            if video.shape[-2:] != (SIZE, SIZE):
-                video = F.interpolate(video, (SIZE, SIZE), mode="bilinear", align_corners=False, antialias=True)
+            video = read_frames(frames, range(s, min(n, s + FRAME_CHUNK)), (SIZE, SIZE), antialias=True)
             a, b = net.frame_features(video * 2 - 1)
             hires.append(a)
             lowres.append(b)
@@ -216,12 +214,12 @@ class Kernels(Portable):
                 m.forward = _block(m)  # ty: ignore[invalid-assignment]  # per-instance override
 
     def chunks(self, n: int) -> tuple[int, int | None]:
-        """64 to 256 tracks a pass (6144 mixer rows: fastest from 24 to 96 frames), initialised 16 at a time.
+        """At most 256 tracks a pass (`queries_per_pass`: fastest from 24 to 96 frames), initialised 16 at a time.
 
         RTX 5060 Ti, 480 x 854, 256 queries, against (64, all): 24 frames 101.8 -> 90.5 ms, 48 frames 200.1 -> 190.4 ms
         (peak 489 -> 379 MiB), 96 frames 405.1 -> 399.5 ms (peak 946 -> 609 MiB).
         """
-        return max(64, min(256, 6144 // n)), 16
+        return queries_per_pass(n), 16
 
     def module(self) -> torch.nn.Module:
         """No exportable module: the mixer runs kernel launches."""

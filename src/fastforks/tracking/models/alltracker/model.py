@@ -29,6 +29,7 @@ from fastforks._core.upload import device_tensor
 from fastforks.kernels import cudnn_hacc
 from fastforks.shared import mlx_wrap
 from fastforks.tracking import _resnet
+from fastforks.tracking._clip import read_frames
 from fastforks.tracking._runner import Forward, Runner
 
 from .net.alltracker import (
@@ -185,9 +186,7 @@ def track(  # noqa: PLR0913, PLR0917 - the runner call's arguments plus params a
         chunks = []
         step = MPS_FRAME_CHUNK if queries.device.type == "mps" else FRAME_CHUNK
         for s in range(0, n, step):
-            video = torch.cat([frames(t) for t in range(s, min(n, s + step))])
-            if video.shape[-2:] != (nh, nw):
-                video = F.interpolate(video, (nh, nw), mode="bilinear", align_corners=False)
+            video = read_frames(frames, range(s, min(n, s + step)), (nh, nw))
             chunks.append(net.encode(F.pad(video, (left, right, top, bottom), mode="replicate")))
             del video
         fmaps = torch.cat(chunks)

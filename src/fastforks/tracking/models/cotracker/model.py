@@ -46,6 +46,7 @@ from fastforks.kernels import cotracker_corr, cotracker_window
 from fastforks.kernels.cudnn_hacc import route_convs
 from fastforks.shared import mlx_wrap
 from fastforks.tracking import _resnet
+from fastforks.tracking._clip import read_frames
 from fastforks.tracking._mlx import port as mlx_port
 from fastforks.tracking._runner import Forward, Runner
 
@@ -262,10 +263,7 @@ class Core:
 
 def _frames(frames: Callable[[int], torch.Tensor], a: int, b: int) -> torch.Tensor:
     """Frames `a..b-1` resized to 384 x 512 as upstream's predictor, `[b - a, 3, 384, 512]` in `[0, 1]`."""
-    video = torch.cat([frames(t) for t in range(a, b)])
-    if video.shape[-2:] != SIZE:
-        video = F.interpolate(video, SIZE, mode="bilinear", align_corners=True)
-    return video
+    return read_frames(frames, range(a, b), SIZE, align_corners=True)
 
 
 def _scale(size: tuple[int, int], device: torch.device) -> torch.Tensor:
