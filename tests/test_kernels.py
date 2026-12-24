@@ -936,33 +936,49 @@ def test_multiscale_deformable_sampling(channels):
 
 @pytest.mark.gpu
 @pytest.mark.parametrize("sampler_only", [False, True])
-def test_grounding_dino_fusion_softmax(monkeypatch, sampler_only):
-    """`msda.fusion` (float16 logits, as upstream) against float64 attention, with text and image padding."""
+def test_grounding_dino_fusion(monkeypatch, sampler_only):
+    """The fusion attention in kernels mode against transformers' formula in float64, with text and image padding."""
     if not torch.cuda.is_available():
         pytest.skip("no CUDA")
     module = importlib.import_module("fastforks.kernels.msda")
+    model = importlib.import_module("fastforks.detection.models.grounding_dino.model")
     if sampler_only:
-        from types import SimpleNamespace  # noqa: PLC0415
-
-        monkeypatch.setattr(module, "load", lambda _: SimpleNamespace(symbols={"deform_sample"}))
-    generator = torch.Generator(device="cuda").manual_seed(3)
+        monkeypatch.setattr(module, "has_fusion", lambda _: False)
+    monkeypatch.setattr(model, "_FUSION_MIN", 1)
+    torch.manual_seed(3)
     b, nv, nt, heads, d = 2, 700, 13, 4, 32
-    x = {n: torch.randn(b, nv if n in "qw" else nt, heads * d, device="cuda", generator=generator) for n in "qkvw"}
-    x["q"] *= d**-0.5
+
+    class Fusion(torch.nn.Module):
+        """`GroundingDinoBiMultiHeadAttention`'s members, the heads as wide as the model."""
+
+        num_heads, head_dim, embed_dim, scale = heads, d, heads * d, d**-0.5
+
+        def __init__(self) -> None:
+            super().__init__()
+            for name in ("vision", "text", "values_vision", "values_text"):
+                setattr(self, f"{name}_proj", torch.nn.Linear(d, heads * d))
+            self.out_vision_proj, self.out_text_proj = (torch.nn.Linear(heads * d, d) for _ in range(2))
+            for p in self.parameters():
+                p.data = torch.randn_like(p) * (p.shape[-1] ** -0.5 if p.ndim == 2 else 1)
+
+    net = Fusion().cuda().half().requires_grad_(requires_grad=False)
+    x, y = (torch.randn(b, n, d).cuda().half() for n in (nv, nt))
     text_pad = torch.zeros(b, nt, dtype=torch.bool, device="cuda")
     text_pad[0, 10:] = True
     image_pad = torch.zeros(b, nv, dtype=torch.bool, device="cuda")
     image_pad[1, 600:] = True
+    (image, _), (text, _) = model._bi_attention_kernels(net, x, y, image_pad, text_pad)
 
     def split(t):
-        return t.double().view(b, t.shape[1], heads, d).transpose(1, 2)
+        return t.view(b, t.shape[1], heads, d).transpose(1, 2)
 
-    s = split(x["q"]) @ split(x["k"]).transpose(-1, -2)
-    image = s.masked_fill(text_pad[:, None, None], float("-inf")).softmax(-1) @ split(x["v"])
-    text = s.masked_fill(image_pad[:, None, :, None], float("-inf")).softmax(-2).transpose(-1, -2) @ split(x["w"])
-    got = module.fusion(*(x[n].half() for n in "qkvw"), text_pad, image_pad, heads)
-    for g, want in zip(got, (image, text), strict=True):
-        torch.testing.assert_close(g.double(), want.transpose(1, 2).reshape(g.shape), atol=4e-3, rtol=4e-3)
+    net.double()
+    x, y = x.double(), y.double()
+    s = split(net.vision_proj(x)) @ split(net.text_proj(y)).mT * net.scale
+    ov = s.masked_fill(text_pad[:, None, None], float("-inf")).softmax(-1) @ split(net.values_text_proj(y))
+    ot = s.masked_fill(image_pad[:, None, :, None], float("-inf")).softmax(-2).mT @ split(net.values_vision_proj(x))
+    for got, want, out in ((image, ov, net.out_vision_proj), (text, ot, net.out_text_proj)):
+        torch.testing.assert_close(got.double(), out(want.transpose(1, 2).flatten(2)), atol=1e-2, rtol=1e-2)
 
 
 @pytest.mark.gpu

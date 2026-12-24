@@ -176,22 +176,39 @@ def _bi_attention_kernels(
 ) -> tuple[tuple[torch.Tensor, None], tuple[torch.Tensor, None]]:
     """`_bi_attention_forward` from one float16 logits GEMM and `msda.fusion`'s two softmaxes, as upstream.
 
+    The heads are as wide as the model, so the image tokens' projections (query, value, output) are multiplied into the
+    few text tokens instead, in float32. For the text's output that needs attention rows that sum to 1.
+
     SDPA's fused kernel runs the 256-wide heads with few text tokens at about a quarter of cuBLAS's rate (Orin Nano,
     800 x 1344 and the COCO caption: 15.0 -> 7.5 ms a layer). Small problems keep SDPA (launch-bound there).
     """
-    nv, nt = vision_features.shape[1], text_features.shape[1]
-    if vision_features.dtype != torch.float16 or nv * (-(-nt // 8) * 8) < _FUSION_MIN:
+    nv, (b, nt, _) = vision_features.shape[1], text_features.shape
+    if (
+        vision_features.dtype != torch.float16
+        or nv * (-(-nt // 8) * 8) < _FUSION_MIN
+        or not msda.has_fusion(vision_features.device)
+    ):
         return _bi_attention_forward(self, vision_features, text_features, vision_attention_mask, text_attention_mask)
-    ov, ot = msda.fusion(
-        self.vision_proj(vision_features),
-        self.text_proj(text_features) * self.scale,  # the smaller factor of the logits
-        self.values_text_proj(text_features),
-        self.values_vision_proj(vision_features),
+    h, d = self.num_heads, self.head_dim
+
+    def text_side(proj: torch.nn.Linear) -> torch.Tensor:  # [B, heads, text tokens, d]
+        y = F.linear(text_features.float(), proj.weight.float(), proj.bias.float())
+        return y.view(b, nt, h, d).transpose(1, 2)
+
+    keys, values = text_side(self.text_proj) * self.scale, text_side(self.values_text_proj)
+    query, vision, out = self.vision_proj, self.values_vision_proj, self.out_vision_proj
+    ov, means = msda.fusion(
+        vision_features,
+        (keys @ query.weight.float().view(h, d, -1)).half(),
+        (keys @ query.bias.float().view(h, d, 1)).squeeze(-1).half(),
+        (values @ out.weight.float().view(-1, h, d).permute(1, 2, 0)).half(),
+        out.bias,
         text_attention_mask,
         vision_attention_mask,
-        self.num_heads,
     )
-    return (self.out_vision_proj(ov), None), (self.out_text_proj(ot), None)
+    ot = means.float() @ vision.weight.float().view(h, d, -1).mT + vision.bias.float().view(h, 1, d)
+    ot = self.out_text_proj(ot.transpose(1, 2).reshape(b, nt, h * d).half())
+    return (ov, None), (ot, None)
 
 
 class Portable(Runner):
