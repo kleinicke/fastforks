@@ -90,11 +90,15 @@ _ROOMY = {(8, 0), (9, 0), (10, 0)}  # compute capabilities with power to spare: 
 def tile(m: int, n: int, k: int, device: int, *, taps: int = 1) -> int:
     """The tile of a GEMM or conv on CUDA device `device`: M x N output, `k` columns / channels of x, `taps` = R * S.
 
-    + `ACC32` on cards that sum in fp32 at full rate. Tiles 5 and 6 add the sums of parts of the channels, so their
-    results differ from the others' in the last bit.
+    + `ACC32` on cards that sum in fp32 at full rate, and for a conv of up to 16 channels on every card: it reads an
+    image, a flow or coordinates, where neighbours round alike and the products of ramps cancel (FlowSeek-T's error on
+    KITTI 2015: 1.35 px, 2.03 with fp16 sums). Tiles 5 and 6 add the sums of parts of the channels, so their results
+    differ from the others' in the last bit.
     """
     p = torch.cuda.get_device_properties(device)
-    acc, costs = (0, _HALF_RATE) if half_rate_fp32_acc(torch.device("cuda", device)) else (ACC32, _FULL_RATE)
+    half_rate = half_rate_fp32_acc(torch.device("cuda", device))
+    costs = _HALF_RATE if half_rate else _FULL_RATE
+    acc = 0 if half_rate and not (taps > 1 and k <= 16) else ACC32  # noqa: PLR2004
     if (p.major, p.minor) in _ROOMY:
         costs = {t: c for t, c in costs.items() if t != 8}  # noqa: PLR2004
 

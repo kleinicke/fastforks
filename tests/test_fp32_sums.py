@@ -88,3 +88,19 @@ def test_fp16_accumulate_flag_follows_the_card(monkeypatch: pytest.MonkeyPatch) 
         with fp16_accumulate():
             assert mm.allow_fp16_accumulation is want
         assert mm.allow_fp16_accumulation == before
+
+
+@pytest.mark.gpu
+def test_first_convs_sum_in_fp32() -> None:
+    """Ramps and constants, as in the motion bases FlowSeek reads: their products cancel, and fp16 sums keep little."""
+    v, u = torch.meshgrid(*(torch.linspace(-0.5, 0.5, n, device="cuda") for n in (H, W)), indexing="ij")
+    x = torch.stack([u, v, u * v, u * u, v * v, torch.ones_like(u), -torch.ones_like(u), 1 - u] * 2)[None].half()
+    x = x.contiguous(memory_format=torch.channels_last)
+    g = torch.Generator("cuda").manual_seed(0)
+    w = torch.randn(64, 16, 7, 7, device="cuda", generator=g)
+    w = (8 * (w - w.mean(dim=(2, 3), keepdim=True))).half().contiguous(memory_format=torch.channels_last)
+    want = F.conv2d(x.float(), w.float(), None, 2, 3)[:, :, 2:-2, 2:-2]
+    ours = conv_ops.conv_fused(x, w, None, None, (3, 3), (2, 2), 0)[:, :, 2:-2, 2:-2]
+    torchs = F.conv2d(x, w, None, 2, 3)[:, :, 2:-2, 2:-2]
+    err = [(y.float() - want).mean(dim=(2, 3)).abs().mean().item() for y in (ours, torchs)]
+    assert err[0] < 1.2 * err[1], err

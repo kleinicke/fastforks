@@ -324,8 +324,7 @@ def conv_fused(
             y = apart(y, res, act, affine)
             return y if times is None else y * times
         res = (res if res.shape == shape else res.expand(shape)).contiguous(memory_format=_CL)
-    if exact:  # patch embeddings of an image in fp32: at most a third more time, and all that follows depends on them
-        cfg |= ACC32 if w.shape[1] <= 8 and w.shape[2:] == tuple(stride) != (1, 1) else EXACT  # noqa: PLR2004
+    cfg |= EXACT * exact
     y, ldy = (_empty(*shape, x), k) if out is None else (out, _out_ld(out, *shape, "conv_fused"))
     more, at, pitch, late = (0, 0, 0), 0, 0, None
     if not (copy is extra is times is None):
