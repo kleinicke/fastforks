@@ -162,6 +162,8 @@ def test_relative_depth_png_uses_the_full_range(tmp_path):
     np.testing.assert_allclose(read(tmp_path / "b.png"), [[16385, 32768], [65535, 0]], atol=1)
     depth_result(depth=z).save(tmp_path / "c.png")
     np.testing.assert_array_equal(read(tmp_path / "c.png"), [[256, 512], [1024, 0]])
+    depth_result(depth=z, mask=torch.tensor([[True, True], [False, True]])).save(tmp_path / "d.png")
+    np.testing.assert_array_equal(read(tmp_path / "d.png"), [[256, 512], [0, 0]])
 
 
 def test_multiview_save(tmp_path):

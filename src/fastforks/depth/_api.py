@@ -143,14 +143,15 @@ class DepthResult(MapOutputs):
     def _save_float_png(self, path: str | Path, key: str | None) -> bool:
         """Write a float map as a uint16 PNG; `False` (nothing written) for an integer or bool map."""
         m = self._map(key)
-        if isinstance(m, np.ndarray):
-            is_float = m.dtype.kind == "f"
-        else:
-            is_float, m = m.is_floating_point(), m.detach().float().cpu().numpy()
-        if is_float:
-            relative = self.kind != "metric" and key in {None, *self._save_fields}
-            write_png_x256(path, _full_range(m, zero=self.kind == "scale_invariant") if relative else m)
-        return is_float
+        if m.dtype.kind != "f":
+            return False
+        if key in {None, *self._save_fields}:
+            if self.mask is not None:
+                m = np.where(self._map("mask"), m, np.nan)
+            if self.kind != "metric":
+                m = _full_range(m, zero=self.kind == "scale_invariant")
+        write_png_x256(path, m)
+        return True
 
     def save(
         self,
@@ -167,8 +168,9 @@ class DepthResult(MapOutputs):
         are for maps); a metric result without `points` but with `depth` and `intrinsics` writes the unprojected depth.
         `max_depth=` drops points with z beyond it (metres; default: all). A `.png` of metric `depth` or
         `inverse_depth` is a uint16 PNG of value x 256 with 0 = invalid, as the stereo disparity PNG (clipped at
-        255.996, non-finite and negative values 0): 1/256 m resolution. Of the other kinds, whose scale is unknown, it
-        is stretched to 1..65535 (0 = invalid). `key="mask"` writes the bool mask as a 1-bit PNG.
+        255.996; non-finite and negative values and pixels outside `mask` 0): 1/256 m resolution. Of the other kinds,
+        whose scale is unknown, it is stretched to 1..65535 (0 = invalid). `key="mask"` writes the bool mask as a 1-bit
+        PNG.
 
         Args:
             path: Output file; the suffix selects the format.

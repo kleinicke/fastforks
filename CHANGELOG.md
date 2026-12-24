@@ -60,8 +60,8 @@
   - UniDepth V2 and UniK3D: `confidence` is higher where the depth is better. It was the predicted error.
   - BiRefNet: the mask is resized back with antialiasing, as in the authors' code.
   - MVSAnywhere: a view from the same place as the reference no longer spoils the depth range.
-  - A `.png` of a relative depth map uses the full 16-bit range. It was nearly black or clipped. Metric depth is
-    unchanged (value x 256).
+  - A `.png` of a relative depth map uses the full 16-bit range. It was nearly black or clipped. Metric depth keeps
+    value x 256. Pixels outside `mask` are 0.
 - Fixed: a hang after an error inside a model with streamed weights. PyTorch defaults that the calling program changed
   (default dtype or device, `cudnn.benchmark`) no longer change results or break a load.
 - Fixed: a DICOM series with a missing slice or an unreadable file raises `InputError` instead of returning a wrong
