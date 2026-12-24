@@ -137,9 +137,9 @@ CPU, float32: max |diff| <= 0.0001 vs the original. GPU, float32 (the default), 
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `flowformer-small-chairs` | 0.00077 / 0.00414 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@898934c44c84:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `gru_conv@4617cfb96460:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120` |
-| `flowformer-small-things` | 0.00108 / 0.00633 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@898934c44c84:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `gru_conv@4617cfb96460:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120` |
-| `flowformer-small-sintel` | 0.00163 / 0.01029 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@898934c44c84:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `gru_conv@4617cfb96460:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120` |
+| `flowformer-small-chairs` | 0.00077 / 0.00414 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@898934c44c84:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `gru_conv@093171ef9ca2:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120` |
+| `flowformer-small-things` | 0.00108 / 0.00633 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@898934c44c84:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `gru_conv@093171ef9ca2:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120` |
+| `flowformer-small-sintel` | 0.00163 / 0.01029 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@898934c44c84:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `gru_conv@093171ef9ca2:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120` |
 
 ### Limitations
 
@@ -213,9 +213,9 @@ CPU, float32: max |diff| <= 0.001 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `flowseek-t` | 0.00475 / 0.02851 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@408275e6b146:sm_120`, `dw_conv@2853e1f4a792:sm_120`, `fastbb@898934c44c84:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `flowseek_corr@88eb059bcfef:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
-| `flowseek-t-things` | 0.00328 / 0.01367 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@408275e6b146:sm_120`, `dw_conv@2853e1f4a792:sm_120`, `fastbb@898934c44c84:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `flowseek_corr@88eb059bcfef:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
-| `flowseek-t-things-notartan` | 0.00209 / 0.00961 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@408275e6b146:sm_120`, `dw_conv@2853e1f4a792:sm_120`, `fastbb@898934c44c84:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `flowseek_corr@88eb059bcfef:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `flowseek-t` | 0.00484 / 0.02573 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@30c8eb245b04:sm_120`, `dw_conv@2853e1f4a792:sm_120`, `fastbb@898934c44c84:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `flowseek_corr@88eb059bcfef:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `flowseek-t-things` | 0.00334 / 0.01493 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@30c8eb245b04:sm_120`, `dw_conv@2853e1f4a792:sm_120`, `fastbb@898934c44c84:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `flowseek_corr@88eb059bcfef:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `flowseek-t-things-notartan` | 0.00217 / 0.01077 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@30c8eb245b04:sm_120`, `dw_conv@2853e1f4a792:sm_120`, `fastbb@898934c44c84:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `flowseek_corr@88eb059bcfef:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 </details>
 
@@ -356,15 +356,15 @@ CPU, float32: max |diff| <= 0.0001 vs the original. GPU, float16 (the default), 
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `gmflow-scale1-things` | 0.0028 / 0.00942 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@898934c44c84:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `gmflow@bc21ee17bf5c:sm_120`, `gmflow_match@87d394854ac6:sm_120`, `gru_conv@4617cfb96460:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `vit_gemm@33e0178907df:sm_120` |
-| `gmflow-scale1-mixdata` | 0.00254 / 0.0085 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@898934c44c84:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `gmflow@bc21ee17bf5c:sm_120`, `gmflow_match@87d394854ac6:sm_120`, `gru_conv@4617cfb96460:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `vit_gemm@33e0178907df:sm_120` |
-| `gmflow-scale2-things` | 0.00185 / 0.00971 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@898934c44c84:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `gmflow@bc21ee17bf5c:sm_120`, `gmflow_match@87d394854ac6:sm_120`, `gru_conv@4617cfb96460:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `vit_gemm@33e0178907df:sm_120` |
-| `gmflow-scale2-sintel` | 0.00193 / 0.00948 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@898934c44c84:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `gmflow@bc21ee17bf5c:sm_120`, `gmflow_match@87d394854ac6:sm_120`, `gru_conv@4617cfb96460:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `vit_gemm@33e0178907df:sm_120` |
-| `gmflow-scale2-mixdata` | 0.00197 / 0.00732 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@898934c44c84:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `gmflow@bc21ee17bf5c:sm_120`, `gmflow_match@87d394854ac6:sm_120`, `gru_conv@4617cfb96460:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `vit_gemm@33e0178907df:sm_120` |
-| `gmflow-scale2-regrefine6-things` | 0.00095 / 0.00486 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@898934c44c84:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `gmflow@bc21ee17bf5c:sm_120`, `gmflow_match@87d394854ac6:sm_120`, `gru_conv@4617cfb96460:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `vit_gemm@33e0178907df:sm_120` |
-| `gmflow-scale2-regrefine6-sintelft` | 0.00113 / 0.0079 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@898934c44c84:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `gmflow@bc21ee17bf5c:sm_120`, `gmflow_match@87d394854ac6:sm_120`, `gru_conv@4617cfb96460:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `vit_gemm@33e0178907df:sm_120` |
-| `gmflow-scale2-regrefine6-kitti` | 0.00191 / 0.01094 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@898934c44c84:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `gmflow@bc21ee17bf5c:sm_120`, `gmflow_match@87d394854ac6:sm_120`, `gru_conv@4617cfb96460:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `vit_gemm@33e0178907df:sm_120` |
-| `gmflow-scale2-regrefine6-mixdata` | 0.00126 / 0.01089 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@898934c44c84:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `gmflow@bc21ee17bf5c:sm_120`, `gmflow_match@87d394854ac6:sm_120`, `gru_conv@4617cfb96460:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `vit_gemm@33e0178907df:sm_120` |
+| `gmflow-scale1-things` | 0.0028 / 0.00942 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@898934c44c84:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `gmflow@bc21ee17bf5c:sm_120`, `gmflow_match@87d394854ac6:sm_120`, `gru_conv@093171ef9ca2:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `vit_gemm@e7bbfa845c63:sm_120` |
+| `gmflow-scale1-mixdata` | 0.00254 / 0.0085 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@898934c44c84:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `gmflow@bc21ee17bf5c:sm_120`, `gmflow_match@87d394854ac6:sm_120`, `gru_conv@093171ef9ca2:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `vit_gemm@e7bbfa845c63:sm_120` |
+| `gmflow-scale2-things` | 0.00185 / 0.00971 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@898934c44c84:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `gmflow@bc21ee17bf5c:sm_120`, `gmflow_match@87d394854ac6:sm_120`, `gru_conv@093171ef9ca2:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `vit_gemm@e7bbfa845c63:sm_120` |
+| `gmflow-scale2-sintel` | 0.00193 / 0.00948 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@898934c44c84:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `gmflow@bc21ee17bf5c:sm_120`, `gmflow_match@87d394854ac6:sm_120`, `gru_conv@093171ef9ca2:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `vit_gemm@e7bbfa845c63:sm_120` |
+| `gmflow-scale2-mixdata` | 0.00197 / 0.00732 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@898934c44c84:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `gmflow@bc21ee17bf5c:sm_120`, `gmflow_match@87d394854ac6:sm_120`, `gru_conv@093171ef9ca2:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `vit_gemm@e7bbfa845c63:sm_120` |
+| `gmflow-scale2-regrefine6-things` | 0.00095 / 0.00486 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@898934c44c84:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `gmflow@bc21ee17bf5c:sm_120`, `gmflow_match@87d394854ac6:sm_120`, `gru_conv@093171ef9ca2:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `vit_gemm@e7bbfa845c63:sm_120` |
+| `gmflow-scale2-regrefine6-sintelft` | 0.00113 / 0.0079 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@898934c44c84:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `gmflow@bc21ee17bf5c:sm_120`, `gmflow_match@87d394854ac6:sm_120`, `gru_conv@093171ef9ca2:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `vit_gemm@e7bbfa845c63:sm_120` |
+| `gmflow-scale2-regrefine6-kitti` | 0.00191 / 0.01094 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@898934c44c84:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `gmflow@bc21ee17bf5c:sm_120`, `gmflow_match@87d394854ac6:sm_120`, `gru_conv@093171ef9ca2:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `vit_gemm@e7bbfa845c63:sm_120` |
+| `gmflow-scale2-regrefine6-mixdata` | 0.00126 / 0.01089 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@898934c44c84:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `gmflow@bc21ee17bf5c:sm_120`, `gmflow_match@87d394854ac6:sm_120`, `gru_conv@093171ef9ca2:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `vit_gemm@e7bbfa845c63:sm_120` |
 
 ### Limitations
 
@@ -418,7 +418,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `megaflow` | 0.00101 / 0.00297 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@408275e6b146:sm_120`, `dw_conv@2853e1f4a792:sm_120`, `fastbb@898934c44c84:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `rope_affine@365035e646f7:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `megaflow` | 0.00101 / 0.00297 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@30c8eb245b04:sm_120`, `dw_conv@2853e1f4a792:sm_120`, `fastbb@898934c44c84:sm_120`, `flash_hacc@3fa6f5b49017:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `rope_affine@365035e646f7:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 ### Limitations
 
@@ -497,9 +497,9 @@ CPU, float32: max |diff| <= 4.2e-05 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `memflow` | 0.00055 / 0.0024 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@2853e1f4a792:sm_120`, `fastbb@898934c44c84:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
-| `memflow-sintel` | 0.0005 / 0.0019 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@2853e1f4a792:sm_120`, `fastbb@898934c44c84:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
-| `memflow-kitti` | 0.00067 / 0.00262 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@2853e1f4a792:sm_120`, `fastbb@898934c44c84:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `memflow` | 0.00055 / 0.0024 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@2853e1f4a792:sm_120`, `fastbb@898934c44c84:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `memflow-sintel` | 0.0005 / 0.0019 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@2853e1f4a792:sm_120`, `fastbb@898934c44c84:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `memflow-kitti` | 0.00067 / 0.00262 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@2853e1f4a792:sm_120`, `fastbb@898934c44c84:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 ### Limitations
 
@@ -591,10 +591,10 @@ CPU, float32: max |diff| <= 1e-05 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `memfof` | 0.00065 / 0.00313 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@408275e6b146:sm_120`, `dw_conv@2853e1f4a792:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
-| `memfof-kitti` | 0.00043 / 0.00198 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@408275e6b146:sm_120`, `dw_conv@2853e1f4a792:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
-| `memfof-sintel` | 0.00052 / 0.00237 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@408275e6b146:sm_120`, `dw_conv@2853e1f4a792:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
-| `memfof-spring` | 0.00062 / 0.00342 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@408275e6b146:sm_120`, `dw_conv@2853e1f4a792:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `memfof` | 0.00065 / 0.00313 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@30c8eb245b04:sm_120`, `dw_conv@2853e1f4a792:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `memfof-kitti` | 0.00043 / 0.00198 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@30c8eb245b04:sm_120`, `dw_conv@2853e1f4a792:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `memfof-sintel` | 0.00052 / 0.00237 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@30c8eb245b04:sm_120`, `dw_conv@2853e1f4a792:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `memfof-spring` | 0.00062 / 0.00342 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@30c8eb245b04:sm_120`, `dw_conv@2853e1f4a792:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 ### Limitations
 
@@ -764,10 +764,10 @@ CPU, float32: max |diff| <= 0.00012 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `raft-large` | 0.00077 / 0.00371 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@143c7854f85d:sm_120`, `gru_conv@4617cfb96460:sm_120`, `raft_flow@7dcd38df9399:sm_120` |
-| `raft-large-things` | 0.00087 / 0.00395 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@143c7854f85d:sm_120`, `gru_conv@4617cfb96460:sm_120`, `raft_flow@7dcd38df9399:sm_120` |
-| `raft-large-kitti` | 0.00069 / 0.00308 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@143c7854f85d:sm_120`, `gru_conv@4617cfb96460:sm_120`, `raft_flow@7dcd38df9399:sm_120` |
-| `raft-small` | 0.0018 / 0.00814 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@143c7854f85d:sm_120`, `gru_conv@4617cfb96460:sm_120`, `raft_flow@7dcd38df9399:sm_120` |
+| `raft-large` | 0.00077 / 0.00371 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@1584c68ba45d:sm_120`, `gru_conv@093171ef9ca2:sm_120`, `raft_flow@7dcd38df9399:sm_120` |
+| `raft-large-things` | 0.00087 / 0.00395 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@1584c68ba45d:sm_120`, `gru_conv@093171ef9ca2:sm_120`, `raft_flow@7dcd38df9399:sm_120` |
+| `raft-large-kitti` | 0.00069 / 0.00308 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@1584c68ba45d:sm_120`, `gru_conv@093171ef9ca2:sm_120`, `raft_flow@7dcd38df9399:sm_120` |
+| `raft-small` | 0.00177 / 0.00787 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@1584c68ba45d:sm_120`, `gru_conv@093171ef9ca2:sm_120`, `raft_flow@7dcd38df9399:sm_120` |
 
 ### Limitations
 
@@ -831,9 +831,9 @@ CPU, float32: max |diff| <= 0.0001 vs the original. GPU, float16 (the default), 
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `recover-cx` | 0.00155 / 0.00602 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@408275e6b146:sm_120`, `dw_conv@2853e1f4a792:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `recover_motion@ffcc19fa1e25:sm_120`, `torch_ln@bd15fd36f563:sm_120` |
-| `recover-rn` | 0.00183 / 0.00835 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@408275e6b146:sm_120`, `dw_conv@2853e1f4a792:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `recover_motion@ffcc19fa1e25:sm_120`, `torch_ln@bd15fd36f563:sm_120` |
-| `recover-mn` | 0.00622 / 0.01764 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@408275e6b146:sm_120`, `dw_conv@2853e1f4a792:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `recover_motion@ffcc19fa1e25:sm_120`, `torch_ln@bd15fd36f563:sm_120` |
+| `recover-cx` | 0.00165 / 0.00614 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@30c8eb245b04:sm_120`, `dw_conv@2853e1f4a792:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `recover_motion@ffcc19fa1e25:sm_120`, `torch_ln@bd15fd36f563:sm_120` |
+| `recover-rn` | 0.00142 / 0.00464 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@30c8eb245b04:sm_120`, `dw_conv@2853e1f4a792:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `recover_motion@ffcc19fa1e25:sm_120`, `torch_ln@bd15fd36f563:sm_120` |
+| `recover-mn` | 0.00653 / 0.01874 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@30c8eb245b04:sm_120`, `dw_conv@2853e1f4a792:sm_120`, `flow_upsample@820b64c2ea26:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `recover_motion@ffcc19fa1e25:sm_120`, `torch_ln@bd15fd36f563:sm_120` |
 
 </details>
 
@@ -931,13 +931,13 @@ CPU, float32: max |diff| <= 0.00025 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `sea-raft-m` | 0.00083 / 0.00354 | RTX 5060 Ti, torch 2.14.1+cu130 | `dw_conv@2853e1f4a792:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120` |
-| `sea-raft-m-kitti` | 0.00066 / 0.00312 | RTX 5060 Ti, torch 2.14.1+cu130 | `dw_conv@2853e1f4a792:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120` |
-| `sea-raft-m-spring` | 0.00093 / 0.00427 | RTX 5060 Ti, torch 2.14.1+cu130 | `dw_conv@2853e1f4a792:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120` |
-| `sea-raft-m-things` | 0.00062 / 0.00284 | RTX 5060 Ti, torch 2.14.1+cu130 | `dw_conv@2853e1f4a792:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120` |
-| `sea-raft-s` | 0.00085 / 0.00337 | RTX 5060 Ti, torch 2.14.1+cu130 | `dw_conv@2853e1f4a792:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120` |
-| `sea-raft-s-kitti` | 0.00079 / 0.00417 | RTX 5060 Ti, torch 2.14.1+cu130 | `dw_conv@2853e1f4a792:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120` |
-| `sea-raft-s-spring` | 0.00181 / 0.0089 | RTX 5060 Ti, torch 2.14.1+cu130 | `dw_conv@2853e1f4a792:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120` |
+| `sea-raft-m` | 0.00083 / 0.00354 | RTX 5060 Ti, torch 2.14.1+cu130 | `dw_conv@2853e1f4a792:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120` |
+| `sea-raft-m-kitti` | 0.00066 / 0.00312 | RTX 5060 Ti, torch 2.14.1+cu130 | `dw_conv@2853e1f4a792:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120` |
+| `sea-raft-m-spring` | 0.00093 / 0.00427 | RTX 5060 Ti, torch 2.14.1+cu130 | `dw_conv@2853e1f4a792:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120` |
+| `sea-raft-m-things` | 0.00062 / 0.00284 | RTX 5060 Ti, torch 2.14.1+cu130 | `dw_conv@2853e1f4a792:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120` |
+| `sea-raft-s` | 0.00085 / 0.00337 | RTX 5060 Ti, torch 2.14.1+cu130 | `dw_conv@2853e1f4a792:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120` |
+| `sea-raft-s-kitti` | 0.00079 / 0.00417 | RTX 5060 Ti, torch 2.14.1+cu130 | `dw_conv@2853e1f4a792:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120` |
+| `sea-raft-s-spring` | 0.00181 / 0.0089 | RTX 5060 Ti, torch 2.14.1+cu130 | `dw_conv@2853e1f4a792:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@bd15fd36f563:sm_120` |
 
 </details>
 
@@ -1000,9 +1000,9 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `waft-a1` | 0.00193 / 0.00717 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@408275e6b146:sm_120`, `fastbb@898934c44c84:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `igev@bbdce20417ff:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
-| `waft-a1-kitti` | 0.00224 / 0.00928 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@408275e6b146:sm_120`, `fastbb@898934c44c84:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `igev@bbdce20417ff:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
-| `waft-a1-sintel` | 0.00172 / 0.00701 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@408275e6b146:sm_120`, `fastbb@898934c44c84:sm_120`, `fvm_conv@143c7854f85d:sm_120`, `igev@bbdce20417ff:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `waft-a1` | 0.002 / 0.00848 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@30c8eb245b04:sm_120`, `fastbb@898934c44c84:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `igev@bbdce20417ff:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `waft-a1-kitti` | 0.00225 / 0.00894 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@30c8eb245b04:sm_120`, `fastbb@898934c44c84:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `igev@bbdce20417ff:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `waft-a1-sintel` | 0.00173 / 0.00673 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@30c8eb245b04:sm_120`, `fastbb@898934c44c84:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `igev@bbdce20417ff:sm_120`, `torch_ln@bd15fd36f563:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 </details>
 
