@@ -72,6 +72,15 @@ def test_numpy_of_stereo_result():
     assert all(isinstance(v, np.ndarray) for v in out.values())
 
 
+def test_image_embeddings_do_not_keep_the_token_maps():
+    from fastforks.features._api import _own  # noqa: PLC0415
+
+    assert _own(torch.zeros(2, 100)[:, 90:]).untyped_storage().nbytes() == 2 * 10 * 4  # not the token maps' memory
+    assert _own(np.zeros((2, 100))[:, 90:]).base is None
+    whole = torch.zeros(2, 10)
+    assert _own(whole) is whole
+
+
 def test_numpy_skips_none_and_converts_bfloat16():
     from fastforks.features import FeaturesResult  # noqa: PLC0415
 

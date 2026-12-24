@@ -172,6 +172,22 @@ def test_remove_islands():
     assert float((kept.vertices - 15.5).norm(dim=1).max()) < 9  # the small sphere in the corner is gone
 
 
+def test_glb_colours_are_linear_light_on_a_non_metal(tmp_path):
+    """glTF 2.0: COLOR_0 is linear, and a mesh without a material is shown as metal."""
+    mesh = marching_cubes(_sphere(12, 4.0))
+    grey = Mesh(mesh.vertices, mesh.faces, torch.full((len(mesh.vertices), 3), 128, dtype=torch.uint8))
+    grey.save(tmp_path / "c.glb")
+    raw = (tmp_path / "c.glb").read_bytes()
+    n_json = struct.unpack("<I", raw[12:16])[0]
+    gltf = json.loads(raw[20 : 20 + n_json])
+    view = gltf["bufferViews"][2]
+    start = 28 + n_json + view["byteOffset"]
+    rgba = np.frombuffer(raw[start : start + view["byteLength"]], "<u2").reshape(-1, 4) / 65535
+    assert np.allclose(rgba, [0.2159, 0.2159, 0.2159, 1], atol=1e-4)  # sRGB 128 as linear light
+    assert (
+        gltf["materials"][gltf["meshes"][0]["primitives"][0]["material"]]["pbrMetallicRoughness"]["metallicFactor"] == 0
+
+
 def test_writers(tmp_path):
     mesh = marching_cubes(_sphere(12, 4.0), colors=np.full((12, 12, 12, 3), 0.5))
     v, f = len(mesh.vertices), len(mesh.faces)
@@ -199,6 +215,7 @@ def test_writers(tmp_path):
     assert gltf["accessors"][-1]["count"] == 3 * f
     assert n_json % 4 == 0
     assert gltf["buffers"][0]["byteLength"] == len(raw) - 28 - n_json
+    )
     with pytest.raises(InputError, match=r"\.ply"):
         mesh.save(tmp_path / "m.xyz")
     with pytest.raises(InputError, match="no faces"):

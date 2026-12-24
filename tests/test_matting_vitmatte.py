@@ -9,6 +9,7 @@ import torch
 from fastforks import matting
 from fastforks._core import registry
 from fastforks._core.cards import Io
+from fastforks._core.upload import capture_uploads
 from fastforks.matting.models.vitmatte import model
 from fastforks.matting.models.vitmatte.net.vitmatte import Config, VitMatteForImageMatting
 
@@ -67,6 +68,19 @@ def test_geometry_cached_in_inference_mode_supports_autograd() -> None:
     x = torch.ones_like(rel[0][0], requires_grad=True)
     (x * rel[0][0]).sum().backward()
     assert x.grad is not None
+
+
+def test_geometry_keeps_the_tables_of_the_last_sizes_only() -> None:
+    """Images of ever new sizes must not fill the memory; a graph that is being recorded keeps what it reads."""
+    cfg = Config(hidden_size=16, num_attention_heads=1, num_hidden_layers=1, window_block_indices=(), image_size=32)
+    geometry = model._Geometry(VitMatteForImageMatting(cfg).eval(), torch.float32, torch.device("cpu"))
+    with capture_uploads() as held:
+        pos, rel = geometry(2, 2)
+    assert [id(t) for t in held] == [id(t) for t in (pos, *rel[0])]
+    for w in range(3, 3 + 2 * model._GRIDS):
+        geometry(2, w)
+    assert len(geometry.cache) == model._GRIDS
+    assert (2, 2 + 2 * model._GRIDS) in geometry.cache
 
 
 def test_fused_weights_share_module_storage_and_keep_float32_positions() -> None:

@@ -26,6 +26,7 @@ import torch.nn.functional as F
 
 from fastforks._core.mlx_cast import to_run_dtype
 from fastforks._core.mps import fence
+from fastforks._core.upload import retain_for_cuda_graph
 from fastforks.kernels import cudnn_hacc, torch_resize
 from fastforks.kernels.dpt_fused import load as load_dpt_fused
 from fastforks.matting._runner import Forward, Runner, scale
@@ -45,6 +46,7 @@ if TYPE_CHECKING:
 _PAD = 32  # fixed: the processor's `size_divisibility`
 _DIRECT_PACK_ROWS = 4096  # fixed: use one packed allocation in large global attention blocks
 Rel = tuple[torch.Tensor, torch.Tensor, torch.Tensor]
+_GRIDS = 8  # fixed: token grids whose tables are kept
 
 
 def _skeleton(p: Params) -> VitMatteForImageMatting:
@@ -143,7 +145,7 @@ def _unpartition(x: torch.Tensor, ws: int, pad_hw: tuple[int, int], hw: tuple[in
 
 
 class _Geometry:
-    """Per token grid: the interpolated position embedding and every layer's relative tables (cached)."""
+    """Per token grid: the interpolated position embedding and every layer's relative tables (of the last 8 grids)."""
 
     def __init__(self, net: VitMatteForImageMatting, dtype: torch.dtype, device: torch.device) -> None:
         self.net, self.dtype, self.device = net, dtype, device
@@ -155,10 +157,14 @@ class _Geometry:
             found = self._build(h, w)
             if type(found[0]) is torch.Tensor:  # not a traced one (an MLX export's fake tensor)
                 self.cache[h, w] = found
+        pos, rel = found
+        retain_for_cuda_graph(pos, *(t for r in rel for t in r))  # a replay reads them after other sizes evicted them
         return found
 
     @torch.compiler.disable  # torch.compile cannot trace inference_mode(False)
     def _build(self, h: int, w: int) -> tuple[torch.Tensor, list[Rel]]:
+        while len(self.cache) >= _GRIDS:  # 19-25 MB each at 1080 x 1920
+            del self.cache[next(iter(self.cache))]
         # Cache regular tensors even when the first call runs in inference mode;
         # later traced or autograd-enabled calls may need to save them.
         with torch.inference_mode(False), torch.no_grad():

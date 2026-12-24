@@ -76,6 +76,29 @@ def test_run_boundaries_and_bridges():
     assert parts[1, 3, 0] == 5
 
 
+@pytest.mark.parametrize("connectivity", [6, 18, 26])
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
+def test_clean_treats_each_label_on_its_own(connectivity, device):
+    """All labels in one pass: the same as `scipy.ndimage.label` on one label after the other."""
+    ndimage = pytest.importorskip("scipy.ndimage")
+    rng = np.random.default_rng(connectivity)
+    structure = ndimage.generate_binary_structure(3, {6: 1, 18: 2, 26: 3}[connectivity])
+    lab = (rng.integers(1, 5, (13, 11, 17)) * (rng.random((13, 11, 17)) < 0.8)).astype(np.uint8)
+    small, largest = lab.copy(), lab.copy()
+    for value in range(1, 5):
+        parts, _ = ndimage.label(lab == value, structure)
+        sizes = np.bincount(parts.ravel())
+        sizes[0] = 0
+        small[(lab == value) & (sizes[parts] < 6)] = 0
+        largest[(lab == value) & (parts != sizes.argmax())] = 0
+    given = torch.from_numpy(lab).to(device)
+    out = volume.clean(given, min_ml=0.006, spacing=(1, 1, 1), connectivity=connectivity)
+    assert out.device == given.device
+    np.testing.assert_array_equal(out.cpu().numpy(), small)
+    out = volume.clean(given, largest=True, connectivity=connectivity)
+    np.testing.assert_array_equal(out.cpu().numpy(), largest)
+
+
 def test_components_long_snake_and_errors():
     mask = np.zeros((3, 40, 40), bool)
     mask[1, ::2, :] = True  # rows joined at alternating ends: one part with a path of ~800 voxels

@@ -118,6 +118,15 @@ class FeaturesResult(NumpyOutputs):
         return p.transpose(-1, -2).reshape(*p.shape[:-2], p.shape[-1], *grid)
 
 
+def _own(x: torch.Tensor | None) -> torch.Tensor | None:
+    """`x` in memory of its own: an index of embeddings must not keep the token maps they were cut from."""
+    if x is None:
+        return None
+    if arrays.is_tensor(x):
+        return x.clone() if x.untyped_storage().nbytes() > x.nbytes else x
+    return x if x.base is None else x.copy()  # ty: ignore[unresolved-attribute] - a NumPy array (an array runner)
+
+
 def network_size(h: int, w: int, size: Size, multiple: int) -> tuple[int, int]:
     """The network input size for an `h x w` image: each side a multiple of `multiple` (the patch stride).
 
@@ -332,7 +341,7 @@ class FeaturesModel(core.Model):
             hidden = tuple(slots)
         return FeaturesResult(
             last_hidden_state=maps["last_hidden_state"],
-            pooler_output=maps.get("pooler_output"),
+            pooler_output=_own(maps.get("pooler_output")),
             hidden_states=hidden,
             layers=idx,
             grid=(hw[0] // self.stride, hw[1] // self.stride),

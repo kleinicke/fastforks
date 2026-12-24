@@ -92,10 +92,14 @@
 - Fixed: a DICOM series with a missing slice, an unreadable file or a localizer among the slices raises `InputError`
   instead of returning a wrong volume. A tilted gantry gives right coordinates (they were up to centimetres off).
 - `volume.statistics` marks labels that the scan cuts off (`cut`): their volume is only the visible part.
+- `volume.clean` handles all labels in one pass instead of one after the other.
 - Errors instead of useless results: NaN voxels in nnInteractive and nnFoundation, nnInteractive boxes through several
   slices (the model only knows boxes in one slice), an empty depth prompt for OMNI-DC and Any2Full.
 - MatAnyone no longer locks 15 GB of memory for a minute of 1080p video. `retrieval.curate` uses each model's own input
-  size. The rembg drop-in keeps ViTMatte loaded between images.
+  size and decodes photos on all cores. The rembg drop-in keeps ViTMatte loaded between images.
+- Embeddings kept from `pooler_output` no longer keep all image tokens in GPU memory (up to 250 times as much). ViTMatte
+  keeps its tables for the last 8 image sizes, not for all.
+- `.glb` meshes have the right colours in viewers. They were too pale and looked like metal.
 - Fixed: `result.matches()`, `result.verify()` and `zero_shot` with NumPy outputs, `verify` with negative match scores,
   ReSplat on invalid points, S2M2 at some resolutions, and odometry, stitching, mosaics, change detection, volume
   statistics and board calibration on Apple MPS (float64 does not exist there).
