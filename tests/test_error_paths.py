@@ -123,18 +123,13 @@ def test_cudnn_hacc_errors_name_the_model(monkeypatch):
         stereo.load("las2-s", mode="kernels", device="cpu")
     assert e.value.library == "cudnn_hacc"
 
-    def no_cudnn() -> None:
+    def no_cudnn() -> int:
         msg = "libcudnn.so.9: cannot open shared object file"
         raise OSError(msg)
 
-    monkeypatch.setattr(cudnn_hacc._backend, "version", lambda: cudnn_hacc._backend.MIN_VERSION)  # no cuDNN on macOS
-    monkeypatch.setattr(cudnn_hacc._backend, "create_handle", no_cudnn)
-    cudnn_hacc._instance.cache_clear()
-    try:
-        with pytest.raises(KernelUnavailableError, match=r"backend API is not usable: libcudnn\.so\.9"):
-            cudnn_hacc.CudnnHalfConv()
-    finally:
-        cudnn_hacc._instance.cache_clear()
+    monkeypatch.setattr(cudnn_hacc._backend, "version", no_cudnn)
+    with pytest.raises(KernelUnavailableError, match=r"backend API is not usable: libcudnn\.so\.9"):
+        cudnn_hacc.CudnnHalfConv()
     monkeypatch.setattr(cudnn_hacc._backend, "version", lambda: 90100)  # cuDNN 9.1.0: older than MIN_VERSION
     with pytest.raises(KernelUnavailableError, match=r"needs cuDNN >= 9\.10\.0, torch loaded cuDNN 9\.1\.0"):
         cudnn_hacc.CudnnHalfConv()

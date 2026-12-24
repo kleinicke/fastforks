@@ -100,13 +100,13 @@ def to_device(t: torch.Tensor, device: torch.device | str) -> torch.Tensor:
     return _staged(t.pin_memory()).to(device, non_blocking=True)
 
 
-def own_copy(t: torch.Tensor, device: torch.device) -> torch.Tensor:
+def own_copy(t: torch.Tensor, device: torch.device | str) -> torch.Tensor:
     """`t`, or a copy of it if an asynchronous upload to `device` could still read `t` after the call (page-locked).
 
     The caller may write the next camera frame into that memory right away. PyTorch copies ordinary memory before
     `to` returns.
     """
-    if device.type == "cuda" and t.device.type == "cpu" and t.is_pinned():
+    if torch.device(device).type == "cuda" and t.device.type == "cpu" and t.is_pinned():
         return torch.empty_like(t, pin_memory=True).copy_(t)
     return t
 

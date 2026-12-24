@@ -524,7 +524,7 @@ def test_every_video_method_names_the_ffmpeg_command(task):
     }[task]
     api = importlib.import_module(f"fastforks.{task}")
     model = object.__new__(getattr(api, cls))
-    model._device = CPU
+    model.device = CPU
     model._runner = types.SimpleNamespace(video=True, clip_frames=False, tubelet=2, prompts=("points",))
     model.variant = types.SimpleNamespace(ref=task)
     call = {

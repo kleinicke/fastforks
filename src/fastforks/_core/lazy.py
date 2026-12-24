@@ -150,6 +150,8 @@ def import_torchvision(name: str = "torchvision") -> types.ModuleType:
     standin = types.ModuleType(utils)
 
     def real(attribute: str) -> Any:  # noqa: ANN401 - the real module's attribute
+        if attribute.startswith("__"):  # `inspect` asks every module for its `__file__` while torchvision is imported
+            raise AttributeError(attribute)
         if sys.modules.get(utils) is standin:
             del sys.modules[utils]
         return getattr(importlib.import_module(utils), attribute)

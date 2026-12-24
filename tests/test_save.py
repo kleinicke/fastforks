@@ -153,10 +153,11 @@ def test_relative_depth_png_uses_the_full_range(tmp_path):
     for name, kind in (("depth", "affine_invariant"), ("inverse_depth", "affine_invariant_inverse")):
         depth_result(**{name: x, "kind": kind}).save(tmp_path / "a.png")
         png = read(tmp_path / "a.png").astype(np.float64)
-        valid = x[1:].numpy()
+        ok = x.isfinite().numpy()  # the smallest value may be in the first row
+        valid = x.numpy()[ok]
         assert png[0, 0] == 0
-        assert (png.min(initial=99, where=png > 0), png.max()) == (1, 65535)
-        np.testing.assert_allclose((png[1:] - 1) / 65534, (valid - valid.min()) / np.ptp(valid), atol=0.01)
+        assert (png[ok].min(), png.max()) == (1, 65535)
+        np.testing.assert_allclose((png[ok] - 1) / 65534, (valid - valid.min()) / np.ptp(valid), atol=1e-4)
     z = torch.tensor([[1.0, 2.0], [4.0, -1.0]])  # ratios stay ratios up to scale
     depth_result(depth=z, kind="scale_invariant").save(tmp_path / "b.png")
     np.testing.assert_allclose(read(tmp_path / "b.png"), [[16385, 32768], [65535, 0]], atol=1)

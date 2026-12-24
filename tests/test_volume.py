@@ -980,7 +980,7 @@ def test_nan_volumes_are_rejected_by_encoders_and_sessions() -> None:
     bad = np.zeros((4, 5, 6), np.float32)
     bad[1, 2, 3] = np.nan
     enc = object.__new__(VolumeEncoder)
-    enc.channels, enc.max_size, enc._device = 1, None, torch.device("cpu")
+    enc.channels, enc.max_size, enc.device = 1, None, torch.device("cpu")
     enc.variant = SimpleNamespace(ref="stand-in@1")
     enc._session = contextlib.nullcontext
     with pytest.raises(InputError, match="NaN"):
