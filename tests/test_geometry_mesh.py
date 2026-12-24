@@ -184,8 +184,8 @@ def test_glb_colours_are_linear_light_on_a_non_metal(tmp_path):
     start = 28 + n_json + view["byteOffset"]
     rgba = np.frombuffer(raw[start : start + view["byteLength"]], "<u2").reshape(-1, 4) / 65535
     assert np.allclose(rgba, [0.2159, 0.2159, 0.2159, 1], atol=1e-4)  # sRGB 128 as linear light
-    assert (
-        gltf["materials"][gltf["meshes"][0]["primitives"][0]["material"]]["pbrMetallicRoughness"]["metallicFactor"] == 0
+    material = gltf["materials"][gltf["meshes"][0]["primitives"][0]["material"]]
+    assert material["pbrMetallicRoughness"]["metallicFactor"] == 0
 
 
 def test_writers(tmp_path):
@@ -215,7 +215,6 @@ def test_writers(tmp_path):
     assert gltf["accessors"][-1]["count"] == 3 * f
     assert n_json % 4 == 0
     assert gltf["buffers"][0]["byteLength"] == len(raw) - 28 - n_json
-    )
     with pytest.raises(InputError, match=r"\.ply"):
         mesh.save(tmp_path / "m.xyz")
     with pytest.raises(InputError, match="no faces"):
