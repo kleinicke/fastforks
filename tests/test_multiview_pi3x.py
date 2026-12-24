@@ -9,6 +9,7 @@ from safetensors.torch import save_file
 from fastforks import multiview
 from fastforks._core.errors import InputError
 from fastforks.multiview.models.pi3x import model as port
+from fastforks.multiview.models.pi3x.net.layers.conv_head import ConvHead
 
 
 class _DepthEcho(torch.nn.Module):
@@ -81,3 +82,22 @@ def test_grid_rotation_uses_both_coordinates() -> None:
     actual = port._grid_rotation(layer, tokens, positions)
     assert torch.equal(actual, expected)
     assert torch.equal(tokens, original)
+
+
+@pytest.mark.gpu
+@torch.inference_mode()
+def test_kernels_dense_head_matches_upstream() -> None:
+    """The fp16 convolutions, with the two UV channels padded to eight, against upstream's head in float32."""
+    if not torch.cuda.is_available():
+        pytest.skip("no CUDA")
+    torch.manual_seed(0)
+    head = ConvHead(
+        num_features=4, dim_in=64, dim_out=[2, 1], dim_proj=64, dim_upsample=[32, 32, 32],
+        dim_times_res_block_hidden=2, num_res_blocks=2, projects=torch.nn.Identity(),
+    ).cuda()  # fmt: skip
+    tokens = torch.randn(2, 3 * 5, 64, device="cuda")
+    expected = head.eval()(tokens, patch_h=3, patch_w=5)
+    actual = port._DenseHead(head)(tokens.half(), 3, 5)
+    assert [tuple(t.shape) for t in actual] == [(2, 2, 42, 70), (2, 1, 42, 70)]
+    for got, want in zip(actual, expected, strict=True):
+        torch.testing.assert_close(got, want, rtol=0, atol=2e-3 * float(want.std()))
