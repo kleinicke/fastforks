@@ -2,7 +2,7 @@
 
 The portable path (`net/inference.py` `forward_fast`: fp16 weights, fp16 autocast, NHWC) on the shared kernels:
   - the Depth Anything V2 ViT-S as the fp16 DINOv2 of `fastforks.shared.depth_anything_v2` (`use_fast_vit`:
-    fused GEMMs, `fastbb` flash attention)
+    fused GEMMs, flash attention)
   - every other conv with the bias / BatchNorm / activation in its epilogue (`fvm_conv`, else a cuDNN
     graph of `cudnn_hacc` and `igev`; `fastforks.shared.cnn_kernels.prepare_generic`: conv -> BN -> act runs as one
     kernel). fp32 inputs (disparities, lookups) are cast to fp16 as by autocast; no conv runs in the fp32 regions

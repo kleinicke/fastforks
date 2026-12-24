@@ -5,7 +5,7 @@ libraries.
 
 `prepare_kernels(model, device)`, then `forward_kernels(model, left, right, iters, scale_iters)` (images `[1, 3, H, W]`,
 0..255, multiple of 32):
-  - Depth Anything V2 ViT-L + DPT in fp16: the ViT as the fastbb fp16 ViT (flash kernel, fused GEMMs), the
+  - Depth Anything V2 ViT-L + DPT in fp16: the ViT as the fast fp16 ViT (flash kernel, fused GEMMs), the
     DPT heads on fused convs, the feature head on scaled maps (`encoder.prepare_encoders`)
   - fnet / cnet as fp16 NHWC encoders (`encoder.py`: folded BatchNorm, fastbb instance norm with fused ReLU / residual
     tails, convs through `cudnn_hacc`)

@@ -6,7 +6,7 @@ optimal transport of the patch features onto 64 clusters, plus a global token), 
 normalisation.
 
 `portable`: plain PyTorch, float32 or float16 weights / activations (SDPA attention); the Sinkhorn assignment and the
-cluster sums always run in float32. `kernels`: the backbone as `FastViT` (fastbb flash attention, `dpt_fused` block
+cluster sums always run in float32. `kernels`: the backbone as `FastViT` (flash attention, `dpt_fused` block
 GEMMs), the aggregator GEMMs in fp16; small batches replay one CUDA graph per batch size.
 """
 
@@ -170,7 +170,7 @@ _GRAPHS = 4  # fixed: graph cache policy
 
 
 class Kernels(_MegaLoc):
-    """fastbb + dpt_fused ViT-B (fp16, flash attention, fused block GEMMs); fp16 aggregator GEMMs, fp32 Sinkhorn.
+    """flash_hacc + dpt_fused ViT-B (fp16, flash attention, fused block GEMMs); fp16 aggregator GEMMs, fp32 Sinkhorn.
 
     Batches of up to `_GRAPH_BATCH` images replay a CUDA graph per batch size (captured on its second call);
     `release_graphs()` frees them.

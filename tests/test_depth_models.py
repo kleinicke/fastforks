@@ -682,7 +682,7 @@ def test_zoedepth_binomial_depth_matches_upstream():
 
 
 def test_da3_kernel_dependencies_follow_backbone():
-    base = {"fastbb", "dpt_fused", "dpt_resize", "torch_resize"}
+    base = {"flash_hacc", "dpt_fused", "dpt_resize", "torch_resize"}
     for ref, extra in (
         ("da3mono-large", set()),
         ("da3metric-large", set()),

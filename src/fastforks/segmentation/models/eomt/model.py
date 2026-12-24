@@ -19,7 +19,7 @@ association or precision:
   place in the packed GEMM output (`kernels`: in its epilogue, by `vit_gemm`).
 - Upscale blocks channels-last, their LayerNorm2d on the NHWC view; the mask logits are one batched GEMM.
 
-`portable`: SDPA attention, fp16 on CUDA. `kernels`: the `fastbb` flash-attention kernel (head_dim 64, fp32 `q k^T`,
+`portable`: SDPA attention, fp16 on CUDA. `kernels`: the flash-attention kernel (head_dim 64, fp32 `q k^T`,
 reading q / k / v as strided views of the packed GEMM output), and the `dpt_fused` GEMMs with the biases, the
 residual adds and the first MLP layer's GELU in the epilogue.
 """
@@ -33,7 +33,7 @@ import torch.nn.functional as F
 
 from fastforks._core.errors import BackendUnavailableError
 from fastforks._optimize.conv_ops import GELU
-from fastforks.kernels import cudnn_hacc, dpt_fused, fastbb, vit_gemm
+from fastforks.kernels import cudnn_hacc, dpt_fused, flash_hacc, vit_gemm
 from fastforks.segmentation._runner import Forward, Runner, scale
 from fastforks.segmentation.models.eomt.params import Params
 from fastforks.shared import mlx_wrap
@@ -54,9 +54,8 @@ if TYPE_CHECKING:
     from fastforks.segmentation._runner import Context
 
 _Hf = Any  # transformers modules: attribute access the type checker cannot follow
-_FLASH = "fh"  # fixed: fastbb flash variant, fp32 q k^T and fp16 p v (fp16 q k^T loses accuracy at 1029 tokens)
 _ROPE_SIZES = 8  # fixed: cache policy, RoPE tables kept (one per patch grid; video at one size always hits)
-_HEAD_DIM = 64  # fixed: the fastbb flash kernel's head size (EoMT ViT-L: 1024 / 16 heads)
+_HEAD_DIM = 64  # fixed: the flash kernel's head size (EoMT ViT-L: 1024 / 16 heads)
 
 
 def _fold_layer(layer: _Hf, s: float) -> None:
@@ -112,7 +111,7 @@ class _Net(torch.nn.Module):
         if rope is not None:
             rope.inv_freq = inv_freq  # RoPE angles in float32, as transformers
         self.rope = rope
-        self.flash = fastbb.Flash64(_FLASH)
+        self.flash = flash_hacc.Flash64(fp16_scores=False)  # fp16 scores lose accuracy at 1029 tokens
         self.rope_rows = False  # q / k / v weights in the order of `vit_gemm`'s RoPE epilogue (`fuse_rope`)
         self._rope: dict[tuple[int, int], tuple[torch.Tensor, torch.Tensor]] = {}
 
@@ -295,7 +294,7 @@ class Portable(Runner):
 
 
 class Kernels(Portable):
-    """`fastbb` flash attention (fp32 `q k^T`) on the packed qkv GEMM output, fused GEMMs."""
+    """Flash attention (fp32 `q k^T`) on the packed qkv GEMM output, fused GEMMs."""
 
     kernels = True
     module = Runner.module

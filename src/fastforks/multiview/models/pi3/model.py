@@ -11,7 +11,7 @@ The fp16 and kernels paths (`_Fast`): encoder and decoder in pure fp16 (no autoc
 frame / global decoder blocks the q/k LayerNorm + 2D RoPE run as 4 full passes (affine-free group_norm over q and k,
 LN affine folded into per-token RoPE tables), the 15 head-decoder blocks apply RoPE the same way (no q/k norm); the
 patch heads (`PatchHead`) and the camera head run in fp32 (upstream disables autocast there). Kernels: the shared
-fast DINOv2 encoder and the `fastbb` head-dim-64 flash kernel with fp16 accumulation, fused GEMMs.
+fast DINOv2 encoder and the head-dim-64 flash kernel with fp16 accumulation, fused GEMMs.
 """
 
 from __future__ import annotations
@@ -230,7 +230,7 @@ class Portable(_Fast):
 
 
 class Kernels(RotaryKernels, _Fast):
-    """The shared fast DINOv2, `fastbb` flash attention (fp16 accumulation), fused GEMMs."""
+    """The shared fast DINOv2, flash attention (fp16 accumulation), fused GEMMs."""
 
 
 class _Upstream(Portable):

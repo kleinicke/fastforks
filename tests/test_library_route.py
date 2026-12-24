@@ -9,7 +9,7 @@ import pytest
 import torch
 
 from fastforks._optimize import conv_ops
-from fastforks.kernels import _gemm, dpt_fused, fastbb, ffs_cutlass, flash_hacc, gru_conv, sr_conv, vit_gemm
+from fastforks.kernels import _gemm, dpt_fused, ffs_cutlass, flash_hacc, gru_conv, sr_conv, vit_gemm
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -125,6 +125,7 @@ CASES: dict[str, Callable[[], list[torch.Tensor]]] = {
 def test_products(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
     ours, calls = CASES[name](), []
     monkeypatch.setattr(_gemm, "newer_tensor_cores", lambda _: True)
+    monkeypatch.setattr(_gemm, "_a100", lambda _: False)
     for at, f in ((_gemm, "torch_linear"), (conv_ops, "torch_linear"), (torch, "conv2d"), (torch, "conv3d")):
         monkeypatch.setattr(at, f, functools.partial(lambda real, *a: calls.append(1) or real(*a), getattr(at, f)))
     for a, b in zip(ours, CASES[name](), strict=True):
@@ -156,10 +157,9 @@ def test_attention(packed: bool, monkeypatch: pytest.MonkeyPatch) -> None:  # no
     q, k, v = torch.randn(b, n, 3, h, d, device="cuda").half().permute(2, 0, 3, 1, 4)  # as a ViT has them
     if packed:
         q, k, v = q.contiguous(), k.contiguous(), v.contiguous()
-    flash, rows = fastbb.Flash64(), [t.transpose(1, 2) for t in (q, k, v)]
+    flash, rows = flash_hacc.Flash64(), [t.transpose(1, 2) for t in (q, k, v)]
     ours = flash_hacc.attention(q, k, v).transpose(1, 2), flash(*rows, 0.125)
-    for at in (flash_hacc, fastbb):
-        monkeypatch.setattr(at, "newer_tensor_cores", lambda _: True)
+    monkeypatch.setattr(flash_hacc, "newer_tensor_cores", lambda _: True)
     theirs = flash_hacc.attention(q, k, v).transpose(1, 2), flash(*rows, 0.125)
     for a, y in zip(ours, theirs, strict=True):
         assert (a - y).abs().max() < 2e-3

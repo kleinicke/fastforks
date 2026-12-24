@@ -45,7 +45,7 @@ mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
 # The embedded DINOv3 encoder runs in the same mode and must also work offline.
-kernels = ["fastbb", "dpt_fused", "vit_gemm", "torch_ln", "torch_resize", "pointdit_norm"]
+kernels = ["flash_hacc", "dpt_fused", "vit_gemm", "torch_ln", "torch_resize", "pointdit_norm"]
 kernel_targets = { torch_ln = ["linux:sm_120"] }
 
 [[papers]]

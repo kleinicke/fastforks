@@ -212,7 +212,7 @@ class Portable(Runner):
 
 
 class Kernels(Portable):
-    """The fp16 pass; the ViT blocks on the fastbb / dpt_fused kernels."""
+    """The fp16 pass; the ViT blocks on the flash_hacc / dpt_fused kernels."""
 
     compiled_methods = ("__call__",)  # keep the kernel checks around the full tracking call
     _state = torch.float16

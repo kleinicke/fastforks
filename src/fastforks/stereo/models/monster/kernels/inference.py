@@ -7,7 +7,7 @@ the stereo-zoo configuration: MONSTER_REMP=fast, FASTBB_VIT=hh-g1) on the shared
 of 32):
   - the IGEV kernels machinery (`fastforks.shared.cnn_kernels`) for the whole model incl. the Depth Anything V2 DPT heads:
     pure fp16 NHWC weights, conv, BatchNorm (as an fp32 affine) and activation in one kernel
-  - the DINOv2 ViT-L as the fastbb fp16 ViT (flash attention kernel with fp16 accumulation, fused GEMMs)
+  - the DINOv2 ViT-L as the fast fp16 ViT (flash attention kernel with fp16 accumulation, fused GEMMs)
   - ConvGRUs with merged z|r convs and fused gates for the IGEV update block and both mixed update blocks; the mixed
     motion encoders read one [geometry lookup | flaw | 0] buffer per view and write straight into the GRU buffers
   - geometry / correlation lookup as one kernel on the fp16 level-0 volumes (level 1 pooled on the fly)

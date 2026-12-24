@@ -16,10 +16,9 @@ import torch
 from fastforks._core.errors import BackendUnavailableError, OptionsError
 from fastforks._core.half import fp16_accumulate
 from fastforks.features._runner import Forward, Runner, TunableFeatures
-from fastforks.kernels import vit_gemm
+from fastforks.kernels import flash_hacc, vit_gemm
 from fastforks.kernels.dpt_fused import DptFused
-from fastforks.kernels.fastbb import Flash64
-from fastforks.kernels.fastbb import load as load_kernels
+from fastforks.kernels.flash_hacc import Flash64
 from fastforks.shared import mlx_wrap
 from fastforks.shared.arena import upload
 from fastforks.shared.cuda_graphs import CAPTURE_LOCK, GraphCache, capture_stream
@@ -148,11 +147,9 @@ class Portable(TunableFeatures):
         return Forward(self.net, lambda _net, x: self._run(x, ())["last_hidden_state"])
 
 
-# flash attention precision (fastbb `flash64_*`): ViT-S / B have q / k outliers up to 2e3 (q k^T 2x / 36x the fp16
-# range on COCO: "hh" gives NaN, which `Flash64` would catch, and loses accuracy below the range), so they use "fh"
-# (fp32 q k^T); ViT-L / H+ run "hh"
-_KERNELS_ATTN = {"vits16": "fh", "vitb16": "fh", "vitl16": "hh", "vith16plus": "hh"}
-_KERNELS_ATTN |= {"vitl16-18": "hh", "vitb16-tokens": "fh"}
+# fp16 attention scores: ViT-S / B have q / k outliers up to 2e3 (q k^T 2x / 36x the fp16 range on COCO: NaN, which
+# `Flash64` would catch, and less accuracy below the range)
+_FP16_SCORES = {"vitl16", "vitl16-18", "vith16plus"}
 
 
 # CUDA graphs (`-graph`): one per input shape and layer set while the call is CPU launch bound, i.e. up to this
@@ -172,7 +169,7 @@ _SEEN = 64  # fixed: shapes remembered for the second-call rule
 
 
 class Kernels(Runner):
-    """fastbb + dpt_fused + vit_gemm: fp16 weights / activations, fused-epilogue GEMMs, packed qkv, flash attention.
+    """flash_hacc + dpt_fused + vit_gemm: fp16 weights / activations, fused-epilogue GEMMs, packed qkv, flash attention.
 
     The block GEMMs run with their epilogues fused: qkv + bias + RoPE (`vit_gemm`: q / k of the patch tokens rotated, q
     also takes the softmax scale 2^-3, so the attention runs with scale 1), projection + bias with LayerScale and the
@@ -196,7 +193,7 @@ class Kernels(Runner):
         arch = ctx.params.arch
         cfg = CONFIGS[arch]
         if cfg.hidden_size // cfg.num_heads != HEAD_DIM:
-            msg = f"fastbb flash attention needs head_dim {HEAD_DIM}"
+            msg = f"flash attention needs head_dim {HEAD_DIM}"
             raise BackendUnavailableError(msg)  # mode="auto" falls back to portable
         s = _stream_scale(arch)
         sd = _state(ctx)
@@ -208,8 +205,8 @@ class Kernels(Runner):
             for i in range(cfg.num_layers)
         ]
         self.net = _network(ctx, s, torch.float16, sd, epilogues=True)  # built in fp16: no float32 copy
-        self.cfg, self.attn = cfg, Flash64(_KERNELS_ATTN[arch])
-        self.kernels = load_kernels(ctx.device)
+        self.cfg, self.attn = cfg, Flash64(fp16_scores=arch in _FP16_SCORES)
+        flash_hacc.load(ctx.device)
         self.k = DptFused(ctx.device)
         self.vit = vit_gemm.load(ctx.device)
         self._rope: dict[tuple[int, int], torch.Tensor] = {}

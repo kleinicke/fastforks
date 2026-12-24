@@ -490,7 +490,7 @@ class _TemporalHead(FusedHead):
 
 
 class Kernels(_Video):
-    """fp16 network: the `fastbb` DINOv2 (`use_fast_vit`, `dpt_fused` epilogues) and the `dpt_fused` head.
+    """fp16 network: the fast DINOv2 (`use_fast_vit`, `dpt_fused` epilogues) and the `dpt_fused` head.
 
     `use_fast_vit`: fused GEMMs and flash attention; the head: `_TemporalHead` (the 1-channel output conv in
     fp32), SDPA temporal attention in its motion modules.

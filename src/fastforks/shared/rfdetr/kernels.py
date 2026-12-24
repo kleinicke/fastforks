@@ -1,4 +1,4 @@
-"""Packed-QKV fastbb attention and fused GEMMs for RF-DETR's windowed DINOv2 backbone, fused convs behind it."""
+"""Packed-QKV flash attention and fused GEMMs for RF-DETR's windowed DINOv2 backbone, fused convs behind it."""
 
 from __future__ import annotations
 
@@ -11,12 +11,12 @@ from fastforks._core.errors import KernelUnavailableError
 from fastforks._core.patch import override
 from fastforks._optimize.conv_ops import GELU, dwconv, linear, rsc
 from fastforks.kernels import cudnn_hacc
-from fastforks.kernels.fastbb import Flash64
+from fastforks.kernels.flash_hacc import Flash64
 from fastforks.shared.rfdetr.attention import PackedAttention
 from fastforks.shared.rfdetr.build import export_path
 
-LIBRARY = "fastbb"
-HEAD_DIM = 64  # fixed: fastbb's supported head dimension
+LIBRARY = "flash_hacc"
+HEAD_DIM = 64  # fixed: the flash kernel's head dimension
 
 
 class _Attention(PackedAttention):
@@ -25,14 +25,14 @@ class _Attention(PackedAttention):
     def __init__(self, source: Any) -> None:  # noqa: ANN401 - vendored attention module
         super().__init__(source)
         if source.attention_head_size != HEAD_DIM:
-            msg = f"RF-DETR fastbb needs head dimension {HEAD_DIM}, got {source.attention_head_size}"
+            msg = f"RF-DETR flash attention needs head dimension {HEAD_DIM}, got {source.attention_head_size}"
             raise KernelUnavailableError(LIBRARY, msg)
-        self.flash = Flash64("ff")
+        self.flash = Flash64(fp16_scores=False)
 
     def forward(self, hidden_states: torch.Tensor, output_attentions: bool = False) -> tuple[torch.Tensor, None]:  # noqa: FBT001, FBT002 - upstream attention signature
         """Return context tokens; attention-weight output is unsupported by the pinned windowed backbone."""
         if output_attentions:
-            msg = "RF-DETR fastbb does not return attention weights"
+            msg = "RF-DETR flash attention does not return attention weights"
             raise KernelUnavailableError(LIBRARY, msg)
         batch, tokens, _ = hidden_states.shape
         qkv = linear(hidden_states, self.qkv.weight, self.qkv.bias).view(batch, tokens, 3, self.heads, HEAD_DIM)

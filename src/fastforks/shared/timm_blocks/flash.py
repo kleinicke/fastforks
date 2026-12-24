@@ -1,4 +1,4 @@
-"""timm `Attention` through the `fastbb` flash kernel (the kernels paths of WAFT and WAFT-Stereo).
+"""timm `Attention` through the flash kernel (the kernels paths of WAFT and WAFT-Stereo).
 
 With a `dpt_fused` library (`use_flash_attention(model, fused=...)`) the whole pre-norm `Block` runs on its fp16
 GEMMs: qkv + bias, proj + bias + residual, fc1 + bias + GELU, fc2 + bias + residual (in place on the block's own
@@ -13,7 +13,7 @@ import torch
 from torch import nn
 
 from fastforks._core.patch import override
-from fastforks.kernels.fastbb import Flash64
+from fastforks.kernels.flash_hacc import Flash64
 
 from .net.vit import Attention, Block
 
@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 
 
 def _attention_forward(self: Attention, x: torch.Tensor) -> torch.Tensor:
-    """A timm `Attention` at eval (no q / k norm) with the `fastbb` flash kernel; the same math as SDPA."""
+    """A timm `Attention` at eval (no q / k norm) with the flash kernel; the same math as SDPA."""
     b, n, c = x.shape
     flash: Flash64 = self.flash  # ty: ignore[invalid-assignment]  # set by `use_flash_attention`
     d = c // self.num_heads
@@ -47,11 +47,11 @@ def _block_forward(self: Block, x: torch.Tensor) -> torch.Tensor:
     return k.gemm(hid, m.fc2.weight, m.fc2.bias, res=x, out=x)
 
 
-def use_flash_attention(model: nn.Module, variant: str = "hh", fused: DptFused | None = None) -> int:
-    """Route every timm `Attention` in `model` (fp16, eval, head dim 64) through one `Flash64(variant)`.
+def use_flash_attention(model: nn.Module, fused: DptFused | None = None) -> int:
+    """Route every timm `Attention` in `model` (fp16, eval, head dim 64) through one `Flash64`.
 
     q, k and v are read as views of the packed qkv (SDPA's input needs a permute and its output a transpose copy).
-    The `Flash64` probes its first launches and widens its accumulation if one overflows (see `fastbb.Flash64`).
+    The `Flash64` probes its first launches and switches to fp32 scores if one overflows.
     `fused`: every timm `Block` (Linear MLP, no layer scale) also runs its GEMMs on this `dpt_fused` library (bias /
     GELU / residual in the epilogues). Returns the number of attention modules changed.
 
@@ -59,7 +59,7 @@ def use_flash_attention(model: nn.Module, variant: str = "hh", fused: DptFused |
         TypeError: An attention has q / k norms.
         ValueError: An attention's head dim is not 64.
     """
-    flash, n = Flash64(variant), 0
+    flash, n = Flash64(), 0
     for m in model.modules():
         if isinstance(m, Attention):
             if not (isinstance(m.q_norm, nn.Identity) and isinstance(m.k_norm, nn.Identity)):

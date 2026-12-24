@@ -9,7 +9,7 @@ tensors are read (`fastforks._core.checkpoint.torchscript_state_dict`).
 Both runners run the network as functional ops on its weights (`fast_sapiens.py`): the decoder
 channels-last, the InstanceNorm statistics in fp32 and the normalisation fused with the SiLU in place (the batch-8
 decoder maps are 2.4 GB each in fp16). `portable` (friendly) is plain PyTorch: SDPA attention, cuDNN
-convolutions, fp16 on CUDA. `kernels` (kernels) adds fused GEMMs, the `fastbb` flash attention kernel (head_dim
+convolutions, fp16 on CUDA. `kernels` (kernels) adds fused GEMMs, the flash attention kernel (head_dim
 64, fp32 `q k^T`) and the decoder's convolutions on `cudnn_hacc`.
 Apple MLX runs the network written in MLX operations (`mlx_net.py`).
 """
@@ -27,7 +27,7 @@ from fastforks._core import mps
 from fastforks._core.checkpoint import torchscript_state_dict
 from fastforks._core.errors import BackendUnavailableError, OptionsError
 from fastforks._core.patch import override
-from fastforks.kernels import affine_silu, cudnn_hacc, dpt_fused, fastbb
+from fastforks.kernels import affine_silu, cudnn_hacc, dpt_fused, flash_hacc
 from fastforks.segmentation._runner import Forward, Runner, scale
 from fastforks.segmentation.models.sapiens.net import IN_EPS, LN_EPS, PATCH, Layer, Sapiens
 from fastforks.segmentation.models.sapiens.params import Params
@@ -39,7 +39,7 @@ from fastforks.shared.seginfer import upsample, upsample_argmax
 if TYPE_CHECKING:
     from fastforks.segmentation._runner import Context
 
-FLASH_HEAD_DIM = 64  # fixed: head_dim of the fastbb flash kernel
+FLASH_HEAD_DIM = 64  # fixed: head_dim of the flash kernel
 # The archives' normalisation buffers (the runner uses the card's mean / std); any other key hits the strict load.
 _NOT_THE_NETWORK = frozenset({"data_preprocessor.mean", "data_preprocessor.std"})
 
@@ -221,7 +221,7 @@ class Portable(_Functional):
 
 
 class Kernels(_Functional):
-    """fast path: fp16, fastbb flash attention, fused GEMMs and convolutions, `seg_up` resizing."""
+    """fast path: fp16, flash attention, fused GEMMs and convolutions, `seg_up` resizing."""
 
     fused = True
 
@@ -232,9 +232,9 @@ class Kernels(_Functional):
             msg = f"{ctx.variant.ref}: the flash kernel needs head_dim {FLASH_HEAD_DIM}"
             raise BackendUnavailableError(msg)  # mode="auto" falls back to portable
         super().__init__(ctx, torch.float16)
-        fastbb.load(ctx.device)
+        flash_hacc.load(ctx.device)
         affine_silu.load(ctx.device)
-        self.flash = fastbb.Flash64("fh")
+        self.flash = flash_hacc.Flash64(fp16_scores=False)
         self._flash_probe = self.flash
         self.cv = cudnn_hacc.load(ctx.device)
         for m in self.deconvs:

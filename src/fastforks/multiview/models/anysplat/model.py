@@ -11,7 +11,7 @@ stay at the network resolution; their means are upstream's points (pixel index `
 
 The fp16 and kernels paths are VGGT's (`../vggt/model.py`; the shared parts are in `shared/qk_affine.py`): fp16
 aggregator with fused q/k-norm + RoPE, fp16 channels-last DPT heads with the last 1x1 conv in fp32, camera head fp32;
-kernels: `fastbb` flash attention, `dpt_fused` GEMMs (fc1 + GELU, LayerScale residuals fused), fused
+kernels: flash attention, `dpt_fused` GEMMs (fc1 + GELU, LayerScale residuals fused), fused
 convs. Upstream runs the aggregator under bf16 autocast and the heads in fp32.
 MLX: `mlx.py` (torch-free, NumPy host steps).
 """
@@ -395,7 +395,7 @@ class Portable(_Fast):
 
 
 class Kernels(RotaryKernels, _Fast):
-    """`fastbb` flash attention, fused GEMMs and DPT convs, the fp32 camera head with fp16 weights."""
+    """Flash attention, fused GEMMs and DPT convs, the fp32 camera head with fp16 weights."""
 
     def __init__(self, ctx: Context) -> None:  # noqa: D107
         super().__init__(ctx)

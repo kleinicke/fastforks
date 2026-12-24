@@ -12,7 +12,7 @@ q/k LayerNorm + 3D RoPE fused (q/k channels permuted per head so the interleaved
 cache as one preallocated buffer per layer whose live keys are one contiguous slice (no concatenation per frame), the
 depth head per chunk of frames and the camera head once at the end over all camera tokens with the streaming mask
 (each frame sees the scale frames and every earlier frame: one token per frame, so no frame leaves its window).
-float32 runs it in fp32. Kernels: VGGT's (`fastbb` flash for the frame blocks and the scale frames, fused
+float32 runs it in fp32. Kernels: VGGT's (flash attention for the frame blocks and the scale frames, fused
 GEMMs and DPT convs, fast DINOv2 patch embed).
 """
 
@@ -441,7 +441,7 @@ class Portable(_Fast):
 
 
 class Kernels(RotaryKernels, _Fast):
-    """VGGT's kernels: `fastbb` flash (frame blocks, scale frames), fused GEMMs and DPT convs."""
+    """VGGT's kernels: flash attention (frame blocks, scale frames), fused GEMMs and DPT convs."""
 
     _reuse_pending = True
 

@@ -543,7 +543,7 @@ class _StemPool(nn.Module):
 class Kernels(_Base):
     """Kernels path: fused convs and GEMMs, flash attention, fused cost-volume / stem kernels.
 
-    Both ViTs run through the fastbb flash-attention kernel (fp32 `q k^T`) with fused GEMMs; the conv nets
+    Both ViTs run through the flash-attention kernel (fp32 `q k^T`) with fused GEMMs; the conv nets
     (matching encoder, cost-volume patch embedding, DPT head) through `cnn_kernels` (fp16 channels-last,
     fused convs, BatchNorm and instance-norm kernels). The `mvsanywhere` kernels compute the whole
     cost volume per pixel and plane (warp, MLP, softmax over the views, at most 16 sources) and the matching encoder's

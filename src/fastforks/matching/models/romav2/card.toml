@@ -45,7 +45,7 @@ mps_dtype = "float32"
 mlx_kernels = ["roma_mlx", "dpt_mlx", "graph_mlx"]  # fused correlation and warp sampling, DPT resize, and selective FP16 projections/convolutions
 mlx_dtypes = ["float32", "float16"]
 dtype = "bfloat16"  # as portable: the matcher's joint sums; the ViTs, refiner blocks and convs run in fp16
-kernels = ["romav2", "cudnn_hacc", "fvm_conv", "torch_ln", "fastbb", "dpt_fused", "vit_gemm", "dw_conv", "torch_resize"]  # the refiners' local correlation in one pass (integer-window dot products, shared bilinear weights) instead of 49 / 9 grid_sample passes; the ViTs, the refiners' blocks and the convs in fp16
+kernels = ["romav2", "cudnn_hacc", "fvm_conv", "torch_ln", "flash_hacc", "dpt_fused", "vit_gemm", "dw_conv", "torch_resize"]  # the refiners' local correlation in one pass (integer-window dot products, shared bilinear weights) instead of 49 / 9 grid_sample passes; the ViTs, the refiners' blocks and the convs in fp16
 
 [[papers]]
 title = "RoMa v2: Harder Better Faster Denser Feature Matching"

@@ -7,7 +7,7 @@ layer, then cross-attention of 64 learned queries), a linear layer over the 128 
 The queries' self-attention does not depend on the image; it is computed once at load (float32).
 
 `portable`: plain PyTorch, float32 or float16 weights / activations (SDPA attention). `kernels`: the backbone as
-`FastViT` (fastbb flash attention, `dpt_fused` block GEMMs), the aggregator in fp16 with its conv, GEMMs and
+`FastViT` (flash attention, `dpt_fused` block GEMMs), the aggregator in fp16 with its conv, GEMMs and
 attention on the fused kernels; small batches replay one CUDA graph per batch size.
 """
 
@@ -175,7 +175,7 @@ _GRAPHS = 4  # fixed: graph cache policy
 
 
 class Kernels(_BoQ):
-    """fastbb + dpt_fused ViT-B (fp16, flash attention, fused block GEMMs); fp16 aggregator.
+    """flash_hacc + dpt_fused ViT-B (fp16, flash attention, fused block GEMMs); fp16 aggregator.
 
     Batches of up to `_GRAPH_BATCH` images replay a CUDA graph per batch size (captured on its second call);
     `release_graphs()` frees them.

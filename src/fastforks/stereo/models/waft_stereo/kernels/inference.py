@@ -3,8 +3,8 @@
 Port of our WAFT-Stereo fork's `cuda-kernels` branch (model/waft_fast.py @ 8dec350) on the shared kernel libraries.
 
 `prepare_kernels(model, device)`, then `forward_kernels(model, left, right)` (images `[B, 3, H, W]`, 0..255, any size):
-  - LoRA adapters merged into the base weights (W + B A alpha / r, exact up to rounding), DINOv2 as the fastbb fp16 ViT (flash kernel, fused GEMMs)
-  - the iterative ViT's attention through the same fastbb flash kernel (`timm_blocks.flash`; SDPA's cuDNN kernel
+  - LoRA adapters merged into the base weights (W + B A alpha / r, exact up to rounding), DINOv2 as the fast fp16 ViT (flash kernel, fused GEMMs)
+  - the iterative ViT's attention through the same flash kernel (`timm_blocks.flash`; SDPA's cuDNN kernel
     before), its linears as `dpt_fused` GEMMs with bias / GELU / residual in the epilogues
   - pure fp16 weights and NHWC activations; every conv through `cnn_kernels.conv_ep`
   - the pre-activation `resconv` blocks as InstanceNorm + SiLU in one epilogue each and conv + bias + residual in
@@ -176,7 +176,7 @@ def prepare_kernels(model: WAFT, device: torch.device, *, fast_norm: bool = Fals
         norm_act.load(device)
     _merge_lora(model)
     fused = dpt_fused.load(device)
-    use_fast_vit(model.encoder.encoder, fused=fused)  # fp16 DINOv2 with the fastbb flash kernel
+    use_fast_vit(model.encoder.encoder, fused=fused)  # fp16 DINOv2 with the flash kernel
     override(model.encoder, _stream_dpt)
     for m in model.modules():
         if isinstance(m, resconv):

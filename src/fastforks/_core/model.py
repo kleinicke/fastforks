@@ -416,7 +416,7 @@ def constant_in_compile(fn: _Fn) -> _Fn:
 def _kernels_entry_points(runner: Runner) -> None:
     """Wrap the kernels runner's entry points: deferred output checks, and a clean graph break in `torch.compile`.
 
-    Each call runs under `checked` (the overflow fallback of `fastbb.Flash64`: one sync per call while a
+    Each call runs under `checked` (the overflow fallback of `flash_hacc.Flash64`: one sync per call while a
     launcher probes, else none). Dynamo would otherwise trace into the kernel launchers (RecursionError, then a silent
     eager run); outside a trace the check costs one `is_compiling()` call.
     """

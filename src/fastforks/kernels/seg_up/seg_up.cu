@@ -186,31 +186,30 @@ __device__ void up_argmax_tiled(const Scores<T>& a, long long* __restrict__ out,
                 const int cn = min(CH, a.C - c0);
                 __syncthreads();  // the previous chunk's (or tile's) pass 2 done
                 if (ty_ < span) {
+                    float v[CH];  // all loads before the first store
+                    if (pairs && cn == CH) {
 #pragma unroll
-                    for (int c = 0; c < CH; c += 2) {  // past the end: the last class again, not read in pass 2
-                        float2 v;
-                        if (pairs && c + 1 < cn) {
+                        for (int c = 0; c < CH; c += 2) {
                             const T* qc = q + (c0 + c);
                             const float2 l = ld2(qc + px.co[0]), r = ld2(qc + px.co[1]);
-                            v.x = fmaf(tx.w[1], r.x, __fmul_rn(tx.w[0], l.x));
-                            v.y = fmaf(tx.w[1], r.y, __fmul_rn(tx.w[0], l.y));
+                            v[c] = fmaf(tx.w[1], r.x, __fmul_rn(tx.w[0], l.x));
+                            v[c + 1] = fmaf(tx.w[1], r.y, __fmul_rn(tx.w[0], l.y));
                             if (NT == 3) {
                                 const float2 e = ld2(qc + px.co[2]);
-                                v.x = fmaf(tx.w[2], e.x, v.x);
-                                v.y = fmaf(tx.w[2], e.y, v.y);
-                            }
-                        } else {
-#pragma unroll
-                            for (int k = 0; k < 2; ++k) {
-                                const T* qc = q + (c0 + min(c + k, cn - 1)) * a.sc;
-                                float u = fmaf(tx.w[1], ld(qc + px.co[1]), __fmul_rn(tx.w[0], ld(qc + px.co[0])));
-                                if (NT == 3) u = fmaf(tx.w[2], ld(qc + px.co[2]), u);
-                                (&v.x)[k] = u;
+                                v[c] = fmaf(tx.w[2], e.x, v[c]);
+                                v[c + 1] = fmaf(tx.w[2], e.y, v[c + 1]);
                             }
                         }
-                        hs[c * RS + threadIdx.x] = v.x;
-                        hs[(c + 1) * RS + threadIdx.x] = v.y;
+                    } else {
+#pragma unroll
+                        for (int c = 0; c < CH; ++c) {  // past the end: the last class again, not read in pass 2
+                            const T* qc = q + (c0 + min(c, cn - 1)) * a.sc;
+                            v[c] = fmaf(tx.w[1], ld(qc + px.co[1]), __fmul_rn(tx.w[0], ld(qc + px.co[0])));
+                            if (NT == 3) v[c] = fmaf(tx.w[2], ld(qc + px.co[2]), v[c]);
+                        }
                     }
+#pragma unroll
+                    for (int c = 0; c < CH; ++c) hs[c * RS + threadIdx.x] = v[c];
                 }
                 __syncthreads();
                 for (int c = 0; c < cn; ++c) {

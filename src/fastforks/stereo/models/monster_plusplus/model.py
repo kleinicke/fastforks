@@ -128,7 +128,7 @@ class Portable(_Mono):
 
 
 class Kernels(_Mono):
-    """Our kernels: fused GRUs / lookups, fused convolutions, fastbb ViT, fp16 NHWC."""
+    """Our kernels: fused GRUs / lookups, fused convolutions, fast ViT, fp16 NHWC."""
 
     Params = Params
 

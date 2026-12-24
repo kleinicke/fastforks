@@ -10,7 +10,6 @@ import torch
 from fastforks import flow
 from fastforks._core import registry
 from fastforks._core.bench import synthetic_pair
-from fastforks._core.cards import ModelCard
 from fastforks.flow.models.flowseek.net import FlowSeek, motion_bases
 
 if TYPE_CHECKING:
@@ -104,21 +103,3 @@ def test_native_correlation_batch_and_pyramid() -> None:
     got = model._lookup(flowseek_corr.load(device), a, b)(coords).float()
     want = corr_lookup(corr_pyramid(a.float(), b.float(), 4), coords, 4)
     torch.testing.assert_close(got, want, atol=0.002, rtol=0.001)
-
-
-@pytest.mark.gpu
-@pytest.mark.slow
-def test_fastbb_runs_depth_anything_on_fast_vit(weights: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Card listing `fastbb`: Depth Anything's ViT-S runs as the fp16 `FastViT` (flash attention, fused GEMMs)."""
-    if not torch.cuda.is_available():
-        pytest.skip("no CUDA")
-    from fastforks.shared.depth_anything_v2 import FastViT  # noqa: PLC0415
-
-    a, b = (t.cuda() for t in _pair(131, 150, batch=2))
-    want = flow.load("flowseek-t", weights=weights, mode="kernels", device="cuda", iters=2)(a, b).flow
-    libs = ModelCard.kernel_libs_on
-    monkeypatch.setattr(ModelCard, "kernel_libs_on", lambda card, device: (*libs(card, device), "fastbb"))
-    model = flow.load("flowseek-t", weights=weights, mode="kernels", device="cuda", iters=2)
-    assert isinstance(model._runner.net.dav2.pretrained.get_intermediate_layers.__self__, FastViT)
-    got = model(a, b).flow
-    assert (got - want).abs().max() < 0.01 * want.abs().mean()  # fp16 attention and GEMM accumulation differ

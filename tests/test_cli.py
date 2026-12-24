@@ -579,7 +579,7 @@ def test_download_skips_unused_descriptor_kernels(monkeypatch, capsys):
     seen = _fake_kernel_files(monkeypatch)
     assert cli.main(["download", "loma-b64", "--kernels-only", "--all-archs", "--dry-run"]) == 0
     assert "loma_descriptor" in seen
-    assert {"dpt_fused", "fastbb"}.isdisjoint(seen)
+    assert "dpt_fused" not in seen
     capsys.readouterr()
 
 

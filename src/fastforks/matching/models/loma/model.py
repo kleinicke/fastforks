@@ -33,7 +33,7 @@ from fastforks._core.errors import InputError
 from fastforks._core.patch import base_type, override
 from fastforks._core.tracing import in_onnx_export
 from fastforks._core.upload import device_tensor
-from fastforks.kernels import dpt_fused, fastbb, loma_descriptor, seg_up
+from fastforks.kernels import dpt_fused, flash_hacc, loma_descriptor, seg_up
 from fastforks.matching._dedode_kernels import detector_logits, prepare
 from fastforks.matching._runner import FeatureMatcher, Forward, ImageGeometry, Runner
 from fastforks.shared import mlx_wrap
@@ -406,9 +406,11 @@ class Kernels(Portable):
         if self.net.dinov2 is not None:
             override(self.net.dinov2, _cached_pos_encoding, "interpolate_pos_encoding")
             if "dpt_fused" in ctx.card.kernel_libs_on(ctx.device):
-                fastbb.load(ctx.device)
+                flash_hacc.load(ctx.device)
                 encoder = self.net.descriptor.encoder
-                encoder.fast = FastViT(self.net.dinov2, "fh", cache_pos=False, fused=dpt_fused.load(ctx.device))
+                encoder.fast = FastViT(
+                    self.net.dinov2, fp16_scores=False, cache_pos=False, fused=dpt_fused.load(ctx.device)
+                )
                 override(encoder, _descriptor_features)
 
     def release_graphs(self) -> None:

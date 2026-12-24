@@ -11,7 +11,7 @@ The fp16 and kernels paths are `vggt_omega/fast.py` (`FastVGGTOmega`): DINOv3 pa
 embed (24 blocks) and aggregator (24 frame + 24 inter-frame blocks) with fp16 weights / GEMMs / attention and an fp32
 residual stream (upstream runs them under bf16 autocast with fp32 LayerNorms and RoPE), the k-bias mask folded into the
 qkv bias, LayerScale + residual as addcmul into the fp32 stream; DPT dense head fp16 channels-last with the two final
-1x1 convs (depth / confidence) as one fp32 linear; camera head fp32 as upstream. Kernels = `kernels`: the `fastbb`
+1x1 convs (depth / confidence) as one fp32 linear; camera head fp32 as upstream. Kernels = `kernels`: the `flash_hacc`
 head-dim-64 flash kernel with fp16 accumulation, `dpt_fused` GEMMs (fc1 with its GELU epilogue), and
 the Triton fusions as the `vggt_omega` CUDA kernels (LayerNorm fp32 -> fp16, residual add + LayerNorm, in-place q / k
 LayerNorm + RoPE with the softmax scale folded into q: the flash kernel accumulates q k^T in fp16, unscaled q
@@ -51,7 +51,7 @@ if TYPE_CHECKING:
     from fastforks.multiview._runner import Context
 
 _POS_SIZES = 20  # fixed: cache policy, head position tables: five per input size
-SMALL_WORK = 2.2e5  # fixed: B * N * C below this: torch SDPA (fastbb's threshold)
+SMALL_WORK = 2.2e5  # fixed: B * N * C below this: torch SDPA (the flash kernel's threshold)
 
 
 def _net(ctx: Context) -> VGGTOmega:
@@ -243,7 +243,7 @@ def _rot(x: torch.Tensor, p: int, sin: torch.Tensor, cos: torch.Tensor) -> torch
 class _Fast(_Base):
     """`FastVGGTOmega` (see the module docstring); float32 keeps the upstream modules."""
 
-    fast_attention = False  # fastbb flash attention for large enough calls
+    fast_attention = False  # flash attention for large enough calls
     fused = False  # kernels runners: block weights packed for the fused GEMMs
     dense_chunk = 8  # views per dense-head chunk (upstream frames_chunk_size)
 
@@ -455,7 +455,7 @@ class Portable(_Fast):
 
 
 class Kernels(_Fast):
-    """kernels: `fastbb` flash attention (fp16 accumulation), `dpt_fused` GEMMs, `vggt_omega` fusions, fused convs."""
+    """kernels: flash attention (fp16 accumulation), `dpt_fused` GEMMs, `vggt_omega` fusions, fused convs."""
 
     fused = True
     dense_chunk = 2  # bound full-resolution features while refining multiple views
@@ -473,10 +473,10 @@ class Kernels(_Fast):
     def __init__(self, ctx: Context) -> None:  # noqa: D107
         super().__init__(ctx)
         from fastforks._optimize.conv_ops import half_linears  # noqa: PLC0415 - kernels only
-        from fastforks.kernels import cudnn_hacc, dpt_fused, fastbb  # noqa: PLC0415 - kernels only
+        from fastforks.kernels import cudnn_hacc, dpt_fused, flash_hacc  # noqa: PLC0415 - kernels only
 
-        fastbb.load(ctx.device)
-        self.flash = fastbb.Flash64("hh")
+        flash_hacc.load(ctx.device)
+        self.flash = flash_hacc.Flash64()
         from fastforks.kernels import vggt_omega  # noqa: PLC0415 - kernels only
 
         self.kv = vggt_omega.load(ctx.device)
@@ -568,7 +568,7 @@ class Kernels(_Fast):
         return x1.addcmul_(o.view(b, n, c), p.g2)
 
     def attention(self, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, scale: float) -> torch.Tensor:
-        """`fastbb` flash64 (fp16 in / out, fp16 P.V accumulation) on `[B, N, heads, 64]` views; SDPA when tiny."""
+        """`Flash64` (fp16 in / out, fp16 P.V accumulation) on `[B, N, heads, 64]` views; SDPA when tiny."""
         return sdpa_tokens(q, k, v, scale) if q.numel() < SMALL_WORK else flash_attention(q, k, v, scale, self.flash)
 
 

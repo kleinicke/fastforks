@@ -193,7 +193,7 @@ _GRAPHS = 4  # fixed: graph cache policy, not architecture
 
 
 class Kernels(Runner):
-    """fastbb + dpt_fused + vit_gemm: fp16 weights / activations, flash attention, fused GEMMs.
+    """flash_hacc + dpt_fused + vit_gemm: fp16 weights / activations, flash attention, fused GEMMs.
 
     The block GEMMs run with fused epilogues (bias, GELU, LayerScale + residual), the ViT-g SwiGLU gate / up GEMM in
     `vit_gemm` with the SiLU gate in its epilogue. Outputs are returned as float32.

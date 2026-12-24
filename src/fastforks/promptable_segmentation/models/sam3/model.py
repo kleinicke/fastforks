@@ -885,12 +885,12 @@ class Kernels(_Sam3):
     def __init__(self, ctx: Context) -> None:
         """Check the kernel libraries, build on the CPU, convert the trunk and neck, move the rest to the device."""
         super().__init__(ctx)
-        from fastforks.kernels import cudnn_hacc, fastbb  # noqa: PLC0415 - optional kernel libraries
+        from fastforks.kernels import cudnn_hacc, flash_hacc  # noqa: PLC0415 - optional kernel libraries
         from fastforks.kernels.sam3_resize import normalized_rgb  # noqa: PLC0415
 
         from .fast import FastEncoder, pixel_decode  # noqa: PLC0415 - needs the kernel libraries
 
-        fastbb.load(ctx.device)  # BackendUnavailableError before the 3.4 GB checkpoint is read
+        flash_hacc.load(ctx.device)  # BackendUnavailableError before the 3.4 GB checkpoint is read
         cudnn_hacc.load(ctx.device)
         net = load_net(ctx)
         self.encoder = FastEncoder(

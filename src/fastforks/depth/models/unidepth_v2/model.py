@@ -140,9 +140,9 @@ class _ViT(FastViT):
     (`interpolate_offset` 0), as upstream.
     """
 
-    def __init__(self, vit: Any, attn: str, fused: dpt_fused.DptFused | None) -> None:  # noqa: ANN401 - vendored ViT
+    def __init__(self, vit: Any, fused: dpt_fused.DptFused | None) -> None:  # noqa: ANN401 - vendored ViT
         """As `FastViT`; upstream's `train()` override returns `None`, so `eval()` cannot be chained."""
-        super().__init__(vit, attn, fused=fused)
+        super().__init__(vit, fp16_scores=True, fused=fused)
         self.vit = vit
 
     def tokens(self, x: torch.Tensor) -> torch.Tensor:
@@ -325,7 +325,7 @@ class Portable(Runner):
         use_sdpa_attention(self.net)
         self.fast = None
         if ctx.dtype == "float16":
-            self.fast = _Fast(ctx, self.net, _SdpaViT(self.net.pixel_encoder, "hh", None), _conv_plain)
+            self.fast = _Fast(ctx, self.net, _SdpaViT(self.net.pixel_encoder, None), _conv_plain)
 
     def _run(self, image: torch.Tensor, intrinsics: torch.Tensor | None) -> dict[str, torch.Tensor]:
         if self.fast is not None:
@@ -345,7 +345,7 @@ class Portable(Runner):
 
 
 class Kernels(Runner):
-    """fastbb ViT (flash attention, fused GEMMs) and an fp16 channels-last conv decoder.
+    """Fast ViT (flash attention, fused GEMMs) and an fp16 channels-last conv decoder.
 
     The decoder convs run on `cudnn_hacc`, the bilinear upsamples on the dpt_fused NHWC kernel; the decoder's attention
     part runs as upstream under fp16 autocast.
@@ -360,7 +360,7 @@ class Kernels(Runner):
         super().__init__(ctx)
         cudnn_hacc.load(ctx.device)
         self.net = _net(ctx)
-        vit = _ViT(self.net.pixel_encoder, "hh", dpt_fused.load(ctx.device))
+        vit = _ViT(self.net.pixel_encoder, dpt_fused.load(ctx.device))
         self.fast = _Fast(ctx, self.net, vit, _conv_hacc)
         self.fast.interp, self.fast.linear = _interp_nhwc, linear
         self._graphs = SmallShapeGraphs(self._estimate, pixels=0, one_shape=True)  # where timing says that it pays off

@@ -28,7 +28,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.patch import override
-from fastforks.kernels import dpt_fused, fastbb, triposr_ops, vit_gemm
+from fastforks.kernels import dpt_fused, flash_hacc, triposr_ops, vit_gemm
 from fastforks.multiview._runner import Forward, Runner
 from fastforks.stereo.geometry.mesh import marching_cubes
 
@@ -339,7 +339,7 @@ class Portable(Runner):
 
 
 _FUSED: list = []
-_FLASH: list = []  # the kernels runner's `fastbb.Flash64` (self-attention, head dim 64)
+_FLASH: list = []  # the kernels runner's `flash_hacc.Flash64` (self-attention, head dim 64)
 _FLASH_MIN = 512  # fixed: shorter sequences stay on SDPA
 
 
@@ -406,8 +406,8 @@ class Kernels(Portable):
         super().__init__(ctx)
         self.ops = triposr_ops.load(ctx.device)
         _FUSED[:] = [dpt_fused.load(ctx.device), vit_gemm.load(ctx.device)]
-        fastbb.load(ctx.device)
-        _FLASH[:] = [fastbb.Flash64("hh")]
+        flash_hacc.load(ctx.device)
+        _FLASH[:] = [flash_hacc.Flash64()]
         for m in (*self.net.image_tokenizer.modules(), *self.net.backbone.modules()):
             if isinstance(m, nn.Linear) and m.in_features % 8 == 0 and m.out_features % 8 == 0:
                 override(m, _linear_fused)

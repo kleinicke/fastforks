@@ -159,7 +159,7 @@ def test_fast_vit_subclasses_hold_the_vit():
         return DinoVisionTransformer(img_size=28, patch_size=14, embed_dim=64, depth=1, num_heads=1, block_chunks=0)
 
     vit = tiny()
-    fast = FastViT(vit, "hh")
+    fast = FastViT(vit, fp16_scores=True)
     ref = weakref.ref(vit)
     del vit
     assert fast.vit is ref()
@@ -190,8 +190,8 @@ def test_fast_vit_fused_blocks_run_every_gemm(ffn, ratio):
     kern, calls = DptFused(dev), []
     gemm = kern.gemm
     kern.gemm = lambda *a, **k: calls.append(1) or gemm(*a, **k)
-    plain = FastViT(copy.deepcopy(vit), "ff", swiglu=glu)
-    fused = FastViT(vit, "ff", swiglu=glu, fused=kern)
+    plain = FastViT(copy.deepcopy(vit), fp16_scores=False, swiglu=glu)
+    fused = FastViT(vit, fp16_scores=False, swiglu=glu, fused=kern)
     for f in (plain, fused):
         f.vit, f.pos_fp32 = f.vit.to(dev), f.pos_fp32.to(dev)
     with torch.inference_mode():

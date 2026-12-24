@@ -14,7 +14,7 @@ the choice between the linear and the refined fit (the refined one unless its co
 instead of a host branch, so a call has no device-to-host sync.
 
 `portable`: plain PyTorch, the network in float32 or float16 (SDPA attention); the head's upsampling, the ray map
-and the fit always in float32. `kernels`: the `fastbb` ViT (flash attention, `dpt_fused` block
+and the fit always in float32. `kernels`: the fast ViT (flash attention, `dpt_fused` block
 GEMMs), `cudnn_hacc` decoder convolutions, `pinhole_fit`; the network and the camera fit replayed from a CUDA
 graph per input shape.
 """
@@ -233,7 +233,7 @@ def _capture_warmup(x: torch.Tensor) -> bool:
 
 
 class Kernels(_AnyCalib):
-    """`fastbb` ViT-L (flash attention, fused block GEMMs), `cudnn_hacc` decoder, `pinhole_fit`, all in a CUDA graph."""
+    """Fast ViT-L (flash attention, fused block GEMMs), `cudnn_hacc` decoder, `pinhole_fit`, all in a CUDA graph."""
 
     fit = staticmethod(pinhole_fit.fit)
     module = Runner.module  # our kernels are not exportable operators

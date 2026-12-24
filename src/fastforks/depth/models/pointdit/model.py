@@ -23,7 +23,7 @@ from fastforks._core.model import load_variant
 from fastforks.depth._runner import Forward, Runner, scale
 from fastforks.features._api import TASK, FeaturesModel
 from fastforks.kernels.dpt_fused import DptFused
-from fastforks.kernels.fastbb import Flash64
+from fastforks.kernels.flash_hacc import Flash64
 from fastforks.kernels.pointdit_norm import normalize_rope
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
@@ -165,7 +165,7 @@ class Kernels(Portable):
         """The portable setup in fp16 + the kernels."""
         super().__init__(ctx)
         self.k = DptFused(ctx.device)
-        self.attn = Flash64("fh")
+        self.attn = Flash64(fp16_scores=False)
         self._cs: dict[tuple[int, int], torch.Tensor] = {}
         self._cache = GraphCache(self._sample_k, graphs=_GRAPHS, capture_warmup=self._sample_warmup)
         self._lock = threading.Lock()

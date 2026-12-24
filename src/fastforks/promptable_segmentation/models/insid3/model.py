@@ -5,10 +5,10 @@ positional debiasing (projection off the top 500 left singular vectors of a blac
 prototype, candidate patches by forward (prototype) and backward (nearest-neighbour vote) matching, average-linkage
 clustering of the target patches (cosine distance, threshold 1 - tau), then seed selection and cluster aggregation.
 
-Here the backbone is `fastforks.features` DINOv3 in the same mode (portable: SDPA fp16; kernels: the fastbb / dpt_fused
-ViT), and the clustering runs on the device (`average_linkage`: reciprocal-nearest-neighbour merges, the same
-dendrogram as upstream's scikit-learn on the CPU) until at most `HOST_TAIL` clusters remain, then on the host. The
-per-cluster loops are scatter reductions.
+Here the backbone is `fastforks.features` DINOv3 in the same mode (portable: SDPA fp16; kernels: the flash_hacc /
+dpt_fused ViT), and the clustering runs on the device (`average_linkage`: reciprocal-nearest-neighbour merges, the
+same dendrogram as upstream's scikit-learn on the CPU) until at most `HOST_TAIL` clusters remain, then on the host.
+The per-cluster loops are scatter reductions.
 
 `portable_mlx` is `mlx.py` (no PyTorch: the features in MLX, the matching in NumPy, `match.py`, whose merge rounds
 this module shares). `FASTFORKS_MLX_GRAPH=1` builds the graph translation of `portable` (`GRAPH_RUNNERS`) instead.
@@ -256,7 +256,7 @@ class Portable(Runner):
 
 
 class Kernels(Portable):
-    """`fastforks.features` DINOv3 kernels (fastbb flash attention, dpt_fused GEMMs)."""
+    """`fastforks.features` DINOv3 kernels (flash attention, dpt_fused GEMMs)."""
 
     encoder_mode = "kernels"
 

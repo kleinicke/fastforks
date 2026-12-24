@@ -6,10 +6,9 @@ per size). The block maths is the upstream pre-norm block (`x + ls1 * attn(norm1
 the precision and the kernels change:
 
 - weights and activations in fp16, autocast off inside, the GEMMs fused with bias, residual and activation (`dpt_fused`)
-- attention: the `fastbb` flash kernel reads q / k / v straight from the packed qkv GEMM output and writes
-  `[B, N, heads * 64]` for the projection (no transposes). `attn="hh"`: fp16 accumulation for `q k^T` and `p v`
-  (fastest), `"fh"`: fp32 `q k^T`, `"ff"`: fp32 for both (SDPA-flash precision), default `flash_variant`'s; an fp16
-  overflow (NaN) on the first calls switches to the next variant (`fastforks.kernels.fastbb.Flash64`)
+- attention: the flash kernel reads q / k / v straight from the packed qkv GEMM output and writes `[B, N, heads * 64]`
+  for the projection (no transposes), with fp16 scores (faster) where the width allows them (`fits_fp16_scores`); an
+  overflow on the first calls switches to fp32 scores (`fastforks.kernels.flash_hacc.Flash64`)
 - residual + LayerScale as one in-place `addcmul`
 - positional embedding interpolated once per grid size (fp32 bicubic, upstream formula), cached
 
@@ -30,7 +29,7 @@ from torch import nn
 from fastforks._core.patch import override
 from fastforks._core.upload import retain_for_cuda_graph
 from fastforks.kernels import vit_gemm
-from fastforks.kernels.fastbb import Flash64, check_flash64
+from fastforks.kernels.flash_hacc import Flash64
 from fastforks.shared.host_blocks import StreamedModuleList
 from fastforks.shared.patches import positioned_tokens
 
@@ -48,14 +47,14 @@ HEAD_DIM = 64
 POS_SIZES = 8  # position tables kept (one per patch grid; video at one size always hits)
 
 
-def flash_variant(width: int) -> str:
-    """The `Flash64` variant for a DINOv2 ViT of this width: fp32 `q k^T` for ViT-B and ViT-g.
+def fits_fp16_scores(width: int) -> bool:
+    """Whether a DINOv2 ViT of this width stays accurate with `Flash64`'s fp16 scores: all but ViT-B and ViT-g.
 
     One of their first blocks has a large part common to all keys (ViT-B block 3: |q k^T| of 7000 rms), which cancels
-    in the softmax but not in an fp16 sum. "hh" gives them 2-5 x the output error of portable fp16 (MoGe-2 ViT-B depth
-    2.0e-3 against 5.7e-4, "fh" 6.8e-4); ViT-S / L stay at portable's.
+    in the softmax but not in an fp16 sum: 2-5 x the output error of portable fp16 (MoGe-2 ViT-B depth 2.0e-3 against
+    5.7e-4, fp32 scores 6.8e-4); ViT-S / L stay at portable's.
     """
-    return "fh" if width in {768, 1536} else "hh"
+    return width not in {768, 1536}
 
 
 def _flash(qkv: torch.Tensor, scale: float, attn: Flash64) -> torch.Tensor:
@@ -93,8 +92,8 @@ class FastViT:
     def __init__(  # noqa: PLR0913 - the switches of the ViT families
         self,
         vit: Any,  # noqa: ANN401 - duck-typed DINOv2 module
-        attn: str | None = None,
         *,
+        fp16_scores: bool | None = None,
         swiglu: vit_gemm.VitGemm | None = None,
         cache_pos: bool = True,
         fused: DptFused | None = None,
@@ -102,6 +101,7 @@ class FastViT:
     ) -> None:
         """Check the structure, keep the fp32 position table, convert the ViT to fp16 in place.
 
+        `fp16_scores`: of the attention (default: `fits_fp16_scores`).
         `swiglu`: also accept the SwiGLU FFN (DINOv2 ViT-g; `block` runs it, subclasses with their own blocks may not)
         and run its gate / up GEMM on this `vit_gemm` library with the SiLU-gate epilogue (the packed `w12` rows are
         reordered in place for it, so the FFN's own `forward` is not usable afterwards).
@@ -130,7 +130,7 @@ class FastViT:
         self.cache_pos = cache_pos  # upstream interpolates the fp32 table (unused without the cache)
         self.pos_fp32 = vit.pos_embed.detach().float().clone() if cache_pos else torch.empty(0)
         self.vit = (vit.half() if weight_device is None else vit.to(device=weight_device, dtype=torch.float16)).eval()
-        self.attn = Flash64(attn or flash_variant(vit.embed_dim))  # ValueError: unknown variant
+        self.attn = Flash64(fp16_scores=fits_fp16_scores(vit.embed_dim) if fp16_scores is None else fp16_scores)
         self.swiglu = swiglu
         for b in blocks if swiglu is not None else ():
             if isinstance(b.mlp, SwiGLUFFN):
@@ -291,7 +291,7 @@ class FastViT:
 def use_fast_vit(
     vit: DinoVisionTransformer,
     *,
-    attn: str | None = None,
+    fp16_scores: bool | None = None,
     cache_pos: bool = True,
     fused: DptFused,
 ) -> FastViT:
@@ -299,11 +299,11 @@ def use_fast_vit(
 
     Args:
         vit: A `DinoVisionTransformer` (eval).
-        attn: Attention precision, `"hh"` (fastest), `"fh"` or `"ff"`; default: the width's (`flash_variant`).
+        fp16_scores: Of the attention (faster); default: the width's (`fits_fp16_scores`).
         cache_pos: Keep the fp32 position table and the interpolated tables on the device (see `FastViT`).
         fused: The `dpt_fused` library: fused-epilogue block GEMMs (see `FastViT`).
     """
-    fast = FastViT(vit, attn, cache_pos=cache_pos, fused=fused)
+    fast = FastViT(vit, fp16_scores=fp16_scores, cache_pos=cache_pos, fused=fused)
     # the ViT holds `fast` through its `get_intermediate_layers`: a strong reference back would be a cycle
     fast._vit = weakref.ref(vit)  # noqa: SLF001
     vit.get_intermediate_layers = fast.get_intermediate_layers  # ty: ignore[invalid-assignment]  # per-instance override
@@ -311,7 +311,7 @@ def use_fast_vit(
 
 
 def flash_attention(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, scale: float, attn: Flash64) -> torch.Tensor:
-    """softmax(q k^T * scale) v with the `fastbb` flash kernel (no mask), for blocks `FastViT` can't run.
+    """softmax(q k^T * scale) v with the flash kernel (no mask), for blocks `FastViT` can't run.
 
     Args:
         q: `[B, N, H, 64]` fp16 CUDA, any strides with the last dim contiguous (e.g. a view into a packed qkv, or a
@@ -319,12 +319,11 @@ def flash_attention(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, scale: fl
         k: Like `q`.
         v: Like `q`.
         scale: Softmax scale (usually `64 ** -0.5`).
-        attn: The model's `Flash64` (accumulation precision and overflow fallback, see the module docstring).
+        attn: The model's `Flash64` (score precision and overflow fallback, see the module docstring).
 
     Returns:
         `[B, N, H * 64]`: the output projection's input.
     """
-    check_flash64(q, k, v)
     b, n, h, d = q.shape
     return attn(q, k, v, scale).view(b, n, h * d)
 

@@ -217,7 +217,7 @@ class Portable(Runner):
 # ------------------------------------------------------------------------------------------------ kernels
 from fastforks.kernels.dpt_fused import DptFused, shuffle_weights  # noqa: E402
 from fastforks.kernels.dpt_fused import load as load_dpt_fused  # noqa: E402
-from fastforks.kernels.fastbb import Flash64  # noqa: E402
+from fastforks.kernels.flash_hacc import Flash64  # noqa: E402
 from fastforks.shared.depth_anything_v2.fused import FusedViT  # noqa: E402 - the dpt_fused ViT
 
 SLOPE = 0.01  # nn.LeakyReLU default
@@ -327,7 +327,7 @@ class Kernels(Runner):
         dev = ctx.device
         k = load_dpt_fused(dev)  # before the weights: a kernel build / load failure costs no weight load
         net = _net(ctx)
-        self.k, self.flash = k, Flash64("hh")
+        self.k, self.flash = k, Flash64()
         dec: Any = net.pixel_decoder
         rm: Any = dec.radial_module
         # exact GELU throughout: the tanh form's bias shifts the depth scale past the golden's tolerance

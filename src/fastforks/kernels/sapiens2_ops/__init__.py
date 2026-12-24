@@ -2,7 +2,7 @@
 
 The attention input (q / k RMSNorm, RoPE, repeated key / value heads) and the decoder's InstanceNorm + SiLU, with the
 roundings of the portable path. `FastBlocks` runs the block GEMMs on `vit_gemm` (the residual, LayerScale and SwiGLU in
-the GEMM epilogues) and the attention on fastbb `Flash64`.
+the GEMM epilogues) and the attention on `flash_hacc.Flash64`.
 """
 
 from pathlib import Path
@@ -13,7 +13,7 @@ from torch import nn
 
 from fastforks._core.kernels import CubinModule, cubin_library, linear
 from fastforks.kernels import cudnn_hacc, vit_gemm
-from fastforks.kernels.fastbb import Flash64
+from fastforks.kernels.flash_hacc import Flash64
 
 SIGNATURES = {
     "qkv_prep": "ppppppppiiiifl",
@@ -86,7 +86,7 @@ class FastBlocks:
         eps: float,
     ) -> None:
         """Load the kernels and pack the projections of `blocks` (their weights must be fp16 on `device`)."""
-        self.ops, self.vit, self.flash = load(device), vit_gemm.load(device), Flash64("hh")
+        self.ops, self.vit, self.flash = load(device), vit_gemm.load(device), Flash64()
         self.sin, self.cos = (t.contiguous() for t in rope)
         self.extra, self.eps = extra, eps
         for layer in blocks:

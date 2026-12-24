@@ -18,7 +18,7 @@ rotations give upstream's covariance. The spherical harmonics are rotated as ups
 `R_c2w`, applied to the 3DGS-ordered coefficients; here written without `e3nn`: `D_l = Y_l(R S) pinv(Y_l(S))` on fixed
 directions `S`).
 
-fp16 and kernels: fp16 weights under autocast (upstream trains in fp32 / bf16 mixed); kernels adds the `fastbb` DINOv2
+fp16 and kernels: fp16 weights under autocast (upstream trains in fp32 / bf16 mixed); kernels adds the fast DINOv2
 (flash attention, fused GEMMs) and fused convs. The Gaussian adapter runs in fp32.
 
 Apple MLX (`portable_mlx`): the network is hand-written (`mlx_net.py`: UniMatch CNN and transformer, the DINOv2
@@ -449,15 +449,15 @@ def _transformer_forward(
 
 
 class Kernels(_Base):
-    """fp16: the `fastbb` DINOv2 (flash attention, fused GEMMs), fused convs."""
+    """fp16: the fast DINOv2 (flash attention, fused GEMMs), fused convs."""
 
     def __init__(self, ctx: Context) -> None:  # noqa: D107
         super().__init__(ctx)
-        from fastforks.kernels import cudnn_hacc, dpt_fused, fastbb, group_silu  # noqa: PLC0415 - kernels only
+        from fastforks.kernels import cudnn_hacc, dpt_fused, flash_hacc, group_silu  # noqa: PLC0415 - kernels only
 
         depthsplat_corr.load(ctx.device)
         override(self.net.depth_predictor, _fused_cost_volume, "cost_volume")
-        fastbb.load(ctx.device)
+        flash_hacc.load(ctx.device)
         cudnn_hacc.load(ctx.device)
         use_fast_vit(self.net.depth_predictor.pretrained, fused=dpt_fused.load(ctx.device))
         fuse_unimatch_encoder(self.net)  # the CNN's instance norms + ReLU / residual tails on fastbb, NHWC

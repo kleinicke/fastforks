@@ -125,7 +125,7 @@ class Portable(Runner):
 
 
 class Kernels(Portable):
-    """Half-precision upstream network with packed-QKV fastbb backbone attention, fused GEMMs and convs."""
+    """Half-precision upstream network with packed-QKV flash backbone attention, fused GEMMs and convs."""
 
     module = Runner.module  # custom attention is not an exportable PyTorch operator
 

@@ -23,7 +23,7 @@ from fastforks._core.patch import override
 from fastforks._core.tracing import in_onnx_export
 from fastforks.depth._runner import Forward, NoParams, Runner, scale
 from fastforks.kernels import cudnn_hacc, dpt_fused
-from fastforks.kernels.fastbb import Flash64
+from fastforks.kernels.flash_hacc import Flash64
 from fastforks.shared import cnn_kernels, mlx_wrap
 from fastforks.shared.cnn_kernels import igev
 from fastforks.shared.depth_anything_v2.fast_vit import FastViT
@@ -264,7 +264,7 @@ class Portable(Runner):
 class _ViT(FastViT):
     """The shared fast ViT on Metric3D's vendored DINOv2-reg (its own `Mlp` / `Attention` classes, same maths)."""
 
-    def __init__(self, vit: Any, attn: str, fused: dpt_fused.DptFused) -> None:  # noqa: ANN401 - the vendored ViT
+    def __init__(self, vit: Any, fused: dpt_fused.DptFused) -> None:  # noqa: ANN401 - the vendored ViT
         """As `FastViT.__init__`, with the structure check against the vendored classes."""
         blocks = [b for chunk in vit.blocks for b in chunk if not isinstance(b, nn.Identity)]
         for b in blocks:
@@ -277,7 +277,7 @@ class _ViT(FastViT):
         self.cache_pos = True
         self.pos_fp32 = vit.pos_embed.detach().float().clone()
         self.vit = vit.half().eval()
-        self.attn = Flash64(attn)
+        self.attn = Flash64()
         self._pos = {}
         self.fused, self._scales = fused, {}
         self.swiglu = None
@@ -386,7 +386,7 @@ def _token2feature_nhwc(self: Token2Feature, x: list[torch.Tensor]) -> torch.Ten
 
 
 class Kernels(Runner):
-    """fastbb ViT (flash attention, fused GEMMs) and the decoder under fp16 autocast, its dense convs on `cudnn_hacc`.
+    """Fast ViT (flash attention, fused GEMMs) and the decoder under fp16 autocast, its dense convs on `cudnn_hacc`.
 
     The decoder skips upstream's NaN-logging syncs and the upsampling of intermediate iterations.
     """
@@ -400,7 +400,7 @@ class Kernels(Runner):
         """Build the network and convert it."""
         super().__init__(ctx)
         self.net = _net(ctx)
-        self.vit = _ViT(self.net.encoder, "hh", dpt_fused.load(ctx.device))
+        self.vit = _ViT(self.net.encoder, dpt_fused.load(ctx.device))
         for m in self.net.decoder.modules():
             for plain in (nn.Conv2d, nn.ConvTranspose2d):
                 if isinstance(m, plain) and getattr(m, "r", 0) == 0:

@@ -1,7 +1,7 @@
 """Kernels image encoder of SAM 3: ViT trunk and neck in fp16 (port of the FastViT).
 
 - trunk: q / k / v packed into one GEMM whose `vit_gemm` epilogue writes q / k rotated (RoPE) and q scaled, the
-  residual stream kept in window order (9 windows of 24 x 24 tokens) between the global layers, fastbb flash
+  residual stream kept in window order (9 windows of 24 x 24 tokens) between the global layers, flash attention
   attention (`hh`: fp16 scores and accumulation), dpt_fused GEMMs with the residuals and GELU fused. The pairwise RoPE
   layout becomes the epilogue's half-split one by reordering each q / k head's weight rows (evens, then odds): q . k
   is unchanged by the same permutation of both, v keeps its order.
@@ -22,7 +22,7 @@ import torch.nn.functional as F
 
 from fastforks._core.errors import BackendUnavailableError
 from fastforks._optimize.conv_ops import Deconv
-from fastforks.kernels import cudnn_hacc, fastbb, sam3_fpn, sam3_tracker, vit_gemm
+from fastforks.kernels import cudnn_hacc, flash_hacc, sam3_fpn, sam3_tracker, vit_gemm
 from fastforks.kernels.dpt_fused import DptFused, shuffle_weights
 from fastforks.shared.host_blocks import HostBlocks
 from fastforks.shared.patches import patch_rows
@@ -73,12 +73,12 @@ class FastEncoder:
         if dim // heads != HEAD or GRID % window:
             msg = f"SAM 3 kernels encoder needs head size {HEAD} and a {GRID}-token grid of whole windows"
             raise BackendUnavailableError(msg)
-        fastbb.load(device)
+        flash_hacc.load(device)
         cudnn_hacc.load(device)
         self.device, self.dim, self.heads, self.window = device, dim, heads, window
         self.fused = DptFused(device)
         self.vit = vit_gemm.load(device)
-        self.flash = fastbb.Flash64("hh")
+        self.flash = flash_hacc.Flash64()
         self.layout = [(layer.window, layer.layer_norm1.eps, layer.layer_norm2.eps) for layer in layers]
         storage = torch.device("cpu") if stream else device
         if consume:

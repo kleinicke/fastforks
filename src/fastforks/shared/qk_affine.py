@@ -74,7 +74,7 @@ def cached_qk_affine(
 
 
 class FusedRotary:
-    """The kernels runners' parts of `rotary_block`: `dpt_fused` GEMMs, `rope_affine` and `fastbb` flash attention.
+    """The kernels runners' parts of `rotary_block`: `dpt_fused` GEMMs, `rope_affine` and flash attention.
 
     fc1 + GELU and both `LayerScale * (out + bias) + residual` finish in the GEMMs' registers (LayerScale in fp32, one
     rounding instead of the two of `addcmul`). Not differentiable: `rotary_block` takes the PyTorch path under autograd.
@@ -82,11 +82,11 @@ class FusedRotary:
 
     def __init__(self, device: torch.device) -> None:
         """Load the libraries for `device`."""
-        from fastforks.kernels import dpt_fused, fastbb, rope_affine  # noqa: PLC0415 - kernels runners only
+        from fastforks.kernels import dpt_fused, flash_hacc, rope_affine  # noqa: PLC0415 - kernels runners only
 
         rope_affine.load(device)
-        fastbb.load(device)
-        self.flash = fastbb.Flash64("hh")
+        flash_hacc.load(device)
+        self.flash = flash_hacc.Flash64()
         self._rope = rope_affine
         self.dpt = dpt_fused.load(device)
         self.linear = self.dpt.gemm
@@ -287,5 +287,5 @@ class RotaryKernels(RotaryViT):
         return self.vit.get_intermediate_layers(x, 1)[0]
 
     def attention(self, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, scale: float) -> torch.Tensor:
-        """`fastbb` flash attention (fp16 accumulation) on strided fp16 `[B, N, heads, 64]` views."""
+        """Flash attention (fp16 accumulation) on strided fp16 `[B, N, heads, 64]` views."""
         return flash_attention(q, k, v, scale, self.rotary.flash)

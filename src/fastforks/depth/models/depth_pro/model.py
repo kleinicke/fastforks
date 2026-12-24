@@ -358,7 +358,7 @@ class _KernelsNet:
         # encoder: the FOV head reads the patch features too)
         self.pvit = FusedViT(enc.patch_encoder, device, k)
         self.ivit = FusedViT(enc.image_encoder, device, k)
-        self.fvit = FusedViT(fov.encoder[0], device, k, attn="ff", res32=True)
+        self.fvit = FusedViT(fov.encoder[0], device, k, fp16_scores=False, res32=True)
         self.streams = (side_stream(device, 0), side_stream(device, 1)) if streams else None
 
     def _vit(self, fv: FusedViT, cols: torch.Tensor) -> torch.Tensor:

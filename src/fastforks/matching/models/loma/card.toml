@@ -51,8 +51,8 @@ mps_dtypes = ["float32"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["loma_descriptor", "igev", "cudnn_hacc", "fvm_conv", "seg_up", "fastbb", "dpt_fused", "torch_ln", "flash_hacc", "dw_conv", "torch_resize"]
-kernel_targets = { fastbb = ["linux:sm_120"], dpt_fused = ["linux:sm_120"] }
+kernels = ["loma_descriptor", "igev", "cudnn_hacc", "fvm_conv", "seg_up", "dpt_fused", "torch_ln", "flash_hacc", "dw_conv", "torch_resize"]
+kernel_targets = { dpt_fused = ["linux:sm_120"] }
 
 [[papers]]
 title = "LoMa: Local Feature Matching Revisited"
@@ -71,7 +71,7 @@ weights = [
 
 [[variants]]
 id = "loma-b64"
-omit_kernels = ["fastbb", "dpt_fused"]
+omit_kernels = ["dpt_fused"]
 revision = 1
 params = { dim = 256, heads = 4, layers = 9, input_dim = 64, descriptor = "dedode_b_vgg11", normalize_descriptor = true }
 weights = [
@@ -80,7 +80,7 @@ weights = [
 
 [[variants]]
 id = "loma-b128"
-omit_kernels = ["fastbb", "dpt_fused"]
+omit_kernels = ["dpt_fused"]
 revision = 1
 params = { dim = 256, heads = 4, layers = 9, input_dim = 128, descriptor = "dedode_b" }
 weights = [

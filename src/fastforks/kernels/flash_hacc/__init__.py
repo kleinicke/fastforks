@@ -2,7 +2,8 @@
 
 P V accumulates in fp16, a tile of 64 or 32 keys at a time (safe for |v| < 8000), and in fp32 with a `bias`. The scores
 Q K^T accumulate in fp32; `fp16_scores=True` takes the faster fp16-accumulate kernel (d <= 64), only for callers whose
-raw scores |q.k| stay far below the fp16 range (SD2.1 UNets reach 3e5: inf/NaN in fp16).
+raw scores |q.k| stay far below the fp16 range (SD2.1 UNets reach 3e5: inf/NaN in fp16). `Flash64` takes it for a whole
+model and falls back to fp32 scores after an overflow.
 
 During a `kernels` call `scaled_dot_product_attention` stands in for PyTorch's (`_core.torch_ops`), whose kernels
 accumulate both products in fp32, at half the rate on GeForce cards: 1200 windows of 256 tokens, 6 heads of 128 with a
@@ -11,15 +12,20 @@ bias take 16.6 ms there and 5.9 ms here on an RTX 5060 Ti.
 
 from __future__ import annotations
 
+import logging
 import math
-from functools import cache
+from functools import cache, partial
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import torch
 import torch.nn.functional as F
 
-from fastforks._core.kernels import cubin_library
+from fastforks._core.kernels import checked, checking, cubin_library, defer_check, half_rate_fp32_acc
 from fastforks.kernels._gemm import newer_tensor_cores, torch_attention
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 # the compiled head dims; others run on the next one, zero columns after
 DIMS = (8, 32, 40, 48, 56, 64, 72, 80, 96, 128, 192, 256)
@@ -28,6 +34,8 @@ _ARGS = "pppp" + "l" * 12 + "iifi"  # q k v o, their (batch, head, row) strides,
 SIGNATURES = {
     **{f"flash{d}s": _ARGS for d in DIMS},
     "flash64": _ARGS,  # fp16 scores
+    "flash64w": _ARGS,  # `_WIDE` query rows per block
+    "flash64ws": _ARGS,
     **{f"flash{d}b": _ARGS + "plll" for d in DIMS},
     **{f"flash64{s}_rp": _ARGS + "pp" + "l" * 6 + "i" for s in ("", "s")},
     "flash64s_table": _ARGS + "pli",
@@ -35,7 +43,7 @@ SIGNATURES = {
 }
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 HEAD_DIM = 64
-_ROWS = 64  # query rows per block
+_ROWS, _WIDE = 64, 128  # query rows per block
 _LOG2E = math.log2(math.e)  # the kernels' exp2 score scale
 _MAX_GRID = 65535  # CUDA's limit of batch and heads
 
@@ -58,18 +66,42 @@ def _fits(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor) -> bool:
     )
 
 
-def _launch(
-    name: str, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, *extra: torch.Tensor | int, scale: float
+def _launch(  # noqa: PLR0913 - the kernel options
+    name: str,
+    q: torch.Tensor,
+    k: torch.Tensor,
+    v: torch.Tensor,
+    *extra: torch.Tensor | int,
+    scale: float,
+    rows: int = _ROWS,
 ) -> torch.Tensor:
     """Run the kernel `flash{name}`; a new `[B, H, Nq, d]` view of `[B, Nq, H, d]`."""
     b, h, nq, d = q.shape
     out = q.new_empty((b, nq, h, d)).transpose(1, 2)
     if out.numel():
         strides = *q.stride()[:3], *k.stride()[:3], *v.stride()[:3], nq * h * d, d, h * d
-        grid = (-(-nq // _ROWS), h, b)
+        grid = (-(-nq // rows), h, b)
         args = nq, k.shape[2], scale * _LOG2E, d // 8, *extra
         load(q.device).launch(f"flash{name}", grid, (128, 1, 1), q, k, v, out, *strides, *args)
     return out
+
+
+@cache
+def _gpu(device: torch.device) -> tuple[int, bool]:
+    p = torch.cuda.get_device_properties(device)
+    return p.multi_processor_count, bool(p.is_integrated)
+
+
+def _is_wide(device: torch.device, heads: int, nq: int, *, fp16_scores: bool) -> bool:
+    """Whether `nq` queries of `heads` heads of 64 (of all images) run faster in blocks of `_WIDE` rows than of `_ROWS`.
+
+    An SM runs its blocks side by side, so their number per SM counts. Measured on an RTX 5060 Ti, an L4 and an A100, 53
+    shapes each: up to 37 % faster, and within 1 % of the better one on average. A single wide block with fp32 scores
+    is slower where they run at half the rate.
+    """
+    sms = _gpu(device)[0]
+    narrow, wide = (-(-heads * -(-nq // rows) // sms) for rows in (_ROWS, _WIDE))
+    return narrow > 1.6 * wide and (wide > 1 or fp16_scores or not half_rate_fp32_acc(device))
 
 
 def _attention(  # noqa: PLR0913 - the kernel options
@@ -82,18 +114,22 @@ def _attention(  # noqa: PLR0913 - the kernel options
     fp16_scores: bool = False,
 ) -> torch.Tensor:
     """`attention` of tensors that fit."""
-    if bias is None and k.shape[2] >= _ROWS and newer_tensor_cores(q.get_device()):
-        # PyTorch runs cuDNN's kernel there: 0.5-0.9 times ours on an H100 (31 shapes); it wastes less than 64 keys
-        return torch_attention(q, k, v, scale=scale).transpose(1, 2).contiguous().transpose(1, 2)
-    d = q.shape[-1]
-    dim = _DIM[d // 8]
+    b, h, nq, d = q.shape
+    keys, dim = k.shape[2], _DIM[d // 8]
     scale = d**-0.5 if scale is None else scale
     if bias is not None:
         strides = (0 if n == 1 else s for n, s in zip(bias.shape[:3], bias.stride()[:3], strict=True))
         return _launch(f"{dim}b", q, k, v, bias, *strides, scale=scale)
-    if fp16_scores:
-        return _launch("64", q, k, v, scale=scale)
-    return _launch(f"{dim}s", q, k, v, scale=scale)
+    integrated = _gpu(q.device)[1]
+    wide = d == HEAD_DIM and _is_wide(q.device, b * h, nq, fp16_scores=fp16_scores)
+    # PyTorch's is faster with newer tensor cores (cuDNN's kernel, 0.5-0.9 times ours on an H100 over 31 shapes; it
+    # wastes less than 64 keys) and on integrated GPUs from 128 keys on (Orin, SAM 2's 196 keys: 0.34 vs 0.44 ms)
+    if keys >= _ROWS and (newer_tensor_cores(q.get_device()) or (integrated and keys >= 2 * _ROWS and not wide)):
+        return torch_attention(q, k, v, scale=scale).transpose(1, 2).contiguous().transpose(1, 2)
+    scores = "" if fp16_scores else "s"
+    if wide:
+        return _launch(f"64w{scores}", q, k, v, scale=scale, rows=_WIDE)
+    return _launch(f"{HEAD_DIM if fp16_scores else dim}{scores}", q, k, v, scale=scale)
 
 
 def attention(  # noqa: PLR0913 - the kernel options
@@ -118,6 +154,64 @@ def attention(  # noqa: PLR0913 - the kernel options
     return _attention(q, k, v, bias=bias, scale=scale, fp16_scores=fp16_scores)
 
 
+FLASH_PROBE = 64  # launches per `Flash64` whose output is checked for overflow
+_log = logging.getLogger(__name__)
+
+
+class Flash64:
+    """The attention of one model with 64-wide heads: `[B, N, heads, 64]` in and out, with fp16 scores while they fit.
+
+    Fp16 scores are 10 % faster, but past 65504 they are inf and the softmax gives NaN (DINOv3 ViT-S / B: |q k^T| up to
+    36 times that). The first `probe` eager launches sum their output into an fp32 slot on the device
+    (`kernels.defer_check`, no sync); after a non-finite sum the model call (`kernels.checked`: one sync per call) runs
+    again with fp32 scores, which are kept for every later call unless they are not finite either (NaN inputs). A rerun
+    gives the other launchers their launches back, so their probes still cover a whole call. Called outside a model
+    call, a launch is checked alone. After the probe launches, and while a CUDA graph is captured, nothing is checked.
+    The outliers that overflow come from the weights (fixed channels), so the first images of a model show them.
+    """
+
+    def __init__(self, *, fp16_scores: bool = True, probe: int = FLASH_PROBE) -> None:
+        """`fp16_scores`: whether the model's accuracy allows them; `probe`: checked launches."""
+        self.fp16_scores, self.probe, self.window = fp16_scores, probe if fp16_scores else 0, probe
+
+    def __call__(self, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, scale: float) -> torch.Tensor:
+        """softmax(q k^T * scale) v of fp16 CUDA `[B, N, heads, 64]` views (unit last stride) -> `[B, N, heads, 64]`."""
+        fp16 = half_rate_fp32_acc(q.device)  # elsewhere fp32 scores are as fast (6 % faster on an L4)
+        if self.probe <= 0 or not fp16 or torch.cuda.is_current_stream_capturing():
+            return self._run(q, k, v, scale, fp16_scores=fp16 and self.fp16_scores)
+        if not checking():  # outside a model call: this launch alone
+            return checked(self, q, k, v, scale)
+        self.probe -= 1
+        o = self._run(q, k, v, scale, fp16_scores=self.fp16_scores)
+        defer_check(o, self._widen, self._refund)
+        # The check is queued first on the same stream, so it sees the original output. Keep a provisional overflow
+        # from breaking data-dependent operations before checked() can retry the whole model call. Fp32 scores must
+        # preserve non-finite inputs: there is no further fallback.
+        if self.fp16_scores:
+            o.nan_to_num_(nan=0.0, posinf=0.0, neginf=0.0)
+        return o
+
+    def _refund(self) -> None:
+        self.probe += 1
+
+    def _widen(self) -> Callable[[], None] | None:
+        """`kernels.defer_check`'s fallback: fp32 scores with a new probe window; its undo, or None with fp32 scores."""
+        if not self.fp16_scores:
+            return None
+        undo = partial(self._set, self.probe, fp16_scores=True)
+        _log.info("flash64: non-finite output with fp16 scores (overflow), running with fp32 scores")
+        self._set(self.window, fp16_scores=False)
+        return undo
+
+    def _set(self, probe: int, *, fp16_scores: bool) -> None:
+        self.fp16_scores, self.probe = fp16_scores, probe
+
+    @staticmethod
+    def _run(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, scale: float, *, fp16_scores: bool) -> torch.Tensor:
+        q, k, v = q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2)
+        return attention(q, k, v, scale=scale, fp16_scores=fp16_scores).transpose(1, 2)
+
+
 def _rows(mask: torch.Tensor, keys: int) -> torch.Tensor:
     """An SDPA mask (bool or float, 4-D) as `attention`'s `bias`: one copy of what broadcasts, whole vectors of keys."""
     mask = mask[tuple(slice(1) if s == 0 else slice(None) for s in mask.stride()[:3])]
@@ -130,12 +224,6 @@ def _rows(mask: torch.Tensor, keys: int) -> torch.Tensor:
     return mask
 
 
-@cache
-def _gpu(device: torch.device) -> tuple[int, bool]:
-    p = torch.cuda.get_device_properties(device)
-    return p.multi_processor_count, bool(p.is_integrated)
-
-
 def _worth(q: torch.Tensor, keys: int, *, masked: bool, every: bool) -> bool:
     """Whether a kernel takes this head dim and is faster than PyTorch's, its host time included unless `every`."""
     b, h, nq, d = q.shape
@@ -144,8 +232,7 @@ def _worth(q: torch.Tensor, keys: int, *, masked: bool, every: bool) -> bool:
         return False
     if not masked:
         sms, integrated = _gpu(q.device)
-        # PyTorch's flash kernel splits long keys over the idle SMs (one query, 4096 keys: 12 vs 53 us), and is faster
-        # from 128 keys on on integrated GPUs (Orin, SAM 2's 196 keys: 0.34 vs 0.44 ms)
+        # PyTorch's flash kernel splits long keys over the idle SMs (one query, 4096 keys: 12 vs 53 us)
         if (blocks < sms and keys > 8 * _ROWS) or (integrated and keys >= 2 * _ROWS):
             return False
     # PyTorch's takes 15 us less host time, 30 with a mask

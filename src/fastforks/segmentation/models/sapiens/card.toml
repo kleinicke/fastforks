@@ -43,7 +43,7 @@ mlx_dtypes = ["float32", "float16"]
 [modes.kernels]
 kernels = [
   "dpt_fused",  # feed-forward projections with GELU and residual epilogues
-  "fastbb",  # flash attention (head_dim 64)
+  "flash_hacc",  # flash attention (head_dim 64)
   "cudnn_hacc", "fvm_conv",  # fused convolutions and deconvolutions
   "affine_silu",  # decoder instance affine and activation
   "seg_up",  # logits resize / labels in one pass

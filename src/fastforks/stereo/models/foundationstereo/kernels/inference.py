@@ -102,7 +102,7 @@ def prepare_kernels(model: nn.Module, device: torch.device) -> None:
         if isinstance(m, (nn.InstanceNorm2d, nn.InstanceNorm3d)) and not m.affine:
             override(m, _instance_norm_nhwc)
     dino = model.feature.dino
-    # fp16 DINOv2 with `dpt_fused` GEMMs and the fastbb flash kernel; no cached position tables (as upstream on the fp16 model: no persistent allocations made during the first call)
+    # fp16 DINOv2 with `dpt_fused` GEMMs and the flash kernel; no cached position tables (as upstream on the fp16 model: no persistent allocations made during the first call)
     use_fast_vit(dino.depth_anything.pretrained, cache_pos=False, fused=dpt_fused.load(device))
     update_block = UpdateBlock(model.update_block, device)
     model.half()

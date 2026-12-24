@@ -17,7 +17,7 @@ rotation matrices (`D_l = B_l(R^T S) pinv(B_l(S))` on fixed directions `S`). Dep
 upstream's training bounds (`near`, `far`); the network is not scale invariant (scenes at RealEstate10K / DL3DV scale).
 
 fp16 and kernels: fp16 weights under autocast (upstream evaluates under bf16 autocast); Gaussian activations, the
-renderer and the refinement bookkeeping run in fp32. kernels adds the `fastbb` DINOv2 (flash attention,
+renderer and the refinement bookkeeping run in fp32. kernels adds the fast DINOv2 (flash attention,
 fused GEMMs), fused convs, and `gsraster`'s CUDA rasteriser and exact kNN in place of
 `render.py` and the pooled torch kNN. portable_mlx (`mlx.py`) runs the whole network by hand in MLX
 (`mlx_net.py`: the encoder, `net/mlx_refine.py`: the refinement with Metal kernels) on NumPy arrays, without torch.
@@ -586,13 +586,13 @@ def _point_block(m: TransformerBlock, pxo: tuple, knn_idx: torch.Tensor) -> torc
 
 
 class Kernels(_Base):
-    """fp16: `fastbb` DINOv2, fused convs, `gsraster`'s CUDA rasteriser (refinement renders) and kNN."""
+    """fp16: fast DINOv2, fused convs, `gsraster`'s CUDA rasteriser (refinement renders) and kNN."""
 
     def __init__(self, ctx: Context) -> None:  # noqa: D107
         super().__init__(ctx)
-        from fastforks.kernels import fastbb, group_silu, gsraster  # noqa: PLC0415 - kernels only
+        from fastforks.kernels import flash_hacc, group_silu, gsraster  # noqa: PLC0415 - kernels only
 
-        fastbb.load(ctx.device)
+        flash_hacc.load(ctx.device)
         cudnn_hacc.load(ctx.device)
         group_silu.load(ctx.device)
         mod = gsraster.load(ctx.device)

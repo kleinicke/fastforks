@@ -105,7 +105,7 @@ def _family(name: str) -> str:
     n = name.lower()
     for fam, keys in (
         ("fused", ("fused_kernel",)),
-        ("flash64", ("flash64", "flash_fwd", "fastbb")),
+        ("flash64", ("flash64", "flash_fwd")),
         ("layer_norm", ("layer_norm", "layernorm")),
         ("dpt_other", ("dpt_", "patches", "bilinear", "head_dot")),
         ("gemm_other", ("gemm", "sgemm", "cutlass", "ampere", "sm80", "sm89", "cublas")),

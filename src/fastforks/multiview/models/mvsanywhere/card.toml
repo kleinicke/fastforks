@@ -42,7 +42,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["fastbb", "igev", "cudnn_hacc", "fvm_conv", "mvsanywhere", "dpt_fused", "torch_ln", "torch_resize"]
+kernels = ["flash_hacc", "igev", "cudnn_hacc", "fvm_conv", "mvsanywhere", "dpt_fused", "torch_ln", "torch_resize"]
 
 [[papers]]
 title = "MVSAnywhere: Zero-Shot Multi-View Stereo"

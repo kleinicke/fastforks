@@ -1,33 +1,21 @@
-"""fastbb kernels: flash attention (head_dim 64), NHWC instance norm, window attention, Restormer kernels, DINOv3 RoPE.
+"""fastbb kernels: NHWC instance norm, window attention, Restormer kernels, DINOv3 RoPE.
 
-Flash attention with optional fp16 accumulation (`Flash64`: the one launcher, with the overflow fallback), window
-attention with relative-position embeddings. `fastbb_kernels.cu`, from the `fastbb` backbone package and our NMRF
-fork. Used by the DINOv2 ViT fast path (`fastforks.shared.depth_anything_v2`), the fp16 instance-norm statistics /
-apply passes, the NMRF / BridgeDepth window attention (`win_rpe_attn`), DLNR's Restormer extractor
-(`dwgate_v*`) and the in-place DINOv3 RoPE on the packed qkv (`rope_qk_h`,
-`fastforks.features.models.dinov3`).
+`fastbb_kernels.cu`, from the `fastbb` backbone package and our NMRF fork. Used by the fp16 instance-norm statistics /
+apply passes, the NMRF / BridgeDepth window attention with relative-position embeddings (`win_rpe_attn`), DLNR's
+Restormer extractor (`dwgate_v*`) and Track-On's in-place DINOv3 RoPE on the packed qkv (`rope_qk_h`).
 """
 
 from __future__ import annotations
 
 import functools
-import logging
-import math
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 import torch
 
-from fastforks._core.kernels import checked, checking, cubin_library, defer_check, half_rate_fp32_acc, shared_memory
-from fastforks.kernels._gemm import newer_tensor_cores, torch_attention
-
-if TYPE_CHECKING:
-    from collections.abc import Callable
+from fastforks._core.kernels import cubin_library, shared_memory
 
 # p: pointer, i: int32, l: int64, f: float32 (must match the extern "C" kernels in fastbb_kernels.cu)
-_FLASH = "pppp" + "ii" + "lii" * 4 + "f"
 SIGNATURES = {
-    **{f"flash64_r{r}_{v}": _FLASH for r in (1, 2) for v in ("hh", "fh", "ff")},
     "in_stats_h": "ppiii",
     "in_stats_b": "ppiii",
     "in_stats_final": "ppiiiiifpp",
@@ -44,130 +32,6 @@ load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 
 def _aligned(*ts: torch.Tensor | None, to: int) -> bool:
     return all(t is None or t.data_ptr() % to == 0 for t in ts)
-
-
-def check_flash64(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, o: torch.Tensor | None = None) -> None:
-    """Check the `flash64_*` launch contract: fp16 CUDA `[B, N, heads, 64]` views with unit last stride.
-
-    Raises:
-        ValueError: A dtype, head dim, shape, device or stride the kernel cannot read.
-    """
-    ts = (("q", q), ("k", k), ("v", v)) + ((("o", o),) if o is not None else ())
-    for name, t in ts:
-        if t.dtype != torch.float16 or not t.is_cuda or t.dim() != 4 or t.shape[-1] != 64 or t.stride(-1) != 1:  # noqa: PLR2004
-            msg = (
-                f"flash64: {name} must be a float16 CUDA [B, N, heads, 64] tensor with unit last stride, "
-                f"got {tuple(t.shape)} {t.dtype} {t.device} strides {t.stride()}"
-            )
-            raise ValueError(msg)
-    if any(t.shape != q.shape for _, t in ts):
-        msg = f"flash64: q, k, v, o shapes differ: {[tuple(t.shape) for _, t in ts]}"
-        raise ValueError(msg)
-
-
-FLASH_VARIANTS = ("hh", "fh", "ff")  # fp16 q k^T + fp16 p v, fp32 q k^T + fp16 p v, fp32 both (increasing range)
-FLASH_PROBE = 64  # launches per `Flash64` whose output is checked for overflow
-_LOG2E = math.log2(math.e)
-_log = logging.getLogger(__name__)
-
-
-_WIDE_ROWS = 36 * 2 * 128 * 4  # original crossover for 128-query tiles
-_MIN_KEYS = 640  # the shortest sequence measured for the lower crossover
-
-
-@functools.cache
-def _wide_rows(device: torch.device) -> int:
-    """Minimum total queries across heads for the wider tile on long sequences with fp16 P V tiles.
-
-    SM120: 128 queries per block reuse each 64-key tile twice. Three blocks per SM suffice (RTX 5060 Ti,
-    DINOv2-B 504 x 896: 10.37 -> 10.04 ms). Keep the original crossover on other architectures and never
-    go below the measured 36-SM workload. Both schedules accumulate each row in the same order.
-    """
-    props = torch.cuda.get_device_properties(device)
-    if (props.major, props.minor) == (12, 0):
-        return min(_WIDE_ROWS, 3 * 128 * max(36, props.multi_processor_count))
-    return _WIDE_ROWS
-
-
-def _flash_tile(device: torch.device, variant: str, tokens: int, heads: int) -> int:
-    """Number of 64-query groups per block. `heads` includes the batch."""
-    rows = tokens * heads
-    if rows >= _WIDE_ROWS:
-        return 2
-    return 2 if variant != "ff" and tokens >= _MIN_KEYS and rows >= _wide_rows(device) else 1
-
-
-class Flash64:
-    """The `flash64_*` attention of one model, with a fallback when its fp16 accumulators overflow.
-
-    `"hh"` accumulates the unscaled q k^T in fp16, `"hh"` / `"fh"` a 64-key tile of p v in fp16: past 65504 the sum
-    is inf and the online softmax gives NaN (DINOv3 ViT-S / B: q k^T up to 36x the fp16 range). The first `probe`
-    eager launches of this object sum their output into an fp32 slot on the device (`kernels.defer_check`, no sync);
-    the model call (`kernels.checked`: one sync per call) reruns with the next variant of `FLASH_VARIANTS` (and a new
-    probe window) after a non-finite sum, and the first variant giving a finite output is kept for every later call.
-    A rerun gives the other launchers their launches back, so their probes still cover a whole call.
-    Non-finite in every variant (NaN inputs): returned as is, the variant is kept. Called outside a model call, a launch
-    is checked alone. After the probe launches, and while a CUDA graph is captured, nothing is checked (no extra work).
-    The outliers that overflow come from the weights (fixed channels), so the first images of a model show them.
-    """
-
-    def __init__(self, variant: str = "hh", *, probe: int = FLASH_PROBE) -> None:
-        """`variant`: one of `FLASH_VARIANTS` (the fastest the model's accuracy allows); `probe`: checked launches."""
-        if variant not in FLASH_VARIANTS:
-            msg = f"flash64 variant {variant!r}: expected one of {FLASH_VARIANTS}"
-            raise ValueError(msg)
-        self.variant, self.probe, self.window = variant, probe, probe
-
-    def __call__(self, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, scale: float) -> torch.Tensor:
-        """softmax(q k^T * scale) v of fp16 CUDA `[B, N, heads, 64]` views (unit last stride) -> `[B, N, heads, 64]`."""
-        if q.shape[1] >= 64 and newer_tensor_cores(q.get_device()):  # noqa: PLR2004 - as `flash_hacc.attention`
-            q, k, v = q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2)
-            return torch_attention(q, k, v, scale=scale).transpose(1, 2).contiguous()
-        if self.probe <= 0 or torch.cuda.is_current_stream_capturing():
-            return self._run(self.variant, q, k, v, scale)
-        if not checking():  # outside a model call: this launch alone
-            return checked(self, q, k, v, scale)
-        self.probe -= 1
-        o = self._run(self.variant, q, k, v, scale)
-        defer_check(o, self._widen, self._refund)
-        # The check is queued first on the same stream, so it sees the original output. Keep a provisional
-        # overflow from breaking data-dependent operations before checked() can retry the whole model call.
-        # The widest variant must preserve non-finite inputs when no further fallback is possible.
-        if self.variant != "ff":
-            o.nan_to_num_(nan=0.0, posinf=0.0, neginf=0.0)
-        return o
-
-    def _refund(self) -> None:
-        self.probe += 1
-
-    def _widen(self) -> Callable[[], None] | None:
-        """`kernels.defer_check`'s fallback: the next variant with a new probe window; its undo, or None after "ff"."""
-        i = FLASH_VARIANTS.index(self.variant) + 1
-        if i == len(FLASH_VARIANTS):
-            return None
-        undo = functools.partial(self._set, self.variant, self.probe)
-        _log.info("flash64: non-finite output of %r (fp16 overflow), running %r", self.variant, FLASH_VARIANTS[i])
-        self._set(FLASH_VARIANTS[i], self.window)
-        return undo
-
-    def _set(self, variant: str, probe: int) -> None:
-        self.variant, self.probe = variant, probe
-
-    @staticmethod
-    def _run(variant: str, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, scale: float) -> torch.Tensor:
-        b, n, h, d = q.shape
-        o = torch.empty((b, n, h, d), device=q.device, dtype=q.dtype)
-        if variant == "hh" and not half_rate_fp32_acc(q.device):
-            variant = "fh"  # exact scores, and 6 % faster on an L4
-        rm = _flash_tile(q.device, variant, n, b * h)
-        br = 64 * rm
-        load(q.device).launch(
-            f"flash64_r{rm}_{variant}", ((n + br - 1) // br, b * h, 1), (128, 1, 1), q, k, v, o, n, h,
-            q.stride(0), q.stride(1), q.stride(2), k.stride(0), k.stride(1), k.stride(2),
-            v.stride(0), v.stride(1), v.stride(2), o.stride(0), o.stride(1), o.stride(2),
-            float(scale * _LOG2E),
-        )  # fmt: skip
-        return o
 
 
 @functools.cache

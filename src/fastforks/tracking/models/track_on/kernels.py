@@ -1,8 +1,8 @@
 """Kernel ViT blocks of the Track-On2 adapter (as `features.models.dinov3` `Kernels._block`).
 
 fp16 weights, the q / k / v and gate / up GEMMs packed, dpt_fused GEMMs with fused bias / LayerScale / residual
-epilogues, RoPE in place on the packed q / k (fastbb `rope_qk_h`, q also takes the softmax scale) and fastbb flash
-attention with fp32 `q k^T` ("fh": ViT-S q / k outliers exceed the fp16 range). The adapter's and decoder's
+epilogues, RoPE in place on the packed q / k (fastbb `rope_qk_h`, q also takes the softmax scale) and flash attention
+attention with fp32 `q k^T` (ViT-S q / k outliers exceed the fp16 range). The adapter's and decoder's
 deformable attention samples and weights in one pass (`msda.sample`). The full-resolution convs run on
 `cudnn_hacc`, the GroupNorms in fp16 (`install_convs`).
 """
@@ -23,8 +23,8 @@ from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
 from fastforks._optimize.conv_ops import RELU, linear
 from fastforks.kernels import cudnn_hacc, dpt_fused, msda, vit_gemm
-from fastforks.kernels.fastbb import Flash64
 from fastforks.kernels.fastbb import load as load_kernels
+from fastforks.kernels.flash_hacc import Flash64
 from fastforks.shared.depth_anything_v2.fast_vit import HEAD_DIM, _flash
 
 from .net.dinov3 import rope_table
@@ -45,9 +45,9 @@ def install(net: TrackOn2) -> None:
     vit.half()
     blocks, cfg = vit.blocks(), vit.cfg
     if cfg.hidden_size // cfg.num_heads != HEAD_DIM:
-        msg = f"fastbb flash attention needs head_dim {HEAD_DIM}"
+        msg = f"flash attention needs head_dim {HEAD_DIM}"
         raise BackendUnavailableError(msg)
-    k, kern, attn = dpt_fused.load(device), load_kernels(device), Flash64("fh")
+    k, kern, attn = dpt_fused.load(device), load_kernels(device), Flash64(fp16_scores=False)
     glu = vit_gemm.load(device) if cfg.gated else None
     msda.load(device)  # the decoder's and adapter's deformable attention (`_msda_forward`)
     tables: dict[tuple[int, int], torch.Tensor] = {}

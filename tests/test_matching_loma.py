@@ -139,7 +139,7 @@ def test_cuda_descriptor_blend_strided() -> None:
 @pytest.mark.parametrize("ref", ["loma-b", "loma-b64", "loma-b128", "loma-g", "loma-l", "loma-r"])
 def test_only_dino_variants_request_transformer_kernels(ref: str) -> None:
     card, _ = registry.resolve_any(ref)
-    extra = {"fastbb", "dpt_fused"}
+    extra = {"dpt_fused"}
     expected = set() if ref in {"loma-b64", "loma-b128"} else extra
     assert set(card.cuda_kernel_libs((12, 0), platform="linux")) & extra == expected
     assert not set(card.cuda_kernel_libs((8, 7), platform="linux")) & extra

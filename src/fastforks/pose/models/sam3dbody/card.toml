@@ -49,7 +49,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["fastbb", "dpt_fused", "vit_gemm", "mhr_rig", "torch_ln", "flash_hacc", "fvm_conv", "torch_resize"]
+kernels = ["dpt_fused", "vit_gemm", "mhr_rig", "torch_ln", "flash_hacc", "fvm_conv", "torch_resize"]
 
 [output]
 label_set = "mhr-70"

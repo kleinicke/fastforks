@@ -9,7 +9,7 @@ predicted: VGGT normalises the scene).
 
 The fp16 and kernels paths are `vggt/fast.py` (`FastVGGT`): aggregator in pure fp16 (no autocast), q/k LayerNorm
 + 2D RoPE in 4 full passes (affine-free group_norm over q and k, LN affine folded into per-token RoPE tables), DPT heads
-fp16 channels-last except the last 1x1 conv + activation (fp32), camera head fp32. Kernels: the `fastbb` head-dim-64
+fp16 channels-last except the last 1x1 conv + activation (fp32), camera head fp32. Kernels: the head-dim-64
 flash kernel with fp16 accumulation, GEMMs with GELU / LayerScale / residual epilogues (`dpt_fused`),
 q/k LayerNorm + RoPE in one pass (`rope_affine`) and fused convs in the DPT heads.
 """
@@ -347,7 +347,7 @@ class MetalKernels(Portable):
 
 
 class Kernels(RotaryKernels, _VGGT):
-    """`fastbb` flash attention, fused GEMMs and DPT convs, the fp32 camera head with fp16 weights."""
+    """Flash attention, fused GEMMs and DPT convs, the fp32 camera head with fp16 weights."""
 
     def encoded_scene(
         self, images: torch.Tensor, encode: Callable[[torch.Tensor], torch.Tensor], *, point_maps: bool = True

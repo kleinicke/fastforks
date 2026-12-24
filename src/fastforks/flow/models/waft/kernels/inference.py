@@ -2,8 +2,8 @@
 
 Same recipe as WAFT-Stereo's: `prepare_kernels(net, device)`, then `forward_kernels(net, image1, image2, iters)`
 (images `[B, 3, H, W]`, 0..255):
-  - Depth Anything's DINOv2 as the fp16 `fastbb` ViT (flash kernel, fused GEMMs, `use_fast_vit`)
-  - the refinement ViT's attention through the same `fastbb` flash kernel (q, k, v read as views of the packed
+  - Depth Anything's DINOv2 as the fast fp16 ViT (flash kernel, fused GEMMs, `use_fast_vit`)
+  - the refinement ViT's attention through the same flash kernel (q, k, v read as views of the packed
     qkv; SDPA's cuDNN kernel took 2.7 ms per block at 1080p); its linears as `dpt_fused` GEMMs with bias / GELU /
     residual in the epilogues
   - pure fp16 weights and NHWC activations; every conv through `cnn_kernels.conv_ep`

@@ -28,6 +28,7 @@ from fastforks.kernels import (
     cudnn_hacc,
     dw_conv,
     fastbb,
+    flash_hacc,
     group_silu,
     halo_conv,
     nf4,
@@ -833,34 +834,20 @@ def test_fastbb_dwgate(dev, seed, record_property):
         _cmp(record_property, "fastbb dwgate", got, ref, 5e-3, mag=gm, shape=[n, h, w_, hh])
 
 
-def _flash(k, qkv: torch.Tensor, rm: int, variant: str) -> torch.Tensor:
-    q, kk, v = qkv[:, :, 0], qkv[:, :, 1], qkv[:, :, 2]  # strided views (token stride 3 * heads * 64)
-    b, n, h, d = q.shape
-    o = torch.empty(b, n, h, d, device=q.device, dtype=q.dtype)
-    fastbb.check_flash64(q, kk, v, o)
-    args: list = [q, kk, v, o, n, h]
-    for t in (q, kk, v, o):
-        args += [t.stride(0), t.stride(1), t.stride(2)]
-    log2e = 1.4426950408889634
-    k.launch(
-        f"flash64_r{rm}_{variant}", ((n + 64 * rm - 1) // (64 * rm), b * h, 1), (128, 1, 1), *args, d**-0.5 * log2e
-    )
-    return o
-
-
-@pytest.mark.parametrize("variant", ["hh", "fh", "ff"])
+@pytest.mark.parametrize("fp16_scores", [True, False])
 @pytest.mark.parametrize("seed", SEEDS)
-def test_fastbb_flash64(dev, seed, variant, record_property):
-    """flash64 attention on strided `[B, N, heads, 64]` views of a packed qkv, token counts off the 64 / 128 tiles."""
-    rng, g = _rng(seed, f"flash_{variant}"), _gen(seed)
+def test_flash64(dev, seed, fp16_scores, record_property, monkeypatch):
+    """`Flash64`'s kernels on strided `[B, N, heads, 64]` views of a packed qkv, token counts off the blocks."""
+    rng, g = _rng(seed, f"flash_{fp16_scores}"), _gen(seed)
     mag = (1.0, 0.05, 4.0)[seed % 3]  # q k^T logits ~ mag^2 * 8: up to ~130 before the scale (softmax saturates)
-    k = fastbb.load(dev)
-    for rm in (1, 2):
+    monkeypatch.setattr(flash_hacc, "newer_tensor_cores", lambda _: False)
+    for wide in (False, True):  # 64 and 128 queries per block
+        monkeypatch.setattr(flash_hacc, "_is_wide", lambda *_, wide=wide, **__: wide)
         b, n, h = rng.choice((1, 2)), rng.choice((1, rng.randint(2, 63), rng.randint(65, 400))), rng.randint(1, 6)
         qkv = _randn(g, b, n, 3, h, 64, mag=mag).to(dev).half()
-        got = _flash(k, qkv, rm, variant)
+        got = flash_hacc.Flash64._run(*qkv.unbind(2), 0.125, fp16_scores=fp16_scores)
         ref = F.scaled_dot_product_attention(*qkv.float().permute(2, 0, 3, 1, 4)).transpose(1, 2)
-        _cmp(record_property, f"fastbb flash64_{variant}", got, ref, 2e-2, mag=mag, shape=[b, n, h, rm])
+        _cmp(record_property, "flash64", got, ref, 2e-2, mag=mag, shape=[b, n, h, wide])
 
 
 @pytest.mark.parametrize("seed", SEEDS)

@@ -427,7 +427,7 @@ class _FastBackbone:
     """The DA3 DINOv2 forward for one view in fp16, with the same block maths as upstream.
 
     `dpt_fused` GEMMs with fused epilogues (qkv + bias; proj / fc2 + bias, * LayerScale (fp32), + residual; fc1 + bias +
-    GELU), fastbb flash attention, cached RoPE and position tables. Measured targets also use fused RoPE and
+    GELU), flash attention, cached RoPE and position tables. Measured targets also use fused RoPE and
     SwiGLU epilogues.
     """
 
@@ -436,7 +436,7 @@ class _FastBackbone:
         if vit.embed_dim // vit.num_heads != HEAD_DIM:
             msg = f"fast DA3 ViT needs head_dim {HEAD_DIM}"
             raise ValueError(msg)
-        self.k, self.flash = k, Flash64(flash_variant(vit.embed_dim))
+        self.k, self.flash = k, Flash64(fp16_scores=fits_fp16_scores(vit.embed_dim))
         self.pos32 = vit.pos_embed.detach().float().to(device)  # upstream interpolates the table in fp32
         self.gammas = [tuple(g.detach().float().to(device) for g in (b.ls1.gamma, b.ls2.gamma)) for b in vit.blocks]
         for blk in vit.blocks:
@@ -763,8 +763,8 @@ class Kernels(_Dense):
 from fastforks.kernels import dpt_resize, rope_affine, vit_gemm  # noqa: E402
 from fastforks.kernels.dpt_fused import DptFused  # noqa: E402
 from fastforks.kernels.dpt_fused import load as load_dpt_fused  # noqa: E402
-from fastforks.kernels.fastbb import Flash64  # noqa: E402
-from fastforks.shared.depth_anything_v2.fast_vit import flash_attention, flash_variant  # noqa: E402
+from fastforks.kernels.flash_hacc import Flash64  # noqa: E402
+from fastforks.shared.depth_anything_v2.fast_vit import fits_fp16_scores, flash_attention  # noqa: E402
 
 RUNNERS = {
     "portable": Portable,

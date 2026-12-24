@@ -205,7 +205,7 @@ class Portable(Runner):
 
 
 class Kernels(Portable):
-    """Half-precision upstream network: fastbb attention, fvm_conv depthwise, fused GEMMs, CUDA graph."""
+    """Half-precision upstream network: flash attention, fvm_conv depthwise, fused GEMMs, CUDA graph."""
 
     module = Runner.module  # custom attention is not an exportable PyTorch operator
 

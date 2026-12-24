@@ -49,7 +49,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["igev", "cudnn_hacc", "fvm_conv", "fastbb", "fs", "cfs", "ffs_cutlass", "stereo_ops", "gru_conv", "dpt_fused", "torch_ln", "flash_hacc", "dw_conv", "torch_resize"]
+kernels = ["igev", "cudnn_hacc", "fvm_conv", "fs", "cfs", "ffs_cutlass", "stereo_ops", "gru_conv", "dpt_fused", "torch_ln", "flash_hacc", "dw_conv", "torch_resize"]
 
 [[papers]]
 title = "FoundationStereo: Zero-Shot Stereo Matching"

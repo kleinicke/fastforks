@@ -21,7 +21,7 @@ upstream's `load_images` instead crops to fixed aspect-ratio sizes) unless they 
 The fp16 and kernels paths are `mapanything/fast.py` (`FastMapAnything`): encoder
 fp16 (weights, stream, attention); info sharing fp16 GEMMs / attention with an fp32 residual stream, LayerScale and
 final norm (upstream: bf16 autocast); DPT fp16 channels-last with the last 1x1 conv fp32; pose / scale heads fp32 (as
-upstream). Kernels: the `fastbb` head-dim-64 flash kernel (fp16 accumulation) in every attention, fused
+upstream). Kernels: the head-dim-64 flash kernel (fp16 accumulation) in every attention, fused
 GEMMs in the encoder and info sharing (the SwiGLU in the gate / up GEMM epilogue), the convs of the DPT and the pose
 head on `cudnn_hacc`.
 """
@@ -68,7 +68,7 @@ _POS_SIZES = 8  # fixed: cache policy, position tables kept (one per patch grid;
 EDGE_NORMAL_DEG = 5.0  # fixed: upstream infer() default
 EDGE_DEPTH_RTOL = 0.03  # fixed: upstream infer() default
 HIGH_RES = 1_000_000  # fixed: upstream recovers intrinsics from 5 rays above this many pixels
-SMALL_WORK = 2.2e5  # fixed: B * N * C below this: torch SDPA (fastbb's threshold)
+SMALL_WORK = 2.2e5  # fixed: B * N * C below this: torch SDPA (the flash kernel's threshold)
 
 
 # ------------------------------------------------------------------------------------- weights (checkpoint names)
@@ -745,7 +745,7 @@ def _res_conv(m: _ResConv, x: torch.Tensor) -> torch.Tensor:
 
 
 class Kernels(_Base):
-    """`fastbb` flash attention (fp16 accumulation) everywhere, fused encoder / info-sharing GEMMs."""
+    """Flash attention (fp16 accumulation) everywhere, fused encoder / info-sharing GEMMs."""
 
     glu_rows = True
 
@@ -753,9 +753,9 @@ class Kernels(_Base):
 
     def __init__(self, ctx: Context) -> None:  # noqa: D107
         super().__init__(ctx)
-        from fastforks.kernels import dpt_fused, fastbb  # noqa: PLC0415 - kernels only
+        from fastforks.kernels import dpt_fused, flash_hacc  # noqa: PLC0415 - kernels only
 
-        fastbb.load(ctx.device)
+        flash_hacc.load(ctx.device)
         self.dpt = dpt_fused.load(ctx.device)
         self.glu = vit_gemm.load(ctx.device)
         map_geometry.load(ctx.device)
@@ -766,7 +766,7 @@ class Kernels(_Base):
         for m in pose.res_conv:
             override(m, _res_conv)
         cudnn_hacc.route_convs(itertools.chain(self.net.dense_head.modules(), pose.modules()), exact=True)
-        self.flash = fastbb.Flash64("hh")  # not `flash_variant`: fp32 scores do not lower its error (72 images)
+        self.flash = flash_hacc.Flash64()  # not `fp16_scores`: fp32 scores do not lower its error (72 images)
         # Where timing says that it pays off: fast GPUs, few views.
         self._graphs = SmallShapeGraphs(super().predict, pixels=0, enabled=self.host is None, one_shape=True)
 
@@ -820,7 +820,7 @@ class Kernels(_Base):
         return F.silu(o[..., 0, :]).mul_(o[..., 1, :]).flatten(-2)
 
     def attention(self, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
-        """`fastbb` flash64 (fp16, fp16 P.V accumulation) on strided `[B, N, heads, 64]` views; SDPA if small."""
+        """`Flash64` (fp16, fp16 P.V accumulation) on strided `[B, N, heads, 64]` views; SDPA if small."""
         return super().attention(q, k, v) if q.numel() < SMALL_WORK else flash_attention(q, k, v, 64**-0.5, self.flash)
 
 

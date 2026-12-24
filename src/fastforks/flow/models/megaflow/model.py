@@ -10,7 +10,7 @@ RoPE fused as in the VGGT port (only the four layers the head reads are kept), h
 channels-last, the global correlation as one fp32 SDPA call (values: the pixel grid centred on the image, so no
 `[HW, HW]` matrix), the local correlation in pixel chunks (no `[HW, C, 81]` window tensor), the temporal attention
 of the update block as what it is on a pair (a length-1 sequence: `proj(v)`), no `torch.cuda.empty_cache()` per
-iteration. Kernels: the `fastbb` head-dim-64 flash kernel and the shared fast DINOv2, fused GEMMs and
+iteration. Kernels: the head-dim-64 flash kernel and the shared fast DINOv2, fused GEMMs and
 convolutions and the correlation windows computed on the fly (`raft_flow`).
 """
 
@@ -287,7 +287,7 @@ def _kernel_lookup(k: CubinModule, f0: torch.Tensor, f1: torch.Tensor) -> Callab
 
 
 class Kernels(RotaryKernels, _Fast):
-    """`fastbb` flash attention + fast DINOv2, fused GEMMs and convs, on-the-fly correlation windows."""
+    """Flash attention + fast DINOv2, fused GEMMs and convs, on-the-fly correlation windows."""
 
     def __init__(self, ctx: Context) -> None:
         """Build the network, convert it and bind the kernels."""

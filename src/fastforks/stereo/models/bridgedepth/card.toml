@@ -45,8 +45,8 @@ mlx_dtypes = ["float32", "float16"]
 kernels = ["fastbb", "torch_ln", "dpt_fused", "fvm_conv", "cudnn_hacc", "flash_hacc", "dw_conv", "torch_resize"]
 mps_kernels = ["stereo_metal"]
 # Kernels: the portable float16 path with every window attention as one fused kernel (fastbb win_rpe_attn, as NMRF) and
-# the Depth Anything V2 ViT-L as the fp16 DINOv2 of fastforks.shared.depth_anything_v2 (fused GEMMs, fastbb
-# flash attention). Middlebury-H 350 vs 437 ms (our earlier fork 430), peak 2.7 vs 2.9 GB; KITTI 92.9 vs 111.6 ms
+# the Depth Anything V2 ViT-L as the fp16 DINOv2 of fastforks.shared.depth_anything_v2 (fused GEMMs, flash_hacc
+# attention). Middlebury-H 350 vs 437 ms (our earlier fork 430), peak 2.7 vs 2.9 GB; KITTI 92.9 vs 111.6 ms
 # CUDA graphs (kernels): the kernels forward is launch-bound on small inputs; batch x padded H x W <= 500k (up to KITTI
 # 375x1242) replays a CUDA graph, captured on a shape's second call, at most 2 shapes per model (Windows KITTI
 # 126 -> 93 ms). The graph pool stays reserved (KITTI 2.5 vs 1.4 GB eager) until `model.release_graphs()`;

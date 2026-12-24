@@ -47,7 +47,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["fastbb", "dpt_fused", "vit_gemm", "torch_ln", "torch_resize"]
+kernels = ["flash_hacc", "dpt_fused", "vit_gemm", "torch_ln", "torch_resize"]
 kernel_targets = { torch_ln = ["linux:sm_120"] }
 
 [[papers]]

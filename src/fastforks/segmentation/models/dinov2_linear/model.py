@@ -7,7 +7,7 @@ pre-hook of the backbone), the last block's normalised patch tokens go through t
 and the logits are resized bilinearly to the (unpadded) crop size. The averaged windows are resized to the image size.
 
 The head's batch norm is folded into the classifier (one `[150, C]` matrix applied to the tokens). `portable` runs the
-ViT with SDPA attention (fp16 on CUDA); `kernels` with the fastbb fp16 path (flash attention with fp32 softmax,
+ViT with SDPA attention (fp16 on CUDA); `kernels` with the fast fp16 path (flash attention with fp32 softmax,
 fused GEMMs).
 """
 
@@ -103,7 +103,7 @@ class _Net(torch.nn.Module):
         self.kernels = kernels
         self.to(ctx.device)
         if kernels:
-            self.fast = use_fast_vit(vit, attn="fh", fused=dpt_fused.load(ctx.device))
+            self.fast = use_fast_vit(vit, fp16_scores=False, fused=dpt_fused.load(ctx.device))
         else:
             use_sdpa_attention(vit)
             vit.to(self.dtype)
@@ -198,7 +198,7 @@ class Portable(Runner):
 
 
 class Kernels(Portable):
-    """fastbb fp16 ViT: flash attention (fp32 softmax) and fused GEMMs; fused upsampling."""
+    """Fast fp16 ViT: flash attention (fp32 softmax) and fused GEMMs; fused upsampling."""
 
     fused = True
 

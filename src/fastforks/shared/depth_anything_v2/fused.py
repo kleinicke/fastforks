@@ -5,7 +5,7 @@ Same maths as upstream `infer_image` / `DepthAnythingV2.forward`, reordered wher
 - input: bicubic resize (PyTorch / OpenCV cubic, a = -0.75) + ImageNet normalisation written straight as fp16 patch
   rows; the patch embedding is one GEMM whose epilogue adds the bias and the (cached) position embedding
 - ViT blocks: qkv + bias, proj + bias * LayerScale + residual, fc1 + bias + GELU, fc2 + bias * LayerScale + residual
-  as fused GEMMs (LayerScale in fp32 in the epilogue); attention = the fastbb flash kernel; LayerNorm in PyTorch.
+  as fused GEMMs (LayerScale in fp32 in the epilogue); attention = the flash kernel; LayerNorm in PyTorch.
 - DPT head in dense NHWC fp16: projections as GEMMs on the token rows, kernel == stride deconvolutions as one GEMM
   with a pixel-shuffle epilogue, residual conv units as two fused convs (ReLU / residual / skip add / ReLU copy in the
   epilogues), the fusion 1x1 `out_conv` before the bilinear upsample (both linear), NHWC bilinear kernel
@@ -60,13 +60,13 @@ class FusedViT(FastViT):
         vit: Any,  # noqa: ANN401 - duck-typed DINOv2 module
         device: torch.device,
         k: DptFused,
-        attn: str | None = None,
         *,
+        fp16_scores: bool | None = None,
         res32: bool = False,
     ) -> None:
         """Check and convert the ViT (fp16, LayerScale kept in fp32), move it to `device`.
 
-        `attn`: the flash variant (default: `FastViT`'s). `res32`: also keep the LayerNorms in fp32 for `block32` /
+        `fp16_scores`: as `FastViT`'s. `res32`: also keep the LayerNorms in fp32 for `block32` /
         `norm32` (a float32 residual stream).
         """
         blocks = list(vit.blocks)
@@ -81,7 +81,7 @@ class FusedViT(FastViT):
             )
             for b in blocks
         ]
-        super().__init__(vit, attn)  # structure checks, fp16 in place, fp32 position table
+        super().__init__(vit, fp16_scores=fp16_scores)  # structure checks, fp16 in place, fp32 position table
         if vit.chunked_blocks or len(self.blocks) != len(blocks) or vit.register_tokens is not None:
             msg = "dpt_fused ViT: chunked blocks / register tokens not supported"
             raise ValueError(msg)

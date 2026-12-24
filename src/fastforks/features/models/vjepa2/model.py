@@ -21,7 +21,7 @@ from fastforks._core.errors import BackendUnavailableError
 from fastforks.features._runner import Forward, TunableFeatures
 from fastforks.kernels import vjepa2_ops
 from fastforks.kernels.dpt_fused import DptFused
-from fastforks.kernels.fastbb import Flash64
+from fastforks.kernels.flash_hacc import Flash64
 
 from .params import Params
 
@@ -30,8 +30,6 @@ if TYPE_CHECKING:
 
 _PATCH, _TUBELET = 16, 2
 _THETA = 10000.0  # fixed: RoPE base of the V-JEPA 2 encoder, same for every size
-# fp16 q k^T and p v accumulators (`Flash64` widens them after an overflow): faster than "ff" at about its error
-_FLASH = "hh"
 
 
 class _Block(torch.nn.Module):
@@ -172,7 +170,7 @@ class Kernels(Portable):
     """fp16: the RoPE of q and k as one kernel in place on the packed qkv, flash attention on its views, fused GEMMs.
 
     `vjepa2_ops.rope_qk` rotates q and k in the packed `[B, N, 3, heads, 64]` projection with the portable path's fp16
-    roundings (bit-identical); `fastbb`'s `Flash64` (`_FLASH`) attends straight on the strided q / k / v views (no
+    roundings (bit-identical); `flash_hacc`'s `Flash64` attends straight on the strided q / k / v views (no
     transposes). The GEMMs are `dpt_fused` ones with their epilogues fused (qkv + bias, projection +
     bias + residual, fc1 + bias + erf GELU, fc2 + bias + residual in place). LayerNorm runs in PyTorch fp16.
     """
@@ -188,7 +186,7 @@ class Kernels(Portable):
             msg = f"the V-JEPA 2 kernels need a head dimension of {vjepa2_ops.HEAD_DIM}"
             raise BackendUnavailableError(msg)
         self.ops = vjepa2_ops.load(ctx.device)
-        self.attn = Flash64(_FLASH)
+        self.attn = Flash64()
         self.k = DptFused(ctx.device)
 
     def _block(self, b: _Block, x: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor) -> torch.Tensor:

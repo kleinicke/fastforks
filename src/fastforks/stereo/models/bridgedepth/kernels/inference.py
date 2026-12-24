@@ -6,7 +6,7 @@ The portable path (`net/inference.py`: float16 autocast, float16 LayerNorms) on 
     relative-position embeddings on q / k / v, mask, online softmax and the output in one pass, fp32 math, reading
     the packed qkv projection and writing the [windows, T, C] input of the output projection (no permute copies)
   - the Depth Anything V2 ViT of the mono branch as the fp16 DINOv2 of `fastforks.shared.depth_anything_v2`
-    (`use_fast_vit`: fused GEMMs, `fastbb` flash attention)
+    (`use_fast_vit`: fused GEMMs, flash attention)
   - every dense conv of the encoder, the mono branch's DPT head and the proposal network on the fused conv
     (`cudnn_hacc.route_convs`), the DPT head's ReLUs and residual adds in its epilogue
   - the stereo encoder's instance norms on the `fastbb` norm kernels, fp16 channels-last with the ReLUs and residual
