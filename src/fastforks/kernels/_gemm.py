@@ -76,16 +76,17 @@ _TILES = {
 }
 """Tile: its rows and columns, the groups of warps that split the channels."""
 _DENSE = {2, 3, 4, 12, 13}  # the tiles that `fused_conv.h` also has with `Dense` stages
-_HALF_RATE = {0: 775, 1: 415, 2: 415, 3: 225, 4: 300, 5: 270, 6: 340, 12: 535, 13: 910}
-_FULL_RATE = {0: 775, 1: 495, 2: 510, 3: 275, 4: 350, 5: 370, 6: 520, 7: 870, 8: 1440, 12: 590, 13: 940}
+_HALF_RATE = {0: 775, 1: 423, 2: 452, 3: 233, 4: 294, 5: 341, 6: 417, 12: 509, 13: 988}
+_FULL_RATE = {0: 775, 1: 500, 2: 496, 3: 275, 4: 367, 5: 341, 6: 518, 7: 852, 8: 1481, 12: 592, 13: 939}
 """The tiles for cards with fp32 sums at half and at full rate, and their costs per stage of 32 weights.
 
-Measured with `tools/fit_tiles.py` and on GEMMs and convs of our models, against the best tile of each, geometric mean.
-GeForce: clock cycles, 3800 problems on an RTX 5060 Ti, 0.6 to 0.9 % slower; tile 8 is never better. Full rate: 880 on
-an L4, which computes at its power limit, where larger tiles need less power and run at a higher clock, 0.5 % (with
-GeForce's costs 4 %); 184 on an A10, 0.9 %; 420 on an A100, which rarely reaches its limit, 1.4 % without tile 8 and
-2.2 % with it; H100 alike.
+Measured on GEMMs and convs of our models; the choice against the best tile of each, geometric mean. GeForce: 868
+on an RTX 5060 Ti, 0.5 % slower; tile 8 is never better. Full rate: 409 on an L4, 0.4 %, which computes at its power
+limit, where larger tiles need less power and run at a higher clock; 307 on an A100, which rarely reaches its limit,
+1 % without tile 8.
 """
+_TALL = 192
+"""Rows of a tile whose block costs half a stage more: setting it up and storing its output."""
 _ROOMY = {(8, 0), (9, 0), (10, 0)}  # compute capabilities with power to spare: A100, H100, B200
 
 
@@ -131,7 +132,8 @@ def cheapest(costs: Mapping[int, float], m: int, n: int, k: int, taps: int, sms:
         w = -(-m // tm) * -(-n // tn) / sms
         if split > 1 and w > 2:  # noqa: PLR2004 - an SM has memory for two of these blocks
             return math.inf
-        return (math.ceil(w) + w) * costs[t] * (dense if t in _DENSE else math.ceil(stages / split))
+        most = (dense if t in _DENSE else math.ceil(stages / split)) + (tm == _TALL) / 2
+        return (math.ceil(w) + w) * costs[t] * most
 
     return min(costs, key=cost)
 

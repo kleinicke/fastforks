@@ -73,9 +73,10 @@ def test_sums_follow_the_card(op: str, monkeypatch: pytest.MonkeyPatch) -> None:
         err[acc] = (OPS[op](x, w).float() - want).abs().mean().item()
     tile.cache_clear()
     rounding = (want.half().float() - want).abs().mean().item()
-    assert err["fp32"] < 1.1 * rounding, err
-    if ours:
-        assert err["fp16"] < 1.6 * rounding, err
+    assert err["fp32"] < (1.1 if ours else 1.3) * rounding, err  # cuBLAS on an L4: 1.2
+    if ours:  # 1.48 on an RTX 5060 Ti; the instruction itself is less exact on older cards: 1.76 (L4), 1.78 (A100)
+        older = torch.cuda.get_device_capability()[0] < 10
+        assert err["fp16"] < (1.9 if older else 1.6) * rounding, err
     elif "fp16" in err:
         assert err["fp16"] > 2 * rounding, err
 
