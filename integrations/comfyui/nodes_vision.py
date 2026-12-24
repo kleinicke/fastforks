@@ -168,11 +168,14 @@ class Features(_Node):
         """PCA map of every image."""
         m = load(model, backend, dtype)
         h, w = image.shape[1], image.shape[2]
-        maps = each(
-            image.shape[0],
-            lambda i: convert.pca_image(m(convert.frame(image, i, m.device), size=size or None).feature_map(), (h, w)),
-        )
-        return (convert.to_image(maps, _out_device()),)
+        maps = convert.Batch(image.shape[0], _out_device())
+
+        def one(i: int) -> None:
+            r = m(convert.frame(image, i, m.device), size=size or None)
+            maps.add(convert.pca_image(r.feature_map(), (h, w)))
+
+        each(image.shape[0], one)
+        return (maps.result(),)
 
 
 class VideoFeatures(_Node):

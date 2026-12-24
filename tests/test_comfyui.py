@@ -203,6 +203,8 @@ def test_depth_and_normals(pack: Any) -> None:
     inv = c.depth_image(None, torch.tensor([[0.0, 10.0]]))
     assert inv[:, 0, 1].tolist() == [1, 1, 1]
     assert not c.depth_image(None, torch.full((2, 3), float("nan"))).any()  # nothing valid: black
+    clip = torch.stack([depth, depth * 2])
+    assert torch.equal(torch.stack(list(c.depth_images(clip, None)), 1), c.depth_image(clip, None))  # one scale
     noisy = torch.rand(5, 7) * 4 - 1
     noisy[0, :3] = torch.tensor([float("nan"), float("inf"), -float("inf")])
     valid = noisy[noisy.isfinite()]  # scaled by the min / max of the finite pixels (read without a host sync)
@@ -424,6 +426,50 @@ def test_interpolate_reuses_each_pair(pack: Any, monkeypatch: pytest.MonkeyPatch
     assert torch.equal(out, node.run(**kw, multiplier=4, reuse_features=False)[0])
     node.run(**kw, multiplier=2)
     assert not calls
+
+
+def test_nodes_let_go_of_each_calls_results(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A clip needs the memory of one model call, not of all its results: they are copied out inside the loop."""
+    nodes = pack.nodes
+    made: list[weakref.ref[torch.Tensor]] = []
+    alive: list[int] = []
+
+    class Model:
+        device = torch.device("cpu")
+
+        def __call__(self, a: torch.Tensor, b: torch.Tensor | None = None, **_: Any) -> Any:
+            alive.append(sum(ref() is not None for ref in made))
+            frame = a + (0 if b is None else b)
+            made.append(weakref.ref(frame))
+            return SimpleNamespace(
+                frame=frame, image=frame, inverse_depth=frame[0], depth=None, kind="", flow=frame[:2]
+            )
+
+    monkeypatch.setattr(nodes, "load", lambda *_a, **_k: Model())
+    monkeypatch.setattr(nodes, "each", lambda n, fn: [fn(i) for i in range(n)])
+    x, kw = torch.rand(6, 4, 6, 3), {"model": "m", "backend": "auto", "dtype": "auto"}
+    nodes.Interpolate().run(frames=x, **kw, multiplier=4, batch_size=1, reuse_features=False)
+    nodes.Flow().run(frames=x, **kw, batch_size=1)
+    nodes.Upscale().run(image=x, **kw, tile=0)
+    nodes.Depth().run(image=x, **kw)
+    assert len(alive) == 5 * 3 + 5 + 6 + 6
+    assert max(alive) <= 1
+
+
+@pytest.mark.gpu
+def test_batch_of_cuda_maps(pack: Any) -> None:
+    """`Batch` fills its slots in order from the GPU (pinned copies in flight) as from the CPU."""
+    if not torch.cuda.is_available():
+        pytest.skip("no CUDA")
+    c = pack.convert
+    maps = torch.rand(5, 3, 64, 48) * 3 - 1
+    assert torch.equal(c.to_image(list(maps.cuda())), c.to_image(list(maps)))
+    masks = maps[:, 0] > 0
+    assert torch.equal(c.to_mask(list(masks.cuda())), masks.float())
+    flows = c.Batch(5, clamp=False)
+    for m in maps[:, :2].cuda():
+        flows.add(m)
+    assert torch.equal(flows.result(), maps[:, :2].permute(0, 2, 3, 1))
 
 
 def test_remove_background_batch_size(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:
