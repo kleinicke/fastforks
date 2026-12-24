@@ -8,7 +8,7 @@ licence_notes = [
   "The weights and the canonical body constants are offered for noncommercial research use only; the code is MIT. They are downloaded only with FASTFORKS_NONCOMMERCIAL=1 and are not mirrored.",
 ]
 limitations = [
-  "No camera intrinsics input: a 55 degree field of view of the image's longer side is assumed and the principal point is the image centre (upstream's default). Depth and size scale with this assumption.",
+  "Without `intrinsics=`, a 55 degree field of view of the image's longer side is assumed and the principal point is the image centre (upstream's default). The distance of a person scales with this assumption.",
   "Only the 24 SMPL joints: the field's other body points, the dense mesh and the SMPL parameter fit are not exposed.",
   "One augmentation and no white padding of image borders (upstream's released export): joints of people cut off by the frame are less reliable.",
   "keypoint_scores are exp(-expected error in metres), not detection confidences.",
