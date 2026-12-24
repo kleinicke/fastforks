@@ -3,13 +3,13 @@ name = "XFeat"
 summary = "XFeat (Potje et al., CVPR 2024): lightweight sparse feature matching. A small CNN finds up to 4096 keypoints per image with 64-dimensional descriptors; they are matched as mutual nearest neighbours or with LighterGlue, a smaller LightGlue trained for XFeat. Returns both keypoint sets, the index pairs of the matches and their confidence."
 tier = "experimental"
 outputs = ["keypoints1", "keypoints2", "pairs", "scores"]
-uses = ["cuda_graphs", "lightglue", "mlx_port", "mlx_wrap"]  # fastforks.shared modules this family imports
+uses = ["bn_fold", "cuda_graphs", "lightglue", "mlx_port", "mlx_wrap"]  # fastforks.shared modules this family imports
 limitations = [
   "Sparse output: no dense warp. `result.matches()` gives the matched points for `estimate_pose`; `pairs` are the index pairs pycolmap / COLMAP databases take.",
   "One image pair per call internally (batches run pair by pair); the keypoint counts differ per image.",
   "Whole-model ONNX and TensorRT export stops at the data-dependent keypoint counts. `torch.compile` runs with graph breaks.",
   "`xfeat` (mutual nearest neighbours) has no learned confidence: its scores are the descriptors' cosine similarities.",
-  "On CUDA, kernels uses IEEE FP32 convolutions (wide 3 x 3 ones as im2col + FP32 GEMM). Portable follows PyTorch's cuDNN precision setting. On 32 checked MegaDepth pairs, kernels kept 99.999 % of the keypoints and 99.7-100 % of the matches of portable at IEEE FP32.",
+  "On CUDA, kernels runs the feature extractor in float16. On 300 MegaDepth pairs it finds as many matches as in float32, 97-98 % of them the same to 0.1 px.",
 ]
 
 [upstream]
@@ -38,8 +38,8 @@ mps_dtypes = ["float32"]
 mlx_dtypes = ["float32"]
 
 [modes.kernels]
-kernels = ["dual_softmax", "keypoint_nms", "torch_resize"]
-dtype = "float32"
+kernels = ["cudnn_hacc", "dual_softmax", "fvm_conv", "keypoint_nms", "torch_resize"]
+dtype = "float16"  # the extractor; LighterGlue runs in float32
 
 [[papers]]
 title = "XFeat: Accelerated Features for Lightweight Image Matching"
