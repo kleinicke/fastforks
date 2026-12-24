@@ -181,4 +181,5 @@ def fold_bn(conv: _Conv, bn: _BN, **arith: Any) -> None:  # noqa: ANN401 - fold_
         conv.weight.copy_(w)
     conv.bias = nn.Parameter(b)
     for name, v in (("running_mean", 0.0), ("running_var", 1.0 - bn.eps), ("weight", 1.0), ("bias", 0.0)):
-        getattr(bn, name).data.fill_(v)
+        if getattr(bn, name) is not None:  # no weight and bias without `affine`
+            getattr(bn, name).data.fill_(v)

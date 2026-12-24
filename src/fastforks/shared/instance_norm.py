@@ -99,7 +99,7 @@ def resblock_forward(self: nn.Module, x: torch.Tensor) -> torch.Tensor:
     """
     b: Any = self  # a ResidualBlock (`is_in_resblock`)
     y = b.conv2(instance_norm(b.norm1, b.conv1(x), RELU, inplace=True))
-    r = x if b.downsample is None else instance_norm(b.norm3, b.downsample[0](x), 0, inplace=True)
+    r = x if b.downsample is None else instance_norm(b.downsample[1], b.downsample[0](x), inplace=True)
     r = r.contiguous(memory_format=CL)
     instance_norm(b.norm2, y, RELU_RES, r, out=r)
     return r

@@ -5,7 +5,6 @@ from __future__ import annotations
 import copy
 import functools
 import math
-import sys
 from itertools import pairwise
 from typing import TYPE_CHECKING, cast
 
@@ -17,6 +16,7 @@ from fastforks._core.half import half_weights
 from fastforks._core.patch import override
 from fastforks._core.tracing import fixed_onnx_shape
 from fastforks._core.volume_ops import corr_windows
+from fastforks._optimize.conv_ops import matmul
 from fastforks.flow._raft import ConvNextBlock, corr_lookup, fuse_convnext
 from fastforks.flow._runner import Forward, Runner
 from fastforks.kernels import cudnn_hacc, dpt_fused, raft_flow
@@ -216,26 +216,10 @@ def _kernel_lookup(k: CubinModule, f1: torch.Tensor, f2: torch.Tensor) -> Callab
     return lookup
 
 
-_GMA_PIXELS = 32_400  # fixed: measured threshold, 1080 x 1920 with 2x scaling and stride 16
-_GMA_ROWS = 4096  # fixed: up to 60 MiB of half partial products per tile
-_GMA_PARTS = 15  # fixed: 2160 keys per partial sum
-
-
-def _aggregate_split(agg: Aggregate, attn: torch.Tensor, fmap: torch.Tensor) -> torch.Tensor:
-    """Split the long attention reduction into batched products with a float32 final sum."""
+def _aggregate(agg: Aggregate, attn: torch.Tensor, fmap: torch.Tensor) -> torch.Tensor:
+    """`Aggregate.forward` of MEMFOF's one head, its product on the fused GEMM."""
     b, _, h, w = fmap.shape
-    n = h * w
-    if b != 1 or agg.heads != 1 or n != _GMA_PIXELS or attn.dtype != torch.float16 or not attn.is_contiguous():
-        return Aggregate.forward(agg, attn, fmap)
-    values = agg.to_v(fmap).flatten(2).transpose(1, 2)
-    # Slice the keys by stride. Making these views contiguous would copy 2 GiB at every update.
-    scores = attn.view(n, _GMA_PARTS, -1).transpose(0, 1)
-    channels = values.shape[-1]
-    result = values.new_empty(n, channels)
-    blocks = values.view(_GMA_PARTS, -1, channels)
-    for rows, dest in zip(scores.split(_GMA_ROWS, 1), result.split(_GMA_ROWS), strict=True):
-        dest.copy_(torch.bmm(rows, blocks).sum(0, dtype=torch.float32))
-    out = result.t().view(1, channels, h, w)
+    out = matmul(attn[:, 0], agg.to_v(fmap).flatten(2).transpose(1, 2)).view(b, h, w, -1).permute(0, 3, 1, 2)
     if agg.project is not None:
         out = agg.project(out)
     return fmap + agg.gamma * out
@@ -285,8 +269,7 @@ class Kernels(Portable):
         for m in self.net.modules():
             if isinstance(m, BasicBlock):
                 override(m, cudnn_hacc.resnet_block)
-        if sys.platform == "linux" and torch.cuda.get_device_capability(ctx.device) == (12, 0):
-            override(self.net.update_block.aggregator, _aggregate_split)
+        override(self.net.update_block.aggregator, _aggregate)
         self.lookup = functools.partial(_kernel_lookup, raft_flow.load(ctx.device))
         head = self.net.upsample_weight[-1]
         # Only the second 9 x 16² logits produce the forward flow returned by this task.

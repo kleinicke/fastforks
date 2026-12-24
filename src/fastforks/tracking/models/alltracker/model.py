@@ -28,6 +28,7 @@ from fastforks._core.mlx_cast import to_float32
 from fastforks._core.upload import device_tensor
 from fastforks.kernels import cudnn_hacc
 from fastforks.shared import mlx_wrap
+from fastforks.tracking import _resnet
 from fastforks.tracking._runner import Forward, Runner
 
 from .net.alltracker import (
@@ -445,6 +446,8 @@ class Kernels(Portable):
         half_weights(net, channels_last=False)
         cudnn_hacc.load(ctx.device)
         cudnn_hacc.route_convs(net.modules(), exact=True)
+        if net.tiny:
+            net.fnet.forward = _resnet.stages(net.fnet, 8)  # ty: ignore[invalid-assignment]  # per-instance override
 
     def module(self) -> torch.nn.Module:
         """No exportable module: the blocks run kernel launches."""

@@ -27,7 +27,8 @@ import torch.nn.functional as F
 from fastforks._core.sampling import grid_sample
 from fastforks._core.upload import retain_for_cuda_graph
 from fastforks._optimize.conv_ops import RELU, Deconv, input_nhwc8
-from fastforks.kernels import seg_up
+from fastforks.kernels import cudnn_hacc, seg_up
+from fastforks.kernels.cudnn_hacc import conv_half_acc
 from fastforks.multiview._runner import Forward, Runner, f64, invert, take
 from fastforks.shared import mlx_wrap
 from fastforks.shared.bn_fold import fold_conv_bn
@@ -293,8 +294,13 @@ class _Base(Runner):
         )
 
     # ------------------------------------------------------------------ CNNs
+    def _conv(  # noqa: PLR0913, PLR0917 - as `F.conv2d`
+        self, x: torch.Tensor, w: torch.Tensor, b: torch.Tensor | None = None, stride: int = 1, pad: int = 0, d: int = 1
+    ) -> torch.Tensor:
+        return F.conv2d(x, w, b, stride, pad, d)
+
     def _cbr(self, x: torch.Tensor, w: torch.Tensor, b: torch.Tensor | None, stride: int, pad: int) -> torch.Tensor:
-        return F.relu(F.conv2d(x, w, b, stride, pad))
+        return F.relu(self._conv(x, w, b, stride, pad))
 
     def _up(self, x: torch.Tensor) -> torch.Tensor:
         return F.relu(F.conv_transpose2d(x, *self.r_deconv, 2, 1, 1))
@@ -306,10 +312,10 @@ class _Base(Runner):
             x = self._cbr(x, w, b, s, p)
             if i in _TAPS:
                 taps[_TAPS[i]] = x
-        h = F.conv2d(x, self.heads)
+        h = self._conv(x, self.heads)
         a, b = self.c_out1, self.c_out2
-        t = self._up_add(h[:, a:], F.conv2d(taps["c7"], *self.c7conv))
-        o1 = self._up_add(t[:, b:], F.conv2d(taps["c4"], *self.c4conv))
+        t = self._up_add(h[:, a:], self._conv(taps["c7"], *self.c7conv))
+        o1 = self._up_add(t[:, b:], self._conv(taps["c4"], *self.c4conv))
         cl = torch.channels_last
         return {
             3: h[:, :a].contiguous(memory_format=cl),
@@ -326,10 +332,10 @@ class _Base(Runner):
         depth = (depth0 - dmin.view(1, 1, 1, 1)) / (dmax - dmin).view(1, 1, 1, 1)
         c0 = self._cbr(img, *self.r_conv0, 1, 1)
         d = depth.to(self.dt).contiguous(memory_format=torch.channels_last)
-        d = F.relu(F.conv2d(d, *self.r_conv1, 1, 1))
+        d = self._cbr(d, *self.r_conv1, 1, 1)
         d = self._cbr(d, *self.r_conv2, 1, 1)
         d = self._up(d)
-        res = F.conv2d(self._cbr(torch.cat((d, c0), 1), *self.r_conv3, 1, 1), self.r_res, None, 1, 1)
+        res = self._conv(self._cbr(torch.cat((d, c0), 1), *self.r_conv3, 1, 1), self.r_res, None, 1, 1)
         depth = F.interpolate(depth, scale_factor=2.0, mode="nearest") + res.float()
         return depth * (dmax - dmin).view(1, 1, 1, 1) + dmin.view(1, 1, 1, 1)
 
@@ -338,9 +344,9 @@ class _Base(Runner):
         """Adaptive propagation / evaluation grids as upstream (offset convs in the CNN dtype, grids in fp32)."""
         dev, pgrid = ref.device, None
         if st.propagate > 0 and not (st.stage == 1 and st.iters == 1):
-            off = F.conv2d(ref, *st.propa, 1, st.dilation, st.dilation).float().view(1, 2 * st.propagate, h * w)
+            off = self._conv(ref, *st.propa, 1, st.dilation, st.dilation).float().view(1, 2 * st.propagate, h * w)
             pgrid = st.grid(st.grid_type["propagation"], 1, h, w, off, dev)
-        off = F.conv2d(ref, *st.evalc, 1, st.dilation, st.dilation).float().view(1, 2 * st.evaluate, h * w)
+        off = self._conv(ref, *st.evalc, 1, st.dilation, st.dilation).float().view(1, 2 * st.evaluate, h * w)
         return pgrid, st.grid(st.grid_type["evaluation"], 1, h, w, off, dev)
 
     def random_init(self, dmin: torch.Tensor, dmax: torch.Tensor, h: int, w: int) -> torch.Tensor:
@@ -629,6 +635,7 @@ class Kernels(_Base):
         from fastforks.kernels.patchmatchnet import load as load_kernels  # noqa: PLC0415
 
         self.kern = load_kernels(ctx.device)
+        cudnn_hacc.load(ctx.device)
         self._dl = "pmn_cost_dl_64_8" in self.kern.symbols  # builds before them: one launch row per hypothesis
         self.configs = CONFIGS
         super().__init__(ctx)
@@ -651,8 +658,7 @@ class Kernels(_Base):
         )
         self._inv: tuple[float, float] | None = None  # `host_range` of the call being captured
         self._lock = threading.Lock()
-        # the images zero-padded to 8 channels, the two image convs' weights to match (same sums, fp16 rounding aside):
-        # cuDNN's 3-channel fp16 conv takes twice as long as an 8-channel one (on the Orin 8 times)
+        # the images zero-padded to 8 channels, the two image convs' weights to match (same sums, fp16 rounding aside)
         w, b, stride, pad = self.feat[0]
         self.feat[0] = (_pad_in(w), b, stride, pad)
         self.r_conv0 = (_pad_in(self.r_conv0[0]), self.r_conv0[1])
@@ -718,7 +724,12 @@ class Kernels(_Base):
         return st.evalc[0].shape[1]
 
     def _cbr(self, x: torch.Tensor, w: torch.Tensor, b: torch.Tensor | None, stride: int, pad: int) -> torch.Tensor:
-        return torch.cudnn_convolution_relu(x, w, b, (stride, stride), (pad, pad), (1, 1), 1)
+        return conv_half_acc(x, w, b, (pad, pad), (stride, stride), act=RELU, exact=True)
+
+    def _conv(  # noqa: PLR0913, PLR0917 - as `F.conv2d`
+        self, x: torch.Tensor, w: torch.Tensor, b: torch.Tensor | None = None, stride: int = 1, pad: int = 0, d: int = 1
+    ) -> torch.Tensor:
+        return conv_half_acc(x, w, b, (pad, pad), (stride, stride), (d, d), exact=True)
 
     def _launch(self, name: str, grid: tuple[int, int, int], *args: Any, smem: int = 0) -> None:  # noqa: ANN401 - kernel args
         self.kern.launch(name, grid, (128, 1, 1), *args, smem=smem)

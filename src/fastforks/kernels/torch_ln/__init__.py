@@ -19,6 +19,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.kernels import cubin_library
+from fastforks._core.patch import override
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -247,6 +248,17 @@ def affine16(mod: nn.LayerNorm) -> tuple[torch.Tensor, torch.Tensor]:
 def norm16(mod: nn.LayerNorm, x: torch.Tensor) -> torch.Tensor:
     """`mod(x)` of fp16 rows in fp16, where autocast makes a float32 copy and a float32 result."""
     return norm_rows(x, *affine16(mod), mod.eps)
+
+
+def _half_forward(self: nn.LayerNorm, x: torch.Tensor) -> torch.Tensor:
+    return norm16(self, x) if x.dtype is torch.float16 else nn.LayerNorm.forward(self, x)
+
+
+def half_norms(net: nn.Module) -> None:
+    """`norm16` for fp16 rows in every plain `nn.LayerNorm` of `net`: networks under autocast stay in fp16 there."""
+    for m in net.modules():
+        if type(m) is nn.LayerNorm and len(m.normalized_shape) == 1 and m.bias is not None:
+            override(m, _half_forward)
 
 
 def response_scale(x: torch.Tensor, weight: torch.Tensor, eps: float) -> torch.Tensor:

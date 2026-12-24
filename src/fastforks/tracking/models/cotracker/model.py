@@ -42,10 +42,10 @@ from torch import nn
 
 from fastforks._core.checkpoint import check_fits
 from fastforks._core.patch import override
-from fastforks.kernels import cotracker_corr, cotracker_window, torch_resize
+from fastforks.kernels import cotracker_corr, cotracker_window
 from fastforks.kernels.cudnn_hacc import route_convs
 from fastforks.shared import mlx_wrap
-from fastforks.shared.instance_norm import RELU, instance_norm, resblock_forward
+from fastforks.tracking import _resnet
 from fastforks.tracking._mlx import port as mlx_port
 from fastforks.tracking._runner import Forward, Runner
 
@@ -60,7 +60,7 @@ if TYPE_CHECKING:
 
     from fastforks.tracking._runner import Context
 
-    from .net.blocks import AttnBlock, BasicEncoder
+    from .net.blocks import AttnBlock
     from .net.cotracker import CrossAttnBlock, EfficientUpdateFormer
 
 SIZE = (384, 512)  # fixed: upstream model_resolution (H, W), the predictor's interp_shape
@@ -506,29 +506,6 @@ def _updateformer(uf: EfficientUpdateFormer, in_pad: int) -> Callable[[torch.Ten
     return forward
 
 
-def _encoder(enc: BasicEncoder) -> Callable[[torch.Tensor], torch.Tensor]:
-    """`BasicEncoder.forward` on channels-last fp16 maps: ReLUs and sums in the norms' passes, the resizes in place."""
-    route_convs(enc.modules(), exact=True)  # the features are matched
-    layers = (enc.layer1, enc.layer2, enc.layer3, enc.layer4)
-    wide = [layer[-1].conv2.out_channels for layer in layers]
-
-    def forward(x: torch.Tensor) -> torch.Tensor:
-        n, _, h, w = x.shape
-        x = instance_norm(enc.norm1, enc.conv1(x), RELU, inplace=True)
-        size, cl = (n, sum(wide), h // enc.stride, w // enc.stride), torch.channels_last
-        maps, at = None, 0
-        for layer, c in zip(layers, wide, strict=True):
-            for block in layer:
-                x = resblock_forward(block, x)
-            if maps is None:  # not before: the first layer needs the most memory
-                maps = torch.empty(size, dtype=x.dtype, device=x.device, memory_format=cl)
-            torch_resize.resize_into(maps[:, at : at + c], x, align_corners=True)
-            at += c
-        return enc.conv3(instance_norm(enc.norm2, enc.conv2(maps), RELU, inplace=True))
-
-    return forward
-
-
 class Kernels(Portable):
     """The fp16 portable pass with the correlation MLP and the update transformer on fused-GEMM kernels."""
 
@@ -540,7 +517,8 @@ class Kernels(Portable):
         from fastforks._optimize.conv_ops import GELU, lin  # noqa: PLC0415 - loads the fvm_conv kernels
 
         core = self.core
-        core.net.fnet.forward = _encoder(core.net.fnet)  # ty: ignore[invalid-assignment]  # per-instance override
+        route_convs(core.net.fnet.modules(), exact=True)  # the features are matched
+        core.net.fnet.forward = _resnet.stages(core.net.fnet, core.net.fnet.stride)  # ty: ignore[invalid-assignment]  # per-instance override
         core.in_pad = (-core.net.input_dim) % 8  # 1110 -> 1112
         core.temb.clear()
         core.updateformer = _updateformer(core.net.updateformer, core.in_pad)

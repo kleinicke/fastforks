@@ -497,11 +497,12 @@ class Kernels(_Base):
 
     def __init__(self, ctx: Context) -> None:  # noqa: D107
         super().__init__(ctx)
-        from fastforks.kernels import cudnn_hacc, group_silu  # noqa: PLC0415 - kernels only
+        from fastforks.kernels import cudnn_hacc, group_silu, torch_ln  # noqa: PLC0415 - kernels only
 
         cudnn_hacc.load(ctx.device)
         self.net.fused_correlation = cuda_accumulate
         self.net.cat = cudnn_hacc.cat
+        torch_ln.half_norms(self.net)
         fuse_unimatch_encoder(self.net)  # the CNN's instance norms + ReLU / residual tails on fastbb, NHWC
         group_silu.load(ctx.device)
         fuse_group_silu(self.net)  # the refiner UNet's GroupNorm + SiLU pairs, fp16 NHWC in one pass

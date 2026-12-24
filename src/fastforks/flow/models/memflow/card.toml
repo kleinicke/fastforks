@@ -45,7 +45,7 @@ mps_dtypes = ["float32"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["raft_flow", "dw_conv", "cudnn_hacc", "fvm_conv", "fastbb", "torch_resize"]  # the correlation windows on the fly (four levels, 256 channels, radius 4) instead of the all-pairs volume; fused convs, instance norms
+kernels = ["raft_flow", "dw_conv", "cudnn_hacc", "fvm_conv", "fastbb", "torch_resize", "flash_hacc"]  # the correlation windows on the fly (four levels, 256 channels, radius 4) instead of the all-pairs volume; fused convs, instance norms
 
 [[papers]]
 title = "MemFlow: Optical Flow Estimation and Prediction with Memory"

@@ -448,25 +448,32 @@ def _transformer_forward(
     )
 
 
+def fuse_network(net: Any, device: torch.device) -> None:  # noqa: ANN401 - DepthSplat's or ReSplat's encoder
+    """Our kernels in the network that ReSplat shares: cost volume, ViT, multi-view transformer, norms."""
+    from fastforks.kernels import cudnn_hacc, dpt_fused, flash_hacc, group_silu, torch_ln  # noqa: PLC0415 - kernels only
+
+    for lib in (cudnn_hacc, depthsplat_corr, flash_hacc, group_silu):
+        lib.load(device)
+    predictor = net.depth_predictor
+    override(predictor, _fused_cost_volume, "cost_volume")
+    use_fast_vit(predictor.pretrained, fused=dpt_fused.load(device))
+    torch_ln.half_norms(net)
+    fuse_unimatch_encoder(net)  # the CNN's instance norms + ReLU / residual tails on fastbb, NHWC
+    fuse_group_silu(net)  # the refiner UNet's GroupNorm + SiLU pairs, fp16 NHWC in one pass
+    for layer in predictor.transformer.modules():
+        if isinstance(layer, TransformerLayer):
+            override(layer, window_attention, "window_attention")
+    override(predictor.transformer, _transformer_forward)
+
+
 class Kernels(_Base):
     """fp16: the fast DINOv2 (flash attention, fused GEMMs), fused convs."""
 
     def __init__(self, ctx: Context) -> None:  # noqa: D107
         super().__init__(ctx)
-        from fastforks.kernels import cudnn_hacc, dpt_fused, flash_hacc, group_silu  # noqa: PLC0415 - kernels only
+        from fastforks.kernels import cudnn_hacc  # noqa: PLC0415 - kernels only
 
-        depthsplat_corr.load(ctx.device)
-        override(self.net.depth_predictor, _fused_cost_volume, "cost_volume")
-        flash_hacc.load(ctx.device)
-        cudnn_hacc.load(ctx.device)
-        use_fast_vit(self.net.depth_predictor.pretrained, fused=dpt_fused.load(ctx.device))
-        fuse_unimatch_encoder(self.net)  # the CNN's instance norms + ReLU / residual tails on fastbb, NHWC
-        group_silu.load(ctx.device)
-        fuse_group_silu(self.net)  # the refiner UNet's GroupNorm + SiLU pairs, fp16 NHWC in one pass
-        for layer in self.net.depth_predictor.transformer.modules():
-            if isinstance(layer, TransformerLayer):
-                override(layer, window_attention, "window_attention")
-        override(self.net.depth_predictor.transformer, _transformer_forward)
+        fuse_network(self.net, ctx.device)
         if cudnn_hacc.route_convs(self.net.modules()) == 0:
             msg = "DepthSplat kernels: no conv routed through cudnn_hacc"
             raise RuntimeError(msg)

@@ -306,7 +306,7 @@ def _cmdtop(cmd: CMDTop) -> Callable[[torch.Tensor], torch.Tensor]:
             if stage1 is None:
                 y = group_norm_relu(_first_stage(corr, cast("list[_Rows]", rows1), shape), norms[0], a=shape[1])
             else:
-                y = group_norm_relu(F.linear(corr, *stage1).view(2 * b, -1), norms[0])
+                y = group_norm_relu(linear(corr, *stage1).view(2 * b, -1), norms[0])
             for (w, bias), norm in zip(stages, norms[1:], strict=True):
                 y = group_norm_relu(linear(y.view(-1, w.shape[1]), w, bias), norm)
             c, h, w_ = last

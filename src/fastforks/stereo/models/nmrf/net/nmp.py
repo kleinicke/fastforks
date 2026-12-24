@@ -59,19 +59,10 @@ class Mlp(nn.Module):
         self.act = act_layer()
         self.fc2 = nn.Linear(hidden_features, out_features, bias=bias)
         self.drop = nn.Dropout(drop)
-        self.bounded_activation = False
 
     def forward(self, x: Tensor) -> Tensor:
         x = self.fc1(x)
-        if (
-            self.bounded_activation
-            and torch.is_inference_mode_enabled()
-            and x.numel() >= 1 << 22
-            and x.is_contiguous()
-        ):
-            torch.ops.aten.gelu_(x, approximate=self.act.approximate)  # fastforks: in place, no temporary
-        else:
-            x = self.act(x)
+        x = self.act(x)
         x = self.drop(x)
         x = self.fc2(x)
         x = self.drop(x)

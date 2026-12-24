@@ -27,7 +27,7 @@ from fastforks.tracking import _resnet
 from fastforks.tracking._mlx import port as mlx_port
 from fastforks.tracking._runner import Forward, NoParams, Runner
 
-from .net.tapir import SIZE, TAPIR, BlockV2, Features, PIPsConvBlock
+from .net.tapir import SIZE, TAPIR, BlockV2, ExtraConvBlock, Features, PIPsConvBlock
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -176,6 +176,15 @@ def _cost_correlate(grid: torch.Tensor, coords: torch.Tensor, q: torch.Tensor) -
     return map_points(cost.view(b * t * p, h, w), y).view(b, t, p, s).transpose(1, 2)
 
 
+def _extra_block(m: ExtraConvBlock, x: torch.Tensor) -> torch.Tensor:
+    """`ExtraConvBlock.forward`: the GELU and the sum in the passes of the convs."""
+    from fastforks._optimize.conv_ops import GELU_TANH  # noqa: PLC0415 - as in `_block`
+
+    x = m.layer_norm(x).permute(0, 3, 1, 2)
+    y = cudnn_hacc.module_conv(m.conv, x, act=GELU_TANH)
+    return cudnn_hacc.module_conv(m.conv_1, y, res=x).permute(0, 2, 3, 1)
+
+
 def _first_conv(m: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
     """One channel's strides are also those of an NCHW map: as channels-last, for a channels-last output."""
     return cudnn_hacc.module_conv(m, x[:, 0, ..., None].permute(0, 3, 1, 2))
@@ -200,6 +209,9 @@ class Kernels(Portable):
         for m in self.net.modules():
             if isinstance(m, BlockV2):
                 override(m, _resnet.block)
+            elif isinstance(m, ExtraConvBlock):
+                cudnn_hacc.route_convs([m.conv, m.conv_1], exact=True)
+                override(m, _extra_block)
             elif isinstance(m, PIPsConvBlock):
                 m.forward = _block(m)  # ty: ignore[invalid-assignment]  # per-instance override
 

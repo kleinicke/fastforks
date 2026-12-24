@@ -38,20 +38,17 @@ from fastforks._core.deferred_init import skipped_init
 from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
 from fastforks._optimize.conv_ops import linear
-from fastforks.kernels import cudnn_hacc, depthsplat_corr, dpt_fused, knn_attention, vit_gemm
+from fastforks.kernels import cudnn_hacc, knn_attention, vit_gemm
 from fastforks.multiview._runner import Forward, Runner, f64, invert, matrix_quaternion, quaternion_product
 from fastforks.multiview._weights import assign_inference_weights
 from fastforks.multiview.models.depthsplat.model import (
     _chunked_cost_volume,
-    _fused_cost_volume,
+    fuse_network,
     normalized_intrinsics,
 )
 from fastforks.shared import mlx_wrap
 from fastforks.shared.bn_fold import fold_batchnorms
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
-from fastforks.shared.depth_anything_v2 import use_fast_vit
-from fastforks.shared.group_norm import fuse_group_silu
-from fastforks.shared.instance_norm import fuse_unimatch_encoder
 
 from .neighbours import compiled_neighbours, neighbours
 from .net.mv_unimatch import MultiViewUniMatch
@@ -590,11 +587,8 @@ class Kernels(_Base):
 
     def __init__(self, ctx: Context) -> None:  # noqa: D107
         super().__init__(ctx)
-        from fastforks.kernels import flash_hacc, group_silu, gsraster  # noqa: PLC0415 - kernels only
+        from fastforks.kernels import gsraster  # noqa: PLC0415 - kernels only
 
-        flash_hacc.load(ctx.device)
-        cudnn_hacc.load(ctx.device)
-        group_silu.load(ctx.device)
         mod = gsraster.load(ctx.device)
         self.net.render = functools.partial(gsraster.render, mod)
         for m in self.net.modules():
@@ -606,11 +600,7 @@ class Kernels(_Base):
                 m.knn = functools.partial(gsraster.knn, mod)  # ty: ignore[invalid-assignment]
         vit_gemm.load(ctx.device)
         knn_attention.load(ctx.device)
-        depthsplat_corr.load(ctx.device)
-        override(self.net.depth_predictor, _fused_cost_volume, "cost_volume")
-        use_fast_vit(self.net.depth_predictor.pretrained, fused=dpt_fused.load(ctx.device))
-        fuse_unimatch_encoder(self.net)
-        fuse_group_silu(self.net)
+        fuse_network(self.net, ctx.device)
         for layer in (self.net.update_feature.layer1, self.net.update_feature.layer2):
             fold_batchnorms(layer)
             for block in layer:

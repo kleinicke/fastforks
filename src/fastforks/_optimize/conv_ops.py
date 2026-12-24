@@ -924,6 +924,12 @@ def linear(
     return out.copy_(ACTS[act](y)) if act else y
 
 
+def matmul(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+    """`a @ b` of `[B, M, K]` and `[B, K, N]`, one `linear` per image: for few images and a long K."""
+    y = [linear(m, t.T.contiguous()) for m, t in zip(a, b, strict=True)]
+    return y[0][None] if len(y) == 1 else torch.stack(y)
+
+
 def _pairs_fit(x: torch.Tensor, w: torch.Tensor, b: torch.Tensor | None) -> bool:
     if not (x.is_contiguous() and lin_fits(x, w, b, _PAIR)) or x.data_ptr() % 16:
         return False
