@@ -213,18 +213,6 @@ def test_hitnet_sampler_build_before_shared_cost_and_upsampling():
     assert torch.equal(KernelsHITNet.upsample_hyp(model, hyp, 2.0, 2.0), upsample_hyp(hyp, 2.0, 2.0))
 
 
-def test_segmentation_pruning_requires_both_exports(monkeypatch):
-    from fastforks.kernels import seg_up  # noqa: PLC0415
-    from fastforks.shared import seginfer  # noqa: PLC0415
-
-    launched = []
-    lib = SimpleNamespace(symbols={"up_prune_h"}, launch=lambda name, *_: launched.append(name))
-    monkeypatch.setattr(seg_up, "load", lambda _: lib)
-    monkeypatch.setattr(seginfer, "_prune", lambda _: True)
-    seginfer._launch(torch.empty((1, 32, 4, 4), dtype=torch.float16), [(32, 32)], argmax=True)
-    assert launched == ["up_argmax_h"]
-
-
 def test_missing_kernel_reports_build_and_symbol():
     module = kernels.CubinModule.__new__(kernels.CubinModule)
     module.tag = "sample@abc:sm_120"

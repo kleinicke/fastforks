@@ -78,22 +78,17 @@ class Portable(Runner):
                     m.weight.data = m.weight.data.clone(memory_format=torch.contiguous_format)  # (ambiguous for 1-sized
                     # dims; a channels-last tag would route the NCHW strip convs back to cuDNN's grouped conv)
 
-    def _scores(self, image: torch.Tensor) -> tuple[torch.Tensor, tuple[tuple[int, int], ...]]:
-        """Logits at 1/8 of the padded size (NCHW) and their remaining resize steps (padded size, image size).
-
-        Padding on the right / bottom (sides not divisible by 32) is cut off after the first step here, which leaves
-        one step; otherwise both steps are returned (`seg_up` runs them as one pass).
-        """
+    def _scores(self, image: torch.Tensor) -> tuple[torch.Tensor, tuple[tuple[int, int], ...], tuple[int, int]]:
+        """Logits at 1/8 of the padded size, their resize steps (padded, image size) and the part without padding."""
         size = target_size(*image.shape[-2:], self.ctx.params.resize)
         x = scale(resize(image, size), self.ctx.io)
         x = F.pad(x, (0, -size[1] % _DIVISOR, 0, -size[0] % _DIVISOR))
         if x.is_cuda:
             x = x.contiguous(memory_format=_CL)
-        s = self._forward(x.to(self._input_dtype())).contiguous()  # NCHW: PyTorch's bilinear resize
-        padded = (x.shape[-2], x.shape[-1])  # runs 2-3x faster than channels-last on 150 classes
-        if padded == size:
-            return s, (padded, (image.shape[-2], image.shape[-1]))
-        return resize(s, padded)[..., : size[0], : size[1]], ((image.shape[-2], image.shape[-1]),)
+        s = self._forward(x.to(self._input_dtype()))
+        if not self.fused:  # PyTorch's bilinear resize of 150 classes is 2-3x faster in NCHW
+            s = s.contiguous()
+        return s, ((x.shape[-2], x.shape[-1]), (image.shape[-2], image.shape[-1])), size
 
     def _input_dtype(self) -> torch.dtype:
         return next(self.net.parameters()).dtype
@@ -102,7 +97,8 @@ class Portable(Runner):
         return self.net(x)
 
     def _run(self, image: torch.Tensor) -> torch.Tensor:
-        return upsample(*self._scores(image), fused=self.fused)
+        s, sizes, part = self._scores(image)
+        return upsample(s, sizes, part=part, fused=self.fused)
 
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """Logits `[B, 150, H, W]` of a batch."""
@@ -110,7 +106,8 @@ class Portable(Runner):
 
     def labels(self, image: torch.Tensor) -> torch.Tensor:
         """Labels `[B, H, W]` of a batch: the argmax of the logits, class chunk by chunk (no full-size logits)."""
-        return upsample_argmax(*self._scores(image), fused=self.fused)
+        s, sizes, part = self._scores(image)
+        return upsample_argmax(s, sizes, part=part, fused=self.fused)
 
     def module(self) -> torch.nn.Module:
         """The network with its input handling: `[B, 3, H, W]` in `[0, 1]` -> logits `[B, 150, H, W]`."""

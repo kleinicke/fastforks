@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import contextlib
 import copy
-import functools
 import re
 import sys
 from typing import TYPE_CHECKING
@@ -28,7 +27,6 @@ from typing import TYPE_CHECKING
 import torch
 import torch.nn.functional as F
 
-from fastforks._core import kernels
 from fastforks._core.checkpoint import mismatch_details
 from fastforks._core.errors import (
     BackendUnavailableError,
@@ -254,64 +252,22 @@ def _fused(scores: torch.Tensor, sizes: Sequence[Sequence[int]]) -> bool:
     return True
 
 
-# measured: resize steps for which channels-last scores take the per-pixel argmax kernel (`up_argmax_p*`) instead of the
-# tiled / rows ones (fp16, 150 classes, 1024 x 2048: one step 0.58-0.67 vs 0.89-1.03 ms; two steps from 128 x 256 via
-# 512 x 1024 (SegFormer, mmseg) 1.29 vs 0.94 ms rows)
-_PIX_ARGMAX = {1}
-
-
-@functools.cache
-def _prune(device: torch.device) -> bool:
-    """Exact class pruning before the argmax (`up_prune_*`): integrated GPUs, where the full pass is ALU-bound.
-
-    measured: Orin, SegFormer-b0 150 fp16 classes 128 x 228 -> 512 x 910 -> 720 x 1280: 2.37 vs 11.0 ms.
-    """
-    return torch.cuda.get_device_properties(device).is_integrated
-
-
-# measured: output pixels per source pixel below which the pruning loses (Orin Nano, 150 fp16 classes, same labels).
-# The pruning pass costs per source cell and pays off with peaked scores: SegFormer-b0 logits end to end 480 x 640 (14x)
-# 21.4 vs 27.0 ms without it, 720 x 1280 (32x) and 1080 x 1920 (71x) equal; EoMT-L's summed query probabilities
-# (flat, many near-equal classes) at its own 4x (512 x 1024 -> 1024 x 2048) 91.9 vs 20.2 ms, pooled to 16x 23.7 vs
-# 17.4, to 64x 6.7 vs 15.2 ms
+# measured: output pixels per source pixel from which `seg_up` first looks for the classes that can win in each source
+# cell. Flat scores do not gain (EoMT-L's summed query probabilities at 4x), logits do from here on.
 _PRUNE_MIN_UPSCALE = 8
 
 
-def _launch(scores: torch.Tensor, sizes: Sequence[Sequence[int]], *, argmax: bool) -> torch.Tensor:
+def _launch(
+    scores: torch.Tensor, sizes: Sequence[Sequence[int]], part: Sequence[int] | None, *, argmax: bool
+) -> torch.Tensor:
     from fastforks.kernels import seg_up  # noqa: PLC0415 - kernels backend only
 
     b, c, h, w = scores.shape
-    if len(sizes) > 1 and tuple(sizes[0]) == tuple(sizes[1]):  # an identity second step: one step, the same values
-        sizes = sizes[1:]
-    (m, n), (oh, ow) = sizes[0], sizes[-1]
+    mid, (oh, ow) = sizes[0], sizes[-1]
     shape = (b, oh, ow) if argmax else (b, c, oh, ow)
     out = torch.empty(shape, device=scores.device, dtype=torch.int64 if argmax else torch.float32)
-    dt = "h" if scores.dtype == torch.float16 else "f"
-    args = (scores, out, b, c, h, w, m, n, oh, ow, len(sizes), *scores.stride())
-    sb, _, sy, sx = scores.stride()
-    pairs = scores.stride(1) == 1 and (sb | sy | sx) % 2 == 0 and scores.data_ptr() % (2 * scores.element_size()) == 0
-    prune = argmax and c > seg_up.PRUNE_K and oh * ow >= _PRUNE_MIN_UPSCALE * h * w and _prune(scores.device)
-    lib = seg_up.load(scores.device)
-    if prune and {"up_prune_" + dt, "up_argmax_c" + dt} <= lib.symbols:  # candidates per source cell, then their argmax
-        cand = torch.empty((b * h * w, seg_up.PRUNE_K + 1), device=scores.device, dtype=torch.int16)
-        lib.launch(
-            "up_prune_" + dt, *kernels.linear(b * h * w * 32), scores, cand, b, c, h, w, len(sizes), *scores.stride()
-        )
-        lib.launch("up_argmax_c" + dt, *kernels.linear(b * oh * ow), scores, out, cand, *args[2:])
-        return out
-    if not argmax:  # one thread per pixel
-        grid = kernels.linear(b * oh * ow)
-        name = "up_" + dt
-    elif pairs and len(sizes) in _PIX_ARGMAX:  # channels-last: one thread per pixel, class pairs from global memory
-        grid = kernels.linear(b * oh * ow)
-        name = "up_argmax_p" + dt
-    elif len(sizes) > 1:  # two real steps: one 128-thread block per 128 x 8 tile
-        grid = kernels.linear(b * -(-oh // 8) * -(-ow // 128) * 128, 128)
-        name = "up_argmax_r" + dt
-    else:  # one 256-thread block per 32 x 8 output tile (seg_up.cu)
-        grid = kernels.linear(b * -(-oh // 8) * -(-ow // 32) * 256)
-        name = "up_argmax_" + dt
-    lib.launch(name, *grid, *args)
+    prune = argmax and oh * ow >= _PRUNE_MIN_UPSCALE * h * w and seg_up.has_pairs(scores)
+    seg_up.resize(scores, out, mid, part or mid, argmax=argmax, prune=prune)
     return out
 
 
@@ -321,12 +277,15 @@ def _on_mlx() -> bool:
     return wrap is not None and wrap.POST_ON_MLX.get()
 
 
-def upsample(scores: torch.Tensor, sizes: Sequence[Sequence[int]], *, fused: bool = False) -> torch.Tensor:
+def upsample(
+    scores: torch.Tensor, sizes: Sequence[Sequence[int]], *, part: Sequence[int] | None = None, fused: bool = False
+) -> torch.Tensor:
     """`scores` resized through `sizes` (the first step `F.interpolate`, the later ones `resize`).
 
     Args:
         scores: Low-resolution logits `[B, C, h, w]` (any strides).
         sizes: The resize steps, the last one the output size `(H, W)`.
+        part: Only the first rows and columns of the first of two steps go on (the network input was padded).
         fused: Kernels backends: the `seg_up` kernel, float32 math in one pass; `upsample_argmax(..., fused=True)` is
             its argmax up to near-ties (see `upsample_argmax`).
 
@@ -334,14 +293,22 @@ def upsample(scores: torch.Tensor, sizes: Sequence[Sequence[int]], *, fused: boo
         Logits `[B, C, H, W]` (float32 if fused, else in the dtype of `scores`).
     """
     if fused and _fused(scores, sizes):
-        return _launch(scores, sizes, argmax=False)
+        return _launch(scores, sizes, part, argmax=False)
+    return _steps(scores, sizes, part)
+
+
+def _steps(scores: torch.Tensor, sizes: Sequence[Sequence[int]], part: Sequence[int] | None) -> torch.Tensor:
     y = F.interpolate(scores, tuple(sizes[0]), mode="bilinear", align_corners=False)
+    if part is not None:
+        y = y[..., : part[0], : part[1]]
     for size in sizes[1:]:
         y = resize(y, size)
     return y
 
 
-def upsample_argmax(scores: torch.Tensor, sizes: Sequence[Sequence[int]], *, fused: bool = False) -> torch.Tensor:
+def upsample_argmax(
+    scores: torch.Tensor, sizes: Sequence[Sequence[int]], *, part: Sequence[int] | None = None, fused: bool = False
+) -> torch.Tensor:
     """Per-pixel argmax of `scores` resized through `sizes`, without the full-resolution scores.
 
     The argmax of the resized `scores` up to near-ties: a pixel whose two best classes differ by about the rounding of
@@ -355,24 +322,29 @@ def upsample_argmax(scores: torch.Tensor, sizes: Sequence[Sequence[int]], *, fus
         scores: Low-resolution logits `[B, C, h, w]` (the resize runs in their dtype; NCHW-contiguous resizes 1.6x
             faster than channels-last).
         sizes: The `resize` steps, the last one the output size `(H, W)`.
+        part: As for `upsample`.
         fused: Kernels backends: the `seg_up` kernel (one pass, no resized scores at all), the argmax of
             `upsample(scores, sizes, fused=True)` up to near-ties.
 
     Returns:
         Labels `[B, H, W]` int64.
     """
-    return _argmax(scores, sizes, fused=fused)
+    return _argmax(scores, sizes, part, fused=fused)
 
 
 # under `Model.compile()` eager: Inductor fuses each resize into the class max, 3x slower (segformer, 2026-11-06)
 @eager_in_compile
-def _argmax(scores: torch.Tensor, sizes: Sequence[Sequence[int]], *, fused: bool) -> torch.Tensor:
+def _argmax(
+    scores: torch.Tensor, sizes: Sequence[Sequence[int]], part: Sequence[int] | None, *, fused: bool
+) -> torch.Tensor:
     if _on_mlx():
         from fastforks.shared import mlx_seg  # noqa: PLC0415 - MLX runners only
 
+        if part is not None:
+            scores, sizes = _steps(scores, sizes[:1], part), sizes[1:]
         return mlx_seg.upsample_argmax(scores, sizes)
     if fused and _fused(scores, sizes):
-        return _launch(scores, sizes, argmax=True)
+        return _launch(scores, sizes, part, argmax=True)
     b, c = scores.shape[:2]
     pixels = b * max(int(h) * int(w) for h, w in sizes)
     budget = _ARGMAX_CHUNK
@@ -382,9 +354,7 @@ def _argmax(scores: torch.Tensor, sizes: Sequence[Sequence[int]], *, fused: bool
     step = -(-c // -(-c // step))  # the same chunk count, balanced
     vals, idx = [], []
     for c0 in range(0, c, step):
-        y = F.interpolate(scores[:, c0 : c0 + step], tuple(sizes[0]), mode="bilinear", align_corners=False)
-        for size in sizes[1:]:
-            y = resize(y, size)
+        y = _steps(scores[:, c0 : c0 + step], sizes, part)
         if step >= c:
             return y.argmax(1)
         v, i = y.max(1)

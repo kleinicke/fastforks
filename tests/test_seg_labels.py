@@ -77,6 +77,33 @@ def test_fused_upsample_argmax(dtype: torch.dtype, layout: str) -> None:
         torch.testing.assert_close(up, ref, rtol=0, atol=1e-5, equal_nan=True)
 
 
+@pytest.mark.gpu
+@pytest.mark.parametrize("classes", [2, 19, 150, 151])
+@pytest.mark.parametrize("contrast", [1.0, 12.0])  # most cells: all classes, few classes
+def test_pruned_argmax(classes: int, contrast: float) -> None:
+    """The labels from the classes that can win in a cell are exactly the argmax of the fused logits."""
+    if not torch.cuda.is_available():
+        pytest.skip("no CUDA")
+    g = torch.Generator("cuda").manual_seed(0)
+    s = F.interpolate(torch.randn(2, classes, 4, 5, device="cuda", generator=g), (19, 21), mode="bicubic") * contrast
+    s += torch.randn(s.shape, device="cuda", generator=g) * 0.2
+    s[:, 1, :9] = s[:, 0, :9]  # ties: the first class wins
+    s[0, classes - 1, 3, 4] = float("nan")
+    s[1, 0, 16, 9], s[1, 1, 12, 20] = float("inf"), -float("inf")
+    s = F.pad(s, (0, 0, 0, 0, 0, classes % 2)).half().contiguous(memory_format=torch.channels_last)[:, :classes]
+    for sizes, part in (
+        ([(76, 84)], None),
+        ([(76, 84), (60, 90)], None),
+        ([(76, 84), (110, 97)], (70, 77)),
+        ([(76, 84), (70, 77)], (70, 77)),
+    ):
+        up = seginfer.upsample(s, sizes, part=part, fused=True)
+        assert torch.equal(seginfer.upsample_argmax(s, sizes, part=part, fused=True), up.argmax(1)), (sizes, part)
+        ref = seginfer.upsample(s.float(), sizes, part=part)
+        assert torch.equal(up.isfinite(), ref.isfinite())  # 0 * inf: NaN from two resizes, inf from the fused one
+        torch.testing.assert_close(up.nan_to_num(0, 0, 0), ref.nan_to_num(0, 0, 0), rtol=0, atol=2e-5 * contrast)
+
+
 # one ref per family with a `labels` override; the smallest variants
 REFS = ["deeplabv3-r101-d8-ade20k@1", "segformer-b0-ade20k@1", "dinov2-s-linear-ade20k@1", "sapiens-seg-0.3b-goliath@1"]
 
