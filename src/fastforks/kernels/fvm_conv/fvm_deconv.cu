@@ -28,7 +28,6 @@ struct EpiArgs {
     Axis axis[3], filter;  // filter: column -> phase
 };
 
-#define FEW_CHANNELS
 #define VOLUME
 #include "fused_conv.h"
 

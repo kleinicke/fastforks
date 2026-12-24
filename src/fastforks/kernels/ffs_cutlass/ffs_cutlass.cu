@@ -24,7 +24,6 @@ struct EpiArgs {
     int gZPQ = 1, gPQ = 1;
 };
 
-#define FEW_CHANNELS  // the zero-padded RGB of a stem
 #define VOLUME
 #include "fused_conv.h"
 

@@ -21,7 +21,6 @@ struct EpiArgs {
     float gain, offset;   // AFFINE: v * gain + offset at the end, SLOPE: only for v < 0
 };
 
-#define FEW_CHANNELS  // the zero-padded RGB of a stem
 #define VOLUME
 #include "fused_conv.h"
 #include "brick_conv.h"

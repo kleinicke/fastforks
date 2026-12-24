@@ -71,17 +71,20 @@ _TILES = {
     6: (32, 32, 4),
     7: (64, 256, 1),
     8: (128, 256, 1),
+    12: (192, 48, 1),
+    13: (192, 96, 1),
 }
 """Tile: its rows and columns, the groups of warps that split the channels."""
-_HALF_RATE = {0: 775, 1: 415, 2: 415, 3: 225, 4: 300, 5: 270, 6: 340}
-_FULL_RATE = {0: 775, 1: 495, 2: 510, 3: 275, 4: 350, 5: 370, 6: 520, 7: 870, 8: 1440}
-"""The tiles for cards with fp32 sums at half and at full rate, and their costs per 32 channels (`tools/fit_tiles.py`).
+_DENSE = {2, 3, 4, 12, 13}  # the tiles that `fused_conv.h` also has with `Dense` stages
+_HALF_RATE = {0: 775, 1: 415, 2: 415, 3: 225, 4: 300, 5: 270, 6: 340, 12: 535, 13: 910}
+_FULL_RATE = {0: 775, 1: 495, 2: 510, 3: 275, 4: 350, 5: 370, 6: 520, 7: 870, 8: 1440, 12: 590, 13: 940}
+"""The tiles for cards with fp32 sums at half and at full rate, and their costs per stage of 32 weights.
 
-GeForce: clock cycles, 3000 GEMMs and convs on an RTX 5060 Ti; the choice is 0.7 % slower than the best tile on average,
-0.5 % weighted by time, and never better with tile 8. Full rate: 473 GEMMs and convs of our models on an L4, which
-computes at its power limit, where larger tiles need less power and run at a higher clock; 0.6 % and 0.7 %, with
-GeForce's costs 4 % and 6 %. 184 random ones on an A10: 0.9 % and 1.9 %, with GeForce's costs 1.5 % and 4.4 %.
-116 on an A100, which rarely reaches its limit: 0.8 % and 0.7 % without tile 8, 2.2 % and 4.4 % with it; H100 alike.
+Measured with `tools/fit_tiles.py` and on GEMMs and convs of our models, against the best tile of each, geometric mean.
+GeForce: clock cycles, 3800 problems on an RTX 5060 Ti, 0.6 to 0.9 % slower; tile 8 is never better. Full rate: 880 on
+an L4, which computes at its power limit, where larger tiles need less power and run at a higher clock, 0.5 % (with
+GeForce's costs 4 %); 184 on an A10, 0.9 %; 420 on an A100, which rarely reaches its limit, 1.4 % without tile 8 and
+2.2 % with it; H100 alike.
 """
 _ROOMY = {(8, 0), (9, 0), (10, 0)}  # compute capabilities with power to spare: A100, H100, B200
 
@@ -119,14 +122,16 @@ def tile(m: int, n: int, k: int, device: int, *, taps: int = 1) -> int:
 
 def cheapest(costs: Mapping[int, float], m: int, n: int, k: int, taps: int, sms: int) -> int:  # noqa: PLR0913, PLR0917
     """The tile with the lowest cost on a GPU with `sms` SMs: whole waves count, and half of them their fill."""
-    stages = math.ceil(taps * k / 32) if k <= 16 and taps * k >= 32 else taps * math.ceil(k / 32)  # noqa: PLR2004 - `Few`
+    stages, dense = taps * math.ceil(k / 32), 1.1 * math.ceil(taps * k / 32)  # a dense stage takes a tenth longer
+    if dense >= stages or taps * k < 32:  # noqa: PLR2004 - `dense` in fused_conv.h
+        dense = stages
 
     def cost(t: int) -> float:
         tm, tn, split = _TILES[t]
         w = -(-m // tm) * -(-n // tn) / sms
         if split > 1 and w > 2:  # noqa: PLR2004 - an SM has memory for two of these blocks
             return math.inf
-        return (math.ceil(w) + w) * costs[t] * math.ceil(stages / split)
+        return (math.ceil(w) + w) * costs[t] * (dense if t in _DENSE else math.ceil(stages / split))
 
     return min(costs, key=cost)
 

@@ -1,6 +1,6 @@
 // Tensor-core convolution and GEMM (mma.sync) of fp16 tensors. The including library defines its epilogue:
-// `EpiArgs` before the include, `store` after it. It asks for the tiles of convs with C <= 16 by `FEW_CHANNELS`, for 3-D
-// convs by `VOLUME`. Without a weight (`w` null) only the epilogue runs, on products from elsewhere.
+// `EpiArgs` before the include, `store` after it. It asks for 3-D convs by `VOLUME`. Without a weight
+// (`w` null) only the epilogue runs, on products from elsewhere.
 #pragma once
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
@@ -112,16 +112,17 @@ DEVICE void carry(half2& high, half2& low) {
 // Per stage of 32 channels: TM pixels of x and TN filters of w go to shared memory, `Stages` stages in flight.
 // Turing: always 2 in its 64 KB of shared memory, for two blocks of the smaller tiles, and one in registers (`LATE`).
 // `Split`: that many groups of warps compute the whole tile, each for its part of the channels, so that few tiles fill a GPU.
-// `Few`: C = 8 or 16, a stage takes 4 or 2 positions of the filter instead of one and zeros. `Volume`: 3-D convs.
-template <class Sum_, bool Volume_, int TM_, int TN_, int WN_ = 32, int Stages_ = 4, int Split_ = 1, int WM_ = 32, bool Few_ = false>
+// `Dense`, for C that is no multiple of 32: a stage takes the filter's next 32 weights, of whatever positions, instead of 32
+// channels of one position or its last ones and zeros. `Volume`: 3-D convs.
+template <class Sum_, bool Volume_, int TM_, int TN_, int WN_ = 32, int Stages_ = 4, int Split_ = 1, int WM_ = 32, bool Dense_ = false>
 struct Fused {
     using Sum = Sum_;
     static constexpr int TM = TM_, TN = TN_, WM = WM_, WN = WN_, Stages = LATE ? 3 : Stages_, Split = Split_;
     static constexpr int Slots = Stages - LATE;  // in shared memory
-    static constexpr bool Few = Few_, Volume = Volume_, Steps = !std::is_same<Sum, Fp32>::value;
+    static constexpr bool Dense = Dense_, Volume = Volume_, Steps = !std::is_same<Sum, Fp32>::value;
     static constexpr int Group = TM / WM * (TN / WN), Threads = Group * Split * 32;
     static constexpr int MM = WM / 16, NN = WN / 16, Frags = 2 * MM * NN;  // a warp's matrix loads and mmas per 16 channels
-    static constexpr int Sets = MM * NN > 4 ? 1 : 2;  // of registers for the operands
+        static constexpr int Sets = MM * NN > 6 ? 1 : 2;  // of registers for the operands
     static constexpr int PerSM = (MM * NN > 8 ? 256 : 512) / Threads;
     static constexpr int Part = (TM + TN) * 64, Stage = Split * Part, Sums = Split * TM * TN * 4;  // bytes in shared memory
     static constexpr int Bytes = Slots * Stage, Passes = Sums <= Bytes ? 1 : Sums <= 2 * Bytes ? 2 : 4;  // of the epilogue
@@ -152,7 +153,7 @@ struct Fused {
     template <int Rows>
     struct Cells {
         static constexpr int n = Rows / (Group * 8);
-        static_assert(n == 1 || n == 2 || n == 4, "cells per thread");
+        static_assert(n >= 1 && n <= 4 && n * Group * 8 == Rows, "cells per thread");
         DEVICE static int row(int t, int i) { return t % (Group * 32) / 4 + i * (Rows / n); }
     };
     using CA = Cells<TM>;
@@ -166,19 +167,20 @@ struct Fused {
         using Cell = uint4;  // 8 channels
         constexpr int bits = 8 * sizeof(Mask);
         const int positions = (Volume ? p.T : 1) * p.R * p.S;
-        const int units = Few ? (positions * p.C + 31) / 32 : positions * ((p.C + 31) / 32), stages = (units + Split - 1) / Split;
+        const int units = Dense ? (positions * p.C + 31) / 32 : positions * ((p.C + 31) / 32), stages = (units + Split - 1) / Split;
         // The next stage to fetch: all positions of the filter for 32 channels, then the next 32, as neighbouring pixels of x hit
         // the L1 cache.
         int pos = Split == 1 ? 0 : part * stages % positions, c = Split == 1 ? 0 : part * stages / positions * 32, to = 0;
-        // its column, row and plane of the filter; `Few`: those of the thread's cell, each stage `ds` columns and `dr` rows further
-        const int at_once = p.C == 8 ? 4 : 2;
-        const int first = Few ? cell * at_once / 4 : pos, ds = Few ? at_once % p.S : 1, dr = Few ? at_once / p.S : 0;
-        int s = !Few && Split == 1 ? 0 : first % p.S, r = !Few && Split == 1 ? 0 : first / p.S % p.R, l = Split == 1 ? 0 : pos / p.S / p.R;
+        const int pixel = p.ldx / 8, cells = p.C / 8, col = p.dw * pixel, row = p.dh * p.W * pixel, plane = p.H * p.W * pixel;
+        // its column, row and plane of the filter; `Dense`: those of the thread's cell, and its channels `z` (of `cells`). Each
+        // stage is `dz` of them, `ds` columns and `dr` rows further
+        const int first = Dense ? cell / cells : pos, dz = Dense ? 4 % cells : 0, ds = Dense ? 4 / cells % p.S : 1, dr = Dense ? 4 / cells / p.S : 0;
+        int z = Dense ? cell % cells : 0;
+        int s = !Dense && Split == 1 ? 0 : first % p.S, r = !Dense && Split == 1 ? 0 : first / p.S % p.R, l = Split == 1 ? 0 : pos / p.S / p.R;
         int left = stages;
         // distances in cells: from a position to the next in its row (`near`), from a row's last to the next row's first, from a
         // plane's last to the next plane's first, from the last of all to the first at the next 32 channels
-        const int pixel = p.ldx / 8, cells = p.C / 8, col = p.dw * pixel, row = p.dh * p.W * pixel, plane = p.H * p.W * pixel;
-        const int near = dr * row + ds * col, line = near + row - p.S * col, sheet = line + plane - p.R * row;
+        const int near = dr * row + ds * col + dz, line = near + row - p.S * col, sheet = line + plane - p.R * row;
         const int back = 4 - (Volume ? p.T * plane : plane) + sheet;
         const int w_back = 4 - (positions - 1) * cells;
         const Cell *x[CA::n], *w[CB::n];  // the next cell to fetch
@@ -190,7 +192,7 @@ struct Fused {
             const int pq = Volume ? q % (p.P * p.Q) : q, d = Volume ? q / (p.P * p.Q) * p.st - p.pt : 0;
             const int h = P.column(pq) * p.sh - p.ph, v = (pq - P.column(pq) * p.Q) * p.sw - p.pw;
             x[j] = (const Cell*)p.x + ((((long long)image * (Volume ? p.D : 1) + d) * p.H + h) * p.W + v) * pixel;
-            if (Few) x[j] += r * row + s * col + (p.C == 8 ? 0 : cell & 1);
+            if (Dense) x[j] += r * row + s * col + z;
             else x[j] += cell;
             if (Split > 1) x[j] += (long long)l * plane + (long long)r * row + s * col + c / 8;
             outside[j] = image < p.N ? 0 : ~Mask(0);
@@ -215,7 +217,7 @@ struct Fused {
         auto fetch = [&](int j) {  // one of the stage's copies
             const Mask one = 1, need = one << (s & bits - 1) | one << Taps << (r & bits - 1) |
                                        (Volume ? one << (2 * Taps + l & bits - 1) : 0);
-            const bool in = Few ? Volume ? l < p.T : r < p.R : (c + 8 * cell < p.C) & (Split == 1 || left > 0);
+            const bool in = Dense ? Volume ? l < p.T : r < p.R : (c + 8 * cell < p.C) & (Split == 1 || left > 0);
             if (j < CA::n)
                 copy_x(j, slot + to + j * Group * 512, x[j], in & !(outside[j] & need));
             else
@@ -223,15 +225,17 @@ struct Fused {
         };
         auto fetched = [&]() {
             cp_commit();
-            const bool s_end = s + ds >= p.S, r_end = Few ? Volume & r + dr + s_end >= p.R : s_end & r + 1 == p.R;
-            const bool end = !Few && (Volume ? pos + 1 == positions : r_end);
-            const long long dx = end ? back : Volume && r_end ? sheet - (s_end ? 0 : row - p.S * col) : s_end ? line : near;
-            const long long dw = Few ? 4 : end ? w_back : cells;
+            const bool over = Dense && z + dz >= cells;  // into the next position
+            const bool s_end = s + ds + over >= p.S, r_end = Dense ? Volume & r + dr + s_end >= p.R : s_end & r + 1 == p.R;
+            const bool end = !Dense && (Volume ? pos + 1 == positions : r_end);
+            const long long dx = (end ? back : Volume && r_end ? sheet - (s_end ? 0 : row - p.S * col) : s_end ? line : near) + (over ? col - cells : 0);
+            const long long dw = Dense ? 4 : end ? w_back : cells;
 #pragma unroll
             for (int j = 0; j < CA::n; ++j) x[j] += dx;
 #pragma unroll
             for (int j = 0; j < CB::n; ++j) w[j] += dw;
-            s = s_end ? s + ds - p.S : s + ds;
+            if (Dense) z += over ? dz - cells : dz;
+            s += ds + over - (s_end ? p.S : 0);
             r += dr + s_end - (r_end ? p.R : 0);
             if (Volume) l = end ? 0 : l + r_end, pos = end ? 0 : pos + 1;
             c += end ? 32 : 0;
@@ -331,7 +335,7 @@ struct Fused {
         const int t = threadIdx.x, lane = t & 31, part = warp / Group, c = n + channel(t);
         const int wm = warp % Group % (TM / WM) * WM, wn = warp % Group / (TM / WM) * WN;  // the warp's first row, channel
         // 8 channels of a row; rows swap them so that the threads of an access use all banks
-        auto at = [&](int part, int r, int block) { return smem + (part * rows + r) * TN + (block ^ (r & 3)) * 8; };
+        auto at = [&](int part, int r, int block) { return smem + (part * rows + r) * TN + (block ^ (r & (blocks % 4 ? 1 : 3))) * 8; };
 #pragma unroll
         for (int pass = 0; pass < Passes; ++pass) {  // rows 0-15 and every 16 * Passes further, then rows 16-31 ...
             auto row = [&](int i) {
@@ -421,16 +425,25 @@ __global__ void products_kernel(Conv const p, E const e, long long total) {
     store(e, row, n, p.K, v);
 }
 
-// `kernels/_gemm.py` picks the tile
-template <class Sum, bool Volume>
+// `Dense` stages pay: they save a tenth of them, which is what their bookkeeping costs. A stage's positions have to be at most
+// one image of the filter.
+static bool dense(Conv const& p) {
+    const int taps = p.T * p.R * p.S;
+    return p.R * p.S * p.C >= 32 && 11 * ((taps * p.C + 31) / 32) < 10 * taps * ((p.C + 31) / 32);
+}
+
+// `kernels/_gemm.py` picks the tile, with the same rule for dense stages. Templates, so that a library only holds what it calls:
+// dense stages are only for filters of several taps.
+template <class Sum, bool Volume, bool Dense>
 static int run_tile(int cfg, Conv const& p, EpiArgs const& e, cudaStream_t s) {
-#if defined(FEW_CHANNELS)
-    if (p.C <= 16 && p.R * p.S * p.C >= 32) {  // a stage's positions are at most one image of the filter
-        if (cfg == 4) return run<Fused<Sum, Volume, 128, 32, 32, 3, 1, 32, true>>(p, e, s);
-        if (cfg == 3 || cfg == 5 || cfg == 6) return run<Fused<Sum, Volume, 64, 64, 32, 3, 1, 32, true>>(p, e, s);
-        return run<Fused<Sum, Volume, 128, 64, 32, 3, 1, 32, true>>(p, e, s);
-    }
-#endif
+    if constexpr (Dense)
+        if (dense(p)) switch (cfg) {
+            case 2: return run<Fused<Sum, Volume, 128, 64, 32, 4, 1, 32, true>>(p, e, s);
+            case 3: return run<Fused<Sum, Volume, 64, 64, 32, 4, 1, 32, true>>(p, e, s);
+            case 4: return run<Fused<Sum, Volume, 128, 32, 32, 3, 1, 32, true>>(p, e, s);
+            case 12: return run<Fused<Sum, Volume, 192, 48, 48, 3, 1, 32, true>>(p, e, s);
+            case 13: return run<Fused<Sum, Volume, 192, 96, 48, 4, 1, 32, true>>(p, e, s);
+        }
     switch (cfg) {
         case 0: return run<Fused<Sum, Volume, 128, 128, 64, 3>>(p, e, s);
         case 1: return run<Fused<Sum, Volume, 64, 128>>(p, e, s);
@@ -441,6 +454,8 @@ static int run_tile(int cfg, Conv const& p, EpiArgs const& e, cudaStream_t s) {
         case 6: return run<Fused<Sum, Volume, 32, 32, 32, 5, 4>>(p, e, s);
         case 7: return run<Fused<Fp32, Volume, 64, 256, 64, 3>>(p, e, s);  // only for cards with fp32 sums
         case 8: return run<Fused<Sum, Volume, 128, 256, 64, 3, 1, 64>>(p, e, s);
+        case 12: return run<Fused<Sum, Volume, 192, 48, 48, 3>>(p, e, s);
+        case 13: return run<Fused<Sum, Volume, 192, 96, 48, 4>>(p, e, s);
 #if defined(__aarch64__)  // Jetson Orin
         case 9: return run<Fused<Sum, Volume, 128, 128, 64, 3, 1, 64>>(p, e, s);
         case 10: return run<Fused<Sum, Volume, 64, 128, 64>>(p, e, s);
@@ -450,6 +465,7 @@ static int run_tile(int cfg, Conv const& p, EpiArgs const& e, cudaStream_t s) {
     return -1;
 }
 
+template <bool Dense = true>
 static int run_conv(int cfg, Conv p, EpiArgs const& e, cudaStream_t s) {
     if (!p.w) {
         if (p.K % 8 || (uintptr_t(p.x) | uintptr_t(p.bias) | uintptr_t(p.scale) | uintptr_t(p.shift)) % 16) return 1;
@@ -461,9 +477,9 @@ static int run_conv(int cfg, Conv p, EpiArgs const& e, cudaStream_t s) {
     cfg &= EXACT - 1;
 #if defined(VOLUME)
     if (p.T == 1 && !p.pt && p.st == 1) p.N *= p.D, p.D = p.O = 1;  // the planes are images
-    if (p.D * p.O * p.T > 1 || p.pt || p.R > 16 || p.S > 16) return cfg >= ACC32 ? run_tile<Fp32, true>(cfg - ACC32, p, e, s) : run_tile<Fp16Steps, true>(cfg, p, e, s);
+    if (p.D * p.O * p.T > 1 || p.pt || p.R > 16 || p.S > 16) return cfg >= ACC32 ? run_tile<Fp32, true, Dense>(cfg - ACC32, p, e, s) : run_tile<Fp16Steps, true, Dense>(cfg, p, e, s);
 #endif
-    return cfg >= ACC32 ? run_tile<Fp32, false>(cfg - ACC32, p, e, s) : run_tile<Fp16Steps, false>(cfg, p, e, s);
+    return cfg >= ACC32 ? run_tile<Fp32, false, Dense>(cfg - ACC32, p, e, s) : run_tile<Fp16Steps, false, Dense>(cfg, p, e, s);
 }
 
 #if defined(VOLUME)
@@ -476,9 +492,10 @@ static Conv conv3d(const void* x, const void* w, const int* g, const void* bias,
 }
 #endif
 
+template <bool Dense = false>
 static int run_gemm(int cfg, int M, int N, int K, const void* x, int lda, const void* w, const void* bias, const void* scale,
                     EpiArgs const& e, cudaStream_t s) {
     Conv p = conv2d(x, w, 1, 1, M, K, N, 1, 1, 0, 0, 1, 1, bias, scale);
     p.ldx = lda;
-    return run_conv(cfg, p, e, s);
+    return run_conv<Dense>(cfg, p, e, s);
 }
