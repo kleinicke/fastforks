@@ -31,7 +31,6 @@ from typing import Any
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
-from scipy.spatial.transform import Rotation
 
 ROOT = Path(__file__).resolve().parents[1]
 PACK = ROOT / "integrations" / "comfyui"
@@ -136,6 +135,8 @@ def stage_files(inp: Path, data: Path) -> list[str]:
         shutil.copyfile(ct, inp / "ct.nii.gz")
     else:
         missing.append("ct.nii.gz (TotalSegmentator subset)")
+    from scipy.spatial.transform import Rotation  # noqa: PLC0415 - only `stage` needs scipy
+
     rng = np.random.default_rng(0)
 
     def pose(rot: np.ndarray, t: np.ndarray) -> np.ndarray:
@@ -158,6 +159,8 @@ def stage_files(inp: Path, data: Path) -> list[str]:
 
 def _bal_problem(rng: np.random.Generator, cams: int = 6, pts: int = 80) -> str:
     """A synthetic bundle-adjustment problem in the BAL text format (noisy start, exact observations)."""
+    from scipy.spatial.transform import Rotation  # noqa: PLC0415 - only `stage` needs scipy
+
     points = rng.uniform(-1, 1, (pts, 3)) + np.array([0, 0, -6.0])  # BAL cameras look along -z
     rotvec = rng.normal(0, 0.05, (cams, 3))
     trans = rng.normal(0, 0.3, (cams, 3))

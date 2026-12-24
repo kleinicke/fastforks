@@ -948,6 +948,7 @@ def test_tagged_and_plain_values_validate(pack: Any, monkeypatch: pytest.MonkeyP
     """A saved value validates in every dropdown with its licence tag, without it, or with another tag."""
     monkeypatch.setattr(pack.fp, "get_filename_list", lambda _: [], raising=False)
     nodes = pack.nodes
+    monkeypatch.setattr(nodes, "library_error", lambda _: "")  # also without transformers installed
     for commercial_only in (False, True):
         for key, node in nodes.mappings(commercial_only=commercial_only)[0].items():
             for name, dropdown in node.dropdowns().items():
