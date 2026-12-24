@@ -642,7 +642,8 @@ model = stereo.load("igev-stereo-sceneflow", weights="runs/igev_finetuned.pth") 
 ## Inputs and outputs
 
 - Images: file paths, PIL images, numpy arrays (`HWC` / `BHWC`, RGB; convert OpenCV's BGR first) and torch tensors
-  (`CHW` / `BCHW`). Integer images are scaled by their dtype's maximum; float images must be in `[0, 1]`.
+  (`CHW` / `BCHW`). Integer images are scaled by their dtype's maximum; float images must be in `[0, 1]`. Divide 10- and
+  12-bit camera data in uint16 arrays by 1023 or 4095 yourself.
 - Paths are a convenience for standard images (PNG, JPEG, BMP, WebP, 8/16-bit grayscale TIFF / PNG), read with Pillow.
   Files Pillow would read lossily (16-bit colour PNG / TIFF, float or 32-bit integer images) raise `InputError`. For
   anything else (scientific TIFF, EXR, raw, `.npy`, OpenCV), load it yourself and pass a numpy array (`HWC`, RGB;

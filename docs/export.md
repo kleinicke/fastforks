@@ -181,9 +181,8 @@ engine is faster; it is timed alone, without resizing, NMS and the result object
 <!-- engine:begin (tools/gen_docs.py, from docs/data/speed*.jsonl) -->
 | task | measured pairs | kernels call / TensorRT engine (median) |
 |---|---|---|
-| ocr | 7 | 4.07 |
 | classification | 103 | 1.64 |
-| detection | 55 | 1.44 |
+| detection | 54 | 1.44 |
 | retrieval | 11 | 1.40 |
 | features | 60 | 1.16 |
 | edges | 12 | 1.09 |

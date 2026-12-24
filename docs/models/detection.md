@@ -89,7 +89,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `cellpose-sam` | 2048x2048 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 9313 (Cellpose test images)<br>5948 (Cellpose test images)<br>2519 (synthetic)<br>1454 (synthetic)<br>2319 (synthetic)<br>55.4 (synthetic) | 3072 / 5315<br>1577 / 2939<br>1424 / 1922<br>1418 / 1820<br>1443 / 1572<br>1372 / 1384 |
+| `cellpose-sam` | 2048x2048 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 9313 (Cellpose test images)<br>5948 (Cellpose test images)<br>2519 (synthetic)<br>1454 (synthetic)<br>2319 (synthetic)<br>55.4 (synthetic) (one batch of 256x256 tiles only) | 3072 / 5315<br>1577 / 2939<br>1424 / 1922<br>1418 / 1820<br>1443 / 1572<br>1372 / 1384 |
 | `cellpose-sam` | 383x512 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 492 (Cellpose test images)<br>294 (Cellpose test images)<br>170 (synthetic)<br>102 (synthetic)<br>144 (synthetic)<br>fails: unsupported: torch.export stops at a data-dependent tensor comparison (DataDependentOutputException: aten.equal.default) in the network graph | 2570 / 5315<br>1300 / 2683<br>801 / 922<br>735 / 792<br>803 / 832<br>– |
 
 <details><summary>Details</summary>

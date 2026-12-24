@@ -3,7 +3,8 @@
 `kernels` (our CUDA kernels) against `portable` (plain PyTorch, each model's tested precision) and the original authors'
 code. One RTX 5060 Ti 16 GB, torch 2.14.1+cu130, CUDA 12.8 kernels (13.0 for four stereo families), cuDNN 9.24. Stereo and depth rows use real images
 (KITTI 2015 `000000_10`, Middlebury `Motorcycle`) as uint8 CUDA tensors with default options; other tasks use a synthetic
-input at the task's default size. Speeds are medians of warm runs (5 for most rows; each row's protocol is in `docs/data/speed.jsonl`); peak memory is torch's peak allocated / reserved GPU MiB (CUDA, weights included) over the first and the timed calls. `fastforks bench MODEL --size HxW` measures your GPU (it uses 10 runs).
+input at the task's default size. Speeds are medians of warm runs (5 for most rows; each row's protocol is in `docs/data/speed.jsonl`); peak memory is torch's peak allocated / reserved GPU MiB (CUDA, weights included) over the first and the timed calls,
+with `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True`. With PyTorch's default setting a process reserves more, up to 1.8x for some models; the driver takes another 170 MB or so per process. `fastforks bench MODEL --size HxW` measures your GPU (it uses 10 runs).
 
 Sizes are written height x width everywhere (`375x1242`, as in `fastforks bench --size`).
 
@@ -2770,7 +2771,7 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | sam3 | 1024x1024 | 172 ms | 167 ms | 89.5 ms (image encoder only) | 98.7 ms | 66.6 s | 54.2 s | 1849 / 2030 | 1863 / 1944 | 1896 / 2014 | 2926 / 2944 |
 | sam3.1 | 1024x1024 | 166 ms | 158 ms | 90.2 ms (image encoder only) | 93.7 ms | 39.1 s | 119 s | 1822 / 1924 | 1863 / 1924 | 1796 / 1842 | 1142 / 1144 |
 | cellpose-sam | 383x512 | 170 ms | 144 ms | fails: unsupported: torch.export stops at a data-dependent tensor comparison (DataDependentOutputException: aten.equal.default) in the network graph | 102 ms | 199 s | – | 801 / 922 | 803 / 832 | 735 / 792 | – |
-| cellpose-sam | 2048x2048 | 2519 ms | 2319 ms | 55.4 ms | 1454 ms | 500 s | 39.1 s | 1424 / 1922 | 1443 / 1572 | 1418 / 1820 | 1372 / 1384 |
+| cellpose-sam | 2048x2048 | 2519 ms | 2319 ms | 55.4 ms (one batch of 256x256 tiles only) | 1454 ms | 500 s | 39.1 s | 1424 / 1922 | 1443 / 1572 | 1418 / 1820 | 1372 / 1384 |
 | deepforest-bird | 800x1344 | 21.7 ms | 14.0 ms | 6.95 ms (network only, before box decoding and NMS) | 9.75 ms | 14.6 s | 23.5 s | 224 / 328 | 163 / 250 | 174 / 220 | 174 / 194 |
 | deepforest-tree | 800x1344 | 22.2 ms | 14.3 ms | 6.99 ms (network only, before box decoding and NMS) | 10.2 ms | 16.0 s | 23.4 s | 224 / 328 | 163 / 250 | 174 / 220 | 174 / 194 |
 | deim-l-coco | 800x1344 | 16.7 ms | 7.99 ms | 3.39 ms | 4.55 ms | 49.8 s | 58.1 s | 158 / 192 | 175 / 198 | 146 / 194 | 229 / 266 |
@@ -2842,11 +2843,11 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | yolox-x | 800x1344 | 11.3 ms | 11.3 ms | 5.28 ms | 7.22 ms | 15.8 s | 24.1 s | 250 / 288 | 265 / 296 | 243 / 286 | 432 / 478 |
 | parseq | 32x128 | 8.12 ms | 8.80 ms | 1.67 ms | 2.52 ms | 19.9 s | 114 s | 84 / 90 | 111 / 118 | 84 / 126 | 148 / 168 |
 | parseq-tiny | 32x128 | 7.69 ms | 1.54 ms | 1.67 ms | 1.56 ms | 18.0 s | 102 s | 46 / 66 | 76 / 94 | 46 / 100 | 82 / 90 |
-| ppocrv5-mobile | 1080x1920 | 102 ms | 115 ms | 2.68 ms | 33.8 ms | 75.0 s | 156 s | 303 / 526 | 292 / 448 | 233 / 292 | 241 / 268 |
-| ppocrv5-server | 1080x1920 | 241 ms | 277 ms | 25.1 ms | 85.2 ms | 105 s | 40.6 s | 617 / 1004 | 958 / 1132 | 474 / 654 | 1131 / 1146 |
-| ppocrv6-medium | 1080x1920 | 215 ms | 230 ms | 17.4 ms | 70.7 ms | 42.0 s | 66.3 s | 665 / 958 | 2876 / 2904 | 351 / 402 | 505 / 526 |
-| ppocrv6-small | 1080x1920 | 78.6 ms | 143 ms | 4.49 ms | 32.0 ms | 46.8 s | 54.2 s | 295 / 584 | 1377 / 1394 | 172 / 216 | 224 / 270 |
-| ppocrv6-tiny | 1080x1920 | 40.9 ms | 55.0 ms | 2.00 ms | 17.6 ms | 50.2 s | 46.1 s | 263 / 336 | 703 / 718 | 129 / 146 | 228 / 298 |
+| ppocrv5-mobile | 1080x1920 | 102 ms | 115 ms | 2.68 ms (text detector only) | 33.8 ms | 75.0 s | 156 s | 303 / 526 | 292 / 448 | 233 / 292 | 241 / 268 |
+| ppocrv5-server | 1080x1920 | 241 ms | 277 ms | 25.1 ms (text detector only) | 85.2 ms | 105 s | 40.6 s | 617 / 1004 | 958 / 1132 | 474 / 654 | 1131 / 1146 |
+| ppocrv6-medium | 1080x1920 | 215 ms | 230 ms | 17.4 ms (text detector only) | 70.7 ms | 42.0 s | 66.3 s | 665 / 958 | 2876 / 2904 | 351 / 402 | 505 / 526 |
+| ppocrv6-small | 1080x1920 | 78.6 ms | 143 ms | 4.49 ms (text detector only) | 32.0 ms | 46.8 s | 54.2 s | 295 / 584 | 1377 / 1394 | 172 / 216 | 224 / 270 |
+| ppocrv6-tiny | 1080x1920 | 40.9 ms | 55.0 ms | 2.00 ms (text detector only) | 17.6 ms | 50.2 s | 46.1 s | 263 / 336 | 703 / 718 | 129 / 146 | 228 / 298 |
 | dwpose-l | 1080x1920 | 7.66 ms | 5.75 ms | 3.33 ms (network on person crops only) | 4.50 ms | 14.8 s | 20.0 s | 206 / 278 | 197 / 216 | 189 / 262 | 277 / 294 |
 | dwpose-l-384 | 1080x1920 | 16.2 ms | 11.9 ms | 7.46 ms (network on person crops only) | 9.23 ms | 14.9 s | 20.6 s | 303 / 432 | 253 / 296 | 265 / 362 | 347 / 370 |
 | dwpose-m | 1080x1920 | 5.73 ms | 3.80 ms | 2.13 ms (network on person crops only) | 3.32 ms | 12.9 s | 18.9 s | 164 / 216 | 156 / 174 | 155 / 208 | 203 / 228 |

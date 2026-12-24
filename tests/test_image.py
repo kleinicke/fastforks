@@ -88,6 +88,15 @@ def test_gray_alpha_uint16_float():
     assert torch.all(to_rgb_batch(f, CPU) == 0.5)
 
 
+@pytest.mark.parametrize(("top", "warned"), [(4095, 1), (65535, 0), (0, 0)])
+def test_a_12bit_image_in_uint16_warns_once(top, warned, caplog):
+    image_mod._say_12bit.cache_clear()
+    img = np.linspace(0, top, 64 * 64 * 3).astype(np.uint16).reshape(64, 64, 3)
+    for x in (img, torch.from_numpy(img).permute(2, 0, 1)):
+        to_rgb_batch(x, CPU)
+    assert caplog.text.count("no value above 4095") == warned
+
+
 @pytest.mark.parametrize(
     ("img", "match"),
     [

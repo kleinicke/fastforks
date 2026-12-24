@@ -66,6 +66,7 @@ _PNG_GRAY = 0  # IHDR colour type
 _HEAD = 26  # bytes of a PNG up to its colour type
 _BYTE = 8
 _UINT16_BITS, _UINT16_MAX = 16, 65535
+_12BIT_MAX = 4095
 _EXIF_ORIENTATION = 0x0112
 _MAX_ORIENTATION, _FIRST_SWAPPED = 8, 5  # orientations 5-8 swap width and height
 _TIFF_BITS, _TIFF_SAMPLES = 258, 277  # BitsPerSample, SamplesPerPixel
@@ -394,6 +395,22 @@ def _say_rotated() -> None:
         "a PIL image has an EXIF rotation, which is not applied: pass the file's path, or %s first",
         "PIL.ImageOps.exif_transpose(image)",
     )
+
+
+@functools.cache
+def _say_12bit() -> None:
+    logging.getLogger("fastforks").warning(
+        "a uint16 image has no value above %d. uint16 images are divided by 65535, so 10- or 12-bit camera data comes"
+        " out nearly black: pass image / 1023.0 or image / 4095.0 instead",
+        _12BIT_MAX,
+    )
+
+
+def _check_12bit(a: np.ndarray) -> None:
+    """One warning per process for 10- and 12-bit data in a uint16 image `[..., H, W]` (every fourth row is read)."""
+    rows = a[..., ::4, :]
+    if rows.size and 0 < rows.max() <= _12BIT_MAX:
+        _say_12bit()
 
 
 def _pil_image(im: Image.Image) -> np.ndarray:
@@ -726,6 +743,8 @@ def _to_rgb(
         if scale is None:
             msg = f"unsupported image dtype {t.dtype} (use uint8, uint16 or float in [0, 1])"
             raise InputError(msg)
+        if scale == _UINT16_MAX and t.device.type == "cpu":
+            _check_12bit(t.numpy())
         t = _integer_rgb(t.to(device, non_blocking=lazy), scale, lazy=lazy)
     if t.shape[1] == 1:
         t = t.expand(-1, _RGB, -1, -1)
@@ -861,6 +880,8 @@ def _to_rgb_host(img: ImageLike, *, keep_uint8: bool = False) -> tuple[np.ndarra
         if scale is None:
             msg = f"unsupported image dtype {a.dtype} (use uint8, uint16 or float in [0, 1])"
             raise InputError(msg)
+        if scale == _UINT16_MAX:
+            _check_12bit(a)
         a = _unit_float(a, scale)
     if a.shape[1] == 1:
         a = np.broadcast_to(a, (a.shape[0], _RGB, *a.shape[2:]))

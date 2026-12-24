@@ -711,6 +711,8 @@ def _bench_mode(
 
 def _bench(args: argparse.Namespace) -> None:
     """Time one backend (`--mode`), or portable and kernels side by side where both can run (the default)."""
+    if "PYTORCH_ALLOC_CONF" not in os.environ:  # as the published numbers; PyTorch reads it at the first CUDA call
+        os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
     card, _ = registry.resolve_any(args.model)
     if args.mode is not None:
         ref, backend, ms, mem = _bench_mode(args, card, args.mode)

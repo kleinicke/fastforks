@@ -55,6 +55,18 @@
   compatibility package (new CUDA on clusters with an older driver).
 - A warning says so if the machine has an NVIDIA GPU that the installed PyTorch cannot use, e.g. after
   `pip install torch` on Windows. Until now the models just ran slowly on the CPU.
+- Less time around the network: OpenCV frames (`frame[..., ::-1]`) reach the GPU 7 ms sooner at 1080p, a 1080p PNG is
+  written in 190 instead of 450 ms (16-bit: 120 instead of 810 ms), and models that need torchvision load 0.7 s faster.
+  `track_objects` and the other trackers read the next frames while the GPU works.
+- A batch that does not fit the GPU is split and runs in parts. Until now it ended with an out-of-memory error.
+- Downloads continue where they stopped and try again after a network error or a busy server.
+- Every function that takes a video also takes a folder of images.
+- `fastforks doctor MODEL` runs a model once and says what is wrong or slow on this machine. `fastforks env` lists every
+  `FASTFORKS_*` variable that is set. `fastforks bench` uses the allocator setting of the published numbers.
+- New warnings, once per process: the model returned NaN, a PIL image has a rotation that is not applied, a uint16 image
+  holds only 10 or 12 bits.
+- nnU-Net models trained on fold `all` and SPAN upscalers without `norm` (the default of neosr) load. LaMa takes bool
+  masks. The ComfyUI edges node has the resolution and the M-LSD thresholds.
 - Results that change, because they were wrong:
   - MVSplat: `depth` is now the depth along the optical axis. It was the distance to the camera.
   - UniDepth V2 and UniK3D: `confidence` is higher where the depth is better. It was the predicted error.
@@ -64,6 +76,8 @@
     value x 256. Pixels outside `mask` are 0.
 - Fixed: a hang after an error inside a model with streamed weights. PyTorch defaults that the calling program changed
   (default dtype or device, `cudnn.benchmark`) no longer change results or break a load.
+- Fixed: `run_many` with a generator that reuses one array paired the wrong images. SAM 2 and EdgeTAM used memory on the
+  first GPU also when loaded elsewhere. `result.save` creates a missing folder.
 - Fixed: a DICOM series with a missing slice or an unreadable file raises `InputError` instead of returning a wrong
   volume.
 - Fixed: `result.matches()`, `result.verify()` and `zero_shot` with NumPy outputs, `verify` with negative match scores,
