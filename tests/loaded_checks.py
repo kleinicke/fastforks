@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import gc
 import warnings
 from typing import Any
@@ -10,6 +11,8 @@ import torch
 from torch import nn
 
 import family_smoke
+from fastforks._core.bench import bench_inputs
+from fastforks._core.errors import InputError
 from test_kernels_structure import held_modules
 
 MIB = 2**20
@@ -55,7 +58,33 @@ def problems(model: Any) -> list[str]:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             bad += family_smoke.call_problems(model)
+            bad += size_cache_problems(model)
     return bad
+
+
+def size_cache_problems(model: Any, first: int = 9, more: int = 4) -> list[str]:
+    """Tables kept for every input size: `more` new sizes add over 1 MiB after `first` sizes (bounded caches are full).
+
+    One call per size, so no CUDA graph is made.
+    """
+    size = family_smoke._size(model)
+    step = max(model.size_range().multiple, 8)
+    held = 0
+    for i in range(first + more):
+        args, kw = bench_inputs(
+            model, dataclasses.replace(size, height=size.height + i * step, width=size.width + i * step)
+        )
+        try:
+            model(*args, **kw)
+        except InputError:  # takes one size only
+            return []
+        if i in {first - 1, first + more - 1}:
+            del args, kw
+            gc.collect()
+            grown, held = _allocated() - held, _allocated()
+    if grown <= MIB:
+        return []
+    return [f"{more} more input sizes keep {grown / MIB:.1f} MiB: bound the cache that is keyed by the size"]
 
 
 def bad_batchnorms(model: Any) -> list[str]:
