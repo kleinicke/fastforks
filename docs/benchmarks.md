@@ -1084,8 +1084,10 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 
 | model | time (ms): original fp32 | original | portable | kernels | kernels speed-up: vs original | vs portable | peak memory (MiB, allocated / reserved): original | portable | kernels |
 |---|---|---|---|---|---|---|---|---|---|
-| video-depth-anything-metric-s | 11337 | 10776 | 1388 | 736 | 14.6x | 1.9x | 8264 / 11916 | 4146 / 4526 | 3675 / 3952 |
-| video-depth-anything-s | 12158 | 11626 | 1389 | 737 | 15.8x | 1.9x | 8263 / 11890 | 4146 / 4526 | 3675 / 3952 |
+| video-depth-anything-metric-s | 11337 | 10776 | 1388 | 736 | 14.6x ‡ | 1.9x | 8264 / 11916 | 4146 / 4526 | 3675 / 3952 |
+| video-depth-anything-s | 12158 | 11626 | 1389 | 737 | 15.8x ‡ | 1.9x | 8263 / 11890 | 4146 / 4526 | 3675 / 3952 |
+
+‡ The original prepares its input on the CPU (resize or crop, then the upload), as its authors' code does. fastforks does this on the GPU, from an image that is already there: part of the speed-up is this step.
 
 ### Classification, synthetic
 
@@ -1156,7 +1158,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | mobilenet_v3_large.tv2_in1k | 224x224 | 4.33 | 6.20 | 3.80 | 0.661 | 6.6x | 5.7x | 65 / 80 | 46 / 76 | 46 / 68 |
 | mobilenetv1_100.ra4_e3600_r224_in1k | 224x224 | 2.19 | 2.96 | 1.77 | 0.487 | 4.5x | 3.6x | 58 / 74 | 44 / 70 | 43 / 64 |
 | mobilenetv4_conv_medium.e500_r256_in1k | 224x224 | 5.78 | 7.77 | 3.91 | 0.752 | 7.7x | 5.2x | 90 / 106 | 54 / 86 | 55 / 76 |
-| pplcnet-doc-ori | 224x224 | 2.90 | 3.21 | 2.06 | 0.476 | 6.1x | 4.3x | 62 / 62 | 38 / 48 | 38 / 62 |
+| pplcnet-doc-ori | 224x224 | 2.90 | 3.21 | 2.06 | 0.476 | 6.1x ‡ | 4.3x | 62 / 62 | 38 / 48 | 38 / 62 |
 | regnety_160.tv2_in1k | 224x224 | 12.1 | 12.2 | 8.08 | 1.94 | 6.2x | 4.2x | 512 / 524 | 208 / 250 | 200 / 376 |
 | repvit_m0_9.dist_300e_in1k | 224x224 | 8.45 | 12.7 | 5.35 | 0.882 | 9.6x | 6.1x | 65 / 84 | 45 / 76 | 45 / 50 |
 | repvit_m0_9.dist_450e_in1k | 224x224 | 8.55 | 12.6 | 5.41 | 0.876 | 9.8x | 6.2x | 65 / 84 | 45 / 76 | 45 / 50 |
@@ -1195,6 +1197,8 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | wd-vit-large-tagger-v3 | 448x448 | 76.8 | 19.9 | 13.0 | 12.8 | 1.6x | 1.0x | 662 / 682 | 671 / 756 | 669 / 676 |
 | wd-vit-tagger-v3 | 448x448 | 19.0 | 5.78 | 4.08 | 4.18 | 1.4x | 1.0x | 231 / 242 | 248 / 334 | 243 / 250 |
 
+‡ The original prepares its input on the CPU (resize or crop, then the upload), as its authors' code does. fastforks does this on the GPU, from an image that is already there: part of the speed-up is this step.
+
 ### Classification, real figure (depth-fm assets/figures/sota-comparison.jpg), 1543x679
 
 | model | time (ms): original fp32 | original | portable | kernels | kernels speed-up: vs original | vs portable | peak memory (MiB, allocated / reserved): original | portable | kernels |
@@ -1205,7 +1209,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 
 | model | input | time (ms): original fp32 | original | portable | kernels | kernels speed-up: vs original | vs portable | peak memory (MiB, allocated / reserved): original | portable | kernels |
 |---|---|---|---|---|---|---|---|---|---|---|
-| bisenet-face-parsing | 1024x2048 | 25.0 | 24.3 | 3.19 | 2.38 | 10.2x | 1.3x | 155 / 202 | 151 / 202 | 162 / 208 |
+| bisenet-face-parsing | 1024x2048 | 25.0 | 24.3 | 3.19 | 2.38 | 10.2x ‡ | 1.3x | 155 / 202 | 151 / 202 | 162 / 208 |
 | deeplabv3-r101-d8-ade20k | 1024x2048 | 108 | 54.8 | 48.2 | 20.2 | 2.7x | 2.4x | 2031 / 2162 | 413 / 644 | 358 / 400 |
 | deeplabv3plus-r101-d8-ade20k | 1024x2048 | 104 | 53.4 | 47.5 | 18.0 | 3.0x | 2.6x | 1891 / 2024 | 398 / 628 | 359 / 432 |
 | dinov2-b-linear-ade20k | 1024x2048 | 115 | 40.1 | 33.8 | 19.8 | 2.0x | 1.7x | 2063 / 2426 | 623 / 808 | 630 / 822 |
@@ -1230,6 +1234,8 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | segnext-mscan-l-ade20k | 1024x2048 | 69.7 | 52.2 | 43.3 | 20.8 | 2.5x | 2.1x | 1849 / 1894 | 328 / 430 | 279 / 312 |
 | segnext-mscan-s-ade20k | 1024x2048 | 28.6 | 23.3 | 18.9 | 8.12 | 2.9x | 2.3x | 1649 / 1700 | 260 / 322 | 167 / 206 |
 | segnext-mscan-t-ade20k | 1024x2048 | 21.1 | 23.8 | 16.2 | 5.82 | 3.6x | 2.8x | 1593 / 1648 | 242 / 280 | 118 / 166 |
+
+‡ The original prepares its input on the CPU (resize or crop, then the upload), as its authors' code does. fastforks does this on the GPU, from an image that is already there: part of the speed-up is this step.
 
 ### Segmentation, COCO val2017 000000003156.jpg (one person) resized to the input size, 2048x1536
 
@@ -1280,8 +1286,8 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 
 | model | time (ms): original fp32 | original | portable | kernels | kernels speed-up: vs original | vs portable | peak memory (MiB, allocated / reserved): original | portable | kernels |
 |---|---|---|---|---|---|---|---|---|---|
-| clipseg | – | 15.3 | 4.59 | 2.82 | 5.4x | 1.6x | 346 / 404 | 333 / 364 | 341 / 412 |
-| edgetam | 22.0 | 24.7 | 9.39 | 7.22 | 3.0x | 1.3x | 351 / 470 | 123 / 164 | 123 / 150 |
+| clipseg | – | 15.3 | 4.59 | 2.82 | 5.4x ‡ | 1.6x | 346 / 404 | 333 / 364 | 341 / 412 |
+| edgetam | 22.0 | 24.7 | 9.39 | 7.22 | 3.0x ‡ | 1.3x | 351 / 470 | 123 / 164 | 123 / 150 |
 | efficientvit-sam-l0 | 26.9 | 26.3 | 11.1 | 4.48 | 5.9x | 2.5x | 211 / 232 | 158 / 190 | 168 / 272 |
 | efficientvit-sam-l1 | 30.1 | 29.9 | 14.4 | 5.18 | 5.8x | 2.8x | 260 / 278 | 183 / 234 | 202 / 254 |
 | efficientvit-sam-l2 | 34.4 | 34.4 | 17.8 | 6.03 | 5.7x | 3.0x | 313 / 344 | 209 / 240 | 226 / 326 |
@@ -1302,6 +1308,8 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | sam3 | 695 | 254 | 172 | 98.7 | 2.6x | 1.7x | 2052 / 2124 | 1849 / 2030 | 1896 / 2014 |
 | sam3.1 | 699 | 259 | 166 | 93.7 | 2.8x | 1.8x | 1998 / 2106 | 1822 / 1924 | 1796 / 1842 |
 
+‡ The original prepares its input on the CPU (resize or crop, then the upload), as its authors' code does. fastforks does this on the GPU, from an image that is already there: part of the speed-up is this step.
+
 ### Promptable segmentation, EdgeTAM repo notebooks/images/truck.jpg, 1200x1800
 
 | model | time (ms): original fp32 | original | portable | kernels | kernels speed-up: vs original | vs portable | peak memory (MiB, allocated / reserved): original | portable | kernels |
@@ -1315,35 +1323,35 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | cellpose-sam | 2048x2048 | – | – | 2519 | 1454 | – | 1.7x | – | 1424 / 1922 | 1418 / 1820 |
 | deepforest-bird | 800x1344 | 141 | 34.7 | 21.7 | 9.75 | 3.6x | 2.2x | 402 / 536 | 224 / 328 | 174 / 220 |
 | deepforest-tree | 800x1344 | 142 | 35.8 | 22.2 | 10.2 | 3.5x | 2.2x | 402 / 536 | 224 / 328 | 174 / 220 |
-| deim-l-coco | 800x1344 | – | 36.1 | 16.7 | 4.55 | 7.9x | 3.7x | 264 / 322 | 158 / 192 | 146 / 194 |
-| deim-m-coco | 800x1344 | – | 31.4 | 14.0 | 3.48 | 9.0x | 4.0x | 210 / 250 | 130 / 156 | 124 / 152 |
-| deim-n-coco | 800x1344 | – | 24.6 | 10.5 | 1.78 | 13.8x | 5.9x | 93 / 124 | 92 / 124 | 62 / 98 |
-| deim-s-coco | 800x1344 | – | 26.4 | 11.5 | 2.44 | 10.8x | 4.7x | 154 / 180 | 108 / 138 | 105 / 130 |
-| deim-x-coco | 800x1344 | – | 41.3 | 19.1 | 6.85 | 6.0x | 2.8x | 462 / 502 | 232 / 260 | 216 / 280 |
-| detr-r101-coco | 800x1344 | 78.9 | 80.8 | 18.6 | 8.76 | 9.0x | 2.1x | 531 / 650 | 320 / 376 | 251 / 326 |
-| detr-r50-coco | 800x1344 | 55.5 | 62.0 | 12.3 | 7.00 | 7.9x | 1.8x | 459 / 558 | 283 / 340 | 214 / 290 |
-| dfine-l-coco | 800x1344 | 37.1 | 44.9 | 16.8 | 4.54 | 8.2x | 3.7x | 278 / 350 | 158 / 192 | 146 / 194 |
-| dfine-m-coco | 800x1344 | 30.8 | 38.2 | 13.9 | 3.47 | 8.9x | 4.0x | 209 / 256 | 130 / 156 | 124 / 152 |
-| dfine-n-coco | 800x1344 | 24.3 | 29.1 | 10.6 | 1.78 | 13.7x | 6.0x | 92 / 126 | 92 / 124 | 62 / 98 |
-| dfine-s-coco | 800x1344 | 25.7 | 31.9 | 11.7 | 2.44 | 10.5x | 4.8x | 152 / 184 | 108 / 138 | 105 / 130 |
-| dfine-x-coco | 800x1344 | 44.9 | 54.6 | 19.0 | 6.83 | 6.6x | 2.8x | 476 / 536 | 232 / 260 | 216 / 280 |
+| deim-l-coco | 800x1344 | – | 36.1 | 16.7 | 4.55 | 7.9x ‡ | 3.7x | 264 / 322 | 158 / 192 | 146 / 194 |
+| deim-m-coco | 800x1344 | – | 31.4 | 14.0 | 3.48 | 9.0x ‡ | 4.0x | 210 / 250 | 130 / 156 | 124 / 152 |
+| deim-n-coco | 800x1344 | – | 24.6 | 10.5 | 1.78 | 13.8x ‡ | 5.9x | 93 / 124 | 92 / 124 | 62 / 98 |
+| deim-s-coco | 800x1344 | – | 26.4 | 11.5 | 2.44 | 10.8x ‡ | 4.7x | 154 / 180 | 108 / 138 | 105 / 130 |
+| deim-x-coco | 800x1344 | – | 41.3 | 19.1 | 6.85 | 6.0x ‡ | 2.8x | 462 / 502 | 232 / 260 | 216 / 280 |
+| detr-r101-coco | 800x1344 | 78.9 | 80.8 | 18.6 | 8.76 | 9.0x ‡ | 2.1x | 531 / 650 | 320 / 376 | 251 / 326 |
+| detr-r50-coco | 800x1344 | 55.5 | 62.0 | 12.3 | 7.00 | 7.9x ‡ | 1.8x | 459 / 558 | 283 / 340 | 214 / 290 |
+| dfine-l-coco | 800x1344 | 37.1 | 44.9 | 16.8 | 4.54 | 8.2x ‡ | 3.7x | 278 / 350 | 158 / 192 | 146 / 194 |
+| dfine-m-coco | 800x1344 | 30.8 | 38.2 | 13.9 | 3.47 | 8.9x ‡ | 4.0x | 209 / 256 | 130 / 156 | 124 / 152 |
+| dfine-n-coco | 800x1344 | 24.3 | 29.1 | 10.6 | 1.78 | 13.7x ‡ | 6.0x | 92 / 126 | 92 / 124 | 62 / 98 |
+| dfine-s-coco | 800x1344 | 25.7 | 31.9 | 11.7 | 2.44 | 10.5x ‡ | 4.8x | 152 / 184 | 108 / 138 | 105 / 130 |
+| dfine-x-coco | 800x1344 | 44.9 | 54.6 | 19.0 | 6.83 | 6.6x ‡ | 2.8x | 476 / 536 | 232 / 260 | 216 / 280 |
 | faster-rcnn-r50-fpn-3x-coco | 800x1344 | 83.6 | 41.4 | 21.9 | 13.3 | 3.1x | 1.6x | 626 / 708 | 347 / 428 | 346 / 392 |
-| grounding-dino-base | 800x1344 | – | 230 | 118 | 94.3 | 2.4x | 1.2x | 2895 / 3094 | 1009 / 1122 | 1009 / 1122 |
-| grounding-dino-tiny | 800x1344 | – | 199 | 95.1 | 72.1 | 2.8x | 1.3x | 2541 / 2716 | 865 / 926 | 865 / 926 |
-| llmdet-base | 800x1344 | 342 | 228 | 126 | 103 | 2.2x | 1.2x | 2923 / 3504 | 1113 / 1564 | 1113 / 1564 |
-| llmdet-large | 800x1344 | 1226 | 852 | 415 | 308 | 2.8x | 1.3x | 9382 / 11462 | 1996 / 2230 | 1996 / 2168 |
-| llmdet-tiny | 800x1344 | 274 | 200 | 103 | 80.5 | 2.5x | 1.3x | 2565 / 3086 | 994 / 1324 | 994 / 1324 |
-| lw-detr-large-coco | 800x1344 | – | 22.8 | 10.2 | 5.63 | 4.0x | 1.8x | 355 / 382 | 213 / 252 | 201 / 278 |
-| lw-detr-medium-coco | 800x1344 | – | 23.3 | 8.90 | 3.82 | 6.1x | 2.3x | 228 / 274 | 137 / 150 | 137 / 192 |
-| lw-detr-small-coco | 800x1344 | – | 19.9 | 8.85 | 2.80 | 7.1x | 3.2x | 129 / 166 | 100 / 132 | 104 / 154 |
-| lw-detr-tiny-coco | 800x1344 | – | 16.4 | 7.44 | 2.20 | 7.5x | 3.4x | 114 / 132 | 95 / 120 | 100 / 144 |
-| lw-detr-xlarge-coco | 800x1344 | – | 25.5 | 12.1 | 9.47 | 2.7x | 1.3x | 762 / 850 | 360 / 388 | 349 / 412 |
+| grounding-dino-base | 800x1344 | – | 230 | 118 | 94.3 | 2.4x ‡ | 1.2x | 2895 / 3094 | 1009 / 1122 | 1009 / 1122 |
+| grounding-dino-tiny | 800x1344 | – | 199 | 95.1 | 72.1 | 2.8x ‡ | 1.3x | 2541 / 2716 | 865 / 926 | 865 / 926 |
+| llmdet-base | 800x1344 | 342 | 228 | 126 | 103 | 2.2x ‡ | 1.2x | 2923 / 3504 | 1113 / 1564 | 1113 / 1564 |
+| llmdet-large | 800x1344 | 1226 | 852 | 415 | 308 | 2.8x ‡ | 1.3x | 9382 / 11462 | 1996 / 2230 | 1996 / 2168 |
+| llmdet-tiny | 800x1344 | 274 | 200 | 103 | 80.5 | 2.5x ‡ | 1.3x | 2565 / 3086 | 994 / 1324 | 994 / 1324 |
+| lw-detr-large-coco | 800x1344 | – | 22.8 | 10.2 | 5.63 | 4.0x ‡ | 1.8x | 355 / 382 | 213 / 252 | 201 / 278 |
+| lw-detr-medium-coco | 800x1344 | – | 23.3 | 8.90 | 3.82 | 6.1x ‡ | 2.3x | 228 / 274 | 137 / 150 | 137 / 192 |
+| lw-detr-small-coco | 800x1344 | – | 19.9 | 8.85 | 2.80 | 7.1x ‡ | 3.2x | 129 / 166 | 100 / 132 | 104 / 154 |
+| lw-detr-tiny-coco | 800x1344 | – | 16.4 | 7.44 | 2.20 | 7.5x ‡ | 3.4x | 114 / 132 | 95 / 120 | 100 / 144 |
+| lw-detr-xlarge-coco | 800x1344 | – | 25.5 | 12.1 | 9.47 | 2.7x ‡ | 1.3x | 762 / 850 | 360 / 388 | 349 / 412 |
 | mask-rcnn-r50-fpn-3x-coco | 800x1344 | 85.4 | 43.5 | 23.5 | 14.9 | 2.9x | 1.6x | 604 / 650 | 357 / 428 | 357 / 412 |
-| mm-grounding-dino-base | 800x1344 | – | 232 | 125 | 103 | 2.3x | 1.2x | 2895 / 3094 | 1113 / 1564 | 1113 / 1564 |
-| mm-grounding-dino-large | 800x1344 | 1226 | 851 | 452 | 343 | 2.5x | 1.3x | 9382 / 11462 | 2508 / 3624 | 2508 / 3624 |
-| mm-grounding-dino-tiny | 800x1344 | – | 202 | 95.1 | 72.1 | 2.8x | 1.3x | 2541 / 2716 | 866 / 928 | 866 / 928 |
-| owlv2-b16 | 800x1344 | – | 92.3 | 30.9 | 23.8 | 3.9x | 1.3x | 921 / 960 | 429 / 490 | 427 / 488 |
-| owlv2-l14 | 800x1344 | – | 212 | 156 | 110 | 1.9x | 1.4x | 2550 / 2606 | 1037 / 1182 | 1037 / 1170 |
+| mm-grounding-dino-base | 800x1344 | – | 232 | 125 | 103 | 2.3x ‡ | 1.2x | 2895 / 3094 | 1113 / 1564 | 1113 / 1564 |
+| mm-grounding-dino-large | 800x1344 | 1226 | 851 | 452 | 343 | 2.5x ‡ | 1.3x | 9382 / 11462 | 2508 / 3624 | 2508 / 3624 |
+| mm-grounding-dino-tiny | 800x1344 | – | 202 | 95.1 | 72.1 | 2.8x ‡ | 1.3x | 2541 / 2716 | 866 / 928 | 866 / 928 |
+| owlv2-b16 | 800x1344 | – | 92.3 | 30.9 | 23.8 | 3.9x ‡ | 1.3x | 921 / 960 | 429 / 490 | 427 / 488 |
+| owlv2-l14 | 800x1344 | – | 212 | 156 | 110 | 1.9x ‡ | 1.4x | 2550 / 2606 | 1037 / 1182 | 1037 / 1170 |
 | rf-detr-l-coco | 800x1344 | – | 11.8 | 10.3 | 4.85 | 2.4x | 2.1x | 219 / 240 | 150 / 170 | 150 / 198 |
 | rf-detr-m-coco | 800x1344 | – | 11.8 | 10.5 | 3.46 | 3.4x | 3.0x | 140 / 174 | 137 / 164 | 137 / 168 |
 | rf-detr-n-coco | 800x1344 | – | 10.5 | 9.34 | 2.08 | 5.0x | 4.5x | 118 / 160 | 117 / 128 | 117 / 154 |
@@ -1354,30 +1362,32 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | rf-detr-seg-n-coco | 800x1344 | – | 13.0 | 11.4 | 3.40 | 3.8x | 3.4x | 255 / 298 | 126 / 154 | 126 / 158 |
 | rf-detr-seg-s-coco | 800x1344 | – | 13.0 | 11.4 | 3.96 | 3.3x | 2.9x | 327 / 382 | 133 / 164 | 133 / 170 |
 | rf-detr-seg-xl-coco | 800x1344 | – | 18.7 | 16.5 | 9.85 | 1.9x | 1.7x | 182 / 248 | 178 / 234 | 178 / 236 |
-| rtdetrv2-l-coco | 800x1344 | 30.3 | 38.4 | 12.8 | 4.55 | 6.7x | 2.8x | 354 / 412 | 171 / 196 | 185 / 224 |
-| rtdetrv2-m-coco | 800x1344 | 17.1 | 20.9 | 10.1 | 3.23 | 5.3x | 3.1x | 254 / 270 | 149 / 184 | 154 / 210 |
-| rtdetrv2-ms-coco | 800x1344 | 24.7 | 22.5 | 9.97 | 3.77 | 6.0x | 2.6x | 309 / 358 | 161 / 182 | 162 / 212 |
-| rtdetrv2-s-coco | 800x1344 | 14.1 | 16.8 | 8.38 | 2.58 | 5.5x | 3.3x | 192 / 220 | 127 / 162 | 128 / 184 |
-| rtdetrv2-x-coco | 800x1344 | 36.3 | 46.8 | 15.2 | 6.78 | 5.4x | 2.2x | 589 / 622 | 249 / 278 | 252 / 320 |
-| rtdetrv4-l-coco | 800x1344 | 28.5 | 36.2 | 17.3 | 4.56 | 6.2x | 3.8x | 268 / 312 | 158 / 192 | 146 / 194 |
-| rtdetrv4-m-coco | 800x1344 | 24.8 | 31.3 | 14.1 | 3.49 | 7.1x | 4.0x | 213 / 252 | 130 / 156 | 124 / 152 |
-| rtdetrv4-s-coco | 800x1344 | 21.2 | 26.3 | 11.5 | 2.46 | 8.6x | 4.7x | 155 / 194 | 108 / 136 | 105 / 130 |
-| rtdetrv4-x-coco | 800x1344 | 34.3 | 41.6 | 19.0 | 6.85 | 5.0x | 2.8x | 473 / 530 | 232 / 260 | 216 / 280 |
-| rtmdet-l-coco | 800x1344 | 19.5 | 20.4 | 9.55 | 4.82 | 4.0x | 2.0x | 332 / 356 | 173 / 224 | 158 / 302 |
-| rtmdet-m-coco | 800x1344 | 14.7 | 17.8 | 7.67 | 3.73 | 3.9x | 2.1x | 168 / 198 | 93 / 112 | 78 / 172 |
-| rtmdet-m-person | 800x1344 | 14.1 | 16.3 | 7.29 | 3.38 | 4.2x | 2.2x | 168 / 198 | 93 / 112 | 78 / 172 |
-| rtmdet-nano-person | 800x1344 | 12.9 | 16.0 | 7.45 | 1.42 | 9.1x | 5.2x | 12 / 30 | 9 / 22 | 9 / 44 |
-| rtmdet-s-coco | 800x1344 | 12.1 | 14.5 | 6.08 | 2.22 | 5.4x | 2.7x | 73 / 92 | 49 / 80 | 39 / 112 |
-| rtmdet-tiny-coco | 800x1344 | 10.7 | 13.8 | 5.87 | 2.12 | 5.0x | 2.8x | 48 / 64 | 36 / 50 | 29 / 80 |
-| rtmdet-x-coco | 800x1344 | 32.2 | 24.2 | 12.8 | 7.90 | 3.1x | 1.6x | 585 / 604 | 258 / 288 | 237 / 300 |
+| rtdetrv2-l-coco | 800x1344 | 30.3 | 38.4 | 12.8 | 4.55 | 6.7x ‡ | 2.8x | 354 / 412 | 171 / 196 | 185 / 224 |
+| rtdetrv2-m-coco | 800x1344 | 17.1 | 20.9 | 10.1 | 3.23 | 5.3x ‡ | 3.1x | 254 / 270 | 149 / 184 | 154 / 210 |
+| rtdetrv2-ms-coco | 800x1344 | 24.7 | 22.5 | 9.97 | 3.77 | 6.0x ‡ | 2.6x | 309 / 358 | 161 / 182 | 162 / 212 |
+| rtdetrv2-s-coco | 800x1344 | 14.1 | 16.8 | 8.38 | 2.58 | 5.5x ‡ | 3.3x | 192 / 220 | 127 / 162 | 128 / 184 |
+| rtdetrv2-x-coco | 800x1344 | 36.3 | 46.8 | 15.2 | 6.78 | 5.4x ‡ | 2.2x | 589 / 622 | 249 / 278 | 252 / 320 |
+| rtdetrv4-l-coco | 800x1344 | 28.5 | 36.2 | 17.3 | 4.56 | 6.2x ‡ | 3.8x | 268 / 312 | 158 / 192 | 146 / 194 |
+| rtdetrv4-m-coco | 800x1344 | 24.8 | 31.3 | 14.1 | 3.49 | 7.1x ‡ | 4.0x | 213 / 252 | 130 / 156 | 124 / 152 |
+| rtdetrv4-s-coco | 800x1344 | 21.2 | 26.3 | 11.5 | 2.46 | 8.6x ‡ | 4.7x | 155 / 194 | 108 / 136 | 105 / 130 |
+| rtdetrv4-x-coco | 800x1344 | 34.3 | 41.6 | 19.0 | 6.85 | 5.0x ‡ | 2.8x | 473 / 530 | 232 / 260 | 216 / 280 |
+| rtmdet-l-coco | 800x1344 | 19.5 | 20.4 | 9.55 | 4.82 | 4.0x ‡ | 2.0x | 332 / 356 | 173 / 224 | 158 / 302 |
+| rtmdet-m-coco | 800x1344 | 14.7 | 17.8 | 7.67 | 3.73 | 3.9x ‡ | 2.1x | 168 / 198 | 93 / 112 | 78 / 172 |
+| rtmdet-m-person | 800x1344 | 14.1 | 16.3 | 7.29 | 3.38 | 4.2x ‡ | 2.2x | 168 / 198 | 93 / 112 | 78 / 172 |
+| rtmdet-nano-person | 800x1344 | 12.9 | 16.0 | 7.45 | 1.42 | 9.1x ‡ | 5.2x | 12 / 30 | 9 / 22 | 9 / 44 |
+| rtmdet-s-coco | 800x1344 | 12.1 | 14.5 | 6.08 | 2.22 | 5.4x ‡ | 2.7x | 73 / 92 | 49 / 80 | 39 / 112 |
+| rtmdet-tiny-coco | 800x1344 | 10.7 | 13.8 | 5.87 | 2.12 | 5.0x ‡ | 2.8x | 48 / 64 | 36 / 50 | 29 / 80 |
+| rtmdet-x-coco | 800x1344 | 32.2 | 24.2 | 12.8 | 7.90 | 3.1x ‡ | 1.6x | 585 / 604 | 258 / 288 | 237 / 300 |
 | tatr-detection | 800x1344 | 23.6 | 27.7 | 2.87 | 1.74 | – | 1.6x | 215 / 282 | 109 / 170 | 99 / 146 |
 | tatr-structure | 800x1344 | 33.7 | 37.7 | 4.00 | 2.48 | – | 1.6x | 252 / 334 | 117 / 194 | 104 / 154 |
 | tatr-structure-v1.1 | 800x1344 | 26.9 | 31.7 | 3.99 | 2.48 | – | 1.6x | 252 / 334 | 117 / 194 | 104 / 154 |
-| yolox-l | 800x1344 | – | 15.1 | 7.91 | 4.34 | 3.5x | 1.8x | 265 / 298 | 157 / 184 | 142 / 250 |
-| yolox-m | 800x1344 | – | 12.4 | 6.16 | 2.99 | 4.1x | 2.1x | 142 / 160 | 88 / 112 | 79 / 176 |
-| yolox-s | 800x1344 | – | 10.4 | 5.38 | 1.96 | 5.3x | 2.7x | 67 / 90 | 51 / 80 | 44 / 108 |
-| yolox-tiny | 800x1344 | – | 9.79 | 5.29 | 1.47 | 6.6x | 3.6x | 32 / 58 | 24 / 50 | 25 / 80 |
-| yolox-x | 800x1344 | – | 17.2 | 11.3 | 7.22 | 2.4x | 1.6x | 450 / 504 | 250 / 288 | 243 / 286 |
+| yolox-l | 800x1344 | – | 15.1 | 7.91 | 4.34 | 3.5x ‡ | 1.8x | 265 / 298 | 157 / 184 | 142 / 250 |
+| yolox-m | 800x1344 | – | 12.4 | 6.16 | 2.99 | 4.1x ‡ | 2.1x | 142 / 160 | 88 / 112 | 79 / 176 |
+| yolox-s | 800x1344 | – | 10.4 | 5.38 | 1.96 | 5.3x ‡ | 2.7x | 67 / 90 | 51 / 80 | 44 / 108 |
+| yolox-tiny | 800x1344 | – | 9.79 | 5.29 | 1.47 | 6.6x ‡ | 3.6x | 32 / 58 | 24 / 50 | 25 / 80 |
+| yolox-x | 800x1344 | – | 17.2 | 11.3 | 7.22 | 2.4x ‡ | 1.6x | 450 / 504 | 250 / 288 | 243 / 286 |
+
+‡ The original prepares its input on the CPU (resize or crop, then the upload), as its authors' code does. fastforks does this on the GPU, from an image that is already there: part of the speed-up is this step.
 
 ### Detection, Cellpose test images, 2048x2048
 
@@ -1389,13 +1399,15 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 
 | model | input | time (ms): original fp32 | original | portable | kernels | kernels speed-up: vs original | vs portable | peak memory (MiB, allocated / reserved): original | portable | kernels |
 |---|---|---|---|---|---|---|---|---|---|---|
-| parseq | 32x128 | 15.9 | 19.6 | 8.12 | 2.52 | 6.3x | 3.2x | 126 / 144 | 84 / 90 | 84 / 126 |
-| parseq-tiny | 32x128 | 14.6 | 18.0 | 7.69 | 1.56 | 9.3x | 4.9x | 56 / 58 | 46 / 66 | 46 / 100 |
+| parseq | 32x128 | 15.9 | 19.6 | 8.12 | 2.52 | 6.3x ‡ | 3.2x | 126 / 144 | 84 / 90 | 84 / 126 |
+| parseq-tiny | 32x128 | 14.6 | 18.0 | 7.69 | 1.56 | 9.3x ‡ | 4.9x | 56 / 58 | 46 / 66 | 46 / 100 |
 | ppocrv5-mobile | 1080x1920 | 619 | 418 | 102 | 33.8 | 12.4x | 3.0x | 393 / 1005 | 303 / 526 | 233 / 292 |
 | ppocrv5-server | 1080x1920 | – | 762 (fp32) | 241 | 85.2 | 8.9x | 2.8x | 2355 / 2901 | 617 / 1004 | 474 / 654 |
 | ppocrv6-medium | 1080x1920 | – | 490 | 215 | 70.7 | 6.9x | 3.0x | 516 / 950 | 665 / 958 | 351 / 402 |
 | ppocrv6-small | 1080x1920 | – | 386 | 78.6 | 32.0 | 12.1x | 2.5x | 415 / 1024 | 295 / 584 | 172 / 216 |
 | ppocrv6-tiny | 1080x1920 | – | 203 | 40.9 | 17.6 | 11.5x | 2.3x | 196 / 355 | 263 / 336 | 129 / 146 |
+
+‡ The original prepares its input on the CPU (resize or crop, then the upload), as its authors' code does. fastforks does this on the GPU, from an image that is already there: part of the speed-up is this step.
 
 ### Vision language, synthetic, 480x640
 
@@ -1407,57 +1419,59 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 
 | model | time (ms): original fp32 | original | portable | kernels | kernels speed-up: vs original | vs portable | peak memory (MiB, allocated / reserved): original | portable | kernels |
 |---|---|---|---|---|---|---|---|---|---|
-| dwpose-l | 178 | 184 | 7.66 | 4.50 | 39.6x | 1.7x | 393 / 428 | 206 / 278 | 189 / 262 |
-| dwpose-l-384 | 194 | 203 | 16.2 | 9.23 | 21.0x | 1.8x | 773 / 816 | 303 / 432 | 265 / 362 |
-| dwpose-m | 169 | 164 | 5.73 | 3.32 | 49.5x | 1.7x | 756 / 792 | 164 / 216 | 155 / 208 |
-| dwpose-s | 173 | 180 | 4.89 | 2.03 | 85.0x | 2.4x | 806 / 848 | 130 / 156 | 112 / 202 |
-| dwpose-t | 160 | 174 | 4.46 | 1.92 | 83.2x | 2.3x | 832 / 858 | 113 / 148 | 107 / 144 |
+| dwpose-l | 178 | 184 | 7.66 | 4.50 | 39.6x ‡ | 1.7x | 393 / 428 | 206 / 278 | 189 / 262 |
+| dwpose-l-384 | 194 | 203 | 16.2 | 9.23 | 21.0x ‡ | 1.8x | 773 / 816 | 303 / 432 | 265 / 362 |
+| dwpose-m | 169 | 164 | 5.73 | 3.32 | 49.5x ‡ | 1.7x | 756 / 792 | 164 / 216 | 155 / 208 |
+| dwpose-s | 173 | 180 | 4.89 | 2.03 | 85.0x ‡ | 2.4x | 806 / 848 | 130 / 156 | 112 / 202 |
+| dwpose-t | 160 | 174 | 4.46 | 1.92 | 83.2x ‡ | 2.3x | 832 / 858 | 113 / 148 | 107 / 144 |
 | gem-x-body | – | – | 868 | 120 | – | 7.2x | – | 3792 / 4056 | 2222 / 2356 |
-| hrnet-w32 | 176 | 190 | 20.3 | 8.45 | 20.8x | 2.4x | 336 / 398 | 195 / 238 | 162 / 234 |
-| hrnet-w32-384 | 216 | 190 | 39.2 | 16.0 | 11.9x | 2.4x | 653 / 760 | 341 / 414 | 262 / 384 |
-| hrnet-w48 | 200 | 206 | 32.0 | 13.2 | 15.2x | 2.4x | 440 / 462 | 262 / 302 | 227 / 274 |
-| hrnet-w48-384 | 276 | 245 | 70.7 | 27.8 | 8.8x | 2.5x | 1014 / 1082 | 408 / 458 | 327 / 420 |
+| hrnet-w32 | 176 | 190 | 20.3 | 8.45 | 20.8x ‡ | 2.4x | 336 / 398 | 195 / 238 | 162 / 234 |
+| hrnet-w32-384 | 216 | 190 | 39.2 | 16.0 | 11.9x ‡ | 2.4x | 653 / 760 | 341 / 414 | 262 / 384 |
+| hrnet-w48 | 200 | 206 | 32.0 | 13.2 | 15.2x ‡ | 2.4x | 440 / 462 | 262 / 302 | 227 / 274 |
+| hrnet-w48-384 | 276 | 245 | 70.7 | 27.8 | 8.8x ‡ | 2.5x | 1014 / 1082 | 408 / 458 | 327 / 420 |
 | mediapipe-face-landmarker | – | – | 0.996 | – | – | – | – | 28 / 74 | – |
 | mediapipe-hand-landmarker | – | – | 1.42 | – | – | – | – | 33 / 38 | – |
 | nlf-l | – | 107 | 151 | 35.1 | 3.1x | 4.3x | 534 / 658 | 772 / 986 | 412 / 482 |
 | retinaface-mobilenet0.25 | 75.9 | 77.4 | 3.64 | 1.93 | 39.3x | 1.9x | 87 / 110 | 86 / 106 | 106 / 172 |
 | retinaface-resnet50 | 81.0 | 79.4 | 23.6 | 11.1 | 7.1x | 2.1x | 371 / 490 | 413 / 454 | 386 / 474 |
 | rf-detr-keypoint-preview | 29.4 | 19.3 | 15.6 | 8.01 | 2.4x | 2.0x | 186 / 244 | 177 / 204 | 177 / 226 |
-| rtmo-l | 17.1 | 21.4 | 10.0 | 5.78 | 3.0x | 1.7x | 800 / 824 | 211 / 242 | 182 / 220 |
-| rtmo-m | 14.3 | 17.0 | 7.44 | 4.25 | 3.4x | 1.8x | 422 / 462 | 168 / 192 | 135 / 170 |
-| rtmo-s | 11.4 | 15.5 | 6.72 | 2.84 | 4.0x | 2.4x | 228 / 252 | 142 / 176 | 106 / 140 |
-| rtmo-t | 11.3 | 13.3 | 7.82 | 2.16 | 5.2x | 3.6x | 118 / 122 | 122 / 140 | 82 / 114 |
-| rtmpose-l | 161 | 176 | 7.17 | 4.10 | 39.3x | 1.7x | 1105 / 1154 | 195 / 264 | 177 / 248 |
-| rtmpose-l-384 | 192 | 171 | 14.9 | 8.09 | 21.1x | 1.8x | 366 / 410 | 292 / 414 | 253 / 368 |
-| rtmpose-l-halpe26 | 180 | 164 | 7.17 | 4.10 | 40.0x | 1.7x | 529 / 572 | 196 / 264 | 178 / 248 |
-| rtmpose-l-halpe26-384 | 206 | 206 | 14.9 | 8.11 | 25.4x | 1.8x | 975 / 1038 | 293 / 414 | 254 / 370 |
-| rtmpose-m | 179 | 180 | 5.68 | 2.97 | 60.1x | 1.9x | 316 / 364 | 155 / 212 | 115 / 216 |
-| rtmpose-m-384 | 174 | 167 | 10.6 | 5.99 | 27.9x | 1.8x | 505 / 582 | 225 / 272 | 204 / 270 |
-| rtmpose-m-ap10k | 196 | 186 | 6.34 | 3.76 | 49.5x | 1.7x | 757 / 814 | 171 / 230 | 160 / 224 |
-| rtmpose-m-face6 | 198 | 207 | 6.65 | 4.01 | 49.5x | 1.7x | 652 / 698 | 179 / 234 | 167 / 240 |
-| rtmpose-m-halpe26 | 179 | 181 | 5.68 | 3.00 | 59.8x | 1.9x | 283 / 318 | 156 / 212 | 115 / 218 |
-| rtmpose-m-halpe26-384 | 192 | 193 | 10.5 | 6.07 | 31.6x | 1.7x | 690 / 764 | 226 / 272 | 204 / 290 |
-| rtmpose-m-hand5 | 192 | 195 | 6.35 | 3.77 | 50.9x | 1.7x | 425 / 472 | 171 / 230 | 160 / 224 |
-| rtmpose-s | 161 | 165 | 4.87 | 1.83 | 87.7x | 2.7x | 449 / 480 | 124 / 154 | 96 / 186 |
-| rtmpose-s-face6 | 258 | 237 | 4.94 | 2.27 | 104.4x | 2.2x | 504 / 540 | 144 / 204 | 120 / 232 |
-| rtmpose-s-halpe26 | 172 | 173 | 4.83 | 1.83 | 94.0x | 2.6x | 162 / 200 | 125 / 154 | 97 / 188 |
-| rtmpose-t | 165 | 151 | 4.55 | 1.71 | 88.2x | 2.7x | 459 / 490 | 109 / 126 | 91 / 146 |
-| rtmpose-t-face6 | 188 | 204 | 4.56 | 2.19 | 85.9x | 2.1x | 424 / 464 | 130 / 160 | 113 / 196 |
-| rtmpose-t-halpe26 | 181 | 172 | 4.53 | 1.71 | 100.3x | 2.6x | 103 / 144 | 110 / 126 | 92 / 146 |
-| rtmpose-x-halpe26-384 | 247 | 217 | 26.4 | 15.7 | 13.8x | 1.7x | 470 / 556 | 374 / 524 | 317 / 462 |
-| rtmw-l | 213 | 203 | 15.2 | 7.43 | 27.3x | 2.0x | 865 / 908 | 259 / 350 | 234 / 310 |
-| rtmw-l-384 | 274 | 275 | 31.6 | 16.3 | 16.8x | 1.9x | 1094 / 1144 | 374 / 628 | 309 / 432 |
-| rtmw-m | 169 | 205 | 10.9 | 5.42 | 31.2x | 2.0x | 379 / 410 | 182 / 252 | 183 / 256 |
-| rtmw-x | 218 | 207 | 24.0 | 12.0 | 17.2x | 2.0x | 604 / 636 | 338 / 468 | 308 / 382 |
-| rtmw-x-384 | 306 | 291 | 50.3 | 35.6 | 8.2x | 1.4x | 1874 / 1940 | 469 / 698 | 432 / 536 |
-| vitpose-base | 139 | 105 | 17.4 | 11.2 | 9.4x | 1.6x | 713 / 762 | 305 / 376 | 278 / 352 |
-| vitpose-base-simple | 145 | 109 | 17.6 | 11.5 | 9.5x | 1.5x | 828 / 962 | 320 / 402 | 300 / 350 |
-| vitpose-plus-base | 162 | 113 | 17.4 | 11.2 | 10.1x | 1.5x | 918 / 1002 | 305 / 376 | 278 / 352 |
-| vitpose-plus-huge | 610 | 242 | 101 | 62.3 | 3.9x | 1.6x | 5732 / 5846 | 1384 / 1532 | 1350 / 1502 |
-| vitpose-plus-large | 331 | 165 | 51.5 | 32.6 | 5.1x | 1.6x | 2873 / 3004 | 736 / 804 | 704 / 772 |
-| vitpose-plus-small | 120 | 104 | 7.38 | 5.49 | 19.0x | 1.3x | 312 / 376 | 166 / 220 | 143 / 190 |
+| rtmo-l | 17.1 | 21.4 | 10.0 | 5.78 | 3.0x ‡ | 1.7x | 800 / 824 | 211 / 242 | 182 / 220 |
+| rtmo-m | 14.3 | 17.0 | 7.44 | 4.25 | 3.4x ‡ | 1.8x | 422 / 462 | 168 / 192 | 135 / 170 |
+| rtmo-s | 11.4 | 15.5 | 6.72 | 2.84 | 4.0x ‡ | 2.4x | 228 / 252 | 142 / 176 | 106 / 140 |
+| rtmo-t | 11.3 | 13.3 | 7.82 | 2.16 | 5.2x ‡ | 3.6x | 118 / 122 | 122 / 140 | 82 / 114 |
+| rtmpose-l | 161 | 176 | 7.17 | 4.10 | 39.3x ‡ | 1.7x | 1105 / 1154 | 195 / 264 | 177 / 248 |
+| rtmpose-l-384 | 192 | 171 | 14.9 | 8.09 | 21.1x ‡ | 1.8x | 366 / 410 | 292 / 414 | 253 / 368 |
+| rtmpose-l-halpe26 | 180 | 164 | 7.17 | 4.10 | 40.0x ‡ | 1.7x | 529 / 572 | 196 / 264 | 178 / 248 |
+| rtmpose-l-halpe26-384 | 206 | 206 | 14.9 | 8.11 | 25.4x ‡ | 1.8x | 975 / 1038 | 293 / 414 | 254 / 370 |
+| rtmpose-m | 179 | 180 | 5.68 | 2.97 | 60.1x ‡ | 1.9x | 316 / 364 | 155 / 212 | 115 / 216 |
+| rtmpose-m-384 | 174 | 167 | 10.6 | 5.99 | 27.9x ‡ | 1.8x | 505 / 582 | 225 / 272 | 204 / 270 |
+| rtmpose-m-ap10k | 196 | 186 | 6.34 | 3.76 | 49.5x ‡ | 1.7x | 757 / 814 | 171 / 230 | 160 / 224 |
+| rtmpose-m-face6 | 198 | 207 | 6.65 | 4.01 | 49.5x ‡ | 1.7x | 652 / 698 | 179 / 234 | 167 / 240 |
+| rtmpose-m-halpe26 | 179 | 181 | 5.68 | 3.00 | 59.8x ‡ | 1.9x | 283 / 318 | 156 / 212 | 115 / 218 |
+| rtmpose-m-halpe26-384 | 192 | 193 | 10.5 | 6.07 | 31.6x ‡ | 1.7x | 690 / 764 | 226 / 272 | 204 / 290 |
+| rtmpose-m-hand5 | 192 | 195 | 6.35 | 3.77 | 50.9x ‡ | 1.7x | 425 / 472 | 171 / 230 | 160 / 224 |
+| rtmpose-s | 161 | 165 | 4.87 | 1.83 | 87.7x ‡ | 2.7x | 449 / 480 | 124 / 154 | 96 / 186 |
+| rtmpose-s-face6 | 258 | 237 | 4.94 | 2.27 | 104.4x ‡ | 2.2x | 504 / 540 | 144 / 204 | 120 / 232 |
+| rtmpose-s-halpe26 | 172 | 173 | 4.83 | 1.83 | 94.0x ‡ | 2.6x | 162 / 200 | 125 / 154 | 97 / 188 |
+| rtmpose-t | 165 | 151 | 4.55 | 1.71 | 88.2x ‡ | 2.7x | 459 / 490 | 109 / 126 | 91 / 146 |
+| rtmpose-t-face6 | 188 | 204 | 4.56 | 2.19 | 85.9x ‡ | 2.1x | 424 / 464 | 130 / 160 | 113 / 196 |
+| rtmpose-t-halpe26 | 181 | 172 | 4.53 | 1.71 | 100.3x ‡ | 2.6x | 103 / 144 | 110 / 126 | 92 / 146 |
+| rtmpose-x-halpe26-384 | 247 | 217 | 26.4 | 15.7 | 13.8x ‡ | 1.7x | 470 / 556 | 374 / 524 | 317 / 462 |
+| rtmw-l | 213 | 203 | 15.2 | 7.43 | 27.3x ‡ | 2.0x | 865 / 908 | 259 / 350 | 234 / 310 |
+| rtmw-l-384 | 274 | 275 | 31.6 | 16.3 | 16.8x ‡ | 1.9x | 1094 / 1144 | 374 / 628 | 309 / 432 |
+| rtmw-m | 169 | 205 | 10.9 | 5.42 | 31.2x ‡ | 2.0x | 379 / 410 | 182 / 252 | 183 / 256 |
+| rtmw-x | 218 | 207 | 24.0 | 12.0 | 17.2x ‡ | 2.0x | 604 / 636 | 338 / 468 | 308 / 382 |
+| rtmw-x-384 | 306 | 291 | 50.3 | 35.6 | 8.2x ‡ | 1.4x | 1874 / 1940 | 469 / 698 | 432 / 536 |
+| vitpose-base | 139 | 105 | 17.4 | 11.2 | 9.4x ‡ | 1.6x | 713 / 762 | 305 / 376 | 278 / 352 |
+| vitpose-base-simple | 145 | 109 | 17.6 | 11.5 | 9.5x ‡ | 1.5x | 828 / 962 | 320 / 402 | 300 / 350 |
+| vitpose-plus-base | 162 | 113 | 17.4 | 11.2 | 10.1x ‡ | 1.5x | 918 / 1002 | 305 / 376 | 278 / 352 |
+| vitpose-plus-huge | 610 | 242 | 101 | 62.3 | 3.9x ‡ | 1.6x | 5732 / 5846 | 1384 / 1532 | 1350 / 1502 |
+| vitpose-plus-large | 331 | 165 | 51.5 | 32.6 | 5.1x ‡ | 1.6x | 2873 / 3004 | 736 / 804 | 704 / 772 |
+| vitpose-plus-small | 120 | 104 | 7.38 | 5.49 | 19.0x ‡ | 1.3x | 312 / 376 | 166 / 220 | 143 / 190 |
 | yunet-n | – | 6.04 | 2.90 | 1.54 | 3.9x | 1.9x | 134 / 168 | 96 / 114 | 80 / 86 |
 | yunet-s | – | 5.55 | 2.63 | 1.36 | 4.1x | 1.9x | 118 / 148 | 96 / 114 | 80 / 86 |
+
+‡ The original prepares its input on the CPU (resize or crop, then the upload), as its authors' code does. fastforks does this on the GPU, from an image that is already there: part of the speed-up is this step.
 
 ### Pose, COCO val2017 000000013291.jpg, 335x500
 
@@ -1470,7 +1484,9 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 
 | model | time (ms): original fp32 | original | portable | kernels | kernels speed-up: vs original | vs portable | peak memory (MiB, allocated / reserved): original | portable | kernels |
 |---|---|---|---|---|---|---|---|---|---|
-| sam-3d-body-dinov3-h | 1017 | 576 | 891 | 163 | 3.5x | 5.5x | 3492 / 3712 | 3889 / 3954 | 2194 / 2264 |
+| sam-3d-body-dinov3-h | 1017 | 576 | 891 | 163 | 3.5x ‡ | 5.5x | 3492 / 3712 | 3889 / 3954 | 2194 / 2264 |
+
+‡ The original prepares its input on the CPU (resize or crop, then the upload), as its authors' code does. fastforks does this on the GPU, from an image that is already there: part of the speed-up is this step.
 
 ### Pose, face photo (mediapipe-assets portrait.jpg), 1080x1920
 
@@ -1766,14 +1782,16 @@ Each depth model receives eight 512 x 640 RGB images and may resize them interna
 | swinir-m-x2 | – | 3252 | 652 | 342 | 9.5x | 1.9x | 1500 / 1818 | 1191 / 1440 | 947 / 966 |
 | swinir-m-x4 | – | 3497 | 679 | 360 | 9.7x | 1.9x | 1500 / 2058 | 1192 / 2500 | 947 / 966 |
 | swinir-m-x4-real | – | 2462 | 692 | 374 | 6.6x | 1.8x | 2321 / 2978 | 1191 / 1440 | 947 / 966 |
-| uvdoc | 9.48 | 10.7 | 4.96 | 1.32 | 7.2x | 3.8x | 62 / 94 | 36 / 62 | 35 / 66 |
+| uvdoc | 9.48 | 10.7 | 4.96 | 1.32 | 7.2x ‡ | 3.8x | 62 / 94 | 36 / 62 | 35 / 66 |
+
+‡ The original prepares its input on the CPU (resize or crop, then the upload), as its authors' code does. fastforks does this on the GPU, from an image that is already there: part of the speed-up is this step.
 
 ### Volume, synthetic
 
 | model | input | time (ms): original fp32 | original | portable | kernels | kernels speed-up: vs original | vs portable | peak memory (MiB, allocated / reserved): original | portable | kernels |
 |---|---|---|---|---|---|---|---|---|---|---|
-| nnfoundation-cnn | 200x200 | 501 | 274 | 220 | 168 | 1.6x | 1.3x | 3818 / 4628 | 2099 / 2796 | 2099 / 2796 |
-| nnfoundation-vit | 192x192 | OOM | 1930 | 1725 | 942 | 2.0x | 1.8x | 3930 / 4298 | 1496 / 1888 | 1448 / 1902 |
+| nnfoundation-cnn | 200x200 | 501 | 274 | 220 | 168 | 1.6x ‡ | 1.3x | 3818 / 4628 | 2099 / 2796 | 2099 / 2796 |
+| nnfoundation-vit | 192x192 | OOM | 1930 | 1725 | 942 | 2.0x ‡ | 1.8x | 3930 / 4298 | 1496 / 1888 | 1448 / 1902 |
 | nninteractive | 200x200 | 705 | 460 | 196 | 116 | 4.0x | 1.7x | 4076 / 4636 | 2025 / 2442 | 1997 / 2414 |
 | totalsegmentator-total | 200x200 | 4888 | 2614 | 1972 | 981 | 2.7x | 2.0x | 1902 / 2312 | 1851 / 2650 | 1194 / 1606 |
 | totalsegmentator-total-3mm | 200x200 | 192 | 149 | 80.3 | 27.7 | 5.4x | 2.9x | 1000 / 1332 | 904 / 1404 | 900 / 1376 |
@@ -1784,6 +1802,8 @@ Each depth model receives eight 512 x 640 RGB images and may resize them interna
 | totalsegmentator-v3-total-single | 200x200 | – | 2261 | 2351 | 1567 | – | 1.5x | 4301 / 5088 | 6089 / 8990 | 3213 / 3406 |
 | totalsegmentator-v3-total-small | 200x200 | 5229 | 3370 | 3398 | 1634 | 2.1x | 2.1x | 1328 / 1508 | 1624 / 3174 | 1093 / 1872 |
 | totalsegmentator-v3-total-small-3mm | 200x200 | 143 | 127 | 91.4 | 30.2 | – | 3.0x | 424 / 490 | 1054 / 1218 | 1050 / 1218 |
+
+‡ The original prepares its input on the CPU (resize or crop, then the upload), as its authors' code does. fastforks does this on the GPU, from an image that is already there: part of the speed-up is this step.
 
 ### Startup and first call
 

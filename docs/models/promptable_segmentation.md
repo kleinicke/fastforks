@@ -12,8 +12,8 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 
 | model | commercial | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|
-| [`clipseg`](#clipseg) | yes | 2.82, 5.4x | 412, 1.0x |
-| [`edgetam`](#edgetam) | yes | 7.22, 3.0x | 150, 0.32x |
+| [`clipseg`](#clipseg) | yes | 2.82, 5.4x ‡ | 412, 1.0x |
+| [`edgetam`](#edgetam) | yes | 7.22, 3.0x ‡ | 150, 0.32x |
 | [`efficientvit-sam-l0`](#efficientvit_sam) | yes | 4.48, 5.9x | 272, 1.2x |
 | [`efficientvit-sam-l1`](#efficientvit_sam) | yes | 5.18, 5.8x | 254, 0.91x |
 | [`efficientvit-sam-l2`](#efficientvit_sam) | yes | 6.03, 5.7x | 326, 0.95x |
@@ -33,6 +33,8 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`sam2.1-hiera-tiny`](#sam2) | yes | 9.69, 3.9x | 322, 0.51x |
 | [`sam3`](#sam3) | yes | 98.7, 2.6x | 2014, 0.95x |
 | [`sam3.1`](#sam3) | yes | 93.7, 2.8x | 1842, 0.87x |
+
+‡ The original prepares its input on the CPU (resize or crop, then the upload), as its authors' code does. fastforks does this on the GPU, from an image that is already there: part of the speed-up is this step.
 
 <a id="clipseg"></a>
 

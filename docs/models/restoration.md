@@ -44,7 +44,9 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`swinir-m-x2`](#swinir) | yes | 342, 9.5x | 966, 0.53x |
 | [`swinir-m-x4`](#swinir) | yes | 360, 9.7x | 966, 0.47x |
 | [`swinir-m-x4-real`](#swinir) | yes | 374, 6.6x | 966, 0.32x |
-| [`uvdoc`](#uvdoc) | yes | 1.32, 7.2x | 66, 0.7x |
+| [`uvdoc`](#uvdoc) | yes | 1.32, 7.2x ‡ | 66, 0.7x |
+
+‡ The original prepares its input on the CPU (resize or crop, then the upload), as its authors' code does. fastforks does this on the GPU, from an image that is already there: part of the speed-up is this step.
 
 <a id="lama"></a>
 

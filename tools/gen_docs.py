@@ -1046,8 +1046,32 @@ def _same_note(dups: dict[str, str]) -> list[str]:
     ]
 
 
+_HOST = "\u2021"
+_HOST_PREP = re.compile(
+    r"\bCPU (cv2|PIL|resize|crop|uint8)|\(CPU\)|resize [\w ]*on the CPU|\bhost (OpenCV|crop)|host-side p|decoded PIL"
+    r"|PIL (bicubic|preprocessing)|ZScoreNormalization on the CPU|numpy (frames |RGB )?in\b"
+)  # in the notes of the original's rows
+_HOST_LEGEND = (
+    f"{_HOST} The original prepares its input on the CPU (resize or crop, then the upload), as its authors' code does. "
+    "fastforks does this on the GPU, from an image that is already there: part of the speed-up is this step."
+)
+
+
 def _ratio(slow: dict | None, fast: dict | None) -> str:
-    return f"{slow['ms'] / fast['ms']:.1f}x" if slow and fast and _comparison_compatible(slow, fast) else DASH
+    if not (slow and fast and _comparison_compatible(slow, fast)):
+        return DASH
+    return f"{slow['ms'] / fast['ms']:.1f}x{_host_mark(slow, fast)}"
+
+
+def _host_mark(slow: dict, fast: dict) -> str:
+    """The mark of a speed-up over a row that includes work on the CPU which the faster row does not have."""
+    on_cpu = [bool(_HOST_PREP.search(r.get("note") or "")) for r in (slow, fast)]
+    return f" {_HOST}" if on_cpu == [True, False] and "comparison_scope" not in fast else ""
+
+
+def _host_legend(lines: list[str]) -> list[str]:
+    """The mark's explanation below a table that uses it."""
+    return ["", _HOST_LEGEND] if any(_HOST in line for line in lines) else []
 
 
 def _md_table(head: list[str], rows: list[list[str]], keep: int = 2) -> list[str]:
@@ -1737,7 +1761,7 @@ def _summary_table(task: str, speed: dict[str, list[dict]], rows: dict[str, list
             ms, mem = cell[0], cell[2]
         else:
             ms, mem = (_NOK, _NOK) if "kernels" not in card.modes or planned_reason(v, "kernels") else (_DASH, _DASH)
-        speedup = f", {orig['ms'] / mx['ms']:.1f}x" if mx and orig and _comparison_compatible(orig, mx) else ""
+        speedup = f", {_ratio(orig, mx)}" if mx and orig and _comparison_compatible(orig, mx) else ""
         original_peaks = (
             row for mode in ("upstream", "upstream-default") if _comparison_compatible(mx, row := by.get(mode))
         )
@@ -1753,6 +1777,7 @@ def _summary_table(task: str, speed: dict[str, list[dict]], rows: dict[str, list
             cells.append(err)
         body.append([*cells, _ms_str(ms) + speedup + (f" ({at})" if size != at else ""), mem])
     lines = _md_table(head, body)
+    lines += _host_legend(lines)
     for m in (_DAGGER, "?"):
         lines += ["", _LEGEND[m]] if m in marks else []
     return lines
@@ -2308,9 +2333,10 @@ def _speed_table(by: dict[str, dict[str, dict]], inputs: dict[str, str] | None =
         head.append(n if g in seen else g + n)
         seen.add(g)
     lines = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
-    return lines + [
+    lines += [
         "| " + " | ".join([r[0], *([inputs[r[0]]] if inputs else []), *(r[i + 1] for i in use)]) + " |" for r in body
     ]
+    return lines + _host_legend(lines)
 
 
 _BENCH_NOTES = {
@@ -2675,6 +2701,7 @@ def _device_group(
         seen.add(group)
     lines = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
     lines += ["| " + " | ".join([r[0], *(r[i + 1] for i in use)]) + " |" for r in body]
+    lines += _host_legend(lines)
     if not show_notes:
         notes = []
     return lines + ([""] if notes else []) + [f"Note: {n}." for n in notes]

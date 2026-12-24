@@ -12,7 +12,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 
 | model | commercial | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|
-| [`bisenet-face-parsing`](#bisenet) | yes | 2.38, 10.2x | 208, 1.0x |
+| [`bisenet-face-parsing`](#bisenet) | yes | 2.38, 10.2x ‡ | 208, 1.0x |
 | [`deeplabv3-r101-d8-ade20k`](#mmseg) | yes | 20.2, 2.7x | 400, 0.19x |
 | [`deeplabv3plus-r101-d8-ade20k`](#mmseg) | yes | 18.0, 3.0x | 432, 0.21x |
 | [`dinov2-b-linear-ade20k`](#dinov2_linear) | yes | 19.8, 2.0x | 822, 0.37x |
@@ -37,6 +37,8 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`segnext-mscan-l-ade20k`](#segnext) | yes | 20.8, 2.5x | 312, 0.17x |
 | [`segnext-mscan-s-ade20k`](#segnext) | yes | 8.12, 2.9x | 206, 0.12x |
 | [`segnext-mscan-t-ade20k`](#segnext) | yes | 5.82, 3.6x | 166, 0.1x |
+
+‡ The original prepares its input on the CPU (resize or crop, then the upload), as its authors' code does. fastforks does this on the GPU, from an image that is already there: part of the speed-up is this step.
 
 <a id="bisenet"></a>
 

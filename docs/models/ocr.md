@@ -12,13 +12,15 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 
 | model | commercial | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|
-| [`parseq`](#parseq) | yes | 2.52, 6.3x (32x128) | 126, 0.88x |
-| [`parseq-tiny`](#parseq) | yes | 1.56, 9.3x (32x128) | 100, 1.7x |
+| [`parseq`](#parseq) | yes | 2.52, 6.3x ‡ (32x128) | 126, 0.88x |
+| [`parseq-tiny`](#parseq) | yes | 1.56, 9.3x ‡ (32x128) | 100, 1.7x |
 | [`ppocrv5-mobile`](#ppocrv5) | yes | 33.8, 12.4x | 292, 0.29x |
 | [`ppocrv5-server`](#ppocrv5) | yes | 85.2, 8.9x | 654, 0.23x |
 | [`ppocrv6-medium`](#ppocrv6) | yes | 70.7, 6.9x | 402, 0.42x |
 | [`ppocrv6-small`](#ppocrv6) | yes | 32.0, 12.1x | 216, 0.21x |
 | [`ppocrv6-tiny`](#ppocrv6) | yes | 17.6, 11.5x | 146, 0.41x |
+
+‡ The original prepares its input on the CPU (resize or crop, then the upload), as its authors' code does. fastforks does this on the GPU, from an image that is already there: part of the speed-up is this step.
 
 <a id="parseq"></a>
 

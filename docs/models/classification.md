@@ -77,7 +77,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`mobilenet_v3_large`](#mobilenetv3) | yes | 0.661, 6.6x | 68, 0.87x |
 | [`mobilenetv1_100`](#mobilenetv1) | yes | 0.487, 4.5x | 64, 0.89x |
 | [`mobilenetv4_conv_medium`](#mobilenetv4) | yes | 0.752, 7.7x | 76, 0.81x |
-| [`pplcnet-doc-ori`](#pplcnet) | yes | 0.476, 6.1x | 62, 1.0x |
+| [`pplcnet-doc-ori`](#pplcnet) | yes | 0.476, 6.1x ‡ | 62, 1.0x |
 | [`regnety_160`](#regnet) | yes | 1.94, 6.2x | 376, 0.9x |
 | [`repvit_m0_9`](#repvit) | yes | 0.882, 9.6x | 50, 0.64x |
 | [`repvit_m0_9.dist_450e_in1k`](#repvit) | yes | 0.876, 9.8x | 50, 0.64x |
@@ -115,6 +115,8 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`wd-eva02-large-tagger-v3`](#wd_tagger) | yes | 14.1, 1.9x (448x448) | 826, 1.2x |
 | [`wd-vit-large-tagger-v3`](#wd_tagger) | yes | 12.8, 1.6x (448x448) | 676, 0.99x |
 | [`wd-vit-tagger-v3`](#wd_tagger) | yes | 4.18, 1.4x (448x448) | 250, 1.0x |
+
+‡ The original prepares its input on the CPU (resize or crop, then the upload), as its authors' code does. fastforks does this on the GPU, from an image that is already there: part of the speed-up is this step.
 
 <a id="alexnet"></a>
 

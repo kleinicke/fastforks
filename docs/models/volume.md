@@ -12,8 +12,8 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 
 | model | commercial | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|
-| [`nnfoundation-cnn`](#nnfoundation) | yes | 168, 1.6x | 2796, 0.6x |
-| [`nnfoundation-vit`](#nnfoundation) | yes | 942, 2.0x (192x192) | 1902, 0.44x |
+| [`nnfoundation-cnn`](#nnfoundation) | yes | 168, 1.6x ‡ | 2796, 0.6x |
+| [`nnfoundation-vit`](#nnfoundation) | yes | 942, 2.0x ‡ (192x192) | 1902, 0.44x |
 | [`nninteractive`](#nninteractive) | no | 116, 4.0x | 2414, 0.52x |
 | [`totalsegmentator-total`](#totalsegmentator) | yes | 981, 2.7x | 1606, 0.69x |
 | [`totalsegmentator-total-3mm`](#totalsegmentator) | yes | 27.7, 5.4x | 1376, 1.0x |
@@ -24,6 +24,8 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`totalsegmentator-v3-total-single`](#totalsegmentator) | yes | 1567 | 3406 |
 | [`totalsegmentator-v3-total-small`](#totalsegmentator) | yes | 1634, 2.1x | 1872, 1.2x |
 | [`totalsegmentator-v3-total-small-3mm`](#totalsegmentator) | yes | 30.2 | 1218 |
+
+‡ The original prepares its input on the CPU (resize or crop, then the upload), as its authors' code does. fastforks does this on the GPU, from an image that is already there: part of the speed-up is this step.
 
 <a id="nnfoundation"></a>
 
