@@ -222,7 +222,7 @@ Commercial use: yes.
 - Weights licence: Apache-2.0
 - Licence evidence: https://github.com/xuebinqin/DIS/blob/b6764e20381f6f42a70f83fa3324181529ed1403/LICENSE.md ; https://github.com/xuebinqin/DIS/blob/b6764e20381f6f42a70f83fa3324181529ed1403/README.md
 - Training data: DIS5K (dichotomous image segmentation) (README: the general-use model is "optimized ... for general use" (training data not named); isnet.pth is the academic model trained on DIS5K V1.0 (DIS-TR). DIS5K ships its own terms of use (DIS5K-Dataset-Terms-of-Use.pdf).)
-- Kernel libraries: `resize_cat`, `resize_cat_px`, `cudnn_hacc`, `igev`, `fvm_conv`, `torch_resize`
+- Kernel libraries: `resize_cat`, `cudnn_hacc`, `igev`, `fvm_conv`, `torch_resize`
 - Variants: `isnet-general-use`, `isnet`
 - Outputs: alpha
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -337,7 +337,7 @@ Commercial use: yes.
 - Training data: DUTS (salient object detection) (README / paper: trained on DUTS-TR (10553 images).)
   - `u2net-human-seg`: Supervisely Person Dataset (human segmentation) (README (2021-Feb-06): the human segmentation model, trained on the Supervisely Person Dataset.)
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `resize_cat`, `resize_cat_px`, `cudnn_hacc`, `igev`, `fvm_conv`, `torch_resize`
+- Kernel libraries: `resize_cat`, `cudnn_hacc`, `igev`, `fvm_conv`, `torch_resize`
 - Variants: `u2net`, `u2netp`, `u2net-human-seg`
 - Outputs: alpha
 - Input size: any H x W >= 32, padded to a multiple of 32

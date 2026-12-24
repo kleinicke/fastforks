@@ -34,7 +34,6 @@ from fastforks.kernels import (
     norm_act,
     ocr_levels,
     resize_cat,
-    resize_cat_px,
     seg_up,
     torch_resize,
     vol_norm,
@@ -385,9 +384,9 @@ def test_norm_act(dev, seed):
 
 
 @pytest.mark.parametrize("seed", SEEDS)
-def test_resize_cat_px(dev, seed):
-    """resize_cat_px.resize_cat equals resize_cat.resize_cat bit for bit: batch 1-2, 8-512 channels on either side, up
-    and down by any ratio (1-pixel sides), U-Net 2x steps, and the fallbacks (channels % 8, misaligned, NCHW)."""
+def test_resize_cat(dev, seed):
+    """8 and 2 channels per thread (channels % 8, misaligned) and NCHW input give the same bits, those of F.interpolate
+    but for its rounding: batch 1-2, 8-512 channels on either side, up and down by any ratio (1-pixel sides)."""
     r, g, mag = _rng(seed, "resize_cat_px"), _gen(seed), MAGS[seed % 3]
     cases = [
         (r.choice((1, 2)), 8 * r.randint(1, 64), 8 * r.randint(1, 64), *(r.randint(1, 120) for _ in range(4)))
@@ -398,10 +397,13 @@ def test_resize_cat_px(dev, seed):
         x = _randn(g, n, c, h, w, mag=mag, offset=0.3).to(dev, torch.float16).contiguous(memory_format=CL)
         skip = _randn(g, n, k, oh, ow, mag=mag).to(dev, torch.float16).contiguous(memory_format=CL)
         flat = torch.empty(n * k * oh * ow + 2, device=dev, dtype=torch.float16)
-        moved = flat[2:].view(n, oh, ow, k).permute(0, 3, 1, 2).copy_(skip)  # 4-byte aligned (resize_cat needs 4)
-        for a, b in ((x, skip), (x, moved), (x.contiguous(), skip)):
-            got = resize_cat_px.resize_cat(a, b)
-            assert got.is_contiguous(memory_format=CL)
+        moved = flat[2:].view(n, oh, ow, k).permute(0, 3, 1, 2).copy_(skip)  # 4-byte aligned: 2 channels per thread
+        got = resize_cat.resize_cat(x, skip)
+        assert got.is_contiguous(memory_format=CL)
+        assert torch.equal(got[:, c:], skip)
+        up = F.interpolate(x.float(), (oh, ow), mode="bilinear")
+        torch.testing.assert_close(got[:, :c].float(), up, rtol=0, atol=1e-3 * x.abs().max().item())
+        for a, b in ((x, moved), (x.contiguous(), skip)):
             assert _same(got, resize_cat.resize_cat(a, b)), (n, c, k, h, w, oh, ow, b.stride())
 
 

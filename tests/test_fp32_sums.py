@@ -14,6 +14,7 @@ import torch
 import torch.nn.functional as F
 
 from fastforks._core.half import fp16_accumulate
+from fastforks._core.kernels import half_rate_fp32_acc
 from fastforks._optimize import conv_ops
 from fastforks.kernels import cudnn_hacc, dpt_fused, vit_gemm
 from fastforks.kernels._gemm import tile
@@ -62,7 +63,9 @@ def test_sums_follow_the_card(op: str, monkeypatch: pytest.MonkeyPatch) -> None:
     want = F.linear(x.float(), w.float())
     err = {}
     monkeypatch.setattr(cudnn_hacc, "fits_fused", lambda *_: False)  # cuDNN's own sums
-    for acc in ("fp16", "fp32"):
+    ours = op not in {"cublas", "cudnn_hacc"}
+    both = ours or half_rate_fp32_acc(x.device)  # NVIDIA's libraries take fp16 sums on GeForce only
+    for acc in ("fp16", "fp32") if both else ("fp32",):
         monkeypatch.setenv("FASTFORKS_ACC", acc)
         tile.cache_clear()
         monkeypatch.setattr(cudnn_hacc, "_FP32", {})
@@ -71,10 +74,10 @@ def test_sums_follow_the_card(op: str, monkeypatch: pytest.MonkeyPatch) -> None:
     tile.cache_clear()
     rounding = (want.half().float() - want).abs().mean().item()
     assert err["fp32"] < 1.1 * rounding, err
-    if op in {"cublas", "cudnn_hacc"}:
-        assert err["fp16"] > 2 * rounding, err
-    else:
+    if ours:
         assert err["fp16"] < 1.6 * rounding, err
+    elif "fp16" in err:
+        assert err["fp16"] > 2 * rounding, err
 
 
 def test_fp16_accumulate_flag_follows_the_card(monkeypatch: pytest.MonkeyPatch) -> None:

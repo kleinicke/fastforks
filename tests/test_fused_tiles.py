@@ -147,7 +147,7 @@ def test_tile_is_exact_on_integers(name: str, tile: int, monkeypatch: pytest.Mon
         x, w, b = ints(2, q.n, q.h, q.w, (lib.wide_x and q.ldx) or q.c), ints(1, q.k, *q.rs, q.c), ints(9, q.k)
         w *= torch.rand(w.shape, device="cuda", generator=g) < 200 / (q.rs[0] * q.rs[1] * q.c)  # |y| < 2048
         want = F.conv2d(_cl(x[..., : q.c]).float(), _cl(w).float(), b.float(), q.stride, q.pad, q.dilation)
-        want = want.permute(0, 2, 3, 1)
+        want = want.permute(0, 2, 3, 1).round()  # cuDNN takes a transform for 17 x 17 on an A100
         r = ints(9, *want.shape) if res else None
         y = torch.full((*want.shape[:3], q.k + 8 * lib.wide_y), 7.0, device="cuda", dtype=torch.half)
         lib.run(Case(q, x, w, b, r, y), tile)
