@@ -83,6 +83,31 @@ def test_fork_warning_once(caplog, monkeypatch):  # TF-3
     assert not caplog.records
 
 
+def test_a_full_card_on_windows_is_reported_once(caplog, monkeypatch):
+    """The driver moves GPU memory to the RAM without an error; the statistics are read after calls 1, 2, 4, 8, ..."""
+    reads, used = [], [7 << 30]
+    monkeypatch.setattr(torch.cuda, "memory_reserved", lambda: reads.append(1) or used[0])
+    monkeypatch.setattr(torch.cuda, "get_device_properties", lambda _: types.SimpleNamespace(total_memory=8 << 30))
+    m = types.SimpleNamespace(
+        _calls=0,
+        _spill_warned=False,
+        _device=torch.device("cuda"),
+        card=types.SimpleNamespace(task="depth"),
+        variant=types.SimpleNamespace(ref="m@1"),
+    )
+    with caplog.at_level(logging.WARNING, logger="fastforks.depth"):
+        for _ in range(100):
+            Model._warn_if_spilled(m)
+        assert (len(reads), len(caplog.records)) == (7, 0)
+        used[0] += 1 << 28
+        for _ in range(400):
+            Model._warn_if_spilled(m)
+    assert len(reads) == 8
+    assert [r.getMessage()[:52] for r in caplog.records] == [
+        "m@1: PyTorch holds 7.2 of the GPU's 8.0 GB. Windows t"[:52]
+    ]
+
+
 def test_fork_flag_set_in_forked_child():  # TF-3
     import os  # noqa: PLC0415
 

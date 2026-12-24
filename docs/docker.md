@@ -48,8 +48,9 @@ Build with `docker build --secret id=hf_token,env=HF_TOKEN .` (or leave the secr
 - `--kernels-only` fetches the kernel binaries without weights (all libraries, or those of the named models); `--arch` / `--all-archs` / `--check` work as with `--kernels`.
 - The cache is a plain directory; treat it as opaque, copy it whole, and use the same fastforks major version to read it.
   fastforks creates cache directories private (0700), so the build stage ends with `chmod -R a+rX` (above) or the
-  non-root user cannot read them. A read-only cache then works: files are only read, a failed write of the verification
-  stamp is ignored. Inside a container `download` refuses to run while `FASTFORKS_OFFLINE` is set (unset it for that step).
+  non-root user cannot read them. A read-only cache then works: files are only read. The hash checks of the build are
+  valid in the container if it sees the cache at the same path and only root or its own user can write there; otherwise
+  each new process hashes its weights (about 1 s per GB). Inside a container `download` refuses to run while `FASTFORKS_OFFLINE` is set (unset it for that step).
 - Instead of baking, mount a pre-filled cache as a read-only volume (`-v cache:/opt/fastforks-cache:ro`), or point
   `FASTFORKS_WEIGHTS_PATH` / `FASTFORKS_KERNEL_PATH` at read-only directories of the original files.
 - JIT caches are written at run time (Triton, `torch.compile`): point `TRITON_CACHE_DIR` and `TORCHINDUCTOR_CACHE_DIR` at

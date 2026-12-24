@@ -64,13 +64,16 @@
 - Downloads continue where they stopped and try again after a network error or a busy server. Several processes that
   need the same file download it once. `HF_ENDPOINT` (an `https://` mirror) works for all Hugging Face files.
 - On Linux, weights that are not in the file cache are read with several requests at a time (4 times as fast on our SSD).
+- Containers with the weights in the image or on a volume no longer hash them again in every new process (about 1 s per
+  GB), if only root or the container's user can write to the cache.
 - `model.warmup(sizes)` calls the model until its CUDA graph is captured and timed, not only once.
 - Every function that takes a video also takes a folder of images. `result.save("x.json")` of detections and instances
   contains the masks as COCO run lengths.
 - `fastforks doctor MODEL` runs a model once and says what is wrong or slow on this machine. `fastforks env` lists every
   `FASTFORKS_*` variable that is set. `fastforks bench` uses the allocator setting of the published numbers.
 - New warnings, once per process: the model returned NaN, a PIL image has a rotation that is not applied, a uint16 image
-  holds only 10 or 12 bits.
+  holds only 10 or 12 bits, and on Windows the GPU memory is full (the driver then uses the slow system RAM without an
+  error).
 - `restoration.load(path)` and the ComfyUI Upscale node read more ESRGAN files: BSRGAN and RealSR, and 1x, 2x and 8x
   files in the oldest layout (most community upscalers).
 - nnU-Net models trained on fold `all` and SPAN upscalers without `norm` (the default of neosr) load. LaMa takes bool

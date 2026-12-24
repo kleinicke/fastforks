@@ -320,6 +320,29 @@ def test_same_size_replacement_preserving_mtime_needs_hash(tmp_path):
         files.verify(path, spec)
 
 
+@pytest.mark.skipif(not hasattr(os, "getuid"), reason="POSIX owners and modes")
+def test_a_blob_moved_with_its_container_image_is_not_hashed_again(tmp_path, monkeypatch):
+    """Other device, inode and ctime, the mtime cut to seconds; only for blobs that nobody else can write."""
+    monkeypatch.setattr(files, "_WRITABLE_BY_OTHERS", 0o002)  # the test folder may be group-writable (umask 002)
+    spec = spec_for(b"good")
+    blob, named = files.blob_path(spec.sha256), tmp_path / "weights"
+    for path in (blob, named):
+        files._mkdir_private(path.parent)
+        path.write_bytes(b"good")
+        files.verify(path, spec)
+        st, other = path.stat(), path.with_suffix(".layer")
+        other.write_bytes(b"good")
+        os.utime(other, ns=(st.st_atime_ns, st.st_mtime_ns // 10**9 * 10**9))
+        other.replace(path)
+        assert files.stamped(path, spec) == (path == blob)
+    blob.chmod(0o666)
+    assert not files.stamped(blob, spec)
+    blob.chmod(0o644)
+    assert files.stamped(blob, spec)
+    os.utime(blob, ns=(0, 0))
+    assert not files.stamped(blob, spec)
+
+
 def test_replacement_during_hash_does_not_inherit_stamp(tmp_path, monkeypatch):
     path = tmp_path / "weights"
     path.write_bytes(b"good")
@@ -729,7 +752,7 @@ class _Flaky(http.server.BaseHTTPRequestHandler):
         (["cut", "busy"], False, [None, "bytes=5120-", "bytes=5120-"]),  # the server sends everything again
         (["busy"], True, [None, None]),
         (["busy"] * 9, True, [None] * 4),  # gives up
-        (["cut"] + ["busy"] * 9, True, [None] + ["bytes=5120-"] * 4),
+        (["cut"] + ["busy"] * 9, True, [None] + ["bytes=5120-"] * 3),  # three more tries since the last progress
     ],
 )
 def test_dropped_downloads_are_resumed(plan, resumes, ranges, tmp_path, monkeypatch):

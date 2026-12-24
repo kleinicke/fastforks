@@ -18,7 +18,8 @@ Lookup order for a file `name` of a `group` (e.g. a model family or a kernel lib
 
 Every file is checked against its SHA-256. A successful check is remembered in a small stamp file per path
 (`<cache>/stamps/`, keyed by the resolved path, holding file identity, size and timestamps), so unchanged weights skip
-repeated hashing. Concurrent processes never rewrite a shared database.
+repeated hashing, also in a container whose image or volume holds the cache. Concurrent processes never rewrite a shared
+database.
 
 With `FASTFORKS_OFFLINE=1` (or `HF_HUB_OFFLINE=1`) nothing is downloaded: steps 1 to 3 run as usual and a file that
 is not found raises an error naming the file and the `fastforks download` command that fetches it.
@@ -54,6 +55,7 @@ import logging
 import os
 import re
 import shutil
+import stat
 import sys
 import tarfile
 import tempfile
@@ -518,9 +520,42 @@ def stamped(path: Path, spec: FileSpec) -> bool:
 
 
 def _matches_stamp(resolved: Path, snapshot: dict[str, object]) -> bool:
+    stamp = _stamp_file(resolved)
     try:
-        return json.loads(_stamp_file(resolved).read_text(encoding="utf-8")) == snapshot
+        seen = json.loads(stamp.read_text(encoding="utf-8"))
     except (OSError, ValueError):
+        return False
+    return seen == snapshot or (_same_blob(seen, snapshot) and _only_ours(resolved) and _only_ours(stamp))
+
+
+def _same_blob(seen: object, now: dict[str, object]) -> bool:
+    """Whether `seen` describes the same blob of a cache in a container image or volume.
+
+    Each container sees other device and inode numbers and change times, and layers keep modification times in
+    seconds. Only files named by their SHA-256: a file of any other name may be replaced by another version of it.
+    """
+
+    def key(stamp: dict[str, object]) -> tuple[object, ...]:
+        return stamp.get("path"), stamp.get("size"), stamp.get("sha256"), int(str(stamp.get("mtime_ns", 0))) // 10**9
+
+    named_by_hash = Path(str(now["path"])).name == now["sha256"]
+    return named_by_hash and isinstance(seen, dict) and key(seen) == key(now)
+
+
+_WRITABLE_BY_OTHERS = 0o022  # group and world; in a sticky folder (/tmp) they cannot replace our files
+
+
+def _only_ours(path: Path) -> bool:
+    """Whether only this user and root can change or replace `path` (owners and modes up to `/`; never on Windows)."""
+    if not hasattr(os, "getuid"):
+        return False
+    owners = (0, os.getuid())
+    try:
+        return all(
+            st.st_uid in owners and (not st.st_mode & _WRITABLE_BY_OTHERS or st.st_mode & stat.S_ISVTX)
+            for st in map(os.stat, (path, *path.parents))
+        )
+    except OSError:
         return False
 
 

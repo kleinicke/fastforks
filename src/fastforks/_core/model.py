@@ -275,6 +275,9 @@ _GPU_FULL_ADVICE = (
 )
 
 
+_WINDOWS_KEEPS = 1 << 30  # bytes of a GPU that Windows, the desktop and the driver take for themselves
+
+
 def _gpu_full(e: Exception) -> bool:
     """Whether `e` is an out-of-memory error of CUDA, MPS or Metal."""
     return isinstance(e, RuntimeError) and _GPU_FULL.search(f"{type(e).__name__}: {e}") is not None
@@ -555,6 +558,7 @@ class Model:
         self._lock = threading.Lock()
         self._pid = os.getpid()  # loaded in this process; see `_warn_if_forked`
         self._fork_warned = False
+        self._calls, self._spill_warned = 0, False  # see `_warn_if_spilled`
         self._graph_settings: tuple[bool | str, ...] = ()
         self._nan_check = NanCheck(self.variant.ref, self.card.task)
         self._fits: int | None = None  # pixels of one step after an out-of-memory error; see `_steps`
@@ -973,6 +977,29 @@ class Model:
                 if sys.version_info >= (3, 11) and not hasattr(e, "__notes__") and _gpu_full(e):
                     e.add_note(_GPU_FULL_ADVICE)
                 raise
+            if cuda and sys.platform == "win32":
+                self._warn_if_spilled()
+
+    def _warn_if_spilled(self) -> None:
+        """Once per model on Windows, where the driver moves GPU memory to the RAM instead of failing: the card is full.
+
+        Looked up after calls 1, 2, 4, 8, ... only: PyTorch's memory statistics cost up to 0.1 ms.
+        """
+        self._calls += 1
+        if self._spill_warned or self._calls & (self._calls - 1):
+            return
+        used, total = torch.cuda.memory_reserved(), torch.cuda.get_device_properties(self._device).total_memory
+        if used <= total - _WINDOWS_KEEPS:
+            return
+        self._spill_warned = True
+        logging.getLogger(f"fastforks.{self.card.task}").warning(
+            "%s: PyTorch holds %.1f of the GPU's %.1f GB. Windows then moves GPU memory to the much slower system RAM "
+            "without an error, and calls take several times longer. Pass a smaller input or fewer images per call. "
+            "(NVIDIA Control Panel, 'CUDA - Sysmem Fallback Policy: Prefer No Sysmem Fallback' gives an error instead)",
+            self.variant.ref,
+            used / 2**30,
+            total / 2**30,
+        )
 
     def _warn_if_forked(self) -> None:
         """Once per model: it was loaded in the parent of this `fork()`ed process (TF-3). An MLX model raises."""
