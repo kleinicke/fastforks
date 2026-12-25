@@ -38,8 +38,8 @@ else:
 __all__ = ["Backend", "DetectionModel", "DetectionResult", "list_models", "load", "model_card"]
 
 TASK = "detection"
-# Images of a list, or tiles, per network call (fewest, most). Kernels: always 4, their CUDA graphs replay one batch
-# size besides single images.
+# Images of a list, or tiles, per network call on CUDA (fewest, most); on the CPU one is faster. Kernels: always 4,
+# their CUDA graphs replay one batch size besides single images.
 _AT_ONCE = {"portable": (2, 8), "kernels": (4, 4)}
 
 
@@ -146,8 +146,8 @@ class DetectionModel(core.Model):
 
         Returns:
             One `DetectionResult` (its `options` include a call-time `score_threshold`); a batch (BHWC / BCHW) or
-            a list of images gives a list with one per image. Detectors with a fixed input size run several images
-            of a list per network call, whatever their sizes (kernels 4, portable up to 8).
+            a list of images gives a list with one per image. On CUDA, detectors with a fixed input size run
+            several images of a list per network call, whatever their sizes (kernels 4, portable up to 8).
 
         Raises:
             InputError: Unsupported or too small image, a `score_threshold` that is not a finite number >= 0, or
@@ -183,8 +183,8 @@ class DetectionModel(core.Model):
     ) -> list[DetectionResult]:
         """The result of every image, several per network call if the runner takes a list."""
         r, todo, results = self._runner, iter(images), []
-        # a compiled runner (`Model.compile`) compiles per input shape: one image per call
-        lists = r.lists and names is None and not hasattr(r, "_ff_eager")
+        lists = r.lists and names is None and self.backend.device.startswith("cuda")
+        lists = lists and not hasattr(r, "_ff_eager")  # `Model.compile` compiles per input shape: one image per call
         least, most = _AT_ONCE[self.backend.mode] if lists else (1, 1)
         while xs := [self._image(x) for x in itertools.islice(todo, most)]:
             if lists and len(xs) >= least:
@@ -222,7 +222,7 @@ class DetectionModel(core.Model):
         parts: use larger tiles or more overlap for those. DeepForest keeps the settings and the plain NMS of its
         survey tool.
         A single tile gives the same result as a normal call. Files are decoded once in host memory.
-        Detectors with a fixed input size run several tiles per network call.
+        On CUDA, detectors with a fixed input size run several tiles per network call.
 
         Args:
             image: A single image, in any input format accepted by the detector.

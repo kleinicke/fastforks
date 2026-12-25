@@ -20,7 +20,7 @@ FIXED = ["yolox-tiny", "rtmdet-tiny-coco", "dfine-n-coco", "rtdetrv2-s-coco", "l
 def _model(monkeypatch: pytest.MonkeyPatch, calls: list[int], mode: str = "portable") -> DetectionModel:
     """A detector that finds one box, the whole image, and notes how many images each network call has.
 
-    `mode`: that of its backend, or "single" for a runner that takes no lists.
+    `mode`: that of its backend on CUDA (the tensors are on the CPU), "cpu", or "single": a runner without lists.
     """
 
     def detect_batch(images, threshold):
@@ -36,7 +36,7 @@ def _model(monkeypatch: pytest.MonkeyPatch, calls: list[int], mode: str = "porta
         ]
 
     model = object.__new__(DetectionModel)
-    lists = mode != "single"
+    lists, device = mode != "single", "cpu" if mode == "cpu" else "cuda:0"
     runner = SimpleNamespace(open_vocabulary=False, uint8_input=True, lists=lists, batch=None, batch_pixels=None)
     runner.ctx = SimpleNamespace(params=SimpleNamespace(size=8))
     runner.detect_batch = detect_batch
@@ -47,7 +47,7 @@ def _model(monkeypatch: pytest.MonkeyPatch, calls: list[int], mode: str = "porta
         ),
         "variant": variant,
         "card": SimpleNamespace(task="detection", option_min={}, option_max={}),
-        "backend": Backend("kernels" if mode == "kernels" else "portable", "cpu", "float32"),
+        "backend": Backend("kernels" if mode == "kernels" else "portable", device, "float32"),
         "class_names": ("thing",),
         "options": {},
         "_min_size": 4,
@@ -67,7 +67,7 @@ def _images(n: int) -> list[np.ndarray]:
 
 @pytest.mark.parametrize(
     ("mode", "expected"),
-    [("single", [1] * 19), ("portable", [8, 8, 3]), ("kernels", [4, 4, 4, 4, 1, 1, 1])],
+    [("single", [1] * 19), ("cpu", [1] * 19), ("portable", [8, 8, 3]), ("kernels", [4, 4, 4, 4, 1, 1, 1])],
 )
 def test_a_list_runs_in_few_network_calls(monkeypatch: pytest.MonkeyPatch, mode: str, expected: list[int]) -> None:
     calls: list[int] = []
@@ -103,7 +103,8 @@ def test_lists_fall_back_and_raise_as_single_calls(monkeypatch: pytest.MonkeyPat
 def test_a_list_gives_the_results_of_single_calls(ref: str, mode: str) -> None:
     model = load(ref, device="cuda" if mode == "kernels" else "cpu", mode=mode, score_threshold=0.0)
     images = [image(*hw, seed=i) for i, hw in enumerate([(240, 320), (333, 201), (120, 400), (300, 300)])]
-    for got, x in zip(model(images), images, strict=True):
+    together = model._detect_list([model._image(x) for x in images], 0.0, {})  # `model(images)` on the CPU: one by one
+    for got, x in zip(together, images, strict=True):
         want = model(x)
         assert len(got) == len(want)
         # near-equal scores of these images without objects swap places: more so in float16
