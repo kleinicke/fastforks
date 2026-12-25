@@ -38,7 +38,9 @@ else:
 __all__ = ["Backend", "DetectionModel", "DetectionResult", "list_models", "load", "model_card"]
 
 TASK = "detection"
-_AT_ONCE = 8  # images of a list, or tiles, per network call
+# Images of a list, or tiles, per network call (fewest, most). Kernels: always 4, their CUDA graphs replay one batch
+# size besides single images.
+_AT_ONCE = {"portable": (2, 8), "kernels": (4, 4)}
 
 
 @dataclass(frozen=True)
@@ -144,8 +146,8 @@ class DetectionModel(core.Model):
 
         Returns:
             One `DetectionResult` (its `options` include a call-time `score_threshold`); a batch (BHWC / BCHW) or
-            a list of images gives a list with one per image. Detectors with a fixed input size run 8 images of a
-            list per network call, whatever their sizes.
+            a list of images gives a list with one per image. Detectors with a fixed input size run several images
+            of a list per network call, whatever their sizes (kernels 4, portable up to 8).
 
         Raises:
             InputError: Unsupported or too small image, a `score_threshold` that is not a finite number >= 0, or
@@ -168,7 +170,7 @@ class DetectionModel(core.Model):
         self, images: Sequence[ImageLike], *, score_threshold: float | None = None, text: object = None
     ) -> list[DetectionResult] | None:
         """`__call__` with a list of images of any sizes: several per network call if the runner takes a list."""
-        if not self._runner.list_min or text is not None or any(is_batch(x) for x in images):
+        if not self._runner.lists or text is not None or any(is_batch(x) for x in images):
             return None
         return self._each(images, *self._thresholds(score_threshold))
 
@@ -179,12 +181,13 @@ class DetectionModel(core.Model):
         options: Mapping[str, Any],
         names: tuple[str, ...] | None = None,
     ) -> list[DetectionResult]:
-        """The result of every image, `_AT_ONCE` images per network call if the runner takes a list."""
+        """The result of every image, several per network call if the runner takes a list."""
         r, todo, results = self._runner, iter(images), []
         # a compiled runner (`Model.compile`) compiles per input shape: one image per call
-        least = 0 if names is not None or hasattr(r, "_ff_eager") else r.list_min
-        while xs := [self._image(x) for x in itertools.islice(todo, _AT_ONCE if least else 1)]:
-            if 0 < least <= len(xs):
+        lists = r.lists and names is None and not hasattr(r, "_ff_eager")
+        least, most = _AT_ONCE[self.backend.mode] if lists else (1, 1)
+        while xs := [self._image(x) for x in itertools.islice(todo, most)]:
+            if lists and len(xs) >= least:
                 results += self._detect_list(xs, threshold, options)
             else:
                 results += [self._detect(x, threshold, options, names) for x in xs]
@@ -219,7 +222,7 @@ class DetectionModel(core.Model):
         parts: use larger tiles or more overlap for those. DeepForest keeps the settings and the plain NMS of its
         survey tool.
         A single tile gives the same result as a normal call. Files are decoded once in host memory.
-        Detectors with a fixed input size run 8 tiles per network call.
+        Detectors with a fixed input size run several tiles per network call.
 
         Args:
             image: A single image, in any input format accepted by the detector.

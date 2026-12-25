@@ -59,7 +59,7 @@ class Portable(Runner):
     Params = Params
     uint8_input = True
     batch = None  # `detect_batch`: a batch of images in one network call (NMS per image)
-    list_min = 2
+    lists = True
     compiled_methods = ("__call__", "detect_batch")
 
     def __init__(self, ctx: Context) -> None:

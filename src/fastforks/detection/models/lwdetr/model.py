@@ -26,7 +26,7 @@ from fastforks.detection._runner import Forward, Runner, joined, sizes, split_ke
 from fastforks.kernels import cudnn_hacc
 from fastforks.shared import mlx_wrap
 from fastforks.shared.bn_fold import fuse_conv_bn
-from fastforks.shared.cuda_graphs import plan_graphs
+from fastforks.shared.cuda_graphs import GraphCache
 from fastforks.shared.deform_attn import sampled, use_fast_sampling
 from fastforks.shared.seginfer import pretrained
 
@@ -118,7 +118,7 @@ class Portable(Runner):
 
     dtypes = ("float32", "float16")
     batch = None  # `detect_batch`: a batch of images in one network call
-    list_min = 2
+    lists = True
     compiled_methods = ("__call__", "detect_batch")
     uint8_input = True
     Params = Params
@@ -253,7 +253,10 @@ class Kernels(Portable):
             elif hasattr(m, "bottlenecks"):
                 override(m, _c2f_layer)
         use_fast_sampling(self.net, _sampling)
-        self.graphs = plan_graphs(self._eager, cudnn_hacc.capture_after(), enabled=ctx.params.cuda_graphs)
+        self.graphs = None
+        if ctx.params.cuda_graphs:  # one image + one batch
+            after = cudnn_hacc.capture_after()
+            self.graphs = GraphCache(self._eager, graphs=2, capture_after=after, capture_warmup=False)
 
     def _eager(self, x: torch.Tensor) -> tuple[torch.Tensor, ...]:
         """Normalisation, network and top-k selection of `square`'s `x`, the graph's forward.

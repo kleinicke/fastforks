@@ -45,7 +45,7 @@ class Portable(Runner):
 
     dtypes = ("float32", "float16")
     batch = None  # `detect_batch`: a batch of images in one network call
-    list_min = 2
+    lists = True
     compiled_methods = ("__call__", "detect_batch")
     label: str  # the family, in messages
 

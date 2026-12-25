@@ -17,7 +17,7 @@ Detectors resize, normalise and pad the image themselves (each family has its ow
 800), and map boxes and masks back to the input size. The core converts images, checks shapes, locks the model and
 guards the device. A batch runs one image at a time, unless the runner sets `batch` to `None` (or a chunk size) and
 implements `detect_batch`, which detects in several images of the same size with one network call. A runner whose
-network input has one size for all images also sets `list_min` and takes a list of images there (`joined`, `sizes`).
+network input has one size for all images also sets `lists` and takes a list of images there (`joined`, `sizes`).
 
 Portable runners also implement `module()`: the dense part of the network (backbone + feature pyramid) as an
 `nn.Module`; proposal selection, NMS and mask pasting are data-dependent and stay outside.
@@ -53,7 +53,7 @@ class Runner(core.Runner):
     """One backend of an object detection family."""
 
     batch = 1  # images per `detect_batch` call (None: any number); 1: the core calls `__call__` per image
-    list_min = 0  # `detect_batch` also takes a list of this many `[1, 3, H, W]` images or more, of any sizes (0: no)
+    lists = False  # `detect_batch` also takes a list of images `[1, 3, H, W]` of any sizes
     open_vocabulary = False  # True: `__call__` also takes `text` (class names; labels index into them)
 
     @abc.abstractmethod
@@ -84,7 +84,7 @@ class Runner(core.Runner):
     ) -> list[dict[str, torch.Tensor]]:
         """`__call__` for every image of `images` `[B, 3, H, W]`; runners with `batch != 1` batch the network call.
 
-        Runners with `list_min` also take a list of images `[1, 3, H, W]` of different sizes.
+        Runners with `lists` also take a list of images `[1, 3, H, W]` of different sizes.
         """
         return [self(x, score_threshold) for x in (images if isinstance(images, list) else images.split(1))]
 

@@ -17,8 +17,11 @@ from synth import image
 FIXED = ["yolox-tiny", "rtmdet-tiny-coco", "dfine-n-coco", "rtdetrv2-s-coco", "lw-detr-tiny-coco", "rf-detr-n-coco"]
 
 
-def _model(monkeypatch: pytest.MonkeyPatch, list_min: int, calls: list[int]) -> DetectionModel:
-    """A detector that finds one box, the whole image, and notes how many images each network call has."""
+def _model(monkeypatch: pytest.MonkeyPatch, calls: list[int], mode: str = "portable") -> DetectionModel:
+    """A detector that finds one box, the whole image, and notes how many images each network call has.
+
+    `mode`: that of its backend, or "single" for a runner that takes no lists.
+    """
 
     def detect_batch(images, threshold):
         calls.append(len(images))
@@ -33,7 +36,8 @@ def _model(monkeypatch: pytest.MonkeyPatch, list_min: int, calls: list[int]) -> 
         ]
 
     model = object.__new__(DetectionModel)
-    runner = SimpleNamespace(open_vocabulary=False, uint8_input=True, list_min=list_min, batch=None, batch_pixels=None)
+    lists = mode != "single"
+    runner = SimpleNamespace(open_vocabulary=False, uint8_input=True, lists=lists, batch=None, batch_pixels=None)
     runner.ctx = SimpleNamespace(params=SimpleNamespace(size=8))
     runner.detect_batch = detect_batch
     variant = SimpleNamespace(ref="test@1", outputs=("boxes", "labels", "scores"))
@@ -43,7 +47,7 @@ def _model(monkeypatch: pytest.MonkeyPatch, list_min: int, calls: list[int]) -> 
         ),
         "variant": variant,
         "card": SimpleNamespace(task="detection", option_min={}, option_max={}),
-        "backend": Backend("portable", "cpu", "float32"),
+        "backend": Backend("kernels" if mode == "kernels" else "portable", "cpu", "float32"),
         "class_names": ("thing",),
         "options": {},
         "_min_size": 4,
@@ -61,10 +65,13 @@ def _images(n: int) -> list[np.ndarray]:
     return [np.zeros((10 + i, 40 - i, 3), dtype=np.uint8) for i in range(n)]
 
 
-@pytest.mark.parametrize(("least", "expected"), [(0, [1] * 19), (2, [8, 8, 3]), (4, [8, 8, 1, 1, 1])])
-def test_a_list_runs_in_few_network_calls(monkeypatch: pytest.MonkeyPatch, least: int, expected: list[int]) -> None:
+@pytest.mark.parametrize(
+    ("mode", "expected"),
+    [("single", [1] * 19), ("portable", [8, 8, 3]), ("kernels", [4, 4, 4, 4, 1, 1, 1])],
+)
+def test_a_list_runs_in_few_network_calls(monkeypatch: pytest.MonkeyPatch, mode: str, expected: list[int]) -> None:
     calls: list[int] = []
-    model = _model(monkeypatch, least, calls)
+    model = _model(monkeypatch, calls, mode)
     images = _images(19)
     out = model(images, score_threshold=0.25)
     assert calls == expected
@@ -78,7 +85,7 @@ def test_a_list_runs_in_few_network_calls(monkeypatch: pytest.MonkeyPatch, least
 
 def test_lists_fall_back_and_raise_as_single_calls(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[int] = []
-    model = _model(monkeypatch, 2, calls)
+    model = _model(monkeypatch, calls)
     batch = np.zeros((2, 10, 10, 3), dtype=np.uint8)
     assert [len(r) for r in model([batch, batch])] == [2, 2]  # a list of batches: one call per batch
     assert calls == [2, 2]
@@ -95,16 +102,17 @@ def test_lists_fall_back_and_raise_as_single_calls(monkeypatch: pytest.MonkeyPat
 @torch.inference_mode()
 def test_a_list_gives_the_results_of_single_calls(ref: str, mode: str) -> None:
     model = load(ref, device="cuda" if mode == "kernels" else "cpu", mode=mode, score_threshold=0.0)
-    images = [image(*hw, seed=i) for i, hw in enumerate([(240, 320), (333, 201), (120, 400)])]
+    images = [image(*hw, seed=i) for i, hw in enumerate([(240, 320), (333, 201), (120, 400), (300, 300)])]
     for got, x in zip(model(images), images, strict=True):
         want = model(x)
-        n = min(20, len(want))  # equal scores can swap their order further down
         assert len(got) == len(want)
+        # near-equal scores of these images without objects swap places: more so in float16
+        n, m = 10 if mode == "kernels" else 20, 20
         tol = {"rtol": 0, "atol": 2e-2 if mode == "kernels" else 1e-3}
         torch.testing.assert_close(got.scores[:n], want.scores[:n], **tol)
-        near = (got.scores[:n, None] - want.scores[None, :n]).abs() <= tol["atol"]
-        apart = (got.boxes[:n, None] - want.boxes[None, :n]).abs().amax(-1) / max(x.shape[:2])
-        same = near & (got.labels[:n, None] == want.labels[None, :n]) & (apart <= tol["atol"])
+        near = (got.scores[:n, None] - want.scores[None, :m]).abs() <= tol["atol"]
+        apart = (got.boxes[:n, None] - want.boxes[None, :m]).abs().amax(-1) / max(x.shape[:2])
+        same = near & (got.labels[:n, None] == want.labels[None, :m]) & (apart <= tol["atol"])
         assert same.any(1).float().mean() >= 0.9
         if want.masks is not None:
             assert (got.masks[0] != want.masks[0]).float().mean() < 0.02
