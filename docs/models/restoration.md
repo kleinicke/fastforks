@@ -721,7 +721,7 @@ Warm inference time and peak reserved GPU memory for the same input with both se
 - Training data: Paper (arXiv 2506.05301): adversarial post-training of SeedVR on large-scale image and video data with synthetic degradations; the data sources and terms are not stated.
 - Licence note: The converted weight files (bf16 transformer with the fixed prompt embedding, bf16 VAE) are hosted by fastforks under the originals' Apache-2.0 licence; NOTICE keeps the attribution and lists the changes.
 - Options: `seed` = 666, `stream` = True, `quant` = none (one of 'none', 'nf4'), `keep` = 0.0
-- Kernel libraries: `nf4`
+- Kernel libraries: `nf4`, `cudnn_hacc`, `fvm_conv`, `group_silu`
 - Variants: `seedvr2-3b`, `seedvr2-7b`
 - Outputs: image
 - Input size: any H x W >= 8, padded to a multiple of 8

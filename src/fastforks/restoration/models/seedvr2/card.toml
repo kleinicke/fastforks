@@ -3,7 +3,7 @@ name = "SeedVR2"
 summary = "SeedVR2 (Wang et al., ByteDance Seed 2025): one-step video restoration and super-resolution by a diffusion transformer (NaDiT, adversarially post-trained) on the latents of a causal 3-D VAE. `seedvr2-3b` and `seedvr2-7b` are the 3 B and 7 B transformers (same VAE); frames are restored one at a time."
 tier = "experimental"
 outputs = ["image"]
-uses = ["host_blocks", "mlx_resize", "mlx_weights", "nf4", "torch_rng"]  # fastforks.shared modules this family imports (NF4 weights, host-streamed blocks)
+uses = ["host_blocks", "mlx_resize", "mlx_weights", "nf4", "sd2", "torch_rng"]  # fastforks.shared modules this family imports (NF4 weights, host-streamed blocks, the fused VAE passes)
 limitations = [
   "Generative restoration: the output depends on `seed` (one CPU generator draws the VAE posterior noise and the diffusion noise, upstream's default 666); other seeds give other plausible details.",
   "CUDA kernels group up to eight images or tiles within 786,432 padded input pixels. Each group shares streamed weights and expands NF4 projections once per attention or MLP stage. Each frame has independent noise and attention. This image API omits temporal attention.",
@@ -55,7 +55,7 @@ mlx_dtypes = ["bfloat16", "float16"]  # MLX port (net/mlx_net.py): no float32, i
 
 [modes.kernels]
 dtype = "bfloat16"
-kernels = ["nf4"]  # the NF4 expansion of `quant = "nf4"` as one fused kernel; the VAE's 3-D convolutions as 2-D ones with the time-summed kernel (one frame per call)
+kernels = ["nf4", "cudnn_hacc", "fvm_conv", "group_silu"]  # the NF4 expansion of `quant = "nf4"` as one fused kernel; the VAE of the one frame as fp16 2-D convolutions
 
 [[papers]]
 title = "SeedVR2: One-Step Video Restoration via Diffusion Adversarial Post-Training"
