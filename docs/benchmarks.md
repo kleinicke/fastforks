@@ -1589,13 +1589,13 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | anysplat | 8x512x640 | 2365 | 948 | 640 | 392 | 2.4x | 1.6x | 9122 / 9656 | 4356 / 4554 | 4363 / 4574 |
 | depthsplat-small-re10k | 8x512x640 | 235 | 175 | 117 | 71.6 | 2.4x | 1.6x | 7139 / 7372 | 969 / 1106 | 681 / 836 |
 | lingbot-map | 8x512x640 | 3299 | 1076 | 790 | 490 | 2.2x | 1.6x | 7043 / 7594 | 3979 / 4050 | 3953 / 4110 |
-| loopmap | 8x512x640 | 8977 | 2878 | 2561 | – | – | – | 5544 / 5632 | 3493 / 3610 | – |
+| loopmap | 8x512x640 | 8977 | 2878 | 2561 | 1205 | 2.4x | 2.1x | 5544 / 5632 | 3493 / 3610 | 2585 / 2712 |
 | mapanything-apache | 8x512x640 | 3344 | 2203 | 735 | 447 | 4.9x | 1.6x | 10609 / 11394 | 3486 / 3930 | 3373 / 3868 |
 | mvsanywhere | 8x512x640 | 315 | 232 | 114 | 41.6 | 5.6x | 2.7x | 1561 / 1654 | 764 / 924 | 630 / 700 |
 | mvsplat-re10k | 8x512x640 | 470 | 371 | 144 | 88.6 | 4.2x | 1.6x | 3711 / 3782 | 1195 / 1440 | 1169 / 1440 |
 | patchmatchnet | 8x512x640 | 71.4 | 67.2 | 45.8 | 9.50 | 7.1x | 4.8x | 307 / 396 | 291 / 372 | 237 / 292 |
 | pi3 | 8x512x640 | 3622 | 1019 | 820 | 513 | 2.0x | 1.6x | 5937 / 6016 | 2224 / 2274 | 2232 / 2314 |
-| pi3x | 8x512x640 | 3995 | 1389 | 1334 | – | – | – | 9406 / 9636 | 5000 / 5134 | – |
+| pi3x | 8x512x640 | 3995 | 1389 | 1334 | 546 | 2.5x | 2.4x | 9406 / 9636 | 5000 / 5134 | 3183 / 3382 |
 | resplat-base-re10k | 8x512x640 | OOM | 2834 | 2419 | 1074 | 2.6x | 2.3x | 10902 / 13684 | 4457 / 5874 | 4369 / 5014 |
 | resplat-small-dl3dv | 8x512x640 | 942 | 557 | 906 | 303 | 1.8x | 3.0x | 5623 / 5858 | 1195 / 1340 | 1180 / 1310 |
 | triposr | 512x512 | – | – | 359 | 80.9 | – | 4.4x | – | 1626 / 1906 | 1048 / 1156 |
@@ -2289,13 +2289,13 @@ load: from the load call until the model is on the GPU; first call: the whole fi
 | anysplat | 8.38 | 4.71 (336x518) | 4.04 (336x518) | 2.21 | 0.89 (336x518) | 0.71 (336x518) |
 | depthsplat-small-re10k | 5.02 | 0.22 (336x518) | 1.47 (336x518) | 2.04 | 0.97 (336x518) | 0.71 (336x518) |
 | lingbot-map | 74.27 | 6.58 (480x640) | 5.69 (480x640) | 6.47 | 1.08 (480x640) | 0.84 (480x640) |
-| loopmap | 35.00 | 3.99 | – | 3.38 | 2.95 | – |
+| loopmap | 35.00 | 3.99 | 1.95 | 3.38 | 2.95 | 1.44 |
 | mapanything-apache | 8.95 | 1.53 (336x518) | 0.92 (336x518) | 2.85 | 1.03 (336x518) | 0.88 (336x518) |
 | mvsanywhere | 13.85 | 0.93 (448x672) | 1.76 (448x672) | 1.57 | 0.72 (448x672) | 0.48 (448x672) |
 | mvsplat-re10k | 5.62 | 0.15 (336x518) | 1.27 (336x518) | 3.53 | 1.02 (336x518) | 0.69 (336x518) |
 | patchmatchnet | 2.72 | 0.16 (1536x1024) | 0.17 (1536x1024) | 0.85 | 0.86 (1536x1024) | 0.56 (1536x1024) |
 | pi3 | 10.93 | 3.46 (336x518) | 3.78 (336x518) | 1.56 | 1.28 (336x518) | 0.70 (336x518) |
-| pi3x | 34.94 | 1.84 | – | 3.27 | 2.36 | – |
+| pi3x | 34.94 | 1.84 | 2.23 | 3.27 | 2.36 | 0.89 |
 | resplat-base-re10k | 5.22 | 0.90 (480x640) | 3.30 (480x640) | 3.69 | 7.76 (480x640) | 1.98 (480x640) |
 | resplat-small-dl3dv | 3.18 | 0.72 (480x640) | 3.88 (480x640) | 2.67 | 2.51 (480x640) | 2.84 (480x640) |
 | triposr | 11.06 (512x512) | 6.71 (512x512) | 1.09 (512x512) | 3.25 (512x512) | 0.82 (512x512) | 0.46 (512x512) |
@@ -2990,7 +2990,7 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | depthsplat-small-re10k | 8x512x640 | 117 ms | 95.7 ms | 39.6 ms (full exported module, 8 views) | 71.6 ms | 95.2 s | 196 s | 969 / 1106 | 723 / 816 | 681 / 836 | 1224 / 1234 |
 | lingbot-map | 480x640 | 735 ms | 657 ms | 489 ms | 452 ms | 71.0 s | 181 s | 3902 / 5222 | 3339 / 3468 | 3868 / 4050 | 6280 / 6338 |
 | lingbot-map | 8x512x640 | 790 ms | 717 ms | 531 ms (full exported module, 8 views) | 490 ms | 56.4 s | 168 s | 3979 / 4050 | 3385 / 3508 | 3953 / 4110 | 3696 / 3708 |
-| loopmap | 8x512x640 | 2561 ms | 2055 ms | 2544 ms, fp32 engine (standalone FP32 depth decoder only) | – | 137 s | 22.1 s | 3493 / 3610 | 3546 / 3870 | – | 3860 / 3974 |
+| loopmap | 8x512x640 | 2561 ms | 2055 ms | 2544 ms, fp32 engine (standalone FP32 depth decoder only) | 1205 ms | 137 s | 22.1 s | 3493 / 3610 | 3546 / 3870 | 2585 / 2712 | 3860 / 3974 |
 | mapanything-apache | 336x518 | 637 ms | 596 ms | 367 ms | 388 ms | 46.2 s | 137 s | 3252 / 3652 | 3347 / 3792 | 3177 / 3814 | 6220 / 6248 |
 | mapanything-apache | 8x512x640 | 735 ms | 684 ms | 421 ms (full exported module, 8 views) | 447 ms | 38.9 s | 120 s | 3486 / 3930 | 3610 / 4190 | 3373 / 3868 | 4333 / 4352 |
 | mvsanywhere | 448x672 | 92.5 ms | 70.8 ms | 75.4 ms (standalone build) | 33.8 ms | 153 s | 217 s | 735 / 1118 | 818 / 860 | 618 / 726 | 1581 / 1658 |
@@ -3002,7 +3002,7 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | pi3 | 336x518 | 826 ms | 752 ms | – | 511 ms | 55.6 s | – | 2210 / 2326 | 2205 / 2334 | 2218 / 2346 | – |
 | pi3 | 8x512x640 | 820 ms | 766 ms | 558 ms (RGB tensor to depth, confidence, points and camera outputs, 8 views) | 513 ms | 48.9 s | 146 s | 2224 / 2274 | 2220 / 2314 | 2232 / 2314 | 2244 / 2266 |
 | pi3 | 8x336x518 | 826 ms | – | 556 ms (RGB tensor to depth, confidence, points and camera outputs, 8 views) | – | – | 141 s | 2210 / 2326 | – | – | 2168 / 2188 |
-| pi3x | 8x512x640 | 1334 ms | 1056 ms | 1030 ms, bf16 engine (RGB tensor to depth, confidence, points and camera outputs, 8 views) | – | 106 s | 308 s | 5000 / 5134 | 5019 / 5814 | – | 3792 / 3814 |
+| pi3x | 8x512x640 | 1334 ms | 1056 ms | 1030 ms, bf16 engine (RGB tensor to depth, confidence, points and camera outputs, 8 views) | 546 ms | 106 s | 308 s | 5000 / 5134 | 5019 / 5814 | 3183 / 3382 | 3792 / 3814 |
 | resplat-base-re10k | 480x640 | 2273 ms | 7098 ms (standalone Gaussian initialization and recurrent refinement heads, eager rendering and geometry) | fails: unsupported: the full model cannot be exported (the Gaussian pruning in the renderer reads data-dependent counts with .tolist(), torch.export raises GuardOnDataDependentSymNode) | 987 ms | 12.6 s | – | 4150 / 5794 | 4656 / 7630 | 4068 / 4594 | – |
 | resplat-base-re10k | 8x512x640 | 2419 ms | 1798 ms | 2392 ms (standalone Gaussian initialization and refinement heads only) | 1074 ms | 171 s | 29.0 s | 4457 / 5874 | 4770 / 5494 | 4369 / 5014 | 5381 / 6860 |
 | resplat-base-re10k | 256x256 | 1049 ms | – | 1028 ms (Gaussian initialization and refinement heads with eager depth and rendering) | – | – | – | 1863 / 2680 | – | – | 2173 / 2988 |

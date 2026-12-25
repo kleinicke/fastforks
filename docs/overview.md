@@ -682,9 +682,9 @@ AbsRel here measures relative depth after aligning scale and shift per image. Th
 | [`lingbot-map`](models/multiview.md#lingbot-map) | yes | 1076.3 (8x512x640) | 790.2 | 489.6 | 2.2x vs original (8x512x640) | 3953 |
 | [`pi3`](models/multiview.md#pi3) | no | 1019.0 (8x512x640) | 820.5 | 512.6 | 2.0x vs original (8x512x640) | 2232 |
 | [`vggt-1b`](models/multiview.md#vggt) | no | 1253.6 (8x512x640) | 854.5 | 541.2 | 2.3x vs original (8x512x640) | 3733 |
+| [`pi3x`](models/multiview.md#pi3x) | no | 1389.3 (8x512x640) | 1334.1 | 545.7 | 2.5x vs original (8x512x640) | 3183 |
 | [`resplat-base-re10k`](models/multiview.md#resplat) | no | 2834.0 (8x512x640) | 2418.7 | 1074.4 | 2.6x vs original (8x512x640) | 4369 |
-| [`pi3x`](models/multiview.md#pi3x) | no | 1389.3 (8x512x640) | 1334.1 | – | – | – |
-| [`loopmap`](models/multiview.md#loopmap) | no | 2878.0 (8x512x640) | 2560.5 | – | – | – |
+| [`loopmap`](models/multiview.md#loopmap) | no | 2878.0 (8x512x640) | 2560.5 | 1205.2 | 2.4x vs original (8x512x640) | 2585 |
 
 ## Flow
 

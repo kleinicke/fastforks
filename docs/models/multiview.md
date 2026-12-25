@@ -15,13 +15,13 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`anysplat`](#anysplat) | no | 392, 2.4x | 4574, 0.58x |
 | [`depthsplat-small-re10k`](#depthsplat) | yes | 71.6, 2.4x | 836, 0.11x |
 | [`lingbot-map`](#lingbot_map) | yes | 490, 2.2x | 4110, 0.54x |
-| [`loopmap`](#loopmap) | no | no kernels | no kernels |
+| [`loopmap`](#loopmap) | no | 1205, 2.4x | 2712, 0.48x |
 | [`mapanything-apache`](#mapanything) | yes | 447, 4.9x | 3868, 0.42x |
 | [`mvsanywhere`](#mvsanywhere) | no | 41.6, 5.6x | 700, 0.43x |
 | [`mvsplat-re10k`](#mvsplat) | yes | 88.6, 4.2x | 1440, 0.38x |
 | [`patchmatchnet`](#patchmatchnet) | yes | 9.50, 7.1x | 292, 0.78x |
 | [`pi3`](#pi3) | no | 513, 2.0x | 2314, 0.52x |
-| [`pi3x`](#pi3x) | no | no kernels | no kernels |
+| [`pi3x`](#pi3x) | no | 546, 2.5x | 3382, 0.43x |
 | [`resplat-base-re10k`](#resplat) | no | 1074, 2.6x | 5014, 0.37x |
 | [`resplat-small-dl3dv`](#resplat) | yes | 303, 1.8x | 1310, 0.22x |
 | [`triposr`](#triposr) | yes | 80.9 (512x512) | 1156 |
@@ -138,7 +138,7 @@ CPU, float32: max |diff| <= 1.6e-05 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `depthsplat-small-re10k` | 0.00162 / 0.00655 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `depthsplat_corr@4f0cfcd2d46f:sm_120`, `dpt_fused@30c8eb245b04:sm_120`, `fastbb@3cffe2b84096:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `group_silu@96337e01a960:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `depthsplat-small-re10k` | 0.00162 / 0.00645 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `depthsplat_corr@4f0cfcd2d46f:sm_120`, `dpt_fused@30c8eb245b04:sm_120`, `fastbb@3cffe2b84096:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `group_silu@96337e01a960:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 ### Limitations
 
@@ -220,7 +220,7 @@ Commercial use: **no** (code: LicenseRef-FAIR-Noncommercial-Research (noncommerc
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `loopmap` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 8977<br>2878<br>2561<br>no kernels<br>2055<br>2544 (standalone FP32 depth decoder only) | 5544 / 5652<br>5544 / 5632<br>3493 / 3610<br>no kernels<br>3546 / 3870<br>3860 / 3974 |
+| `loopmap` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 8977<br>2878<br>2561<br>1205<br>2055<br>2544 (standalone FP32 depth decoder only) | 5544 / 5652<br>5544 / 5632<br>3493 / 3610<br>2585 / 2712<br>3546 / 3870<br>3860 / 3974 |
 
 <details><summary>Details</summary>
 
@@ -230,42 +230,41 @@ Commercial use: **no** (code: LicenseRef-FAIR-Noncommercial-Research (noncommerc
 - Licence evidence: <https://github.com/facebookresearch/loopmap/blob/c9000a8307def5920f118fdb3dc70438f164d3f6/LICENSE>
 - Training data: Initialised from VGGT-Omega.
 - Options: `long_side` = 512 (>= 16), `max_steps` = 32 (>= 1), `cutoff` = 0.2 (>= 0.0), `offload` = False (speed only), `chunk_tokens` = 0 (>= 0; speed only)
-- Kernel libraries: none (The LoopMap rotary and projection CUDA kernels are not distributed with this version. Use portable mode.)
+- Kernel libraries: `flash_hacc`, `vggt_omega`, `dpt_fused`, `cudnn_hacc`, `fvm_conv`, `torch_ln`, `torch_resize`
 - Variants: `loopmap`
 - Outputs: depth, intrinsics, cam_to_world; kind: `scale_invariant`
 - Input size: any H x W >= 1, resized or padded inside the model
 - Tested up to (portable, bf16, RTX 5060 Ti 16 GB): `loopmap` 3000x4000 (4.9 GiB peak allocated, 5.5 reserved)
-- no kernels: The LoopMap rotary and projection CUDA kernels are not distributed with this version. Use portable mode.
 - `loopmap` 8x512x640, first call: portable + torch.compile 137 s (cold Inductor cache), TensorRT fp32 22 s (ONNX + engine).
 - `loopmap` original (fp32) 8x512x640: facebookresearch/loopmap@c9000a8307de, FP32 control with both CUDA autocasts disabled, adaptive stopping, long side 512 (8x512x640 float RGB profile)
 - `loopmap` original 8x512x640: the authors' mixed-precision option (bfloat16); facebookresearch/loopmap@c9000a8307de, default CUDA BF16 autocast, adaptive stopping, long side 512 (8x512x640 float RGB profile)
-- `loopmap` load / first call: original 35.0 s / 3.38 s, portable 3.99 s / 2.948 s
+- `loopmap` load / first call: original 35.0 s / 3.38 s, portable 3.99 s / 2.948 s, kernels 1.95 s / 1.444 s
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
 ### Measured
 
 640x512 crops, the 7 most co-visible views as sources. Ground truth is depth rendered from the structured-light points. AbsRel / delta1 over GT pixels, after per-image median scaling unless the model takes the cameras (calibrated MVS, error in mm). PatchMatchNet, DepthSplat, MVSplat and ReSplat receive the 425-935 mm depth range. MVSAnywhere derives its range from the camera baselines. Original = the original code named under Details, same checkpoint and protocol.
 
-| variant | dataset | original fp32 | original half | portable | portable fp32 | portable + torch.compile | TensorRT | note |
-|---|---|---|---|---|---|---|---|---|
-| `loopmap` | DTU scans 1, 9, 24, 33, 75, view 24 + 7 sources, AbsRel / delta1 % | 0.0051 / 99.89 | 0.0051 / 99.89 | 0.0050 / 99.90 | 0.0051 / 99.89 | 0.0050 / 99.90 | 0.0050 / 99.90 |  |
+| variant | dataset | original fp32 | original half | portable | portable fp32 | kernels | portable + torch.compile | TensorRT | note |
+|---|---|---|---|---|---|---|---|---|---|
+| `loopmap` | DTU scans 1, 9, 24, 33, 75, view 24 + 7 sources, AbsRel / delta1 % | 0.0051 / 99.89 | 0.0051 / 99.89 | 0.0050 / 99.90 | 0.0051 / 99.89 | 0.0052 / 99.88 | 0.0050 / 99.90 | 0.0050 / 99.90 |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 7850b9a7f, 2026-12-16; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 12c801074, 2026-12-15; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks d2ca679b6, 2026-12-16; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 8cf2d8a95, 2026-12-18.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 7850b9a7f, 2026-12-16; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 12c801074, 2026-12-15; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks d8534e3ff, 2026-12-25; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks d2ca679b6, 2026-12-16; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 8cf2d8a95, 2026-12-18.
 
 ### Parity
 
-CPU, float32: max |diff| <= 0.002 vs the original. GPU, portable bfloat16: mean |diff| <= 0.02 and p99 <= 0.25 (absolute error of the output `depth`).
+CPU, float32: max |diff| <= 0.002 vs the original. GPU, portable bfloat16 and kernels float16 (the defaults): mean |diff| <= 0.02 and p99 <= 0.25 (absolute error of the output `depth`).
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `loopmap` | no kernels backend | - | - |
+| `loopmap` | 0.00071 / 0.00266 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@30c8eb245b04:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `vggt_omega@d18e830d4f7b:sm_120` |
 
 ### Limitations
 
 - The official checkpoint requires approved access to facebook/loopmap on Hugging Face. The reference uses the released checkpoint and the default adaptive stopping rule.
 - The standalone TensorRT benchmark times the full eight-view call. TensorRT decodes depth in two groups of four views. PyTorch runs the encoder, adaptive loop and camera head. The full model uses data-dependent stopping. See tools/trt_debug/loopmap_depth.py.
 - CUDA defaults to the upstream BF16 autocast. For large scenes, set chunk_tokens to at least 8192 to bound temporary work on the device. Smaller chunks can change rounding.
-- offload=True also moves cached features to host memory. With chunk_tokens=0 (default), offload uses 65536 tokens and ordinary inference runs without chunking. Both memory-saving modes disable cross-scene feature reuse.
+- offload=True also moves cached features to host memory. With chunk_tokens=0 (default), offload uses 65536 tokens and ordinary inference runs without chunking. Both memory-saving modes run in portable mode only and disable cross-scene feature reuse.
 
 </details>
 
@@ -447,7 +446,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `mvsplat-re10k` | 0.00125 / 0.00424 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@3cffe2b84096:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `group_silu@96337e01a960:sm_120`, `mvsplat_corr@b70256440a92:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `mvsplat-re10k` | 0.00115 / 0.00367 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@3cffe2b84096:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `group_silu@96337e01a960:sm_120`, `mvsplat_corr@b70256440a92:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 ### Limitations
 
@@ -477,7 +476,7 @@ Commercial use: yes.
 - Training data: DTU Robot Image Data Sets (MVS 2014) (The released checkpoint (checkpoints/params_000007.ckpt) is trained on DTU (README); the paper evaluates it zero-shot on Tanks and Temples and ETH3D)
 - Licence note: The code is MIT; the checkpoint ships in the repository without a licence of its own (MIT assumed) and is trained on DTU, whose terms of use are not stated.
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `patchmatchnet`, `fvm_conv`, `seg_up`, `torch_resize`
+- Kernel libraries: `patchmatchnet`, `fvm_conv`, `cudnn_hacc`, `seg_up`, `torch_resize`
 - Variants: `patchmatchnet`
 - Outputs: depth, confidence; kind: `metric`
 - Input size: any H x W >= 5, resized or padded inside the model
@@ -507,7 +506,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `patchmatchnet` | 6e-05 / 0.00021 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@1584c68ba45d:sm_120`, `patchmatchnet@a5f0274f4b9f:sm_120`, `seg_up@ad9968b8d8e4:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `patchmatchnet` | 7e-05 / 0.00023 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@1584c68ba45d:sm_120`, `patchmatchnet@979f2ee3391a:sm_120`, `seg_up@ad9968b8d8e4:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 ### Limitations
 
@@ -600,7 +599,7 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `pi3x` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT bf16 | 3995<br>1389<br>1334<br>no kernels<br>1056<br>1030 (RGB tensor to depth, confidence, points and camera outputs, 8 views) | 7562 / 7804<br>9406 / 9636<br>5000 / 5134<br>no kernels<br>5019 / 5814<br>3792 / 3814 |
+| `pi3x` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT bf16 | 3995<br>1389<br>1334<br>546<br>1056<br>1030 (RGB tensor to depth, confidence, points and camera outputs, 8 views) | 7562 / 7804<br>9406 / 9636<br>5000 / 5134<br>3183 / 3382<br>5019 / 5814<br>3792 / 3814 |
 
 <details><summary>Details</summary>
 
@@ -610,36 +609,35 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 - Licence evidence: <https://github.com/yyfz/Pi3/blob/a65e87ee9fb84ee4fd7a15ff8d8a26d16119da99/README.md#-license>
 - Training data: The upstream README restricts the weights to non-commercial use because of the training datasets.
 - Options: `pixel_limit` = 255000 (>= 196), `head_chunk_size` = 64 (>= 1; speed only)
-- Kernel libraries: none (The Pi3X rotary and dense head CUDA kernels are not distributed with this version. Use portable mode.)
+- Kernel libraries: `flash_hacc`, `dpt_fused`, `rope_affine`, `group_silu`, `cudnn_hacc`, `fvm_conv`, `torch_ln`, `torch_resize`
 - Variants: `pi3x`
 - Outputs: depth, confidence, world_points, intrinsics, cam_to_world; kind: `metric`
 - Input size: any H x W >= 1, resized or padded inside the model
 - Tested up to (portable, bf16, RTX 5060 Ti 16 GB): `pi3x` 3000x4000 (5.9 GiB peak allocated, 10.1 reserved)
-- no kernels: The Pi3X rotary and dense head CUDA kernels are not distributed with this version. Use portable mode.
 - `pi3x` 8x512x640, first call: portable + torch.compile 106 s (cold Inductor cache), TensorRT bf16 308 s (ONNX + engine).
 - `pi3x` original (fp32) 8x512x640: yyfz/Pi3@a65e87ee9fb8 pi3x.forward, PIXEL_LIMIT 255000 (8x512x640 float RGB profile)
 - `pi3x` original 8x512x640: the authors' mixed-precision option (bfloat16); yyfz/Pi3@a65e87ee9fb8 pi3x.forward, PIXEL_LIMIT 255000 (8x512x640 float RGB profile)
 - `pi3x` portable 8x512x640: Measured on the candidate merged as 7850b9a7f.
-- `pi3x` load / first call: original 34.94 s / 3.271 s, portable 1.84 s / 2.361 s
+- `pi3x` load / first call: original 34.94 s / 3.271 s, portable 1.84 s / 2.361 s, kernels 2.23 s / 0.885 s
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
 ### Measured
 
 640x512 crops, the 7 most co-visible views as sources. Ground truth is depth rendered from the structured-light points. AbsRel / delta1 over GT pixels, after per-image median scaling unless the model takes the cameras (calibrated MVS, error in mm). PatchMatchNet, DepthSplat, MVSplat and ReSplat receive the 425-935 mm depth range. MVSAnywhere derives its range from the camera baselines. Original = the original code named under Details, same checkpoint and protocol.
 
-| variant | dataset | original fp32 | original half | portable | portable fp32 | portable + torch.compile | TensorRT | note |
-|---|---|---|---|---|---|---|---|---|
-| `pi3x` | DTU scans 1, 9, 24, 33, 75, view 24 + 7 sources, AbsRel / delta1 % | 0.0113 / 99.90 | 0.0114 / 99.90 | 0.0114 / 99.90 | 0.0113 / 99.90 | 0.0114 / 99.90 | 0.0113 / 99.90 |  |
+| variant | dataset | original fp32 | original half | portable | portable fp32 | kernels | portable + torch.compile | TensorRT | note |
+|---|---|---|---|---|---|---|---|---|---|
+| `pi3x` | DTU scans 1, 9, 24, 33, 75, view 24 + 7 sources, AbsRel / delta1 % | 0.0113 / 99.90 | 0.0114 / 99.90 | 0.0114 / 99.90 | 0.0113 / 99.90 | 0.0113 / 99.90 | 0.0114 / 99.90 | 0.0113 / 99.90 |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 7850b9a7f, 2026-12-16; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 12c801074, 2026-12-15; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks d2ca679b6, 2026-12-15; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks ffa2956fc, 2026-12-16.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 7850b9a7f, 2026-12-16; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 12c801074, 2026-12-15; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks d8534e3ff, 2026-12-25; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks d2ca679b6, 2026-12-15; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks ffa2956fc, 2026-12-16.
 
 ### Parity
 
-CPU, float32: max |diff| <= 0.002 vs the original. GPU, portable bfloat16: mean |diff| <= 0.02 and p99 <= 0.25 (absolute error of the output `depth`).
+CPU, float32: max |diff| <= 0.002 vs the original. GPU, portable bfloat16 and kernels float16 (the defaults): mean |diff| <= 0.02 and p99 <= 0.25 (absolute error of the output `depth`).
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `pi3x` | no kernels backend | - | - |
+| `pi3x` | 0.00232 / 0.00424 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@30c8eb245b04:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `group_silu@96337e01a960:sm_120`, `rope_affine@365035e646f7:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 ### Limitations
 
@@ -675,7 +673,7 @@ Commercial use: `resplat-small-dl3dv`: yes; `resplat-base-re10k`: **no** (weight
   - `resplat-base-re10k`: RealEstate10K (camera trajectories of YouTube real-estate videos) (RealEstate10K (YouTube videos, camera poses from ORB-SLAM; research use per its release), from a DepthSplat / Depth Anything V2 Base (CC-BY-NC-4.0) depth initialisation.)
 - Licence note: Code and checkpoints are MIT. The Base RealEstate10K checkpoint's monocular branch is initialised from Depth Anything V2 Base (CC-BY-NC-4.0) and is labelled non-commercial; the Small DL3DV checkpoint builds on Depth Anything V2 Small (Apache-2.0).
 - Options: `long_side` = 0 (>= 0), `iters` = 2 (>= 0)
-- Kernel libraries: `fastbb`, `flash_hacc`, `cudnn_hacc`, `fvm_conv`, `group_silu`, `gsraster`, `depthsplat_corr`, `knn_attention`, `vit_gemm`, `dpt_fused`, `torch_resize`
+- Kernel libraries: `fastbb`, `flash_hacc`, `cudnn_hacc`, `fvm_conv`, `group_silu`, `gsraster`, `depthsplat_corr`, `knn_attention`, `vit_gemm`, `dpt_fused`, `torch_ln`, `torch_resize`
 - Variants: `resplat-small-dl3dv`, `resplat-base-re10k`
 - Public ONNX / TensorRT export is unavailable for `resplat-small-dl3dv` (torch.export cannot capture data-dependent Gaussian renderer shapes).
 - Outputs: depth, confidence, gaussians; kind: `metric`
@@ -716,8 +714,8 @@ CPU, float32: max |diff| <= 5e-05 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `resplat-small-dl3dv` | 0.00358 / 0.01008 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `depthsplat_corr@4f0cfcd2d46f:sm_120`, `dpt_fused@30c8eb245b04:sm_120`, `fastbb@3cffe2b84096:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `group_silu@96337e01a960:sm_120`, `gsraster@a39e35159798:sm_120`, `knn_attention@f39712ed36af:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `vit_gemm@e7bbfa845c63:sm_120` |
-| `resplat-base-re10k` | 0.00232 / 0.00863 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `depthsplat_corr@4f0cfcd2d46f:sm_120`, `dpt_fused@30c8eb245b04:sm_120`, `fastbb@3cffe2b84096:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `group_silu@96337e01a960:sm_120`, `gsraster@a39e35159798:sm_120`, `knn_attention@f39712ed36af:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `vit_gemm@e7bbfa845c63:sm_120` |
+| `resplat-small-dl3dv` | 0.00361 / 0.01005 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `depthsplat_corr@4f0cfcd2d46f:sm_120`, `dpt_fused@30c8eb245b04:sm_120`, `fastbb@3cffe2b84096:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `group_silu@96337e01a960:sm_120`, `gsraster@a39e35159798:sm_120`, `knn_attention@f39712ed36af:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `vit_gemm@e7bbfa845c63:sm_120` |
+| `resplat-base-re10k` | 0.00257 / 0.00914 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `depthsplat_corr@4f0cfcd2d46f:sm_120`, `dpt_fused@30c8eb245b04:sm_120`, `fastbb@3cffe2b84096:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `group_silu@96337e01a960:sm_120`, `gsraster@a39e35159798:sm_120`, `knn_attention@f39712ed36af:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `vit_gemm@e7bbfa845c63:sm_120` |
 
 ### Limitations
 
@@ -913,13 +911,13 @@ Commercial status per variant: `yes` if the code and the weights licence both al
 | [`anysplat`](#anysplat) | portable, kernels | MIT AND LicenseRef-VGGT | CC-BY-NC-4.0 | unstated | **no** (weights: CC-BY-NC-4.0) | depth, confidence, world_points, intrinsics, cam_to_world, gaussians |
 | [`depthsplat-small-re10k`](#depthsplat) | portable, kernels | MIT | MIT | realestate10k | yes | depth, confidence, gaussians |
 | [`lingbot-map`](#lingbot_map) | portable, kernels | Apache-2.0 AND LicenseRef-VGGT | Apache-2.0 | unstated | yes | depth, confidence, intrinsics, cam_to_world |
-| [`loopmap`](#loopmap) | portable | LicenseRef-FAIR-Noncommercial-Research | LicenseRef-FAIR-Noncommercial-Research | unstated | **no** (code: LicenseRef-FAIR-Noncommercial-Research (noncommercial); weights: LicenseRef-FAIR-Noncommercial-Research) | depth, intrinsics, cam_to_world |
+| [`loopmap`](#loopmap) | portable, kernels | LicenseRef-FAIR-Noncommercial-Research | LicenseRef-FAIR-Noncommercial-Research | unstated | **no** (code: LicenseRef-FAIR-Noncommercial-Research (noncommercial); weights: LicenseRef-FAIR-Noncommercial-Research) | depth, intrinsics, cam_to_world |
 | [`mapanything-apache`](#mapanything) | portable, kernels | Apache-2.0 | Apache-2.0 | unstated | yes | depth, confidence, mask, world_points, intrinsics, cam_to_world, metric_scale |
 | [`mvsanywhere`](#mvsanywhere) | portable, kernels | LicenseRef-noncommercial AND CC-BY-NC-SA-4.0 | LicenseRef-noncommercial AND CC-BY-NC-SA-4.0 (assumed from code) | unstated | **no** (code: LicenseRef-noncommercial AND CC-BY-NC-SA-4.0 (noncommercial); weights: LicenseRef-noncommercial AND CC-BY-NC-SA-4.0 (assumed from code)) | depth, mask, sky, depth_range |
 | [`mvsplat-re10k`](#mvsplat) | portable, kernels | MIT | MIT | realestate10k | yes | depth, confidence, gaussians |
 | [`patchmatchnet`](#patchmatchnet) | portable, kernels | MIT | MIT (assumed from code) | dtu | yes | depth, confidence |
 | [`pi3`](#pi3) | portable, kernels | BSD-3-Clause | CC-BY-NC-4.0 | unstated | **no** (weights: CC-BY-NC-4.0) | depth, confidence, world_points, cam_to_world |
-| [`pi3x`](#pi3x) | portable | BSD-3-Clause | CC-BY-NC-4.0 | unstated | **no** (weights: CC-BY-NC-4.0) | depth, confidence, world_points, intrinsics, cam_to_world |
+| [`pi3x`](#pi3x) | portable, kernels | BSD-3-Clause | CC-BY-NC-4.0 | unstated | **no** (weights: CC-BY-NC-4.0) | depth, confidence, world_points, intrinsics, cam_to_world |
 | [`resplat-base-re10k`](#resplat) | portable, kernels | MIT | CC-BY-NC-4.0 | realestate10k | **no** (weights: CC-BY-NC-4.0) | depth, confidence, gaussians |
 | [`resplat-small-dl3dv`](#resplat) | portable, kernels | MIT | MIT | dl3dv | yes | depth, confidence, gaussians |
 | [`triposr`](#triposr) | portable, kernels | MIT | MIT | objaverse | yes | mesh, triplane |
