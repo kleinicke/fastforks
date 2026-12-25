@@ -118,6 +118,7 @@ class Landmarker(Runner):
     detector_range: ClassVar[tuple[float, float]]  # network input value range for 0..1
     keypoints: ClassVar[int]  # detector keypoints per detection
     landmark_size: ClassVar[int]
+    landmark_points: ClassVar[int]
     nms_iou: ClassVar[float] = 0.3
     roi: ClassVar[dict[str, float]]  # `rois` arguments
 
@@ -145,9 +146,17 @@ class Landmarker(Runner):
         found = host.decode(reg[0], cls[0], self.anchors, self.detector_size, self.keypoints, p.score_threshold)
         return host.weighted_nms(*found, self.nms_iou)
 
-    def landmarks(self, crops: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-        """Raw landmarks `[N, K, 3]` (crop pixels) and presence scores `[N]` of crops `[N, 3, S, S]` in 0..1."""
+    def landmarks(self, crops: torch.Tensor) -> tuple[torch.Tensor, ...]:
+        """Raw landmarks `[N, K, 3]` (crop pixels) and presence scores `[N]` of crops `[N, 3, S, S]` in 0..1.
+
+        After them what `extras` takes, `[N, ...]` each.
+        """
         raise NotImplementedError
+
+    @staticmethod
+    def extras(raw: tuple[np.ndarray, ...], rot: np.ndarray) -> dict[str, np.ndarray]:  # noqa: ARG004 - none here
+        """The `extra_shapes` outputs from `landmarks`' further ones and the crops' rotations."""
+        return {}
 
     def __call__(self, image: torch.Tensor, boxes: torch.Tensor | None) -> dict[str, torch.Tensor]:
         """The faces / hands in the image with their landmarks."""
@@ -155,44 +164,38 @@ class Landmarker(Runner):
         p: Params = self.ctx.params
         score, box, kp = self.detect(image)
         if not len(score):
-            return self.empty(image)
+            none = host.nobody(self.landmark_points, self.extra_shapes)
+            return {k: torch.from_numpy(v).to(image.device) for k, v in none.items()}
         shape = (image.shape[-2], image.shape[-1])
         centre, side, rot = host.rois(box, kp, shape, **self.roi)  # ty: ignore[invalid-argument-type]
         at = to_device(torch.from_numpy(np.concatenate([centre, side[:, None], rot[:, None]], 1)), image.device)
         crops = warp(image, at[:, :2], at[:, 2], at[:, 3], self.landmark_size)
-        lm, presence = _arrays(*self._batches(crops))
-        keep = np.flatnonzero(presence >= p.presence_threshold)
-        keep = keep[np.argsort(-score[keep], kind="stable")]
-        pts = host.project(lm[keep], centre[keep], side[keep], rot[keep], self.landmark_size)
-        shown = np.repeat(presence[keep, None], pts.shape[1], 1)
-        outs = {
-            "keypoints": pts,
-            "keypoint_scores": shown,
-            "scores": score[keep],
-            "boxes": np.concatenate([pts.min(1), pts.max(1)], -1),
-        }
+        lm, presence, *more = _arrays(*self._batches(crops))
+        outs = host.people(
+            score,
+            lm,
+            presence,
+            self.extras(tuple(more), rot),
+            centre=centre,
+            side=side,
+            rot=rot,
+            size=self.landmark_size,
+            threshold=p.presence_threshold,
+        )
         flat = to_device(torch.from_numpy(np.concatenate([v.ravel() for v in outs.values()])), image.device)
         parts = flat.split([v.size for v in outs.values()])
         return {k: t.view(v.shape) for (k, v), t in zip(outs.items(), parts, strict=True)}
 
-    def _batches(self, crops: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    def _batches(self, crops: torch.Tensor) -> tuple[torch.Tensor, ...]:
         """`landmarks` of `[N, 3, S, S]` crops, `CROPS` per call: on CUDA each number of crops has its own graph."""
-        lm, presence = zip(*(self.landmarks(c) for c in crops.split(CROPS)), strict=True)
-        return (lm[0], presence[0]) if len(lm) == 1 else (torch.cat(lm), torch.cat(presence))
-
-    def empty(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
-        """No detection."""
-        z = image.new_zeros(0, dtype=torch.float32)
-        k = self.landmark_points
-        return {"keypoints": z.view(0, k, 2), "keypoint_scores": z.view(0, k), "scores": z, "boxes": z.view(0, 4)}
-
-    landmark_points: ClassVar[int]
+        parts = [self.landmarks(c) for c in crops.split(CROPS)]
+        return parts[0] if len(parts) == 1 else tuple(torch.cat(out) for out in zip(*parts, strict=True))
 
     def module(self) -> torch.nn.Module:
         """The landmark network: crops `[B, 3, S, S]` RGB in [0, 1] -> raw landmarks (crop pixels) and presence."""
 
         def fn(_net: Any, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:  # noqa: ANN401 - the network
-            lm, presence = self.landmarks(x)
+            lm, presence, *_ = self.landmarks(x)
             return lm, presence
 
         return Forward(self.net, fn, output_names=("landmarks", "presence"))

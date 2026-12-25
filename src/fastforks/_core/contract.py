@@ -401,7 +401,12 @@ _FIXED_TABLES: dict[str, dict[str, tuple[str, str, str, str]]] = {  # output tab
         "keypoint_scores": ("[P, K]", "float32", "keypoint confidence (heatmap maximum)", ""),
         "boxes": ("[P, 4]", "float32", "pixels of the input image", "(x0, y0, x1, y1); top-down: the boxes given"),
         "scores": ("[P]", "float32", "person confidence", ""),
-        "keypoints_3d": ("[P, K, 3]", "float32", "metres", f"around the body origin, camera axes: {CAMERA_AXES}"),
+        "keypoints_3d": (
+            "[P, K, 3]",
+            "float32",
+            "metres",
+            f"around the body (hand) origin, camera axes: {CAMERA_AXES}",
+        ),
         "vertices": ("[P, V, 3]", "float32", "metres", "mesh vertices, as keypoints_3d"),
         "translation": ("[P, 3]", "float32", "metres", "body origin in the camera frame (add to keypoints_3d)"),
         "focal": ("[P]", "float32", "pixels of the input image", "focal length; principal point = image centre"),
@@ -422,6 +427,12 @@ _FIXED_TABLES: dict[str, dict[str, tuple[str, str, str, str]]] = {  # output tab
         ),
         "hand_boxes": ("[P, 2, 4]", "float32", "pixels of the input image", "(x0, y0, x1, y1), left then right hand"),
         "hands_used": ("[P, 2]", "bool", "hand decoder result used", "left, right"),
+        "right_hand": (
+            "[P]",
+            "float32",
+            "probability",
+            "a right hand, else a left one (as seen in an unmirrored image)",
+        ),
         "keypoint_uncertainties": ("[P, K]", "float32", "metres", "expected error of each keypoint, lower is better"),
     },
 }

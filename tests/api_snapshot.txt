@@ -83,6 +83,7 @@ class fastforks.ocr._scan.Code(builtins.object)
 class fastforks.ocr._scan.ScannedPage(builtins.object)
 class fastforks.ocr._tables.Table(builtins.object)
 class fastforks.ocr._tables.TableCell(builtins.object)
+class fastforks.pose._api.HandPoseResult(fastforks.pose._api.PoseResult)
 class fastforks.pose._api.MHRPoseResult(fastforks.pose._api.PoseMeshResult)
 class fastforks.pose._api.Pose3DResult(fastforks.pose._api.PoseResult)
 class fastforks.pose._api.PoseMeshResult(fastforks.pose._api.Pose3DResult)
@@ -426,6 +427,7 @@ def fastforks.ocr.model_card(model: 'str') -> 'ModelCard'
 def fastforks.ocr.scan(image: 'ImageLike', *, page: 'str | MattingModel | None' = 'birefnet-lite', dewarp: 'str | RestorationModel | None' = None, orientation: 'str | ClassificationModel | None' = 'pplcnet-doc-ori', clean: 'Clean | RestorationModel' = 'none', ocr: 'str | OCRModel | None' = 'ppocrv6-small', codes: 'bool' = False, mode: 'Mode' = 'auto', device: 'str | torch.device | None' = None) -> 'ScannedPage'
 def fastforks.ocr.scan_codes(image: 'ImageLike', formats: 'str | list[str]' = 'common', effort: 'str' = 'medium') -> 'list[Code]'
 def fastforks.patch(model: 'nn.Module', *, mode: 'str' = 'auto', device: 'torch.device | str | None' = None, dtype: 'str | torch.dtype | None' = None) -> 'FastModel'
+def fastforks.pose._api.HandPoseResult.to_list(self) -> 'list[dict[str, Any]]'
 def fastforks.pose._api.Pose3DResult.to_list(self) -> 'list[dict[str, Any]]'
 def fastforks.pose._api.PoseMeshResult.mesh(self, person: 'int' = 0) -> 'Mesh'
 def fastforks.pose._api.PoseModel.__call__(self, image: 'ImageLike', *, boxes: 'BoxesLike | Sequence[BoxesLike] | None' = None, intrinsics: 'ArrayLike | None' = None) -> 'PoseResult | list[PoseResult]'
@@ -955,6 +957,8 @@ field fastforks.ocr._tables.TableCell.header: bool
 field fastforks.ocr._tables.TableCell.row: int
 field fastforks.ocr._tables.TableCell.rowspan: int
 field fastforks.ocr._tables.TableCell.text: str
+field fastforks.pose._api.HandPoseResult.keypoints_3d: torch.Tensor
+field fastforks.pose._api.HandPoseResult.right_hand: torch.Tensor
 field fastforks.pose._api.MHRPoseResult.body_pose: torch.Tensor
 field fastforks.pose._api.MHRPoseResult.expression_params: torch.Tensor
 field fastforks.pose._api.MHRPoseResult.global_rot: torch.Tensor
@@ -1360,6 +1364,7 @@ name fastforks.ocr.ScannedPage = class fastforks.ocr._scan.ScannedPage
 name fastforks.ocr.Table = class fastforks.ocr._tables.Table
 name fastforks.ocr.TableCell = class fastforks.ocr._tables.TableCell
 name fastforks.pose.Anonymized = class fastforks.pose.anonymize.Anonymized
+name fastforks.pose.HandPoseResult = class fastforks.pose._api.HandPoseResult
 name fastforks.pose.MHRPoseResult = class fastforks.pose._api.MHRPoseResult
 name fastforks.pose.Pose3DResult = class fastforks.pose._api.Pose3DResult
 name fastforks.pose.PoseMeshResult = class fastforks.pose._api.PoseMeshResult

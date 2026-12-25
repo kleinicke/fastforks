@@ -11,6 +11,7 @@ from fastforks._core import registry
 from fastforks._core.labels import label_set
 from fastforks.pose._api import SKELETONS
 from fastforks.pose.models.mediapipe_face import host
+from fastforks.pose.models.mediapipe_hand.host import HandGraph
 from fastforks.pose.models.mediapipe_hand.model import Portable
 
 
@@ -26,6 +27,27 @@ def test_card_and_label_set():
 def test_palm_anchor_count():
     a = host.anchor_centres(Portable.detector_size)
     assert a.shape == (2016, 2)  # 24 * 24 * 2 + 12 * 12 * 6 anchors
+
+
+def test_world_landmarks_turn_back_with_the_crop():
+    """A crop turned by 90 degrees: its x axis is the image's y axis; the handedness keeps its hand."""
+    world = np.zeros((2, 63), np.float32)
+    world[:, 3:6] = 0.1, 0.02, -0.03  # landmark 1
+    out = HandGraph.extras((np.array([[0.9], [0.2]], np.float32), world), np.array([0, np.pi / 2], np.float32))
+    np.testing.assert_allclose(out["keypoints_3d"][:, 1], [[0.1, 0.02, -0.03], [-0.02, 0.1, -0.03]], atol=1e-7)
+    np.testing.assert_allclose(out["right_hand"], [0.9, 0.2])
+    assert {k: v.shape[1:] for k, v in out.items()} == HandGraph.extra_shapes
+
+
+def test_people_keeps_every_output_with_its_hand():
+    """Crops below the presence threshold go, the rest is sorted by detector score, extras included."""
+    n = 3
+    extras = {"right_hand": np.array([0.1, 0.2, 0.3], np.float32)}
+    place = {"centre": np.zeros((n, 2)), "side": np.ones(n), "rot": np.zeros(n)}
+    score, presence = np.array([0.6, 0.9, 0.8]), np.array([0.9, 0.1, 0.7])
+    out = host.people(score, np.zeros((n, 21, 3)), presence, extras, **place, size=224, threshold=0.5)
+    np.testing.assert_allclose(out["scores"], [0.8, 0.6])
+    np.testing.assert_allclose(out["right_hand"], [0.3, 0.1], rtol=1e-6)
 
 
 def test_roi_angle_is_90_radians():

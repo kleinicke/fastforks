@@ -15,7 +15,7 @@ import numpy as np
 from fastforks.pose._runner import Runner
 from fastforks.shared.tflite_parse import parse
 
-from .host import anchor_centres, decode, letterbox, project, rois, warp, weighted_nms
+from .host import anchor_centres, decode, letterbox, nobody, people, rois, warp, weighted_nms
 from .params import Params
 
 if TYPE_CHECKING:
@@ -72,36 +72,34 @@ class MlxLandmarker(Runner):
         found = decode(reg[0], cls[0], self.anchors, self.detector_size, self.keypoints, p.score_threshold)
         return weighted_nms(*found, self.nms_iou)
 
-    def landmarks(self, crops: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        """Raw landmarks `[N, K, 3]` (crop pixels) and presence scores `[N]` of crops `[N, 3, S, S]` in 0..1."""
+    def landmarks(self, crops: np.ndarray) -> tuple[np.ndarray, ...]:
+        """Raw landmarks `[N, K, 3]` (crop pixels), presence scores `[N]` of crops `[N, 3, S, S]`, `extras`' inputs."""
         raise NotImplementedError
+
+    @staticmethod
+    def extras(raw: tuple[np.ndarray, ...], rot: np.ndarray) -> dict[str, np.ndarray]:  # noqa: ARG004 - none here
+        """The `extra_shapes` outputs from `landmarks`' further ones and the crops' rotations."""
+        return {}
 
     def people(self, image: np.ndarray) -> dict[str, np.ndarray]:
         """The faces / hands in `image` `[1, 3, H, W]` with their landmarks."""
         p: Params = self.ctx.params
         score, box, kp = self.detect(image)
         if not len(score):
-            z = np.zeros(0, np.float32)
-            k = self.landmark_points
-            return {
-                "keypoints": z.reshape(0, k, 2),
-                "keypoint_scores": z.reshape(0, k),
-                "scores": z,
-                "boxes": z.reshape(0, 4),
-            }
+            return nobody(self.landmark_points, self.extra_shapes)
         centre, side, rot = rois(box, kp, (image.shape[-2], image.shape[-1]), **self.roi)  # ty: ignore[invalid-argument-type]
-        lm, presence = self.landmarks(warp(image, centre, side, rot, self.landmark_size))
-        keep = presence >= p.presence_threshold
-        pts = project(lm, centre, side, rot, self.landmark_size)[keep]
-        score, presence = score[keep], presence[keep]
-        order = np.argsort(-score, kind="stable")
-        pts, score, presence = pts[order], score[order], presence[order]
-        return {
-            "keypoints": pts,
-            "keypoint_scores": np.repeat(presence[:, None], pts.shape[1], 1),
-            "scores": score,
-            "boxes": np.concatenate([pts.min(1), pts.max(1)], -1),
-        }
+        lm, presence, *more = self.landmarks(warp(image, centre, side, rot, self.landmark_size))
+        return people(
+            score,
+            lm,
+            presence,
+            self.extras(tuple(more), rot),
+            centre=centre,
+            side=side,
+            rot=rot,
+            size=self.landmark_size,
+            threshold=p.presence_threshold,
+        )
 
     def estimate_batch(  # ty: ignore[invalid-method-override] - an array runner: NumPy in and out
         self, images: np.ndarray, boxes: list[np.ndarray]

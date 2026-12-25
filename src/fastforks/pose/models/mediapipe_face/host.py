@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import math
+from typing import TYPE_CHECKING
 
 import numpy as np
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 __all__ = ["anchor_centres", "decode", "letterbox", "project", "rois", "warp", "weighted_nms"]
 
@@ -170,3 +174,34 @@ def project(lm: np.ndarray, centre: np.ndarray, side: np.ndarray, rot: np.ndarra
     x = centre[:, None, 0] + c * d[..., 0] - s * d[..., 1]
     y = centre[:, None, 1] + s * d[..., 0] + c * d[..., 1]
     return np.stack([x, y], -1).astype(np.float32)
+
+
+def people(  # noqa: PLR0913 - the last step of both runners
+    score: np.ndarray,
+    lm: np.ndarray,
+    presence: np.ndarray,
+    extras: dict[str, np.ndarray],
+    *,
+    centre: np.ndarray,
+    side: np.ndarray,
+    rot: np.ndarray,
+    size: int,
+    threshold: float,
+) -> dict[str, np.ndarray]:
+    """The runner's outputs: the crops with a hand / face in them, by falling detector score; `extras` per crop."""
+    keep = np.flatnonzero(presence >= threshold)
+    keep = keep[np.argsort(-score[keep], kind="stable")]
+    pts = project(lm[keep], centre[keep], side[keep], rot[keep], size)
+    return {
+        "keypoints": pts,
+        "keypoint_scores": np.repeat(presence[keep, None], pts.shape[1], 1),
+        "scores": score[keep],
+        "boxes": np.concatenate([pts.min(1), pts.max(1)], -1),
+        **{name: v[keep] for name, v in extras.items()},
+    }
+
+
+def nobody(points: int, extra_shapes: Mapping[str, tuple[int, ...]]) -> dict[str, np.ndarray]:
+    """`people` without any."""
+    shapes = {"keypoints": (points, 2), "keypoint_scores": (points,), "scores": (), "boxes": (4,), **extra_shapes}
+    return {name: np.zeros((0, *shape), np.float32) for name, shape in shapes.items()}

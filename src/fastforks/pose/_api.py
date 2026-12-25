@@ -21,7 +21,7 @@ from fastforks._core.lazy import lazy
 from fastforks._core.model import Backend
 from fastforks._core.tasks import spec
 from fastforks._core.upload import to_device
-from fastforks.pose._runner import PEOPLE, MeshRunner, Pose3DRunner, TopDown
+from fastforks.pose._runner import PEOPLE, MeshRunner, TopDown
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -155,6 +155,30 @@ class PoseResult(Instances):
             }
             for box, score, kp, ks in zip(self.boxes.tolist(), self.scores.tolist(), kps, kss, strict=True)
         ]
+
+
+@dataclass(frozen=True, kw_only=True)
+class HandPoseResult(PoseResult):
+    """`PoseResult` of a hand model that also gives the hand's 3D shape and which hand it is (MediaPipe).
+
+    Attributes:
+        keypoints_3d: `[P, K, 3]` 3D keypoints in metres around the hand's own centre, with the camera's axes (x right,
+            y down, z forward). Where the hand is in front of the camera is not known.
+        right_hand: `[P]` probability that it is the person's right hand (in a mirrored selfie: the left one).
+    """
+
+    keypoints_3d: torch.Tensor
+    right_hand: torch.Tensor
+
+    _per_instance: ClassVar[tuple[str, ...]] = (*PoseResult._per_instance, "keypoints_3d", "right_hand")  # noqa: SLF001
+
+    def to_list(self) -> list[dict[str, Any]]:
+        """`PoseResult.to_list` with `keypoints_3d` (`{name: (x, y, z)}`) and `right_hand` per hand."""
+        rows = super().to_list()
+        for row, points, right in zip(rows, self.keypoints_3d.tolist(), self.right_hand.tolist(), strict=True):
+            row["keypoints_3d"] = {n: tuple(xyz) for n, xyz in zip(self.keypoint_names, points, strict=True)}
+            row["right_hand"] = right
+        return rows
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -314,8 +338,9 @@ class SOMAPoseResult(PoseMeshResult):
     )
 
 
-# the result class of a 3D model, by the label set of its keypoints
-_RESULTS_3D: dict[str, type[Pose3DResult]] = {
+# the result class of a model with outputs besides the 2D keypoints, by the label set of its keypoints
+_RESULTS: dict[str, type[PoseResult]] = {
+    "coco-wholebody-hand-21": HandPoseResult,
     "mhr-70": MHRPoseResult,
     "smpl-24": UncertainPose3DResult,
     "soma-77": SOMAPoseResult,
@@ -326,7 +351,7 @@ class PoseModel(core.Model):
     """A loaded pose estimator. Call it with an image (or a batch) and, for top-down models, the person boxes.
 
     3D models return `Pose3DResult`s: body mesh recovery ones `PoseMeshResult`s (`MHRPoseResult`, `SOMAPoseResult`),
-    NLF `UncertainPose3DResult`s.
+    NLF `UncertainPose3DResult`s; the MediaPipe hand model returns `HandPoseResult`s.
 
     `module()` (portable) is the network on person crops: RGB `[B, 3, h, w]` in `[0, 1]` at the network size (e.g.
     256x192) -> heatmaps `[B, K, h / 4, w / 4]`; the cropping and the keypoint decoding are not part of it. Mesh
@@ -345,7 +370,7 @@ class PoseModel(core.Model):
     _per_input = ("boxes", "intrinsics")
 
     _runner: Runner
-    _extra: Mapping[str, tuple[int, ...]]  # per-person shapes of the 3D outputs (`Pose3DRunner`), else empty
+    _extra: Mapping[str, tuple[int, ...]]  # per-person shapes of the outputs besides the keypoint ones
 
     def __init__(self, runner: Runner, backend: Backend, options: Mapping[str, Any]) -> None:
         """Wrap a runner (built by `load`)."""
@@ -353,9 +378,9 @@ class PoseModel(core.Model):
         names = self.variant.output_info["label_set"]
         self.keypoint_names = label_set(names)
         self.skeleton = SKELETONS[names]  # a new label set comes with its limbs
-        self._result_3d = _RESULTS_3D.get(names)  # and a new 3D model with its result class
+        self._result_type = _RESULTS[names] if runner.extra_shapes else PoseResult  # a new kind: with its class
         self.needs_boxes = runner.needs_boxes
-        self._extra = runner.extra_shapes if isinstance(runner, Pose3DRunner) else {}
+        self._extra = runner.extra_shapes
 
     def example_inputs(
         self, height: int | None = None, width: int | None = None, *, batch: int = 1
@@ -527,12 +552,10 @@ class PoseModel(core.Model):
             "backend": self.backend,
             "options": self.options,
         }
-        if not self._extra:
-            return PoseResult(**fields)
         fields |= {name: out[name] for name in self._extra}
         if isinstance(self._runner, MeshRunner):
             fields["faces"] = _copy(self._runner.faces)  # the result owns its arrays
-        return cast("type[Pose3DResult]", self._result_3d)(**fields)
+        return self._result_type(**fields)
 
 
 def _copy(boxes: Any) -> Any:  # noqa: ANN401 - tensor or array

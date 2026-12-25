@@ -553,7 +553,7 @@ Commercial use: yes.
 - Options: `score_threshold` = 0.5 (0.0 to 1.0), `presence_threshold` = 0.5 (0.0 to 1.0)
 - Kernel libraries: none (Not needed: two small depthwise-separable graphs (192 px palm detector, 224 px landmark net) run as CUDA graphs in the portable path. RTX 5060 Ti, 960 x 640 image with two hands: 2.5 ms per call, of which the palm net is 0.7 ms and the landmark net 0.7 ms for both hands; the rest is host-side pre- and post-processing. To be 10 % faster, a kernel build would need to cut the network time by almost 20 %, and its kernels already take 1 to 10 us each.)
 - Variants: `mediapipe-hand-landmarker`
-- Outputs: keypoints, keypoint_scores, boxes, scores; label_set: `coco-wholebody-hand-21`
+- Outputs: keypoints, keypoint_scores, boxes, scores, keypoints_3d, right_hand; label_set: `coco-wholebody-hand-21`
 - Input size: any H x W >= 32, padded to a multiple of 32
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `mediapipe-hand-landmarker` 3000x4000 (0.4 GiB peak allocated, 0.4 reserved)
 - no kernels: Not needed: two small depthwise-separable graphs (192 px palm detector, 224 px landmark net) run as CUDA graphs in the portable path. RTX 5060 Ti, 960 x 640 image with two hands: 2.5 ms per call, of which the palm net is 0.7 ms and the landmark net 0.7 ms for both hands; the rest is host-side pre- and post-processing. To be 10 % faster, a kernel build would need to cut the network time by almost 20 %, and its kernels already take 1 to 10 us each.
@@ -584,7 +584,7 @@ CPU, float32: max |diff| <= 0.2 vs the original. GPU, portable float16: mean |di
 ### Limitations
 
 - module() is the landmark network on crops (landmarks in crop pixels and the presence probability); detection, crops and projection stay outside the exported graph.
-- x, y only: the relative z, the metric world landmarks and the left / right handedness of the Tasks API are not returned.
+- keypoints_3d is the hand's shape around its own centre at an average hand's size: it does not say where the hand is in front of the camera. The relative z of the Tasks API is not returned.
 - One image per call (batch 1) and no tracking: every call runs the palm detector (the Tasks VIDEO mode reuses the previous frame's hands).
 
 </details>
@@ -1148,7 +1148,7 @@ Commercial status per variant: `yes` if the code and the weights licence both al
 | [`hrnet-w48`](#hrnet) | portable, kernels | Apache-2.0 | Apache-2.0 | coco, imagenet-1k | yes | keypoints, keypoint_scores, boxes, scores |
 | [`hrnet-w48-384`](#hrnet) | portable, kernels | Apache-2.0 | Apache-2.0 | coco, imagenet-1k | yes | keypoints, keypoint_scores, boxes, scores |
 | [`mediapipe-face-landmarker`](#mediapipe_face) | portable | Apache-2.0 | Apache-2.0 | unstated | yes | keypoints, keypoint_scores, boxes, scores |
-| [`mediapipe-hand-landmarker`](#mediapipe_hand) | portable | Apache-2.0 | Apache-2.0 | unstated | yes | keypoints, keypoint_scores, boxes, scores |
+| [`mediapipe-hand-landmarker`](#mediapipe_hand) | portable | Apache-2.0 | Apache-2.0 | unstated | yes | keypoints, keypoint_scores, boxes, scores, keypoints_3d, right_hand |
 | [`nlf-l`](#nlf) | portable, kernels | MIT AND BSD-3-Clause | LicenseRef-noncommercial | unstated | **no** (weights: LicenseRef-noncommercial) | keypoints, keypoint_scores, boxes, scores, keypoints_3d, translation, focal, keypoint_uncertainties |
 | [`retinaface-mobilenet0.25`](#retinaface) | portable, kernels | MIT | MIT | wider-face | yes | keypoints, keypoint_scores, boxes, scores |
 | [`retinaface-resnet50`](#retinaface) | portable, kernels | MIT | MIT | wider-face | yes | keypoints, keypoint_scores, boxes, scores |

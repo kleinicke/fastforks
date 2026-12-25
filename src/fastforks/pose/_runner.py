@@ -29,6 +29,7 @@ from __future__ import annotations
 import abc
 import platform
 import sys
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import numpy as np
@@ -140,6 +141,8 @@ class Runner(core.Runner):
     """Top-down: the call needs one box per person (one-stage families find the people themselves)."""
     takes_intrinsics: ClassVar[bool] = False
     """`__call__` also takes `intrinsics` `[3, 3]` (float32 pixels, on `ctx.device`): the image's camera."""
+    extra_shapes: Mapping[str, tuple[int, ...]] = MappingProxyType({})
+    """Per-person shape of every output of `__call__` besides the keypoint ones, `[P, *shape]`."""
 
     @abc.abstractmethod
     def __call__(self, image: torch.Tensor, boxes: torch.Tensor | None) -> dict[str, torch.Tensor]:
@@ -163,13 +166,8 @@ class Runner(core.Runner):
 class Pose3DRunner(Runner):
     """A top-down runner that also places each person in 3D.
 
-    `__call__` returns the keypoint outputs and one output per `extra_shapes` entry, `[P, *shape]`.
-
-    Attributes:
-        extra_shapes: Per-person shape of every further output.
+    `extra_shapes` names its 3D outputs (every such runner has some).
     """
-
-    extra_shapes: Mapping[str, tuple[int, ...]]
 
 
 class MeshRunner(Pose3DRunner):

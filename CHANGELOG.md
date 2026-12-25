@@ -115,6 +115,8 @@
 - CoTracker3 offline decides visibility as its authors' evaluation does (visibility x confidence > 0.6) and no longer hides many visible points: AJ 65.1 -> 67.9 and occlusion accuracy 88.3 -> 93.5 on ten DAVIS clips. The tracks are unchanged.
 - Live point tracking: `iter_video` of TAPNext and Track-On takes a camera or any iterator of images and returns the points of each frame as soon as it is there.
 - CoTracker3 in portable mode frees its GPU memory when the model is deleted, not at the next garbage collection.
+- `mediapipe-hand-landmarker` also returns each hand's 3D keypoints in metres (`keypoints_3d`) and the probability
+  that it is a right hand (`right_hand`), in a `HandPoseResult`.
 - Removed the 0.1.1 names that warned until 2026-12-15:
   - `load(model, options={...})`: pass options as keywords, `load(model, iters=16)`; `load(..., labels=)` is
     `class_names=`.
