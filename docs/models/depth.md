@@ -16,7 +16,7 @@ Best at their speed, fastest first:
   - Better at their speed, not for commercial use: [`unidepth-v2-vitl14`](#unidepth_v2) (62.2 ms, 0.0355).
 - Depth in metres, NYUv2 AbsRel: [`depth-anything-v2-metric-hypersim-s`](#depth_anything_v2) (4.8 ms, 0.1790), [`zoedepth-nk`](#zoedepth) (69.5 ms, 0.1189).
   - Better at their speed, not for commercial use: [`moge-2-vitb-normal`](#moge) (35.8 ms, 0.0917), [`moge-2-vitl-normal`](#moge) (70.8 ms, 0.0758).
-- Surface normals, NYUv2 mean angle (deg): [`lotus-normal-g-v1-1`](#lotus) (114.5 ms, 16.6).
+- Surface normals, NYUv2 mean angle (deg): [`marigold-normals-v1-1`](#marigold_normals) (109.2 ms, 16.4).
   - Better at their speed, not for commercial use: [`moge-2-vitb-normal`](#moge) (35.8 ms, 15.2), [`metric3d-vit-large`](#metric3d) (90.8 ms, 13.7).
 
 Depth in metres: `da3metric-large` needs the focal length (`intrinsics=`), `depth-anything-v2-metric-hypersim-*` are for rooms and `-vkitti-*` for streets. Videos without flicker: `video-depth-anything-*` (their time here is one image; a clip takes far less per frame). Filling in a sensor's depth map: `any2full-*`, `lingbot-depth`, `prompt-depth-anything-*`, `omni-dc`.
@@ -51,7 +51,7 @@ Depth in metres: `da3metric-large` needs the focal length (`intrinsics=`), `dept
 | [`lotus-normal-g-v1-1`](#lotus) | yes | – | 115, 3.0x | 2710, 0.7x |
 | [`marigold-depth-v1-1`](#marigold) | yes | 0.0561 | 188 | 2708 |
 | [`marigold-normals-lcm-v0-1`](#marigold_normals) | yes | – | 118, 2.4x | 2472, 0.68x |
-| [`marigold-normals-v1-1`](#marigold_normals) | yes | – | – | – |
+| [`marigold-normals-v1-1`](#marigold_normals) | yes | – | 109, 2.6x | 2408, 0.66x |
 | [`marigold-v2-depth`](#marigold_v2) | yes | 0.0386 | 3805 | 1838 |
 | [`metric3d-vit-large`](#metric3d) | no | 0.0546 | 90.8 | 1406 |
 | [`midas-dpt-beit-large-512`](#midas) | yes | 0.0487 | 50.2, 6.6x | 1100, 0.38x |
@@ -736,6 +736,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
+| `marigold-normals-v1-1` | synthetic (994x1482) | original<br>portable<br>kernels | 283<br>274<br>109 | 3441 / 3640<br>2646 / 2940<br>2220 / 2408 |
 | `marigold-normals-lcm-v0-1` | synthetic (994x1482) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 280<br>273<br>118<br>223<br>109 | 3441 / 3640<br>2665 / 3134<br>2345 / 2472<br>2348 / 2436<br>4220 / 4250 |
 
 <details><summary>Details</summary>
@@ -755,10 +756,12 @@ Commercial use: yes.
 - Input size: any H x W >= 1, resized or padded inside the model
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `marigold-normals-v1-1` not measured yet; `marigold-normals-lcm-v0-1` 3000x4000 (3.0 GiB peak allocated, 3.8 reserved)
 - `marigold-normals-lcm-v0-1` 994x1482, first call: portable + torch.compile 64 s (cold Inductor cache), TensorRT fp16 182 s (ONNX + engine).
+- `marigold-normals-v1-1` original 994x1482: the authors' float16 model option; diffusers v0.41.0 MarigoldNormalsPipeline, 1 step, CPU generator seed 2024
 - `marigold-normals-lcm-v0-1` original 994x1482: the authors' float16 model option; diffusers v0.41.0 MarigoldNormalsPipeline, 1 LCM step, CPU generator seed 2024
+- `marigold-normals-v1-1` load / first call: original 8.3 s / 0.892 s, portable 1.1 s / 0.767 s, kernels 1.34 s / 0.484 s
 - `marigold-normals-lcm-v0-1` load / first call: original 6.02 s / 2.856 s, portable 4.11 s / 0.617 s, kernels 8.22 s / 0.468 s
-- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
-- Speed and memory not measured for: `marigold-normals-v1-1`.
+- Protocol, `marigold-normals-v1-1`: first call, 15 warm-up, peak of all calls, median of 3 rounds x median of 5
+- Protocol, `marigold-normals-lcm-v0-1`: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
 ### Measured
 
@@ -766,10 +769,12 @@ Aligned depth scores fit scale and shift by least squares, in disparity space fo
 
 | variant | dataset | original fp32 | original fp16 | portable | portable fp32 | kernels | note |
 |---|---|---|---|---|---|---|---|
+| `marigold-normals-v1-1` | NYUv2 test normals, mean / median angle deg, % < 11.25 / < 30 deg | 16.38 / 9.18 / 58.76 / 83.44 | 16.38 / 9.18 / 58.77 / 83.44 | 16.38 / 9.18 / 58.76 / 83.44 | 16.38 / 9.18 / 58.76 / 83.44 | 16.38 / 9.18 / 58.76 / 83.44 |  |
+| `marigold-normals-v1-1` | iBims-1 normals, mean / median angle deg, % < 11.25 / < 30 deg | 16.82 / 7.63 / 66.26 / 82.83 | 16.82 / 7.62 / 66.27 / 82.82 | 16.82 / 7.62 / 66.27 / 82.83 | 16.82 / 7.63 / 66.26 / 82.83 | 16.82 / 7.63 / 66.27 / 82.83 |  |
 | `marigold-normals-lcm-v0-1` | NYUv2 test normals, mean / median angle deg, % < 11.25 / < 30 deg | 18.45 / 10.22 / 55.53 / 80.76 | 18.46 / 10.22 / 55.52 / 80.76 | 18.46 / 10.22 / 55.52 / 80.76 | 18.45 / 10.22 / 55.53 / 80.76 | 18.46 / 10.22 / 55.52 / 80.76 |  |
 | `marigold-normals-lcm-v0-1` | iBims-1 normals, mean / median angle deg, % < 11.25 / < 30 deg | 17.21 / 7.33 / 66.82 / 82.84 | 17.20 / 7.33 / 66.81 / 82.85 | 17.21 / 7.33 / 66.81 / 82.84 | 17.21 / 7.33 / 66.82 / 82.84 | 17.21 / 7.33 / 66.81 / 82.84 |  |
 
-Measured on NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 7cecd6cb, 2026-11-12.
+Measured on NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 3f8a7b88b / 7cecd6cb, 2026-11-12 to 2026-12-25.
 
 ### Parity
 

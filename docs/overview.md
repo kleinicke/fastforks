@@ -114,7 +114,7 @@ Best at their speed, fastest first:
   - Better at their speed, not for commercial use: [`unidepth-v2-vitl14`](models/depth.md#unidepth-v2) (62.2 ms, 0.0355).
 - Depth in metres, NYUv2 AbsRel: [`depth-anything-v2-metric-hypersim-s`](models/depth.md#depth-anything-v2) (4.8 ms, 0.1790), [`zoedepth-nk`](models/depth.md#zoedepth) (69.5 ms, 0.1189).
   - Better at their speed, not for commercial use: [`moge-2-vitb-normal`](models/depth.md#moge) (35.8 ms, 0.0917), [`moge-2-vitl-normal`](models/depth.md#moge) (70.8 ms, 0.0758).
-- Surface normals, NYUv2 mean angle (deg): [`lotus-normal-g-v1-1`](models/depth.md#lotus-normals) (114.5 ms, 16.6).
+- Surface normals, NYUv2 mean angle (deg): [`marigold-normals-v1-1`](models/depth.md#marigold-normals) (109.2 ms, 16.4).
   - Better at their speed, not for commercial use: [`moge-2-vitb-normal`](models/depth.md#moge) (35.8 ms, 15.2), [`metric3d-vit-large`](models/depth.md#metric3d-v2) (90.8 ms, 13.7).
 
 Depth in metres: `da3metric-large` needs the focal length (`intrinsics=`), `depth-anything-v2-metric-hypersim-*` are for rooms and `-vkitti-*` for streets. Videos without flicker: `video-depth-anything-*` (their time here is one image; a clip takes far less per frame). Filling in a sensor's depth map: `any2full-*`, `lingbot-depth`, `prompt-depth-anything-*`, `omni-dc`.
@@ -158,6 +158,7 @@ Depth in metres: `da3metric-large` needs the focal length (`intrinsics=`), `dept
 | [`moge-2-vitl-normal`](models/depth.md#moge) | no | 0.0357 | 170.7 (994x1482) | 136.5 | 70.8 | 2.4x vs original (994x1482) | 1316 |
 | [`sapiens2-normal-0.4b`](models/depth.md#sapiens2-normals) | unclear | – | – | 152.2 | 79.8 (2048x1536) | 1.9x vs portable | 1295 |
 | [`metric3d-vit-large`](models/depth.md#metric3d-v2) | no | 0.0546 | 438.5 (994x1482) | 165.2 | 90.8 | 1.8x vs portable | 1260 |
+| [`marigold-normals-v1-1`](models/depth.md#marigold-normals) | yes | – | 283.5 (994x1482) | 273.7 | 109.2 | 2.6x vs original (994x1482) | 2220 |
 | [`lotus-normal-d-v1-1`](models/depth.md#lotus-normals) | yes | – | 344.3 (994x1482) | 268.8 | 114.2 | 3.0x vs original (994x1482) | 2446 |
 | [`lotus-normal-g-v1-1`](models/depth.md#lotus-normals) | yes | – | 344.1 (994x1482) | 268.7 | 114.5 | 3.0x vs original (994x1482) | 2446 |
 | [`marigold-normals-lcm-v0-1`](models/depth.md#marigold-normals) | yes | – | 279.5 (994x1482) | 272.6 | 118.2 | 2.4x vs original (994x1482) | 2345 |
@@ -171,7 +172,6 @@ Depth in metres: `da3metric-large` needs the focal length (`intrinsics=`), `dept
 | [`depth-pro`](models/depth.md#depth-pro) | no | 0.0425 | 568.8 (994x1482) | 520.7 | 274.0 | 1.9x vs portable | 2221 |
 | [`depthfm-v1`](models/depth.md#depthfm) | yes | – | OOM (994x1482) | 4895.3 | 2167.5 | 2.3x vs portable | 3724 |
 | [`marigold-v2-depth`](models/depth.md#marigold-v2) | yes | 0.0386 | OOM (994x1482) | 4762.5 | 3804.8 | 1.3x vs portable | 1408 |
-| [`marigold-normals-v1-1`](models/depth.md#marigold-normals) | yes | – | – | – | – | – | – |
 
 ## Classification
 
