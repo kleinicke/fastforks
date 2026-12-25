@@ -630,7 +630,7 @@ Commercial use: yes.
 - Weights licence: Apache-2.0
 - Licence evidence: <https://github.com/open-mmlab/mmsegmentation/blob/c685fe6767c4cadf6b051983ca6208f1b9d1ccb8/README.md#license>
 - Training data: ImageNet-1k (ILSVRC 2012 classification), ADE20K (SceneParsing, 150 classes)
-- Kernel libraries: `cudnn_hacc`, `fvm_conv`, `fvm_extra`, `fvm_mb`, `fvm_r3`, `seg_up`, `torch_ln`, `dw_conv`, `torch_resize`
+- Kernel libraries: `cudnn_hacc`, `fvm_conv`, `seg_up`, `group_silu`, `torch_ln`, `dw_conv`, `torch_resize`
 - Variants: `segnext-mscan-t-ade20k`, `segnext-mscan-s-ade20k`, `segnext-mscan-b-ade20k`, `segnext-mscan-l-ade20k`
 - Outputs: logits; label_set: `ade20k-150`
 - Input size: any H x W >= 1, resized or padded inside the model

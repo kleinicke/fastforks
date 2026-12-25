@@ -189,7 +189,7 @@ Commercial use: yes.
 - Training data: MegaDepth (Internet photo collections with SfM / MVS depth) (Detector v2 and descriptors: MegaDepth (README training section, papers); DINOv2 (-G, frozen): LVD-142M (Meta).)
   - `dedode-v2-g`: MegaDepth (Internet photo collections with SfM / MVS depth), LVD-142M (DINOv2's curated web-image set, not released)
 - Options: `size` = 784 (>= 56), `max_keypoints` = 10000 (>= 1)
-- Kernel libraries: `dual_softmax`, `igev`, `cudnn_hacc`, `fvm_conv`, `dw_conv`, `torch_resize`, `flash_hacc`
+- Kernel libraries: `dual_softmax`, `loma_descriptor`, `igev`, `cudnn_hacc`, `fvm_conv`, `dw_conv`, `torch_resize`, `dpt_fused`, `torch_ln`, `flash_hacc`
 - Variants: `dedode-v2-b`, `dedode-v2-g`
 - Public TensorRT export is unavailable for `dedode-v2-b` (FP16 loses 2.54 pose AUC@5 points on MegaDepth; the fixed FP32 build is measured separately).
 - Public TensorRT export is unavailable for `dedode-v2-g` (the full fixed FP32 graph fails pose estimation on a pair that portable solves at 12.88 degrees. The validated descriptor-only FP32 build is measured separately).
@@ -333,7 +333,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/davnords/loma/blob/ecc947d44ddc9d50387e887bbedc743d65ffac00/README.md#license ; https://github.com/Parskatt/dad/blob/41b9e86a1a3ae52128485cc1094aa4952ef489ba/LICENSE ; https://github.com/Parskatt/DeDoDe/blob/6d156183f4dc84cd704ae779eebc8350995c5b06/README.md#license
 - Training data: MegaDepth (Internet photo collections with SfM / MVS depth) (Matcher: MegaDepth (paper); DaD: MegaDepth-based distillation (DaD paper); DeDoDe-G descriptor: MegaDepth; B, L, G and R include frozen DINOv2 (LVD-142M). B64 and B128 use VGG descriptors.)
 - Options: `cuda_graphs` = True (speed only), `max_keypoints` = 2048 (>= 1), `long_side` = 1024 (>= 16), `size` = 784 (>= 56)
-- Kernel libraries: `loma_descriptor`, `igev`, `cudnn_hacc`, `fvm_conv`, `seg_up`, `dpt_fused` (linux:sm_120), `torch_ln`, `flash_hacc`, `dw_conv`, `torch_resize`
+- Kernel libraries: `loma_descriptor`, `dual_softmax`, `igev`, `cudnn_hacc`, `fvm_conv`, `dpt_fused`, `torch_ln`, `flash_hacc`, `dw_conv`, `torch_resize`
 - Variants: `loma-b`, `loma-b64`, `loma-b128`, `loma-l`, `loma-g`, `loma-r`
 - Public TensorRT export is unavailable for `loma-b` (the bundled BF16 build reduces relative pose AUC@5 by 9.87 points on 50 MegaDepth pairs; use ONNX export and a separate engine build).
 - Outputs: keypoints1, keypoints2, pairs, scores
@@ -421,7 +421,7 @@ CPU, float32: max |diff| <= 0.011 vs the original. GPU, portable bfloat16 and ke
 
 - In PyTorch, B, G, L and R require a descriptor `size` divisible by 14. The resized detector grid must have at least 16 pixels per side and at least `max_keypoints` pixels in total.
 - With matching Linux RTX 5060 Ti profiles, `match_pairs` can replay the matcher for runs of at least 15 cached pairs at 512 or 1024 keypoints and 45 at 2048. B and R support all three counts, B64 and B128 support 512 and 1024, L only 512. Set `cuda_graphs=False` to disable this.
-- On Linux SM120 GPUs, the kernels backend runs the DINOv2 descriptor of B, G, L and R with shared fused transformer blocks. Rounding can change individual matches.
+- The kernels backend runs the DINOv2 descriptor of B, G, L and R with shared fused transformer blocks. Rounding can change individual matches.
 - The standalone B and L BF16 TensorRT engines at 768 x 1024 were compared on ten shifted photos. Minimum match precision within 2 px was 96.62% for B and 95.46% for L.
 - For LoMa-B at 768 x 1024 BF16, export ONNX and build TensorRT in a fresh process. On the first 50 calibrated MegaDepth pairs, AUC@5 was 64.16 portable, 62.97 with the separately built plan, and 54.30 with the bundled TensorRT export.
 - Sparse output: no dense warp. `result.matches()` gives the matched points for `estimate_pose`; `pairs` are the index pairs pycolmap / COLMAP databases take.
