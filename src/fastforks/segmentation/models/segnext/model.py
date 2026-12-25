@@ -7,9 +7,10 @@ Test-time protocol of the configs (mmseg `test_pipeline`, `SegDataPreProcessor` 
 
 `portable` runs the folded network (`net.fold`) as plain PyTorch, fp16 channels-last on CUDA with the depthwise strip
 convs in NCHW (PyTorch's native kernel). `kernels` runs every depthwise conv as one direct NHWC kernel (`fvm_conv`, the
-MLP's 3x3 with its GELU), the other convs on `cudnn_hacc` with their GELUs and residuals fused, the
-logits resize as one `seg_up` pass, and replays a CUDA graph per repeated network input shape. On Apple MLX both
-modes are `mlx_net`: the folded network written in `mlx.core` operations, its depthwise convs as Metal kernels.
+MLP's 3x3 with its GELU), the other convs on `cudnn_hacc` with their GELUs and residuals fused, each GroupNorm of the
+head with its ReLU in one pass (`group_norm_act`), the logits resize as one `seg_up` pass, and replays a CUDA graph per
+repeated network input shape. On Apple MLX both modes are `mlx_net`: the folded network written in `mlx.core`
+operations, its depthwise convs as Metal kernels.
 
 One deviation from upstream: the head's matrix factorisation starts from fixed bases (`net.Hamburger`), so the same
 image always gives the same logits; upstream draws random ones on every call.
@@ -27,11 +28,12 @@ from fastforks._core.checkpoint import load_strict
 from fastforks._core.half import tf32_matmul
 from fastforks._core.patch import override
 from fastforks._optimize import ops as fvm
-from fastforks.kernels import cudnn_hacc, fvm_conv
+from fastforks.kernels import cudnn_hacc, fvm_conv, group_silu
 from fastforks.segmentation._runner import Forward, Runner, scale
 from fastforks.segmentation.models.segnext import net as sn
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
+from fastforks.shared.group_norm import group_norm_act
 from fastforks.shared.seginfer import resize, target_size, upsample, upsample_argmax
 
 from .params import Params
@@ -142,15 +144,27 @@ def _mlp(self: sn.Mlp, x: torch.Tensor) -> torch.Tensor:
     return self.fc2(_dw(self.dwconv, self.fc1(x), act=fvm.GELU))
 
 
+def _conv_module(self: sn.ConvModule, x: torch.Tensor, res: torch.Tensor | None = None) -> torch.Tensor:
+    if not self.norm:
+        return cudnn_hacc.module_conv(self.conv, x, act=fvm.RELU)
+    return group_norm_act(self.gn, self.conv(x), fvm.RELU, res)
+
+
 def _prepare_kernels(net: sn.EncoderDecoder, device: torch.device) -> None:
-    """Route the blocks' depthwise convs through `fvm_conv` and all others through `cudnn_hacc`.
+    """Route the blocks' depthwise convs through `fvm_conv`, all others through `cudnn_hacc`, the head's GroupNorms.
 
     Raises:
-        KernelUnavailableError: No `fvm_conv` binary for this GPU / driver.
+        KernelUnavailableError: A library has no binary for this GPU / driver.
     """
     fvm_conv.load(device)
     cudnn_hacc.load(device)
+    group_silu.load(device)
     cudnn_hacc.route_convs(net.modules())
+    for m in net.decode_head.modules():
+        if isinstance(m, sn.ConvModule):
+            override(m, _conv_module)
+        elif isinstance(m, torch.nn.GroupNorm):
+            m.float()
     for m in net.backbone.modules():
         if isinstance(m, torch.nn.Conv2d) and m.groups == m.in_channels and m.in_channels % 8 == 0:
             conv: _Mod = m

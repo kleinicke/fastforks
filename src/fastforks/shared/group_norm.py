@@ -68,6 +68,27 @@ def group_norm_add_(norm: nn.GroupNorm, x: torch.Tensor, res: torch.Tensor) -> t
     return x
 
 
+def group_norm_act(norm: nn.GroupNorm, x: torch.Tensor, act: int = 0, res: torch.Tensor | None = None) -> torch.Tensor:
+    """`act(norm(x) + res)` of an fp16 CUDA map, channels-last, one pass behind `group_silu`'s float32 statistics.
+
+    `act`: an activation of `_optimize.conv_ops`. Float32 weights in `norm` save their conversion.
+    """
+    from fastforks._optimize import conv_ops  # noqa: PLC0415 - CUDA kernels only
+    from fastforks.kernels import group_silu  # noqa: PLC0415 - CUDA kernels only
+
+    x = x.contiguous(memory_format=torch.channels_last)
+    (n, c), g = x.shape[:2], norm.num_groups
+    mean, rstd = group_silu.group_stats(x, g, norm.eps).view(n, g, 1, 2).unbind(-1)
+    scale = rstd * norm.weight.float().view(g, -1)
+    shift = norm.bias.float() - (mean * scale).view(n, c)
+    out = torch.empty_like(x)
+    for i, a in enumerate(scale.view(n, c)):
+        one = slice(i, i + 1)
+        added = None if res is None else res[one]
+        conv_ops.epilogue(x[one], res=added, act=act, scale=a, shift=shift[i], out=out[one])
+    return out
+
+
 def fast_group_norms(net: nn.Module, *, always: bool = False) -> int:
     """Route every `nn.GroupNorm` of `net` through `group_norm` (`group_norm_stats` with `always`); the count."""
     n = 0

@@ -178,41 +178,41 @@ class MSCAN(nn.Module):
 
 
 class ConvModule(nn.Module):
-    """Mmcv `ConvModule` as the head uses it: 1 x 1 conv, optional GroupNorm (then no conv bias), optional ReLU."""
+    """Mmcv `ConvModule` as the head uses it: 1 x 1 conv, optional GroupNorm (then no conv bias), ReLU."""
 
-    def __init__(self, c_in: int, c_out: int, *, norm: bool = True, act: bool = True) -> None:
+    def __init__(self, c_in: int, c_out: int, *, norm: bool = True) -> None:
         """`c_in` -> `c_out` channels."""
         super().__init__()
         self.conv = nn.Conv2d(c_in, c_out, 1, bias=not norm)
         if norm:
             self.gn = nn.GroupNorm(GROUPS, c_out)
-        self.norm, self.act = norm, act
+        self.norm = norm
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        """Conv [-> GroupNorm] [-> ReLU]."""
+    def forward(self, x: torch.Tensor, res: torch.Tensor | None = None) -> torch.Tensor:
+        """Conv [-> GroupNorm] [+ `res`] -> ReLU."""
         x = self.conv(x)
         if self.norm:
             x = self.gn(x)
-        return F.relu(x) if self.act else x
+        return F.relu(x if res is None else x + res)
 
 
 def nmf(x: torch.Tensor, bases: torch.Tensor) -> torch.Tensor:
-    """Rank-`R` non-negative approximation of `x` `[B, D, N]` (>= 0) from start `bases` `[B, D, R]`: `[B, D, N]`.
+    """Rank-`R` non-negative approximation of `x` `[B, N, D]` (>= 0) from start `bases` `[B, D, R]`: `[B, N, D]`.
 
     Upstream `NMF2D` (`inv_t = 1`): softmax start coefficients, `NMF_STEPS` multiplicative updates of coefficients and
     bases, one more of the coefficients.
     """
     xt = x.transpose(1, 2)
-    coef = torch.softmax(xt @ bases, -1)
+    coef = torch.softmax(x @ bases, -1)
     for _ in range(NMF_STEPS):
-        coef = coef * (xt @ bases) / (coef @ (bases.transpose(1, 2) @ bases) + NMF_EPS)
-        bases = bases * (x @ coef) / (bases @ (coef.transpose(1, 2) @ coef) + NMF_EPS)
-    coef = coef * (xt @ bases) / (coef @ (bases.transpose(1, 2) @ bases) + NMF_EPS)
-    return bases @ coef.transpose(1, 2)
+        coef = coef * (x @ bases) / (coef @ (bases.transpose(1, 2) @ bases) + NMF_EPS)
+        bases = bases * (xt @ coef) / (bases @ (coef.transpose(1, 2) @ coef) + NMF_EPS)
+    coef = coef * (x @ bases) / (coef @ (bases.transpose(1, 2) @ bases) + NMF_EPS)
+    return coef @ bases.transpose(1, 2)
 
 
 class Hamburger(nn.Module):
-    """`relu(x + ham_out(nmf(relu(ham_in(x)))))`.
+    """`ham_out(nmf(ham_in(x)), x)`.
 
     `bases` holds the NMF start bases (uniform in `[0, 1)`, unit-norm columns) drawn once from `NMF_SEED`; upstream
     draws new ones on every call, so its logits change from run to run. The factorisation runs in float32 (its
@@ -224,19 +224,17 @@ class Hamburger(nn.Module):
     def __init__(self, c: int) -> None:
         """`c` channels."""
         super().__init__()
-        self.ham_in = ConvModule(c, c, norm=False, act=False)
-        self.ham_out = ConvModule(c, c, act=False)
+        self.ham_in = ConvModule(c, c, norm=False)
+        self.ham_out = ConvModule(c, c)
         start = torch.rand((1, c, NMF_RANK), generator=torch.Generator().manual_seed(NMF_SEED))
         self.register_buffer("bases", F.normalize(start, dim=1), persistent=False)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """`[B, C, H, W]` -> `[B, C, H, W]`."""
         b, c, h, w = x.shape
-        y = F.relu(self.ham_in(x)).float().reshape(b, c, h * w)
-        y = nmf(y, self.bases.float().expand(b, -1, -1)).reshape(b, c, h, w).to(x.dtype)
-        if not x.is_contiguous() and x.is_contiguous(memory_format=torch.channels_last):
-            y = y.contiguous(memory_format=torch.channels_last)
-        return F.relu(x + self.ham_out(y))
+        y = self.ham_in(x).float().permute(0, 2, 3, 1).reshape(b, h * w, c)  # no copy of a channels-last map
+        y = nmf(y, self.bases.float().expand(b, -1, -1)).to(x.dtype)
+        return self.ham_out(y.view(b, h, w, c).permute(0, 3, 1, 2), x)
 
 
 class LightHamHead(nn.Module):

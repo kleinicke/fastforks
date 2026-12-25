@@ -44,10 +44,11 @@ from fastforks._core.mlx_cast import to_run_dtype
 from fastforks._core.model import eager_in_compile
 from fastforks._core.patch import base_type, override
 from fastforks._core.upload import capture_uploads_active, retain_for_cuda_graph
-from fastforks._optimize.conv_ops import linear
+from fastforks._optimize.conv_ops import RELU, linear
 from fastforks.kernels import fvm_seg
 from fastforks.shared.activations import linear_relu as _linear_relu
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
+from fastforks.shared.group_norm import group_norm_act
 from fastforks.shared.sine_position import detr_position
 
 if TYPE_CHECKING:
@@ -437,23 +438,8 @@ def _identity(x: torch.Tensor) -> torch.Tensor:
     return x
 
 
-def _group_norm_cl(self: _Hf, x: torch.Tensor) -> torch.Tensor:
-    """GroupNorm (+ the ReLU that followed it) on a channels-last fp16 map, written channels-last.
-
-    `group_silu` statistics (float32 mean, rstd per sample and group), then native GroupNorm's float32 per-channel
-    affine `x * (rstd w) + (b - mean rstd w)` in one pass.
-    """
-    n, c = x.shape[:2]
-    g = self.num_groups
-    if not (x.is_cuda and x.dtype == torch.float16 and x.is_contiguous(memory_format=torch.channels_last)):
-        note_fallback("group_silu", "GroupNorm of a map that is not fp16 channels-last on CUDA")
-        y = F.group_norm(x, g, self.weight, self.bias, self.eps)
-        return y.relu_() if self.ff_relu else y
-    stats = self.ff_stats(x, g, self.eps).view(n, g, 2)
-    scale = stats[..., 1:] * self.ff_weight.view(g, -1)
-    shift = self.ff_bias - (stats[..., :1] * scale).view(n, c, 1, 1)
-    y = torch.addcmul(shift, x, scale.view(n, c, 1, 1), out=torch.empty_like(x))
-    return y.relu_() if self.ff_relu else y
+def _group_norm(self: _Hf, x: torch.Tensor) -> torch.Tensor:
+    return group_norm_act(self, x, self.ff_act)
 
 
 def _head_state(m: _Hf, last: int) -> None:
@@ -582,7 +568,7 @@ class _TaskToken(torch.nn.Module):
 
 
 def _group_norms_cl(model: _Hf, device: torch.device) -> None:
-    """Patch every affine GroupNorm inside a `Sequential` to `_group_norm_cl`, a ReLU right after it into the norm."""
+    """Every affine GroupNorm inside a `Sequential`, with the ReLU after it, as `group_norm_act`."""
     from fastforks.kernels import group_silu  # noqa: PLC0415 - loaded only for the cards that list it
 
     group_silu.load(device)
@@ -591,9 +577,7 @@ def _group_norms_cl(model: _Hf, device: torch.device) -> None:
             for i, gn in enumerate(m):
                 if isinstance(gn, torch.nn.GroupNorm) and gn.affine:
                     relu = i + 1 < len(m) and isinstance(m[i + 1], torch.nn.ReLU)
-                    _patch(gn, _group_norm_cl, ff_stats=group_silu.group_stats, ff_relu=relu)
-                    gn.register_buffer("ff_weight", gn.weight.detach().float(), persistent=False)
-                    gn.register_buffer("ff_bias", gn.bias.detach().float().view(1, -1, 1, 1), persistent=False)
+                    _patch(gn.float(), _group_norm, ff_act=RELU if relu else 0)
                     if relu:
                         m[i + 1] = torch.nn.Identity()
 
@@ -792,7 +776,7 @@ class MaskFormer(torch.nn.Module):
 
         `vit_gemm`: the MLP as an fc1 + exact GELU and an fc2 + residual GEMM. `swin_attn`: the 12 x 12 window
         attention with the bias and the shift mask in one kernel (the windows in grid order). `group_silu`:
-        channels-last GroupNorm (+ ReLU), `_group_norm_cl`. `cudnn_hacc`: the convs.
+        channels-last GroupNorm (+ ReLU), `group_norm_act`. `cudnn_hacc`: the convs.
         """
         if "group_silu" in libs:
             _group_norms_cl(self.model, device)

@@ -101,3 +101,23 @@ def test_group_norm_and_sum_in_one_pass(case):
         got = gn.group_norm_add_(norm, x, res)
     assert got is x
     torch.testing.assert_close(got.float(), want, rtol=1e-3, atol=1e-3)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("case", CASES)
+@pytest.mark.parametrize("layout", [torch.channels_last, torch.contiguous_format])
+@torch.inference_mode()
+def test_group_norm_with_sum_and_relu_in_one_pass(case, layout):
+    from fastforks._optimize.conv_ops import RELU  # noqa: PLC0415
+
+    b, c, g, h, w = case
+    norm = _norm(c, g, affine=True).cuda().half()
+    x, res = (t.half().contiguous(memory_format=layout) for t in torch.randn(2, b, c, h, w, device="cuda") * 3 + 1)
+    want = nn.functional.group_norm(x.float(), g, norm.weight.float(), norm.bias.float())
+    for got, exact in (
+        (gn.group_norm_act(norm, x), want),
+        (gn.group_norm_act(norm, x, RELU), want.relu()),
+        (gn.group_norm_act(norm, x, RELU, res), (want + res.float()).relu()),
+    ):
+        assert got.is_contiguous(memory_format=torch.channels_last)
+        torch.testing.assert_close(got.float(), exact, rtol=1e-3, atol=1e-3)
