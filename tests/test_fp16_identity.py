@@ -99,7 +99,7 @@ def test_float16_copy_is_bit_identical(ref, family, task, mode, tmp_path, monkey
                 selected = spec.fp16
             dest = folder / selected.name
             dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(locate(selected, group=family, env_var=WEIGHTS_PATH_ENV), dest)
+            dest.symlink_to(locate(selected, group=family, env_var=WEIGHTS_PATH_ENV).resolve())
             expected.append(dest.name)
         with monkeypatch.context() as mp:
             mp.setenv(WEIGHTS_PATH_ENV, str(folder))

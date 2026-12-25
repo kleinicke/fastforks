@@ -216,6 +216,28 @@ def test_repeated_texts_are_encoded_once(count, length, monkeypatch: pytest.Monk
     assert seen == texts + texts[::-1]
 
 
+def test_siglip_words_stay_in_host_memory(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The text tower gets the embeddings of transformers' token table, and its output is transformers'."""
+    transformers = pytest.importorskip("transformers")
+    from fastforks.retrieval.models.image_text import model as image_text  # noqa: PLC0415
+
+    size = {"hidden_size": 8, "intermediate_size": 16, "num_hidden_layers": 1, "num_attention_heads": 2}
+    text = {**size, "vocab_size": 50, "max_position_embeddings": 4, "projection_size": 8}
+    net = transformers.SiglipModel(
+        transformers.SiglipConfig(text_config=text, vision_config={**size, "image_size": 16, "patch_size": 8})
+    ).eval()
+    net.requires_grad_(requires_grad=False)
+    ids = torch.tensor([[7, 9, 1, 0], [9, 30, 7, 1]])
+    want = torch.nn.functional.normalize(net.get_text_features(input_ids=ids).pooler_output, dim=-1)
+    monkeypatch.setattr(image_text, "pretrained", lambda *_a, **_k: net)
+    monkeypatch.setattr(Portable, "_tokenizer", lambda self: setattr(self, "sigmoid", True))
+    monkeypatch.setattr(Portable, "rows", lambda _self, _texts: ids.tolist())
+    params = SimpleNamespace(open_clip=False, dim=8, context=4)
+    r = Portable(SimpleNamespace(params=params, device=torch.device("cpu"), torch_dtype=torch.float32))  # ty: ignore[invalid-argument-type]
+    assert r.net.text_model.embeddings.token_embedding.weight is None
+    torch.testing.assert_close(r.encode_text(["a", "b"]), want, rtol=0, atol=1e-6)
+
+
 def test_openclip_crop() -> None:
     assert [crop_start(n, open_clip=True) for n in range(8)] == [0, 0, 1, 2, 2, 2, 3, 4]
     assert [crop_start(n, open_clip=False) for n in range(8)] == [

@@ -21,13 +21,14 @@ from __future__ import annotations
 import sys
 from typing import TYPE_CHECKING, Any
 
+import numpy as np
 import torch
 import torch.nn.functional as F
 
 from fastforks._core.patch import override
 from fastforks._core.preprocess import resize_levels
 from fastforks._core.runner import host
-from fastforks._core.upload import device_tensor
+from fastforks._core.upload import device_tensor, to_device
 from fastforks.retrieval._runner import Forward, Runner, scale
 from fastforks.shared.cuda_graphs import GraphCache, graph_replay_allowed
 from fastforks.shared.seginfer import pretrained
@@ -65,8 +66,13 @@ class Portable(Texts, Runner):
             net = build(ctx)
         else:
             net = pretrained(ctx, config=0, weights=1)
-        self.net: Any = net.to(ctx.device, ctx.torch_dtype)
         self._tokenizer()
+        self.net: Any = net
+        if self.sigmoid:  # half of the weights: 256 000 words, of which a batch of texts reads a few hundred
+            words = self.net.text_model.embeddings.token_embedding
+            self.words = words.weight.detach().to(ctx.torch_dtype)  # stays in host memory
+            words.weight = None
+        self.net.to(ctx.device, ctx.torch_dtype)
         self._text_cache = TextCache[tuple[str, ...], torch.Tensor](ctx.device, size=4)
         self._long_text_cache = TextCache[tuple[str, ...], torch.Tensor](ctx.device, size=1)  # over TEXT_BATCH texts
         self.scale = float(self.net.logit_scale.exp())
@@ -103,8 +109,23 @@ class Portable(Texts, Runner):
         """
         return device_tensor(self.rows(texts), device=self.ctx.device)
 
-    def _text_features(self, ids: torch.Tensor) -> torch.Tensor:
-        return F.normalize(_tensor(self.net.get_text_features(input_ids=ids)).float(), dim=-1)
+    def _text_inputs(self, texts: list[str]) -> torch.Tensor:
+        """The text tower's input: `tokens` for CLIP, their embeddings `[N, L, C]` for SigLIP 2."""
+        if not self.sigmoid:
+            return self.tokens(texts)
+        ids, index = np.unique(self.rows(texts), return_inverse=True)
+        words = to_device(self.words[torch.from_numpy(ids)], self.ctx.device)
+        return F.embedding(device_tensor(index.reshape(len(texts), -1), device=self.ctx.device), words)
+
+    def _text_features(self, x: torch.Tensor) -> torch.Tensor:
+        """Unit embeddings of a batch of `_text_inputs`."""
+        if self.sigmoid:  # transformers' `SiglipTextModel.forward` after the token table
+            net = self.net.text_model
+            h = net.encoder(inputs_embeds=net.embeddings(inputs_embeds=x)).last_hidden_state
+            out = net.head(net.final_layer_norm(h)[:, -1])
+        else:
+            out = _tensor(self.net.get_text_features(input_ids=x))
+        return F.normalize(out.float(), dim=-1)
 
     @host  # tokenizer and a loop over text batches; the network call `_text_features` is compiled
     def encode_text(self, texts: list[str]) -> torch.Tensor:
@@ -117,7 +138,7 @@ class Portable(Texts, Runner):
 
     def _encode_texts(self, texts: tuple[str, ...]) -> torch.Tensor:
         groups = (list(texts[i : i + TEXT_BATCH]) for i in range(0, len(texts), TEXT_BATCH))
-        return torch.cat([self._text_features(self.tokens(group)) for group in groups])
+        return torch.cat([self._text_features(self._text_inputs(group)) for group in groups])
 
     def module(self) -> torch.nn.Module:
         """The image tower with its pre-processing: `[B, 3, H, W]` in `[0, 1]` -> descriptors `[B, dim]`."""
@@ -192,19 +213,20 @@ class Kernels(Portable):
         out = self.graphs.run((x.device, x.shape[0]), x) if x.is_cuda else None
         return self._descriptor(x) if out is None else out
 
-    def _text_features(self, ids: torch.Tensor) -> torch.Tensor:
+    def _text_features(self, x: torch.Tensor) -> torch.Tensor:
         """The text tower from one CUDA graph per batch size (eager without one).
 
         The texts are padded to the next of `_TEXT_LENGTHS` (the context at most); the tower is causal, so the end-token
         embedding of each text is the same.
         """
-        n, length = ids.shape
-        if not ids.is_cuda or length > self.ctx.params.context:
-            return super()._text_features(ids)
+        n, length = x.shape[:2]
+        if not x.is_cuda or length > self.ctx.params.context:
+            return super()._text_features(x)
         width = next(w for w in (*_TEXT_LENGTHS, self.ctx.params.context) if w >= length)
-        ids = F.pad(ids, (0, width - length))  # eager and replay run the same shapes (the same bits)
-        out = self.text_graphs.run((ids.device, n, width), ids) if graph_replay_allowed() else None
-        return super()._text_features(ids) if out is None else out
+        if width > length:  # token ids: SigLIP 2's texts have the context's length
+            x = F.pad(x, (0, width - length))  # eager and replay run the same shapes (the same bits)
+        out = self.text_graphs.run((x.device, n, width), x) if graph_replay_allowed() else None
+        return super()._text_features(x) if out is None else out
 
     def release_graphs(self) -> None:
         """Free the CUDA graphs and their memory pool."""
