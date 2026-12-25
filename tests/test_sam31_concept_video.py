@@ -80,6 +80,9 @@ def test_text_video_late_birth(device: str, mode: str) -> None:
             row, col = np.where(expected)
             box = [col.min() / 256, row.min() / 160, np.ptp(col) / 256, np.ptp(row) / 160]
             np.testing.assert_allclose(np.asarray(result.boxes_xywh[i]), box, atol=0.02, rtol=0)
+    for one, frame in zip(model.iter_concept_video(frames, text="circle"), results, strict=True):
+        for name in ("ids", "scores", "boxes_xywh", "masks"):
+            np.testing.assert_array_equal(np.asarray(getattr(one, name)), np.asarray(getattr(frame, name)))
     if device == "cuda" and mode == "kernels":
         short, _ = _circles(12, 6)
         assert all(r.ids.tolist() == [0] for r in model.concept_video(short, text="circle"))

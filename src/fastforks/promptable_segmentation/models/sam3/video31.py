@@ -18,7 +18,7 @@ from .params import DIM, GRID, history_frames
 from .video import LOW, MAX_PTRS, NO_OBJ, NUM_MASKMEM
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
+    from collections.abc import Callable, Iterable, Iterator
 
 
 # Bound per-frame activations independently of the object count. One mask batch
@@ -338,7 +338,7 @@ class MultiplexTracker:
             ptr = ptr.bfloat16()
         return memory, image, ptr
 
-    def run(  # noqa: PLR0913 - frame source, output callback and the alternative prompt kinds
+    def run(  # noqa: PLR0913 - frame source and the alternative prompt kinds
         self,
         frames: Iterable[tuple[list[torch.Tensor] | None, list[torch.Tensor]]],
         n_frames: int,
@@ -347,13 +347,12 @@ class MultiplexTracker:
         labels: torch.Tensor | None,
         mask: torch.Tensor | None,
         size: tuple[int, int],
-        emit: Callable[[int, torch.Tensor, torch.Tensor], None],
-    ) -> None:
-        """Use interactive features on frame zero and propagation features on every frame."""
+    ) -> Iterator[tuple[torch.Tensor, torch.Tensor]]:
+        """Use interactive features on frame zero and propagation features on every frame; `(low, score)` of each."""
         if n_frames == 1 and mask is None:
             initial, _ = next(iter(frames))
             low, _, obj = self.initial_points(_initial_features(initial), coords, labels, size, propagate=False)
-            emit(0, low, obj)
+            yield low, obj
             return
         model = self.m
         prompt = mask if mask is not None else coords
@@ -394,4 +393,4 @@ class MultiplexTracker:
                     del mem[t - NUM_MASKMEM + 1], images[t - NUM_MASKMEM + 1]
                 if t >= MAX_PTRS:
                     del ptrs[t - MAX_PTRS + 1]
-            emit(t, low, obj)
+            yield low, obj

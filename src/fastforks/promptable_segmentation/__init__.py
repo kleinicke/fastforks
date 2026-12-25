@@ -33,6 +33,9 @@ for frame in tracks:
         process_mask(object_id, mask)
 ```
 
+`iter_video` and `iter_concept_video` return the same results frame by frame while the tracker runs (long videos;
+`iter_video` also takes an iterator of images, such as a camera).
+
 INSID3 segments in a target image what reference masks mark in reference images (`InContextModelId`,
 `InContextSegmentationModel`, `InContextSegmentationResult`):
 

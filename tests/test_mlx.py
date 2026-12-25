@@ -2924,12 +2924,9 @@ def test_mlx_sam2_tracker_matches_torch(prompt, kf_weight, frames, monkeypatch):
     else:
         mask = torch.zeros(p, 1, s, s)
         mask[0, 0, 20:70, 30:90] = 1  # the second object's mask is empty: no object on frame 0
-    want = []
     with torch.no_grad():
-        video.Tracker(mods, pe, dec, no_mem, torch.float32, s).run(
-            iter(feats), frames, coords=coords, labels=labels, mask=mask, emit=lambda *a: want.append(a[1:]),
-            kf_weight=kf_weight,
-        )  # fmt: skip
+        run = video.Tracker(mods, pe, dec, no_mem, torch.float32, s).run
+        want = list(run(iter(feats), frames, coords=coords, labels=labels, mask=mask, kf_weight=kf_weight))
     prompts = mlx_heads.MlxPrompts(pe)
     tracker = mlx_video.MlxTracker(
         mods, _Sam2Frames(feats, no_mem), prompts, mlx_heads.MlxDecoder(dec, prompts.dense_pe), "float32", s
@@ -3064,11 +3061,8 @@ def test_mlx_sam3_tracker_matches_torch(prompt, dtype, frames, tol):
     else:
         n = 1 if prompt == "point" else 3
         coords, labels = torch.rand(2, n, 2) * 1008, torch.tensor([[1, 0, 1][:n], [1, 1, 0][:n]], dtype=torch.int32)
-    want: list[tuple[torch.Tensor, torch.Tensor]] = []
     with torch.no_grad():
-        video.Tracker(m, torch.float32).run(
-            iter(feats), frames, coords=coords, labels=labels, mask=mask, emit=lambda *a: want.append(a[1:])
-        )
+        want = list(video.Tracker(m, torch.float32).run(iter(feats), frames, coords=coords, labels=labels, mask=mask))
 
     raw = {k: mx.array(v.numpy()) for k, v in m.state_dict().items()}
     pos = sam3.grid_position_encoding(sam3.GRID, sam3.GRID).flatten(2).transpose(1, 2)

@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import functools
+import itertools
 import numbers
 import warnings
+from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal, TypeAlias, cast, overload
 
@@ -23,6 +25,7 @@ from fastforks._core.model import Backend, Dtype, ModeArg
 from fastforks._core.outputs import MapOutputs, NumpyOutputs
 from fastforks._core.upload import device_tensor
 from fastforks.promptable_segmentation._runner import StoredVideoFrames
+from fastforks.shared.frame_prefetch import Arriving, stepped
 
 if TYPE_CHECKING:
     import os
@@ -62,6 +65,7 @@ ConceptModelId = Literal["clipseg", "clipseg@1", "sam3", "sam3@1", "sam3.1", "sa
 """Ids of the concept models (text / exemplar prompts): `load` returns a `ConceptSegmentationModel` for them."""
 InContextModelId = Literal["insid3-vitl16", "insid3-vitl16@1"]
 """Ids of the in-context models (reference images + masks): `load` returns an `InContextSegmentationModel` for them."""
+_LONG_VIDEO = 16  # frames from which the trackers do not depend on the length of a video (their pointer window)
 _MULTIMASK = 3  # candidate masks per prompt of SAM / SAM 2 with multimask_output (num_multimask_outputs)
 MAX_EXEMPLARS = 256  # fixed: exemplar boxes per call (the box tokens, ROI pooling and attention grow with N)
 
@@ -438,10 +442,6 @@ class PromptableSegmentationModel(core.Model):
             maps["masks"], maps["iou_scores"], maps["pred_masks"], self.variant.ref, self.backend, self.options
         )
 
-    def get_video_embeddings(
-        self,
-        frames: VideoLike,
-        *,
     def _predict(
         self, features: dict[str, Any], size: tuple[int, int], prompts: Mapping[str, Any], *, multimask: bool
     ) -> dict[str, Any]:
@@ -458,6 +458,10 @@ class PromptableSegmentationModel(core.Model):
         outs = self._steps(decode, (p, *size), -(-p // groups))
         return outs[0] if len(outs) == 1 else {k: arrays.cat([o[k] for o in outs]) for k in outs[0]}
 
+    def get_video_embeddings(
+        self,
+        frames: VideoLike,
+        *,
         prompts: Literal["spatial", "text"] = "spatial",
     ) -> VideoEmbeddings:
         """Encode a SAM 2, SAM 3 or SAM 3.1 clip once for repeated video prompts.
@@ -547,16 +551,87 @@ class PromptableSegmentationModel(core.Model):
             InputError: The model does not track video, an empty or mixed-size video, or missing / inconsistent
                 prompts.
         """
+        (frame, n, size), prompts, batched = self._video_call(
+            frames, points=input_points, labels=input_labels, boxes=input_boxes, masks=input_masks
+        )
+        with self._session():
+            out = self._runner.track(frame, n, size, **prompts)
+        return self._video_result(out if batched else {k: v[:, 0] for k, v in out.items()})
+
+    def iter_video(
+        self,
+        frames: VideoLike | VideoEmbeddings | Iterator[ImageLike],
+        *,
+        input_points: PromptLike | None = None,
+        input_labels: PromptLike | None = None,
+        input_boxes: PromptLike | None = None,
+        input_masks: PromptLike | None = None,
+    ) -> Iterator[VideoSegmentationResult]:
+        """`video`, one result per frame while it runs: for long videos and live input.
+
+        ```python
+        for r in model.iter_video(camera(), input_boxes=[[425, 600, 700, 875]]):
+            show(r.masks)  # [P, H, W] of the next frame
+        ```
+
+        Args:
+            frames: As `video`, or an iterator of images: read one ahead, in a worker thread, until it ends.
+            input_points: As `video`, on the first frame.
+            input_labels: As `video`.
+            input_boxes: As `video`.
+            input_masks: As `video`.
+
+        Returns:
+            An iterator of each frame's `VideoSegmentationResult`, whose fields have no `T`. On CUDA a result comes
+            two frames after its frame. The model can be used for other calls in between.
+
+        Raises:
+            InputError: As `video`.
+        """
+        if isinstance(frames, Iterator):
+            first = list(itertools.islice(frames, _LONG_VIDEO))
+            known = len(first) < _LONG_VIDEO or not self._runner.streams_video
+            frames = [*first, *frames] if known else cast("Any", Arriving(itertools.chain(first, frames)))
+        (frame, n, size), prompts, batched = self._video_call(
+            frames, points=input_points, labels=input_labels, boxes=input_boxes, masks=input_masks
+        )
+        rows = self._runner.track_frames(frame, n, size, **prompts)
+        if self._runner.streams_video:
+            from fastforks.shared.host_copies import host_frames  # noqa: PLC0415 - it imports torch
+
+            rows = host_frames(rows)
+        return (
+            self._video_result(row if batched else {k: v[0] for k, v in row.items()})
+            for row in stepped(rows, self._session)
+        )
+
+    def _video_result(self, out: dict[str, Any]) -> VideoSegmentationResult:
+        result = VideoSegmentationResult(
+            out["masks"], out["pred_masks"], out["object_score_logits"], self.variant.ref, self.backend, self.options
+        )
+        return self._finish(result, arrays.get_outputs())
+
+    def _video_call(
+        self,
+        frames: VideoLike | VideoEmbeddings,
+        *,
+        points: PromptLike | None,
+        labels: PromptLike | None,
+        boxes: PromptLike | None,
+        masks: PromptLike | None,
+    ) -> tuple[tuple[Callable[[int], torch.Tensor], int, tuple[int, int]], dict[str, Any], bool]:
+        """The checked arguments of `Runner.track`: the video, its prompts, and whether they have a `P`."""
         if not self._runner.video:
             msg = f"{self.variant.ref} does not track video"
             raise InputError(msg)
-        frame, n, size = self._video_frames(frames)
-
-        if input_masks is not None:
-            if any(v is not None for v in (input_points, input_labels, input_boxes)):
+        video = self._video_frames(frames)
+        size = video[2]
+        given: dict[str, Any] = {}
+        if masks is not None:
+            if any(v is not None for v in (points, labels, boxes)):
                 msg = "video takes input_masks or input_points / input_boxes, not both"
                 raise InputError(msg)
-            m = self._numeric("input_masks", input_masks, "float32", keep_bytes=True)
+            m = self._numeric("input_masks", masks, "float32", keep_bytes=True)
             batched = m.ndim == 3  # noqa: PLR2004 - [P, H, W]
             if m.ndim not in {2, 3} or tuple(m.shape[-2:]) != size:
                 msg = f"input_masks must be [P, H, W] (or [H, W]) at the frame size {size}, got {tuple(m.shape)}"
@@ -564,35 +639,18 @@ class PromptableSegmentationModel(core.Model):
             m = m if batched else m[None]
             if self._device is arrays.HOST:
                 binary = m.astype(np.bool_, copy=False)
-                prompts = {"input_masks": binary if self._runner.compact_video_masks else binary.astype(np.float32)}
+                given["input_masks"] = binary if self._runner.compact_video_masks else binary.astype(np.float32)
             else:
-                prompts = {"input_masks": m}
+                given["input_masks"] = m.to(self._device).ne(0)
         else:
-            given = {"input_points": input_points, "input_labels": input_labels, "input_boxes": input_boxes}
+            prompts = {"input_points": points, "input_labels": labels, "input_boxes": boxes}
             kinds = self._runner.video_prompts or self.prompts
-            prompts, batched = self._prompts({k: v for k, v in given.items() if v is not None}, kinds)
-        if next(iter(prompts.values())).shape[0] == 0:
+            given, batched = self._prompts({k: v for k, v in prompts.items() if v is not None}, kinds)
+            _check_points_in_image(given, size)
+        if next(iter(given.values())).shape[0] == 0:
             msg = "video needs at least one object prompt"
             raise InputError(msg)
-        with self._session():
-            if input_masks is not None and self._device is not arrays.HOST:
-                out = self._runner.track_tensor_masks(frame, n, size, prompts["input_masks"])
-            else:
-                out = self._runner.track(
-                    frame,
-                    n,
-                    size,
-                    points=prompts.get("input_points"),
-                    labels=prompts.get("input_labels"),
-                    boxes=prompts.get("input_boxes"),
-                    masks=prompts.get("input_masks"),
-                )
-        if not batched:
-            out = {k: v[:, 0] for k, v in out.items()}
-        result = VideoSegmentationResult(
-            out["masks"], out["pred_masks"], out["object_score_logits"], self.variant.ref, self.backend, self.options
-        )
-        return self._finish(result, arrays.get_outputs())
+        return video, {k: given.get(f"input_{k}") for k in ("points", "labels", "boxes", "masks")}, batched
 
     def _concept(
         self,
@@ -823,7 +881,31 @@ class ConceptSegmentationModel(PromptableSegmentationModel):
 
         SAM 3.1 on PyTorch supports this operation. Each frame has its own set of confirmed IDs.
         max_objects limits the number of simultaneous tracks and defaults to the released predictor's capacity.
+
+        The masks of all frames stay in memory; `iter_concept_video` returns them frame by frame.
         """
+        rows = self._concept_rows(frames, text, max_objects)
+        kind = arrays.get_outputs()
+        with self._session():
+            return tuple(arrays.convert(ConceptVideoFrame(**row), kind) for row in rows)
+
+    def iter_concept_video(
+        self,
+        frames: VideoLike | VideoEmbeddings,
+        *,
+        text: str,
+        max_objects: int = 16,
+    ) -> Iterator[ConceptVideoFrame]:
+        """`concept_video`, each frame's instances as soon as they are confirmed (15 frames later), for long clips.
+
+        The model can be used for other calls while the iterator is open.
+        """
+        rows = stepped(self._concept_rows(frames, text, max_objects), self._session)
+        return (arrays.convert(ConceptVideoFrame(**row), arrays.get_outputs()) for row in rows)
+
+    def _concept_rows(
+        self, frames: VideoLike | VideoEmbeddings, text: str, max_objects: int
+    ) -> Iterator[dict[str, torch.Tensor]]:
         if not self._runner.text_video:
             msg = f"{self.variant.ref} on {self.backend} does not support text-prompted video"
             raise InputError(msg)
@@ -834,12 +916,7 @@ class ConceptSegmentationModel(PromptableSegmentationModel):
             msg = "max_objects must be a positive integer"
             raise InputError(msg)
         frame, n, size = self._video_frames(frames, text=True)
-        kind = arrays.get_outputs()
-        with self._session():
-            return tuple(
-                arrays.convert(ConceptVideoFrame(**row), kind)
-                for row in self._runner.track_concept(frame, n, size, text, max_objects)
-            )
+        return self._runner.track_concept(frame, n, size, text, max_objects)
 
     def example_inputs(
         self, height: int | None = None, width: int | None = None, *, batch: int = 1

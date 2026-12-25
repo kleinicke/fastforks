@@ -85,10 +85,8 @@ def test_tracking_keeps_pointer_history_without_old_encoded_maps(monkeypatch) ->
     monkeypatch.setattr(tracker, "condition", condition)
     monkeypatch.setattr(video, "fill_holes", lambda x: x)
     frames = [{k: torch.full((1, 1, 2, 2), float(t)) for k in ("image_embed", "feat_s0", "feat_s1")} for t in range(36)]
-    seen = []
-    tracker.run(frames, len(frames), coords=torch.zeros(1, 1, 2), labels=torch.ones(1, 1), mask=None,
-                emit=lambda t, _mask, _obj: seen.append(t))  # fmt: skip
-    assert seen == list(range(36))
+    steps = tracker.run(frames, len(frames), coords=torch.zeros(1, 1, 2), labels=torch.ones(1, 1), mask=None)
+    assert sum(1 for _ in steps) == len(frames)
 
 
 def _masks(*boxes: tuple[int, int, int, int]) -> torch.Tensor:
@@ -195,6 +193,34 @@ def test_track_device_memory_is_bounded(mode: str) -> None:
         assert r.masks.shape == (n, 720, 1280)
         del r
     assert peaks[1] - peaks[0] < 4 * 2**20, peaks
+
+
+@pytest.mark.slow
+@pytest.mark.model
+@pytest.mark.gpu
+@pytest.mark.parametrize("ref", ["sam2.1-hiera-tiny", "sam3", "sam3.1"])
+def test_iter_video_matches_video(ref: str) -> None:
+    """Frame by frame, from a list or a generator, with another call in between: the masks of `video`."""
+    if not torch.cuda.is_available():
+        pytest.skip("needs a CUDA GPU")
+    card, variant = registry.resolve("promptable_segmentation", ref)
+    try:
+        registry.weights(card, variant, allow_download=False)
+    except WeightsError as e:
+        pytest.skip(f"{ref}: weights not available locally: {e}")
+    m = promptable_segmentation.load(ref, device="cuda")
+    frames, box = clip(20), clip_prompts()["video_box_"]
+    want = m.video(frames, **box)
+    for given in (frames, iter(frames)):
+        n = 0
+        for t, r in enumerate(m.iter_video(given, **box)):
+            assert r.masks.device.type == "cpu"
+            for name in ("masks", "pred_masks", "object_score_logits"):
+                assert torch.equal(getattr(r, name), getattr(want, name)[t]), (name, t)
+            if t == 3:
+                m.video(frames[:3], **box)
+            n += 1
+        assert n == len(frames)
 
 
 # SAM 3 tracker: `tools/golden/sam3_video.py` (transformers Sam3TrackerVideoModel, CPU float32); its own golden file,

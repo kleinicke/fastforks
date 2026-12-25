@@ -26,7 +26,7 @@ from fastforks.promptable_segmentation._runner import Forward, Runner, StoredVid
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
 from fastforks.shared.frame_prefetch import prefetch_tensors
-from fastforks.shared.host_copies import HostCopies, store_frames
+from fastforks.shared.host_copies import store_frames
 from fastforks.shared.sam2.net.hieradet import Hiera
 from fastforks.shared.sam2.net.image_encoder import FpnNeck, ImageEncoder
 from fastforks.shared.sam2.net.mask_decoder import MaskDecoder
@@ -156,7 +156,7 @@ class _Sam2(Runner):
     batch = 1
     Params = Params
     low_res_clamp = LOGIT_CLAMP
-    video = True
+    video = streams_video = True
     net: Sam2Image
     no_mem: torch.Tensor  # [256] float32 on the device
     _video: Tracker | None = None
@@ -287,7 +287,7 @@ class _Sam2(Runner):
         return store_frames(map(_pack_frame, levels), n_frames, self.ctx.device)
 
     @host
-    def track(  # noqa: PLR0913 - one argument per prompt kind
+    def track_frames(  # noqa: PLR0913 - one argument per prompt kind
         self,
         frames: Callable[[int], torch.Tensor],
         n_frames: int,
@@ -297,7 +297,7 @@ class _Sam2(Runner):
         labels: torch.Tensor | None,
         boxes: torch.Tensor | None,
         masks: torch.Tensor | None,
-    ) -> dict[str, torch.Tensor]:
+    ) -> Iterator[dict[str, torch.Tensor]]:
         """Upstream `SAM2VideoPredictor`: frame 0 prompts, then `propagate_in_video` (`video.py`; option `samurai`)."""
         tracker, s = self._tracker(), self.ctx.params.image_size
         coords = labs = mask = None
@@ -306,32 +306,20 @@ class _Sam2(Runner):
             if mask.shape[-2:] != (s, s):
                 mask = F.interpolate(mask, (s, s), mode="bilinear", align_corners=False, antialias=True)
                 mask = (mask >= 0.5).float()  # noqa: PLR2004 - upstream add_new_mask
-            p = mask.shape[0]
         else:
             pts = self._points(size, points, labels, boxes)
             if pts is None:
                 msg = "SAM 2 video: no point / box prompt"
                 raise ValueError(msg)
             coords, labs = pts[0], pts[1].int()
-            p = coords.shape[0]
-        # On the CPU, filled frame by frame (as the original's offloaded state): device memory stays bounded by the
-        # memory bank instead of growing with the video length x resolution.
-        out = {
-            "masks": torch.empty(n_frames, p, *size, dtype=torch.bool),
-            "pred_masks": torch.empty(n_frames, p, *self.mask_size),
-            "object_score_logits": torch.empty(n_frames, p),
-        }
-
-        host = HostCopies(out)  # no host sync per frame
-
-        def emit(t: int, low: torch.Tensor, obj: torch.Tensor) -> None:
-            host.put(t, masks=self.upsample(low, size)[:, 0] > 0, pred_masks=low[:, 0], object_score_logits=obj[:, 0])
-
-        feats = self._video_features(frames, n_frames)
         kf = self.ctx.params.kf_score_weight if self.ctx.params.samurai else None
-        tracker.run(feats, n_frames, coords=coords, labels=labs, mask=mask, emit=emit, kf_weight=kf)
-        host.flush()
-        return out
+        feats = self._video_features(frames, n_frames)
+        for low, obj in tracker.run(feats, n_frames, coords=coords, labels=labs, mask=mask, kf_weight=kf):
+            yield {
+                "masks": self.binary_masks(low, size)[:, 0],
+                "pred_masks": low[:, 0],
+                "object_score_logits": obj[:, 0],
+            }
 
 
 class Portable(_Sam2):

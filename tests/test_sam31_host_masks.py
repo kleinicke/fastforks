@@ -57,12 +57,15 @@ def test_sparse_supplied_logits_match_both_antialias_passes(h: int, w: int, obje
     assert _sparse_supplied_logits(torch.ones(3, 1, 5, 7, dtype=torch.bool)) is None
 
 
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
 @pytest.mark.parametrize("objects", [0, 1, 5])
-def test_session_masks_pack_in_groups(objects: int, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_session_masks_pack_in_groups(objects: int, device: str, monkeypatch: pytest.MonkeyPatch) -> None:
     """An incomplete final group and padding bits must not shift object or pixel indices."""
+    if device == "cuda" and not torch.cuda.is_available():
+        pytest.skip("needs CUDA")
     size = 27, 35
-    logits = torch.randint(-1, 2, (objects, 1, 11, 9)).half().transpose(-1, -2)
+    logits = torch.randint(-1, 2, (objects, 1, 11, 9), device=device).half().transpose(-1, -2)
     monkeypatch.setattr(sam3_model, "_MASK_RESIZE_PIXELS", 2 * size[0] * size[1])
     expected = F.interpolate(logits.float(), size, mode="bilinear", align_corners=False)
     packed = sam3_model.Portable.session_masks(logits, size)
-    np.testing.assert_array_equal(packed, np.packbits((expected[:, 0] > 0).numpy(), axis=-1))
+    np.testing.assert_array_equal(packed, np.packbits((expected[:, 0] > 0).cpu().numpy(), axis=-1))
