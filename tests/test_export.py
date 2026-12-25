@@ -17,6 +17,7 @@ import pytest
 import torch
 from torch._subclasses.fake_tensor import FakeTensorMode
 
+import fastforks
 from fastforks import Backend
 from fastforks._core import model as core_model
 from fastforks._core import registry
@@ -919,9 +920,28 @@ def test_fixed_size_vit_export(tmp_path):
     torch.testing.assert_close(torch.from_numpy(got), want, rtol=1e-3, atol=1e-4)
 
 
-@pytest.mark.parametrize("nan", [False, True])
-def test_tensorrt_engine_all_nan_is_removed(tmp_path, monkeypatch, nan):
-    """An engine whose output is NaN everywhere (a TensorRT fusion bug, MVSAnywhere) is removed with a clear error."""
+@pytest.mark.slow  # ~10 s
+@_needs_onnx
+def test_onnx_batch_range(tmp_path):
+    """`batch=(min, max)` frees the batch axis: one file for each number of images."""
+    ort, torchvision = pytest.importorskip("onnxruntime"), pytest.importorskip("torchvision")
+    torch.save(torchvision.models.resnet18().state_dict(), weights := tmp_path / "resnet18.pth")
+    model = fastforks.load("resnet18.tv_in1k", mode="portable", device="cpu", weights=weights)
+    path = model.export_onnx(tmp_path / "m.onnx", 64, 64, batch=(1, 16))
+    session = ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
+    for batch in (1, 3, 16):
+        (x,) = model.example_inputs(64, 64, batch=batch)
+        with torch.no_grad():
+            want = model.module()(x)
+        (got,) = session.run(None, {"image": x.numpy()})
+        torch.testing.assert_close(torch.from_numpy(got), want, rtol=1e-3, atol=1e-3)
+    with pytest.raises(InputError, match="min < max"):
+        model.export_onnx(tmp_path / "m.onnx", 64, 64, batch=(4, 4))
+
+
+@pytest.mark.parametrize("factor", [1.0, 1.5, torch.nan])
+def test_tensorrt_engine_is_compared_with_pytorch(tmp_path, monkeypatch, caplog, factor):
+    """An engine whose output is NaN everywhere (a TensorRT fusion bug, MVSAnywhere) is removed; wrong values warn."""
     from fastforks._core import export  # noqa: PLC0415
 
     class Engine:
@@ -929,17 +949,21 @@ def test_tensorrt_engine_all_nan_is_removed(tmp_path, monkeypatch, nan):
             assert device == torch.device("cpu")
 
         def run(self, x):
-            return {"depth": torch.full_like(x, torch.nan if nan else 1.0), "mask": torch.ones(1, dtype=torch.bool)}
+            return {"depth": torch.ones_like(x) * factor, "mask": torch.ones(1, dtype=torch.bool)}
 
     monkeypatch.setattr(export, "TensorRTEngine", Engine)
     path = tmp_path / "m.engine"
     path.write_bytes(b"plan")
     model = SimpleNamespace(
-        example_inputs=lambda h, w, *, batch: (torch.zeros(batch, 3, h, w),), variant=SimpleNamespace(ref="m@1")
+        example_inputs=lambda h, w, *, batch: (torch.zeros(batch, 3, h, w),),
+        module=lambda: lambda x: {"depth": torch.ones_like(x), "mask": torch.ones(1, dtype=torch.bool)},
+        variant=SimpleNamespace(ref="m@1"),
+        card=SimpleNamespace(task="depth"),
     )
-    if not nan:
+    if factor == factor:  # noqa: PLR0124 - not NaN
         export._check_engine(model, path, 8, 8, 1)
         assert path.exists()
+        assert ("m@1: the TensorRT engine" in caplog.text) is (factor != 1)
         return
     with pytest.raises(BackendUnavailableError, match=r"m@1: the TensorRT engine outputs NaN everywhere \('depth'\)"):
         export._check_engine(model, path, 8, 8, 1)

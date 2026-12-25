@@ -60,7 +60,7 @@ def test_dynamic_onnx_fixed_graph_is_refused_and_removed(tmp_path: Path, *, run:
     """R2-17: a graph whose image input has fixed H / W is not dynamic (also checked for the TensorRT path)."""
     path = _onnx_file(tmp_path / "m.onnx", [1, 3, 32, 32])
     with pytest.raises(InputError, match="not dynamic"):
-        export._check_dynamic_onnx(_stub_model(), path, ((32, 32), (64, 64)), 1, run=run)
+        export._check_dynamic_onnx(_stub_model(), path, [(1, 32, 32), (1, 64, 64)], (2, 3), run=run)
     assert not path.exists()
 
 
@@ -68,13 +68,13 @@ def test_dynamic_onnx_run_at_the_corners(tmp_path: Path) -> None:
     """R2-16: a dynamic graph runs at the corners of its range; one that fails there is removed."""
     pytest.importorskip("onnxruntime")
     good = _onnx_file(tmp_path / "good.onnx", ["b", 3, "h", "w"])
-    export._check_dynamic_onnx(_stub_model(), good, ((32, 32), (64, 96)), 1, run=True)
+    export._check_dynamic_onnx(_stub_model(), good, [(1, 32, 32), (1, 64, 96)], (2, 3), run=True)
     assert good.exists()
     bad = _onnx_file(tmp_path / "bad.onnx", ["b", 3, "h", "w"], reshape=True)
-    export._check_dynamic_onnx(_stub_model(), bad, ((32, 32), (64, 96)), 1, run=False)
+    export._check_dynamic_onnx(_stub_model(), bad, [(1, 32, 32), (1, 64, 96)], (2, 3), run=False)
     assert bad.exists()
     with pytest.raises(InputError, match="fails at 64x96"):
-        export._check_dynamic_onnx(_stub_model(), bad, ((32, 32), (64, 96)), 1, run=True)
+        export._check_dynamic_onnx(_stub_model(), bad, [(1, 32, 32), (1, 64, 96)], (2, 3), run=True)
     assert not bad.exists()
 
 

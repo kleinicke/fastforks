@@ -72,7 +72,9 @@ Rules for every task:
 
 - Only the portable backend exports. `kernels` raises `BackendUnavailableError` from `export_onnx` / `export_tensorrt`
   (ONNX cannot hold our kernels); load with `mode="portable"`. There is no silent fallback.
-- An export has a fixed batch size (`batch=` argument). It uses one image size by default. Supported models can
+- An export has a fixed batch size (`batch=` argument) and one image size by default. In classification, features and
+  detection `batch=(1, 16)` takes any number of images from 1 to 16 in one file (an engine is tuned for the largest);
+  the file is run at both ends and must match PyTorch there, else the export raises `InputError`. Supported models can
   vary image height and width within a size range. An image size below the model's minimum raises `InputError`.
 - The graph keeps the model's compute dtype: `dtype="float32"` exports float32 (closest to the original reference); the
   default keeps the model's tested fp16 casts, and TensorRT builds it strongly typed, in exactly that precision.
@@ -81,6 +83,8 @@ Rules for every task:
 - **An engine only runs on the GPU model and TensorRT version it was built with: build it on the target machine.**
   `TensorRTEngine(path)` checks the count, dtype, shape and device of its inputs (`InputError` otherwise) and runs on
   torch's current CUDA stream.
+- `export_tensorrt` compares the new engine with PyTorch on a synthetic input: a WARNING gives the difference if the
+  values are wrong, and an engine that returns only NaN is removed (`BackendUnavailableError`).
 - `fastforks export --format trt` builds the engine, then compares it with portable on the synthetic input (mean /
   max |difference| of every output, the worst one shown; stereo also the share of pixels off by > 1 px) and times both.
   DETR / RT-DETR: the queries scoring > 0.3 are matched by box (RT-DETR's encoder top-k picks and orders the 300

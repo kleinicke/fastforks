@@ -836,7 +836,7 @@ class Model:
         height: int | None = None,
         width: int | None = None,
         *,
-        batch: int = 1,
+        batch: int | tuple[int, int] = 1,
         size_range: SizeBounds | None = None,
     ) -> Path:
         """Write the portable model (`module()`) at a fixed size to ONNX; needs `pip install "fastforks-core[onnx]"`.
@@ -854,7 +854,7 @@ class Model:
             height: Input height of the exported graph (fixed); default: `size_range().export_size`; required if the
                 task has none.
             width: Input width (fixed); default: `size_range().export_size`; required if the task has none.
-            batch: Batch size (fixed).
+            batch: Batch size; `(min, max)` makes the batch a dynamic axis (classification, features, detection).
             size_range: `((min_h, min_w), (max_h, max_w))`: make height and width dynamic axes within these bounds
                 (traced at `(height, width)`); default: the fixed size.
 
@@ -875,7 +875,7 @@ class Model:
         height: int | None = None,
         width: int | None = None,
         *,
-        batch: int = 1,
+        batch: int | tuple[int, int] = 1,
         size_range: SizeBounds | None = None,
     ) -> Path:
         """`export_onnx` plus a TensorRT engine build for this GPU; run it with `TensorRTEngine(path)`.
@@ -888,7 +888,7 @@ class Model:
             height: Input height of the engine (fixed); default: `size_range().export_size`; required if the task
                 has none.
             width: Input width (fixed); default: `size_range().export_size`; required if the task has none.
-            batch: Batch size (fixed).
+            batch: Batch size; `(min, max)` makes the batch a dynamic axis (classification, features, detection).
             size_range: `((min_h, min_w), (max_h, max_w))`: a dynamic-shape engine with an optimization profile (min,
                 opt = `(height, width)`, max); not faster than a fixed engine, see export.md.
 

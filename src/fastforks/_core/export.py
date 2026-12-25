@@ -21,6 +21,8 @@ import functools
 import gc
 import importlib.util
 import inspect
+import itertools
+import logging
 import math
 import sys
 import tempfile
@@ -42,6 +44,8 @@ if TYPE_CHECKING:
     from fastforks._core.cards import ModelCard
     from fastforks._core.model import Model
     from fastforks._core.sizes import SizeRange
+
+log = logging.getLogger("fastforks")
 
 ENGINE_NOTE = "a TensorRT engine only runs on the GPU model and TensorRT version it was built with"
 
@@ -118,6 +122,9 @@ SizeBounds = tuple[tuple[int, int], tuple[int, int]]
 """`((min_h, min_w), (max_h, max_w))`: the range of a dynamic-shape export."""
 
 
+BATCH_TASKS = "classification", "features", "detection"
+"""Tasks whose exports take a batch range (`batch=(1, 16)`): one image input per network call."""
+
 DYNAMIC_VERIFIED = frozenset(
     {"aanet", "cas_gwcnet", "detr", "gwcnet", "igev_stereo", "psmnet", "raft_stereo", "rcnn", "s2m2", "sapiens"}
     | {"segformer"}
@@ -176,6 +183,20 @@ def fixed_size_reason(card: ModelCard, rng: SizeRange) -> str:
 
 def _multiple(model: Model) -> int:
     return model.size_range().multiple
+
+
+def _batches(model: Model, batch: int | tuple[int, int]) -> tuple[int, int, int]:
+    """Smallest, traced and largest batch size of an export."""
+    if isinstance(batch, int):
+        return batch, batch, batch
+    lo, hi = batch
+    if model.card.task not in BATCH_TASKS or not 1 <= lo < hi:
+        msg = (
+            f"{model.variant.ref}: batch={batch} must be one size, or (min, max) with 1 <= min < max for "
+            f"{', '.join(BATCH_TASKS)}"
+        )
+        raise InputError(msg)
+    return lo, max(lo, 2), hi  # torch.export fixes an axis traced at size 1
 
 
 def _bounds(model: Model, height: int, width: int, bounds: SizeBounds | None, batch: int) -> None:
@@ -257,7 +278,7 @@ def export_onnx(  # noqa: PLR0913 - the size, the batch and the optional dynamic
     height: int | None = None,
     width: int | None = None,
     *,
-    batch: int = 1,
+    batch: int | tuple[int, int] = 1,
     size_range: SizeBounds | None = None,
     inputs: tuple[torch.Tensor, ...] | None = None,
 ) -> Path:
@@ -271,6 +292,7 @@ def export_onnx(  # noqa: PLR0913 - the size, the batch and the optional dynamic
     inputs must have symbolic H / W, and with `onnxruntime` installed it runs at the corners of the range
     (`probe_sizes`) and must match eager `module()` there (`DYNAMIC_TOLERANCE`); a file that fails is removed
     (`InputError`). A size range is refused up front for families outside `DYNAMIC_VERIFIED` (`fixed_size_reason`).
+    `batch=(min, max)` does the same for the batch axis (`BATCH_TASKS`).
     """
     require_available(model.variant, "onnx")  # before the size: a gated export says so first
     if inputs is not None and size_range is not None:
@@ -323,16 +345,17 @@ def _export_onnx(  # noqa: PLR0913 - export_onnx's arguments plus the check swit
     height: int | None,
     width: int | None,
     *,
-    batch: int,
+    batch: int | tuple[int, int],
     size_range: SizeBounds | None,
     run: bool,
     inputs: tuple[torch.Tensor, ...] | None = None,
 ) -> Path:
     """`export_onnx`; `run=False` skips the onnxruntime run of a dynamic file (TensorRT runs its own check)."""
     height, width = resolve_size(model, height, width)
-    check_exportable(model, height, width, batch)
+    lo, batch, hi = _batches(model, batch)
+    check_exportable(model, height, width, lo)
     _check_clipseg_bounds(model, size_range)
-    _bounds(model, height, width, size_range, batch)
+    _bounds(model, height, width, size_range, lo)
     for lib in ("onnx", "onnxscript"):  # torch.onnx's dynamo exporter imports both
         if importlib.util.find_spec(lib) is None:
             err = _missing(lib, "onnx")
@@ -340,13 +363,14 @@ def _export_onnx(  # noqa: PLR0913 - export_onnx's arguments plus the check swit
     path = Path(path)
     inputs = model.example_inputs(height, width, batch=batch) if inputs is None else inputs
     module = model.module()
-    dynamic = None
+    axes: dict[int, Any] = {} if lo == hi else {0: torch.export.Dim("batch", min=lo, max=hi)}
     if size_range is not None:
         (lo_h, lo_w), (hi_h, hi_w) = size_range
         m = _multiple(model)  # a multiple of m lets the exporter drop the padding arithmetic instead of fixing H, W
         dim_h = m * torch.export.Dim("height", min=lo_h // m, max=hi_h // m)
         dim_w = m * torch.export.Dim("width", min=lo_w // m, max=hi_w // m)
-        dynamic = _dynamic_spec(module, len(inputs), {2: dim_h, 3: dim_w})
+        axes |= {2: dim_h, 3: dim_w}
+    dynamic = _dynamic_spec(module, len(inputs), axes) if axes else None
     with torch.no_grad(), matmul_antialias():  # TensorRT has no antialiased Resize: a fixed size traces matmuls
         try:
             out = module(*inputs)  # lazy state of the size (e.g. Marigold's seeded noise) is built outside the graph
@@ -374,10 +398,7 @@ def _export_onnx(  # noqa: PLR0913 - export_onnx's arguments plus the check swit
         except Exception as e:
             if dynamic is None:
                 raise
-            msg = (
-                f"{model.variant.ref}: the dynamic-shape export failed ({type(e).__name__}: {str(e)[:200]}); "
-                "use a fixed --size"
-            )
+            msg = f"{model.variant.ref}: the dynamic-shape export failed ({type(e).__name__}: {str(e)[:200]}); {_FIXED}"
             raise InputError(msg) from e
     if program is None:  # only the legacy exporter returns None
         msg = "torch.onnx.export returned no program"
@@ -389,8 +410,10 @@ def _export_onnx(  # noqa: PLR0913 - export_onnx's arguments plus the check swit
         "official" if model.weights is None else ", ".join(map(str, model.weights))
     )
     program.save(str(path))  # weights in a side file `<path>.data` if the graph exceeds protobuf's 2 GB
-    if size_range is not None:
-        _check_dynamic_onnx(model, path, size_range, batch, run=run)
+    if axes:
+        sizes = [(height, width)] if size_range is None else probe_sizes(size_range)
+        shapes = [(b, *size) for b in dict.fromkeys((lo, hi)) for size in sizes]
+        _check_dynamic_onnx(model, path, shapes, tuple(axes), run=run)
     return path
 
 
@@ -401,34 +424,39 @@ def probe_sizes(bounds: SizeBounds) -> list[tuple[int, int]]:
 
 
 _IMAGE_RANK = 4  # [B, C, H, W]
+_FIXED = "export with one fixed size (--size) and batch"
 
 
-def _check_dynamic_onnx(model: Model, path: Path, bounds: SizeBounds, batch: int, *, run: bool) -> None:
-    """Raise `InputError` (and remove the file) if the ONNX file at `path` is not dynamic in H / W or is wrong.
+def _check_dynamic_onnx(
+    model: Model, path: Path, shapes: list[tuple[int, int, int]], axes: tuple[int, ...], *, run: bool
+) -> None:
+    """Raise `InputError` (and remove the file) if the ONNX file at `path` is not dynamic in `axes` or is wrong.
 
-    Wrong: it fails or gives other values than eager `module()` at `probe_sizes(bounds)` (`DYNAMIC_TOLERANCE`).
+    Wrong: it fails or gives other values than eager `module()` at one of `shapes` (B, H, W; `DYNAMIC_TOLERANCE`).
 
     The run needs `onnxruntime` (skipped without it) and uses its CUDA provider for a CUDA model where available.
     """
     try:
-        _probe_dynamic_onnx(model, path, bounds, batch, run=run)
+        _probe_dynamic_onnx(model, path, shapes, axes, run=run)
     except Exception:
         path.unlink(missing_ok=True)
         Path(f"{path}.data").unlink(missing_ok=True)
         raise
 
 
-def _probe_dynamic_onnx(model: Model, path: Path, bounds: SizeBounds, batch: int, *, run: bool) -> None:
+def _probe_dynamic_onnx(
+    model: Model, path: Path, shapes: list[tuple[int, int, int]], axes: tuple[int, ...], *, run: bool
+) -> None:
     import onnx  # noqa: PLC0415 - optional, present after an export
 
     ref = model.variant.ref
     graph = onnx.load(str(path), load_external_data=False).graph
     dims = {i.name: i.type.tensor_type.shape.dim for i in graph.input}
     fixed = [
-        n for n, d in dims.items() if len(d) == _IMAGE_RANK and any(x.HasField("dim_value") for x in d[2:])
+        n for n, d in dims.items() if len(d) == _IMAGE_RANK and any(d[a].HasField("dim_value") for a in axes)
     ]  # images
     if fixed:
-        msg = f"{ref}: the exported graph fixes the size of {fixed} (the export is not dynamic); use a fixed --size"
+        msg = f"{ref}: the exported graph fixes the size of {fixed} (the export is not dynamic); {_FIXED}"
         raise InputError(msg)
     if not run or importlib.util.find_spec("onnxruntime") is None:
         return
@@ -439,28 +467,28 @@ def _probe_dynamic_onnx(model: Model, path: Path, bounds: SizeBounds, batch: int
     try:
         session = ort.InferenceSession(str(path), providers=providers)
     except Exception as e:  # noqa: BLE001 - an onnxruntime too old for the file: the check is optional
-        warnings.warn(f"{ref}: onnxruntime cannot open the file ({e}); the size range was not run", stacklevel=3)
+        warnings.warn(f"{ref}: onnxruntime cannot open the file ({e}); the range was not run", stacklevel=3)
         return
     names = [i.name for i in session.get_inputs()]
     module = model.module()
-    where = f"inside its range {bounds[0][0]}x{bounds[0][1]}:{bounds[1][0]}x{bounds[1][1]}"
-    for h, w in probe_sizes(bounds):
-        inputs = model.example_inputs(h, w, batch=batch)
+    for b, h, w in shapes:
+        where = f"at {h}x{w}, batch {b}, inside its range"
+        inputs = model.example_inputs(h, w, batch=b)
         feed = {n: t.cpu().numpy() for n, t in zip(names, inputs, strict=False)}
         try:
             got = session.run(None, feed)
         except Exception as e:
             msg = (
-                f"{ref}: the dynamic ONNX graph fails at {h}x{w}, {where} ({type(e).__name__}: {str(e)[:200]}); the "
-                "file was removed. Export with a fixed --size"
+                f"{ref}: the dynamic ONNX graph fails {where} ({type(e).__name__}: {str(e)[:200]}); the file was "
+                f"removed: {_FIXED}"
             )
             raise InputError(msg) from e
         with torch.no_grad():
             want = flat_outputs(module(*inputs))
         if wrong := _mismatch(want, got):
             msg = (
-                f"{ref}: the dynamic ONNX graph gives wrong values at {h}x{w}, {where} ({wrong}; eager module() is the "
-                "reference); the file was removed. Export with a fixed --size"
+                f"{ref}: the dynamic ONNX graph gives wrong values {where} ({wrong}; eager module() is the "
+                f"reference); the file was removed: {_FIXED}"
             )
             raise InputError(msg)
 
@@ -472,7 +500,7 @@ A graph that keeps the traced size somewhere is wrong over whole rows or the who
 
 
 def _mismatch(want: tuple[torch.Tensor, ...], got: Sequence[Any]) -> str:
-    """Why the onnxruntime outputs `got` do not match eager's `want` (`DYNAMIC_TOLERANCE`); empty if they match."""
+    """Why outputs `got` of an exported graph do not match eager's `want` (`DYNAMIC_TOLERANCE`); empty if they do."""
     import numpy as np  # noqa: PLC0415 - onnxruntime's dependency
 
     mean_tol, outlier, fraction = DYNAMIC_TOLERANCE
@@ -642,12 +670,13 @@ def build_tensorrt(
     engine_path: str | Path,
     *,
     workspace_gib: float | None = None,
-    profile: tuple[SizeBounds, tuple[int, int], int] | None = None,
+    profile: tuple[SizeBounds, tuple[int, int], int | tuple[int, int, int]] | None = None,
 ) -> Path:
     """Build a strongly typed TensorRT engine (precision as in the ONNX graph) for the current GPU.
 
     `profile=(((min_h, min_w), (max_h, max_w)), (opt_h, opt_w), batch)` adds an optimization profile for an ONNX graph
-    with dynamic height / width: every input gets these min / opt / max shapes (TensorRT tunes for `opt`).
+    with dynamic axes: every input gets these min / opt / max shapes (TensorRT tunes for `opt`); a dynamic `batch` is
+    `(min, opt, max)`.
 
     Raises:
         BackendUnavailableError: `tensorrt` is not installed, or the build fails (TensorRT's first error is included).
@@ -668,10 +697,11 @@ def build_tensorrt(
         config.set_memory_pool_limit(trt.MemoryPoolType.WORKSPACE, int(workspace_gib * 2**30))
     if profile is not None:
         (lo, hi), opt, batch = profile
+        b = (batch,) * 3 if isinstance(batch, int) else batch
         p = builder.create_optimization_profile()
         for i in range(network.num_inputs):
             name = network.get_input(i).name
-            p.set_shape(name, (batch, 3, *lo), (batch, 3, *opt), (batch, 3, *hi))
+            p.set_shape(name, (b[0], 3, *lo), (b[1], 3, *opt), (b[2], 3, *hi))
         config.add_optimization_profile(p)
     logger.errors.clear()
     if torch.cuda.is_available():  # the builder allocates outside torch: return the export's cached blocks first
@@ -680,7 +710,7 @@ def build_tensorrt(
     plan = builder.build_serialized_network(network, config)
     if plan is None:
         first = logger.errors[0] if logger.errors else "see the TensorRT log above"
-        fixed = ", a fixed input size (omit --size-range)," if profile is not None else ","
+        fixed = ", a fixed input shape (no size or batch range)," if profile is not None else ","
         msg = (
             f"TensorRT engine build failed: {first.splitlines()[0][:200]}. Try float32 (no --fp16){fixed} "
             "or export the ONNX file (--format onnx) and build it with another TensorRT version"
@@ -697,11 +727,13 @@ def build_tensorrt(
     return engine_path
 
 
-def _smoke(engine_path: Path, profile: tuple[SizeBounds, tuple[int, int], int]) -> None:
-    """Run a dynamic engine once at the profile's opt size and `probe_sizes`; raise if any fails."""
-    (lo, hi), opt, batch = profile
+def _smoke(engine_path: Path, profile: tuple[SizeBounds, tuple[int, int], int | tuple[int, int, int]]) -> None:
+    """Run a dynamic engine once at the profile's opt size and `probe_sizes`, each batch; raise if any fails."""
+    (lo, hi), opt, batches = profile
+    batches = (batches,) if isinstance(batches, int) else batches
     engine = TensorRTEngine(engine_path)
-    for size in dict.fromkeys([opt, *probe_sizes((lo, hi))]):
+    sizes = dict.fromkeys([opt, *probe_sizes((lo, hi))])
+    for batch, size in itertools.product(dict.fromkeys(batches), sizes):
         xs = [
             torch.rand(batch, 3, *size, device=engine.device, dtype=engine._dtypes[n])  # noqa: SLF001
             for n in engine.inputs
@@ -711,8 +743,8 @@ def _smoke(engine_path: Path, profile: tuple[SizeBounds, tuple[int, int], int]) 
             torch.cuda.synchronize(engine.device)
         except Exception as e:
             msg = (
-                f"the dynamic engine fails at {size[0]}x{size[1]}, inside its range {lo[0]}x{lo[1]}:{hi[0]}x{hi[1]} "
-                f"({type(e).__name__}: {e}); the engine was removed. Export with a fixed --size"
+                f"the dynamic engine fails at {size[0]}x{size[1]}, batch {batch}, inside its range "
+                f"{lo[0]}x{lo[1]}:{hi[0]}x{hi[1]} ({type(e).__name__}: {e}); the engine was removed: {_FIXED}"
             )
             raise RuntimeError(msg) from e
 
@@ -723,7 +755,7 @@ def export_tensorrt(  # noqa: PLR0913 - export_onnx's arguments plus the build w
     height: int | None = None,
     width: int | None = None,
     *,
-    batch: int = 1,
+    batch: int | tuple[int, int] = 1,
     workspace_gib: float | None = None,
     size_range: SizeBounds | None = None,
 ) -> Path:
@@ -731,12 +763,15 @@ def export_tensorrt(  # noqa: PLR0913 - export_onnx's arguments plus the build w
 
     With `size_range` the engine takes any height / width inside the bounds (an optimization profile with min = lower
     bound, opt = `(height, width)`, max = upper bound); dynamic engines are not faster than fixed ones, see export.md.
-    The engine is run once on `example_inputs`: an all-NaN output removes it and raises `BackendUnavailableError`.
+    `batch=(min, max)`: any batch size in between, tuned for `max`.
+    The engine is run once on `example_inputs`: an all-NaN output removes it and raises `BackendUnavailableError`, one
+    that differs from PyTorch's logs a WARNING.
     """
     require_available(model.variant, "tensorrt")  # before the size: a gated export says so first
     height, width = resolve_size(model, height, width)
-    check_exportable(model, height, width, batch, "tensorrt")
-    _bounds(model, height, width, size_range, batch)
+    lo, traced, hi = _batches(model, batch)
+    check_exportable(model, height, width, lo, "tensorrt")
+    _bounds(model, height, width, size_range, lo)
     _tensorrt()
     if not torch.cuda.is_available():  # before the ONNX export: the builder fails late and cryptically without one
         msg = "a TensorRT engine needs a CUDA GPU: build it on the machine (GPU) that will run it"
@@ -745,9 +780,10 @@ def export_tensorrt(  # noqa: PLR0913 - export_onnx's arguments plus the build w
         onnx_path = _export_onnx(
             model, Path(tmp) / "model.onnx", height, width, batch=batch, size_range=size_range, run=False
         )
-        profile = None if size_range is None else (size_range, (height, width), batch)
+        opt = height, width
+        profile = None if size_range is None and lo == hi else (size_range or (opt, opt), opt, (lo, hi, hi))
         engine_path = build_tensorrt(onnx_path, path, workspace_gib=workspace_gib, profile=profile)
-    _check_engine(model, engine_path, height, width, batch)
+    _check_engine(model, engine_path, height, width, traced)
     return engine_path
 
 
@@ -761,10 +797,14 @@ def all_nan(outs: Any) -> str | None:  # noqa: ANN401 - a tensor, a tuple / list
 
 
 def _check_engine(model: Model, engine_path: Path, height: int, width: int, batch: int) -> None:
-    """Run the engine once on the export's example inputs; remove it and raise if an output is all NaN."""
+    """Run the engine once on the export's example inputs; remove it and raise if an output is all NaN.
+
+    Outputs that differ from the eager `module()`'s (`DYNAMIC_TOLERANCE`) are a WARNING.
+    """
     inputs = model.example_inputs(height, width, batch=batch)
     engine = TensorRTEngine(engine_path, inputs[0].device)
-    bad = all_nan(engine.run(*inputs))
+    got = engine.run(*inputs)
+    bad = all_nan(got)
     del engine
     if bad is not None:
         engine_path.unlink()
@@ -773,6 +813,20 @@ def _check_engine(model: Model, engine_path: Path, height: int, width: int, batc
             "is usually a TensorRT bug: run the ONNX export with onnxruntime instead"
         )
         raise BackendUnavailableError(msg)
+    module = model.module()
+    with torch.no_grad():
+        out = module(*inputs)
+    want = dict(zip(output_names(model, module, out), flat_outputs(out), strict=True))
+    if (scores := getattr(module, "query_scores", None)) is not None and "logits" in want:  # near ties swap queries
+        want, got = ({"scores": scores(d["logits"].float()).sort().values} for d in (want, got))
+    if wrong := _mismatch(tuple(want.values()), [got[n].float().cpu() for n in want]):
+        log.warning(
+            "%s: the TensorRT engine %s does not compute what PyTorch does on a synthetic input (%s): compare them on "
+            "your images before you use it, or run the ONNX export with onnxruntime",
+            model.variant.ref,
+            engine_path,
+            wrong,
+        )
 
 
 def _cuda_device(device: str | torch.device) -> torch.device:
