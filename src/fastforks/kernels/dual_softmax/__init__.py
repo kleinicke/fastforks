@@ -77,6 +77,7 @@ def _maxima(
         if r:
             idx += r
         r += n
+        del sim, args  # before the next strip is made
     top0, m0 = found[0] if len(found) == 1 else (torch.cat(t) for t in zip(*found, strict=True))
     return top0, m0, _argmax(col_val, col_idx, 0)[1]
 
