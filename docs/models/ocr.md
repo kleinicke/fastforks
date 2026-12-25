@@ -187,11 +187,11 @@ Commercial use: yes.
 
 The 3,000 official cropped test words, with no lexicon. Exact accuracy and normalized edit similarity compare lowercase ASCII letters and digits. Similarity is one minus edit distance divided by the longer word's length, averaged over the crops. For a model that also detects text, this benchmark runs only its recognition network on the supplied word crop. Original = the original code named under Details, same checkpoint and protocol.
 
-| variant | dataset | portable | portable fp32 | kernels | note |
-|---|---|---|---|---|---|
-| `ppocrv6-tiny` | IIIT5K test word crops, word accuracy / normalized edit similarity % | 89.33 / 96.90 | 89.20 / 96.83 | 89.33 / 96.90 |  |
-| `ppocrv6-small` | IIIT5K test word crops, word accuracy / normalized edit similarity % | 96.40 / 99.13 | 96.37 / 99.13 | 96.40 / 99.13 |  |
-| `ppocrv6-medium` | IIIT5K test word crops, word accuracy / normalized edit similarity % | 97.13 / 99.27 | 97.13 / 99.27 | 97.13 / 99.27 |  |
+| variant | dataset | original fp32 | portable | portable fp32 | kernels | note |
+|---|---|---|---|---|---|---|
+| `ppocrv6-tiny` | IIIT5K test word crops, word accuracy / normalized edit similarity % | 89.20 / 96.84 | 89.33 / 96.90 | 89.20 / 96.83 | 89.33 / 96.90 |  |
+| `ppocrv6-small` | IIIT5K test word crops, word accuracy / normalized edit similarity % | 96.47 / 99.15 | 96.40 / 99.13 | 96.37 / 99.13 | 96.40 / 99.13 |  |
+| `ppocrv6-medium` | IIIT5K test word crops, word accuracy / normalized edit similarity % | 97.13 / 99.27 | 97.13 / 99.27 | 97.13 / 99.27 | 97.13 / 99.27 |  |
 
 Measured on NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks c0606f892, 2026-11-30.
 

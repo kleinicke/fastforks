@@ -68,9 +68,9 @@ class MlxLandmarker(Runner):
         lo, hi = self.detector_range
         x = letterbox(image, self.detector_size) * np.float32(hi - lo) + np.float32(lo)
         reg, cls = self.det.arrays(x)
-        score, box, kp = decode(reg, cls, self.anchors, self.detector_size, self.keypoints)
         p: Params = self.ctx.params
-        return weighted_nms(score[0], box[0], kp[0], p.score_threshold, self.nms_iou)
+        found = decode(reg[0], cls[0], self.anchors, self.detector_size, self.keypoints, p.score_threshold)
+        return weighted_nms(*found, self.nms_iou)
 
     def landmarks(self, crops: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """Raw landmarks `[N, K, 3]` (crop pixels) and presence scores `[N]` of crops `[N, 3, S, S]` in 0..1."""

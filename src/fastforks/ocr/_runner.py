@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import abc
 import math
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 
 import numpy as np
 
@@ -51,6 +51,7 @@ __all__ = [
     "levels",
     "line_crops",
     "rec_batches",
+    "rec_groups",
     "rec_width",
     "text_boxes",
 ]
@@ -71,6 +72,7 @@ DET_STD = (0.229, 0.224, 0.225)
 REC_HEIGHT = 48  # fixed: PP-OCRv5 recogniser input height
 REC_WIDTH = 320  # fixed: minimum recogniser input width (`rec_image_shape`)
 REC_MAX_WIDTH = 3200  # fixed: PaddleX `OCRReisizeNormImg.max_imgW`
+REC_BATCH_WIDTH = 24 * REC_WIDTH  # fixed: pixels of line width that `rec_batches` reads together (memory bound)
 
 
 def det_size(height: int, width: int) -> tuple[int, int]:
@@ -195,10 +197,34 @@ def rec_width(h: int, w: int) -> tuple[int, int]:
     return (min(math.ceil(REC_HEIGHT * (w / float(h))), width)), width
 
 
+def rec_groups(
+    shapes: Sequence[tuple[int, int]], batch: int, limit: int = 0
+) -> Iterator[tuple[list[int], list[int], int]]:
+    """PaddleX's recogniser batches of crops `(h, w)`: (crop indices, their resized widths, the padded width) each.
+
+    Crops sorted by aspect ratio, `batch` at a time, padded to the widest of the batch. Following batches of one padded
+    width (short lines: `REC_WIDTH`) are joined up to `limit` pixels of width: the same rows, fewer calls.
+    """
+    order = sorted(range(len(shapes)), key=lambda i: shapes[i][1] / float(shapes[i][0]))
+    ids: list[int] = []
+    resized: list[int] = []
+    width = 0
+    for start in range(0, len(order), batch):
+        more = order[start : start + batch]
+        sizes = [rec_width(*shapes[i]) for i in more]
+        padded = max(p for _, p in sizes)
+        if ids and (padded != width or (len(ids) + len(more)) * padded > limit):
+            yield ids, resized, width
+            ids, resized = [], []
+        ids, resized, width = ids + more, resized + [w for w, _ in sizes], padded
+    if ids:
+        yield ids, resized, width
+
+
 def rec_batches(
     crops: Sequence[torch.Tensor], batch: int, lines: Callable | None = None
 ) -> Iterator[tuple[list[int], torch.Tensor]]:
-    """PaddleX's recogniser batches: crops sorted by aspect ratio, `batch` at a time, each zero-padded to the widest.
+    """The recogniser inputs of `rec_groups`, zero-padded on the right.
 
     Yields:
         The crop indices and their input `[b, 3, 48, W]` float32 in [-1, 1] (each crop resized to height 48 with
@@ -208,15 +234,12 @@ def rec_batches(
 
     from fastforks.detection._cv2_resize import cv2_linear  # noqa: PLC0415
 
-    order = sorted(range(len(crops)), key=lambda i: crops[i].shape[2] / float(crops[i].shape[1]))
-    for start in range(0, len(order), batch):
-        ids = order[start : start + batch]
-        sizes = [rec_width(*crops[i].shape[1:]) for i in ids]
+    for ids, widths, width in rec_groups([(c.shape[1], c.shape[2]) for c in crops], batch, REC_BATCH_WIDTH):
         if lines is not None:  # one batch in one call (`ocr_levels.rec_lines`)
-            yield ids, lines([crops[i] for i in ids], [rw for rw, _ in sizes], max(p for _, p in sizes))
+            yield ids, lines([crops[i] for i in ids], widths, width)
             continue
-        x = crops[ids[0]].new_zeros((len(ids), 3, REC_HEIGHT, max(p for _, p in sizes)), dtype=torch.float32)
-        for k, (i, (rw, _)) in enumerate(zip(ids, sizes, strict=True)):
+        x = crops[ids[0]].new_zeros((len(ids), 3, REC_HEIGHT, width), dtype=torch.float32)
+        for k, (i, rw) in enumerate(zip(ids, widths, strict=True)):
             line = cv2_linear(crops[i][None], REC_HEIGHT, rw)[0].float()
             x[k, :, :, :rw] = line.div_(255).sub_(0.5).div_(0.5)
         yield ids, x
@@ -258,6 +281,8 @@ class Runner(core.Runner):
     """One backend of an OCR family."""
 
     uint8_input = True
+    images: ClassVar[int] = 1
+    """Images per `read_batch` call: more than 1 for recognisers, which resize every crop to one fixed input size."""
 
     @abc.abstractmethod
     def __call__(self, image: torch.Tensor) -> Mapping[str, torch.Tensor | list[str]]:
@@ -269,6 +294,10 @@ class Runner(core.Runner):
         Returns:
             `{"boxes": [N, 4, 2], "texts": N strings, "scores": [N]}` in reading order (boxes in input pixels).
         """
+
+    def read_batch(self, images: Sequence[torch.Tensor]) -> Sequence[Mapping[str, torch.Tensor | list[str]]]:
+        """`__call__` of up to `images` images of any sizes, each `[1, 3, H, W]`."""
+        return [self(image) for image in images]
 
 
 def levels(image: torch.Tensor) -> torch.Tensor:

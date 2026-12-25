@@ -379,7 +379,7 @@ class PoseModel(core.Model):
             boxes: Top-down models: one box per person, `[P, 4]` `(x0, y0, x1, y1)` in input pixels (a tensor, array,
                 list, or a `fastforks.detection` result); a batch takes a list with one per image. `[]` (no people)
                 gives an empty result.
-            intrinsics: The camera of 3D models that place people in it (SAM 3D Body, GEM-X): `[3, 3]` pixel matrix
+            intrinsics: The camera of 3D models that place people in it (SAM 3D Body, GEM-X, NLF): `[3, 3]` pixel matrix
                 `[[fx, s, cx], [0, fy, cy], [0, 0, 1]]` (OpenCV), one for all images, or `[B, 3, 3]` one per image of
                 a batch (a list of images takes a list). `None`: the model's default camera (see its card).
 

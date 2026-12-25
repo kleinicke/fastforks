@@ -28,11 +28,11 @@ __all__ = ["RUNNERS", "MlxPortable"]
 _LAYOUT = "rtmpose-v1"  # the conversion cache's layout tag of `mlx_net` (bump with its arrays)
 
 
-def decode(sx: np.ndarray, sy: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+def decode(sx: np.ndarray, sy: np.ndarray, scale: float) -> tuple[np.ndarray, np.ndarray]:
     """(crop coordinates `[P, K, 2]` x, y in network input pixels, scores `[P, K]`) of float32 SimCC logits."""
     ix, iy = sx.argmax(-1), sy.argmax(-1)
     vx, vy = sx.max(-1), sy.max(-1)
-    return np.stack([ix, iy], -1).astype(np.float32) / SPLIT, np.minimum(vx, vy)
+    return np.stack([ix, iy], -1).astype(np.float32) / SPLIT, np.minimum(vx, vy) * np.float32(scale)
 
 
 class MlxPortable(HostTopDown):
@@ -119,7 +119,7 @@ class MlxPortable(HostTopDown):
         self, crops: mx.array, centre: np.ndarray, size: np.ndarray
     ) -> dict[str, np.ndarray]:
         """SimCC decoding, mapped back to the input."""
-        coords, score = decode(*self.logits(crops))
+        coords, score = decode(*self.logits(crops), self.ctx.params.score_scale)
         kp = coords * (size / self.net_size)[:, None] + (centre - size * 0.5)[:, None]
         return {"keypoints": kp.astype(np.float32), "keypoint_scores": score, "scores": score.mean(1)}
 

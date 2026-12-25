@@ -6,7 +6,8 @@ Per person box (`x0, y0, x1, y1`):
   the shorter side widened to the network's aspect (3 : 4; hand, face and animal models 1 : 1), sampled bilinearly
   the way OpenCV `warpAffine` does and rounded to uint8; RGB normalised with the mmpose means / stds in 0..255
 - decode (`SimCCLabel.decode`, no softmax): argmax of each x / y logit vector, divided by the 2 bins per pixel;
-  keypoint score = the smaller of the two maxima; mapped back with `p / (w, h) * size + centre - size / 2`
+  keypoint score = the smaller of the two maxima (`score_scale` on the card: x 0.1 for the two RTMW models whose
+  peaks are ten times larger); mapped back with `p / (w, h) * size + centre - size / 2`
 - `flip_test` (option, off by default as in rtmlib; mmpose's COCO AP protocol turns it on): the logits of the
   mirrored crop, left / right keypoints swapped and the x logits reversed, averaged with the plain ones
 - `scores`: the mean keypoint score (the reference gives none)
@@ -39,11 +40,12 @@ if TYPE_CHECKING:
     from fastforks.pose._runner import Context
 
 
-def decode(sx: torch.Tensor, sy: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+def decode(sx: torch.Tensor, sy: torch.Tensor, scale: float) -> tuple[torch.Tensor, torch.Tensor]:
     """(crop coordinates `[P, K, 2]` x, y in network input pixels, scores `[P, K]`) of float32 SimCC logits."""
     vx, ix = sx.max(-1)
     vy, iy = sy.max(-1)
-    return torch.stack([ix, iy], -1).float() / SPLIT, torch.minimum(vx, vy)
+    score = torch.minimum(vx, vy)
+    return torch.stack([ix, iy], -1).float() / SPLIT, score if scale == 1 else score * scale
 
 
 class Portable(TunableTopDown):
@@ -94,7 +96,7 @@ class Portable(TunableTopDown):
         return crop(image, centre, size, self.ctx.params.height, self.ctx.params.width)
 
     def _forward_crop(self, crops: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-        return decode(*self.logits(crops))
+        return decode(*self.logits(crops), self.ctx.params.score_scale)
 
     def people(self, crops: torch.Tensor, centre: torch.Tensor, size: torch.Tensor) -> dict[str, torch.Tensor]:
         """SimCC decoding, mapped back to the input."""
@@ -145,7 +147,7 @@ class Kernels(Portable):
             p = crops.shape[0]
             sx = (sx[:p] + sx[p:].index_select(1, self.flip).flip(-1)) * 0.5
             sy = (sy[:p] + sy[p:].index_select(1, self.flip)) * 0.5
-        coords, score = decode(sx, sy)
+        coords, score = decode(sx, sy, self.ctx.params.score_scale)
         return torch.cat([coords, score[..., None]], -1)
 
     def release_graphs(self) -> None:

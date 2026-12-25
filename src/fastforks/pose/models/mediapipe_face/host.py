@@ -29,26 +29,28 @@ def anchor_centres(size: int) -> np.ndarray:
     return np.concatenate(out).astype(np.float32)
 
 
-def decode(
-    reg: np.ndarray, cls: np.ndarray, anchors: np.ndarray, size: int, keypoints: int
+def decode(  # noqa: PLR0913, PLR0917
+    reg: np.ndarray, cls: np.ndarray, anchors: np.ndarray, size: int, keypoints: int, threshold: float
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Scores `[B, N]`, boxes `[B, N, 4]` (x0, y0, x1, y1) and keypoints `[B, N, K, 2]`, 0..1 in the network input."""
-    reg = reg.astype(np.float32) / size
-    logit = np.clip(cls.astype(np.float64)[..., 0], -MAX_LOGIT, MAX_LOGIT)
+    """The detections at or above `threshold` in one image's `reg` `[A, C]` and `cls` `[A, 1]` (A anchors).
+
+    Scores `[N]`, boxes `[N, 4]` (x0, y0, x1, y1) and keypoints `[N, K, 2]`, 0..1 in the network input.
+    """
+    logit = np.clip(cls[:, 0].astype(np.float64), -MAX_LOGIT, MAX_LOGIT)
     score = (1 / (1 + np.exp(-logit))).astype(np.float32)
-    centre = reg[..., :2] + anchors
-    half = reg[..., 2:4] / 2
-    kp = reg[..., 4 : 4 + 2 * keypoints].reshape(*reg.shape[:-1], keypoints, 2) + anchors[:, None]
-    return score, np.concatenate([centre - half, centre + half], -1), kp
+    rows = np.flatnonzero(score >= threshold)  # a handful of the ~1000 anchors
+    reg, anchors = reg[rows].astype(np.float32) / size, anchors[rows]
+    centre, half = reg[:, :2] + anchors, reg[:, 2:4] / 2
+    kp = reg[:, 4 : 4 + 2 * keypoints].reshape(-1, keypoints, 2) + anchors[:, None]
+    return score[rows], np.concatenate([centre - half, centre + half], -1), kp
 
 
 def weighted_nms(
-    score: np.ndarray, boxes: np.ndarray, kp: np.ndarray, threshold: float, iou: float
+    score: np.ndarray, boxes: np.ndarray, kp: np.ndarray, iou: float
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """MediaPipe's WEIGHTED suppression of one image's detections at or above `threshold` (best first)."""
-    idx = np.flatnonzero(score >= threshold)
-    idx = idx[np.argsort(-score[idx], kind="stable")]
-    s, b, k = score[idx], boxes[idx], kp[idx]
+    """MediaPipe's WEIGHTED suppression of one image's detections (best first)."""
+    order = np.argsort(-score, kind="stable")
+    s, b, k = score[order], boxes[order], kp[order]
     area = (b[:, 2] - b[:, 0]) * (b[:, 3] - b[:, 1])
     lt, rb = np.maximum(b[:, None, :2], b[None, :, :2]), np.minimum(b[:, None, 2:], b[None, :, 2:])
     inter = np.prod(np.maximum(rb - lt, 0), -1)

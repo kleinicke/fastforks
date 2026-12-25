@@ -10,6 +10,7 @@ from fastforks._core import registry
 from fastforks._core.model import Model
 
 SETS = {"multiview", "tracking", "volume"}  # the list is one input (views, frames, slices)
+OWN = {"ocr"}  # `__call__` splits the list itself (tests/test_ocr_parseq.py)
 PAIRS = {"stereo", "flow", "interpolation", "matching"}
 
 
@@ -44,7 +45,7 @@ def test_every_single_image_and_pair_task_takes_lists(task):
     classes = [c for c in vars(getattr(fastforks, task)).values() if inspect.isclass(c) and issubclass(c, Model)]
     assert classes
     for cls in classes:
-        want = 0 if task in SETS else 2 if task in PAIRS else 1
+        want = 0 if task in SETS | OWN else 2 if task in PAIRS else 1
         assert cls._list_images == want, cls
         assert set(cls._per_input) <= set(inspect.signature(cls.__call__).parameters), cls
 

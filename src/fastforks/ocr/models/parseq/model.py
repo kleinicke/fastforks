@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 
 import torch
 
-from fastforks._core.upload import device_tensor
+from fastforks._core.upload import device_tensor, to_host
 from fastforks.ocr._runner import Forward, Runner, levels
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
@@ -27,6 +27,8 @@ from .net import IMAGE, PARSeq
 from .params import CHARSET, Params
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from fastforks.ocr._runner import Context
 
 
@@ -42,6 +44,7 @@ class Portable(Runner):
     """PARSeq in plain PyTorch, float32 or float16."""
 
     fused_resize = False
+    images = 16  # fixed: crops per network call (memory bound)
     Params = Params
     dtypes = ("float32", "float16")
 
@@ -106,8 +109,9 @@ class Portable(Runner):
         if self._refine_graphs is not None:
             self._refine_graphs.release()
 
-    def _logits(self, image: torch.Tensor) -> torch.Tensor:
-        x = to_input(image, fused=self.fused_resize).to(self.dtype)
+    def _logits(self, x: torch.Tensor) -> torch.Tensor:
+        """float32 logits `[B, 26, 95]` of network inputs `[B, 3, 32, 128]` (`to_input`)."""
+        x = x.to(self.dtype)
         if self._graphs is not None:
             out = self._graphs.run((x.device, x.dtype, tuple(x.shape)), x, post=self._refine_graph)
             if out is not None:
@@ -116,15 +120,21 @@ class Portable(Runner):
 
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor | list[str]]:
         """The text of a `[1, 3, H, W]` RGB crop (one line), as one quad over the whole image."""
-        probs = self._logits(image).softmax(-1)[0]
-        p, ids = probs.max(-1)
-        ids_l = ids.tolist()
-        end = ids_l.index(0) if 0 in ids_l else len(ids_l)  # the text stops at the first end token
-        text = "".join(CHARSET[i - 1] for i in ids_l[:end])
-        score = p[: end + 1].mean()  # the characters and the end token, as upstream's `Tokenizer._filter`
-        h, w = image.shape[-2:]
-        box = device_tensor([[[0, 0], [w, 0], [w, h], [0, h]]], dtype=torch.float32, device=image.device)
-        return {"boxes": box, "texts": [text], "scores": score.view(1)}
+        return self.read_batch([image])[0]
+
+    def read_batch(self, images: Sequence[torch.Tensor]) -> list[dict[str, torch.Tensor | list[str]]]:
+        """`__call__` of every crop, in one network call."""
+        x = torch.cat([to_input(image, fused=self.fused_resize) for image in images])
+        p, ids = (t.numpy() for t in to_host(*self._logits(x).softmax(-1).max(-1)))
+        texts, scores = [], []
+        for row, prob in zip(ids.tolist(), p, strict=True):
+            end = row.index(0) if 0 in row else len(row)  # the text stops at the first end token
+            texts.append("".join(CHARSET[i - 1] for i in row[:end]))
+            scores.append(prob[: end + 1].mean())  # the characters and the end token, as upstream's `Tokenizer._filter`
+        corners = [[[[0, 0], [w, 0], [w, h], [0, h]]] for h, w in (image.shape[-2:] for image in images)]
+        boxes = device_tensor(corners, dtype=torch.float32, device=x.device)
+        score = device_tensor([[float(s)] for s in scores], dtype=torch.float32, device=x.device)
+        return [{"boxes": b, "texts": [t], "scores": s} for b, t, s in zip(boxes, texts, score, strict=True)]
 
     def module(self) -> torch.nn.Module:
         """The network with its normalisation: `[B, 3, 32, 128]` RGB in `[0, 1]` -> logits `[B, 26, 95]`."""
@@ -148,8 +158,8 @@ class Kernels(Portable):
 class _Decoding(Portable):
     """The full 26-step decoding as one graph (no data-dependent early exit), for the MLX port."""
 
-    def _logits(self, image: torch.Tensor) -> torch.Tensor:
-        return self._decode(to_input(image).to(self.dtype))
+    def _logits(self, x: torch.Tensor) -> torch.Tensor:
+        return self._decode(x.to(self.dtype))
 
 
 LEAN = True  # fixed: A/B switch, CUDA decoding on `lean.LeanDecoding`

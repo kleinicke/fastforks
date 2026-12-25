@@ -53,7 +53,7 @@ class ScanDocument(_Pipeline):
         "JSON per page: page corners in the photo, rotation, lines (text, score, quad in page pixels), codes.",
     )
     TASK = "ocr"
-    DEFAULT = "ppocrv5-mobile"  # the library's default (Apache-2.0)
+    DEFAULT = "ppocrv6-small"  # the library's default (Apache-2.0)
     NAME = "Scan document"
 
     @classmethod
@@ -131,7 +131,7 @@ class ExtractTables(_Pipeline):
         "For images already cropped to a single table, turn off page detection."
     )
     TASK = "ocr"
-    DEFAULT = "ppocrv5-mobile"
+    DEFAULT = "ppocrv6-small"
     RETURN_TYPES = ("STRING", "STRING", "STRING")
     RETURN_NAMES = ("csv", "html", "tables")
     OUTPUT_TOOLTIPS = (

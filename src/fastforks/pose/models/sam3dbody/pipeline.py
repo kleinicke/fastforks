@@ -2,6 +2,7 @@
 
 1. The body decoder on every person crop (box x 1.25, square, 512 px); it also finds the two hands.
 2. The hand decoder on the two hand crops of every person (box x 0.9; the left hand mirrored, so both are right hands).
+   Skipped for people whose two crops are both too small for step 3: their hand results would go unused.
 3. A hand result is used if its wrist rotation agrees with the body's, the crop is large enough, all its keypoints lie
    inside the crop and its wrist lands near the body's wrist.
 4. The body decoder runs again, prompted with the wrists of the accepted hand results and the elbows. A person alone
@@ -98,17 +99,20 @@ def _cells(device: torch.device) -> torch.Tensor:
 
 
 def rays(intrinsics: torch.Tensor, where: Region) -> tuple[torch.Tensor, torch.Tensor]:
-    """(viewing rays `[P, 2, 32, 32]` at the feature cells, the box condition `[P, 3]`) of crops."""
+    """(viewing rays `[P, 2, 32, 32]` at the feature cells, the box condition `[P, 3]`) of crops.
+
+    `intrinsics`: one camera `[3, 3]` or one per crop `[P, 3, 3]`.
+    """
     cells = _cells(where.affine.device)
     out = []
     for axis in (0, 1):
         pixel = (cells - where.affine[:, axis, 2:]) / where.affine[:, axis, axis, None]
-        out.append((pixel - intrinsics[axis, 2]) / intrinsics[axis, axis])
+        out.append((pixel - intrinsics[..., axis, 2, None]) / intrinsics[..., axis, axis, None])
     p = where.side.shape[0]
     x = out[0][:, None, :].expand(p, GRID, GRID)
     y = out[1][:, :, None].expand(p, GRID, GRID)
-    offset = where.centre - intrinsics[:2, 2]
-    condition = torch.cat((offset, where.side[:, None]), 1) / intrinsics[0, 0]
+    offset = where.centre - intrinsics[..., :2, 2]
+    condition = torch.cat((offset, where.side[:, None]), 1) / intrinsics[..., 0, 0, None]
     return torch.stack((x, y), 1), condition
 
 
@@ -261,37 +265,33 @@ class Estimator:
         squares = torch.cat((centre - side / 2, centre + side / 2), -1)  # [P, left / right, 4]
         left, right = squares.unbind(1)
         mirrored = torch.stack((width - left[:, 2] - 1, left[:, 1], width - left[:, 0] - 1, left[:, 3]), 1)
-        hands = []
-        for picture, box, camera in ((image.flip(-1), mirrored, flipped), (image, right, intrinsics)):
-            at = region(box, HAND_PADDING)
-            out = self.decode(self.features(picture, at), at, camera, hand=True)
-            hands.append((at, out))
-        (left_at, lhand), (right_at, rhand) = hands
-        self._unmirror(lhand)
+        left_at, right_at = region(mirrored, HAND_PADDING), region(right, HAND_PADDING)
+        sides = torch.stack((left_at.side, right_at.side), 1)
+        accepted = sides > HAND_PIXELS
+        wrists = first["keypoints_2d"][:, [LEFT_WRIST, RIGHT_WRIST]]
+        hands = self._hands(image, left_at, right_at, (flipped, intrinsics), self._rows(accepted))
         left_centre = torch.stack((width - left_at.centre[:, 0] - 1, left_at.centre[:, 1]), 1)
-        left_at = left_at._replace(centre=left_centre)
-
         wrist_before = self._local_wrists(first["body_pose"])
-        accepted = (
-            body.angle_between(wrist_before, self._fused_wrists(first["joint_rotations"], lhand, rhand)) < WRIST_ANGLE
-        )
-        accepted &= torch.stack((left_at.side, right_at.side), 1) > HAND_PIXELS
-        accepted &= torch.stack([h["keypoints_crop"].abs().amax((1, 2)) < CROP_EDGE for h in (lhand, rhand)], 1)
-        wrists = torch.stack((lhand["keypoints_2d"][:, RIGHT_WRIST], rhand["keypoints_2d"][:, RIGHT_WRIST]), 1)
-        wrists[:, 0, 0] = width - wrists[:, 0, 0] - 1
-        body_wrists = first["keypoints_2d"][:, [LEFT_WRIST, RIGHT_WRIST]]
-        distance = (wrists - body_wrists).norm(dim=-1)
-        distance /= torch.stack((right_at.side, left_at.side), 1)  # crossed, as the reference
-        accepted &= distance < WRIST_DISTANCE
+        if hands is not None:
+            lhand, rhand = hands
+            fused = self._fused_wrists(first["joint_rotations"], lhand, rhand)
+            accepted &= body.angle_between(wrist_before, fused) < WRIST_ANGLE
+            accepted &= torch.stack([h["keypoints_crop"].abs().amax((1, 2)) < CROP_EDGE for h in hands], 1)
+            body_wrists = wrists
+            wrists = torch.stack([h["keypoints_2d"][:, RIGHT_WRIST] for h in hands], 1)
+            wrists[:, 0, 0] = width - wrists[:, 0, 0] - 1
+            distance = (wrists - body_wrists).norm(dim=-1) / sides.flip(1)  # crossed, as the reference
+            accepted &= distance < WRIST_DISTANCE
 
         out = self._prompted(embeddings, where, intrinsics, first, wrists, accepted)
-        self._merge(out, lhand, rhand, wrist_before, accepted)
+        if hands is not None:
+            self._merge(out, *hands, wrist_before, accepted)
 
         final = self.rigs[False].pose(out, mesh=True)
         translation = out["translation"]
         points = final["keypoints_3d"] + translation[:, None]
-        sides = torch.stack((left_at.side, right_at.side), 1)[..., None]
-        centres = torch.stack((left_at.centre, right_at.centre), 1)
+        half = sides[..., None] / 2
+        centres = torch.stack((left_centre, right_at.centre), 1)
         return {
             "keypoints": pixels(points, intrinsics),
             "keypoints_3d": final["keypoints_3d"],
@@ -307,9 +307,42 @@ class Estimator:
             "model_params": final["model_params"],
             "joint_coords": final["joint_coords"],
             "joint_rotations": final["joint_rotations"],
-            "hand_boxes": torch.cat((centres - sides / 2, centres + sides / 2), -1),
+            "hand_boxes": torch.cat((centres - half, centres + half), -1),
             "hands_used": accepted,
         }
+
+    @staticmethod
+    def _rows(large: torch.Tensor) -> torch.Tensor:
+        """The people whose hand crops are read: at least one is `large` `[P, left / right]` enough to be used."""
+        return large.any(1).nonzero()[:, 0]
+
+    def _hands(
+        self,
+        image: torch.Tensor,
+        left: Region,
+        right: Region,
+        cameras: tuple[torch.Tensor, torch.Tensor],
+        rows: torch.Tensor,
+    ) -> tuple[dict[str, torch.Tensor], dict[str, torch.Tensor]] | None:
+        """The hand decoder's left and right hands of the people `rows`, both sides as one batch (None: no rows).
+
+        `left` is in the mirrored image, `cameras` are the mirrored and the plain one. The other people's rows are 0.
+        Both hands of a person or none: `_merge` averages the shape and scale of the two.
+        """
+        n, people = rows.shape[0], left.side.shape[0]
+        if n == 0:
+            return None
+        if n < people:
+            left, right = (Region(*(t[rows] for t in at)) for at in (left, right))
+        both = Region(*(torch.cat(pair) for pair in zip(left, right, strict=True)))
+        embeddings = torch.cat((self.features(image.flip(-1), left), self.features(image, right)))
+        out = self.decode(embeddings, both, torch.stack(cameras).repeat_interleave(n, 0), hand=True)
+        if n < people:
+            index = torch.cat((rows, rows + people))
+            out = {k: v.new_zeros(2 * people, *v.shape[1:]).index_copy_(0, index, v) for k, v in out.items()}
+        lhand, rhand = ({k: v[s] for k, v in out.items()} for s in (slice(people), slice(people, None)))
+        self._unmirror(lhand)
+        return lhand, rhand
 
     def _unmirror(self, hand: dict[str, torch.Tensor]) -> None:
         """Turn the right-hand prediction of a mirrored crop into the left hand's parameters, in place."""

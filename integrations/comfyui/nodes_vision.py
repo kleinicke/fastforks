@@ -117,7 +117,7 @@ class OCR(_Node):
     RETURN_TYPES = ("STRING", "STRING", "IMAGE")
     RETURN_NAMES = ("text", "lines", "preview")
     TASK = "ocr"
-    DEFAULT = "ppocrv5-mobile"
+    DEFAULT = "ppocrv6-small"
 
     @classmethod
     def INPUT_TYPES(cls) -> dict[str, Any]:  # noqa: N802 - ComfyUI's name

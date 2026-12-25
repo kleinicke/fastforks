@@ -78,6 +78,7 @@ class Portable(Pose3DRunner):
     """Plain PyTorch. float16: the network; the crops are float16 in both modes (as upstream), the decode float32."""
 
     dtypes = ("float32", "float16")
+    takes_intrinsics = True
     compiled_methods = ("_decoded",)  # the network and the field read-out; the box geometry around it is NumPy
 
     def __init__(self, ctx: Context) -> None:
@@ -127,11 +128,14 @@ class Portable(Pose3DRunner):
 
     @host_code
     @torch.inference_mode()
-    def __call__(self, image: torch.Tensor, boxes: torch.Tensor | None) -> dict[str, torch.Tensor]:
+    def __call__(
+        self, image: torch.Tensor, boxes: torch.Tensor | None, intrinsics: torch.Tensor | None = None
+    ) -> dict[str, torch.Tensor]:
         """2D and 3D joints of the people in `boxes` `[P, 4]` `(x0, y0, x1, y1)`."""
         assert boxes is not None  # noqa: S101 - the task API checks top-down calls
         height, width = image.shape[-2:]
-        cameras = host.crop_cameras(boxes.float().cpu().numpy(), width, height)
+        camera = host.default_intrinsics(width, height) if intrinsics is None else intrinsics.cpu().numpy()
+        cameras = host.crop_cameras(boxes.float().cpu().numpy(), camera, width, height)
         crops = sample(pyramid(image.to(self.ctx.device)), cameras).to(self.ctx.torch_dtype, memory_format=self.layout)
         # eager: the crops as they come; compiled (`compile()` replaces `_decoded`, `_ff_eager` marks its runner
         # class): padded to a person bucket, one graph each. Not by method identity: kernels runners' entry points
@@ -139,7 +143,7 @@ class Portable(Pose3DRunner):
         run = in_buckets if hasattr(self, "_ff_eager") else (lambda f, c: f(c))
         chunks = crops.split(CHUNKS[self.ctx.torch_dtype])
         got = torch.cat([run(self._decoded, chunk) for chunk in chunks]).cpu().numpy()
-        seen = host.people(got[..., :2], got[..., 2:5], got[..., 5], cameras, width, height)
+        seen = host.people(got[..., :2], got[..., 2:5], got[..., 5], cameras, camera)
         return {name: torch.from_numpy(np.ascontiguousarray(a)).to(self.ctx.device) for name, a in seen.items()}
 
 

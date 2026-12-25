@@ -19,7 +19,7 @@ from fastforks.ocr._runner import (
     MAX_CANDIDATES,
     REC_HEIGHT,
     det_size,
-    rec_width,
+    rec_groups,
 )
 
 if TYPE_CHECKING:
@@ -198,12 +198,9 @@ def line_crops(bgr: np.ndarray, quads: np.ndarray) -> list[np.ndarray]:
 
 def rec_batches(crops: Sequence[np.ndarray], batch: int) -> Iterator[tuple[list[int], np.ndarray]]:
     """`_runner.rec_batches` on NumPy crops: input `[b, 3, 48, W]` float32 in [-1, 1]."""
-    order = sorted(range(len(crops)), key=lambda i: crops[i].shape[2] / float(crops[i].shape[1]))
-    for start in range(0, len(order), batch):
-        ids = order[start : start + batch]
-        sizes = [rec_width(*crops[i].shape[1:]) for i in ids]
-        x = np.zeros((len(ids), 3, REC_HEIGHT, max(p for _, p in sizes)), F32)
-        for k, (i, (rw, _)) in enumerate(zip(ids, sizes, strict=True)):
+    for ids, widths, width in rec_groups([(c.shape[1], c.shape[2]) for c in crops], batch):
+        x = np.zeros((len(ids), 3, REC_HEIGHT, width), F32)
+        for k, (i, rw) in enumerate(zip(ids, widths, strict=True)):
             line = cv2_linear_host(crops[i][None], REC_HEIGHT, rw)[0].astype(F32)
             x[k, :, :, :rw] = (line / F32(255) - F32(0.5)) / F32(0.5)
         yield ids, x

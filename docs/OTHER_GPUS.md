@@ -75,7 +75,7 @@ there (`device="mps"` still tries, and an op MPS lacks raises).
 <!-- capabilities:begin (tools/gen_docs.py, from the model cards) -->
 | families | CUDA portable | CUDA kernels | MPS portable (validated) | MPS kernels (libraries, dtype) | MLX portable | MLX kernels (libraries, dtypes) |
 |---|---|---|---|---|---|---|
-| alexnet, alltracker, any2full, anysplat, bioclip, birefnet, bisenet, boq, c_foundationstereo, c_radio, cas_gwcnet, clip, clipseg, cotracker, dat, deit, densenet, depth_anything_3, depth_pro, depthfm, depthsplat, detr, dfine, dinov2, dinov2_linear, dinov2_linear_cls, dinov3, dlnr, drct, edgetam, ema_vfi, eomt, eva02, fast_acvnet, film, flexglue, florence2, flowseek, geocalib, gfpgan, gimm_vfi, gmflow, gwcnet, hat, hed, hrnet, image_text, insid3, inspyrenet, lama, lineart_anime, lingbot_depth, lingbot_map, locotrack, loftr, lotus, lvface, lwdetr, mapanything, marigold, marigold_normals, mask2former, matanyone, megaflow, megaloc, metric3d, midas, mlsd, mobile_sam, mobilenetv1, mvsanywhere, nafnet, neuflow_v2, nnfoundation, nsfw_vit, omni_dc, oneformer, parseq, patchmatchnet, pi3, pointdit, ppocrv5, ppocrv6, prompt_depth_anything, psmnet, rcnn, recover, repvit, restormer, retinaface, rfdetr, rfdetr_keypoint, rife, rtdetrv2, rtmdet, rtmo, s2m2, sam, sam2, sam3, sam_hq, sapiens, sapiens2, sapiens2_normal, sapiens2_pose, shufflenetv2, siglip, siglip2, squeezenet, stablenormal, starnet, swin2sr, swinir, table_transformer, tapir, tapnext, tipsv2, totalsegmentator, triposr, u2net, unik3d, uvdoc, vgg, vggt_omega, video_depth_anything, vit, vitmatte, vjepa2, waft, waft_stereo, wd_tagger, yunet, zipdepth, zoedepth | fp16 | fp16 | fp32/fp16 | - | fp32/fp16 | - |
+| alexnet, alltracker, any2full, anysplat, bioclip, birefnet, bisenet, boq, c_foundationstereo, c_radio, cas_gwcnet, clip, clipseg, cotracker, dat, deit, densenet, depth_anything_3, depth_pro, depthfm, depthsplat, detr, dfine, dinov2, dinov2_linear, dinov2_linear_cls, dinov3, dlnr, drct, edgetam, ema_vfi, eomt, eva02, fast_acvnet, film, flexglue, florence2, flowseek, gemx, geocalib, gfpgan, gimm_vfi, gmflow, gwcnet, hat, hed, hrnet, image_text, insid3, inspyrenet, lama, lineart_anime, lingbot_depth, lingbot_map, locotrack, loftr, lotus, lvface, lwdetr, mapanything, marigold, marigold_normals, mask2former, matanyone, megaflow, megaloc, metric3d, midas, mlsd, mobile_sam, mobilenetv1, mvsanywhere, nafnet, neuflow_v2, nlf, nnfoundation, nsfw_vit, omni_dc, oneformer, parseq, patchmatchnet, pi3, pointdit, ppocrv5, ppocrv6, prompt_depth_anything, psmnet, rcnn, recover, repvit, restormer, retinaface, rfdetr, rfdetr_keypoint, rife, rtdetrv2, rtmdet, rtmo, s2m2, sam, sam2, sam3, sam3dbody, sam_hq, sapiens, sapiens2, sapiens2_normal, sapiens2_pose, shufflenetv2, siglip, siglip2, squeezenet, stablenormal, starnet, swin2sr, swinir, table_transformer, tapir, tapnext, tipsv2, totalsegmentator, triposr, u2net, unik3d, uvdoc, vgg, vggt_omega, video_depth_anything, vit, vitmatte, vjepa2, waft, waft_stereo, wd_tagger, yunet, zipdepth, zoedepth | fp16 | fp16 | fp32/fp16 | - | fp32/fp16 | - |
 | coatnet, convnext, convnext_features, convnextv2, davit, dinov3_convnext, document_figure, efficientformer, efficientformerv2, efficientnet, efficientnetv2, efficientvit, fastvit, focalnet, hgnetv2, inception_v3, mobilenetv2, mobilenetv3, mobilenetv4, pplcnet, regnet, resnet, shvit, swin, tinyvit | fp16 | fp16 | fp32/fp16 | - | fp32/fp16 | cnn_mlx fp32/fp16 |
 | anycalib, ben2, dedode, deepforest, grounding_dino, memflow, memfof, nninteractive, owlv2, resplat, romav1, track_on, unidepth_v2 | fp16 | fp16 | fp32 | - | fp32/fp16 | - |
 | rtmpose | fp16 | fp16 | fp32/fp16 | pose_metal fp32 | fp32/fp16 | - |
@@ -92,7 +92,6 @@ there (`device="mps"` still tries, and an op MPS lacks raises).
 | efficientvit_sam | fp16 | fp16 | fp32 | - | fp32 | - |
 | moge | fp16 | fp16 | fp32/fp16 | sparse_metal fp32 | fp32/fp16 | - |
 | raft_stereo | fp16 | fp16 | fp32/fp16 | stereo_metal fp16 | fp32/fp16 | conv_mlx, graph_mlx fp32/fp16 |
-| gemx, nlf, sam3dbody | fp32 | fp16 | fp32/fp16 | - | fp32/fp16 | - |
 | flowformer | fp32 | fp32 | fp32/fp16 | - | fp32/fp16 | - |
 | seedvr2 | bf16 | bf16 | - | - | bf16/fp16 | - |
 | xfeat | fp32 | fp16 | fp32 | - | fp32 | - |
@@ -221,6 +220,7 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `seg_up` | dinov2_linear, eomt, gfpgan, mask2former, matanyone, mmseg, patchmatchnet, sapiens, segformer, segnext |
 | `shift_windows` | drct, hat, swin2sr, swinir |
 | `smish` | anyline, teed |
+| `soma_fit` | gemx |
 | `sparse_conv` | moge |
 | `sr_conv` | compact, gimm_vfi, realesrgan, span |
 | `sr_ops` | compact, ema_vfi, gimm_vfi, realesrgan, span |

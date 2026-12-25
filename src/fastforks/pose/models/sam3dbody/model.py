@@ -184,7 +184,7 @@ class Kernels(Portable):
             est = self.estimator
             for hand in (False, True):
                 half_linears(est.net.branch("decoder", hand=hand))
-            # body: the first pass and the prompted one (1-4 prompts for one person); hand: both crops share a shape
+            # body: the first pass and the prompted one (1-4 prompts for one person); hand: two crops per person
             est.graphs = {False: GraphCache(est._body, graphs=5), True: GraphCache(est._hand, graphs=1)}  # noqa: SLF001
 
     def release_graphs(self) -> None:

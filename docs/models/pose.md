@@ -341,6 +341,10 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 | `rtmpose-m-face6` | 0.05415 / 1.19873 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@2853e1f4a792:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `fvm_extra@d9b8f8f45c9a:sm_120`, `fvm_mb@2029aba65675:sm_120`, `fvm_r3@202cbf438e6a:sm_120`, `pose_warp@605dcd7d46b4:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 | `rtmpose-m-ap10k` | 0.2832 / 4.31543 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@2853e1f4a792:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `fvm_extra@d9b8f8f45c9a:sm_120`, `fvm_mb@2029aba65675:sm_120`, `fvm_r3@202cbf438e6a:sm_120`, `pose_warp@605dcd7d46b4:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
+### Limitations
+
+- `rtmw-l-384` and `rtmw-x-384`: `keypoint_scores` and `scores` are mmpose's divided by 10. These two checkpoints were trained with another loss temperature and peak at about 10; divided, they fit the threshold of the other variants (e.g. 0.3).
+
 </details>
 
 <a id="gemx"></a>
@@ -365,11 +369,11 @@ Commercial use: yes.
 - Training data: the model card: synthetic human-motion video rendered from NVIDIA's in-house motion capture and real-world visual data under licences permitting commercial use; the datasets are not named
 - Licence note: The weights use the NVIDIA Open Model License (commercial use allowed, conditions apply); read it before commercial use. The repository's LICENSE file holds the Apache License 2.0, the model card names the NVIDIA licence.
 - Licence note: The checkpoint holds a DINOv3 ViT-H+ backbone: the DINOv3 License (Meta: attribution and conditions apply) is taken to cover it as well; upstream does not mention it.
-- Kernel libraries: `flash_hacc`, `dpt_fused`, `vit_gemm`, `torch_ln`
+- Kernel libraries: `flash_hacc`, `dpt_fused`, `vit_gemm`, `torch_ln`, `soma_fit`
 - Variants: `gem-x-body`
 - Outputs: keypoints, keypoint_scores, boxes, scores, keypoints_3d, vertices, translation, focal, local_rotations, shape_params, scale_params; label_set: `soma-77`
 - Input size: any H x W >= 32, padded to a multiple of 32
-- Tested up to (portable, fp32, RTX 5060 Ti 16 GB): `gem-x-body` not measured yet
+- Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `gem-x-body` not measured yet
 - `gem-x-body` 1080x1920, first call: portable + torch.compile 37 s (cold Inductor cache), TensorRT fp16 62 s (ONNX + engine).
 - `gem-x-body` 360x640, first call: portable + torch.compile 29 s (cold Inductor cache), TensorRT fp16 70 s (ONNX + engine).
 - `gem-x-body` load / first call: portable 4.47 s / 0.886 s, kernels 4.42 s / 0.156 s
@@ -377,7 +381,7 @@ Commercial use: yes.
 
 ### Parity
 
-CPU, float32: max |diff| <= 0.004 vs the original. GPU, portable float32 and kernels float16 (the defaults): mean |diff| <= 0.08 and p99 <= 0.35 (absolute error of the output `keypoints`).
+CPU, float32: max |diff| <= 0.004 vs the original. GPU, float16 (the default), portable and kernels: mean |diff| <= 0.08 and p99 <= 0.35 (absolute error of the output `keypoints`).
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
@@ -488,12 +492,12 @@ Commercial use: yes.
 - Licence evidence: <https://github.com/google-ai-edge/mediapipe/blob/cad7f3ab99ebf175947e40c5252c642612aae927/LICENSE>
 - Training data: Google's own training images (BlazeFace: about 66k geographically diverse photos; face mesh: about 30k mobile-camera photos plus synthetic renders; model cards); not a public dataset
 - Options: `score_threshold` = 0.5 (0.0 to 1.0), `presence_threshold` = 0.5 (0.0 to 1.0)
-- Kernel libraries: none (Not needed: two small depthwise-separable graphs (128 px detector, 256 px mesh) run as CUDA graphs in the portable path. RTX 5060 Ti, 512 px image with one face: 5.5 ms per call, of which the detector net is 0.3 ms and the mesh net 1.0 ms; the rest is host-side pre- and post-processing. To be 10 % faster, a kernel build would need to cut the network time by over 40 %, and its convolutions already take 1 to 3 us each.)
+- Kernel libraries: none (Not needed: two small depthwise-separable graphs (128 px detector, 256 px mesh) run as CUDA graphs in the portable path. RTX 5060 Ti, 512 px image with one face: 2.4 ms per call, of which the detector net is 0.3 ms and the mesh net 1.0 ms; the rest is host-side pre- and post-processing. To be 10 % faster, a kernel build would need to cut the network time by almost 20 %, and its convolutions already take 1 to 3 us each.)
 - Variants: `mediapipe-face-landmarker`
 - Outputs: keypoints, keypoint_scores, boxes, scores; label_set: `face-478`
 - Input size: any H x W >= 32, padded to a multiple of 32
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `mediapipe-face-landmarker` 3000x4000 (0.4 GiB peak allocated, 0.4 reserved)
-- no kernels: Not needed: two small depthwise-separable graphs (128 px detector, 256 px mesh) run as CUDA graphs in the portable path. RTX 5060 Ti, 512 px image with one face: 5.5 ms per call, of which the detector net is 0.3 ms and the mesh net 1.0 ms; the rest is host-side pre- and post-processing. To be 10 % faster, a kernel build would need to cut the network time by over 40 %, and its convolutions already take 1 to 3 us each.
+- no kernels: Not needed: two small depthwise-separable graphs (128 px detector, 256 px mesh) run as CUDA graphs in the portable path. RTX 5060 Ti, 512 px image with one face: 2.4 ms per call, of which the detector net is 0.3 ms and the mesh net 1.0 ms; the rest is host-side pre- and post-processing. To be 10 % faster, a kernel build would need to cut the network time by almost 20 %, and its convolutions already take 1 to 3 us each.
 - `mediapipe-face-landmarker` 1080x1920, first call: portable + torch.compile 26 s (cold Inductor cache), TensorRT fp16 46 s (ONNX + engine).
 - `mediapipe-face-landmarker` 256x256, first call: portable + torch.compile 12 s (cold Inductor cache).
 - `mediapipe-face-landmarker` original 1080x1920, original 256x256: CPU run on all 16 cores of the host (the GPU is unused): memory columns are the process peak RSS above the idle process, not GPU memory
@@ -547,12 +551,12 @@ Commercial use: yes.
 - Licence evidence: <https://github.com/google-ai-edge/mediapipe/blob/cad7f3ab99ebf175947e40c5252c642612aae927/LICENSE>
 - Training data: Google's own training images (about 30k real-world photos annotated with 21 landmarks plus synthetic hand renders; model card); not a public dataset
 - Options: `score_threshold` = 0.5 (0.0 to 1.0), `presence_threshold` = 0.5 (0.0 to 1.0)
-- Kernel libraries: none (Not needed: two small depthwise-separable graphs (192 px palm detector, 224 px landmark net) run as CUDA graphs in the portable path. RTX 5060 Ti, 960 x 640 image with two hands: 5.5 ms per call, of which the palm net is 0.7 ms and the landmark net 0.7 ms for both hands; the rest is host-side pre- and post-processing. To be 10 % faster, a kernel build would need to cut the network time by about 40 %, and its kernels already take 1 to 10 us each.)
+- Kernel libraries: none (Not needed: two small depthwise-separable graphs (192 px palm detector, 224 px landmark net) run as CUDA graphs in the portable path. RTX 5060 Ti, 960 x 640 image with two hands: 2.5 ms per call, of which the palm net is 0.7 ms and the landmark net 0.7 ms for both hands; the rest is host-side pre- and post-processing. To be 10 % faster, a kernel build would need to cut the network time by almost 20 %, and its kernels already take 1 to 10 us each.)
 - Variants: `mediapipe-hand-landmarker`
 - Outputs: keypoints, keypoint_scores, boxes, scores; label_set: `coco-wholebody-hand-21`
 - Input size: any H x W >= 32, padded to a multiple of 32
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `mediapipe-hand-landmarker` 3000x4000 (0.4 GiB peak allocated, 0.4 reserved)
-- no kernels: Not needed: two small depthwise-separable graphs (192 px palm detector, 224 px landmark net) run as CUDA graphs in the portable path. RTX 5060 Ti, 960 x 640 image with two hands: 5.5 ms per call, of which the palm net is 0.7 ms and the landmark net 0.7 ms for both hands; the rest is host-side pre- and post-processing. To be 10 % faster, a kernel build would need to cut the network time by about 40 %, and its kernels already take 1 to 10 us each.
+- no kernels: Not needed: two small depthwise-separable graphs (192 px palm detector, 224 px landmark net) run as CUDA graphs in the portable path. RTX 5060 Ti, 960 x 640 image with two hands: 2.5 ms per call, of which the palm net is 0.7 ms and the landmark net 0.7 ms for both hands; the rest is host-side pre- and post-processing. To be 10 % faster, a kernel build would need to cut the network time by almost 20 %, and its kernels already take 1 to 10 us each.
 - `mediapipe-hand-landmarker` 1080x1920, first call: portable + torch.compile 24 s (cold Inductor cache), TensorRT fp16 12 s (ONNX + engine).
 - `mediapipe-hand-landmarker` 640x960, first call: portable + torch.compile 9 s (cold Inductor cache).
 - `mediapipe-hand-landmarker` original 1080x1920, original 640x960: CPU run on all 16 cores of the host (the GPU is unused): memory columns are the process peak RSS above the idle process, not GPU memory
@@ -610,7 +614,7 @@ Commercial use: **no** (weights: LicenseRef-noncommercial).
 - Variants: `nlf-l`
 - Outputs: keypoints, keypoint_scores, boxes, scores, keypoints_3d, translation, focal, keypoint_uncertainties; label_set: `smpl-24`
 - Input size: any H x W >= 32, padded to a multiple of 32
-- Tested up to (portable, fp32, RTX 5060 Ti 16 GB): `nlf-l` not measured yet
+- Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `nlf-l` not measured yet
 - `nlf-l` 1080x1920, first call: portable + torch.compile 15 s (cold Inductor cache), TensorRT fp16 38 s (ONNX + engine).
 - `nlf-l` 360x640, first call: portable + torch.compile 23 s (cold Inductor cache), TensorRT fp16 37 s (ONNX + engine).
 - `nlf-l` original 1080x1920, original 360x640: the authors' mixed-precision option (float16); upstream crop warp + EfficientNetV2-L (float16 (network and field weights)) + decode + reconstruction (tools/reference/nlf.py), boxes given
@@ -619,7 +623,7 @@ Commercial use: **no** (weights: LicenseRef-noncommercial).
 
 ### Parity
 
-CPU, float32: max |diff| <= 0.002 vs the original. GPU, portable float32 and kernels float16 (the defaults): mean |diff| <= 0.2 and p99 <= 1.0 (absolute error of the output `keypoints`).
+CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), portable and kernels: mean |diff| <= 0.2 and p99 <= 1.0 (absolute error of the output `keypoints`).
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
@@ -627,12 +631,12 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, portable float32 and ker
 
 ### Limitations
 
-- No camera intrinsics input: a 55 degree field of view of the image's longer side is assumed and the principal point is the image centre (upstream's default). Depth and size scale with this assumption.
+- Without `intrinsics=`, a 55 degree field of view of the image's longer side is assumed and the principal point is the image centre (upstream's default). The distance of a person scales with this assumption.
 - Only the 24 SMPL joints: the field's other body points, the dense mesh and the SMPL parameter fit are not exposed.
 - One augmentation and no white padding of image borders (upstream's released export): joints of people cut off by the frame are less reliable.
 - keypoint_scores are exp(-expected error in metres), not detection confidences.
 - Compared with upstream's code on a Mac (one crop of one image, network in float32).
-- On CUDA, float16 deviates from float32 by at most 0.33 px (2D) and 0.8 mm (3D) on the golden input; the card default stays float32.
+- On CUDA, float16 (the default) deviates from float32 by at most 0.33 px (2D) and 0.8 mm (3D) on the golden input.
 
 </details>
 
@@ -866,7 +870,7 @@ Commercial use: yes.
 - Variants: `sam-3d-body-dinov3-h`
 - Outputs: keypoints, keypoint_scores, boxes, scores, keypoints_3d, vertices, translation, focal, global_rot, body_pose, hand_pose, scale_params, shape_params, expression_params, model_params, joint_coords, joint_rotations, hand_boxes, hands_used; label_set: `mhr-70`
 - Input size: any H x W >= 32, padded to a multiple of 32
-- Tested up to (portable, fp32, RTX 5060 Ti 16 GB): `sam-3d-body-dinov3-h` not measured yet
+- Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `sam-3d-body-dinov3-h` not measured yet
 - `sam-3d-body-dinov3-h` 512x512, first call: portable + torch.compile 22 s (cold Inductor cache), TensorRT fp16 44 s (ONNX + engine).
 - `sam-3d-body-dinov3-h` original (fp32) 512x512: torch 2.14.1+cu130; original code, whole process_one_image call (host crop, network, MHR on the GPU); backbone dtype torch.float32; DINOv3 builder from the dinov3 checkout, training-only imports stubbed
 - `sam-3d-body-dinov3-h` original 512x512: torch 2.14.1+cu130; original code, whole process_one_image call (host crop, network, MHR on the GPU); backbone dtype torch.bfloat16; DINOv3 builder from the dinov3 checkout, training-only imports stubbed
@@ -875,7 +879,7 @@ Commercial use: yes.
 
 ### Parity
 
-CPU, float32: max |diff| <= 0.002 vs the original. GPU, portable float32 and kernels float16 (the defaults): mean |diff| <= 0.15 and p99 <= 0.6 (absolute error of the output `keypoints`).
+CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), portable and kernels: mean |diff| <= 0.15 and p99 <= 0.6 (absolute error of the output `keypoints`).
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|

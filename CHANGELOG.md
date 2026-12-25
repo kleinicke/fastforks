@@ -58,6 +58,12 @@
 - SegNeXt is 6 to 13 % faster, the DINOv2 linear heads 3 to 7 % on wide images, GeoCalib 3 % (portable 6 %).
 - CLIP, SigLIP 2, BioCLIP, PE-Core, DINOv3, INSID3, SAM 3 and PointDiT use our attention and LayerNorm kernels on Windows
   and Jetson too, LoMa and `dedode-v2-g` the fused DINOv2 blocks on every supported GPU.
+- `ocr.scan`, `ocr.extract_tables` and the ComfyUI OCR nodes use PP-OCRv6 small by default: about a quarter of the wrong characters of PP-OCRv5 mobile on our 255 test pages. Pass `ocr="ppocrv5-mobile"` (`reader=` for tables) for the old reader.
+- PP-OCR: pages with many short lines (tables, receipts) are read 1.3x to 2x faster. PARSeq reads a list of word crops in batches: up to 4x faster.
+- RTMW-l / RTMW-x 384: keypoint scores are now on the scale of the other pose models (divided by 10), so the usual threshold of 0.3 works.
+- SAM 3D Body: groups of people run up to 1.4x faster and a single distant person 2x: the hand network skips hands that are too small to be used. GEM-X: 15 % faster with less memory (an own kernel fits the body rotations).
+- The portable 3D body models (GEM-X, NLF, SAM 3D Body) run in float16 by default on NVIDIA GPUs: 1.2x to 3.6x faster with about half the memory. `dtype="float32"` gives the old behaviour. NLF takes `intrinsics=`.
+- MediaPipe face and hand landmarks: 3x faster on pictures with six or more faces, a little faster otherwise.
 - Removed the 0.1.1 names that warned until 2026-12-15:
   - `load(model, options={...})`: pass options as keywords, `load(model, iters=16)`; `load(..., labels=)` is
     `class_names=`.
