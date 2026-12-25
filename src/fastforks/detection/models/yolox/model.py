@@ -31,7 +31,7 @@ import torch
 from fastforks._core.errors import InputError
 from fastforks._optimize import optimize
 from fastforks.detection._cv2_resize import cv2_linear
-from fastforks.detection._ops import ops
+from fastforks.detection._ops import batched_nms
 from fastforks.detection._runner import Forward, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
@@ -106,7 +106,7 @@ class Portable(Runner):
         keep = (score >= score_threshold).nonzero()[:, 0]
         boxes, score, label = boxes[keep] / r, score[keep], label[keep]
         if boxes.numel():
-            keep = ops().batched_nms(boxes, score, label, p.nms_iou)[: p.max_detections]
+            keep = batched_nms(boxes, score, label, p.nms_iou)[: p.max_detections]
             boxes, score, label = boxes[keep], score[keep], label[keep]
         return {"boxes": boxes, "scores": score, "labels": label}
 

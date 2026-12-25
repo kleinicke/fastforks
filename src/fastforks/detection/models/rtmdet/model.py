@@ -38,7 +38,7 @@ from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
 from fastforks._optimize import optimize
 from fastforks.detection._cv2_resize import cv2_linear
-from fastforks.detection._ops import cuda_nms
+from fastforks.detection._ops import classwise_nms
 from fastforks.detection._runner import Forward, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cspnext import Attention
@@ -49,32 +49,6 @@ from .params import MEAN, PAD, STD, STRIDES, Params, fit
 
 if TYPE_CHECKING:
     from fastforks.detection._runner import Context
-
-SPLIT = 10000  # fixed: mmcv `batched_nms` `split_thr`: from this many boxes on, NMS runs in several calls
-
-
-def classwise_nms(boxes: torch.Tensor, labels: torch.Tensor, scores: torch.Tensor, iou: float) -> torch.Tensor:
-    """Indices that class-wise NMS keeps, best score first (mmcv `batched_nms`: boxes shifted by their class).
-
-    Below `SPLIT` boxes one NMS call; from there on one call per run of whole classes with at most `SPLIT` boxes (a
-    larger class alone): the same boxes survive, and the operator's memory and time, which grow with the square of
-    the box count, stay bounded. Measured on COCO at the reference's score threshold 0.001 (about 90 000 candidates
-    an image, RTX 5060 Ti): the whole call 95 ms and 5 to 7 GB reserved with one NMS call, 20 ms and under 1.2 GB so.
-    """
-    shifted = boxes + (labels.to(boxes) * (boxes.max() + 1))[:, None]
-    if boxes.shape[0] < SPLIT:
-        return cuda_nms(shifted, scores, iou)
-    counts = torch.bincount(labels).tolist()
-    keep, lo, n = [], 0, 0
-    for c in range(len(counts) + 1):
-        k = counts[c] if c < len(counts) else SPLIT + 1  # past the last class: flush
-        if n and n + k > SPLIT:
-            m = ((labels >= lo) & (labels < c)).nonzero()[:, 0]
-            keep.append(m[cuda_nms(shifted[m], scores[m], iou)])
-            lo, n = c, 0
-        n += k
-    kept = torch.cat(keep).sort().values
-    return kept[scores[kept].argsort(descending=True, stable=True)]
 
 
 def canvas(image: torch.Tensor, size: int) -> tuple[torch.Tensor, tuple[float, float]]:
@@ -166,7 +140,7 @@ class Portable(Runner):
         ok = ((out[:, 2] > out[:, 0]) & (out[:, 3] > out[:, 1])).nonzero()[:, 0]
         out, label, score = out[ok], label[ok], score[ok]
         if out.numel():
-            keep = classwise_nms(out, label, score, p.nms_iou)[: p.max_detections]
+            keep = classwise_nms(out, score, label, p.nms_iou)[: p.max_detections]
             out, label, score = out[keep], label[keep], score[keep]
         return {"boxes": out, "scores": score, "labels": label}
 
