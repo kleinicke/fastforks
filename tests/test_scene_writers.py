@@ -91,7 +91,7 @@ def test_photos_kept_as_uint8_write_the_same_files(tmp_path):
         object.__setattr__(r, "_image", image)
         for fmt in ("colmap", "nerfstudio"):
             r.save_scene(tmp_path / name, fmt)
-        clouds.append(multiview.fuse(r, voxel_size=0.5))
+        clouds.append(multiview.fuse(r, voxel_size=0.5, min_agree=0))
     files = [sorted(p for p in (tmp_path / name).rglob("*") if p.is_file()) for name in ("uint8", "float32")]
     assert len(files[0]) == 8
     assert [p.read_bytes() for p in files[0]] == [p.read_bytes() for p in files[1]]

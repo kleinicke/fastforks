@@ -103,7 +103,7 @@ def test_grid_rotation_uses_both_coordinates() -> None:
 @pytest.mark.gpu
 @torch.inference_mode()
 def test_kernels_dense_head_matches_upstream() -> None:
-    """The fp16 convolutions, with the two UV channels padded to eight, against upstream's head in float32."""
+    """The fp16 convolutions, with the two UV channels padded to eight, are as close to float32 as PyTorch's in fp16."""
     if not torch.cuda.is_available():
         pytest.skip("no CUDA")
     torch.manual_seed(0)
@@ -113,7 +113,9 @@ def test_kernels_dense_head_matches_upstream() -> None:
     ).cuda()  # fmt: skip
     tokens = torch.randn(2, 3 * 5, 64, device="cuda")
     expected = head.eval()(tokens, patch_h=3, patch_w=5)
-    actual = port._DenseHead(head)(tokens.half(), 3, 5)
+    with torch.autocast("cuda", dtype=torch.float16):
+        rounded = head(tokens, patch_h=3, patch_w=5)
+    actual = port._DenseHead(head)(tokens.half(), 3, 5)  # last: it converts the weights
     assert [tuple(t.shape) for t in actual] == [(2, 2, 42, 70), (2, 1, 42, 70)]
-    for got, want in zip(actual, expected, strict=True):
-        torch.testing.assert_close(got, want, rtol=0, atol=2e-3 * float(want.std()))
+    for got, half, want in zip(actual, rounded, expected, strict=True):
+        assert (got - want).norm() < 2 * (half - want).norm() < 0.02 * want.norm()
