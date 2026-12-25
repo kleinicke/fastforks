@@ -177,7 +177,6 @@ class Portable(Runner):
             step=self.ctx.params.step,
             mirror_axes=mirror,
             batch=min(max(_CALL_VALUES // (plan.features[0] * math.prod(plan.patch_size)), 1), 4),
-            amp=None,
             channels_last=self.ctx.device.type == "cuda",
             dtype=self._dtype_of(),
         )
