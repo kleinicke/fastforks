@@ -306,6 +306,14 @@ def _fuse_heads(refiner: ConvRefiner) -> None:
     override(refiner, _heads, "_heads")
 
 
+def _input(
+    refiner: ConvRefiner, f_a: torch.Tensor, f_b: torch.Tensor, warp: torch.Tensor, emb: torch.Tensor, _: torch.Tensor
+) -> torch.Tensor:
+    from fastforks.kernels import romav2  # noqa: PLC0415 - needs the kernel library
+
+    return romav2.refiner_input(f_a, f_b, warp, emb, refiner.cfg.local_corr_radius, refiner.hidden_dim)
+
+
 def _heads(refiner: ConvRefiner, z: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     y = cudnn_hacc.module_conv(refiner.warp_head, z).float()
     return y[:, :2], y[:, 2:]
@@ -389,6 +397,8 @@ class Kernels(Portable):
                     m.cfg = replace(m.cfg, channels_last=True)
                     _fuse_heads(m)
                     _prepare_projection(m)
+                    if "refiner_sample" in k.symbols:  # else a build before it
+                        override(m, _input, "_input")
                 elif isinstance(m, Block):
                     _prepare_block(m)
 

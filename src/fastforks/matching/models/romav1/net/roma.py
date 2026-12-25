@@ -187,6 +187,15 @@ class ConvRefiner(nn.Module):
         self.join = torch.cat  # `(parts, dim=1)` -> the blocks' input
         self.correlate = local_correlation  # `(f_a, f_b, radius, warp [B, H, W, 2])` -> `[B, K, H, W]`
 
+    def input(self, x: torch.Tensor, y: torch.Tensor, warp: torch.Tensor, emb: torch.Tensor) -> torch.Tensor:
+        """The blocks' input: both maps, the displacement embedding, the correlation window, the zeros of `pad`."""
+        parts = [x, F.grid_sample(y, warp, align_corners=False, mode="bilinear"), emb]
+        if self.local_corr_radius:
+            parts.append(self.correlate(x, y, self.local_corr_radius, warp))
+        if self.pad:
+            parts.append(x.new_zeros((1, 1, 1, 1)).expand(x.shape[0], self.pad, *x.shape[2:]))
+        return self.join(parts, dim=1)
+
     def head(self, d: torch.Tensor) -> torch.Tensor:  # fastforks: a method of its own
         return self.out_conv(d.float())
 
@@ -195,15 +204,9 @@ class ConvRefiner(nn.Module):
     ) -> tuple[torch.Tensor, torch.Tensor]:
         b, _, hs, ws = x.shape
         with autocast(x, self.amp):
-            x_hat = F.grid_sample(y, warp.permute(0, 2, 3, 1), align_corners=False, mode="bilinear")
             emb = self.disp_emb(40 / 32 * scale_factor * (warp - grid(b, hs, ws, x.device)))
-            parts = [x, x_hat, emb]
-            if self.local_corr_radius:
-                parts.append(self.correlate(x, y, self.local_corr_radius, warp.permute(0, 2, 3, 1)))
-            if self.pad:
-                parts.append(x.new_zeros((1, 1, 1, 1)).expand(b, self.pad, hs, ws))
-            d = self.join(parts, dim=1)
-            del parts, x, x_hat, emb, y
+            d = self.input(x, y, warp.permute(0, 2, 3, 1), emb)
+            del x, y, emb
             d = self.hidden_blocks(self.block1(d))
         d = self.head(d)
         return d[:, :-1], d[:, -1:]

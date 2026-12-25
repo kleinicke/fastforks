@@ -31,8 +31,7 @@ from fastforks._core.checkpoint import check_fits
 from fastforks._core.patch import override
 from fastforks._core.runner import host
 from fastforks._core.upload import device_tensor
-from fastforks.kernels import cudnn_hacc, dpt_fused
-from fastforks.kernels.romav2 import correlate_roma1
+from fastforks.kernels import cudnn_hacc, dpt_fused, romav2
 from fastforks.matching._pairs import with_features
 from fastforks.matching._runner import Forward, Runner
 from fastforks.shared import mlx_wrap
@@ -255,16 +254,25 @@ def _join(parts: list[torch.Tensor], dim: int) -> torch.Tensor:
     return out
 
 
+def _input(
+    refiner: ConvRefiner, x: torch.Tensor, y: torch.Tensor, warp: torch.Tensor, emb: torch.Tensor
+) -> torch.Tensor:
+    maps = (f.permute(0, 2, 3, 1) for f in (x, y))
+    return romav2.refiner_input(*maps, warp, emb, refiner.local_corr_radius, refiner.out_conv.in_channels)
+
+
 def _head(refiner: ConvRefiner, d: torch.Tensor) -> torch.Tensor:
     return cudnn_hacc.module_conv(refiner.out_conv, d).float()
 
 
-def _prepare_refiner(refiner: ConvRefiner) -> None:
+def _prepare_refiner(refiner: ConvRefiner, device: torch.device) -> None:
     """A refiner in fp16 on our kernels."""
-    if refiner.local_corr_radius:
-        refiner.correlate = correlate_roma1
     pad_refiner_width(refiner)
-    refiner.join = _join  # ty: ignore[invalid-assignment] - called as `join(parts, dim=1)`
+    if "refiner_sample" in romav2.load(device).symbols:
+        override(refiner, _input, "input")
+    else:  # a build before it
+        refiner.correlate = romav2.correlate_roma1
+        refiner.join = _join  # ty: ignore[invalid-assignment] - called as `join(parts, dim=1)`
     refiner.out_conv.half()
     override(refiner, _head, "head")
     cudnn_hacc.route_convs(refiner.modules(), exact=True)
@@ -285,7 +293,7 @@ class Kernels(Portable):
                 layers[i], layers[i + 2] = nn.Sequential(m, layers[i + 2]), nn.Identity()
         cudnn_hacc.route_convs([*layers.modules(), *decoder.proj.modules()], exact=True)
         for refiner in decoder.conv_refiner.values():
-            _prepare_refiner(cast("ConvRefiner", refiner))
+            _prepare_refiner(cast("ConvRefiner", refiner), ctx.device)
         vit = cast("DinoVisionTransformer", self.net.encoder.dinov2)
         use_fast_vit(vit, cache_pos=False, fused=dpt_fused.load(ctx.device))  # upstream: the fp16 table
 

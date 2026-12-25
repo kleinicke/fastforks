@@ -10,6 +10,7 @@ import torch.nn.functional as F
 
 from fastforks import matching
 from fastforks._core import registry
+from fastforks.kernels import romav2
 from fastforks.matching._pairs import PairCache
 from fastforks.matching.models.romav1 import model as family
 from fastforks.matching.models.romav1.net.local_correlation import local_correlation
@@ -92,6 +93,32 @@ def test_cuda_refiner_correlation(channels: int, radius: int) -> None:
         expected = local_correlation(left, right, radius, warp)
         actual = correlate_roma1(left, right, radius, warp)
     torch.testing.assert_close(actual, expected, rtol=3e-5, atol=1e-5)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize(("c", "radius"), [*romav2.REFINER_INPUT, (64, None), (12, None), (9, None)])
+def test_refiner_input_in_one_pass(c: int, radius: int | None) -> None:
+    """The kernels' refiner input (RoMa v1 and v2) is the portable one, also for warps over and beyond the border."""
+    if not torch.cuda.is_available():
+        pytest.skip("needs CUDA")
+    torch.manual_seed(0)
+    b, h, w = 2, 9, 13
+    maps = torch.randn(2, b, h, w, -(-c // 8) * 8, device="cuda", dtype=torch.float16)[..., :c]
+    warp = grid(b, h, w, torch.device("cuda")).permute(0, 2, 3, 1) + torch.randn(b, h, w, 2, device="cuda") / 2
+    warp[0, 0, 0] = torch.tensor([1e9, -1e9])
+    emb = torch.randn(b, 7, h, w, device="cuda", dtype=torch.float16)
+    refiner = ConvRefiner(8, 7, radius, hidden_blocks=0)
+    refiner.pad = 3
+    x, y = maps.permute(0, 1, 4, 2, 3)
+    if (c, radius) in romav2.LOCAL_CORR:  # RoMa v2 scales in fp32
+        x, y = x.float(), y.float()
+    with torch.autocast("cuda", dtype=torch.float16):
+        want = refiner.input(x, y, warp, emb).half()
+    got = romav2.refiner_input(maps[0], maps[1], warp, emb, radius, want.shape[1])
+    assert got.is_contiguous(memory_format=torch.channels_last)
+    assert torch.equal(got[:, :c], want[:, :c])
+    assert torch.equal(got[:, 2 * c : 2 * c + 7], emb)
+    torch.testing.assert_close(got, want, rtol=1e-3, atol=1e-4)  # one fp16 rounding
 
 
 def test_padded_refiner_width_is_exact() -> None:
