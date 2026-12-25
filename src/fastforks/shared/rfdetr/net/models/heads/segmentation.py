@@ -241,6 +241,8 @@ class MLPBlock(nn.Module):
 
 
 class SegmentationHead(nn.Module):
+    factors = False  # fastforks: `forward_export` returns the query and pixel features instead of their product
+
     def __init__(self, in_dim: int, num_blocks: int, bottleneck_ratio: int = 1, downsample_ratio: int = 4) -> None:
         super().__init__()
 
@@ -387,6 +389,8 @@ class SegmentationHead(nn.Module):
         spatial_features_proj = self.spatial_features_proj(spatial_features)
 
         qf = self.query_features_proj(self.query_features_block(query_features[0]))
+        if self.factors:
+            return [(qf, spatial_features_proj)]
         # Same contraction as einsum("bchw,bnc->bnhw") in forward, written as a MatMul: ONNX Runtime's CoreML
         # provider has no Einsum support, so an exported Einsum runs on the CPU between two CoreML partitions.
         batch_size, num_queries = qf.shape[:2]

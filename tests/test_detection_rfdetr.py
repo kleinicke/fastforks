@@ -119,3 +119,59 @@ def test_a_batch_runs_the_network_once(monkeypatch):
     assert calls == [(2, 3, 100, 200)]
     assert [g["labels"].tolist() for g in got] == [[0, 11], [0]]
     torch.testing.assert_close(got[1]["boxes"], torch.tensor([[0.0, 0.0, 200.0, 100.0]]))
+
+
+def _heads(transformer, d):
+    transformer.enc_out_class_embed = torch.nn.ModuleList([torch.nn.Linear(d, 5)])
+    transformer.enc_out_bbox_embed = torch.nn.ModuleList([torch.nn.Linear(d, 4)])
+    return transformer.eval()
+
+
+@pytest.mark.parametrize("batch", [1, 2])
+@torch.inference_mode()
+def test_export_path_without_positions_and_with_kept_proposals(batch):
+    """The path of the CUDA graphs (no positions, one norm, proposals made once) equals upstream's eager forward."""
+    from fastforks.shared.rfdetr.net.models.transformer import Transformer  # noqa: PLC0415 - optional transformers
+
+    torch.manual_seed(5)
+    net = _heads(
+        Transformer(
+            32, 4, 4, num_queries=9, num_decoder_layers=2, dim_feedforward=48, return_intermediate_dec=True,
+            two_stage=True, num_feature_levels=1, dec_n_points=2, lite_refpoint_refine=True, bbox_reparam=True,
+        ),
+        32,
+    )  # fmt: skip
+    src, boxes, queries = torch.randn(batch, 32, 6, 7), torch.randn(9, 4) / 9, torch.randn(9, 32)
+    masks = [torch.zeros(batch, 6, 7, dtype=torch.bool)]
+    want = net([src], masks, [torch.randn_like(src)], boxes, queries)
+    for module in net.modules():
+        if hasattr(module, "export"):
+            module.export()
+    net.enable_cuda_graph_capture()
+    for _ in range(2):  # made, then kept
+        got = net([src], None, [None], boxes, queries)
+        torch.testing.assert_close(got[0], want[0][-1])
+        torch.testing.assert_close(got[1], want[1].reshape(got[1].shape))
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("queries", [[], [3], [2, 0, 2, 5]])
+@torch.inference_mode()
+def test_masks_from_the_factors(queries):
+    """The kernels runner multiplies only the kept queries and pastes in one launch: the masks of the full product."""
+    from fastforks.detection.models.rfdetr.model import Kernels  # noqa: PLC0415
+
+    gen = torch.Generator("cuda").manual_seed(3)
+    rows = torch.randn(1, 6, 16, device="cuda", generator=gen).half()
+    pixels = (
+        torch.randn(1, 16, 9, 11, device="cuda", generator=gen).half().contiguous(memory_format=torch.channels_last)
+    )
+    runner = object.__new__(Kernels)
+    runner.net = SimpleNamespace(segmentation_head=SimpleNamespace(bias=rows.new_tensor([0.25])))
+    kept = torch.tensor(queries, device="cuda", dtype=torch.int64)
+    got = runner._paste((rows, pixels), kept, (67, 41))
+    full = torch.einsum("bqc,bchw->bqhw", rows.double(), pixels.double())[0, kept][:, None] + 0.25
+    want = torch.nn.functional.interpolate(full, size=(67, 41), mode="bilinear", align_corners=False)[:, 0]
+    assert got.shape == want.shape
+    assert got.dtype == torch.bool
+    assert torch.equal(got | (want.abs() < 1e-5), (want > 0) | (want.abs() < 1e-5))

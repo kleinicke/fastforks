@@ -19,7 +19,7 @@ from fastforks._core.instances import bounded_binary_masks
 from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
 from fastforks.detection._runner import Forward, Runner, split_kept
-from fastforks.kernels import rfdetr_input
+from fastforks.kernels import rfdetr_input, sam3_fpn
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
 from fastforks.shared.rfdetr.build import channels_last_projector, export_path, network
@@ -157,9 +157,13 @@ class Portable(Runner):
         boxes = post._gather_and_scale_boxes(raw["pred_boxes"].float(), queries, target)  # noqa: SLF001
         keep = ((labels >= 0) & (scores[0] > score_threshold)).nonzero()[:, 0][: self.ctx.params.max_detections]
         # Multiple classes can select the same query. Keep their order, including ties.
-        planes = raw["pred_masks"][0].index_select(0, queries[0, keep]).float()
-        masks = bounded_binary_masks(planes[:, None], size, _resize_masks, _MASK_RESIZE_PIXELS, chunk_cpu=True)
-        return {"boxes": boxes[0, keep], "scores": scores[0, keep], "labels": labels[keep], "masks": masks[:, 0]}
+        masks = self._paste(raw["pred_masks"], queries[0, keep], size)
+        return {"boxes": boxes[0, keep], "scores": scores[0, keep], "labels": labels[keep], "masks": masks}
+
+    def _paste(self, logits: torch.Tensor, queries: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
+        """The bool masks `[N, H, W]` of `queries` at the image size."""
+        planes = logits[0].index_select(0, queries).float()
+        return bounded_binary_masks(planes[:, None], size, _resize_masks, _MASK_RESIZE_PIXELS, chunk_cpu=True)[:, 0]
 
     def detect_batch(self, images: torch.Tensor, score_threshold: float) -> list[dict[str, torch.Tensor]]:
         """`__call__` for every image of `images` `[B, 3, H, W]`; box models in one network call."""
@@ -207,6 +211,7 @@ class Portable(Runner):
 class Kernels(Portable):
     """Half-precision upstream network: flash attention, fvm_conv depthwise, fused GEMMs, CUDA graph."""
 
+    uint8_input = True
     module = Runner.module  # custom attention is not an exportable PyTorch operator
 
     def __init__(self, ctx: Context) -> None:
@@ -246,12 +251,19 @@ class Kernels(Portable):
         out = self.graphs.run((x.device, x.dtype, tuple(x.shape)), x, post=selected)
         return selected(self.net(x)) if out is None else out
 
+    def _paste(self, logits: Any, queries: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:  # noqa: ANN401
+        """The same of the logits' factors: the product of the kept queries only, resized and compared in one launch."""
+        query, pixels = (t[0] for t in logits)
+        rows, bias = query.index_select(0, queries), cast("Any", self.net).segmentation_head.bias
+        planes = torch.addmm(bias, rows, pixels.flatten(1), out_dtype=torch.float32)
+        return sam3_fpn.bilinear_mask(planes.view(len(rows), 1, *pixels.shape[1:]), size)[:, 0]
+
     def _top(self, x: torch.Tensor, size: torch.Tensor) -> tuple[torch.Tensor, ...]:
         """Box models: `_post` of the network outputs of the prepared input `x`, the graph's forward."""
         return self._post(dict(zip(RAW, self.net(x), strict=False)), size)
 
     def _input(self, image: torch.Tensor) -> torch.Tensor:
-        return rfdetr_input.prepare(image.float(), self.mean, self.std, self.ctx.params.resolution)
+        return rfdetr_input.prepare(image, self.mean, self.std, self.ctx.params.resolution)
 
     def _selected(self, images: torch.Tensor, size: torch.Tensor) -> tuple[torch.Tensor, ...]:
         x = self._input(images)

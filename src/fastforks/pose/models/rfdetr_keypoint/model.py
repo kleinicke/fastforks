@@ -127,6 +127,7 @@ class Portable(Runner):
 class Kernels(Portable):
     """Half-precision upstream network with packed-QKV flash backbone attention, fused GEMMs and convs."""
 
+    uint8_input = True
     module = Runner.module  # custom attention is not an exportable PyTorch operator
 
     def __init__(self, ctx: Context) -> None:
@@ -145,7 +146,7 @@ class Kernels(Portable):
         self.graphs = GraphCache(self.net, graphs=1)
 
     def _raw(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
-        x = rfdetr_input.prepare(image.float(), self.mean, self.std, self.ctx.params.resolution)
+        x = rfdetr_input.prepare(image, self.mean, self.std, self.ctx.params.resolution)
         raw = self.graphs.run((x.device, x.dtype, tuple(x.shape)), x)
         if raw is None:
             raw = self.net(x)
