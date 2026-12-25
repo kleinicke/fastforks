@@ -50,7 +50,7 @@ Commercial use: yes.
 - Weights licence: MIT
 - Licence evidence: <https://huggingface.co/aharley/alltracker>
 - Training data: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), FlyingChairs (Freiburg), Spring (scene flow / optical flow / stereo, University of Stuttgart), HCI HD1K optical flow benchmark, KITTI stereo / optical flow 2012 / 2015, TartanAir, not stated by the authors (Upstream README: stage 1 on Kubric MOVi-F, stage 2 on a mix of point tracking data (Kubric, PointOdyssey, Dynamic Replica and point tracks made from FlyingThings3D, Monkaa, Driving, SPRING) and optical flow data (FlyingChairs, FlyingThings3D, Monkaa, Driving, AutoFlow, SPRING, VIPER, HD1K, KITTI, TartanAir). Kubric, PointOdyssey, Dynamic Replica, AutoFlow and VIPER have no dataset entry here yet ("unstated").)
-- Options: `iters` = 4 (>= 1)
+- Options: `height` = 384 (>= 64), `width` = 512 (>= 64), `iters` = 4 (>= 1)
 - Kernel libraries: `cudnn_hacc`, `fvm_conv`, `torch_ln`, `flash_hacc`, `locotrack_sample`, `dw_conv`, `torch_resize`, `fastbb`
 - Variants: `alltracker`, `alltracker-tiny`
 - Public ONNX / TensorRT export is unavailable for `alltracker`, `alltracker-tiny` (torch.export fails (TorchExportError, step 1/3 of the ONNX export)).
@@ -96,7 +96,7 @@ CPU, float32: max |diff| <= 2.3e-05 vs the original. GPU, float16 (the default),
 - With 256 points introduced on frames 1, 15, 31 and 58 of a 63-frame clip at 480 × 854, reversing one feature window at a time reduced peak allocation from 1,239 to 1,150 MiB portable and from 1,321 to 1,233 MiB kernels. The checked tracks and visibility match bit for bit.
 - Tracking 256 points in a 63-frame, 480 × 854 clip on the RTX 5060 Ti used 1,150 MiB portable (was 1,224) and 1,233 MiB kernels (was 1,307). Tracks and visibility matched bit for bit on the synthetic clips and three labeled TAP-Vid DAVIS clips.
 - Offline: the features of every frame are kept in memory (about 2.5 MB per frame in float16 at 384 x 512); each query frame costs a forward pass (and a backward pass from frame 0 if it is not the first).
-- Frames are resized to 384 x 512 (upstream's default evaluation size), whatever their size and aspect ratio. Upstream reports higher accuracy at larger sizes (TAP-Vid DAVIS AJ 65.9 at 448 x 768, 67.2 at 768 x 1024); the size is a card parameter.
+- Frames are resized to `height` x `width` (384 x 512, upstream's default evaluation size), whatever their size and aspect ratio. Larger is more accurate and slower: AJ 67.4 / 70.0 / 72.1, 15 / 28 / 70 ms per frame, 0.8 / 1.9 / 7.7 GB at 384 x 512 / 448 x 768 / 768 x 1024 (10 DAVIS videos, kernels).
 - Tracks are sampled bilinearly at the query position; upstream's evaluation rounds the query to the nearest pixel.
 - One video per call; all queries of a call share the video.
 - CUDA kernels release the original layers after packing. On an RTX 5060 Ti with 19 frames at 155 x 234 and four query frames, peak allocation fell from 913 to 849 MiB for AllTracker and from 823 to 802 MiB for Tiny. Tracks and visibility matched bit for bit.

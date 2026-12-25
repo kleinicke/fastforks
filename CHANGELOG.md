@@ -90,8 +90,12 @@
 - LoopMap and Pi3X have a `kernels` mode: 2.1 and 2.4 times as fast as `portable` at 8 views of 512x640, with 26 and 36 % less memory; it is the default on CUDA cards with the kernels.
 - PatchmatchNet is 19 to 22 % faster in `kernels` mode, with 13 % less memory at 2 views.
 - Multi-view models keep 8-bit photos as uint8 on the GPU: about 100 MB less per 12-megapixel photo.
-- `multiview.video_scene` gives LingBot-Map the whole video in one call instead of windows of 24 keyframes: less drift (camera error 15.5 -> 6.4 and 4.0 -> 2.9 cm on two TUM videos) for more memory (6.3 -> 12.3 and 5.5 -> 8.1 GB). `window=24` brings the windows back.
+- `multiview.video_scene` gives LingBot-Map the whole video in one call instead of windows of 24 keyframes: the camera error is 1.4 to 5 times lower on 13 of 17 test pieces, equal on 2 and higher on 2 (views of a single object: 6.2 -> 36.6 cm at worst), for up to twice the GPU memory (6.3 -> 12.3 GB). `window=24` brings the windows back.
 - Fused convolutions in `kernels` mode no longer turn NaN into 0 in their ReLU or ReLU6: an overflow or a NaN input now shows in the output instead of giving a clean-looking wrong result. Same speed.
+- `tracking.load("alltracker", height=768, width=1024)`: the network's frame size is a load option; the card promised it, but `load` refused it (AJ 67.4 -> 72.1 on 10 DAVIS videos, 15 -> 70 ms per frame).
+- The published accuracy of HRNet in float16 was up to 1 AP too high (rows from before the port was finished). Measured again, it equals the original's within 0.1.
+- `volume.read_dicom` also notices a missing slice in a series of only three or four slices.
+- `Instances.cpu()` works on a result with NumPy outputs (it raised an `AttributeError`).
 - Removed the 0.1.1 names that warned until 2026-12-15:
   - `load(model, options={...})`: pass options as keywords, `load(model, iters=16)`; `load(..., labels=)` is
     `class_names=`.
