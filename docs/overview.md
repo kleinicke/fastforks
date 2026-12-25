@@ -106,7 +106,7 @@ ETH3D has small grey images, Middlebury large indoor photos with fine detail.
 
 ## Monocular depth
 
-50 models; size 994x1482.
+51 models; size 994x1482.
 
 Best at their speed, fastest first:
 
@@ -160,7 +160,7 @@ Depth in metres: `da3metric-large` needs the focal length (`intrinsics=`), `dept
 | [`metric3d-vit-large`](models/depth.md#metric3d-v2) | no | 0.0546 | 438.5 (994x1482) | 165.2 | 90.8 | 1.8x vs portable | 1260 |
 | [`lotus-normal-d-v1-1`](models/depth.md#lotus-normals) | yes | – | 344.3 (994x1482) | 268.8 | 114.2 | 3.0x vs original (994x1482) | 2446 |
 | [`lotus-normal-g-v1-1`](models/depth.md#lotus-normals) | yes | – | 344.1 (994x1482) | 268.7 | 114.5 | 3.0x vs original (994x1482) | 2446 |
-| [`marigold-normals-lcm-v0-1`](models/depth.md#marigold-normals-lcm) | yes | – | 279.5 (994x1482) | 272.6 | 118.2 | 2.4x vs original (994x1482) | 2345 |
+| [`marigold-normals-lcm-v0-1`](models/depth.md#marigold-normals) | yes | – | 279.5 (994x1482) | 272.6 | 118.2 | 2.4x vs original (994x1482) | 2345 |
 | [`stablenormal-turbo`](models/depth.md#stablenormal-turbo) | yes | – | 299.2 (994x1482) | 290.2 | 128.1 | 2.3x vs original (994x1482) | 3028 |
 | [`moge-3-vitl`](models/depth.md#moge) | no | 0.0356 | 485.6 (994x1482) | 326.4 | 137.1 | 2.4x vs portable | 1176 |
 | [`lingbot-depth`](models/depth.md#lingbot-depth) | yes | – | 297.1 (994x1482) | 280.3 | 160.1 | 1.9x vs original (994x1482) | 1243 |
@@ -171,6 +171,7 @@ Depth in metres: `da3metric-large` needs the focal length (`intrinsics=`), `dept
 | [`depth-pro`](models/depth.md#depth-pro) | no | 0.0425 | 568.8 (994x1482) | 520.7 | 274.0 | 1.9x vs portable | 2221 |
 | [`depthfm-v1`](models/depth.md#depthfm) | yes | – | OOM (994x1482) | 4895.3 | 2167.5 | 2.3x vs portable | 3724 |
 | [`marigold-v2-depth`](models/depth.md#marigold-v2) | yes | 0.0386 | OOM (994x1482) | 4762.5 | 3804.8 | 1.3x vs portable | 1408 |
+| [`marigold-normals-v1-1`](models/depth.md#marigold-normals) | yes | – | – | – | – | – | – |
 
 ## Classification
 

@@ -39,10 +39,10 @@ class LCM:
         c_out = scaled / (scaled**2 + SIGMA_DATA**2) ** 0.5
         return a_t.sqrt(), (1 - a_t).sqrt(), c_out, c_skip, a_prev.sqrt(), (1 - a_prev).sqrt()
 
-    def step(self, v: torch.Tensor, t: int, sample: torch.Tensor, noise: torch.Tensor | None) -> torch.Tensor:
+    def step(self, v: torch.Tensor, t: int, sample: torch.Tensor, noise: torch.Tensor | None = None) -> torch.Tensor:
         """x_t -> the next latent from the v-prediction `v` (diffusers `LCMScheduler.step`).
 
-        `noise` (fresh Gaussian noise) is added for every step but the last one, where it must be None.
+        `noise` (fresh Gaussian noise) is added for every step but the last one, which takes none.
         """
         sa, sb, c_out, c_skip, sp, sq = self._coef[t]
         denoised = c_out * (sa * sample - sb * v) + c_skip * sample

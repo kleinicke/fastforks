@@ -314,7 +314,7 @@ EXPECTED: dict[str, tuple[int, int, dict[str, int]]] = {
             "Linear.fused": 168,
         },
     ),
-    "marigold-normals-lcm-v0-1@1": (
+    "marigold-normals-v1-1@1": (
         795,
         48,
         {
