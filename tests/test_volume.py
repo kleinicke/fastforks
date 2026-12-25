@@ -330,7 +330,7 @@ def test_sums_of_features_give_the_scores_of_the_volume(monkeypatch: pytest.Monk
         apart = pred._project(maps) / n + pred._head[1].view(-1, 1, 1, 1)
         grids = (29, 25, 19), (1.0,) * 3, (1.2,) * 3
         resampled = pred._decide_resampled(maps, n, *grids)
-        expected = _on_scores(pred)._decide_resampled(want, torch.ones(()), *grids)
+        expected = _on_scores(pred)._decide_resampled(want, None, *grids)
     inner = (slice(None), *(slice(3, -3),) * 3)  # away from the corners with float16's smallest weights
     torch.testing.assert_close(got[inner], want[inner], rtol=2e-3, atol=4e-3)
     torch.testing.assert_close(apart[inner], want[inner], rtol=2e-3, atol=4e-3)
@@ -350,7 +350,7 @@ def test_resampled_labels_keep_first_tie_and_compact_dtype(heads: int) -> None:
     source, target = (1.5, 1.5, 1.5), (1.0, 1.0, 1.0)
     fn, kw = plan.resample_logits
     expected = _resample.resample(logits, shape, source, target, fn, kw).argmax(0)
-    got = predictor._decide_resampled(logits.half(), torch.ones(()), shape, source, target)
+    got = predictor._decide_resampled(logits.half(), None, shape, source, target)
     assert torch.equal(got.long(), expected)
     assert got.dtype == (torch.uint8 if heads < 256 else torch.int16)
 

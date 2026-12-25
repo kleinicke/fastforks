@@ -659,7 +659,11 @@ class Predictor:
         if not full:
             return self._accumulate(x)[tuple(keep)]
         _, maps, n = next(self._slabs(x, whole=True))
-        return self._decide_resampled(maps[(slice(None), *keep)], n[tuple(keep)], shape, current, new)
+        maps, n = maps[(slice(None), *keep)], n[tuple(keep)]
+        if self._head is None:
+            maps.div_(n)
+            n = None  # its memory is free for the resampling
+        return self._decide_resampled(maps, n, shape, current, new)
 
     def decide(self, logits: torch.Tensor, c0: int = 0, seg: torch.Tensor | None = None) -> torch.Tensor:
         """Labels of logits `[heads, ...]` (argmax; regions: sigmoid > 0.5 in class order, later wins)."""
@@ -675,7 +679,7 @@ class Predictor:
     def _decide_resampled(  # noqa: PLR0913, PLR0917 - the resampling's geometry
         self,
         maps: torch.Tensor,
-        n: torch.Tensor,
+        n: torch.Tensor | None,
         shape: Sequence[int],
         current: Sequence[float],
         new: Sequence[float],
@@ -683,7 +687,7 @@ class Predictor:
     ) -> torch.Tensor:
         """Labels of the scores resampled (`resampling_fn_probabilities`) to `shape`, a few classes at a time.
 
-        `maps`: the sums of the scores, or of what `_head` takes; `n`: those of the windows' weights.
+        `maps`: the scores, or the sums `_head` takes and with them `n`, those of the windows' weights.
         """
         fn, kw = self.plan.resample_logits
 
@@ -692,8 +696,8 @@ class Predictor:
 
         def part(c0: int) -> torch.Tensor:
             nonlocal projected
-            if self._head is None:
-                scores = maps[c0 : c0 + chunk].float().div_(n)
+            if self._head is None or n is None:
+                scores = maps[c0 : c0 + chunk].float()
             else:
                 if c0 % step == 0:
                     del projected  # before the next one
