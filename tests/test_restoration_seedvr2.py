@@ -11,7 +11,7 @@ import torch.nn.functional as F
 
 import fastforks.restoration
 from fastforks._core import registry
-from fastforks.restoration.models.seedvr2.net import vae
+from fastforks.restoration.models.seedvr2.net import dit, vae
 from fastforks.restoration.models.seedvr2.net.fused_vae import FusedVAE, upsample_weight
 from fastforks.restoration.models.seedvr2.net.vae import CausalConv3d, State
 from fastforks.shared import host_blocks, nf4
@@ -183,6 +183,15 @@ def test_nf4_portable_tiles_preserve_scale_boundaries(monkeypatch: pytest.Monkey
     decoded = torch.nn.functional.embedding(q.int(), lut).reshape(-1, nf4.BLOCK)
     expected = (decoded * scales[:, None]).bfloat16().view(13, -1)
     torch.testing.assert_close(nf4.dequant_lut(q, scales, lut, 13), expected, atol=0, rtol=0)
+
+
+def test_window_tables_of_the_last_sizes_only_are_kept() -> None:
+    net = SimpleNamespace(plans={}, txt=torch.zeros(58, 1), cfg=SimpleNamespace(mm_rope=True))
+    cpu = torch.device("cpu")
+    for h in range(8, 20):
+        last = dit.Transformer._plans(net, (1, h, 9), cpu)
+        assert dit.Transformer._plans(net, (1, h, 9), cpu) is last
+    assert [k[1] for k in net.plans] == [16, 17, 18, 19]
 
 
 @pytest.mark.parametrize("temporal", [False, True])

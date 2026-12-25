@@ -93,6 +93,8 @@ def rope(x: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor) -> torch.Tensor:
 
 # --- window plans ----------------------------------------------------------------------------------------------------
 
+PLAN_SIZES = 4  # token grids whose window tables are kept (MBs each): the tiles of one image have up to four shapes
+
 
 @dataclass
 class Group:
@@ -268,13 +270,17 @@ class Transformer(nn.Module):
 
     def _plans(self, size: tuple[int, int, int], device: torch.device) -> tuple[Plan, Plan]:
         key = (*size, device)
-        if key not in self.plans:
+        plans = self.plans.get(key)
+        if plans is None:
             n = self.txt.shape[0] if self.cfg.mm_rope else None
-            self.plans[key] = (
+            plans = (
                 make_plan(size, shifted=False, txt_len=n, device=device),
                 make_plan(size, shifted=True, txt_len=n, device=device),
             )
-        return self.plans[key]
+            while len(self.plans) >= PLAN_SIZES:
+                self.plans.pop(next(iter(self.plans)), None)
+            self.plans[key] = plans
+        return plans
 
     def _txt_rope(self) -> tuple[torch.Tensor, torch.Tensor]:
         """Text positions `0..57` on all three axes."""
