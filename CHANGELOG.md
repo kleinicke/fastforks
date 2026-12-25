@@ -105,6 +105,8 @@
 - `compile()` of PARSeq compiles its network. Before, calls ran the eager code. On CUDA the default (a CUDA graph) stays faster.
 - RF-DETR (boxes, masks, joints) and LW-DETR decode positions in float32. In float16 they moved in steps of 0.94 px at 1080p and 1.9 px at 4K, visible as jitter in video.
 - DepthSplat, MVSplat and ReSplat: float64 `cam_to_world` far from the origin (UTM coordinates) keeps its precision, and on Apple GPUs the Gaussians are no longer shifted.
+- FlowFormer runs images larger than its training size in overlapping tiles, as its authors evaluate it. At 1080p the error on KITTI pairs falls from 20.2 to 3.6 px (Things) and from 5.4 to 2.3 px (Sintel), and a pair takes 604 instead of 710 ms.
+- LoopMap raised `ValueError: expected finite poses` when an attention score overflowed float16 in kernels mode. It now runs again in float32, like the other models.
 - Removed the 0.1.1 names that warned until 2026-12-15:
   - `load(model, options={...})`: pass options as keywords, `load(model, iters=16)`; `load(..., labels=)` is
     `class_names=`.

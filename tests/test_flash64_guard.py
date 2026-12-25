@@ -80,6 +80,24 @@ def test_nan_inputs_keep_the_scores(fake):
     assert attn.fp16_scores
 
 
+def test_a_check_that_raises_on_the_overflow_does_not_stop_the_rerun(fake):
+    """LoopMap validates its poses inside the call: the error counts only if no launcher has a wider variant left."""
+
+    def call(attn):
+        if not (out := _call(attn)).isfinite().all():
+            msg = "invalid poses"
+            raise ValueError(msg)
+        return out
+
+    fake.bad = {FP16}
+    assert kernels.checked(call, attn := Flash64()).eq(2).all()
+    assert not attn.fp16_scores
+    fake.bad = {FP16, FP32}
+    with pytest.raises(ValueError, match="invalid poses"):
+        kernels.checked(call, attn := Flash64())
+    assert attn.fp16_scores
+
+
 def test_no_checks_after_probe_or_during_capture(fake, monkeypatch):
     fake.bad = {FP16}
     attn = Flash64(probe=0)

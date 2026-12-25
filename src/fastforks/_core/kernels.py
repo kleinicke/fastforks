@@ -969,23 +969,34 @@ def checked(fn: Callable[..., T], *args: object, **kwargs: object) -> T:
     The model call's (`Model`'s kernels entry points) or a CUDA graph warm-up's: one host sync per run, only if a
     launch recorded a check. The first failed launch (later ones may only see its NaN) switches its launcher and the
     call runs again; a launcher with no wider variant left (non-finite inputs, not an overflow) gets its variant of
-    the call's start back, and the output is returned as is. A nested call checks its own launches.
+    the call's start back, and the output is returned as is. A nested call checks its own launches. An error that `fn`
+    raised (a check that met the inf first) counts only if the call does not run again.
     """
     outer = getattr(_CHECKS, "run", None)
     undo: dict[Callable[[], Callable[[], None] | None], Callable[[], None]] = {}
     try:
         while True:
             _CHECKS.run = run = _Checks()
-            out = fn(*args, **kwargs)
+            error: Exception | None = None
+            out: Any = None
+            try:
+                out = fn(*args, **kwargs)
+            except Exception as e:
+                if not run.launches:
+                    raise
+                error = e
             if not run.launches:
                 return out
             finite = run.finite()
             bad = next((w for (_, w, _), ok in zip(run.launches, finite, strict=True) if not ok), None)
-            if bad is None:
-                return out
-            if (step := bad()) is None:
-                if bad in undo:
+            if bad is None or (step := bad()) is None:
+                if bad is not None and bad in undo:
                     undo[bad]()
+                if error is not None:
+                    try:
+                        raise error
+                    finally:
+                        del error  # its traceback holds this frame
                 return out
             undo.setdefault(bad, step)
             for _, w, refund in run.launches:  # the rerun launches them again: only the returned run counts
