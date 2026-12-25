@@ -1,4 +1,4 @@
-// RT-DETR / D-FINE kernels. Deformable cross-attention core in one pass (fp32 math, one fp16 rounding of the output):
+// Detection kernels. RT-DETR / D-FINE: deformable cross-attention core in one pass (fp32 math, one fp16 rounding of the output):
 //   w   = softmax(logits) over the head's points (all levels)
 //   loc = ref_xy + off * scale[p] * ref_wh * offset_scale
 //   out = sum_p w_p * grid_sample(map_level(p), 2 * loc - 1)   (bilinear, zeros padding, align_corners=False)
@@ -107,4 +107,55 @@ extern "C" __global__ void __launch_bounds__(256) prepare_pass2(const uint8_t* s
     int acc = 1 << 21;
     for (int j = 0; j < taps; ++j) acc += (int)src[base + idx[coeff + j] * stride] * wt[coeff + j];
     dst[i] = __float2half((float)min(255, max(0, acc >> 22)) / 255.f);
+}
+
+__device__ __forceinline__ float lane(const uint4& v, int k) {
+    const unsigned w = (&v.x)[k >> 1];
+    return __half2float(__ushort_as_half((unsigned short)((k & 1) ? w >> 16 : w)));
+}
+
+// detectron2's ROIPooler: torchvision's roi_align (aligned, sampling_ratio 0: as many samples as a cell has map pixels)
+// of each box on its map: lv.v[level[r]], channels-last, stride 4 << level. fp32 math, one fp16 rounding of the output.
+// One thread: 8 channels of one of the side x side cells; out: element (r, c, y, x) at r * cells * C + c * sc + y * sy + x * sx.
+extern "C" __global__ void __launch_bounds__(256) roi_pool(const float* boxes, const long long* level, __half* out,
+                                                           int channels, int side, int sc, int sy, int sx,
+                                                           long long total, Levels lv) {
+    const long long t = (long long)blockIdx.x * blockDim.x + threadIdx.x;
+    if (t >= total) return;
+    const int groups = channels / 8, cells = side * side;
+    const int c = (int)(t % groups) * 8;
+    const long long g = t / groups, r = g / cells;
+    const int cell = (int)(g % cells), py = cell / side, px = cell % side;
+    const int l = (int)level[r];
+    const Level& L = lv.v[l];
+    const float scale = 1.f / (float)(4 << l);
+    const float x0 = boxes[4 * r] * scale - 0.5f, y0 = boxes[4 * r + 1] * scale - 0.5f;
+    const float bw = (boxes[4 * r + 2] * scale - 0.5f - x0) / (float)side;
+    const float bh = (boxes[4 * r + 3] * scale - 0.5f - y0) / (float)side;
+    const int nx = (int)ceilf(bw), ny = (int)ceilf(bh);
+    const __half* f = L.p + c;
+    float acc[8] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
+    for (int iy = 0; iy < ny; ++iy) {
+        float y = y0 + py * bh + (iy + 0.5f) * bh / (float)ny;
+        if (y < -1.f || y > L.h) continue;
+        y = fmaxf(y, 0.f);
+        const int ya = min((int)y, L.h - 1), yb = min(ya + 1, L.h - 1);
+        const float ly = ya == yb ? 0.f : y - ya, hy = 1.f - ly;
+        for (int ix = 0; ix < nx; ++ix) {
+            float x = x0 + px * bw + (ix + 0.5f) * bw / (float)nx;
+            if (x < -1.f || x > L.w) continue;
+            x = fmaxf(x, 0.f);
+            const int xa = min((int)x, L.w - 1), xb = min(xa + 1, L.w - 1);
+            const float lx = xa == xb ? 0.f : x - xa, hx = 1.f - lx;
+            const uint4 v0 = *(const uint4*)(f + ya * L.sy + xa * L.sx), v1 = *(const uint4*)(f + ya * L.sy + xb * L.sx);
+            const uint4 v2 = *(const uint4*)(f + yb * L.sy + xa * L.sx), v3 = *(const uint4*)(f + yb * L.sy + xb * L.sx);
+            const float w0 = hy * hx, w1 = hy * lx, w2 = ly * hx, w3 = ly * lx;
+#pragma unroll
+            for (int k = 0; k < 8; ++k) acc[k] += w0 * lane(v0, k) + w1 * lane(v1, k) + w2 * lane(v2, k) + w3 * lane(v3, k);
+        }
+    }
+    const float count = (float)max(nx * ny, 1);
+    __half* o = out + r * cells * channels + py * sy + px * sx;
+#pragma unroll
+    for (int k = 0; k < 8; ++k) o[(c + k) * sc] = __float2half(acc[k] / count);
 }
