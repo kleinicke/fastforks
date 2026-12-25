@@ -36,7 +36,8 @@ class Gaussians:
     The attributes are tensors, or NumPy arrays where the result holds NumPy outputs.
 
     Attributes:
-        means: Centres `[G, 3]` float32, in the units of the result's `depth` / `cam_to_world`.
+        means: Centres `[G, 3]` float32, in the units of the result's `depth` / `cam_to_world`. Float32 is coarse far
+            from the origin (0.5 m at UTM northings): subtract an offset from `cam_to_world` first.
         scales: Standard deviations along the principal axes `[G, 3]` float32 (positive, not log).
         rotations: Unit quaternions `[G, 4]` float32, `(w, x, y, z)` (the 3DGS / gsplat order).
         harmonics: Spherical-harmonics colour coefficients `[G, 3, K]` float32 (`K = (degree + 1) ** 2`, RGB first,

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import TYPE_CHECKING, Any, TypeAlias, cast
 
@@ -400,11 +400,7 @@ class MultiViewModel(core.Model):
             raise InputError(msg)
         k = self._camera("intrinsics", r.intrinsics, intrinsics, n, (3, 3), size=(x.shape[-2], x.shape[-1]))
         c2w = self._camera("cam_to_world", r.cam_to_world, cam_to_world, n, (4, 4))
-        run_c2w = c2w
-        if arrays.is_tensor(c2w) and c2w.device.type != self._device.type:  # float64 on MPS (kept on the CPU): float32
-            run_c2w = c2w.clone()  # relative to the first camera, so float32 keeps the precision
-            run_c2w[:, :3, 3] -= c2w[0, :3, 3]
-            run_c2w = run_c2w.to(self._device, torch.float32)
+        run_c2w, origin = self._from_first_camera(c2w)
         rng = self._depth_range(depth_range)
         if rng is None and r.range_from_baselines:
             _check_baselines(_host_array(cast("ArrayLike", cam_to_world)))
@@ -420,7 +416,7 @@ class MultiViewModel(core.Model):
             for ref in refs:
                 order = None if ref == 0 else _order(ref, n, x)
                 maps = predict(order)
-                gaussians, mesh = self._gaussians(maps), self._mesh(maps)
+                gaussians, mesh = self._gaussians(maps, origin), self._mesh(maps)
                 if order is None:  # input order: no gather
                     outs.append(maps)
                     continue
@@ -605,6 +601,20 @@ class MultiViewModel(core.Model):
             return t.cpu().contiguous()
         return to_device(t, self._device).contiguous()  # a pageable upload would sync the host
 
+    def _from_first_camera(self, c2w: torch.Tensor | None) -> tuple[torch.Tensor | None, torch.Tensor | None]:
+        """Float64 poses relative to the first camera, and its position; other poses as they are and `None`.
+
+        A runner's float32 then keeps the precision of large world offsets.
+        """
+        if c2w is None or not str(c2w.dtype).endswith("float64"):
+            return c2w, None
+        origin = c2w[0, :3, 3]
+        near = c2w.copy() if isinstance(c2w, np.ndarray) else c2w.clone()
+        near[:, :3, 3] -= origin
+        if arrays.is_tensor(near) and near.device.type != self._device.type:  # MPS has no float64 (kept on the CPU)
+            near = near.to(self._device, torch.float32)
+        return near, origin
+
     def _depth_range(self, value: tuple[float, float] | None) -> torch.Tensor | None:
         use = self._runner.depth_range
         if value is None:
@@ -643,15 +653,23 @@ class MultiViewModel(core.Model):
             raise InputError(msg)
         return refs
 
-    def _gaussians(self, maps: dict[str, torch.Tensor]) -> Gaussians | None:
-        """Pop the runner's `gaussians/*` entries into `Gaussians` (models that predict every view: one reference)."""
+    def _gaussians(self, maps: dict[str, torch.Tensor], origin: torch.Tensor | None) -> Gaussians | None:
+        """Pop the runner's `gaussians/*` entries into `Gaussians` (models that predict every view: one reference).
+
+        `origin`: what was subtracted from the camera positions (float64), added to the centres again.
+        """
         g = pop_gaussians(maps)
         if g is None:
             return None
         if "gaussians" not in self.variant.outputs:
             msg = f"{self.variant.ref}: runner returned gaussians; card outputs are {list(self.variant.outputs)}"
             raise CardError(msg)
-        return g
+        if origin is None:
+            return g
+        if isinstance(g.means, np.ndarray):
+            return replace(g, means=(g.means + _host_array(origin)).astype(np.float32))
+        wide = g.means if g.means.device.type == "mps" else g.means.double()
+        return replace(g, means=(wide + origin.to(wide)).float())
 
     def _mesh(self, maps: dict[str, torch.Tensor]) -> Mesh | None:
         """Pop the runner's `mesh/*` entries (vertices, faces, colours) into a `Mesh`."""

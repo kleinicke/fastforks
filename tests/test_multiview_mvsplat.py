@@ -3,15 +3,17 @@
 import pytest
 import torch
 
+from fastforks import multiview
 from fastforks._core import registry
 from fastforks._core.cards import require_available
 from fastforks._core.patch import override
 from fastforks.multiview import _plane_sweep
-from fastforks.multiview._runner import project_harmonics
+from fastforks.multiview._runner import Runner, project_harmonics
 from fastforks.multiview._swin import window_attention
 from fastforks.multiview.models.mvsplat.model import (
     RAW_DIM,
     MultiViewFeatureTransformer,
+    Portable,
     TransformerLayer,
     _portable_transformer,
     _poses,
@@ -161,3 +163,31 @@ def test_kernels_transformer_matches_upstream() -> None:
         got = net(views, attn_num_splits=2)
     for a, b in zip(got, want, strict=True):
         torch.testing.assert_close(a, b, rtol=1e-4, atol=1e-4)
+
+
+@pytest.mark.parametrize("numpy", [False, True])
+def test_large_world_offsets_keep_the_scene(tmp_path, monkeypatch, *, numpy: bool) -> None:
+    """Float64 poses reach every Gaussian model relative to the first camera; the centres are in the user's frame."""
+    seen = []
+
+    def forward(_self: Runner, images: torch.Tensor, _k: object, c2w: torch.Tensor, _range: object) -> dict:
+        seen.append(c2w[:, :3, 3].float())
+        g = len(images)
+        fields = {"scales": (g, 3), "rotations": (g, 4), "harmonics": (g, 3, 1), "opacities": (g,)}
+        maps = {f"gaussians/{name}": torch.ones(shape) for name, shape in fields.items()}
+        maps["gaussians/means"] = c2w[:, :3, 3].float()
+        return maps | {"depth": images[:, 0], "confidence": images[:, 0]}
+
+    monkeypatch.setattr(Portable, "__init__", Runner.__init__)
+    monkeypatch.setattr(Portable, "forward", forward)
+    (tmp_path / "w.safetensors").touch()
+    model = multiview.load("mvsplat-re10k", device="cpu", mode="portable", weights=tmp_path / "w.safetensors")
+    poses = torch.eye(4, dtype=torch.float64).repeat(2, 1, 1)
+    poses[:, 0, 3] = 5_400_000.0 + torch.tensor([0.0, 0.125], dtype=torch.float64)
+    k = torch.tensor([[60.0, 0, 32], [0, 60, 32], [0, 0, 1]])
+    given = poses.numpy() if numpy else poses
+    out = model(torch.rand(2, 3, 64, 64), intrinsics=k, cam_to_world=given, depth_range=(1, 100))
+    torch.testing.assert_close(seen[0][:, 0], torch.tensor([0.0, 0.125]), rtol=0, atol=0)
+    torch.testing.assert_close(out.gaussians.means, poses[:, :3, 3].float(), rtol=0, atol=0)
+    torch.testing.assert_close(torch.as_tensor(out.cam_to_world), poses, rtol=0, atol=0)
+    assert poses[1, 0, 3] == 5_400_000.125  # the caller's array is untouched
