@@ -52,7 +52,7 @@ Depth in metres: `da3metric-large` needs the focal length (`intrinsics=`), `dept
 | [`marigold-depth-v1-1`](#marigold) | yes | 0.0561 | 188 | 2708 |
 | [`marigold-normals-lcm-v0-1`](#marigold_normals) | yes | – | 118, 2.4x | 2472, 0.68x |
 | [`marigold-v2-depth`](#marigold_v2) | yes | 0.0386 | 3805 | 1838 |
-| [`metric3d-vit-large`](#metric3d) | no | 0.0546 | 90.8 | 1406 |
+| [`metric3d-vit-large`](#metric3d) | no | 0.0547 | 90.8 | 1406 |
 | [`midas-dpt-beit-large-512`](#midas) | yes | 0.0487 | 50.2, 6.6x | 1100, 0.38x |
 | [`moge-2-vitb-normal`](#moge) | no | 0.0404 | 35.8 | 992 |
 | [`moge-2-vitl-normal`](#moge) | no | 0.0357 | 70.8, 2.4x | 1456, 0.6x |
@@ -210,10 +210,10 @@ Aligned depth scores fit scale and shift by least squares, in disparity space fo
 | `da3mono-large` | iBims-1, AbsRel / delta1 | 0.0311 / 0.9872 | 0.0311 / 0.9872 | 0.0311 / 0.9872 | 0.0311 / 0.9872 | 0.0311 / 0.9873 |  |
 | `da3mono-large` | ETH3D two-view train left, AbsRel / delta1 | 0.0631 / 0.9567 | 0.0629 / 0.9583 | 0.0630 / 0.9568 |  | 0.0631 / 0.9567 | possibly in the training data |
 | `da3mono-large` | Middlebury 2014 trainingH left, AbsRel / delta1 | 0.0254 / 0.9954 | 0.0253 / 0.9954 | 0.0254 / 0.9954 |  | 0.0254 / 0.9954 | possibly in the training data |
-| `da3metric-large` | NYUv2 test, AbsRel / delta1 | 0.0398 / 0.9820 | 0.0398 / 0.9820 | 0.0398 / 0.9820 | 0.0398 / 0.9820 | 0.0398 / 0.9820 |  |
-| `da3metric-large` | iBims-1, AbsRel / delta1 | 0.0328 / 0.9864 | 0.0328 / 0.9863 | 0.0328 / 0.9864 | 0.0328 / 0.9864 | 0.0328 / 0.9864 |  |
-| `da3metric-large` | ETH3D two-view train left, AbsRel / delta1 | 0.0716 / 0.9343 | 0.0716 / 0.9343 | 0.0716 / 0.9342 |  | 0.0717 / 0.9342 | possibly in the training data |
-| `da3metric-large` | Middlebury 2014 trainingH left, AbsRel / delta1 | 0.0274 / 0.9949 | 0.0275 / 0.9949 | 0.0274 / 0.9949 |  | 0.0274 / 0.9949 | possibly in the training data |
+| `da3metric-large` | NYUv2 test, AbsRel / delta1 / AbsRel in metres | 0.0398 / 0.9820 | 0.0398 / 0.9820 | 0.0398 / 0.9820 / 0.0712 | 0.0398 / 0.9820 / 0.0713 | 0.0398 / 0.9820 / 0.0713 |  |
+| `da3metric-large` | iBims-1, AbsRel / delta1 / AbsRel in metres | 0.0328 / 0.9864 | 0.0328 / 0.9863 | 0.0328 / 0.9864 / 0.0731 | 0.0328 / 0.9864 / 0.0731 | 0.0328 / 0.9863 / 0.0731 |  |
+| `da3metric-large` | ETH3D two-view train left, AbsRel / delta1 / AbsRel in metres | 0.0716 / 0.9343 | 0.0716 / 0.9343 | 0.0716 / 0.9342 / 0.2138 | 0.0716 / 0.9343 / 0.2137 | 0.0716 / 0.9343 / 0.2138 | possibly in the training data |
+| `da3metric-large` | Middlebury 2014 trainingH left, AbsRel / delta1 / AbsRel in metres | 0.0274 / 0.9949 | 0.0275 / 0.9949 | 0.0274 / 0.9949 / 0.2308 | 0.0274 / 0.9949 / 0.2307 | 0.0274 / 0.9949 / 0.2307 | possibly in the training data |
 | `da3-large-1.1` | NYUv2 test, AbsRel / delta1 | 0.0468 / 0.9752 | 0.0468 / 0.9752 | 0.0468 / 0.9752 | 0.0468 / 0.9752 | 0.0468 / 0.9752 |  |
 | `da3-large-1.1` | iBims-1, AbsRel / delta1 | 0.0413 / 0.9763 | 0.0413 / 0.9764 | 0.0413 / 0.9763 | 0.0413 / 0.9763 | 0.0413 / 0.9764 |  |
 | `da3-large-1.1` | ETH3D two-view train left, AbsRel / delta1 | 0.0867 / 0.9177 | 0.0869 / 0.9176 | 0.0868 / 0.9177 | 0.0867 / 0.9177 | 0.0867 / 0.9177 | possibly in the training data |
@@ -227,7 +227,7 @@ Aligned depth scores fit scale and shift by least squares, in disparity space fo
 | `da3nested-giant-large-1.1` | ETH3D two-view train left, AbsRel / delta1 / AbsRel in metres | 0.0761 / 0.9361 / 0.1938 | 0.0762 / 0.9346 / 0.1952 | 0.0761 / 0.9362 / 0.1937 |  | 0.0760 / 0.9362 / 0.1931 | possibly in the training data |
 | `da3nested-giant-large-1.1` | Middlebury 2014 trainingH left, AbsRel / delta1 / AbsRel in metres | 0.0298 / 0.9925 / 0.2283 | 0.0299 / 0.9925 / 0.2278 | 0.0298 / 0.9925 / 0.2285 |  | 0.0298 / 0.9925 / 0.2277 | possibly in the training data |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 468fba10, 2026-11-05 to 2026-11-06; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 468fba10 / 6d3bab64, 2026-11-05 to 2026-11-17; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 468fba10, 2026-11-05 to 2026-11-06.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 468fba10 / 92dfbdcf7, 2026-11-05 to 2026-12-25; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 468fba10 / 6d3bab64 / 92dfbdcf7, 2026-11-05 to 2026-12-25; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 468fba10 / 92dfbdcf7, 2026-11-05 to 2026-12-25.
 
 ### Parity
 
@@ -901,14 +901,14 @@ Aligned depth scores fit scale and shift by least squares, in disparity space fo
 
 | variant | dataset | original fp32 | original fp16 | portable | portable fp32 | kernels | note |
 |---|---|---|---|---|---|---|---|
-| `metric3d-vit-large` | NYUv2 test, AbsRel / delta1 | 0.0547 / 0.9673 | 0.0547 / 0.9673 | 0.0547 / 0.9673 | 0.0547 / 0.9673 | 0.0546 / 0.9673 |  |
-| `metric3d-vit-large` | iBims-1, AbsRel / delta1 | 0.0334 / 0.9855 | 0.0334 / 0.9855 | 0.0334 / 0.9855 | 0.0334 / 0.9855 | 0.0334 / 0.9855 |  |
-| `metric3d-vit-large` | ETH3D two-view train left, AbsRel / delta1 | 0.0740 / 0.9411 | 0.0740 / 0.9411 | 0.0740 / 0.9411 |  | 0.0741 / 0.9410 | possibly in the training data |
-| `metric3d-vit-large` | Middlebury 2014 trainingH left, AbsRel / delta1 | 0.0247 / 0.9961 | 0.0247 / 0.9961 | 0.0247 / 0.9961 |  | 0.0247 / 0.9961 | possibly in the training data |
+| `metric3d-vit-large` | NYUv2 test, AbsRel / delta1 / AbsRel in metres | 0.0547 / 0.9673 | 0.0547 / 0.9673 | 0.0547 / 0.9673 / 0.0740 | 0.0547 / 0.9673 / 0.0740 | 0.0547 / 0.9673 / 0.0740 |  |
+| `metric3d-vit-large` | iBims-1, AbsRel / delta1 / AbsRel in metres | 0.0334 / 0.9855 | 0.0334 / 0.9855 | 0.0334 / 0.9855 / 0.1236 | 0.0334 / 0.9855 / 0.1237 | 0.0334 / 0.9855 / 0.1237 |  |
+| `metric3d-vit-large` | ETH3D two-view train left, AbsRel / delta1 / AbsRel in metres | 0.0740 / 0.9411 | 0.0740 / 0.9411 | 0.0740 / 0.9411 / 0.1896 | 0.0740 / 0.9411 / 0.1896 | 0.0740 / 0.9410 / 0.1896 | possibly in the training data |
+| `metric3d-vit-large` | Middlebury 2014 trainingH left, AbsRel / delta1 / AbsRel in metres | 0.0247 / 0.9961 | 0.0247 / 0.9961 | 0.0247 / 0.9961 / 0.6359 | 0.0247 / 0.9961 / 0.6361 | 0.0247 / 0.9961 / 0.6357 | possibly in the training data |
 | `metric3d-vit-large` | NYUv2 test normals, mean / median angle deg, % < 11.25 / < 30 deg |  |  | 13.72 / 7.27 / 65.43 / 87.44 | 13.72 / 7.27 / 65.43 / 87.44 | 13.71 / 7.27 / 65.44 / 87.45 |  |
 | `metric3d-vit-large` | iBims-1 normals, mean / median angle deg, % < 11.25 / < 30 deg |  |  | 14.47 / 5.84 / 71.33 / 85.85 | 14.47 / 5.84 / 71.33 / 85.85 | 14.47 / 5.84 / 71.33 / 85.85 |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 4e890760 / 939adfe8, 2026-11-06 to 2026-11-12; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 4e890760 / 6d3bab64, 2026-11-12 to 2026-11-17; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 4e890760 / 939adfe8, 2026-11-06 to 2026-11-12.
+Measured on NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 4e890760 / 92dfbdcf7, 2026-11-12 to 2026-12-25.
 
 ### Parity
 

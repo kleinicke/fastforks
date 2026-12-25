@@ -2158,6 +2158,7 @@ _SCORES = {
         _Score("CT organs at 1.5 mm, Dice", "totalseg-subset-1.5mm-8", "dice", "{:.3f}", gain=0.005),
     ),
 }
+_GIVEN_CAMERA = ("da3metric-large", "metric3d-vit-large")  # their metres were measured with the camera's focal length
 # what the numbers do not show: which models are made for which job (no hand-typed measurements here)
 _PICK_NOTES = {
     "stereo": "ETH3D has small grey images, Middlebury large indoor photos with fine detail.",
@@ -2233,7 +2234,9 @@ def _fixed_cell(speed_row: dict | None, table_cell: object) -> object:
 
 
 def _scored(card: ModelCard, v: Variant, score: _Score, rows: list[dict]) -> tuple[float, str] | None:
-    """(value, mark) of one variant: kernels before portable; None if it was not measured."""
+    """(value, mark) of one variant: kernels before portable; None if it was not measured or got more than the image."""
+    if score.key == "met_absrel" and v.id in _GIVEN_CAMERA:
+        return None
     by = {
         _eval_mode(r): m[score.key]
         for r in rows
