@@ -28,7 +28,6 @@ configuration = ""  # the part name's last `__` field
 checkpoint = "checkpoint_final.pth"
 embedded = false
 classes = "classes_total.txt"
-cuda_windows = 2
 spacing = 0.0  # TotalSegmentator 2's isotropic resampling first (mm), 0: none
 input_resampling = "plans"  # TotalSegmentator 3's: "plans" or "cubic"
 
@@ -125,7 +124,7 @@ weights = [
 [[variants]]
 id = "totalsegmentator-v3-total-3mm"
 revision = 1
-params = { parts = ["Dataset836_TotalSegmentator_total_3mm_1559subj/nnUNetTrainer_4000epochs_NoMirroring__nnUNetPlans__3d_fullres"], input_resampling = "cubic", classes = "classes_total_v3.txt", cuda_windows = 1 }
+params = { parts = ["Dataset836_TotalSegmentator_total_3mm_1559subj/nnUNetTrainer_4000epochs_NoMirroring__nnUNetPlans__3d_fullres"], input_resampling = "cubic", classes = "classes_total_v3.txt" }
 licence = { training_data = ["totalsegmentator-ct-v3"], training_note = "Updated CT labels and pediatric scans.", evidence = "https://github.com/wasserth/TotalSegmentator/blob/f3f68e2eaedaad338ef34465c4a60c786b3b6b6c/resources/improvements_in_v3.md" }
 weights = [
   { name = "Dataset836_TotalSegmentator_total_3mm_1559subj/nnUNetTrainer_4000epochs_NoMirroring__nnUNetPlans__3d_fullres/plans.json", size = 10095, sha256 = "10bd20534f9aa1d72c5427b17d36651a5bd80d7e2ac014909831fb73899ad6c5", url = "https://github.com/wasserth/TotalSegmentator/releases/download/v3.0.0-weights/Dataset836_TotalSegmentator_total_3mm_1559subj.zip", member = "Dataset836_TotalSegmentator_total_3mm_1559subj/nnUNetTrainer_4000epochs_NoMirroring__nnUNetPlans__3d_fullres/plans.json", archive = { size = 242248414, sha256 = "45574e4573b1c1f1430c4b6f02e84d78f2443a2999027ba8bf1991fa972f6477" } },
@@ -181,7 +180,7 @@ weights = [
 [[variants]]
 id = "totalsegmentator-v3-total-single"
 revision = 1
-params = { parts = ["Dataset839_TotalSegmentator_single_model/nnUNetTrainer__nnUNetPlans__3d_fullres"], checkpoint = "checkpoint_final.safetensors", classes = "classes_total_v3.txt", cuda_windows = 1 }
+params = { parts = ["Dataset839_TotalSegmentator_single_model/nnUNetTrainer__nnUNetPlans__3d_fullres"], checkpoint = "checkpoint_final.safetensors", classes = "classes_total_v3.txt" }
 licence = { weights = "CC-BY-4.0", training_data = ["totalsegmentator-ct-v3"], training_note = "Updated CT labels and pediatric scans.", evidence = "https://github.com/wasserth/TotalSegmentator/blob/f84c96709727c6be0a5f3ea54b3b77eecdb65157/README.md ; https://github.com/wasserth/TotalSegmentator/blob/f84c96709727c6be0a5f3ea54b3b77eecdb65157/resources/improvements_in_v3.md" }
 weights = [
   { name = "Dataset839_TotalSegmentator_single_model/nnUNetTrainer__nnUNetPlans__3d_fullres/plans.json", size = 5942, sha256 = "019f07e22c6ec82b2fa537200fc98c6711634b48fedd72f07bf6099b3e74dff1", url = "https://github.com/wasserth/TotalSegmentator/releases/download/v3.0.0-weights/Dataset839_TotalSegmentator_single_model.zip", member = "Dataset839_TotalSegmentator_single_model/nnUNetTrainer__nnUNetPlans__3d_fullres/plans.json", archive = { size = 109550144, sha256 = "d712635a79b03368f455cfd58e2eb09e66663fb36d34b03cd038fdc076d88752" } },

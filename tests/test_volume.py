@@ -539,6 +539,7 @@ def test_load_nnunet_folder_labels(folder: Path) -> None:
     assert model.class_names == {1: "liver", 2: "spleen"}
     assert model.channels == 1
     assert len(model.networks()) == 2
+    assert model._runner.parts[0].batch == 4  # the most windows per call: they are small
     rng = np.random.default_rng(1)
     ct = rng.normal(0, 400, (20, 30, 25)).astype(np.float32)
     ct[:3] = 0  # outside the nonzero box: background

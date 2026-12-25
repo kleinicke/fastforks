@@ -11,9 +11,10 @@ from __future__ import annotations
 
 import copy
 import json
+import math
 from dataclasses import replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any
 
 import torch
 
@@ -37,6 +38,9 @@ if TYPE_CHECKING:
 
 __all__ = ["CHECKPOINT_GLOBALS", "Kernels", "Params", "Portable", "fuse_blocks", "network_state", "weight_names"]
 
+# fixed: voxels x features at full resolution of one network call of 1 to 4 windows. 128^3 with 32 features: one window
+# (two are 8 % slower); with 8 features: four (28 % faster than two); 64^3 or a 512^2 slice with 32: no gain above two
+_CALL_VALUES = 64 << 20
 _HACC_CHANNELS = 8  # fixed: the 1 -> 32 channel input conv at 128^3 runs 1.8 ms in torch, 3.0 ms on cudnn_hacc
 # besides the tensors: training state (numpy scalars and arrays in `logging` / `_best_ema`, the device in `init_args`)
 CHECKPOINT_GLOBALS = {
@@ -85,7 +89,7 @@ def network_state(ctx: Context, index: int) -> dict[str, torch.Tensor]:
 
 
 class Portable(Runner):
-    """Plain PyTorch: float16 networks in `channels_last_3d` on CUDA, two windows per network call.
+    """Plain PyTorch: float16 networks in `channels_last_3d` on CUDA.
 
     cuDNN's 3D convolutions are channels-last (no layout transposes); InstanceNorm + LeakyReLU is one per-channel
     scale / shift (`InstanceNorm3d` is slow on channels-last).
@@ -94,7 +98,6 @@ class Portable(Runner):
     dtypes = ("float32", "float16")
     Params = Params
     compiled_methods = ("_forward_patch",)
-    windows: ClassVar[int] = 2
 
     def __init__(self, ctx: Context) -> None:
         """Read the plans and the fold checkpoints of every part."""
@@ -173,7 +176,7 @@ class Portable(Runner):
             nets,
             step=self.ctx.params.step,
             mirror_axes=mirror,
-            batch=self.windows,
+            batch=min(max(_CALL_VALUES // (plan.features[0] * math.prod(plan.patch_size)), 1), 4),
             amp=None,
             channels_last=self.ctx.device.type == "cuda",
             dtype=self._dtype_of(),

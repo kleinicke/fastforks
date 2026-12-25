@@ -17,14 +17,12 @@ class Params(nn_params.Params):
     Attributes:
         spacing: TotalSegmentator 2's resampling to this isotropic spacing (mm) first, or 0: none.
         classes: Label file (one name per line, line k = label k) of the merged map, or `None`: the single part's.
-        cuda_windows: Window batch for single-network CUDA inference in kernels mode.
         input_resampling: TotalSegmentator 3's `input_resampling`: `"cubic"` resamples the normalised image to each
             part's plans spacing and its logits back (module docstring); `"plans"`: the plans' own resampling.
     """
 
     spacing: float = 0.0
     classes: str | None = None
-    cuda_windows: int = 2
     input_resampling: str = "plans"
 
     def __post_init__(self) -> None:
