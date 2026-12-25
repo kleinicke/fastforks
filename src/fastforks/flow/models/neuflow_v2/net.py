@@ -31,9 +31,11 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
+from fastforks._core.memory import fits_free_memory
 from fastforks._core.mlx_cast import float32_call, to_float32
 from fastforks._core.sampling import correlation_grid, grid_sample, separable_windows
 from fastforks._core.tracing import in_onnx_export
+from fastforks.flow._raft import volume_wont_fit, window_lookup
 from fastforks.shared.cuda_softmax import softmax_rows_
 
 if TYPE_CHECKING:
@@ -43,6 +45,7 @@ FACTOR = 16  # fixed: the coarse level works at 1/16 resolution
 FEATURE, CONTEXT, ITER_CONTEXT = 128, 64, 64  # fixed: upstream NeuFlow/config.py (the same at 1/16 and 1/8)
 RADIUS = 4  # fixed: correlation lookup radius (one level), upstream neuflow.py
 ITERS_S16 = 1  # fixed: refinements at 1/16, upstream's `iters_s16` default (all its evaluations)
+_MATCH_ROWS = 4096  # fixed: queries at a time where the whole score matrix does not fit
 _MATCH_MIN_TOKENS = 4096
 
 
@@ -251,6 +254,8 @@ def _split(features: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
 def _attend(query: torch.Tensor, key: torch.Tensor, value: torch.Tensor) -> torch.Tensor:
     """`softmax(query @ key^T / sqrt(C)) @ value` for `[B, N, C]`, `[B, M, C]` and `[B, M, 2]`."""
     # ONNX's SDPA translator requires [batch, heads, tokens, channels], including for one head.
+    if query.shape[1] > _MATCH_ROWS and not fits_free_memory(2 * 4 * query.shape[1] * key.shape[1], query.device):
+        return torch.cat([_attend(part, key, value) for part in query.split(_MATCH_ROWS, dim=1)], dim=1)
     q, k, v = query.unsqueeze(1), key.unsqueeze(1), value.unsqueeze(1)
     if (
         q.is_cuda
@@ -337,7 +342,11 @@ def volume_lookup(features: torch.Tensor) -> Callable[[torch.Tensor], torch.Tens
     fp32 features (float32 mode): fp32 volume and `grid_sample`, as upstream's float path. fp16 features (the fp16
     autocast mode): the volume is an fp16 matmul (fp32 accumulation) stored in fp16, half the memory and traffic of
     the largest tensor, with the scale applied to the first operand so the stored values stay small.
+    A volume that does not fit in the free memory is not built: the windows come from the features (slower).
     """
+    if volume_wont_fit(*features.chunk(2, dim=0), 1):
+        windows = window_lookup(*features.float().chunk(2, dim=0), 1, RADIUS)
+        return lambda flow: windows(_grid(flow) + flow)
     if features.dtype != torch.float16:
         return functools.partial(_lookup, _correlation(*to_float32(features).chunk(2, dim=0)))
     feature0, feature1 = features.chunk(2, dim=0)

@@ -10,6 +10,8 @@ import torch
 from fastforks import flow
 from fastforks._core import registry
 from fastforks._core.bench import synthetic_pair
+from fastforks._core.patch import override
+from fastforks.flow import _raft
 from fastforks.flow.models.memfof import model as memfof
 from fastforks.flow.models.memfof.model import _compact_lookup
 from fastforks.flow.models.memfof.net import gma
@@ -161,7 +163,7 @@ def test_compact_lookup_uses_scaled_public_export(weights: Path, monkeypatch: py
     module(*pair)
     monkeypatch.setattr(memfof, "fixed_onnx_shape", lambda *_: False)
     module(*pair)
-    assert calls == [memfof._compact_lookup, None]
+    assert calls == [memfof._compact_lookup, memfof._volume_or_windows]
 
 
 @torch.inference_mode()
@@ -203,3 +205,17 @@ def test_video_sees_the_frame_before(weights: Path) -> None:
             upstream = net(255 * frames[None, t - 1 : t + 2], iters=2)["flow"][-1][0, 1]
         torch.testing.assert_close(flows[t], upstream, atol=5e-3, rtol=0)  # rounding: the runner folds the BatchNorms
         assert not torch.allclose(flows[t], model(frames[t], frames[t + 1]).flow, atol=1e-2)
+
+
+def test_large_frames_without_the_quadratic_matrices(weights: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Volumes and attention that do not fit in memory are not built: the same flow (`fits_free_memory` says no)."""
+    model = flow.load("memfof", weights=weights, device="cpu", iters=2)
+    a, b = _pair(256, 272)
+    expected = model(a, b).flow
+    monkeypatch.setattr(_raft, "fits_free_memory", lambda *_: False)
+    monkeypatch.setattr(memfof, "CorrBlock", None)
+    monkeypatch.setattr(memfof, "_GMA_MATRIX_BYTES", 0)
+    net = model._runner.net
+    override(net.att, memfof._attention_qk)
+    override(net.update_block.aggregator, memfof._aggregate_sdpa)
+    torch.testing.assert_close(model(a, b).flow, expected, atol=5e-3, rtol=0)

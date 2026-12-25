@@ -12,6 +12,7 @@ from fastforks import flow
 from fastforks._core import registry
 from fastforks._core.bench import synthetic_pair
 from fastforks._core.errors import InputError
+from fastforks.flow import _raft
 from fastforks.flow.models.neuflow_v2 import net as nf
 from fastforks.flow.models.neuflow_v2.net import NeuFlow
 
@@ -164,3 +165,15 @@ def test_video_is_pairs(weights: Path) -> None:
         model.video(frames[:1])
     with pytest.raises(InputError, match="frame 1 is"):
         next(model.video([frames[0], frames[1][:-8]]))
+
+
+def test_large_frames_without_the_volume(weights: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A volume and scores that do not fit in memory are not built: the same flow (`fits_free_memory` says no)."""
+    model = flow.load("neuflow-v2", weights=weights, device="cpu", iters=2)
+    a, b = _pair(192, 256)
+    expected = model(a, b).flow
+    for module in (nf, _raft):
+        monkeypatch.setattr(module, "fits_free_memory", lambda *_: False)
+    monkeypatch.setattr(nf, "_MATCH_ROWS", 50)
+    monkeypatch.setattr(nf, "_correlation", None)
+    torch.testing.assert_close(model(a, b).flow, expected, atol=5e-3, rtol=0)

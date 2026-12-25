@@ -13,10 +13,18 @@ import torch.nn.functional as F
 
 from fastforks._core.checkpoint import check_fits
 from fastforks._core.half import half_weights
+from fastforks._core.memory import fits_free_memory
 from fastforks._core.patch import override
 from fastforks._core.tracing import fixed_onnx_shape
 from fastforks._core.volume_ops import corr_windows
-from fastforks.flow._raft import ConvNextBlock, corr_lookup, fuse_convnext, kernel_lookup
+from fastforks.flow._raft import (
+    ConvNextBlock,
+    corr_lookup,
+    fuse_convnext,
+    kernel_lookup,
+    volume_wont_fit,
+    window_lookup,
+)
 from fastforks.flow._runner import Forward, Runner
 from fastforks.kernels import cudnn_hacc, dpt_fused
 from fastforks.kernels.flow_upsample import convex
@@ -117,6 +125,14 @@ def _compact_lookup(
     return lambda coords: corr_lookup(pyramid, coords, radius)
 
 
+def _volume_or_windows(net: MEMFOF, f1: torch.Tensor, f2: torch.Tensor) -> Callable[[torch.Tensor], torch.Tensor]:
+    """Upstream's volumes, or the windows from the features where a direction's volumes do not fit (slower)."""
+    f1, f2 = f1.float(), f2.float()
+    if volume_wont_fit(f1, f2, net.corr_levels):
+        return window_lookup(f1, f2, net.corr_levels, net.corr_radius, keep_fitting=True)
+    return CorrBlock(f1, f2, net.corr_levels, net.corr_radius)
+
+
 class Portable(_Scaled):
     """Plain PyTorch; on CUDA in fp16 the encoders and the update block run under autocast, the correlation in fp32.
 
@@ -132,7 +148,7 @@ class Portable(_Scaled):
         self.net = _net(ctx)
         fold_batchnorms(self.net)
         self.fp16 = ctx.dtype == "float16"
-        if ctx.device.type == "mps":  # large GMA matrices are recomputed, not retained (small ones: upstream)
+        if ctx.device.type in {"cuda", "mps"}:  # large GMA matrices are recomputed, not retained (small ones: upstream)
             override(self.net.att, _attention_qk)
             override(self.net.update_block.aggregator, _aggregate_sdpa)
         if ctx.device.type == "cuda" and self.fp16:
@@ -154,7 +170,8 @@ class Portable(_Scaled):
             # a float32 volume per direction would not fit unified memory (2160 x 3840: 4.2 GB each)
             corr_fn = functools.partial(_windows_in_chunks, self.net)
             return self.net.forward_pair(image1, image2, self.ctx.params.iters, corr_fn=corr_fn, fp16=self.fp16)
-        return self.net.forward_pair(image1, image2, self.ctx.params.iters, fp16=self.fp16)
+        corr_fn = functools.partial(_volume_or_windows, self.net)
+        return self.net.forward_pair(image1, image2, self.ctx.params.iters, corr_fn=corr_fn, fp16=self.fp16)
 
     def _forward_pair(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
         """Flow of a padded batch."""
@@ -273,7 +290,8 @@ class Kernels(Portable):
         return Runner.module(self)
 
 
-_GMA_MATRIX_BYTES = 1 << 30  # fixed: float32 attention matrix from which MLX and MPS recompute it (memory bound)
+# fixed: float32 attention matrix from which MLX and MPS recompute it (CUDA: where it does not fit in memory)
+_GMA_MATRIX_BYTES = 1 << 30
 _QUERY_ROWS = 4096  # fixed: queries per attention call on Apple MPS (memory bound, not numerics)
 _WINDOW_PIXELS = 2048  # fixed: pixels per correlation lookup chunk on Apple MPS (memory bound, not numerics)
 
@@ -314,7 +332,12 @@ def _windows_in_chunks(net: MEMFOF, f1: torch.Tensor, f2: torch.Tensor) -> Calla
 def _attention_qk(att: Attention, fmap: torch.Tensor) -> torch.Tensor | tuple[torch.Tensor, torch.Tensor]:
     """Upstream's attention matrix, or (scaled queries, keys) when it is large: `_aggregate_sdpa` recomputes it."""
     b, _, h, w = fmap.shape
-    if b * att.heads * (h * w) ** 2 * 4 <= _GMA_MATRIX_BYTES:
+    cells = b * att.heads * (h * w) ** 2
+    if fmap.is_cuda:
+        fits = fits_free_memory(cells * (2 if torch.is_autocast_enabled("cuda") else 4), fmap.device)
+    else:
+        fits = cells * 4 <= _GMA_MATRIX_BYTES
+    if fits:
         return Attention.forward(att, fmap)
     q, k = att.to_qk(fmap).chunk(2, dim=1)
     q, k = (rearrange(t, "b (h d) x y -> b h (x y) d", h=att.heads) for t in (q, k))
