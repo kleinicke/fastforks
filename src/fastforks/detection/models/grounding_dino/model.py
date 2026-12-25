@@ -220,7 +220,7 @@ def _bi_attention_kernels(
 
 
 class Portable(Runner):
-    """transformers' network in the compute dtype (text tower float32, once per query list), heads float32."""
+    """transformers' network in the compute dtype (the text tower once per query list), heads float32."""
 
     dtypes = ("float32", "float16")
     Params = Params
@@ -236,7 +236,16 @@ class Portable(Runner):
         self.dt = ctx.torch_dtype
         net.to(ctx.device)
         m = net.model
-        for part in (m.backbone, m.input_proj_vision, m.encoder, m.decoder, m.enc_output, m.enc_output_norm):
+        for part in (
+            m.text_backbone,
+            m.text_projection,
+            m.backbone,
+            m.input_proj_vision,
+            m.encoder,
+            m.decoder,
+            m.enc_output,
+            m.enc_output_norm,
+        ):
             part.to(self.dt)
         m.encoder_output_bbox_embed.to(self.dt)
         m.query_position_embeddings.to(self.dt)

@@ -632,8 +632,17 @@ def patch_swin(model: _Hf, *, kernels: bool) -> None:
     for m in model.modules():
         if type(m).__name__ == "SwinLayer":
             _patch_swin_layer(m, kernels=kernels)
+            _share_projections(m.attention)
         elif type(m).__name__ == "SwinBackbone":
             override(m, _swin_backbone)
+
+
+def _share_projections(a: _Hf) -> None:
+    """The separate q / k / v projections of a patched Swin attention (its fallback) as views of the merged weights."""
+    for name, merged in (("weight", a.ff_qkv_w), ("bias", a.ff_qkv_b)):
+        if merged is not None:
+            for projection, part in zip((a.q_proj, a.k_proj, a.v_proj), merged.chunk(3), strict=True):
+                setattr(projection, name, torch.nn.Parameter(part, requires_grad=False))
 
 
 def _patch_swin_layer(m: _Hf, *, kernels: bool) -> None:
@@ -763,12 +772,7 @@ class MaskFormer(torch.nn.Module):
                     projection.bias = None
         self.to(device)
         for a in attentions:
-            projections = (a.q_proj, a.k_proj, a.v_proj)
-            for projection, weight in zip(projections, a.ff_qkv_w.chunk(3), strict=True):
-                projection.weight = torch.nn.Parameter(weight, requires_grad=False)
-            if a.ff_qkv_b is not None:
-                for projection, bias in zip(projections, a.ff_qkv_b.chunk(3), strict=True):
-                    projection.bias = torch.nn.Parameter(bias, requires_grad=False)
+            _share_projections(a)
         return self
 
     def use_kernel_libs(self, libs: Sequence[str], device: torch.device) -> None:
