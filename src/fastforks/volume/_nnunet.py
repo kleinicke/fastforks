@@ -566,13 +566,20 @@ class Predictor:
     def _net(self, net: Callable[[torch.Tensor], torch.Tensor], x: torch.Tensor) -> torch.Tensor:
         return net(x) if self.forward is None else self.forward(net, x)
 
-    def _windows(self, run: Callable[[torch.Tensor], torch.Tensor], x: torch.Tensor) -> torch.Tensor:
-        """`run(x)`, a network's scores or features `[B, channels, *patch]`, averaged over the mirrorings."""
+    def _windows(self, runs: Sequence[Callable[[torch.Tensor], torch.Tensor]], x: torch.Tensor) -> torch.Tensor:
+        """The sum of `runs`, networks' scores or features `[B, channels, *patch]`, averaged over the mirrorings."""
+
+        def once(x: torch.Tensor) -> torch.Tensor:
+            y = self._net(runs[0], x)
+            for run in runs[1:]:
+                y += self._net(run, x)
+            return y
+
         combos = [c for i in range(len(self.mirror_axes)) for c in itertools.combinations(self.mirror_axes, i + 1)]
-        y = self._net(run, x)
+        y = once(x)
         for axes in combos:
             dims = [a + 2 for a in axes]
-            y += torch.flip(self._net(run, torch.flip(x, dims)), dims)
+            y += torch.flip(once(torch.flip(x, dims)), dims)
         if combos:
             y /= len(combos) + 1
         return y.contiguous(memory_format=torch.channels_last_3d) if self.cuda_kernels else y
@@ -692,10 +699,19 @@ class Predictor:
         """
         fn, kw = self.plan.resample_logits
 
+        step = chunk * max(1, _HEAD_TILE_BYTES // (2 * chunk * math.prod(maps.shape[1:])))  # classes per `_project`
+        projected = maps
+
         def part(c0: int) -> torch.Tensor:
-            classes = slice(c0, c0 + chunk)
-            scores = maps[classes] if self._head is None else self._project(maps, *(t[classes] for t in self._head))
-            return _resample.resample(scores.float(), shape, current, new, fn, kw)
+            nonlocal projected
+            if self._head is None:
+                scores = maps[c0 : c0 + chunk].float()
+            else:
+                if c0 % step == 0:
+                    del projected  # before the next one
+                    projected = self._project(maps, self._head[c0 : c0 + step])
+                scores = projected[c0 % step :][:chunk].float().div_(maps[-2])
+            return _resample.resample(scores, shape, current, new, fn, kw)
 
         if self.plan.regions is not None:
             seg = None
@@ -734,7 +750,7 @@ class Predictor:
             if end <= start:
                 continue
             window = slice(start - padded_start, end - padded_start), keep[1], keep[2]
-            current, weights = scores[(slice(None), *window)], None if norm is None else norm[window]
+            current, weights = scores[(slice(None), *window)], norm[window]
             source_start, source_end = start - keep[0].start, end - keep[0].start
             available = bisect_right(right, source_end - 1, lo=next_row)
             if available != next_row:
@@ -754,7 +770,7 @@ class Predictor:
                 break
             # The next target slab may still interpolate from the last plane before the ring buffer reuses it.
             previous = current[:, -1].permute(1, 2, 0).clone(memory_format=torch.contiguous_format)
-            previous_norm = None if weights is None else weights[-1].clone(memory_format=torch.contiguous_format)
+            previous_norm = weights[-1].clone(memory_format=torch.contiguous_format)
         if next_row != depth:
             msg = f"Volume resampling finished {next_row} of {depth} target slices"
             raise RuntimeError(msg)
@@ -780,28 +796,30 @@ class Predictor:
         )
 
     @cached_property
-    def _head(self) -> tuple[torch.Tensor, torch.Tensor] | None:
-        """Weight and bias of the layer still to run on the sums over the windows; `None`: these are the scores.
+    def _head(self) -> torch.Tensor | None:
+        """Weight of the 1x1x1 convolution still to run on the sums over the windows; `None`: these are the scores.
 
         The networks end in a linear layer, so it can as well run once per voxel on the summed decoder features of all
         folds, side by side in the channels (nnU-Net 2.9's feature ring). Only where these are fewer than the classes.
+        Two channels follow (the kernel adds pairs): the sums of the windows' weights, whose weight here is the bias, so
+        there is no division and one rounding, and an empty one.
         """
         heads = [net.head for net in self.nets if isinstance(net, UNet)]
         if len(heads) < max(1, len(self.nets)) or sum(h.in_channels for h in heads) >= self.plan.n_outputs:
             return None
-        weight = torch.cat([h.weight for h in heads], 1) if len(heads) > 1 else heads[0].weight
         bias = torch.stack([cast("torch.Tensor", h.bias) for h in heads]).sum(0)
-        return weight, bias
+        last = torch.stack([bias, torch.zeros_like(bias)], 1).view(-1, 2, 1, 1, 1)
+        return torch.cat([*(h.weight for h in heads), last], 1)
 
-    def _project(self, maps: torch.Tensor, weight: torch.Tensor, bias: torch.Tensor) -> torch.Tensor:
-        """`_head`'s scores of `maps` `[channels, depth, H, W]`."""
+    def _project(self, maps: torch.Tensor, weight: torch.Tensor) -> torch.Tensor:
+        """The scores of `maps` `[channels, depth, H, W]` with `_head`'s `weight`, still to be divided by `maps[-2]`."""
         if self.cuda_kernels:
             from fastforks.kernels import cudnn_hacc  # noqa: PLC0415 - kernels mode only
 
             # in 2D, the planes as the batch: 0.47 ms for 8 features, 118 classes and 6 x 320 x 320 voxels, not 1.24
             planes, w = maps.transpose(0, 1), weight[..., 0]
-            return cudnn_hacc.conv_half_acc(planes, w, bias, (0, 0), (1, 1), exact=True).transpose(0, 1)
-        return F.conv3d(maps[None].to(weight.dtype), weight, bias)[0]
+            return cudnn_hacc.conv_half_acc(planes, w, None, (0, 0), (1, 1), exact=True).transpose(0, 1)
+        return F.conv3d(maps[None].to(weight.dtype), weight)[0]
 
     def _accumulate(self, x: torch.Tensor, *, full: bool) -> torch.Tensor:
         """Labels `[D, H, W]` of the padded data; `full`: the volume's scores `[C, D, H, W]`, or the maps `_head` takes.
@@ -811,13 +829,13 @@ class Predictor:
         """
         if full:
             _, maps, n = next(self._slabs(x, whole=True))
-            return maps.div_(n)
+            return maps.div_(n) if self._head is None else maps
         labels = torch.empty(x.shape[1:], dtype=_labels_dtype(self.plan.n_labels), device=x.device)
         for start, scores, _ in self._scores(x):
             labels[start : start + scores.shape[1]] = self.decide(scores)
         return labels
 
-    def _scores(self, x: torch.Tensor) -> Iterator[tuple[int, torch.Tensor, torch.Tensor | None]]:
+    def _scores(self, x: torch.Tensor) -> Iterator[tuple[int, torch.Tensor, torch.Tensor]]:
         """Yield the start and the scores of finished planes, and the weights they are still to be divided by."""
         if self._head is None:
             yield from self._slabs(x)
@@ -826,7 +844,7 @@ class Predictor:
         for start, maps, n in self._slabs(x):
             for k in range(0, maps.shape[1], planes):
                 tile = slice(k, k + planes)
-                yield start + k, self._project(maps[:, tile].div_(n[tile]), *self._head), None
+                yield start + k, self._project(maps[:, tile], self._head), n[tile].contiguous()
 
     def _slabs(self, x: torch.Tensor, *, whole: bool = False) -> Iterator[tuple[int, torch.Tensor, torch.Tensor]]:
         """Yield the start, the weighted sums over the windows and the sums of the weights of finished planes.
@@ -842,12 +860,12 @@ class Predictor:
         depth = p.patch_size[0]
         if whole:
             rows, depth = [list(itertools.chain(*rows))], d
-        channels = p.n_outputs if self._head is None else self._head[0].shape[1]
+        channels = p.n_outputs if self._head is None else self._head.shape[1]
         # The windows' layout: adding them reads and writes adjacent channels together.
         layout = torch.channels_last_3d if self.channels_last else torch.contiguous_format
         size, dtype = (1, channels, depth, h, w), self._gauss.dtype
         acc = torch.empty(size, dtype=dtype, device=x.device, memory_format=layout).zero_()[0]
-        n = torch.zeros((depth, h, w), dtype=dtype, device=x.device)
+        n = torch.zeros((depth, h, w), dtype=dtype, device=x.device) if self._head is None else acc[-2]
         for row, end in zip(rows, [*(r[0][0] for r in rows[1:]), d], strict=True):
             self._sweep(x, acc, n, row)
             start = row[0][0]
@@ -862,7 +880,7 @@ class Predictor:
     ) -> None:
         """Add the weighted windows at `starts` of all folds to `acc` and the weights to `n`, both rings along depth."""
         k0, k1, k2 = self.plan.patch_size
-        runs = [self._run(net, acc, i) for i, net in enumerate(self.nets)]
+        jobs = self._jobs(acc)
         for j in range(0, len(starts), self.batch):
             chunk = starts[j : j + self.batch]
             windows = self._window_batch(x, chunk)
@@ -871,30 +889,36 @@ class Predictor:
                 for i, (a, b, c) in enumerate(chunk)
                 for physical, local in depth_slices(a, k0, acc.shape[1])
             ]
-            for run, add, out in runs:
-                y = self._windows(run, windows)
+            for runs, add, out in jobs:
+                y = self._windows(runs, windows)
                 for i, physical, local, ys, xs in spans:
                     add(out[:, physical, ys, xs], y[i, :, local], self._gauss[local])
                 del y  # before the next network call
             for _, physical, local, ys, xs in spans:
                 n[physical, ys, xs] += self._gauss[local]
 
-    def _run(
-        self, net: nn.Module, acc: torch.Tensor, fold: int
-    ) -> tuple[Callable[[torch.Tensor], torch.Tensor], Callable[..., None], torch.Tensor]:
-        """What a fold runs on the windows, what adds its output to the sums (`add(out, y, weights)`), and where to."""
-        run: Callable[[torch.Tensor], torch.Tensor] = net
-        if self._head is not None:
-            run, size = cast("UNet", net).features, acc.shape[0] // len(self.nets)
-            acc = acc[fold * size : (fold + 1) * size]
-        if not self.cuda_kernels:
-            return run, _add_weighted, acc
-        from fastforks.kernels import vol_norm  # noqa: PLC0415 - kernels mode only
+    def _jobs(
+        self, acc: torch.Tensor
+    ) -> list[tuple[Sequence[Callable[[torch.Tensor], torch.Tensor]], Callable[..., None], torch.Tensor]]:
+        """What to run on the windows, what adds the sum of that to `acc` (`add(out, y, weights)`), and where to."""
+        add = _add_weighted
+        if self.cuda_kernels:
+            from fastforks.kernels import vol_norm  # noqa: PLC0415 - kernels mode only
 
-        if self._head is None and isinstance(net, UNet) and vol_norm.head_supported(net.head):
-            head = net.head  # adds its scores without a tensor of them
-            return net.features, lambda out, y, weights: vol_norm.head_accumulate_(out, y, head, weights), acc
-        return run, vol_norm.accumulate_, acc
+            add, net = vol_norm.accumulate_, self.nets[0]
+            if (
+                self._head is None
+                and len(self.nets) == 1
+                and isinstance(net, UNet)
+                and vol_norm.head_supported(net.head)
+            ):
+                head = net.head  # adds its scores without a tensor of them
+                return [([net.features], lambda out, y, weights: vol_norm.head_accumulate_(out, y, head, weights), acc)]
+        if self._head is None:
+            return [(self.nets, add, acc)]  # the folds' sum first: every addition to the large sums rounds
+        size = (acc.shape[0] - 2) // len(self.nets)
+        nets = cast("Sequence[UNet]", self.nets)
+        return [([net.features], add, acc[i * size : (i + 1) * size]) for i, net in enumerate(nets)]
 
 
 def _add_weighted(out: torch.Tensor, y: torch.Tensor, weights: torch.Tensor) -> None:

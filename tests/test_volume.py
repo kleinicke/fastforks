@@ -293,11 +293,11 @@ def test_norm_act_matches_instance_norm() -> None:
 
 
 def test_sliding_window_slabs_equal_full_logits() -> None:
-    """Labels of the slab sweep (no full logits held) = argmax of the summed logits of all folds; one window = a net."""
+    """Labels of the slab sweep (no full logits held) = argmax of the volume's summed logits; one window = the nets."""
     pred = _predictor(3, 2, step=0.5, batch=3)
     x = torch.randn(1, 37, 21, 16)
     with torch.no_grad():
-        full = pred._accumulate(x, full=True)
+        _, full, _ = next(pred._slabs(x, whole=True))  # not divided by the weights: that rounds a few to ties
         labels = pred._accumulate(x, full=False)
         one = pred._accumulate(x[:, :16, :16], full=True)
         direct = pred.nets[0](x[None, :, :16, :16])[0] + pred.nets[1](x[None, :, :16, :16])[0]
@@ -312,15 +312,16 @@ def test_sums_of_features_give_the_scores_of_the_volume(monkeypatch: pytest.Monk
     """20 classes, 8 features per fold: the heads run once on the features summed over the windows, tile by tile."""
     pred = _predictor(20, folds, step=0.5, batch=2, mirror_axes=(0, 2))
     assert pred._head is not None
-    assert pred._head[0].shape == (20, 8 * folds, 1, 1, 1)
+    assert pred._head.shape == (20, 8 * folds + 2, 1, 1, 1)  # the features, the windows' weights, empty
     assert _predictor(8 * folds, folds)._head is None  # not fewer than the classes
     monkeypatch.setattr(_nnunet, "_HEAD_TILE_BYTES", 5 * 2 * 20 * 21 * 16)
     x = torch.randn(1, 37, 21, 16)
     with torch.no_grad():
         want = _on_scores(pred)._accumulate(x, full=True).float()
         labels = pred._accumulate(x, full=False)
-        got = pred._project(pred._accumulate(x, full=True), *pred._head)
-        resampled = pred._decide_resampled(pred._accumulate(x, full=True), (29, 25, 19), (1.0,) * 3, (1.2,) * 3)
+        maps = pred._accumulate(x, full=True)
+        got = pred._project(maps, pred._head) / maps[-2]
+        resampled = pred._decide_resampled(maps, (29, 25, 19), (1.0,) * 3, (1.2,) * 3)
         expected = _on_scores(pred)._decide_resampled(want, (29, 25, 19), (1.0,) * 3, (1.2,) * 3)
     inner = (slice(None), *(slice(3, -3),) * 3)  # away from the corners with float16's smallest weights
     torch.testing.assert_close(got[inner], want[inner], rtol=2e-3, atol=4e-3)
