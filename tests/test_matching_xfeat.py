@@ -36,6 +36,19 @@ def test_match_without_keypoints() -> None:
             assert indices.device == left.device
 
 
+@pytest.mark.gpu
+@torch.inference_mode()
+def test_one_product_gives_the_mutual_neighbours() -> None:
+    """The row and column maxima of one similarity matrix: the matches of upstream's two."""
+    from fastforks.matching.models.xfeat.model import _mutual  # noqa: PLC0415
+
+    model = XFeat()
+    a, b = (torch.nn.functional.normalize(torch.randn(n, 64, device="cuda"), dim=-1) for n in (777, 1030))
+    for left, right in ((a, b), (b, a), (a[:0], b)):
+        got, want = _mutual(model, left, right, -1), model.match(left, right, min_cossim=-1)
+        assert all(torch.equal(g, w) for g, w in zip(got, want, strict=True))
+
+
 def _random_matcher(matcher: str, seed: int) -> Matcher:
     """A `Matcher` of random weights and batch norm statistics that finds a few hundred keypoints."""
     torch.manual_seed(seed)

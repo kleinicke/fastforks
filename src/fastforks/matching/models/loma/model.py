@@ -30,10 +30,10 @@ from torch import nn
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.deferred_init import skipped_init
 from fastforks._core.errors import InputError
-from fastforks._core.patch import base_type, override
+from fastforks._core.patch import override
 from fastforks._core.tracing import in_onnx_export
 from fastforks._core.upload import device_tensor
-from fastforks.kernels import dpt_fused, flash_hacc, loma_descriptor, seg_up
+from fastforks.kernels import dual_softmax, loma_descriptor
 from fastforks.matching._dedode_kernels import detector_logits, prepare
 from fastforks.matching._runner import FeatureMatcher, Forward, ImageGeometry, Runner
 from fastforks.shared import mlx_wrap
@@ -54,7 +54,7 @@ from fastforks.shared.dedode import (
     validate_sizes,
 )
 from fastforks.shared.dedode import sparse as dedode_sparse
-from fastforks.shared.depth_anything_v2 import DINOv2, FastViT, fold_layer_scale, sdpa_attention
+from fastforks.shared.depth_anything_v2 import DINOv2, fold_layer_scale, sdpa_attention
 from fastforks.shared.lightglue.assignment import column_argmax, similarity
 from fastforks.shared.lightglue.net.lightglue import SelfBlock, apply_cached_rotary_emb
 
@@ -379,6 +379,8 @@ class Kernels(Portable):
     def __init__(self, ctx: Context) -> None:
         """Prepare the loaded detector and descriptor for CUDA."""
         super().__init__(ctx)
+        override(self.net.matcher.log_assignment[-1], _projections)
+        override(self.net, _assign_fused, "assign")
         if ctx.params.cuda_graphs and sys.platform == "linux":
             self.net.graphs = SmallShapeGraphs(
                 self.net.assign,
@@ -401,45 +403,13 @@ class Kernels(Portable):
         for layer in self.net.matcher.modules():
             if isinstance(layer, (nn.Conv2d, nn.Linear)):
                 layer.to(self.net.amp)
-        override(self.net.detector, _detector_logits)
+        override(self.net.detector, detector_logits)
         override(self.net, _sample_descriptor, "_descriptions")
-        if self.net.dinov2 is not None:
-            override(self.net.dinov2, _cached_pos_encoding, "interpolate_pos_encoding")
-            if "dpt_fused" in ctx.card.kernel_libs_on(ctx.device):
-                flash_hacc.load(ctx.device)
-                encoder = self.net.descriptor.encoder
-                encoder.fast = FastViT(
-                    self.net.dinov2, fp16_scores=False, cache_pos=False, fused=dpt_fused.load(ctx.device)
-                )
-                override(encoder, _descriptor_features)
 
     def release_graphs(self) -> None:
         """Release the cached matcher graph and its private memory pool."""
         if self.net.graphs is not None:
             self.net.graphs.release()
-
-
-def _descriptor_features(self: VGGDINOv2, x: torch.Tensor) -> tuple[list[torch.Tensor], list[torch.Size]]:
-    """Use the shared ViT blocks while preserving the descriptor's patch input and position interpolation."""
-    feats, sizes = self.vgg(x)
-    fast: FastViT = self.fast
-    vit = fast.vit
-    b, _, h, w = x.shape
-    tokens = vit.prepare_tokens_with_masks(x.to(self.dino_dtype))
-    patches = vit.norm(fast.run_blocks(tokens, None))[:, 1 + vit.num_register_tokens :]
-    grid = patches.transpose(1, 2).reshape(b, vit.embed_dim, h // vit.patch_size, w // vit.patch_size)
-    return [*feats, grid], [*sizes, grid.shape[-2:]]
-
-
-def _cached_pos_encoding(vit: nn.Module, x: torch.Tensor, w: int, h: int) -> torch.Tensor:
-    """The upstream position table of a token count and image size, computed once (21 ms on Orin)."""
-    key = (x.shape[1], w, h, x.dtype, x.device)
-    cache = vit.__dict__.setdefault("_pos_cache", {})
-    table = cache.get(key)
-    if table is None:
-        cache.clear()  # one size at a time
-        table = cache[key] = base_type(vit).interpolate_pos_encoding(vit, x, w, h)
-    return table
 
 
 def _deferred_descriptor(network: Descriptor, image: torch.Tensor) -> torch.Tensor:
@@ -466,25 +436,21 @@ def _deferred_descriptor(network: Descriptor, image: torch.Tensor) -> torch.Tens
     raise ValueError(msg)
 
 
-def _detector_logits(detector: Detector, image: torch.Tensor) -> torch.Tensor:
-    return detector_logits(detector, image, resize=_bilinear)
-
-
 def _sample_descriptor(net: Matcher, image: torch.Tensor, keypoints: torch.Tensor) -> torch.Tensor:
-    return dedode_sparse.sample(net.descriptor, image, keypoints, blend=loma_descriptor.blend, resize=_bilinear)
+    return dedode_sparse.sample(net.descriptor, image, keypoints, blend=loma_descriptor.blend)
 
 
-def _bilinear(x: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
-    """`F.interpolate(x, size, mode="bilinear")` of an fp16 map, upsampled: seg_up's `up_add` onto zeros.
+def _projections(head: MatchAssignment, a: torch.Tensor, b: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    return head.final_proj(a), head.final_proj(b)
 
-    The resize is rounded once to fp16 as ATen's; ATen's channels-last kernel takes 25 ms for the 196 -> 392
-    256-channel step on Orin, this one about 2.
-    """
-    b, c = x.shape[:2]
-    z = x.contiguous(memory_format=torch.channels_last).permute(0, 2, 3, 1)
-    out = torch.zeros((b, *size, c), dtype=x.dtype, device=x.device)
-    seg_up.up_add(z, out, out, tuple(size), relu=False)
-    return out.permute(0, 3, 1, 2)
+
+def _assign_fused(
+    net: Matcher, k1: torch.Tensor, k2: torch.Tensor, x1: torch.Tensor, x2: torch.Tensor
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """`Matcher.assign` without its score matrix: `dual_softmax.matches` of the two projections."""
+    with torch.autocast("cuda", dtype=net.amp):
+        a, b = net.matcher(k1[None], k2[None], x1[None], x2[None])
+    return dual_softmax.matches(a[0], b[0], a.shape[-1] ** -0.5, net.params.threshold)
 
 
 RUNNERS = {

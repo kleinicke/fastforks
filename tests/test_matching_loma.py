@@ -141,9 +141,8 @@ def test_only_dino_variants_request_transformer_kernels(ref: str) -> None:
     card, _ = registry.resolve_any(ref)
     extra = {"dpt_fused"}
     expected = set() if ref in {"loma-b64", "loma-b128"} else extra
-    assert set(card.cuda_kernel_libs((12, 0), platform="linux")) & extra == expected
-    assert not set(card.cuda_kernel_libs((8, 7), platform="linux")) & extra
-    assert not set(card.cuda_kernel_libs((12, 0), platform="win32")) & extra
+    for arch, platform in (((12, 0), "linux"), ((8, 7), "linux"), ((8, 9), "win32")):
+        assert set(card.cuda_kernel_libs(arch, platform=platform)) & extra == expected
     assert matching.model_card(ref).kernel_libs == card.kernel_libs
 
 

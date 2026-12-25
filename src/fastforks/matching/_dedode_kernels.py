@@ -1,6 +1,5 @@
-"""Fused CUDA convolutions for DeDoDe encoders and refiners."""
+"""Fused CUDA convolutions and ViT blocks for DeDoDe encoders and refiners."""
 
-from collections.abc import Callable, Iterable
 from typing import cast
 
 import torch
@@ -9,20 +8,26 @@ from torch import nn
 
 from fastforks._core.patch import override
 from fastforks._optimize import conv_ops
+from fastforks.kernels import dpt_fused
 from fastforks.shared import cnn_kernels
 from fastforks.shared.dedode import VGG, ConvRefiner, Descriptor, Detector, VGGDINOv2
+from fastforks.shared.depth_anything_v2 import use_fast_vit
 
 
 def prepare(network: Detector | Descriptor, device: torch.device) -> None:
     """Prepare one VGG encoder and its convolutional decoder for half-precision inference."""
     encoder = network.encoder
-    vgg = encoder.vgg if isinstance(encoder, VGGDINOv2) else encoder
+    vgg = encoder
+    if isinstance(encoder, VGGDINOv2):
+        vgg = encoder.vgg
+        use_fast_vit(encoder.dinov2[0], fused=dpt_fused.load(device))
+        override(encoder, _vgg_dinov2_forward)
     vgg.layers = nn.Sequential(*vgg.layers)
     cnn_kernels.prepare_generic(vgg, device)
     _folded_relu(vgg.layers)
     override(vgg, _vgg_forward)
     context = 0  # channels of the coarser scale's context
-    for layer in cast("Iterable[ConvRefiner]", network.decoder.layers.values()):
+    for layer in network.decoder.layers.values():
         cnn_kernels.prepare_generic(layer, device)
         for block in (layer.block1, *layer.hidden_blocks):
             _folded_relu(cast("nn.Sequential", block))
@@ -48,6 +53,13 @@ def _vgg_forward(self: VGG, x: torch.Tensor) -> tuple[list[torch.Tensor], list[t
             sizes.append(x.shape[-2:])
         x = layer(x)
     return feats, sizes
+
+
+def _vgg_dinov2_forward(self: VGGDINOv2, x: torch.Tensor) -> tuple[list[torch.Tensor], list[torch.Size]]:
+    """`VGGDINOv2.forward` with the fused fp16 blocks."""
+    feats, sizes = self.vgg(x)
+    (grid,) = self.dinov2[0].get_intermediate_layers(x, 1, reshape=True)
+    return [*feats, grid], [*sizes, grid.shape[-2:]]
 
 
 def _first_conv(layer: ConvRefiner) -> tuple[nn.Conv2d, torch.Tensor | None, torch.Tensor | None]:
@@ -92,12 +104,7 @@ def _resize_context(context: torch.Tensor, size: tuple[int, int]) -> torch.Tenso
     return F.interpolate(source, size, mode="bilinear", align_corners=False).half()
 
 
-def detector_logits(
-    detector: Detector,
-    image: torch.Tensor,
-    *,
-    resize: Callable[[torch.Tensor, tuple[int, int]], torch.Tensor] = _resize_context,
-) -> torch.Tensor:
+def detector_logits(detector: Detector, image: torch.Tensor) -> torch.Tensor:
     """Decode DaD and DeDoDe logits in float32 without retaining the packed maps through the hidden blocks."""
     features, sizes = detector.encoder(image)
     features = list(features)
@@ -117,7 +124,7 @@ def detector_logits(
         if features:
             size = sizes[-2 - i]
             logits = F.interpolate(logits, size, mode="bicubic", align_corners=False)
-            context = resize(context, size)
+            context = _resize_context(context, size)
     assert logits is not None  # noqa: S101 - both detectors have nonempty decoders
     return logits
 

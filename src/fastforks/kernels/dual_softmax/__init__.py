@@ -4,13 +4,9 @@ from pathlib import Path
 
 import torch
 
-from fastforks._core.kernels import cubin_library, linear
+from fastforks._core.kernels import cubin_library
 
 SIGNATURES = {
-    "denominators": "pppppii",
-    "probabilities": "pppppil",
-    "count_matches": "ppppfii",
-    "write_matches": "ppppppfii",
     "lse_parts": "pppii",
     "assign_maxima": "pppppppii",
     "window_attention": "pppp",
@@ -18,62 +14,22 @@ SIGNATURES = {
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 
 
-def normalize_(logits: torch.Tensor) -> torch.Tensor:
-    """Replace each logit with the product of its row and column softmax probabilities."""
-    if logits.ndim != 2 or logits.dtype != torch.float32 or not logits.is_cuda or not logits.is_contiguous():  # noqa: PLR2004 - matrix
-        msg = "Dual-softmax requires a dense contiguous matrix of CUDA float32 logits"
-        raise ValueError(msg)
-    if not logits.numel():
-        return logits
-    rows, cols = logits.shape
-    gx, gy = (cols + 31) // 32, (rows + 127) // 128
-    row_max, col_max = logits.amax(1), logits.amax(0)
-    row_parts, col_parts = logits.new_empty((rows, gx)), logits.new_empty((gy, cols))
-    lib = load(logits.device)
-    lib.launch("denominators", (gx, gy, 1), (32, 8, 1), logits, row_max, col_max, row_parts, col_parts, rows, cols)
-    lib.launch(
-        "probabilities",
-        *linear(logits.numel()),
-        logits,
-        row_max,
-        col_max,
-        row_parts.sum(1),
-        col_parts.sum(0),
-        cols,
-        logits.numel(),
-    )
-    return logits
-
-
 def matches(
     desc_a: torch.Tensor, desc_b: torch.Tensor, inv_temp: float, threshold: float
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    """Return every mutual maximum over the threshold, including ties, in row-major order."""
-    a = desc_a / desc_a.norm(dim=-1, keepdim=True)
-    b = desc_b / desc_b.norm(dim=-1, keepdim=True)
-    logits = (a @ b.mT).mul_(inv_temp)
-    del a, b
-    p = normalize_(logits)
-    rows, cols = p.shape
-    if not p.numel():
-        return p.new_empty((0, 2), dtype=torch.long), p.new_empty(0)
-    row_max, col_max = p.amax(1), p.amax(0)
-    counts = p.new_empty(rows, dtype=torch.long)
-    lib = load(p.device)
-    grid, block = ((rows + 7) // 8, 1, 1), (32, 8, 1)
-    lib.launch("count_matches", grid, block, p, row_max, col_max, counts, threshold, rows, cols)
-    ends = counts.cumsum(0)
-    count = int(ends[-1].item())
-    pairs, scores = p.new_empty((count, 2), dtype=torch.long), p.new_empty(count)
-    if not count:
-        return pairs, scores
-    lib.launch("write_matches", grid, block, p, row_max, col_max, ends, pairs, scores, threshold, rows, cols)
-    return pairs, scores
+    """The mutual maxima of the dual softmax of `inv_temp * desc_a desc_b^T` that exceed `threshold`.
 
+    `desc_a` `[M, C]`, `desc_b` `[N, C]`: float16 or bfloat16 on CUDA, not empty. The similarity is one GEMM with
+    float32 accumulation and output. LightGlue's assignment with all points matchable is the dual softmax.
 
-def has_assignment(device: torch.device) -> bool:
-    """Whether this device's build has the assignment kernels (`assignment_matches`)."""
-    return "assign_maxima" in load(device).symbols
+    Returns:
+        Per row of `desc_a` its match in `desc_b` or -1 `[M]`, and the probability of its mutual maximum (else 0) `[M]`.
+    """
+    zero = desc_a.new_zeros((), dtype=torch.float32)
+    sim = torch.addmm(zero, desc_a, desc_b.mT, torch.float32, beta=0, alpha=inv_temp)
+    sure = zero.new_zeros(max(sim.shape))
+    cols, _, scores, _ = assignment_matches(sim, sure[: len(desc_a)], sure[: len(desc_b)], threshold)
+    return cols, scores
 
 
 def _combine(parts: torch.Tensor, dim: int) -> torch.Tensor:
@@ -87,6 +43,31 @@ def _argmax(val: torch.Tensor, idx: torch.Tensor, dim: int) -> tuple[torch.Tenso
     """The maximum of per-tile `(value, index)` partials along `dim` and its index."""
     best = val.max(dim, keepdim=True)
     return best.values.squeeze(dim), idx.gather(dim, best.indices).squeeze(dim).long()
+
+
+def _maxima(sim: torch.Tensor, a: torch.Tensor, b: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Per row the maximum of `2 sim - a` and its column, per column the row of the maximum of `2 sim - b`."""
+    rows, cols = sim.shape
+    gx, gy = (cols + 31) // 32, (rows + 127) // 128
+    row_val, col_val = sim.new_empty((rows, gx)), sim.new_empty((gy, cols))
+    row_idx = torch.empty((rows, gx), device=sim.device, dtype=torch.int32)
+    col_idx = torch.empty((gy, cols), device=sim.device, dtype=torch.int32)
+    args = sim, a, b, row_val, row_idx, col_val, col_idx, rows, cols
+    load(sim.device).launch("assign_maxima", (gx, gy, 1), (32, 8, 1), *args)
+    top0, m0 = _argmax(row_val, row_idx, 1)
+    _, m1 = _argmax(col_val, col_idx, 0)
+    return top0, m0, m1
+
+
+def mutual_maxima(sim: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """The entries of a contiguous CUDA float32 matrix that are the maxima of their row and column: rows, columns.
+
+    Ties take the lower index.
+    """
+    zero = sim.new_zeros(max(sim.shape))
+    _, m0, m1 = _maxima(sim, zero[: sim.shape[1]], zero[: sim.shape[0]])
+    rows = torch.where(m1[m0] == torch.arange(len(m0), device=sim.device))[0]
+    return rows, m0[rows]
 
 
 def assignment_matches(
@@ -126,12 +107,7 @@ def assignment_matches(
     lse0, lse1 = _combine(row_parts, 1), _combine(col_parts, 0)
     a = (lse1 - lz1.float()).contiguous()
     b = (lse0 - lz0.float()).contiguous()
-    row_val, col_val = sim.new_empty((rows, gx)), sim.new_empty((gy, cols))
-    row_idx = torch.empty((rows, gx), device=sim.device, dtype=torch.int32)
-    col_idx = torch.empty((gy, cols), device=sim.device, dtype=torch.int32)
-    lib.launch("assign_maxima", grid, block, sim, a, b, row_val, row_idx, col_val, col_idx, rows, cols)
-    top0, m0 = _argmax(row_val, row_idx, 1)
-    _, m1 = _argmax(col_val, col_idx, 0)
+    top0, m0, m1 = _maxima(sim, a, b)
     # upstream `filter_matches` from here
     mutual0 = torch.arange(rows, device=sim.device) == m1.gather(0, m0)
     mutual1 = torch.arange(cols, device=sim.device) == m0.gather(0, m1)
