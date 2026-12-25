@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, cast
 
-from fastforks.stereo._mlx import MlxStereo, twin_context
+from fastforks.stereo._mlx import MlxStereo, layout_tag, twin_context
 
-from .params import Params, iters
+from .params import Params, iters, max_disp
 
 if TYPE_CHECKING:
     from fastforks.stereo._runner import Context
@@ -33,12 +33,12 @@ class _MlxFs(MlxStereo):
 
         p = converted(
             ctx,
-            mlx_net.LAYOUT,
-            lambda: mlx_net.prepare(state(), prm.max_disp),
+            layout_tag(mlx_net.LAYOUT, ctx),
+            lambda: mlx_net.prepare(state(), max_disp(prm)),
             dtype=ctx.dtype,
             fp32=mlx_net.fp32,
         )
-        return mlx_net.Engine(p, prm.encoder, iters(prm), prm.max_disp, ctx.dtype)
+        return mlx_net.Engine(p, prm.encoder, iters(prm), max_disp(prm), ctx.dtype)
 
 
 class _MlxFfs(MlxStereo):
@@ -63,12 +63,12 @@ class _MlxFfs(MlxStereo):
 
         p = converted(
             ctx,
-            mlx_ffs.LAYOUT,
-            lambda: mlx_ffs.prepare(state(), prm.max_disp),
+            layout_tag(mlx_ffs.LAYOUT, ctx),
+            lambda: mlx_ffs.prepare(state(), max_disp(prm)),
             dtype=ctx.dtype,
             fp32=mlx_ffs.fp32,
         )
-        return mlx_ffs.Engine(p, iters(prm), prm.max_disp, ctx.dtype)
+        return mlx_ffs.Engine(p, iters(prm), max_disp(prm), ctx.dtype)
 
 
 class MlxRunner(MlxStereo):

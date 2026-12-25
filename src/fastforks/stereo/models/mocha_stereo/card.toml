@@ -20,10 +20,8 @@ evidence = "https://github.com/ZYangChen/MoCha-Stereo/blob/78c5889c467fe31414c94
 input = "0-255"
 pad = { multiple = 32, mode = "centre", fill = "replicate" }  # original evaluate_stereo.py InputPadder(divis_by=32)
 
-[params]
-max_disp = 192  # geometry-volume depth at full resolution
-
 [options]
+max_disp = { default = 192, choices = [192, 224, 256, 288, 320, 352, 384, 416] }  # geometry-volume depth in pixels of the input: closer objects come out wrong. The networks were trained on 192
 iters = { default = 32, min = 1 }  # LSTM update iterations (original valid_iters)
 cuda_graphs = { default = true, effect = "speed" }  # kernels: replay a CUDA graph for small repeated shapes (false: eager, no extra memory)
 

@@ -992,7 +992,8 @@ def _compile_lines(model_id: str, size: str, scene: str) -> tuple[list[tuple[str
     return lines, setup
 
 
-_COMPUTE_KEYS = ("max_disp", "iters", "valid_iters", "resize")  # variant params that change the work per call
+# variant params that change the work per call
+_COMPUTE_KEYS = ("max_disp", "disp_range", "iters", "valid_iters", "resize")
 
 
 def _fmt_param(x: object) -> str:
