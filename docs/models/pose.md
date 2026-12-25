@@ -27,10 +27,10 @@ Whole body with hands and face: `dwpose-*`, `rtmw-*`; hands: `rtmpose-m-hand5`, 
 | [`dwpose-s`](#rtmpose) | yes | 65.5 | 2.03, 85.0x ‡ | 202, 0.24x |
 | [`dwpose-t`](#rtmpose) | yes | 60.1 | 1.92, 83.2x ‡ | 144, 0.17x |
 | [`gem-x-body`](#gemx) | yes | – | 120 | 2356 |
-| [`hrnet-w32`](#hrnet) | yes | 76.5 | 8.45, 20.8x ‡ | 234, 0.72x |
-| [`hrnet-w32-384`](#hrnet) | yes | 77.7 | 16.0, 11.9x ‡ | 384, 0.51x |
-| [`hrnet-w48`](#hrnet) | yes | 76.7 | 13.2, 15.2x ‡ | 274, 0.59x |
-| [`hrnet-w48-384`](#hrnet) | yes | 77.6 | 27.8, 8.8x ‡ | 420, 0.45x |
+| [`hrnet-w32`](#hrnet) | yes | 75.5 | 8.45, 20.8x ‡ | 234, 0.72x |
+| [`hrnet-w32-384`](#hrnet) | yes | 76.6 | 16.0, 11.9x ‡ | 384, 0.51x |
+| [`hrnet-w48`](#hrnet) | yes | 76.6 | 13.2, 15.2x ‡ | 274, 0.59x |
+| [`hrnet-w48-384`](#hrnet) | yes | 77.0 | 27.8, 8.8x ‡ | 420, 0.45x |
 | [`mediapipe-face-landmarker`](#mediapipe_face) | yes | – | no kernels | no kernels |
 | [`mediapipe-hand-landmarker`](#mediapipe_hand) | yes | – | no kernels | no kernels |
 | [`nlf-l`](#nlf) | no | – | 35.1, 3.1x | 482, 0.73x |
@@ -451,12 +451,12 @@ Top-down on the ground-truth person boxes (non-crowd, at least one labelled keyp
 
 | variant | dataset | original fp32 | original fp16 | portable | portable fp32 | kernels | note |
 |---|---|---|---|---|---|---|---|
-| `hrnet-w32` | COCO val2017, ground-truth person boxes, keypoint AP | 75.5 | 75.5 | 76.5 | 75.5 | 76.5 |  |
-| `hrnet-w32-384` | COCO val2017, ground-truth person boxes, keypoint AP | 76.7 | 76.7 | 77.6 | 76.6 | 77.7 |  |
-| `hrnet-w48` | COCO val2017, ground-truth person boxes, keypoint AP | 76.5 | 76.6 | 76.7 | 76.5 | 76.7 |  |
-| `hrnet-w48-384` | COCO val2017, ground-truth person boxes, keypoint AP | 77.0 | 77.0 | 77.7 | 77.0 | 77.6 |  |
+| `hrnet-w32` | COCO val2017, ground-truth person boxes, keypoint AP | 75.5 | 75.5 | 75.4 | 75.5 | 75.5 |  |
+| `hrnet-w32-384` | COCO val2017, ground-truth person boxes, keypoint AP | 76.7 | 76.7 | 76.7 | 76.6 | 76.6 |  |
+| `hrnet-w48` | COCO val2017, ground-truth person boxes, keypoint AP | 76.5 | 76.6 | 76.6 | 76.5 | 76.6 |  |
+| `hrnet-w48-384` | COCO val2017, ground-truth person boxes, keypoint AP | 77.0 | 77.0 | 76.9 | 77.0 | 77.0 |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 87e1be16, 2026-11-11; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 44640884, 2026-11-18; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 87e1be16, 2026-11-11.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 92dfbdcf7, 2026-12-25; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 44640884, 2026-11-18; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 92dfbdcf7, 2026-12-25.
 
 ### Parity
 
