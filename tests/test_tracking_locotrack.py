@@ -220,8 +220,6 @@ def test_dense_sampling_matches_the_scalar_kernel(c: int, hw: int) -> None:
     from fastforks.kernels import locotrack_sample  # noqa: PLC0415
 
     lib = locotrack_sample.load(torch.device("cuda"))
-    if "sample_half8d_xy32" not in lib.symbols:
-        pytest.skip("a locotrack_sample build without the dense kernel")
     torch.manual_seed(3)
     grid = torch.randn(1, 6, hw, hw, c, device="cuda").half()
     points = torch.rand(1, 9, 6, 2, device="cuda") * 300 - 20

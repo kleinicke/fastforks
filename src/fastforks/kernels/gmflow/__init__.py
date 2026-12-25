@@ -34,13 +34,10 @@ def local_softmax(feature0: torch.Tensor, feature1: torch.Tensor, radius: int) -
         and 0 < radius <= LOCAL_MAX_RADIUS
     ):
         return None
-    library = load(feature0.device)
-    if "local_softmax" not in library.symbols:
-        return None
     f0, f1 = (t.permute(0, 2, 3, 1).contiguous() for t in (feature0, feature1))
     flow = f0.new_empty((b, 2, h, w))
     grid = ((h * w + LOCAL_WARPS - 1) // LOCAL_WARPS, b, 1)
-    library.launch("local_softmax", grid, (32 * LOCAL_WARPS, 1, 1), f0, f1, flow, h, w, c, radius)
+    load(feature0.device).launch("local_softmax", grid, (32 * LOCAL_WARPS, 1, 1), f0, f1, flow, h, w, c, radius)
     return flow
 
 
@@ -48,7 +45,7 @@ def local_propagate(query: torch.Tensor, key: torch.Tensor, flow: torch.Tensor, 
     """Upstream `SelfAttnPropagation`'s local-window attention: the flow `[B, 2, H, W]` averaged over each window.
 
     `query`, `key`: the projected float32 features `[B, H, W, C]` (contiguous), `flow` float32 `[B, 2, H, W]`. None
-    where the kernel does not apply (other dtypes or channel counts, a build without it).
+    where the kernel does not apply (other dtypes or channel counts).
     """
     b, h, w, c = query.shape
     if not (
@@ -63,12 +60,9 @@ def local_propagate(query: torch.Tensor, key: torch.Tensor, flow: torch.Tensor, 
         and 0 < radius <= LOCAL_MAX_RADIUS
     ):
         return None
-    library = load(query.device)
-    if "local_propagate" not in library.symbols:
-        return None
     out = flow.new_empty((b, 2, h, w))
     grid = ((h * w + LOCAL_WARPS - 1) // LOCAL_WARPS, b, 1)
-    library.launch(
+    load(query.device).launch(
         "local_propagate", grid, (32 * LOCAL_WARPS, 1, 1), query, key, flow.contiguous(), out, h, w, c, radius
     )
     return out
@@ -103,15 +97,12 @@ def add_layer_norm(
         and source.stride(0) % 4 == 0
     ):
         return None
-    library = load(update.device)
-    if "add_ln_v1" not in library.symbols:
-        return None
     g = 1  # threads per row (up to a warp), 8 channels per vector
     while g < 32 and g * 8 < ch:  # noqa: PLR2004 - warp size
         g *= 2
     v = next(v for v in (1, 2, 4) if g * 8 * v >= ch)
     rows = bsz * per
-    library.launch(
+    load(update.device).launch(
         f"add_ln_v{v}",
         ((rows * g + 255) // 256, 1, 1),
         (256, 1, 1),

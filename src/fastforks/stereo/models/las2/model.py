@@ -63,7 +63,7 @@ def forward_fast(net: LiteAnyStereoV2, pair: torch.Tensor, max_disp: int, k: Cub
     cv = net.cost_agg(volume, features_left)
     disp = stereo_ops.soft_argmax(k, cv)  # softmax + disparity_regression
     xspx = net.refine_2(net.refine_1(features_left[0]), net.stem_2(left))
-    spx = net.__dict__.get("_spx_weights")  # `refine_3` fused into the upsampling (`Kernels`, builds that have it)
+    spx = net.__dict__.get("_spx_weights")  # `refine_3` fused into the upsampling (`Kernels`)
     if spx is not None:
         return stereo_ops.spx_deconv_upsample(k, disp, xspx, spx, 4.0)
     return stereo_ops.spx_upsample(k, disp, net.refine_3(xspx), 4.0)  # context_upsample(disp * 4, softmax(xspx))
@@ -107,7 +107,7 @@ def forward_fast_h(net: LiteAnyStereoH, pair: torch.Tensor, iters: int, k: Cubin
     for _ in range(iters):
         disp = disp + las2_kernels.update_step(block, h, inp_list[0], geo_fn(disp), disp.half(), att[0]).float()
     xspx = net.spx_2_gru(block.mask(h), stem_2x)
-    spx = net.__dict__.get("_spx_weights")  # `spx_gru` fused into the upsampling (`Kernels`, builds that have it)
+    spx = net.__dict__.get("_spx_weights")  # `spx_gru` fused into the upsampling (`Kernels`)
     if spx is not None:
         return stereo_ops.spx_deconv_upsample(k, disp, xspx, spx, 4.0)
     return stereo_ops.spx_upsample(k, disp, net.spx_gru(xspx), 4.0)
@@ -238,13 +238,11 @@ class Kernels(Runner):
 
         self.net = _net(ctx)
         fold_batchnorms(self.net, keep_bn=True)  # as portable (a pre-folded file serves both); epilogues scale by 1
-        # the logits of the 9 superpixel weights are made in the upsampling kernel where the build has it (no 9-channel
-        # map at full resolution)
+        # the logits of the 9 superpixel weights are made in the upsampling kernel (no 9-channel map at full resolution)
         net: Patched = self.net
         h_net = isinstance(net, LiteAnyStereoH)
         spx = net.spx_gru if h_net else net.refine_3.block[0]
-        if stereo_ops.has_spx_deconv(stereo_ops.load(ctx.device)):
-            net.__dict__["_spx_weights"] = stereo_ops.spx_deconv_weights(spx)
+        net.__dict__["_spx_weights"] = stereo_ops.spx_deconv_weights(spx)
         if h_net:
             las2_kernels.prepare_update(net.update_block)
         self.kernels = las2_kernels.prepare(self.net, ctx.device)  # before prepare_generic: keeps fp32 line weights

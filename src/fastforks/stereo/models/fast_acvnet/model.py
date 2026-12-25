@@ -179,7 +179,7 @@ def forward(net: Net, left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
     # kernels: candidate selection, top-2 regression and the superpixel upsample as one pass each (Orin 994x1482:
     # topk + sorts + softmax + upsample glue 45 ms). Ties among underflowed zeros may pick other indices than a
     # sort, see docs/plans/jetson-deep-profiles.md.
-    heads = fmt3 == torch.channels_last_3d and acv_volume.has_heads(p.device)
+    heads = fmt3 == torch.channels_last_3d
     if heads:
         ind, att_topk = acv_volume.topk_sorted(att_prob, TOP_K)
     else:  # top-k over a last dim, not a full sort (Orin 384x1248: 9.0 -> 5.6 ms)

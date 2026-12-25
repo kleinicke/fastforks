@@ -156,11 +156,6 @@ def spx_upsample(k: CubinModule, low: torch.Tensor, logits: torch.Tensor, scale:
     return out
 
 
-def has_spx_deconv(k: CubinModule) -> bool:
-    """Whether this build has `spx_deconv_upsample` (builds before it do not list it)."""
-    return "spx_deconv_upsample" in k.symbols
-
-
 def spx_deconv_weights(deconv: torch.nn.ConvTranspose2d) -> tuple[torch.Tensor, torch.Tensor]:
     """`spx_deconv_upsample`'s float32 `[4, 4, C, 9]` weight and `[9]` bias of a `ConvTranspose2d(C, 9, 4, 2, 1)`.
 

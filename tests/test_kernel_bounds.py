@@ -216,20 +216,6 @@ def test_instance_norm_normalises_each_sample(layout):
     assert (y.float().cpu() - ref).abs().max().item() < 1e-2
 
 
-def test_hitnet_sampler_build_before_shared_cost_and_upsampling():
-    from fastforks.stereo.models.hitnet.kernels import KernelsHITNet  # noqa: PLC0415
-    from fastforks.stereo.models.hitnet.net.hitnet import upsample_hyp  # noqa: PLC0415
-
-    launched = []
-    lib = SimpleNamespace(symbols={"init_cost_f16"}, launch=lambda name, *_: launched.append(name))
-    model = SimpleNamespace(k=lib)
-    x = _map(16)
-    KernelsHITNet.init_cost(model, x, x, 16)
-    assert launched == ["init_cost_f16"]
-    hyp = torch.rand(1, 16, 5, 11)
-    assert torch.equal(KernelsHITNet.upsample_hyp(model, hyp, 2.0, 2.0), upsample_hyp(hyp, 2.0, 2.0))
-
-
 def test_missing_kernel_reports_build_and_symbol():
     module = kernels.CubinModule.__new__(kernels.CubinModule)
     module.tag = "sample@abc:sm_120"

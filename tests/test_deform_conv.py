@@ -178,8 +178,6 @@ def test_narrow_tiles_match_the_base_kernel(c, o, h, w, dg):
         pytest.skip("needs CUDA")
     dev = torch.device("cuda")
     lib = dk.load(dev)
-    if "deform_conv_fwd_n64" not in lib.symbols:
-        pytest.skip("a deform_conv build without the narrow tiles")
     g = torch.Generator(device="cpu").manual_seed(0)
     x = torch.randn(1, c, h, w, generator=g).half().to(dev).contiguous(memory_format=CL)
     om = (torch.randn(1, dg * 27, h, w, generator=g) * 3).half().to(dev).contiguous(memory_format=CL)

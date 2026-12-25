@@ -37,7 +37,7 @@ def broad_attention(qs: torch.Tensor, k: torch.Tensor, v: torch.Tensor) -> torch
 
     `qs`: the scaled queries, fp32 `[32, 4]` (fp16 values), row `h 4 + i` token i's head-h query.
 
-    None where the kernel does not apply (another geometry, a build without it).
+    None where the kernel does not apply (another geometry).
     """
     n, j, c = k.shape
     if not (
@@ -53,11 +53,8 @@ def broad_attention(qs: torch.Tensor, k: torch.Tensor, v: torch.Tensor) -> torch
         and qs.is_contiguous()
     ):
         return None
-    library = load(k.device)
-    if "broad_attn_h8i4d4" not in library.symbols:
-        return None
     out = k.new_empty((n, 4, 32))
-    library.launch("broad_attn_h8i4d4", (n, 1, 1), (256, 1, 1), k, v, qs, out, j)
+    load(k.device).launch("broad_attn_h8i4d4", (n, 1, 1), (256, 1, 1), k, v, qs, out, j)
     return out
 
 
@@ -81,9 +78,6 @@ def bn_leaky_(x: torch.Tensor, norm: torch.nn.BatchNorm2d, slope: float) -> torc
         and norm.bias is not None
     ):
         return None
-    library = load(x.device)
-    if "bn_leaky_cl" not in library.symbols:
-        return None
     folded = norm.__dict__.get("_folded")
     if folded is None:
         scale = (norm.weight.float() / torch.sqrt(norm.running_var.float() + norm.eps)).contiguous()
@@ -91,5 +85,5 @@ def bn_leaky_(x: torch.Tensor, norm: torch.nn.BatchNorm2d, slope: float) -> torc
             scale,
             (norm.bias.float() - norm.running_mean.float() * scale).contiguous(),
         )
-    library.launch("bn_leaky_cl", *linear(x.numel() // 8), x, *folded, x.numel() // 8, c, slope)
+    load(x.device).launch("bn_leaky_cl", *linear(x.numel() // 8), x, *folded, x.numel() // 8, c, slope)
     return x

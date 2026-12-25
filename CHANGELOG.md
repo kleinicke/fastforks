@@ -24,8 +24,10 @@
 - GeoCalib says how sure it is: `result.extras` has `roll_uncertainty`, `pitch_uncertainty` and `vfov_uncertainty`
   (radians). On LaMAR photos the median error of the field of view is 1.6 degrees in the most certain fifth and
   6.9 degrees in the least certain one.
-- `flow`: `model.video(frames)` gives the flow of a video pair by pair and reads and encodes each frame once. MEMFOF
-  also uses the frame before each pair there, as it was trained.
+- `flow`: `model.video(frames)` gives the flow of a video pair by pair and reads and encodes each frame once:
+  at 1080 x 1920 SEA-RAFT is 19 to 23 % faster, RAFT 13 to 14 %, GMFlow 9 %, for about 140 MiB. MEMFOF also uses the
+  frame before each pair there, as it was trained (10 % faster, 1954 instead of 1291 MiB): its mean error at the tracked
+  points of DAVIS falls from 1.96 to 1.71 px, and from 6.90 to 3.38 px for every second frame.
 - FlowSeek is as accurate in float16 as in float32 (flowseek-t on KITTI 2015: EPE 1.36 -> 1.26, Fl-all 4.4 -> 3.9 %).
 - Optical flow at 1080 x 1920 on an RTX 5060 Ti: GMFlow (scale 1) 26 % faster, NeuFlow v2 21 % with a quarter less
   memory, FlowSeek 12 %, MegaFlow 6 %, FlowFormer 2 %.

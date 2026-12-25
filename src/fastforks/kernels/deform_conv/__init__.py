@@ -55,15 +55,15 @@ def _variant(lib: CubinModule, device: torch.device, op: int, c: int, pixels: in
 
     All variants give the same bits; the choice is speed only.
     """
-    if op > TN and "deform_conv_fwd_n256" in lib.symbols:  # builds before it: the 128 x 128 kernel
+    if op > TN:
         piped = "deform_conv_fwd_n256p" in lib.symbols and not _integrated(device)  # measured on discrete GPUs only
         return "deform_conv_fwd_n256p" if piped else "deform_conv_fwd_n256", TM // 2, 2 * TN
     if _integrated(device):
-        if "deform_conv_fwd_n64" in lib.symbols:  # narrow tiles, measured on the Orin only
-            if op <= 32 and c <= 32:  # noqa: PLR2004 - the n32ft tile; FT pays off at a few vectors per pixel
-                return "deform_conv_fwd_n32ft", TM, 32
-            if op <= 64:  # noqa: PLR2004 - the n64 tile
-                return "deform_conv_fwd_n64", TM, 64
+        # narrow tiles, measured on the Orin only
+        if op <= 32 and c <= 32:  # noqa: PLR2004 - the n32ft tile; FT pays off at a few vectors per pixel
+            return "deform_conv_fwd_n32ft", TM, 32
+        if op <= 64:  # noqa: PLR2004 - the n64 tile
+            return "deform_conv_fwd_n64", TM, 64
     elif op > 16 and "deform_conv_fwd_m32" in lib.symbols:  # noqa: PLR2004 - 16 channels: too little work to gain
         return _fewest_waves(op, pixels, _sms(device))
     return "deform_conv_fwd", TM, TN
@@ -231,10 +231,9 @@ def upsum_act(x: torch.Tensor, terms: list[torch.Tensor], act: int, slope: float
 
 
 def upsum_fits(x: torch.Tensor, terms: list[torch.Tensor]) -> bool:
-    """Whether `upsum_act` takes `x` and `terms` (and this build has the kernel)."""
+    """Whether `upsum_act` takes `x` and `terms`."""
     return (
-        "upsum_act" in load(x.device).symbols
-        and len(terms) <= UPSUM_TERMS
+        len(terms) <= UPSUM_TERMS
         and x.dtype == torch.float16
         and x.dim() == 4  # noqa: PLR2004 - NCHW
         and x.shape[1] % 8 == 0

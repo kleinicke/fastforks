@@ -13,7 +13,6 @@ SIGNATURES = {
     "sample_float": "pppiiiiillllll",
     "sample_half": "pppiiiiillllll",
     "sample_half_xy32": "pppiiiiillllll",
-    "sample_half8_xy32": "pppiiiiillllll",
     "sample_half8d_xy32": "pppiiiiillllll",
     "initial_heat": "pppppii",
     "group_norm_relu": "ppppliiiif",
@@ -55,10 +54,8 @@ def neighborhood(grid: torch.Tensor, points: torch.Tensor, *, round_xy: bool = T
     out = grid.new_empty((b, n, t, 49, c), dtype=torch.float16)
     k = load(grid.device) if out.numel() else None
     grid_dims, block = (7, min(b * n * t, 65535), 1), (32, 8, 1)
-    if name == "sample_half_xy32" and k is not None and "sample_half8_xy32" in k.symbols and _vec8(grid):
-        name = "sample_half8_xy32"  # 16-byte loads, bit-identical
-        if "sample_half8d_xy32" in k.symbols:  # all 256 threads busy below 256 channels, bit-identical
-            name, grid_dims, block = "sample_half8d_xy32", (1, min(b * n * t, 65535), 1), (256, 1, 1)
+    if name == "sample_half_xy32" and k is not None and _vec8(grid):  # 16-byte loads, bit-identical
+        name, grid_dims, block = "sample_half8d_xy32", (1, min(b * n * t, 65535), 1), (256, 1, 1)
     if k is not None:
         k.launch(
             name,
@@ -187,7 +184,6 @@ def group_norm_relu(x: torch.Tensor, norm: Norm, *, a: int = 1) -> torch.Tensor:
         inner = n // groups
         if (
             a == 1
-            and "group_norm_relu_v8" in lib.symbols
             and n <= 256  # noqa: PLR2004 - a warp of 16-byte vectors
             and inner % 8 == 0
             and (inner // 8) & (inner // 8 - 1) == 0

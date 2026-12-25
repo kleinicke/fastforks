@@ -176,8 +176,6 @@ def test_spx_deconv_upsample(dev, c, h2, w2):
     """The transposed conv (fp32 weights, 4 x 4, stride 2) + softmax + 3x3 mixing against the fp32 definition."""
     stereo_ops = las2_kernels.stereo_ops
     k = stereo_ops.load(dev)
-    if not stereo_ops.has_spx_deconv(k):
-        pytest.skip("stereo_ops build without spx_deconv_upsample")
     gen = torch.Generator(dev).manual_seed(5)
     deconv = torch.nn.ConvTranspose2d(c, 9, 4, 2, 1, bias=c != 8).to(dev)  # LAS2-S / M / L's refine_3 has no bias
     x = torch.randn(2, c, h2, w2, device=dev, generator=gen).half().contiguous(memory_format=CL)
