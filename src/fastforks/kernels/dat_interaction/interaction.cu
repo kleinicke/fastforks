@@ -18,6 +18,32 @@ extern "C" __global__ void interaction(const half* channel_features, const half*
     }
 }
 
+// The same for rows of dense channels, 8-byte aligned (c, cb, cn, sb and sn multiples of 4): a thread takes 8 channels.
+extern "C" __global__ void interaction8(const half* channel_features, const half* spatial_features,
+        const half* channels, const half* spatial, half* out, int n, int c,
+        int64_t cb, int64_t cn, int64_t sb, int64_t sn, int count) {
+    const int packs = (c + 7) / 8;
+    for (int i = blockIdx.x * blockDim.x + threadIdx.x; i < count; i += int(gridDim.x * blockDim.x)) {
+        const int row = i / packs, first = 8 * (i % packs), batch = row / n, pixel = row % n;
+        const half2 gate = __half2half2(spatial[row]);
+        #pragma unroll
+        for (int ch = first; ch < first + 8; ch += 4) {
+            if (ch >= c) break;
+            const uint2 a = *reinterpret_cast<const uint2*>(channel_features + batch*cb + pixel*cn + ch);
+            const uint2 b = *reinterpret_cast<const uint2*>(spatial_features + batch*sb + pixel*sn + ch);
+            const uint2 g = *reinterpret_cast<const uint2*>(channels + batch*c + ch);
+            const half2* av = reinterpret_cast<const half2*>(&a);
+            const half2* bv = reinterpret_cast<const half2*>(&b);
+            const half2* gv = reinterpret_cast<const half2*>(&g);
+            uint2 sum;
+            half2* o = reinterpret_cast<half2*>(&sum);
+            #pragma unroll
+            for (int j = 0; j < 2; ++j) o[j] = __hadd2_rn(__hmul2_rn(av[j], gv[j]), __hmul2_rn(bv[j], gate));
+            *reinterpret_cast<uint2*>(out + int64_t(row)*c + ch) = sum;
+        }
+    }
+}
+
 // DAT's rectangle-window self-attention of one window and head per block, read straight from the QKV tokens and
 // written straight into the image: no window, padding or roll copies. Window token (i, j) of grid window (r, c) is
 // image pixel ((r hs + i + sh) mod hp, (c ws + j + sw) mod wp) (the shifted blocks attend on roll(x, -shift)).
@@ -38,6 +64,8 @@ extern "C" __global__ void interaction(const half* channel_features, const half*
 // it (margins (kh - hs) / 2, (kw - ws) / 2), zero outside the image: upstream's zero-padded nn.Unfold, whose zero keys
 // take part in the softmax with their position bias. No roll. `qkv` holds hk image rows, `out` starts at its row
 // `first` (a stripe of a large image with its neighbor rows; first 0 and hk the height: the whole image).
+//
+// COS (with VEC): Swin V2's cosine attention: q and k over their L2 norms, q also times `cosine[head]`, rounded to fp16.
 
 namespace {
 
@@ -48,6 +76,23 @@ constexpr float kLog2e = 1.4426950408889634f;
 __device__ __forceinline__ uint32_t pack(float lo, float hi) {
     half2 h = __floats2half2_rn(lo, hi);
     return *reinterpret_cast<uint32_t*>(&h);
+}
+
+// The factor that normalises the 8 `OCT` values of a row held 8 per lane by lanes 0 .. OCT - 1 of each group of OCT.
+template <int OCT>
+__device__ __forceinline__ float inverse_norm(const uint4& v) {
+    const half* h = reinterpret_cast<const half*>(&v);
+    float ss = 0.f;
+#pragma unroll
+    for (int e = 0; e < 8; ++e) ss += __half2float(h[e]) * __half2float(h[e]);
+#pragma unroll
+    for (int o = 1; o < OCT; o <<= 1) ss += __shfl_xor_sync(0xffffffffu, ss, o);
+    return 1.f / fmaxf(sqrtf(ss), 1e-12f);
+}
+
+__device__ __forceinline__ uint32_t times(uint32_t h, float s) {
+    const float2 v = __half22float2(*reinterpret_cast<const half2*>(&h));
+    return pack(v.x * s, v.y * s);
 }
 
 __device__ __forceinline__ float fast_exp2(float x) {
@@ -63,11 +108,11 @@ __device__ __forceinline__ int buffer_row(int v, int sh, int hp, int row0) {
     return y < 0 ? y + hp : y;
 }
 
-template <int D, bool VEC, bool OVER>
+template <int D, bool VEC, bool OVER, bool COS>
 __device__ void win_attn(const half* __restrict__ qkv, half* __restrict__ out, const float* __restrict__ table,
         int64_t st, int64_t sb, int64_t sy, int64_t sx, int64_t ob, int64_t oy, int64_t ox,
         int d, int hs, int ws, int hp, int wp, int gh, int gw, int sh, int sw, float scale, int heads,
-        int r0, int ghb, int row0, int kh, int kw, int hk, int first) {
+        int r0, int ghb, int row0, int kh, int kw, int hk, int first, const half* __restrict__ cosine) {
     constexpr int QS = D + 8;
     extern __shared__ __align__(16) unsigned char smem[];
     const int n = hs * ws, nk = kh * kw, tw = ws + kw - 1, tn = (hs + kh - 1) * tw;
@@ -75,6 +120,7 @@ __device__ void win_attn(const half* __restrict__ qkv, half* __restrict__ out, c
     half* ks = reinterpret_cast<half*>(smem);
     half* vs = ks + nk * QS;  // V, row-major like K
     float* tab = reinterpret_cast<float*>(vs + nk * QS);
+    float* qs = tab + tn;  // COS: the factor of each query
 
     const int head = blockIdx.x % heads, win = blockIdx.x / heads;
     const int c = win % gw, r = r0 + win / gw % ghb, b = win / (gw * ghb);  // window rows r0 .. r0 + ghb - 1
@@ -93,11 +139,17 @@ __device__ void win_attn(const half* __restrict__ qkv, half* __restrict__ out, c
             } else {
                 y = buffer_row(r * hs + t / ws, sh, hp, row0), x = (c * ws + t % ws + sw) % wp;
             }
-            uint4 k = make_uint4(0, 0, 0, 0), v = k;
+            uint4 k = make_uint4(0, 0, 0, 0), v = k, q = k;
             if (inside && k8 < d) {
                 const half* p = base + y * sy + x * sx + k8;
                 k = *reinterpret_cast<const uint4*>(p + st);
                 v = *reinterpret_cast<const uint4*>(p + 2 * st);
+                if constexpr (COS) q = *reinterpret_cast<const uint4*>(p);
+            }
+            if constexpr (COS) {
+                const float ik = inverse_norm<oct>(k), iq = inverse_norm<oct>(q);
+                k = make_uint4(times(k.x, ik), times(k.y, ik), times(k.z, ik), times(k.w, ik));
+                if (k8 == 0) qs[t] = iq * __half2float(cosine[head]);
             }
             *reinterpret_cast<uint4*>(ks + t * QS + k8) = k;
             *reinterpret_cast<uint4*>(vs + t * QS + k8) = v;
@@ -137,6 +189,10 @@ __device__ void win_attn(const half* __restrict__ qkv, half* __restrict__ out, c
             a[s][1] = lo < d ? *reinterpret_cast<const uint32_t*>(p1 + lo) : 0u;
             a[s][2] = hi < d ? *reinterpret_cast<const uint32_t*>(p0 + hi) : 0u;
             a[s][3] = hi < d ? *reinterpret_cast<const uint32_t*>(p1 + hi) : 0u;
+            if constexpr (COS) {
+                a[s][0] = times(a[s][0], qs[q0]), a[s][1] = times(a[s][1], qs[q1]);
+                a[s][2] = times(a[s][2], qs[q0]), a[s][3] = times(a[s][3], qs[q1]);
+            }
         }
         // table index = qbase - (ki * tw + kj)
         const int qb0 = (qi0 + kh - 1) * tw + qj0 + kw - 1, qb1 = (qi1 + kh - 1) * tw + qj1 + kw - 1;
@@ -250,20 +306,31 @@ __device__ void win_attn(const half* __restrict__ qkv, half* __restrict__ out, c
     extern "C" __global__ void __launch_bounds__(kThreads, 2) NAME(const half* qkv, half* out, const float* table,  \
             int64_t st, int64_t sb, int64_t sy, int64_t sx, int64_t ob, int64_t oy, int64_t ox, int d, int hs, int ws, \
             int hp, int wp, int gh, int gw, int sh, int sw, float scale, int heads, int r0, int ghb, int row0) {      \
-        win_attn<D, VEC, false>(qkv, out, table, st, sb, sy, sx, ob, oy, ox, d, hs, ws, hp, wp, gh, gw, sh, sw, scale, \
-                                heads, r0, ghb, row0, hs, ws, 0, 0);                                                  \
+        win_attn<D, VEC, false, false>(qkv, out, table, st, sb, sy, sx, ob, oy, ox, d, hs, ws, hp, wp, gh, gw, sh, sw, \
+                                       scale, heads, r0, ghb, row0, hs, ws, 0, 0, nullptr);                           \
     }
 WIN_ATTN(win_heads16, 16, false)
 WIN_ATTN(win_heads32, 32, false)
 WIN_ATTN(win_heads16v, 16, true)
 WIN_ATTN(win_heads32v, 32, true)
 
+#define COS_ATTN(NAME, D)                                                                                             \
+    extern "C" __global__ void __launch_bounds__(kThreads, 2) NAME(const half* qkv, half* out, const float* table,  \
+            int64_t st, int64_t sb, int64_t sy, int64_t sx, int64_t ob, int64_t oy, int64_t ox, int d, int hs, int ws, \
+            int hp, int wp, int gh, int gw, int sh, int sw, float scale, int heads, int r0, int ghb, int row0,        \
+            const half* cosine) {                                                                                     \
+        win_attn<D, true, false, true>(qkv, out, table, st, sb, sy, sx, ob, oy, ox, d, hs, ws, hp, wp, gh, gw, sh, sw, \
+                                       scale, heads, r0, ghb, row0, hs, ws, 0, 0, cosine);                            \
+    }
+COS_ATTN(cos_heads16v, 16)
+COS_ATTN(cos_heads32v, 32)
+
 // Keys and values in 16-byte loads only (d % 8 == 0, aligned base and strides); one block per SM (98 KB of K, V, table)
 extern "C" __global__ void __launch_bounds__(512, 1) overlap_heads32v(const half* qkv, half* out, const float* table,
         int64_t st, int64_t sb, int64_t sy, int64_t sx, int64_t ob, int64_t oy, int64_t ox, int d, int ws, int ow,
         int h, int wp, int hk, int first, float scale, int heads) {
-    win_attn<32, true, true>(qkv, out, table, st, sb, sy, sx, ob, oy, ox, d, ws, ws, h, wp, h / ws, wp / ws, 0, 0, scale,
-                             heads, 0, h / ws, 0, ow, ow, hk, first);
+    win_attn<32, true, true, false>(qkv, out, table, st, sb, sy, sx, ob, oy, ox, d, ws, ws, h, wp, h / ws, wp / ws, 0, 0, scale,
+                                    heads, 0, h / ws, 0, ow, ow, hk, first, nullptr);
 }
 
 // nn.PixelShuffle(S) of an NHWC map: x [rows, w, c S^2] (channel o, subpixel (a, b) at o S^2 + a S + b; rows of every

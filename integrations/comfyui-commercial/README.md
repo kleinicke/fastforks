@@ -204,7 +204,7 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - DRCT: `drct-l-x4`, `drct-x4`
   - HAT: `hat-s-x4`, `hat-x4`, `real-hat-gan-x4`
   - NAFNet: `nafnet-gopro`, `nafnet-sidd`
-  - Real-ESRGAN Compact: `realesr-general-x4v3`
+  - Real-ESRGAN Compact: `realesr-animevideov3`, `realesr-general-wdn-x4v3`, `realesr-general-x4v3`
   - Real-ESRGAN: `realesrgan-x2plus`, `realesrgan-x4plus`, `realesrgan-x4plus-anime-6b`
   - RealPLKSR: `realplksr-nomoswebphoto-x4`
   - Restormer: `restormer-deblur`, `restormer-derain`, `restormer-sidd`

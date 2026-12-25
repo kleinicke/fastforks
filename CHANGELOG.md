@@ -84,7 +84,7 @@
 - RF-DETR, LW-DETR, D-FINE and RT-DETR run fewer GPU launches per image; 4K photos stay uint8 until the resize (rf-detr-n 248 -> 153 MB).
 - Faster and Mask R-CNN pool all pyramid levels in one launch: 12-13 % faster and 60 MB less.
 - Detectors with a fixed input size run a list of images of any sizes, and the tiles of `detect_tiled`, several per network call.
-- `detect_tiled` uses tiles of the network's input size with 20 % overlap and counts objects on tile borders once. DeepForest keeps its settings.
+- `detect_tiled` uses tiles of the network's input size with 20 % overlap and counts objects on tile borders once: AP on 4K mosaics dfine-n 27.7 -> 38.8, yolox-s 25.4 -> 38.7, but AP of small objects falls for 3 of 4 models (faster-rcnn 27.1 -> 19.9; `tile_size=400` brings the old tiles back). DeepForest keeps its settings.
 - Grounding DINO accepts any number of class names: long lists run as several captions.
 - YOLOX, RTMDet and R-CNN no longer import torchvision on CUDA: the first call of a new process is about a second faster.
 - LoopMap and Pi3X have a `kernels` mode: 2.1 and 2.4 times as fast as `portable` at 8 views of 512x640, with 26 and 36 % less memory; it is the default on CUDA cards with the kernels.
@@ -96,6 +96,9 @@
 - The published accuracy of HRNet in float16 was up to 1 AP too high (rows from before the port was finished). Measured again, it equals the original's within 0.1.
 - `volume.read_dicom` also notices a missing slice in a series of only three or four slices.
 - `Instances.cpu()` works on a result with NumPy outputs (it raised an `AttributeError`).
+- DAT is 6 to 12 % faster and DAT x4 reserves 13 to 31 % less memory. Swin2SR x4 is 14 to 16 % faster up to 512x512 and 2 to 6 % above, SwinIR 3 to 10 % from 512x512 on (42 % less memory at 512x512), HAT 4 % on large images with 10 % less memory, Restormer 4 to 9 % with up to 15 % less memory, NAFNet 3 to 6 % from 512x512 on, BEN2 3 %.
+- New models: `realesr-animevideov3` for anime video and `realesr-general-wdn-x4v3`. `load("realesr-general-x4v3", denoise=0.5)` keeps more of the image's noise and texture, as the original's `-dn` (default 1, as before).
+- MoGe, Depth Anything V2, Depth Pro, UniK3D, LingBot-Depth, DINOv3, SAM and ViTMatte sum their patch embedding in float32 on GeForce cards: MoGe ViT-L's encoder has 22 to 42 % less rounding error.
 - Removed the 0.1.1 names that warned until 2026-12-15:
   - `load(model, options={...})`: pass options as keywords, `load(model, iters=16)`; `load(..., labels=)` is
     `class_names=`.

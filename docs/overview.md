@@ -875,7 +875,7 @@ Best at their speed, fastest first:
 
 ## Restoration
 
-33 models; size 512x512.
+35 models; size 512x512.
 
 Upscaling real photos and video frames: `realesrgan-*` and `realesr-general-x4v3` (fast), `swinir-l-x4-real` and `real-hat-gan-x4` (slower). Clean images that were only made smaller: `span-*` (fast), `dat-light-x4`, `swinir-m-*`, `hat-x4` (slow); on photos with noise or JPEG blocks these look soft. `drct-x4`, `swin2sr-x4` and `dat-x4` are slower than an equally good one of these. Blur, noise, rain: `nafnet-*`, `restormer-*`. Faces: `gfpgan-v1.4`, `codeformer`. Removing objects: `big-lama`. Curved pages: `uvdoc`.
 
@@ -914,6 +914,8 @@ Upscaling real photos and video frames: `realesrgan-*` and `realesr-general-x4v3
 | [`drct-l-x4`](models/restoration.md#drct) | yes | 14651.1 (512x512) | 1553.1 | 1088.4 | 13.5x vs original (512x512) | 1591 |
 | [`seedvr2-3b`](models/restoration.md#seedvr2) | yes | 13150.0 (512x512) | 2177.7 | 1348.5 | 9.8x vs original (512x512) | 2890 |
 | [`seedvr2-7b`](models/restoration.md#seedvr2) | yes | OOM (512x512) | 2645.9 | 1809.6 | 1.5x vs portable | 3153 |
+| [`realesr-animevideov3`](models/restoration.md#real-esrgan-compact) | yes | – | – | – | – | – |
+| [`realesr-general-wdn-x4v3`](models/restoration.md#real-esrgan-compact) | yes | – | – | – | – | – |
 
 ## Volume
 

@@ -8,6 +8,16 @@ cpu_atol = 1e-06
 gpu_mean = 0.00093
 gpu_p99 = 0.004
 
+[refs."realesr-animevideov3@1"]
+sha256 = "e1ae07ba5a6e8f9b99e454b47812950ff534600a331e851473acef950cc1870a"
+upstream = "https://github.com/xinntao/Real-ESRGAN@a4abfb2979a7bbff3f69f58f58ae324608821e27"
+settings = "CPU float32, upstream RealESRGANer pre_pad 0 no tile (SRVGGNetCompact) on float RGB, clamped, no uint8 rounding; tests/synth.py image(101, 151); torch 2.14.1+cu130"
+
+[refs."realesr-general-wdn-x4v3@1"]
+sha256 = "8e712f980d60989830abf5c34d36abd1c4b2af74c5851fd7bc892e26ff4cf957"
+upstream = "https://github.com/xinntao/Real-ESRGAN@a4abfb2979a7bbff3f69f58f58ae324608821e27"
+settings = "CPU float32, upstream RealESRGANer pre_pad 0 no tile (SRVGGNetCompact) on float RGB, clamped, no uint8 rounding; tests/synth.py image(101, 151); torch 2.14.1+cu130"
+
 [refs."realesr-general-x4v3@1"]
 sha256 = "b3f01283cdd2dad7c6c037cb8afc70fca6048e610e96d71884486c57a9aff5b0"
 upstream = "https://github.com/xinntao/Real-ESRGAN@a4abfb2979a7bbff3f69f58f58ae324608821e27"

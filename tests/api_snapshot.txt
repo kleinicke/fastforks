@@ -1668,6 +1668,7 @@ option promptable_segmentation.sam3.cuda_graphs
 option promptable_segmentation.sam3.stream
 option restoration.codeformer.cuda_graphs
 option restoration.codeformer.fidelity aliases fidelity_weight
+option restoration.compact.denoise aliases denoise_strength
 option restoration.gfpgan.cuda_graphs
 option restoration.lama.cuda_graphs
 option restoration.nafnet.cuda_graphs

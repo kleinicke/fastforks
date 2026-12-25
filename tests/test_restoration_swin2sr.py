@@ -75,9 +75,9 @@ def test_load_file_matches_vendored_upstream(tmp_path: Path, upsampler: str) -> 
 def test_token_attention_matches_cosine_window_path(
     dim: int, heads: int, shift: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Cosine attention on the raster tokens (q / k normalised by `qk_cosine`) = the kernels runner's window path.
+    """Cosine attention on the raster tokens (q / k normalised by the window kernel) = the kernels runner's window path.
 
-    The res-post-norm wiring is checked exactly with a zero residual: the norm divides by the attention output's own
+    The res-post-norm is checked exactly against the plain output: the norm divides by the attention output's own
     spread, so it scales any fp16 difference of the attention up (dim 60: 4 ulps -> 0.03).
     """
     from fastforks._optimize import conv_ops  # noqa: PLC0415
@@ -116,18 +116,13 @@ def test_token_attention_matches_cosine_window_path(
         qk_norm=model._qk_norm,
     )
     want = reverse_residual(att, x, None, (h, w), window=window, shift=shift)
-    torch.testing.assert_close(token_attention.residual_attention(block, x, x, (h, w)), want, atol=2e-3, rtol=1e-3)
-    zero = torch.zeros_like(x)
-    plain = token_attention.residual_attention(block, x, zero, (h, w))
-    post = token_attention.residual_attention(block, x, zero, (h, w), post_norm=block.norm1)
-    assert torch.equal(post, block.norm1(plain))
-    bare = token_attention.residual_attention(block, x, x, (h, w), post_norm=block.norm1, residual=False)
-    assert torch.equal(bare, post)  # `x` left to the MLP kernel's fold
+    plain = token_attention.attention(block, x, (h, w), normalized=x)  # neither norm
+    torch.testing.assert_close(x + plain, want, atol=2e-3, rtol=1e-3)
+    assert torch.equal(token_attention.attention(block, x, (h, w), post=True), block.norm1(plain))
     with torch.inference_mode():  # large images: bands (`linear(out=)`, no autograd), one window row each
-        one_pass = token_attention.residual_attention(block, x, x, (h, w))
-        banded = token_attention._banded(block, x, x, (h, w), 1, torch.empty_like(x), None, None)
-        plain = token_attention._banded(block, x, zero, (h, w), 1, torch.empty_like(x), None, None)
-        post = token_attention._banded(block, x, zero, (h, w), 1, torch.empty_like(x), None, block.norm1)
-        normed = block.norm1(plain)
-    torch.testing.assert_close(banded, one_pass, atol=1e-3, rtol=1e-3)
+        one_pass = token_attention.attention(block, x, (h, w), normalized=x)
+        banded = token_attention._banded(block, x, (h, w), 1, pre=None, post=None)
+        post = token_attention._banded(block, x, (h, w), 1, pre=None, post=block.norm1)
+        normed = block.norm1(banded)
+    torch.testing.assert_close(x + banded, x + one_pass, atol=1e-3, rtol=1e-3)
     assert torch.equal(post, normed)

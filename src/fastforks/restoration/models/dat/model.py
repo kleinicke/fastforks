@@ -256,23 +256,50 @@ def _ffn(m: SGFN, x: torch.Tensor, h: int, w: int) -> torch.Tensor:
     return m.fc2(x1 * _tokens(sg.conv(_image(sg.norm(x2), h, w))))
 
 
-def _cuda_ffn(m: SGFN, x: torch.Tensor, h: int, w: int, skip: torch.Tensor) -> torch.Tensor:
-    """`_ffn` (+ `skip`) that finishes the spatial gate before it allocates the independent value branch."""
+# fixed: both gate halves of a CUDA feed-forward stripe, so that everything between two GEMMs stays in the L2 cache
+_FFN_STRIPE_BYTES = 24 << 20
+_FFN_STRIPE_ROWS = 8  # fixed: at least so many rows; the two beside a stripe are computed twice
+
+
+def _ffn_rows(m: DATB, y: torch.Tensor, w: int, first: int, res: torch.Tensor) -> torch.Tensor:
+    """`res + ffn(y)` for the rows of `res`; `y` holds their `norm2` from row `first` on and the depthwise halo."""
+    rows, ffn, sg = res.shape[1] // w, m.ffn, m.ffn.sg
+    value_wb, gate_wb = vars(ffn)["_fc1"]
+    gate = sg.conv(_image(sg.norm(linear(y, *gate_wb, act=GELU)), y.shape[1] // w, w))
+    gate = _tokens(gate[:, :, first : first + rows])
+    value = linear(y[:, first * w : (first + rows) * w], *value_wb, act=GELU, times=gate)
+    del y, gate
+    return linear(value, ffn.fc2.weight, ffn.fc2.bias, res)
+
+
+def _cuda_ffn_(m: DATB, x: torch.Tensor, h: int, w: int) -> torch.Tensor:
+    """`x + ffn(norm2(x))`; large images over `x`, in equal stripes.
+
+    A short last stripe would make `linear` keep another copy of the weight.
+    """
     if (
-        cudnn_hacc.act_code(m.act) != GELU
+        cudnn_hacc.act_code(m.ffn.act) != GELU
         or m.training
         or torch.is_grad_enabled()
         or torch.compiler.is_compiling()
         or torch.jit.is_tracing()
     ):
-        return skip + _ffn(m, x, h, w)
-    sg = m.sg
-    value_wb, gate_wb = vars(m)["_fc1"]
-    gate = sg.norm(linear(x, *gate_wb, act=GELU))
-    gate = _tokens(sg.conv(_image(gate, h, w)))
-    value = linear(x, *value_wb, act=GELU, times=gate)
-    del gate
-    return linear(value, m.fc2.weight, m.fc2.bias, skip)
+        return x + m.ffn(m.norm2(x), h, w)
+    rows = max(_FFN_STRIPE_ROWS, _FFN_STRIPE_BYTES // (w * 2 * m.ffn.fc2.in_features * x.element_size()))
+    if rows >= h * len(x):
+        return _ffn_rows(m, m.norm2(x), w, 0, x)
+    stripes = -(-h // rows)
+    edges = [i * h // stripes for i in range(stripes + 1)]
+    for image in x.split(1):
+        y = m.norm2(image[:, : (edges[1] + 1) * w])
+        for i in range(stripes):
+            start, stop = edges[i], edges[i + 1]
+            part = image[:, start * w : stop * w]
+            done = _ffn_rows(m, y, w, min(start, 1), part)
+            if stop < h:  # the next stripe's rows before the first of them is overwritten
+                y = m.norm2(image[:, (stop - 1) * w : (edges[i + 2] + 1) * w])
+            part.copy_(done)
+    return x
 
 
 def _interact(
@@ -400,7 +427,10 @@ def _group(m: ResidualGroup, x: torch.Tensor, x_size: tuple[int, int], skip: flo
     res = x
     for blk in m.blocks:
         x = blk(x, x_size)
-    return (res / skip if skip != 1.0 else res) + _tokens(m.conv(_image(x, *x_size)))
+    x = m.conv(_image(x, *x_size)).permute(0, 2, 3, 1).flatten(1, 2)
+    if x.stride(-1) != 1:  # else dense channels: a padded convolution's rows, read by the sum
+        x = x.contiguous()
+    return (res / skip if skip != 1.0 else res) + x
 
 
 def _prepare(net: DAT) -> None:
@@ -526,7 +556,7 @@ def _cuda_channel(m: Adaptive_Channel_Attention, x: torch.Tensor, h: int, w: int
 def _cuda_block(m: DATB, x: torch.Tensor, x_size: tuple[int, int]) -> torch.Tensor:
     """`DATB.forward` with each shortcut inside the last GEMM of its branch."""
     x = m.attn(m.norm1(x), *x_size, skip=x)
-    return m.ffn(m.norm2(x), *x_size, skip=x)
+    return _cuda_ffn_(m, x, *x_size)  # the attention's output, not read again
 
 
 class Kernels(Portable):
@@ -559,7 +589,6 @@ class Kernels(Portable):
             elif isinstance(m, DATB):
                 override(m, _cuda_block)
             elif isinstance(m, SGFN):
-                override(m, _cuda_ffn)
                 vars(m)["_fc1"] = list(
                     zip(m.fc1.weight.chunk(2), m.fc1.bias.chunk(2), strict=True)
                 )  # the gate's halves

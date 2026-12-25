@@ -1,19 +1,20 @@
 """Real-ESRGAN Compact runners: `SRVGGNetCompact` and the call of upstream `RealESRGANer.enhance`.
 
-As upstream (`inference_realesrgan.py -n realesr-general-x4v3 -dn 1`, no tiling, `pre_pad` 0): the RGB image in
-`[0, 1]` goes through the network and the output is clamped to `[0, 1]`. Upstream runs float16 by default (`--fp32`
+As upstream (`inference_realesrgan.py -n <variant> -dn <denoise>`, no tiling, `pre_pad` 0): the RGB image in `[0, 1]`
+goes through the network and the output is clamped to `[0, 1]`. Upstream runs float16 by default (`--fp32`
 for float32). The network is upstream's; on CUDA it runs channels-last.
 """
 
 from __future__ import annotations
 
+import dataclasses
 import re
 from typing import TYPE_CHECKING, Any, cast
 
 import torch
 
 from fastforks._core.checkpoint import load_strict
-from fastforks._core.errors import WeightsError
+from fastforks._core.errors import OptionsError, WeightsError
 from fastforks._core.patch import override
 from fastforks.kernels import cudnn_hacc, sr_conv, sr_ops
 from fastforks.restoration._runner import Forward, Runner
@@ -34,10 +35,23 @@ def _skeleton(p: Params) -> SRVGGNetCompact:
     return SRVGGNetCompact(3, 3, num_feat=p.num_feat, num_conv=p.num_conv, upscale=p.scale, act_type="prelu")
 
 
+def _state(ctx: Context) -> Mapping[str, torch.Tensor]:
+    """The checkpoint; `denoise` below 1 mixes in the weak-denoise model's weights as upstream's `dni`."""
+    denoise = ctx.params.denoise
+    if denoise == 1:
+        return ctx.state_dict(key="params")
+    if ctx.variant.id != "realesr-general-x4v3" or ctx.user_weights is not None:
+        msg = "denoise mixes the released weights of realesr-general-x4v3 with a second file: only for that model"
+        raise OptionsError(msg)
+    weak = next(v for v in ctx.card.variants if v.id == "realesr-general-wdn-x4v3")
+    other = dataclasses.replace(ctx, variant=weak).state_dict(key="params")
+    return {k: denoise * v + (1 - denoise) * other[k] for k, v in ctx.state_dict(key="params").items()}
+
+
 def _network(ctx: Context) -> SRVGGNetCompact:
     """The upstream network with the checkpoint (float32, CPU)."""
     net = _skeleton(ctx.params)
-    load_strict(net, ctx.state_dict(key="params"), f"{ctx.variant.ref} checkpoint")
+    load_strict(net, _state(ctx), f"{ctx.variant.ref} checkpoint")
     return net.eval()
 
 
@@ -124,6 +138,7 @@ GRAPH_RUNNERS = {
     "kernels_mlx": mlx_wrap.port(Portable, cache_mb=512),
 }
 
+ANIME_CONVS = 16  # fixed: `num_conv` of realesr-animevideov3, told from the checkpoint
 _BODY = re.compile(r"body\.(\d+)\.(weight|bias)")
 
 
@@ -146,4 +161,5 @@ def from_checkpoint(sd: Mapping[str, torch.Tensor]) -> tuple[str, dict[str, Any]
         msg = f"SRVGGNetCompact checkpoint with {', '.join(problems)}: not supported"
         raise WeightsError(msg)
     params = {"scale": scale, "num_feat": first.shape[0], "num_conv": len(convs) - 2}
-    return "realesr-general-x4v3", params, dict(sd)
+    variant = "realesr-animevideov3" if params["num_conv"] == ANIME_CONVS else "realesr-general-x4v3"
+    return variant, params, dict(sd)
