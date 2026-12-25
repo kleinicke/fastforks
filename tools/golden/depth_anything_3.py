@@ -29,6 +29,8 @@ SKY = 0.3  # upstream compute_sky_mask threshold
 VARIANTS = {  # ref: (upstream config, weights directory)
     "da3mono-large": ("da3mono-large", "DA3MONO-LARGE"),
     "da3metric-large": ("da3metric-large", "DA3METRIC-LARGE"),
+    "da3-small": ("da3-small", "DA3-SMALL"),
+    "da3-base": ("da3-base", "DA3-BASE"),
     "da3-large-1.1": ("da3-large", "DA3-LARGE-1.1"),
     "da3-giant-1.1": ("da3-giant", "DA3-GIANT-1.1"),
     "da3nested-giant-large-1.1": ("da3nested-giant-large", "DA3NESTED-GIANT-LARGE-1.1"),

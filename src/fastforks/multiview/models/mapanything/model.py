@@ -437,6 +437,7 @@ class _Common(Runner):
     min_views = 1
     batch = None
     uint8_input = True
+    mixed_sizes = True
     Params = Params
 
     def predict(self, x: torch.Tensor) -> dict[str, torch.Tensor]:

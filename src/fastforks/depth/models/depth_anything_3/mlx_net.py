@@ -4,7 +4,7 @@ The maths of `model.Portable._branch` for a resized, normalised `[B, 3, h, w]` i
 `mx` operations in channels-last layout: nothing is traced, so a first call is the Metal kernels' build and no
 `torch.export` (which was 1.8 s of a da3mono-large first call and ~30 s of a da3-giant one). The pieces:
 
-- the encoder: the shared DINOv2 blocks (`fastforks.shared.mlx_vit`). The any-view backbones (Large, Giant) swap the
+- the encoder: the shared DINOv2 blocks (`fastforks.shared.mlx_vit`). The any-view backbones (Small to Giant) swap the
   class token for the camera token at block `alt` and from there on normalise q and k, rotate them (RoPE) and
   alternate local and global attention: for one view the two differ in the positions only (a global block gives
   every patch the position (1, 1)). Upstream's RoPE rotates the vertical and the horizontal half of a head's
@@ -45,7 +45,7 @@ LAYOUT = "v1"  # version of `prepare`'s parameter layout (for the conversion cac
 PATCH = 14
 EPS = 1e-6  # LayerNorm of the blocks (upstream `Block`'s `ln_eps`)
 NORM_EPS = 1e-5  # the other LayerNorms: the ViT's final one, q / k and the head's (`nn.LayerNorm`'s default)
-HEADS = {"vitl": 16, "vitg": 24}
+HEADS = {"vits": 6, "vitb": 12, "vitl": 16, "vitg": 24}
 HEAD_DIM = 64
 SIZES = 4  # input sizes whose tables are kept (least recently used dropped)
 SHUFFLE = (4, 2)  # stride (= kernel) of the transposed convolutions of the two finest levels

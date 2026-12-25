@@ -63,6 +63,26 @@ def quaternion_matrices(q: np.ndarray) -> np.ndarray:
     ).reshape(-1, 3, 3)
 
 
+def fitted_intrinsics(points: np.ndarray, height: int, width: int) -> np.ndarray:
+    """Pixel intrinsics `[V, 3, 3]` of the images from the local points `[V, hn, wn, 3]`: `_pi3.camera_intrinsics`.
+
+    Each focal length is fitted to the predicted rays with a centred principal point (upstream `example_mm`).
+    """
+    p = points.astype(np.float32)
+    rays = p / np.maximum(np.sqrt((p * p).sum(-1, keepdims=True)), np.float32(1e-12))
+    hn, wn = rays.shape[1:3]
+    z = np.abs(rays[..., 2]) + np.float32(1e-10)
+    x, y = rays[..., 0] / z, rays[..., 1] / z
+    col = np.arange(wn, dtype=np.float32) - np.float32((wn - 1) / 2)
+    row = (np.arange(hn, dtype=np.float32) - np.float32((hn - 1) / 2))[:, None]
+    fx = (x * col).sum((-2, -1)) / np.square(x).sum((-2, -1))
+    fy = (y * row).sum((-2, -1)) / np.square(y).sum((-2, -1))
+    k = np.zeros((len(rays), 3, 3), np.float32)
+    k[:, 0, 0], k[:, 1, 1] = fx * np.float32(width / wn), fy * np.float32(height / hn)
+    k[:, 0, 2], k[:, 1, 2], k[:, 2, 2] = (width - 1) / 2, (height - 1) / 2, 1
+    return k
+
+
 def cameras(
     pose: np.ndarray, net_hw: Sequence[int], image_hw: Sequence[int], side: int = 0
 ) -> tuple[np.ndarray, np.ndarray]:

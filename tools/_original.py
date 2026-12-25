@@ -1850,7 +1850,7 @@ def _birefnet(a: Any, full: str, fp16: bool) -> Any:  # noqa: ANN401, FBT001 - a
         net = net.half()
     repo, rev = g.HF_REVISION[ref]
     a.note = f"HF {repo}@{rev[:12]} birefnet.py, the card's resize / normalisation / sigmoid / resize back"
-    return lambda image: g.predict(net, image[None].float() / 255)
+    return lambda image: g.predict(net, image[None].float() / 255, g.SIZES.get(ref, g.SIZE))
 
 
 def _ben2(a: Any, full: str, fp16: bool) -> Any:  # noqa: ANN401, FBT001 - adapter signature

@@ -65,6 +65,16 @@ def predict(
     with torch.no_grad(), torch.autocast(img.device.type, torch.bfloat16, enabled=bf16):
         p = net(x[None])
 
+    from pi3.utils.geometry import recover_intrinsic_from_rays_d  # noqa: PLC0415 - pinned upstream example_mm
+
+    intrinsics = recover_intrinsic_from_rays_d(
+        F.normalize(p["local_points"], dim=-1), force_center_principal_point=True
+    )[0]
+    intrinsics[:, :2, 2] += 0.5
+    intrinsics[:, 0] *= w0 / wn
+    intrinsics[:, 1] *= h0 / hn
+    intrinsics[:, :2, 2] -= 0.5
+
     def up(t: torch.Tensor) -> torch.Tensor:  # [V, h, w, C] -> [V, C, h0, w0]
         return F.interpolate(t.float().permute(0, 3, 1, 2), (h0, w0), mode="bilinear", align_corners=False)
 
@@ -76,6 +86,7 @@ def predict(
         "confidence": torch.sigmoid(up(p["conf"][0])[:, 0]),
         "world_points": up(pts).permute(0, 2, 3, 1),
         "cam_to_world": to0 @ c2w,
+        "intrinsics": intrinsics,
     }
 
 

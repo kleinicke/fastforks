@@ -77,8 +77,25 @@ def outputs(  # noqa: PLR0913 - network and original image sizes
         pts = pred["points"][0].float()
         pts = torch.einsum("ij,shwj->shwi", to0[0, :3, :3], pts) + to0[0, :3, 3]
         maps["world_points"] = up(pts).permute(0, 2, 3, 1).contiguous()
+    maps["intrinsics"] = camera_intrinsics(pred["local_points"][0], h0, w0)
     maps["cam_to_world"] = to0 @ c2w
     return maps
+
+
+def camera_intrinsics(points: torch.Tensor, height: int, width: int) -> torch.Tensor:
+    """Fit each focal length to the predicted rays with a centred principal point, as in upstream example_mm."""
+    rays = F.normalize(points.float(), dim=-1)
+    hn, wn = rays.shape[1:3]
+    z = rays[..., 2].abs() + 1e-10
+    x, y = rays[..., 0] / z, rays[..., 1] / z
+    col = torch.arange(wn, device=points.device, dtype=rays.dtype) - (wn - 1) / 2
+    row = torch.arange(hn, device=points.device, dtype=rays.dtype)[:, None] - (hn - 1) / 2
+    fx = (x * col).sum((-2, -1)) / x.square().sum((-2, -1))
+    fy = (y * row).sum((-2, -1)) / y.square().sum((-2, -1))
+    k = rays.new_zeros((len(rays), 3, 3))
+    k[:, 0, 0], k[:, 1, 1] = fx * (width / wn), fy * (height / hn)
+    k[:, 0, 2], k[:, 1, 2], k[:, 2, 2] = (width - 1) / 2, (height - 1) / 2, 1
+    return k
 
 
 def camera_rotation(head: CameraHead, m: torch.Tensor) -> torch.Tensor:

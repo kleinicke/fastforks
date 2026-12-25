@@ -8,9 +8,9 @@ cpu_atol = 0.002
 gpu_mean = 0.02
 gpu_p99 = 0.25
 # the other outputs: 5 x the largest error of the variants, both modes (RTX 5060 Ti, 2026-12-25)
-gpu_extra = [["cam_to_world", 0.014, 0.13], ["confidence", 0.059, 0.12], ["world_points", 0.018, 0.044]]
+gpu_extra = [["cam_to_world", 0.014, 0.13], ["confidence", 0.059, 0.12], ["intrinsics", 0.025, 0.12], ["world_points", 0.018, 0.044]]
 
 [refs."pi3@1"]
-sha256 = "9ccd05116950b8348704feea56dd9446c8d52423116f37bb6f0c39d52d8db1d4"
+sha256 = "67ab2672290338ec1af326e47e0096bada34a9bb3c23411c088e5e22df2ae40c"
 upstream = "https://github.com/yyfz/Pi3@9fa3ddb3f8d53041f8b2738df404f62223bbaa7b"
 settings = "CPU float32, synth scene (4 views) at 120x160 -> network 434x574, torch 2.14.1+cu130"

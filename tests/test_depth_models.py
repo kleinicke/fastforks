@@ -28,7 +28,15 @@ from test_golden import HEAVY_CPU
 
 ZOO2 = ["metric3d-vit-large", "midas-dpt-beit-large-512", "zoedepth-nk", "marigold-depth-v1-1", "unidepth-v2-vitl14"]
 ZOO3 = [
-    *("da3mono-large", "da3metric-large", "da3-large-1.1", "da3-giant-1.1", "da3nested-giant-large-1.1"),
+    *(
+        "da3mono-large",
+        "da3metric-large",
+        "da3-small",
+        "da3-base",
+        "da3-large-1.1",
+        "da3-giant-1.1",
+        "da3nested-giant-large-1.1",
+    ),
     *("moge-2-vits-normal", "moge-2-vitb-normal", "moge-2-vitl-normal", "moge-3-vitl", "depth-pro", "unik3d-vitl"),
 ]
 
@@ -403,7 +411,7 @@ def test_da3_metric_focal_at_network_size():
 
 @pytest.mark.slow
 @pytest.mark.model
-@pytest.mark.parametrize("ref", ["da3-large-1.1", "da3nested-giant-large-1.1"])
+@pytest.mark.parametrize("ref", ["da3-small", "da3-large-1.1", "da3nested-giant-large-1.1"])
 def test_da3_camera_head_and_nested(ref):
     out = _load(ref)(image(97, 131))
     assert out.depth is not None
@@ -686,6 +694,8 @@ def test_da3_kernel_dependencies_follow_backbone():
     for ref, extra in (
         ("da3mono-large", set()),
         ("da3metric-large", set()),
+        ("da3-small", {"rope_affine"}),
+        ("da3-base", {"rope_affine"}),
         ("da3-large-1.1", {"rope_affine"}),
         ("da3-giant-1.1", {"rope_affine", "vit_gemm"}),
         ("da3nested-giant-large-1.1", {"rope_affine", "vit_gemm"}),

@@ -1,6 +1,6 @@
 schema = 2
 name = "Depth Anything 3"
-summary = "Depth Anything 3 (Lin et al. 2025, ByteDance): monocular depth from a DINOv2 ViT with DPT heads; relative (Mono), metric (Metric), any-view depth with camera (Large, Giant) and Giant aligned to Metric (Nested)."
+summary = "Depth Anything 3 (Lin et al. 2025, ByteDance): monocular depth from a DINOv2 ViT with DPT heads; relative (Mono), metric (Metric), any-view depth with camera (Small, Base, Large, Giant) and Giant aligned to Metric (Nested)."
 tier = "stable"
 outputs = ["depth", "confidence", "intrinsics", "mask", "sky"]  # union; each variant lists its own
 uses = ["cuda_graphs", "cv2_resize", "cv2_resize_np", "depth_anything_v2", "host_blocks", "mlx_bilinear", "mlx_graph", "mlx_vit", "mlx_wrap", "patches", "quantile", "rope2d"]  # shared modules imported directly by this family
@@ -8,7 +8,7 @@ uses = ["cuda_graphs", "cv2_resize", "cv2_resize_np", "depth_anything_v2", "host
 limitations = ["On CUDA, stream=True keeps transformer weights in pinned host RAM. Two GPU buffers per backbone hold successive blocks. The heads and activations stay resident. Export requires stream=False."]
 
 licence_notes = [
-  "The Mono and Metric weights are Apache-2.0 but their training data terms are unchecked (a note only); the other variants' weights are CC-BY-NC-4.0 (`no`).",
+  "The Mono, Metric, Small and Base weights are Apache-2.0 but their training data terms are unchecked (a note only); the other variants' weights are CC-BY-NC-4.0 (`no`).",
 ]
 
 [output]
@@ -20,7 +20,7 @@ commit = "3d835ec"
 
 [licence]
 code = "Apache-2.0"
-weights = "Apache-2.0"  # Mono / Metric; the others override below
+weights = "Apache-2.0"  # Mono, Metric, Small, Base; the others override below
 files = ["LICENSE"]
 training_data = ["unstated"]
 training_note = "Public academic datasets only (model cards); teacher-student training on synthetic and real multi-view data per the paper"
@@ -66,6 +66,24 @@ omit_kernels = ["rope_affine", "vit_gemm"]
 outputs = ["depth", "intrinsics", "mask", "sky"]
 output = { kind = "metric" }
 weights = [{ name = "DA3METRIC-LARGE/model.safetensors", size = 1336734448, sha256 = "bbea5b0b3ee389849cffa7ddae89de064a90abd2b055fc5aa99aac68db324776", url = "https://huggingface.co/depth-anything/DA3METRIC-LARGE/resolve/4010e39f3634a45bc60553321fb49fb760bd594e/model.safetensors", fp16 = { name = "da3metric-large-fp16.safetensors", size = 671960472, sha256 = "e494ce9895c7bd6665a9f0b72324b74885641fbe0c36b91c2cd60243f82c165a", url = "https://huggingface.co/fastforks/da3metric-large-fp16/resolve/354300f3aaff44008b0c32c20b41b95f9b58175f/da3metric-large-fp16.safetensors" } }]
+
+[[variants]]
+id = "da3-small"
+revision = 1
+params = { arch = "small" }
+omit_kernels = ["vit_gemm"]
+outputs = ["depth", "confidence", "intrinsics"]
+output = { kind = "scale_invariant" }
+weights = [{ name = "DA3-SMALL/model.safetensors", size = 137248940, sha256 = "364492e38a3a06d221ac75da7f6621ada3f2361cd24fde11ba79091e9f40efcf", url = "https://huggingface.co/depth-anything/DA3-SMALL/resolve/e08cab65ca0ec38e7826075418411ab90cab4da3/model.safetensors" }]
+
+[[variants]]
+id = "da3-base"
+revision = 1
+params = { arch = "base" }
+omit_kernels = ["vit_gemm"]
+outputs = ["depth", "confidence", "intrinsics"]
+output = { kind = "scale_invariant" }
+weights = [{ name = "DA3-BASE/model.safetensors", size = 541518028, sha256 = "e01067dc1659613083d9145a9a2547ccdbe6ccbbf83c4fe7b3e8a4e2bdae78b5", url = "https://huggingface.co/depth-anything/DA3-BASE/resolve/f4a6c9b3c95e41c82048423d3493a81ec3fa810e/model.safetensors" }]
 
 [[variants]]
 id = "da3-large-1.1"

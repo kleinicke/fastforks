@@ -91,6 +91,8 @@ class Runner(core.Runner):
         min_views: Fewest views per call.
         max_views: Most views per call (`None`: no limit).
         antialiased: `Gaussians.antialiased` of the scenes it predicts.
+        mixed_sizes: The core may pass photos of different sizes, padded to one (`_mixed.Canvas`): only for models that
+            estimate the cameras and stay accurate with white borders.
     """
 
     intrinsics: ClassVar[Use] = "unused"
@@ -101,6 +103,7 @@ class Runner(core.Runner):
     min_views: ClassVar[int] = 1
     max_views: ClassVar[int | None] = None
     antialiased: ClassVar[bool] = False
+    mixed_sizes: ClassVar[bool] = False
 
     @classmethod
     def input_use(cls, params: Any) -> dict[str, Any]:  # noqa: ANN401, ARG003 - the family's `Params`

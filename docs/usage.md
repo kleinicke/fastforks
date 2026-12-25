@@ -301,6 +301,12 @@ PatchmatchNet return the reference view only. AnySplat, DepthSplat, MVSplat and 
 `result.gaussians.save("scene.ply")` writes a standard 3DGS PLY, and `result.gaussians.render(cam_to_world, intrinsics,
 height, width)` draws the scene from any camera (RGB in `[0, 1]`). See the [API pages](api/index.md) for every result's fields.
 
+The photos of a scene normally have one size. VGGT, VGGT-Omega, Pi3, Pi3X, LoopMap and MapAnything also take a
+list of photos of different sizes, e.g. with some taken upright, as long as you pass no intrinsics or depth maps. Each
+photo is scaled to fit the largest height and width of the scene and centred on white. In the result, photo `i` starts at the top left of map `i`:
+pixel coordinates and `intrinsics` are those of the photo, and `mask` is false outside it. On five DTU scans this gave
+4 to 45 % less depth error than cutting all photos to one common size.
+
 Pi3X works with RGB alone. You can also supply camera intrinsics, camera-to-world poses or z-depth maps
 as priors. The Pi3X code ships in `fastforks-core`. Its checkpoint is for noncommercial use.
 Set `FASTFORKS_NONCOMMERCIAL=1` to allow the download.

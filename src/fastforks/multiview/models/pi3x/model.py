@@ -38,6 +38,7 @@ class Portable(Runner):
     """Pi3X predicts metric-scale points and poses, with the selected reference as origin."""
 
     uint8_input = True
+    mixed_sizes = True
     Params = Params
     dtypes = ("float32", "bfloat16")
     mps_dtypes = ("float32", "float16")  # MPS autocast, distinct from the CUDA bfloat16 path
@@ -131,7 +132,8 @@ class Portable(Runner):
                     mask_add_pose=view_mask & (poses is not None),
                 )
         maps = outputs(pred, hn, wn, h, w, world_points=world_points)
-        maps["intrinsics"] = supplied if supplied is not None else _camera_intrinsics(pred["local_points"][0], h, w)
+        if supplied is not None:
+            maps["intrinsics"] = supplied
         return maps
 
     def video_window(self, images: torch.Tensor) -> dict[str, torch.Tensor]:
@@ -141,22 +143,6 @@ class Portable(Runner):
     def module(self) -> torch.nn.Module:
         """Expose the portable RGB and camera path."""
         return Forward(self.net, lambda _net, *inputs: self(*inputs))
-
-
-def _camera_intrinsics(points: torch.Tensor, height: int, width: int) -> torch.Tensor:
-    """Fit each focal length to the predicted rays with a centred principal point, as in upstream example_mm."""
-    rays = F.normalize(points.float(), dim=-1)
-    hn, wn = rays.shape[1:3]
-    z = rays[..., 2].abs() + 1e-10
-    x, y = rays[..., 0] / z, rays[..., 1] / z
-    col = torch.arange(wn, device=points.device, dtype=rays.dtype) - (wn - 1) / 2
-    row = torch.arange(hn, device=points.device, dtype=rays.dtype)[:, None] - (hn - 1) / 2
-    fx = (x * col).sum((-2, -1)) / x.square().sum((-2, -1))
-    fy = (y * row).sum((-2, -1)) / y.square().sum((-2, -1))
-    k = rays.new_zeros((len(rays), 3, 3))
-    k[:, 0, 0], k[:, 1, 1] = fx * (width / wn), fy * (height / hn)
-    k[:, 0, 2], k[:, 1, 2], k[:, 2, 2] = (width - 1) / 2, (height - 1) / 2, 1
-    return k
 
 
 def _observed_depth_tokens(net: Pi3X, x: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:

@@ -106,11 +106,11 @@ ETH3D has small grey images, Middlebury large indoor photos with fine detail.
 
 ## Monocular depth
 
-51 models; size 994x1482.
+53 models; size 994x1482.
 
 Best at their speed, fastest first:
 
-- NYUv2 AbsRel (scale+shift aligned): [`zipdepth-base`](models/depth.md#zipdepth) (2.3 ms, 0.0765), [`depth-anything-v2-s`](models/depth.md#depth-anything-v2) (4.6 ms, 0.0509), [`da3metric-large`](models/depth.md#depth-anything-3) (14.4 ms, 0.0398), [`marigold-v2-depth`](models/depth.md#marigold-v2) (3804.8 ms, 0.0386).
+- NYUv2 AbsRel (scale+shift aligned): [`da3-small`](models/depth.md#depth-anything-3) (2.7 ms, 0.0671), [`depth-anything-v2-s`](models/depth.md#depth-anything-v2) (4.6 ms, 0.0509), [`da3metric-large`](models/depth.md#depth-anything-3) (14.4 ms, 0.0398), [`marigold-v2-depth`](models/depth.md#marigold-v2) (3804.8 ms, 0.0386).
   - Better at their speed, not for commercial use: [`unidepth-v2-vitl14`](models/depth.md#unidepth-v2) (62.2 ms, 0.0355).
 - Depth in metres, NYUv2 AbsRel: [`depth-anything-v2-metric-hypersim-s`](models/depth.md#depth-anything-v2) (4.8 ms, 0.1790), [`zoedepth-nk`](models/depth.md#zoedepth) (69.5 ms, 0.1189).
   - Better at their speed, not for commercial use: [`moge-2-vitb-normal`](models/depth.md#moge) (35.8 ms, 0.0917), [`moge-2-vitl-normal`](models/depth.md#moge) (70.8 ms, 0.0758).
@@ -123,10 +123,12 @@ Depth in metres: `da3metric-large` needs the focal length (`intrinsics=`), `dept
 |---|---|---|---|---|---|---|---|
 | [`zipdepth-base`](models/depth.md#zipdepth) | yes | 0.0765 | 4.4 (994x1482) | 3.0 | 2.3 | – | 87 |
 | [`zipdepth-base-npu`](models/depth.md#zipdepth) | yes | 0.0761 | 4.4 (994x1482) | 3.0 | 2.4 | – | 80 |
+| [`da3-small`](models/depth.md#depth-anything-3) | yes | 0.0671 | – | 5.1 | 2.7 | 1.9x vs portable | 151 |
 | [`depth-anything-v2-s`](models/depth.md#depth-anything-v2) | yes | 0.0509 | 41.0 (994x1482) | 7.7 | 4.6 | 8.8x vs original (994x1482) | 141 |
 | [`distill-any-depth-s`](models/depth.md#depth-anything-v2) | yes | 0.0529 | 35.2 (994x1482) | 7.7 | 4.7 | 1.6x vs portable | 138 |
 | [`depth-anything-v2-metric-vkitti-s`](models/depth.md#depth-anything-v2) | yes | 0.1225 | 36.0 (994x1482) | 7.7 | 4.7 | 1.6x vs portable | 138 |
 | [`depth-anything-v2-metric-hypersim-s`](models/depth.md#depth-anything-v2) | yes | 0.0643 | 43.6 (994x1482) | 7.7 | 4.8 | 1.6x vs portable | 138 |
+| [`da3-base`](models/depth.md#depth-anything-3) | yes | 0.0539 | – | 9.9 | 5.2 | 1.9x vs portable | 308 |
 | [`any2full-s`](models/depth.md#any2full) | yes | – | 47.5 (994x1482) | 12.4 | 8.1 | 5.9x vs original (994x1482) | 192 |
 | [`depth-anything-v2-b`](models/depth.md#depth-anything-v2) | no | 0.0462 | 63.2 (994x1482) | 18.7 | 10.6 | 6.0x vs original (994x1482) | 334 |
 | [`distill-any-depth-b`](models/depth.md#depth-anything-v2) | no | 0.0470 | 59.8 (994x1482) | 18.7 | 10.7 | 1.8x vs portable | 330 |
@@ -332,7 +334,7 @@ Other labels: `bisenet-face-parsing` and `segformer-b5-face-parsing` (parts of a
 
 ## Matting
 
-14 models; size 1080x1920.
+17 models; size 1080x1920.
 
 Best at their speed, fastest first:
 
@@ -353,10 +355,13 @@ Best at their speed, fastest first:
 | [`birefnet-lite`](models/matting.md#birefnet) | yes | 0.0446 | 75.1 (1080x1920) | 51.5 | 35.5 | 2.1x vs original (1080x1920) | 608 |
 | [`inspyrenet`](models/matting.md#inspyrenet) | yes | 0.0129 † | 240.9 (1080x1920) | 107.3 | 47.1 | 5.1x vs original (1080x1920) | 1077 |
 | [`vitmatte-s`](models/matting.md#vitmatte) | yes | – | 140.2 (1080x1920) | 98.2 | 47.2 | 3.0x vs original (1080x1920) | 595 |
+| [`birefnet-portrait`](models/matting.md#birefnet) | yes | 0.1027 | – | 119.0 | 50.3 | 2.4x vs portable | 867 |
+| [`birefnet-matting`](models/matting.md#birefnet) | yes | 0.0794 | – | 119.0 | 50.4 | 2.4x vs portable | 867 |
 | [`ben2`](models/matting.md#ben2) | yes | 0.0421 | 200.6 (1080x1920) | 108.8 | 54.2 | 3.7x vs original (1080x1920) | 693 |
 | [`vitmatte-b`](models/matting.md#vitmatte) | yes | – | 257.3 (1080x1920) | 178.4 | 75.3 | 3.4x vs original (1080x1920) | 731 |
 | [`birefnet`](models/matting.md#birefnet) | yes | 0.0338 | 234.4 (1080x1920) | 119.2 | 81.8 | 2.9x vs original (1080x1920) | 1077 |
 | [`rmbg-2.0`](models/matting.md#birefnet) | no | 0.0205 | 149.0 (1080x1920) | 119.2 | 82.0 | 1.8x vs original (1080x1920) | 1077 |
+| [`birefnet-hr-matting`](models/matting.md#birefnet) | yes | 0.0866 | – | 480.1 | 194.1 | 2.5x vs portable | 2054 |
 | [`matanyone`](models/matting.md#matanyone) | no | – | 1219.9 (1080x1920) | 845.2 | 459.4 | 2.7x vs original (1080x1920) | 1421 |
 
 † trained or fine-tuned on this dataset's public images; not a zero-shot result.
