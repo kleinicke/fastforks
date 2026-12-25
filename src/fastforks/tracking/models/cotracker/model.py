@@ -523,10 +523,10 @@ class Kernels(Portable):
         for p in core.net.updateformer.parameters():  # the closures hold the fp16 filters: no 2nd copy
             if p.ndim > 1:  # the LayerNorms (1-D) are still read from the module at call time
                 p.data = p.data.new_empty(0)
-        w1, w2 = _w4(core.c1w), _w4(core.c2w)
+        w1, w2, b1, b2 = _w4(core.c1w), _w4(core.c2w), core.c1b, core.c2b
 
         def mlp(x: torch.Tensor) -> torch.Tensor:
-            return lin(lin(x, w1, core.c1b, act=GELU), w2, core.c2b)
+            return lin(lin(x, w1, b1, act=GELU), w2, b2)
 
         core.mlp = mlp
 
@@ -544,7 +544,7 @@ def _chunk_encode(core: Core) -> None:
     MLX: see `_OnlineSteps`. MPS, 24 frames at 480 x 854, float32: online 1693 ms / 4762 MB -> 1698 / 2770, offline
     1414 / 5811 -> 1429 / 2758 (the 8- and 16-frame CNN activations are the peak).
     """
-    encode = core.encode
+    encode = weak_method(core.encode)
 
     def chunked(video: torch.Tensor) -> list[torch.Tensor]:
         parts = [encode(video[a : a + FNET_FRAMES]) for a in range(0, len(video), FNET_FRAMES)]

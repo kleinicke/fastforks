@@ -5,9 +5,11 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import dis
 import functools
 import itertools
 import logging
+import sys
 import threading
 import warnings
 from collections import Counter
@@ -22,7 +24,7 @@ from fastforks.shared.bn_fold import fold_conv_bn, fuse_conv_bn
 from .graph import graph_module
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator
+    from collections.abc import Callable, Generator, Iterator
     from typing import TypeGuard
 
 log = logging.getLogger(__name__)
@@ -62,21 +64,40 @@ def hooked(m: nn.Module) -> bool:
     return any(getattr(f, "__module__", None) != _RECORDER for h in _HOOKS for f in getattr(m, h, {}).values())
 
 
+def _iter_proxy(proxy: fx.Proxy) -> Iterator[fx.Proxy]:
+    """`fx.Proxy.__iter__` (`a, b = proxy`) without torch's reference to its own frame.
+
+    That cycle keeps the whole call stack until the garbage collector runs: the traced network and the runner.
+    """
+    caller = sys._getframe(1)
+    inst = next(i for i in dis.get_instructions(caller.f_code) if i.offset >= caller.f_lasti)
+    if inst.opname == "UNPACK_SEQUENCE":
+        return (proxy[k] for k in range(inst.argval))  # ty: ignore[invalid-argument-type] - as torch's
+    return proxy.tracer.iter(proxy)
+
+
+_FOLD_LOCK = threading.RLock()  # fx tracing patches `nn.Module.__call__` process-wide: loads trace one at a time
+
+
 def trace(tracer: fx.Tracer, model: nn.Module) -> fx.Graph:
-    """`tracer.trace(model)` that leaves no fx Proxy behind in a module's dict.
+    """`tracer.trace(model)` that leaves no fx Proxy behind in a module's dict, and no reference cycle.
 
     A forward that caches a derived tensor per device (timm's attention bias tables: EfficientFormer, LeViT) stores a
     Proxy of this graph there; the next trace would read it back as a node of another graph.
     """
-    try:
-        return tracer.trace(model)
-    finally:
-        for m in model.modules():
-            for d in vars(m).values():
-                if isinstance(d, dict):
-                    for k in [k for k, v in d.items() if isinstance(v, fx.Proxy)]:
-                        del d[k]
-        vars(tracer).clear()  # `trace` leaves closures that refer to themselves and hold the tracer, thus the model
+    with _FOLD_LOCK:
+        torchs = fx.Proxy.__iter__
+        fx.Proxy.__iter__ = _iter_proxy  # ty: ignore[invalid-assignment]
+        try:
+            return tracer.trace(model)
+        finally:
+            fx.Proxy.__iter__ = torchs
+            for m in model.modules():
+                for d in vars(m).values():
+                    if isinstance(d, dict):
+                        for k in [k for k, v in d.items() if isinstance(v, fx.Proxy)]:
+                            del d[k]
+            vars(tracer).clear()  # `trace` leaves closures that refer to themselves and hold the tracer, thus the model
 
 
 def _reparam_tree(module: nn.Module) -> None:
@@ -434,9 +455,6 @@ def _no_tf32() -> Generator[None]:
         yield
     finally:
         torch.backends.cudnn.allow_tf32, torch.backends.cuda.matmul.allow_tf32 = old
-
-
-_FOLD_LOCK = threading.Lock()  # fx tracing patches `nn.Module.__call__` process-wide: loads fold one at a time
 
 
 def fold_bn(model: nn.Module, *, probe: bool = True) -> tuple[nn.Module, dict[str, int]]:

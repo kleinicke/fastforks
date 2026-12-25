@@ -39,8 +39,15 @@ def test_owner_is_freed_without_gc():
         gc.enable()
 
 
+class _Unpacks(torch.nn.Module):
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        _, c, h, w = x.shape
+        a, b = x.chunk(2, 1)
+        return torch.cat((b, a), 1).reshape(-1, c, h * w)
+
+
 def test_a_traced_network_is_freed_without_gc():
-    net = torch.nn.Sequential(torch.nn.Conv2d(3, 8, 3), torch.nn.BatchNorm2d(8), torch.nn.ReLU()).eval()
+    net = torch.nn.Sequential(torch.nn.Conv2d(3, 8, 3), torch.nn.BatchNorm2d(8), _Unpacks()).eval()
     gc.collect()
     gc.disable()
     try:

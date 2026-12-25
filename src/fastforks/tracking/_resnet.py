@@ -6,6 +6,7 @@ Exact sums: tracks are matches of these features, their errors against float32 g
 
 from __future__ import annotations
 
+import weakref
 from typing import TYPE_CHECKING, Any, cast
 
 import torch
@@ -50,6 +51,7 @@ def stages(enc: Any, stride: int) -> Callable[[torch.Tensor], torch.Tensor]:  # 
 
     ReLUs and sums run in the norms' passes, the resizes in place.
     """
+    enc = weakref.proxy(enc)  # the caller keeps the result on `enc`: no reference cycle
     layers = (enc.layer1, enc.layer2, enc.layer3, enc.layer4)
     wide = [layer[-1].conv2.out_channels for layer in layers]
 

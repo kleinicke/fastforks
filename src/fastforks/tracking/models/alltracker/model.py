@@ -16,7 +16,9 @@ block and the heads in float16 through fvm_conv (fused convs / GEMMs with their 
 from __future__ import annotations
 
 import contextlib
+import functools
 import math
+import weakref
 from typing import TYPE_CHECKING, cast
 
 import torch
@@ -436,7 +438,7 @@ class Kernels(Portable):
         # their tensors, so the source layers can go before casting the remaining encoder convolutions.
         net = self.net
         update = _Update(net)
-        net.window = lambda *a: update.window(net, *a)  # ty: ignore[invalid-assignment]  # per-instance override
+        net.window = functools.partial(update.window, weakref.proxy(net))  # ty: ignore[invalid-assignment, invalid-argument-type]  # per-instance override
         del net.update_block, net.flow_head, net.visconf_head, net.upsample_weight
         for m in net.modules():
             if isinstance(m, CNBlock2d):

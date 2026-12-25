@@ -20,6 +20,7 @@ import math
 import struct
 import sys
 import threading
+import weakref
 import zipfile
 from functools import partial
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
@@ -348,11 +349,11 @@ class Kernels(Portable):
                 m.weight = m.scale.detach().float() + 1
                 override(m, _rms_norm)
             elif isinstance(m, RecurrentBlock):
-                m.forward = _recurrent(m)  # ty: ignore[invalid-assignment]  # per-instance override
+                m.forward = _recurrent(weakref.proxy(m))  # ty: ignore[invalid-assignment, invalid-argument-type]  # per-instance override
             elif isinstance(m, MLPBlock):
                 m.forward = _mlp(m)  # ty: ignore[invalid-assignment]  # per-instance override
             elif isinstance(m, EncoderBlock):
-                m.forward = _encoder(m)  # ty: ignore[invalid-assignment]  # per-instance override
+                m.forward = _encoder(weakref.proxy(m))  # ty: ignore[invalid-assignment, invalid-argument-type]  # per-instance override
         # One graph per query count updates the state in place. When it exists, the first frame resets those same
         # buffers, skipping the eager first frame's separate state allocation. `_lock` isolates each clip.
         self.steps = (
