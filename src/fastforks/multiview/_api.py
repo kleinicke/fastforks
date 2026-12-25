@@ -15,7 +15,7 @@ from fastforks._core import model as core
 from fastforks._core.api import task_api
 from fastforks._core.bench import BenchInputs, BenchSize, input_device, synthetic_image
 from fastforks._core.errors import CardError, InputError
-from fastforks._core.image import ImageLike, to_rgb_batch, to_rgb_stack
+from fastforks._core.image import ImageLike, _as_tensor, _decoded, _rgb8_photos, to_rgb_batch, to_rgb_stack
 from fastforks._core.io import MAP_SUFFIXES, check_suffix, write_map
 from fastforks._core.lazy import lazy
 from fastforks._core.model import Backend
@@ -513,11 +513,14 @@ class MultiViewModel(core.Model):
         return (rig["images"], *(rig[name] for name, req in zip(_CAMERAS, need, strict=True) if req))
 
     def _images(self, images: Images) -> torch.Tensor:
+        """The views `[N, 3, H, W]` in `[0, 1]`; 8-bit photos stay uint8 for a runner that resizes them itself."""
+        r = self._runner  # a compiled one is warm for float32 images
+        photos = r.uint8_input and self._device.type in {"cpu", "cuda"} and not hasattr(r, "_ff_eager")
         if isinstance(images, np.ndarray) or arrays.is_tensor(images):
             if images.ndim != _BATCH_DIMS:
                 msg = f"a scene is a sequence of images or a [N, H, W, 3] / [N, 3, H, W] batch, got {images.ndim} dims"
                 raise InputError(msg)
-            x = to_rgb_batch(images, self._device)
+            x = to_rgb_batch(images, self._device, keep_uint8=photos)
         elif isinstance(images, (str, os.PathLike, bytes, bytearray)) or not isinstance(images, Sequence):
             msg = f"a scene is a sequence of images or one batch, got {type(images).__name__}"
             raise InputError(msg)
@@ -525,7 +528,13 @@ class MultiViewModel(core.Model):
             if not images:
                 msg = "a scene needs at least one image"
                 raise InputError(msg)
-            x = to_rgb_stack(images, self._device, _check_views)
+            views = _decoded(images)
+            if photos and _rgb8_photos(views):
+                x = torch.empty((len(views), 3, *views[0].shape[:2]), dtype=torch.uint8, device=self._device)
+                for out, view in zip(x.split(1), views, strict=True):
+                    out.copy_(_as_tensor(view).to(self._device, non_blocking=self._device.type == "cuda"))
+            else:
+                x = to_rgb_stack(views, self._device, _check_views)
         self._check_size(x)
         return x
 

@@ -23,13 +23,13 @@ import torch.nn.functional as F
 
 from fastforks._core.errors import OptionsError
 from fastforks._core.patch import override
-from fastforks.multiview._pi3 import camera_rotation, outputs
-from fastforks.multiview._runner import Forward, Runner, TunableViews
+from fastforks.multiview._pi3 import Pi3ViT, camera_rotation, outputs
+from fastforks.multiview._runner import Forward, Runner, TunableViews, resize_views
 from fastforks.multiview._weights import assign_inference_weights
 from fastforks.shared import mlx_wrap
 from fastforks.shared.host_blocks import StreamedModuleList
 from fastforks.shared.pi3.net.rope import RotaryPositionEmbedding2D
-from fastforks.shared.qk_affine import RotaryKernels, RotaryViT, Tables, staged_block, token_positions
+from fastforks.shared.qk_affine import RotaryKernels, staged_block, token_positions
 from fastforks.shared.rope2d import rope_forward
 
 from .net.pi3 import Pi3
@@ -63,14 +63,13 @@ class _Common(Runner):
     per_view = True
     min_views = 1
     batch = None
+    uint8_input = True
     Params = Params
 
     def resize(self, images: torch.Tensor) -> tuple[torch.Tensor, int, int]:
         h0, w0 = images.shape[-2:]
         hn, wn = network_size(h0, w0, self.ctx.params.pixel_limit)
-        if (hn, wn) != (h0, w0):
-            images = F.interpolate(images, (hn, wn), mode="bicubic", align_corners=False, antialias=True).clamp(0, 1)
-        return images, hn, wn
+        return resize_views(images, (hn, wn)), hn, wn
 
     def predict(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
         """Images `[1, S, 3, hn, wn]` in `[0, 1]` -> upstream prediction dict."""
@@ -120,10 +119,8 @@ def _sdpa_forward(self: Any, x: torch.Tensor, attn_bias: torch.Tensor | None = N
     return self.proj(o.transpose(1, 2).reshape(b, n, c))
 
 
-class _Fast(TunableViews, RotaryViT, _Base):
+class _Fast(TunableViews, Pi3ViT, _Base):
     """fp16 encoder + decoder with fused q/k-norm + RoPE, fp32 patch and camera heads (see the module docstring)."""
-
-    dinov2 = "encoder"
 
     def __init__(self, ctx: Context) -> None:
         super().__init__(ctx)
@@ -146,13 +143,6 @@ class _Fast(TunableViews, RotaryViT, _Base):
             net.decoder = StreamedModuleList(net.decoder, ctx.device)
         net.to(ctx.device)
 
-    def head(self, dec: Any, h: torch.Tensor, tab: Tables) -> torch.Tensor:  # noqa: ANN401 - vendored TransformerDecoder
-        """Upstream `TransformerDecoder.forward` (5 RoPE blocks, per view)."""
-        h = dec.projects(h)
-        for blk in dec.blocks:
-            h = self.block(blk, h, tab)
-        return dec.linear_out(h)
-
     def predict(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
         """Leave the camera SVD outside capture because it synchronizes with the host."""
         b, s, _, hn, wn = x.shape
@@ -169,25 +159,13 @@ class _Fast(TunableViews, RotaryViT, _Base):
         b, s, _, hn, wn = x.shape
         hp, wp = hn // PATCH, wn // PATCH
         with torch.autocast("cuda", enabled=False):
-            xn = ((x - net.image_mean[None]) / net.image_std[None]).view(b * s, 3, hn, wn).to(self.dt)
-            pt = self.patch_tokens(xn)
-            del xn
-            c = pt.shape[-1]
-            reg = net.register_token.expand(b, s, -1, -1).reshape(b * s, -1, c)
-            hidden = torch.cat([reg, pt.to(self.dt)], 1)
-            del pt, reg
-            p = hidden.shape[1]
-            tf, tg = self.rope_tables(net.rope, token_positions(net, b * s, hp, wp, x.device), b)
-            last: list[torch.Tensor] = []
-            nd = len(net.decoder)
-            for i, blk in enumerate(net.decoder):
-                features, tab = (hidden.view(b * s, p, c), tf) if i % 2 == 0 else (hidden.view(b, s * p, c), tg)
-                hidden = blk(features, tab, self) if self.ctx.params.stream else self.block(blk, features, tab)
-                del features
-                if i + 1 in (nd - 1, nd):
-                    last.append(hidden.view(b * s, p, c))  # blocks never write their input in place
-            hidden = torch.cat(last, -1)
-            del last
+            hidden, tf = self.trunk(  # the images and tokens as temporaries: `trunk` frees them
+                self.patch_tokens(
+                    ((x - net.image_mean[None]) / net.image_std[None]).view(b * s, 3, hn, wn).to(self.dt)
+                ),
+                token_positions(net, b * s, hp, wp, x.device),
+                b,
+            )
             psi = net.patch_start_idx
             point_h = self.head(net.point_decoder, hidden, tf)
             conf_h = cam_h = None

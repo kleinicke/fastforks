@@ -87,6 +87,10 @@
 - `detect_tiled` uses tiles of the network's input size with 20 % overlap and counts objects on tile borders once. DeepForest keeps its settings.
 - Grounding DINO accepts any number of class names: long lists run as several captions.
 - YOLOX, RTMDet and R-CNN no longer import torchvision on CUDA: the first call of a new process is about a second faster.
+- LoopMap and Pi3X have a `kernels` mode: 2.1 and 2.4 times as fast as `portable` at 8 views of 512x640, with 26 and 36 % less memory; it is the default on CUDA cards with the kernels.
+- PatchmatchNet is 19 to 22 % faster in `kernels` mode, with 13 % less memory at 2 views.
+- Multi-view models keep 8-bit photos as uint8 on the GPU: about 100 MB less per 12-megapixel photo.
+- `multiview.video_scene` gives LingBot-Map the whole video in one call instead of windows of 24 keyframes: less drift (camera error 15.5 -> 6.4 and 4.0 -> 2.9 cm on two TUM videos) for more memory (6.3 -> 12.3 and 5.5 -> 8.1 GB). `window=24` brings the windows back.
 - Removed the 0.1.1 names that warned until 2026-12-15:
   - `load(model, options={...})`: pass options as keywords, `load(model, iters=16)`; `load(..., labels=)` is
     `class_names=`.

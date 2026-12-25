@@ -191,12 +191,9 @@ def _proj(k: torch.Tensor, c2w: torch.Tensor, scale: float) -> torch.Tensor:
     return torch.cat([rel[:, :3, :3].reshape(-1, 9), rel[:, :3, 3]], 1).contiguous()
 
 
-def _unnorm(grid: torch.Tensor, h: int, w: int) -> tuple[torch.Tensor, torch.Tensor]:
-    """Upstream grid `[1, N*h, w, 2]` -> grid_sample pixel coordinates (align_corners=False, border-clipped)."""
-    g = grid.view(-1, h, w, 2)
-    nx = (((g[..., 0] + 1) * w - 1) / 2).clamp(0, w - 1)
-    ny = (((g[..., 1] + 1) * h - 1) / 2).clamp(0, h - 1)
-    return nx.reshape(g.shape[0], h * w).contiguous(), ny.reshape(g.shape[0], h * w).contiguous()
+def _narrow(w: torch.Tensor, stride: int, dilation: int = 1) -> bool:
+    """A 3x3 conv of at most 16 input channels: cuDNN is faster than the half-precision kernels there."""
+    return w.shape[1] <= 16 and w.shape[2] == 3 and stride == dilation == 1  # noqa: PLR2004
 
 
 def rescale_intrinsics(k: torch.Tensor, sx: float, sy: float) -> torch.Tensor:
@@ -330,14 +327,17 @@ class _Base(Runner):
     def refine(self, img: torch.Tensor, depth0: torch.Tensor, dmin: torch.Tensor, dmax: torch.Tensor) -> torch.Tensor:
         """Refinement net (upstream `Refinement`): depth `[1, 1, h, w]` at half resolution -> full resolution."""
         depth = (depth0 - dmin.view(1, 1, 1, 1)) / (dmax - dmin).view(1, 1, 1, 1)
-        c0 = self._cbr(img, *self.r_conv0, 1, 1)
         d = depth.to(self.dt).contiguous(memory_format=torch.channels_last)
         d = self._cbr(d, *self.r_conv1, 1, 1)
         d = self._cbr(d, *self.r_conv2, 1, 1)
-        d = self._up(d)
-        res = self._conv(self._cbr(torch.cat((d, c0), 1), *self.r_conv3, 1, 1), self.r_res, None, 1, 1)
+        res = self._conv(self._cbr(self._up_cat(d, img), *self.r_conv3, 1, 1), self.r_res, None, 1, 1)
         depth = F.interpolate(depth, scale_factor=2.0, mode="nearest") + res.float()
         return depth * (dmax - dmin).view(1, 1, 1, 1) + dmin.view(1, 1, 1, 1)
+
+    def _up_cat(self, d: torch.Tensor, img: torch.Tensor) -> torch.Tensor:
+        """The refinement's upsampled depth features and image features, `[1, 16, h, w]`."""
+        c0 = self._cbr(img, *self.r_conv0, 1, 1)
+        return torch.cat((self._up(d), c0), 1)
 
     # ------------------------------------------------------------------ PatchMatch helpers
     def offsets(self, st: Stage, ref: torch.Tensor, h: int, w: int) -> tuple[torch.Tensor | None, torch.Tensor]:
@@ -676,6 +676,16 @@ class Kernels(_Base):
         seg_up.up_add(z.permute(nhwc), base.permute(nhwc), out.permute(nhwc), size, relu=False)
         return out
 
+    def _up_cat(self, d: torch.Tensor, img: torch.Tensor) -> torch.Tensor:
+        """Both halves written in place."""
+        (w0, b0), (w, b) = self.r_deconv, self.r_conv0
+        k = w0.shape[1]
+        size = (1, k + w.shape[0], img.shape[-2], img.shape[-1])
+        out = torch.empty(size, dtype=img.dtype, device=img.device, memory_format=torch.channels_last)
+        self.deconv(d, b0, act=RELU, out=out[:, :k])
+        conv_half_acc(img, w, b, (1, 1), (1, 1), act=RELU, out=out[:, k:], exact=True)
+        return out
+
     def _cnn_input(self, images: torch.Tensor) -> torch.Tensor:
         return input_nhwc8(images)
 
@@ -724,12 +734,19 @@ class Kernels(_Base):
         return st.evalc[0].shape[1]
 
     def _cbr(self, x: torch.Tensor, w: torch.Tensor, b: torch.Tensor | None, stride: int, pad: int) -> torch.Tensor:
+        if _narrow(w, stride):
+            return torch.cudnn_convolution_relu(x, w, b, (stride, stride), (pad, pad), (1, 1), 1)
         return conv_half_acc(x, w, b, (pad, pad), (stride, stride), act=RELU, exact=True)
 
     def _conv(  # noqa: PLR0913, PLR0917 - as `F.conv2d`
         self, x: torch.Tensor, w: torch.Tensor, b: torch.Tensor | None = None, stride: int = 1, pad: int = 0, d: int = 1
     ) -> torch.Tensor:
+        if _narrow(w, stride, d):
+            return F.conv2d(x, w, b, stride, pad, d)
         return conv_half_acc(x, w, b, (pad, pad), (stride, stride), (d, d), exact=True)
+
+    def _offsets(self, ref: torch.Tensor, conv: Conv, dilation: int) -> torch.Tensor:
+        return self._conv(ref, *conv, 1, dilation, dilation).contiguous(memory_format=torch.channels_last)
 
     def _launch(self, name: str, grid: tuple[int, int, int], *args: Any, smem: int = 0) -> None:  # noqa: ANN401 - kernel args
         self.kern.launch(name, grid, (128, 1, 1), *args, smem=smem)
@@ -796,19 +813,18 @@ class Kernels(_Base):
         tag = f"{c}_{g}"
         nhwc = f.permute(0, 2, 3, 1).contiguous()
         ref, src = nhwc[0], nhwc[1:]
-        pgrid, egrid = self.offsets(st, f[:1], h, w)
-        enx, eny = _unnorm(egrid, h, w)
-        pnx = pny = None
-        if pgrid is not None:
-            pnx, pny = _unnorm(pgrid, h, w)
+        # the neighbours' learned offsets (NHWC) and their patterns' dilation: the kernels compute the coordinates
+        dil = st.dilation
+        near = self._offsets(f[:1], st.evalc, dil), dil - 1
+        far = self._offsets(f[:1], st.propa, dil) if st.propagate and st.stage * st.iters > 1 else None, dil
         fw = torch.empty((st.evaluate, hw), device=f.device)
-        self._launch(f"pmn_feat_weight_{tag}", (blocks, st.evaluate, 1), ref, enx, eny, st.fw, fw, h, w)
+        self._launch(f"pmn_feat_weight_off_{tag}", (blocks, st.evaluate, 1), ref, *near, st.fw, fw, h, w)
         imin, imax = inv if inv is not None else ((1.0 / dmin).item(), (1.0 / dmax).item())  # the kernels take scalars
         conf = None
         out = torch.empty((1, 1, h, w), device=f.device)
         for it in range(1, st.iters + 1):
             final = st.stage == 1 and it == st.iters
-            n_prop = st.propagate if pgrid is not None and not final else 0
+            n_prop = 0 if final else st.propagate
             if depth is None:
                 base = self.random_init(dmin, dmax, h, w)[0].reshape(-1, hw).contiguous()
                 # The seeded first stage reads this table. Checked warm-up creates it before capture.
@@ -817,12 +833,11 @@ class Kernels(_Base):
                 if n_prop:
                     ds = torch.empty((base.shape[0] + n_prop, hw), device=f.device)
                     self._launch(
-                        "pmn_hypo",
+                        "pmn_hypo_off",
                         (blocks, 1, 1),
                         None,
                         base,
-                        pnx,
-                        pny,
+                        *far,
                         ds,
                         base.shape[0],
                         n_prop,
@@ -835,13 +850,12 @@ class Kernels(_Base):
                     )
             else:
                 ds = torch.empty((st.nsample + n_prop, hw), device=f.device)
-                nx, ny = (pnx, pny) if n_prop else (enx, eny)
                 prev = depth.reshape(hw).contiguous()
                 interval = (imin - imax) * st.scale
                 self._launch(
-                    "pmn_hypo",
+                    "pmn_hypo_off",
                     (blocks, 1, 1),
-                    prev, None, nx, ny, ds, st.nsample, n_prop, imin, imax, interval, h, w,
+                    prev, None, *far, ds, st.nsample, n_prop, imin, imax, interval, h, w,
                     smem=512 * ds.shape[0],
                 )  # fmt: skip
             d = ds.shape[0]
@@ -854,9 +868,9 @@ class Kernels(_Base):
             self._costs(tag, blocks, ref, src, proj, ds, vw, st.sim, cost)
             cf = torch.empty((1, 1, h, w), device=f.device) if last and it == st.iters else None
             self._launch(
-                "pmn_aggregate",
+                "pmn_aggregate_off",
                 (blocks, 1, 1),
-                cost, ds, enx, eny, fw, out, cf, imax, imin - imax, 1.0 / st.scale, d, h, w, int(final),
+                cost, ds, *near, fw, out, cf, imax, imin - imax, 1.0 / st.scale, d, h, w, int(final),
                 smem=0 if cf is None else 512 * d,
             )  # fmt: skip
             depth = out.clone() if it < st.iters else out

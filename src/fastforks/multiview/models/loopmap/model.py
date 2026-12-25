@@ -2,22 +2,24 @@
 
 import math
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from typing import Any
 
 import torch
 import torch.nn.functional as F
 
-from fastforks._core.errors import OptionsError
+from fastforks._core.errors import BackendUnavailableError, OptionsError
 from fastforks._core.patch import override
 from fastforks._core.tracing import in_onnx_export
 from fastforks.multiview._dense import fuse_pyramid
-from fastforks.multiview._runner import Context, Forward, Runner, invert
+from fastforks.multiview._runner import Context, Forward, Runner, invert, resize_views
 from fastforks.multiview._weights import assign_inference_weights, pack_autocast_projections
+from fastforks.multiview.models.vggt_omega import model as vggt_omega
 from fastforks.shared.rope2d import rotate_halves_
 from fastforks.shared.sine_position import add_uv_table_, eager_uv, uv_table
 
 from .net import LoopMap
-from .net.adaptive_stopping import AdaptiveStoppingConfig
+from .net.adaptive_stopping import AdaptiveStopping, AdaptiveStoppingConfig
 from .net.camera import encoding_to_camera
 from .net.heads.dense_head import DenseHead, custom_interpolate
 from .net.layers.attention import SelfAttention
@@ -75,47 +77,30 @@ def _scratch(self: DenseHead, features: list[torch.Tensor]) -> torch.Tensor:
     return DenseHead.scratch_forward(self, features)
 
 
-class Portable(Runner):
+def _network(ctx: Context) -> tuple[LoopMap, dict[str, torch.Tensor]]:
+    """The network without weights and its checkpoint."""
+    with torch.device("meta"):
+        net = LoopMap()
+    # The checkpoint omits the two constant ImageNet buffers.
+    encoder = net.image_encoder
+    encoder._image_mean = torch.tensor((0.485, 0.456, 0.406)).view(1, 1, 3, 1, 1)  # noqa: SLF001 - upstream buffer
+    encoder._image_std = torch.tensor((0.229, 0.224, 0.225)).view(1, 1, 3, 1, 1)  # noqa: SLF001 - upstream buffer
+    return net, {k: v for k, v in ctx.state_dict().items() if not k.startswith("dense_head.proj_conf.")}
+
+
+class _Loop(Runner):
     """Decode the selected refinement into reference-relative cameras and depth."""
 
+    uint8_input = True
     Params = Params
-    dtypes = ("float32", "bfloat16")
+    net: LoopMap
 
     def __init__(self, ctx: Context) -> None:
-        """Load the checkpoint into its inference network."""
         super().__init__(ctx)
         if ctx.params.long_side % 16:
             msg = "LoopMap long_side must be a multiple of 16"
             raise OptionsError(msg)
-        schedule = ctx.params.schedule()
         self.stopping = AdaptiveStoppingConfig(max_steps=ctx.params.max_steps, cutoff=ctx.params.cutoff)
-        with torch.device("meta"):
-            self.net = LoopMap()
-        # The checkpoint omits the two constant ImageNet buffers.
-        encoder = self.net.image_encoder
-        encoder.use_bf16 = self.net.aggregator.use_bf16 = ctx.dtype == "bfloat16"
-        encoder._image_mean = torch.tensor((0.485, 0.456, 0.406)).view(1, 1, 3, 1, 1)  # noqa: SLF001 - upstream buffer
-        encoder._image_std = torch.tensor((0.229, 0.224, 0.225)).view(1, 1, 3, 1, 1)  # noqa: SLF001 - upstream buffer
-        state = {k: v for k, v in ctx.state_dict().items() if not k.startswith("dense_head.proj_conf.")}
-        if ctx.device.type == "cuda" and ctx.dtype == "bfloat16":
-            pack_autocast_projections(encoder)
-            pack_autocast_projections(self.net.aggregator)
-            assign_inference_weights(self.net, state, ctx.device, ())
-        else:
-            self.net.load_state_dict(state, strict=True, assign=True)
-        self.net.to(ctx.device).eval().requires_grad_(requires_grad=False)
-        self.net.memory_efficient_inference = schedule
-        if ctx.device.type == "cuda":
-            override(self.net.dense_head, _position, "_apply_pos_embed")
-            override(self.net.dense_head, _scratch, "scratch_forward")
-        if ctx.device.type == "cuda" and ctx.dtype == "bfloat16":
-            for layer in self.net.modules():
-                if isinstance(layer, SelfAttention):
-                    override(layer, _portable_qk, "attention_qk")
-        if schedule is not None and ctx.device.type == "cuda" and ctx.dtype == "bfloat16":
-            override(self.net, _chunked_step, "refine_latent_once")
-        elif ctx.params.offload and ctx.device.type == "cuda":
-            override(self.net, _offloaded_step, "refine_latent_once")
 
     def __call__(
         self,
@@ -133,9 +118,7 @@ class Portable(Runner):
         h, w = images.shape[-2:]
         scale = self.ctx.params.long_side / max(h, w)
         hn, wn = (16 * max(1, math.floor(v * scale / 16 + 0.5)) for v in (h, w))
-        if (h, w) != (hn, wn):
-            images = F.interpolate(images, (hn, wn), mode="bicubic", antialias=True, align_corners=False).clamp(0, 1)
-        return images, hn, wn
+        return resize_views(images, (hn, wn)), hn, wn
 
     def _predict(
         self, images: torch.Tensor, encode: Callable[[torch.Tensor], torch.Tensor] | None = None
@@ -167,6 +150,45 @@ class Portable(Runner):
             "intrinsics": k.to(images.device),
             "cam_to_world": c2w.to(images.device),
         }
+
+    def _endpoint(
+        self, images: torch.Tensor, replay: LatentReplayInputs | None = None
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """The pose encodings and depth of the pass at which the loop stops."""
+        raise NotImplementedError
+
+
+class Portable(_Loop):
+    """The upstream network in PyTorch."""
+
+    dtypes = ("float32", "bfloat16")
+
+    def __init__(self, ctx: Context) -> None:
+        """Load the checkpoint into its inference network."""
+        super().__init__(ctx)
+        schedule = ctx.params.schedule()
+        self.net, state = _network(ctx)
+        encoder = self.net.image_encoder
+        encoder.use_bf16 = self.net.aggregator.use_bf16 = ctx.dtype == "bfloat16"
+        if ctx.device.type == "cuda" and ctx.dtype == "bfloat16":
+            pack_autocast_projections(encoder)
+            pack_autocast_projections(self.net.aggregator)
+            assign_inference_weights(self.net, state, ctx.device, ())
+        else:
+            self.net.load_state_dict(state, strict=True, assign=True)
+        self.net.to(ctx.device).eval().requires_grad_(requires_grad=False)
+        self.net.memory_efficient_inference = schedule
+        if ctx.device.type == "cuda":
+            override(self.net.dense_head, _position, "_apply_pos_embed")
+            override(self.net.dense_head, _scratch, "scratch_forward")
+        if ctx.device.type == "cuda" and ctx.dtype == "bfloat16":
+            for layer in self.net.modules():
+                if isinstance(layer, SelfAttention):
+                    override(layer, _portable_qk, "attention_qk")
+        if schedule is not None and ctx.device.type == "cuda" and ctx.dtype == "bfloat16":
+            override(self.net, _chunked_step, "refine_latent_once")
+        elif ctx.params.offload and ctx.device.type == "cuda":
+            override(self.net, _offloaded_step, "refine_latent_once")
 
     def _endpoint(
         self, images: torch.Tensor, replay: LatentReplayInputs | None = None
@@ -318,4 +340,74 @@ def _offloaded_step(
     return outputs, net.patch_token_start, tokens.cpu()
 
 
-RUNNERS = {"portable": Portable}
+class _Blocks(vggt_omega.Kernels):
+    """VGGT-Omega's fp16 blocks, kernels and heads with LoopMap's weights: the two networks have the same layers."""
+
+    def network(self, ctx: Context) -> LoopMap:
+        """LoopMap's network, its image encoder where VGGT-Omega has it."""
+        net, state = _network(ctx)
+        net.load_state_dict(state, strict=True, assign=True)
+        agg: Any = net.aggregator
+        encoder = net.image_encoder
+        agg.patch_embed, agg.patch_size = encoder.patch_embed, net.patch_size
+        agg.register_buffer("_resnet_mean", encoder._image_mean, persistent=False)  # noqa: SLF001 - upstream buffer
+        agg.register_buffer("_resnet_std", encoder._image_std, persistent=False)  # noqa: SLF001 - upstream buffer
+        return net.eval().requires_grad_(requires_grad=False)
+
+
+class Kernels(_Loop):
+    """The loop over VGGT-Omega's blocks and kernels; the residual stream, the token fusion and the rule stay fp32."""
+
+    def __init__(self, ctx: Context) -> None:
+        """Load the checkpoint into VGGT-Omega's prepared blocks."""
+        super().__init__(ctx)
+        if ctx.params.schedule() is not None:
+            msg = "LoopMap's kernels keep all views on the GPU in one piece: offload and chunk_tokens are portable's"
+            raise BackendUnavailableError(msg)  # mode="auto" falls back to portable
+        self.blocks = _Blocks(replace(ctx, params=vggt_omega.Params(area_side=ctx.params.long_side)))
+        self.net = self.blocks.net
+
+    def _predict(
+        self, images: torch.Tensor, encode: Callable[[torch.Tensor], torch.Tensor] | None = None
+    ) -> dict[str, torch.Tensor]:
+        with torch.autocast("cuda", enabled=False):
+            return super()._predict(images, encode or self.encode_views)
+
+    def _endpoint(
+        self, images: torch.Tensor, replay: LatentReplayInputs | None = None
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """`LoopMap.forward` for one scene: refine until the rule fires, then decode that pass."""
+        assert replay is not None  # noqa: S101 - `_predict` always encodes
+        original, blocks, cfg = replay.original_tokens, self.blocks, self.stopping
+        (h, w), patch = images.shape[-2:], self.net.patch_size
+        rule = AdaptiveStopping(cfg, 1, images.device)
+        step, latent = 0, None
+        while True:
+            step += 1
+            last = step == cfg.max_steps
+            features, special, latent = blocks.alternate(
+                original if latent is None else self.net._fuse_tokens(original, latent),  # noqa: SLF001
+                h // patch,
+                w // patch,
+                dense=last or (cfg.cutoff > 0 and step > cfg.patience),  # no decode where the rule cannot fire
+            )
+            if last or (cfg.cutoff > 0 and rule.update(latent, self.net.patch_token_start, step)):
+                pose = self.net.camera_head([special], patch_token_start=special.shape[2])
+                views, size = images.shape[1], blocks.dense_chunk
+                depth = [blocks.dense_logits(features, i, min(i + size, views), h, w) for i in range(0, views, size)]
+                return pose, torch.cat(depth)[:, 0].exp_()[None]
+            del features  # before the next pass makes its own
+
+    @property
+    def encoded_scene(self) -> Callable[..., dict[str, torch.Tensor]]:
+        """`reconstruct_groups` and `video_scene` reuse the image tokens."""
+        return self._predict
+
+    encoded_video_window = encoded_scene
+
+    def encode_views(self, images: torch.Tensor) -> torch.Tensor:
+        """Return the independent patch features."""
+        return self.blocks.encode_views(images)
+
+
+RUNNERS = {"portable": Portable, "kernels": Kernels}

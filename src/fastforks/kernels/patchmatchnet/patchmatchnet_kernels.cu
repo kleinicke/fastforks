@@ -1,7 +1,7 @@
 // Fused PatchmatchNet kernels (from exp 011 patchmatchnet-opt a2c2c1a pmn_kernels.cu; extern "C" entry points for
 // fastforks cubin loading instead of the torch extension launchers). Batch 1. Layouts:
 //   features NHWC fp16: ref [HW, C], src [S, HW, C];  depth hypotheses [D, HW] fp32;  costs [D, HW] fp32.
-//   Neighbour coordinates [N, HW] fp32 are grid_sample-unnormalized (align_corners=False, border-clipped) pixel coords.
+//   Neighbour offsets off [HW, N, 2] fp16 (x, y; the NHWC output of the offset convs), see `neighbour`.
 // MLP weights (1x1x1 Conv3d + folded BN): w0 [16, G], b0 [16], w1 [8, 16], b1 [8], w2 [8], b2 [1] -> packed fp32.
 #include <cuda_fp16.h>
 #include <stdint.h>
@@ -239,6 +239,23 @@ __device__ __forceinline__ void cost_dl_k(const __half* __restrict__ ref, const 
     }
 }
 
+// Border-clipped pixel coordinates of neighbour n of pixel p: the N-point pattern (4, 8, 9 = 8 with its centre, or 16 = 8
+// and the same at twice the distance) plus the learned offset, normalized with align_corners=True and sampled with
+// False, as upstream. The single float32 operations of its PyTorch code (no fused multiply-add): equal bit for bit.
+__device__ __forceinline__ float neighbour_1d(float at, float off, int size) {
+    float v = __fmul_rn(__fadd_rn(at, off), __fdiv_rn(1.f, 0.5f * (size - 1)));
+    v = __fadd_rn(__fmul_rn(__fadd_rn(__fadd_rn(v, -1.f), 1.f), (float)size), -1.f);
+    return fminf(fmaxf(0.5f * v, 0.f), (float)(size - 1));
+}
+__device__ __forceinline__ void neighbour(const __half* __restrict__ off, int N, int dil, int n, int p, int H, int W,
+                                          float& x, float& y) {
+    int k = N == 9 ? n : N == 4 ? 2 * n + 1 : (n & 7) + ((n & 7) >= 4);  // its place in the 3 x 3 pattern
+    if (N == 16 && n >= 8) dil *= 2;
+    float2 o = __half22float2(reinterpret_cast<const __half2*>(off)[(size_t)p * N + n]);
+    x = neighbour_1d((float)(p % W), __fadd_rn((float)((k % 3 - 1) * dil), o.x), W);
+    y = neighbour_1d((float)(p / W), __fadd_rn((float)((k / 3 - 1) * dil), o.y), H);
+}
+
 __device__ __forceinline__ void bil_coef(float x, float y, int W, int& i00, int& dx, int& dy, float& ax, float& ay) {
     // border-clipped coords: x in [0, W-1], y in [0, H-1]
     int x0 = (int)floorf(x), y0 = (int)floorf(y);
@@ -255,10 +272,10 @@ __device__ __forceinline__ float bil(const float* __restrict__ m, int i00, int d
 }
 
 // adaptive spatial cost aggregation + softmax + depth regression (+ photometric confidence).
-// nx, ny: [NB, HW] neighbour coords; fw: [NB, HW] feature weights. One thread per pixel.
+// off: the neighbours' offsets; fw: [NB, HW] feature weights. One thread per pixel.
 template <int NB>
 __device__ __forceinline__ void aggregate_k(const float* __restrict__ cost, const float* __restrict__ depth,
-                                                   const float* __restrict__ nx, const float* __restrict__ ny,
+                                                   const __half* __restrict__ off, int dil,
                                                    const float* __restrict__ fw, float* __restrict__ out_depth,
                                                    float* __restrict__ out_conf, float inv_max, float inv_range,
                                                    float inv_scale, int D, int H, int W, int inverse) {
@@ -269,7 +286,9 @@ __device__ __forceinline__ void aggregate_k(const float* __restrict__ cost, cons
     float ax[NB], ay[NB], fwn[NB];
 #pragma unroll
     for (int n = 0; n < NB; n++) {
-        bil_coef(nx[(size_t)n * HW + p], ny[(size_t)n * HW + p], W, i00[n], dx[n], dy[n], ax[n], ay[n]);
+        float x, y;
+        neighbour(off, NB, dil, n, p, H, W, x, y);
+        bil_coef(x, y, W, i00[n], dx[n], dy[n], ax[n], ay[n]);
         fwn[n] = fw[(size_t)n * HW + p];
     }
     float m = -INFINITY, ssum = 0.f, acc = 0.f;
@@ -328,10 +347,10 @@ __device__ __forceinline__ void aggregate_k(const float* __restrict__ cost, cons
 }
 
 // feature weights: fw[n, p] = sigmoid(net(groupcorr(bilinear_border(ref, nb_n(p)), ref(p)))). grid (ceil(HW/128), NB)
-template <int C, int G>
-__device__ __forceinline__ void feat_weight_k(const __half* __restrict__ ref, const float* __restrict__ nx,
-                                                     const float* __restrict__ ny, const float* __restrict__ wfw,
-                                                     float* __restrict__ fw, int H, int W) {
+template <int C, int G, int NB>
+__device__ __forceinline__ void feat_weight_k(const __half* __restrict__ ref, const __half* __restrict__ off, int dil,
+                                                     const float* __restrict__ wfw, float* __restrict__ fw,
+                                                     int H, int W) {
     int HW = H * W;
     int p = blockIdx.x * 128 + threadIdx.x;
     int n = blockIdx.y;
@@ -345,16 +364,17 @@ __device__ __forceinline__ void feat_weight_k(const __half* __restrict__ ref, co
 #pragma unroll
         for (int k = 0; k < 4; k++) { float2 f = __half22float2(h[k]); r[8 * v + 2 * k] = f.x; r[8 * v + 2 * k + 1] = f.y; }
     }
-    float sim[G];
+    float x, y, sim[G];
+    neighbour(off, NB, dil, n, p, H, W, x, y);
     // border-clipped coords are always in range -> zero-padding sampler equals border sampler here
-    corr_sample<C, G>(ref, H, W, nx[(size_t)n * HW + p], ny[(size_t)n * HW + p], r, sim);
+    corr_sample<C, G>(ref, H, W, x, y, r, sim);
     fw[(size_t)n * HW + p] = sigm(mlp<G>(wfw, sim));
 }
 
 // hypotheses: base samples (perturbation around prev depth, or given random samples) + propagation, sorted ascending.
-// prev: [HW] (perturb mode) ; base: [Db, HW] (given mode, prev == nullptr). nx, ny: [P, HW]. out: [Db + P, HW]
+// prev: [HW] (perturb mode) ; base: [Db, HW] (given mode, prev == nullptr). off: P neighbours. out: [Db + P, HW]
 __device__ __forceinline__ void hypo_k(const float* __restrict__ prev, const float* __restrict__ base,
-                                              const float* __restrict__ nx, const float* __restrict__ ny,
+                                              const __half* __restrict__ off, int dil,
                                               float* __restrict__ out, int Db, int P, float inv_min, float inv_max,
                                               float inv_interval, int H, int W) {
     int HW = H * W;
@@ -378,8 +398,9 @@ __device__ __forceinline__ void hypo_k(const float* __restrict__ prev, const flo
         // 1 / clamp(1 / prev) -> sample it at 4 corners.
         for (int q = 0; q < P; q++) {
             int i00, dx, dy;
-            float ax, ay;
-            bil_coef(nx[(size_t)q * HW + p], ny[(size_t)q * HW + p], W, i00, dx, dy, ax, ay);
+            float x, y, ax, ay;
+            neighbour(off, P, dil, q, p, H, W, x, y);
+            bil_coef(x, y, W, i00, dx, dy, ax, ay);
             float c[4];
             int idx[4] = {i00, i00 + dx, i00 + dy, i00 + dy + dx};
 #pragma unroll
@@ -406,7 +427,7 @@ __device__ __forceinline__ void hypo_k(const float* __restrict__ prev, const flo
 }
 
 // ---------------------------------------------------------------- entry points (one per channel / group config)
-// view_weight: grid (ceil(HW/128), D, S); cost: (ceil(HW/128), D); feat_weight: (ceil(HW/128), NB); block 128.
+// view_weight: grid (ceil(HW/128), D, S); cost: (ceil(HW/128), D); feat_weight: (ceil(HW/128), 9); block 128.
 extern "C" __global__ void __launch_bounds__(128) pmn_view_weight_16_4(const __half* ref, const __half* src, const float* proj,
         const float* depth, const float* w, float* vw, int H, int W) {
     view_weight_k<16, 4>(ref, src, proj, depth, w, vw, H, W);
@@ -415,9 +436,9 @@ extern "C" __global__ void __launch_bounds__(128) pmn_cost_16_4(const __half* re
         const float* depth, const float* vw, const float* w, float* cost, int S, int H, int W) {
     cost_k<16, 4>(ref, src, proj, depth, vw, w, cost, S, H, W);
 }
-extern "C" __global__ void __launch_bounds__(128) pmn_feat_weight_16_4(const __half* ref, const float* nx, const float* ny,
+extern "C" __global__ void __launch_bounds__(128) pmn_feat_weight_off_16_4(const __half* ref, const __half* off, int dil,
         const float* w, float* fw, int H, int W) {
-    feat_weight_k<16, 4>(ref, nx, ny, w, fw, H, W);
+    feat_weight_k<16, 4, 9>(ref, off, dil, w, fw, H, W);
 }
 extern "C" __global__ void __launch_bounds__(128) pmn_view_weight_32_8(const __half* ref, const __half* src, const float* proj,
         const float* depth, const float* w, float* vw, int H, int W) {
@@ -427,9 +448,9 @@ extern "C" __global__ void __launch_bounds__(128) pmn_cost_32_8(const __half* re
         const float* depth, const float* vw, const float* w, float* cost, int S, int H, int W) {
     cost_k<32, 8>(ref, src, proj, depth, vw, w, cost, S, H, W);
 }
-extern "C" __global__ void __launch_bounds__(128) pmn_feat_weight_32_8(const __half* ref, const float* nx, const float* ny,
+extern "C" __global__ void __launch_bounds__(128) pmn_feat_weight_off_32_8(const __half* ref, const __half* off, int dil,
         const float* w, float* fw, int H, int W) {
-    feat_weight_k<32, 8>(ref, nx, ny, w, fw, H, W);
+    feat_weight_k<32, 8, 9>(ref, off, dil, w, fw, H, W);
 }
 extern "C" __global__ void __launch_bounds__(128) pmn_view_weight_64_8(const __half* ref, const __half* src, const float* proj,
         const float* depth, const float* w, float* vw, int H, int W) {
@@ -439,20 +460,20 @@ extern "C" __global__ void __launch_bounds__(128) pmn_cost_64_8(const __half* re
         const float* depth, const float* vw, const float* w, float* cost, int S, int H, int W) {
     cost_k<64, 8>(ref, src, proj, depth, vw, w, cost, S, H, W);
 }
-extern "C" __global__ void __launch_bounds__(128) pmn_feat_weight_64_8(const __half* ref, const float* nx, const float* ny,
+extern "C" __global__ void __launch_bounds__(128) pmn_feat_weight_off_64_8(const __half* ref, const __half* off, int dil,
         const float* w, float* fw, int H, int W) {
-    feat_weight_k<64, 8>(ref, nx, ny, w, fw, H, W);
+    feat_weight_k<64, 8, 9>(ref, off, dil, w, fw, H, W);
 }
 // 9 neighbours. grid (ceil(HW/128)); out_conf may be null, else 512 D bytes of shared memory.
-extern "C" __global__ void __launch_bounds__(128) pmn_aggregate(const float* cost, const float* depth, const float* nx,
-        const float* ny, const float* fw, float* out_depth, float* out_conf, float inv_max, float inv_range,
+extern "C" __global__ void __launch_bounds__(128) pmn_aggregate_off(const float* cost, const float* depth, const __half* off,
+        int dil, const float* fw, float* out_depth, float* out_conf, float inv_max, float inv_range,
         float inv_scale, int D, int H, int W, int inverse) {
-    aggregate_k<9>(cost, depth, nx, ny, fw, out_depth, out_conf, inv_max, inv_range, inv_scale, D, H, W, inverse);
+    aggregate_k<9>(cost, depth, off, dil, fw, out_depth, out_conf, inv_max, inv_range, inv_scale, D, H, W, inverse);
 }
-// grid (ceil(HW/128)), 512 (Db + P) bytes of shared memory; prev or base is null; nx / ny null when P == 0.
-extern "C" __global__ void __launch_bounds__(128) pmn_hypo(const float* prev, const float* base, const float* nx,
-        const float* ny, float* out, int Db, int P, float inv_min, float inv_max, float inv_interval, int H, int W) {
-    hypo_k(prev, base, nx, ny, out, Db, P, inv_min, inv_max, inv_interval, H, W);
+// grid (ceil(HW/128)), 512 (Db + P) bytes of shared memory; prev or base is null; off is unused when P == 0.
+extern "C" __global__ void __launch_bounds__(128) pmn_hypo_off(const float* prev, const float* base, const __half* off,
+        int dil, float* out, int Db, int P, float inv_min, float inv_max, float inv_interval, int H, int W) {
+    hypo_k(prev, base, off, dil, out, Db, P, inv_min, inv_max, inv_interval, H, W);
 }
 
 // the `_dl` forms (hypothesis loop per thread; Orin: view weights 41 -> 28 ms, costs 63 -> 55 ms per call)

@@ -140,6 +140,29 @@ def test_lingbot_video_uses_its_causal_forward():
     torch.testing.assert_close(res.depth, depth)
 
 
+def test_a_model_with_a_memory_of_its_own_gets_the_whole_video():
+    c2w, depth = _scene(30)
+    for most, starts in ((None, [0, 6]), (1024, [0]), (28, [0, 2])):
+        model = _Model(c2w, depth)
+        model._runner.max_views = most
+        multiview.video_scene(model, list(range(30)), step=None)  # ty: ignore[invalid-argument-type]
+        assert [ids[0] for ids in model.calls] == starts
+
+
+def test_out_of_memory_names_the_window():
+    class Full(_Model):
+        def __call__(self, frames):
+            msg = f"CUDA out of memory at {len(frames)}"
+            raise torch.OutOfMemoryError(msg)
+
+    model = Full(*_scene(30))
+    model._runner.max_views = 1024
+    with pytest.raises(torch.OutOfMemoryError, match=r"30 keyframes per call .* window=24"):
+        multiview.video_scene(model, list(range(30)), step=None)  # ty: ignore[invalid-argument-type]
+    with pytest.raises(torch.OutOfMemoryError, match=r"a smaller window="):
+        multiview.video_scene(model, list(range(30)), step=None, window=20)  # ty: ignore[invalid-argument-type]
+
+
 def test_video_scene_errors(tmp_path):
     c2w, depth = _scene(8)
     calibrated = _Model(c2w, depth, cam_to_world="required")

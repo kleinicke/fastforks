@@ -144,7 +144,12 @@ def _views(
             msg = f"mask must be [{v}, {h}, {w}] bool, got {m.dtype} {tuple(m.shape)}"
             raise InputError(msg)
         valid &= m.to(d.device)
-    return d, k, c2w, None if rgb is None else rgb.to(d.device, torch.float32), valid
+    return d, k, c2w, None if rgb is None else _unit_rgb(rgb.to(d.device)), valid
+
+
+def _unit_rgb(rgb: torch.Tensor) -> torch.Tensor:
+    """float32 colours in `[0, 1]` (a result keeps 8-bit photos as uint8)."""
+    return rgb / 255.0 if rgb.dtype == torch.uint8 else rgb.float()
 
 
 def _tensor(x: _ArrayLike) -> torch.Tensor:

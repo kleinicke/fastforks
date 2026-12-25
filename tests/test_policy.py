@@ -121,8 +121,11 @@ CROSS_FAMILY_IMPORTS["detection/models/table_transformer/mlx_net.py"] = "fastfor
 CROSS_FAMILY_IMPORTS |= {
     f"multiview/models/pi3x/{file}.py": "fastforks.multiview.models.pi3" for file in ("mlx", "mlx_net")
 }
-# LoopMap is VGGT-Omega's trunk, aggregator and heads around a loop: its MLX network reuses VGGT-Omega's pieces.
-CROSS_FAMILY_IMPORTS["multiview/models/loopmap/mlx_net.py"] = "fastforks.multiview.models.vggt_omega"
+# LoopMap is VGGT-Omega's trunk, aggregator and heads around a loop: its kernels runner runs VGGT-Omega's blocks and its
+# MLX network reuses the pieces.
+CROSS_FAMILY_IMPORTS |= {
+    f"multiview/models/loopmap/{file}.py": "fastforks.multiview.models.vggt_omega" for file in ("model", "mlx_net")
+}
 TORCH_LOAD = {"depth/models/midas/model.py", "depth/models/zoedepth/model.py"}  # per-family checkpoint loaders
 UNDOCUMENTED_CONSTANTS = {
     ("depth/models/depth_anything_3/model.py", "PATCH"),

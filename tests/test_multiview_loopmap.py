@@ -1,12 +1,13 @@
 """LoopMap fixed-step inference and camera reordering on a small architecture."""
 
 from functools import partial
+from types import SimpleNamespace
 
 import pytest
 import torch
 from safetensors.torch import save_file
 
-from fastforks import multiview
+from fastforks import BackendUnavailableError, multiview
 from fastforks.multiview._weights import assign_inference_weights, pack_autocast_projections
 from fastforks.multiview.models.loopmap import model as port
 from fastforks.multiview.models.loopmap.net.layers.attention import LinearKMaskedBias
@@ -153,6 +154,60 @@ def test_offloaded_step_preserves_cached_prefix_and_latent():
                     assert x.device == y.device
                     torch.testing.assert_close(x, y, rtol=0, atol=0)
             assert torch.equal(original, replay.original_tokens)
+
+
+@pytest.mark.parametrize(("steps", "cutoff"), [(1, 0.2), (4, 0.0), (8, 0.2), (3, 0.2)])
+def test_kernels_loop_stops_where_upstream_stops(monkeypatch, steps, cutoff):
+    """The kernels runner has its own loop: as many passes as upstream's, and it decodes the last one."""
+    net = port.LoopMap(
+        embed_dim=64, depth=4, num_heads=4, register_attention_block_indices=[], cached_layer_indices=(0, 1, 2, 3)
+    )
+    start = net.patch_token_start
+    images = torch.zeros(1, 2, 3, 32, 48)
+    replay = port.LatentReplayInputs(torch.ones(1, 2, start + 6, 64))
+    cfg = port.AdaptiveStoppingConfig(max_steps=steps, cutoff=cutoff)
+
+    def latent(previous):
+        """1, 1.5, 1.75, ...: the rule (twice the change) fires below 0.2 at the fifth pass."""
+        return replay.original_tokens if previous is None else previous / 2 + 1
+
+    def decoded(value):
+        return value.expand(1, 2, 9), value.expand(1, 2, 32, 48)
+
+    monkeypatch.setattr(net, "refine_latent_once", lambda _i, _r, z, **_k: ([latent(z).mean()], start, latent(z)))
+    monkeypatch.setattr(net, "decode_refinement", lambda _i, out, _s: decoded(out[0]))
+    expected = net(images, stopping=cfg, replay_inputs=replay)
+    passes = []
+
+    def alternate(z, rows, cols, *, dense):
+        assert (rows, cols) == (2, 3)
+        passes.append(dense)
+        return ([z.mean().log()] if dense else [None]), z[:, :, :start], z
+
+    runner = SimpleNamespace(
+        stopping=cfg,
+        net=SimpleNamespace(
+            patch_size=16,
+            patch_token_start=start,
+            _fuse_tokens=lambda _original, z: latent(z),
+            camera_head=lambda tokens, **_kw: tokens[0].mean().expand(1, 2, 9),
+        ),
+        blocks=SimpleNamespace(
+            alternate=alternate, dense_chunk=1, dense_logits=lambda out, a, b, h, w: out[0].expand(b - a, 1, h, w)
+        ),
+    )
+    pose, depth = port.Kernels._endpoint(runner, images, replay)
+    assert len(passes) == expected.executed_steps
+    assert passes[-1]
+    torch.testing.assert_close(pose, expected.pose_enc)
+    torch.testing.assert_close(depth, expected.depth)
+
+
+@pytest.mark.parametrize("option", [{"offload": True}, {"chunk_tokens": 8192}])
+def test_kernels_leave_the_memory_schedules_to_portable(option):
+    params = port.Params(long_side=512, max_steps=4, cutoff=0.2, **{"offload": False, "chunk_tokens": 0, **option})
+    with pytest.raises(BackendUnavailableError, match="portable"):
+        port.Kernels(SimpleNamespace(params=params))
 
 
 def test_loopmap_memory_schedules() -> None:
