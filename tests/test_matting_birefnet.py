@@ -63,6 +63,18 @@ def test_sum_cat_is_the_concatenation(*, fused: bool) -> None:
     assert got.is_contiguous(memory_format=torch.channels_last)
 
 
+def test_infinite_batchnorm_variance_keeps_the_output() -> None:
+    """`birefnet-hr-matting` publishes one variance as inf: the channel is its bias, now without the inf."""
+    torch.manual_seed(0)
+    bn = torch.nn.BatchNorm2d(4).eval()
+    bn.running_var[1], bn.running_mean[1], bn.bias.data[1] = torch.inf, 57.5, 0.25
+    x = torch.randn(1, 4, 5, 6) * 100
+    want = bn(x)
+    model._finite_batchnorms(bn)
+    assert torch.isfinite(bn.running_var).all()
+    assert torch.equal(bn(x), want)
+
+
 def test_merged_offset_conv() -> None:
     """The kernels runner's one conv = upstream's offset conv, then its modulator conv (channel order of `om`)."""
     torch.manual_seed(0)

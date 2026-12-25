@@ -45,7 +45,21 @@ def _cpu_net(ctx: Context) -> BiRefNet:
     with ctx.checkpoint_build() as apply_state:
         net = BiRefNet(ctx.params.backbone)
         apply_state(net, ctx.state_dict())
+    _finite_batchnorms(net)
     return net.eval()
+
+
+def _finite_batchnorms(net: torch.nn.Module) -> None:
+    """Channels of an infinite variance get weight 0 and variance 1: the same output, their bias.
+
+    The published float16 file of `birefnet-hr-matting` holds one (`decoder.gdt_convs_2.1`).
+    """
+    for m in net.modules():
+        if isinstance(m, torch.nn.BatchNorm2d) and m.running_var is not None and m.affine:
+            bad = ~torch.isfinite(m.running_var)
+            if bad.any():
+                m.weight.data.masked_fill_(bad, 0)
+                m.running_var.masked_fill_(bad, 1)
 
 
 class _Matting(TunableImageGraph, Runner):

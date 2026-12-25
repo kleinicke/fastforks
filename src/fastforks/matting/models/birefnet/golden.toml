@@ -8,10 +8,31 @@ cpu_atol = 7.8e-05
 gpu_mean = 6e-06
 gpu_p99 = 2.1e-05
 
+[refs."birefnet-hr-matting@1"]
+sha256 = "dbd621973a4d147d6d5719f0d58d447315a677c6afffa0fcd51cef6a2addbaa0"
+upstream = "https://huggingface.co/ZhengPeng7/BiRefNet_HR-matting@235c7cfcaf922db398d9ef61365f7709dea159f0"
+settings = "CPU float32, HF birefnet.py + weights ZhengPeng7/BiRefNet_HR-matting@235c7cfcaf922db398d9ef61365f7709dea159f0, 2048x2048 bilinear antialiased, ImageNet normalisation, sigmoid, bicubic antialiased back, astronaut.png, torch 2.14.1+cu130"
+gpu_mean = 2.2e-05  # fp16 against fp32 on this photo: 1.5e-05 / 2.7e-04
+gpu_p99 = 0.0004
+
 [refs."birefnet-lite@1"]
 sha256 = "55c0ab7777c9a4340f23481309c4674694bfe8976a5a1e2005e431a8916c0a08"
 upstream = "https://huggingface.co/ZhengPeng7/BiRefNet_lite@aa62cd87eafb9cc43056d08ef3615a14628b831d"
 settings = "CPU float32, HF birefnet.py + weights ZhengPeng7/BiRefNet_lite@aa62cd87eafb9cc43056d08ef3615a14628b831d, 1024x1024 bilinear antialiased, ImageNet normalisation, sigmoid, bicubic antialiased back, coffee.png, torch 2.14.1+cu130"
+
+[refs."birefnet-matting@1"]
+sha256 = "745fd1f744ef49e4aa1296b28359a77d59e80be5ab6ba492f545093be212e8dc"
+upstream = "https://huggingface.co/ZhengPeng7/BiRefNet-matting@8f8a4ff740900da6d8115ebff754bb4daae2e4cd"
+settings = "CPU float32, HF birefnet.py + weights ZhengPeng7/BiRefNet-matting@8f8a4ff740900da6d8115ebff754bb4daae2e4cd, 1024x1024 bilinear antialiased, ImageNet normalisation, sigmoid, bicubic antialiased back, astronaut.png, torch 2.14.1+cu130"
+gpu_mean = 1.4e-05  # fp16 against fp32 on this photo: 9.5e-06 / 2.2e-04
+gpu_p99 = 0.00032
+
+[refs."birefnet-portrait@1"]
+sha256 = "9e5ad64d5c41625700c4cabd1f5fe088063c62722c99d2da21229395c6d0053e"
+upstream = "https://huggingface.co/ZhengPeng7/BiRefNet-portrait@e91ff64c3d4c3b10e661db76f05ee45c18e938a8"
+settings = "CPU float32, HF birefnet.py + weights ZhengPeng7/BiRefNet-portrait@e91ff64c3d4c3b10e661db76f05ee45c18e938a8, 1024x1024 bilinear antialiased, ImageNet normalisation, sigmoid, bicubic antialiased back, astronaut.png, torch 2.14.1+cu130"
+gpu_mean = 0.00017  # fp16 against fp32 on this photo: 1.1e-04 / 2.5e-03
+gpu_p99 = 0.0037
 
 [refs."birefnet@1"]
 sha256 = "2a1604c52304dae4e3f67d5aed8f6e9ce2c76121e97b9e8c8130274b291f633d"

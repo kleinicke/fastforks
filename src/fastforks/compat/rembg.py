@@ -10,8 +10,8 @@ cutout = remove(Image.open("photo.jpg"), session=session)  # RGBA PIL image, lik
 The session names of rembg map to fastforks matting models (`SESSIONS`). The default (no `session`) is
 `birefnet-general` (MIT code and weights); rembg's default `bria-rmbg` is non-commercial (RMBG-1.4 weights) and is
 mapped to the RMBG-2.0 weights of BRIA (`rmbg-2.0`, CC-BY-NC-4.0, labelled) only when named. Names of rembg without a
-fastforks model (`silueta`, `isnet-anime`, `birefnet-portrait` / `-dis` / `-hrsod` / `-cod` / `-massive`,
-`u2net_cloth_seg`, `sam`, the cloud sessions) raise `ValueError` with the available names. `FASTFORKS_COMMERCIAL_ONLY=1`
+fastforks model (`silueta`, `isnet-anime`, `birefnet-dis` / `-hrsod` / `-cod` / `-massive`, `u2net_cloth_seg`,
+`sam`, the cloud sessions) raise `ValueError` with the available names. `FASTFORKS_COMMERCIAL_ONLY=1`
 blocks the non-commercial ones as everywhere else.
 
 Differences to rembg: masks come from the fastforks runner (GPU, fp16 where the card says so), not from ONNX
@@ -47,6 +47,7 @@ SESSIONS: dict[str, str] = {
     "birefnet-general": "birefnet",
     "birefnet-general-lite": "birefnet-lite",
     "birefnet-general-fp16": "birefnet",  # the fastforks BiRefNet runs fp16 on CUDA by default
+    "birefnet-portrait": "birefnet-portrait",
     "u2net": "u2net",
     "u2netp": "u2netp",
     "u2net_human_seg": "u2net-human-seg",
@@ -54,6 +55,8 @@ SESSIONS: dict[str, str] = {
     # fastforks models rembg does not ship
     "birefnet": "birefnet",
     "birefnet-lite": "birefnet-lite",
+    "birefnet-matting": "birefnet-matting",
+    "birefnet-hr-matting": "birefnet-hr-matting",
     "ben2": "ben2",
     "inspyrenet": "inspyrenet",
     "inspyrenet-fast": "inspyrenet-fast",

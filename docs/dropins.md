@@ -16,16 +16,19 @@ hint = HEDdetector.from_pretrained("lllyasviel/Annotators")(image, detect_resolu
 `remove` accepts bytes, PIL images and numpy arrays and returns the same type, with `only_mask`, `post_process_mask`,
 `bgcolor`, `putalpha` and `force_return_bytes`. `new_session(name)` maps the rembg session names to fastforks matting
 models. The default is `birefnet-general` (commercial code and weights). Names without a fastforks model (`silueta`,
-`isnet-anime`, the other `birefnet-*` variants, `sam`, cloud sessions) raise `ValueError` listing the available names.
+`isnet-anime`, `birefnet-dis` / `-hrsod` / `-cod` / `-massive`, `sam`, cloud sessions) raise `ValueError` listing the
+available names.
 
 | rembg session | fastforks model | licence |
 |---|---|---|
 | `birefnet-general`, `birefnet-general-fp16` | `birefnet` | commercial |
 | `birefnet-general-lite` | `birefnet-lite` | commercial |
+| `birefnet-portrait` | same model | commercial |
 | `u2net`, `u2netp`, `u2net_human_seg`, `isnet-general-use` | same model | commercial |
 | `bria-rmbg`, `rmbg-2.0` | `rmbg-2.0` | non-commercial (CC-BY-NC), only by name |
 
-Also available by their fastforks names: `ben2`, `inspyrenet`, `inspyrenet-fast`, `isnet`. Differences:
+Also available by their fastforks names: `birefnet-matting`, `birefnet-hr-matting`, `ben2`, `inspyrenet`,
+`inspyrenet-fast`, `isnet`. Differences:
 `alpha_matting=True` and `vitmatte=True` both run ViTMatte on a trimap built from the same thresholds (no pymatting);
 `decontaminate=True` estimates the foreground colours with `MattingResult.foreground` (no pymatting).
 
