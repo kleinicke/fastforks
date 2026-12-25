@@ -5,7 +5,7 @@
 
 `MSCAN`: four stages of multi-scale convolutional attention blocks (a 5 x 5 depthwise conv, then depthwise strip convs
 of 7, 11 and 21 taps, summed and used as attention weights) with conv MLPs; state-dict compatible with mmsegmentation.
-`fold` folds its BatchNorms and layer scales into the convs, `kernels.prepare` puts the folded one on CUDA kernels.
+`fold` folds its BatchNorms and layer scales into the convs, `kernels.prepare` puts it on CUDA kernels.
 """
 
 from __future__ import annotations
@@ -102,9 +102,10 @@ class MSCABlock(nn.Module):
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """`[B, C, H, W]` -> `[B, C, H, W]`."""
         a = self.attn(self.norm1(x))
-        x = a if self.layer_scale_1 is None else x + self.layer_scale_1[:, None, None] * a  # folded: `a` is the sum
-        m = self.mlp(self.norm2(x))
-        return x + (m if self.layer_scale_2 is None else self.layer_scale_2[:, None, None] * m)
+        if self.layer_scale_1 is None or self.layer_scale_2 is None:  # folded: `a` is the sum
+            return a + self.mlp(self.norm2(a))
+        x = torch.addcmul(x, a, self.layer_scale_1[:, None, None])
+        return torch.addcmul(x, self.mlp(self.norm2(x)), self.layer_scale_2[:, None, None])
 
 
 class StemConv(nn.Module):

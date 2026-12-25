@@ -1,4 +1,4 @@
-"""A folded MSCAN on CUDA kernels: its depthwise convs as direct NHWC kernels, GELUs and residuals inside the convs."""
+"""An MSCAN on CUDA kernels: its depthwise convs as direct NHWC kernels, GELUs and residuals inside the convs."""
 
 from __future__ import annotations
 

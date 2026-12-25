@@ -1,7 +1,8 @@
 """GeoCalib runners: the vendored network and its Levenberg-Marquardt camera fit.
 
-The network (`net/geocalib.py`): SegNeXt's MSCAN encoder (`shared.mscan`, folded), light Hamburger up / latitude heads;
-the fit: `net/lm_optimizer.py`.
+The network (`net/geocalib.py`): SegNeXt's MSCAN encoder (`shared.mscan`), light Hamburger up / latitude heads; the
+fit: `net/lm_optimizer.py`. The encoder is not folded: its folded biases and scales, rounded to fp16, would move the
+focal length by 0.06 instead of 0.02 %.
 
 Pre-processing as upstream `GeoCalib.calibrate`: the shorter side resized to `resize` (kornia: Gaussian antialiasing
 blur, then bilinear), the result centre-cropped to multiples of `edge`; the fitted camera is mapped back to the input
@@ -34,7 +35,6 @@ from fastforks.calibration._runner import Forward, Runner
 from fastforks.kernels import cudnn_hacc, pinhole_fit
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
-from fastforks.shared.mscan import fold
 
 from . import fused_net
 from .host import resize_taps
@@ -83,11 +83,10 @@ def _no_uncertainty(self: torch.nn.Module, *_: object, **__: object) -> dict[str
 
 
 def build(ctx: Context) -> GeoCalib:
-    """The upstream network on the CPU in float32 with the variant's weights, folded, and fixed NMF bases (seed 0)."""
+    """The upstream network on the CPU in float32 with the variant's weights and fixed NMF bases (seed 0)."""
     net = GeoCalib(camera_model=ctx.params.camera_model)
     state = {k.replace(".dwconv.dwconv.", ".dwconv."): v for k, v in ctx.state_dict(key="model").items()}
     load_strict(net, state, f"{ctx.variant.ref} checkpoint")
-    fold(net.backbone)
     gen = torch.Generator().manual_seed(0)
     for ham in _hamburgers(net):  # upstream call order
         ham.bases = F.normalize(torch.rand(ham.bases.shape, generator=gen), dim=1)
