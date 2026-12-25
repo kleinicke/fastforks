@@ -15,8 +15,8 @@
 
 __device__ __forceinline__ float act_f(float v, int act) {
     switch (act) {
-        case 1: return fmaxf(v, 0.f);
-        case 2: return fminf(fmaxf(v, 0.f), 6.f);
+        case 1: return v < 0.f ? 0.f : v;  // NaN stays NaN
+        case 2: return v < 0.f ? 0.f : v > 6.f ? 6.f : v;
         case 3: return v / (1.f + __expf(-v));
         case 4: return v * fminf(fmaxf(v + 3.f, 0.f), 6.f) * (1.f / 6.f);
         case 5: return 0.5f * v * (1.f + erff(v * 0.70710678118654752f));

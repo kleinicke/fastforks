@@ -112,6 +112,20 @@ def test_activations(act: int, groups: int) -> None:
     torch.testing.assert_close(got.float(), want, rtol=2e-3, atol=1e-2 if groups == 1 else 2e-3)
 
 
+@pytest.mark.parametrize("act", [a for a in ACTS if a])
+def test_activations_keep_nan(act: int) -> None:
+    """An overflow stays visible: fmaxf(NaN, 0) is 0."""
+    x = torch.ones(1, 64, 9, 9, device="cuda", dtype=torch.half).contiguous(memory_format=CL)
+    x[0, :, 4, 4] = torch.nan
+    want = F.max_pool2d(x[:, :1].isnan().float(), 3, 1, 1).bool()
+    w = torch.full((64, 64, 3, 3), 1e-3, device="cuda", dtype=torch.half).contiguous(memory_format=CL)
+    got = [conv_ops.conv_fused(x, w, None, None, (1, 1), (1, 1), act)]
+    if act != conv_ops.MISH:
+        got.append(conv_ops.dwconv(x, w[:, 0].permute(1, 2, 0).contiguous(), None, (1, 1), (1, 1), act))
+    for y in got:
+        assert torch.equal(y.isnan(), want.expand_as(y))
+
+
 @pytest.mark.parametrize(("k", "n", "rows"), [(60, 60, 600), (180, 360, 300), (360, 180, 300), (64, 40, 7000)])
 def test_linear_terms_are_exact_on_integers(k: int, n: int, rows: int) -> None:
     """The residual and the factors of `linear`, also where two rows of 8 i + 4 channels are one aligned row."""

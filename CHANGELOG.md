@@ -91,6 +91,7 @@
 - PatchmatchNet is 19 to 22 % faster in `kernels` mode, with 13 % less memory at 2 views.
 - Multi-view models keep 8-bit photos as uint8 on the GPU: about 100 MB less per 12-megapixel photo.
 - `multiview.video_scene` gives LingBot-Map the whole video in one call instead of windows of 24 keyframes: less drift (camera error 15.5 -> 6.4 and 4.0 -> 2.9 cm on two TUM videos) for more memory (6.3 -> 12.3 and 5.5 -> 8.1 GB). `window=24` brings the windows back.
+- Fused convolutions in `kernels` mode no longer turn NaN into 0 in their ReLU or ReLU6: an overflow or a NaN input now shows in the output instead of giving a clean-looking wrong result. Same speed.
 - Removed the 0.1.1 names that warned until 2026-12-15:
   - `load(model, options={...})`: pass options as keywords, `load(model, iters=16)`; `load(..., labels=)` is
     `class_names=`.

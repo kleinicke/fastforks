@@ -60,7 +60,7 @@ DEVICE void put(EpiArgs const& e, long long image, const int (&at)[3], int n, fl
     if (__builtin_expect(e.after, 0)) {
         plus(e.res + p * K + k);
 #pragma unroll
-        for (int i = 0; i < V; ++i) u[i] = fmaxf(u[i], 0.f);
+        for (int i = 0; i < V; ++i) u[i] = relu(u[i]);
     }
     if constexpr (V == 8) put8(e.y + p * e.ldy + k, pack(u));
     else e.y[p * e.ldy + k] = __float2half(u[0]);

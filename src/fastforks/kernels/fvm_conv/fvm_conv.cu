@@ -38,7 +38,7 @@ DEVICE void store(EpiArgs const& a, long long p, int n, int N, float (&v)[8]) {
     if (after) {
         add(v, at8(a.res + p * N + n));
 #pragma unroll
-        for (int k = 0; k < 8; ++k) v[k] = fmaxf(v[k], 0.f);
+        for (int k = 0; k < 8; ++k) v[k] = relu(v[k]);
     }
     uint4 out = pack(v);
     put8(a.y + p * a.ldy + n, out);
@@ -96,7 +96,7 @@ __global__ void epilogue_k(Epilogue const e) {
     if (!More || e.act < LEAKY) activate(v, e.act);
 #pragma unroll
     for (int k = 0; k < V; ++k) {
-        if (e.after) v[k] = fmaxf(v[k] + __half2float(r[k]), 0.f);
+        if (e.after) v[k] = relu(v[k] + __half2float(r[k]));
         if (More) v[k] = e.act == MISHED ? mish(v[k]) : e.act == LEAKY ? fmaxf(v[k], v[k] * e.gain) : fmaf(v[k], e.gain, e.offset);
         h[k] = __float2half(More && e.times ? v[k] * __half2float(t[k]) : v[k]);
     }

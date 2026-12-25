@@ -184,7 +184,7 @@ struct Brick {
                 if (__builtin_expect(p.after, 0)) {
                     residual();
 #pragma unroll
-                    for (int i = 0; i < TN; ++i) acc[i] = fmaxf(acc[i], 0.f);
+                    for (int i = 0; i < TN; ++i) acc[i] = relu(acc[i]);
                 }
 #pragma unroll
                 for (int i = 0; i < TN / 2; ++i) out[i] = __floats2half2_rn(acc[2 * i], acc[2 * i + 1]);

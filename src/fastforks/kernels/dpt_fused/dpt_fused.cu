@@ -210,7 +210,7 @@ __global__ void head_dot_k(const __half* __restrict__ x, long long P, int C, con
 #pragma unroll
         for (int t = 0; t < 8; ++t) acc += __half2float(h[t]) * __ldg(w + c8 * 8 + t);
     }
-    out[p] = fmaxf(acc, 0.f);
+    out[p] = relu(acc);
 }
 
 extern "C" int dpt_head_dot(const void* x, long long P, int C, const float* w, float b, void* out, void* stream) {

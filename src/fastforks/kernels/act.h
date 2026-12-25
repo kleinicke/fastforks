@@ -4,6 +4,25 @@
 
 #define DEVICE __device__ __forceinline__
 
+// NaN stays NaN, as in PyTorch: fmaxf(NaN, 0) is 0, which hides an overflow
+DEVICE float relu(float v) {
+#if __CUDA_ARCH__ >= 800  // one instruction, as fmaxf
+    asm("max.NaN.f32 %0, %0, 0f00000000;" : "+f"(v));
+    return v;
+#else
+    return v < 0.f ? 0.f : v;
+#endif
+}
+DEVICE float relu(float v, float top) {
+    v = relu(v);
+#if __CUDA_ARCH__ >= 800
+    asm("min.NaN.f32 %0, %0, %1;" : "+f"(v) : "f"(top));
+    return v;
+#else
+    return v > top ? top : v;
+#endif
+}
+
 // 1 / (1 + exp(-v)), without the rare cases of expf and of a division: a quarter of their instructions, exact to 2 ulp.
 DEVICE float sigmoid(float v) {
     float e, r;
@@ -20,7 +39,7 @@ DEVICE void activate(float (&v)[N], int act) {
     if (__builtin_expect(act <= 2, 1)) {
         const float top = act == 1 ? INFINITY : 6.f;
 #pragma unroll
-        for (int k = 0; k < N; ++k) v[k] = fminf(fmaxf(v[k], 0.f), top);
+        for (int k = 0; k < N; ++k) v[k] = relu(v[k], top);
     } else if (act == 5 || act == 6) {  // v * sigmoid(v * polynomial(v^2)): exact for the tanh form, to 3e-6 for the normal distribution's integral
         const bool tanh = act == 6;
         const float c0 = tanh ? 1.5957691216f : 1.59565466f, c1 = tanh ? .0713548163f : .0729387152f;
