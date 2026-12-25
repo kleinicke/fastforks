@@ -14,11 +14,11 @@ class Params:
         resize: Test-time resize rule (`fastforks.shared.seg_size.target_size`), `["mmseg", 99999999, 512]`.
         crop: Sliding-window crop side.
         stride: Sliding-window stride.
-        cuda_graphs: Replay the ViT-S kernels patch logits for a repeated single full crop.
+        cuda_graphs: Replay the ViT from a CUDA graph where that is faster (kernels).
     """
 
     arch: str
     resize: tuple[str, int, int]
     crop: int
     stride: int
-    cuda_graphs: bool = False
+    cuda_graphs: bool = True
