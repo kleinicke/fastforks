@@ -133,6 +133,9 @@ def reference(card: Card, variant: Variant) -> tuple[torch.nn.Module, str, str]:
         )
         net, version = _Logits(hf), transformers.__version__
         lib = "transformers"
+    elif variant.id == "freepik-nsfw-eva02-base":  # its transformers config is a plain wrapper of this timm call
+        rev = (variant.weights[0].url or "").split("/resolve/")[1].split("/")[0]
+        net, version = _timm(f"hf-hub:Freepik/nsfw_image_detector@{rev}"), _version("timm")
     elif lib == "torchvision":
         net, version = _torchvision(arch, variant.weights[0].url or ""), torchvision.__version__
     else:

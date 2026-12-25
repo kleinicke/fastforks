@@ -34,6 +34,7 @@ from fastforks._core.errors import (
     WeightsError,
     install_hint,
 )
+from fastforks._core.labels import label_set
 from fastforks._core.lazy import import_torchvision
 from fastforks._core.runner import Runner
 from fastforks._optimize import optimize
@@ -186,11 +187,15 @@ def _build_twin(ctx: Context, index: int, kwargs: dict[str, Any]) -> torch.nn.Mo
 
 
 def own_classes(ctx: Context) -> int | None:
-    """Number of classes of the user's own weights (`load(weights=)`), read from their classifier head.
+    """Number of classes where the head is not `arch`'s: a variant's own label set, or the user's weights.
 
-    None without own weights, or where the file has no head under the library's name.
+    None for the library's own head, or where the file has no head under the library's name.
     """
     library = getattr(ctx.params, "library", None)
+    if ctx.user_weights is None and library == "timm" and (labels := ctx.variant.output_info.get("label_set")):
+        cfg = timm().get_pretrained_cfg(ctx.params.arch)
+        n = len(label_set(labels))
+        return n if cfg and cfg.num_classes not in {0, n} else None  # 0: the family adds the head itself
     if ctx.user_weights is None or library not in {"timm", "torchvision"}:
         return None
     if library == "timm":
@@ -213,7 +218,7 @@ def build(ctx: Context, index: int = 0, **kwargs: Any) -> torch.nn.Module:  # no
 
     The core reads the file and timm loads that state dict (`pretrained_cfg_overlay={"state_dict": ...}`), so its
     checkpoint filter (e.g. position embedding resampling for another `img_size`) applies exactly as for
-    `timm.create_model(pretrained=True)`. The head has as many classes as the user's own weights.
+    `timm.create_model(pretrained=True)`. The head has as many classes as `own_classes` says.
 
     Raises:
         MissingDependencyError: The library is not installed.
@@ -276,7 +281,8 @@ def skeleton(ctx: Context) -> torch.nn.Module:
     """
     p = ctx.params
     if p.library == "timm":
-        return timm().create_model(p.arch, pretrained=False).eval()
+        n = own_classes(ctx)
+        return timm().create_model(p.arch, pretrained=False, **({} if n is None else {"num_classes": n})).eval()
     if p.library == "torchvision":
         return torchvision().models.get_model(p.arch, weights=None).eval()
     msg = f"{ctx.card.family}: unknown library {p.library!r} (timm, torchvision)"

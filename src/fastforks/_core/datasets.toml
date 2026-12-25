@@ -461,6 +461,12 @@ licence = "not stated"  # Falconsai/nsfw_image_detection card: "a proprietary da
 commercial = "unclear"
 url = "https://huggingface.co/Falconsai/nsfw_image_detection/blob/96cb0d0342c7afb80cab76ecc58b265fa44da256/README.md"
 
+[freepik-nsfw]
+name = "Freepik NSFW data (100 000 synthetically labelled images, four levels)"
+licence = "not stated"  # Freepik/nsfw_image_detector card
+commercial = "unclear"
+url = "https://huggingface.co/Freepik/nsfw_image_detector/blob/15b85477e4fd2000db76ae9aae0f89a72f95e2e3/README.md"
+
 [atr]
 name = "ATR human parsing dataset (18 clothes / body-part classes; SegFormer-B2 clothes: Hugging Face mirror mattmdjaga/human_parsing_dataset)"
 licence = "not stated"  # the README only asks for a citation "for acadamic and commercial research"; no licence

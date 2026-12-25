@@ -8,7 +8,17 @@ cpu_atol = 0.002
 gpu_mean = 0.02
 gpu_p99 = 0.08
 
+[refs."eva02_base_patch14_448.mim_in22k_ft_in22k_in1k@1"]
+sha256 = "c388879903b3efdcc72546d9c35c08d3618825256f3f38f52f0c92d0f7061aab"
+upstream = "https://github.com/huggingface/pytorch-image-models@0df212b369a5385b16dfe513d5143a7311ea1ddc"
+settings = "CPU float32, timm 1.0.30, torch 2.14.1+cu130"
+
 [refs."eva02_large_patch14_448.mim_m38m_ft_in22k_in1k@1"]
 sha256 = "fa0ada7cf448e01752df362f189598477a1d56175f934f7c39b6aff5f582d014"
+upstream = "https://github.com/huggingface/pytorch-image-models@0df212b369a5385b16dfe513d5143a7311ea1ddc"
+settings = "CPU float32, timm 1.0.30, torch 2.14.1+cu130"
+
+[refs."freepik-nsfw-eva02-base@1"]
+sha256 = "991cdbec2ba76ac65b6200ffb9a7a7aefebfd9e3c941b921adbb833e334bd835"
 upstream = "https://github.com/huggingface/pytorch-image-models@0df212b369a5385b16dfe513d5143a7311ea1ddc"
 settings = "CPU float32, timm 1.0.30, torch 2.14.1+cu130"

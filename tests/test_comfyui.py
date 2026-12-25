@@ -1581,7 +1581,7 @@ def test_node_model_lists(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     assert {"sam2.1-hiera-small", "clipseg", "sam3"} <= ids(nodes.Segment)  # points / boxes; text
     tagger = {"wd-vit-tagger-v3", "wd-convnext-tagger-v3", "wd-vit-large-tagger-v3", "wd-eva02-large-tagger-v3"}
     assert ids(nodes.Tag) == tagger
-    assert ids(nodes.NsfwCheck) == {"falconsai-nsfw-vit"}
+    assert ids(nodes.NsfwCheck) == {"falconsai-nsfw-vit", "freepik-nsfw-eva02-base"}
     assert ids(nodes.Parse) == {"segformer-b2-clothes", "segformer-b5-face-parsing"}  # not in fastforks-commercial
     assert "segnext-mscan-t-ade20k" in ids(nodes.SemanticSegment)
     assert "segformer-b2-clothes" in ids(nodes.SemanticSegment)
@@ -2218,7 +2218,13 @@ def test_downloads_show_a_progress_bar_and_stop_on_cancel(
 # The models no node lists, each with the reason (all others must be in some dropdown).
 NOT_IN_A_NODE = {
     **dict.fromkeys(
-        ("depthsplat-small-re10k", "mvsplat-re10k", "resplat-base-re10k", "resplat-small-dl3dv"),
+        (
+            "depthsplat-small-dl3dv",
+            "depthsplat-small-re10k",
+            "mvsplat-re10k",
+            "resplat-base-re10k",
+            "resplat-small-dl3dv",
+        ),
         "feed-forward splatting: needs known cameras and a depth range, the scene nodes take only images",
     ),
     **dict.fromkeys(

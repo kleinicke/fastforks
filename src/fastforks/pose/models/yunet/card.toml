@@ -2,7 +2,7 @@ schema = 2
 name = "YuNet"
 summary = "YuNet (Wu et al., Machine Intelligence Research 2023): a 75k-parameter anchor-free face detector with five facial landmarks, the network behind libfacedetection and OpenCV's `FaceDetectorYN` (OpenCV Zoo `face_detection_yunet`). Depthwise-separable backbone, a tiny top-down FPN and per-cell class / objectness / box / landmark heads on the stride 8 / 16 / 32 maps. Takes the whole image at its own size (padded to multiples of 32, as upstream's WIDER FACE evaluation); vendored from libfacedetection.train's PyTorch code. The portable `module()` maps the image to the raw head maps (decoding and NMS stay outside)."
 tier = "stable"
-limitations = ["module() exports the raw per-level head maps; decoding and NMS remain outside the exported graph.", "No per-landmark confidence: keypoint_scores repeats the face score.", "The image is not resized: faces much smaller than about 10 px are missed; large photos cost time in proportion to their pixels."]
+limitations = ["module() exports the raw per-level head maps; decoding and NMS remain outside the exported graph.", "No per-landmark confidence: keypoint_scores repeats the face score.", "The image is not resized: faces much smaller than about 10 px are missed; large photos cost time in proportion to their pixels. It was trained on faces up to about 300 px: shrink close-up photos to about 1024 px."]
 outputs = ["keypoints", "keypoint_scores", "boxes", "scores"]
 uses = ["cspnext", "cuda_graphs", "mlx_port", "mlx_wrap"]  # fastforks.shared modules this family imports
 

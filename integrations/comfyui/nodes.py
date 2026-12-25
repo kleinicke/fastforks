@@ -1714,9 +1714,12 @@ class Tag(_Node):
 
 
 class NsfwCheck(_Node):
-    """Normal / nsfw classification (Falconsai NSFW ViT)."""
+    """Normal / nsfw classification (Falconsai NSFW ViT, Freepik's EVA-02 with four levels)."""
 
-    DESCRIPTION = "The class per image (normal / nsfw, one line each) and the highest nsfw probability of the batch."
+    DESCRIPTION = (
+        "The class per image (normal / nsfw, or neutral / low / medium / high; one line each) and the highest nsfw "
+        "probability of the batch (medium and high count as nsfw)."
+    )
     RETURN_TYPES = ("STRING", "FLOAT")
     RETURN_NAMES = ("label", "nsfw_score")
     TASK = "classification"
@@ -1725,7 +1728,7 @@ class NsfwCheck(_Node):
     @classmethod
     def lists(cls, mid: str) -> bool:
         """Normal / nsfw classifiers."""
-        return fastforks.model_card(mid).output_info.get("label_set") == "nsfw-2"
+        return fastforks.model_card(mid).output_info.get("label_set") in {"nsfw-2", "nsfw-4"}
 
     @classmethod
     def INPUT_TYPES(cls) -> dict[str, Any]:  # noqa: N802 - ComfyUI's name
@@ -1740,7 +1743,8 @@ class NsfwCheck(_Node):
         names = cast("tuple[str, ...]", m.class_names)  # ty: ignore[unresolved-attribute]
         probs = torch.stack(each_result(image, m, batch_size, lambda r, k: at(r.probs, k))).float().cpu()  # read once
         labels = "\n".join(names[int(p.argmax())] for p in probs)
-        return labels, max(float(p[names.index("nsfw")]) for p in probs)
+        explicit = [i for i, name in enumerate(names) if name in {"nsfw", "medium", "high"}]
+        return labels, float(probs[:, explicit].sum(-1).max())
 
 
 _PX = "in pixels of the first frame"
