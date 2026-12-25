@@ -602,12 +602,11 @@ model = stereo.load("igev-stereo-sceneflow", weights="runs/igev_finetuned.pth") 
   them, and a missing or unreadable file (another format, empty, truncated) a `WeightsError` naming it. Floating-point
   tensors in another precision than the original (e.g. a float32 fine-tune of Depth Pro's float16 checkpoint) are
   cast to the model's.
-- `class_names=` (classification): `classification.load("resnet50", weights="ft.pth", class_names=my_1000_names)` names
-  the classes of a fine-tuned head (a list of non-empty strings, in logit order, one per logit: 1000 for `resnet50`, else
-  `OptionsError`, checked before loading; the head size is the family's, fixed).
-  Only the names change (`result.class_names`, `top()`); the input handling and what the logits mean stay the
-  family's. Fine-tunes with another number of classes do not load (the head shape is checked): build that model in
-  timm / torchvision with your head and speed it up with [`fastforks.patch`](#patching-your-own-timm--torchvision--transformers-model).
+- `class_names=` (classification): `classification.load("resnet50", weights="ft.pth", class_names=["cat", "dog"])` loads
+  your fine-tune: the `state_dict` file of the timm (or torchvision, as the card says) network of that name with any
+  number of classes. `class_names` names them (a list of non-empty strings, in logit order, one per logit of the head,
+  else `OptionsError`); without it they are `"0"`, `"1"`, ... The input handling stays the family's. The document,
+  NSFW and tagger families keep their own head size.
 - `FASTFORKS_WEIGHTS_PATH`: directories (`os.pathsep`-separated) holding the original files as
   `<dir>/<family>/<file>` or `<dir>/<file>` (e.g. a shared network drive); they are used in place and hash-checked,
   a copy that does not match is skipped.

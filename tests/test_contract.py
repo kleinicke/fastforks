@@ -15,6 +15,7 @@ from fastforks._core import mps, registry
 from fastforks._core.model import check_options, model_card
 from fastforks.classification._runner import Runner as ClassificationRunner
 from fastforks.detection._api import DetectionModel
+from fastforks.shared import libnet
 
 
 def test_every_contract_resolves_without_weights():
@@ -168,6 +169,26 @@ def test_class_names_rename_the_classes(monkeypatch):
     r = m(torch.rand(3, 64, 64))
     assert r.class_names[7] == "c7"
     assert r.top(1)[0][0] == "c7"
+
+
+@pytest.mark.slow  # ~2 s: builds and folds a network twice
+@pytest.mark.parametrize("ref", ["resnet18.tv_in1k", "repvit_m0_9.dist_450e_in1k"])  # torchvision, timm
+def test_own_weights_with_another_number_of_classes(ref, tmp_path):
+    card, v = registry.resolve("classification", ref)
+    p = {**card.params, **v.params}
+    new = libnet.timm().create_model if p["library"] == "timm" else libnet.torchvision().models.get_model
+    net = new(p["arch"], num_classes=10).eval()
+    torch.save(net.state_dict(), file := tmp_path / "ft.pth")
+    m = classification.load(ref, mode="portable", device="cpu", weights=file)
+    assert m.class_names == tuple("0123456789")
+    assert m(torch.rand(3, 256, 256)).logits.shape == (10,)
+    x = torch.randn(2, 3, 224, 224)
+    with torch.no_grad():
+        torch.testing.assert_close(m._runner(x)["logits"], net(x), rtol=1e-3, atol=1e-4)
+    names = [f"c{i}" for i in range(10)]
+    assert classification.load(ref, mode="portable", device="cpu", weights=file, class_names=names).id2label[9] == "c9"
+    with pytest.raises(OptionsError, match="class_names has 9 names, the classifier head has 10 classes"):
+        classification.load(ref, mode="portable", device="cpu", weights=file, class_names=names[:9])
 
 
 class _Two(torch.nn.Module):
