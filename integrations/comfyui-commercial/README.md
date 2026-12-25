@@ -123,7 +123,7 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - EfficientNet: `efficientnet_b0.tv_in1k`, `efficientnet_b4.tv_in1k`
   - EfficientNetV2: `efficientnet_v2_s.tv_in1k`
   - EfficientViT (MIT): `efficientvit_b2.r288_in1k`
-  - EVA-02: `eva02_large_patch14_448.mim_m38m_ft_in22k_in1k`
+  - EVA-02: `eva02_base_patch14_448.mim_in22k_ft_in22k_in1k`, `eva02_large_patch14_448.mim_m38m_ft_in22k_in1k`, `freepik-nsfw-eva02-base`
   - Falconsai NSFW ViT: `falconsai-nsfw-vit`
   - FastViT: `fastvit_sa24.apple_dist_in1k`, `fastvit_t12.apple_dist_in1k`, `fastvit_t8.apple_dist_in1k`
   - FocalNet: `focalnet_base_lrf.ms_in1k`, `focalnet_base_srf.ms_in1k`, `focalnet_small_lrf.ms_in1k`, `focalnet_small_srf.ms_in1k`, `focalnet_tiny_lrf.ms_in1k`, `focalnet_tiny_srf.ms_in1k`
@@ -151,6 +151,7 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - WD Tagger v3: `wd-convnext-tagger-v3`, `wd-eva02-large-tagger-v3`, `wd-vit-large-tagger-v3`, `wd-vit-tagger-v3`
 - **NSFW check**:
   - Falconsai NSFW ViT: `falconsai-nsfw-vit`
+  - EVA-02: `freepik-nsfw-eva02-base`
 - **Semantic segmentation**:
   - BiSeNet face parsing: `bisenet-face-parsing`
   - mmseg CNN classics: `deeplabv3-r101-d8-ade20k`, `deeplabv3plus-r101-d8-ade20k`, `fcn-r101-d8-ade20k`, `hrnet-w48-fcn-ade20k`, `pspnet-r101-d8-ade20k`
@@ -218,7 +219,7 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
 - **Restore faces (GFPGAN / CodeFormer)**:
   - GFPGAN: `gfpgan-v1.4`
 - **Vision language**:
-  - Florence-2: `florence-2-base`
+  - Florence-2: `florence-2-base`, `florence-2-base-ft`, `florence-2-large`, `florence-2-large-ft`
 - **Camera calibration**:
   - AnyCalib: `anycalib-pinhole`
   - GeoCalib: `geocalib-pinhole`

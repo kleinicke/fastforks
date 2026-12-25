@@ -1125,7 +1125,7 @@ CPU, float32: max |diff| <= 0.001 vs the original. GPU, float16 (the default), p
 
 - module() exports the raw per-level head maps; decoding and NMS remain outside the exported graph.
 - No per-landmark confidence: keypoint_scores repeats the face score.
-- The image is not resized: faces much smaller than about 10 px are missed; large photos cost time in proportion to their pixels.
+- The image is not resized: faces much smaller than about 10 px are missed; large photos cost time in proportion to their pixels. It was trained on faces up to about 300 px: shrink close-up photos to about 1024 px.
 
 </details>
 

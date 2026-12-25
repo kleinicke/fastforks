@@ -175,7 +175,7 @@ Depth in metres: `da3metric-large` needs the focal length (`intrinsics=`), `dept
 
 ## Classification
 
-103 models; size 224x224.
+105 models; size 224x224.
 
 Best at their speed, fastest first:
 
@@ -288,6 +288,8 @@ Other labels: `wd-*-tagger-v3` (tags of drawings), `falconsai-nsfw-vit`, `pplcne
 | [`vit_so400m_patch14_siglip_378`](models/classification.md#siglip-fine-tuned) | yes | 90.0 | 25.8 (224x224) | 13.6 | 13.1 | 2.0x vs original (224x224) | 889 |
 | [`eva02_large_patch14_448`](models/classification.md#eva-02) | yes | 90.5 | 32.1 (224x224) | 18.2 | 14.1 | 2.3x vs original (224x224) | 652 |
 | [`wd-eva02-large-tagger-v3`](models/classification.md#wd-tagger-v3) | yes | – | – | 18.3 | 14.1 (448x448) | 1.3x vs portable | 687 |
+| [`eva02_base_patch14_448`](models/classification.md#eva-02) | yes | – | – | – | – | – | – |
+| [`freepik-nsfw-eva02-base`](models/classification.md#eva-02) | yes | – | – | – | – | – | – |
 
 ## Segmentation
 
@@ -521,11 +523,14 @@ Best at their speed, fastest first:
 
 ## Vision language
 
-1 models; size 480x640.
+4 models; size 480x640.
 
 | model | commercial use | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
 |---|---|---|---|---|---|---|
 | [`florence-2-base`](models/vision_language.md#florence-2) | yes | 99.0 (480x640) | 99.5 | 58.1 | 1.7x vs original (480x640) | 787 |
+| [`florence-2-base-ft`](models/vision_language.md#florence-2) | yes | – | – | – | – | – |
+| [`florence-2-large`](models/vision_language.md#florence-2) | yes | – | – | – | – | – |
+| [`florence-2-large-ft`](models/vision_language.md#florence-2) | yes | – | – | – | – | – |
 
 ## Pose
 
@@ -714,7 +719,7 @@ Best at their speed, fastest first:
 
 ## Multiview
 
-15 models. Depth uses eight 512 x 640 images per scene. TripoSR uses one 512 x 512 image.
+16 models. Depth uses eight 512 x 640 images per scene. TripoSR uses one 512 x 512 image.
 
 Best at their speed, fastest first:
 
@@ -740,6 +745,7 @@ Best at their speed, fastest first:
 | [`pi3x`](models/multiview.md#pi3x) | no | 0.0113 | 1389.3 (8x512x640) | 1334.1 | 545.7 | 2.5x vs original (8x512x640) | 3183 |
 | [`resplat-base-re10k`](models/multiview.md#resplat) | no | 0.1395 | 2834.0 (8x512x640) | 2418.7 | 1074.4 | 2.6x vs original (8x512x640) | 4369 |
 | [`loopmap`](models/multiview.md#loopmap) | no | 0.0052 | 2878.0 (8x512x640) | 2560.5 | 1205.2 | 2.4x vs original (8x512x640) | 2585 |
+| [`depthsplat-small-dl3dv`](models/multiview.md#depthsplat) | yes | – | – | – | – | – | – |
 
 ## Flow
 
