@@ -1,28 +1,64 @@
-"""RoMa v2 kernels (`romav2_kernels.cu`): the refiners' local correlation.
+"""RoMa v1 and v2 kernels (`romav2_kernels.cu`): the refiners' inputs with their local correlation.
 
 Local correlation without the sampled window tensor: one warp per pixel (blockDim 256 = 8 pixels), the (2R+2)^2 fp32
 dot products of the integer window around the warped position, combined with the shared bilinear weights (zeros
-outside, as `grid_sample`). Entry points for the two refiners that correlate: C = 192, radius 3 and C = 48, radius 1.
+outside, as `grid_sample`). `refiner_input` also writes the two feature maps of a refiner's input in that pass.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING
+
+import torch
 
 from fastforks._core.kernels import cubin_library
-
-if TYPE_CHECKING:
-    import torch
 
 PIXELS_PER_BLOCK = 8
 LOCAL_CORR = {(192, 3): "romav2_local_corr_c192_r3", (48, 1): "romav2_local_corr_c48_r1"}  # (C, radius) -> kernel
 
 # p: pointer, i: int32, l: int64, f: float32 (must match the extern "C" kernels in romav2_kernels.cu)
 ROMA_CORR = {(c, r): f"roma_local_corr_c{c}_r{r}" for c, r in ((512, 7), (512, 3), (256, 2))}
-SIGNATURES = dict.fromkeys((*LOCAL_CORR.values(), *ROMA_CORR.values()), "ppppiiif")
+REFINER_INPUT = {(c, r): f"refiner_input_c{c}_r{r}" for c, r in (*LOCAL_CORR, *ROMA_CORR)}
+SIGNATURES = (
+    dict.fromkeys((*LOCAL_CORR.values(), *ROMA_CORR.values()), "ppppiiif")
+    | dict.fromkeys(REFINER_INPUT.values(), "ppppiiiiif")
+    | {"refiner_sample": "ppppiiiii"}
+)
 
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
+
+
+def refiner_input(  # noqa: PLR0913, PLR0917 - a refiner's input
+    left: torch.Tensor, right: torch.Tensor, warp: torch.Tensor, emb: torch.Tensor, radius: int | None, width: int
+) -> torch.Tensor:
+    """A refiner's fp16 input `[B, width, H, W]` (channels-last) in one pass, without fp32 maps.
+
+    `left`, `right` sampled at `warp` (bilinear, zeros outside), `emb`, the correlation window of `radius`, zeros.
+    `left`, `right`: fp16 `[B, H, W, C]`; `warp`: fp32 `[B, H, W, 2]`; `emb`: `[B, E, H, W]`; `width`: even (the
+    windowed kernels write two channels at once).
+    """
+    b, h, w, c = left.shape
+    window = 2 * c + emb.shape[1]
+    out = torch.empty((b, width, h, w), dtype=torch.float16, device=left.device, memory_format=torch.channels_last)
+    out[:, 2 * c : window] = emb
+    end = window + ((2 * radius + 1) ** 2 if radius else 0)
+    if end < width:
+        out[:, end:] = 0
+    warp, k = warp.contiguous(), load(left.device)
+    if radius:
+        maps = left.contiguous(), right.contiguous()
+        grid = (-(-b * h * w // PIXELS_PER_BLOCK), 1, 1)
+        k.launch(REFINER_INPUT[c, radius], grid, (256, 1, 1), *maps, warp, out, b, h, w, width, window, 1 / c**0.5)
+        return out
+    step = left.stride(2)  # a map may be the first channels of a wider one
+    dense = (h * w * step, w * step, step, 1)
+    if any(x.stride()[b == 1 :] != dense[b == 1 :] for x in (left, right)):
+        left, right, step = left.contiguous(), right.contiguous(), c
+    rows = 512 // c  # pixels per block, one thread per channel
+    k.launch(
+        "refiner_sample", (-(-b * h * w // rows), 1, 1), (c, rows, 1), left, right, warp, out, b, h, w, step, width
+    )
+    return out
 
 
 def correlate_roma1(

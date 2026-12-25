@@ -1152,7 +1152,7 @@ Commercial use: yes.
 - Training data: Mixture of synthetic and real point-map datasets ("mixdata") per the PointDiT paper; the DINOv3 encoder: LVD-1689M (not released)
 - Licence note: The PointDiT code and weights are Apache-2.0; the frozen DINOv3 ViT-B/16 and ViT-L/16 encoders are under the DINOv3 License (Meta: attribution and conditions apply; gated on Hugging Face); read it before commercial use.
 - Options: `stream` = False (speed only), `tokens` = 1024 (>= 1), `steps` = 3 (>= 1)
-- Kernel libraries: `flash_hacc`, `dpt_fused`, `vit_gemm`, `torch_ln` (linux:sm_120), `torch_resize`, `pointdit_norm`
+- Kernel libraries: `flash_hacc`, `dpt_fused`, `vit_gemm`, `torch_ln`, `torch_resize`, `pointdit_norm`
 - Variants: `pointdit-b-512`, `pointdit-l-512`
 - Outputs: points, depth; kind: `affine_invariant`
 - Input size: any H x W >= 1, resized or padded inside the model

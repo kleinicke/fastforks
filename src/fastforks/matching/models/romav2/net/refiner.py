@@ -149,6 +149,39 @@ class ConvRefiner(nn.Module):
             out[:, i : i + rows] = self.proj(f[:, i : i + rows].float())
         return out
 
+    def _input(
+        self, f_A: torch.Tensor, f_B: torch.Tensor, warp: torch.Tensor, emb: torch.Tensor, scale_factor: torch.Tensor
+    ) -> torch.Tensor:  # fastforks: a method of its own
+        """The blocks' input: both maps, the displacement embedding and the correlation window."""
+        B, H_A, W_A, _ = f_A.shape
+        with torch.no_grad():
+            f_BA = bhwc_grid_sample(f_B.to(warp.dtype), warp, mode=self.cfg.grid_sample_mode, align_corners=False)
+        # Corr in other means take a kxk grid around the predicted coordinate in other image
+        f_A_bdhw = f_A.permute(0, 3, 1, 2)
+        f_BA_bdhw = f_BA.permute(0, 3, 1, 2)
+        parts = [f_A_bdhw, f_BA_bdhw, emb]
+        if self.cfg.local_corr_radius is not None and self.correlate is not None:
+            parts.append(self.correlate(f_A, f_B, warp, self.cfg.local_corr_radius))
+        elif self.cfg.local_corr_radius is not None:
+            parts.append(local_correlation(
+                f_A_bdhw,
+                f_B.permute(0, 3, 1, 2),
+                local_radius=self.cfg.local_corr_radius,
+                warp=warp,
+                scale_factor=scale_factor,
+            ))
+        # fastforks: upstream concatenates in float32 and the first block's autocast casts the result; here the
+        # parts are cast while they are copied into the block dtype (the same rounding, half the tensor, no float32
+        # copy), and the parts are dropped before the blocks run.
+        # FastForks: allocate the layout consumed by the first depthwise convolution directly.
+        d = torch.empty((B, self.hidden_dim, H_A, W_A), dtype=self.block1.amp or f_A.dtype, device=f_A.device,
+                        memory_format=torch.channels_last if self.cfg.channels_last else torch.contiguous_format)
+        c = 0
+        for part in parts:
+            d[:, c : c + part.shape[1]].copy_(part)
+            c += part.shape[1]
+        return d
+
     def _heads(self, z: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:  # fastforks: a method of its own
         z = z.float()
         return self.warp_head(z), self.confidence_head(z)
@@ -176,41 +209,14 @@ class ConvRefiner(nn.Module):
             )
             f_A = self._project(f_A)
             f_B = self._project(f_B)
-        with torch.no_grad():
-            f_BA = bhwc_grid_sample(
-                f_B.to(prev_warp.dtype), prev_warp, mode=self.cfg.grid_sample_mode, align_corners=False
-            )
         im_A_coords = get_normalized_grid(B, H_A, W_A, device=prev_warp.device)
         in_displacement = prev_warp - im_A_coords
         in_displacement_bdhw = in_displacement.permute(0, 3, 1, 2)
         emb_in_displacement = self.disp_emb(
             scale_factor[None, :, None, None] * in_displacement_bdhw
         )
-        # Corr in other means take a kxk grid around the predicted coordinate in other image
-        f_A_bdhw = f_A.permute(0, 3, 1, 2)
-        f_BA_bdhw = f_BA.permute(0, 3, 1, 2)
-        parts = [f_A_bdhw, f_BA_bdhw, emb_in_displacement]
-        if self.cfg.local_corr_radius is not None and self.correlate is not None:
-            parts.append(self.correlate(f_A, f_B, prev_warp, self.cfg.local_corr_radius))
-        elif self.cfg.local_corr_radius is not None:
-            parts.append(local_correlation(
-                f_A_bdhw,
-                f_B.permute(0, 3, 1, 2),
-                local_radius=self.cfg.local_corr_radius,
-                warp=prev_warp,
-                scale_factor=scale_factor,
-            ))
-        # fastforks: upstream concatenates in float32 and the first block's autocast casts the result; here the
-        # parts are cast while they are copied into the block dtype (the same rounding, half the tensor, no float32
-        # copy), and the parts are dropped before the blocks run.
-        # FastForks: allocate the layout consumed by the first depthwise convolution directly.
-        d = torch.empty((B, self.hidden_dim, H_A, W_A), dtype=self.block1.amp or f_A.dtype, device=f_A.device,
-                        memory_format=torch.channels_last if self.cfg.channels_last else torch.contiguous_format)
-        c = 0
-        for part in parts:
-            d[:, c : c + part.shape[1]].copy_(part)
-            c += part.shape[1]
-        del part, parts, f_A, f_B, f_BA, f_A_bdhw, f_BA_bdhw, emb_in_displacement, in_displacement, in_displacement_bdhw
+        d = self._input(f_A, f_B, prev_warp, emb_in_displacement, scale_factor)
+        del f_A, f_B, emb_in_displacement, in_displacement, in_displacement_bdhw
         z = self.block1(d)
         del d
         z = self.hidden_blocks(z)

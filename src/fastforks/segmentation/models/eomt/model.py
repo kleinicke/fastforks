@@ -42,6 +42,7 @@ from fastforks.shared.seginfer import (
     class_probs,
     eomt_windows,
     fused_semantic,
+    joined,
     mask_semantic,
     pretrained,
     resize,
@@ -213,24 +214,6 @@ class _Net(torch.nn.Module):
         return masks.view(b, nq, h4, w4), m.class_predictor(q)
 
 
-def _joined(windows: list[torch.Tensor], starts: list[int], axis: int) -> torch.Tensor:
-    """Windows that start at `starts` along `axis` as one map, the mean where two neighbours overlap."""
-    if len(windows) == 1:
-        return windows[0]
-    before, s = windows[0], windows[0].shape[axis]
-    size = list(before.shape)
-    size[axis] = starts[-1] + s
-    out, lap = before.new_empty(size), 0
-    for i, (w, at) in enumerate(zip(windows, starts, strict=True)):
-        if i:
-            lap = starts[i - 1] + s - at
-            torch.lerp(before.narrow(axis, s - lap, lap), w.narrow(axis, 0, lap), 0.5, out=out.narrow(axis, at, lap))
-        alone = (starts[i + 1] - at if i + 1 < len(starts) else s) - lap
-        out.narrow(axis, at + lap, alone).copy_(w.narrow(axis, lap, alone))
-        before = w
-    return out
-
-
 class Portable(Runner):
     """Plain PyTorch (SDPA attention, folded LayerScale, scaled residual stream): float32, or fp16 on CUDA."""
 
@@ -262,7 +245,7 @@ class Portable(Runner):
         logits = self._scores(masks, classes, size)
         del masks, classes, x, crops
         n = len(xs)
-        return _joined([_joined(logits[i : i + n], xs, 3) for i in range(0, len(logits), n)], ys, 2)
+        return joined([joined(logits[i : i + n], xs, 3) for i in range(0, len(logits), n)], ys, 2)
 
     def _scores(self, masks: torch.Tensor, classes: torch.Tensor, size: tuple[int, int]) -> list[torch.Tensor]:
         """The semantic scores `[1, 150, *size]` of each window."""

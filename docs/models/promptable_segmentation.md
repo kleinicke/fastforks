@@ -258,7 +258,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/visinf/INSID3/blob/0c165a10cf52ab91f335883d06260de86854adbe/LICENSE (Apache-2.0); backbone weights: https://huggingface.co/facebook/dinov3-vitl16-pretrain-lvd1689m (DINOv3 License, gated)
 - Training data: training-free; the DINOv3 backbone: LVD-1689M (1.689B curated Instagram images, self-supervised), not released
 - Licence note: The INSID3 code is Apache-2.0; it ships no weights of its own and runs the DINOv3 ViT-L/16 checkpoint, which is under the DINOv3 License (Meta: attribution and conditions apply; gated on Hugging Face); read it before commercial use.
-- Kernel libraries: `flash_hacc`, `dpt_fused`, `vit_gemm`, `torch_ln` (linux:sm_120), `torch_resize`
+- Kernel libraries: `flash_hacc`, `dpt_fused`, `vit_gemm`, `torch_ln`, `torch_resize`
 - Variants: `insid3-vitl16`
 - Outputs: similarity, masks
 - Input size: any H x W >= 1, resized inside to the fixed encoder input 1024x1024 (the default export size)
@@ -591,7 +591,7 @@ Warm inference time and peak reserved GPU memory for the same input with both se
 - Training data: the SA-Co data engine's image and video annotations plus public and internal datasets per the paper; not released as one dataset
 - Licence note: The weights use Meta's SAM License, not Apache-2.0; its terms were not re-checked here.
 - Options: `stream` = False (speed only), `cuda_graphs` = True (speed only)
-- Kernel libraries: `cudnn_hacc`, `fvm_conv`, `dpt_fused`, `sam3_fpn`, `sam3_tracker`, `sam3_resize`, `torch_ln` (linux:sm_120), `vit_gemm`, `flash_hacc`
+- Kernel libraries: `cudnn_hacc`, `fvm_conv`, `dpt_fused`, `sam3_fpn`, `sam3_tracker`, `sam3_resize`, `torch_ln`, `vit_gemm`, `flash_hacc`
 - Variants: `sam3`, `sam3.1`
 - Outputs: boxes, scores, masks
 - Input size: any H x W >= 1, resized inside to the fixed encoder input 1008x1008 (the default export size)

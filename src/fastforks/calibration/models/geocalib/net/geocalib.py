@@ -1,18 +1,17 @@
 """GeoCalib model definition."""
 
-import logging
 from typing import Dict
 
 import torch
 from torch import nn
 from torch.nn import functional as F
 
+from fastforks.shared.mscan import MSCAN
+
 from .lm_optimizer import LMOptimizer
-from .modules import MSCAN, ConvModule, LightHamHead
+from .modules import ConvModule, LightHamHead
 
 # mypy: ignore-errors
-
-logger = logging.getLogger(__name__)
 
 
 class LowLevelEncoder(nn.Module):
@@ -90,7 +89,10 @@ class PerspectiveDecoder(nn.Module):
 
 
 class GeoCalib(nn.Module):
-    """GeoCalib inference model."""
+    """GeoCalib inference model.
+
+    fastforks: the runners call its parts; its encoder is `fastforks.shared.mscan`, SegNeXt's.
+    """
 
     def __init__(self, **optimizer_options):
         """Initialize the GeoCalib inference model.
@@ -99,59 +101,8 @@ class GeoCalib(nn.Module):
             optimizer_options: Options for the lm optimizer.
         """
         super().__init__()
-        self.backbone = MSCAN()
+        self.backbone = MSCAN((64, 128, 320, 512), (8, 8, 4, 4), (3, 3, 12, 3))
         self.ll_enc = LowLevelEncoder()
         self.perspective_decoder = PerspectiveDecoder()
 
         self.optimizer = LMOptimizer({**optimizer_options})
-
-    def forward(self, data: Dict[str, torch.Tensor]) -> Dict[str, torch.Tensor]:
-        """Forward pass."""
-        features = {"hl": self.backbone(data)["features"], "ll": self.ll_enc(data)["features"]}
-        out = self.perspective_decoder({"features": features})
-
-        out |= {
-            k: data[k]
-            for k in [
-                "image",
-                "scales",
-                "prior_gravity",
-                "prior_focal",
-                "prior_dist",
-                "camera_R_rig",
-            ]
-            if k in data
-        }
-
-        out |= self.optimizer(out)
-
-        return out
-
-    def flexible_load(self, state_dict: Dict[str, torch.Tensor]) -> None:
-        """Load a checkpoint with flexible key names."""
-        dict_params = set(state_dict.keys())
-        model_params = set(map(lambda n: n[0], self.named_parameters()))
-
-        if dict_params == model_params:  # perfect fit
-            logger.info("Loading all parameters of the checkpoint.")
-            self.load_state_dict(state_dict, strict=True)
-            return
-        elif len(dict_params & model_params) == 0:  # perfect mismatch
-            strip_prefix = lambda x: ".".join(x.split(".")[:1] + x.split(".")[2:])
-            state_dict = {strip_prefix(n): p for n, p in state_dict.items()}
-            dict_params = set(state_dict.keys())
-            if len(dict_params & model_params) == 0:
-                raise ValueError(
-                    "Could not manage to load the checkpoint with"
-                    "parameters:" + "\n\t".join(sorted(dict_params))
-                )
-        common_params = dict_params & model_params
-        left_params = dict_params - model_params
-        left_params = [
-            p for p in left_params if "running" not in p and "num_batches_tracked" not in p
-        ]
-        logger.debug("Loading parameters:\n\t" + "\n\t".join(sorted(common_params)))
-        if left_params:
-            # ignore running stats of batchnorm
-            logger.warning("Could not load parameters:\n\t" + "\n\t".join(sorted(left_params)))
-        self.load_state_dict(state_dict, strict=False)

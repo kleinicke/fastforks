@@ -1,6 +1,8 @@
 """GeoCalib runners: the vendored network and its Levenberg-Marquardt camera fit.
 
-The network (`net/geocalib.py`): MSCAN-L encoder, light Hamburger up / latitude heads; the fit: `net/lm_optimizer.py`.
+The network (`net/geocalib.py`): SegNeXt's MSCAN encoder (`shared.mscan`), light Hamburger up / latitude heads; the
+fit: `net/lm_optimizer.py`. The encoder is not folded: its folded biases and scales, rounded to fp16, would move the
+focal length by 0.06 instead of 0.02 %.
 
 Pre-processing as upstream `GeoCalib.calibrate`: the shorter side resized to `resize` (kornia: Gaussian antialiasing
 blur, then bilinear), the result centre-cropped to multiples of `edge`; the fitted camera is mapped back to the input
@@ -12,8 +14,8 @@ a batch); the LM linear solve runs on the device (upstream copies each step's 3x
 estimate (covariance) is not computed.
 
 `portable`: plain PyTorch, the network in float32 or float16, the LM fit always in float32. `kernels`: the network in
-float16 with fused convolutions (`fused_net.py`), the LM fit in the kernels of `pinhole_fit`; both replay from one CUDA
-graph per input shape.
+float16 with fused convolutions (`fused_net.py`, `mscan.kernels`), the LM fit in the kernels of `pinhole_fit`; both
+replay from one CUDA graph per input shape.
 """
 
 from __future__ import annotations
@@ -26,7 +28,6 @@ import torch.nn.functional as F
 
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.half import tf32_matmul
-from fastforks._core.mlx_cast import to_float32, to_run_dtype
 from fastforks._core.patch import override
 from fastforks._core.runner import host
 from fastforks._core.upload import device_tensor
@@ -39,13 +40,13 @@ from . import fused_net
 from .host import resize_taps
 from .net.geocalib import GeoCalib
 from .net.gravity import Gravity
-from .net.modules import NMF2D
 from .params import Params
 
 if TYPE_CHECKING:
     from fastforks.calibration._runner import Context
 
     from .net.camera import BaseCamera
+    from .net.modules import Hamburger
 
 
 def _axis(n: int, target: int, device: torch.device) -> torch.Tensor:
@@ -75,12 +76,6 @@ def preprocess(image: torch.Tensor, side: int, edge: int) -> tuple[torch.Tensor,
     return x, scales, crop
 
 
-def _fixed_bases(self: NMF2D, batch: int, s: int, *_: object, **__: object) -> torch.Tensor:
-    """The fixed NMF start bases (`ff_bases`, `[1, D, R]`) for every image of the batch (upstream: random)."""
-    bases: torch.Tensor = self.ff_bases  # ty: ignore[invalid-assignment]
-    return bases.expand(batch * s, -1, -1)
-
-
 def _no_uncertainty(self: torch.nn.Module, *_: object, **__: object) -> dict[str, torch.Tensor]:
     """No covariance / uncertainty estimate (upstream: inverse Hessian, eigenvalues on the CPU)."""
     del self
@@ -88,18 +83,21 @@ def _no_uncertainty(self: torch.nn.Module, *_: object, **__: object) -> dict[str
 
 
 def build(ctx: Context) -> GeoCalib:
-    """The upstream network on the CPU in float32 with the variant's weights and fixed NMF bases (seed-0 draws)."""
+    """The upstream network on the CPU in float32 with the variant's weights and fixed NMF bases (seed 0)."""
     net = GeoCalib(camera_model=ctx.params.camera_model)
-    load_strict(net, ctx.state_dict(key="model"), f"{ctx.variant.ref} checkpoint")
+    state = {k.replace(".dwconv.dwconv.", ".dwconv."): v for k, v in ctx.state_dict(key="model").items()}
+    load_strict(net, state, f"{ctx.variant.ref} checkpoint")
     gen = torch.Generator().manual_seed(0)
-    for head in (net.perspective_decoder.up_head, net.perspective_decoder.latitude_head):  # upstream call order
-        nmf = head.decoder.hamburger.ham
-        bases = F.normalize(torch.rand((1, nmf.D, nmf.R), generator=gen), dim=1)
-        nmf.register_buffer("ff_bases", bases, persistent=False)
-        override(nmf, _fixed_bases, "_build_bases")
+    for ham in _hamburgers(net):  # upstream call order
+        ham.bases = F.normalize(torch.rand(ham.bases.shape, generator=gen), dim=1)
     net.eval().requires_grad_(requires_grad=False)
     override(net.optimizer, _no_uncertainty, "estimate_uncertainty")
     return net
+
+
+def _hamburgers(net: GeoCalib) -> list[Hamburger]:
+    heads = net.perspective_decoder.up_head, net.perspective_decoder.latitude_head
+    return [head.decoder.hamburger for head in heads]
 
 
 class _GeoCalib(Runner):
@@ -147,8 +145,8 @@ class _GeoCalib(Runner):
 
 
 def _features(net: GeoCalib, x: torch.Tensor) -> dict[str, torch.Tensor]:
-    data = {"image": x}
-    features = {"hl": net.backbone(data)["features"], "ll": net.ll_enc(data)["features"]}
+    # the encoder takes BGR in [0, 255]
+    features = {"hl": net.backbone(x.flip(1) * 255.0), "ll": net.ll_enc({"image": x})["features"]}
     return net.perspective_decoder({"features": features})
 
 
@@ -163,21 +161,13 @@ class Portable(_GeoCalib):
         super().__init__(ctx)
         self.dtype = getattr(torch, ctx.dtype)
         net = build(ctx)
-        heads = (net.perspective_decoder.up_head, net.perspective_decoder.latitude_head)
-        hams = [h.decoder.hamburger.ham for h in heads]
-        bases = [h.ff_bases for h in hams]
+        bases = [ham.bases for ham in _hamburgers(net)]
         self.net = net.to(ctx.device, self.dtype)
-        for ham, b in zip(hams, bases, strict=True):  # the NMF's multiplicative updates in float32 (sums over pixels)
-            ham.ff_bases = b.to(ctx.device)
-            override(ham, _nmf_fp32)
+        for ham, b in zip(_hamburgers(net), bases, strict=True):  # the factorisation stays in float32
+            ham.bases = b.to(ctx.device)
 
     def _fields(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
         return _features(self.net, x.to(self.dtype))
-
-
-def _nmf_fp32(self: NMF2D, x: torch.Tensor) -> torch.Tensor:
-    """The NMF in float32 (returned in the input dtype)."""
-    return to_run_dtype(NMF2D.forward(self, to_float32(x)), x.dtype)
 
 
 class Kernels(Portable):
@@ -190,7 +180,7 @@ class Kernels(Portable):
         super().__init__(ctx)  # the card's kernels dtype is float16
         cudnn_hacc.load(ctx.device)
         pinhole_fit.load(ctx.device)
-        fused_net.fuse(self.net)
+        fused_net.fuse(self.net, ctx.device)
         after = cudnn_hacc.capture_after()
         self.graphs = (
             GraphCache(super()._calibrate, graphs=1, capture_after=after, capture_warmup=sys.platform != "linux")

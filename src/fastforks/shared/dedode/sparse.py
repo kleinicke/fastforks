@@ -32,22 +32,10 @@ def _blend(  # noqa: PLR0913, PLR0917 - the last two scales and the interpolatio
     return (values.float() * weights).sum(dim=1).mT
 
 
-def _bilinear(x: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
-    return F.interpolate(x, size=size, mode="bilinear", align_corners=False)
-
-
 def sample(
-    network: Descriptor,
-    image: torch.Tensor,
-    keypoints: torch.Tensor,
-    *,
-    blend: Callable = _blend,
-    resize: Callable = _bilinear,
+    network: Descriptor, image: torch.Tensor, keypoints: torch.Tensor, *, blend: Callable = _blend
 ) -> torch.Tensor:
-    """Evaluate the dense convolutions up to the final pointwise projection and sample its four neighbours.
-
-    `resize(x, size)`: the bilinear (align_corners=False) upsample between scales.
-    """
+    """Evaluate the dense convolutions up to the final pointwise projection and sample its four neighbours."""
     features, sizes = network.encoder(image)
     features = list(features)
     scales = list(network.decoder.layers)
@@ -57,9 +45,9 @@ def sample(
         prior = delta if prior is None else delta.add_(prior)
         del delta
         size = sizes[-(i + 2)]
-        context = resize(context, size)
+        context = F.interpolate(context, size=size, mode="bilinear", align_corners=False)
         if i < len(scales) - 2:
-            prior = resize(prior, size)
+            prior = F.interpolate(prior, size=size, mode="bilinear", align_corners=False)
     layer = network.decoder.layers[scales[-1]]
     if prior is None or context is None or not isinstance(layer, ConvRefiner):
         msg = "sparse DeDoDe descriptors require a multi-scale decoder"

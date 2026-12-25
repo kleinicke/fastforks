@@ -46,6 +46,12 @@
 - `stereo` on Linux, 994x1482, RTX 5060 Ti: `las2-h` 40 -> 34 ms and 826 -> 582 MB, `c-foundationstereo-s` 1085 -> 930 ms,
   `gwcnet-gc-sceneflow` 99 -> 83 ms and 1549 -> 1235 MB, `cfnet-sceneflow` 107 -> 92 ms and 959 -> 805 MB, Fast-ACVNet+ 23 ->
   20 ms; 1 to 6 % faster: the IGEV, MoCha, MonSter and GREAT networks, DLNR, PSMNet and Fast-FoundationStereo.
+- `matching` on Linux: DeDoDe v2 is 13 to 17 % faster, LoMa and RoMa v1 and v2 4 %, XFeat 6 % with a fifth less memory.
+  `match_pairs` with LoFTR and RoMa v1 keeps the features of each image: 18 to 36 % less time per pair, the same results
+  as single calls.
+- SegNeXt is 6 to 13 % faster, the DINOv2 linear heads 3 to 7 % on wide images, GeoCalib 3 % (portable 6 %).
+- CLIP, SigLIP 2, BioCLIP, PE-Core, DINOv3, INSID3, SAM 3 and PointDiT use our attention and LayerNorm kernels on Windows
+  and Jetson too, LoMa and `dedode-v2-g` the fused DINOv2 blocks on every supported GPU.
 - Removed the 0.1.1 names that warned until 2026-12-15:
   - `load(model, options={...})`: pass options as keywords, `load(model, iters=16)`; `load(..., labels=)` is
     `class_names=`.

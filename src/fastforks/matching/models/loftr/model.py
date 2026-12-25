@@ -97,6 +97,7 @@ class Portable(Runner):
 
     dtypes = ("float32", "float16")
     Params = Params
+    apart = False  # the backbone gives an image the same bits alone as in a batch of two
 
     def __init__(self, ctx: Context) -> None:
         """Build the network."""
@@ -137,11 +138,12 @@ class Portable(Runner):
                 c0, c1, f0, f1 = net.features(x, y)
                 return (c0.clone(), f0.clone()), (c1.clone(), f1.clone())
 
-            if x.shape == y.shape:
+            if x.shape == y.shape and not self.apart:
                 (c0, f0), (c1, f1) = cache.paired_stage(pair, 2, together)
             else:
                 c0, f0 = cache.stage(pair[0], 1, lambda: net.backbone(x))
-                c1, f1 = cache.stage(pair[1], 1, lambda: net.backbone(y))
+                one = pair[0] == pair[1]
+                c1, f1 = (c0, f0) if one else cache.stage(pair[1], 1, lambda: net.backbone(y))
             return c0, c1, f0, f1
 
         return self.net.match(with_features(net, features), *described)
@@ -204,16 +206,9 @@ def _pyramid_fvm(self: ResNetFPN_8_2, stem: torch.Tensor) -> tuple[torch.Tensor,
 def _coarse_matches(
     self: LoFTR, feat0: torch.Tensor, feat1: torch.Tensor, hw0: tuple[int, int], hw1: tuple[int, int]
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    """The mutual maxima of the dual softmax in two passes over the similarity, tested for the borders afterwards.
-
-    The similarity is one float16 GEMM with float32 accumulation and output (exact products), 1 / (C temperature) its
-    alpha. LightGlue's assignment with all points matchable is the dual softmax.
-    """
+    """The mutual maxima of the dual softmax in two passes over the similarity, tested for the borders afterwards."""
     f0, f1 = feat0[0], feat1[0]
-    zero = f0.new_zeros((), dtype=torch.float32)
-    logits = torch.addmm(zero, f0, f1.mT, torch.float32, beta=0, alpha=1 / (f0.shape[-1] * self.temperature))
-    sure = zero.new_zeros(max(logits.shape))
-    cols, _, scores, _ = dual_softmax.assignment_matches(logits, sure[: len(f0)], sure[: len(f1)], self.thr)
+    cols, scores = dual_softmax.matches(f0, f1, 1 / (f0.shape[-1] * self.temperature), self.thr)
     keep = cols >= 0
     if self.border_rm:
         keep &= self._inside(hw0, keep.device) & self._inside(hw1, keep.device)[cols]
@@ -272,6 +267,8 @@ class Kernels(Portable):
 
     Convs: BatchNorm folded; ReLU, the residual and the FPN's upsampled map in the epilogue.
     """
+
+    apart = True
 
     def __init__(self, ctx: Context) -> None:
         """Build the network, prepare the backbone."""

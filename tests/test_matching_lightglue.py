@@ -379,8 +379,6 @@ def test_fused_assignment_matches_filter_matches(m: int, n: int) -> None:
     from fastforks.kernels import dual_softmax  # noqa: PLC0415
     from fastforks.shared.lightglue.net.lightglue import filter_matches, sigmoid_log_double_softmax  # noqa: PLC0415
 
-    if not dual_softmax.has_assignment(torch.device("cuda")):
-        pytest.skip("this dual_softmax build lacks the optional LightGlue assignment kernels")
     torch.manual_seed(0)
     sim = torch.randn(1, m, n, device="cuda") * 3
     k = min(m, n) // 2

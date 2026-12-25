@@ -205,6 +205,17 @@ def _maxima(_extractor: XFeat, x: torch.Tensor, threshold: float = 0.05, kernel_
     return nn.utils.rnn.pad_sequence(positions, batch_first=True)
 
 
+def _mutual(
+    _extractor: XFeat, feats1: torch.Tensor, feats2: torch.Tensor, min_cossim: float
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """`XFeat.match` (without a similarity threshold): one product, its row and column maxima in the same pass."""
+    del min_cossim
+    if not len(feats1) or not len(feats2):  # no keypoints on a blank image
+        empty = torch.empty(0, dtype=torch.long, device=feats1.device)
+        return empty, empty
+    return dual_softmax.mutual_maxima(feats1, feats2)
+
+
 def _packed_matcher(net: Any, data: dict[str, dict[str, torch.Tensor]]) -> dict[str, list[torch.Tensor]]:  # noqa: ANN401
     """LighterGlue with both images' keypoints in one forward: half the launches."""
     out = match_many(net, [(data["image0"], data["image1"])], net.packed)[0]
@@ -233,10 +244,11 @@ class Kernels(Portable):
         extractor.set_submodule("net", dense)
         self.graphs = dense.graphs
         override(extractor, _maxima, name="NMS")
-        if self.net.matcher is not None and dev.type == "cuda" and dual_softmax.has_assignment(dev):
+        if self.net.matcher is None:
+            override(extractor, _mutual, "match")
+        else:
             # LighterGlue's head in two passes over the similarity matrix (`shared.lightglue.assignment`)
             self.net.matcher.assignment = assignment.fused
-        if self.net.matcher is not None:
             self.net.matcher.packed = prepare(self.net.matcher)
             override(self.net.matcher, _packed_matcher)
 

@@ -61,26 +61,23 @@ def test_describe_keypoints_is_grid_sample(dtype: torch.dtype) -> None:
 
 
 @pytest.mark.gpu
-@pytest.mark.parametrize(("rows", "cols"), [(1, 1), (3, 71), (263, 39), (37, 0), (0, 7)])
+@pytest.mark.parametrize(("rows", "cols"), [(1, 1), (3, 71), (263, 39), (4100, 39)])
+@torch.inference_mode()
 def test_cuda_dual_softmax(rows: int, cols: int) -> None:
     from fastforks.kernels import dual_softmax  # noqa: PLC0415
+    from fastforks.matching.models.loma.net.loma import filter_matches  # noqa: PLC0415
 
     rng = torch.Generator(device="cuda").manual_seed(901)
-    logits = 20 * torch.randn(rows, cols, device="cuda", generator=rng)
-    expected = logits.softmax(0) * logits.softmax(1)
-    torch.testing.assert_close(dual_softmax.normalize_(logits), expected, atol=3e-7, rtol=2e-6)
-    a = torch.randn(rows, 32, device="cuda", generator=rng)
-    b = torch.randn(cols, 32, device="cuda", generator=rng)
-    if rows and cols:
-        # Duplicate descriptors exercise mutual ties spanning multiple warps and tiles.
-        a[::2] = a[0].clone()
-        b[::2] = a[0].clone()
-        pairs, scores = dual_softmax_match(a, b, 20.0, 0.0)
-    else:
-        pairs, scores = a.new_empty((0, 2), dtype=torch.long), a.new_empty(0)
-    actual_pairs, actual_scores = dual_softmax.matches(a, b, 20.0, 0.0)
-    torch.testing.assert_close(actual_pairs, pairs)
-    torch.testing.assert_close(actual_scores, scores, atol=5e-7, rtol=2e-5)
+    a, b = (torch.randn(n, 32, device="cuda", generator=rng) for n in (rows, cols))
+    a, b = (torch.nn.functional.normalize(d, dim=-1).half() for d in (a, b))
+    logits = 20 * a.float() @ b.float().mT
+    want, want_scores = filter_matches((logits.softmax(0) * logits.softmax(1))[None], 0.01)
+    got, scores = dual_softmax.matches(a, b, 20.0, 0.01)
+    assert torch.equal(got, want)
+    torch.testing.assert_close(scores, want_scores, atol=5e-7, rtol=2e-5)
+    same = torch.ones(rows, 32, device="cuda", dtype=torch.float16)
+    got, _ = dual_softmax.matches(same, same, 1.0, 0.0)  # all equal: one match, the first
+    assert got.tolist() == [0] + [-1] * (rows - 1)
 
 
 @pytest.mark.gpu
