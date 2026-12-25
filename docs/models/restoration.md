@@ -490,7 +490,7 @@ Commercial use: yes.
 - Variants: `realesr-general-x4v3`, `realesr-general-wdn-x4v3`, `realesr-animevideov3`
 - Outputs: image
 - Input size: any H x W >= 1, resized or padded inside the model
-- Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `realesr-general-x4v3` 512x512 (0.1 GiB peak allocated, 0.2 reserved); `realesr-general-wdn-x4v3` not measured yet; `realesr-animevideov3` not measured yet
+- Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `realesr-general-x4v3` 512x512 (0.1 GiB peak allocated, 0.2 reserved); `realesr-general-wdn-x4v3` 3000x4000 (3.5 GiB peak allocated, 6.5 reserved); `realesr-animevideov3` 3000x4000 (3.5 GiB peak allocated, 6.5 reserved)
 - `realesr-general-x4v3` 512x512, first call: portable + torch.compile 4 s (cold Inductor cache), TensorRT fp16 15 s (ONNX + engine).
 - `realesr-general-x4v3` original 512x512: the authors' mixed-precision option (float16); upstream RealESRGANer pre_pad 0, no tile, -dn 1, on the float image, half (the default)
 - `realesr-general-x4v3` load / first call: original 0.16 s / 0.201 s, portable 0.4 s / 0.29 s, kernels 0.31 s / 0.049 s

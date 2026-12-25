@@ -274,7 +274,7 @@ class Calls:
                 return run(image)
         graph = not (native or any(inputs)) and image.is_floating_point() and image.device == self._device
         # normal tensors, also for a caller in inference mode: outputs can feed a head that is being trained
-        with self._session(), torch.inference_mode(mode=False), torch.no_grad():
+        with self._session(), torch.inference_mode(False), torch.no_grad():
             if self._net is not fast.net:
                 self._forget()
                 self._net = fast.net

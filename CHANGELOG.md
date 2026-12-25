@@ -102,6 +102,7 @@
 - `del model` frees the GPU memory at once. About a quarter of the families (mostly CNNs, also Cellpose-SAM) kept their weights there until Python's garbage collector happened to run. So did the first model of a process if its load was the first to import torchvision (ResNet).
 - `dinov2-s-linear-ade20k` is 28 % faster at 512 x 512 (3.65 -> 2.63 ms, RTX 5060 Ti, 42 MB more memory): its ViT now replays from a CUDA graph where that is faster (`cuda_graphs`, on by default as elsewhere).
 - GIMM-VFI and EMA-VFI no longer keep a grid in GPU memory for every frame size they have seen.
+- `compile()` of PARSeq compiles its network. Before, calls ran the eager code. On CUDA the default (a CUDA graph) stays faster.
 - Removed the 0.1.1 names that warned until 2026-12-15:
   - `load(model, options={...})`: pass options as keywords, `load(model, iters=16)`; `load(..., labels=)` is
     `class_names=`.

@@ -754,7 +754,7 @@ Commercial use: yes.
 - Variants: `marigold-normals-v1-1`, `marigold-normals-lcm-v0-1`
 - Outputs: normals; kind: `none`
 - Input size: any H x W >= 1, resized or padded inside the model
-- Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `marigold-normals-v1-1` not measured yet; `marigold-normals-lcm-v0-1` 3000x4000 (3.0 GiB peak allocated, 3.8 reserved)
+- Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `marigold-normals-v1-1` 3000x4000 (2.8 GiB peak allocated, 3.5 reserved); `marigold-normals-lcm-v0-1` 3000x4000 (3.0 GiB peak allocated, 3.8 reserved)
 - `marigold-normals-lcm-v0-1` 994x1482, first call: portable + torch.compile 64 s (cold Inductor cache), TensorRT fp16 182 s (ONNX + engine).
 - `marigold-normals-v1-1` original 994x1482: the authors' float16 model option; diffusers v0.41.0 MarigoldNormalsPipeline, 1 step, CPU generator seed 2024
 - `marigold-normals-lcm-v0-1` original 994x1482: the authors' float16 model option; diffusers v0.41.0 MarigoldNormalsPipeline, 1 LCM step, CPU generator seed 2024

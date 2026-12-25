@@ -9,18 +9,18 @@ gpu_mean = 6e-06
 gpu_p99 = 2.1e-05
 
 [refs."birefnet-lite@1"]
-sha256 = "ff0a01e62c97bfc41e8b62fc8f4a716fc58b1cdf5bdbca80678b52d0ef010418"
+sha256 = "55c0ab7777c9a4340f23481309c4674694bfe8976a5a1e2005e431a8916c0a08"
 upstream = "https://huggingface.co/ZhengPeng7/BiRefNet_lite@aa62cd87eafb9cc43056d08ef3615a14628b831d"
-settings = "CPU float32, HF birefnet.py + weights BiRefNet_lite@aa62cd87eafb9cc43056d08ef3615a14628b831d, 1024x1024 bilinear antialiased, ImageNet normalisation, sigmoid, bicubic back, coffee.png, torch 2.14.1+cu130"
+settings = "CPU float32, HF birefnet.py + weights ZhengPeng7/BiRefNet_lite@aa62cd87eafb9cc43056d08ef3615a14628b831d, 1024x1024 bilinear antialiased, ImageNet normalisation, sigmoid, bicubic antialiased back, coffee.png, torch 2.14.1+cu130"
 
 [refs."birefnet@1"]
-sha256 = "6830dbb19ac678b8a1c0da947ec56a90b80204ac3692c2f8d953cdf949efa2bd"
+sha256 = "2a1604c52304dae4e3f67d5aed8f6e9ce2c76121e97b9e8c8130274b291f633d"
 upstream = "https://huggingface.co/ZhengPeng7/BiRefNet@e2bf8e4460fc8fa32bba5ea4d94b3233d367b0e4"
-settings = "CPU float32, HF birefnet.py + weights BiRefNet@e2bf8e4460fc8fa32bba5ea4d94b3233d367b0e4, 1024x1024 bilinear antialiased, ImageNet normalisation, sigmoid, bicubic back, coffee.png, torch 2.14.1+cu130"
+settings = "CPU float32, HF birefnet.py + weights ZhengPeng7/BiRefNet@e2bf8e4460fc8fa32bba5ea4d94b3233d367b0e4, 1024x1024 bilinear antialiased, ImageNet normalisation, sigmoid, bicubic antialiased back, coffee.png, torch 2.14.1+cu130"
 
 [refs."rmbg-2.0@1"]
-sha256 = "f72e1ae635323409ab273257eae60903bbdc0ab286e4e61975e76eb2cfa02203"
+sha256 = "4b8dca8898bdf76e80a2a697479651b930796994365f2e43321a47b5a428877f"
 upstream = "https://huggingface.co/briaai/RMBG-2.0@2fd7b4b0f2393ddb39a267fb62df6c010928a6c6"
-settings = "CPU float32, HF birefnet.py + weights briaai/RMBG-2.0@2fd7b4b0f2393ddb39a267fb62df6c010928a6c6, 1024x1024 bilinear antialiased, ImageNet normalisation, sigmoid, bicubic back, coffee.png, torch 2.14.1+cu130"
+settings = "CPU float32, HF birefnet.py + weights briaai/RMBG-2.0@2fd7b4b0f2393ddb39a267fb62df6c010928a6c6, 1024x1024 bilinear antialiased, ImageNet normalisation, sigmoid, bicubic antialiased back, coffee.png, torch 2.14.1+cu130"
 gpu_mean = 0.00013  # RMBG-2.0 in fp16 is further from fp32 than BiRefNet (9e-05 / 3.8e-04; DIS-VD MAE as fp32)
 gpu_p99 = 0.00055

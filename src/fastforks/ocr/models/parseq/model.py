@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 
 import torch
 
+from fastforks._core.runner import host
 from fastforks._core.upload import device_tensor, to_host
 from fastforks.ocr._runner import Forward, Runner, levels
 from fastforks.shared import mlx_wrap
@@ -47,6 +48,7 @@ class Portable(Runner):
     images = 16  # fixed: crops per network call (memory bound)
     Params = Params
     dtypes = ("float32", "float16")
+    compiled_methods = ("_logits",)
 
     def __init__(self, ctx: Context) -> None:
         """Build the network."""
@@ -118,10 +120,12 @@ class Portable(Runner):
                 return out
         return (self._lean.forward(x) if self._lean is not None else self.net(x)).float()
 
+    @host
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor | list[str]]:
         """The text of a `[1, 3, H, W]` RGB crop (one line), as one quad over the whole image."""
         return self.read_batch([image])[0]
 
+    @host
     def read_batch(self, images: Sequence[torch.Tensor]) -> list[dict[str, torch.Tensor | list[str]]]:
         """`__call__` of every crop, in one network call."""
         x = torch.cat([to_input(image, fused=self.fused_resize) for image in images])
