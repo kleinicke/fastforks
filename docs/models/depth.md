@@ -502,7 +502,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/CompVis/depth-fm/blob/da632c8118e41cc64ca191a13314e2db1a7722d9/README.md (fine-tuned from Stable Diffusion v2-1; code MIT); SD2 licence text from https://huggingface.co/sd2-community/stable-diffusion-2/blob/2511124fabf8bf30c0ca9dccd9729e7f0f2fa669/LICENSE-MODEL, SD1.5 VAE licence https://github.com/CompVis/stable-diffusion/blob/21f890f9da3cfbeaba8e2ac3c425ee9e998d5229/LICENSE
 - Training data: Stable Diffusion 2.1 (LAION-5B subsets) fine-tuned on the synthetic Hypersim and Virtual KITTI 2 datasets per the DepthFM paper (arXiv 2403.13788)
 - Licence note: The UNet is fine-tuned from Stable Diffusion 2.1 (OpenRAIL++-M) and runs with the Stable Diffusion 1.5 VAE (OpenRAIL-M): commercial use is allowed but with use restrictions that must be passed on; the training data terms are not checked.
-- Options: `steps` = 2 (1 to 1000; also `num_steps`), `ensemble` = 4 (>= 1; also `ensemble_size`), `long_side` = 0 (>= 0; also `processing_res`), `seed` = 2024
+- Options: `steps` = 2 (1 to 1000; also `num_steps`), `ensemble` = 4 (>= 1; also `ensemble_size`), `long_side` = 0 (>= 0; 0 = the input size; also `processing_res`), `seed` = 2024
 - Kernel libraries: `cudnn_hacc`, `fvm_conv`, `flash_hacc`, `group_silu`, `vit_gemm`, `torch_ln`, `torch_resize`
 - Variants: `depthfm-v1`
 - Outputs: depth; kind: `affine_invariant`
@@ -815,7 +815,7 @@ Warm inference time and peak reserved GPU memory for the same input with both se
 - Licence evidence: https://huggingface.co/huawei-bayerlab/marigold-v2/blob/main/README.md (license: apache-2.0; base model Qwen/Qwen-Image-Edit-2509)
 - Training data: Qwen-Image-Edit-2509 (Alibaba, Apache-2.0) fine-tuned (LoRA + VAE decoder) on synthetic depth data per the Marigold V2 paper (arXiv 2609.08084); the training data terms are not checked
 - Licence note: The converted weight file (NF4 transformer, LoRA, folded constants, 2-D VAE) is hosted by fastforks under the originals' Apache-2.0 licence; NOTICE keeps both attributions and lists the changes.
-- Options: `seed` = 2026, `long_side` = 0 (>= 0), `exact_mask` = False, `stream` = True
+- Options: `seed` = 2026, `long_side` = 0 (>= 0; 0 = the input size), `exact_mask` = False, `stream` = True
 - Kernel libraries: `nf4`
 - Variants: `marigold-v2-depth`
 - Public ONNX / TensorRT export is unavailable for `marigold-v2-depth` (the NF4 transformer expands its weights per call; no ONNX path yet).

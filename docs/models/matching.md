@@ -514,7 +514,7 @@ Commercial use: yes.
 - Licence evidence: <https://github.com/Parskatt/romav2/blob/95c9968145c8906b7b59383258e9f73b02853d89/README.md#license>
 - Training data: Upstream README: a mix of wide-baseline matching datasets following UFM and MapAnything (MegaDepth and others; see the paper); none has a dataset entry here yet. The frozen DINOv3 descriptor was pretrained on LVD-1689M (not released).
 - Licence note: The checkpoint includes the DINOv3 ViT-L/16 weights, and net/dinov3.py and net/vit/ come from DINOv3: the DINOv3 License (Meta: attribution and conditions apply) covers those parts; read it before commercial use.
-- Options: `coarse_size` = 800 (>= 16), `fine_size` = 1280 (>= 0), `keep_descriptors` = 0 (>= 0; speed only)
+- Options: `coarse_size` = 800 (>= 16), `fine_size` = 1280 (>= 0), `keep_descriptors` = 0 (>= 0; 0 = none; speed only)
 - Kernel libraries: `romav2`, `cudnn_hacc`, `fvm_conv`, `torch_ln`, `flash_hacc`, `dpt_fused`, `vit_gemm`, `dw_conv`, `torch_resize`
 - Variants: `romav2`
 - Outputs: warp, certainty
@@ -573,7 +573,7 @@ Commercial use: yes.
 - Weights licence: Apache-2.0
 - Licence evidence: https://github.com/verlab/accelerated_features/blob/e92685f57f8318b18725c5c8c0bd28c7fe188d9a/LICENSE ; https://github.com/verlab/accelerated_features/blob/e92685f57f8318b18725c5c8c0bd28c7fe188d9a/README.md#license
 - Training data: MegaDepth (Internet photo collections with SfM / MVS depth), COCO 2017 (train, instance annotations) (XFeat: MegaDepth and synthetic warps of a 20k-image COCO 2017 subset (README training section). LighterGlue: trained with GlueFactory (README; MegaDepth, data not otherwise stated).)
-- Options: `max_keypoints` = 4096 (>= 1), `long_side` = 0 (>= 0)
+- Options: `max_keypoints` = 4096 (>= 1), `long_side` = 0 (>= 0; 0 = the input size)
 - Kernel libraries: `cudnn_hacc`, `dual_softmax`, `fvm_conv`, `keypoint_nms`, `torch_resize`
 - Variants: `xfeat`, `xfeat-lighterglue`
 - Public ONNX / TensorRT export is unavailable for `xfeat` (torch.export stops at a data-dependent branch (NMS / keypoint selection)).

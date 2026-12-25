@@ -41,7 +41,7 @@ max_disp = 416
 valid_iters = 22
 
 [options]
-iters = { default = 0, min = 0 }  # GRU update iterations; 0 = the variant's default (22 C-FS-S, 8 C-FFS)
+iters = { default = 0, min = 0, zero = "the variant's own `valid_iters`" }  # GRU update iterations
 
 [modes.portable]
 cuda_dtype = "float16"

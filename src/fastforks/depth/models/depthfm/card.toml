@@ -37,7 +37,7 @@ pad = "none"
 [options]
 steps = { default = 2, min = 1, max = 1000, aliases = ["num_steps"] }  # Euler steps of the flow (original default 2)
 ensemble = { default = 4, min = 1, aliases = ["ensemble_size"] }  # noise samples averaged (original default 4); 1 is ~4x faster in the UNet
-long_side = { default = 0, min = 0, aliases = ["processing_res"] }  # longest side of the network input before rounding to 64 (original default: the input size); 0 = the input size
+long_side = { default = 0, min = 0, zero = "the input size", aliases = ["processing_res"] }  # longest side of the network input before rounding to 64
 seed = 2024  # seed of the initial noise (CPU generator); the output depends on it
 
 [modes.portable]

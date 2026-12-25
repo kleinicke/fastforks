@@ -609,6 +609,7 @@ field fastforks._core.cards.ModelCard.option_choices: Mapping[str, tuple[Any, ..
 field fastforks._core.cards.ModelCard.option_effect: Mapping[str, OptionEffect]
 field fastforks._core.cards.ModelCard.option_max: Mapping[str, float]
 field fastforks._core.cards.ModelCard.option_min: Mapping[str, float]
+field fastforks._core.cards.ModelCard.option_zero: Mapping[str, str]
 field fastforks._core.cards.ModelCard.options: Mapping[str, Any]
 field fastforks._core.cards.ModelCard.output_info: Mapping[str, Any]
 field fastforks._core.cards.ModelCard.outputs: tuple[str, ...]

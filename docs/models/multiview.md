@@ -236,7 +236,7 @@ Commercial use: **no** (code: LicenseRef-FAIR-Noncommercial-Research (noncommerc
 - Weights licence: LicenseRef-FAIR-Noncommercial-Research
 - Licence evidence: <https://github.com/facebookresearch/loopmap/blob/c9000a8307def5920f118fdb3dc70438f164d3f6/LICENSE>
 - Training data: Initialised from VGGT-Omega.
-- Options: `long_side` = 512 (>= 16), `max_steps` = 32 (>= 1), `cutoff` = 0.2 (>= 0.0), `offload` = False (speed only), `chunk_tokens` = 0 (>= 0; speed only)
+- Options: `long_side` = 512 (>= 16), `max_steps` = 32 (>= 1), `cutoff` = 0.2 (>= 0.0), `offload` = False (speed only), `chunk_tokens` = 0 (>= 0; 0 = no chunks; speed only)
 - Kernel libraries: none (The LoopMap rotary and projection CUDA kernels are not distributed with this version. Use portable mode.)
 - Variants: `loopmap`
 - Outputs: depth, intrinsics, cam_to_world; kind: `scale_invariant`
@@ -681,7 +681,7 @@ Commercial use: `resplat-small-dl3dv`: yes; `resplat-base-re10k`: **no** (weight
 - Training data: DL3DV-10K (multi-view real-world scenes for 3D vision) (DL3DV-10K (non-commercial research licence), from DepthSplat / Depth Anything V2 Small depth initialisations.)
   - `resplat-base-re10k`: RealEstate10K (camera trajectories of YouTube real-estate videos) (RealEstate10K (YouTube videos, camera poses from ORB-SLAM; research use per its release), from a DepthSplat / Depth Anything V2 Base (CC-BY-NC-4.0) depth initialisation.)
 - Licence note: Code and checkpoints are MIT. The Base RealEstate10K checkpoint's monocular branch is initialised from Depth Anything V2 Base (CC-BY-NC-4.0) and is labelled non-commercial; the Small DL3DV checkpoint builds on Depth Anything V2 Small (Apache-2.0).
-- Options: `long_side` = 0 (>= 0), `iters` = 2 (>= 0)
+- Options: `long_side` = 0 (>= 0; 0 = the size the checkpoint was trained at), `iters` = 2 (>= 0)
 - Kernel libraries: `fastbb`, `flash_hacc`, `cudnn_hacc`, `fvm_conv`, `group_silu`, `gsraster`, `depthsplat_corr`, `knn_attention`, `vit_gemm`, `dpt_fused`, `torch_ln`, `torch_resize`
 - Variants: `resplat-small-dl3dv`, `resplat-base-re10k`
 - Public ONNX / TensorRT export is unavailable for `resplat-small-dl3dv` (torch.export cannot capture data-dependent Gaussian renderer shapes).

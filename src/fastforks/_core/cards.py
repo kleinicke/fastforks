@@ -301,6 +301,7 @@ class ModelCard:
         option_choices: Allowed values of options with a fixed set (card `choices = [...]`); checked at load.
         option_aliases: Accepted alternative names of options (card `aliases = [...]`, e.g. the upstream name), mapped
             to the canonical name; giving both is an error.
+        option_zero: What the value 0 means where it is not a number (card `zero = "the input size"`).
         option_effect: What an option changes if not the results (card `effect`): `"speed"` (the same
             computation; results equal up to floating-point rounding) or `"precision"` (lower-precision arithmetic:
             faster, larger rounding error); options not listed change the outputs.
@@ -385,9 +386,10 @@ class ModelCard:
     option_aliases: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
     variant_ref: str | None = None
     kernel_targets: Mapping[str, tuple[str, ...]] = field(default_factory=lambda: MappingProxyType({}))
+    option_zero: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
 
     def option_bounds(self, name: str) -> str:
-        """The allowed values of option `name` in words, e.g. `"0 to 9"`, `">= 1"`, `"one of 1, 2"`.
+        """The allowed values of option `name` in words, e.g. `"0 to 9"`, `">= 0; 0 = the input size"`, `"one of 1, 2"`.
 
         Args:
             name: An option of `options`.
@@ -401,7 +403,7 @@ class ModelCard:
         if low is not None and high is not None:
             return f"{low} to {high}"
         if low is not None:
-            return f">= {low}"
+            return f">= {low}" + (f"; 0 = {self.option_zero[name]}" if name in self.option_zero else "")
         return "" if high is None else f"<= {high}"
 
     def contract(self) -> Contract:
@@ -913,6 +915,7 @@ def parse_card(data: dict[str, Any], *, family: str, task: str, where: str) -> M
         option_choices=_freeze({k: v.choices for k, v in options.items() if v.choices}),
         option_effect=_freeze({k: v.effect for k, v in options.items() if v.effect != "output"}),
         option_aliases=_aliases(options, where),
+        option_zero=_freeze({k: v.zero for k, v in options.items() if v.zero}),
         uses=_str_tuple(data.get("uses", []), f"{where} uses"),
         modes=modes,
         portable_cuda_dtype=cuda_dtype,
@@ -1126,6 +1129,7 @@ class _Opt(NamedTuple):
     choices: tuple[Any, ...] = ()
     effect: str = "output"
     aliases: tuple[str, ...] = ()
+    zero: str = ""
 
 
 def _number(x: object) -> bool:
@@ -1159,11 +1163,12 @@ def _aliases(options: Mapping[str, _Opt], where: str) -> Mapping[str, str]:
 def _option(value: object, where: str) -> _Opt:
     """An option as a plain value or `{ default = ..., min = ..., max = ..., choices = [...], effect = ... }`.
 
-    `aliases = ["upstream_name"]` lists accepted alternative names.
+    `aliases = ["upstream_name"]` lists accepted alternative names; `zero = "the input size"` says what 0 stands for
+    (with `min = 0`).
     """
     if not isinstance(value, dict):
         return _Opt(value)
-    _unknown_keys(value, {"default", "min", "max", "choices", "effect", "aliases"}, where)
+    _unknown_keys(value, {"default", "min", "max", "choices", "effect", "aliases", "zero"}, where)
     if "default" not in value:
         msg = f"{where}: needs a `default`"
         raise CardError(msg)
@@ -1190,7 +1195,11 @@ def _option(value: object, where: str) -> _Opt:
         msg = f"{where}: `effect` must be output (the default), speed or precision, got {effect!r}"
         raise CardError(msg)
     aliases = _str_tuple(value.get("aliases", []), f"{where} aliases")
-    return _Opt(default, low, high, tuple(choices), effect, aliases)
+    zero = _get(value, "zero", str, where) if "zero" in value else ""
+    if zero and (low != 0 or high is not None):
+        msg = f"{where}: `zero` needs `min = 0` and no `max`"
+        raise CardError(msg)
+    return _Opt(default, low, high, tuple(choices), effect, aliases, zero)
 
 
 def read_card(path: Path, *, task: str) -> ModelCard:

@@ -42,7 +42,7 @@ near = 0.01  # upstream's fixed depth bounds when no depth_range is given
 size_multiple = 32
 
 [options]
-long_side = { default = 0, min = 0 }  # network long side; 0: the checkpoint's training size (256 x 256 / 256 x 448)
+long_side = { default = 0, min = 0, zero = "the size the checkpoint was trained at" }  # network long side (256 x 256 or 256 x 448)
 iters = { default = 2, min = 0 }  # recurrent refinement steps (upstream evaluation: 2)
 
 [modes.portable]

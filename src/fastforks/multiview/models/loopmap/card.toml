@@ -30,7 +30,7 @@ long_side = { default = 512, min = 16 }
 max_steps = { default = 32, min = 1 }
 cutoff = { default = 0.2, min = 0.0 }
 offload = { default = false, effect = "speed" }
-chunk_tokens = { default = 0, min = 0, effect = "speed" }
+chunk_tokens = { default = 0, min = 0, zero = "no chunks", effect = "speed" }
 [modes.portable]
 cuda_dtype = "bfloat16"
 mps_dtypes = ["float32"]

@@ -248,6 +248,7 @@ def test_cards_are_deeply_read_only():
                 "option_max",
                 "option_choices",
                 "option_effect",
+                "option_zero",
                 "output_info",
             ):
                 _assert_frozen(getattr(card, name), f"{card.family}.{name}")
@@ -260,19 +261,28 @@ def test_cards_are_deeply_read_only():
 
 
 def test_option_bounds_parse(data):
-    """`{ default, min, max, choices, effect }` land in the card's mappings and `option_bounds` words."""
+    """`{ default, min, max, choices, effect, zero }` land in the card's mappings and `option_bounds` words."""
     d = copy.deepcopy(data)
     d["options"] = {
         "level": {"default": 9, "min": 0, "max": 9},
         "steps": {"default": 4, "min": 1},
+        "side": {"default": 0, "min": 0, "zero": "the input size"},
         "cap": {"default": 0.5, "max": 1.0},
         "kind": {"default": "a", "choices": ["a", "b"]},
         "graphs": {"default": True, "effect": "speed"},
         "plain": 3,
     }
     card = parse(d)
-    assert dict(card.options) == {"level": 9, "steps": 4, "cap": 0.5, "kind": "a", "graphs": True, "plain": 3}
-    assert dict(card.option_min) == {"level": 0, "steps": 1}
+    assert dict(card.options) == {
+        "level": 9,
+        "steps": 4,
+        "side": 0,
+        "cap": 0.5,
+        "kind": "a",
+        "graphs": True,
+        "plain": 3,
+    }
+    assert dict(card.option_min) == {"level": 0, "steps": 1, "side": 0}
     assert dict(card.option_max) == {"level": 9, "cap": 1.0}
     assert dict(card.option_choices) == {"kind": ("a", "b")}
     assert dict(card.option_effect) == {"graphs": "speed"}  # "output" (the default) is not stored
@@ -280,6 +290,7 @@ def test_option_bounds_parse(data):
     assert words == {
         "level": "0 to 9",
         "steps": ">= 1",
+        "side": ">= 0; 0 = the input size",
         "cap": "<= 1.0",
         "kind": "one of 'a', 'b'",
         "graphs": "",

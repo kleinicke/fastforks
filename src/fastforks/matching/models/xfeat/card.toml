@@ -30,7 +30,7 @@ min_size = 32
 
 [options]
 max_keypoints = { default = 4096, min = 1 }  # per image (upstream top_k default)
-long_side = { default = 0, min = 0 }  # longest side the features are detected at (0 = the input size, as upstream)
+long_side = { default = 0, min = 0, zero = "the input size" }  # longest side the features are detected at
 
 [modes.portable]
 cuda_dtype = "float32"
