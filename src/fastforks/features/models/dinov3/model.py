@@ -254,7 +254,7 @@ class Kernels(Runner):
         cols = patch_rows(image, PATCH)
         conv = e.patch_embeddings
         w = conv.weight.view(conv.weight.shape[0], -1)
-        p = self.k.gemm(cols, w, conv.bias)
+        p = self.k.gemm(cols, w, conv.bias, image=True)
         return torch.cat([e.cls_token.expand(b, -1, -1), e.register_tokens.expand(b, -1, -1), p], 1)
 
     def _forward(

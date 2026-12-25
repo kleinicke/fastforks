@@ -236,7 +236,7 @@ class _ViT(FusedViT):
         t = torch.empty((b, gh * gw + 1, vit.embed_dim), device=x.device, dtype=torch.float16)
         t[:, 0] = cls
         for i in range(b):
-            k.gemm(cols[i], self.w_patch, self.b_patch, res=pos, out=t[i, 1:])
+            k.gemm(cols[i], self.w_patch, self.b_patch, res=pos, out=t[i, 1:], image=True)
         outs = []
         for i in range(LAYERS[-1] + 1):
             t = self._block(i, t)

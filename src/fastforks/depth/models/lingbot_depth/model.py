@@ -275,9 +275,9 @@ class Kernels(Runner):
             for i in range(b):
                 idx = tok[i].nonzero()[:, 0]
                 t16 = torch.empty((1 + n + idx.numel(), vit.vit.embed_dim), device=image.device, dtype=torch.float16)
-                k.gemm(icols[i], vit.w_patch, vit.b_patch, res=pos1, out=t16[1 : n + 1])
+                k.gemm(icols[i], vit.w_patch, vit.b_patch, res=pos1, out=t16[1 : n + 1], image=True)
                 if idx.numel():
-                    k.gemm(dcols[i, idx], self.w_depth, self.b_depth, res=pos2[idx], out=t16[n + 1 :])
+                    k.gemm(dcols[i, idx], self.w_depth, self.b_depth, res=pos2[idx], out=t16[n + 1 :], image=True)
                 t = t16.float()[None]  # the residual stream in float32, as upstream's autocast
                 t[0, 0] = cls
                 for j in range(len(vit.blocks)):

@@ -416,7 +416,7 @@ class Kernels(_Matting):
         x = x.half()
         p = x.view(b, cin, th, ps, tw, ps).permute(0, 2, 4, 1, 3, 5).reshape(b * th * tw, cin * ps * ps)
         pos, rel = self.geometry(th, tw)
-        h = k.gemm(p, *self.patch).view(b, th, tw, -1).add_(pos)
+        h = k.gemm(p, *self.patch, image=True).view(b, th, tw, -1).add_(pos)
         if self._release_patch_inputs:
             del p
         for layer, r in zip(self.layers, rel, strict=True):

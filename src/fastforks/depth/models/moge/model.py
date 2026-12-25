@@ -546,7 +546,7 @@ class _MoGeViT(FusedViT):
         b, c = image.shape[0], vit.embed_dim
         t = torch.empty((b, gh * gw + 1, c), device=image.device, dtype=torch.float16)
         for i in range(b):
-            k.gemm(cols[i], self.w_patch, self.b_patch, res=pos, out=t[i, 1:])
+            k.gemm(cols[i], self.w_patch, self.b_patch, res=pos, out=t[i, 1:], image=True)
         del cols
         c32 = cls.float().expand(b, c)
         outs = []

@@ -366,7 +366,7 @@ class _KernelsNet:
         pos, cls = fv._pos_tables(24, 24)  # noqa: SLF001 - the DAv2 kernels helper's tables
         t = torch.empty((1, 577, fv.vit.embed_dim), device=self.device, dtype=torch.float16)
         t[0, 0] = cls
-        self.k.gemm(cols, fv.w_patch, fv.b_patch, res=pos, out=t[0, 1:])
+        self.k.gemm(cols, fv.w_patch, fv.b_patch, res=pos, out=t[0, 1:], image=True)
         for i in range(len(fv.blocks)):
             t = fv._block(i, t)  # noqa: SLF001 - in place
         return fv.vit.norm(t[0, 1:])
@@ -412,7 +412,7 @@ class _KernelsNet:
         for v in (x, x1, x2):
             s = v.shape[-1]
             cols = k.patches(v, (s, s), 16, pv.kp, _MEAN, _MEAN)[0]  # the last: the 384x384 image's patches
-            k.gemm(cols, pv.w_patch, pv.b_patch, out=e[o : o + cols.shape[0]])
+            k.gemm(cols, pv.w_patch, pv.b_patch, out=e[o : o + cols.shape[0]], image=True)
             o += cols.shape[0]
         pos, cls = pv._pos_tables(24, 24)  # noqa: SLF001 - the DAv2 kernels helper's tables
         t = torch.empty((self.tok.shape[0], 577, c), device=self.device, dtype=torch.float16)

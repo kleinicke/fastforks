@@ -115,7 +115,7 @@ class FusedEncoder:
         first = None
         with torch.autocast("cuda", enabled=False):
             p = x.half().view(3, t, ps, t, ps).permute(1, 3, 0, 2, 4).reshape(t * t, 3 * ps * ps)
-            h = k.gemm(p, *self.patch, res=self.pos).view(1, t, t, c)
+            h = k.gemm(p, *self.patch, res=self.pos, image=True).view(1, t, t, c)
             for b in self.blocks:
                 h = self._block(b, h)
                 if early and first is None and not b.ws:

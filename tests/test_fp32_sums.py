@@ -108,3 +108,19 @@ def test_first_convs_sum_in_fp32() -> None:
     torchs = F.conv2d(x, w, None, 2, 3)[:, :, 2:-2, 2:-2]
     err = [(y.float() - want).mean(dim=(2, 3)).abs().mean().item() for y in (ours, torchs)]
     assert err[0] < 1.2 * err[1], err
+
+
+@pytest.mark.gpu
+def test_patch_embeddings_sum_in_fp32() -> None:
+    """Patches of a smooth image under zero-mean filters: the products cancel, and fp16 sums keep little."""
+    k = dpt_fused.load(torch.device("cuda"))
+    g = torch.Generator("cuda").manual_seed(0)
+    ramp = torch.linspace(-1, 1, 3 * 14 * 14, device="cuda")
+    x = (1.5 + 0.1 * ramp * torch.rand(1024, 1, device="cuda", generator=g)).half()
+    x = F.pad(x, (0, 4))  # K is a multiple of 8
+    w = torch.randn(384, x.shape[1], device="cuda", generator=g)
+    w = (w - w.mean(1, keepdim=True)).half()
+    want = F.linear(x.double(), w.double())
+    ours, torchs = k.gemm(x, w, image=True), F.linear(x, w)
+    err = [(y.double() - want).pow(2).mean().sqrt().item() for y in (ours, torchs)]
+    assert err[0] < 1.2 * err[1], err

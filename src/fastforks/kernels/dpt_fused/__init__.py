@@ -16,7 +16,7 @@ from pathlib import Path
 import torch
 
 from fastforks._core.kernels import cuda_device, current_stream, shared_library
-from fastforks.kernels._gemm import products, row_stride, tile
+from fastforks.kernels._gemm import ACC32, products, row_stride, tile
 
 _ACT = {"none": 0, "relu": 1, "gelu": 5, "leaky": 8}
 _P = ctypes.c_void_p
@@ -158,12 +158,14 @@ class DptFused:
         out: torch.Tensor | None = None,
         shuffle: tuple[int, int, int, int] | None = None,
         padded: bool = False,
+        image: bool = False,
     ) -> torch.Tensor:
         """`epilogue(x @ w^T)` for x `[..., K]` (rows contiguous) and w `[N, K]` (contiguous), fp16.
 
         `out` (optional, may alias `res`) gets the result, else a new `[..., N]` tensor. `shuffle = (gh, gw, sh, sw)`:
         x rows are a `[B, gh, gw]` grid and N = sh * sw * cout; the result is the NHWC `[B, gh * sh, gw * sw, cout]`
-        image of the kernel == stride deconvolution, `padded`: as a padded map.
+        image of the kernel == stride deconvolution, `padded`: as a padded map. `image`: x are patches of an image,
+        summed in fp32 on every card, like the first convs (`_gemm.tile`).
         """
         k = x.shape[-1]
         m = x.numel() // k
@@ -172,7 +174,7 @@ class DptFused:
         if w.dtype != torch.float16 or not w.is_contiguous() or w.shape[1] != k:
             msg = f"dpt_fused: weight must be contiguous fp16 [N, {k}], got {tuple(w.shape)}"
             raise ValueError(msg)
-        cfg = tile(m, n, k, x.get_device())
+        cfg = tile(m, n, k, x.get_device()) | ACC32 * image
         plain = scale is res is out is shuffle is None and act == "none"
         x, weight, bias = products(x, w, bias, m, plain=plain)
         if weight is None and plain:
