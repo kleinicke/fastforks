@@ -75,11 +75,6 @@ def sample(value, shapes, shapes_list, start, loc, weights, step):  # noqa: ANN0
     return out
 
 
-def has_fusion(device: torch.device) -> bool:
-    """Whether this build has the two softmax kernels of `fusion` (the published desktop sampler predates them)."""
-    return {"fusion_col_stats", "fusion_probs"} <= load(device).symbols
-
-
 def fusion(  # noqa: PLR0913, PLR0917 - the image tokens, the text side's factors and the two masks
     x: torch.Tensor,
     keys: torch.Tensor,

@@ -679,6 +679,7 @@ CPU, float32: max |diff| <= 0.0001 vs the original. GPU, float16 (the default), 
 
 ### Limitations
 
+- Trained at 432 x 768. From about 1080 x 1920 on, rounding alone changes part of the flow: on average 0.5 px between two equal float32 computations and 1.8 px between float16 and float32 (3 and 6 px at 1440 x 2560). Resize larger frames, or use RAFT or SEA-RAFT.
 - Portable at 375 x 1242 runs 15.1 ms vs 12.2 ms for the authors' fp16 lookup (24 % slower, launch-bound; at 1080 x 1920 it is faster, 71.4 vs 75.8 ms): lookup, matching and upsampling stay float32 on purpose (lower KITTI EPE); fp16 lookup or channels_last did not help.
 - On Jetson Orin, kernels mode needs local raft_flow and gmflow_match builds when the matching binaries are unavailable from the kernel repository.
 

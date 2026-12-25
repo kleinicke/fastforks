@@ -69,6 +69,7 @@
 - One image: EdgeTAM 7.1 -> 3.5 ms (it reserves 60 MB more), EfficientViT-SAM L1 7.0 -> 3.3 ms, Grounding DINO 8 % faster with less memory.
 - SAM 2.1 video (tiny): 12 % faster with one object and 21 % with eight, with 13 and 28 % less GPU memory. `segment_instances` reads every frame once and takes 25 % less time.
 - The point trackers shrink large frames one by one: 24 frames of 2160 x 3840 need 0.4 to 0.8 GB instead of 3.1 GB. Video Depth Anything with NumPy results and the ComfyUI nodes no longer keep all results on the GPU.
+- Frames of 2160 x 3840 no longer run out of memory in `memfof-kitti` / `memfof-sintel` (18.8 s and 6.6 GB on an RTX 5060 Ti) and portable NeuFlow v2 (0.64 s, 4.8 GB): the matrices that do not fit are computed in parts.
 - Removed the 0.1.1 names that warned until 2026-12-15:
   - `load(model, options={...})`: pass options as keywords, `load(model, iters=16)`; `load(..., labels=)` is
     `class_names=`.

@@ -937,15 +937,11 @@ def test_multiscale_deformable_sampling(channels):
 
 
 @pytest.mark.gpu
-@pytest.mark.parametrize("sampler_only", [False, True])
-def test_grounding_dino_fusion(monkeypatch, sampler_only):
+def test_grounding_dino_fusion(monkeypatch):
     """The fusion attention in kernels mode against transformers' formula in float64, with text and image padding."""
     if not torch.cuda.is_available():
         pytest.skip("no CUDA")
-    module = importlib.import_module("fastforks.kernels.msda")
     model = importlib.import_module("fastforks.detection.models.grounding_dino.model")
-    if sampler_only:
-        monkeypatch.setattr(module, "has_fusion", lambda _: False)
     monkeypatch.setattr(model, "_FUSION_MIN", 1)
     torch.manual_seed(3)
     b, nv, nt, heads, d = 2, 700, 13, 4, 32

@@ -18,7 +18,7 @@ from fastforks._core.api import task_api
 from fastforks._core.arguments import typo_checked_load
 from fastforks._core.bench import BenchInputs, BenchSize, input_device, synthetic_image
 from fastforks._core.errors import InputError, ModelNotFoundError
-from fastforks._core.image import ImageLike, VideoLike, is_batch, to_rgb_batch, video_frames
+from fastforks._core.image import ImageLike, VideoLike, is_batch, read_ahead, to_rgb_batch, video_frames
 from fastforks._core.instances import Instances
 from fastforks._core.lazy import lazy
 from fastforks._core.model import Backend, Dtype, ModeArg
@@ -507,7 +507,7 @@ class PromptableSegmentationModel(core.Model):
                 msg = "video embeddings contain no frames"
                 raise InputError(msg)
             return StoredVideoFrames(frames.features, self._runner.ctx.device), len(frames), frames.image_size
-        frames = video_frames(frames)
+        frames = read_ahead(video_frames(frames))
         n = len(frames)
         first = self._frame(frames, 0, keep_uint8=self._runner.uint8_input)
         size = (int(first.shape[-2]), int(first.shape[-1]))

@@ -183,11 +183,7 @@ def _bi_attention_kernels(
     800 x 1344 and the COCO caption: 15.0 -> 7.5 ms a layer). Small problems keep SDPA (launch-bound there).
     """
     nv, (b, nt, _) = vision_features.shape[1], text_features.shape
-    if (
-        vision_features.dtype != torch.float16
-        or nv * (-(-nt // 8) * 8) < _FUSION_MIN
-        or not msda.has_fusion(vision_features.device)
-    ):
+    if vision_features.dtype != torch.float16 or nv * (-(-nt // 8) * 8) < _FUSION_MIN:
         return _bi_attention_forward(self, vision_features, text_features, vision_attention_mask, text_attention_mask)
     h, d = self.num_heads, self.head_dim
 
