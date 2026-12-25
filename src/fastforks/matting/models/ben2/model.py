@@ -27,7 +27,7 @@ from fastforks.shared import mlx_wrap, swin_v1
 from fastforks.shared.cnn_kernels import CL, fuse_acts, prepare_generic, up_deconv
 from fastforks.shared.cuda_graphs import SmallShapeGraphs, TunableImageGraph
 
-from .net.ben2 import BEN_Base
+from .net.ben2 import BEN_Base, fold_shallow
 from .params import Params
 
 if TYPE_CHECKING:
@@ -79,7 +79,9 @@ class Portable(_Matting):
         """Build the network."""
         super().__init__(ctx)
         self.dtype = getattr(torch, ctx.dtype)
-        self.net = _cpu_net(ctx).to(ctx.device, self.dtype)
+        net = _cpu_net(ctx)
+        fold_shallow(net)
+        self.net = net.to(ctx.device, self.dtype)
 
 
 class Kernels(_Matting):
@@ -89,6 +91,7 @@ class Kernels(_Matting):
         """Build the network and convert its convs and norms."""
         super().__init__(ctx)
         net = _cpu_net(ctx).to(ctx.device)
+        fold_shallow(net)
         # the two nearest 2x + conv stages as transposed convs (1024 input, RTX 5060 Ti: 88.2 -> 81.7 ms)
         net.up_deconv1, net.up_deconv2 = up_deconv(net.upsample1[0]), up_deconv(net.upsample2[0])
         fuse_acts(net)
