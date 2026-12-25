@@ -28,7 +28,7 @@ from fastforks.kernels.locotrack_sample import (
     neighborhood,
 )
 from fastforks.tracking import _resnet
-from fastforks.tracking._clip import queries_per_pass, read_frames
+from fastforks.tracking._clip import read_frames
 from fastforks.tracking._mlx import port as mlx_port
 from fastforks.tracking._mlx import scale_xy
 from fastforks.tracking._runner import Forward, NoParams, Runner
@@ -91,12 +91,8 @@ def track(  # noqa: PLR0913, PLR0917 - the runner call's arguments plus the auto
     size: tuple[int, int],
     queries: torch.Tensor,
     amp: torch.dtype | None,
-    chunk: int | None = None,
 ) -> dict[str, torch.Tensor]:
-    """`{"tracks": [T, Q, 2], "visibility": [T, Q]}` of frames `frames(t)` `[1, 3, H, W]` in `[0, 1]`.
-
-    `chunk`: queries per refinement pass.
-    """
+    """`{"tracks": [T, Q, 2], "visibility": [T, Q]}` of frames `frames(t)` `[1, 3, H, W]` in `[0, 1]`."""
     h, w = size
     sx, sy = SIZE / w, SIZE / h
     queries = to_float32(queries)  # the coordinates stay float32 in a float16 MLX replay (Python-float factors)
@@ -112,7 +108,7 @@ def track(  # noqa: PLR0913, PLR0917 - the runner call's arguments plus the auto
         q = torch.cat([queries[:, :1], scale_xy(queries[:, 1:] + 0.5, sx, sy).flip(-1)], 1)[None]  # (t, y, x)
         f = net.features(tuple(_join(g) for g in grids), q)
         points, vis = [], []
-        chunk = chunk or (MLX_QUERY_CHUNK if exporting_for_mlx() else QUERY_CHUNK)
+        chunk = MLX_QUERY_CHUNK if exporting_for_mlx() else QUERY_CHUNK
         for s in range(0, q.shape[1], chunk):
             p, occ, expd = net.track(f, q, slice(s, s + chunk))
             points.append(p[0])
@@ -141,11 +137,7 @@ class Portable(Runner):
         self, frames: Callable[[int], torch.Tensor], n: int, size: tuple[int, int], queries: torch.Tensor
     ) -> dict[str, torch.Tensor]:
         """Tracks and visibility of the queries."""
-        return track(self.net, frames, n, size, queries, self.amp, self.chunk(n))
-
-    def chunk(self, n: int) -> int | None:  # noqa: ARG002 - the kernels runner's chunk depends on `n`
-        """`track`'s query chunk for `n` frames."""
-        return None
+        return track(self.net, frames, n, size, queries, self.amp)
 
     def module(self) -> torch.nn.Module:
         """The network with the resizing; `forward(video [T, 3, H, W], queries [Q, 3])`."""
@@ -435,10 +427,6 @@ class Kernels(Portable):
             packed.heat_weight = torch.cat(heat)  # the fp16 weights as the kernel reads them
             override(self.net, _initial, "initial")
             override(self.net, _frame_features, "frame_features")
-
-    def chunk(self, n: int) -> int:
-        """At most 256 tracks a pass."""
-        return queries_per_pass(n)
 
     def module(self) -> torch.nn.Module:
         """No exportable module: the mixer runs kernel launches."""

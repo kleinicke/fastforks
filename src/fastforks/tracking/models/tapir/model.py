@@ -23,7 +23,7 @@ from fastforks.kernels import cudnn_hacc
 from fastforks.kernels.locotrack_sample import map_points, temporal_mix
 from fastforks.kernels.torch_ln import norm_rows
 from fastforks.tracking import _resnet
-from fastforks.tracking._clip import queries_per_pass, read_frames
+from fastforks.tracking._clip import read_frames
 from fastforks.tracking._mlx import port as mlx_port
 from fastforks.tracking._runner import Forward, NoParams, Runner
 
@@ -214,12 +214,12 @@ class Kernels(Portable):
                 m.forward = _block(m)  # ty: ignore[invalid-assignment]  # per-instance override
 
     def chunks(self, n: int) -> tuple[int, int | None]:
-        """At most 256 tracks a pass (`queries_per_pass`: fastest from 24 to 96 frames), initialised 16 at a time.
+        """64 to 256 tracks a pass (6144 mixer rows: fastest from 24 to 96 frames), initialised 16 at a time.
 
         RTX 5060 Ti, 480 x 854, 256 queries, against (64, all): 24 frames 101.8 -> 90.5 ms, 48 frames 200.1 -> 190.4 ms
         (peak 489 -> 379 MiB), 96 frames 405.1 -> 399.5 ms (peak 946 -> 609 MiB).
         """
-        return queries_per_pass(n), 16
+        return max(64, min(256, 6144 // n)), 16
 
     def module(self) -> torch.nn.Module:
         """No exportable module: the mixer runs kernel launches."""

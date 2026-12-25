@@ -8,7 +8,7 @@ import pytest
 import torch
 import torch.nn.functional as F
 
-from fastforks.tracking._clip import queries_per_pass, read_frames
+from fastforks.tracking._clip import read_frames
 
 
 @pytest.mark.parametrize(("height", "width"), [(90, 130), (32, 40), (20, 30)])
@@ -31,7 +31,3 @@ def test_large_frames_are_held_one_at_a_time() -> None:
         return x
 
     assert read_frames(frame, range(6), (16, 16)).shape == (6, 3, 16, 16)
-
-
-def test_queries_per_pass() -> None:
-    assert [queries_per_pass(n) for n in (1, 24, 48, 96, 1000)] == [256, 256, 128, 64, 16]

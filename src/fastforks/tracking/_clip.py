@@ -1,4 +1,4 @@
-"""What the trackers that see the whole clip share: reading its frames and splitting its queries."""
+"""What the trackers that see the whole clip share: reading its frames."""
 
 from __future__ import annotations
 
@@ -35,8 +35,3 @@ def read_frames(
         return resized(torch.cat([first, *rest]))  # exported: one resize in the graph
     first = resized(first)
     return torch.cat([first, *map(resized, rest)])
-
-
-def queries_per_pass(n: int) -> int:
-    """How many tracks of `n` frames the kernels refine together: about 6144 rows of the mixer, at most 256 tracks."""
-    return max(16, min(256, 6144 // n))
