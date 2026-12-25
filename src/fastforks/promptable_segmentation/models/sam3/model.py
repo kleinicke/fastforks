@@ -55,9 +55,9 @@ from fastforks.shared import mlx_wrap
 from fastforks.shared.activations import linear_relu
 from fastforks.shared.clip_tokenizer import ClipTokenizer
 from fastforks.shared.cuda_graphs import GraphCache, graph_replay_allowed
-from fastforks.shared.frame_prefetch import prefetch_tensors
+from fastforks.shared.frame_prefetch import prefetch_tensors, stepped
 from fastforks.shared.host_blocks import StreamedModuleList
-from fastforks.shared.host_copies import HostCopies, store_frames
+from fastforks.shared.host_copies import store_frames
 from fastforks.shared.pil_resize import pil_bilinear
 from fastforks.shared.spatial_rope import spatial_attention
 from fastforks.shared.text_cache import TextCache
@@ -103,6 +103,7 @@ PATCH = 14  # fixed: ViT patch size
 GLOBAL_LAYERS = (7, 15, 23, 31)  # fixed: ViT layers with global attention
 VOCAB = 49408  # fixed: CLIP vocabulary
 QUERIES = 200  # fixed: DETR queries
+_BITS = tuple(1 << i for i in range(7, -1, -1))  # as `np.packbits`: the first pixel is the highest bit
 _MASK_RESIZE_PIXELS = 8 << 20  # at most 32 MiB of fp32 resize output per group, except for one oversized mask
 BUCKETS = (8, 16, CONTEXT)  # fixed: kernels pads the tokens to one of these counts (one CUDA graph each)
 PREFIX = "detector_model."  # fixed: the image detector's keys in model.safetensors (the rest is the video tracker)
@@ -299,7 +300,7 @@ class _Sam3(Runner):
     prompts = frozenset({"text", "boxes"})
     mask_size = (MASK, MASK)
     compiled_methods = ("embed", "detect")  # text features are cached outside the compiled detector
-    video = True
+    video = streams_video = True
     video_prompts = frozenset({"points", "boxes", "masks"})  # the tracker's prompts (frame 0)
     _supplied_logits = staticmethod(supplied_mask_logits)
     net: Sam3
@@ -596,13 +597,18 @@ class _Sam3(Runner):
 
     @staticmethod
     def session_masks(logits: torch.Tensor, size: tuple[int, int]) -> np.ndarray:
-        """Pack thresholded masks on the host without allocating full-frame logits for every track."""
+        """The thresholded masks as packed bits on the host, without full-frame logits of every track at once."""
         h, w = size
         group = max(1, _MASK_RESIZE_PIXELS // (h * w))
 
         def pack(low: torch.Tensor) -> np.ndarray:
-            resized = F.interpolate(low.float(), size, mode="bilinear", align_corners=False)
-            return np.packbits((resized[:, 0] > 0).cpu().numpy(), axis=-1)
+            on = F.interpolate(low.float(), size, mode="bilinear", align_corners=False)[:, 0] > 0
+            if not on.is_cuda:
+                return np.packbits(on.cpu().numpy(), axis=-1)
+            # Packed on the device: an eighth of the copy, and no host pass over the pixels.
+            bits = F.pad(on, (0, -w % 8)).unflatten(-1, (-1, 8))
+            packed = (bits * device_tensor(_BITS, device=on.device, dtype=torch.uint8)).sum(-1, dtype=torch.uint8)
+            return packed.cpu().numpy()
 
         if len(logits) <= group:
             return pack(logits)
@@ -670,25 +676,19 @@ class _Sam3(Runner):
                 levels = [x.float() for x in levels]
             yield initial, levels
 
-    def _frame_sink(
-        self, n_frames: int, p: int, size: tuple[int, int], *, mux: bool
-    ) -> tuple[HostCopies, Callable[[int, torch.Tensor, torch.Tensor], None]]:
-        out = {
-            "masks": torch.empty(n_frames, p, *size, dtype=torch.bool),
-            "pred_masks": torch.empty(n_frames, p, *self.mask_size),
-            "object_score_logits": torch.empty(n_frames, p),
-        }
-        host = HostCopies(out)
-        put = host.put_owned if mux and n_frames > 1 else host.put
+    @property
+    def owned_video_frames(self) -> bool:
+        """SAM 3.1's are."""
+        return self.ctx.variant.ref == "sam3.1@1"
 
-        def emit(t: int, low: torch.Tensor, obj: torch.Tensor) -> None:
-            binary = self._exclusive_masks(low, size) if mux and len(low) > 1 else self.binary_masks(low, size)
-            put(t, masks=binary[:, 0], pred_masks=low[:, 0], object_score_logits=obj[:, 0])
-
-        return host, emit
+    def _frame_out(
+        self, low: torch.Tensor, obj: torch.Tensor, size: tuple[int, int], *, mux: bool
+    ) -> dict[str, torch.Tensor]:
+        binary = self._exclusive_masks(low, size) if mux and len(low) > 1 else self.binary_masks(low, size)
+        return {"masks": binary[:, 0], "pred_masks": low[:, 0], "object_score_logits": obj[:, 0]}
 
     @host
-    def track(  # noqa: PLR0913 - one argument per prompt kind
+    def track_frames(  # noqa: PLR0913 - one argument per prompt kind
         self,
         frames: Callable[[int], torch.Tensor],
         n_frames: int,
@@ -698,7 +698,7 @@ class _Sam3(Runner):
         labels: torch.Tensor | None,
         boxes: torch.Tensor | None,
         masks: torch.Tensor | None,
-    ) -> dict[str, torch.Tensor]:
+    ) -> Iterator[dict[str, torch.Tensor]]:
         """Transformers `Sam3TrackerVideoModel`: frame 0 prompts, then forward propagation (`video.py`)."""
         mux = self.ctx.variant.ref == "sam3.1@1"
         dev = self.ctx.device
@@ -708,7 +708,6 @@ class _Sam3(Runner):
             if not mux and mask.shape[-2:] != (SIZE, SIZE):
                 mask = F.interpolate(mask, (SIZE, SIZE), mode="bilinear", align_corners=False, antialias=True)
                 mask = (mask >= 0.5).float()  # noqa: PLR2004 - upstream processor
-            p = mask.shape[0]
         else:
             (h, w) = size
             wh = device_tensor([w, h], device=dev, dtype=torch.float32)
@@ -720,25 +719,15 @@ class _Sam3(Runner):
                 cs.append(points.float() / wh * SIZE)
                 ls.append(labels)
             coords, labs = torch.cat(cs, 1), torch.cat(ls, 1).int()
-            p = coords.shape[0]
         if mux and n_frames == 1 and mask is not None:
             # Supplied masks determine the first output. Pointers and memory are only read by later frames.
             low = self._supplied_logits(mask, size)
             if mask.device.type == "cpu":
-                # Newly allocated tensors can directly back a single CPU frame.
-                binary = self._exclusive_masks(low, size) if p > 1 else self.binary_masks(low, size)
-                present = torch.from_numpy(mask.detach().numpy().any(axis=(1, 2, 3)))
-                return {
-                    "masks": binary[:, 0].unsqueeze(0),
-                    "pred_masks": low[:, 0].unsqueeze(0),
-                    "object_score_logits": (present.float() * 20 - 10).unsqueeze(0),
-                }
-            host, emit = self._frame_sink(1, p, size, mux=True)
-            scores = mask.flatten(1).any(1, keepdim=True).float() * 20 - 10
-            emit(0, low, scores)
-            host.flush()
-            return host.out
-        host, emit = self._frame_sink(n_frames, p, size, mux=mux)
+                present = torch.from_numpy(mask.detach().numpy().any(axis=(1, 2, 3)))[:, None]
+            else:
+                present = mask.flatten(1).any(1, keepdim=True)
+            yield self._frame_out(low, present.float() * 20 - 10, size, mux=True)
+            return
         if mux:
             multiplex, interactive, propagation = self._multiplex_tracker()
 
@@ -750,10 +739,12 @@ class _Sam3(Runner):
                 bf16=use_bf16,
                 mask_prompt=mask is not None,
             )
-            with torch.autocast(dev.type, dtype=torch.bfloat16, enabled=use_bf16):
-                multiplex.run(features, n_frames, coords=coords, labels=labs, mask=mask, size=size, emit=emit)
-            host.flush()
-            return host.out
+            steps = multiplex.run(features, n_frames, coords=coords, labels=labs, mask=mask, size=size)
+            yield from stepped(
+                (self._frame_out(low, obj, size, mux=True) for low, obj in steps),
+                lambda: torch.autocast(dev.type, dtype=torch.bfloat16, enabled=use_bf16),
+            )
+            return
         tracker, neck = self._tracker()
         md = tracker.m.mask_decoder
 
@@ -762,16 +753,9 @@ class _Sam3(Runner):
             # Cast each feature just before projection so the two full-resolution fp32 maps never overlap.
             return {"feat_s0": md.conv_s0(l0.float()), "feat_s1": md.conv_s1(l1.float()), "raw": l2.float()}
 
-        tracker.run(
-            (feats(x) for x in self._video_trunks(frames, n_frames, text=False)),
-            n_frames,
-            coords=coords,
-            labels=labs,
-            mask=mask,
-            emit=emit,
-        )
-        host.flush()
-        return host.out
+        levels = (feats(x) for x in self._video_trunks(frames, n_frames, text=False))
+        for low, obj in tracker.run(levels, n_frames, coords=coords, labels=labs, mask=mask):
+            yield self._frame_out(low, obj, size, mux=False)
 
 
 class Portable(_Sam3):

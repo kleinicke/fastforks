@@ -8,7 +8,7 @@ and `predict_torch` (prompt coordinates scaled like the image, prompt encoder + 
 from __future__ import annotations
 
 from contextlib import nullcontext
-from functools import partial
+from functools import cached_property, partial
 from typing import TYPE_CHECKING
 
 import torch
@@ -16,7 +16,7 @@ import torch
 from fastforks._core.checkpoint import load_strict
 from fastforks.kernels.dpt_fused import load as load_dpt_fused
 from fastforks.promptable_segmentation._runner import Forward, Runner
-from fastforks.shared import mlx_wrap
+from fastforks.shared import mlx_wrap, sam_decoder
 from fastforks.shared.cuda_graphs import GraphCache
 from fastforks.shared.sam_prompt import decode, postprocess_masks, prepare, scale_prompts
 from fastforks.shared.sam_prompt.net.mask_decoder import MaskDecoder
@@ -204,7 +204,7 @@ class Kernels(_Sam):
     The prompt encoder and mask decoder are launch-bound (~200 small kernels: 6 ms per call for 1.3 ms of GPU work on
     an RTX 5060 Ti under Windows), so up to `GRAPH_PROMPTS` prompts of a repeated prompt layout replay a CUDA graph
     (`fastforks.shared.cuda_graphs`; `release_graphs()` frees its pool). The graph runs `sam_prompt.decode`: the same
-    values as upstream's forward without its host read-backs.
+    values as upstream's forward without its host read-backs. More prompts run on kernels (`_many`).
     """
 
     def __init__(self, ctx: Context) -> None:
@@ -223,6 +223,11 @@ class Kernels(_Sam):
         x = prepare(image, self.ctx.io, self.ctx.params.image_size, exact=False)
         return {"image_embeddings": self.encoder(x)}
 
+    @cached_property
+    def _many(self) -> MaskDecoder:
+        """The mask decoder for more than `GRAPH_PROMPTS` prompts: its upscaling in float16, its tokens in float32."""
+        return sam_decoder.fused_copy(self.sam.prompt_encoder, self.sam.mask_decoder, torch.float32)
+
     def _decode(
         self,
         embedding: torch.Tensor,
@@ -232,7 +237,11 @@ class Kernels(_Sam):
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """As `_Sam._decode`, from a CUDA graph per prompt layout (prompts, points per prompt, box, mask)."""
         given = [t for t in (*(points or ()), boxes, masks) if t is not None]
-        if self.cache is None or not given or len(given[0]) > GRAPH_PROMPTS:
+        if given and len(given[0]) > GRAPH_PROMPTS:
+            pts, labels = points or (None, None)
+            pe = self.sam.prompt_encoder
+            return decode(pe, self._many, embedding, points=pts, labels=labels, boxes=boxes, masks=masks)
+        if self.cache is None or not given:
             return super()._decode(embedding, points, boxes, masks)
         key = (len(given[0]), points[0].shape[1] if points else 0, boxes is not None, masks is not None)
         out = self.cache.run(key, embedding, *given)

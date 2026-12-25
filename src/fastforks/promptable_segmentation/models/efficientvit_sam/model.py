@@ -11,9 +11,8 @@ LiteMLA kernels in `kernels`. Its last `LayerNorm2d` runs in float32 on the floa
 
 from __future__ import annotations
 
-import sys
+from functools import cached_property
 from typing import TYPE_CHECKING, Any, cast
-from weakref import ReferenceType, ref
 
 import torch
 from torch import fx
@@ -218,25 +217,13 @@ class Portable(_Sam):
         )
 
 
-def _linux_native_l1(ctx: Context) -> bool:
-    return (
-        sys.platform == "linux"
-        and ctx.device.type == "cuda"
-        and ctx.dtype == "float16"
-        and ctx.variant.ref == "efficientvit-sam-l1@1"
-        and ctx.user_weights is None
-        and ctx.user_state is None
-        and torch.cuda.get_allocator_backend() == "native"
-    )
-
-
 class Kernels(_Sam):
     """Our kernels: fused fp16 convolutions and the LiteMLA linear-attention kernel (`fastforks._optimize`).
 
     The linear 1x1 convs from 1024 and more channels sum exactly (`fast.wide_points`). The prompt encoder
     and mask decoder are launch-bound, so up to `GRAPH_PROMPTS` prompts of a repeated prompt layout replay a CUDA
     graph (`fastforks.shared.cuda_graphs`; `release_graphs()` frees its pool).
-    The decoder's transformer and upscaling run in float16 (`shared.sam_decoder`), except those of XL.
+    The decoder's transformer and upscaling run in float16 (`shared.sam_decoder`), those of XL for more prompts only.
     """
 
     def __init__(self, ctx: Context) -> None:
@@ -247,24 +234,23 @@ class Kernels(_Sam):
             msg = "the kernels image encoder is not a traced graph"
             raise TypeError(msg)
         self.trunk.report["points"] = wide_points(net)
-        if ctx.params.input_size < 1024:  # noqa: PLR2004 - XL: 8 % of a call, but three times the error of the scores
+        self._xl = ctx.params.input_size >= 1024  # noqa: PLR2004 - 8 % of a call, but three times the error of the scores
+        if not self._xl:
             sam_decoder.fuse(self.sam.prompt_encoder, self.sam.mask_decoder)
-        self._defer_decoder = ctx.params.cuda_graphs and _linux_native_l1(ctx)
-        # The ordinary eager call already prepares the fixed encoder and the exact decoder layout.
-        warmup = not self._defer_decoder
         self.cache = (
-            GraphCache(self._graph_forward, graphs=GRAPHS, share_inputs=(0,), capture_warmup=warmup)
-            if ctx.params.cuda_graphs
-            else None
+            GraphCache(self._graph_forward, graphs=GRAPHS, share_inputs=(0,)) if ctx.params.cuda_graphs else None
         )
-        self.encoder = SmallShapeGraphs(
-            super()._enc, pixels=ENCODER_GRAPH_PIXELS, enabled=ctx.params.cuda_graphs, capture_warmup=warmup
-        )
-        self._last_embedding: ReferenceType[torch.Tensor] | None = None
+        self.encoder = SmallShapeGraphs(super()._enc, pixels=ENCODER_GRAPH_PIXELS, enabled=ctx.params.cuda_graphs)
 
     def _enc(self, x: torch.Tensor) -> torch.Tensor:
         """`_Sam._enc` from a CUDA graph up to `ENCODER_GRAPH_PIXELS` (one input size per variant: one graph)."""
         return self.encoder(x)
+
+    @cached_property
+    def _many(self) -> MaskDecoder:
+        """The mask decoder for more than `GRAPH_PROMPTS` prompts: float16 for every variant."""
+        pe, dec = self.sam.prompt_encoder, self.sam.mask_decoder
+        return sam_decoder.fused_copy(pe, dec) if self._xl else dec
 
     def _decode(
         self,
@@ -275,19 +261,14 @@ class Kernels(_Sam):
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """As `_Sam._decode`, from a CUDA graph per prompt layout (prompts, points per prompt, box, mask)."""
         given = [t for t in (*(points or ()), boxes, masks) if t is not None]
-        if not given or len(given[0]) > GRAPH_PROMPTS:
+        if given and len(given[0]) > GRAPH_PROMPTS:
+            pts, labels = points or (None, None)
+            pe = self.sam.prompt_encoder
+            return decode(pe, self._many, embedding, points=pts, labels=labels, boxes=boxes, masks=masks)
+        if self.cache is None or not given:
             return super()._decode(embedding, points, boxes, masks)
         key = (len(given[0]), points[0].shape[1] if points else 0, boxes is not None, masks is not None)
-        cache = self.cache
-        if cache is not None and self._defer_decoder and key[0] == 1:
-            previous = self._last_embedding
-            if previous is None or previous() is not embedding:
-                self._last_embedding = ref(embedding)
-                # Predict and release are serialized by the public model. Reuse any captured key with the current
-                # embedding; identity only decides whether an absent decoder graph is worth starting.
-                if key not in cache.graphs:
-                    cache = None
-        out = None if cache is None else cache.run(key, embedding, *given)
+        out = self.cache.run(key, embedding, *given)
         return super()._decode(embedding, points, boxes, masks) if out is None else out
 
     def _graph_forward(self, embedding: torch.Tensor, *given: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
@@ -299,7 +280,6 @@ class Kernels(_Sam):
 
     def release_graphs(self) -> None:
         """Free the encoder and prompt-decode CUDA graphs and their memory pools (captured again when needed)."""
-        self._last_embedding = None
         self.encoder.release()
         if self.cache is not None:
             self.cache.release()

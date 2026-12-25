@@ -169,10 +169,9 @@ class MaskDecoderHQ(nn.Module):
         output_tokens = output_tokens.unsqueeze(0).expand(sparse_prompt_embeddings.size(0), -1, -1)
         tokens = torch.cat((output_tokens, sparse_prompt_embeddings), dim=1)
 
-        # Expand per-image data in batch direction to be per-mask
-        src = torch.repeat_interleave(image_embeddings, tokens.shape[0], dim=0)
-        src = src + dense_prompt_embeddings
-        pos_src = torch.repeat_interleave(image_pe, tokens.shape[0], dim=0)
+        # fastforks: one image, its positions and its HQ feature broadcast to the prompts (upstream: repeated)
+        src = image_embeddings + dense_prompt_embeddings
+        pos_src = image_pe
         b, c, h, w = src.shape
 
         # Run the transformer
@@ -184,7 +183,7 @@ class MaskDecoderHQ(nn.Module):
         src = src.transpose(1, 2).view(b, c, h, w)
 
         upscaled_embedding_sam = self.output_upscaling(src)
-        upscaled_embedding_hq = self.embedding_maskfeature(upscaled_embedding_sam) + hq_features.repeat(b, 1, 1, 1)
+        upscaled_embedding_hq = self.embedding_maskfeature(upscaled_embedding_sam) + hq_features
 
         hyper_in_list: List[torch.Tensor] = []
         for i in range(self.num_mask_tokens):

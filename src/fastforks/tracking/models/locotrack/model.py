@@ -28,6 +28,7 @@ from fastforks.kernels.locotrack_sample import (
     neighborhood,
 )
 from fastforks.tracking import _resnet
+from fastforks.tracking._clip import read_frames
 from fastforks.tracking._mlx import port as mlx_port
 from fastforks.tracking._mlx import scale_xy
 from fastforks.tracking._runner import Forward, NoParams, Runner
@@ -100,9 +101,7 @@ def track(  # noqa: PLR0913, PLR0917 - the runner call's arguments plus the auto
     with region:
         step = MPS_FRAME_CHUNK if queries.device.type == "mps" else FRAME_CHUNK
         for s in range(0, n, step):
-            video = torch.cat([frames(t) for t in range(s, min(n, s + step))])
-            if video.shape[-2:] != (SIZE, SIZE):
-                video = F.interpolate(video, (SIZE, SIZE), mode="bilinear", align_corners=False, antialias=True)
+            video = read_frames(frames, range(s, min(n, s + step)), (SIZE, SIZE), antialias=True)
             for g, f in zip(grids, net.frame_features(video * 2 - 1), strict=True):
                 g.append(f)
             del video

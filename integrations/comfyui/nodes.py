@@ -22,6 +22,7 @@ import difflib
 import functools
 import gc
 import hashlib
+import itertools
 import json
 import logging
 import os
@@ -43,7 +44,7 @@ from fastforks.restoration import faces as faces_in_photo
 from . import convert
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Sequence
+    from collections.abc import Callable, Generator, Iterable, Sequence
 
     from fastforks.detection import DetectionModel
     from fastforks.matting import MattingModel
@@ -1027,13 +1028,14 @@ class Depth(_Node):
     ) -> tuple[torch.Tensor]:
         """Run the model on every image."""
         m = load(model, backend, dtype)
-        maps = each_result(
+        maps = convert.Batch(image.shape[0], _out_device())
+        each_result(
             image,
             m,
             batch_size,
-            lambda r, k: convert.depth_image(at(r.depth, k), at(r.inverse_depth, k), kind=r.kind),
+            lambda r, k: maps.add(convert.depth_image(at(r.depth, k), at(r.inverse_depth, k), kind=r.kind)),
         )
-        return (convert.to_image(maps, _out_device()),)
+        return (maps.result(),)
 
 
 class VideoDepth(_Node):
@@ -1061,8 +1063,12 @@ class VideoDepth(_Node):
         m = load(model, backend, dtype)
         _mm().throw_exception_if_processing_interrupted()
         video = frames[..., :3].permute(0, 3, 1, 2)  # on the host: the library moves one window at a time
-        with node_errors():
-            r = m.video(video)  # ty: ignore[unresolved-attribute]
+        old = fastforks.set_outputs("numpy")  # results on the host: the GPU keeps one window of a long clip
+        try:
+            with node_errors():
+                r = m.video(video)  # ty: ignore[unresolved-attribute]
+        finally:
+            fastforks.set_outputs(old)
         return (convert.depth_clip(r.depth, r.inverse_depth, kind=r.kind, device=_out_device()),)
 
 
@@ -1092,8 +1098,9 @@ class Normals(_Node):
         # MoGe runs its normal head only when asked (its `normals` option is off by default); the others always have it
         wants = "normals" in fastforks.model_card(model_id(model)).options
         m = load(model, backend, dtype, {"normals": True} if wants else None)
-        maps = each_result(image, m, batch_size, lambda r, k: convert.normals_image(at(r.normals, k)))
-        return (convert.to_image(maps, _out_device()),)
+        maps = convert.Batch(image.shape[0], _out_device())
+        each_result(image, m, batch_size, lambda r, k: maps.add(convert.normals_image(at(r.normals, k))))
+        return (maps.result(),)
 
 
 class Edges(_Node):
@@ -1144,8 +1151,9 @@ class Edges(_Node):
         if "thr_v" in fastforks.model_card(model_id(model)).options:
             options |= {"thr_v": mlsd_score, "thr_d": mlsd_length}
         m = load(model, backend, dtype, options)
-        maps = each_result(image, m, batch_size, lambda r, k: at(r.edges, k).float().unsqueeze(0).expand(3, -1, -1))
-        return (convert.to_image(maps, _out_device()),)
+        maps = convert.Batch(image.shape[0], _out_device())
+        each_result(image, m, batch_size, lambda r, k: maps.add(at(r.edges, k).unsqueeze(0).expand(3, -1, -1)))
+        return (maps.result(),)
 
 
 class RemoveBackground(_Node):
@@ -1184,16 +1192,17 @@ class RemoveBackground(_Node):
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """Run the model on every image (`batch_size` per model call; with a trimap one at a time)."""
         m = load(model, backend, dtype)
+        maps = convert.Batch(image.shape[0], _out_device())
 
-        def one(i: int) -> torch.Tensor:
+        def one(i: int) -> None:
             tri = None if trimap is None else convert.from_mask(trimap, i, m.device)
-            return m(convert.frame(image, i, m.device), trimap=tri).alpha
+            maps.add(m(convert.frame(image, i, m.device), trimap=tri).alpha)
 
         if trimap is None and batch_size > 1:
-            maps = each_result(image, m, batch_size, lambda r, k: at(r.alpha, k))
+            each_result(image, m, batch_size, lambda r, k: maps.add(at(r.alpha, k)))
         else:
-            maps = each(image.shape[0], one)
-        alpha = convert.to_mask(maps, _out_device())
+            each(image.shape[0], one)
+        alpha = maps.result()
         with node_errors():
             return convert.cut_out(image, alpha, torch.device(m.device)), alpha
 
@@ -1265,14 +1274,18 @@ class Segment(_Node):
         if "text" not in kwargs:
             kwargs["multimask_output"] = len(pos + neg) == 1 and bx is None  # SAM's advice for one ambiguous point
 
-        def one(i: int) -> torch.Tensor:
+        maps = convert.Batch(image.shape[0], _out_device())
+
+        def one(i: int) -> None:
             x = convert.frame(image, i, m.device)
             r = m(x, **kwargs)
             if "text" in kwargs or not hasattr(r, "iou_scores"):  # SAM 3 box exemplars: every match, as with text
-                return convert.union_mask(r.masks, r.boxes, (x.shape[-2], x.shape[-1]))
-            return r.masks.index_select(0, r.iou_scores.argmax().view(1))[0]  # a tensor index would sync
+                maps.add(convert.union_mask(r.masks, r.boxes, (x.shape[-2], x.shape[-1])))
+            else:
+                maps.add(r.masks.index_select(0, r.iou_scores.argmax().view(1))[0])  # a tensor index would sync
 
-        return (convert.to_mask(each(image.shape[0], one), _out_device()),)
+        each(image.shape[0], one)
+        return (maps.result(),)
 
 
 class SegmentLike(_Node):
@@ -1322,11 +1335,14 @@ class SegmentLike(_Node):
         masks = reference_mask.reshape(-1, *reference_mask.shape[-2:]).to(m.device, torch.float32)
         if masks.shape[0] == 1 and n > 1:
             masks = masks.expand(n, -1, -1)
-        maps = each(
+        maps = convert.Batch(image.shape[0], _out_device())
+        each(
             image.shape[0],
-            lambda i: m(convert.frame(image, i, m.device), reference_images=refs, reference_masks=masks).masks,
+            lambda i: maps.add(
+                m(convert.frame(image, i, m.device), reference_images=refs, reference_masks=masks).masks
+            ),
         )
-        return (convert.to_mask(maps, _out_device()),)
+        return (maps.result(),)
 
 
 class Detect(_Node):
@@ -1378,19 +1394,20 @@ class Detect(_Node):
                 msg = "classes: " + convert.unknown_classes(unknown, have)
                 raise ValueError(msg)
         size = (image.shape[1], image.shape[2])  # BHWC
+        maps = convert.Batch(image.shape[0], _out_device())
 
-        def finish(r: Any) -> tuple[torch.Tensor, list[dict[str, Any]]]:  # noqa: ANN401 - a detection result
+        def finish(r: Any) -> list[dict[str, Any]]:  # noqa: ANN401 - a detection result
             rows = r.to_list()
             if keep:
                 sel = [str(d.get("class_name")).lower() in keep for d in rows]
                 r, rows = r[torch.tensor(sel, dtype=torch.bool)], [d for d, s in zip(rows, sel, strict=True) if s]
-            dets = [{k: v for k, v in d.items() if k != "mask"} for d in rows]
-            return convert.union_mask(r.masks, r.boxes, size), dets
+            maps.add(convert.union_mask(r.masks, r.boxes, size))
+            return [{k: v for k, v in d.items() if k != "mask"} for d in rows]
 
         # a batch: one network call where the family batches (DETR-style detectors), else one image at a time
         detect = functools.partial(m, score_threshold=score_threshold, text=text)
-        out = each_result(image, m, batch_size, lambda r, k: finish(at(r, k)), call=detect)
-        return convert.to_mask([o[0] for o in out], _out_device()), convert.to_json([o[1] for o in out])
+        dets = each_result(image, m, batch_size, lambda r, k: finish(at(r, k)), call=detect)
+        return maps.result(), convert.to_json(dets)
 
 
 POSE_STYLE = {
@@ -1452,6 +1469,7 @@ class Pose(_Node):
         """Estimate the people of every image (`batch_size` images per model call)."""
         m = load(model, backend, dtype)
         n, h, w = image.shape[0], image.shape[1], image.shape[2]
+        maps = convert.Batch(n, _out_device())
 
         def boxes(i: int) -> Any:  # noqa: ANN401 - box rows or None
             if not cast("PoseModel", m).needs_boxes:
@@ -1459,7 +1477,7 @@ class Pose(_Node):
             found = convert.subject_boxes(detections, i, m.variant.output_info["label_set"])
             return [[0.0, 0.0, float(w), float(h)]] if found is None else found
 
-        def finish(r: Any) -> tuple[torch.Tensor, list[dict[str, Any]]]:  # noqa: ANN401 - a pose result
+        def finish(r: Any) -> list[dict[str, Any]]:  # noqa: ANN401 - a pose result
             drawn = convert.draw_pose(
                 r.keypoints,
                 r.keypoint_scores,
@@ -1470,21 +1488,22 @@ class Pose(_Node):
                 style=style,
                 names=r.keypoint_names,
             )
-            return drawn, r.to_list()
+            maps.add(drawn)
+            return r.to_list()
 
         if batch_size <= 1:
-            out = each(n, lambda i: finish(m(convert.frame(image, i, m.device), boxes=boxes(i))))
+            people = each(n, lambda i: finish(m(convert.frame(image, i, m.device), boxes=boxes(i))))
         else:
             starts = range(0, n, batch_size)
 
-            def chunk(j: int) -> list[tuple[torch.Tensor, list[dict[str, Any]]]]:
+            def chunk(j: int) -> list[list[dict[str, Any]]]:
                 idx = range(starts[j], min(n, starts[j] + batch_size))
                 per = [boxes(i) for i in idx]
                 rs = m(convert.frames(image, idx.start, idx.stop, m.device), boxes=None if per[0] is None else per)
                 return [finish(r) for r in rs]
 
-            out = [o for c in each(len(starts), chunk) for o in c]
-        return convert.to_image([o[0] for o in out], _out_device()), convert.to_json([o[1] for o in out])
+            people = [o for c in each(len(starts), chunk) for o in c]
+        return maps.result(), convert.to_json(people)
 
 
 def _scene_cut(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
@@ -1562,34 +1581,41 @@ class Interpolate(_Node):
         m = load(model, backend, dtype)
         times = tuple(k / multiplier for k in range(1, multiplier))
         many = getattr(m, "interpolate_many", None) if reuse_features and len(times) > 1 else None
+        out_device = _out_device()
+        out = convert.Batch((n - 1) * multiplier + 1, out_device)
+        # the input frames are taken from the input where the output goes, not downloaded back from the model's device
+        given = (convert.frame(frames, i, out_device) for i in range(n))
 
-        def intermediate(a: torch.Tensor, b: torch.Tensor) -> list[torch.Tensor]:
-            new = many(a, b, timesteps=times) if many is not None else [m(a, b, timestep=t) for t in times]
+        def add(mids: Iterable[torch.Tensor]) -> None:
+            for f in itertools.chain([next(given)], mids):
+                out.add(f)
+
+        def intermediate(a: torch.Tensor, b: torch.Tensor) -> Iterable[torch.Tensor]:
             cut = _scene_cut(a, b)
-            return [torch.where(cut, a, r.frame) for r in new]
+            new = many(a, b, timesteps=times) if many is not None else (m(a, b, timestep=t) for t in times)
+            return (torch.where(cut, a, r.frame) for r in new)
 
         if batch_size > 1:
 
-            def pairs_of(a: torch.Tensor, b: torch.Tensor) -> list[list[torch.Tensor]]:
-                mids = intermediate(a, b)
-                return [[t[i] for t in mids] for i in range(len(a))]
+            def pairs_of(a: torch.Tensor, b: torch.Tensor) -> list[None]:
+                mids = list(intermediate(a, b))
+                for i in range(len(a)):
+                    add(t[i] for t in mids)
+                return []
 
-            between = each_pairs(frames, m, batch_size, pairs_of)
+            each_pairs(frames, m, batch_size, pairs_of)
         else:
             last: list[torch.Tensor] = []  # the previous pair's second frame: each frame is uploaded once
 
-            def one(i: int) -> list[torch.Tensor]:
+            def one(i: int) -> None:
                 a = last.pop() if last else convert.frame(frames, i, m.device)
                 b = convert.frame(frames, i + 1, m.device)
                 last.append(b)
-                return intermediate(a, b)
+                add(intermediate(a, b))
 
-            between = each(n - 1, one)
-        # the input frames are taken from the input where the output goes, not downloaded back from the model's device
-        out_device = _out_device()
-        given = [convert.frame(frames, i, out_device) for i in range(n)]
-        out = [f for i, mids in enumerate(between) for f in (given[i], *mids)] + [given[-1]]
-        return (convert.to_image(out, out_device),)
+            each(n - 1, one)
+        add([])
+        return (out.result(),)
 
 
 class Classify(_Node):
@@ -1768,21 +1794,21 @@ class SemanticSegment(_Node):
         ids = convert.class_ids(classes, names)
         wanted = torch.tensor(ids, dtype=torch.long, device=m.device)  # on the device once, not uploaded per image
         colours = convert.palette(len(names)).to(m.device)
+        n, device = image.shape[0], _out_device()
+        maps, masks, each_class = (convert.Batch(k, device) for k in (n, n, n * max(1, len(ids))))
 
-        def one(r: Any, k: int | None) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, list[torch.Tensor]]:  # noqa: ANN401
+        def one(r: Any, k: int | None) -> torch.Tensor:  # noqa: ANN401 - a segmentation result
             lab = at(r.labels, k)
-            present = convert.class_presence(lab, len(names))  # read once for the batch: no host sync per image
             mask = torch.isin(lab, wanted.to(lab.device))
-            return convert.labels_image(lab, colours), mask, present, [lab == c for c in ids] or [mask]
+            maps.add(convert.labels_image(lab, colours))
+            masks.add(mask)
+            for c in [lab == c for c in ids] or [mask]:
+                each_class.add(c)
+            return convert.class_presence(lab, len(names))  # read once for the batch: no host sync per image
 
-        out = each_result(image, m, batch_size, one)
-        found = "\n".join(convert.present_names(torch.stack([o[2] for o in out]).cpu(), names))
-        return (
-            convert.to_image([o[0] for o in out], _out_device()),
-            convert.to_mask([o[1] for o in out], _out_device()),
-            found,
-            convert.to_mask([c for o in out for c in o[3]], _out_device()),
-        )
+        present = torch.stack(each_result(image, m, batch_size, one)).cpu()
+        found = "\n".join(convert.present_names(present, names))
+        return maps.result(), masks.result(), found, each_class.result()
 
 
 class Parse(SemanticSegment):
@@ -1872,8 +1898,9 @@ class Stereo(_Node):
         m = load(model, backend, dtype)
         n, step = left.shape[0], 1 if rig else max(1, batch_size)
         starts = range(0, n, step)
+        maps = convert.Batch(n, _out_device())
 
-        def chunk(j: int) -> list[torch.Tensor]:
+        def chunk(j: int) -> None:
             a, b = starts[j], min(n, starts[j] + step)
             if step == 1:
                 r = m(
@@ -1881,15 +1908,16 @@ class Stereo(_Node):
                 )
                 if output == "depth":  # metric depth, shown as inverse depth (near = white); NaN = unknown = far
                     z = torch.as_tensor(r.depth()).float()
-                    return [
-                        convert.depth_image(None, torch.nan_to_num(1.0 / z, nan=0.0, posinf=0.0), clip=_STEREO_CLIP)
-                    ]
-                return [convert.depth_image(None, r.disparity, clip=_STEREO_CLIP)]  # disparity is an inverse depth
-            r = m(convert.frames(left, a, b, m.device), convert.frames(right, a, b, m.device))
-            return [convert.depth_image(None, d, clip=_STEREO_CLIP) for d in r.disparity]
+                    inverse = [torch.nan_to_num(1.0 / z, nan=0.0, posinf=0.0)]
+                else:
+                    inverse = [r.disparity]  # disparity is an inverse depth
+            else:
+                inverse = m(convert.frames(left, a, b, m.device), convert.frames(right, a, b, m.device)).disparity
+            for d in inverse:
+                maps.add(convert.depth_image(None, d, clip=_STEREO_CLIP))
 
-        maps = [o for c in each(len(starts), chunk) for o in c]
-        return (convert.to_image(maps, _out_device()),)
+        each(len(starts), chunk)
+        return (maps.result(),)
 
 
 class Flow(_Node):
@@ -1915,21 +1943,28 @@ class Flow(_Node):
             msg = "Flow needs a batch of at least 2 frames"
             raise ValueError(msg)
         m = load(model, backend, dtype)
+        n, device = frames.shape[0] - 1, _out_device()
+        shown, flows = convert.Batch(n, device), convert.Batch(n, device, clamp=False)
+
+        def add(flow: Iterable[torch.Tensor]) -> list[None]:
+            for f in flow:
+                shown.add(convert.flow_image(f))
+                flows.add(f)
+            return []
+
         if batch_size > 1:
-            flows = each_pairs(frames, m, batch_size, lambda a, b: list(m(a, b).flow))
+            each_pairs(frames, m, batch_size, lambda a, b: add(m(a, b).flow))
         else:
             last: list[torch.Tensor] = []  # frame i + 1 of the previous pair: each frame is uploaded once
 
-            def pair(i: int) -> torch.Tensor:
+            def pair(i: int) -> None:
                 a = last.pop() if last else convert.frame(frames, i, m.device)
                 b = convert.frame(frames, i + 1, m.device)
                 last.append(b)
-                return m(a, b).flow
+                add([m(a, b).flow])
 
-            flows = each(frames.shape[0] - 1, pair)
-        return convert.to_image([convert.flow_image(f) for f in flows], _out_device()), convert.to_flow(
-            flows, _out_device()
-        )
+            each(n, pair)
+        return shown.result(), flows.result()
 
 
 class Warp(_Node):
@@ -2123,13 +2158,16 @@ class PointTrack(_Node):
             r = m(video, queries)
         tracks = r.tracks.float().cpu()
         visible = r.visible.cpu() if r.visibility is not None else torch.ones(tracks.shape[:2], dtype=torch.bool)
-        drawn = each(
+        drawn = convert.Batch(frames.shape[0], _out_device())
+        each(
             frames.shape[0],
-            lambda t: convert.draw_tracks(
-                convert.frame(frames, t, torch.device("cpu")), tracks, visible, t, trail=trail, width=line_width
+            lambda t: drawn.add(
+                convert.draw_tracks(
+                    convert.frame(frames, t, torch.device("cpu")), tracks, visible, t, trail=trail, width=line_width
+                )
             ),
         )
-        return convert.to_image(drawn, _out_device()), convert.to_json({"tracks": tracks, "visible": visible})
+        return drawn.result(), convert.to_json({"tracks": tracks, "visible": visible})
 
 
 FACE_DETECTOR = "retinaface-resnet50"  # the detector of the GFPGAN / CodeFormer scripts
@@ -2178,8 +2216,9 @@ class Upscale(_Node):
     def run(self, *, image: torch.Tensor, model: str, backend: str, dtype: str, tile: int) -> tuple[torch.Tensor]:
         """Run the model on every image."""
         m = cast("restoration.RestorationModel", load(model, backend, dtype))
-        maps = each(image.shape[0], lambda i: m(convert.frame(image, i, m.device), tile=tile or None).image)
-        return (convert.to_image(maps, _out_device()),)
+        maps = convert.Batch(image.shape[0], _out_device())
+        each(image.shape[0], lambda i: maps.add(m(convert.frame(image, i, m.device), tile=tile or None).image))
+        return (maps.result(),)
 
 
 class Inpaint(_Node):
@@ -2210,11 +2249,13 @@ class Inpaint(_Node):
     ) -> tuple[torch.Tensor]:
         """Run the model on every image with its mask."""
         m = cast("restoration.RestorationModel", load(model, backend, dtype))
+        maps = convert.Batch(image.shape[0], _out_device())
 
-        def fill(i: int) -> torch.Tensor:
-            return m(convert.frame(image, i, m.device), mask=convert.from_mask(mask, i, m.device)).image
+        def fill(i: int) -> None:
+            maps.add(m(convert.frame(image, i, m.device), mask=convert.from_mask(mask, i, m.device)).image)
 
-        return (convert.to_image(each(image.shape[0], fill), _out_device()),)
+        each(image.shape[0], fill)
+        return (maps.result(),)
 
 
 _FACES = ["auto", "paste_back", "aligned_crops"]
@@ -2286,14 +2327,17 @@ class FaceRestore(_Node):
         faces = _OLD_FACES.get(faces, faces)
         takes_fidelity = "fidelity" in fastforks.model_card(model_id(model)).options
         m = load(model, backend, dtype, {"fidelity": float(fidelity)} if takes_fidelity else None)
+        maps = convert.Batch(image.shape[0], _out_device())
         if faces == "aligned_crops" or (faces == "auto" and tuple(image.shape[1:3]) == (512, 512)):
-            return (convert.to_image(each_result(image, m, batch_size, lambda r, k: at(r.image, k)), _out_device()),)
+            each_result(image, m, batch_size, lambda r, k: maps.add(at(r.image, k)))
+            return (maps.result(),)
         detector = load(FACE_DETECTOR, backend, "auto")
 
-        def restore(i: int) -> torch.Tensor:
-            return faces_in_photo.restored(convert.frame(image, i, m.device), m, detector)
+        def restore(i: int) -> None:
+            maps.add(faces_in_photo.restored(convert.frame(image, i, m.device), m, detector))
 
-        return (convert.to_image(each(image.shape[0], restore), _out_device()),)
+        each(image.shape[0], restore)
+        return (maps.result(),)
 
 
 # (key, node, display name): ComfyUI's class name is `Fastforks<key>` in both packs (a workflow loads in either; with

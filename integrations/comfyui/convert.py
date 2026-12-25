@@ -178,37 +178,68 @@ def drop_ahead() -> None:
     _AHEAD.drop()
 
 
-def to_image(maps: Sequence[torch.Tensor], device: torch.device | str = "cpu") -> torch.Tensor:
+class Batch:
+    """A node's output batch on `device`, filled map by map: `add` copies a map into the next slot and lets go of it.
+
+    So the GPU holds the maps of one model call, not of the whole clip. A map is an image `[3, H, W]` or a mask
+    `[H, W]` in `[0, 1]` (clamped), or with `clamp=False` an optical flow `[2, H, W]`. A download goes through pinned
+    memory while the next image runs; maps above `_PIN_MAX` bytes are copied directly.
+    """
+
+    def __init__(self, count: int, device: torch.device | str = "cpu", *, clamp: bool = True) -> None:
+        """Room for `count` maps (allocated with the first one, which gives the size)."""
+        self._count, self._device, self._clamp = count, device, clamp
+        self._out: torch.Tensor | None = None
+        self._used = 0
+        self._flight: tuple[torch.Tensor, torch.Tensor, torch.cuda.Event] | None = None  # slot, pinned copy, its end
+
+    def add(self, m: torch.Tensor) -> None:
+        """Copy the next map (on any device) into the batch as float32, channels last."""
+        x = m.detach().float()
+        x = x.permute(1, 2, 0) if x.ndim == 3 else x  # noqa: PLR2004 - [C, H, W]
+        x = x.clamp(0, 1) if self._clamp else x
+        if self._out is None:
+            self._out = torch.empty(self._count, *x.shape, device=self._device)
+        elif x.shape != self._out.shape[1:]:
+            msg = f"the images differ in size: {sorted({tuple(self._out.shape[1:]), tuple(x.shape)})}"
+            raise ValueError(msg)
+        slot = self._out[self._used]
+        self._used += 1
+        if x.device.type != "cuda" or slot.device.type != "cpu" or x.numel() * x.element_size() > _PIN_MAX:
+            slot.copy_(x)
+            return
+        pinned = torch.empty(x.shape, pin_memory=True).copy_(x, non_blocking=True)
+        done = torch.cuda.current_stream(x.device).record_event()
+        self._land()
+        self._flight = (slot, pinned, done)
+
+    def _land(self) -> None:
+        if self._flight is not None:
+            slot, pinned, done = self._flight
+            done.synchronize()
+            slot.copy_(pinned)
+            self._flight = None
+
+    def result(self) -> torch.Tensor:
+        """The batch: IMAGE `[B, H, W, 3]`, MASK `[B, H, W]` or flow `[B, H, W, 2]`, float32."""
+        if self._out is None:
+            msg = "no images to return"
+            raise ValueError(msg)
+        self._land()
+        return self._out
+
+
+def to_image(maps: Sequence[torch.Tensor], device: torch.device | str = "cpu", *, clamp: bool = True) -> torch.Tensor:
     """RGB maps of fastforks `[3, H, W]` in `[0, 1]` (one per image, on any device) -> IMAGE `[B, H, W, 3]` float32."""
-    return _batch([m.detach().float().permute(1, 2, 0) for m in maps], device)
+    out = Batch(len(maps), device, clamp=clamp)
+    for m in maps:
+        out.add(m)
+    return out.result()
 
 
 def to_mask(maps: Sequence[torch.Tensor], device: torch.device | str = "cpu") -> torch.Tensor:
     """Masks or alpha maps `[H, W]` (bool or float in `[0, 1]`, one per image) -> MASK `[B, H, W]` float32."""
-    return _batch([m.detach().float() for m in maps], device)
-
-
-def to_flow(flows: Sequence[torch.Tensor], device: torch.device | str = "cpu") -> torch.Tensor:
-    """Optical flows `[2, H, W]` (pixels, one per pair) -> `[B, H, W, 2]` float32, unclamped."""
-    return _batch([f.detach().float().permute(1, 2, 0) for f in flows], device, clamp=False)
-
-
-def _batch(maps: Sequence[torch.Tensor], device: torch.device | str, *, clamp: bool = True) -> torch.Tensor:
-    """`torch.stack(maps).clamp(0, 1)` on `device`, each map clamped where it is and copied into its slot.
-
-    Stacking on the GPU first held a second copy of every output there (+760 MiB at 32 x 1080p) for the same
-    download time; a map already on `device` (e.g. an input frame) is not moved.
-    """
-    if not maps:
-        msg = "no images to return"
-        raise ValueError(msg)
-    if any(m.shape != maps[0].shape for m in maps):
-        msg = f"the images differ in size: {sorted({tuple(m.shape) for m in maps})}"
-        raise ValueError(msg)
-    out = torch.empty(len(maps), *maps[0].shape, device=device)
-    for o, m in zip(out, maps, strict=True):
-        o.copy_(m.clamp(0, 1) if clamp else m)
-    return out
+    return to_image(maps, device)
 
 
 def cut_out(image: torch.Tensor, alpha: torch.Tensor, device: torch.device) -> torch.Tensor:

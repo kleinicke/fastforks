@@ -11,17 +11,19 @@ from __future__ import annotations
 
 import sys
 from contextlib import nullcontext
-from functools import partial
+from functools import cached_property, partial
 from typing import TYPE_CHECKING
 
 import torch
 
 from fastforks._core.checkpoint import load_strict
+from fastforks._core.patch import override
+from fastforks.kernels import cudnn_hacc
 from fastforks.kernels.dpt_fused import load as load_dpt_fused
 from fastforks.promptable_segmentation._runner import Forward, Runner
 from fastforks.promptable_segmentation.models.sam.fast import encode_early, rel_tables
 from fastforks.promptable_segmentation.models.sam.fused import FusedEncoder
-from fastforks.shared import mlx_wrap
+from fastforks.shared import mlx_wrap, sam_decoder
 from fastforks.shared.cuda_graphs import GraphCache
 from fastforks.shared.sam_prompt import postprocess_masks, prepare, scale_prompts
 from fastforks.shared.sam_prompt.net.prompt_encoder import PromptEncoder
@@ -197,11 +199,21 @@ class Portable(_Sam):
         return (self.sam,)
 
 
+def fused_copy(prompts: PromptEncoder, decoder: MaskDecoderHQ) -> MaskDecoderHQ:
+    """`sam_decoder.fused_copy` with the convolutions of the HQ feature in float16 too."""
+    with torch.inference_mode(False):
+        out = sam_decoder.fused_copy(prompts, decoder, torch.float32)
+        cudnn_hacc.route_convs(out.embedding_maskfeature.half())
+        override(out.embedding_maskfeature[1], sam_decoder.channel_norm)
+    return out
+
+
 class Kernels(_Sam):
     """dpt_fused kernels: fused-epilogue GEMMs and the neck conv; SDPA flash attention.
 
     The prompt encoder and mask decoder are launch-bound, so up to `GRAPH_PROMPTS` prompts of a repeated prompt
-    layout replay a CUDA graph (`fastforks.shared.cuda_graphs`; `release_graphs()` frees its pool).
+    layout replay a CUDA graph (`fastforks.shared.cuda_graphs`; `release_graphs()` frees its pool). More prompts run
+    on kernels (`_many`).
     """
 
     def __init__(self, ctx: Context) -> None:
@@ -219,6 +231,11 @@ class Kernels(_Sam):
         embedding, early = self.encoder.encode_early(x)
         return {"image_embeddings": embedding, "hq_features": hq_features(self.sam.mask_decoder, embedding, early)}
 
+    @cached_property
+    def _many(self) -> MaskDecoderHQ:
+        """The mask decoder for more than `GRAPH_PROMPTS` prompts."""
+        return fused_copy(self.sam.prompt_encoder, self.sam.mask_decoder)
+
     def _decode(
         self,
         embedding: torch.Tensor,
@@ -229,8 +246,12 @@ class Kernels(_Sam):
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """As `_Sam._decode`, from a CUDA graph per prompt layout (prompts, points per prompt, box, mask)."""
         given = [t for t in (*(points or ()), boxes, masks) if t is not None]
-        if not given or len(given[0]) > GRAPH_PROMPTS:
+        if not given:
             return super()._decode(embedding, hq, points, boxes, masks)
+        if len(given[0]) > GRAPH_PROMPTS:
+            pts, labels = points or (None, None)
+            pe = self.sam.prompt_encoder
+            return decode(pe, self._many, embedding, hq, points=pts, labels=labels, boxes=boxes, masks=masks)
         key = (len(given[0]), points[0].shape[1] if points else 0, boxes is not None, masks is not None)
         out = self.cache.run(key, embedding, hq, *given)
         return super()._decode(embedding, hq, points, boxes, masks) if out is None else out

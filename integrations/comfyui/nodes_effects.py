@@ -148,9 +148,12 @@ class Refocus(_Pipeline):
                 msg = f"focus: write a pixel 'x,y' or a nearness from 0 to 1, got {focus!r}"
                 raise ValueError(msg) from e
 
-        def one(i: int) -> Any:  # noqa: ANN401 - a Refocused
+        out = _out_device()
+        images, nearness = convert.Batch(image.shape[0], out), convert.Batch(image.shape[0], out)
+
+        def one(i: int) -> None:
             alpha = None if subject is None else convert.from_mask(subject, i, net.device)
-            return refocus(
+            r = refocus(
                 convert.frame(image, i, net.device),
                 focus=at,
                 aperture=aperture,
@@ -158,10 +161,11 @@ class Refocus(_Pipeline):
                 subject=alpha,
                 depth=net,
             )
+            images.add(r.image)
+            nearness.add(r.nearness)
 
-        results = each(image.shape[0], one)
-        out = _out_device()
-        return convert.to_image([r.image for r in results], out), convert.to_mask([r.nearness for r in results], out)
+        each(image.shape[0], one)
+        return images.result(), nearness.result()
 
 
 class Relight(_Pipeline):
@@ -282,8 +286,11 @@ class Relight(_Pipeline):
             raise ValueError(msg)
         net: Any = load(model, backend, dtype, _normals_options(model))  # a DepthModel
 
-        def one(i: int) -> Any:  # noqa: ANN401 - a Relit
-            return relight(
+        out = _out_device()
+        images, shading, normals = (convert.Batch(image.shape[0], out) for _ in range(3))
+
+        def one(i: int) -> None:
+            r = relight(
                 convert.frame(image, i, net.device),
                 (light_x, light_y, light_z),
                 strength=strength,
@@ -292,14 +299,12 @@ class Relight(_Pipeline):
                 color=rgb,
                 normals=net,
             )
+            images.add(r.image)
+            shading.add(r.shading)
+            normals.add(convert.normals_image(r.normals))
 
-        results = each(image.shape[0], one)
-        out = _out_device()
-        return (
-            convert.to_image([r.image for r in results], out),
-            convert.to_mask([r.shading for r in results], out),
-            convert.to_image([convert.normals_image(r.normals) for r in results], out),
-        )
+        each(image.shape[0], one)
+        return images.result(), shading.result(), normals.result()
 
 
 class Parallax(_Pipeline):

@@ -185,8 +185,6 @@ class MaskDecoder(nn.Module):
         dense_prompt_embeddings: torch.Tensor,
         repeat_image: bool,
         high_res_features: Optional[List[torch.Tensor]] = None,
-        *,
-        broadcast_image_inputs: bool = False,
     ) -> Tuple[torch.Tensor, torch.Tensor]:
         """Predicts masks. See 'forward' for more details."""
         # Concatenate output tokens
@@ -210,12 +208,10 @@ class MaskDecoder(nn.Module):
         )
         tokens = torch.cat((output_tokens, sparse_prompt_embeddings), dim=1)
 
-        # Expand per-image data in batch direction to be per-mask
-        if broadcast_image_inputs:
-            assert image_embeddings.shape[0] == 1 and image_embeddings.is_contiguous()
-            src = image_embeddings
-        elif repeat_image:
-            src = torch.repeat_interleave(image_embeddings, tokens.shape[0], dim=0)
+        # fastforks: one image and its positions broadcast to the prompts (upstream: repeated)
+        if repeat_image:
+            assert image_embeddings.shape[0] == 1
+            src = image_embeddings.contiguous()
         else:
             assert image_embeddings.shape[0] == tokens.shape[0]
             src = image_embeddings
@@ -223,14 +219,7 @@ class MaskDecoder(nn.Module):
         assert (
             image_pe.size(0) == 1
         ), "image_pe should have size 1 in batch dim (from `get_dense_pe()`)"
-        if broadcast_image_inputs:
-            # repeat_interleave converted the channels-last position table to NCHW.
-            # Keep that layout for each prompt, sharing the read-only table across prompts.
-            pos_src = image_pe.contiguous().expand_as(src)
-        elif len(tokens) == 1 and image_pe.is_contiguous():
-            pos_src = image_pe
-        else:
-            pos_src = torch.repeat_interleave(image_pe, tokens.shape[0], dim=0)
+        pos_src = image_pe.contiguous().expand_as(src)
         b, c, h, w = src.shape
 
         # Run the transformer

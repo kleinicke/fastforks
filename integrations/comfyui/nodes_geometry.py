@@ -134,7 +134,9 @@ class Match(_Node):
         m = load(model, backend, dtype)
         sparse = m.sparse  # ty: ignore[unresolved-attribute]
 
-        def one(i: int) -> tuple[torch.Tensor, dict[str, Any], dict[str, Any], dict[str, Any] | None]:
+        maps = convert.Batch(image1.shape[0], _out_device())
+
+        def one(i: int) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any] | None]:
             a, b = convert.frame(image1, i, m.device), convert.frame(image2, i, m.device)
             r = m(a, b)
             try:
@@ -142,10 +144,10 @@ class Match(_Node):
             except fastforks.FastforksError as e:  # too few matches for a geometry: show them all as outliers
                 p1, p2 = r.matches() if sparse else r.matches(max_matches)
                 none = p1.new_zeros(p1.shape[0], dtype=torch.bool)
-                shown = convert.draw_matches(a, b, p1, p2, none, max_lines=max_lines, width=line_width)
+                maps.add(convert.draw_matches(a, b, p1, p2, none, max_lines=max_lines, width=line_width))
                 info = {"points1": p1, "points2": p2, "scores": [], "inliers": none, "inlier_ratio": 0.0}
-                return shown, {**info, "fundamental": None, "ok": False, "error": str(e)}, *_planar(p1, p2, a, focal)
-            shown = convert.draw_matches(a, b, v.points1, v.points2, v.inliers, max_lines=max_lines, width=line_width)
+                return {**info, "fundamental": None, "ok": False, "error": str(e)}, *_planar(p1, p2, a, focal)
+            maps.add(convert.draw_matches(a, b, v.points1, v.points2, v.inliers, max_lines=max_lines, width=line_width))
             info = {
                 "points1": v.points1,
                 "points2": v.points2,
@@ -156,15 +158,10 @@ class Match(_Node):
                 "ok": bool(v.geometry.ok),
                 "error": None,
             }
-            return shown, info, *_planar(v.points1, v.points2, a, focal)
+            return info, *_planar(v.points1, v.points2, a, focal)
 
         out = each(image1.shape[0], one)
-        return (
-            convert.to_image([o[0] for o in out], _out_device()),
-            convert.to_json([o[1] for o in out]),
-            convert.to_json([o[2] for o in out]),
-            convert.to_json([o[3] for o in out]),
-        )
+        return maps.result(), *(convert.to_json([o[k] for o in out]) for k in range(3))
 
 
 _CLOUDS = ("ply", "las")  # Multiview exports that are one point cloud file
@@ -312,14 +309,15 @@ class DepthCompletion(_Node):
         """Complete the depth for every image."""
         prompt = convert.read_depth(convert.resolve_path(depth_file, "depth_file"), unit)
         m = load(model, backend, dtype)
-        maps = each_result(
+        maps = convert.Batch(image.shape[0], _out_device())
+        each_result(
             image,
             m,
             batch_size,
-            lambda r, k: convert.depth_image(at(r.depth, k), at(r.inverse_depth, k)),
+            lambda r, k: maps.add(convert.depth_image(at(r.depth, k), at(r.inverse_depth, k))),
             call=lambda x: m(x, prompt_depth=prompt),
         )
-        return (convert.to_image(maps, _out_device()),)
+        return (maps.result(),)
 
 
 class RegisterClouds(_Node):

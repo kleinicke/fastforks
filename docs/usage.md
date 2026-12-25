@@ -680,8 +680,8 @@ model = stereo.load("igev-stereo-sceneflow", weights="runs/igev_finetuned.pth") 
   channels, alpha is dropped).
 - Stereo pairs are not checked for swapped left / right images: the result is finite but wrong (disparity is
   `x_left - x_right`, so pass the left camera's image first).
-- Prompt points outside the image are accepted as given (as upstream SAM does); boxes `(x0, y0, x1, y1)` with
-  `x1 < x0` or `y1 < y0` raise `InputError`.
+- Prompt points outside the image or the video frame (x and y swapped) and boxes `(x0, y0, x1, y1)` with `x1 < x0` or
+  `y1 < y0` raise `InputError`.
 - Embedding search (`features`): `pooler_output` is not unit-length. CLIP, SigLIP 2, BioCLIP and PE-Core resize every
   image to the square they were trained at (`size=` changes it); for the other models gallery and queries must have the
   same size (the size changes the embedding):
@@ -833,6 +833,21 @@ class Video:
             self.file.set(cv2.CAP_PROP_POS_FRAMES, i)
         self.next = i + 1
         return self.file.read()[1][..., ::-1]  # BGR -> RGB
+```
+
+The trackers of `promptable_segmentation` (SAM 2, SAM 3) also take a long video or a camera frame by frame, without
+holding the clip or its masks in memory. `iter_video` accepts any iterator of images and returns the masks of each
+frame while it runs:
+
+```python
+def camera():
+    video = cv2.VideoCapture(0)
+    while (read := video.read())[0]:
+        yield read[1][..., ::-1]
+
+model = promptable_segmentation.load("sam2.1-hiera-tiny")
+for result in model.iter_video(camera(), input_boxes=[[425, 600, 700, 875]]):
+    result.masks  # [1, H, W] bool, the object of the box in this frame
 ```
 
 On CUDA, small models spend more time launching GPU work from Python than computing. When you call a model

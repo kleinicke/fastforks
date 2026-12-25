@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
+from collections import deque
 from typing import TYPE_CHECKING
 
 import torch
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Iterator
 
-__all__ = ["HostCopies", "store_frames", "to_device"]
+__all__ = ["HostCopies", "collect", "host_frames", "store_frames", "to_device"]
 
 
 def to_device(values: list[int], device: torch.device) -> torch.Tensor:
@@ -99,6 +100,57 @@ class _FrameCopies(HostCopies):
 
     def _write_frame(self, t: int, bufs: dict[str, torch.Tensor]) -> None:
         self.frames[t].copy_(bufs["features"])
+
+
+def _host_dtype(x: torch.Tensor) -> torch.dtype:
+    return torch.bool if x.dtype is torch.bool else torch.float32
+
+
+def collect(frames: Iterator[dict[str, torch.Tensor]], n: int, *, owned: bool = False) -> dict[str, torch.Tensor]:
+    """The `n` frames' tensors as `[n, ...]` host tensors (bool or float32), without a host sync per frame.
+
+    `owned`: the frames' tensors are not written to later (`HostCopies.put_owned`).
+    """
+    first = next(frames)
+    if n == 1 and not next(iter(first.values())).is_cuda:
+        return {k: x[None].to(_host_dtype(x)) for k, x in first.items()}
+    host = HostCopies({k: torch.empty(n, *x.shape, dtype=_host_dtype(x)) for k, x in first.items()})
+    put = host.put_owned if owned and n > 1 else host.put
+    put(0, **first)
+    del first
+    t = 1  # no `enumerate`: it would keep the last frame's tensors during the next step
+    for xs in frames:
+        put(t, **xs)
+        del xs
+        t += 1
+    host.flush()
+    return host.out
+
+
+class _Rows(HostCopies):
+    """Hands out each frame's host tensors in order."""
+
+    def __init__(self) -> None:
+        super().__init__({})
+        self.rows: deque[dict[str, torch.Tensor]] = deque()
+
+    def _write_frame(self, t: int, bufs: dict[str, torch.Tensor]) -> None:  # noqa: ARG002 - in order
+        self.rows.append({k: b.to(_host_dtype(b), copy=True) for k, b in bufs.items()})
+
+
+def host_frames(frames: Iterator[dict[str, torch.Tensor]]) -> Iterator[dict[str, torch.Tensor]]:
+    """Each frame's tensors on the host (bool or float32), in order; a CUDA frame follows two frames later."""
+    copies = _Rows()
+    for xs in frames:
+        if next(iter(xs.values())).is_cuda:
+            copies.put(0, **xs)
+        else:
+            copies.rows.append({k: x.to(_host_dtype(x)) for k, x in xs.items()})
+        del xs
+        while copies.rows:
+            yield copies.rows.popleft()
+    copies.flush()
+    yield from copies.rows
 
 
 def store_frames(frames: Iterable[torch.Tensor], count: int, device: torch.device) -> tuple[torch.Tensor, ...]:

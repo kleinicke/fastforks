@@ -23,16 +23,12 @@ EFFORT = ["low", "medium", "high", "very-high"]
 _CODES_TIP = "Also decode barcodes and QR / Data Matrix codes on the page (needs pip install tapirscan)."
 
 
-def _resized(pages: list[torch.Tensor]) -> list[torch.Tensor]:
-    """uint8 pages `[3, h, w]` as floats in `[0, 1]`, each at the first page's size (one IMAGE batch)."""
-    size = pages[0].shape[-2:]
-    out = []
-    for p in pages:
-        x = p.float().div(255)[None]
-        if x.shape[-2:] != size:
-            x = tf.interpolate(x, size=size, mode="bilinear", antialias=True, align_corners=False)
-        out.append(x[0])
-    return out
+def _resized(page: torch.Tensor, size: tuple[int, ...]) -> torch.Tensor:
+    """A uint8 page `[3, h, w]` as floats in `[0, 1]` at `size`."""
+    x = page.float().div(255)[None]
+    if tuple(x.shape[-2:]) != size:
+        x = tf.interpolate(x, size=size, mode="bilinear", antialias=True, align_corners=False)
+    return x[0]
 
 
 class ScanDocument(_Pipeline):
@@ -102,9 +98,11 @@ class ScanDocument(_Pipeline):
         helper = lambda on, mid: self._load(mid, backend, "auto") if on else None  # noqa: E731
         finder, flattener, turner = helper(find_page, FINDER), helper(dewarp, FLATTENER), helper(fix_rotation, TURNER)
         cleaner: Any = helper(clean == "denoise", DENOISER) or clean  # NAFNet, or the mode string
-        pages = each(
-            image.shape[0],
-            lambda i: ocr.scan(
+        maps = convert.Batch(image.shape[0], _out_device())
+        sizes: list[tuple[int, ...]] = []  # the first page's size: one IMAGE batch
+
+        def one(i: int) -> tuple[str, dict[str, Any]]:
+            p = ocr.scan(
                 convert.frame(image, i, reader.device),
                 page=finder,
                 dewarp=flattener,
@@ -112,14 +110,13 @@ class ScanDocument(_Pipeline):
                 clean=cleaner,
                 ocr=reader,
                 codes=codes,
-            ),
-        )
-        text = "\n\n".join(p.text for p in pages)
-        return (
-            convert.to_image(_resized([p.image for p in pages]), _out_device()),
-            text,
-            convert.to_json([p.as_dict() for p in pages]),
-        )
+            )
+            sizes.append(tuple(p.image.shape[-2:]))
+            maps.add(_resized(p.image, sizes[0]))
+            return p.text, p.as_dict()
+
+        pages = each(image.shape[0], one)
+        return maps.result(), "\n\n".join(text for text, _ in pages), convert.to_json([d for _, d in pages])
 
 
 class ExtractTables(_Pipeline):

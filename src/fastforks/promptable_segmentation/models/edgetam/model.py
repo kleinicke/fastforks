@@ -24,7 +24,7 @@ from fastforks.promptable_segmentation.models.sam2.fast import Neck, neck, prepa
 from fastforks.promptable_segmentation.models.sam2.model import GRAPHS, GraphedDecode, _Sam2
 from fastforks.promptable_segmentation.models.sam2.params import PROMPT_DIM, STABILITY, STRIDE
 from fastforks.shared import libnet, mlx_wrap, sam_decoder
-from fastforks.shared.cuda_graphs import GraphCache
+from fastforks.shared.cuda_graphs import GraphCache, SmallShapeGraphs
 from fastforks.shared.sam2.net.image_encoder import FpnNeck, ImageEncoder
 from fastforks.shared.sam2.net.mask_decoder import MaskDecoder
 from fastforks.shared.sam2.net.position_encoding import PositionEmbeddingSine
@@ -137,7 +137,9 @@ class _EdgeTam(_Sam2):
             torch.cuda.empty_cache()
 
     def _encode(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
-        x = prepare(image, self.ctx.io, self.ctx.params.image_size)
+        return self._enc(prepare(image, self.ctx.io, self.ctx.params.image_size))
+
+    def _enc(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
         feats = [
             f.permute(0, 2, 3, 1).to(self.ctx.torch_dtype) for f in self.trunk(x)
         ]  # the trunk returns float32 NCHW
@@ -163,20 +165,27 @@ class Portable(_EdgeTam):
 
 
 class Kernels(GraphedDecode, _EdgeTam):
-    """The fused convolution kernels of `_optimize` for the RepViT trunk; the prompt decoder from CUDA graphs.
+    """The fused convolution kernels of `_optimize` for the RepViT trunk; encoder and prompt decoder from CUDA graphs.
 
     The decoder's transformer and upscaling run in float16 (`shared.sam_decoder`).
     """
 
     def __init__(self, ctx: Context) -> None:
-        """The trunk and the decoder's transformer, then the prompt-decode graph cache (as SAM 2's kernels)."""
+        """The trunk and the decoder's transformer, then the graph caches (as MobileSAM's and SAM 2's kernels)."""
         super().__init__(ctx)
         sam_decoder.fuse(self.net.sam_prompt_encoder, self.net.sam_mask_decoder)
         if ctx.params.cuda_graphs:
             self.decode_graphs = GraphCache(self._graph_decode, graphs=GRAPHS, share_inputs=(0, 1, 2))
+        side = ctx.params.image_size
+        self.encoder = SmallShapeGraphs(super()._enc, pixels=side * side, enabled=ctx.params.cuda_graphs)
+
+    def _enc(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
+        """`_EdgeTam._enc` from a CUDA graph (the encoder input has one fixed size: one graph serves every image)."""
+        return self.encoder(x)
 
     def release_graphs(self) -> None:
-        """Free the prompt-decode CUDA graphs and their memory pool (they are captured again)."""
+        """Free the encoder and prompt-decode CUDA graphs and their memory pools (they are captured again)."""
+        self.encoder.release()
         if self.decode_graphs is not None:
             self.decode_graphs.release()
 

@@ -22,7 +22,7 @@ from fastforks._core import arrays
 from fastforks._core.errors import InputError
 from fastforks._core.lazy import lazy
 from fastforks._core.outputs import short_repr
-from fastforks.detection._video import as_frames, clip_boxes, input_device, names_list, query, track_clip, track_rows
+from fastforks.detection._video import as_frames, clip_boxes, input_device, iter_tracks, names_list, query, track_rows
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -108,8 +108,8 @@ def segment_instances(  # noqa: PLR0913 - the video, the prompt, the two models 
         hold: Frames a track the detector misses keeps its mask (from its predicted box); 0: only detected frames.
         mode: Backend of the models loaded from ids.
         device: Device of the models loaded from ids (default: the best available).
-        progress: Called as `progress(done, total)` after each step: the frames detected, then each frame segmented
-            (`total` is twice the frames). An exception raised in it stops the call.
+        progress: Called as `progress(done, total)` after each step: a batch of frames detected, or one of them
+            segmented (`total` is twice the frames). An exception raised in it stops the call.
         **tracker: Other `ByteTracker` settings (`match_thresh`, `track_buffer`, `frame_rate`).
 
     Returns:
@@ -138,45 +138,49 @@ def segment_instances(  # noqa: PLR0913 - the video, the prompt, the two models 
     text_query, keep = query(det, names)
     clip = Clip(as_frames(frames), input_device(det))
     t_count, (h, w) = clip.shape[0], clip.shape[-2:]
-    step = (lambda done: progress(done, 2 * t_count)) if progress is not None else None
     outputs = arrays.get_outputs()
-    per_frame = track_clip(
+    labels = np.zeros((t_count, h, w), dtype=np.uint8)  # widened when an id does not fit
+    tracks, held = [], []
+    detected = 0
+
+    def step() -> None:
+        if progress is not None:
+            progress(detected + len(tracks), 2 * t_count)
+
+    for batch, per_frame in iter_tracks(
         clip,
         det,
         text=text_query,
         keep=keep,
         score_threshold=score_threshold,
         hold=hold,
-        progress=step,
         outputs="numpy",
         **tracker,
-    )
-    labels = np.zeros((t_count, h, w), dtype=np.uint8)  # widened when an id does not fit
-    tracks, held = [], []
-    for t, ft in enumerate(per_frame):
-        both: Any = ft.both()  # NumPy: the tracks were asked for as arrays
-        boxes, ok = clip_boxes(both.boxes, (h, w))
-        flag = np.arange(len(both)) >= len(ft.tracks)
-        sel = ok.nonzero()[0]
-        tracks.append(_select(both, sel, boxes))
-        held.append(flag[sel])
-        if len(sel):
-            masks = _masks(sam, clip[[t]][0], boxes[sel].tolist())
-            labels = _fit(labels, int(both.ids[sel].max()))
-            labels[t] = _paint(masks, both.ids[sel], boxes[sel], labels.dtype)
-        if step is not None:
-            step(t_count + t + 1)
+    ):
+        detected += len(per_frame)
+        step()
+        for frame, ft in zip(batch, per_frame, strict=True):
+            both: Any = ft.both()  # NumPy: the tracks were asked for as arrays
+            boxes, ok = clip_boxes(both.boxes, (h, w))
+            flag = np.arange(len(both)) >= len(ft.tracks)
+            sel = ok.nonzero()[0]
+            if len(sel):
+                masks = _masks(sam, frame, boxes[sel].tolist())
+                labels = _fit(labels, int(both.ids[sel].max()))
+                labels[len(tracks)] = arrays.to_numpy(_paint(masks, both.ids[sel], boxes[sel], labels.dtype))
+            tracks.append(_select(both, sel, boxes))
+            held.append(flag[sel])
+            step()
     class_names = tuple(names) if text_query is not None else tuple(getattr(det, "class_names", ()))
     result = VideoInstances(labels, tuple(tracks), tuple(held), _seen(labels), class_names)
     return result if outputs == "numpy" else _as_tensors(result)
 
 
-def _masks(sam: Any, frame: Any, boxes: list[list[float]]) -> np.ndarray:  # noqa: ANN401 - see the callers
+def _masks(sam: Any, frame: Any, boxes: list[list[float]]) -> Any:  # noqa: ANN401 - see the callers
     """`[K, H, W]` bool masks of the box prompts in one frame (`frame` is `[3, H, W]` float32 in `[0, 1]`)."""
     # a tensor goes to the segmenter's device; an array runner's NumPy frame is HWC
     image = frame.to(sam.device) if arrays.is_tensor(frame) else np.ascontiguousarray(frame.transpose(1, 2, 0))
-    masks = sam(image, input_boxes=boxes, multimask_output=False).masks[:, 0]
-    return arrays.to_numpy(masks)
+    return sam(image, input_boxes=boxes, multimask_output=False).masks[:, 0]
 
 
 def _as_tensors(r: VideoInstances) -> VideoInstances:
@@ -205,12 +209,19 @@ def _fit(labels: np.ndarray, top: int) -> np.ndarray:
     return labels.astype(next(d for d in (np.int16, np.int32, np.int64) if top <= np.iinfo(d).max))
 
 
-def _paint(masks: np.ndarray, ids: np.ndarray, boxes: np.ndarray, dtype: np.dtype | type) -> np.ndarray:
-    """`[H, W]` label map: each mask painted with its id, largest box first (smaller objects stay on top)."""
+def _paint(masks: Any, ids: np.ndarray, boxes: np.ndarray, dtype: np.dtype) -> Any:  # noqa: ANN401 - as `masks`
+    """`[H, W]` label map: each mask painted with its id, largest box first (smaller objects stay on top).
+
+    Tensors are painted on their device: one map to copy instead of every mask.
+    """
     area = (boxes[:, 2] - boxes[:, 0]) * (boxes[:, 3] - boxes[:, 1])
-    out = np.zeros(masks.shape[-2:], dtype=dtype)
+    tensor, shape = arrays.is_tensor(masks), tuple(masks.shape[-2:])
+    out: Any = masks.new_zeros(shape, dtype=getattr(torch, dtype.name)) if tensor else np.zeros(shape, dtype)
     for k in np.argsort(-area, kind="stable").tolist():
-        out[masks[k]] = int(ids[k])
+        if tensor:
+            out.masked_fill_(masks[k], int(ids[k]))
+        else:
+            out[masks[k]] = int(ids[k])
     return out
 
 

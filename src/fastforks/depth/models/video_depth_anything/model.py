@@ -14,7 +14,8 @@ frame, `batch = 1`). Both runners follow upstream `infer_video_depth`:
 
 The DINOv2 encoder runs per frame, so its features of frames already seen in the previous window (the keyframes, the
 padding copies) are reused instead of recomputed: the same values, about a third less encoder work per window. The
-aligned depth is written into one `[L, H, W]` float32 tensor on the device.
+aligned depth is one `[L, H, W]` float32 tensor on the device, or on the host when the results are NumPy arrays: then
+the device holds one window of it, whatever the length of the video.
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
+from fastforks._core import arrays
 from fastforks._core.half import pure_half
 from fastforks._core.runner import host
 from fastforks._core.tracing import in_onnx_export
@@ -199,20 +201,20 @@ def _scale_shift(p: torch.Tensor, t: torch.Tensor) -> tuple[torch.Tensor, torch.
 
 
 def _blend(
-    out: torch.Tensor, depth: torch.Tensor, reference: list[torch.Tensor], start: int, *, metric: bool
+    out: torch.Tensor, depth: torch.Tensor, reference: list[torch.Tensor], *, metric: bool
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    """Align the window and blend the overlap in the upstream operation order."""
+    """Align the window and blend its overlap with the previous one (in `out`) in the upstream operation order."""
     if metric:
         factor = torch.ones((), device=depth.device)
         shift = torch.zeros((), device=depth.device)
     else:
         factor, shift = _scale_shift(depth[:ALIGN], torch.stack(reference))
     for i in range(min(INTERP_LEN, depth.shape[0] - ALIGN)):
-        frame = start + ALIGN + i
+        frame = ALIGN + i
         weight = i / (INTERP_LEN - 1)
-        out[frame] = out[frame] * (1 - weight) + (depth[ALIGN + i] * factor + shift).clamp_min(0) * weight
+        out[frame] = out[frame] * (1 - weight) + (depth[frame] * factor + shift).clamp_min(0) * weight
     if depth.shape[0] > OVERLAP:
-        out[start + OVERLAP : start + depth.shape[0]] = (depth[OVERLAP:] * factor + shift).clamp_min(0)
+        out[OVERLAP : depth.shape[0]] = (depth[OVERLAP:] * factor + shift).clamp_min(0)
     return factor, shift
 
 
@@ -242,11 +244,12 @@ class _Video(Runner):
         return self._encode(scale(frames, self.ctx.io))
 
     def _write_window(
-        self, out: torch.Tensor, depth: torch.Tensor, reference: list[torch.Tensor], start: int, *, more: bool
+        self, out: torch.Tensor, depth: torch.Tensor, reference: list[torch.Tensor], *, more: bool
     ) -> None:
+        """The window's frames into `out` (from its first frame on), aligned to the window before it."""
         depth = F.interpolate(depth[:, None], out.shape[-2:], mode="bilinear", align_corners=True)[:, 0]
         if reference:
-            factor, shift = _blend(out, depth, reference, start, metric=self.ctx.params.metric)
+            factor, shift = _blend(out, depth, reference, metric=self.ctx.params.metric)
             if more:
                 reference[1] = (depth[KEYFRAMES[1]] * factor + shift).clamp_min(0)
         else:
@@ -261,7 +264,10 @@ class _Video(Runner):
         """
         n, _, hh, ww = image.shape
         h, w = network_size(hh, ww, self.ctx.params.short_side)
-        out = torch.empty((n, hh, ww), device=image.device, dtype=torch.float32)
+        # NumPy results: the device holds one window (`part`), its finished frames go to the host
+        split = not isinstance(image, torch.Tensor) and arrays.get_outputs() == "numpy" and image.device.type != "cpu"
+        out = torch.empty((n, hh, ww), device="cpu" if split else image.device, dtype=torch.float32)
+        part = torch.empty((min(n, INFER_LEN) if split else 0, hh, ww), device=image.device, dtype=torch.float32)
         cache_ids: list[int] = []
         cache: list[torch.Tensor] = []
         ids: list[int] = []
@@ -295,7 +301,14 @@ class _Video(Runner):
             del pool
             d = self._window(window, h, w, valid)
             del window
-            self._write_window(out, d, ref, start, more=more)
+            if split:
+                self._write_window(part, d, ref, more=more)
+                stop = STEP if more else valid  # the next window still blends the frames after `STEP`
+                out[start : start + stop] = part[:stop]
+                if more:
+                    part[:OVERLAP] = part[STEP : STEP + OVERLAP]
+            else:
+                self._write_window(out[start:], d, ref, more=more)
             del d
         return out
 
@@ -530,14 +543,14 @@ class Kernels(_Video):
         return output
 
     def _write_window(
-        self, out: torch.Tensor, depth: torch.Tensor, reference: list[torch.Tensor], start: int, *, more: bool
+        self, out: torch.Tensor, depth: torch.Tensor, reference: list[torch.Tensor], *, more: bool
     ) -> None:
         size = out.shape[-2:]
         frames = depth.shape[0]
         if frames * math.prod(size) * out.element_size() < _DIRECT_OUTPUT_BYTES or not _eager_gpu(out):
-            super()._write_window(out, depth, reference, start, more=more)
+            super()._write_window(out, depth, reference, more=more)
             return
-        target = out[start : start + frames]
+        target = out[:frames]
         if not reference:
             torch.ops.aten.upsample_bilinear2d.out(depth[:, None], size, align_corners=True, out=target[:, None])
             if more:
@@ -547,7 +560,7 @@ class Kernels(_Video):
         # Alignment and overlap blending still consume the original resized values. Only the unblended tail writes
         # directly into the result.
         overlap = F.interpolate(depth[:OVERLAP, None], size, mode="bilinear", align_corners=True)[:, 0]
-        factor, shift = _blend(out, overlap, reference, start, metric=self.ctx.params.metric)
+        factor, shift = _blend(out, overlap, reference, metric=self.ctx.params.metric)
         if frames > OVERLAP:
             tail = target[OVERLAP:]
             torch.ops.aten.upsample_bilinear2d.out(depth[OVERLAP:, None], size, align_corners=True, out=tail[:, None])

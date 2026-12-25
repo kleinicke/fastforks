@@ -55,6 +55,7 @@ from fastforks.promptable_segmentation._runner import Runner as PromptRunner
 from fastforks.restoration._runner import Runner as RestorationRunner
 from fastforks.retrieval._runner import Runner as RetrievalRunner
 from fastforks.segmentation._runner import Runner as SegRunner
+from fastforks.shared.frame_prefetch import prefetch
 from fastforks.tracking._runner import Runner as TrackingRunner
 
 W0 = {"name": "w.pth", "size": 1, "sha256": "0" * 64, "url": "https://example.com/w.pth"}
@@ -464,7 +465,25 @@ def test_promptable_segmentation_bad_prompts(fake, kwargs, match):
         promptable_segmentation.load("fake", device="cpu")(np.zeros((8, 12, 3), np.uint8), **kwargs)
 
 
-def test_promptable_segmentation_points_must_be_pixels_in_the_image(fake):
+def test_promptable_segmentation_decodes_prompts_in_groups(fake, monkeypatch):
+    """Many prompts reach the runner in even groups of at most `prompt_batch`; the result is that of one call."""
+    fake("promptable_segmentation", Prompt, ["pred_masks", "iou_scores"], {})
+    m = promptable_segmentation.load("fake", device="cpu")
+    boxes = np.stack([[0, 0, x, 8] for x in np.linspace(1, 12, 33)]).astype(np.float32)
+    emb = m.get_image_embeddings(np.zeros((8, 12, 3), np.uint8))
+    sizes = []
+    predict = Prompt.predict
+    monkeypatch.setattr(Prompt, "predict", lambda *a, **k: sizes.append(len(k["boxes"])) or predict(*a, **k))
+    got = m(emb, input_boxes=boxes)
+    assert sizes == [17, 16]
+    monkeypatch.setattr(Prompt, "prompt_batch", 64)
+    want = m(emb, input_boxes=boxes)
+    assert sizes == [17, 16, 33]
+    for name in ("masks", "iou_scores", "pred_masks"):
+        torch.testing.assert_close(getattr(got, name), getattr(want, name), rtol=0, atol=0)
+
+
+def test_promptable_segmentation_points_must_be_pixels_in_the_image(fake, monkeypatch):
     """A point outside the image (x / y swapped) raises; padding points are exempt; 0..1 fractions warn."""
     fake("promptable_segmentation", Prompt, ["pred_masks", "iou_scores"], {})
     m = promptable_segmentation.load("fake", device="cpu")
@@ -475,6 +494,49 @@ def test_promptable_segmentation_points_must_be_pixels_in_the_image(fake):
     big = np.zeros((64, 64, 3), np.uint8)
     with pytest.warns(UserWarning, match="not fractions"):
         m(big, input_points=[[0.5, 0.5]], input_labels=[1])
+    monkeypatch.setattr(Prompt, "video", True, raising=False)
+    with pytest.raises(InputError, match="outside"):  # the points of a video: pixels of its first frame
+        m.video([img, img], input_points=[[2.0, 11.0]], input_labels=[1])
+
+
+class Follow(Prompt):
+    """Each frame's one mask: left of the first point's x, moved right by the frame's level."""
+
+    video = streams_video = True
+
+    def track_frames(self, frames, n_frames, size, *, points, labels, boxes, masks):  # noqa: ARG002, PLR0913 - interface
+        for x in prefetch(frames, n_frames):
+            assert torch.is_inference_mode_enabled()
+            low = torch.arange(size[1]) < points[:, 0, :1] - 0.5 + 255 * x.mean()
+            low = low[:, None].expand(-1, *size)
+            yield {"masks": low, "pred_masks": low[:, :4, :4].half(), "object_score_logits": points[:, 0, 0]}
+
+
+@pytest.mark.parametrize("n", [1, 5, 16, 40])
+def test_promptable_segmentation_iter_video(fake, n):
+    """`iter_video` gives `video`'s frames one by one; an iterator is read one frame ahead, not to its end."""
+    fake("promptable_segmentation", Follow, ["pred_masks", "iou_scores"], {})
+    m = promptable_segmentation.load("fake", device="cpu")
+    frames = [np.full((8, 60, 3), t, np.uint8) for t in range(n)]
+    prompt = {"input_points": [[[3.0, 2.0]], [[9.0, 2.0]]], "input_labels": [[1], [1]]}
+    want = m.video(frames, **prompt)
+    assert want.masks.shape == (n, 2, 8, 60)
+    assert want.masks[-1, 0, 0].sum() == 3 + n - 1
+    read = []
+    for given in (frames, (read.append(t) or f for t, f in enumerate(frames))):
+        seen = 0
+        for t, r in enumerate(m.iter_video(given, **prompt)):
+            assert not torch.is_inference_mode_enabled()
+            for name in ("masks", "pred_masks", "object_score_logits"):
+                torch.testing.assert_close(getattr(r, name), getattr(want, name)[t], rtol=0, atol=0)
+            assert len(read) <= max(16, t + 2)
+            seen += 1
+        assert seen == n
+    assert next(m.iter_video(iter(frames), input_points=[[3.0, 2.0]], input_labels=[1])).masks.shape == (8, 60)
+    with pytest.raises(InputError, match="no frames"):
+        m.iter_video(iter([]), **prompt)
+    with pytest.raises(InputError, match="one size"):
+        list(m.iter_video(iter([*frames, frames[0][:4]]), **prompt))
 
 
 def test_promptable_segmentation_rejects_foreign_embeddings_and_batches(fake):

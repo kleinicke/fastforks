@@ -14,7 +14,6 @@ import contextlib
 from typing import TYPE_CHECKING
 
 import torch
-import torch.nn.functional as F
 
 from fastforks._core.checkpoint import check_fits
 from fastforks._core.half import half_weights
@@ -24,6 +23,7 @@ from fastforks.kernels import cudnn_hacc
 from fastforks.kernels.locotrack_sample import map_points, temporal_mix
 from fastforks.kernels.torch_ln import norm_rows
 from fastforks.tracking import _resnet
+from fastforks.tracking._clip import read_frames
 from fastforks.tracking._mlx import port as mlx_port
 from fastforks.tracking._runner import Forward, NoParams, Runner
 
@@ -67,9 +67,7 @@ def track(  # noqa: PLR0913, PLR0917 - the runner call's arguments plus the auto
     hires, lowres = [], []
     with region:
         for s in range(0, n, FRAME_CHUNK):
-            video = torch.cat([frames(t) for t in range(s, min(n, s + FRAME_CHUNK))])
-            if video.shape[-2:] != (SIZE, SIZE):
-                video = F.interpolate(video, (SIZE, SIZE), mode="bilinear", align_corners=False, antialias=True)
+            video = read_frames(frames, range(s, min(n, s + FRAME_CHUNK)), (SIZE, SIZE), antialias=True)
             a, b = net.frame_features(video * 2 - 1)
             hires.append(a)
             lowres.append(b)

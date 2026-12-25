@@ -18,7 +18,6 @@ import math
 from typing import TYPE_CHECKING
 
 import torch
-from torch.nn import functional as F
 
 from fastforks._core.checkpoint import check_fits
 from fastforks._core.half import half_weights
@@ -26,6 +25,7 @@ from fastforks._core.runner import host
 from fastforks._core.upload import device_tensor
 from fastforks.shared import mlx_wrap
 from fastforks.shared.bn_fold import fold_batchnorms
+from fastforks.tracking._clip import read_frames
 from fastforks.tracking._runner import Forward, Runner
 
 from .net.track_on import D, Frame, TrackOn2
@@ -116,7 +116,7 @@ def track(  # noqa: PLR0913, PLR0917 - the runner call's arguments plus params a
     with region:
         chunk = MPS_FRAME_CHUNK if dev.type == "mps" else FRAME_CHUNK
         for s in range(qt_sorted[0] if total else n, n, chunk):
-            feats = features(torch.cat([frames(t) for t in range(s, min(n, s + chunk))]))
+            feats = features(read_frames(frames, range(s, min(n, s + chunk)), net.size))
             for t, frame in enumerate(feats, s):
                 new = active
                 while new < total and qt_sorted[new] <= t:
@@ -246,20 +246,6 @@ class Kernels(Portable):
         from .kernels import compact_step  # noqa: PLC0415 - only the CUDA runner needs the kernel module
 
         return compact_step(self.net, q_init, mask, memory, frame)
-
-    def __call__(
-        self, frames: Callable[[int], torch.Tensor], n: int, size: tuple[int, int], queries: torch.Tensor
-    ) -> dict[str, torch.Tensor]:
-        """Tracks and visibility of the queries."""
-
-        def resized(t: int) -> torch.Tensor:
-            return F.interpolate(frames(t), self.net.size, mode="bilinear", align_corners=False)
-
-        # Reduce each large frame before concatenating the encoder batch. Track coordinates still use the input size.
-        h, w = size
-        hn, wn = self.net.size
-        source = resized if h > hn or w > wn else frames
-        return super().__call__(source, n, size, queries)
 
     def module(self) -> torch.nn.Module:
         """No exportable module: the blocks run kernel launches."""

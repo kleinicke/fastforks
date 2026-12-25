@@ -28,8 +28,6 @@ def test_tracker_keeps_memory_until_its_last_reader(length, monkeypatch) -> None
     monkeypatch.setattr(tracker, "encode", encode)
     monkeypatch.setattr(tracker, "heads", lambda raw, *_args: (raw, raw, raw))
     frames = [{k: torch.full((1, 1, 1, 1), float(i)) for k in ("raw", "feat_s0", "feat_s1")} for i in range(length)]
-    seen = []
-    tracker.run(frames, length, coords=torch.zeros(1, 1, 2), labels=torch.ones(1, 1), mask=None,
-                emit=lambda _t, low, _obj: seen.append(low.item()))  # fmt: skip
-    assert seen == list(range(length))
+    steps = tracker.run(frames, length, coords=torch.zeros(1, 1, 2), labels=torch.ones(1, 1), mask=None)
+    assert [low.item() for low, _ in steps] == list(range(length))
     assert encoded == list(range(length - 1))

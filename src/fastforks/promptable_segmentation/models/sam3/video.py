@@ -43,7 +43,7 @@ from .net.tracker import (
 from .params import MAX_PTRS, history_frames
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
+    from collections.abc import Iterable, Iterator
 
 MEM_SCALE, MEM_BIAS = 20.0, -10.0  # fixed: sigmoid_scale / bias_for_mem_enc (also the mask-as-output logits)
 NO_OBJ = -1024.0  # fixed: upstream NO_OBJ_SCORE
@@ -149,7 +149,7 @@ class Tracker:
         )
         return out.transpose(1, 2).reshape(p, c, h, w).float()
 
-    def run(  # noqa: PLR0913 - one argument per prompt kind
+    def run(
         self,
         frames: Iterable[dict[str, torch.Tensor]],
         n_frames: int,
@@ -157,9 +157,8 @@ class Tracker:
         coords: torch.Tensor | None,
         labels: torch.Tensor | None,
         mask: torch.Tensor | None,
-        emit: Callable[[int, torch.Tensor, torch.Tensor], None],
-    ) -> None:
-        """Track: `frames` yields `raw`, `feat_s0`, `feat_s1` (float32) per frame; `emit(t, low, object_score)`.
+    ) -> Iterator[tuple[torch.Tensor, torch.Tensor]]:
+        """Track: `frames` yields `raw`, `feat_s0`, `feat_s1` (float32) per frame; yields its `(low, object_score)`.
 
         Prompts (frame 0, `P` objects): `coords` `[P, N, 2]` in 1008-px input coordinates + `labels` `[P, N]`, or
         `mask` `[P, 1, 1008, 1008]` binary.
@@ -189,4 +188,4 @@ class Tracker:
                     high = F.interpolate(low, (SIZE, SIZE), mode="bilinear", align_corners=False)
                 memories[t] = self.encode(raw, high, obj, binarize=t == 0)
                 pointers[t] = ptr
-            emit(t, low, obj)
+            yield low, obj

@@ -47,7 +47,7 @@ from fastforks.shared.sam2.net.transformer import Attention, RoPEAttention
 from fastforks.shared.spatial_rope import rotate_projection_, spatial_attention
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
+    from collections.abc import Iterable, Iterator
 
     from fastforks.shared.sam2.net.mask_decoder import MaskDecoder
     from fastforks.shared.sam2.net.prompt_encoder import PromptEncoder
@@ -413,10 +413,9 @@ class Tracker:
         coords: torch.Tensor | None,
         labels: torch.Tensor | None,
         mask: torch.Tensor | None,
-        emit: Callable[[int, torch.Tensor, torch.Tensor], None],
         kf_weight: float | None = None,
-    ) -> None:
-        """Track: `frames` yields the encoder features per frame; `emit(t, low_filled, object_score)` per frame.
+    ) -> Iterator[tuple[torch.Tensor, torch.Tensor]]:
+        """Track: `frames` yields the encoder features per frame; yields its `(low_filled, object_score)`.
 
         Prompts (frame 0, `P` objects): `coords` `[P, N, 2]` in encoder-input pixels + `labels` `[P, N]`, or `mask`
         `[P, 1, S, S]` binary. `kf_weight`: SAMURAI with this motion weight (None: SAM 2).
@@ -461,7 +460,7 @@ class Tracker:
                 if motion is None and old > 0 and old in bank:
                     bank[old] = (None, bank[old][1])
                 low = self.fill(low)
-            emit(t, low, obj)
+            yield low, obj
 
 
 class Motion:
