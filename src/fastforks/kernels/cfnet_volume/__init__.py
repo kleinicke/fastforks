@@ -1,19 +1,18 @@
-"""Fused CUDA cost volumes for CFNet and Cas-GwcNet."""
+"""Fused CUDA cost volumes for CFNet, GwcNet, Cas-GwcNet and PSMNet."""
 
 from pathlib import Path
 
 import torch
 
 from fastforks._core.kernels import cubin_library, linear
-from fastforks._core.layout import nchw
 
-SIGNATURES = dict.fromkeys(("coarse_half", "coarse_float", "refinement"), "ppppppiiiiiil")
+SIGNATURES = dict.fromkeys(("coarse_half", "coarse_float", "refinement"), "ppppppiiiiiiil")
 SIGNATURES["cascade_groups8"] = "ppppppiiiiiilllllfff"
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 
 
 def volume(  # noqa: PLR0913 - planes, geometry, samples and the channel alignment
-    features: tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor],
+    features: tuple[torch.Tensor | None, torch.Tensor | None, torch.Tensor, torch.Tensor],
     groups: int,
     depth: int,
     dtype: torch.dtype,
@@ -21,56 +20,44 @@ def volume(  # noqa: PLR0913 - planes, geometry, samples and the channel alignme
     *,
     align: int = 1,
 ) -> torch.Tensor:
-    """Form one NCDHW volume from four fp16 feature planes; samples are optional for uniform disparities.
+    """Form one channels-last volume from four fp16 feature planes; samples are optional for uniform disparities.
 
-    `align`: zero channels appended up to a multiple of it (the fused conv takes multiples of 8).
+    The feature tuple contains the left and right correlation features (4 or 8 channels per group) or two `None` values,
+    followed by the left and right concatenation features. `align`: zero channels appended up to a multiple of it (the
+    fused conv takes multiples of 8).
     """
-    gl, gr, cl, cr = features
-    b, cg, h, w = gl.shape
-    cc = cl.shape[1]
-    if groups < 1 or cg % groups or gr.shape != gl.shape or cl.shape != (b, cc, h, w) or cr.shape != cl.shape:
-        msg = "CFNet feature planes must share spatial dimensions and have whole correlation groups"
-        raise ValueError(msg)
-    if any(t.dtype != torch.float16 or t.device != gl.device for t in features):
-        msg = "CFNet CUDA cost volumes require fp16 feature planes on a common device"
-        raise ValueError(msg)
     name = {torch.float16: "coarse_half", torch.float32: "coarse_float"}.get(dtype)
     if name is None:
-        msg = "CFNet CUDA cost volumes require a float16 or float32 output"
+        msg = "Cost volumes require a float16 or float32 output"
+        raise ValueError(msg)
+    gl, gr, cl, cr = features
+    b, cc, h, w = cl.shape
+    width = gl.shape[1] // groups if groups and gl is not None else 8
+    g = (b, width * groups, h, w) if groups else None
+    if cr.shape != cl.shape or [None if x is None else x.shape for x in (gl, gr)] != [g, g] or width not in {4, 8}:
+        msg = "Cost volumes need feature planes of one size and 4 or 8 channels per correlation group"
+        raise ValueError(msg)
+    if any(t is not None and (t.dtype != torch.float16 or t.device != cl.device) for t in features):
+        msg = "Cost volumes require fp16 feature planes on a common device"
         raise ValueError(msg)
     if samples is not None:
         if (
             samples.shape != (b, depth, h, w)
             or samples.dtype != torch.float32
-            or samples.device != gl.device
+            or samples.device != cl.device
             or dtype != torch.float16
         ):
             msg = "Refinement expects FP32 [B,D,H,W] disparity samples and an fp16 output"
             raise ValueError(msg)
         name = "refinement"
         samples = samples.contiguous()
-    c = groups + 2 * cc + int(samples is not None)
-    full = gl.new_empty((b, -(-c // align) * align, depth, h, w), dtype=dtype)
-    full[:, c:].zero_()
-    planes = [nchw(v) for v in features]
-    one = full.shape[1] == c or b == 1  # else per sample: the kernel writes [B, c, D, H, W] linearly
-    for s in [slice(None)] if one else [slice(i, i + 1) for i in range(b)]:
-        out = full[s, :c]
-        load(gl.device).launch(
-            name,
-            *linear(out.numel()),
-            *(v[s] for v in planes),
-            None if samples is None else samples[s],
-            out,
-            groups,
-            cg,
-            cc,
-            depth,
-            h,
-            w,
-            out.numel(),
-        )
-    return full
+    c = -(-(groups + 2 * cc + int(samples is not None)) // align) * align
+    out = torch.empty((b, c, depth, h, w), device=cl.device, dtype=dtype, memory_format=torch.channels_last_3d)
+    planes = [None if x is None else x.contiguous(memory_format=torch.channels_last) for x in features]
+    planes = [x.clone() if x is not None and x.data_ptr() % 16 else x for x in planes]
+    total = b * h * w * c  # one thread per pixel and channel
+    load(cl.device).launch(name, *linear(total), *planes, samples, out, groups, width, cc, c, depth, h, w, total)
+    return out
 
 
 def cascade(

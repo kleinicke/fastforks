@@ -43,13 +43,14 @@ def cost_volume(
     alive next to the concatenated one. `fused` (kernels, fp16): one `cfnet_volume` kernel writes the whole volume
     (group products summed in float32 instead of rounded to fp16 one by one).
     """
-    # NCHW features: the group mean over a channels-last product is a strided reduction, 8x slower than contiguous
-    gl, gr = nchw(fl["gwc_feature"]), nchw(fr["gwc_feature"])
+    gl, gr = fl["gwc_feature"], fr["gwc_feature"]
     cl, cr = (fl["concat_feature"], fr["concat_feature"]) if net.use_concat_volume else (gl[:, :0], gr[:, :0])
-    b, _, h, w = gl.shape
     g, c = net.num_groups, cl.shape[1]
     if fused:
         return cfnet_volume.volume((gl, gr, cl, cr), g, net.maxdisp // 4, torch.float16)
+    # NCHW features: the group mean over a channels-last product is a strided reduction, 8x slower than contiguous
+    gl, gr = nchw(gl), nchw(gr)
+    b, _, h, w = gl.shape
     if exporting_for_mlx():
         nc = gl.shape[1]
 
@@ -134,10 +135,10 @@ class Kernels(Runner):
 
         self.net = _net(ctx)
         prepare_generic(self.net, ctx.device)
-        self._graphs = SmallShapeGraphs(
         for m in self.net.modules():
             if isinstance(m, BasicBlock):
                 override(m, basic_block)
+        self._graphs = SmallShapeGraphs(
             self._disparity,
             pixels=self._GRAPH_PIXELS,
             enabled=ctx.params.cuda_graphs,
