@@ -843,7 +843,7 @@ Best at their speed, fastest first:
 | [`locotrack-b`](models/tracking.md#locotrack) | yes | 67.3 | 203.3 (480x854) | 167.1 | 67.0 | 3.0x vs original (480x854) | 412 |
 | [`tapir`](models/tracking.md#tapir) | yes | 62.7 | 186.9 (480x854) | 174.5 | 87.7 | 2.1x vs original (480x854) | 457 |
 | [`bootstapir`](models/tracking.md#tapir) | yes | 65.5 | 242.5 (480x854) | 226.1 | 118.0 | 2.1x vs original (480x854) | 508 |
-| [`cotracker3-offline`](models/tracking.md#cotracker3) | no | 65.1 | 243.5 (480x854) | 159.0 | 131.5 | 1.9x vs original (480x854) | 666 |
+| [`cotracker3-offline`](models/tracking.md#cotracker3) | no | 67.9 | 243.5 (480x854) | 159.0 | 131.5 | 1.9x vs original (480x854) | 666 |
 | [`cotracker3-online`](models/tracking.md#cotracker3) | no | 70.2 | 327.7 (480x854) | 179.9 | 150.2 | 2.2x vs original (480x854) | 666 |
 | [`alltracker-tiny`](models/tracking.md#alltracker) | yes | 65.3 | 424.2 (480x854) | 329.9 | 186.4 | 2.3x vs original (480x854) | 841 |
 | [`alltracker`](models/tracking.md#alltracker) | yes | 67.4 | 485.3 (480x854) | 384.9 | 190.6 | 2.5x vs original (480x854) | 842 |

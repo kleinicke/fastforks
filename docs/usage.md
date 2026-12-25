@@ -862,6 +862,14 @@ for result in model.iter_video(camera(), input_boxes=[[425, 600, 700, 875]]):
     result.masks  # [1, H, W] bool, the object of the box in this frame
 ```
 
+Point tracking has the same for TAPNext and Track-On (`tapnext`, `tapnext-pp`, `track-on2`, `track-on-r`):
+
+```python
+model = tracking.load("tapnext")
+for result in model.iter_video(camera(), [[0, 120.0, 80.0]]):  # (t, x, y) per point
+    result.tracks, result.visible  # [1, 2] (x, y) and [1] bool in this frame
+```
+
 On CUDA, small models spend more time launching GPU work from Python than computing. When you call a model
 repeatedly with the same input size, FastForks records that work once as a CUDA graph and replays it. Small detectors,
 classifiers and encoders often run 2 to 3 times faster this way, with the same outputs.

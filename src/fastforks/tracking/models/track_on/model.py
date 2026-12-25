@@ -14,6 +14,7 @@ and the rest in float16.
 from __future__ import annotations
 
 import contextlib
+import itertools
 import math
 from typing import TYPE_CHECKING
 
@@ -25,6 +26,7 @@ from fastforks._core.runner import host
 from fastforks._core.upload import device_tensor
 from fastforks.shared import mlx_wrap
 from fastforks.shared.bn_fold import fold_batchnorms
+from fastforks.shared.frame_prefetch import prefetch_tensors, stepped
 from fastforks.tracking._clip import read_frames
 from fastforks.tracking._runner import Forward, Runner
 
@@ -32,7 +34,7 @@ from .net.track_on import D, Frame, TrackOn2
 from .params import Params
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
+    from collections.abc import Callable, Iterable, Iterator
 
     from fastforks.tracking._runner import Context
 
@@ -74,6 +76,77 @@ def grid(n: int, h: int, w: int, device: torch.device) -> torch.Tensor:
     return torch.stack([xs, ys], -1).reshape(-1, 2)
 
 
+class _Clip:
+    """The queries of a clip in the order of their frames, with their memory; `run` tracks them through the frames."""
+
+    def __init__(  # noqa: PLR0913 - the runner call's arguments and the memory's size and dtype
+        self,
+        net: TrackOn2,
+        size: tuple[int, int],
+        queries: torch.Tensor,
+        params: Params,
+        *,
+        slots: int,
+        compact: bool,
+        state: torch.dtype,
+    ) -> None:
+        h, w = size
+        dev = queries.device
+        self.net, self.queries, self.slots, self.compact, self.state = net, queries, slots, compact, state
+        qt = queries[:, 0].long()
+        xy = queries[:, 1:].float() + 0.5
+        if params.support_grid > 0:
+            g = grid(params.support_grid, h, w, dev)
+            qt = torch.cat([qt, qt.new_zeros(g.shape[0])])
+            xy = torch.cat([xy, g])
+        self.order = torch.sort(qt, stable=True).indices
+        self.qt = qt[self.order].tolist()
+        self.xy = xy[self.order] / device_tensor((w, h), device=xy.device, dtype=xy.dtype)
+        self.scale = device_tensor((w / params.width, h / params.height), device=xy.device, dtype=xy.dtype)
+
+    def run(
+        self,
+        feats: Iterable[tuple[int, Frame]],
+        n: int,
+        step: Callable[[torch.Tensor, torch.Tensor, torch.Tensor, Frame], tuple[torch.Tensor, ...]],
+    ) -> Iterator[tuple[int, torch.Tensor, torch.Tensor]]:
+        """`(t, tracks [A, 2], logits [A])` of the `A` queries of `order` that have started, from the first one on."""
+        queries, slots, total = self.queries, self.slots, len(self.qt)
+        q_init = queries.new_zeros(total, D, dtype=self.state)
+        # No point can have a history before the first prompt. While the window fills, append in place.
+        memory = queries.new_zeros(total, slots, D, dtype=self.state)
+        mask = torch.ones(total, slots, dtype=torch.bool, device=queries.device)
+        active = 0
+        for t, frame in feats:
+            new = active
+            while new < total and self.qt[new] <= t:
+                new += 1
+            if new > active:
+                q_init[active:new] = self.net.sample(frame, self.xy[active:new])
+                active = new
+            used = min(t - self.qt[0], slots) if self.compact else slots
+            p, v, q = step(q_init[:active], mask[:active, :used], memory[:active, :used], frame)
+            yield t, p.float() * self.scale, v.float()
+            if used < slots:
+                memory[:active, used] = q
+                mask[:active, used] = False
+            elif t + 1 < n:
+                memory[:active] = torch.cat([memory[:active, 1:], q[:, None].to(self.state)], 1)
+                mask[:active] = torch.cat([mask[:active, 1:], mask.new_zeros(active, 1)], 1)
+            del frame
+
+    def result(self, tracks: torch.Tensor, logits: torch.Tensor, first: int) -> dict[str, torch.Tensor]:
+        """The user's queries of `[T, total, 2]` tracks and `[T, total]` logits of the frames from `first` on."""
+        inv = torch.empty_like(self.order)
+        inv[self.order] = torch.arange(len(self.order), device=inv.device)
+        sel = inv[: self.queries.shape[0]]
+        tracks, logits = tracks[:, sel] - 0.5, logits[:, sel]
+        t = torch.arange(first, first + len(tracks), device=inv.device)
+        before = t[:, None] < self.queries[None, :, 0]
+        tracks = torch.where(before[..., None], self.queries[None, :, 1:].float(), tracks)
+        return {"tracks": tracks, "visibility": (logits - VIS_SHIFT).sigmoid()}
+
+
 def track(  # noqa: PLR0913, PLR0917 - the runner call's arguments plus params and the autocast dtype
     net: TrackOn2,
     frames: Callable[[int], torch.Tensor],
@@ -89,60 +162,26 @@ def track(  # noqa: PLR0913, PLR0917 - the runner call's arguments plus params a
     step: Callable[[torch.Tensor, torch.Tensor, torch.Tensor, Frame], tuple[torch.Tensor, ...]] | None = None,
 ) -> dict[str, torch.Tensor]:
     """`{"tracks": [T, Q, 2], "visibility": [T, Q]}` of frames `frames(t)` `[1, 3, H, W]` in `[0, 1]`."""
-    h, w = size
-    dev = queries.device
-    nq = queries.shape[0]
-    qt = queries[:, 0].long()
-    xy = queries[:, 1:].float() + 0.5
-    if params.support_grid > 0:
-        g = grid(params.support_grid, h, w, dev)
-        qt = torch.cat([qt, qt.new_zeros(g.shape[0])])
-        xy = torch.cat([xy, g])
-    order = torch.sort(qt, stable=True).indices
-    qt_sorted = qt[order].tolist()
-    xy_sorted = xy[order] / device_tensor((w, h), device=xy.device, dtype=xy.dtype)
-    total = len(qt_sorted)
-    scale = device_tensor((w / params.width, h / params.height), device=xy.device, dtype=xy.dtype)
+    slots = min(params.memory, n - 1) if compact_history else params.memory
+    clip = _Clip(net, size, queries, params, slots=slots, compact=compact_history, state=state)
+    total = len(clip.qt)
+    chunk = MPS_FRAME_CHUNK if queries.device.type == "mps" else FRAME_CHUNK
+
+    def feats() -> Iterator[tuple[int, Frame]]:
+        for s in range(clip.qt[0], n, chunk):
+            # Not named: a chunk's features are released before the next encoder call allocates its workspace.
+            yield from enumerate(features(read_frames(frames, range(s, min(n, s + chunk)), net.size)), s)
+
     tracks = queries.new_zeros(n, total, 2)
     logits = queries.new_full((n, total), -math.inf)
-    q_init = queries.new_zeros(total, D, dtype=state)
-    # No point can have a history before the first prompt. While the window fills, append in place.
-    slots = min(params.memory, n - 1) if compact_history else params.memory
-    memory = queries.new_zeros(total, slots, D, dtype=state)
-    mask = torch.ones(total, slots, dtype=torch.bool, device=dev)
-    region = torch.autocast(dev.type, amp) if amp is not None else contextlib.nullcontext()
-    active = 0
-    step = step or net.step
-    with region:
-        chunk = MPS_FRAME_CHUNK if dev.type == "mps" else FRAME_CHUNK
-        for s in range(qt_sorted[0] if total else n, n, chunk):
-            feats = features(read_frames(frames, range(s, min(n, s + chunk)), net.size))
-            for t, frame in enumerate(feats, s):
-                new = active
-                while new < total and qt_sorted[new] <= t:
-                    new += 1
-                if new > active:
-                    q_init[active:new] = net.sample(frame, xy_sorted[active:new])
-                    active = new
-                used = min(t - qt_sorted[0], slots) if compact_history else slots
-                p, v, q = step(q_init[:active], mask[:active, :used], memory[:active, :used], frame)
-                tracks[t, :active], logits[t, :active] = p.float() * scale, v.float()
-                if used < slots:
-                    memory[:active, used] = q
-                    mask[:active, used] = False
-                elif t + 1 < n:
-                    memory[:active] = torch.cat([memory[:active, 1:], q[:, None].to(state)], 1)
-                    mask[:active] = torch.cat([mask[:active, 1:], mask.new_zeros(active, 1)], 1)
-                del frame
-            # Release the current features before the next encoder call allocates its workspace.
-            del feats
-    inv = torch.empty_like(order)
-    inv[order] = torch.arange(total, device=dev)
-    sel = inv[:nq]
-    tracks, logits = tracks[:, sel] - 0.5, logits[:, sel]
-    before = torch.arange(n, device=dev)[:, None] < queries[None, :, 0]
-    tracks = torch.where(before[..., None], queries[None, :, 1:].float(), tracks)
-    return {"tracks": tracks, "visibility": (logits - VIS_SHIFT).sigmoid()}
+    with _region(queries.device, amp):
+        for t, p, v in clip.run(feats(), n, step or net.step):
+            tracks[t, : len(p)], logits[t, : len(v)] = p, v
+    return clip.result(tracks, logits, 0)
+
+
+def _region(device: torch.device, amp: torch.dtype | None) -> contextlib.AbstractContextManager[object]:
+    return torch.autocast(device.type, amp) if amp is not None else contextlib.nullcontext()
 
 
 class Portable(Runner):
@@ -150,6 +189,7 @@ class Portable(Runner):
 
     dtypes = ("float32", "float16")
     Params = Params
+    streams_video = True
     compiled_methods = ("_features",)
     _compact_history = False
     _state = torch.float32  # of the queries and their memory between two frames
@@ -197,6 +237,27 @@ class Portable(Runner):
             compact_history=self._compact_history,
             state=self._state,
         )
+
+    def track_frames(
+        self, frames: Callable[[int], torch.Tensor], n: int, size: tuple[int, int], queries: torch.Tensor
+    ) -> Iterator[dict[str, torch.Tensor]]:
+        """Tracks and visibility of the queries, frame by frame (the features one frame at a time)."""
+        params, dev = self.ctx.params, queries.device
+        compact = self._compact_history
+        clip = _Clip(self.net, size, queries, params, slots=params.memory, compact=compact, state=self._state)
+        total, first = len(clip.qt), clip.qt[0]
+        video = enumerate(prefetch_tensors(frames, n, dev))
+        for t, _ in itertools.islice(video, first):  # no query has started
+            row = clip.result(queries.new_zeros(1, total, 2), queries.new_full((1, total), -math.inf), t)
+            yield {k: v[0] for k, v in row.items()}
+        feats = (
+            (t, f) for t, x in video for f in self._features(read_frames(lambda _, x=x: x, range(1), self.net.size))
+        )
+        for t, p, v in stepped(clip.run(feats, n, self._frame_step), lambda: _region(dev, self.amp)):
+            tracks = p.new_zeros(1, total, 2)
+            logits = v.new_full((1, total), -math.inf)
+            tracks[0, : len(p)], logits[0, : len(v)] = p, v
+            yield {k: v[0] for k, v in clip.result(tracks, logits, t).items()}
 
     def module(self) -> torch.nn.Module:
         """The network with the online loop; `forward(video [T, 3, H, W], queries [Q, 3])`."""

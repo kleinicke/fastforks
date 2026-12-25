@@ -561,6 +561,7 @@ def fastforks.stereo.pipeline.natural_key(text: 'str') -> 'tuple[list[int | str]
 def fastforks.stereo.pipeline.run_many(model: 'StereoModel', lefts: 'Images', rights: 'Images', *, rig: 'Rig | None' = None, views: 'Views' = 'left', size: 'tuple[int, int] | None' = None, focal: 'float | None' = None, save_to: 'str | os.PathLike[str] | None' = None, save_format: 'str' = '.tif', bits: 'int | None' = None, max_depth: 'float | None' = None, skip_existing: 'bool' = False, on_error: 'OnError' = 'raise', prefetch: 'int | None' = None, readers: 'int | None' = None, writers: 'int | None' = None, warmup: 'bool' = False, _overlap: 'bool' = True) -> 'Pipeline[StereoResult]'
 def fastforks.tracking._api.TrackingModel.__call__(self, video: 'VideoLike', queries: 'Any') -> 'TrackingResult'
 def fastforks.tracking._api.TrackingModel.example_inputs(self, height: 'int | None' = None, width: 'int | None' = None, *, batch: 'int' = 1) -> 'tuple[torch.Tensor, ...]'
+def fastforks.tracking._api.TrackingModel.iter_video(self, video: 'VideoLike | Iterator[ImageLike]', queries: 'Any') -> 'Iterator[TrackingResult]'
 def fastforks.tracking._api.TrackingModel.module(self) -> 'torch.nn.Module'
 def fastforks.tracking.filters.OneEuroFilter.__call__(self, x: 'torch.Tensor', timestamp: 'float | None' = None) -> 'torch.Tensor'
 def fastforks.tracking.filters.OneEuroFilter.reset(self) -> 'None'

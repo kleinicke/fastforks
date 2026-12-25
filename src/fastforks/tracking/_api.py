@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import functools
+import itertools
 import warnings
+from collections.abc import Iterator
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 
@@ -14,13 +16,14 @@ from fastforks._core import model as core
 from fastforks._core.api import task_api
 from fastforks._core.bench import BenchInputs, BenchSize, input_device, synthetic_image
 from fastforks._core.errors import InputError
-from fastforks._core.image import VideoLike, deferred_ranges, read_ahead, video_frames
+from fastforks._core.image import ImageLike, VideoLike, deferred_ranges, read_ahead, video_frames
 from fastforks._core.lazy import lazy
 from fastforks._core.model import Backend
 from fastforks._core.outputs import NumpyOutputs
+from fastforks.shared.frame_prefetch import Arriving, stepped
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
 
     import torch
 
@@ -134,18 +137,7 @@ class TrackingModel(core.Model):
             InputError: An empty or mixed-size video, too small frames, or queries that are not `[Q, 3]`, have a
                 frame index outside the video or a non-integer one, or a position outside the frames (x and y swapped).
         """
-        video = read_ahead(video_frames(video, "video"))
-        n = len(video)
-        first = self._frame(video, 0)
-        size = (int(first.shape[-2]), int(first.shape[-1]))
-
-        def frame(t: int) -> torch.Tensor:
-            x = first if t == 0 else self._frame(video, t)
-            if tuple(x.shape[-2:]) != size:
-                msg = f"video frames must have one size: frame 0 is {size}, frame {t} is {tuple(x.shape[-2:])}"
-                raise InputError(msg)
-            return x
-
+        frame, n, size = self._frames(video)
         q, single = _queries(queries, n)
         _check_in_image(q, size)
         # One range check for all frames.
@@ -160,6 +152,61 @@ class TrackingModel(core.Model):
         if single:
             maps = {k: v[:, 0] for k, v in maps.items()}
         return TrackingResult(maps["tracks"], maps.get("visibility"), self.variant.ref, self.backend, self.options)
+
+    def iter_video(self, video: VideoLike | Iterator[ImageLike], queries: Any) -> Iterator[TrackingResult]:  # noqa: ANN401 - array-like
+        """Track query points through a live video: one result per frame, as soon as the frame is there.
+
+        For the models that compute one frame at a time (`tapnext`, `tapnext-pp`, `track-on2`, `track-on-r`).
+
+        ```python
+        for r in model.iter_video(camera(), [[0, 120.0, 80.0]]):
+            show(r.tracks)  # [Q, 2] (x, y) in this frame
+        ```
+
+        Args:
+            video: As for a call, or an iterator of images of one size: read until it ends.
+            queries: As for a call. A query can start at a later frame, also of a live video.
+
+        Returns:
+            An iterator of each frame's `TrackingResult`, whose fields have no `T`. The model can be used for other
+            calls in between.
+
+        Raises:
+            InputError: As for a call, or a model that needs the whole clip at once.
+        """
+        if not self._runner.streams_video:
+            msg = f"{self.variant.ref} ({self.backend.mode}) cannot track frame by frame: call it with the whole video"
+            raise InputError(msg)
+        if isinstance(video, Iterator):
+            head = list(itertools.islice(video, 1))
+            video = cast("Any", Arriving(itertools.chain(head, video)) if head else head)
+        frame, n, size = self._frames(video)
+        q, single = _queries(queries, n)
+        _check_in_image(q, size)
+        rows = self._runner.track_frames(frame, n, size, torch.from_numpy(q).to(self._device))
+        return (self._row(row, len(q), single=single) for row in stepped(rows, self._session))
+
+    def _row(self, row: dict[str, torch.Tensor], q: int, *, single: bool) -> TrackingResult:
+        maps = self._check_outputs(row, {"tracks": (q, 2), "visibility": (q,)})
+        if single:
+            maps = {k: v[0] for k, v in maps.items()}
+        result = TrackingResult(maps["tracks"], maps.get("visibility"), self.variant.ref, self.backend, self.options)
+        return self._finish(result, arrays.get_outputs())
+
+    def _frames(self, video: VideoLike) -> tuple[Callable[[int], torch.Tensor], int, tuple[int, int]]:
+        """`frame(t)`, their number and their `(H, W)`."""
+        video = read_ahead(video_frames(video, "video"))
+        first = self._frame(video, 0)
+        size = (int(first.shape[-2]), int(first.shape[-1]))
+
+        def frame(t: int) -> torch.Tensor:
+            x = first if t == 0 else self._frame(video, t)
+            if tuple(x.shape[-2:]) != size:
+                msg = f"video frames must have one size: frame 0 is {size}, frame {t} is {tuple(x.shape[-2:])}"
+                raise InputError(msg)
+            return x
+
+        return frame, len(video), size
 
 
 def _queries(queries: Any, n: int) -> tuple[np.ndarray, bool]:  # noqa: ANN401 - array-like

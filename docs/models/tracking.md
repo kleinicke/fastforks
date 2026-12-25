@@ -20,7 +20,7 @@ Best at their speed, fastest first:
 | [`alltracker`](#alltracker) | yes | 67.4 | 191, 2.5x | 936, 0.4x |
 | [`alltracker-tiny`](#alltracker) | yes | 65.3 | 186, 2.3x | 996, 0.45x |
 | [`bootstapir`](#tapir) | yes | 65.5 | 118, 2.1x | 676, 0.87x |
-| [`cotracker3-offline`](#cotracker) | no | 65.1 | 132, 1.9x | 1124, 0.45x |
+| [`cotracker3-offline`](#cotracker) | no | 67.9 | 132, 1.9x | 1124, 0.45x |
 | [`cotracker3-online`](#cotracker) | no | 70.2 | 150, 2.2x | 968, 0.51x |
 | [`locotrack-b`](#locotrack) | yes | 67.3 | 67.0, 3.0x | 628, 0.8x |
 | [`locotrack-s`](#locotrack) | yes | 64.8 | 49.8, 3.9x | 604, 0.74x |
@@ -210,14 +210,14 @@ Query-first TAP-Vid protocol: frames resized to 256 x 256 (PIL Lanczos) before t
 
 | variant | dataset | original fp32 | original fp16 | portable | portable fp32 | kernels | TensorRT | note |
 |---|---|---|---|---|---|---|---|---|
-| `cotracker3-offline` | TAP-Vid DAVIS (query first), every 3rd video, AJ / delta_avg / OA % | 65.02 / 78.75 / 88.24 | 65.08 / 78.78 / 88.27 | 65.07 / 78.75 / 88.26 | 65.04 / 78.75 / 88.26 | 65.06 / 78.72 / 88.27 |  |  |
+| `cotracker3-offline` | TAP-Vid DAVIS (query first), every 3rd video, AJ / delta_avg / OA % | 67.81 / 78.75 / 93.49 | 67.86 / 78.78 / 93.51 | 67.79 / 78.74 / 93.48 | 67.82 / 78.75 / 93.49 | 67.86 / 78.78 / 93.49 |  |  |
 | `cotracker3-offline` | TAP-Vid DAVIS, 24 frames at 480 x 854 and 256 queries, AJ / delta_avg / OA % |  |  | 77.70 / 87.77 / 93.23 |  |  | 77.71 / 87.77 / 93.22 |  |
 | `cotracker3-online` | TAP-Vid DAVIS (query first), every 3rd video, AJ / delta_avg / OA % | 70.34 / 80.63 / 94.28 | 70.28 / 80.62 / 94.26 | 70.32 / 80.62 / 94.26 | 70.34 / 80.64 / 94.30 | 70.25 / 80.63 / 94.22 |  |  |
 | `cotracker3-online` | TAP-Vid DAVIS, 24 frames at 480 x 854 and 256 queries, AJ / delta_avg / OA % |  |  | 77.21 / 86.65 / 93.10 |  |  | 77.21 / 86.63 / 93.11 |  |
 | `cotracker3-online` | TAP-Vid DAVIS, 8 frames at 256 x 256 and 16 queries, AJ / delta_avg / OA % |  |  |  | 90.61 / 95.75 / 97.67 |  | 90.61 / 95.75 / 97.67 |  |
 | `cotracker3-online` | TAP-Vid DAVIS, 24 frames at 256 x 256 and 16 queries, AJ / delta_avg / OA % |  |  |  | 79.68 / 90.27 / 92.76 |  | 79.68 / 90.27 / 92.76 |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 2ab50677c / f104019b, 2026-11-14 to 2026-12-17; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks bb4e8b64 / d0b6aec5, 2026-11-17 to 2026-11-19; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks f104019b, 2026-11-14; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 2ab50677c / d0b6aec5, 2026-11-18 to 2026-12-17.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 2ab50677c / 733548896+dirty / f104019b, 2026-11-14 to 2026-12-25; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 733548896+dirty / bb4e8b64 / d0b6aec5, 2026-11-17 to 2026-12-25; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 733548896+dirty / f104019b, 2026-11-14 to 2026-12-25; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 2ab50677c / d0b6aec5, 2026-11-18 to 2026-12-17.
 
 ### Parity
 
@@ -225,14 +225,14 @@ CPU, float32: max |diff| <= 6e-05 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `cotracker3-offline` | 0.00095 / 0.0046 | RTX 5060 Ti, torch 2.14.1+cu130 | `cotracker_corr@6f358af52c44:sm_120`, `cotracker_window@c330a037a6a5:sm_120`, `cudnn_hacc@cudnn92400`, `fastbb@3cffe2b84096:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
-| `cotracker3-online` | 0.00079 / 0.00426 | RTX 5060 Ti, torch 2.14.1+cu130 | `cotracker_corr@6f358af52c44:sm_120`, `cotracker_window@c330a037a6a5:sm_120`, `cudnn_hacc@cudnn92400`, `fastbb@3cffe2b84096:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `cotracker3-offline` | 0.00095 / 0.0046 | RTX 5060 Ti, torch 2.14.1+cu130 | `cotracker_corr@6f358af52c44:sm_120`, `cotracker_window@c330a037a6a5:sm_120`, `cudnn_hacc@cudnn92400`, `fastbb@3cffe2b84096:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@33b2bf34afce:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `cotracker3-online` | 0.00079 / 0.00426 | RTX 5060 Ti, torch 2.14.1+cu130 | `cotracker_corr@6f358af52c44:sm_120`, `cotracker_window@c330a037a6a5:sm_120`, `cudnn_hacc@cudnn92400`, `fastbb@3cffe2b84096:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@33b2bf34afce:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 ### Limitations
 
 - Frames are resized to 384 x 512 (the training size and that of upstream's predictor), whatever their size and aspect ratio.
 - cotracker3-offline holds the features of every frame (about 4 MB per frame in float16); cotracker3-online processes 16-frame windows and only keeps the tracks.
-- Visibility is upstream's score, rescaled so that 0.5 is upstream's threshold: the offline predictor's visibility > 0.9, the online predictor's visibility x confidence > 0.6.
+- Visibility is rescaled so that 0.5 is the threshold of upstream's evaluation, visibility x confidence > 0.6. Upstream's offline demo predictor uses visibility > 0.9 instead and hides more points.
 - One video per call; all queries of a call share the video.
 
 </details>
