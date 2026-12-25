@@ -8,7 +8,11 @@ from importlib import import_module
 import pytest
 import torch
 
+from fastforks.promptable_segmentation.models.sam_hq.model import fused_copy
+from fastforks.promptable_segmentation.models.sam_hq.net.mask_decoder_hq import MaskDecoderHQ
 from fastforks.shared import sam_decoder
+from fastforks.shared.sam_prompt.net.prompt_encoder import PromptEncoder
+from fastforks.shared.sam_prompt.net.transformer import TwoWayTransformer
 
 pytestmark = pytest.mark.gpu
 
@@ -38,3 +42,22 @@ def test_decoder_matches_float32(kind: str, prompts: int) -> None:
     for a, b in zip(*outputs, strict=True):
         if a is not None:
             torch.testing.assert_close(b.float(), a, rtol=1e-3, atol=2e-3 * float(a.abs().max()))
+
+
+def test_hq_decoder_copy_matches_float32() -> None:
+    """The copy for many prompts, made and run as the runner does: the original decoder stays as it was."""
+    torch.manual_seed(0)
+    encoder = PromptEncoder(64, (8, 12), (128, 192), 4).cuda()
+    transformer = TwoWayTransformer(depth=2, embedding_dim=64, num_heads=4, mlp_dim=128)
+    decoder = MaskDecoderHQ(transformer_dim=64, transformer=transformer, vit_dim=32).cuda()
+    image, tokens = torch.randn(1, 64, 8, 12, device="cuda"), torch.randn(6, 3, 64, device="cuda")
+    dense, hq = torch.randn(6, 64, 8, 12, device="cuda"), torch.randn(1, 8, 32, 48, device="cuda")
+    with torch.inference_mode():
+        want = decoder.predict_masks(image, encoder.get_dense_pe(), tokens, dense, hq)
+        copied = fused_copy(encoder, decoder)
+        got = copied.predict_masks(image, encoder.get_dense_pe(), tokens, dense, hq)
+        again = decoder.predict_masks(image, encoder.get_dense_pe(), tokens, dense, hq)
+    assert {p.dtype for p in copied.transformer.parameters()} == {torch.float32}
+    for a, b, c in zip(want, got, again, strict=True):
+        assert torch.equal(a, c)
+        torch.testing.assert_close(b.float(), a, rtol=1e-3, atol=2e-3 * float(a.abs().max()))

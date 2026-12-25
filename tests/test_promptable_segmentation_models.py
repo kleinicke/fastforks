@@ -373,3 +373,20 @@ def test_many_prompts_need_the_memory_of_one_group(ref: str) -> None:
     out, peak, kept = run(boxes)
     assert torch.equal(out.masks[:size], first.masks)
     assert peak < one + 4 * kept
+
+
+@pytest.mark.slow
+@pytest.mark.gpu
+@pytest.mark.model
+@pytest.mark.parametrize("ref", ["sam-vit-b", "sam-hq-vit-b", "sam2.1-hiera-tiny", "efficientvit-sam-xl0"])
+def test_many_prompts_give_the_masks_of_few(ref: str) -> None:
+    """More than four prompts run another decoder than the CUDA graphs of up to four."""
+    m = promptable_segmentation.load(ref, device="cuda")
+    xy = torch.rand((32, 2), generator=torch.Generator().manual_seed(0)) * 150
+    boxes = torch.cat([xy, xy + 60], 1)
+    emb = m.get_image_embeddings(IMAGE)
+    many, few = m(emb, input_boxes=boxes), [m(emb, input_boxes=part) for part in boxes.split(4)]
+    a, b = many.masks, torch.cat([r.masks for r in few])
+    iou = (a & b).sum((-2, -1)) / (a | b).sum((-2, -1)).clamp(min=1)
+    assert iou.mean() > 0.99  # SAM ViT-B with its transformer in float16: 0.95
+    torch.testing.assert_close(many.iou_scores, torch.cat([r.iou_scores for r in few]), atol=0.01, rtol=0)
