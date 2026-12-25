@@ -297,8 +297,9 @@ Each task has its own module: `fastforks.stereo`, `fastforks.flow`, `fastforks.d
 `fastforks.multiview`, `fastforks.matching`, `fastforks.matting`, `fastforks.tracking`, `fastforks.interpolation`,
 `fastforks.retrieval`, `fastforks.calibration`, `fastforks.restoration`, `fastforks.volume`, `fastforks.edges` and `fastforks.ocr`.
 `multiview` models differ in what they need: PatchmatchNet also takes `depth_range=(near, far)`; MVSAnywhere and
-PatchmatchNet return the reference view only. AnySplat also returns 3D Gaussians: `result.gaussians.save("scene.ply")`
-writes a standard 3DGS PLY. See the [API pages](api/index.md) for every result's fields.
+PatchmatchNet return the reference view only. AnySplat, DepthSplat, MVSplat and ReSplat also return 3D Gaussians:
+`result.gaussians.save("scene.ply")` writes a standard 3DGS PLY, and `result.gaussians.render(cam_to_world, intrinsics,
+height, width)` draws the scene from any camera (RGB in `[0, 1]`). See the [API pages](api/index.md) for every result's fields.
 
 Pi3X works with RGB alone. You can also supply camera intrinsics, camera-to-world poses or z-depth maps
 as priors. The Pi3X code ships in `fastforks-core`. Its checkpoint is for noncommercial use.
@@ -890,6 +891,18 @@ Stereo models also have `model.run_many(lefts, rights)` for a stream of pairs; i
 bitwise equal between calls and processes, except portable Fast-ACVNet on CUDA (differences of 1-3 px on
 single pixels; set `torch.backends.cudnn.deterministic = True` to remove them, at about 5 % speed). Batched calls can
 differ from single calls in the last bits.
+
+## More frames per second
+
+```python
+from fastforks import interpolation
+
+model = interpolation.load("rife-4.26")
+for i, new in enumerate(model.video("clip/frames")):  # a folder of frames, a list of images or a [T, 3, H, W] batch
+    new.save(f"new/{i:05d}.png")  # the frame between frames i and i + 1
+```
+
+`timesteps=(0.25, 0.5, 0.75)` makes three new frames per pair, for four times the frame rate.
 
 ## Video stabilisation
 

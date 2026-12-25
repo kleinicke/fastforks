@@ -5,12 +5,14 @@ from __future__ import annotations
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
+import numpy as np
 import pytest
 import torch
 
 from fastforks import interpolation
 from fastforks._core import registry
 from fastforks._core.bench import synthetic_pair
+from fastforks._core.errors import InputError
 from fastforks.interpolation._api import _HALVINGS
 from fastforks.interpolation.models.film import model as film
 from fastforks.interpolation.models.film.model import _flow_pyramid, _Flows, _interpolate, _taps, _warp
@@ -153,3 +155,30 @@ def test_models_trained_for_the_middle_reach_other_times_by_middle_frames() -> N
     asked.clear()
     assert float(model._run(a, b, timestep=0.0)["frame"].mean()) == 0
     assert asked == [0.0]
+
+
+def test_video_gives_the_frames_of_each_pair_in_order() -> None:
+    """A stub that blends linearly on a clip whose frames are 0, 1 and 2 / 255: one or several times per pair."""
+    model = object.__new__(interpolation.InterpolationModel)
+    model.device = torch.device("cpu")
+    model.variant = SimpleNamespace(ref="stub@1")
+    model.backend, model.options = None, {}
+    model._check_size = lambda _: None
+    model._batched = lambda run, *pair: run(*pair)
+    model._run = lambda a, b, *, timestep: (
+        {str(i): a.lerp(b, t) for i, t in enumerate(timestep)}
+        if isinstance(timestep, tuple)
+        else {"frame": a.lerp(b, timestep)}
+    )
+    clip = [np.full((4, 6, 3), i, np.uint8) for i in range(3)]
+    for times in ((0.5,), (0.25, 0.75)):
+        out = list(model.video(clip, timesteps=times))
+        assert [tuple(r.frame.shape) for r in out] == [(3, 4, 6)] * (2 * len(times))
+        want = [i + t for i in range(2) for t in times]
+        np.testing.assert_allclose([float(r.frame.mean()) * 255 for r in out], want, rtol=1e-5)
+    with pytest.raises(InputError, match="at least 2 frames"):
+        model.video(clip[:1])
+    with pytest.raises(InputError, match="timesteps"):
+        model.video(clip, timesteps=())
+    with pytest.raises(InputError, match="frame 1 is"):
+        next(model.video([clip[0], clip[1][:2]]))

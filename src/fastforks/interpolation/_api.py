@@ -12,7 +12,15 @@ from fastforks._core import model as core
 from fastforks._core.api import task_api
 from fastforks._core.bench import BenchInputs, BenchSize, input_device, synthetic_pair
 from fastforks._core.errors import InputError
-from fastforks._core.image import ImageLike, to_rgb_pair, unbatch
+from fastforks._core.image import (
+    ImageLike,
+    VideoLike,
+    read_ahead,
+    to_rgb_batches,
+    to_rgb_pair,
+    unbatch,
+    video_frames,
+)
 from fastforks._core.io import IMAGE_SUFFIXES, write_rgb
 from fastforks._core.lazy import lazy
 from fastforks._core.model import Backend
@@ -21,7 +29,7 @@ from fastforks.interpolation._runner import Runner, crop, scale, scale_host
 
 if TYPE_CHECKING:
     import os
-    from collections.abc import Mapping
+    from collections.abc import Iterator, Mapping
 
     import torch
 
@@ -68,6 +76,13 @@ def _timestep(value: float) -> float:
         msg = f"timestep must be a number in [0, 1], got {value!r}"
         raise InputError(msg)
     return float(value)
+
+
+def _timesteps(values: Sequence[float]) -> tuple[float, ...]:
+    if not isinstance(values, Sequence) or isinstance(values, (str, bytes)) or not values:
+        msg = "timesteps must be a non-empty sequence of numbers in [0, 1]"
+        raise InputError(msg)
+    return tuple(_timestep(t) for t in values)
 
 
 class InterpolationModel(core.Model):
@@ -141,15 +156,61 @@ class InterpolationModel(core.Model):
         Raises:
             InputError: Invalid images, an empty sequence or a time outside `[0, 1]`.
         """
-        if not isinstance(timesteps, Sequence) or isinstance(timesteps, (str, bytes)) or not timesteps:
-            msg = "timesteps must be a non-empty sequence of numbers in [0, 1]"
-            raise InputError(msg)
-        times = tuple(_timestep(t) for t in timesteps)
+        times = _timesteps(timesteps)
         t1, t2 = to_rgb_pair(image1, image2, self._device, ("image1", "image2"))
         self._check_size(t1)
-        run = functools.partial(self._run, timestep=times[0] if len(times) == 1 else times)
-        maps = unbatch(self._batched(run, t1, t2), image1)
+        maps = unbatch(self._between(t1, t2, times), image1)
         return [InterpolationResult(frame, self.variant.ref, self.backend, self.options) for frame in maps.values()]
+
+    def _between(self, image1: torch.Tensor, image2: torch.Tensor, times: tuple[float, ...]) -> dict[str, torch.Tensor]:
+        """The frames at `times` of a batch of pairs, in order."""
+        run = functools.partial(self._run, timestep=times[0] if len(times) == 1 else times)
+        return self._batched(run, image1, image2)
+
+    def video(self, frames: VideoLike, *, timesteps: Sequence[float] = (_MIDPOINT,)) -> Iterator[InterpolationResult]:
+        """Make the new frames of a video, one at a time: those between frames 0 and 1, then 1 and 2, and so on.
+
+        ```python
+        for i, new in enumerate(model.video("clip/frames")):  # twice the frame rate
+            new.save(f"new/{i:05d}.png")  # belongs between frames i and i + 1
+        ```
+
+        The frames are those of `model(frames[i], frames[i + 1])`; each input frame is read and uploaded once, in the
+        background while the GPU works.
+
+        Args:
+            frames: The frames in time order: a sequence of images (paths, PIL, numpy HWC, torch CHW; one size), a
+                `[T, H, W, 3]` / `[T, 3, H, W]` batch or a folder of images.
+            timesteps: Times of the new frames of each pair: `(0.25, 0.5, 0.75)` for four times the frame rate.
+
+        Returns:
+            An iterator of `InterpolationResult` (no batch dimension), `len(timesteps)` for each pair.
+
+        Raises:
+            InputError: Fewer than two frames, invalid `timesteps`, or (while iterating) frames of different sizes or
+                too small ones.
+        """
+        times = _timesteps(timesteps)
+        clip = video_frames(frames)
+        if len(clip) < 2:  # noqa: PLR2004 - a pair
+            msg = f"a video needs at least 2 frames, got {len(clip)}"
+            raise InputError(msg)
+        return self._video(read_ahead(clip), times)
+
+    def _video(self, clip: Sequence[ImageLike], times: tuple[float, ...]) -> Iterator[InterpolationResult]:
+        previous = None
+        for i in range(len(clip)):
+            (frame,) = to_rgb_batches((clip[i],), self._device)
+            shape = (1, *frame.shape[1:]) if previous is None else tuple(previous.shape)
+            if tuple(frame.shape) != shape:
+                msg = f"frame {i} is {list(frame.shape)}, expected {list(shape)}: one image per frame, all of one size"
+                raise InputError(msg)
+            if previous is None:
+                self._check_size(frame)
+            else:
+                for new in self._between(previous, frame, times).values():
+                    yield InterpolationResult(new[0], self.variant.ref, self.backend, self.options)
+            previous = frame
 
     def _run(
         self, image1: torch.Tensor, image2: torch.Tensor, *, timestep: float | tuple[float, ...]
