@@ -65,11 +65,6 @@ def pinhole_rays(k: torch.Tensor, h: int, w: int) -> torch.Tensor:
     return xyz / torch.norm(xyz, dim=1, keepdim=True).clamp(min=1e-4)
 
 
-def rsh_cart_3(xyz: torch.Tensor) -> torch.Tensor:
-    """Real spherical harmonics of degree 1-3 (upstream `rsh_cart_3` without the constant one) `[..., 15]`."""
-    return torch.stack(rsh_terms(xyz[..., 0], xyz[..., 1], xyz[..., 2]), -1)
-
-
 def fourier_features(x: torch.Tensor, dim: int, max_freq: int) -> torch.Tensor:
     """Upstream `generate_fourier_features(use_log=True, use_cos=False, cat_orig=False)`."""
     bands = dim // x.shape[-1]
@@ -261,26 +256,24 @@ class AngularModule(nn.Module):
 
 
 def camera_rays(fov: torch.Tensor, sh: torch.Tensor, h: int, w: int) -> torch.Tensor:
-    """Upstream `run_camera`: predicted unit rays `[B, H * W, 3]`."""
-    uv = coords_grid(h, w, sh.device)
-    lon = (uv[0] - fov[:, 2].view(-1, 1, 1)) / w * fov[:, 0].view(-1, 1, 1)
-    lat = (uv[1] - fov[:, 3].view(-1, 1, 1)) / h * fov[:, 1].view(-1, 1, 1)
-    sphere = torch.stack([torch.cos(lat) * torch.sin(lon), -torch.sin(lat), torch.cos(lat) * torch.cos(lon)], -1)
-    sphere = sphere / torch.norm(sphere, dim=-1, keepdim=True).clip(min=1e-5)
-    rays = torch.einsum("bhwc,bcd->bhwd", rsh_cart_3(sphere), sh)
-    rays = rays / torch.norm(rays, dim=-1, keepdim=True).clip(min=1e-5)
-    return rays.reshape(rays.shape[0], h * w, 3)
+    """Upstream `run_camera`: predicted unit rays `[B, 3, H * W]`."""
+    uv = coords_grid(h, w, sh.device).flatten(1)
+    lon = (uv[0] - fov[:, 2:3]) / w * fov[:, 0:1]
+    lat = (uv[1] - fov[:, 3:4]) / h * fov[:, 1:2]
+    sphere = torch.stack([torch.cos(lat) * torch.sin(lon), -torch.sin(lat), torch.cos(lat) * torch.cos(lon)], 1)
+    sphere = sphere / torch.norm(sphere, dim=1, keepdim=True).clip(min=1e-5)
+    # real spherical harmonics of degree 1-3 (upstream `rsh_cart_3`), a plane per term
+    rays = sh.transpose(1, 2) @ torch.stack(rsh_terms(*sphere.unbind(1)), 1)
+    return rays / torch.norm(rays, dim=1, keepdim=True).clip(min=1e-5)
 
 
 def embed_rays(rays: torch.Tensor, size: tuple[int, int], grid: tuple[int, int]) -> torch.Tensor:
-    """Upstream `RadialModule.embed_rays`: rays `[B, H * W, 3]` -> Fourier embedding `[B, h * w, 512]` of the grid."""
-    b = rays.shape[0]
+    """Upstream `RadialModule.embed_rays`: rays `[B, 3, H * W]` -> Fourier embedding `[B, h * w, 512]` of the grid."""
     if size != grid:
-        t = rays.view(b, *size, 3).permute(0, 3, 1, 2)
-        t = F.interpolate(t, size=grid, mode="bilinear", align_corners=False, antialias=True)
-        rays = t.reshape(b, 3, -1).permute(0, 2, 1)
-    rays = rays / torch.norm(rays, dim=-1, keepdim=True).clip(min=1e-4)
-    x, y, z = rays[..., 0], rays[..., 1], rays[..., 2]
+        t = rays.unflatten(2, size)
+        rays = F.interpolate(t, size=grid, mode="bilinear", align_corners=False, antialias=True).flatten(2)
+    rays = rays / torch.norm(rays, dim=1, keepdim=True).clip(min=1e-4)
+    x, y, z = rays.unbind(1)
     polar = torch.acos(z)
     x_clipped = x.abs().clip(min=1e-3) * (2 * (x >= 0).int() - 1)
     azimuth = torch.atan2(y, x_clipped)
@@ -307,7 +300,7 @@ class RadialModule(nn.Module):
     def forward(
         self, features: list[torch.Tensor], rays: torch.Tensor, size: tuple[int, int], *, confidence: bool
     ) -> tuple[torch.Tensor, torch.Tensor | None]:
-        """Level features `[B, h, w, 512]`, rays `[B, H * W, 3]` -> log-radius (and log-confidence) `[B, 1, H, W]`."""
+        """Level features `[B, h, w, 512]`, rays `[B, 3, H * W]` -> log-radius (and log-confidence) `[B, 1, H, W]`."""
         b, h, w, _ = features[0].shape
         emb = embed_rays(rays, size, (h, w))
         cond = [p(f.reshape(b, h * w, -1), emb) for p, f in zip(self.prompt_camera, features, strict=True)]
@@ -381,9 +374,9 @@ class UniK3DNet(nn.Module):
     def forward(
         self, x: torch.Tensor, rays: torch.Tensor | None, *, confidence: bool = True
     ) -> tuple[torch.Tensor, torch.Tensor | None, torch.Tensor]:
-        """Network input -> (log-radius, log-confidence or None `[B, 1, H, W]`, unit rays `[B, H * W, 3]`).
+        """Network input -> (log-radius, log-confidence or None `[B, 1, H, W]`, unit rays `[B, 3, H * W]`).
 
-        `rays`: given camera rays `[B, H * W, 3]`, else the angular module predicts them.
+        `rays`: given camera rays `[B, 3, H * W]`, else the angular module predicts them.
         """
         size = (x.shape[-2], x.shape[-1])
         dec = self.pixel_decoder
