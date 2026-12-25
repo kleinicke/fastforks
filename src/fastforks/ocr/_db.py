@@ -119,13 +119,69 @@ def _component_hull(rows: Rows) -> list[tuple[int, int]]:
     return hull[k:] + hull[:k]
 
 
-def min_area_rect(  # noqa: PLR0915 - OpenCV rotatingCalipers, step by step
-    hulls: Sequence[Sequence[tuple[int, int]]],
-) -> np.ndarray:
+def _hulls(points: np.ndarray, count: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """The strict convex hulls of many closed curves at once: (vertices `[H, 2]` in curve order, how many per curve).
+
+    `points` `[P, 2]` int64 holds the curves one after the other, `count` points each. Each curve must run from its
+    first to its last point in (y, x) order and back without turning round, with positive area. Those two points are
+    on the hull; between them a repeated, straight or reflex vertex is not, so all of these drop out together until
+    none is left. A curve without area ends with fewer than 3 vertices.
+    """
+    row = np.repeat(np.arange(len(count)), count)
+    while len(points):
+        end = np.cumsum(count)
+        first, last = (end - count)[count > 0], end[count > 0] - 1
+        before = np.arange(-1, len(points) - 1)
+        before[first] = last
+        after = np.arange(1, len(points) + 1)
+        after[last] = first
+        dx, dy = (points - points[before]).T  # the edge into each vertex
+        keep = (dx != 0) | (dy != 0)
+        if keep.all():
+            key = (points[:, 1] << 32) + points[:, 0]
+            keep = dx * dy[after] - dy * dx[after] > 0
+            keep |= key == np.repeat(np.minimum.reduceat(key, first), count[count > 0])
+            keep |= key == np.repeat(np.maximum.reduceat(key, first), count[count > 0])
+            if keep.all():
+                break
+        points, row = points[keep], row[keep]
+        count = np.bincount(row, minlength=len(count))
+    return points, count
+
+
+def _padded(points: np.ndarray, count: np.ndarray, start: np.ndarray | int = 0) -> np.ndarray:
+    """Flat hulls (`_hulls`, none empty) as `[N, max(count), 2]` float32 zero-padded rows, each from its `start` on."""
+    k = np.arange(count.max())[None]
+    size, begin = count[:, None], (np.cumsum(count) - count)[:, None]
+    turned = (k + np.reshape(start, (-1, 1))) % size
+    return np.where((k < size)[..., None], points[begin + turned], 0).astype(F32)
+
+
+def _component_rects(comps: Sequence[Rows]) -> np.ndarray:
+    """`min_area_rect` of every component's hull (`_component_hull`)."""
+    y, x0, x1 = (np.concatenate(v) for v in zip(*comps, strict=True))
+    rows = np.array([len(c[0]) for c in comps])
+    # each component's outline: its right ends downwards, then its left ends upwards to the first pixel
+    end = np.repeat(np.cumsum(rows), rows)
+    k = np.arange(len(y))
+    start = end - np.repeat(rows, rows)
+    outline = np.empty((2 * len(y), 2), np.int64)
+    outline[k + start] = np.stack((x1, y), 1)
+    outline[start + 2 * end - 1 - k] = np.stack((x0, y), 1)
+    points, count = _hulls(outline, 2 * rows)
+    out = np.empty((len(comps), 5), F32)
+    flat = count < 3  # a single pixel or a straight line of them
+    if flat.any():
+        out[flat] = min_area_rect([_component_hull(comps[i]) for i in np.flatnonzero(flat).tolist()])
+    if not flat.all():
+        out[~flat] = _rects(_padded(points[np.repeat(~flat, count)], count[~flat]), count[~flat])
+    return out
+
+
+def min_area_rect(hulls: Sequence[Sequence[tuple[int, int]]]) -> np.ndarray:
     """`cv2.minAreaRect` of hulls already in `cv2.convexHull` order: `[N, 5]` float32 (cx, cy, w, h, angle in deg).
 
-    Vectorised over the hulls; every step is OpenCV's `rotatingCalipers` operation in float32 (or double where OpenCV
-    computes in double). Hulls with fewer than 3 points give OpenCV's degenerate rectangles (size 0 or a segment).
+    Hulls with fewer than 3 points give OpenCV's degenerate rectangles (size 0 or a segment).
     """
     out = np.zeros((len(hulls), 5), F32)
     idx = [i for i, h in enumerate(hulls) if len(h) > 2]
@@ -141,10 +197,17 @@ def min_area_rect(  # noqa: PLR0915 - OpenCV rotatingCalipers, step by step
     if not idx:
         return out
     count = np.array([len(hulls[i]) for i in idx])
-    m, n = len(idx), int(count.max())
-    p = np.zeros((m, n, 2), F32)
-    for r, i in enumerate(idx):
-        p[r, : count[r]] = hulls[i]
+    out[idx] = _rects(_padded(np.array([p for i in idx for p in hulls[i]]), count), count)
+    return out
+
+
+def _rects(p: np.ndarray, count: np.ndarray) -> np.ndarray:  # noqa: PLR0915 - OpenCV rotatingCalipers, step by step
+    """`min_area_rect` of hulls with at least 3 points: `p` `[M, N, 2]` float32, 0 past each one's `count`.
+
+    Vectorised over the hulls; every step is OpenCV's `rotatingCalipers` operation in float32 (or double where OpenCV
+    computes in double).
+    """
+    m, n = p.shape[:2]
     rows = np.arange(m)
     valid = np.arange(n)[None] < count[:, None]
     nxt = np.where(np.arange(n)[None] + 1 < count[:, None], np.arange(n)[None] + 1, 0)
@@ -211,7 +274,7 @@ def min_area_rect(  # noqa: PLR0915 - OpenCV rotatingCalipers, step by step
     o1 = (o1x.astype(np.float64), o1y.astype(np.float64))
     o2 = (o2x.astype(np.float64), o2y.astype(np.float64))
     angle = np.arctan2(o1[1], o1[0]).astype(F32)
-    out[idx] = np.stack(
+    return np.stack(
         [
             px + (o1x + o2x) * F32(0.5),
             py + (o1y + o2y) * F32(0.5),
@@ -221,7 +284,6 @@ def min_area_rect(  # noqa: PLR0915 - OpenCV rotatingCalipers, step by step
         ],
         1,
     )
-    return out
 
 
 def box_points(rect: np.ndarray) -> np.ndarray:
@@ -392,6 +454,14 @@ def _round(v: float) -> int:
     return int(v - 0.5) if v < 0 else int(v + 0.5)  # Clipper Round: half away from zero, then truncate
 
 
+def _arc_step(delta: float) -> tuple[float, float, float]:
+    """Clipper's round join: (sin, cos) of the angle between two arc points and the steps per radian."""
+    y = min(ARC_TOLERANCE, abs(delta) * ARC_TOLERANCE)
+    steps = math.pi / math.acos(1 - y / abs(delta))
+    steps = min(steps, abs(delta) * math.pi)
+    return math.sin(2 * math.pi / steps), math.cos(2 * math.pi / steps), steps / (2 * math.pi)
+
+
 def offset_round(  # noqa: C901 - Clipper ClipperOffset.DoOffset (round joins), step by step
     path: Sequence[tuple[int, int]], delta: float
 ) -> list[tuple[int, int]]:
@@ -406,11 +476,7 @@ def offset_round(  # noqa: C901 - Clipper ClipperOffset.DoOffset (round joins), 
         return []
     if _area2(src) < 0:  # FixOrientations: Clipper's Orientation() of the (only) path must hold
         src.reverse()
-    y = min(ARC_TOLERANCE, abs(delta) * ARC_TOLERANCE)
-    steps = math.pi / math.acos(1 - y / abs(delta))
-    steps = min(steps, abs(delta) * math.pi)
-    sin, cos = math.sin(2 * math.pi / steps), math.cos(2 * math.pi / steps)
-    per_rad = steps / (2 * math.pi)
+    sin, cos, per_rad = _arc_step(delta)
     n = len(src)
     normals = []
     for j in range(n):
@@ -446,7 +512,54 @@ def offset_round(  # noqa: C901 - Clipper ClipperOffset.DoOffset (round joins), 
     return out
 
 
-def _area_length(box: np.ndarray) -> tuple[list[float], list[float]]:
+def _grown_rects(path: np.ndarray, delta: np.ndarray) -> np.ndarray:
+    """`min_area_rect` of integer quads `[N, 4, 2]` grown by `delta` `[N]` (`_union_hull(offset_round(...))`)."""
+    x, y = path[..., 0], path[..., 1]
+    area2 = (x * np.roll(y, -1, 1) - np.roll(x, -1, 1) * y).sum(1)
+    src = np.where((area2 < 0)[:, None, None], path[:, ::-1], path)  # Clipper's orientation
+    d = (np.roll(src, -1, 1) - src).astype(np.float64)
+    with np.errstate(divide="ignore", invalid="ignore"):  # a repeated corner: scalar below
+        f = 1.0 / np.sqrt(d[..., 0] * d[..., 0] + d[..., 1] * d[..., 1])
+        jx, jy = d[..., 1] * f, -d[..., 0] * f  # unit normals of the edges out of each corner, and into it
+        kx, ky = np.roll(jx, 1, 1), np.roll(jy, 1, 1)
+        sin_a, cos_a = kx * jy - jx * ky, kx * jx + ky * jy
+        by = delta[:, None]
+        # `offset_round`'s arc at every corner: anything else (a flat, reflex or repeated corner) goes there
+        arcs = ((sin_a > 0) & ~((np.abs(sin_a * by) < 1.0) & (cos_a > 0))).all(1)
+    out = np.empty((len(path), 5), F32)
+    if not arcs.all():
+        rest = zip(path[~arcs].tolist(), delta[~arcs].tolist(), strict=True)
+        out[~arcs] = min_area_rect([_union_hull(offset_round([(x, y) for x, y in p], r)) for p, r in rest])
+    if not arcs.any():
+        return out
+    src, by, jx, jy, kx, ky = src[arcs], by[arcs], jx[arcs], jy[arcs], kx[arcs], ky[arcs]
+    turn = [_arc_step(v) for v in by[:, 0].tolist()]
+    sin, cos, per_rad = (np.array(v)[:, None] for v in zip(*turn, strict=True))
+    angle = [math.atan2(s, c) for s, c in zip(sin_a[arcs].clip(-1, 1).ravel(), cos_a[arcs].ravel(), strict=True)]
+    steps = np.maximum(_rounds(per_rad * np.reshape(angle, (*by.shape[:1], 4))), 1)
+    at = np.empty((len(src), 4, int(steps.max()) + 1, 2), np.int64)
+    used = np.arange(at.shape[2]) <= steps[..., None]
+    px, py, vx, vy = src[..., 0], src[..., 1], kx, ky
+    for i in range(at.shape[2]):
+        last = i == steps
+        ux, uy = np.where(last, jx, vx), np.where(last, jy, vy)
+        at[:, :, i, 0], at[:, :, i, 1] = _rounds(px + ux * by), _rounds(py + uy * by)
+        vx, vy = vx * cos - sin * vy, vx * sin + vy * cos
+    points, count = _hulls(at[used], used.sum((1, 2)))
+    # Clipper's union ends at the top-most, then right-most vertex
+    start = np.cumsum(count) - count
+    row = np.repeat(np.arange(len(count)), count)
+    order = np.lexsort((-points[:, 0], points[:, 1], row))
+    out[arcs] = _rects(_padded(points, count, order[start] - start + 1), count)
+    return out
+
+
+def _rounds(v: np.ndarray) -> np.ndarray:
+    """`_round` of an array."""
+    return np.where(v < 0, v - 0.5, v + 0.5).astype(np.int64)
+
+
+def _area_length(box: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """`cv2.contourArea` and closed `cv2.arcLength` of `[N, 4, 2]` float32 quads, each summed corner by corner."""
     prev = np.roll(box, 1, 1)
     d = box - prev  # float32 sides, float32 lengths
@@ -454,7 +567,7 @@ def _area_length(box: np.ndarray) -> tuple[list[float], list[float]]:
     b, p = box.astype(np.float64), prev.astype(np.float64)
     t = p[..., 0] * b[..., 1] - p[..., 1] * b[..., 0]  # exact float32 products
     area = np.abs((((t[:, 0] + t[:, 1]) + t[:, 2]) + t[:, 3]) * 0.5)
-    return area.tolist(), (((side[:, 0] + side[:, 1]) + side[:, 2]) + side[:, 3]).tolist()
+    return area, ((side[:, 0] + side[:, 1]) + side[:, 2]) + side[:, 3]
 
 
 def boxes_from_rows(  # noqa: PLR0913 - DBPostProcess settings
@@ -471,26 +584,20 @@ def boxes_from_rows(  # noqa: PLR0913 - DBPostProcess settings
     comps = comps[:max_candidates]
     if not comps:
         return np.zeros((0, 4, 2), np.int16), np.zeros(0)
-    box, sside = mini_boxes(min_area_rect([_component_hull(c) for c in comps]))
-    keep, scores, grown = [], [], []
-    cand = np.flatnonzero(sside >= min_size)
-    area, length = _area_length(box[cand])
-    paths = box[cand].astype(np.int64).tolist()  # pyclipper truncates float coordinates
-    for j, i in enumerate(cand.tolist()):
-        score = box_score(pred, box[i])
-        if box_thresh > score:
-            continue
-        distance = area[j] * unclip_ratio / length[j]
-        grown.append(_union_hull(offset_round([(x, y) for x, y in paths[j]], distance)))
-        keep.append(i)
-        scores.append(score)
-    if not keep:
+    box, sside = mini_boxes(_component_rects(comps))
+    box = box[sside >= min_size]
+    scores = np.array([box_score(pred, b) for b in box])
+    keep = ~(box_thresh > scores)
+    if not keep.any():
         return np.zeros((0, 4, 2), np.int16), np.zeros(0)
-    box2, sside2 = mini_boxes(min_area_rect(grown))
+    box, scores = box[keep], scores[keep]
+    area, length = _area_length(box)
+    # pyclipper truncates float coordinates
+    box2, sside2 = mini_boxes(_grown_rects(box.astype(np.int64), area * unclip_ratio / length))
     h, w = pred.shape
     dest_h, dest_w = size
     ok = sside2 >= min_size + 2
     scale = np.array([dest_w / w, dest_h / h])
     scaled = box2.astype(np.float64) * scale  # upstream's image size is a float64 array: float64 scaling
     final = np.clip(np.round(scaled), 0, [dest_w, dest_h]).astype(np.int16)
-    return final[ok], np.array(scores)[ok]
+    return final[ok], scores[ok]

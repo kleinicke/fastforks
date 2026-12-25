@@ -73,6 +73,52 @@ def test_components_match_flood_fill_on_random_and_spiral_maps() -> None:
     assert _host.components(np.zeros((0, 5), bool)) == _host.components(np.zeros((5, 0), bool)) == []
 
 
+def _tilted_rows(rng: np.random.Generator) -> _db.Rows:
+    """The pixel rows of a random turned rectangle, a few of its ends frayed."""
+    w, h, a = rng.uniform(1, 90), rng.uniform(1, 25), rng.uniform(-np.pi, np.pi)
+    yy, xx = np.mgrid[-60:61, -60:61]
+    inside = (abs(xx * np.cos(a) + yy * np.sin(a)) <= w / 2) & (abs(yy * np.cos(a) - xx * np.sin(a)) <= h / 2)
+    y = np.flatnonzero(inside.any(1))
+    x0, x1 = inside[y].argmax(1), 120 - inside[y][:, ::-1].argmax(1)
+    fray = rng.integers(0, 3, (2, len(y))) * (rng.random((2, len(y))) < 0.2)
+    return y, x0 - fray[0], x1 + fray[1]
+
+
+def test_boxes_of_all_components_are_the_ones_of_each() -> None:
+    """The page-wide hulls, offsets and rectangles against the step-by-step ones, bit for bit."""
+    rng = np.random.default_rng(0)
+    comps = [_tilted_rows(rng) for _ in range(400)]
+    comps += [(np.arange(n), np.full(n, 3), np.full(n, 3 + m)) for n, m in ((1, 0), (1, 5), (7, 0), (2, 1))]
+    rect = _db.min_area_rect([_db._component_hull(c) for c in comps])
+    np.testing.assert_array_equal(_db._component_rects(comps), rect)
+    quads = np.concatenate(
+        [_db.mini_boxes(rect)[0].astype(np.int64), rng.integers(0, 40, (200, 4, 2))]  # crossed, flat, reflex ones too
+    )
+    x, y = quads[..., 0], quads[..., 1]
+    quads = quads[(x * np.roll(y, -1, 1) - np.roll(x, -1, 1) * y).sum(1) != 0]
+    delta = rng.uniform(0.6, 30, len(quads))
+    grown = [
+        _db._union_hull(_db.offset_round([(a, b) for a, b in q], d)) for q, d in zip(quads.tolist(), delta, strict=True)
+    ]
+    np.testing.assert_array_equal(_db._grown_rects(quads, delta), _db.min_area_rect(grown))
+
+
+def test_short_lines_are_read_together() -> None:
+    """`rec_groups` keeps upstream's order and padded width of every line and joins its batches of one width."""
+    rng = np.random.default_rng(0)
+    shapes = [(int(h), int(w)) for h, w in zip(rng.integers(8, 60, 200), rng.integers(8, 900, 200), strict=True)]
+    order = sorted(range(200), key=lambda i: shapes[i][1] / shapes[i][0])
+    want = []
+    for start in range(0, 200, 6):
+        sizes = [_runner.rec_width(*shapes[i]) for i in order[start : start + 6]]
+        want += [(i, w, max(p for _, p in sizes)) for i, (w, _) in zip(order[start : start + 6], sizes, strict=True)]
+    groups = list(_runner.rec_groups(shapes, 6, _runner.REC_BATCH_WIDTH))
+    assert [(i, w, width) for ids, widths, width in groups for i, w in zip(ids, widths, strict=True)] == want
+    assert all(len(ids) <= 6 or len(ids) * width <= _runner.REC_BATCH_WIDTH for ids, _, width in groups)
+    assert max(len(ids) for ids, _, _ in groups) == _runner.REC_BATCH_WIDTH // _runner.REC_WIDTH
+    assert list(_runner.rec_groups([], 6)) == []
+
+
 def test_cubic_table_rows_sum_to_one() -> None:
     tab = _crop._cubic_table().astype(np.int64)
     assert (tab.sum(1) == 1 << 15).all()
