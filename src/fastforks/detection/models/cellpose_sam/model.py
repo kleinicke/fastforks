@@ -34,6 +34,7 @@ import torch.nn.functional as F
 from torch.nn.attention import SDPBackend, sdpa_kernel
 
 from fastforks._core.checkpoint import load_strict
+from fastforks._core.patch import weak_method
 from fastforks.detection._runner import Forward, Runner
 from fastforks.kernels import cellpose_ops
 from fastforks.kernels.dpt_fused import DptFused
@@ -421,7 +422,7 @@ class Kernels(Portable):
         self.ops = cellpose_ops.load(ctx.device)
         self.gemm = DptFused(ctx.device)
         self.tables = [cellpose_ops.rel_tables(rh, rw) for rh, rw, _ in model.rel]
-        self.net = self._forward
+        self.net = weak_method(self._forward)
 
     def _block(
         self,

@@ -22,6 +22,8 @@ import torch.nn.functional as F
 from fastforks._core.patch import override
 from fastforks._core.preprocess import mean_std
 from fastforks._optimize.cnn import replace_maxpool
+from fastforks._optimize.fold import trace
+from fastforks._optimize.graph import graph_module
 from fastforks.kernels import cudnn_hacc
 from fastforks.matting._decoder import fold_residual_adds, fuse_resize_cat, tracer
 from fastforks.matting._runner import Forward, Runner, scale
@@ -117,13 +119,13 @@ def _alpha_only(net: torch.nn.Module) -> torch.fx.GraphModule:
 
     Each RSU block's residual add runs in the epilogue of its last conv.
     """
-    graph = tracer(REBNCONV).trace(net)
+    graph = trace(tracer(REBNCONV), net)
     for node in graph.nodes:
         if node.op == "output":
             node.args = (node.args[0][0],)  # U2NET and U2NETP return seven maps
     fuse_resize_cat(graph)
     fold_residual_adds(net, graph, REBNCONV)
-    traced = torch.fx.GraphModule(net, graph)
+    traced = graph_module(net, graph)
     replace_maxpool(traced)
     graph.eliminate_dead_code()
     graph.lint()

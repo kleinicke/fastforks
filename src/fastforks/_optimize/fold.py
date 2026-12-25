@@ -19,6 +19,8 @@ from torch import fx, nn
 from fastforks._core.patch import base_type, is_base
 from fastforks.shared.bn_fold import fold_conv_bn, fuse_conv_bn
 
+from .graph import graph_module
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
     from typing import TypeGuard
@@ -60,7 +62,7 @@ def hooked(m: nn.Module) -> bool:
     return any(getattr(f, "__module__", None) != _RECORDER for h in _HOOKS for f in getattr(m, h, {}).values())
 
 
-def _trace(tracer: fx.Tracer, model: nn.Module) -> fx.Graph:
+def trace(tracer: fx.Tracer, model: nn.Module) -> fx.Graph:
     """`tracer.trace(model)` that leaves no fx Proxy behind in a module's dict.
 
     A forward that caches a derived tensor per device (timm's attention bias tables: EfficientFormer, LeViT) stores a
@@ -74,6 +76,7 @@ def _trace(tracer: fx.Tracer, model: nn.Module) -> fx.Graph:
                 if isinstance(d, dict):
                     for k in [k for k, v in d.items() if isinstance(v, fx.Proxy)]:
                         del d[k]
+        vars(tracer).clear()  # `trace` leaves closures that refer to themselves and hold the tracer, thus the model
 
 
 def _reparam_tree(module: nn.Module) -> None:
@@ -197,7 +200,7 @@ _CONV_BN = (nn.Conv2d, nn.BatchNorm2d)
 
 def _pair_graph(m: nn.Module, leaves: set[int]) -> fx.Graph | None:
     try:
-        return _trace(_PairTracer(leaves), m)
+        return trace(_PairTracer(leaves), m)
     except Exception as e:  # noqa: BLE001 - untraceable (e.g. input-shape dependent control flow)
         log.debug("BN fold: fx trace of %s failed (%s)", type(m).__name__, type(e).__name__)
         return None
@@ -395,8 +398,8 @@ def flatten(model: nn.Module) -> fx.GraphModule | None:
     if hooked(model):
         return None
     try:
-        graph = _trace(_Tracer(), model)
-        gm = fx.GraphModule(model, graph)
+        graph = trace(_Tracer(), model)
+        gm = graph_module(model, graph)
     except Exception as e:  # noqa: BLE001 - any trace failure keeps the eager module
         log.debug("fx trace failed (%s: %s), eager modules kept", type(e).__name__, str(e)[:80])
         return None
@@ -472,7 +475,7 @@ def _fuse(model: fx.GraphModule) -> fx.GraphModule:
 
     if any(hooked(m) for m in model.modules()):
         return model  # the retrace below would inline modules with hooks
-    gm = fx.GraphModule(model, _trace(_BnLeafTracer(), model))  # as torch's fuse: the same graph, so the same fusions
+    gm = graph_module(model, trace(_BnLeafTracer(), model))  # as torch's fuse: the same graph, so the same fusions
     modules = dict(gm.named_modules())
     for n in list(gm.graph.nodes):  # plain BN subclasses ==> nn.BatchNorm2d [-> act] so the exact-type pattern matches
         if n.op == "call_module" and _plain_bn(modules[str(n.target)]):
@@ -504,7 +507,7 @@ def _fuse(model: fx.GraphModule) -> fx.GraphModule:
             replace_node_module(src, modules, fused)
             node.replace_all_uses_with(src)
             graph.erase_node(node)
-    return fx.GraphModule(gm, graph)
+    return graph_module(gm, graph)
 
 
 def _fold_bn(model: nn.Module, *, probe: bool) -> tuple[nn.Module, dict[str, int]]:

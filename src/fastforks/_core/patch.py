@@ -10,7 +10,9 @@ Pickling (`torch.save(module)`) stores the base class and the override functions
 
 from __future__ import annotations
 
+import inspect
 import threading
+import weakref
 from typing import TYPE_CHECKING, Any, TypeGuard, TypeVar
 
 if TYPE_CHECKING:
@@ -35,6 +37,22 @@ def base_type(module: object) -> type[Any]:
     """
     cls: type[Any] = type(module)
     return getattr(cls, "_fastforks_base", cls)
+
+
+def weak_method(forward: Callable[..., Any]) -> Callable[..., Any]:
+    """`forward`, held weakly when it is a bound method: a model that keeps it is then freed without gc."""
+    if not inspect.ismethod(forward):
+        return forward
+    ref = weakref.WeakMethod(forward)
+
+    def call(*args: Any) -> Any:  # noqa: ANN401 - whatever `forward` takes and returns
+        fn = ref()
+        if fn is None:
+            msg = "the model owning this method was freed"
+            raise ReferenceError(msg)
+        return fn(*args)
+
+    return call
 
 
 def is_base(module: object, cls: type[_T]) -> TypeGuard[_T]:

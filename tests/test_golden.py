@@ -795,6 +795,12 @@ def test_gpu(ref, mode, request, monkeypatch):
         monkeypatch.setattr(_backend, "execute", spy_cudnn)
     base = loaded_checks.before_load()
     problems: list[str] = []
+    weights: list[Any] = []
+
+    def called(model: Any) -> None:
+        problems.extend(loaded_checks.problems(model))
+        weights.extend(loaded_checks.weights(model))
+
     calls, backend = run_or_skip(
         ref,
         mode=mode,
@@ -803,8 +809,9 @@ def test_gpu(ref, mode, request, monkeypatch):
         want=want,
         built=gpu_built(ref, mode),
         loaded=lambda _: problems.extend(loaded_checks.memory_problems(ref, mode, base)),
-        called=lambda m: problems.extend(loaded_checks.problems(m)),
+        called=called,
     )
+    problems.extend(loaded_checks.leaked(weights))
     err = gpu_parity(ref, mode, want, calls, backend)
     assert not problems, "; ".join(problems)
     card = API[TASK[ref]].model_card(ref)

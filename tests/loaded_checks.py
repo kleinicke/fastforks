@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses
 import gc
 import warnings
+import weakref
 from typing import Any
 
 import torch
@@ -67,6 +68,20 @@ def memory_problems(ref: str, mode: str, base: int) -> list[str]:
     if mode == "portable" or portable is None or ref in HOLDS_MORE or held <= 1.1 * portable + 16 * MIB:
         return []
     return [f"kernels hold {held / MIB:.0f} MiB after the load, portable {portable / MIB:.0f} MiB"]
+
+
+def weights(model: Any) -> list[tuple[weakref.ref[torch.Tensor], int]]:
+    """Weak references to the network's parameters and buffers, with their bytes, for `leaked`."""
+    tensors = {id(t): t for m in held_modules(model) for t in (*m.parameters(), *m.buffers())}
+    return [(weakref.ref(t), t.nbytes) for t in tensors.values()]
+
+
+def leaked(refs: list[tuple[weakref.ref[torch.Tensor], int]]) -> list[str]:
+    """After the model is gone: weights still alive hang in a reference cycle until the garbage collector runs."""
+    held = sum(n for r, n in refs if r() is not None)
+    if held <= MIB:
+        return []
+    return [f"{held / MIB:.0f} MiB of weights outlive the model: find the reference cycle (`_core/patch.py`)"]
 
 
 def problems(model: Any) -> list[str]:

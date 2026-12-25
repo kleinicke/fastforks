@@ -6,6 +6,7 @@ import contextlib
 import itertools
 import operator
 import sys
+import weakref
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -131,6 +132,17 @@ def share_module_lookups(gm: fx.GraphModule) -> None:
             node.op = "call_function"
             node.target = getattr
             node.args = (module, name)
+
+
+def graph_module(root: nn.Module, graph: fx.Graph) -> fx.GraphModule:
+    """`fx.GraphModule(root, graph)` whose graph refers to it weakly.
+
+    fx makes a reference cycle there: the weights of a deleted model then stay on the GPU until Python's garbage
+    collector happens to run.
+    """
+    gm = fx.GraphModule(root, graph)
+    gm.graph.owning_module = weakref.proxy(gm)  # ty: ignore[invalid-assignment] - it acts as the module
+    return gm
 
 
 def finish(gm: fx.GraphModule) -> None:

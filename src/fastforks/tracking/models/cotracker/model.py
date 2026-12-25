@@ -41,7 +41,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.checkpoint import check_fits
-from fastforks._core.patch import override
+from fastforks._core.patch import override, weak_method
 from fastforks.kernels import cotracker_corr, cotracker_window
 from fastforks.kernels.cudnn_hacc import route_convs
 from fastforks.shared import mlx_wrap
@@ -572,7 +572,7 @@ class _OnlineSteps(Portable):
         """The portable runner; `net` names the network the step graph computes with."""
         super().__init__(ctx)
         self.net = self.core.net
-        self.core.refine = self._steps  # ty: ignore[invalid-assignment]  # per-instance override
+        self.core.refine = weak_method(self._steps)  # ty: ignore[invalid-assignment]  # per-instance override
         _chunk_encode(self.core)
 
     def _iteration(

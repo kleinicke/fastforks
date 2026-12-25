@@ -270,12 +270,15 @@ class Kernels(_FastACVRunner):
             raise RuntimeError(msg)
         self.net._cl3d = True  # noqa: SLF001  # ty: ignore[invalid-assignment]  # channels-last 3D volumes
         self._graphs = SmallShapeGraphs(
-            lambda left, right: forward(self.net, left, right),
+            self._forward,
             pixels=_GRAPH_PIXELS,
             graphs=_GRAPHS,
             enabled=ctx.params.cuda_graphs,
             capture_after=cudnn_hacc.capture_after(),
         )
+
+    def _forward(self, left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
+        return forward(self.net, left, right)
 
     def release_graphs(self) -> None:
         """Free the CUDA graphs and their memory pool on the device."""

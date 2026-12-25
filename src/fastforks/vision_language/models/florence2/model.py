@@ -135,10 +135,13 @@ class Portable(Runner):
         if ctx.device.type == "cuda" and sys.platform == "linux" and ctx.params.cuda_graphs:
             size = self.processor.image_processor.size
             self.graphs = SmallShapeGraphs(
-                lambda x: self.vision(x),  # noqa: PLW0108 - resolve after compile() replaces the method
+                self._vision,
                 pixels=size.height * size.width,
                 one_shape=True,
             )
+
+    def _vision(self, x: torch.Tensor) -> torch.Tensor:
+        return self.vision(x)  # the attribute: compile() replaces it
 
     def release_graphs(self) -> None:
         """Drop the cached vision graph."""
@@ -222,6 +225,9 @@ class Kernels(Portable):
         cudnn_hacc.route_convs(self.net.modules(), exact=True)
         fuse_linears(self.net, every=True, exact=True)
         self.decoder_graph = None
+
+    def _vision(self, x: torch.Tensor) -> torch.Tensor:
+        return self.vision(x)  # the attribute: compile() replaces it
 
     def release_graphs(self) -> None:
         """Release both the vision and the recurrent decoder buffers."""

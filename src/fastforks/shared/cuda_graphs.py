@@ -40,7 +40,6 @@ import contextvars
 import ctypes
 import functools
 import gc
-import inspect
 import logging
 import math
 import os
@@ -49,12 +48,12 @@ import threading
 import time
 import traceback
 import warnings
-import weakref
 from collections import OrderedDict
 from typing import TYPE_CHECKING, Any, Generic, TypeVar, cast
 
 from fastforks._core.kernels import _check, _libcuda, checked, trim_cuda_graph_pool
 from fastforks._core.lazy import lazy
+from fastforks._core.patch import weak_method
 from fastforks._core.upload import capture_uploads
 from fastforks.shared import sdpa
 
@@ -301,22 +300,6 @@ def empty_graph_cache(device: torch.device, *, released: bool) -> None:
         trim_cuda_graph_pool(_index(device))
 
 
-def _weak(forward: Callable[..., Any]) -> Callable[..., Any]:
-    """`forward`, held weakly when it is a bound method: a model owning its cache is then freed without gc."""
-    if not inspect.ismethod(forward):
-        return forward
-    ref = weakref.WeakMethod(forward)
-
-    def call(*args: torch.Tensor) -> Any:  # noqa: ANN401 - a tensor or a list / dict of tensors
-        fn = ref()
-        if fn is None:
-            msg = "the model owning this graph cache was freed"
-            raise ReferenceError(msg)
-        return fn(*args)
-
-    return call
-
-
 def free_captured(e: BaseException, *, collect: bool = True) -> None:
     """Free, while the capture is still open, what a forward that raised during capture allocated.
 
@@ -458,9 +441,9 @@ class GraphCache:
         place, which only the capture may run, or whose caller needs the graph to stay.
         """
         self._share_inputs = share_inputs
-        self._forward = _weak(forward)
+        self._forward = weak_method(forward)
         self._capture_after = max(1, capture_after)  # one-off shapes never capture
-        self._capture_warmup = _weak(capture_warmup) if callable(capture_warmup) else capture_warmup
+        self._capture_warmup = weak_method(capture_warmup) if callable(capture_warmup) else capture_warmup
         self._max, self._stale, self._seen_max = graphs, stale, seen
         # key -> (graph, static inputs, static output)
         self.graphs: dict[Hashable, tuple[torch.cuda.CUDAGraph, tuple[torch.Tensor, ...], Any]] = {}
@@ -848,9 +831,9 @@ class SmallShapeGraphs(Generic[_Output]):
         `capture_warmup` controls whether the native allocator runs a separate forward before the first capture
         attempt. A predicate receives the input tensors at capture time.
         """
-        self.forward = _weak(forward)
+        self.forward = weak_method(forward)
         self.pixels = pixels
-        self.size = _weak(size) if size is not None else None
+        self.size = weak_method(size) if size is not None else None
         self.one_shape = one_shape
         self._last_key: Hashable | None = None
         self.cache = (
