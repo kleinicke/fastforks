@@ -236,13 +236,13 @@ def _bounds(model: Model, height: int, width: int, bounds: SizeBounds | None, ba
 def _dynamic_spec(module: torch.nn.Module, n_inputs: int, axes: dict[int, Any]) -> tuple[Any, ...]:
     """`dynamic_shapes` of `torch.onnx.export` for `n_inputs` tensors that all get `axes`.
 
-    A `forward(*inputs)` takes one nested spec, a `forward(a, b)` one spec per argument.
+    A `forward(a, b)` takes one spec per argument, the inputs of `*inputs` one nested spec.
     """
     per_input = tuple(dict(axes) for _ in range(n_inputs))
-    varargs = any(
-        p.kind is inspect.Parameter.VAR_POSITIONAL for p in inspect.signature(module.forward).parameters.values()
-    )
-    return (per_input,) if varargs else per_input
+    kinds = [p.kind for p in inspect.signature(module.forward).parameters.values()]
+    var = inspect.Parameter.VAR_POSITIONAL
+    named = kinds.index(var) if var in kinds else n_inputs
+    return (*per_input[:named], per_input[named:]) if named < n_inputs else per_input
 
 
 def flat_outputs(out: Any) -> tuple[torch.Tensor, ...]:  # noqa: ANN401 - a module's output

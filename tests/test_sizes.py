@@ -12,6 +12,7 @@ from fastforks._core.errors import InputError
 from fastforks._core.export import _bounds, _dynamic_spec, check_exportable, export_onnx, resolve_size
 from fastforks._core.model import Model
 from fastforks._core.sizes import CAP, SizeRange, card_size_lines, size_range
+from fastforks._optimize import FastModel
 
 
 def _variant(ref):
@@ -200,6 +201,9 @@ def test_dynamic_spec_follows_the_forward_signature():
     axes = {2: "h", 3: "w"}
     assert _dynamic_spec(_Two(), 2, axes) == ({2: "h", 3: "w"}, {2: "h", 3: "w"})
     assert _dynamic_spec(_Varargs(), 2, axes) == (({2: "h", 3: "w"}, {2: "h", 3: "w"}),)
+    fast = FastModel(torch.nn.Identity(), torch.nn.Identity(), "portable", {"device": "cpu"})  # forward(x, *args)
+    assert _dynamic_spec(fast, 1, axes) == ({2: "h", 3: "w"},)
+    assert _dynamic_spec(fast, 2, axes) == ({2: "h", 3: "w"}, ({2: "h", 3: "w"},))
     assert _dynamic_spec(torch.nn.Identity(), 1, axes) == ({2: "h", 3: "w"},)
 
 
