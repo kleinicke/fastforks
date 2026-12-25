@@ -10,6 +10,7 @@ import torch
 from fastforks import flow
 from fastforks._core import registry
 from fastforks._core.bench import synthetic_pair
+from fastforks._core.half import half_weights
 from fastforks.flow.models.flowseek.net import FlowSeek, motion_bases
 
 if TYPE_CHECKING:
@@ -51,6 +52,21 @@ def test_motion_bases() -> None:
     torch.testing.assert_close(pairs[:, 0, 0], -2 * disp[:, 0] / (24 * 40) ** 0.5, rtol=0, atol=1e-6)
     assert not pairs[:, 0, 1].any()
     torch.testing.assert_close(motion_bases(disp[1:]), bases[1:], rtol=0, atol=1e-6)  # per image
+
+
+def test_depth_stays_fp32_under_autocast() -> None:
+    """The motion bases show the steps of an fp16 depth: a visible loss on real pairs."""
+    with torch.device("meta"):
+        convs = FlowSeek().dav2.depth_head.scratch.output_conv2
+    convs = convs.to_empty(device="cpu")
+    for p in convs.parameters():
+        torch.nn.init.uniform_(p)
+    x = torch.rand(1, 32, 8, 8)
+    with torch.inference_mode():
+        want = convs(x)
+        half_weights(convs, channels_last=False)
+        with torch.autocast("cpu", torch.bfloat16):
+            torch.testing.assert_close(convs(x), want, rtol=0, atol=0)
 
 
 @pytest.mark.slow

@@ -58,14 +58,13 @@ class Portable(TunablePairGraph, Runner):
         self.net.fp16 = ctx.dtype == "float16"
         self.net.corr = ctx.params.corr
         self.net.eval().to(ctx.device)
+        if self.net.fp16:
+            # The motion bases are about 1e-3: float16 has few digits for what the BatchNorm then scales up.
+            fold_resnet_batchnorms(self.net)
         if ctx.device.type == "cuda" and self.net.fp16:
             # channels-last weights: cuDNN's fp16 kernels skip the NCHW<->NHWC conversion around each conv
             # (375x1242 85.3 -> 77.8 ms, peak 688 -> 629 MB RTX 5060 Ti, Windows); float32 stays NCHW
-            if ctx.mode == "portable":
-                half_weights(self.net)
-            else:
-                # The kernels runner needs FP32 weights until it has folded the motion encoder's BatchNorms.
-                self.net.to(memory_format=torch.channels_last)
+            half_weights(self.net)
             # fp16 resize of the DPT feature to the image size: no fp32 full-resolution map and cast (1080x1920
             # 166.1 -> 161.9 ms, peak 939 -> 602 MB over resident, kernels, RTX 5060 Ti)
             self.net.half_resize = True
@@ -107,13 +106,11 @@ class Kernels(Portable):
     def __init__(self, ctx: Context) -> None:
         """Build the network and bind the kernels."""
         super().__init__(ctx)
-        fold_resnet_batchnorms(self.net)
         for m in self.net.modules():
             if isinstance(m, BasicBlock):
                 override(m, cudnn_hacc.raft_block)
             elif isinstance(m, ResNetFPN):
                 cudnn_hacc.join_act(m)
-        half_weights(self.net)  # reuse cast weights across the depth encoder and recurrent updates
         cudnn_hacc.load(ctx.device)
         prepare_motion(self.net.update_block.encoder)
         cudnn_hacc.route_convs(self.net.modules())
