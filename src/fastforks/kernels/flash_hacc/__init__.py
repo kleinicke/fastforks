@@ -96,12 +96,13 @@ def _is_wide(device: torch.device, heads: int, nq: int, *, fp16_scores: bool) ->
     """Whether `nq` queries of `heads` heads of 64 (of all images) run faster in blocks of `_WIDE` rows than of `_ROWS`.
 
     An SM runs its blocks side by side, so their number per SM counts. Measured on an RTX 5060 Ti, an L4 and an A100, 50
-    shapes each: up to 37 % faster, and within 1 % of the better one on average. A single wide block with fp32 scores
-    is slower where they run at half the rate.
+    shapes each: up to 37 % faster, and within 1 % of the better one on average. Where fp32 scores run at half the
+    rate, a single wide block with them is slower, and so are 3 wide blocks than 5 (784 queries, 12 heads: 17 %).
     """
+    half = half_rate_fp32_acc(device)
     sms = _gpu(device)[0]
     narrow, wide = (-(-heads * -(-nq // rows) // sms) for rows in (_ROWS, _WIDE))
-    return narrow > 1.6 * wide and (wide > 1 or fp16_scores or not half_rate_fp32_acc(device))
+    return narrow > (1.7 if half else 1.6) * wide and (wide > 1 or fp16_scores or not half)
 
 
 def _attention(  # noqa: PLR0913 - the kernel options
