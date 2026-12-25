@@ -1,4 +1,4 @@
-"""MEMFOF: the card's variants, the network on random weights (batch, odd sizes, 2x scale), the kernel lookup."""
+"""MEMFOF: the card's variants, the network on random weights (batch, odd sizes, 2x scale)."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from fastforks import flow
 from fastforks._core import registry
 from fastforks._core.bench import synthetic_pair
 from fastforks.flow.models.memfof import model as memfof
-from fastforks.flow.models.memfof.model import _compact_lookup, _kernel_lookup
+from fastforks.flow.models.memfof.model import _compact_lookup
 from fastforks.flow.models.memfof.net import gma
 from fastforks.flow.models.memfof.net.corr import CorrBlock
 from fastforks.flow.models.memfof.net.model import MEMFOF
@@ -117,22 +117,6 @@ def test_attention_softmax_reuses_odd_cuda_rows(monkeypatch: pytest.MonkeyPatch)
         actual = attention(features)
     assert calls == 1
     torch.testing.assert_close(actual, expected, atol=0, rtol=0)
-
-
-@pytest.mark.gpu
-@pytest.mark.parametrize(("height", "width", "batch"), [(17, 21, 2), (68, 120, 1)])  # odd cells; the 1080p cells
-def test_kernel_lookup_matches_portable(height: int, width: int, batch: int) -> None:
-    """The on-the-fly windows equal upstream's volume lookup (fp32) up to fp16 operands and output rounding."""
-    from fastforks.kernels import raft_flow  # noqa: PLC0415
-
-    torch.manual_seed(0)
-    f1, f2 = (torch.randn(batch, 1024, height, width, device="cuda").half() for _ in range(2))
-    coords = torch.randn(batch, 2, height, width, device="cuda") * 20  # windows far off and over the border
-    coords += torch.stack(torch.meshgrid(torch.arange(width), torch.arange(height), indexing="xy")).cuda()
-    want = CorrBlock(f1.float(), f2.float(), 4, 4)(coords)
-    got = _kernel_lookup(raft_flow.load(torch.device("cuda")), f1, f2)(coords)
-    assert got.shape == want.shape
-    torch.testing.assert_close(got.float(), want, rtol=0, atol=4e-3)  # fp16 pooling and output of |corr| < 8
 
 
 @pytest.mark.gpu

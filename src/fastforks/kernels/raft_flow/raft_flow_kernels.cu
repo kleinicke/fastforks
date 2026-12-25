@@ -139,33 +139,37 @@ extern "C" __global__ void avgpool2(const __half* __restrict__ src, int Hs, int 
 // Correlation lookup on the fly: for every pixel and level, the (2R+1)^2 bilinear samples (grid_sample, align_corners,
 // zeros outside) of the correlation around coords / 2^l. All samples share the fractional weights, so the kernel
 // takes the (2R+2)^2 dot products of the integer window (fp16 operands, fp32 accumulation) and combines them.
-// One warp per pixel: lane k holds channels [k*V, k*V+V) of f1; 32 window positions at a time are reduced with a
-// butterfly reduce-scatter (31 shuffles), after which lane k holds the dot product of position k.
 // Output channel l*(2R+1)^2 + i*(2R+1) + j samples x offset i - R and y offset j - R (torchvision's order); channels
 // up to ostride are zero padding. Level l of the L-level pyramid is [h0 >> l, w0 >> l, C].
-// The query features of pixel p for one warp: lane k holds channels [k*V, k*V+V) times `scale`, in fp32.
+
+// Lane k's channels [k*V, k*V+V) of one pixel's features.
+template <int V>
+__device__ __forceinline__ void load_lane(__half (&v)[V], const __half* __restrict__ src) {
+    if constexpr (V % 8 == 0) {
+#pragma unroll
+        for (int u = 0; u < V / 8; ++u) reinterpret_cast<uint4*>(v)[u] = __ldg(reinterpret_cast<const uint4*>(src) + u);
+    } else {
+#pragma unroll
+        for (int u = 0; u < V / 4; ++u) reinterpret_cast<uint2*>(v)[u] = __ldg(reinterpret_cast<const uint2*>(src) + u);
+    }
+}
+
+// The query features of pixel p for one warp, times `scale`, in fp32.
 template <int C>
 __device__ __forceinline__ void corr_query(const __half* __restrict__ f1, long long p, float scale, float (&a)[C / 32]) {
     constexpr int V = C / 32;
-    const int lane = threadIdx.x & 31;
-    const __half* src = f1 + p * C + lane * V;
     __align__(16) __half v[V];
-    if constexpr (V % 8 == 0) {
-#pragma unroll
-        for (int u = 0; u < V / 8; ++u)
-            reinterpret_cast<uint4*>(v)[u] = reinterpret_cast<const uint4*>(src)[u];
-    } else {
-        *reinterpret_cast<uint2*>(v) = *reinterpret_cast<const uint2*>(src);
-    }
+    load_lane(v, f1 + p * C + (threadIdx.x & 31) * V);
 #pragma unroll
     for (int k = 0; k < V; ++k) a[k] = __half2float(v[k]) * scale;
 }
 
 // One level of one pixel, one warp: the (2R+2)^2 integer-window dot products into the warp's scratch `d`, then the
-// (2R+1)^2 bilinear samples around (cx, cy) (already divided by 2^l) into o[0 .. (2R+1)^2).
-template <int C, int R, typename Output, bool RoundDots>
+// (2R+1)^2 bilinear samples around (cx, cy) (already divided by 2^l) into o[0 .. (2R+1)^2). 32 window positions at a time
+// are reduced with a butterfly reduce-scatter (31 shuffles), after which lane k holds the dot product of position k.
+template <int C, int R>
 __device__ __forceinline__ void corr_level_warp(const float (&a)[C / 32], const __half* __restrict__ lvl, int hl, int wl,
-                                                float cx, float cy, float* d, Output* __restrict__ o) {
+                                                float cx, float cy, float* d, __half* __restrict__ o) {
     constexpr int V = C / 32, S = 2 * R + 2, N = S * S, SIDE = 2 * R + 1, NC = (N + 31) / 32;
     const int lane = threadIdx.x & 31;
     const float fx = floorf(cx), fy = floorf(cy);
@@ -184,13 +188,7 @@ __device__ __forceinline__ void corr_level_warp(const float (&a)[C / 32], const 
                 if (gx >= 0 && gx < wl && gy >= 0 && gy < hl) {
                     const __half* src = base + ((long long)gy * wl + gx) * C;
                     __align__(16) __half v[V];
-                    if constexpr (V % 8 == 0) {
-#pragma unroll
-                        for (int u = 0; u < V / 8; ++u)
-                            reinterpret_cast<uint4*>(v)[u] = __ldg(reinterpret_cast<const uint4*>(src) + u);
-                    } else {
-                        *reinterpret_cast<uint2*>(v) = __ldg(reinterpret_cast<const uint2*>(src));
-                    }
+                    load_lane(v, src);
                     float acc = 0.f;
 #pragma unroll
                     for (int c = 0; c < V; ++c) acc = fmaf(a[c], __half2float(v[c]), acc);
@@ -208,55 +206,23 @@ __device__ __forceinline__ void corr_level_warp(const float (&a)[C / 32], const 
                 part[k] = keep + __shfl_xor_sync(0xffffffffu, send, s);
             }
         }
-        d[ch * 32 + lane] = RoundDots ? __half2float(__float2half_rn(part[0])) : part[0];
+        d[ch * 32 + lane] = part[0];
     }
     __syncwarp();
     for (int e = lane; e < SIDE * SIDE; e += 32) {
         const int i = e / SIDE, j = e % SIDE;  // x offset i, y offset j
         const float* q = d + j * S + i;
-        if constexpr (RoundDots) {
-            const float lo = __fadd_rn(__fmul_rn(1.f - wx, q[0]), __fmul_rn(wx, q[1]));
-            const float hi = __fadd_rn(__fmul_rn(1.f - wx, q[S]), __fmul_rn(wx, q[S + 1]));
-            o[e] = __fadd_rn(__fmul_rn(1.f - wy, lo), __fmul_rn(wy, hi));
-        } else {
-            const float v = (1.f - wy) * ((1.f - wx) * q[0] + wx * q[1]) + wy * ((1.f - wx) * q[S] + wx * q[S + 1]);
-            o[e] = __float2half(v);
-        }
+        const float v = (1.f - wy) * ((1.f - wx) * q[0] + wx * q[1]) + wy * ((1.f - wx) * q[S] + wx * q[S + 1]);
+        o[e] = __float2half(v);
     }
     __syncwarp();
-}
-
-template <int C, int R, int L, typename Output, bool RoundDots>
-__device__ __forceinline__ void corr_lookup_body(const __half* __restrict__ f1, const __half* __restrict__ l0,
-                                                 const __half* __restrict__ l1, const __half* __restrict__ l2,
-                                                 const __half* __restrict__ l3, int h0, int w0,
-                                                 const float* __restrict__ coords, Output* __restrict__ out,
-                                                 int ostride, float scale) {
-    constexpr int S = 2 * R + 2, N = S * S, SIDE = 2 * R + 1, NC = (N + 31) / 32;
-    __shared__ float sd[8][NC * 32];
-    const int lane = threadIdx.x & 31, wid = threadIdx.x >> 5;
-    const long long P = (long long)h0 * w0;
-    const long long p = (long long)blockIdx.x * (blockDim.x >> 5) + wid;
-    if (p >= P) return;  // whole warps
-    float a[C / 32];
-    corr_query<C>(f1, p, scale, a);
-    const float cx0 = coords[2 * p], cy0 = coords[2 * p + 1];
-    const __half* lv[4] = {l0, l1, l2, l3};
-#pragma unroll 1
-    for (int l = 0; l < L; ++l) {
-        const float inv = 1.f / (float)(1 << l);
-        corr_level_warp<C, R, Output, RoundDots>(a, lv[l], h0 >> l, w0 >> l, cx0 * inv, cy0 * inv, sd[wid],
-                                                 out + p * ostride + l * SIDE * SIDE);
-    }
-    for (int c = L * SIDE * SIDE + lane; c < ostride; c += 32) out[p * ostride + c] = (Output)0.f;
 }
 
 // Tiled lookup on tensor cores: one block (256 threads) takes an 8 x 4 tile of query pixels. Per level, when the union
 // of the tile's integer windows fits CORR_TILE_N positions (smooth flow), the block computes all their dot products as
 // one [32 x C] x [C x positions] fp16 GEMM (mma.sync m16n8k16, fp32 accumulation) from shared memory, instead of each
 // warp streaming its own window from L2; otherwise (flow discontinuity, the window straddles far apart pixels) the
-// level falls back to one warp per pixel (corr_level_warp). Same outputs as corr_lookup_body up to the fp32 summation
-// order. Dynamic shared memory: CORR_TILE_SMEM bytes. Grid: (ceil(w0 / 8), ceil(h0 / 4)).
+// level falls back to one warp per pixel (corr_level_warp).
 #define CORR_TILE_N 256
 #define CORR_TILE_MAX 1024  // larger window boxes run one warp per pixel
 #define CORR_TILE_KC 32
@@ -418,8 +384,8 @@ __device__ __forceinline__ void corr_tile_body(const __half* __restrict__ f1, co
                 const long long p = (long long)y * w0 + x;
                 float a[C / 32];
                 corr_query<C>(f1, p, scale, a);
-                corr_level_warp<C, R, __half, false>(a, lv[l], hl, wl, coords[2 * p] * inv, coords[2 * p + 1] * inv, d,
-                                                     out + p * ostride + l * SIDE * SIDE);
+                corr_level_warp<C, R>(a, lv[l], hl, wl, coords[2 * p] * inv, coords[2 * p + 1] * inv, d,
+                                      out + p * ostride + l * SIDE * SIDE);
             }
         }
         __syncthreads();  // px0 / box / shared memory are rewritten by the next level
@@ -430,53 +396,30 @@ __device__ __forceinline__ void corr_tile_body(const __half* __restrict__ f1, co
     }
 }
 
-// raft-small: C = 128, radius 3, four levels (196 channels). blockDim = 256. Not called where the tiled one exists.
-extern "C" __global__ void __launch_bounds__(256) corr_lookup_c128_r3(const __half* f1, const __half* l0, const __half* l1,
-                                                                      const __half* l2, const __half* l3, int h0, int w0,
-                                                                      const float* coords, __half* out, int ostride,
-                                                                      float scale) {
-    corr_lookup_body<128, 3, 4, __half, false>(f1, l0, l1, l2, l3, h0, w0, coords, out, ostride, scale);
-}
-// Tiled (tensor-core) lookups: grid (ceil(w0 / 8), ceil(h0 / 4)), 256 threads, CORR_TILE_SMEM bytes of dynamic shared
-// memory. C = 1024 (MEMFOF) and C = 256 (raft-large) with radius 4 (324 channels), C = 128 (raft-small) with radius 3.
-extern "C" __global__ void __launch_bounds__(256, 2) corr_tile_c1024_r4(const __half* f1, const __half* l0, const __half* l1,
-                                                                      const __half* l2, const __half* l3, int h0, int w0,
-                                                                      const float* coords, __half* out, int ostride,
-                                                                      float scale) {
-    corr_tile_body<1024, 4, 4>(f1, l0, l1, l2, l3, h0, w0, coords, out, ostride, scale);
-}
-extern "C" __global__ void __launch_bounds__(256, 2) corr_tile_c256_r4(const __half* f1, const __half* l0, const __half* l1,
-                                                                     const __half* l2, const __half* l3, int h0, int w0,
-                                                                     const float* coords, __half* out, int ostride,
-                                                                     float scale) {
-    corr_tile_body<256, 4, 4>(f1, l0, l1, l2, l3, h0, w0, coords, out, ostride, scale);
-}
-extern "C" __global__ void __launch_bounds__(256, 2) corr_tile_c128_r3(const __half* f1, const __half* l0, const __half* l1,
-                                                                     const __half* l2, const __half* l3, int h0, int w0,
-                                                                     const float* coords, __half* out, int ostride,
-                                                                     float scale) {
-    corr_tile_body<128, 3, 4>(f1, l0, l1, l2, l3, h0, w0, coords, out, ostride, scale);
-}
-// NeuFlow v2: one level, C = 128, radius 4 (81 channels); f1 is the query image's features, l0 the other image's.
-extern "C" __global__ void __launch_bounds__(256) corr_lookup_c128_r4_l1(const __half* f1, const __half* l0, int h0, int w0,
-                                                                         const float* coords, __half* out, int ostride,
-                                                                         float scale) {
-    corr_lookup_body<128, 4, 1, __half, false>(f1, l0, l0, l0, l0, h0, w0, coords, out, ostride, scale);
-}
-// Its tiled (tensor-core) variant: grid (ceil(w0 / 8), ceil(h0 / 4)), 256 threads, CORR_TILE_SMEM bytes.
-extern "C" __global__ void __launch_bounds__(256, 2) corr_tile_c128_r4_l1(const __half* f1, const __half* l0, int h0, int w0,
-                                                                        const float* coords, __half* out, int ostride,
-                                                                        float scale) {
-    corr_tile_body<128, 4, 1>(f1, l0, l0, l0, l0, h0, w0, coords, out, ostride, scale);
-}
+// Grid (ceil(w0 / 8), ceil(h0 / 4)), 256 threads, CORR_TILE_SMEM bytes of dynamic shared memory. Four levels: radius 4 (324
+// channels) with C = 256 (raft-large, SEA-RAFT, MemFlow), 384 (FlowSeek) and 1024 (MEMFOF), radius 3 (196) with 128 (raft-small).
+#define CORR_TILE4(C, R)                                                                                               \
+    extern "C" __global__ void __launch_bounds__(256, 2) corr_tile_c##C##_r##R(                                        \
+        const __half* f1, const __half* l0, const __half* l1, const __half* l2, const __half* l3, int h0, int w0,      \
+        const float* coords, __half* out, int ostride, float scale) {                                                  \
+        corr_tile_body<C, R, 4>(f1, l0, l1, l2, l3, h0, w0, coords, out, ostride, scale);                              \
+    }
+CORR_TILE4(256, 4)
+CORR_TILE4(384, 4)
+CORR_TILE4(1024, 4)
+CORR_TILE4(128, 3)
+// One level, radius 4 (81 channels); f1 is the query image's features, l0 the other image's. C = 128: NeuFlow v2 and
+// MegaFlow, 256: FlowFormer.
+#define CORR_TILE1(C)                                                                                                  \
+    extern "C" __global__ void __launch_bounds__(256, 2) corr_tile_c##C##_r4_l1(                                       \
+        const __half* f1, const __half* l0, int h0, int w0, const float* coords, __half* out, int ostride,             \
+        float scale) {                                                                                                 \
+        corr_tile_body<C, 4, 1>(f1, l0, l0, l0, l0, h0, w0, coords, out, ostride, scale);                              \
+    }
+CORR_TILE1(128)
+CORR_TILE1(256)
 
 // ---------------------------------------------------------------------------------------------------------------
-// FlowFormer Small: one fp32 level with the integer dot products rounded to fp16 before resampling.
-extern "C" __global__ void __launch_bounds__(256) corr_lookup_flowformer(const __half* f1, const __half* f2,
-                                                                          int h, int w, const float* coords, float* out) {
-    corr_lookup_body<256, 4, 1, float, true>(f1, f2, f2, f2, f2, h, w, coords, out, 81, 1.0f);
-}
-
 extern "C" __global__ void init_coords(float* __restrict__ coords, int W, long long P) {
     GRID_STRIDE(p, P) {
         coords[2 * p] = (float)(p % W);

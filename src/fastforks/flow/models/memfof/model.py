@@ -16,9 +16,9 @@ from fastforks._core.half import half_weights
 from fastforks._core.patch import override
 from fastforks._core.tracing import fixed_onnx_shape
 from fastforks._core.volume_ops import corr_windows
-from fastforks.flow._raft import ConvNextBlock, corr_lookup, fuse_convnext
+from fastforks.flow._raft import ConvNextBlock, corr_lookup, fuse_convnext, kernel_lookup
 from fastforks.flow._runner import Forward, Runner
-from fastforks.kernels import cudnn_hacc, dpt_fused, raft_flow
+from fastforks.kernels import cudnn_hacc, dpt_fused
 from fastforks.kernels.flow_upsample import convex
 from fastforks.shared import mlx_wrap
 from fastforks.shared.bn_fold import fold_batchnorms
@@ -33,7 +33,6 @@ from .params import Params
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator
 
-    from fastforks._core.kernels import CubinModule
     from fastforks.flow._runner import Context
 
     from .net.update import GMAUpdateBlock
@@ -192,29 +191,6 @@ class Portable(_Scaled):
         return Forward(self.net, lambda net, image1, image2: net.forward_pair(image1, image2, iters, fp16=fp16))
 
 
-def _kernel_lookup(k: CubinModule, f1: torch.Tensor, f2: torch.Tensor) -> Callable[[torch.Tensor], torch.Tensor]:
-    """The 4-level 9 x 9 windows of the correlation computed on the fly by `raft_flow`: O(HW) memory, no volume.
-
-    Upstream's pyramid halves fmap2 bilinearly (align_corners=False, scale 0.5), which is 2 x 2 average pooling, and
-    pooling commutes with the dot product, so only the pooled fmap2 pyramid is kept (fp16). Operands are the fp16
-    features with fp32 sums and bilinear weights; the windows are written in fp16, which the update block casts them to.
-    """
-    b, c, h, w = f1.shape
-    a = f1.to(torch.float16).permute(0, 2, 3, 1).contiguous()
-    pyr = [x.permute(0, 2, 3, 1) for x in raft_flow.feature_pyramid(f2, 4)]
-    side = 4 * 81
-    scale = 1 / math.sqrt(c)
-
-    def lookup(coords: torch.Tensor) -> torch.Tensor:
-        xy = coords.permute(0, 2, 3, 1).contiguous()
-        out = torch.empty(b, h, w, side, dtype=torch.float16, device=coords.device)
-        for i in range(b):
-            raft_flow.corr_lookup(k, "corr_tile_c1024_r4", a[i], [p[i] for p in pyr], h, w, xy[i], out[i], side, scale)
-        return out.permute(0, 3, 1, 2)
-
-    return lookup
-
-
 def _refine_motion(
     block: GMAUpdateBlock,
     net: torch.Tensor,
@@ -259,7 +235,7 @@ class Kernels(Portable):
         for m in self.net.modules():
             if isinstance(m, BasicBlock):
                 override(m, cudnn_hacc.resnet_block)
-        self.lookup = functools.partial(_kernel_lookup, raft_flow.load(ctx.device))
+        self.lookup = functools.partial(kernel_lookup, levels=self.net.corr_levels)
         head = self.net.upsample_weight[-1]
         # Only the second 9 x 16² logits produce the forward flow returned by this task.
         forward_channels = 9 * 16**2

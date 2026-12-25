@@ -1,7 +1,7 @@
 """RAFT optical-flow kernels (`raft_flow_kernels.cu`).
 
-Normalization, the correlation lookup without a volume, the flow head output and the upsampling (RAFT);
-the one-level lookup of NeuFlow v2 and MegaFlow; the 1024-channel lookup of MEMFOF.
+Normalization, the flow head output and the upsampling (RAFT) and the correlation lookup without a volume of all flow
+networks with one.
 """
 
 from __future__ import annotations
@@ -25,13 +25,12 @@ SIGNATURES = {
     "in_stats_final": "piilifp",
     "in_apply": "ppppplii",
     "avgpool2": "piipiii",
-    "corr_lookup_c128_r3": "pppppiippif",
     "corr_tile_c256_r4": "pppppiippif",
+    "corr_tile_c384_r4": "pppppiippif",
     "corr_tile_c1024_r4": "pppppiippif",
     "corr_tile_c128_r3": "pppppiippif",
-    "corr_lookup_flowformer": "ppiipp",
-    "corr_lookup_c128_r4_l1": "ppiippif",
     "corr_tile_c128_r4_l1": "ppiippif",
+    "corr_tile_c256_r4_l1": "ppiippif",
     "init_coords": "pil",
     "write_flow": "pilppii",
     "convflow1": "piipppi",
@@ -100,17 +99,11 @@ def corr_lookup(  # noqa: PLR0913, PLR0917 - the kernels' own arguments
 ) -> None:
     """Launch a window lookup of one item (fp16 HWC features, fp32 `[h, w, 2]` coords) with its grid.
 
-    `corr_tile_c{256,1024}_r4`, `corr_tile_c128_r3`: 8 x 4 pixels per block share each level's window rows as one
-    tensor-core GEMM (fp32 accumulation), falling back per level to one warp per pixel when the windows spread over more
-    than 256 positions; 3.5-4.5x faster than `corr_lookup_*` on smooth flow (RTX 5060 Ti), equal up to fp32 summation
-    order.
-    `corr_lookup_*`: one warp per pixel.
+    8 x 4 pixels per block share each level's window rows as one tensor-core GEMM (fp32 accumulation), falling back per
+    level to one warp per pixel when the windows spread too far; 3.5-4.5x faster than that on smooth flow (RTX 5060 Ti).
     """
-    if kernel.startswith("corr_tile"):
-        grid, smem = (-(-w // 8), -(-h // 4), 1), CORR_TILE_SMEM
-    else:
-        grid, smem = (-(-h * w // 8), 1, 1), 0
-    k.launch(kernel, grid, (256, 1, 1), f1, *pyr, h, w, coords, out, ostride, scale, smem=smem)
+    grid = (-(-w // 8), -(-h // 4), 1)
+    k.launch(kernel, grid, (256, 1, 1), f1, *pyr, h, w, coords, out, ostride, scale, smem=CORR_TILE_SMEM)
 
 
 def single_level_lookup(
@@ -129,7 +122,7 @@ def single_level_lookup(
         raise ValueError(msg)
     side = 9 * 9
     scale = 1 / math.sqrt(channels)
-    kernel = "corr_tile_c128_r4_l1" if "corr_tile_c128_r4_l1" in k.symbols else "corr_lookup_c128_r4_l1"
+    kernel = "corr_tile_c128_r4_l1"
     ys = torch.arange(h, device=a.device, dtype=torch.float32)
     xs = torch.arange(w, device=a.device, dtype=torch.float32)
     grid = torch.stack((xs.expand(h, w), ys[:, None].expand(h, w)), -1)

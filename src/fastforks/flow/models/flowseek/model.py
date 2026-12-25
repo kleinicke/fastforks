@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import math
+import functools
 from typing import TYPE_CHECKING, cast
 
 import torch
@@ -17,9 +17,10 @@ from fastforks.flow._raft import (
     ResNetFPN,
     fold_resnet_batchnorms,
     fuse_convnext,
+    kernel_lookup,
 )
 from fastforks.flow._runner import Forward, Runner
-from fastforks.kernels import cudnn_hacc, dpt_fused, flow_upsample, flowseek_corr, raft_flow
+from fastforks.kernels import cudnn_hacc, dpt_fused, flow_upsample
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cnn_kernels.raft import prepare_motion
 from fastforks.shared.cuda_graphs import TunablePairGraph
@@ -29,9 +30,8 @@ from .net import FlowSeek
 from .params import Params
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
+    from collections.abc import Iterable
 
-    from fastforks._core.kernels import CubinModule
     from fastforks.flow._runner import Context
 
 
@@ -80,26 +80,6 @@ class Portable(TunablePairGraph, Runner):
         return Forward(self.net, lambda net, image1, image2: net(image1, image2, iters))
 
 
-def _lookup(k: CubinModule, f1: torch.Tensor, f2: torch.Tensor) -> Callable[[torch.Tensor], torch.Tensor]:
-    """Prepare native-width channels-last feature maps for the four pyramid levels."""
-    b, c, h, w = f1.shape
-    if c != 384 or f2.shape != f1.shape:  # noqa: PLR2004 - FlowSeek-T architecture
-        msg = "FlowSeek-T needs two matching 384-channel feature maps"
-        raise ValueError(msg)
-    left = f1.to(dtype=torch.float16, memory_format=torch.channels_last)
-    levels = raft_flow.feature_pyramid(f2, 4)
-
-    def lookup(coords: torch.Tensor) -> torch.Tensor:
-        if coords.shape != (b, 2, h, w) or coords.device != left.device or coords.dtype != torch.float32:
-            msg = "FlowSeek coordinates must be float32 BCHW pixel coordinates on the feature device"
-            raise ValueError(msg)
-        out = left.new_empty((b, h, w, 324))
-        k.launch("lookup", (h * w, b, 4), (128, 1, 1), left, *levels, coords.contiguous(), out, h, w, 1 / math.sqrt(c))
-        return out.permute(0, 3, 1, 2)
-
-    return lookup
-
-
 def _update_half(
     block: BasicUpdateBlock, net: torch.Tensor, inp: torch.Tensor, corr: torch.Tensor, flow: torch.Tensor
 ) -> torch.Tensor:
@@ -125,7 +105,7 @@ class Kernels(Portable):
     """Portable FP16 network with native-width on-demand correlation and fused convex flow upsampling."""
 
     def __init__(self, ctx: Context) -> None:
-        """Build the network and load the CUDA correlation kernel."""
+        """Build the network and bind the kernels."""
         super().__init__(ctx)
         fold_resnet_batchnorms(self.net)
         for m in self.net.modules():
@@ -137,7 +117,6 @@ class Kernels(Portable):
         cudnn_hacc.load(ctx.device)
         prepare_motion(self.net.update_block.encoder)
         cudnn_hacc.route_convs(self.net.modules())
-        self.k = flowseek_corr.load(ctx.device)
         gemms = dpt_fused.load(ctx.device)
         use_fast_vit(self.net.dav2.pretrained, fused=gemms)  # fp16: flash attention, fused GEMMs
         for block in cast("Iterable[ConvNextBlock]", self.net.update_block.refine):
@@ -146,11 +125,8 @@ class Kernels(Portable):
 
     def _forward_pair(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
         """Flow of a batch, with on-demand correlation."""
-        return {
-            "flow": self.net(
-                image1, image2, self.ctx.params.iters, lambda a, b: _lookup(self.k, a, b), flow_upsample.convex
-            )
-        }
+        lookup = functools.partial(kernel_lookup, levels=self.net.cfg.levels)
+        return {"flow": self.net(image1, image2, self.ctx.params.iters, lookup, flow_upsample.convex)}
 
     module = Runner.module
 

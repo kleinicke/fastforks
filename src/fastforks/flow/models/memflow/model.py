@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import functools
-import math
 from typing import TYPE_CHECKING, cast
 
 import torch
@@ -14,8 +13,9 @@ from fastforks._core.half import half_weights
 from fastforks._core.patch import override
 from fastforks._optimize import conv_ops
 from fastforks._optimize.conv_ops import GELU
+from fastforks.flow._raft import kernel_lookup
 from fastforks.flow._runner import Forward, Runner
-from fastforks.kernels import cudnn_hacc, raft_flow
+from fastforks.kernels import cudnn_hacc
 from fastforks.kernels.cudnn_hacc import first_channels, module_conv, pad8
 from fastforks.shared import mlx_wrap
 from fastforks.shared.bn_fold import fold_batchnorms
@@ -26,9 +26,6 @@ from .net import LEVELS, MemFlowNet, MotionEncoder, PCBlock, ResidualBlock, conv
 from .params import Params
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
-    from fastforks._core.kernels import CubinModule
     from fastforks.flow._runner import Context
 
 
@@ -64,32 +61,6 @@ class Portable(TunablePairGraph, Runner):
         """The network; returns the flow."""
         iters, fp16 = self.ctx.params.iters, self.fp16
         return Forward(self.net, lambda net, image1, image2: net.forward_pair(image1, image2, iters, fp16=fp16))
-
-
-def _kernel_lookup(k: CubinModule, f1: torch.Tensor, f2: torch.Tensor) -> Callable[[torch.Tensor], torch.Tensor]:
-    """The 4-level 9 x 9 windows of the correlation computed on the fly by `raft_flow`: O(HW) memory, no volume.
-
-    Upstream's pyramid average-pools the all-pairs volume over fmap2's pixels, which commutes with the dot product,
-    so only the pooled fmap2 pyramid is kept (fp16). Operands are the fp16 features with fp32 sums and bilinear
-    weights; the windows are written in fp16, which the update block casts them to.
-    """
-    b, c, h, w = f1.shape
-
-    a = f1.to(torch.float16).permute(0, 2, 3, 1).contiguous()
-    pyr = [x.permute(0, 2, 3, 1) for x in raft_flow.feature_pyramid(f2, LEVELS)]
-    side = LEVELS * 81
-    wide = side + -side % 8  # with zero channels, as the convs read them
-    scale = 1 / math.sqrt(c)
-
-    def lookup(coords: torch.Tensor) -> torch.Tensor:
-        xy = coords.permute(0, 2, 3, 1).contiguous()
-        out = torch.empty(b, h, w, wide, dtype=torch.float16, device=coords.device)
-        out[..., side:] = 0
-        for i in range(b):
-            raft_flow.corr_lookup(k, "corr_tile_c256_r4", a[i], [p[i] for p in pyr], h, w, xy[i], out[i], wide, scale)
-        return first_channels(out.permute(0, 3, 1, 2), side)
-
-    return lookup
 
 
 # fixed: float16 readout softmax matrix rows kept across the iterations (the rest are fused attention in each one)
@@ -147,7 +118,7 @@ class Kernels(Portable):
         """Build the network and bind the lookup kernel."""
         super().__init__(ctx)
 
-        self.lookup = functools.partial(_kernel_lookup, raft_flow.load(ctx.device))
+        self.lookup = functools.partial(kernel_lookup, levels=LEVELS)
         cudnn_hacc.load(ctx.device)
         net = self.net
         fold_batchnorms(net.cnet)

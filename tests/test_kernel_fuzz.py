@@ -1384,7 +1384,7 @@ def test_raft_flow(dev, seed, large, record_property):
     n = 4 * (2 * radius + 1) ** 2
     stride = (n + 7) // 8 * 8 + 8 * rng.randint(0, 1)
     look = torch.full((h, w, stride), float("nan"), device=dev, dtype=torch.half)
-    name = "corr_tile_c256_r4" if large else "corr_lookup_c128_r3"  # what the engines launch
+    name = "corr_tile_c256_r4" if large else "corr_tile_c128_r3"  # what the engines launch
     raft_flow.corr_lookup(k, name, f1, pyr, h, w, coords, look, stride, 1.0 / math.sqrt(c))
     f1n, f2n = (t.permute(2, 0, 1)[None].float() for t in (f1, f2))
     ref = net._lookup(net._pyramid(f1n, f2n, 4), nchw(coords), radius)
@@ -1410,7 +1410,7 @@ def test_raft_flow(dev, seed, large, record_property):
 
 
 @pytest.mark.parametrize("move", ["smooth", "random", "border"])
-@pytest.mark.parametrize("c", [256, 1024])
+@pytest.mark.parametrize("c", [256, 384, 1024])
 def test_raft_flow_corr_tile(dev, c, move):
     """`corr_tile` (tensor-core tiles, per-level warp fallback) against the all-pairs lookup in float32: smooth flow
     (the GEMM path), random windows (the fallback), windows over the border; sizes off the 8 x 4 tile, output stride
