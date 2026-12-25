@@ -12,6 +12,7 @@ runs channels-last.
 
 from __future__ import annotations
 
+import sys
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -36,8 +37,9 @@ if TYPE_CHECKING:
     from fastforks.restoration._runner import Context
 
 _EPS = 1e-5  # fixed: upstream's LayerNorm epsilon (hard-coded in restormer_arch.py)
-_FFN_TILE_BYTES = 512 << 20  # fixed: target for an expanded CUDA feed-forward projection
-_FFN_TILE_ROWS = 256  # fixed: cap the height of each CUDA feed-forward stripe
+# fixed: the expanded projection of a CUDA feed-forward stripe, so that it is gated from the L2 cache
+_FFN_TILE_BYTES = 16 << 20
+_FFN_TILE_ROWS = 16  # fixed: at least so many rows; the two beside a stripe are computed twice
 
 
 def _gram(q: torch.Tensor, k: torch.Tensor) -> torch.Tensor:
@@ -101,7 +103,10 @@ def _scores(tokens: torch.Tensor, heads: int) -> torch.Tensor:
 
 
 def _head_attention(m: Attention, x: torch.Tensor, res: torch.Tensor | None = None) -> torch.Tensor:
-    """Form only the per-head channel products, then fold the head projections into one value GEMM; `res` plus it."""
+    """Form only the per-head channel products, then fold the head projections into one value GEMM.
+
+    `res`: plus it, written over `x`: a new tensor would sit in the freed block that the next block's `qkv` needs.
+    """
     b, c, h, w = x.shape
     tokens = m.qkv_dwconv(m.qkv(x)).permute(0, 2, 3, 1).reshape(b, h * w, 3 * c)
     scores = channel_attn.scores if channel_attn.fits(tokens, m.num_heads) else _scores
@@ -113,7 +118,7 @@ def _head_attention(m: Attention, x: torch.Tensor, res: torch.Tensor | None = No
     if not lin_fits(v, mat[0]):
         out = torch.bmm(v, mat.mT).view(b, h, w, c).permute(0, 3, 1, 2)
         return out if res is None else res + out
-    out = v.new_empty((b, h * w, c))
+    out = v.new_empty((b, h * w, c)) if res is None else x.permute(0, 2, 3, 1).flatten(1, 2)
     rows = None if res is None else res.permute(0, 2, 3, 1).flatten(1, 2)
     for i in range(b):
         lin(v[i], mat[i], res=None if rows is None else rows[i], out=out[i])
@@ -240,13 +245,13 @@ def _tiled_ffn(m: FeedForward, norm: torch.nn.Module, x: torch.Tensor, rows: int
 
 
 def _cuda_block(m: TransformerBlock, x: torch.Tensor) -> torch.Tensor:
-    """The residual sums in the GEMMs before them; high-resolution feed-forward activations bounded to a row tile."""
+    """The residual sums in the GEMMs before them; the feed-forward in stripes that fit the L2 cache."""
     x = x.contiguous(memory_format=torch.channels_last)
     x = m.attn(m.norm1(x), x)
     height, width = x.shape[-2:]
     row_bytes = x.shape[0] * width * m.ffn.project_in.out_channels * x.element_size()
-    if height > 1 and row_bytes * height > _FFN_TILE_BYTES:
-        rows = min(_FFN_TILE_ROWS, max(1, _FFN_TILE_BYTES // row_bytes))
+    rows = max(_FFN_TILE_ROWS, _FFN_TILE_BYTES // row_bytes)
+    if height > rows:
         return _tiled_ffn(m.ffn, m.norm2, x, rows)
     return m.ffn(m.norm2(x), x)
 
@@ -387,6 +392,7 @@ class Kernels(Portable):
     _prepare_ffn = staticmethod(_gate_ffn)
     module = Runner.module  # our kernels are not exportable operators
     _GRAPH_PIXELS = 192 * 256  # fixed: cap the graph pool at launch-bound patch sizes
+    _GRAPH_TRIAL_PIXELS = 512**2  # fixed: a larger image keeps the GPU busy; a graph would only cost memory
 
     def __init__(self, ctx: Context) -> None:
         """Build the network and route its convolutions through `cudnn_hacc`."""
@@ -403,10 +409,16 @@ class Kernels(Portable):
         self._graphs = SmallShapeGraphs(
             self._restore_image,
             pixels=self._GRAPH_PIXELS,
+            size=self._graph_size,
             enabled=ctx.params.cuda_graphs,
             capture_after=cudnn_hacc.capture_after(),
             one_shape=True,
         )
+
+    def _graph_size(self, image: torch.Tensor) -> int:
+        """`batch x H x W`; an image above `_GRAPH_TRIAL_PIXELS` never captures a graph."""
+        pixels = image.shape[0] * image.shape[-2] * image.shape[-1]
+        return pixels if pixels <= self._GRAPH_TRIAL_PIXELS else sys.maxsize
 
     def _restore_image(self, image: torch.Tensor) -> torch.Tensor:
         return _restore(self.net, image)
