@@ -1281,7 +1281,8 @@ def _ids_of(ids: list[str]) -> str:
 
 _STARTUP_HEAD = (
     "load: from the load call until the model is on the GPU; first call: the whole first inference call, including "
-    "one normal inference (see the speed table for the warm time)."
+    "one normal inference (see the speed table for the warm time). The weight file is in the file cache already; loads "
+    "measured before 2026-12-25 may include reading it from the disk."
 )
 _LATER = {
     "stereo": "994x1482",
@@ -1319,6 +1320,7 @@ def _startup(task: str, rows: list[dict], cold_rows: list[dict]) -> dict[str, tu
         if not mine:
             continue
         cold = [r for r in mine if r.get("cold") and r.get("first_call_cold") is not False]
+        cold.sort(key=lambda r: not r.get("weights_cached"))  # stable: such a load did not wait for the disk
         r = (cold or [x for x in mine if x["input"] == std] or [max(mine, key=lambda x: _pixels(x["input"]))])[0]
         warm = not r.get("cold") and mode != "upstream"
         first_warm = r.get("first_call_cold") is False or (warm and r["input"] == _LATER.get(task))

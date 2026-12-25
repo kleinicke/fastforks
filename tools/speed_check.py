@@ -492,19 +492,36 @@ def _sequence_scope(task: str, args: tuple[Any, ...], *, exported: bool = False)
     return scope
 
 
+def _read_weights(task: str, ref: str, mode: str) -> None:
+    """Read the weight files once: a load from the disk takes seconds to minutes and says nothing about the library."""
+    import torch  # noqa: PLC0415
+
+    from fastforks._core import registry  # noqa: PLC0415
+
+    card, variant = registry.resolve(task, ref)
+    dtype = card.kernels_dtype_on(torch.device("cuda", 0)) if mode == "kernels" else card.portable_cuda_dtype
+    for path in registry.weights(card, variant, half=dtype == "float16"):
+        with path.open("rb", buffering=0) as f:
+            while f.read(1 << 24):
+                pass
+
+
 def _lib_job(
     spec: dict[str, Any],
 ) -> tuple[dict[str, Any], list[tuple[str, Callable[[], Any], Callable[[], Any] | None]]]:
     import torch  # noqa: PLC0415
 
+    mode = "portable" if spec["mode"] in NEW_MODES else spec["mode"]
     t0 = time.perf_counter()
     task = importlib.import_module(f"fastforks.{spec['task']}")
+    import_s = time.perf_counter() - t0
+    _read_weights(spec["task"], spec["ref"], mode)
     t1 = time.perf_counter()
-    m = task.load(spec["ref"], mode="portable" if spec["mode"] in NEW_MODES else spec["mode"], device="cuda")
+    m = task.load(spec["ref"], mode=mode, device="cuda")
     if spec["mode"] == "compile":
         m.compile()  # the first call compiles (cold: the run gave this process empty caches)
     _sync()
-    info = {"import_s": round(t1 - t0, 2), "load_s": round(time.perf_counter() - t1, 2)}
+    info = {"import_s": round(import_s, 2), "load_s": round(time.perf_counter() - t1, 2), "weights_cached": True}
     info["backend"] = {"mode": m.backend.mode, "dtype": str(m.backend.dtype), "kernels": list(m.backend.kernels)}
     calls = []
     runner = m._runner  # noqa: SLF001 - the task's own runner contract
@@ -1296,7 +1313,8 @@ def static() -> int:
 
 FLOOR_KEYS = (
     "ref", "task", "mode", "input", "scene", "ms", "ms_min", "runs", "noise", "peak_alloc_mb", "peak_reserved_mb",
-    "peak_first_alloc_mb", "peak_first_reserved_mb", "import_s", "load_s", "first_call_s", "cold", "backend",
+    "peak_first_alloc_mb", "peak_first_reserved_mb", "import_s", "load_s", "weights_cached", "first_call_s", "cold",
+    "backend",
     "protocol", "gpu", "torch", "date", "commit", "frames", "views", "queries", "comparison_input", "backend_part",
     "engine_sha256",
 )  # fmt: skip

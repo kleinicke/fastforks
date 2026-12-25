@@ -1807,7 +1807,7 @@ Each depth model receives eight 512 x 640 RGB images and may resize them interna
 
 ### Startup and first call
 
-load: from the load call until the model is on the GPU; first call: the whole first inference call, including one normal inference (see the speed table for the warm time). Seconds, at each task's standard size (another size is shown in brackets).
+load: from the load call until the model is on the GPU; first call: the whole first inference call, including one normal inference (see the speed table for the warm time). The weight file is in the file cache already; loads measured before 2026-12-25 may include reading it from the disk. Seconds, at each task's standard size (another size is shown in brackets).
 
 | model | load (s): original | portable | kernels | first call (s): original | portable | kernels |
 |---|---|---|---|---|---|---|
