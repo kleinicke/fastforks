@@ -193,6 +193,16 @@ DICOM series: `volume.read_dicom("series_folder")` (needs `pip install "fastfork
 `(ct, meta)` as `read_nifti`: slices sorted by position, Hounsfield units, RAS-canonical `[D, H, W]` (no flipping),
 spacing and affine from the tags; `model(ct, meta=meta)` and `write_nifti` work as above. Give a folder with one series.
 
+Any single object from clicks, boxes or scribbles (`nninteractive`); each prompt corrects the same mask, and `mask=`
+starts from an existing one, here a label of the segmentation above:
+
+```python
+# nnInteractive's weights are non-commercial: they download only with FASTFORKS_NONCOMMERCIAL=1
+session = volume.load("nninteractive").session(ct, mask=seg.labels == 1)  # without mask=: from nothing
+mask = session.add_point((40, 120, 200)).mask  # (z, y, x) voxel of the object; [D, H, W] bool
+mask = session.add_point((42, 90, 210), positive=False).mask  # not part of it
+```
+
 The upstream TotalSegmentator aorta report accepts named binary NIfTI masks. The [mask export example](plans/totalsegmentator-coverage.md#using-fastforks-masks-with-the-upstream-report) shows how to supply its general-anatomy inputs from a FastForks CT segmentation.
 
 Detections to a picture and to COCO-style records (`det` as above; one image):

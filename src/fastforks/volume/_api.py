@@ -366,14 +366,25 @@ class VolumeSession:
     Prompts are in voxels of the input volume, `(z, y, x)` = `[D, H, W]` order; `positive=False` marks background.
     """
 
-    def __init__(self, model: VolumeInteractive, volume: torch.Tensor) -> None:
+    def __init__(
+        self, model: VolumeInteractive, volume: torch.Tensor, mask: np.ndarray | torch.Tensor | None = None
+    ) -> None:
         """Start a session (use `VolumeInteractive.session`)."""
         self._model = model
         self.shape = tuple(int(n) for n in volume.shape[1:])
+        start = None if mask is None else self._voxels(mask, "mask")
         with model._session():  # noqa: SLF001 - the model's locks and device guard
             x = volume.to(model._device, torch.float32)  # noqa: SLF001
             _check_intensities(x, model.variant.ref)
-            self._state = model._runner.start(x)  # noqa: SLF001
+            self._state = model._runner.start(x, start)  # noqa: SLF001
+
+    def _voxels(self, mask: np.ndarray | torch.Tensor, name: str) -> torch.Tensor:
+        """The set voxels of a mask on the volume's grid, bool on the model's device."""
+        m = torch.as_tensor(np.ascontiguousarray(mask) if isinstance(mask, np.ndarray) else mask)
+        if tuple(m.shape) != self.shape or m.is_complex():
+            msg = f"{name} must be a [D, H, W] mask of the volume's shape {self.shape}, got {tuple(m.shape)}"
+            raise InputError(msg)
+        return m.to(self._model._device) != 0  # noqa: SLF001
 
     def _run(self, prompt: str, *args: Any) -> VolumeMask:  # noqa: ANN401
         m = self._model
@@ -388,7 +399,7 @@ class VolumeSession:
 
     @property
     def mask(self) -> VolumeMask:
-        """The current mask (all False before the first prompt)."""
+        """The current mask (before the first prompt: the one the session started from, or all False)."""
         with self._model._session():  # noqa: SLF001
             return self._mask()
 
@@ -436,18 +447,14 @@ class VolumeSession:
         Raises:
             InputError: A different shape, or no voxel set.
         """
-        s = torch.as_tensor(np.ascontiguousarray(mask) if isinstance(mask, np.ndarray) else mask)
-        if tuple(s.shape) != self.shape or s.is_complex():
-            msg = f"scribble must be a [D, H, W] mask of the volume's shape {self.shape}, got {tuple(s.shape)}"
-            raise InputError(msg)
-        s = s.to(self._model._device) != 0  # noqa: SLF001
+        s = self._voxels(mask, "scribble")
         if not s.any():
             msg = "scribble has no voxels set"
             raise InputError(msg)
         return self._run("scribble", s, positive)
 
     def reset(self) -> None:
-        """Forget every prompt and the mask."""
+        """Forget every prompt and the mask, also the one the session started from."""
         with self._model._session():  # noqa: SLF001
             self._model._runner.reset(self._state)  # noqa: SLF001
 
@@ -486,16 +493,21 @@ class VolumeInteractive(core.Model):
         x[:, 4, 96, 96, 96] = 1
         return (x,)
 
-    def session(self, volume: np.ndarray | torch.Tensor) -> VolumeSession:
+    def session(
+        self, volume: np.ndarray | torch.Tensor, *, mask: np.ndarray | torch.Tensor | None = None
+    ) -> VolumeSession:
         """Start a session on a volume (raw intensities, any spacing; the model z-scores its nonzero region).
 
         Args:
             volume: `[D, H, W]` or `[C, D, H, W]` (numpy or torch), e.g. from `fastforks.volume.read_nifti`.
+            mask: An existing mask of the object to correct with prompts, `[D, H, W]` bool / 0-1 on the volume's grid,
+                e.g. one label of a segmentation (`labels == 5`).
 
         Raises:
-            InputError: Wrong number of dimensions or channels, NaN or infinite voxels, or no nonzero voxel.
+            InputError: Wrong number of dimensions or channels, NaN or infinite voxels, no nonzero voxel, or a mask of
+                another shape.
         """
-        return VolumeSession(self, _volume(volume, self.channels, self.variant.ref))
+        return VolumeSession(self, _volume(volume, self.channels, self.variant.ref), mask)
 
     def __call__(
         self,

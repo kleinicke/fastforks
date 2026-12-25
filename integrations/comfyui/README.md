@@ -49,7 +49,7 @@ the `auto` and `mlx` backends use. A few models (RF-DETR, Grounding DINO, CLIPSe
   - Video Depth Anything: `video-depth-anything-metric-s`, `video-depth-anything-s`
 - **Normals**:
   - Lotus normals: `lotus-normal-d-v1-1`, `lotus-normal-g-v1-1`
-  - Marigold normals LCM: `marigold-normals-lcm-v0-1`
+  - Marigold normals: `marigold-normals-lcm-v0-1`, `marigold-normals-v1-1`
   - Metric3D v2: `metric3d-vit-large [non-commercial]`
   - MoGe: `moge-2-vitb-normal [non-commercial]`, `moge-2-vitl-normal [non-commercial]`, `moge-2-vits-normal [non-commercial]`, `moge-3-vitl [non-commercial]`
   - Sapiens2 normals: `sapiens2-normal-0.4b [licence unclear]`, `sapiens2-normal-1b [licence unclear]`
@@ -499,7 +499,7 @@ the `auto` and `mlx` backends use. A few models (RF-DETR, Grounding DINO, CLIPSe
   - Depth Anything 3: `da3-giant-1.1 [non-commercial]`, `da3-large-1.1 [non-commercial]`, `da3metric-large`, `da3nested-giant-large-1.1 [non-commercial]`
   - Depth Pro: `depth-pro [non-commercial]`
   - Lotus normals: `lotus-normal-d-v1-1`, `lotus-normal-g-v1-1`
-  - Marigold normals LCM: `marigold-normals-lcm-v0-1`
+  - Marigold normals: `marigold-normals-lcm-v0-1`, `marigold-normals-v1-1`
   - Metric3D v2: `metric3d-vit-large [non-commercial]`
   - MoGe: `moge-2-vitb-normal [non-commercial]`, `moge-2-vitl-normal [non-commercial]`, `moge-2-vits-normal [non-commercial]`, `moge-3-vitl [non-commercial]`
   - PointDiT: `pointdit-b-512`, `pointdit-l-512`

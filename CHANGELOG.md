@@ -77,6 +77,7 @@
 - SeedVR2 3B in `kernels` mode: 512x512 images 1351 -> 941 ms and 2.9 -> 1.9 GB, 480x848 images 2175 -> 1512 ms and 4.0 -> 2.5 GB: the VAE runs in float16 as 2-D convolutions. A server with changing input sizes no longer keeps memory for every size it has seen.
 - Tests: `tools/mode_parity_device.py --images` compares kernels and portable float16 with float32 on 32 to 128 real inputs and says whether a model is proved worse or proved not worse.
 - Tests: the GPU goldens bound every stored output; a new fast test checks the goldens themselves.
+- nnU-Net and TotalSegmentator need up to 45 % less GPU memory on large CTs and run up to 15 % faster, because the network's features are summed over the windows instead of one score per class; your own nnU-Net folders with several folds now also handle whole-body CTs on 16 GB. nnInteractive sessions can start from an existing mask: `session(volume, mask=...)`.
 - Removed the 0.1.1 names that warned until 2026-12-15:
   - `load(model, options={...})`: pass options as keywords, `load(model, iters=16)`; `load(..., labels=)` is
     `class_names=`.

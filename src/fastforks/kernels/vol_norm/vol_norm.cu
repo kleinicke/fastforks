@@ -133,15 +133,17 @@ static __device__ __forceinline__ SamplingAxis resample_axis(int out, int size, 
 // per source plane it interpolates them along x for one source row (`shared`: a row serves several outputs) into shared memory,
 // then along y, and keeps the last two planes for the outputs between them. `Packed`: scores in aligned pairs. `norm` or null: the
 // scores are to be divided by these weights [D, H, W] of a wider volume, those before `first_src` by `previous_norm`, packed.
+// `bias` [channels] or null: added afterwards (here to both planes between which z interpolates, their weights sum to 1).
 constexpr int OWN = 16;
 constexpr int PAGE = 640;  // values of a channel index in shared memory: [source row][x][lane]
 
 template <bool Packed>
 __device__ __forceinline__ void resize_labels(
     uint8_t* __restrict__ out, const __half* __restrict__ current, const __half* __restrict__ previous,
-    const __half* __restrict__ norm, const __half* __restrict__ previous_norm, int channels, int src_d, int src_h, int src_w,
-    int first_src, int out_h, int out_w, int out_depth, int first_out, int high, int wide, int lanes, int shared, int64_t zs,
-    int64_t ys, int64_t xs, int64_t norm_zs, int64_t norm_ys, float zscale, float yscale, float xscale) {
+    const __half* __restrict__ norm, const __half* __restrict__ previous_norm, const float* __restrict__ bias, int channels,
+    int src_d, int src_h, int src_w, int first_src, int out_h, int out_w, int out_depth, int first_out, int high, int wide,
+    int lanes, int shared, int64_t zs, int64_t ys, int64_t xs, int64_t norm_zs, int64_t norm_ys, float zscale, float yscale,
+    float xscale) {
     extern __shared__ __align__(128) char smem[];
     const int across = (out_w + wide - 1) / wide, y0 = blockIdx.x / across * high, x0 = blockIdx.x % across * wide;
     const int lane = threadIdx.x % lanes, iy = threadIdx.x / lanes / wide, ix = threadIdx.x / lanes % wide;
@@ -198,6 +200,7 @@ __device__ __forceinline__ void resize_labels(
             for (int j = 0; j < OWN; ++j) {
                 before[j] = now[j];
                 now[j] = y.w0 * upper[j * PAGE] + y.w1 * lower[j * PAGE];
+                if (bias && j < own) now[j] += bias[(lane + j / 2 * lanes) * 2 + j % 2];
             }
             continue;
         }
@@ -223,13 +226,13 @@ __device__ __forceinline__ void resize_labels(
 #define RESIZE(HALVES)                                                                                                       \
     extern "C" __global__ void __launch_bounds__(512, 2) vol_resize_labels##HALVES##_h(                                      \
         uint8_t* __restrict__ out, const __half* __restrict__ current, const __half* __restrict__ previous,                  \
-        const __half* __restrict__ norm, const __half* __restrict__ previous_norm, int channels, int src_d, int src_h,       \
-        int src_w, int first_src, int out_h, int out_w, int out_depth, int first_out, int high, int wide, int lanes,         \
-        int shared, int64_t zs, int64_t ys, int64_t xs, int64_t norm_zs, int64_t norm_ys, float zscale, float yscale,        \
-        float xscale) {                                                                                                      \
-        resize_labels<HALVES == 2>(out, current, previous, norm, previous_norm, channels, src_d, src_h, src_w, first_src,    \
-                                   out_h, out_w, out_depth, first_out, high, wide, lanes, shared, zs, ys, xs, norm_zs,       \
-                                   norm_ys, zscale, yscale, xscale);                                                         \
+        const __half* __restrict__ norm, const __half* __restrict__ previous_norm, const float* __restrict__ bias,           \
+        int channels, int src_d, int src_h, int src_w, int first_src, int out_h, int out_w, int out_depth, int first_out,    \
+        int high, int wide, int lanes, int shared, int64_t zs, int64_t ys, int64_t xs, int64_t norm_zs, int64_t norm_ys,     \
+        float zscale, float yscale, float xscale) {                                                                          \
+        resize_labels<HALVES == 2>(out, current, previous, norm, previous_norm, bias, channels, src_d, src_h, src_w,         \
+                                   first_src, out_h, out_w, out_depth, first_out, high, wide, lanes, shared, zs, ys, xs,     \
+                                   norm_zs, norm_ys, zscale, yscale, xscale);                                                \
     }
 RESIZE(1)
 RESIZE(2)

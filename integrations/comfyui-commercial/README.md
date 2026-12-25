@@ -54,7 +54,7 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - Video Depth Anything: `video-depth-anything-metric-s`, `video-depth-anything-s`
 - **Normals**:
   - Lotus normals: `lotus-normal-d-v1-1`, `lotus-normal-g-v1-1`
-  - Marigold normals LCM: `marigold-normals-lcm-v0-1`
+  - Marigold normals: `marigold-normals-lcm-v0-1`, `marigold-normals-v1-1`
   - StableNormal turbo: `stablenormal-turbo`
 - **Line art / edges**:
   - AnyLine line art: `anyline`
@@ -434,7 +434,7 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
 - **Relight photo**:
   - Depth Anything 3: `da3metric-large`
   - Lotus normals: `lotus-normal-d-v1-1`, `lotus-normal-g-v1-1`
-  - Marigold normals LCM: `marigold-normals-lcm-v0-1`
+  - Marigold normals: `marigold-normals-lcm-v0-1`, `marigold-normals-v1-1`
   - PointDiT: `pointdit-b-512`, `pointdit-l-512`
   - StableNormal turbo: `stablenormal-turbo`
 - **Parallax clip from a photo**, `model`:

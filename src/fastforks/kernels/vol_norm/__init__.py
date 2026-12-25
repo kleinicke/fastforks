@@ -34,8 +34,8 @@ SIGNATURES = {
     "vol_head_accum32_h": "pppppiiiill",
     "vol_head_accum64_h": "pppppiiiill",
     "vol_head_accum128_h": "pppppiiiill",
-    "vol_resize_labels1_h": "pppppiiiiiiiiiiiiilllllfff",
-    "vol_resize_labels2_h": "pppppiiiiiiiiiiiiilllllfff",
+    "vol_resize_labels1_h": "ppppppiiiiiiiiiiiiilllllfff",
+    "vol_resize_labels2_h": "ppppppiiiiiiiiiiiiilllllfff",
     "vol_rotary_padded66_h": "ppppiilll",
     "vol_residual_ln_h": "ppppppilf",
 }
@@ -267,6 +267,7 @@ def resize_labels_(  # noqa: PLR0913 - source slab and destination position in t
     norm: torch.Tensor | None = None,
     previous_norm: torch.Tensor | None = None,
     *,
+    bias: torch.Tensor | None = None,
     first_src_z: int,
     first_out_z: int,
     src_depth: int,
@@ -276,7 +277,7 @@ def resize_labels_(  # noqa: PLR0913 - source slab and destination position in t
 
     `out`: the planes from `first_out_z` on, of `dst_depth`; `current`: `[C, D, H, W]`, those from `first_src_z` on, of
     `src_depth`; `previous`: the plane before, contiguous `[H, W, C]`. `norm` `[D, H, W]` and `previous_norm` `[H, W]`:
-    window weights the scores are still to be divided by.
+    window weights the scores are still to be divided by. `bias`: FP32 `[C]`, then added to them.
     """
     if (
         current.ndim != 4  # noqa: PLR2004 - [C, D, H, W]
@@ -326,13 +327,18 @@ def resize_labels_(  # noqa: PLR0913 - source slab and destination position in t
         raise ValueError(msg)
     if previous_norm is not None:
         previous_norm = previous_norm.contiguous()
+    if bias is not None and (
+        bias.shape != (channels,) or bias.dtype != torch.float32 or bias.device != out.device or bias.stride(0) != 1
+    ):
+        msg = f"The bias must be {channels} consecutive CUDA FP32 values"
+        raise ValueError(msg)
     strides = current.stride()[1:]
     odd = any(s % 2 for s in (channels, *strides)) or current.data_ptr() % 4
     load(out.device).launch(
         "vol_resize_labels1_h" if odd else "vol_resize_labels2_h",
         (-(-out_h // high) * -(-out_w // wide), 1, 1),
         (high * wide * lanes, 1, 1),
-        *(out, current, previous, norm, previous_norm, channels, src_depth, src_h, src_w, first_src_z),
+        *(out, current, previous, norm, previous_norm, bias, channels, src_depth, src_h, src_w, first_src_z),
         *(out_h, out_w, out_depth, first_out_z, high, wide, lanes, int(shared), *strides),
         *((0, 0) if norm is None else norm.stride()[:2]),
         *(src_depth / dst_depth, src_h / out_h, src_w / out_w),

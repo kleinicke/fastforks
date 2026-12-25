@@ -11,9 +11,10 @@ from __future__ import annotations
 
 import copy
 import json
+import math
 from dataclasses import replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any
 
 import torch
 
@@ -37,6 +38,9 @@ if TYPE_CHECKING:
 
 __all__ = ["CHECKPOINT_GLOBALS", "Kernels", "Params", "Portable", "fuse_blocks", "network_state", "weight_names"]
 
+# fixed: work of a window = voxels x features^2, like a convolution at full resolution. Fastest per call are four small
+# windows (128^3 with 8 features), one large (112 x 112 x 128 with 32) and two between (64^3 or a 512^2 slice with 32)
+_SMALL_WORK, _LARGE_WORK = 1 << 28, 1 << 30
 _HACC_CHANNELS = 8  # fixed: the 1 -> 32 channel input conv at 128^3 runs 1.8 ms in torch, 3.0 ms on cudnn_hacc
 # besides the tensors: training state (numpy scalars and arrays in `logging` / `_best_ema`, the device in `init_args`)
 CHECKPOINT_GLOBALS = {
@@ -85,7 +89,7 @@ def network_state(ctx: Context, index: int) -> dict[str, torch.Tensor]:
 
 
 class Portable(Runner):
-    """Plain PyTorch: float16 networks in `channels_last_3d` on CUDA, two windows per network call.
+    """Plain PyTorch: float16 networks in `channels_last_3d` on CUDA.
 
     cuDNN's 3D convolutions are channels-last (no layout transposes); InstanceNorm + LeakyReLU is one per-channel
     scale / shift (`InstanceNorm3d` is slow on channels-last).
@@ -94,7 +98,6 @@ class Portable(Runner):
     dtypes = ("float32", "float16")
     Params = Params
     compiled_methods = ("_forward_patch",)
-    windows: ClassVar[int] = 2
 
     def __init__(self, ctx: Context) -> None:
         """Read the plans and the fold checkpoints of every part."""
@@ -168,13 +171,13 @@ class Portable(Runner):
         return torch.float16 if self.ctx.dtype == "float16" else torch.float32
 
     def _predictor(self, plan: Plan, nets: list[torch.nn.Module], mirror: tuple[int, ...]) -> Predictor:
+        work = plan.features[0] ** 2 * math.prod(plan.patch_size)
         return Predictor(
             plan,
             nets,
             step=self.ctx.params.step,
             mirror_axes=mirror,
-            batch=self.windows,
-            amp=None,
+            batch=4 if work < _SMALL_WORK else 1 if work > _LARGE_WORK else 2,
             channels_last=self.ctx.device.type == "cuda",
             dtype=self._dtype_of(),
         )
