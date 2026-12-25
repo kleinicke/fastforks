@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import numpy as np
 import pytest
 import torch
 
 from fastforks import flow
 from fastforks._core import registry
 from fastforks._core.bench import synthetic_pair
+from fastforks._core.errors import InputError
 from fastforks.flow.models.neuflow_v2 import net as nf
 from fastforks.flow.models.neuflow_v2.net import NeuFlow
 
@@ -148,3 +150,17 @@ def test_kernels_graph_replay_matches_eager(weights: Path) -> None:
     assert not g.cache.graphs
     off = flow.load("neuflow-v2", weights=weights, device="cuda", mode="kernels", iters=2, cuda_graphs=False)
     assert off._runner._graphs.cache is None
+
+
+def test_video_is_pairs(weights: Path) -> None:
+    """A model that keeps nothing between pairs: `video` gives the pair results, lazily, for frames of one size."""
+    model = flow.load("neuflow-v2", weights=weights, device="cpu", iters=1)
+    frames = [np.random.default_rng(i).integers(0, 256, (130, 150, 3), dtype=np.uint8) for i in range(3)]
+    results = model.video(frames)
+    for t, r in enumerate(results):
+        assert r.flow.shape == (2, 130, 150)
+        assert torch.equal(r.flow, model(frames[t], frames[t + 1]).flow)  # other calls run in between
+    with pytest.raises(InputError, match="at least 2 frames"):
+        model.video(frames[:1])
+    with pytest.raises(InputError, match="frame 1 is"):
+        next(model.video([frames[0], frames[1][:-8]]))

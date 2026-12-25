@@ -340,6 +340,7 @@ def fastforks.features.load(model: 'str', *, mode: 'ModeArg' = 'auto', device: '
 def fastforks.features.model_card(model: 'str') -> 'ModelCard'
 def fastforks.flow._api.FlowModel.__call__(self, image1: 'ImageLike', image2: 'ImageLike') -> 'FlowResult'
 def fastforks.flow._api.FlowModel.module(self) -> 'torch.nn.Module'
+def fastforks.flow._api.FlowModel.video(self, frames: 'VideoLike') -> 'Iterator[FlowResult]'
 def fastforks.flow._api.FlowResult.save(self, path: 'str | os.PathLike[str]') -> 'None'
 def fastforks.flow.list_models(filter: 'str | Sequence[str]' = '*', *, exclude_filters: 'str | Sequence[str]' = (), commercial: 'Commercial | None' = None, tier: 'Tier | None' = None, family: 'str | None' = None, runnable: 'bool | None' = None) -> 'list[str]'
 def fastforks.flow.load(model: 'str', *, mode: 'ModeArg' = 'auto', device: 'str | torch.device | None' = None, dtype: 'Dtype | torch.dtype | None' = None, weights: 'str | os.PathLike[str] | None' = None, **options: 'object') -> fastforks.flow._api.FlowModel

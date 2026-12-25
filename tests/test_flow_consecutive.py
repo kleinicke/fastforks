@@ -89,6 +89,9 @@ def test_consecutive_flow(ref: str, monkeypatch: pytest.MonkeyPatch) -> None:
         expected = model(a, b.copy() if isinstance(b, np.ndarray) else b.clone()).flow
         assert torch.equal(actual, expected)
         assert len(calls) == count
+        monkeypatch.setattr(runner, "adjacent", adjacent)
+        assert torch.equal(torch.stack([r.flow for r in model.video(video)]), expected)
+        monkeypatch.setattr(runner, "adjacent", tracked)
     assert np.array_equal(pixels, original)
     assert torch.equal(rgb.cpu(), torch.from_numpy(original).permute(0, 3, 1, 2))
     rgb.zero_()

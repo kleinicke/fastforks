@@ -160,30 +160,43 @@ class Portable(_Scaled):
         """Flow of a padded batch."""
         return {"flow": self._flow(image1, image2)}
 
-    def adjacent(self, frames: Iterable[torch.Tensor]) -> Iterator[torch.Tensor]:
+    def video(self, frames: Iterable[torch.Tensor]) -> Iterator[torch.Tensor]:
+        """Flow of successive frames, each pair with the frame before it (the first pair repeats its first frame)."""
+        return self.adjacent(frames, before=True)
+
+    def adjacent(self, frames: Iterable[torch.Tensor], *, before: bool = False) -> Iterator[torch.Tensor]:
         """Run the usual pair decoder, retaining one independent feature map for the following pair.
 
         The context encoder sees both images and must run again. The feature encoder sees each
         frame in isolation, under the pair's autocast settings. Keep its reader local to this clip.
+        `before`: the network also gets the frame before the pair and its features.
         """
         local = copy.copy(self)
         local.net = copy.copy(self.net)
         pending: tuple[torch.Tensor, torch.Tensor] | None = None
+        kept: list[torch.Tensor] = []  # with `before`: the features of the pair
 
         def encode(frame: torch.Tensor) -> torch.Tensor:
             nonlocal pending
             if pending is not None and pending[0] is frame:
                 _, feature = pending
                 pending = None
-                return feature
-            feature = self.net.fnet(frame)
-            pending = frame, feature
+            else:
+                feature = self.net.fnet(frame)
+                pending = frame, feature
+            if before:
+                kept.append(feature)
             return feature
 
         # Shadow the child on the shallow copy. Its module registry and weights are shared.
         local.net.__dict__["fnet"] = encode
         for previous, current in pairwise(frames):
             yield local._forward_pair(previous, current)["flow"][0]  # noqa: SLF001 - bypass the copied graph cache
+            if before:
+                local.net.__dict__["forward_pair"] = functools.partial(
+                    MEMFOF.forward_pair, local.net, before=(previous, kept[0])
+                )
+                kept.clear()
 
     def module(self) -> torch.nn.Module:
         """The network; returns the flow."""

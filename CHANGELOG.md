@@ -21,6 +21,8 @@
 - Point trackers and MatAnyone decode the next files of a video in background threads.
 - GeoCalib: large photos are shrunk faster and with less memory: a 12 megapixel photo takes 436 instead of
   676 MB and 5 ms less (RTX 5060 Ti); on the CPU a 1080p photo takes 54 instead of 219 ms.
+- `flow`: `model.video(frames)` gives the flow of a video pair by pair and reads and encodes each frame once. MEMFOF
+  also uses the frame before each pair there, as it was trained.
 - FlowSeek is as accurate in float16 as in float32 (flowseek-t on KITTI 2015: EPE 1.36 -> 1.26, Fl-all 4.4 -> 3.9 %).
 - Optical flow at 1080 x 1920 on an RTX 5060 Ti: GMFlow (scale 1) 26 % faster, NeuFlow v2 21 % with a quarter less
   memory, FlowSeek 12 %, MegaFlow 6 %, FlowFormer 2 %.

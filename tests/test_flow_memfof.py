@@ -188,3 +188,18 @@ def test_refine_motion_packs_only_after_full_precision_aggregation() -> None:
     actual = memfof._refine_motion(block, state, context, motion, attention)
     torch.testing.assert_close(actual, expected, rtol=0, atol=0)
     assert actual.is_contiguous(memory_format=torch.channels_last)
+
+
+def test_video_sees_the_frame_before(weights: Path) -> None:
+    """The first pair is a pair call, the later ones are upstream's three-frame pass."""
+    model = flow.load("memfof", weights=weights, device="cpu", iters=2)
+    frames = torch.rand(4, 3, 256, 272, generator=torch.Generator().manual_seed(3))
+    flows = [r.flow for r in model.video(frames)]
+    assert len(flows) == 3
+    torch.testing.assert_close(flows[0], model(frames[0], frames[1]).flow)
+    net = model._runner.net
+    for t in (1, 2):
+        with torch.inference_mode():
+            upstream = net(255 * frames[None, t - 1 : t + 2], iters=2)["flow"][-1][0, 1]
+        torch.testing.assert_close(flows[t], upstream, atol=5e-3, rtol=0)  # rounding: the runner folds the BatchNorms
+        assert not torch.allclose(flows[t], model(frames[t], frames[t + 1]).flow, atol=1e-2)
