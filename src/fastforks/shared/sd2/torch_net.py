@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 import torch
 
 from fastforks._core.checkpoint import load_strict
+from fastforks._core.kernels import checked
 from fastforks._core.model import eager_in_compile
 from fastforks._core.upload import retain_for_cuda_graph
 
@@ -16,6 +17,8 @@ from .net.unet import UNet2DConditionModel
 from .net.vae import AutoencoderKL
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from fastforks.depth._runner import Context
 
 
@@ -64,12 +67,13 @@ class Noise:
     """Seeded noise: `draws` tensors in turn from one CPU generator (float32), drawn when shape, device or dtype change.
 
     The tensors of the last key are kept and returned as is (callers must not modify them). They are drawn outside
-    `torch.inference_mode`, so a module traced after an eager call can hold them as constants.
+    `torch.inference_mode`, so a module traced after an eager call can hold them as constants. `then`: a part of the
+    network that reads nothing but the noise; its outputs are kept instead of the draws.
     """
 
-    def __init__(self, seed: int, draws: int = 1) -> None:
+    def __init__(self, seed: int, draws: int = 1, then: Callable[..., tuple[torch.Tensor, ...]] | None = None) -> None:
         """No noise drawn yet."""
-        self.seed, self.draws = seed, draws
+        self.seed, self.draws, self.then = seed, draws, then
         self.key: tuple[tuple[int, ...], torch.device, torch.dtype] | None = None
         self.z: tuple[torch.Tensor, ...] = ()
 
@@ -87,6 +91,9 @@ class Noise:
     def _draw(self, shape: torch.Size, device: torch.device, dtype: torch.dtype) -> tuple[torch.Tensor, ...]:
         with torch.inference_mode(False):
             g = torch.Generator().manual_seed(self.seed)
-            return tuple(
-                torch.randn(shape, generator=g, dtype=torch.float32).to(device, dtype) for _ in range(self.draws)
-            )
+            z = tuple(torch.randn(shape, generator=g, dtype=torch.float32).to(device, dtype) for _ in range(self.draws))
+        if self.then is None:
+            return z
+        z = checked(self.then, *z)  # in the caller's mode, which selects the kernels
+        with torch.inference_mode(False):
+            return tuple(t.clone() for t in z)

@@ -12,14 +12,15 @@ Lotus'; measured: the x flip takes the mean angular error on iBims-1 from 66 to 
 camera frame (x right, y down, z forward).
 
 The Gaussian latent comes from a CPU generator seeded with `seed` (float32, then moved to the device); upstream draws it
-from the unseeded global RNG. The noise is drawn eagerly (`Noise`) outside the traced graph, so `module()` compiles and
-exports; a traced or exported module reuses the noise of its traced shape.
+from the unseeded global RNG. The UNet's encoder sees nothing but this noise (the image enters through the ControlNet's
+outputs), so its outputs are computed once per latent shape (`Noise`), eagerly and outside the traced graph: `module()`
+compiles and exports, and a traced or exported module reuses the noise of its traced shape.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from functools import lru_cache
+from functools import lru_cache, partial
 from typing import TYPE_CHECKING, cast
 
 import numpy as np
@@ -41,6 +42,7 @@ if TYPE_CHECKING:
 
     from fastforks.depth._runner import Context
     from fastforks.shared.sd2 import Noise, SD2Net
+    from fastforks.shared.sd2.net.fast import Fast
     from fastforks.shared.sd2.net.unet import ControlNetEncoder, ResnetBlock2D
     from fastforks.shared.sd2.net.vae import DecoderBlock
 else:  # an MLX run on a warm cache never imports torch (`MlxPortable`)
@@ -109,15 +111,28 @@ def _nets(ctx: Context) -> tuple[SD2Net, ControlNetEncoder]:
     return net, control.eval()
 
 
+def _encode(net: SD2Net, z: torch.Tensor) -> tuple[torch.Tensor, ...]:
+    """The UNet's time embedding, mid output and skips for the noise `z`."""
+    ctx = net.empty_text.expand(z.shape[0], -1, -1)
+    mid, skips, temb = net.unet.encode(z, device_tensor(TIMESTEP, device=z.device), ctx)
+    return temb, mid, *skips
+
+
+def _encode_fast(fast: Fast, z: torch.Tensor) -> tuple[torch.Tensor, ...]:
+    """The UNet's mid output and skips for the noise `z`."""
+    mid, skips = fast.encode(z, TIMESTEP)
+    return mid, *skips
+
+
 def infer(net: SD2Net, control: ControlNetEncoder, image: torch.Tensor, params: Params, noise: Noise) -> torch.Tensor:
     """The pipeline on one image (the plain modules, in the dtype of `net`)."""
-    dtype = net.empty_text.dtype
     x, pad = prepare(image, params.long_side)
-    rgb = net.vae.encode_mean(x.to(dtype)) * LATENT_SCALE
-    (z,) = noise(rgb.shape, rgb.device, dtype)
-    ctx = net.empty_text.to(dtype).expand(rgb.shape[0], -1, -1)
-    t = device_tensor(TIMESTEP, device=rgb.device)
-    pred = net.unet(z, t, ctx, residuals=control(rgb, t, ctx))
+    ctx = net.empty_text.expand(x.shape[0], -1, -1)
+    rgb = net.vae.encode_mean(x.to(ctx.dtype)) * LATENT_SCALE
+    temb, *encoded = noise(rgb.shape, rgb.device, ctx.dtype)
+    residuals = control(rgb, device_tensor(TIMESTEP, device=rgb.device), ctx)
+    mid, *skips = (e + r for e, r in zip(encoded, residuals, strict=True))
+    pred = net.unet.decode(mid, skips, temb, ctx)
     return finish(net.vae.decode(pred / LATENT_SCALE), pad, image.shape[-2:])
 
 
@@ -187,7 +202,7 @@ class Portable(DiffusionStage, Runner):
             for resnet in cast("Iterable[ResnetBlock2D]", final.resnets):
                 resnet.conv1.__class__ = _decoder_conv_class()
                 resnet.conv2.__class__ = _decoder_conv_class()
-        self.noise = Noise(ctx.params.seed)
+        self.noise = Noise(ctx.params.seed, then=partial(_encode, self.both.net))
 
     def _forward_crop(self, image: torch.Tensor) -> torch.Tensor:
         return infer(self.both.net, self.both.control, image, self.ctx.params, self.noise)
@@ -229,7 +244,7 @@ class Kernels(DiffusionStage, Runner):
             self.fast_control = Fast(control, text, [TIMESTEP])
             self.fast.release_constant_projections()
             self.fast_control.release_constant_projections()
-        self.noise = Noise(ctx.params.seed)
+        self.noise = Noise(ctx.params.seed, then=partial(_encode_fast, self.fast))
 
     def __call__(self, image: torch.Tensor, intrinsics: torch.Tensor | None) -> dict[str, torch.Tensor]:  # noqa: ARG002 - unused
         """Surface normals of one image."""
@@ -239,8 +254,10 @@ class Kernels(DiffusionStage, Runner):
         f = self.fast
         x, pad = prepare(image, self.ctx.params.long_side)
         rgb = f.encode_mean(self.net.vae, x.half()) * LATENT_SCALE
-        (z,) = self.noise(rgb.shape, rgb.device, torch.float16)
-        pred = f.unet_forward(z, TIMESTEP, self.fast_control.control(rgb, TIMESTEP))
+        encoded = self.noise(rgb.shape, rgb.device, torch.float16)
+        residuals = _encode_fast(self.fast_control, rgb)
+        mid, *skips = (r.add_(e) for r, e in zip(residuals, encoded, strict=True))
+        pred = f.unet_decode(mid, skips, TIMESTEP)
         return finish(f.decode(self.net.vae, pred / LATENT_SCALE), pad, image.shape[-2:])
 
 
@@ -331,8 +348,8 @@ def __getattr__(name: str) -> object:
 
         port = mlx_wrap.port(
             Portable,
-            attrs=("both.net.unet", "both.control"),
-            methods=("both.net.vae.encode_mean", "both.net.vae.decode"),
+            attrs=("both.control",),
+            methods=("both.net.unet.encode", "both.net.unet.decode", "both.net.vae.encode_mean", "both.net.vae.decode"),
             cache_mb=1024,
         )
         return {"portable_mlx": port, "kernels_mlx": port}

@@ -367,16 +367,10 @@ class Fast:
             skips += s
         return self.mid(u.mid_block, x, temb), skips
 
-    def unet_forward(
-        self, x: torch.Tensor, t: float, residuals: tuple[list[torch.Tensor], torch.Tensor] | None = None
-    ) -> torch.Tensor:
-        """`UNet2DConditionModel.forward(x, t, empty prompt, residuals=...)` for one of the load-time timesteps."""
+    def unet_decode(self, x: torch.Tensor, skips: list[torch.Tensor], t: float) -> torch.Tensor:
+        """`UNet2DConditionModel.decode` for one of the load-time timesteps."""
         u, temb = self.unet, self.temb[t]
-        odd = any(s % 2 ** (len(u.up_blocks) - 1) for s in x.shape[-2:])
-        x, skips = self.encode(x, t)
-        if residuals is not None:
-            skips = [s.add_(r) for s, r in zip(skips, residuals[0], strict=True)]
-            x = x.add_(residuals[1])
+        odd = any(s % 2 ** (len(u.up_blocks) - 1) for s in skips[0].shape[-2:])
         for blk in u.up_blocks:
             mine = skips[-len(blk.resnets) :]
             del skips[-len(blk.resnets) :]
@@ -384,10 +378,9 @@ class Fast:
             x = self.up(blk, x, mine, temb, size)
         return self.conv(group_norm(x, u.conv_norm_out, silu=True, fused=self.fuse_affine_silu), u.conv_out)
 
-    def control(self, x: torch.Tensor, t: float) -> tuple[list[torch.Tensor], torch.Tensor]:
-        """`ControlNetEncoder.forward` (this `Fast` holds the ControlNet as `unet`)."""
-        x, skips = self.encode(x, t)
-        return skips, x
+    def unet_forward(self, x: torch.Tensor, t: float) -> torch.Tensor:
+        """`UNet2DConditionModel.forward(x, t, empty prompt)` for one of the load-time timesteps."""
+        return self.unet_decode(*self.encode(x, t), t)
 
     def vae_attention(self, m: AttentionBlock, x: torch.Tensor) -> torch.Tensor:
         """`vae.AttentionBlock.forward` on a channels-last map."""

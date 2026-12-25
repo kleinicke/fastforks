@@ -25,6 +25,26 @@ def test_replay_keeps_every_seeded_draw_when_a_module_changes_size() -> None:
     assert all(x is y for x, y in zip(held, first, strict=True))
 
 
+def test_noise_keeps_the_outputs_of_the_part_that_reads_only_it() -> None:
+    """Computed once per shape; normal tensors, as a module traced after the call holds them."""
+    shapes = []
+
+    def part(z: torch.Tensor) -> tuple[torch.Tensor, ...]:
+        shapes.append(tuple(z.shape))
+        return z + 1, 2 * z
+
+    cpu, noise = torch.device("cpu"), Noise(197, then=part)
+    with torch.inference_mode():
+        first = noise(torch.Size((1, 4, 8, 8)), cpu, torch.float32)
+        assert noise(torch.Size((1, 4, 8, 8)), cpu, torch.float32) is first
+        noise(torch.Size((1, 4, 8, 16)), cpu, torch.float32)
+    (z,) = Noise(197)(torch.Size((1, 4, 8, 8)), cpu, torch.float32)
+    assert shapes == [(1, 4, 8, 8), (1, 4, 8, 16)]
+    assert torch.equal(first[0], z + 1)
+    assert torch.equal(first[1], 2 * z)
+    assert not any(t.is_inference() for t in first)
+
+
 @torch.inference_mode()
 def test_constant_projections_are_only_released_for_owned_unets(monkeypatch: pytest.MonkeyPatch) -> None:
     def conv(
