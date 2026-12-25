@@ -107,7 +107,7 @@ def _finish(
         d, conf = _nested(main, outs[1], hw)
         sky = _upsample(outs[1]["sky"], size)
         res = {"depth": _upsample(d, size), "confidence": _upsample(conf, size), "mask": sky < _SKY, "sky": sky}
-    elif arch in {"large", "giant"}:
+    elif arch not in {"mono", "metric"}:
         res = {"depth": _upsample(main["depth"], size), "confidence": _upsample(main["conf"], size)}
     else:
         d = _fill_sky(main["depth"], main["sky"])

@@ -34,6 +34,8 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "unidepth-v2-vitl14@1",
         "unik3d-vitl@1",
         "omni-dc@1",
+        "da3-small@1",
+        "da3-base@1",
         "da3-large-1.1@1",
         "da3metric-large@1",
         "da3mono-large@1",

@@ -13,7 +13,7 @@ estimates the quantiles from a random sample of 100k pixels on larger maps, so i
   percentile of the non-sky depth
 - Metric: metres = depth * focal / 300 with the focal length (mean of fx, fy) at the network input size, from the given
   intrinsics; without them a 300 px focal length is assumed there (the raw output, returned as `intrinsics`)
-- camera head (Large / Giant): intrinsics from the predicted field of view, principal point at the image centre
+- camera head (Small to Giant): intrinsics from the predicted field of view, principal point at the image centre
 - Nested: the any-view (Giant) depth is scaled to the Metric-Large depth (metric with the Giant's predicted
   intrinsics) by least squares over the non-sky pixels with confidence >= its median, metric > 0.01 and depth > 0.001;
   sky pixels get min(99th percentile, 200 m) and confidence 1 (with 10 or fewer non-sky pixels, where upstream raises,
@@ -53,12 +53,10 @@ from .net.utils.head_utils import create_uv_grid, make_sincos_pos_embed
 from .params import (
     _CONFIGS,
     _EMBED,
-    _FEATURES,
     _FOCAL,
     _MIN_DEPTH,
     _MIN_METRIC,
     _MIN_PIXELS,
-    _OUT_CHANNELS,
     _POS_RATIO,
     _SKY,
     _SKY_MAX,
@@ -92,13 +90,13 @@ class _Branch(nn.Module):
         self.cam_dec: CameraDec | None = None
         self.head: DPT | DualDPT
         if cfg.dual:
-            self.head = DualDPT(2 * dim, output_dim=2, features=_FEATURES, out_channels=_OUT_CHANNELS)
+            self.head = DualDPT(2 * dim, output_dim=2, features=cfg.features, out_channels=cfg.channels)
             scratch = self.head.scratch
             for name in [n for n, _ in scratch.named_children() if n.endswith("_aux")]:
                 delattr(scratch, name)  # ray branch: upstream only uses it with use_ray_pose
             self.cam_dec = CameraDec(2 * dim)
         else:
-            self.head = DPT(dim, output_dim=1, features=_FEATURES, out_channels=_OUT_CHANNELS)
+            self.head = DPT(dim, output_dim=1, features=cfg.features, out_channels=cfg.channels)
 
 
 class _Net(nn.Module):
@@ -224,7 +222,7 @@ def _finish(
         d, conf = _nested(main, outs[1], hw)
         sky = _upsample(outs[1]["sky"], size)
         res = {"depth": _upsample(d, size), "confidence": _upsample(conf, size), "mask": sky < _SKY, "sky": sky}
-    elif arch in {"large", "giant"}:
+    elif arch not in {"mono", "metric"}:
         res = {"depth": _upsample(main["depth"], size), "confidence": _upsample(main["conf"], size)}
     else:
         d = _fill_sky(main["depth"], main["sky"])

@@ -10,6 +10,13 @@ gpu_p99 = 0.02
 relative = true
 gpu_extra = [["confidence", 0.0089, 0.019], ["intrinsics", 0.0031, 0.015], ["mask", 0.0001, 0.0001], ["sky", 0.00015, 0.0001]]
 
+[refs."da3-base@1"]
+sha256 = "29c80e76edaebda4f2380709dccd2bcb6a5be59ad21a8c1b44ea8e0c14d8a42a"
+upstream = "https://github.com/ByteDance-Seed/Depth-Anything-3@3d835ec1a5802d64a8b8b15f817a1ab54809bfe4"
+patch = "depth_anything_3-full-quantile.patch"
+patch_sha256 = "b20940a4ef809464e682934a9dd77cc46699ddd7ffee21277c9a2af5417fe76a"
+settings = "CPU float32, InputProcessor(process_res=504, upper_bound_resize), torch 2.14.1+cu130"
+
 [refs."da3-giant-1.1@1"]
 sha256 = "4a5f91d9a97b79b95d9cdf2b4634cddf5073585b9a193d7b27e0a63a7b53925f"
 upstream = "https://github.com/ByteDance-Seed/Depth-Anything-3@3d835ec1a5802d64a8b8b15f817a1ab54809bfe4"
@@ -19,6 +26,13 @@ settings = "CPU float32, InputProcessor(process_res=504, upper_bound_resize), to
 
 [refs."da3-large-1.1@1"]
 sha256 = "955acf8a0e3002a569c11ab34d19504632811301d821ab86312ee324b6101ed5"
+upstream = "https://github.com/ByteDance-Seed/Depth-Anything-3@3d835ec1a5802d64a8b8b15f817a1ab54809bfe4"
+patch = "depth_anything_3-full-quantile.patch"
+patch_sha256 = "b20940a4ef809464e682934a9dd77cc46699ddd7ffee21277c9a2af5417fe76a"
+settings = "CPU float32, InputProcessor(process_res=504, upper_bound_resize), torch 2.14.1+cu130"
+
+[refs."da3-small@1"]
+sha256 = "d2b6f8e377647699462224ca431e4001431eaa66b814b58c2c67f392e31c6d93"
 upstream = "https://github.com/ByteDance-Seed/Depth-Anything-3@3d835ec1a5802d64a8b8b15f817a1ab54809bfe4"
 patch = "depth_anything_3-full-quantile.patch"
 patch_sha256 = "b20940a4ef809464e682934a9dd77cc46699ddd7ffee21277c9a2af5417fe76a"

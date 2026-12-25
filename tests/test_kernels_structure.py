@@ -133,6 +133,7 @@ EXPECTED: dict[str, tuple[int, int, dict[str, int]]] = {
     ),
     "da3-giant-1.1@1": (11, 0, {}),
     "da3-large-1.1@1": (11, 0, {}),
+    "da3-small@1": (11, 0, {}),
     "da3nested-giant-large-1.1@1": (11, 0, {}),
     "defom-stereo-vitl-sceneflow@1": (
         826,

@@ -113,6 +113,7 @@
 - SigLIP 2 text models keep their table of 256 000 words in host memory: encoding images takes 413 instead of 789 MB (b16) and 1260 instead of 1760 MB (l16); one new text takes 0.15 ms longer.
 - Grounding DINO, MM-Grounding-DINO and LLMDet run their text encoder in float16 and hold one copy of the Swin attention weights: in kernels mode the peak falls from 829 to 615 MB (Grounding DINO tiny), 1083 to 833 MB (base) and 1740 to 1434 MB (LLMDet large) at the same speed.
 - Pi3 returns `intrinsics`: the focal lengths fitted to its points, as Pi3X does, so that `save_scene` works for it.
+- `depth`: `da3-small` and `da3-base`, the two smaller Depth Anything 3 models for any view (Apache-2.0).
 - Removed the 0.1.1 names that warned until 2026-12-15:
   - `load(model, options={...})`: pass options as keywords, `load(model, iters=16)`; `load(..., labels=)` is
     `class_names=`.
