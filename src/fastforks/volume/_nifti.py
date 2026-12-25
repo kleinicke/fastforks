@@ -171,11 +171,12 @@ def _slice_step(root: str, origins: np.ndarray, normal: np.ndarray, pixel: float
     if steps.min() < 1e-3:  # noqa: PLR2004
         msg = f"{root}: two slices share one position (several series in one folder?); give a folder with one series"
         raise InputError(msg)
-    if steps.max() > _SLICE_GAP * np.median(steps):
+    usual = float(np.sort(steps)[(len(steps) - 1) // 2])  # the lower median: of two gaps, the smaller one
+    if steps.max() > _SLICE_GAP * usual:
         i = int(np.argmax(steps))
         msg = (
             f"{root}: {steps[i]:.2f} mm between the slices at {pos[i]:.2f} and {pos[i + 1]:.2f} mm, usually "
-            f"{np.median(steps):.2f} mm: a slice is missing. Volumes need evenly spaced slices"
+            f"{usual:.2f} mm: a slice is missing. Volumes need evenly spaced slices"
         )
         raise InputError(msg)
     dz = float(steps.mean())

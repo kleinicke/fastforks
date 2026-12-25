@@ -16,7 +16,7 @@ import torch.nn.functional as F
 
 from fastforks import volume
 from fastforks._core.errors import InputError, OptionsError, WeightsError
-from fastforks.volume import _nnunet, _resample
+from fastforks.volume import _nifti, _nnunet, _resample
 from fastforks.volume._api import _volume
 from fastforks.volume.models.nninteractive import model as nni
 from fastforks.volume.models.totalsegmentator import model as ts
@@ -264,6 +264,15 @@ def test_local_folder_compile_uses_patch_network(tmp_path: Path, classes: int) -
     model.compile(backend=counter, fullgraph=True)
     assert torch.equal(model(ct, spacing=spacing).labels, expected)
     assert counter.frame_count >= 1
+
+
+@pytest.mark.parametrize("z", [(0, 2.5, 7.5), (0, 5, 7.5), (0, 2.5, 5, 10, 12.5), (0, 1, 2, 3, 5, 6)])
+def test_a_missing_dicom_slice_is_an_error(z: tuple[float, ...]) -> None:
+    normal = np.array([0.0, 0.0, 1.0])
+    with pytest.raises(InputError, match="a slice is missing"):
+        _nifti._slice_step("x", np.array(z)[:, None] * normal, normal, 1.0)
+    dz, _ = _nifti._slice_step("x", np.array([0, 2.5, 5.1])[:, None] * normal, normal, 1.0)  # rounded positions
+    assert dz == pytest.approx(2.55)
 
 
 def test_sliding_steps() -> None:
@@ -892,7 +901,7 @@ def test_read_dicom_matches_nifti_convention(tmp_path: Path) -> None:
     with pytest.raises(InputError, match="no DICOM"):
         volume.read_dicom(tmp_path / "series" / "README.txt")
     lost = (series / "f0.dcm").rename(tmp_path / "f0.dcm")  # the second of the four slices
-    with pytest.raises(InputError, match=r"5\.00 mm between the slices at 100\.00 and 105\.00 mm.* 3\.75 mm"):
+    with pytest.raises(InputError, match=r"5\.00 mm between the slices at 100\.00 and 105\.00 mm.* 2\.50 mm"):
         volume.read_dicom(series)
     (series / "f0.dcm").write_bytes(lost.read_bytes()[:200])
     with pytest.raises(InputError, match=r"f0\.dcm|missing"):
