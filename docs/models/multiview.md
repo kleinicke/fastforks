@@ -555,7 +555,7 @@ Warm inference time and peak reserved GPU memory for the same input with both se
 - Options: `stream` = False (speed only), `pixel_limit` = 255000 (>= 196)
 - Kernel libraries: `flash_hacc`, `dpt_fused`, `rope_affine`, `torch_ln`, `fvm_conv`, `torch_resize`
 - Variants: `pi3`
-- Outputs: depth, confidence, world_points, cam_to_world; kind: `scale_invariant`
+- Outputs: depth, confidence, world_points, intrinsics, cam_to_world; kind: `scale_invariant`
 - Input size: any H x W >= 1, resized or padded inside the model
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `pi3` 3000x4000 (4.8 GiB peak allocated, 6.5 reserved)
 - `pi3` 8x512x640, first call: portable + torch.compile 49 s (cold Inductor cache), TensorRT fp16 146 s (ONNX + engine).
@@ -923,7 +923,7 @@ Commercial status per variant: `yes` if the code and the weights licence both al
 | [`mvsanywhere`](#mvsanywhere) | portable, kernels | LicenseRef-noncommercial AND CC-BY-NC-SA-4.0 | LicenseRef-noncommercial AND CC-BY-NC-SA-4.0 (assumed from code) | unstated | **no** (code: LicenseRef-noncommercial AND CC-BY-NC-SA-4.0 (noncommercial); weights: LicenseRef-noncommercial AND CC-BY-NC-SA-4.0 (assumed from code)) | depth, mask, sky, depth_range |
 | [`mvsplat-re10k`](#mvsplat) | portable, kernels | MIT | MIT | realestate10k | yes | depth, confidence, gaussians |
 | [`patchmatchnet`](#patchmatchnet) | portable, kernels | MIT | MIT (assumed from code) | dtu | yes | depth, confidence |
-| [`pi3`](#pi3) | portable, kernels | BSD-3-Clause | CC-BY-NC-4.0 | unstated | **no** (weights: CC-BY-NC-4.0) | depth, confidence, world_points, cam_to_world |
+| [`pi3`](#pi3) | portable, kernels | BSD-3-Clause | CC-BY-NC-4.0 | unstated | **no** (weights: CC-BY-NC-4.0) | depth, confidence, world_points, intrinsics, cam_to_world |
 | [`pi3x`](#pi3x) | portable, kernels | BSD-3-Clause | CC-BY-NC-4.0 | unstated | **no** (weights: CC-BY-NC-4.0) | depth, confidence, world_points, intrinsics, cam_to_world |
 | [`resplat-base-re10k`](#resplat) | portable, kernels | MIT | CC-BY-NC-4.0 | realestate10k | **no** (weights: CC-BY-NC-4.0) | depth, confidence, gaussians |
 | [`resplat-small-dl3dv`](#resplat) | portable, kernels | MIT | MIT | dl3dv | yes | depth, confidence, gaussians |

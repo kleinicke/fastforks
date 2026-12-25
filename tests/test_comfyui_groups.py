@@ -809,7 +809,7 @@ def test_scene_nodes_run(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: P
     for name in ("FastforksMultiviewMesh", "FastforksVideoScene"):  # only models with depth and cameras
         listed = {pack.nodes.model_id(m) for m in pack.NODE_CLASS_MAPPINGS[name].INPUT_TYPES()["required"]["model"][0]}
         assert "vggt-1b" in listed
-        assert "pi3" not in listed  # no intrinsics
+        assert "pi3" in listed
         assert "mapanything-apache" in pack.commercial.NODE_CLASS_MAPPINGS[name].ids()
     mesh = pack.nodes.fastforks.stereo.geometry.Mesh(
         torch.tensor([[0.0, 0, 1], [1, 0, 1], [0, 1, 1]]), torch.tensor([[0, 1, 2]]), None

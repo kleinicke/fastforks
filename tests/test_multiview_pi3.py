@@ -68,3 +68,30 @@ def test_portable_fp16_decoder_compiles() -> None:
     got = model(images)
     torch.testing.assert_close(got.depth, want.depth)
     torch.testing.assert_close(got.cam_to_world, want.cam_to_world)
+
+
+def test_scene_files_of_the_maps(tmp_path) -> None:
+    """Pi3 predicts points and poses: the focal lengths fitted to them put every point on its pixel."""
+    from fastforks.multiview import _pi3  # noqa: PLC0415
+
+    (hn, wn), (h, w), f = (28, 42), (56, 84), 50.0
+    y, x = torch.meshgrid(torch.arange(hn), torch.arange(wn), indexing="ij")
+    z = (2 + x / wn + y / hn).expand(2, hn, wn)
+    local = torch.stack(((x - (wn - 1) / 2) * z / f, (y - (hn - 1) / 2) * z / f, z), -1)
+    poses = torch.eye(4).repeat(2, 1, 1)
+    poses[1, 0, 3] = 0.5
+    pred = {
+        "local_points": local[None], "points": (local + poses[:, None, None, :3, 3])[None],
+        "conf": torch.zeros(1, 2, hn, wn, 1), "camera_poses": poses[None],
+    }  # fmt: skip
+    maps = _pi3.outputs(pred, hn, wn, h, w)
+    torch.testing.assert_close(maps["intrinsics"][:, 0, 0], torch.full((2,), 2 * f))
+    result = multiview.MultiViewResult(
+        **maps, mask=None, extras={}, views=(0, 1), kind="scale_invariant", model="pi3", backend="portable"
+    )
+    seen = (result.world_points - poses[:, None, None, :3, 3]) @ maps["intrinsics"].mT[:, None]
+    pixels = torch.stack(torch.meshgrid(torch.arange(w), torch.arange(h), indexing="xy"), -1).float()
+    inner = (seen[..., :2] / seen[..., 2:] - pixels)[:, 2:-2, 2:-2]  # the resize repeats the border
+    assert inner.abs().max() < 1
+    result.save_scene(tmp_path, "colmap", image_names=["0.png", "1.png"])
+    assert (tmp_path / "sparse/0/cameras.txt").is_file()

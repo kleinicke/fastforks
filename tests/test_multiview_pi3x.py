@@ -9,6 +9,7 @@ from safetensors.torch import save_file
 
 from fastforks import multiview
 from fastforks._core.errors import InputError
+from fastforks.multiview._pi3 import camera_intrinsics
 from fastforks.multiview._runner import resize_views
 from fastforks.multiview.models.pi3x import model as port
 from fastforks.multiview.models.pi3x.net.layers.conv_head import ConvHead
@@ -68,14 +69,12 @@ def test_photos_stay_uint8_until_each_view_is_resized(tmp_path, monkeypatch):
 
 
 def test_recover_intrinsics_in_input_pixel_coordinates():
-    from fastforks.multiview.models.pi3x.model import _camera_intrinsics  # noqa: PLC0415
-
     h, w = 42, 70
     y, x = torch.meshgrid(torch.arange(h), torch.arange(w), indexing="ij")
     depth = 1 + x.float() / w + y.float() / h
     local = torch.stack(((x - (w - 1) / 2) * depth / 49, (y - (h - 1) / 2) * depth / 37, depth), dim=-1)[None]
     expected = torch.tensor([[[98.0, 0, 69.5], [0, 111.0, 62.5], [0, 0, 1.0]]])
-    torch.testing.assert_close(_camera_intrinsics(local, h * 3, w * 2), expected)
+    torch.testing.assert_close(camera_intrinsics(local, h * 3, w * 2), expected)
 
 
 def test_pose_projection_allows_one_patch_per_camera():
