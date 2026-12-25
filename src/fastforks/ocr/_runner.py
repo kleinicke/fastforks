@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import abc
 import math
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 
 import numpy as np
 
@@ -277,3 +277,9 @@ def levels(image: torch.Tensor) -> torch.Tensor:
 
     x = image if image.dtype == torch.uint8 else image.mul(255).round_().clamp_(0, 255).to(torch.uint8)
     return x.flip(1)
+    images: ClassVar[int] = 1
+    """Images per `read_batch` call: more than 1 for recognisers, which resize every crop to one fixed input size."""
+    def read_batch(self, images: Sequence[torch.Tensor]) -> Sequence[Mapping[str, torch.Tensor | list[str]]]:
+        """`__call__` of up to `images` images of any sizes, each `[1, 3, H, W]`."""
+        return [self(image) for image in images]
+
