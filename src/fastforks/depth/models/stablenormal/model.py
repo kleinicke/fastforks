@@ -99,7 +99,7 @@ def finish(n: torch.Tensor, pad: tuple[int, int], size: tuple[int, ...]) -> torc
 
 
 def _nets(ctx: Context) -> tuple[SD2Net, ControlNetEncoder]:
-    """UNet + VAE + the 77-token empty prompt (files 0-2) and the ControlNet encoder (file 3)."""
+    """UNet + VAE + the 77-token empty prompt (files 0, 1) and the ControlNet encoder (file 2)."""
     from fastforks.shared.sd2 import load_net  # noqa: PLC0415 - torch
     from fastforks.shared.sd2.net.unet import ControlNetEncoder  # noqa: PLC0415
 
@@ -107,7 +107,7 @@ def _nets(ctx: Context) -> tuple[SD2Net, ControlNetEncoder]:
     with torch.device("meta"):
         control = ControlNetEncoder(cin=4).to(dtype=net.empty_text.dtype)
     control.to_empty(device=ctx.device)
-    control.load_state_dict({k: v for k, v in ctx.state_dict(3, strip="").items() if not k.startswith(_UNUSED)})
+    control.load_state_dict({k: v for k, v in ctx.state_dict(2, strip="").items() if not k.startswith(_UNUSED)})
     return net, control.eval()
 
 
@@ -281,7 +281,7 @@ class MlxPortable(Runner):
         from fastforks._core.mlx import mx, request_cache, tuning  # noqa: PLC0415 - needs the mlx extra
         from fastforks.shared.sd2 import mlx_net  # noqa: PLC0415
 
-        self.unet, self.vae, self.control = mlx_net.load_control(ctx, EMPTY_PROMPT_77, 3)
+        self.unet, self.vae, self.control = mlx_net.load_control(ctx, EMPTY_PROMPT_77, 2)
         unet, control = self.unet, self.control
         self.noise: tuple[tuple[int, ...], np.ndarray] | None = None
 

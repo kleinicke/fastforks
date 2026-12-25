@@ -579,9 +579,9 @@ HEADS = (5, 10, 20, 20)  # SD2's attention heads per down block (head dim 64)
 
 
 def load(ctx: Any, prompt: list[int], heads: tuple[int, ...] = HEADS) -> tuple[Unet, Vae]:
-    """The variant's UNet (file 0) and VAE (file 1) in `ctx.dtype`, the text states of `prompt` (file 2) folded in.
+    """The variant's UNet (file 0) and VAE (file 1) in `ctx.dtype`, the text states of the empty `prompt` folded in.
 
-    Converted once (`convert_cached`; a miss runs the text encoder with PyTorch on the CPU), then read from the cache.
+    Converted once (`convert_cached`), then read from the cache.
     """
     unet, vae, _ = _load(ctx, prompt, heads, None)
     return unet, vae
@@ -604,7 +604,7 @@ def _load(
     from fastforks._core.mlx import convert_cached, read_ahead_weights  # noqa: PLC0415 - the cache module
 
     def build() -> tuple[dict[str, mx.array], dict[str, Any]]:
-        read_ahead_weights(ctx, 2, 0, 1, *(() if control_file is None else (control_file,)))  # the order they are read
+        read_ahead_weights(ctx, 0, 1, *(() if control_file is None else (control_file,)))  # the order they are read
         from fastforks.shared.sd2.torch_net import old_attention_names, text_states  # noqa: PLC0415 - torch, on a miss
 
         text = text_states(ctx, prompt)
@@ -622,13 +622,14 @@ def _load(
         return arrays, cfg
 
     tag = f"{LAYOUT}-p{len(prompt)}-h{'.'.join(map(str, heads))}" + ("" if control_file is None else "-ctl")
-    conv = convert_cached(ctx, tag, build, dtype=ctx.dtype, sources=(_SOURCE,))
+    conv = convert_cached(ctx, tag, build, dtype=ctx.dtype, sources=(_SOURCE, _EMPTY_TEXT))
     dtype = mx.float16 if ctx.dtype == "float16" else mx.float32
     control = None if control_file is None else Unet(conv.arrays, conv.config["control"], dtype, CONTROL)
     return Unet(conv.arrays, conv.config["unet"], dtype), Vae(conv.arrays, conv.config["vae"], dtype), control
 
 
-_SOURCE = Path(__file__)  # the conversion code: its hash joins the cache key
+_SOURCE = Path(__file__)  # the conversion code: its hash joins the cache key, as the text states' does
+_EMPTY_TEXT = _SOURCE.with_name("empty_text.npz")
 
 # Host helpers.
 

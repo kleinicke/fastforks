@@ -59,5 +59,4 @@ revision = 1
 weights = [
   { name = "unet/diffusion_pytorch_model.safetensors", size = 3463772592, sha256 = "cce4441193eb12accce6995f6954a282a721d44091390e913852c2d83970e6ee", url = "https://huggingface.co/prs-eth/marigold-normals-lcm-v0-1/resolve/28214f06633a6a73088b569d1d068c3e48ea7902/unet/diffusion_pytorch_model.safetensors" },
   { name = "vae/diffusion_pytorch_model.safetensors", size = 334643276, sha256 = "a1d993488569e928462932c8c38a0760b874d166399b14414135bd9c42df5815", url = "https://huggingface.co/prs-eth/marigold-normals-lcm-v0-1/resolve/28214f06633a6a73088b569d1d068c3e48ea7902/vae/diffusion_pytorch_model.safetensors" },
-  { name = "text_encoder/model.safetensors", size = 1361597016, sha256 = "1e4aa519f64dc6386f88221a66c106a09fa027b47a20cc0e126687695f2a6669", url = "https://huggingface.co/prs-eth/marigold-normals-lcm-v0-1/resolve/28214f06633a6a73088b569d1d068c3e48ea7902/text_encoder/model.safetensors" },
 ]

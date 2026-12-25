@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import numpy as np
 import torch
 
-from fastforks._core.checkpoint import load_strict
+from fastforks._core.checkpoint import load_state_dict, load_strict
 from fastforks._core.kernels import checked
 from fastforks._core.model import eager_in_compile
 from fastforks._core.upload import retain_for_cuda_graph
@@ -20,6 +22,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from fastforks.depth._runner import Context
+
+EMPTY_TEXT = Path(__file__).with_name("empty_text.npz")  # written by tools/make_sd2_empty_text.py
 
 
 class SD2Net(torch.nn.Module):
@@ -35,18 +39,32 @@ class SD2Net(torch.nn.Module):
         self.register_buffer("empty_text", torch.zeros(1, tokens, 1024), persistent=False)
 
 
-def text_states(ctx: Context, prompt: list[int] = EMPTY_PROMPT) -> torch.Tensor:
-    """The text encoder's (file 2) `[1, len(prompt), 1024]` states of `prompt`, on the CPU in float32."""
-    sd = {k: v for k, v in ctx.state_dict(2, strip="text_model.").items() if k != "embeddings.position_ids"}
+def encode_text(path: Path, prompt: list[int]) -> torch.Tensor:
+    """The states `[1, len(prompt), 1024]` of `prompt` from a CLIP text encoder file, on the CPU in float32."""
+    sd = {k: v for k, v in load_state_dict(path, strip="text_model.").items() if k != "embeddings.position_ids"}
     stored = next(v.dtype for v in sd.values() if v.is_floating_point())
     with torch.device("meta"):  # the checkpoint's mapped tensors are assigned as stored: no host copy
         text = CLIPTextTransformer().to(stored)
-    load_strict(text, sd, f"{ctx.variant.ref} text encoder", assign=True)
+    load_strict(text, sd, str(path), assign=True)
     return text.eval().encode_float32(torch.tensor([prompt]))
 
 
+def text_states(ctx: Context, prompt: list[int] = EMPTY_PROMPT) -> torch.Tensor:
+    """The `[1, len(prompt), 1024]` states of the family's empty `prompt`, on the CPU in float32.
+
+    Constants of the released weights (`empty_text.npz`). The user's weights take them too, unless the directory given
+    as `weights=` holds a text encoder (`text_encoder/model*.safetensors`): then that one runs.
+    """
+    if ctx.user_weights is not None:
+        own = max((ctx.user_weights[0].parents[1] / "text_encoder").glob("model*.safetensors"), default=None)
+        if own is not None:
+            return encode_text(own, prompt)
+    with np.load(EMPTY_TEXT) as f:
+        return torch.from_numpy(f[ctx.card.family])
+
+
 def load_net(ctx: Context, prompt: list[int] = EMPTY_PROMPT, **unet: Any) -> SD2Net:  # noqa: ANN401 - UNet2DConditionModel arguments
-    """The checkpoint's UNet (file 0) and VAE (file 1); the text encoder (file 2) runs once, on the CPU, in float32.
+    """The checkpoint's UNet (file 0) and VAE (file 1), and the text states of the empty prompt (`text_states`).
 
     `prompt`: the token ids of the text embedding (`EMPTY_PROMPT`, or `EMPTY_PROMPT_77` of diffusers' `encode_prompt`).
     """

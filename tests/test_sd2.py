@@ -2,17 +2,24 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
+import numpy as np
+import pytest
 import torch
 
+from fastforks import WeightsError
 from fastforks._core.upload import capture_uploads
-from fastforks.shared.sd2 import Noise
+from fastforks.shared.sd2 import EMPTY_PROMPT_77, Noise, torch_net
 from fastforks.shared.sd2.net.fast import Fast
 from fastforks.shared.sd2.net.unet import UNet2DConditionModel
 
-if TYPE_CHECKING:
-    import pytest
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+
+import make_sd2_empty_text
 
 
 def test_replay_keeps_every_seeded_draw_when_a_module_changes_size() -> None:
@@ -43,6 +50,34 @@ def test_noise_keeps_the_outputs_of_the_part_that_reads_only_it() -> None:
     assert torch.equal(first[0], z + 1)
     assert torch.equal(first[1], 2 * z)
     assert not any(t.is_inference() for t in first)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("family", sorted(make_sd2_empty_text.ENCODERS))
+def test_shipped_text_states_are_the_text_encoders(family: str) -> None:
+    """Bit for bit what the released text encoder gives for the empty prompt (needs the encoder's file)."""
+    try:
+        want = make_sd2_empty_text.states(family, allow_download=False)
+    except WeightsError as e:
+        pytest.skip(str(e))
+    with np.load(torch_net.EMPTY_TEXT) as f:
+        np.testing.assert_array_equal(f[family], want)
+
+
+def test_a_text_encoder_of_the_user_replaces_the_shipped_states(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(torch_net, "encode_text", lambda path, prompt: (path, prompt))
+    unet = tmp_path / "unet" / "model.safetensors"
+    ctx: Any = SimpleNamespace(user_weights=None, card=SimpleNamespace(family="stablenormal"))
+    shipped = torch_net.text_states(ctx, EMPTY_PROMPT_77)
+    assert shipped.shape == (1, 77, 1024)
+    ctx.user_weights = (unet,)
+    torch.testing.assert_close(torch_net.text_states(ctx, EMPTY_PROMPT_77), shipped, rtol=0, atol=0)
+    encoder = tmp_path / "text_encoder" / "model.safetensors"
+    encoder.parent.mkdir()
+    encoder.touch()
+    assert torch_net.text_states(ctx, EMPTY_PROMPT_77) == (encoder, EMPTY_PROMPT_77)
 
 
 @torch.inference_mode()
