@@ -381,8 +381,8 @@ def test_igev_bn_affine_is_old_code(family: str) -> None:
     assert torch.equal(t, bn.bias.float() - bn.running_mean.float() * s0)
 
 
-def test_segnext_bn_affine_is_old_code() -> None:
-    from fastforks.segmentation.models.segnext.net import _bn_affine  # noqa: PLC0415
+def test_mscan_bn_affine_is_old_code() -> None:
+    from fastforks.shared.mscan import _bn_affine  # noqa: PLC0415
 
     bn = _rand_bn(29)
     s, t = _bn_affine(bn)

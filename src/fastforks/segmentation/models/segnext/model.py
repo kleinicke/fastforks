@@ -5,7 +5,7 @@ Test-time protocol of the configs (mmseg `test_pipeline`, `SegDataPreProcessor` 
 (bilinear), ImageNet normalisation, zero padding on the right and bottom to multiples of 32, one forward pass, logits
 (1/8 resolution) resized bilinearly to the padded size, the padding cut off, then resized to the image size.
 
-`portable` runs the folded network (`net.fold`) as plain PyTorch, fp16 channels-last on CUDA with the depthwise strip
+`portable` runs the folded network (`mscan.fold`) as plain PyTorch, fp16 channels-last on CUDA with the depthwise strip
 convs in NCHW (PyTorch's native kernel). `kernels` runs every depthwise conv as one direct NHWC kernel (`fvm_conv`, the
 MLP's 3x3 with its GELU), the other convs on `cudnn_hacc` with their GELUs and residuals fused, each GroupNorm of the
 head with its ReLU in one pass (`group_norm_act`), the logits resize as one `seg_up` pass, and replays a CUDA graph per
@@ -19,7 +19,7 @@ image always gives the same logits; upstream draws random ones on every call.
 from __future__ import annotations
 
 import sys
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import torch
 import torch.nn.functional as F
@@ -27,13 +27,15 @@ import torch.nn.functional as F
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.half import tf32_matmul
 from fastforks._core.patch import override
-from fastforks._optimize import ops as fvm
-from fastforks.kernels import cudnn_hacc, fvm_conv, group_silu
+from fastforks._optimize.conv_ops import RELU
+from fastforks.kernels import cudnn_hacc, group_silu
 from fastforks.segmentation._runner import Forward, Runner, scale
 from fastforks.segmentation.models.segnext import net as sn
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.group_norm import group_norm_act
+from fastforks.shared.mscan import fold
+from fastforks.shared.mscan import kernels as mscan_kernels
 from fastforks.shared.seginfer import resize, target_size, upsample, upsample_argmax
 
 from .params import Params
@@ -57,7 +59,7 @@ def network(ctx: Context) -> sn.EncoderDecoder:
     """
     model = sn.build(ctx.params.arch)
     load_strict(model, ctx.state_dict(0, key="state_dict", strip=""), f"{ctx.variant.ref} checkpoint")
-    sn.fold(model)
+    fold(model)
     return model.eval().requires_grad_(requires_grad=False)
 
 
@@ -117,65 +119,27 @@ class Portable(Runner):
 
 
 # ------------------------------------------------------------------------------------------------ kernels forwards
-_Mod = Any  # modules with the derived buffers `_dw` / `_bias32` (set by `_prepare_kernels`)
-
-
-def _dw(conv: _Mod, x: torch.Tensor, *, act: int = 0) -> torch.Tensor:
-    """`act(dwconv(x))`, bias included, as one kernel (fp16 NHWC, fp32 accumulation)."""
-    return fvm.dwconv(x, conv._dw, None, (1, 1), conv.padding, act, shift=conv._bias32)  # noqa: SLF001
-
-
-def _attention(self: sn.MSCAAttention, x: torch.Tensor) -> torch.Tensor:
-    a = _dw(self.conv0, x)
-    a0 = _dw(self.conv0_2, _dw(self.conv0_1, a))
-    a1 = _dw(self.conv1_2, _dw(self.conv1_1, a))
-    a2 = _dw(self.conv2_2, _dw(self.conv2_1, a))
-    return self.conv3(a.add_(a0).add_(a1).add_(a2)) * x
-
-
-def _spatial(self: sn.MSCASpatialAttention, x: torch.Tensor) -> torch.Tensor:
-    y = self.spatial_gating_unit(cudnn_hacc.module_conv(self.proj_1, x, act=fvm.GELU))
-    if self.res_scale is None:
-        return cudnn_hacc.module_conv(self.proj_2, y, res=x)
-    return torch.addcmul(self.proj_2(y), x, self.res_scale)
-
-
-def _mlp(self: sn.Mlp, x: torch.Tensor) -> torch.Tensor:
-    return self.fc2(_dw(self.dwconv, self.fc1(x), act=fvm.GELU))
-
-
 def _conv_module(self: sn.ConvModule, x: torch.Tensor, res: torch.Tensor | None = None) -> torch.Tensor:
     if not self.norm:
-        return cudnn_hacc.module_conv(self.conv, x, act=fvm.RELU)
-    return group_norm_act(self.gn, self.conv(x), fvm.RELU, res)
+        return cudnn_hacc.module_conv(self.conv, x, act=RELU)
+    return group_norm_act(self.gn, self.conv(x), RELU, res)
 
 
 def _prepare_kernels(net: sn.EncoderDecoder, device: torch.device) -> None:
-    """Route the blocks' depthwise convs through `fvm_conv`, all others through `cudnn_hacc`, the head's GroupNorms.
+    """The encoder on `mscan.kernels`, the head's convs on `cudnn_hacc` and its GroupNorms on `group_silu`.
 
     Raises:
         KernelUnavailableError: A library has no binary for this GPU / driver.
     """
-    fvm_conv.load(device)
     cudnn_hacc.load(device)
     group_silu.load(device)
-    cudnn_hacc.route_convs(net.modules())
+    mscan_kernels.prepare(net.backbone, device)
+    cudnn_hacc.route_convs(net.decode_head.modules())
     for m in net.decode_head.modules():
         if isinstance(m, sn.ConvModule):
             override(m, _conv_module)
         elif isinstance(m, torch.nn.GroupNorm):
             m.float()
-    for m in net.backbone.modules():
-        if isinstance(m, torch.nn.Conv2d) and m.groups == m.in_channels and m.in_channels % 8 == 0:
-            conv: _Mod = m
-            conv._dw = fvm.rsc(m.weight)  # noqa: SLF001
-            conv._bias32 = None if m.bias is None else m.bias.detach().float().contiguous()  # noqa: SLF001
-        if isinstance(m, sn.MSCAAttention):
-            override(m, _attention)
-        elif isinstance(m, sn.MSCASpatialAttention):
-            override(m, _spatial)
-        elif isinstance(m, sn.Mlp):
-            override(m, _mlp)
 
 
 class Kernels(Portable):

@@ -40,10 +40,12 @@ class MlxPortable(Runner):
             return network(ctx)
 
         def skeleton() -> object:
+            from fastforks.shared.mscan import fold  # noqa: PLC0415 - imports torch
+
             from . import net as sn  # noqa: PLC0415 - imports torch
 
             model = sn.build(ctx.params.arch)
-            sn.fold(model)
+            fold(model)
             return model
 
         dtype = run_dtype(ctx)
