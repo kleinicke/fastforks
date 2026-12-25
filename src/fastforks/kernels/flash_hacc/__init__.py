@@ -232,8 +232,9 @@ def _worth(q: torch.Tensor, keys: int, *, masked: bool, every: bool) -> bool:
         return False
     if not masked:
         sms, integrated = _gpu(q.device)
-        # PyTorch's flash kernel splits long keys over the idle SMs (one query, 4096 keys: 12 vs 53 us)
-        if (blocks < sms and keys > 8 * _ROWS) or (integrated and keys >= 2 * _ROWS):
+        # PyTorch's flash kernel splits long keys over idle SMs: faster if over a quarter are (1536 keys on 36 SMs,
+        # 24 blocks: 22.2 vs 26.4 us, 32 blocks: 29.5 vs 26.5 us)
+        if (4 * blocks < 3 * sms and keys > 8 * _ROWS) or (integrated and keys >= 2 * _ROWS):
             return False
     # PyTorch's takes 15 us less host time, 30 with a mask
     return every or blocks * (keys + 512) * d >= (1 << 22 if masked else 1 << 24)
