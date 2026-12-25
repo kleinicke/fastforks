@@ -100,7 +100,7 @@ class conv2DBatchNormRelu(nn.Module):
         outputs = self.cbr_unit(inputs)
         return outputs
 
-class Mish(nn.Module):
+class Mish(nn.Mish):  # fastforks: the kernels know the activation by `nn.Mish`
     def __init__(self):
         super().__init__()
 

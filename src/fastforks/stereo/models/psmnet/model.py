@@ -8,6 +8,7 @@ import torch
 from torch import nn
 
 from fastforks._core.mps import fence
+from fastforks._core.patch import override
 from fastforks._core.tracing import exporting_for_mlx
 from fastforks.kernels import cudnn_hacc
 from fastforks.shared import mlx_wrap
@@ -18,6 +19,7 @@ from fastforks.stereo._runner import Forward, Runner
 from fastforks.stereo._volume import concat_fn, stacked_volume
 
 from .net.stackhourglass import PSMNet
+from .net.submodule import BasicBlock
 from .params import Params
 
 if TYPE_CHECKING:
@@ -108,8 +110,7 @@ def forward(net: PSMNet, left: torch.Tensor, right: torch.Tensor, *, fused: bool
     p = next(net.parameters())
     fmt = torch.channels_last if p.is_cuda else torch.contiguous_format
     left, right = (x.to(p.dtype).contiguous(memory_format=fmt) for x in (left, right))
-    vf = torch.channels_last_3d if fused else torch.contiguous_format
-    volume = cost_volume(net, net.feature_extraction(left), net.feature_extraction(right), vf)
+    volume = cost_volume(net, net.feature_extraction(left), net.feature_extraction(right), fused=fused)
     cost0 = net.dres0(volume)
     del volume
     if fused:
@@ -171,7 +172,7 @@ class Kernels(Runner):
     def __init__(self, ctx: Context) -> None:
         """Build the network and the kernel state."""
         super().__init__(ctx)
-        from fastforks.shared.cnn_kernels import prepare_generic  # noqa: PLC0415 - kernel libraries
+        from fastforks.shared.cnn_kernels import basic_block, prepare_generic  # noqa: PLC0415 - kernel libraries
 
         self.net = _net(ctx, fold=False)  # prepare_generic fuses each conv + BatchNorm run into the epilogue itself
         if not prepare_generic(self.net, ctx.device):

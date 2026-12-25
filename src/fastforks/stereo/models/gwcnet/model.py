@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 import torch
 
 from fastforks._core.layout import nchw
+from fastforks._core.patch import override
 from fastforks._core.tracing import exporting_for_mlx
 from fastforks.kernels import cfnet_volume, cudnn_hacc
 from fastforks.shared import mlx_wrap
@@ -16,7 +17,7 @@ from fastforks.stereo._runner import Forward, Runner
 from fastforks.stereo._volume import stacked_volume
 
 from .net.gwcnet import GwcNet
-from .net.submodule import groupwise_correlation
+from .net.submodule import BasicBlock, groupwise_correlation
 from .params import Params
 
 if TYPE_CHECKING:
@@ -129,11 +130,14 @@ class Kernels(Runner):
     def __init__(self, ctx: Context) -> None:
         """Build the network and the kernel state."""
         super().__init__(ctx)
-        from fastforks.shared.cnn_kernels import prepare_generic  # noqa: PLC0415 - kernel libraries
+        from fastforks.shared.cnn_kernels import basic_block, prepare_generic  # noqa: PLC0415 - kernel libraries
 
         self.net = _net(ctx)
         prepare_generic(self.net, ctx.device)
         self._graphs = SmallShapeGraphs(
+        for m in self.net.modules():
+            if isinstance(m, BasicBlock):
+                override(m, basic_block)
             self._disparity,
             pixels=self._GRAPH_PIXELS,
             enabled=ctx.params.cuda_graphs,

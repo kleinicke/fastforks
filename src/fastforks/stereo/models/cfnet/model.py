@@ -25,6 +25,7 @@ from fastforks.stereo._runner import Forward, Runner
 
 from .net.cfnet import cfnet, hourglass, hourglassup
 from .net.submodule import (
+    BasicBlock,
     build_concat_volume,
     build_gwc_volume,
     disparity_regression,
@@ -354,7 +355,7 @@ class Kernels(Runner):
     def __init__(self, ctx: Context) -> None:
         """Build the network and the kernel state."""
         super().__init__(ctx)
-        from fastforks.shared.cnn_kernels import prepare_generic, up_deconv  # noqa: PLC0415 - kernel libraries
+        from fastforks.shared.cnn_kernels import basic_block, prepare_generic, up_deconv  # noqa: PLC0415 - kernel libraries
 
         self.net = _net(ctx)
         keep = {name: getattr(self.net, name) for name in FP32_MODULES}
@@ -377,6 +378,8 @@ class Kernels(Runner):
             if isinstance(m, (hourglass, hourglassup)):
                 override(m, _hourglass_forward)
         for m in (self.net.dres1, self.net.confidence1_s3, self.net.confidence1_s2):
+            elif isinstance(m, BasicBlock):
+                override(m, basic_block)
             override(m, _adds_input_forward)
             cast("_AddsInput", m)._adds_input = True  # noqa: SLF001
         for name, m in keep.items():
