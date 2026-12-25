@@ -3,8 +3,7 @@
 from __future__ import annotations
 
 import sys
-import warnings
-from typing import TYPE_CHECKING
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -14,9 +13,6 @@ torch = pytest.importorskip("torch")
 from fastforks._core import np_checkpoint  # noqa: E402
 from fastforks._core.errors import WeightsError  # noqa: E402
 from fastforks._core.np_checkpoint import UnsupportedFormatError, load_arrays  # noqa: E402
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 
 def _state() -> dict[str, object]:
@@ -75,12 +71,8 @@ def test_legacy_and_script_left_to_torch(tmp_path: Path) -> None:
     (tmp_path / "bad.pth").write_bytes(b"\x80\x02}q\x00.")
     with pytest.raises(UnsupportedFormatError):
         load_arrays(tmp_path / "bad.pth")
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")  # newer torch warns that TorchScript is deprecated, torch 2.8 does not
-        scripted = torch.jit.script(torch.nn.Linear(2, 2))
-    scripted.save(str(tmp_path / "s.pt"))
     with pytest.raises(UnsupportedFormatError):
-        load_arrays(tmp_path / "s.pt")
+        load_arrays(Path(__file__).parent / "data" / "torchscript.pt2")
 
 
 def test_imports_no_torch() -> None:
