@@ -9,8 +9,9 @@ import torch.nn.functional as F
 
 from fastforks import calibration
 from fastforks._core import registry
+from fastforks._core.patch import override
 from fastforks.calibration.models.geocalib import host
-from fastforks.calibration.models.geocalib.model import preprocess
+from fastforks.calibration.models.geocalib.model import _last_system, preprocess
 from fastforks.calibration.models.geocalib.net.camera import Pinhole
 from fastforks.calibration.models.geocalib.net.gravity import Gravity
 from fastforks.calibration.models.geocalib.net.lm_optimizer import LMOptimizer, optimizer_step
@@ -21,7 +22,7 @@ from fastforks.kernels import pinhole_fit
 
 def test_card() -> None:
     card, variant = registry.cards("calibration")["geocalib-pinhole"]
-    assert variant.outputs == ("intrinsics", "gravity", "roll", "pitch", "vfov")
+    assert variant.outputs[:5] == ("intrinsics", "gravity", "roll", "pitch", "vfov")
     assert card.params["camera_model"] == "pinhole"
     assert card.licence.code == "Apache-2.0"
     assert "geocalib-pinhole" in calibration.list_models()
@@ -119,27 +120,61 @@ def test_optimizer_step_solves_and_fails_to_zero() -> None:
     assert not optimizer_step(g, bad, lamb).any()
 
 
+def _fields(batch: int, h: int, w: int, noise: float) -> dict[str, torch.Tensor]:
+    """Perspective fields of cameras with different lenses and tilts, with random confidences."""
+    torch.manual_seed(h + batch)
+    focal = torch.tensor([0.6, 1.1, 2.5])[:batch] * h
+    camera = Pinhole.from_dict({"width": torch.full((batch,), w), "height": torch.full((batch,), h), "f": focal})
+    gravity = Gravity.from_rp(torch.tensor([0.1, -0.5, 1.2])[:batch], torch.tensor([-0.3, 0.6, 0.05])[:batch])
+    up, latitude = get_perspective_field(camera, gravity)
+    fields = {"up_field": up + noise * torch.randn_like(up)}
+    fields |= {"latitude_field": latitude + noise * torch.randn_like(latitude)}
+    return fields | {"up_confidence": torch.rand(batch, h, w), "latitude_confidence": torch.rand(batch, h, w)}
+
+
+ANGLES = ("roll", "pitch", "vfov")
+
+
+def _upstream_uncertainties(out: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+    """Upstream's, from its system in roll, pitch and focal length; it divides the field of view's by sqrt(2)."""
+    return {f"{k}_uncertainty": out[f"{k}_uncertainty"] * (2**0.5 if k == "vfov" else 1) for k in ANGLES}
+
+
+def test_uncertainties_equal_upstreams() -> None:
+    """The closed form from the fit's own system, in PyTorch and in NumPy, for a batch."""
+    scales = torch.tensor([0.5, 0.5], dtype=torch.float64)  # upstream ignores that the fit keeps fx / fy
+    fields = {k: v.double() for k, v in _fields(3, 32, 64, 0.05).items()}
+    want = _upstream_uncertainties(LMOptimizer({"camera_model": "pinhole"}).eval()(fields | {"scales": scales}))
+    fitter = LMOptimizer({"camera_model": "pinhole"}).eval()
+    override(fitter, _last_system, "estimate_uncertainty")
+    out = fitter(fields | {"scales": scales})
+    got = host.uncertainties(out["hess"], out["tangent"], out["gravity"].vec3d, out["camera"].vfov.sin())
+    fit = host._Fit({k: v.numpy() for k, v in fields.items()}, scales.numpy())
+    fit.run()
+    sine = np.sin(2 * np.arctan(16 / fit.f[:, 1]))
+    host_got = host.uncertainties(fit.hess, host._j_plus(fit.g), fit.g, sine)
+    for name, value in want.items():
+        torch.testing.assert_close(got[name], value, rtol=1e-4, atol=0)
+        np.testing.assert_allclose(host_got[name], value.numpy(), rtol=1e-3)
+
+
 @pytest.mark.gpu
 @pytest.mark.parametrize(("h", "w"), [(32, 64), (320, 416)])
 @pytest.mark.parametrize("noise", [0.0, 0.05])
 @pytest.mark.parametrize("batch", [1, 3])
 def test_kernel_fit_matches_optimizer(h: int, w: int, noise: float, batch: int) -> None:
     """The kernels stop at upstream's camera and gravity, for a batch too (one damping per image, one stop)."""
-    torch.manual_seed(h + batch)
-    focal = torch.tensor([0.6, 1.1, 2.5])[:batch] * h
-    camera = Pinhole.from_dict({"width": torch.full((batch,), w), "height": torch.full((batch,), h), "f": focal})
-    gravity = Gravity.from_rp(torch.tensor([0.1, -0.5, 1.2])[:batch], torch.tensor([-0.3, 0.6, 0.05])[:batch])
-    up, latitude = get_perspective_field(camera, gravity)
-    up, latitude = up + noise * torch.randn_like(up), latitude + noise * torch.randn_like(latitude)
-    fields = {"up_field": up, "latitude_field": latitude}
-    fields |= {"up_confidence": torch.rand(batch, h, w), "latitude_confidence": torch.rand(batch, h, w)}
+    fields = _fields(batch, h, w, noise)
     up, latitude, *confidences = (t.half().cuda() for t in fields.values())
-    scales = torch.tensor([0.5, 0.49], device="cuda")
-    fitter = LMOptimizer({"camera_model": "pinhole"})
+    scales = torch.tensor([0.5, 0.5], device="cuda")
+    fitter = LMOptimizer({"camera_model": "pinhole"}).eval()
     want = fitter({k: v.half().double().cuda() for k, v in fields.items()} | {"scales": scales.double()})
-    f, g = pinhole_fit.fit_perspective(up, latitude, tuple(confidences), scales, fitter.num_steps)
+    f, g, hess, tangent = pinhole_fit.fit_perspective(up, latitude, tuple(confidences), scales, fitter.num_steps)
     torch.testing.assert_close(f.double(), want["camera"].f, rtol=1e-4, atol=0)
     torch.testing.assert_close(g.double(), want["gravity"].vec3d, rtol=0, atol=1e-4)
+    got = host.uncertainties(hess, tangent, g, want["camera"].vfov.sin())
+    for name, value in _upstream_uncertainties(want).items():
+        torch.testing.assert_close(got[name], value, rtol=5e-3, atol=0)
 
 
 @pytest.mark.gpu

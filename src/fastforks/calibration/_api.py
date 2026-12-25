@@ -39,7 +39,9 @@ class CalibrationResult(NumpyOutputs):
         roll: Roll in radians `[]` (0: level horizon; positive: up leans to the left in the image), or `None`.
         pitch: Pitch in radians `[]` (0: level; positive: the camera looks up), or `None`.
         vfov: Vertical field of view in radians `[]`, or `None`.
-        extras: Further model outputs by name (e.g. distortion parameters); leading dim as the image (none or `B`).
+        extras: Further model outputs by name; leading dim as the image (none or `B`). GeoCalib: `roll_uncertainty`,
+            `pitch_uncertainty` and `vfov_uncertainty` in radians, to rank or reject results: larger is less certain
+            (on LaMAR photos about 2.5 to 4 times the median error).
         model: Versioned model id.
         backend: The backend that produced the result.
         options: Load options that differ from the validated defaults.

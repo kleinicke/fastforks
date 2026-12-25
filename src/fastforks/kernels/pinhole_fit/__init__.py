@@ -46,8 +46,11 @@ def fit_perspective(
     confidences: tuple[torch.Tensor, torch.Tensor],
     scales: torch.Tensor,
     steps: int,
-) -> tuple[torch.Tensor, torch.Tensor]:
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
     """Focal lengths `[B, 2]` (x, y) in pixels and gravity `[B, 3]`, both fp32, of fp16 perspective fields.
+
+    Also the fit's last normal matrix by the two gravity parameters and the log focal length, its upper triangle
+    `[B, 6]` in fp64, and d gravity / d its parameters `[B, 3, 2]`.
 
     `up` `[B, 2, h, w]`, `latitude` `[B, 1, h, w]` in radians, their `confidences` `[B, h, w]`; the ratio of the two
     fp32 `scales` is fx / fy. GeoCalib's Levenberg-Marquardt fit from a level camera, at most `steps` steps: once the
@@ -67,4 +70,4 @@ def fit_perspective(
     for step in range(steps):
         launch("perspective_sums", (blocks, b, 1), (256, 1, 1), up, *fields, state, sums, h, w)
         launch("perspective_step", (1, 1, 1), (_TERMS, 1, 1), sums, state, b, blocks, h, w, step)
-    return state[:, :2], state[:, 2:5]
+    return state[:, :2], state[:, 2:5], sums[..., :6].sum(1, dtype=torch.float64), state[:, 5:11].view(b, 3, 2)

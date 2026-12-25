@@ -10,8 +10,8 @@ image (`undo_scale_crop`).
 
 Differences from upstream: the Hamburger heads' NMF starts from fixed bases (upstream draws new random bases per call:
 results differ from run to run; the fixed ones are its draws after `torch.manual_seed(0)`, the same for every image of
-a batch); the LM linear solve runs on the device (upstream copies each step's 3x3 systems to the CPU); the uncertainty
-estimate (covariance) is not computed.
+a batch); the LM linear solve runs on the device (upstream copies each step's 3x3 systems to the CPU); the
+uncertainties are standard deviations, computed on the device (upstream divides that of the field of view by sqrt(2)).
 
 `portable`: plain PyTorch, the network in float32 or float16, the LM fit always in float32. `kernels`: the network in
 float16 with fused convolutions (`fused_net.py`, `mscan.kernels`), the LM fit in the kernels of `pinhole_fit`; both
@@ -21,7 +21,7 @@ replay from one CUDA graph per input shape.
 from __future__ import annotations
 
 import sys
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import torch
 import torch.nn.functional as F
@@ -37,7 +37,7 @@ from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
 
 from . import fused_net
-from .host import resize_taps
+from .host import resize_taps, uncertainties
 from .net.geocalib import GeoCalib
 from .net.gravity import Gravity
 from .params import Params
@@ -46,7 +46,9 @@ if TYPE_CHECKING:
     from fastforks.calibration._runner import Context
 
     from .net.camera import BaseCamera
+    from .net.lm_optimizer import LMOptimizer
     from .net.modules import Hamburger
+    from .net.perspective_fields import ImageGrid
 
 
 def _axis(n: int, target: int, device: torch.device) -> torch.Tensor:
@@ -76,10 +78,19 @@ def preprocess(image: torch.Tensor, side: int, edge: int) -> tuple[torch.Tensor,
     return x, scales, crop
 
 
-def _no_uncertainty(self: torch.nn.Module, *_: object, **__: object) -> dict[str, torch.Tensor]:
-    """No covariance / uncertainty estimate (upstream: inverse Hessian, eigenvalues on the CPU)."""
-    del self
-    return {}
+def _last_system(
+    self: LMOptimizer,
+    camera: BaseCamera,
+    gravity: Gravity,
+    *terms: Any,  # noqa: ANN401 - passed on
+    grid: ImageGrid,
+    **unused: None,
+) -> dict[str, torch.Tensor]:
+    """What `host.uncertainties` needs (upstream: the inverse and eigenvalues on the CPU)."""
+    del unused
+    hess = self.setup_system(camera, gravity, *terms, grid=grid)[1]
+    upper = [hess[:, i, j] for i in range(3) for j in range(i, 3)]
+    return {"hess": torch.stack(upper, -1), "tangent": gravity.J_update(spherical=True)}
 
 
 def build(ctx: Context) -> GeoCalib:
@@ -91,7 +102,7 @@ def build(ctx: Context) -> GeoCalib:
     for ham in _hamburgers(net):  # upstream call order
         ham.bases = F.normalize(torch.rand(ham.bases.shape, generator=gen), dim=1)
     net.eval().requires_grad_(requires_grad=False)
-    override(net.optimizer, _no_uncertainty, "estimate_uncertainty")
+    override(net.optimizer, _last_system, "estimate_uncertainty")
     return net
 
 
@@ -121,7 +132,7 @@ class _GeoCalib(Runner):
         """Camera of the input image and gravity from the output of `preprocess`."""
         fields = self._fields(x)
         with torch.autocast(x.device.type, enabled=False):
-            camera, gravity = self._fit(fields, scales)
+            camera, gravity, hess, tangent = self._fit(fields, scales)
         camera = camera.undo_scale_crop({"scales": scales, "crop_pad": crop})
         result = {
             "intrinsics": camera.K,
@@ -130,14 +141,17 @@ class _GeoCalib(Runner):
             "pitch": gravity.pitch,
             "vfov": camera.vfov,
         }
+        result |= uncertainties(hess, tangent, gravity.vec3d, camera.vfov.sin())
         if "k1" in self.ctx.variant.outputs:
             result["k1"] = camera.k1
         return result
 
-    def _fit(self, fields: dict[str, torch.Tensor], scales: torch.Tensor) -> tuple[BaseCamera, Gravity]:
-        """The LM fit of the fields (upstream `LMOptimizer.forward`)."""
+    def _fit(
+        self, fields: dict[str, torch.Tensor], scales: torch.Tensor
+    ) -> tuple[BaseCamera, Gravity, torch.Tensor, torch.Tensor]:
+        """The LM fit of the fields (upstream `LMOptimizer.forward`), and `hess`, `tangent` of `uncertainties`."""
         out = self.net.optimizer({k: v.float() for k, v in fields.items()} | {"scales": scales})
-        return out["camera"], out["gravity"]
+        return out["camera"], out["gravity"], out["hess"], out["tangent"]
 
     def module(self) -> torch.nn.Module:
         """The network with its pre-processing and fit: `[B, 3, H, W]` in `[0, 1]` -> intrinsics `[B, 3, 3]`."""
@@ -192,15 +206,18 @@ class Kernels(Portable):
     def _fields(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
         return _features(self.net, x.half().contiguous(memory_format=torch.channels_last))
 
-    def _fit(self, fields: dict[str, torch.Tensor], scales: torch.Tensor) -> tuple[BaseCamera, Gravity]:
+    def _fit(
+        self, fields: dict[str, torch.Tensor], scales: torch.Tensor
+    ) -> tuple[BaseCamera, Gravity, torch.Tensor, torch.Tensor]:
         opt = self.net.optimizer
         confidences = fields["up_confidence"], fields["latitude_confidence"]
-        focal, gravity = pinhole_fit.fit_perspective(
+        focal, gravity, hess, tangent = pinhole_fit.fit_perspective(
             fields["up_field"], fields["latitude_field"], confidences, scales, opt.num_steps
         )
         b, _, h, w = fields["up_field"].shape
         size = torch.stack((focal.new_full((b,), w), focal.new_full((b,), h)), -1)
-        return opt.camera_model(torch.cat((size, focal, size / 2), -1)), Gravity(gravity)
+        camera = opt.camera_model(torch.cat((size, focal, size / 2), -1))
+        return camera, Gravity(gravity), hess, tangent
 
     def _calibrate(self, x: torch.Tensor, scales: torch.Tensor, crop: torch.Tensor) -> dict[str, torch.Tensor]:
         out = None if self.graphs is None else self.graphs.run((x.device, tuple(x.shape)), x, scales, crop)

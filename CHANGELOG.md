@@ -21,6 +21,9 @@
 - Point trackers and MatAnyone decode the next files of a video in background threads.
 - GeoCalib: large photos are shrunk faster and with less memory: a 12 megapixel photo takes 436 instead of
   676 MB and 5 ms less (RTX 5060 Ti); on the CPU a 1080p photo takes 54 instead of 219 ms.
+- GeoCalib says how sure it is: `result.extras` has `roll_uncertainty`, `pitch_uncertainty` and `vfov_uncertainty`
+  (radians). On LaMAR photos the median error of the field of view is 1.6 degrees in the most certain fifth and
+  6.9 degrees in the least certain one.
 - `flow`: `model.video(frames)` gives the flow of a video pair by pair and reads and encodes each frame once. MEMFOF
   also uses the frame before each pair there, as it was trained.
 - FlowSeek is as accurate in float16 as in float32 (flowseek-t on KITTI 2015: EPE 1.36 -> 1.26, Fl-all 4.4 -> 3.9 %).

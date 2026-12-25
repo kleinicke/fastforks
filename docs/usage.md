@@ -162,6 +162,7 @@ similarity = bio.encode_image("wildlife.jpg") @ names.T  # cosine similarities b
 
 cam = calibration.load("geocalib-pinhole")(image)  # one photo: no checkerboard, no EXIF
 cam.intrinsics, cam.roll, cam.pitch, cam.vfov  # [3, 3] (pixels of the input), radians
+cam.extras["vfov_uncertainty"]  # radians, to rank or reject photos: larger is less certain (also roll, pitch)
 ```
 
 3D CT segmentation ([models](models/volume.md), [API](api/volume.md)); also any trained nnU-Net v2 model folder or

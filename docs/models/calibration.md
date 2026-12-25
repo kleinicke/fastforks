@@ -103,7 +103,7 @@ Commercial use: yes.
 - Kernel libraries: `cudnn_hacc`, `fvm_conv`, `dw_conv`, `pinhole_fit`, `torch_resize`
 - Variants: `geocalib-pinhole`
 - Public ONNX / TensorRT export is unavailable for `geocalib-pinhole` (dynamic optimizer convergence and unsupported ONNX Cholesky decomposition).
-- Outputs: intrinsics, gravity, roll, pitch, vfov
+- Outputs: intrinsics, gravity, roll, pitch, vfov, roll_uncertainty (in `extras`), pitch_uncertainty (in `extras`), vfov_uncertainty (in `extras`)
 - Input size: any H x W >= 32, padded to a multiple of 32
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `geocalib-pinhole` 3000x4000 (0.5 GiB peak allocated, 0.6 reserved)
 - `geocalib-pinhole` 1080x1920, first call: portable + torch.compile 28 s (cold Inductor cache), TensorRT fp32 29 s (ONNX + engine).
@@ -149,7 +149,7 @@ Commercial status per variant: `yes` if the code and the weights licence both al
 | model | modes | code licence | weights licence | training data | commercial | outputs |
 |---|---|---|---|---|---|---|
 | [`anycalib-pinhole`](#anycalib) | portable, kernels | Apache-2.0 | Apache-2.0 | lvd-142m, openpano | yes | intrinsics, vfov |
-| [`geocalib-pinhole`](#geocalib) | portable, kernels | Apache-2.0 | CC-BY-4.0 | openpano | yes | intrinsics, gravity, roll, pitch, vfov |
+| [`geocalib-pinhole`](#geocalib) | portable, kernels | Apache-2.0 | CC-BY-4.0 | openpano | yes | intrinsics, gravity, roll, pitch, vfov, roll_uncertainty, pitch_uncertainty, vfov_uncertainty |
 
 </details>
 

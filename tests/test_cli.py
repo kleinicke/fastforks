@@ -800,21 +800,21 @@ def test_list_task_name_as_pattern_points_to_the_task_flag(capsys):
 
 def test_conditional_download_requests_per_target(monkeypatch):
     monkeypatch.setattr(sys, "platform", "linux")
-    entries = [registry.resolve_any("clip-b16-openai")]
+    entries = [registry.resolve_any("da3mono-large")]
     requests = dict(cli._kernel_requests(entries, ["sm_87", "12.0", "121"], all_archs=False))
-    assert requests["torch_ln"] == ["sm_87", "12.0", "121"]
-    assert requests["flash_hacc"] == ["12.0", "121"]  # a desktop target covers every desktop GPU from sm_75
+    assert requests["dpt_fused"] == ["sm_87", "12.0", "121"]
+    assert requests["torch_ln"] == ["12.0", "121"]  # a desktop target covers every desktop GPU from sm_75
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
     monkeypatch.setattr(torch.cuda, "get_device_capability", lambda: (8, 7))
     requests = dict(cli._kernel_requests(entries, [], all_archs=False))
-    assert requests["torch_ln"] == []
-    assert "flash_hacc" not in requests
-    assert dict(cli._kernel_requests(entries, [], all_archs=True))["flash_hacc"] == ["sm_120"]
-    mixed = [*entries, registry.resolve_any("cellpose-sam")]
-    assert dict(cli._kernel_requests(mixed, [], all_archs=True))["flash_hacc"] == []
+    assert requests["dpt_fused"] == []
+    assert "torch_ln" not in requests
+    assert dict(cli._kernel_requests(entries, [], all_archs=True))["torch_ln"] == ["sm_120"]
+    mixed = [*entries, registry.resolve_any("clip-b16-openai")]
+    assert dict(cli._kernel_requests(mixed, [], all_archs=True))["torch_ln"] == []
     monkeypatch.setattr(sys, "platform", "win32")
-    assert "flash_hacc" not in dict(cli._kernel_requests(entries, ["120"], all_archs=False))
-    assert "flash_hacc" not in dict(cli._kernel_requests(entries, [], all_archs=True))
+    assert "torch_ln" not in dict(cli._kernel_requests(entries, ["120"], all_archs=False))
+    assert "torch_ln" not in dict(cli._kernel_requests(entries, [], all_archs=True))
 
 
 def test_all_archs_only_includes_relevant_conditional_binaries(monkeypatch, capsys):
@@ -822,12 +822,12 @@ def test_all_archs_only_includes_relevant_conditional_binaries(monkeypatch, caps
 
     monkeypatch.setattr(kernels, "_host", lambda: "linux")
     monkeypatch.setattr(sys, "platform", "linux")
-    assert cli.main(["download", "clip-b16-openai", "--kernels-only", "--all-archs", "--dry-run"]) == 0
-    flash = [line for line in capsys.readouterr().out.splitlines() if line.startswith("flash_hacc@")]
-    assert flash
-    assert all(":sm_120:" in line for line in flash)
+    assert cli.main(["download", "da3mono-large", "--kernels-only", "--all-archs", "--dry-run"]) == 0
+    lines = [line for line in capsys.readouterr().out.splitlines() if line.startswith("torch_ln@")]
+    assert lines
+    assert all(":sm_120:" in line for line in lines)
     monkeypatch.setattr(kernels, "_host", lambda: "linux-aarch64")
-    assert cli.main(["download", "clip-b16-openai", "--kernels-only", "--all-archs", "--dry-run"]) == 0
-    flash = [line for line in capsys.readouterr().out.splitlines() if line.startswith("flash_hacc@")]
-    assert flash  # an sm_120 Arm GPU JIT-compiles the compute_87 PTX; the Jetson's sm_87 build is not for sm_120
-    assert all(":compute_87:" in line for line in flash)
+    assert cli.main(["download", "da3mono-large", "--kernels-only", "--all-archs", "--dry-run"]) == 0
+    lines = [line for line in capsys.readouterr().out.splitlines() if line.startswith("torch_ln@")]
+    assert lines  # an sm_120 Arm GPU JIT-compiles the compute_87 PTX; the Jetson's sm_87 build is not for sm_120
+    assert all(":compute_87:" in line for line in lines)
