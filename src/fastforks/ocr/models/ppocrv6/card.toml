@@ -1,7 +1,7 @@
 schema = 2
 name = "PP-OCRv6 (tiny / small / medium)"
-summary = "PP-OCRv6 (PaddleOCR 3.7, Baidu 2026): a DB text detector (PP-LCNetV4 backbone with a RepLK-FPN neck for tiny and small, a RepLK-PAN neck with IntraCL for medium) finds text lines of any orientation as quads; each line is cut out with a perspective warp and read by a CTC recogniser (PP-LCNetV4; small and medium with an SVTR attention neck) over 6 906 (tiny) or 18 710 (small, medium) characters. Inference as PaddleX's OCR pipeline without the document unwarping and the text-line orientation classifier. The Paddle graphs are exported re-parameterised, so the networks run as the exported operator list (`net.Program`). The portable `module()` is the detector with its normalisation."
-tier = "experimental"
+summary = "PP-OCRv6 (PaddleOCR 3.7, Baidu 2026): a DB text detector (PP-LCNetV4 backbone with a RepLK-FPN neck for tiny and small, a RepLK-PAN neck with IntraCL for medium) finds text lines of any orientation as quads; each line is cut out with a perspective warp and read by a CTC recogniser (PP-LCNetV4; small and medium with an SVTR attention neck) over 6 906 (tiny) or 18 710 (small, medium) characters. Inference as PaddleX's OCR pipeline without the document unwarping and the text-line orientation classifier. The Paddle graphs are exported re-parameterised, so the networks run as the exported operator list (`net.Program`). The portable `module()` is the detector with its normalisation. `ppocrv6-small` is the default reader of `ocr.scan` and `ocr.extract_tables`, `ppocrv6-medium` reads best; use one of the two for Japanese (tiny has no kana)."
+tier = "stable"
 outputs = ["boxes", "texts", "scores"]
 uses = ["bn_fold", "cuda_graphs", "liveness", "mlx_conv", "mlx_port", "paddle_params", "swin_sr"]
 limitations = [

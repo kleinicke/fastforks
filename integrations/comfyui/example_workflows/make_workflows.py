@@ -1414,7 +1414,7 @@ def w34_describe_photo() -> WF:
         text="a dress, a dog, a car, a pair of shoes",
         mode="zero_shot",
     )
-    ocr = g.add("FastforksOCR", 380, 940, size=(330, 200), image=(img, 0), model="ppocrv5-mobile")
+    ocr = g.add("FastforksOCR", 380, 940, size=(330, 200), image=(img, 0), model="ppocrv6-small")
     g.add("PreviewAny", 740, 0, size=(420, 200), source=(tag, 0), title="tags")
     g.add("PreviewAny", 740, 300, size=(420, 200), source=(cls, 0), title="classes")
     g.add("PreviewAny", 740, 560, size=(420, 200), source=(tq, 0), title="zero-shot choice")

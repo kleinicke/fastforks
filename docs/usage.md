@@ -144,7 +144,7 @@ people.keypoints, people.keypoint_scores  # [P, 17, 2] pixels of the input, [P, 
 flow.load("raft-large")("frame1.png", "frame2.png").flow  # [2, H, W]: dx, dy in pixels, frame 1 -> frame 2
 matting.load("birefnet-lite")("photo.jpg").alpha  # [H, W] in [0, 1]: 1 = foreground (background removal)
 edges.load("lineart")("photo.jpg").edges  # [H, W] in [0, 1]: 1 = line (ControlNet preprocessor)
-lines = ocr.load("ppocrv5-server")("receipt.jpg")
+lines = ocr.load("ppocrv6-small")("receipt.jpg")
 lines.texts, lines.boxes, lines.scores  # N strings in reading order, [N, 4, 2] quads in pixels, [N]
 vpr = retrieval.load("megaloc")
 d = [vpr(p).descriptor for p in paths]  # each [8448], unit norm; any image sizes
@@ -991,7 +991,7 @@ RTX 5060 Ti); on the CPU OpenCV's detector is faster (9.4 vs 15.3 ms).
 ```python
 from fastforks import ocr
 
-page = ocr.scan("receipt.jpg")  # BiRefNet lite finds the page, PP-LCNet turns it upright, PP-OCRv5 reads it
+page = ocr.scan("receipt.jpg")  # BiRefNet lite finds the page, PP-LCNet turns it upright, PP-OCRv6 reads it
 page.text, page.lines  # rows of text; per line text, score, quad (page pixels) and row
 page.image, page.quad, page.rotation  # [3, h, w] uint8 page; its corners in the photo; degrees turned
 page = ocr.scan("letter.jpg", dewarp="uvdoc", clean="binarize", codes=True)  # curved page, black on white, + codes
@@ -1006,8 +1006,8 @@ whole (`page_found` False). `dewarp` flattens curled or folded pages (UVDoc, MIT
 top to bottom, words left to right). Each step takes a model id, a loaded model or None (skip it). `ocr.scan_codes`
 and `codes=True` need tapirscan (`pip install "fastforks-core[codes]"` or `pip install tapirscan`; MIT OR Apache-2.0,
 wheels for Linux glibc, macOS and Windows x64); it runs on the CPU. On 16 synthetic 1280 x 960 photos of turned and
-tilted pages (RTX 5060 Ti): corner error 1.0 px on average, CER 0.01 % after `scan` vs 58 % for PP-OCRv5 on the
-photo, 98 ms per page (154 ms at a new page size), 634 MB peak GPU memory; `scan_codes` decodes 8 of 8 QR codes in
+tilted pages (RTX 5060 Ti): corner error 1.0 px on average, no wrong character after `scan` vs 51 % for PP-OCRv6 on
+the photo, 71 ms per page (75 ms at a new page size), 490 MB peak GPU memory; `scan_codes` decodes 8 of 8 QR codes in
 30 ms per photo. `save` creates missing folders and replaces an existing file; the PDF page is at most A4 and its text
 layer holds any Unicode text (CJK, emoji).
 

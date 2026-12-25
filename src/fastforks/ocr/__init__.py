@@ -1,12 +1,12 @@
 """Text recognition (OCR): `load(model_id)` returns a callable `OCRModel` producing an `OCRResult` per image.
 
-Detector + recogniser pipelines (PP-OCRv5: text lines of any orientation, Chinese / English / Japanese and more) and
-recognisers of single text-line crops (PARSeq: English).
+Detector + recogniser pipelines (PP-OCRv6 / v5: text lines of any orientation, Chinese / English / Japanese and more)
+and recognisers of single text-line crops (PARSeq: English).
 
 ```python
 from fastforks import ocr
 
-model = ocr.load("ppocrv5-server")
+model = ocr.load("ppocrv6-small")
 result = model("receipt.jpg")
 result.texts  # ["TOTAL", "12.50", ...], reading order (top to bottom, then left to right)
 result.boxes  # [N, 4, 2] float32 quads (x, y) in input pixels, clockwise from the top-left corner
