@@ -123,12 +123,12 @@ class Instances(NumpyOutputs):
             yield self[i]
 
     def cpu(self) -> Self:
-        """The instances on the host (same type); device tensors go through pinned staging buffers.
+        """The instances on the host (same type); device tensors go through pinned staging buffers, NumPy outputs stay.
 
         Faster than `.cpu()` on each field: pageable copies of full-image masks cost about 1 ms each. The returned
         tensors live in page-locked memory (released when they are freed).
         """
-        return self._moved(lambda t: to_host(t)[0])
+        return self._moved(lambda t: t if isinstance(t, np.ndarray) else to_host(t)[0])
 
     def to_list(self) -> list[dict[str, Any]]:
         """One dict per instance: `box` (list), `score`, `label` + `class_name`, `mask` ([H, W] tensor)."""

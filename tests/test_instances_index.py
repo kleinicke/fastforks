@@ -20,3 +20,9 @@ def test_scalar_indices_keep_the_instance_dimension():
     assert r[-1].scores.shape == (1,)
     assert len(r[r.scores > 0.4]) == 2
     assert len(r[torch.tensor([0, 2])]) == 2
+
+
+def test_cpu_keeps_numpy_outputs():
+    r = _inst().to("numpy")
+    assert r.cpu().boxes is r.boxes
+    assert _inst().cpu().boxes.shape == (3, 4)
