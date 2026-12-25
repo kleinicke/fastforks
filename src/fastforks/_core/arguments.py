@@ -8,6 +8,7 @@ import inspect
 from typing import TYPE_CHECKING, Any, ParamSpec, TypeVar
 
 from fastforks._core.errors import ArgumentError, UnknownOptionError
+from fastforks._core.lazy import fx_wrap_frees_frames
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -69,7 +70,8 @@ def typo_checked_load(fn: Callable[P, R]) -> Callable[P, R]:
         if err := _typo(fn, kwargs):
             raise err
         try:
-            return fn(*args, **kwargs)
+            with fx_wrap_frees_frames():
+                return fn(*args, **kwargs)
         except TypeError as e:
             if isinstance(e, ArgumentError):
                 raise

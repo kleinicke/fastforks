@@ -72,7 +72,7 @@ def _iter_proxy(proxy: fx.Proxy) -> Iterator[fx.Proxy]:
     caller = sys._getframe(1)
     inst = next(i for i in dis.get_instructions(caller.f_code) if i.offset >= caller.f_lasti)
     if inst.opname == "UNPACK_SEQUENCE":
-        return (proxy[k] for k in range(inst.argval))  # ty: ignore[invalid-argument-type] - as torch's
+        return (proxy[k] for k in range(inst.argval))  # ty: ignore[not-subscriptable]
     return proxy.tracer.iter(proxy)
 
 

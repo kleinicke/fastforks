@@ -345,69 +345,15 @@ def _results_to(out: object, device: torch.device) -> object:
     return out.to(device) if isinstance(out, StereoResult) else out
 
 
-def _import_dynamo() -> None:
-    """Import `torch._dynamo` on a short-lived thread the first time.
-
-    Its first import leaves a frame cycle (`torch.fx.wrap` keeps `inspect.currentframe()`); on the calling thread
-    that cycle pins the caller's frames, and so the model, until `gc.collect()`.
-    """
-    if "torch._dynamo" not in sys.modules:
-        t = threading.Thread(target=importlib.import_module, args=("torch._dynamo",))
-        t.start()
-        t.join()  # an import error is raised again by the caller's own import
-    _arm()
-
-
-def _arm() -> None:
-    while _AFTER_DYNAMO:
-        with contextlib.suppress(IndexError):  # another thread took the last one
-            _AFTER_DYNAMO.pop()()
-
-
-class _DynamoImported(importlib.abc.MetaPathFinder):
-    """Runs the waiting `_AFTER_DYNAMO` steps right after `torch._dynamo` is imported, by whoever imports it.
-
-    `torch.compile` imports it before it traces anything, so a caller's own `torch.compile` finds the eager wrappers
-    made; a process that never compiles never pays dynamo's ~1 s import.
-    """
-
-    def find_spec(self, name: str, path: Any, target: Any = None) -> Any:  # noqa: ANN401 - the finder protocol
-        if name != "torch._dynamo":
-            return None
-        with contextlib.suppress(ValueError):  # once
-            sys.meta_path.remove(self)
-        spec = importlib.machinery.PathFinder.find_spec(name, path, target)
-        if spec is not None and isinstance(spec.loader, importlib.machinery.SourceFileLoader):
-            run = spec.loader.exec_module
-
-            def exec_module(module: Any) -> None:  # noqa: ANN401 - the loader protocol
-                run(module)
-                _arm()
-
-            spec.loader.exec_module = exec_module  # ty: ignore[invalid-assignment] - this spec's own loader instance
-        return spec
-
-
-_AFTER_DYNAMO: list[Callable[[], None]] = []  # `torch.compiler.disable` wrappers still to make, once dynamo is imported
-if "torch._dynamo" not in sys.modules:
-    sys.meta_path.insert(0, _DynamoImported())
 _Fn = TypeVar("_Fn", bound="Callable[..., Any]")
 _Result = TypeVar("_Result")
-
-
-def _after_dynamo(arm: Callable[[], None]) -> None:
-    """Run `arm` now if `torch._dynamo` is imported, else right after its import (~1 s: eager processes skip it)."""
-    if "torch._dynamo" in sys.modules:
-        arm()
-    else:
-        _AFTER_DYNAMO.append(arm)
 
 
 def eager_in_compile(fn: _Fn) -> _Fn:
     """`fn`, run eagerly (untraced) when it is called inside a `torch.compile` trace.
 
     `torch.compiler.disable` imports `torch._dynamo`, so the disabled function is made only once dynamo is imported
-    (`_DynamoImported`), not at the import of the caller's module.
+    (~1 s, `after_import`), not at the import of the caller's module.
     """
     disabled: Callable[..., Any] | None = None
 
@@ -415,7 +361,7 @@ def eager_in_compile(fn: _Fn) -> _Fn:
         nonlocal disabled
         disabled = torch.compiler.disable(fn)
 
-    _after_dynamo(arm)
+    after_import("torch._dynamo", arm)
 
     @functools.wraps(fn)
     def call(*a: Any, **k: Any) -> Any:  # noqa: ANN401 - the wrapped function's own signature
@@ -430,7 +376,7 @@ def constant_in_compile(fn: _Fn) -> _Fn:
     The mark is an attribute set on `fn` itself, so it is set once `torch._dynamo` is imported (by any tracing caller),
     not at the import of the caller's module.
     """
-    _after_dynamo(lambda: torch.compiler.assume_constant_result(fn))
+    after_import("torch._dynamo", lambda: torch.compiler.assume_constant_result(fn))
     return fn
 
 
@@ -456,7 +402,7 @@ def _kernels_entry_points(runner: Runner) -> None:
             nonlocal disabled
             disabled = torch.compiler.disable(run)
 
-        _after_dynamo(arm)  # not imported at load: dynamo's first import costs ~1 s
+        after_import("torch._dynamo", arm)  # not imported at load: dynamo's first import costs ~1 s
 
         @functools.wraps(eager)
         def call(self: Any, *a: Any, **k: Any) -> Any:  # noqa: ANN401 - the runner's bound method
@@ -682,7 +628,6 @@ class Model:
         if self.backend.mode != "portable":
             msg = f"{self.variant.ref} ({self.backend.mode}): only the portable backend compiles (kernels are opaque)"
             raise BackendUnavailableError(msg)
-        _import_dynamo()
         from torch._dynamo.exc import TorchDynamoException  # noqa: PLC0415 - dynamo is slow to import
 
         with self._lock:  # no call runs during the swap; two compile() calls do not both wrap

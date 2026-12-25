@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import importlib
-import threading
 import types
 from contextlib import nullcontext
 from typing import TYPE_CHECKING, cast
@@ -24,18 +22,6 @@ from .params import Params
 
 if TYPE_CHECKING:
     from fastforks.stereo._runner import Context
-
-
-def _import_off_stack(name: str) -> None:
-    """Import `name` on a helper thread, off this stack.
-
-    torch.fx.wrap keeps the frames of `torch._dynamo.utils`' first import (and their callers), which a meta-device
-    factory call triggers lazily; run on this stack, they would hold the model (a local of the loader or the caller)
-    until gc runs.
-    """
-    t = threading.Thread(target=importlib.import_module, args=(name,))
-    t.start()
-    t.join()
 
 
 def _args(ctx: Context) -> types.SimpleNamespace:
@@ -62,8 +48,6 @@ def _net(ctx: Context) -> Monster:
         and ctx.user_weights is None
         and ctx.user_state is None
     )
-    if assign:
-        _import_off_stack("torch._dynamo.utils")
     with torch.device("meta") if assign else nullcontext():
         net = Monster(_args(ctx))
     state = ctx.state_dict(key="state_dict")

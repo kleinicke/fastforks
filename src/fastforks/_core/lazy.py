@@ -22,14 +22,16 @@ import contextlib
 import importlib
 import importlib.abc
 import importlib.machinery
+import inspect
 import sys
+import threading
 import types
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Generator
 
-__all__ = ["after_import", "import_torchvision", "imported", "lazy"]
+__all__ = ["after_import", "fx_wrap_frees_frames", "import_torchvision", "imported", "lazy"]
 
 
 class _Lazy(types.ModuleType):
@@ -94,15 +96,51 @@ def imported(name: str = "torch") -> types.ModuleType | None:
     return sys.modules.get(name)
 
 
-_AFTER: dict[str, list[Callable[[], None]]] = {}
+_currentframe = inspect.currentframe
+_wrap_frames: list[types.FrameType] = []
+_watching = 0  # nested and parallel `fx_wrap_frees_frames` blocks
+_watch_lock = threading.Lock()
+
+
+def _watched_currentframe() -> types.FrameType | None:
+    frame = sys._getframe(1)  # noqa: SLF001 - what `inspect.currentframe` returns
+    if _watching and frame.f_code.co_name == "wrap" and frame.f_globals.get("__name__") == "torch.fx._symbolic_trace":
+        _wrap_frames.append(frame)
+    return frame
+
+
+@contextlib.contextmanager
+def fx_wrap_frees_frames() -> Generator[None]:
+    """`torch.fx.wrap` calls in this block (torch's and torchvision's imports) leave no reference cycle.
+
+    Before torch 2.15 `wrap` keeps its own frame in a local. That cycle holds the locals of every caller until gc runs:
+    of the whole stack above a lazy import, with the model that is being loaded and its GPU memory.
+    """
+    global _watching  # noqa: PLW0603
+    with _watch_lock:
+        _watching += 1
+        inspect.currentframe = _watched_currentframe  # ty: ignore[invalid-assignment]
+    try:
+        yield
+    finally:
+        with _watch_lock:
+            _watching -= 1
+            if not _watching:
+                inspect.currentframe = _currentframe
+        while _wrap_frames:
+            with contextlib.suppress(IndexError, RuntimeError):  # another thread took it, or still runs it
+                _wrap_frames.pop().clear()
+
+
+# `torch._dynamo` is always here: it calls `torch.fx.wrap`, and a model call or `torch.compile` can import it
+_AFTER: dict[str, list[Callable[[], None]]] = {} if "torch._dynamo" in sys.modules else {"torch._dynamo": []}
 
 
 class _Imported(importlib.abc.MetaPathFinder):
     """Runs the waiting `_AFTER[name]` steps right after module `name` is imported, by whoever imports it."""
 
     def find_spec(self, name: str, path: Any, target: Any = None) -> Any:  # noqa: ANN401 - the finder protocol
-        steps = _AFTER.get(name)
-        if not steps:
+        if name not in _AFTER:
             return None
         spec = None
         for finder in sys.meta_path:  # the regular finders after this one: a blocking finder before it still blocks
@@ -116,7 +154,8 @@ class _Imported(importlib.abc.MetaPathFinder):
         run = spec.loader.exec_module
 
         def exec_module(module: Any) -> None:  # noqa: ANN401 - the loader protocol
-            run(module)
+            with fx_wrap_frees_frames():
+                run(module)
             for step in _AFTER.pop(name, ()):
                 step()
 
@@ -125,6 +164,7 @@ class _Imported(importlib.abc.MetaPathFinder):
 
 
 _FINDER = _Imported()
+sys.meta_path.insert(0, _FINDER)
 
 
 def after_import(name: str, step: Callable[[], None]) -> None:
