@@ -977,22 +977,3 @@ def test_grounding_dino_fusion(monkeypatch):
     ot = s.masked_fill(image_pad[:, None, :, None], float("-inf")).softmax(-2).mT @ split(net.values_vision_proj(x))
     for got, want, out in ((image, ov, net.out_vision_proj), (text, ot, net.out_text_proj)):
         torch.testing.assert_close(got.double(), out(want.transpose(1, 2).flatten(2)), atol=1e-2, rtol=1e-2)
-
-
-@pytest.mark.gpu
-def test_prepared_launch_matches_torch():
-    """A prepared launch (XFeat BatchNorm + ReLU) reuses its argument slots across tensors and keeps the rounding."""
-    if not torch.cuda.is_available():
-        pytest.skip("no CUDA")
-    mod = importlib.import_module("fastforks.kernels.keypoint_nms")
-    device = torch.device("cuda")
-    generator = torch.Generator(device=device).manual_seed(5)
-    fused = mod.BnRelu(device)
-    for channels, size in ((8, 12), (24, 20)):
-        x = torch.randn((2, channels, size, size), device=device, generator=generator)
-        mean = torch.randn(channels, device=device, generator=generator)
-        invstd = torch.rand(channels, device=device, generator=generator) + 0.5
-        expected = torch.relu((x - mean.view(-1, 1, 1)) * invstd.view(-1, 1, 1))
-        assert fused(x, mean, invstd)
-        assert torch.equal(x, expected)
-    assert not fused(torch.zeros((1, 8, 3, 3), device=device), mean[:8], invstd[:8])  # plane % 4

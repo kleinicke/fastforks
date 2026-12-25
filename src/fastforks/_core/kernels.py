@@ -602,10 +602,6 @@ class CubinModule:
         _check(status, f"cuFuncGetAttribute {kernel}")
         return v.value
 
-    def prepare(self, kernel: str) -> PreparedLaunch:
-        """A faster launcher of `kernel` for one owner (see `PreparedLaunch`)."""
-        return PreparedLaunch(self, kernel)
-
     def launch(
         self,
         kernel: str,
@@ -632,9 +628,8 @@ class CubinModule:
 class PreparedLaunch:
     """`CubinModule.launch` of one kernel with its parameter buffer allocated once.
 
-    For kernels launched many times per call. Not thread-safe (the buffer is shared): each owner, e.g. one model
-    running under its lock, prepares its own (`CubinModule.launch` keeps one per thread). Dynamic shared memory above
-    48 KB needs the kernel's attribute raised first (`CubinModule.launch` does it).
+    Not thread-safe (the buffer is shared): `CubinModule.launch` keeps one per thread, and raises the kernel's attribute
+    for dynamic shared memory above 48 KB.
 
     The buffer is passed whole (`CU_LAUNCH_PARAM_BUFFER_POINTER`), laid out with C's natural alignment, so a by-value
     struct spelled as its field codes (e.g. mvsanywhere's `MlpWeights`, 1890 floats) arrives contiguous.
