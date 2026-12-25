@@ -80,6 +80,15 @@ def test_noise_and_few_differences_stay_open() -> None:
     assert mpd.judge([1e-5] * 3 + [0.0] * 29, [0.0] * 32, None, share=True)["verdict"] == "not worse"
 
 
+def test_a_small_distance_must_be_proved_too() -> None:
+    old = [0.01 + 0.0001 * i for i in range(32)]
+    even, jumpy = [2 * x for x in old], [0.0125] * 28 + [0.12] * 4  # both farther by a ratio, both below 3 % on average
+    assert mpd.judge(even, old, own=1.0)["by"] == "distance"
+    assert mpd.judge(jumpy, [0.005] * 32, own=1.0)["verdict"] == "open"
+    assert mpd.judge([0.031] * 32, [0.01] * 32, own=1.0)["verdict"] == "worse"
+    assert mpd.judge([0.0] * 7, [0.0] * 7, own=1.0)["verdict"] == "open"  # too few inputs
+
+
 def test_the_cap_does_not_hide_garbage() -> None:
     """A few wild pixels: the capped distance is 1 % of the model's own error, the real one 10 times that error."""
     capped, raw = [0.01] * 32, [10.0] * 32

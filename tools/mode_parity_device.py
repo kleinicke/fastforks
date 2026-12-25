@@ -13,10 +13,10 @@ the geometric mean over the inputs of the kernels distance over the portable one
 the log ratios). For the ratio each value is capped at the model's own error E (its float32 distance to the ground
 truth), so that the sky of a depth map does not decide; the distance itself is not capped. Verdict per output:
 
-- `worse`: the ratio is proved above 1.25 and the distance is above 3 % of E; `farther` if E is unknown.
-- `not worse`: the upper bound of the ratio is below 1.5, or the distance is at most 3 % of E (or 0.1 % of the pixels,
-  labels or words). A mean absolute error changes by the distance at most, also if all of it is bias. A ranking
-  metric (AP) has no such bound.
+- `worse`: the ratio is proved above 1.25 and the mean distance above 3 % of E; `farther` if E is unknown.
+- `not worse`: the ratio is proved below 1.5, or the mean distance below 3 % of E (or 0.1 % of the pixels, labels or
+  words). A mean absolute error changes by the distance at most, also if all of it is bias. A ranking metric (AP) has
+  no such bound.
 - `open`: neither; the next N of the list is taken, which contains the inputs of the last one. Three looks at 99 % are
   wrong in up to 3 % of the cases.
 
@@ -176,6 +176,13 @@ def t99(df: int) -> float:
     return z + sum(x / df ** (i + 1) for i, x in enumerate(terms))
 
 
+def bounds(x: list[float]) -> tuple[float, float, float]:
+    """The mean and its lower and upper 99 % bounds (each one-sided); too few values prove nothing."""
+    mean = statistics.fmean(x)
+    half = t99(len(x) - 1) * statistics.stdev(x) / math.sqrt(len(x)) if len(x) >= MIN_IMAGES else math.inf
+    return mean, mean - half, mean + half
+
+
 def ratio(new: list[float | None], old: list[float | None]) -> tuple[float, float, float, int] | None:
     """Geometric mean of new / old over the inputs, its lower and upper 99 % bounds, and the number of inputs.
 
@@ -187,8 +194,8 @@ def ratio(new: list[float | None], old: list[float | None]) -> tuple[float, floa
         return None
     floor = 0.01 * (statistics.fmean(y for _, y in both) or statistics.fmean(x for x, _ in both))
     logs = [math.log((x + floor) / (y + floor)) for x, y in both]
-    mean, half = statistics.fmean(logs), t99(len(logs) - 1) * statistics.stdev(logs) / math.sqrt(len(logs))
-    return math.exp(mean), math.exp(mean - half), math.exp(mean + half), len(logs)
+    mean, low, high = map(math.exp, bounds(logs))
+    return mean, low, high, len(logs)
 
 
 def judge(
@@ -205,14 +212,18 @@ def judge(
     those of the new arm without the cap; `share`: a distance is the share that differs.
     """
     far = [x for x in raw or new if x is not None]
-    row: dict[str, Any] = {"mean": statistics.fmean(far) if far else None, "n": len(far)}
-    row["share"] = row["mean"] / own if far and own else None  # of the model's own error
+    mean, low, high = bounds(far) if far else (None, -math.inf, math.inf)
+    small = max(SMALL * (own or 0), SMALL_SHARE if share else 0)
+    row: dict[str, Any] = {"mean": mean, "n": len(far)}
+    row["share"], row["share_high"] = (mean / own, high / own) if far and own else (None, None)  # of the own error
     if r := ratio(new, old):
         row |= {"ratio": r[0], "low": r[1], "high": r[2]}
-    if far and (row["mean"] <= (SMALL_SHARE if share else 0) or (row["share"] is not None and row["share"] <= SMALL)):
+    if high <= small:
         return row | {"verdict": "not worse", "by": "distance"}
-    if r and r[1] > FARTHER:
-        return row | {"verdict": "farther" if own is None else "worse", "by": "ratio"}
+    if r and r[1] > FARTHER:  # farther than portable float16; does it matter?
+        return row | (
+            {"verdict": "farther" if own is None else "worse", "by": "ratio"} if low > small else {"verdict": "open"}
+        )
     return row | ({"verdict": "not worse", "by": "ratio"} if r and r[2] < NOT_WORSE else {"verdict": "open"})
 
 
@@ -248,7 +259,8 @@ def table(rows: Iterable[dict[str, Any]], base: dict[str, dict[str, Any]] | None
                 num(x / own if own and x is not None else x, "+.2%" if own else "+.1g")
                 for x in (v["bias"], v["bias16"])
             ]
-            cells = [row["ref"], name, str(v["n"]), num(v["mean"], ".3g"), num(own, ".3g"), num(v["share"], ".1%")]
+            cells = [row["ref"], name, str(v["n"]), num(v["mean"], ".3g"), num(own, ".3g")]
+            cells.append(f"{v['share']:.1%} (< {v['share_high']:.1%})" if v["share"] is not None else "")
             cells += [
                 " / ".join(bias),
                 num(v.get("ratio"), ".2f"),
