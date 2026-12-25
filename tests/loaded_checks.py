@@ -13,7 +13,6 @@ from torch import nn
 import family_smoke
 from fastforks._core.bench import bench_inputs
 from fastforks._core.errors import InputError
-from test_kernels_structure import held_modules
 
 MIB = 2**20
 # kernels models that hold more memory than the portable model right after the load, with the reason
@@ -25,6 +24,25 @@ HOLDS_MORE = {
 }
 _PORTABLE: dict[str, int] = {}  # ref -> bytes the portable model holds, measured earlier in this process
 _DEFAULTS = {model_id for _task, model_id in family_smoke.default_models()}
+
+
+def held_modules(obj: Any, depth: int = 3, seen: set[int] | None = None) -> list[nn.Module]:
+    """The modules an object holds, through attributes, lists, tuples and dicts."""
+    seen = set() if seen is None else seen
+    if id(obj) in seen or depth < 0:
+        return []
+    seen.add(id(obj))
+    if isinstance(obj, nn.Module):
+        return [obj]
+    if isinstance(obj, dict):
+        items = list(obj.values())
+    elif isinstance(obj, (list, tuple)):
+        items = list(obj)
+    elif hasattr(obj, "__dict__") and not isinstance(obj, (type, torch.Tensor)):
+        items = list(vars(obj).values())
+    else:
+        return []
+    return [m for v in items for m in held_modules(v, depth - 1, seen)]
 
 
 def _allocated() -> int:
