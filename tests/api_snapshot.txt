@@ -353,6 +353,7 @@ def fastforks.get_outputs() -> 'Outputs'
 def fastforks.interpolation._api.InterpolationModel.__call__(self, image1: 'ImageLike', image2: 'ImageLike', *, timestep: 'float' = 0.5) -> 'InterpolationResult'
 def fastforks.interpolation._api.InterpolationModel.interpolate_many(self, image1: 'ImageLike', image2: 'ImageLike', *, timesteps: 'Sequence[float]') -> 'list[InterpolationResult]'
 def fastforks.interpolation._api.InterpolationModel.module(self) -> 'torch.nn.Module'
+def fastforks.interpolation._api.InterpolationModel.video(self, frames: 'VideoLike', *, timesteps: 'Sequence[float]' = (0.5,)) -> 'Iterator[InterpolationResult]'
 def fastforks.interpolation._api.InterpolationResult.save(self, path: 'str | os.PathLike[str]') -> 'None'
 def fastforks.interpolation.list_models(filter: 'str | Sequence[str]' = '*', *, exclude_filters: 'str | Sequence[str]' = (), commercial: 'Commercial | None' = None, tier: 'Tier | None' = None, family: 'str | None' = None, runnable: 'bool | None' = None) -> 'list[str]'
 def fastforks.interpolation.load(model: 'str', *, mode: 'ModeArg' = 'auto', device: 'str | torch.device | None' = None, dtype: 'Dtype | torch.dtype | None' = None, weights: 'str | os.PathLike[str] | None' = None, **options: 'object') -> fastforks.interpolation._api.InterpolationModel

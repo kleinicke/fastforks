@@ -137,7 +137,7 @@
   upright: the maps and `intrinsics` are in the pixels of each photo. On five DTU scans the depth error is 4 to 45 %
   lower than after cutting all photos to one size.
 - Pi3X in kernels mode kept 580 MB of its weights in GPU memory after `del model`, for every load. Fixed, also for the
-  small tensors LineArt and LaMa kept.
+  small tensors LineArt and LaMa kept. SAM 3D Body frees its 2 GB at once instead of at the next garbage collection.
 - New: `generate_masks(image)` finds the objects of an image without a prompt, for SAM, SAM-HQ, MobileSAM, EfficientViT-SAM, SAM 2.1, EdgeTAM and SAM 3 (the original's automatic mask generator with its defaults, without crops).
 - SAM 3 and SAM 3.1 take clicks (`input_points`, `input_labels`) and `input_masks` on images and return the clicked object as SAM 2 does. `input_boxes` still finds every object like the one in the box. An embedded image takes 11 MB more memory.
 - Removed the 0.1.1 names that warned until 2026-12-15:

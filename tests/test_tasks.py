@@ -1072,7 +1072,7 @@ class Calibrated(MultiViewRunner):
 
     def __call__(self, images, intrinsics, cam_to_world, depth_range):  # noqa: ARG002 - the Runner signature
         far = depth_range[1] if depth_range is not None else torch.tensor(9.0)
-        d = (1 + images[:1, 0]) * cam_to_world[0, 0, 3]  # reference view first
+        d = (1 + images[:1, 0]) * (cam_to_world[0] - cam_to_world[1])[0, 3].abs()  # reference view first
         return {"depth": d, "mask": d < far, "range": torch.stack([far, far])[None]}
 
 
@@ -1125,7 +1125,7 @@ def test_multiview_calibrated(fake):
     r = m(_views(), intrinsics=k, cam_to_world=c2w, reference=[2, 0])
     assert r.views == (2, 0)
     assert r.depth is not None
-    torch.testing.assert_close(r.depth[:, 0, 0], torch.tensor([(1 + 30 / 255) * 3, (1 + 10 / 255) * 1]))
+    torch.testing.assert_close(r.depth[:, 0, 0], torch.tensor([(1 + 30 / 255) * 2, (1 + 10 / 255) * 1]))
     assert r.intrinsics is not None
     assert r.intrinsics.shape == (2, 3, 3)  # the given cameras of the predicted views
     assert r.cam_to_world is not None

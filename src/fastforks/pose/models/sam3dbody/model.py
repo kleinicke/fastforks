@@ -6,6 +6,7 @@ comes from the MHR body model (`mhr`).
 
 from __future__ import annotations
 
+import weakref
 from typing import TYPE_CHECKING
 
 import torch
@@ -82,8 +83,8 @@ class Portable(MeshRunner):
         mhr = self._make_mhr(ctx.state_dict(1, strip=""), ctx.device)
         self.backbone = backbone
         self.nets = (heads, backbone if isinstance(backbone, torch.nn.Module) else backbone.net)
-        encode = lambda x: self._encode(x)  # noqa: E731, PLW0108 - late bound: compile() swaps in a compiled `_encode`
-        self.estimator = Estimator(heads, encode, mhr, ctx.device, ctx.torch_dtype)
+        me = weakref.proxy(self)  # no reference cycle; late bound: compile() swaps in a compiled `_encode`
+        self.estimator = Estimator(heads, lambda x: me._encode(x), mhr, ctx.device, ctx.torch_dtype)  # noqa: PLW0108, SLF001
         self.faces = mhr.faces
         self.extra_shapes = mesh_shapes(mhr.base_shape.shape[0], mhr.offsets.shape[0])
 
