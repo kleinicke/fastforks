@@ -156,7 +156,9 @@ def dump_records(records: dict[str, dict]) -> None:
     sorted_builds = {tag: dict(sorted(hashes.items())) for tag, hashes in builds.items()}
     refs = {ref: _map_records(entry, strip) for ref, entry in records.items()}
     text = f'{{"builds": {{\n{table(sorted_builds)}\n}},\n"records": {{\n{table(refs)}\n}}}}\n'
-    RECORDS.write_text(text, encoding="utf-8", newline="\n")
+    tmp = RECORDS.with_suffix(".tmp")  # a run that is stopped here keeps the old file
+    tmp.write_text(text, encoding="utf-8", newline="\n")
+    tmp.replace(RECORDS)
 
 
 def load_all(tasks: tuple[str, ...]) -> dict[str, dict]:
