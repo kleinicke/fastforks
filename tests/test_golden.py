@@ -21,11 +21,13 @@ import datetime as dt
 import gc
 import hashlib
 import importlib.util
+import json
 import os
 import re
 import sys
 import warnings
 from pathlib import Path
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -68,7 +70,7 @@ from fastforks.promptable_segmentation._api import _normalised
 from synth import clip, clip_prompts, concepts, image, pair, prompt_kwargs, prompts, scene, size, texts
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
 FAMILIES = goldens.load_all(registry.TASKS)
 GOLDEN = {ref: e for fam in FAMILIES.values() for ref, e in fam["refs"].items()}
@@ -720,8 +722,16 @@ def _mean_p99(err: np.ndarray) -> tuple[float, float]:
     return float(err.mean()), float(np.percentile(err, 99))
 
 
-def _check(ref: str, mode: str, want: dict[str, np.ndarray], got: dict[str, torch.Tensor], what: str) -> np.ndarray:
-    """Assert `got` within the GPU tolerances of the golden; the error map of the primary output."""
+def _check(  # noqa: PLR0913, PLR0917 - internal
+    ref: str,
+    mode: str,
+    want: dict[str, np.ndarray],
+    got: dict[str, torch.Tensor],
+    what: str,
+    proved: Mapping[str, tuple[float, float]] = MappingProxyType({}),
+) -> np.ndarray:
+    """Assert `got` within the GPU tolerances of the golden, or within 1.1 x the errors with which these kernels are
+    `proved` not worse on real inputs (`goldens.proved`); the error map of the primary output."""
     if TASK[ref] == "detection":
         got = paired_detections(want, got)
     for k in want.keys() & got.keys() if "pairs" not in want else ():  # e.g. the same detections (not sparse counts)
@@ -736,8 +746,9 @@ def _check(ref: str, mode: str, want: dict[str, np.ndarray], got: dict[str, torc
         assert q["sure"] >= MIN_SURE, f"{what}{q['primary']}: the score mask keeps {q['sure']:.0%} of the points"
     for k, (mean, p99, bound_mean, bound_p99) in q["rows"].items():
         assert np.isfinite(bound_mean), f"{what}{k}: no `gpu_extra` row in golden.toml (mean {mean:.2g}, p99 {p99:.2g})"
-        assert mean < bound_mean, f"{what}{k}: mean |diff| {mean:.4f}"
-        assert p99 < bound_p99, f"{what}{k}: p99 |diff| {p99:.4f}"
+        proof = [1.1 * x for x in proved.get(k, (0.0, 0.0))]
+        assert mean < max(bound_mean, proof[0]), f"{what}{k}: mean |diff| {mean:.4f}"
+        assert p99 < max(bound_p99, proof[1]), f"{what}{k}: p99 |diff| {p99:.4f}"
     return q["err"]
 
 
@@ -757,8 +768,9 @@ def gpu_parity(
     assert bool(backend.kernels) == (mode == "kernels")
     assert kernels.fallbacks() == {}, "kernel libraries handed work to PyTorch"
     err = np.zeros(0)
+    proved = goldens.proved(ref, backend.kernels)
     for i, got in enumerate(calls):  # kernels on cudnn_hacc: the first call of the size, then every plan built
-        err = _check(ref, mode, want, got, f"call {i + 1}: ")
+        err = _check(ref, mode, want, got, f"call {i + 1}: ", proved)
     return err
 
 
@@ -1211,6 +1223,26 @@ def test_dump_writes_the_windows_record_next_to_the_linux_one(tmp_path, monkeypa
     assert goldens.load("fam") == store
     assert goldens.validated_records(store["validated"]["fam-a@1"]) == [linux, win]
     assert goldens.validated_records({"windows": win}) == [win]
+
+
+def test_a_proof_holds_for_its_kernel_builds_and_errors_only(tmp_path, monkeypatch):
+    """A model over a golden limit passes with the builds of its proof, up to 1.1 x the errors measured with it."""
+    monkeypatch.setattr(goldens, "PROOFS", tmp_path / "not_worse.json")
+    assert goldens.proved("fam-a@1", ["lib@abc:sm_120"]) == {}
+    proof = {"kernels": ["lib@abc:sm_120", "ln@1:sm_120"], "golden": {"depth": [0.5, 2.0]}}
+    goldens.PROOFS.write_text(json.dumps({"fam-a@1": proof}))
+    assert goldens.proved("fam-a@1", ["lib@abc:sm_120"]) == {"depth": (0.5, 2.0)}
+    for builds in ([], ["lib@new:sm_120"], ["lib@abc:sm_120", "other@1:sm_120"]):  # portable, rebuilt, one more
+        assert goldens.proved("fam-a@1", builds) == {}
+    ref = next(r for r in GOLDEN if TASK[r] == "depth")
+    rows = {"depth": (0.52, 2.1, 0.4, 1.0)}
+    monkeypatch.setattr(sys.modules[__name__], "gpu_errors", lambda *_: {"rows": rows, "err": np.zeros(1)})
+    _check(ref, "kernels", {}, {}, "", {"depth": (0.5, 2.0)})
+    with pytest.raises(AssertionError, match="mean"):
+        _check(ref, "kernels", {}, {}, "")
+    rows["depth"] = (0.52, 2.3, 0.4, 1.0)
+    with pytest.raises(AssertionError, match="p99"):
+        _check(ref, "kernels", {}, {}, "", {"depth": (0.5, 2.0)})
 
 
 def test_per_os_golden(tmp_path, monkeypatch):

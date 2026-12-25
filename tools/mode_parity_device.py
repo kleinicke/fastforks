@@ -3,9 +3,12 @@
     python tools/mode_parity_device.py REF 224x224 [--dtype float16] [--out rows.jsonl]
     python tools/mode_parity_device.py REF... --images 32 64 128 --references DIR --out rows.jsonl [--max-seconds 280]
     python tools/mode_parity_device.py --table rows.jsonl [--against older.jsonl]      # no GPU
+    python tools/mode_parity_device.py --accept rows.jsonl      # GPU; needs the goldens
 
 **`--images N...`: is a model worse?** For models over a limit of their golden (one picture cannot tell a worse model
-from an unlucky one), not for every merge. It decides about no test: it changes no golden, limit or validation record.
+from an unlucky one), not for every merge. A run changes no golden, limit or validation record. `--accept` writes the
+models that are `not worse` to `tools/golden/not_worse.json`: their golden then passes with exactly the kernel builds of
+the rows, up to 1.1 x the golden errors measured now. No other verdict is accepted.
 
 On N real inputs (tools/_real_inputs.py) every output of kernels and of portable float16 is compared with portable
 float32. The *distance* is the mean |difference|; for masks, labels and texts the share that differs. The *ratio* is
@@ -521,7 +524,13 @@ def _references(ref: str, n: int, folder: Path, *, fresh: bool) -> dict[str, Any
 def measure(ref: str, n: int, folder: Path, *, fresh: bool = False) -> dict[str, Any]:
     """The row of a model: the distances of kernels and portable float16 to float32 on every input."""
     refs = _references(ref, n, folder, fresh=fresh)
-    got, dtype, _ = _arm(ref, n, {"mode": "kernels"}, lambda model, _, r: maps(model, r))
+    builds: set[str] = set()
+
+    def each(model: Any, _: Item, r: Any) -> dict[str, np.ndarray]:  # noqa: ANN401
+        builds.update(model.backend.kernels)
+        return maps(model, r)
+
+    got, dtype, _ = _arm(ref, n, {"mode": "kernels"}, each)
     bad = lambda x: {k: int((~np.isfinite(v)).sum()) for k, v in x.items() if v.dtype.kind == "f"}  # noqa: E731
     fields: dict[str, dict[str, Any]] = {}
     for i in range(min(len(got), refs["n"])):
@@ -542,6 +551,7 @@ def measure(ref: str, n: int, folder: Path, *, fresh: bool = False) -> dict[str,
         "asked": n,
         "images": min(len(got), refs["n"]),
         "dtype": dtype,
+        "kernels": sorted(builds),
         "gpu": torch.cuda.get_device_name(),
         "commit": _commit(),
         "date": time.strftime("%Y-%m-%d"),
@@ -583,6 +593,53 @@ def many(a: argparse.Namespace) -> int:
     return int(any("error" not in rows[r] and judge_row(rows[r])[0] == "worse" for r in a.ref))
 
 
+def accept(path: str) -> int:
+    """`--accept`: a proof for every model over a golden limit whose rows (`REF`, `REF+option`) are all `not worse`."""
+    sys.path.insert(0, str(Path(__file__).parents[1] / "tests"))
+    import goldens  # noqa: PLC0415 - tests and goldens are needed by this command alone
+    import test_golden as tg  # noqa: PLC0415
+
+    proofs = json.loads(goldens.PROOFS.read_text(encoding="utf-8")) if goldens.PROOFS.is_file() else {}
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for row in _rows(path):
+        groups.setdefault(row["ref"].partition("+")[0].partition("@")[0], []).append(row)
+    for name, rows in groups.items():
+        ref = registry.resolve(_task(name), name)[1].ref
+        verdicts = ["error" if "error" in r else judge_row(r)[0] for r in rows]
+        proofs.pop(ref, None)
+        if set(verdicts) != {"not worse"}:
+            print(f"{ref}: {', '.join(verdicts)}, not accepted")
+            continue
+        want = tg.golden(ref)
+        opts = tg.options(ref, want)
+        calls, backend = tg.run(
+            ref, mode="kernels", device="cuda", opts=opts, want=want, built=tg.gpu_built(ref, "kernels")
+        )
+        proved = set.intersection(*(set(r["kernels"]) for r in rows))
+        if missing := set(backend.kernels) - proved:
+            print(f"{ref}: the rows were measured with other builds than {sorted(missing)}, not accepted")
+            continue
+        over: dict[str, list[float]] = {}
+        for got in calls:
+            for k, (mean, p99, limit, limit99) in tg.gpu_errors(ref, "kernels", tg.outputs(ref, want), got)[
+                "rows"
+            ].items():
+                if mean >= limit or p99 >= limit99:
+                    old = over.get(k, [0.0, 0.0])
+                    over[k] = [float(f"{max(x, y):.4g}") for x, y in zip(old, (mean, p99), strict=True)]
+        print(f"{ref}: accepted {over}" if over else f"{ref}: within its limits, needs no proof")
+        if over:
+            keep = ("ref", "images", "gpu", "commit", "date")
+            proofs[ref] = {
+                "kernels": sorted(backend.kernels),
+                "golden": over,
+                "runs": [{k: r[k] for k in keep} for r in rows],
+            }
+    text = ",\n".join(f"{json.dumps(k)}: {json.dumps(proofs[k])}" for k in sorted(proofs))
+    goldens.PROOFS.write_text(f"{{\n{text}\n}}\n", encoding="utf-8", newline="\n")
+    return 0
+
+
 def _rows(path: str) -> list[dict[str, Any]]:
     """The last row of every model."""
     return list({r["ref"]: r for r in map(json.loads, Path(path).read_text(encoding="utf-8").splitlines())}.values())
@@ -598,11 +655,14 @@ def main() -> None:
     ap.add_argument("--fresh", action="store_true")
     ap.add_argument("--max-seconds", type=float, default=1e9)
     ap.add_argument("--table", help="print the verdicts of a rows file")
+    ap.add_argument("--accept", metavar="ROWS", help="write the proofs of a rows file for the golden tests")
     ap.add_argument("--against", help="an older rows file as the reference arm of --table")
     a = ap.parse_args()
     if a.table:
         print(table(_rows(a.table), {r["ref"]: r for r in _rows(a.against)} if a.against else None))
         return
+    if a.accept:
+        sys.exit(accept(a.accept))
     if a.images:
         if not (a.references and a.out and a.ref):
             ap.error("--images needs models, --references and --out")
