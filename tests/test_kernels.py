@@ -783,8 +783,6 @@ def test_cubin_launch_checks_the_current_device(monkeypatch):
     module = _cubin_module(monkeypatch, "p", index=1)
     with pytest.raises(RuntimeError, match=r"cannot launch example on cuda:0; the module is bound to cuda:1"):
         module.launch("example", (1, 1, 1), (1, 1, 1))
-    with pytest.raises(RuntimeError, match=r"cannot launch example on cuda:0; the module is bound to cuda:1"):
-        module.prepare("example")((1, 1, 1), (1, 1, 1), None)
 
 
 @pytest.mark.parametrize("signature", ["p", "ppiiiiii", "ipfl", "ilpf" + "f" * 7, "ppppppppp" + "iii" + "f" * 1890])

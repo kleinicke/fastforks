@@ -218,6 +218,13 @@ def check_glibc(path: Path) -> None:
         sys.exit(f"{path}: requires glibc {need}; build with a --ccbin whose sysroot has glibc {most}")
 
 
+def check_no_home_path(path: Path) -> None:
+    """Exit if a binary names a home directory: a source path, or the run path in the `specs` of conda's gcc."""
+    found = re.search(rb"(?:/home/|/Users/|\\Users\\)[\x20-\x7e]+", path.read_bytes())
+    if found:
+        sys.exit(f"{path}: contains the build machine's path {found[0].decode()}")
+
+
 def host_toolchain(nvcc_build: str, ccbin: str, glibc_patch: bool, msvc: dict[str, str] | None) -> dict[str, str]:  # noqa: FBT001
     """The manifest's `[toolchain]` table (part of the build id)."""
     if msvc is not None:
@@ -422,6 +429,7 @@ def build_lib(
         tmp = files[target].with_suffix(".tmp")
         print(f"{name} {target} ...", flush=True)
         subprocess.run(nvcc_cmd(cuda, src_dir, cfg, target, tmp, ccbin, exports), check=True, env=env)
+        check_no_home_path(tmp)
         if ext == ".so" and not JETSON:
             check_glibc(tmp)
         tmp.replace(files[target])

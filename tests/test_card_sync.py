@@ -94,6 +94,16 @@ def test_kernel_glibc_floor_checks_linked_versions(tmp_path):
             stage_hf.check_glibc(lib)
 
 
+def test_binaries_with_a_home_directory_are_refused(tmp_path):
+    lib = tmp_path / "ops.so"
+    lib.write_bytes(b"\0/usr/lib\0ops.cu\0")
+    stage_hf.check_no_home_path(lib)
+    for path in (b"/home/me/gcc/lib", b"/Users/me/ops.metal", b"C:\\Users\\me\\ops.cu"):
+        lib.write_bytes(b"\0" + path + b"\0")
+        with pytest.raises(SystemExit, match="contains the build machine's path"):
+            stage_hf.check_no_home_path(lib)
+
+
 def test_stage_kernels_checks_all_platforms_before_copying(tmp_path, monkeypatch):
     import hashlib  # noqa: PLC0415
 

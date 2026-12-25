@@ -61,7 +61,7 @@ else:  # Python 3.10: fastforks-core depends on tomli there
 
 import gen_docs
 import goldens as store
-from build_kernels import check_glibc
+from build_kernels import check_glibc, check_no_home_path
 from fastforks._core import licences, registry
 from fastforks._core.errors import WeightsError
 from fastforks._core.files import MIRROR_URL, WEIGHTS_REPO_URL, FileSpec, locate, sha256_of
@@ -112,6 +112,7 @@ def stage_kernels(srcs: list[Path], out: Path) -> list[str]:
             if src is None:
                 missing.append(str(name))
             else:
+                check_no_home_path(src)
                 if manifest.name in {"manifest.toml", "manifest.compat.toml"} and name.suffix == ".so":
                     check_glibc(src)
                 copies.append((src, out / name))
