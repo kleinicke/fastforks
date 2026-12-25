@@ -6,7 +6,6 @@ networks with one.
 
 from __future__ import annotations
 
-import math
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -15,7 +14,7 @@ import torch
 from fastforks._core.kernels import cubin_library, linear
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
+    from collections.abc import Iterable
 
     from fastforks._core.kernels import CubinModule
 
@@ -104,34 +103,3 @@ def corr_lookup(  # noqa: PLR0913, PLR0917 - the kernels' own arguments
     """
     grid = (-(-w // 8), -(-h // 4), 1)
     k.launch(kernel, grid, (256, 1, 1), f1, *pyr, h, w, coords, out, ostride, scale, smem=CORR_TILE_SMEM)
-
-
-def single_level_lookup(
-    k: CubinModule, left: torch.Tensor, right: torch.Tensor
-) -> Callable[[torch.Tensor], torch.Tensor]:
-    """Bind the radius-four, 128-channel lookup for NeuFlow v2 and MegaFlow.
-
-    Keep one pixel grid per feature pair. Each refinement adds the current flow
-    directly in the kernel's XY layout. The tile and the warp lookup return the
-    same x-offset-major window layout.
-    """
-    a, b = (x.half().permute(0, 2, 3, 1).contiguous() for x in (left, right))
-    batch, h, w, channels = a.shape
-    if channels != 128 or a.shape != b.shape:  # noqa: PLR2004 - fixed kernel operands
-        msg = "Single-level lookup requires matching 128-channel features"
-        raise ValueError(msg)
-    side = 9 * 9
-    scale = 1 / math.sqrt(channels)
-    kernel = "corr_tile_c128_r4_l1"
-    ys = torch.arange(h, device=a.device, dtype=torch.float32)
-    xs = torch.arange(w, device=a.device, dtype=torch.float32)
-    grid = torch.stack((xs.expand(h, w), ys[:, None].expand(h, w)), -1)
-
-    def lookup(flow: torch.Tensor) -> torch.Tensor:
-        coords = (grid + flow.permute(0, 2, 3, 1)).contiguous()
-        out = a.new_empty((batch, h, w, side))
-        for i in range(batch):
-            corr_lookup(k, kernel, a[i], (b[i],), h, w, coords[i], out[i], side, scale)
-        return out.permute(0, 3, 1, 2)
-
-    return lookup

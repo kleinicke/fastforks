@@ -7,7 +7,7 @@ the ResNet CNN's features into 128-channel features, a global softmax correlatio
 
 float32 runs the upstream modules. The float16 path (`_Fast`): aggregator in pure fp16 with q / k LayerNorm + 2D
 RoPE fused as in the VGGT port (only the four layers the head reads are kept), head, CNN and update block in fp16
-channels-last, the global correlation as one fp32 SDPA call (values: the pixel grid centred on the image, so no
+channels-last, the global correlation as one fp32 attention (values: the pixel grid centred on the image, so no
 `[HW, HW]` matrix), the local correlation in pixel chunks (no `[HW, C, 81]` window tensor), the temporal attention
 of the update block as what it is on a pair (a length-1 sequence: `proj(v)`), no `torch.cuda.empty_cache()` per
 iteration. Kernels: the head-dim-64 flash kernel and the shared fast DINOv2, fused GEMMs and
@@ -29,8 +29,9 @@ from fastforks._core.checkpoint import check_fits, load_strict
 from fastforks._core.patch import override
 from fastforks._core.sampling import grid_sample
 from fastforks._core.upload import device_tensor
-from fastforks.flow._raft import coords_grid, fuse_convnext
+from fastforks.flow._raft import convnext_mlp, coords_grid, fuse_convnext, kernel_flow_lookup
 from fastforks.flow._runner import Forward, Runner
+from fastforks.kernels import gmflow_match
 from fastforks.shared import mlx_wrap
 from fastforks.shared.bn_fold import fold_batchnorms
 from fastforks.shared.cuda_graphs import TunablePairGraph
@@ -45,8 +46,8 @@ from .params import Params
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from fastforks._core.kernels import CubinModule
     from fastforks.flow._runner import Context
+    from fastforks.kernels.dpt_fused import DptFused
 
 PATCH = 14  # fixed: the ViT patch size
 WIDTH = 952  # fixed: upstream `fix_width`, the aggregator's trained input width
@@ -81,19 +82,23 @@ def _pos_embed(self: nn.Module, x: torch.Tensor, W: int, H: int, ratio: float = 
     return x + pe.permute(2, 0, 1)[None].to(x.dtype)
 
 
-def global_flow(f0: torch.Tensor, f1: torch.Tensor) -> torch.Tensor:
-    """Upstream `global_correlation_softmax` as one fp32 SDPA call: softmax(f0 f1^T / sqrt(C)) (grid - centre).
+def _attend(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
+    """`softmax(q k^T / sqrt(C)) v` as one fp32 SDPA call, the two values padded to 8 channels."""
+    return F.scaled_dot_product_attention(q.float()[:, None], k.float()[:, None], F.pad(v, (0, 6))[:, None])[
+        :, 0, :, :2
+    ]
+
+
+def global_flow(f0: torch.Tensor, f1: torch.Tensor, attend: Callable[..., torch.Tensor] = _attend) -> torch.Tensor:
+    """Upstream `global_correlation_softmax`: `softmax(f0 f1^T / sqrt(C)) (grid - centre)`.
 
     The values are the pixel grid minus the image centre (softmax rows sum to 1, so the centre cancels): smaller
-    magnitudes than upstream's grid, padded to 8 channels.
+    magnitudes than upstream's grid.
     """
     b, _, h, w = f0.shape
-    q = f0.flatten(2).transpose(1, 2).float()[:, None]
-    k = f1.flatten(2).transpose(1, 2).float()[:, None]
     g = coords_grid(1, h, w, f0.device)[0].flatten(1).t()  # [HW, 2]
     g = g - device_tensor([(w - 1) / 2, (h - 1) / 2], device=g.device)
-    v = F.pad(g, (0, 6))[None, None].expand(b, 1, -1, -1)
-    o = F.scaled_dot_product_attention(q, k, v)[:, 0, :, :2]  # default scale 1 / sqrt(C), as upstream
+    o = attend(f0.flatten(2).transpose(1, 2), f1.flatten(2).transpose(1, 2), g.expand(b, -1, -1))
     return (o - g).transpose(1, 2).reshape(b, 2, h, w)
 
 
@@ -125,14 +130,30 @@ def local_corr(f0: torch.Tensor, f1: torch.Tensor, flow: torch.Tensor) -> torch.
     return torch.cat(out, 1).view(b, h, w, -1).permute(0, 3, 1, 2)
 
 
+def _fold_attention(a: Any) -> nn.Linear:  # noqa: ANN401 - vendored attention
+    """`proj(v)`, the attention over a sequence of length 1, as one linear layer."""
+    c = a.proj.in_features
+    v, bias = (x.data[2 * c :].float() for x in (a.qkv.weight, a.qkv.bias))
+    w = a.proj.weight.data.float()
+    out = nn.Linear(c, c, device="meta")
+    out.weight, out.bias = nn.Parameter(w @ v), nn.Parameter(w @ bias + a.proj.bias.data)
+    return out.requires_grad_(requires_grad=False)
+
+
 def _temporal(blk: Any, x: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - vendored Block
-    """The update block's temporal-attention `Block` on a pair: a length-1 sequence, so the attention is `proj(v)`."""
-    a = blk.attn
-    c = x.shape[1]
+    """The update block's temporal-attention `Block` on a pair (`_fold_attention`)."""
     t = x.permute(0, 2, 3, 1)  # NHWC (a view of a channels-last tensor)
-    t = t + a.proj(F.linear(blk.norm1(t), a.qkv.weight[2 * c :], a.qkv.bias[2 * c :]))
+    t = t + blk.attn(blk.norm1(t))
     t = t + blk.mlp(blk.norm2(t))
     return t.permute(0, 3, 1, 2)
+
+
+def _temporal_fused(blk: Any, x: torch.Tensor, *, gemms: DptFused) -> torch.Tensor:  # noqa: ANN401 - vendored Block
+    """`_temporal` in three GEMMs."""
+    t = x.permute(0, 2, 3, 1)
+    y = blk.norm1(t).flatten(0, 2)
+    t = gemms.gemm(y, blk.attn.weight, blk.attn.bias, res=t.reshape(y.shape)).view(t.shape)
+    return convnext_mlp(gemms, t.permute(0, 3, 1, 2), blk.norm2(t), blk.mlp.fc1, blk.mlp.fc2)
 
 
 class _Fast(TunablePairGraph, RotaryViT, Runner):
@@ -141,6 +162,7 @@ class _Fast(TunablePairGraph, RotaryViT, Runner):
     dtypes = ("float32", "float16")
     Params = Params
     dinov2 = "patch_embed"
+    attend: Callable[..., torch.Tensor] = staticmethod(_attend)
 
     def __init__(self, ctx: Context) -> None:
         """Build the network; for float16 convert it."""
@@ -164,6 +186,9 @@ class _Fast(TunablePairGraph, RotaryViT, Runner):
         self.lookup: Callable[..., torch.Tensor] | None = None
         if not self.fp16:
             return
+        for block in u.temporal_attn_refine:
+            block.attn = _fold_attention(block.attn)
+        self.temporal: Callable[..., torch.Tensor] = _temporal
         net.half()
         for m in (net.flow_head, net.backbone, net.refine_proj, net.refine):
             m.to(memory_format=torch.channels_last)
@@ -203,10 +228,8 @@ class _Fast(TunablePairGraph, RotaryViT, Runner):
         # Channels-last flow: the encoder's output cat and the block inputs stay channels-last like the other operands
         # (an NCHW flow made every `cat` NCHW, and each block's depthwise conv copied its 384-channel input back).
         mf = u.encoder(flow.to(torch.float16, memory_format=torch.channels_last), corr)
-        inp = torch.cat([inp, mf], 1)
-        del mf
         for blk, ta in zip(u.refine, u.temporal_attn_refine, strict=True):
-            h = _temporal(ta, blk(torch.cat([h, inp], 1)))
+            h = self.temporal(ta, blk(torch.cat([h, inp, mf], 1)))
         return h, u.flow_head(h), 0.25 * u.mask(h) if last else None
 
     def fast(self, image1: torch.Tensor, image2: torch.Tensor, iters: int) -> torch.Tensor:
@@ -226,7 +249,7 @@ class _Fast(TunablePairGraph, RotaryViT, Runner):
         del xr, toks
         f0 = feats[:, 0]
         hf, wf = f0.shape[-2:]
-        flow = global_flow(f0, feats[:, 1])
+        flow = global_flow(f0, feats[:, 1], self.attend)
         h4, w4 = h // UP, w // UP
         flow = F.interpolate(flow, (h4, w4), mode="bilinear", align_corners=True)
         flow = flow * device_tensor([w4 / wf, h4 / hf], device=flow.device).view(1, 2, 1, 1)
@@ -275,24 +298,15 @@ class Portable(_Fast):
         return Forward(self.net, lambda _net, image1, image2: self.forward(image1, image2))
 
 
-def _kernel_lookup(k: CubinModule, f0: torch.Tensor, f1: torch.Tensor) -> Callable[[torch.Tensor], torch.Tensor]:
-    """The 9 x 9 correlation window computed on the fly by `raft_flow`'s lookup: O(HW) memory, no window tensor.
-
-    fp16 features, fp32 sums and bilinear weights (zero outside, as upstream's grid_sample); the window is written in
-    fp16 in the kernel's channel order (x offset major), which the transposed `convc1` input channels absorb.
-    """
-    from fastforks.kernels.raft_flow import single_level_lookup  # noqa: PLC0415 - kernels only
-
-    return single_level_lookup(k, f0, f1)
-
-
 class Kernels(RotaryKernels, _Fast):
-    """Flash attention + fast DINOv2, fused GEMMs and convs, on-the-fly correlation windows."""
+    """Flash attention + fast DINOv2, fused GEMMs and convs, the global matching in one pass, on-the-fly windows."""
+
+    attend = staticmethod(gmflow_match.expected_match)
 
     def __init__(self, ctx: Context) -> None:
         """Build the network, convert it and bind the kernels."""
         super().__init__(ctx)
-        from fastforks.kernels import cudnn_hacc, raft_flow  # noqa: PLC0415 - kernels only
+        from fastforks.kernels import cudnn_hacc  # noqa: PLC0415 - kernels only
         from fastforks.shared.cnn_kernels.raft import prepare_motion  # noqa: PLC0415
 
         net: Any = self.net
@@ -303,16 +317,16 @@ class Kernels(RotaryKernels, _Fast):
         cudnn_hacc.join_act(net.refine.flow_head)
         for block in net.refine.refine:
             fuse_convnext(block, self.rotary.dpt)
+        self.temporal = functools.partial(_temporal_fused, gemms=self.rotary.dpt)
         c1 = net.refine.encoder.convc1  # the kernel's window is x-offset major: transpose the input channels
         side = 2 * RADIUS + 1
         c1.weight.data = c1.weight.data.view(-1, side, side, 1, 1).transpose(1, 2).reshape(c1.weight.shape).contiguous()
         prepare_motion(net.refine.encoder)
         self.route_convs(net.flow_head, net.backbone, net.refine, net.refine_proj)
-        self.raft = raft_flow.load(ctx.device)
 
     def correlate(self, f0: torch.Tensor, f1: torch.Tensor) -> Callable[[torch.Tensor], torch.Tensor]:
         """The windows from the `raft_flow` lookup kernel."""
-        return _kernel_lookup(self.raft, f0, f1)
+        return kernel_flow_lookup(f0, f1)
 
     def module(self) -> torch.nn.Module:
         """No exportable module: kernel launches."""
