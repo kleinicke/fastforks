@@ -31,14 +31,14 @@ Objects named in a text: `mm-grounding-dino-*`, `llmdet-*`, `owlv2-*`. Cells: `c
 | [`detr-r101-coco`](#detr) | yes | 44.0 | 8.76, 9.0x ‡ | 326, 0.51x |
 | [`detr-r50-coco`](#detr) | yes | 43.6 | 7.00, 7.9x ‡ | 290, 0.54x |
 | [`dfine-l-coco`](#dfine) | yes | 54.2 | 4.54, 8.2x ‡ | 194, 0.59x |
-| [`dfine-l-obj2coco`](#dfine) | yes | – | – | – |
+| [`dfine-l-obj2coco`](#dfine) | yes | 56.1 | – | – |
 | [`dfine-m-coco`](#dfine) | yes | 52.0 | 3.47, 8.9x ‡ | 152, 0.59x |
-| [`dfine-m-obj2coco`](#dfine) | yes | – | – | – |
+| [`dfine-m-obj2coco`](#dfine) | yes | 55.9 | – | – |
 | [`dfine-n-coco`](#dfine) | yes | 43.0 | 1.78, 13.7x ‡ | 98, 0.8x |
 | [`dfine-s-coco`](#dfine) | yes | 49.9 | 2.44, 10.5x ‡ | 130, 0.71x |
-| [`dfine-s-obj2coco`](#dfine) | yes | – | – | – |
+| [`dfine-s-obj2coco`](#dfine) | yes | 50.8 | – | – |
 | [`dfine-x-coco`](#dfine) | yes | 56.3 | 6.83, 6.6x ‡ | 280, 0.57x |
-| [`dfine-x-obj2coco`](#dfine) | yes | – | – | – |
+| [`dfine-x-obj2coco`](#dfine) | yes | 59.4 | – | – |
 | [`faster-rcnn-r50-fpn-3x-coco`](#rcnn) | yes | 41.6 | 13.3, 3.1x | 392, 0.55x |
 | [`grounding-dino-base`](#grounding_dino) | yes | 57.1 | 94.3, 2.4x ‡ | 1122, 0.36x |
 | [`grounding-dino-tiny`](#grounding_dino) | yes | 51.0 | 72.1, 2.8x ‡ | 926, 0.34x |
@@ -331,6 +331,10 @@ pycocotools COCOeval of the top 100 detections per image. Original = the origina
 | `dfine-m-coco` | COCO val2017, every 10th image, box mAP | 51.92 | 51.95 | 52.03 | 51.92 | 52.00 |  |
 | `dfine-l-coco` | COCO val2017, every 10th image, box mAP | 54.17 | 54.18 | 54.14 | 54.15 | 54.17 |  |
 | `dfine-x-coco` | COCO val2017, every 10th image, box mAP | 56.40 | 56.38 | 56.30 | 56.35 | 56.32 |  |
+| `dfine-s-obj2coco` | COCO val2017, every 10th image, box mAP |  |  | 50.78 |  | 50.79 |  |
+| `dfine-m-obj2coco` | COCO val2017, every 10th image, box mAP |  |  | 55.90 |  | 55.85 |  |
+| `dfine-l-obj2coco` | COCO val2017, every 10th image, box mAP |  |  | 56.04 |  | 56.13 |  |
+| `dfine-x-obj2coco` | COCO val2017, every 10th image, box mAP |  |  | 59.49 |  | 59.44 |  |
 | `deim-n-coco` | COCO val2017, every 10th image, box mAP | 44.38 | 44.37 | 44.40 | 44.36 | 44.38 |  |
 | `deim-s-coco` | COCO val2017, every 10th image, box mAP | 49.46 | 49.45 | 49.50 | 49.36 | 49.52 |  |
 | `deim-m-coco` | COCO val2017, every 10th image, box mAP | 52.38 | 52.43 | 52.43 | 52.38 | 52.43 |  |
@@ -341,7 +345,7 @@ pycocotools COCOeval of the top 100 detections per image. Original = the origina
 | `rtdetrv4-l-coco` | COCO val2017, every 10th image, box mAP |  |  | 55.25 | 55.28 | 55.29 |  |
 | `rtdetrv4-x-coco` | COCO val2017, every 10th image, box mAP |  |  | 57.83 | 57.87 | 57.86 |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 675d6e93 / a981ff86 / c0606f892, 2026-11-11 to 2026-11-30; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 44640884 / c0606f892, 2026-11-17 to 2026-11-30; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 675d6e93 / a981ff86 / c0606f892, 2026-11-11 to 2026-11-30.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 675d6e93 / a407daf6f / a981ff86 / c0606f892, 2026-11-11 to 2026-12-25; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 44640884 / c0606f892, 2026-11-17 to 2026-11-30; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 675d6e93 / a407daf6f / a981ff86 / c0606f892, 2026-11-11 to 2026-12-25.
 
 ### Parity
 
