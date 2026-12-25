@@ -10,19 +10,31 @@ call's outputs bit for bit. A model for which this fails must not carry `fp16` (
 
 from __future__ import annotations
 
+import contextlib
 import gc
 import hashlib
+import json
 import shutil
+import tomllib
+import urllib.request
+from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 import torch
 
 import test_golden as tg
+from convert_fp16 import convert, read, sha256
 from fastforks._core import registry
+from fastforks._core.errors import WeightsDownloadError
 from fastforks._core.files import locate
-from fastforks._core.registry import WEIGHTS_PATH_ENV
+from fastforks._core.registry import WEIGHTS_PATH_ENV as ENV
 from fp16_identity import compare, final_tensors, materialize, original_weights
 
+if TYPE_CHECKING:
+    from fastforks._core.cards import FileSpec
+
+REPOS = tomllib.loads((Path(__file__).parents[1] / "tools" / "fp16_repos.toml").read_text(encoding="utf-8"))
 WIRED = sorted(
     (v.ref, card.family, task)
     for task in registry.TASKS
@@ -44,6 +56,35 @@ def test_the_loader_serves_the_float16_copy_only_to_float16_cuda_networks():
 
 def test_some_card_is_wired():
     assert WIRED, "no card carries an fp16 copy: this file's GPU tests would pass without testing anything"
+
+
+def _float16_file(spec: FileSpec, family: str, tmp: Path) -> Path:
+    """The published float16 copy of `spec`: its header from the Hub and the tensors converted here, or a download.
+
+    The SHA-256 of the card proves that this is the published file. A download of every copy is 80 GB per mode.
+    """
+    half = spec.fp16
+    assert half is not None
+    assert half.url is not None
+    with contextlib.suppress(WeightsDownloadError):
+        return locate(half, group=family, env_var=ENV, allow_download=False)
+    recipe = REPOS.get(half.url.split("/")[4], {})
+    if "folded" not in recipe and spec.name.endswith(".safetensors"):
+        source, made, local = locate(spec, group=family, env_var=ENV), tmp / "converted", tmp / "published"
+        tables = recipe.get("cast_token_embeddings", False)
+        convert(source, made, tuple(recipe.get("keep", ())), cast_token_embeddings=tables)
+        with urllib.request.urlopen(half.url) as r:  # noqa: S310 - the card's https URL; closed after the header
+            raw = r.read(8)
+            raw += r.read(int.from_bytes(raw, "little"))
+        ours, data = read(made)
+        layout = {k: v["data_offsets"] for k, v in json.loads(raw[8:]).items() if k != "__metadata__"}
+        with local.open("wb") as f:
+            f.write(raw)
+            for k in sorted(layout, key=layout.__getitem__):
+                f.write(data[slice(*ours[k]["data_offsets"])] if k in ours else b"")
+        if sha256(local) == half.sha256:
+            return local
+    return locate(half, group=family, env_var=ENV)
 
 
 def _loaded(ref: str, mode: str, want: dict) -> tuple[dict[str, torch.Tensor], dict[str, torch.Tensor]]:
@@ -92,17 +133,17 @@ def test_float16_copy_is_bit_identical(ref, family, task, mode, tmp_path, monkey
         folder.mkdir()
         expected = []
         for i, spec in enumerate(variant.weights):
-            selected = spec
-            if i in indices:
+            half = i in indices
+            if half:
                 assert not spec.name.endswith((".json", ".txt", ".yml", ".yaml")), spec.name
                 assert spec.fp16 is not None
-                selected = spec.fp16
-            dest = folder / selected.name
+            dest = folder / (spec.fp16 if half else spec).name
             dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.symlink_to(locate(selected, group=family, env_var=WEIGHTS_PATH_ENV).resolve())
+            source = _float16_file(spec, family, tmp_path) if half else locate(spec, group=family, env_var=ENV)
+            dest.symlink_to(source.resolve())
             expected.append(dest.name)
         with monkeypatch.context() as mp:
-            mp.setenv(WEIGHTS_PATH_ENV, str(folder))
+            mp.setenv(ENV, str(folder))
             mp.setenv("FASTFORKS_CACHE", str(folder / "empty-cache"))
             mp.delenv("FASTFORKS_READ_CACHES", raising=False)
             mp.setenv("HF_HUB_CACHE", str(folder / "empty-hub"))

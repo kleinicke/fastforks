@@ -105,10 +105,12 @@
 - `compile()` of PARSeq compiles its network. Before, calls ran the eager code. On CUDA the default (a CUDA graph) stays faster.
 - RF-DETR (boxes, masks, joints) and LW-DETR decode positions in float32. In float16 they moved in steps of 0.94 px at 1080p and 1.9 px at 4K, visible as jitter in video.
 - DepthSplat, MVSplat and ReSplat: float64 `cam_to_world` far from the origin (UTM coordinates) keeps its precision, and on Apple GPUs the Gaussians are no longer shifted.
-- FlowFormer runs images larger than its training size in overlapping tiles, as its authors evaluate it. At 1080p the error on KITTI pairs falls from 20.2 to 3.6 px (Things) and from 5.4 to 2.3 px (Sintel), and a pair takes 604 instead of 710 ms.
+- FlowFormer runs images larger than its training size in overlapping tiles, as its authors evaluate it. On 200 KITTI pairs resized to 1080p the error falls from 20.6 to 3.9 px (Things) and from 4.1 to 2.5 px (Sintel), and a pair takes 604 instead of 710 ms.
 - LoopMap raised `ValueError: expected finite poses` when an attention score overflowed float16 in kernels mode. It now runs again in float32, like the other models.
 - Results of a text prompt (`CLIPSeg`, SAM 3) have `pred_masks`, the mask logits before the threshold: their sigmoid is CLIPSeg's heat map.
 - VGGT pads portrait photos to a square, as its authors' loader can: on five DTU scans the depth error falls by a third at 3:4 and by half at 9:16, and a call takes as long as for square photos (8 views at 3:4: 590 instead of 414 ms).
+- RF-DETR and LW-DETR decode boxes and joints in float32: they no longer snap to steps of a pixel in large images, and their mean error against the float32 network falls by about a third (rf-detr-n 0.076 -> 0.041 px, lw-detr-medium 0.117 -> 0.087 px in kernels mode).
+- SigLIP 2 text models keep their table of 256 000 words in host memory: encoding images takes 413 instead of 789 MB (b16) and 1260 instead of 1760 MB (l16); one new text takes 0.15 ms longer.
 - Removed the 0.1.1 names that warned until 2026-12-15:
   - `load(model, options={...})`: pass options as keywords, `load(model, iters=16)`; `load(..., labels=)` is
     `class_names=`.
