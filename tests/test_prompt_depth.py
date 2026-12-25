@@ -55,7 +55,7 @@ def test_a_prompt_without_a_measured_value_is_an_error_where_it_sets_the_scale(r
     card, variant = registry.resolve("depth", ref)
     m = object.__new__(depth.DepthModel)
     m._runner = importlib.import_module(f"fastforks.depth.models.{card.family}.model").Portable
-    m._device, m.variant = torch.device("cpu"), variant
+    m.device, m.variant = torch.device("cpu"), variant
     p = np.stack([sparse_prompt(), np.full((12, 18), np.nan, np.float32)])
     with pytest.raises(InputError, match="prompt_depth 1 has no measured value"):
         m._prompt(p, 2)

@@ -12,6 +12,7 @@ from PIL import Image
 
 from fastforks import multiview
 from fastforks._core.errors import InputError
+from fastforks._core.image import video_frames
 from fastforks._core.model import Backend
 from fastforks.multiview import _video
 
@@ -150,7 +151,7 @@ def test_video_scene_errors(tmp_path):
     (tmp_path / "clip.mp4").write_bytes(b"")
     with pytest.raises(InputError, match=r"ffmpeg -i clip\.mp4"):
         multiview.keyframes(tmp_path / "clip.mp4")
-    with pytest.raises(InputError, match=r"no \.png"):
+    with pytest.raises(InputError, match="has no frames"):
         multiview.keyframes(tmp_path)
     with pytest.raises(InputError, match="no frames"):
         multiview.keyframes([])
@@ -188,7 +189,7 @@ def test_frame_folder_in_natural_order(tmp_path):
     for t in range(12):
         Image.new("RGB", (8, 8)).save(tmp_path / f"frame_{t}.png")
     (tmp_path / "notes.txt").write_text("x")
-    names = [Path(p).name for p in _video._frames(tmp_path)]
+    names = [Path(p).name for p in video_frames(tmp_path)]
     assert names == [f"frame_{t}.png" for t in range(12)]
 
 

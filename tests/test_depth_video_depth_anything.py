@@ -130,7 +130,7 @@ def test_video_and_batch(monkeypatch: pytest.MonkeyPatch) -> None:
         m.video([])
     with pytest.raises(InputError, match="one size"):
         m.video([frames[0], frames[1][:8]])
-    with pytest.raises(InputError, match="sequence of frames"):
+    with pytest.raises(InputError, match="not a folder of frames"):
         m.video("clip.mp4")
     monkeypatch.setattr(_Frames, "video", False)
     with pytest.raises(InputError, match="image model"):
@@ -196,5 +196,5 @@ def test_clip_video_inputs_and_errors(monkeypatch: pytest.MonkeyPatch) -> None:
         m.video([])
     with pytest.raises(InputError, match="one size"):
         m.video([frames[0], frames[1], frames[2][:8]])
-    with pytest.raises(InputError, match="sequence of frames"):
+    with pytest.raises(InputError, match="not a folder of frames"):
         m.video("clip.mp4")

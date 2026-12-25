@@ -106,7 +106,9 @@ def _verify(  # noqa: PLR0913, PLR0917 - the matches and the estimators' argumen
         geometry = estimate_fundamental(points1, points2, **options)
     else:
         geometry = estimate_pose(points1, points2, k1, k2, **options)
-    return VerifiedMatches(points1, points2, scores, geometry.inliers, geometry)
+    # The estimators return tensors; the mask indexes the points, so it is of their kind.
+    inliers = arrays.convert(geometry.inliers, "numpy" if arrays.is_array(points1) else "torch")
+    return VerifiedMatches(points1, points2, scores, inliers, geometry)
 
 
 @dataclass(frozen=True)

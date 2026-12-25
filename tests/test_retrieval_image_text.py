@@ -12,7 +12,7 @@ import torch
 import fastforks
 from fastforks._core import registry
 from fastforks._core.errors import InputError
-from fastforks.retrieval import RetrievalModel, pairs, top_k
+from fastforks.retrieval import RetrievalModel, RetrievalResult, pairs, top_k
 from fastforks.retrieval._runner import Runner
 from fastforks.retrieval.models.image_text.common import crop_start
 from fastforks.retrieval.models.image_text.model import Portable
@@ -95,6 +95,7 @@ def _model(runner: Runner) -> RetrievalModel:
         def __init__(self) -> None:
             self._runner = runner
             self.variant = SimpleNamespace(ref="stub@1")
+            self.card = SimpleNamespace(task="retrieval")
 
         def _session(self, **_: object):
             return contextlib.nullcontext()
@@ -104,7 +105,7 @@ def _model(runner: Runner) -> RetrievalModel:
             return out
 
         def __call__(self, image):
-            return SimpleNamespace(descriptor=image.reshape(-1, 3))
+            return RetrievalResult(image.reshape(-1, 3), "stub@1", "portable")
 
     return Stub()
 
