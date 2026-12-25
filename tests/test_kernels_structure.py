@@ -10,7 +10,9 @@ of their GRUs, which one merged conv replaces, and AANet, DLNR, LAS2 and MonSter
 FS-S and ZoeDepth routed the convs left on cuDNN; the LayerNorms of the ViTs, GREAT-IGEV, BridgeDepth and NMRF are not
 overridden any more: `_core.torch_ops` swaps the function they call; the Linears came with `conv_ops.fuse_linears`, the
 BEiT blocks with their fused feed-forward; on 2026-12-24 30 models gained the transposed convs (`_deconv`) and Linears
-(`fused`) that left cuDNN and cuBLAS, S2M2 and LAS2 merged convs, MiDaS and ZoeDepth resize through `_core.torch_ops`):
+(`fused`) that left cuDNN and cuBLAS, S2M2 and LAS2 merged convs, MiDaS and ZoeDepth resize through `_core.torch_ops`;
+on 2026-12-25 the BatchNormAct2d of the IGEV types, Fast-ACVNet and MoCha joined their convs, MoCha lost the 12 gate
+convs that merged ones replace, and CFNet, GwcNet, CAS-GWCNet and PSMNet gained `BasicBlock`):
 the smallest variant of each family with a kernels backend plus `_VARIANTS`,
 loaded on CUDA and called once at its minimum input size (some passes run on the first call)."""
 
@@ -94,6 +96,7 @@ EXPECTED: dict[str, tuple[int, int, dict[str, int]]] = {
         692,
         195,
         {
+            "BasicBlock.forward": 25,
             "Conv2d.forward": 64,
             "Conv3d.forward": 60,
             "ConvTranspose3d._deconv": 12,
@@ -102,8 +105,9 @@ EXPECTED: dict[str, tuple[int, int, dict[str, int]]] = {
     ),
     "cfnet-sceneflow@1": (  # hourglass overrides now cover 4 Conv2d (50 -> 46), 2026-12-08
         666,
-        115,
+        188,
         {
+            "BasicBlock.forward": 5,
             "Conv2d.forward": 46,
             "Conv3d.forward": 70,
             "ConvTranspose2d._deconv": 4,
@@ -169,19 +173,19 @@ EXPECTED: dict[str, tuple[int, int, dict[str, int]]] = {
         },
     ),
     "fast-acvnet-generalization@1": (
-        496,
-        121,
+        448,
+        105,
         {
             "BasicConv.forward": 40,
             "BatchNorm2d.forward": 22,
             "BatchNorm3d.forward": 19,
-            "BatchNormAct2d.forward": 48,
             "Conv2d.forward": 79,
             "Conv3d.forward": 17,
             "ConvTranspose2d._deconv": 5,
             "ConvTranspose2d.forward": 5,
             "ConvTranspose3d._deconv": 4,
             "ConvTranspose3d.forward": 4,
+            "InvertedResidual.forward": 10,
         },
     ),
     "foundationstereo-vit-s@1": (
@@ -211,6 +215,7 @@ EXPECTED: dict[str, tuple[int, int, dict[str, int]]] = {
         477,
         134,
         {
+            "BasicBlock.forward": 25,
             "Conv2d.forward": 55,
             "Conv3d.forward": 30,
             "ConvTranspose3d._deconv": 6,
@@ -218,14 +223,13 @@ EXPECTED: dict[str, tuple[int, int, dict[str, int]]] = {
         },
     ),
     "great-igev-eth3d@1": (  # recorded on attempt/igevpp-max (new family overrides)
-        949,
-        113,
+        901,
+        97,
         {
             "BasicConv.forward": 27,
             "BasicConv_IN.forward": 15,
             "BatchNorm2d.forward": 40,
             "BatchNorm3d.forward": 20,
-            "BatchNormAct2d.forward": 48,
             "Conv2d.forward": 280,
             "Conv3d.forward": 17,
             "ConvTranspose2d._deconv": 7,
@@ -236,6 +240,7 @@ EXPECTED: dict[str, tuple[int, int, dict[str, int]]] = {
             "ExcitiveAttentionVolume.cost_volume": 1,
             "FeedForwardLayer.forward": 16,
             "InstanceNorm2d.forward": 19,
+            "InvertedResidual.forward": 10,
             "Linear.forward": 30,
             "Linear.fused": 30,
             "MultiBasicEncoder.forward": 1,
@@ -246,13 +251,12 @@ EXPECTED: dict[str, tuple[int, int, dict[str, int]]] = {
     ),
     "hitnet-eth3d@1": (166, 0, {"LevelInit.init_cost": 5, "LevelProp.tile_sad": 5, "Refinement.refine_sad": 3}),
     "igev-plusplus-eth3d@1": (  # recorded on attempt/igevpp-max
-        782,
-        113,
+        734,
+        97,
         {
             "BasicConv.forward": 78,
             "BasicConv_IN.forward": 7,
             "BatchNorm2d.forward": 33,
-            "BatchNormAct2d.forward": 48,
             "Conv2d.forward": 165,
             "Conv3d.forward": 42,
             "ConvTranspose2d._deconv": 7,
@@ -261,19 +265,19 @@ EXPECTED: dict[str, tuple[int, int, dict[str, int]]] = {
             "ConvTranspose3d.forward": 9,
             "FeatureAtt.forward": 18,
             "InstanceNorm2d.forward": 40,
+            "InvertedResidual.forward": 10,
             "MultiBasicEncoder.forward": 1,
             "ResidualBlock.forward": 14,
         },
     ),
     "igev-stereo-kitti12@1": (
-        573,
-        113,
+        525,
+        97,
         {
             "BasicConv.forward": 24,
             "BasicConv_IN.forward": 13,
             "BatchNorm2d.forward": 41,
             "BatchNorm3d.forward": 16,
-            "BatchNormAct2d.forward": 48,
             "Conv2d.forward": 130,
             "Conv3d.forward": 14,
             "ConvTranspose2d._deconv": 7,
@@ -281,6 +285,7 @@ EXPECTED: dict[str, tuple[int, int, dict[str, int]]] = {
             "ConvTranspose3d._deconv": 3,
             "ConvTranspose3d.forward": 3,
             "InstanceNorm2d.forward": 16,
+            "InvertedResidual.forward": 10,
             "MultiBasicEncoder.forward": 1,
             "ResidualBlock.forward": 14,
         },
@@ -356,21 +361,23 @@ EXPECTED: dict[str, tuple[int, int, dict[str, int]]] = {
         },
     ),
     "mocha-v1-sceneflow@1": (  # BasicConv 24 -> 53: feature.BasicConv (2-D) fused too (attempt/stereo-depth-speed)
-        1342,
-        68,
+        1330,
+        190,
         {
             "BasicConv.forward": 53,
             "BasicConv_IN.forward": 16,
             "BatchNorm2d.forward": 72,
             "BatchNorm3d.forward": 16,
-            "BatchNormAct2d.forward": 195,
-            "Conv2d.forward": 427,
+            "BatchNormAct2d.forward": 5,
+            "Conv2d.forward": 415,
             "Conv3d.forward": 17,
             "ConvTranspose2d._deconv": 15,
             "ConvTranspose2d.forward": 15,
             "ConvTranspose3d._deconv": 3,
             "ConvTranspose3d.forward": 3,
+            "EdgeResidual.forward": 12,
             "InstanceNorm2d.forward": 16,
+            "InvertedResidual.forward": 51,
             "MultiBasicEncoder.forward": 1,
             "ResidualBlock.forward": 14,
         },
@@ -436,6 +443,7 @@ EXPECTED: dict[str, tuple[int, int, dict[str, int]]] = {
         475,
         133,
         {
+            "BasicBlock.forward": 25,
             "Conv2d.forward": 61,
             "Conv3d.forward": 22,
             "ConvTranspose3d._deconv": 6,
@@ -492,14 +500,13 @@ EXPECTED: dict[str, tuple[int, int, dict[str, int]]] = {
         },
     ),
     "selective-igev-eth3d-finetune@1": (
-        598,
-        113,
+        550,
+        97,
         {
             "BasicConv.forward": 24,
             "BasicConv_IN.forward": 13,
             "BatchNorm2d.forward": 41,
             "BatchNorm3d.forward": 16,
-            "BatchNormAct2d.forward": 48,
             "Conv2d.forward": 142,
             "Conv3d.forward": 14,
             "ConvTranspose2d._deconv": 7,
@@ -507,6 +514,7 @@ EXPECTED: dict[str, tuple[int, int, dict[str, int]]] = {
             "ConvTranspose3d._deconv": 3,
             "ConvTranspose3d.forward": 3,
             "InstanceNorm2d.forward": 16,
+            "InvertedResidual.forward": 10,
             "MultiBasicEncoder.forward": 1,
             "ResidualBlock.forward": 14,
         },
