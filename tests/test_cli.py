@@ -826,8 +826,3 @@ def test_all_archs_only_includes_relevant_conditional_binaries(monkeypatch, caps
     lines = [line for line in capsys.readouterr().out.splitlines() if line.startswith("torch_ln@")]
     assert lines
     assert all(":sm_120:" in line for line in lines)
-    monkeypatch.setattr(kernels, "_host", lambda: "linux-aarch64")
-    assert cli.main(["download", "da3mono-large", "--kernels-only", "--all-archs", "--dry-run"]) == 0
-    lines = [line for line in capsys.readouterr().out.splitlines() if line.startswith("torch_ln@")]
-    assert lines  # an sm_120 Arm GPU JIT-compiles the compute_87 PTX; the Jetson's sm_87 build is not for sm_120
-    assert all(":compute_87:" in line for line in lines)

@@ -9,7 +9,7 @@ other hardware, how to check your setup, and how to measure your GPU and send us
 `portable` is plain PyTorch and runs wherever PyTorch runs (CPU, any CUDA GPU, MPS). `kernels` adds our CUDA kernels.
 It needs all of the following:
 
-- Linux on x86-64 with glibc 2.28 or newer, Windows x64, or Jetson Orin with its own aarch64 builds.
+- Linux on x86-64 with glibc 2.28 or newer, or Windows x64.
 - An NVIDIA GPU with tensor cores: compute capability 7.5 (T4, RTX 20) or newer.
 - On x86-64 Linux, driver 525 or newer (CUDA 12.x): every kernel library has a CUDA 12.8 build. From driver 580 on
   (CUDA 13.x) some libraries load a CUDA 13.0 build instead, mostly 0-2 % faster per model (HITNet 13 %). This follows NVIDIA's
@@ -18,11 +18,10 @@ It needs all of the following:
   older than a library's toolkit; one that rejects a library puts the model on `portable` (`auto`) or raises (`kernels`),
   and `fastforks doctor` lists such models. PTX needs a driver as new as the toolkit (12.8 or 13.0). The CUDA version of
   the installed PyTorch wheel is a separate requirement.
-- On Jetson Orin, use the JetPack 6 builds (CUDA 12.6, cuDNN 9.3). To build locally, run
-  `python tools/build_kernels.py --cuda-home /usr/local/cuda` on the board. The aarch64 builds also carry
-  compute_87 PTX, which the driver of a newer aarch64 GPU (Jetson Thor, DGX Spark, GH200) compiles on the first load;
-  built but not tested on such a board. Older Jetsons (Xavier, Nano, TX2) ship Python and PyTorch versions too old
-  for FastForks.
+- Version 0.5.1 has no kernel builds for Jetson and other Arm boards: models run in `portable` there. Version 0.5.0 has
+  builds for JetPack 6 (CUDA 12.6, cuDNN 9.3). To build them yourself, run
+  `python tools/build_kernels.py --cuda-home /usr/local/cuda` on the board (not tested for 0.5.1). Older Jetsons
+  (Xavier, Nano, TX2) ship Python and PyTorch versions too old for FastForks.
 - On Windows, a driver that supports CUDA 13.0 for the Windows-specific builds (the DLLs and the MVSAnywhere cubin).
   These builds have no Windows CUDA 12.8 variants. OS-independent cubins follow the Linux rule above.
   See [CUDA kernels on Windows](plans/windows-kernels.md).
@@ -42,12 +41,12 @@ otherwise the PTX, which the driver compiles on the first load.
 | 7.5 | RTX 20xx, T4 | sm_75 | T4: 616 of 624 models pass their check, median of 34 models 1.5x faster than `portable`; RTX 20xx: no |
 | 8.0 | A100, A30 | sm_80 | survey ([A100](devices/a100-sxm4-40gb.md)) |
 | 8.6 | RTX 30xx, A10, A40, RTX A6000 | sm_86 | survey ([A10](devices/a10-22gb.md)) |
-| 8.7 | Jetson Orin | sm_87 (aarch64) | survey ([Orin Nano Super](devices/jetson-orin-nano-super-8gb.md)) |
+| 8.7 | Jetson Orin | not in 0.5.1, `portable` only | survey of 0.5.0 ([Orin Nano Super](devices/jetson-orin-nano-super-8gb.md)) |
 | 8.9 | RTX 40xx, L4, L40S, RTX 6000 Ada | sm_89 | survey ([L4](devices/l4-22gb.md), [L40S](devices/l40s-44gb.md)) |
 | 9.0 | H100, H200 | sm_90 | H100: 70 of 72 models pass their check, median 1.6x faster than `portable` |
 | 10.0 | B200, GB200 (x86-64 hosts only) | sm_100 | B200: all 21 models pass their check, median of 16 models 1.4x faster than `portable` |
 | 10.3 | B300 | sm_100 | no |
-| 9.0, 11.0, 12.1 (aarch64) | GH200, Jetson Thor, DGX Spark | compute_87 PTX of the aarch64 builds, JIT on first load | no |
+| 9.0, 11.0, 12.1 (Arm hosts) | GH200, Jetson Thor, DGX Spark | not in 0.5.1, `portable` only | no |
 | 12.0 | RTX 50xx, RTX PRO 6000 Blackwell | sm_120 | yes (RTX 5060 Ti); survey ([RTX PRO 6000](devices/rtx-pro-6000-96gb.md)) |
 | 12.1 and newer minors | future 12.x GPUs | sm_120 | no |
 | newer majors | future GPUs | compute_80 PTX, JIT on first load | no |

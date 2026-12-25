@@ -309,8 +309,8 @@ def test_sass_runs_on_every_driver_of_its_cuda_major_version(monkeypatch, toolki
 
 def test_jetson_builds_need_their_toolkits_driver(monkeypatch):
     _patch_gpu(monkeypatch, (12, 2), (8, 7), machine="aarch64")
-    m = read_manifest(LIBS / "raft" / "manifest.aarch64.toml")
-    assert m.toolkit == (12, 6)
+    m = read_manifest(LIBS / "raft" / "manifest.toml")
+    m = dataclasses.replace(m, toolkit=(12, 6), system="linux-aarch64", files={"sm_87": m.files["sm_89"]}, compat=None)
     with pytest.raises(KernelUnavailableError, match=r"driver supports CUDA 12\.2, kernels need >= 12\.6"):
         kernels.device_target(m, torch.device("cuda", 0))
 

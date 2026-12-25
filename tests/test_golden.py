@@ -1066,7 +1066,18 @@ def _validation_manifest(lib: str, targets: tuple[str, ...]) -> kernels.KernelMa
 
 
 @pytest.mark.parametrize("machine", ["x86_64", "aarch64"])
-def test_linux_validation_distinguishes_desktop_and_jetson(monkeypatch, machine):
+def test_linux_validation_distinguishes_desktop_and_jetson(monkeypatch, tmp_path, machine):
+    """On a copy of a library with a build for both hosts."""
+    lib = tmp_path / "kernels" / "flow_upsample"
+    lib.mkdir(parents=True)
+    desktop = (Path(kernels.__file__).parents[1] / "kernels" / "flow_upsample" / "manifest.toml").read_text()
+    (lib / "manifest.toml").write_text(desktop)
+    orin_build = {"name": "flow_upsample", "build_id": "abc", "toolkit": "12.6", "kind": "cubin", "os": "linux-aarch64"}
+    files = f'[files]\nsm_87 = {{ name = "a.fatbin", sha256 = "{"0" * 64}", size = 1 }}\n'
+    (lib / "manifest.aarch64.toml").write_text(
+        "".join(f'{k} = "{v}"\n' for k, v in orin_build.items()) + 'url = "https://x/{lib}/{file}"\n' + files
+    )
+    monkeypatch.setattr(kernels, "__file__", str(tmp_path / "_core" / "kernels.py"))
     monkeypatch.setattr(kernels.sys, "platform", "linux")
     monkeypatch.setattr(kernels.platform, "machine", lambda: machine)
     orin = machine == "aarch64"
