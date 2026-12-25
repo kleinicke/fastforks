@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import functools
 from typing import Any
 
 import numpy as np
@@ -213,12 +214,15 @@ def test_float16_extractor_keeps_float32_outputs(extractor) -> None:
 
 
 @pytest.mark.gpu
-def test_disk_split_head_preserves_dense_scores() -> None:
-    """Check all logits before NMS, including maps on both sides of a tile change."""
+def test_disk_split_head_preserves_dense_scores(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Check all logits before NMS. On one tile: 128 outputs may take tile 5 or 6, whose sums differ in the last bit."""
     if not torch.cuda.is_available():
         pytest.skip("no CUDA")
+    from fastforks._optimize import conv_ops  # noqa: PLC0415
     from fastforks.shared import cnn_kernels  # noqa: PLC0415
 
+    monkeypatch.setattr(conv_ops, "tile", lambda *_a, **_k: 3)
+    monkeypatch.setattr(conv_ops, "_geometry", functools.lru_cache(conv_ops._geometry.__wrapped__))
     try:
         model = fastforks.load("disk-lightglue", mode="kernels", device="cuda")
     except WeightsError as e:

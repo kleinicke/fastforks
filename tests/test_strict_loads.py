@@ -37,6 +37,7 @@ def _ctx(sd: dict[str, torch.Tensor], **params: Any) -> SimpleNamespace:
         params=SimpleNamespace(**params),
         variant=SimpleNamespace(ref="tiny@1"),
         state_dict=lambda *_a, **_k: sd,
+        user_weights=None,
     )
 
 
