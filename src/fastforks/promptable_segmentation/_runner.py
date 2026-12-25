@@ -88,6 +88,7 @@ class Runner(core.Runner):
             `"text"` (concept models: `segment_concept`; with `"boxes"`: exemplar boxes too), or `"reference"`
             (in-context models: `segment_reference`).
         mask_size: `(h, w)` of the low-resolution masks (`predict` output and `masks` prompt).
+        prompt_batch: Most prompts per `predict` call (the core splits larger sets: the decoder's memory grows with it).
         low_res_clamp: If set, the returned `pred_masks` are clamped to `[-c, c]` after `upsample` has seen the
             unclamped logits (SAM 2: 32).
         video: The runner implements `track` (the model's `video`: video object tracking from frame-0 prompts).
@@ -99,6 +100,7 @@ class Runner(core.Runner):
     mask_resize_pixels: ClassVar[int] = _MASK_RESIZE_PIXELS
     prompts: ClassVar[frozenset[str]] = frozenset({"points", "boxes", "masks"})
     mask_size: ClassVar[tuple[int, int]] = (256, 256)
+    prompt_batch: ClassVar[int] = 32
     low_res_clamp: ClassVar[float | None] = None
     compiled_methods: ClassVar[tuple[str, ...]] = ("embed", "predict")
     text_video: bool = False

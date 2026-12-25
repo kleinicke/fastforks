@@ -424,15 +424,7 @@ class PromptableSegmentationModel(core.Model):
         if p == 0:  # an empty prompt batch (e.g. a detector found nothing): an empty result, no model run
             return self._no_masks(emb, multimask_output)
         with self._session():
-            out = self._runner.predict(
-                self._features(emb),
-                emb.image_size,
-                points=prompts.get("input_points"),
-                labels=prompts.get("input_labels"),
-                boxes=prompts.get("input_boxes"),
-                masks=prompts.get("input_masks"),
-                multimask=multimask_output,
-            )
+            out = self._predict(self._features(emb), emb.image_size, prompts, multimask=multimask_output)
             m = out["iou_scores"].shape[-1] if "iou_scores" in out and multimask_output else 1
             self._check_outputs(out, {"pred_masks": (p, m, *self._runner.mask_size), "iou_scores": (p, m)})
             low = arrays.float32(out["pred_masks"])
@@ -450,6 +442,22 @@ class PromptableSegmentationModel(core.Model):
         self,
         frames: VideoLike,
         *,
+    def _predict(
+        self, features: dict[str, Any], size: tuple[int, int], prompts: Mapping[str, Any], *, multimask: bool
+    ) -> dict[str, Any]:
+        """`Runner.predict` on even groups of at most `prompt_batch` prompts."""
+
+        def decode(part: slice) -> dict[str, Any]:
+            points, labels, boxes, masks = (None if (t := prompts.get(k)) is None else t[part] for k in _PROMPTS)
+            return self._runner.predict(
+                features, size, points=points, labels=labels, boxes=boxes, masks=masks, multimask=multimask
+            )
+
+        p = len(next(iter(prompts.values())))
+        groups = -(-p // self._runner.prompt_batch)
+        outs = self._steps(decode, (p, *size), -(-p // groups))
+        return outs[0] if len(outs) == 1 else {k: arrays.cat([o[k] for o in outs]) for k in outs[0]}
+
         prompts: Literal["spatial", "text"] = "spatial",
     ) -> VideoEmbeddings:
         """Encode a SAM 2, SAM 3 or SAM 3.1 clip once for repeated video prompts.

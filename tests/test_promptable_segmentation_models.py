@@ -346,3 +346,30 @@ def test_sam3_batched_embedding_geometry():
         single = model.get_image_embeddings(pixels)
         for key in ("fpn2", "text_geometry", "first_image"):
             torch.testing.assert_close(batched[i].features[key], single.features[key], atol=0, rtol=0)
+
+
+@pytest.mark.slow
+@pytest.mark.gpu
+@pytest.mark.model
+@pytest.mark.parametrize("ref", ["sam-vit-b", "sam-hq-vit-b", "sam2.1-hiera-tiny", "efficientvit-sam-l0"])
+def test_many_prompts_need_the_memory_of_one_group(ref: str) -> None:
+    """Prompts past `prompt_batch` add only their results to the peak, and get the masks they get in smaller calls."""
+    m = promptable_segmentation.load(ref, device="cuda")
+    size = m._runner.prompt_batch
+    xy = torch.rand((4 * size, 2), generator=torch.Generator().manual_seed(0)) * 150
+    boxes = torch.cat([xy, xy + 60], 1)
+    emb = m.get_image_embeddings(IMAGE)
+
+    def run(part: torch.Tensor) -> tuple[promptable_segmentation.PromptableSegmentationResult, int, int]:
+        m(emb, input_boxes=part)
+        torch.cuda.empty_cache()
+        torch.cuda.reset_peak_memory_stats()
+        base = torch.cuda.memory_allocated()
+        out = m(emb, input_boxes=part)
+        kept = sum(t.nbytes for t in (out.masks, out.iou_scores, out.pred_masks))
+        return out, torch.cuda.max_memory_allocated() - base, kept
+
+    first, one, _ = run(boxes[:size])
+    out, peak, kept = run(boxes)
+    assert torch.equal(out.masks[:size], first.masks)
+    assert peak < one + 4 * kept

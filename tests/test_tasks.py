@@ -464,7 +464,25 @@ def test_promptable_segmentation_bad_prompts(fake, kwargs, match):
         promptable_segmentation.load("fake", device="cpu")(np.zeros((8, 12, 3), np.uint8), **kwargs)
 
 
-def test_promptable_segmentation_points_must_be_pixels_in_the_image(fake):
+def test_promptable_segmentation_decodes_prompts_in_groups(fake, monkeypatch):
+    """Many prompts reach the runner in even groups of at most `prompt_batch`; the result is that of one call."""
+    fake("promptable_segmentation", Prompt, ["pred_masks", "iou_scores"], {})
+    m = promptable_segmentation.load("fake", device="cpu")
+    boxes = np.stack([[0, 0, x, 8] for x in np.linspace(1, 12, 33)]).astype(np.float32)
+    emb = m.get_image_embeddings(np.zeros((8, 12, 3), np.uint8))
+    sizes = []
+    predict = Prompt.predict
+    monkeypatch.setattr(Prompt, "predict", lambda *a, **k: sizes.append(len(k["boxes"])) or predict(*a, **k))
+    got = m(emb, input_boxes=boxes)
+    assert sizes == [17, 16]
+    monkeypatch.setattr(Prompt, "prompt_batch", 64)
+    want = m(emb, input_boxes=boxes)
+    assert sizes == [17, 16, 33]
+    for name in ("masks", "iou_scores", "pred_masks"):
+        torch.testing.assert_close(getattr(got, name), getattr(want, name), rtol=0, atol=0)
+
+
+def test_promptable_segmentation_points_must_be_pixels_in_the_image(fake, monkeypatch):
     """A point outside the image (x / y swapped) raises; padding points are exempt; 0..1 fractions warn."""
     fake("promptable_segmentation", Prompt, ["pred_masks", "iou_scores"], {})
     m = promptable_segmentation.load("fake", device="cpu")
