@@ -103,8 +103,9 @@ class Network(torch.nn.Module):
         coords = coords.gather(1, top[..., None].expand(-1, -1, 4))
         ref = _refine(coords, m.reference_point_embed.weight[: m.num_queries][None].expand(b, -1, -1))
         h = m.query_feat.weight[: m.num_queries][None].expand(b, -1, -1)
+        ref = ref.to(h.dtype)  # the network corrects the box that it sees: the last deltas are added to this one
         # `LwDetrDecoder.forward` with one box for all levels, without the norms of the layers nobody reads
-        box, pos = m.decoder.get_reference(ref.to(h.dtype), ratio)
+        box, pos = m.decoder.get_reference(ref, ratio)
         for layer in m.decoder.layers:
             h = layer(
                 h, position_embeddings=pos, reference_points=box, spatial_shapes_list=shapes, encoder_hidden_states=src

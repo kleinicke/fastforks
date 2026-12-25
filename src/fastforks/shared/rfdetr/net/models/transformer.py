@@ -1167,6 +1167,8 @@ class Transformer(nn.Module):
                     refpoint_embed = refpoint_embed_ts_subset
                 else:
                     refpoint_embed = torch.concat([refpoint_embed_ts_subset, refpoint_embed_subset], dim=-2)
+            # fastforks: the network corrects the box that it sees, so the last deltas are added to that rounded box
+            refpoint_embed = refpoint_embed.to(tgt.dtype).float()
 
             # Insert register tokens per group
             original_num_queries_per_group = None
