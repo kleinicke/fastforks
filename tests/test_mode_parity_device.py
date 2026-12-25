@@ -103,6 +103,9 @@ def test_model_verdict() -> None:
     row = {"ref": "m", "asked": 32, "images": 32, "fields": {"depth": field(1, 1), "points": field(3, 1)}}
     assert mpd.judge_row(row)[0] == "worse"
     assert mpd.judge_row(row, row)[0] == "not worse"  # against itself as the accepted state
+    alone = row | {"references": {"dtype": "float32"}}  # portable is float32 itself here: no ratio
+    assert mpd.judge_row(alone)[0] == "open"
+    assert "ratio" not in mpd.judge_row(alone)[1]["points"]
     assert mpd.judge_row({"ref": "m", "fields": {"depth": field(1, 1, nonfinite=1)}})[0] == "worse"
     lines = mpd.table([row, {"ref": "x", "error": "OutOfMemoryError"}]).splitlines()
     assert lines[2].startswith("| x |")

@@ -21,7 +21,8 @@ truth), so that the sky of a depth map does not decide; the distance itself is n
   wrong in up to 3 % of the cases.
 
 A model is `not worse` if every output is. `bias` is the mean signed difference, of kernels and of portable float16.
-The reference arm is portable float16, with `--against` the kernels rows of an older run. `REF+samurai` loads the model
+The reference arm is portable float16, with `--against` the kernels rows of an older run. A model that runs in float32
+has no such arm and no ratio; only its distance can decide. `REF+samurai` loads the model
 with that boolean option on.
 
 The float32 and float16 references are stored in DIR and used again (at most 32768 values per output and input, the
@@ -230,8 +231,9 @@ def judge(
 def judge_row(row: dict[str, Any], base: dict[str, Any] | None = None) -> tuple[str, dict[str, dict[str, Any]]]:
     """The verdict on a model (its worst output) and on every output; against portable float16, or the row `base`."""
     out = {}
+    control = row.get("references", {}).get("dtype") != "float32"
     for name, f in row["fields"].items():
-        old = f["portable"] if base is None else base["fields"].get(name, {}).get("kernels", [])
+        old = (f["portable"] if control else []) if base is None else base["fields"].get(name, {}).get("kernels", [])
         out[name] = judge(f["kernels"], old, f["own"], f.get("raw"), share=f.get("share", False))
         for k in ("bias", "bias16"):
             out[name][k] = statistics.fmean(x) if (x := [v for v in f.get(k, ()) if v is not None]) else None
