@@ -630,10 +630,8 @@ class Predictor:
         fn, kwargs = p.resample_logits
         if (
             resample
-            and self.cuda_kernels
+            and self._kernel_labels
             and p.dims != _2D
-            and p.regions is None
-            and p.n_labels <= 256  # noqa: PLR2004 - the resampling kernel emits uint8 labels
             and (
                 fn == "resample_torch_fornnunet" or (fn == "resample_data_or_seg_to_shape" and kwargs.get("order") == 1)
             )
@@ -697,11 +695,11 @@ class Predictor:
             if self._head is None:
                 scores = maps[c0 : c0 + chunk].float().div_(n)
             else:
-                weight, bias = self._head
                 if c0 % step == 0:
                     del projected  # before the next one
-                    projected = self._project(maps, weight[c0 : c0 + step])
-                scores = projected[c0 % step :][:chunk].float().div_(n).add_(bias[c0 : c0 + chunk].view(-1, 1, 1, 1))
+                    projected = self._project(maps, slice(c0, c0 + step))
+                bias = self._head[1][c0 : c0 + chunk]
+                scores = projected[c0 % step :][:chunk].float().div_(n).add_(bias.view(-1, 1, 1, 1))
             return _resample.resample(scores, shape, current, new, fn, kw)
 
         if self.plan.regions is not None:
@@ -788,28 +786,37 @@ class Predictor:
             memory_format=torch.channels_last_3d if self.channels_last else torch.preserve_format,
         )
 
+    @property
+    def _kernel_labels(self) -> bool:
+        """Whether `vol_norm.resize_labels_` picks the classes: the argmax of at most 256 on CUDA."""
+        return self.cuda_kernels and self.plan.regions is None and _labels_dtype(self.plan.n_labels) == torch.uint8
+
     @cached_property
     def _head(self) -> tuple[torch.Tensor, torch.Tensor] | None:
-        """Weight and bias of the layer still to run on the sums over the windows; `None`: these are the scores.
+        """Weight `[classes, channels]` and float32 bias of the layer still to run on the sums over the windows.
 
         The networks end in a linear layer, so it can as well run once per voxel on the summed decoder features of all
-        folds, side by side in the channels (nnU-Net 2.9's feature ring). Only where these are fewer than the classes.
+        folds, side by side in the channels (nnU-Net 2.9's feature ring). `None`: not fewer features than classes, the
+        sums are the scores.
         """
         heads = [net.head for net in self.nets if isinstance(net, UNet)]
         if len(heads) < max(1, len(self.nets)) or sum(h.in_channels for h in heads) >= self.plan.n_outputs:
             return None
         bias = torch.stack([cast("torch.Tensor", h.bias).float() for h in heads]).sum(0)
-        return torch.cat([h.weight for h in heads], 1), bias
+        return torch.cat([h.weight.flatten(1) for h in heads], 1), bias
 
-    def _project(self, maps: torch.Tensor, weight: torch.Tensor) -> torch.Tensor:
-        """The scores of `maps` `[channels, depth, H, W]` without the bias, which float16 would round a second time."""
-        if self.cuda_kernels:
-            from fastforks.kernels import cudnn_hacc  # noqa: PLC0415 - kernels mode only
+    def _project(self, maps: torch.Tensor, classes: slice = slice(None), n: torch.Tensor | None = None) -> torch.Tensor:
+        """`_head`'s scores of the sums `maps` `[channels, depth, H, W]`, rounded once.
 
-            # in 2D, the planes as the batch: 0.47 ms for 8 features, 118 classes and 6 x 320 x 320 voxels, not 1.24
-            planes, w = maps.transpose(0, 1), weight[..., 0]
-            return cudnn_hacc.conv_half_acc(planes, w, None, (0, 0), (1, 1), exact=True).transpose(0, 1)
-        return F.conv3d(maps[None].to(weight.dtype), weight)[0]
+        Without the bias, or with the weights `n` the scores are still to be divided by: a feature with the bias as its
+        weight. A matrix product: `conv3d` takes 3 to 8 times as long, with up to 290 MiB of workspace for a tile.
+        """
+        assert self._head is not None  # noqa: S101 - the callers' branch
+        weight, maps = self._head[0][classes], maps.movedim(0, -1)
+        if n is not None:
+            weight = torch.cat([weight, self._head[1][classes, None].to(weight.dtype)], 1)
+            maps = torch.cat([maps, n[..., None]], -1)
+        return (maps.to(weight.dtype) @ weight.T).movedim(-1, 0)
 
     def _accumulate(self, x: torch.Tensor) -> torch.Tensor:
         """Labels `[D, H, W]` of the padded data.
@@ -822,7 +829,7 @@ class Predictor:
         for start, scores, n in self._scores(x):
             depth = scores.shape[1]
             out = labels[start : start + depth]
-            if self.cuda_kernels and self.plan.regions is None and labels.dtype == torch.uint8:
+            if self._kernel_labels:
                 from fastforks.kernels import vol_norm  # noqa: PLC0415 - kernels mode only
 
                 vol_norm.resize_labels_(
@@ -836,14 +843,15 @@ class Predictor:
                     src_depth=depth,
                     dst_depth=depth,
                 )
-            elif bias is None:
-                out.copy_(self.decide(scores))
             else:
-                out.copy_(self.decide(scores.float().add_(bias.view(-1, 1, 1, 1) * n)))
+                out.copy_(self.decide(scores))
         return labels
 
     def _scores(self, x: torch.Tensor) -> Iterator[tuple[int, torch.Tensor, torch.Tensor]]:
-        """Yield the start, the scores of finished planes (without `_head`'s bias) and the weights to divide them by."""
+        """Yield the start, the scores of finished planes and the weights they are still to be divided by.
+
+        `_kernel_labels`: without `_head`'s bias, which the kernel adds in float32.
+        """
         if self._head is None:
             yield from self._slabs(x)
             return
@@ -851,7 +859,8 @@ class Predictor:
         for start, maps, n in self._slabs(x):
             for k in range(0, maps.shape[1], planes):
                 tile = slice(k, k + planes)
-                yield start + k, self._project(maps[:, tile], self._head[0]), n[tile]
+                scores = self._project(maps[:, tile], n=None if self._kernel_labels else n[tile])
+                yield start + k, scores, n[tile]
 
     def _slabs(self, x: torch.Tensor, *, whole: bool = False) -> Iterator[tuple[int, torch.Tensor, torch.Tensor]]:
         """Yield the start, the weighted sums over the windows and the sums of the weights of finished planes.

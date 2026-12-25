@@ -318,7 +318,7 @@ def test_sums_of_features_give_the_scores_of_the_volume(monkeypatch: pytest.Monk
     """20 classes, 8 features per fold: the heads run once on the features summed over the windows, tile by tile."""
     pred = _predictor(20, folds, step=0.5, batch=2, mirror_axes=(0, 2))
     assert pred._head is not None
-    assert pred._head[0].shape == (20, 8 * folds, 1, 1, 1)
+    assert pred._head[0].shape == (20, 8 * folds)
     assert _predictor(8 * folds, folds)._head is None  # not fewer than the classes
     monkeypatch.setattr(_nnunet, "_HEAD_TILE_BYTES", 5 * 2 * 20 * 21 * 16)
     x = torch.randn(1, 37, 21, 16)
@@ -326,12 +326,14 @@ def test_sums_of_features_give_the_scores_of_the_volume(monkeypatch: pytest.Monk
         want = _volume_scores(pred, x)
         labels = pred._accumulate(x)
         _, maps, n = next(pred._slabs(x, whole=True))
-        got = pred._project(maps, pred._head[0]) / n + pred._head[1].view(-1, 1, 1, 1)
+        got = pred._project(maps, n=n) / n
+        apart = pred._project(maps) / n + pred._head[1].view(-1, 1, 1, 1)
         grids = (29, 25, 19), (1.0,) * 3, (1.2,) * 3
         resampled = pred._decide_resampled(maps, n, *grids)
         expected = _on_scores(pred)._decide_resampled(want, torch.ones(()), *grids)
     inner = (slice(None), *(slice(3, -3),) * 3)  # away from the corners with float16's smallest weights
     torch.testing.assert_close(got[inner], want[inner], rtol=2e-3, atol=4e-3)
+    torch.testing.assert_close(apart[inner], want[inner], rtol=2e-3, atol=4e-3)
     assert (labels == want.argmax(0)).float().mean() > 0.99
     assert (resampled == expected).float().mean() > 0.99
 
