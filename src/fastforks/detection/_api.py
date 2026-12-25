@@ -169,24 +169,30 @@ class DetectionModel(core.Model):
         self,
         image: ImageLike,
         *,
-        tile_size: int = 400,
-        overlap: float = 0.05,
-        iou_threshold: float = 0.15,
+        tile_size: int | None = None,
+        overlap: float | None = None,
+        iou_threshold: float | None = None,
         score_threshold: float | None = None,
         text: str | Sequence[str] | None = None,
     ) -> DetectionResult:
         """Detect small objects across a large image, using overlapping tiles.
 
-        The defaults follow DeepForest's aerial survey settings. Each tile uses the normal resize
-        and detection limit. A class-wise NMS combines the results in full-image pixel coordinates.
+        Each tile uses the normal resize and detection limit. A class-wise NMS combines the results in full-image
+        pixel coordinates. A box that a tile border cuts is dropped if most of it lies in a box of its class from
+        another tile that has a better score or is whole. An object larger than the overlap can still come out in
+        parts: use larger tiles or more overlap for those. DeepForest keeps the settings and the plain NMS of its
+        survey tool.
         A single tile gives the same result as a normal call. Files are decoded once in host memory.
 
         Args:
             image: A single image, in any input format accepted by the detector.
-            tile_size: Window side in pixels. Shorter image sides are used as they are.
-            overlap: Fraction shared between adjacent windows, from 0 up to but excluding 1.
-                The last window on each axis aligns with the image edge and may overlap more.
-            iou_threshold: Suppress boxes of the same class above this intersection over union.
+            tile_size: Window side in pixels. Shorter image sides are used as they are. Default: the side (or the
+                shorter side) of the network input, so that tiles are not scaled (DeepForest: 400). Smaller tiles are
+                enlarged, which finds more tiny objects and cuts more of the large ones.
+            overlap: Fraction shared between adjacent windows, from 0 up to but excluding 1 (default 0.2; DeepForest:
+                0.05). The last window on each axis aligns with the image edge and may overlap more.
+            iou_threshold: Suppress boxes of the same class above this intersection over union. Default: the
+                threshold of the model's own NMS, 0.6 for models without one (DeepForest: 0.15).
             score_threshold: Minimum class score applied to each tile.
             text: Class names for an open-vocabulary detector: a list, or one string split at its commas.
 
@@ -206,13 +212,25 @@ class DetectionModel(core.Model):
         options = (
             self.options if score_threshold is None else core.ReadOnlyDict(self.options, score_threshold=threshold)
         )
+        p, tile = self._runner.ctx.params, None
+
+        def default(names: tuple[str, ...], other: Any) -> Any:  # noqa: ANN401 - a card parameter
+            return next((getattr(p, k) for k in names if hasattr(p, k)), other)
+
+        if tile_size is None:
+            tile_size = default(("tile_size", "size", "resolution", "min_size", "resize_max"), 800)
+        if overlap is None:
+            overlap = default(("tile_overlap",), 0.2)
+        if iou_threshold is None:
+            iou_threshold = default(("tile_iou", "nms_iou", "box_nms"), 0.6)
         parts = []
         for left, top, crop in windows(image, tile_size, overlap, iou_threshold):
             x = to_rgb_batch(crop, self._device, keep_uint8=self._runner.uint8_input)
             self._check_size(x)
             result = self._detect(x, threshold, options, names)
             parts.append((left, top, result))
-        return merge(parts, float(iou_threshold))
+            tile = None if hasattr(p, "tile_iou") else (x.shape[-1], x.shape[-2])
+        return merge(parts, float(iou_threshold), tile)
 
     @core._typo_checked  # noqa: SLF001 - the same output conversion and device guards as a model call
     def detect_queries(

@@ -14,6 +14,21 @@ from fastforks.detection import DetectionModel, DetectionResult
 from fastforks.detection._tiles import merge, windows
 
 
+def _model(monkeypatch: pytest.MonkeyPatch, **params: float) -> DetectionModel:
+    """A detector without a network; tests replace `_detect`."""
+    model = object.__new__(DetectionModel)
+    ctx = SimpleNamespace(params=SimpleNamespace(**params))
+    monkeypatch.setattr(
+        model, "_runner", SimpleNamespace(open_vocabulary=True, uint8_input=True, ctx=ctx), raising=False
+    )
+    monkeypatch.setattr(model, "variant", SimpleNamespace(outputs=("boxes", "labels", "scores")), raising=False)
+    monkeypatch.setattr(model, "card", SimpleNamespace(task="detection", option_min={}, option_max={}), raising=False)
+    model.device = torch.device("cpu")
+    monkeypatch.setattr(model, "_min_size", 1, raising=False)
+    monkeypatch.setattr(model, "options", {}, raising=False)
+    return model
+
+
 @pytest.mark.parametrize("tensor", [False, True])
 def test_windows_cover_image_without_padding(tensor: bool) -> None:  # noqa: FBT001 - parametrized
     image = np.arange(10 * 17 * 3, dtype=np.uint8).reshape(10, 17, 3)
@@ -75,13 +90,7 @@ def test_merge_suppresses_only_same_class_and_preserves_input(host: bool) -> Non
 
 def test_tiled_call_preserves_query_names_and_options(monkeypatch: pytest.MonkeyPatch) -> None:
     pytest.importorskip("torchvision")
-    model = object.__new__(DetectionModel)
-    monkeypatch.setattr(model, "_runner", SimpleNamespace(open_vocabulary=True, uint8_input=True), raising=False)
-    monkeypatch.setattr(model, "variant", SimpleNamespace(outputs=("boxes", "labels", "scores")), raising=False)
-    monkeypatch.setattr(model, "card", SimpleNamespace(task="detection", option_min={}, option_max={}), raising=False)
-    model.device = torch.device("cpu")
-    monkeypatch.setattr(model, "_min_size", 1, raising=False)
-    monkeypatch.setattr(model, "options", {}, raising=False)
+    model = _model(monkeypatch)
     seen = []
 
     def detect(x, threshold, options, names):
@@ -107,3 +116,44 @@ def test_tiled_call_preserves_query_names_and_options(monkeypatch: pytest.Monkey
     monkeypatch.setattr(model, "variant", SimpleNamespace(outputs=("masks",)))
     with pytest.raises(InputError, match="box detectors only"):
         model.detect_tiled(image)
+
+
+def test_objects_on_tile_borders_are_found_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A detector that boxes what it sees of each object: the merged tiles give every object once and whole."""
+    pytest.importorskip("torchvision")
+    model = _model(monkeypatch, size=100, nms_iou=0.6)  # tiles of 100 px, 80 px apart
+    objects = [
+        (71, 10, 89, 30),  # the second tile sees the right half: IoU 0.5
+        (76, 40, 99, 60),  # the second tile sees most of it
+        (20, 70, 50, 95),
+        (30, 70, 60, 95),  # a neighbour that overlaps by an IoU of 0.5
+        (140, 74, 160, 92),  # the lower tiles see parts of these
+        (150, 78, 156, 90),  # and a small one in front of a large one, whole in both
+    ]
+    image = np.zeros((180, 180, 3), dtype=np.uint8)
+    for i, (x0, y0, x1, y1) in enumerate(objects):
+        image[y0:y1, x0:x1] |= 1 << i
+
+    def detect(x, _threshold, options, names):
+        boxes, scores = [], []
+        for i, (x0, y0, x1, y1) in enumerate(objects):
+            rows, cols = np.nonzero((x[0, 0].numpy() >> i) & 1)
+            if len(rows):
+                boxes.append([cols.min(), rows.min(), cols.max() + 1, rows.max() + 1])
+                scores.append(0.5 + 0.4 * len(rows) / ((x1 - x0) * (y1 - y0)) - 0.01 * i)
+        return DetectionResult(
+            boxes=torch.tensor(np.array(boxes, dtype=np.float32).reshape(-1, 4)),
+            scores=torch.tensor(scores),
+            labels=torch.zeros(len(scores), dtype=torch.int64),
+            masks=None,
+            class_names=("car",),
+            model="test",
+            backend=Backend("portable", "cpu", "float32"),
+            options=options,
+        )
+
+    monkeypatch.setattr(model, "_detect", detect)
+    out = model.detect_tiled(image)
+    assert sorted(map(tuple, out.boxes.tolist())) == sorted(objects)
+    host = arrays.convert(out, "numpy")
+    assert merge([(0, 0, host), (200, 0, host)], 0.6, (100, 100)).boxes.shape == (12, 4)

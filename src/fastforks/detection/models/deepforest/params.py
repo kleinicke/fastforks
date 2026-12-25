@@ -30,6 +30,9 @@ class Params(Arch):
     max_size: int  # longest edge cap
     topk_candidates: int  # candidates per level before NMS
     nms_iou: float  # per-class NMS IoU
+    tile_size: int  # `detect_tiled`: window side in pixels
+    tile_overlap: float  # `detect_tiled`: fraction adjacent windows share
+    tile_iou: float  # `detect_tiled`: NMS IoU over all windows
     score_threshold: float  # option: minimum class score
     max_detections: int  # option: detections per image
 
