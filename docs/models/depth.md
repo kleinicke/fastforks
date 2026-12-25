@@ -222,10 +222,10 @@ Aligned depth scores fit scale and shift by least squares, in disparity space fo
 | `da3-giant-1.1` | iBims-1, AbsRel / delta1 | 0.0318 / 0.9819 | 0.0317 / 0.9820 | 0.0318 / 0.9820 | 0.0318 / 0.9819 | 0.0318 / 0.9819 |  |
 | `da3-giant-1.1` | ETH3D two-view train left, AbsRel / delta1 | 0.0705 / 0.9416 | 0.0704 / 0.9415 | 0.0704 / 0.9415 | 0.0705 / 0.9416 | 0.0704 / 0.9420 | possibly in the training data |
 | `da3-giant-1.1` | Middlebury 2014 trainingH left, AbsRel / delta1 | 0.0284 / 0.9930 | 0.0284 / 0.9930 | 0.0284 / 0.9930 | 0.0284 / 0.9930 | 0.0284 / 0.9930 | possibly in the training data |
-| `da3nested-giant-large-1.1` | NYUv2 test, AbsRel / delta1 | 0.0387 / 0.9809 | 0.0387 / 0.9810 | 0.0387 / 0.9809 | 0.0387 / 0.9809 | 0.0387 / 0.9809 |  |
-| `da3nested-giant-large-1.1` | iBims-1, AbsRel / delta1 | 0.0320 / 0.9825 | 0.0320 / 0.9826 | 0.0320 / 0.9824 | 0.0320 / 0.9825 | 0.0320 / 0.9825 |  |
-| `da3nested-giant-large-1.1` | ETH3D two-view train left, AbsRel / delta1 | 0.0761 / 0.9361 | 0.0762 / 0.9346 | 0.0761 / 0.9362 |  | 0.0760 / 0.9362 | possibly in the training data |
-| `da3nested-giant-large-1.1` | Middlebury 2014 trainingH left, AbsRel / delta1 | 0.0298 / 0.9925 | 0.0299 / 0.9925 | 0.0298 / 0.9925 |  | 0.0298 / 0.9925 | possibly in the training data |
+| `da3nested-giant-large-1.1` | NYUv2 test, AbsRel / delta1 / AbsRel in metres | 0.0387 / 0.9809 / 0.0888 | 0.0387 / 0.9810 / 0.0888 | 0.0387 / 0.9809 / 0.0889 | 0.0387 / 0.9809 / 0.0888 | 0.0387 / 0.9809 / 0.0888 |  |
+| `da3nested-giant-large-1.1` | iBims-1, AbsRel / delta1 / AbsRel in metres | 0.0320 / 0.9825 / 0.0932 | 0.0320 / 0.9826 / 0.0930 | 0.0320 / 0.9824 / 0.0931 | 0.0320 / 0.9825 / 0.0932 | 0.0320 / 0.9825 / 0.0930 |  |
+| `da3nested-giant-large-1.1` | ETH3D two-view train left, AbsRel / delta1 / AbsRel in metres | 0.0761 / 0.9361 / 0.1938 | 0.0762 / 0.9346 / 0.1952 | 0.0761 / 0.9362 / 0.1937 |  | 0.0760 / 0.9362 / 0.1931 | possibly in the training data |
+| `da3nested-giant-large-1.1` | Middlebury 2014 trainingH left, AbsRel / delta1 / AbsRel in metres | 0.0298 / 0.9925 / 0.2283 | 0.0299 / 0.9925 / 0.2278 | 0.0298 / 0.9925 / 0.2285 |  | 0.0298 / 0.9925 / 0.2277 | possibly in the training data |
 
 Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 468fba10, 2026-11-05 to 2026-11-06; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 468fba10 / 6d3bab64, 2026-11-05 to 2026-11-17; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 468fba10, 2026-11-05 to 2026-11-06.
 
@@ -362,30 +362,30 @@ Aligned depth scores fit scale and shift by least squares, in disparity space fo
 | `depth-anything-v2-l` | iBims-1, AbsRel / delta1 | 0.0347 / 0.9851 | 0.0347 / 0.9851 | 0.0347 / 0.9851 | 0.0347 / 0.9851 | 0.0347 / 0.9851 |  |
 | `depth-anything-v2-l` | ETH3D two-view train left, AbsRel / delta1 | 0.0627 / 0.9513 | 0.0627 / 0.9513 | 0.0627 / 0.9512 |  | 0.0627 / 0.9513 | possibly in the training data |
 | `depth-anything-v2-l` | Middlebury 2014 trainingH left, AbsRel / delta1 | 0.0296 / 0.9961 | 0.0296 / 0.9961 | 0.0296 / 0.9961 |  | 0.0296 / 0.9961 | possibly in the training data |
-| `depth-anything-v2-metric-hypersim-s` | NYUv2 test, AbsRel / delta1 | 0.0643 / 0.9638 | 0.0643 / 0.9639 | 0.0643 / 0.9639 | 0.0643 / 0.9638 | 0.0643 / 0.9639 |  |
-| `depth-anything-v2-metric-hypersim-s` | iBims-1, AbsRel / delta1 | 0.0559 / 0.9700 | 0.0559 / 0.9701 | 0.0559 / 0.9700 | 0.0559 / 0.9700 | 0.0559 / 0.9700 |  |
-| `depth-anything-v2-metric-hypersim-s` | ETH3D two-view train left, AbsRel / delta1 | 0.1203 / 0.8637 | 0.1203 / 0.8637 | 0.1204 / 0.8636 |  | 0.1203 / 0.8637 | possibly in the training data |
-| `depth-anything-v2-metric-hypersim-s` | Middlebury 2014 trainingH left, AbsRel / delta1 | 0.0481 / 0.9861 | 0.0481 / 0.9861 | 0.0481 / 0.9861 |  | 0.0482 / 0.9860 | possibly in the training data |
-| `depth-anything-v2-metric-hypersim-b` | NYUv2 test, AbsRel / delta1 | 0.0549 / 0.9734 | 0.0549 / 0.9734 | 0.0549 / 0.9734 | 0.0549 / 0.9734 | 0.0549 / 0.9734 |  |
-| `depth-anything-v2-metric-hypersim-b` | iBims-1, AbsRel / delta1 | 0.0476 / 0.9792 | 0.0476 / 0.9792 | 0.0476 / 0.9792 | 0.0476 / 0.9792 | 0.0476 / 0.9792 |  |
-| `depth-anything-v2-metric-hypersim-b` | ETH3D two-view train left, AbsRel / delta1 | 0.0905 / 0.9235 | 0.0906 / 0.9238 | 0.0905 / 0.9235 |  | 0.0905 / 0.9235 | possibly in the training data |
-| `depth-anything-v2-metric-hypersim-b` | Middlebury 2014 trainingH left, AbsRel / delta1 | 0.0397 / 0.9938 | 0.0397 / 0.9938 | 0.0397 / 0.9938 |  | 0.0396 / 0.9939 | possibly in the training data |
-| `depth-anything-v2-metric-hypersim-l` | NYUv2 test, AbsRel / delta1 | 0.0491 / 0.9771 | 0.0490 / 0.9771 | 0.0491 / 0.9771 | 0.0491 / 0.9771 | 0.0491 / 0.9771 |  |
-| `depth-anything-v2-metric-hypersim-l` | iBims-1, AbsRel / delta1 | 0.0382 / 0.9838 | 0.0382 / 0.9838 | 0.0382 / 0.9838 | 0.0382 / 0.9838 | 0.0382 / 0.9838 |  |
-| `depth-anything-v2-metric-hypersim-l` | ETH3D two-view train left, AbsRel / delta1 | 0.0704 / 0.9586 | 0.0705 / 0.9586 | 0.0704 / 0.9585 |  | 0.0705 / 0.9586 | possibly in the training data |
-| `depth-anything-v2-metric-hypersim-l` | Middlebury 2014 trainingH left, AbsRel / delta1 | 0.0325 / 0.9954 | 0.0325 / 0.9954 | 0.0324 / 0.9954 |  | 0.0325 / 0.9954 | possibly in the training data |
-| `depth-anything-v2-metric-vkitti-s` | NYUv2 test, AbsRel / delta1 | 0.1225 / 0.8529 | 0.1225 / 0.8530 | 0.1225 / 0.8529 | 0.1225 / 0.8529 | 0.1225 / 0.8530 |  |
-| `depth-anything-v2-metric-vkitti-s` | iBims-1, AbsRel / delta1 | 0.1145 / 0.8774 | 0.1145 / 0.8775 | 0.1145 / 0.8774 | 0.1145 / 0.8774 | 0.1145 / 0.8773 |  |
-| `depth-anything-v2-metric-vkitti-s` | ETH3D two-view train left, AbsRel / delta1 | 0.1370 / 0.8210 | 0.1369 / 0.8214 | 0.1370 / 0.8210 |  | 0.1369 / 0.8210 | possibly in the training data |
-| `depth-anything-v2-metric-vkitti-s` | Middlebury 2014 trainingH left, AbsRel / delta1 | 0.0730 / 0.9566 | 0.0729 / 0.9566 | 0.0730 / 0.9566 |  | 0.0730 / 0.9565 | possibly in the training data |
-| `depth-anything-v2-metric-vkitti-b` | NYUv2 test, AbsRel / delta1 | 0.1089 / 0.8847 | 0.1089 / 0.8847 | 0.1089 / 0.8847 | 0.1089 / 0.8847 | 0.1089 / 0.8847 |  |
-| `depth-anything-v2-metric-vkitti-b` | iBims-1, AbsRel / delta1 | 0.0998 / 0.9086 | 0.0998 / 0.9085 | 0.0998 / 0.9085 | 0.0998 / 0.9086 | 0.0998 / 0.9085 |  |
-| `depth-anything-v2-metric-vkitti-b` | ETH3D two-view train left, AbsRel / delta1 | 0.1352 / 0.8311 | 0.1353 / 0.8310 | 0.1353 / 0.8311 |  | 0.1353 / 0.8311 | possibly in the training data |
-| `depth-anything-v2-metric-vkitti-b` | Middlebury 2014 trainingH left, AbsRel / delta1 | 0.0651 / 0.9781 | 0.0651 / 0.9780 | 0.0651 / 0.9780 |  | 0.0651 / 0.9780 | possibly in the training data |
-| `depth-anything-v2-metric-vkitti-l` | NYUv2 test, AbsRel / delta1 | 0.0968 / 0.9133 | 0.0968 / 0.9133 | 0.0968 / 0.9133 | 0.0968 / 0.9133 | 0.0968 / 0.9133 |  |
-| `depth-anything-v2-metric-vkitti-l` | iBims-1, AbsRel / delta1 | 0.0783 / 0.9399 | 0.0783 / 0.9399 | 0.0784 / 0.9399 | 0.0783 / 0.9399 | 0.0783 / 0.9399 |  |
-| `depth-anything-v2-metric-vkitti-l` | ETH3D two-view train left, AbsRel / delta1 | 0.1081 / 0.8993 | 0.1081 / 0.8992 | 0.1081 / 0.8992 |  | 0.1082 / 0.8991 | possibly in the training data |
-| `depth-anything-v2-metric-vkitti-l` | Middlebury 2014 trainingH left, AbsRel / delta1 | 0.0551 / 0.9836 | 0.0551 / 0.9836 | 0.0551 / 0.9837 |  | 0.0551 / 0.9837 | possibly in the training data |
+| `depth-anything-v2-metric-hypersim-s` | NYUv2 test, AbsRel / delta1 / AbsRel in metres | 0.0643 / 0.9638 / 0.1790 | 0.0643 / 0.9639 / 0.1793 | 0.0643 / 0.9639 / 0.1793 | 0.0643 / 0.9638 / 0.1790 | 0.0643 / 0.9639 / 0.1790 |  |
+| `depth-anything-v2-metric-hypersim-s` | iBims-1, AbsRel / delta1 / AbsRel in metres | 0.0559 / 0.9700 / 0.1636 | 0.0559 / 0.9701 / 0.1638 | 0.0559 / 0.9700 / 0.1638 | 0.0559 / 0.9700 / 0.1636 | 0.0559 / 0.9700 / 0.1636 |  |
+| `depth-anything-v2-metric-hypersim-s` | ETH3D two-view train left, AbsRel / delta1 / AbsRel in metres | 0.1203 / 0.8637 / 0.3507 | 0.1203 / 0.8637 / 0.3506 | 0.1204 / 0.8636 / 0.3506 |  | 0.1203 / 0.8637 / 0.3507 | possibly in the training data |
+| `depth-anything-v2-metric-hypersim-s` | Middlebury 2014 trainingH left, AbsRel / delta1 / AbsRel in metres | 0.0481 / 0.9861 / 0.2529 | 0.0481 / 0.9861 / 0.2529 | 0.0481 / 0.9861 / 0.2528 |  | 0.0482 / 0.9860 / 0.2530 | possibly in the training data |
+| `depth-anything-v2-metric-hypersim-b` | NYUv2 test, AbsRel / delta1 / AbsRel in metres | 0.0549 / 0.9734 / 0.1828 | 0.0549 / 0.9734 / 0.1826 | 0.0549 / 0.9734 / 0.1828 | 0.0549 / 0.9734 / 0.1828 | 0.0549 / 0.9734 / 0.1826 |  |
+| `depth-anything-v2-metric-hypersim-b` | iBims-1, AbsRel / delta1 / AbsRel in metres | 0.0476 / 0.9792 / 0.1366 | 0.0476 / 0.9792 / 0.1366 | 0.0476 / 0.9792 / 0.1366 | 0.0476 / 0.9792 / 0.1366 | 0.0476 / 0.9792 / 0.1365 |  |
+| `depth-anything-v2-metric-hypersim-b` | ETH3D two-view train left, AbsRel / delta1 / AbsRel in metres | 0.0905 / 0.9235 / 0.2923 | 0.0906 / 0.9238 / 0.2922 | 0.0905 / 0.9235 / 0.2923 |  | 0.0905 / 0.9235 / 0.2924 | possibly in the training data |
+| `depth-anything-v2-metric-hypersim-b` | Middlebury 2014 trainingH left, AbsRel / delta1 / AbsRel in metres | 0.0397 / 0.9938 / 0.2675 | 0.0397 / 0.9938 / 0.2677 | 0.0397 / 0.9938 / 0.2675 |  | 0.0396 / 0.9939 / 0.2675 | possibly in the training data |
+| `depth-anything-v2-metric-hypersim-l` | NYUv2 test, AbsRel / delta1 / AbsRel in metres | 0.0491 / 0.9771 / 0.1790 | 0.0490 / 0.9771 / 0.1794 | 0.0491 / 0.9771 / 0.1794 | 0.0491 / 0.9771 / 0.1790 | 0.0491 / 0.9771 / 0.1793 |  |
+| `depth-anything-v2-metric-hypersim-l` | iBims-1, AbsRel / delta1 / AbsRel in metres | 0.0382 / 0.9838 / 0.1293 | 0.0382 / 0.9838 / 0.1296 | 0.0382 / 0.9838 / 0.1296 | 0.0382 / 0.9838 / 0.1293 | 0.0382 / 0.9838 / 0.1296 |  |
+| `depth-anything-v2-metric-hypersim-l` | ETH3D two-view train left, AbsRel / delta1 / AbsRel in metres | 0.0704 / 0.9586 / 0.2746 | 0.0705 / 0.9586 / 0.2745 | 0.0704 / 0.9585 / 0.2747 |  | 0.0705 / 0.9586 / 0.2747 | possibly in the training data |
+| `depth-anything-v2-metric-hypersim-l` | Middlebury 2014 trainingH left, AbsRel / delta1 / AbsRel in metres | 0.0325 / 0.9954 / 0.2632 | 0.0325 / 0.9954 / 0.2634 | 0.0324 / 0.9954 / 0.2635 |  | 0.0325 / 0.9954 / 0.2635 | possibly in the training data |
+| `depth-anything-v2-metric-vkitti-s` | NYUv2 test, AbsRel / delta1 / AbsRel in metres | 0.1225 / 0.8529 / 2.5070 | 0.1225 / 0.8530 / 2.5088 | 0.1225 / 0.8529 / 2.5074 | 0.1225 / 0.8529 / 2.5070 | 0.1225 / 0.8530 / 2.5095 |  |
+| `depth-anything-v2-metric-vkitti-s` | iBims-1, AbsRel / delta1 / AbsRel in metres | 0.1145 / 0.8774 / 2.2876 | 0.1145 / 0.8775 / 2.2889 | 0.1145 / 0.8774 / 2.2876 | 0.1145 / 0.8774 / 2.2876 | 0.1145 / 0.8773 / 2.2893 |  |
+| `depth-anything-v2-metric-vkitti-s` | ETH3D two-view train left, AbsRel / delta1 / AbsRel in metres | 0.1370 / 0.8210 / 1.1524 | 0.1369 / 0.8214 / 1.1536 | 0.1370 / 0.8210 / 1.1524 |  | 0.1369 / 0.8210 / 1.1537 | possibly in the training data |
+| `depth-anything-v2-metric-vkitti-s` | Middlebury 2014 trainingH left, AbsRel / delta1 / AbsRel in metres | 0.0730 / 0.9566 / 2.9914 | 0.0729 / 0.9566 / 2.9918 | 0.0730 / 0.9566 / 2.9906 |  | 0.0730 / 0.9565 / 2.9928 | possibly in the training data |
+| `depth-anything-v2-metric-vkitti-b` | NYUv2 test, AbsRel / delta1 / AbsRel in metres | 0.1089 / 0.8847 / 3.2341 | 0.1089 / 0.8847 / 3.2319 | 0.1089 / 0.8847 / 3.2342 | 0.1089 / 0.8847 / 3.2341 | 0.1089 / 0.8847 / 3.2335 |  |
+| `depth-anything-v2-metric-vkitti-b` | iBims-1, AbsRel / delta1 / AbsRel in metres | 0.0998 / 0.9086 / 2.6421 | 0.0998 / 0.9085 / 2.6406 | 0.0998 / 0.9085 / 2.6424 | 0.0998 / 0.9086 / 2.6421 | 0.0998 / 0.9085 / 2.6413 |  |
+| `depth-anything-v2-metric-vkitti-b` | ETH3D two-view train left, AbsRel / delta1 / AbsRel in metres | 0.1352 / 0.8311 / 1.1127 | 0.1353 / 0.8310 / 1.1121 | 0.1353 / 0.8311 / 1.1128 |  | 0.1353 / 0.8311 / 1.1123 | possibly in the training data |
+| `depth-anything-v2-metric-vkitti-b` | Middlebury 2014 trainingH left, AbsRel / delta1 / AbsRel in metres | 0.0651 / 0.9781 / 3.2836 | 0.0651 / 0.9780 / 3.2806 | 0.0651 / 0.9780 / 3.2838 |  | 0.0651 / 0.9780 / 3.2829 | possibly in the training data |
+| `depth-anything-v2-metric-vkitti-l` | NYUv2 test, AbsRel / delta1 / AbsRel in metres | 0.0968 / 0.9133 / 3.9855 | 0.0968 / 0.9133 / 3.9855 | 0.0968 / 0.9133 / 3.9866 | 0.0968 / 0.9133 / 3.9855 | 0.0968 / 0.9133 / 3.9857 |  |
+| `depth-anything-v2-metric-vkitti-l` | iBims-1, AbsRel / delta1 / AbsRel in metres | 0.0783 / 0.9399 / 3.2416 | 0.0783 / 0.9399 / 3.2417 | 0.0784 / 0.9399 / 3.2427 | 0.0783 / 0.9399 / 3.2416 | 0.0783 / 0.9399 / 3.2419 |  |
+| `depth-anything-v2-metric-vkitti-l` | ETH3D two-view train left, AbsRel / delta1 / AbsRel in metres | 0.1081 / 0.8993 / 1.3805 | 0.1081 / 0.8992 / 1.3799 | 0.1081 / 0.8992 / 1.3812 |  | 0.1082 / 0.8991 / 1.3806 | possibly in the training data |
+| `depth-anything-v2-metric-vkitti-l` | Middlebury 2014 trainingH left, AbsRel / delta1 / AbsRel in metres | 0.0551 / 0.9836 / 3.7684 | 0.0551 / 0.9836 / 3.7684 | 0.0551 / 0.9837 / 3.7694 |  | 0.0551 / 0.9837 / 3.7687 | possibly in the training data |
 | `distill-any-depth-s` | NYUv2 test, AbsRel / delta1 | 0.0529 / 0.9764 | 0.0529 / 0.9764 | 0.0529 / 0.9764 | 0.0529 / 0.9764 | 0.0529 / 0.9764 |  |
 | `distill-any-depth-s` | iBims-1, AbsRel / delta1 | 0.0476 / 0.9701 | 0.0476 / 0.9701 | 0.0476 / 0.9701 | 0.0476 / 0.9701 | 0.0476 / 0.9701 |  |
 | `distill-any-depth-s` | ETH3D two-view train left, AbsRel / delta1 | 0.0854 / 0.9094 | 0.0855 / 0.9092 | 0.0855 / 0.9093 |  | 0.0855 / 0.9093 | possibly in the training data |
@@ -464,10 +464,10 @@ Aligned depth scores fit scale and shift by least squares, in disparity space fo
 
 | variant | dataset | original fp32 | original fp16 | portable | portable fp32 | kernels | note |
 |---|---|---|---|---|---|---|---|
-| `depth-pro` | NYUv2 test, AbsRel / delta1 | 0.0425 / 0.9810 | 0.0425 / 0.9810 | 0.0425 / 0.9810 | 0.0425 / 0.9810 | 0.0425 / 0.9810 |  |
-| `depth-pro` | iBims-1, AbsRel / delta1 | 0.0353 / 0.9827 | 0.0353 / 0.9826 | 0.0353 / 0.9826 | 0.0353 / 0.9827 | 0.0353 / 0.9827 |  |
-| `depth-pro` | ETH3D two-view train left, AbsRel / delta1 | 0.0651 / 0.9642 | 0.0652 / 0.9642 | 0.0652 / 0.9642 |  | 0.0656 / 0.9638 | possibly in the training data |
-| `depth-pro` | Middlebury 2014 trainingH left, AbsRel / delta1 | 0.0295 / 0.9966 | 0.0295 / 0.9966 | 0.0295 / 0.9966 |  | 0.0295 / 0.9966 | possibly in the training data |
+| `depth-pro` | NYUv2 test, AbsRel / delta1 / AbsRel in metres | 0.0425 / 0.9810 / 0.1000 | 0.0425 / 0.9810 / 0.1001 | 0.0425 / 0.9810 / 0.1001 | 0.0425 / 0.9810 / 0.1000 | 0.0425 / 0.9810 / 0.1001 |  |
+| `depth-pro` | iBims-1, AbsRel / delta1 / AbsRel in metres | 0.0353 / 0.9827 / 0.1617 | 0.0353 / 0.9826 / 0.1618 | 0.0353 / 0.9826 / 0.1618 | 0.0353 / 0.9827 / 0.1618 | 0.0353 / 0.9827 / 0.1618 |  |
+| `depth-pro` | ETH3D two-view train left, AbsRel / delta1 / AbsRel in metres | 0.0651 / 0.9642 / 0.2976 | 0.0652 / 0.9642 / 0.2974 | 0.0652 / 0.9642 / 0.2974 |  | 0.0656 / 0.9638 / 0.2975 | possibly in the training data |
+| `depth-pro` | Middlebury 2014 trainingH left, AbsRel / delta1 / AbsRel in metres | 0.0295 / 0.9966 / 0.1638 | 0.0295 / 0.9966 / 0.1637 | 0.0295 / 0.9966 / 0.1637 |  | 0.0295 / 0.9966 / 0.1637 | possibly in the training data |
 
 Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 939adfe8, 2026-11-06; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 6d3bab64, 2026-11-17; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 939adfe8, 2026-11-06.
 
@@ -1026,28 +1026,28 @@ Aligned depth scores fit scale and shift by least squares, in disparity space fo
 
 | variant | dataset | original fp32 | original fp16 | portable | portable fp32 | kernels | portable + torch.compile | TensorRT | note |
 |---|---|---|---|---|---|---|---|---|---|
-| `moge-2-vits-normal` | NYUv2 test, AbsRel / delta1 | 0.0484 / 0.9757 | 0.0484 / 0.9757 | 0.0484 / 0.9757 | 0.0484 / 0.9757 | 0.0484 / 0.9757 |  |  |  |
-| `moge-2-vits-normal` | iBims-1, AbsRel / delta1 | 0.0430 / 0.9793 | 0.0430 / 0.9793 | 0.0430 / 0.9793 | 0.0430 / 0.9793 | 0.0430 / 0.9793 |  |  |  |
-| `moge-2-vits-normal` | ETH3D two-view train left, AbsRel / delta1 | 0.0700 / 0.9412 | 0.0700 / 0.9411 | 0.0700 / 0.9411 |  | 0.0701 / 0.9412 |  |  | possibly in the training data |
-| `moge-2-vits-normal` | Middlebury 2014 trainingH left, AbsRel / delta1 | 0.0356 / 0.9947 | 0.0356 / 0.9947 | 0.0356 / 0.9947 |  | 0.0356 / 0.9947 |  |  | possibly in the training data |
+| `moge-2-vits-normal` | NYUv2 test, AbsRel / delta1 / AbsRel in metres | 0.0484 / 0.9757 / 0.1159 | 0.0484 / 0.9757 / 0.1158 | 0.0484 / 0.9757 / 0.1160 | 0.0484 / 0.9757 / 0.1159 | 0.0484 / 0.9757 / 0.1158 |  |  |  |
+| `moge-2-vits-normal` | iBims-1, AbsRel / delta1 / AbsRel in metres | 0.0430 / 0.9793 / 0.1705 | 0.0430 / 0.9793 / 0.1704 | 0.0430 / 0.9793 / 0.1705 | 0.0430 / 0.9793 / 0.1705 | 0.0430 / 0.9793 / 0.1705 |  |  |  |
+| `moge-2-vits-normal` | ETH3D two-view train left, AbsRel / delta1 / AbsRel in metres | 0.0700 / 0.9412 / 0.2021 | 0.0700 / 0.9411 / 0.2020 | 0.0700 / 0.9411 / 0.2021 |  | 0.0701 / 0.9412 / 0.2021 |  |  | possibly in the training data |
+| `moge-2-vits-normal` | Middlebury 2014 trainingH left, AbsRel / delta1 / AbsRel in metres | 0.0356 / 0.9947 / 0.2129 | 0.0356 / 0.9947 / 0.2129 | 0.0356 / 0.9947 / 0.2128 |  | 0.0356 / 0.9947 / 0.2129 |  |  | possibly in the training data |
 | `moge-2-vits-normal` | NYUv2 test normals, mean / median angle deg, % < 11.25 / < 30 deg |  |  | 15.87 / 9.25 / 58.32 / 83.97 | 15.87 / 9.25 / 58.32 / 83.97 | 15.87 / 9.25 / 58.32 / 83.97 |  |  |  |
 | `moge-2-vits-normal` | iBims-1 normals, mean / median angle deg, % < 11.25 / < 30 deg |  |  | 15.95 / 7.19 / 66.56 / 83.74 | 15.95 / 7.19 / 66.56 / 83.74 | 15.95 / 7.19 / 66.56 / 83.74 |  |  |  |
-| `moge-2-vitb-normal` | NYUv2 test, AbsRel / delta1 | 0.0404 / 0.9812 | 0.0404 / 0.9812 | 0.0404 / 0.9812 | 0.0404 / 0.9812 | 0.0404 / 0.9812 |  |  |  |
-| `moge-2-vitb-normal` | iBims-1, AbsRel / delta1 | 0.0337 / 0.9855 | 0.0337 / 0.9854 | 0.0337 / 0.9854 | 0.0337 / 0.9855 | 0.0337 / 0.9854 |  |  |  |
-| `moge-2-vitb-normal` | ETH3D two-view train left, AbsRel / delta1 | 0.0667 / 0.9492 | 0.0667 / 0.9492 | 0.0667 / 0.9492 |  | 0.0663 / 0.9496 |  |  | possibly in the training data |
-| `moge-2-vitb-normal` | Middlebury 2014 trainingH left, AbsRel / delta1 | 0.0260 / 0.9962 | 0.0260 / 0.9962 | 0.0260 / 0.9962 |  | 0.0261 / 0.9962 |  |  | possibly in the training data |
+| `moge-2-vitb-normal` | NYUv2 test, AbsRel / delta1 / AbsRel in metres | 0.0404 / 0.9812 / 0.0915 | 0.0404 / 0.9812 / 0.0916 | 0.0404 / 0.9812 / 0.0915 | 0.0404 / 0.9812 / 0.0915 | 0.0404 / 0.9812 / 0.0917 |  |  |  |
+| `moge-2-vitb-normal` | iBims-1, AbsRel / delta1 / AbsRel in metres | 0.0337 / 0.9855 / 0.1374 | 0.0337 / 0.9854 / 0.1375 | 0.0337 / 0.9854 / 0.1374 | 0.0337 / 0.9855 / 0.1374 | 0.0337 / 0.9854 / 0.1373 |  |  |  |
+| `moge-2-vitb-normal` | ETH3D two-view train left, AbsRel / delta1 / AbsRel in metres | 0.0667 / 0.9492 / 0.2359 | 0.0667 / 0.9492 / 0.2357 | 0.0667 / 0.9492 / 0.2358 |  | 0.0663 / 0.9496 / 0.2355 |  |  | possibly in the training data |
+| `moge-2-vitb-normal` | Middlebury 2014 trainingH left, AbsRel / delta1 / AbsRel in metres | 0.0260 / 0.9962 / 0.2421 | 0.0260 / 0.9962 / 0.2422 | 0.0260 / 0.9962 / 0.2423 |  | 0.0261 / 0.9962 / 0.2420 |  |  | possibly in the training data |
 | `moge-2-vitb-normal` | NYUv2 test normals, mean / median angle deg, % < 11.25 / < 30 deg |  |  | 15.25 / 8.61 / 60.32 / 84.90 | 15.25 / 8.61 / 60.32 / 84.90 | 15.25 / 8.61 / 60.33 / 84.90 |  |  |  |
 | `moge-2-vitb-normal` | iBims-1 normals, mean / median angle deg, % < 11.25 / < 30 deg |  |  | 15.28 / 6.98 / 68.57 / 85.01 | 15.28 / 6.97 / 68.57 / 85.01 | 15.28 / 6.98 / 68.56 / 85.01 |  |  |  |
-| `moge-2-vitl-normal` | NYUv2 test, AbsRel / delta1 | 0.0357 / 0.9836 | 0.0357 / 0.9836 | 0.0357 / 0.9836 | 0.0357 / 0.9836 | 0.0357 / 0.9836 |  |  |  |
-| `moge-2-vitl-normal` | iBims-1, AbsRel / delta1 | 0.0261 / 0.9892 | 0.0261 / 0.9892 | 0.0261 / 0.9892 | 0.0261 / 0.9892 | 0.0261 / 0.9892 |  |  |  |
-| `moge-2-vitl-normal` | ETH3D two-view train left, AbsRel / delta1 | 0.0518 / 0.9789 | 0.0518 / 0.9789 | 0.0519 / 0.9789 |  | 0.0518 / 0.9790 |  |  | possibly in the training data |
-| `moge-2-vitl-normal` | Middlebury 2014 trainingH left, AbsRel / delta1 | 0.0235 / 0.9972 | 0.0235 / 0.9972 | 0.0235 / 0.9972 |  | 0.0235 / 0.9972 |  |  | possibly in the training data |
+| `moge-2-vitl-normal` | NYUv2 test, AbsRel / delta1 / AbsRel in metres | 0.0357 / 0.9836 / 0.0758 | 0.0357 / 0.9836 / 0.0759 | 0.0357 / 0.9836 / 0.0759 | 0.0357 / 0.9836 / 0.0758 | 0.0357 / 0.9836 / 0.0758 |  |  |  |
+| `moge-2-vitl-normal` | iBims-1, AbsRel / delta1 / AbsRel in metres | 0.0261 / 0.9892 / 0.1268 | 0.0261 / 0.9892 / 0.1269 | 0.0261 / 0.9892 / 0.1271 | 0.0261 / 0.9892 / 0.1268 | 0.0261 / 0.9892 / 0.1267 |  |  |  |
+| `moge-2-vitl-normal` | ETH3D two-view train left, AbsRel / delta1 / AbsRel in metres | 0.0518 / 0.9789 / 0.2200 | 0.0518 / 0.9789 / 0.2196 | 0.0519 / 0.9789 / 0.2197 |  | 0.0518 / 0.9790 / 0.2200 |  |  | possibly in the training data |
+| `moge-2-vitl-normal` | Middlebury 2014 trainingH left, AbsRel / delta1 / AbsRel in metres | 0.0235 / 0.9972 / 0.2293 | 0.0235 / 0.9972 / 0.2300 | 0.0235 / 0.9972 / 0.2300 |  | 0.0235 / 0.9972 / 0.2280 |  |  | possibly in the training data |
 | `moge-2-vitl-normal` | NYUv2 test normals, mean / median angle deg, % < 11.25 / < 30 deg |  |  | 14.81 / 8.07 / 61.96 / 85.54 | 14.81 / 8.07 / 61.96 / 85.54 | 14.81 / 8.07 / 61.96 / 85.55 |  |  |  |
 | `moge-2-vitl-normal` | iBims-1 normals, mean / median angle deg, % < 11.25 / < 30 deg |  |  | 14.70 / 6.49 / 70.49 / 85.80 | 14.70 / 6.49 / 70.49 / 85.80 | 14.69 / 6.49 / 70.49 / 85.80 |  |  |  |
-| `moge-3-vitl` | NYUv2 test, AbsRel / delta1 | 0.0356 / 0.9836 | 0.0356 / 0.9836 | 0.0356 / 0.9836 | 0.0356 / 0.9836 | 0.0356 / 0.9836 |  |  |  |
-| `moge-3-vitl` | iBims-1, AbsRel / delta1 | 0.0261 / 0.9884 | 0.0261 / 0.9884 | 0.0261 / 0.9884 | 0.0261 / 0.9884 | 0.0261 / 0.9883 | 0.0261 / 0.9884 | 0.0261 / 0.9884 |  |
-| `moge-3-vitl` | ETH3D two-view train left, AbsRel / delta1 | 0.0496 / 0.9847 | 0.0496 / 0.9847 | 0.0496 / 0.9847 |  | 0.0496 / 0.9847 |  |  | possibly in the training data |
-| `moge-3-vitl` | Middlebury 2014 trainingH left, AbsRel / delta1 | 0.0235 / 0.9970 | 0.0235 / 0.9970 | 0.0235 / 0.9970 |  | 0.0235 / 0.9970 |  |  | possibly in the training data |
+| `moge-3-vitl` | NYUv2 test, AbsRel / delta1 / AbsRel in metres | 0.0356 / 0.9836 / 0.0767 | 0.0356 / 0.9836 / 0.0768 | 0.0356 / 0.9836 / 0.0767 | 0.0356 / 0.9836 / 0.0767 | 0.0356 / 0.9836 / 0.0767 |  |  |  |
+| `moge-3-vitl` | iBims-1, AbsRel / delta1 / AbsRel in metres | 0.0261 / 0.9884 / 0.1299 | 0.0261 / 0.9884 / 0.1299 | 0.0261 / 0.9884 / 0.1300 | 0.0261 / 0.9884 / 0.1299 | 0.0261 / 0.9883 / 0.1298 | 0.0261 / 0.9884 / 0.1299 | 0.0261 / 0.9884 / 0.1299 |  |
+| `moge-3-vitl` | ETH3D two-view train left, AbsRel / delta1 / AbsRel in metres | 0.0496 / 0.9847 / 0.2187 | 0.0496 / 0.9847 / 0.2184 | 0.0496 / 0.9847 / 0.2184 |  | 0.0496 / 0.9847 / 0.2189 |  |  | possibly in the training data |
+| `moge-3-vitl` | Middlebury 2014 trainingH left, AbsRel / delta1 / AbsRel in metres | 0.0235 / 0.9970 / 0.2677 | 0.0235 / 0.9970 / 0.2679 | 0.0235 / 0.9970 / 0.2678 |  | 0.0235 / 0.9970 / 0.2676 |  |  | possibly in the training data |
 
 Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 24f9c9c8 / 3d00db1d / 4e890760 / 939adfe8, 2026-11-06 to 2026-11-12; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 24f9c9c8 / 4e890760 / 6d3bab64 / 7243b9b8, 2026-11-12 to 2026-11-19; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 3d00db1d / 4e890760 / 939adfe8 / f3195fb2, 2026-11-06 to 2026-11-12; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks ed52b189, 2026-11-18; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 7243b9b8, 2026-11-19.
 
@@ -1441,10 +1441,10 @@ Aligned depth scores fit scale and shift by least squares, in disparity space fo
 
 | variant | dataset | original fp32 | original fp16 | portable | portable fp32 | kernels | note |
 |---|---|---|---|---|---|---|---|
-| `unidepth-v2-vitl14` | NYUv2 test, AbsRel / delta1 | 0.0355 / 0.9843 | 0.0355 / 0.9843 | 0.0355 / 0.9843 | 0.0355 / 0.9843 | 0.0355 / 0.9843 |  |
-| `unidepth-v2-vitl14` | iBims-1, AbsRel / delta1 | 0.0298 / 0.9850 | 0.0298 / 0.9850 | 0.0298 / 0.9851 | 0.0298 / 0.9850 | 0.0298 / 0.9850 |  |
-| `unidepth-v2-vitl14` | ETH3D two-view train left, AbsRel / delta1 | 0.0586 / 0.9802 | 0.0586 / 0.9802 | 0.0586 / 0.9802 |  | 0.0586 / 0.9802 | possibly in the training data |
-| `unidepth-v2-vitl14` | Middlebury 2014 trainingH left, AbsRel / delta1 | 0.0221 / 0.9970 | 0.0221 / 0.9970 | 0.0221 / 0.9970 |  | 0.0221 / 0.9970 | possibly in the training data |
+| `unidepth-v2-vitl14` | NYUv2 test, AbsRel / delta1 / AbsRel in metres | 0.0355 / 0.9843 / 0.0916 | 0.0355 / 0.9843 / 0.0916 | 0.0355 / 0.9843 / 0.0914 | 0.0355 / 0.9843 / 0.0917 | 0.0355 / 0.9843 / 0.0916 |  |
+| `unidepth-v2-vitl14` | iBims-1, AbsRel / delta1 / AbsRel in metres | 0.0298 / 0.9850 / 0.0851 | 0.0298 / 0.9850 / 0.0851 | 0.0298 / 0.9851 / 0.0851 | 0.0298 / 0.9850 / 0.0851 | 0.0298 / 0.9850 / 0.0851 |  |
+| `unidepth-v2-vitl14` | ETH3D two-view train left, AbsRel / delta1 / AbsRel in metres | 0.0586 / 0.9802 / 0.2634 | 0.0586 / 0.9802 / 0.2634 | 0.0586 / 0.9802 / 0.2630 |  | 0.0586 / 0.9802 / 0.2633 | possibly in the training data |
+| `unidepth-v2-vitl14` | Middlebury 2014 trainingH left, AbsRel / delta1 / AbsRel in metres | 0.0221 / 0.9970 / 0.2227 | 0.0221 / 0.9970 / 0.2227 | 0.0221 / 0.9970 / 0.2228 |  | 0.0221 / 0.9970 / 0.2227 | possibly in the training data |
 
 Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 939adfe8, 2026-11-06; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 6d3bab64, 2026-11-17; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 939adfe8, 2026-11-06.
 
@@ -1499,10 +1499,10 @@ Aligned depth scores fit scale and shift by least squares, in disparity space fo
 
 | variant | dataset | original fp32 | original fp16 | portable | portable fp32 | kernels | note |
 |---|---|---|---|---|---|---|---|
-| `unik3d-vitl` | NYUv2 test, AbsRel / delta1 | 0.0346 / 0.9843 | 0.0346 / 0.9843 | 0.0346 / 0.9843 | 0.0346 / 0.9843 | 0.0346 / 0.9843 |  |
-| `unik3d-vitl` | iBims-1, AbsRel / delta1 | 0.0277 / 0.9866 | 0.0277 / 0.9866 | 0.0277 / 0.9866 | 0.0277 / 0.9866 | 0.0277 / 0.9866 |  |
-| `unik3d-vitl` | ETH3D two-view train left, AbsRel / delta1 | 0.0630 / 0.9624 | 0.0630 / 0.9624 | 0.0630 / 0.9626 |  | 0.0630 / 0.9628 | possibly in the training data |
-| `unik3d-vitl` | Middlebury 2014 trainingH left, AbsRel / delta1 | 0.0210 / 0.9966 | 0.0210 / 0.9966 | 0.0210 / 0.9966 |  | 0.0210 / 0.9966 | possibly in the training data |
+| `unik3d-vitl` | NYUv2 test, AbsRel / delta1 / AbsRel in metres | 0.0346 / 0.9843 / 0.0856 | 0.0346 / 0.9843 / 0.0856 | 0.0346 / 0.9843 / 0.0857 | 0.0346 / 0.9843 / 0.0856 | 0.0346 / 0.9843 / 0.0856 |  |
+| `unik3d-vitl` | iBims-1, AbsRel / delta1 / AbsRel in metres | 0.0277 / 0.9866 / 0.0813 | 0.0277 / 0.9866 / 0.0813 | 0.0277 / 0.9866 / 0.0814 | 0.0277 / 0.9866 / 0.0812 | 0.0277 / 0.9866 / 0.0812 |  |
+| `unik3d-vitl` | ETH3D two-view train left, AbsRel / delta1 / AbsRel in metres | 0.0630 / 0.9624 / 0.2162 | 0.0630 / 0.9624 / 0.2162 | 0.0630 / 0.9626 / 0.2163 |  | 0.0630 / 0.9628 / 0.2161 | possibly in the training data |
+| `unik3d-vitl` | Middlebury 2014 trainingH left, AbsRel / delta1 / AbsRel in metres | 0.0210 / 0.9966 / 0.2006 | 0.0210 / 0.9966 / 0.2006 | 0.0210 / 0.9966 / 0.2004 |  | 0.0210 / 0.9966 / 0.2006 | possibly in the training data |
 
 Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 939adfe8, 2026-11-06; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 6d3bab64, 2026-11-17; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 939adfe8, 2026-11-06.
 
@@ -1710,10 +1710,10 @@ Aligned depth scores fit scale and shift by least squares, in disparity space fo
 
 | variant | dataset | original fp32 | original fp16 | portable | portable fp32 | kernels | note |
 |---|---|---|---|---|---|---|---|
-| `zoedepth-nk` | NYUv2 test, AbsRel / delta1 | 0.0532 / 0.9737 | 0.0528 / 0.9743 (NaN / inf output) | 0.0532 / 0.9737 | 0.0532 / 0.9737 | 0.0532 / 0.9737 |  |
-| `zoedepth-nk` | iBims-1, AbsRel / delta1 | 0.0669 / 0.9545 | 0.0668 / 0.9546 (NaN / inf output) | 0.0669 / 0.9545 | 0.0669 / 0.9545 | 0.0669 / 0.9545 |  |
-| `zoedepth-nk` | ETH3D two-view train left, AbsRel / delta1 | 0.1139 / 0.8648 | 0.1130 / 0.8653 (NaN / inf output) | 0.1139 / 0.8647 |  | 0.1139 / 0.8648 | possibly in the training data |
-| `zoedepth-nk` | Middlebury 2014 trainingH left, AbsRel / delta1 | 0.0449 / 0.9860 | 0.0449 / 0.9860 | 0.0449 / 0.9860 |  | 0.0449 / 0.9860 | possibly in the training data |
+| `zoedepth-nk` | NYUv2 test, AbsRel / delta1 / AbsRel in metres | 0.0532 / 0.9737 / 0.1191 | 0.0528 / 0.9743 / 0.1188 (NaN / inf output) | 0.0532 / 0.9737 / 0.1191 | 0.0532 / 0.9737 / 0.1191 | 0.0532 / 0.9737 / 0.1189 |  |
+| `zoedepth-nk` | iBims-1, AbsRel / delta1 / AbsRel in metres | 0.0669 / 0.9545 / 0.1676 | 0.0668 / 0.9546 / 0.1676 (NaN / inf output) | 0.0669 / 0.9545 / 0.1676 | 0.0669 / 0.9545 / 0.1676 | 0.0669 / 0.9545 / 0.1676 |  |
+| `zoedepth-nk` | ETH3D two-view train left, AbsRel / delta1 / AbsRel in metres | 0.1139 / 0.8648 / 0.6154 | 0.1130 / 0.8653 / 0.6159 (NaN / inf output) | 0.1139 / 0.8647 / 0.6155 |  | 0.1139 / 0.8648 / 0.6151 | possibly in the training data |
+| `zoedepth-nk` | Middlebury 2014 trainingH left, AbsRel / delta1 / AbsRel in metres | 0.0449 / 0.9860 / 0.1890 | 0.0449 / 0.9860 / 0.1890 | 0.0449 / 0.9860 / 0.1890 |  | 0.0449 / 0.9860 / 0.1891 | possibly in the training data |
 
 Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 939adfe8, 2026-11-06; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 6d3bab64, 2026-11-17; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 939adfe8, 2026-11-06.
 

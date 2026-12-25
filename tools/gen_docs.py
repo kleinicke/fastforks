@@ -246,7 +246,11 @@ _BAD_THR = {"eth3d": 1.0, "eth3d-fixed-416x704": 1.0, "middH": 2.0, "middH-fixed
 _Metric = tuple[str, str, str]
 _METRICS: dict[str | tuple[str, str], tuple[tuple[_Metric, ...], str, str]] = {
     "stereo": ((("bad", "{:.2f}", ""), ("epe", "{:.3f}", "")), "n_pairs", "pairs"),
-    "depth": ((("rel_absrel", "{:.4f}", ""), ("rel_d1", "{:.4f}", "")), "n_images", "images"),
+    "depth": (
+        (("rel_absrel", "{:.4f}", ""), ("rel_d1", "{:.4f}", ""), ("met_absrel", "{:.4f}", " / AbsRel in metres")),
+        "n_images",
+        "images",
+    ),
     **{
         ("depth", d): ((("met_absrel", "{:.4f}", ""), ("met_d1", "{:.4f}", "")), "n_images", "images")
         for d in ("nyu-prompt-every4", "nyu-prompt-every4-fixed-480x640", "ibims-prompt")
