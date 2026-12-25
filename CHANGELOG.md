@@ -116,6 +116,9 @@
 - `depth`: `da3-small` and `da3-base`, the two smaller Depth Anything 3 models for any view (Apache-2.0).
 - `matting`: `birefnet-matting`, `birefnet-hr-matting` (2048 x 2048) and `birefnet-portrait`, BiRefNet trained for soft
   edges (MIT). `fastforks.compat.rembg` accepts the three names.
+- VGGT, VGGT-Omega, Pi3, Pi3X, LoopMap and MapAnything take photos of different sizes in one scene, e.g. some of them
+  upright: the maps and `intrinsics` are in the pixels of each photo. On five DTU scans the depth error is 4 to 45 %
+  lower than after cutting all photos to one size.
 - Removed the 0.1.1 names that warned until 2026-12-15:
   - `load(model, options={...})`: pass options as keywords, `load(model, iters=16)`; `load(..., labels=)` is
     `class_names=`.

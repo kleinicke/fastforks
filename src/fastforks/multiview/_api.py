@@ -15,7 +15,15 @@ from fastforks._core import model as core
 from fastforks._core.api import task_api
 from fastforks._core.bench import BenchInputs, BenchSize, input_device, synthetic_image
 from fastforks._core.errors import CardError, InputError
-from fastforks._core.image import ImageLike, _as_tensor, _decoded, _rgb8_photos, to_rgb_batch, to_rgb_stack
+from fastforks._core.image import (
+    ImageLike,
+    _as_tensor,
+    _decoded,
+    _rgb8_photos,
+    to_rgb_batch,
+    to_rgb_batches,
+    to_rgb_stack,
+)
 from fastforks._core.io import MAP_SUFFIXES, check_suffix, write_map
 from fastforks._core.lazy import lazy
 from fastforks._core.model import Backend
@@ -35,6 +43,9 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     import torch
+
+    from fastforks._core.compat import Self
+    from fastforks.multiview._mixed import Canvas
 else:
     torch = lazy("torch")
 
@@ -169,7 +180,11 @@ class MultiViewResult(MapOutputs):
             if t is None or not _is_out(t):
                 msg = f"no output {key or 'depth'!r} to save (available: {sorted(tensors)})"
                 raise InputError(msg)
-            write_map(os.fspath(path), _array(t[self.views.index(view)]), bits, self._description(key or "depth"))
+            i = self.views.index(view)
+            t = _array(t[i])
+            if sizes := self.__dict__.get("_sizes"):  # photos of different sizes: the photo's part
+                t = t[: sizes[i][0], : sizes[i][1]]
+            write_map(os.fspath(path), t, bits, self._description(key or "depth"))
 
     def _save_cloud(  # noqa: PLR0913, PLR0917
         self, path: str | Path, i: slice, key: str | None, bits: int | None, max_depth: float | None, axes: str
@@ -242,6 +257,12 @@ class MultiViewResult(MapOutputs):
             OptionsError: Unknown `format`.
         """
         save_scene(self, folder, format, image_names, max_points)
+
+    def _moved(self, move: Callable[[Any], Any]) -> Self:
+        new = super()._moved(move)
+        if sizes := self.__dict__.get("_sizes"):  # not a field: the size of each photo, if they differ
+            object.__setattr__(new, "_sizes", sizes)
+        return new
 
     @property
     def extrinsics(self) -> torch.Tensor | None:
@@ -376,7 +397,10 @@ class MultiViewModel(core.Model):
 
         Args:
             images: The `N` views, all the same size: a sequence of images (path, PIL, numpy HWC, torch CHW), or one
-                `[N, H, W, 3]` numpy / `[N, 3, H, W]` torch batch.
+                `[N, H, W, 3]` numpy / `[N, 3, H, W]` torch batch. VGGT, VGGT-Omega, Pi3, Pi3X, LoopMap and
+                MapAnything also take a sequence of photos of different sizes or with some taken upright (without
+                `intrinsics` and `depths`): the maps have the largest height and width, photo `i` at their top left,
+                and `mask` is false outside it.
             intrinsics: `[3, 3]` (shared) or `[N, 3, 3]` OpenCV pixel matrices of the views.
             cam_to_world: `[N, 4, 4]` camera-to-world matrices, OpenCV camera axes, any world frame and unit.
             reference: Calibrated MVS (reference-only models): the view(s) to predict, each from all other views.
@@ -392,7 +416,8 @@ class MultiViewModel(core.Model):
                 to a model that does not use them, or missing for one that needs them; a bad reference.
         """
         r = self._runner
-        x = self._images(images)
+        canvas = self._mixed(images) if r.mixed_sizes and intrinsics is None and depths is None else None
+        x = self._images(images) if canvas is None else canvas.centred()
         n = x.shape[0]
         if n < r.min_views or (r.max_views is not None and n > r.max_views):
             most = "" if r.max_views is None else f" and at most {r.max_views}"
@@ -426,12 +451,15 @@ class MultiViewModel(core.Model):
         maps = outs[0] if len(outs) == 1 else {name: arrays.cat([o[name] for o in outs]) for name in outs[0]}
         views = tuple(range(n)) if r.per_view else refs
         out = self._check(maps, len(views), (x.shape[-2], x.shape[-1]), () if mesh is None else ("mesh",))
+        if canvas is not None:
+            out, x = canvas.restore(out), canvas.corner()
         idx: Any = np.asarray(views) if isinstance(x, np.ndarray) else device_tensor(views, device=x.device)
         for name, given in (("intrinsics", k), ("cam_to_world", c2w)):
             if given is not None and name not in out:
                 out[name] = given[idx] if isinstance(given, np.ndarray) else given[idx.to(given.device)]
         images_for_output = x if views == tuple(range(n)) else x[idx]
-        return self._result(out, views, images_for_output, gaussians=gaussians, mesh=mesh)
+        sizes = None if canvas is None else canvas.sizes
+        return self._result(out, views, images_for_output, gaussians=gaussians, mesh=mesh, sizes=sizes)
 
     def reconstruct_groups(
         self, images: Images, groups: Sequence[Sequence[int]], *, cache_mb: float = 512.0
@@ -464,7 +492,7 @@ class MultiViewModel(core.Model):
         out = self._check(maps, len(x), (x.shape[-2], x.shape[-1]))
         return self._result(out, views, x)
 
-    def _result(
+    def _result(  # noqa: PLR0913
         self,
         out: dict[str, torch.Tensor],
         views: tuple[int, ...],
@@ -472,6 +500,7 @@ class MultiViewModel(core.Model):
         *,
         gaussians: Gaussians | None = None,
         mesh: Mesh | None = None,
+        sizes: Sequence[tuple[int, int]] | None = None,
     ) -> MultiViewResult:
         result = MultiViewResult(
             **{name: out.pop(name, None) for name in _STANDARD if name not in {"gaussians", "mesh"}},
@@ -485,6 +514,8 @@ class MultiViewModel(core.Model):
             mesh=mesh,
         )
         object.__setattr__(result, "_image", images)  # not a field: save colours
+        if sizes:
+            object.__setattr__(result, "_sizes", sizes)  # (height, width) of each photo, if they differ
         return result
 
     def example_inputs(
@@ -508,10 +539,31 @@ class MultiViewModel(core.Model):
             raise NotImplementedError(msg)
         return (rig["images"], *(rig[name] for name, req in zip(_CAMERAS, need, strict=True) if req))
 
+    @property
+    def _photos8(self) -> bool:
+        """Whether the runner resizes 8-bit photos itself (a compiled one is warm for float32 images)."""
+        r = self._runner
+        return r.uint8_input and self._device.type in {"cpu", "cuda"} and not hasattr(r, "_ff_eager")
+
+    def _mixed(self, images: Images) -> Canvas | None:
+        """The canvas of a sequence of photos of several sizes; `None`: one size, or not a sequence (`_images`)."""
+        text = isinstance(images, (str, bytes, bytearray))
+        if self._device is arrays.HOST or text or not isinstance(images, Sequence):
+            return None
+        views = [_as_tensor(v) for v in _decoded(images)]
+        if len({v.shape[-2:] for v in views}) <= 1 or any(len(v) != 1 for v in views):
+            return None
+        from fastforks.multiview._mixed import Canvas  # noqa: PLC0415 - needs torch
+
+        for v in views:
+            self._check_size(v)
+        if self._photos8 and all(v.dtype == torch.uint8 for v in views):
+            return Canvas([to_rgb_batch(v, self._device, keep_uint8=True) for v in views])
+        return Canvas(to_rgb_batches(views, self._device))
+
     def _images(self, images: Images) -> torch.Tensor:
         """The views `[N, 3, H, W]` in `[0, 1]`; 8-bit photos stay uint8 for a runner that resizes them itself."""
-        r = self._runner  # a compiled one is warm for float32 images
-        photos = r.uint8_input and self._device.type in {"cpu", "cuda"} and not hasattr(r, "_ff_eager")
+        photos = self._photos8
         if isinstance(images, np.ndarray) or arrays.is_tensor(images):
             if images.ndim != _BATCH_DIMS:
                 msg = f"a scene is a sequence of images or a [N, H, W, 3] / [N, 3, H, W] batch, got {images.ndim} dims"

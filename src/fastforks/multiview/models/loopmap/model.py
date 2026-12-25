@@ -92,6 +92,7 @@ class _Loop(Runner):
     """Decode the selected refinement into reference-relative cameras and depth."""
 
     uint8_input = True
+    mixed_sizes = True
     Params = Params
     net: LoopMap
 

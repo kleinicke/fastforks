@@ -124,6 +124,7 @@ class _Common(TunableViews, Runner):
     min_views = 1
     batch = None
     uint8_input = True
+    mixed_sizes = True
     Params = Params
     pad_portrait = True  # `side_padding`
 

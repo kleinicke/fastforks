@@ -38,6 +38,7 @@ class Portable(Runner):
     """Pi3X predicts metric-scale points and poses, with the selected reference as origin."""
 
     uint8_input = True
+    mixed_sizes = True
     Params = Params
     dtypes = ("float32", "bfloat16")
     mps_dtypes = ("float32", "float16")  # MPS autocast, distinct from the CUDA bfloat16 path
