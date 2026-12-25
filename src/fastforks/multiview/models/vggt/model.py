@@ -125,11 +125,12 @@ class _Common(TunableViews, Runner):
     batch = None
     uint8_input = True
     Params = Params
+    pad_portrait = True  # `side_padding`
 
     def resize(self, images: torch.Tensor) -> tuple[torch.Tensor, int, int]:
         h0, w0 = images.shape[-2:]
         hn, wn = network_size(h0, w0, self.ctx.params.long_side)
-        side = side_padding(hn, wn)
+        side = side_padding(hn, wn) if self.pad_portrait else 0
         x = resize_views(images, (hn, wn))
         return F.pad(x, (side, side), value=1.0) if side else x, hn, wn
 

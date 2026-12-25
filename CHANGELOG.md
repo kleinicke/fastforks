@@ -108,7 +108,7 @@
 - FlowFormer runs images larger than its training size in overlapping tiles, as its authors evaluate it. At 1080p the error on KITTI pairs falls from 20.2 to 3.6 px (Things) and from 5.4 to 2.3 px (Sintel), and a pair takes 604 instead of 710 ms.
 - LoopMap raised `ValueError: expected finite poses` when an attention score overflowed float16 in kernels mode. It now runs again in float32, like the other models.
 - Results of a text prompt (`CLIPSeg`, SAM 3) have `pred_masks`, the mask logits before the threshold: their sigmoid is CLIPSeg's heat map.
-- VGGT pads portrait photos to a square, as its authors' loader can: the depth error on five DTU scans falls by 20 to 67 %. PORTRAIT_COST
+- VGGT pads portrait photos to a square, as its authors' loader can: on five DTU scans the depth error falls by a third at 3:4 and by half at 9:16, and a call takes as long as for square photos (8 views at 3:4: 590 instead of 414 ms).
 - Removed the 0.1.1 names that warned until 2026-12-15:
   - `load(model, options={...})`: pass options as keywords, `load(model, iters=16)`; `load(..., labels=)` is
     `class_names=`.

@@ -28,6 +28,7 @@ def test_vggt_pads_portrait_photos_to_a_square() -> None:
     """The network sees white columns on both sides; the maps and cameras are those of the photo."""
     from types import SimpleNamespace  # noqa: PLC0415
 
+    from fastforks.multiview.models.lingbot_map.model import Portable as LingBotMap  # noqa: PLC0415
     from fastforks.multiview.models.vggt.model import Portable, outputs  # noqa: PLC0415
     from fastforks.multiview.models.vggt.params import side_padding  # noqa: PLC0415
 
@@ -35,6 +36,7 @@ def test_vggt_pads_portrait_photos_to_a_square() -> None:
     runner.ctx = SimpleNamespace(params=SimpleNamespace(long_side=56))  # ty: ignore[invalid-assignment]
     photo = torch.rand(2, 3, 56, 28)
     x, hn, wn = runner.resize(photo)
+    assert not LingBotMap.pad_portrait
     assert (x.shape, hn, wn, side_padding(28, 56)) == ((2, 3, 56, 56), 56, 28, 0)
     assert (x[..., :14] == 1).all()
     assert (x[..., -14:] == 1).all()

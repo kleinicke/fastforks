@@ -205,6 +205,7 @@ class _Fast(vggt._Fast):  # noqa: SLF001 - the VGGT fast path is this family's b
 
     Params = Params
     max_views = 1024  # upstream 3D RoPE table length
+    pad_portrait = False  # unlike VGGT: five DTU scans cropped to 3:4 and 9:16 have 12 % less depth error unpadded
     _reuse_pending = False
 
     def __init__(self, ctx: Context) -> None:
