@@ -106,9 +106,9 @@ def test_refiner_input_in_one_pass(c: int, radius: int | None) -> None:
     maps = torch.randn(2, b, h, w, -(-c // 8) * 8, device="cuda", dtype=torch.float16)[..., :c]
     warp = grid(b, h, w, torch.device("cuda")).permute(0, 2, 3, 1) + torch.randn(b, h, w, 2, device="cuda") / 2
     warp[0, 0, 0] = torch.tensor([1e9, -1e9])
-    emb = torch.randn(b, 7, h, w, device="cuda", dtype=torch.float16)
-    refiner = ConvRefiner(8, 7, radius, hidden_blocks=0)
-    refiner.pad = 3
+    emb = torch.randn(b, 5, h, w, device="cuda", dtype=torch.float16)
+    refiner = ConvRefiner(8, 5, radius, hidden_blocks=0)
+    refiner.pad = -(2 * c + 5 + (2 * radius + 1) ** 2 if radius else 2 * c + 5) % 8  # as `pad_refiner_width`
     x, y = maps.permute(0, 1, 4, 2, 3)
     if (c, radius) in romav2.LOCAL_CORR:  # RoMa v2 scales in fp32
         x, y = x.float(), y.float()
@@ -117,7 +117,7 @@ def test_refiner_input_in_one_pass(c: int, radius: int | None) -> None:
     got = romav2.refiner_input(maps[0], maps[1], warp, emb, radius, want.shape[1])
     assert got.is_contiguous(memory_format=torch.channels_last)
     assert torch.equal(got[:, :c], want[:, :c])
-    assert torch.equal(got[:, 2 * c : 2 * c + 7], emb)
+    assert torch.equal(got[:, 2 * c : 2 * c + 5], emb)
     torch.testing.assert_close(got, want, rtol=1e-3, atol=1e-4)  # one fp16 rounding
 
 

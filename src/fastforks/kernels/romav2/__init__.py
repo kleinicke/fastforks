@@ -34,7 +34,8 @@ def refiner_input(  # noqa: PLR0913, PLR0917 - a refiner's input
     """A refiner's fp16 input `[B, width, H, W]` (channels-last) in one pass, without fp32 maps.
 
     `left`, `right` sampled at `warp` (bilinear, zeros outside), `emb`, the correlation window of `radius`, zeros.
-    `left`, `right`: fp16 `[B, H, W, C]`; `warp`: fp32 `[B, H, W, 2]`; `emb`: `[B, E, H, W]`.
+    `left`, `right`: fp16 `[B, H, W, C]`; `warp`: fp32 `[B, H, W, 2]`; `emb`: `[B, E, H, W]`; `width`: even (the
+    windowed kernels write two channels at once).
     """
     b, h, w, c = left.shape
     window = 2 * c + emb.shape[1]
