@@ -14,6 +14,7 @@ from torch import nn
 import family_smoke
 from fastforks._core.bench import bench_inputs
 from fastforks._core.errors import InputError
+from fastforks.shared.cuda_graphs import graph_request
 
 MIB = 2**20
 # kernels models that hold more memory than the portable model right after the load, with the reason
@@ -98,7 +99,8 @@ def problems(model: Any) -> list[str]:
 def size_cache_problems(model: Any, first: int = 9, more: int = 4) -> list[str]:
     """Tables kept for every input size: `more` new sizes add over 1 MiB after `first` sizes (bounded caches are full).
 
-    One call per size, so no CUDA graph is made. From large to small: a full bounded cache then only shrinks.
+    Without CUDA graphs: a model that rounds its input sees a size twice, and up to two graphs are kept. From large to
+    small: a full bounded cache then only shrinks.
     """
     size = family_smoke._size(model)
     step = max(model.size_range().multiple, 8)
@@ -109,7 +111,8 @@ def size_cache_problems(model: Any, first: int = 9, more: int = 4) -> list[str]:
             model, dataclasses.replace(size, height=size.height + k * step, width=size.width + k * step)
         )
         try:
-            model(*args, **kw)
+            with graph_request(allow_replay=False):
+                model(*args, **kw)
         except InputError:  # takes one size only
             return []
         if i in {first - 1, first + more - 1}:
