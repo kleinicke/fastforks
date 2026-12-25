@@ -27,6 +27,7 @@ from fastforks.shared.cuda_softmax import softmax_rows_
 from fastforks.shared.instance_norm import RELU, instance_norm, is_in_resblock, resblock_forward
 
 from .params import Params
+from .tiles import tiled
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -82,6 +83,9 @@ class Portable(TunablePairGraph, Runner):
 
     def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
         """Return the full-resolution flow, excluding upstream's low-resolution auxiliary flow."""
+        return {"flow": tiled(self._tile, image1, image2)}
+
+    def _tile(self, image1: torch.Tensor, image2: torch.Tensor) -> torch.Tensor:
         if not self.deferred and image1.is_cuda and not in_onnx_export() and not torch.compiler.is_compiling():
             cells = (image1.shape[-2] // 8) * (image1.shape[-1] // 8)
             # The float32 volume and its patch embeddings (twice its size) won't fit: the memory-bound forms from
@@ -93,14 +97,14 @@ class Portable(TunablePairGraph, Runner):
                 # (Orin, 1080 x 1920: 78 -> 35 s with the contiguous GMA operands of `_gma_attention_mlx`)
                 override(self.net.memory_decoder, _windows, "encode_flow_token")
                 self.deferred = True
-        return super().__call__(image1, image2)
+        return super().__call__(image1, image2)["flow"]
 
     def _forward_pair(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
         # Keep the free-memory check and any change of volume implementation outside capture.
         return {"flow": _forward(self.net, image1, image2, fp16=self.fp16)}
 
     def module(self) -> torch.nn.Module:
-        """Export the same full-resolution flow."""
+        """Export the flow of the whole image, without tiles."""
         fp16 = self.fp16
         return Forward(self.net, lambda net, a, b: _forward(net, a, b, fp16=fp16))
 
@@ -636,9 +640,8 @@ class Kernels(Portable):
     def _eager(self, image1: torch.Tensor, image2: torch.Tensor) -> torch.Tensor:
         return _forward(self.net, image1, image2, fp16=self.fp16)
 
-    def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
-        """Flow of a padded batch."""
-        return {"flow": self._graphs(image1, image2)}
+    def _tile(self, image1: torch.Tensor, image2: torch.Tensor) -> torch.Tensor:
+        return self._graphs(image1, image2)
 
     def release_graphs(self) -> None:
         """Free the CUDA graph and its memory pool."""
