@@ -342,4 +342,6 @@ class Runner(core.Runner):
 
     def binary_masks(self, pred_masks: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
         """Upsample in the family's coordinate system and apply its zero foreground threshold."""
-        return bounded_binary_masks(pred_masks, size, self.upsample, self.mask_resize_pixels)
+        # SAM resizes through a 1024 x 1024 map, whatever `size`: also no more prompts at once than the decoder takes
+        batch = self.prompt_batch * pred_masks.shape[1] * size[0] * size[1]
+        return bounded_binary_masks(pred_masks, size, self.upsample, min(self.mask_resize_pixels, batch))
