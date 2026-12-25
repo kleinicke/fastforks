@@ -43,7 +43,7 @@ def test_one_product_gives_the_mutual_neighbours() -> None:
     from fastforks.matching.models.xfeat.model import _mutual  # noqa: PLC0415
 
     model = XFeat()
-    a, b = (torch.nn.functional.normalize(torch.randn(n, 64, device="cuda"), dim=-1) for n in (777, 1030))
+    a, b = (torch.nn.functional.normalize(torch.randn(n, 64, device="cuda"), dim=-1) for n in (777, 4100))
     for left, right in ((a, b), (b, a), (a[:0], b)):
         got, want = _mutual(model, left, right, -1), model.match(left, right, min_cossim=-1)
         assert all(torch.equal(g, w) for g, w in zip(got, want, strict=True))

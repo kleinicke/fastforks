@@ -1,5 +1,6 @@
 """Dual-softmax matching in a single dense correlation matrix; LoFTR's attention in its fine windows."""
 
+from collections.abc import Iterable
 from pathlib import Path
 
 import torch
@@ -12,6 +13,7 @@ SIGNATURES = {
     "window_attention": "pppp",
 }
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
+_STRIP = 2048  # rows of a similarity matrix at a time, a multiple of 128: smaller tables of the tiles' results
 
 
 def matches(
@@ -39,34 +41,55 @@ def _combine(parts: torch.Tensor, dim: int) -> torch.Tensor:
     return (top + (s * (m - top).exp()).sum(dim, keepdim=True).log()).squeeze(dim)
 
 
+def _row_lse(sim: torch.Tensor, col_parts: torch.Tensor) -> torch.Tensor:
+    """Each row's log-sum-exp; the columns' partials go into `col_parts`."""
+    rows, cols = sim.shape
+    row_parts = sim.new_empty((rows, (cols + 31) // 32, 2))
+    grid = (row_parts.shape[1], len(col_parts), 1)
+    load(sim.device).launch("lse_parts", grid, (32, 8, 1), sim, row_parts, col_parts, rows, cols)
+    return _combine(row_parts, 1)
+
+
 def _argmax(val: torch.Tensor, idx: torch.Tensor, dim: int) -> tuple[torch.Tensor, torch.Tensor]:
     """The maximum of per-tile `(value, index)` partials along `dim` and its index."""
     best = val.max(dim, keepdim=True)
     return best.values.squeeze(dim), idx.gather(dim, best.indices).squeeze(dim).long()
 
 
-def _maxima(sim: torch.Tensor, a: torch.Tensor, b: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    """Per row the maximum of `2 sim - a` and its column, per column the row of the maximum of `2 sim - b`."""
-    rows, cols = sim.shape
+def _maxima(
+    strips: Iterable[torch.Tensor], a: torch.Tensor, b: torch.Tensor
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Per row the maximum of `2 sim - a` and its column, per column the row of the maximum of `2 sim - b`.
+
+    `strips`: the rows of `sim`, `_STRIP` at a time.
+    """
+    rows, cols, r = len(b), len(a), 0
     gx, gy = (cols + 31) // 32, (rows + 127) // 128
-    row_val, col_val = sim.new_empty((rows, gx)), sim.new_empty((gy, cols))
-    row_idx = torch.empty((rows, gx), device=sim.device, dtype=torch.int32)
-    col_idx = torch.empty((gy, cols), device=sim.device, dtype=torch.int32)
-    args = sim, a, b, row_val, row_idx, col_val, col_idx, rows, cols
-    load(sim.device).launch("assign_maxima", (gx, gy, 1), (32, 8, 1), *args)
-    top0, m0 = _argmax(row_val, row_idx, 1)
-    _, m1 = _argmax(col_val, col_idx, 0)
-    return top0, m0, m1
+    col_val, col_idx = a.new_empty((gy, cols)), a.new_empty((gy, cols), dtype=torch.int32)
+    found = []
+    for sim in strips:
+        n = len(sim)
+        col, idx = (t[r // 128 : (r + n + 127) // 128] for t in (col_val, col_idx))
+        row_val, row_idx = a.new_empty((n, gx)), a.new_empty((n, gx), dtype=torch.int32)
+        args = sim, a, b[r : r + n], row_val, row_idx, col, idx, n, cols
+        load(sim.device).launch("assign_maxima", (gx, len(col), 1), (32, 8, 1), *args)
+        found.append(_argmax(row_val, row_idx, 1))
+        if r:
+            idx += r
+        r += n
+    top0, m0 = found[0] if len(found) == 1 else (torch.cat(t) for t in zip(*found, strict=True))
+    return top0, m0, _argmax(col_val, col_idx, 0)[1]
 
 
-def mutual_maxima(sim: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-    """The entries of a contiguous CUDA float32 matrix that are the maxima of their row and column: rows, columns.
+def mutual_maxima(desc_a: torch.Tensor, desc_b: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """The pairs that have the largest product with each other: rows of `desc_a`, of `desc_b` (CUDA float32, not empty).
 
     Ties take the lower index.
     """
-    zero = sim.new_zeros(max(sim.shape))
-    _, m0, m1 = _maxima(sim, zero[: sim.shape[1]], zero[: sim.shape[0]])
-    rows = torch.where(m1[m0] == torch.arange(len(m0), device=sim.device))[0]
+    zero = desc_a.new_zeros(max(len(desc_a), len(desc_b)))
+    products = (a @ desc_b.mT for a in desc_a.split(_STRIP))
+    _, m0, m1 = _maxima(products, zero[: len(desc_b)], zero[: len(desc_a)])
+    rows = torch.where(m1[m0] == torch.arange(len(m0), device=m0.device))[0]
     return rows, m0[rows]
 
 
@@ -99,16 +122,12 @@ def assignment_matches(
     ):
         msg = f"assignment_matches: unsupported sim {tuple(sim.shape)}, lz0 {tuple(lz0.shape)}, lz1 {tuple(lz1.shape)}"
         raise ValueError(msg)
-    gx, gy = (cols + 31) // 32, (rows + 127) // 128
-    lib = load(sim.device)
-    grid, block = (gx, gy, 1), (32, 8, 1)
-    row_parts, col_parts = sim.new_empty((rows, gx, 2)), sim.new_empty((gy, cols, 2))
-    lib.launch("lse_parts", grid, block, sim, row_parts, col_parts, rows, cols)
-    lse0, lse1 = _combine(row_parts, 1), _combine(col_parts, 0)
-    del row_parts, col_parts  # 25 MB at 10000 rows and columns
-    a = (lse1 - lz1.float()).contiguous()
+    strips, col_parts = sim.split(_STRIP), sim.new_empty(((rows + 127) // 128, cols, 2))
+    lse0 = torch.cat([_row_lse(*s) for s in zip(strips, col_parts.split(_STRIP // 128), strict=True)])
+    a = (_combine(col_parts, 0) - lz1.float()).contiguous()
     b = (lse0 - lz0.float()).contiguous()
-    top0, m0, m1 = _maxima(sim, a, b)
+    del col_parts
+    top0, m0, m1 = _maxima(strips, a, b)
     # upstream `filter_matches` from here
     mutual0 = torch.arange(rows, device=sim.device) == m1.gather(0, m0)
     mutual1 = torch.arange(cols, device=sim.device) == m0.gather(0, m1)

@@ -61,7 +61,7 @@ def test_describe_keypoints_is_grid_sample(dtype: torch.dtype) -> None:
 
 
 @pytest.mark.gpu
-@pytest.mark.parametrize(("rows", "cols"), [(1, 1), (3, 71), (263, 39)])
+@pytest.mark.parametrize(("rows", "cols"), [(1, 1), (3, 71), (263, 39), (4100, 39)])
 @torch.inference_mode()
 def test_cuda_dual_softmax(rows: int, cols: int) -> None:
     from fastforks.kernels import dual_softmax  # noqa: PLC0415

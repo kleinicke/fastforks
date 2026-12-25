@@ -208,12 +208,12 @@ def _maxima(_extractor: XFeat, x: torch.Tensor, threshold: float = 0.05, kernel_
 def _mutual(
     _extractor: XFeat, feats1: torch.Tensor, feats2: torch.Tensor, min_cossim: float
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    """`XFeat.match` (without a similarity threshold): one product, its row and column maxima in one pass."""
+    """`XFeat.match` (without a similarity threshold): one product, its row and column maxima in the same pass."""
     del min_cossim
     if not len(feats1) or not len(feats2):  # no keypoints on a blank image
         empty = torch.empty(0, dtype=torch.long, device=feats1.device)
         return empty, empty
-    return dual_softmax.mutual_maxima(feats1 @ feats2.t())
+    return dual_softmax.mutual_maxima(feats1, feats2)
 
 
 def _packed_matcher(net: Any, data: dict[str, dict[str, torch.Tensor]]) -> dict[str, list[torch.Tensor]]:  # noqa: ANN401
