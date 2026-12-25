@@ -18,12 +18,12 @@ from typing import TYPE_CHECKING
 import torch
 import torch.nn.functional as F
 
-from fastforks._core.patch import base_type, override
+from fastforks._core.patch import override
 from fastforks._core.preprocess import scale
 from fastforks._core.runner import host
 from fastforks.kernels.dpt_fused import load as load_dpt_fused
 from fastforks.promptable_segmentation._runner import Forward, Runner, StoredVideoFrames
-from fastforks.shared import mlx_wrap
+from fastforks.shared import mlx_wrap, sam_decoder
 from fastforks.shared.cuda_graphs import GraphCache
 from fastforks.shared.frame_prefetch import prefetch_tensors
 from fastforks.shared.host_copies import store_frames
@@ -35,7 +35,7 @@ from fastforks.shared.sam2.net.prompt_encoder import PromptEncoder
 from fastforks.shared.sam2.net.transformer import Attention, RoPEAttention, TwoWayTransformer
 
 from .fast import Neck, neck, pos_embed, prepare, trunk
-from .fused import FusedEncoder
+from .fused import FusedEncoder, rotated_attention, rotation
 from .params import LOGIT_CLAMP, PATCH_STRIDE, PROMPT_DIM, STABILITY, STRIDE, Params
 from .video import VIDEO_KEYS, Tracker, VideoModules, memory_attention, resize_frame, samurai_attention
 
@@ -238,10 +238,8 @@ class _Sam2(Runner):
             mods.memory_attention.to(ctx.torch_dtype)
             mods.memory_encoder.to(ctx.torch_dtype)
             if ctx.device.type == "cuda" and ctx.torch_dtype == torch.float16:
-                for layer in mods.memory_attention.modules():
-                    if isinstance(layer, RoPEAttention):
-                        layer.freqs_cis = layer.freqs_cis.to(ctx.device)
-                        override(layer, memory_attention)
+                layers = [m for m in mods.memory_attention.modules() if isinstance(m, RoPEAttention)]
+                self._half_attention(layers, layers[0].freqs_cis.to(ctx.device))
             dec = self.net.sam_mask_decoder
             if ctx.device.type == "cpu" and ctx.params.samurai:
                 # The SAMURAI fork disables Flash Attention on CPU. Keep the image decoder
@@ -254,6 +252,12 @@ class _Sam2(Runner):
                 mods, self.net.sam_prompt_encoder, dec, self.no_mem, ctx.torch_dtype, ctx.params.image_size
             )
         return self._video
+
+    def _half_attention(self, layers: list[RoPEAttention], phase: torch.Tensor) -> None:
+        """Set the forward of the float16 memory attention `layers`; all have the grid's one table `phase`."""
+        for layer in layers:
+            layer.freqs_cis = phase
+            override(layer, memory_attention)
 
     def _video_embed(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """Encode a resized video frame through the ordinary image path."""
@@ -392,19 +396,6 @@ class Portable(_Sam2):
         return (self.trunk, self.net)
 
 
-def _attention_math(self: Attention, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
-    """Upstream `Attention.forward` (eval) with plain matmul + softmax attention.
-
-    The prompt decoder attends 8 prompt tokens to 4096 image tokens in float32, where SDPA's memory-efficient kernel
-    takes ~1.1 ms per call and the small matmuls ~0.2 ms (sam2.1-hiera-tiny kernels: 11.8 -> 11.0 ms).
-    """
-    q = self._separate_heads(self.q_proj(q), self.num_heads)
-    k = self._separate_heads(self.k_proj(k), self.num_heads)
-    v = self._separate_heads(self.v_proj(v), self.num_heads)
-    attn = torch.softmax((q * q.shape[-1] ** -0.5) @ k.transpose(-2, -1), dim=-1)
-    return self.out_proj(self._recombine_heads(attn @ v))
-
-
 class GraphedDecode(_Sam2):
     """The prompt decoder from one CUDA graph per prompt layout up to `GRAPH_PROMPTS` prompts (kernels).
 
@@ -444,16 +435,14 @@ class GraphedDecode(_Sam2):
         pts = (by[3], by[2]) if 3 in by else None  # noqa: PLR2004 - coordinates [P, N, 2]
         pe, dec = self.net.sam_prompt_encoder, self.net.sam_mask_decoder
         sparse, dense = pe(points=pts, boxes=None, masks=by.get(4))
-        multi_prompt = sparse.shape[0] > 1
         # upstream annotates two outputs; it returns masks, scores, mask tokens and object scores
         low, iou = dec.predict_masks(
             image_embeddings=embed,
             image_pe=pe.get_dense_pe(),
             sparse_prompt_embeddings=sparse,
             dense_prompt_embeddings=dense,
-            repeat_image=multi_prompt,
+            repeat_image=sparse.shape[0] > 1,
             high_res_features=[s0, s1],
-            broadcast_image_inputs=multi_prompt and embed.shape[0] == 1 and embed.is_contiguous(),
         )[:2]
         single = dec._dynamic_multimask_via_stability(low, iou)  # noqa: SLF001 - upstream forward's single-mask choice
         return low[:, 1:], iou[:, 1:], *single
@@ -462,7 +451,8 @@ class GraphedDecode(_Sam2):
 class Kernels(GraphedDecode):
     """dpt_fused kernels: fused-epilogue GEMMs; SDPA flash attention.
 
-    With `cuda_graphs` the decoder replays one CUDA graph per prompt layout up to `GRAPH_PROMPTS` prompts.
+    The decoder's transformer and upscaling run in float16 (`shared.sam_decoder`), with `cuda_graphs` from one CUDA
+    graph per prompt layout up to `GRAPH_PROMPTS` prompts.
     `cuda_graphs_encoder` also enables an encoder graph, for workloads that benefit from keeping its workspace.
     """
 
@@ -478,12 +468,16 @@ class Kernels(GraphedDecode):
         self.no_mem = n.no_mem.to(ctx.device)
         del net.image_encoder
         self.net = net.to(ctx.device)
-        for m in self.net.sam_mask_decoder.modules():
-            if base_type(m) is Attention:  # not in EdgeTAM (host-bound there: 7.4 -> 8.1 ms)
-                override(m, _attention_math)
+        sam_decoder.fuse(self.net.sam_prompt_encoder, self.net.sam_mask_decoder)
         on = ctx.params.cuda_graphs
         self.encoder_graph = GraphCache(self._encode, graphs=1) if on and ctx.params.cuda_graphs_encoder else None
         self.decode_graphs = GraphCache(self._graph_decode, graphs=GRAPHS, share_inputs=(0, 1, 2)) if on else None
+
+    def _half_attention(self, layers: list[RoPEAttention], phase: torch.Tensor) -> None:
+        rope = rotation(phase)
+        for layer in layers:
+            vars(layer)["rope"] = rope  # read by `rotated_attention`
+            override(layer, rotated_attention)
 
     def embed(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """Image embedding `[1, 256, 64, 64]` and the projected high-resolution maps, float32."""

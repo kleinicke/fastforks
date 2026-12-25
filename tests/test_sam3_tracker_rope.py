@@ -1,11 +1,14 @@
-"""SAM 3 video spatial memory keys rotate per frame; trailing pointer keys do not rotate."""
+"""SAM 2 and SAM 3 video: spatial memory keys rotate per frame; trailing pointer keys do not rotate."""
 
 import pytest
 import torch
 
 from fastforks.kernels import sam3_tracker
+from fastforks.promptable_segmentation.models.sam2.fused import rotated_attention, rotation
+from fastforks.promptable_segmentation.models.sam2.video import memory_attention
 from fastforks.promptable_segmentation.models.sam3.fast import tracker_attention
 from fastforks.promptable_segmentation.models.sam3.net.tracker import MEM_DIM, RoPEAttention, rotate_pairwise
+from fastforks.shared.sam2.net.transformer import RoPEAttention as Sam2Attention
 
 pytestmark = pytest.mark.gpu
 
@@ -44,3 +47,19 @@ def test_tracker_attention_matches_upstream(frames) -> None:
         want = m(q, k, v, rope, tail)
         got = tracker_attention(m, q, k, v, rope, tail)
     torch.testing.assert_close(got, want, rtol=0, atol=0)
+
+
+@pytest.mark.parametrize("frames", [1, 3])
+def test_sam2_attention_matches_portable(frames) -> None:
+    torch.manual_seed(31)
+    side, tail = 5, 4 * frames
+    kw = {"embedding_dim": 256, "num_heads": 1, "downsample_rate": 1, "feat_sizes": [side, side], "kv_in_dim": MEM_DIM}
+    m = Sam2Attention(rope_k_repeat=True, **kw).cuda().half().eval()
+    q = torch.randn(2, side * side, 256, device="cuda", dtype=torch.float16)
+    k, v = torch.randn(2, 2, side * side * frames + tail, MEM_DIM, device=q.device, dtype=q.dtype).unbind()
+    m.freqs_cis = m.freqs_cis.cuda()
+    m.rope = rotation(m.freqs_cis)
+    with torch.inference_mode():
+        want = memory_attention(m, q, k, v, tail)
+        got = rotated_attention(m, q, k, v, tail)
+    torch.testing.assert_close(got, want, rtol=0, atol=2e-3 * float(want.abs().max()))

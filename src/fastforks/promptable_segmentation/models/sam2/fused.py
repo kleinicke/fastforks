@@ -21,7 +21,7 @@ import torch
 import torch.nn.functional as F
 
 from fastforks._core.errors import BackendUnavailableError
-from fastforks.kernels import torch_ln
+from fastforks.kernels import sam3_tracker, torch_ln
 from fastforks.shared.sam2.net.backbone_utils import window_partition, window_unpartition
 
 from .fast import Neck, neck, pos_embed
@@ -148,3 +148,23 @@ class FusedEncoder:
 
     def _linear(self, x: torch.Tensor, w: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
         return self.k.gemm(x, w, b)
+
+
+def rotation(phase: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """Cosine and sine `[1, tokens, 2 * pairs]` of a complex phase table `[tokens, pairs]`, for `sam3_tracker`."""
+    cos, sin = (t.repeat_interleave(2, -1)[None].contiguous() for t in (phase.real, phase.imag))
+    return cos, sin
+
+
+def rotated_attention(
+    layer: Any,  # noqa: ANN401 - a `RoPEAttention` with its `rotation` as `rope`
+    q: torch.Tensor,
+    k: torch.Tensor,
+    v: torch.Tensor,
+    num_k_exclude_rope: int = 0,
+) -> torch.Tensor:
+    """`video.memory_attention` (one head) with the fresh fp16 projections rotated in place by our kernel."""
+    q = sam3_tracker.rotate_(layer.q_proj(q), layer.rope, q.shape[1])
+    k = sam3_tracker.rotate_(layer.k_proj(k), layer.rope, k.shape[1] - num_k_exclude_rope)
+    v = layer.v_proj(v)
+    return layer.out_proj(F.scaled_dot_product_attention(q[:, None], k[:, None], v[:, None])[:, 0])
