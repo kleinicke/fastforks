@@ -178,9 +178,9 @@ gpu_mean_portable = 1.9
 gpu_p99_portable = 1.2
 gpu_mean_kernels = 1.5
 gpu_p99_kernels = 2.0
-sha256 = "b202a406594bca61dff365ace1ab72f9df42b320aed42275105eb4061b3a8f30"
+sha256 = "e9af9ba3a0265354fb9e7a9487b7a94f3e37d2c002abad7b09ecefe6d148bc68"
 upstream = "https://github.com/open-mmlab/mmpose@5408bc76f5b848cf925a0d1857899011d8c5b497"
-settings = "CPU float32, mmpose inference_topdown (cocktail14 config, flip_test off), OpenCV 4.10.0, skimage astronaut.png as BGR uint8, 2 xyxy boxes, torch 2.14.1+cu130"
+settings = "CPU float32, mmpose inference_topdown (cocktail14 config, flip_test off), OpenCV 4.10.0, skimage astronaut.png as BGR uint8, scores x 0.1, 2 xyxy boxes, torch 2.14.1+cu130"
 
 [refs."rtmw-l@1"]
 gpu_mean_portable = 0.073
@@ -201,9 +201,9 @@ upstream = "https://github.com/open-mmlab/mmpose@5408bc76f5b848cf925a0d185789901
 settings = "CPU float32, mmpose inference_topdown (cocktail14 config, flip_test off), OpenCV 4.10.0, skimage astronaut.png as BGR uint8, 2 xyxy boxes, torch 2.14.1+cu130"
 
 [refs."rtmw-x-384@1"]
-sha256 = "9f69dde2ae084c9d45f88b576ce7534f9b682c3cbfa68a5b0a9b35bd1a6f4524"
+sha256 = "4724bf96c3516d494790e0ab3f458c6cb6dc2737d4343f0919184f68312668af"
 upstream = "https://github.com/open-mmlab/mmpose@5408bc76f5b848cf925a0d1857899011d8c5b497"
-settings = "CPU float32, mmpose inference_topdown (cocktail14 config, flip_test off), OpenCV 4.10.0, skimage astronaut.png as BGR uint8, 2 xyxy boxes, torch 2.14.1+cu130"
+settings = "CPU float32, mmpose inference_topdown (cocktail14 config, flip_test off), OpenCV 4.10.0, skimage astronaut.png as BGR uint8, scores x 0.1, 2 xyxy boxes, torch 2.14.1+cu130"
 gpu_mean_portable = 1.8
 gpu_p99_portable = 23.0
 gpu_mean_kernels = 1.1

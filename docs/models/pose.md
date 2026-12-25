@@ -330,6 +330,10 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 | `rtmpose-m-face6` | 0.05415 / 1.19873 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@2853e1f4a792:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `fvm_extra@d9b8f8f45c9a:sm_120`, `fvm_mb@2029aba65675:sm_120`, `fvm_r3@202cbf438e6a:sm_120`, `pose_warp@605dcd7d46b4:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 | `rtmpose-m-ap10k` | 0.2832 / 4.31543 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@2853e1f4a792:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `fvm_extra@d9b8f8f45c9a:sm_120`, `fvm_mb@2029aba65675:sm_120`, `fvm_r3@202cbf438e6a:sm_120`, `pose_warp@605dcd7d46b4:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
+### Limitations
+
+- `rtmw-l-384` and `rtmw-x-384`: `keypoint_scores` and `scores` are mmpose's divided by 10. These two checkpoints were trained with another loss temperature and peak at about 10; divided, they fit the threshold of the other variants (e.g. 0.3).
+
 </details>
 
 <a id="gemx"></a>
