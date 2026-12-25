@@ -76,7 +76,7 @@ so a ComfyUI folder below ~140 characters needs no long-path setting.
 | Video depth | IMAGE batch (frames of one clip) | IMAGE batch: Video Depth Anything run as one clip, one 0-1 scale for all frames (no flicker) |
 | Normals | IMAGE | IMAGE: normal map (red = right, green = up, blue = towards the camera) |
 | Line art / edges | IMAGE | IMAGE: line or edge map, white lines on black (line art, anime line art, AnyLine, HED / PiDiNet soft edges, TEED, M-LSD line segments): the ControlNet hints; `resolution` = the size you generate at gives sharp lines at 1024 px and more |
-| Remove background | IMAGE, trimap MASK (ViTMatte only) | IMAGE (RGBA), MASK (alpha) |
+| Remove background | IMAGE, trimap MASK (ViTMatte only) | IMAGE (RGBA, without the old background's colour in soft edges), MASK (alpha) |
 | Segment (SAM) | IMAGE, points `x,y; x,y`, box `x0,y0,x1,y1`, text (SAM 3, CLIPSeg) | MASK |
 | Segment like a reference (INSID3) | IMAGE, reference IMAGE batch, one reference MASK per reference (nonzero = the concept) | MASK: what the references mark, found in each image (references embedded once) |
 | Detect objects | IMAGE, score threshold, classes (open-vocabulary query or class filter) | MASK, STRING (JSON boxes) |

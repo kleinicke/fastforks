@@ -27,7 +27,7 @@ models. The default is `birefnet-general` (commercial code and weights). Names w
 
 Also available by their fastforks names: `ben2`, `inspyrenet`, `inspyrenet-fast`, `isnet`. Differences:
 `alpha_matting=True` and `vitmatte=True` both run ViTMatte on a trimap built from the same thresholds (no pymatting);
-`decontaminate` raises `ArgumentError`.
+`decontaminate=True` estimates the foreground colours with `MattingResult.foreground` (no pymatting).
 
 ## controlnet_aux
 

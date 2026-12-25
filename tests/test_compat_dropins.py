@@ -88,9 +88,29 @@ def test_trimap_has_three_levels():
     assert t[20, 22] == 128
 
 
+def test_decontaminate_takes_the_old_background_out():
+    """A red object on green with a half-transparent edge: the edge turns red, the mask stays."""
+    red, green = np.array([200, 0, 0]), np.array([0, 200, 0])
+    alpha = np.full((30, 40), 255, np.uint8)
+    alpha[:, 20:22], alpha[:, 22:] = 128, 0
+    a = alpha[..., None] / 255
+    img = Image.fromarray((a * red + (1 - a) * green).round().astype(np.uint8))
+
+    class Session:
+        def predict(self, _img: Image.Image) -> list[Image.Image]:
+            return [Image.fromarray(alpha)]
+
+    plain, clean = (
+        np.asarray(rb.remove(img, session=Session(), decontaminate=d, putalpha=True)) for d in (False, True)
+    )
+    assert np.array_equal(plain[..., 3], alpha)
+    assert np.array_equal(clean[..., 3], alpha)
+    assert plain[15, 21, :3].tolist() == [100, 100, 0]
+    np.testing.assert_allclose(clean[15, 21, :3], red, atol=6)
+    np.testing.assert_allclose(clean[15, 5, :3], red, atol=1)
+
+
 def test_unsupported_arguments_raise():
-    with pytest.raises(ArgumentError, match="decontaminate"):
-        rb.remove(_img(), session=_Stub(), decontaminate=True)
     with pytest.raises(ArgumentError, match="vitmatte_model"):
         rb._vitmatte(_img(), Image.new("L", (40, 30)), "tiny-x", 240, 10, 10)
     with pytest.raises(ArgumentError, match="small-composition-1k"):  # other weights than asked for: not silently

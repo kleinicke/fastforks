@@ -389,6 +389,8 @@ def fastforks.matching.visual_odometry(model: 'MatchingModel', images: 'Sequence
 def fastforks.matting._api.MattingModel.__call__(self, image: 'ImageLike', *, trimap: 'ImageLike | None' = None, mask: 'ImageLike | None' = None) -> 'MattingResult'
 def fastforks.matting._api.MattingModel.example_inputs(self, height: 'int | None' = None, width: 'int | None' = None, *, batch: 'int' = 1) -> 'tuple[torch.Tensor, ...]'
 def fastforks.matting._api.MattingModel.video(self, frames: 'VideoLike', *, mask: 'ImageLike') -> 'VideoMattingResult'
+def fastforks.matting._api.MattingResult.foreground(self, image: 'ImageLike') -> 'torch.Tensor | np.ndarray'
+def fastforks.matting._api.MattingResult.save(self, path: 'str | Path', key: 'str | None' = None, bits: 'int | None' = None, *, image: 'ImageLike | None' = None) -> 'None'
 def fastforks.matting.list_models(filter: 'str | Sequence[str]' = '*', *, exclude_filters: 'str | Sequence[str]' = (), commercial: 'Commercial | None' = None, tier: 'Tier | None' = None, family: 'str | None' = None, runnable: 'bool | None' = None) -> 'list[str]'
 def fastforks.matting.load(model: 'str', *, mode: 'ModeArg' = 'auto', device: 'str | torch.device | None' = None, dtype: 'Dtype | torch.dtype | None' = None, weights: 'str | os.PathLike[str] | None' = None, **options: 'object') -> fastforks.matting._api.MattingModel
 def fastforks.matting.model_card(model: 'str') -> 'ModelCard'

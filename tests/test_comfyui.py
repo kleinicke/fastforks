@@ -183,9 +183,14 @@ def test_masks(pack: Any) -> None:
     mask = c.to_mask([torch.ones(4, 6, dtype=torch.bool), torch.full((4, 6), 0.25)])
     assert mask.shape == (2, 4, 6)
     assert mask.dtype == torch.float32
-    rgba = c.with_alpha(torch.rand(2, 4, 6, 3), mask)
+    photo = torch.rand(2, 4, 6, 3)
+    mask[1, 0] = 0
+    rgba = c.cut_out(photo, mask, torch.device("cpu"))
     assert rgba.shape == (2, 4, 6, 4)
     assert torch.equal(rgba[..., 3], mask)
+    torch.testing.assert_close(rgba[0, ..., :3], photo[0])  # opaque: the photo's colours
+    assert torch.equal(rgba[1, 0, :, :3], photo[1, 0])  # fully transparent: unchanged
+    assert not torch.allclose(rgba[1, 1:, :, :3], photo[1, 1:])  # half transparent: the background's share is out
     assert torch.equal(c.from_mask(mask, 5, torch.device("cpu")), mask[1])
     assert torch.equal(c.from_mask(mask[0], 1, torch.device("cpu")), mask[0])
     boxes = c.union_mask(None, torch.tensor([[1.0, 0.0, 3.0, 2.0]]), (4, 6))
@@ -1613,7 +1618,8 @@ def test_video_matte_reads_frames_one_at_a_time(pack: Any, monkeypatch: pytest.M
     assert ("frame", (3, 4, 6)) in seen
     assert seen.count(("bar", 1)) == 3
     torch.testing.assert_close(alpha, frames.mean(-1), rtol=0, atol=0)
-    torch.testing.assert_close(rgba, torch.cat([frames, alpha[..., None]], -1), rtol=0, atol=0)
+    assert rgba.shape == (3, 4, 6, 4)
+    assert torch.equal(rgba[..., 3], alpha)
 
 
 def test_segment_like_embeds_the_references_once(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -16,7 +16,8 @@ blocks the non-commercial ones as everywhere else.
 
 Differences to rembg: masks come from the fastforks runner (GPU, fp16 where the card says so), not from ONNX
 Runtime; `alpha_matting=True` and `vitmatte=True` both run ViTMatte on a trimap built from the mask thresholds
-(`alpha_matting_*`), not closed-form matting (no pymatting); `decontaminate` is not available.
+(`alpha_matting_*`), not closed-form matting (no pymatting); `decontaminate=True` estimates the foreground colours
+with `MattingResult.foreground`, not with pymatting.
 """
 
 # ruff: noqa: PLR0917, PLR0913, PLR0912, C901, FBT001, FBT002 - signatures copied from the original library
@@ -33,6 +34,8 @@ import torch.nn.functional as tf
 from PIL import Image, ImageOps
 
 from fastforks._core.errors import ArgumentError
+from fastforks._core.image import to_rgb_batch
+from fastforks.matting.foreground import estimate
 
 if TYPE_CHECKING:
     from fastforks.matting import MattingModel
@@ -170,6 +173,14 @@ def _vitmatte(img: Image.Image, mask: Image.Image, name: str | None, fg: int, bg
     return _to_mask(out)
 
 
+def _foreground(img: Image.Image, mask: Image.Image) -> Image.Image:
+    """`img` with the colours of the old background taken out of its half-transparent pixels."""
+    rgb = to_rgb_batch(img.convert("RGB"), torch.device("cuda" if torch.cuda.is_available() else "cpu"))
+    alpha = torch.from_numpy(np.array(mask)).to(rgb.device).float() / 255
+    fg = estimate(rgb[0], alpha)
+    return Image.fromarray((fg * 255).round().byte().permute(1, 2, 0).cpu().numpy())
+
+
 def remove(
     data: bytes | Image.Image | np.ndarray,
     alpha_matting: bool = False,
@@ -194,12 +205,9 @@ def remove(
     background pixels zeroed), as rembg's `naive_cutout`.
 
     Raises:
-        ArgumentError: `decontaminate=True`, or a `vitmatte_model` fastforks does not have.
+        ArgumentError: A `vitmatte_model` fastforks does not have.
         ValueError: An input type that is not bytes, PIL or numpy (use `force_return_bytes` for a file object).
     """
-    if decontaminate:
-        msg = "decontaminate is not available in fastforks.compat.rembg (it needs pymatting's foreground estimation)"
-        raise ArgumentError(msg)
     if isinstance(data, bytes) or force_return_bytes:
         kind = "bytes"
         img = Image.open(io.BytesIO(data))  # ty: ignore[invalid-argument-type]
@@ -232,11 +240,12 @@ def remove(
                     alpha_matting_background_threshold,
                     alpha_matting_erode_size,
                 )
+            colours = _foreground(img, mask) if decontaminate else img
             if putalpha:
-                cutout = img.copy()
+                cutout = colours.copy()
                 cutout.putalpha(mask)
             else:
-                cutout = Image.composite(img, Image.new("RGBA", img.size, 0), mask)
+                cutout = Image.composite(colours, Image.new("RGBA", img.size, 0), mask)
         cutouts.append(cutout)
     cutout = cutouts[0]
     if bgcolor is not None and not only_mask:

@@ -1194,7 +1194,8 @@ class RemoveBackground(_Node):
         else:
             maps = each(image.shape[0], one)
         alpha = convert.to_mask(maps, _out_device())
-        return convert.with_alpha(image.to(alpha.device), alpha), alpha
+        with node_errors():
+            return convert.cut_out(image, alpha, torch.device(m.device)), alpha
 
 
 class Segment(_Node):
@@ -2013,7 +2014,8 @@ class VideoMatte(_Node):
             cast("Sequence[torch.Tensor]", _Frames(frames)), mask=convert.from_mask(mask, 0, m.device)
         ).alpha
         alpha = alpha.to(_out_device(), torch.float32).clamp(0, 1)
-        return convert.with_alpha(frames.to(alpha.device), alpha), alpha
+        with node_errors():
+            return convert.cut_out(frames, alpha, torch.device(m.device)), alpha
 
 
 class VideoSegment(_Node):

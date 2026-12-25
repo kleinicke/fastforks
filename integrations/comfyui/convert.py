@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import torch
 
+from fastforks.matting.foreground import estimate
 from fastforks.pose import _openpose
 
 if TYPE_CHECKING:
@@ -210,10 +211,19 @@ def _batch(maps: Sequence[torch.Tensor], device: torch.device | str, *, clamp: b
     return out
 
 
-def with_alpha(image: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
-    """IMAGE `[B, H, W, C]` and MASK `[B, H, W]` -> RGBA IMAGE `[B, H, W, 4]` (alpha = mask)."""
-    rgb = image[..., :_RGB].expand(*image.shape[:-1], _RGB) if image.shape[-1] == 1 else image[..., :_RGB]
-    return torch.cat([rgb, mask.to(rgb).unsqueeze(-1)], dim=-1)
+def cut_out(image: torch.Tensor, alpha: torch.Tensor, device: torch.device) -> torch.Tensor:
+    """IMAGE `[B, H, W, C]` and its MASK `[B, H, W]` -> RGBA IMAGE `[B, H, W, 4]` where the mask is.
+
+    Half-transparent pixels get the colour of the foreground alone: with the photo's, hair and soft edges keep a rim of
+    the old background on a new one. Computed on `device`, one image at a time.
+    """
+    out = torch.empty(*alpha.shape, 4, device=alpha.device)
+    out[..., 3] = alpha
+    for i in range(alpha.shape[0]):
+        x, a = frame(image, i, device), alpha[i].to(device)
+        rgb = torch.where(a > 0, estimate(x, a), x)
+        out[i, ..., :3] = rgb.permute(1, 2, 0).to(out.device)
+    return out
 
 
 def from_mask(mask: torch.Tensor, i: int, device: torch.device) -> torch.Tensor:

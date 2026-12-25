@@ -217,17 +217,15 @@ coco = [  # COCO results format: bbox = [x, y, width, height]; category_id: look
 ]
 ```
 
-Background removal to a transparent PNG (`alpha.save` writes float maps as .tif / .npy only, a .png holds integer maps):
+Background removal to a transparent PNG, or onto a new background:
 
 ```python
-from PIL import Image
 from fastforks import matting
 
-image = Image.open("photo.jpg").convert("RGB")
-alpha = matting.load("birefnet-lite")(image).alpha  # [H, W] in [0, 1]
-cutout = image.copy()
-cutout.putalpha(Image.fromarray((alpha.cpu().numpy() * 255).round().astype("uint8")))
-cutout.save("cutout.png")
+result = matting.load("birefnet-lite")("photo.jpg")
+result.save("cutout.png", image="photo.jpg")
+colours = result.foreground("photo.jpg")  # [3, H, W]: hair and soft edges without the colour of the old background
+on_white = result.alpha * colours + (1 - result.alpha)
 ```
 
 Keypoints to a picture (`people` from the pose example above; `people.skeleton` lists the limbs as index pairs):
