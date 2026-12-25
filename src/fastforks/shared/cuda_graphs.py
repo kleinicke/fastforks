@@ -757,14 +757,16 @@ class GraphCache:
             empty_graph_cache(device, released=True)
 
     def _free_graphs(self) -> None:
-        """Drop every graph (the caller's `empty_cache` frees their pool, outside the lock); they capture again."""
+        """Drop every graph (the caller's `empty_cache` frees their pool, outside the lock); they capture again.
+
+        The calls of other shapes stay counted: else a small and a much larger shape in turn would never both get one.
+        """
         if self.graphs and self._stream is not None:
             self._stream.synchronize()  # the last replay + copy-out are done: the buffers may go
         for key in self.graphs:
             self._account(key)
         self.graphs.clear()
         self._used.clear()
-        self._seen.clear()
         self._pool, self._pool_bytes = None, 0
         self._pool_device = None
 
@@ -796,6 +798,7 @@ class GraphCache:
         with self._lock:
             device = self._pool_device
             self._free_graphs()
+            self._seen.clear()
             if forget:
                 self._trials.clear()
                 self._patience = 0

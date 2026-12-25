@@ -380,6 +380,17 @@ def test_a_much_larger_shape_frees_the_small_graphs():
     assert cache.run("s", small) is not None
 
 
+def test_a_batch_and_single_inputs_in_turn_both_get_a_graph():
+    """The larger shape frees the smaller one's graph, but keeps its own count of calls, so both settle."""
+    cache = GraphCache(lambda x: x * 2, capture_after=3, measure=False)
+    for _ in range(12):
+        for n in (8, 1):
+            x = torch.ones(n, 64, device="cuda")
+            out = cache.run(n, x)
+            assert out is None or torch.equal(out, x * 2)
+    assert set(cache.graphs) == {8, 1}
+
+
 def test_small_pools_hold_a_graph_per_batch_size(monkeypatch: pytest.MonkeyPatch) -> None:
     """A server's batches of 1 to N items: each size gets its graph while the shared pool is small."""
     cache = GraphCache(lambda x: x * 2, graphs=1)

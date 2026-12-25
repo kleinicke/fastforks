@@ -95,8 +95,7 @@ class Runner(core.Runner):
 def list_graphs(cache: type[GraphCache]) -> type[GraphCache]:
     """`cache` for a network that gets single images and lists of `KERNELS_LIST` in turn.
 
-    There a larger input frees the graphs of smaller ones and starts counting its calls again: neither the list nor
-    the single images left over would ever keep a graph.
+    There a larger input would free the graph of the single images, to be captured again after the list has its own.
     """
 
     class Graphs(cache):  # ty: ignore[unsupported-base]
