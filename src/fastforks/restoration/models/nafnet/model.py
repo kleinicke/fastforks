@@ -14,6 +14,7 @@ overflows them on small inputs (upstream's `.half()` too). On CUDA the network r
 from __future__ import annotations
 
 import re
+import sys
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -58,9 +59,8 @@ def _replicate_pad(kh: int, kw: int) -> tuple[int, int, int, int]:
 
 
 _BOX_BUFFER_BYTES = 16 * 1024**2
-_DEPTHWISE_TILE_BYTES = 128 << 20  # fixed: bound the first gate's expanded pointwise projection
-_FFN_TILE_BYTES = 128 << 20  # fixed: bound the CUDA gate projection of large feature maps
-_FFN_TILE_ROWS = 256  # fixed: cap the number of rows in a CUDA gate tile
+_DEPTHWISE_TILE_BYTES = 64 << 20  # fixed: bound the first gate's expanded pointwise projection
+_FFN_TILE_BYTES = 16 << 20  # fixed: the expanded projection of a CUDA gate stripe, so that it stays in the L2 cache
 
 
 def _box_mean(x: torch.Tensor, k1: int, k2: int) -> torch.Tensor:
@@ -307,7 +307,6 @@ def _fused_block(m: NAFBlock, inp: torch.Tensor) -> torch.Tensor:
     rows = max(1, _FFN_TILE_BYTES // row_bytes)
     if rows >= height:
         return _finish_fused_gate(m, y, fused)
-    rows = min(rows, _FFN_TILE_ROWS)
     for start in range(0, height, rows):
         dest = y[:, :, start : start + rows]
         result = _finish_fused_gate(m, dest, fused)
@@ -363,6 +362,7 @@ class Kernels(Portable):
 
     module = Runner.module  # our kernels are not exportable operators
     _GRAPH_PIXELS = 256 * 384  # fixed: small restoration patches where replay reduces launch overhead
+    _GRAPH_TRIAL_PIXELS = 512**2  # fixed: a larger image keeps the GPU busy; a graph would only cost memory
 
     def __init__(self, ctx: Context) -> None:
         """Build the network and route its dense convolutions through `cudnn_hacc`."""
@@ -389,11 +389,17 @@ class Kernels(Portable):
         self._graphs = SmallShapeGraphs(
             self._restore_image,
             pixels=self._GRAPH_PIXELS,
+            size=self._graph_size,
             enabled=ctx.params.cuda_graphs,
             capture_after=cudnn_hacc.capture_after(),
             one_shape=True,
             capture_warmup=False,
         )
+
+    def _graph_size(self, image: torch.Tensor) -> int:
+        """`batch x H x W`; an image above `_GRAPH_TRIAL_PIXELS` never captures a graph."""
+        pixels = image.shape[0] * image.shape[-2] * image.shape[-1]
+        return pixels if pixels <= self._GRAPH_TRIAL_PIXELS else sys.maxsize
 
     def _restore_image(self, image: torch.Tensor) -> torch.Tensor:
         return self.net(image)
