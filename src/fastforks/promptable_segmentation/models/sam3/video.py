@@ -64,6 +64,29 @@ class Tracker:
         self.rope = rope_tables(dev)
         self.image_pe = m.image_pe().detach()
 
+    def click_levels(self, levels: list[torch.Tensor]) -> list[torch.Tensor]:
+        """The tracker neck's levels of one image as `decode` takes them: the 288, 144 and 72 px maps, float32."""
+        md, (l0, l1, l2) = self.m.mask_decoder, levels
+        return [md.conv_s0(l0.float()), md.conv_s1(l1.float()), l2.float() + self.no_mem]
+
+    def decode(  # noqa: PLR0913, PLR0917 - upstream arguments
+        self,
+        pix: torch.Tensor,
+        hr: list[torch.Tensor],
+        coords: torch.Tensor | None,
+        labels: torch.Tensor | None,
+        mask_in: torch.Tensor | None,
+        multimask: bool,  # noqa: FBT001
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+        """The float32 prompt encoder and mask decoder: mask logits, predicted IoU, mask tokens and object score."""
+        if coords is None or labels is None:
+            p = pix.shape[0] if mask_in is None else mask_in.shape[0]
+            coords = torch.zeros(p, 1, 2, device=pix.device)
+            labels = -torch.ones(p, 1, dtype=torch.int32, device=pix.device)
+        pix, *hr = (x.expand(len(coords), -1, -1, -1) for x in (pix, *hr))
+        sparse, dense = self.m.prompt_encoder(coords[:, None].float(), labels[:, None], mask_in)
+        return self.m.mask_decoder(pix, self.image_pe, sparse, dense, hr, multimask=multimask)
+
     def heads(  # noqa: PLR0913, PLR0917 - upstream `_single_frame_forward` arguments
         self,
         pix: torch.Tensor,
@@ -75,11 +98,7 @@ class Tracker:
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """Run the float32 heads and return low-resolution logits, the object pointer and object score."""
         p = pix.shape[0]
-        if coords is None or labels is None:
-            coords = torch.zeros(p, 1, 2, device=pix.device)
-            labels = -torch.ones(p, 1, dtype=torch.int32, device=pix.device)
-        sparse, dense = self.m.prompt_encoder(coords[:, None].float(), labels[:, None], mask_in)
-        low, iou, tokens, obj = self.m.mask_decoder(pix, self.image_pe, sparse, dense, hr, multimask=multimask)
+        low, iou, tokens, obj = self.decode(pix, hr, coords, labels, mask_in, multimask)
         present = obj > 0  # [P, 1]
         low = torch.where(present[:, :, None, None], low, NO_OBJ)
         token = tokens[:, 0]

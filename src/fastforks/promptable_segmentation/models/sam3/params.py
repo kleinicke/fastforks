@@ -11,6 +11,7 @@ __all__ = [
     "DIM",
     "GRID",
     "HEAD",
+    "LOGIT_CLAMP",
     "MASK",
     "MAX_PTRS",
     "NUM_MASKMEM",
@@ -31,6 +32,7 @@ HEAD = 64  # fixed: ViT head dim (1024 / 16 heads)
 DIM = 256  # fixed: detector width
 DETR_HEADS = 8  # fixed: heads of every 256-wide attention
 CONTEXT = 32  # fixed: SAM 3's CLIP text context length
+LOGIT_CLAMP = 32.0  # fixed: upstream's image predictor returns the low-resolution logits of clicks within +-32
 MASK = 288  # fixed: mask-logit side (the 4x neck level)
 NUM_MASKMEM = 7  # conditioning frame and the six most recent spatial memories
 MAX_PTRS = 16  # maximum number of object pointers in memory attention

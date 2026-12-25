@@ -19,6 +19,15 @@ Argument and field names follow Hugging Face `transformers` (`SamModel` / `SamPr
 
 `P` is dropped from the result if no prompt had it (`input_points=[[x, y]]`, `input_labels=[1]` -> `masks [M, H, W]`).
 
+`model.generate_masks(image)` finds the objects of an image without a prompt, for every model that takes points. It is
+the original `SamAutomaticMaskGenerator` with its defaults and without crops.
+
+```python
+r = promptable_segmentation.load("sam2.1-hiera-small").generate_masks("street.jpg")
+r.masks, r.boxes, r.scores  # [N, H, W] bool, [N, 4], [N] predicted IoU, best first
+r.save("masks.json")  # COCO run lengths
+```
+
 Concept models (SAM 3, `"text"` in `model.prompts`; `load("sam3")` is typed as `ConceptSegmentationModel`) follow
 `Sam3Model` / `Sam3Processor` and return every instance as a `ConceptSegmentationResult`:
 
@@ -30,6 +39,19 @@ Concept models (SAM 3, `"text"` in `model.prompts`; `load("sam3")` is typed as `
 | `score_threshold` | `confidence_threshold` | default 0.5 |
 
 `text`, `input_boxes_labels` and `score_threshold` on SAM / SAM 2 raise `InputError`.
+
+SAM 3 and SAM 3.1 also take clicks (`input_points` + `input_labels`) and `input_masks` on an image, on PyTorch. The
+result is then a `PromptableSegmentationResult`, as from SAM 2:
+
+```python
+model = promptable_segmentation.load("sam3")
+r = model("street.jpg", input_points=[[320, 240]], input_labels=[1])  # the object at this pixel
+best = r.masks[r.iou_scores.argmax()]  # [H, W]
+```
+
+A box on an image is always an exemplar: `input_boxes` finds every object like the one in the box. To segment only the
+object in a box, click on it or use SAM 2. (In `video`, `input_boxes` marks the one object to follow.) Text or boxes
+together with clicks raise `InputError`.
 
 SAM 3.1 accepts the same image prompts and can track objects from first-frame prompts on
 PyTorch. Access to the checkpoint remains gated by Meta on Hugging Face. Supply one binary mask per object at the original frame size.
