@@ -23,6 +23,7 @@ import shutil
 import sys
 import tempfile
 import types
+import weakref
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from unittest.mock import patch
@@ -50,7 +51,9 @@ _MAX_DEPTH = 40
 
 
 def _is_id(key: object) -> bool:
-    """A dict key that is an `id()` or a hash (differs between loads): the entry is named by its position."""
+    """A dict key that is an `id()`, a hash or a weak reference (differs between loads): name the entry by position."""
+    if isinstance(key, weakref.ref):
+        return True
     return isinstance(key, int) and not isinstance(key, bool) and abs(key) > 2**20
 
 

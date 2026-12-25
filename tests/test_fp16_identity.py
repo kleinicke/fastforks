@@ -16,7 +16,9 @@ import hashlib
 import json
 import shutil
 import tomllib
+import types
 import urllib.request
+import weakref
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -218,6 +220,18 @@ def test_forward_defaults_and_empty_closure_cells():
     tensors = final_tensors(model)
     assert len(tensors) == 2
     assert sorted(t.sum().item() for t in tensors.values()) == [0, 3]
+
+
+def test_tensors_cached_per_module_have_the_same_names_in_two_loads():
+    """A `WeakKeyDictionary` repr holds memory addresses: LingBot-Map's layer scales never matched."""
+
+    def model() -> types.SimpleNamespace:
+        layer = torch.nn.Identity()
+        cache = weakref.WeakKeyDictionary({layer: torch.ones(2)})
+        return types.SimpleNamespace(_runner=types.SimpleNamespace(layer=layer, cache=cache), checkpoint=None)
+
+    a, b = model(), model()  # both alive: different addresses
+    assert compare(final_tensors(a), final_tensors(b))["identical"]
 
 
 def test_materialize_builds_lazy_runner_state_before_tensors_are_collected():
