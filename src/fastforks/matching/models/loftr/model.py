@@ -142,7 +142,8 @@ class Portable(Runner):
                 (c0, f0), (c1, f1) = cache.paired_stage(pair, 2, together)
             else:
                 c0, f0 = cache.stage(pair[0], 1, lambda: net.backbone(x))
-                c1, f1 = cache.stage(pair[1], 1, lambda: net.backbone(y))
+                one = pair[0] == pair[1]
+                c1, f1 = (c0, f0) if one else cache.stage(pair[1], 1, lambda: net.backbone(y))
             return c0, c1, f0, f1
 
         return self.net.match(with_features(net, features), *described)

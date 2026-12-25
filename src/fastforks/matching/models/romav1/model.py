@@ -231,7 +231,7 @@ class Portable(Runner):
             level = int(upsample)
             if self.apart:
                 a = cache.stage(pair[0], level, lambda: net.pyramid(x[:1], upsample))
-                b = cache.stage(pair[1], level, lambda: net.pyramid(x[1:], upsample))
+                b = a if pair[0] == pair[1] else cache.stage(pair[1], level, lambda: net.pyramid(x[1:], upsample))
             else:
                 a, b = cache.paired_stage(pair, level, together)
             return a.copy(), b.copy()  # the decoder empties them
