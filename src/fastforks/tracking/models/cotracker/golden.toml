@@ -12,7 +12,7 @@ gpu_p99 = 0.014
 gpu_extra = [["visibility", 0.0023, 0.028]]
 
 [refs."cotracker3-offline@1"]
-sha256 = "5d9f0f425ddde02c57c46035f7f8a45ca61d58824a31bd628b601bac9fafba28"
+sha256 = "5ce8938d8c60c92b268847d2d532fb184e1d416afc9ffe9439d228931e128ba3"
 upstream = "https://github.com/facebookresearch/co-tracker@82e02e8029753ad4ef13cf06be7f4fc5facdda4d"
 settings = "CPU float32, upstream CoTracker3 offline (whole clip, 6 x 6 support grid) as its predictor, 6 iterations, tests/synth.py clip() 6 x 100 x 150 bilinear (align_corners) to 384 x 512, torch 2.14.1+cu130"
 

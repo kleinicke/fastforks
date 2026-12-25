@@ -3,15 +3,16 @@
 Frames are resized to 384 x 512 (bilinear, align_corners=True, as `CoTrackerPredictor`) and scaled to `[-1, 1]`; a
 query `(t, x, y)` in input pixels is scaled by `(511 / (W - 1), 383 / (H - 1))` and the tracks come back the same way.
 
-- offline (`CoTrackerPredictor` with queries): a 6 x 6 support grid of frame-0 queries is added (dropped from the
-  output), the whole video is one window, 6 iterations; a track is set to its query on the query frame and visible
-  there. Visible where upstream's visibility > 0.9.
+- offline (`CoTrackerPredictor` with queries, except for the visibility): a 6 x 6 support grid of frame-0 queries is
+  added (dropped from the output), the whole video is one window, 6 iterations; a track is set to its query on the
+  query frame and visible there.
 - online (`CoTrackerOnlinePredictor`, as upstream's TAP-Vid evaluation): windows of 16 frames, 8 new frames per step;
   a query's support features come from the window that first contains its frame, and a window starts from the
-  previous window's tracks on the 8 shared frames. Visible where visibility x confidence > 0.6.
+  previous window's tracks on the 8 shared frames.
 
-The returned visibility is upstream's score `p`, rescaled piecewise linearly so that the API's 0.5 is upstream's
-threshold (`[0, thr] -> [0, 0.5]`, `[thr, 1] -> [0.5, 1]`).
+A point is visible where visibility x confidence > 0.6, upstream's evaluation rule for both models (its offline demo
+predictor uses visibility > 0.9 alone and hides many visible points). The returned visibility is that score `p`,
+rescaled piecewise linearly so that the API's 0.5 is the threshold (`[0, thr] -> [0, 0.5]`, `[thr, 1] -> [0.5, 1]`).
 
 Same network maths as upstream, different evaluation order (all runners, also float32):
 - correlation: the 7 x 7 window of a track point shares one fractional offset, so instead of bilinearly sampling the
@@ -67,7 +68,7 @@ if TYPE_CHECKING:
 SIZE = (384, 512)  # fixed: upstream model_resolution (H, W), the predictor's interp_shape
 ITERS = 6  # fixed: upstream predictors' iterations
 SUPPORT_GRID = 6  # fixed: the offline predictor's support grid (6 x 6 frame-0 queries)
-THRESHOLD = {False: 0.9, True: 0.6}  # fixed: upstream predictors' visibility thresholds (offline, online)
+THRESHOLD = 0.6  # fixed: upstream's evaluation threshold on visibility x confidence
 FRAME_CHUNK = 16  # fixed: memory chunking of the feature CNN, not an architecture value
 FAST_WINDOW = True  # fixed: implementation switch, not an architecture constant
 """Kernels: the correlation windows from `cotracker_window` (16-byte loads, same values)."""
@@ -141,11 +142,11 @@ class Core:
         self.c1w = F.pad(fc1.weight.detach(), (0, self.k_pad)).to(self.dt)
         self.c1b, self.c2w, self.c2b = (t.detach().to(self.dt) for t in (fc1.bias, fc2.weight, fc2.bias))
         self.in_pad = 0  # zero features appended to the update transformer's input (kernels: 1110 -> 1112)
-        self.mlp: Callable[[torch.Tensor], torch.Tensor] = self._mlp
         self.updateformer: Callable[[torch.Tensor], torch.Tensor] = net.updateformer
         self.temb: dict[int, torch.Tensor] = {}
 
-    def _mlp(self, x: torch.Tensor) -> torch.Tensor:
+    def mlp(self, x: torch.Tensor) -> torch.Tensor:
+        """The correlation MLP (kernels: replaced per instance)."""
         return F.linear(F.gelu(F.linear(x, self.c1w, self.c1b)), self.c2w, self.c2b)
 
     def time_embed(self, s: int) -> torch.Tensor:
@@ -294,10 +295,10 @@ def track_offline(
     sup = core.support(levels, qf, qxy)
     coords = qxy[None].expand(n, -1, -1).float()
     zeros = coords.new_zeros(n, len(q))
-    coords, vis, _ = core.refine(levels, sup, coords, zeros, zeros)
+    coords, vis, conf = core.refine(levels, sup, coords, zeros, zeros)
     nq = len(queries)
     tracks = coords[:, :nq] * core.net.stride / sc
-    visibility = _calibrate(vis[:, :nq].sigmoid(), THRESHOLD[False])
+    visibility = _calibrate(vis[:, :nq].sigmoid() * conf[:, :nq].sigmoid(), THRESHOLD)
     i = torch.arange(nq, device=queries.device)
     tracks[qf[:nq], i] = queries[:, 1:]
     visibility[qf[:nq], i] = 1.0
@@ -351,7 +352,7 @@ def track_online(
         coords, vis, conf = core.refine(levels, sup, coords, vis, conf)
         m = end - ind
         coords_p[ind:end], vis_p[ind:end], conf_p[ind:end] = coords[:m] * net.stride, vis[:m], conf[:m]
-    visibility = _calibrate(vis_p.sigmoid() * conf_p.sigmoid(), THRESHOLD[True])
+    visibility = _calibrate(vis_p.sigmoid() * conf_p.sigmoid(), THRESHOLD)
     return {"tracks": coords_p / sc, "visibility": visibility}
 
 
@@ -528,7 +529,7 @@ class Kernels(Portable):
         def mlp(x: torch.Tensor) -> torch.Tensor:
             return lin(lin(x, w1, b1, act=GELU), w2, b2)
 
-        core.mlp = mlp
+        core.mlp = mlp  # ty: ignore[invalid-assignment]  # per-instance override
 
     def module(self) -> torch.nn.Module:
         """No exportable module: the transformer runs kernel launches."""

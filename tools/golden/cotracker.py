@@ -4,10 +4,12 @@ Reference: `cotracker/models/core/cotracker/cotracker3_{offline,online}.py` at `
 upstream's predictors (`cotracker/predictor.py`): frames resized to 384 x 512 (bilinear, align_corners=True), queries
 scaled by `(511 / (W - 1), 383 / (H - 1))`, 6 iterations.
 - offline (`CoTrackerPredictor._compute_sparse_tracks`): a 6 x 6 support grid of frame-0 queries, the whole clip in
-  one call, tracks on the query frame set to the query, visibility 1 there; score `sigmoid(vis)` (threshold 0.9).
+  one call, tracks on the query frame set to the query, visibility 1 there.
 - online (`CoTrackerOnlinePredictor`): `is_online` calls on `video[ind : ind + 16]` for `ind` in
   `range(0, max(T - 8, 1), 8)` (upstream's loop `range(0, T - 8, 8)` runs no window on clips of <= 8 frames; one
-  window here); score `sigmoid(vis) * sigmoid(conf)` (threshold 0.6).
+  window here).
+- both: score `sigmoid(vis) * sigmoid(conf)` with threshold 0.6 as upstream's evaluation (`evaluation_predictor.py`,
+  `evaluator.py`); its offline demo predictor uses `sigmoid(vis)` with 0.9.
 Input: tests/synth.py `clip()` (6 frames, 100 x 150). Stored: the queries `(t, x, y)` in clip pixels, the tracks in
 clip pixels `[T, Q, 2]` and the score rescaled so that the threshold is 0.5 (the runner's visibility, see
 `fastforks.tracking.models.cotracker.model`).
@@ -40,7 +42,7 @@ QUERIES = np.array(
     [[0, 50, 45], [0, 120.5, 20.25], [2, 30, 80], [0, 0, 0], [5, 75, 55], [3, 149, 99]], dtype=np.float32
 )
 MODELS = {"cotracker3-offline@1": ("scaled_offline.pth", False), "cotracker3-online@1": ("scaled_online.pth", True)}
-THRESHOLD = {False: 0.9, True: 0.6}
+THRESHOLD = 0.6
 GRID: list = []  # upstream `get_points_on_a_grid`, set by `load`
 
 
@@ -82,12 +84,12 @@ def track(
             step = model.window_len // 2
             for ind in range(0, max(n - step, 1), step):
                 tracks, vis, conf, _ = model(video=v[:, ind : ind + 2 * step], queries=q, iters=6, is_online=True)
-            score = vis.float() * conf.float()
         else:
             grid = GRID[0](6, SIZE, device=video.device)
             q = torch.cat([q, torch.cat([torch.zeros_like(grid[:, :, :1]), grid], 2)], 1)
-            tracks, score, *_ = model(video=v, queries=q, iters=6)
-    tracks, vis = tracks[0, :, :nq].float() / sc, _calibrate(score[0, :, :nq].float(), THRESHOLD[online])
+            tracks, vis, conf, *_ = model(video=v, queries=q, iters=6)
+    score = vis.float() * conf.float()
+    tracks, vis = tracks[0, :, :nq].float() / sc, _calibrate(score[0, :, :nq], THRESHOLD)
     if not online:  # upstream: the query points are visible at their own position on their frame
         qf, i = queries[:, 0].long(), torch.arange(nq, device=video.device)
         tracks[qf, i] = queries[:, 1:]

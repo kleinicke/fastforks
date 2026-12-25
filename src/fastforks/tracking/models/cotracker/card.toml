@@ -7,7 +7,7 @@ uses = ["mlx_wrap"]  # fastforks.shared modules this family imports
 limitations = [
   "Frames are resized to 384 x 512 (the training size and that of upstream's predictor), whatever their size and aspect ratio.",
   "cotracker3-offline holds the features of every frame (about 4 MB per frame in float16); cotracker3-online processes 16-frame windows and only keeps the tracks.",
-  "Visibility is upstream's score, rescaled so that 0.5 is upstream's threshold: the offline predictor's visibility > 0.9, the online predictor's visibility x confidence > 0.6.",
+  "Visibility is rescaled so that 0.5 is the threshold of upstream's evaluation, visibility x confidence > 0.6. Upstream's offline demo predictor uses visibility > 0.9 instead and hides more points.",
   "One video per call; all queries of a call share the video.",
 ]
 
