@@ -63,19 +63,22 @@ def quaternion_matrices(q: np.ndarray) -> np.ndarray:
     ).reshape(-1, 3, 3)
 
 
-def cameras(pose: np.ndarray, net_hw: Sequence[int], image_hw: Sequence[int]) -> tuple[np.ndarray, np.ndarray]:
+def cameras(
+    pose: np.ndarray, net_hw: Sequence[int], image_hw: Sequence[int], side: int = 0
+) -> tuple[np.ndarray, np.ndarray]:
     """VGGT's pose encodings `[V, 9]` -> `[R | t]` as `[V, 4, 4]` and the pixel intrinsics `[V, 3, 3]` of the images.
 
     The encoding is translation, rotation quaternion (XYZW), vertical and horizontal field of view of the network
     image (`net_hw`); the intrinsics are rescaled to the images (`image_hw`), pixel centres at integer coordinates
-    (the encoding puts the principal point at `(W / 2, H / 2)` in corner-origin pixels).
+    (the encoding puts the principal point at `(W / 2, H / 2)` in corner-origin pixels). The network saw the image
+    with `side` more columns on each side.
     """
     (hn, wn), (h0, w0) = net_hw, image_hw
     rotation = quaternion_matrices(pose[:, 3:7])
     rt = np.tile(np.eye(4, dtype=np.float32), (len(pose), 1, 1))
     rt[:, :3, :3], rt[:, :3, 3] = rotation, pose[:, :3]
     intrinsics = np.zeros((len(pose), 3, 3), np.float32)
-    intrinsics[:, 0, 0] = np.float32(wn / 2) / np.tan(pose[:, 8] / np.float32(2))
+    intrinsics[:, 0, 0] = np.float32(wn / 2 + side) / np.tan(pose[:, 8] / np.float32(2))
     intrinsics[:, 1, 1] = np.float32(hn / 2) / np.tan(pose[:, 7] / np.float32(2))
     intrinsics[:, 0, 2], intrinsics[:, 1, 2], intrinsics[:, 2, 2] = wn / 2, hn / 2, 1.0
     intrinsics[:, 0] *= w0 / wn

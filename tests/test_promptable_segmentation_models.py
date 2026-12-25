@@ -153,8 +153,13 @@ def test_sam3_fresh_image_defers_fine_levels(mode, monkeypatch):
     with monkeypatch.context() as patch:
         patch.setattr(type(runner), "direct_concepts", False)
         expected = model(IMAGE, **kwargs)
-    for field in ("scores", "boxes", "masks"):
+    for field in ("scores", "boxes", "masks", "pred_masks"):
         assert torch.equal(getattr(actual, field), getattr(expected, field))
+    logits = actual.pred_masks
+    assert logits is not None
+    resized = torch.nn.functional.interpolate(logits[:, None], IMAGE.shape[:2], mode="bilinear")[:, 0]
+    assert (actual.masks == (resized > 0)).float().mean() > 0.999
+    assert torch.equal(actual[1].pred_masks, logits[1:2])
     emb = model.get_image_embeddings(IMAGE)
     model(emb, text=TEXT)
     model(IMAGE, text=TEXT, score_threshold=0)

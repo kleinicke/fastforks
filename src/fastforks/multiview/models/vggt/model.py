@@ -2,10 +2,10 @@
 
 Upstream `VGGT.forward` (camera, depth and point heads; no tracking head) on all views at once. Images are resized to
 the network size (long side `long_side`, both sides multiples of 14, bicubic antialiased: upstream preprocesses with
-PIL bicubic to width 518) unless they already have it; maps are resized back (bilinear), the predicted intrinsics are
-rescaled to the input pixels (pixel centres at integer coordinates; VGGT puts the principal point at the image centre)
-and the predicted world-from-camera poses are those of upstream (world = the first camera, OpenCV axes; scale as
-predicted: VGGT normalises the scene).
+PIL bicubic to width 518) unless they already have it, and portrait images padded to a square with white (upstream's
+`mode="pad"`); maps are resized back (bilinear), the predicted intrinsics are rescaled to the input pixels (pixel
+centres at integer coordinates; VGGT puts the principal point at the image centre) and the predicted world-from-camera
+poses are those of upstream (world = the first camera, OpenCV axes; scale as predicted: VGGT normalises the scene).
 
 The fp16 and kernels paths are `vggt/fast.py` (`FastVGGT`): aggregator in pure fp16 (no autocast), q/k LayerNorm
 + 2D RoPE in 4 full passes (affine-free group_norm over q and k, LN affine folded into per-token RoPE tables), DPT heads
@@ -39,7 +39,7 @@ from .net.heads.camera_head import CameraHead
 from .net.heads.dpt_head import DPTHead
 from .net.models.aggregator import Aggregator, slice_expand_and_flatten
 from .net.utils.pose_enc import pose_encoding_to_extri_intri
-from .params import PATCH, Params, network_size
+from .params import PATCH, Params, network_size, side_padding
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -87,14 +87,16 @@ def _net(ctx: Context) -> Net:
 
 
 def outputs(pred: dict[str, torch.Tensor], hn: int, wn: int, h0: int, w0: int) -> dict[str, torch.Tensor]:
-    """Upstream predictions at the network size `hn x wn` -> the runner's maps at the input size `h0 x w0`."""
+    """Upstream predictions for `hn x wn` images (plus their padding) -> the runner's maps at the size `h0 x w0`."""
+    side = side_padding(hn, wn)
 
-    def up(x: torch.Tensor) -> torch.Tensor:  # [S, C, hn, wn] -> [S, C, h0, w0]
-        x = x.float()
+    def up(x: torch.Tensor) -> torch.Tensor:  # [S, C, hn, wn + 2 side] -> [S, C, h0, w0]
+        x = x[..., side : side + wn].float()
         return x if (hn, wn) == (h0, w0) else F.interpolate(x, (h0, w0), mode="bilinear", align_corners=False)
 
     ext, k = pose_encoding_to_extri_intri(pred["pose_enc"].float(), (hn, wn))
     ext, k = ext[0], k[0].clone()
+    k[:, 0, 0] *= (wn + 2 * side) / wn  # the field of view is that of the padded image
     k[:, 0] *= w0 / wn
     k[:, 1] *= h0 / hn
     k[:, :2, 2] -= 0.5  # VGGT: principal point at (W / 2, H / 2) in corner-origin pixels
@@ -127,7 +129,9 @@ class _Common(TunableViews, Runner):
     def resize(self, images: torch.Tensor) -> tuple[torch.Tensor, int, int]:
         h0, w0 = images.shape[-2:]
         hn, wn = network_size(h0, w0, self.ctx.params.long_side)
-        return resize_views(images, (hn, wn)), hn, wn
+        side = side_padding(hn, wn)
+        x = resize_views(images, (hn, wn))
+        return F.pad(x, (side, side), value=1.0) if side else x, hn, wn
 
     def predict(self, x: torch.Tensor, *, point_maps: bool = True) -> dict[str, torch.Tensor]:
         """Images `[1, S, 3, hn, wn]` -> upstream prediction dict."""

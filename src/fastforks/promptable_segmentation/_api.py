@@ -247,7 +247,15 @@ class ConceptSegmentationResult(Instances):
     The fields are those of `fastforks._core.instances.Instances` (`labels` is `None`, `class_names` empty); the names
     are the keys of the Hugging Face transformers SAM 3 `post_process_instance_segmentation` dicts. `masks` are
     `[N, H, W]` bool at the input size.
+
+    Attributes:
+        pred_masks: `[N, h, w]` float32 mask logits at the network's size (`masks`: resized to the input size, `> 0`).
+            Their sigmoid is CLIPSeg's heat map.
     """
+
+    pred_masks: torch.Tensor | None = None
+
+    _per_instance = (*Instances._per_instance, "pred_masks")  # noqa: SLF001 - the parent's class attribute
 
 
 @dataclass(frozen=True)
@@ -697,7 +705,9 @@ class PromptableSegmentationModel(core.Model):
                 masks = cast("Any", np.zeros((0, h, w), np.bool_))
             else:
                 masks = torch.zeros((0, h, w), dtype=torch.bool, device=self._device)
-        return ConceptSegmentationResult(boxes, out["scores"], None, masks, (), self.variant.ref, self.backend, options)
+        return ConceptSegmentationResult(
+            boxes, out["scores"], None, masks, (), self.variant.ref, self.backend, options, pred_masks=out["pred_masks"]
+        )
 
     def _concept_prompt(
         self, text: str | None, given: dict[str, PromptLike], labels: PromptLike | None

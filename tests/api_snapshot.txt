@@ -991,6 +991,7 @@ field fastforks.pose.video.PoseVideo.keypoint_scores: tuple[torch.Tensor | np.nd
 field fastforks.pose.video.PoseVideo.keypoints: tuple[torch.Tensor | np.ndarray, ...]
 field fastforks.pose.video.PoseVideo.size: tuple[int, int]
 field fastforks.pose.video.PoseVideo.skeleton: tuple[tuple[int, int], ...]
+field fastforks.promptable_segmentation._api.ConceptSegmentationResult.pred_masks: torch.Tensor | None
 field fastforks.promptable_segmentation._api.ConceptVideoFrame.boxes_xywh: torch.Tensor
 field fastforks.promptable_segmentation._api.ConceptVideoFrame.ids: torch.Tensor
 field fastforks.promptable_segmentation._api.ConceptVideoFrame.masks: torch.Tensor

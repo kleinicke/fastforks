@@ -134,7 +134,7 @@ sam = promptable_segmentation.load("sam2.1-hiera-small")
 # one point (x, y) in pixels, label 1 = foreground: masks [3, H, W] bool (3 candidates), iou_scores [3]
 r = sam("cat.jpg", input_points=[[320, 240]], input_labels=[1])
 best = r.masks[r.iou_scores.argmax()]  # [H, W]; several prompts add a leading axis; also input_boxes=, text= (SAM 3)
-# text prompts (SAM 3) and detectors drop results below score_threshold=
+# text prompts (SAM 3) and detectors drop results below score_threshold=; a text prompt's result also has the mask logits, pred_masks
 multiview.load("mvsanywhere")(
     ["a.jpg", "b.jpg"], intrinsics=K, cam_to_world=poses
 ).depth  # [1, H, W]: the reference view (reference= picks it)
