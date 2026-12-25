@@ -201,6 +201,12 @@ def test_family_of_networks_with_a_block_class(name, vit):
     assert (_family(net) == "vit") is vit
 
 
+def test_copied_network_keeps_its_input_format():
+    gm = fx.symbolic_trace(nn.ReLU())
+    cnn._flag(gm, "pad8", 1)
+    assert copy.deepcopy(gm).pad8 == 1
+
+
 def test_covered_lists_every_family():
     assert set(COVERED) == {"cnn", "convnext", "swin", "vit"}
 

@@ -35,6 +35,7 @@ def _rup(v: int, m: int) -> int:
 def _flag(gm: fx.GraphModule, name: str, value: int) -> None:
     """Plain (non-tensor) attribute on the GraphModule: pass counts and the input-format flags read by FastModel."""
     object.__setattr__(gm, name, value)
+    gm.meta.setdefault("_user_preserved_attributes", {})[name] = value  # torch.fx: a deepcopy keeps these
 
 
 def _mods(gm: fx.GraphModule) -> dict[str, nn.Module]:
