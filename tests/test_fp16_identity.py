@@ -237,7 +237,7 @@ def test_cellpose_scores_do_not_depend_on_the_order_of_atomic_adds():
     for k in range(1, 6):
         sel = m == k
         want = torch.sigmoid(prob[sel].double()).mean().float()
-        i = int((out["masks"][:, sel].all(1)).nonzero()[0])
+        i = int(out["label_map"][sel].unique()) - 1
         assert torch.equal(out["scores"][i], want)
 
 

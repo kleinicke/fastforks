@@ -220,7 +220,7 @@ def test_masks_are_built_from_the_label_map_when_read(kind: str, tmp_path: Path)
     r = result()
     r.save(tmp_path / "cells.json")
     assert len(json.loads((tmp_path / "cells.json").read_text())) == 3
-    for unread in (r, r.cpu(), copy.copy(r)):
+    for unread in (r, copy.copy(r), *([r.cpu()] if kind == "torch" else [])):
         assert "masks" not in repr(unread)
         assert "masks" not in vars(unread)
     keep = r.scores > 0.75

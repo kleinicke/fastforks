@@ -104,11 +104,7 @@ def predictor(tier: str) -> Any:  # noqa: ANN401
     m = det.load("cellpose-sam", mode=mode, device="cuda", dtype="float32" if tier == "portable32" else None)
 
     def call(img: np.ndarray) -> np.ndarray:
-        masks = m(img).masks  # [N, H, W] bool, best score first
-        lab = torch.zeros(masks.shape[1:], dtype=torch.int32, device=masks.device)
-        for k in range(masks.shape[0] - 1, -1, -1):  # the best mask wins on overlap
-            lab[masks[k].bool()] = k + 1
-        return lab.cpu().numpy()
+        return m(img).label_map.cpu().numpy()
 
     return call
 
