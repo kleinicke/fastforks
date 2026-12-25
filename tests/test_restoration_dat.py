@@ -103,6 +103,21 @@ def test_interaction_strided_tokens() -> None:
 
 
 @pytest.mark.gpu
+@pytest.mark.parametrize("c", [8, 60, 180])
+def test_interaction_dense_channels(c: int) -> None:
+    """Rows of dense channels, 8 per thread (padded rows, a slice of wider ones): the same bits as the torch ops."""
+    from fastforks.kernels.dat_interaction import interaction  # noqa: PLC0415
+
+    def rand(*shape: int) -> torch.Tensor:
+        return torch.randn(shape, dtype=torch.float16, device="cuda")
+
+    channel, spatial = rand(2, 7, c + 4)[..., :c], rand(2, 7, 2 * c)[..., c:]
+    channel_logits, spatial_logits = rand(2, 1, c), rand(2, 7, 1)
+    result = interaction(channel, spatial, channel_logits, spatial_logits)
+    assert torch.equal(result, channel * channel_logits.sigmoid() + spatial * spatial_logits.sigmoid())
+
+
+@pytest.mark.gpu
 @pytest.mark.parametrize("scale", [2, 3])
 def test_pixel_shuffle(scale: int) -> None:
     """One pass equals `nn.PixelShuffle`, exactly."""
@@ -137,6 +152,28 @@ def test_fused_upsampler_matches_modules() -> None:
     fuse_pixelshuffle(net)
     assert [type(m) is shuffle for m in (net[1], net[3])] == [False, True]
     assert torch.equal(net(x), expected)
+
+
+@pytest.mark.gpu
+def test_ffn_stripes_keep_the_depthwise_halo(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stripes of 7 and 8 rows, two images: the same as the feed-forward on the whole map."""
+    from fastforks.restoration.models.dat import model  # noqa: PLC0415
+    from fastforks.restoration.models.dat.net.dat_arch import SGFN  # noqa: PLC0415
+
+    torch.manual_seed(4)
+    block, (h, w) = torch.nn.Module(), (22, 13)
+    block.norm2, block.ffn = torch.nn.LayerNorm(48), SGFN(48, 96)
+    block.half().cuda().eval()
+    fc1 = block.ffn.fc1
+    vars(block.ffn)["_fc1"] = list(zip(fc1.weight.chunk(2), fc1.bias.chunk(2), strict=True))
+    x = torch.randn(2, h * w, 48, dtype=torch.float16, device="cuda")
+    with torch.inference_mode():
+        want = x + model._ffn(block.ffn, block.norm2(x), h, w)
+        whole = model._cuda_ffn_(block, x, h, w)
+        monkeypatch.setattr(model, "_FFN_STRIPE_BYTES", 0)
+        stripes = model._cuda_ffn_(block, x, h, w)  # over `x`
+    torch.testing.assert_close(whole, want, atol=2e-3, rtol=2e-3)
+    torch.testing.assert_close(stripes, want, atol=2e-3, rtol=2e-3)
 
 
 def _window_reference(qkv: torch.Tensor, bias: torch.Tensor, window: tuple[int, int], shift: tuple[int, int],
