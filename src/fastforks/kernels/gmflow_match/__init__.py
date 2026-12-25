@@ -1,16 +1,29 @@
-"""Global matching of float32 features in one pass, without storing the `[N, M]` scores (`match.cu`).
+"""Global matching in one pass, without storing the `[N, M]` scores (`match.cu`)."""
 
-`match_fused(qt, kt, v, out, n, m)`: `out[b, i] = sum_j softmax_j(q_i . k_j) v_j` for 128-channel queries `qt`
-`[B, 128, N]` and keys `kt` `[B, 128, M]` (channel-major, keys pre-scaled), two-channel values `v` `[B, M, 2]` and
-`out` `[B, N, 2]`, all float32 and contiguous. Grid `(ceil(N / 128), B)`, 256 threads, `SMEM` bytes of shared memory.
-"""
+from __future__ import annotations
 
 from pathlib import Path
+
+import torch
 
 from fastforks._core.kernels import cubin_library
 
 CHANNELS = 128  # fixed: the kernel's feature width
-ROWS = 128  # fixed: query rows per block
-SMEM = (128 + 2 * 32) * 128 * 4  # fixed: the queries plus two 32-channel key stages
-SIGNATURES = {"match_fused": "ppppii"}
+_ROWS = 128  # fixed: query rows per block
+_SMEM = 128 * 128 * 2 + 4 * 64 * 32 * 2  # fixed: a block's queries and four 32-channel stages of 64 keys
+SIGNATURES = {"match_half": "ppppiif"}
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
+
+
+def expected_match(query: torch.Tensor, key: torch.Tensor, value: torch.Tensor) -> torch.Tensor:
+    """`softmax(query @ key^T / sqrt(128)) @ value` for `[B, N, 128]`, `[B, M, 128]` and `[B, M, 2]` on CUDA.
+
+    The features are rounded to float16; the sums, the softmax, `value` and the result are float32.
+    """
+    b, n, m = query.shape[0], query.shape[1], key.shape[1]
+    q, k = (x.to(torch.float16, memory_format=torch.contiguous_format).contiguous() for x in (query, key))
+    out = value.new_empty((b, n, 2))
+    grid = (-(-n // _ROWS), b, 1)
+    args = (q, k, value.contiguous(), out, n, m, CHANNELS**-0.5)
+    load(query.device).launch("match_half", grid, (256, 1, 1), *args, smem=_SMEM)
+    return out
