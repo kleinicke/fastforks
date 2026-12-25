@@ -120,7 +120,8 @@
 - `result.gaussians.render(...)` draws the Gaussians of a scene from any camera (RTX 5060 Ti: 1 to 2 ms per view
   for 0.1 to 0.5 million Gaussians, 23 ms for 2.8 million; plain PyTorch, much slower, without kernels). It uses the blur each model was trained with, which matters: held-out views
   of RealEstate10K lose 2 to 6 dB with the other one.
-- `interpolation`: `model.video(frames, timesteps=(0.5,))` makes the new frames of a whole video, one at a time.
+- `interpolation`: `model.video(frames, timesteps=(0.5,))` makes the new frames of a whole video, one at a time. It reads
+  and prepares each frame once: RIFE on 1080p PNG frames 53 -> 11.5 ms per pair.
 - DepthSplat: the nearest depth is the authors' 0.5 instead of 1, so scenes have the scale it was trained at. Depth error on
   five DTU scans 0.098 -> 0.029, held-out views of RealEstate10K 17.0 -> 19.3 dB. New: `depthsplat-small-dl3dv`,
   trained on general scenes at 448 x 768.
