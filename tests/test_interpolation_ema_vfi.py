@@ -151,9 +151,9 @@ def test_refine_warped_tta_replay_matches_staged(weights: Path) -> None:
         for _ in range(4):  # capture the graph on the initial pair
             model(a, b, timestep=0.5)
         assert runner.graphs.graphs
-        actual = model(b, a, timestep=0.25).frame
         t = torch.full((1, 1, 1, 1), 0.25, device=a.device)
-        with model._session():  # the call's own layer norms
+        with model._session():  # the call's own layer norms; the model itself would halve the interval
+            actual = runner(b, a, 0.25)["frame"]
             reference = _frame(runner.net, (b, a), t, runner.cache, tta=True)
     torch.testing.assert_close(actual, reference, atol=0, rtol=0)
 
