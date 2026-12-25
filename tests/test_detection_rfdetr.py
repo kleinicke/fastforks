@@ -169,7 +169,7 @@ def test_masks_from_the_factors(queries):
     runner = object.__new__(Kernels)
     runner.net = SimpleNamespace(segmentation_head=SimpleNamespace(bias=rows.new_tensor([0.25])))
     kept = torch.tensor(queries, device="cuda", dtype=torch.int64)
-    got = runner._paste((rows, pixels), kept, (67, 41))
+    got = runner._paste((rows, pixels), 0, kept, (67, 41))
     full = torch.einsum("bqc,bchw->bqhw", rows.double(), pixels.double())[0, kept][:, None] + 0.25
     want = torch.nn.functional.interpolate(full, size=(67, 41), mode="bilinear", align_corners=False)[:, 0]
     assert got.shape == want.shape

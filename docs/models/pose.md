@@ -709,7 +709,7 @@ Commercial use: yes.
 - Licence evidence: <https://github.com/roboflow/rf-detr/blob/5b22dfc0940697ce1abdfa681a5f7392b3eddbfb/README.md#keypoints>
 - Training data: COCO 2017 (train, instance annotations), LVD-142M (DINOv2's curated web-image set, not released) (Author README: pretrained on COCO person keypoints; DINOv2-small backbone originates from LVD-142M pretraining. Full intermediate training provenance is not stated.)
 - Options: `score_threshold` = 0.5 (0.0 to 1.0)
-- Kernel libraries: `rfdetr_input`, `torch_ln`, `fvm_conv`, `flash_hacc`, `cudnn_hacc`
+- Kernel libraries: `rfdetr_input`, `torch_ln`, `fvm_conv`, `flash_hacc`, `cudnn_hacc`, `detr_ops`
 - Variants: `rf-detr-keypoint-preview`
 - Outputs: keypoints, keypoint_scores, boxes, scores; label_set: `coco-keypoints-17`
 - Input size: any H x W >= 32, padded to a multiple of 32

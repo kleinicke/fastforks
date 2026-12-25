@@ -16,7 +16,8 @@ class Portable(Runner):
 Detectors resize, normalise and pad the image themselves (each family has its own resize rule, e.g. shortest edge
 800), and map boxes and masks back to the input size. The core converts images, checks shapes, locks the model and
 guards the device. A batch runs one image at a time, unless the runner sets `batch` to `None` (or a chunk size) and
-implements `detect_batch`, which detects in several images of the same size with one network call.
+implements `detect_batch`, which detects in several images of the same size with one network call. A runner whose
+network input has one size for all images also sets `list_min` and takes a list of images there (`joined`, `sizes`).
 
 Portable runners also implement `module()`: the dense part of the network (backbone + feature pyramid) as an
 `nn.Module`; proposal selection, NMS and mask pasting are data-dependent and stay outside.
@@ -32,13 +33,15 @@ from fastforks._core.lazy import lazy
 from fastforks._core.runner import Context, NoParams
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     import torch
 
     from fastforks._core.runner import Forward
 else:
     torch = lazy("torch")
 
-__all__ = ["Context", "Forward", "NoParams", "Runner", "rank_kept", "split_kept"]
+__all__ = ["Context", "Forward", "NoParams", "Runner", "joined", "rank_kept", "sizes", "split_kept"]
 
 
 def __getattr__(name: str) -> object:
@@ -50,6 +53,7 @@ class Runner(core.Runner):
     """One backend of an object detection family."""
 
     batch = 1  # images per `detect_batch` call (None: any number); 1: the core calls `__call__` per image
+    list_min = 0  # `detect_batch` also takes a list of this many `[1, 3, H, W]` images or more, of any sizes (0: no)
     open_vocabulary = False  # True: `__call__` also takes `text` (class names; labels index into them)
 
     @abc.abstractmethod
@@ -75,9 +79,26 @@ class Runner(core.Runner):
         """Detect independent open-vocabulary groups in one image; families can reuse their visual features."""
         return [self(image, score_threshold, text=names) for names in groups]  # ty: ignore[unknown-argument]
 
-    def detect_batch(self, images: torch.Tensor, score_threshold: float) -> list[dict[str, torch.Tensor]]:
-        """`__call__` for every image of `images` `[B, 3, H, W]`; runners with `batch != 1` batch the network call."""
-        return [self(images[i : i + 1], score_threshold) for i in range(images.shape[0])]
+    def detect_batch(
+        self, images: torch.Tensor | list[torch.Tensor], score_threshold: float
+    ) -> list[dict[str, torch.Tensor]]:
+        """`__call__` for every image of `images` `[B, 3, H, W]`; runners with `batch != 1` batch the network call.
+
+        Runners with `list_min` also take a list of images `[1, 3, H, W]` of different sizes.
+        """
+        return [self(x, score_threshold) for x in (images if isinstance(images, list) else images.split(1))]
+
+
+def joined(images: torch.Tensor | list[torch.Tensor], fit: Callable[[torch.Tensor], torch.Tensor]) -> torch.Tensor:
+    """The network input of a batch, `fit(images)`, or of a list of images: each fitted alone, then one batch."""
+    return torch.cat([fit(x) for x in images]) if isinstance(images, list) else fit(images)
+
+
+def sizes(images: torch.Tensor | list[torch.Tensor]) -> list[tuple[int, int]]:
+    """(height, width) of every image of a batch or a list."""
+    if isinstance(images, list):
+        return [(x.shape[-2], x.shape[-1]) for x in images]
+    return [(images.shape[-2], images.shape[-1])] * images.shape[0]
 
 
 def split_kept(keep: torch.Tensor, max_detections: int, **outputs: torch.Tensor) -> list[dict[str, torch.Tensor]]:

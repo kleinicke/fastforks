@@ -19,7 +19,7 @@ def _model(monkeypatch: pytest.MonkeyPatch, **params: float) -> DetectionModel:
     model = object.__new__(DetectionModel)
     ctx = SimpleNamespace(params=SimpleNamespace(**params))
     monkeypatch.setattr(
-        model, "_runner", SimpleNamespace(open_vocabulary=True, uint8_input=True, ctx=ctx), raising=False
+        model, "_runner", SimpleNamespace(open_vocabulary=True, uint8_input=True, list_min=0, ctx=ctx), raising=False
     )
     monkeypatch.setattr(model, "variant", SimpleNamespace(outputs=("boxes", "labels", "scores")), raising=False)
     monkeypatch.setattr(model, "card", SimpleNamespace(task="detection", option_min={}, option_max={}), raising=False)

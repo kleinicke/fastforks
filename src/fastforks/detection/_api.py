@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import math
 import numbers
 from collections.abc import Sequence
@@ -24,7 +25,7 @@ from fastforks._core.outputs import short_repr
 from fastforks.detection._video import names_list
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Iterable, Mapping
     from pathlib import Path
 
     import torch
@@ -37,6 +38,7 @@ else:
 __all__ = ["Backend", "DetectionModel", "DetectionResult", "list_models", "load", "model_card"]
 
 TASK = "detection"
+_AT_ONCE = 8  # images of a list, or tiles, per network call
 
 
 @dataclass(frozen=True)
@@ -141,19 +143,17 @@ class DetectionModel(core.Model):
                 card's label set (e.g. the 80 COCO class names).
 
         Returns:
-            One `DetectionResult` (its `options` include a call-time `score_threshold`); a batch (BHWC / BCHW)
-            gives a list with one per image.
+            One `DetectionResult` (its `options` include a call-time `score_threshold`); a batch (BHWC / BCHW) or
+            a list of images gives a list with one per image. Detectors with a fixed input size run 8 images of a
+            list per network call, whatever their sizes.
 
         Raises:
             InputError: Unsupported or too small image, a `score_threshold` that is not a finite number >= 0, or
                 `text` that is empty, not a list of non-empty strings, or given to a closed-vocabulary model.
         """
-        threshold = self._threshold(score_threshold)
+        threshold, options = self._thresholds(score_threshold)
         names = self._queries(text)
-        x = to_rgb_batch(image, self._device, keep_uint8=self._runner.uint8_input)
-        self._check_size(x)
-        changed = score_threshold is not None
-        options = core.ReadOnlyDict(self.options, score_threshold=threshold) if changed else self.options
+        x = self._image(image)
         if self._runner.batch == 1 or names is not None or x.shape[0] == 1:
             results = [self._detect(x[i : i + 1], threshold, options, names) for i in range(x.shape[0])]
         else:
@@ -163,6 +163,42 @@ class DetectionModel(core.Model):
                 )
             results = [self._result(out, x, options, None) for part in parts for out in part]
         return results if is_batch(image) else results[0]
+
+    def _list_call(
+        self, images: Sequence[ImageLike], *, score_threshold: float | None = None, text: object = None
+    ) -> list[DetectionResult] | None:
+        """`__call__` with a list of images of any sizes: several per network call if the runner takes a list."""
+        if not self._runner.list_min or text is not None or any(is_batch(x) for x in images):
+            return None
+        return self._each(images, *self._thresholds(score_threshold))
+
+    def _each(
+        self,
+        images: Iterable[ImageLike],
+        threshold: float,
+        options: Mapping[str, Any],
+        names: tuple[str, ...] | None = None,
+    ) -> list[DetectionResult]:
+        """The result of every image, `_AT_ONCE` images per network call if the runner takes a list."""
+        r, todo, results = self._runner, iter(images), []
+        # a compiled runner (`Model.compile`) compiles per input shape: one image per call
+        least = 0 if names is not None or hasattr(r, "_ff_eager") else r.list_min
+        while xs := [self._image(x) for x in itertools.islice(todo, _AT_ONCE if least else 1)]:
+            if 0 < least <= len(xs):
+                results += self._detect_list(xs, threshold, options)
+            else:
+                results += [self._detect(x, threshold, options, names) for x in xs]
+        return results
+
+    def _detect_list(
+        self, xs: list[torch.Tensor], threshold: float, options: Mapping[str, Any]
+    ) -> list[DetectionResult]:
+        """One network call for images `[1, 3, H, W]` of any sizes (fewer images each if the memory is too small)."""
+        shape = (len(xs), 3, max(x.shape[-2] for x in xs), max(x.shape[-1] for x in xs))
+        with self._session():
+            parts = self._steps(lambda part: self._runner.detect_batch(xs[part], threshold), shape, None)
+        outs = itertools.chain.from_iterable(parts)
+        return [self._result(out, x, options, None) for x, out in zip(xs, outs, strict=True)]
 
     @core._typo_checked  # noqa: SLF001 - preserve the standard outputs and device guards
     def detect_tiled(  # noqa: PLR0913 - tiling and the normal detection keywords
@@ -183,6 +219,7 @@ class DetectionModel(core.Model):
         parts: use larger tiles or more overlap for those. DeepForest keeps the settings and the plain NMS of its
         survey tool.
         A single tile gives the same result as a normal call. Files are decoded once in host memory.
+        Detectors with a fixed input size run 8 tiles per network call.
 
         Args:
             image: A single image, in any input format accepted by the detector.
@@ -207,12 +244,9 @@ class DetectionModel(core.Model):
         if "masks" in self.variant.outputs:
             msg = "detect_tiled supports box detectors only"
             raise InputError(msg)
-        threshold = self._threshold(score_threshold)
+        threshold, options = self._thresholds(score_threshold)
         names = self._queries(text)
-        options = (
-            self.options if score_threshold is None else core.ReadOnlyDict(self.options, score_threshold=threshold)
-        )
-        p, tile = self._runner.ctx.params, None
+        p = self._runner.ctx.params
 
         def default(names: tuple[str, ...], other: Any) -> Any:  # noqa: ANN401 - a card parameter
             return next((getattr(p, k) for k in names if hasattr(p, k)), other)
@@ -223,14 +257,12 @@ class DetectionModel(core.Model):
             overlap = default(("tile_overlap",), 0.2)
         if iou_threshold is None:
             iou_threshold = default(("tile_iou", "nms_iou", "box_nms"), 0.6)
-        parts = []
-        for left, top, crop in windows(image, tile_size, overlap, iou_threshold):
-            x = to_rgb_batch(crop, self._device, keep_uint8=self._runner.uint8_input)
-            self._check_size(x)
-            result = self._detect(x, threshold, options, names)
-            parts.append((left, top, result))
-            tile = None if hasattr(p, "tile_iou") else (x.shape[-1], x.shape[-2])
-        return merge(parts, float(iou_threshold), tile)
+        tiles = list(windows(image, tile_size, overlap, iou_threshold))  # views of the image
+        results = self._each([crop for _, _, crop in tiles], threshold, options, names)
+        parts = [(left, top, r) for (left, top, _), r in zip(tiles, results, strict=True)]
+        crop: Any = tiles[0][2]
+        h, w = crop.shape[1:] if arrays.is_tensor(crop) else crop.shape[:2]
+        return merge(parts, float(iou_threshold), None if hasattr(p, "tile_iou") else (w, h))
 
     @core._typo_checked  # noqa: SLF001 - the same output conversion and device guards as a model call
     def detect_queries(
@@ -267,15 +299,11 @@ class DetectionModel(core.Model):
                 msg = "each query group must be a non-empty sequence of class names"
                 raise InputError(msg)
             groups.append(names)
-        threshold = self._threshold(score_threshold)
-        x = to_rgb_batch(image, self._device, keep_uint8=self._runner.uint8_input)
-        self._check_size(x)
+        threshold, options = self._thresholds(score_threshold)
+        x = self._image(image)
         if x.shape[0] != 1:
             msg = "detect_queries takes one image"
             raise InputError(msg)
-        options = (
-            self.options if score_threshold is None else core.ReadOnlyDict(self.options, score_threshold=threshold)
-        )
         with self._session():
             outputs = self._runner.detect_queries(x, threshold, groups)
         return [self._result(out, x, options, names) for out, names in zip(outputs, groups, strict=True)]
@@ -296,6 +324,17 @@ class DetectionModel(core.Model):
             msg = f"text must be a non-empty list of non-empty strings, got {text!r}"
             raise InputError(msg)
         return names
+
+    def _image(self, image: ImageLike) -> torch.Tensor:
+        """The image (or batch) as the runner takes it, its size checked."""
+        x = to_rgb_batch(image, self._device, keep_uint8=self._runner.uint8_input)
+        self._check_size(x)
+        return x
+
+    def _thresholds(self, value: float | None) -> tuple[float, Mapping[str, Any]]:
+        """The score threshold of a call, and the options its results show."""
+        threshold = self._threshold(value)
+        return threshold, self.options if value is None else core.ReadOnlyDict(self.options, score_threshold=threshold)
 
     def _threshold(self, value: float | None) -> float:
         if value is None:

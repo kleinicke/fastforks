@@ -18,7 +18,7 @@ from fastforks._core.checkpoint import Inert
 from fastforks._core.instances import bounded_binary_masks
 from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
-from fastforks.detection._runner import Forward, Runner, split_kept
+from fastforks.detection._runner import Forward, Runner, joined, sizes, split_kept
 from fastforks.kernels import rfdetr_input, sam3_fpn
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
@@ -71,7 +71,8 @@ class Portable(Runner):
     """The pinned upstream network; float16 on CUDA, PostProcess in float32."""
 
     dtypes = ("float32", "float16")
-    batch = None  # `detect_batch`: a batch of images in one network call (box models; Seg pastes masks per image)
+    batch = None  # `detect_batch`: a batch of images in one network call (Seg pastes the masks per image)
+    list_min = 2
     compiled_methods = ("__call__", "detect_batch")
     Params = Params
     _wide_seg_m_fc2 = False
@@ -120,61 +121,63 @@ class Portable(Runner):
         self.std = torch.tensor(STD, device=ctx.device).view(1, 3, 1, 1)
 
     def _prepare(self, image: torch.Tensor) -> torch.Tensor:
-        """Normalize the square resized image in the upstream operation order."""
+        """The network input of a batch: the square resized images, normalised in the upstream operation order."""
         size = self.ctx.params.resolution
         resized = F.interpolate(image.float(), size=(size, size), mode="bilinear", align_corners=False)
         return ((resized - self.mean) / self.std).to(self.ctx.torch_dtype)
 
-    def _raw(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
-        return dict(zip(RAW, self.net(self._prepare(image)), strict=False))
+    def _raw(self, images: torch.Tensor | list[torch.Tensor]) -> dict[str, torch.Tensor]:
+        return dict(zip(RAW, self.net(joined(images, self._prepare)), strict=False))
 
-    def _segmentation_raw(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
+    def _segmentation_raw(self, images: torch.Tensor | list[torch.Tensor]) -> dict[str, torch.Tensor]:
         if self._wide_seg_m_fc2 and not (
             torch.compiler.is_compiling() or torch.jit.is_tracing() or torch.is_grad_enabled()
         ):
             with _seg_m_fc2_scope(enabled=True):
-                return self._raw(image)
-        return self._raw(image)
+                return self._raw(images)
+        return self._raw(images)
 
     def __call__(self, image: torch.Tensor, score_threshold: float) -> dict[str, torch.Tensor]:
         """Every detection above the threshold (best first, at most `max_detections`), in input pixels."""
-        if not self.ctx.params.segmentation_head:
-            return self.detect_batch(image, score_threshold)[0]
-        size = image.shape[-2], image.shape[-1]
-        return self._finish_segmentation(self._segmentation_raw(image), size, score_threshold)
+        return self.detect_batch(image, score_threshold)[0]
 
     def _finish_segmentation(
         self,
         raw: dict[str, torch.Tensor],
-        size: tuple[int, int],
+        size: list[tuple[int, int]],
         score_threshold: float,
-    ) -> dict[str, torch.Tensor]:
-        """Apply the COCO mapping and detection cap before gathering and resizing any mask planes."""
+    ) -> list[dict[str, torch.Tensor]]:
+        """Per image: the COCO mapping and detection cap before gathering and resizing any mask planes."""
         post = self.postprocess
         scores, labels, queries = post._select_topk(raw["pred_logits"].float())  # noqa: SLF001 - upstream stable ties
-        labels = self.ids[labels[0]]
-        target = device_tensor([size], device=scores.device)
+        labels = self.ids[labels]
+        target = device_tensor(size, device=scores.device)
         boxes = post._gather_and_scale_boxes(raw["pred_boxes"].float(), queries, target)  # noqa: SLF001
-        keep = ((labels >= 0) & (scores[0] > score_threshold)).nonzero()[:, 0][: self.ctx.params.max_detections]
+        keep = (labels >= 0) & (scores > score_threshold)
         # Multiple classes can select the same query. Keep their order, including ties.
-        masks = self._paste(raw["pred_masks"], queries[0, keep], size)
-        return {"boxes": boxes[0, keep], "scores": scores[0, keep], "labels": labels[keep], "masks": masks}
+        outs = split_kept(
+            keep, self.ctx.params.max_detections, boxes=boxes, scores=scores, labels=labels, queries=queries
+        )
+        for i, out in enumerate(outs):
+            out["masks"] = self._paste(raw["pred_masks"], i, out.pop("queries"), size[i])
+        return outs
 
-    def _paste(self, logits: torch.Tensor, queries: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
-        """The bool masks `[N, H, W]` of `queries` at the image size."""
-        planes = logits[0].index_select(0, queries).float()
+    def _paste(self, logits: torch.Tensor, i: int, queries: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
+        """The bool masks `[N, H, W]` of the `queries` of image `i` at its size."""
+        planes = logits[i].index_select(0, queries).float()
         return bounded_binary_masks(planes[:, None], size, _resize_masks, _MASK_RESIZE_PIXELS, chunk_cpu=True)[:, 0]
 
-    def detect_batch(self, images: torch.Tensor, score_threshold: float) -> list[dict[str, torch.Tensor]]:
-        """`__call__` for every image of `images` `[B, 3, H, W]`; box models in one network call."""
+    def detect_batch(
+        self, images: torch.Tensor | list[torch.Tensor], score_threshold: float
+    ) -> list[dict[str, torch.Tensor]]:
+        """`__call__` for every image of `images` (`[B, 3, H, W]` or a list), one network call."""
         if self.ctx.params.segmentation_head:
-            return super().detect_batch(images, score_threshold)
-        size = device_tensor([list(images.shape[-2:])] * images.shape[0], device=images.device)
-        scores, boxes, labels = self._selected(images, size)
+            return self._finish_segmentation(self._segmentation_raw(images), sizes(images), score_threshold)
+        scores, boxes, labels = self._selected(images, device_tensor(sizes(images), device=images[0].device))
         keep = (labels >= 0) & (scores > score_threshold)
         return split_kept(keep, self.ctx.params.max_detections, boxes=boxes, scores=scores, labels=labels)
 
-    def _selected(self, images: torch.Tensor, size: torch.Tensor) -> tuple[torch.Tensor, ...]:
+    def _selected(self, images: torch.Tensor | list[torch.Tensor], size: torch.Tensor) -> tuple[torch.Tensor, ...]:
         """Box models: `_post` of the network outputs of `images` at their `size` `[B, 2]` (height, width)."""
         return self._post(self._raw(images), size)
 
@@ -230,7 +233,7 @@ class Kernels(Portable):
         # The authors offer this fixed-shape inference path and spatial-tensor cache for graph capture.
         prepare_graph(self.net)
         # Seg: the network; box models: network and PostProcess (`_top`), which take the size as a graph input
-        self.graphs = GraphCache(self.net if ctx.params.segmentation_head else self._top, graphs=1)
+        self.graphs = GraphCache(self.net if ctx.params.segmentation_head else self._top)  # one image + one batch
         self._borrow_seg_masks = (
             ctx.params.segmentation_head
             and ctx.device.type == "cuda"
@@ -238,22 +241,23 @@ class Kernels(Portable):
             and torch.cuda.get_allocator_backend() == "native"
         )
 
-    def __call__(self, image: torch.Tensor, score_threshold: float) -> dict[str, torch.Tensor]:
+    def detect_batch(
+        self, images: torch.Tensor | list[torch.Tensor], score_threshold: float
+    ) -> list[dict[str, torch.Tensor]]:
         """On native CUDA replay, select masks before copying or widening the graph-owned logits."""
         if not self._borrow_seg_masks:
-            return super().__call__(image, score_threshold)
-        x = self._input(image)
-        size = image.shape[-2], image.shape[-1]
+            return super().detect_batch(images, score_threshold)
+        x, size = joined(images, self._input), sizes(images)
 
-        def selected(raw: tuple[torch.Tensor, ...]) -> dict[str, torch.Tensor]:
+        def selected(raw: tuple[torch.Tensor, ...]) -> list[dict[str, torch.Tensor]]:
             return self._finish_segmentation(dict(zip(RAW, raw, strict=True)), size, score_threshold)
 
         out = self.graphs.run((x.device, x.dtype, tuple(x.shape)), x, post=selected)
         return selected(self.net(x)) if out is None else out
 
-    def _paste(self, logits: Any, queries: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:  # noqa: ANN401
+    def _paste(self, logits: Any, i: int, queries: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:  # noqa: ANN401
         """The same of the logits' factors: the product of the kept queries only, resized and compared in one launch."""
-        query, pixels = (t[0] for t in logits)
+        query, pixels = (t[i] for t in logits)
         rows, bias = query.index_select(0, queries), cast("Any", self.net).segmentation_head.bias
         planes = torch.addmm(bias, rows, pixels.flatten(1), out_dtype=torch.float32)
         return sam3_fpn.bilinear_mask(planes.view(len(rows), 1, *pixels.shape[1:]), size)[:, 0]
@@ -265,13 +269,13 @@ class Kernels(Portable):
     def _input(self, image: torch.Tensor) -> torch.Tensor:
         return rfdetr_input.prepare(image, self.mean, self.std, self.ctx.params.resolution)
 
-    def _selected(self, images: torch.Tensor, size: torch.Tensor) -> tuple[torch.Tensor, ...]:
-        x = self._input(images)
+    def _selected(self, images: torch.Tensor | list[torch.Tensor], size: torch.Tensor) -> tuple[torch.Tensor, ...]:
+        x = joined(images, self._input)
         out = self.graphs.run((x.device, x.dtype, tuple(x.shape)), x, size)
         return self._top(x, size) if out is None else out
 
-    def _raw(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
-        x = self._input(image)
+    def _raw(self, images: torch.Tensor | list[torch.Tensor]) -> dict[str, torch.Tensor]:
+        x = joined(images, self._input)
         if not self.ctx.params.segmentation_head:  # the graph holds `_top`
             return dict(zip(RAW, self.net(x), strict=False))
         raw = self.graphs.run((x.device, x.dtype, tuple(x.shape)), x)

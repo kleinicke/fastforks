@@ -22,7 +22,7 @@ from fastforks._core.preprocess import resize_levels
 from fastforks._core.upload import device_tensor
 from fastforks._optimize.conv_ops import GELU, SILU, linear
 from fastforks.detection._rtdetr import SizeTable
-from fastforks.detection._runner import Forward, Runner, split_kept
+from fastforks.detection._runner import Forward, Runner, joined, sizes, split_kept
 from fastforks.kernels import cudnn_hacc
 from fastforks.shared import mlx_wrap
 from fastforks.shared.bn_fold import fuse_conv_bn
@@ -118,6 +118,7 @@ class Portable(Runner):
 
     dtypes = ("float32", "float16")
     batch = None  # `detect_batch`: a batch of images in one network call
+    list_min = 2
     compiled_methods = ("__call__", "detect_batch")
     uint8_input = True
     Params = Params
@@ -158,12 +159,14 @@ class Portable(Runner):
         """Every detection above the threshold (best first, at most `max_detections`), in input pixels."""
         return self.detect_batch(image, score_threshold)[0]
 
-    def detect_batch(self, images: torch.Tensor, score_threshold: float) -> list[dict[str, torch.Tensor]]:
-        """`__call__` for every image of `images` `[B, 3, H, W]`, one network call."""
+    def detect_batch(
+        self, images: torch.Tensor | list[torch.Tensor], score_threshold: float
+    ) -> list[dict[str, torch.Tensor]]:
+        """`__call__` for every image of `images` (`[B, 3, H, W]` or a list), one network call."""
         p: Any = self.ctx.params
-        h, w = images.shape[-2:]
-        scores, labels, boxes = self._selected(square(images, p.size))
-        out = boxes * device_tensor([w, h, w, h], device=boxes.device, dtype=boxes.dtype)
+        scores, labels, boxes = self._selected(joined(images, lambda x: square(x, p.size)))
+        scale = [[(w, h, w, h)] for h, w in sizes(images)]
+        out = boxes * device_tensor(scale, device=boxes.device, dtype=boxes.dtype)
         keep = (labels >= 0) & (scores >= score_threshold)
         return split_kept(keep, p.max_detections, boxes=out, scores=scores, labels=labels)
 

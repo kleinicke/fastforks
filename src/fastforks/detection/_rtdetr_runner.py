@@ -19,7 +19,7 @@ from fastforks._core.mlx_cast import keep_float32
 from fastforks._core.upload import device_tensor
 from fastforks.detection._convs import FusedConvs
 from fastforks.detection._rtdetr import ConvBn, RepVgg
-from fastforks.detection._runner import Forward, Runner, split_kept
+from fastforks.detection._runner import Forward, Runner, joined, sizes, split_kept
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import graph_replay_allowed
 from fastforks.shared.pil_resize import pil_passes, resize_rgb_levels
@@ -45,6 +45,7 @@ class Portable(Runner):
 
     dtypes = ("float32", "float16")
     batch = None  # `detect_batch`: a batch of images in one network call
+    list_min = 2
     compiled_methods = ("__call__", "detect_batch")
     label: str  # the family, in messages
 
@@ -85,12 +86,14 @@ class Portable(Runner):
         """Official postprocessor on one image."""
         return self.detect_batch(image, score_threshold)[0]
 
-    def detect_batch(self, images: torch.Tensor, score_threshold: float) -> list[dict[str, torch.Tensor]]:
-        """Official postprocessor on every image of `images` `[B, 3, H, W]`, one network call."""
+    def detect_batch(
+        self, images: torch.Tensor | list[torch.Tensor], score_threshold: float
+    ) -> list[dict[str, torch.Tensor]]:
+        """Official postprocessor on every image of `images` (`[B, 3, H, W]` or a list), one network call."""
         p: Any = self.ctx.params
-        h, w = images.shape[-2:]
-        scores, labels, boxes = self._forward(self._input(images, p.size))
-        out = boxes * device_tensor([w, h, w, h], device=boxes.device, dtype=boxes.dtype)
+        scores, labels, boxes = self._forward(joined(images, lambda x: self._input(x, p.size)))
+        scale = [[(w, h, w, h)] for h, w in sizes(images)]
+        out = boxes * device_tensor(scale, device=boxes.device, dtype=boxes.dtype)
         return split_kept(scores >= score_threshold, p.max_detections, boxes=out, scores=scores, labels=labels)
 
     def _input(self, images: torch.Tensor, size: int) -> torch.Tensor:
@@ -145,7 +148,7 @@ class Kernels(Portable):
         self._graphs = (
             self.GraphCache(
                 self._eager,
-                graphs=1,
+                graphs=2,  # one image + one batch
                 capture_after=self._capture_at - 1,
                 capture_warmup=False,
             )
