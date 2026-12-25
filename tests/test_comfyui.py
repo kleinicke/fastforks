@@ -393,7 +393,7 @@ def test_pair_nodes_batch_size_matches_one_pair_at_a_time(pack: Any, monkeypatch
 
     monkeypatch.setattr(nodes, "load", lambda *_a, **_k: Model())
     monkeypatch.setattr(nodes, "each", lambda n, fn: [fn(i) for i in range(n)])
-    frames = torch.rand(5, 4, 6, 3)
+    frames = torch.rand(4, 6, 3) * 0.9 + 0.02 * torch.arange(5.0).view(5, 1, 1, 1)  # one scene
     kw = {"frames": frames, "model": "m", "backend": "auto", "dtype": "auto"}
     one, three = (nodes.Interpolate().run(**kw, multiplier=3, batch_size=b)[0] for b in (1, 3))
     assert one.shape == (13, 4, 6, 3)
@@ -432,7 +432,7 @@ def test_interpolate_reuses_each_pair(pack: Any, monkeypatch: pytest.MonkeyPatch
 
     monkeypatch.setattr(nodes, "load", lambda *_a, **_k: Model())
     monkeypatch.setattr(nodes, "each", lambda n, fn: [fn(i) for i in range(n)])
-    frames = torch.rand(5, 4, 6, 3)
+    frames = torch.rand(4, 6, 3) * 0.9 + 0.02 * torch.arange(5.0).view(5, 1, 1, 1)  # one scene
     kw = {"frames": frames, "model": "m", "backend": "auto", "dtype": "auto", "batch_size": batch_size}
     node = nodes.Interpolate()
     out = node.run(**kw, multiplier=4)[0]
@@ -442,6 +442,29 @@ def test_interpolate_reuses_each_pair(pack: Any, monkeypatch: pytest.MonkeyPatch
     assert torch.equal(out, node.run(**kw, multiplier=4, reuse_features=False)[0])
     node.run(**kw, multiplier=2)
     assert not calls
+
+
+def test_interpolate_repeats_the_frame_before_a_cut(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """No mixture of two scenes: only the pair at the seam is replaced, in a batch and one pair at a time."""
+    nodes = pack.nodes
+
+    class Model:
+        device = torch.device("cpu")
+
+        def __call__(self, a: torch.Tensor, b: torch.Tensor, timestep: float) -> Any:
+            return SimpleNamespace(frame=a.lerp(b, timestep))
+
+    monkeypatch.setattr(nodes, "load", lambda *_a, **_k: Model())
+    monkeypatch.setattr(nodes, "each", lambda n, fn: [fn(i) for i in range(n)])
+    gen = torch.Generator().manual_seed(0)
+    first, second = (torch.rand(48, 64, 3, generator=gen) * high for high in (1.0, 0.5))
+    frames = torch.stack((first, first * 0.95, second, second * 0.95))
+    kw = {"frames": frames, "model": "m", "backend": "auto", "dtype": "auto", "multiplier": 2}
+    for batch_size in (1, 3):
+        (out,) = nodes.Interpolate().run(**kw, batch_size=batch_size)
+        torch.testing.assert_close(out[1], first * 0.975)
+        assert torch.equal(out[3], frames[1])
+        torch.testing.assert_close(out[5], second * 0.975)
 
 
 def test_remove_background_batch_size(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:

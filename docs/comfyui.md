@@ -302,6 +302,8 @@ inputs. The `reuse_features` switch is on by default. Turn it off if memory is t
 or EMA-VFI. A multiplier of 2 always uses the ordinary midpoint call. In Python the equivalent of 4x is
 `model.interpolate_many(a, b, timesteps=(0.25, 0.5, 0.75))`. The results follow the requested time order.
 
+At a scene cut, Interpolate repeats the last frame before the cut instead of mixing the two scenes.
+
 ## Mistakes and their messages
 
 A node that cannot do what you set says what to change, in the node's words (`backend=` for the library's `mode=`):

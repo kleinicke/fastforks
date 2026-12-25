@@ -78,6 +78,7 @@
   files in the oldest layout (most community upscalers).
 - nnU-Net models trained on fold `all` and SPAN upscalers without `norm` (the default of neosr) load. LaMa takes bool
   masks. The ComfyUI edges node has the resolution and the M-LSD thresholds.
+- ComfyUI: Interpolate repeats the last frame at a scene cut instead of mixing the two scenes.
 - ComfyUI: a node asks for as much memory as its model needs. For large models it was up to 11 GB too much, which threw
   the loaded diffusion model out, and a cached model asked for nothing. Video depth takes clips three times as long.
 - Results that change, because they were wrong:
