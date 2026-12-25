@@ -17,6 +17,7 @@ from torch import nn
 
 from fastforks._core.kernels import linear
 from fastforks._core.patch import base_type, override
+from fastforks._optimize.conv_ops import dwconv
 from fastforks.kernels import igevpp as igevpp_kernels
 from fastforks.kernels import stereo_ops
 from fastforks.shared import cnn_kernels
@@ -68,17 +69,13 @@ def _outlook_forward(self: nn.Module, x: torch.Tensor) -> torch.Tensor:
 
 
 def _ffn_forward(self: nn.Module, x: torch.Tensor) -> torch.Tensor:
-    """FeedForwardLayer: LayerNorm kernel, 1x1 expand with bias + SiLU in the epilogue, the three depthwise convs as
-    one kernel into the concatenated buffer, 1x1 with bias + SiLU, + y, 1x1 out."""
+    """FeedForwardLayer: LayerNorm kernel, 1x1 expand with bias + SiLU in the epilogue, the three depthwise convs into
+    the concatenated buffer, 1x1 with bias + SiLU, + y, 1x1 out."""
     y = conv_ep(self.in_conv, planes(self.norm(tokens(x))), act=ACT["silu"])
     b, e, h, w = y.shape
-    if e % 8 or y.dtype != torch.float16 or not y.is_contiguous(memory_format=CL):
-        z = torch.cat([self.dw_conv_3(y), self.dw_conv_5(y), self.dw_conv_7(y)], dim=1)
-    else:
-        z = torch.empty((b, 3 * e, h, w), device=y.device, dtype=y.dtype, memory_format=CL)
-        igevpp_kernels.load(y.device).launch(
-            "dw357", *linear(b * h * w * e // 8), y, e, *self._dw, z, b, h, w, e
-        )  # fmt: skip
+    z = torch.empty((b, 3 * e, h, w), device=y.device, dtype=y.dtype, memory_format=CL)
+    for i, c in enumerate((self.dw_conv_3, self.dw_conv_5, self.dw_conv_7)):
+        dwconv(y, c._taps, None, padding=c.padding, shift=c._bias32, out=z[:, i * e : (i + 1) * e])
     o = conv_ep(self.pointwise_conv[0], z, act=ACT["silu"])
     del z
     return conv_ep(self.out_conv, o.add_(y))
@@ -176,9 +173,6 @@ def _prepare_attention(model: nn.Module) -> None:
             m._ba = m.to_attn.bias.detach()[: kk * kk].float().contiguous()
             override(m, _outlook_forward)
         elif t is transformers.FeedForwardLayer:
-            dws = (m.dw_conv_3, m.dw_conv_5, m.dw_conv_7)
-            m._dw = [c.weight.detach().float().flatten(1).t().contiguous() for c in dws]  # tap-major [k*k, E]
-            m._dw += [c.bias.detach().float().contiguous() for c in dws]
             override(m, _ffn_forward)
         elif t is transformers.VolumeTransformerBlock:
             a, ff = m.volume_attn, m.feedforward
