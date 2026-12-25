@@ -5,7 +5,8 @@ on 192^3 patches of 8 channels: the z-scored image, the previous mask and the si
 scribble +/-), two output heads. The session is a port of `nnInteractiveInferenceSession` (inference_session.py):
 
 - `start`: crop to the nonzero bounding box, z-score over the crop; all state (image float32, the 7 interaction maps
-  float16, the mask uint8) stays on the device (upstream keeps it in pinned CPU memory).
+  float16, the mask uint8) stays on the device (upstream keeps it in pinned CPU memory). An initial mask becomes the
+  mask and the previous-mask map (`add_initial_seg_interaction` without its prediction).
 - every prompt: the older prompts of the same kind decay by 0.98, the new one is drawn (a point: the normalised
   Euclidean distance transform of a radius-4 ball; a box: ones; a scribble: its mask), then one prediction around it.
 - prediction: a patch around the prompt, zoomed out (box / scribble size + a third of the patch, up to 4x) and grown
@@ -13,7 +14,7 @@ scribble +/-), two output heads. The session is a port of `nnInteractiveInferenc
   maps dilated first, area-averaged; image trilinear), its mask upsampled back, and the voxels that changed (opened
   with a 5^3 kernel) refined at full resolution by greedily placed 192^3 boxes.
 
-Lasso prompts and initial masks are not ported.
+Lasso prompts are not ported.
 """
 
 from __future__ import annotations
@@ -290,20 +291,24 @@ class Portable(InteractiveRunner):
 
     # the session (host code: prompt maps, zoom, refinement boxes; the network runs in `__call__`)
 
-    def start(self, volume: torch.Tensor) -> Session:
-        """A session on a `[1, D, H, W]` float32 volume: crop to its nonzero box, z-score."""
+    def start(self, volume: torch.Tensor, mask: torch.Tensor | None = None) -> Session:
+        """A session on a `[1, D, H, W]` float32 volume: crop to its nonzero box, z-score; `mask`: the initial one."""
         v = volume[0]
         extent = nonzero_extent(v != 0)
         if any(e is None for e in extent):
             msg = "nnInteractive needs a volume with nonzero voxels (it crops to their bounding box)"
             raise InputError(msg)
         lo, hi = [e[0] for e in extent], [e[1] for e in extent]  # ty: ignore[not-subscriptable]
-        image = v[lo[0] : hi[0], lo[1] : hi[1], lo[2] : hi[2]].float()
+        crop = tuple(slice(a, b) for a, b in zip(lo, hi, strict=True))
+        image = v[crop].float()
         std, mean = torch.std_mean(image)
         std = std.clamp_min(1e-8)  # a constant volume
         image = torch.addcmul(-mean / std, image, 1 / std)  # one pass over what can be 200 M voxels
         inter = torch.zeros((7, *image.shape), dtype=torch.float16, device=v.device)
         target = torch.zeros(v.shape, dtype=torch.uint8, device=v.device)
+        if mask is not None:
+            target.copy_(mask)
+            inter[0].copy_(mask[crop])
         return Session(tuple(v.shape), tuple(lo), image, inter, target)  # ty: ignore[invalid-argument-type]
 
     def mask(self, s: Session) -> torch.Tensor:

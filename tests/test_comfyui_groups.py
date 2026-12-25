@@ -2066,7 +2066,9 @@ def test_volume_interactive_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp
             mask[3, 2:5, 2:5] = True
             return SimpleNamespace(mask=mask)
 
-    monkeypatch.setattr(vol_mod, "load", lambda *_a, **_k: SimpleNamespace(session=lambda _x: Session()))
+    starts: list[Any] = []
+    session = lambda _x, mask: (starts.append(mask), Session())[1]  # noqa: E731
+    monkeypatch.setattr(vol_mod, "load", lambda *_a, **_k: SimpleNamespace(session=session))
     kw = {
         "model": "m",
         "backend": "auto",
@@ -2081,6 +2083,9 @@ def test_volume_interactive_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp
     assert Path(path) == tmp_path / "out" / "fastforks" / "mask_00001.nii.gz"
     assert written["mask"].dtype == torch.uint8
     assert shown.shape == (1, 8, 8, 3)
+    vol_mod.VolumeInteractive().run(volume_path="ct.nii.gz", points="3,3,3", start_mask_path="ct.nii.gz", **kw)
+    assert starts[0] is None
+    assert starts[1] is vol
     with pytest.raises(ValueError, match="at least one voxel"):
         vol_mod.VolumeInteractive().run(volume_path="ct.nii.gz", points="", **kw)
     with pytest.raises(ValueError, match="z,y,x"):

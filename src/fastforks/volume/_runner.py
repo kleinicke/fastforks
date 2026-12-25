@@ -104,8 +104,8 @@ class InteractiveRunner(core.Runner):
         """The network on one patch: input channels `[C, *patch]` float32 -> mask `[*patch]` uint8."""
 
     @abc.abstractmethod
-    def start(self, volume: torch.Tensor) -> Any:  # noqa: ANN401 - the family's session state
-        """A new session on a `[C, D, H, W]` float32 volume on `ctx.device` (raw intensities)."""
+    def start(self, volume: torch.Tensor, mask: torch.Tensor | None = None) -> Any:  # noqa: ANN401 - the family's state
+        """A new session on a `[C, D, H, W]` float32 volume on `ctx.device` (raw intensities), from a bool `mask`."""
 
     @abc.abstractmethod
     def reset(self, s: Any) -> None:  # noqa: ANN401

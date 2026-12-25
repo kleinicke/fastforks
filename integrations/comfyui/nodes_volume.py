@@ -193,6 +193,14 @@ class VolumeInteractive(_Node):
             },
             "optional": {
                 "negative_points": ("STRING", {"default": "", "multiline": True, "tooltip": "Background. " + tip}),
+                "start_mask_path": (
+                    "STRING",
+                    {
+                        "default": "",
+                        "tooltip": "A NIfTI mask (0: background) on the volume's grid that the points correct, e.g. an"
+                        " earlier mask_path (input or output folder). Empty: start without a mask.",
+                    },
+                ),
             },
         }
 
@@ -207,9 +215,11 @@ class VolumeInteractive(_Node):
         filename_prefix: str,
         preview_slice: str,
         negative_points: str = "",
+        start_mask_path: str = "",
     ) -> tuple[str, torch.Tensor]:
         """Segment the object, one prompt after the other."""
         src = convert.resolve_path(volume_path, "volume_path", kind="file or folder")
+        start = convert.resolve_path(start_mask_path, "start_mask_path") if start_mask_path.strip() else None
         prefix = convert.output_prefix(filename_prefix, "fastforks/mask")
         positive = voxel_points(points, "points")
         negative = voxel_points(negative_points, "negative_points")
@@ -219,7 +229,7 @@ class VolumeInteractive(_Node):
         m = load(model, backend, dtype)
         with node_errors():
             vol, meta = volume.read_dicom(src) if src.is_dir() else volume.read_nifti(src)
-            session = m.session(vol)  # ty: ignore[unresolved-attribute]
+            session = m.session(vol, mask=None if start is None else volume.read_nifti(start)[0])  # ty: ignore[unresolved-attribute]
             for point, sign in [(p, True) for p in positive] + [(p, False) for p in negative]:
                 mask = session.add_point(point, positive=sign)
         out = convert.unique_path(Path(_folder("output")) / prefix.parent, prefix.name, ".nii.gz")

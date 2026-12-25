@@ -971,6 +971,32 @@ def test_session_add_point_keyword(monkeypatch) -> None:
         s.add_box([[0, 4], [0, 5], [0, 6]])
 
 
+def test_session_starts_from_a_mask() -> None:
+    """`session(volume, mask=)`: nnInteractive's `add_initial_seg_interaction` (the mask, and the previous-mask map)."""
+    from types import SimpleNamespace  # noqa: PLC0415 - this test only
+
+    from fastforks.volume._api import VolumeSession  # noqa: PLC0415 - next to its test
+
+    ct = torch.zeros(1, 5, 6, 7)
+    ct[0, 1:4, 2:6, 1:7] = torch.randn(3, 4, 6)
+    mask = np.zeros((5, 6, 7), np.int16)
+    mask[2, 3:6, 0:4] = 9  # one voxel per row is outside the volume's nonzero box
+    runner = SimpleNamespace(start=lambda *a: nni.Portable.start(None, *a))  # ty: ignore[invalid-argument-type]
+    model = SimpleNamespace(
+        _session=contextlib.nullcontext,
+        _device=torch.device("cpu"),
+        _runner=runner,
+        variant=SimpleNamespace(ref="stand-in@1"),
+    )
+    state = VolumeSession(model, ct, mask)._state  # ty: ignore[invalid-argument-type]
+    assert torch.equal(state.target, torch.from_numpy(mask != 0).to(torch.uint8))
+    assert torch.equal(state.inter[0], torch.from_numpy(mask != 0)[1:4, 2:6, 1:7].half())
+    assert state.inter[1:].count_nonzero() == 0
+    assert VolumeSession(model, ct)._state.target.count_nonzero() == 0  # ty: ignore[invalid-argument-type]
+    with pytest.raises(InputError, match="mask must be"):
+        VolumeSession(model, ct, mask[1:])  # ty: ignore[invalid-argument-type]
+
+
 def test_nan_volumes_are_rejected_by_encoders_and_sessions() -> None:
     """NaN would make the whole z-scored input NaN: an empty mask or NaN features without a word."""
     from types import SimpleNamespace  # noqa: PLC0415 - this test only
