@@ -536,7 +536,7 @@ class LWDETR(nn.Module):
         out: dict[str, Any] = {}
         if hs is not None:
             if self.bbox_reparam:
-                outputs_coord_delta = self.bbox_embed(hs)
+                outputs_coord_delta = self.bbox_embed(hs).float()  # fastforks
                 outputs_coord_cxcy = outputs_coord_delta[..., :2] * ref_unsigmoid[..., 2:] + ref_unsigmoid[..., :2]
                 outputs_coord_wh = outputs_coord_delta[..., 2:].exp() * ref_unsigmoid[..., 2:]
                 outputs_coord = torch.concat([outputs_coord_cxcy, outputs_coord_wh], dim=-1)
@@ -550,7 +550,7 @@ class LWDETR(nn.Module):
                 if keypoint_hs is None:
                     raise ValueError("use_grouppose_keypoints=True requires keypoint_hs from transformer outputs.")
 
-                outputs_keypoints_delta = self.keypoint_embed(keypoint_hs)
+                outputs_keypoints_delta = self.keypoint_embed(keypoint_hs).float()  # fastforks
                 # ``compute_l1_keypoint_loss`` guards its own non-finite inputs with ``torch.where``,
                 # but that can only zero the gradient flowing *into* this multiply, not the multiply's
                 # own local backward (``d(a*b)/d(b) == a``): a non-finite ``a`` here still poisons
@@ -684,7 +684,7 @@ class LWDETR(nn.Module):
 
         if hs is not None:
             if self.bbox_reparam:
-                outputs_coord_delta = self.bbox_embed(hs)
+                outputs_coord_delta = self.bbox_embed(hs).float()  # fastforks
                 outputs_coord_cxcy = outputs_coord_delta[..., :2] * ref_unsigmoid[..., 2:] + ref_unsigmoid[..., :2]
                 outputs_coord_wh = outputs_coord_delta[..., 2:].exp() * ref_unsigmoid[..., 2:]
                 outputs_coord = torch.concat([outputs_coord_cxcy, outputs_coord_wh], dim=-1)
@@ -694,7 +694,7 @@ class LWDETR(nn.Module):
             if self.use_grouppose_keypoints and self.keypoint_embed is not None:
                 if keypoint_hs is None:
                     raise ValueError("use_grouppose_keypoints=True requires keypoint_hs from transformer outputs.")
-                outputs_keypoints_delta = self.keypoint_embed(keypoint_hs)
+                outputs_keypoints_delta = self.keypoint_embed(keypoint_hs).float()  # fastforks
                 # Same math as ``forward``'s ``delta_xy * ref_wh.unsqueeze(-2) + ref_xy.unsqueeze(-2)``, but on the
                 # flattened ``(..., K * 2)`` layout: onnx2tf mis-transposes the rank-4 broadcast over the keypoint
                 # axis and the TFLite conversion fails (#1514). ``repeat`` with a full-rank argument, not ``tile``: the

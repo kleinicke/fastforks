@@ -27,11 +27,6 @@ if TYPE_CHECKING:
     from fastforks.pose._runner import Context
 
 
-def _keypoint_delta(head: torch.nn.Module, x: torch.Tensor) -> torch.Tensor:
-    """Convert the head output to float32 before decoding joint coordinates."""
-    return base_type(head).forward(head, x).float()
-
-
 def _person_slots(net: Any, points: torch.Tensor, batch: int, queries: int) -> torch.Tensor:  # noqa: ANN401 - LWDETR
     """Pad the compact person joints with the background class in one operation."""
     joints = net.num_keypoints_per_class[PERSON]
@@ -66,7 +61,6 @@ class Portable(Runner):
             export_path(self.net)
         if ctx.mode == "portable" and ctx.device.type == "cuda" and ctx.dtype == "float16":
             pack_attention(self.net)
-            override(cast("torch.nn.Module", self.net.keypoint_embed), _keypoint_delta)
             if tuple(ctx.params.num_keypoints_per_class) == (0, 17):
                 override(self.net, _person_slots, "_format_keypoint_output")
         from fastforks.shared.rfdetr.net.models.postprocess import PostProcess  # noqa: PLC0415 - after optional dependencies

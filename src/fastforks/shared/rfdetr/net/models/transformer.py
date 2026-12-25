@@ -463,7 +463,9 @@ def gen_encoder_output_proposals(
         output_memory = output_memory.masked_fill(memory_padding_mask.unsqueeze(-1), float(0))
     output_memory = output_memory.masked_fill(~output_proposals_valid, float(0))
 
-    return output_memory.to(memory.dtype), output_proposals.to(memory.dtype)
+    # fastforks: boxes stay in float32 down to the result (float16 steps are 0.94 px at 1080p), the network reads them
+    # in its own dtype
+    return output_memory.to(memory.dtype), output_proposals
 
 
 def _stack_linear_params(modules: Sequence[nn.Linear]) -> tuple[Tensor, Tensor]:
@@ -1074,7 +1076,7 @@ class Transformer(nn.Module):
                     # must move the MLP back before this gather.
                     output_proposals_gidx = select_rows(output_proposals)
                     if self.bbox_reparam:
-                        enc_outputs_coord_delta_gidx = self.enc_out_bbox_embed[g_idx](tgt_undetach_gidx)
+                        enc_outputs_coord_delta_gidx = self.enc_out_bbox_embed[g_idx](tgt_undetach_gidx).float()
                         enc_outputs_coord_cxcy_gidx = (
                             enc_outputs_coord_delta_gidx[..., :2] * output_proposals_gidx[..., 2:]
                             + output_proposals_gidx[..., :2]
@@ -1154,7 +1156,7 @@ class Transformer(nn.Module):
                 if self.bbox_reparam:
                     refpoint_embed_cxcy = refpoint_embed_ts_subset[..., :2] * refpoint_embed_ts[..., 2:]
                     refpoint_embed_cxcy = refpoint_embed_cxcy + refpoint_embed_ts[..., :2]
-                    refpoint_embed_wh = refpoint_embed_ts_subset[..., 2:].exp() * refpoint_embed_ts[..., 2:]
+                    refpoint_embed_wh = refpoint_embed_ts_subset[..., 2:].float().exp() * refpoint_embed_ts[..., 2:]
                     refpoint_embed_ts_subset = torch.concat([refpoint_embed_cxcy, refpoint_embed_wh], dim=-1)
                 else:
                     refpoint_embed_ts_subset = refpoint_embed_ts_subset + refpoint_embed_ts
@@ -1432,8 +1434,8 @@ class TransformerDecoder(nn.Module):
                     ),
                 )
 
-            query_pos = self.ref_point_head(query_sine_embed)
-            return obj_center, refpoints_input, query_pos, query_sine_embed
+            query_pos = self.ref_point_head(query_sine_embed.to(tgt.dtype))
+            return obj_center, refpoints_input.to(tgt.dtype), query_pos, query_sine_embed
 
         # always use init refpoints
         if self.lite_refpoint_refine:

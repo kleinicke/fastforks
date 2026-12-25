@@ -64,7 +64,8 @@ def fold_batch_norms(net: torch.nn.Module) -> int:
 
 
 def _refine(ref: torch.Tensor, delta: torch.Tensor) -> torch.Tensor:
-    """The transformers `refine_bboxes`: centre shifted by `delta * size`, size scaled by `exp(delta)`."""
+    """The transformers `refine_bboxes`: centre shifted by `delta * size`, size scaled by `exp(delta)`; float32."""
+    ref, delta = ref.float(), delta.float()  # float16 steps are 0.94 px at 1080p
     return torch.cat((delta[..., :2] * ref[..., 2:] + ref[..., :2], delta[..., 2:].exp() * ref[..., 2:]), -1)
 
 
@@ -83,7 +84,7 @@ class Network(torch.nn.Module):
 
     def _proposals(self, shapes: list[tuple[int, int]], like: torch.Tensor) -> tuple[torch.Tensor, ...]:
         """The encoder's box proposals `[1, S, 4]`, which positions have none, and the valid ratio (1) of one level."""
-        one = like.new_ones(1, sum(h * w for h, w in shapes), 1)
+        one = like.new_ones(1, sum(h * w for h, w in shapes), 1, dtype=torch.float32)
         proposals, invalid = self.net.model.gen_encoder_output_proposals(one, one[..., 0] == 0, shapes)[1:]
         return proposals, invalid, like.new_ones(1, 1, 2)
 
@@ -103,14 +104,14 @@ class Network(torch.nn.Module):
         ref = _refine(coords, m.reference_point_embed.weight[: m.num_queries][None].expand(b, -1, -1))
         h = m.query_feat.weight[: m.num_queries][None].expand(b, -1, -1)
         # `LwDetrDecoder.forward` with one box for all levels, without the norms of the layers nobody reads
-        box, pos = m.decoder.get_reference(ref, ratio)
+        box, pos = m.decoder.get_reference(ref.to(h.dtype), ratio)
         for layer in m.decoder.layers:
             h = layer(
                 h, position_embeddings=pos, reference_points=box, spatial_shapes_list=shapes, encoder_hidden_states=src
             )
         h = m.decoder.layernorm(h)
         boxes = _refine(ref, self.net.bbox_embed(h))
-        return self.net.class_embed(h).float(), boxes.float()
+        return self.net.class_embed(h).float(), boxes
 
 
 class Portable(Runner):
