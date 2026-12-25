@@ -31,6 +31,7 @@ from fastforks._core.errors import (
     CardError,
     CheckpointMismatchError,
     MissingDependencyError,
+    WeightsError,
     install_hint,
 )
 from fastforks._core.lazy import import_torchvision
@@ -47,7 +48,7 @@ if TYPE_CHECKING:
     from fastforks._core.runner import Context
     from fastforks._optimize import FastModel
 
-__all__ = ["Kernels", "Mlx", "Params", "Portable", "build", "skeleton", "timm", "torchvision"]
+__all__ = ["Kernels", "Mlx", "Params", "Portable", "build", "own_classes", "skeleton", "timm", "torchvision"]
 
 # torchvision's DenseNet checkpoints predate its module names (`norm.1` -> `norm1`); torchvision renames on load too.
 _TIMM_INITS = ("trunc_normal_", "trunc_normal_tf_", "lecun_normal_", "variance_scaling_")  # timm.layers
@@ -184,17 +185,42 @@ def _build_twin(ctx: Context, index: int, kwargs: dict[str, Any]) -> torch.nn.Mo
         twin_wanted.reset(token)
 
 
+def own_classes(ctx: Context) -> int | None:
+    """Number of classes of the user's own weights (`load(weights=)`), read from their classifier head.
+
+    None without own weights, or where the file has no head under the library's name.
+    """
+    library = getattr(ctx.params, "library", None)
+    if ctx.user_weights is None or library not in {"timm", "torchvision"}:
+        return None
+    if library == "timm":
+        cfg = timm().get_pretrained_cfg(ctx.params.arch)
+        head = cfg.classifier if cfg else None
+        head = head[0] if isinstance(head, (tuple, list)) else head  # distilled: two heads
+    else:
+        with torch.device("meta"):
+            net = torchvision().models.get_model(ctx.params.arch, weights=None)
+        head = [n for n, m in net.named_modules() if isinstance(m, (torch.nn.Linear, torch.nn.Conv2d))][-1]
+    try:
+        weight = ctx.state_dict(strip="").get(f"{head}.weight")
+    except WeightsError:  # another format, which the family reads itself, or a broken file (`build` says so)
+        return None
+    return None if weight is None else weight.shape[0]
+
+
 def build(ctx: Context, index: int = 0, **kwargs: Any) -> torch.nn.Module:  # noqa: ANN401 - library keyword args
     """The library's network for `ctx.params` with the variant's weight file `index`, in eval mode on the CPU.
 
     The core reads the file and timm loads that state dict (`pretrained_cfg_overlay={"state_dict": ...}`), so its
     checkpoint filter (e.g. position embedding resampling for another `img_size`) applies exactly as for
-    `timm.create_model(pretrained=True)`.
+    `timm.create_model(pretrained=True)`. The head has as many classes as the user's own weights.
 
     Raises:
         MissingDependencyError: The library is not installed.
         CardError: Unknown library.
     """
+    if "num_classes" not in kwargs and (n := own_classes(ctx)) is not None:
+        kwargs["num_classes"] = n
     if twin_wanted.get():
         return _build_twin(ctx, index, kwargs)
     return _build_eager(ctx, index, **kwargs)

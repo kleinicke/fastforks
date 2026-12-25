@@ -26,11 +26,14 @@ if TYPE_CHECKING:
     from ._torch import Portable as Portable
     from ._torch import _mapped_timm_implementation as _mapped_timm_implementation
     from ._torch import build as build
+    from ._torch import own_classes as own_classes
     from ._torch import skeleton as skeleton
     from ._torch import timm as timm
     from ._torch import torchvision as torchvision
 
-__all__ = ["VIT_FAMILIES", "Kernels", "Mlx", "Params", "Portable", "build", "skeleton", "timm", "torchvision"]
+__all__ = [
+    "VIT_FAMILIES", "Kernels", "Mlx", "Params", "Portable", "build", "own_classes", "skeleton", "timm", "torchvision",
+]  # fmt: skip
 
 # Families whose MLX network is written out in `mlx_vit_cls` (timm ViT / EVA; the WD tagger's ConvNeXt: `mlx_cnn`)
 VIT_FAMILIES = frozenset({"vit", "deit", "eva02", "siglip", "nsfw_vit", "wd_tagger"})

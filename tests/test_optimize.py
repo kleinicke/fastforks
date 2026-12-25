@@ -177,19 +177,34 @@ def test_kernels_rejects_unknown_architecture():
 
 
 @pytest.mark.parametrize(
-    ("names", "family"),
+    ("name", "family"),
     [
-        ({"ResNet", "Bottleneck"}, "cnn"),
-        ({"ConvNeXt", "ConvNeXtBlock"}, "convnext"),
-        ({"SwinTransformer", "SwinTransformerStage"}, "swin"),
-        ({"VisionTransformer", "Block"}, "vit"),
-        ({"Eva", "EvaBlock"}, "vit"),
-        ({"SiglipVisionTransformer", "SiglipEncoderLayer"}, "vit"),
-        ({"Sequential", "Linear"}, None),
+        ("ResNet", "cnn"),
+        ("ConvNeXtBlock", "convnext"),
+        ("SwinTransformerStage", "swin"),
+        ("EvaBlock", "vit"),
+        ("SiglipEncoderLayer", "vit"),
+        ("Block", None),  # the class name alone says nothing
+        ("Linear", None),
     ],
 )
-def test_family(names, family):
-    assert _family(names) == family
+def test_family(name, family):
+    assert _family(nn.Sequential(type(name, (nn.Module,), {})())) == family
+
+
+@pytest.mark.parametrize(("name", "vit"), [("vit_tiny_patch16_224", True), ("visformer_tiny", False)])
+def test_family_of_networks_with_a_block_class(name, vit):
+    timm = pytest.importorskip("timm")
+    with torch.device("meta"):
+        net = timm.create_model(name)
+    assert "Block" in {type(m).__name__ for m in net.modules()}
+    assert (_family(net) == "vit") is vit
+
+
+def test_copied_network_keeps_its_input_format():
+    gm = fx.symbolic_trace(nn.ReLU())
+    cnn._flag(gm, "pad8", 1)
+    assert copy.deepcopy(gm).pad8 == 1
 
 
 def test_covered_lists_every_family():

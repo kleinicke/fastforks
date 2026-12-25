@@ -54,7 +54,7 @@ def test_card(ref: str) -> None:
 def _bare(kind: str, context: int) -> Portable:
     """A `Portable` without a network: only the tokenizer fields `tokens` reads."""
     r = object.__new__(Portable)
-    r.ctx = SimpleNamespace(params=SimpleNamespace(context=context), device="cpu")
+    r.ctx = SimpleNamespace(params=SimpleNamespace(context=context, dim=1), device="cpu")
     r.sigmoid = kind == "siglip"  # ty: ignore[invalid-attribute-access]
     r._encode = lambda s: [5] * len(s.split()) + ([1] if kind == "siglip" else [])
     return r
@@ -199,21 +199,21 @@ def test_numpy_zero_shot_search_pairs_match_torch(*, sigmoid: bool) -> None:
         top_k(db, np.zeros((2, 4), np.float32), k=1)
 
 
-def test_repeated_text_groups_keep_private_embeddings(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(("count", "length"), [(2, 3), (1300, 8), (256, 80)])
+def test_repeated_texts_are_encoded_once(count, length, monkeypatch: pytest.MonkeyPatch) -> None:
+    texts = [f"{i:0{length}}" for i in range(count)]
     runner = _bare("clip", 5)
     runner._text_cache = TextCache(torch.device("cpu"), size=4)
+    runner._long_text_cache = TextCache(torch.device("cpu"), size=1)
     seen = []
-
-    def encode(texts):
-        seen.append(texts)
-        return torch.tensor([[len(s)] for s in texts], dtype=torch.float32)
-
-    monkeypatch.setattr(runner, "_encode_group", encode)
-    runner.encode_text(["car", "dog"]).zero_()
-    assert runner.encode_text(["car", "dog"]).tolist() == [[3.0], [3.0]]
-    assert seen == [("car", "dog")]
-    runner.encode_text(["dog", "car"])
-    assert seen[-1] == ("dog", "car")
+    monkeypatch.setattr(runner, "tokens", lambda group: seen.extend(group) or group)
+    monkeypatch.setattr(runner, "_text_features", lambda group: torch.tensor([[float(s)] for s in group]))
+    want = [[float(s)] for s in texts]
+    runner.encode_text(texts).zero_()  # the cached embeddings stay private
+    assert runner.encode_text(texts).tolist() == want
+    assert seen == texts
+    assert runner.encode_text(texts[::-1]).tolist() == want[::-1]
+    assert seen == texts + texts[::-1]
 
 
 def test_openclip_crop() -> None:

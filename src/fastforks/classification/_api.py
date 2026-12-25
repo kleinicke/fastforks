@@ -233,12 +233,12 @@ def load(  # noqa: PLR0913 - the arguments of every task plus `class_names`
         device: Default: `"cuda"` if available, else `"mps"` for a family validated on it, else `"cpu"`.
         dtype: `None` (the validated one), `"float32"` (portable only), `"float16"` or `"bfloat16"`; see
             `fastforks.stereo.load`.
-        weights: Your own weights file instead of the recorded one, e.g. a fine-tune; not hash-checked, loaded
-            strictly (see `fastforks.stereo.load`), so its head has the card's number of classes.
+        weights: Your own weights file instead of the recorded one, e.g. the `state_dict` of a fine-tuned timm or
+            torchvision network; not hash-checked, loaded strictly (see `fastforks.stereo.load`). Its head may have
+            another number of classes (families built by timm or torchvision).
         class_names: Class names in logit order for such weights (`model.class_names`, `id2label` and the results
-            use them);
-            exactly one per logit of the head (`num_classes` of the card's label set). Only the names change: the
-            input handling and the meaning of the logits stay those of the family.
+            use them), exactly one per logit of the head; without it a head of another size gives `"0"`, `"1"`, ...
+            Only the names change: the input handling and the meaning of the logits stay those of the family.
         **options: Overrides of the model's load options (card `[options]`).
 
     Raises:
@@ -247,22 +247,34 @@ def load(  # noqa: PLR0913 - the arguments of every task plus `class_names`
         BackendUnavailableError: `mode="kernels"` cannot run here. Never raised for `"auto"`.
         WeightsError: Weights cannot be found, downloaded or verified, or `weights` does not fit.
     """
-    n = 0 if class_names is None else len(label_set(model_card(model).output_info["label_set"]))
-    names = None if class_names is None else _class_names(class_names, n)
+    names = None if class_names is None else _class_names(class_names)
+    if names is not None and weights is None:  # before anything is loaded
+        _check_count(names, len(label_set(model_card(model).output_info["label_set"])))
     m = _load(model, mode=mode, device=device, dtype=dtype, weights=weights, **options)
+    if weights is not None:
+        from fastforks.shared.libnet import own_classes  # noqa: PLC0415 - imports torch
+
+        n = own_classes(m._runner.ctx) or m.num_classes  # noqa: SLF001 - this task's own model
+        if names is not None:
+            _check_count(names, n)
+        elif n != m.num_classes:
+            names = tuple(map(str, range(n)))
     if names is not None:
         m._class_names = names  # noqa: SLF001 - the documented way to set them
     return m
 
 
-def _class_names(class_names: Sequence[str], n: int) -> tuple[str, ...]:
-    """`class_names` as a tuple, checked before anything is loaded: one string per logit of the head."""
+def _class_names(class_names: Sequence[str]) -> tuple[str, ...]:
+    """`class_names` as a tuple of non-empty strings."""
     ok = isinstance(class_names, Iterable) and not isinstance(class_names, str | bytes)
     names = tuple(class_names) if ok else ()
     if not names or not all(isinstance(x, str) and x for x in names):
         msg = f"class_names must be a sequence of class-name strings (non-empty), got {type(class_names).__name__}"
         raise OptionsError(msg)
+    return names
+
+
+def _check_count(names: tuple[str, ...], n: int) -> None:
     if len(names) != n:
         msg = f"class_names has {len(names)} names, the classifier head has {n} classes"
         raise OptionsError(msg)
-    return names

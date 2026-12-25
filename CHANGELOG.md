@@ -24,6 +24,20 @@
 - FlowSeek is as accurate in float16 as in float32 (flowseek-t on KITTI 2015: EPE 1.36 -> 1.26, Fl-all 4.4 -> 3.9 %).
 - Optical flow at 1080 x 1920 on an RTX 5060 Ti: GMFlow (scale 1) 26 % faster, NeuFlow v2 21 % with a quarter less
   memory, FlowSeek 12 %, MegaFlow 6 %, FlowFormer 2 %.
+- `fastforks.patch`:
+  - Repeated input shapes run from a CUDA graph and with the kernels of `load` models: 1.8 to 7 times as fast for one
+    224x224 image on an RTX 5060 Ti, with 30 to 112 MiB more memory (`release_graphs()` frees the graphs). Calls
+    without a graph, such as the first ones of a shape, take 0.1 to 0.4 ms longer.
+  - CoAtNet, MaxViT, DaViT, FocalNet, HGNet(V2), TinyViT, EfficientFormer(V2), SHViT and StarNet use the CUDA kernels.
+  - float16 is compared with float32 on test images; a network that leaves the range of float16 runs in float32 with a
+    warning instead of returning wrong numbers.
+  - Patched models run inside `torch.autocast` and on a GPU that is not the current one, and can be copied with
+    `copy.deepcopy`. Networks with their own class called `Block` are no longer taken for a ViT.
+- `classification.load(name, weights=...)` takes fine-tuned weights with any number of classes (timm and torchvision
+  families).
+- `zero_shot` with more than 1024 labels encodes them once, not for every image.
+- `export_onnx` and `export_tensorrt`: `batch=(1, 16)` exports a range of batch sizes (classification, features,
+  detection). `export_tensorrt` warns when an engine's values differ from PyTorch's.
 - Removed the 0.1.1 names that warned until 2026-12-15:
   - `load(model, options={...})`: pass options as keywords, `load(model, iters=16)`; `load(..., labels=)` is
     `class_names=`.

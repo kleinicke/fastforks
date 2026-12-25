@@ -614,12 +614,11 @@ model = stereo.load("igev-stereo-sceneflow", weights="runs/igev_finetuned.pth") 
   them, and a missing or unreadable file (another format, empty, truncated) a `WeightsError` naming it. Floating-point
   tensors in another precision than the original (e.g. a float32 fine-tune of Depth Pro's float16 checkpoint) are
   cast to the model's.
-- `class_names=` (classification): `classification.load("resnet50", weights="ft.pth", class_names=my_1000_names)` names
-  the classes of a fine-tuned head (a list of non-empty strings, in logit order, one per logit: 1000 for `resnet50`, else
-  `OptionsError`, checked before loading; the head size is the family's, fixed).
-  Only the names change (`result.class_names`, `top()`); the input handling and what the logits mean stay the
-  family's. Fine-tunes with another number of classes do not load (the head shape is checked): build that model in
-  timm / torchvision with your head and speed it up with [`fastforks.patch`](#patching-your-own-timm--torchvision--transformers-model).
+- `class_names=` (classification): `classification.load("resnet50", weights="ft.pth", class_names=["cat", "dog"])` loads
+  your fine-tune: the `state_dict` file of the timm (or torchvision, as the card says) network of that name with any
+  number of classes. `class_names` names them (a list of non-empty strings, in logit order, one per logit of the head,
+  else `OptionsError`); without it they are `"0"`, `"1"`, ... The input handling stays the family's. The document,
+  NSFW and tagger families keep their own head size.
 - `FASTFORKS_WEIGHTS_PATH`: directories (`os.pathsep`-separated) holding the original files as
   `<dir>/<family>/<file>` or `<dir>/<file>` (e.g. a shared network drive); they are used in place and hash-checked,
   a copy that does not match is skipped.
@@ -1404,11 +1403,25 @@ what works per model and how TensorRT compares with `kernels`.
 `fastforks.patch(model, mode="auto")` speeds up a classifier you built yourself (weights loaded) in place and returns a
 `FastModel` (fp32 NCHW in and out; `.backend`, `.report`, `.original`). `base_type(module)` returns the class a patched
 module had before the override. Both are for models outside the fastforks registry; the registry models use `load`.
+Your own weights for a network the registry has (any number of classes) also load with
+`classification.load(name, weights=..., class_names=...)`, which adds the image preprocessing.
 
-Rewritten: timm / torchvision CNNs (ResNet, RegNet, EfficientNet, MobileNetV2-V4, DenseNet, VGG, ShuffleNetV2, ...),
-ConvNeXt, Swin, timm ViT `Block` (packed qkv), `EvaBlock` and HF `SiglipEncoderLayer` (the full list:
-`fastforks._optimize.COVERED`). Anything else (e.g. HF `ViTModel`, `Dinov2Model`) only gets BatchNorm folding, the
-dtype cast and channels-last: `patch` logs a WARNING saying so, and `mode="kernels"` raises.
+Rewritten: timm / torchvision CNNs (ResNet, RegNet, EfficientNet, MobileNetV2-V4, DenseNet, VGG, ShuffleNetV2, HGNetV2,
+...), hybrids (CoAtNet, MaxViT, TinyViT, EfficientFormer, DaViT, FocalNet, ...), ConvNeXt, Swin, timm ViT `Block` (packed
+qkv), `EvaBlock` and HF `SiglipEncoderLayer` (the full list: `fastforks._optimize.COVERED`). Anything else (e.g. HF
+`ViTModel`, `Dinov2Model`) only gets BatchNorm folding, the dtype cast and channels-last: `patch` logs a WARNING saying
+so, and `mode="kernels"` raises.
+
+On CUDA a patched model runs as a `load` model does:
+
+- `patch` compares its float16 outputs with float32 on three test images. If a network leaves the range of float16, it
+  runs in portable float32 with a WARNING (`mode="kernels"` raises). `.report["fp16_check"]` holds the result.
+- A repeated input shape replays a [CUDA graph](#video-and-repeated-sizes) where that is faster. A portable model does so under
+  `torch.no_grad()` or `torch.inference_mode()`. Changed weights, buffers, attributes and hooks are noticed.
+  Networks that change their own state in `forward` run without graphs, and so do calls with further arguments;
+  `.report["cuda_graphs"]` appears with the reason if the graphs were turned off. `release_graphs()` frees their memory.
+- The caller's `torch.autocast` and current CUDA device change nothing.
+
 A patched model's device and dtype are fixed by `patch` (`.half()` / `.to()` raise, by design): patch a
 `copy.deepcopy` of the original again for another device or dtype. Modules with forward or backward hooks are not
 rewritten (their hooks keep running; `mode="kernels"` refuses such a model). Activations run channels-last (CUDA, and
