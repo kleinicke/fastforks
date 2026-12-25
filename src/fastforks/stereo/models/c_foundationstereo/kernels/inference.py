@@ -408,9 +408,9 @@ class KernelsForward:
         fs = isinstance(net, FoundationStereo)
         net = net.to(device).eval()
         self.args = net.args
-        stereo_ops.load(device)
         self.ffs = None if fs else FfsForward(net, device)  # C-FFS: planned from the fp32 weights
         if fs:
+            stereo_ops.load(device)
             self.att = _DisparityTransformer(net.cost_agg.atts["cost_vol_disp"], device)
             self.update = UpdateBlock(net.update_block, device)
         prepare(net, device, pad_deconv=fs)

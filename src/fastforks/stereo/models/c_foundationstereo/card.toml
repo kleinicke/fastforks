@@ -75,6 +75,7 @@ weights = [{ name = "trainable_foundation_stereo_small.pth", size = 537817365, s
 id = "c-fast-foundationstereo"
 revision = 1
 params = { arch = "ffs", encoder = "vitl", disp_range = 192, valid_iters = 8 }
+omit_kernels = ["fs", "cfs", "gru_conv", "dpt_fused", "stereo_ops"]
 licence = { weights = "LicenseRef-NVIDIA-Open-Model-Agreement", training_data = ["fsd", "nvidia-internal", "stereo4d"], training_note = "large synthetic NVIDIA set (1.4 M pairs; 'internal, proprietary dataset') plus real Stereo4D", evidence = "https://huggingface.co/nvidia/c-fast-foundationstereo/blob/53a84e28a368f37e699776250215fcb450d6a109/README.md" }
 weights = [{ name = "model_best_bp2_serialize.pth", size = 71105659, sha256 = "7aee85948373da62b0503c2542507129a3e7cab9d97d10e6790d89512a7db214", url = "https://huggingface.co/nvidia/c-fast-foundationstereo/resolve/53a84e28a368f37e699776250215fcb450d6a109/model_best_bp2_serialize.pth" }]
 
@@ -82,5 +83,6 @@ weights = [{ name = "model_best_bp2_serialize.pth", size = 71105659, sha256 = "7
 id = "fast-foundationstereo"
 revision = 1
 params = { arch = "ffs", encoder = "vitl", disp_range = 192, valid_iters = 8 }
+omit_kernels = ["fs", "cfs", "gru_conv", "dpt_fused", "stereo_ops"]
 licence = { weights = "LicenseRef-NVIDIA-Source-Code-License-NC", training_data = ["fsd"], training_note = "Foundation Stereo Dataset (FSD, NVIDIA synthetic) plus further real and synthetic data, distilled from FoundationStereo; no per-dataset terms checked", evidence = "https://github.com/NVlabs/Fast-FoundationStereo/blob/476f4249561f7c79ca707326954f9255643412a6/readme.md" }
 weights = [{ name = "23-36-37/model_best_bp2_serialize.pth", size = 71098210, sha256 = "af0658f289ec840b292645f8d5538978f06e8cabaa1fd31e84acc91af268e990", url = "https://drive.usercontent.google.com/download?export=download&confirm=t&id=1W1V1H64l9bAi97boEQQ2ueNzzGmSMz-E" }]
