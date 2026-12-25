@@ -92,8 +92,8 @@ def override(module: nn.Module, fn: Callable[..., Any], name: str = "forward") -
 
     Args:
         module: The module to change in place.
-        fn: A function taking the module as its first argument. Use a module-level function: each distinct `fn` makes
-            one cached class per module class, so a new closure per call would create a class per call.
+        fn: A module-level function taking the module as its first argument. The class made for it stays cached, and
+            so does everything a closure holds: `pi3x` kept 580 MiB of weights per load that way.
         name: The method to override.
     """
     base = base_type(module)

@@ -12,7 +12,7 @@ stay float32 (cuFFT's half precision needs power-of-two sizes).
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import torch
 
@@ -237,6 +237,10 @@ def _fourier_unit(m: _Fourier, x: torch.Tensor, res: torch.Tensor | None = None)
     return fft_layout.to_channels_last(out, res)
 
 
+def _reflection_pad(m: Any, x: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - a `ReflectionPad`
+    return _fast_pad(x, m.p)
+
+
 def _route_fft_layout(net: torch.nn.Module) -> None:
     """Fourier units (BatchNorm folded, ReLU) through `_fourier_unit`, the reflect pads through `_fast_pad`."""
     for m in net.modules():
@@ -245,7 +249,7 @@ def _route_fft_layout(net: torch.nn.Module) -> None:
         elif isinstance(m, FFC):
             override(m, _ffc)
         elif isinstance(m, ReflectionPad):
-            override(m, lambda pad, x: _fast_pad(x, pad.p))
+            override(m, _reflection_pad)
         if isinstance(m, FourierUnit) and isinstance(m.bn, torch.nn.Identity) and isinstance(m.relu, torch.nn.ReLU):
             conv = m.conv_layer
             o, i = conv.weight.shape[:2]

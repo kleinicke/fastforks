@@ -136,6 +136,8 @@
 - VGGT, VGGT-Omega, Pi3, Pi3X, LoopMap and MapAnything take photos of different sizes in one scene, e.g. some of them
   upright: the maps and `intrinsics` are in the pixels of each photo. On five DTU scans the depth error is 4 to 45 %
   lower than after cutting all photos to one size.
+- Pi3X in kernels mode kept 580 MB of its weights in GPU memory after `del model`, for every load. Fixed, also for the
+  small tensors LineArt and LaMa kept.
 - Removed the 0.1.1 names that warned until 2026-12-15:
   - `load(model, options={...})`: pass options as keywords, `load(model, iters=16)`; `load(..., labels=)` is
     `class_names=`.

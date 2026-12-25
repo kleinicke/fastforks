@@ -970,3 +970,22 @@ def test_untested_paths_import_existing_names():
                 if name and name not in names and not (mod / name).is_dir() and not (mod / f"{name}.py").is_file()
             ]
     assert not stale, stale
+
+
+def test_override_takes_module_level_functions() -> None:
+    """`override` caches a class per function for ever: a closure made at load would keep the weights it holds."""
+    bad = []
+    for path in sorted(SRC.rglob("*.py")):
+        text = path.read_text(encoding="utf-8")
+        if "override(" not in text:
+            continue
+        for outer in ast.walk(ast.parse(text)):
+            if not isinstance(outer, ast.FunctionDef):
+                continue
+            nested = {n.name for n in ast.walk(outer) if isinstance(n, ast.FunctionDef) and n is not outer}
+            for call in ast.walk(outer):
+                if isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and call.func.id == "override":
+                    fn = call.args[1]
+                    if isinstance(fn, (ast.Lambda, ast.Call)) or (isinstance(fn, ast.Name) and fn.id in nested):
+                        bad.append(f"{path.relative_to(SRC)}:{call.lineno}")
+    assert not bad, f"pass a module-level function to override(): {bad}"

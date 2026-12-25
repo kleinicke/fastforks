@@ -224,6 +224,12 @@ class _DenseHead:
         return [torch.cat(p) for p in zip(*parts, strict=True)]
 
 
+def _encoder(m: Any, x: torch.Tensor, *, is_training: bool) -> dict[str, torch.Tensor]:  # noqa: ANN401 - with the `vit`
+    del is_training
+    with torch.autocast("cuda", enabled=False):
+        return {"x_norm_patchtokens": m.vit.get_intermediate_layers(x.half(), 1)[0]}
+
+
 class Kernels(RotaryKernels, Pi3ViT, Portable):
     """Pi3's transformer on the kernels and the dense heads on the fp16 convolutions."""
 
@@ -235,14 +241,8 @@ class Kernels(RotaryKernels, Pi3ViT, Portable):
         cudnn_hacc.load(ctx.device)
         group_silu.load(ctx.device)
         self.point_head, self.conf_head = _DenseHead(self.net.point_head), _DenseHead(self.net.conf_head)
-        vit = self.vit
-
-        def encoder(_: torch.nn.Module, x: torch.Tensor, *, is_training: bool) -> dict[str, torch.Tensor]:
-            del is_training
-            with torch.autocast("cuda", enabled=False):
-                return {"x_norm_patchtokens": vit.get_intermediate_layers(x.half(), 1)[0]}
-
-        override(self.net.encoder, encoder)
+        self.net.encoder.vit = self.vit
+        override(self.net.encoder, _encoder)
 
     def predict(self, images: torch.Tensor, **hints: Any) -> dict[str, torch.Tensor]:  # noqa: ANN401 - `Pi3X.forward`
         """`Pi3X.forward`; the layers of the hints and the metric scale as in portable mode."""
