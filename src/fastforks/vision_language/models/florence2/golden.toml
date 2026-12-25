@@ -8,7 +8,22 @@ cpu_atol = 0.002
 gpu_mean = 0.02
 gpu_p99 = 0.25
 
+[refs."florence-2-base-ft@1"]
+sha256 = "cc7a77d6b14511c737a4d688212f902e738787ef0d17d2edacd83b92ca19722a"
+upstream = "https://github.com/huggingface/transformers@c4c4605f961877852b89b97478536bb3a26b6fd1"
+settings = "CPU float32, synth.image(), <CAPTION>, num_beams=3, max_new_tokens=1024, torch 2.14.1+cu130, transformers 5.19.0"
+
 [refs."florence-2-base@1"]
 sha256 = "406a4d9e794a69dd76db49aebc65b83887536711a2404f09122a0afe3f43cf74"
+upstream = "https://github.com/huggingface/transformers@c4c4605f961877852b89b97478536bb3a26b6fd1"
+settings = "CPU float32, synth.image(), <CAPTION>, num_beams=3, max_new_tokens=1024, torch 2.14.1+cu130, transformers 5.19.0"
+
+[refs."florence-2-large-ft@1"]
+sha256 = "2b18d794187c9ec6001c63a9a9448a592b52c1250585863012bb735b2fea5f58"
+upstream = "https://github.com/huggingface/transformers@c4c4605f961877852b89b97478536bb3a26b6fd1"
+settings = "CPU float32, synth.image(), <CAPTION>, num_beams=3, max_new_tokens=1024, torch 2.14.1+cu130, transformers 5.19.0"
+
+[refs."florence-2-large@1"]
+sha256 = "24a29767d975853d1991c03d46e2016bae3a8f248b05b26475a3615be8a14d89"
 upstream = "https://github.com/huggingface/transformers@c4c4605f961877852b89b97478536bb3a26b6fd1"
 settings = "CPU float32, synth.image(), <CAPTION>, num_beams=3, max_new_tokens=1024, torch 2.14.1+cu130, transformers 5.19.0"

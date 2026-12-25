@@ -1,12 +1,12 @@
 schema = 2
 name = "Florence-2"
-summary = "Prompt-driven image understanding with a DaViT vision encoder and an encoder-decoder language model. Generate captions, read text, find objects, ground phrases, describe regions and predict polygons. Use encode_image once to ask several questions about the same image."
+summary = "Prompt-driven image understanding with a DaViT vision encoder and an encoder-decoder language model. Generate captions, read text, find objects, ground phrases, describe regions and predict polygons. Use encode_image once to ask several questions about the same image. The `-ft` models are fine-tuned on more tasks (e.g. better captions and grounding), the large ones are more accurate and slower."
 tier = "experimental"
 outputs = ["token_ids", "text", "parsed"]
 uses = ["cuda_graphs", "mlx_vit"]
 limitations = [
   "On a measured Linux CUDA setup, repeated greedy and three-beam calls with the default token limit can replay decoder steps. This retains extra GPU memory. Pass cuda_graphs=False when loading to disable capture, or call release_graphs() to free the buffers.",
-  "Use one of the 15 Florence task prompts. This checkpoint does not support free-form chat. The default is <CAPTION> with three beams. Set num_beams=1 for greedy decoding.",
+  "Use one of the 15 Florence task prompts. The models do not support free-form chat. The default is <CAPTION> with three beams. Set num_beams=1 for greedy decoding.",
   "An image is resized to 768 by 768. Location prompts use four <loc_N> tokens with N between 0 and 999 in left, top, right, bottom order. Parsed coordinates refer to the original image.",
   "The portable module exports the image encoder only. Generation is autoregressive and can change with precision. A short max_new_tokens can truncate structured answers.",
 ]
@@ -58,4 +58,55 @@ weights = [
     { name = "florence-2-base.tokenizer.json", size = 3748144, sha256 = "3ad7001f773409abe6bba33eac92662611a73d72f459bda2f00d2a221dd31ce4", url = "https://huggingface.co/florence-community/Florence-2-base/resolve/00921df66db728a9ceb750f5eca43e5c203a2051/tokenizer.json" },
     { name = "florence-2-base.tokenizer_config.json", size = 197922, sha256 = "cb5f80bd9afa767bb1bb798ee5f0a79eae45239b8e72506166b4218175a16723", url = "https://huggingface.co/florence-community/Florence-2-base/resolve/00921df66db728a9ceb750f5eca43e5c203a2051/tokenizer_config.json" },
     { name = "florence-2-base.vocab.json", size = 798293, sha256 = "ed19656ea1707df69134c4af35c8ceda2cc9860bf2c3495026153a133670ab5e", url = "https://huggingface.co/florence-community/Florence-2-base/resolve/00921df66db728a9ceb750f5eca43e5c203a2051/vocab.json" },
+]
+
+[[variants]]
+id = "florence-2-base-ft"
+revision = 1
+weights = [
+    { name = "florence-2-base-ft.added_tokens.json", size = 22430, sha256 = "1d75deda84dfa81fb6c09301f3fed00f9695059568bbb1403a6bf299cd84fc37", url = "https://huggingface.co/florence-community/Florence-2-base-ft/resolve/0b03b6f15a4a211370fb204aee4e7dd48887ea37/added_tokens.json" },
+    { name = "florence-2-base-ft.config.json", size = 2387, sha256 = "2a4dfe9885d183da121f239ada734bd700ee6908b650a7a25ab32eb104fe1d7a", url = "https://huggingface.co/florence-community/Florence-2-base-ft/resolve/0b03b6f15a4a211370fb204aee4e7dd48887ea37/config.json" },
+    { name = "florence-2-base-ft.generation_config.json", size = 292, sha256 = "0251459c49cc358ac033b5d4b8569e61ac22bde5d76be404b97a44cfb33fb12e", url = "https://huggingface.co/florence-community/Florence-2-base-ft/resolve/0b03b6f15a4a211370fb204aee4e7dd48887ea37/generation_config.json" },
+    { name = "florence-2-base-ft.merges.txt", size = 456318, sha256 = "1ce1664773c50f3e0cc8842619a93edc4624525b728b188a9e0be33b7726adc5", url = "https://huggingface.co/florence-community/Florence-2-base-ft/resolve/0b03b6f15a4a211370fb204aee4e7dd48887ea37/merges.txt" },
+    { name = "florence-2-base-ft.model.safetensors", size = 463178864, sha256 = "ab06dea66b16d5e54513256d64854be2194443452fd0d84353b40a278bf87d42", url = "https://huggingface.co/florence-community/Florence-2-base-ft/resolve/0b03b6f15a4a211370fb204aee4e7dd48887ea37/model.safetensors" },
+    { name = "florence-2-base-ft.preprocessor_config.json", size = 603, sha256 = "1396ec5a0a7adfe1c04fb777b09e8ba753be6dbb5868212ab3c3ef39d91fe031", url = "https://huggingface.co/florence-community/Florence-2-base-ft/resolve/0b03b6f15a4a211370fb204aee4e7dd48887ea37/preprocessor_config.json" },
+    { name = "florence-2-base-ft.processor_config.json", size = 2264, sha256 = "cd0e3bf41a39b1276503fbd273bc03b9afc70d7a15ea681a92a1b4b77f858ee6", url = "https://huggingface.co/florence-community/Florence-2-base-ft/resolve/0b03b6f15a4a211370fb204aee4e7dd48887ea37/processor_config.json" },
+    { name = "florence-2-base-ft.special_tokens_map.json", size = 146627, sha256 = "72ff172dc769bc1551b1b4211628ce3271643bc60379e4da45d85a9be9332c39", url = "https://huggingface.co/florence-community/Florence-2-base-ft/resolve/0b03b6f15a4a211370fb204aee4e7dd48887ea37/special_tokens_map.json" },
+    { name = "florence-2-base-ft.tokenizer.json", size = 3748144, sha256 = "3ad7001f773409abe6bba33eac92662611a73d72f459bda2f00d2a221dd31ce4", url = "https://huggingface.co/florence-community/Florence-2-base-ft/resolve/0b03b6f15a4a211370fb204aee4e7dd48887ea37/tokenizer.json" },
+    { name = "florence-2-base-ft.tokenizer_config.json", size = 197922, sha256 = "cb5f80bd9afa767bb1bb798ee5f0a79eae45239b8e72506166b4218175a16723", url = "https://huggingface.co/florence-community/Florence-2-base-ft/resolve/0b03b6f15a4a211370fb204aee4e7dd48887ea37/tokenizer_config.json" },
+    { name = "florence-2-base-ft.vocab.json", size = 798293, sha256 = "ed19656ea1707df69134c4af35c8ceda2cc9860bf2c3495026153a133670ab5e", url = "https://huggingface.co/florence-community/Florence-2-base-ft/resolve/0b03b6f15a4a211370fb204aee4e7dd48887ea37/vocab.json" },
+]
+
+[[variants]]
+id = "florence-2-large"
+revision = 1
+weights = [
+    { name = "florence-2-large.added_tokens.json", size = 22430, sha256 = "1d75deda84dfa81fb6c09301f3fed00f9695059568bbb1403a6bf299cd84fc37", url = "https://huggingface.co/florence-community/Florence-2-large/resolve/4271c66b88cdbc05735372ec13b2360108de5317/added_tokens.json" },
+    { name = "florence-2-large.config.json", size = 2396, sha256 = "8412483f687f2f71587328a38c6fa70a68d9488f28e90607be3c182641f60f2c", url = "https://huggingface.co/florence-community/Florence-2-large/resolve/4271c66b88cdbc05735372ec13b2360108de5317/config.json" },
+    { name = "florence-2-large.generation_config.json", size = 292, sha256 = "0251459c49cc358ac033b5d4b8569e61ac22bde5d76be404b97a44cfb33fb12e", url = "https://huggingface.co/florence-community/Florence-2-large/resolve/4271c66b88cdbc05735372ec13b2360108de5317/generation_config.json" },
+    { name = "florence-2-large.merges.txt", size = 456318, sha256 = "1ce1664773c50f3e0cc8842619a93edc4624525b728b188a9e0be33b7726adc5", url = "https://huggingface.co/florence-community/Florence-2-large/resolve/4271c66b88cdbc05735372ec13b2360108de5317/merges.txt" },
+    { name = "florence-2-large.model.safetensors", size = 1553541016, sha256 = "7715423d6549bf1e71188bdd84f4ac960cc0597886af24a5ef7b66f128660685", url = "https://huggingface.co/florence-community/Florence-2-large/resolve/4271c66b88cdbc05735372ec13b2360108de5317/model.safetensors" },
+    { name = "florence-2-large.preprocessor_config.json", size = 603, sha256 = "1396ec5a0a7adfe1c04fb777b09e8ba753be6dbb5868212ab3c3ef39d91fe031", url = "https://huggingface.co/florence-community/Florence-2-large/resolve/4271c66b88cdbc05735372ec13b2360108de5317/preprocessor_config.json" },
+    { name = "florence-2-large.processor_config.json", size = 2264, sha256 = "cd0e3bf41a39b1276503fbd273bc03b9afc70d7a15ea681a92a1b4b77f858ee6", url = "https://huggingface.co/florence-community/Florence-2-large/resolve/4271c66b88cdbc05735372ec13b2360108de5317/processor_config.json" },
+    { name = "florence-2-large.special_tokens_map.json", size = 146627, sha256 = "72ff172dc769bc1551b1b4211628ce3271643bc60379e4da45d85a9be9332c39", url = "https://huggingface.co/florence-community/Florence-2-large/resolve/4271c66b88cdbc05735372ec13b2360108de5317/special_tokens_map.json" },
+    { name = "florence-2-large.tokenizer.json", size = 3748144, sha256 = "3ad7001f773409abe6bba33eac92662611a73d72f459bda2f00d2a221dd31ce4", url = "https://huggingface.co/florence-community/Florence-2-large/resolve/4271c66b88cdbc05735372ec13b2360108de5317/tokenizer.json" },
+    { name = "florence-2-large.tokenizer_config.json", size = 197922, sha256 = "cb5f80bd9afa767bb1bb798ee5f0a79eae45239b8e72506166b4218175a16723", url = "https://huggingface.co/florence-community/Florence-2-large/resolve/4271c66b88cdbc05735372ec13b2360108de5317/tokenizer_config.json" },
+    { name = "florence-2-large.vocab.json", size = 798293, sha256 = "ed19656ea1707df69134c4af35c8ceda2cc9860bf2c3495026153a133670ab5e", url = "https://huggingface.co/florence-community/Florence-2-large/resolve/4271c66b88cdbc05735372ec13b2360108de5317/vocab.json" },
+]
+
+[[variants]]
+id = "florence-2-large-ft"
+revision = 1
+weights = [
+    { name = "florence-2-large-ft.added_tokens.json", size = 22430, sha256 = "1d75deda84dfa81fb6c09301f3fed00f9695059568bbb1403a6bf299cd84fc37", url = "https://huggingface.co/florence-community/Florence-2-large-ft/resolve/26b734a54fdfbf9c398351eedfabb7f27fc470b7/added_tokens.json" },
+    { name = "florence-2-large-ft.config.json", size = 2396, sha256 = "4f6607fc3fd52dcba9fa6535abcd06c5182df4afd8e3de6f7055cc0d56a38ff7", url = "https://huggingface.co/florence-community/Florence-2-large-ft/resolve/26b734a54fdfbf9c398351eedfabb7f27fc470b7/config.json" },
+    { name = "florence-2-large-ft.generation_config.json", size = 292, sha256 = "0251459c49cc358ac033b5d4b8569e61ac22bde5d76be404b97a44cfb33fb12e", url = "https://huggingface.co/florence-community/Florence-2-large-ft/resolve/26b734a54fdfbf9c398351eedfabb7f27fc470b7/generation_config.json" },
+    { name = "florence-2-large-ft.merges.txt", size = 456318, sha256 = "1ce1664773c50f3e0cc8842619a93edc4624525b728b188a9e0be33b7726adc5", url = "https://huggingface.co/florence-community/Florence-2-large-ft/resolve/26b734a54fdfbf9c398351eedfabb7f27fc470b7/merges.txt" },
+    { name = "florence-2-large-ft.model.safetensors", size = 1540958064, sha256 = "58a76f4be257b0dd03ddd6b16c2bb05f4e1910c550047c8fbc4d85de638c619e", url = "https://huggingface.co/florence-community/Florence-2-large-ft/resolve/26b734a54fdfbf9c398351eedfabb7f27fc470b7/model.safetensors" },
+    { name = "florence-2-large-ft.preprocessor_config.json", size = 603, sha256 = "1396ec5a0a7adfe1c04fb777b09e8ba753be6dbb5868212ab3c3ef39d91fe031", url = "https://huggingface.co/florence-community/Florence-2-large-ft/resolve/26b734a54fdfbf9c398351eedfabb7f27fc470b7/preprocessor_config.json" },
+    { name = "florence-2-large-ft.processor_config.json", size = 2264, sha256 = "cd0e3bf41a39b1276503fbd273bc03b9afc70d7a15ea681a92a1b4b77f858ee6", url = "https://huggingface.co/florence-community/Florence-2-large-ft/resolve/26b734a54fdfbf9c398351eedfabb7f27fc470b7/processor_config.json" },
+    { name = "florence-2-large-ft.special_tokens_map.json", size = 146627, sha256 = "72ff172dc769bc1551b1b4211628ce3271643bc60379e4da45d85a9be9332c39", url = "https://huggingface.co/florence-community/Florence-2-large-ft/resolve/26b734a54fdfbf9c398351eedfabb7f27fc470b7/special_tokens_map.json" },
+    { name = "florence-2-large-ft.tokenizer.json", size = 3748144, sha256 = "3ad7001f773409abe6bba33eac92662611a73d72f459bda2f00d2a221dd31ce4", url = "https://huggingface.co/florence-community/Florence-2-large-ft/resolve/26b734a54fdfbf9c398351eedfabb7f27fc470b7/tokenizer.json" },
+    { name = "florence-2-large-ft.tokenizer_config.json", size = 197922, sha256 = "cb5f80bd9afa767bb1bb798ee5f0a79eae45239b8e72506166b4218175a16723", url = "https://huggingface.co/florence-community/Florence-2-large-ft/resolve/26b734a54fdfbf9c398351eedfabb7f27fc470b7/tokenizer_config.json" },
+    { name = "florence-2-large-ft.vocab.json", size = 798293, sha256 = "ed19656ea1707df69134c4af35c8ceda2cc9860bf2c3495026153a133670ab5e", url = "https://huggingface.co/florence-community/Florence-2-large-ft/resolve/26b734a54fdfbf9c398351eedfabb7f27fc470b7/vocab.json" },
 ]
