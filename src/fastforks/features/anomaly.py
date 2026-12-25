@@ -7,7 +7,7 @@ bank = anomaly.fit(["good1.jpg", "good2.jpg", "good3.jpg"])  # DINOv2 patch feat
 r = bank.score("new.jpg")
 r.heatmap  # [H, W] float32 in pixels of the image: distance of every pixel's patch to the closest normal patch
 r.score  # image anomaly score (mean of the highest 1 % of the patch distances)
-bank.threshold  # the highest score of a normal image against the others (leave-one-out), `None` for one image
+bank.threshold  # the highest score of a normal image against the others, `None` for one image
 bank.save("bottle.safetensors"); bank = anomaly.load("bottle.safetensors")
 ```
 
@@ -55,6 +55,7 @@ __all__ = ["Anomaly", "AnomalyBank", "fit", "load"]
 DEFAULT_MODEL = "dinov2-vits14"
 """Features of `fit`: DINOv2 ViT-S/14 (Apache-2.0 code and weights)."""
 _CHUNK = 1 << 26  # elements of one distance block (256 MB float32)
+_FOLDS = 5  # `threshold` with a coreset: groups of images left out in turn (each selects a coreset: seconds)
 _PROJECTION = 128  # random projection dimension of the greedy k-center selection
 
 
@@ -255,14 +256,11 @@ def fit(  # noqa: PLR0913 - the options of the method
     assert shape is not None  # noqa: S101
     bank = torch.cat(parts)
     total, shots = len(bank), len(parts)
-    threshold = (
-        _leave_one_out(parts, topk, lambda r: _coreset(r, coreset, method, seed) if coreset is not None else r)
-        if shots > 1
-        else None
-    )
+    thin = None if coreset is None else lambda r: _coreset(r, coreset, method, seed)
+    threshold = _leave_out(parts, topk, thin) if shots > 1 else None
     del parts
-    if coreset is not None:
-        bank = _coreset(bank, coreset, method, seed)
+    if thin is not None:
+        bank = thin(bank)
     return AnomalyBank(bank, name, shape, lay, shots, total, threshold, topk, blur, net)
 
 
@@ -299,18 +297,18 @@ def _image_score(d: torch.Tensor, topk: float) -> float:
     return float(d.topk(k).values.mean())
 
 
-def _identity(r: torch.Tensor) -> torch.Tensor:
-    return r
+def _leave_out(parts: list[torch.Tensor], topk: float, thin: Callable[[torch.Tensor], torch.Tensor] | None) -> float:
+    """The highest image score of a normal image against the patches of the others (thinned like the bank).
 
-
-def _leave_one_out(
-    parts: list[torch.Tensor], topk: float, thin: Callable[[torch.Tensor], torch.Tensor] = _identity
-) -> float:
-    """The highest image score of one normal image against the patches of all the others (thinned like the bank)."""
+    Every image is left out alone. With a coreset at most `_FOLDS` groups are, as each needs a selection of its own.
+    """
     worst = 0.0
-    for i, q in enumerate(parts):
-        rest = thin(torch.cat([p for j, p in enumerate(parts) if j != i]))
-        worst = max(worst, _image_score(_nearest(q, rest), topk))
+    folds = len(parts) if thin is None else min(len(parts), _FOLDS)
+    for k in range(folds):
+        rest = torch.cat([p for j, p in enumerate(parts) if j % folds != k])
+        if thin is not None:
+            rest = thin(rest)
+        worst = max(worst, *(_image_score(_nearest(q, rest), topk) for q in parts[k::folds]))
     return worst
 
 

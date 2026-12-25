@@ -103,6 +103,8 @@
 - `volume.clean` handles all labels in one pass instead of one after the other.
 - Errors instead of useless results: NaN voxels in nnInteractive and nnFoundation, nnInteractive boxes through several
   slices (the model only knows boxes in one slice), an empty depth prompt for OMNI-DC and Any2Full.
+- Anomaly detection: `fit(images, coreset=...)` selects patches at most 6 times instead of once per image (200 images:
+  minutes instead of about 20).
 - MatAnyone no longer locks 15 GB of memory for a minute of 1080p video. `retrieval.curate` uses each model's own input
   size and decodes photos on all cores. The rembg drop-in keeps ViTMatte loaded between images.
 - Embeddings kept from `pooler_output` no longer keep all image tokens in GPU memory (up to 250 times as much). ViTMatte
