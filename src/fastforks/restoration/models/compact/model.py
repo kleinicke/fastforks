@@ -138,7 +138,7 @@ GRAPH_RUNNERS = {
     "kernels_mlx": mlx_wrap.port(Portable, cache_mb=512),
 }
 
-ANIME_CONVS = 16  # `num_conv` of realesr-animevideov3
+ANIME_CONVS = 16  # fixed: `num_conv` of realesr-animevideov3, told from the checkpoint
 _BODY = re.compile(r"body\.(\d+)\.(weight|bias)")
 
 
