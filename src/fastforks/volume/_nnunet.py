@@ -627,8 +627,9 @@ class Predictor:
             and p.dims != _2D
             and p.regions is None
             and p.n_labels <= 256  # noqa: PLR2004 - the resampling kernel emits uint8 labels
-            and len(self.nets) == 1
-            and fn == "resample_torch_fornnunet"
+            and (
+                fn == "resample_torch_fornnunet" or (fn == "resample_data_or_seg_to_shape" and kwargs.get("order") == 1)
+            )
             and not kwargs.get("is_seg")
             and _resample.lowres_axis(current, sp, kwargs.get("force_separate_z")) is None
         ):

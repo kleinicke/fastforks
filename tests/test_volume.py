@@ -475,7 +475,7 @@ def test_fused_volume_labels_match_trilinear_across_slabs() -> None:
 @pytest.mark.gpu
 @pytest.mark.parametrize("folds", [1, 2])
 @pytest.mark.parametrize("classes", [3, 20])  # sums of the scores, sums of the 8 features per fold
-@pytest.mark.parametrize("fn", ["resample_torch_fornnunet"])
+@pytest.mark.parametrize("fn", ["resample_torch_fornnunet", "resample_data_or_seg_to_shape"])
 def test_streamed_labels_match_whole_volume(monkeypatch: pytest.MonkeyPatch, fn: str, classes: int, folds: int) -> None:
     """Labels from the ring, resampled slab by slab = those of the volume's scores, on the kernels."""
     if not torch.cuda.is_available():
