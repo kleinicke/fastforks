@@ -22,6 +22,7 @@ import contextlib
 import copy
 import re
 import sys
+from itertools import pairwise
 from typing import TYPE_CHECKING
 
 import torch
@@ -40,7 +41,7 @@ from fastforks._core.tracing import in_onnx_export
 from fastforks.shared.seg_size import eomt_windows, target_size
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Sequence
+    from collections.abc import Callable, Generator, Iterable, Sequence
     from types import ModuleType
 
     from fastforks._core.runner import Context
@@ -49,6 +50,7 @@ __all__ = [
     "class_probs",
     "eomt_windows",
     "fused_semantic",
+    "joined",
     "mask_semantic",
     "pad_bottom_right",
     "pretrained",
@@ -372,6 +374,30 @@ def pad_bottom_right(x: torch.Tensor, multiple: int) -> torch.Tensor:
     return F.pad(x, (0, pw, 0, ph)) if ph or pw else x
 
 
+def joined(windows: Iterable[torch.Tensor], starts: Sequence[int], axis: int) -> torch.Tensor:
+    """Windows of one size that start at `starts` along `axis` as one map, the mean where they overlap."""
+    windows = iter(windows)
+    first = next(windows)
+    if len(starts) == 1:
+        return first
+    size = list(first.shape)
+    s, size[axis] = size[axis], starts[-1] + size[axis]
+    out = first.new_empty(size)
+    out.narrow(axis, 0, s).copy_(first)
+    del first
+    for i, at in enumerate(starts[1:], 1):
+        _average(out.narrow(axis, at, s), next(windows), [e + s - at for e in starts[:i] if e + s > at], axis)
+    return out
+
+
+def _average(out: torch.Tensor, window: torch.Tensor, ends: list[int], axis: int) -> None:
+    """`window` into `out`, the mean of the earlier windows, which reach to `ends` along `axis`."""
+    edges = [0, *ends, window.shape[axis]]
+    for n, (a, b) in zip(range(len(ends) + 1, 0, -1), pairwise(edges), strict=True):  # the n-th window there
+        part, new = out.narrow(axis, a, b - a), window.narrow(axis, a, b - a)
+        part.copy_(new) if n == 1 else part.lerp_(new, 1 / n)
+
+
 def slide(
     fn: Callable[[torch.Tensor], torch.Tensor],
     x: torch.Tensor,
@@ -382,39 +408,19 @@ def slide(
     """The mmseg `slide_inference`: logits of overlapping `crop` windows (at `stride`) averaged, at `x`'s size.
 
     `fn` maps a crop `[B, 3, h, w]` to logits `[B, C, h, w]` at the crop's size. Windows are batched per row; the
-    sums and the result are in `dtype`. One window covering `x` returns `fn(x)` itself (its average; no sum buffers).
+    means and the result are in `dtype`.
     """
-    (ch, cw), (sh, sw) = crop, stride
-    b, _, h, w = x.shape
-    rows = max(h - ch + sh - 1, 0) // sh + 1
-    cols = max(w - cw + sw - 1, 0) // sw + 1
-    if rows == cols == 1:
-        return fn(x).to(dtype)
-    out: torch.Tensor | None = None
-    count = torch.zeros((1, 1, h, w), device=x.device, dtype=dtype)
-    for i in range(rows):
-        boxes = []
-        for j in range(cols):
-            y1, x1 = i * sh, j * sw
-            y2, x2 = min(y1 + ch, h), min(x1 + cw, w)
-            boxes.append((max(y2 - ch, 0), y2, max(x2 - cw, 0), x2))
-        crops = torch.cat([x[:, :, y1:y2, x1:x2] for y1, y2, x1, x2 in boxes]) if len(boxes) > 1 else None
-        if crops is not None and len({(y2 - y1, x2 - x1) for y1, y2, x1, x2 in boxes}) == 1:
-            logits = fn(crops).to(dtype).split(b)
-        else:
-            logits = [fn(x[:, :, y1:y2, x1:x2]).to(dtype) for y1, y2, x1, x2 in boxes]
-        for (y1, y2, x1, x2), s in zip(boxes, logits, strict=True):
-            if out is None:
-                out = torch.zeros((b, s.shape[1], h, w), device=x.device, dtype=dtype)
-            out[:, :, y1:y2, x1:x2] += s
-            count[:, :, y1:y2, x1:x2] += 1
-            del s
-        # Split views keep the whole row's logits alive until their last reference is gone.
-        del logits, crops
-    assert out is not None  # noqa: S101 - at least one window
-    if out.is_floating_point() and not out.requires_grad:
-        return out.div_(count)  # the privately accumulated logits can hold their own average
-    return out / count
+    ys, xs = (
+        [min(i * s, max(n - c, 0)) for i in range(max(n - c + s - 1, 0) // s + 1)]
+        for n, c, s in zip(x.shape[-2:], crop, stride, strict=True)
+    )
+
+    def row(y: int) -> torch.Tensor:
+        crops = [x[:, :, y : y + crop[0], z : z + crop[1]] for z in xs]
+        logits = fn(torch.cat(crops) if len(crops) > 1 else crops[0]).to(dtype)
+        return joined(logits.split(x.shape[0]), xs, 3)
+
+    return joined(map(row, ys), ys, 2)
 
 
 def class_probs(class_logits: torch.Tensor, dtype: torch.dtype) -> torch.Tensor:
