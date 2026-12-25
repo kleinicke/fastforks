@@ -105,6 +105,7 @@ def assignment_matches(
     row_parts, col_parts = sim.new_empty((rows, gx, 2)), sim.new_empty((gy, cols, 2))
     lib.launch("lse_parts", grid, block, sim, row_parts, col_parts, rows, cols)
     lse0, lse1 = _combine(row_parts, 1), _combine(col_parts, 0)
+    del row_parts, col_parts  # 25 MB at 10000 rows and columns
     a = (lse1 - lz1.float()).contiguous()
     b = (lse0 - lz0.float()).contiguous()
     top0, m0, m1 = _maxima(sim, a, b)

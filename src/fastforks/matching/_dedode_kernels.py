@@ -20,7 +20,7 @@ def prepare(network: Detector | Descriptor, device: torch.device) -> None:
     vgg = encoder
     if isinstance(encoder, VGGDINOv2):
         vgg = encoder.vgg
-        use_fast_vit(encoder.dinov2[0], fused=dpt_fused.load(device))
+        use_fast_vit(encoder.dinov2[0], cache_pos=False, fused=dpt_fused.load(device))
         override(encoder, _vgg_dinov2_forward)
     vgg.layers = nn.Sequential(*vgg.layers)
     cnn_kernels.prepare_generic(vgg, device)
