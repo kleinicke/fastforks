@@ -48,7 +48,6 @@ mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
 kernels = ["flash_hacc", "dpt_fused", "vit_gemm", "torch_ln", "torch_resize"]
-kernel_targets = { torch_ln = ["linux:sm_120"] }
 
 [[papers]]
 title = "DINOv3"

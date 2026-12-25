@@ -355,10 +355,10 @@ def test_embedded_encoder_kernels_are_in_the_offline_download(ref):
 
 
 def test_kernel_targets_exposed_in_contract():
-    card, variant = registry.resolve_any("clip-b16-openai")
+    card, variant = registry.resolve_any("film")
     resolved = registry.variant_card(card, variant)
     assert resolved.contract().to_dict()["modes"]["kernels"]["kernel_targets"] == {
-        "flash_hacc": ["linux:sm_120"],
+        "raft_flow": ["linux:sm_120"],
     }
 
 

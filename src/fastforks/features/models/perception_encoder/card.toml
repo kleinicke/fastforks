@@ -51,7 +51,6 @@ mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
 kernels = ["cudnn_hacc", "fvm_conv", "fvm_extra", "fvm_mb", "fvm_r3", "flash_hacc", "torch_resize", "torch_ln", "dw_conv"]
-kernel_targets = { flash_hacc = ["linux:sm_120"] }
 mps_kernels = ["vit_metal"]  # the blocks' interleaved q / k RoPE in one pass (the rest: the portable network)
 # no mps_dtype: float16 stays; M1 Pro at the native size: 10-12 % faster than float32 (t16 16.0 vs 18.2 ms, s16 32.2 vs 35.9 ms), inside the golden tolerances
 
