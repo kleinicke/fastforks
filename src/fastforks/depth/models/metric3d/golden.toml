@@ -8,6 +8,8 @@ cpu_atol = 0.002
 gpu_mean = 0.01
 gpu_p99 = 0.03
 relative = true
+# the other outputs: 5 x the largest error of the variants, both modes (RTX 5060 Ti, 2026-12-25)
+gpu_extra = [["confidence", 0.00078, 0.0026], ["normals", 0.011, 0.043]]
 
 [refs."metric3d-vit-large@1"]
 sha256 = "a4703c11f76a9341589e6eaeeb64e3a087912f603f57fe85ca70fc9ed9a2efbe"

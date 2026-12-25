@@ -7,6 +7,8 @@
 cpu_atol = 0.0037
 gpu_mean = 0.16
 gpu_p99 = 0.64
+# the other outputs: 5 x the largest error of the variants, both modes (RTX 5060 Ti, 2026-12-25)
+gpu_extra = [["labels", 0.0001, 0.0001], ["scores", 0.045, 0.065]]
 
 [refs."rtmdet-l-coco@1"]
 sha256 = "caf53b3aaac56a1b18540402f2c133e9e5e0b08adae68adff5fbf725896a587d"
@@ -43,6 +45,8 @@ settings = "CPU float32, mmdet inference_detector (rtmdet_s_8xb32-300e_coco.py; 
 options = [["score_threshold", 0.277]]
 gpu_mean = 1.5
 gpu_p99 = 15
+# 5 x its own error, which is above 5 x the median variant's (RTX 5060 Ti, 2026-12-25)
+gpu_extra = [["labels", 0.0001, 0.0001], ["scores", 0.093, 0.29]]
 
 [refs."rtmdet-tiny-coco@1"]
 sha256 = "6d4a0c9ae594d11cc130c920db37cfadefe7fc0f925c2b6ff2dbacf847a4eba5"

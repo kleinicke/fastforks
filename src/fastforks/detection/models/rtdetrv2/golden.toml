@@ -7,6 +7,8 @@
 cpu_atol = 0.002
 gpu_mean = 0.2
 gpu_p99 = 1.0
+# the other outputs: 5 x the largest error of the variants, both modes (RTX 5060 Ti, 2026-12-25)
+gpu_extra = [["labels", 0.0001, 0.0001], ["scores", 0.0081, 0.032]]
 
 [refs."rtdetrv2-l-coco@1"]
 sha256 = "c5aeaa1b2604b942ad6539ace52230ff99c69b293474d2002d04fcc2fac0ebf3"

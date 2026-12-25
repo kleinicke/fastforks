@@ -8,6 +8,8 @@ cpu_atol = 8.1e-05
 gpu_mean = 0.016
 gpu_p99 = 0.10  # 0.094 before dw_conv fusion (e296d25ef); B=2 kernels now 0.0950
 relative = true
+# the other outputs: 5 x the largest error of the variants, both modes (RTX 5060 Ti, 2026-12-25)
+gpu_extra = [["pooler_output", 0.016, 0.052]]
 
 [refs."convnext_base.fb_in22k@1"]
 sha256 = "2a6782b293dcdd349cf077046203e2971e2edcdd6c92a8bad6d84d2341b334af"

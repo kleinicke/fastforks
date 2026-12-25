@@ -8,6 +8,8 @@ cpu_atol = 0.002
 gpu_mean = 1.0
 gpu_p99 = 2.0
 relative = false
+# the other outputs: 5 x the largest error of the variants, both modes (RTX 5060 Ti, 2026-12-25)
+gpu_extra = [["labels", 0.0001, 0.0001], ["scores", 0.0001, 0.0001]]
 
 [refs."tatr-detection@1"]
 sha256 = "b73ff1de58747089e190ecf450c8be6fa9f34c213f7d203c2bd156074154583f"

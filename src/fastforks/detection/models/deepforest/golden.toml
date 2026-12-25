@@ -8,6 +8,8 @@ cpu_atol = 0.002
 gpu_mean = 1.0
 gpu_p99 = 2.0
 relative = false
+# the other outputs: 5 x the largest error of the variants, both modes (RTX 5060 Ti, 2026-12-25)
+gpu_extra = [["labels", 0.0001, 0.0001], ["scores", 0.0037, 0.0096]]
 
 [refs."deepforest-bird@1"]
 sha256 = "e2f6f4e6bef46fd838a2067716def0837187b62591e265e61ec0c60c80e199a4"

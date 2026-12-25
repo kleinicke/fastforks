@@ -8,6 +8,8 @@ cpu_atol = 0.0001
 gpu_mean = 0.01
 gpu_p99 = 0.04
 relative = true
+# the other outputs: 5 x the largest error of the variants, both modes (RTX 5060 Ti, 2026-12-25)
+gpu_extra = [["pooler_output", 0.013, 0.047]]
 
 [refs."dinov3-convnext-base@1"]
 gated = true

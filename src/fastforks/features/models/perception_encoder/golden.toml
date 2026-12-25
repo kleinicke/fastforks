@@ -9,6 +9,8 @@ cpu_rtol = 2e-05
 gpu_mean = 0.16
 gpu_p99 = 0.68
 relative = true
+# the other outputs: 5 x the largest error of the variants, both modes (RTX 5060 Ti, 2026-12-25)
+gpu_extra = [["hidden_states.0", 0.0033, 0.02], ["hidden_states.1", 0.017, 0.083], ["pooler_output", 0.038, 0.15]]
 
 [refs."pe-core-b16-224@1"]
 sha256 = "234a28d5150c09121f42a11b3f54926b11ac31048b16da5123a564ac5f9217a2"
@@ -27,6 +29,8 @@ gpu_mean_portable = 0.041
 gpu_p99_portable = 0.2
 gpu_mean_kernels = 0.16
 gpu_p99_kernels = 0.68
+# 5 x its own error, which is above 5 x the median variant's (RTX 5060 Ti, 2026-12-25)
+gpu_extra = [["hidden_states.0", 0.027, 0.29], ["hidden_states.1", 0.0051, 0.031], ["pooler_output", 0.065, 0.21]]
 
 [refs."pe-core-l14-336@1"]
 sha256 = "6819e5caa2157752a0aaf71eadd46332c02320c70fe0d2b7159950923ac07e1a"
@@ -54,6 +58,8 @@ gpu_mean_portable = 0.036
 gpu_p99_portable = 0.33
 gpu_mean_kernels = 0.036
 gpu_p99_kernels = 0.29
+# 5 x its own error, which is above 5 x the median variant's (RTX 5060 Ti, 2026-12-25)
+gpu_extra = [["hidden_states.0", 0.0025, 0.011], ["hidden_states.1", 0.053, 0.38], ["pooler_output", 0.059, 0.19]]
 
 [refs."pe-spatial-b16-512@1"]
 sha256 = "ec237409d02def18b05d40ae2a6b5629b74adc64b76ab5da6770f2159dc42830"
@@ -72,6 +78,8 @@ gpu_mean_portable = 0.0039
 gpu_p99_portable = 0.018
 gpu_mean_kernels = 0.0078
 gpu_p99_kernels = 0.033
+# 5 x its own error, which is above 5 x the median variant's (RTX 5060 Ti, 2026-12-25)
+gpu_extra = [["hidden_states.0", 0.016, 0.17], ["hidden_states.1", 0.011, 0.096], ["pooler_output", 0.0071, 0.023]]
 
 [refs."pe-spatial-l14-448@1"]
 sha256 = "9c6b067630763720be6e7436145f058e9f65f1d7a5b8b7c8e37cded8c4a68be1"
