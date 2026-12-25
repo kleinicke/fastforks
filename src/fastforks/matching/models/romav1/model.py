@@ -161,6 +161,7 @@ class Portable(Runner):
 
     dtypes = ("float32", "float16")
     Params = Params
+    apart = False  # the encoder gives an image the same bits alone as in a batch of two
 
     def __init__(self, ctx: Context) -> None:
         """Build the network."""
@@ -218,25 +219,23 @@ class Portable(Runner):
         cache: PairCache,
         pair: tuple[int, int],
     ) -> dict[str, torch.Tensor]:
-        """Reuse the DINOv2 patch descriptors without retaining the high-resolution pyramids."""
+        """Reuse the encoder's projected maps, under the pair iterator's byte limit."""
         if cache.limit <= 0 or hasattr(self, "_ff_eager"):
             return self.match(image1, image2, described)
         net = self.net
 
         def features(x: torch.Tensor, upsample: bool = False) -> tuple[dict, dict]:  # noqa: FBT001, FBT002
-            if upsample:
-                return net.features(x, upsample=True)
+            def together() -> tuple[dict, dict]:
+                a, b = net.features(x, upsample)
+                return {s: f.clone() for s, f in a.items()}, {s: f.clone() for s, f in b.items()}
 
-            def descriptors() -> tuple[torch.Tensor, torch.Tensor]:
-                a, b = net.encoder.describe(x).chunk(2)
-                return a.clone(), b.clone()
-
-            first, second = cache.paired_stage(pair, 0, descriptors)
-            pyramid = net.encoder.cnn(x)
-            left = {s: f[:1] for s, f in pyramid.items()}
-            right = {s: f[1:] for s, f in pyramid.items()}
-            left[16], right[16] = first, second
-            return left, right
+            level = int(upsample)
+            if self.apart:
+                a = cache.stage(pair[0], level, lambda: net.pyramid(x[:1], upsample))
+                b = cache.stage(pair[1], level, lambda: net.pyramid(x[1:], upsample))
+            else:
+                a, b = cache.paired_stage(pair, level, together)
+            return a.copy(), b.copy()  # the decoder empties them
 
         return _match(with_features(net, features), image1, image2, self.ctx.params, described)
 
@@ -273,6 +272,8 @@ def _prepare_refiner(refiner: ConvRefiner) -> None:
 
 class Kernels(Portable):
     """The portable pass on our kernels: DINOv2 by `FastViT`, fused convs with their activations, local correlation."""
+
+    apart = True
 
     def __init__(self, ctx: Context) -> None:
         """Build the network and route its fp16 parts."""

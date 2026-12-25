@@ -116,27 +116,28 @@ def test_padded_refiner_width_is_exact() -> None:
         torch.testing.assert_close(b, a, rtol=1e-5, atol=1e-5)
 
 
-@pytest.mark.parametrize("budget", [0, 1_000_000])
+@pytest.mark.parametrize(("budget", "apart"), [(0, False), (1_000_000, False), (1_000_000, True)])
 @torch.inference_mode()
-def test_roma_descriptors_are_reused_within_the_budget(budget: int) -> None:
+def test_roma_features_are_reused_within_the_budget(monkeypatch, budget: int, *, apart: bool) -> None:
+    monkeypatch.setattr(family.Portable, "apart", apart)
     batches = []
 
     class Encoder(torch.nn.Module):
-        def describe(self, x):
+        def forward(self, x):
             batches.append(x.shape[0])
-            return x[:, :2].tanh()
-
-        def cnn(self, x):
-            return {1: x}
+            return {1: x, 16: x[:, :2].tanh()}
 
     class Network(torch.nn.Module):
         def __init__(self):
             super().__init__()
             self.encoder = Encoder()
 
-        def features(self, x):
-            d = self.encoder.describe(x)
-            return {1: x[:1], 16: d[:1]}, {1: x[1:], 16: d[1:]}
+        def pyramid(self, x, *_):
+            return self.encoder(x)
+
+        def features(self, x, *_):
+            f = self.pyramid(x)
+            return {s: m[:1] for s, m in f.items()}, {s: m[1:] for s, m in f.items()}
 
         def forward(self, a, b, _a_hi, _b_hi):
             first, second = self.features(torch.cat([a, b]))
@@ -158,5 +159,5 @@ def test_roma_descriptors_are_reused_within_the_budget(budget: int) -> None:
         cache.done((a, b))
         assert cache.bytes <= budget
     assert cache.bytes == 0
-    assert batches == [2] * (2 if budget else len(pairs))
+    assert batches == ([1] * 3 if apart else [2] * (2 if budget else len(pairs)))
     assert "features" not in vars(runner.net)
