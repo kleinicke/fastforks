@@ -277,6 +277,7 @@ def test_core_timing_uses_its_own_input_size(monkeypatch):
     task = SimpleNamespace(load=lambda *_args, **_kwargs: Model())
     monkeypatch.setattr(speed_check, "importlib", SimpleNamespace(import_module=lambda _name: task))
     monkeypatch.setattr(speed_check, "lib_inputs", inputs)
+    monkeypatch.setattr(speed_check, "_read_weights", lambda *_args: None)
     monkeypatch.setattr(speed_check, "_sync", lambda: None)
     monkeypatch.setattr(torch.cuda, "empty_cache", lambda: None)
     spec = {
