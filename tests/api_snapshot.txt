@@ -1682,6 +1682,7 @@ option segmentation.sapiens.stream
 option stereo.aanet.cuda_graphs
 option stereo.bridgedepth.cuda_graphs
 option stereo.c_foundationstereo.iters
+option stereo.c_foundationstereo.max_disp
 option stereo.cas_gwcnet.cuda_graphs
 option stereo.cfnet.cuda_graphs
 option stereo.crestereo.cuda_graphs
@@ -1702,12 +1703,15 @@ option stereo.igev_stereo.iters
 option stereo.las2.cuda_graphs
 option stereo.mocha_stereo.cuda_graphs
 option stereo.mocha_stereo.iters
+option stereo.mocha_stereo.max_disp
 option stereo.monster.iters
+option stereo.monster.max_disp
 option stereo.monster_plusplus.iters
 option stereo.nmrf.cuda_graphs
 option stereo.psmnet.cuda_graphs
 option stereo.raft_stereo.iters
 option stereo.rt_monster_plusplus.cuda_graphs
+option stereo.rt_monster_plusplus.max_disp
 option stereo.s2m2.cuda_graphs
 option stereo.selective_igev.cuda_graphs
 option stereo.selective_igev.iters

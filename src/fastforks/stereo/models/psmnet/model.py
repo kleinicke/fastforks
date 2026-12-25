@@ -8,8 +8,9 @@ import torch
 from torch import nn
 
 from fastforks._core.mps import fence
+from fastforks._core.patch import override
 from fastforks._core.tracing import exporting_for_mlx
-from fastforks.kernels import cudnn_hacc
+from fastforks.kernels import cfnet_volume, cudnn_hacc
 from fastforks.shared import mlx_wrap
 from fastforks.shared.bn_fold import fuse_conv_bn
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
@@ -18,6 +19,7 @@ from fastforks.stereo._runner import Forward, Runner
 from fastforks.stereo._volume import concat_fn, stacked_volume
 
 from .net.stackhourglass import PSMNet
+from .net.submodule import BasicBlock
 from .params import Params
 
 if TYPE_CHECKING:
@@ -51,19 +53,17 @@ def _fold_batchnorms(module: nn.Module) -> None:
                 seq[i + 1] = nn.Identity()
 
 
-def cost_volume(
-    net: PSMNet, ref: torch.Tensor, tgt: torch.Tensor, memory_format: torch.memory_format = torch.contiguous_format
-) -> torch.Tensor:
+def cost_volume(net: PSMNet, ref: torch.Tensor, tgt: torch.Tensor, *, fused: bool = False) -> torch.Tensor:
     """Upstream's concatenation volume `[B, 2C, D, H, W]` in the features' dtype (upstream: float32).
 
-    `memory_format=torch.channels_last_3d` (kernels: the layout the `cudnn_hacc` convs take) writes the channels-last
-    features without a transpose and spares the first conv its conversion.
+    `fused` (kernels, fp16): channels-last, by one `cfnet_volume` kernel.
     """
+    if fused:
+        return cfnet_volume.volume((None, None, ref, tgt), 0, net.maxdisp // 4, torch.float16)
     if exporting_for_mlx():
         return stacked_volume(ref, tgt, net.maxdisp // 4, concat_fn)
     b, c, h, w = ref.shape
-    shape = (b, 2 * c, net.maxdisp // 4, h, w)
-    volume = torch.empty(shape, dtype=ref.dtype, device=ref.device, memory_format=memory_format).zero_()
+    volume = ref.new_zeros((b, 2 * c, net.maxdisp // 4, h, w))
     for i in range(min(net.maxdisp // 4, w)):  # disparities >= width: no overlap, stays zero
         volume[:, :c, i, :, i:] = ref[..., i:]
         volume[:, c:, i, :, i:] = tgt[..., : w - i]
@@ -108,8 +108,7 @@ def forward(net: PSMNet, left: torch.Tensor, right: torch.Tensor, *, fused: bool
     p = next(net.parameters())
     fmt = torch.channels_last if p.is_cuda else torch.contiguous_format
     left, right = (x.to(p.dtype).contiguous(memory_format=fmt) for x in (left, right))
-    vf = torch.channels_last_3d if fused else torch.contiguous_format
-    volume = cost_volume(net, net.feature_extraction(left), net.feature_extraction(right), vf)
+    volume = cost_volume(net, net.feature_extraction(left), net.feature_extraction(right), fused=fused)
     cost0 = net.dres0(volume)
     del volume
     if fused:
@@ -171,12 +170,15 @@ class Kernels(Runner):
     def __init__(self, ctx: Context) -> None:
         """Build the network and the kernel state."""
         super().__init__(ctx)
-        from fastforks.shared.cnn_kernels import prepare_generic  # noqa: PLC0415 - kernel libraries
+        from fastforks.shared.cnn_kernels import basic_block, prepare_generic  # noqa: PLC0415 - kernel libraries
 
         self.net = _net(ctx, fold=False)  # prepare_generic fuses each conv + BatchNorm run into the epilogue itself
         if not prepare_generic(self.net, ctx.device):
             msg = "kernels: no conv + BatchNorm run was fused (the module tree changed)"
             raise RuntimeError(msg)
+        for m in self.net.modules():
+            if isinstance(m, BasicBlock):
+                override(m, basic_block)
         self._graphs = SmallShapeGraphs(
             self._disparity,
             pixels=self._GRAPH_PIXELS,

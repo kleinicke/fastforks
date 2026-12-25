@@ -25,7 +25,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from fastforks._core.patch import is_base
+from fastforks._core.patch import is_base, override
 from fastforks._optimize.conv_ops import Deconv, dwconv
 from fastforks.kernels import ffs_cutlass as ffs_kernels
 from fastforks.kernels.ffs_cutlass import (
@@ -42,7 +42,7 @@ from fastforks.shared.edgenext.net.edgenext import ConvBlock, LayerNorm2d, Split
 
 from ..net.fast_foundation_stereo.fast_foundation_stereo import _FFSForwardHelper, _FFSPostForwardHelper
 from ..net.foundation_stereo.convolution_helper import Conv, Conv3dNormActReduced, ResnetBasicBlock3D
-from ..net.foundation_stereo.submodule import CostVolumeDisparityAttention, FeatureAtt
+from ..net.foundation_stereo.submodule import CostVolumeDisparityAttention, FeatureAtt, FlashMultiheadAttention
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -254,11 +254,33 @@ class _Gate:
         return cv.mul_(self.gate(feat).unsqueeze(2))
 
 
+def _head_attention(
+    self: FlashMultiheadAttention,
+    query: torch.Tensor,
+    key: torch.Tensor,
+    value: torch.Tensor,
+    attn_mask: torch.Tensor | None = None,
+    window_size: tuple[int, int] = (-1, -1),
+) -> torch.Tensor:
+    """`FlashMultiheadAttention` over the heads of each token (`upstream_compat`): 4 x 4 scores, plain products.
+
+    PyTorch's flash kernel starts a block per token, its math backend copies the operands to float32.
+    """
+    shape = (-1, self.num_heads, self.head_dim)
+    q, k = self.q_proj(query).view(shape), self.k_proj(key).view(shape)
+    scores = torch.bmm(q * self.head_dim**-0.5, k.transpose(1, 2)).softmax(-1)
+    del q, k
+    return self.out_proj(torch.bmm(scores, self.v_proj(value).view(shape)).view(query.shape))
+
+
 class _Attention:
     """The disparity transformer module on the real 28 channels, re-padded to the volume's channels."""
 
     def __init__(self, m: CostVolumeDisparityAttention, c: int) -> None:
         self.m, self.c = m, c
+        for a in m.modules():
+            if isinstance(a, FlashMultiheadAttention) and a.qkv_layout == "upstream_compat":
+                override(a, _head_attention)
 
     def __call__(self, x: torch.Tensor, _feat: torch.Tensor | None = None) -> torch.Tensor:
         y = self.m(x[:, : self.c].contiguous(memory_format=CL3))

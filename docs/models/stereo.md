@@ -27,7 +27,7 @@ ETH3D has small grey images, Middlebury large indoor photos with fine detail.
 | [`aanet-sceneflow`](#aanet) | yes | 14.64 | 32.16 | 75.9, 2.3x | 866, 0.77x |
 | [`bridgedepth-rvc-pretrain`](#bridgedepth) | no | 1.22 | 6.37 | 355, 1.3x | 2322, 0.73x |
 | [`bridgedepth-sf`](#bridgedepth) | no | 1.24 | 10.00 | 350, 1.3x | 2270, 0.73x |
-| [`c-fast-foundationstereo`](#c_foundationstereo) (max_disp 192, valid_iters 8) | yes | 2.20 | 7.82 | 135 | 1242 |
+| [`c-fast-foundationstereo`](#c_foundationstereo) (disp_range 192, valid_iters 8) | yes | 2.20 | 7.82 | 135 | 1242 |
 | [`c-foundationstereo-s`](#c_foundationstereo) | yes | 1.24 | 3.87 | 1300 | 3648 |
 | [`cas-gwcnet-c-sceneflow`](#cas_gwcnet) | yes | 7.85 | 30.07 | 153, 2.5x | 1656, 0.56x |
 | [`cas-gwcnet-gc-sceneflow`](#cas_gwcnet) | yes | 8.09 | 23.83 | 180 | 2250 |
@@ -44,7 +44,7 @@ ETH3D has small grey images, Middlebury large indoor photos with fine detail.
 | [`fast-acvnet-plus-kitti15`](#fast_acvnet) | yes | 21.63 | 28.09 | 38.6 | 654 |
 | [`fast-acvnet-plus-sceneflow`](#fast_acvnet) | yes | 12.62 | 33.29 | 38.6 | 654 |
 | [`fast-acvnet-sceneflow`](#fast_acvnet) | yes | 8.43 | 25.55 | 36.2 | 670 |
-| [`fast-foundationstereo`](#c_foundationstereo) (max_disp 192, valid_iters 8) | no | 1.72 | 7.17 | 135 | 1242 |
+| [`fast-foundationstereo`](#c_foundationstereo) (disp_range 192, valid_iters 8) | no | 1.72 | 7.17 | 135 | 1242 |
 | [`foundationstereo-vit-l`](#foundationstereo) | no | 0.65 | 2.48 | 1438, 2.9x | 3806, 0.43x |
 | [`foundationstereo-vit-s`](#foundationstereo) | no | 1.10 | 3.30 | 1114, 3.2x | 2794, 0.38x |
 | [`great-igev-eth3d`](#great_igev) | yes | 0.49 † | 11.21 ? | 393 | 1730 |
@@ -253,8 +253,8 @@ Commercial use: `c-foundationstereo-s`, `c-fast-foundationstereo`: yes; `fast-fo
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
 | `c-foundationstereo-s` | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>3874 (Middlebury 2014 half)<br>3628 (Middlebury 2014 half)<br>1300 (synthetic)<br>2773 (synthetic)<br>2229 (synthetic) | –<br>8338 / 12870<br>3863 / 6034<br>2232 / 3648<br>7298 / 7624<br>10027 / 10108 |
-| `c-fast-foundationstereo` (max_disp 192, valid_iters 8) | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 741 (Middlebury 2014 half)<br>527 (Middlebury 2014 half)<br>330 (Middlebury 2014 half)<br>135 (synthetic)<br>339 (synthetic)<br>451 (synthetic) | 4569 / 5358<br>2892 / 2996<br>2110 / 3414<br>1124 / 1242<br>1649 / 1792<br>1425 / 1462 |
-| `fast-foundationstereo` (max_disp 192, valid_iters 8) | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 741 (Middlebury 2014 half)<br>527 (Middlebury 2014 half)<br>330 (Middlebury 2014 half)<br>135 (synthetic)<br>339 (synthetic)<br>156 (synthetic) | 4616 / 5408<br>2939 / 3306<br>2110 / 3414<br>1124 / 1242<br>1613 / 1752<br>1342 / 1398 |
+| `c-fast-foundationstereo` (disp_range 192, valid_iters 8) | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 741 (Middlebury 2014 half)<br>527 (Middlebury 2014 half)<br>330 (Middlebury 2014 half)<br>135 (synthetic)<br>339 (synthetic)<br>451 (synthetic) | 4569 / 5358<br>2892 / 2996<br>2110 / 3414<br>1124 / 1242<br>1649 / 1792<br>1425 / 1462 |
+| `fast-foundationstereo` (disp_range 192, valid_iters 8) | 994x1482 | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 741 (Middlebury 2014 half)<br>527 (Middlebury 2014 half)<br>330 (Middlebury 2014 half)<br>135 (synthetic)<br>339 (synthetic)<br>156 (synthetic) | 4616 / 5408<br>2939 / 3306<br>2110 / 3414<br>1124 / 1242<br>1613 / 1752<br>1342 / 1398 |
 
 <details><summary>Details</summary>
 
@@ -270,7 +270,7 @@ Commercial use: `c-foundationstereo-s`, `c-fast-foundationstereo`: yes; `fast-fo
 - Licence note: fast-foundationstereo is the research checkpoint 23-36-37 (the original demo default, the most accurate released): weights are non-commercial (NVIDIA Source Code License NC); our code here is the Apache-2.0 TAO code, which does not change that. For commercial use take c-foundationstereo-s (its model card says 'ready for commercial use').
 - Licence note: Trained on NVIDIA's FSD dataset, whose terms for commercial use of trained models are unclear; the status does not depend on the training data.
 - Licence note: c-fast-foundationstereo: the weights are governed by the NVIDIA Open Model Agreement, which allows commercial use; the model card's description also calls the model 'for research and evaluation purposes only', which contradicts it. We follow the governing terms.
-- Options: `iters` = 0 (>= 0; 0 = the variant's own `valid_iters`)
+- Options: `max_disp` = 0 (one of 0, 192, 224, 256, 288, 320, 352, 384, 416; 0 = the variant's own `disp_range`), `iters` = 0 (>= 0; 0 = the variant's own `valid_iters`)
 - Kernel libraries: `igev`, `cudnn_hacc`, `fvm_conv`, `fs`, `cfs`, `ffs_cutlass`, `stereo_ops`, `gru_conv`, `dpt_fused`, `torch_ln`, `flash_hacc`, `dw_conv`, `torch_resize`
 - Variants: `c-foundationstereo-s`, `c-fast-foundationstereo`, `fast-foundationstereo`
 - Outputs: disparity
@@ -570,7 +570,7 @@ Commercial use: yes.
 - Training data: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa)
   - `dlnr-middlebury`: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), Middlebury stereo (2014) (SceneFlow, then fine-tuned on Middlebury (README; the training set is not stated))
 - Options: `iters` = 10 (>= 1)
-- Kernel libraries: `raft`, `igev`, `cudnn_hacc`, `fvm_conv`, `fastbb`, `torch_ln`, `dw_conv`, `torch_resize`
+- Kernel libraries: `raft`, `igev`, `mocha`, `cudnn_hacc`, `fvm_conv`, `fastbb`, `torch_ln`, `dw_conv`, `torch_resize`
 - Variants: `dlnr-sceneflow`, `dlnr-middlebury`
 - Outputs: disparity
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -1107,7 +1107,7 @@ Commercial use: yes.
   - `igev-stereo-kitti12`: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), KITTI stereo / optical flow 2012 / 2015 (SceneFlow, then fine-tuned on KITTI (KITTI 2012 submission model))
   - `igev-stereo-kitti15`: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), KITTI stereo / optical flow 2012 / 2015 (SceneFlow, then fine-tuned on KITTI (KITTI 2015 submission model))
 - Options: `cuda_graphs` = True (speed only), `iters` = 32 (>= 1)
-- Kernel libraries: `igev`, `cudnn_hacc`, `fvm_conv`, `stereo_ops`, `gru_conv`, `dw_conv`
+- Kernel libraries: `igev`, `igevpp`, `cudnn_hacc`, `fvm_conv`, `stereo_ops`, `gru_conv`, `dw_conv`
 - Variants: `igev-stereo-sceneflow`, `igev-stereo-middlebury`, `igev-stereo-eth3d`, `igev-stereo-kitti12`, `igev-stereo-kitti15`
 - Outputs: disparity
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -1190,7 +1190,7 @@ Commercial use: yes.
 - Training data: Zero-shot model trained on a mixture of synthetic stereo datasets that includes FSD and Dynamic Replica (non-commercial data terms); the repository does not list the data or its terms
 - Licence note: Trained on a mixture that includes NVIDIA's FSD dataset and Dynamic Replica, whose terms for commercial use of trained models are unclear (the repository lists no data terms); the status does not depend on the training data.
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `igev`, `cudnn_hacc`, `fvm_conv`, `gru_conv`, `stereo_ops`, `torch_resize`
+- Kernel libraries: `igev`, `igevpp`, `cudnn_hacc`, `fvm_conv`, `gru_conv`, `stereo_ops`, `torch_resize`
 - Variants: `las2-s`, `las2-m`, `las2-l`, `las2-h`
 - Public TensorRT export is unavailable for `las2-h` (TensorRT 11.4 fails the Myelin tactic check (Error 9, "Must have costs") in a node range that starts at the motion encoder cat and 1x1 conv for input heights of 768 and above. 512 x 1504 and 384 x 1248 build, and the 375 x 1242 standalone build passed the 15-pair Middlebury check. Optimization levels 1 and 3, a 4 GiB workspace, no aux streams, no tactic sources split convolutions, and replacing the cat by bit-exact zero-padded sums (tools/trt_debug/las2_alt.py) did not change it: the failing node range then spans the whole graph, so the cat is not the cause).
 - Outputs: disparity
@@ -1268,8 +1268,8 @@ Commercial use: yes.
 - Weights licence: MIT (assumed from code)
 - Licence evidence: <https://github.com/ZYangChen/MoCha-Stereo/blob/78c5889c467fe31414c9425f1280afc0a8f6c1a0/README.md#L69>
 - Training data: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa)
-- Options: `iters` = 32 (>= 1), `cuda_graphs` = True (speed only)
-- Kernel libraries: `igev`, `mocha`, `cudnn_hacc`, `fvm_conv`, `stereo_ops`, `dw_conv`, `torch_resize`
+- Options: `max_disp` = 192 (one of 192, 224, 256, 288, 320, 352, 384, 416), `iters` = 32 (>= 1), `cuda_graphs` = True (speed only)
+- Kernel libraries: `igev`, `igevpp`, `mocha`, `cudnn_hacc`, `fvm_conv`, `stereo_ops`, `dw_conv`, `torch_resize`
 - Variants: `mocha-v1-sceneflow`, `mocha-v2-sceneflow`
 - Outputs: disparity
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -1325,8 +1325,8 @@ Commercial use: **no** (code: LicenseRef-noncommercial (noncommercial); weights:
 - Licence evidence: <https://github.com/Junda24/MonSter/blob/49016c9a72b4260c0d119c77bb14e78a132cea8c/README.md#L93>
 - Training data: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa)
   - `monster-mix-all`: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), KITTI stereo / optical flow 2012 / 2015, ETH3D two-view stereo, Middlebury stereo (2014), TartanAir, CREStereo synthetic stereo dataset (Megvii), NVIDIA Falling Things (FAT), InStereo2K, MPI Sintel stereo, HR-VS (high-resolution virtual stereo, Yang et al. CVPR 2019) (mix of all the datasets the README lists; the README recommends it for zero-shot use)
-- Options: `iters` = 32 (>= 1)
-- Kernel libraries: `igev`, `cudnn_hacc`, `fvm_conv`, `flash_hacc`, `dpt_fused`, `stereo_warp`, `stereo_ops`, `gru_conv`, `torch_resize`
+- Options: `max_disp` = 192 (one of 192, 224, 256, 288, 320, 352, 384, 416), `iters` = 32 (>= 1)
+- Kernel libraries: `igev`, `igevpp`, `cudnn_hacc`, `fvm_conv`, `flash_hacc`, `dpt_fused`, `stereo_warp`, `stereo_ops`, `gru_conv`, `torch_resize`
 - Variants: `monster-sceneflow`, `monster-mix-all`
 - Outputs: disparity
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -1491,7 +1491,7 @@ Commercial use: yes.
 - Licence evidence: <https://github.com/JiaRenChang/PSMNet/blob/87ac9093afbf6545c093bd9d26c5ffd66e49a7b8/README.md#L96-L98>
 - Training data: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa)
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `igev`, `cudnn_hacc`, `fvm_conv`, `stereo_regress`, `torch_resize`
+- Kernel libraries: `cfnet_volume`, `igev`, `cudnn_hacc`, `fvm_conv`, `stereo_regress`, `torch_resize`
 - Variants: `psmnet-sceneflow`
 - Outputs: disparity
 - Input size: any H x W >= 241, padded to a multiple of 16
@@ -1615,7 +1615,7 @@ Commercial use: **no** (code: LicenseRef-noncommercial (noncommercial); weights:
 - Weights licence: LicenseRef-noncommercial
 - Licence evidence: <https://github.com/Junda24/MonSter-plusplus/blob/9167101af8fbe93c706707daa7a8181089c8b1b4/LICENSE#L34>
 - Training data: mix_all (Zero_shot.pth): 'all the datasets we collect over 2M image pairs' (README), not listed
-- Options: `cuda_graphs` = True (speed only)
+- Options: `max_disp` = 192 (one of 192, 224, 256, 288, 320, 352, 384, 416), `cuda_graphs` = True (speed only)
 - Kernel libraries: `monster_gwc`, `stereo_ops`, `igev`, `cudnn_hacc`, `fvm_conv`, `flash_hacc`, `gru_conv`, `dpt_fused`, `torch_resize`
 - Variants: `rt-monster-plusplus-mix-all`
 - Outputs: disparity
@@ -1756,7 +1756,7 @@ Commercial use: yes.
   - `selective-igev-eth3d-finetune`: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), ETH3D two-view stereo (SceneFlow, then fine-tuned on ETH3D (final fine-tune stage; Selective-Stereo README training commands, 'eth3d_finetune' stage))
   - `selective-igev-eth3d-train`: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), ETH3D two-view stereo (SceneFlow, then fine-tuned on ETH3D (first fine-tune stage; Selective-Stereo README training commands, 'eth3d_train' stage))
 - Options: `cuda_graphs` = True (speed only), `iters` = 32 (>= 1)
-- Kernel libraries: `igev`, `cudnn_hacc`, `fvm_conv`, `stereo_ops`, `gru_conv`, `dw_conv`, `torch_resize`
+- Kernel libraries: `igev`, `igevpp`, `cudnn_hacc`, `fvm_conv`, `stereo_ops`, `gru_conv`, `dw_conv`, `torch_resize`
 - Variants: `selective-igev-sceneflow`, `selective-igev-kitti12`, `selective-igev-kitti15`, `selective-igev-middlebury-finetune`, `selective-igev-middlebury-train`, `selective-igev-eth3d-finetune`, `selective-igev-eth3d-train`
 - Outputs: disparity
 - Input size: any H x W >= 32, padded to a multiple of 32

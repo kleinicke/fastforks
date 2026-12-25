@@ -29,7 +29,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["raft", "igev", "cudnn_hacc", "fvm_conv", "fastbb", "torch_ln", "dw_conv", "torch_resize"]
+kernels = ["raft", "igev", "mocha", "cudnn_hacc", "fvm_conv", "fastbb", "torch_ln", "dw_conv", "torch_resize"]
 # Kernels: the convs outside the Restormer blocks on the fused conv kernels (LSTM gates with the context
 # and sigmoids in the epilogue), the fp16 correlation volume + lookup of the RAFT-Stereo kernels, the refinement
 # hourglass in fp16 (portable: fp32, 75 of 400 ms at Middlebury-H), the Restormer blocks on the fastbb LayerNorm /

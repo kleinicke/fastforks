@@ -128,8 +128,8 @@ def forward_fast(self, image1, image2, selective=_selective, upsample=_spx_up, f
 
 def _forward(self, image1, image2, selective, upsample, flaws):
     dev = image1.device.type
-    depth_mono, features_mono_left, features_mono_right = self.infer_mono(image1, image2)
-    depth_mono = depth_mono.float()
+    with _f32(dev):  # no autocast: it would run every resize of the fp16 feature maps in fp32
+        depth_mono, features_mono_left, features_mono_right = self.infer_mono(image1, image2)
     image1 = (2 * (image1 / 255.0) - 1.0)
     image2 = (2 * (image2 / 255.0) - 1.0)
     size = (image1.shape[-2], image1.shape[-1])

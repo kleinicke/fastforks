@@ -25,9 +25,9 @@ pad = { multiple = 32, mode = "centre", fill = "replicate" }
 
 [params]
 encoder = "vitl"  # DINOv2 encoder of the Depth Anything V2 branch
-max_disp = 192  # cost-volume depth at full resolution
 
 [options]
+max_disp = { default = 192, choices = [192, 224, 256, 288, 320, 352, 384, 416] }  # cost-volume depth in pixels of the input: closer objects come out wrong. The networks were trained on 192
 iters = { default = 32, min = 1 }  # update iterations; the last 7 are mixed stereo / mono updates after the mono scale / shift fit (fewer than 8: mixed only, no fit, as original)
 
 [modes.portable]
@@ -36,7 +36,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["igev", "cudnn_hacc", "fvm_conv", "flash_hacc", "dpt_fused", "stereo_warp", "stereo_ops", "gru_conv", "torch_resize"]
+kernels = ["igev", "igevpp", "cudnn_hacc", "fvm_conv", "flash_hacc", "dpt_fused", "stereo_warp", "stereo_ops", "gru_conv", "torch_resize"]
 mps_kernels = ["stereo_metal"]
 
 # Upstream also publishes KITTI / Middlebury / ETH3D fine-tunes (same Hugging Face repo); not added yet (not local).

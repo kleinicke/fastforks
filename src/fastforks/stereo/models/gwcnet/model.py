@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 import torch
 
 from fastforks._core.layout import nchw
+from fastforks._core.patch import override
 from fastforks._core.tracing import exporting_for_mlx
 from fastforks.kernels import cfnet_volume, cudnn_hacc
 from fastforks.shared import mlx_wrap
@@ -16,7 +17,7 @@ from fastforks.stereo._runner import Forward, Runner
 from fastforks.stereo._volume import stacked_volume
 
 from .net.gwcnet import GwcNet
-from .net.submodule import groupwise_correlation
+from .net.submodule import BasicBlock, groupwise_correlation
 from .params import Params
 
 if TYPE_CHECKING:
@@ -42,13 +43,14 @@ def cost_volume(
     alive next to the concatenated one. `fused` (kernels, fp16): one `cfnet_volume` kernel writes the whole volume
     (group products summed in float32 instead of rounded to fp16 one by one).
     """
-    # NCHW features: the group mean over a channels-last product is a strided reduction, 8x slower than contiguous
-    gl, gr = nchw(fl["gwc_feature"]), nchw(fr["gwc_feature"])
+    gl, gr = fl["gwc_feature"], fr["gwc_feature"]
     cl, cr = (fl["concat_feature"], fr["concat_feature"]) if net.use_concat_volume else (gl[:, :0], gr[:, :0])
-    b, _, h, w = gl.shape
     g, c = net.num_groups, cl.shape[1]
     if fused:
         return cfnet_volume.volume((gl, gr, cl, cr), g, net.maxdisp // 4, torch.float16)
+    # NCHW features: the group mean over a channels-last product is a strided reduction, 8x slower than contiguous
+    gl, gr = nchw(gl), nchw(gr)
+    b, _, h, w = gl.shape
     if exporting_for_mlx():
         nc = gl.shape[1]
 
@@ -129,10 +131,13 @@ class Kernels(Runner):
     def __init__(self, ctx: Context) -> None:
         """Build the network and the kernel state."""
         super().__init__(ctx)
-        from fastforks.shared.cnn_kernels import prepare_generic  # noqa: PLC0415 - kernel libraries
+        from fastforks.shared.cnn_kernels import basic_block, prepare_generic  # noqa: PLC0415 - kernel libraries
 
         self.net = _net(ctx)
         prepare_generic(self.net, ctx.device)
+        for m in self.net.modules():
+            if isinstance(m, BasicBlock):
+                override(m, basic_block)
         self._graphs = SmallShapeGraphs(
             self._disparity,
             pixels=self._GRAPH_PIXELS,

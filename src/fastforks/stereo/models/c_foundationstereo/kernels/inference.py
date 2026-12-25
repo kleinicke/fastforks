@@ -239,9 +239,6 @@ class _DisparityTransformer:
 
     def __init__(self, att: Patched, device: torch.device) -> None:
         """Pack the layer parameters (call while fp32)."""
-        # Both projection kernels already stride over the token grid. Each block stages
-        # ~10 KiB of coefficients for four warps, so reuse them across tokens on large volumes.
-        self.projection_blocks = 64 * torch.cuda.get_device_properties(device).multi_processor_count
         self.k = cfs_kernels.load(device)
         self.fs = fs_kernels.load(device)
         self.layers = []
@@ -259,8 +256,8 @@ class _DisparityTransformer:
             if not ok:
                 msg = "the cfs kernels implement the C-FS-S disparity transformer only"
                 raise NotImplementedError(msg)
-            wqkv = torch.cat([a.q_proj.weight, a.k_proj.weight, a.v_proj.weight]).float().reshape(-1)
-            bqkv = torch.cat([a.q_proj.bias, a.k_proj.bias, a.v_proj.bias]).float()
+            projections = (a.q_proj, a.k_proj, a.v_proj)
+            qkv = [m.weight for m in projections] + [m.bias for m in projections]
             post = [
                 a.out_proj.weight,
                 a.out_proj.bias,
@@ -273,24 +270,22 @@ class _DisparityTransformer:
                 layer.norm2.weight,
                 layer.norm2.bias,
             ]
-            post = torch.cat([p.float().reshape(-1) for p in post])
-            self.layers.append((wqkv.contiguous(), bqkv.contiguous(), post.contiguous()))
+            self.layers.append([torch.cat([p.float().reshape(-1) for p in ps]).tolist() for ps in (qkv, post)])
         self.pe = att.pos_embed0.pe.to(device)  # [1, max_len, 28] fp32 (TAO adds it in the activation dtype)
 
     def _layers(self, x: torch.Tensor) -> None:
         """The 4 layers in place on `x` `[n, d, 28]` fp16 (contiguous sequences of `d` tokens)."""
         n, d, _ = x.shape
         m = min(n, ATT_CHUNK)
-        qkv = torch.zeros((3, m, 4, d, 8), device=x.device, dtype=torch.float16)  # padded head dims stay zero
+        qkv = torch.empty((3, m, 4, d, 8), device=x.device, dtype=torch.float16)
         for i in range(0, n, ATT_CHUNK):
             xs = x[i : i + ATT_CHUNK]
             ns = xs.shape[0]
-            tok = ns * d
-            grid = ((min((tok + 3) // 4, self.projection_blocks), 1, 1), (128, 1, 1))
-            for wqkv, bqkv, post in self.layers:
-                self.k.launch("tao_qkv", *grid, xs, tok, d, wqkv, bqkv, qkv[0], qkv[1], qkv[2])
+            grid = linear(ns * d, 128)
+            for w_qkv, w_post in self.layers:
+                self.k.launch("tao_qkv", *grid, xs, ns * d, *qkv, *w_qkv)
                 o = flash_hacc.attention(*qkv[:, :ns], scale=7**-0.5)
-                self.k.launch("tao_post", *grid, o, xs, tok, d, post)
+                self.k.launch("tao_post", *grid, o, xs, ns * d, d, *w_post)
                 del o  # before the next layer's
 
     def add_into(self, conv: torch.Tensor, xp: torch.Tensor) -> None:
@@ -408,9 +403,9 @@ class KernelsForward:
         fs = isinstance(net, FoundationStereo)
         net = net.to(device).eval()
         self.args = net.args
-        stereo_ops.load(device)
         self.ffs = None if fs else FfsForward(net, device)  # C-FFS: planned from the fp32 weights
         if fs:
+            stereo_ops.load(device)
             self.att = _DisparityTransformer(net.cost_agg.atts["cost_vol_disp"], device)
             self.update = UpdateBlock(net.update_block, device)
         prepare(net, device, pad_deconv=fs)

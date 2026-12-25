@@ -9,6 +9,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.layout import nchw
+from fastforks._core.patch import override
 from fastforks._core.sampling import grid_sample
 from fastforks._core.tracing import exporting_for_mlx
 from fastforks.kernels import cfnet_volume, cudnn_hacc
@@ -20,6 +21,7 @@ from fastforks.stereo._runner import Forward, Runner
 
 from .net.gwcnet import CostAggregation, GwcNet
 from .net.psmnet import PSMNet
+from .net.submodule import BasicBlock
 from .params import VOL_SCALE, Params
 
 if TYPE_CHECKING:
@@ -270,12 +272,15 @@ class Kernels(Runner):
     def __init__(self, ctx: Context) -> None:
         """Build the network and the kernel state."""
         super().__init__(ctx)
-        from fastforks.shared.cnn_kernels import prepare_generic  # noqa: PLC0415 - kernel libraries
+        from fastforks.shared.cnn_kernels import basic_block, prepare_generic  # noqa: PLC0415 - kernel libraries
 
         self.net = _net(ctx)
         if not prepare_generic(self.net, ctx.device):
             msg = "kernels: no conv + BatchNorm run was fused (the module tree changed)"
             raise RuntimeError(msg)
+        for m in self.net.modules():
+            if isinstance(m, BasicBlock):
+                override(m, basic_block)
         cap = self._GRAPH_PIXELS_CONCAT if ctx.params.arch == "c" else self._GRAPH_PIXELS
         self._graphs = SmallShapeGraphs(
             self._disparity,

@@ -134,7 +134,7 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `birefnet_ops` | birefnet |
 | `box_nms` | retinaface, rtmo, yunet |
 | `cellpose_ops` | cellpose_sam |
-| `cfnet_volume` | cas_gwcnet, cfnet, gwcnet |
+| `cfnet_volume` | cas_gwcnet, cfnet, gwcnet, psmnet |
 | `cfs` | c_foundationstereo |
 | `channel_attn` | dat, restormer |
 | `cotracker_corr` | cotracker |
@@ -176,7 +176,7 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `head_conv` | matanyone |
 | `hitnet` | hitnet |
 | `igev` | aanet, ben2, bisenet, c_foundationstereo, cas_gwcnet, cfnet, codeformer, crestereo, dedode, defom_stereo, dlnr, fast_acvnet, great_igev, gwcnet, igev_plusplus, igev_stereo, isnet, las2, lightglue, lineart, loftr, loma, metric3d, mlsd, mmseg, mocha_stereo, monster, monster_plusplus, mvsanywhere, ppocrv5, psmnet, rt_monster_plusplus, selective_igev, u2net, uvdoc, vitmatte, waft, waft_stereo |
-| `igevpp` | great_igev, igev_plusplus, monster_plusplus |
+| `igevpp` | great_igev, igev_plusplus, igev_stereo, las2, mocha_stereo, monster, monster_plusplus, selective_igev |
 | `image_normalize` | flexglue, inspyrenet, matanyone |
 | `keypoint_nms` | xfeat |
 | `knn_attention` | resplat |
@@ -187,7 +187,7 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `map_geometry` | mapanything |
 | `mask_up` | eomt, mask2former, oneformer |
 | `mhr_rig` | sam3dbody |
-| `mocha` | mocha_stereo |
+| `mocha` | dlnr, mocha_stereo |
 | `monster_gwc` | rt_monster_plusplus |
 | `msda` | grounding_dino, track_on |
 | `mvsanywhere` | mvsanywhere |

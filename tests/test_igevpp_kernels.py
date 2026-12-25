@@ -92,7 +92,7 @@ def test_great_kernels_match_module_forwards():
         ref = base_type(m).forward(m, vol.clone(), feats)
         _close(gx._volume_block_forward(m, vol.clone(), feats), ref, 2e-2)
     assert seen == gx._VOL
-    # feed-forward (LayerNorm kernel, dw357) and the final softmax + regression
+    # feed-forward (LayerNorm kernel, depthwise convs into slices) and the final softmax + regression
     for m in _modules(net, "FeedForwardLayer")[:2]:
         x = _rand(1, m.norm.normalized_shape[0], 5, 7, seed=7)
         _close(gx._ffn_forward(m, x), base_type(m).forward(m, x), 2e-2)

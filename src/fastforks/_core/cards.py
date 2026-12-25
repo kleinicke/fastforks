@@ -398,12 +398,13 @@ class ModelCard:
             The bounds or choices; empty if any value of the default's type is accepted.
         """
         low, high = self.option_min.get(name), self.option_max.get(name)
+        zero = f"; 0 = {self.option_zero[name]}" if name in self.option_zero else ""
         if name in self.option_choices:
-            return "one of " + ", ".join(repr(c) for c in self.option_choices[name])
+            return "one of " + ", ".join(repr(c) for c in self.option_choices[name]) + zero
         if low is not None and high is not None:
             return f"{low} to {high}"
         if low is not None:
-            return f">= {low}" + (f"; 0 = {self.option_zero[name]}" if name in self.option_zero else "")
+            return f">= {low}{zero}"
         return "" if high is None else f"<= {high}"
 
     def contract(self) -> Contract:
@@ -1196,8 +1197,8 @@ def _option(value: object, where: str) -> _Opt:
         raise CardError(msg)
     aliases = _str_tuple(value.get("aliases", []), f"{where} aliases")
     zero = _get(value, "zero", str, where) if "zero" in value else ""
-    if zero and (low != 0 or high is not None):
-        msg = f"{where}: `zero` needs `min = 0` and no `max`"
+    if zero and 0 not in choices and (low != 0 or high is not None):
+        msg = f"{where}: `zero` needs `min = 0` and no `max`, or 0 among the `choices`"
         raise CardError(msg)
     return _Opt(default, low, high, tuple(choices), effect, aliases, zero)
 

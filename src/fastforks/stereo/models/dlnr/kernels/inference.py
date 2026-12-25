@@ -9,9 +9,8 @@ prepare_kernels(model, device), then predict_flow on the normalized images follo
   - NormalizationRefinement: warp, normalisation and the final residual sum in fp32 as upstream, its hourglass of
     conv + BN + ReLU in fp16 channels-last with BN in the conv epilogue (portable runs it all in fp32: 75 ms of the
     400 ms at Middlebury-H); the 1-channel disparity conv stays fp32
-  - LSTM gates: one merged gate conv per level whose epilogue adds the context (+ gate biases) and applies the sigmoid
-    to all four gates; the candidate gate's weights and context are pre-scaled by 2 so that tanh(c) = 2 sigmoid(2c) - 1
-    (as our MoCha-Stereo kernels path)
+  - LSTMs: one merged gate conv per level, its input written in place (pooled and resized neighbours, motion encoder),
+    the cell in one kernel (as our MoCha-Stereo kernels path)
   - correlation: the `raft` kernels of our RAFT-Stereo kernels engine (fp16 all-pairs volume `corr_gemm`, 1-D average
     pyramid `corr_pool`, 4 levels x 9 linearly interpolated taps `corr_lookup`, 40 channels with 4 zero channels: the
     motion encoder's 1x1 correlation conv gets 4 zero input channels); portable keeps the volume in fp32
@@ -24,37 +23,23 @@ from fastforks._core.kernels import linear
 from fastforks.kernels import fastbb, raft
 from fastforks.shared import cnn_kernels
 from fastforks.shared.cnn_kernels import ACT, CL, conv_ep, instance_norm
-from fastforks.shared.cnn_kernels.igev import prepare_basic_conv, refinement_unet
+from fastforks.shared.cnn_kernels.igev import (
+    disp_head,
+    lstm_step,
+    merge_lstm_gates,
+    motion_part,
+    prepare_basic_conv,
+    refinement_unet,
+    update_grus,
+)
 
 from ..net.extractor import TransformerBlock
 from ..net.inference import _upsample
 from ..net.refinement import disp_warp
-from ..net.update import interp, pool2x
 from .restormer import swap_blocks
 
-SIG = ACT["sigmoid"]
 RELU = ACT["relu"]
 LOOK = 40  # corr_lookup output channels (4 levels x 9 taps + 4 zero)
-
-
-def _lstm(g: torch.Tensor, h: int, ctx: torch.Tensor, *x: torch.Tensor) -> torch.Tensor:
-    """Upstream LSTM with c = h: o * tanh(h * f + i * c~); sigmoid on all gates in the conv epilogue (ctx: context +
-    gate biases, candidate rows x 2)."""
-    s = conv_ep(g.conv4, torch.cat([h, *x], 1), act=SIG, r=ctx)
-    i, f, c2, o = s.chunk(4, 1)
-    ct = torch.addcmul(h * f, i, c2.mul(2).sub_(1))  # tanh(c) = 2 sigmoid(2c) - 1
-    return o * torch.tanh(ct)
-
-
-def _motion(e: nn.Module, flow2: torch.Tensor, look: torch.Tensor) -> torch.Tensor:
-    """BasicMotionEncoder.forward with the ReLUs in the conv epilogues; [out | flow] without a concatenation copy."""
-    cor = conv_ep(e.convc2, conv_ep(e.convc1, look, act=RELU), act=RELU)
-    flo = conv_ep(e.convf2, conv_ep(e.convf1, flow2, act=RELU), act=RELU)
-    out = conv_ep(e.conv, torch.cat([cor, flo], 1), act=RELU, keep_pad=True)  # 126 outputs padded to 128
-    if out.shape[1] == e.conv.out_channels + 2:
-        out[:, -2:].copy_(flow2)
-        return out
-    return torch.cat([out[:, : e.conv.out_channels], flow2], 1).contiguous(memory_format=CL)
 
 
 def _volume(vc: nn.Module, x: torch.Tensor) -> torch.Tensor:
@@ -72,6 +57,7 @@ def predict_flow(model: nn.Module, k: torch.Tensor, i1: torch.Tensor, i2: torch.
         msg = f"DLNR kernels runs batch 1, got {i1.shape[0]}"
         raise ValueError(msg)
     ub = model.update_block
+    e = ub.encoder
     *cnet_list, x = model.extractor(torch.cat((i1, i2), dim=0).half().contiguous(memory_format=CL))
     x = x.contiguous(memory_format=CL)
     fmaps = [_volume(model.volume_conv, x[j : j + 1]) for j in range(2)]
@@ -79,7 +65,7 @@ def predict_flow(model: nn.Module, k: torch.Tensor, i1: torch.Tensor, i2: torch.
     net = [torch.tanh(c[0]).contiguous(memory_format=CL) for c in cnet_list]
     lstms = (ub.lstm08, ub.lstm16, ub.lstm32)
     ctx = [
-        conv_ep(conv, torch.relu(c[1]).contiguous(memory_format=CL), g._sc, g._tc)
+        conv_ep(conv, torch.relu(c[1]).contiguous(memory_format=CL), None, g._tc)
         for c, conv, g in zip(cnet_list, model.bias_convs, lstms, strict=True)
     ]
     del cnet_list
@@ -105,13 +91,10 @@ def predict_flow(model: nn.Module, k: torch.Tensor, i1: torch.Tensor, i2: torch.
         coords = (x0 + flow).reshape(-1)
         k.launch("corr_lookup", *linear(p), *corr, *widths, coords, look, p)
         flow2[:, :1].copy_(flow)
-        net[2] = _lstm(ub.lstm32, net[2], ctx[2], pool2x(net[1]))
-        net[1] = _lstm(ub.lstm16, net[1], ctx[1], pool2x(net[0]), interp(net[2], net[1]))
-        motion = _motion(ub.encoder, flow2, look)
-        net[0] = _lstm(ub.lstm08, net[0], ctx[0], motion, interp(net[1], net[0]))
-        del motion
-        fh = ub.flow_head
-        flow = flow + conv_ep(fh.conv2, conv_ep(fh.conv1, net[0], act=RELU))[:, :1].float()
+        # [out | x-flow | y-flow]: the last channel stays zero
+        motion = motion_part(e.conv, flow, (e.convc1, e.convc2, look), (e.convf1, e.convf2, flow2))
+        update_grus(lstms, net, ctx, [motion], lstm_step)
+        flow = flow + disp_head(ub.flow_head, net[0])[:, :1].float()
 
     del corr, look, flow2, ctx
     mask = 0.25 * conv_ep(ub.mask[2], conv_ep(ub.mask[0], net[0], act=RELU)).float()
@@ -175,18 +158,7 @@ def prepare_kernels(model: nn.Module, device: torch.device) -> torch.Tensor:
     model.eval()
     ub = model.update_block
     for g, conv in zip((ub.lstm08, ub.lstm16, ub.lstm32), model.bias_convs, strict=True):
-        hd = g.conv_it.out_channels
-        convs = (g.conv_it, g.conv_ft, g.conv_c_t, g.conv_ot)
-        c4 = nn.Conv2d(g.conv_it.in_channels, 4 * hd, 3, padding=1, bias=False)
-        c4.weight.data = torch.cat([c.weight.data for c in convs], 0)
-        c4.weight.data[2 * hd : 3 * hd] *= 2  # candidate gate: tanh(c) = 2 sigmoid(2c) - 1
-        g.conv4 = c4.to(device)
-        sc = torch.ones(4 * hd, device=device)
-        sc[2 * hd : 3 * hd] = 2
-        # context: conv * sc + (conv bias + gate biases) * sc, fp32 epilogue terms
-        g._sc = sc
-        g._tc = ((conv.bias.float() + torch.cat([c.bias.float() for c in convs])) * sc).contiguous()
-        del g.conv_it, g.conv_ft, g.conv_c_t, g.conv_ot
+        merge_lstm_gates(g, conv)
     e = ub.encoder
     c1 = nn.Conv2d(LOOK, e.convc1.out_channels, 1).to(device)  # the lookup's 4 zero channels get zero weights
     w = torch.zeros_like(c1.weight)

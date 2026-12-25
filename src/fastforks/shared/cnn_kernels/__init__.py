@@ -43,6 +43,7 @@ CL = torch.channels_last
 # `conv_ops`' activation codes
 ACT = {"none": 0, "relu": 1, "relu6": 2, "silu": 3, "gelu": 5, "gelu_tanh": 6, "sigmoid": 9, "tanh": 10}
 ACT |= {"leaky02": 7, "leaky": 8}  # LeakyReLU(0.2) and torch's default slope 0.01
+ACT |= {"mish": conv_ops.MISH}
 CONVS = (nn.Conv2d, nn.Conv3d, nn.ConvTranspose2d, nn.ConvTranspose3d)
 BATCH_NORMS = (nn.BatchNorm2d, nn.BatchNorm3d)
 _ACT_MODULES = {
@@ -137,9 +138,12 @@ def conv_ep(  # noqa: PLR0913 - conv module, input and the epilogue terms
         return halo_conv.conv3(x, m.weight, t, r, act)
     fused = getattr(m, "_fused", False)
     b, t = (m.bias, None) if (fused or deconv is not None) and s is None and t is m._bias32 else (None, t)  # noqa: SLF001
+    mish = act == ACT["mish"]  # a second pass behind a transposed or a depthwise conv
     if deconv is not None:
         s, t = (None if v is None else v[:k] for v in (s, t))
-        y = _put(deconv(x, b, r, act, scale=s, shift=t, after=after, out=out), k, None, None, copy)
+        y = deconv(x, b, r, 0 if mish else act, scale=s, shift=t, after=after, out=out)
+        y = conv_ops.epilogue(y, act=act, after=after, out=y) if mish else y
+        y = _put(y, k, None, None, copy)
     elif fused:
         at = {"padding": m.padding, "stride": m.stride, "dilation": m.dilation}
         put = {"out": out, "copy": copy}
@@ -148,7 +152,7 @@ def conv_ep(  # noqa: PLR0913 - conv module, input and the epilogue terms
         y = conv_ops.conv_fused(_pad_in(m, x), m.weight, b, r, act=act, scale=s, shift=t, after=after, **at, **put)
     else:
         if (taps := getattr(m, "_taps", None)) is not None:
-            code, act = (act, 0) if r is None else (0, act)
+            code, act = (act, 0) if r is None and not mish else (0, act)
             s, t = (None if v is None else v[: m.out_channels] for v in (s, t))
             y = conv_ops.dwconv(x, taps, None, m.stride, m.padding, code, m.dilation, scale=s, shift=t)
             s = t = None
@@ -291,6 +295,8 @@ def act_code(m: Patched) -> int | None:
         return {0.2: ACT["leaky02"], 0.01: ACT["leaky"]}.get(m.negative_slope)
     if isinstance(m, nn.GELU):  # `InplaceGELU` too
         return ACT["gelu"] if m.approximate == "none" else ACT["gelu_tanh"]
+    if isinstance(m, nn.Mish):
+        return ACT["mish"]
     return _ACT_MODULES.get(base_type(m))
 
 
@@ -299,10 +305,11 @@ def _plain_instance_norm(m: Patched) -> bool:
 
 
 def patch_norms(model: Patched) -> None:
-    """Standalone BatchNorm (incl. timm's BatchNormAct2d) and InstanceNorm2d (no affine) as layout-preserving kernels.
+    """BatchNorm and InstanceNorm2d (no affine) as layout-preserving kernels, timm's BatchNormAct2d in its conv's.
 
     A BatchNorm whose `_s` is already set keeps it (the caller fused it). Call while the model is fp32.
     """
+    _fuse_norm_acts(model)
     for m in model.modules():
         if isinstance(m, BATCH_NORMS):
             if not hasattr(m, "_s"):
@@ -313,6 +320,34 @@ def patch_norms(model: Patched) -> None:
             override(m, _bn_forward)
         elif _plain_instance_norm(m):
             override(m, _instance_norm_forward)  # torch's returns NCHW for an NHWC input
+
+
+def _fuse_norm_acts(model: Patched) -> None:
+    """Timm's `conv, BatchNormAct2d` neighbours as one `FusedConvBN`; a skip behind the last one joins its epilogue."""
+    for m in list(model.modules()):
+        for (name, conv), (bn_name, bn) in itertools.pairwise(list(m.named_children())):
+            timm = isinstance(bn, nn.BatchNorm2d) and hasattr(bn, "act")
+            if not timm or base_type(conv) not in CONVS or conv.padding_mode != "zeros":
+                continue
+            if (code := act_code(bn.act)) is not None:
+                m._modules[name], m._modules[bn_name] = FusedConvBN(conv, bn, code), nn.Identity()  # noqa: SLF001
+        if getattr(m, "has_skip", False):
+            *_, last = _steps(m)
+            if isinstance(last, FusedConvBN) and not last.act:
+                override(m, _skip_forward)
+
+
+def _steps(m: nn.Module) -> list[nn.Module]:
+    return [c for c in m.children() if not isinstance(c, nn.Identity)]
+
+
+def _skip_forward(self: Patched, x: torch.Tensor) -> torch.Tensor:
+    """A timm block, whose children run in order: `last(...first(x)) + x`."""
+    *head, last = _steps(self)
+    y = x
+    for m in head:
+        y = m(y)
+    return conv_ep(last.conv, y, last.s, last.t, r=x)
 
 
 # ------------------------------------------------------------------------------------------------ padding
@@ -445,9 +480,9 @@ def fuse_sequentials(model: Patched) -> int:
     """Replace `conv -> BatchNorm [-> activation]` runs inside every `nn.Sequential` by `FusedConvBN`.
 
     The BN and activation slots become `nn.Identity` (indices and state-dict keys of the conv are unchanged). Only
-    plain BatchNorm modules fuse (BatchNormAct has its own activation). Inner Sequentials go first, so a ReLU / ReLU6
+    plain BatchNorm modules fuse (BatchNormAct2d: `patch_norms`). Inner Sequentials go first, so a ReLU, ReLU6 or Mish
     right after a nested `Sequential(conv, BN)` (upstream's `Sequential(convbn_3d(...), nn.ReLU())`) joins its
-    epilogue too: exact, both commute with the fp16 rounding. Returns the number of fused runs.
+    epilogue too: exact for the first two, which commute with the fp16 rounding. Returns the number of fused runs.
     """
     n = 0
     for seq in reversed([m for m in model.modules() if isinstance(m, nn.Sequential)]):
@@ -493,12 +528,14 @@ def fuse_acts(model: Patched) -> None:
 
 
 def _join_act(m: nn.Module, nxt: nn.Module | None) -> bool:
-    """Make a ReLU / ReLU6 `nxt` the activation of `m`, a nested Sequential whose output is a plain `FusedConvBN`."""
+    """Make a ReLU, ReLU6 or Mish `nxt` the activation of `m`, a nested Sequential that ends in a `FusedConvBN`."""
     last: nn.Module | None = m
     while isinstance(last, nn.Sequential):
         last = next((c for c in reversed(last) if not isinstance(c, nn.Identity)), None)
     code = None if nxt is None else act_code(nxt)
-    if m is last or not isinstance(last, FusedConvBN) or last.act or code not in {ACT["relu"], ACT["relu6"]}:
+    if code not in {ACT["relu"], ACT["relu6"], ACT["mish"]}:
+        return False
+    if m is last or not isinstance(last, FusedConvBN) or last.act:
         return False
     last.act = code
     return True
@@ -527,6 +564,12 @@ def conv_residual(seq: nn.Module, x: torch.Tensor, r: torch.Tensor | None, act: 
     for m in head:
         x = m(x)
     return conv_ep(last.conv, x, last.s, last.t, act, r=r)
+
+
+def basic_block(m: Patched, x: torch.Tensor) -> torch.Tensor:
+    """The forward of PSMNet's 2-D `BasicBlock` (`conv1`, `conv2`, `downsample`), the skip in `conv2`'s epilogue."""
+    y = m.conv1(x)
+    return conv_residual(m.conv2, y, x if m.downsample is None else m.downsample(x))
 
 
 def stereo_hourglass(hg: Patched, x: torch.Tensor) -> torch.Tensor:

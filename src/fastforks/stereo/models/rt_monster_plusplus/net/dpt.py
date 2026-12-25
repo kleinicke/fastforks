@@ -9,8 +9,17 @@ import torch.nn.functional as F
 from fastforks.shared.depth_anything_v2 import FeatureFusionBlock, _make_scratch
 
 
+class _Fusion(FeatureFusionBlock):
+    """The fusion block without its resize: this decoder only ever asks for the size the map already has."""
+
+    def forward(self, x, skip=None):
+        if skip is not None:
+            x = self.skip_add.add(x, self.resConfUnit1(skip))
+        return self.out_conv(self.resConfUnit2(x))
+
+
 def _make_fusion_block(features, use_bn, size=None):
-    return FeatureFusionBlock(
+    return _Fusion(
         features,
         nn.ReLU(False),
         deconv=False,
@@ -133,13 +142,13 @@ class DPTHead_decoder(nn.Module):
         # path_2 = self.scratch.refinenet2(path_3, layer_2_rn, size=layer_1_rn.shape[2:])
         # path_1 = self.scratch.refinenet1(path_2, layer_1_rn)
 
-        path_4 = self.scratch.refinenet4(layer_4_rn, size=layer_4_rn.shape[2:])
+        path_4 = self.scratch.refinenet4(layer_4_rn)
         up_path_4 = F.interpolate(path_4, size=layer_3_rn.shape[2:], mode='bilinear', align_corners=True)  
-        path_3 = self.scratch.refinenet3(up_path_4, layer_3_rn, size=layer_3_rn.shape[2:])
+        path_3 = self.scratch.refinenet3(up_path_4, layer_3_rn)
         up_path_3 = F.interpolate(path_3, size=layer_2_rn.shape[2:], mode='bilinear', align_corners=True)
-        path_2 = self.scratch.refinenet2(up_path_3, layer_2_rn, size=layer_2_rn.shape[2:])
+        path_2 = self.scratch.refinenet2(up_path_3, layer_2_rn)
         up_path_2 = F.interpolate(path_2, size=layer_1_rn.shape[2:], mode='bilinear', align_corners=True)
-        path_1 = self.scratch.refinenet1(up_path_2, layer_1_rn, size=layer_1_rn.shape[2:])
+        path_1 = self.scratch.refinenet1(up_path_2, layer_1_rn)
 
         return path_1, path_2, path_3, path_4
 

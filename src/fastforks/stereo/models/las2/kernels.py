@@ -106,8 +106,9 @@ def prepare_update(block: Patched) -> None:
     takes its input as `[h, x]` instead of upstream's `[x, h]`, the order of the q convs' `[r * h, x]`: one buffer.
     The mask head's 0.25 scale moves into its last conv (0.25 * relu(y) = relu(0.25 * y)).
     """
-    from fastforks.shared.cnn_kernels.igev import merge_gru_zr  # noqa: PLC0415 - optional kernel dependency
+    from fastforks.shared.cnn_kernels.igev import merge_gru_zr, prepare_lookup_conv  # noqa: PLC0415 - as below
 
+    prepare_lookup_conv(block.encoder.convc1)
     g, last = block.gru04, block.mask[2]
     merge_gru_zr(g.small_gru, g.large_gru)
     w, n = g.conv1[0].weight, g.small_gru.convq.out_channels

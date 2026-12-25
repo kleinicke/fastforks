@@ -23,9 +23,9 @@ pad = { multiple = 32, mode = "centre", fill = "replicate" }
 
 [params]
 encoder = "vits"  # DINOv2 encoder of the Depth Anything V2 branch
-max_disp = 192  # cost-volume depth at full resolution (the 1/16 volume has max_disp / 16 bins)
 
 [options]
+max_disp = { default = 192, choices = [192, 224, 256, 288, 320, 352, 384, 416] }  # cost-volume depth in pixels of the input: closer objects come out wrong. The networks were trained on 192 (the 1/16 volume has max_disp / 16 bins)
 cuda_graphs = { default = true, effect = "speed" }  # kernels: replay a CUDA graph for small repeated shapes (false: eager, no extra memory)
 
 [modes.portable]

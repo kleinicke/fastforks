@@ -46,8 +46,8 @@ def test_cost_volume_matches_loops(shape: tuple[int, int, int, int], d: int, gro
 
 
 @pytest.mark.gpu
-def test_projection_grid_stride() -> None:
-    """Use multiple grid passes and a partial last warp group, with identical half rounding."""
+def test_disparity_transformer_kernels() -> None:
+    """tao_qkv and tao_post against the layer's formula in fp32, on a grid of several passes with a partial last one."""
     from fastforks.kernels import cfs  # noqa: PLC0415 - CUDA only
 
     if not torch.cuda.is_available():
@@ -55,19 +55,22 @@ def test_projection_grid_stride() -> None:
     device = torch.device("cuda", torch.cuda.current_device())
     kernel = cfs.load(device)
     torch.manual_seed(93)
-    length = 37
+    c, length = 28, 37
     tokens = 257 * length
-    x = torch.randn(tokens, 28, device=device, dtype=torch.float16)
-    weight = torch.randn(3, 28, 28, device=device) * 0.1
-    bias = torch.randn(3, 28, device=device)
-    post = torch.randn(3 * 28 * 28 + 7 * 28, device=device) * 0.1
+    x = torch.randn(tokens, c, device=device, dtype=torch.float16)
+    w, b = torch.randn(3, c, c, device=device) * 0.1, torch.randn(3, c, device=device)
+    grid = ((31, 1, 1), (128, 1, 1))
 
-    def project(blocks: int) -> tuple[torch.Tensor, torch.Tensor]:
-        grid = ((blocks, 1, 1), (128, 1, 1))
-        qkv = torch.zeros(3, tokens, 32, device=device, dtype=x.dtype)
-        kernel.launch("tao_qkv", *grid, x, tokens, length, weight, bias, qkv[0], qkv[1], qkv[2])
-        y = x.clone()
-        kernel.launch("tao_post", *grid, qkv[2], y, tokens, length, post)
-        return qkv, y
+    qkv = torch.empty(3, 257, 4, length, 8, device=device, dtype=x.dtype)
+    kernel.launch("tao_qkv", *grid, x, tokens, *qkv, *torch.cat([w.flatten(), b.flatten()]).tolist())
+    want = torch.einsum("mjc,tc->mtj", w, x.float()) + b[:, None]
+    assert not qkv[..., 7].any()
+    torch.testing.assert_close(qkv[..., :7].reshape(3, tokens, c).float(), want, rtol=2e-3, atol=2e-3)
 
-    torch.testing.assert_close(project(31), project((tokens + 3) // 4), rtol=0, atol=0)
+    o = torch.randn(257, length, 4, 8, device=device, dtype=x.dtype)
+    g, n = 1 + 0.1 * torch.randn(2, c, device=device), 0.1 * torch.randn(2, c, device=device)
+    post = (w[0], b[0], g[0], n[0], w[1], b[1], w[2], b[2], g[1], n[1])
+    y = F.layer_norm(x + o.transpose(1, 2)[..., :7].reshape(tokens, c).float() @ w[0].T + b[0], (c,), g[0], n[0])
+    y = F.layer_norm(y + F.gelu(y @ w[1].T + b[1]) @ w[2].T + b[2], (c,), g[1], n[1])
+    kernel.launch("tao_post", *grid, o, x, tokens, length, *torch.cat([p.flatten() for p in post]).tolist())
+    torch.testing.assert_close(x.float(), y, rtol=5e-3, atol=5e-3)

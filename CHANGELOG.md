@@ -40,6 +40,12 @@
 - `zero_shot` with more than 1024 labels encodes them once, not for every image.
 - `export_onnx` and `export_tensorrt`: `batch=(1, 16)` exports a range of batch sizes (classification, features,
   detection). `export_tensorrt` warns when an engine's values differ from PyTorch's.
+- `stereo`: option `max_disp` (up to 416 pixels) for Fast-FoundationStereo, C-FoundationStereo, MonSter, RT-MonSter++ and
+  MoCha-Stereo, which are built for 192. It helps with close objects: Middlebury half size, bad-2 of
+  `fast-foundationstereo` 4.8 -> 2.2 %, at 153 instead of 100 ms and twice the memory. The default stays.
+- `stereo` on Linux, 994x1482, RTX 5060 Ti: `las2-h` 40 -> 34 ms and 826 -> 582 MB, `c-foundationstereo-s` 1085 -> 930 ms,
+  `gwcnet-gc-sceneflow` 99 -> 83 ms and 1549 -> 1235 MB, `cfnet-sceneflow` 107 -> 92 ms and 959 -> 805 MB, Fast-ACVNet+ 23 ->
+  20 ms; 1 to 6 % faster: the IGEV, MoCha, MonSter and GREAT networks, DLNR, PSMNet and Fast-FoundationStereo.
 - Removed the 0.1.1 names that warned until 2026-12-15:
   - `load(model, options={...})`: pass options as keywords, `load(model, iters=16)`; `load(..., labels=)` is
     `class_names=`.

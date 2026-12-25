@@ -28,6 +28,24 @@ def test_nested_relu_joins_the_epilogue() -> None:
     assert third.act == 0
 
 
+def test_nested_mish_joins_the_epilogue() -> None:
+    net = nn.Sequential(_convbn(), nn.Mish())
+    assert cnn_kernels.fuse_sequentials(net) == 1
+    assert net[0][0].act == ACT["mish"]
+    assert isinstance(net[1], nn.Identity)
+
+
+def test_timm_block_becomes_convs_with_its_norms_and_skip() -> None:
+    """An inverted residual (conv, BatchNormAct2d pairs, a skip) has no norm and no add of its own any more."""
+    blocks = pytest.importorskip("timm.models._efficientnet_blocks")
+    block = blocks.InvertedResidual(8, 8, exp_ratio=2.0, act_layer=nn.SiLU).eval()
+    cnn_kernels.patch_norms(block)
+    fused = [m for m in block.modules() if isinstance(m, FusedConvBN)]
+    assert [m.act for m in fused] == [ACT["silu"], ACT["silu"], 0]
+    assert not any(isinstance(m, nn.BatchNorm2d) for m in block.modules())
+    assert block.forward.__func__ is cnn_kernels._skip_forward
+
+
 def test_flat_run_keeps_its_activation() -> None:
     net = nn.Sequential(nn.Conv2d(4, 4, 3, padding=1), nn.BatchNorm2d(4), nn.ReLU6(), nn.ReLU())
     assert cnn_kernels.fuse_sequentials(net) == 1

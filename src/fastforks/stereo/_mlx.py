@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 
     from fastforks.stereo._runner import Context
 
-__all__ = ["MlxStereo", "twin_context"]
+__all__ = ["MlxStereo", "layout_tag", "twin_context"]
 
 
 def twin_context(ctx: Context) -> Context:
@@ -27,6 +27,12 @@ def twin_context(ctx: Context) -> Context:
     import torch  # noqa: PLC0415 - a cache miss only
 
     return dataclasses.replace(ctx, dtype="float32", device=torch.device("cpu"))
+
+
+def layout_tag(layout: str, ctx: Context) -> str:
+    """The conversion cache's tag of this load: what it stores depends on the option `max_disp`."""
+    depth = ctx.params.max_disp
+    return layout if depth == ctx.card.options["max_disp"] else f"{layout}-d{depth}"
 
 
 class MlxStereo(Runner):
