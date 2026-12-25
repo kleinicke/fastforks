@@ -658,36 +658,26 @@ class Predictor:
         full: bool,
     ) -> torch.Tensor:
         """Labels of the preprocessed, padded `x`, cut to `keep`; `full`: through the scores resampled to `shape`."""
-        maps = self._accumulate(x, full=full)
-        if maps.dim() == 3:  # noqa: PLR2004 - already labels
-            return maps[tuple(keep)]
-        inner = maps[(slice(None), *keep)]
-        del maps
-        return self._decide_resampled(inner, shape, current, new)
+        if not full:
+            return self._accumulate(x)[tuple(keep)]
+        _, maps, n = next(self._slabs(x, whole=True))
+        return self._decide_resampled(maps[(slice(None), *keep)], n[tuple(keep)], shape, current, new)
 
     def decide(self, logits: torch.Tensor, c0: int = 0, seg: torch.Tensor | None = None) -> torch.Tensor:
         """Labels of logits `[heads, ...]` (argmax; regions: sigmoid > 0.5 in class order, later wins)."""
         regions = self.plan.regions
         if regions is None:
-            dtype = _labels_dtype(self.plan.n_labels)
-            if not (self.cuda_kernels and dtype == torch.uint8):
-                return logits.argmax(0).to(dtype)
-            from fastforks.kernels import vol_norm  # noqa: PLC0415 - kernels mode only
-
-            labels, depth = torch.empty(logits.shape[1:], dtype=dtype, device=logits.device), logits.shape[1]
-            vol_norm.resize_labels_(
-                labels, logits, None, first_src_z=0, first_out_z=0, src_depth=depth, dst_depth=depth
-            )
-            return labels
+            return logits.argmax(0).to(_labels_dtype(self.plan.n_labels))
         if seg is None:
             seg = torch.zeros(logits.shape[1:], dtype=_labels_dtype(self.plan.n_labels), device=logits.device)
         for i in range(logits.shape[0]):
             seg[logits[i] > 0] = regions[c0 + i]
         return seg
 
-    def _decide_resampled(
+    def _decide_resampled(  # noqa: PLR0913, PLR0917 - the resampling's geometry
         self,
         maps: torch.Tensor,
+        n: torch.Tensor,
         shape: Sequence[int],
         current: Sequence[float],
         new: Sequence[float],
@@ -695,7 +685,7 @@ class Predictor:
     ) -> torch.Tensor:
         """Labels of the scores resampled (`resampling_fn_probabilities`) to `shape`, a few classes at a time.
 
-        `maps`: the scores, or what `_head` takes.
+        `maps`: the sums of the scores, or of what `_head` takes; `n`: those of the windows' weights.
         """
         fn, kw = self.plan.resample_logits
 
@@ -705,12 +695,13 @@ class Predictor:
         def part(c0: int) -> torch.Tensor:
             nonlocal projected
             if self._head is None:
-                scores = maps[c0 : c0 + chunk].float()
+                scores = maps[c0 : c0 + chunk].float().div_(n)
             else:
+                weight, bias = self._head
                 if c0 % step == 0:
                     del projected  # before the next one
-                    projected = self._project(maps, self._head[c0 : c0 + step])
-                scores = projected[c0 % step :][:chunk].float().div_(maps[-2])
+                    projected = self._project(maps, weight[c0 : c0 + step])
+                scores = projected[c0 % step :][:chunk].float().div_(n).add_(bias[c0 : c0 + chunk].view(-1, 1, 1, 1))
             return _resample.resample(scores, shape, current, new, fn, kw)
 
         if self.plan.regions is not None:
@@ -743,6 +734,7 @@ class Predictor:
         right = (coords.long() + 1).clamp_max_(src_depth - 1).tolist()
         out = torch.empty(tuple(shape), dtype=torch.uint8, device=x.device)
         previous = previous_norm = None
+        bias = None if self._head is None else self._head[1]
         next_row = 0
         for padded_start, scores, norm in self._scores(x):
             start = max(padded_start, keep[0].start)
@@ -760,6 +752,7 @@ class Predictor:
                     previous,
                     weights,
                     previous_norm,
+                    bias=bias,
                     first_src_z=source_start,
                     first_out_z=next_row,
                     src_depth=src_depth,
@@ -796,23 +789,20 @@ class Predictor:
         )
 
     @cached_property
-    def _head(self) -> torch.Tensor | None:
-        """Weight of the 1x1x1 convolution still to run on the sums over the windows; `None`: these are the scores.
+    def _head(self) -> tuple[torch.Tensor, torch.Tensor] | None:
+        """Weight and bias of the layer still to run on the sums over the windows; `None`: these are the scores.
 
         The networks end in a linear layer, so it can as well run once per voxel on the summed decoder features of all
         folds, side by side in the channels (nnU-Net 2.9's feature ring). Only where these are fewer than the classes.
-        Two channels follow (the kernel adds pairs): the sums of the windows' weights, whose weight here is the bias, so
-        there is no division and one rounding, and an empty one.
         """
         heads = [net.head for net in self.nets if isinstance(net, UNet)]
         if len(heads) < max(1, len(self.nets)) or sum(h.in_channels for h in heads) >= self.plan.n_outputs:
             return None
-        bias = torch.stack([cast("torch.Tensor", h.bias) for h in heads]).sum(0)
-        last = torch.stack([bias, torch.zeros_like(bias)], 1).view(-1, 2, 1, 1, 1)
-        return torch.cat([*(h.weight for h in heads), last], 1)
+        bias = torch.stack([cast("torch.Tensor", h.bias).float() for h in heads]).sum(0)
+        return torch.cat([h.weight for h in heads], 1), bias
 
     def _project(self, maps: torch.Tensor, weight: torch.Tensor) -> torch.Tensor:
-        """The scores of `maps` `[channels, depth, H, W]` with `_head`'s `weight`, still to be divided by `maps[-2]`."""
+        """The scores of `maps` `[channels, depth, H, W]` without the bias, which float16 would round a second time."""
         if self.cuda_kernels:
             from fastforks.kernels import cudnn_hacc  # noqa: PLC0415 - kernels mode only
 
@@ -821,22 +811,39 @@ class Predictor:
             return cudnn_hacc.conv_half_acc(planes, w, None, (0, 0), (1, 1), exact=True).transpose(0, 1)
         return F.conv3d(maps[None].to(weight.dtype), weight)[0]
 
-    def _accumulate(self, x: torch.Tensor, *, full: bool) -> torch.Tensor:
-        """Labels `[D, H, W]` of the padded data; `full`: the volume's scores `[C, D, H, W]`, or the maps `_head` takes.
+    def _accumulate(self, x: torch.Tensor) -> torch.Tensor:
+        """Labels `[D, H, W]` of the padded data.
 
         The rounding is nnU-Net's: float16 sums and weights, also on the CPU (a volume's corners have weights near
         float16's smallest). The scores are the sum over the folds: no label changes with their scale.
         """
-        if full:
-            _, maps, n = next(self._slabs(x, whole=True))
-            return maps.div_(n) if self._head is None else maps
         labels = torch.empty(x.shape[1:], dtype=_labels_dtype(self.plan.n_labels), device=x.device)
-        for start, scores, _ in self._scores(x):
-            labels[start : start + scores.shape[1]] = self.decide(scores)
+        bias = None if self._head is None else self._head[1]
+        for start, scores, n in self._scores(x):
+            depth = scores.shape[1]
+            out = labels[start : start + depth]
+            if self.cuda_kernels and self.plan.regions is None and labels.dtype == torch.uint8:
+                from fastforks.kernels import vol_norm  # noqa: PLC0415 - kernels mode only
+
+                vol_norm.resize_labels_(
+                    out,
+                    scores,
+                    None,
+                    None if bias is None else n,
+                    bias=bias,
+                    first_src_z=0,
+                    first_out_z=0,
+                    src_depth=depth,
+                    dst_depth=depth,
+                )
+            elif bias is None:
+                out.copy_(self.decide(scores))
+            else:
+                out.copy_(self.decide(scores.float().add_(bias.view(-1, 1, 1, 1) * n)))
         return labels
 
     def _scores(self, x: torch.Tensor) -> Iterator[tuple[int, torch.Tensor, torch.Tensor]]:
-        """Yield the start and the scores of finished planes, and the weights they are still to be divided by."""
+        """Yield the start, the scores of finished planes (without `_head`'s bias) and the weights to divide them by."""
         if self._head is None:
             yield from self._slabs(x)
             return
@@ -844,7 +851,7 @@ class Predictor:
         for start, maps, n in self._slabs(x):
             for k in range(0, maps.shape[1], planes):
                 tile = slice(k, k + planes)
-                yield start + k, self._project(maps[:, tile], self._head), n[tile].contiguous()
+                yield start + k, self._project(maps[:, tile], self._head[0]), n[tile]
 
     def _slabs(self, x: torch.Tensor, *, whole: bool = False) -> Iterator[tuple[int, torch.Tensor, torch.Tensor]]:
         """Yield the start, the weighted sums over the windows and the sums of the weights of finished planes.
@@ -860,12 +867,12 @@ class Predictor:
         depth = p.patch_size[0]
         if whole:
             rows, depth = [list(itertools.chain(*rows))], d
-        channels = p.n_outputs if self._head is None else self._head.shape[1]
+        channels = p.n_outputs if self._head is None else self._head[0].shape[1]
         # The windows' layout: adding them reads and writes adjacent channels together.
         layout = torch.channels_last_3d if self.channels_last else torch.contiguous_format
         size, dtype = (1, channels, depth, h, w), self._gauss.dtype
         acc = torch.empty(size, dtype=dtype, device=x.device, memory_format=layout).zero_()[0]
-        n = torch.zeros((depth, h, w), dtype=dtype, device=x.device) if self._head is None else acc[-2]
+        n = torch.zeros((depth, h, w), dtype=dtype, device=x.device)
         for row, end in zip(rows, [*(r[0][0] for r in rows[1:]), d], strict=True):
             self._sweep(x, acc, n, row)
             start = row[0][0]
@@ -916,7 +923,7 @@ class Predictor:
                 return [([net.features], lambda out, y, weights: vol_norm.head_accumulate_(out, y, head, weights), acc)]
         if self._head is None:
             return [(self.nets, add, acc)]  # the folds' sum first: every addition to the large sums rounds
-        size = (acc.shape[0] - 2) // len(self.nets)
+        size = acc.shape[0] // len(self.nets)
         nets = cast("Sequence[UNet]", self.nets)
         return [([net.features], add, acc[i * size : (i + 1) * size]) for i, net in enumerate(nets)]
 

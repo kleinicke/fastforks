@@ -226,6 +226,12 @@ def _on_scores(pred: _nnunet.Predictor) -> _nnunet.Predictor:
     return out
 
 
+def _volume_scores(pred: _nnunet.Predictor, x: torch.Tensor) -> torch.Tensor:
+    """The scores of the whole volume, summed over the folds, in float32."""
+    _, scores, n = next(_on_scores(pred)._slabs(x, whole=True))
+    return scores.float() / n
+
+
 def _export(root: Path, dataset: dict = _DATASET) -> Path:
     """A tiny nnU-Net v2 export of two folds: `<root>/Dataset001_Tiny/nnUNetTrainer__nnUNetPlans__3d_fullres/`."""
     d = root / "Dataset001_Tiny" / "nnUNetTrainer__nnUNetPlans__3d_fullres"
@@ -297,14 +303,14 @@ def test_sliding_window_slabs_equal_full_logits() -> None:
     pred = _predictor(3, 2, step=0.5, batch=3)
     x = torch.randn(1, 37, 21, 16)
     with torch.no_grad():
-        _, full, _ = next(pred._slabs(x, whole=True))  # not divided by the weights: that rounds a few to ties
-        labels = pred._accumulate(x, full=False)
-        one = pred._accumulate(x[:, :16, :16], full=True)
+        _, full, _ = next(pred._slabs(x, whole=True))
+        labels = pred._accumulate(x)
+        one = _volume_scores(pred, x[:, :16, :16])
         direct = pred.nets[0](x[None, :, :16, :16])[0] + pred.nets[1](x[None, :, :16, :16])[0]
     assert torch.equal(labels, full.argmax(0).to(labels.dtype))
     inner = (slice(None), *(slice(3, -3),) * 3)  # weights cancel (float16 logits); not near the corners, whose
     # float16 weights are near the smallest subnormal (nnU-Net's rounding, kept)
-    torch.testing.assert_close(one.float()[inner], direct[inner], rtol=2e-3, atol=2e-3)
+    torch.testing.assert_close(one[inner], direct[inner], rtol=2e-3, atol=2e-3)
 
 
 @pytest.mark.parametrize("folds", [1, 2])
@@ -312,17 +318,18 @@ def test_sums_of_features_give_the_scores_of_the_volume(monkeypatch: pytest.Monk
     """20 classes, 8 features per fold: the heads run once on the features summed over the windows, tile by tile."""
     pred = _predictor(20, folds, step=0.5, batch=2, mirror_axes=(0, 2))
     assert pred._head is not None
-    assert pred._head.shape == (20, 8 * folds + 2, 1, 1, 1)  # the features, the windows' weights, empty
+    assert pred._head[0].shape == (20, 8 * folds, 1, 1, 1)
     assert _predictor(8 * folds, folds)._head is None  # not fewer than the classes
     monkeypatch.setattr(_nnunet, "_HEAD_TILE_BYTES", 5 * 2 * 20 * 21 * 16)
     x = torch.randn(1, 37, 21, 16)
     with torch.no_grad():
-        want = _on_scores(pred)._accumulate(x, full=True).float()
-        labels = pred._accumulate(x, full=False)
-        maps = pred._accumulate(x, full=True)
-        got = pred._project(maps, pred._head) / maps[-2]
-        resampled = pred._decide_resampled(maps, (29, 25, 19), (1.0,) * 3, (1.2,) * 3)
-        expected = _on_scores(pred)._decide_resampled(want, (29, 25, 19), (1.0,) * 3, (1.2,) * 3)
+        want = _volume_scores(pred, x)
+        labels = pred._accumulate(x)
+        _, maps, n = next(pred._slabs(x, whole=True))
+        got = pred._project(maps, pred._head[0]) / n + pred._head[1].view(-1, 1, 1, 1)
+        grids = (29, 25, 19), (1.0,) * 3, (1.2,) * 3
+        resampled = pred._decide_resampled(maps, n, *grids)
+        expected = _on_scores(pred)._decide_resampled(want, torch.ones(()), *grids)
     inner = (slice(None), *(slice(3, -3),) * 3)  # away from the corners with float16's smallest weights
     torch.testing.assert_close(got[inner], want[inner], rtol=2e-3, atol=4e-3)
     assert (labels == want.argmax(0)).float().mean() > 0.99
@@ -341,7 +348,7 @@ def test_resampled_labels_keep_first_tie_and_compact_dtype(heads: int) -> None:
     source, target = (1.5, 1.5, 1.5), (1.0, 1.0, 1.0)
     fn, kw = plan.resample_logits
     expected = _resample.resample(logits, shape, source, target, fn, kw).argmax(0)
-    got = predictor._decide_resampled(logits.half(), shape, source, target)
+    got = predictor._decide_resampled(logits.half(), torch.ones(()), shape, source, target)
     assert torch.equal(got.long(), expected)
     assert got.dtype == (torch.uint8 if heads < 256 else torch.int16)
 
@@ -451,6 +458,11 @@ def test_label_resize_matches_torch(channels: int, source: tuple[int, int, int],
     norm = torch.randint(-3, 4, (d, h + 1, w + 1), device="cuda", generator=gen).float().exp2().half()[:, 1:, 1:]
     vol_norm.resize_labels_(got, scores * norm, None, norm, **grid)
     assert torch.equal(got.long(), want)
+    bias = torch.randn(channels, device="cuda", generator=gen)
+    vol_norm.resize_labels_(got, scores * norm, None, norm, bias=bias, **grid)
+    biased = F.interpolate(scores[None].float(), size=size, mode="trilinear", align_corners=False)[0]
+    biased += bias.view(-1, 1, 1, 1)
+    assert (biased.gather(0, got.long()[None])[0] >= biased.max(0).values - 1e-5).all()
 
 
 @pytest.mark.gpu
@@ -489,8 +501,8 @@ def test_streamed_labels_match_whole_volume(monkeypatch: pytest.MonkeyPatch, fn:
     keep = (slice(1, 38), slice(0, 23), slice(0, 16))
     spacing = (1.0, 1.0, 1.0)
     with torch.inference_mode():
-        want = _on_scores(pred)._accumulate(x, full=True)
-        labels = pred._accumulate(x, full=False)
+        want = _volume_scores(pred, x)
+        labels = pred._accumulate(x)
         streamed = pred._stream_resampled(x, keep, (53, 23, 19))
         whole = _on_scores(pred)._segment(x, keep, (53, 23, 19), spacing, spacing, full=True)
     assert (labels == want.argmax(0)).float().mean() > 0.99
