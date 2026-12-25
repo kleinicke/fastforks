@@ -18,7 +18,7 @@ from fastforks._core.checkpoint import Inert
 from fastforks._core.instances import bounded_binary_masks
 from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
-from fastforks.detection._runner import Forward, Runner, joined, sizes, split_kept
+from fastforks.detection._runner import Forward, Runner, joined, list_graphs, sizes, split_kept
 from fastforks.kernels import rfdetr_input, sam3_fpn
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
@@ -233,7 +233,7 @@ class Kernels(Portable):
         # The authors offer this fixed-shape inference path and spatial-tensor cache for graph capture.
         prepare_graph(self.net)
         # Seg: the network; box models: network and PostProcess (`_top`), which take the size as a graph input
-        self.graphs = GraphCache(self.net if ctx.params.segmentation_head else self._top)  # one image + one batch
+        self.graphs = list_graphs(GraphCache)(self.net if ctx.params.segmentation_head else self._top)
         self._borrow_seg_masks = (
             ctx.params.segmentation_head
             and ctx.device.type == "cuda"

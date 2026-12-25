@@ -22,7 +22,7 @@ from fastforks._core.preprocess import resize_levels
 from fastforks._core.upload import device_tensor
 from fastforks._optimize.conv_ops import GELU, SILU, linear
 from fastforks.detection._rtdetr import SizeTable
-from fastforks.detection._runner import Forward, Runner, joined, sizes, split_kept
+from fastforks.detection._runner import Forward, Runner, joined, list_graphs, sizes, split_kept
 from fastforks.kernels import cudnn_hacc
 from fastforks.shared import mlx_wrap
 from fastforks.shared.bn_fold import fuse_conv_bn
@@ -254,9 +254,9 @@ class Kernels(Portable):
                 override(m, _c2f_layer)
         use_fast_sampling(self.net, _sampling)
         self.graphs = None
-        if ctx.params.cuda_graphs:  # one image + one batch
+        if ctx.params.cuda_graphs:
             after = cudnn_hacc.capture_after()
-            self.graphs = GraphCache(self._eager, graphs=2, capture_after=after, capture_warmup=False)
+            self.graphs = list_graphs(GraphCache)(self._eager, capture_after=after, capture_warmup=False)
 
     def _eager(self, x: torch.Tensor) -> tuple[torch.Tensor, ...]:
         """Normalisation, network and top-k selection of `square`'s `x`, the graph's forward.

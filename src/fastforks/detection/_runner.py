@@ -38,10 +38,13 @@ if TYPE_CHECKING:
     import torch
 
     from fastforks._core.runner import Forward
+    from fastforks.shared.cuda_graphs import GraphCache
 else:
     torch = lazy("torch")
 
-__all__ = ["Context", "Forward", "NoParams", "Runner", "joined", "rank_kept", "sizes", "split_kept"]
+__all__ = ["Context", "Forward", "NoParams", "Runner", "joined", "list_graphs", "rank_kept", "sizes", "split_kept"]
+
+KERNELS_LIST = 4  # images of a list per network call in kernels mode
 
 
 def __getattr__(name: str) -> object:
@@ -87,6 +90,20 @@ class Runner(core.Runner):
         Runners with `lists` also take a list of images `[1, 3, H, W]` of different sizes.
         """
         return [self(x, score_threshold) for x in (images if isinstance(images, list) else images.split(1))]
+
+
+def list_graphs(cache: type[GraphCache]) -> type[GraphCache]:
+    """`cache` for a network that gets single images and lists of `KERNELS_LIST` in turn.
+
+    There a larger input frees the graphs of smaller ones and starts counting its calls again: neither the list nor
+    the single images left over would ever keep a graph.
+    """
+
+    class Graphs(cache):  # ty: ignore[unsupported-base]
+        def _much_larger(self, x: torch.Tensor) -> bool:
+            return x.shape[0] > KERNELS_LIST and super()._much_larger(x)
+
+    return Graphs
 
 
 def joined(images: torch.Tensor | list[torch.Tensor], fit: Callable[[torch.Tensor], torch.Tensor]) -> torch.Tensor:

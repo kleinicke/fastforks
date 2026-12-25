@@ -22,6 +22,7 @@ from fastforks._core.labels import label_set
 from fastforks._core.lazy import lazy
 from fastforks._core.model import Backend
 from fastforks._core.outputs import short_repr
+from fastforks.detection._runner import KERNELS_LIST
 from fastforks.detection._video import names_list
 
 if TYPE_CHECKING:
@@ -38,9 +39,9 @@ else:
 __all__ = ["Backend", "DetectionModel", "DetectionResult", "list_models", "load", "model_card"]
 
 TASK = "detection"
-# Images of a list, or tiles, per network call on CUDA (fewest, most); on the CPU one is faster. Kernels: always 4,
-# their CUDA graphs replay one batch size besides single images.
-_AT_ONCE = {"portable": (2, 8), "kernels": (4, 4)}
+# Images of a list, or tiles, per network call on CUDA (fewest, most); on the CPU one is faster. Kernels: always the
+# same number, their CUDA graphs replay one batch size besides single images.
+_AT_ONCE = {"portable": (2, 8), "kernels": (KERNELS_LIST, KERNELS_LIST)}
 
 
 @dataclass(frozen=True)

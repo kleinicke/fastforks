@@ -19,7 +19,7 @@ from fastforks._core.mlx_cast import keep_float32
 from fastforks._core.upload import device_tensor
 from fastforks.detection._convs import FusedConvs
 from fastforks.detection._rtdetr import ConvBn, RepVgg
-from fastforks.detection._runner import Forward, Runner, joined, sizes, split_kept
+from fastforks.detection._runner import Forward, Runner, joined, list_graphs, sizes, split_kept
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import graph_replay_allowed
 from fastforks.shared.pil_resize import pil_passes, resize_rgb_levels
@@ -146,9 +146,8 @@ class Kernels(Portable):
                 m.cv = cv  # ty: ignore[invalid-assignment]
         self._capture_at = self.cudnn_hacc.capture_after() + 1  # the call of a shape that captures its graph
         self._graphs = (
-            self.GraphCache(
+            list_graphs(self.GraphCache)(
                 self._eager,
-                graphs=2,  # one image + one batch
                 capture_after=self._capture_at - 1,
                 capture_warmup=False,
             )

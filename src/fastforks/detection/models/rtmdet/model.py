@@ -39,7 +39,7 @@ from fastforks._core.upload import device_tensor
 from fastforks._optimize import optimize
 from fastforks.detection._cv2_resize import cv2_linear
 from fastforks.detection._ops import classwise_nms
-from fastforks.detection._runner import Forward, Runner, joined, sizes
+from fastforks.detection._runner import Forward, Runner, joined, list_graphs, sizes
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cspnext import Attention
 from fastforks.shared.cuda_graphs import GraphCache
@@ -178,7 +178,7 @@ class Kernels(Portable):
         """The portable network, then its optimized copy and the graph cache."""
         super().__init__(ctx)
         self.net = optimize(self.net.float(), mode="kernels", device=ctx.device, family="cnn")
-        self.graphs = GraphCache(self._eager, graphs=2) if ctx.params.cuda_graphs else None  # one image + one batch
+        self.graphs = list_graphs(GraphCache)(self._eager) if ctx.params.cuda_graphs else None
         # the resize to the canvas, a graph of its own per input shape: about 40 small launches; images of varying
         # sizes still replay the network graph, which only depends on the batch size
         self.canvases = GraphCache(super().fit_canvas, graphs=2) if ctx.params.cuda_graphs else None

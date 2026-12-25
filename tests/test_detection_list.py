@@ -10,8 +10,9 @@ import pytest
 import torch
 
 from fastforks import Backend, InputError
-from fastforks.detection import DetectionModel, load
-from fastforks.detection._runner import joined, sizes
+from fastforks.detection import DetectionModel, DetectionResult, load
+from fastforks.detection._runner import KERNELS_LIST, joined, list_graphs, sizes
+from fastforks.shared.cuda_graphs import GraphCache
 from synth import image
 
 FIXED = ["yolox-tiny", "rtmdet-tiny-coco", "dfine-n-coco", "rtdetrv2-s-coco", "lw-detr-tiny-coco", "rf-detr-n-coco"]
@@ -95,6 +96,26 @@ def test_lists_fall_back_and_raise_as_single_calls(monkeypatch: pytest.MonkeyPat
         model(_images(2), text=["cat"])
 
 
+def test_only_a_large_batch_counts_as_a_larger_input() -> None:
+    cache = list_graphs(GraphCache)(torch.relu)
+    cache.graphs["one"] = (None, (torch.empty(1, 3, 8, 8),), None)  # ty: ignore[invalid-assignment] - no graph needed
+    assert not cache._much_larger(torch.empty(KERNELS_LIST, 3, 8, 8))
+    assert cache._much_larger(torch.empty(2 * KERNELS_LIST, 3, 8, 8))
+
+
+@pytest.mark.gpu
+@pytest.mark.usefixtures("graph_lifecycle")
+def test_lists_and_single_images_in_turn_both_get_a_graph() -> None:
+    cache = list_graphs(GraphCache)(lambda x: x * 2, capture_after=3)
+    for _ in range(5):
+        for n in (KERNELS_LIST, 1):
+            x = torch.ones(n, 3, 8, 8, device="cuda")
+            out = cache.run(n, x)
+            assert out is None or torch.equal(out, x * 2)
+    assert set(cache.graphs) == {KERNELS_LIST, 1}
+    cache.release()
+
+
 @pytest.mark.model
 @pytest.mark.slow
 @pytest.mark.parametrize("ref", [*FIXED, "rf-detr-seg-n-coco"])
@@ -103,17 +124,22 @@ def test_lists_fall_back_and_raise_as_single_calls(monkeypatch: pytest.MonkeyPat
 def test_a_list_gives_the_results_of_single_calls(ref: str, mode: str) -> None:
     model = load(ref, device="cuda" if mode == "kernels" else "cpu", mode=mode, score_threshold=0.0)
     images = [image(*hw, seed=i) for i, hw in enumerate([(240, 320), (333, 201), (120, 400), (300, 300)])]
-    together = model._detect_list([model._image(x) for x in images], 0.0, {})  # `model(images)` on the CPU: one by one
-    for got, x in zip(together, images, strict=True):
+
+    def many(xs: list[np.ndarray]) -> list[DetectionResult]:
+        return model._detect_list([model._image(x) for x in xs], 0.0, {})  # `model(xs)` on the CPU: one by one
+
+    for i, (got, x) in enumerate(zip(many(images), images, strict=True)):
         want = model(x)
         assert len(got) == len(want)
-        # near-equal scores of these images without objects swap places: more so in float16
-        n, m = 10 if mode == "kernels" else 20, 20
-        tol = {"rtol": 0, "atol": 2e-2 if mode == "kernels" else 1e-3}
-        torch.testing.assert_close(got.scores[:n], want.scores[:n], **tol)
-        near = (got.scores[:n, None] - want.scores[None, :m]).abs() <= tol["atol"]
-        apart = (got.boxes[:n, None] - want.boxes[None, :m]).abs().amax(-1) / max(x.shape[:2])
-        same = near & (got.labels[:n, None] == want.labels[None, :m]) & (apart <= tol["atol"])
+        n = min(20, len(want))  # equal scores can swap their order further down
+        torch.testing.assert_close(got.scores[:n], want.scores[:n], rtol=0, atol=2e-2 if mode == "kernels" else 1e-3)
+        if mode == "kernels":
+            # float16 rounds a batch differently, which moves the boxes of these images without objects: compare with a
+            # batch of the same image
+            want = many([x] * len(images))[i]
+        near = (got.scores[:n, None] - want.scores[None, :n]).abs() <= 1e-3
+        apart = (got.boxes[:n, None] - want.boxes[None, :n]).abs().amax(-1) / max(x.shape[:2])
+        same = near & (got.labels[:n, None] == want.labels[None, :n]) & (apart <= 1e-3)
         assert same.any(1).float().mean() >= 0.9
         if want.masks is not None:
             assert (got.masks[0] != want.masks[0]).float().mean() < 0.02
