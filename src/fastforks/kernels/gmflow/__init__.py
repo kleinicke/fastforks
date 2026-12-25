@@ -1,4 +1,4 @@
-"""Reduce global two-channel flow estimates without writing the softmax matrix; local matching without samples."""
+"""Local matching and propagation without samples, and the residual layer norms of GMFlow's transformer."""
 
 from pathlib import Path
 
@@ -7,7 +7,6 @@ import torch
 from fastforks._core.kernels import cubin_library
 
 SIGNATURES = {
-    "expectation2": "pppiii",
     "local_softmax": "pppiiii",
     "local_propagate": "ppppiiii",
     **{f"add_ln_v{v}": "pppppliiilf" for v in (1, 2, 4)},

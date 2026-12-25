@@ -1,4 +1,4 @@
-"""MemFlow: the card's variants, the network on random weights (batch, odd sizes, export), the kernel lookup."""
+"""MemFlow: the card's variants, the network on random weights (batch, odd sizes, export)."""
 
 from __future__ import annotations
 
@@ -10,8 +10,8 @@ import torch
 from fastforks import flow
 from fastforks._core import registry
 from fastforks._core.bench import synthetic_pair
-from fastforks.flow.models.memflow.model import _kernel_lookup, _pcblock, _prepare_depthwise
-from fastforks.flow.models.memflow.net import CorrBlock, MemFlowNet, PCBlock
+from fastforks.flow.models.memflow.model import _pcblock, _prepare_depthwise
+from fastforks.flow.models.memflow.net import MemFlowNet, PCBlock
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -61,24 +61,6 @@ def test_batch_odd_size_and_export(weights: Path) -> None:
     with torch.inference_mode():
         exported = model.module()(a, b)  # export does what the call does
     torch.testing.assert_close(exported, model(a, b).flow, rtol=0, atol=1e-5)
-
-
-@pytest.mark.gpu
-@pytest.mark.parametrize(("height", "width", "batch"), [(17, 21, 2), (135, 240, 1)])  # odd cells; the 1080p cells
-def test_kernel_lookup_matches_portable(height: int, width: int, batch: int) -> None:
-    """The on-the-fly windows equal upstream's volume lookup (fp32) up to fp16 operands and output rounding."""
-    if not torch.cuda.is_available():
-        pytest.skip("no CUDA")
-    from fastforks.kernels import raft_flow  # noqa: PLC0415
-
-    torch.manual_seed(0)
-    f1, f2 = (torch.randn(batch, 256, height, width, device="cuda").half() for _ in range(2))
-    coords = torch.randn(batch, 2, height, width, device="cuda") * 20  # windows far off and over the border
-    coords += torch.stack(torch.meshgrid(torch.arange(width), torch.arange(height), indexing="xy")).cuda()
-    want = CorrBlock(f1.float(), f2.float())(coords)
-    got = _kernel_lookup(raft_flow.load(torch.device("cuda")), f1, f2)(coords)
-    assert got.shape == want.shape
-    torch.testing.assert_close(got.float(), want, rtol=0, atol=4e-3)  # fp16 pooling and output of |corr| < 8
 
 
 @pytest.mark.gpu

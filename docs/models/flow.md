@@ -181,7 +181,7 @@ Commercial use: yes.
   - `flowseek-t-things`: TartanAir, FlyingChairs (Freiburg), Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa) (TartanAir, FlyingChairs, then FlyingThings3D (part of SceneFlow))
   - `flowseek-t-things-notartan`: FlyingChairs (Freiburg), Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa) (FlyingChairs, then FlyingThings3D (part of SceneFlow))
 - Options: `iters` = 4 (>= 1), `corr` = auto (one of 'auto', 'volume', 'window'; speed only)
-- Kernel libraries: `cudnn_hacc`, `fvm_conv`, `flash_hacc`, `dpt_fused`, `flowseek_corr`, `flow_upsample`, `raft_flow`, `dw_conv`, `torch_ln`, `torch_resize`
+- Kernel libraries: `cudnn_hacc`, `fvm_conv`, `flash_hacc`, `dpt_fused`, `flow_upsample`, `raft_flow`, `dw_conv`, `torch_ln`, `torch_resize`
 - Variants: `flowseek-t`, `flowseek-t-things`, `flowseek-t-things-notartan`
 - Outputs: flow
 - Input size: any H x W >= 128, resized or padded inside the model
@@ -397,7 +397,7 @@ Commercial use: yes.
 - Licence evidence: <https://huggingface.co/Kristen-Z/MegaFlow/blob/b4c5c33800b8fa88e047d2eb70ae74b0feca606d/README.md>
 - Training data: FlyingChairs (Freiburg), TartanAir, Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), MPI Sintel optical flow, KITTI stereo / optical flow 2012 / 2015, HCI HD1K optical flow benchmark (FlyingChairs, FlyingThings3D (part of SceneFlow), TartanAir, then a mix with Sintel, KITTI 2015 and HD1K, as upstream's README lists the training datasets)
 - Options: `iters` = 8 (>= 1)
-- Kernel libraries: `cudnn_hacc`, `fvm_conv`, `raft_flow`, `dpt_fused`, `dw_conv`, `rope_affine`, `torch_ln`, `flash_hacc`, `torch_resize`
+- Kernel libraries: `cudnn_hacc`, `fvm_conv`, `raft_flow`, `gmflow_match`, `dpt_fused`, `dw_conv`, `rope_affine`, `torch_ln`, `flash_hacc`, `torch_resize`
 - Variants: `megaflow`
 - Outputs: flow
 - Input size: any H x W >= 64, padded to a multiple of 8
@@ -634,7 +634,7 @@ Commercial use: yes.
   - `neuflow-v2-sintel`: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), MPI Sintel optical flow, KITTI stereo / optical flow 2012 / 2015, HCI HD1K optical flow benchmark (FlyingThings3D (part of SceneFlow), then upstream's 'sintel' stage: Sintel, KITTI 2015, HD1K and FlyingThings3D)
   - `neuflow-v2-things`: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa) (FlyingThings3D (part of SceneFlow), upstream's 'things' stage)
 - Options: `iters` = 8 (>= 1), `cuda_graphs` = True (speed only)
-- Kernel libraries: `raft_flow`, `flow_upsample` (linux:sm_87), `cudnn_hacc`, `fvm_conv`, `torch_resize`, `flash_hacc`
+- Kernel libraries: `raft_flow`, `gmflow_match`, `cudnn_hacc`, `fvm_conv`, `torch_resize`, `flash_hacc`
 - Variants: `neuflow-v2`, `neuflow-v2-sintel`, `neuflow-v2-things`
 - Outputs: flow
 - Input size: any H x W >= 32, padded to a multiple of 16
@@ -679,7 +679,7 @@ CPU, float32: max |diff| <= 0.0001 vs the original. GPU, float16 (the default), 
 ### Limitations
 
 - Portable at 375 x 1242 runs 15.1 ms vs 12.2 ms for the authors' fp16 lookup (24 % slower, launch-bound; at 1080 x 1920 it is faster, 71.4 vs 75.8 ms): lookup, matching and upsampling stay float32 on purpose (lower KITTI EPE); fp16 lookup or channels_last did not help.
-- On Jetson Orin, kernels mode needs local raft_flow and flow_upsample builds when the matching binaries are unavailable from the kernel repository.
+- On Jetson Orin, kernels mode needs local raft_flow and gmflow_match builds when the matching binaries are unavailable from the kernel repository.
 
 </details>
 

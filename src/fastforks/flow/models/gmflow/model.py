@@ -22,14 +22,14 @@ import torch.nn.functional as F
 
 from fastforks._core.checkpoint import check_fits
 from fastforks._core.half import half_weights
-from fastforks._core.kernels import shared_memory
 from fastforks._core.mlx_cast import to_float32, to_run_dtype
 from fastforks._core.patch import override
 from fastforks._core.tracing import fixed_onnx_shape
 from fastforks._core.upload import retain_for_cuda_graph
 from fastforks._optimize.conv_ops import linear
+from fastforks.flow._raft import kernel_flow_lookup
 from fastforks.flow._runner import Forward, Runner, encoded_pairs
-from fastforks.kernels import cudnn_hacc, flow_upsample, gmflow, gmflow_match, raft_flow, torch_ln, vit_gemm
+from fastforks.kernels import cudnn_hacc, flow_upsample, gmflow, gmflow_match, torch_ln, vit_gemm
 from fastforks.shared import mlx_wrap
 from fastforks.shared.activations import InplaceGELU
 from fastforks.shared.cnn_kernels import CL
@@ -82,67 +82,6 @@ def _headed(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, mask: torch.Tenso
     return F.scaled_dot_product_attention(q, k, v, attn_mask=bias).squeeze(1)[..., :channels]
 
 
-_FUSED_EXPECTATION_TOKENS = 16_384  # fixed: global CUDA matching starts to benefit from fusion at this row length
-_MATCH_SCORES = 128 << 20  # fixed: bytes of one chunk of float32 matching scores (61 vs 80 ms fused at 1080p)
-
-
-FUSED_MATCH = True  # fixed: implementation switch, not an architecture constant
-"""Global matching and propagation in one `gmflow_match` kernel (float32 scores in registers, online softmax) instead
-of chunked score GEMMs + `expectation2`: 1080p gmflow-scale1 204.1 -> 171.5 ms, scale2 530.7 -> 450.6 ms, peak
-unchanged, 9 goldens pass."""
-
-
-def _fused_match(query: torch.Tensor, key: torch.Tensor, value: torch.Tensor) -> torch.Tensor | None:
-    """`attend` in one `gmflow_match` pass for 128-channel float32 features and 2-channel values, else None."""
-    if not FUSED_MATCH or query.shape[-1] != gmflow_match.CHANNELS or value.shape[-1] != 2:  # noqa: PLR2004
-        return None
-    library = gmflow_match.load(query.device) if shared_memory(query.device) >= gmflow_match.SMEM else None
-    if library is None:
-        return None
-    b, n, m = query.shape[0], query.shape[1], key.shape[1]
-    qt = query.transpose(1, 2).contiguous()  # a view for the matching's own [B, C, H*W] features
-    kt = (key * key.shape[-1] ** -0.5).transpose(1, 2).contiguous()
-    value = value.contiguous()
-    out = value.new_empty((b, n, 2))
-    grid = (-(-n // gmflow_match.ROWS), b, 1)
-    library.launch("match_fused", grid, (256, 1, 1), qt, kt, value, out, n, m, smem=gmflow_match.SMEM)
-    return out
-
-
-def _chunked(
-    query: torch.Tensor, key: torch.Tensor, value: torch.Tensor, *, fused_expectation: bool = False
-) -> torch.Tensor:
-    """`attend` as float32 GEMMs and a softmax over chunks of query rows (CUDA global matching and propagation).
-
-    The fused float32 SDPA kernel is slow for the 2-channel values of the match and the flow; a chunk of the scores
-    (`_MATCH_SCORES`, not the whole `[N, M]` matrix) costs less and sums the softmax exactly (max error 5e-5 vs
-    3.5e-4 px against float64 at 1080p).
-    """
-    fused = _fused_match(query, key, value)
-    if fused is not None:
-        return fused
-    b, n, m = query.shape[0], query.shape[1], key.shape[1]
-    library = gmflow.load(query.device) if fused_expectation and m >= _FUSED_EXPECTATION_TOKENS else None
-    if library is not None:
-        value = value.contiguous()
-    step = max(256, _MATCH_SCORES // (4 * b * m) // 256 * 256)
-    key_t = (key * key.shape[-1] ** -0.5).transpose(1, 2)
-    out = value.new_empty((b, n, value.shape[-1]))
-    scores = None
-    for start in range(0, n, step):
-        rows = query[:, start : start + step]
-        if scores is None or scores.shape[1] != rows.shape[1]:
-            scores = torch.bmm(rows, key_t)
-        else:
-            torch.bmm(rows, key_t, out=scores)
-        if library is None:
-            torch.bmm(scores.softmax(-1), value, out=out[:, start : start + step])
-        else:
-            count = rows.shape[1]
-            library.launch("expectation2", (count, b, 1), (256, 1, 1), scores, value, out[:, start:], count, m, n)
-    return out
-
-
 _PROPAGATION_BYTES = 96 << 20  # fixed: CUDA workspace budget for local feature windows
 
 
@@ -151,7 +90,7 @@ def _flow_correlation(feature0: torch.Tensor, feature1: torch.Tensor) -> Callabl
 
     At most 1.8e-3 from `local_correlation_with_flow` on correlations up to 4.8 (the fp16 output).
     """
-    lookup = raft_flow.single_level_lookup(raft_flow.load(feature0.device), feature0, feature1)
+    lookup = kernel_flow_lookup(feature0, feature1)
 
     def correlate(flow: torch.Tensor) -> torch.Tensor:
         windows = lookup(flow).permute(0, 2, 3, 1).unflatten(-1, (2 * REFINE_RADIUS + 1, -1))  # [.., x, y]
@@ -213,7 +152,7 @@ def _decode(  # noqa: PLR0913, PLR0915 - original per-scale decoder
     fp16: bool,
     fused: bool,
 ) -> torch.Tensor:
-    attention = functools.partial(_chunked, fused_expectation=params.scales == 1) if fused else attend
+    attention = gmflow_match.expected_match if fused else attend
     upsample = flow_upsample.convex if fused else upsample_flow_with_mask
     amp = torch.autocast(features1[0].device.type, torch.float16) if fp16 else contextlib.nullcontext()
     flow = raw1 = raw2 = feature1 = features1[0].new_zeros((), dtype=torch.float32)  # set per scale

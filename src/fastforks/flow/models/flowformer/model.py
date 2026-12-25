@@ -16,8 +16,9 @@ from fastforks._core.patch import base_type, override
 from fastforks._core.tracing import in_onnx_export
 from fastforks._core.volume_ops import corr_windows
 from fastforks._optimize.conv_ops import GELU, lin, linear
+from fastforks.flow._raft import kernel_lookup
 from fastforks.flow._runner import Forward, Runner
-from fastforks.kernels import cudnn_hacc, flow_upsample, raft_flow, torch_ln
+from fastforks.kernels import cudnn_hacc, flow_upsample, torch_ln
 from fastforks.shared import libnet, mlx_wrap
 from fastforks.shared.cnn_kernels import conv_ep, prepare_convs
 from fastforks.shared.cnn_kernels.raft import prepare_update
@@ -28,6 +29,8 @@ from fastforks.shared.instance_norm import RELU, instance_norm, is_in_resblock, 
 from .params import Params
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from fastforks.flow._runner import Context
 
     from .net.FlowFormer.LatentCostFormer.attention import BroadMultiHeadAttention, MultiHeadAttention
@@ -120,7 +123,8 @@ class _Volume:
     def __init__(self, fmap1: torch.Tensor, fmap2: torch.Tensor) -> None:
         self.f1 = fmap1.flatten(2).transpose(1, 2)
         self.f2 = fmap2
-        self.windows: tuple[torch.Tensor, torch.Tensor] | None = None  # the lookup's float16 copies, made once
+        self.windows: tuple[torch.Tensor, torch.Tensor] | None = None  # `_windows`' float16 copies, made once
+        self.lookup: Callable[[torch.Tensor], torch.Tensor] | None = None  # that of `_windows_cuda`
 
     def window_features(self) -> tuple[torch.Tensor, torch.Tensor]:
         """The two contiguous feature maps read by every correlation lookup."""
@@ -507,26 +511,10 @@ def _windows(_decoder: MemoryDecoder, vol: _Volume, coords: torch.Tensor) -> tor
 
 
 def _windows_cuda(_decoder: MemoryDecoder, vol: _Volume, coords: torch.Tensor) -> torch.Tensor:
-    """Build the local costs from the two feature maps without materializing a neighbourhood tensor."""
-    b, _, h, w = vol.f2.shape
-    f1, f2 = vol.window_features()
-    xy = coords.float().permute(0, 2, 3, 1).contiguous()
-    out = torch.empty((b, h, w, (2 * RADIUS + 1) ** 2), device=coords.device, dtype=torch.float32)
-    cuda = raft_flow.load(coords.device)
-    warps = 8  # each CUDA block computes eight complete windows
-    for i in range(b):
-        cuda.launch(
-            "corr_lookup_flowformer",
-            ((h * w + warps - 1) // warps, 1, 1),
-            (warps * 32, 1, 1),
-            f1[i],
-            f2[i],
-            h,
-            w,
-            xy[i],
-            out[i],
-        )
-    return out.permute(0, 3, 1, 2)
+    """`_windows` by the `raft_flow` kernel."""
+    if vol.lookup is None:
+        vol.lookup = kernel_lookup(vol.f1.mT.unflatten(-1, vol.f2.shape[-2:]), vol.f2, 1, scale=1.0)
+    return vol.lookup(coords)
 
 
 def _gma_attention(att: Attention, fmap: torch.Tensor) -> tuple[torch.Tensor, ...]:

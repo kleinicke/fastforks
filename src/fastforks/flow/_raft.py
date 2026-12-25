@@ -259,6 +259,45 @@ def pyramid_lookup(
     return lambda coords: corr_lookup(pyramid, coords, radius)
 
 
+def kernel_lookup(
+    fmap1: torch.Tensor, fmap2: torch.Tensor, levels: int, scale: float | None = None
+) -> Callable[[torch.Tensor], torch.Tensor]:
+    """`corr_lookup`'s windows of radius 4 by the `raft_flow` kernels, without a volume, as a function of `coords`.
+
+    Both ways to shrink the volume over fmap2 (`window_lookup`'s `pool`) average 2 x 2 pixels, which commutes with the
+    dot product, so only the pooled fmap2 is kept. fp16 features, fp32 sums and weights. The windows `[B, 81 * levels,
+    h, w]` are fp16 and channels-last; zero channels follow in memory for a conv (`pad8`). `scale`: default `C ** -0.5`.
+    """
+    from fastforks.kernels import raft_flow  # noqa: PLC0415 - kernels only
+    from fastforks.kernels.cudnn_hacc import first_channels  # noqa: PLC0415
+
+    b, c, h, w = fmap1.shape
+    if fmap1.shape != fmap2.shape:
+        msg = f"The lookup needs two feature maps of one shape, got {tuple(fmap1.shape)} and {tuple(fmap2.shape)}"
+        raise ValueError(msg)
+    k, name = raft_flow.load(fmap1.device), f"corr_tile_c{c}_r4" + ("_l1" if levels == 1 else "")
+    left = fmap1.to(torch.float16).permute(0, 2, 3, 1).contiguous()
+    maps = [x.permute(0, 2, 3, 1) for x in raft_flow.feature_pyramid(fmap2, levels)]
+    side, factor = 81 * levels, c**-0.5 if scale is None else scale
+    wide = side + -side % 8
+
+    def lookup(coords: torch.Tensor) -> torch.Tensor:
+        xy = coords.float().permute(0, 2, 3, 1).contiguous()
+        out = left.new_empty((b, h, w, wide))
+        for i in range(b):
+            raft_flow.corr_lookup(k, name, left[i], [x[i] for x in maps], h, w, xy[i], out[i], wide, factor)
+        return first_channels(out.permute(0, 3, 1, 2), side)
+
+    return lookup
+
+
+def kernel_flow_lookup(fmap1: torch.Tensor, fmap2: torch.Tensor) -> Callable[[torch.Tensor], torch.Tensor]:
+    """`kernel_lookup` of one level around each pixel's match, as a function of the flow."""
+    lookup = kernel_lookup(fmap1, fmap2, 1)
+    grid = coords_grid(fmap1.shape[0], *fmap1.shape[-2:], fmap1.device)
+    return lambda flow: lookup(grid + flow)
+
+
 class EncoderConfig(Protocol):
     """The config fields `ResNetFPN` reads."""
 

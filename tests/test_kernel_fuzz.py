@@ -1384,7 +1384,7 @@ def test_raft_flow(dev, seed, large, record_property):
     n = 4 * (2 * radius + 1) ** 2
     stride = (n + 7) // 8 * 8 + 8 * rng.randint(0, 1)
     look = torch.full((h, w, stride), float("nan"), device=dev, dtype=torch.half)
-    name = "corr_tile_c256_r4" if large else "corr_lookup_c128_r3"  # what the engines launch
+    name = "corr_tile_c256_r4" if large else "corr_tile_c128_r3"  # what the engines launch
     raft_flow.corr_lookup(k, name, f1, pyr, h, w, coords, look, stride, 1.0 / math.sqrt(c))
     f1n, f2n = (t.permute(2, 0, 1)[None].float() for t in (f1, f2))
     ref = net._lookup(net._pyramid(f1n, f2n, 4), nchw(coords), radius)
@@ -1410,7 +1410,7 @@ def test_raft_flow(dev, seed, large, record_property):
 
 
 @pytest.mark.parametrize("move", ["smooth", "random", "border"])
-@pytest.mark.parametrize("c", [256, 1024])
+@pytest.mark.parametrize("c", [256, 384, 1024])
 def test_raft_flow_corr_tile(dev, c, move):
     """`corr_tile` (tensor-core tiles, per-level warp fallback) against the all-pairs lookup in float32: smooth flow
     (the GEMM path), random windows (the fallback), windows over the border; sizes off the 8 x 4 tile, output stride
@@ -1477,22 +1477,6 @@ def test_stereo_fused_feature_flaw(dev, height, width, channels):
     torch.testing.assert_close(out[:, 2 : 2 + channels], expected, atol=0, rtol=0)
     assert torch.all(out[:, :2] == 1)
     assert torch.all(out[:, 2 + channels :] == 1)
-
-
-@pytest.mark.parametrize(("rows", "columns"), [(5, 37), (11, 4097)])
-def test_gmflow_two_channel_expectation(dev, rows, columns):
-    from fastforks.kernels.gmflow import load  # noqa: PLC0415 - CUDA kernel only
-
-    generator = torch.Generator(device=dev).manual_seed(65)
-    scores = torch.randn(2, rows, columns, device=dev, generator=generator, dtype=torch.float32)
-    values = torch.randn(2, columns, 2, device=dev, generator=generator, dtype=torch.float32)
-    out = torch.full((2, rows + 4, 2), -1000.0, dtype=torch.float32, device=dev)
-    load(scores.device).launch(
-        "expectation2", (rows, 2, 1), (256, 1, 1), scores, values, out[:, 2:], rows, columns, rows + 4
-    )
-    torch.testing.assert_close(out[:, 2:-2], torch.bmm(scores.softmax(-1), values), rtol=2e-5, atol=2e-6)
-    assert torch.all(out[:, :2] == -1000)
-    assert torch.all(out[:, -2:] == -1000)
 
 
 @pytest.mark.parametrize(("tokens", "width"), [(11, 64), (17, 1024)])
