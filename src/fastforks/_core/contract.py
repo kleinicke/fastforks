@@ -293,6 +293,15 @@ _DERIVED: dict[str, dict[str, tuple[str, str, str, str, str]]] = {  # result fie
             "when cam_to_world is",
         ),
     },
+    "detection": {
+        "label_map": (
+            "[H, W]",
+            "int32",
+            "i + 1 in the pixels of instance i, 0 elsewhere",
+            "input pixels",
+            "cell models only (else None)",
+        ),
+    },
     "promptable_segmentation": {
         "masks": (
             "[P, M, H, W]",

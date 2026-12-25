@@ -59,7 +59,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["cudnn_hacc", "detr_ops", "fvm_conv"]  # convs with fused bias / residual / ReLU; detr_ops: the Pillow resize
+kernels = ["cudnn_hacc", "detr_ops", "fvm_conv"]  # convs with fused bias / residual / ReLU; detr_ops: the Pillow resize, ROIAlign of all boxes in one launch
 
 [output]
 label_set = "coco-80"

@@ -3,8 +3,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
+
+from fastforks._core import arrays
+
+if TYPE_CHECKING:
+    from fastforks.shared.bert_tokenizer import BertTokenizer
 
 MEAN = (0.485, 0.456, 0.406)  # fixed: ImageNet normalisation (the image processor's)
 STD = (0.229, 0.224, 0.225)  # fixed: ImageNet normalisation
@@ -47,3 +53,27 @@ def phrase_masks(ids: list[int], separators: set[int]) -> tuple[np.ndarray, np.n
     att = ((nxt[:, None] == nxt[None, :]) & valid[None, :]) | np.eye(t, dtype=bool)
     pos = np.maximum(np.where(valid, idx - prev - 1, 0), 0).astype(np.int64)
     return att, pos
+
+
+def split_names(tokenizer: BertTokenizer, names: tuple[str, ...], limit: int) -> list[tuple[str, ...]]:
+    """`names` in order, cut into the lists whose captions fit into `limit` tokens."""
+    parts, size = [], limit
+    for name in names:
+        tokens = len(tokenizer.encode(name)) + 1  # and the separator
+        if size + tokens > limit:
+            parts.append([])
+            size = 2  # [CLS] and [SEP]
+        parts[-1].append(name)
+        size += tokens
+    return [tuple(part) for part in parts]
+
+
+def join_captions(parts: list[dict[str, Any]], names: list[int], limit: int) -> dict[str, Any]:
+    """The detections of several captions of `names[i]` class names each as those of one list: the best `limit`."""
+    if len(parts) == 1:
+        return parts[0]
+    parts = [{**p, "labels": p["labels"] + sum(names[:i])} for i, p in enumerate(parts)]
+    out = {k: arrays.cat([p[k] for p in parts]) for k in parts[0]}
+    s = out["scores"]
+    order = np.argsort(-s, kind="stable") if arrays.is_array(s) else s.argsort(descending=True, stable=True)
+    return {k: v[order[:limit]] for k, v in out.items()}

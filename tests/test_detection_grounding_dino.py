@@ -1,6 +1,7 @@
 """Grounding DINO: caption building, phrase masks, the processor's input path and the BERT tokenizer vs transformers."""
 
 import importlib
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -14,12 +15,15 @@ from fastforks.detection.models.grounding_dino.model import (
     SEPARATORS,
     STD,
     Portable,
+    Text,
     _attention_forward,
     _msda,
     phrase_masks,
+    split_names,
     target_size,
 )
 from fastforks.shared.bert_tokenizer import BertTokenizer, basic
+from fastforks.shared.text_cache import TextCache
 
 VOCAB = ["[PAD]", "[UNK]", "[CLS]", "[SEP]", ".", "?", "cat", "dog", "hot", "##dog", "remote", "control"]
 
@@ -86,6 +90,44 @@ def test_caption_tokens_and_class_maps(tmp_path) -> None:
         _runner(tmp_path, max_len=9).caption(("Cat", "hotdog", "remote control"))
     with pytest.raises(InputError, match="no tokens"):
         r.caption(("cat", "."))
+
+
+def test_long_lists_run_as_several_captions(tmp_path, monkeypatch) -> None:
+    """One call with a list over the token limit = the calls with its parts, labels shifted, best scores first."""
+    names = ("cat", "hotdog", "remote control", "dog")
+    r = _runner(tmp_path, max_len=9)
+    assert split_names(r.tokenizer, names, 9) == [("cat", "hotdog"), ("remote control", "dog")]
+    assert split_names(r.tokenizer, names, 256) == [names]
+    r.default, r.graphs, r._text = names, None, TextCache(torch.device("cpu"), 8)
+    r.ctx = SimpleNamespace(params=SimpleNamespace(max_detections=5))
+
+    def encode(part: tuple[str, ...]) -> Text:
+        ids, classes = r.caption(part)
+        ids = torch.tensor([ids])
+        return Text(ids, ids > 0, ids, ids, classes)
+
+    def condition(_vision: object, ids: torch.Tensor, *_: object) -> tuple[torch.Tensor, torch.Tensor]:
+        g = torch.Generator().manual_seed(int(ids.sum()))
+        return torch.randn(1, 6, ids.shape[1], generator=g), torch.rand(1, 6, 4, generator=g)
+
+    for name, fn in (("_encode_text", encode), ("_condition", condition), ("_visual_features", lambda x: x)):
+        monkeypatch.setattr(r, name, fn, raising=False)
+    monkeypatch.setattr(r, "_image", lambda x, t: condition(x, t.features))
+    image = torch.rand(1, 3, 40, 50)
+    out = r(image, 0.3)
+    parts = [r(image, 0.3, text=names[:2]), r(image, 0.3, text=names[2:])]
+    rows = [
+        (s, b, n + 2 * i)
+        for i, p in enumerate(parts)
+        for s, b, n in zip(p["scores"].tolist(), p["boxes"].tolist(), p["labels"].tolist(), strict=True)
+    ]
+    rows.sort(key=lambda row: -row[0])
+    assert len(rows) > 5
+    assert (out["scores"].tolist(), out["boxes"].tolist(), out["labels"].tolist()) == tuple(
+        map(list, zip(*rows[:5], strict=True))
+    )
+    grouped = r.detect_queries(image, 0.3, [names, names[:2]])
+    assert all(torch.equal(grouped[0][k], out[k]) and torch.equal(grouped[1][k], parts[0][k]) for k in out)
 
 
 def test_target_size_is_the_processors() -> None:

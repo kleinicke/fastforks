@@ -6,11 +6,13 @@ Convolution blocks with folded BatchNorm, the AIFI encoder layer, MLP, anchors a
 from __future__ import annotations
 
 import itertools
+from typing import TYPE_CHECKING, Any, TypeVar
 
 import torch
 import torch.nn.functional as F
 from torch import nn
 
+from fastforks._core.upload import capture_uploads_active, retain_for_cuda_graph
 from fastforks.detection._attention import Attention
 from fastforks.detection._convs import Convs
 from fastforks.detection._rtdetr_consts import (
@@ -20,6 +22,11 @@ from fastforks.detection._rtdetr_consts import (
     POS_TEMPERATURE,
     VALID_EPS,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+_T = TypeVar("_T", bound=tuple[torch.Tensor, ...])
 
 
 class ConvBn(nn.Module):
@@ -155,59 +162,50 @@ def anchors(shapes: list[tuple[int, int]], device: torch.device) -> tuple[torch.
 _TABLE_BYTES = 1 << 20
 
 
-def _grid_stream(x: torch.Tensor) -> int | None:
-    """Cache eager CUDA inference constants on their producing stream. A graph must own its own storage."""
-    if (
-        not x.is_cuda
-        or torch.compiler.is_compiling()
-        or not torch.is_inference_mode_enabled()
-        or torch.jit.is_tracing()
-        or torch.is_autocast_enabled()
-    ):
-        return None
-    with torch.cuda.device(x.device):
-        if torch.cuda.is_current_stream_capturing():
-            return None
-        return torch.cuda.current_stream(x.device).cuda_stream
+class SizeTable:
+    """The last tensors made from sizes alone, for eager CUDA inference calls and the CUDA graphs captured later."""
+
+    _last: tuple[tuple, int, Any] | None = None
+
+    def get(self, key: tuple, like: torch.Tensor, make: Callable[[], _T]) -> _T:
+        """`make()`, or its tensors of the last call with this `key`, on the device and in the dtype of `like`."""
+        if (
+            not like.is_cuda
+            or torch.compiler.is_compiling()
+            or not torch.is_inference_mode_enabled()
+            or torch.jit.is_tracing()
+            or torch.is_autocast_enabled()
+        ):
+            return make()
+        with torch.cuda.device(like.device):
+            capturing = torch.cuda.is_current_stream_capturing()
+        stream = torch.cuda.current_stream(like.device).cuda_stream
+        key, last = (*key, like.device, like.dtype), self._last
+        # Only the stream that made them may read them at once. A capture starts after a wait for the GPU, and its
+        # graph keeps the tensors that it reads.
+        if last is not None and last[0] == key and (capture_uploads_active() if capturing else last[1] == stream):
+            retain_for_cuda_graph(*last[2])
+            return last[2]
+        made = make()
+        if not capturing and sum(t.nbytes for t in made) <= _TABLE_BYTES:
+            self._last = key, stream, made
+        return made
 
 
-class PositionTable:
+class PositionTable(SizeTable):
     """One encoder's position embedding, calculated at the active matmul precision."""
-
-    _last: tuple[tuple, torch.Tensor] | None = None
 
     def __call__(self, x: torch.Tensor) -> torch.Tensor:
         """Return the AIFI embedding in the feature dtype, independent of batch size."""
         _, d, h, w = x.shape
-        stream = _grid_stream(x)
-        if stream is None:
-            return sincos_position(h, w, d, x.device).to(x.dtype)
-        key = (x.device, stream, x.dtype, h, w, d, torch.get_float32_matmul_precision())
-        last = self._last
-        if last is not None and last[0] == key:
-            return last[1]
-        pos = sincos_position(h, w, d, x.device).to(x.dtype)
-        if pos.nbytes <= _TABLE_BYTES:
-            self._last = key, pos
-        return pos
+        key = (h, w, d, torch.get_float32_matmul_precision())
+        return self.get(key, x, lambda: (sincos_position(h, w, d, x.device).to(x.dtype),))[0]
 
 
-class AnchorTable:
+class AnchorTable(SizeTable):
     """One decoder's anchors and validity mask for an ordered sequence of pyramid levels."""
-
-    _last: tuple[tuple, tuple[torch.Tensor, torch.Tensor]] | None = None
 
     def __call__(self, shapes: list[tuple[int, int]], like: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         """Return the grid and mask. Integer grid coordinates promote to the default floating dtype."""
-        device = like.device
-        stream = _grid_stream(like)
-        if stream is None:
-            return anchors(shapes, device)
-        key = (device, stream, tuple(shapes), torch.get_default_dtype())
-        last = self._last
-        if last is not None and last[0] == key:
-            return last[1]
-        pair = anchors(shapes, device)
-        if pair[0].nbytes + pair[1].nbytes <= _TABLE_BYTES:
-            self._last = key, pair
-        return pair
+        key = (tuple(shapes), torch.get_default_dtype())
+        return self.get(key, like, lambda: anchors(shapes, like.device))

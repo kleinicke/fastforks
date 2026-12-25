@@ -15,8 +15,8 @@ Both follow upstream `DefaultPredictor` + `GeneralizedRCNN.inference` (model-zoo
 
 Portable runs the convolutions and FCs in float16 on CUDA (channels-last; FrozenBatchNorm folded); ROIAlign, box
 decoding, NMS and mask pasting stay float32 (box coordinates need float32). Kernels runs each conv
-(ResNet, FPN, RPN, mask head) with its bias / residual / ReLU as one fused kernel (`cudnn_hacc`) and the box head on
-fused GEMMs. On Apple MLX
+(ResNet, FPN, RPN, mask head) with its bias / residual / ReLU as one fused kernel (`cudnn_hacc`), ROIAlign on the
+float16 maps in one launch (`detr_ops.roi_pool`, float32 math) and the box head on fused GEMMs. On Apple MLX
 (`MlxPortable`) the network, ROIAlign (one Metal kernel over the levels) and the heads are `mlx_net`'s; the selection
 between them (`_Select`: top-k, box decoding, NMS, mask pasting) is the same PyTorch code on the CPU.
 """
@@ -32,7 +32,7 @@ import torch.nn.functional as F
 from fastforks._core.checkpoint import NUMPY_ARRAYS
 from fastforks._core.upload import device_tensor
 from fastforks.detection._convs import Convs, FusedConvs, upsample2x
-from fastforks.detection._ops import ops
+from fastforks.detection._ops import batched_nms, ops
 from fastforks.detection._runner import Forward, Runner
 from fastforks.kernels import cudnn_hacc, detr_ops
 from fastforks.shared import mlx_wrap
@@ -267,9 +267,8 @@ class _Select(Runner):
     Params = Params
 
     def __init__(self, ctx: Context) -> None:
-        """Load torchvision's operators, build the anchors of one cell per level."""
+        """Build the anchors of one cell per level."""
         super().__init__(ctx)
-        self.tv = ops()
         self.cells = [cell_anchors(s, ctx.params.aspect_ratios).to(ctx.device) for s in ctx.params.anchor_sizes]
 
     def _top_proposals(
@@ -296,7 +295,7 @@ class _Select(Runner):
         keep = nonempty(b)
         if not bool(keep.all()):
             b, s, lv = b[keep], s[keep], lv[keep]
-        keep = self.tv.batched_nms(b.float(), s, lv, p.rpn_nms)[: p.post_nms_topk]
+        keep = batched_nms(b.float(), s, lv, p.rpn_nms)[: p.post_nms_topk]
         return b[keep]
 
     def _select(
@@ -319,7 +318,7 @@ class _Select(Runner):
         mask = scores > threshold
         inds = mask.nonzero()
         boxes, scores = boxes[inds[:, 0], inds[:, 1]], scores[inds[:, 0], inds[:, 1]]  # as [mask], without two syncs
-        keep = self.tv.batched_nms(boxes.float(), scores, inds[:, 1], p.box_nms)[: p.max_detections]
+        keep = batched_nms(boxes.float(), scores, inds[:, 1], p.box_nms)[: p.max_detections]
         return boxes[keep], scores[keep], inds[keep, 1]
 
     @staticmethod
@@ -404,6 +403,14 @@ class _Rcnn(_Select):
             flat.append((obj, dl, (h, w)))
         return self._top_proposals(flat, size)
 
+    def _levels(self, feats: list[torch.Tensor]) -> list[torch.Tensor]:
+        """P2..P5 for `_pool`: float32 NCHW once for both poolers (ROIAlign would copy channels-last maps per call)."""
+        return [f.to(torch.float32, memory_format=torch.contiguous_format) for f in feats]
+
+    def _pool(self, levels: list[torch.Tensor], boxes: torch.Tensor, side: int, *, channels_last: bool) -> torch.Tensor:  # noqa: ARG002 - a hint for `Kernels`
+        """`pool`: `[R, C, side, side]`; `channels_last`: the format the next layer reads."""
+        return pool(levels, boxes, side, ops())
+
     def _box_head(self, x: torch.Tensor) -> torch.Tensor:
         bh = self.net.roi_heads.box_head
         x = linear_relu(bh.fc1, x.flatten(1).to(self.dt))
@@ -414,7 +421,7 @@ class _Rcnn(_Select):
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """detectron2 box head + `fast_rcnn_inference_single_image`: boxes, scores, classes (resized image)."""
         p = self.ctx.params
-        x = self._box_head(pool(levels, proposals, p.box_pool, self.tv))
+        x = self._box_head(self._pool(levels, proposals, p.box_pool, channels_last=False))
         return self._select(self.predictor.cls_score(x), self.predictor.bbox_pred(x), proposals, size, threshold)
 
     def _masks(self, levels: list[torch.Tensor], boxes: torch.Tensor, classes: torch.Tensor) -> torch.Tensor:
@@ -426,7 +433,7 @@ class _Rcnn(_Select):
         if boxes.shape[0] == 0:  # no detections: nothing to run
             side = 2 * self.ctx.params.mask_pool
             return levels[0].new_zeros(0, 1, side, side)
-        x = self._input(pool(levels, boxes, self.ctx.params.mask_pool, self.tv))
+        x = self._input(self._pool(levels, boxes, self.ctx.params.mask_pool, channels_last=True))
         for c in mh.convs():
             x = self.cv.conv_relu(c, x)
         x = self.cv.deconv_relu(mh.deconv, x)
@@ -438,8 +445,7 @@ class _Rcnn(_Select):
         h, w = image.shape[-2:]
         x, size = self._network_input(image)
         feats, maps = self._dense(x)
-        # float32 NCHW once for both poolers (torchvision ROIAlign would copy channels-last levels per call)
-        levels = [f.to(torch.float32, memory_format=torch.contiguous_format) for f in feats[:4]]
+        levels = self._levels(feats[:4])
         boxes, scores, classes = self._detections(levels, self._proposals(feats, size, maps), size, score_threshold)
         probs = self._masks(levels, boxes, classes) if self.ctx.params.mask else None
         return self._output(boxes, scores, classes, probs, size, (h, w))
@@ -451,8 +457,9 @@ class Portable(_Rcnn):
     uint8_input = True
 
     def __init__(self, ctx: Context) -> None:
-        """Build the network."""
+        """Build the network, import torchvision's operators."""
         super().__init__(ctx)
+        ops()
         self.cv = Convs()
 
     def module(self) -> torch.nn.Module:
@@ -483,6 +490,16 @@ class Kernels(_Rcnn):
 
             self._resize = torch_resize
             self.uint8_input = True  # ty: ignore[invalid-attribute-access] - this instance: no float32 image copy
+
+    def _levels(self, feats: list[torch.Tensor]) -> list[torch.Tensor]:
+        """The float16 channels-last maps themselves, which `detr_ops.roi_pool` reads."""
+        return feats if all(f.dtype == torch.float16 and f.stride(1) == 1 for f in feats) else super()._levels(feats)
+
+    def _pool(self, levels: list[torch.Tensor], boxes: torch.Tensor, side: int, *, channels_last: bool) -> torch.Tensor:
+        """All boxes over the four levels in one launch, in float16."""
+        if levels[0].dtype != torch.float16:
+            return super()._pool(levels, boxes, side, channels_last=channels_last)
+        return detr_ops.roi_pool(levels, boxes, box_levels(boxes, len(levels)), side, channels_last=channels_last)
 
     def _network_input(self, image: torch.Tensor) -> tuple[torch.Tensor, tuple[int, int]]:
         """As portable (bit-exact) from `detr_ops.prepare`'s resize when both axes are resized in float16.

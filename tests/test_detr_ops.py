@@ -45,6 +45,34 @@ def test_deformable_attention_matches_pytorch(points: list[int]) -> None:
 
 
 @pytest.mark.gpu
+@pytest.mark.parametrize("sizes", [[(24, 32)], [(40, 56), (10, 14)]])
+@torch.inference_mode()
+def test_rfdetr_sampling_matches_pytorch(sizes: list[tuple[int, int]]) -> None:
+    """RF-DETR's and LW-DETR's attention with one launch: closer to float32 than the float16 PyTorch path."""
+    from fastforks.shared.deform_attn import use_fast_sampling  # noqa: PLC0415
+    from fastforks.shared.rfdetr.kernels import _ms_deform_attn  # noqa: PLC0415 - optional transformers
+    from fastforks.shared.rfdetr.net.models.ops.modules.ms_deform_attn import MSDeformAttn  # noqa: PLC0415
+
+    gen = torch.Generator("cuda").manual_seed(3)
+    attn = MSDeformAttn(256, len(sizes), 16, 2).cuda().half()
+    attn.export()
+    for p in attn.parameters():
+        p.data.normal_(0, 0.05, generator=gen)
+    query = torch.randn(2, 37, 256, device="cuda", dtype=torch.float16, generator=gen)
+    memory = torch.randn(2, sum(h * w for h, w in sizes), 256, device="cuda", dtype=torch.float16, generator=gen)
+    ref = torch.rand(2, 37, 1, 4, device="cuda", generator=gen).half()
+    shapes = torch.tensor(sizes, device="cuda")
+    args = (shapes, None, None, sizes)
+    exact = copy.deepcopy(attn).float()(query.float(), ref.float(), memory.float(), *args)
+    half = attn(query, ref, memory, *args)
+    use_fast_sampling(attn, _ms_deform_attn)
+    got = attn(query, ref, memory, *args)
+    assert got.shape == half.shape
+    fused, torch_half = ((t.float() - exact).abs().max().item() for t in (got, half))
+    assert fused < torch_half / 2, f"max |diff| to float32: fused {fused:.2e}, PyTorch fp16 {torch_half:.2e}"
+
+
+@pytest.mark.gpu
 @pytest.mark.parametrize("shape", [(1, 800, 1344), (2, 480, 720), (1, 1500, 700), (1, 300, 400)])
 def test_prepare_is_bit_exact(shape: tuple[int, int, int]) -> None:
     """Both of Pillow's pass orders, down- and upscaling: the two launches equal `prepare` + float16 + channels-last."""
@@ -57,3 +85,27 @@ def test_prepare_is_bit_exact(shape: tuple[int, int, int]) -> None:
     torch.testing.assert_close(got, want, rtol=0, atol=0)
     one = torch.rand(1, 3, 480, 640, device="cuda")  # only the height resized: the caller's portable step
     assert detr_ops.prepare(one, pil_passes((480, 640), (640, 640), one.device)) is None
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize(("side", "channels_last"), [(7, False), (14, True)])
+def test_roi_pool_matches_torchvision(side: int, channels_last: bool) -> None:  # noqa: FBT001 - parametrized
+    """All boxes over four float16 maps in one launch = torchvision's float32 ROIAlign level by level, rounded once."""
+    tv = pytest.importorskip("torchvision.ops")
+    from fastforks.detection.models.rcnn.model import box_levels, pool  # noqa: PLC0415
+
+    g = torch.Generator().manual_seed(0)
+    maps = [torch.randn(1, 24, 96 >> i, 160 >> i, generator=g).cuda().half() for i in range(4)]
+    centre = torch.rand(400, 2, generator=g) * torch.tensor([640.0, 384.0])
+    extent = torch.rand(400, 2, generator=g) ** 3 * torch.tensor([600.0, 360.0]) + 0.01  # most small, some huge
+    boxes = torch.cat([centre - extent / 2, centre + extent / 2], 1).cuda()  # some reach outside the image
+    boxes[0] = boxes.new_tensor([-20.0, 10.0, 640.0, 384.0])
+    boxes[1] = boxes.new_tensor([636.0, 380.0, 640.0, 384.0])  # the last pixel of the map
+    level = box_levels(boxes, 4)
+    assert set(level.tolist()) == {0, 1, 2, 3}
+    want = pool([m.float() for m in maps], boxes, side, tv)
+    nhwc = [m.contiguous(memory_format=torch.channels_last) for m in maps]
+    got = detr_ops.roi_pool(nhwc, boxes, level, side, channels_last=channels_last)
+    assert got.is_contiguous(memory_format=torch.channels_last if channels_last else torch.contiguous_format)
+    torch.testing.assert_close(got.float(), want.half().float(), atol=2e-3, rtol=1e-3)
+    assert detr_ops.roi_pool(nhwc, boxes[:0], level[:0], side, channels_last=channels_last).shape[0] == 0

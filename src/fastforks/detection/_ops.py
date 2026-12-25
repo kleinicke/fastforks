@@ -98,3 +98,37 @@ def cuda_nms(boxes: torch.Tensor, scores: torch.Tensor, threshold: float) -> tor
         if direct is not None:
             return direct(boxes, scores, threshold)
     return ops().nms(boxes, scores, threshold)
+
+
+SPLIT = 10000  # fixed: mmcv `batched_nms` `split_thr`: from this many boxes on, NMS runs in several calls
+
+
+def classwise_nms(boxes: torch.Tensor, scores: torch.Tensor, labels: torch.Tensor, iou: float) -> torch.Tensor:
+    """Indices that class-wise NMS keeps, best score first (mmcv `batched_nms`: boxes shifted by their class).
+
+    Below `SPLIT` boxes one NMS call; from there on one call per run of whole classes with at most `SPLIT` boxes (a
+    larger class alone): the same boxes survive, and the operator's memory and time, which grow with the square of
+    the box count, stay bounded. Measured on COCO at the reference's score threshold 0.001 (about 90 000 candidates
+    an image, RTX 5060 Ti): the whole call 95 ms and 5 to 7 GB reserved with one NMS call, 20 ms and under 1.2 GB so.
+    """
+    shifted = boxes + (labels.to(boxes) * (boxes.max() + 1))[:, None]
+    if boxes.shape[0] < SPLIT:
+        return cuda_nms(shifted, scores, iou)
+    counts = torch.bincount(labels).tolist()
+    keep, lo, n = [], 0, 0
+    for c in range(len(counts) + 1):
+        k = counts[c] if c < len(counts) else SPLIT + 1  # past the last class: flush
+        if n and n + k > SPLIT:
+            m = ((labels >= lo) & (labels < c)).nonzero()[:, 0]
+            keep.append(m[cuda_nms(shifted[m], scores[m], iou)])
+            lo, n = c, 0
+        n += k
+    kept = torch.cat(keep).sort().values
+    return kept[scores[kept].argsort(descending=True, stable=True)]
+
+
+def batched_nms(boxes: torch.Tensor, scores: torch.Tensor, labels: torch.Tensor, iou: float) -> torch.Tensor:
+    """`batched_nms` of torchvision; on CUDA without importing torchvision, which takes 0.8 s."""
+    if boxes.is_cuda and boxes.numel():
+        return classwise_nms(boxes, scores, labels, iou)
+    return ops().batched_nms(boxes, scores, labels, iou)

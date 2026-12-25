@@ -475,6 +475,7 @@ def _listwise(fn: Callable[..., Any], images: int, per_input: tuple[str, ...]) -
     A `per_input` argument given as a `list` is one item per image (the same length; item `i` goes with image `i`);
     given as anything else (a tuple, an array, a tensor) it is one value shared by every call, as are all other
     arguments. So `boxes=[b0, b1]` is per image, `boxes=(b0, b1)` is shared.
+    A model with a `_list_call(images, **options)` may answer the whole list in fewer calls (`None`: it does not).
     """
     sig = inspect.signature(fn)
     names = list(sig.parameters)[1 : 1 + images]
@@ -503,6 +504,9 @@ def _listwise(fn: Callable[..., Any], images: int, per_input: tuple[str, ...]) -
                 split[k] = v
         rest = {k: v for k, v in bound.items() if k != "self" and k not in names and k not in split}
         seqs = cast("list[Sequence[Any]]", lists)
+        together = getattr(self, "_list_call", None) if images == 1 and n > 1 and not split else None
+        if together is not None and (results := together(seqs[0], **rest)) is not None:
+            return results
         return [fn(self, *(x[i] for x in seqs), **rest, **{k: v[i] for k, v in split.items()}) for i in range(n)]
 
     return call

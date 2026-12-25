@@ -108,7 +108,7 @@ Commercial use: yes.
 
 <details><summary>Details</summary>
 
-- Original code: <https://github.com/MouseLand/cellpose> at `a54cb48849b7`
+- Original code: <https://github.com/MouseLand/cellpose> at `9a86c9a448a3`
 - Code licence: BSD-3-Clause (permissive); files: `LICENSE`
 - Weights licence: BSD-3-Clause
 - Licence evidence: https://huggingface.co/mouseland/cellpose-sam/blob/7c61431b5fbb078f3296754bd15d9f51b320f837/README.md (license: bsd-3-clause) ; https://github.com/MouseLand/cellpose/blob/a54cb48849b7e225a81e8e43dcb042d42427f543/LICENSE
@@ -149,7 +149,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 - Training data includes non-commercial (CC-BY-NC) datasets; the weights themselves are BSD-3-Clause.
 - 2D only, no diameter rescale and no test-time augmentation (upstream `eval` defaults: diameter None, niter 200). Very small or very large cells (outside roughly 7 to 100 px diameter) segment worse; rescale the image first.
-- Masks are dense `[N, H, W]` booleans, N x H x W bytes: about 1 GB for 250 cells in a 2048 x 2048 image. For very many cells, tile the image yourself.
+- `result.label_map` holds all cells in one `[H, W]` int32 map (`i + 1` in cell `i`). `result.masks` is built from it when it is first read and takes N x H x W bytes: about 1 GB for 250 cells in a 2048 x 2048 image.
 - `kernels` (CUDA) speeds up only the tile network (attention without a dense bias mask, fused GEMM epilogues: 8 tiles 216 -> 164 ms on an RTX 5060 Ti); flow following and masks run as in `portable`.
 - On Apple MLX the tile network runs hand-written in float16 or float32; the tiling, flow following and masks run in PyTorch on the CPU.
 
@@ -618,7 +618,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 - Requires the optional transformers library (the network is its `GroundingDinoForObjectDetection`).
 - The original in the benchmarks and goldens is the Hugging Face transformers 5.19.0 port with the authors' weights (IDEA-Research/grounding-dino-*, openmmlab-community/mm_grounding_dino_*); the official GroundingDINO and mmdetection code (their CUDA deformable-attention ops) was not run.
-- Class names are joined into one caption of at most 256 tokens (about 100 short names); a longer list raises an error instead of being split into several passes.
+- Class names are joined into captions of at most 256 tokens (about 100 short names). Each further caption costs the part of the network after the image backbone (on Apple MLX all of it), and scores are ranked across captions although the model does not calibrate them for that.
 - No phrase output: `labels` index into the given names (the token-level text threshold of the Hugging Face post-processing is not used).
 - llmdet-* and mm-grounding-dino-large: the original in the goldens is transformers' MMGroundingDinoForObjectDetection with the converted weights (openmmlab-community, iSEE-Laboratory); the mmdetection and LLMDet code was not run.
 - grounding-dino-base was trained with COCO (and RefCOCO, ODinW) data: its COCO numbers are not zero-shot.
@@ -649,7 +649,7 @@ Commercial use: yes.
 - Licence evidence: <https://huggingface.co/AnnaZhang/lwdetr_tiny_60e_coco/blob/4b636b514dcf623f6eafc9e1ab63b8ad5c513925/README.md>
 - Training data: COCO 2017 (train, instance annotations), Objects365 (train, box annotations) (COCO 2017 train after detection pretraining on Objects365; the ViT encoders start from CAEv2 self-supervised pretraining (paper arXiv:2406.03459 section 4).)
 - Options: `score_threshold` = 0.05 (0.0 to 1.0), `max_detections` = 100 (>= 1), `cuda_graphs` = True (speed only)
-- Kernel libraries: `cudnn_hacc`, `fvm_conv`, `torch_ln`, `flash_hacc`, `torch_resize`
+- Kernel libraries: `cudnn_hacc`, `fvm_conv`, `torch_ln`, `flash_hacc`, `torch_resize`, `detr_ops`
 - Variants: `lw-detr-tiny-coco`, `lw-detr-small-coco`, `lw-detr-medium-coco`, `lw-detr-large-coco`, `lw-detr-xlarge-coco`
 - Outputs: boxes, scores, labels; label_set: `coco-80`
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -798,7 +798,7 @@ Commercial use: yes.
 - Licence evidence: <https://github.com/roboflow/rf-detr/blob/5b22dfc0940697ce1abdfa681a5f7392b3eddbfb/README.md#license>
 - Training data: COCO 2017 (train, instance annotations), Objects365 (train, box annotations), LVD-142M (DINOv2's curated web-image set, not released) (COCO 2017 train (README); the RF-DETR paper (arXiv:2511.09554) pretrains detection on Objects365; the DINOv2-small backbone originates from LVD-142M pretraining. Full intermediate training provenance is not stated.)
 - Options: `score_threshold` = 0.5 (0.0 to 1.0), `max_detections` = 100 (>= 1)
-- Kernel libraries: `rfdetr_input`, `fvm_conv`, `torch_ln`, `flash_hacc`, `cudnn_hacc`, `dw_conv`
+- Kernel libraries: `rfdetr_input`, `fvm_conv`, `torch_ln`, `flash_hacc`, `cudnn_hacc`, `dw_conv`, `detr_ops`, `torch_resize`, `sam3_fpn`
 - Variants: `rf-detr-n-coco`, `rf-detr-s-coco`, `rf-detr-m-coco`, `rf-detr-l-coco`, `rf-detr-seg-n-coco`, `rf-detr-seg-s-coco`, `rf-detr-seg-m-coco`, `rf-detr-seg-l-coco`, `rf-detr-seg-xl-coco`, `rf-detr-seg-2xl-coco`
 - Outputs: boxes, scores, labels, masks; label_set: `coco-80`
 - Input size: any H x W >= 32, padded to a multiple of 32

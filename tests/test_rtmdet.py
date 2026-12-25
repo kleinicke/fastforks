@@ -22,8 +22,8 @@ from torch import nn
 from fastforks import WeightsError, detection
 from fastforks._core import registry
 from fastforks.detection._cv2_resize import cv2_linear
-from fastforks.detection._ops import _NMS_WHEELS
-from fastforks.detection.models.rtmdet.model import SPLIT, classwise_nms, fit
+from fastforks.detection._ops import _NMS_WHEELS, SPLIT, batched_nms, classwise_nms
+from fastforks.detection.models.rtmdet.model import fit
 from fastforks.detection.models.rtmdet.net import STRIDES, Arch, RTMDet, convert, decode, points
 from fastforks.shared.cspnext import BN_EPS
 from synth import image
@@ -169,15 +169,28 @@ def test_classwise_nms_in_several_calls_keeps_what_one_call_per_class_keeps() ->
     labels = torch.randint(0, 7, (n,), generator=g)
     labels[: SPLIT + 300] = 3  # one class larger than a call's limit
     scores = torch.rand(n, generator=g)
-    kept = classwise_nms(boxes, labels, scores, 0.65)
+    kept = classwise_nms(boxes, scores, labels, 0.65)
     want = torch.cat([m[nms(boxes[m], scores[m], 0.65)] for c in range(7) for m in [(labels == c).nonzero()[:, 0]]])
     assert sorted(kept.tolist()) == sorted(want.tolist())
     assert (scores[kept].diff() <= 0).all()
-    few = classwise_nms(boxes[:500], labels[:500], scores[:500], 0.65)
+    few = classwise_nms(boxes[:500], scores[:500], labels[:500], 0.65)
     one = torch.cat(
         [m[nms(boxes[m], scores[m], 0.65)] for c in range(7) for m in [(labels[:500] == c).nonzero()[:, 0]]]
     )
     assert sorted(few.tolist()) == sorted(one.tolist())
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("n", [1, 10, 1000, SPLIT, 2 * SPLIT])
+def test_batched_nms_keeps_what_torchvision_keeps(n: int) -> None:
+    _cuda("cuda")
+    ops = pytest.importorskip("torchvision.ops")
+    g = torch.Generator().manual_seed(n)
+    xy = torch.rand(n, 2, generator=g) * 600
+    boxes = torch.cat([xy, xy + 5 + torch.rand(n, 2, generator=g) * 60], 1).cuda()
+    scores, labels = torch.rand(n, generator=g).cuda(), torch.randint(0, 80, (n,), generator=g).cuda()
+    assert torch.equal(batched_nms(boxes, scores, labels, 0.65), ops.batched_nms(boxes, scores, labels, 0.65))
+    assert batched_nms(boxes[:0], scores[:0], labels[:0], 0.65).numel() == 0
 
 
 @pytest.mark.gpu

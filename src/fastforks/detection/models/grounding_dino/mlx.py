@@ -23,7 +23,7 @@ from fastforks._core.runner import host
 from fastforks.detection._runner import Runner
 from fastforks.shared.bert_tokenizer import BertTokenizer
 
-from .params import SEPARATORS, TEXT_CACHE, Params, phrase_masks, target_size
+from .params import SEPARATORS, TEXT_CACHE, Params, join_captions, phrase_masks, split_names, target_size
 
 if TYPE_CHECKING:
     from fastforks.detection._runner import Context
@@ -96,15 +96,17 @@ class MlxPortable(Runner):
         return ids, classes
 
     def queries(self, names: tuple[str, ...]) -> Any:  # noqa: ANN401 - mlx_net.Text and a numpy map
-        """`(mlx_net.Text, classes [C, T] float32 numpy)` of `names` (cached for the `TEXT_CACHE` latest lists)."""
+        """Per caption of `names` `(mlx_net.Text, classes [C, T] float32 numpy)`; the `TEXT_CACHE` latest lists stay."""
         with self._lock:
             hit = self._text.get(names)
             if hit is not None:
                 self._text.move_to_end(names)
                 return hit
-        ids, classes = self.caption(names)
-        att, pos = phrase_masks(ids, self.separators)
-        q = (self.mlx.text(np.asarray(ids, np.int64), att, pos), classes)
+        q = []
+        for part in split_names(self.tokenizer, names, self.max_len):
+            ids, classes = self.caption(part)
+            att, pos = phrase_masks(ids, self.separators)
+            q.append((self.mlx.text(np.asarray(ids, np.int64), att, pos), classes))
         with self._lock:
             q = self._text.setdefault(names, q)
             self._text.move_to_end(names)
@@ -119,11 +121,22 @@ class MlxPortable(Runner):
         """Detections of `text` (default: the card's label set) in one image."""
         from fastforks._core.mlx import mx  # noqa: PLC0415 - imports mlx
 
-        t, classes = self.queries(self.default if text is None else text)
+        texts = self.queries(self.default if text is None else text)
         h, w = image.shape[-2:]
         x = self.mlx.pixels(mx.array(np.ascontiguousarray(image, np.float32)), target_size(h, w))
-        logits, boxes = self.mlx.image(x, t)
-        lg, bx = np.array(logits), np.array(boxes)
+        parts = [self._detections(*self.mlx.image(x, t), classes, (h, w), score_threshold) for t, classes in texts]
+        return join_captions(parts, [len(classes) for _, classes in texts], self.ctx.params.max_detections)
+
+    def _detections(
+        self,
+        logits: Any,  # noqa: ANN401 - mx.array
+        boxes: Any,  # noqa: ANN401 - mx.array
+        classes: np.ndarray,
+        size: tuple[int, int],
+        score_threshold: float,
+    ) -> dict[str, np.ndarray]:
+        """The best `max_detections` (query, class) pairs of one caption."""
+        (h, w), lg, bx = size, np.array(logits), np.array(boxes)
         prob = (1 / (1 + np.exp(-lg))) @ classes.T  # [Q, C]
         n = prob.shape[1]
         k = min(self.ctx.params.max_detections, prob.size)

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import torch
 from torch import nn
@@ -12,8 +12,12 @@ from fastforks._core.patch import override
 from fastforks._optimize.conv_ops import GELU, dwconv, linear, rsc
 from fastforks.kernels import cudnn_hacc
 from fastforks.kernels.flash_hacc import Flash64
+from fastforks.shared.deform_attn import sampled, use_fast_sampling
 from fastforks.shared.rfdetr.attention import PackedAttention
 from fastforks.shared.rfdetr.build import export_path
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 LIBRARY = "flash_hacc"
 HEAD_DIM = 64  # fixed: the flash kernel's head dimension
@@ -59,18 +63,26 @@ def use_fast_attention(net: nn.Module) -> None:
 def _block(self: Any, x: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - vendored DepthwiseConvBlock
     """`DepthwiseConvBlock.forward` in channels-last memory: fvm_conv depthwise, no layout copies around the norm."""
     y = dwconv(x, self.w_rsc, self.dwconv.bias, [1, 1], [1, 1], 0).permute(0, 2, 3, 1)
-    y = self.act(self.pwconv1(self.norm(y)))
+    y = linear(self.norm(y), self.pwconv1.weight, self.pwconv1.bias, act=GELU)
     if self.gamma is not None:
         y = self.gamma * y
     return y.permute(0, 3, 1, 2) + x
 
 
 def use_fast_blocks(net: nn.Module) -> None:
-    """Run the segmentation head's depthwise blocks (upstream: PyTorch's non-cuDNN depthwise kernel) by `_block`."""
-    from .net.models.heads.segmentation import DepthwiseConvBlock  # noqa: PLC0415 - optional transformers
+    """Run the segmentation head's depthwise blocks (upstream: PyTorch's non-cuDNN depthwise kernel) by `_block`.
+
+    The head returns the factors of the mask logits: the runner multiplies those of the queries it keeps.
+    """
+    from .net.models.heads.segmentation import (  # noqa: PLC0415 - optional transformers
+        DepthwiseConvBlock,
+        SegmentationHead,
+    )
 
     for module in net.modules():
-        if isinstance(module, DepthwiseConvBlock) and module.dwconv.groups % 8 == 0:
+        if isinstance(module, SegmentationHead):
+            module.factors = True
+        elif isinstance(module, DepthwiseConvBlock) and module.dwconv.groups % 8 == 0:
             module.register_buffer("w_rsc", rsc(module.dwconv.weight), persistent=False)
             override(module, _block)
 
@@ -102,7 +114,7 @@ def _layer(
 
 
 def use_fast_layers(net: nn.Module) -> None:
-    """Fused GEMMs for the DINOv2 layers and the projector's convs (after `use_fast_attention`)."""
+    """Fused GEMMs for the DINOv2 layers (after `use_fast_attention`), the projector's convs, the decoder's sampling."""
     from .net.models.backbone.dinov2_with_windowed_attn import (  # noqa: PLC0415 - optional transformers
         Dinov2WithRegistersMLP,
         WindowedDinov2WithRegistersLayer,
@@ -122,6 +134,20 @@ def use_fast_layers(net: nn.Module) -> None:
                 if isinstance(conv, ConvX):
                     conv.channels_last = True
             cudnn_hacc.route_convs(module.modules())
+    use_fast_sampling(net, _ms_deform_attn)
+
+
+def _ms_deform_attn(  # noqa: PLR0913, PLR0917 - upstream signature
+    self: Any,  # noqa: ANN401 - vendored MSDeformAttn
+    query: torch.Tensor,
+    reference_points: torch.Tensor,
+    input_flatten: torch.Tensor,
+    input_spatial_shapes: torch.Tensor,  # noqa: ARG001
+    input_level_start_index: torch.Tensor | None,  # noqa: ARG001
+    input_padding_mask: torch.Tensor | None = None,  # noqa: ARG001 - none on the export path
+    input_spatial_shapes_hw: Sequence[tuple[int, int]] = (),
+) -> torch.Tensor:
+    return sampled(self, query, reference_points, input_flatten, input_spatial_shapes_hw)
 
 
 def prepare_graph(net: Any) -> None:  # noqa: ANN401 - lazy vendored LWDETR API

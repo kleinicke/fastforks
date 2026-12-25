@@ -702,7 +702,9 @@ model = stereo.load("igev-stereo-sceneflow", weights="runs/igev_finetuned.pth") 
   q = F.normalize(model(query_images).pooler_output, dim=-1)  # same size as the gallery
   scores = q @ g.T  # cosine similarity [Q, N]; scores.topk(5, dim=-1) for the best matches
   ```
-- A list of images gives a list of results, one call per image (pair tasks: two lists of the same length).
+- A list of images gives a list of results, one call per image (pair tasks: two lists of the same length). On CUDA,
+  detectors with a fixed input size (YOLOX, RTMDet, D-FINE, DEIM, RT-DETR, LW-DETR, RF-DETR) run several images of a
+  list at once (4 in `kernels` mode, up to 8 in `portable`).
   Arguments that come one per image (depth `intrinsics` and `prompt_depth`, pose `boxes`, matting `trimap` / `mask`,
   restoration `mask`, the prompts of promptable segmentation) are then `list`s of the same length (a tuple, array or tensor is
   one value shared by every image, as are all other arguments). Stack same-size images into one array or tensor for one batched call. Multi-view models, point tracking

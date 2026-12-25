@@ -248,7 +248,7 @@ def _code_needs(source: str, package: list[str]) -> tuple[set[str], bool]:  # no
             needs.update(
                 ("torchvision", "transformers")
             )  # the vendored RF-DETR net imports both (its MLX port: neither)
-        if (mod == "fastforks.detection._ops" and names & {"ops", "cuda_nms"}) or (
+        if (mod == "fastforks.detection._ops" and names & {"ops", "cuda_nms", "classwise_nms", "batched_nms"}) or (
             mod == "fastforks.detection" and "_ops" in names
         ):
             needs.add("torchvision")

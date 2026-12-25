@@ -7,7 +7,8 @@ pixel mask.
 
 The queries are class names (`text`, else the card's label set) joined into one caption `"a . b . c ."` as in the
 authors' COCO evaluation (`" . ".join(names) + " ."`), tokenized with BERT WordPiece (uncased); the model reads 256
-tokens (a longer caption raises `InputError`). The text tower (BERT + projection) only depends on the caption, so it
+tokens, so a longer list becomes several captions, which share the image features up to the fusion encoder, and the
+best detections of all of them are kept. The text tower (BERT + projection) only depends on the caption, so it
 runs once per query list (the last `_TEXT_CACHE` lists are kept). The image side runs every call: Swin backbone, the
 fusion encoder and the decoder in the compute dtype, the last layer's class / box heads in float32. As the authors' COCO
 post-processing (`PostProcessCocoGrounding`), a class score is the mean of the sigmoid token scores over the class
@@ -42,7 +43,18 @@ from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.seginfer import pretrained
 from fastforks.shared.text_cache import TextCache
 
-from .params import LONG, MEAN, SEPARATORS, SHORT, STD, Params, phrase_masks, target_size  # noqa: F401
+from .params import (  # noqa: F401
+    LONG,
+    MEAN,
+    SEPARATORS,
+    SHORT,
+    STD,
+    Params,
+    join_captions,
+    phrase_masks,
+    split_names,
+    target_size,
+)
 from .params import TEXT_CACHE as _TEXT_CACHE
 
 if TYPE_CHECKING:
@@ -252,7 +264,7 @@ class Portable(Runner):
         self.separators = {self.tokenizer.vocab[s] for s in SEPARATORS}
         self.max_len = net.config.max_text_len
         self.default = tuple(label_set(ctx.variant.output_info["label_set"]))
-        self._text = TextCache[tuple[str, ...], Text](ctx.device, _TEXT_CACHE)
+        self._text = TextCache[tuple[str, ...], tuple[Text, ...]](ctx.device, _TEXT_CACHE)
 
         self.graphs: SmallShapeGraphs[tuple[torch.Tensor, torch.Tensor]] | None = None
         if sys.platform == "linux" and ctx.device.type == "cuda":
@@ -286,9 +298,11 @@ class Portable(Runner):
             classes[c, a:b] = 1 / (b - a)
         return ids, classes
 
-    def queries(self, names: tuple[str, ...]) -> Text:
-        """Text features of `names` (cached for the `_TEXT_CACHE` latest lists)."""
-        return self._text.get(names, self._encode_text)
+    def queries(self, names: tuple[str, ...]) -> tuple[Text, ...]:
+        """Text features of the captions of `names` (cached for the `_TEXT_CACHE` latest lists)."""
+        return self._text.get(
+            names, lambda names: tuple(map(self._encode_text, split_names(self.tokenizer, names, self.max_len)))
+        )
 
     def _encode_text(self, names: tuple[str, ...]) -> Text:
         ids, classes = self.caption(names)
@@ -413,7 +427,7 @@ class Portable(Runner):
         Normalised RGB `[B, 3, H, W]` -> class scores `[B, 900, 80]` (0..1: the mean token probability of each class
         name) and boxes `[B, 900, 4]` (centre x / y, width, height, 0..1 of the image).
         """
-        t = self.queries(self.default)
+        (t,) = self.queries(self.default)
         feat, att, pos, classes = (v.clone() for v in (t.features, t.attention, t.positions, t.classes))
 
         def fn(net: Any, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:  # noqa: ANN401, ARG001 - Forward's call
@@ -427,9 +441,12 @@ class Portable(Runner):
         self, image: torch.Tensor, score_threshold: float, text: tuple[str, ...] | None = None
     ) -> dict[str, torch.Tensor]:
         """Detections of `text` (default: the card's label set) in one image."""
-        t = self.queries(self.default if text is None else text)
-        logits, boxes = self._image(self.pixels(image), t)
-        return self._detections(logits, boxes, t, (image.shape[-2], image.shape[-1]), score_threshold)
+        texts = self.queries(self.default if text is None else text)
+        x, size = self.pixels(image), (image.shape[-2], image.shape[-1])
+        if len(texts) > 1:
+            return self._captions(self._visual_features(x), texts, size, score_threshold)
+        logits, boxes = self._image(x, texts[0])
+        return self._detections(logits, boxes, texts[0], size, score_threshold)
 
     @host
     def detect_queries(
@@ -438,12 +455,17 @@ class Portable(Runner):
         """Share the Swin pyramid while preserving the joint image-text transformer for each caption."""
         vision = self._visual_features(self.pixels(image))
         size = (image.shape[-2], image.shape[-1])
-        outputs = []
-        for names in groups:
-            t = self.queries(names)
+        return [self._captions(vision, self.queries(names), size, score_threshold) for names in groups]
+
+    def _captions(
+        self, vision: _Vision, texts: tuple[Text, ...], size: tuple[int, int], score_threshold: float
+    ) -> dict[str, torch.Tensor]:
+        """The detections of one list of names, whose captions run one after the other."""
+        parts = []
+        for t in texts:
             logits, boxes = self._condition(vision, t.features, t.attention, t.positions)
-            outputs.append(self._detections(logits, boxes, t, size, score_threshold))
-        return outputs
+            parts.append(self._detections(logits, boxes, t, size, score_threshold))
+        return join_captions(parts, [len(t.classes) for t in texts], self.ctx.params.max_detections)
 
     def _detections(
         self, logits: torch.Tensor, boxes: torch.Tensor, t: Text, size: tuple[int, int], score_threshold: float

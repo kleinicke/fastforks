@@ -46,20 +46,15 @@ class Joiner(nn.Sequential):
             if hasattr(m, "export") and callable(m.export) and hasattr(m, "_export") and not m._export:
                 m.export()
 
-    def forward_export(self, inputs: Tensor) -> tuple[list[Tensor], list[Tensor], list[Tensor], list[Tensor] | None]:
+    def forward_export(self, inputs: Tensor) -> tuple[list[Tensor], list[Tensor], list[None], list[Tensor] | None]:
         result = self[0](inputs)
         if len(result) == 3:
             feats, masks, cross_attn_feats = result
         else:
             feats, masks = result
             cross_attn_feats = None
-        poss = []
-        for feat, mask in zip(feats, masks):
-            pos = self[1](mask, align_dim_orders=False).to(feat.dtype)
-            if cross_attn_feats is None and pos.ndim == 4 and pos.shape[1] == 1:
-                pos = pos[:, 0]
-            poss.append(pos)
-        return feats, masks, poss, cross_attn_feats
+        # fastforks: no positions, the decoder does not read them
+        return feats, masks, [None] * len(feats), cross_attn_feats
 
 
 #: Backbone classes for encoders that are not built into ``rfdetr``, keyed by ``ModelConfig.encoder``.

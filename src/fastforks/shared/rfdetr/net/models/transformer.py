@@ -641,7 +641,9 @@ class Transformer(nn.Module):
         self.bbox_reparam = bbox_reparam
 
         self._export = False
-        self._cuda_graph_spatial_shapes: dict[tuple[torch.device, tuple[tuple[int, int], ...]], Tensor] | None = None
+        self._cuda_graph_spatial_shapes: (
+            dict[tuple[torch.device, tuple[tuple[int, int], ...]], tuple[Tensor, ...]] | None
+        ) = None
 
     def export(self) -> None:
         self._export = True
@@ -894,7 +896,7 @@ class Transformer(nn.Module):
         self,
         srcs: list[Tensor],
         masks: list[Tensor] | None,
-        pos_embeds: list[Tensor],
+        pos_embeds: Sequence[Tensor | None],
         refpoint_embed: Tensor,
         query_feat: Tensor,
         cross_attn_srcs: Sequence[Tensor] | None = None,
@@ -924,8 +926,8 @@ class Transformer(nn.Module):
             spatial_shapes_hw.append((h, w))
 
             src = src.flatten(2).transpose(1, 2)  # bs, hw, c
-            pos_embed = pos_embed.flatten(2).transpose(1, 2)  # bs, hw, c
-            lvl_pos_embed_flatten_parts.append(pos_embed)
+            if pos_embed is not None:  # fastforks: None on the export path
+                lvl_pos_embed_flatten_parts.append(pos_embed.flatten(2).transpose(1, 2))  # bs, hw, c
             src_flatten.append(src)
             if masks is not None:
                 mask = masks[lvl].flatten(1)  # bs, hw
@@ -949,11 +951,13 @@ class Transformer(nn.Module):
         # PositionEmbeddingSine produces channels-last storage viewed as NCHW, so flatten+transpose above is already
         # contiguous. Current nondeprecated models use one projector level; contiguous() is then a no-op, while
         # preserving cat's contiguous-layout contract for custom strided position tensors.
-        lvl_pos_embed_flatten = (
-            lvl_pos_embed_flatten_parts[0].contiguous()
-            if len(lvl_pos_embed_flatten_parts) == 1
-            else torch.cat(lvl_pos_embed_flatten_parts, 1)
-        )  # bs, \sum{hxw}, c
+        lvl_pos_embed_flatten = None
+        if lvl_pos_embed_flatten_parts:
+            lvl_pos_embed_flatten = (
+                lvl_pos_embed_flatten_parts[0].contiguous()
+                if len(lvl_pos_embed_flatten_parts) == 1
+                else torch.cat(lvl_pos_embed_flatten_parts, 1)
+            )  # bs, \sum{hxw}, c
         # spatial_shapes: one form per execution mode, each forced by a constraint the others break. Never
         # torch.empty(...) + in-place index assignment — the ScatterND it emits feeds a shape tensor
         # (level_start_index), and TensorRT rejects "IScatterLayer cannot be used to compute a shape tensor".
@@ -975,12 +979,20 @@ class Transformer(nn.Module):
         # on 2.2); is_exporting() is absent below 2.7, so its probe is always False there and a strict
         # torch.export reports is_compiling() instead, taking the stacked-0-d branch for the same values —
         # is_exporting() implies is_compiling(), not the reverse.
+        kept = None
         if self._cuda_graph_spatial_shapes is not None:
             spatial_key = (srcs[0].device, tuple(spatial_shapes_hw))
-            spatial_shapes = self._cuda_graph_spatial_shapes.get(spatial_key)
-            if spatial_shapes is None:
-                spatial_shapes = torch.as_tensor(spatial_shapes_hw, device=srcs[0].device, dtype=torch.long)
-                self._cuda_graph_spatial_shapes[spatial_key] = spatial_shapes
+            kept = self._cuda_graph_spatial_shapes.get(spatial_key)
+            if kept is None:
+                # fastforks: the proposals too depend on the sizes only. Made on the host, so ready on every stream.
+                spatial_shapes = torch.as_tensor(spatial_shapes_hw, dtype=torch.long)
+                ones = memory.new_ones((1, memory.shape[1], 1), device="cpu")
+                valid, proposals = gen_encoder_output_proposals(
+                    ones, None, spatial_shapes_hw, unsigmoid=not self.bbox_reparam
+                )
+                kept = tuple(t.to(srcs[0].device) for t in (spatial_shapes, valid == 0, proposals))
+                self._cuda_graph_spatial_shapes[spatial_key] = kept
+            spatial_shapes = kept[0]
         # Export must precede compile: non-strict export sets both flags; compile alone does not set is_exporting().
         elif getattr(torch.compiler, "is_exporting", _tracer_absent)():
             spatial_shapes = torch.as_tensor(spatial_shapes_hw, device=srcs[0].device, dtype=torch.long)
@@ -994,7 +1006,9 @@ class Transformer(nn.Module):
         else:
             # fastforks: to_device (a pageable upload syncs the host)
             spatial_shapes = to_device(torch.stack([torch._shape_as_tensor(src)[2:4] for src in srcs]).long(), srcs[0].device)
-        level_start_index = torch.cat((spatial_shapes.new_zeros((1,)), spatial_shapes.prod(1).cumsum(0)[:-1]))
+        level_start_index = None  # fastforks: the attention does not read it
+        if kept is None:
+            level_start_index = torch.cat((spatial_shapes.new_zeros((1,)), spatial_shapes.prod(1).cumsum(0)[:-1]))
 
         # Flatten optional dual-projector features for keypoint-specific cross-attention.
         # NOTE: cross-attention reuses ``spatial_shapes_hw`` derived from ``srcs`` above — this assumes
@@ -1015,9 +1029,13 @@ class Transformer(nn.Module):
         if self.two_stage:
             assert self.enc_out_class_embed is not None
             assert self.enc_out_bbox_embed is not None
-            output_memory, output_proposals = gen_encoder_output_proposals(
-                memory, mask_flatten, spatial_shapes_hw, unsigmoid=not self.bbox_reparam
-            )
+            if kept is None:
+                output_memory, output_proposals = gen_encoder_output_proposals(
+                    memory, mask_flatten, spatial_shapes_hw, unsigmoid=not self.bbox_reparam
+                )
+            else:
+                output_memory = memory.masked_fill(kept[1], 0.0)
+                output_proposals = kept[2].expand(memory.shape[0], -1, -1)
             # group detr for first stage
             group_detr = self.group_detr if self.training else 1
             if group_detr > 1 and self._two_stage_batching_eligible():
@@ -1476,15 +1494,14 @@ class TransformerDecoder(nn.Module):
                     hs_refpoints_unsigmoid.append(new_refpoints_unsigmoid)
                 refpoints_unsigmoid = new_refpoints_unsigmoid.detach()
 
-            if self.return_intermediate:
+            if self.return_intermediate and not self._export:  # fastforks: exported, only the last one is read
                 assert self.norm is not None
                 intermediate.append(self.norm(output))
 
         if self.norm is not None:
             output = self.norm(output)
             if self.return_intermediate:
-                intermediate.pop()
-                intermediate.append(output)
+                intermediate[-1:] = [output]
 
         if self.return_intermediate:
             if self._export:
