@@ -20,7 +20,7 @@ from fastforks.stereo._runner import Crop, Forward, Runner, crop, pad_widths
 
 from . import kernels as las2_kernels
 from .net.liteanystereov2 import LiteAnyStereoV2
-from .net.liteanystereov2_H import CombinedGeoEncodingVolume, LiteAnyStereoH, _sample_1d
+from .net.liteanystereov2_H import LiteAnyStereoH
 from .net.submodule import BasicConv
 from .params import Params
 
@@ -72,7 +72,7 @@ def forward_fast(net: LiteAnyStereoV2, pair: torch.Tensor, max_disp: int, k: Cub
 def gwc_volume_fast(k: CubinModule, left: torch.Tensor, right: torch.Tensor, depth: int, groups: int) -> torch.Tensor:
     """`build_gwc_volume_fast` as one `stereo_ops.corr_volume` per group: no `[B, C, D, H, W]` product temporary.
 
-    fp16 `[B, G, D, H, W]` stored as `[B, H, W, G, D]` (the layout `CombinedGeoEncodingVolume` reshapes it to).
+    fp16 `[B, G, D, H, W]` stored as `[B, H, W, G, D]` (the layout `GeoLookup` reads).
     """
     b, c, h, w = left.shape
     cg = c // groups
@@ -83,33 +83,14 @@ def gwc_volume_fast(k: CubinModule, left: torch.Tensor, right: torch.Tensor, dep
     return out
 
 
-def geo_features(
-    geo_fn: CombinedGeoEncodingVolume, disp: torch.Tensor, coords: torch.Tensor, dx: torch.Tensor | torch.nn.Module
-) -> torch.Tensor:
-    """`geo_fn(disp, coords, dx)` as fp16 channels-last: the float32 lookups are copied once, into fp16 slices."""
-    b, _, h, w = disp.shape
-    dx = torch.as_tensor(dx).to(device=disp.device, dtype=disp.dtype)  # a registered buffer
-    parts = []
-    for level in range(geo_fn.num_levels):
-        scale = 2**level
-        d = disp.view(b * h * w, 1, 1, 1) / scale
-        parts.append(_sample_1d(geo_fn.geo_volume_pyramid[level], dx + d).view(b, h, w, -1))
-        cx = coords.view(b * h * w, 1, 1, 1) / scale - d + dx
-        parts.append(_sample_1d(geo_fn.init_corr_pyramid[level], cx).view(b, h, w, -1))
-    out = torch.empty((b, h, w, sum(p.shape[-1] for p in parts)), device=disp.device, dtype=torch.float16)
-    i = 0
-    for p in parts:
-        out[..., i : i + p.shape[-1]].copy_(p)
-        i += p.shape[-1]
-    return out.permute(0, 3, 1, 2)  # [B, C, H, W] channels-last
-
-
 def forward_fast_h(net: LiteAnyStereoH, pair: torch.Tensor, iters: int, k: CubinModule) -> torch.Tensor:
     """LAS2-H in fp16 channels-last (`pair` as in `forward_fast`; `k`: the `stereo_ops` kernels).
 
-    Geometry / correlation lookup volumes and sampling coordinates stay float32 (fp16 positions are off by 0.1-0.2 px
-    at 1/4 resolution), the disparity state is float32 and the upsampling runs once, after the last iteration.
+    The lookup's sampling coordinates stay float32 (fp16 positions are off by 0.1-0.2 px at 1/4 resolution), the
+    disparity state is float32 and the upsampling runs once, after the last iteration.
     """
+    from fastforks.shared.cnn_kernels.igev import GeoLookup  # noqa: PLC0415 - optional kernel dependency
+
     depth = net.max_disp // 4
     left, features_left, features_right = _pair_features(net, pair)
     stem_2x = net.stem_2(left)
@@ -119,17 +100,12 @@ def forward_fast_h(net: LiteAnyStereoH, pair: torch.Tensor, iters: int, k: Cubin
     )  # group mean
     disp = stereo_ops.soft_argmax(k, cv)  # softmax + disparity_regression
     net_list, inp_list, att = net._prepare_context(features_left)  # noqa: SLF001 - upstream's helper
-    geo_fn = CombinedGeoEncodingVolume(
-        features_left[0].float(), features_right[0].float(), gwc_volume.float(), num_levels=net.corr_levels
-    )
+    f0 = features_left[0]
+    geo_fn = GeoLookup(f0 / f0.shape[1], features_right[0], gwc_volume, net.corr_radius)
     del gwc_volume
-    batch, _, height, width = features_left[0].shape
-    coords = torch.arange(width, dtype=torch.float32, device=disp.device).reshape(1, 1, width, 1)
-    coords = coords.repeat(batch, height, 1, 1)
     h, block = net_list[0], net.update_block
     for _ in range(iters):
-        geo_feat = geo_features(geo_fn, disp, coords, net.dx)
-        disp = disp + las2_kernels.update_step(block, h, inp_list[0], geo_feat, disp.half(), att[0]).float()
+        disp = disp + las2_kernels.update_step(block, h, inp_list[0], geo_fn(disp), disp.half(), att[0]).float()
     xspx = net.spx_2_gru(block.mask(h), stem_2x)
     spx = net.__dict__.get("_spx_weights")  # `spx_gru` fused into the upsampling (`Kernels`, builds that have it)
     if spx is not None:

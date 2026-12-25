@@ -34,6 +34,7 @@ from fastforks.kernels import stereo_ops
 from fastforks.shared import cnn_kernels
 from fastforks.shared.cnn_kernels import ACT, CL, conv_ep
 from fastforks.shared.cnn_kernels.igev import (
+    GeoLookup,
     basic_conv_in_forward,
     gru_init,
     gwc_volume96,
@@ -58,41 +59,6 @@ def _feature_att_forward(
 ) -> torch.Tensor:  # FeatureAtt (IN): cv * sigmoid(conv1x1(BasicConv(feat))), in place
     a = conv_ep(self.feat_att[1], self.feat_att[0](feat), act=ACT["sigmoid"])
     return cv.mul_(a.unsqueeze(2))
-
-
-# ------------------------------------------------------------------------------------------------ geometry lookup
-class GeoLookup:
-    """Combined_Geo_Encoding_Volume as three `igevpp` geo_lookup8 kernels on fp16 [P, C, D] volumes: the small range
-    at disp as rows [geo l0 C*K | corr l0 K | geo l1 C*K | corr l1 K | zero pad] (a multiple of 8 channels: the
-    geometry encoder's first conv runs with 8-aligned loads), the medium / large ranges at disp / 2, disp / 4 as their
-    geo l0 C*K rows only (all their encoders read)."""
-
-    def __init__(self, fmap1: torch.Tensor, fmap2: torch.Tensor, vols: list[torch.Tensor], radius: int) -> None:
-        b, c, d, h, w = vols[0].shape
-        self.shape, self.radius = (b, h, w), radius
-        f1 = fmap1.permute(0, 2, 3, 1).reshape(b * h, w, -1)
-        f2 = fmap2.permute(0, 2, 1, 3).reshape(b * h, -1, w)
-        self.geo = [v.permute(0, 3, 4, 1, 2).reshape(b * h * w, c, v.shape[2]).half().contiguous() for v in vols]
-        self.corr = torch.bmm(f1.half(), f2.half()).view(b * h * w, w)
-
-    def __call__(self, disp: torch.Tensor) -> torch.Tensor:
-        b, h, w = self.shape
-        k = igevpp_kernels.load(disp.device)
-        dsp = disp.reshape(-1).float().contiguous()
-        K = 2 * self.radius + 1
-        outs = []
-        for i, g in enumerate(self.geo):
-            P, C, D = g.shape
-            nl, wc = (2, 1) if i == 0 else (1, 0)
-            rows = nl * (C + wc) * K
-            rows += -rows % 8
-            out = torch.empty((P, rows), device=disp.device, dtype=torch.float16)
-            k.launch(
-                "geo_lookup8", *linear(P * (nl * (C + wc) + 1)), g, C, D, self.corr, self.corr.shape[1], w, dsp,
-                0.5**i, out, rows, P, self.radius, nl, wc,
-            )  # fmt: skip
-            outs.append(out.view(b, h, w, -1).permute(0, 3, 1, 2))
-        return outs
 
 
 # ------------------------------------------------------------------------------------------------ update block
@@ -187,7 +153,7 @@ def forward_kernels(self: nn.Module, image1: torch.Tensor, image2: torch.Tensor,
     sw = conv_ep(sc[2], y, act=ACT["sigmoid"])
     del disp_feature, features_left, y
 
-    geo_fn = GeoLookup(match_left, match_right, geo, a.corr_radius)
+    geo_fn = GeoLookup(match_left, match_right, geo[0], a.corr_radius, *geo[1:])
     del geo, match_left, match_right
 
     cnet_list = self.cnet(im1, num_layers=a.n_gru_layers)
@@ -199,7 +165,7 @@ def forward_kernels(self: nn.Module, image1: torch.Tensor, image2: torch.Tensor,
     b, _, h, w = disp.shape
     xbuf = torch.empty((b, CONVC1_IN, h, w), device=disp.device, dtype=torch.float16, memory_format=CL).zero_()
     for _ in range(iters):
-        disp = disp + _update(ub, net, ctx, geo_fn(disp), sw, xbuf, disp.half()).float()
+        disp = disp + _update(ub, net, ctx, [geo_fn(disp, i) for i in range(3)], sw, xbuf, disp.half()).float()
 
     xspx = self.spx_2_gru(ub.mask_feat_4(net[0]), stem_2x)
     return stereo_ops.convex_upsample(disp, self.spx_gru(xspx))

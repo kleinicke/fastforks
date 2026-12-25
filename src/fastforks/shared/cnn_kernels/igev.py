@@ -19,7 +19,8 @@ from torch import nn
 
 from fastforks._core.kernels import linear
 from fastforks._core.patch import base_type, override
-from fastforks.kernels import gru_conv, igevpp
+from fastforks.kernels import gru_conv, igevpp, mocha
+from fastforks.kernels.cudnn_hacc import pad8
 from fastforks.shared import cnn_kernels
 from fastforks.shared.cnn_kernels import ACT, CL, bn_affine, conv_ep, epilogue
 from fastforks.shared.row_strips import row_strips
@@ -40,6 +41,16 @@ def merge_gru_zr(*grus: nn.Module) -> None:
         g.convzr.weight.data = torch.cat([z.weight.data, r.weight.data])
         g.convzr.bias.data = torch.cat([z.bias.data, r.bias.data])
         del g.convz, g.convr
+
+
+def merge_lstm_gates(g: nn.Module, context: nn.Module) -> None:
+    """The four gate convs of an LSTM as one (`g.conv4`), before the dtype cast; their biases join its `context` conv's
+    (`g._tc`)."""
+    convs = (g.conv_it, g.conv_ft, g.conv_c_t, g.conv_ot)
+    g.conv4 = nn.Conv2d(g.conv_it.in_channels, 4 * g.conv_it.out_channels, 3, padding=1, bias=False)
+    g.conv4.weight.data = torch.cat([c.weight.data for c in convs])
+    g._tc = (context.bias.float() + torch.cat([c.bias.float() for c in convs])).contiguous()
+    del g.conv_it, g.conv_ft, g.conv_c_t, g.conv_ot
 
 
 def prepare_basic_conv(m: nn.Module, act: int = ACT["leaky"]) -> None:
@@ -68,6 +79,7 @@ def prepare_encoder(m: nn.Module, strip_pixels: int) -> None:
 def patch_blocks(model: nn.Module, submodule: ModuleType, extractor: ModuleType, strip_pixels: int) -> None:
     """Patch the IGEV blocks of `model` for the kernels path: BasicConv / BasicConv_IN of `submodule`, the batch-norm
     ResidualBlock and the MultiBasicEncoder of `extractor` (the vendored `net` modules the family builds from)."""
+    prepare_lookup_conv(model.update_block.encoder.convc1)
     for m in model.modules():
         t = base_type(m)
         if t is submodule.BasicConv:
@@ -143,28 +155,42 @@ def gwc_volume96(left: torch.Tensor, right: torch.Tensor, maxdisp: int) -> torch
 
 
 class GeoLookup:
-    """FastGeoEncodingVolume (num_levels 2) as one kernel: fp16 level-0 geometry and correlation volumes only, the
-    kernel pools level 1 on the fly. Output [B, 2 * (C + 1) * (2r + 1), H, W] fp16 as an NHWC view."""
+    """FastGeoEncodingVolume (2 levels, the second pooled on the fly) as one kernel on fp16 level-0 volumes.
 
-    def __init__(self, fmap1: torch.Tensor, fmap2: torch.Tensor, geo_volume: torch.Tensor, radius: int) -> None:
-        b, c, d, h, w = geo_volume.shape
+    A call gives fp16 NHWC rows `[geo l0 | corr l0 | geo l1 | corr l1]`, zero-padded to a multiple of 8 channels as the
+    weights that read them (`prepare_lookup_conv`). `coarser`: IGEV++'s volumes of longer ranges.
+    """
+
+    def __init__(
+        self, fmap1: torch.Tensor, fmap2: torch.Tensor, volume: torch.Tensor, radius: int, *coarser: torch.Tensor
+    ) -> None:
+        b, c, _, h, w = volume.shape
         self.shape, self.radius = (b, h, w), radius
         # correlation: [B*H, W1, D] @ [B*H, D, W2] (fp16 in, fp32 accumulate, fp16 out)
         f1 = fmap1.permute(0, 2, 3, 1).reshape(b * h, w, -1)
         f2 = fmap2.permute(0, 2, 1, 3).reshape(b * h, -1, w)
-        self.geo = geo_volume.permute(0, 3, 4, 1, 2).reshape(b * h * w, c, d).half().contiguous()
+        rows = (b * h * w, c, -1)
+        self.geo = [v.permute(0, 3, 4, 1, 2).reshape(rows).half().contiguous() for v in (volume, *coarser)]
         self.corr = torch.bmm(f1.half(), f2.half()).view(b * h * w, w)
 
-    def __call__(self, disp: torch.Tensor) -> torch.Tensor:
-        b, h, w = self.shape
-        P, C, D = self.geo.shape
-        out = torch.empty((P, 2 * (C + 1) * (2 * self.radius + 1)), device=disp.device, dtype=torch.float16)
-        dsp = disp.reshape(-1).float().contiguous()
-        cnn_kernels.kernels(disp.device).launch(
-            "geo_lookup", *linear(P * 2 * (C + 1)), self.geo, C, D, self.corr, self.corr.shape[1], w, dsp, out, P,
-            self.radius,
+    def __call__(self, disp: torch.Tensor, i: int = 0, out: torch.Tensor | None = None) -> torch.Tensor:
+        """The rows of volume `i` at `disp / 2**i` (1 and up: `[geo l0]` only), into the first channels of `out`."""
+        (b, h, w), (p, c, d), taps = self.shape, self.geo[i].shape, 2 * self.radius + 1
+        levels, corr = (1, 0) if i else (2, 1)
+        parts = levels * (c + corr)
+        if out is None:
+            shape = (b, -(-parts * taps // 8) * 8, h, w)
+            out = torch.empty(shape, device=disp.device, dtype=torch.float16, memory_format=CL)
+        igevpp.load(disp.device).launch(
+            "geo_lookup8", *linear(p * (parts + 1)), self.geo[i], c, d, self.corr, w, w,
+            disp.reshape(-1).float().contiguous(), 0.5**i, out, out.shape[1], p, self.radius, levels, corr,
         )  # fmt: skip
-        return out.view(b, h, w, -1).permute(0, 3, 1, 2)
+        return out
+
+
+def prepare_lookup_conv(conv: nn.Module) -> None:
+    """Zero weights for the zero channels behind `GeoLookup`'s rows."""
+    conv.weight.data = pad8(conv.weight.data)
 
 
 def gru_inputs(h: torch.Tensor, parts: Sequence[Any], copies: int = 2) -> list[torch.Tensor]:
@@ -224,6 +250,16 @@ def gru_step(
 def conv_gru(gru: nn.Module, h: torch.Tensor, ctx: torch.Tensor, parts: Sequence[Any]) -> None:
     """ConvGRU, `h` updated in place; see `gru_inputs` and `gru_step`."""
     gru_step(gru, h, ctx, *gru_inputs(h, parts))
+
+
+def lstm_step(
+    g: cnn_kernels.Patched, h: torch.Tensor, ctx: torch.Tensor, parts: Sequence[Any], hin: torch.Tensor | None = None
+) -> None:
+    """One step of an LSTM (`merge_lstm_gates`) whose cell input is `h`, updated in place; `hin`: what its gates read
+    for `h`. `ctx`: the context, gate biases included; `parts`: see `gru_inputs`."""
+    n, hd, height, width = h.shape
+    gates, p = conv_ep(g.conv4, gru_inputs(h if hin is None else hin, parts, copies=1)[0]), n * height * width
+    mocha.load(h.device).launch("lstm_gates", *linear(p * hd), gates, ctx, None, h, hd, p, hd)
 
 
 def gru_init(

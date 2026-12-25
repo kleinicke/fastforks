@@ -14,11 +14,8 @@ of 32):
   - REMP in fp16 NHWC with BatchNorm / activations in the conv epilogues; warps, flaws and the final residual add fp32
   - fp32 disparity states, convex upsampling only where the result is used
 
-Explicit PyTorch ops (not fallbacks; the kernel libraries have no such kernel): the group-wise correlation volume
-(`gwc_volume_blocks` GEMMs, the fork used an `igev` kernel this build does not ship).
-
 MonSter++ (same authors, the same kernels code in our forks) runs this forward and prepare with its own network
-modules (`submodule`) and its `igevpp` correlation-volume kernel (`gwc_volume`).
+modules (`submodule`).
 """
 
 from collections.abc import Callable
@@ -36,14 +33,15 @@ from fastforks.shared.cnn_kernels.igev import (
     GeoLookup,
     basic_conv_in_forward,
     gru_init,
+    gwc_volume96,
     merge_gru_zr,
     motion_fill,
     prepare_basic_conv,
+    prepare_lookup_conv,
     refinement_unet,
     update_block,
 )
 from fastforks.shared.depth_anything_v2 import use_fast_vit
-from fastforks.stereo._volume import gwc_volume_blocks
 
 from ..net import submodule
 from ..net.inference import warp
@@ -67,17 +65,14 @@ def _update_mix(
 
 
 def _corr_flaw(
-    geo: torch.Tensor, feature_right: torch.Tensor, feature_left: torch.Tensor, disp: torch.Tensor, buf: torch.Tensor
+    geo_fn: GeoLookup, feature_right: torch.Tensor, feature_left: torch.Tensor, disp: torch.Tensor, conv: nn.Module
 ) -> torch.Tensor:
-    """[geo lookup | warp(fr0, disp) - fl0 | 0] as one fp16 NHWC buffer (channels padded to a multiple of 8)."""
-    g = geo.shape[1]
-    if buf is None:
-        c = (g + feature_left.shape[1] + 7) // 8 * 8
-        buf = torch.empty(
-            (1, c, geo.shape[2], geo.shape[3]), device=geo.device, dtype=torch.float16, memory_format=CL
-        ).zero_()
-    buf[:, :g].copy_(geo)
-    stereo_warp.flaw_into(feature_right, feature_left, disp, buf[:, g : g + feature_left.shape[1]])
+    """[geo lookup | warp(fr0, disp) - fl0 | 0] as one fp16 NHWC buffer, the input of `conv`."""
+    n, c, h, w = feature_left.shape
+    shape, end = (n, conv.weight.shape[1], h, w), conv.in_channels
+    buf = torch.empty(shape, device=disp.device, dtype=torch.float16, memory_format=CL)
+    geo_fn(disp, out=buf)  # zeros behind its rows
+    stereo_warp.flaw_into(feature_right, feature_left, disp, buf[:, end - c : end])
     return buf
 
 
@@ -98,10 +93,6 @@ def remp_fast(
 
 
 # ------------------------------------------------------------------------------------------------ forward
-def _gwc_volume(left: torch.Tensor, right: torch.Tensor, maxdisp: int) -> torch.Tensor:
-    return gwc_volume_blocks(left, right, maxdisp, 8)
-
-
 @torch.no_grad()
 def forward_kernels(
     self: nn.Module,
@@ -109,7 +100,6 @@ def forward_kernels(
     image2: torch.Tensor,
     iters: int = 32,
     *,
-    gwc_volume: Callable[[torch.Tensor, torch.Tensor, int], torch.Tensor] = _gwc_volume,
     name: str = "MonSter",
     encode: Callable | None = None,
 ) -> torch.Tensor:
@@ -141,7 +131,7 @@ def forward_kernels(
     features_left[0] = torch.cat((features_left[0], stem_4x), 1)
     match_left = self.desc(self.conv(features_left[0]))
 
-    volume = self.corr_stem(gwc_volume(match_left, match_right, D))
+    volume = self.corr_stem(gwc_volume96(match_left, match_right, D))
     volume = self.corr_feature_att(volume, features_left[0])
     geo_encoding_volume = self.cost_agg(volume, features_left)
     del volume
@@ -164,7 +154,6 @@ def forward_kernels(
 
     ub, mix, mix_mono = self.update_block, self.update_block_mix_stereo, self.update_block_mix_mono
     disp = init_disp.float()
-    cs = cm = None
     for itr in range(iters):
         if itr < iters - MIXED_ITERS:
             disp = disp + update_block(ub, net, ctx, [motion_fill(ub.encoder, disp.half(), geo_fn(disp))]).float()
@@ -173,14 +162,14 @@ def forward_kernels(
             for i in range(disp.shape[0]):
                 scale, shift = compute_scale_shift(disp_mono_4x[i].clone().squeeze(1), disp[i].clone().squeeze(1))
                 disp_mono_4x[i] = scale * disp_mono_4x[i] + shift
-        cs = _corr_flaw(geo_fn(disp), feature_right, feature_left, disp, cs)
-        cm = _corr_flaw(geo_fn(disp_mono_4x), feature_right, feature_left, disp_mono_4x, cm)
+        conv = mix.encoder.convc1
+        cs, cm = (_corr_flaw(geo_fn, feature_right, feature_left, x, conv) for x in (disp, disp_mono_4x))
         d, dm = disp.half(), disp_mono_4x.half()
         disp = disp + _update_mix(mix, net, ctx, d, cs, dm, cm)
         disp_mono_4x = disp_mono_4x + _update_mix(mix_mono, net_mono, ctx, dm, cm, d, cs)
 
     mask, mask_mono = mix.mask_feat_4(net[0]), mix_mono.mask_feat_4(net_mono[0])
-    del geo_fn, feature_left, feature_right, net, net_mono, ctx, cs, cm
+    del geo_fn, feature_left, feature_right, net, net_mono, ctx
 
     def up(dl: torch.Tensor, mask: torch.Tensor, stem: torch.Tensor) -> torch.Tensor:
         xspx = self.spx_2_gru(mask, stem)
@@ -219,13 +208,10 @@ def prepare_kernels(
             prepare_basic_conv(m, ACT["relu"])
     cnn_kernels.fuse_sequentials(model.REMP)
     cnn_kernels.fuse_acts(model.REMP)
-    # the mixed motion encoders read [corr | flaw | 0] buffers padded to a multiple of 8 channels: pad convc1's input
-    cin = (2 * (8 + 1) * (2 * a.corr_radius + 1) + 96 + 7) // 8 * 8
-    for blk in (model.update_block_mix_stereo, model.update_block_mix_mono):
-        for c in (blk.encoder.convc1, blk.encoder.convc1_mono):
-            w = c.weight.data
-            c.weight.data = torch.cat([w, w.new_zeros(w.shape[0], cin - w.shape[1], *w.shape[2:])], 1)
-            c.in_channels = cin
+    prepare_lookup_conv(model.update_block.encoder.convc1)
+    for blk in (model.update_block_mix_stereo, model.update_block_mix_mono):  # [corr | flaw | 0]
+        prepare_lookup_conv(blk.encoder.convc1)
+        prepare_lookup_conv(blk.encoder.convc1_mono)
     use_fast_vit(model.mono_encoder, fused=dpt_fused.load(device))
     cnn_kernels.patch_norms(model)  # remaining BatchNorms (DPT-free; REMP's) and bare InstanceNorms
     cnn_kernels.prepare_convs(model)

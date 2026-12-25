@@ -9,7 +9,7 @@ prepare_kernels(model, device), then forward_kernels(model, left, right, iters) 
     conv per level, then the `mocha` lstm_gates kernel (context + gate biases, sigmoid / tanh, state update in place);
     Mogrifier gates as conv + sigmoid epilogue
   - BatchNormAct2d SiLU (EfficientNet backbone) and feature.BasicConv ReLU in the BN / conv epilogue
-  - geometry / correlation lookup as one kernel (`igev` geo_lookup) on the fp16 level-0 volumes
+  - geometry / correlation lookup as one kernel (`igevpp` geo_lookup8) on the fp16 level-0 volumes
 """
 
 from collections.abc import Sequence
@@ -19,7 +19,6 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from fastforks._core.kernels import linear
 from fastforks._core.patch import base_type
 from fastforks.kernels import mocha as mocha_kernels
 from fastforks.kernels import stereo_ops
@@ -28,7 +27,9 @@ from fastforks.shared.cnn_kernels import ACT, CL, conv_ep
 from fastforks.shared.cnn_kernels.igev import (
     GeoLookup,
     disp_head,
-    gru_inputs,
+    gwc_volume96,
+    lstm_step,
+    merge_lstm_gates,
     motion_fill,
     patch_blocks,
     prepare_basic_conv,
@@ -38,19 +39,18 @@ from fastforks.shared.cnn_kernels.igev import (
 from ..net import extractor, feature, submodule
 from ..net.inference import mccv, remp
 from ..net.mccv import Mca_Camp
-from ..net.submodule import build_gwc_volume_fast, disparity_regression
+from ..net.submodule import disparity_regression
 from ..net.update import pool2x
 
 SIG = ACT["sigmoid"]
 STRIP_PIXELS = 2**20  # fixed: full-resolution context stem work per stripe
 
 
-def _lstm(g: nn.Module, h: torch.Tensor, ctx: torch.Tensor, parts: Sequence[Any]) -> torch.Tensor:
-    """update.LSTM(c=h, h, *ctx, x) in place on h: Mogrifier (lstm16), merged 4-gate conv, `mocha` lstm_gates kernel
-    (ctx: context + gate biases; cell input = previous h, as upstream's aliased netC / netH lists)."""
-    b, hd, hh, ww = h.shape
+def _lstm(g: nn.Module, h: torch.Tensor, ctx: torch.Tensor, parts: Sequence[Any]) -> None:
+    """update.LSTM(c=h, h, *ctx, x) in place on h (cell input = previous h, as upstream's aliased netC / netH lists):
+    Mogrifier (lstm16), then `lstm_step`."""
     hin = h
-    if len(parts) == 1 and parts[0][1].shape[1] == hd:  # Mogrifier: x = 2 sigmoid(Q h) x, h = 2 sigmoid(R x) h
+    if len(parts) == 1 and parts[0][1].shape[1] == h.shape[1]:  # Mogrifier: x = 2 sigmoid(Q h) x, h = 2 sigmoid(R x) h
         x = pool2x(parts[0][1]).contiguous(memory_format=CL)
         hin = h.clone()
         for ind in range(g.m.iters):
@@ -59,11 +59,7 @@ def _lstm(g: nn.Module, h: torch.Tensor, ctx: torch.Tensor, parts: Sequence[Any]
             else:
                 hin.mul_(conv_ep(g.m.R, x, act=SIG)).mul_(2)
         parts = [x]
-    gates = conv_ep(g.conv4, gru_inputs(hin, parts, copies=1)[0])
-    mocha_kernels.load(h.device).launch(
-        "lstm_gates", *linear(b * hh * ww * hd), gates, ctx, None, h, hd, b * hh * ww, hd
-    )
-    return h
+    lstm_step(g, h, ctx, parts, hin)
 
 
 @torch.no_grad()
@@ -85,7 +81,7 @@ def forward_kernels(self: nn.Module, image1: torch.Tensor, image2: torch.Tensor,
     del stem_4x
     match_left = self.desc(self.conv(fl[0]))
 
-    gwc_volume = build_gwc_volume_fast(match_left, match_right, D, 8, True)
+    gwc_volume = gwc_volume96(match_left, match_right, D)
     gwc_volume = self.corr_stem(gwc_volume)
     gwc_volume = self.corr_feature_att(gwc_volume, fl[0])
     ccv = mccv(self.mccv, fl, fr, CL) if isinstance(self.mccv, Mca_Camp) else self.mccv(fl, fr)
@@ -131,11 +127,7 @@ def prepare_kernels(model: nn.Module, device: torch.device) -> None:
         model.context_zqr_convs,
         strict=True,
     ):
-        convs = (g.conv_it, g.conv_ft, g.conv_c_t, g.conv_ot)
-        c4 = nn.Conv2d(g.conv_it.in_channels, 4 * g.conv_it.out_channels, 3, padding=1, bias=False)
-        c4.weight.data = torch.cat([c.weight.data for c in convs], 0)
-        g.conv4 = c4.to(g.conv_it.weight.device)
-        g._tc = (conv.bias.float() + torch.cat([c.bias.float() for c in convs])).contiguous()  # context + gate biases
+        merge_lstm_gates(g, conv)
     patch_blocks(model, submodule, extractor, STRIP_PIXELS)
     for m in model.modules():
         if base_type(m) is feature.BasicConv and isinstance(m.conv, (nn.Conv2d, nn.ConvTranspose2d)):
