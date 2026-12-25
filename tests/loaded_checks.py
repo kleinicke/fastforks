@@ -118,6 +118,8 @@ def size_cache_problems(model: Any, first: int = 9, more: int = 4, wider: int = 
                 model(*args, **kw)
         except InputError:  # takes one size only
             return []
+        except torch.OutOfMemoryError:  # a large volume: the smaller sizes follow
+            torch.cuda.empty_cache()
         del args, kw
         if i < first or i == first + more - 1:
             gc.collect()
