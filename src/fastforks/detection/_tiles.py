@@ -76,12 +76,13 @@ def _cut(boxes: np.ndarray, scores: np.ndarray, labels: np.ndarray, low: np.ndar
     ends = ((low > 0) & (boxes[:, :2] <= low + edge)) | ((high < far) & (boxes[:, 2:] >= high - edge))
     ends, area, out = ends.any(1), (boxes[:, 2:] - boxes[:, :2]).prod(1), np.zeros(len(boxes), dtype=bool)
     for corner in np.unique(low[ends], axis=0):
-        i = np.flatnonzero(ends & (low == corner).all(1))[:, None]
-        away = np.abs(low - corner)
+        i, away = np.flatnonzero(ends & (low == corner).all(1)), np.abs(low - corner)
         j = np.flatnonzero((away < tile).all(1) & away.any(1))  # the boxes of the tiles that overlap this one
-        better = (labels[i] == labels[j]) & ((scores[j] > scores[i]) | (~ends[j] & (scores[j] >= _WHOLE * scores[i])))
+        rows, cols = np.nonzero(labels[i, None] == labels[j])
+        i, j = i[rows], j[cols]
+        better = (scores[j] > scores[i]) | (~ends[j] & (scores[j] >= _WHOLE * scores[i]))
         shared = np.minimum(boxes[i, 2:], boxes[j, 2:]) - np.maximum(boxes[i, :2], boxes[j, :2])
-        out[i[:, 0]] = (better & (shared.clip(0).prod(-1) > _INSIDE * area[i])).any(1)
+        out[i[better & (shared.clip(0).prod(1) > _INSIDE * area[i])]] = True
     return out
 
 
@@ -115,5 +116,5 @@ def merge(
         cut = _cut(*map(arrays.to_numpy, (boxes, scores, labels)), low, np.asarray(tile, dtype=np.float32))
         rows = np.flatnonzero(~cut) if host else arrays.to_torch(np.flatnonzero(~cut), boxes.device)
         boxes, scores, labels = boxes[rows], scores[rows], labels[rows]
-    keep = batched_nms(boxes, scores, labels, iou)
+    keep = batched_nms(boxes, scores, labels, iou)  # ty: ignore[invalid-argument-type] - the one of the backend
     return replace(first, boxes=boxes[keep], scores=scores[keep], labels=labels[keep])
