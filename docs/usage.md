@@ -526,6 +526,19 @@ result = model("left.png", "right.png")
 result.options  # {"iters": 16}: non-default options are recorded in every result
 ```
 
+Fewer iterations are the easiest way to a faster stereo model: half of them costs little accuracy (994 x 1482 on an
+RTX 5060 Ti; Middlebury at half size: pixels more than 2 px off, ETH3D: more than 1 px off).
+
+| Model | `iters` | Time | Middlebury | ETH3D |
+|---|---|---|---|---|
+| `foundationstereo-vit-l` | 32 (default) | 1261 ms | 2.47 % | 0.65 % |
+| | 24 | 1085 ms | 2.49 % | 0.66 % |
+| `igev-stereo-sceneflow` | 32 (default) | 264 ms | 11.92 % | 4.04 % |
+| | 16 | 154 ms | 12.12 % | 4.15 % |
+| | 8 | 102 ms | 12.69 % | 4.38 % |
+| `fast-foundationstereo` | 8 (default) | 112 ms | 7.18 % | 1.72 % |
+| | 4 | 91 ms | 7.70 % | 1.84 % |
+
 One name per concept across families; the old (upstream) names are accepted as aliases (giving both is an
 `OptionsError`):
 

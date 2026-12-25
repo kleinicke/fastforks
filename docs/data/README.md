@@ -35,7 +35,8 @@ Datasets and metrics (all pixels, card default options, uint8 CUDA inputs unless
   (`_BAD_THR` in `tools/gen_docs.py`).
 - Depth: `rel_absrel`, `rel_d1` after scale and shift alignment. NYUv2 test (654) and iBims-1 (100) from the MoGe
   evaluation set, left images of ETH3D two-view training (27) and Middlebury 2014 trainingH (15), depth from the
-  ground-truth disparity. Metric3D gets the ground-truth intrinsics (they only rescale its depth). Marigold's initial
+  ground-truth disparity. `met_absrel`, `met_d1`: the depth of metric models as it is, in metres; Metric3D and DA3 metric
+  get the data set's intrinsics for it (they only rescale the depth). Marigold's initial
   noise comes from a seeded CPU generator in fastforks and a CUDA generator upstream (different noise draws).
 - Classification: `top1`, `top5` (%), ImageNet-1k val, a seeded random subset of 5000 images (seed 0), each model's
   own preprocessing.
