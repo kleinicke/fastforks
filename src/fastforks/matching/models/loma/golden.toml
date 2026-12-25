@@ -11,6 +11,8 @@ gpu_mean = 0.05
 gpu_p99 = 0.6
 gpu_min_recall = 0.96
 gpu_min_match = 0.93
+# the other outputs: 5 x the largest error of the variants, both modes (RTX 5060 Ti, 2026-12-25)
+gpu_extra = [["scores", 0.055, 0.99]]
 
 [refs."loma-b128@1"]
 sha256 = "0e5b82eddac20e5fa9b055fb6b4c86c3d8a87072c8fbc2d871fe82c6d4ac2354"

@@ -18,6 +18,8 @@ gpu_min_match = 0.998
 # kernels (fvm_conv backbone, 2026-12-05): match 0.9969 (indoor), a hair past the portable bound; ScanNet-1500 AUC@5/10/20
 # 22.14 / 40.96 / 57.86 vs portable 22.47 / 41.47 / 58.12, within noise
 gpu_min_match_kernels = 0.995
+# the other outputs: 5 x the largest error of the variants, both modes (RTX 5060 Ti, 2026-12-25)
+gpu_extra = [["scores", 0.017, 0.079]]
 
 [refs."loftr-indoor@1"]
 sha256 = "a1ee885116539d036da3b165c272275b10d17985d2b1b73515ad0a250f0f44f5"

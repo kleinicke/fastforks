@@ -8,6 +8,8 @@ cpu_atol = 6e-05
 # CPU measured max 1.5e-5; GPU worst mean / p99 (px, portable and kernels, offline and online): 0.0018 / 0.0095 (x1.5)
 gpu_mean = 0.0027
 gpu_p99 = 0.014
+# the other outputs: 5 x the largest error of the variants, both modes (RTX 5060 Ti, 2026-12-25)
+gpu_extra = [["visibility", 0.0023, 0.028]]
 
 [refs."cotracker3-offline@1"]
 sha256 = "5d9f0f425ddde02c57c46035f7f8a45ca61d58824a31bd628b601bac9fafba28"

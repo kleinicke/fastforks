@@ -7,6 +7,8 @@
 cpu_atol = 0.00037
 gpu_mean = 0.2
 gpu_p99 = 0.51
+# the other outputs: 5 x the largest error of the variants, both modes (RTX 5060 Ti, 2026-12-25)
+gpu_extra = [["labels", 0.0001, 0.0001], ["scores", 0.0059, 0.015]]
 
 [refs."yolox-l@1"]
 sha256 = "c0ed7dc1fb560f588d5abfa41209d599cab70910bdd478ba59cb5ead06fec6a5"

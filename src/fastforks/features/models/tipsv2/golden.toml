@@ -8,6 +8,8 @@ cpu_atol = 6.9e-05
 gpu_mean = 0.019
 gpu_p99 = 0.069
 relative = true
+# the other outputs: 5 x the largest error of the variants, both modes (RTX 5060 Ti, 2026-12-25)
+gpu_extra = [["hidden_states.0", 0.0031, 0.012], ["hidden_states.1", 0.0077, 0.027], ["pooler_output", 0.015, 0.054]]
 
 [refs."tipsv2-b14@1"]
 sha256 = "410b5664b120ba0c995894d93c3a894c4cdf0474ab644a16cdb9761b6601c38d"

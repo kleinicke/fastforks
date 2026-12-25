@@ -75,6 +75,8 @@
 - Marigold, Lotus and StableNormal no longer download a text encoder: 1.36 GB less for Marigold, 0.68 GB less for Lotus and StableNormal. A weights folder of your own that holds a text encoder still runs it.
 - Florence-2: prompts of similar length share one decoder graph. Changing between tasks takes 174 instead of 401 ms per image; without a graph beam search is 1 to 3 % faster.
 - SeedVR2 3B in `kernels` mode: 512x512 images 1351 -> 941 ms and 2.9 -> 1.9 GB, 480x848 images 2175 -> 1512 ms and 4.0 -> 2.5 GB: the VAE runs in float16 as 2-D convolutions. A server with changing input sizes no longer keeps memory for every size it has seen.
+- Tests: `tools/mode_parity_device.py --images` compares kernels and portable float16 with float32 on 32 to 128 real inputs and says whether a model is proved worse or proved not worse.
+- Tests: the GPU goldens bound every stored output; a new fast test checks the goldens themselves.
 - Removed the 0.1.1 names that warned until 2026-12-15:
   - `load(model, options={...})`: pass options as keywords, `load(model, iters=16)`; `load(..., labels=)` is
     `class_names=`.

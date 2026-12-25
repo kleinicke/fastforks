@@ -7,6 +7,8 @@
 cpu_atol = 1.5e-6  # measured 9.5e-7 (points, B)
 gpu_mean = 0.00029  # measured 1.88e-4 (kernels, B points); absolute: the point map is zero-centred
 gpu_p99 = 0.0012  # measured 7.86e-4
+# the other outputs: 5 x the largest error of the variants, both modes (RTX 5060 Ti, 2026-12-25)
+gpu_extra = [["points", 0.0036, 0.017]]
 
 [refs."pointdit-b-512@1"]
 sha256 = "028454898dfe7d54ba35d3c86d9c71aea70b808103091aab7a3496329f43088d"

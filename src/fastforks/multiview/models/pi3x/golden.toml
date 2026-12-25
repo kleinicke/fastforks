@@ -7,6 +7,8 @@
 cpu_atol = 0.002
 gpu_mean = 0.02
 gpu_p99 = 0.25
+# the other outputs: 5 x the largest error of the variants, both modes (RTX 5060 Ti, 2026-12-25)
+gpu_extra = [["cam_to_world", 0.022, 0.27], ["confidence", 0.029, 0.057], ["intrinsics", 0.0098, 0.083], ["world_points", 0.057, 0.19]]
 
 [refs."pi3x@1"]
 sha256 = "15d76568d58b300ad0c58827791944d0e1f39a2513124e85756d89d59a56cb6b"

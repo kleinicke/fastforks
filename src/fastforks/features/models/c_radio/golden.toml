@@ -9,6 +9,8 @@ cpu_rtol = 2e-05
 gpu_mean = 0.05
 gpu_p99 = 0.23
 relative = true
+# the other outputs: 5 x the largest error of the variants, both modes (RTX 5060 Ti, 2026-12-25)
+gpu_extra = [["hidden_states.0", 0.0027, 0.017], ["hidden_states.1", 0.0061, 0.032], ["pooler_output", 0.022, 0.083]]
 
 [refs."c-radio-v3-b@1"]
 sha256 = "5ad9ac5d0418362665b92ab10331f7d360c946f95e763b1b9d6a1cdf18d87e09"

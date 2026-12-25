@@ -7,6 +7,8 @@
 cpu_atol = 0.0005
 gpu_mean = 0.1
 gpu_p99 = 0.5
+# the other outputs: 5 x the largest error of the variants, both modes (RTX 5060 Ti, 2026-12-25)
+gpu_extra = [["boxes", 0.0071, 0.028], ["scores", 0.018, 0.018]]
 
 [refs."clipseg@1"]
 sha256 = "3771a3c3484a1f7e0c29a9596e16345512cba31dc92fdf8930a957715a76d96d"

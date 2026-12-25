@@ -9,6 +9,8 @@ cpu_mask_mismatch = 0.0001
 gpu_mean = 0.01
 gpu_p99 = 0.05
 relative = true
+# the other outputs: 5 x the largest error of the variants, both modes (RTX 5060 Ti, 2026-12-25)
+gpu_extra = [["cam_to_world", 0.0027, 0.016], ["confidence", 0.0006, 0.0068], ["intrinsics", 0.0002, 0.0015], ["mask", 0.0001, 0.0001], ["metric_scale", 0.0011, 0.0011], ["world_points", 0.0031, 0.0078]]
 
 [refs."mapanything-apache@1"]
 sha256 = "9b8948b8f53d6e18e568a6f8a37a967addf15e6293ad072b4ed0d9f32e126e58"

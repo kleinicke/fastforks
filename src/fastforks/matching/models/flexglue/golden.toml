@@ -11,6 +11,8 @@ gpu_mean = 0.0052
 gpu_p99 = 0.012
 gpu_min_recall = 0.99
 gpu_min_match = 0.98
+# the other outputs: 5 x the largest error of the variants, both modes (RTX 5060 Ti, 2026-12-25)
+gpu_extra = [["scores", 0.0033, 0.011]]
 
 [refs."aliked-flexglue@1"]
 sha256 = "4d085560790898e70f567bb9d143aad09ac13701195f3237b675f1f35dd67643"

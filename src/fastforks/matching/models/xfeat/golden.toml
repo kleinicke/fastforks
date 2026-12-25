@@ -14,6 +14,8 @@ gpu_mean = 1.0e-4
 gpu_p99 = 1.0e-3
 gpu_min_recall = 0.999
 gpu_min_match = 0.993
+# the other outputs: 5 x the largest error of the variants, both modes (RTX 5060 Ti, 2026-12-25)
+gpu_extra = [["scores", 0.027, 0.18]]
 
 [refs."xfeat-lighterglue@1"]
 sha256 = "4ca18d6e860fc9fa6225cc8894855cc8794ca18f344d43ae863dbc7e974b8ccf"

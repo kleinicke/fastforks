@@ -18,6 +18,8 @@ gpu_min_match = 0.986
 # portable bounds; task accuracy is within noise of portable (2026-11-15)
 gpu_mean_kernels = 0.0030
 gpu_min_match_kernels = 0.98
+# the other outputs: 5 x the largest error of the variants, both modes (RTX 5060 Ti, 2026-12-25)
+gpu_extra = [["scores", 0.036, 0.69]]
 
 [refs."dedode-v2-b@1"]
 sha256 = "f08d994ee3d91f6fd6bcc049dc96a5d2731aa01a0c216884e6b97175f07bec56"

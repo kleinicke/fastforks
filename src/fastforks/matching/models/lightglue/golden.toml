@@ -20,6 +20,8 @@ gpu_min_recall_kernels = 0.985
 gpu_min_match_kernels = 0.97
 gpu_mean_kernels = 0.02
 gpu_p99_kernels = 0.6  # measured recall 0.9917, p99 0.5 px (integer-grid keypoints move by half a pixel), mean < 0.02
+# the other outputs: 5 x the largest error of the variants, both modes (RTX 5060 Ti, 2026-12-25)
+gpu_extra = [["scores", 0.021, 0.19]]
 
 [refs."aliked-lightglue@1"]
 sha256 = "63bf406066a9e443ace0d52b7d1a32377a83be64df80dcd2778f87bfb1b4dd1b"

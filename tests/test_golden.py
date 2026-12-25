@@ -5,7 +5,7 @@ also holds the family's tolerances and the kernel builds a GPU run validated (`-
 without them. `FASTFORKS_REQUIRE_GOLDENS` turns a missing golden into a failure: `1` for all, or the path of a file
 listing the required refs (CI: the goldens `tools/fetch_goldens.py --required` selected). CPU: portable float32 must
 match the reference closely. GPU: every backend must stay within the fp16 tolerance of the float32 reference (the main
-output; a family's `gpu_extra` tolerances cover all its other stored outputs; `gpu_min_score` (pose, matching): the
+output; `gpu_extra` tolerances cover all other stored outputs; `gpu_min_score` (pose, matching): the
 points whose reference confidence is below it are not position-compared, as the pose argmax decoders pick between
 near-equal peaks of unsure keypoints and a matching warp is undefined outside the overlap), and `kernels` must not hand
 any work to PyTorch (`fastforks._core.kernels.fallbacks()`). Kernels families on `cudnn_hacc` are checked on two calls:
@@ -532,17 +532,19 @@ def run_or_skip(ref: str, **kw: Any) -> tuple[list[dict[str, torch.Tensor]], Any
 NEAR = 1.0  # px: a golden keypoint is recalled by an output keypoint this close (sparse matchers)
 
 
-def sparse_parity(want: dict[str, np.ndarray], got: dict[str, torch.Tensor]) -> tuple[float, float, np.ndarray, float]:
+def sparse_parity(
+    want: dict[str, np.ndarray], got: dict[str, torch.Tensor]
+) -> tuple[float, float, np.ndarray, np.ndarray]:
     """Sparse matchers (`pairs`): the keypoint order (score ties) and the float noise differ between backends, so each
     golden keypoint is paired with its nearest output keypoint and vice versa. The recall (share of the golden
     keypoints of both images within `NEAR` px), the match agreement (the smaller of the shares of golden and output
     matches whose two keypoints pair up with a match of the other side), the distances of the recalled keypoints and
-    the max |score diff| of the agreeing matches."""
+    the |score diff| of the agreeing matches."""
     near, dist = [], []
     for k in ("keypoints1", "keypoints2"):
         d = torch.cdist(torch.from_numpy(want[k]).double(), got[k].double())
         if d.numel() == 0:
-            return 0.0, 0.0, np.zeros(1), 0.0
+            return 0.0, 0.0, np.zeros(1), np.zeros(0)
         to_got, to_want = d.min(1), d.min(0)
         dist.append(to_got.values.numpy())
         near.append(
@@ -563,7 +565,7 @@ def sparse_parity(want: dict[str, np.ndarray], got: dict[str, torch.Tensor]) -> 
     scores = got["scores"].numpy()
     ds = [abs(float(scores[h]) - float(want["scores"][n])) for n, h in enumerate(hits) if h is not None]
     d = np.concatenate(dist)
-    return float((d <= NEAR).mean()), float(agree), d[d <= NEAR], max(ds, default=0.0)
+    return float((d <= NEAR).mean()), float(agree), d[d <= NEAR], np.array(ds)
 
 
 def cpu_parity(ref: str, want: dict[str, np.ndarray], got: dict[str, torch.Tensor]) -> list[str]:
@@ -575,7 +577,8 @@ def cpu_parity(ref: str, want: dict[str, np.ndarray], got: dict[str, torch.Tenso
     atol, rtol = dict(rows), tol.get("cpu_rtol", 0)
     outliers = tol.get("cpu_outliers", 0.0)  # optional: the fraction of elements allowed beyond atol (quantized maps)
     if "pairs" in want:  # sparse matchers: keypoint and match sets, not element-wise
-        recall, agree, d, ds = sparse_parity(want, got)
+        recall, agree, d, scores = sparse_parity(want, got)
+        ds = scores.max(initial=0)
         bad = recall < tol["cpu_min_recall"] or agree < tol["cpu_min_match"] or ds > tol["cpu_atol"]
         line = (
             f"{'FAIL ' * bad}keypoints recall {recall:.4f} (min {tol['cpu_min_recall']}), matches {agree:.4f} (min"
@@ -666,17 +669,27 @@ def gpu_errors(ref: str, mode: str, want: dict[str, np.ndarray], got: dict[str, 
     """The measures the GPU golden check bounds, of `got` against the golden's outputs `want` (shapes must match).
 
     `err`: the error map of the primary output (sparse matchers: the distances of the recalled keypoints); `rows`:
-    `{output: (mean, p99, bound mean, bound p99)}`, the primary output first, then the family's `gpu_extra` outputs;
-    sparse matchers add `recall` / `match` (with `min_recall` / `min_match`), the score-masked tasks `sure` (the share
-    of the points the score mask keeps). `tools/mlx_core_ab.py` records them as the A/B's quality column.
+    `{output: (mean, p99, bound mean, bound p99)}`, the primary output first, then every other stored output with its
+    `gpu_extra` bounds (NaN if it has none: `_check` fails); sparse matchers add `recall` / `match` (with `min_recall`
+    / `min_match`), the score-masked tasks `sure` (the share of the points the score mask keeps).
+    `tools/mlx_core_ab.py` records them as the A/B's quality column.
     """
     if TASK[ref] == "detection":
         got = paired_detections(want, got)
     key = primary(ref, want)
     tol = tolerance(ref, mode)
+    rows = tol.get("gpu_extra", [])  # [name, mean, p99] of |diff| / median of the nonzero |reference| values
+    assert isinstance(rows, list)
+    extra = {k: (mean, p99) for k, mean, p99 in rows}
+
+    def bounded(k: str, diff: np.ndarray) -> tuple[float, float, float, float]:
+        nz = np.abs(want[k])[want[k] != 0]
+        e = np.abs(diff) / (np.median(nz) if nz.size else 1.0)  # all-zero reference: absolute
+        return (*_mean_p99(e), *extra.get(k, (float("nan"), float("nan"))))
+
     out: dict[str, Any] = {"primary": "keypoints" if "pairs" in want else key, "rows": {}}
     if "pairs" in want:  # sparse matchers: the distances of the recalled keypoints
-        recall, agree, err, _ = sparse_parity(want, got)
+        recall, agree, err, scores = sparse_parity(want, got)
         out |= {
             "recall": recall,
             "match": agree,
@@ -684,6 +697,7 @@ def gpu_errors(ref: str, mode: str, want: dict[str, np.ndarray], got: dict[str, 
             "min_match": tol["gpu_min_match"],
         }
         out["rows"]["keypoints"] = (*_mean_p99(err), tol["gpu_mean"], tol["gpu_p99"])
+        out["rows"]["scores"] = bounded("scores", scores)
         return out | {"err": err}
     unit = np.median(np.abs(want[key])) if tol.get("relative") else 1.0  # scale-free outputs (relative depth)
     err = np.abs(got[key].numpy() - want[key]) / unit
@@ -694,15 +708,7 @@ def gpu_errors(ref: str, mode: str, want: dict[str, np.ndarray], got: dict[str, 
         out["sure"] = float(sure.mean())
         err = err[sure]
     out["rows"][key] = (*_mean_p99(err), tol["gpu_mean"], tol["gpu_p99"])
-    rows = tol.get("gpu_extra", [])
-    assert isinstance(rows, list)
-    extra = {k: (mean, p99) for k, mean, p99 in rows}
-    if extra:  # [name, mean, p99] of |diff| / median of the nonzero |reference| values; family-wide, so a superset
-        assert set(want) - {key} <= set(extra), f"gpu_extra covers {sorted(extra)}, the golden {sorted(want)}"
-    for k, (mean, p99) in ((k, v) for k, v in extra.items() if k in want):
-        nz = np.abs(want[k])[want[k] != 0]
-        e = np.abs(got[k].numpy() - want[k]) / (np.median(nz) if nz.size else 1.0)  # all-zero reference: absolute
-        out["rows"][k] = (*_mean_p99(e), mean, p99)
+    out["rows"] |= {k: bounded(k, got[k].numpy() - want[k]) for k in want if k != key}
     return out | {"err": err}
 
 
@@ -728,6 +734,7 @@ def _check(ref: str, mode: str, want: dict[str, np.ndarray], got: dict[str, torc
     if "sure" in q:
         assert q["sure"] >= MIN_SURE, f"{what}{q['primary']}: the score mask keeps {q['sure']:.0%} of the points"
     for k, (mean, p99, bound_mean, bound_p99) in q["rows"].items():
+        assert np.isfinite(bound_mean), f"{what}{k}: no `gpu_extra` row in golden.toml (mean {mean:.2g}, p99 {p99:.2g})"
         assert mean < bound_mean, f"{what}{k}: mean |diff| {mean:.4f}"
         assert p99 < bound_p99, f"{what}{k}: p99 |diff| {p99:.4f}"
     return q["err"]

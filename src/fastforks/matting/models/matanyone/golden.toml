@@ -7,6 +7,8 @@
 cpu_atol = 1e-06
 gpu_mean = 8.3e-05
 gpu_p99 = 0.0001
+# the other outputs: 5 x the largest error of the variants, both modes (RTX 5060 Ti, 2026-12-25)
+gpu_extra = [["video_alpha", 0.0001, 0.0001]]
 
 [refs."matanyone@1"]
 sha256 = "192618418bbb6815c474f5ff19b696b98f20bb248936a1aa3a9efee4a72a8190"

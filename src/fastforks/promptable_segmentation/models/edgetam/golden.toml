@@ -8,6 +8,8 @@ cpu_atol = 0.002
 gpu_mean = 0.03
 gpu_p99 = 0.15
 relative = true
+# the other outputs: 5 x the largest error of the variants, both modes (RTX 5060 Ti, 2026-12-25)
+gpu_extra = [["box_iou_scores", 0.077, 0.077], ["box_pred_masks", 0.032, 0.12], ["iou_scores", 0.088, 0.14]]
 
 [refs."edgetam@1"]
 sha256 = "d403d3d738057ae428651839eee81b9608d40f553561513a68e5b28886facd1a"

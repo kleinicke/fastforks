@@ -9,6 +9,8 @@ cpu_rtol = 2e-05
 gpu_mean = 0.065
 gpu_p99 = 0.65
 relative = true
+# the other outputs: 5 x the largest error of the variants, both modes (RTX 5060 Ti, 2026-12-25)
+gpu_extra = [["hidden_states.0", 0.0034, 0.024], ["hidden_states.1", 0.017, 0.067], ["pooler_output", 0.033, 0.11]]
 
 [refs."siglip2-b16-256@1"]
 sha256 = "5a65fccdb9566b9a07a37e4a95286ac500c07ae5ec2a0a9b4447b47dd3be2e12"

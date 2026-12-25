@@ -7,6 +7,8 @@
 cpu_atol = 0.002
 gpu_mean = 0.2
 gpu_p99 = 1.0
+# the other outputs: 5 x the largest error of the variants, both modes (RTX 5060 Ti, 2026-12-25)
+gpu_extra = [["labels", 0.0001, 0.0001], ["scores", 0.05, 0.11]]
 
 [refs."deim-l-coco@1"]
 sha256 = "9b0a1787c7d3e8e5fb406fa39cbc732f5180472a74c4a957ca1f0e6064d007b4"
@@ -43,6 +45,8 @@ sha256 = "5c9942859ecbf9abd41b3c8c9a8e1c2ae4ffd8b70fd8e82c84df726e83c484eb"
 upstream = "https://github.com/huggingface/transformers@v5.19.0"
 settings = "CPU float32, transformers DFineForObjectDetection + RT-DETR postprocess, 640x640 PIL bilinear, skimage coffee.png, score threshold 0.4, torch 2.14.1+cu130"
 options = [["score_threshold", 0.4]]
+# 5 x its own error, which is above 5 x the median variant's (RTX 5060 Ti, 2026-12-25)
+gpu_extra = [["labels", 0.0001, 0.0001], ["scores", 0.049, 0.19]]
 
 [refs."dfine-l-obj2coco@1"]
 sha256 = "f9d92667c6d58a4d585d94c856bac4b4e3e71ba05f3238e1707c97679e8938f4"
@@ -67,6 +71,8 @@ sha256 = "990a91d624b7161d64f843ec4c46a039f36452a326fc1fe117e0005d53a3d5e8"
 upstream = "https://github.com/huggingface/transformers@v5.19.0"
 settings = "CPU float32, transformers DFineForObjectDetection + RT-DETR postprocess, 640x640 PIL bilinear, skimage coffee.png, score threshold 0.45, torch 2.14.1+cu130"
 options = [["score_threshold", 0.45]]
+# 5 x its own error, which is above 5 x the median variant's (RTX 5060 Ti, 2026-12-25)
+gpu_extra = [["labels", 0.0001, 0.0001], ["scores", 0.14, 0.64]]
 
 [refs."dfine-s-coco@1"]
 sha256 = "09733751ab82279c855263201be3bd15116f41a055b530a623ad00076abf117d"
@@ -103,6 +109,8 @@ sha256 = "4e1f11465fd7ff6a3ee9e2f33f238416680135ed1fcce850725a9f5f105a7e1c"
 upstream = "https://github.com/RT-DETRs/RT-DETRv4@55fefaaed7efe2a5f72d0a18fd4e05965e35c292"
 settings = "CPU float32, RT-DETRv4 deploy model + RT-DETR postprocess, 640x640 PIL bilinear, skimage coffee.png, score threshold 0.67, torch 2.14.1+cu130"
 options = [["score_threshold", 0.67]]
+# 5 x its own error, which is above 5 x the median variant's (RTX 5060 Ti, 2026-12-25)
+gpu_extra = [["labels", 0.0001, 0.0001], ["scores", 0.074, 0.19]]
 
 [refs."rtdetrv4-s-coco@1"]
 sha256 = "c00c50d577215bc354eadb90caa29450705087ad7bef3604c19dbc53b46617fc"

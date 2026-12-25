@@ -9,6 +9,8 @@ cpu_rtol = 2e-05
 gpu_mean = 0.025
 gpu_p99 = 0.12
 relative = true
+# the other outputs: 5 x the largest error of the variants, both modes (RTX 5060 Ti, 2026-12-25)
+gpu_extra = [["hidden_states.0", 0.003, 0.017], ["hidden_states.1", 0.011, 0.055], ["pooler_output", 0.03, 0.11]]
 
 [refs."dinov2-vitb14-reg@1"]
 sha256 = "23fc185ae3155d447ebb393e29718df06604f2f297bb0170267c6e2060d7d73d"

@@ -8,6 +8,8 @@ cpu_atol = 0.002
 gpu_mean = 0.001
 gpu_p99 = 0.005
 relative = true
+# the other outputs: 5 x the largest error of the variants, both modes (RTX 5060 Ti, 2026-12-25)
+gpu_extra = [["depth_range", 0.0012, 0.0019], ["mask", 0.0001, 0.0001], ["sky", 0.081, 0.77]]
 
 [refs."mvsanywhere@1"]
 sha256 = "8b1a6577565e41c36244e1e904b452ee41e46f7d1eba8c1694cb51836cf39d46"
