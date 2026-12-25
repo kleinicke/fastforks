@@ -218,7 +218,7 @@ _DATASETS = {
             "COCO val2017 captions, every 5th image (1000 images, 5 captions each), recall@1 / @5 % "
             "image to text / text to image"
         ),
-        "calfw-aligned-6000-pairs": "CALFW (cross-age LFW), 6000 official pairs, 10-fold verification accuracy / AUC %",
+        "calfw-6000-pairs": "CALFW (cross-age LFW), 6000 official pairs, 10-fold verification accuracy / AUC %",
     },
     "calibration": {
         "lamar2k": "LaMAR2k, all 2000 images, roll / pitch / vertical FoV error AUC@5 degrees %",
@@ -385,7 +385,7 @@ _METRICS: dict[str | tuple[str, str], tuple[tuple[_Metric, ...], str, str]] = {
         "n",
         "images",
     ),
-    ("retrieval", "calfw-aligned-6000-pairs"): ((("acc", "{:.2f}", ""), ("auc", "{:.2f}", "")), "n", "pairs"),
+    ("retrieval", "calfw-6000-pairs"): ((("acc", "{:.2f}", ""), ("auc", "{:.2f}", "")), "n", "pairs"),
     ("pose", "lapa-test-6-anchors"): ((("nme", "{:.3f}", ""), ("found", "{:.1f}", "")), "n", "faces"),
     ("pose", "coco-wholebody-val-hands-64px"): (
         (("nme", "{:.2f}", ""), ("pck10", "{:.1f}", ""), ("found", "{:.1f}", "")),

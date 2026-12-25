@@ -23,6 +23,8 @@ import pytest
 import torch
 from PIL import Image
 
+from fastforks.pose.faces import _TEMPLATES
+
 PACK = Path(__file__).resolve().parents[1] / "integrations" / "comfyui"
 COMMERCIAL_PACK = PACK.parent / "comfyui-commercial"
 
@@ -2015,32 +2017,11 @@ def test_invalid_model_input_cache_is_rebuilt(
     }
 
 
-def test_face_alignment_maths(pack: Any) -> None:
-    """The similarity fit recovers a transform; warp and its inverse round-trip; an unchanged face pastes back as is."""
-    faces = pack.nodes._faces
-    template = torch.tensor(faces.TEMPLATE)
-    angle, scale = 0.3, 2.5  # a face of a fifth of the crop's size, inside the image
-    rot = scale * torch.tensor([[math.cos(angle), -math.sin(angle)], [math.sin(angle), math.cos(angle)]])
-    points = (template - 256) @ torch.linalg.inv(rot).T + torch.tensor([200.0, 160.0])  # the crop inside the image
-    m = faces.similarity(points, template)
-    torch.testing.assert_close((points.double() @ m[:, :2].T + m[:, 2]).float(), template, atol=1e-3, rtol=0)
-    ys, xs = torch.meshgrid(torch.linspace(0, 1, 320), torch.linspace(0, 1, 400), indexing="ij")
-    image = torch.stack([xs, ys, (xs + ys) / 2])  # smooth: resampling it twice keeps it
-    crop, t = faces.align(image, points)
-    assert crop.shape == (3, 512, 512)
-    back = faces.paste(image, crop, t)
-    assert back.shape == image.shape
-    assert (back - image).abs().max() < 0.01  # the crop is the image resampled
-    shifted = faces.warp(image, torch.tensor([[1.0, 0, 2], [0, 1, 0]]), (320, 400), None)
-    torch.testing.assert_close(shifted[:, :, 2:], image[:, :, :-2])
-
-
 def test_face_restore_detects_aligns_and_pastes_back(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     """Whole images: each detected face is restored as a 512 x 512 crop; `auto` keeps 512 x 512 images as crops."""
     nodes = pack.nodes
-    faces = nodes._faces
     crops: list[tuple[int, ...]] = []
-    template = torch.tensor(faces.TEMPLATE)
+    template = torch.tensor(_TEMPLATES["ffhq"][1])
     found = (template - 256) * 0.2 + torch.tensor([90.0, 70.0])
 
     class Detector:
@@ -2059,7 +2040,7 @@ def test_face_restore_detects_aligns_and_pastes_back(pack: Any, monkeypatch: pyt
             crops.append(tuple(x.shape))
             return types.SimpleNamespace(image=torch.ones_like(x))
 
-    models = {faces.DETECTOR: Detector()}
+    models = {nodes.FACE_DETECTOR: Detector()}
     options: list[Any] = []
 
     def fake_load(mid: str, _backend: str, _dtype: str, opts: Any = None) -> Any:

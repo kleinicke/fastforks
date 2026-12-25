@@ -947,6 +947,25 @@ medium and 77 % of the hard faces; by face height 48 % at 10-16 px, 79 % at 16-3
 `retinaface-mobilenet0.25`: 93 / 89 / 67 %, `yunet-n`: 89 / 87 / 72 %. Check the `mask` output before publishing;
 blur and pixelation with many `blocks` can be partly reversed by face recognisers, so use few `blocks` (4) for
 strong anonymisation.
+
+## Faces: restore, compare, search
+
+```python
+from fastforks import pose, restoration, retrieval
+
+# every face of a photo, restored and blended back (RetinaFace + GFPGAN v1.4, Apache-2.0)
+restoration.restore_faces("old_photo.jpg").save("restored.png")
+
+# who is who: LVFace compares aligned 112 x 112 crops (non-commercial weights: set FASTFORKS_NONCOMMERCIAL=1)
+faces = pose.load("retinaface-resnet50")("group.jpg")  # boxes, scores and five landmarks per face
+crops = pose.align_faces("group.jpg", faces.keypoints)  # [N, 3, 112, 112]
+d = retrieval.load("lvface-b")(crops).descriptor  # [N, 512], unit length
+same = d @ d.T  # cosine similarity of every two faces; 0.3-0.4 is a usual threshold, check it on your own photos
+```
+
+`restore_faces` also takes `codeformer` (non-commercial; `restoration.load("codeformer", fidelity=0.7)` stays closer to
+the input) and a list of photos. It keeps the size of the photo.
+
 ## Photo effects from depth
 
 Three effects from monocular depth, in plain PyTorch on the depth model's device:

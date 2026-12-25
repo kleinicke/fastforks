@@ -7,10 +7,23 @@ from typing import Any
 import torch
 
 import fastforks
+from fastforks.pose import faces as _faces
 
 from . import convert
-from . import faces as _faces
-from .nodes import BATCH, _mm, _Node, _out_device, at, common, each, each_result, load, model_id, node_errors
+from .nodes import (
+    BATCH,
+    FACE_DETECTOR,
+    _mm,
+    _Node,
+    _out_device,
+    at,
+    common,
+    each,
+    each_result,
+    load,
+    model_id,
+    node_errors,
+)
 
 
 class VisionLanguage(_Node):
@@ -331,14 +344,6 @@ class VerifyFaces(_Node):
     )
     TASK = "retrieval"
     DEFAULT = "lvface-b"
-    # the ArcFace (insightface `norm_crop`) template of a 112 x 112 crop: eyes, nose, mouth corners (x, y)
-    TEMPLATE = (
-        (38.2946, 51.6963),
-        (73.5318, 51.5014),
-        (56.0252, 71.7366),
-        (41.5493, 92.3655),
-        (70.7299, 92.2041),
-    )
 
     @classmethod
     def lists(cls, mid: str) -> bool:
@@ -378,18 +383,15 @@ class VerifyFaces(_Node):
             msg = f"image_b has {image_b.shape[0]} images: it must have {n} (as image_a) or 1"
             raise ValueError(msg)
         m = load(model, backend, dtype)
-        detector = load(_faces.DETECTOR, backend, "auto")
-        template = torch.tensor(self.TEMPLATE)
-        size = int(m.card.params["size"])
+        detector = load(FACE_DETECTOR, backend, "auto")
 
         def face(batch: torch.Tensor, i: int, name: str) -> torch.Tensor:
             x = convert.frame(batch, i, m.device)
-            found = _faces.landmarks(detector, x.to(detector.device))
+            found = _faces.landmarks(detector, x)
             if not found:
                 msg = f"no face found in {name} image {i}"
                 raise ValueError(msg)
-            t = _faces.similarity(found[0].cpu(), template)  # best score first
-            return _faces.warp(x.float(), t, (size, size), None).clamp(0, 1)
+            return _faces.crop(x, found[0], "arcface")[0].clamp(0, 1)  # best score first
 
         with node_errors():
             ca = [face(image_a, i, "A") for i in range(n)]

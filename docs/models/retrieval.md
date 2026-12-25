@@ -245,19 +245,6 @@ Commercial use: **no** (weights: LicenseRef-noncommercial).
 - `lvface-l` load / first call: original 3.17 s / 0.022 s, portable 1.9 s / 0.146 s, kernels 0.95 s / 0.134 s
 - Protocol, median of 15 after 3 warm-up, uint8 CUDA input (synthetic float for bench_inputs), card defaults
 
-### Measured
-
-Every query's descriptor against every database descriptor (cosine similarity, exact top-k on the GPU); a query counts as found at k when one of its k nearest database images is within 25 m (UTM positions of the file names), the standard visual place recognition protocol. Original = the original code named under Details, same checkpoint and protocol.
-
-| variant | dataset | original fp32 | portable | portable fp32 | note |
-|---|---|---|---|---|---|
-| `lvface-t` | CALFW (cross-age LFW), 6000 official pairs, 10-fold verification accuracy / AUC % | 64.10 / 69.63 | 64.58 / 69.64 | 64.65 / 69.64 |  |
-| `lvface-s` | CALFW (cross-age LFW), 6000 official pairs, 10-fold verification accuracy / AUC % | 69.47 / 75.78 | 69.28 / 75.78 | 69.45 / 75.78 |  |
-| `lvface-b` | CALFW (cross-age LFW), 6000 official pairs, 10-fold verification accuracy / AUC % | 78.17 / 84.92 | 78.20 / 84.92 | 78.15 / 84.92 |  |
-| `lvface-l` | CALFW (cross-age LFW), 6000 official pairs, 10-fold verification accuracy / AUC % | 78.58 / 84.82 | 78.58 / 84.82 | 78.52 / 84.82 |  |
-
-Measured on NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks d1aa9702d, 2026-11-30.
-
 ### Parity
 
 CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), portable and kernels: mean |diff| <= 0.02 and p99 <= 0.25 (absolute error of the output `descriptor`).
@@ -271,7 +258,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 ### Limitations
 
-- Face crops only: the network expects a face aligned to the standard 112 x 112 five-point template (as insightface's `norm_crop`); whole photos or unaligned crops give unreliable descriptors. Detection and alignment are not part of the model.
+- Face crops only: the network expects a face aligned to the standard 112 x 112 five-point template (as insightface's `norm_crop`); whole photos or unaligned crops give unreliable descriptors. `fastforks.pose.align_faces` makes these crops from the landmarks of RetinaFace or YuNet.
 - Weights are for non-commercial research use: the model card says MIT, but its README states the models are for non-commercial research only, and Glint360K itself (and models trained on it) is non-commercial research data per InsightFace. Listed as non-commercial (`LicenseRef-noncommercial`).
 - The kernels backend (CUDA, fp16) replays the network from a CUDA graph per batch size, captured on its second call; the first call of a new batch size runs eagerly (`cuda_graphs=false`: always eager, no graph pool).
 

@@ -78,6 +78,8 @@
   files in the oldest layout (most community upscalers).
 - nnU-Net models trained on fold `all` and SPAN upscalers without `norm` (the default of neosr) load. LaMa takes bool
   masks. The ComfyUI edges node has the resolution and the M-LSD thresholds.
+- New: `restoration.restore_faces(photo)` restores every face of a photo with GFPGAN or CodeFormer. `pose.align_faces`
+  cuts out the aligned faces that LVFace needs. Both were only in the ComfyUI pack.
 - ComfyUI: Interpolate repeats the last frame at a scene cut instead of mixing the two scenes.
 - ComfyUI: a node asks for as much memory as its model needs. For large models it was up to 11 GB too much, which threw
   the loaded diffusion model out, and a cached model asked for nothing. Video depth takes clips three times as long.

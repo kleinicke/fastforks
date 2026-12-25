@@ -38,9 +38,9 @@ import torch.nn.functional as F
 import fastforks
 from fastforks import restoration
 from fastforks._core import files, registry  # the licence gate, download progress, ids (no public API yet)
+from fastforks.restoration import faces as faces_in_photo
 
 from . import convert
-from . import faces as _faces
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Sequence
@@ -2130,11 +2130,13 @@ class PointTrack(_Node):
         return convert.to_image(drawn, _out_device()), convert.to_json({"tracks": tracks, "visible": visible})
 
 
-_FACE_FAMILIES = frozenset({"codeformer", "gfpgan"})  # aligned face crops only: the FaceRestore node, not Upscale
+FACE_DETECTOR = "retinaface-resnet50"  # the detector of the GFPGAN / CodeFormer scripts
 
 
 def _face(mid: str) -> bool:
-    return fastforks.model_card(mid).family in _FACE_FAMILIES
+    return (
+        fastforks.model_card(mid).family in faces_in_photo.FAMILIES
+    )  # aligned face crops only: the FaceRestore node, not Upscale
 
 
 class Upscale(_Node):
@@ -2282,17 +2284,12 @@ class FaceRestore(_Node):
         faces = _OLD_FACES.get(faces, faces)
         takes_fidelity = "fidelity" in fastforks.model_card(model_id(model)).options
         m = load(model, backend, dtype, {"fidelity": float(fidelity)} if takes_fidelity else None)
-        if faces == "aligned_crops" or (faces == "auto" and tuple(image.shape[1:3]) == (_faces.FACE_SIZE,) * 2):
+        if faces == "aligned_crops" or (faces == "auto" and tuple(image.shape[1:3]) == (512, 512)):
             return (convert.to_image(each_result(image, m, batch_size, lambda r, k: at(r.image, k)), _out_device()),)
-        detector = load(_faces.DETECTOR, backend, "auto")
+        detector = load(FACE_DETECTOR, backend, "auto")
 
         def restore(i: int) -> torch.Tensor:
-            x = convert.frame(image, i, m.device)
-            out = x.float()
-            for points in _faces.landmarks(detector, x.to(detector.device)):
-                crop, t = _faces.align(x, points.to(x.device))
-                out = _faces.paste(out, m(crop.clamp(0, 1)).image.float().to(out.device), t)
-            return out
+            return faces_in_photo.restored(convert.frame(image, i, m.device), m, detector)
 
         return (convert.to_image(each(image.shape[0], restore), _out_device()),)
 

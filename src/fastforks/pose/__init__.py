@@ -20,7 +20,8 @@ float16 batch-size differences (as with several people in one image).
 
 `track_poses(frames)` tracks the people of a video (detector, ByteTrack, top-down pose, One-Euro smoothing) and
 writes OpenPose JSON (`PoseVideo.save_openpose`); `anonymize(images)` blurs or pixelates faces (RetinaFace / YuNet,
-optionally whole people), tracked through a video with `video=True`.
+optionally whole people), tracked through a video with `video=True`; `align_faces(image, keypoints)` cuts out the
+aligned faces for face recognition (`retrieval`, LVFace).
 
 The 3D body models (experimental) take person boxes too. `sam-3d-body-dinov3-h` and `gem-x-body` return a body mesh,
 joints and the body model's parameters; `nlf-l` returns the 24 SMPL joints in 2D and in metres with the expected error
@@ -40,6 +41,7 @@ from fastforks.pose._api import (
     model_card,
 )
 from fastforks.pose.anonymize import Anonymized, anonymize
+from fastforks.pose.faces import align_faces
 from fastforks.pose.video import PoseVideo, openpose_people, track_poses
 
 __all__ = [
@@ -52,6 +54,7 @@ __all__ = [
     "PoseVideo",
     "SOMAPoseResult",
     "UncertainPose3DResult",
+    "align_faces",
     "anonymize",
     "list_models",
     "load",
