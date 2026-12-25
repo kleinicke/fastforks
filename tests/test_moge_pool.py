@@ -5,7 +5,8 @@ from __future__ import annotations
 import pytest
 import torch
 
-from fastforks.depth.models.moge.sparse import Level, _segment_mean, pool_level
+from fastforks.depth.models.moge.sparse import Level, Pool, SparseKernels, _segment_mean, _unpool, pool_level
+from fastforks.kernels import sparse_conv
 
 
 @pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
@@ -46,3 +47,23 @@ def test_voxel_groups(device: str, dtype: torch.dtype) -> None:
             assert pool.parent[indices].tolist() == [group] * len(indices)
             torch.testing.assert_close(out[group], x[indices].mean(0))
         level, x = pool.level, out
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("c", [32, 96])
+def test_kernels(c: int) -> None:
+    """The fused passes: the mean of fp32 sums rounded once, and upsampling + skip bit for bit."""
+    gen = torch.Generator(device="cuda").manual_seed(5)
+    counts = torch.randint(1, 9, (3001,), device="cuda", generator=gen)
+    n = int(counts.sum())
+    order = torch.randperm(n, device="cuda", generator=gen)
+    parent = torch.empty_like(order)
+    parent[order] = torch.arange(len(counts), device="cuda").repeat_interleave(counts)
+    x, skip = torch.randn(2, n, c, device="cuda", generator=gen).half().unbind(0)
+    offsets = torch.nn.functional.pad(counts.cumsum(0), (1, 0))
+    kern = SparseKernels(sparse_conv.load(x.device), torch.nn.Module())
+    got = kern.pool(x, Pool(Level(x, (1, 1, 1)), parent, order, offsets))
+    sums = torch.zeros(len(counts), c, dtype=torch.float64, device="cuda").index_add_(0, parent, x.double())
+    torch.testing.assert_close(got, (sums / counts[:, None]).half(), atol=0, rtol=0)
+    expected = _unpool(got, parent, skip)
+    torch.testing.assert_close(kern.unpool(got, parent, skip), expected, atol=0, rtol=0)

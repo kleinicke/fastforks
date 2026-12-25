@@ -466,3 +466,41 @@ extern "C" __global__ void __launch_bounds__(128) ln_silu(const half* x, const h
             orow[c] = __float2half_rn(y / (1.f + __expf(-y)));
         }
 }
+
+// The 2x2x2 edges between two levels, C % 8 == 0; a thread takes 8 channels of a row, `words` = rows * C / 8 in all.
+// pool_mean: out[p] = mean of the rows order[offsets[p]] .. order[offsets[p + 1] - 1] of x, summed in fp32, rounded once.
+extern "C" __global__ void __launch_bounds__(256) pool_mean(const half* __restrict__ x, const long long* __restrict__ order,
+                                                            const long long* __restrict__ offsets, half* __restrict__ out,
+                                                            long long words, int C) {
+    const int per = C / 8;
+    for (long long i = (long long)blockIdx.x * blockDim.x + threadIdx.x; i < words; i += (long long)gridDim.x * blockDim.x) {
+        const long long p = i / per, at = (i - p * per) * 8, first = offsets[p], end = offsets[p + 1];
+        float sum[8] = {};
+        for (long long n = first; n < end; ++n) {
+            const uint4 q = *reinterpret_cast<const uint4*>(x + order[n] * C + at);
+#pragma unroll
+            for (int k = 0; k < 8; ++k) sum[k] += __half2float(reinterpret_cast<const half*>(&q)[k]);
+        }
+        uint4 q;
+#pragma unroll
+        for (int k = 0; k < 8; ++k) reinterpret_cast<half*>(&q)[k] = __float2half_rn(sum[k] / float(end - first));
+        *reinterpret_cast<uint4*>(out + i * 8) = q;
+    }
+}
+
+// unpool_add: y[n] += x[parent[n]].
+extern "C" __global__ void __launch_bounds__(256) unpool_add(const half* __restrict__ x, const long long* __restrict__ parent,
+                                                             half* __restrict__ y, long long words, int C) {
+    const int per = C / 8;
+    for (long long i = (long long)blockIdx.x * blockDim.x + threadIdx.x; i < words; i += (long long)gridDim.x * blockDim.x) {
+        const long long n = i / per;
+        uint4 q = reinterpret_cast<uint4*>(y)[i];
+        const uint4 a = *reinterpret_cast<const uint4*>(x + parent[n] * C + (i - n * per) * 8);
+#pragma unroll
+        for (int k = 0; k < 8; ++k) {
+            half& h = reinterpret_cast<half*>(&q)[k];
+            h = __float2half_rn(__half2float(h) + __half2float(reinterpret_cast<const half*>(&a)[k]));
+        }
+        reinterpret_cast<uint4*>(y)[i] = q;
+    }
+}

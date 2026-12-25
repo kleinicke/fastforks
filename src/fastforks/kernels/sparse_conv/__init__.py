@@ -1,4 +1,4 @@
-"""MoGe-3 sparse-refiner kernels (`sparse_conv.cu`): submanifold 3x3x3 conv, neighbour tables, LayerNorm + SiLU."""
+"""MoGe-3 sparse-refiner kernels (`sparse_conv.cu`): submanifold 3x3x3 conv, neighbour tables, pooling, LN + SiLU."""
 
 from __future__ import annotations
 
@@ -16,6 +16,8 @@ SIGNATURES = {
     "grid_nbr": "pppiii",
     "sparse_nbr": "ppppiiii",
     "ln_silu": "ppppiif",
+    "pool_mean": "ppppli",
+    "unpool_add": "pppli",
 }
 
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
