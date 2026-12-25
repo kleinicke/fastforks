@@ -417,7 +417,7 @@ Best at their speed, fastest first:
 
 ## Detection
 
-66 models; size 800x1344.
+70 models; size 800x1344.
 
 Best at their speed, fastest first:
 
@@ -495,6 +495,10 @@ Objects named in a text: `mm-grounding-dino-*`, `llmdet-*`, `owlv2-*`. Cells: `c
 | [`llmdet-large`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | – | 851.6 (800x1344) | 415.4 | 308.3 | 2.8x vs original (800x1344) | 1996 |
 | [`mm-grounding-dino-large`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | – | 850.5 (800x1344) | 451.6 | 343.3 | 2.5x vs original (800x1344) | 2508 |
 | [`cellpose-sam`](models/detection.md#cellpose-sam) | yes | – | – | 2518.6 | 1453.6 (2048x2048) | 1.7x vs portable | 1418 |
+| [`dfine-l-obj2coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | – | – | – | – | – | – |
+| [`dfine-m-obj2coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | – | – | – | – | – | – |
+| [`dfine-s-obj2coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | – | – | – | – | – | – |
+| [`dfine-x-obj2coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | – | – | – | – | – | – |
 
 ## Ocr
 

@@ -30,7 +30,14 @@ SIZES = [  # (h, w) -> (nh, nw): both pass orders, up / down scaling, the shorte
 ]
 RCNN = ["mask-rcnn-r50-fpn-3x-coco", "faster-rcnn-r50-fpn-3x-coco"]
 RTDETR = ["rtdetrv2-s-coco", "rtdetrv2-m-coco", "rtdetrv2-ms-coco", "rtdetrv2-l-coco", "rtdetrv2-x-coco"]
-DFINE = ["dfine-n-coco", "dfine-s-coco", "dfine-m-coco", "dfine-l-coco", "dfine-x-coco"]
+DFINE = [
+    "dfine-n-coco",
+    "dfine-s-coco",
+    "dfine-m-coco",
+    "dfine-l-coco",
+    "dfine-x-coco",
+    *(f"dfine-{s}-obj2coco" for s in "smlx"),
+]
 PORTABLE_ONLY = ["detr-r50-coco", "detr-r101-coco", *RTDETR, *DFINE]  # no max backend
 DEVICES = ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)]
 

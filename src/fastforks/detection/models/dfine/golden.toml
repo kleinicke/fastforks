@@ -44,11 +44,23 @@ upstream = "https://github.com/huggingface/transformers@v5.19.0"
 settings = "CPU float32, transformers DFineForObjectDetection + RT-DETR postprocess, 640x640 PIL bilinear, skimage coffee.png, score threshold 0.4, torch 2.14.1+cu130"
 options = [["score_threshold", 0.4]]
 
+[refs."dfine-l-obj2coco@1"]
+sha256 = "f9d92667c6d58a4d585d94c856bac4b4e3e71ba05f3238e1707c97679e8938f4"
+upstream = "https://github.com/huggingface/transformers@v5.19.0"
+settings = "CPU float32, transformers DFineForObjectDetection + RT-DETR postprocess, 640x640 PIL bilinear, skimage coffee.png, score threshold 0.66, torch 2.14.1+cu130"
+options = [["score_threshold", 0.66]]
+
 [refs."dfine-m-coco@1"]
 sha256 = "613ba04bd48d75f7a1b9c56f70f09f4d4fcc27c4eb1384f22a41a0dd40ef0aeb"
 upstream = "https://github.com/huggingface/transformers@v5.19.0"
 settings = "CPU float32, transformers DFineForObjectDetection + RT-DETR postprocess, 640x640 PIL bilinear, skimage coffee.png, score threshold 0.58, torch 2.14.1+cu130"
 options = [["score_threshold", 0.58]]
+
+[refs."dfine-m-obj2coco@1"]
+sha256 = "e0321ab6e79a12c117b88be4f69dea489fea64bc16f595dbf34d0eb863cde5f5"
+upstream = "https://github.com/huggingface/transformers@v5.19.0"
+settings = "CPU float32, transformers DFineForObjectDetection + RT-DETR postprocess, 640x640 PIL bilinear, skimage coffee.png, score threshold 0.69, torch 2.14.1+cu130"
+options = [["score_threshold", 0.69]]
 
 [refs."dfine-n-coco@1"]
 sha256 = "990a91d624b7161d64f843ec4c46a039f36452a326fc1fe117e0005d53a3d5e8"
@@ -62,11 +74,23 @@ upstream = "https://github.com/huggingface/transformers@v5.19.0"
 settings = "CPU float32, transformers DFineForObjectDetection + RT-DETR postprocess, 640x640 PIL bilinear, skimage coffee.png, score threshold 0.42, torch 2.14.1+cu130"
 options = [["score_threshold", 0.42]]
 
+[refs."dfine-s-obj2coco@1"]
+sha256 = "3c79cd0ca8a8c749f0725ed330676505264d952e328546a01e69c148068b160e"
+upstream = "https://github.com/huggingface/transformers@v5.19.0"
+settings = "CPU float32, transformers DFineForObjectDetection + RT-DETR postprocess, 640x640 PIL bilinear, skimage coffee.png, score threshold 0.52, torch 2.14.1+cu130"
+options = [["score_threshold", 0.52]]
+
 [refs."dfine-x-coco@1"]
 sha256 = "641fb08db6f6769161971fec12277d9c28d7579da5b58fe85fee635af58c08b3"
 upstream = "https://github.com/huggingface/transformers@v5.19.0"
 settings = "CPU float32, transformers DFineForObjectDetection + RT-DETR postprocess, 640x640 PIL bilinear, skimage coffee.png, score threshold 0.5, torch 2.14.1+cu130"
 options = [["score_threshold", 0.5]]
+
+[refs."dfine-x-obj2coco@1"]
+sha256 = "4b2596d10c142a17a41860a6440f2f840340ce1a7b3d5fc42684430eff69ab8c"
+upstream = "https://github.com/huggingface/transformers@v5.19.0"
+settings = "CPU float32, transformers DFineForObjectDetection + RT-DETR postprocess, 640x640 PIL bilinear, skimage coffee.png, score threshold 0.52, torch 2.14.1+cu130"
+options = [["score_threshold", 0.52]]
 
 [refs."rtdetrv4-l-coco@1"]
 sha256 = "dbca975c355951849bcf82d13bde2e03fbd00e2b85f9479aac30d62944ca718b"

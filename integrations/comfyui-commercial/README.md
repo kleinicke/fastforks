@@ -82,7 +82,7 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
 - **Detect objects**:
   - Cellpose-SAM: `cellpose-sam`
   - DeepForest (tree crowns / birds): `deepforest-bird`, `deepforest-tree`
-  - D-FINE (HGNetV2, N / S / M / L / X; DEIM; RT-DETRv4): `deim-l-coco`, `deim-m-coco`, `deim-n-coco`, `deim-s-coco`, `deim-x-coco`, `dfine-l-coco`, `dfine-m-coco`, `dfine-n-coco`, `dfine-s-coco`, `dfine-x-coco`, `rtdetrv4-l-coco`, `rtdetrv4-m-coco`, `rtdetrv4-s-coco`, `rtdetrv4-x-coco`
+  - D-FINE (HGNetV2, N / S / M / L / X; DEIM; RT-DETRv4): `deim-l-coco`, `deim-m-coco`, `deim-n-coco`, `deim-s-coco`, `deim-x-coco`, `dfine-l-coco`, `dfine-l-obj2coco`, `dfine-m-coco`, `dfine-m-obj2coco`, `dfine-n-coco`, `dfine-s-coco`, `dfine-s-obj2coco`, `dfine-x-coco`, `dfine-x-obj2coco`, `rtdetrv4-l-coco`, `rtdetrv4-m-coco`, `rtdetrv4-s-coco`, `rtdetrv4-x-coco`
   - DETR (ResNet-50 / ResNet-101): `detr-r101-coco`, `detr-r50-coco`
   - detectron2 Mask / Faster R-CNN (R50-FPN): `faster-rcnn-r50-fpn-3x-coco`, `mask-rcnn-r50-fpn-3x-coco`
   - Grounding DINO, MM-Grounding-DINO and LLMDet (open-vocabulary, Swin-T / B / L): `grounding-dino-base`, `grounding-dino-tiny`, `llmdet-base`, `llmdet-large`, `llmdet-tiny`, `mm-grounding-dino-base`, `mm-grounding-dino-large`, `mm-grounding-dino-tiny`
@@ -353,7 +353,7 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
 - **Track objects**:
   - Cellpose-SAM: `cellpose-sam`
   - DeepForest (tree crowns / birds): `deepforest-bird`, `deepforest-tree`
-  - D-FINE (HGNetV2, N / S / M / L / X; DEIM; RT-DETRv4): `deim-l-coco`, `deim-m-coco`, `deim-n-coco`, `deim-s-coco`, `deim-x-coco`, `dfine-l-coco`, `dfine-m-coco`, `dfine-n-coco`, `dfine-s-coco`, `dfine-x-coco`, `rtdetrv4-l-coco`, `rtdetrv4-m-coco`, `rtdetrv4-s-coco`, `rtdetrv4-x-coco`
+  - D-FINE (HGNetV2, N / S / M / L / X; DEIM; RT-DETRv4): `deim-l-coco`, `deim-m-coco`, `deim-n-coco`, `deim-s-coco`, `deim-x-coco`, `dfine-l-coco`, `dfine-l-obj2coco`, `dfine-m-coco`, `dfine-m-obj2coco`, `dfine-n-coco`, `dfine-s-coco`, `dfine-s-obj2coco`, `dfine-x-coco`, `dfine-x-obj2coco`, `rtdetrv4-l-coco`, `rtdetrv4-m-coco`, `rtdetrv4-s-coco`, `rtdetrv4-x-coco`
   - DETR (ResNet-50 / ResNet-101): `detr-r101-coco`, `detr-r50-coco`
   - detectron2 Mask / Faster R-CNN (R50-FPN): `faster-rcnn-r50-fpn-3x-coco`, `mask-rcnn-r50-fpn-3x-coco`
   - Grounding DINO, MM-Grounding-DINO and LLMDet (open-vocabulary, Swin-T / B / L): `grounding-dino-base`, `grounding-dino-tiny`, `llmdet-base`, `llmdet-large`, `llmdet-tiny`, `mm-grounding-dino-base`, `mm-grounding-dino-large`, `mm-grounding-dino-tiny`
@@ -367,7 +367,7 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
 - **Track and segment objects**, `detector`:
   - Cellpose-SAM: `cellpose-sam`
   - DeepForest (tree crowns / birds): `deepforest-bird`, `deepforest-tree`
-  - D-FINE (HGNetV2, N / S / M / L / X; DEIM; RT-DETRv4): `deim-l-coco`, `deim-m-coco`, `deim-n-coco`, `deim-s-coco`, `deim-x-coco`, `dfine-l-coco`, `dfine-m-coco`, `dfine-n-coco`, `dfine-s-coco`, `dfine-x-coco`, `rtdetrv4-l-coco`, `rtdetrv4-m-coco`, `rtdetrv4-s-coco`, `rtdetrv4-x-coco`
+  - D-FINE (HGNetV2, N / S / M / L / X; DEIM; RT-DETRv4): `deim-l-coco`, `deim-m-coco`, `deim-n-coco`, `deim-s-coco`, `deim-x-coco`, `dfine-l-coco`, `dfine-l-obj2coco`, `dfine-m-coco`, `dfine-m-obj2coco`, `dfine-n-coco`, `dfine-s-coco`, `dfine-s-obj2coco`, `dfine-x-coco`, `dfine-x-obj2coco`, `rtdetrv4-l-coco`, `rtdetrv4-m-coco`, `rtdetrv4-s-coco`, `rtdetrv4-x-coco`
   - DETR (ResNet-50 / ResNet-101): `detr-r101-coco`, `detr-r50-coco`
   - detectron2 Mask / Faster R-CNN (R50-FPN): `faster-rcnn-r50-fpn-3x-coco`, `mask-rcnn-r50-fpn-3x-coco`
   - Grounding DINO, MM-Grounding-DINO and LLMDet (open-vocabulary, Swin-T / B / L): `grounding-dino-base`, `grounding-dino-tiny`, `llmdet-base`, `llmdet-large`, `llmdet-tiny`, `mm-grounding-dino-base`, `mm-grounding-dino-large`, `mm-grounding-dino-tiny`
@@ -393,7 +393,7 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
 - **Track poses**, `detector`:
   - Cellpose-SAM: `cellpose-sam`
   - DeepForest (tree crowns / birds): `deepforest-bird`, `deepforest-tree`
-  - D-FINE (HGNetV2, N / S / M / L / X; DEIM; RT-DETRv4): `deim-l-coco`, `deim-m-coco`, `deim-n-coco`, `deim-s-coco`, `deim-x-coco`, `dfine-l-coco`, `dfine-m-coco`, `dfine-n-coco`, `dfine-s-coco`, `dfine-x-coco`, `rtdetrv4-l-coco`, `rtdetrv4-m-coco`, `rtdetrv4-s-coco`, `rtdetrv4-x-coco`
+  - D-FINE (HGNetV2, N / S / M / L / X; DEIM; RT-DETRv4): `deim-l-coco`, `deim-m-coco`, `deim-n-coco`, `deim-s-coco`, `deim-x-coco`, `dfine-l-coco`, `dfine-l-obj2coco`, `dfine-m-coco`, `dfine-m-obj2coco`, `dfine-n-coco`, `dfine-s-coco`, `dfine-s-obj2coco`, `dfine-x-coco`, `dfine-x-obj2coco`, `rtdetrv4-l-coco`, `rtdetrv4-m-coco`, `rtdetrv4-s-coco`, `rtdetrv4-x-coco`
   - DETR (ResNet-50 / ResNet-101): `detr-r101-coco`, `detr-r50-coco`
   - detectron2 Mask / Faster R-CNN (R50-FPN): `faster-rcnn-r50-fpn-3x-coco`, `mask-rcnn-r50-fpn-3x-coco`
   - Grounding DINO, MM-Grounding-DINO and LLMDet (open-vocabulary, Swin-T / B / L): `grounding-dino-base`, `grounding-dino-tiny`, `llmdet-base`, `llmdet-large`, `llmdet-tiny`, `mm-grounding-dino-base`, `mm-grounding-dino-large`, `mm-grounding-dino-tiny`
@@ -410,7 +410,7 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
 - **Anonymize faces**, `people`:
   - Cellpose-SAM: `cellpose-sam`
   - DeepForest (tree crowns / birds): `deepforest-bird`, `deepforest-tree`
-  - D-FINE (HGNetV2, N / S / M / L / X; DEIM; RT-DETRv4): `deim-l-coco`, `deim-m-coco`, `deim-n-coco`, `deim-s-coco`, `deim-x-coco`, `dfine-l-coco`, `dfine-m-coco`, `dfine-n-coco`, `dfine-s-coco`, `dfine-x-coco`, `rtdetrv4-l-coco`, `rtdetrv4-m-coco`, `rtdetrv4-s-coco`, `rtdetrv4-x-coco`
+  - D-FINE (HGNetV2, N / S / M / L / X; DEIM; RT-DETRv4): `deim-l-coco`, `deim-m-coco`, `deim-n-coco`, `deim-s-coco`, `deim-x-coco`, `dfine-l-coco`, `dfine-l-obj2coco`, `dfine-m-coco`, `dfine-m-obj2coco`, `dfine-n-coco`, `dfine-s-coco`, `dfine-s-obj2coco`, `dfine-x-coco`, `dfine-x-obj2coco`, `rtdetrv4-l-coco`, `rtdetrv4-m-coco`, `rtdetrv4-s-coco`, `rtdetrv4-x-coco`
   - DETR (ResNet-50 / ResNet-101): `detr-r101-coco`, `detr-r50-coco`
   - detectron2 Mask / Faster R-CNN (R50-FPN): `faster-rcnn-r50-fpn-3x-coco`, `mask-rcnn-r50-fpn-3x-coco`
   - Grounding DINO, MM-Grounding-DINO and LLMDet (open-vocabulary, Swin-T / B / L): `grounding-dino-base`, `grounding-dino-tiny`, `llmdet-base`, `llmdet-large`, `llmdet-tiny`, `mm-grounding-dino-base`, `mm-grounding-dino-large`, `mm-grounding-dino-tiny`
@@ -460,7 +460,7 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
 - **Remove video objects**, `detector`:
   - Cellpose-SAM: `cellpose-sam`
   - DeepForest (tree crowns / birds): `deepforest-bird`, `deepforest-tree`
-  - D-FINE (HGNetV2, N / S / M / L / X; DEIM; RT-DETRv4): `deim-l-coco`, `deim-m-coco`, `deim-n-coco`, `deim-s-coco`, `deim-x-coco`, `dfine-l-coco`, `dfine-m-coco`, `dfine-n-coco`, `dfine-s-coco`, `dfine-x-coco`, `rtdetrv4-l-coco`, `rtdetrv4-m-coco`, `rtdetrv4-s-coco`, `rtdetrv4-x-coco`
+  - D-FINE (HGNetV2, N / S / M / L / X; DEIM; RT-DETRv4): `deim-l-coco`, `deim-m-coco`, `deim-n-coco`, `deim-s-coco`, `deim-x-coco`, `dfine-l-coco`, `dfine-l-obj2coco`, `dfine-m-coco`, `dfine-m-obj2coco`, `dfine-n-coco`, `dfine-s-coco`, `dfine-s-obj2coco`, `dfine-x-coco`, `dfine-x-obj2coco`, `rtdetrv4-l-coco`, `rtdetrv4-m-coco`, `rtdetrv4-s-coco`, `rtdetrv4-x-coco`
   - DETR (ResNet-50 / ResNet-101): `detr-r101-coco`, `detr-r50-coco`
   - detectron2 Mask / Faster R-CNN (R50-FPN): `faster-rcnn-r50-fpn-3x-coco`, `mask-rcnn-r50-fpn-3x-coco`
   - Grounding DINO, MM-Grounding-DINO and LLMDet (open-vocabulary, Swin-T / B / L): `grounding-dino-base`, `grounding-dino-tiny`, `llmdet-base`, `llmdet-large`, `llmdet-tiny`, `mm-grounding-dino-base`, `mm-grounding-dino-large`, `mm-grounding-dino-tiny`
