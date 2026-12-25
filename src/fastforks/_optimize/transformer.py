@@ -375,7 +375,7 @@ def _vit_reload(mod: _Blk, _keys: object) -> None:
     _vit_prep(mod)
 
 
-def _vit_ok(mod: _Blk) -> bool:
+def plain_vit_block(mod: _Blk) -> bool:
     """An unmodified timm vision_transformer `Block` with its `Attention` and `Mlp`: exactly `_vit_portable`'s math.
 
     Variants keep timm's forward: other attention / MLP classes (DiffAttention, SwiGLU, packed SwiGLU, ...), q / k
@@ -405,10 +405,10 @@ def _vit_ok(mod: _Blk) -> bool:
 
 
 def patch_vit_blocks(model: nn.Module, mode: str) -> int:
-    """Patch every plain timm vision_transformer `Block` (see `_vit_ok`); returns the count."""
+    """Patch every plain timm vision_transformer `Block` (see `plain_vit_block`); returns the count."""
     n = 0
     for mod in _modules(model):
-        if not _vit_ok(mod):
+        if not plain_vit_block(mod):
             continue
         act = _vit_act(mod) if mode == "kernels" else 0
         if act:

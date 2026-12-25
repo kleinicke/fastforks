@@ -1324,11 +1324,25 @@ what works per model and how TensorRT compares with `kernels`.
 `fastforks.patch(model, mode="auto")` speeds up a classifier you built yourself (weights loaded) in place and returns a
 `FastModel` (fp32 NCHW in and out; `.backend`, `.report`, `.original`). `base_type(module)` returns the class a patched
 module had before the override. Both are for models outside the fastforks registry; the registry models use `load`.
+Your own weights for a network the registry has (any number of classes) also load with
+`classification.load(name, weights=..., class_names=...)`, which adds the image preprocessing.
 
-Rewritten: timm / torchvision CNNs (ResNet, RegNet, EfficientNet, MobileNetV2-V4, DenseNet, VGG, ShuffleNetV2, ...),
-ConvNeXt, Swin, timm ViT `Block` (packed qkv), `EvaBlock` and HF `SiglipEncoderLayer` (the full list:
-`fastforks._optimize.COVERED`). Anything else (e.g. HF `ViTModel`, `Dinov2Model`) only gets BatchNorm folding, the
-dtype cast and channels-last: `patch` logs a WARNING saying so, and `mode="kernels"` raises.
+Rewritten: timm / torchvision CNNs (ResNet, RegNet, EfficientNet, MobileNetV2-V4, DenseNet, VGG, ShuffleNetV2, HGNetV2,
+...), hybrids (CoAtNet, MaxViT, TinyViT, EfficientFormer, DaViT, FocalNet, ...), ConvNeXt, Swin, timm ViT `Block` (packed
+qkv), `EvaBlock` and HF `SiglipEncoderLayer` (the full list: `fastforks._optimize.COVERED`). Anything else (e.g. HF
+`ViTModel`, `Dinov2Model`) only gets BatchNorm folding, the dtype cast and channels-last: `patch` logs a WARNING saying
+so, and `mode="kernels"` raises.
+
+On CUDA a patched model runs as a `load` model does:
+
+- `patch` compares its float16 outputs with float32 on three test images. If a network leaves the range of float16, it
+  runs in portable float32 with a WARNING (`mode="kernels"` raises). `.report["fp16_check"]` holds the result.
+- A repeated input shape replays a [CUDA graph](#video-and-repeated-sizes) where that is faster. A portable model does so under
+  `torch.no_grad()` or `torch.inference_mode()`. Changed weights, buffers, attributes and hooks are noticed.
+  Networks that change their own state in `forward` run without graphs, and so do calls with further arguments;
+  `.report["cuda_graphs"]` appears with the reason if the graphs were turned off. `release_graphs()` frees their memory.
+- The caller's `torch.autocast` and current CUDA device change nothing.
+
 A patched model's device and dtype are fixed by `patch` (`.half()` / `.to()` raise, by design): patch a
 `copy.deepcopy` of the original again for another device or dtype. Modules with forward or backward hooks are not
 rewritten (their hooks keep running; `mode="kernels"` refuses such a model). Activations run channels-last (CUDA, and
