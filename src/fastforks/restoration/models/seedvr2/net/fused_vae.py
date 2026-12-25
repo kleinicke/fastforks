@@ -59,9 +59,9 @@ class FusedVAE(nn.Module):
         }
         up = {k: sd.pop(k) for k in list(sd) if "upscale_conv" in k}
         last = "decoder.up_blocks.3.resnets."
-        for k in sd:
+        for k, v in sd.items():
             if k.startswith(last) and ("conv2" in k or "shortcut" in k):
-                sd[k] *= _LAST
+                sd[k] = v * _LAST  # not in place: a float32 weight is still the one of `vae`
         with torch.device("meta"):
             self.encoder, self.decoder = Encoder(CHANNELS, LATENT), Decoder(CHANNELS, LATENT)
         self.fast = _Passes()
