@@ -62,17 +62,28 @@ def test_ratio_rule() -> None:
     assert mean == pytest.approx(2, rel=0.2)
     assert n == 32
     assert mpd.judge(twice, old, own=1.0)["verdict"] == "worse"
-    assert mpd.judge(twice, old, own=100.0)["verdict"] == "small"  # 2 % of the model's own error
+    assert mpd.judge(twice, old, own=100.0)["verdict"] == "not worse"  # 2 % of the model's own error
     assert mpd.judge(twice, old, own=None)["verdict"] == "farther"
-    assert mpd.judge(old, twice, own=1.0)["verdict"] == "same"
+    assert mpd.judge(old, twice, own=1.0)["verdict"] == "not worse"
+    assert mpd.judge(old, old, own=1.0)["by"] == "ratio"
     assert mpd.judge(twice[:4], old[:4], own=1.0)["verdict"] == "open"  # too few inputs
-    assert mpd.judge([0.0] * 32, old, own=1.0)["verdict"] == "same"
+    assert mpd.judge([0.0] * 32, old, own=1.0)["verdict"] == "not worse"
 
 
-def test_one_bad_input_proves_nothing() -> None:
-    assert mpd.judge([50.0] + [1.0] * 31, [1.0] * 32, own=1.0)["verdict"] != "worse"
+def test_noise_and_few_differences_stay_open() -> None:
+    noisy = [4.0, 0.25] * 16
+    assert mpd.judge(noisy, [1.0] * 32, own=1.0)["verdict"] == "open"  # 1x on average, but 1.5x is not excluded
     # inputs without any difference are left out: 27 of 32 equal clips do not hide the other five, nor prove a loss
-    assert mpd.ratio([0.0] * 27 + [2.0] * 5, [0.0] * 27 + [1.0] * 5) is None
+    few, half = [0.0] * 27 + [2.0] * 5, [0.0] * 27 + [1.0] * 5
+    assert mpd.ratio(few, half) is None
+    assert mpd.judge(few, half, own=1.0)["verdict"] == "open"
+    assert mpd.judge([1e-5] * 3 + [0.0] * 29, [0.0] * 32, None, share=True)["verdict"] == "not worse"
+
+
+def test_the_cap_does_not_hide_garbage() -> None:
+    """A few wild pixels: the capped distance is 1 % of the model's own error, the real one 10 times that error."""
+    capped, raw = [0.01] * 32, [10.0] * 32
+    assert mpd.judge(capped, [0.001] * 32, own=1.0, raw=raw)["verdict"] == "worse"
 
 
 def test_model_verdict() -> None:
@@ -80,13 +91,22 @@ def test_model_verdict() -> None:
         old = [1 + 0.01 * i for i in range(32)]
         return {"own": own, "nonfinite": nonfinite, "kernels": [k * x for x in old], "portable": old}
 
-    row = {"ref": "m", "fields": {"depth": field(1, 1), "points": field(3, 1)}}
+    row = {"ref": "m", "asked": 32, "images": 32, "fields": {"depth": field(1, 1), "points": field(3, 1)}}
     assert mpd.judge_row(row)[0] == "worse"
-    assert mpd.judge_row(row, row)[0] == "same"  # against itself as the accepted state
+    assert mpd.judge_row(row, row)[0] == "not worse"  # against itself as the accepted state
     assert mpd.judge_row({"ref": "m", "fields": {"depth": field(1, 1, nonfinite=1)}})[0] == "worse"
-    text = mpd.table([row, {"ref": "x", "error": "OutOfMemoryError"}])
-    assert text.splitlines()[2].startswith("| x |")
-    assert "| m | points |" in text.splitlines()[3]
+    lines = mpd.table([row, {"ref": "x", "error": "OutOfMemoryError"}]).splitlines()
+    assert lines[2].startswith("| x |")
+    assert "| m | points |" in lines[3]
+    assert len({line.count("|") for line in lines}) == 1
+
+
+def test_more_inputs_for_the_undecided() -> None:
+    noisy = {"own": None, "kernels": [4.0, 0.25] * 16, "portable": [1.0] * 32}
+    row = {"ref": "m", "asked": 32, "images": 32, "fields": {"depth": noisy}}
+    assert [mpd._done(row, n) for n in (32, 64)] == [True, False]
+    assert mpd._done(row | {"images": 22}, 64)  # the data has no more
+    assert mpd._done(row | {"fields": {"depth": noisy | {"kernels": [1.0] * 32}}}, 64)
 
 
 def test_distances_of_instances() -> None:
@@ -95,19 +115,21 @@ def test_distances_of_instances() -> None:
     # another order, one box 1 px off, and the weakest instance fell below the threshold
     got = {"boxes": boxes[[1, 0]] + [[1], [0]], "scores": np.array([0.7, 0.9], np.float32), "labels": np.array([2, 1])}
     d = mpd.distances(want, got, {})
-    assert d["boxes"] == pytest.approx(0.5)
-    assert d["scores"] == pytest.approx(0.1 / 3)
+    assert d["boxes"] == pytest.approx((0.5, 0.5, 0.5))
+    assert d["scores"] == pytest.approx((0.1 / 3, 0.1 / 3, -0.1 / 3))
     other = mpd.distances(want, got | {"labels": np.array([5, 1])}, {})  # another class is another instance
-    assert other["boxes"] == 0
-    assert other["scores"] > d["scores"]
+    assert other["boxes"][0] == 0
+    assert other["scores"][0] > d["scores"][0]
 
 
 def test_distances_of_maps() -> None:
     x = np.linspace(0, 1, 100, dtype=np.float32)
-    far = np.where(np.arange(100) == 0, 1e6, x)  # one pixel of sky counts as the model's own error, no more
-    assert mpd.distances({"depth": x}, {"depth": far}, {"depth": 0.5}) == {"depth": pytest.approx(0.005)}
+    far = np.where(np.arange(100) == 0, 1e6, x)  # one pixel of sky: capped at the model's own error, and as it is
+    assert mpd.distances({"depth": x}, {"depth": far}, {"depth": 0.5})["depth"] == pytest.approx((0.005, 1e4, 1e4))
+    shifted = mpd.distances({"depth": x}, {"depth": x - 0.1}, {})["depth"]
+    assert shifted == pytest.approx((0.1, 0.1, -0.1), rel=1e-4)  # the third is the bias
     labels = np.arange(100) % 7
-    assert mpd.distances({"labels": labels}, {"labels": np.where(labels == 3, 0, labels)}, {}) == {"labels": 0.14}
+    assert mpd.distances({"a": labels}, {"a": np.where(labels == 3, 0, labels)}, {}) == {"a": (0.14, 0.14, 0.0)}
     assert mpd.distances({"depth": x}, {"depth": x[:50]}, {}) == {"depth": None}
-    texts = {"token_ids": np.arange(10)}
-    assert mpd.distances(texts, {"token_ids": np.arange(8)}, {}) == {"token_ids": pytest.approx(0.2)}
+    tokens = mpd.distances({"token_ids": np.arange(10)}, {"token_ids": np.arange(8)}, {})
+    assert tokens["token_ids"][0] == pytest.approx(0.2)

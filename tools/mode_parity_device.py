@@ -1,27 +1,33 @@
 """Kernels vs portable outputs on this device: one synthetic input with any weights, or many real ones (`--images`).
 
     python tools/mode_parity_device.py REF 224x224 [--dtype float16] [--out rows.jsonl]
-    python tools/mode_parity_device.py REF... --images 32 --references DIR --out rows.jsonl [--max-seconds 280]
+    python tools/mode_parity_device.py REF... --images 32 64 128 --references DIR --out rows.jsonl [--max-seconds 280]
     python tools/mode_parity_device.py --table rows.jsonl [--against older.jsonl]      # no GPU
 
-**`--images N`: is a model worse?** On N real inputs (tools/_real_inputs.py) each output's distance to portable float32
-is measured for kernels and for portable float16: the mean |difference|, each value capped at the model's own error E
-(its float32 distance to the ground truth), so that the sky of a depth map or an occluded pixel does not decide. For
-masks, labels and texts it is the share that differs. The rule has two parts, and "worse" needs both:
+**`--images N...`: is a model worse?** For models over a limit of their golden (one picture cannot tell a worse model
+from an unlucky one), not for every merge. It decides about no test: it changes no golden, limit or validation record.
 
-(a) kernels are proved more than 1.25 times as far away as the reference arm: the lower 99 % bound (Student's t over
-    the log ratios of the inputs) of the geometric mean ratio is above 1.25;
-(b) the distance matters: its mean is above a tenth of E. Below that, independent noise adds less than 1 % to E.
+On N real inputs (tools/_real_inputs.py) every output of kernels and of portable float16 is compared with portable
+float32. The *distance* is the mean |difference|; for masks, labels and texts the share that differs. The *ratio* is
+the geometric mean over the inputs of the kernels distance over the portable one, with 99 % bounds (Student's t over
+the log ratios). For the ratio each value is capped at the model's own error E (its float32 distance to the ground
+truth), so that the sky of a depth map does not decide; the distance itself is not capped. Verdict per output:
 
-The reference arm is portable float16, with `--against` the kernels rows of an older run (the last accepted state).
-Verdicts: `worse` (a and b), `farther` (a, but E is unknown: measure the task's accuracy), `open` (neither proved nor
-excluded: take more inputs), `small` (not a and b, as b is false), `same` (upper 99 % bound below 1.25). At 99 % one
-output in 100 whose ratio is just 1.25 is called farther by chance. "Not proved worse" is not "proved equal".
+- `worse`: the ratio is proved above 1.25 and the distance is above 3 % of E; `farther` if E is unknown.
+- `not worse`: the upper bound of the ratio is below 1.5, or the distance is at most 3 % of E (or 0.1 % of the pixels,
+  labels or words). A mean absolute error changes by the distance at most, also if all of it is bias. A ranking
+  metric (AP) has no such bound.
+- `open`: neither; the next N of the list is taken, which contains the inputs of the last one. Three looks at 99 % are
+  wrong in up to 3 % of the cases.
+
+A model is `not worse` if every output is. `bias` is the mean signed difference, of kernels and of portable float16.
+The reference arm is portable float16, with `--against` the kernels rows of an older run. `REF+samurai` loads the model
+with that boolean option on.
 
 The float32 and float16 references are stored in DIR and used again (at most 32768 values per output and input, the
 same places in every arm); `--fresh` records them anew, which is needed after a change of the portable code. Rows hold
 the distances of every input; `peak` is the largest |activation| of the float32 model over 65504, float16's largest
-number. Every model already in the rows file is skipped; exit status 3: out of time, call again.
+number. A model with a decided row in the rows file is skipped; exit status 3: out of time, call again.
 
 **`REF HxW`: is a kernel broken here?** A check that needs no golden. Three loads on the same `bench_inputs`: portable
 float32 (the reference), portable at the survey's dtype (the control) and kernels at that dtype (as the survey loads
@@ -71,10 +77,11 @@ if TYPE_CHECKING:
 FACTOR, REL_P99_FLOOR, COS_FLOOR = 3.0, 0.02, 0.99
 INT_EQUAL_OK = 0.99  # labels / indices: near-ties may flip a few
 
-FARTHER, MATTERS = 1.25, 0.1  # `--images`: the two parts of the rule
+FARTHER, NOT_WORSE = 1.25, 1.5  # `--images`: a ratio proved above / below
+SMALL, SMALL_SHARE = 0.03, 1e-3  # distances that do not matter: of the model's own error; of the pixels, labels, words
 MIN_IMAGES, ARM_SECONDS = 8, 60.0  # fewer inputs prove nothing; a slow model stops there after this time
 KEEP = 32768  # values stored per output and input
-ORDER = ("worse", "farther", "open", "small", "same")
+ORDER = ("worse", "farther", "open", "not worse")
 
 
 def _leaves(out: Any, prefix: str = "") -> dict[str, np.ndarray]:  # noqa: ANN401 - any task's result
@@ -184,22 +191,29 @@ def ratio(new: list[float | None], old: list[float | None]) -> tuple[float, floa
     return math.exp(mean), math.exp(mean - half), math.exp(mean + half), len(logs)
 
 
-def judge(new: list[float | None], old: list[float | None], own: float | None) -> dict[str, Any]:
-    """The verdict on one output: distances to float32 of the new and the reference arm, and the model's own error."""
-    far = [x for x in new if x is not None]
+def judge(
+    new: list[float | None],
+    old: list[float | None],
+    own: float | None,
+    raw: list[float | None] | None = None,
+    *,
+    share: bool = False,
+) -> dict[str, Any]:
+    """The verdict on one output.
+
+    `new`, `old`: the distances to float32 of the new and the reference arm, capped at the model's `own` error; `raw`:
+    those of the new arm without the cap; `share`: a distance is the share that differs.
+    """
+    far = [x for x in raw or new if x is not None]
     row: dict[str, Any] = {"mean": statistics.fmean(far) if far else None, "n": len(far)}
     row["share"] = row["mean"] / own if far and own else None  # of the model's own error
-    r = ratio(new, old)
-    if far and not any(far):
-        return row | {"verdict": "same"}
-    if r is None:
-        return row | {"verdict": "small" if far and row["share"] is not None and row["share"] <= MATTERS else "open"}
-    row |= {"ratio": r[0], "low": r[1], "high": r[2], "n": r[3]}
-    if row["share"] is not None and row["share"] <= MATTERS:
-        return row | {"verdict": "same" if r[2] < FARTHER else "small"}
-    if r[1] > FARTHER:
-        return row | {"verdict": "farther" if own is None else "worse"}
-    return row | {"verdict": "same" if r[2] < FARTHER else "open"}
+    if r := ratio(new, old):
+        row |= {"ratio": r[0], "low": r[1], "high": r[2]}
+    if far and (row["mean"] <= (SMALL_SHARE if share else 0) or (row["share"] is not None and row["share"] <= SMALL)):
+        return row | {"verdict": "not worse", "by": "distance"}
+    if r and r[1] > FARTHER:
+        return row | {"verdict": "farther" if own is None else "worse", "by": "ratio"}
+    return row | ({"verdict": "not worse", "by": "ratio"} if r and r[2] < NOT_WORSE else {"verdict": "open"})
 
 
 def judge_row(row: dict[str, Any], base: dict[str, Any] | None = None) -> tuple[str, dict[str, dict[str, Any]]]:
@@ -207,36 +221,44 @@ def judge_row(row: dict[str, Any], base: dict[str, Any] | None = None) -> tuple[
     out = {}
     for name, f in row["fields"].items():
         old = f["portable"] if base is None else base["fields"].get(name, {}).get("kernels", [])
-        out[name] = judge(f["kernels"], old, f["own"])
+        out[name] = judge(f["kernels"], old, f["own"], f.get("raw"), share=f.get("share", False))
+        for k in ("bias", "bias16"):
+            out[name][k] = statistics.fmean(x) if (x := [v for v in f.get(k, ()) if v is not None]) else None
         if f.get("nonfinite"):  # NaN or inf where float32 has a number, and portable float16 too
-            out[name]["verdict"] = "worse"
+            out[name] |= {"verdict": "worse", "by": "not finite"}
     return min((v["verdict"] for v in out.values()), key=ORDER.index, default="open"), out
 
 
 def table(rows: Iterable[dict[str, Any]], base: dict[str, dict[str, Any]] | None = None) -> str:
     """One markdown line per model and output, the worst first."""
+
+    def num(x: float | None, form: str) -> str:
+        return "" if x is None else format(x, form)
+
     lines = []
     for row in rows:
         if "error" in row:
-            lines.append((0, f"| {row['ref']} | | | | | | | | error: {row['error'][:120]} |"))
+            lines.append((0, f"| {row['ref']} |" + " |" * 8 + f" error: {row['error'][:120]} |"))
             continue
         if base is not None and row["ref"] not in base:
             continue
         for name, v in judge_row(row, None if base is None else base[row["ref"]])[1].items():
-            num = lambda k, form: "" if v.get(k) is None else format(v[k], form)  # noqa: B023, E731 - used at once
             own = row["fields"][name]["own"]
-            cells = [row["ref"], name, str(v["n"]), num("mean", ".3g"), "" if own is None else f"{own:.3g}"]
-            cells += [
-                num("share", ".1%"),
-                num("ratio", ".2f"),
-                f"{num('low', '.2f')}-{num('high', '.2f')}",
-                v["verdict"],
+            bias = [
+                num(x / own if own and x is not None else x, "+.2%" if own else "+.1g")
+                for x in (v["bias"], v["bias16"])
             ]
+            cells = [row["ref"], name, str(v["n"]), num(v["mean"], ".3g"), num(own, ".3g"), num(v["share"], ".1%")]
+            cells += [
+                " / ".join(bias),
+                num(v.get("ratio"), ".2f"),
+                f"{num(v.get('low'), '.2f')}-{num(v.get('high'), '.2f')}",
+            ]
+            cells.append(v["verdict"] + (f" ({v['by']})" if "by" in v else ""))
             lines.append((ORDER.index(v["verdict"]) + 1, "| " + " | ".join(cells) + " |"))
-    head = (
-        "| model | output | inputs | distance to float32 | own error E | distance / E | ratio | 99 % bounds | verdict |"
-    )
-    return "\n".join([head, "|" + "---|" * 9, *(line for _, line in sorted(lines, key=lambda x: x[0]))])
+    head = "| model | output | inputs | distance | own error E | distance / E | bias / E, kernels / fp16 "
+    head += "| ratio | 99 % bounds | verdict |"
+    return "\n".join([head, "|" + "---|" * 10, *(line for _, line in sorted(lines, key=lambda x: x[0]))])
 
 
 # ---------------------------------------------------------------- `--images`: the runs
@@ -275,8 +297,11 @@ def _instances(r: Any) -> dict[str, np.ndarray]:  # noqa: ANN401 - Instances or 
 def maps(model: Any, r: Any) -> dict[str, np.ndarray]:  # noqa: ANN401, C901, PLR0911 - one return per kind of result
     """The outputs of a result that are compared, reduced to what is stored."""
     task = model.card.task
-    if isinstance(r, dict):
-        return {k: _pick(v) for k, v in r.items()}
+    if isinstance(r, dict):  # tensors by name, or results by the prefix of their outputs (SAM: one per prompt)
+        out: dict[str, np.ndarray] = {}
+        for k, v in r.items():
+            out |= {k: _pick(v)} if torch.is_tensor(v) else {k + name: x for name, x in maps(model, v).items()}
+        return out
     if hasattr(r, "boxes") and hasattr(r, "scores"):
         return _instances(r)
     if hasattr(r, "pairs"):  # sparse matches: both points, and the score
@@ -290,7 +315,8 @@ def maps(model: Any, r: Any) -> dict[str, np.ndarray]:  # noqa: ANN401, C901, PL
         return {"token_ids": r.token_ids.flatten().cpu().numpy()}
     if task == "matching":
         return {"warp.x": _pick(r.warp[0]), "warp.y": _pick(r.warp[1]), "certainty": _pick(r.certainty)}
-    out = {k: getattr(r, k, None) for k in spec(task).standard} | {f"extras.{k}": v for k, v in _extras(r).items()}
+    names = (*spec(task).standard, "object_score_logits")  # the latter: of a video
+    out = {k: getattr(r, k, None) for k in names} | {f"extras.{k}": v for k, v in _extras(r).items()}
     out.pop("gravity", None)  # roll and pitch once more
     if out.get("pred_masks") is not None:
         out["mask_probs"] = out.pop("pred_masks").sigmoid()
@@ -312,28 +338,35 @@ def _share(a: np.ndarray, b: np.ndarray) -> float:
     return float((torch.cdist(torch.from_numpy(a), torch.from_numpy(b)).amin(1) <= 1).double().mean())
 
 
-def _values(a: np.ndarray, b: np.ndarray, cap: float | None) -> float | None:
-    """Mean |a - b| where both are finite, each value capped; the share that differs for integers and masks."""
+Distance = tuple[float, float, float]  # each value capped at the model's own error; uncapped; signed
+
+
+def _values(a: np.ndarray, b: np.ndarray, cap: float | None) -> Distance | None:
+    """The distance of `b` to `a` where both are finite; for integers and masks the share that differs."""
     if a.shape != b.shape or not a.size:
         return None
     if a.dtype.kind != "f":
-        return float(np.mean(a != b))
+        return (share := float(np.mean(a != b))), share, 0.0
     ok = np.isfinite(a) & np.isfinite(b)
-    d = np.abs(a[ok].astype(np.float64) - b[ok])
-    return float(np.minimum(d, np.inf if cap is None else cap).mean()) if d.size else None
+    d = b[ok].astype(np.float64) - a[ok]
+    if not d.size:
+        return None
+    return float(np.minimum(np.abs(d), np.inf if cap is None else cap).mean()), float(np.abs(d).mean()), float(d.mean())
 
 
 def distances(
     want: dict[str, np.ndarray], got: dict[str, np.ndarray], own: dict[str, float]
-) -> dict[str, float | None]:
+) -> dict[str, Distance | None]:
     """Distance of every output of `got` to the float32 `want`."""
     if "matches" in want:  # the share of the matches that the other side does not have
         a, b = want["matches"], got["matches"]
-        return {"matches": 1 - (_share(a, b) + _share(b, a)) / 2}
+        lost = 1 - (_share(a, b) + _share(b, a)) / 2
+        return {"matches": (lost, lost, 0.0)}
     if "token_ids" in want:
         a, b = want["token_ids"], got["token_ids"]
         n = min(len(a), len(b))
-        return {"token_ids": 1 - float((a[:n] == b[:n]).sum()) / max(len(a), len(b), 1)}
+        lost = 1 - float((a[:n] == b[:n]).sum()) / max(len(a), len(b), 1)
+        return {"token_ids": (lost, lost, 0.0)}
     if "boxes" not in want:
         if "certainty" in want:  # a warp means nothing where the second image does not show the pixel
             blind = want["certainty"] <= 0.5  # noqa: PLR2004
@@ -348,11 +381,13 @@ def distances(
     scores = [x["scores"].flatten() for x in (want, got)]
     if len(scores[0]) + len(scores[1]):  # an instance without a partner fell below the threshold on the other side
         low = min(float(s.min()) for s in scores if len(s))
-        lost = sum(float((np.delete(s, k) - low).sum()) for s, k in zip(scores, (i, j), strict=True))
-        count = len(scores[0]) + len(scores[1]) - len(i)
-        out["scores"] = (float(np.abs(scores[0][i] - scores[1][j]).sum()) + lost) / count
+        lost = [float((np.delete(s, k) - low).sum()) for s, k in zip(scores, (i, j), strict=True)]
+        d, count = scores[1][j] - scores[0][i], len(scores[0]) + len(scores[1]) - len(i)
+        far = (float(np.abs(d).sum()) + sum(lost)) / count
+        out["scores"] = far, far, (float(d.sum()) + lost[1] - lost[0]) / count
     if "texts" in want and len(want["texts"]):
-        out["texts"] = 1 - float((want["texts"][i] == got["texts"][j]).sum()) / len(want["texts"])
+        missing = 1 - float((want["texts"][i] == got["texts"][j]).sum()) / len(want["texts"])
+        out["texts"] = missing, missing, 0.0
     return out
 
 
@@ -382,6 +417,15 @@ def _call(model: Any, item: Item) -> Any:  # noqa: ANN401
         return model(*item.args, logits=True)
     if "caption" in item.gt:  # both towers
         return {"descriptor": model(*item.args).descriptor, "text": model.encode_text([item.gt["caption"]])}
+    if "box" in item.gt:  # SAM: a point (three masks), a box with it (one mask), a clip if the model takes one
+        emb = model.get_image_embeddings(*item.args)
+        out = {
+            "": model(emb, **item.kw),
+            "box_": model(emb, **item.kw, input_boxes=item.gt["box"], multimask_output=False),
+        }
+        if "clip" in item.gt:
+            out["video_"] = model.video(item.gt["clip"][0], input_boxes=item.gt["clip"][1])
+        return out
     if model.card.task == "features" and model._runner.video:  # noqa: SLF001 - a clip that pans over the photo
         return model.video([item.args[0][16 * s : 16 * s + 352, 16 * s : 16 * s + 512] for s in range(8)])
     return model(*item.args, **item.kw)
@@ -394,9 +438,9 @@ def _arm(
     ref: str, n: int, load: dict[str, Any], each: Callable[..., Any], *, peak: bool = False
 ) -> tuple[list[Any], str, float]:
     """`each(model, item, result)` over the inputs of a model loaded with `load`; the dtype and the largest |value|."""
-    if "normals" in registry.resolve(_task(ref), ref)[0].options:
-        load = load | {"normals": True}
-    model = fastforks.load(ref, device="cuda", **load)
+    name, _, option = ref.partition("+")
+    on = {option} if option else {"normals"} & set(registry.resolve(_task(name), name)[0].options)
+    model = fastforks.load(name, device="cuda", **load, **dict.fromkeys(on, True))
     if (ref, n) not in _INPUTS:
         _INPUTS.clear()
         _INPUTS[ref, n] = items(model, n)
@@ -468,15 +512,20 @@ def measure(ref: str, n: int, folder: Path, *, fresh: bool = False) -> dict[str,
     fields: dict[str, dict[str, Any]] = {}
     for i in range(min(len(got), refs["n"])):
         want = refs["want"][i]
-        for arm, out in (("kernels", got[i]), ("portable", refs["p16"][i])):
+        for out, names in ((got[i], ("kernels", "raw", "bias")), (refs["p16"][i], ("portable", None, "bias16"))):
             for k, d in distances(want, out, refs["own"]).items():
-                f = fields.setdefault(k, {"own": refs["own"].get(k), "nonfinite": 0, "kernels": [], "portable": []})
-                f[arm] += [None] * (i - len(f[arm])) + [None if d is None else float(f"{d:.4g}")]
+                f = fields.setdefault(k, {"own": refs["own"].get(k), "nonfinite": 0})
+                f["share"] = want[k].dtype.kind != "f" or k == "matches"
+                for name, x in zip(names, d or (None,) * 3, strict=True):
+                    if name is not None:
+                        row = f.setdefault(name, [])
+                        row += [None] * (i - len(row)) + [None if x is None else float(f"{x:.4g}")]
         ours, theirs, base = bad(got[i]), bad(refs["p16"][i]), bad(want)
         for k in fields.keys() & ours.keys() & base.keys():  # more than float32 and portable float16 have
             fields[k]["nonfinite"] += max(0, ours[k] - max(base[k], theirs.get(k, 0)))
     return {
         "ref": ref,
+        "asked": n,
         "images": min(len(got), refs["n"]),
         "dtype": dtype,
         "gpu": torch.cuda.get_device_name(),
@@ -488,26 +537,36 @@ def measure(ref: str, n: int, folder: Path, *, fresh: bool = False) -> dict[str,
     }
 
 
+def _done(row: dict[str, Any] | None, n: int) -> bool:
+    """Is the model decided, or are `n` inputs no more than the row has or could get?"""
+    if row is None or "error" in row:
+        return row is not None
+    return row["asked"] >= n or row["images"] < row["asked"] or judge_row(row)[0] != "open"
+
+
 def many(a: argparse.Namespace) -> int:
     """`--images`: a row per model in `a.out`; 1 if a model is worse, 3 if the time is over before the last one."""
-    out, begin, code = Path(a.out), time.perf_counter(), 0
-    done = {json.loads(line)["ref"] for line in out.read_text().splitlines()} if out.exists() else set()
-    for ref in [r for r in a.ref if r not in done]:
-        if time.perf_counter() - begin > a.max_seconds:
-            return 3
-        try:
-            row = measure(ref, a.images, Path(a.references), fresh=a.fresh)
-        except Exception as e:  # noqa: BLE001 - recorded; the other models go on
-            traceback.print_exc()
-            row = {"ref": ref, "error": f"{type(e).__name__}: {e}"[:300]}
-        gc.collect()
-        torch.cuda.empty_cache()
-        with out.open("a", encoding="utf-8") as f:
-            f.write(json.dumps(row) + "\n")
-        verdict_ = "error" if "error" in row else judge_row(row)[0]
-        code = max(code, int(verdict_ == "worse"))
-        print(f"{ref}: {verdict_} ({time.perf_counter() - begin:.0f} s)", flush=True)
-    return code
+    out, begin = Path(a.out), time.perf_counter()
+    rows = {r["ref"]: r for r in _rows(a.out)} if out.exists() else {}
+    for ref in a.ref:
+        for n in a.images:
+            if _done(rows.get(ref), n):
+                continue
+            if time.perf_counter() - begin > a.max_seconds:
+                return 3
+            try:
+                row = measure(ref, n, Path(a.references), fresh=a.fresh)
+            except Exception as e:  # noqa: BLE001 - recorded; the other models go on
+                traceback.print_exc()
+                row = {"ref": ref, "error": f"{type(e).__name__}: {e}"[:300]}
+            gc.collect()
+            torch.cuda.empty_cache()
+            rows[ref] = row
+            with out.open("a", encoding="utf-8") as f:
+                f.write(json.dumps(row) + "\n")
+            verdict_ = "error" if "error" in row else judge_row(row)[0]
+            print(f"{ref}: {verdict_}, {row.get('images')} inputs ({time.perf_counter() - begin:.0f} s)", flush=True)
+    return int(any("error" not in rows[r] and judge_row(rows[r])[0] == "worse" for r in a.ref))
 
 
 def _rows(path: str) -> list[dict[str, Any]]:
@@ -520,7 +579,7 @@ def main() -> None:
     ap.add_argument("ref", nargs="*", help="REF HxW (HxW as a survey row has it), or models for --images")
     ap.add_argument("--dtype", default="float16")
     ap.add_argument("--out")
-    ap.add_argument("--images", type=int)
+    ap.add_argument("--images", type=int, nargs="+", help="numbers of inputs; the next one is for undecided models")
     ap.add_argument("--references", help="folder of the stored reference outputs")
     ap.add_argument("--fresh", action="store_true")
     ap.add_argument("--max-seconds", type=float, default=1e9)

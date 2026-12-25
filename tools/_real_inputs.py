@@ -1,7 +1,8 @@
 """Real inputs of every task with their ground truth, for `mode_parity_device.py --images`.
 
 `items(model, n)` gives up to `n` inputs from the data sets of the eval tools (`$FASTFORKS_DATA`), each from another
-photo, video or scene as far as the data has them, at 480 x 640 (DTU views 512 x 640, faces to restore 512 x 512):
+photo, video or scene as far as the data has them, at 480 x 640 (DTU views 512 x 640, faces to restore 512 x 512).
+Twice as many contain the same ones:
 
 | task | inputs |
 |---|---|
@@ -11,6 +12,7 @@ photo, video or scene as far as the data has them, at 480 x 640 (DTU views 512 x
 | matching | MegaDepth-1500 pairs without a common image (two scenes) |
 | multiview | DTU, one reference view with its neighbours per scan (22 scans) |
 | detection, promptable segmentation, pose, edges, features, retrieval, captions | COCO val2017 |
+| promptable segmentation of videos | DAVIS 2017, 16 frames |
 | classification, segmentation, calibration, matting | ImageNet val, ADE20K val, LaMAR 2k, AIM-500 |
 | restoration | GoPro (11 videos), SIDD, Rain100, DIV2K (low resolution), LaPa faces, COCO with a hole |
 | ocr, volume, faces | IIIT5K words on a page, TotalSegmentator CTs (8), LaPa and WIDER FACE |
@@ -33,6 +35,7 @@ from typing import TYPE_CHECKING, Any
 import cv2
 import numpy as np
 import torch
+from PIL import Image
 
 import _dtu
 from _data import DATA
@@ -228,7 +231,25 @@ def promptable_segmentation(model: Any, n: int) -> list[Item]:  # noqa: ANN401
             inside = cv2.distanceTransform(np.pad(gt["mask"], 1).astype(np.uint8), cv2.DIST_L2, 5)[1:-1, 1:-1]
             y, x = np.unravel_index(int(inside.argmax()), inside.shape)
             kw = {"input_points": [[float(x), float(y)]], "input_labels": [1]}
+            gt["box"] = xyxy([a])[0].tolist()
         out.append(Item((coco_rgb(f),), kw, gt))
+    if model._runner.video and "text" not in model.prompts:  # noqa: SLF001 - the task's own runner contract
+        for item, video in zip(out, clips(n), strict=False):
+            item.gt["clip"] = video
+    return out
+
+
+def clips(n: int) -> list[tuple[list[np.ndarray], list[float], np.ndarray]]:
+    """16 frames of DAVIS 2017 videos, the box of the first object in frame 0 and its masks `[T, H, W]`."""
+    out, root = [], DATA / "davis2017/DAVIS"
+    for video in spread(sorted((root / "JPEGImages/480p").iterdir()), n):
+        files = sorted(video.glob("*.jpg"))[:16]
+        masks = [np.array(Image.open(root / "Annotations/480p" / video.name / f"{p.stem}.png")) == 1 for p in files]
+        cut = [fit(rgb(p), m.astype(np.uint8))[0] for p, m in zip(files, masks, strict=True)]
+        y, x = np.nonzero(cut[0][1])
+        if len(x) > 100:  # noqa: PLR2004 - enough of the object is inside the crop
+            box = [float(v) for v in (x.min(), y.min(), x.max() + 1, y.max() + 1)]
+            out.append(([c[0] for c in cut], box, np.stack([c[1] for c in cut]) > 0))
     return out
 
 
@@ -612,7 +633,7 @@ def _own_instances(r: Any, gt: dict[str, Any]) -> dict[str, float | None]:  # no
     return out
 
 
-def own_error(model: Any, item: Item, r: Any) -> dict[str, float | None]:  # noqa: ANN401, C901, PLR0911
+def own_error(model: Any, item: Item, r: Any) -> dict[str, float | None]:  # noqa: ANN401, C901, PLR0911, PLR0912
     """The error of the float32 result `r` on `item`, per output (names as `mode_parity_device.maps`)."""
     task, gt = model.card.task, item.gt
     if task == "depth":
@@ -635,10 +656,15 @@ def own_error(model: Any, item: Item, r: Any) -> dict[str, float | None]:  # noq
         return {"texts": float(np.mean([t.lower() not in got for t in gt["texts"]])), "scores": stated(r.scores)}
     if "caption" in gt:
         return {}
+    if isinstance(r, dict):  # SAM: one result per prompt; a clip has masks of its own
+        parts = {k: Item((), {}, {"mask": gt["clip"][2]} if k == "video_" else {"mask": gt["mask"]}) for k in r}
+        return {p + k: v for p, part in parts.items() for k, v in own_error(model, part, r[p]).items()}
     if "mask" in gt:  # a mask per prompt
         want = torch.from_numpy(gt["mask"]).to(r.masks.device)
         if not hasattr(r, "iou_scores"):
-            return {"masks": float((r.masks != want).float().mean())}
+            low = getattr(r, "pred_masks", None)
+            wrong = float((r.masks != want).float().mean())
+            return {"masks": wrong} | ({} if low is None else {"mask_probs": stated(low.sigmoid())})
         m = r.masks.reshape(-1, H, W)
         true = (m & want).sum((1, 2)) / (m | want).sum((1, 2)).clamp_min(1)
         scores = r.iou_scores.flatten().float()
