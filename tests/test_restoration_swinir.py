@@ -132,7 +132,7 @@ def test_position_table_inverts_relative_bias() -> None:
 @pytest.mark.filterwarnings("ignore:torch.meshgrid")
 @pytest.mark.parametrize(("dim", "heads", "window", "shift"), [(180, 6, 8, 0), (240, 8, 8, 4), (144, 6, 16, 8)])
 def test_token_attention_matches_window_path(dim: int, heads: int, window: int, shift: int) -> None:
-    """`residual_attention` (QKV on the raster tokens, one window kernel) against the SDPA window path."""
+    """`attention` (QKV on the raster tokens, one window kernel) against the SDPA window path."""
     from fastforks.kernels.shift_windows import rearrange, reverse_residual  # noqa: PLC0415
     from fastforks.restoration.models.swinir.net.network_swinir import SwinTransformerBlock  # noqa: PLC0415
     from fastforks.shared.swin_sr import (  # noqa: PLC0415
@@ -158,18 +158,18 @@ def test_token_attention_matches_window_path(dim: int, heads: int, window: int, 
     windows = rearrange(normalized, (h, w), window, shift)
     att = window_attention(windows, attn.qkv, attn.proj, heads=heads, scale=attn.scale, bias=attn.bias, mask=mask)
     want = reverse_residual(att, x, None, (h, w), window=window, shift=shift)
-    got = token_attention.residual_attention(block, normalized, x, (h, w))
+    got = x + token_attention.attention(block, x, (h, w))
     torch.testing.assert_close(got, want, atol=2e-3, rtol=1e-3)
 
 
 @pytest.mark.gpu
 @pytest.mark.filterwarnings("ignore:torch.meshgrid")
-@pytest.mark.parametrize(
-    ("window", "shift", "rows", "pad"), [(8, 0, 1, 0), (8, 4, 2, 0), (8, 4, 2, 12), (16, 8, 3, 12)]
-)
-def test_token_attention_bands_match_one_pass(window: int, shift: int, rows: int, pad: int) -> None:
-    """Large-image bands (QKV, kernel, projection per `rows` window rows; the last shifted band wraps) = one pass; the
-    one pass also from a 192-wide zero-padded norm (the 16-byte QKV rows of C = 180), the module's weights unchanged."""
+@pytest.mark.parametrize(("window", "shift", "rows"), [(8, 0, 1), (8, 4, 2), (16, 8, 3)])
+def test_token_attention_bands_match_one_pass(
+    window: int, shift: int, rows: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Large-image bands (norm, QKV, kernel, projection per `rows` window rows; the last shifted band wraps) = one pass,
+    also from the caller's 192-wide zero-padded norm (HAT); the module's weights and the input stay unchanged."""
     from fastforks.restoration.models.swinir.net.network_swinir import SwinTransformerBlock  # noqa: PLC0415
     from fastforks.shared.swin_sr import pad_heads, relative_bias, token_attention  # noqa: PLC0415
 
@@ -186,24 +186,18 @@ def test_token_attention_bands_match_one_pass(window: int, shift: int, rows: int
     assert torch.equal(attn.qkv.weight, qkv_before[0])
     assert torch.equal(attn.qkv.bias, qkv_before[1])
     x = torch.randn(2, h * w, dim, device="cuda", dtype=torch.float16)
+    x_before = x.clone()
     with torch.inference_mode():
-        normalized = block.norm1(x)
-        if pad:  # HAT's norm: the first 180 of 192 channels
-            normalized = torch.nn.functional.pad(normalized, (0, pad))[..., :dim]
-        want = token_attention.residual_attention(block, normalized, x, (h, w))
-        wide = torch.nn.functional.pad(normalized, (0, 192 - dim))
-        torch.testing.assert_close(
-            token_attention.residual_attention(block, wide, x, (h, w)), want, atol=1e-3, rtol=1e-3
-        )
-        x_before = x.clone()
-        if pad:  # HAT: into its convolution, added with its channel gate times `conv_scale`
-            conv, gate = torch.randn_like(x), torch.rand(2, dim, device="cuda", dtype=torch.float16) / 100
-            want = want.addcmul_(conv, gate.unsqueeze(1))
-            got = token_attention._banded(block, normalized, x, (h, w), rows, conv, gate, None)
-        else:  # SwinIR: into the normalized tokens
-            got = token_attention._banded(block, normalized, x, (h, w), rows, normalized, None, None)
-    assert torch.equal(x, x_before)  # the residual group adds the block's input again
-    torch.testing.assert_close(got, want, atol=1e-3, rtol=1e-3)
+        wide = token_attention.aligned_norm(block.norm1, x)
+        assert wide.shape[-1] == 192
+        want = token_attention.attention(block, x, (h, w))
+        got = [token_attention.attention(block, x, (h, w), normalized=wide)]
+        for name, value in (("_ONE_PASS_BYTES", 0), ("_BAND_BYTES", 0), ("_BAND_ROWS", rows)):
+            monkeypatch.setattr(token_attention, name, value)
+        got += [token_attention.attention(block, x, (h, w))]
+    assert torch.equal(x, x_before)
+    for y in got:
+        torch.testing.assert_close(y, want, atol=1e-3, rtol=1e-3)
 
 
 @pytest.mark.parametrize("scale", [2, 3, 4])

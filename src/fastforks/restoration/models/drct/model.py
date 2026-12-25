@@ -355,7 +355,7 @@ def _stream_whole_adjust(m: RDG, layer: int, feats: list[torch.Tensor], size: tu
 def _window_block(m: SwinTransformerBlock, x: torch.Tensor, xsize: tuple[int, int]) -> torch.Tensor:
     """Keep wide shifted-window temporaries bounded on large inputs."""
     if token_attention.attached(m):
-        return _mlp_(m, token_attention.residual_attention(m, m.norm1(x), x, xsize))
+        return _mlp_(m, x, add=token_attention.attention(m, x, xsize))
     windows = shift_windows.rearrange(m.norm1(x), xsize, m.window_size, m.shift_size)
     attended = (
         _boundary_attention(m.attn, windows, xsize, m.window_size, m.shift_size) if m.shift_size else m.attn(windows)
@@ -371,7 +371,7 @@ def _mlp_(m: SwinTransformerBlock, x: torch.Tensor, *, add: torch.Tensor | None 
     if attached(m) and x.is_contiguous():
         return residual_mlp_(m, x, add=add)
     if add is not None:
-        x.add_(add)
+        x = add.add_(x)
     mm = m.mlp
     rows = max(1, _MLP_BYTES // (mm.fc1.out_features * x.element_size()))
     for part in x.flatten(0, -2).split(rows):

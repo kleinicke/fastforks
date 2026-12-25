@@ -441,17 +441,13 @@ def _shifted_block(
         c = x.shape[-1]
         normalized = token_attention.aligned_norm(m.norm1, x)
         pixels = normalized.unflatten(1, (h, w)).permute(0, 3, 1, 2)
-        # streaming sizes: the CAB first, the attention bands add into its output (smaller: no gain, +10 % reserved)
-        if x.numel() * x.element_size() >= WINDOW_STREAM_BYTES and token_attention.bands(m, x, x_size):
-            conv, gate = _cab_parts(m.conv_block, pixels)  # gated per band
-            conv = conv[:, :c].flatten(2).transpose(1, 2).contiguous()
-            gate = gate.flatten(1)[:, :c] * m.conv_scale
-            x = token_attention.residual_attention(m, normalized, x, x_size, into=conv, add_into=gate)
-            del normalized, pixels, conv
-            return residual_mlp_(m, x)
-        attended = token_attention.residual_attention(m, normalized, x, x_size, residual=False)  # CAB after QKV
+        # large images: the attention after the CAB, in bands with their own norm; neither holds the other's buffers
+        large = x.numel() * x.element_size() >= WINDOW_STREAM_BYTES
+        attended = None if large else token_attention.attention(m, x, x_size, normalized=normalized)
         conv, gate = _cab_parts(m.conv_block, pixels)
         del normalized, pixels  # `x + attended + conv_scale * conv * gate` in the MLP kernel (2026-12-22_mlp_residual)
+        if attended is None:
+            attended = token_attention.attention(m, x, x_size)
         conv, gate = conv[:, :c].flatten(2).transpose(1, 2), gate.flatten(1)[:, :c].contiguous()
         return residual_mlp_(m, x, add=attended, add2=conv, scale2=m.conv_scale, gate=gate)
     if x.numel() * x.element_size() >= WINDOW_STREAM_BYTES and can_stream(x, x_size, m.window_size):

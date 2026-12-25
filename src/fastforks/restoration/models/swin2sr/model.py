@@ -104,7 +104,9 @@ def _patch_embed(m: PatchEmbed, x: torch.Tensor) -> torch.Tensor:
     """`PatchEmbed.forward` (Swin2SR's has a 1 x 1 `proj` conv; None where folded) with contiguous tokens."""
     if m.proj is not None:
         x = m.proj(x)
-    x = x.flatten(2).transpose(1, 2).contiguous()
+    x = x.flatten(2).transpose(1, 2)
+    if x.stride(-1) != 1 or m.norm is not None:  # as `swin_sr.patch_embed`
+        x = x.contiguous()
     return x if m.norm is None else m.norm(x)
 
 
@@ -216,13 +218,8 @@ def _transform_window(m: SwinTransformerBlock, raw: torch.Tensor, bias: torch.Te
 
 def _window_block(m: SwinTransformerBlock, x: torch.Tensor, x_size: tuple[int, int]) -> torch.Tensor:
     """Complete attention and the MLP before scattering each group of windows."""
-    if token_attention.attached(m):  # the window kernel on the raster tokens, large images in bands into a new buffer
-        if token_attention.bands(m, x, x_size):
-            into = torch.empty_like(x)
-            attended = token_attention.residual_attention(m, x, x, x_size, into=into, post_norm=m.norm1)
-            return residual_mlp_(m, attended, post=True)
-        attended = token_attention.residual_attention(m, x, x, x_size, post_norm=m.norm1, residual=False)
-        return residual_mlp_(m, x, post=True, add=attended)  # `x + attended` in the MLP kernel
+    if token_attention.attached(m):
+        return residual_mlp_(m, x, post=True, add=token_attention.attention(m, x, x_size, post=True))
     if x.numel() * x.element_size() >= WINDOW_STREAM_BYTES and can_stream(x, x_size, m.window_size):
         bias: torch.Tensor = m.attn.bias  # ty: ignore[invalid-assignment]
         return window_tiles(
