@@ -554,3 +554,26 @@ def test_a_page_locked_frame_may_be_refilled_after_the_call() -> None:
         torch.testing.assert_close(
             got.float(), torch.full_like(got, 1, dtype=torch.float32) * (200 if keep_uint8 else 200 / 255)
         )
+
+
+def test_video_files_decode_ahead_of_the_reader(tmp_path, monkeypatch) -> None:
+    """`read_ahead`: the same frames in any order, a bounded number ahead, a broken file raises at its own index."""
+    frames = [np.full((4, 6, 3), i, np.uint8) for i in range(20)]
+    paths = [tmp_path / f"{i}.png" for i in range(20)]
+    for path, frame in zip(paths, frames, strict=True):
+        Image.fromarray(frame).save(path)
+    video = image_mod.read_ahead([*paths[:19], frames[19]])
+    for t in (0, 1, 2, 9, 10, 3, 3, 18, 19):
+        assert len(video.ahead) <= image_mod._DECODERS
+        np.testing.assert_array_equal(image_mod.to_rgb_batch(video[t], "cpu", keep_uint8=True)[0, 0], frames[t][..., 0])
+    assert not video.ahead
+    decoded, decode = [], image_mod.decode_image
+    monkeypatch.setattr(image_mod, "decode_image", lambda p: decoded.append(p) or decode(p))
+    paths[2].write_bytes(b"no image")
+    video = image_mod.read_ahead(paths)
+    assert video[0] is paths[0]
+    assert video[1].shape == (4, 6, 3)
+    with pytest.raises(InputError, match=r"2\.png"):
+        video[2]
+    assert len(decoded) <= 2 + image_mod._DECODERS
+    assert image_mod.read_ahead(frames) is frames  # nothing to decode

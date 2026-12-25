@@ -14,7 +14,7 @@ from fastforks._core import model as core
 from fastforks._core.api import task_api
 from fastforks._core.bench import BenchInputs, BenchSize, input_device, synthetic_image
 from fastforks._core.errors import InputError
-from fastforks._core.image import VideoLike, deferred_ranges, video_frames
+from fastforks._core.image import VideoLike, deferred_ranges, read_ahead, video_frames
 from fastforks._core.lazy import lazy
 from fastforks._core.model import Backend
 from fastforks._core.outputs import NumpyOutputs
@@ -134,7 +134,7 @@ class TrackingModel(core.Model):
             InputError: An empty or mixed-size video, too small frames, or queries that are not `[Q, 3]`, have a
                 frame index outside the video or a non-integer one, or a position outside the frames (x and y swapped).
         """
-        video = video_frames(video, "video")
+        video = read_ahead(video_frames(video, "video"))
         n = len(video)
         first = self._frame(video, 0)
         size = (int(first.shape[-2]), int(first.shape[-1]))

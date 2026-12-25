@@ -311,6 +311,37 @@ def _decoded(imgs: Sequence[ImageLike]) -> Sequence[ImageLike]:
     return out
 
 
+class _Ahead:
+    """The frames of a list with files: reading frame `t` starts to decode the files after it (`_DECODERS` at most)."""
+
+    def __init__(self, frames: Sequence[ImageLike]) -> None:
+        self.frames = frames
+        self.ahead: dict[int, Future[np.ndarray]] = {}
+
+    def __len__(self) -> int:
+        return len(self.frames)
+
+    def __getitem__(self, t: int) -> ImageLike:
+        decoded = self.ahead.pop(t, None)
+        window = range(t + 1, min(t + 1 + _DECODERS, len(self.frames)))
+        for i in [i for i in self.ahead if i not in window]:  # the reader jumped: hold no frame it may never ask for
+            self.ahead.pop(i).cancel()
+        for i in window:
+            if i not in self.ahead and isinstance(self.frames[i], _FILE):
+                try:
+                    self.ahead[i] = _threads().submit(decode_image, self.frames[i])  # ty: ignore[invalid-argument-type]
+                except RuntimeError:  # interpreter shutdown (an `atexit` handler): the caller decodes
+                    break
+        return self.frames[t] if decoded is None else decoded.result()
+
+
+def read_ahead(frames: Sequence[ImageLike] | np.ndarray | torch.Tensor) -> Any:  # noqa: ANN401 - the same frames
+    """`frames` (of `video_frames`) for a model that reads them in order: files are decoded in threads ahead of it."""
+    if isinstance(frames, (list, tuple)) and any(isinstance(f, _FILE) for f in frames):
+        return _Ahead(frames)
+    return frames
+
+
 def _exif_on(exif: bool | None = None) -> bool:  # noqa: FBT001 - a tri-state, not a flag
     """Whether to apply the EXIF orientation: the argument, else on unless `FASTFORKS_EXIF_ORIENTATION` is 0 / off."""
     if exif is not None:

@@ -43,7 +43,7 @@ if TYPE_CHECKING:
     from .net.feature_extractor import InterFrameAttention, MotionFormerBlock
 
 Cache = dict[tuple[Any, ...], Any]
-_TABLES = 32  # tables kept, oldest out first: those of about four input sizes
+_TABLES = 32  # fixed: not an architecture number; tables kept, oldest out first (about four sizes)
 
 
 def _cached(cache: Cache | None, key: tuple[Any, ...], build: Callable[[], tuple]) -> tuple:

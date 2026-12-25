@@ -18,6 +18,7 @@
   +3.8 dB). A frame at 0.25 now takes two runs.
 - OMNI-DC: the samples of a depth prompt of another size than the photo are placed at the pixels they belong to; the
   nearest resize until now repeated or dropped them (iBims-1, 192x256 prompt: AbsRel 0.025 -> 0.005).
+- Point trackers and MatAnyone decode the next files of a video in background threads.
 - GeoCalib: large photos are shrunk faster and with less memory: a 12 megapixel photo takes 436 instead of
   676 MB and 5 ms less (RTX 5060 Ti); on the CPU a 1080p photo takes 54 instead of 219 ms.
 - Removed the 0.1.1 names that warned until 2026-12-15:

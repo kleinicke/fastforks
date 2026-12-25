@@ -12,7 +12,7 @@ from fastforks._core import model as core
 from fastforks._core.api import task_api
 from fastforks._core.bench import BenchInputs, BenchSize, input_device, synthetic_image
 from fastforks._core.errors import InputError
-from fastforks._core.image import ImageLike, VideoLike, deferred_ranges, to_rgb_batch, unbatch, video_frames
+from fastforks._core.image import ImageLike, VideoLike, deferred_ranges, read_ahead, to_rgb_batch, unbatch, video_frames
 from fastforks._core.io import atomic_write, check_suffix, write_rgb
 from fastforks._core.lazy import lazy
 from fastforks._core.model import Backend
@@ -184,7 +184,7 @@ class MattingModel(core.Model):
         if not self._runner.video:
             msg = f"{self.variant.ref} does not matte video"
             raise InputError(msg)
-        frames = video_frames(frames)
+        frames = read_ahead(video_frames(frames))
         n = len(frames)
         first = self._frame(frames, 0)
         size = (int(first.shape[-2]), int(first.shape[-1]))
