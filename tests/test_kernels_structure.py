@@ -12,7 +12,8 @@ overridden any more: `_core.torch_ops` swaps the function they call; the Linears
 BEiT blocks with their fused feed-forward; on 2026-12-24 30 models gained the transposed convs (`_deconv`) and Linears
 (`fused`) that left cuDNN and cuBLAS, S2M2 and LAS2 merged convs, MiDaS and ZoeDepth resize through `_core.torch_ops`;
 on 2026-12-25 the BatchNormAct2d of the IGEV types, Fast-ACVNet and MoCha joined their convs, MoCha lost the 12 gate
-convs that merged ones replace, and CFNet, GwcNet, CAS-GWCNet and PSMNet gained `BasicBlock`):
+convs that merged ones replace, CFNet, GwcNet, CAS-GWCNet and PSMNet gained `BasicBlock`, and NMRF
+its convs, MLPs and padded layers):
 the smallest variant of each family with a kernels backend plus `_VARIANTS`,
 loaded on CUDA and called once at its minimum input size (some passes run on the first call)."""
 
@@ -433,10 +434,14 @@ EXPECTED: dict[str, tuple[int, int, dict[str, int]]] = {
         2,
         {
             "Backbone.forward": 1,
+            "Conv2d.forward": 32,
+            "Inference._layers": 1,
             "InstanceNorm2d.forward": 2,
             "KernelsWindowAttention.attn": 10,
             "Linear.forward": 107,
             "Linear.fused": 107,
+            "Mlp.forward": 17,
+            "Refinement._layers": 1,
             "ResidualBlock.forward": 6,
         },
     ),
