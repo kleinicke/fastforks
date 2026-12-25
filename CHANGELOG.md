@@ -80,6 +80,8 @@
   masks. The ComfyUI edges node has the resolution and the M-LSD thresholds.
 - New: `restoration.restore_faces(photo)` restores every face of a photo with GFPGAN or CodeFormer. `pose.align_faces`
   cuts out the aligned faces that LVFace needs. Both were only in the ComfyUI pack.
+- `gravity` of calibration results was documented as pointing down; it points up, `(0, -1, 0)` for a level camera. The
+  values are unchanged.
 - Cut-outs have no rim of the old background any more: `result.save("cutout.png", image="photo.jpg")` and
   `result.foreground(image)` of matting results, `decontaminate=True` of the rembg drop-in, and the ComfyUI nodes Remove
   background and Video matte.

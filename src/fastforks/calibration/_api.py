@@ -34,9 +34,10 @@ class CalibrationResult(NumpyOutputs):
     Attributes:
         intrinsics: Pinhole matrix `[3, 3]` float32 in pixels of the input image; the principal point as the
             model fits it (GeoCalib: fixed at the image centre `(W / 2, H / 2)`).
-        gravity: Unit gravity direction `[3]` in the camera frame (x right, y down, z forward), or `None`.
-        roll: Roll in radians `[]` (rotation about the optical axis; 0 = level horizon), or `None`.
-        pitch: Pitch in radians `[]` (tilt of the optical axis against the horizon, sign as upstream), or `None`.
+        gravity: Unit vector `[3]` that points up, against gravity, in the camera frame (x right, y down, z forward):
+            `(0, -1, 0)` for a level camera; or `None`.
+        roll: Roll in radians `[]` (0: level horizon; positive: up leans to the left in the image), or `None`.
+        pitch: Pitch in radians `[]` (0: level; positive: the camera looks up), or `None`.
         vfov: Vertical field of view in radians `[]`, or `None`.
         extras: Further model outputs by name (e.g. distortion parameters); leading dim as the image (none or `B`).
         model: Versioned model id.

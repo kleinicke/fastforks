@@ -1883,7 +1883,7 @@ TASK_IO = {
         "recognition; `fastforks.retrieval.top_k` and `pairs` find the nearest images (cosine similarity) on the GPU."
     ),
     "calibration": (
-        "Input: one RGB image. Output: the camera intrinsics `[3, 3]` and, where the model estimates them, the gravity "
+        "Input: one RGB image. Output: the camera intrinsics `[3, 3]` and, where the model estimates them, the up "
         "direction in the camera frame, roll, pitch and vertical field of view."
     ),
     "tracking": (

@@ -27,6 +27,14 @@ def test_card() -> None:
     assert "geocalib-pinhole" in calibration.list_models()
 
 
+def test_gravity_points_up_and_the_signs_of_roll_and_pitch() -> None:
+    """As documented in `CalibrationResult`: x right, y down, z forward."""
+    zero, angle = torch.zeros(()), torch.tensor(0.1)
+    torch.testing.assert_close(Gravity.from_rp(zero, zero).vec3d, torch.tensor([0.0, -1.0, 0.0]))
+    assert Gravity.from_rp(zero, angle).z > 0  # up leans forward: the camera looks up
+    assert Gravity.from_rp(angle, zero).x < 0  # up leans to the left
+
+
 def test_vecnorm_jacobian_exports_batch_wide_zero_guard() -> None:
     """One zero vector applies the upstream epsilon to the whole batch, including nonzero vectors."""
 

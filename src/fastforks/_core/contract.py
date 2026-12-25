@@ -250,6 +250,15 @@ _DERIVED: dict[str, dict[str, tuple[str, str, str, str, str]]] = {  # result fie
             "always",
         ),
     },
+    "matting": {
+        "foreground": (
+            "[B, 3, H, W]",
+            "float32",
+            "RGB in [0, 1] without the old background (method `foreground(image)`)",
+            "input pixels",
+            "always",
+        ),
+    },
     "matching": {
         "matches": (
             "([n, 2], [n, 2])",
@@ -354,7 +363,7 @@ _FIXED_TABLES: dict[str, dict[str, tuple[str, str, str, str]]] = {  # output tab
     },
     "calibration": {
         "intrinsics": ("[B, 3, 3]", "float32", "pixels of the input image", "K; principal point as the model fits it"),
-        "gravity": ("[B, 3]", "float32", "unit vector, camera frame", "x right, y down, z forward"),
+        "gravity": ("[B, 3]", "float32", "unit vector pointing up, camera frame", "x right, y down, z forward"),
         "roll": ("[B]", "float32", "radians", "rotation about the optical axis"),
         "pitch": ("[B]", "float32", "radians", "tilt of the optical axis against the horizon"),
         "vfov": ("[B]", "float32", "radians", "vertical field of view"),
