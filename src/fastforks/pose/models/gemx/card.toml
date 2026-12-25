@@ -51,7 +51,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["flash_hacc", "dpt_fused", "vit_gemm", "torch_ln"]  # the backbone's: DINOv3's kernels
+kernels = ["flash_hacc", "dpt_fused", "vit_gemm", "torch_ln", "soma_fit"]  # the backbone's (DINOv3) and the body fit
 
 [output]
 label_set = "soma-77"

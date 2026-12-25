@@ -222,6 +222,7 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `seg_up` | dinov2_linear, eomt, gfpgan, loma, mask2former, matanyone, mmseg, patchmatchnet, sapiens, segformer, segnext |
 | `shift_windows` | drct, hat, swin2sr, swinir |
 | `smish` | anyline, teed |
+| `soma_fit` | gemx |
 | `sparse_conv` | moge |
 | `sr_conv` | compact, gimm_vfi, realesrgan, span |
 | `sr_ops` | compact, ema_vfi, gimm_vfi, realesrgan, span |

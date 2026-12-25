@@ -354,7 +354,7 @@ Commercial use: yes.
 - Training data: the model card: synthetic human-motion video rendered from NVIDIA's in-house motion capture and real-world visual data under licences permitting commercial use; the datasets are not named
 - Licence note: The weights use the NVIDIA Open Model License (commercial use allowed, conditions apply); read it before commercial use. The repository's LICENSE file holds the Apache License 2.0, the model card names the NVIDIA licence.
 - Licence note: The checkpoint holds a DINOv3 ViT-H+ backbone: the DINOv3 License (Meta: attribution and conditions apply) is taken to cover it as well; upstream does not mention it.
-- Kernel libraries: `flash_hacc`, `dpt_fused`, `vit_gemm`, `torch_ln`
+- Kernel libraries: `flash_hacc`, `dpt_fused`, `vit_gemm`, `torch_ln`, `soma_fit`
 - Variants: `gem-x-body`
 - Outputs: keypoints, keypoint_scores, boxes, scores, keypoints_3d, vertices, translation, focal, local_rotations, shape_params, scale_params; label_set: `soma-77`
 - Input size: any H x W >= 32, padded to a multiple of 32

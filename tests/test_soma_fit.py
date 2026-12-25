@@ -3,16 +3,8 @@
 import pytest
 import torch
 
-from fastforks._core.errors import KernelUnavailableError
 from fastforks.kernels import soma_fit
 from fastforks.pose.models.gemx import cuda as gcuda
-
-
-def _skip_unbuilt() -> None:
-    try:
-        soma_fit.load(torch.device("cuda"))
-    except KernelUnavailableError:
-        pytest.skip("soma_fit binary not built")
 
 
 def _rotations(rows: int, gen: torch.Generator) -> torch.Tensor:
@@ -29,7 +21,6 @@ def _rotations(rows: int, gen: torch.Generator) -> torch.Tensor:
 @pytest.mark.gpu
 def test_first_matches_torch_fit() -> None:
     """Gather + covariance + rotation: ragged vertex lists (1, 2, many), flat and collinear sets, noisy rotations."""
-    _skip_unbuilt()
     gen = torch.Generator(device="cuda").manual_seed(5)
     batch, joints, width, verts = 3, 7, 300, 2500
     count = torch.tensor([300, 1, 2, 37, 150, 3, 299], device="cuda")
@@ -63,7 +54,6 @@ def test_first_matches_torch_fit() -> None:
 @pytest.mark.gpu
 def test_rotation_matches_torch_fit() -> None:
     """Small padded pairs (the child joints): per-row counts, the count repeating every P rows."""
-    _skip_unbuilt()
     gen = torch.Generator(device="cuda").manual_seed(6)
     period, batch, width = 5, 4, 3
     count = torch.tensor([3, 2, 1, 2, 3], device="cuda")
