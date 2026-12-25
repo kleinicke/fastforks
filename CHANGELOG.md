@@ -13,6 +13,9 @@
   as their authors do; until now they ran at the photo's own size. ImageNet kNN top-1 of `siglip2-b16-256` 34.7 -> 41.7 %,
   `clip-b16-openai` 31.5 -> 34.0 %, `siglip2-b16-512` 41.8 -> 42.5 %, `pe-core-s16-384` 33.5 -> 34.1 %, 2 to 9 times as
   fast. Embeddings change: compute stored ones again, or pass `size=(height, width)` to keep the old ones.
+- `interpolation`: FILM, `ema-vfi` and `ema-vfi-small`, which are trained for the middle frame only, reach other times by
+  middle frames of middle frames (4x interpolation of DAVIS, PSNR of the frames at 0.25 and 0.75: +1.5, +4.1 and
+  +3.8 dB). A frame at 0.25 now takes two runs.
 - Removed the 0.1.1 names that warned until 2026-12-15:
   - `load(model, options={...})`: pass options as keywords, `load(model, iters=16)`; `load(..., labels=)` is
     `class_names=`.

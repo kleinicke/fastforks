@@ -34,6 +34,7 @@ tta = { default = false }  # true: average with the pair flipped upside down and
 width = 32  # config.init_model_config F
 depths = [2, 2, 2, 4, 4]
 window = 7  # attention window of both transformer stages
+middle_only = true  # trained for time 0.5: other times are middle frames of middle frames; not the `-t` variants
 
 [modes.portable]
 cuda_dtype = "float16"
@@ -63,10 +64,11 @@ weights = [{ name = "ema-vfi-ours_small.pkl", size = 58535773, sha256 = "ef0e455
 [[variants]]
 id = "ema-vfi-t"  # README: ours_t, arbitrary-time (4x / 8x) benchmarks
 revision = 1
+params = { middle_only = false }
 weights = [{ name = "ema-vfi-ours_t.pkl", size = 263760209, sha256 = "c09e82d193e303d7b91f1e36bf535886b820cb56105574355211d60a6b557a99", url = "https://drive.usercontent.google.com/download?id=1mL4ht5DYFMA1CYiGDFbej-ufh5QoqfwN&export=download&confirm=t" }]
 
 [[variants]]
 id = "ema-vfi-small-t"  # README: ours_small_t
 revision = 1
-params = { width = 16, depths = [2, 2, 2, 2, 2] }
+params = { width = 16, depths = [2, 2, 2, 2, 2], middle_only = false }
 weights = [{ name = "ema-vfi-ours_small_t.pkl", size = 58535773, sha256 = "ad845671f7250d408937718aca19eaf87aa1ca79215070f7641eea332b703233", url = "https://drive.usercontent.google.com/download?id=1mVC3gZVHibbwvDsw2Z1yuBkMjmDCZyG6&export=download&confirm=t" }]

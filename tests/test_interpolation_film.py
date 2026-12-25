@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 import pytest
@@ -10,6 +11,7 @@ import torch
 from fastforks import interpolation
 from fastforks._core import registry
 from fastforks._core.bench import synthetic_pair
+from fastforks.interpolation._api import _HALVINGS
 from fastforks.interpolation.models.film import model as film
 from fastforks.interpolation.models.film.model import _flow_pyramid, _Flows, _interpolate, _taps, _warp
 from fastforks.interpolation.models.film.net import Interpolator, util
@@ -127,3 +129,27 @@ def test_motion_packing_keeps_offsets_and_last_rows(monkeypatch: pytest.MonkeyPa
     assert torch.equal(packed[:, 134:136], left[:, :, 3:16].half())
     assert torch.equal(packed[:, 136:138], right[:, :, 3:16].half())
     assert not packed[:, 138:].count_nonzero()
+
+
+def test_models_trained_for_the_middle_reach_other_times_by_middle_frames() -> None:
+    """A stub that blends linearly and records its times: 1/8 steps are exact middles, 1/3 ends with a direct call."""
+    model = object.__new__(interpolation.InterpolationModel)
+    asked: list[float] = []
+
+    def blend(a: torch.Tensor, b: torch.Tensor, *, timestep: float) -> dict[str, torch.Tensor]:
+        asked.append(timestep)
+        return {"frame": a.lerp(b, timestep)}
+
+    model._pass = blend
+    model._runner = SimpleNamespace(ctx=SimpleNamespace(params=SimpleNamespace(middle_only=True)))
+    a, b = torch.zeros(1, 3, 4, 4), torch.ones(1, 3, 4, 4)
+    out = model._run(a, b, timestep=(0.25, 0.5, 0.75))
+    assert [float(f.mean()) for f in out.values()] == [0.25, 0.5, 0.75]
+    assert asked == [0.5] * 3  # the middle frame is made once
+    asked.clear()
+    third = float(model._run(a, b, timestep=1 / 3)["frame"].mean())
+    assert abs(third - 1 / 3) < 1e-6
+    assert asked[:-1] == [0.5] * _HALVINGS
+    asked.clear()
+    assert float(model._run(a, b, timestep=0.0)["frame"].mean()) == 0
+    assert asked == [0.0]

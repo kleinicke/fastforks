@@ -34,7 +34,7 @@ from fastforks.kernels import ema_warp
 if TYPE_CHECKING:
     from pathlib import Path
 
-SMALL = Params(width=16, depths=(2, 2, 2, 2, 2), window=7, tta=False, cuda_graphs=False)
+SMALL = Params(width=16, depths=(2, 2, 2, 2, 2), window=7, middle_only=True, tta=False, cuda_graphs=False)
 
 
 def test_card_variants() -> None:
