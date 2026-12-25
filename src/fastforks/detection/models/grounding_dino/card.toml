@@ -7,7 +7,7 @@ uses = ["activations", "bert_tokenizer", "cuda_graphs", "maskformer", "mlx_pil",
 limitations = [
   "Requires the optional transformers library (the network is its `GroundingDinoForObjectDetection`).",
   "The original in the benchmarks and goldens is the Hugging Face transformers 5.19.0 port with the authors' weights (IDEA-Research/grounding-dino-*, openmmlab-community/mm_grounding_dino_*); the official GroundingDINO and mmdetection code (their CUDA deformable-attention ops) was not run.",
-  "Class names are joined into one caption of at most 256 tokens (about 100 short names); a longer list raises an error instead of being split into several passes.",
+  "Class names are joined into captions of at most 256 tokens (about 100 short names). Each further caption costs the part of the network after the image backbone (on Apple MLX all of it), and scores are ranked across captions although the model does not calibrate them for that.",
   "No phrase output: `labels` index into the given names (the token-level text threshold of the Hugging Face post-processing is not used).",
   "llmdet-* and mm-grounding-dino-large: the original in the goldens is transformers' MMGroundingDinoForObjectDetection with the converted weights (openmmlab-community, iSEE-Laboratory); the mmdetection and LLMDet code was not run.",
   "grounding-dino-base was trained with COCO (and RefCOCO, ODinW) data: its COCO numbers are not zero-shot.",
