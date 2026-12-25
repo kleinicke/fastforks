@@ -193,7 +193,7 @@ class FeaturesModel(core.Model):
     """A loaded backbone. Call it with an image (or a batch) to get its features.
 
     `module()` is the plain network for export: `[B, 3, H, W]` RGB in `[0, 1]` -> `last_hidden_state` `[B, N, C]`,
-    with the default input handling of a call (`size=None`: resized to the nearest stride multiples, normalised).
+    with the default input handling of a call (`size=None`, normalised).
 
     Besides the attributes of `fastforks.Model`:
 
@@ -204,6 +204,7 @@ class FeaturesModel(core.Model):
         num_prefix_tokens: Tokens in front of the patch grid (cls + registers).
         num_register_tokens: Register tokens among them.
         pooler_size: Channels of `pooler_output` (`hidden_size`, except C-RADIO: 3 x `hidden_size`).
+        input_size: Side of the square a CLIP-type model was trained at, its default network input (else `None`).
     """
 
     _list_images = 1
@@ -219,7 +220,13 @@ class FeaturesModel(core.Model):
         self.num_prefix_tokens = runner.num_prefix_tokens
         self.num_register_tokens = runner.num_register_tokens
         self.pooler_size = runner.pooler_size or runner.hidden_size
+        self.input_size: int | None = {**self.card.params, **self.variant.params}.get("input_size") or None
         self._resize = resize_library(self)
+
+    def _network_size(self, h: int, w: int, size: Size = None) -> tuple[int, int]:
+        if size is None and self.input_size:
+            return self.input_size, self.input_size
+        return network_size(h, w, size, self.stride)
 
     def _prepare(self, x: torch.Tensor, hw: tuple[int, int]) -> torch.Tensor:
         io = self.variant.io
@@ -236,9 +243,10 @@ class FeaturesModel(core.Model):
         Args:
             image: Image (path, PIL, numpy HWC / BHWC, or torch CHW / BCHW; see `fastforks._core.image`).
             size: `None`: keep the image size, each side rounded to the nearest multiple of `stride` (global attention
-                grows with the square of the token count: pass a size for large photos). `int`: scale the shorter side
-                to `size` (aspect ratio kept), then round each side. `(height, width)`: exactly this (multiples of
-                `stride`).
+                grows with the square of the token count: pass a size for large photos); CLIP, SigLIP 2, BioCLIP and
+                PE-Core: the square they were trained at (`input_size`), other sizes give worse embeddings.
+                `int`: scale the shorter side to `size` (aspect ratio kept), then round each side.
+                `(height, width)`: exactly this (multiples of `stride`).
             layers: `hidden_states` entries to compute, HF indexing (0 = embeddings, i = block i, -1 = last block),
                 or `"all"`; default none.
 
@@ -250,7 +258,7 @@ class FeaturesModel(core.Model):
         """
         x = to_rgb_batch(image, self._device)
         self._check_size(x)
-        hw = network_size(*x.shape[-2:], size, self.stride)
+        hw = self._network_size(*x.shape[-2:], size)
         idx = self._layers(layers)
         if idx and "hidden_states" not in self.variant.outputs:
             msg = f"{self.variant.ref} has no per-block hidden states; call it without layers="
@@ -303,7 +311,7 @@ class FeaturesModel(core.Model):
             msg = f"{self.variant.ref}: a clip has a multiple of {r.tubelet} frames, got {t}"
             raise InputError(msg)
         self._check_size(x)
-        hw = network_size(*x.shape[-2:], size, self.stride)
+        hw = self._network_size(*x.shape[-2:], size)
         idx = self._layers(layers)
         if idx and "hidden_states" not in self.variant.outputs:
             msg = f"{self.variant.ref} has no per-block hidden states; call it without layers="
@@ -378,17 +386,20 @@ class FeaturesModel(core.Model):
             BackendUnavailableError: The backend has no exportable module (e.g. `kernels`).
         """
         net = super().module()
-        io, stride = self.variant.io, self.stride
+        io = self.variant.io
 
         def fwd(_net: torch.nn.Module, image: torch.Tensor) -> torch.Tensor:
-            return net(prepare(image, network_size(*image.shape[-2:], None, stride), io))
+            return net(prepare(image, self._network_size(*image.shape[-2:]), io))
 
         return _core_runner.Forward(net, fwd)
 
 
 def bench_inputs(model: FeaturesModel, size: BenchSize) -> BenchInputs:
-    """`fastforks bench` call: one synthetic image `[1, 3, H, W]` (each side rounded to a multiple of the stride)."""
-    return (synthetic_image(size.height, size.width, input_device(model)),), {}
+    """`fastforks bench` call: one synthetic image `[1, 3, H, W]`, run at its size (sides rounded to the stride)."""
+    image = synthetic_image(size.height, size.width, input_device(model))
+    if getattr(model, "input_size", None) is None:
+        return (image,), {}
+    return (image,), {"size": network_size(size.height, size.width, None, model.stride)}
 
 
 list_models, model_card, load = task_api(TASK, FeaturesModel)

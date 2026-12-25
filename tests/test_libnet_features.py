@@ -9,12 +9,16 @@ synthetic checkpoint through the runner matches upstream's eval forward, restate
 from __future__ import annotations
 
 import copy
+import re
 from typing import Any
 
 import pytest
 import torch
 
+from fastforks import features
+from fastforks._core import registry
 from fastforks._optimize import optimize
+from fastforks.features._api import network_size
 from fastforks.shared.libnet.features import _Walk
 
 timm = pytest.importorskip("timm")
@@ -235,3 +239,22 @@ def test_timm_build_shares_the_state_dict() -> None:
         assert cls(state_dict=theirs).to_dict()["state_dict"]["w"] is not theirs["w"]  # another config: copied
     assert cls.to_dict is original
     assert all(torch.equal(v, net.state_dict()[k]) for k, v in sd.items())
+
+
+def test_clip_type_models_run_at_their_trained_size() -> None:
+    """Their cards name the timm architecture's square, used without `size`; other models keep the photo's size."""
+    trained = {}
+    for card, v in registry.cards("features").values():
+        m = object.__new__(features.FeaturesModel)
+        m.stride, m.input_size = v.io.pad_multiple, {**card.params, **v.params}.get("input_size") or None
+        if m.input_size is None:
+            assert m._network_size(480, 640) == network_size(480, 640, None, m.stride)
+            continue
+        trained[v.id] = card.family
+        assert m._network_size(480, 640) == (m.input_size, m.input_size)
+        assert m._network_size(480, 640, (2 * m.stride, m.stride)) == (2 * m.stride, m.stride)
+        assert re.search(rf"_{m.input_size}\b", v.params["arch"].replace(".", " ")), v.id
+        assert m.input_size % m.stride == 0, v.id
+    assert set(trained.values()) == {"clip", "siglip2", "bioclip", "perception_encoder"}
+    contrastive = {v.id for c, v in registry.cards("features").values() if c.family in set(trained.values())}
+    assert contrastive - set(trained) == {i for i in contrastive if i.startswith("pe-spatial")}  # dense features

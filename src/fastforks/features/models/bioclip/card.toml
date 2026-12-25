@@ -74,13 +74,13 @@ variants = ["bioclip-2"]
 [[variants]]
 id = "bioclip"
 revision = 1
-params = { arch = "vit_base_patch16_clip_224.openai" }  # the OpenAI-initialised ViT-B/16 with GELU (timm's config of that tag: OpenAI mean / std, 512-d projection head)
+params = { arch = "vit_base_patch16_clip_224.openai", input_size = 224 }  # the OpenAI-initialised ViT-B/16 with GELU (timm's config of that tag: OpenAI mean / std, 512-d projection head)
 weights = [{ name = "bioclip_open_clip_pytorch_model.bin", size = 598599013, sha256 = "e380384f0c30d425d8c6c40f24471f9dd497fbdfa734a89c461a94aee95f0ef4", url = "https://huggingface.co/imageomics/bioclip/resolve/ce901ab3c6a913f9e9ef94ce6d27761069f4f01c/open_clip_pytorch_model.bin" }]
 
 [[variants]]
 id = "bioclip-2"
 revision = 1
-params = { arch = "vit_large_patch14_clip_224.openai" }  # ViT-L/14 with GELU, 768-d projection head
+params = { arch = "vit_large_patch14_clip_224.openai", input_size = 224 }  # ViT-L/14 with GELU, 768-d projection head
 io = { pad = { multiple = 14 } }
 licence = { training_data = ["tree-of-life-200m"], evidence = "https://huggingface.co/imageomics/bioclip-2/blob/2957b322090f9cb17ae72c71981c7218a28d81e0/README.md" }
 weights = [{ name = "bioclip_2_open_clip_model.safetensors", size = 1710517724, sha256 = "b7b2bf6fbc95799e42630e394cf95803892ab447c1a8ab629dbc82fbeaf7dfef", url = "https://huggingface.co/imageomics/bioclip-2/resolve/2957b322090f9cb17ae72c71981c7218a28d81e0/open_clip_model.safetensors" }]

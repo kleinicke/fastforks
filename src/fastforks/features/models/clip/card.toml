@@ -90,14 +90,14 @@ variants = ["clip-l14-dfn2b", "clip-h14-dfn5b", "clip-h14-378-dfn5b"]
 [[variants]]
 id = "clip-b16-openai"
 revision = 1
-params = { arch = "vit_base_patch16_clip_quickgelu_224.openai" }
+params = { arch = "vit_base_patch16_clip_quickgelu_224.openai", input_size = 224 }
 licence = { training_data = ["unstated"], training_note = "WIT: 400M image-text pairs collected from the web by OpenAI (CLIP paper); not released" }
 weights = [{ name = "vit_base_patch16_clip_224.openai.safetensors", size = 598516980, sha256 = "4b8699299b1e8997753c64b052ba32031449d5d853f55a039148560ee02b820f", url = "https://huggingface.co/timm/vit_base_patch16_clip_224.openai/resolve/977e3dd0ec55ab8da155f2fbeb6b5f54948b6e3d/open_clip_model.safetensors" }]
 
 [[variants]]
 id = "clip-l14-openai"
 revision = 1
-params = { arch = "vit_large_patch14_clip_quickgelu_224.openai" }
+params = { arch = "vit_large_patch14_clip_quickgelu_224.openai", input_size = 224 }
 io = { pad = { multiple = 14 } }
 licence = { training_data = ["unstated"], training_note = "WIT: 400M image-text pairs collected from the web by OpenAI (CLIP paper); not released" }
 weights = [{ name = "vit_large_patch14_clip_224.openai.safetensors", size = 1710517724, sha256 = "9ce2e8a8ebfff3793d7d375ad6d3c35cb9aebf3de7ace0fc7308accab7cd207e", url = "https://huggingface.co/timm/vit_large_patch14_clip_224.openai/resolve/18d0535469bb561bf468d76c1d73aa35156c922b/open_clip_model.safetensors" }]
@@ -105,7 +105,7 @@ weights = [{ name = "vit_large_patch14_clip_224.openai.safetensors", size = 1710
 [[variants]]
 id = "clip-l14-336-openai"
 revision = 1
-params = { arch = "vit_large_patch14_clip_quickgelu_336.openai" }
+params = { arch = "vit_large_patch14_clip_quickgelu_336.openai", input_size = 336 }
 io = { pad = { multiple = 14 } }
 licence = { training_data = ["unstated"], training_note = "WIT: 400M image-text pairs collected from the web by OpenAI (CLIP paper); not released" }
 weights = [{ name = "vit_large_patch14_clip_336.openai.safetensors", size = 1217206856, sha256 = "18012c7809644a2614981b737de7a550d2bd244751678dad1eaaaffad0c4930a", url = "https://huggingface.co/timm/vit_large_patch14_clip_336.openai/resolve/81e38efc4637de5023b10e75a7f9bd1c6fa6b010/model.safetensors" }]
@@ -113,14 +113,14 @@ weights = [{ name = "vit_large_patch14_clip_336.openai.safetensors", size = 1217
 [[variants]]
 id = "clip-b16-laion2b"
 revision = 1
-params = { arch = "vit_base_patch16_clip_224.laion2b" }
+params = { arch = "vit_base_patch16_clip_224.laion2b", input_size = 224 }
 licence = { training_data = ["laion-2b"], evidence = "https://huggingface.co/timm/vit_base_patch16_clip_224.laion2b/blob/fbadfdd1c0e903c58855b70ae04740b22da9d305/README.md" }
 weights = [{ name = "vit_base_patch16_clip_224.laion2b.safetensors", size = 344786776, sha256 = "35fcf20089626ce1534aa3d4d8d97a02ca79e171a1735d0c8d58e150eded9ad5", url = "https://huggingface.co/timm/vit_base_patch16_clip_224.laion2b/resolve/fbadfdd1c0e903c58855b70ae04740b22da9d305/model.safetensors" }]
 
 [[variants]]
 id = "clip-l14-laion2b"
 revision = 1
-params = { arch = "vit_large_patch14_clip_224.laion2b" }
+params = { arch = "vit_large_patch14_clip_224.laion2b", input_size = 224 }
 io = { pad = { multiple = 14 }, mean = [0.5, 0.5, 0.5], std = [0.5, 0.5, 0.5] }
 licence = { training_data = ["laion-2b"], evidence = "https://huggingface.co/timm/vit_base_patch16_clip_224.laion2b/blob/fbadfdd1c0e903c58855b70ae04740b22da9d305/README.md" }
 weights = [{ name = "vit_large_patch14_clip_224.laion2b.safetensors", size = 1215896136, sha256 = "e7204b9868d12f1bd6a515e1af86480f6ff48b8162a7c0a4f67b871719d95dcc", url = "https://huggingface.co/timm/vit_large_patch14_clip_224.laion2b/resolve/ce143c10d3592fce8cfabbee2b990656c2aaead6/model.safetensors" }]
@@ -128,7 +128,7 @@ weights = [{ name = "vit_large_patch14_clip_224.laion2b.safetensors", size = 121
 [[variants]]
 id = "clip-h14-laion2b"
 revision = 1
-params = { arch = "vit_huge_patch14_clip_224.laion2b" }
+params = { arch = "vit_huge_patch14_clip_224.laion2b", input_size = 224 }
 io = { pad = { multiple = 14 } }
 licence = { training_data = ["laion-2b"], evidence = "https://huggingface.co/timm/vit_base_patch16_clip_224.laion2b/blob/fbadfdd1c0e903c58855b70ae04740b22da9d305/README.md" }
 weights = [{ name = "vit_huge_patch14_clip_224.laion2b.safetensors", size = 2528349064, sha256 = "a18dfb0dedf03f423969838ff4fd2fb1d78021c64539004d7ccbfb32d6268d6a", url = "https://huggingface.co/timm/vit_huge_patch14_clip_224.laion2b/resolve/b8441fa3f968a5e469c166176ee82f8ce8dbc4eb/model.safetensors" }]
@@ -136,7 +136,7 @@ weights = [{ name = "vit_huge_patch14_clip_224.laion2b.safetensors", size = 2528
 [[variants]]
 id = "clip-l14-datacompxl"
 revision = 1
-params = { arch = "vit_large_patch14_clip_224.datacompxl" }
+params = { arch = "vit_large_patch14_clip_224.datacompxl", input_size = 224 }
 io = { pad = { multiple = 14 } }
 licence = { training_data = ["datacomp-1b"], evidence = "https://huggingface.co/timm/vit_large_patch14_clip_224.datacompxl/blob/7fb391265b74ed5bdcc84c84b892595addb833be/README.md" }
 weights = [{ name = "vit_large_patch14_clip_224.datacompxl.safetensors", size = 1215896136, sha256 = "b63e3d1bc90abdd14bcc3e4b7eef772dd9972fa3619e9be2f83b06d6cda0f8c6", url = "https://huggingface.co/timm/vit_large_patch14_clip_224.datacompxl/resolve/7fb391265b74ed5bdcc84c84b892595addb833be/model.safetensors" }]
@@ -144,7 +144,7 @@ weights = [{ name = "vit_large_patch14_clip_224.datacompxl.safetensors", size = 
 [[variants]]
 id = "clip-l14-dfn2b"
 revision = 1
-params = { arch = "vit_large_patch14_clip_quickgelu_224.dfn2b" }
+params = { arch = "vit_large_patch14_clip_quickgelu_224.dfn2b", input_size = 224 }
 io = { pad = { multiple = 14 } }
 licence = { weights = "LicenseRef-Apple-AMLR", training_data = ["unstated"], training_note = "DFN-2B / DFN-5B: CommonPool-12.8B (and further web pairs for 5B) filtered by Apple's data-filtering network; not released", evidence = "https://huggingface.co/apple/DFN2B-CLIP-ViT-L-14/blob/13d68e40771108ec1812f566404e8c6f7de85f67/LICENSE (Apple's release; the timm re-host card still says apple-ascl)" }
 weights = [{ name = "vit_large_patch14_clip_224.dfn2b.safetensors", size = 1215896136, sha256 = "7a20e7340404cb03ae1e21cae8afaf3f8db6407cf37b85b589a5c9d06272413e", url = "https://huggingface.co/timm/vit_large_patch14_clip_224.dfn2b/resolve/0052124c38aa20f89fb2b186b6c2599ffa91ca5b/model.safetensors" }]
@@ -152,7 +152,7 @@ weights = [{ name = "vit_large_patch14_clip_224.dfn2b.safetensors", size = 12158
 [[variants]]
 id = "clip-h14-dfn5b"
 revision = 1
-params = { arch = "vit_huge_patch14_clip_quickgelu_224.dfn5b" }
+params = { arch = "vit_huge_patch14_clip_quickgelu_224.dfn5b", input_size = 224 }
 io = { pad = { multiple = 14 } }
 licence = { weights = "LicenseRef-Apple-AMLR", training_data = ["unstated"], training_note = "DFN-2B / DFN-5B: CommonPool-12.8B (and further web pairs for 5B) filtered by Apple's data-filtering network; not released", evidence = "https://huggingface.co/apple/DFN5B-CLIP-ViT-H-14/blob/11738501a1db6d5e0a3451a71ba100be02e577e6/LICENSE (Apple's release; the timm re-host card still says apple-ascl)" }
 weights = [{ name = "vit_huge_patch14_clip_224.dfn5b.safetensors", size = 2528349064, sha256 = "7ebd4bca4bae0bb780bddff4f39dcc723c0756643b89f1795d88957e12e8086d", url = "https://huggingface.co/timm/vit_huge_patch14_clip_224.dfn5b/resolve/f578dd8feffd415d1dd999618fe2fc55ed262d78/model.safetensors" }]
@@ -160,7 +160,7 @@ weights = [{ name = "vit_huge_patch14_clip_224.dfn5b.safetensors", size = 252834
 [[variants]]
 id = "clip-h14-378-dfn5b"
 revision = 1
-params = { arch = "vit_huge_patch14_clip_quickgelu_378.dfn5b" }
+params = { arch = "vit_huge_patch14_clip_quickgelu_378.dfn5b", input_size = 378 }
 io = { pad = { multiple = 14 } }
 licence = { weights = "LicenseRef-Apple-AMLR", training_data = ["unstated"], training_note = "DFN-2B / DFN-5B: CommonPool-12.8B (and further web pairs for 5B) filtered by Apple's data-filtering network; not released", evidence = "https://huggingface.co/apple/DFN5B-CLIP-ViT-H-14-378/blob/01b771ed0d1395ca5ffdd279897d665ebe00dfd2/LICENSE (Apple's release; the timm re-host card still says apple-ascl)" }
 weights = [{ name = "vit_huge_patch14_clip_378.dfn5b.safetensors", size = 2530770824, sha256 = "81d5bf47b916583e0e1ad4d74863823a8eac90de7752ef921fc9e14df3c78b30", url = "https://huggingface.co/timm/vit_huge_patch14_clip_378.dfn5b/resolve/ae5cf5b82fdef1db1128b946ef3635ec99b5660a/model.safetensors" }]

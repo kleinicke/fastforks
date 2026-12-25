@@ -9,6 +9,10 @@
   server's changing batch sizes all run at full speed.
 - `model.tune_cuda_graphs` and `model.tune_cuda_graphs_for` are no longer needed. They still work with a warning and
   are removed after 2027-01-20.
+- `features`: CLIP, SigLIP 2, BioCLIP and PE-Core resize photos to the square they were trained at (`model.input_size`),
+  as their authors do; until now they ran at the photo's own size. ImageNet kNN top-1 of `siglip2-b16-256` 34.7 -> 41.7 %,
+  `clip-b16-openai` 31.5 -> 34.0 %, `siglip2-b16-512` 41.8 -> 42.5 %, `pe-core-s16-384` 33.5 -> 34.1 %, 2 to 9 times as
+  fast. Embeddings change: compute stored ones again, or pass `size=(height, width)` to keep the old ones.
 - Removed the 0.1.1 names that warned until 2026-12-15:
   - `load(model, options={...})`: pass options as keywords, `load(model, iters=16)`; `load(..., labels=)` is
     `class_names=`.

@@ -682,8 +682,9 @@ model = stereo.load("igev-stereo-sceneflow", weights="runs/igev_finetuned.pth") 
   `x_left - x_right`, so pass the left camera's image first).
 - Prompt points outside the image are accepted as given (as upstream SAM does); boxes `(x0, y0, x1, y1)` with
   `x1 < x0` or `y1 < y0` raise `InputError`.
-- Embedding search (`features`): `pooler_output` is not unit-length and every image must have the same size, for the
-  gallery and the queries alike (the size changes the embedding):
+- Embedding search (`features`): `pooler_output` is not unit-length. CLIP, SigLIP 2, BioCLIP and PE-Core resize every
+  image to the square they were trained at (`size=` changes it); for the other models gallery and queries must have the
+  same size (the size changes the embedding):
   ```python
   import torch.nn.functional as F
 
