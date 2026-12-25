@@ -1108,11 +1108,11 @@ Aligned depth scores fit scale and shift by least squares, in disparity space fo
 
 | variant | dataset | original fp32 | portable | portable fp32 | kernels | TensorRT | note |
 |---|---|---|---|---|---|---|---|
-| `omni-dc` | NYUv2 test (every 4th: 164 images) with a 192x256 depth prompt, AbsRel / delta1 (metric) | 0.0231 / 0.9966 | 0.0231 / 0.9966 | 0.0231 / 0.9966 | 0.0232 / 0.9966 |  |  |
+| `omni-dc` | NYUv2 test (every 4th: 164 images) with a 192x256 depth prompt, AbsRel / delta1 (metric) | 0.0020 / 0.9998 | 0.0020 / 0.9998 | 0.0020 / 0.9998 | 0.0020 / 0.9998 |  |  |
 | `omni-dc` | NYUv2 test (164 images at 480 x 640), metric AbsRel / delta1 |  |  | 0.0236 / 0.9964 |  | 0.0236 / 0.9964 |  |
-| `omni-dc` | iBims-1 (100 images) with a 192x256 depth prompt, AbsRel / delta1 (metric) | 0.0253 / 0.9910 | 0.0254 / 0.9910 | 0.0254 / 0.9910 | 0.0254 / 0.9910 |  |  |
+| `omni-dc` | iBims-1 (100 images) with a 192x256 depth prompt, AbsRel / delta1 (metric) | 0.0053 / 0.9970 | 0.0053 / 0.9970 | 0.0053 / 0.9970 | 0.0053 / 0.9970 |  |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 68b2f345, 2026-11-16; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 7efc02b9 / cb0976da7, 2026-11-18; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 68b2f345 / c02da01bb, 2026-11-16 to 2026-12-18; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 7efc02b9, 2026-11-18.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 6aaad319e, 2026-12-25; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 6aaad319e / 7efc02b9, 2026-11-18 to 2026-12-25; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 6aaad319e, 2026-12-25; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 7efc02b9, 2026-11-18.
 
 ### Parity
 
