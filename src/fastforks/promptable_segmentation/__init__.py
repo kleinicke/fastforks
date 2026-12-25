@@ -10,6 +10,7 @@ r.masks  # [3, H, W] bool candidates (multimask_output=True), r.iou_scores [3] r
 r = model(emb, input_boxes=[[425, 600, 700, 875], [1375, 550, 1650, 800]], multimask_output=False)
 r.masks  # [2, 1, H, W]: one mask per box
 embs = model.get_image_embeddings(batch)  # BHWC / BCHW: one object, embs[i] per image
+r = model.generate_masks("street.jpg")  # every object, without a prompt: MaskGenerationResult, best first
 ```
 
 SAM 3 segments every instance of a concept: a text prompt and / or exemplar boxes (1 positive, 0 negative);
@@ -20,6 +21,7 @@ model = ps.load("sam3", mode="kernels")
 r = model("kitchen.jpg", text="mug")  # ConceptSegmentationResult: r.boxes [N, 4] px, r.scores [N], r.masks [N, H, W]
 r = model("kitchen.jpg", input_boxes=[[40, 60, 120, 150]])  # every object like the one in the box
 r = model("kitchen.jpg", text="mug", input_boxes=[[40, 60, 120, 150], [300, 80, 380, 170]], input_boxes_labels=[1, 0])
+r = model("kitchen.jpg", input_points=[[80, 100]], input_labels=[1])  # the clicked mug: as SAM 2 (no text or boxes)
 ```
 
 SAM 3.1 can track a text concept throughout a clip, including instances that enter after the first frame.
@@ -68,6 +70,7 @@ from fastforks.promptable_segmentation._api import (
     InContextModelId,
     InContextSegmentationModel,
     InContextSegmentationResult,
+    MaskGenerationResult,
     PromptableSegmentationModel,
     PromptableSegmentationResult,
     PromptLike,
@@ -88,6 +91,7 @@ __all__ = [
     "InContextModelId",
     "InContextSegmentationModel",
     "InContextSegmentationResult",
+    "MaskGenerationResult",
     "PromptLike",
     "PromptableSegmentationModel",
     "PromptableSegmentationResult",

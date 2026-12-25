@@ -593,7 +593,7 @@ Warm inference time and peak reserved GPU memory for the same input with both se
 - Options: `stream` = False (speed only), `cuda_graphs` = True (speed only)
 - Kernel libraries: `cudnn_hacc`, `fvm_conv`, `dpt_fused`, `sam3_fpn`, `sam3_tracker`, `sam3_resize`, `torch_ln`, `vit_gemm`, `flash_hacc`
 - Variants: `sam3`, `sam3.1`
-- Outputs: boxes, scores, masks
+- Outputs: boxes, scores, masks, pred_masks, iou_scores
 - Input size: any H x W >= 1, resized inside to the fixed encoder input 1008x1008 (the default export size)
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `sam3` 1080x1920 (1.9 GiB peak allocated, 2.1 reserved); `sam3.1` 1080x1920 (1.8 GiB peak allocated, 2.0 reserved)
 - `sam3` 1024x1024, first call: portable + torch.compile 67 s (cold Inductor cache), TensorRT fp16 54 s (ONNX + engine).
@@ -663,8 +663,8 @@ Commercial status per variant: `yes` if the code and the weights licence both al
 | [`sam2.1-hiera-large`](#sam2) | portable, kernels | Apache-2.0 | Apache-2.0 | unstated | yes | pred_masks, iou_scores |
 | [`sam2.1-hiera-small`](#sam2) | portable, kernels | Apache-2.0 | Apache-2.0 | unstated | yes | pred_masks, iou_scores |
 | [`sam2.1-hiera-tiny`](#sam2) | portable, kernels | Apache-2.0 | Apache-2.0 | unstated | yes | pred_masks, iou_scores |
-| [`sam3`](#sam3) | portable, kernels | LicenseRef-SAM-License AND Apache-2.0 | LicenseRef-SAM-License | unstated | yes | boxes, scores, masks |
-| [`sam3.1`](#sam3) | portable, kernels | LicenseRef-SAM-License AND Apache-2.0 | LicenseRef-SAM-License | unstated | yes | boxes, scores, masks |
+| [`sam3`](#sam3) | portable, kernels | LicenseRef-SAM-License AND Apache-2.0 | LicenseRef-SAM-License | unstated | yes | boxes, scores, masks, pred_masks, iou_scores |
+| [`sam3.1`](#sam3) | portable, kernels | LicenseRef-SAM-License AND Apache-2.0 | LicenseRef-SAM-License | unstated | yes | boxes, scores, masks, pred_masks, iou_scores |
 
 </details>
 

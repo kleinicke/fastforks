@@ -229,11 +229,6 @@ class FastEncoder:
                 x = cudnn_hacc.conv_half_acc(x, w, b, (pad, pad), (1, 1))
         return x
 
-    def __call__(self, image: torch.Tensor) -> list[torch.Tensor]:
-        """Normalised `[1, 3, 1008, 1008]` -> the neck levels `[1, 256, 288 | 144 | 72, ...]` float16."""
-        t = self.trunk(image).permute(0, 3, 1, 2)  # NHWC storage = channels-last NCHW
-        return [self._level(ops, t) for ops in self.neck]
-
 
 def pixel_decode(decoder: PixelDecoder, feats: list[torch.Tensor]) -> torch.Tensor:
     """Run the two fine mask stages while keeping each convolution result in its original storage.

@@ -89,6 +89,8 @@ class Runner(core.Runner):
             (in-context models: `segment_reference`).
         mask_size: `(h, w)` of the low-resolution masks (`predict` output and `masks` prompt).
         prompt_batch: Most prompts per `predict` call (the core splits larger sets: the decoder's memory grows with it).
+        min_iou: The predicted IoU above which `generate_masks` keeps a mask (upstream `pred_iou_thresh`).
+        min_stability: The stability from which it does (upstream `stability_score_thresh`).
         low_res_clamp: If set, the returned `pred_masks` are clamped to `[-c, c]` after `upsample` has seen the
             unclamped logits (SAM 2: 32).
         video: The runner implements `track` (the model's `video`: video object tracking from frame-0 prompts).
@@ -101,6 +103,8 @@ class Runner(core.Runner):
     prompts: ClassVar[frozenset[str]] = frozenset({"points", "boxes", "masks"})
     mask_size: ClassVar[tuple[int, int]] = (256, 256)
     prompt_batch: ClassVar[int] = 32
+    min_iou: ClassVar[float] = 0.88
+    min_stability: ClassVar[float] = 0.95
     low_res_clamp: ClassVar[float | None] = None
     compiled_methods: ClassVar[tuple[str, ...]] = ("embed", "predict")
     text_video: bool = False

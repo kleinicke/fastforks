@@ -156,6 +156,7 @@ class _Sam2(Runner):
     batch = 1
     Params = Params
     low_res_clamp = LOGIT_CLAMP
+    min_iou = 0.8  # fixed: `SAM2AutomaticMaskGenerator`
     video = streams_video = True
     net: Sam2Image
     no_mem: torch.Tensor  # [256] float32 on the device

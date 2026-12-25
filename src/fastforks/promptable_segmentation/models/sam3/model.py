@@ -84,7 +84,7 @@ from .net.sam3 import (
     rope_tables,
 )
 from .net.tracker import TrackerModel
-from .params import BOX_BUCKET, CONTEXT, GRID, MASK, ROI, SIZE, VISUAL, WINDOW, Params
+from .params import BOX_BUCKET, CONTEXT, GRID, LOGIT_CLAMP, MASK, ROI, SIZE, VISUAL, WINDOW, Params
 from .session31 import concept_video
 from .session_masks import MemoryMasks, SessionMasks
 from .session_nms import score_order_nms
@@ -297,8 +297,10 @@ class _Sam3(Runner):
 
     Params = Params
     uint8_input = True
-    prompts = frozenset({"text", "boxes"})
+    prompts = frozenset({"text", "boxes", "points", "masks"})  # boxes: exemplars of the concept
     mask_size = (MASK, MASK)
+    low_res_clamp = LOGIT_CLAMP
+    min_iou = 0.8  # fixed: as SAM 2, whose decoder it is
     compiled_methods = ("embed", "detect")  # text features are cached outside the compiled detector
     video = streams_video = True
     video_prompts = frozenset({"points", "boxes", "masks"})  # the tracker's prompts (frame 0)
@@ -461,14 +463,36 @@ class _Sam3(Runner):
         masks: torch.Tensor | None,
         multimask: bool,
     ) -> dict[str, torch.Tensor]:
-        """Not used: SAM 3 takes concept prompts (the core sends text and boxes to `segment_concept`).
+        """The object under the clicks and / or in a previous mask, from the tracker's frame-0 decoder.
+
+        Transformers `Sam3TrackerModel` (3.1: the interactive half of its multiplex tracker, in bfloat16 as `video`).
+        `boxes` is never given: the boxes of a SAM 3 image call are exemplars (`segment_concept`).
 
         Raises:
-            InputError: Always.
+            InputError: Embeddings saved by a version without clicks.
         """
-        del features, size, points, labels, boxes, masks, multimask
-        msg = "SAM 3 takes concept prompts (text=... and / or exemplar input_boxes=...)"
-        raise InputError(msg)
+        del boxes
+        mux = self.ctx.variant.ref == "sam3.1@1"
+        engine, neck = self._multiplex_tracker()[:2] if mux else self._tracker()
+        bf16 = mux and self.multiplex_bf16
+        if "click2" not in features:  # kept in the call's features for its next group of prompts
+            if "trunk" not in features:
+                msg = "these embeddings are from a fastforks version without clicks for SAM 3: embed the image again"
+                raise InputError(msg)
+            levels = self._track_levels(features["trunk"], neck)
+            with torch.autocast(self.ctx.device.type, dtype=torch.bfloat16, enabled=bf16):
+                levels = engine.click_levels(levels if bf16 else [x.float() for x in levels])
+            features |= {f"click{i}": x for i, x in enumerate(levels)}
+        coords = None if points is None else self._to_input(points, size)
+        labs = None if labels is None else labels.int()
+        fine = [features["click0"], features["click1"]]
+        with torch.autocast(self.ctx.device.type, dtype=torch.bfloat16, enabled=bf16):
+            low, iou, _, _ = engine.decode(features["click2"], fine, coords, labs, masks, multimask)
+        return {"pred_masks": low, "iou_scores": iou}
+
+    def _to_input(self, points: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
+        """`[P, N, 2]` points in pixels of the image -> pixels of the network input."""
+        return points.float() / device_tensor([size[1], size[0]], device=self.ctx.device, dtype=torch.float32) * SIZE
 
     def upsample(self, pred_masks: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
         """Mask logits `[P, M, 288, 288]` -> `[P, M, H, W]` (bilinear, as upstream post-processing)."""
@@ -709,14 +733,12 @@ class _Sam3(Runner):
                 mask = F.interpolate(mask, (SIZE, SIZE), mode="bilinear", align_corners=False, antialias=True)
                 mask = (mask >= 0.5).float()  # noqa: PLR2004 - upstream processor
         else:
-            (h, w) = size
-            wh = device_tensor([w, h], device=dev, dtype=torch.float32)
             cs, ls = [], []
             if boxes is not None:
-                cs.append(boxes.float().view(-1, 2, 2) / wh * SIZE)
+                cs.append(self._to_input(boxes.view(-1, 2, 2), size))
                 ls.append(device_tensor([[2, 3]], device=dev).expand(boxes.shape[0], 2))
             if points is not None and labels is not None:
-                cs.append(points.float() / wh * SIZE)
+                cs.append(self._to_input(points, size))
                 ls.append(labels)
             coords, labs = torch.cat(cs, 1), torch.cat(ls, 1).int()
         if mux and n_frames == 1 and mask is not None:
@@ -793,9 +815,13 @@ class Portable(_Sam3):
         return self.net.vision_encoder.neck(self._image_trunk(image, exact=exact))
 
     def embed(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
-        """Neck levels `fpn0 [1, 256, 288, 288]`, `fpn1 [.., 144, 144]`, `fpn2 [.., 72, 72]` (compute dtype)."""
-        fpn = self._encode(image, exact=image.device.type == "cpu")
-        return {f"fpn{i}": f for i, f in enumerate(fpn)}
+        """Neck levels `fpn0 [1, 256, 288, 288]`, `fpn1 [.., 144, 144]`, `fpn2 [.., 72, 72]` (compute dtype).
+
+        And `trunk [1, 1024, 72, 72]`, from which clicks (`predict`) compute the tracker's own levels.
+        """
+        trunk = self._image_trunk(image, exact=image.device.type == "cpu")
+        fpn = self.net.vision_encoder.neck(trunk)
+        return {f"fpn{i}": f for i, f in enumerate(fpn)} | {"trunk": trunk}
 
     @host
     def embed_for_prompts(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
@@ -920,14 +946,17 @@ class Kernels(_Sam3):
             and graph_replay_allowed()
             and not self.cache.rejected(self._prompt(text, n)[1])  # else: skip the finest levels without a match
         ):
-            return self.selected_concepts(self.embed(image), text, boxes, labels, threshold=threshold)
+            features = self.embed(image)
+            del features["trunk"]
+            return self.selected_concepts(features, text, boxes, labels, threshold=threshold)
         with self.lock:
             return checked(super().image_concepts, image, text, boxes, labels, threshold=threshold)
 
     def embed(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """As `Portable.embed` (float16, channels-last)."""
-        fpn = self.encoder(self.prepare(image, SIZE))
-        return {f"fpn{i}": f for i, f in enumerate(fpn)}
+        trunk = self._image_trunk(image)
+        fpn = self._track_levels(trunk, self.encoder.neck)
+        return {f"fpn{i}": f for i, f in enumerate(fpn)} | {"trunk": trunk}
 
     @host
     def embed_for_prompts(self, image: torch.Tensor) -> dict[str, torch.Tensor]:

@@ -48,6 +48,7 @@ __all__ = [
     "InContextModelId",
     "InContextSegmentationModel",
     "InContextSegmentationResult",
+    "MaskGenerationResult",
     "PromptLike",
     "PromptableSegmentationModel",
     "PromptableSegmentationResult",
@@ -73,10 +74,10 @@ MAX_EXEMPLARS = 256  # fixed: exemplar boxes per call (the box tokens, ROI pooli
 CONCEPT_THRESHOLD = 0.5  # fixed: SAM 3's default instance score threshold (scores are in [0, 1])
 
 
-def _threshold(value: object) -> float:
-    """The concept score threshold: a number in [0, 1] (the score range; as detection's `score_threshold`)."""
+def _threshold(value: object, name: str = "score_threshold") -> float:
+    """A score threshold: a number in [0, 1] (the score range; as detection's `score_threshold`)."""
     if not isinstance(value, numbers.Real) or isinstance(value, bool) or not 0 <= float(value) <= 1:
-        msg = f"score_threshold must be a number in [0, 1] (scores are probabilities), got {value!r}"
+        msg = f"{name} must be a number in [0, 1] (the range of the scores), got {value!r}"
         raise InputError(msg)
     return float(value)
 
@@ -259,6 +260,23 @@ class ConceptSegmentationResult(Instances):
 
 
 @dataclass(frozen=True)
+class MaskGenerationResult(Instances):
+    """The objects `generate_masks` finds without a prompt, best first, on the model's device.
+
+    `scores` are the predicted IoU, `labels` is `None`, `class_names` is empty. Masks can lie within each other (a
+    wheel and its car). `save("masks.json")` writes COCO run lengths.
+
+    Attributes:
+        stability_scores: `[N]` float32 share of the mask that stays if its logit threshold rises from -1 to 1
+            (upstream `stability_score`; measured on at most 1024 pixels along the longer side).
+    """
+
+    stability_scores: torch.Tensor | None = None
+
+    _per_instance = (*Instances._per_instance, "stability_scores")  # noqa: SLF001 - the parent's class attribute
+
+
+@dataclass(frozen=True)
 class InContextSegmentationResult(MapOutputs):
     """The target-image mask of an in-context call (INSID3), on the model's device.
 
@@ -284,7 +302,8 @@ class PromptableSegmentationModel(core.Model):
     """A loaded promptable segmentation model: embed an image once, then segment it with prompts.
 
     SAM / SAM 2 take point / box / mask prompts and return masks per prompt; SAM 3 takes a concept prompt (`text=`
-    and / or exemplar boxes `input_boxes=`, positive or negative) and returns every instance of it.
+    and / or exemplar boxes `input_boxes=`, positive or negative) and returns every instance of it, or points / a mask
+    as SAM 2. `generate_masks` finds the objects of an image without a prompt.
 
     Besides the attributes of `fastforks.Model`:
 
@@ -385,14 +404,16 @@ class PromptableSegmentationModel(core.Model):
 
         Concept models (`"text"` in `prompts`, SAM 3) take `text` and / or exemplar `input_boxes` (+
         `input_boxes_labels`) and return every instance of the concept; the other models take point / box / mask
-        prompts and return masks per prompt.
+        prompts and return masks per prompt. SAM 3 also takes points and / or a mask, without text or boxes, and
+        then returns masks per prompt as SAM 2.
 
         Args:
             image: One image, or its `get_image_embeddings` (reuse it for many prompt calls).
             input_points: `[P, N, 2]` (or `[N, 2]`) point `(x, y)` in pixels of the input image.
             input_labels: `[P, N]` (or `[N]`) point labels: 1 foreground, 0 background, -1 padding.
             input_boxes: `[P, 4]` (or `[4]`) box `(x0, y0, x1, y1)` in pixels of the input image. Concept models:
-                exemplar boxes `[N, 4]` (or `[4]`), alone (the original text "visual") or with `text`.
+                exemplar boxes `[N, 4]` (or `[4]`), alone (the original text "visual") or with `text`: the call
+                finds every object like the one in the box, never only the object in it.
             input_masks: `[P, 1, h, w]` (or `[1, h, w]`) low-resolution mask logits, e.g. a previous `pred_masks`.
             multimask_output: Three candidate masks per prompt (best for a single ambiguous point) instead of one.
             text: Concept prompt (SAM 3, the original `set_text_prompt`), e.g. `"yellow school bus"`.
@@ -416,8 +437,6 @@ class PromptableSegmentationModel(core.Model):
             "input_masks": input_masks,
         }
         given = {k: v for k, v in given.items() if v is not None}
-        if "text" in self.prompts:
-            return self._concept(image, text, given, input_boxes_labels, score_threshold)
         concept = {"text": text, "input_boxes_labels": input_boxes_labels, "score_threshold": score_threshold}
         if text is not None:
             msg = f"{self.variant.ref} takes no text prompts (takes: {sorted(self.prompts)})"
@@ -425,19 +444,25 @@ class PromptableSegmentationModel(core.Model):
         if extra := sorted(k for k, v in concept.items() if v is not None):
             msg = f"{self.variant.ref} is not a concept model: {extra} apply to text / exemplar prompts only"
             raise InputError(msg)
+        return self._masks(image, given, multimask=multimask_output)
+
+    def _masks(
+        self, image: ImageLike | ImageEmbeddings, given: dict[str, PromptLike], *, multimask: bool
+    ) -> PromptableSegmentationResult:
+        """The masks of point / box / mask prompts."""
         prompts, batched = self._prompts(given)
         # the point check reads the caller's (host) arrays: on the device copies it waited for the image encoder
         # (six host syncs), so the prompt decoder could not be launched while the encoder ran
         numeric = self._numeric
         host = {k: numeric(k, given[k], _PROMPTS[k][2]) for k in ("input_points", "input_labels") if k in prompts}
         emb = self._embedding(image)
-        _check_points_in_image(host, emb.image_size)
+        _check_points_in_image(host, emb.image_size, stacklevel=5)
         p = next(iter(prompts.values())).shape[0]
         if p == 0:  # an empty prompt batch (e.g. a detector found nothing): an empty result, no model run
-            return self._no_masks(emb, multimask_output)
+            return self._no_masks(emb, multimask)
         with self._session():
-            out = self._predict(self._features(emb), emb.image_size, prompts, multimask=multimask_output)
-            m = out["iou_scores"].shape[-1] if "iou_scores" in out and multimask_output else 1
+            out = self._predict(self._features(emb), emb.image_size, prompts, multimask=multimask)
+            m = out["iou_scores"].shape[-1] if "iou_scores" in out and multimask else 1
             self._check_outputs(out, {"pred_masks": (p, m, *self._runner.mask_size), "iou_scores": (p, m)})
             low = arrays.float32(out["pred_masks"])
             masks = self._runner.binary_masks(low, emb.image_size)
@@ -465,6 +490,89 @@ class PromptableSegmentationModel(core.Model):
         groups = -(-p // self._runner.prompt_batch)
         outs = self._steps(decode, (p, *size), -(-p // groups))
         return outs[0] if len(outs) == 1 else {k: arrays.cat([o[k] for o in outs]) for k in outs[0]}
+
+    def generate_masks(
+        self,
+        image: ImageLike | ImageEmbeddings,
+        *,
+        points_per_side: int = 32,
+        pred_iou_thresh: float | None = None,
+        stability_score_thresh: float | None = None,
+    ) -> MaskGenerationResult:
+        """Find the objects of an image without a prompt (the original `SamAutomaticMaskGenerator`, without crops).
+
+        ```python
+        r = model.generate_masks("street.jpg")
+        r.masks  # [N, H, W] bool, best first; r.boxes [N, 4], r.scores [N]
+        ```
+
+        A grid of points gives three masks each; those with a high predicted IoU and a stable outline are kept, and of
+        two whose boxes overlap by more than 0.7 the better one. The points run in groups, so the memory does not grow
+        with their number. The result holds `N * H * W` bytes: shrink very large photos first.
+
+        Args:
+            image: One image, or its `get_image_embeddings`.
+            points_per_side: The grid has this many points along each side. More find smaller objects; the time grows
+                with the square.
+            pred_iou_thresh: Keep masks with a predicted IoU above this (default: the original's, 0.88;
+                EfficientViT-SAM, SAM 2, EdgeTAM and SAM 3: 0.8).
+            stability_score_thresh: Keep masks at least this stable, see `MaskGenerationResult` (default: the
+                original's, 0.95; EfficientViT-SAM: 0.85).
+
+        Raises:
+            InputError: A model without point prompts or on MLX, an unsupported image, or an option out of range.
+        """
+        if "points" not in self.prompts:
+            msg = f"{self.variant.ref} cannot generate masks: it takes no point prompts (takes: {sorted(self.prompts)})"
+            raise InputError(msg)
+        if self._device is arrays.HOST:
+            msg = "generate_masks does not run on MLX: load the model with device='mps' or device='cpu'"
+            raise InputError(msg)
+        if not isinstance(points_per_side, int) or isinstance(points_per_side, bool) or points_per_side < 1:
+            msg = f"points_per_side must be a positive integer, got {points_per_side!r}"
+            raise InputError(msg)
+        runner = self._runner
+        min_iou = runner.min_iou if pred_iou_thresh is None else _threshold(pred_iou_thresh, "pred_iou_thresh")
+        stable = runner.min_stability
+        if stability_score_thresh is not None:
+            stable = _threshold(stability_score_thresh, "stability_score_thresh")
+        emb = self._embedding(image)
+        from fastforks.promptable_segmentation import _generate  # noqa: PLC0415 - it imports torch
+
+        size = emb.image_size
+        with self._session():
+            features = self._features(emb)
+            points = _generate.point_grid(points_per_side, size, self._device)[:, None]
+            labels = torch.ones(points.shape[:2], dtype=torch.int64, device=self._device)
+
+            def find(part: slice) -> dict[str, torch.Tensor]:
+                out = runner.predict(
+                    features, size, points=points[part], labels=labels[part], boxes=None, masks=None, multimask=True
+                )
+                low, scores = out["pred_masks"], out["iou_scores"]
+                return _generate.candidates(low, scores, size, runner.upsample, min_score=min_iou, min_stability=stable)
+
+            parts = self._steps(find, (len(points), *size), runner.prompt_batch)
+            found = {k: torch.cat([p.pop(k) for p in parts]) for k in ("boxes", "scores", "stability", "logits")}
+            keep = _generate.distinct(found["boxes"], found["scores"])
+            low = found.pop("logits")[keep].float()
+            if len(keep):
+                masks = runner.binary_masks(low[:, None], size)[:, 0]
+            else:  # nothing found: no zero-batch interpolation
+                masks = torch.zeros((0, *size), dtype=torch.bool, device=self._device)
+            boxes = _generate.mask_boxes(masks)
+        result = MaskGenerationResult(
+            boxes,
+            found["scores"][keep],
+            None,
+            masks,
+            (),
+            self.variant.ref,
+            self.backend,
+            self.options,
+            stability_scores=found["stability"][keep],
+        )
+        return self._finish(result, arrays.get_outputs())
 
     def get_video_embeddings(
         self,
@@ -715,6 +823,8 @@ class PromptableSegmentationModel(core.Model):
         """Check the prompt before converting an image or running the encoder."""
         if other := sorted(set(given) - {"input_boxes"}):
             msg = f"{self.variant.ref} takes text and / or exemplar input_boxes, not {other}"
+            if self._runner.video_prompts:  # SAM 3 on MLX
+                msg += "; clicks on images do not run on MLX: load the model with device='mps' or device='cpu'"
             raise InputError(msg)
         boxes = given.get("input_boxes")
         if text is None and boxes is None:
@@ -877,7 +987,8 @@ class PromptableSegmentationModel(core.Model):
 class ConceptSegmentationModel(PromptableSegmentationModel):
     """A loaded concept model (SAM 3, CLIPSeg; `load` of a `ConceptModelId`): text and / or exemplar boxes -> instances.
 
-    The same model as `PromptableSegmentationModel` with calls typed as `ConceptSegmentationResult`.
+    The same model as `PromptableSegmentationModel` with calls typed as `ConceptSegmentationResult`, or, for the points
+    and masks SAM 3 also takes, as `PromptableSegmentationResult`.
     """
 
     def concept_video(
@@ -946,6 +1057,26 @@ class ConceptSegmentationModel(PromptableSegmentationModel):
         self,
         image: ImageLike | ImageEmbeddings,
         *,
+        input_points: PromptLike,
+        input_labels: PromptLike,
+        input_masks: PromptLike | None = None,
+        multimask_output: bool = True,
+    ) -> PromptableSegmentationResult: ...
+
+    @overload
+    def __call__(
+        self,
+        image: ImageLike | ImageEmbeddings,
+        *,
+        input_masks: PromptLike,
+        multimask_output: bool = True,
+    ) -> PromptableSegmentationResult: ...
+
+    @overload
+    def __call__(
+        self,
+        image: ImageLike | ImageEmbeddings,
+        *,
         text: str,
         input_boxes: PromptLike | None = None,
         input_boxes_labels: PromptLike | None = None,
@@ -970,14 +1101,16 @@ class ConceptSegmentationModel(PromptableSegmentationModel):
         input_labels: PromptLike | None = None,
         input_boxes: PromptLike | None = None,
         input_masks: PromptLike | None = None,
-        multimask_output: bool = True,  # noqa: ARG002 - accepted like the base class; no effect on concept prompts
+        multimask_output: bool = True,
         text: str | None = None,
         input_boxes_labels: PromptLike | None = None,
         score_threshold: float | None = None,
-    ) -> ConceptSegmentationResult:
+    ) -> ConceptSegmentationResult | PromptableSegmentationResult:
         """Segment every instance of a concept: `text` and / or exemplar `input_boxes` (+ `input_boxes_labels`).
 
-        See `PromptableSegmentationModel.__call__` for the arguments; point / mask prompts raise `InputError`.
+        SAM 3 also takes `input_points` + `input_labels` and / or `input_masks` instead, and returns the clicked object
+        as SAM 2 does (`PromptableSegmentationResult`, `multimask_output` candidates). A call takes one or the other.
+        See `PromptableSegmentationModel.__call__` for the arguments.
 
         Raises:
             InputError: Unsupported image, missing / inconsistent / unsupported prompts, or embeddings of another
@@ -985,6 +1118,16 @@ class ConceptSegmentationModel(PromptableSegmentationModel):
         """
         given = {"input_points": input_points, "input_labels": input_labels, "input_boxes": input_boxes}
         given = {k: v for k, v in (given | {"input_masks": input_masks}).items() if v is not None}
+        if "points" in self.prompts and given.keys() - {"input_boxes"}:
+            concept = {"text": text, "input_boxes_labels": input_boxes_labels, "score_threshold": score_threshold}
+            concept["input_boxes"] = given.get("input_boxes")
+            if both := sorted(k for k, v in concept.items() if v is not None):
+                msg = (
+                    f"{self.variant.ref} finds either a concept (text and / or exemplar input_boxes: every match) or a"
+                    f" clicked object (input_points, input_masks); {both} cannot go with {sorted(given.keys() - both)}"
+                )
+                raise InputError(msg)
+            return self._masks(image, given, multimask=multimask_output)
         return self._concept(image, text, given, input_boxes_labels, score_threshold)
 
 
@@ -1156,7 +1299,7 @@ def _upload(t: torch.Tensor, device: torch.device) -> torch.Tensor:
     return torch.empty(t.shape, dtype=t.dtype, pin_memory=True).copy_(t).to(device, non_blocking=True)
 
 
-def _check_points_in_image(prompts: Mapping[str, Any], size: tuple[int, int]) -> None:
+def _check_points_in_image(prompts: Mapping[str, Any], size: tuple[int, int], *, stacklevel: int = 4) -> None:
     """Point prompts are (x, y) pixels of the image: raise for a point outside it, warn for normalised 0..1 points.
 
     Raises:
@@ -1181,7 +1324,7 @@ def _check_points_in_image(prompts: Mapping[str, Any], size: tuple[int, int]) ->
     if min(h, w) >= 32 and bool((real <= 1).all()):  # noqa: PLR2004 - normalised coordinates
         warnings.warn(
             "all input_points are <= 1: they are pixels of the image, not fractions (multiply by the width / height)",
-            stacklevel=4,
+            stacklevel=stacklevel,
         )
 
 

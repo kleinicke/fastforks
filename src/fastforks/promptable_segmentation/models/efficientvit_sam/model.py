@@ -119,6 +119,7 @@ class _Sam(Runner):
     """Encoder through `fastforks._optimize` and the prompt side (float32, upstream modules), for both backends."""
 
     batch = 1
+    min_iou, min_stability = 0.8, 0.85  # fixed: the authors' demo; at SAM's 0.88 the L0 finds nothing
     Params = Params
 
     def __init__(self, ctx: Context) -> None:
