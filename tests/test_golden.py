@@ -63,6 +63,7 @@ from fastforks._core.errors import BackendUnavailableError, WeightsDownloadError
 from fastforks._core.image import to_rgb_batch
 from fastforks._core.preprocess import resize_crop, scale
 from fastforks._core.tasks import spec
+from fastforks.multiview._gaussians import FIELDS as GAUSSIAN_FIELDS
 from fastforks.promptable_segmentation._api import _normalised
 from synth import clip, clip_prompts, concepts, image, pair, prompt_kwargs, prompts, scene, size, texts
 
@@ -286,7 +287,7 @@ def _scene(m: Any) -> tuple[Any, dict[str, torch.Tensor]]:
     r = m(list(s["images"]), **given)
     maps = {k: getattr(r, k) for k in spec("multiview").standard if k not in {*given, "gaussians"}} | dict(r.extras)
     g = r.gaussians  # feed-forward splatting: the per-pixel Gaussians (golden option voxel_size = 0)
-    return r, maps | ({f"gaussians.{k}": getattr(g, k) for k in multiview.Gaussians.__dataclass_fields__} if g else {})
+    return r, maps | ({f"gaussians.{k}": getattr(g, k) for k in GAUSSIAN_FIELDS} if g else {})
 
 
 def forward(m: Any, ref: str, want: dict[str, np.ndarray] | None) -> tuple[dict[str, torch.Tensor], Any]:  # noqa: C901, PLR0912, PLR0915 - one branch per task

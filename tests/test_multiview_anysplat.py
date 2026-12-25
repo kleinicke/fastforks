@@ -12,7 +12,7 @@ from fastforks import multiview
 from fastforks._core import registry
 from fastforks._core.errors import InputError
 from fastforks._core.outputs import NumpyOutputs
-from fastforks.multiview._gaussians import pop_gaussians
+from fastforks.multiview._gaussians import FIELDS, pop_gaussians
 from fastforks.multiview.models.anysplat import mlx, model
 
 
@@ -121,6 +121,6 @@ def test_result_moves_dataclass_fields() -> None:
     g = pop_gaussians(model.gaussians(torch.randn(4, model.GS_DIM + 1), torch.randn(4, 3), 0.0))
     moved = _Result(g).to("meta")
     assert isinstance(moved.gaussians, multiview.Gaussians)
-    assert {getattr(moved.gaussians, k).device.type for k in multiview.Gaussians.__dataclass_fields__} == {"meta"}
+    assert {getattr(moved.gaussians, k).device.type for k in FIELDS} == {"meta"}
     assert _Result(None).cpu().gaussians is None
     assert _Result(g).numpy() == {}

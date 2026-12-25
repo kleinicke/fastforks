@@ -6,7 +6,7 @@ The render-and-compare loop has data-dependent shapes (the rasteriser's tile lis
 is written by hand and runs eagerly on the GPU; `mlx_net.py` uses the same kNN, the multi-view attention and the point
 transformer for the initial Gaussians:
 
-- `render`: `render.py` (gsplat's antialiased rasterisation) as a projection kernel (covariance from scale and
+- `render`: `multiview/_render.py` (gsplat's antialiased rasterisation) as a projection kernel (covariance from scale and
   rotation, EWA projection, opacity compensation, tile rectangle, SH colour; one thread per Gaussian and view), an
   intersection kernel writing `(view, tile, depth rank)` keys, one `mx.sort` of the keys, and a compositing kernel
   (one thread per pixel, one threadgroup per 16 x 16 tile, the tile's Gaussians staged through threadgroup memory,
@@ -64,7 +64,7 @@ _PROJECT = metal_kernel(
     input_names=["means", "scales", "rot", "opac", "sh", "src_r", "w2c", "kin", "cam", "nf", "dims"],
     output_names=["depth", "data", "rect"],
     source="""
-        // one thread: Gaussian i in view v (render.py `_project` and the SH colour)
+        // one thread: Gaussian i in view v (_render.py `_project` and the SH colour)
         uint i = thread_position_in_grid.x, v = thread_position_in_grid.y;
         // image, tile grid, Gaussians per view: runtime values (template values compile a kernel per image size)
         const int H = dims[0], W = dims[1], TW = dims[2], TH = dims[3], NPV = dims[4];
@@ -329,7 +329,7 @@ def render(
     means: mx.array, scales: mx.array, rot: mx.array, opac: mx.array, sh: mx.array, cams: dict[str, mx.array],
     h: int, w: int,
 ) -> mx.array:  # fmt: skip
-    """Rendered views `[V, h, w, 3]` (float32) of the view-major Gaussians (`render.py` + `Net._render`).
+    """Rendered views `[V, h, w, 3]` (float32) of the view-major Gaussians (`_render.py` + `Net._render`).
 
     `means`, `scales` `[V, n, 3]`, unnormalised `x y z w` rotations `[V, n, 4]` in the frame of their view's camera,
     opacities `[V, n]`, SH `[V, n, 3, 16]`; `cams` from `cameras`.

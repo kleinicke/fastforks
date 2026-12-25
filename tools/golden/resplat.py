@@ -10,7 +10,7 @@ confidence (the largest match probability) resized back (bilinear).
 
 torchvision's ResNet-18 is built without its ImageNet download (the checkpoint holds the weights). Two CUDA-only
 pieces are replaced: `pointops` (kNN; brute force with exact squared distances) and the gsplat
-rasteriser in the refinement loop (`fastforks.multiview.models.resplat.render`, the same `rasterization` call in plain
+rasteriser in the refinement loop (`fastforks.multiview._render`, the same `rasterization` call in plain
 PyTorch, checked against gsplat on the GPU separately).
 
 The Gaussians are mapped back to the input frame: centres exactly, rotations `q(R_c2w) q_cam` (`w x y z`, `w >= 0`,
@@ -39,6 +39,7 @@ import torch.nn.functional as F
 from _common import reference_tree, write
 from depthsplat import hamilton, shepperd
 
+from fastforks.multiview.models.resplat.params import SPREAD
 from synth import scene
 
 UPSTREAM = "https://github.com/cvg/resplat"
@@ -149,10 +150,10 @@ class Renderer:
         size: tuple[int, int],
     ) -> SimpleNamespace:  # fmt: skip
         """Render the views of `g` (upstream `DecoderOutput` with `.color`)."""
-        from fastforks.multiview.models.resplat.render import render
+        from fastforks.multiview._render import ANTIALIASED, render
 
         img = render(g.means[0], g.covariances[0], g.opacities[0], g.harmonics[0], c2w[0], k[0], *size,
-                     float(near[0, 0]), float(far[0, 0]))  # fmt: skip
+                     float(near[0, 0]), float(far[0, 0]), *ANTIALIASED)  # fmt: skip
         return SimpleNamespace(color=img[None])
 
 
@@ -218,6 +219,12 @@ def sh_rotation(r: np.ndarray) -> np.ndarray:
 TRAIN_LONG_SIDE = {"resplat-small-dl3dv": 448, "resplat-base-re10k": 256}  # the runner's default network long side
 
 
+def scene_scale(c2w: torch.Tensor) -> float:
+    """The runner's scale of the scene: the farthest camera is `SPREAD` from the middle one."""
+    c = c2w[:, :3, 3].double()
+    return SPREAD / float((c - c[len(c) // 2]).norm(dim=-1).max())
+
+
 def context(
     img: torch.Tensor, k: torch.Tensor, c2w: torch.Tensor, variant: str, long_side: int | None = None
 ) -> tuple[dict, torch.Tensor, tuple]:
@@ -239,6 +246,7 @@ def context(
     c2w = c2w.double()
     mid = c2w[v // 2]
     c2w_net = torch.linalg.inv(mid)[None] @ c2w
+    c2w_net[:, :3, 3] *= scene_scale(c2w)
     near_t, far_t = (torch.full((1, v), d, device=img.device) for d in (near, far))
     ctx = {"image": x[None], "intrinsics": k.float()[None], "extrinsics": c2w_net.float()[None], "near": near_t,
            "far": far_t}  # fmt: skip
@@ -272,7 +280,8 @@ def predict(enc: torch.nn.Module, s: dict[str, np.ndarray], variant: str) -> dic
         return F.interpolate(t.float(), (h0, w0), mode="bilinear", align_corners=False)[:, 0].numpy()
 
     rm, tm = mid[:3, :3].numpy(), mid[:3, 3].numpy()
-    means = g.means[0].double().numpy() @ rm.T + tm
+    s_ = scene_scale(c2w)
+    means = g.means[0].double().numpy() / s_ @ rm.T + tm
     q_cam = g.rotations[0].double().numpy()[:, [3, 0, 1, 2]]
     q_cam /= np.linalg.norm(q_cam, axis=1, keepdims=True)
     q = hamilton(np.repeat(shepperd(c2w[:, :3, :3].numpy()), len(q_cam) // v, 0), q_cam)
@@ -288,10 +297,10 @@ def predict(enc: torch.nn.Module, s: dict[str, np.ndarray], variant: str) -> dic
         msg = f"world rotations disagree with upstream's covariance: {err:.3g}"
         raise RuntimeError(msg)
     return {
-        "depth": up(out["depths"][0][:, None]),
+        "depth": up(out["depths"][0][:, None]) / s_,
         "confidence": up(probs[0].max(dim=1, keepdim=True)[0]),
         "gaussians.means": means,
-        "gaussians.scales": scales.numpy(),
+        "gaussians.scales": scales.numpy() / s_,
         "gaussians.rotations": q,
         "gaussians.harmonics": g.harmonics[0].double().numpy() @ sh_rotation(rm),
         "gaussians.opacities": g.opacities[0].numpy(),

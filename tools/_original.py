@@ -2501,7 +2501,7 @@ class _LocalCameras(_LocalFp16):
 
 
 def _depthsplat(a: Any, full: str, fp16: bool) -> Any:  # noqa: ANN401, FBT001 - adapter signature
-    """Upstream DepthSplat's `EncoderDepthSplat` as `tools/golden/depthsplat.py` (the runner's resizing, long side 256).
+    """Upstream DepthSplat's `EncoderDepthSplat` as `tools/golden/depthsplat.py` (the runner's resizing).
 
     `FF_DEPTHSPLAT_REPO`: a checkout with the pinned commit; `FF_DEPTHSPLAT_HUB`: a local copy of the
     `facebookresearch/dinov2` hub code; `FF_DEPTHSPLAT_SITE`: `einops`, `jaxtyping`, `e3nn` (upstream imports them).
@@ -2518,15 +2518,16 @@ def _depthsplat(a: Any, full: str, fp16: bool) -> Any:  # noqa: ANN401, FBT001 -
     g = _golden("depthsplat")
     card, variant = registry.resolve("multiview", full)
     (weights,) = registry.weights(card, variant)
-    enc = g.network(Path(os.environ["FF_DEPTHSPLAT_REPO"]), Path(weights), Path(os.environ["FF_DEPTHSPLAT_HUB"]))
+    p = g.Params(long_side=0, cuda_graphs=False, **variant.params)
+    enc = g.network(Path(os.environ["FF_DEPTHSPLAT_REPO"]), Path(weights), Path(os.environ["FF_DEPTHSPLAT_HUB"]), p)
     enc = enc.cuda()
-    a.note = f"cvg/depthsplat@{g.REF_COMMIT[:12]} EncoderDepthSplat, long side {g.LONG_SIDE}"
+    a.note = f"cvg/depthsplat@{g.REF_COMMIT[:12]} EncoderDepthSplat, long side {p.train_side}"
 
     def call(images: Any, k: Any, c2w: Any, depth_range: Any) -> Any:  # noqa: ANN401 - [V, 3, H, W] uint8 or 0-1
         x = images.float() / 255 if images.dtype == torch.uint8 else images.float()
         near, far = (float(d) for d in depth_range)
         with torch.autocast("cuda", torch.float16, enabled=fp16):
-            out = g.infer(enc, x, (k.float(), c2w.float(), near, far), g.LONG_SIDE)[0]
+            out = g.infer(enc, x, (k.float(), c2w.float(), near, far), p)[0]
         depth = out["depths"][0][:, None].float()  # back in the input units (`infer`)
         return F.interpolate(depth, x.shape[2:], mode="bilinear", align_corners=False)[:, 0]
 
@@ -2601,11 +2602,12 @@ def _resplat(a: Any, full: str, fp16: bool) -> Any:  # noqa: ANN401, FBT001 - ad
         if depth_range is not None:
             # DTU provides physical bounds in the same units as its camera translations.
             near, far = depth_range
-            ctx["near"].fill_(near)
-            ctx["far"].fill_(far)
+            s = g.scene_scale(c2w)
+            ctx["near"].fill_(near * s)
+            ctx["far"].fill_(far * s)
         out = enc(ctx, global_step=0)
         enc.forward_update(ctx, None, out["condition_features"], out["gaussians"], renderer)
-        depth = out["depths"][0][:, None].float()
+        depth = out["depths"][0][:, None].float() / g.scene_scale(c2w)
         return F.interpolate(depth, x.shape[2:], mode="bilinear", align_corners=False)[:, 0]
 
     return call

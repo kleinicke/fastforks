@@ -3,11 +3,11 @@
 The maths of `Net.forward` (`EncoderDepthSplat` up to the Gaussian head) on all views of one scene, built from the
 state dict (keys without the checkpoint's `encoder.` prefix):
 
-- the multi-view UniMatch branch: the ResNet-like CNN (instance norms in float32, 1/2 and 1/4 maps), the 6-block
-  transformer on 2 x 2 windows (self and cross-view attention, shifted windows on odd blocks with upstream's mask,
-  the neighbours' tokens as keys and values, `mlx_core.attention`), the window-tiled sine position embedding;
+- the multi-view UniMatch branch: the ResNet-like CNN (instance norms in float32, the last map at 1/lowest, 4 or 8), the
+  6-block transformer on 2 x 2 windows (self and cross-view attention, shifted windows on odd blocks with upstream's
+  mask, the neighbours' tokens as keys and values, `mlx_core.attention`), the window-tiled sine position embedding;
 - the monocular DINOv2 ViT-S (`mlx_vit.Stepped`, LayerScale folded, the position table resized on the host by
-  DINOv2's `interpolate_offset` bicubic weights): 4 intermediate layers (final norm) at 1/8, the last one at 1/4;
+  DINOv2's `interpolate_offset` bicubic weights): 4 intermediate layers (final norm) at 1/8, the last one at 1/lowest;
 - the plane-sweep cost volume (128 inverse-depth candidates): the camera geometry on the host in float64
   (`M = K R K^-1`, `B = K t` per view and neighbour); the correlation of each reference pixel with every target
   pixel is one matmul per chunk of reference rows (bilinear sampling is linear in the target features, so the matmul
@@ -16,13 +16,13 @@ state dict (keys without the checkpoint's `encoder.` prefix):
 - the regressor (3 x 3 conv, GroupNorm, GELU, the cross-view U-Net with attention over all views' tokens, a 3 x 3
   conv, the 1 x 1 residual conv) and the depth head (replicate-padded convs), the softmax over the candidates in
   float32 and the weighted inverse depth;
-- the two DPT upsamplers (the depth one with the inverse depth in its 1/4 concatenation, the feature one returning
-  the 64-channel full-resolution features), the bilinear depth, the clamp and `1 / inverse depth`, the Gaussian
-  regressor and head (replicate-padded) on `[image, depth, match probability, features]`.
+- the two DPT upsamplers (the depth one with the inverse depth in its concatenation at 1/lowest, the feature one
+  returning the 64-channel full-resolution features), the bilinear depth, the clamp and `1 / inverse depth`, the
+  Gaussian regressor and head (replicate-padded) on `[image, depth, match probability, features]`.
 
 It returns the depth `[V, H, W]`, the match probability `[V, H, W]` and the raw Gaussian head output
 `[V, H, W, 37]` (float32); the Gaussian parameters' activations and the adapter stay on the host (`model.py`). The
-caller resizes the views to the network size (multiples of 16) and scales the scene to near = 1.
+caller resizes the views to the network size (multiples of `4 * lowest`) and scales the scene to near = `Params.near`.
 """
 
 from __future__ import annotations
@@ -122,15 +122,17 @@ def _shift_masks(h: int, w: int, m: int) -> tuple[np.ndarray, np.ndarray]:
     return keep_self[None], keep_cross[None]
 
 
-def _geometry(k_norm: np.ndarray, c2w: np.ndarray, nbr: np.ndarray, h: int, w: int) -> tuple[np.ndarray, np.ndarray]:
+def _geometry(  # noqa: PLR0913, PLR0917 - cameras and the map size
+    k_norm: np.ndarray, c2w: np.ndarray, nbr: np.ndarray, h: int, w: int, lowest: int
+) -> tuple[np.ndarray, np.ndarray]:
     """`M = K R K^-1` `[V, m, 3, 3]` and `B = K t` `[V, m, 3]` of each view (reference) to its neighbours (targets).
 
-    `K`: the reference's intrinsics at the 1/4 map; `R, t`: `inv(E_target) E_reference` (camera-to-world matrices).
+    `K`: the reference's intrinsics at the 1/lowest map; `R, t`: `inv(E_target) E_reference` (camera-to-world).
     """
     k = k_norm.astype(np.float64).copy()
     k[:, 0] *= w
     k[:, 1] *= h
-    k[:, :2] /= 4
+    k[:, :2] /= lowest
     kinv = np.linalg.inv(k)
     c = c2w.astype(np.float64)
     inv = np.linalg.inv(c)
@@ -224,13 +226,14 @@ class _Block:
 
 
 class _Cnn:
-    """The backbone: normalised views `[V, H, W, 3]` -> (64 channels at 1/2, 96 at 1/2, 128 at 1/4)."""
+    """The backbone: normalised views `[V, H, W, 3]` -> (64 channels at 1/2, 96 at 1/2 or 1/4, 128 at 1/4 or 1/8)."""
 
-    def __init__(self, sd: Mapping[str, Any], p: str, dt: mx.Dtype) -> None:
-        """Convert `p.*`."""
+    def __init__(self, sd: Mapping[str, Any], p: str, dt: mx.Dtype, lowest: int) -> None:
+        """Convert `p.*`; `lowest` 8 downsamples in `layer2` as well."""
         self.conv1 = mf.conv(sd, f"{p}.conv1", dt, stride=2, padding=3, bias=False)
+        halved = (2, 3) if lowest == 8 else (3,)  # noqa: PLR2004 - 1/8
         self.layers = [
-            [_Block(sd, f"{p}.layer{n}.{b}", dt, 2 if (n, b) == (3, 0) else 1) for b in (0, 1)] for n in (1, 2, 3)
+            [_Block(sd, f"{p}.layer{n}.{b}", dt, 2 if b == 0 and n in halved else 1) for b in (0, 1)] for n in (1, 2, 3)
         ]
         self.conv2 = mf.conv(sd, f"{p}.conv2", dt)
 
@@ -462,15 +465,15 @@ def _rcu(c1: Conv, c2: Conv, x: mx.array) -> mx.array:
 
 
 class _Dpt:
-    """`DPTHead` (`downsample_factor=4`, one scale) over the 4 monocular maps, the CNN maps, the multi-view features.
+    """`DPTHead` (`downsample_factor=lowest`, one scale) over the monocular, the CNN and the multi-view maps.
 
-    With `depth`: the inverse depth joins the 1/4 concatenation and the output convs give the residual `[N, H, W, 1]`;
-    without: the fused 64-channel full-resolution features.
+    With `depth`: the inverse depth joins the concatenation at 1/lowest and the output convs give the residual
+    `[N, H, W, 1]`; without: the fused 64-channel full-resolution features.
     """
 
-    def __init__(self, sd: Mapping[str, Any], p: str, dt: mx.Dtype, *, depth: bool) -> None:
+    def __init__(self, sd: Mapping[str, Any], p: str, dt: mx.Dtype, *, depth: bool, lowest: int) -> None:
         """Convert `p.*`."""
-        self.depth = depth
+        self.depth, self.lowest = depth, lowest
         self.cat = [mf.conv(sd, f"{p}.concat_projects.{i}", dt) for i in range(3)]
         self.proj = [mf.conv(sd, f"{p}.projects.{i}", dt) for i in range(4)]
         self.up = [_Up(sd, f"{p}.resize_layers.{i}", dt) for i in (0, 1)]
@@ -513,10 +516,12 @@ class _Dpt:
         l2 = self.up[1](self.proj[1](mono[1]))
         l3 = self.proj[2](mono[2])
         l4 = self.down(self.proj[3](mono[3]))
-        l1 = self.cat[0](mx.concatenate([cnn[0], cnn[1], l1], axis=-1))
-        parts = [cnn[2], l2, mv] + ([inv] if self.depth and inv is not None else [])
-        l2 = self.cat[1](mx.concatenate(parts, axis=-1))
-        l3 = self.cat[2](l3)
+        low = [mv] + ([inv] if self.depth and inv is not None else [])  # joins the maps at 1/lowest
+        if self.lowest == 4:  # noqa: PLR2004 - 1/4
+            maps = [cnn[0], cnn[1], l1], [cnn[2], l2, *low], [l3]
+        else:
+            maps = [cnn[0], l1], [cnn[1], l2], [cnn[2], l3, *low]
+        l1, l2, l3 = (cat(mx.concatenate(m, axis=-1)) for cat, m in zip(self.cat, maps, strict=True))
         rn = [self.rn[0](l1), self.rn[1](l2), self.rn[2](l3), self.rn[3](l4)]
         size = [(m.shape[1], m.shape[2]) for m in rn]
         x = self._block(3, None, rn[3], size[2])
@@ -550,18 +555,19 @@ class _Gaussians:
 class MlxDepthSplat:
     """DepthSplat from the state dict `sd` in `dtype` (the name); `__call__`: the views of one scene."""
 
-    def __init__(self, sd: Mapping[str, Any], dtype: str) -> None:
+    def __init__(self, sd: Mapping[str, Any], dtype: str, lowest: int) -> None:
         """Convert the weights (through the conversion cache, `mlx_port.recorded`)."""
         dt = self.dtype = mf.DTYPES[dtype]
+        self.lowest = lowest
         f32 = mx.float32
         p = "depth_predictor"
-        self.cnn = stepped(_Cnn(sd, f"{p}.backbone", dt))
+        self.cnn = stepped(_Cnn(sd, f"{p}.backbone", dt, lowest))
         self.transformer = _Transformer(sd, f"{p}.transformer", dt)
         self.dino = sdh.vit(sd, f"{p}.pretrained", dt, table=False)
         self.dino_blocks = Stepped(self.dino, depth_of(self.dino), VIT_HEADS, DINO_EPS)
         self.match = stepped(_Match(sd, p, dt))
-        self.depth_up = stepped(_Dpt(sd, f"{p}.upsampler", dt, depth=True))
-        self.feature_up = stepped(_Dpt(sd, "feature_upsampler", dt, depth=False))
+        self.depth_up = stepped(_Dpt(sd, f"{p}.upsampler", dt, depth=True, lowest=lowest))
+        self.feature_up = stepped(_Dpt(sd, "feature_upsampler", dt, depth=False, lowest=lowest))
         self.gaussians = stepped(_Gaussians(sd, dt))
         self.mean = mx.array(MEAN, f32).reshape(1, 3, 1, 1)
         self.std = mx.array(STD, f32).reshape(1, 3, 1, 1)
@@ -588,30 +594,30 @@ class MlxDepthSplat:
 
         return self._cached(("dino", h0, w0), make)
 
-    def _position(self, h4: int, w4: int) -> mx.array:
-        """The window position embedding of the 1/4 map `[1, h4, w4, 128]` in the run dtype."""
+    def _position(self, hl: int, wl: int) -> mx.array:
+        """The window position embedding of the 1/lowest map `[1, hl, wl, 128]` in the run dtype."""
         return self._cached(
-            ("pos", h4, w4),
-            lambda: mx.array(_position(h4 // SPLITS, w4 // SPLITS).astype(np.float32)[None]).astype(self.dtype),
+            ("pos", hl, wl),
+            lambda: mx.array(_position(hl // SPLITS, wl // SPLITS).astype(np.float32)[None]).astype(self.dtype),
         )
 
-    def _masks(self, h4: int, w4: int, m: int) -> tuple[mx.array, mx.array]:
+    def _masks(self, hl: int, wl: int, m: int) -> tuple[mx.array, mx.array]:
         """The shifted blocks' keep masks."""
-        return self._cached(("mask", h4, w4, m), lambda: tuple(mx.array(a) for a in _shift_masks(h4, w4, m)))
+        return self._cached(("mask", hl, wl, m), lambda: tuple(mx.array(a) for a in _shift_masks(hl, wl, m)))
 
-    def _grid(self, h4: int, w4: int) -> mx.array:
-        """Pixel coordinates `(x, y, 1)` of the 1/4 map, `[h4 w4, 3]` float32."""
+    def _grid(self, hl: int, wl: int) -> mx.array:
+        """Pixel coordinates `(x, y, 1)` of the 1/lowest map, `[hl wl, 3]` float32."""
 
         def make() -> mx.array:
-            y, x = np.divmod(np.arange(h4 * w4), w4)
+            y, x = np.divmod(np.arange(hl * wl), wl)
             return mx.array(np.stack([x, y, np.ones_like(x)], axis=1).astype(np.float32))
 
-        return self._cached(("grid", h4, w4), make)
+        return self._cached(("grid", hl, wl), make)
 
     # steps -----------------------------------------------------------------------------------------------------
 
     def _mono(self, xn: mx.array) -> tuple[list[mx.array], mx.array]:
-        """The normalised views `[V, H, W, 3]` (float32) -> the 4 maps at 1/8 and the last one at 1/4 (384 channels)."""
+        """The normalised views `[V, H, W, 3]` (float32) -> the 4 maps at 1/8 and the last one at 1/lowest ."""
         v, h, w, _ = xn.shape
         h14, w14 = h // PATCH, w // PATCH
         if (h14 * PATCH, w14 * PATCH) != (h, w):
@@ -625,7 +631,8 @@ class MlxDepthSplat:
         for t in hs:
             a = auto_layer_norm(t[:, 1:], self.dino["norm.weight"], self.dino["norm.bias"], DINO_EPS)
             maps.append(sdh.bilinear(a.reshape(v, h14, w14, -1), h // 8, w // 8, align=True))
-        return maps, sdh.bilinear(maps[-1], h // 4, w // 4, align=True)
+        low = self.lowest
+        return maps, maps[-1] if low == 8 else sdh.bilinear(maps[-1], h // low, w // low, align=True)  # noqa: PLR2004
 
     def _correlate(  # noqa: PLR0913, PLR0917 - one chunk of reference rows
         self,
@@ -687,9 +694,10 @@ class MlxDepthSplat:
     ) -> tuple[mx.array, mx.array, mx.array]:
         dt, f32 = self.dtype, mx.float32
         v, _, h, w = images.shape
-        h4, w4 = h // 4, w // 4
+        low = self.lowest
+        hl, wl = h // low, w // low
         nbr = neighbours(c2w)
-        mat, vec = _geometry(k_norm, c2w, nbr, h, w)
+        mat, vec = _geometry(k_norm, c2w, nbr, h, w, low)
         lo, hi = 1.0 / far.astype(np.float64), 1.0 / near.astype(np.float64)  # inverse depth range per view
         inv = (lo[:, None] + np.linspace(0.0, 1.0, CANDIDATES)[None] * (hi - lo)[:, None]).astype(np.float32)
         depth = (1.0 / inv).astype(np.float32)
@@ -697,12 +705,12 @@ class MlxDepthSplat:
         xn = ((images - self.mean) / self.std).transpose(0, 2, 3, 1)  # [V, H, W, 3] float32
         f1, f2, f3 = self.cnn(xn.astype(dt))
         nb = mx.array(nbr)
-        mv = self.transformer(f3 + self._position(h4, w4), nb, self._masks(h4, w4, nbr.shape[1]))
-        mono, mono4 = self._mono(xn)
+        mv = self.transformer(f3 + self._position(hl, wl), nb, self._masks(hl, wl, nbr.shape[1]))
+        mono, mono_l = self._mono(xn)
         cost = self._cost(mv, nbr, mat, vec, depth)
-        x = mx.concatenate([cost.astype(dt), f3, mv, mono4], axis=-1)
-        inv_depth, prob4 = self.match(x, mx.array(inv))
-        del x, cost, mono4
+        x = mx.concatenate([cost.astype(dt), f3, mv, mono_l], axis=-1)
+        inv_depth, prob_l = self.match(x, mx.array(inv))
+        del x, cost, mono_l
 
         img = images.transpose(0, 2, 3, 1).astype(dt)
         lo_, hi_ = (mx.array(a.astype(np.float32)).reshape(v, 1, 1, 1) for a in (lo, hi))
@@ -714,7 +722,7 @@ class MlxDepthSplat:
             res = self.depth_up(mono_c, cnn, mv[s], inv_depth[s].astype(dt))
             full = sdh.bilinear(inv_depth[s], h, w, align=True) + res
             d = 1.0 / mx.clip(full, lo_[s], hi_[s])
-            p = mx.repeat(mx.repeat(prob4[s], 4, axis=1), 4, axis=2)
+            p = mx.repeat(mx.repeat(prob_l[s], low, axis=1), low, axis=2)
             feat = self.feature_up(mono_c, cnn, mv[s], None)
             raws.append(self.gaussians(img[s], d.astype(dt), p.astype(dt), feat).astype(f32))
             depths.append(d[..., 0])
@@ -728,7 +736,7 @@ class MlxDepthSplat:
     def __call__(
         self, images: mx.array, k_norm: np.ndarray, c2w: np.ndarray, near: np.ndarray, far: np.ndarray
     ) -> tuple[mx.array, mx.array, mx.array]:
-        """Views `[V, 3, H, W]` float32 in `[0, 1]` (H, W multiples of 16) and their cameras -> upstream's outputs.
+        """Views `[V, 3, H, W]` float32 in `[0, 1]` (H, W multiples of `4 * lowest`) and cameras -> upstream's outputs.
 
         `k_norm` `[V, 3, 3]` (intrinsics normalised by the image size), `c2w` `[V, 4, 4]`, `near`, `far` `[V]` (numpy):
         returns depth `[V, H, W]`, the match probability `[V, H, W]` and the raw Gaussian head output `[V, H, W, 37]`

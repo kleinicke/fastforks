@@ -1,7 +1,7 @@
 """Forward 3D Gaussian splatting rasteriser and exact point-cloud kNN for the feed-forward Gaussian families.
 
-`render` is the kernels twin of `fastforks.multiview.models.resplat.render.render` (upstream's
-`gsplat.rasterization(..., rasterize_mode="antialiased", eps2d=0.1, sh_degree=3, covars=...)`, forward only): the
+`render` is the kernels twin of `fastforks.multiview._render.render` (upstream's
+`gsplat.rasterization(..., sh_degree=3, covars=...)`, forward only): the
 projection and the tile compositing run in CUDA, the intersection sort and the per-tile offsets in torch. `knn` is the
 kernels twin of `resplat.net.point_transformer.knn_query` (exact, ties to the lower index).
 """
@@ -21,7 +21,7 @@ KNN_TILE = 256  # points per kNN tile = queries per block, KNN_TILE in gsraster.
 
 # p: pointer, i: int32, l: int64, f: float32 (must match the extern "C" kernels in gsraster.cu)
 SIGNATURES = {
-    "gsr_project": "ppppppp" + "ppppppp" + "iiiiff",
+    "gsr_project": "ppppppp" + "ppppppp" + "iiiiffff",
     "gsr_isect": "ppppp" + "iiii",
     "gsr_rasterize": "ppppppp" + "liiii",
     "gsr_knn8": "ppp" + "i",
@@ -34,6 +34,7 @@ load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 def render(  # noqa: PLR0913, PLR0917 - the renderer's signature
     mod: CubinModule, means: torch.Tensor, covariances: torch.Tensor, opacities: torch.Tensor, harmonics: torch.Tensor,
     c2w: torch.Tensor, k_norm: torch.Tensor, h: int, w: int, near: float, far: float,
+    blur: float, floor: float,
 ) -> torch.Tensor:  # fmt: skip
     """Render the views `[V, 3, h, w]` (fp32) of the Gaussians with the `gsraster` module `mod` (see `load`).
 
@@ -65,7 +66,7 @@ def render(  # noqa: PLR0913, PLR0917 - the renderer's signature
     cnt = torch.empty(nv, dtype=torch.int32, device=dev)
     mod.launch(
         "gsr_project", *linear(nv), means, cov, opac, sh, w2c, k, campos, m2d, conic, opac_o, color, depth, bbox,
-        cnt, n, v, h, w, near, far,
+        cnt, n, v, h, w, near, far, blur, floor,
     )  # fmt: skip
     off = torch.cumsum(cnt, 0, dtype=torch.int64)
     total = int(off[-1])

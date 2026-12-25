@@ -19,7 +19,7 @@ licence_notes = [
 ]
 
 [output]
-kind = "metric"  # in the units of the given cam_to_world and depth_range (the network is not scale invariant: RealEstate10K / DL3DV scene scale)
+kind = "metric"  # in the units of the given cam_to_world and depth_range (scaled internally: the farthest camera 1.6 units from the middle one; the network is not scale invariant)
 
 [upstream]
 repo = "https://github.com/cvg/resplat"

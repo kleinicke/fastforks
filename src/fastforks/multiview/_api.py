@@ -664,6 +664,7 @@ class MultiViewModel(core.Model):
         if "gaussians" not in self.variant.outputs:
             msg = f"{self.variant.ref}: runner returned gaussians; card outputs are {list(self.variant.outputs)}"
             raise CardError(msg)
+        g = replace(g, antialiased=self._runner.antialiased)
         if origin is None:
             return g
         if isinstance(g.means, np.ndarray):

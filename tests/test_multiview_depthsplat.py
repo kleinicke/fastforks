@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import math
 import types
 
@@ -31,17 +32,26 @@ def _rotations(n: int, seed: int = 0) -> torch.Tensor:
     return q * torch.linalg.det(q).sign()[:, None, None]
 
 
+def _params(ref: str) -> model.Params:
+    card, variant = registry.cards("multiview")[ref]
+    return model.Params(**{**card.options, **variant.params})
+
+
 def test_card() -> None:
     card, variant = registry.cards("multiview")["depthsplat-small-re10k"]
     assert "gaussians" in variant.outputs
     assert card.licence.weights == "MIT"
-    assert card.options["long_side"] == 256
+    assert card.options["long_side"] == 0
 
 
 def test_network_size() -> None:
-    assert model.network_size(120, 160, 256) == (192, 256)
-    assert model.network_size(256, 256, 256) == (256, 256)
-    assert model.network_size(4, 1000, 256) == (16, 256)
+    p = _params("depthsplat-small-re10k")
+    assert model.network_size(120, 160, p) == (192, 256)
+    assert model.network_size(256, 256, p) == (256, 256)
+    assert model.network_size(4, 1000, p) == (16, 256)
+    p = _params("depthsplat-small-dl3dv")
+    assert model.network_size(448, 768, p) == (448, 768)
+    assert model.network_size(270, 480, dataclasses.replace(p, long_side=512)) == (288, 512)
 
 
 def test_sh_rotation_is_a_representation() -> None:
@@ -94,7 +104,7 @@ def test_gaussians_fields() -> None:
     c2w = torch.eye(4).repeat(v, 1, 1)
     c2w[:, :3, :3] = _rotations(v).float()
     depth = torch.full((v, h, w), 2.0)
-    out = model.gaussians(raw, depth, torch.rand(v, 3, h, w), k, c2w)
+    out = model.gaussians(raw, depth, torch.rand(v, 3, h, w), k, c2w, 3.0)
     g = pop_gaussians(out)
     assert g is not None
     assert len(g) == v * h * w
@@ -112,7 +122,7 @@ def test_sh_mask(deg: int) -> None:
     raw = torch.zeros(1, model.RAW_DIM, 1, 1)
     raw[0, 10 + deg**2] = 1.0  # red, first coefficient of degree `deg`
     k = model.normalized_intrinsics(torch.tensor([[[1.0, 0, 0], [0, 1, 0], [0, 0, 1]]]), 1, 1)
-    out = model.gaussians(raw, torch.ones(1, 1, 1), torch.full((1, 3, 1, 1), 0.5), k, torch.eye(4)[None])
+    out = model.gaussians(raw, torch.ones(1, 1, 1), torch.full((1, 3, 1, 1), 0.5), k, torch.eye(4)[None], 3.0)
     assert out["gaussians/harmonics"][0, 0, deg**2].item() == pytest.approx(0.1 * 0.25**deg)
     assert math.isclose(out["gaussians/harmonics"][0, 0, 0].item(), 0.0, abs_tol=1e-7)
 
@@ -132,9 +142,11 @@ class _StubNet(torch.nn.Module):
 
 
 def test_scene_scale_normalised() -> None:
-    """The scene is scaled to near = `NEAR`: scaling cameras and depth range scales depth, centres and scales."""
+    """The scene is scaled to near = `Params.near`: scaling cameras and depth range scales depth, centres and scales."""
     runner = object.__new__(model.Portable)
-    runner.ctx = types.SimpleNamespace(params=types.SimpleNamespace(long_side=16), device=torch.device("cpu"))
+    runner.ctx = types.SimpleNamespace(
+        params=dataclasses.replace(_params("depthsplat-small-re10k"), long_side=16), device=torch.device("cpu")
+    )
     runner.net, runner.half = _StubNet(), False
     imgs = torch.rand(2, 3, 16, 16, generator=torch.Generator().manual_seed(0))
     k = torch.tensor([[20.0, 0, 7.5], [0, 20, 7.5], [0, 0, 1]]).expand(2, 3, 3)

@@ -9,7 +9,15 @@ gpu_mean = 0.0035
 gpu_p99 = 0.017
 gpu_extra = [["confidence", 0.014, 0.086], ["gaussians.harmonics", 0.025, 0.38], ["gaussians.means", 0.0014, 0.0092], ["gaussians.opacities", 0.0012, 0.0055], ["gaussians.rotations", 0.0022, 0.011], ["gaussians.scales", 0.0053, 0.036]]
 
+[refs."depthsplat-small-dl3dv@1"]
+sha256 = "bc0cec9e4d6866e96c73ae6a59c68f811a6cd3254afada695889b258cfe5ec6b"
+upstream = "https://github.com/cvg/depthsplat@2dad25a7b9ba7c5537aba08463ef88d8511a06be"
+settings = "CPU float32, synth scene (4 views) at 120x160 -> network 192x256, torch 2.14.1+cu130"
+options = [["long_side", 256]]  # the file holds every Gaussian
+# Own limits (1.5x the measured float16 error; GPU float32 matches the file): its median harmonics are 3x smaller
+gpu_extra = [["confidence", 0.014, 0.086], ["gaussians.harmonics", 0.16, 2.9], ["gaussians.means", 0.0014, 0.0092], ["gaussians.opacities", 0.0039, 0.017], ["gaussians.rotations", 0.0027, 0.012], ["gaussians.scales", 0.0069, 0.067]]
+
 [refs."depthsplat-small-re10k@1"]
-sha256 = "154a24dffe30ce49bd0ba64ee30a0ccd353ba4b47a4ef6d7d4b4f311f4a47631"
+sha256 = "71efa32b00c02f054f0397fc6ec0d5baf465218d7013d37c6c9f45bf2a79ad56"
 upstream = "https://github.com/cvg/depthsplat@2dad25a7b9ba7c5537aba08463ef88d8511a06be"
 settings = "CPU float32, synth scene (4 views) at 120x160 -> network 192x256, torch 2.14.1+cu130"

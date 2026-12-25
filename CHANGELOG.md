@@ -117,6 +117,17 @@
 - CoTracker3 in portable mode frees its GPU memory when the model is deleted, not at the next garbage collection.
 - `mediapipe-hand-landmarker` also returns each hand's 3D keypoints in metres (`keypoints_3d`) and the probability
   that it is a right hand (`right_hand`), in a `HandPoseResult`.
+- `result.gaussians.render(...)` draws the Gaussians of a scene from any camera (RTX 5060 Ti: 1 to 2 ms per view
+  for 0.1 to 0.5 million Gaussians, 23 ms for 2.8 million; plain PyTorch, much slower, without kernels). It uses the blur each model was trained with, which matters: held-out views
+  of RealEstate10K lose 2 to 6 dB with the other one.
+- DepthSplat: the nearest depth is the authors' 0.5 instead of 1, so scenes have the scale it was trained at. Depth error on
+  five DTU scans 0.098 -> 0.029, held-out views of RealEstate10K 17.0 -> 19.3 dB. New: `depthsplat-small-dl3dv`,
+  trained on general scenes at 448 x 768.
+- ReSplat scales each scene to the camera distances it was trained at, whatever its unit: depth error on five DTU scans
+  (in millimetres) 0.423 -> 0.030 for `resplat-small-dl3dv`, 0.140 -> 0.025 for `resplat-base-re10k`.
+- New models: `florence-2-large`, `florence-2-base-ft` and `florence-2-large-ft`; `eva02_base_patch14_448` (89.0 %
+  ImageNet top-1); `freepik-nsfw-eva02-base`, which finds 75 % of the explicit images of UnsafeBench where
+  `falconsai-nsfw-vit` finds 41 %, at the same precision.
 - Removed the 0.1.1 names that warned until 2026-12-15:
   - `load(model, options={...})`: pass options as keywords, `load(model, iters=16)`; `load(..., labels=)` is
     `class_names=`.

@@ -1,6 +1,6 @@
 schema = 2
 name = "DepthSplat"
-summary = "DepthSplat (Xu et al. 2025): feed-forward 3D Gaussian splatting and depth from posed, calibrated images. A multi-view cost volume (UniMatch transformer, 2D U-Net) fused with a monocular DINOv2 ViT-S predicts every view's depth; a DPT feature upsampler and a Gaussian head predict one Gaussian per pixel (opacity, scale, rotation, degree-2 SH) in the given world frame (`result.gaussians`, `.save(\"scene.ply\")`). Forward pass only: no renderer."
+summary = "DepthSplat (Xu et al. 2025): feed-forward 3D Gaussian splatting and depth from posed, calibrated images. A multi-view cost volume (UniMatch transformer, 2D U-Net) fused with a monocular DINOv2 ViT-S predicts every view's depth; a DPT feature upsampler and a Gaussian head predict one Gaussian per pixel (opacity, scale, rotation, degree-2 SH) in the given world frame (`result.gaussians`, `.save(\"scene.ply\")`)."
 tier = "experimental"
 uses = ["cspnext", "cuda_graphs", "depth_anything_v2", "group_norm", "instance_norm", "mlx_flow", "mlx_port", "mlx_resize", "mlx_vit", "mlx_wrap", "sine_position"]  # shared modules imported directly by this family (DINOv2)
 outputs = ["depth", "confidence", "gaussians"]  # confidence: largest match probability over the depth candidates; gaussians: MultiViewResult.gaussians (not a map)
@@ -9,11 +9,11 @@ limitations = [
 ]
 
 licence_notes = [
-  "Only the Small RealEstate10K checkpoint is shipped: MIT code and weights, its monocular branch initialised from Depth Anything V2 Small (Apache-2.0). The Base / Large checkpoints build on Depth Anything V2 Base / Large (CC-BY-NC-4.0) and are not offered.",
+  "Only Small checkpoints are shipped: MIT code and weights, their monocular branch initialised from Depth Anything V2 Small (Apache-2.0). The Base / Large checkpoints build on Depth Anything V2 Base / Large (CC-BY-NC-4.0) and are not offered.",
 ]
 
 [output]
-kind = "metric"  # in the units of the given cam_to_world and depth_range (scaled internally to near = 1, the training bounds; the network is not scale invariant)
+kind = "metric"  # in the units of the given cam_to_world and depth_range (scaled internally to near = 0.5, the training bounds; the network is not scale invariant)
 
 [upstream]
 repo = "https://github.com/cvg/depthsplat"
@@ -28,11 +28,11 @@ training_note = "RealEstate10K (YouTube videos, camera poses from ORB-SLAM; rese
 evidence = "https://github.com/cvg/depthsplat/blob/2dad25a7b9ba7c5537aba08463ef88d8511a06be/LICENSE and https://github.com/cvg/depthsplat/blob/2dad25a7b9ba7c5537aba08463ef88d8511a06be/MODEL_ZOO.md and https://huggingface.co/haofeixu/depthsplat/tree/ed5116c11f7932fff3714989e2b65716730f6f87"
 
 [io]
-input = "0-1"  # the runner resizes (long side long_side, multiples of 16, bicubic antialiased; upstream: 256 x 256 crops)
+input = "0-1"  # the runner resizes (long side long_side, bicubic antialiased; upstream: crops of the training size)
 pad = "none"
 
 [options]
-long_side = { default = 256, min = 16 }  # network long side (the checkpoint was trained at 256 x 256)
+long_side = { default = 0, min = 0, zero = "the size the checkpoint was trained at" }  # network long side (256, or 768 of 448 x 768)
 cuda_graphs = { default = true, effect = "speed" }  # kernels: replay the whole forward from a CUDA graph per input shape (false: eager, no graph pool)
 
 [modes.portable]
@@ -52,4 +52,12 @@ venue = "CVPR 2025"
 [[variants]]
 id = "depthsplat-small-re10k"
 revision = 1
+params = { lowest = 4, scale_max = 3.0, near = 0.5, train_side = 256 }
 weights = [{ name = "depthsplat-gs-small-re10k-256x256-view2-cfeab6b1.pth", size = 153661476, sha256 = "cfeab6b10077ad9bd4097b82b029737221bfbbbd3b4dfca5fc0feaf860276506", url = "https://huggingface.co/haofeixu/depthsplat/resolve/ed5116c11f7932fff3714989e2b65716730f6f87/depthsplat-gs-small-re10k-256x256-view2-cfeab6b1.pth", fp16 = { name = "depthsplat-small-re10k-fp16.safetensors", size = 78012366, sha256 = "72e3330ab159f98a068522d82a656853decda0fe99c752946b231af77140fdc1", url = "https://huggingface.co/fastforks/depthsplat-small-re10k-fp16/resolve/a1dee53530ec6967a4bab33e5dcc32b9114cc668/depthsplat-small-re10k-fp16.safetensors" } }]
+
+[[variants]]
+id = "depthsplat-small-dl3dv"
+revision = 1
+params = { lowest = 8, scale_max = 0.1, near = 0.5, train_side = 768 }
+licence = { training_data = ["realestate10k", "dl3dv"], training_note = "RealEstate10K (research use per its release) and DL3DV-10K (non-commercial research licence), from a UniMatch depth / Depth Anything V2 Small initialisation." }
+weights = [{ name = "depthsplat-gs-small-re10kdl3dv-448x768-randview4-10-c08188db.pth", size = 153902312, sha256 = "c08188dbe559a4febd87b283ae85ea00c0888c50a177f1afe62d76f8cc4a6a32", url = "https://huggingface.co/haofeixu/depthsplat/resolve/ed5116c11f7932fff3714989e2b65716730f6f87/depthsplat-gs-small-re10kdl3dv-448x768-randview4-10-c08188db.pth" }]

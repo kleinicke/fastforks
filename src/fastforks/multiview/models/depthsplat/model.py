@@ -6,12 +6,12 @@ volume (128 inverse-depth candidates between `1 / far` and `1 / near`; with more
 nearest cameras, as upstream `local_mv_match = 2`), the DPT feature upsampler and the Gaussian head predict one Gaussian
 per pixel, and `GaussianAdapter` turns them into world-space Gaussians.
 
-Images are resized to the network size (long side `long_side`, both sides multiples of 16, bicubic antialiased;
-upstream: 256 x 256 Lanczos crops); the intrinsics are normalised by the input size (upstream's convention, pixel
+Images are resized to the network size (long side `long_side`, bicubic antialiased; upstream: Lanczos
+crops of the training size); the intrinsics are normalised by the input size (upstream's convention, pixel
 centres at `(i + 0.5) / W`), which makes them independent of the resize. Depth and confidence (upstream's match
 probability: the largest softmax weight over the depth candidates) are resized back (bilinear). The Gaussians stay at
 the network resolution. The network is not scale invariant (its depth residual is added in inverse scene units), so
-the scene is scaled to near = `NEAR` (upstream's re10k bounds) and depth, centres and scales are scaled back; upstream
+the scene is scaled to near = `Params.near` and depth, centres and scales are scaled back; upstream
 takes the scene as given (its DTU protocol divides millimetres by 200). Upstream exports the camera-frame rotations and
 the world covariance; here the rotations are rotated into the world frame (`R_c2w q`, `w x y z`, `w >= 0`), so scales +
 rotations give upstream's covariance. The spherical harmonics are rotated as upstream (`e3nn`'s Wigner D matrices of
@@ -62,7 +62,7 @@ from .net.dpt_head import DPTHead
 from .net.matching import projected_grid, projected_rays, reference_cost_volume
 from .net.mv_transformer import MultiViewFeatureTransformer, TransformerLayer, generate_shift_window_attn_mask
 from .net.mv_unimatch import MultiViewUniMatch
-from .params import C0, NEAR, NEIGHBOURS, RAW_DIM, SH, SH_DEGREE, Params, network_size
+from .params import C0, NEIGHBOURS, RAW_DIM, SH, SH_DEGREE, Params, network_size
 
 if TYPE_CHECKING:
     import contextlib
@@ -77,14 +77,14 @@ class Net(nn.Module):
 
     half_gaussian_inputs: bool = False
 
-    def __init__(self) -> None:  # noqa: D107
+    def __init__(self, lowest: int) -> None:  # noqa: D107
         super().__init__()
         self.depth_predictor = MultiViewUniMatch(
-            num_scales=1, upsample_factor=4, lowest_feature_resolution=4, vit_type="vits", unet_channels=128
+            num_scales=1, upsample_factor=lowest, lowest_feature_resolution=lowest, vit_type="vits", unet_channels=128
         )
         self.feature_upsampler = DPTHead(
-            in_channels=384, features=64, out_channels=[48, 96, 192, 384], downsample_factor=4, return_feature=True,
-            num_scales=1,
+            in_channels=384, features=64, out_channels=[48, 96, 192, 384], downsample_factor=lowest,
+            return_feature=True, num_scales=1,
         )  # fmt: skip
         self.gaussian_regressor = nn.Sequential(nn.Conv2d(69, 64, 3, 1, 1), nn.GELU(), nn.Conv2d(64, 64, 3, 1, 1))
         self.gaussian_head = nn.Sequential(
@@ -140,7 +140,7 @@ class Net(nn.Module):
 
 def _net(ctx: Context) -> Net:
     sd = {k.removeprefix("encoder."): v for k, v in ctx.state_dict(key="state_dict").items()}
-    net = Net()
+    net = Net(ctx.params.lowest)
     net.load_state_dict(sd, strict=True)
     return net.eval().requires_grad_(requires_grad=False).to(ctx.device)
 
@@ -185,8 +185,13 @@ def sh_rotation(r: torch.Tensor) -> torch.Tensor:
     return d
 
 
-def gaussians(
-    raw: torch.Tensor, depth: torch.Tensor, images: torch.Tensor, k_norm: torch.Tensor, c2w: torch.Tensor
+def gaussians(  # noqa: PLR0913, PLR0917 - network outputs, cameras and one limit
+    raw: torch.Tensor,
+    depth: torch.Tensor,
+    images: torch.Tensor,
+    k_norm: torch.Tensor,
+    c2w: torch.Tensor,
+    scale_max: float,
 ) -> dict[str, torch.Tensor]:
     """Upstream's Gaussian activations and `GaussianAdapter` (fp32) -> the `gaussians/*` fields, view-major.
 
@@ -196,6 +201,7 @@ def gaussians(
         images: `[V, 3, h, w]` network input in `[0, 1]` (the SH DC initialisation).
         k_norm: `[V, 3, 3]` normalised intrinsics.
         c2w: `[V, 4, 4]` camera-to-world.
+        scale_max: Upper limit of the scales.
     """
     v, _, h, w = raw.shape
     raw = raw.float().permute(0, 2, 3, 1).reshape(v, h * w, RAW_DIM)
@@ -220,7 +226,7 @@ def gaussians(
     harmonics = sh.reshape(v, h * w * 3, SH) @ sh_rotation(c2w64).float().mT
     return {
         "gaussians/means": means.reshape(-1, 3),
-        "gaussians/scales": F.softplus(scales - 4.0).clamp(1e-10, 3.0).reshape(-1, 3),
+        "gaussians/scales": F.softplus(scales - 4.0).clamp(1e-10, scale_max).reshape(-1, 3),
         "gaussians/rotations": q.reshape(-1, 4),
         "gaussians/harmonics": harmonics.reshape(-1, 3, SH),
         "gaussians/opacities": raw[..., 0].sigmoid().reshape(-1),
@@ -240,21 +246,22 @@ class _Common(Runner):
     def network(
         self, x: torch.Tensor, k: torch.Tensor, c2w: torch.Tensor, near: torch.Tensor, far: torch.Tensor
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-        """`Net.forward` on views `[V, 3, h, w]` (scene scaled to near = `NEAR`): depth, probability, raw output."""
+        """`Net.forward` on views `[V, 3, h, w]` (near = `Params.near`): depth, probability, raw output."""
         raise NotImplementedError
 
     def forward(
         self, images: torch.Tensor, intrinsics: torch.Tensor, cam_to_world: torch.Tensor, depth_range: torch.Tensor
     ) -> dict[str, torch.Tensor]:
         """The runner's inputs -> depth, confidence (input size) and the per-pixel Gaussians (network size)."""
+        p = self.ctx.params
         n, _, h0, w0 = images.shape
-        hn, wn = network_size(h0, w0, self.ctx.params.long_side)
+        hn, wn = network_size(h0, w0, p)
         x = images
         if (hn, wn) != (h0, w0):
             x = F.interpolate(images, (hn, wn), mode="bicubic", align_corners=False, antialias=True).clamp(0, 1)
         k = normalized_intrinsics(intrinsics, h0, w0)
         c2w = cam_to_world.float()
-        s = NEAR / depth_range[0].float()  # the network is not scale invariant: depth residuals in 1 / scene units
+        s = p.near / depth_range[0].float()  # the network is not scale invariant: depth residuals in 1 / scene units
         net_c2w = c2w.clone()
         net_c2w[:, :3, 3] *= s
         near, far = (depth_range[i].float().mul(s).expand(1, n) for i in (0, 1))
@@ -265,8 +272,8 @@ class _Common(Runner):
             return F.interpolate(t.float(), (h0, w0), mode="bilinear", align_corners=False)[:, 0]
 
         maps = {"depth": up(depth[:, None]), "confidence": up(prob)}
-        g = gaussians(raw, depth, x, k, c2w)
-        g["gaussians/scales"] = g["gaussians/scales"] / s  # upstream's clamp (`3.0`) acts in the scaled scene
+        g = gaussians(raw, depth, x, k, c2w, p.scale_max)
+        g["gaussians/scales"] = g["gaussians/scales"] / s  # upstream's clamp acts in the scaled scene
         return maps | g
 
     def __call__(

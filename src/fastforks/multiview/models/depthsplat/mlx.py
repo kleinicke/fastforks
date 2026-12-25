@@ -8,6 +8,7 @@ torch's by at most one float32 step).
 
 from __future__ import annotations
 
+import functools
 from typing import TYPE_CHECKING, ClassVar
 
 import numpy as np
@@ -17,7 +18,7 @@ from fastforks.multiview._mlx import upsample
 from fastforks.multiview._runner import Runner
 
 from .harmonics import degree2
-from .params import C0, NEAR, SH, SH_DEGREE, Params, network_size
+from .params import C0, SH, SH_DEGREE, Params, network_size
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -40,8 +41,8 @@ def sh_rotation(r: np.ndarray) -> np.ndarray:
     return _splat.block_diagonal([r, *_splat.wigner(r, _harmonics, _FIXED)], SH)
 
 
-def gaussians(
-    raw: np.ndarray, depth: np.ndarray, images: np.ndarray, k_norm: np.ndarray, c2w: np.ndarray
+def gaussians(  # noqa: PLR0913 - network outputs, cameras and one limit
+    raw: np.ndarray, depth: np.ndarray, images: np.ndarray, k_norm: np.ndarray, c2w: np.ndarray, *, scale_max: float
 ) -> dict[str, np.ndarray]:
     """`model.gaussians` in NumPy; `raw` is channels-last `[V, h, w, RAW_DIM]` float32."""
     v, h, w, c = raw.shape
@@ -49,7 +50,7 @@ def gaussians(
     xy = _splat.pixel_grid(h, w) + (_splat.sigmoid(raw[..., 1:3]) - np.float32(0.5)) / np.array((w, h), np.float32)
     scales, rot = raw[..., 3:6] - np.float32(4), raw[..., 6:10]
     softplus = np.log1p(np.exp(np.minimum(scales, np.float32(_SOFTPLUS_LINEAR))))
-    scales = np.clip(np.where(scales > _SOFTPLUS_LINEAR, scales, softplus), np.float32(1e-10), np.float32(3))
+    scales = np.clip(np.where(scales > _SOFTPLUS_LINEAR, scales, softplus), np.float32(1e-10), np.float32(scale_max))
     rot = rot / (np.sqrt((rot * rot).sum(-1, keepdims=True)) + np.float32(1e-8))  # x y z w, camera frame
     mask = np.array(
         [1.0] + [0.1 * 0.25**deg for deg in range(1, SH_DEGREE + 1) for _ in range(2 * deg + 1)], np.float32
@@ -90,7 +91,7 @@ class MlxPortable(Runner):
 
         from . import mlx_net  # noqa: PLC0415 - imports mlx
 
-        path = ctx.weights()[0]
+        p, path = ctx.params, ctx.weights()[0]
 
         def strip(sd: Mapping[str, Any]) -> dict[str, Any]:
             return {k.removeprefix("encoder."): v for k, v in sd.items()}
@@ -98,7 +99,7 @@ class MlxPortable(Runner):
         self.mlx = mlx_port.recorded(
             ctx,
             mlx_net.LAYOUT,
-            lambda sd: mlx_net.MlxDepthSplat(sd, ctx.dtype),
+            lambda sd: mlx_net.MlxDepthSplat(sd, ctx.dtype, p.lowest),
             real=lambda: strip(ctx.state_dict(key="state_dict")),
             skeleton=lambda: strip(mlx_port.header_skeleton(path)["state_dict"]),
             sources=mlx_net.SOURCES,
@@ -122,8 +123,9 @@ class MlxPortable(Runner):
         from fastforks._core.mlx import mx  # noqa: PLC0415 - imports mlx
         from fastforks.shared import mlx_resize  # noqa: PLC0415 - imports mlx
 
+        p = self.ctx.params
         n, _, h0, w0 = images.shape
-        net_hw = network_size(h0, w0, self.ctx.params.long_side)
+        net_hw = network_size(h0, w0, p)
         x = mx.array(images.astype(np.float32, copy=False))
         if net_hw != (h0, w0):
             x = mx.clip(mlx_resize.antialias_bicubic(x, net_hw), 0, 1)
@@ -131,7 +133,7 @@ class MlxPortable(Runner):
         k = _splat.normalized_intrinsics(intrinsics, h0, w0)
         c2w = cam_to_world.astype(np.float32)
         limits = depth_range.astype(np.float32)
-        s = np.float32(NEAR) / limits[0]  # the network is not scale invariant: depth residuals in 1 / scene units
+        s = np.float32(p.near) / limits[0]  # the network is not scale invariant: depth residuals in 1 / scene units
         net_c2w = c2w.copy()
         net_c2w[:, :3, 3] *= s
         near, far = (np.full(n, limits[i] * s, np.float32) for i in (0, 1))
@@ -141,8 +143,15 @@ class MlxPortable(Runner):
         depth = np.array(depth.astype(mx.float32)) / s
         prob = upsample(prob.astype(mx.float32)[:, None], (h0, w0))[:, 0]
         full = upsample(mx.array(depth[:, None]), (h0, w0))[:, 0]
-        g = _splat.per_view(gaussians, np.array(raw.astype(mx.float32)), depth, resized, k, c2w)
-        g["gaussians/scales"] = g["gaussians/scales"] / s  # upstream's clamp (`3.0`) acts in the scaled scene
+        g = _splat.per_view(
+            functools.partial(gaussians, scale_max=p.scale_max),
+            np.array(raw.astype(mx.float32)),
+            depth,
+            resized,
+            k,
+            c2w,
+        )
+        g["gaussians/scales"] = g["gaussians/scales"] / s  # upstream's clamp acts in the scaled scene
         return {"depth": full, "confidence": prob} | g
 
 

@@ -1,18 +1,18 @@
 """DepthSplat golden from the reference implementation.
 
-Reference: upstream cvg/depthsplat (`REF_COMMIT`), CPU float32, `EncoderDepthSplat.forward` (eval, the released
-`depthsplat-gs-small-re10k-256x256-view2` config: `config/model/encoder/depthsplat.yaml`) on the 4 views of the
-`tests/synth.py` scene, with the runner's pre- and post-processing: images resized to long side `LONG_SIDE` (multiples
-of 16, bicubic antialiased, clamped), intrinsics normalised by the input size (pixel centres at `(i + 0.5) / W`), near /
-far from the scene's depth range, the scene scaled to near = 1 (translations, near, far; depth, centres and scales
-scaled back), depth and confidence (the largest match probability, as upstream's Gaussian head input) resized back
-(bilinear). Upstream's ViT-S comes from `torch.hub.load("facebookresearch/dinov2", ...)`; here the
-same hub code from a local copy (`DINOV2_HUB`, `pretrained=False`: the checkpoint holds the weights).
+Reference: upstream cvg/depthsplat (`REF_COMMIT`), CPU float32, `EncoderDepthSplat.forward` (eval, the released configs:
+`config/model/encoder/depthsplat.yaml` with the card's `params`) on the 4 views of the `tests/synth.py` scene, with the
+runner's pre- and post-processing: images resized to the network size (bicubic antialiased, clamped), intrinsics
+normalised by the input size (pixel centres at `(i + 0.5) / W`), near / far from the scene's depth range, the scene
+scaled to near = `params.near` (translations, near, far; depth, centres and scales scaled back), depth and confidence
+(the largest match probability, as upstream's Gaussian head input) resized back (bilinear). Upstream's ViT-S comes from
+`torch.hub.load("facebookresearch/dinov2", ...)`; here the same hub code from a local copy (`DINOV2_HUB`,
+`pretrained=False`: the checkpoint holds the weights).
 
 Upstream returns world covariances and the camera-frame rotations (`visualization_dump`); the golden rotations are
 `q(R_c2w) q_cam` (`w x y z`, `w >= 0`) from Shepperd's method in float64, checked here against upstream's covariance.
 
-    FASTFORKS_GOLDEN_PATH=... python -I tools/golden/depthsplat.py DEPTHSPLAT_CHECKOUT CKPT DINOV2_HUB EXTRA_SITE
+    FASTFORKS_GOLDEN_PATH=... python -I tools/golden/depthsplat.py DEPTHSPLAT_CHECKOUT DINOV2_HUB EXTRA_SITE
 
 `EXTRA_SITE`: a directory with `einops`, `jaxtyping` and `e3nn` (upstream imports them), e.g. a `uv pip install
 --target`.
@@ -32,18 +32,20 @@ import torch
 import torch.nn.functional as F
 from _common import reference_tree, write
 
+from fastforks._core import registry
+from fastforks.multiview.models.depthsplat.params import Params, network_size
 from synth import scene
 
 UPSTREAM = "https://github.com/cvg/depthsplat"
 REF_COMMIT = "2dad25a7b9ba7c5537aba08463ef88d8511a06be"
-LONG_SIDE = 256
+LONG_SIDE = 256  # the goldens' `options`: the files hold every Gaussian
 PACKAGES = (
     "src", "src.model", "src.model.encoder", "src.model.encoder.common", "src.model.encoder.unimatch",
     "src.model.encoder.visualization", "src.geometry", "src.misc", "src.dataset", "src.dataset.shims",
 )  # fmt: skip
 
 
-def network(repo: Path, ckpt: Path, hub: Path) -> torch.nn.Module:
+def network(repo: Path, ckpt: Path, hub: Path, p: Params) -> torch.nn.Module:
     """`EncoderDepthSplat` with the released config from the checkout at `REF_COMMIT`, CPU float32, eval."""
     tree = reference_tree(repo, REF_COMMIT)
     for name in PACKAGES:  # empty parents: `src.model.encoder` / `src.dataset` pull in training code and datasets
@@ -60,11 +62,11 @@ def network(repo: Path, ckpt: Path, hub: Path) -> torch.nn.Module:
     cfg = EncoderDepthSplatCfg(
         name="depthsplat", d_feature=128, num_depth_candidates=128, num_surfaces=1,
         visualizer=EncoderVisualizerDepthSplatCfg(num_samples=8, min_resolution=256, export_ply=False),
-        gaussian_adapter=GaussianAdapterCfg(gaussian_scale_min=1e-10, gaussian_scale_max=3.0, sh_degree=2),
+        gaussian_adapter=GaussianAdapterCfg(gaussian_scale_min=1e-10, gaussian_scale_max=p.scale_max, sh_degree=2),
         gaussians_per_pixel=1, unimatch_weights_path=None, downscale_factor=4, shim_patch_size=4,
         multiview_trans_attn_split=2, costvolume_unet_feat_dim=128, costvolume_unet_channel_mult=[1, 1, 1],
         costvolume_unet_attn_res=[], depth_unet_feat_dim=64, depth_unet_attn_res=[], depth_unet_channel_mult=[1, 1, 1],
-        num_scales=1, upsample_factor=4, lowest_feature_resolution=4, depth_unet_channels=128,
+        num_scales=1, upsample_factor=p.lowest, lowest_feature_resolution=p.lowest, depth_unet_channels=128,
         grid_sample_disable_cudnn=False, large_gaussian_head=False, color_large_unet=False, init_sh_input_img=True,
         feature_upsampler_channels=64, gaussian_regressor_channels=64, supervise_intermediate_depth=True,
         return_depth=True, train_depth_only=False, monodepth_vit_type="vits", local_mv_match=2,
@@ -116,7 +118,7 @@ def hamilton(a: np.ndarray, b: np.ndarray) -> np.ndarray:
 
 
 def infer(
-    enc: torch.nn.Module, img: torch.Tensor, cameras: tuple[torch.Tensor, torch.Tensor, float, float], long_side: int
+    enc: torch.nn.Module, img: torch.Tensor, cameras: tuple[torch.Tensor, torch.Tensor, float, float], p: Params
 ) -> tuple[dict, dict, torch.Tensor, int, int]:
     """Upstream forward (b = 1) on `img` `[V, 3, H, W]` (0-1) with the runner's resizing and normalisation.
 
@@ -125,13 +127,12 @@ def infer(
     size.
     """
     k, c2w, near, far = cameras
-    s = 1.0 / near  # the runner's scene scale (near = 1)
+    s = p.near / near  # the runner's scene scale
     c2w = c2w.clone()
     c2w[:, :3, 3] *= s
     near, far = near * s, far * s
     v, _, h0, w0 = img.shape
-    f = long_side / max(h0, w0)
-    h, w = (max(16, round(x * f / 16) * 16) for x in (h0, w0))
+    h, w = network_size(h0, w0, p)
     x = F.interpolate(img, (h, w), mode="bicubic", align_corners=False, antialias=True).clamp(0, 1)
     k = k.cpu().double().clone()  # float64 on the CPU (MPS has none); back to the device as float32 below
     k[:, :2, 2] += 0.5
@@ -163,13 +164,13 @@ def infer(
     return out, dump, prob, h, w
 
 
-def predict(enc: torch.nn.Module, s: dict[str, np.ndarray], long_side: int) -> dict[str, np.ndarray]:
+def predict(enc: torch.nn.Module, s: dict[str, np.ndarray], p: Params) -> dict[str, np.ndarray]:
     """Upstream forward (b = 1) on the scene `s` with the runner's pre/post-processing."""
     img = torch.from_numpy(s["images"]).permute(0, 3, 1, 2).float() / 255
     h0, w0 = img.shape[2:]
     c2w = torch.from_numpy(s["cam_to_world"]).float()
     near, far = (float(s["depth_range"][i]) for i in (0, 1))
-    out, dump, prob, h, w = infer(enc, img, (torch.from_numpy(s["intrinsics"]), c2w, near, far), long_side)
+    out, dump, prob, h, w = infer(enc, img, (torch.from_numpy(s["intrinsics"]), c2w, near, far), p)
     g = out["gaussians"]
     depth = out["depths"][0]  # [V, h, w]
 
@@ -203,14 +204,22 @@ def predict(enc: torch.nn.Module, s: dict[str, np.ndarray], long_side: int) -> d
 
 
 def main() -> None:
-    sys.path.append(sys.argv[4])
-    enc = network(Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]))
+    sys.path.append(sys.argv[3])
     s = scene()
-    maps = predict(enc, s, LONG_SIDE)
+    card = registry.cards("multiview")["depthsplat-small-re10k"][0]
+    for variant in card.variants:
+        p = Params(long_side=LONG_SIDE, cuda_graphs=False, **variant.params)
+        (ckpt,) = registry.weights(card, variant)
+        golden(network(Path(sys.argv[1]), Path(ckpt), Path(sys.argv[2]), p), s, p, variant.ref)
+
+
+def golden(enc: torch.nn.Module, s: dict[str, np.ndarray], p: Params, ref: str) -> None:
+    """Write the golden of the variant `ref`."""
+    maps = predict(enc, s, p)
     h0, w0 = s["images"].shape[1:3]
-    h, w = (max(16, round(x * LONG_SIDE / max(h0, w0) / 16) * 16) for x in (h0, w0))
+    h, w = network_size(h0, w0, p)
     write(
-        "depthsplat-small-re10k@1",
+        ref,
         {k: np.asarray(v, np.float32) for k, v in maps.items()},
         family="depthsplat",
         upstream=f"{UPSTREAM}@{REF_COMMIT}",

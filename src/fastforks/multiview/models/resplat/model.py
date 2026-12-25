@@ -5,7 +5,7 @@ Upstream `EncoderReSplat.forward` + `forward_update` at eval (b = 1, all views a
 DepthSplat, with log-depth candidates) predicts every view's depth; DINOv2, CNN and cost-volume features at the latent
 resolution (`latent` x downsampled) feed a CNN regressor and a kNN point transformer with multi-view attention over
 the unprojected latent points, whose head predicts `gaussians_per_point` Gaussians per latent pixel (SH degree 3).
-`iters` recurrent steps then render the input views (`render.py`, upstream's gsplat call), compare ResNet-18
+`iters` recurrent steps then render the input views (`multiview/_render.py`, upstream's gsplat call), compare ResNet-18
 features and colours of render and input, and a second kNN point transformer updates every Gaussian.
 
 Images are resized to the network size (long side `long_side`, default the training size, both sides multiples of
@@ -19,7 +19,7 @@ upstream's training bounds (`near`, `far`); the network is not scale invariant (
 fp16 and kernels: fp16 weights under autocast (upstream evaluates under bf16 autocast); Gaussian activations, the
 renderer and the refinement bookkeeping run in fp32. kernels adds the fast DINOv2 (flash attention,
 fused GEMMs), fused convs, and `gsraster`'s CUDA rasteriser and exact kNN in place of
-`render.py` and the pooled torch kNN. portable_mlx (`mlx.py`) runs the whole network by hand in MLX
+`_render.py` and the pooled torch kNN. portable_mlx (`mlx.py`) runs the whole network by hand in MLX
 (`mlx_net.py`: the encoder, `net/mlx_refine.py`: the refinement with Metal kernels) on NumPy arrays, without torch.
 """
 
@@ -39,6 +39,7 @@ from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
 from fastforks._optimize.conv_ops import linear
 from fastforks.kernels import cudnn_hacc, knn_attention, vit_gemm
+from fastforks.multiview._render import ANTIALIASED, quaternion_matrix, render, sh_basis
 from fastforks.multiview._runner import Forward, Runner, f64, invert, matrix_quaternion, quaternion_product
 from fastforks.multiview._weights import assign_inference_weights
 from fastforks.multiview.models.depthsplat.model import (
@@ -63,8 +64,7 @@ from .net.point_transformer import (
     knn_query,
 )
 from .net.resnet import ResNetFeatureWarpper
-from .params import SH, Params, network_size
-from .render import render, sh_basis
+from .params import SH, SPREAD, Params, network_size
 
 if TYPE_CHECKING:
     import contextlib
@@ -94,18 +94,6 @@ def _feature_channels(p: Params) -> int:
     if p.latent == 8:
         return c + 128 + 64 + 96 + 128
     raise NotImplementedError(p.latent)
-
-
-def quaternion_matrix(q: torch.Tensor) -> torch.Tensor:
-    """Upstream `quaternion_to_matrix`: `(x, y, z, w)` quaternions `[..., 4]` -> rotations `[..., 3, 3]`."""
-    i, j, k, r = q.unbind(-1)
-    two_s = 2 / ((q * q).sum(-1) + 1e-8)
-    m = (
-        1 - two_s * (j * j + k * k), two_s * (i * j - k * r), two_s * (i * k + j * r),
-        two_s * (i * j + k * r), 1 - two_s * (i * i + k * k), two_s * (j * k - i * r),
-        two_s * (i * k - j * r), two_s * (j * k + i * r), 1 - two_s * (i * i + j * j),
-    )  # fmt: skip
-    return torch.stack(m, -1).unflatten(-1, (3, 3))
 
 
 def covariance(scales: torch.Tensor, rot: torch.Tensor, r_c2w: torch.Tensor) -> torch.Tensor:
@@ -289,7 +277,7 @@ class Net(nn.Module):
         cov = covariance(g["scales"], rot, c2w[:, :3, :3].float()).flatten(0, 1)
         return self.render(
             g["means"].flatten(0, 1), cov, g["opacities"].flatten(), g["harmonics"].flatten(0, 1), c2w, k, *size, near,
-            far,
+            far, *ANTIALIASED,
         )  # fmt: skip
 
     def _features(self, x: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
@@ -433,6 +421,7 @@ class _Common(Runner):
     intrinsics = "required"
     cam_to_world = "required"
     depth_range = "optional"
+    antialiased = True
     per_view = True
     min_views = 2
     batch = None
@@ -468,23 +457,27 @@ class _Common(Runner):
         # on MPS (no float64) composed on the host: its rounding moves camera centres and flips near-equal neighbours
         host = cam_to_world.cpu().double() if c2w.device.type == "mps" else c2w
         net_c2w = (invert(host[n // 2])[None] @ host).float().to(c2w.device)  # upstream pose_align_middle_view
-        near, far = (p.near, p.far) if depth_range is None else (float(depth_range[0]), float(depth_range[1]))
+        # the network is not scale invariant: cameras in millimetres gave wrong depth
+        spread = net_c2w[:, :3, 3].norm(dim=-1).max()
+        s = torch.where(spread > 0, SPREAD / spread, 1.0)
+        net_c2w[:, :3, 3] *= s
+        near, far = (p.near, p.far) if depth_range is None else (depth_range.float() * s).tolist()
         depth, prob, g = self.network(x, k, net_c2w, near, far, p.iters)
 
         def up(t: torch.Tensor) -> torch.Tensor:
             return F.interpolate(t.float(), (h0, w0), mode="bilinear", align_corners=False)[:, 0]
 
         rm, tm = mid[:3, :3], mid[:3, 3]
-        means = (f64(g["means"]) @ rm.T + tm).float()
+        means = (f64(g["means"]) / s @ rm.T + tm).float()
         rot = g["rotations"] / (g["rotations"].norm(dim=-1, keepdim=True) + 1e-8)  # x y z w, camera frame
         q = quaternion_product(matrix_quaternion(c2w[:, :3, :3])[:, None], f64(rot.roll(1, -1)))
         q = (q * torch.where(q[..., :1] < 0, -1.0, 1.0)).float()
         harmonics = g["harmonics"] @ sh_rotation(rm).float()
         return {
-            "depth": up(depth[:, None]),
+            "depth": up(depth[:, None]) / s,
             "confidence": up(prob),
             "gaussians/means": means.reshape(-1, 3),
-            "gaussians/scales": g["scales"].reshape(-1, 3),
+            "gaussians/scales": g["scales"].reshape(-1, 3) / s,
             "gaussians/rotations": q.reshape(-1, 4),
             "gaussians/harmonics": harmonics.reshape(-1, 3, SH),
             "gaussians/opacities": g["opacities"].reshape(-1),

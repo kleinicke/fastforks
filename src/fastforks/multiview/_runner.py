@@ -90,6 +90,7 @@ class Runner(core.Runner):
         per_view: `True`: predicts every view; `False`: the reference view (`images[0]`) only.
         min_views: Fewest views per call.
         max_views: Most views per call (`None`: no limit).
+        antialiased: `Gaussians.antialiased` of the scenes it predicts.
     """
 
     intrinsics: ClassVar[Use] = "unused"
@@ -99,6 +100,7 @@ class Runner(core.Runner):
     per_view: ClassVar[bool] = True
     min_views: ClassVar[int] = 1
     max_views: ClassVar[int | None] = None
+    antialiased: ClassVar[bool] = False
 
     @classmethod
     def input_use(cls, params: Any) -> dict[str, Any]:  # noqa: ANN401, ARG003 - the family's `Params`
