@@ -99,6 +99,7 @@
 - DAT is 6 to 12 % faster and DAT x4 reserves 13 to 31 % less memory. Swin2SR x4 is 14 to 16 % faster up to 512x512 and 2 to 6 % above, SwinIR 3 to 10 % from 512x512 on (42 % less memory at 512x512), HAT 4 % on large images with 10 % less memory, Restormer 4 to 9 % with up to 15 % less memory, NAFNet 3 to 6 % from 512x512 on, BEN2 3 %.
 - New models: `realesr-animevideov3` for anime video and `realesr-general-wdn-x4v3`. `load("realesr-general-x4v3", denoise=0.5)` keeps more of the image's noise and texture, as the original's `-dn` (default 1, as before).
 - MoGe, Depth Anything V2, Depth Pro, UniK3D, LingBot-Depth, DINOv3, SAM and ViTMatte sum their patch embedding in float32 on GeForce cards: MoGe ViT-L's encoder has 22 to 42 % less rounding error.
+- `del model` frees the GPU memory at once. About a quarter of the families (mostly CNNs, also Cellpose-SAM) kept their weights there until Python's garbage collector happened to run.
 - Removed the 0.1.1 names that warned until 2026-12-15:
   - `load(model, options={...})`: pass options as keywords, `load(model, iters=16)`; `load(..., labels=)` is
     `class_names=`.
