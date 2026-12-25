@@ -60,7 +60,7 @@ Other labels: `wd-*-tagger-v3` (tags of drawings), `falconsai-nsfw-vit`, `pplcne
 | [`efficientnet_b4`](#efficientnet) | yes | 84.0 | 2.02, 5.5x | 118, 0.68x |
 | [`efficientnet_v2_s`](#efficientnetv2) | yes | 84.9 | 1.91, 6.3x | 132, 0.84x |
 | [`efficientvit_b2`](#efficientvit) | yes | 84.3 | 1.21, 8.8x | 142, 0.89x |
-| [`eva02_base_patch14_448`](#eva02) | yes | – | – | – |
+| [`eva02_base_patch14_448`](#eva02) | yes | 89.0 | – | – |
 | [`eva02_large_patch14_448`](#eva02) | yes | 90.5 | 14.1, 2.3x | 786, 0.61x |
 | [`falconsai-nsfw-vit`](#nsfw_vit) | yes | – | 1.43, 4.0x | 240, 1.1x |
 | [`fastvit_sa24`](#fastvit) | yes | 83.8 | 1.51, 4.7x (256x256) | 140, 0.99x |
@@ -1042,13 +1042,15 @@ Commercial use: yes.
 
 ### Measured
 
-fastforks: the model's own resize / crop on the GPU; original: the library's pretrained loader and its PIL eval transform. Original = the original code named under Details, same checkpoint and protocol.
+fastforks: the model's own resize / crop on the GPU; original: the library's pretrained loader and its PIL eval transform. All 211 Sexual-category images from the official test split (150 unsafe, 61 safe), from LAION-5B and Lexica. Apply each implementation's normal resize and use the checkpoint's default top-1 prediction. Balanced accuracy averages unsafe and safe recall. Original = the original code named under Details, same checkpoint and protocol.
 
 | variant | dataset | original fp32 | original fp16 | portable | portable fp32 | kernels | note |
 |---|---|---|---|---|---|---|---|
 | `eva02_large_patch14_448.mim_m38m_ft_in22k_in1k` | ImageNet-1k val, 5000 random images, top-1 / top-5 % | 90.62 / 99.10 | 90.62 / 99.10 | 90.46 / 99.08 | 90.46 / 99.08 | 90.50 / 99.08 |  |
+| `eva02_base_patch14_448.mim_in22k_ft_in22k_in1k` | ImageNet-1k val, 5000 random images, top-1 / top-5 % |  |  | 89.00 / 98.62 | 88.98 / 98.62 | 89.00 / 98.62 |  |
+| `freepik-nsfw-eva02-base` | UnsafeBench test (Sexual), balanced accuracy / accuracy / recall / precision / F1 % |  |  | 81.60 / 78.67 / 74.67 / 88.52 / 94.12 / 83.27 | 81.60 / 78.67 / 74.67 / 88.52 / 94.12 / 83.27 | 81.60 / 78.67 / 74.67 / 88.52 / 94.12 / 83.27 |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 939adfe8, 2026-11-06; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 7c91993, 2026-10-31; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 939adfe8, 2026-11-06.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 23df06f65 / 939adfe8, 2026-11-06 to 2026-12-25; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 23df06f65 / 7c91993, 2026-10-31 to 2026-12-25; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 23df06f65 / 939adfe8, 2026-11-06 to 2026-12-25.
 
 ### Parity
 

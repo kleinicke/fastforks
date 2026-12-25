@@ -515,6 +515,7 @@ def test_resplat_reference_respects_dataset_bounds(monkeypatch):
         REF_COMMIT="test",
         TRAIN_LONG_SIDE={"resplat-base-re10k": 256},
         context=context,
+        scene_scale=lambda _: 1.0,
     )
     monkeypatch.setattr(_original, "_golden", lambda _: recipe)
     monkeypatch.setattr(registry, "weights", lambda *_args, **_kw: ["unused"])

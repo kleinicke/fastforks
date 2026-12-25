@@ -290,7 +290,7 @@ Other labels: `wd-*-tagger-v3` (tags of drawings), `falconsai-nsfw-vit`, `pplcne
 | [`vit_so400m_patch14_siglip_378`](models/classification.md#siglip-fine-tuned) | yes | 90.0 | 25.8 (224x224) | 13.6 | 13.1 | 2.0x vs original (224x224) | 889 |
 | [`eva02_large_patch14_448`](models/classification.md#eva-02) | yes | 90.5 | 32.1 (224x224) | 18.2 | 14.1 | 2.3x vs original (224x224) | 652 |
 | [`wd-eva02-large-tagger-v3`](models/classification.md#wd-tagger-v3) | yes | – | – | 18.3 | 14.1 (448x448) | 1.3x vs portable | 687 |
-| [`eva02_base_patch14_448`](models/classification.md#eva-02) | yes | – | – | – | – | – | – |
+| [`eva02_base_patch14_448`](models/classification.md#eva-02) | yes | 89.0 | – | – | – | – | – |
 | [`freepik-nsfw-eva02-base`](models/classification.md#eva-02) | yes | – | – | – | – | – | – |
 
 ## Segmentation
@@ -737,10 +737,10 @@ Best at their speed, fastest first:
 |---|---|---|---|---|---|---|---|
 | [`patchmatchnet`](models/multiview.md#patchmatchnet) | yes | 0.0087 | 67.2 (8x512x640) | 45.8 | 9.5 | 7.1x vs original (8x512x640) | 237 |
 | [`mvsanywhere`](models/multiview.md#mvsanywhere) | no | 0.0077 | 231.9 (8x512x640) | 113.9 | 41.6 | 5.6x vs original (8x512x640) | 630 |
-| [`depthsplat-small-re10k`](models/multiview.md#depthsplat) | yes | 0.0976 | 175.4 (8x512x640) | 117.4 | 71.6 | 2.4x vs original (8x512x640) | 681 |
+| [`depthsplat-small-re10k`](models/multiview.md#depthsplat) | yes | 0.0292 | 175.4 (8x512x640) | 117.4 | 71.6 | 2.4x vs original (8x512x640) | 681 |
 | [`triposr`](models/multiview.md#triposr) | yes | – | 1628.1 (512x512) | 359.4 | 80.9 (512x512) | 4.4x vs portable | 1048 |
 | [`mvsplat-re10k`](models/multiview.md#mvsplat) | yes | 0.0438 | 370.6 (8x512x640) | 144.3 | 88.6 | 4.2x vs original (8x512x640) | 1169 |
-| [`resplat-small-dl3dv`](models/multiview.md#resplat) | yes | 0.4233 | 557.0 (8x512x640) | 906.4 | 303.2 | 1.8x vs original (8x512x640) | 1180 |
+| [`resplat-small-dl3dv`](models/multiview.md#resplat) | yes | 0.0298 | 557.0 (8x512x640) | 906.4 | 303.2 | 1.8x vs original (8x512x640) | 1180 |
 | [`vggt-omega-1b-512`](models/multiview.md#vggt-omega) | no | 0.0050 | 913.5 (8x512x640) | 697.3 | 384.4 | 2.4x vs original (8x512x640) | 2987 |
 | [`anysplat`](models/multiview.md#anysplat) | no | 0.0109 | 947.9 (8x512x640) | 639.9 | 392.0 | 2.4x vs original (8x512x640) | 4363 |
 | [`mapanything-apache`](models/multiview.md#mapanything) | yes | 0.0875 | 2202.6 (8x512x640) | 735.4 | 447.0 | 4.9x vs original (8x512x640) | 3373 |
@@ -748,9 +748,9 @@ Best at their speed, fastest first:
 | [`pi3`](models/multiview.md#pi3) | no | 0.0070 | 1019.0 (8x512x640) | 820.5 | 512.6 | 2.0x vs original (8x512x640) | 2232 |
 | [`vggt-1b`](models/multiview.md#vggt) | no | 0.0026 | 1253.6 (8x512x640) | 854.5 | 541.2 | 2.3x vs original (8x512x640) | 3733 |
 | [`pi3x`](models/multiview.md#pi3x) | no | 0.0113 | 1389.3 (8x512x640) | 1334.1 | 545.7 | 2.5x vs original (8x512x640) | 3183 |
-| [`resplat-base-re10k`](models/multiview.md#resplat) | no | 0.1395 | 2834.0 (8x512x640) | 2418.7 | 1074.4 | 2.6x vs original (8x512x640) | 4369 |
+| [`resplat-base-re10k`](models/multiview.md#resplat) | no | 0.0254 | 2834.0 (8x512x640) | 2418.7 | 1074.4 | 2.6x vs original (8x512x640) | 4369 |
 | [`loopmap`](models/multiview.md#loopmap) | no | 0.0052 | 2878.0 (8x512x640) | 2560.5 | 1205.2 | 2.4x vs original (8x512x640) | 2585 |
-| [`depthsplat-small-dl3dv`](models/multiview.md#depthsplat) | yes | – | – | – | – | – | – |
+| [`depthsplat-small-dl3dv`](models/multiview.md#depthsplat) | yes | 0.0304 | – | – | – | – | – |
 
 ## Flow
 
