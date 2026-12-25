@@ -259,8 +259,8 @@ def _head_attention(
     query: torch.Tensor,
     key: torch.Tensor,
     value: torch.Tensor,
-    _mask: torch.Tensor | None = None,
-    _window: tuple[int, int] = (-1, -1),
+    attn_mask: torch.Tensor | None = None,
+    window_size: tuple[int, int] = (-1, -1),
 ) -> torch.Tensor:
     """`FlashMultiheadAttention` over the heads of each token (`upstream_compat`): 4 x 4 scores, plain products.
 
@@ -268,7 +268,7 @@ def _head_attention(
     """
     shape = (-1, self.num_heads, self.head_dim)
     q, k = self.q_proj(query).view(shape), self.k_proj(key).view(shape)
-    scores = torch.bmm(q, k.transpose(1, 2)).mul_(self.head_dim**-0.5).softmax(-1)
+    scores = torch.bmm(q * self.head_dim**-0.5, k.transpose(1, 2)).softmax(-1)
     del q, k
     return self.out_proj(torch.bmm(scores, self.v_proj(value).view(shape)).view(query.shape))
 
