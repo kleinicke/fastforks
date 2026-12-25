@@ -18,22 +18,18 @@ call at ~14 GB/s) outlast the computation, so 7B at 512 x 512 x2 takes 1866 -> 1
 linear weights to NF4 at load (bitsandbytes' format, `fastforks.shared.nf4`) and expands each to bf16 per call: ~3.5x
 smaller transformer, a small quality cost (measured 2026-11-14). Both are explicit options, printed when used,
 never silent fallbacks. The kernels backend expands NF4 weights with one fused kernel (`fastforks.kernels.nf4`) and
-runs the VAE's causal 3-D convolutions as 2-D ones with the kernel summed over time (`CausalConv3d.fold_time`): one
-frame per call, so every 3-D window reads copies of the same frame (512 x 512 x2, 7B: 2868 -> 2036 ms, peak 3732 ->
-3538 MiB, RTX 5060 Ti; closer to the golden than portable).
+runs the VAE of the one frame as 2-D float16 convolutions (`net.fused_vae`).
 """
 
 from __future__ import annotations
 
-import sys
 from typing import TYPE_CHECKING
 
 import torch
 import torch.nn.functional as F
 
 from fastforks._core.model import eager_in_compile
-from fastforks._core.patch import override
-from fastforks.kernels import nf4
+from fastforks.kernels import cudnn_hacc, group_silu, nf4
 from fastforks.restoration._runner import Forward, Runner
 from fastforks.shared.host_blocks import GROUP_PIXELS, interleave
 from fastforks.shared.nf4 import code as nf4_code
@@ -41,7 +37,7 @@ from fastforks.shared.nf4 import code as nf4_code
 from .net import BF, LATENT, SPATIAL, Net
 from .net import load as build_net
 from .net.dit import Plan, Transformer, rms, rms_affine
-from .net.vae import CausalConv3d, ResnetBlock3D, State, Upsample3D
+from .net.fused_vae import FusedVAE
 from .params import Params
 
 if TYPE_CHECKING:
@@ -233,41 +229,8 @@ class Portable(Runner):
         return Forward(self.net, lambda _net, image: self._run(image))
 
 
-_UPSAMPLE_BAND_BYTES = 128 * 1024**2
-
-
-def _banded_upsample(m: Upsample3D, x: torch.Tensor, state: State) -> torch.Tensor:
-    """Decode large single-frame features by row, keeping only the projected halo for each folded convolution."""
-    batch, channels, frames, height, width = x.shape
-    weight = m.conv.time_sum
-    row_bytes = batch * channels * width * x.element_size() * 4
-    if (
-        not x.is_cuda
-        or frames != 1
-        or state is not State.DISABLED
-        or weight is None
-        or height * row_bytes < 2 * _UPSAMPLE_BAND_BYTES
-    ):
-        return Upsample3D.forward(m, x, state)
-
-    rows = max(1, _UPSAMPLE_BAND_BYTES // (row_bytes * m.t))
-    out = x.new_empty((batch, channels, 1, 2 * height, 2 * width))
-    for start in range(0, height, rows):
-        end = min(height, start + rows)
-        # The folded 3x3 needs a one-pixel halo. One low-resolution row covers two output rows.
-        top, bottom = max(0, start - 1), min(height, end + 1)
-        count = bottom - top
-        projected = m.upscale_conv(x[:, :, :, top:bottom])
-        # The first video frame retains only temporal phase zero, matching Upsample3D's initial-frame crop.
-        projected = projected.view(batch, 2, 2, m.t, channels, count, width)[:, :, :, 0]
-        pixels = projected.permute(0, 3, 4, 1, 5, 2).reshape(batch, channels, 2 * count, 2 * width)
-        band = F.conv2d(pixels, weight, m.conv.bias, padding=1)
-        out[:, :, 0, 2 * start : 2 * end].copy_(band[:, :, 2 * (start - top) : 2 * (end - top)])
-    return out
-
-
 class Kernels(Runner):
-    """Fold the VAE time kernels for independent frames and fuse the NF4 expansion."""
+    """The VAE of one frame in fused float16 passes and the fused NF4 expansion."""
 
     batch = None
     batch_pixels = GROUP_PIXELS
@@ -280,26 +243,9 @@ class Kernels(Runner):
         self.net = _build(ctx)
         if (ctx.params.stream or ctx.params.quant == "nf4") and ctx.device.type == "cuda":
             self.tile_batch = 8
-        # This reduces the native allocator's VAE peak. On cudaMallocAsync, the changed lifetime also changed
-        # the full-resolution output during validation, so preserve the original evaluation order there.
-        early_release = (
-            sys.platform == "linux"
-            and ctx.device.type == "cuda"
-            and ctx.variant.ref == "seedvr2-3b@1"
-            and ctx.user_weights is None
-            and ctx.user_state is None
-            and ctx.params.stream
-            and ctx.params.keep == 0
-            and ctx.params.quant == "none"
-            and torch.cuda.get_allocator_backend() == "native"
-        )
-        for m in self.net.vae.modules():
-            if isinstance(m, CausalConv3d):
-                m.fold_time()  # `infer` restores one frame per call
-            if isinstance(m, Upsample3D):
-                override(m, _banded_upsample)
-            if early_release and isinstance(m, ResnetBlock3D):
-                m.release_first_activation = True
+        cudnn_hacc.load(ctx.device)
+        group_silu.load(ctx.device)
+        self.net.add_module("vae", FusedVAE(self.net.vae))  # one frame per call
         if ctx.params.quant == "nf4":
             nf4.load(ctx.device)
             self.net.dit.dequant = _Dequant(ctx.device)

@@ -1811,7 +1811,7 @@ def _marigold_normals(a: Any, full: str, fp16: bool) -> Any:  # noqa: ANN401, AR
     g = _golden("marigold_normals")
     pipe = g.pipeline(os.environ["FF_MARIGOLD_NORMALS_SNAPSHOT"], torch.float16 if fp16 else torch.float32).to("cuda")
     pipe.set_progress_bar_config(disable=True)
-    a.note = f"diffusers {g.DIFFUSERS} MarigoldNormalsPipeline, {g.STEPS} LCM step, CPU generator seed {g.SEED}"
+    a.note = f"diffusers {g.DIFFUSERS} MarigoldNormalsPipeline, {g.STEPS} step, CPU generator seed {g.SEED}"
     return lambda image: g.predict(pipe, image[None].float() / 255)
 
 

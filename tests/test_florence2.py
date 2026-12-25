@@ -29,6 +29,24 @@ def test_trigram():
     assert torch.equal(processor(ids[:, :2], scores), scores)
 
 
+def test_beam_reorder_keeps_the_image():
+    """The beams permute their own tokens only: the image's keys and values are the same for all of them."""
+    pytest.importorskip("transformers")
+    from transformers import BartConfig  # noqa: PLC0415 - optional
+
+    from fastforks.vision_language.models.florence2.decoder import BeamCache  # noqa: PLC0415 - torch model
+
+    cache = BeamCache(BartConfig(decoder_layers=1))
+    own, shared = torch.randn(3, 2, 5, 4), torch.randn(1, 2, 7, 4).expand(3, -1, -1, -1)
+    cache.self_attention_cache.update(own, own, 0)
+    cache.cross_attention_cache.update(shared, shared, 0)
+    before = cache.cross_attention_cache.layers[0].keys
+    order = torch.tensor([2, 0, 0])
+    cache.reorder_cache(order)
+    assert torch.equal(cache.self_attention_cache.layers[0].keys, own[order])
+    assert cache.cross_attention_cache.layers[0].keys is before
+
+
 @pytest.mark.slow
 @pytest.mark.model
 def test_prompts_and_reuse():
@@ -89,6 +107,13 @@ def test_replay_preserves_beams_and_refreshes_the_image():
         assert n[0] > 0
         assert torch.equal(held.token_ids, expected[0])
         assert torch.equal(changed.token_ids, expected[1])
+    prompts = ("<OD>", "<CAPTION>", "<DETAILED_CAPTION>")  # of different lengths: one graph serves them in turn
+    with graph_request(allow_replay=False):
+        native = [m(inputs[1], prompt=p).token_ids for p in prompts]
+    for p, tokens in zip(prompts, native, strict=True):
+        with count_replays() as n:
+            assert torch.equal(m(inputs[1], prompt=p).token_ids, tokens)
+        assert n[0] > 0
     m.release_graphs()
     with count_replays() as n:
         m(inputs[0], num_beams=3)

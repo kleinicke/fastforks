@@ -55,6 +55,5 @@ revision = 1
 weights = [
   { name = "unet/diffusion_pytorch_model.fp16.safetensors", size = 1731904736, sha256 = "b966130575b75c6eadbef009780aeb09ea970075e8f186ce389d9d5b44deca80", url = "https://huggingface.co/Stable-X/yoso-normal-v0-3/resolve/2202fcb69960d94b437e06c19c556a12ceeb57c0/unet/diffusion_pytorch_model.fp16.safetensors" },
   { name = "vae/diffusion_pytorch_model.fp16.safetensors", size = 167335342, sha256 = "3e4c08995484ee61270175e9e7a072b66a6e4eeb5f0c266667fe1f45b90daf9a", url = "https://huggingface.co/Stable-X/yoso-normal-v0-3/resolve/2202fcb69960d94b437e06c19c556a12ceeb57c0/vae/diffusion_pytorch_model.fp16.safetensors" },
-  { name = "text_encoder/model.fp16.safetensors", size = 680820392, sha256 = "bc1827c465450322616f06dea41596eac7d493f4e95904dcb51f0fc745c4e13f", url = "https://huggingface.co/Stable-X/yoso-normal-v0-3/resolve/2202fcb69960d94b437e06c19c556a12ceeb57c0/text_encoder/model.fp16.safetensors" },
   { name = "controlnet/diffusion_pytorch_model.fp16.safetensors", size = 728496840, sha256 = "d54aabc094e33ae8748429b3c4a7c88dccb7cd1decd20b36d964c0d3f1fd1deb", url = "https://huggingface.co/Stable-X/yoso-normal-v0-3/resolve/2202fcb69960d94b437e06c19c556a12ceeb57c0/controlnet/diffusion_pytorch_model.fp16.safetensors" },
 ]

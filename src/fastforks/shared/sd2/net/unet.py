@@ -307,25 +307,11 @@ class UNet2DConditionModel(nn.Module):
             skips += s
         return self.mid_block(x, temb, ctx), skips, temb
 
-    def forward(
-        self,
-        x: torch.Tensor,
-        t: torch.Tensor,
-        ctx: torch.Tensor,
-        labels: torch.Tensor | None = None,
-        residuals: tuple[list[torch.Tensor], torch.Tensor] | None = None,
+    def decode(
+        self, x: torch.Tensor, skips: list[torch.Tensor], temb: torch.Tensor, ctx: torch.Tensor
     ) -> torch.Tensor:
-        """`x` `[B, 8, h, w]`, integer timestep `t` (0-dim), text states `ctx` `[B, n, 1024]` -> `[B, 4, h, w]`.
-
-        `labels`: the `[B, class_embed]` class labels of a UNet with a class embedding (required there).
-        `residuals`: a ControlNet's (skips, mid output), added to the skips and the mid-block output (diffusers'
-        `down_block_additional_residuals`, `mid_block_additional_residual`).
-        """
-        odd = any(s % 2 ** (len(self.up_blocks) - 1) for s in x.shape[-2:])  # forward_upsample_size
-        x, skips, temb = self.encode(x, t, ctx, labels)
-        if residuals is not None:
-            skips = [s + r for s, r in zip(skips, residuals[0], strict=True)]
-            x = x + residuals[1]
+        """The up blocks and the output convolution on `encode`'s results (`skips` is consumed)."""
+        odd = any(s % 2 ** (len(self.up_blocks) - 1) for s in skips[0].shape[-2:])  # forward_upsample_size
         for blk in self.up_blocks:
             mine = skips[-len(blk.resnets) :]
             del skips[-len(blk.resnets) :]
@@ -333,12 +319,21 @@ class UNet2DConditionModel(nn.Module):
             x = blk(x, mine, temb, ctx, size)
         return self.conv_out(F.silu(self.conv_norm_out(x)))
 
+    def forward(
+        self, x: torch.Tensor, t: torch.Tensor, ctx: torch.Tensor, labels: torch.Tensor | None = None
+    ) -> torch.Tensor:
+        """`x` `[B, 8, h, w]`, integer timestep `t` (0-dim), text states `ctx` `[B, n, 1024]` -> `[B, 4, h, w]`.
+
+        `labels`: the `[B, class_embed]` class labels of a UNet with a class embedding (required there).
+        """
+        return self.decode(*self.encode(x, t, ctx, labels), ctx)
+
 
 class ControlNetEncoder(UNet2DConditionModel):
     """A diffusers `ControlNetModel` run as StableNormal's `ControlNetVAEModel`: the UNet encoder on a latent.
 
-    Its outputs are the encoder's skips and mid output, unscaled (`conditioning_scale` 1); the conditioning embedding
-    and the zero convolutions of the checkpoint are not used by that forward (load without them).
+    Its outputs are the encoder's mid output and skips, unscaled (`conditioning_scale` 1), to be added to the UNet's;
+    the conditioning embedding and the zero convolutions of the checkpoint are not used (load without them).
     """
 
     def __init__(self, **unet: Any) -> None:  # noqa: ANN401 - UNet2DConditionModel arguments
@@ -347,7 +342,7 @@ class ControlNetEncoder(UNet2DConditionModel):
 
     def forward(
         self, x: torch.Tensor, t: torch.Tensor, ctx: torch.Tensor, labels: torch.Tensor | None = None
-    ) -> tuple[list[torch.Tensor], torch.Tensor]:
-        """`x` `[B, cin, h, w]`, timestep `t`, text states `ctx` -> the `UNet2DConditionModel.forward` residuals."""
+    ) -> tuple[torch.Tensor, ...]:
+        """`x` `[B, cin, h, w]`, timestep `t`, text states `ctx` -> the mid output, then the skips."""
         x, skips, _ = self.encode(x, t, ctx, labels)
-        return skips, x
+        return x, *skips

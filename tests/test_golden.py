@@ -153,6 +153,7 @@ CPU_HEAVY = {
     "mvsanywhere@1": "4 views at 480 x 640 (CPU ~75 s)",
     "vit_so400m_patch14_siglip_378.webli_ft_in1k@1": "SigLIP So400m at 378 px (CPU ~55 s)",
     "marigold-depth-v1-1@1": "Stable Diffusion UNet, 4 steps at 768 px (CPU ~40 s)",
+    "marigold-normals-v1-1@1": "Stable Diffusion UNet, 1 step at 768 px (CPU ~20 s)",
     "marigold-normals-lcm-v0-1@1": "Stable Diffusion UNet, 1 step at 768 px (CPU ~20 s)",
     "lotus-normal-d-v1-1@1": "Stable Diffusion UNet, 1 step at 768 px (CPU ~20 s)",
     "stablenormal-turbo@1": "Stable Diffusion UNet + ControlNet encoder, 1 step at 768 px (CPU ~25 s)",

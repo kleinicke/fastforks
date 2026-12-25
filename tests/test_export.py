@@ -99,7 +99,7 @@ _CAMERAS = ("intrinsics", "cam_to_world", "depth_range")  # the multiview inputs
 _CPU_RAM_HEAVY = {  # compile + torch.export on the CPU need more RAM than the suite's 20 GB cgroup
     "marigold-depth-v1-1@1": "CPU torch.export of the Stable Diffusion UNet + VAE is OOM-killed at 20 GB RAM (also"
     " before export-all); run it alone in a larger cgroup with FASTFORKS_HEAVY_CPU_TESTS=1",
-    "marigold-normals-lcm-v0-1@1": "the same Stable Diffusion UNet + VAE as Marigold depth; run it alone in a larger"
+    "marigold-normals-v1-1@1": "the same Stable Diffusion UNet + VAE as Marigold depth; run it alone in a larger"
     " cgroup with FASTFORKS_HEAVY_CPU_TESTS=1",
     "lotus-normal-d-v1-1@1": "the same Stable Diffusion UNet + VAE as Marigold depth; run it alone in a larger cgroup"
     " with FASTFORKS_HEAVY_CPU_TESTS=1",
@@ -118,7 +118,7 @@ _ONNX_PLANNED = {  # the cards' `[planned] onnx`: export_onnx raises BackendUnav
 }
 _ONNX_SKIP_DEPTH = {  # exports, but too big for the CPU suite
     "marigold-depth-v1-1@1": "Stable Diffusion UNet + VAE (> 2 GB graph, minutes on the CPU); checked on the GPU",
-    "marigold-normals-lcm-v0-1@1": "Stable Diffusion UNet + VAE (> 2 GB graph, minutes on the CPU); checked on the GPU",
+    "marigold-normals-v1-1@1": "Stable Diffusion UNet + VAE (> 2 GB graph, minutes on the CPU); checked on the GPU",
     "lotus-normal-d-v1-1@1": "Stable Diffusion UNet + VAE (> 2 GB graph, minutes on the CPU); checked on the GPU",
     "stablenormal-turbo@1": "Stable Diffusion UNet + ControlNet + VAE (> 2 GB graph); checked on the GPU",
     "depthfm-v1@1": "Stable Diffusion UNet + VAE (> 2 GB graph, minutes on the CPU); checked on the GPU",
@@ -1157,7 +1157,7 @@ def test_failed_tensorrt_build_is_one_clear_error(monkeypatch, tmp_path, dynamic
         BackendUnavailableError, match=r"build failed: Inconsistent strides In compileGraph\. Try float32"
     ) as error:
         export.build_tensorrt(tmp_path / "m.onnx", tmp_path / "m.engine", profile=profile)
-    assert ("omit --size-range" in str(error.value)) == dynamic
+    assert ("no size or batch range" in str(error.value)) == dynamic
 
 
 def test_failed_tensorrt_context_reports_allocator_error(monkeypatch, tmp_path):

@@ -2,7 +2,8 @@
 
 The beams of a request attend as the queries of one batch: to the image and prompt they share, whose keys and values are
 refreshed once per request, and to one history of all beams' tokens, where a mask names the tokens each beam descends
-from. A step appends to the history and permutes that mask. No global Transformers dispatch or model config changes.
+from. A step appends to the history and permutes that mask. The image and prompt are padded behind a second mask, so
+that prompts of similar lengths share a graph. No global Transformers dispatch or model config changes.
 """
 
 from __future__ import annotations
@@ -17,6 +18,20 @@ from transformers.modeling_outputs import BaseModelOutputWithPastAndCrossAttenti
 from fastforks._core.patch import base_type, override
 from fastforks.shared.cuda_graphs import GraphCache
 
+_PROMPT_STEP = 32  # fixed: the encoder's length is padded to a multiple of it; 577 are the image, few tasks take > 30
+
+
+class BeamCache(EncoderDecoderCache):
+    """Transformers' growing caches. All beams see one image: a reorder leaves its keys and values where they are."""
+
+    def __init__(self, config: Any) -> None:  # noqa: ANN401 - Transformers config
+        """No tokens yet."""
+        super().__init__(DynamicCache(config=config), DynamicCache(config=config))
+
+    def reorder_cache(self, beam_idx: Any) -> None:  # noqa: ANN401 - Transformers' `LongTensor`
+        """Permute the beams' own tokens."""
+        self.self_attention_cache.reorder_cache(beam_idx)
+
 
 class _History(StaticCache):
     """The tokens of all beams, one after the other: `beams` per step."""
@@ -28,13 +43,19 @@ class _History(StaticCache):
         return super().get_seq_length(layer_idx) // self.beams
 
 
+class _Static(EncoderDecoderCache):
+    """The history and the keys and values of the image and prompt, padded behind `prompt_mask`."""
+
+    prompt_mask: torch.Tensor
+
+
 def _heads(module: Any, t: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - Transformers module
     return t.reshape(1, -1, module.num_heads, module.head_dim).transpose(1, 2)
 
 
 def _attention(module: Any, *args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 - Transformers callback
     state = kwargs.get("past_key_values")
-    if not isinstance(state, EncoderDecoderCache) or not isinstance(state.self_attention_cache, _History):
+    if not isinstance(state, _Static):
         return base_type(module).forward(module, *args, **kwargs)
     x = args[0] if args else kwargs["hidden_states"]
     if kwargs.get("key_value_states") is None:
@@ -43,7 +64,7 @@ def _attention(module: Any, *args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 -
         mask = kwargs["attention_mask"]
     else:
         source: Any = state.cross_attention_cache.layers[module.layer_idx]
-        k, v, mask = source.keys, source.values, None
+        k, v, mask = source.keys, source.values, state.prompt_mask
     out = F.scaled_dot_product_attention(_heads(module, module.q_proj(x)), k, v, mask, scale=module.scaling)
     return module.out_proj(out.transpose(1, 2).reshape(x.shape)), None
 
@@ -90,7 +111,7 @@ class DecoderGraph:
         override(self.decoder, _decoder)
         self.graph = GraphCache(self._tick, graphs=1, measure=False)  # the tokens of a text need the graph to stay
         self.key: tuple[int, int] | None = None
-        self.cache: EncoderDecoderCache | None = None
+        self.cache: _Static | None = None
         self.mask: torch.Tensor | None = None
 
     def release(self) -> None:
@@ -123,13 +144,16 @@ class DecoderGraph:
         history = _History(config=self.config, max_cache_len=size)
         history.beams = beams
         self.mask = encoded.new_empty(1, 1, beams, size)
-        self.cache = EncoderDecoderCache(history, DynamicCache(config=self.config))
+        self.cache = _Static(history, DynamicCache(config=self.config))
+        pad = -encoded.shape[1] % _PROMPT_STEP
+        self.cache.prompt_mask = encoded.new_zeros(1, 1, beams, encoded.shape[1] + pad)
         for i, (k, v) in enumerate(self._cross(encoded)):
-            self.cache.cross_attention_cache.update(k, v, i)
+            self.cache.cross_attention_cache.update(F.pad(k, (0, 0, 0, pad)), F.pad(v, (0, 0, 0, pad)), i)
 
     def prepare(self, encoded: torch.Tensor, beams: int) -> dict[str, object]:
         """Run the decoder start token, returning an empty dict for the ordinary generation path."""
-        key = (beams, encoded.shape[1])
+        n = encoded.shape[1]
+        key = (beams, -(-n // _PROMPT_STEP))
         if self.key is not None and self.key != key:
             self.release()
         if self.graph.defer_first_request(key):
@@ -145,10 +169,11 @@ class DecoderGraph:
                 raise RuntimeError(msg)
             self.cache.self_attention_cache.reset()
             self.mask.fill_(-torch.inf)
+            self.cache.prompt_mask.fill_(-torch.inf)[..., :n] = 0.0
             layers: Any = self.cache.cross_attention_cache.layers
             for layer, (k, v) in zip(layers, self._cross(encoded), strict=True):
-                layer.keys.copy_(k)
-                layer.values.copy_(v)
+                layer.keys[:, :, :n].copy_(k)
+                layer.values[:, :, :n].copy_(v)
 
         ids = torch.full((beams, 1), self.start, device=encoded.device, dtype=torch.long)
         order = ids.new_zeros(beams)

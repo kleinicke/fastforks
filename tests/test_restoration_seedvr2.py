@@ -11,7 +11,8 @@ import torch.nn.functional as F
 
 import fastforks.restoration
 from fastforks._core import registry
-from fastforks.restoration.models.seedvr2.net import vae
+from fastforks.restoration.models.seedvr2.net import dit, vae
+from fastforks.restoration.models.seedvr2.net.fused_vae import FusedVAE, upsample_weight
 from fastforks.restoration.models.seedvr2.net.vae import CausalConv3d, State
 from fastforks.shared import host_blocks, nf4
 
@@ -184,23 +185,45 @@ def test_nf4_portable_tiles_preserve_scale_boundaries(monkeypatch: pytest.Monkey
     torch.testing.assert_close(nf4.dequant_lut(q, scales, lut, 13), expected, atol=0, rtol=0)
 
 
-@pytest.mark.gpu
-@pytest.mark.parametrize("temporal", [False, True])
-def test_banded_upsample_keeps_folded_convolution_halo(monkeypatch: pytest.MonkeyPatch, *, temporal: bool) -> None:
-    """Odd height and width exercise the outer boundaries, internal row seams and the first-frame crop."""
-    from fastforks.restoration.models.seedvr2 import model  # noqa: PLC0415
+def test_window_tables_of_the_last_sizes_only_are_kept() -> None:
+    net = SimpleNamespace(plans={}, txt=torch.zeros(58, 1), cfg=SimpleNamespace(mm_rope=True))
+    cpu = torch.device("cpu")
+    for h in range(8, 20):
+        last = dit.Transformer._plans(net, (1, h, 9), cpu)
+        assert dit.Transformer._plans(net, (1, h, 9), cpu) is last
+    assert [k[1] for k in net.plans] == [16, 17, 18, 19]
 
+
+@pytest.mark.parametrize("temporal", [False, True])
+def test_upsampler_of_one_frame_is_one_transposed_convolution(*, temporal: bool) -> None:
     torch.manual_seed(53)
-    monkeypatch.setattr(model, "_UPSAMPLE_BAND_BYTES", 8 * 1024)
-    up = vae.Upsample3D(32, temporal=temporal).to_empty(device="cuda").bfloat16().eval()
+    up = vae.Upsample3D(16, temporal=temporal).to_empty(device="cpu").float()
     up.upscale_conv.reset_parameters()
     up.conv.reset_parameters()
-    up.conv.fold_time()
-    x = torch.randn((2, 32, 1, 13, 33), dtype=torch.bfloat16, device="cuda")
+    x = torch.randn(1, 16, 1, 5, 7)
+    weight = upsample_weight(up.upscale_conv.weight.sum(2), up.upscale_conv.bias, up.conv.weight.sum(2))
+    ones = torch.ones(1, 8, 5, 7)
     with torch.inference_mode():
-        expected = up(x, State.DISABLED)
-        got = model._banded_upsample(up, x, State.DISABLED)
-    torch.testing.assert_close(got, expected, atol=0, rtol=0)
+        got = F.conv_transpose2d(torch.cat((x[:, :, 0], ones), 1), weight, up.conv.bias, stride=2, padding=1)
+        torch.testing.assert_close(got, up(x, State.DISABLED)[:, :, 0], atol=1e-5, rtol=1e-5)
+
+
+@pytest.mark.gpu
+def test_fused_vae_matches_the_plain_one_on_one_frame() -> None:
+    torch.manual_seed(5)
+    net = torch.nn.ModuleDict({"encoder": vae.Encoder(), "decoder": vae.Decoder()}).to_empty(device="cuda")
+    for m in net.modules():
+        if isinstance(m, torch.nn.Conv3d | torch.nn.Linear | torch.nn.GroupNorm):
+            m.reset_parameters()
+    plain = vae.VAE(net.state_dict())
+    fused = FusedVAE(plain)
+    x = torch.rand(1, 3, 1, 80, 112, device="cuda") * 2 - 1
+    eps = torch.randn(1, 16, 1, 10, 14, device="cuda")
+    with torch.inference_mode():
+        z = plain.encode(x, eps)
+        torch.testing.assert_close(fused.encode(x, eps).float(), z, atol=0.02 * float(z.std()), rtol=0.02)
+        want = plain.decode(z)
+        torch.testing.assert_close(fused.decode(z).float(), want, atol=0.02 * float(want.std()), rtol=0.02)
 
 
 @pytest.mark.gpu

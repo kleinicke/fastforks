@@ -87,6 +87,8 @@ CROSS_FAMILY_IMPORTS |= {
     f"multiview/models/resplat/{file}.py": "fastforks.multiview.models.depthsplat"
     for file in ("model", "net/mv_unimatch")
 }
+# Marigold normals v1-1 runs Marigold depth's DDIM schedule.
+CROSS_FAMILY_IMPORTS["depth/models/marigold_normals/model.py"] = "fastforks.depth.models.marigold"
 # TIPSv2's image encoder is the DINOv2 ViT: it reuses DINOv2's runners with its own checkpoint / position interpolation.
 CROSS_FAMILY_IMPORTS["features/models/tipsv2/model.py"] = "fastforks.features.models.dinov2"
 # YuNet reuses RetinaFace's greedy NMS (same face-detection decode).

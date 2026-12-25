@@ -54,7 +54,6 @@ params = { generative = true }
 weights = [
   { name = "unet-g/diffusion_pytorch_model.safetensors", size = 3470357352, sha256 = "f34c2b019051fe53512f56726928bf35bd035ac699ec0c3508c496cc0797de77", url = "https://huggingface.co/jingheya/lotus-normal-g-v1-1/resolve/92b42fd7f5c3f97f09a2af8e96263d87ea899bf1/unet/diffusion_pytorch_model.safetensors" },
   { name = "vae/diffusion_pytorch_model.safetensors", size = 167335342, sha256 = "3e4c08995484ee61270175e9e7a072b66a6e4eeb5f0c266667fe1f45b90daf9a", url = "https://huggingface.co/jingheya/lotus-normal-g-v1-1/resolve/92b42fd7f5c3f97f09a2af8e96263d87ea899bf1/vae/diffusion_pytorch_model.safetensors" },
-  { name = "text_encoder/model.safetensors", size = 680820392, sha256 = "bc1827c465450322616f06dea41596eac7d493f4e95904dcb51f0fc745c4e13f", url = "https://huggingface.co/jingheya/lotus-normal-g-v1-1/resolve/92b42fd7f5c3f97f09a2af8e96263d87ea899bf1/text_encoder/model.safetensors" },
 ]
 
 [[variants]]
@@ -65,5 +64,4 @@ licence = { evidence = "https://huggingface.co/jingheya/lotus-normal-d-v1-1/blob
 weights = [
   { name = "unet-d/diffusion_pytorch_model.safetensors", size = 3470311272, sha256 = "91bf02e9b19d5702e5825ce7ac461ff8b4af5830240b159cfbdae985159b053a", url = "https://huggingface.co/jingheya/lotus-normal-d-v1-1/resolve/1d4d52149432060efabb0827e0a9fe4a0b63e817/unet/diffusion_pytorch_model.safetensors" },
   { name = "vae/diffusion_pytorch_model.safetensors", size = 167335342, sha256 = "3e4c08995484ee61270175e9e7a072b66a6e4eeb5f0c266667fe1f45b90daf9a", url = "https://huggingface.co/jingheya/lotus-normal-d-v1-1/resolve/1d4d52149432060efabb0827e0a9fe4a0b63e817/vae/diffusion_pytorch_model.safetensors" },
-  { name = "text_encoder/model.safetensors", size = 680820392, sha256 = "bc1827c465450322616f06dea41596eac7d493f4e95904dcb51f0fc745c4e13f", url = "https://huggingface.co/jingheya/lotus-normal-d-v1-1/resolve/1d4d52149432060efabb0827e0a9fe4a0b63e817/text_encoder/model.safetensors" },
 ]

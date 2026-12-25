@@ -63,7 +63,7 @@ def test_several_files_need_a_directory(tmp_path):
     assert len(names) > 1
     f = tmp_path / "unet.safetensors"
     f.write_bytes(b"")
-    with pytest.raises(WeightsError, match=r"is a file, but .* has 3 weight files"):
+    with pytest.raises(WeightsError, match=r"is a file, but .* has 2 weight files"):
         user_weights(v, f)
     for n in names[:-1]:
         (tmp_path / n).parent.mkdir(parents=True, exist_ok=True)

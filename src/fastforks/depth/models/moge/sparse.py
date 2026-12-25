@@ -19,7 +19,8 @@ run as a dense 3x3 2D conv with the `dz = 0` weights plus sparse corrections for
 `SparseKernels` (kernels mode, CUDA fp16) instead keeps a neighbour table `[27, N]` per coarser level (the finest
 level's convs find the neighbours from the z bins) and runs each conv as one gather implicit GEMM
 (`fastforks.kernels.sparse_conv`; float32 accumulation, at C_out >= 128 fp16 per tap summed in float32) over the voxels
-sorted by their neighbour mask, with the block's SiLU / residual in its epilogue and LayerNorm + SiLU as one kernel.
+sorted by their neighbour mask, with the block's SiLU / residual in its epilogue. LayerNorm + SiLU, the pooling and the
+upsampling with its skip are one kernel each.
 """
 
 from __future__ import annotations
@@ -190,6 +191,11 @@ def pool_level(child: Level, make: Callable[[torch.Tensor, tuple[int, int, int]]
     return Pool(make(coords, ext), parent, order, offsets)
 
 
+def _unpool(x: torch.Tensor, parent: torch.Tensor, skip: torch.Tensor) -> torch.Tensor:
+    """The parents' features at the children, plus the skip."""
+    return x.index_select(0, parent).add_(skip)
+
+
 def _segment_mean(x: torch.Tensor, p: Pool) -> torch.Tensor:
     """Mean of the children's features per parent voxel: `[N_parent, C]`."""
     if x.device.type == "mps":  # no segment_reduce kernel there (torch 2.14): sum the children in parent order
@@ -335,6 +341,20 @@ class SparseKernels:
         # The second conv reads y; its epilogue reads and replaces each vector of the owned x once.
         return self.conv(y, lv, blk.conv2, res=x, reuse_res=True)
 
+    def pool(self, x: torch.Tensor, p: Pool) -> torch.Tensor:
+        """`_segment_mean` with fp32 sums."""
+        c = x.shape[1]
+        out = x.new_empty(p.offsets.numel() - 1, c)
+        words = out.numel() // 8
+        self.lib.launch("pool_mean", *linear(words), x, p.order, p.offsets, out, words, c)
+        return out
+
+    def unpool(self, x: torch.Tensor, parent: torch.Tensor, skip: torch.Tensor) -> torch.Tensor:
+        """`skip += x[parent]`."""
+        words = skip.numel() // 8
+        self.lib.launch("unpool_add", *linear(words), x, parent, skip, words, skip.shape[1])
+        return skip
+
 
 class SubmConv3d(nn.Module):
     """FlexGEMM `SubmanifoldConv3d(c, c, 3)` parameters: weight `[C_out, 3, 3, 3, C_in]`, bias."""
@@ -405,6 +425,7 @@ class SparseUNet(nn.Module):
         k = self.kern
         levels = [k.grid_level(z) if k else grid_level(z)]
         block = k.block if k else (lambda blk, x, lv: blk(x, lv))
+        pool, unpool = (k.pool, k.unpool) if k else (_segment_mean, _unpool)
         parents: list[torch.Tensor] = []
         skips: list[torch.Tensor] = []
         x = self.input_proj(x)
@@ -416,7 +437,7 @@ class SparseUNet(nn.Module):
                 p = pool_level(levels[i], k.sparse_level if k else sparse_level)
                 parents.append(p.parent)
                 levels.append(p.level)
-                x = _segment_mean(x, p)
+                x = pool(x, p)
                 del p  # upsampling needs only the parent index, not the permutation or offsets
                 x = self.downsample_blocks[i].get_submodule("linear")(x)
         c = levels[-1].coords
@@ -425,7 +446,7 @@ class SparseUNet(nn.Module):
             x = block(blk, x, levels[-1])
         for i, (up, stage) in enumerate(zip(self.upsample_blocks, self.up_stages, strict=True)):
             t = len(levels) - 2 - i
-            x = up.get_submodule("linear")(x).index_select(0, parents.pop()).add_(skips.pop())
+            x = unpool(up.get_submodule("linear")(x), parents.pop(), skips.pop())
             for blk in stage.children():
                 x = block(blk, x, levels[t])
         return self.out_proj(x)

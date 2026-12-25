@@ -185,12 +185,15 @@ class Portable(Runner):
         if limit > self.max_length:
             msg = f"max_new_tokens must be at most {self.max_length}"
             raise InputError(msg)
+        from .decoder import BeamCache  # noqa: PLC0415 - imports transformers (optional)
+
         task, x = self._prompt(prompt)
         words = self.net.get_input_embeddings()(x[:, self.processor.num_image_tokens :])
         emb = torch.cat([features, words], dim=1)
         mask = torch.ones_like(x)
         encoder = self.net.model.language_model.encoder(inputs_embeds=emb, attention_mask=mask)
-        options = self._processors(encoder.last_hidden_state, beams)
+        cache = BeamCache(self.net.config.text_config)
+        options = {"past_key_values": cache} | self._processors(encoder.last_hidden_state, beams)
         # without a config of its own, `generate` builds and validates the model's default config on every call
         config = type(self.net.generation_config)(
             num_beams=beams,

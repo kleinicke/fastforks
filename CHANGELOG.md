@@ -70,6 +70,11 @@
 - SAM 2.1 video (tiny): 12 % faster with one object and 21 % with eight, with 13 and 28 % less GPU memory. `segment_instances` reads every frame once and takes 25 % less time.
 - The point trackers shrink large frames one by one: 24 frames of 2160 x 3840 need 0.4 to 0.8 GB instead of 3.1 GB. Video Depth Anything with NumPy results and the ComfyUI nodes no longer keep all results on the GPU.
 - Frames of 2160 x 3840 no longer run out of memory in `memfof-kitti` / `memfof-sintel` (18.8 s and 6.6 GB on an RTX 5060 Ti) and portable NeuFlow v2 (0.64 s, 4.8 GB): the matrices that do not fit are computed in parts.
+- New: Marigold normals v1-1 (`marigold-normals-v1-1`), the authors' newer weights with the DDIM schedule. Mean angle on NYUv2 16.4 instead of 18.5 degrees, on iBims-1 16.8 instead of 17.2, at one step. `marigold-normals-lcm` stays.
+- Faster depth and normals at 994x1482 in `kernels` mode: PointDiT B 18.5 -> 15.2 ms and L 54.1 -> 46.1 ms, Prompt Depth Anything S 10.0 -> 8.8 ms and 291 -> 197 MB, StableNormal 117.5 -> 109.3 ms (portable 291 -> 274 ms, both with 41 MB more), MoGe-3 138.3 -> 130.8 ms, UniK3D 61.4 -> 58.6 ms. At 2160x3840: Prompt Depth Anything S 9.5 -> 7.6 ms, Depth Anything 3 mono 14.8 -> 12.9 ms.
+- Marigold, Lotus and StableNormal no longer download a text encoder: 1.36 GB less for Marigold, 0.68 GB less for Lotus and StableNormal. A weights folder of your own that holds a text encoder still runs it.
+- Florence-2: prompts of similar length share one decoder graph. Changing between tasks takes 174 instead of 401 ms per image; without a graph beam search is 1 to 3 % faster.
+- SeedVR2 3B in `kernels` mode: 512x512 images 1351 -> 941 ms and 2.9 -> 1.9 GB, 480x848 images 2175 -> 1512 ms and 4.0 -> 2.5 GB: the VAE runs in float16 as 2-D convolutions. A server with changing input sizes no longer keeps memory for every size it has seen.
 - Removed the 0.1.1 names that warned until 2026-12-15:
   - `load(model, options={...})`: pass options as keywords, `load(model, iters=16)`; `load(..., labels=)` is
     `class_names=`.

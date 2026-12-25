@@ -12,3 +12,8 @@ gpu_p99 = 0.0022
 sha256 = "5cb915beed187b64c6ea54b9df5cea75cb2fa09b99c5fe1b199c0007eda1dc77"
 upstream = "https://github.com/huggingface/diffusers@v0.41.0"
 settings = "CPU float32, weights prs-eth/marigold-normals-lcm-v0-1@28214f06633a6a73088b569d1d068c3e48ea7902, 1 LCM step(s), processing resolution 768, ensemble 1, CPU generator seed 2024, camera frame, torch 2.14.1+cu130"
+
+[refs."marigold-normals-v1-1@1"]
+sha256 = "9727c15bb3dabd439cc14972947a9d1ccd4c480fde3fbaa80f70d11fbdf16b2a"
+upstream = "https://github.com/huggingface/diffusers@v0.41.0"
+settings = "CPU float32, weights prs-eth/marigold-normals-v1-1@09cfdd258cb281fa006cf1afcd2284376d16687d, 1 step(s), processing resolution 768, ensemble 1, CPU generator seed 2024, camera frame, torch 2.14.1+cu130"

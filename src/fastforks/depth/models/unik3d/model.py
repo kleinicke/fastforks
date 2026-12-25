@@ -45,7 +45,7 @@ def _net(ctx: Context) -> UniK3DNet:
 def _prepare(
     ctx: Context, image: torch.Tensor, intrinsics: torch.Tensor | None
 ) -> tuple[Geometry, torch.Tensor, torch.Tensor | None]:
-    """Normalised, padded, resized network input (float32) and the given camera's rays `[B, H * W, 3]` (or `None`)."""
+    """Normalised, padded, resized network input (float32) and the given camera's rays `[B, 3, H * W]` (or `None`)."""
     g = geometry(image.shape[-2], image.shape[-1], ctx.params.resolution_level)
     paddings, padded, size = g.paddings, g.padded, g.net
     x = F.pad(scale(image, ctx.io), paddings, value=0.0)
@@ -57,7 +57,7 @@ def _prepare(
         k[:, 1, 2] += paddings[2] + 0.5
         k[:, 0] *= size[1] / padded[1]  # fastforks: the actual resize per axis (upstream: the factor before the
         k[:, 1] *= size[0] / padded[0]  # sides are rounded to multiples of 14)
-        rays = pinhole_rays(k, *size).flatten(2).transpose(1, 2)
+        rays = pinhole_rays(k, *size).flatten(2)
     return g, x, rays
 
 
@@ -69,11 +69,9 @@ def _postprocess(t: torch.Tensor, g: Geometry) -> torch.Tensor:
 
 
 def _restore(g: Geometry, logr: torch.Tensor, logc: torch.Tensor | None, rays: torch.Tensor) -> dict[str, torch.Tensor]:
-    """Log-radius / log-confidence `[B, 1, H, W]` and rays `[B, H * W, 3]` -> outputs at the input size."""
-    b = logr.shape[0]
-    h, w = g.net
+    """Log-radius / log-confidence `[B, 1, H, W]` and rays `[B, 3, H * W]` -> outputs at the input size."""
     radius = torch.exp(logr.float().clip(-8.0, 8.0) + 2.0)
-    points = rays.float().transpose(1, 2).reshape(b, 3, h, w) * radius
+    points = rays.float().unflatten(2, g.net) * radius
     pts = _postprocess(points, g)
     out = {"depth": pts[:, 2], "points": pts.permute(0, 2, 3, 1)}
     if logc is not None:

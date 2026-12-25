@@ -20,6 +20,7 @@ from fastforks._core.deferred_init import skipped_init
 from fastforks._core.half import pure_half
 from fastforks._core.mlx_cast import keep_float32
 from fastforks.depth._runner import Forward, Runner, scale
+from fastforks.kernels import cv_resample
 from fastforks.kernels.dpt_fused import load as load_dpt_fused
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
@@ -31,7 +32,7 @@ from .net import PromptDepthAnything
 from .params import EPS, PATCH, Params, network_size
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
     from fastforks.depth._runner import Context
 
@@ -69,7 +70,9 @@ def _net(ctx: Context) -> PromptDepthAnything:
     return net.eval()
 
 
-def _resize(image: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
+def _resize(
+    image: torch.Tensor, size: tuple[int, int], cv2_resize: Callable[..., torch.Tensor] = cv2_resize
+) -> torch.Tensor:
     """Upstream's `cv2.INTER_AREA` when shrinking, bicubic for the odd up-rounding.
 
     OpenCV's exact box-overlap weights: torch's `area` mode is an adaptive pool, which blurs near-unit scales such as
@@ -184,7 +187,7 @@ class Kernels(Runner):
         size = network_size(*image.shape[-2:], self.ctx.params.max_size)
         lo, span = _range(prompt_depth)
         with torch.autocast("cuda", enabled=False):
-            d = self._graphs(_resize(image, size), (prompt_depth - lo) / span)
+            d = self._graphs(_resize(image, size, cv_resample.resize), (prompt_depth - lo) / span)
         return {"depth": _restore(d * span[:, 0] + lo[:, 0], image.shape[-2:])}
 
     def release_graphs(self) -> None:

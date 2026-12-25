@@ -999,6 +999,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | lotus-normal-g-v1-1 | 994x1482 | – | 344 | 269 | 115 | 3.0x | 2.3x | 3836 / 3898 | 2650 / 3130 | 2446 / 2710 |
 | marigold-depth-v1-1 | 994x1482 | – | – | 410 | 188 | – | 2.2x | – | 2648 / 3168 | 2448 / 2708 |
 | marigold-normals-lcm-v0-1 | 994x1482 | – | 280 | 273 | 118 | 2.4x | 2.3x | 3441 / 3640 | 2665 / 3134 | 2345 / 2472 |
+| marigold-normals-v1-1 | 994x1482 | – | 283 | 274 | 109 | 2.6x | 2.5x | 3441 / 3640 | 2646 / 2940 | 2220 / 2408 |
 | marigold-v2-depth | 994x1482 | – | OOM | 4763 | 3805 | – | 1.3x | – | 1408 / 1838 | 1408 / 1838 |
 | metric3d-vit-large | 994x1482 | – | – | 165 | 90.8 | – | 1.8x | – | 1143 / 1322 | 1260 / 1406 |
 | midas-dpt-beit-large-512 | 518x770 | 399 | 320 | 75.6 | 50.2 | 6.4x | 1.5x | 2759 / 2858 | 975 / 1418 | 962 / 1106 |
@@ -1909,6 +1910,7 @@ load: from the load call until the model is on the GPU; first call: the whole fi
 | lotus-normal-g-v1-1 | 10.43 | 4.37 | 3.49 | 1.15 | 0.59 | 0.38 |
 | marigold-depth-v1-1 | 1.32 | 11.04 (518x770) | 2.49 (518x770) | 0.60 | 0.89 (518x770) | 0.50 (518x770) |
 | marigold-normals-lcm-v0-1 | 6.02 | 4.11 | 8.22 | 2.86 | 0.62 | 0.47 |
+| marigold-normals-v1-1 | 8.30 | 1.10 | 1.34 | 0.89 | 0.77 | 0.48 |
 | marigold-v2-depth | 174.65 (518x770) | 7.80 | 6.20 | 1.76 (518x770) | 5.09 | 3.89 |
 | metric3d-vit-large | 9.96 | 2.39 (518x770) | 0.71 (518x770) | 0.88 | 0.42 (518x770) | 0.50 (518x770) |
 | midas-dpt-beit-large-512 | 5.16 | 2.49 | 1.97 (518x770) | 1.14 | 0.09 | 0.20 (518x770) |
