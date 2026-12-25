@@ -6,8 +6,7 @@ are those of `depth_anything_v2.fused`. Added here, all in dense NHWC fp16 like 
 - per fusion block, `resConfUnit_depth(prompt resized to the block)`: the prompt (padded from 1 to 8 channels, the
   kernels' channel alignment) is resized with the NHWC bilinear kernel, run through the three 3x3 convs (ReLU fused),
   and the last conv adds the block's `x` in its epilogue (`res=`)
-- tail: 3x3 conv + ReLU in fp16, then the 1-channel 1x1 conv and the sigmoid in fp32 in PyTorch (the `head_dot` kernel
-  has the ReLU of the Depth Anything V2 head baked in)
+- tail: that of the metric Depth Anything V2 heads (`FusedHead._output`: the 1-channel 1x1 conv and the sigmoid in fp32)
 """
 
 from __future__ import annotations
@@ -18,7 +17,6 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from fastforks._core.upload import device_tensor
 from fastforks.shared.depth_anything_v2.fused import FusedHead, FusedViT, _Conv, _conv
 
 if TYPE_CHECKING:
@@ -78,7 +76,6 @@ class PromptFusedHead(FusedHead):
     def __call__(self, feats: list[torch.Tensor], gh: int, gw: int, prompt: torch.Tensor | None = None) -> torch.Tensor:
         """Tokens of the 4 layers + the prompt in [0, 1] (`[B, 1, h, w]`) -> `[B, 14 gh, 14 gw]` (fp32, sigmoid)."""
         assert prompt is not None  # noqa: S101 - a depth prompt is required
-        k = self.k
         p = F.pad(prompt.half().permute(0, 2, 3, 1), (0, _CPAD - 1)).contiguous()  # NHWC, channels padded to 8
         l4, r4 = self._project(feats[3], 3, gh, gw)
         l3, r3 = self._project(feats[2], 2, gh, gw)
@@ -93,9 +90,4 @@ class PromptFusedHead(FusedHead):
         z = self._fuse(0, z, l1, r1, (2 * l1.shape[1], 2 * l1.shape[2]), p)
         del l1, r1, p
         z = self._conv(z, self.oc1)
-        o = k.bilinear(z, (14 * gh, 14 * gw), align_corners=True)
-        del z
-        o = self._conv(o, self.oc2, act="relu")
-        return torch.sigmoid(
-            F.linear(o.float(), self.w_last[None], device_tensor(self.b_last, dtype=torch.float32, device=o.device))
-        )[..., 0]
+        return self._output(z, gh, gw)

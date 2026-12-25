@@ -74,7 +74,7 @@ from .params import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
     from fastforks.depth._runner import Context
 
@@ -142,7 +142,7 @@ def _net(ctx: Context, device: torch.device | str | None = None) -> _Net:
     return net.eval().to(ctx.device if device is None else device)
 
 
-def _prepare(ctx: Context, image: torch.Tensor) -> torch.Tensor:
+def _prepare(ctx: Context, image: torch.Tensor, cv2_resize: Callable[..., torch.Tensor] = cv2_resize) -> torch.Tensor:
     """Resize and normalize byte or unit-range RGB with the upstream OpenCV steps."""
     h, w = image.shape[-2:]
     (h1, w1), (h2, w2) = network_size(h, w, ctx.params.long_side)
@@ -742,7 +742,7 @@ class Kernels(_Dense):
     @torch.inference_mode()
     def __call__(self, image: torch.Tensor, intrinsics: torch.Tensor | None) -> dict[str, torch.Tensor]:
         """Depth (and mask / confidence / intrinsics) of a batch."""
-        x = _prepare(self.ctx, image)
+        x = _prepare(self.ctx, image, cv_resample.resize)
         outs = self._branches_for(x)
         return _finish(self.arch, outs, intrinsics, image.shape[-2:], x.shape[-2:])
 
@@ -760,7 +760,7 @@ class Kernels(_Dense):
 
 
 # after the portable part: kernels-only dependencies
-from fastforks.kernels import dpt_resize, rope_affine, vit_gemm  # noqa: E402
+from fastforks.kernels import cv_resample, dpt_resize, rope_affine, vit_gemm  # noqa: E402
 from fastforks.kernels.dpt_fused import DptFused  # noqa: E402
 from fastforks.kernels.dpt_fused import load as load_dpt_fused  # noqa: E402
 from fastforks.kernels.flash_hacc import Flash64  # noqa: E402
