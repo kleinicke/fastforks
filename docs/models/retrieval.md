@@ -97,7 +97,7 @@ Commercial use: yes.
 
 ### Measured
 
-Every query's descriptor against every database descriptor (cosine similarity, exact top-k on the GPU); a query counts as found at k when one of its k nearest database images is within 25 m (UTM positions of the file names), the standard visual place recognition protocol. Original = the original code named under Details, same checkpoint and protocol.
+Cosine similarity of every image to every caption, and back. Original = the original code named under Details, same checkpoint and protocol.
 
 | variant | dataset | original fp32 | original fp16 | portable | portable fp32 | note |
 |---|---|---|---|---|---|---|
@@ -244,6 +244,19 @@ Commercial use: **no** (weights: LicenseRef-noncommercial).
 - `lvface-b` load / first call: original 1.52 s / 0.02 s, portable 0.77 s / 0.147 s, kernels 0.7 s / 0.128 s
 - `lvface-l` load / first call: original 3.17 s / 0.022 s, portable 1.9 s / 0.146 s, kernels 0.95 s / 0.134 s
 - Protocol, median of 15 after 3 warm-up, uint8 CUDA input (synthetic float for bench_inputs), card defaults
+
+### Measured
+
+Crops of 112 x 112 aligned by the landmarks of RetinaFace; two crops are the same person above a threshold on their cosine similarity, chosen on nine tenths of the pairs and scored on the rest. Original = the original code named under Details, same checkpoint and protocol.
+
+| variant | dataset | original fp32 | portable | portable fp32 | kernels | note |
+|---|---|---|---|---|---|---|
+| `lvface-t` | CALFW (cross-age LFW), 6000 official pairs, 10-fold verification accuracy / AUC % | 95.53 / 96.96 | 95.53 / 96.96 | 95.53 / 96.96 | 95.52 / 96.96 |  |
+| `lvface-s` | CALFW (cross-age LFW), 6000 official pairs, 10-fold verification accuracy / AUC % | 95.85 / 96.77 | 95.85 / 96.77 | 95.83 / 96.77 | 95.83 / 96.77 |  |
+| `lvface-b` | CALFW (cross-age LFW), 6000 official pairs, 10-fold verification accuracy / AUC % | 95.97 / 96.71 | 95.92 / 96.71 | 95.97 / 96.71 | 95.97 / 96.71 |  |
+| `lvface-l` | CALFW (cross-age LFW), 6000 official pairs, 10-fold verification accuracy / AUC % | 95.87 / 96.57 | 95.87 / 96.56 | 95.87 / 96.56 | 95.87 / 96.56 |  |
+
+Measured on NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 64a36d257, 2026-12-25.
 
 ### Parity
 

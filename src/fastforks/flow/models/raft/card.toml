@@ -5,6 +5,7 @@ tier = "stable"
 outputs = ["flow"]
 uses = ["cuda_graphs", "mlx_port", "mlx_skeleton", "mlx_wrap", "raft_engine"]  # fastforks.shared modules this family imports
 limitations = [
+  "On pairs enlarged to 1080 x 1920 (50 of KITTI 2015) `raft-large` is more accurate and 3.7 times as fast at half that size, which is closer to its training crops: end-point error 7.3 -> 2.0 px. Shrink large frames first and scale the flow back.",
   "At 1080 x 1920 the fixed TensorRT 11.4 engines used up to 12672 MiB on an RTX 5060 Ti. Individual predictions can differ from portable FP16. On KITTI 2015 train resized to this input, the largest per-pair EPE difference was 15.18 px (raft-large, pair 000056).",
 ]
 

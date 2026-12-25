@@ -959,8 +959,11 @@ restoration.restore_faces("old_photo.jpg").save("restored.png")
 faces = pose.load("retinaface-resnet50")("group.jpg")  # boxes, scores and five landmarks per face
 crops = pose.align_faces("group.jpg", faces.keypoints)  # [N, 3, 112, 112]
 d = retrieval.load("lvface-b")(crops).descriptor  # [N, 512], unit length
-same = d @ d.T  # cosine similarity of every two faces; 0.3-0.4 is a usual threshold, check it on your own photos
+same = d @ d.T  # cosine similarity of every two faces
 ```
+
+Two crops above 0.2 are likely the same person: on the CALFW pairs (years apart) the best threshold is 0.16 to 0.20 and
+decides 95.5 to 96 % of them correctly. A higher threshold gives fewer false matches; check it on your own photos.
 
 `restore_faces` also takes `codeformer` (non-commercial; `restoration.load("codeformer", fidelity=0.7)` stays closer to
 the input) and a list of photos. It keeps the size of the photo.

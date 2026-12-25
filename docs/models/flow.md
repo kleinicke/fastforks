@@ -373,6 +373,7 @@ CPU, float32: max |diff| <= 0.0001 vs the original. GPU, float16 (the default), 
 
 ### Limitations
 
+- On pairs enlarged to 1080 x 1920 (50 of KITTI 2015) `gmflow-scale2-regrefine6-mixdata` is more accurate and 6 times as fast at half that size, which is closer to its training crops: end-point error 6.1 -> 2.0 px. Shrink large frames first and scale the flow back.
 - The fixed-shape TensorRT export was tested at 1080 x 1920 with TensorRT 11.4 on an RTX 5060 Ti. Dynamic input shapes do not use the bounded query blocks. Large dynamic profiles can exceed device memory.
 
 </details>
@@ -776,6 +777,7 @@ CPU, float32: max |diff| <= 0.00012 vs the original. GPU, float16 (the default),
 
 ### Limitations
 
+- On pairs enlarged to 1080 x 1920 (50 of KITTI 2015) `raft-large` is more accurate and 3.7 times as fast at half that size, which is closer to its training crops: end-point error 7.3 -> 2.0 px. Shrink large frames first and scale the flow back.
 - At 1080 x 1920 the fixed TensorRT 11.4 engines used up to 12672 MiB on an RTX 5060 Ti. Individual predictions can differ from portable FP16. On KITTI 2015 train resized to this input, the largest per-pair EPE difference was 15.18 px (raft-large, pair 000056).
 
 </details>
@@ -943,6 +945,10 @@ CPU, float32: max |diff| <= 0.00025 vs the original. GPU, float16 (the default),
 | `sea-raft-s` | 0.00085 / 0.00337 | RTX 5060 Ti, torch 2.14.1+cu130 | `dw_conv@2853e1f4a792:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@64851dd6b84f:sm_120` |
 | `sea-raft-s-kitti` | 0.00079 / 0.00417 | RTX 5060 Ti, torch 2.14.1+cu130 | `dw_conv@2853e1f4a792:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@64851dd6b84f:sm_120` |
 | `sea-raft-s-spring` | 0.00181 / 0.0089 | RTX 5060 Ti, torch 2.14.1+cu130 | `dw_conv@2853e1f4a792:sm_120`, `fvm_conv@1584c68ba45d:sm_120`, `raft_flow@7dcd38df9399:sm_120`, `torch_ln@64851dd6b84f:sm_120` |
+
+### Limitations
+
+- On pairs enlarged to 1080 x 1920 (50 of KITTI 2015) `sea-raft-m` is more accurate and 3.6 times as fast at half that size, which is closer to its training crops: end-point error 7.2 -> 1.3 px. Shrink large frames first and scale the flow back. The `-spring` variants do this themselves.
 
 </details>
 

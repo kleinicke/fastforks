@@ -3,7 +3,10 @@ name = "GMFlow"
 summary = "GMFlow (Xu, Zhang, Cai, Rezatofighi & Tao 2022) in its UniMatch release (Xu et al. 2023): optical flow as global matching. A CNN gives features at 1/8 resolution, a Transformer with self- and cross-attention (shifted windows) makes the two images' features aware of each other, the flow is the expected position of the best match over the whole image, and a self-attention layer spreads it into occluded areas. `scale2` variants repeat this at 1/4 resolution with local matching; `regrefine6` variants add 6 RAFT-like local refinements."
 tier = "experimental"
 outputs = ["flow"]
-limitations = ["The fixed-shape TensorRT export was tested at 1080 x 1920 with TensorRT 11.4 on an RTX 5060 Ti. Dynamic input shapes do not use the bounded query blocks. Large dynamic profiles can exceed device memory."]
+limitations = [
+  "On pairs enlarged to 1080 x 1920 (50 of KITTI 2015) `gmflow-scale2-regrefine6-mixdata` is more accurate and 6 times as fast at half that size, which is closer to its training crops: end-point error 6.1 -> 2.0 px. Shrink large frames first and scale the flow back.",
+  "The fixed-shape TensorRT export was tested at 1080 x 1920 with TensorRT 11.4 on an RTX 5060 Ti. Dynamic input shapes do not use the bounded query blocks. Large dynamic profiles can exceed device memory.",
+]
 uses = ["activations", "cnn_kernels", "cuda_graphs", "instance_norm", "mlx_port", "mlx_skeleton", "mlx_wrap", "sine_position"]  # fastforks.shared modules this family imports
 
 [upstream]

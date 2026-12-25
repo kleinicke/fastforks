@@ -679,9 +679,18 @@ _PROTOCOL = {
     "512 x 288 with the authors' first-frame mask, the authors' evaluation settings (1 warm-up step, mask closing "
     "4 px); 8-bit alpha against the ground truth: mean absolute and squared difference and the temporal coherence "
     "error dtSSD (lower is better), averaged over frames, then clips. ",
-    "retrieval": "Every query's descriptor against every database descriptor (cosine similarity, exact top-k on the "
-    "GPU); a query counts as found at k when one of its k nearest database images is within 25 m (UTM positions of "
-    "the file names), the standard visual place recognition protocol. ",
+    (
+        "retrieval",
+        "calfw-6000-pairs",
+    ): "Crops of 112 x 112 aligned by the landmarks of RetinaFace; two crops are the same "
+    "person above a threshold on their cosine similarity, chosen on nine tenths of the pairs and scored on the rest. ",
+    ("retrieval", "coco-val2017-every5-captions"): "Cosine similarity of every image to every caption, and back. ",
+    **dict.fromkeys(
+        [("retrieval", "st-lucia"), ("retrieval", "st-lucia-every5")],
+        "Every query's descriptor against every database descriptor (cosine similarity, exact top-k on the "
+        "GPU); a query counts as found at k when one of its k nearest database images is within 25 m (UTM positions of "
+        "the file names), the standard visual place recognition protocol. ",
+    ),
     "calibration": "Each image at its own size (1440 x 1920 portrait); roll, pitch and vertical field of view of the "
     "fitted camera against the ground truth; AUC of the error up to 5 degrees (errors below 1 degree count as 1, "
     "siclib's `compute_auc(min_error=1)`), the GeoCalib paper's protocol. ",
