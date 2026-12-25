@@ -163,13 +163,14 @@ def _shifted(x: Any, pixels: int) -> Any:
 
 
 def _outputs(r: Any) -> dict[str, torch.Tensor]:
-    """The checked outputs of a result, as float tensors."""
+    """The checked outputs of a result, as float tensors (a bool mask only if there is nothing else: nnInteractive)."""
     out = {k: getattr(r, k, None) for k in OUTPUTS}
     if isinstance(maps := out["features"], (list, tuple)):  # volume encoders: the deepest map
         out["features"] = maps[-1]
     if isinstance(mesh := getattr(r, "mesh", None), Mesh):  # image-to-3D models (TripoSR); body models have a method
         out["vertices"] = mesh.vertices
-    return {k: v.float() for k, v in out.items() if isinstance(v, torch.Tensor) and v.dtype != torch.bool}
+    found = {k: v for k, v in out.items() if isinstance(v, torch.Tensor)}
+    return {k: v.float() for k, v in found.items() if v.dtype != torch.bool or len(found) == 1}
 
 
 @pytest.mark.filterwarnings("ignore:.*without intrinsics")  # metric models guess a camera; the stream checks graphs

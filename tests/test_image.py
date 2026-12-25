@@ -551,4 +551,6 @@ def test_a_page_locked_frame_may_be_refilled_after_the_call() -> None:
             busy /= busy.abs().max()
         got = to_rgb_batch(frame, cuda, keep_uint8=keep_uint8)
         frame.zero_()
-        assert (got == (200 if keep_uint8 else 200 / 255)).all()
+        torch.testing.assert_close(
+            got.float(), torch.full_like(got, 1, dtype=torch.float32) * (200 if keep_uint8 else 200 / 255)
+        )
