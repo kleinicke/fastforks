@@ -180,6 +180,12 @@ def load_net(ctx: Context) -> Sam3:
     return net.eval()
 
 
+def _stream_text(net: Sam3, device: torch.device) -> None:
+    """Keep the 24 text layers (600 MB in float16) in host memory: they run once per new prompt."""
+    encoder = net.text_encoder.text_model.encoder
+    encoder.layers = StreamedModuleList(encoder.layers, device)  # ty: ignore[invalid-assignment]
+
+
 def load_tracker(ctx: Context) -> tuple[TrackerModel, Neck]:
     """The video tracker (`tracker_model.*`) and its neck (`tracker_neck.*`; CPU, float32)."""
     sd = ctx.state_dict(0, strip="")
@@ -801,6 +807,7 @@ class Portable(_Sam3):
         if ctx.params.stream:
             trunk = net.vision_encoder.backbone
             trunk.layers = StreamedModuleList(trunk.layers, ctx.device)  # ty: ignore[invalid-assignment]
+            _stream_text(net, ctx.device)
         self.net = net.to(ctx.device)
         prepare_decoder(self.net.detr_decoder)
         dt = ctx.torch_dtype
@@ -885,8 +892,8 @@ class Portable(_Sam3):
 class Kernels(_Sam3):
     """Fused fp16 trunk and neck (see `fast.py`), the other parts as `Portable` with fused GEMMs.
 
-    The text encoder and the heads run as one CUDA graph per token bucket (`BUCKETS`: the tokens are padded after
-    `eot` and the padding is masked out) and box bucket (none, or 1-16 exemplar boxes padded to `BOX_BUCKET` and
+    The heads run as one CUDA graph per token bucket (`BUCKETS`: the text features, computed once per prompt, are padded
+    and the padding is masked out) and box bucket (none, or 1-16 exemplar boxes padded to `BOX_BUCKET` and
     masked out), so at most six graphs and their outputs stay allocated; more than 16 boxes run without a graph. Calls
     of one model from several threads are serialised (the graphs share static buffers), and a call on another stream
     first waits for the previous call's work on them.
@@ -915,6 +922,9 @@ class Kernels(_Sam3):
         self.cache = GraphCache(self._graph_forward, graphs=2 * len(BUCKETS), share_inputs=(2, 3, 4))
         self.lock = threading.Lock()
         del net.vision_encoder
+        if ctx.params.stream:
+            net.text_encoder.half()
+            _stream_text(net, ctx.device)
         for mod in (net.text_encoder, *half_parts(net)):
             mod.to(ctx.device, torch.float16)  # cast per tensor on the way: no float16 host copy
         self.net = net.to(ctx.device)
@@ -1035,10 +1045,7 @@ class Kernels(_Sam3):
         *,
         threshold: float | None = None,
     ) -> dict[str, torch.Tensor]:
-        """As `_Sam3.segment_concept`, as one CUDA graph per token and box bucket.
-
-        The text encoder and the heads are launch-bound.
-        """
+        """As `_Sam3.segment_concept`, as one CUDA graph per token and box bucket."""
         fpn = [features["fpn0"], features["fpn1"], features["fpn2"]]
         n = 0 if boxes is None else len(boxes)
         post = None if threshold is None else partial(self.select_concepts, threshold=threshold)
@@ -1052,13 +1059,13 @@ class Kernels(_Sam3):
                 return eager()
         ids, key = self._prompt(text, n)
         bucket = key[0]
-        padded = torch.tensor([[*ids, *[self.tokenizer.eot] * (bucket - len(ids))]])
         valid = (torch.arange(bucket) < len(ids)).float()[None]
         ex = None if boxes is None or not n else exemplars(boxes, labels, self.ctx.device, BOX_BUCKET)
         with self.lock:
+            encoded = self._text.get(VISUAL if text is None else text, self._encode_text)
             out = self.cache.run(
                 key,
-                to_device(padded, self.ctx.device),
+                F.pad(encoded, (0, 0, 0, bucket - len(ids))),
                 to_device(valid, self.ctx.device),
                 *fpn,
                 *(f for f in ex or () if f is not None),
@@ -1075,9 +1082,9 @@ class Kernels(_Sam3):
         """Release the detector's prompt-bucket graphs and their device memory."""
         self.cache.release()
 
-    def _graph_forward(self, ids: torch.Tensor, valid: torch.Tensor, *rest: torch.Tensor) -> dict[str, torch.Tensor]:
-        """`concept` on the cache's static inputs: token ids, padding mask, the three neck levels, exemplar fields."""
-        return self.concept(ids, list(rest[:3]), valid, Exemplars(*rest[3:]) if rest[3:] else None)
+    def _graph_forward(self, text: torch.Tensor, valid: torch.Tensor, *rest: torch.Tensor) -> dict[str, torch.Tensor]:
+        """`detect` on the cache's static inputs: text features, padding mask, three neck levels, exemplar fields."""
+        return self.detect(text, list(rest[:3]), valid, Exemplars(*rest[3:]) if rest[3:] else None)
 
 
 RUNNERS = {"portable": Portable, "kernels": Kernels}  # `device="mlx"`: `mlx.py` (imports no torch)

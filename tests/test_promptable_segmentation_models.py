@@ -294,7 +294,10 @@ def test_streamed_sam3_reuses_frame_for_subsequent_prompts(mode: Mode, monkeypat
     assert len(uploaded) == 32
     m(emb, text=TEXT)
     m(emb, input_boxes=[[4, 5, 30, 40]])
-    assert len(uploaded) == 32
+    assert len(uploaded) == 32 + 2 * 24  # the text layers, once per new text ("visual" for the box)
+    m(emb, text=TEXT)
+    m(emb, input_boxes=[[4, 5, 30, 40]])
+    assert len(uploaded) == 32 + 2 * 24
 
 
 @pytest.mark.parametrize("seed", [0, 1])
