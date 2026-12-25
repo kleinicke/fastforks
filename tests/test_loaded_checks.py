@@ -17,7 +17,8 @@ MIB = 2**20
     ("held", "found"),
     [
         ([20, 28, 33, 32, 29, 29, 31, 30, 29, 30, 31, 30, 31], False),  # full after three sizes
-        ([20 + i for i in range(13)], True),  # one MiB more for every size
+        ([20 + i for i in range(26)], True),  # one MiB more for every size
+        ([20 + 4 * (i // 4) for i in range(13)] + [40] * 13, False),  # a rounded size every fourth call, then full
     ],
 )
 def test_size_caches(held: list[int], *, found: bool, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -34,5 +35,4 @@ def test_size_caches(held: list[int], *, found: bool, monkeypatch: pytest.Monkey
     monkeypatch.setattr(loaded_checks, "bench_inputs", lambda _model, size: ((size.height,), {}))
     monkeypatch.setattr(loaded_checks, "_allocated", lambda: held[len(calls) - 1] * MIB)
     assert bool(loaded_checks.size_cache_problems(Model())) == found
-    assert calls == sorted(calls, reverse=True)
-    assert len(set(calls)) == 13
+    assert all(run == sorted(run, reverse=True) and len(set(run)) == 13 for run in (calls[:13], calls[-13:]))

@@ -96,16 +96,17 @@ def problems(model: Any) -> list[str]:
     return bad
 
 
-def size_cache_problems(model: Any, first: int = 9, more: int = 4) -> list[str]:
+def size_cache_problems(model: Any, first: int = 9, more: int = 4, wider: int = 1) -> list[str]:
     """Tables kept for every input size: `more` new sizes add over 1 MiB after `first` sizes (bounded caches are full).
 
     Without CUDA graphs: a model that rounds its input sees a size twice, and up to two graphs are kept. From large to
     small: a full bounded cache then only shrinks, except in a model that resizes to a size of its own (Grounding DINO:
     the shortest side to 800, 490 to 494 MiB in turn). So the end counts against the most held during the first sizes;
-    a cache without a bound holds the most at their end.
+    a cache without a bound holds the most at their end. Growth is checked once more with sizes `wider` apart: a model
+    that rounds its input (MegaFlow) has seen only a few grids by then, and a bounded cache of them is not full.
     """
     size = family_smoke._size(model)
-    step = max(model.size_range().multiple, 8)
+    step = max(model.size_range().multiple, 8) * wider
     most = 0
     for i in range(first + more):
         k = first + more - 1 - i
@@ -123,6 +124,8 @@ def size_cache_problems(model: Any, first: int = 9, more: int = 4) -> list[str]:
             grown, most = _allocated() - most, max(most, _allocated())
     if grown <= MIB:
         return []
+    if wider == 1:
+        return size_cache_problems(model, first, more, wider=4)
     return [f"{more} more input sizes keep {grown / MIB:.1f} MiB: bound the cache that is keyed by the size"]
 
 
