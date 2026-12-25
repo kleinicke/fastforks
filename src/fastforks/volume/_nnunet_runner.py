@@ -38,9 +38,9 @@ if TYPE_CHECKING:
 
 __all__ = ["CHECKPOINT_GLOBALS", "Kernels", "Params", "Portable", "fuse_blocks", "network_state", "weight_names"]
 
-# fixed: voxels x features at full resolution of one network call of 1 to 4 windows. 128^3 with 32 features: one window
-# (two are 8 % slower); with 8 features: four (28 % faster than two); 64^3 or a 512^2 slice with 32: no gain above two
-_CALL_VALUES = 64 << 20
+# fixed: work of a window = voxels x features^2, like a convolution at full resolution. Fastest per call are four small
+# windows (128^3 with 8 features), one large (112 x 112 x 128 with 32) and two between (64^3 or a 512^2 slice with 32)
+_SMALL_WORK, _LARGE_WORK = 1 << 28, 1 << 30
 _HACC_CHANNELS = 8  # fixed: the 1 -> 32 channel input conv at 128^3 runs 1.8 ms in torch, 3.0 ms on cudnn_hacc
 # besides the tensors: training state (numpy scalars and arrays in `logging` / `_best_ema`, the device in `init_args`)
 CHECKPOINT_GLOBALS = {
@@ -171,12 +171,13 @@ class Portable(Runner):
         return torch.float16 if self.ctx.dtype == "float16" else torch.float32
 
     def _predictor(self, plan: Plan, nets: list[torch.nn.Module], mirror: tuple[int, ...]) -> Predictor:
+        work = plan.features[0] ** 2 * math.prod(plan.patch_size)
         return Predictor(
             plan,
             nets,
             step=self.ctx.params.step,
             mirror_axes=mirror,
-            batch=min(max(_CALL_VALUES // (plan.features[0] * math.prod(plan.patch_size)), 1), 4),
+            batch=4 if work < _SMALL_WORK else 1 if work > _LARGE_WORK else 2,
             channels_last=self.ctx.device.type == "cuda",
             dtype=self._dtype_of(),
         )
