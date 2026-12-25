@@ -51,7 +51,7 @@ def test_card_variants() -> None:
         card, variant = cards[vid]
         params = card.params | variant.params
         assert (params["scales"], params["refine"], variant.io.pad_multiple) == (scales, refine, multiple), vid
-        assert ("unstated" in variant.licence.get("training_data", ())) == vid.endswith(("-mixdata", "-kitti")), vid
+        assert ("unstated" in variant.licence.get("training_data", ())) == vid.endswith("-mixdata"), vid
     assert set(flow.list_models()) >= set(VARIANTS)
 
 

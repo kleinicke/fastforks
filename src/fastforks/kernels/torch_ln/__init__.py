@@ -19,7 +19,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.kernels import cubin_library
-from fastforks._core.patch import override
+from fastforks._core.patch import is_base, override
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -258,7 +258,7 @@ def _half_forward(self: nn.LayerNorm, x: torch.Tensor) -> torch.Tensor:
 def half_norms(net: nn.Module) -> None:
     """`norm16` for the fp16 rows our kernel takes in every plain `nn.LayerNorm` of `net`: no float32 under autocast."""
     for m in net.modules():
-        if type(m) is nn.LayerNorm and len(m.normalized_shape) == 1 and m.bias is not None:
+        if is_base(m, nn.LayerNorm) and len(m.normalized_shape) == 1 and m.bias is not None:
             override(m, _half_forward)
 
 

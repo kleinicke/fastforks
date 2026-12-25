@@ -62,7 +62,7 @@ def _model() -> TrackingModel:
 
 def test_video_checks() -> None:
     m = _model()
-    for bad, match in (("clip.mp4", "sequence"), ([], "no frames"), (3, "sequence")):
+    for bad, match in (("clip.mp4", "folder of frames"), ([], "no frames"), (3, "sequence")):
         with pytest.raises(InputError, match=match):
             m(bad, [[0, 1, 1]])
     m._runner = lambda frame, *_: frame(1)

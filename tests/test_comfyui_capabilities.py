@@ -90,6 +90,7 @@ CAPABILITIES: dict[str, tuple[str, Any]] = {
     "ocr.scan": ("node", ("ScanDocument",)),
     "ocr.scan_codes": ("node", ("ScanCodes",)),
     # pose
+    "pose.align_faces": ("internal", "aligned face crops for the recognition models; FaceRestore aligns faces itself"),
     "pose.anonymize": ("node", ("Anonymize",)),
     "pose.openpose_people": ("node", ("TrackPoses",)),  # its `openpose` output
     "pose.track_poses": ("node", ("TrackPoses",)),
@@ -101,6 +102,7 @@ CAPABILITIES: dict[str, tuple[str, Any]] = {
     "restoration.merge_burst": ("node", ("MergePhotos",)),
     "restoration.merge_exposures": ("node", ("MergePhotos",)),
     "restoration.remove_objects": ("node", ("RemoveObjects",)),
+    "restoration.restore_faces": ("node", ("FaceRestore",)),
     # retrieval
     "retrieval.curate": ("node", ("Curate",)),
     "features.anomaly": ("node", ("AnomalyInspector",)),

@@ -99,11 +99,13 @@ def test_graph_batch_only_while_graphs_replay(monkeypatch, platform, replay, siz
     On Linux graphs of any batch are timed.
     """
     import contextlib  # noqa: PLC0415
+    import functools  # noqa: PLC0415
 
     monkeypatch.setattr(core_model, "sys", types.SimpleNamespace(platform=platform))
     monkeypatch.setattr(core_model, "graph_replay_allowed", lambda: replay)
     runner = types.SimpleNamespace(batch=None, batch_pixels=2 * 4 * 4, graph_batch=1)
-    stub = types.SimpleNamespace(_runner=runner, _session=lambda **_: contextlib.nullcontext())
+    stub = types.SimpleNamespace(_runner=runner, _session=lambda **_: contextlib.nullcontext(), _fits=None)
+    stub._steps = functools.partial(core_model.Model._steps, stub)
     seen = []
 
     def fn(x):

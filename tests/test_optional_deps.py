@@ -39,9 +39,7 @@ OPTIONAL = {
 }
 GUARDED = {  # (file under src/fastforks, function) -> the guarded helper that may import an optional library
     ("shared/libnet/_torch.py", "timm"),
-    ("shared/libnet/_torch.py", "torchvision"),
     ("shared/seginfer/__init__.py", "transformers"),
-    ("detection/_ops.py", "ops"),
     ("_core/export.py", "_tensorrt"),
     ("_core/export.py", "_fix_folded_weight_casts"),
     ("_core/export.py", "_bf16_deconvolutions_as_convs"),

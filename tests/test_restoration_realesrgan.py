@@ -92,8 +92,9 @@ def test_out_of_memory_in_one_pass_suggests_tile(
     img = synthetic_image(64, 64, torch.device("cpu"))
     with pytest.raises(torch.OutOfMemoryError, match=r"tile=512"):
         anime(img)
-    with pytest.raises(torch.OutOfMemoryError, match=r"^CUDA out of memory$"):
+    with pytest.raises(torch.OutOfMemoryError) as tiled:
         anime(img, tile=64)
+    assert str(tiled.value) == "CUDA out of memory"  # no tile advice for a call in tiles
 
 
 @pytest.mark.gpu

@@ -1997,9 +1997,9 @@ Commercial status per variant: `yes` if the code and the weights licence both al
 | `fsd` | [Foundation Stereo Dataset (FSD, NVIDIA synthetic)](https://github.com/NVlabs/FoundationStereo/blob/6e8806816b533e4d13ddbb95ffa907b797060a62/README.md) | LicenseRef-NVIDIA-Source-Code-License-NC | no |
 | `tartanair` | [TartanAir](https://theairlab.org/tartanair-dataset/) | CC-BY-4.0 | yes |
 | `vkitti2` | [Virtual KITTI 2 (Naver Labs Europe, synthetic)](https://europe.naverlabs.com/proxy-virtual-worlds-vkitti-2/) | CC-BY-NC-SA-3.0 | no |
-| `unrealstereo4k` | [UnrealStereo4K (SMD-Nets, synthetic)](https://huggingface.co/datasets/fabiotosi92/UnrealStereo4K) | MIT | yes |
-| `wmgstereo` | [WMGStereo-150k (Princeton, synthetic)](https://huggingface.co/datasets/princeton-vl/WMGStereo) | BSD-3-Clause | yes |
-| `tartanground` | [TartanGround (synthetic)](https://huggingface.co/datasets/theairlabcmu/TartanGround) | CC-BY-4.0 | yes |
+| `unrealstereo4k` | [UnrealStereo4K (SMD-Nets, synthetic)](https://huggingface.co/datasets/fabiotosi92/UnrealStereo4K/blob/f310264de8f7d29df7174efa7f695a5c28ffe59d/README.md) | MIT | yes |
+| `wmgstereo` | [WMGStereo-150k (Princeton, synthetic)](https://huggingface.co/datasets/princeton-vl/WMGStereo/blob/3d558525ace16962643f0d357c7eb80c0cc9a511/README.md) | BSD-3-Clause | yes |
+| `tartanground` | [TartanGround (synthetic)](https://huggingface.co/datasets/theairlabcmu/TartanGround/blob/388faf9c800568cfc6828fa47e063f8369397eb3/README.md) | CC-BY-4.0 | yes |
 | `stereo4d` | [Stereo4D (stereo YouTube videos)](https://github.com/Stereo4d/stereo4d-code/blob/3f40d4139d6ed4126b50ae13cea80e77bd2affd9/README.md) | CC-BY-4.0 | unclear |
 | `nvidia-internal` | [NVIDIA internal proprietary data](https://huggingface.co/nvidia/c-fast-foundationstereo/blob/53a84e28a368f37e699776250215fcb450d6a109/README.md) | not stated | unclear |
 | `spring` | [Spring (scene flow / optical flow / stereo, University of Stuttgart)](https://spring-benchmark.org/) | CC-BY-4.0 | yes |

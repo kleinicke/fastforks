@@ -38,7 +38,8 @@ def test_the_loader_serves_the_float16_copy_only_to_float16_cuda_networks():
     from fastforks._core.runner import Context  # noqa: PLC0415
 
     src = inspect.getsource(Context.weights)
-    assert 'half=self.dtype == "float16" and self.device.type == "cuda"' in src
+    assert 'half = self.dtype == "float16" and self.device.type == "cuda"' in src
+    assert "half=half" in src
 
 
 def test_some_card_is_wired():
