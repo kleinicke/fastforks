@@ -37,6 +37,7 @@ if TYPE_CHECKING:
     from fastforks.tracking._runner import Context
 
 
+_COMPACT_PROFILE = ((12, 0), 20, 72)  # measured CUDA capability, support grid and memory length
 FRAME_CHUNK = 8  # fixed: memory chunking of the feature pass, not an architecture value
 MPS_FRAME_CHUNK = 4  # fixed: on MPS, 22 % less peak memory for about 1 % more time
 VIS_SHIFT = math.log(0.8 / 0.2)  # fixed: maps upstream's 0.8 visibility threshold to 0.5
@@ -214,7 +215,6 @@ class Kernels(Portable):
     """The fp16 pass; the ViT blocks on the flash_hacc / dpt_fused kernels."""
 
     compiled_methods = ("__call__",)  # keep the kernel checks around the full tracking call
-    _compact_history = True
     _state = torch.float16
 
     def __init__(self, ctx: Context) -> None:
@@ -225,6 +225,9 @@ class Kernels(Portable):
 
         fold_batchnorms(self.net.backbone.vit_encoder.spm)
         install(self.net)
+        # Attending only to the filled history changes the GEMMs' shapes and with them their rounding: where measured.
+        profile = (torch.cuda.get_device_capability(ctx.device), ctx.params.support_grid, ctx.params.memory)
+        self._compact_history = profile == _COMPACT_PROFILE
         # the rest of the network kept fp32 weights (requires_grad=False: no autocast weight cache), cast to fp16 by
         # every conv / Linear of every frame; stored in fp16 the outputs are bit-identical (480 x 854: 1128 -> 1101 ms)
         half_weights(self.net, channels_last=False)
