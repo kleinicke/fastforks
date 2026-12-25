@@ -322,6 +322,7 @@ class Monster(nn.Module):
         image_half = (F.interpolate(image, size=(width_ori//2, width_ori//2), mode='bilinear', align_corners=True) / 255.0).contiguous()  
         image_half = self.normalize(image_half)
         resized_image_combined = F.interpolate(image_half, scale_factor=14 / 16, mode='bilinear', align_corners=True)  
+        resized_image_combined = resized_image_combined.to(self.feat_decoder.projects[0].weight.dtype)
 
         patch_h, patch_w = resized_image_combined.shape[-2] // 14, resized_image_combined.shape[-1] // 14
 
@@ -329,7 +330,7 @@ class Monster(nn.Module):
 
         features_left_encoder = tuple([x[:batch_size] for x in lst] for lst in features_encoder)
         depth_mono = self.mono_decoder(features_left_encoder, patch_h, patch_w)
-        depth_mono = F.relu(depth_mono)
+        depth_mono = F.relu(depth_mono).float()
         depth_mono = F.interpolate(depth_mono, size=(height_ori//2, width_ori//2), mode='bilinear', align_corners=False)  #   downsample_2x_l.shape[-2:]
 
         features_4x, features_8x, features_16x, features_32x = self.feat_decoder(features_encoder, patch_h, patch_w)
