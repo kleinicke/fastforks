@@ -17,9 +17,9 @@ Best at their speed, fastest first:
 
 | model | commercial | KITTI 2015 train EPE (px) ↓ | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|---|
-| [`flowformer-small-chairs`](#flowformer) | yes | 11.031 | 1361 | 1786 |
-| [`flowformer-small-sintel`](#flowformer) | yes | 3.978 † | 1361 | 1786 |
-| [`flowformer-small-things`](#flowformer) | yes | 7.005 | 1362 | 1786 |
+| [`flowformer-small-chairs`](#flowformer) | yes | 10.536 | 1361 | 1786 |
+| [`flowformer-small-sintel`](#flowformer) | yes | 1.468 † | 1361 | 1786 |
+| [`flowformer-small-things`](#flowformer) | yes | 4.697 | 1362 | 1786 |
 | [`flowseek-t`](#flowseek) | yes | 1.348 † | 143, 3.2x | 1246, 0.13x |
 | [`flowseek-t-things`](#flowseek) | yes | 4.141 | 143, 3.2x | 1246, 0.13x |
 | [`flowseek-t-things-notartan`](#flowseek) | yes | 3.937 | 143, 3.2x | 1246, 0.13x |
@@ -124,17 +124,17 @@ Frames _10 -> _11 at full size against the flow_occ ground truth; EPE = mean of 
 
 | variant | dataset | original fp32 | original fp16 | portable | kernels | TensorRT | note |
 |---|---|---|---|---|---|---|---|
-| `flowformer-small-chairs` | KITTI 2015 train, EPE / Fl-all % | 10.952 / 36.72 | 11.102 / 36.80 | 10.952 / 36.72 | 11.031 / 36.75 |  |  |
-| `flowformer-small-chairs` | KITTI 2015 train, resized to 375 x 1242, EPE / Fl-all % |  |  | 10.909 / 36.69 |  | 11.042 / 36.73 |  |
-| `flowformer-small-chairs` | KITTI 2015 train, resized to 1080 x 1920, EPE / Fl-all % |  |  | 16.210 / 35.97 |  | 16.417 / 36.05 |  |
-| `flowformer-small-things` | KITTI 2015 train, EPE / Fl-all % | 6.884 / 17.92 | 7.034 / 17.91 | 6.884 / 17.92 | 7.005 / 17.91 |  |  |
-| `flowformer-small-things` | KITTI 2015 train, resized to 375 x 1242, EPE / Fl-all % |  |  | 6.291 / 17.74 |  | 6.436 / 17.75 |  |
-| `flowformer-small-things` | KITTI 2015 train, resized to 1080 x 1920, EPE / Fl-all % |  |  | 20.601 / 25.75 |  | 20.682 / 25.70 |  |
-| `flowformer-small-sintel` | KITTI 2015 train, EPE / Fl-all % | 4.657 / 6.35 | 4.206 / 6.30 | 4.657 / 6.35 | 3.978 / 6.22 |  | trained on this dataset's public images; not a zero-shot result |
-| `flowformer-small-sintel` | KITTI 2015 train, resized to 375 x 1242, EPE / Fl-all % |  |  | 4.414 / 6.33 |  | 4.419 / 6.35 | trained on this dataset's public images; not a zero-shot result |
-| `flowformer-small-sintel` | KITTI 2015 train, resized to 1080 x 1920, EPE / Fl-all % |  |  | 4.077 / 9.84 |  | 4.073 / 9.82 | trained on this dataset's public images; not a zero-shot result |
+| `flowformer-small-chairs` | KITTI 2015 train, EPE / Fl-all % | 10.952 / 36.72 | 11.102 / 36.80 | 10.453 / 36.05 | 10.536 / 36.05 |  |  |
+| `flowformer-small-chairs` | KITTI 2015 train, resized to 375 x 1242, EPE / Fl-all % |  |  |  |  | 11.042 / 36.73 |  |
+| `flowformer-small-chairs` | KITTI 2015 train, resized to 1080 x 1920, EPE / Fl-all % |  |  | 14.886 / 34.30 | 14.765 / 34.27 | 16.417 / 36.05 |  |
+| `flowformer-small-things` | KITTI 2015 train, EPE / Fl-all % | 6.884 / 17.92 | 7.034 / 17.91 | 4.703 / 17.19 | 4.697 / 17.15 |  |  |
+| `flowformer-small-things` | KITTI 2015 train, resized to 375 x 1242, EPE / Fl-all % |  |  |  |  | 6.436 / 17.75 |  |
+| `flowformer-small-things` | KITTI 2015 train, resized to 1080 x 1920, EPE / Fl-all % |  |  | 3.946 / 13.18 | 3.941 / 13.19 | 20.682 / 25.70 |  |
+| `flowformer-small-sintel` | KITTI 2015 train, EPE / Fl-all % | 4.657 / 6.35 | 4.206 / 6.30 | 1.468 / 5.43 | 1.468 / 5.43 |  | trained on this dataset's public images; not a zero-shot result |
+| `flowformer-small-sintel` | KITTI 2015 train, resized to 375 x 1242, EPE / Fl-all % |  |  |  |  | 4.419 / 6.35 | trained on this dataset's public images; not a zero-shot result |
+| `flowformer-small-sintel` | KITTI 2015 train, resized to 1080 x 1920, EPE / Fl-all % |  |  | 2.476 / 8.02 | 2.473 / 8.03 | 4.073 / 9.82 | trained on this dataset's public images; not a zero-shot result |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks a6ea0725+dirty / c2d123961, 2026-11-11 to 2026-12-18; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 0fba22666, 2026-11-20; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks c2d123961, 2026-12-18.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks a0d8af187, 2026-12-25; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks a0d8af187, 2026-12-25; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks c2d123961, 2026-12-18.
 
 ### Parity
 
@@ -149,11 +149,11 @@ CPU, float32: max |diff| <= 0.0001 vs the original. GPU, float32 (the default), 
 ### Limitations
 
 - Rebuild older TensorRT engines. TensorRT 11.4 can silently compute incorrect attention scores with the earlier broadcast Einsum. New exports use matrix multiplication.
-- Small numerical differences can grow over 32 decoder updates. Across three checkpoints and 200 KITTI pairs per checkpoint, TensorRT and portable FP32 differed by up to 0.21 px in mean endpoint error at 1080 x 1920. Individual pairs differed by up to 22.33 px at that size and 23.15 px at 375 x 1242.
-- The 1080 x 1920 and 375 x 1242 benchmarks resize both frames. Resizing can substantially change accuracy, especially for Things. Compare each result with the same input size.
+- Small numerical differences can grow over 32 decoder updates. With both on the whole image, TensorRT and portable float32 differed by up to 0.21 px in mean endpoint error at 1080 x 1920 over 200 KITTI pairs, and by up to 22.33 px on a single pair.
+- Images over 486 pixels high or 1080 wide run in overlapping tiles of the training size (432 x 960), as in the authors' evaluation. ONNX and TensorRT exports and the original rows of the accuracy table ran the whole image, which is less accurate.
 - Only the Small architecture is included.
 - Default CUDA inference uses the validated float32 precision. The optional float16 portable path requires separate accuracy validation.
-- Full-frame cost memory grows quadratically with input area. The measured Small Chairs checkpoint uses less than 9 GiB of reserved CUDA memory at 1080p float32 in both native modes on the RTX 5060 Ti.
+- The cost memory of an export grows quadratically with the image area: the TensorRT engine for 1080p reserves about 12 GB.
 
 </details>
 

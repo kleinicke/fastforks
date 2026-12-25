@@ -792,9 +792,9 @@ Best at their speed, fastest first:
 | [`gmflow-scale2-regrefine6-kitti`](models/flow.md#gmflow) | yes | 0.570 † | 2187.8 (1080x1920) | 1359.3 | 692.9 | 3.2x vs original (1080x1920) | 1254 |
 | [`memfof-kitti`](models/flow.md#memfof) | yes | 15.577 † | OOM (1080x1920) | 2223.0 | 938.8 | 2.4x vs portable | 3309 |
 | [`memfof-sintel`](models/flow.md#memfof) | yes | 2.978 † | OOM (1080x1920) | 2223.3 | 938.9 | 2.4x vs portable | 3309 |
-| [`flowformer-small-chairs`](models/flow.md#flowformer-small) | yes | 11.031 | OOM (1080x1920) | 4006.5 | 1361.1 | 2.9x vs portable | 1213 |
-| [`flowformer-small-sintel`](models/flow.md#flowformer-small) | yes | 3.978 † | OOM (1080x1920) | 4003.3 | 1361.3 | 2.9x vs portable | 1213 |
-| [`flowformer-small-things`](models/flow.md#flowformer-small) | yes | 7.005 | OOM (1080x1920) | 4002.9 | 1361.5 | 2.9x vs portable | 1213 |
+| [`flowformer-small-chairs`](models/flow.md#flowformer-small) | yes | 10.536 | OOM (1080x1920) | 4006.5 | 1361.1 | 2.9x vs portable | 1213 |
+| [`flowformer-small-sintel`](models/flow.md#flowformer-small) | yes | 1.468 † | OOM (1080x1920) | 4003.3 | 1361.3 | 2.9x vs portable | 1213 |
+| [`flowformer-small-things`](models/flow.md#flowformer-small) | yes | 4.697 | OOM (1080x1920) | 4002.9 | 1361.5 | 2.9x vs portable | 1213 |
 
 † trained or fine-tuned on this dataset's public images; not a zero-shot result.
 
