@@ -234,9 +234,8 @@ class Portable(Runner):
         paths = ctx.weights()
         net: Any = pretrained(ctx, config=0, weights=1)
         self.dt = ctx.torch_dtype
-        net.to(ctx.device)
         m = net.model
-        for part in (
+        halves = (
             m.text_backbone,
             m.text_projection,
             m.backbone,
@@ -245,11 +244,13 @@ class Portable(Runner):
             m.decoder,
             m.enc_output,
             m.enc_output_norm,
-        ):
-            part.to(self.dt)
-        m.encoder_output_bbox_embed.to(self.dt)
-        m.query_position_embeddings.to(self.dt)
+            m.encoder_output_bbox_embed,
+            m.query_position_embeddings,
+        )
+        for part in halves:  # cast on the way: the float32 weights would be the peak of small inputs
+            part.to(ctx.device, self.dt)
         m.level_embed.data = m.level_embed.data.to(self.dt)
+        net.to(ctx.device)
         self.net = net
         for mod in net.modules():  # fastforks: shared deformable sampling (no stack of the samples), SDPA fusion
             if type(mod).__name__ == "MultiScaleDeformableAttention":
