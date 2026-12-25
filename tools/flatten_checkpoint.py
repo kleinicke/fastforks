@@ -2,7 +2,7 @@
 
     python tools/flatten_checkpoint.py IN.pth OUT.safetensors [--key K ...] [--strip PREFIX]
 
-By default, read with `torch.load(weights_only=True)`: only tensors and plain containers are unpickled, nothing is
+By default, read with the restricted reader of the library: only tensors and plain containers are unpickled, nothing is
 executed. `--key` names the entry that holds the state dict (several for nested entries, e.g. `--key ema --key module`),
 `--strip` is the prefix removed from every key (the `DataParallel` `module.`); these are the arguments the fastforks
 loader of the model passes (`Runner.state_dict`). The output holds the tensors under their (stripped) names; tensors
@@ -20,7 +20,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import zipfile
 from pathlib import Path
 
 
@@ -79,13 +78,14 @@ def flatten(src: Path, dst: Path, key: tuple[str, ...] = (), strip: str = "", *,
     import torch  # noqa: PLC0415
     from safetensors.torch import save_file  # noqa: PLC0415
 
+    from fastforks._core.checkpoint import restricted_load  # noqa: PLC0415
+
     if ref is not None and (key or strip):
         msg = "--ref selects its own checkpoint keys and cannot be combined with --key or --strip"
         raise ValueError(msg)
     digest = _sha256(src)
     if ref is None:
-        # Only the ZIP format supports mmap. Early releases such as DETR use legacy torch.save.
-        ckpt = torch.load(src, map_location="cpu", mmap=zipfile.is_zipfile(src), weights_only=True)
+        ckpt = restricted_load(src)  # also the format of before PyTorch 1.6 (DETR), which PyTorch 2.16 refuses
         for k in key:
             ckpt = ckpt[k]
     else:

@@ -16,6 +16,9 @@ from fastforks._core.model import _apple_mlx
 UNVALIDATED: dict[str, tuple[str, ...]] = {
     # Hand-written ports whose reference outputs (goldens) are not on the Mac: checked against the torch network on
     # the real weights (parity), surveyed for time and memory; the golden check runs on the CUDA box.
+    **{  # added 2026-12-24 on the CUDA box: the network of `dfine-*-coco`, other weights, not run on the Mac yet
+        f"dfine-{size}-obj2coco@1": ("portable float16", "portable float32") for size in "smlx"
+    },
     "docling-figure-classifier-v2.5@1": (
         "kernels float16",
         "kernels float32",

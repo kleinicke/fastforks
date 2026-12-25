@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import textwrap
+from pathlib import Path
 
 import pytest
 
@@ -27,6 +28,9 @@ GUARD = textwrap.dedent(
     socket.getaddrinfo = _no
     """
 )
+
+
+SRC = str(Path(files.__file__).parents[2])  # the child imports this checkout, not an installed fastforks
 
 
 def _run_guarded(code: str, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
@@ -53,7 +57,7 @@ def prefilled(tmp_path, monkeypatch):
     locate(spec, group="fam", env_var=ENV)
     for v in (files.OFFLINE_ENV, "HF_HUB_OFFLINE"):
         monkeypatch.delenv(v, raising=False)
-    return spec, {"FASTFORKS_CACHE": str(tmp_path / "cache"), "PATH": "/usr/bin:/bin"}
+    return spec, {"FASTFORKS_CACHE": str(tmp_path / "cache"), "PATH": "/usr/bin:/bin", "PYTHONPATH": SRC}
 
 
 @pytest.mark.parametrize("var", [files.OFFLINE_ENV, "HF_HUB_OFFLINE"])
@@ -165,7 +169,13 @@ def test_offline_model_runs_from_a_copied_cache(tmp_path):
     r = m(torch.rand(3, 64, 96), torch.rand(3, 64, 96))
     assert r.disparity.shape == (64, 96)
     """
-    env = {"FASTFORKS_CACHE": str(cache), files.OFFLINE_ENV: "1", "CUDA_VISIBLE_DEVICES": "", "PATH": "/usr/bin:/bin"}
+    env = {
+        "FASTFORKS_CACHE": str(cache),
+        files.OFFLINE_ENV: "1",
+        "CUDA_VISIBLE_DEVICES": "",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONPATH": SRC,
+    }
     r = _run_guarded(code, env)
     assert r.returncode == 0, r.stderr[-2000:]
 

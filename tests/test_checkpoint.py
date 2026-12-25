@@ -184,7 +184,7 @@ def test_torchscript_archive_tensors_without_running_code(monkeypatch, split_sto
     archives name `torch.UInt32Storage`, which torch has no class for (SAM 3D Body's MHR).
     """
     path = Path(__file__).parent / "data" / "torchscript.pt2"
-    monkeypatch.setattr(torch.jit, "load", lambda *_a, **_k: pytest.fail("TorchScript code was loaded"))
+    monkeypatch.setattr(torch.jit, "load", lambda *_a, **_k: pytest.fail("TorchScript code was loaded"), raising=False)
     if split_storages:
         monkeypatch.setattr(checkpoint, "_SCRIPT_WINDOW_BYTES", 1)
         sd = checkpoint.torchscript_state_dict(path, split_large_storages=True)

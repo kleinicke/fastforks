@@ -147,7 +147,7 @@ def test_processes_download_the_same_file(tmp_path, monkeypatch):
     sha = hashlib.sha256(data).hexdigest()
     procs = [
         subprocess.Popen(
-            [sys.executable, "-I", "-c", _CHILD, sha, str(len(data)), src.as_uri(), str(tmp_path / f"out{i}")],
+            [sys.executable, "-c", _CHILD, sha, str(len(data)), src.as_uri(), str(tmp_path / f"out{i}")],
             env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)},
         )
         for i in range(2)
