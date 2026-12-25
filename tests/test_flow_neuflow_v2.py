@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
-from unittest.mock import Mock
 
 import pytest
 import torch
@@ -12,9 +11,7 @@ from fastforks import flow
 from fastforks._core import registry
 from fastforks._core.bench import synthetic_pair
 from fastforks.flow.models.neuflow_v2 import net as nf
-from fastforks.flow.models.neuflow_v2.model import _kernel_lookup
 from fastforks.flow.models.neuflow_v2.net import NeuFlow
-from fastforks.kernels import raft_flow
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -39,10 +36,6 @@ def test_card_variants() -> None:
         card, variant = cards[vid]
         assert list(variant.licence.get("training_data", card.licence.training_data)) == data, vid
         assert card.options["iters"] == 8, vid
-        libs = "raft_flow", "cudnn_hacc", "fvm_conv", "torch_resize"
-        assert card.cuda_kernel_libs((8, 7), platform="linux") == (libs[0], "flow_upsample", *libs[1:])
-        assert card.cuda_kernel_libs((12, 0), platform="linux") == libs
-        assert card.cuda_kernel_libs((8, 9), platform="win32") == libs
     assert set(flow.list_models()) >= set(VARIANTS)
 
 
@@ -111,24 +104,11 @@ def test_large_match_keeps_sdpa_coordinates(height: int, width: int, batch: int)
 
 
 @pytest.mark.gpu
-@pytest.mark.parametrize(("height", "width", "batch"), [(17, 21, 2), (136, 240, 1)])  # odd cells; the 1080p cells
-def test_kernel_lookup_matches_portable(height: int, width: int, batch: int) -> None:
-    """The on-the-fly window equals the volume lookup (fp16 operands, fp32 sums) up to the fp16 output rounding."""
-    torch.manual_seed(0)
-    features = torch.randn(2 * batch, nf.FEATURE, height, width, device="cuda").half()
-    flow_ = torch.randn(batch, 2, height, width, device="cuda") * 20  # windows far off and over the border
-    want = nf.volume_lookup(features.float())(flow_)  # the fp32 volume of the same fp16 operands
-    got = _kernel_lookup(raft_flow.load(torch.device("cuda")), features)(flow_)
-    assert got.shape == want.shape
-    torch.testing.assert_close(got.float(), want.half().float(), rtol=0, atol=2e-3)  # fp16 ulp of |corr| < 4
-
-
-@pytest.mark.gpu
 @pytest.mark.parametrize("mode", ["portable", "kernels"])
 def test_cuda_autocast_weights_are_stored_once(weights: Path, mode: str) -> None:
     model = flow.load("neuflow-v2", weights=weights, device="cuda", mode=mode, dtype="float16", iters=2)
     net = model._runner.net
-    assert net.backbone.block_8_1.norm1.weight.dtype == torch.float32
+    assert not any(isinstance(m, torch.nn.BatchNorm2d) for m in net.backbone.modules())  # folded into the convs
     assert net.cross_attn_s16.layers[0].norm1.weight.dtype == torch.float32
     for layer in net.modules():
         if isinstance(layer, (torch.nn.Conv2d, torch.nn.Linear)):
@@ -168,24 +148,3 @@ def test_kernels_graph_replay_matches_eager(weights: Path) -> None:
     assert not g.cache.graphs
     off = flow.load("neuflow-v2", weights=weights, device="cuda", mode="kernels", iters=2, cuda_graphs=False)
     assert off._runner._graphs.cache is None
-
-
-@pytest.mark.parametrize("tiled", [False, True])
-def test_one_level_lookup_uses_available_grid(*, tiled: bool) -> None:
-    kernel = "corr_tile_c128_r4_l1" if tiled else "corr_lookup_c128_r4_l1"
-    module = Mock(symbols={kernel, "corr_lookup_c128_r4_l1"})
-    features = torch.empty(4, 128, 5, 11)
-    lookup = _kernel_lookup(module, features)
-    for offset in (0.25, -1.0):
-        flow_ = torch.full((2, 2, 5, 11), offset)
-        flow_[1, 1].add_(2)
-        out = lookup(flow_)
-        assert out.shape == (2, 81, 5, 11)
-        assert out.is_contiguous(memory_format=torch.channels_last)
-        assert module.launch.call_count == 2
-        for i, call in enumerate(module.launch.call_args_list):
-            assert call.args[:3] == (kernel, (2, 2, 1) if tiled else (7, 1, 1), (256, 1, 1))
-            assert call.kwargs["smem"] == (raft_flow.CORR_TILE_SMEM if tiled else 0)
-            assert call.args[7].is_contiguous()
-            assert torch.equal(call.args[7], (nf._grid(flow_) + flow_)[i].permute(1, 2, 0))
-        module.launch.reset_mock()

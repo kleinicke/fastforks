@@ -3,11 +3,11 @@ name = "NeuFlow v2"
 summary = "NeuFlow v2 (Zhang, Gupta, Singh & Jiang 2024): a light optical-flow network for robots and edge devices. A plain convolutional backbone on the image averaged down by 2, 4 and 8, cross-attention and global matching at 1/16 resolution for the initial flow (large motions), then one refinement at 1/16 and 8 at 1/8 with a 9 x 9 correlation lookup and plain 3 x 3 convs (no GRU), convex upsampling. The authors' released weights; the network is ported from neufieldrobotics/NeuFlow_v2. `neuflow-v2` is the authors' mixed-dataset checkpoint (their default), `-things` the FlyingThings3D one (zero-shot elsewhere), `-sintel` the Sintel fine-tune stage."
 tier = "experimental"
 outputs = ["flow"]
-uses = ["cspnext", "cuda_graphs", "mlx_flow", "mlx_port", "mlx_wrap"]  # fastforks.shared modules this family imports
+uses = ["bn_fold", "cspnext", "cuda_graphs", "cuda_softmax", "mlx_flow", "mlx_port", "mlx_wrap"]  # fastforks.shared modules this family imports
 
 limitations = [
   "Portable at 375 x 1242 runs 15.1 ms vs 12.2 ms for the authors' fp16 lookup (24 % slower, launch-bound; at 1080 x 1920 it is faster, 71.4 vs 75.8 ms): lookup, matching and upsampling stay float32 on purpose (lower KITTI EPE); fp16 lookup or channels_last did not help.",
-  "On Jetson Orin, kernels mode needs local raft_flow and flow_upsample builds when the matching binaries are unavailable from the kernel repository.",
+  "On Jetson Orin, kernels mode needs local raft_flow and gmflow_match builds when the matching binaries are unavailable from the kernel repository.",
 ]
 
 [upstream]
@@ -37,8 +37,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["raft_flow", "flow_upsample", "cudnn_hacc", "fvm_conv", "torch_resize", "flash_hacc"]  # on-the-fly correlation, the Orin batch norm + activation, convs
-kernel_targets = { flow_upsample = ["linux:sm_87"] }  # the batch norm + activation pass
+kernels = ["raft_flow", "gmflow_match", "cudnn_hacc", "fvm_conv", "torch_resize", "flash_hacc"]  # correlation windows on the fly, the global matching in one pass, convs
 # CUDA graphs (kernels): the ~900-kernel pass is launch-bound on small inputs; batch x padded H x W <= 1M replays a
 # CUDA graph, captured on a shape's 2nd call, at most 2 shapes per model (Windows RTX 5060 Ti, ms: 375x1242 22.4 -> 12.9,
 # 544x960 27.4 -> 14.1, 720x1280 28.5 -> 26.7). The graph pool stays reserved (375x1242 224 vs 182 MiB eager) until
