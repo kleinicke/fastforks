@@ -23,6 +23,7 @@ import torch.nn.functional as F
 
 from fastforks._core.checkpoint import check_fits
 from fastforks._core.patch import base_type, override
+from fastforks._core.upload import retain_for_cuda_graph
 from fastforks._optimize import ops as fvm
 from fastforks.interpolation._runner import Forward, Runner
 from fastforks.kernels import cudnn_hacc, ema_warp, sr_ops
@@ -42,6 +43,20 @@ if TYPE_CHECKING:
     from .net.feature_extractor import InterFrameAttention, MotionFormerBlock
 
 Cache = dict[tuple[Any, ...], Any]
+_TABLES = 32  # tables kept, oldest out first: those of about four input sizes
+
+
+def _cached(cache: Cache | None, key: tuple[Any, ...], build: Callable[[], tuple]) -> tuple:
+    """The tables of `key`; a CUDA graph that reads them keeps them after they left the cache."""
+    out = None if cache is None else cache.get(key)
+    if out is None:
+        out = build()
+        if cache is not None and type(out[0]) is torch.Tensor:  # not a traced one (an MLX export's fake tensor)
+            while len(cache) >= _TABLES:
+                del cache[next(iter(cache))]
+            cache[key] = out
+    retain_for_cuda_graph(*(t for t in out if t is not None))
+    return out
 
 
 def _config(p: Params) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -174,12 +189,9 @@ def _gathers(blk: MotionFormerBlock, h: int, w: int, x: torch.Tensor, cache: Cac
     """`_window_index` on `x`'s device, per `(H, W)` and block geometry."""
     win, shift = _sizes(blk)
     key = ("gather", h, w, win, shift, x.device)
-    if cache is not None and key in cache:
-        return cache[key]
-    out = tuple(None if t is None else t.to(x.device) for t in _window_index(h, w, win, shift))
-    if cache is not None:
-        cache[key] = out
-    return out
+    return _cached(
+        cache, key, lambda: tuple(None if t is None else t.to(x.device) for t in _window_index(h, w, win, shift))
+    )
 
 
 def _former_block(  # noqa: PLR0913, PLR0917 - upstream's arguments + the per-shape constants
@@ -230,16 +242,15 @@ def _constants(blk: MotionFormerBlock, shape: tuple[int, int, int], x: torch.Ten
     b2, h, w = shape
     win, shift = _sizes(blk)
     key = (b2, h, w, win, shift, x.device, x.dtype)
-    if cache is not None and key in cache:
-        return cache[key]
-    gx = torch.linspace(-1.0, 1.0, w, device=x.device).view(1, 1, w).expand(b2, h, w)
-    gy = torch.linspace(-1.0, 1.0, h, device=x.device).view(1, h, 1).expand(b2, h, w)
-    cor = _rolled(_padded(torch.stack((gx, gy), -1), win), shift, -1)
-    mask = _mask(h, w, win, shift)
-    out = (window_partition(cor, win).to(x.dtype), None if mask is None else mask.to(x.device))
-    if cache is not None and type(out[0]) is torch.Tensor:  # not a traced one (an MLX export's fake tensor)
-        cache[key] = out
-    return out
+
+    def build() -> tuple:
+        gx = torch.linspace(-1.0, 1.0, w, device=x.device).view(1, 1, w).expand(b2, h, w)
+        gy = torch.linspace(-1.0, 1.0, h, device=x.device).view(1, h, 1).expand(b2, h, w)
+        cor = _rolled(_padded(torch.stack((gx, gy), -1), win), shift, -1)
+        mask = _mask(h, w, win, shift)
+        return window_partition(cor, win).to(x.dtype), None if mask is None else mask.to(x.device)
+
+    return _cached(cache, key, build)
 
 
 def _backbone(

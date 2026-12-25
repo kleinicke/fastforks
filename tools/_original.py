@@ -2664,15 +2664,17 @@ class _LocalPrompt(_Local):
 def _omni_dc(a: Any, full: str) -> Any:  # noqa: ANN401 - adapter signature
     """Upstream OMNI-DC `OGNIDC.forward` (the `demo.sh` arguments) as `tools/golden/omni_dc.py`, float32 on CUDA.
 
-    The image is ImageNet-normalised, the prompt nearest-resized to the image (zero = hole) and both zero-padded to
-    a multiple of 16 below / right (as `demo.py`), the output cropped back. Needs `FF_OMNI_DC_REPO`: a checkout with
-    the pinned commit (the golden's CPU patch only makes the devices follow the input: no change on CUDA).
+    The image is ImageNet-normalised, the prompt's samples placed in it as our runner does (upstream takes maps of the
+    image's size only; zero = hole) and both zero-padded to a multiple of 16 below / right (as `demo.py`), the output
+    cropped back. Needs `FF_OMNI_DC_REPO`: a checkout with the pinned commit (the golden's CPU patch only makes the
+    devices follow the input: no change on CUDA).
     """
     import torch  # noqa: PLC0415
     import torch.nn.functional as F  # noqa: PLC0415
     from safetensors.torch import load_file  # noqa: PLC0415
 
     from fastforks._core import registry  # noqa: PLC0415
+    from fastforks.depth.models.omni_dc.model import _placed  # noqa: PLC0415
 
     g = _golden("omni_dc")
     card, variant = registry.resolve("depth", full)
@@ -2696,7 +2698,7 @@ def _omni_dc(a: Any, full: str) -> Any:  # noqa: ANN401 - adapter signature
     def call(image: Any, prompt: Any) -> Any:  # noqa: ANN401 - uint8 CUDA CHW image, float prompt
         h, w = image.shape[-2:]
         x = (image[None].float() / 255 - mean) / std
-        d = F.interpolate(prompt[None, None].float(), (h, w), mode="nearest")
+        d = _placed(prompt[None, None].float(), h, w)
         pads = (0, -w % 16, 0, -h % 16)
         sample = {"rgb": F.pad(x, pads), "dep": F.pad(d, pads), "K": torch.eye(3, device="cuda")[None],
                   "pattern": torch.zeros(1, device="cuda")}  # fmt: skip

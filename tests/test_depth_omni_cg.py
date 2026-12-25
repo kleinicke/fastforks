@@ -6,7 +6,7 @@ from typing import cast
 import pytest
 import torch
 
-from fastforks.depth.models.omni_dc.model import _SCALES, _prepare_pvt
+from fastforks.depth.models.omni_dc.model import _SCALES, _prepare_pvt, prepare
 from fastforks.depth.models.omni_dc.net import Block, OmniDCNet, ResBlock, normal_op
 from fastforks.kernels import cudnn_hacc, omni_cg
 
@@ -86,3 +86,18 @@ def test_pvt_precision() -> None:
     out = block(x, 16, 24)
     assert out.dtype == torch.float32
     assert (out - want).abs().mean() < 1e-3 * want.abs().mean()
+
+
+def test_a_prompt_of_another_size_keeps_its_samples() -> None:
+    """Enlarged: every sample once, at the pixel under its centre; shrunk: the nearest surface of those that meet."""
+    image = torch.zeros(1, 3, 64, 96)
+    d = torch.arange(1.0, 7.0).view(1, 1, 2, 3)
+    d[0, 0, 1, 1] = float("nan")
+    out = prepare(image, d)[1][0, 0]
+    assert out.count_nonzero() == 5
+    assert [out[16, 16], out[16, 48], out[16, 80], out[48, 16], out[48, 80]] == [1, 2, 3, 4, 6]
+    sparse = torch.zeros(1, 1, 256, 384)
+    sparse[0, 0, 5, 9], sparse[0, 0, 6, 10], sparse[0, 0, 255, 383] = 3.0, 2.0, 7.0
+    out = prepare(image, sparse)[1][0, 0]
+    assert out.count_nonzero() == 2
+    assert (out[1, 2], out[63, 95]) == (2, 7)

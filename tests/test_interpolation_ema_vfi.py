@@ -10,6 +10,7 @@ import torch
 from fastforks import interpolation
 from fastforks._core import registry
 from fastforks._core.bench import synthetic_pair
+from fastforks.interpolation.models.ema_vfi import model as ema
 from fastforks.interpolation.models.ema_vfi.model import (
     Kernels,
     Params,
@@ -240,3 +241,13 @@ def test_many_with_augmentation(weights: Path, *, tta: bool) -> None:
     times = (0.7, 0.5, 0.1)
     for result, t in zip(model.interpolate_many(a, b, timesteps=times), times, strict=True):
         assert torch.equal(result.frame, model(a, b, timestep=t).frame)
+
+
+def test_tables_of_many_sizes_do_not_pile_up() -> None:
+    cache: dict = {}
+    built = []
+    for size in range(100):
+        ema._cached(cache, (size,), lambda: built.append(1) or (torch.zeros(1), None))
+    assert len(cache) == ema._TABLES
+    ema._cached(cache, (99,), lambda: pytest.fail("the newest one is kept"))
+    assert len(built) == 100

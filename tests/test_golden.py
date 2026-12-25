@@ -312,7 +312,11 @@ def forward(m: Any, ref: str, want: dict[str, np.ndarray] | None) -> tuple[dict[
     elif task == "depth":
         with warnings.catch_warnings():  # metric3d / da3metric without intrinsics: the golden is the assumed camera
             warnings.filterwarnings("ignore", message=".*without intrinsics")
-            r = m(img, **prompt_kwargs(m))
+            kw = prompt_kwargs(m)
+            if m.card.name == "OMNI-DC":  # the reference got the map nearest-resized to the image
+                (h, w), d = img.shape[:2], kw["prompt_depth"]
+                kw["prompt_depth"] = d[np.arange(h) * d.shape[0] // h][:, np.arange(w) * d.shape[1] // w]
+            r = m(img, **kw)
         maps = {**{k: getattr(r, k) for k in spec("depth").standard}, **r.extras}
     elif (
         task == "multiview" and m._runner.max_views == 1 and want and "input" in want

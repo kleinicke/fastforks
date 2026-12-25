@@ -29,13 +29,6 @@ def _mx():
     return mx
 
 
-@pytest.mark.parametrize(("n", "m"), [(251, 336), (333, 336), (97, 98), (5, 3), (1, 14), (112, 112)])
-def test_nearest_index_matches_torch(n: int, m: int) -> None:
-    src = torch.arange(n, dtype=torch.float32).view(1, 1, n, 1)
-    want = F.interpolate(src, (m, 1), mode="nearest").flatten().long().numpy()
-    assert np.array_equal(mlx_net.nearest_index(n, m), want)
-
-
 @pytest.mark.parametrize("size", [(98, 140), (251, 333), (1008, 1488), (32, 32), (700, 100), (518, 518)])
 def test_mono_size_matches_torch(size: tuple[int, int]) -> None:
     assert mlx_net.mono_size(*size) == net.mono_size(*size)
@@ -74,14 +67,15 @@ def test_pos_table_first_stage_count_quirk() -> None:
     assert mlx_net.pos_table(table, 112, 112) is table  # upstream: the table is used as is when the count is 112 ** 2
 
 
+@pytest.mark.parametrize("zoom", [0.4, 2.3])
 @pytest.mark.parametrize("size", [(98, 140), (251, 333), (31, 17), (32, 32)])
-def test_host_inputs_match_torch(size: tuple[int, int]) -> None:
+def test_host_inputs_match_torch(size: tuple[int, int], zoom: float) -> None:
     from fastforks._core.preprocess import IMAGENET_MEAN, IMAGENET_STD  # noqa: PLC0415
 
     h, w = size
     g = torch.Generator().manual_seed(0)
     image = torch.rand(2, 3, h, w, generator=g)
-    prompt = torch.rand(2, 1, h // 2 + 1, w // 3 + 1, generator=g) * 5
+    prompt = torch.rand(2, 1, int(h * zoom) + 1, int(w * zoom) + 1, generator=g) * 5
     prompt.view(2, -1)[:, ::3] = 0
     prompt.view(2, -1)[0, 1::7] = float("nan")
     prompt.view(2, -1)[1, 2::5] = float("inf")

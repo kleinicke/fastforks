@@ -83,14 +83,15 @@ def problems(model: Any) -> list[str]:
 def size_cache_problems(model: Any, first: int = 9, more: int = 4) -> list[str]:
     """Tables kept for every input size: `more` new sizes add over 1 MiB after `first` sizes (bounded caches are full).
 
-    One call per size, so no CUDA graph is made.
+    One call per size, so no CUDA graph is made. From large to small: a full bounded cache then only shrinks.
     """
     size = family_smoke._size(model)
     step = max(model.size_range().multiple, 8)
     held = 0
     for i in range(first + more):
+        k = first + more - 1 - i
         args, kw = bench_inputs(
-            model, dataclasses.replace(size, height=size.height + i * step, width=size.width + i * step)
+            model, dataclasses.replace(size, height=size.height + k * step, width=size.width + k * step)
         )
         try:
             model(*args, **kw)

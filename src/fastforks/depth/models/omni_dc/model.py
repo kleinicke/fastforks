@@ -220,13 +220,28 @@ def _net(ctx: Context) -> OmniDCNet:
     return net
 
 
+def _placed(d: torch.Tensor, h: int, w: int) -> torch.Tensor:
+    """Depth `[B, 1, hp, wp]` (0: missing) of another size -> `[B, 1, h, w]`: each sample at the pixel under its centre.
+
+    The network takes sparse points as measured. A nearest resize would drop points of a larger map and repeat those of
+    a smaller one over whole blocks (iBims-1 with a 192 x 256 prompt: AbsRel 0.025, placed 0.005). Where several
+    samples meet, the nearest surface stays.
+    """
+    b, _, hp, wp = d.shape
+    rows, cols = ((2 * torch.arange(n, device=d.device) + 1) * m // (2 * n) for n, m in ((hp, h), (wp, w)))
+    index = (rows[:, None] * w + cols).flatten().expand(b, -1)
+    out = d.new_full((b, h * w), torch.inf)
+    out.scatter_reduce_(1, index, torch.where(d > 0, d, torch.inf).flatten(1), "amin")
+    return torch.where(out.isfinite(), out, 0).view(b, 1, h, w)
+
+
 def prepare(image: torch.Tensor, prompt: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     """Image `[B, 3, H, W]` and depth `[B, 1, h, w]` -> both padded to at least 32 and a multiple of 16."""
     h, w = image.shape[-2:]
     d = prompt.float()
-    if tuple(d.shape[-2:]) != (h, w):
-        d = F.interpolate(d, (h, w), mode="nearest")
     d = torch.where(torch.isfinite(d) & (d > 0), d, 0)
+    if tuple(d.shape[-2:]) != (h, w):
+        d = _placed(d, h, w)
     # The first PVT attention stage applies an 8x8 reduction after a 4x downsample.
     # Pad small inputs to 32 as well as to the network's normal alignment.
     pads = (

@@ -54,6 +54,7 @@ def test_first_call_builds_the_plan(conv: cudnn_hacc.CudnnHalfConv) -> None:
     side = torch.cuda.Stream()
     side.wait_stream(torch.cuda.current_stream())
     graph, fresh = torch.cuda.CUDAGraph(), cudnn_hacc.CudnnHalfConv()
+    assert fresh.handle  # cuDNN itself cannot start inside a capture
     with torch.cuda.stream(side), torch.cuda.graph(graph, stream=side):
         y = fresh.conv(x, w, None, [1, 1], [1, 1])
     graph.replay()

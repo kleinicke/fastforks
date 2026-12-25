@@ -1124,7 +1124,7 @@ CPU, float32: max |diff| <= 0.005 vs the original. GPU, float16 (the default), p
 
 ### Limitations
 
-- The depth map is required: call the model with `prompt_depth=` a metric map in metres at the image size (another size is resized nearest; missing points as 0 / NaN / inf).
+- The depth map is required: call the model with `prompt_depth=` a metric map in metres at the image size (the samples of another size are placed at the pixels under their centres; missing points as 0 / NaN / inf).
 - The weights include the frozen Depth Anything V2 Large (CC-BY-NC-4.0), so they are labelled non-commercial although the code and the Hugging Face card are BSD-3-Clause.
 - The iteration count depends on the input. The standalone FP32 TensorRT benchmark runs Depth Anything V2 only. PyTorch handles prompt fusion and the solver. On 164 NYUv2 images, the maximum change from portable FP32 was 35.1 cm at output resolution and 8.34 cm on valid ground-truth pixels.
 
