@@ -13,7 +13,7 @@ limitations = [
   "One augmentation and no white padding of image borders (upstream's released export): joints of people cut off by the frame are less reliable.",
   "keypoint_scores are exp(-expected error in metres), not detection confidences.",
   "Compared with upstream's code on a Mac (one crop of one image, network in float32).",
-  "On CUDA, float16 deviates from float32 by at most 0.33 px (2D) and 0.8 mm (3D) on the golden input; the card default stays float32.",
+  "On CUDA, float16 (the default) deviates from float32 by at most 0.33 px (2D) and 0.8 mm (3D) on the golden input.",
 ]
 
 [upstream]
@@ -39,7 +39,7 @@ input = "imagenet"  # the runner crops each box and prepares the crops itself
 [params]
 
 [modes.portable]
-cuda_dtype = "float32"
+cuda_dtype = "float16"
 mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
