@@ -275,7 +275,7 @@
   background and Video matte.
 - New models: Google GNM. `gnm-landmarks-s` and `gnm-landmarks-l` find 729 face points with an uncertainty per point,
   `gnm-head` gives a 3D head mesh with identity, expression, pose and position in metres. The landmark models find one
-  face without a box.
+  face without a box. In 16 bit the points move by 0.07 to 0.18 pixels of the 448-pixel face crop (median of 300 faces).
 - Kernels with window attention are 3 to 8 % faster (Swin-B 1.68 instead of 1.81 ms, TinyViT, CoAtNet): the constant position
   bias is no longer copied at each call.
 - `result.render(image)` draws the meshes of GNM Head, SAM 3D Body and GEM-X over the photo.

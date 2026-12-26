@@ -58,7 +58,8 @@ class Network:
                 for block in (m for m in encoder.modules() if isinstance(m, net.Bottleneck)):
                     override(block, net.Bottleneck.widen_cuda, "widen")
         self.encoder, self.decoder = encoder, decoder
-        self.mean, self.std = (torch.tensor(v, device=ctx.device)[:, None, None] for v in (_MEAN, _STD))
+        std = torch.tensor(_STD, device=ctx.device)[:, None, None]
+        self.shift, self.scale = -torch.tensor(_MEAN, device=ctx.device)[:, None, None] / std, 1 / std
         self.graphs: SmallShapeGraphs[torch.Tensor] | None = None
         self.fast: FastViT | None = None
 
@@ -88,7 +89,7 @@ class Network:
         return (self.encoder, self.decoder)
 
     def _tokens(self, crops: torch.Tensor) -> torch.Tensor:
-        x = ((crops - self.mean) / self.std).to(self.ctx.torch_dtype)
+        x = torch.addcmul(self.shift, crops, self.scale).to(self.ctx.torch_dtype)
         if self.fast is not None:
             return self.fast.vit.norm(self.fast.run_blocks(self.fast.tokens(x), None))
         return _encode(self.encoder, x) if self.ctx.params.encoder == "vitl" else self.encoder(x)
