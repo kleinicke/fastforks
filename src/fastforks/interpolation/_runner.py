@@ -23,11 +23,13 @@ output checks, the cast to float32, batching, locking and the device guard.
 from __future__ import annotations
 
 import abc
+import dataclasses
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 from fastforks._core import runner as core
+from fastforks._core.errors import InputError
 from fastforks._core.preprocess import Crop, crop, pad_to, pad_to_host, scale, scale_any, scale_host
 from fastforks._core.runner import Context, NoParams
 
@@ -65,10 +67,16 @@ class Runner(core.Runner):
         return [self(image1, image2, t)["frame"] for t in timesteps]
 
     def pad(self, x: Any) -> tuple[Any, Crop]:  # noqa: ANN401 - a tensor, or a NumPy array on an array runner
-        """Pad a scaled `[B, 3, H, W]` batch as the card's `[io] pad` says."""
+        """Pad a scaled `[B, 3, H, W]` batch as the card's `[io] pad` says, at the option `flow_scale` of its size."""
+        io, flow_scale = self.ctx.io, getattr(self.ctx.params, "flow_scale", 1)
+        if flow_scale != 1:
+            io = dataclasses.replace(io, pad_multiple=round(io.pad_multiple / flow_scale))
+            if min(x.shape[-2:]) * flow_scale < io.min_size:
+                msg = f"flow_scale={flow_scale} needs images of at least {io.min_size / flow_scale:.0f} px (H and W)"
+                raise InputError(msg)
         if isinstance(x, np.ndarray):  # an array runner (`arrays = "numpy"`)
-            return pad_to_host(x, self.ctx.io)
-        return pad_to(x, self.ctx.io)
+            return pad_to_host(x, io)
+        return pad_to(x, io)
 
     def module(self) -> torch.nn.Module:
         """The plain-PyTorch network as an `nn.Module`, as `torch.export` / ONNX export see it.

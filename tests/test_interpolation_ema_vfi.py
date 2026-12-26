@@ -35,7 +35,9 @@ from fastforks.kernels import ema_warp
 if TYPE_CHECKING:
     from pathlib import Path
 
-SMALL = Params(width=16, depths=(2, 2, 2, 2, 2), window=7, middle_only=True, tta=False, cuda_graphs=False)
+SMALL = Params(
+    width=16, depths=(2, 2, 2, 2, 2), window=7, middle_only=True, tta=False, cuda_graphs=False, flow_scale=1.0
+)
 
 
 def test_card_variants() -> None:
@@ -57,6 +59,23 @@ def test_forward_matches_upstream(net: MultiScaleFlow, size: tuple[int, int]) ->
     with torch.inference_mode():
         want = net(torch.cat((a, b), 1), timestep=0.3)[3]
         got = _interpolate(net, a, b, torch.full((1, 1, 1, 1), 0.3), {})
+    torch.testing.assert_close(got, want, rtol=0, atol=1e-5)
+
+
+@pytest.mark.parametrize("flow_scale", [0.5, 0.25])
+def test_flow_scale_is_upstream_hr_inference(net: MultiScaleFlow, flow_scale: float) -> None:
+    """The flow and mask of the resized pair, enlarged, with the features of the full-size one (`hr_inference`)."""
+    a, b = synthetic_pair(128, 256, torch.device("cpu"), shift=3)
+    imgs = torch.cat((a, b), 1)
+
+    def resized(x: torch.Tensor, s: float) -> torch.Tensor:
+        return torch.nn.functional.interpolate(x, scale_factor=s, mode="bilinear", align_corners=False)
+
+    with torch.inference_mode():
+        flow, mask = net.calculate_flow(resized(imgs, flow_scale), 0.3)
+        flow, mask = resized(flow, 1 / flow_scale) / flow_scale, resized(mask, 1 / flow_scale)
+        want = net.coraseWarp_and_Refine(imgs, net.feature_bone(a, b)[0], flow, mask)
+        got = _interpolate(net, a, b, torch.full((1, 1, 1, 1), 0.3), {}, flow_scale=flow_scale)
     torch.testing.assert_close(got, want, rtol=0, atol=1e-5)
 
 

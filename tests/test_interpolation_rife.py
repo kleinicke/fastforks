@@ -11,7 +11,7 @@ import torch
 from fastforks import interpolation
 from fastforks._core import registry
 from fastforks._core.bench import synthetic_pair
-from fastforks._core.errors import InputError
+from fastforks._core.errors import InputError, OptionsError
 from fastforks.interpolation.models.rife import model as rife
 from fastforks.interpolation.models.rife.model import _interpolate
 from fastforks.interpolation.models.rife.net import IFNet
@@ -62,7 +62,10 @@ def test_bad_timestep_is_rejected(weights: Path, timestep: object) -> None:
         model(a, b, timestep=timestep)
 
 
-@pytest.mark.parametrize(("scales", "timestep"), [([16, 8, 4, 2, 1], 0.5), ([32, 16, 8, 4, 1], 0.3)])  # 4.25, lite
+@pytest.mark.parametrize(
+    ("scales", "timestep"),
+    [([16, 8, 4, 2, 1], 0.5), ([32, 16, 8, 4, 1], 0.3), ([32, 16, 8, 4, 2], 0.5)],  # 4.25, lite, flow_scale=0.5
+)
 def test_reordered_forward_matches_upstream(scales: list[int], timestep: float) -> None:
     """The runners' forward (warps and resizes only where the blocks read them) is upstream `IFNet.forward`."""
     torch.manual_seed(0)
@@ -247,6 +250,29 @@ def test_fused_forward_matches_the_portable_one(variant: str, tmp_path: Path) ->
     want = interpolation.load(variant, weights=path, mode="portable", dtype="float32", device="cuda")
     model = interpolation.load(variant, weights=path, mode="kernels", device="cuda", cuda_graphs=False)
     torch.testing.assert_close(model(a, b, timestep=0.3).frame, want(a, b, timestep=0.3).frame, rtol=0, atol=4e-3)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("flow_scale", [0.5, 0.25])
+def test_fused_forward_matches_the_portable_one_at_a_flow_scale(flow_scale: float, weights: Path) -> None:
+    a, b = synthetic_pair(500, 700, torch.device("cuda"), shift=3)
+    want = interpolation.load(
+        "rife-4.25", weights=weights, mode="portable", dtype="float32", device="cuda", flow_scale=flow_scale
+    )
+    model = interpolation.load("rife-4.25", weights=weights, mode="kernels", device="cuda", flow_scale=flow_scale)
+    torch.testing.assert_close(model(a, b).frame, want(a, b).frame, rtol=0, atol=4e-3)
+
+
+def test_flow_scale_pads_to_a_larger_multiple(weights: Path) -> None:
+    model = interpolation.load("rife-4.25", weights=weights, device="cpu", flow_scale=0.5)
+    padded, _ = model._runner.pad(torch.zeros(1, 3, 130, 256))
+    assert padded.shape[-2:] == (256, 256)
+    frame = torch.rand(3, 130, 200)
+    assert model(frame, frame).frame.shape == frame.shape
+    with pytest.raises(InputError, match="at least 32 px"):
+        model(frame[:, :20], frame[:, :20])
+    with pytest.raises(OptionsError, match="flow_scale"):
+        interpolation.load("rife-4.25", weights=weights, device="cpu", flow_scale=0.3)
 
 
 def test_interpolate_many_preserves_time_order_and_batching(weights: Path, monkeypatch: pytest.MonkeyPatch) -> None:

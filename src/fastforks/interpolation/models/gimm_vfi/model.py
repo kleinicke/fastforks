@@ -3,7 +3,7 @@
 As upstream `video_Nx.py`: the two frames in `[0, 1]` (replicate-padded to a multiple of 32, centred), RAFT (20
 iterations) estimates the flow both ways at 1/8, GIMM (a SIREN MLP on (t, y, x) conditioned on the forward-splatted
 flow latents) predicts the flow at time t, and the AMT-style decoder refines it with the bidirectional correlation of
-the RAFT features and blends both warped frames. `ds_factor` (upstream `--ds-factor`, default 1) runs the flow part
+the RAFT features and blends both warped frames. `flow_scale` (upstream `--ds-factor`, default 1) runs the flow part
 at that scale and synthesizes at full size.
 
 `_interpolate` is `GIMMVFI_R.forward` for one time without its host syncs (the coordinate assert, the NaN checks of
@@ -535,9 +535,9 @@ def _sequence(  # noqa: PLR0913
 ) -> list[torch.Tensor]:
     """Estimate both directions with RAFT once. Decode intermediate flows and frames sequentially."""
     full = None
-    if p.ds_factor != 1:
+    if p.flow_scale != 1:
         full = torch.stack((image1, image2), 2)
-        image1, image2 = resize(image1, p.ds_factor), resize(image2, p.ds_factor)
+        image1, image2 = resize(image1, p.flow_scale), resize(image2, p.flow_scale)
     xs = torch.stack((image1, image2), 2)
     b, _, h, w = image1.shape
     raft = net.flow_estimator
@@ -565,7 +565,7 @@ def _sequence(  # noqa: PLR0913
     del f01, f10
     release(flows)  # MPS: the full-resolution decoder needs the room the encoders' cache holds
     if full is not None:
-        h, w = int(full.shape[-2] * p.ds_factor), int(full.shape[-1] * p.ds_factor)  # upstream's upsample_ratio
+        h, w = int(full.shape[-2] * p.flow_scale), int(full.shape[-1] * p.flow_scale)  # upstream's upsample_ratio
     portable = make in (_VolumeCorr, _portable_corr)
     frames = []
     corr_fn = None

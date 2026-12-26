@@ -88,15 +88,22 @@ def test_many_shares_raft_and_skips_endpoint_flows(weights: Path, monkeypatch: p
 
 
 @pytest.mark.slow
-def test_forward_matches_upstream(net: GIMMVFI_R) -> None:
+@pytest.mark.parametrize("flow_scale", [1.0, 0.5])
+def test_forward_matches_upstream(net: GIMMVFI_R, flow_scale: float) -> None:
     """`_interpolate` (no host syncs, the time as a tensor) is the vendored upstream `forward` for one time."""
-    a, b = synthetic_pair(128, 160, torch.device("cpu"), shift=4)  # the smallest size (1/64 correlation >= 2 px)
+    size = round(128 / flow_scale), round(160 / flow_scale)  # the smallest size (1/64 correlation >= 2 px)
+    a, b = synthetic_pair(*size, torch.device("cpu"), shift=4)
     xs = torch.stack((a, b), 2)
     with torch.inference_mode():
-        coord = [(net.sample_coord_input(1, xs.shape[-2:], [0.3], device=xs.device), None)]
-        want = net(xs, coord, t=[0.3 * torch.ones(1)], ds_factor=1.0)["imgt_pred"][0]
+        coord = [(net.sample_coord_input(1, xs.shape[-2:], [0.3], device=xs.device, upsample_ratio=flow_scale), None)]
+        want = net(xs, coord, t=[0.3 * torch.ones(1)], ds_factor=flow_scale)["imgt_pred"][0]
         got = _interpolate(
-            net, a, b, torch.full((1,), 0.3), Params(iters=20, ds_factor=1.0, cuda_graphs=False), make=_VolumeCorr
+            net,
+            a,
+            b,
+            torch.full((1,), 0.3),
+            Params(iters=20, flow_scale=flow_scale, cuda_graphs=False),
+            make=_VolumeCorr,
         )
     assert torch.isfinite(want).all()
     torch.testing.assert_close(got, want, rtol=0, atol=1e-5)
