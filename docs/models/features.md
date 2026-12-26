@@ -462,7 +462,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/facebookresearch/dinov2/blob/7764ea0/README.md (License section: code and model weights under Apache 2.0)
 - Training data: LVD-142M: 142M images retrieved from web crawls by similarity to curated datasets (ImageNet-22k/1k train, Google Landmarks, fine-grained sets), self-supervised (no labels), per the paper; not released
 - Options: `stream` = False (speed only), `fp16_accumulate` = False (precision only)
-- Kernel libraries: `flash_hacc`, `dpt_fused`, `vit_gemm`, `torch_ln`, `torch_resize`
+- Kernel libraries: `flash_hacc`, `dpt_fused`, `fvm_conv`, `vit_gemm`, `torch_ln`, `torch_resize`
 - Variants: `dinov2-vits14`, `dinov2-vits14-reg`, `dinov2-vitb14`, `dinov2-vitb14-reg`, `dinov2-vitl14`, `dinov2-vitl14-reg`, `dinov2-vitg14`, `dinov2-vitg14-reg`
 - Outputs: last_hidden_state, pooler_output, hidden_states
 - Input size: any H x W >= 1, resized or padded inside the model
@@ -958,7 +958,7 @@ Warm inference time and peak reserved GPU memory for the same input with both se
 - Licence evidence: https://huggingface.co/google/tipsv2-b14/blob/ed1e4dc6b74bf3935ae099e9d5eb30fa96528454/README.md (license: apache-2.0); code: https://github.com/google-deepmind/tips/blob/bf10a73765b048edfbfcdf1f7e6ca8292542baae/LICENSE
 - Training data: image-text pairs; the dataset is not named in the repository README or on the model cards at the pinned revisions
 - Options: `stream` = False (speed only), `fp16_accumulate` = False (precision only)
-- Kernel libraries: `flash_hacc`, `dpt_fused`, `torch_ln`, `torch_resize`
+- Kernel libraries: `flash_hacc`, `dpt_fused`, `fvm_conv`, `torch_ln`, `torch_resize`
 - Variants: `tipsv2-b14`, `tipsv2-l14`
 - Outputs: last_hidden_state, pooler_output, hidden_states
 - Input size: any H x W >= 1, resized or padded inside the model

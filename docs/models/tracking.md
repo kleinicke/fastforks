@@ -333,7 +333,7 @@ Commercial use: yes.
 - Licence evidence: <https://github.com/google-deepmind/tapnet/blob/ceedd60bb9f6c9f7c74796e4445aff6c6ddf7c9b/README.md#license-and-disclaimer>
 - Training data: Upstream: TAPNext is trained on synthetic Kubric MOVi-F sequences and fine-tuned with BootsTAP self-training on unlabelled real videos (not released); TAPNext++ is further fine-tuned on PointOdyssey and Kubric-1024 (1024-frame synthetic sequences). None has a dataset entry here yet.
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `fvm_conv`, `tapnext_state`, `torch_ln`, `flash_hacc`, `torch_resize`
+- Kernel libraries: `fvm_conv`, `tapnext_state`, `locotrack_sample`, `torch_ln`, `flash_hacc`, `torch_resize`
 - Variants: `tapnext`, `tapnext-pp`
 - Outputs: tracks, visibility
 - Input size: any H x W >= 32, padded to a multiple of 32

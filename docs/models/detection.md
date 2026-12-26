@@ -533,7 +533,7 @@ Commercial use: yes.
   - `llmdet-base`: Objects365 (train, box annotations) (LLMDet (GroundingCap-1M: GoldG grounding data with LLM-generated region and image captions; Objects365 and V3Det as in MM-Grounding-DINO); the data list is from the paper and card (not re-checked against the training configs), so COCO numbers are not claimed as zero-shot; only Objects365 has a dataset id here (paper arXiv:2501.18954).)
   - `llmdet-large`: Objects365 (train, box annotations) (LLMDet (GroundingCap-1M: GoldG grounding data with LLM-generated region and image captions; Objects365 and V3Det as in MM-Grounding-DINO); the data list is from the paper and card (not re-checked against the training configs), so COCO numbers are not claimed as zero-shot; only Objects365 has a dataset id here (paper arXiv:2501.18954).)
 - Options: `score_threshold` = 0.25 (0.0 to 1.0), `max_detections` = 100 (>= 1)
-- Kernel libraries: `msda`, `torch_ln`, `fvm_seg`, `fvm_conv`, `flash_hacc`, `torch_resize`
+- Kernel libraries: `msda`, `torch_ln`, `fvm_seg`, `fvm_conv`, `flash_hacc`, `swin_attn`, `torch_resize`
 - Variants: `grounding-dino-tiny`, `grounding-dino-base`, `mm-grounding-dino-tiny`, `mm-grounding-dino-base`, `mm-grounding-dino-large`, `llmdet-tiny`, `llmdet-base`, `llmdet-large`
 - Outputs: boxes, scores, labels; label_set: `coco-80`
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -990,7 +990,7 @@ Commercial use: yes.
   - `rtmdet-nano-person`: COCO 2017 (train, instance annotations), Objects365 (train, box annotations), ImageNet-1k (ILSVRC 2012 classification) (persons of COCO 2017 train and Objects365 train (100 epochs; the training config stored in the checkpoint); the CSPNeXt backbone starts from ImageNet-1k pretraining)
   - `rtmdet-m-person`: COCO 2017 (train, instance annotations), Objects365 (train, box annotations), ImageNet-1k (ILSVRC 2012 classification) (persons of COCO 2017 train and Objects365 train (100 epochs; the training config stored in the checkpoint); the CSPNeXt backbone starts from ImageNet-1k pretraining)
 - Options: `score_threshold` = 0.05 (0.0 to 1.0), `max_detections` = 100 (>= 1), `cuda_graphs` = True (speed only)
-- Kernel libraries: `cudnn_hacc`, `fvm_conv`, `fvm_extra`, `fvm_mb`, `fvm_r3`, `dw_conv`, `torch_resize`
+- Kernel libraries: `ocr_levels`, `cudnn_hacc`, `fvm_conv`, `fvm_extra`, `fvm_mb`, `fvm_r3`, `dw_conv`, `torch_resize`
 - Variants: `rtmdet-tiny-coco`, `rtmdet-s-coco`, `rtmdet-m-coco`, `rtmdet-l-coco`, `rtmdet-x-coco`, `rtmdet-nano-person`, `rtmdet-m-person`
 - Outputs: boxes, scores, labels; label_set: `coco-80`
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -1150,7 +1150,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/Megvii-BaseDetection/YOLOX/blob/6ddff4824372906469a7fae2dc3206c7aa4bbaee/LICENSE (Apache-2.0); https://github.com/Megvii-BaseDetection/YOLOX/releases/tag/0.1.1rc0 (the weights)
 - Training data: COCO 2017 (train, instance annotations) (COCO 2017 train, 300 epochs from scratch (no ImageNet pretraining; Ge et al. 2021, section 2.1))
 - Options: `score_threshold` = 0.05 (0.0 to 1.0), `max_detections` = 100 (>= 1), `cuda_graphs` = True (speed only)
-- Kernel libraries: `cudnn_hacc`, `fvm_conv`, `fvm_extra`, `fvm_mb`, `fvm_r3`, `dw_conv`, `torch_resize`
+- Kernel libraries: `ocr_levels`, `cudnn_hacc`, `fvm_conv`, `fvm_extra`, `fvm_mb`, `fvm_r3`, `dw_conv`, `torch_resize`
 - Variants: `yolox-tiny`, `yolox-s`, `yolox-m`, `yolox-l`, `yolox-x`
 - Outputs: boxes, scores, labels; label_set: `coco-80`
 - Input size: any H x W >= 32, padded to a multiple of 32

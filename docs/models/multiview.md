@@ -305,7 +305,7 @@ Commercial use: **no** (code: LicenseRef-FAIR-Noncommercial-Research (noncommerc
 - Licence evidence: <https://github.com/facebookresearch/loopmap/blob/c9000a8307def5920f118fdb3dc70438f164d3f6/LICENSE>
 - Training data: Initialised from VGGT-Omega.
 - Options: `long_side` = 512 (>= 16), `max_steps` = 32 (>= 1), `cutoff` = 0.2 (>= 0.0), `offload` = False (speed only), `chunk_tokens` = 0 (>= 0; 0 = no chunks; speed only)
-- Kernel libraries: `flash_hacc`, `vggt_omega`, `dpt_fused`, `cudnn_hacc`, `fvm_conv`, `torch_ln`, `torch_resize`
+- Kernel libraries: `flash_hacc`, `key_sampling`, `vggt_omega`, `dpt_fused`, `cudnn_hacc`, `fvm_conv`, `torch_ln`, `torch_resize`
 - Variants: `loopmap`
 - Outputs: depth, intrinsics, cam_to_world; kind: `scale_invariant`
 - Input size: any H x W >= 1, resized or padded inside the model
@@ -337,6 +337,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, portable bfloat16 and ke
 ### Limitations
 
 - The official checkpoint requires approved access to facebook/loopmap on Hugging Face. The reference uses the released checkpoint and the default adaptive stopping rule.
+- Kernels mode samples the global attention above 53,248 tokens (about 80 views of 512x336), as the authors' newer code does. Repeated runs can then differ slightly. Portable mode always reads every token.
 - The standalone TensorRT benchmark times the full eight-view call. TensorRT decodes depth in two groups of four views. PyTorch runs the encoder, adaptive loop and camera head. The full model uses data-dependent stopping. See tools/trt_debug/loopmap_depth.py.
 - CUDA defaults to the upstream BF16 autocast. For large scenes, set chunk_tokens to at least 8192 to bound temporary work on the device. Smaller chunks can change rounding.
 - offload=True also moves cached features to host memory. With chunk_tokens=0 (default), offload uses 65536 tokens and ordinary inference runs without chunking. Both memory-saving modes run in portable mode only and disable cross-scene feature reuse.
