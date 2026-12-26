@@ -294,11 +294,6 @@ class Kernels(_TimmFeatures):
         used: list[tuple[Any, Any]] = []
         return self._joined(image, used), used
 
-    def release_graphs(self) -> None:
-        """Free the CUDA graphs and their memory pool on the device."""
-        if self.graphs is not None:
-            self.graphs.release()
-
     def __call__(self, image: torch.Tensor, layers: tuple[int, ...]) -> dict[str, torch.Tensor]:
         """Features of a resized, normalised batch."""
         if layers:

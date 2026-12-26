@@ -150,10 +150,6 @@ class Kernels(Portable):
         coords, score = decode(sx, sy, self.ctx.params.score_scale)
         return torch.cat([coords, score[..., None]], -1)
 
-    def release_graphs(self) -> None:
-        """Free the CUDA graphs and their memory pool on the device."""
-        self.graphs.release()
-
     def crops(self, image: torch.Tensor, centre: torch.Tensor, size: torch.Tensor) -> torch.Tensor:
         """Crops in 0..255 at the network size (one CUDA kernel)."""
         return pose_warp.crop(image, centre, size, self.ctx.params.height, self.ctx.params.width)

@@ -515,10 +515,6 @@ class Kernels(_Base):
         """`_Base.forward`, replayed from the input shapes' CUDA graph once captured."""
         return self.graphs(images, intrinsics, cam_to_world, depth_range)
 
-    def release_graphs(self) -> None:
-        """Free the CUDA graphs and their memory pool."""
-        self.graphs.release()
-
 
 RUNNERS = {"portable": Portable, "kernels": Kernels}
 # MLX: `mlx.RUNNERS` (torch-free)

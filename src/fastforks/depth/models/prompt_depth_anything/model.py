@@ -170,10 +170,6 @@ class Kernels(Runner):
             d = self._graphs(_resize(image, size, cv_resample.resize), (prompt_depth - lo) / span)
         return {"depth": _restore(d * span[:, 0] + lo[:, 0], image.shape[-2:])}
 
-    def release_graphs(self) -> None:
-        """Free the CUDA graph and its memory pool."""
-        self._graphs.release()
-
 
 RUNNERS = {
     "portable": Portable,

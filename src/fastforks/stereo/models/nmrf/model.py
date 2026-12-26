@@ -96,10 +96,6 @@ class Kernels(Runner):
         self._forward = forward_kernels
         self._graphs = SmallShapeGraphs(self._run, pixels=_GRAPH_PIXELS, graphs=_GRAPHS, enabled=ctx.params.cuda_graphs)
 
-    def release_graphs(self) -> None:
-        """Free the CUDA graphs and their memory pool on the device."""
-        self._graphs.release()
-
     def _run(self, left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
         return self._forward(self.net, left, right)
 

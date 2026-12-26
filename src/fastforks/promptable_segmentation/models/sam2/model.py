@@ -490,12 +490,6 @@ class Kernels(GraphedDecode):
     def _encode(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
         return self.encoder(x)
 
-    def release_graphs(self) -> None:
-        """Free the encoder and prompt-decode CUDA graphs and their memory pools (they are captured again)."""
-        for graphs in (self.encoder_graph, self.decode_graphs):
-            if graphs is not None:
-                graphs.release()
-
 
 RUNNERS = {"portable": Portable, "kernels": Kernels}  # MLX: `mlx.py`
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced

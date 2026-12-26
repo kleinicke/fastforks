@@ -382,6 +382,7 @@ class Portable(EncoderRunner):
 class Kernels(Portable):
     """CNN: the convolution blocks on `_nnunet_kernels`. ViT: fused rotary, SwiGLU epilogue, flash attention."""
 
+    replays = False  # no CUDA graphs
     fused = True
 
     def __init__(self, ctx: Context) -> None:

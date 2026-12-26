@@ -337,11 +337,6 @@ class Kernels(Portable):
             self.net.set_submodule("descriptor", dense)
             self.graphs = dense.graphs
 
-    def release_graphs(self) -> None:
-        """Release captured activation buffers."""
-        if self.graphs is not None:
-            self.graphs.release()
-
 
 RUNNERS = {
     "portable": Portable,

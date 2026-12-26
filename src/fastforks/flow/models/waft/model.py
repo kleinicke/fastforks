@@ -119,10 +119,6 @@ class Kernels(Runner):
         """Flow of a batch (the last iteration's)."""
         return {"flow": self._graphs(image1, image2)}
 
-    def release_graphs(self) -> None:
-        """Free the CUDA graph and its memory pool."""
-        self._graphs.release()
-
 
 class _OnePair(Portable):
     """Portable for the graph port: one pair per call, as before batching (not measured on Apple GPUs)."""

@@ -256,10 +256,6 @@ class Kernels(Runner):
             capture_warmup=False,
         )
 
-    def release_graphs(self) -> None:
-        """Free the CUDA graphs and their memory pool on the device."""
-        self._graphs.release()
-
     def __call__(self, left: torch.Tensor, right: torch.Tensor) -> dict[str, torch.Tensor]:
         """Disparity of a raw `[0, 1]` pair (`io = "raw"`: padding and scaling run inside the pass)."""
         return {"disparity": self._graphs(left, right)}

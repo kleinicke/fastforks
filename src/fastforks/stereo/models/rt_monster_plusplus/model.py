@@ -105,11 +105,6 @@ class Kernels(Runner):
             else None
         )
 
-    def release_graphs(self) -> None:
-        """Free the CUDA graphs and their memory pool on the device."""
-        if self._cache is not None:
-            self._cache.release()
-
     def __call__(self, left: torch.Tensor, right: torch.Tensor) -> dict[str, torch.Tensor]:
         """Disparity of a padded batch."""
         if self._cache is not None and left.shape[0] * left.shape[-2] * left.shape[-1] <= _GRAPH_PIXELS:

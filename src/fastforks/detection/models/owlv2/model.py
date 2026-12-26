@@ -303,11 +303,6 @@ class Kernels(Portable):
         d = out.shape[-1] - 6
         return out.split([d, 1, 1, 4], -1)
 
-    def release_graphs(self) -> None:
-        """Free the CUDA graph and its memory pool."""
-        if self.graphs is not None:
-            self.graphs.release()
-
 
 RUNNERS = {
     "portable": Portable,

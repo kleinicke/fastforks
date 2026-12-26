@@ -263,6 +263,10 @@ class Runner(abc.ABC):  # noqa: B024 - abstract `__call__` is declared by each t
             calling another runs inside the caller's graph). A family whose API path calls other methods (a
             multi-view `scene` override) lists those; an override that is host code (`@host`) lists the methods it
             calls instead.
+        replays: CUDA graphs replay the network in kernels mode (also with the option `cuda_graphs = false`, which must
+            compute the same), so its short calls take our kernels too: `fuse_linears`, `route_patches` and
+            `ops_of(every=)`. `False` for a runner without graphs, or whose graphs cover a small part of a call:
+            there the host time of a short call counts, and PyTorch's launch is faster.
     """
 
     dtypes: ClassVar[tuple[Dtype, ...]] = ("float32",)
@@ -276,6 +280,7 @@ class Runner(abc.ABC):  # noqa: B024 - abstract `__call__` is declared by each t
     uint8_input: ClassVar[bool] = False
     arrays: ClassVar[Literal["torch", "numpy"]] = "torch"
     compiled_methods: ClassVar[tuple[str, ...]] = ("__call__",)
+    replays: ClassVar[bool] = True
     extra_kernel_tags: tuple[str, ...] = ()  # optional libraries loaded by a runner
 
     def __init__(self, ctx: Context) -> None:
@@ -306,13 +311,17 @@ class Runner(abc.ABC):  # noqa: B024 - abstract `__call__` is declared by each t
         """
         return {}
 
-    @property
-    def replays(self) -> bool:
-        """Whether CUDA graphs replay the network, so its short calls take our kernels too (`torch_ops.ops_of(every=)`).
+    def release_graphs(self) -> None:
+        """Free the CUDA graphs and their memory pools (`Model.release_graphs`); later calls capture again.
 
-        Default: the runner has `release_graphs`. A runner whose graphs cover a small part of a call says `False`.
+        Default: each `GraphCache` and `SmallShapeGraphs` that is an attribute of the runner. A runner that keeps
+        graphs elsewhere (in its network, in a dict) overrides it.
         """
-        return hasattr(self, "release_graphs")
+        from fastforks.shared.cuda_graphs import GraphCache, SmallShapeGraphs  # noqa: PLC0415 - runners with graphs
+
+        for value in tuple(vars(self).values()):
+            if isinstance(value, (GraphCache, SmallShapeGraphs)):
+                value.release()
 
     def networks(self) -> tuple[torch.nn.Module, ...]:
         """Every network a call runs, for device adaptations (Apple MPS: `mps.adapt` on the portable runners).

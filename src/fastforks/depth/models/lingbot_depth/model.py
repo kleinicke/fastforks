@@ -191,6 +191,7 @@ class Kernels(Runner):
     stream and LayerNorms are float32 (`FusedViT.block32`, see `Portable`).
     """
 
+    replays = False  # no CUDA graphs
     batch = None
     Params = Params
     prompt_depth = "required"

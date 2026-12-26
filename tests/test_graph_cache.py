@@ -8,14 +8,22 @@ import subprocess
 import sys
 import textwrap
 import weakref
+from typing import Any, cast
 
 import numpy as np
 import pytest
 import torch
 
+from fastforks._core.runner import Runner
 from fastforks._core.upload import retain_for_cuda_graph, to_device
 from fastforks.shared import cuda_graphs, pil_resize
-from fastforks.shared.cuda_graphs import GraphCache, TunableImageGraph, TunablePairGraph, count_replays, graph_request
+from fastforks.shared.cuda_graphs import (
+    GraphCache,
+    TunableImageGraph,
+    TunablePairGraph,
+    count_replays,
+    graph_request,
+)
 
 pytestmark = [pytest.mark.gpu, pytest.mark.usefixtures("graph_lifecycle")]
 
@@ -466,11 +474,11 @@ def test_tunable_crop_bypasses_capture_for_compiled_modules() -> None:
     if sys.platform != "linux" or not torch.cuda.is_available() or torch.version.hip:
         pytest.skip("local graph calibration requires Linux CUDA")
 
-    class Crop(TunableImageGraph):
+    class Crop(TunableImageGraph, Runner):
         def _forward_crop(self, image: torch.Tensor) -> torch.Tensor:
             return image.square()
 
-    runner = Crop()
+    runner = Crop(cast("Any", None))
     x = torch.randn(1, 3, 32, 32, device="cuda")
     compiled = torch.compile(runner._net, backend="eager", fullgraph=True)
     for _ in range(3):
@@ -484,7 +492,7 @@ def test_tunable_crop_bypasses_capture_for_compiled_modules() -> None:
     runner.release_graphs()
     with graph_request(allow_replay=False):
         assert torch.equal(runner._net(x), x.square())
-    assert runner._graphs is None
+    assert not runner._graphs.cache.graphs
     with count_replays() as replays:
         for _ in range(3):
             assert torch.equal(runner._net(x), x.square())
@@ -496,11 +504,11 @@ def test_tunable_pair_requires_admission_and_preserves_returned_tensors() -> Non
     if sys.platform != "linux" or not torch.cuda.is_available() or torch.version.hip:
         pytest.skip("local graph calibration requires Linux CUDA")
 
-    class Pair(TunablePairGraph):
+    class Pair(TunablePairGraph, Runner):
         def _forward_pair(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
             return {"flow": image1 - image2}
 
-    runner = Pair()
+    runner = Pair(cast("Any", None))
     x, y = torch.randn(2, 1, 3, 32, 32, device="cuda")
     with graph_request(allow_replay=False):
         for _ in range(3):

@@ -236,11 +236,6 @@ class Kernels(_Sam):
         pe, dec = self.sam.prompt_encoder, self.sam.mask_decoder
         return decode(pe, dec, embedding, points=points, labels=labels, boxes=boxes, masks=masks)
 
-    def release_graphs(self) -> None:
-        """Free the prompt-decode CUDA graphs and their memory pool (captured again when needed)."""
-        if self.cache is not None:
-            self.cache.release()
-
 
 RUNNERS = {
     "portable": Portable,

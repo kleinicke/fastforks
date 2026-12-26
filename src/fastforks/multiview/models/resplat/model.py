@@ -616,10 +616,6 @@ class Kernels(_Base):
         self.graphs = SmallShapeGraphs(self.net.encode, pixels=sys.maxsize, capture_after=cudnn_hacc.capture_after())
         self.net.encode = self.graphs  # ty: ignore[invalid-assignment]
 
-    def release_graphs(self) -> None:
-        """Free the encoder's CUDA graphs and their memory pool."""
-        self.graphs.release()
-
 
 _MlxEncode = mlx_wrap.port(Portable, attrs=(), methods=("net.encode",))
 

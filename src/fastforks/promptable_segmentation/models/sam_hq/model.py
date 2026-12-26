@@ -249,10 +249,6 @@ class Kernels(_Sam):
         pe, dec = self.sam.prompt_encoder, self.sam.mask_decoder
         return decode(pe, dec, embedding, hq, points=points, labels=labels, boxes=boxes, masks=masks)
 
-    def release_graphs(self) -> None:
-        """Free the prompt-decode CUDA graphs and their memory pool (they are captured again when needed)."""
-        self.cache.release()
-
     def networks(self) -> tuple[torch.nn.Module, ...]:
         """The float32 prompt side and HQ head (the fused encoder holds plain tensors)."""
         return (self.sam,)

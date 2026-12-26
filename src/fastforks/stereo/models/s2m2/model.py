@@ -128,10 +128,6 @@ class Kernels(_S2M2Runner):
             capture_after=cudnn_hacc.capture_after(),
         )
 
-    def release_graphs(self) -> None:
-        """Free the CUDA graphs and their memory pool on the device."""
-        self._graphs.release()
-
     def _run(self, left: torch.Tensor, right: torch.Tensor) -> dict[str, torch.Tensor]:
         return _maps(*self.net.forward_fast(left, right, full_outputs=True))  # ty: ignore[call-non-callable] - bound by prepare_kernels
 

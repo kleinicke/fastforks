@@ -233,10 +233,6 @@ class Kernels(Runner):
         t = torch.cat([t.float().mean(1, keepdim=True).half(), t], 1)
         return torch_ln.norm_rows(t, *self.final, EPS).float()
 
-    def release_graphs(self) -> None:
-        """Free the CUDA graphs and their memory pool on the device."""
-        self.graphs.release()
-
     def __call__(self, image: torch.Tensor, layers: tuple[int, ...]) -> dict[str, torch.Tensor]:
         """Features of a resized, normalised batch (`layers` is always empty: the card has no hidden_states)."""
         del layers

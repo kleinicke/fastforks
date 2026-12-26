@@ -176,10 +176,6 @@ class Kernels(Portable):
         self.net = optimize(self.net, mode="kernels", device=ctx.device, family="cnn")
         self.graphs = SmallShapeGraphs(self._eager, pixels=host.SIZE**2, capture_warmup=not direct_capture(ctx))
 
-    def release_graphs(self) -> None:
-        """Free the CUDA graphs and their memory pool on the device."""
-        self.graphs.release()
-
     def _eager(self, crops: torch.Tensor) -> torch.Tensor:
         """Crops -> `[N, 24, 6]`, the features in float16 as in the portable float16 network."""
         native = cast("Callable[[torch.Tensor], torch.Tensor]", self.net.forward_native)  # set by `optimize`

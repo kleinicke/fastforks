@@ -206,10 +206,6 @@ class Kernels(Portable):
         out = self.graphs.run((x.device, x.shape[0]), x) if x.is_cuda and self.ctx.params.cuda_graphs else None
         return self._descriptor(x) if out is None else out
 
-    def release_graphs(self) -> None:
-        """Free the CUDA graphs and their memory pool."""
-        self.graphs.release()
-
     def module(self) -> torch.nn.Module:
         """No exportable module: the kernels are not PyTorch operations.
 

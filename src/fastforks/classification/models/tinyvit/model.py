@@ -147,10 +147,6 @@ class Kernels(Runner):
         pooled = x.permute(0, 2, 3, 1).float().mean((1, 2))
         return F.linear(F.layer_norm(pooled, (pooled.shape[-1],), nw_, nb_, self.head_eps), fw, fb)
 
-    def release_graphs(self) -> None:
-        """Free the CUDA graphs and their memory pool on the device."""
-        self._graphs.release()
-
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """Logits `[B, classes]` of a transformed batch (a CUDA graph replay for small repeated batches)."""
         with torch.autocast("cuda", enabled=False):

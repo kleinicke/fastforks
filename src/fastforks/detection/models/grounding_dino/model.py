@@ -332,11 +332,6 @@ class Portable(Runner):
             # can share a recording even after eviction from the text cache.
             self.graphs = SmallShapeGraphs(self.image, pixels=LONG**2, one_shape=True, capture_warmup=False)
 
-    def release_graphs(self) -> None:
-        """Release the image and text network recording for the last shape."""
-        if self.graphs is not None:
-            self.graphs.release()
-
     def caption(self, names: tuple[str, ...]) -> tuple[list[int], torch.Tensor]:
         """Token ids of `" . ".join(names) + " ."` and each name's token map `[C, T]` (rows sum to 1)."""
         tok = self.tokenizer

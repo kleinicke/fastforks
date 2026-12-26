@@ -28,6 +28,7 @@ app = FastAPI()
 model = detection.load("rtmdet-s-coco")
 model.warmup([(720, 1280)])  # the size you serve
 
+
 @app.post("/detect")
 def detect(file: UploadFile):
     try:

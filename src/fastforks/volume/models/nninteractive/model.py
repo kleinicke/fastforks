@@ -492,6 +492,8 @@ class Portable(InteractiveRunner):
 class Kernels(Portable):
     """Portable + the convolution blocks on the kernels (`_nnunet_kernels`) for the fp16 feature maps."""
 
+    replays = False  # no CUDA graphs
+
     def __init__(self, ctx: Context) -> None:
         """Load `vol_norm` (float16: and `cudnn_hacc`) first, then the network."""
         from fastforks.kernels import cudnn_hacc, vol_norm  # noqa: PLC0415 - kernels only

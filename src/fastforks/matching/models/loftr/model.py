@@ -268,6 +268,7 @@ class Kernels(Portable):
     Convs: BatchNorm folded; ReLU, the residual and the FPN's upsampled map in the epilogue.
     """
 
+    replays = False  # no CUDA graphs
     apart = True
 
     def __init__(self, ctx: Context) -> None:

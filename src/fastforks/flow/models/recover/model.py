@@ -279,10 +279,6 @@ class Kernels(Portable):
         with torch.autocast(image1.device.type, enabled=False):
             return self.net(image1, image2, self.ctx.params.iters)
 
-    def release_graphs(self) -> None:
-        """Free the CUDA graphs and their memory pool on the device."""
-        self._graphs.release()
-
     def module(self) -> torch.nn.Module:
         """No exportable module: kernel launches."""
         return Runner.module(self)

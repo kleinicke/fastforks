@@ -479,6 +479,8 @@ class Portable(_Rcnn):
 class Kernels(_Rcnn):
     """Fused conv + ReLU (+ residual) (`cudnn_hacc`) and GEMMs."""
 
+    replays = False  # no CUDA graphs
+
     def __init__(self, ctx: Context) -> None:
         """Build the network, load `cudnn_hacc` and `fvm_conv`."""
         super().__init__(ctx)

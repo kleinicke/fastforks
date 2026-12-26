@@ -774,10 +774,6 @@ class Kernels(_Base):
         """Images `[V, 3, h, w]` in [0, 1] (network size) -> the maps at the network size."""
         return self._graphs(x)
 
-    def release_graphs(self) -> None:
-        """Free the CUDA graph and its memory pool."""
-        self._graphs.release()
-
     @staticmethod
     def mask_edges(pts: torch.Tensor, depth: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
         """Three stencil passes for normals, angular discontinuities and the final depth edge test."""

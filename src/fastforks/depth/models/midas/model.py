@@ -81,6 +81,7 @@ class Portable(Runner):
 class Kernels(Runner):
     """fp16 BEiT (fused GEMMs, flash attention with a bias table) and a DPT head on fused convs."""
 
+    replays = False  # no CUDA graphs
     batch = None
     Params = Params
 

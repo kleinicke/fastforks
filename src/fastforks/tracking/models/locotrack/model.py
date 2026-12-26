@@ -398,6 +398,8 @@ def _initial(
 class Kernels(Portable):
     """The fp16 portable pass with the refinement transformer on fused-GEMM kernels."""
 
+    replays = False  # no CUDA graphs
+
     def __init__(self, ctx: Context) -> None:
         """The portable network with the kernel forward of the mixer (fp16 weights captured in a closure)."""
         super().__init__(ctx)

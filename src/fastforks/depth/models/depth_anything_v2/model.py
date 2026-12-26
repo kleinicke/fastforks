@@ -220,10 +220,6 @@ class Kernels(Runner):
         pos, cls = self.vit._pos_tables(h // PATCH, w // PATCH)  # noqa: SLF001 - the fused ViT's own tables
         return {_key(self.ctx): self._graphs(image, pos, cls)}
 
-    def release_graphs(self) -> None:
-        """Free the CUDA graphs and their memory pool on the device."""
-        self._graphs.release()
-
 
 class MlxPortable(Runner):
     """Apple MLX (`device="mlx"`): encoder and head in MLX array operations, float32 or fp16 (fp32 output conv).

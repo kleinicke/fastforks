@@ -712,10 +712,6 @@ class Kernels(Portable):
         """Run shared pyramids and each fused decoder."""
         return _frames(self.net, image1, image2, timesteps, fused=True)
 
-    def release_graphs(self) -> None:
-        """Free the CUDA graph and its memory pool."""
-        self.graphs.release()
-
 
 RUNNERS = {"portable": Portable, "kernels": Kernels}
 GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable, attrs=(), methods=("_run",))}

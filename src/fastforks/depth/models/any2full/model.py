@@ -264,10 +264,6 @@ class Kernels(Runner):
             pred = self.head(feats, size[0] // PATCH, size[1] // PATCH)[:, None]
         return finish(pred, disp, image.shape[-2:])
 
-    def release_graphs(self) -> None:
-        """Free the CUDA graphs and their memory pool on the device."""
-        self._graphs.release()
-
 
 RUNNERS = {
     "portable": Portable,

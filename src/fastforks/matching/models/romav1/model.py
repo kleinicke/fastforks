@@ -281,6 +281,7 @@ def _prepare_refiner(refiner: ConvRefiner, device: torch.device) -> None:
 class Kernels(Portable):
     """The portable pass on our kernels: DINOv2 by `FastViT`, fused convs with their activations, local correlation."""
 
+    replays = False  # no CUDA graphs
     apart = True
 
     def __init__(self, ctx: Context) -> None:

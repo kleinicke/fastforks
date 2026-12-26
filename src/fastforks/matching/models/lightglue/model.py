@@ -254,11 +254,6 @@ class Kernels(Portable):
             return super().match(image1, image2, described)
         return self.match_many([described])[0]
 
-    def release_graphs(self) -> None:
-        """Free the CUDA graphs and their memory pool."""
-        if self.graphs is not None:
-            self.graphs.release()
-
     def module(self) -> torch.nn.Module:
         """No exportable module: the extractor runs kernel launches."""
         return Runner.module(self)

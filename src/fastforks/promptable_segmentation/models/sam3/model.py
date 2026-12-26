@@ -1069,10 +1069,6 @@ class Kernels(_Sam3):
         ids = self.tokenizer(VISUAL if text is None else text)
         return ids, (BUCKETS[bisect.bisect_left(BUCKETS, len(ids))], BOX_BUCKET if boxes else 0)
 
-    def release_graphs(self) -> None:
-        """Release the detector's prompt-bucket graphs and their device memory."""
-        self.cache.release()
-
     def _graph_forward(self, text: torch.Tensor, valid: torch.Tensor, *rest: torch.Tensor) -> dict[str, torch.Tensor]:
         """`detect` on the cache's static inputs: text features, padding mask, three neck levels, exemplar fields."""
         return self.detect(text, list(rest[:3]), valid, Exemplars(*rest[3:]) if rest[3:] else None)

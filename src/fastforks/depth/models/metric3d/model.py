@@ -391,6 +391,7 @@ class Kernels(Runner):
     The decoder skips upstream's NaN-logging syncs and the upsampling of intermediate iterations.
     """
 
+    replays = False  # no CUDA graphs
     intrinsics = "optional"
     assumed_camera = "the canonical camera (focal length 1000 px at the network input)"
     batch = None

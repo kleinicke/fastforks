@@ -114,10 +114,6 @@ class Kernels(_Matting):
     def _net(self, x: torch.Tensor) -> torch.Tensor:
         return self.graphs(x)
 
-    def release_graphs(self) -> None:
-        """Release captured activation buffers."""
-        self.graphs.release()
-
 
 RUNNERS = {
     "portable": Portable,

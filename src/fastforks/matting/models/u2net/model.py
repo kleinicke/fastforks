@@ -164,10 +164,6 @@ class Kernels(_Matting):
             capture_warmup=False,
         )
 
-    def release_graphs(self) -> None:
-        """Release the fixed-resolution network graph and its workspace."""
-        self.graphs.release()
-
     def _net(self, x: torch.Tensor) -> torch.Tensor:
         return self.graphs(x.contiguous(memory_format=CL))
 

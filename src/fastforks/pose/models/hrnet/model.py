@@ -158,10 +158,6 @@ class Kernels(Portable):
         coords, score = decode(self.heatmaps(crops))
         return torch.cat([coords, score[..., None]], -1)
 
-    def release_graphs(self) -> None:
-        """Free the CUDA graphs and their memory pool on the device."""
-        self.graphs.release()
-
     def people(self, crops: torch.Tensor, centre: torch.Tensor, size: torch.Tensor) -> dict[str, torch.Tensor]:
         """The graphed network and decoding per crop batch size, mapped back to the input."""
         out = in_buckets(self.graphs, crops)

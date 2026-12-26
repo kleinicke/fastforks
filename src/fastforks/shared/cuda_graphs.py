@@ -918,12 +918,6 @@ class TunableImageStage(abc.ABC, Generic[_Output]):
             self._graphs = self._make_graphs()
         return self._graphs(x)
 
-    def release_graphs(self) -> None:
-        """Release the network graph and its private device memory."""
-        if self._graphs is not None:
-            self._graphs.release()
-            self._graphs = None
-
 
 class TunableImageGraph(TunableImageStage["torch.Tensor"]):
     """Keep the original warm-up and cache policy for fixed classifier and matting crops."""
@@ -978,11 +972,6 @@ class TunablePairStage(abc.ABC, Generic[_Output]):
                 self._forward_pair, pixels=1024**2, one_shape=True, capture_warmup=False, size=self._pair_pixels
             )
         return self._pair_graphs(image1, image2)
-
-    def release_graphs(self) -> None:
-        """Release the pair graph and its private device memory."""
-        if self._pair_graphs is not None:
-            self._pair_graphs.release()
 
 
 class TunablePairGraph(TunablePairStage["dict[str, torch.Tensor]"]):

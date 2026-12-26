@@ -104,13 +104,6 @@ class Portable(Runner):
                 return out
         return self._refine_float(context, memory, queries, cloze)
 
-    def release_graphs(self) -> None:
-        """Free the CUDA graphs and their memory pool on the device."""
-        if self._graphs is not None:
-            self._graphs.release()
-        if self._refine_graphs is not None:
-            self._refine_graphs.release()
-
     def _logits(self, x: torch.Tensor) -> torch.Tensor:
         """float32 logits `[B, 26, 95]` of network inputs `[B, 3, 32, 128]` (`to_input`)."""
         x = x.to(self.dtype)

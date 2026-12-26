@@ -138,10 +138,6 @@ class Kernels(Portable):
     def _network(self, x: torch.Tensor) -> torch.Tensor:
         return self.graphs(x)
 
-    def release_graphs(self) -> None:
-        """Release captured CUDA graphs and their activation buffers."""
-        self.graphs.release()
-
 
 class _Head(torch.nn.Module):
     """The main head of a BiSeNet as one module (what the MLX graph exports)."""

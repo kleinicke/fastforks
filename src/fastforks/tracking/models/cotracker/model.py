@@ -508,6 +508,7 @@ def _updateformer(uf: EfficientUpdateFormer, in_pad: int) -> Callable[[torch.Ten
 class Kernels(Portable):
     """The fp16 portable pass with the correlation MLP and the update transformer on fused-GEMM kernels."""
 
+    replays = False  # no CUDA graphs
     core_type = _KernelCore
 
     def __init__(self, ctx: Context) -> None:

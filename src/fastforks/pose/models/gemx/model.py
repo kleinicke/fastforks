@@ -184,6 +184,8 @@ class Portable(MeshRunner):
 class Kernels(Portable):
     """The backbone on DINOv3's `Kernels` (flash attention, fused GEMMs, RoPE, CUDA graphs)."""
 
+    replays = False  # no CUDA graphs
+
     def __init__(self, ctx: Context) -> None:
         """`Portable`, with the folded head (`FOLD_HEAD`) and the SOMA fit's rotations on `soma_fit`."""
         super().__init__(ctx)

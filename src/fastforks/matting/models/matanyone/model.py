@@ -804,10 +804,6 @@ class Kernels(Portable):
                 cache.release()
             self._drop_maps()
 
-    def release_graphs(self) -> None:
-        """Free the CUDA graph and its memory pool."""
-        self._graphs.release()
-
 
 def _uncached_encoding(m: PositionalEncoding, tensor: torch.Tensor) -> torch.Tensor:
     """`PositionalEncoding.forward` without its cache (an exported graph computes the encoding itself)."""

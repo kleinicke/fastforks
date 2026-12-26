@@ -276,11 +276,6 @@ class Kernels(_AnyCalib):
         out = None if self.graphs is None else self.graphs.run((x.device, tuple(x.shape)), x)
         return super()._camera(x) if out is None else out
 
-    def release_graphs(self) -> None:
-        """Free the CUDA graphs and their memory pool."""
-        if self.graphs is not None:
-            self.graphs.release()
-
 
 RUNNERS = {
     "portable": Portable,

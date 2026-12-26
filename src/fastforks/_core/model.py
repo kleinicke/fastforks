@@ -767,9 +767,7 @@ class Model:
             self._release()
 
     def _release(self) -> None:
-        release = getattr(self._runner, "release_graphs", None)
-        if release is not None:
-            release()
+        self._runner.release_graphs()
 
     def example_inputs(
         self, height: int | None = None, width: int | None = None, *, batch: int = 1

@@ -258,6 +258,7 @@ class Portable(Runner):
 class Kernels(Portable):
     """`fastforks.features` DINOv3 kernels (flash attention, dpt_fused GEMMs)."""
 
+    replays = False  # no CUDA graphs
     encoder_mode = "kernels"
 
     def module(self) -> torch.nn.Module:

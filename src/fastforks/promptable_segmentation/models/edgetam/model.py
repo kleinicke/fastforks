@@ -214,12 +214,6 @@ class Kernels(GraphedDecode, _EdgeTam):
         """`_EdgeTam._enc` from a CUDA graph (the encoder input has one fixed size: one graph serves every image)."""
         return self.encoder(x)
 
-    def release_graphs(self) -> None:
-        """Free the encoder and prompt-decode CUDA graphs and their memory pools (they are captured again)."""
-        self.encoder.release()
-        if self.decode_graphs is not None:
-            self.decode_graphs.release()
-
 
 RUNNERS = {"portable": Portable, "kernels": Kernels}  # MLX: `mlx.py`
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced

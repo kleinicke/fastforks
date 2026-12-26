@@ -71,11 +71,6 @@ class Portable(Runner):
                 self._network, pixels=ctx.params.resize_max**2, one_shape=True, capture_warmup=False
             )
 
-    def release_graphs(self) -> None:
-        """Release the graph for the last network size and its private pool."""
-        if self.graphs is not None:
-            self.graphs.release()
-
     def _normalise(self, x: torch.Tensor) -> torch.Tensor:
         """RGB `[B, 3, h, w]` in `[0, 1]` -> minus the ImageNet mean over its std."""
         io = self.ctx.io

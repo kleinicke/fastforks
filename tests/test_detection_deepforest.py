@@ -71,4 +71,4 @@ def test_retinanet_graph_preserves_all_pyramid_levels(ref: str, mode: Mode) -> N
                     assert torch.equal(a, b)
             assert replays[0] > 0
     model.release_graphs()
-    assert runner._graphs is None
+    assert not runner._graphs.cache.graphs

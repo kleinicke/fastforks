@@ -197,8 +197,3 @@ class Kernels(Portable):
                 self._seen.pop(key, None)
                 torch.cuda.empty_cache()
         return self._eager(x) if out is None else out
-
-    def release_graphs(self) -> None:
-        """Free the CUDA graph and its memory pool."""
-        if self._graphs is not None:
-            self._graphs.release()

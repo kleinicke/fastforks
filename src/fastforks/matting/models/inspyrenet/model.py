@@ -426,7 +426,7 @@ class Kernels(Portable):
 
     def release_graphs(self) -> None:
         """Release captured activation buffers."""
-        self.graphs.release()
+        super().release_graphs()
         self._prepared_geometry = None
 
 

@@ -645,11 +645,6 @@ class Kernels(_Base):
         out = self.graphs.run(key, *inputs)
         return self._graphed(images, intrinsics, cam_to_world, depth_range) if out is None else out
 
-    def release_graphs(self) -> None:
-        """Free the CUDA graphs and their memory pool (captured again when needed)."""
-        if self.graphs is not None:
-            self.graphs.release()
-
     def encode_image(self, x: torch.Tensor) -> Sequence[tuple[torch.Tensor, torch.Tensor]]:
         """Upstream `DINOv2.forward` on the fast ViT."""
         x = F.interpolate(x, scale_factor=14 / 16, mode="bilinear", align_corners=False)

@@ -249,6 +249,7 @@ def _independent(net: Net, images: torch.Tensor, params: Params, noise: Noise) -
 class Kernels(Runner):
     """Portable with the NF4 expansion as one fused kernel (`nf4`): one read of the packed bytes, one bf16 write."""
 
+    replays = False  # no CUDA graphs
     batch = None
     Params = Params
 

@@ -106,10 +106,6 @@ class Kernels(Runner):
             enabled=ctx.params.cuda_graphs,
         )
 
-    def release_graphs(self) -> None:
-        """Free the CUDA graphs and their memory pool on the device."""
-        self._graphs.release()
-
     def _run(self, left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
         return self._forward(self.net, left, right, iters=self.ctx.params.iters)[:, 0]
 

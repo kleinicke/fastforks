@@ -431,6 +431,8 @@ class _Update:
 class Kernels(Portable):
     """The fp16 pass with the ConvNeXt blocks, the update block and the heads on the fused-conv / GEMM kernels."""
 
+    replays = False  # no CUDA graphs
+
     def __init__(self, ctx: Context) -> None:
         """The portable network with kernel forwards (fp16 weights repacked once)."""
         super().__init__(ctx)

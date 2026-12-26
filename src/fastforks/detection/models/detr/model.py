@@ -184,10 +184,6 @@ class Kernels(Portable):
     def _logits(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         return self.graphs(x)
 
-    def release_graphs(self) -> None:
-        """Free the CUDA graphs and their memory pool on the device."""
-        self.graphs.release()
-
 
 def _network(ctx: Context) -> Detr:
     """The network with the checkpoint (FrozenBatchNorm folded): float32, CPU."""

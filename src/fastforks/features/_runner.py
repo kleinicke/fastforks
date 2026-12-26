@@ -122,9 +122,3 @@ class TunableFeatures(Runner):
             if out is not None:
                 return out
         return self._run(image, layers)
-
-    def release_graphs(self) -> None:
-        """Drop the captured activations and any pinned position tables."""
-        if self._feature_graph is not None:
-            self._feature_graph.release()
-            self._feature_graph = None

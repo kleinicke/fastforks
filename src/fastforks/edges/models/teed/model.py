@@ -90,10 +90,6 @@ class Kernels(Portable):
         h, w = image.shape[-2:]
         return {"edges": edges if edges.shape[-2:] == (h, w) else smish.bilinear(edges, h, w)}
 
-    def release_graphs(self) -> None:
-        """Release the CUDA graphs and their pool."""
-        self.graphs.release()
-
     def _edges(self, x: torch.Tensor) -> torch.Tensor:
         """`Portable._edges`, from a CUDA graph for a small repeated shape."""
         return self.graphs(x)

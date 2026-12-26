@@ -263,10 +263,6 @@ class Kernels(Portable):
     def _forward(self, x: torch.Tensor) -> torch.Tensor:
         return self._graphs(x)
 
-    def release_graphs(self) -> None:
-        """Free the CUDA graphs and their memory pool."""
-        self._graphs.release()
-
     module = Runner.module
 
 

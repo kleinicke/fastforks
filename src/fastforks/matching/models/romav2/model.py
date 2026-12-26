@@ -375,6 +375,7 @@ class Kernels(Portable):
     convs of a bf16 run are fused float16 ones: their features stay below 1e4.
     """
 
+    replays = False  # no CUDA graphs
     cnn = torch.float16
     _own_vits = True
 

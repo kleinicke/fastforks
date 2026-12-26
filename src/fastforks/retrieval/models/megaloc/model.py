@@ -204,10 +204,6 @@ class Kernels(_MegaLoc):
     def _descriptor(self, x: torch.Tensor) -> torch.Tensor:
         return self.graphs(x)
 
-    def release_graphs(self) -> None:
-        """Free the CUDA graphs and their memory pool on the device."""
-        self.graphs.release()
-
 
 class _Graph(Portable):
     """The backbone and aggregator behind one module (what the MLX port exports `_descriptor` with)."""
