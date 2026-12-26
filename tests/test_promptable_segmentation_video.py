@@ -155,7 +155,7 @@ def test_track_input_errors() -> None:
     point = {"input_points": [[50, 45]], "input_labels": [1]}
     with pytest.raises(InputError, match="no frames"):
         m.video([], **point)
-    with pytest.raises(InputError, match="sequence of frames"):
+    with pytest.raises(InputError, match="not a folder of frames"):
         m.video("video.mp4", **point)
     with pytest.raises(InputError, match="one size"):
         m.video([frames[0], frames[1][:50]], **point)
