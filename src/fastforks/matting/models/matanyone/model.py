@@ -247,7 +247,7 @@ def fuse(  # noqa: PLR0913, PLR0917 - the readout's tensors
     return network.readout_query(pixel_readout, obj_memory)[0]
 
 
-def _fuse_objects(
+def _fuse_objects(  # noqa: PLR0913, PLR0917 - the readout's tensors
     mem: MemoryManager,
     network: MatAnyone,
     bucket: list[int],

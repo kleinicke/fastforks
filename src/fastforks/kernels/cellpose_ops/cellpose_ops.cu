@@ -40,6 +40,33 @@ extern "C" __global__ void diffuse32(const int* centre, const int* near, const f
     diffuse(centre, near, t, out, n, width, last);
 }
 
+// `steps` steps of n points along a flow field, `pt = clamp(pt + grid_sample(im, pt, align_corners=False), -1, 1)`, with
+// the operations and contractions of PyTorch's CUDA grid_sample: bit for bit.
+// im: [2, h, w] the step in x and y; pt: [n, 2] x, y in -1 .. 1, overwritten
+extern "C" __global__ void follow(const float* __restrict__ im, float2* __restrict__ pt, int n, int h, int w, int steps) {
+    const float* v = im + (long long)h * w;
+    for (long long i = (long long)blockIdx.x * blockDim.x + threadIdx.x; i < n; i += (long long)gridDim.x * blockDim.x) {
+        float2 p = pt[i];
+        for (int s = 0; s < steps; ++s) {
+            const float x = __fmaf_rn(p.x + 1.f, (float)w, -1.f) / 2.f, y = __fmaf_rn(p.y + 1.f, (float)h, -1.f) / 2.f;
+            const float x0 = floorf(x), y0 = floorf(y), x1 = x0 + 1.f, y1 = y0 + 1.f;
+            const float weight[4] = {times(x1 - x, y1 - y), times(x - x0, y1 - y), times(x1 - x, y - y0), times(x - x0, y - y0)};
+            const int c = (int)x0, r = (int)y0;
+            float dx = 0.f, dy = 0.f;
+#pragma unroll
+            for (int k = 0; k < 4; ++k) {
+                const int cx = c + (k & 1), cy = r + (k >> 1);
+                if (cx < 0 || cx >= w || cy < 0 || cy >= h) continue;
+                const long long at = (long long)cy * w + cx;
+                dx = __fmaf_rn(im[at], weight[k], dx);
+                dy = __fmaf_rn(v[at], weight[k], dy);
+            }
+            p = make_float2(fminf(fmaxf(p.x + dx, -1.f), 1.f), fminf(fmaxf(p.y + dy, -1.f), 1.f));
+        }
+        pt[i] = p;
+    }
+}
+
 constexpr int SIDE = 32;  // token grid side
 constexpr int HD = 64;    // head dim
 constexpr int AD = HD + 2 * SIDE;

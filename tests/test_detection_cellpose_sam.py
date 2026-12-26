@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pytest
 import torch
+import torch.nn.functional as F
 
 from fastforks import Backend
 from fastforks._core import arrays
@@ -175,6 +176,23 @@ def test_flow_check_ignores_touching_cells() -> None:
     dp = sum(_flow_alone(m == k, niter) for k in range(1, 18)) * 5
     assert np.array_equal(flow_qc(torch.from_numpy(m), torch.from_numpy(dp), 1e-9).numpy(), m)
     assert np.array_equal(host.flow_qc(m, dp, 1e-9), m)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("size", [(96, 128), (257, 101), (1100, 900)])
+def test_the_kernel_along_the_flows_equals_torch(size: tuple[int, int]) -> None:
+    """Every pixel's end point after 200 steps, flows that leave the image and large steps among them, bit for bit."""
+    g = torch.Generator().manual_seed(0)
+    v = F.interpolate(torch.randn(1, 2, 9, 7, generator=g), size, mode="bicubic")[0].cuda()
+    v[:, 20:40, 30:50] *= 40
+    yx = torch.ones(size, device="cuda").nonzero()
+    im, pt = v.flip(0) / 50, torch.rand(len(yx), 2, generator=g).cuda() * 2 - 1
+    want = pt.clone()[None, None]
+    for _ in range(model.NITER):
+        want = (want + F.grid_sample(im[None], want, align_corners=False).permute(0, 2, 3, 1)).clamp_(-1, 1)
+    ops = cellpose_ops.load(im.device)
+    assert torch.equal(cellpose_ops.follow(ops, im, pt, model.NITER), want[0, 0])
+    assert torch.equal(model.follow(v, yx, ops), model.follow(v, yx))
 
 
 @pytest.mark.gpu

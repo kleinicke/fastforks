@@ -1,8 +1,8 @@
-"""Cellpose-SAM kernels: the attention operands of a 32 x 32 token grid in one pass, and the flow check's diffusion.
+"""Cellpose-SAM kernels: the attention operands of a 32 x 32 token grid in one pass, and two loops of the masks.
 
 `aug_prep` builds the `augmented` SDPA operands of `shared.sam_attention` (head dim 64 + 32 + 32 = 128) straight from
 the packed qkv projection: the bias becomes part of the dot product, so cuDNN attention runs without a dense mask.
-`diffuse` spreads the heat of the masks' centres (upstream's `remove_bad_flow_masks`).
+`diffuse` spreads the heat of the masks' centres (upstream's `remove_bad_flow_masks`), `follow` moves the pixels along the flows (`steps_interp`).
 """
 
 from pathlib import Path
@@ -11,7 +11,7 @@ import torch
 
 from fastforks._core.kernels import CubinModule, cubin_library, linear
 
-SIGNATURES = {"aug_prep": "ppppppi", "diffuse64": "ppppiii", "diffuse32": "ppppiii"}
+SIGNATURES = {"aug_prep": "ppppppi", "diffuse64": "ppppiii", "diffuse32": "ppppiii", "follow": "ppiiii"}
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 
 SIDE = 32  # token grid side the kernel is built for
@@ -60,3 +60,15 @@ def diffuse(  # noqa: PLR0913, PLR0917 - the kernel's arguments
         lib.launch(name, *linear(n), c, near, heat, other, n, width, int(i == steps - 1))
         heat, other = other, heat
     return heat
+
+
+def follow(lib: CubinModule, im: torch.Tensor, pt: torch.Tensor, steps: int) -> torch.Tensor:
+    """`steps` times `pt = clamp(pt + grid_sample(im, pt, align_corners=False), -1, 1)`, bit-identical to torch's.
+
+    `im` float32 `[2, H, W]`, `pt` float32 `[N, 2]` (x, y), overwritten.
+    """
+    if im.dtype != torch.float32 or pt.dtype != torch.float32 or not (im.is_contiguous() and pt.is_contiguous()):
+        msg = "follow: needs contiguous float32 maps and points"
+        raise ValueError(msg)
+    lib.launch("follow", *linear(len(pt)), im, pt, len(pt), *im.shape[1:], steps)
+    return pt

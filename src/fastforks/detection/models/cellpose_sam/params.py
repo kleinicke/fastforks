@@ -19,7 +19,7 @@ MAX_SIZE_FRACTION = 0.4  # fixed: upstream max_size_fraction
 SEED_MIN = 10  # fixed: upstream get_masks_torch, end points of a seed bin
 GROW_MIN = 2  # fixed: upstream get_masks_torch, end points of a bin a seed grows into
 QC_FLOAT64_MAX = 4e7  # fixed: upstream masks_to_flows_gpu uses float32 above this many pixels
-FILL_CHUNK = 1 << 24  # crop pixels per hole-filling pass
+FILL_CHUNK = 1 << 22  # crop pixels per hole-filling pass
 
 
 @dataclass(frozen=True)
