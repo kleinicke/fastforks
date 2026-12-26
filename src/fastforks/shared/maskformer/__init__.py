@@ -227,8 +227,8 @@ def _swin_mlp(self: _Hf, y: torch.Tensor, hs: torch.Tensor, *, fused: bool) -> t
     mlp = self.mlp
     if not (fused and self.ff_gelu):
         return mlp(y) + hs
-    hid = lin(y, mlp.fc1.weight, mlp.fc1.bias, act=GELU, exact=True)
-    return lin(hid, mlp.fc2.weight, mlp.fc2.bias, hs, out=hs, exact=True)
+    hid = lin(y, mlp.fc1.weight, mlp.fc1.bias, act=GELU, exact=self.ff_exact)
+    return lin(hid, mlp.fc2.weight, mlp.fc2.bias, hs, out=hs, exact=self.ff_exact)
 
 
 @functools.lru_cache(maxsize=16)
@@ -627,11 +627,12 @@ def patch_swin(model: _Hf, *, kernels: bool) -> None:
     """The Swin layers and `SwinBackbone` of a transformers model through the gathers above (`fvm_seg` with `kernels`).
 
     `kernels` needs fp16 CUDA inputs at run time (else the torch gathers) and head dims of 8 n (checked here). 12 x 12
-    windows with head dim 32 then take the bias and the shift mask in the attention kernel (`swin_attn`).
+    windows with head dim 32 then take the bias and the shift mask in the attention kernel (`swin_attn`). The MLPs
+    run with exact sums: the detectors' boxes are more sensitive to them than masks, where they cost 8 %.
     """
     for m in model.modules():
         if type(m).__name__ == "SwinLayer":
-            _patch_swin_layer(m, kernels=kernels)
+            _patch_swin_layer(m, kernels=kernels, exact=True)
             _share_projections(m.attention)
         elif type(m).__name__ == "SwinBackbone":
             override(m, _swin_backbone)
@@ -645,7 +646,7 @@ def _share_projections(a: _Hf) -> None:
                 setattr(projection, name, torch.nn.Parameter(part, requires_grad=False))
 
 
-def _patch_swin_layer(m: _Hf, *, kernels: bool) -> None:
+def _patch_swin_layer(m: _Hf, *, kernels: bool, exact: bool = False) -> None:
     a, act = m.attention, m.mlp.activation_fn
     if kernels and a.head_dim % 8:
         msg = f"the Swin kernels need a head dim of 8 n, not {a.head_dim}; use mode='portable'"
@@ -660,7 +661,8 @@ def _patch_swin_layer(m: _Hf, *, kernels: bool) -> None:
     for k, v in bufs.items():
         a.register_buffer(k, None if v is None else v.detach(), persistent=False)
     _patch(
-        m, _swin_layer, ff_window=int(m.window_size), ff_shift=int(m.shift_size), ff_kernels=kernels, ff_gelu=gelu
+        m, _swin_layer, ff_window=int(m.window_size), ff_shift=int(m.shift_size), ff_kernels=kernels, ff_gelu=gelu,
+        ff_exact=exact,
     )  # fmt: skip
 
 
