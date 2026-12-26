@@ -141,6 +141,7 @@
   small tensors LineArt and LaMa kept. SAM 3D Body frees its 2 GB at once instead of at the next garbage collection.
 - New: `generate_masks(image)` finds the objects of an image without a prompt, for SAM, SAM-HQ, MobileSAM, EfficientViT-SAM, SAM 2.1, EdgeTAM and SAM 3 (the original's automatic mask generator with its defaults, without crops).
 - Convolutional models run faster on x86 CPUs, about 15 % for the median of 20 (Ryzen 5800X, 4 threads): PiDiNet 1.47 -> 0.84 s, Real-ESRGAN anime 2.8 -> 1.75 s, DETR 1.5 -> 1.2 s. YOLOX does not gain.
+- Pose models export at their own input size by default (`export_onnx`, `export_tensorrt`): RTMPose, RTMW, DWPose and HRNet at 384 x 288 and the face and hand models at 256 x 256 instead of 256 x 192.
 - SAM 3 and CLIPSeg take several texts at once, `text=["car", "person"]`: one result with `labels` and `class_names`, and the image is encoded once.
 - SAM 3 and SAM 3.1 take clicks (`input_points`, `input_labels`) and `input_masks` on images and return the clicked object as SAM 2 does. `input_boxes` still finds every object like the one in the box. An embedded image takes 11 MB more memory.
 - SAM 3 with `stream=True` also keeps its text layers in host memory: one image needs 630 instead of 1155 MB. Without

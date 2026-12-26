@@ -157,6 +157,10 @@ def size_range(variant: Variant, card: ModelCard | None = None) -> SizeRange:
     export = spec(card.task).export_size if card else None
     if encoder or (side and card and card.task == "classification"):
         export = (encoder or side, encoder or side)
+    if card and card.task == "pose":  # the network's input size: many heads fit no other one
+        p = {**card.params, **variant.params}
+        size = p.get("height", p.get("size")), p.get("width", p.get("size"))
+        export = size if all(size) else export
     if card and card.family == "nninteractive":
         export = (192, 192)  # the interactive model exports its prepared 192-cubed network patch
     return SizeRange(

@@ -419,7 +419,7 @@ Speed and memory not measured for: `gnm-head`.
 - Weights licence: Apache-2.0
 - Licence evidence: https://huggingface.co/google/gmr-v4 ; https://github.com/google/GNM/blob/69a73d4e70c0daacdb2af9e71cc8e52260868781/LICENSE
 - Training data: see Google's model card; the data is not published
-- Kernel libraries: `flash_hacc`, `dpt_fused`
+- Kernel libraries: `flash_hacc`, `dpt_fused`, `torch_ln`, `cudnn_hacc`, `fvm_conv`
 - Variants: `gnm-head`
 - Outputs: keypoints, keypoint_scores, boxes, scores, keypoints_3d, translation, focal, vertices, shape_params, expression_params, joint_coords, local_rotations; label_set: `gnm-729`
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -459,7 +459,7 @@ Speed and memory not measured for: `gnm-landmarks-s`, `gnm-landmarks-l`.
 - Weights licence: Apache-2.0
 - Licence evidence: https://huggingface.co/google/glr-v4 ; https://github.com/google/GNM/blob/69a73d4e70c0daacdb2af9e71cc8e52260868781/LICENSE
 - Training data: see Google's model card; the data is not published
-- Kernel libraries: `flash_hacc`, `dpt_fused`
+- Kernel libraries: `flash_hacc`, `dpt_fused`, `torch_ln`, `cudnn_hacc`, `fvm_conv`, `fvm_extra`, `fvm_mb`, `fvm_r3`, `dw_conv`
 - Variants: `gnm-landmarks-s`, `gnm-landmarks-l`
 - Outputs: keypoints, keypoint_scores, boxes, scores; label_set: `gnm-729`
 - Input size: any H x W >= 32, padded to a multiple of 32

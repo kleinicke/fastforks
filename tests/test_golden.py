@@ -584,7 +584,8 @@ def cpu_parity(ref: str, want: dict[str, np.ndarray], got: dict[str, torch.Tenso
         ds = scores.max(initial=0)
         bad = recall < tol["cpu_min_recall"] or agree < tol["cpu_min_match"] or ds > tol["cpu_atol"]
         line = (
-            f"{'FAIL ' * bool(bad)}keypoints recall {recall:.4f} (min {tol['cpu_min_recall']}), matches {agree:.4f} (min"
+            f"{'FAIL ' * bool(bad)}keypoints recall {recall:.4f} (min {tol['cpu_min_recall']}),"
+            f" matches {agree:.4f} (min"
             f" {tol['cpu_min_match']}), max |keypoint diff| {d.max(initial=0):.3g}, max |score diff| {ds:.3g} (atol"
             f" {tol['cpu_atol']})"
         )

@@ -24,6 +24,7 @@ from fastforks._core import registry
 from fastforks._core.errors import BackendUnavailableError, InputError
 from fastforks._core.export import flat_outputs, output_names
 from fastforks._core.preprocess import resize_crop, scale
+from fastforks._core.sizes import size_range
 from fastforks._core.tasks import spec
 from fastforks.pose.models.rtmpose.net import ScaleNorm
 from fastforks.stereo import _module  # noqa: F401 - registers the kernels custom op
@@ -605,6 +606,9 @@ def test_export_defaults_per_task():
     assert all(spec(t).inputs == ("image",) for t in ("classification", "segmentation"))
     assert [spec(t).export_size for t in ("stereo", "depth", "segmentation")] == [None] * 3  # no legacy default size
     assert spec("features").export_size == (224, 224)
+    for ref, side in (("rtmpose-l-384", (384, 288)), ("rtmpose-m-hand5", (256, 256)), ("gnm-head", (252, 252))):
+        card, variant = registry.resolve_any(ref)
+        assert size_range(variant, card).export_size == side  # the pose network's own crop
 
 
 @pytest.mark.slow
