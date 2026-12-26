@@ -1,4 +1,4 @@
-"""SeedVR2 runners: the converted checkpoints -> network and the authors' one-step restoration of one frame.
+"""SeedVR2 runners: the converted checkpoints -> network and the authors' one-step restoration of a frame or a clip.
 
 The call follows `projects/inference_seedvr2_{3b,7b}.py` with `sp_size = 1` and a one-frame clip: the image resized
 by `scale` (bicubic, antialiased, clamped; upstream: torchvision `Resize` of the frame to `scale x` its area, the same
@@ -8,6 +8,10 @@ multiples of 16; here the core pads the input on the bottom and right (replicate
 multiple of 16 and crops the output back, so every pixel is restored. Both noises (the VAE posterior sample, then the
 diffusion noise) come from one CPU generator seeded with `seed` (upstream's default 666, drawn in the same order and
 shapes), so a seed and size give the same noise on every device and in every mode.
+
+A clip (`_clip`, `RestorationModel.video`) goes through the same network as windows of `4n + 1` frames. Two windows that
+overlap share the noise of their common latent frames, and each frame gets the input's low frequencies (upstream's
+scripts can do this with StableSR's wavelet code, which is not used here).
 
 `stream` (default on) keeps the transformer blocks in page-locked host memory and uploads one at a time on CUDA
 (`fastforks.shared.host_blocks`); on MLX it keeps the blocks that fit in `MLX_RESIDENT_SHARE` of unified memory and
@@ -34,10 +38,11 @@ from fastforks.restoration._runner import Forward, Runner
 from fastforks.shared.host_blocks import GROUP_PIXELS, interleave
 from fastforks.shared.nf4 import code as nf4_code
 
-from .net import BF, LATENT, SPATIAL, Net
+from .net import BF, LATENT, SPATIAL, TEMPORAL, Net, read_vae
 from .net import load as build_net
 from .net.dit import Plan, Transformer, rms, rms_affine
-from .net.fused_vae import FusedVAE
+from .net.fused_vae import ClipVAE, FusedVAE
+from .net.vae import VAE
 from .params import Params
 
 if TYPE_CHECKING:
@@ -71,6 +76,25 @@ class Noise:
         return self.eps, self.z
 
 
+def _clip_noise(  # noqa: PLR0913, PLR0917 - the window's place and shape
+    noise: Noise, start: int, frames: int, window: int, size: tuple[int, int], device: torch.device
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """The two noises of a window that starts at frame `start` of a clip cut into windows of `window` frames.
+
+    The first window's are upstream's for a clip of its length. A latent frame after them has its own generator, so all
+    windows see the same noise for it.
+    """
+    t, first = (frames - 1) // TEMPORAL + 1, start // TEMPORAL
+    if first == 0:
+        return noise((t, *size), device)
+    drawn = (window - 1) // TEMPORAL + 1
+    parts = [Noise(noise.seed + i)((1, *size), device) for i in range(max(first, drawn), first + t)]
+    if first < drawn:
+        eps, z = noise((drawn, *size), device)
+        parts.insert(0, (eps[:, :, first : first + t], z[first : first + t]))
+    return torch.cat([e for e, _ in parts], 2), torch.cat([z for _, z in parts])
+
+
 def _input(image: torch.Tensor, scale: int) -> torch.Tensor:
     h, w = image.shape[-2] * scale, image.shape[-1] * scale
     x = F.interpolate(image, (h, w), mode="bicubic", align_corners=False, antialias=True).clamp_(0.0, 1.0)
@@ -86,6 +110,32 @@ def infer(net: Net, image: torch.Tensor, scale: int, noise: Noise) -> torch.Tens
     x = _input(image, scale)
     eps, z = noise((1, x.shape[-2] // SPATIAL, x.shape[-1] // SPATIAL), x.device)
     return _output(net(x, eps, z))
+
+
+_COLOUR_CELL = 32  # output pixels per cell of the low-frequency colour match
+
+
+def _match_colours(frame: torch.Tensor, source: torch.Tensor) -> None:
+    """Give `frame` the low frequencies of `source` (both `[1, 3, H, W]`), in place."""
+    h, w = frame.shape[-2:]
+    cells = -(-h // _COLOUR_CELL), -(-w // _COLOUR_CELL)
+    shift = F.adaptive_avg_pool2d(source - frame, cells)
+    frame.add_(F.interpolate(shift, (h, w), mode="bilinear", align_corners=False)).clamp_(0.0, 1.0)
+
+
+def _clip(  # noqa: PLR0913, PLR0917 - the network's parts and the window
+    net: Net, vae: VAE | ClipVAE, frames: torch.Tensor, scale: int, noise: Noise, start: int, window: int
+) -> torch.Tensor:
+    """Consecutive frames `[T, 3, H, W]` in [0, 1], restored together; the last one is repeated up to `4n + 1`."""
+    n = frames.shape[0]
+    x = _input(torch.cat((frames, frames[-1:].expand(-(n - 1) % TEMPORAL, -1, -1, -1))), scale)
+    size = x.shape[-2] // SPATIAL, x.shape[-1] // SPATIAL
+    eps, z = _clip_noise(noise, start, x.shape[0], window, size, x.device)
+    latent = vae.encode(x.transpose(0, 1)[None], eps)
+    y = _output(vae.decode(net.denoise(latent, z))[0].transpose(0, 1)[:n])
+    for i in range(n):
+        _match_colours(y[i : i + 1], _output(x[i : i + 1]))
+    return y
 
 
 _Frame = tuple[torch.Tensor, torch.Tensor, torch.Tensor, tuple[Plan, Plan]]
@@ -205,6 +255,7 @@ class Portable(Runner):
 
     dtypes = ("bfloat16",)
     batch = 1
+    clip_step = TEMPORAL
     Params = Params
 
     def __init__(self, ctx: Context) -> None:
@@ -221,6 +272,10 @@ class Portable(Runner):
         """The restored frame, `scale x` the (padded) input size."""
         return {"image": self._run(image)}
 
+    def clip(self, frames: torch.Tensor, start: int, window: int) -> torch.Tensor:
+        """Consecutive frames of a clip, restored together (`_clip`)."""
+        return _clip(self.net, self.net.vae, frames, self.ctx.params.scale, self.noise, start, window)
+
     def module(self) -> torch.nn.Module:
         """The network with its input handling: `[1, 3, H, W]` in `[0, 1]` -> `[1, 3, scale H, scale W]`.
 
@@ -234,6 +289,7 @@ class Kernels(Runner):
 
     batch = None
     batch_pixels = GROUP_PIXELS
+    clip_step = TEMPORAL
     Params = Params
 
     def __init__(self, ctx: Context) -> None:
@@ -250,6 +306,14 @@ class Kernels(Runner):
             nf4.load(ctx.device)
             self.net.dit.dequant = _Dequant(ctx.device)
         self.noise = Noise(ctx.params.seed)
+        self.clip_vae: ClipVAE | None = None
+
+    def clip(self, frames: torch.Tensor, start: int, window: int) -> torch.Tensor:
+        """Consecutive frames of a clip, restored together (`_clip`)."""
+        if self.clip_vae is None:  # the VAE of one frame has its convolutions summed over time: read them again
+            with torch.inference_mode(False):
+                self.clip_vae = ClipVAE(VAE(read_vae(self.ctx.weights()[1], frames.device)))
+        return _clip(self.net, self.clip_vae, frames, self.ctx.params.scale, self.noise, start, window)
 
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """Restore independent images in the same order as the input."""
