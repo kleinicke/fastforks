@@ -779,7 +779,7 @@ CPU, float32: max |diff| <= 0.05 vs the original. GPU, float16 (the default), po
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `triposr` | 0.00202 / 0.01186 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@50046bb38a2b:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `triposr_ops@7873981bd653:sm_120`, `vit_gemm@d0e8137c0108:sm_120` |
+| `triposr` | 0.00202 / 0.01186 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@50046bb38a2b:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `triposr_ops@f0808af79501:sm_120`, `vit_gemm@d0e8137c0108:sm_120` |
 
 ### Limitations
 
