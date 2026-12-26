@@ -107,7 +107,7 @@ def fits_fused(
 ) -> bool:
     """Whether the fused conv takes a weight of this shape.
 
-    Channels in multiples of 8, at most 21 taps per axis, no dilated 3-D convs.
+    Channels in multiples of 8, at most 21 taps per axis if it pads, no dilated 3-D convs.
 
     Over the 6242 such 2-D convs of 146 models it takes 0.91x the time of cuDNN's conv and the passes behind it, in
     replayed CUDA graphs on an RTX 5060 Ti. Small filters without such a pass can be slower: up to 0.1 ms for a whole
@@ -115,7 +115,7 @@ def fits_fused(
     3x3x3 ones without a stride have a kernel of their own (`conv_ops.fits_brick`, 0.3-0.9x).
     """
     k, c, *size = shape
-    if c % 8 or k % 8 or max(size) > 21:  # noqa: PLR2004
+    if c % 8 or k % 8 or (max(size) > 21 and any(padding)):  # noqa: PLR2004
         return False
     if len(size) == 2:  # noqa: PLR2004 - 2-D
         return True
@@ -126,7 +126,7 @@ def fits_fused(
 
 
 @functools.lru_cache(maxsize=4096)
-def pads_to_fused(shape: tuple[int, ...], *, more: bool, exact: bool = False) -> bool:
+def pads_to_fused(shape: tuple[int, ...], padding: tuple[int, ...], *, more: bool, exact: bool = False) -> bool:
     """Whether an undilated or 2-D conv with channels off the multiple of 8 is faster on the fused conv, zero-padded.
 
     `more`: a bias, activation or residual follows, for which cuDNN needs a second pass. Fitted on the 440 such convs of
@@ -137,7 +137,7 @@ def pads_to_fused(shape: tuple[int, ...], *, more: bool, exact: bool = False) ->
     1x1 convs, else they are a cuBLAS GEMM that allocates a 32 MB workspace.
     """
     k, c, *size = shape
-    if max(size) > 21 or not (k % 8 or c % 8):  # noqa: PLR2004
+    if (max(size) > 21 and any(padding)) or not (k % 8 or c % 8):  # noqa: PLR2004
         return False
     if len(size) == 3:  # noqa: PLR2004 - 3-D
         return min(size) > 1 and c > 2  # noqa: PLR2004
@@ -370,7 +370,7 @@ class CudnnHalfConv:
                 x, w, b, res, padding, stride, act, g.dilation, out=out, after=after, exact=exact, affine=affine
             )
         more, flat = b is not None or res is not None or act != 0, w.dim() == 4 or max(g.dilation) == 1  # noqa: PLR2004
-        if fused and flat and pads_to_fused(shape, more=more, exact=exact):  # `flat`: no dilated 3-D ones
+        if fused and flat and pads_to_fused(shape, g.padding, more=more, exact=exact):  # `flat`: no dilated 3-D ones
             k, (w, b) = shape[0], _padded(w, b)
             y = first_channels(conv_ops().conv_fused(
                 pad8(x), w, b, None if res is None else pad8(res), padding, stride, act, dilation=g.dilation,
@@ -731,13 +731,15 @@ def _route(m: torch.nn.Module, *, exact: bool) -> bool:
     if is_base(m, torch.nn.ConvTranspose2d) and fuse_deconv(m, exact=exact):
         override(m, module_deconv)
         return True
-    if not is_base(m, torch.nn.Conv2d) or m.padding_mode == "circular" or isinstance(m.padding, str):
+    if not is_base(m, torch.nn.Conv2d) or m.padding_mode == "circular" or m.padding == "same":
         return False
     if m.groups > 1:
         fits = fuse_depthwise(m)
         if fits:
             override(m, module_depthwise)
         return fits
+    if m.padding == "valid":
+        m.padding = (0, 0)
     m.weight.data = m.weight.data.contiguous(memory_format=torch.channels_last)
     override(m, module_conv)
     vars(m)["_exact"] = exact
@@ -780,7 +782,6 @@ def route_patches(root: object) -> None:
             and type(m).forward is torch.nn.Conv2d.forward
             and m.in_channels <= 4 <= m.stride[0]  # noqa: PLR2004
             and m.stride == m.kernel_size
-            and m.padding == (0, 0)
         ),
         exact=True,
     )

@@ -41,7 +41,7 @@ cuda_dtype = "float16"
 mps_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["flash_hacc", "dpt_fused", "torch_ln", "torch_resize"]
+kernels = ["flash_hacc", "dpt_fused", "fvm_conv", "torch_ln", "torch_resize"]
 
 [[papers]]
 title = "TIPSv2: Advancing Vision-Language Pretraining with Enhanced Patch-Text Alignment"
