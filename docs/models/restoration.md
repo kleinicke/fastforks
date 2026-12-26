@@ -774,7 +774,7 @@ CPU, float32: max |diff| <= 0.02 vs the original. GPU, bfloat16 (the default), p
 - Generative restoration: the output depends on `seed` (one CPU generator draws the VAE posterior noise and the diffusion noise, upstream's default 666); other seeds give other plausible details.
 - CUDA kernels group up to eight images or tiles within 786,432 padded input pixels. Each group shares streamed weights and expands NF4 projections once per attention or MLP stage. Each image has independent noise and attention.
 - Restore the frames of a clip with `video`: called one by one they flicker more.
-- `video` with the 3 B model on an RTX 5060 Ti (kernels, windows of 21 frames): 1280 x 720 output takes 615 ms per frame and 11.6 GiB. 1920 x 1080 output does not fit on 16 GB in one piece; with `tile=384` it takes 1.55 s per frame and 8.7 GiB.
+- `video` with the 3 B model on an RTX 5060 Ti (kernels, windows of 21 frames): 1280 x 720 output takes 615 ms per frame and 11.4 GiB (13.2 GiB reserved). 1920 x 1080 output does not fit on 16 GB in one piece; with `tile=384` it takes 1.55 s per frame and 8.5 GiB.
 - The input is padded on the bottom and right (replicate) so that `scale x` its size is a multiple of 16, and the output cropped back; the original centre-crops the resized frame to a multiple of 16 instead.
 - No colour fix of single images: the authors' scripts optionally match the output colours to the input with StableSR's wavelet reconstruction (non-commercial code), which is not included.
 - `video` matches the low frequencies of each frame's colours to the input.

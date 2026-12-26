@@ -930,7 +930,7 @@ SeedVR2 restores windows of consecutive frames together, so the detail it adds c
 it is called with single images. It also matches the colours to the input.
 
 Results come one at a time, and only one window is on the GPU. On an RTX 5060 Ti a 1280 x 720 output takes about 0.6 s
-per frame and 12 GB of GPU memory. Pass `tile=384` for a 1920 x 1080 output on 16 GB.
+per frame and 14 GB of GPU memory. Pass `tile=384` for a 1920 x 1080 output on 16 GB.
 
 ## Video stabilisation
 
