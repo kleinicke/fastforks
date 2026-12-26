@@ -808,6 +808,12 @@ def _aligned_rows(x: torch.Tensor) -> tuple[torch.Tensor, int]:
     return x, ldx
 
 
+def _aligned(t: torch.Tensor) -> torch.Tensor:
+    """`t` packed and at a multiple of 16 bytes: itself or a copy."""
+    t = t.contiguous()
+    return t.clone() if t.data_ptr() % 16 else t
+
+
 def _lin_fused(
     x: torch.Tensor,
     w: torch.Tensor,
@@ -827,9 +833,9 @@ def _lin_fused(
         msg = f"lin: x {tuple(sh)} {x.dtype}, weight {tuple(w.shape)} {w.dtype}: both must be float16 and packed"
         raise ValueError(msg)
     if res is not None:
-        res = res.reshape(m, n).contiguous()
+        res = _aligned(res.reshape(m, n))
     if times is not None:
-        times = times.reshape(m, n).contiguous()
+        times = _aligned(times.reshape(m, n))
         _need_half("lin", factors=times)
     if (b is not None and b.dtype is not _HALF) or (res is not None and res.dtype is not _HALF):
         _need_half("lin", bias=b, residual=res)

@@ -132,9 +132,11 @@ def test_linear_terms_are_exact_on_integers(k: int, n: int, rows: int) -> None:
     g = torch.Generator("cuda").manual_seed(k)
     x, w, b = _ints(g, 2, 2, rows, k), _ints(g, 1, n, k), _ints(g, 9, n)
     r, t = _ints(g, 9, 2, rows, n), _ints(g, 3, 2, rows, n)
+    # a part of a larger tensor, 8 bytes past a multiple of 16: rows of 60 channels from an odd row on
+    r8, t8 = (torch.cat((v.new_zeros(4), v.flatten()))[4:].view_as(v) for v in (r, t))
     y = F.linear(x.float(), w.float(), b.float())
     with torch.inference_mode():
-        for res, times in ((None, None), (r, None), (None, t), (r, t)):
+        for res, times in ((None, None), (r, None), (None, t), (r, t), (r8, None), (r8, t8)):
             want = (y if res is None else y + r).relu() * (1 if times is None else t)
             assert torch.equal(conv_ops.linear(x, w, b, res, act=1, times=times).float(), want)
             out = x.new_empty(2 * rows, n)
