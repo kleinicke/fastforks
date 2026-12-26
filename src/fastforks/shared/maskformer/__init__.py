@@ -340,7 +340,7 @@ def _msda(
     shapes, starts = _msda_meta(tuple((int(h), int(w)) for h, w in spatial_shapes_list), value.device)
     retain_for_cuda_graph(shapes, starts)
     out = torch.empty_like(value)
-    n = b * s * nh * (c // nh // 2)
+    n = b * s * nh * (c // nh // 8)
     args = (value, off, logit, shapes, starts, out, b, s, nh, c // nh, levels, points)
     fvm_seg.load(value.device).launch("msda_self_h", *_grid(n, 256), *args)
     return self.output_proj(out), None
