@@ -6,6 +6,10 @@ import torch
 from fastforks.matting.models.matanyone.net.inference.object_info import ObjectInfo
 
 
+def stack_objects(maps: List[torch.Tensor], dim: int = 1) -> torch.Tensor:  # fastforks: no copy of one object's map
+    return maps[0].unsqueeze(dim) if len(maps) == 1 else torch.stack(maps, dim=dim)
+
+
 class ObjectManager:
     """
     Object IDs are immutable. The same ID always represent the same object.
@@ -62,7 +66,7 @@ class ObjectManager:
             if obj.id not in obj_dict:
                 raise NotImplementedError
             output.append(obj_dict[obj.id])
-        output = torch.stack(output, dim=dim)
+        output = stack_objects(output, dim)
         return output
 
     @property

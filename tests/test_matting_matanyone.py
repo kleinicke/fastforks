@@ -49,6 +49,26 @@ def test_chunked_read_matches_one_pass() -> None:
     out = _read(mem, *args, **kw)
     assert out.keys() == ref.keys() == {1}
     torch.testing.assert_close(out[1], ref[1], atol=1e-5, rtol=1e-5)
+    first = last_msk_value, pix_feat, last_mask, _Net()
+    ref, out = MemoryManager.read_first_frame(mem, *first), mat._read_first_frame(mem, *first)
+    assert out.keys() == ref.keys() == {1}
+    assert torch.equal(out[1], ref[1])
+
+
+@pytest.mark.gpu
+@torch.inference_mode()
+def test_uncertainty_in_float16_matches_its_module() -> None:
+    torch.manual_seed(0)
+    m = mat.UncertPred(_config(CONFIG).model).eval().cuda()
+    m.bn1, m.bn2 = torch.nn.Identity(), torch.nn.Identity()  # folded in `Kernels`
+    mat.cudnn_hacc.load(torch.device("cuda"))
+    x = torch.randn(3, 1, 256, 18, 32, device="cuda")
+    maps = {"last_frame_feat": x[0], "cur_frame_feat": x[1], "mem_val_diff": x[2]}
+    maps["last_mask"] = torch.rand(1, 1, 288, 512, device="cuda")
+    want = m(**maps)
+    with torch.autocast("cuda", dtype=torch.float16):
+        got = mat._uncertainty(m.half(), **maps)
+    assert (got.float() - want).abs().max() < 2e-3 * want.abs().max()
 
 
 @pytest.mark.parametrize("n", [1, 2, 3, 7])

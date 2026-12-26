@@ -22,7 +22,7 @@ extent. Not ported: the diameter rescale, test-time augmentation, 3D and stitchi
 `portable`: plain PyTorch (the shared SAM attention), float32, float16 or bfloat16 network; flows float32.
 `kernels` (CUDA, float16): the same blocks with the relative-position attention operands built by `cellpose_ops`
 (head dim 128, cuDNN attention without a dense bias mask) and the projection / MLP GEMMs with fused GELU and residual
-epilogues (`dpt_fused`); post-processing as `portable`, the flow check's diffusion in a kernel, bit for bit.
+epilogues (`dpt_fused`); post-processing as `portable`, its two long loops in kernels, bit for bit.
 """
 
 from __future__ import annotations
@@ -97,12 +97,17 @@ def drop(m: torch.Tensor, bad: torch.Tensor) -> torch.Tensor:
     return renumber(torch.where(bad[m], 0, m))
 
 
-def follow(v: torch.Tensor, yx: torch.Tensor) -> torch.Tensor:
-    """Upstream `steps_interp`: `v` `[2, H, W]` (`dy, dx` / 5, masked), start pixels `yx` `[N, 2]` -> ends `[2, N]`."""
+def follow(v: torch.Tensor, yx: torch.Tensor, ops: CubinModule | None = None) -> torch.Tensor:
+    """Upstream `steps_interp`: `v` `[2, H, W]` (`dy, dx` / 5, masked), start pixels `yx` `[N, 2]` -> ends `[2, N]`.
+
+    `ops`: `kernels.cellpose_ops`, for its loop.
+    """
     h, w = v.shape[-2:]
     im = torch.stack([v[1] * (2.0 / (w - 1)), v[0] * (2.0 / (h - 1))])[None]
     pt = torch.stack([yx[:, 1].float() / (w - 1), yx[:, 0].float() / (h - 1)], -1)[None, None] * 2 - 1
-    for _ in range(NITER):
+    if ops is not None:
+        cellpose_ops.follow(ops, im[0], pt[0, 0], NITER)
+    for _ in range(NITER if ops is None else 0):
         pt = (pt + F.grid_sample(im, pt, align_corners=False).permute(0, 2, 3, 1)).clamp_(-1, 1)
     pt = (pt[0, 0] + 1) * 0.5
     return torch.stack([pt[:, 1] * (h - 1), pt[:, 0] * (w - 1)]).int()
@@ -195,6 +200,12 @@ def _small(m: torch.Tensor, min_size: int) -> torch.Tensor:
     return drop(m, torch.bincount(m.view(-1)) < min_size)
 
 
+def _last(x: torch.Tensor, dim: int) -> torch.Tensor:
+    """For each entry of the bool `x` the place (1, 2, ...) of the last true one up to it along `dim`, else 0."""
+    place = torch.arange(1, x.shape[dim] + 1, dtype=torch.int16, device=x.device)
+    return torch.cummax(x * (place if dim == x.ndim - 1 else place[:, None]), dim).values
+
+
 def _holes(
     mp: torch.Tensor, labels: torch.Tensor, top: torch.Tensor, left: torch.Tensor, size: tuple[int, int]
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
@@ -206,18 +217,14 @@ def _holes(
     reach[:, [0, -1]] = True
     reach[:, :, [0, -1]] = True
     n = -1
-    while True:  # 4-connected flood fill of the non-mask pixels from the crop border
-        for _ in range(16):
-            grown = reach.clone()
-            grown[:, 1:] |= reach[:, :-1]
-            grown[:, :-1] |= reach[:, 1:]
-            grown[:, :, 1:] |= reach[:, :, :-1]
-            grown[:, :, :-1] |= reach[:, :, 1:]
-            reach = grown & free
-        now = int(reach.sum())
-        if now == n:
-            break
+    # 4-connected flood fill of the non-mask pixels from the crop border: whole runs of a row, then of a column, at a
+    # time. A pixel is reached if the last (first) reached pixel of its line is after (before) the last (first) wall.
+    walls = [_last(~free, d) for d in (2, 1)], [_last(~free.flip(d), d) for d in (2, 1)]
+    while (now := int(reach.sum())) != n:
         n = now
+        for d, ahead, back in zip((2, 1), *walls, strict=True):
+            reach = (_last(reach, d) > ahead) | (_last(reach.flip(d), d) > back).flip(d)
+    del walls
     b, iy, ix = (free & ~reach).nonzero().unbind(1)
     return labels[b], rows[b, iy], cols[b, ix]
 
@@ -280,7 +287,7 @@ def fill_holes(m: torch.Tensor) -> torch.Tensor:
 def masks(flows: torch.Tensor, p: Params, ops: CubinModule | None = None) -> torch.Tensor:
     """Label map `[H, W]` int64 (`1 .. K`) of the flows `[3, H, W]` (`dy, dx`, cell-probability logit).
 
-    `ops`: `kernels.cellpose_ops` for the flow check, else torch.
+    `ops`: `kernels.cellpose_ops` for the steps along the flows and the flow check, else torch.
     Apple MPS follows the flows and then labels on the CPU (the M1's GPU has no 64-bit atomics): the map is there.
     """
     dp, prob = flows[:2], flows[2]
@@ -288,7 +295,7 @@ def masks(flows: torch.Tensor, p: Params, ops: CubinModule | None = None) -> tor
     yx = sel.nonzero()
     if yx.shape[0] == 0:
         return torch.zeros(sel.shape, dtype=torch.long, device=sel.device)
-    end = follow(dp * sel / 5.0, yx)
+    end = follow(dp * sel / 5.0, yx, ops)
     if end.device.type == "mps":
         end, yx, dp = end.cpu(), yx.cpu(), dp.cpu()
     m = cluster(end, yx, sel.shape)  # ty: ignore[invalid-argument-type]
@@ -416,7 +423,8 @@ class Kernels(Portable):
     it the operands are built in one kernel from the packed qkv (`kernels.cellpose_ops.aug_prep`: the bias folded
     into a head dim of 128, the `augmented` form) and attended by cuDNN. q | k | v + bias, projection + bias +
     residual, fc1 + bias + erf GELU and fc2 + bias + residual are `dpt_fused` GEMMs with their epilogues fused.
-    Normalisation, tiling and the mask post-processing are portable's, but for the diffusion (`cellpose_ops.diffuse`).
+    Normalisation, tiling and the mask post-processing are portable's, but for two loops (`cellpose_ops.follow`,
+    `diffuse`).
     """
 
     replays = False  # no CUDA graphs

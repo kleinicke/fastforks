@@ -216,7 +216,7 @@ class MaskEncoder(nn.Module):
                 else:
                     new_sensory[:, i:i + chunk_size] = self.sensory_update(
                         g_chunk, sensory[:, i:i + chunk_size])
-        g = torch.cat(all_g, dim=1)
+        g = all_g[0] if fast_path else torch.cat(all_g, dim=1)
 
         return g, new_sensory
 
@@ -269,7 +269,7 @@ class PixelFeatureFuser(nn.Module):
             p16 = pixel_memory[:, i:i + chunk_size] + sensory_readout
             p16 = self.fuser(pix_feat, p16)
             all_p16.append(p16)
-        p16 = torch.cat(all_p16, dim=1)
+        p16 = torch.cat(all_p16, dim=1) if len(all_p16) > 1 else p16
 
         return p16
 
