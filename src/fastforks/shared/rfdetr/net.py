@@ -563,7 +563,7 @@ class RFDETR(nn.Module):
         xy = delta[..., :2] * ref[:, :, None, 2:] + ref[:, :, None, :2]
         joints = self.arch.num_keypoints
         points = F.pad(torch.cat((xy, delta[..., 2:]), -1), (0, 0, joints, 0))
-        boost = points[..., 7].contiguous().view(*logits.shape, joints).sum(-1)  # contiguous: upstream's order of the sum
+        boost = points[..., 7].contiguous().view(*logits.shape, joints).sum(-1)  # upstream's order of the sum
         return boxes, logits + boost, points
 
 
