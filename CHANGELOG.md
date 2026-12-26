@@ -81,6 +81,7 @@
 - Tests: the GPU goldens bound every stored output; a new fast test checks the goldens themselves.
 - nnU-Net and TotalSegmentator need up to 45 % less GPU memory on large CTs and run up to 15 % faster, because the network's features are summed over the windows instead of one score per class; your own nnU-Net folders with several folds now also handle whole-body CTs on 16 GB. nnInteractive sessions can start from an existing mask: `session(volume, mask=...)`.
 - Cellpose-SAM returns `label_map`, one `[H, W]` int32 map; `masks` is built from it on first use. An image with 1500 cells needs 1.5 GB instead of 7 GB, and 3000x4000 images with thousands of cells fit into 16 GB.
+- Cellpose-SAM in `kernels` mode checks the flows with a kernel: finding the masks of an image with 2000 cells takes 94 instead of 484 ms, the whole 2048x2048 image 1.3 instead of 1.7 s. The masks are the same.
 - Cellpose-SAM's flow check follows upstream v4.3: cells that touch another cell are no longer dropped by mistake.
 - RF-DETR Seg computes and resizes only the masks it returns: 4K photos with a dozen objects take 32-45 % less time.
 - RF-DETR, LW-DETR, D-FINE and RT-DETR run fewer GPU launches per image; 4K photos stay uint8 until the resize (rf-detr-n 248 -> 153 MB).

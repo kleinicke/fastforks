@@ -22,7 +22,7 @@ extent. Not ported: the diameter rescale, test-time augmentation, 3D and stitchi
 `portable`: plain PyTorch (the shared SAM attention), float32, float16 or bfloat16 network; flows float32.
 `kernels` (CUDA, float16): the same blocks with the relative-position attention operands built by `cellpose_ops`
 (head dim 128, cuDNN attention without a dense bias mask) and the projection / MLP GEMMs with fused GELU and residual
-epilogues (`dpt_fused`); post-processing as `portable`.
+epilogues (`dpt_fused`); post-processing as `portable`, the flow check's diffusion in a kernel, bit for bit.
 """
 
 from __future__ import annotations
@@ -60,6 +60,7 @@ from .params import (
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from fastforks._core.kernels import CubinModule
     from fastforks.detection._runner import Context
 
 
@@ -84,16 +85,10 @@ def taper(device: torch.device) -> torch.Tensor:
 
 def renumber(m: torch.Tensor) -> torch.Tensor:
     """Labels `1 .. K` for the nonzero labels of `m` in raster order of first appearance (`fastremap.renumber`)."""
-    u, inv = torch.unique(m, return_inverse=True)
-    idx = inv.view(-1)
-    first = torch.full(u.shape, idx.numel(), device=m.device).scatter_reduce_(
-        0, idx, torch.arange(idx.numel(), device=m.device), "amin"
-    )
-    zero = int(u[0]) == 0
-    if zero:
-        first[0] = -1  # background stays 0
-    rank = first.argsort().argsort()
-    return rank[inv] if zero else rank[inv] + 1
+    n = m.numel()
+    first = _extent(m.view(-1), torch.arange(n, device=m.device), int(m.max()), "amin")
+    first[0] = -1  # background stays 0
+    return first.argsort().argsort()[m]
 
 
 def drop(m: torch.Tensor, bad: torch.Tensor) -> torch.Tensor:
@@ -150,8 +145,11 @@ def _extent(lab: torch.Tensor, v: torch.Tensor, k: int, reduce: str) -> torch.Te
     return torch.full((k + 1,), init, dtype=torch.long, device=v.device).scatter_reduce_(0, lab, v, reduce)
 
 
-def flow_qc(m: torch.Tensor, dp: torch.Tensor, threshold: float) -> torch.Tensor:
-    """Upstream `remove_bad_flow_masks`: drop the masks of `m` (labels `1 .. K`) whose flows disagree with `dp`."""
+def flow_qc(m: torch.Tensor, dp: torch.Tensor, threshold: float, ops: CubinModule | None = None) -> torch.Tensor:
+    """Upstream `remove_bad_flow_masks`: drop the masks of `m` (labels `1 .. K`) whose flows disagree with `dp`.
+
+    `ops`: `kernels.cellpose_ops`, for its diffusion.
+    """
     w = m.shape[1]
     k = int(m.max())
     mp = F.pad(m, (1, 1, 1, 1))
@@ -174,11 +172,18 @@ def flow_qc(m: torch.Tensor, dp: torch.Tensor, threshold: float) -> torch.Tensor
     niter = 2 * int(((y1 - y0 + 1) + (x1 - x0 + 1) + 2)[1:].max())
     dtype = torch.float32 if mp.numel() > QC_FLOAT64_MAX else torch.float64
     t = torch.zeros(mp.numel(), dtype=dtype, device=m.device)
-    wn = same.to(dtype)
-    for _ in range(niter):
-        t[meds] += 1
-        t[centre] = (t[nb] * wn).sum(0) / 9
-    g = t[nb[1:5]] * wn[1:5]  # a touching cell counts as background (upstream v4.3)
+    if ops is not None:
+        near = torch.zeros(len(centre), dtype=torch.int32, device=m.device)
+        for i in range(8):
+            near |= same[i + 1].int() << i
+        near |= (centre == meds[lab - 1]).int() << 8
+        t = cellpose_ops.diffuse(ops, centre, near, t, wp, niter)
+    else:
+        wn = same.to(dtype)
+        for _ in range(niter):
+            t[meds] += 1
+            t[centre] = (t[nb] * wn).sum(0) / 9
+    g = t[nb[1:5]] * same[1:5]  # a touching cell counts as background (upstream v4.3)
     mu = torch.stack([g[1] - g[0], g[3] - g[2]]).double()
     mu = mu / (1e-60 + mu.pow(2).sum(0).sqrt())
     err = (mu - (dp[:, y - 1, x - 1] / 5.0).double()).pow(2).sum(0)
@@ -272,9 +277,10 @@ def fill_holes(m: torch.Tensor) -> torch.Tensor:
     return out
 
 
-def masks(flows: torch.Tensor, p: Params) -> torch.Tensor:
+def masks(flows: torch.Tensor, p: Params, ops: CubinModule | None = None) -> torch.Tensor:
     """Label map `[H, W]` int64 (`1 .. K`) of the flows `[3, H, W]` (`dy, dx`, cell-probability logit).
 
+    `ops`: `kernels.cellpose_ops` for the flow check, else torch.
     Apple MPS follows the flows and then labels on the CPU (the M1's GPU has no 64-bit atomics): the map is there.
     """
     dp, prob = flows[:2], flows[2]
@@ -287,7 +293,7 @@ def masks(flows: torch.Tensor, p: Params) -> torch.Tensor:
         end, yx, dp = end.cpu(), yx.cpu(), dp.cpu()
     m = cluster(end, yx, sel.shape)  # ty: ignore[invalid-argument-type]
     if p.flow_threshold > 0 and int(m.max()) > 0:
-        m = flow_qc(m, dp, p.flow_threshold)
+        m = flow_qc(m, dp, p.flow_threshold, ops)
     if p.min_size > 0:
         m = _small(m, p.min_size)
     if int(m.max()) > 0:
@@ -344,6 +350,7 @@ class _Tiled(Runner):
     Params = Params
     net: Callable[[torch.Tensor], torch.Tensor]
     taper: torch.Tensor
+    qc_ops: CubinModule | None = None
 
     def flows(self, image: torch.Tensor, *, normalized: bool = False) -> torch.Tensor:
         """`[1, 3, H, W]` in `[0, 1]` -> flows `[3, H, W]` float32 (`dy, dx`, cell-probability logit): `run_net`.
@@ -369,7 +376,7 @@ class _Tiled(Runner):
     def __call__(self, image: torch.Tensor, score_threshold: float) -> dict[str, torch.Tensor]:
         """Cell instances of `[1, 3, H, W]` RGB in `[0, 1]`."""
         f = self.flows(image)
-        m = masks(f, self.ctx.params)
+        m = masks(f, self.ctx.params, self.qc_ops)
         out = instances(m, f[2].to(m.device), score_threshold)
         return {k: v.to(f.device) for k, v in out.items()}
 
@@ -409,7 +416,7 @@ class Kernels(Portable):
     it the operands are built in one kernel from the packed qkv (`kernels.cellpose_ops.aug_prep`: the bias folded
     into a head dim of 128, the `augmented` form) and attended by cuDNN. q | k | v + bias, projection + bias +
     residual, fc1 + bias + erf GELU and fc2 + bias + residual are `dpt_fused` GEMMs with their epilogues fused.
-    Normalisation, tiling and the mask post-processing are portable's.
+    Normalisation, tiling and the mask post-processing are portable's, but for the diffusion (`cellpose_ops.diffuse`).
     """
 
     def __init__(self, ctx: Context) -> None:
@@ -419,7 +426,7 @@ class Kernels(Portable):
         if not isinstance(model, CellposeSAM):  # pragma: no cover - Portable builds it
             raise TypeError(type(model).__name__)
         self.model = model
-        self.ops = cellpose_ops.load(ctx.device)
+        self.ops = self.qc_ops = cellpose_ops.load(ctx.device)
         self.gemm = DptFused(ctx.device)
         self.tables = [cellpose_ops.rel_tables(rh, rw) for rh, rw, _ in model.rel]
         self.net = weak_method(self._forward)
