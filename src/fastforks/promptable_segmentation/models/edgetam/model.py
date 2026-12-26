@@ -3,9 +3,8 @@
 EdgeTAM (Zhou et al. 2025) is SAM 2 with the Hiera image encoder replaced by a timm RepViT-M1 (four stages at strides
 4 / 8 / 16 / 32, 48 / 96 / 192 / 384 channels) feeding SAM 2's FPN neck (top-down levels 2 and 3, nearest 2x), prompt
 encoder and mask decoder; image mode follows `SAM2ImagePredictor` exactly as the SAM 2 family does (`sam2.model`):
-square 1024 input, prompt side in float32, `dynamic_multimask_via_stability`, logits clamped to +-32. The perceiver
-resampler and the memory modules of the checkpoint belong to its video predictor, which is not ported (`video` is
-unavailable); they are skipped on loading, every other tensor must fit.
+square 1024 input, prompt side in float32, `dynamic_multimask_via_stability`, logits clamped to +-32. `video` runs
+SAM 2's tracker with EdgeTAM's memory (`video.py`); its modules are loaded on the first call.
 
 The RepViT trunk runs through `fastforks._optimize` (re-parameterisation, BatchNorm folding, fp16 channels-last in
 `portable`; the fused convolution kernels in `kernels`).
@@ -19,8 +18,10 @@ import torch
 
 from fastforks._core.checkpoint import load_strict
 from fastforks._optimize import optimize
+from fastforks.kernels import sam3_tracker
 from fastforks.promptable_segmentation._runner import Forward
 from fastforks.promptable_segmentation.models.sam2.fast import Neck, neck, prepare
+from fastforks.promptable_segmentation.models.sam2.fused import rotation
 from fastforks.promptable_segmentation.models.sam2.model import GRAPHS, GraphedDecode, _Sam2
 from fastforks.promptable_segmentation.models.sam2.params import PROMPT_DIM, STABILITY, STRIDE
 from fastforks.shared import libnet, mlx_wrap, sam_decoder
@@ -32,22 +33,13 @@ from fastforks.shared.sam2.net.prompt_encoder import PromptEncoder
 from fastforks.shared.sam2.net.transformer import TwoWayTransformer
 
 from .params import Params
+from .video import VIDEO_KEYS, EdgeTracker, GridAttention, VideoModules
 
 if TYPE_CHECKING:
     from fastforks._optimize import FastModel
     from fastforks.promptable_segmentation._runner import Context
 
-# Checkpoint tensors of the video predictor (the perceiver, memory attention / encoder, object pointers).
-VIDEO = (
-    "memory_attention.",
-    "memory_encoder.",
-    "spatial_perceiver.",
-    "obj_ptr_proj.",
-    "mask_downsample.",
-    "maskmem_tpos_enc",
-    "no_mem_pos_enc",
-    "no_obj_ptr",
-)
+VIDEO = (*VIDEO_KEYS, "no_mem_pos_enc")  # `video` loads VIDEO_KEYS on first use; no_mem_pos_enc is never used
 LEVELS = (0, 1, 2, 3)  # RepViT stages read by the neck (strides 4 / 8 / 16 / 32)
 
 
@@ -111,9 +103,9 @@ def _net(ctx: Context) -> EdgeTam:
 
 
 class _EdgeTam(_Sam2):
-    """SAM 2's prompt side on the RepViT image encoder (no video)."""
+    """SAM 2's prompt side and tracker on the RepViT image encoder."""
 
-    video = False
+    video_embeddings = True
     Params = Params
     dtypes = ("float32", "float16")
 
@@ -149,6 +141,39 @@ class _EdgeTam(_Sam2):
         """Image embedding `[1, 256, 64, 64]` and the projected high-resolution maps, float32."""
         return self._encode(image)
 
+    def _motion_weight(self) -> None:
+        """No SAMURAI for EdgeTAM."""
+
+    def _tracker(self) -> EdgeTracker:
+        """EdgeTAM's video modules, loaded on the first `video` call."""
+        if self._video is None:
+            ctx = self.ctx
+            mods = VideoModules.load(
+                ctx.state_dict(key="model"), ctx.params.image_size // STRIDE, f"{ctx.variant.ref} checkpoint"
+            ).to(ctx.device)
+            for part in (mods.memory_attention, mods.memory_encoder, mods.spatial_perceiver):
+                part.to(ctx.torch_dtype)
+            if ctx.torch_dtype == torch.float16:  # the float16 weights file holds it in float16: the same from both
+                mods.obj_ptr_proj.half().float()
+            for layer in mods.memory_attention.modules():
+                if isinstance(layer, GridAttention):
+                    self._rotations(layer)
+            self._video = EdgeTracker(
+                mods,
+                self.net.sam_prompt_encoder,
+                self.net.sam_mask_decoder,
+                self.no_mem,
+                ctx.torch_dtype,
+                ctx.params.image_size,
+            )
+        assert isinstance(self._video, EdgeTracker)  # noqa: S101
+        return self._video
+
+    def _rotations(self, layer: GridAttention) -> None:
+        """Put the rotation tables of a memory attention layer on the device."""
+        q, k = layer.tables
+        layer.tables = q.to(self.ctx.device), k.to(self.ctx.device)
+
     def module(self) -> torch.nn.Module:
         """The image encoder (no prompt side): `[1, 3, H, W]` in `[0, 1]` -> `image_embeddings` `[1, 256, 64, 64]`."""
         return Forward(
@@ -178,6 +203,12 @@ class Kernels(GraphedDecode, _EdgeTam):
             self.decode_graphs = GraphCache(self._graph_decode, graphs=GRAPHS, share_inputs=(0, 1, 2))
         side = ctx.params.image_size
         self.encoder = SmallShapeGraphs(super()._enc, pixels=side * side, enabled=ctx.params.cuda_graphs)
+
+    def _rotations(self, layer: GridAttention) -> None:
+        super()._rotations(layer)
+        if self.ctx.torch_dtype == torch.float16:
+            q, k = layer.tables
+            layer.tables, layer.rotate = (rotation(q), rotation(k)), sam3_tracker.rotate_
 
     def _enc(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
         """`_EdgeTam._enc` from a CUDA graph (the encoder input has one fixed size: one graph serves every image)."""

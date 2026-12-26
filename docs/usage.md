@@ -855,7 +855,7 @@ class Video:
         return self.file.read()[1][..., ::-1]  # BGR -> RGB
 ```
 
-The trackers of `promptable_segmentation` (SAM 2, SAM 3) also take a long video or a camera frame by frame, without
+The trackers of `promptable_segmentation` (SAM 2, EdgeTAM, SAM 3) also take a long video or a camera frame by frame, without
 holding the clip or its masks in memory. `iter_video` accepts any iterator of images and returns the masks of each
 frame while it runs:
 

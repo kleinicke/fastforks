@@ -305,11 +305,15 @@ class Tracker:
         """`fill_holes` of the low-resolution logits `[P, 1, h, w]`."""
         return fill_holes(low)
 
-    def encode(self, raw: torch.Tensor, high: torch.Tensor, obj: torch.Tensor, *, binarize: bool) -> torch.Tensor:
-        """Upstream `_encode_new_memory`: bfloat16 memory features `[P, 64, t, t]`."""
+    def memory_map(self, raw: torch.Tensor, high: torch.Tensor, *, binarize: bool) -> torch.Tensor:
+        """The memory encoder on the features and the mask of a frame: `[P, 64, t, t]` in the compute dtype."""
         m = (high > 0).float() if binarize else high.sigmoid()
         m = m * MEM_SCALE + MEM_BIAS
-        feats = self.m.memory_encoder(raw.to(self.dtype), m.to(self.dtype), skip_mask_sigmoid=True)["vision_features"]
+        return self.m.memory_encoder(raw.to(self.dtype), m.to(self.dtype), skip_mask_sigmoid=True)["vision_features"]
+
+    def encode(self, raw: torch.Tensor, high: torch.Tensor, obj: torch.Tensor, *, binarize: bool) -> torch.Tensor:
+        """Upstream `_encode_new_memory`: bfloat16 memory features `[P, 64, t, t]`."""
+        feats = self.memory_map(raw, high, binarize=binarize)
         absent = (obj <= 0).to(feats.dtype)[..., None, None]
         return (feats + absent * self.m.no_obj_embed_spatial.to(feats.dtype)[..., None, None]).to(torch.bfloat16)
 
