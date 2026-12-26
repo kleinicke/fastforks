@@ -115,6 +115,8 @@
 - RF-DETR (detection, segmentation, keypoints) no longer needs transformers or torchvision, and loads in 0.3 to 0.6 s
   instead of 2.5 s. `portable` mode is 11 to 15 % faster on the GPU with 4 to 15 % less memory, and
   `torch.compile(fullgraph=True)` works on its `module()`. The outputs are unchanged.
+- Faster in `kernels` mode: CLIP B/32 (13 %), Mask2Former and OneFormer (5 to 6 %), Grounding DINO (2 to 6 %, with 47 to
+  94 MB less memory), DINOv2, SigLIP 2 and TIPSv2 (3 to 9 % at small sizes), RT-DETR (2 to 3 %).
 - PatchmatchNet is 19 to 22 % faster in `kernels` mode, with 13 % less memory at 2 views.
 - HITNet is 6 % faster in `kernels` mode at 994 x 1482 (40.3 -> 37.9 ms) and 3 % at 480 x 640, with the same output;
   LiteAnyStereo V2 is 2 to 3 % faster with 3 to 13 MB less memory.
