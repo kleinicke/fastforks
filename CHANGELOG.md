@@ -117,6 +117,8 @@
   `torch.compile(fullgraph=True)` works on its `module()`. The outputs are unchanged.
 - Faster in `kernels` mode: CLIP B/32 (13 %), Mask2Former and OneFormer (5 to 6 %), Grounding DINO (2 to 6 %, with 47 to
   94 MB less memory), DINOv2, SigLIP 2 and TIPSv2 (3 to 9 % at small sizes), RT-DETR (2 to 3 %).
+- RTMO is 14 to 29 % faster in `kernels` mode (rtmo-t 1.85 -> 1.31 ms, rtmo-l 4.26 -> 3.67 ms). RTMDet and YOLOX take 5
+  to 17 % less time on images whose size changes with every call. FILM at 1080p is 4 % faster with 7 % less memory.
 - PatchmatchNet is 19 to 22 % faster in `kernels` mode, with 13 % less memory at 2 views.
 - HITNet is 6 % faster in `kernels` mode at 994 x 1482 (40.3 -> 37.9 ms) and 3 % at 480 x 640, with the same output;
   LiteAnyStereo V2 is 2 to 3 % faster with 3 to 13 MB less memory.
