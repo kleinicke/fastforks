@@ -443,6 +443,7 @@ static int run_tile(int cfg, Conv const& p, EpiArgs const& e, cudaStream_t s) {
             case 4: return run<Fused<Sum, Volume, 128, 32, 32, 3, 1, 32, true>>(p, e, s);
             case 12: return run<Fused<Sum, Volume, 192, 48, 48, 3, 1, 32, true>>(p, e, s);
             case 13: return run<Fused<Sum, Volume, 192, 96, 48, 4, 1, 32, true>>(p, e, s);
+            case 14: return run<Fused<Sum, Volume, 64, 16, 16, 3, 1, 32, true>>(p, e, s);
         }
     switch (cfg) {
         case 0: return run<Fused<Sum, Volume, 128, 128, 64, 3>>(p, e, s);
@@ -456,6 +457,7 @@ static int run_tile(int cfg, Conv const& p, EpiArgs const& e, cudaStream_t s) {
         case 8: return run<Fused<Sum, Volume, 128, 256, 64, 3, 1, 64>>(p, e, s);
         case 12: return run<Fused<Sum, Volume, 192, 48, 48, 3>>(p, e, s);
         case 13: return run<Fused<Sum, Volume, 192, 96, 48, 4>>(p, e, s);
+        case 14: return run<Fused<Sum, Volume, 64, 16, 16, 3>>(p, e, s);
 #if defined(__aarch64__)  // Jetson Orin
         case 9: return run<Fused<Sum, Volume, 128, 128, 64, 3, 1, 64>>(p, e, s);
         case 10: return run<Fused<Sum, Volume, 64, 128, 64>>(p, e, s);

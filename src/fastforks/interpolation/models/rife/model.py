@@ -21,6 +21,7 @@ import torch.nn.functional as F
 
 from fastforks._core.checkpoint import check_fits
 from fastforks._core.patch import override
+from fastforks._core.preprocess import Crop, pad_widths
 from fastforks._core.sampling import grid_sample
 from fastforks._optimize.conv_ops import LEAKY, deconv_weight
 from fastforks.interpolation._runner import Forward, Runner
@@ -428,12 +429,24 @@ class Kernels(Portable):
     def _eager(self, x: torch.Tensor, timestep: torch.Tensor) -> torch.Tensor:
         return _interpolate_fused(self.net, _frames(self.net, x), timestep, _scales(self.ctx.params))
 
-    @staticmethod
-    def _pair(image1: torch.Tensor, image2: torch.Tensor) -> torch.Tensor:
+    def pad(self, x: torch.Tensor) -> tuple[torch.Tensor, Crop]:
+        """The crop alone: `_pair` pads while it converts, which saves a full-size float32 copy of each frame."""
+        h, w = x.shape[-2:]
+        left, _, top, _ = pad_widths(h, w, self.pad_io(h, w))
+        return x, Crop(top, left, h, w)
+
+    def _pair(self, image1: torch.Tensor, image2: torch.Tensor) -> torch.Tensor:
         b, _, h, w = image1.shape
+        left, right, top, bottom = pads = pad_widths(h, w, self.pad_io(h, w))
         # NCHW: the batched cat kernel (channels-last `out` is a strided copy), contiguous image slices for `_frames`
-        x = torch.empty((b, 6, h, w), dtype=torch.float16, device=image1.device)
-        torch.cat((image1, image2), dim=1, out=x)
+        size = (b, 6, h + top + bottom, w + left + right)
+        x = torch.empty(size, dtype=torch.float16, device=image1.device)
+        if not any(pads):
+            torch.cat((image1, image2), dim=1, out=x)
+            return x
+        x.zero_()
+        for i, image in enumerate((image1, image2)):
+            x[:, 3 * i : 3 * i + 3, top : top + h, left : left + w] = image
         return x
 
     @staticmethod

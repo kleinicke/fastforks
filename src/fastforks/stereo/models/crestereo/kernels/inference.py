@@ -6,7 +6,7 @@ What runs where (everything else is the portable math, in PyTorch):
   the fused conv (`cudnn_hacc`); the instance norms (fp32 statistics), their ReLUs and the residual
   adds are fastbb passes; the conv biases in front of an instance norm are dropped (the norm removes them); the
   3-channel image is zero-padded to 8
-- correlation: one `crestereo.agcl_corr` kernel per iteration (warp + 4-group 3 x 3 / 1 x 9 correlation, with the
+- correlation: one `crestereo.agcl_corr_*` kernel per iteration (warp + 4-group 3 x 3 / 1 x 9 correlation, with the
   learned offsets at 1/16 and 1/8), fp16 features, fp32 flow / offsets / sampling positions
 - update block: convs with fused epilogues (`fvm_conv`, `gru_conv`); the motion encoder writes into the GRU input
   buffers `[h | motion]` / `[r*h | motion]` (`flow_pack` puts the flow tail there); the GRU context convs (input
@@ -39,8 +39,7 @@ if TYPE_CHECKING:
 RELU = ACT["relu"]
 HD = 128  # fixed: hidden / context width
 CORR_CH = 40  # fixed: 4 groups x 9 offsets, padded to a multiple of 8
-FEAT_CH = 256  # fixed: feature width agcl_corr is written for (4 groups x 64 channels)
-WARP_PIXELS = 8  # fixed: agcl_corr runs one warp per pixel, 8 warps per 256-thread block
+FEAT_CH = 256  # fixed: feature width the correlations are written for (4 groups x 64 channels)
 _IN_PLAIN, _IN_RELU, _IN_RELU_RES = 0, 1, 2  # fastbb in_apply modes
 
 
@@ -83,7 +82,7 @@ def _gru_convs(gru: nn.Module) -> dict[str, nn.Module]:
 
 
 def _check_agcl(fmap1: torch.Tensor, fmap2: torch.Tensor, flow: torch.Tensor, extra: torch.Tensor | None) -> None:
-    """Raise unless the `agcl_corr` inputs have the layout the kernel reads (16-byte loads of 256-channel NHWC fp16)."""
+    """Raise unless the correlation's inputs have the layout the kernels read (16-byte loads of 256-channel NHWC fp16)."""
     _, _, h, w = flow.shape
     feats_ok = all(
         f.shape == (1, FEAT_CH, h, w)
@@ -97,7 +96,9 @@ def _check_agcl(fmap1: torch.Tensor, fmap2: torch.Tensor, flow: torch.Tensor, ex
         extra.shape == (1, 18, h, w) and extra.dtype == torch.float32 and extra.is_contiguous()
     )
     if not (feats_ok and flow_ok and extra_ok):
-        msg = f"agcl_corr: unexpected input layout (features {tuple(fmap1.shape)}, flow {tuple(flow.shape)})"
+        msg = (
+            f"CREStereo correlation: unexpected input layout (features {tuple(fmap1.shape)}, flow {tuple(flow.shape)})"
+        )
         raise RuntimeError(msg)
 
 
@@ -118,7 +119,7 @@ class Engine:
         self.k = crestereo_kernels.load(device)
         self.fb = fastbb.load(device)
         if net.fnet.conv2.out_channels != FEAT_CH:
-            msg = f"CREStereo kernels: agcl_corr needs {FEAT_CH} feature channels, the encoder has {net.fnet.conv2.out_channels}"
+            msg = f"CREStereo kernels: the correlation needs {FEAT_CH} feature channels, the encoder has {net.fnet.conv2.out_channels}"
             raise RuntimeError(msg)
         self.net = net
         ub = net.update_block
@@ -207,11 +208,14 @@ class Engine:
         net = hidden.contiguous(memory_format=CL)  # updated in place: no caller reads `hidden` after the stage
         hx[:, :HD] = net
         ctx = {d: conv_ep(c[f"ctx{d}"], inp) for d in (1, 2)}  # [1, 384]: z | r | q context terms
-        corr_grid = linear(p * 32)
         flow = flow.float().contiguous().clone()
         _check_agcl(fmap1, fmap2, flow, extra)
         for itr in range(iters):
-            k.launch("agcl_corr", *corr_grid, fmap1, fmap2, flow, extra, corr, 1, h, w, CORR_CH, int(itr % 2 == 1))
+            size = (h, w, CORR_CH, int(itr % 2 == 1))
+            if extra is None:
+                k.launch("agcl_corr_iter", (-(-w // 8), h, 1), (256, 1, 1), fmap1, fmap2, flow, corr, *size)
+            else:
+                k.launch("agcl_corr_offset", *linear(p * 32), fmap1, fmap2, flow, extra, corr, 1, *size)
             cor = conv_ep(c["convc1"], corr, act=RELU)
             conv_ep(ub.encoder.convc2, cor, act=RELU, out=cf)
             del cor  # free before the next temporaries (peak memory)
