@@ -322,6 +322,10 @@ def forward(m: Any, ref: str, want: dict[str, np.ndarray] | None) -> tuple[dict[
                 kw["prompt_depth"] = d[np.arange(h) * d.shape[0] // h][:, np.arange(w) * d.shape[1] // w]
             r = m(img, **kw)
         maps = {**{k: getattr(r, k) for k in spec("depth").standard}, **r.extras}
+        for k in ("inverse_depth", "depth"):  # video models: a moving clip of two windows, every 4th pixel
+            if want is not None and f"video_{k}" in want:
+                small = depth.load(ref, device=m.device, mode=m.backend.mode, dtype=m.backend.dtype, short_side=140)
+                maps[f"video_{k}"] = getattr(small.video(clip(33, w=240)), k)[:, ::4, ::4]
     elif (
         task == "multiview" and m._runner.max_views == 1 and want and "input" in want
     ):  # image-to-3D: the golden's view

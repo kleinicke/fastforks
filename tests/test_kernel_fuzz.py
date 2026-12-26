@@ -855,7 +855,7 @@ def test_swin_attn(dev, seed, record_property):
     """swin_attn (gated off) against SDPA with swin_v1.fast's bias + shifted-window mask on views of a packed qkv:
     batch 1-2, window grids from 1 x 1, shift 0, 6 and a random one."""
     from fastforks._core.errors import KernelUnavailableError  # noqa: PLC0415
-    from fastforks.kernels import swin_attn  # noqa: PLC0415 - unpublished library
+    from fastforks.kernels import swin_attn  # noqa: PLC0415
     from fastforks.shared.swin_v1.fast import _Geometry  # noqa: PLC0415
 
     try:
@@ -894,7 +894,7 @@ def test_maskformer_swin_layer(dev, seed, record_property):
 
     libs = ["vit_gemm", "swin_attn"]
     try:
-        from fastforks.kernels import swin_attn  # noqa: PLC0415 - unpublished library
+        from fastforks.kernels import swin_attn  # noqa: PLC0415
 
         swin_attn.load(dev)
     except KernelUnavailableError:
@@ -954,10 +954,10 @@ def test_maskformer_group_norm_cl(dev, seed, record_property):
 
 @pytest.mark.parametrize("seed", SEEDS)
 def test_frame_attn(dev, seed, record_property):
-    """frame_attn (gated off): across-frames attention of a packed [B F P, 3C] projection (F 1..32, head dims 8..64,
+    """frame_attn: across-frames attention of a packed [B F P, 3C] projection (F 1..32, head dims 8..64,
     > 8 heads), LayerNorm + per-frame encoding, GEGLU and NHWC GroupNorm against torch in fp32."""
     from fastforks._core.errors import KernelUnavailableError  # noqa: PLC0415
-    from fastforks.kernels import frame_attn as fa  # noqa: PLC0415 - unpublished library
+    from fastforks.kernels import frame_attn as fa  # noqa: PLC0415
 
     try:
         fa.load(dev)
@@ -996,7 +996,7 @@ def test_mask_up(dev, seed):
     """mask_up (gated off): sigmoid(resize(resize(masks, mid)[..., :crop], size)) row blocks (up / down / equal sizes,
     both tile widths) and the sigmoid over every fp16 value: bit-identical to the torch ops."""
     from fastforks._core.errors import KernelUnavailableError  # noqa: PLC0415
-    from fastforks.kernels import mask_up  # noqa: PLC0415 - unpublished library
+    from fastforks.kernels import mask_up  # noqa: PLC0415
     from fastforks.shared.seginfer import resize  # noqa: PLC0415
 
     try:
@@ -1032,7 +1032,7 @@ def test_mask_cls(dev, seed):
     """mask_up.classify (gated off): the semantic scores of the activated masks (fp32 sums, rounded once) and their
     argmax (exactly that of the fused scores, NaN largest), any query / class count, odd sizes, a NaN mask."""
     from fastforks._core.errors import KernelUnavailableError  # noqa: PLC0415
-    from fastforks.kernels import mask_up  # noqa: PLC0415 - unpublished library
+    from fastforks.kernels import mask_up  # noqa: PLC0415
     from fastforks.shared.seginfer import resize  # noqa: PLC0415
 
     try:

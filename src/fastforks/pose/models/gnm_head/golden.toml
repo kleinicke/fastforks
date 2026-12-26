@@ -11,9 +11,9 @@ cpu_atol = 0.002
 cpu_extra = [["keypoints", 0.4], ["shape_params", 0.3], ["expression_params", 0.06], ["local_rotations", 0.006]]
 gpu_mean = 0.035
 gpu_p99 = 0.25
-gpu_extra = [["boxes", 1e-06, 1e-06], ["keypoint_scores", 1e-06, 1e-06], ["scores", 1e-06, 1e-06], ["focal", 1e-06, 1e-06], ["keypoints_3d", 0.005, 0.015], ["vertices", 0.005, 0.015], ["translation", 0.0015, 0.003], ["local_rotations", 0.01, 0.05], ["shape_params", 0.035, 0.11], ["expression_params", 0.035, 0.12]]
+gpu_extra = [["boxes", 1e-06, 1e-06], ["keypoint_scores", 1e-06, 1e-06], ["scores", 1e-06, 1e-06], ["focal", 1e-06, 1e-06], ["keypoints_3d", 0.005, 0.015], ["joint_coords", 0.002, 0.005], ["vertices", 0.005, 0.015], ["translation", 0.0015, 0.003], ["local_rotations", 0.01, 0.05], ["shape_params", 0.035, 0.11], ["expression_params", 0.035, 0.12]]
 
 [refs."gnm-head@1"]
-sha256 = "7b4f05d77a92fa63525ad1fc8418054cf57710e7b75a64cfe943453417d12dec"
+sha256 = "6dd8a1e613fcf52d02c38d0e43d525c72126ddad43d2543b36f1e444464881ab"
 upstream = "https://github.com/google/GNM@69a73d4e70c0daacdb2af9e71cc8e52260868781"
 settings = "CPU, Google's TFLite files on LiteRT (float32), skimage astronaut.png, 1 box"

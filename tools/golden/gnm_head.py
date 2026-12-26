@@ -23,7 +23,7 @@ COMMIT = "69a73d4e70c0daacdb2af9e71cc8e52260868781"
 IMAGE_SHA256 = "88431cd9653ccd539741b555fb0a46b61558b301d4110412b5bc28b5e3ea6cb5"  # skimage data/astronaut.png
 REF_PYTHON = Path(__file__).resolve().parents[3] / "ref-venvs" / "gnm" / "bin" / "python"
 LABELS = Path(__file__).resolve().parents[2] / "src/fastforks/_core/labels/gnm-729.txt"
-BOX = (170.0, 60.0, 275.0, 200.0)
+BOX = (171.3, 61.7, 274.9, 200.6)  # no side that puts thousands of crop pixels exactly on a rounding tie
 LANDMARKS = {"glr_head_small": "gnm-landmarks-s", "glr_head_large": "gnm-landmarks-l"}
 
 

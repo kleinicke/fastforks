@@ -5,16 +5,19 @@
 
 [tolerance]
 cpu_atol = 1.3e-05
+# the moving clip: the second window is fitted to the first (up to 4.6e-4 of a maximum of 8.2)
+cpu_extra = [["video_inverse_depth", 0.0015], ["video_depth", 0.0015]]
 gpu_mean = 0.0042
 gpu_p99 = 0.0055
+gpu_extra = [["video_inverse_depth", 0.0042, 0.0055], ["video_depth", 0.0042, 0.0055]]
 relative = true
 
 [refs."video-depth-anything-metric-s@1"]
-sha256 = "3a318a6a765a05598dfaa7799e031717e1a59cb2b155a7170ff9b785c5df1499"
+sha256 = "9e099c69b1be110579443a3f21a771d0a5f763b3d2887b879c660ed60843338b"
 upstream = "https://github.com/DepthAnything/Video-Depth-Anything@4f5ae23172ba60fd7bc11ef671cca678842c7072"
-settings = "CPU float32, infer_video_depth(input_size=518, fp32=True) on one frame, torch 2.14.1+cu130"
+settings = "CPU float32, infer_video_depth(input_size=518, fp32=True), one frame; input_size=140 on synth.clip(33, w=240), torch 2.14.1+cu130"
 
 [refs."video-depth-anything-s@1"]
-sha256 = "c9152f29af254e036994ee136c2464070b518151bca039a95e00c841112ea0b5"
+sha256 = "05e516ab567ba14f026a8abd53fb3220309e8dc94613ef87f74153fa66ff9eab"
 upstream = "https://github.com/DepthAnything/Video-Depth-Anything@4f5ae23172ba60fd7bc11ef671cca678842c7072"
-settings = "CPU float32, infer_video_depth(input_size=518, fp32=True) on one frame, torch 2.14.1+cu130"
+settings = "CPU float32, infer_video_depth(input_size=518, fp32=True), one frame; input_size=140 on synth.clip(33, w=240), torch 2.14.1+cu130"

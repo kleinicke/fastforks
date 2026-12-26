@@ -203,10 +203,11 @@ def _inputs(ref: str, model: Any) -> tuple[torch.Tensor, ...]:
     shape = _shape(model)
     if TASK[ref] == "pose" and hasattr(model._runner, "landmark_size"):  # one-stage landmarkers: module() takes crops
         shape = (*SHAPE[:2], model._runner.landmark_size, model._runner.landmark_size)
-    elif TASK[ref] == "pose" and model._runner.needs_boxes:  # module() receives network-sized crops
+    elif TASK[ref] == "pose" and (model._runner.needs_boxes or model.boxes_optional):  # module() takes network crops
         params = model._runner.ctx.params
-        if hasattr(params, "height") and hasattr(params, "width"):
-            shape = (*SHAPE[:2], params.height, params.width)
+        side = getattr(params, "size", None)
+        if height := getattr(params, "height", side):
+            shape = (*SHAPE[:2], height, getattr(params, "width", side))
     pair = _pair(shape)
     if TASK[ref] == "classification":  # the module takes transformed images (the model call's [io] transform)
         io = model.variant.io

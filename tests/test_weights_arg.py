@@ -258,8 +258,8 @@ _USED = {
 _NOT_FLAGGED = {("vitpose", "add"), ("yolox", "add"), ("yolox", "shape"), ("vjepa2", "add")}
 # families without a state dict to perturb: the network is built from the tensors of safetensors files read in place
 # (marigold-v2, seedvr2), from a Paddle program (ppocrv5/6, pplcnet: `paddle_params.read` checks every shape against
-# the program and rejects trailing bytes), or from the tflite graphs of a MediaPipe `.task` bundle
-_UNPERTURBABLE = ("marigold-v2", "seedvr2", "ppocrv5", "ppocrv6", "pplcnet", "mediapipe")
+# the program and rejects trailing bytes), or from tflite graphs (MediaPipe `.task` bundles, GNM)
+_UNPERTURBABLE = ("marigold-v2", "seedvr2", "ppocrv5", "ppocrv6", "pplcnet", "mediapipe", "gnm")
 # families whose library reads the safetensors file itself (transformers' `from_pretrained`): a changed copy is passed
 _FILE_READ = ("florence-2",)
 
