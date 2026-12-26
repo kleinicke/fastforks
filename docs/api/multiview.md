@@ -5,7 +5,7 @@ model uses. Two kinds of model share one result type:
 
 | kind | families | inputs | predicts |
 |---|---|---|---|
-| feed-forward | VGGT-1B, VGGT-Omega, MapAnything | images only | every view (`V = N`), cameras estimated in the frame of view `reference` |
+| feed-forward | VGGT-1B, VGGT-Omega, MapAnything, Depth Anything 3 (`da3-*-multiview`) | images only | every view (`V = N`), cameras estimated in the frame of view `reference` |
 | calibrated MVS | MVSAnywhere, PatchmatchNet | images, `intrinsics`, `cam_to_world`, `depth_range` (PatchmatchNet: required; MVSAnywhere: optional, else its heuristic) | the reference view(s) (`V = len(reference)`) |
 
 A model that does not use an input rejects it (`InputError`), as it rejects a missing required one.

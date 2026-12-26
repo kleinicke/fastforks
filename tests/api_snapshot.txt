@@ -77,6 +77,7 @@ class fastforks.matting._api.VideoMattingResult(fastforks._core.outputs.NumpyOut
 class fastforks.multiview._api.MultiViewModel(fastforks._core.model.Model)
 class fastforks.multiview._api.MultiViewResult(fastforks._core.outputs.MapOutputs)
 class fastforks.multiview._gaussians.Gaussians(builtins.object)
+class fastforks.multiview._mvs.MVSView(builtins.object)
 class fastforks.ocr._api.OCRModel(fastforks._core.model.Model)
 class fastforks.ocr._api.OCRResult(fastforks._core.outputs.NumpyOutputs)
 class fastforks.ocr._scan.Code(builtins.object)
@@ -414,6 +415,7 @@ def fastforks.multiview.keyframes(frames: 'VideoLike', *, step: 'float' = 0.1, m
 def fastforks.multiview.list_models(filter: 'str | Sequence[str]' = '*', *, exclude_filters: 'str | Sequence[str]' = (), commercial: 'Commercial | None' = None, tier: 'Tier | None' = None, family: 'str | None' = None, runnable: 'bool | None' = None) -> 'list[str]'
 def fastforks.multiview.load(model: 'str', *, mode: 'ModeArg' = 'auto', device: 'str | torch.device | None' = None, dtype: 'Dtype | torch.dtype | None' = None, weights: 'str | os.PathLike[str] | None' = None, **options: 'object') -> fastforks.multiview._api.MultiViewModel
 def fastforks.multiview.model_card(model: 'str') -> 'ModelCard'
+def fastforks.multiview.mvs_views(model: 'str | os.PathLike[str] | ColmapModel', images: 'str | os.PathLike[str] | None' = None, *, sources: 'int' = 8, long_side: 'int' = 1024) -> 'list[MVSView]'
 def fastforks.multiview.object_view(image: 'ImageLike', alpha: 'np.ndarray | torch.Tensor | None' = None, *, ratio: 'float' = 0.85) -> 'np.ndarray'
 def fastforks.multiview.unproject(depth: 'torch.Tensor', intrinsics: 'torch.Tensor', cam_to_world: 'torch.Tensor | None' = None) -> 'torch.Tensor'
 def fastforks.multiview.video_scene(model: 'MultiViewModel', frames: 'VideoLike', *, step: 'float | None' = 0.1, max_gap: 'int' = 30, window: 'int | None' = None, overlap: 'int' = 12) -> 'MultiViewResult'
@@ -934,6 +936,13 @@ field fastforks.multiview._gaussians.Gaussians.means: torch.Tensor
 field fastforks.multiview._gaussians.Gaussians.opacities: torch.Tensor
 field fastforks.multiview._gaussians.Gaussians.rotations: torch.Tensor
 field fastforks.multiview._gaussians.Gaussians.scales: torch.Tensor
+field fastforks.multiview._mvs.MVSView.cam_to_world: np.ndarray
+field fastforks.multiview._mvs.MVSView.depth_range: tuple[float, float]
+field fastforks.multiview._mvs.MVSView.images: list[np.ndarray]
+field fastforks.multiview._mvs.MVSView.intrinsics: np.ndarray
+field fastforks.multiview._mvs.MVSView.mask: np.ndarray
+field fastforks.multiview._mvs.MVSView.names: tuple[str, ...]
+field fastforks.multiview._mvs.MVSView.shared: tuple[int, ...]
 field fastforks.ocr._api.OCRResult.backend: Backend
 field fastforks.ocr._api.OCRResult.boxes: torch.Tensor
 field fastforks.ocr._api.OCRResult.model: str
@@ -1361,6 +1370,7 @@ name fastforks.matting.MattingModel = class fastforks.matting._api.MattingModel
 name fastforks.matting.MattingResult = class fastforks.matting._api.MattingResult
 name fastforks.matting.VideoMattingResult = class fastforks.matting._api.VideoMattingResult
 name fastforks.multiview.Gaussians = class fastforks.multiview._gaussians.Gaussians
+name fastforks.multiview.MVSView = class fastforks.multiview._mvs.MVSView
 name fastforks.multiview.MultiViewModel = class fastforks.multiview._api.MultiViewModel
 name fastforks.multiview.MultiViewResult = class fastforks.multiview._api.MultiViewResult
 name fastforks.ocr.Code = class fastforks.ocr._scan.Code
@@ -1619,6 +1629,7 @@ option matting.u2net.cuda_graphs
 option matting.vitmatte.cuda_graphs
 option multiview.anysplat.long_side
 option multiview.anysplat.voxel_size
+option multiview.depth_anything_3_multiview.long_side aliases process_res
 option multiview.depthsplat.cuda_graphs
 option multiview.depthsplat.long_side
 option multiview.lingbot_map.long_side
@@ -1772,6 +1783,7 @@ property fastforks.matching.localize.Localization.center -> np.ndarray
 property fastforks.matching.odometry.Trajectory.positions -> torch.Tensor
 property fastforks.multiview._api.MultiViewResult.extrinsics -> torch.Tensor | None
 property fastforks.multiview._gaussians.Gaussians.sh_degree -> int
+property fastforks.multiview._mvs.MVSView.cameras -> dict[str, Any]
 property fastforks.ocr._tables.Table.rows -> list[list[str]]
 property fastforks.restoration._api.RestorationModel.scale -> int
 property fastforks.retrieval._api.RetrievalModel.dim -> int

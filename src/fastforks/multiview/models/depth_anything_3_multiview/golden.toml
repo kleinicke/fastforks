@@ -1,0 +1,35 @@
+# Golden outputs of this family (tests/synth.py pair, files in $FASTFORKS_GOLDEN_PATH), written by
+# tools/golden/<family>.py from `upstream` (+ `patch` from tools/golden/patches/). [tolerance]: max |diff| on CPU
+# float32 (`cpu_atol`), and on GPU the main output's mean |diff| and 99th percentile (disparity: px; divided by the
+# reference's median |value| if `relative = true`). Not shipped in wheels.
+
+[tolerance]
+cpu_atol = 0.005
+gpu_mean = 0.0006  # and below: 5 x the largest error of the variants, both modes (RTX 5060 Ti, 2026-12-26)
+gpu_p99 = 0.0015
+relative = true
+gpu_extra = [["cam_to_world", 0.0071, 0.065], ["confidence", 0.0084, 0.02], ["intrinsics", 0.0056, 0.035]]
+
+[refs."da3-base-multiview@1"]
+sha256 = "fb5da3428a8c15aff2911e4bc92fc4bbbb105b970d472174223be9b0d1eebb03"
+upstream = "https://github.com/ByteDance-Seed/Depth-Anything-3@3d835ec1a5802d64a8b8b15f817a1ab54809bfe4"
+settings = "CPU float32, synth scene (4 views) at 120x160 -> network 196x252, torch 2.14.1+cu130"
+options = [["long_side", 252]]
+
+[refs."da3-giant-1.1-multiview@1"]
+sha256 = "abd297781b261d15447f4ae28708e4148a21ca179092e29ad591e254377480e3"
+upstream = "https://github.com/ByteDance-Seed/Depth-Anything-3@3d835ec1a5802d64a8b8b15f817a1ab54809bfe4"
+settings = "CPU float32, synth scene (4 views) at 120x160 -> network 196x252, torch 2.14.1+cu130"
+options = [["long_side", 252]]
+
+[refs."da3-large-1.1-multiview@1"]
+sha256 = "219b65b8ab9d7444189191cb3dc4f5e4fe8a766a4bb0d15008f2183f1f5eb80b"
+upstream = "https://github.com/ByteDance-Seed/Depth-Anything-3@3d835ec1a5802d64a8b8b15f817a1ab54809bfe4"
+settings = "CPU float32, synth scene (4 views) at 120x160 -> network 196x252, torch 2.14.1+cu130"
+options = [["long_side", 252]]
+
+[refs."da3-small-multiview@1"]
+sha256 = "c55eb6dc9d2c05e16db9d4eaf49fc0c6e0429190a831fcd41875abd6f4c048f1"
+upstream = "https://github.com/ByteDance-Seed/Depth-Anything-3@3d835ec1a5802d64a8b8b15f817a1ab54809bfe4"
+settings = "CPU float32, synth scene (4 views) at 120x160 -> network 210x280, torch 2.14.1+cu130"
+options = [["long_side", 280]]

@@ -93,14 +93,11 @@ CROSS_FAMILY_IMPORTS["depth/models/marigold_normals/model.py"] = "fastforks.dept
 CROSS_FAMILY_IMPORTS["features/models/tipsv2/model.py"] = "fastforks.features.models.dinov2"
 # YuNet reuses RetinaFace's greedy NMS (same face-detection decode).
 CROSS_FAMILY_IMPORTS["pose/models/yunet/model.py"] = "fastforks.pose.models.retinaface.model"
-# EdgeTAM is SAM2 with a RepViT trunk: it reuses the SAM2 prompt side, neck and decoder modules.
-CROSS_FAMILY_IMPORTS["promptable_segmentation/models/edgetam/model.py"] = (
-    "fastforks.promptable_segmentation.models.sam2"
-)
+# EdgeTAM is SAM2 with a RepViT trunk and a smaller video memory: it reuses the SAM2 prompt side, neck, decoder, video
+# tracker and their MLX port.
 CROSS_FAMILY_IMPORTS |= {
-    # ... and its MLX port reuses SAM2's
     f"promptable_segmentation/models/edgetam/{file}.py": "fastforks.promptable_segmentation.models.sam2"
-    for file in ("mlx", "mlx_net")
+    for file in ("model", "video", "mlx", "mlx_net")
 }
 # PP-OCRv6 is PP-OCRv5's pipeline with a new recogniser; MediaPipe Hand runs the face family's BlazeBlock landmarker.
 CROSS_FAMILY_IMPORTS["ocr/models/ppocrv6/model.py"] = "fastforks.ocr.models.ppocrv5"
@@ -120,6 +117,11 @@ CROSS_FAMILY_IMPORTS["detection/models/table_transformer/mlx_net.py"] = "fastfor
 # Pi3X is Pi3 with conv heads and a metric decoder: its MLX network extends Pi3's (trunk, decoders, camera head).
 CROSS_FAMILY_IMPORTS |= {
     f"multiview/models/pi3x/{file}.py": "fastforks.multiview.models.pi3" for file in ("mlx", "mlx_net")
+}
+# Depth Anything 3 on several views is the depth family's network with attention over all views.
+CROSS_FAMILY_IMPORTS |= {
+    f"multiview/models/depth_anything_3_multiview/{file}.py": "fastforks.depth.models.depth_anything_3"
+    for file in ("model", "params")
 }
 # LoopMap is VGGT-Omega's trunk, aggregator and heads around a loop: its kernels runner runs VGGT-Omega's blocks and its
 # MLX network reuses the pieces.

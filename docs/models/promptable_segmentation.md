@@ -103,7 +103,7 @@ CPU, float32: max |diff| <= 0.0005 vs the original. GPU, float16 (the default), 
 
 ## EdgeTAM
 
-EdgeTAM (Zhou et al., CVPR 2025): segments the object you point at or box in a single photo, like SAM 2 but with a small RepViT image encoder so it runs on phones. Image mode only here (no video tracking). Apache-2.0 code and weights.
+EdgeTAM (Zhou et al., CVPR 2025): segments the object you point at or box in a photo or follows it through a video, like SAM 2 but with a small RepViT image encoder and a smaller memory so it runs on phones. Apache-2.0 code and weights.
 
 Commercial use: yes.
 
@@ -119,7 +119,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/facebookresearch/EdgeTAM/blob/7711e012a30a2402c4eaab637bdb00a521302c91/README.md (License section: the model checkpoints and code are under Apache 2.0); checkpoints/edgetam.pt is a file of that tree
 - Training data: distilled from SAM 2 on SA-1B and the SA-V video dataset per the paper; SA-V itself is under CC BY 4.0, SA-1B under its research licence
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `cudnn_hacc`, `fvm_conv`, `fvm_extra`, `fvm_mb`, `fvm_r3`, `flash_hacc`, `torch_ln`, `dw_conv`, `torch_resize`
+- Kernel libraries: `cudnn_hacc`, `fvm_conv`, `fvm_extra`, `fvm_mb`, `fvm_r3`, `flash_hacc`, `torch_ln`, `dw_conv`, `torch_resize`, `sam3_tracker`
 - Variants: `edgetam`
 - Outputs: pred_masks, iou_scores
 - Input size: any H x W >= 1, resized inside to the fixed encoder input 1024x1024 (the default export size)
@@ -150,7 +150,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 ### Limitations
 
-- Image mode only: EdgeTAM's video predictor (2D spatial perceiver, memory attention, memory encoder) is not ported, so `video` is not available; use the SAM 2.1 family for video.
+- On Apple MLX only image mode is available (no `video`).
 
 </details>
 
