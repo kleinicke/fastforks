@@ -340,11 +340,6 @@ class Kernels(Portable):
         """Crop and clamp the borrowed replay output before the cache unlocks."""
         return self(image, post=post)["image"]
 
-    def release_graphs(self) -> None:
-        """Free the CUDA graphs and their memory pool."""
-        if self.graphs is not None:
-            self.graphs.release()
-
 
 RUNNERS = {"portable": Portable, "kernels": Kernels}
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaces

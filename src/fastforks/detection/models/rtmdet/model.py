@@ -212,12 +212,6 @@ class Kernels(Portable):
             out = self._eager(x)
         return out[..., :-4], out[..., -4:]
 
-    def release_graphs(self) -> None:
-        """Free the CUDA graphs and their memory pools."""
-        for cache in (self.graphs, self.canvases):
-            if cache is not None:
-                cache.release()
-
 
 def _network(ctx: Context) -> RTMDet:
     """The float32 CPU network with the checkpoint, its batch norms folded."""

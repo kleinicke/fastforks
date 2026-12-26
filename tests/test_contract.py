@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import dataclasses
+import functools
+import inspect
 import json
 import types
+from typing import Any, cast
 
 import pytest
 import torch
@@ -13,9 +16,11 @@ from fastforks import InputError, ModelNotFoundError, OptionsError, base_type, c
 from fastforks._core import model as core
 from fastforks._core import mps, registry
 from fastforks._core.model import check_options, model_card
+from fastforks._core.runner import Runner
 from fastforks.classification._runner import Runner as ClassificationRunner
 from fastforks.detection._api import DetectionModel
 from fastforks.shared import libnet
+from fastforks.shared.cuda_graphs import GraphCache, SmallShapeGraphs
 
 
 def test_every_contract_resolves_without_weights():
@@ -34,6 +39,33 @@ def test_every_contract_resolves_without_weights():
                 assert mode in d["modes"]
             n += 1
     assert n > 100
+
+
+def test_replays_says_whether_the_kernels_runner_has_graphs():
+    """`Runner.replays` picks the kernels of short calls: a runner without CUDA graphs must say `False`, no other."""
+    words = ("GraphCache", "SmallShapeGraphs", "plan_graphs", "CapturedModule", "Tunable", "def release_graphs")
+    wrong = []
+    for card in {(c.task, c.family): c for t in registry.TASKS for c, _ in registry.cards(t).values()}.values():
+        cls = registry.import_model(card).RUNNERS.get("kernels")
+        if cls is None or card.family == "sam3dbody":  # its graphs cover the decoder, a small part of a call
+            continue
+        ours = [c for c in cls.__mro__ if c.__module__.startswith("fastforks.") and c is not Runner]
+        if cls.replays != any(word in inspect.getsource(c) for c in ours for word in words):
+            wrong.append(f"{card.task}/{card.family}: replays = {cls.replays}")
+    assert not wrong
+
+
+def test_a_runner_releases_every_cache_it_holds():
+    """`Runner.release_graphs`: direct attributes of either class and subclasses; `None` (graphs off) is no error."""
+    runner = Runner(cast("Any", None))
+    released = []
+    caches = GraphCache(lambda x: x), SmallShapeGraphs(lambda x: x, pixels=1), type("G", (GraphCache,), {})(lambda x: x)
+    for i, cache in enumerate(caches):
+        cache.release = functools.partial(released.append, i)
+        setattr(runner, f"cache{i}", cache)
+    runner.graphs = None
+    runner.release_graphs()
+    assert released == [0, 1, 2]
 
 
 def test_family_card_has_no_contract():

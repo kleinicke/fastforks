@@ -287,6 +287,7 @@ class Portable(Runner):
 class Kernels(Runner):
     """The VAE of one frame in fused float16 passes and the fused NF4 expansion."""
 
+    replays = False  # no CUDA graphs
     batch = None
     batch_pixels = GROUP_PIXELS
     clip_step = TEMPORAL

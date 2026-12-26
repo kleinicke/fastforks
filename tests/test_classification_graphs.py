@@ -67,7 +67,7 @@ def test_portable_only_captures_admitted_crops(ref: str, dtype: str) -> None:
     cache = runner._graphs.cache
     model.release_graphs()
     assert not cache.graphs
-    assert runner._graphs is None  # the next admitted call calibrates afresh
+    assert not cache._trials  # the next admitted call calibrates afresh
 
 
 @pytest.mark.parametrize("ref", REFS)

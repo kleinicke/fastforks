@@ -423,10 +423,6 @@ class Kernels(_Matting):
             h = self._layer(layer, h, r)
         return self._decoder(h.permute(0, 3, 1, 2), x)
 
-    def release_graphs(self) -> None:
-        """Free the CUDA graph and its memory pool."""
-        self._graphs.release()
-
 
 RUNNERS = {
     "portable": Portable,

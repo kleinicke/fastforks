@@ -410,10 +410,6 @@ class Kernels(Portable):
         x = image.to(torch.float16).contiguous(memory_format=self.fmt)
         return {"image": self._graphs(x)}
 
-    def release_graphs(self) -> None:
-        """Free the CUDA graph and its memory pool."""
-        self._graphs.release()
-
 
 RUNNERS = {
     "portable": Portable,

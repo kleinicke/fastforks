@@ -233,6 +233,7 @@ def _encoder(m: Any, x: torch.Tensor, *, is_training: bool) -> dict[str, torch.T
 class Kernels(RotaryKernels, Pi3ViT, Portable):
     """Pi3's transformer on the kernels and the dense heads on the fp16 convolutions."""
 
+    replays = False  # no CUDA graphs
     half = ("encoder", "decoder", "point_decoder", "conf_decoder", "camera_decoder", "register_token")
 
     def __init__(self, ctx: Context) -> None:

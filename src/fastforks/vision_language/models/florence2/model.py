@@ -143,11 +143,6 @@ class Portable(Runner):
     def _vision(self, x: torch.Tensor) -> torch.Tensor:
         return self.vision(x)  # the attribute: compile() replaces it
 
-    def release_graphs(self) -> None:
-        """Drop the cached vision graph."""
-        if self.graphs is not None:
-            self.graphs.release()
-
     def vision(self, pixels: torch.Tensor) -> torch.Tensor:
         """Project the vision features into the language embedding space."""
         return self.net.get_image_features(pixels).pooler_output

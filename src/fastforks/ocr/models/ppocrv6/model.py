@@ -114,11 +114,6 @@ class Kernels(Portable):
     def _recognise_fp16(self, x: torch.Tensor) -> torch.Tensor:
         return super()._recognise(x)
 
-    def release_graphs(self) -> None:
-        """Release captured activation buffers."""
-        self.det_graphs.release()
-        self.rec_graphs.release()
-
 
 RUNNERS = {"portable": Portable, "kernels": Kernels}
 # no graph-port runners: `torch.export` cannot trace `net.Program` (data-dependent shapes)

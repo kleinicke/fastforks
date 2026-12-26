@@ -107,10 +107,6 @@ class Kernels(Portable):
         """Flow of a padded batch."""
         return {"flow": self._graphs(image1, image2)}
 
-    def release_graphs(self) -> None:
-        """Free the CUDA graphs and their memory pool on the device."""
-        self._graphs.release()
-
     def module(self) -> torch.nn.Module:
         """No exportable module: the lookup is a kernel launch."""
         return Runner.module(self)

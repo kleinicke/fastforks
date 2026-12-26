@@ -510,6 +510,8 @@ class Kernels(_Video):
     fp32), SDPA temporal attention in its motion modules.
     """
 
+    replays = False  # no CUDA graphs
+
     def __init__(self, ctx: Context) -> None:
         """Build the network, convert the encoder and the head."""
         from fastforks.kernels.dpt_fused import load as load_dpt_fused  # noqa: PLC0415 - torch runners only

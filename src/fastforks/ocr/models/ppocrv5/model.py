@@ -792,11 +792,6 @@ class Kernels(Portable):
         self.rec_graphs.release()
         return super()._recognise
 
-    def release_graphs(self) -> None:
-        """Release captured activation buffers."""
-        self.det_graphs.release()
-        self.rec_graphs.release()
-
 
 class _Scaled(Portable):
     """The float16 neck scaling applied to the float32 twin that the MLX port converts."""

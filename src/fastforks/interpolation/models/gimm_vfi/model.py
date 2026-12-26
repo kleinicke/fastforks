@@ -867,11 +867,6 @@ class Portable(Runner):
         run = self.graphs if self.graphs is not None and image1.is_cuda else self._forward
         return {"frame": run(image1, image2, t)}
 
-    def release_graphs(self) -> None:
-        """Free the CUDA graph and its memory pool (kernels)."""
-        if self.graphs is not None:
-            self.graphs.release()
-
     def module(self) -> torch.nn.Module:
         """The network; returns the middle frame (time 0.5)."""
         p, make = self.ctx.params, self.make

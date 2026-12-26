@@ -530,6 +530,7 @@ class Kernels(Runner):
     The image and FOV ViTs run on side streams next to the patch encoder. Converted on the CPU.
     """
 
+    replays = False  # no CUDA graphs
     intrinsics = "optional"  # given intrinsics replace the FOV estimate (fx)
 
     def __init__(self, ctx: Context) -> None:

@@ -195,6 +195,8 @@ class Kernels(Portable):
     a time and tracked about 6144 / frames at a time (`chunks`).
     """
 
+    replays = False  # no CUDA graphs
+
     def __init__(self, ctx: Context) -> None:
         """The portable network with the kernel forwards of the mixer blocks (fp16 filters captured in closures)."""
         super().__init__(ctx)

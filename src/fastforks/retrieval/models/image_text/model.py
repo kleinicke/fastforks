@@ -228,11 +228,6 @@ class Kernels(Portable):
         out = self.text_graphs.run((x.device, n, width), x) if graph_replay_allowed() else None
         return super()._text_features(x) if out is None else out
 
-    def release_graphs(self) -> None:
-        """Free the CUDA graphs and their memory pool."""
-        self.graphs.release()
-        self.text_graphs.release()
-
     def module(self) -> torch.nn.Module:
         """No exportable module: the kernels are not PyTorch operations.
 

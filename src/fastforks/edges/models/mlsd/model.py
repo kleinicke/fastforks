@@ -238,10 +238,6 @@ class Kernels(Portable):
         forward = super()._detect_lines
         self.graphs = SmallShapeGraphs(forward, pixels=GRAPH_PIXELS, enabled=ctx.params.cuda_graphs)
 
-    def release_graphs(self) -> None:
-        """Release the CUDA graphs and their pool."""
-        self.graphs.release()
-
     def _detect_lines(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """`Portable._detect_lines`, from a CUDA graph for a small repeated shape (the decoding is fixed-size)."""
         return self.graphs(x)

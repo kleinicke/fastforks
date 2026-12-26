@@ -400,10 +400,6 @@ class Kernels(Runner):
         """Disparity of a padded pair."""
         return {"disparity": self._graphs(left, right)}
 
-    def release_graphs(self) -> None:
-        """Free the CUDA graph and its memory pool."""
-        self._graphs.release()
-
 
 class MetalKernels(Portable):
     """Apple MPS: the portable network with the refinement stages' warped volumes built by one Metal kernel."""

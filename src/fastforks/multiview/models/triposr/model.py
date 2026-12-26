@@ -401,6 +401,8 @@ class Kernels(Portable):
     `resolution`^3 x 64 activations, with the portable fp16 roundings (accumulation order aside).
     """
 
+    replays = False  # no CUDA graphs
+
     def __init__(self, ctx: Context) -> None:
         """Portable's fp16 network, the kernel library and the hidden weights in the kernel's fragment order."""
         super().__init__(ctx)

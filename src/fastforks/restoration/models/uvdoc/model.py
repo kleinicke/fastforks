@@ -110,10 +110,6 @@ class Kernels(Portable):
         """The unwarped batch."""
         return {"image": unwarp(self._network, image.float(), tuple(self.ctx.params.size), self.dtype)}
 
-    def release_graphs(self) -> None:
-        """Release the CUDA graphs and their pool."""
-        self.graphs.release()
-
     def _network(self, x: torch.Tensor) -> tuple[torch.Tensor]:
         return (self.graphs(x),)
 

@@ -294,10 +294,6 @@ class Kernels(Portable):
     def _windows(self, crops: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         return self._graphs(crops)
 
-    def release_graphs(self) -> None:
-        """Free the CUDA graphs and their memory pool."""
-        self._graphs.release()
-
 
 RUNNERS = {
     "portable": Portable,

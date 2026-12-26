@@ -298,11 +298,6 @@ class Kernels(Portable):
         """The network (vision and text towers, decoder)."""
         return (self.net,)
 
-    def release_graphs(self) -> None:
-        """Free the CUDA graphs and their memory pools."""
-        if self.graphs is not None:
-            self.graphs.release()
-
 
 RUNNERS = {
     "portable": Portable,

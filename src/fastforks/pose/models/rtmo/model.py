@@ -311,8 +311,7 @@ class Kernels(Portable):
 
     def release_graphs(self) -> None:
         """Release the fixed-size network graph, the crowds' DCC graphs and their workspaces."""
-        if self.graphs is not None:
-            self.graphs.release()
+        super().release_graphs()
         self.dcc_graph.graphs.release()
 
     def keypoints(

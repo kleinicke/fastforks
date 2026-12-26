@@ -419,6 +419,8 @@ class Kernels(Portable):
     Normalisation, tiling and the mask post-processing are portable's, but for the diffusion (`cellpose_ops.diffuse`).
     """
 
+    replays = False  # no CUDA graphs
+
     def __init__(self, ctx: Context) -> None:
         """Portable's fp16 network, the kernel libraries and the blocks' relative-position tables in kernel order."""
         super().__init__(ctx)

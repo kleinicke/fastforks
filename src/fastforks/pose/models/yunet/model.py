@@ -202,10 +202,6 @@ class Kernels(Portable):
         """Every cell of `image` decoded, network and decoding from a graph for a small repeated shape."""
         return self.graphs(image)
 
-    def release_graphs(self) -> None:
-        """Free the CUDA graphs and their memory pool on the device."""
-        self.graphs.release()
-
 
 class _OneImage(Portable):
     """Portable for the MLX port: one image per call, as before batching (not measured on Apple GPUs)."""

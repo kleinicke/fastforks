@@ -100,6 +100,8 @@ class Portable(nn_runner.Portable):
 class Kernels(Portable, nn_runner.Kernels):
     """`fastforks.volume._nnunet_runner.Kernels` with TotalSegmentator's spacing change and class list."""
 
+    replays = False  # no CUDA graphs
+
 
 RUNNERS = {"portable": Portable, "kernels": Kernels}  # MLX: `mlx.py`, which falls back to `MLX_FALLBACK`
 # the PyTorch-glue MLX port: `mlx.py` hands over the loads it does not cover (a user's weights, folds, mirroring, ...)

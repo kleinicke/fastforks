@@ -315,6 +315,7 @@ class Kernels(Runner):
     into the second conv. The camera head (only without intrinsics) and the ray embedding run in PyTorch.
     """
 
+    replays = False  # no CUDA graphs
     intrinsics = "optional"
     batch = None
     Params = Params

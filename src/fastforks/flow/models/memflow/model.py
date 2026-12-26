@@ -155,10 +155,6 @@ class Kernels(Portable):
         """Use the kernels runner's own capture policy."""
         return {"flow": self._graphs(image1, image2)}
 
-    def release_graphs(self) -> None:
-        """Free the CUDA graph and its memory pool."""
-        self._graphs.release()
-
     def module(self) -> torch.nn.Module:
         """No exportable module: the lookup is a kernel launch."""
         return Runner.module(self)

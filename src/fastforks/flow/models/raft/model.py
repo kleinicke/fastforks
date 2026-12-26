@@ -91,10 +91,6 @@ class Kernels(Runner):
         """Flow of a padded batch, pair by pair."""
         return {"flow": self._graphs(image1, image2)}
 
-    def release_graphs(self) -> None:
-        """Free the CUDA graphs and their memory pool on the device."""
-        self._graphs.release()
-
 
 class MetalKernels(Portable):
     """Apple MPS: the portable network with the correlation volume replaced by a Metal window lookup (`flow_metal`).

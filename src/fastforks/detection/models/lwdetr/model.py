@@ -273,11 +273,6 @@ class Kernels(Portable):
         out = None if self.graphs is None else self.graphs.run((x.device, x.dtype, tuple(x.shape)), x)
         return self._eager(x) if out is None else out
 
-    def release_graphs(self) -> None:
-        """Free the CUDA graph and its memory pool."""
-        if self.graphs is not None:
-            self.graphs.release()
-
 
 RUNNERS = {
     "portable": Portable,

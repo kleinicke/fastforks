@@ -643,10 +643,6 @@ class Kernels(Portable):
     def _tile(self, image1: torch.Tensor, image2: torch.Tensor) -> torch.Tensor:
         return self._graphs(image1, image2)
 
-    def release_graphs(self) -> None:
-        """Free the CUDA graph and its memory pool."""
-        self._graphs.release()
-
 
 MLX_EMBED_MAPS = 512  # fixed: cost maps embedded at a time in the MLX pass (float32 convs: 280 MB per map chunk)
 

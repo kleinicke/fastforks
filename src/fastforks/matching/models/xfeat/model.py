@@ -252,10 +252,6 @@ class Kernels(Portable):
             self.net.matcher.packed = prepare(self.net.matcher)
             override(self.net.matcher, _packed_matcher)
 
-    def release_graphs(self) -> None:
-        """Release captured extractor graphs."""
-        self.graphs.release()
-
     def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
         """Use the same LighterGlue precision for standalone and cached pairs."""
         with _matcher_matmul(integrated=self.integrated) if self.net.matcher is not None else contextlib.nullcontext():

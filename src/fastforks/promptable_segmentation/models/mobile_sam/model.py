@@ -225,12 +225,6 @@ class Kernels(_Sam):
         pe, dec = self.sam.prompt_encoder, self.sam.mask_decoder
         return decode(pe, dec, embedding, points=points, labels=labels, boxes=boxes, masks=masks)
 
-    def release_graphs(self) -> None:
-        """Free the encoder and prompt-decode CUDA graphs and their memory pools (captured again when needed)."""
-        self.encoder.release()
-        if self.cache is not None:
-            self.cache.release()
-
 
 class _MlxGraphPortable(Portable):
     """Portable for the exported-graph MLX port (`FASTFORKS_MLX_GRAPH=1`): the neck in float32."""

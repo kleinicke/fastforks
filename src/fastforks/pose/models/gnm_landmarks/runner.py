@@ -87,11 +87,6 @@ class Network:
         """The encoder and the decoder."""
         return (self.encoder, self.decoder)
 
-    def release_graphs(self) -> None:
-        """Free the CUDA graphs and their memory pool on the device."""
-        if self.graphs is not None:
-            self.graphs.release()
-
     def _tokens(self, crops: torch.Tensor) -> torch.Tensor:
         x = ((crops - self.mean) / self.std).to(self.ctx.torch_dtype)
         if self.fast is not None:

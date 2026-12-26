@@ -371,6 +371,8 @@ class _Blocks(vggt_omega.Kernels):
 class Kernels(_Loop):
     """The loop over VGGT-Omega's blocks and kernels; the residual stream, the token fusion and the rule stay fp32."""
 
+    replays = False  # no CUDA graphs
+
     def __init__(self, ctx: Context) -> None:
         """Load the checkpoint into VGGT-Omega's prepared blocks."""
         super().__init__(ctx)

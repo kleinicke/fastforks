@@ -833,6 +833,7 @@ another library, for example OpenCV, which is about ten times as fast as going t
 ```python
 import cv2
 
+
 class Video:
     def __init__(self, path):
         self.file, self.next = cv2.VideoCapture(path), 0
@@ -856,6 +857,7 @@ def camera():
     video = cv2.VideoCapture(0)
     while (read := video.read())[0]:
         yield read[1][..., ::-1]
+
 
 model = promptable_segmentation.load("sam2.1-hiera-tiny")
 for result in model.iter_video(camera(), input_boxes=[[425, 600, 700, 875]]):

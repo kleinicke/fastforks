@@ -97,10 +97,6 @@ class Kernels(Runner):
         """Disparity of a padded pair."""
         return {"disparity": self._graphs(left, right)}
 
-    def release_graphs(self) -> None:
-        """Free the CUDA graph and its memory pool."""
-        self._graphs.release()
-
 
 class MetalKernels(IgevMetal, Portable):
     """Apple MPS: the portable network with its geometry / correlation lookup as Metal kernels (not its GRUs)."""

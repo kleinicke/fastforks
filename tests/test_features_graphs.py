@@ -552,4 +552,4 @@ def test_portable_features_outlive_table_eviction(ref: str) -> None:
     for actual, want in zip((held, fresh), expected, strict=True):
         assert all(torch.equal(actual[k], v) for k, v in want.items())
     model.release_graphs()
-    assert runner._feature_graph is None
+    assert not runner._feature_graph.graphs

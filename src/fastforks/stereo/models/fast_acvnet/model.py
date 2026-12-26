@@ -280,10 +280,6 @@ class Kernels(_FastACVRunner):
     def _forward(self, left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
         return forward(self.net, left, right)
 
-    def release_graphs(self) -> None:
-        """Free the CUDA graphs and their memory pool on the device."""
-        self._graphs.release()
-
     def __call__(self, left: torch.Tensor, right: torch.Tensor) -> dict[str, torch.Tensor]:
         """Disparity of a padded pair."""
         return {"disparity": self._graphs(left, right)}

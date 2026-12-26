@@ -273,10 +273,6 @@ class Kernels(Runner):
                 hs.append(t)
         return [net.norm(t), *hs]
 
-    def release_graphs(self) -> None:
-        """Drop every CUDA graph and free its memory pool on the device (`torch.cuda.empty_cache`)."""
-        self._cache.release()
-
     def _graph_forward(self, image: torch.Tensor) -> tuple[list[torch.Tensor], torch.Tensor]:
         cs = self._rope_table(image.shape[-2] // PATCH, image.shape[-1] // PATCH, image.device)
         # The raw RoPE kernel captures this address. Keep the actual table alive even when the FIFO evicts it.

@@ -280,11 +280,6 @@ class Kernels(Portable):
         out = None if self.graphs is None else self.graphs.run((image.device, image.dtype, tuple(image.shape)), image)
         return {"image": self._eager(image) if out is None else out}
 
-    def release_graphs(self) -> None:
-        """Free the CUDA graphs and their memory pool."""
-        if self.graphs is not None:
-            self.graphs.release()
-
 
 RUNNERS = {"portable": Portable, "kernels": Kernels}
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced

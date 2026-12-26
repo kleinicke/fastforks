@@ -495,10 +495,6 @@ class Kernels(Portable):
             yield _decode(self.net, first, second, self.ctx.params, fp16=self.fp16, fused=True)[0]
             del first, second
 
-    def release_graphs(self) -> None:
-        """Free the CUDA graphs and their memory pool on the device."""
-        self._graphs.release()
-
 
 RUNNERS = {
     "portable": Portable,

@@ -243,6 +243,7 @@ class Kernels(Runner):
     passes per attractor (`_attract`: 78.4 -> 69.4 ms); all attractors of a layer in one `zoe_attractor` pass.
     """
 
+    replays = False  # no CUDA graphs
     batch = 1
     Params = Params
 

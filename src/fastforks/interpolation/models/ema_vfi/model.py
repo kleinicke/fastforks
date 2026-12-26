@@ -697,10 +697,5 @@ class Kernels(Portable):
         """Use the fused warps throughout the sequence."""
         return self._frames(image1, image2, timesteps, fused=True)
 
-    def release_graphs(self) -> None:
-        """Free the CUDA graph and its memory pool."""
-        if self.graphs is not None:
-            self.graphs.release()
-
 
 RUNNERS = {"portable": Portable, "kernels": Kernels}

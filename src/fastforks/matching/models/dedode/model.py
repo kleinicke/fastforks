@@ -196,6 +196,8 @@ class Portable(FeatureMatcher):
 class Kernels(Portable):
     """Portable with the VGG and refiner convs as fused fp16 channels-last conv + BN + ReLU kernels, -G's fused ViT."""
 
+    replays = False  # no CUDA graphs
+
     def __init__(self, ctx: Context) -> None:
         """Build the networks."""
         Runner.__init__(self, ctx)

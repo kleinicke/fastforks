@@ -103,10 +103,6 @@ class Kernels(Runner):
             capture_warmup=sys.platform != "linux",
         )
 
-    def release_graphs(self) -> None:
-        """Free the CUDA graphs and their memory pool on the device."""
-        self._graphs.release()
-
     def _run(self, left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
         return self.engine(left, right, self.ctx.params.iters)
 

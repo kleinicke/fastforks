@@ -239,10 +239,6 @@ class Kernels(Runner):
     def _last(self, image: torch.Tensor) -> torch.Tensor:
         return self._run(image, ())[0].float()
 
-    def release_graphs(self) -> None:
-        """Free the CUDA graphs and their memory pool on the device."""
-        self.graphs.release()
-
     def __call__(self, image: torch.Tensor, layers: tuple[int, ...]) -> dict[str, torch.Tensor]:
         """Features of a resized, preprocessed batch."""
         if layers:

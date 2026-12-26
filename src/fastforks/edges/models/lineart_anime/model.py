@@ -167,10 +167,6 @@ class Kernels(Portable):
         """`Portable._lines` with `_Unet`."""
         return self.unet((x / 127.5 - 1).half()).float() * 127.5 + 127.5
 
-    def release_graphs(self) -> None:
-        """Release the CUDA graphs and their pool."""
-        self.graphs.release()
-
     def _lines(self, x: torch.Tensor) -> torch.Tensor:
         """`Portable._lines`, from a CUDA graph for a small repeated shape."""
         return self.graphs(x)

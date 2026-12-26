@@ -201,7 +201,7 @@ def test_portable_replay_keeps_exact_crop_count_and_fresh_boxes(ref: str) -> Non
         assert replays[0] > 0
     assert len(runner._graphs.cache.graphs) == 1
     model.release_graphs()
-    assert runner._graphs is None
+    assert not runner._graphs.cache.graphs
 
 
 @pytest.mark.slow

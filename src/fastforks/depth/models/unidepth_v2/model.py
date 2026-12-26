@@ -351,10 +351,6 @@ class Kernels(Runner):
     def _estimate(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         return self.fast(image, None)
 
-    def release_graphs(self) -> None:
-        """Free the CUDA graph and its memory pool."""
-        self._graphs.release()
-
     def __call__(self, image: torch.Tensor, intrinsics: torch.Tensor | None) -> dict[str, torch.Tensor]:
         """Metric depth, points, confidence and (without given intrinsics) estimated intrinsics of a batch."""
         if intrinsics is None:

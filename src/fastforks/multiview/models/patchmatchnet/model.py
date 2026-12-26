@@ -718,11 +718,6 @@ class Kernels(_Base):
             out = self.graphs.run(key, *inputs)
             return self._graphed(*inputs) if out is None else out
 
-    def release_graphs(self) -> None:
-        """Free the CUDA graphs and their memory pool."""
-        if self.graphs is not None:
-            self.graphs.release()
-
     def host_range(self, depth_range: torch.Tensor) -> tuple[float, float]:
         """`(1 / near, 1 / far)` on the host for the kernels' scalar arguments: one sync per scene."""
         imin, imax = (1.0 / depth_range.float()).tolist()

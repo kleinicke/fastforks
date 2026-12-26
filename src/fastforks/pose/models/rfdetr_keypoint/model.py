@@ -106,10 +106,6 @@ class Kernels(Portable):
             raw = self.net(x)
         return dict(zip(RAW, cast("tuple[torch.Tensor, ...]", raw), strict=True))
 
-    def release_graphs(self) -> None:
-        """Release the fixed network-input graph and its private memory pool."""
-        self.graphs.release()
-
 
 RUNNERS = {
     "portable": Portable,

@@ -287,10 +287,6 @@ class Kernels(Portable):
         out = self.graphs.run((image.device, tuple(image.shape)), image) if use else None
         return {"inverse_depth": self._run(image) if out is None else out}
 
-    def release_graphs(self) -> None:
-        """Free the CUDA graphs and their memory pool."""
-        self.graphs.release()
-
     def module(self) -> torch.nn.Module:
         """No exportable module: the kernels are not PyTorch operations.
 
