@@ -488,6 +488,26 @@ def cat(maps: Sequence[torch.Tensor], dim: int = 1) -> torch.Tensor:
     return first_channels(y, c)
 
 
+def reorder_inputs(conv: torch.nn.Conv2d, sizes: Sequence[int], order: Sequence[int]) -> None:
+    """Make `conv` take the maps of `sizes` channels in another `order`, before `route_convs`.
+
+    `cat` copies a map 4 channels at a time if a multiple of 4 comes before it: small odd maps belong at the end.
+    """
+    parts = conv.weight.data.split(list(sizes), 1)
+    conv.weight.data = torch.cat([parts[i] for i in order], 1)
+
+
+def pad_weight(conv: torch.nn.Conv2d) -> None:
+    """Zero channels up to multiples of 8 in the weight and bias of `conv`, before `route_convs`.
+
+    It then takes `pad8(x)` and returns its channels and zeros. For convs that `pads_to_fused` leaves to cuDNN.
+    """
+    k, c = conv.weight.shape[:2]
+    conv.weight.data = F.pad(conv.weight.data, (0, 0, 0, 0, 0, -c % 8, 0, -k % 8))
+    if conv.bias is not None:
+        conv.bias.data = F.pad(conv.bias.data, (0, -k % 8))
+
+
 def capture_after() -> int:
     """Eager calls of a shape before a model that replays CUDA graphs captures it (`shared.cuda_graphs`).
 
@@ -572,7 +592,7 @@ def _bordered(x: torch.Tensor, padding: Sequence[int], mode: str) -> torch.Tenso
         msg = f"reflect padding {ph, pw} needs a larger map than {h, w}"
         raise ValueError(msg)
     o = torch.empty((n, c, h + 2 * ph, w + 2 * pw), dtype=x.dtype, device=x.device, memory_format=torch.channels_last)
-    o[:, :, ph : ph + h, pw : pw + w] = x
+    conv_ops().copy_into(o[:, :, ph : ph + h, pw : pw + w], x)
     for dim, p in ((2, ph), (3, pw)):  # rows, then columns with the corners
         if p == 0:
             continue

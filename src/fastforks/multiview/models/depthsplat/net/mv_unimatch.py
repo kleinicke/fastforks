@@ -225,6 +225,7 @@ class MultiViewUniMatch(nn.Module):
         return features
 
     cost_volume = staticmethod(reference_cost_volume)
+    cat = staticmethod(torch.cat)  # fastforks: the kernels runner sets `cudnn_hacc.cat`
 
     def forward(
         self,
@@ -471,7 +472,7 @@ class MultiViewUniMatch(nn.Module):
 
             features_mono = features_list_mono[scale_idx]  # [BV, C, H, W]
 
-            concat = torch.cat(
+            concat = self.cat(
                 (cost_volume, features_cnn, features_mv, features_mono), dim=1
             )
 

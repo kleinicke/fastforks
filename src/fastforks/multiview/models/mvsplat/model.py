@@ -28,21 +28,21 @@ from __future__ import annotations
 import functools
 import sys
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 import torch
 import torch.nn.functional as F
 from torch import nn
 
+from fastforks._core.half import half_forward
 from fastforks._core.mlx_cast import to_run_dtype
 from fastforks._core.patch import override
 from fastforks._core.sampling import grid_sample
 from fastforks._core.tracing import exporting_for_mlx, in_onnx_export
 from fastforks._core.upload import device_tensor, to_device
 from fastforks._core.volume_ops import warp_dot
-from fastforks.kernels import mvsplat_corr
-from fastforks.multiview._plane_sweep import sample_costs, use_cost_maps
+from fastforks.multiview._plane_sweep import fused_costs, sample_costs, use_cost_maps
 from fastforks.multiview._runner import (
     Forward,
     Runner,
@@ -52,7 +52,13 @@ from fastforks.multiview._runner import (
     project_harmonics,
     quaternion_product,
 )
-from fastforks.multiview._swin import CrossAttention, reuse_projections, swin_transformer, window_attention
+from fastforks.multiview._swin import (
+    CrossAttention,
+    cross_view_attention,
+    reuse_projections,
+    swin_transformer,
+    window_attention,
+)
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.group_norm import fast_group_norms, fuse_group_silu
@@ -92,11 +98,16 @@ DEPTH_CHUNK = 32  # fixed: a memory bound (depth candidates warped at once, [V, 
 
 
 Accumulate = Callable[[torch.Tensor, torch.Tensor, torch.Tensor, int], None]  # a fused plane sweep (`correlation`)
+Costs = Callable[[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor], torch.Tensor]
 
 
-def cuda_accumulate(feat: torch.Tensor, grid: torch.Tensor, out: torch.Tensor, offset: int) -> None:
-    """`mvsplat_corr.accumulate` with the grid in the features' (CUDA autocast) precision, as `grid_sample` takes it."""
-    mvsplat_corr.accumulate(feat, grid.to(feat.dtype), out, offset)
+def cuda_costs(feat: torch.Tensor, k: torch.Tensor, c2w: torch.Tensor, disp: torch.Tensor) -> torch.Tensor:
+    """`correlation` by the fused plane sweep."""
+    v = feat.shape[0]
+    both = torch.cat((feat, feat)).to(torch.float16, memory_format=torch.channels_last)
+    with torch.autocast("cuda", enabled=False):
+        poses = torch.stack(_poses(c2w.float()), 1)
+    return fused_costs(both[:v], [both[i : i + v] for i in range(1, v)], k, poses, 1.0 / disp.float()[..., None])
 
 
 def _unet(channels: int, attention: tuple[int, ...], mult: tuple[int, ...]) -> UNetModel:
@@ -182,8 +193,8 @@ def correlation(  # noqa: PLR0913 - camera geometry and execution precision
         dtype: dtype of the projected grid and input features.
         scalar_maps: sample scalar dot products in float32. Leave off for a reference that rounds the
             interpolated features and products to the feature dtype before reducing.
-        fused: sample and accumulate in one kernel, `(features, fp32 grid, volume, offset)` (`cuda_accumulate`, or
-            `mvsplat_metal.accumulate` bound to its library): channels-last features, offset 1 writes the volume.
+        fused: sample and accumulate in one kernel, `(features, fp32 grid, volume, offset)` (`mvsplat_metal.accumulate`
+            bound to its library): channels-last features, offset 1 writes the volume.
 
     Returns:
         `[V, D, h, w]` mean correlation (dot product / sqrt(C)) of every view's features with each other view's
@@ -192,9 +203,6 @@ def correlation(  # noqa: PLR0913 - camera geometry and execution precision
     feat = feat.to(dtype)
     v, c, h, w = feat.shape
     d = disp.shape[1]
-    fast_tiles = fused is cuda_accumulate and use_cost_maps(feat, d, fused=True)
-    if fast_tiles:
-        fused = None
     dev = feat.device
     ys, xs = torch.meshgrid(torch.arange(h, device=dev), torch.arange(w, device=dev), indexing="ij")
     grid = torch.stack((xs, ys, torch.ones_like(xs)), 0).float().view(1, 3, h * w)
@@ -223,8 +231,8 @@ def correlation(  # noqa: PLR0913 - camera geometry and execution precision
             # Points behind the other camera can overflow the half grid. cuDNN interpolates
             # infinite coordinates as NaNs. Beyond ±3 even a two-pixel axis samples only zero.
             g = g.clamp(-4, 4)
-        if scalar_maps or fast_tiles:
-            out = out + sample_costs(feat, other, g.to(feat.dtype), fast_tiles=fast_tiles)
+        if scalar_maps:
+            out = out + sample_costs(feat, other, g.to(feat.dtype))
             continue
         for j in range(0, d, DEPTH_CHUNK):
             gj = g[:, j : j + DEPTH_CHUNK].reshape(v, -1, w, 2).to(feat.dtype)
@@ -238,12 +246,14 @@ class Net(nn.Module):
     """`EncoderCostVolume`'s modules at inference (same attribute names: the checkpoint keys after `encoder.`)."""
 
     cat: Callable[..., torch.Tensor] = staticmethod(torch.cat)  # kernels: `cudnn_hacc.cat`
+    aligned: bool = False  # kernels: the wide maps first (`cudnn_hacc.reorder_inputs`)
 
     def __init__(self) -> None:  # noqa: D107
         super().__init__()
         self.backbone = Backbone()
         self.depth_predictor = DepthPredictor()
         self.fused_correlation: Accumulate | None = None
+        self.costs: Costs | None = None  # kernels: `cuda_costs`
 
     def forward(
         self, images: torch.Tensor, k_norm: torch.Tensor, c2w: torch.Tensor, near: torch.Tensor, far: torch.Tensor
@@ -273,11 +283,14 @@ class Net(nn.Module):
         k[:, 1] *= h
         lo, hi = 1.0 / far.float(), 1.0 / near.float()
         disp = lo[:, None] + torch.linspace(0.0, 1.0, CANDIDATES, device=feat.device)[None] * (hi - lo)[:, None]
-        head: Any = p.depth_head_lowres[0]
-        scalar_maps = self.fused_correlation is None and use_cost_maps(feat, CANDIDATES)
-        costs = correlation(
-            feat, k, c2w, disp, dtype=head.weight.dtype, fused=self.fused_correlation, scalar_maps=scalar_maps
-        )
+        if self.costs is not None:
+            costs = self.costs(feat, k, c2w, disp)
+        else:
+            head: Any = p.depth_head_lowres[0]
+            scalar_maps = self.fused_correlation is None and use_cost_maps(feat, CANDIDATES)
+            costs = correlation(
+                feat, k, c2w, disp, dtype=head.weight.dtype, fused=self.fused_correlation, scalar_maps=scalar_maps
+            )
         corr = self.cat((to_run_dtype(costs, feat.dtype), feat), 1)  # .to: a no-op in the float32 MLX twin
         del costs
         corr = p.corr_refine_net(corr) + p.regressor_residual(corr)
@@ -288,8 +301,9 @@ class Net(nn.Module):
         x = images.to(feat.dtype)
         up = p.upsampler(self.cat((feat, cnn), 1))
         coarse_maps = (to_run_dtype(disps, x.dtype), to_run_dtype(pdf_max, x.dtype))  # .to: a no-op in the MLX twin
-        refined = p.refine_unet(self.cat((x, p.proj_feature(up), *coarse_maps), 1))
-        raw = p.to_gaussians(self.cat((refined, x, up), 1))
+        proj = p.proj_feature(up)
+        refined = p.refine_unet(self.cat((*((proj, x) if self.aligned else (x, proj)), *coarse_maps), 1))
+        raw = p.to_gaussians(self.cat((refined, *((up, x) if self.aligned else (x, up))), 1))
         delta, density = p.to_disparity(refined).float().split(1, dim=1)
         fine = (disps + delta).clamp(lo.view(v, 1, 1, 1), hi.view(v, 1, 1, 1))
         return 1.0 / fine[:, 0], pdf_max, density[:, 0].sigmoid(), raw
@@ -505,11 +519,16 @@ class Kernels(_Base):
 
     def __init__(self, ctx: Context) -> None:  # noqa: D107
         super().__init__(ctx)
-        from fastforks.kernels import cudnn_hacc, group_silu, torch_ln  # noqa: PLC0415 - kernels only
+        from fastforks.kernels import cudnn_hacc, depthsplat_corr, group_silu, torch_ln  # noqa: PLC0415 - kernels only
 
         cudnn_hacc.load(ctx.device)
-        self.net.fused_correlation = cuda_accumulate
-        self.net.cat = cudnn_hacc.cat
+        depthsplat_corr.load(ctx.device)
+        self.net.costs = cuda_costs
+        self.net.cat, self.net.aligned = cudnn_hacc.cat, True
+        predictor = self.net.depth_predictor
+        cudnn_hacc.reorder_inputs(cast("nn.Conv2d", predictor.refine_unet[0]), (3, 32, 2), (1, 0, 2))
+        cudnn_hacc.reorder_inputs(cast("nn.Conv2d", predictor.to_gaussians[0]), (32, 3, FEATURES), (0, 2, 1))
+        override(predictor.upsampler[1], half_forward)  # autocast would upsample in fp32
         torch_ln.half_norms(self.net)
         fuse_unimatch_encoder(self.net)  # the CNN's instance norms + ReLU / residual tails on fastbb, NHWC
         group_silu.load(ctx.device)
@@ -522,6 +541,8 @@ class Kernels(_Base):
                 override(layer, window_attention, "window_attention")
             elif isinstance(layer, MultiViewFeatureTransformer):
                 override(layer, _transformer_forward)
+            elif isinstance(layer, QKVAttentionLegacy):
+                override(layer, cross_view_attention)
         self.graphs = SmallShapeGraphs(super().forward, pixels=sys.maxsize, capture_after=cudnn_hacc.capture_after())
 
     def forward(

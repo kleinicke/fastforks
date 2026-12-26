@@ -82,39 +82,34 @@ def test_points_behind_neighbour_sample_zero(*, scalar_maps: bool) -> None:
 @torch.inference_mode()
 def test_cost_map_dispatch() -> None:
     q = torch.ones(4, 128, 8, 8, device="cuda", dtype=torch.float16)
-    grid = torch.zeros(4, 2, 64, 2, device="cuda", dtype=torch.float16)
-    large = q.new_empty(4, 128, 64, 68)
-    assert not _plane_sweep.use_cost_maps(q, 128, fused=True)
+    assert not _plane_sweep.use_cost_maps(q, 128)
     with torch.autocast("cuda", dtype=torch.float16):
-        assert _plane_sweep.use_cost_maps(q, 128, fused=True)
-        assert not _plane_sweep.use_cost_maps(q[:2], 128, fused=True)
-        assert not _plane_sweep.use_cost_maps(large, 128, fused=True)
-        assert _plane_sweep.use_cost_maps(large, 128)
-        got = _plane_sweep.sample_costs(q, q, grid, fast_tiles=True)
-    torch.testing.assert_close(got, torch.full((4, 2, 8, 8), 128.0, device="cuda"))
+        assert _plane_sweep.use_cost_maps(q, 128)
+        assert not _plane_sweep.use_cost_maps(q, 0)
 
 
 @pytest.mark.gpu
-@pytest.mark.parametrize("views", [2, 3])
-def test_fused_plane_sweep(views: int) -> None:
-    from fastforks.multiview.models.mvsplat.model import correlation, cuda_accumulate  # noqa: PLC0415
+@pytest.mark.parametrize("views", [2, 3, 5])
+@pytest.mark.parametrize("channels", [36, 37])
+def test_fused_plane_sweep(views: int, channels: int) -> None:
+    """Both fused sweeps (score maps from 4 views on) and the portable score maps against float32 `grid_sample`."""
+    from fastforks.multiview.models.mvsplat.model import correlation, cuda_costs  # noqa: PLC0415
 
     torch.manual_seed(25)
-    feat = torch.randn(views, 37, 9, 13, device="cuda", dtype=torch.float16)
+    feat = torch.randn(views, channels, 9, 13, device="cuda", dtype=torch.float16)
     intrinsics = torch.eye(3, device="cuda").repeat(views, 1, 1)
     intrinsics[:, 0, 0] = 10.5
     intrinsics[:, 1, 1] = 8.75
     camera = torch.eye(4, device="cuda").repeat(views, 1, 1)
     camera[:, 0, 3] = torch.arange(views, device="cuda") * 0.17
     disp = torch.linspace(0.05, 2.3, 15, device="cuda").expand(views, -1)
+    want = correlation(feat, intrinsics, camera, disp, dtype=torch.float32)
     with torch.autocast("cuda", dtype=torch.float16):
-        expected = correlation(feat, intrinsics, camera, disp, dtype=torch.float16)
-        actual = correlation(feat, intrinsics, camera, disp, dtype=torch.float16, fused=cuda_accumulate)
+        got = cuda_costs(feat, intrinsics, camera, disp)
+    torch.testing.assert_close(got, want, rtol=2e-5, atol=5e-6)
+    # The portable maps keep the camera grid in the autocast precision.
+    with torch.autocast("cuda", dtype=torch.float16):
         scalar = correlation(feat, intrinsics, camera, disp, dtype=torch.float16, scalar_maps=True)
-    torch.testing.assert_close(actual, expected, rtol=2e-5, atol=5e-6)
-    # The alternative uses fp32 dot products and interpolation. Compare it to the same projections
-    # with a float sample and multiply, keeping the camera grid in the original autocast precision.
-    with torch.autocast("cuda", dtype=torch.float16):
         fp32 = correlation(feat, intrinsics, camera, disp, dtype=torch.float32)
     torch.testing.assert_close(scalar, fp32, rtol=2e-5, atol=5e-6)
 

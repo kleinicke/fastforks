@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Literal, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 import torch
 import torch.nn.functional as F
 from torch.nn.attention import SDPBackend, sdpa_kernel
 
+from fastforks._core.patch import base_type
 from fastforks._core.tracing import in_onnx_export
 from fastforks.shared import sdpa
+from fastforks.shared.activations import linear_gelu
 
 if TYPE_CHECKING:
     from .models.depthsplat.net import mv_transformer as depth
@@ -129,6 +131,16 @@ def window_attention(  # noqa: PLR0913 - `single_head_split_window_attention`'s 
     return out
 
 
+def cross_view_attention(attn: Any, qkv: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - a UNet's `QKVAttentionLegacy`
+    """`QKVAttentionLegacy.forward` of one scene (the pixels of all views attend to each other) by `sdpa`."""
+    v, _, t = qkv.shape
+    if not attn.use_cross_view_self_attn or v != attn.n_frames:
+        return base_type(attn).forward(attn, qkv)
+    q, k, x = qkv.view(v, attn.n_heads, 3, -1, t).permute(2, 1, 0, 4, 3).flatten(2, 3)[:, None]  # [1, heads, v t, c]
+    y = F.scaled_dot_product_attention(q, k, x)
+    return y.view(attn.n_heads, v, t, -1).permute(1, 0, 3, 2).reshape(v, -1, t)
+
+
 def _cross_attention_ffn(layer: Layer, source: torch.Tensor, target: torch.Tensor, kw: dict) -> torch.Tensor:
     """Swin cross attention + FFN: query row `r` attends to rows `kw["rows"][r]` of `target` (the block's input)."""
     k, v = layer.k_proj(target), layer.v_proj(target)  # once per view, not once per view and neighbour
@@ -147,7 +159,7 @@ def _window_blocks(
     """
     h, w, splits = grid
     batch, length, channels = x.shape
-    heads = splits * splits
+    heads, dtype = splits * splits, _compute_dtype(x)
     n = length // heads
     offsets = torch.arange(batch, device=x.device)[:, None] * length
     keys = (rows[:, None, :] * heads + torch.arange(heads, device=x.device)[None, :, None]).flatten()
@@ -170,15 +182,18 @@ def _window_blocks(
         shift = sa.with_shift
         take, restore = indices[shift]
         z = x.reshape(-1, channels).index_select(0, take).view(batch, length, channels)
+        kv = z.to(dtype)  # once, not in every projection
         att = _attention(
-            windows(sa.q_proj(z)), windows(sa.k_proj(z)), windows(sa.v_proj(z)), mask[None] if shift else None
+            windows(sa.q_proj(kv)), windows(sa.k_proj(kv)), windows(sa.v_proj(kv)), mask[None] if shift else None
         )
         y = z + sa.norm1(sa.merge(att.reshape_as(z)))
+        query = y.to(dtype)
         msg = _attention(
-            windows(ca.q_proj(y)), neighbors(ca.k_proj(z)), neighbors(ca.v_proj(z)), cross_mask if shift else None
+            windows(ca.q_proj(query)), neighbors(ca.k_proj(kv)), neighbors(ca.v_proj(kv)), cross_mask if shift else None
         )
         msg = ca.norm1(ca.merge(msg.reshape_as(y)))
-        out = y + ca.norm2(ca.mlp(torch.cat([y, msg], dim=-1)))
+        hidden = linear_gelu(cast("torch.nn.Linear", ca.mlp[0]), torch.cat([query, msg.to(dtype)], dim=-1))
+        out = y + ca.norm2(ca.mlp[2](hidden))
         x = out.reshape(-1, channels).index_select(0, restore).view_as(x)
     return x
 
