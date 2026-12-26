@@ -16,8 +16,9 @@ from torch import nn
 
 from fastforks._core.patch import override
 from fastforks.kernels import stereo_ops
+from fastforks.shared.fasternet import MLPBlock
 
-from .net.aggregation_fasternet import AttentionModule
+from .net.aggregation_fasternet import AttentionModule, FasterNetBlock
 
 if TYPE_CHECKING:
     from fastforks._core.kernels import CubinModule
@@ -56,6 +57,24 @@ def _attention_forward(self: Patched, cost: torch.Tensor, x: torch.Tensor) -> to
         t = stereo_ops.dw_line(k, attn, wa, ba, aa)
         s = stereo_ops.dw_line(k, t, wb, bb, ab, res=attn if s is None else s, out=s)
     return self.conv3(s) * cost
+
+
+def _block_forward(self: Patched, x: torch.Tensor) -> torch.Tensor:
+    """FasterNet block: the partial conv writes into the mixed map, the last 1x1 conv adds the shortcut."""
+    from fastforks.shared.cnn_kernels import conv_ep  # noqa: PLC0415 - optional kernel dependency, as in model.py
+
+    x = x.half().contiguous(memory_format=stereo_ops.CL)
+    conv, y = self.spatial_mixing.partial_conv3, torch.empty_like(x)
+    c = conv.out_channels
+    if c % 8:
+        y[:, :c] = conv(x[:, :c])
+    else:
+        conv_ep(conv, x[:, :c], out=y[:, :c])
+    y[:, c:] = x[:, c:]
+    *layers, last = self.mlp
+    for layer in layers:
+        y = layer(y)
+    return conv_ep(last, y, r=x)
 
 
 class _ReplicatePad(nn.Module):
@@ -162,6 +181,8 @@ def prepare(net: torch.nn.Module, device: torch.device) -> CubinModule:
             ):
                 setattr(parent, name, _GlobalMax())
     for mod in net.modules():
+        if isinstance(mod, FasterNetBlock | MLPBlock):
+            override(mod, _block_forward)
         if not isinstance(mod, AttentionModule):
             continue
         m: Patched = mod  # carries our attributes and a replaced forward

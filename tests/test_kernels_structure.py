@@ -293,7 +293,7 @@ EXPECTED: dict[str, tuple[int, int, dict[str, int]]] = {
             "ResidualBlock.forward": 14,
         },
     ),
-    "las2-s@1": (  # AttentionModule + Conv2d overrides of the kernel round (10-29)
+    "las2-s@1": (  # AttentionModule + Conv2d overrides of the kernel round (10-29), FasterNet blocks (12-26)
         370,
         78,
         {
@@ -302,7 +302,9 @@ EXPECTED: dict[str, tuple[int, int, dict[str, int]]] = {
             "Conv2d.forward": 105,
             "ConvTranspose2d._deconv": 7,
             "ConvTranspose2d.forward": 7,
+            "FasterNetBlock.forward": 9,
             "InstanceNorm2d.forward": 3,
+            "MLPBlock.forward": 13,
         },
     ),
     # SD2 kernels networks drop their prompt and timestep projections once the constants are computed (5caeed3ad).
