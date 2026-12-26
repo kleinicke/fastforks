@@ -34,15 +34,11 @@ OPTIONAL = {
     "torchvision": {  # R-CNN ops and lazily constructed optional library networks
         "detection/_ops.py",
         "shared/libnet/_torch.py",
-        "shared/rfdetr/net/utilities/box_ops.py",
-        "shared/rfdetr/net/utilities/tensors.py",
     },
     "transformers": {  # optional libraries imported only when constructing their networks
         "vision_language/models/florence2/model.py",
         "vision_language/models/florence2/decoder.py",
         "shared/seginfer/__init__.py",
-        "shared/rfdetr/net/models/backbone/dinov2.py",
-        "shared/rfdetr/net/models/backbone/dinov2_with_windowed_attn.py",
     },
     # a dependency of transformers: the SigLIP 2 tokenizer.json
     "tokenizers": {"retrieval/models/image_text/common.py"},
@@ -291,7 +287,7 @@ def _task_model_imports(modules: set[str]) -> set[str]:
 def test_task_model_boundary_includes_all_tasks_but_not_shared_vendor_models():
     forbidden = {f"fastforks.{task}.models.family.model" for task in registry.TASKS}
     forbidden |= {"fastforks.pose.models"}
-    allowed = {"fastforks.shared.rfdetr.net.models.lwdetr", "fastforks.pose.models_extra", "torchvision.models"}
+    allowed = {"fastforks.shared.vendor.net.models.network", "fastforks.pose.models_extra", "torchvision.models"}
     assert _task_model_imports(forbidden | allowed) == forbidden
 
 

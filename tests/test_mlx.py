@@ -1438,25 +1438,27 @@ def test_mlx_trilinear_argmax_matches_torch():
 
 @pytest.mark.mlx
 def test_mlx_rfdetr_keypoint_matches_torch():
-    """`shared.rfdetr.mlx_net.MlxRFDETR` with the keypoint branch against the PyTorch LWDETR (random weights, fp32)."""
+    """`shared.rfdetr.mlx_net.MlxRFDETR` with the keypoint branch against the PyTorch network (random weights, fp32)."""
     if not pytest.importorskip("mlx.core").metal.is_available():
         pytest.skip("needs Apple Metal")
-    pytest.importorskip("transformers")
     from fastforks.pose.models.rfdetr_keypoint import model as kp  # noqa: PLC0415
     from fastforks.shared.rfdetr import mlx_net  # noqa: PLC0415 - optional (the mlx extra)
+    from fastforks.shared.rfdetr.build import network  # noqa: PLC0415
 
     _, v = registry.resolve("pose", "rf-detr-keypoint-preview")
     params = core_model.make_params(kp.Params, core_model.model_card("pose", v.id), v, {})
     torch.manual_seed(0)
-    net = kp.network(params).eval()
+    net = network(params)
+    for name in ("cls_token", "position_embeddings"):
+        torch.nn.init.normal_(getattr(net.backbone[0].encoder.encoder.embeddings, name))
     mnet = mlx_net.MlxRFDETR(net, "float32", kp.MEAN, kp.STD)
     r = params.resolution
     image = torch.rand(1, 3, r, r, generator=torch.Generator().manual_seed(1))
     mean, std = torch.tensor(kp.MEAN).view(1, 3, 1, 1), torch.tensor(kp.STD).view(1, 3, 1, 1)
     with torch.no_grad():
-        want = net((image - mean) / std)
+        want = dict(zip(kp.RAW, net((image - mean) / std), strict=True))
     got = mnet(image)
-    for k in ("pred_logits", "pred_boxes", "pred_keypoints"):
+    for k in kp.RAW:
         assert got[k].shape == want[k].shape, k
         torch.testing.assert_close(got[k], want[k].float(), atol=2e-3, rtol=2e-3, msg=k)
 

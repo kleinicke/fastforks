@@ -41,7 +41,7 @@ family). For the commercial-only pack link `integrations/comfyui-commercial` ins
 `integrations/comfyui` next to it). Installing the repository URL with ComfyUI-Manager's "Install via Git URL" clones
 the root, which is not a node pack.
 
-Some models need transformers >= 5.19: RF-DETR, Grounding DINO, OWLv2, LW-DETR, CLIPSeg, EoMT, Mask2Former, OneFormer,
+Some models need transformers >= 5.19: Grounding DINO, OWLv2, LW-DETR, CLIPSeg, EoMT, Mask2Former, OneFormer,
 SegFormer (also Parse clothes / face), Florence-2 and Text query. The packs do not install it, because it upgrades
 transformers for every node pack of that ComfyUI. A node whose model needs it says so before it runs. To install it, run
 this with ComfyUI's Python and restart ComfyUI (ComfyUI portable: `python_embeded\python.exe -m pip ...`):

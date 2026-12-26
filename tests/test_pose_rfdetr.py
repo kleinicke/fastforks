@@ -6,13 +6,12 @@ import pytest
 import torch
 
 from fastforks.pose.models.rfdetr_keypoint.model import Portable
-from fastforks.shared.rfdetr.net.models.postprocess import PostProcess
+from fastforks.shared.rfdetr.net import log_mean_trace
 
 
 def _runner(monkeypatch, threshold):
     runner = object.__new__(Portable)
-    runner.ctx = SimpleNamespace(params=SimpleNamespace(score_threshold=threshold))
-    runner.postprocess = PostProcess(num_select=2, num_keypoints_per_class=[0, 17], trace_alpha=0.2)
+    runner.ctx = SimpleNamespace(params=SimpleNamespace(score_threshold=threshold, num_select=2, num_keypoints=17))
     # One background and one person query. Unit precision gives covariance trace 2.
     points = torch.zeros(1, 2, 34, 7)
     points[..., 0] = 0.25
@@ -47,11 +46,10 @@ def test_threshold_applies_after_uncertainty_fusion_and_keeps_empty_shapes(monke
     assert got["scores"].shape == (0,)
 
 
-def test_uncertainty_fusion_promotes_half_and_handles_sharp_precision():
-    points = torch.zeros(2, 17, 7, dtype=torch.float16)
+def test_uncertainty_fusion_handles_sharp_precision():
+    points = torch.zeros(2, 17, 7)
     points[1, :, 4] = points[1, :, 6] = 20
-    got = PostProcess._keypoint_log_mean_trace(points)
-    assert got.dtype == torch.float32
+    got = log_mean_trace(points)
     torch.testing.assert_close(got, torch.tensor([2.0, 2.0]).log() - torch.tensor([0.0, 40.0]))
 
 
@@ -86,59 +84,13 @@ def test_graph_replay_reuses_fixed_network_shape_and_preserves_outputs():
     assert not runner.graphs.graphs
 
 
-def test_fused_paths_do_not_bypass_class_level_overrides():
-    from fastforks._core.patch import override  # noqa: PLC0415 - targeted override guard
-    from fastforks.shared.rfdetr.net.models.transformer import (  # noqa: PLC0415 - optional network internals
-        _module_call_is_plain,
-    )
-
-    module = torch.nn.Linear(2, 2)
-    assert _module_call_is_plain(module)
-
-    def replaced(_module, value):
-        return value + 1
-
-    override(module, replaced)
-    assert not _module_call_is_plain(module)
-
-
-def test_export_adapter_does_not_keep_network_alive():
-    import weakref  # noqa: PLC0415 - lifetime regression
-
-    from fastforks.shared.rfdetr.kernels import prepare_graph  # noqa: PLC0415 - adapter-only, no CUDA load
-
-    class Network(torch.nn.Module):
-        def __init__(self):
-            super().__init__()
-            self.transformer = SimpleNamespace(enable_cuda_graph_capture=lambda: None)
-            self._export = False  # the upstream LWDETR flag export_path() checks (export once)
-
-        def forward(self, value):
-            return value
-
-        def forward_export(self, value):
-            return value + 1
-
-        def export(self):
-            self._export = True
-            self._forward_origin = self.forward
-            self.forward = self.forward_export
-
-    net = Network()
-    prepare_graph(net)
-    assert net(torch.tensor(1)).item() == 2
-    ref = weakref.ref(net)
-    del net
-    assert ref() is None  # no cyclic garbage collection needed to free the network
-
-
 @pytest.mark.parametrize("threshold", [0.0, 0.5, 1.0])
 def test_person_slot_decoder_matches_upstream(monkeypatch, threshold) -> None:
     from fastforks.pose.models.rfdetr_keypoint.model import Kernels  # noqa: PLC0415
 
     portable = _runner(monkeypatch, threshold)
     fused = object.__new__(Kernels)
-    fused.ctx, fused.postprocess = portable.ctx, portable.postprocess
+    fused.ctx = portable.ctx
     generator = torch.Generator().manual_seed(27)
     points = torch.randn(1, 13, 34, 7, generator=generator).half()
     logits = torch.randn(1, 13, 2, generator=generator).half()
