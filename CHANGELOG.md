@@ -63,6 +63,7 @@
 - RTMW-l / RTMW-x 384: keypoint scores are now on the scale of the other pose models (divided by 10), so the usual threshold of 0.3 works.
 - SAM 3D Body: groups of people run up to 1.4x faster and a single distant person 2x: the hand network skips hands that are too small to be used. GEM-X: 15 % faster with less memory (an own kernel fits the body rotations).
 - The portable 3D body models (GEM-X, NLF, SAM 3D Body) run in float16 by default on NVIDIA GPUs: 1.2x to 3.6x faster with about half the memory. `dtype="float32"` gives the old behaviour. NLF takes `intrinsics=`.
+- `sam-3d-body-dinov3-h`, `gem-x-body` and `nlf-l` run the people of several images or video frames in one network call. 8 images with one person each on an RTX 5060 Ti: 822 -> 660 ms (0.4 GB more memory), 162 -> 65 ms and 48 -> 24 ms.
 - MediaPipe face and hand landmarks: 3x faster on pictures with six or more faces, a little faster otherwise.
 - New: `iter_video` and `iter_concept_video` give the masks of a video frame by frame. `iter_video` also takes a camera or any iterator of images, and its memory does not grow with the length.
 - MediaPipe face landmarks come with their depth (`keypoint_depths`), and `load("mediapipe-face-landmarker", blendshapes=True)` adds 52 expression scores per face (`result.blendshapes`, names in `result.blendshape_names`) for 1 ms more. Both equal MediaPipe's own.

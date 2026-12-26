@@ -389,7 +389,7 @@ CPU, float32: max |diff| <= 0.004 vs the original. GPU, float16 (the default), p
 
 ### Limitations
 
-- Body Pose only (one image at a time): GEM-X's video motion model and its separate hand model are not ported.
+- Body Pose only (every image for itself): GEM-X's video motion model and its separate hand model are not ported.
 - Without `intrinsics=` the focal length is the image's longer side in pixels and the principal point the image centre (upstream's default). With `intrinsics=`, the crop condition and the body's depth use fx, the projection the whole matrix; the network was trained on square pixels.
 - The network predicts no confidence: keypoint_scores and scores are 1.
 - The finger joints come from the body crop; expect them to be rough on small hands.

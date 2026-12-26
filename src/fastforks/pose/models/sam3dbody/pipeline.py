@@ -21,6 +21,7 @@ reference's wrist distance of one hand is divided by the other hand's crop size;
 from __future__ import annotations
 
 import functools
+import itertools
 import math
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -117,17 +118,21 @@ def rays(intrinsics: torch.Tensor, where: Region) -> tuple[torch.Tensor, torch.T
 
 
 def mirrored_camera(intrinsics: torch.Tensor, width: int) -> torch.Tensor:
-    """The camera `[3, 3]` of the mirrored image (x -> W - x): cx -> W - cx, the skew negated."""
+    """The cameras `[..., 3, 3]` of the mirrored image (x -> W - x): cx -> W - cx, the skew negated."""
     flipped = intrinsics.clone()
-    flipped[0, 1] = -intrinsics[0, 1]
-    flipped[0, 2] = width - intrinsics[0, 2]
+    flipped[..., 0, 1] = -intrinsics[..., 0, 1]
+    flipped[..., 0, 2] = width - intrinsics[..., 0, 2]
     return flipped
 
 
 def pixels(points: torch.Tensor, intrinsics: torch.Tensor) -> torch.Tensor:
-    """Pixels `[..., 2]` of camera-frame points `[..., 3]` through the camera `[3, 3]`: `K p / z` as products."""
-    xy = points[..., :2] * intrinsics.diagonal()[:2] + points[..., 2:] * intrinsics[:2, 2]
-    xy[..., 0] += points[..., 1] * intrinsics[0, 1]  # skew
+    """Pixels `[..., N, 2]` of camera-frame points `[..., N, 3]`: `K p / z` as products.
+
+    `intrinsics`: one camera `[3, 3]` or one per person `[P, 3, 3]`.
+    """
+    k = intrinsics[..., None, :, :]
+    xy = points[..., :2] * k.diagonal(dim1=-2, dim2=-1)[..., :2] + points[..., 2:] * k[..., :2, 2]
+    xy[..., 0] += points[..., 1] * k[..., 0, 1]  # skew
     return xy / points[..., 2:]
 
 
@@ -159,9 +164,17 @@ class Estimator:
         grid = tokens.transpose(1, 2).reshape(tokens.shape[0], -1, GRID, GRID)
         return grid + self.net.prompt_encoder.mask(None, grid.shape[0])
 
-    def features(self, image: torch.Tensor, where: Region) -> torch.Tensor:
-        """`embed` of the crops of `image`."""
-        pixels = crop(image, where.centre, where.side[:, None].expand(-1, 2), SIZE, SIZE)
+    def features(
+        self, images: torch.Tensor, where: Region, counts: list[int], *, mirrored: bool = False
+    ) -> torch.Tensor:
+        """`embed` of the crops of `images` (`mirrored`: left to right), `counts` of them from each."""
+        parts = zip(images.split(1), where.centre.split(counts), where.side.split(counts), strict=True)
+        cut = [
+            crop(image.flip(-1) if mirrored else image, centre, side[:, None].expand(-1, 2), SIZE, SIZE)
+            for image, centre, side in parts
+            if len(side)
+        ]
+        pixels = torch.cat(cut) if len(cut) > 1 else cut[0]
         x = (pixels / 255 - self.mean) / self.std
         return torch.cat([self.embed(chunk) for chunk in x.split(CHUNK)])
 
@@ -174,10 +187,12 @@ class Estimator:
         previous: torch.Tensor | None = None,
         *,
         hand: bool = False,
+        usable: torch.Tensor | None = None,
     ) -> dict[str, torch.Tensor]:
         """One decoder pass: the final read-out (parameters, posed keypoints, camera) and `hand_box` `[P, 2, 4]`.
 
-        Without `keypoints` the prompt is the reference's dummy (a single invalid point).
+        Without `keypoints` the prompt is the reference's dummy (a single invalid point). `usable` `[P, K]`: a prompt
+        that is False is as if it were not passed (needs `previous`).
         """
         p = embeddings.shape[0]
         if keypoints is None:
@@ -185,7 +200,7 @@ class Estimator:
             keypoints[..., 2] = INVALID
         view, condition = rays(intrinsics, where)
         inputs = (embeddings, view, condition, keypoints, intrinsics.expand(p, 3, 3), *where)
-        inputs += () if previous is None else (previous,)
+        inputs += tuple(t for t in (previous, usable) if t is not None)
         if self.graphs is not None:
             out = self.graphs[hand].run(tuple(t.shape for t in inputs), *inputs)
             if out is not None:
@@ -209,6 +224,7 @@ class Estimator:
         side: torch.Tensor,
         affine: torch.Tensor,
         previous: torch.Tensor | None = None,
+        usable: torch.Tensor | None = None,
         *,
         hand: bool,
     ) -> dict[str, torch.Tensor]:
@@ -235,26 +251,36 @@ class Estimator:
             )
             return {**parts, **posed, **seen, "camera": cam}
 
-        tokens, out = net.decode(embeddings, view, condition, keypoints, predict, previous, hand=hand)
+        tokens, out = net.decode(embeddings, view, condition, keypoints, predict, previous, usable, hand=hand)
         out["hand_box"] = net.bbox_embed(tokens).sigmoid()
         return out
 
     def __call__(
-        self, image: torch.Tensor, boxes: torch.Tensor, intrinsics: torch.Tensor | None = None
+        self,
+        images: torch.Tensor,
+        boxes: torch.Tensor,
+        intrinsics: torch.Tensor | None = None,
+        counts: list[int] | None = None,
     ) -> dict[str, torch.Tensor]:
-        """Everything about the people in `boxes` `[P, 4]` of one image `[1, 3, H, W]` (RGB in `[0, 1]`).
+        """Everything about the people in `boxes` `[P, 4]` of the images `[B, 3, H, W]` (RGB in `[0, 1]`).
 
-        `intrinsics` `[3, 3]` float32 pixels is the camera; `None`: the default one (module docstring).
+        `counts`: the people of each image, in box order (default: one image). `intrinsics` `[3, 3]` or `[B, 3, 3]`
+        float32 pixels are the cameras; `None`: the default one (module docstring).
         """
-        height, width = image.shape[-2:]
+        people = boxes.shape[0]
+        counts = counts or [people]
+        height, width = images.shape[-2:]
         if intrinsics is None:
             focal = math.hypot(height, width)
             intrinsics = boxes.new_tensor(((focal, 0.0, width / 2), (0.0, focal, height / 2), (0.0, 0.0, 1.0)))
             flipped = intrinsics  # centred: its own mirror image
         else:
+            if intrinsics.dim() == 3 and len(counts) > 1:  # noqa: PLR2004 - a camera per image: one per person
+                intrinsics = torch.cat([k.expand(n, 3, 3) for k, n in zip(intrinsics, counts, strict=True)])
             flipped = mirrored_camera(intrinsics, width)
+        intrinsics, flipped = intrinsics.expand(people, 3, 3), flipped.expand(people, 3, 3)
         where = region(boxes, BODY_PADDING)
-        embeddings = self.features(image, where)
+        embeddings = self.features(images, where, counts)
         first = self.decode(embeddings, where, intrinsics)
 
         # the hand boxes of the first pass, as squares in the image
@@ -269,7 +295,7 @@ class Estimator:
         sides = torch.stack((left_at.side, right_at.side), 1)
         accepted = sides > HAND_PIXELS
         wrists = first["keypoints_2d"][:, [LEFT_WRIST, RIGHT_WRIST]]
-        hands = self._hands(image, left_at, right_at, (flipped, intrinsics), self._rows(accepted))
+        hands = self._hands(images, counts, left_at, right_at, (flipped, intrinsics), self._rows(accepted))
         left_centre = torch.stack((width - left_at.centre[:, 0] - 1, left_at.centre[:, 1]), 1)
         wrist_before = self._local_wrists(first["body_pose"])
         if hands is not None:
@@ -283,7 +309,7 @@ class Estimator:
             distance = (wrists - body_wrists).norm(dim=-1) / sides.flip(1)  # crossed, as the reference
             accepted &= distance < WRIST_DISTANCE
 
-        out = self._prompted(embeddings, where, intrinsics, first, wrists, accepted)
+        out = self._prompted(embeddings, where, intrinsics, first, wrists, accepted, counts)
         if hands is not None:
             self._merge(out, *hands, wrist_before, accepted)
 
@@ -316,9 +342,10 @@ class Estimator:
         """The people whose hand crops are read: at least one is `large` `[P, left / right]` enough to be used."""
         return large.any(1).nonzero()[:, 0]
 
-    def _hands(
+    def _hands(  # noqa: PLR0913, PLR0917 - the images and both sides' crops
         self,
-        image: torch.Tensor,
+        images: torch.Tensor,
+        counts: list[int],
         left: Region,
         right: Region,
         cameras: tuple[torch.Tensor, torch.Tensor],
@@ -326,7 +353,8 @@ class Estimator:
     ) -> tuple[dict[str, torch.Tensor], dict[str, torch.Tensor]] | None:
         """The hand decoder's left and right hands of the people `rows`, both sides as one batch (None: no rows).
 
-        `left` is in the mirrored image, `cameras` are the mirrored and the plain one. The other people's rows are 0.
+        `left` is in the mirrored image, `cameras` `[P, 3, 3]` are the mirrored and the plain ones. The other people's
+        rows are 0.
         Both hands of a person or none: `_merge` averages the shape and scale of the two.
         """
         n, people = rows.shape[0], left.side.shape[0]
@@ -334,9 +362,16 @@ class Estimator:
             return None
         if n < people:
             left, right = (Region(*(t[rows] for t in at)) for at in (left, right))
+            cameras = (cameras[0][rows], cameras[1][rows])
+            if len(counts) == 1:
+                counts = [n]
+            else:
+                read = set(rows.tolist())
+                ends = itertools.accumulate(counts)
+                counts = [len(read.intersection(range(e - c, e))) for c, e in zip(counts, ends, strict=True)]
         both = Region(*(torch.cat(pair) for pair in zip(left, right, strict=True)))
-        embeddings = torch.cat((self.features(image.flip(-1), left), self.features(image, right)))
-        out = self.decode(embeddings, both, torch.stack(cameras).repeat_interleave(n, 0), hand=True)
+        found = (self.features(images, left, counts, mirrored=True), self.features(images, right, counts))
+        out = self.decode(torch.cat(found), both, torch.cat(cameras), hand=True)
         if n < people:
             index = torch.cat((rows, rows + people))
             out = {k: v.new_zeros(2 * people, *v.shape[1:]).index_copy_(0, index, v) for k, v in out.items()}
@@ -385,8 +420,13 @@ class Estimator:
         first: dict[str, torch.Tensor],
         wrists: torch.Tensor,
         accepted: torch.Tensor,
+        counts: list[int],
     ) -> dict[str, torch.Tensor]:
-        """The body decoder again, prompted with the accepted hands' wrists and elbows (right, left, right, left)."""
+        """The body decoder again, prompted with the accepted hands' wrists and elbows (right, left, right, left).
+
+        As the reference: the people of an image keep four prompts each, unusable ones become the dummy; a person alone
+        in an image has only the usable ones, and without any keeps the first pass.
+        """
         elbows = first["keypoints_2d"][:, list(ELBOWS)]
         points = torch.stack((wrists[:, 1], wrists[:, 0], elbows[:, 1], elbows[:, 0]), 1)  # [P, 4, 2]
         points = torch.cat((points, torch.ones_like(points[..., :1])), -1) @ where.affine.transpose(1, 2)
@@ -395,15 +435,21 @@ class Estimator:
         use = accepted[:, [1, 0, 1, 0]]
         inside = points.abs() < CROP_EDGE
         prompt = torch.cat(((points + 0.5).clamp(0, 1), labels.expand(points.shape[0], 4)[..., None]), -1)
-        if points.shape[0] > 1:  # a batch keeps four prompts a person; unusable ones become the dummy
+        previous = torch.cat([first[k] for k in ("pose_raw", "shape", "scale", "hand", "face", "camera")], 1)
+        if points.shape[0] > 1:
             dummy = prompt.new_tensor((0.0, 0.0, INVALID))
             valid = (points.abs() <= CROP_EDGE).all(-1) & use
             prompt = torch.where(valid[..., None], prompt, dummy)
+            if 1 in counts:  # people alone in their image: their unusable prompts are hidden from the other tokens
+                alone = torch.tensor([n == 1 for n in counts for _ in range(n)], device=points.device)
+                usable = (inside.all(-1) & use) | ~alone[:, None]
+                out = self.decode(embeddings, where, intrinsics, prompt, previous, usable=usable)
+                keep = usable.any(1)
+                return {k: torch.where(keep.view(-1, *[1] * (v.dim() - 1)), v, first[k]) for k, v in out.items()}
         else:
             prompt = prompt[:, inside.all(-1)[0] & use[0]]
             if not prompt.shape[1]:
                 return first
-        previous = torch.cat([first[k] for k in ("pose_raw", "shape", "scale", "hand", "face", "camera")], 1)
         return self.decode(embeddings, where, intrinsics, prompt, previous)
 
     def _merge(

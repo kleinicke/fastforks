@@ -139,8 +139,13 @@ class Runner(core.Runner):
     batch = 1
     needs_boxes: ClassVar[bool] = True
     """Top-down: the call needs one box per person (one-stage families find the people themselves)."""
+    group: ClassVar[int] = PEOPLE
+    """People of several images the core gathers into one `estimate_batch` call (one image is never split)."""
     takes_intrinsics: ClassVar[bool] = False
-    """`__call__` also takes `intrinsics` `[3, 3]` (float32 pixels, on `ctx.device`): the image's camera."""
+    """`__call__` also takes `intrinsics` `[3, 3]` (float32 pixels, on `ctx.device`): the image's camera.
+
+    With `batch` other than 1, `estimate_batch` takes `[B, 3, 3]`, one per image.
+    """
     extra_shapes: Mapping[str, tuple[int, ...]] = MappingProxyType({})
     """Per-person shape of every output of `__call__` besides the keypoint ones, `[P, *shape]`."""
 

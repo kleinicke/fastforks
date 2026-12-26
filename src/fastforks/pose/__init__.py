@@ -29,13 +29,15 @@ depth and, loaded with `blendshapes=True`, 52 expression scores (`FaceMeshResult
 
 The 3D body models (experimental) take person boxes too. `sam-3d-body-dinov3-h` and `gem-x-body` return a body mesh,
 joints and the body model's parameters; `nlf-l` returns the 24 SMPL joints in 2D and in metres with the expected error
-of each (non-commercial weights: set `FASTFORKS_NONCOMMERCIAL=1`).
+of each (non-commercial weights: set `FASTFORKS_NONCOMMERCIAL=1`). They run the people of a batch of images or video
+frames together too: 8 images with one person each, RTX 5060 Ti, `sam-3d-body-dinov3-h` 822 -> 660 ms, `gem-x-body`
+162 -> 65 ms, `nlf-l` 48 -> 24 ms; `sam-3d-body-dinov3-h` takes 0.4 GB more memory for it.
 """
 
 from fastforks.pose._api import (
+    FaceMeshResult,
     HandPoseResult,
     MHRPoseResult,
-    FaceMeshResult,
     Pose3DResult,
     PoseMeshResult,
     PoseModel,
@@ -52,9 +54,9 @@ from fastforks.pose.video import PoseVideo, openpose_people, track_poses
 
 __all__ = [
     "Anonymized",
+    "FaceMeshResult",
     "HandPoseResult",
     "MHRPoseResult",
-    "FaceMeshResult",
     "Pose3DResult",
     "PoseMeshResult",
     "PoseModel",

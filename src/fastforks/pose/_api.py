@@ -21,7 +21,7 @@ from fastforks._core.lazy import lazy
 from fastforks._core.model import Backend
 from fastforks._core.tasks import spec
 from fastforks._core.upload import to_device
-from fastforks.pose._runner import PEOPLE, MeshRunner, TopDown
+from fastforks.pose._runner import MeshRunner, TopDown
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -453,7 +453,7 @@ class PoseModel(core.Model):
         batch = is_batch(image)
         per_image = self._boxes(boxes, x, batch=batch)
         cams = self._intrinsics(intrinsics, x.shape[0])
-        if self._runner.batch == 1 or x.shape[0] == 1 or cams is not None:
+        if self._runner.batch == 1 or x.shape[0] == 1:
             outs = [
                 self._raw(x[i : i + 1], b, intrinsics=None if cams is None else cams[i])
                 for i, b in enumerate(per_image)
@@ -461,7 +461,7 @@ class PoseModel(core.Model):
         elif not self.needs_boxes:
             outs = self._raw_images(x)
         else:
-            outs = self._raw_batch(x, per_image)
+            outs = self._raw_batch(x, per_image, cams)
         results = [self._result(out, b) for out, b in zip(outs, per_image, strict=True)]
         return results if batch else results[0]
 
@@ -540,17 +540,19 @@ class PoseModel(core.Model):
         with self._session():
             return [out for part in self._steps(run, x.shape, self._runner.batch) for out in part]
 
-    def _raw_batch(self, x: torch.Tensor, boxes: list[torch.Tensor | None]) -> list[dict[str, torch.Tensor]]:
-        """A `TopDown` runner on a batch: the images with people in groups of up to `PEOPLE` boxes, one call each."""
+    def _raw_batch(
+        self, x: torch.Tensor, boxes: list[torch.Tensor | None], cams: torch.Tensor | None = None
+    ) -> list[dict[str, torch.Tensor]]:
+        """A top-down runner on a batch: the images with people in groups of up to its `group` boxes, one call each."""
         outs: list[dict[str, torch.Tensor]] = [{} for _ in boxes]
         groups: list[list[int]] = []
-        total = PEOPLE
+        total = limit = self._runner.group
         for i, b in enumerate(boxes):
             assert b is not None  # noqa: S101 - top-down: `_boxes` gave one tensor per image
             if not b.shape[0]:
                 outs[i] = self._empty(x)
                 continue
-            if total + b.shape[0] > PEOPLE:
+            if total + b.shape[0] > limit:
                 groups.append([])
                 total = 0
             groups[-1].append(i)
@@ -558,13 +560,14 @@ class PoseModel(core.Model):
         for g in groups:
             with self._session():
                 selected = [cast("torch.Tensor", boxes[i]) for i in g]
+                camera = {} if cams is None else {"intrinsics": cams[g]}  # `takes_intrinsics` runners only
                 if g[-1] - g[0] + 1 == len(g):
-                    got = self._runner.estimate_batch(x[g[0] : g[-1] + 1], selected)
+                    got = self._runner.estimate_batch(x[g[0] : g[-1] + 1], selected, **camera)
                 elif isinstance(self._runner, TopDown) and not self._arrays and not hasattr(self._runner, "_ff_eager"):
                     # Crop original frames directly. A compiled runner would specialize on each index list.
                     got = self._runner.estimate_batch(x, selected, indices=g)
                 else:
-                    got = self._runner.estimate_batch(x[g], selected)
+                    got = self._runner.estimate_batch(x[g], selected, **camera)
             for i, out in zip(g, got, strict=True):
                 outs[i] = out
         return outs

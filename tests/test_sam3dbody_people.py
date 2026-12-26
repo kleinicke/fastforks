@@ -15,7 +15,7 @@ import torch.nn.functional as F
 
 from fastforks import pose
 from fastforks._core.errors import WeightsError
-from fastforks.pose.models.sam3dbody import pipeline
+from fastforks.pose.models.sam3dbody import net, pipeline
 from fastforks.pose.models.sam3dbody.params import HAND_CONT, HAND_PIXELS, LEFT_WRIST, RIGHT_WRIST
 
 REF = "sam-3d-body-dinov3-h@1"
@@ -56,16 +56,21 @@ class FakeEstimator(pipeline.Estimator):
         }
         return out | ({"vertices": out["keypoints_3d"], "joint_coords": out["keypoints_3d"]} if mesh else {})
 
-    def features(self, _image: torch.Tensor, where: pipeline.Region) -> torch.Tensor:
+    def features(self, images, where, counts, *, mirrored=False) -> torch.Tensor:  # noqa: ARG002
+        assert (len(counts), sum(counts)) == (len(images), len(where.side))
         return where.side
 
-    def decode(self, embeddings, where, intrinsics, keypoints=None, _previous=None, *, hand=False) -> dict[str, Any]:
+    def decode(  # noqa: PLR0913 - the real one's inputs
+        self, embeddings, where, intrinsics, keypoints=None, _previous=None, *, hand=False, usable=None
+    ) -> dict[str, Any]:
         n = where.side.shape[0]
         assert embeddings.shape == (n,)
         if hand:
             self.crops.append(n)
             assert intrinsics.shape == (n, 3, 3)
         body_pose = _noise(where, 133)
+        if usable is not None:
+            keypoints = keypoints * usable[..., None]
         out = {
             "body_pose": body_pose if keypoints is None else body_pose + keypoints.sum((1, 2))[:, None],
             "shape": _noise(where, 45),
@@ -111,6 +116,33 @@ def test_only_people_with_large_hands_go_through_the_hand_network(boxes, crops, 
     assert est.crops[-1] == 2 * len(boxes)
     for k, v in want.items():
         assert torch.equal(got[k], v), k
+
+
+@pytest.mark.parametrize("cameras", [False, True])
+def test_people_of_several_images_get_what_their_image_alone_gives(cameras):
+    images = torch.zeros(4, 3, 900, 1200)
+    boxes = [torch.tensor(b) for b in ([LARGE], [SMALL, LARGE], [SMALL], [LARGE, SMALL, LARGE])]
+    k = torch.eye(3).repeat(4, 1, 1) * torch.tensor([900.0, 1000.0, 1.0])[:, None]
+    k[:, 0, 2] = torch.arange(4) + 590.0
+    est = FakeEstimator()
+    got = est(images, torch.cat(boxes), k if cameras else None, [1, 2, 1, 3])
+    assert est.crops == [8]  # the four people with large hands, in one call
+    start = 0
+    for i, b in enumerate(boxes):
+        want = est(images[i : i + 1], b, k[i] if cameras else None)
+        for name, v in want.items():
+            assert torch.equal(got[name][start : start + len(b)], v), (i, name)
+        start += len(b)
+
+
+def test_an_unusable_prompt_is_as_if_it_were_not_passed():
+    torch.manual_seed(0)
+    layer = net.DecoderLayer(first=False).eval()
+    x, where = torch.rand(1, 6, net.DIM), torch.rand(1, 6, net.DIM)
+    image = torch.rand(1, 9, net.CONTEXT)
+    keep = torch.tensor([True, True, False, True, False, True])
+    got = layer(x, image, where, image, keep[None, None, None])
+    torch.testing.assert_close(got[:, keep], layer(x[:, keep], image, where[:, keep], image))
 
 
 @pytest.mark.slow
