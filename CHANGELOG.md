@@ -132,6 +132,13 @@
   to 17 % less time on images whose size changes with every call. FILM at 1080p is 4 % faster with 7 % less memory.
 - TAPNext and TAPNext++ are 6 % faster in `kernels` mode with the same outputs (24 frames, 256 queries: 257 -> 241 ms).
   MatAnyone is 9 % faster on a 1088 x 1920 image (274 -> 250 ms) and 3 % on video.
+- MatAnyone in `kernels` mode takes 27 to 39 % less time on videos (20 frames of 1088 x 1920: 1444 -> 877 ms). Videos
+  between 512 x 768 and 544 x 960 now use CUDA graphs and reserve more memory for it (604 -> 1024 MB).
+- Florence-2 in `kernels` mode writes texts and finds objects 1.6 to 3.1 times as fast with up to 30 % less memory (a
+  caption by `florence-2-large` 107 -> 38 ms): the whole beam search runs on the GPU. Rounding differs, so some texts and
+  boxes change slightly; they are as close to float32 as before.
+- Track-On2 is 15 % faster in `kernels` mode with 20 % less memory (24 frames of 480 x 854: 236 -> 200 ms), Grounding DINO
+  3 to 5 %, Cellpose-SAM 3 to 5 % with the same masks, LoFTR 3 %.
 - PatchmatchNet is 19 to 22 % faster in `kernels` mode, with 13 % less memory at 2 views.
 - HITNet is 6 % faster in `kernels` mode at 994 x 1482 (40.3 -> 37.9 ms) and 3 % at 480 x 640, with the same output;
   LiteAnyStereo V2 is 2 to 3 % faster with 3 to 13 MB less memory.

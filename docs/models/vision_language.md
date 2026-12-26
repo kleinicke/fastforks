@@ -37,7 +37,7 @@ Commercial use: yes.
 - Licence evidence: <https://huggingface.co/florence-community/Florence-2-base/blob/00921df66db728a9ceb750f5eca43e5c203a2051/README.md>
 - Training data: Florence Large-scale Dataset (FLD-5B) (Florence-2 trained on FLD-5B.)
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `cudnn_hacc`, `dw_conv`, `flash_hacc`, `fvm_conv`, `torch_ln`
+- Kernel libraries: `cudnn_hacc`, `channel_attn`, `dw_conv`, `flash_hacc`, `fvm_conv`, `pil_resample`, `torch_ln`
 - Variants: `florence-2-base`, `florence-2-base-ft`, `florence-2-large`, `florence-2-large-ft`
 - Outputs: token_ids, text, parsed
 - Input size: any H x W >= 32, padded to a multiple of 32

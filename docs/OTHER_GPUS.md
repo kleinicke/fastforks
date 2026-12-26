@@ -136,7 +136,7 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `cellpose_ops` | cellpose_sam |
 | `cfnet_volume` | cas_gwcnet, cfnet, gwcnet, psmnet |
 | `cfs` | c_foundationstereo |
-| `channel_attn` | dat, restormer |
+| `channel_attn` | dat, florence2, restormer |
 | `cotracker_corr` | cotracker |
 | `cotracker_window` | cotracker |
 | `crestereo` | crestereo |
@@ -159,7 +159,7 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `fft_layout` | lama |
 | `flash_hacc` | alltracker, any2full, anycalib, anysplat, ben2, bioclip, birefnet, boq, bridgedepth, c_foundationstereo, c_radio, cellpose_sam, clip, clipseg, coatnet, cotracker, davit, dedode, defom_stereo, deit, depth_anything_3, depth_anything_3_multiview, depth_anything_v2, depth_pro, depthfm, depthsplat, detr, dfine, dinov2, dinov2_linear, dinov2_linear_cls, dinov3, drct, edgetam, efficientvit_sam, eomt, eva02, flexglue, florence2, flowformer, flowseek, foundationstereo, gemx, gmflow, gnm_head, gnm_landmarks, grounding_dino, image_text, insid3, lightglue, lingbot_depth, lingbot_map, locotrack, loma, loopmap, lotus, lvface, lwdetr, mapanything, marigold, marigold_normals, marigold_v2, mask2former, matanyone, megaflow, megaloc, memflow, metric3d, midas, mobile_sam, moge, monster, monster_plusplus, mvsanywhere, mvsplat, neuflow_v2, nmrf, nnfoundation, nsfw_vit, omni_dc, oneformer, owlv2, parseq, perception_encoder, pi3, pi3x, pointdit, prompt_depth_anything, resplat, rfdetr, rfdetr_keypoint, romav1, romav2, rt_monster_plusplus, s2m2, sam, sam2, sam3, sam3dbody, sam_hq, sapiens, sapiens2, sapiens2_normal, sapiens2_pose, segformer, siglip, siglip2, stablenormal, swin, table_transformer, tapnext, tinyvit, tipsv2, track_on, triposr, unidepth_v2, unik3d, vggt, vggt_omega, video_depth_anything, vit, vitmatte, vitpose, vjepa2, waft, waft_stereo, wd_tagger, zoedepth |
 | `flow_upsample` | flowformer, flowseek, gmflow, memfof, recover |
-| `frame_attn` | video_depth_anything |
+| `frame_attn` | grounding_dino, loftr, track_on, video_depth_anything |
 | `fs` | c_foundationstereo, foundationstereo |
 | `fvm_conv` | aanet, alexnet, alltracker, any2full, anycalib, anysplat, ben2, bioclip, birefnet, bisenet, boq, bridgedepth, c_foundationstereo, c_radio, cas_gwcnet, cfnet, clip, clipseg, coatnet, codeformer, compact, convnext, convnext_features, convnextv2, cotracker, crestereo, dat, davit, dedode, deepforest, defom_stereo, deit, densenet, depthfm, depthsplat, detr, dfine, dinov2, dinov2_linear_cls, dinov3_convnext, dlnr, document_figure, drct, edgetam, efficientformer, efficientformerv2, efficientnet, efficientnetv2, efficientvit, efficientvit_sam, ema_vfi, eomt, eva02, fast_acvnet, fastvit, film, flexglue, florence2, flowformer, flowseek, focalnet, foundationstereo, geocalib, gfpgan, gimm_vfi, gmflow, gnm_head, gnm_landmarks, great_igev, grounding_dino, gwcnet, hat, hed, hgnetv2, hitnet, hrnet, igev_plusplus, igev_stereo, image_text, inception_v3, inspyrenet, isnet, lama, las2, lightglue, lineart, lineart_anime, lingbot_map, locotrack, loftr, loma, loopmap, lotus, lvface, lwdetr, mapanything, marigold, marigold_normals, mask2former, matanyone, megaflow, megaloc, memflow, memfof, metric3d, midas, mlsd, mmseg, mobile_sam, mobilenetv1, mobilenetv2, mobilenetv3, mobilenetv4, mocha_stereo, monster, monster_plusplus, mvsanywhere, mvsplat, nafnet, neuflow_v2, nlf, nmrf, nnfoundation, nninteractive, nsfw_vit, omni_dc, oneformer, owlv2, parseq, patchmatchnet, perception_encoder, pi3, pi3x, pidinet, pplcnet, ppocrv5, ppocrv6, psmnet, raft, raft_stereo, rcnn, realesrgan, realplksr, recover, regnet, repvit, resnet, resplat, restormer, retinaface, rfdetr, rfdetr_keypoint, rife, romav1, romav2, rt_monster_plusplus, rtdetrv2, rtmdet, rtmo, rtmpose, s2m2, sam, sam2, sam3, sam3dbody, sam_hq, sapiens, sapiens2, sapiens2_normal, sapiens2_pose, sea_raft, seedvr2, segformer, segnext, selective_igev, shufflenetv2, shvit, siglip, siglip2, span, squeezenet, stablenormal, starnet, swin, swin2sr, swinir, table_transformer, tapir, tapnext, tinyvit, tipsv2, totalsegmentator, track_on, u2net, unidepth_v2, uvdoc, vgg, vggt, vggt_omega, vit, vitmatte, vitpose, waft, waft_stereo, wd_tagger, xfeat, yolox, yunet, zipdepth, zoedepth |
 | `fvm_extra` | alexnet, bioclip, c_radio, clip, coatnet, convnextv2, davit, deit, densenet, dinov2_linear_cls, document_figure, edgetam, efficientformer, efficientformerv2, efficientnet, efficientnetv2, efficientvit, efficientvit_sam, ema_vfi, eva02, fastvit, focalnet, gnm_landmarks, hgnetv2, hrnet, inception_v3, mobile_sam, mobilenetv1, mobilenetv2, mobilenetv3, mobilenetv4, nlf, nsfw_vit, perception_encoder, pplcnet, regnet, repvit, resnet, retinaface, rtmdet, rtmo, rtmpose, segformer, shufflenetv2, shvit, siglip, siglip2, squeezenet, starnet, swin, vgg, vit, wd_tagger, yolox, yunet |
@@ -199,7 +199,7 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `omni_cg` | omni_dc |
 | `patch_fill` | any2full |
 | `patchmatchnet` | patchmatchnet |
-| `pil_resample` | parseq, table_transformer |
+| `pil_resample` | florence2, parseq, table_transformer |
 | `pinhole_fit` | anycalib, geocalib |
 | `pointdit_norm` | pointdit |
 | `pose_heatmap` | sapiens2_pose |
@@ -213,7 +213,7 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `romav2` | romav1, romav2 |
 | `rope_affine` | anysplat, depth_anything_3 (linux:sm_120), depth_anything_3_multiview (linux:sm_120), lingbot_map, megaflow, pi3, pi3x, vggt |
 | `s2m2` | s2m2 |
-| `sam3_fpn` | rfdetr, sam3 |
+| `sam3_fpn` | rfdetr, sam3, track_on |
 | `sam3_resize` | sam3 |
 | `sam3_tracker` | edgetam, sam2, sam3 |
 | `sam_ops` | sam, sam_hq, vitmatte |

@@ -533,7 +533,7 @@ Commercial use: yes.
   - `llmdet-base`: Objects365 (train, box annotations) (LLMDet (GroundingCap-1M: GoldG grounding data with LLM-generated region and image captions; Objects365 and V3Det as in MM-Grounding-DINO); the data list is from the paper and card (not re-checked against the training configs), so COCO numbers are not claimed as zero-shot; only Objects365 has a dataset id here (paper arXiv:2501.18954).)
   - `llmdet-large`: Objects365 (train, box annotations) (LLMDet (GroundingCap-1M: GoldG grounding data with LLM-generated region and image captions; Objects365 and V3Det as in MM-Grounding-DINO); the data list is from the paper and card (not re-checked against the training configs), so COCO numbers are not claimed as zero-shot; only Objects365 has a dataset id here (paper arXiv:2501.18954).)
 - Options: `score_threshold` = 0.25 (0.0 to 1.0), `max_detections` = 100 (>= 1)
-- Kernel libraries: `msda`, `torch_ln`, `fvm_seg`, `fvm_conv`, `flash_hacc`, `swin_attn`, `torch_resize`
+- Kernel libraries: `msda`, `torch_ln`, `fvm_seg`, `fvm_conv`, `flash_hacc`, `swin_attn`, `torch_resize`, `frame_attn`
 - Variants: `grounding-dino-tiny`, `grounding-dino-base`, `mm-grounding-dino-tiny`, `mm-grounding-dino-base`, `mm-grounding-dino-large`, `llmdet-tiny`, `llmdet-base`, `llmdet-large`
 - Outputs: boxes, scores, labels; label_set: `coco-80`
 - Input size: any H x W >= 32, padded to a multiple of 32

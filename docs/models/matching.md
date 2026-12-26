@@ -259,7 +259,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/zju3dv/LoFTR/blob/df7ca80f917334b94cfbe32cc2901e09a80e70a8/LICENSE ; https://huggingface.co/kornia/loftr/tree/0fb3b456cf176746709c38fa9cf80695a1c82dac
 - Training data: MegaDepth (Internet photo collections with SfM / MVS depth) (loftr-outdoor: MegaDepth. loftr-indoor: ScanNet (ScanNet terms of use: non-commercial research), README training section.)
 - Options: `long_side` = 840 (>= 0)
-- Kernel libraries: `dual_softmax`, `igev`, `cudnn_hacc`, `fvm_conv`, `torch_ln`, `torch_resize`
+- Kernel libraries: `dual_softmax`, `igev`, `cudnn_hacc`, `fvm_conv`, `torch_ln`, `torch_resize`, `frame_attn`
 - Variants: `loftr-outdoor`, `loftr-indoor`
 - Public ONNX / TensorRT export is unavailable for `loftr-outdoor` (torch.export stops at a data-dependent branch (loftr.py:190)).
 - Public TensorRT export is unavailable for `loftr-indoor` (fixed 768 x 1024 TensorRT loses 5.27 AUC@20 points in FP16 and 2.58 AUC@10 points in FP32 on ScanNet).

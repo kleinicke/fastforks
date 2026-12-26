@@ -402,7 +402,7 @@ Commercial use: yes.
 - Training data: Upstream README / paper: Track-On2 trained on Kubric MOVi-F (synthetic, 64-frame clips); Track-On-R fine-tuned on real-world videos with pseudo-labels from an ensemble of trackers (verifier). Neither has a dataset entry here yet. The frozen DINOv3 ViT-S+/16 was pretrained on LVD-1689M (not released).
 - Licence note: The DINOv3 ViT-S+/16 weights and net/dinov3.py are under the DINOv3 License (Meta: attribution and conditions apply); read it before commercial use. The Track-On code and checkpoints are MIT.
 - Options: `memory` = 72 (>= 1), `support_grid` = 20 (>= 0)
-- Kernel libraries: `fastbb`, `dpt_fused`, `vit_gemm`, `msda`, `cudnn_hacc`, `fvm_conv`, `torch_ln`, `flash_hacc`, `dw_conv`, `torch_resize`
+- Kernel libraries: `fastbb`, `dpt_fused`, `vit_gemm`, `msda`, `cudnn_hacc`, `fvm_conv`, `torch_ln`, `flash_hacc`, `dw_conv`, `torch_resize`, `frame_attn`, `sam3_fpn`
 - Variants: `track-on2`, `track-on-r`
 - Public ONNX / TensorRT export is unavailable for `track-on2`, `track-on-r` (torch.export stops at a data-dependent branch (the query start frames, model.py:117)).
 - Outputs: tracks, visibility
