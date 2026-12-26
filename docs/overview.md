@@ -750,10 +750,10 @@ Best at their speed, fastest first:
 | [`pi3x`](models/multiview.md#pi3x) | no | 0.0113 | 1389.3 (8x512x640) | 1334.1 | 545.7 | 2.5x vs original (8x512x640) | 3183 |
 | [`resplat-base-re10k`](models/multiview.md#resplat) | no | 0.0254 | 2834.0 (8x512x640) | 2418.7 | 1074.4 | 2.6x vs original (8x512x640) | 4369 |
 | [`loopmap`](models/multiview.md#loopmap) | no | 0.0052 | 2878.0 (8x512x640) | 2560.5 | 1205.2 | 2.4x vs original (8x512x640) | 2585 |
-| [`da3-base-multiview`](models/multiview.md#depth-anything-3-multi-view) | yes | – | – | – | – | – | – |
-| [`da3-giant-1.1-multiview`](models/multiview.md#depth-anything-3-multi-view) | no | – | – | – | – | – | – |
-| [`da3-large-1.1-multiview`](models/multiview.md#depth-anything-3-multi-view) | no | – | – | – | – | – | – |
-| [`da3-small-multiview`](models/multiview.md#depth-anything-3-multi-view) | yes | – | – | – | – | – | – |
+| [`da3-base-multiview`](models/multiview.md#depth-anything-3-multi-view) | yes | 0.0146 | – | – | – | – | – |
+| [`da3-giant-1.1-multiview`](models/multiview.md#depth-anything-3-multi-view) | no | 0.0071 | – | – | – | – | – |
+| [`da3-large-1.1-multiview`](models/multiview.md#depth-anything-3-multi-view) | no | 0.0114 | – | – | – | – | – |
+| [`da3-small-multiview`](models/multiview.md#depth-anything-3-multi-view) | yes | 0.0186 | – | – | – | – | – |
 | [`depthsplat-small-dl3dv`](models/multiview.md#depthsplat) | yes | 0.0304 | – | – | – | – | – |
 
 ## Flow

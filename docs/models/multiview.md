@@ -20,10 +20,10 @@ Best at their speed, fastest first:
 | model | commercial | DTU depth AbsRel ↓ | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|---|
 | [`anysplat`](#anysplat) | no | 0.0109 | 392, 2.4x | 4574, 0.58x |
-| [`da3-base-multiview`](#depth_anything_3_multiview) | yes | – | – | – |
-| [`da3-giant-1.1-multiview`](#depth_anything_3_multiview) | no | – | – | – |
-| [`da3-large-1.1-multiview`](#depth_anything_3_multiview) | no | – | – | – |
-| [`da3-small-multiview`](#depth_anything_3_multiview) | yes | – | – | – |
+| [`da3-base-multiview`](#depth_anything_3_multiview) | yes | 0.0146 | – | – |
+| [`da3-giant-1.1-multiview`](#depth_anything_3_multiview) | no | 0.0071 | – | – |
+| [`da3-large-1.1-multiview`](#depth_anything_3_multiview) | no | 0.0114 | – | – |
+| [`da3-small-multiview`](#depth_anything_3_multiview) | yes | 0.0186 | – | – |
 | [`depthsplat-small-dl3dv`](#depthsplat) | yes | 0.0304 | – | – |
 | [`depthsplat-small-re10k`](#depthsplat) | yes | 0.0292 | 71.6, 2.4x | 836, 0.11x |
 | [`lingbot-map`](#lingbot_map) | yes | 0.0304 | 490, 2.2x | 4110, 0.54x |
@@ -124,6 +124,19 @@ Speed and memory not measured for: `da3-small-multiview`, `da3-base-multiview`, 
 - Outputs: depth, confidence, intrinsics, cam_to_world; kind: `scale_invariant`
 - Input size: any H x W >= 1, resized or padded inside the model
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `da3-small-multiview` not measured yet; `da3-base-multiview` not measured yet; `da3-large-1.1-multiview` not measured yet; `da3-giant-1.1-multiview` not measured yet
+
+### Measured
+
+640x512 crops, the 7 most co-visible views as sources. Ground truth is depth rendered from the structured-light points. AbsRel / delta1 over GT pixels, after per-image median scaling unless the model takes the cameras (calibrated MVS, error in mm). PatchMatchNet, DepthSplat, MVSplat and ReSplat receive the 425-935 mm depth range. MVSAnywhere derives its range from the camera baselines. Original = the original code named under Details, same checkpoint and protocol.
+
+| variant | dataset | portable | kernels | note |
+|---|---|---|---|---|
+| `da3-small-multiview` | DTU scans 1, 9, 24, 33, 75, view 24 + 7 sources, AbsRel / delta1 % | 0.0188 / 99.65 | 0.0186 / 99.65 |  |
+| `da3-base-multiview` | DTU scans 1, 9, 24, 33, 75, view 24 + 7 sources, AbsRel / delta1 % | 0.0147 / 99.75 | 0.0146 / 99.75 |  |
+| `da3-large-1.1-multiview` | DTU scans 1, 9, 24, 33, 75, view 24 + 7 sources, AbsRel / delta1 % | 0.0114 / 99.83 | 0.0114 / 99.83 |  |
+| `da3-giant-1.1-multiview` | DTU scans 1, 9, 24, 33, 75, view 24 + 7 sources, AbsRel / delta1 % | 0.0070 / 99.78 | 0.0071 / 99.78 |  |
+
+Measured on NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 5899f3b41, 2026-12-26.
 
 ### Parity
 
