@@ -36,7 +36,7 @@ otherwise the PTX, which the driver compiles on the first load.
 | compute capability | example GPUs | `kernels` uses | tested |
 |---|---|---|---|
 | CPU | any | not available, `portable` only | yes |
-| MPS | Apple silicon | Metal kernels for the families in the table below, else `portable` | M1 Pro ([usage](usage.md#apple-silicon-mps), [speed](devices/apple-m1-pro-16gb.md)); recent Metal changes not yet rechecked |
+| MPS | Apple silicon | Metal kernels for the families in the table below, else `portable` | M1 Pro ([usage](apple.md#apple-silicon-mps), [speed](devices/apple-m1-pro-16gb.md)); recent Metal changes not yet rechecked |
 | < 7.5 | V100, GTX 10xx | not available, `portable` only | no |
 | 7.5 without tensor cores | GTX 16xx, T400 to T2000, MX450 | not available, `portable` only | no |
 | 7.5 | RTX 20xx, T4 | sm_75 | T4: 616 of 624 models pass their check, median of 34 models 1.5x faster than `portable`; RTX 20xx: no |

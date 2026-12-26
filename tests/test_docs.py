@@ -457,14 +457,14 @@ def test_plain_licence_words_match_the_cards():
 
 def test_mps_section_names_every_metal_kernel_family():
     """R2-4: the Apple silicon section lists every family whose card has `mps_kernels`."""
-    text = (ROOT / "docs" / "usage.md").read_text(encoding="utf-8")
+    text = (ROOT / "docs" / "apple.md").read_text(encoding="utf-8")
     section = text.split("## Apple silicon (MPS)", 1)[1].split("\n## ", 1)[0]
     families = {
         card.name for task in registry.TASKS for card, _ in registry.cards(task).values() if card.mps_kernel_libs
     }
     assert len(families) >= 19
     missing = sorted(f for f in families if f not in section)
-    assert not missing, f"docs/usage.md Apple silicon section does not name {missing}"
+    assert not missing, f"docs/apple.md MPS section does not name {missing}"
 
 
 def test_measured_date_span():

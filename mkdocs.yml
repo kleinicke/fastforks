@@ -16,6 +16,10 @@ plugins:
 nav:
   - Home: index.md
   - Usage: usage.md
+  - Recipes: recipes.md
+  - Servers and deployments: deployment.md
+  - Apple silicon: apple.md
+  - Windows: windows.md
   - Docker and offline: docker.md
   - ComfyUI nodes: comfyui.md
   - Export: export.md
