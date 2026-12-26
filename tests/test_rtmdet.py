@@ -97,6 +97,23 @@ def test_resize_strided_byte_batches_keep_the_two_roundings(size: tuple[int, int
 
 
 @pytest.mark.gpu
+def test_the_resize_kernel_equals_cv2_linear() -> None:
+    from fastforks.kernels import ocr_levels  # noqa: PLC0415
+
+    _cuda("cuda")
+    if torch.version.hip:
+        pytest.skip("needs the OCR resize kernel")
+    rng = np.random.default_rng(0)
+    pairs = [((64, 48), (64, 48)), ((64, 48), (32, 24)), ((64, 48), (32, 48)), ((1, 1), (7, 5))]  # same, half, one axis
+    pairs += [(tuple(rng.integers(1, 700, 2).tolist()), tuple(rng.integers(1, 641, 2).tolist())) for _ in range(20)]
+    for size, out in pairs:
+        u8 = torch.from_numpy(rng.integers(0, 256, (2, *size, 3), np.uint8)).cuda().permute(0, 3, 1, 2)  # strided
+        want = cv2_linear(u8, *out).float()
+        assert torch.equal(ocr_levels.cv2_linear(u8, *out), want), (size, out)
+        assert torch.equal(ocr_levels.cv2_linear(u8.float() / 255, *out, 255.0), want), (size, out)
+
+
+@pytest.mark.gpu
 @pytest.mark.usefixtures("graph_lifecycle")
 @pytest.mark.parametrize("ocr", [False, True], ids=["detector", "ocr"])
 @torch.inference_mode()

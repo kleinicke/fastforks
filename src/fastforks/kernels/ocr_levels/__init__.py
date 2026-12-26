@@ -319,19 +319,36 @@ def det_page(  # noqa: PLR0913 - the page, its geometry and normalisation, and t
     if channels_last and dtype != torch.float16:
         msg = f"channels-last detector pages are float16 only, not {dtype}"
         raise ValueError(msg)
-    from fastforks.detection._cv2_resize import _device_taps  # noqa: PLC0415 - the cached OpenCV taps
-
     h, w = size
-    src = bgr[0]
-    x0, x1, a0, a1 = _device_taps(src.shape[2], w, src.device, rows=False)
-    y0, y1, b0, b1 = _device_taps(src.shape[1], h, src.device, rows=True)
     if channels_last:
-        out = torch.empty(1, h, w, 3, dtype=dtype, device=src.device).permute(0, 3, 1, 2)
+        out = torch.empty(1, h, w, 3, dtype=dtype, device=bgr.device).permute(0, 3, 1, 2)
     else:
-        out = torch.empty(1, 3, h, w, dtype=dtype, device=src.device)
+        out = torch.empty(1, 3, h, w, dtype=dtype, device=bgr.device)
     k = [1.0 / 255.0 / s for s in std]
     c = [-m / s for m, s in zip(mean, std, strict=True)]
     name = "det_page_nhwc_f16" if channels_last else "det_page_f16" if dtype == torch.float16 else "det_page_f32"
-    args = (src, *src.stride(), *src.shape[1:], x0, x1, a0, a1, y0, y1, b0, b1, out, h, w, *k, *c)
-    load(src.device).launch(name, *linear(out.numel()), *args)
+    _page(name, bgr[0], out, *k, *c)
     return out
+
+
+def _page(name: str, src: torch.Tensor, out: torch.Tensor, *norm: float) -> None:
+    """Launch `name` (a `det_page` kernel) from the uint8 `[3, H, W]` `src` into `out` `[1, 3, h, w]`."""
+    from fastforks.detection._cv2_resize import _device_taps  # noqa: PLC0415 - the cached OpenCV taps
+
+    h, w = out.shape[-2:]
+    x0, x1, a0, a1 = _device_taps(src.shape[2], w, src.device, rows=False)
+    y0, y1, b0, b1 = _device_taps(src.shape[1], h, src.device, rows=True)
+    args = (src, *src.stride(), *src.shape[1:], x0, x1, a0, a1, y0, y1, b0, b1, out, h, w, *norm)
+    load(src.device).launch(name, *linear(out.numel()), *args)
+
+
+def cv2_linear(x: torch.Tensor, h: int, w: int, _scale: float = 1.0) -> torch.Tensor:
+    """`detection._cv2_resize.cv2_linear` of `[B, 3, H, W]` CUDA images, one launch each: the levels as float32.
+
+    `x` is uint8 (any strides), or float in [0, 1] (`_scale` 255, two launches more).
+    """
+    src = x if x.dtype == torch.uint8 else levels(x)
+    out = torch.empty(len(x), 3, h, w, device=x.device)
+    for i, image in enumerate(src):
+        _page("det_page_f32", image, out[i : i + 1], 1.0, 1.0, 1.0, 0.0, 0.0, 0.0)
+    return out if x.dtype == torch.uint8 else out.flip(1)  # `levels` reverses the channels
