@@ -28,10 +28,13 @@ right hand (`HandPoseResult`).
 
 The 3D body models (experimental) take person boxes too. `sam-3d-body-dinov3-h` and `gem-x-body` return a body mesh,
 joints and the body model's parameters; `nlf-l` returns the 24 SMPL joints in 2D and in metres with the expected error
-of each (non-commercial weights: set `FASTFORKS_NONCOMMERCIAL=1`).
+of each (non-commercial weights: set `FASTFORKS_NONCOMMERCIAL=1`). For faces,
+`gnm-landmarks-s` and `-l` return 729 points per face box, `gnm-head` a 3D head mesh with identity and expression
+(`GNMPoseResult`).
 """
 
 from fastforks.pose._api import (
+    GNMPoseResult,
     HandPoseResult,
     MHRPoseResult,
     Pose3DResult,
@@ -50,6 +53,7 @@ from fastforks.pose.video import PoseVideo, openpose_people, track_poses
 
 __all__ = [
     "Anonymized",
+    "GNMPoseResult",
     "HandPoseResult",
     "MHRPoseResult",
     "Pose3DResult",

@@ -223,6 +223,11 @@
 - Cut-outs have no rim of the old background any more: `result.save("cutout.png", image="photo.jpg")` and
   `result.foreground(image)` of matting results, `decontaminate=True` of the rembg drop-in, and the ComfyUI nodes Remove
   background and Video matte.
+- New models: Google GNM. `gnm-landmarks-s` and `gnm-landmarks-l` find 729 face points with an uncertainty per point,
+  `gnm-head` gives a 3D head mesh with identity, expression, pose and position in metres.
+- On a Mac without the `mlx` package, one warning gives the pip command; most models are faster through MLX.
+- ComfyUI: Depth and Video depth have a second output `raw` with the model's own values as 32-bit floats (metres for
+  metric models), to save as EXR.
 - ComfyUI: Interpolate repeats the last frame at a scene cut instead of mixing the two scenes.
 - ComfyUI: a node asks for as much memory as its model needs. For large models it was up to 11 GB too much, which threw
   the loaded diffusion model out, and a cached model asked for nothing. Video depth takes clips three times as long.

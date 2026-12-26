@@ -1,0 +1,63 @@
+schema = 2
+name = "GNM Landmarks"
+summary = "GNM Prediction's face landmark networks (Google, December 2026): 729 points on the face, eyes, teeth and ears per face box, each with its uncertainty. The points are vertices of Google's GNM head model. A large network (ViT-L/14) and a small one (33 MB)."
+tier = "experimental"
+outputs = ["keypoints", "keypoint_scores", "boxes", "scores"]
+uses = ["cuda_graphs", "depth_anything_v2", "tflite_parse"]  # fastforks.shared modules this family imports
+limitations = [
+  "Needs a box around each face, e.g. from `pose.load('retinaface-...')` or `pose.load('yunet...')`; the crop is a square 1.2 times its longer side.",
+  "Keypoint names are `vertex-<index in the GNM head mesh>`. Scores are 1 / (1 + standard deviation as a fraction of the crop side), as Google's detector uses them: they stay close to 1 and tell points apart only by their order.",
+  "Points of hidden parts (the far ear, closed eyes, teeth behind lips) are predicted too, with a lower score.",
+]
+
+[upstream]
+repo = "https://github.com/google/GNM"
+commit = "69a73d4e70c0daacdb2af9e71cc8e52260868781"
+
+[[upstream.official]]
+repo = "https://github.com/google/GNM"
+framework = "TFLite (LiteRT)"
+reason = "Google's code and exported graphs. The networks are published as TFLite files only; the port reads their weights."
+
+[licence]
+code = "Apache-2.0"
+weights = "Apache-2.0"  # model cards of google/glr-v4
+files = ["LICENSE"]
+training_data = ["unstated"]
+training_note = "see Google's model card; the data is not published"
+evidence = "https://huggingface.co/google/glr-v4 ; https://github.com/google/GNM/blob/69a73d4e70c0daacdb2af9e71cc8e52260868781/LICENSE"
+
+[io]
+input = "imagenet"  # the runner crops each box and prepares the crops itself
+
+[params]
+head = "landmarks"
+size = 448
+
+[modes.portable]
+cuda_dtype = "float16"
+mps_dtypes = ["float32"]
+
+[modes.kernels]
+kernels = ["flash_hacc", "dpt_fused"]
+
+[output]
+label_set = "gnm-729"
+
+[[papers]]
+title = "GNM: Generative aNthropometric Model"
+url = "https://github.com/google/GNM"
+date = "2026-12-17"
+venue = "GitHub"
+
+[[variants]]
+id = "gnm-landmarks-s"
+revision = 1
+params = { encoder = "conv", dim = 256, heads = 4, queries = 2, hidden = 512, layers = 3 }
+weights = [{ name = "glr_head_small.tflite", size = 33359088, sha256 = "3bc19356b095dd4973e9781c771eb0838787f7dc5c3e1544b56c7670d01cb174", url = "https://huggingface.co/google/glr-v4/resolve/e7139c988ea7c1c6f0fc481fc0a5d7198f0f217a/v4_0/tflite/glr_head_small/model.tflite" }]
+
+[[variants]]
+id = "gnm-landmarks-l"
+revision = 1
+params = { encoder = "vitl", dim = 1024, heads = 16, queries = 4, hidden = 2048, layers = 7 }
+weights = [{ name = "glr_head_large.tflite", size = 1587717808, sha256 = "78a9d416fa61f290d0c1a22be8a60626e0b6ce4befab048b8f8ba0e5039459cc", url = "https://huggingface.co/google/glr-v4/resolve/e7139c988ea7c1c6f0fc481fc0a5d7198f0f217a/v4_0/tflite/glr_head_large/model.tflite" }]

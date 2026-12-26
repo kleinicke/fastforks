@@ -36,6 +36,7 @@ else:
 
 __all__ = [
     "Backend",
+    "GNMPoseResult",
     "MHRPoseResult",
     "Pose3DResult",
     "PoseMeshResult",
@@ -81,6 +82,7 @@ SKELETONS: dict[str, tuple[tuple[int, int], ...]] = {  # limbs as keypoint index
     "lapa-106": (),
     "face-5": (),  # RetinaFace landmarks: points only
     "face-478": (),  # MediaPipe face mesh: points only
+    "gnm-729": (),  # GNM head vertices: points only
     "ap10k-17": _pairs("0-1 0-2 1-2 2-3 3-4 3-5 5-6 6-7 3-8 8-9 9-10 4-11 11-12 12-13 4-14 14-15 15-16"),
     # sapiens2 keypoints308 `skeleton_info`: the body, ankle -> toes / heel, each wrist -> its five fingers (no face)
     "goliath-308": _pairs(
@@ -240,7 +242,7 @@ class UncertainPose3DResult(Pose3DResult):
 class PoseMeshResult(Pose3DResult):
     """`Pose3DResult` of a body mesh recovery model: also a 3D mesh per person.
 
-    The body model's parameters are on the subclass of its body model (`MHRPoseResult`, `SOMAPoseResult`).
+    The body model's parameters are on its subclass (`MHRPoseResult`, `SOMAPoseResult`, `GNMPoseResult`).
 
     Attributes:
         vertices: `[P, V, 3]` mesh vertices, placed like `keypoints_3d`.
@@ -338,10 +340,39 @@ class SOMAPoseResult(PoseMeshResult):
     )
 
 
+@dataclass(frozen=True, kw_only=True)
+class GNMPoseResult(PoseMeshResult):
+    """`PoseMeshResult` of a face with the parameters of Google's GNM head model (GNM Head).
+
+    The head's own origin is the GNM model's (13 cm below the neck joint). The keypoints are 729 vertices of the mesh.
+
+    Attributes:
+        shape_params: `[P, 253]` coefficients of the head's shape.
+        expression_params: `[P, 383]` coefficients of the facial expression.
+        joint_coords: `[P, 4, 3]` neck, head, left and right eye joint, placed like `keypoints_3d`.
+        local_rotations: `[P, 4, 3, 3]` rotation of each joint relative to the one before it (the head to the neck,
+            the eyes to the head; the neck to the camera).
+    """
+
+    shape_params: torch.Tensor
+    expression_params: torch.Tensor
+    joint_coords: torch.Tensor
+    local_rotations: torch.Tensor
+
+    _per_instance: ClassVar[tuple[str, ...]] = (
+        *PoseMeshResult._per_instance,  # noqa: SLF001
+        "shape_params",
+        "expression_params",
+        "joint_coords",
+        "local_rotations",
+    )
+
+
 # the result class of a model with outputs besides the 2D keypoints, by the label set of its keypoints
 _RESULTS: dict[str, type[PoseResult]] = {
     "coco-wholebody-hand-21": HandPoseResult,
     "mhr-70": MHRPoseResult,
+    "gnm-729": GNMPoseResult,
     "smpl-24": UncertainPose3DResult,
     "soma-77": SOMAPoseResult,
 }
@@ -350,7 +381,8 @@ _RESULTS: dict[str, type[PoseResult]] = {
 class PoseModel(core.Model):
     """A loaded pose estimator. Call it with an image (or a batch) and, for top-down models, the person boxes.
 
-    3D models return `Pose3DResult`s: body mesh recovery ones `PoseMeshResult`s (`MHRPoseResult`, `SOMAPoseResult`),
+    3D models return `Pose3DResult`s: mesh recovery ones `PoseMeshResult`s (`MHRPoseResult`, `SOMAPoseResult`, for
+    heads `GNMPoseResult`),
     NLF `UncertainPose3DResult`s; the MediaPipe hand model returns `HandPoseResult`s.
 
     `module()` (portable) is the network on person crops: RGB `[B, 3, h, w]` in `[0, 1]` at the network size (e.g.
@@ -404,9 +436,10 @@ class PoseModel(core.Model):
             boxes: Top-down models: one box per person, `[P, 4]` `(x0, y0, x1, y1)` in input pixels (a tensor, array,
                 list, or a `fastforks.detection` result); a batch takes a list with one per image. `[]` (no people)
                 gives an empty result.
-            intrinsics: The camera of 3D models that place people in it (SAM 3D Body, GEM-X, NLF): `[3, 3]` pixel matrix
-                `[[fx, s, cx], [0, fy, cy], [0, 0, 1]]` (OpenCV), one for all images, or `[B, 3, 3]` one per image of
-                a batch (a list of images takes a list). `None`: the model's default camera (see its card).
+            intrinsics: The camera of 3D models that place people in it (SAM 3D Body, GEM-X, NLF, GNM Head): `[3, 3]`
+                pixel matrix `[[fx, s, cx], [0, fy, cy], [0, 0, 1]]` (OpenCV), one for all images, or `[B, 3, 3]`
+                one per image of a batch (a list of images takes a list). `None`: the model's default camera (see its
+                card).
 
         Returns:
             One `PoseResult` (the people in box order); a batch (BHWC / BCHW) gives a list with one per image.

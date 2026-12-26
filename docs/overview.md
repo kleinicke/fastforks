@@ -539,7 +539,7 @@ Best at their speed, fastest first:
 
 ## Pose
 
-54 models; size 1080x1920.
+57 models; size 1080x1920.
 
 Best at their speed, fastest first:
 
@@ -606,6 +606,9 @@ Whole body with hands and face: `dwpose-*`, `rtmw-*`; hands: `rtmpose-m-hand5`, 
 | [`gem-x-body`](models/pose.md#gem-x) | yes | – | – | 867.9 | 120.3 | 7.2x vs portable | 2222 |
 | [`sam-3d-body-dinov3-h`](models/pose.md#sam-3d-body) | yes | – | – | 891.4 | 163.1 (512x512) | 5.5x vs portable | 2194 |
 | [`sapiens2-pose-1b`](models/pose.md#sapiens2-pose) | unclear | – | – | 349.8 | 173.1 (335x500) | 2.0x vs portable | 3091 |
+| [`gnm-head`](models/pose.md#gnm-head) | yes | – | – | – | – | – | – |
+| [`gnm-landmarks-l`](models/pose.md#gnm-landmarks) | yes | – | – | – | – | – | – |
+| [`gnm-landmarks-s`](models/pose.md#gnm-landmarks) | yes | – | – | – | – | – | – |
 
 ## Features
 

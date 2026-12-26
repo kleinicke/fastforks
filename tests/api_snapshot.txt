@@ -83,6 +83,7 @@ class fastforks.ocr._scan.Code(builtins.object)
 class fastforks.ocr._scan.ScannedPage(builtins.object)
 class fastforks.ocr._tables.Table(builtins.object)
 class fastforks.ocr._tables.TableCell(builtins.object)
+class fastforks.pose._api.GNMPoseResult(fastforks.pose._api.PoseMeshResult)
 class fastforks.pose._api.HandPoseResult(fastforks.pose._api.PoseResult)
 class fastforks.pose._api.MHRPoseResult(fastforks.pose._api.PoseMeshResult)
 class fastforks.pose._api.Pose3DResult(fastforks.pose._api.PoseResult)
@@ -962,6 +963,10 @@ field fastforks.ocr._tables.TableCell.header: bool
 field fastforks.ocr._tables.TableCell.row: int
 field fastforks.ocr._tables.TableCell.rowspan: int
 field fastforks.ocr._tables.TableCell.text: str
+field fastforks.pose._api.GNMPoseResult.expression_params: torch.Tensor
+field fastforks.pose._api.GNMPoseResult.joint_coords: torch.Tensor
+field fastforks.pose._api.GNMPoseResult.local_rotations: torch.Tensor
+field fastforks.pose._api.GNMPoseResult.shape_params: torch.Tensor
 field fastforks.pose._api.HandPoseResult.keypoints_3d: torch.Tensor
 field fastforks.pose._api.HandPoseResult.right_hand: torch.Tensor
 field fastforks.pose._api.MHRPoseResult.body_pose: torch.Tensor
@@ -1370,6 +1375,7 @@ name fastforks.ocr.ScannedPage = class fastforks.ocr._scan.ScannedPage
 name fastforks.ocr.Table = class fastforks.ocr._tables.Table
 name fastforks.ocr.TableCell = class fastforks.ocr._tables.TableCell
 name fastforks.pose.Anonymized = class fastforks.pose.anonymize.Anonymized
+name fastforks.pose.GNMPoseResult = class fastforks.pose._api.GNMPoseResult
 name fastforks.pose.HandPoseResult = class fastforks.pose._api.HandPoseResult
 name fastforks.pose.MHRPoseResult = class fastforks.pose._api.MHRPoseResult
 name fastforks.pose.Pose3DResult = class fastforks.pose._api.Pose3DResult

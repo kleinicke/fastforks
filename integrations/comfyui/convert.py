@@ -263,6 +263,11 @@ def from_mask(mask: torch.Tensor, i: int, device: torch.device) -> torch.Tensor:
     return m.to(device=device, dtype=torch.float32)
 
 
+def gray_image(maps: torch.Tensor) -> torch.Tensor:
+    """Maps `[B, H, W]` as IMAGE `[B, H, W, 3]`: a view, without a copy per channel."""
+    return maps.unsqueeze(-1).expand(*maps.shape, _RGB)
+
+
 def depth_image(
     depth: torch.Tensor | None, inverse_depth: torch.Tensor | None, *, clip: float = 0.0, kind: str | None = None
 ) -> torch.Tensor:

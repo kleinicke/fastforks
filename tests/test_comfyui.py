@@ -306,13 +306,17 @@ def test_batch_size_gives_the_per_image_outputs(pack: Any, monkeypatch: pytest.M
 
         def __call__(self, x: torch.Tensor) -> types.SimpleNamespace:
             shapes.append(tuple(x.shape))
-            inv = x.sum(-3)  # [H, W] or [B, H, W]
+            inv = 10 * x.sum(-3)  # [H, W] or [B, H, W]
             return types.SimpleNamespace(depth=None, inverse_depth=inv, kind="affine_invariant_inverse")
 
     monkeypatch.setattr(nodes, "load", lambda *_a, **_k: Model())
     monkeypatch.setattr(nodes, "each", lambda n, fn: [fn(i) for i in range(n)])
     img = torch.rand(5, 4, 6, 3)
-    outs = [nodes.Depth().run(image=img, model="m", backend="auto", dtype="auto", batch_size=b)[0] for b in (1, 2, 5)]
+    runs = [nodes.Depth().run(image=img, model="m", backend="auto", dtype="auto", batch_size=b) for b in (1, 2, 5)]
+    outs = [r[0] for r in runs]
+    for _, raw in runs:  # the model's values, not scaled or clamped
+        assert raw.dtype == torch.float32
+        assert torch.allclose(raw, (10 * img.sum(-1))[..., None].expand(-1, -1, -1, 3))
     assert shapes == [(3, 4, 6)] * 5 + [(2, 3, 4, 6), (2, 3, 4, 6), (1, 3, 4, 6), (5, 3, 4, 6)]
     assert torch.equal(outs[0], outs[1])
     assert torch.equal(outs[0], outs[2])
@@ -1605,8 +1609,9 @@ def test_video_depth_scales_the_clip(pack: Any, monkeypatch: pytest.MonkeyPatch)
             return types.SimpleNamespace(depth=None, inverse_depth=inv, kind="affine_invariant_inverse")
 
     monkeypatch.setattr(nodes, "load", lambda *_a, **_k: Clip())
-    (out,) = nodes.VideoDepth().run(frames=torch.rand(3, 4, 6, 3), model="m", backend="auto", dtype="auto")
+    out, raw = nodes.VideoDepth().run(frames=torch.rand(3, 4, 6, 3), model="m", backend="auto", dtype="auto")
     assert seen == [(3, 3, 4, 6)]
+    assert [raw[t].mean().item() for t in range(3)] == [1.0, 2.0, 3.0]
     assert out.shape == (3, 4, 6, 3)
     assert [out[t].mean().item() for t in range(3)] == pytest.approx([0.0, 0.5, 1.0])
 

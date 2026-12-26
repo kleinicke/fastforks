@@ -121,8 +121,8 @@ pip install "fastforks-core[libs]"               # timm, torchvision, transforme
 | Extra | Models that need it |
 | --- | --- |
 | `[timm]` | classification (90 of 105), promptable segmentation (1 of 21), features (42 of 62), flow (3 of 43) |
-| `[torchvision]` | classification (15 of 105), detection (26 of 70), vision language (all 4), pose (1 of 54) |
-| `[transformers]` | segmentation (8 of 25), promptable segmentation (1 of 21), detection (25 of 70), vision language (all 4), pose (1 of 54), retrieval (7 of 13) |
+| `[torchvision]` | classification (15 of 105), detection (26 of 70), vision language (all 4), pose (1 of 57) |
+| `[transformers]` | segmentation (8 of 25), promptable segmentation (1 of 21), detection (25 of 70), vision language (all 4), pose (1 of 57), retrieval (7 of 13) |
 <!-- extras:end -->
 
 `python -c "import torch; print(torch.cuda.is_available())"` prints `True` if PyTorch can use the GPU. Always install

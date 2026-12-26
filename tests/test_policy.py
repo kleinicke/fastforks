@@ -107,6 +107,10 @@ CROSS_FAMILY_IMPORTS["ocr/models/ppocrv6/model.py"] = "fastforks.ocr.models.ppoc
 CROSS_FAMILY_IMPORTS |= {
     f"pose/models/mediapipe_hand/{file}.py": "fastforks.pose.models.mediapipe_face" for file in ("model", "mlx")
 }
+# GNM Head is the landmark networks' encoder, decoder layers and crop with another head (same upstream repo).
+CROSS_FAMILY_IMPORTS |= {
+    f"pose/models/gnm_head/{file}.py": "fastforks.pose.models.gnm_landmarks" for file in ("head", "model")
+}
 # Sapiens2 pose is the segmentation family's Sapiens2 ViT and decoder layers with a heatmap head (same upstream repo).
 CROSS_FAMILY_IMPORTS |= {
     f"pose/models/sapiens2_pose/{file}.py": "fastforks.segmentation.models.sapiens2" for file in ("model", "net")

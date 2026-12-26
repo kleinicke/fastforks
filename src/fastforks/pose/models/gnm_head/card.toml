@@ -1,0 +1,60 @@
+schema = 2
+name = "GNM Head"
+summary = "GNM Prediction's head mesh network (Google, December 2026): a face box -> the parameters of Google's GNM head model v4.0 (253 identity and 383 expression coefficients, neck, head and eye rotations) and its mesh with 17,821 vertices in metres, eyes, teeth and tongue included."
+tier = "experimental"
+outputs = ["keypoints", "keypoint_scores", "boxes", "scores", "keypoints_3d", "translation", "focal", "vertices", "shape_params", "expression_params", "joint_coords", "local_rotations"]
+uses = []  # fastforks.shared modules this family imports (the network is gnm_landmarks')
+limitations = [
+  "Needs a box around each face, e.g. from `pose.load('retinaface-...')` or `pose.load('yunet...')`; the crop is a square 1.2 times its longer side.",
+  "Without `intrinsics=`, a 60 degree field of view over the image diagonal is assumed (Google's default). The distance of a head scales with this assumption.",
+  "Every score is 1: the network predicts no confidence. The keypoints are the 729 points of `gnm-landmarks`, projected from the mesh.",
+  "One face crop at a time: no smoothing over video frames, and the crop holds the face only, so the neck and the back of the head are the model's guess.",
+]
+
+[upstream]
+repo = "https://github.com/google/GNM"
+commit = "69a73d4e70c0daacdb2af9e71cc8e52260868781"
+
+[[upstream.official]]
+repo = "https://github.com/google/GNM"
+framework = "TFLite (LiteRT)"
+reason = "Google's code and exported graphs. The networks are published as TFLite files only; the port reads their weights."
+
+[licence]
+code = "Apache-2.0"
+weights = "Apache-2.0"  # model cards of google/gmr-v4
+files = ["LICENSE"]
+training_data = ["unstated"]
+training_note = "see Google's model card; the data is not published"
+evidence = "https://huggingface.co/google/gmr-v4 ; https://github.com/google/GNM/blob/69a73d4e70c0daacdb2af9e71cc8e52260868781/LICENSE"
+
+[io]
+input = "imagenet"  # the runner crops each box and prepares the crops itself
+
+[params]
+head = "mesh"
+
+[modes.portable]
+cuda_dtype = "float16"
+mps_dtypes = ["float32"]
+
+[modes.kernels]
+kernels = ["flash_hacc", "dpt_fused"]
+
+[output]
+label_set = "gnm-729"
+
+[[papers]]
+title = "GNM: Generative aNthropometric Model"
+url = "https://github.com/google/GNM"
+date = "2026-12-17"
+venue = "GitHub"
+
+[[variants]]
+id = "gnm-head"
+revision = 1
+params = { encoder = "vitl", size = 252, dim = 1024, heads = 16, queries = 9, hidden = 4096, layers = 9 }
+weights = [
+  { name = "gmr_head.tflite", size = 1872660656, sha256 = "6ad55f8ce0404940b7ac1da758ec7a663f7b433de20f6d3146c41506ddf7e877", url = "https://huggingface.co/google/gmr-v4/resolve/d035e2875e132e7b82924862c5e05974b041364c/v4_0/tflite/gmr_head/model.tflite" },
+  { name = "gnm_head.npz", size = 53838789, sha256 = "89bfb586614cf9baf7afbbe552877d6e96ea9d1877117fb8d01ebca0b0a2fc44", url = "https://huggingface.co/google/gnm-v4/resolve/8d61589a34a9d2edbaf29a36bf280421f3aab632/v4_0/gnm_head.npz" },
+]

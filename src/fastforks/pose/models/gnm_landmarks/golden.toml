@@ -1,0 +1,19 @@
+# Golden outputs of this family (tests/synth.py pair, files in $FASTFORKS_GOLDEN_PATH), written by
+# tools/golden/<family>.py from `upstream` (+ `patch` from tools/golden/patches/). [tolerance]: max |diff| on CPU
+# float32 (`cpu_atol`), and on GPU the main output's mean |diff| and 99th percentile (disparity: px; divided by the
+# reference's median |value| if `relative = true`). Not shipped in wheels.
+
+[tolerance]
+cpu_atol = 0.002
+gpu_mean = 0.02
+gpu_p99 = 0.25
+
+[refs."gnm-landmarks-l@1"]
+sha256 = "082b734a3c8ca8c6f1696010efd5f59714fb0bde35bad3eb96ae05d2c0804150"
+upstream = "https://github.com/google/GNM@69a73d4e70c0daacdb2af9e71cc8e52260868781"
+settings = "CPU, Google's TFLite files on LiteRT (float32), skimage astronaut.png, 1 box"
+
+[refs."gnm-landmarks-s@1"]
+sha256 = "d3fbc6ac019b552ca4c3868bcc894192e893f9a8ce642643275e0cd5a2940126"
+upstream = "https://github.com/google/GNM@69a73d4e70c0daacdb2af9e71cc8e52260868781"
+settings = "CPU, Google's TFLite files on LiteRT (float32), skimage astronaut.png, 1 box"

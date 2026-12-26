@@ -99,6 +99,10 @@ _BACKEND_TIP = (
     "next start). Models without an MLX port, and other machines, fail with a message."
 )
 _PREVIEW_TIP = "A 0-1 gray preview (near = white), not metric values."
+_RAW_TIP = (
+    "The model's own values as unclamped 32-bit floats: metres for metric models, else depth or inverse depth without a"
+    " fixed scale. Save it with a node that writes EXR; Save Image would clamp it to 0-1."
+)
 _DTYPE_TIP = (
     "auto: the dtype fastforks picks for the backend. portable: float32. kernels: the kernels' own (often float16)."
     " On a Mac, backend auto and mlx take the fastest validated one measured there, often float16; pick float32"
@@ -1007,9 +1011,9 @@ class Depth(_Node):
     """Relative or metric depth as a gray image (near = white), e.g. for depth ControlNets."""
 
     DESCRIPTION = "Depth map (inverse depth scaled to 0-1 per image, near = white)."
-    RETURN_TYPES = ("IMAGE",)
-    RETURN_NAMES = ("depth",)
-    OUTPUT_TOOLTIPS = (_PREVIEW_TIP,)
+    RETURN_TYPES = ("IMAGE", "IMAGE")
+    RETURN_NAMES = ("depth", "raw")
+    OUTPUT_TOOLTIPS = (_PREVIEW_TIP, _RAW_TIP)
     TASK = "depth"
     DEFAULT = "depth-anything-v2-s"
 
@@ -1025,26 +1029,28 @@ class Depth(_Node):
 
     def run(
         self, *, image: torch.Tensor, model: str, backend: str, dtype: str, batch_size: int = 1
-    ) -> tuple[torch.Tensor]:
+    ) -> tuple[torch.Tensor, torch.Tensor]:
         """Run the model on every image."""
         m = load(model, backend, dtype)
         maps = convert.Batch(image.shape[0], _out_device())
-        each_result(
-            image,
-            m,
-            batch_size,
-            lambda r, k: maps.add(convert.depth_image(at(r.depth, k), at(r.inverse_depth, k), kind=r.kind)),
-        )
-        return (maps.result(),)
+        raw = convert.Batch(image.shape[0], _out_device(), clamp=False)
+
+        def add(r: Any, k: int) -> None:  # noqa: ANN401 - a depth result
+            depth, inverse = at(r.depth, k), at(r.inverse_depth, k)
+            maps.add(convert.depth_image(depth, inverse, kind=r.kind))
+            raw.add(torch.as_tensor(inverse if depth is None else depth))
+
+        each_result(image, m, batch_size, add)
+        return maps.result(), convert.gray_image(raw.result())
 
 
 class VideoDepth(_Node):
     """Depth of a frame batch as one clip (Video Depth Anything): consistent over time, one scale for the clip."""
 
     DESCRIPTION = "Depth maps of a frame batch run as one video (near = white; one scale for all frames, no flicker)."
-    RETURN_TYPES = ("IMAGE",)
-    RETURN_NAMES = ("depth",)
-    OUTPUT_TOOLTIPS = (_PREVIEW_TIP,)
+    RETURN_TYPES = ("IMAGE", "IMAGE")
+    RETURN_NAMES = ("depth", "raw")
+    OUTPUT_TOOLTIPS = (_PREVIEW_TIP, _RAW_TIP)
     TASK = "depth"
     DEFAULT = "video-depth-anything-s"
 
@@ -1058,7 +1064,7 @@ class VideoDepth(_Node):
         """ComfyUI inputs."""
         return {"required": {"frames": ("IMAGE",), **common(cls)}}
 
-    def run(self, *, frames: torch.Tensor, model: str, backend: str, dtype: str) -> tuple[torch.Tensor]:
+    def run(self, *, frames: torch.Tensor, model: str, backend: str, dtype: str) -> tuple[torch.Tensor, torch.Tensor]:
         """Run the model on the frames as one video."""
         m = load(model, backend, dtype)
         _mm().throw_exception_if_processing_interrupted()
@@ -1069,7 +1075,8 @@ class VideoDepth(_Node):
                 r = m.video(video)  # ty: ignore[unresolved-attribute]
         finally:
             fastforks.set_outputs(old)
-        return (convert.depth_clip(r.depth, r.inverse_depth, kind=r.kind, device=_out_device()),)
+        raw = torch.as_tensor(r.inverse_depth if r.depth is None else r.depth).float()
+        return convert.depth_clip(r.depth, r.inverse_depth, kind=r.kind, device=_out_device()), convert.gray_image(raw)
 
 
 class Normals(_Node):
@@ -1441,7 +1448,8 @@ class Pose(_Node):
         """ComfyUI inputs."""
         tip = (
             "Top-down models: the 'detections' output of a Detect node (person boxes; animal boxes for AP-10K models;"
-            " any boxes if none is one); empty: the whole image."
+            " any boxes if none is one). For face points: the 'keypoints' output of a Pose node with a face detector"
+            " (yunet, retinaface). Empty: the whole image."
         )
         return {
             "required": {
