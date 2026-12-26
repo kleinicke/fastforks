@@ -20,6 +20,7 @@ import torch.nn.functional as F
 from fastforks._core.patch import override
 from fastforks._core.preprocess import scale
 from fastforks._core.runner import host
+from fastforks._optimize import optimize
 from fastforks.kernels.dpt_fused import load as load_dpt_fused
 from fastforks.promptable_segmentation._runner import Forward, Runner, StoredVideoFrames
 from fastforks.shared import mlx_wrap, sam_decoder
@@ -412,6 +413,7 @@ class GraphedDecode(_Sam2):
         tracker = super()._tracker()
         if first and self.ctx.torch_dtype == torch.float16:
             override(tracker.m.memory_attention, memory_attention_layers)
+            tracker.map = optimize(tracker.map, mode="kernels", device=self.ctx.device, family="cnn")
         return tracker
 
     def _decode(

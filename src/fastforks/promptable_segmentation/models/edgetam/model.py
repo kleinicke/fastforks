@@ -12,7 +12,7 @@ The RepViT trunk runs through `fastforks._optimize` (re-parameterisation, BatchN
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
 import torch
 
@@ -205,6 +205,13 @@ class Kernels(GraphedDecode, _EdgeTam):
         side = ctx.params.image_size
         self.encoder = SmallShapeGraphs(super()._enc, pixels=side * side, enabled=ctx.params.cuda_graphs)
 
+    def _tracker(self) -> Any:  # noqa: ANN401 - `EdgeTracker` (`GraphedDecode`)
+        first = self._video is None
+        tracker = super()._tracker()
+        if first and self.ctx.params.cuda_graphs:
+            tracker.encode_graphs = GraphCache(tracker.latents, graphs=GRAPHS)
+        return tracker
+
     def _rotations(self, layer: GridAttention) -> None:
         super()._rotations(layer)
         if self.ctx.torch_dtype == torch.float16:
@@ -222,6 +229,8 @@ class Kernels(GraphedDecode, _EdgeTam):
         self.encoder.release()
         if self.decode_graphs is not None:
             self.decode_graphs.release()
+        if self._video is not None and (graphs := cast("EdgeTracker", self._video).encode_graphs) is not None:
+            graphs.release()
 
 
 RUNNERS = {"portable": Portable, "kernels": Kernels}  # MLX: `mlx.py`

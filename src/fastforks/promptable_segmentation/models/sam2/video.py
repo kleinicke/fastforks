@@ -218,6 +218,20 @@ def resize_frame(frame: torch.Tensor, size: int, table: np.ndarray | None = None
     return x.round().clamp(0, 255) / 255
 
 
+class MemoryMap(torch.nn.Module):
+    """Upstream `MemoryEncoder.forward` without its position encoding: `(features, mask)` -> `[P, 64, t, t]`."""
+
+    def __init__(self, encoder: MemoryEncoder) -> None:
+        """On the modules of `encoder`."""
+        super().__init__()
+        self.mask_downsampler, self.pix_feat_proj = encoder.mask_downsampler, encoder.pix_feat_proj
+        self.fuser, self.out_proj = encoder.fuser, encoder.out_proj
+
+    def forward(self, features: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
+        """The mask in the memory's scale (no sigmoid)."""
+        return self.out_proj(self.fuser(self.pix_feat_proj(features) + self.mask_downsampler(mask)))
+
+
 class Tracker:
     """The tracking state machine for one video (frame 0 prompts, forward propagation)."""
 
@@ -239,6 +253,7 @@ class Tracker:
             dtype,
             image_size,
         )
+        self.map: torch.nn.Module = MemoryMap(mods.memory_encoder)
         tokens = image_size // 16
         dev = no_mem.device
         z = torch.zeros(1, DIM, tokens, tokens, device=dev)
@@ -309,7 +324,7 @@ class Tracker:
         """The memory encoder on the features and the mask of a frame: `[P, 64, t, t]` in the compute dtype."""
         m = (high > 0).float() if binarize else high.sigmoid()
         m = m * MEM_SCALE + MEM_BIAS
-        return self.m.memory_encoder(raw.to(self.dtype), m.to(self.dtype), skip_mask_sigmoid=True)["vision_features"]
+        return self.map(raw.to(self.dtype), m.to(self.dtype)).to(self.dtype)
 
     def encode(self, raw: torch.Tensor, high: torch.Tensor, obj: torch.Tensor, *, binarize: bool) -> torch.Tensor:
         """Upstream `_encode_new_memory`: bfloat16 memory features `[P, 64, t, t]`."""

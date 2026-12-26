@@ -26,6 +26,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from typing import Any
 
+    from fastforks.shared.cuda_graphs import GraphCache
+
 LATENTS = 256  # fixed: global latents per memory frame, and as many windowed ones
 SIDE = 16  # fixed: side of the grid of windowed latents
 VIDEO_KEYS = (
@@ -128,6 +130,7 @@ class EdgeTracker(Tracker):
     """SAM 2's tracking loop with memory frames of `2 * LATENTS` tokens: the bank holds `[P, 512, 64]` per frame."""
 
     m: VideoModules
+    encode_graphs: GraphCache | None = None  # kernels: `latents` of (features, mask logits) per number of objects
 
     def __init__(self, *args: Any, **kw: Any) -> None:  # noqa: ANN401 - as `Tracker`
         """As `Tracker`; the positions of the memory map (for the perceiver) and of the windowed latents."""
@@ -140,6 +143,13 @@ class EdgeTracker(Tracker):
 
     def encode(self, raw: torch.Tensor, high: torch.Tensor, obj: torch.Tensor, *, binarize: bool) -> torch.Tensor:  # noqa: ARG002 - `obj`: absent objects have no embedding here
         """Upstream `_encode_new_memory`: bfloat16 latents `[P, 512, 64]`, the global ones first."""
+        out = None
+        if self.encode_graphs is not None and not binarize:  # a click or box frame runs once
+            out = self.encode_graphs.run((len(high),), raw, high)
+        return self.latents(raw, high, binarize=binarize) if out is None else out
+
+    def latents(self, raw: torch.Tensor, high: torch.Tensor, *, binarize: bool = False) -> torch.Tensor:
+        """The perceiver on the frame's memory map."""
         feats = self.memory_map(raw, high, binarize=binarize)
         return self.m.spatial_perceiver(feats, self.map_pos)[0].to(torch.bfloat16)
 
