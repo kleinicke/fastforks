@@ -59,3 +59,18 @@ def test_windows_match_grid_sample() -> None:
     pyramid.levels = [m.float() for m in pyramid.levels]
     want = torch.nn.functional.pad(pyramid(coords), (0, 0, 0, 0, 0, 3))
     torch.testing.assert_close(got, want, rtol=0, atol=2e-3)  # half a step of fp16 below 4
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("frames", [1, 16])
+@torch.inference_mode()
+def test_time_block_keeps_the_maps_layout(frames: int) -> None:
+    """The attention over the frames reads and writes the tokens in the map's order."""
+    if not torch.cuda.is_available():
+        pytest.skip("no CUDA")
+    torch.manual_seed(0)
+    block = at.CNBlock1d(128).cuda()
+    torch.nn.init.normal_(block.layer_scale)
+    x = torch.randn(frames, 128, 6, 10, device="cuda")
+    got = at._cnblock1d(block)(x.half().contiguous(memory_format=torch.channels_last))
+    torch.testing.assert_close(got.float(), block(x, frames), rtol=0, atol=2e-2)

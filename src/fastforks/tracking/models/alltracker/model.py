@@ -27,6 +27,7 @@ import torch.nn.functional as F
 from fastforks._core.checkpoint import check_fits
 from fastforks._core.half import half_weights
 from fastforks._core.mlx_cast import to_float32
+from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
 from fastforks.kernels import cudnn_hacc
 from fastforks.shared import mlx_wrap
@@ -41,6 +42,7 @@ from .net.alltracker import (
     CNBlock1d,
     CNBlock2d,
     CorrPyramid,
+    LayerNorm2d,
     UpdateBlock,
     scale_xy,
     upsample,
@@ -189,8 +191,9 @@ def track(  # noqa: PLR0913, PLR0917 - the runner call's arguments plus params a
         step = MPS_FRAME_CHUNK if queries.device.type == "mps" else FRAME_CHUNK
         for s in range(0, n, step):
             video = read_frames(frames, range(s, min(n, s + step)), (nh, nw))
-            chunks.append(net.encode(F.pad(video, (left, right, top, bottom), mode="replicate")))
-            del video
+            padded = F.pad(video, (left, right, top, bottom), mode="replicate") if (nh | nw) % 64 else video
+            chunks.append(net.encode(padded))
+            del video, padded
         fmaps = torch.cat(chunks)
         del chunks
         pts = scale_xy(queries[:, 1:] + 0.5, nw / w, nh / h) - 0.5
@@ -285,12 +288,21 @@ def _cnblock2d(m: CNBlock2d) -> Callable[[torch.Tensor], torch.Tensor]:
     return forward
 
 
-def _cnblock1d(m: CNBlock1d) -> Callable[[torch.Tensor, int], torch.Tensor]:
-    """`CNBlock1d.forward` with the projections and the MLP as fused GEMMs (fp16; one q / k / v GEMM).
+def _norm2d(m: LayerNorm2d, x: torch.Tensor) -> torch.Tensor:
+    """`LayerNorm2d.forward` in fp16 (float32 statistics), where autocast makes float32 copies."""
+    from fastforks.kernels.torch_ln import norm16  # noqa: PLC0415 - kernels mode only
 
-    The attention scale is folded into the q projection.
+    return norm16(m, x.half().permute(0, 2, 3, 1).contiguous()).permute(0, 3, 1, 2)
+
+
+def _cnblock1d(m: CNBlock1d) -> Callable[[torch.Tensor], torch.Tensor]:
+    """`CNBlock1d.forward` of a window's fp16 channels-last map, its projections and MLP as fused GEMMs (one q / k / v).
+
+    The tokens stay in the map's order `[S, H W, C]`: only the attention reads and writes them over the frames. The
+    attention scale is folded into the q projection.
     """
-    from fastforks._optimize.conv_ops import GELU_TANH, lin  # noqa: PLC0415 - loads the fvm_conv kernels (kernels mode only)
+    from fastforks._optimize.conv_ops import GELU_TANH, epilogue, lin  # noqa: PLC0415 - loads the fvm_conv kernels (kernels mode only)
+    from fastforks.kernels.flash_hacc import attention_into  # noqa: PLC0415 - kernels mode only
 
     blk = m.block
     at, mlp, heads = blk.attn, blk.mlp, blk.attn.heads
@@ -301,20 +313,21 @@ def _cnblock1d(m: CNBlock1d) -> Callable[[torch.Tensor, int], torch.Tensor]:
     wo, bo = _w(at.to_out.weight), _b(at.to_out.bias)
     w1, b1 = _w(mlp.fc1.weight), _b(mlp.fc1.bias)
     w2, b2 = _w(mlp.fc2.weight), _b(mlp.fc2.bias)
-    ls = m.layer_scale.detach().view(-1).half()
+    ls = m.layer_scale.detach().view(-1).float().contiguous()
 
-    @torch.autocast("cuda", enabled=False)  # fp16 LayerNorm / softmax outputs (float32 statistics)
-    def forward(x: torch.Tensor, s: int) -> torch.Tensor:
-        bs, c, h, w = x.shape
-        t = x.half().permute(0, 2, 3, 1).reshape(-1, s, h * w, c).transpose(1, 2).contiguous().view(-1, s, c)
-        n = t.shape[0]  # b h w
-        qkv = lin(F.layer_norm(t, (c,), eps=eps1), wqkv, bqkv).view(n, s, 3, heads, -1).permute(2, 0, 3, 1, 4)
-        a = F.scaled_dot_product_attention(*qkv, scale=1.0)
+    @torch.autocast("cuda", enabled=False)  # fp16 LayerNorm outputs (float32 statistics)
+    def forward(x: torch.Tensor) -> torch.Tensor:
+        s, c, h, w = x.shape
+        t = x.permute(0, 2, 3, 1).reshape(s, h * w, c)
+        qkv = lin(F.layer_norm(t, (c,), eps=eps1), wqkv, bqkv).view(s, h * w, 3, heads, -1).permute(2, 1, 3, 0, 4)
+        a = torch.empty_like(t)
+        attention_into(a.view(s, h * w, heads, -1).permute(1, 2, 0, 3), *qkv, 1.0)
         del qkv
-        y = lin(a.transpose(1, 2).reshape(n, s, c), wo, bo, res=t)
+        y = lin(a, wo, bo, res=t)
+        del a
         y = lin(lin(F.layer_norm(y, (c,), eps=eps2), w1, b1, act=GELU_TANH), w2, b2, res=y)
-        t = torch.addcmul(t, ls, y)
-        return t.view(-1, h * w, s, c).transpose(1, 2).reshape(bs, h, w, c).permute(0, 3, 1, 2)
+        y = y.view(s, h, w, c).permute(0, 3, 1, 2)
+        return epilogue(y, None, x, scale=ls, out=y)
 
     return forward
 
@@ -350,7 +363,8 @@ class _Update:
     """`UpdateBlock` + flow / visibility heads of one window step on the fused-conv kernels (NHWC fp16).
 
     The motion encoder's correlation input is padded to a multiple of 8 channels, its flow input to 8; its last conv
-    to 128 outputs (2 zero ones); the compressor reads `[flow features, motion, flow, visconf, 4 zeros]` and adds the
+    to 128 outputs (2 zero ones, which the flow overwrites); the compressor reads one map `[flow features, motion, flow,
+    visconf, zeros]`, whose parts their convs write in place, and adds the
     window-constant context term (its context columns times the context features plus its bias), computed once per
     window; the two heads' first convs run as one 512-output conv, their second as one block-diagonal conv.
     """
@@ -385,9 +399,11 @@ class _Update:
         self.u1 = _w(uw[0].weight), _b(uw[0].bias)
         self.u2 = _w(0.25 * uw[2].weight), _b(0.25 * _bias(uw[2]))
 
-    def c(self, x: torch.Tensor, wb: tuple[torch.Tensor, torch.Tensor], act: int = 0) -> torch.Tensor:
+    def c(
+        self, x: torch.Tensor, wb: tuple[torch.Tensor, torch.Tensor], act: int = 0, out: torch.Tensor | None = None
+    ) -> torch.Tensor:
         p = wb[0].shape[-1] // 2
-        return self.conv(x, wb[0], wb[1], None, [p, p], [1, 1], act)
+        return self.conv(x, wb[0], wb[1], None, [p, p], [1, 1], act, out=out)
 
     def window(  # noqa: PLR0913, PLR0917 - AllTracker.window's arguments
         self, net: AllTracker, anchor: torch.Tensor, fmaps: torch.Tensor, flows8: torch.Tensor, visconfs8: torch.Tensor,
@@ -406,22 +422,27 @@ class _Update:
         flowfeat, ctxfeat = (f1, f1) if net.tiny else f1.split(DIM, 1)
         ctxfeat = ctxfeat + net.time_embed(s).half()[:, :, None, None]
         ctx = self.c(ctxfeat.contiguous(memory_format=CL), self.cmp_ctx)  # compressor context term + bias
-        flowfeat = flowfeat.contiguous(memory_format=CL)
-        pad, zeros6 = (
-            torch.zeros((s, c, h, w), device=anchor.device, dtype=torch.float16).contiguous(memory_format=CL)
-            for c in (self.cmp.shape[1] - 2 * DIM - 2, 6)
-        )
+
+        def new(c: int) -> torch.Tensor:
+            return torch.empty((s, c, h, w), device=anchor.device, dtype=torch.float16, memory_format=CL)
+
+        flow, state = new(8).zero_(), new(self.cmp.shape[1]).zero_()
+        state[:, :DIM] = flowfeat
+        flowfeat = state[:, :DIM]
         for _ in range(iters):
             corr = _sample_windows(corr_fn, coords1 + flows8, self.ccp - self.cc)
-            fl, vis = (t.to(torch.float16, memory_format=CL) for t in (flows8, visconfs8))
-            cor = self.c(self.c(corr, self.c1, self.relu), self.c2, self.relu)
-            flo = self.c(self.c(torch.cat([fl, zeros6], 1), self.f1, self.relu), self.f2, self.relu)
-            mot = self.c(torch.cat([cor, flo], 1), self.mc, self.relu)
-            x = torch.cat([flowfeat, mot[:, : DIM - 2], fl, vis, pad], 1)
-            x = self.conv(x, self.cmp, None, ctx, [0, 0], [1, 1], 0)
+            state[:, 2 * DIM : 2 * DIM + 2] = visconfs8
+            flow[:, :2] = flows8
+            mot = new(2 * DIM)
+            self.c(self.c(corr, self.c1, self.relu), self.c2, self.relu, mot[:, : self.c2[0].shape[0]])
+            self.c(self.c(flow, self.f1, self.relu), self.f2, self.relu, mot[:, self.c2[0].shape[0] :])
+            self.c(mot, self.mc, self.relu, state[:, DIM : 2 * DIM])
+            state[:, 2 * DIM - 2 : 2 * DIM] = flows8
+            del corr, mot
+            x = self.conv(state, self.cmp, None, ctx, [0, 0], [1, 1], 0)
             for attn, conv in zip(self.attn, self.conv2d, strict=True):
-                x = conv(attn(x, s))
-            flowfeat = self.c(x, self.final)
+                x = conv(attn(x))
+            self.c(x, self.final, out=flowfeat)
             d = self.c(self.c(flowfeat, self.h1, self.relu), self.h2)
             flows8 = flows8 + d[:, :2].float()
             visconfs8 = visconfs8 + d[:, 2:4].float()
@@ -446,6 +467,8 @@ class Kernels(Portable):
             if isinstance(m, CNBlock2d):
                 m.forward = _cnblock2d(m)  # ty: ignore[invalid-assignment]  # per-instance override
                 del m.block, m.layer_scale
+            elif isinstance(m, LayerNorm2d):
+                override(m, _norm2d)
         half_weights(net, channels_last=False)
         cudnn_hacc.load(ctx.device)
         cudnn_hacc.route_convs(net.modules(), exact=True)

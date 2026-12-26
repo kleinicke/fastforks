@@ -74,12 +74,13 @@ def _launch(  # noqa: PLR0913 - the kernel options
     *extra: torch.Tensor | int,
     scale: float,
     rows: int = _ROWS,
+    out: torch.Tensor | None = None,
 ) -> torch.Tensor:
-    """Run the kernel `flash{name}`; a new `[B, H, Nq, d]` view of `[B, Nq, H, d]`."""
+    """Run the kernel `flash{name}`; `out`, or a new `[B, H, Nq, d]` view of `[B, Nq, H, d]`."""
     b, h, nq, d = q.shape
-    out = q.new_empty((b, nq, h, d)).transpose(1, 2)
+    out = q.new_empty((b, nq, h, d)).transpose(1, 2) if out is None else out
     if out.numel():
-        strides = *q.stride()[:3], *k.stride()[:3], *v.stride()[:3], nq * h * d, d, h * d
+        strides = *q.stride()[:3], *k.stride()[:3], *v.stride()[:3], *out.stride()[:3]
         grid = (-(-nq // rows), h, b)
         args = nq, k.shape[2], scale * _LOG2E, d // 8, *extra
         load(q.device).launch(f"flash{name}", grid, (128, 1, 1), q, k, v, out, *strides, *args)
@@ -113,24 +114,26 @@ def _attention(  # noqa: PLR0913 - the kernel options
     bias: torch.Tensor | None = None,
     scale: float | None = None,
     fp16_scores: bool = False,
+    out: torch.Tensor | None = None,
 ) -> torch.Tensor:
-    """`attention` of tensors that fit."""
+    """`attention` of tensors that fit, written into `out` if given."""
     b, h, nq, d = q.shape
     keys, dim = k.shape[2], _DIM[d // 8]
     scale = d**-0.5 if scale is None else scale
     if bias is not None:
         strides = (0 if n == 1 else s for n, s in zip(bias.shape[:3], bias.stride()[:3], strict=True))
-        return _launch(f"{dim}b", q, k, v, bias, *strides, scale=scale)
+        return _launch(f"{dim}b", q, k, v, bias, *strides, scale=scale, out=out)
     integrated = _gpu(q.device)[1]
     wide = d == HEAD_DIM and _is_wide(q.device, b * h, nq, fp16_scores=fp16_scores)
     # PyTorch's is faster with newer tensor cores (cuDNN's kernel, 0.5-0.9 times ours on an H100 over 31 shapes; it
     # wastes less than 64 keys) and on integrated GPUs from 128 keys on (Orin, SAM 2's 196 keys: 0.34 vs 0.44 ms)
     if keys >= _ROWS and (newer_tensor_cores(q.get_device()) or (integrated and keys >= 2 * _ROWS and not wide)):
-        return torch_attention(q, k, v, scale=scale).transpose(1, 2).contiguous().transpose(1, 2)
+        y = torch_attention(q, k, v, scale=scale)
+        return y.transpose(1, 2).contiguous().transpose(1, 2) if out is None else out.copy_(y)
     scores = "" if fp16_scores else "s"
     if wide:
-        return _launch(f"64w{scores}", q, k, v, scale=scale, rows=_WIDE)
-    return _launch(f"{HEAD_DIM if fp16_scores else dim}{scores}", q, k, v, scale=scale)
+        return _launch(f"64w{scores}", q, k, v, scale=scale, rows=_WIDE, out=out)
+    return _launch(f"{HEAD_DIM if fp16_scores else dim}{scores}", q, k, v, scale=scale, out=out)
 
 
 def attention(  # noqa: PLR0913 - the kernel options
@@ -153,6 +156,22 @@ def attention(  # noqa: PLR0913 - the kernel options
         msg = f"Expected fp16 [B, H, N, d] tensors, d = 8 n <= {DIMS[-1]}, contiguous 16-byte aligned head dims"
         raise ValueError(msg)
     return _attention(q, k, v, bias=bias, scale=scale, fp16_scores=fp16_scores)
+
+
+def attention_into(out: torch.Tensor, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, scale: float) -> None:
+    """`out[:] = attention(q, k, v, scale=scale)` for a view `out` of any layout with contiguous aligned heads, any B.
+
+    A block that attends over one axis and then another keeps its tokens in one layout: only the views differ.
+    """
+    fits = out.dtype is q.dtype and out.shape == q.shape and out.stride(3) == 1 and not out.data_ptr() % 16
+    if not fits or any(s % 8 for s in out.stride()[:3]) or not k.shape[2] or not _fits(q[:1], k[:1], v[:1]):
+        msg = f"Expected fp16 [B, H, N, d] views, d = 8 n <= {DIMS[-1]}, contiguous 16-byte aligned head dims"
+        raise ValueError(msg)
+    if len(q) <= _MAX_GRID:
+        _attention(q, k, v, scale=scale, out=out)
+        return
+    for o, *qkv in zip(*(t.split(_MAX_GRID) for t in (out, q, k, v)), strict=True):
+        _attention(*qkv, scale=scale, out=o)
 
 
 FLASH_PROBE = 64  # launches per `Flash64` whose output is checked for overflow
