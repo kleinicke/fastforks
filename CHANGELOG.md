@@ -278,6 +278,8 @@
   face without a box. In 16 bit the points move by 0.07 to 0.18 pixels of the 448-pixel face crop (median of 300 faces).
 - Kernels with window attention are 3 to 8 % faster (Swin-B 1.68 instead of 1.81 ms, TinyViT, CoAtNet): the constant position
   bias is no longer copied at each call.
+- Marigold V2 in kernels mode computes its products in float16 instead of bfloat16: 2.68 instead of 3.70 s for a 994x1482 image at the
+  same memory, and nearer to float32.
 - `result.render(image)` draws the meshes of GNM Head, SAM 3D Body and GEM-X over the photo.
 - ComfyUI: the new node Head / body mesh draws these meshes over the image and writes them as `.glb`, `.ply`, `.obj` or
   `.stl`. Pose has a style `overlay` that draws the skeleton over the image.
