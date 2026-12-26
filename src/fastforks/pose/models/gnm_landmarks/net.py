@@ -156,10 +156,21 @@ class Bottleneck(nn.Module):
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """`[B, C, H, W]` -> `[B, out, H / stride, W / stride]`."""
-        y = F.relu(self.expand(x))
+        y = self.widen(x)
         y = F.relu(self.depthwise(F.pad(y, (0, 1, 0, 1)) if self.stride > 1 else y))  # TensorFlow's SAME padding
         y = self.project(y)
         return x + y if self.skip else y
+
+    def widen(self, x: torch.Tensor) -> torch.Tensor:
+        """The first convolution and its ReLU."""
+        return F.relu(self.expand(x))
+
+    def widen_cuda(self, x: torch.Tensor) -> torch.Tensor:
+        """`widen` with bias and ReLU inside the convolution (4 faces: 5.1 -> 3.6 ms; the 3x3 ones get slower)."""
+        if torch.compiler.is_compiling() or torch.jit.is_tracing():
+            return Bottleneck.widen(self, x)
+        c = self.expand
+        return torch.cudnn_convolution_relu(x, c.weight, c.bias, (1, 1), (0, 0), (1, 1), 1)
 
 
 class Convs(nn.Module):
