@@ -39,7 +39,7 @@ cuda_dtype = "float16"
 mps_dtypes = ["float32"]
 
 [modes.kernels]
-kernels = ["flash_hacc", "dpt_fused"]
+kernels = ["flash_hacc", "dpt_fused", "torch_ln", "cudnn_hacc", "fvm_conv"]
 
 [output]
 label_set = "gnm-729"

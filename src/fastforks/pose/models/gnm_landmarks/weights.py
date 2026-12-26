@@ -152,11 +152,11 @@ def _vit(r: _Reader, graph: Graph) -> None:
 
 
 def _conv_encoder(r: _Reader) -> None:
-    r.conv("encoder.stem")
+    r.conv("encoder.convs.stem")
     for i in range(16):
-        r.conv(f"encoder.stages.{i}.expand")
-        r.conv(f"encoder.stages.{i}.depthwise", depthwise=True)
-        r.conv(f"encoder.stages.{i}.project")
+        r.conv(f"encoder.convs.stages.{i}.expand")
+        r.conv(f"encoder.convs.stages.{i}.depthwise", depthwise=True)
+        r.conv(f"encoder.convs.stages.{i}.project")
     (resample,) = r.take("matrix")
     r.take("matrix")  # the same matrix for the other axis
     r.put("encoder.resample", resample)

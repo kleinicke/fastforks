@@ -8,6 +8,8 @@ import torch
 import torch.nn.functional as F
 
 from fastforks._core.checkpoint import load_strict
+from fastforks._core.layout import conv_layout
+from fastforks._core.patch import override
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.depth_anything_v2 import FastViT
 
@@ -36,6 +38,8 @@ class Network:
     """The network of both runners: encoder and decoder from Google's file, in the runner's dtype."""
 
     ctx: Context
+    encoder: Any  # the vendored DINOv2 or `net.ConvEncoder`
+    uint8_input = True  # the crops need no float32 copy of the whole image
 
     def _build(self) -> None:
         ctx, p = self.ctx, self.ctx.params
@@ -48,18 +52,32 @@ class Network:
             part = {k.removeprefix(prefix): state.pop(k) for k in list(state) if k.startswith(prefix)}
             load_strict(module, part, what, assign=True)
             module.eval().to(ctx.device, ctx.torch_dtype)
+        if p.encoder == "conv":
+            encoder.convs.to(memory_format=conv_layout(ctx.device))
         self.encoder, self.decoder = encoder, decoder
         self.mean, self.std = (torch.tensor(v, device=ctx.device)[:, None, None] for v in (_MEAN, _STD))
         self.graphs: SmallShapeGraphs[torch.Tensor] | None = None
         self.fast: FastViT | None = None
 
     def _accelerate(self) -> None:
-        """Kernels mode: flash attention and fused matrix products in the ViT; a CUDA graph per number of faces."""
-        ctx, p = self.ctx, self.ctx.params
-        if p.encoder == "vitl":
-            from fastforks.kernels import dpt_fused  # noqa: PLC0415 - kernels only
+        """Kernels mode: fused matrix products and convolutions, flash attention; a CUDA graph per number of faces."""
+        from fastforks.kernels import dpt_fused  # noqa: PLC0415 - kernels only
 
-            self.fast = FastViT(self.encoder, fused=dpt_fused.load(ctx.device))
+        ctx, p = self.ctx, self.ctx.params
+        fused = dpt_fused.load(ctx.device)
+        ours: list[torch.nn.Module] = [self.decoder]
+        if p.encoder == "vitl":
+            self.fast = FastViT(self.encoder, fused=fused)
+        else:
+            from fastforks._optimize import optimize  # noqa: PLC0415 - kernels only
+
+            convs = optimize(self.encoder.convs.float(), mode="kernels", device=ctx.device, family="cnn")
+            override(convs, type(convs).forward_native)  # stays float16
+            self.encoder.convs = convs
+            ours.append(self.encoder.blocks)
+        for m in (m for part in ours for m in part.modules()):
+            if isinstance(m, torch.nn.Linear) and not (m.in_features % 8 or m.out_features % 8):
+                vars(m)["gemm"] = fused.gemm
         self.graphs = SmallShapeGraphs(self._network, pixels=4 * p.size**2, capture_warmup=True)
 
     def networks(self) -> tuple[torch.nn.Module, ...]:

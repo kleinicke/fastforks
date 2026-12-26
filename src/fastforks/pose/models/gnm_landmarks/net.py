@@ -33,6 +33,17 @@ _STAGES = (  # fixed: architecture; (hidden channels, stride, output channels, r
 )
 
 
+def linear(layer: nn.Linear, x: torch.Tensor, *, gelu: bool = False, res: torch.Tensor | None = None) -> torch.Tensor:
+    """`layer(x)`, then GELU, then `+ res`; one launch where kernels mode gave the layer a `gemm`."""
+    gemm = vars(layer).get("gemm")
+    if gemm is not None:
+        return gemm(x, layer.weight, layer.bias, act="gelu" if gelu else "none", res=res)
+    y = layer(x)
+    if gelu:
+        y = F.gelu(y, approximate="tanh")
+    return y if res is None else res + y
+
+
 def _norm(dim: int) -> nn.LayerNorm:
     return nn.LayerNorm(dim, eps=EPS)
 
@@ -49,14 +60,15 @@ class Attention(nn.Module):
         self.q = nn.Linear(dim, qk or dim)
         self.out = nn.Linear(value or dim, dim)
 
-    def forward(self, x: torch.Tensor, context: torch.Tensor) -> torch.Tensor:
-        """`[B, N, D]`, `[B, M, D]` -> `[B, N, D]`."""
-        return self.out(attend(self.q(x).unflatten(-1, (self.heads, -1)).transpose(1, 2), self, context))
+    def forward(self, x: torch.Tensor, context: torch.Tensor, res: torch.Tensor) -> torch.Tensor:
+        """`[B, N, D]`, `[B, M, D]` -> `res +` the attention `[B, N, D]`."""
+        q = linear(self.q, x).unflatten(-1, (self.heads, -1)).transpose(1, 2)
+        return linear(self.out, attend(q, self, context), res=res)
 
 
 def attend(q: torch.Tensor, attention: Attention | First, context: torch.Tensor) -> torch.Tensor:
     """The attention output `[B, N, V]` of the queries `[B, H, N, d]` on `context`, before the output projection."""
-    k, v = (f(context).unflatten(-1, (attention.heads, -1)).transpose(1, 2) for f in (attention.k, attention.v))
+    k, v = (linear(f, context).unflatten(-1, (attention.heads, -1)).transpose(1, 2) for f in (attention.k, attention.v))
     return F.scaled_dot_product_attention(q, k, v).transpose(1, 2).flatten(2)
 
 
@@ -77,7 +89,7 @@ class First(nn.Module):
     def forward(self, context: torch.Tensor) -> torch.Tensor:
         """`[B, count, D]`."""
         q = self.query.expand(context.shape[0], -1, -1, -1)
-        return self.out(attend(q, self, self.norm(context))) + self.residual
+        return linear(self.out, attend(q, self, self.norm(context))) + self.residual
 
 
 class Mlp(nn.Module):
@@ -92,12 +104,12 @@ class Mlp(nn.Module):
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """Pre-norm block: `x + mlp(norm(x))`."""
-        return x + self.fc2(F.gelu(self.fc1(self.norm(x)), approximate="tanh"))
+        return linear(self.fc2, linear(self.fc1, self.norm(x), gelu=True), res=x)
 
     def from_normed(self, x: torch.Tensor) -> torch.Tensor:
         """The landmark networks after a cross-attention: the residual is the normalised input."""
         x = self.norm(x)
-        return x + self.fc2(F.gelu(self.fc1(x), approximate="tanh"))
+        return linear(self.fc2, linear(self.fc1, x, gelu=True), res=x)
 
 
 class SelfAttention(nn.Module):
@@ -112,7 +124,7 @@ class SelfAttention(nn.Module):
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """`x + attention(norm(x))`."""
         y = self.norm(x)
-        return x + self.attn(y, y)
+        return self.attn(y, y, x)
 
 
 class CrossAttention(nn.Module):
@@ -127,7 +139,7 @@ class CrossAttention(nn.Module):
 
     def forward(self, x: torch.Tensor, context: torch.Tensor) -> torch.Tensor:
         """`x + attention(norm(x), norm(context))`."""
-        return x + self.attn(self.norm(x), self.norm_context(context))
+        return self.attn(self.norm(x), self.norm_context(context), x)
 
 
 class Bottleneck(nn.Module):
@@ -150,11 +162,11 @@ class Bottleneck(nn.Module):
         return x + y if self.skip else y
 
 
-class ConvEncoder(nn.Module):
-    """The small network's encoder: 448 px -> 28 x 28 features -> 10 x 10 tokens -> two transformer blocks."""
+class Convs(nn.Module):
+    """The convolutions of the small network's encoder: `[B, 3, 448, 448]` -> `[B, D, 28, 28]`."""
 
-    def __init__(self, dim: int) -> None:
-        """The stem, the bottlenecks and the transformer blocks."""
+    def __init__(self) -> None:
+        """The stem and the bottlenecks."""
         super().__init__()
         self.stem = nn.Conv2d(3, 32, 3, 2)
         stages, channels = [], 32
@@ -163,6 +175,19 @@ class ConvEncoder(nn.Module):
                 stages.append(Bottleneck(channels, hidden, stride, out))
                 channels = out
         self.stages = nn.Sequential(*stages)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """The features of normalised crops."""
+        return self.stages(F.relu(self.stem(F.pad(x, (0, 1, 0, 1)))))
+
+
+class ConvEncoder(nn.Module):
+    """The small network's encoder: 28 x 28 features -> 10 x 10 tokens -> two transformer blocks."""
+
+    def __init__(self, dim: int) -> None:
+        """The convolutions and the transformer blocks."""
+        super().__init__()
+        self.convs = Convs()
         self.resample = nn.Parameter(torch.empty(28, 10))
         self.blocks = nn.ModuleList(
             nn.ModuleList((SelfAttention(dim, 8, 8 * 24, 8 * 96), Mlp(dim, 4 * dim))) for _ in range(2)
@@ -170,8 +195,8 @@ class ConvEncoder(nn.Module):
 
     def forward(self, image: torch.Tensor) -> torch.Tensor:
         """`[B, 3, 448, 448]` -> `[B, 100, D]`."""
-        x = self.stages(F.relu(self.stem(F.pad(image, (0, 1, 0, 1)))))
-        x = (self.resample.mT @ (x @ self.resample)).flatten(2).mT
+        x = self.convs(image)
+        x = (self.resample.mT @ (x @ self.resample)).flatten(2).mT.contiguous()
         for attention, mlp in self.blocks:  # ty: ignore[not-iterable] - pairs
             x = mlp(attention(x))
         return x

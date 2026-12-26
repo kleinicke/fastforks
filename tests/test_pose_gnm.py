@@ -41,6 +41,9 @@ def test_a_crop_of_the_output_size_copies_the_pixels(*, replicate: bool):
     size = torch.tensor([[8.0, 8.0]])
     got = crop(img, torch.tensor([[10.0, 9.0]]), size, 8, replicate=replicate)
     torch.testing.assert_close(got, img[:, :, 5:13, 6:14], atol=1e-5, rtol=0)
+    torch.testing.assert_close(
+        crop((img * 255).round().byte(), torch.tensor([[10.0, 9.0]]), size, 8, replicate=replicate), got
+    )
     left = crop(img, torch.tensor([[-20.0, 10.0]]), size, 8, replicate=replicate)
     assert left.min() >= 0.5 if replicate else left.abs().max() == 0
 
