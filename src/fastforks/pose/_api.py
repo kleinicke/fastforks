@@ -21,6 +21,7 @@ from fastforks._core.lazy import lazy
 from fastforks._core.model import Backend
 from fastforks._core.tasks import spec
 from fastforks._core.upload import to_device
+from fastforks.pose._gnm import LINKS
 from fastforks.pose._runner import PEOPLE, MeshRunner, TopDown
 
 if TYPE_CHECKING:
@@ -28,6 +29,7 @@ if TYPE_CHECKING:
 
     import torch
 
+    from fastforks.pose._render import MeshLook
     from fastforks.pose._runner import Runner
     from fastforks.stereo.geometry.mesh import Mesh
 else:
@@ -82,7 +84,7 @@ SKELETONS: dict[str, tuple[tuple[int, int], ...]] = {  # limbs as keypoint index
     "lapa-106": (),
     "face-5": (),  # RetinaFace landmarks: points only
     "face-478": (),  # MediaPipe face mesh: points only
-    "gnm-729": (),  # GNM head vertices: points only
+    "gnm-729": LINKS,
     "ap10k-17": _pairs("0-1 0-2 1-2 2-3 3-4 3-5 5-6 6-7 3-8 8-9 9-10 4-11 11-12 12-13 4-14 14-15 15-16"),
     # sapiens2 keypoints308 `skeleton_info`: the body, ankle -> toes / heel, each wrist -> its five fingers (no face)
     "goliath-308": _pairs(
@@ -247,10 +249,12 @@ class PoseMeshResult(Pose3DResult):
     Attributes:
         vertices: `[P, V, 3]` mesh vertices, placed like `keypoints_3d`.
         faces: `[F, 3]` int64 vertex indices of the mesh, the same for every person.
+        look: Colours and lines `render` draws the mesh with (GNM), or `None`: plain blue.
     """
 
     vertices: torch.Tensor
     faces: torch.Tensor
+    look: MeshLook | None = None
 
     _per_instance: ClassVar[tuple[str, ...]] = (*Pose3DResult._per_instance, "vertices")  # noqa: SLF001
 
@@ -269,6 +273,29 @@ class PoseMeshResult(Pose3DResult):
         if arrays.is_tensor(one.vertices):  # NumPy outputs stay NumPy (no torch)
             one = one.to("cpu")
         return Mesh(one.vertices[0] + one.translation[0], one.faces)
+
+    def render(self, image: ImageLike, intrinsics: ArrayLike | None = None) -> torch.Tensor:
+        """The meshes drawn over the photo, e.g. for `fastforks.save("overlay.png", result.render(image))`.
+
+        Args:
+            image: The image the result was estimated from.
+            intrinsics: The `[3, 3]` camera of that call, if it was given one.
+
+        Returns:
+            `[3, H, W]` float32 RGB in 0..1 on the result's device.
+        """
+        from fastforks.pose import _render  # noqa: PLC0415 - mesh results only
+
+        one = self if arrays.is_tensor(self.vertices) else self.to("cpu")
+        photo = to_rgb_batch(image, one.vertices.device)[0]
+        if not len(one):
+            return photo
+        if intrinsics is None:
+            height, width = photo.shape[-2:]
+            focal = float(one.focal[0])
+            intrinsics = [[focal, 0.0, width / 2], [0.0, focal, height / 2], [0.0, 0.0, 1.0]]
+        camera = cameras.intrinsics_input(intrinsics, 1, one.vertices.device)[0]
+        return _render.draw(photo, one.vertices + one.translation[:, None], one.faces, camera, one.look)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -395,7 +422,8 @@ class PoseModel(core.Model):
     Attributes:
         keypoint_names: Name of every keypoint (index = keypoint).
         skeleton: Limbs as pairs of keypoint indices.
-        needs_boxes: Whether calls need person boxes (top-down models).
+        needs_boxes: Whether the model works on person boxes (top-down models).
+        boxes_optional: Whether a top-down model called without boxes finds one face itself (GNM landmarks).
     """
 
     _list_images = 1
@@ -412,6 +440,7 @@ class PoseModel(core.Model):
         self.skeleton = SKELETONS[names]  # a new label set comes with its limbs
         self._result_type = _RESULTS[names] if runner.extra_shapes else PoseResult  # a new kind: with its class
         self.needs_boxes = runner.needs_boxes
+        self.boxes_optional = runner.locates
         self._extra = runner.extra_shapes
 
     def example_inputs(
@@ -435,7 +464,7 @@ class PoseModel(core.Model):
             image: Image (path, PIL, numpy HWC / BHWC, or torch CHW / BCHW; see `fastforks._core.image`).
             boxes: Top-down models: one box per person, `[P, 4]` `(x0, y0, x1, y1)` in input pixels (a tensor, array,
                 list, or a `fastforks.detection` result); a batch takes a list with one per image. `[]` (no people)
-                gives an empty result.
+                gives an empty result. Without them the GNM landmark models look for one face (`boxes_optional`).
             intrinsics: The camera of 3D models that place people in it (SAM 3D Body, GEM-X, NLF, GNM Head): `[3, 3]`
                 pixel matrix `[[fx, s, cx], [0, fy, cy], [0, 0, 1]]` (OpenCV), one for all images, or `[B, 3, 3]`
                 one per image of a batch (a list of images takes a list). `None`: the model's default camera (see its
@@ -480,10 +509,13 @@ class PoseModel(core.Model):
                 msg = f"{self.variant.ref} finds the people itself; it takes no boxes"
                 raise InputError(msg)
             return [None] * n
+        if boxes is None and self.boxes_optional:
+            with self._session():
+                return [cast("Any", self._runner).locate(x[i : i + 1]) for i in range(n)]
         if boxes is None:
             msg = (
                 f"{self.variant.ref} is a top-down model: pass boxes=[P, 4] person boxes (x0, y0, x1, y1), e.g. "
-                "from fastforks.detection (the person class) or ground truth"
+                "from fastforks.detection (the person class) or ground truth; faces: pose.load('yunet-n')(image).boxes"
             )
             raise InputError(msg)
         # Small images can legitimately have boxes spanning a single pixel.
@@ -588,6 +620,7 @@ class PoseModel(core.Model):
         fields |= {name: out[name] for name in self._extra}
         if isinstance(self._runner, MeshRunner):
             fields["faces"] = _copy(self._runner.faces)  # the result owns its arrays
+            fields["look"] = self._runner.look
         return self._result_type(**fields)
 
 

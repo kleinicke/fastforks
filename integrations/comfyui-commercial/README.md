@@ -350,6 +350,10 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - MapAnything: `mapanything-apache`
 - **Image to 3D mesh (TripoSR)**:
   - TripoSR: `triposr`
+- **Head / body mesh**:
+  - GEM-X: `gem-x-body`
+  - GNM Head: `gnm-head`
+  - SAM 3D Body: `sam-3d-body-dinov3-h`
 - **Video to 3D scene**:
   - LingBot-Map: `lingbot-map`
   - MapAnything: `mapanything-apache`

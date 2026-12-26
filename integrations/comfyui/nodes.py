@@ -1428,7 +1428,28 @@ POSE_STYLE = {
         },
     )
 }
-_WIDTH_TIP = "Limb width in pixels of the skeleton style (openpose has fixed widths)."
+_WIDTH_TIP = (
+    "Limb width in pixels of the skeleton style (openpose has fixed widths; the lines of face meshes a quarter)."
+)
+_STYLE = {
+    "style": (
+        [*POSE_STYLE["style"][0], "overlay"],
+        {
+            "default": "openpose",
+            "tooltip": POSE_STYLE["style"][1]["tooltip"] + " overlay: the skeleton drawn over the image.",
+        },
+    )
+}
+
+
+def pose_boxes(detections: str, i: int, m: PoseModel, size: tuple[int, int]) -> list[list[float]] | None:
+    """The boxes of image `i` for a pose model's call: the detections, else the whole image (`None`: it finds them)."""
+    if not m.needs_boxes:
+        return None
+    found = convert.subject_boxes(detections, i, m.variant.output_info["label_set"])
+    if found is None and not getattr(m, "boxes_optional", False):
+        return [[0.0, 0.0, float(size[1]), float(size[0])]]
+    return found
 
 
 class Pose(_Node):
@@ -1449,7 +1470,7 @@ class Pose(_Node):
         tip = (
             "Top-down models: the 'detections' output of a Detect node (person boxes; animal boxes for AP-10K models;"
             " any boxes if none is one). For face points: the 'keypoints' output of a Pose node with a face detector"
-            " (yunet, retinaface). Empty: the whole image."
+            " (yunet, retinaface). Empty: the whole image; the GNM landmark models look for one face themselves."
         )
         return {
             "required": {
@@ -1458,7 +1479,7 @@ class Pose(_Node):
                 "keypoint_threshold": ("FLOAT", {"default": 0.3, "min": 0.0, "max": 1.0, "step": 0.01}),
                 "line_width": ("INT", {"default": 4, "min": 1, "max": 64, "tooltip": _WIDTH_TIP}),
             },
-            "optional": {"detections": ("STRING", {"forceInput": True, "tooltip": tip}), **BATCH, **POSE_STYLE},
+            "optional": {"detections": ("STRING", {"forceInput": True, "tooltip": tip}), **BATCH, **_STYLE},
         }
 
     def run(  # noqa: PLR0913 - one argument per input
@@ -1480,12 +1501,9 @@ class Pose(_Node):
         maps = convert.Batch(n, _out_device())
 
         def boxes(i: int) -> Any:  # noqa: ANN401 - box rows or None
-            if not cast("PoseModel", m).needs_boxes:
-                return None
-            found = convert.subject_boxes(detections, i, m.variant.output_info["label_set"])
-            return [[0.0, 0.0, float(w), float(h)]] if found is None else found
+            return pose_boxes(detections, i, cast("PoseModel", m), (h, w))
 
-        def finish(r: Any) -> list[dict[str, Any]]:  # noqa: ANN401 - a pose result
+        def finish(r: Any, x: torch.Tensor) -> list[dict[str, Any]]:  # noqa: ANN401 - a pose result
             drawn = convert.draw_pose(
                 r.keypoints,
                 r.keypoint_scores,
@@ -1495,20 +1513,27 @@ class Pose(_Node):
                 width=line_width,
                 style=style,
                 names=r.keypoint_names,
+                image=x if style == "overlay" else None,
             )
             maps.add(drawn)
             return r.to_list()
 
         if batch_size <= 1:
-            people = each(n, lambda i: finish(m(convert.frame(image, i, m.device), boxes=boxes(i))))
+
+            def one(i: int) -> list[dict[str, Any]]:
+                x = convert.frame(image, i, m.device)
+                return finish(m(x, boxes=boxes(i)), x)
+
+            people = each(n, one)
         else:
             starts = range(0, n, batch_size)
 
             def chunk(j: int) -> list[list[dict[str, Any]]]:
                 idx = range(starts[j], min(n, starts[j] + batch_size))
                 per = [boxes(i) for i in idx]
-                rs = m(convert.frames(image, idx.start, idx.stop, m.device), boxes=None if per[0] is None else per)
-                return [finish(r) for r in rs]
+                x = convert.frames(image, idx.start, idx.stop, m.device)
+                rs = m(x, boxes=None if per[0] is None else per)
+                return [finish(r, x[k]) for k, r in enumerate(rs)]
 
             people = [o for c in each(len(starts), chunk) for o in c]
         return maps.result(), convert.to_json(people)

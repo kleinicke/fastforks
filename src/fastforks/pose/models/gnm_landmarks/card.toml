@@ -5,7 +5,7 @@ tier = "experimental"
 outputs = ["keypoints", "keypoint_scores", "boxes", "scores"]
 uses = ["cuda_graphs", "depth_anything_v2", "tflite_parse"]  # fastforks.shared modules this family imports
 limitations = [
-  "Needs a box around each face, e.g. from `pose.load('retinaface-...')` or `pose.load('yunet...')`; the crop is a square 1.2 times its longer side.",
+  "Without boxes it finds one face, as Google's detector does; for several faces pass a box each, e.g. from `pose.load('retinaface-...')` or `pose.load('yunet...')`. In an image without a face it still answers. The crop is a square 1.2 times the box's longer side.",
   "Keypoint names are `vertex-<index in the GNM head mesh>`. Scores are 1 / (1 + standard deviation as a fraction of the crop side), as Google's detector uses them: they stay close to 1 and tell points apart only by their order.",
   "Points of hidden parts (the far ear, closed eyes, teeth behind lips) are predicted too, with a lower score.",
 ]

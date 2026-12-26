@@ -2336,3 +2336,57 @@ def test_extract_tables_keeps_page_order_and_reuses_models(pack: Any, monkeypatc
     empty, page = json.loads(data)
     assert empty == []
     assert page[0]["cells"][0]["box"] == [0, 0, 7, 5]
+
+
+def test_pose_mesh_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:  # noqa: F811
+    """PoseMesh with stub models: the face box of the landmark model or of `detections`, one file with everyone."""
+    scene = pack.nodes_scene if hasattr(pack, "nodes_scene") else pack.nodes.nodes_scene
+    monkeypatch.setattr(
+        sys.modules["folder_paths"], "get_output_directory", lambda: str(tmp_path / "out"), raising=False
+    )
+    cls = pack.NODE_CLASS_MAPPINGS["FastforksPoseMesh"]
+    listed = {pack.nodes.model_id(m) for m in cls.INPUT_TYPES()["required"]["model"][0]}
+    assert {"gnm-head", "sam-3d-body-dinov3-h"} <= listed
+    assert "gnm-landmarks-s" not in listed
+    mesh = pack.nodes.fastforks.stereo.geometry.Mesh(
+        torch.tensor([[0.0, 0, 1], [1, 0, 1], [0, 1, 1]]), torch.tensor([[0, 1, 2]]), None
+    )
+    seen: list[Any] = []
+
+    class Model:
+        device = torch.device("cpu")
+        needs_boxes = True
+        boxes_optional = False
+        variant = SimpleNamespace(ref="gnm-head@1", output_info={"label_set": "gnm-729"})
+
+        def __call__(self, _x: torch.Tensor, *, boxes: Any) -> Any:
+            seen.append(boxes)
+            return People(boxes)
+
+    class People:
+        def __init__(self, boxes: Any) -> None:
+            self.n = len(boxes)
+
+        def __len__(self) -> int:
+            return self.n
+
+        def render(self, x: torch.Tensor) -> torch.Tensor:
+            return 1 - x
+
+        def mesh(self, _person: int) -> Any:
+            return mesh
+
+    finder = SimpleNamespace(boxes=[[1.0, 1.0, 5.0, 5.0]])
+    monkeypatch.setattr(scene, "load", lambda mid, *_a: Model() if mid == "gnm-head" else lambda _x: finder)
+    monkeypatch.setattr(scene, "each", lambda n, fn: [fn(i) for i in range(n)])
+    img = torch.rand(2, 8, 8, 3)
+    kw = {"image": img, "model": "gnm-head", "backend": "auto", "dtype": "auto", "filename_prefix": "p"}
+    preview, path, _ = scene.PoseMesh().run(**kw, format="glb")
+    torch.testing.assert_close(preview, 1 - img)
+    assert seen == [finder.boxes] * 2
+    assert Path(path).read_bytes()[:4] == b"glTF"
+    found = json.dumps([[{"box": [0, 0, 4, 4]}, {"box": [4, 4, 8, 8]}]])
+    path = scene.PoseMesh().run(**kw, format="obj", detections=found)[1]
+    assert len(seen[-1]) == 2
+    assert "f 4 5 6" in Path(path).read_text()  # the second person's vertices follow the first's
+    assert scene.PoseMesh().run(**kw, format="obj", detections="[[]]")[1:] == ("", None)

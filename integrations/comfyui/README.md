@@ -405,6 +405,10 @@ the `auto` and `mlx` backends use. A few models (RF-DETR, Grounding DINO, CLIPSe
   - AnySplat: `anysplat [non-commercial]`
 - **Image to 3D mesh (TripoSR)**:
   - TripoSR: `triposr`
+- **Head / body mesh**:
+  - GEM-X: `gem-x-body`
+  - GNM Head: `gnm-head`
+  - SAM 3D Body: `sam-3d-body-dinov3-h`
 - **Video to 3D scene**:
   - AnySplat: `anysplat [non-commercial]`
   - LingBot-Map: `lingbot-map`

@@ -426,6 +426,9 @@ SUBJECTS: dict[str, frozenset[str]] = {
     "coco-keypoints-17": _PEOPLE,
     "coco-wholebody-133": _PEOPLE,
     "halpe-26": _PEOPLE,
+    "mhr-70": _PEOPLE,
+    "smpl-24": _PEOPLE,
+    "soma-77": _PEOPLE,
     "ap10k-17": _ANIMALS,
 }
 
@@ -455,6 +458,10 @@ def subject_boxes(detections: str, i: int, label_set: str) -> list[list[float]] 
         raise ValueError(form) from e
 
 
+_DENSE = 200  # limbs; a face mesh (GNM: 637 lines) is drawn in thin green lines, as Google draws it
+_GREEN = (0, 255, 0)
+
+
 def draw_pose(  # noqa: PLR0913 - the fields of one image's pose result
     keypoints: torch.Tensor,
     scores: torch.Tensor,
@@ -465,6 +472,7 @@ def draw_pose(  # noqa: PLR0913 - the fields of one image's pose result
     width: int,
     style: str = "skeleton",
     names: Sequence[str] = (),
+    image: torch.Tensor | None = None,
 ) -> torch.Tensor:
     """Poses on black, `[3, H, W]` in `[0, 1]`: limbs and keypoints scoring at least `threshold`.
 
@@ -477,6 +485,7 @@ def draw_pose(  # noqa: PLR0913 - the fields of one image's pose result
         width: Line width in pixels (`skeleton`).
         style: `openpose` (the pose ControlNet picture) needs the COCO body points; other models get `skeleton`.
         names: The model's keypoint names (`openpose`).
+        image: `[3, H, W]` in `[0, 1]` to draw on instead of black (`skeleton`).
     """
     from PIL import Image, ImageDraw  # noqa: PLC0415 - only this node draws
 
@@ -486,15 +495,22 @@ def draw_pose(  # noqa: PLR0913 - the fields of one image's pose result
         drawn = _openpose.draw_pose(kp, sc, size, body=True, hands=whole, face=whole, thr=threshold)
         return torch.from_numpy(drawn.copy()).permute(2, 0, 1).float().div_(255)
     h, w = size
-    canvas = Image.new("RGB", (w, h))
+    if image is None:
+        canvas = Image.new("RGB", (w, h))
+    else:
+        canvas = Image.fromarray(image.mul(255).round().byte().permute(1, 2, 0).cpu().numpy())
     draw = ImageDraw.Draw(canvas)
+    dense = len(skeleton) >= _DENSE
+    dot = max(width // 4, 1) if dense else width
     for kp, sc in zip(keypoints.tolist(), scores.tolist(), strict=True):
         for j, (a, b) in enumerate(skeleton):
             if sc[a] >= threshold and sc[b] >= threshold:
-                draw.line([tuple(kp[a]), tuple(kp[b])], fill=_COLOURS[j % len(_COLOURS)], width=width)
+                draw.line(
+                    [tuple(kp[a]), tuple(kp[b])], fill=_GREEN if dense else _COLOURS[j % len(_COLOURS)], width=dot
+                )
         for (x, y), s in zip(kp, sc, strict=True):
             if s >= threshold:
-                draw.ellipse([x - width, y - width, x + width, y + width], fill=(255, 255, 255))
+                draw.ellipse([x - dot, y - dot, x + dot, y + dot], fill=_GREEN if dense else (255, 255, 255))
     return torch.from_numpy(np.array(canvas)).permute(2, 0, 1).float().div_(255)
 
 

@@ -8,13 +8,14 @@ import torch
 
 from fastforks.pose._runner import Forward, TopDown, in_buckets
 
-from .crop import crop, regions
+from .crop import crop, iou, next_box, regions
 from .params import Params
 from .runner import Network
 
 if TYPE_CHECKING:
     from fastforks.pose._runner import Context
 
+_PASSES, _SETTLED = 3, 0.95  # Google's detector: passes at most, box overlap that ends them early
 _SIGMA = 0.5  # fixed: architecture (the variance head's unit: half the crop)
 
 
@@ -29,6 +30,7 @@ class Portable(Network, TopDown):
 
     dtypes = ("float32", "float16")
     Params = Params
+    locates = True
 
     def __init__(self, ctx: Context) -> None:
         """Build the network."""
@@ -62,6 +64,27 @@ class Portable(Network, TopDown):
             "keypoint_scores": 1 / (1 + sigma),
             "scores": 1 / (1 + sigma.mean(1)),
         }
+
+    def locate(self, image: torch.Tensor) -> torch.Tensor:
+        """The box `[1, 4]` of the face in an image `[1, 3, H, W]`, or `[0, 4]`: Google's `IterativeDetector`.
+
+        The network looks at the whole image, then at the box around the points it saw there, up to three times.
+        """
+        height, width = image.shape[-2:]
+        centre = torch.tensor([[width / 2, height / 2]], device=image.device)
+        size = torch.full((1, 2), float(max(height, width)), device=image.device)
+        last = None
+        for _ in range(_PASSES):
+            box = next_box(self.people(self.crops(image, centre, size), centre, size)["keypoints"][0], height, width)
+            if box is None:
+                return image.new_zeros((0, 4), dtype=torch.float32)
+            settled = last is not None and iou(last, box) >= _SETTLED
+            last = box
+            boxes = torch.tensor([box], device=image.device)
+            if settled:
+                break
+            centre, size = regions(boxes)
+        return boxes
 
 
 class Kernels(Portable):

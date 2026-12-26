@@ -60,6 +60,9 @@ def reference(tree: str, models: str, png: str, out: str) -> None:
     head = gnm_numpy.GNM.from_custom_file(f"{models}/gnm_head.npz")
     pose = {"identity": p.identity[0], "expression": p.expression[0], "rotations": p.rotations[0]}
     vertices = head(**pose, translation=np.zeros(3, np.float32))
+    joints = head.get_posed_joint_transforms(
+        identity=p.identity[0], rotations=p.rotations[0], translation=np.zeros(3, np.float32)
+    )
     index = [int(n.rpartition("-")[2]) for n in LABELS.read_text().split()]
     k = np.asarray(whole.camera_to_image)[0]
     seen = (vertices[index] + p.translation[0]) @ k.T
@@ -74,6 +77,7 @@ def reference(tree: str, models: str, png: str, out: str) -> None:
         focal=k[:1, 0],
         shape_params=p.identity,
         expression_params=p.expression,
+        joint_coords=np.asarray(joints)[None, :, :3, 3],
         local_rotations=np.stack([cv2.Rodrigues(r)[0] for r in p.rotations[0]])[None],
         **common,
     )

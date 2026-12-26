@@ -28,7 +28,7 @@ from fastforks.pose.models.gnm_landmarks.params import (
 )
 from fastforks.pose.models.gnm_landmarks.runner import Network
 
-from .head import Head
+from .head import Head, look
 
 if TYPE_CHECKING:
     from fastforks.pose._runner import Context
@@ -72,6 +72,7 @@ class Portable(Network, MeshRunner):
         self._build()
         self.head = Head(ctx.weights()[1], ctx.torch_dtype).to(ctx.device)
         self.faces = self.head.faces.to(ctx.device)
+        self.look = look(ctx.weights()[1]).to(ctx.device)
         self.landmarks = torch.tensor(
             [int(n.rpartition("-")[2]) for n in label_set(ctx.variant.output_info["label_set"])], device=ctx.device
         )

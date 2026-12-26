@@ -427,7 +427,7 @@ Speed and memory not measured for: `gnm-head`.
 
 ### Parity
 
-CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), portable and kernels: mean |diff| <= 0.02 and p99 <= 0.25 (absolute error of the output `keypoints`).
+CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), portable and kernels: mean |diff| <= 0.035 and p99 <= 0.25 (absolute error of the output `keypoints`).
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
@@ -435,7 +435,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 ### Limitations
 
-- Needs a box around each face, e.g. from `pose.load('retinaface-...')` or `pose.load('yunet...')`; the crop is a square 1.2 times its longer side.
+- Needs a box around each face: `pose.load('gnm-landmarks-s')(image).boxes` for one face, `pose.load('retinaface-...')` or `pose.load('yunet...')` for several. The crop is a square 1.2 times the longer side.
 - Without `intrinsics=`, a 60 degree field of view over the image diagonal is assumed (Google's default). The distance of a head scales with this assumption.
 - Every score is 1: the network predicts no confidence. The keypoints are the 729 points of `gnm-landmarks`, projected from the mesh.
 - One face crop at a time: no smoothing over video frames, and the crop holds the face only, so the neck and the back of the head are the model's guess.
@@ -467,7 +467,7 @@ Speed and memory not measured for: `gnm-landmarks-s`, `gnm-landmarks-l`.
 
 ### Parity
 
-CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), portable and kernels: mean |diff| <= 0.02 and p99 <= 0.25 (absolute error of the output `keypoints`).
+CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), portable and kernels: mean |diff| <= 0.035 and p99 <= 0.25 (absolute error of the output `keypoints`).
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
@@ -476,7 +476,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 ### Limitations
 
-- Needs a box around each face, e.g. from `pose.load('retinaface-...')` or `pose.load('yunet...')`; the crop is a square 1.2 times its longer side.
+- Without boxes it finds one face, as Google's detector does; for several faces pass a box each, e.g. from `pose.load('retinaface-...')` or `pose.load('yunet...')`. In an image without a face it still answers. The crop is a square 1.2 times the box's longer side.
 - Keypoint names are `vertex-<index in the GNM head mesh>`. Scores are 1 / (1 + standard deviation as a fraction of the crop side), as Google's detector uses them: they stay close to 1 and tell points apart only by their order.
 - Points of hidden parts (the far ear, closed eyes, teeth behind lips) are predicted too, with a lower score.
 

@@ -434,6 +434,7 @@ def fastforks.patch(model: 'nn.Module', *, mode: 'str' = 'auto', device: 'torch.
 def fastforks.pose._api.HandPoseResult.to_list(self) -> 'list[dict[str, Any]]'
 def fastforks.pose._api.Pose3DResult.to_list(self) -> 'list[dict[str, Any]]'
 def fastforks.pose._api.PoseMeshResult.mesh(self, person: 'int' = 0) -> 'Mesh'
+def fastforks.pose._api.PoseMeshResult.render(self, image: 'ImageLike', intrinsics: 'ArrayLike | None' = None) -> 'torch.Tensor'
 def fastforks.pose._api.PoseModel.__call__(self, image: 'ImageLike', *, boxes: 'BoxesLike | Sequence[BoxesLike] | None' = None, intrinsics: 'ArrayLike | None' = None) -> 'PoseResult | list[PoseResult]'
 def fastforks.pose._api.PoseModel.example_inputs(self, height: 'int | None' = None, width: 'int | None' = None, *, batch: 'int' = 1) -> 'tuple[torch.Tensor, ...]'
 def fastforks.pose._api.PoseResult.to_list(self) -> 'list[dict[str, Any]]'
@@ -984,6 +985,7 @@ field fastforks.pose._api.Pose3DResult.focal: torch.Tensor
 field fastforks.pose._api.Pose3DResult.keypoints_3d: torch.Tensor
 field fastforks.pose._api.Pose3DResult.translation: torch.Tensor
 field fastforks.pose._api.PoseMeshResult.faces: torch.Tensor
+field fastforks.pose._api.PoseMeshResult.look: MeshLook | None
 field fastforks.pose._api.PoseMeshResult.vertices: torch.Tensor
 field fastforks.pose._api.PoseResult.class_names: tuple[str, ...]
 field fastforks.pose._api.PoseResult.keypoint_names: tuple[str, ...]

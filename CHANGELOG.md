@@ -224,7 +224,11 @@
   `result.foreground(image)` of matting results, `decontaminate=True` of the rembg drop-in, and the ComfyUI nodes Remove
   background and Video matte.
 - New models: Google GNM. `gnm-landmarks-s` and `gnm-landmarks-l` find 729 face points with an uncertainty per point,
-  `gnm-head` gives a 3D head mesh with identity, expression, pose and position in metres.
+  `gnm-head` gives a 3D head mesh with identity, expression, pose and position in metres. The landmark models find one
+  face without a box.
+- `result.render(image)` draws the meshes of GNM Head, SAM 3D Body and GEM-X over the photo.
+- ComfyUI: the new node Head / body mesh draws these meshes over the image and writes them as `.glb`, `.ply`, `.obj` or
+  `.stl`. Pose has a style `overlay` that draws the skeleton over the image.
 - On a Mac without the `mlx` package, one warning gives the pip command; most models are faster through MLX.
 - ComfyUI: Depth and Video depth have a second output `raw` with the model's own values as 32-bit floats (metres for
   metric models), to save as EXR.

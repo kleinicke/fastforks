@@ -15,6 +15,23 @@ def regions(boxes: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     return (boxes[:, :2] + boxes[:, 2:]) * 0.5, side.expand(-1, 2)
 
 
+def next_box(points: torch.Tensor, height: int, width: int) -> tuple[float, float, float, float] | None:
+    """The box around face points `[N, 2]`; `None` where they show no face in the image (as Google's detector)."""
+    points = points[points.isfinite().all(1)]
+    if len(points) < 2:  # noqa: PLR2004 - a box takes two points
+        return None
+    x0, y0, x1, y1 = torch.cat((points.amin(0), points.amax(0))).tolist()
+    if x1 - x0 < 1 or y1 - y0 < 1 or x0 >= width or y0 >= height or x1 <= 0 or y1 <= 0:
+        return None
+    return x0, y0, x1, y1
+
+
+def iou(a: tuple[float, float, float, float], b: tuple[float, float, float, float]) -> float:
+    """Intersection over union of two boxes."""
+    shared = max(min(a[2], b[2]) - max(a[0], b[0]), 0) * max(min(a[3], b[3]) - max(a[1], b[1]), 0)
+    return shared / ((a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - shared)
+
+
 def _axis(  # noqa: PLR0913 - one axis of a crop
     start: float, side: float, size: int, length: int, device: torch.device, *, replicate: bool
 ) -> tuple[slice, torch.Tensor]:

@@ -1153,6 +1153,10 @@ def test_pose_style(pack: Any, monkeypatch: pytest.MonkeyPatch, label_set: str) 
     want = controlnet_aux._draw_pose(xy, c, (120, 160), body=True, hands=whole, face=whole, thr=0.3)
     assert torch.equal((default[0] * 255).round().byte(), torch.from_numpy(want.copy()))
     assert not torch.equal(default, skeleton)
+    over = nodes.Pose().run(**kw, style="overlay")[0]
+    drawn = skeleton.amax(-1) > 0
+    assert torch.equal(over[drawn], skeleton[drawn])
+    torch.testing.assert_close(over[~drawn], kw["image"][~drawn], atol=1 / 255, rtol=0)
     for node in (nodes.Pose, pack.NODE_CLASS_MAPPINGS["FastforksTrackPoses"]):
         optional = node.INPUT_TYPES()["optional"]
         assert list(optional)[-1] == "style"  # last: the widget values of saved workflows keep their places

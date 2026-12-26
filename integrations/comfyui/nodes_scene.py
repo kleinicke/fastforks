@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import torch
 
@@ -11,10 +11,11 @@ import fastforks
 from fastforks import multiview
 
 from . import convert
-from .nodes import _mm, _Node, _out_device, common, each, load, node_errors
+from .nodes import _mm, _Node, _out_device, common, each, load, node_errors, pose_boxes
 from .nodes_geometry import _REFERENCE_TIP, _folder
 
 if TYPE_CHECKING:
+    from fastforks.pose import PoseMeshResult, PoseModel
     from fastforks.stereo.geometry import Mesh
 
 MESH_FORMATS = ("glb", "ply", "obj", "stl")
@@ -278,6 +279,79 @@ class ImageTo3D(_Node):
         return path, file_3d(path)
 
 
+class PoseMesh(_Node):
+    """3D meshes of the heads (GNM) or bodies (SAM 3D Body, GEM-X) in photos: drawn over them and as a file."""
+
+    DESCRIPTION = (
+        "3D meshes of the people in an image, drawn over it and written to ComfyUI's output folder. GNM Head: a head"
+        " with eyes, teeth and expression; without detections it looks for one face itself. SAM 3D Body and GEM-X:"
+        " whole bodies; connect the detections of a Detect node. The file holds everyone in the first image, in"
+        " metres in front of the camera."
+    )
+    RETURN_TYPES = ("IMAGE", "STRING", "FILE_3D")
+    RETURN_NAMES = ("preview", "mesh_path", "model_3d")
+    OUTPUT_TOOLTIPS = ("The meshes over the images.", "Empty if the first image shows nobody.", _MODEL_3D_TIP)
+    TASK = "pose"
+    DEFAULT = "gnm-head"
+    OUTPUT_NODE = True
+
+    @classmethod
+    def lists(cls, mid: str) -> bool:
+        """The pose models that return a mesh."""
+        return "vertices" in fastforks.model_card(mid).outputs and cls.runs(mid)
+
+    @classmethod
+    def INPUT_TYPES(cls) -> dict[str, Any]:  # noqa: N802 - ComfyUI's name
+        """ComfyUI inputs."""
+        tip = (
+            "The 'detections' output of a Detect node (people), or for GNM Head the 'keypoints' output of a Pose node"
+            " with a face detector (yunet, retinaface). Empty: one face for GNM Head, else the whole image."
+        )
+        return {
+            "required": {
+                "image": ("IMAGE",),
+                **common(cls),
+                "format": (list(MESH_FORMATS), {"default": "glb", "tooltip": _TIPS["format"]}),
+                "filename_prefix": ("STRING", {"default": "fastforks/person"}),
+            },
+            "optional": {"detections": ("STRING", {"forceInput": True, "tooltip": tip})},
+        }
+
+    def run(  # noqa: PLR0913 - the node's inputs
+        self,
+        *,
+        image: torch.Tensor,
+        model: str,
+        backend: str,
+        dtype: str,
+        format: str,  # noqa: A002 - the widget's name
+        filename_prefix: str,
+        detections: str = "",
+    ) -> tuple[torch.Tensor, str, object]:
+        """Estimate every image, draw the meshes and write the first image's."""
+        m = cast("PoseModel", load(model, backend, dtype))
+        n, size = image.shape[0], (image.shape[1], image.shape[2])
+        # GNM Head needs a face box: without detections Google's way, the box its landmark network finds
+        finds = m.variant.ref.startswith("gnm-head") and not detections.strip()
+        finder = load("gnm-landmarks-s", backend, dtype) if finds else None
+        previews = convert.Batch(n, _out_device())
+
+        def one(i: int) -> Mesh | None:
+            x = convert.frame(image, i, m.device)
+            boxes = pose_boxes(detections, i, m, size) if finder is None else finder(x).boxes
+            r = cast("PoseMeshResult", m(x, boxes=boxes))
+            previews.add(r.render(x))
+            if i or not len(r):
+                return None
+            people = [r.mesh(p) for p in range(len(r))]
+            faces = [p.faces + k * len(p.vertices) for k, p in enumerate(people)]
+            return type(people[0])(torch.cat([p.vertices for p in people]), torch.cat(faces))
+
+        mesh = each(n, one)[0]
+        path = "" if mesh is None else save_mesh(mesh, filename_prefix, "fastforks/person", format)
+        return previews.result(), path, file_3d(path) if path else None
+
+
 class _Checked:
     """Frames read on demand (`[3, H, W]` tensors or file paths) with ComfyUI's cancel and a progress bar."""
 
@@ -525,5 +599,6 @@ NODES = (
     ("MultiviewMesh", MultiviewMesh, "Multi-view mesh ({pack})"),
     ("Gaussians", Gaussians, "Gaussian splats from photos ({pack})"),
     ("ImageTo3D", ImageTo3D, "Image to 3D mesh (TripoSR, {pack})"),
+    ("PoseMesh", PoseMesh, "Head / body mesh ({pack})"),
     ("VideoScene", VideoScene, "Video to 3D scene ({pack})"),
 )

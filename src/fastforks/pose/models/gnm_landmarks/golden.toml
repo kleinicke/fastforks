@@ -5,8 +5,13 @@
 
 [tolerance]
 cpu_atol = 0.002
-gpu_mean = 0.02
+# Against Google's TFLite files on the CPU, about two to three times the largest value measured (RTX 5060 Ti, float32,
+# float16 and kernels). The crop is resampled by our own code, so a few of its pixels differ by one 8-bit level; points
+# outside the crop, where the network's scale is steep, move most. gpu_extra is relative to the reference's median.
+cpu_extra = [["keypoints", 0.4]]
+gpu_mean = 0.035
 gpu_p99 = 0.25
+gpu_extra = [["boxes", 1e-06, 1e-06], ["keypoint_scores", 0.0001, 0.001], ["scores", 0.0001, 0.0001]]
 
 [refs."gnm-landmarks-l@1"]
 sha256 = "082b734a3c8ca8c6f1696010efd5f59714fb0bde35bad3eb96ae05d2c0804150"
@@ -17,3 +22,6 @@ settings = "CPU, Google's TFLite files on LiteRT (float32), skimage astronaut.pn
 sha256 = "d3fbc6ac019b552ca4c3868bcc894192e893f9a8ce642643275e0cd5a2940126"
 upstream = "https://github.com/google/GNM@69a73d4e70c0daacdb2af9e71cc8e52260868781"
 settings = "CPU, Google's TFLite files on LiteRT (float32), skimage astronaut.png, 1 box"
+cpu_extra = [["keypoints", 5.0]]
+gpu_mean = 0.18
+gpu_p99 = 2.0

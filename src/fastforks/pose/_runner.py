@@ -45,6 +45,7 @@ if TYPE_CHECKING:
     import torch
 
     from fastforks._core.runner import Forward
+    from fastforks.pose._render import MeshLook
 else:
     torch = lazy("torch")
 
@@ -139,6 +140,8 @@ class Runner(core.Runner):
     batch = 1
     needs_boxes: ClassVar[bool] = True
     """Top-down: the call needs one box per person (one-stage families find the people themselves)."""
+    locates: ClassVar[bool] = False
+    """Top-down, with a `locate(image)` that finds one face or person `[0 or 1, 4]` where the caller gives no boxes."""
     takes_intrinsics: ClassVar[bool] = False
     """`__call__` also takes `intrinsics` `[3, 3]` (float32 pixels, on `ctx.device`): the image's camera."""
     extra_shapes: Mapping[str, tuple[int, ...]] = MappingProxyType({})
@@ -175,9 +178,11 @@ class MeshRunner(Pose3DRunner):
 
     Attributes:
         faces: `[F, 3]` int64 vertex indices of the body model's mesh, counter-clockwise seen from outside.
+        look: How `PoseMeshResult.render` draws it (`None`: plain).
     """
 
     faces: torch.Tensor
+    look: MeshLook | None = None
 
 
 class TopDown(Runner):

@@ -5,7 +5,7 @@ tier = "experimental"
 outputs = ["keypoints", "keypoint_scores", "boxes", "scores", "keypoints_3d", "translation", "focal", "vertices", "shape_params", "expression_params", "joint_coords", "local_rotations"]
 uses = []  # fastforks.shared modules this family imports (the network is gnm_landmarks')
 limitations = [
-  "Needs a box around each face, e.g. from `pose.load('retinaface-...')` or `pose.load('yunet...')`; the crop is a square 1.2 times its longer side.",
+  "Needs a box around each face: `pose.load('gnm-landmarks-s')(image).boxes` for one face, `pose.load('retinaface-...')` or `pose.load('yunet...')` for several. The crop is a square 1.2 times the longer side.",
   "Without `intrinsics=`, a 60 degree field of view over the image diagonal is assumed (Google's default). The distance of a head scales with this assumption.",
   "Every score is 1: the network predicts no confidence. The keypoints are the 729 points of `gnm-landmarks`, projected from the mesh.",
   "One face crop at a time: no smoothing over video frames, and the crop holds the face only, so the neck and the back of the head are the model's guess.",
