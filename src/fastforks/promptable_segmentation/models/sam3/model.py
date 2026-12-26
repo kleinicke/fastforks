@@ -322,7 +322,7 @@ class _Sam3(Runner):
             msg = "SAM 3 stream=True requires CUDA for image encoder transfers"
             raise OptionsError(msg)
         files = ctx.weights()
-        self.text_video = ctx.variant.ref == "sam3.1@1"
+        self.multiplex = self.text_video = ctx.variant.id == "sam3.1"
         self.video_embeddings = True
         self.tokenizer = ClipTokenizer(files[1], files[2], CONTEXT)
         self._text = TextCache[str, torch.Tensor](ctx.device, 32)
@@ -478,7 +478,7 @@ class _Sam3(Runner):
             InputError: Embeddings saved by a version without clicks.
         """
         del boxes
-        mux = self.ctx.variant.ref == "sam3.1@1"
+        mux = self.multiplex
         engine, neck = self._multiplex_tracker()[:2] if mux else self._tracker()
         bf16 = mux and self.multiplex_bf16
         if "click2" not in features:  # kept in the call's features for its next group of prompts
@@ -709,7 +709,7 @@ class _Sam3(Runner):
     @property
     def owned_video_frames(self) -> bool:
         """SAM 3.1's are."""
-        return self.ctx.variant.ref == "sam3.1@1"
+        return self.multiplex
 
     def _frame_out(
         self, low: torch.Tensor, obj: torch.Tensor, size: tuple[int, int], *, mux: bool
@@ -730,7 +730,7 @@ class _Sam3(Runner):
         masks: torch.Tensor | None,
     ) -> Iterator[dict[str, torch.Tensor]]:
         """Transformers `Sam3TrackerVideoModel`: frame 0 prompts, then forward propagation (`video.py`)."""
-        mux = self.ctx.variant.ref == "sam3.1@1"
+        mux = self.multiplex
         dev = self.ctx.device
         coords = labs = mask = None
         if masks is not None:
@@ -881,8 +881,7 @@ class Portable(_Sam3):
         else:
             x = prepare(image, self.ctx, exact=image.device.type == "cpu")
         # Legacy SAM 3 propagation needs the original FP32 accumulation order for its object scores.
-        multiplex = self.ctx.variant.ref == "sam3.1@1"
-        return self.net.vision_encoder.backbone(x, self.ropes, allow_fused_mlp=multiplex).permute(0, 3, 1, 2)
+        return self.net.vision_encoder.backbone(x, self.ropes, allow_fused_mlp=self.multiplex).permute(0, 3, 1, 2)
 
     def _track_levels(self, trunk: torch.Tensor, neck: object, *, coarse_only: bool = False) -> list[torch.Tensor]:
         layers = cast("Neck", neck).fpn_layers
@@ -1003,7 +1002,7 @@ class Kernels(_Sam3):
     def _encode_track_frames(self, frames: tuple[torch.Tensor, ...], *, session: bool) -> torch.Tensor:
         if session:
             images = [_session_image(x, self.ctx.torch_dtype) for x in frames]
-        elif self.ctx.variant.ref == "sam3.1@1":
+        elif self.multiplex:
             images = [prepare(x, self.ctx, exact=False) for x in frames]
         else:
             images = [self.prepare(x, SIZE) for x in frames]

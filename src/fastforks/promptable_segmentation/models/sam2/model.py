@@ -11,7 +11,6 @@ it is unstable (upstream `dynamic_multimask_via_stability`).
 from __future__ import annotations
 
 import copy
-import sys
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
@@ -114,15 +113,12 @@ def _net(ctx: Context) -> Sam2Image:
 
 def _samurai_coarse_fp32(ctx: Context) -> bool:
     return (
-        sys.platform == "linux"
-        and torch.version.cuda is not None
+        torch.version.cuda is not None
         and ctx.device.type == "cuda"
         and ctx.mode == "portable"
         and ctx.torch_dtype == torch.float16
-        and ctx.variant.ref == "sam2.1-hiera-small@1"
+        and ctx.variant.id == "sam2.1-hiera-small"
         and ctx.params.samurai
-        and ctx.user_weights is None
-        and ctx.user_state is None
     )
 
 

@@ -97,13 +97,10 @@ class Portable(Runner):
         if ctx.device.type == "cuda":
             channels_last_projector(self.net)
         self._wide_seg_m_fc2 = (
-            sys.platform == "linux"
-            and ctx.mode == "portable"
+            ctx.mode == "portable"
             and ctx.device.type == "cuda"
             and ctx.torch_dtype == torch.float16
-            and ctx.variant.ref == "rf-detr-seg-m-coco@1"
-            and ctx.user_weights is None
-            and ctx.user_state is None
+            and ctx.variant.id == "rf-detr-seg-m-coco"
         )
         if self._wide_seg_m_fc2:
             # Only the final six DINO-S projections need the wider bias sum.
