@@ -106,6 +106,7 @@
 - LoopMap and Pi3X have a `kernels` mode: 2.1 and 2.4 times as fast as `portable` at 8 views of 512x640, with 26 and 36 % less memory; it is the default on CUDA cards with the kernels.
 - PatchmatchNet is 19 to 22 % faster in `kernels` mode, with 13 % less memory at 2 views.
 - Multi-view models keep 8-bit photos as uint8 on the GPU: about 100 MB less per 12-megapixel photo.
+- Classifiers and image encoders in `kernels` mode resize 8-bit photos without a float copy. A 12-megapixel photo on an RTX 5060 Ti: `resnet18` 0.97 -> 0.49 ms and 372 -> 235 MB, `clip-b16-openai` 7.4 -> 1.75 ms and 482 -> 353 MB; same results.
 - `multiview.video_scene` gives LingBot-Map the whole video in one call instead of windows of 24 keyframes: the camera error is 1.4 to 5 times lower on 13 of 17 test pieces, equal on 2 and higher on 2 (views of a single object: 6.2 -> 36.6 cm at worst), for up to twice the GPU memory (6.3 -> 12.3 GB). `window=24` brings the windows back.
 - Fused convolutions in `kernels` mode no longer turn NaN into 0 in their ReLU or ReLU6: an overflow or a NaN input now shows in the output instead of giving a clean-looking wrong result. Same speed.
 - `tracking.load("alltracker", height=768, width=1024)`: the network's frame size is a load option; the card promised it, but `load` refused it (AJ 67.4 -> 72.1 on 10 DAVIS videos, 15 -> 70 ms per frame).
