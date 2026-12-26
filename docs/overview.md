@@ -731,33 +731,35 @@ Best at their speed, fastest first:
 
 Best at their speed, fastest first:
 
+- Cameras from 8 photos, Mip-NeRF 360 AUC@5 deg (%): [`lingbot-map`](models/multiview.md#lingbot-map) (489.6 ms, 45.1).
+  - Better at their speed, not for commercial use: [`vggt-omega-1b-512`](models/multiview.md#vggt-omega) (384.4 ms, 69.5), [`loopmap`](models/multiview.md#loopmap) (1205.2 ms, 87.1).
 - DTU depth AbsRel: [`patchmatchnet`](models/multiview.md#patchmatchnet) (9.5 ms, 0.0087).
   - Better at their speed, not for commercial use: [`mvsanywhere`](models/multiview.md#mvsanywhere) (41.6 ms, 0.0077), [`vggt-1b`](models/multiview.md#vggt) (541.2 ms, 0.0026).
 
-`patchmatchnet` and `mvsanywhere` need the camera poses; `vggt-*`, `pi3*`, `mapanything-apache` and `lingbot-map` find them. The `*splat*` models make Gaussians for new views, `triposr` a mesh from one photo.
+`patchmatchnet` and `mvsanywhere` need the camera poses; `loopmap`, `vggt-*`, `pi3*`, `da3-*`, `lingbot-map` and `mapanything-apache` find them. The `*splat*` models make Gaussians for new views, `triposr` a mesh from one photo.
 
-| model | commercial use | DTU depth AbsRel ↓ | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
-|---|---|---|---|---|---|---|---|
-| [`patchmatchnet`](models/multiview.md#patchmatchnet) | yes | 0.0087 | 67.2 (8x512x640) | 45.8 | 9.5 | 7.1x vs original (8x512x640) | 237 |
-| [`mvsanywhere`](models/multiview.md#mvsanywhere) | no | 0.0077 | 231.9 (8x512x640) | 113.9 | 41.6 | 5.6x vs original (8x512x640) | 630 |
-| [`depthsplat-small-re10k`](models/multiview.md#depthsplat) | yes | 0.0292 | 175.4 (8x512x640) | 117.4 | 71.6 | 2.4x vs original (8x512x640) | 681 |
-| [`triposr`](models/multiview.md#triposr) | yes | – | 1628.1 (512x512) | 359.4 | 80.9 (512x512) | 4.4x vs portable | 1048 |
-| [`mvsplat-re10k`](models/multiview.md#mvsplat) | yes | 0.0438 | 370.6 (8x512x640) | 144.3 | 88.6 | 4.2x vs original (8x512x640) | 1169 |
-| [`resplat-small-dl3dv`](models/multiview.md#resplat) | yes | 0.0298 | 557.0 (8x512x640) | 906.4 | 303.2 | 1.8x vs original (8x512x640) | 1180 |
-| [`vggt-omega-1b-512`](models/multiview.md#vggt-omega) | no | 0.0050 | 913.5 (8x512x640) | 697.3 | 384.4 | 2.4x vs original (8x512x640) | 2987 |
-| [`anysplat`](models/multiview.md#anysplat) | no | 0.0109 | 947.9 (8x512x640) | 639.9 | 392.0 | 2.4x vs original (8x512x640) | 4363 |
-| [`mapanything-apache`](models/multiview.md#mapanything) | yes | 0.0875 | 2202.6 (8x512x640) | 735.4 | 447.0 | 4.9x vs original (8x512x640) | 3373 |
-| [`lingbot-map`](models/multiview.md#lingbot-map) | yes | 0.0304 | 1076.3 (8x512x640) | 790.2 | 489.6 | 2.2x vs original (8x512x640) | 3953 |
-| [`pi3`](models/multiview.md#pi3) | no | 0.0070 | 1019.0 (8x512x640) | 820.5 | 512.6 | 2.0x vs original (8x512x640) | 2232 |
-| [`vggt-1b`](models/multiview.md#vggt) | no | 0.0026 | 1253.6 (8x512x640) | 854.5 | 541.2 | 2.3x vs original (8x512x640) | 3733 |
-| [`pi3x`](models/multiview.md#pi3x) | no | 0.0113 | 1389.3 (8x512x640) | 1334.1 | 545.7 | 2.5x vs original (8x512x640) | 3183 |
-| [`resplat-base-re10k`](models/multiview.md#resplat) | no | 0.0254 | 2834.0 (8x512x640) | 2418.7 | 1074.4 | 2.6x vs original (8x512x640) | 4369 |
-| [`loopmap`](models/multiview.md#loopmap) | no | 0.0052 | 2878.0 (8x512x640) | 2560.5 | 1205.2 | 2.4x vs original (8x512x640) | 2585 |
-| [`da3-base-multiview`](models/multiview.md#depth-anything-3-multi-view) | yes | 0.0146 | – | – | – | – | – |
-| [`da3-giant-1.1-multiview`](models/multiview.md#depth-anything-3-multi-view) | no | 0.0071 | – | – | – | – | – |
-| [`da3-large-1.1-multiview`](models/multiview.md#depth-anything-3-multi-view) | no | 0.0114 | – | – | – | – | – |
-| [`da3-small-multiview`](models/multiview.md#depth-anything-3-multi-view) | yes | 0.0186 | – | – | – | – | – |
-| [`depthsplat-small-dl3dv`](models/multiview.md#depthsplat) | yes | 0.0304 | – | – | – | – | – |
+| model | commercial use | Cameras from 8 photos, Mip-NeRF 360 AUC@5 deg (%) ↑ | DTU depth AbsRel ↓ | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
+|---|---|---|---|---|---|---|---|---|
+| [`patchmatchnet`](models/multiview.md#patchmatchnet) | yes | – | 0.0087 | 67.2 (8x512x640) | 45.8 | 9.5 | 7.1x vs original (8x512x640) | 237 |
+| [`mvsanywhere`](models/multiview.md#mvsanywhere) | no | – | 0.0077 | 231.9 (8x512x640) | 113.9 | 41.6 | 5.6x vs original (8x512x640) | 630 |
+| [`depthsplat-small-re10k`](models/multiview.md#depthsplat) | yes | – | 0.0292 | 175.4 (8x512x640) | 117.4 | 71.6 | 2.4x vs original (8x512x640) | 681 |
+| [`triposr`](models/multiview.md#triposr) | yes | – | – | 1628.1 (512x512) | 359.4 | 80.9 (512x512) | 4.4x vs portable | 1048 |
+| [`mvsplat-re10k`](models/multiview.md#mvsplat) | yes | – | 0.0438 | 370.6 (8x512x640) | 144.3 | 88.6 | 4.2x vs original (8x512x640) | 1169 |
+| [`resplat-small-dl3dv`](models/multiview.md#resplat) | yes | – | 0.0298 | 557.0 (8x512x640) | 906.4 | 303.2 | 1.8x vs original (8x512x640) | 1180 |
+| [`vggt-omega-1b-512`](models/multiview.md#vggt-omega) | no | 69.5 | 0.0050 | 913.5 (8x512x640) | 697.3 | 384.4 | 2.4x vs original (8x512x640) | 2987 |
+| [`anysplat`](models/multiview.md#anysplat) | no | 19.6 | 0.0109 | 947.9 (8x512x640) | 639.9 | 392.0 | 2.4x vs original (8x512x640) | 4363 |
+| [`mapanything-apache`](models/multiview.md#mapanything) | yes | 10.7 | 0.0875 | 2202.6 (8x512x640) | 735.4 | 447.0 | 4.9x vs original (8x512x640) | 3373 |
+| [`lingbot-map`](models/multiview.md#lingbot-map) | yes | 45.1 | 0.0304 | 1076.3 (8x512x640) | 790.2 | 489.6 | 2.2x vs original (8x512x640) | 3953 |
+| [`pi3`](models/multiview.md#pi3) | no | 62.2 | 0.0070 | 1019.0 (8x512x640) | 820.5 | 512.6 | 2.0x vs original (8x512x640) | 2232 |
+| [`vggt-1b`](models/multiview.md#vggt) | no | 61.6 | 0.0026 | 1253.6 (8x512x640) | 854.5 | 541.2 | 2.3x vs original (8x512x640) | 3733 |
+| [`pi3x`](models/multiview.md#pi3x) | no | 60.7 | 0.0113 | 1389.3 (8x512x640) | 1334.1 | 545.7 | 2.5x vs original (8x512x640) | 3183 |
+| [`resplat-base-re10k`](models/multiview.md#resplat) | no | – | 0.0254 | 2834.0 (8x512x640) | 2418.7 | 1074.4 | 2.6x vs original (8x512x640) | 4369 |
+| [`loopmap`](models/multiview.md#loopmap) | no | 87.1 | 0.0052 | 2878.0 (8x512x640) | 2560.5 | 1205.2 | 2.4x vs original (8x512x640) | 2585 |
+| [`da3-base-multiview`](models/multiview.md#depth-anything-3-multi-view) | yes | 33.0 | 0.0146 | – | – | – | – | – |
+| [`da3-giant-1.1-multiview`](models/multiview.md#depth-anything-3-multi-view) | no | 76.0 | 0.0071 | – | – | – | – | – |
+| [`da3-large-1.1-multiview`](models/multiview.md#depth-anything-3-multi-view) | no | 58.8 | 0.0114 | – | – | – | – | – |
+| [`da3-small-multiview`](models/multiview.md#depth-anything-3-multi-view) | yes | 19.6 | 0.0186 | – | – | – | – | – |
+| [`depthsplat-small-dl3dv`](models/multiview.md#depthsplat) | yes | – | 0.0304 | – | – | – | – | – |
 
 ## Flow
 

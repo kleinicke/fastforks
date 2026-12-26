@@ -12,33 +12,35 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 
 Best at their speed, fastest first:
 
+- Cameras from 8 photos, Mip-NeRF 360 AUC@5 deg (%): [`lingbot-map`](#lingbot_map) (489.6 ms, 45.1).
+  - Better at their speed, not for commercial use: [`vggt-omega-1b-512`](#vggt_omega) (384.4 ms, 69.5), [`loopmap`](#loopmap) (1205.2 ms, 87.1).
 - DTU depth AbsRel: [`patchmatchnet`](#patchmatchnet) (9.5 ms, 0.0087).
   - Better at their speed, not for commercial use: [`mvsanywhere`](#mvsanywhere) (41.6 ms, 0.0077), [`vggt-1b`](#vggt) (541.2 ms, 0.0026).
 
-`patchmatchnet` and `mvsanywhere` need the camera poses; `vggt-*`, `pi3*`, `mapanything-apache` and `lingbot-map` find them. The `*splat*` models make Gaussians for new views, `triposr` a mesh from one photo.
+`patchmatchnet` and `mvsanywhere` need the camera poses; `loopmap`, `vggt-*`, `pi3*`, `da3-*`, `lingbot-map` and `mapanything-apache` find them. The `*splat*` models make Gaussians for new views, `triposr` a mesh from one photo.
 
-| model | commercial | DTU depth AbsRel ↓ | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
-|---|---|---|---|---|
-| [`anysplat`](#anysplat) | no | 0.0109 | 392, 2.4x | 4574, 0.58x |
-| [`da3-base-multiview`](#depth_anything_3_multiview) | yes | 0.0146 | – | – |
-| [`da3-giant-1.1-multiview`](#depth_anything_3_multiview) | no | 0.0071 | – | – |
-| [`da3-large-1.1-multiview`](#depth_anything_3_multiview) | no | 0.0114 | – | – |
-| [`da3-small-multiview`](#depth_anything_3_multiview) | yes | 0.0186 | – | – |
-| [`depthsplat-small-dl3dv`](#depthsplat) | yes | 0.0304 | – | – |
-| [`depthsplat-small-re10k`](#depthsplat) | yes | 0.0292 | 71.6, 2.4x | 836, 0.11x |
-| [`lingbot-map`](#lingbot_map) | yes | 0.0304 | 490, 2.2x | 4110, 0.54x |
-| [`loopmap`](#loopmap) | no | 0.0052 | 1205, 2.4x | 2712, 0.48x |
-| [`mapanything-apache`](#mapanything) | yes | 0.0875 | 447, 4.9x | 3868, 0.42x |
-| [`mvsanywhere`](#mvsanywhere) | no | 0.0077 | 41.6, 5.6x | 700, 0.43x |
-| [`mvsplat-re10k`](#mvsplat) | yes | 0.0438 | 88.6, 4.2x | 1440, 0.38x |
-| [`patchmatchnet`](#patchmatchnet) | yes | 0.0087 | 9.50, 7.1x | 292, 0.78x |
-| [`pi3`](#pi3) | no | 0.0070 | 513, 2.0x | 2314, 0.52x |
-| [`pi3x`](#pi3x) | no | 0.0113 | 546, 2.5x | 3382, 0.43x |
-| [`resplat-base-re10k`](#resplat) | no | 0.0254 | 1074, 2.6x | 5014, 0.37x |
-| [`resplat-small-dl3dv`](#resplat) | yes | 0.0298 | 303, 1.8x | 1310, 0.22x |
-| [`triposr`](#triposr) | yes | – | 80.9 (512x512) | 1156 |
-| [`vggt-1b`](#vggt) | no | 0.0026 | 541, 2.3x | 3972, 0.5x |
-| [`vggt-omega-1b-512`](#vggt_omega) | no | 0.0050 | 384, 2.4x | 3030, 0.51x |
+| model | commercial | Cameras from 8 photos, Mip-NeRF 360 AUC@5 deg (%) ↑ | DTU depth AbsRel ↓ | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
+|---|---|---|---|---|---|
+| [`anysplat`](#anysplat) | no | 19.6 | 0.0109 | 392, 2.4x | 4574, 0.58x |
+| [`da3-base-multiview`](#depth_anything_3_multiview) | yes | 33.0 | 0.0146 | – | – |
+| [`da3-giant-1.1-multiview`](#depth_anything_3_multiview) | no | 76.0 | 0.0071 | – | – |
+| [`da3-large-1.1-multiview`](#depth_anything_3_multiview) | no | 58.8 | 0.0114 | – | – |
+| [`da3-small-multiview`](#depth_anything_3_multiview) | yes | 19.6 | 0.0186 | – | – |
+| [`depthsplat-small-dl3dv`](#depthsplat) | yes | – | 0.0304 | – | – |
+| [`depthsplat-small-re10k`](#depthsplat) | yes | – | 0.0292 | 71.6, 2.4x | 836, 0.11x |
+| [`lingbot-map`](#lingbot_map) | yes | 45.1 | 0.0304 | 490, 2.2x | 4110, 0.54x |
+| [`loopmap`](#loopmap) | no | 87.1 | 0.0052 | 1205, 2.4x | 2712, 0.48x |
+| [`mapanything-apache`](#mapanything) | yes | 10.7 | 0.0875 | 447, 4.9x | 3868, 0.42x |
+| [`mvsanywhere`](#mvsanywhere) | no | – | 0.0077 | 41.6, 5.6x | 700, 0.43x |
+| [`mvsplat-re10k`](#mvsplat) | yes | – | 0.0438 | 88.6, 4.2x | 1440, 0.38x |
+| [`patchmatchnet`](#patchmatchnet) | yes | – | 0.0087 | 9.50, 7.1x | 292, 0.78x |
+| [`pi3`](#pi3) | no | 62.2 | 0.0070 | 513, 2.0x | 2314, 0.52x |
+| [`pi3x`](#pi3x) | no | 60.7 | 0.0113 | 546, 2.5x | 3382, 0.43x |
+| [`resplat-base-re10k`](#resplat) | no | – | 0.0254 | 1074, 2.6x | 5014, 0.37x |
+| [`resplat-small-dl3dv`](#resplat) | yes | – | 0.0298 | 303, 1.8x | 1310, 0.22x |
+| [`triposr`](#triposr) | yes | – | – | 80.9 (512x512) | 1156 |
+| [`vggt-1b`](#vggt) | no | 61.6 | 0.0026 | 541, 2.3x | 3972, 0.5x |
+| [`vggt-omega-1b-512`](#vggt_omega) | no | 69.5 | 0.0050 | 384, 2.4x | 3030, 0.51x |
 
 <a id="anysplat"></a>
 
@@ -80,13 +82,15 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 
 ### Measured
 
-640x512 crops, the 7 most co-visible views as sources. Ground truth is depth rendered from the structured-light points. AbsRel / delta1 over GT pixels, after per-image median scaling unless the model takes the cameras (calibrated MVS, error in mm). PatchMatchNet, DepthSplat, MVSplat and ReSplat receive the 425-935 mm depth range. MVSAnywhere derives its range from the camera baselines. Original = the original code named under Details, same checkpoint and protocol.
+640x512 crops, the 7 most co-visible views as sources. Ground truth is depth rendered from the structured-light points. AbsRel / delta1 over GT pixels, after per-image median scaling unless the model takes the cameras (calibrated MVS, error in mm). PatchMatchNet, DepthSplat, MVSplat and ReSplat receive the 425-935 mm depth range. MVSAnywhere derives its range from the camera baselines. 8 photos spread evenly over each of the nine scenes (three draws). The error of a pair of photos is the larger angle between its estimated and COLMAP's relative rotation or direction of translation; AUC@t is the area under the share of pairs below an error, up to t degrees. 24 photos spread evenly over each of the nine scenes (one draw). The error of a pair of photos is the larger angle between its estimated and COLMAP's relative rotation or direction of translation; AUC@t is the area under the share of pairs below an error, up to t degrees. Original = the original code named under Details, same checkpoint and protocol.
 
 | variant | dataset | original fp32 | original fp16 | portable | portable fp32 | kernels | portable + torch.compile | TensorRT | note |
 |---|---|---|---|---|---|---|---|---|---|
 | `anysplat` | DTU scans 1, 9, 24, 33, 75, view 24 + 7 sources, AbsRel / delta1 % | 0.0108 / 99.93 | 0.0108 / 99.93 | 0.0109 / 99.93 | 0.0108 / 99.93 | 0.0109 / 99.94 | 0.0109 / 99.93 | 0.0106 / 99.94 |  |
+| `anysplat` | Mip-NeRF 360, cameras from 8 photos, AUC@5 / 15 / 30 deg (%) |  |  | 19.7 / 64.0 / 79.4 |  | 19.6 / 63.9 / 79.4 |  |  |  |
+| `anysplat` | Mip-NeRF 360, cameras from 24 photos, AUC@5 / 15 / 30 deg (%) |  |  | 23.5 / 68.1 / 83.5 |  | 23.5 / 68.1 / 83.5 |  |  |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 04dadafe4 / 62af007c, 2026-11-12 to 2026-12-16; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 62af007c, 2026-11-12; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 04dadafe4 / 62af007c, 2026-11-12 to 2026-12-16; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks a108a4ef4, 2026-12-16; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks a108a4ef4, 2026-12-16.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 04dadafe4 / 22f39a629 / 62af007c, 2026-11-12 to 2026-12-26; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 62af007c, 2026-11-12; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 04dadafe4 / 22f39a629 / 62af007c, 2026-11-12 to 2026-12-26; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks a108a4ef4, 2026-12-16; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks a108a4ef4, 2026-12-16.
 
 ### Parity
 
@@ -127,16 +131,24 @@ Speed and memory not measured for: `da3-small-multiview`, `da3-base-multiview`, 
 
 ### Measured
 
-640x512 crops, the 7 most co-visible views as sources. Ground truth is depth rendered from the structured-light points. AbsRel / delta1 over GT pixels, after per-image median scaling unless the model takes the cameras (calibrated MVS, error in mm). PatchMatchNet, DepthSplat, MVSplat and ReSplat receive the 425-935 mm depth range. MVSAnywhere derives its range from the camera baselines. Original = the original code named under Details, same checkpoint and protocol.
+640x512 crops, the 7 most co-visible views as sources. Ground truth is depth rendered from the structured-light points. AbsRel / delta1 over GT pixels, after per-image median scaling unless the model takes the cameras (calibrated MVS, error in mm). PatchMatchNet, DepthSplat, MVSplat and ReSplat receive the 425-935 mm depth range. MVSAnywhere derives its range from the camera baselines. 8 photos spread evenly over each of the nine scenes (three draws). The error of a pair of photos is the larger angle between its estimated and COLMAP's relative rotation or direction of translation; AUC@t is the area under the share of pairs below an error, up to t degrees. 24 photos spread evenly over each of the nine scenes (one draw). The error of a pair of photos is the larger angle between its estimated and COLMAP's relative rotation or direction of translation; AUC@t is the area under the share of pairs below an error, up to t degrees. Original = the original code named under Details, same checkpoint and protocol.
 
 | variant | dataset | portable | kernels | note |
 |---|---|---|---|---|
 | `da3-small-multiview` | DTU scans 1, 9, 24, 33, 75, view 24 + 7 sources, AbsRel / delta1 % | 0.0188 / 99.65 | 0.0186 / 99.65 |  |
+| `da3-small-multiview` | Mip-NeRF 360, cameras from 8 photos, AUC@5 / 15 / 30 deg (%) | 19.8 / 54.1 / 69.5 | 19.6 / 53.5 / 69.6 |  |
+| `da3-small-multiview` | Mip-NeRF 360, cameras from 24 photos, AUC@5 / 15 / 30 deg (%) | 19.9 / 58.4 / 75.7 | 20.8 / 58.9 / 75.9 |  |
 | `da3-base-multiview` | DTU scans 1, 9, 24, 33, 75, view 24 + 7 sources, AbsRel / delta1 % | 0.0147 / 99.75 | 0.0146 / 99.75 |  |
+| `da3-base-multiview` | Mip-NeRF 360, cameras from 8 photos, AUC@5 / 15 / 30 deg (%) | 33.2 / 62.6 / 76.2 | 33.0 / 62.5 / 76.1 |  |
+| `da3-base-multiview` | Mip-NeRF 360, cameras from 24 photos, AUC@5 / 15 / 30 deg (%) | 36.8 / 67.0 / 81.0 | 36.8 / 67.0 / 80.9 |  |
 | `da3-large-1.1-multiview` | DTU scans 1, 9, 24, 33, 75, view 24 + 7 sources, AbsRel / delta1 % | 0.0114 / 99.83 | 0.0114 / 99.83 |  |
+| `da3-large-1.1-multiview` | Mip-NeRF 360, cameras from 8 photos, AUC@5 / 15 / 30 deg (%) | 58.8 / 81.8 / 90.2 | 58.8 / 81.9 / 90.3 |  |
+| `da3-large-1.1-multiview` | Mip-NeRF 360, cameras from 24 photos, AUC@5 / 15 / 30 deg (%) | 69.1 / 88.6 / 94.1 | 69.1 / 88.6 / 94.1 |  |
 | `da3-giant-1.1-multiview` | DTU scans 1, 9, 24, 33, 75, view 24 + 7 sources, AbsRel / delta1 % | 0.0070 / 99.78 | 0.0071 / 99.78 |  |
+| `da3-giant-1.1-multiview` | Mip-NeRF 360, cameras from 8 photos, AUC@5 / 15 / 30 deg (%) | 75.8 / 91.7 / 95.8 | 76.0 / 91.6 / 95.7 |  |
+| `da3-giant-1.1-multiview` | Mip-NeRF 360, cameras from 24 photos, AUC@5 / 15 / 30 deg (%) | 79.0 / 92.7 / 96.3 | 79.0 / 92.7 / 96.3 |  |
 
-Measured on NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 5899f3b41, 2026-12-26.
+Measured on NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 22f39a629 / 5899f3b41, 2026-12-26.
 
 ### Parity
 
@@ -259,18 +271,20 @@ Commercial use: yes.
 
 ### Measured
 
-640x512 crops, the 7 most co-visible views as sources. Ground truth is depth rendered from the structured-light points. AbsRel / delta1 over GT pixels, after per-image median scaling unless the model takes the cameras (calibrated MVS, error in mm). PatchMatchNet, DepthSplat, MVSplat and ReSplat receive the 425-935 mm depth range. MVSAnywhere derives its range from the camera baselines. Scans 1, 9, 24, 33 and 75. Use view 24 and its seven best paired views, resize to 480 x 640, and align the reference depth by median scale before averaging the scans. Original = the original code named under Details, same checkpoint and protocol.
+640x512 crops, the 7 most co-visible views as sources. Ground truth is depth rendered from the structured-light points. AbsRel / delta1 over GT pixels, after per-image median scaling unless the model takes the cameras (calibrated MVS, error in mm). PatchMatchNet, DepthSplat, MVSplat and ReSplat receive the 425-935 mm depth range. MVSAnywhere derives its range from the camera baselines. Scans 1, 9, 24, 33 and 75. Use view 24 and its seven best paired views, resize to 480 x 640, and align the reference depth by median scale before averaging the scans. 8 photos spread evenly over each of the nine scenes (three draws). The error of a pair of photos is the larger angle between its estimated and COLMAP's relative rotation or direction of translation; AUC@t is the area under the share of pairs below an error, up to t degrees. 24 photos spread evenly over each of the nine scenes (one draw). The error of a pair of photos is the larger angle between its estimated and COLMAP's relative rotation or direction of translation; AUC@t is the area under the share of pairs below an error, up to t degrees. Original = the original code named under Details, same checkpoint and protocol.
 
 | variant | dataset | original fp32 | original half | portable | portable fp32 | kernels | portable + torch.compile | TensorRT | note |
 |---|---|---|---|---|---|---|---|---|---|
 | `lingbot-map` | DTU scans 1, 9, 24, 33, 75, view 24 + 7 sources, AbsRel / delta1 % | 0.0304 / 97.30 | 0.0303 / 97.29 | 0.0305 / 97.28 | 0.0304 / 97.30 | 0.0304 / 97.32 | 0.0304 / 97.30 | 0.0301 / 97.38 |  |
 | `lingbot-map` | DTU (five scans), view 24 + 7 sources at 480 x 640, AbsRel / delta1 % |  |  | 0.0292 / 97.80 |  |  | 0.0293 / 97.81 |  |  |
+| `lingbot-map` | Mip-NeRF 360, cameras from 8 photos, AUC@5 / 15 / 30 deg (%) |  |  | 45.2 / 72.6 / 82.3 |  | 45.1 / 72.6 / 82.3 |  |  |  |
+| `lingbot-map` | Mip-NeRF 360, cameras from 24 photos, AUC@5 / 15 / 30 deg (%) |  |  | 47.1 / 75.8 / 85.5 |  | 47.1 / 75.8 / 85.5 |  |  |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 68b2f345 / ccd5818c0 / f984d9b6, 2026-11-16 to 2026-12-16; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 30c7a8e9, 2026-11-17; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 5adcb1f65 / 68b2f345, 2026-11-16 to 2026-12-16; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks a108a4ef4 / f984d9b6, 2026-11-18 to 2026-12-16; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks a108a4ef4, 2026-12-16.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 22f39a629 / 68b2f345 / ccd5818c0 / f984d9b6, 2026-11-16 to 2026-12-26; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 30c7a8e9, 2026-11-17; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 22f39a629 / 5adcb1f65 / 68b2f345, 2026-11-16 to 2026-12-26; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks a108a4ef4 / f984d9b6, 2026-11-18 to 2026-12-16; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks a108a4ef4, 2026-12-16.
 
 ### Parity
 
-CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), portable and kernels: mean |diff| <= 0.02 and p99 <= 0.25 (absolute error of the output `depth`).
+CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), portable and kernels: mean |diff| <= 0.00037 and p99 <= 0.0014 (absolute error of the output `depth`).
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
@@ -318,17 +332,19 @@ Commercial use: **no** (code: LicenseRef-FAIR-Noncommercial-Research (noncommerc
 
 ### Measured
 
-640x512 crops, the 7 most co-visible views as sources. Ground truth is depth rendered from the structured-light points. AbsRel / delta1 over GT pixels, after per-image median scaling unless the model takes the cameras (calibrated MVS, error in mm). PatchMatchNet, DepthSplat, MVSplat and ReSplat receive the 425-935 mm depth range. MVSAnywhere derives its range from the camera baselines. Original = the original code named under Details, same checkpoint and protocol.
+640x512 crops, the 7 most co-visible views as sources. Ground truth is depth rendered from the structured-light points. AbsRel / delta1 over GT pixels, after per-image median scaling unless the model takes the cameras (calibrated MVS, error in mm). PatchMatchNet, DepthSplat, MVSplat and ReSplat receive the 425-935 mm depth range. MVSAnywhere derives its range from the camera baselines. 8 photos spread evenly over each of the nine scenes (three draws). The error of a pair of photos is the larger angle between its estimated and COLMAP's relative rotation or direction of translation; AUC@t is the area under the share of pairs below an error, up to t degrees. 24 photos spread evenly over each of the nine scenes (one draw). The error of a pair of photos is the larger angle between its estimated and COLMAP's relative rotation or direction of translation; AUC@t is the area under the share of pairs below an error, up to t degrees. Original = the original code named under Details, same checkpoint and protocol.
 
 | variant | dataset | original fp32 | original half | portable | portable fp32 | kernels | portable + torch.compile | TensorRT | note |
 |---|---|---|---|---|---|---|---|---|---|
 | `loopmap` | DTU scans 1, 9, 24, 33, 75, view 24 + 7 sources, AbsRel / delta1 % | 0.0051 / 99.89 | 0.0051 / 99.89 | 0.0050 / 99.90 | 0.0051 / 99.89 | 0.0052 / 99.88 | 0.0050 / 99.90 | 0.0050 / 99.90 |  |
+| `loopmap` | Mip-NeRF 360, cameras from 8 photos, AUC@5 / 15 / 30 deg (%) |  |  | 87.0 / 95.7 / 97.8 |  | 87.1 / 95.7 / 97.8 |  |  |  |
+| `loopmap` | Mip-NeRF 360, cameras from 24 photos, AUC@5 / 15 / 30 deg (%) |  |  | 89.5 / 96.5 / 98.2 |  | 89.5 / 96.5 / 98.3 |  |  |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 7850b9a7f, 2026-12-16; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 12c801074, 2026-12-15; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks d8534e3ff, 2026-12-25; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks d2ca679b6, 2026-12-16; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 8cf2d8a95, 2026-12-18.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 22f39a629 / 7850b9a7f, 2026-12-16 to 2026-12-26; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 12c801074, 2026-12-15; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 22f39a629 / d8534e3ff, 2026-12-25 to 2026-12-26; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks d2ca679b6, 2026-12-16; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 8cf2d8a95, 2026-12-18.
 
 ### Parity
 
-CPU, float32: max |diff| <= 0.002 vs the original. GPU, portable bfloat16 and kernels float16 (the defaults): mean |diff| <= 0.02 and p99 <= 0.25 (absolute error of the output `depth`).
+CPU, float32: max |diff| <= 0.002 vs the original. GPU, portable bfloat16 and kernels float16 (the defaults): mean |diff| <= 0.0037 and p99 <= 0.012 (absolute error of the output `depth`).
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
@@ -385,13 +401,15 @@ Commercial use: yes.
 
 ### Measured
 
-640x512 crops, the 7 most co-visible views as sources. Ground truth is depth rendered from the structured-light points. AbsRel / delta1 over GT pixels, after per-image median scaling unless the model takes the cameras (calibrated MVS, error in mm). PatchMatchNet, DepthSplat, MVSplat and ReSplat receive the 425-935 mm depth range. MVSAnywhere derives its range from the camera baselines. Original = the original code named under Details, same checkpoint and protocol.
+640x512 crops, the 7 most co-visible views as sources. Ground truth is depth rendered from the structured-light points. AbsRel / delta1 over GT pixels, after per-image median scaling unless the model takes the cameras (calibrated MVS, error in mm). PatchMatchNet, DepthSplat, MVSplat and ReSplat receive the 425-935 mm depth range. MVSAnywhere derives its range from the camera baselines. 8 photos spread evenly over each of the nine scenes (three draws). The error of a pair of photos is the larger angle between its estimated and COLMAP's relative rotation or direction of translation; AUC@t is the area under the share of pairs below an error, up to t degrees. 24 photos spread evenly over each of the nine scenes (one draw). The error of a pair of photos is the larger angle between its estimated and COLMAP's relative rotation or direction of translation; AUC@t is the area under the share of pairs below an error, up to t degrees. Original = the original code named under Details, same checkpoint and protocol.
 
 | variant | dataset | original fp32 | original fp16 | portable | portable fp32 | kernels | portable + torch.compile | TensorRT | note |
 |---|---|---|---|---|---|---|---|---|---|
 | `mapanything-apache` | DTU scans 1, 9, 24, 33, 75, view 24 + 7 sources, AbsRel / delta1 % | 0.0875 / 93.23 | 0.0877 / 93.22 | 0.0875 / 93.23 | 0.0875 / 93.23 | 0.0875 / 93.22 | 0.0875 / 93.23 | 0.0876 / 93.22 |  |
+| `mapanything-apache` | Mip-NeRF 360, cameras from 8 photos, AUC@5 / 15 / 30 deg (%) |  |  | 10.7 / 42.2 / 62.4 |  | 10.7 / 42.3 / 62.4 |  |  |  |
+| `mapanything-apache` | Mip-NeRF 360, cameras from 24 photos, AUC@5 / 15 / 30 deg (%) |  |  | 12.1 / 43.8 / 64.3 |  | 12.1 / 43.8 / 64.3 |  |  |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks  / 5adcb1f65, 2026-11-06 to 2026-12-16; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 30c7a8e9, 2026-11-17; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks  / 5adcb1f65, 2026-11-06 to 2026-12-16; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks a108a4ef4, 2026-12-16; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks a108a4ef4, 2026-12-16.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks  / 22f39a629 / 5adcb1f65, 2026-11-06 to 2026-12-26; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 30c7a8e9, 2026-11-17; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks  / 22f39a629 / 5adcb1f65, 2026-11-06 to 2026-12-26; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks a108a4ef4, 2026-12-16; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks a108a4ef4, 2026-12-16.
 
 ### Parity
 
@@ -518,7 +536,7 @@ Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 
 
 ### Parity
 
-CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), portable and kernels: mean |diff| <= 0.02 and p99 <= 0.25 (absolute error of the output `depth`).
+CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), portable and kernels: mean |diff| <= 0.0023 and p99 <= 0.0074 (absolute error of the output `depth`).
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
@@ -640,18 +658,20 @@ Warm inference time and peak reserved GPU memory for the same input with both se
 
 ### Measured
 
-640x512 crops, the 7 most co-visible views as sources. Ground truth is depth rendered from the structured-light points. AbsRel / delta1 over GT pixels, after per-image median scaling unless the model takes the cameras (calibrated MVS, error in mm). PatchMatchNet, DepthSplat, MVSplat and ReSplat receive the 425-935 mm depth range. MVSAnywhere derives its range from the camera baselines. Resize the eight DTU images to 336 x 518 and the reference depth with nearest-neighbor sampling. Align the predicted depth by median scale on valid reference pixels before averaging AbsRel over the five scans. Original = the original code named under Details, same checkpoint and protocol.
+640x512 crops, the 7 most co-visible views as sources. Ground truth is depth rendered from the structured-light points. AbsRel / delta1 over GT pixels, after per-image median scaling unless the model takes the cameras (calibrated MVS, error in mm). PatchMatchNet, DepthSplat, MVSplat and ReSplat receive the 425-935 mm depth range. MVSAnywhere derives its range from the camera baselines. Resize the eight DTU images to 336 x 518 and the reference depth with nearest-neighbor sampling. Align the predicted depth by median scale on valid reference pixels before averaging AbsRel over the five scans. 8 photos spread evenly over each of the nine scenes (three draws). The error of a pair of photos is the larger angle between its estimated and COLMAP's relative rotation or direction of translation; AUC@t is the area under the share of pairs below an error, up to t degrees. 24 photos spread evenly over each of the nine scenes (one draw). The error of a pair of photos is the larger angle between its estimated and COLMAP's relative rotation or direction of translation; AUC@t is the area under the share of pairs below an error, up to t degrees. Original = the original code named under Details, same checkpoint and protocol.
 
 | variant | dataset | original fp32 | original fp16 | portable | portable fp32 | kernels | portable + torch.compile | TensorRT | note |
 |---|---|---|---|---|---|---|---|---|---|
 | `pi3` | DTU scans 1, 9, 24, 33, 75, view 24 + 7 sources, AbsRel / delta1 % | 0.0070 / 99.94 | 0.0071 / 99.94 | 0.0070 / 99.94 | 0.0070 / 99.94 | 0.0070 / 99.94 | 0.0070 / 99.94 | 0.0070 / 99.94 |  |
 | `pi3` | DTU (five scans), view 24 + 7 sources at 336 x 518, AbsRel |  |  | 0.01356 |  |  |  | 0.01359 |  |
+| `pi3` | Mip-NeRF 360, cameras from 8 photos, AUC@5 / 15 / 30 deg (%) |  |  | 62.2 / 82.0 / 88.3 |  | 62.2 / 82.0 / 88.3 |  |  |  |
+| `pi3` | Mip-NeRF 360, cameras from 24 photos, AUC@5 / 15 / 30 deg (%) |  |  | 66.1 / 86.7 / 93.3 |  | 66.1 / 86.7 / 93.3 |  |  |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 28db82cb / 6fbc44a2f / ccd5818c0, 2026-11-13 to 2026-12-16; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 30c7a8e9, 2026-11-17; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 28db82cb / d2ca679b6, 2026-11-13 to 2026-12-15; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks df75aaede, 2026-12-16; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 6fbc44a2f / ffa2956fc, 2026-11-19 to 2026-12-16.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 22f39a629 / 28db82cb / 6fbc44a2f / ccd5818c0, 2026-11-13 to 2026-12-26; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 30c7a8e9, 2026-11-17; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 22f39a629 / 28db82cb / d2ca679b6, 2026-11-13 to 2026-12-26; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks df75aaede, 2026-12-16; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 6fbc44a2f / ffa2956fc, 2026-11-19 to 2026-12-16.
 
 ### Parity
 
-CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), portable and kernels: mean |diff| <= 0.02 and p99 <= 0.25 (absolute error of the output `depth`).
+CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), portable and kernels: mean |diff| <= 0.0022 and p99 <= 0.004 (absolute error of the output `depth`).
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
@@ -699,17 +719,19 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 
 ### Measured
 
-640x512 crops, the 7 most co-visible views as sources. Ground truth is depth rendered from the structured-light points. AbsRel / delta1 over GT pixels, after per-image median scaling unless the model takes the cameras (calibrated MVS, error in mm). PatchMatchNet, DepthSplat, MVSplat and ReSplat receive the 425-935 mm depth range. MVSAnywhere derives its range from the camera baselines. Original = the original code named under Details, same checkpoint and protocol.
+640x512 crops, the 7 most co-visible views as sources. Ground truth is depth rendered from the structured-light points. AbsRel / delta1 over GT pixels, after per-image median scaling unless the model takes the cameras (calibrated MVS, error in mm). PatchMatchNet, DepthSplat, MVSplat and ReSplat receive the 425-935 mm depth range. MVSAnywhere derives its range from the camera baselines. 8 photos spread evenly over each of the nine scenes (three draws). The error of a pair of photos is the larger angle between its estimated and COLMAP's relative rotation or direction of translation; AUC@t is the area under the share of pairs below an error, up to t degrees. 24 photos spread evenly over each of the nine scenes (one draw). The error of a pair of photos is the larger angle between its estimated and COLMAP's relative rotation or direction of translation; AUC@t is the area under the share of pairs below an error, up to t degrees. Original = the original code named under Details, same checkpoint and protocol.
 
 | variant | dataset | original fp32 | original half | portable | portable fp32 | kernels | portable + torch.compile | TensorRT | note |
 |---|---|---|---|---|---|---|---|---|---|
 | `pi3x` | DTU scans 1, 9, 24, 33, 75, view 24 + 7 sources, AbsRel / delta1 % | 0.0113 / 99.90 | 0.0114 / 99.90 | 0.0114 / 99.90 | 0.0113 / 99.90 | 0.0113 / 99.90 | 0.0114 / 99.90 | 0.0113 / 99.90 |  |
+| `pi3x` | Mip-NeRF 360, cameras from 8 photos, AUC@5 / 15 / 30 deg (%) |  |  | 60.6 / 81.8 / 89.4 |  | 60.7 / 81.8 / 89.6 |  |  |  |
+| `pi3x` | Mip-NeRF 360, cameras from 24 photos, AUC@5 / 15 / 30 deg (%) |  |  | 66.0 / 86.1 / 93.0 |  | 66.0 / 86.1 / 92.9 |  |  |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 7850b9a7f, 2026-12-16; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 12c801074, 2026-12-15; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks d8534e3ff, 2026-12-25; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks d2ca679b6, 2026-12-15; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks ffa2956fc, 2026-12-16.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 22f39a629 / 7850b9a7f, 2026-12-16 to 2026-12-26; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 12c801074, 2026-12-15; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 22f39a629 / d8534e3ff, 2026-12-25 to 2026-12-26; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks d2ca679b6, 2026-12-15; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks ffa2956fc, 2026-12-16.
 
 ### Parity
 
-CPU, float32: max |diff| <= 0.002 vs the original. GPU, portable bfloat16 and kernels float16 (the defaults): mean |diff| <= 0.02 and p99 <= 0.25 (absolute error of the output `depth`).
+CPU, float32: max |diff| <= 0.002 vs the original. GPU, portable bfloat16 and kernels float16 (the defaults): mean |diff| <= 0.014 and p99 <= 0.023 (absolute error of the output `depth`).
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
@@ -892,17 +914,19 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 
 ### Measured
 
-640x512 crops, the 7 most co-visible views as sources. Ground truth is depth rendered from the structured-light points. AbsRel / delta1 over GT pixels, after per-image median scaling unless the model takes the cameras (calibrated MVS, error in mm). PatchMatchNet, DepthSplat, MVSplat and ReSplat receive the 425-935 mm depth range. MVSAnywhere derives its range from the camera baselines. Original = the original code named under Details, same checkpoint and protocol.
+640x512 crops, the 7 most co-visible views as sources. Ground truth is depth rendered from the structured-light points. AbsRel / delta1 over GT pixels, after per-image median scaling unless the model takes the cameras (calibrated MVS, error in mm). PatchMatchNet, DepthSplat, MVSplat and ReSplat receive the 425-935 mm depth range. MVSAnywhere derives its range from the camera baselines. 8 photos spread evenly over each of the nine scenes (three draws). The error of a pair of photos is the larger angle between its estimated and COLMAP's relative rotation or direction of translation; AUC@t is the area under the share of pairs below an error, up to t degrees. 24 photos spread evenly over each of the nine scenes (one draw). The error of a pair of photos is the larger angle between its estimated and COLMAP's relative rotation or direction of translation; AUC@t is the area under the share of pairs below an error, up to t degrees. Original = the original code named under Details, same checkpoint and protocol.
 
 | variant | dataset | original fp32 | original fp16 | portable | portable fp32 | kernels | portable + torch.compile | TensorRT | note |
 |---|---|---|---|---|---|---|---|---|---|
 | `vggt-1b` | DTU scans 1, 9, 24, 33, 75, view 24 + 7 sources, AbsRel / delta1 % | 0.0026 / 99.94 | 0.0027 / 99.94 | 0.0026 / 99.94 | 0.0026 / 99.94 | 0.0026 / 99.94 | 0.0026 / 99.94 | 0.0027 / 99.94 |  |
+| `vggt-1b` | Mip-NeRF 360, cameras from 8 photos, AUC@5 / 15 / 30 deg (%) |  |  | 61.6 / 83.8 / 90.4 |  | 61.6 / 83.8 / 90.4 |  |  |  |
+| `vggt-1b` | Mip-NeRF 360, cameras from 24 photos, AUC@5 / 15 / 30 deg (%) |  |  | 70.5 / 89.2 / 94.5 |  | 70.5 / 89.2 / 94.5 |  |  |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks  / ccd5818c0, 2026-11-06 to 2026-12-16; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 30c7a8e9, 2026-11-17; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks  / d2ca679b6, 2026-11-06 to 2026-12-15; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks a108a4ef4, 2026-12-16; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks a108a4ef4, 2026-12-16.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks  / 22f39a629 / ccd5818c0, 2026-11-06 to 2026-12-26; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 30c7a8e9, 2026-11-17; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks  / 22f39a629 / d2ca679b6, 2026-11-06 to 2026-12-26; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks a108a4ef4, 2026-12-16; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks a108a4ef4, 2026-12-16.
 
 ### Parity
 
-CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), portable and kernels: mean |diff| <= 0.02 and p99 <= 0.25 (absolute error of the output `depth`).
+CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), portable and kernels: mean |diff| <= 0.00067 and p99 <= 0.0025 (absolute error of the output `depth`).
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
@@ -954,17 +978,19 @@ Commercial use: **no** (code: LicenseRef-FAIR-Noncommercial-Research (noncommerc
 
 ### Measured
 
-640x512 crops, the 7 most co-visible views as sources. Ground truth is depth rendered from the structured-light points. AbsRel / delta1 over GT pixels, after per-image median scaling unless the model takes the cameras (calibrated MVS, error in mm). PatchMatchNet, DepthSplat, MVSplat and ReSplat receive the 425-935 mm depth range. MVSAnywhere derives its range from the camera baselines. Original = the original code named under Details, same checkpoint and protocol.
+640x512 crops, the 7 most co-visible views as sources. Ground truth is depth rendered from the structured-light points. AbsRel / delta1 over GT pixels, after per-image median scaling unless the model takes the cameras (calibrated MVS, error in mm). PatchMatchNet, DepthSplat, MVSplat and ReSplat receive the 425-935 mm depth range. MVSAnywhere derives its range from the camera baselines. 8 photos spread evenly over each of the nine scenes (three draws). The error of a pair of photos is the larger angle between its estimated and COLMAP's relative rotation or direction of translation; AUC@t is the area under the share of pairs below an error, up to t degrees. 24 photos spread evenly over each of the nine scenes (one draw). The error of a pair of photos is the larger angle between its estimated and COLMAP's relative rotation or direction of translation; AUC@t is the area under the share of pairs below an error, up to t degrees. Original = the original code named under Details, same checkpoint and protocol.
 
 | variant | dataset | original fp32 | original fp16 | portable | portable fp32 | kernels | portable + torch.compile | TensorRT | note |
 |---|---|---|---|---|---|---|---|---|---|
 | `vggt-omega-1b-512` | DTU scans 1, 9, 24, 33, 75, view 24 + 7 sources, AbsRel / delta1 % | 0.0050 / 99.93 | 0.0051 / 99.93 | 0.0050 / 99.93 | 0.0050 / 99.93 | 0.0050 / 99.93 | 0.0050 / 99.93 | 0.0051 / 99.93 |  |
+| `vggt-omega-1b-512` | Mip-NeRF 360, cameras from 8 photos, AUC@5 / 15 / 30 deg (%) |  |  | 69.5 / 89.2 / 94.4 |  | 69.5 / 89.2 / 94.4 |  |  |  |
+| `vggt-omega-1b-512` | Mip-NeRF 360, cameras from 24 photos, AUC@5 / 15 / 30 deg (%) |  |  | 78.5 / 92.5 / 96.3 |  | 78.5 / 92.5 / 96.3 |  |  |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks  / 7850b9a7f, 2026-11-06 to 2026-12-16; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 30c7a8e9, 2026-11-18; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks  / d2ca679b6, 2026-11-06 to 2026-12-16; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks a108a4ef4, 2026-12-16; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks a108a4ef4, 2026-12-16.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks  / 22f39a629 / 7850b9a7f, 2026-11-06 to 2026-12-26; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 30c7a8e9, 2026-11-18; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks  / 22f39a629 / d2ca679b6, 2026-11-06 to 2026-12-26; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks a108a4ef4, 2026-12-16; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks a108a4ef4, 2026-12-16.
 
 ### Parity
 
-CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), portable and kernels: mean |diff| <= 0.02 and p99 <= 0.25 (absolute error of the output `depth`).
+CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), portable and kernels: mean |diff| <= 0.00037 and p99 <= 0.0011 (absolute error of the output `depth`).
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|

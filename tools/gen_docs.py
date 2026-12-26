@@ -2196,8 +2196,9 @@ _PICK_NOTES = {
     "features": "The ConvNeXts learned ImageNet-22k's labels, which helps them here; for dense tasks (matching, depth, "
     "segmentation) take `dinov3-*` or `dinov2-*`. Animals and plants: `bioclip*`.",
     "retrieval": "Faces: `lvface-*`. Animals and plants: `bioclip*`.",
-    "multiview": "`patchmatchnet` and `mvsanywhere` need the camera poses; `loopmap`, `vggt-*`, `pi3*`, "
-    "`da3-*`, `lingbot-map` and `mapanything-apache` find them. The `*splat*` models make Gaussians for new views, `triposr` a mesh from one photo.",
+    "multiview": "`patchmatchnet` and `mvsanywhere` need the camera poses; `loopmap`, `vggt-*`, `pi3*`, `da3-*`, "
+    "`lingbot-map` and `mapanything-apache` find them. The `*splat*` models make Gaussians for new views, `triposr` "
+    "a mesh from one photo.",
     "restoration": "Upscaling real photos and video frames: `realesrgan-*` and `realesr-general-x4v3` (fast), "
     "`swinir-l-x4-real` and `real-hat-gan-x4` (slower). Clean images that were only made smaller: `span-*` (fast), "
     "`dat-light-x4`, `swinir-m-*`, `hat-x4` (slow); on photos with noise or JPEG blocks these look soft. "
