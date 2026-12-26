@@ -26,9 +26,10 @@
   (radians). On LaMAR photos the median error of the field of view is 1.6 degrees in the most certain fifth and
   6.9 degrees in the least certain one.
 - `flow`: `model.video(frames)` gives the flow of a video pair by pair and reads and encodes each frame once:
-  at 1080 x 1920 SEA-RAFT is 19 to 23 % faster, RAFT 13 to 14 %, GMFlow 9 %, for about 140 MiB. MEMFOF also uses the
-  frame before each pair there, as it was trained (10 % faster, 1954 instead of 1291 MiB): its mean error at the tracked
-  points of DAVIS falls from 1.96 to 1.71 px, and from 6.90 to 3.38 px for every second frame.
+  at 1080 x 1920 SEA-RAFT is 19 to 23 % faster, RAFT 13 to 14 % and GMFlow 9 %, for about 140 MiB, and MegaFlow 8 % for
+  370 MB. MEMFOF also uses the frame before each pair there, as it was trained (10 % faster, 1954 instead of 1291 MiB):
+  its mean error at the tracked points of DAVIS falls from 1.96 to 1.71 px, and from 6.90 to 3.38 px for every second
+  frame.
 - SeedVR2 restores videos: `model.video(frames)` runs windows of frames together, blends them and matches the colours
   to the input. 1280 x 720 output fits on 16 GB; use `tile=384` for 1920 x 1080.
 - RIFE, EMA-VFI and GIMM-VFI: load option `flow_scale` (1.0, 0.5, 0.25) for 2K and 4K frames. GIMM-VFI is 4 to 11
