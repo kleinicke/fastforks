@@ -22,6 +22,7 @@ import torch.nn.functional as F
 
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.errors import WeightsError
+from fastforks._core.layout import conv_layout
 from fastforks._core.patch import override
 from fastforks.kernels import cudnn_hacc, dpt_fused, nafnet_gate, vit_gemm
 from fastforks.restoration._runner import Forward, Runner
@@ -216,7 +217,7 @@ class Portable(Runner):
         self.net = _network(p)
         load_strict(self.net, ctx.state_dict(key=p.key), f"{ctx.variant.ref} checkpoint")
         _prepare(self.net, p.tlc)
-        self.fmt = torch.channels_last if torch.device(ctx.device).type == "cuda" else torch.contiguous_format
+        self.fmt = conv_layout(ctx.device)
         self.net.eval().to(ctx.device, getattr(torch, ctx.dtype)).to(memory_format=self.fmt)
 
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:

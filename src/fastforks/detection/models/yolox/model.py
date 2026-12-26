@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Any
 import torch
 
 from fastforks._core.errors import InputError
+from fastforks._core.layout import conv_layout
 from fastforks._optimize import optimize
 from fastforks.detection._cv2_resize import cv2_linear
 from fastforks.detection._ops import batched_nms
@@ -65,7 +66,7 @@ class Portable(Runner):
     def __init__(self, ctx: Context) -> None:
         """Build the network with the checkpoint (BatchNorm folded) on the device."""
         super().__init__(ctx)
-        self.mf = torch.channels_last if ctx.device.type == "cuda" else torch.contiguous_format
+        self.mf = conv_layout(ctx.device)
         self.net = _network(ctx).to(ctx.device, ctx.torch_dtype).to(memory_format=self.mf)
         self.grid = cells(ctx.params.size, ctx.params.size, ctx.device)
 

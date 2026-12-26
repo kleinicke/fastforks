@@ -1,10 +1,22 @@
-"""Memory-layout conversions faster than torch's strided copy."""
+"""The convolutions' memory layout per device, and layout conversions faster than torch's strided copy."""
 
 from __future__ import annotations
+
+import platform
 
 import torch
 
 NCHW_GEMM_CHANNELS = (8, 512)  # fixed: the identity GEMM's C x C work grows with C; 160 / 320 channels measured
+
+
+def conv_layout(device: torch.device | str) -> torch.memory_format:
+    """The faster layout of a float32 or float16 convolution network: channels-last on CUDA and x86 CPUs.
+
+    oneDNN gains 2 to 30 % with it on x86. On ARM CPUs depthwise convolutions fall to `_slow_conv2d` (YuNet 9x).
+    """
+    kind = torch.device(device).type
+    last = kind == "cuda" or (kind == "cpu" and platform.machine().lower() in {"x86_64", "amd64"})
+    return torch.channels_last if last else torch.contiguous_format
 
 
 def nchw(x: torch.Tensor) -> torch.Tensor:

@@ -29,7 +29,6 @@ import copy
 import functools
 import itertools
 import logging
-import platform
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -39,6 +38,7 @@ from fastforks._core.deferred_init import torch_defaults
 from fastforks._core.errors import BackendUnavailableError, KernelUnavailableError, OptionsError
 from fastforks._core.half import fp16_accumulate  # re-exported: `fastforks._optimize.fp16_accumulate`
 from fastforks._core.kernels import cuda_device
+from fastforks._core.layout import conv_layout
 from fastforks._core.model import Backend, claim_kernels_device, dtype_name, resolve_device
 
 if TYPE_CHECKING:
@@ -541,9 +541,7 @@ def _optimize(  # noqa: C901, PLR0912, PLR0913, PLR0915, PLR0917 - one pass pipe
         net = net.half()
         if "Float32Block" in names:
             fold.widen_blocks(net)
-    # oneDNN (x86): channels_last convs run 12-30 % faster (cpu_speed.md); on Apple / ARM CPUs far slower
-    # (depthwise convs fall to `_slow_conv2d`: YuNet 9x, NAFNet 5x)
-    cpu_cl = dev.type == "cpu" and conv_like and platform.machine().lower() in {"x86_64", "amd64"}
+    cpu_cl = dev.type == "cpu" and conv_like and conv_layout(dev) is torch.channels_last
     if cuda or cpu_cl:
         net = net.to(memory_format=torch.channels_last)
         blocks.constant_masks(net)

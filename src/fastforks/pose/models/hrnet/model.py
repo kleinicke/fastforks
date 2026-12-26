@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any
 import torch
 
 from fastforks._core.checkpoint import NUMPY_ARRAYS, Inert, latin1_encode, numeric_scalar
+from fastforks._core.layout import conv_layout
 from fastforks._optimize import optimize
 from fastforks.kernels import pose_warp
 from fastforks.pose._runner import BUCKETS, Forward, TunableTopDown, direct_capture, in_buckets
@@ -71,10 +72,11 @@ class Portable(TunableTopDown):
         net = HRNet(a)
         net.load_state_dict(convert(ctx.state_dict(key="state_dict", strip="", extra=extra())))
         self.net = net.eval().to(ctx.device, ctx.torch_dtype)
-        if ctx.device.type == "cuda" and ctx.dtype == "float16":
+        if ctx.dtype == "float16" or ctx.device.type == "cpu":
             # channels-last weights: cuDNN's fp16 kernels skip the NCHW<->NHWC conversion around each conv
             # (w32, 15 people at 1080p 45.4 -> 37.2 ms, RTX 5060 Ti, Windows); float32 stays NCHW
-            self.net.to(memory_format=torch.channels_last)
+            # there, but not on x86 CPUs
+            self.net.to(memory_format=conv_layout(ctx.device))
         self.mean = torch.tensor(MEAN, device=ctx.device).view(1, 3, 1, 1)
         self.std = torch.tensor(STD, device=ctx.device).view(1, 3, 1, 1)
         self.flip = torch.tensor(FLIP[ctx.variant.output_info["label_set"]], device=ctx.device)

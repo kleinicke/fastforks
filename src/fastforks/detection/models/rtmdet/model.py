@@ -34,6 +34,7 @@ import torch.nn.functional as F
 
 from fastforks._core.checkpoint import NUMPY_ARRAYS, Inert, latin1_encode, numeric_scalar
 from fastforks._core.errors import InputError
+from fastforks._core.layout import conv_layout
 from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
 from fastforks._optimize import optimize
@@ -73,7 +74,7 @@ class Portable(Runner):
     def __init__(self, ctx: Context) -> None:
         """Build the network with the checkpoint (BatchNorm folded) on the device."""
         super().__init__(ctx)
-        self.mf = torch.channels_last if ctx.device.type == "cuda" else torch.contiguous_format
+        self.mf = conv_layout(ctx.device)
         self.net = _network(ctx).to(ctx.device, ctx.torch_dtype).to(memory_format=self.mf)
         self._tables(ctx)
         if ctx.device.type == "mps":  # MPS reduces over two axes ~30x slower than over one (same result)

@@ -15,6 +15,7 @@ import torch
 
 from fastforks._core.errors import InputError
 from fastforks._core.half import tf32_matmul
+from fastforks._core.layout import conv_layout
 from fastforks._core.mlx_cast import keep_float32
 from fastforks._core.upload import device_tensor
 from fastforks.detection._convs import FusedConvs
@@ -52,7 +53,7 @@ class Portable(Runner):
     def __init__(self, ctx: Context) -> None:
         """Build the network (BatchNorm folded, RepVGG merged), convert it to the compute dtype on the device."""
         super().__init__(ctx)
-        self.mf = torch.channels_last if ctx.device.type == "cuda" else torch.contiguous_format
+        self.mf = conv_layout(ctx.device)
         self.dt = ctx.torch_dtype
         self.net = self.build(ctx).to(ctx.device, self.dt).to(memory_format=self.mf)
         heads = self.float_heads()

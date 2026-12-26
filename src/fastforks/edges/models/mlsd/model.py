@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 import torch
 import torch.nn.functional as F
 
+from fastforks._core.layout import conv_layout
 from fastforks._core.patch import override
 from fastforks._core.runner import host
 from fastforks._core.upload import device_tensor
@@ -148,8 +149,8 @@ class Portable(Runner):
         self.dtype = getattr(torch, ctx.dtype)
         net = MobileV2_MLSD_Large()
         net.load_state_dict(ctx.state_dict())
-        self.cl = ctx.device.type == "cuda"
-        fmt = torch.channels_last if self.cl else torch.contiguous_format
+        fmt = conv_layout(ctx.device)
+        self.cl = fmt is torch.channels_last
         self.net = net.eval().to(ctx.device, self.dtype).to(memory_format=fmt)
 
     def _net(self, x: torch.Tensor) -> torch.Tensor:

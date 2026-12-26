@@ -18,6 +18,7 @@ import torch
 import torch.nn.functional as F
 
 from fastforks._core.checkpoint import load_strict
+from fastforks._core.layout import conv_layout
 from fastforks._core.patch import override
 from fastforks.kernels import cudnn_hacc
 from fastforks.segmentation._runner import Forward, Runner, scale
@@ -88,7 +89,7 @@ class Portable(Runner):
         """Build the network."""
         super().__init__(ctx)
         self.net = network(ctx).to(ctx.device, ctx.torch_dtype)
-        self.fmt = torch.channels_last if ctx.device.type == "cuda" else torch.contiguous_format
+        self.fmt = conv_layout(ctx.device)
         self.net = self.net.to(memory_format=self.fmt)
 
     def _network(self, x: torch.Tensor) -> torch.Tensor:

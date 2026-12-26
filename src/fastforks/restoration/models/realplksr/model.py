@@ -17,6 +17,7 @@ import torch
 
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.errors import WeightsError
+from fastforks._core.layout import conv_layout
 from fastforks._core.patch import override
 from fastforks._optimize import conv_ops
 from fastforks.kernels import cudnn_hacc
@@ -63,7 +64,7 @@ class Portable(TunableUpscaler[realplksr], Runner):
         """Build the network."""
         super().__init__(ctx)
         self.net = _network(ctx)
-        self.fmt = torch.channels_last if torch.device(ctx.device).type == "cuda" else torch.contiguous_format
+        self.fmt = conv_layout(ctx.device)
         self.net.eval().to(ctx.device, getattr(torch, ctx.dtype)).to(memory_format=self.fmt)
         fast_group_norms(self.net, always=True)
 

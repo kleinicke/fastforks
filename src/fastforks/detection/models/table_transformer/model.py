@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING
 
 import torch
 
+from fastforks._core.layout import conv_layout
 from fastforks._core.upload import device_tensor
 from fastforks.detection._convs import FusedConvs, resnet_stage
 from fastforks.detection._runner import Forward, Runner, rank_kept
@@ -58,7 +59,7 @@ class Portable(Runner):
         net = TableTransformer(ctx.params)
         net.load_state_dict(fold_frozen_bn(ctx.state_dict(key=None, strip="")))
         net.eval()
-        self.mf = torch.channels_last if ctx.device.type == "cuda" else torch.contiguous_format
+        self.mf = conv_layout(ctx.device)
         self.dt = ctx.torch_dtype
         self.net = net.to(ctx.device, self.dt).to(memory_format=self.mf)
         self.net.class_embed.float()

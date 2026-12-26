@@ -16,6 +16,7 @@ import torch.nn.functional as F
 
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.errors import WeightsError
+from fastforks._core.layout import conv_layout
 from fastforks._core.patch import override
 from fastforks._optimize.conv_ops import LEAKY, Deconv
 from fastforks.kernels import cudnn_hacc, sr_conv, sr_ops
@@ -132,7 +133,7 @@ class Portable(TunableUpscaler[RRDBNet], Runner):
         """Build the network."""
         super().__init__(ctx)
         self.net = _network(ctx)
-        self.fmt = torch.channels_last if torch.device(ctx.device).type == "cuda" else torch.contiguous_format
+        self.fmt = conv_layout(ctx.device)
         self.net.eval().to(ctx.device, getattr(torch, ctx.dtype)).to(memory_format=self.fmt)
 
     def pad(self, x: torch.Tensor) -> tuple[torch.Tensor, Crop]:

@@ -9,6 +9,7 @@ import torch.nn.functional as F
 
 from fastforks._core.checkpoint import check_fits
 from fastforks._core.half import half_weights
+from fastforks._core.layout import conv_layout
 from fastforks.flow._raft import fold_resnet_batchnorms
 from fastforks.flow._runner import Forward, Runner
 from fastforks.shared import mlx_wrap
@@ -76,7 +77,7 @@ class Portable(_Scaled):
             # Fold in FP32 before storing the weights reused by every autocast region.
             half_weights(self.net, channels_last=False)
         # Channels-last on CUDA: -10 % (cuDNN's NHWC convolutions without layout copies; RAFT is slower this way).
-        self.layout = torch.channels_last if ctx.device.type == "cuda" else torch.contiguous_format
+        self.layout = conv_layout(ctx.device)
         self.net.to(memory_format=self.layout)
 
     def _forward_pair(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:

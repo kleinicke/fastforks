@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING
 import torch
 import torch.nn.functional as F
 
+from fastforks._core.layout import conv_layout
 from fastforks._core.patch import override
 from fastforks._core.preprocess import mean_std
 from fastforks._optimize.cnn import replace_maxpool
@@ -99,13 +100,14 @@ class Portable(_Matting):
         """Build the network."""
         super().__init__(ctx)
         self.dtype = getattr(torch, ctx.dtype)
-        self.net = _cpu_net(ctx, fold=self.dtype == torch.float16)
-        if ctx.device.type == "cuda" and self.dtype == torch.float16:
+        fold = self.dtype == torch.float16 or ctx.device.type == "cpu"
+        self.net = _cpu_net(ctx, fold=fold)
+        if fold:
             # The affine and running statistics are already folded into conv_s1.
             for block in self.net.modules():
                 if isinstance(block, REBNCONV):
                     block.set_submodule("bn_s1", torch.nn.Identity())
-            self.net.to(memory_format=CL)
+            self.net.to(memory_format=conv_layout(ctx.device))
         self.net.to(ctx.device, self.dtype)
 
 

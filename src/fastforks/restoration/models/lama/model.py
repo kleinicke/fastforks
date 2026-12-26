@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any, cast
 import torch
 
 from fastforks._core.checkpoint import Inert, config_globals, load_strict
+from fastforks._core.layout import conv_layout
 from fastforks._core.patch import base_type, is_base, override
 from fastforks._core.preprocess import Crop, pad_widths
 from fastforks._optimize.conv_ops import RELU, FusedConv, lin
@@ -91,7 +92,7 @@ class Portable(Runner):
         gen = {k.removeprefix("generator."): v for k, v in sd.items() if k.startswith("generator.")}
         load_strict(self.net, gen, f"{ctx.variant.ref} checkpoint")
         fold_batchnorm(self.net.eval())
-        self.fmt = torch.channels_last if torch.device(ctx.device).type == "cuda" else torch.contiguous_format
+        self.fmt = conv_layout(ctx.device)
         self.dtype = getattr(torch, ctx.dtype)
         self.net.to(ctx.device, self.dtype).to(memory_format=self.fmt)
         for m in self.net.modules():

@@ -30,6 +30,7 @@ import torch
 import torch.nn.functional as F
 
 from fastforks._core.checkpoint import NUMPY_ARRAYS
+from fastforks._core.layout import conv_layout
 from fastforks._core.upload import device_tensor
 from fastforks.detection._convs import Convs, FusedConvs, upsample2x
 from fastforks.detection._ops import batched_nms, ops
@@ -356,7 +357,7 @@ class _Rcnn(_Select):
         net.load_state_dict(fold_frozen_bn(ctx.state_dict(key="model", strip="", extra=NUMPY_ARRAYS)))
         net.eval()
         dt = ctx.torch_dtype
-        mf = torch.channels_last if ctx.device.type == "cuda" else torch.contiguous_format
+        mf = conv_layout(ctx.device)
         self.net = net.to(ctx.device, dt).to(memory_format=mf)
         self.predictor = net.roi_heads.box_predictor.float()  # float32 (the fast path)
         self.mf, self.dt = mf, dt

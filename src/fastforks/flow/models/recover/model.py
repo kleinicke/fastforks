@@ -15,6 +15,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.checkpoint import check_fits
+from fastforks._core.layout import conv_layout
 from fastforks._core.patch import override
 from fastforks.flow._raft import ConvNextBlock, convnext_mlp
 from fastforks.flow._runner import Forward, Runner
@@ -161,7 +162,7 @@ class Portable(TunablePairGraph, Runner):
         fold_batchnorms(self.net)
         fold_layer_scales(self.net)
         dt = torch.float16 if ctx.dtype == "float16" else torch.float32
-        self.layout = torch.channels_last if ctx.device.type == "cuda" else torch.contiguous_format
+        self.layout = conv_layout(ctx.device)
         self.net.to(ctx.device, dt).to(memory_format=self.layout)
 
     def _forward_pair(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
