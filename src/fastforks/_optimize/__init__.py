@@ -553,6 +553,10 @@ def _optimize(  # noqa: C901, PLR0912, PLR0913, PLR0915, PLR0917 - one pass pipe
     if cuda or cpu_cl:
         net = net.to(memory_format=torch.channels_last)
         blocks.constant_masks(net)
+    if cuda and half and not is_kernels and isinstance(net, fx.GraphModule):
+        from . import cnn  # noqa: PLC0415
+
+        report["conv_relu"] = cnn.join_relu(net)
     report["fp16"] = half
     report["channels_last"] = cuda or cpu_cl
     report["fp16_accumulate"] = half and cuda and (unknown or not is_kernels)
