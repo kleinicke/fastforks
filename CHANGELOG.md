@@ -113,6 +113,8 @@
 - TripoSR decodes its 256^3 density grid 17 % faster on GeForce cards (a call 78 -> 74 ms on an RTX 5060 Ti) at the same distance from the float32 mesh.
 - LoopMap and Pi3X have a `kernels` mode: 2.1 and 2.4 times as fast as `portable` at 8 views of 512x640, with 26 and 36 % less memory; it is the default on CUDA cards with the kernels.
 - PatchmatchNet is 19 to 22 % faster in `kernels` mode, with 13 % less memory at 2 views.
+- HITNet is 6 % faster in `kernels` mode at 994 x 1482 (40.3 -> 37.9 ms) and 3 % at 480 x 640, with the same output;
+  LiteAnyStereo V2 is 2 to 3 % faster with 3 to 13 MB less memory.
 - Multi-view models keep 8-bit photos as uint8 on the GPU: about 100 MB less per 12-megapixel photo.
 - Classifiers and image encoders in `kernels` mode resize 8-bit photos without a float copy. A 12-megapixel photo on an RTX 5060 Ti: `resnet18` 0.97 -> 0.49 ms and 372 -> 235 MB, `clip-b16-openai` 7.4 -> 1.75 ms and 482 -> 353 MB; same results.
 - `multiview.video_scene` gives LingBot-Map the whole video in one call instead of windows of 24 keyframes: the camera error is 1.4 to 5 times lower on 13 of 17 test pieces, equal on 2 and higher on 2 (views of a single object: 6.2 -> 36.6 cm at worst), for up to twice the GPU memory (6.3 -> 12.3 GB). `window=24` brings the windows back.

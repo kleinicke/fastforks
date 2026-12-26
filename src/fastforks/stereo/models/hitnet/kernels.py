@@ -224,7 +224,7 @@ class KernelsHITNet:
         hyp = hyp.contiguous()
         _need(hyp, torch.float32, "tile_sad")
         _need(fl_, torch.float16, "tile_sad", fr_.shape[3])
-        if fl_.shape != fr_.shape or fl_.shape[1:3] != (4 * h, 4 * w):
+        if fl_.shape != fr_.shape or fl_.shape[1:3] != (4 * h, 4 * w) or fl_.shape[3] % 8:
             msg = f"hitnet tile_sad: features {tuple(fl_.shape)} / {tuple(fr_.shape)} for hypotheses {(h, w)}"
             raise RuntimeError(msg)
         out = torch.empty(n, 64, h, w, device=hyp.device, dtype=torch.float32)
@@ -240,7 +240,7 @@ class KernelsHITNet:
         d = d.contiguous()
         _need(d, torch.float32, "ref_sad")
         _need(fl_, torch.float16, "ref_sad", fr_.shape[3])
-        if fl_.shape != fr_.shape or d.shape[2:] != (h, w):
+        if fl_.shape != fr_.shape or d.shape[2:] != (h, w) or c % 8:
             msg = f"hitnet ref_sad: features {tuple(fl_.shape)} / {tuple(fr_.shape)}, disparity {tuple(d.shape)}"
             raise RuntimeError(msg)
         out = torch.empty(n, 3, h, w, device=d.device, dtype=torch.float32)

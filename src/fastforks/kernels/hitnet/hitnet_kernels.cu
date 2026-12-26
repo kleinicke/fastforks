@@ -2,15 +2,19 @@
 // Feature maps are NHWC (channels_last) fp16; outputs fp32 unless stated.
 #include <cuda_fp16.h>
 
-template <typename T> __device__ __forceinline__ float ld(const T* p);
-template <> __device__ __forceinline__ float ld<__half>(const __half* p) { return __half2float(*p); }
+union Half8 {
+  uint4 u;
+  __half h[8];
+};
+// 8 channels of a feature map (16-byte aligned: dense, C a multiple of 8) in one load.
+__device__ __forceinline__ Half8 load8(const __half* p) { return {*reinterpret_cast<const uint4*>(p)}; }
 
 // Tile SAD features of one hypothesis: hyp [N,Hh,h,w] fp32 NCHW (channels 0..2 = d, dx, dy; hstride = channel stride),
 // fl / fr [N,H,W,C] NHWC with H = 4h, W = 4w. out [N,64,h,w] fp32 NCHW, channel = by*16 + bx*4 + k,
 // k: 0 sum|fl|, 1..3 SAD at offsets +1, 0, -1 of x - d_pixel.
-template <typename T>
-__device__ void tile_sad_impl(const float* __restrict__ hyp, long hn, long hc, const T* __restrict__ fl,
-                              const T* __restrict__ fr, int N, int h, int w, int C, float* __restrict__ out, long on) {
+extern "C" __global__ void tile_sad_f16(const float* __restrict__ hyp, long long hn, long long hc,
+                                        const __half* __restrict__ fl, const __half* __restrict__ fr, int N, int h,
+                                        int w, int C, float* __restrict__ out, long long on) {
   int H = 4 * h, W = 4 * w;
   int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i >= N * H * W) return;
@@ -37,20 +41,27 @@ __device__ void tile_sad_impl(const float* __restrict__ hyp, long hn, long hc, c
     float fc = f < 0.f ? 0.f : (f > (float)(W - 1) ? (float)(W - 1) : f);
     wgt[k] = base + o - fc;
   }
-  const T* lp = fl + (size_t)i * C;
-  const T* rrow = fr + ((size_t)n * H + Y) * W * C;
+  const __half* lp = fl + (size_t)i * C;
+  const __half* rrow = fr + ((size_t)n * H + Y) * W * C;
   float sl = 0.f, s[3] = {0.f, 0.f, 0.f};
-  for (int c = 0; c < C; c++) {
-    float l = ld(lp + c);
-    float r[4];
+  for (int c0 = 0; c0 < C; c0 += 8) {
+    const Half8 lv = load8(lp + c0);
+    Half8 rv[4];
 #pragma unroll
-    for (int j = 0; j < 4; j++) r[j] = ld(rrow + (size_t)p[j] * C + c);
-    sl += fabsf(l);
-    // offset +1 uses p[2], p[3]; 0 uses p[1], p[2]; -1 uses p[0], p[1]
+    for (int j = 0; j < 4; j++) rv[j] = load8(rrow + (size_t)p[j] * C + c0);
 #pragma unroll
-    for (int k = 0; k < 3; k++) {
-      float a = r[2 - k], b = r[3 - k];
-      s[k] += fabsf(l - (a + (b - a) * wgt[k]));
+    for (int c = 0; c < 8; c++) {
+      const float l = __half2float(lv.h[c]);
+      float r[4];
+#pragma unroll
+      for (int j = 0; j < 4; j++) r[j] = __half2float(rv[j].h[c]);
+      sl += fabsf(l);
+      // offset +1 uses p[2], p[3]; 0 uses p[1], p[2]; -1 uses p[0], p[1]
+#pragma unroll
+      for (int k = 0; k < 3; k++) {
+        float a = r[2 - k], b = r[3 - k];
+        s[k] += fabsf(l - (a + (b - a) * wgt[k]));
+      }
     }
   }
   float* op = out + n * on + (long)ty * w + tx;
@@ -64,9 +75,9 @@ __device__ void tile_sad_impl(const float* __restrict__ hyp, long hn, long hc, c
 
 // Refinement warp SAD (middlebury models): d [N,1,H,W] fp32 (stride hn per image), scaled by `scale`;
 // SAD at x - (d'), x - (d'+1), x - (d'-1). out [N,3,H,W] fp32.
-template <typename T>
-__device__ void ref_sad_impl(const float* __restrict__ d, long hn, const T* __restrict__ fl, const T* __restrict__ fr,
-                             int N, int H, int W, int C, float scale, float* __restrict__ out) {
+extern "C" __global__ void ref_sad_f16(const float* __restrict__ d, long long hn, const __half* __restrict__ fl,
+                                       const __half* __restrict__ fr, int N, int H, int W, int C, float scale,
+                                       float* __restrict__ out) {
   int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i >= N * H * W) return;
   int X = i % W, Y = (i / W) % H, n = i / (W * H);
@@ -88,19 +99,26 @@ __device__ void ref_sad_impl(const float* __restrict__ d, long hn, const T* __re
     float fc = f < 0.f ? 0.f : (f > (float)(W - 1) ? (float)(W - 1) : f);
     wgt[k] = base + offs[k] - fc;
   }
-  const T* lp = fl + (size_t)i * C;
-  const T* rrow = fr + ((size_t)n * H + Y) * W * C;
+  const __half* lp = fl + (size_t)i * C;
+  const __half* rrow = fr + ((size_t)n * H + Y) * W * C;
   float s[3] = {0.f, 0.f, 0.f};
-  for (int c = 0; c < C; c++) {
-    float l = ld(lp + c);
-    float r[4];
+  for (int c0 = 0; c0 < C; c0 += 8) {
+    const Half8 lv = load8(lp + c0);
+    Half8 rv[4];
 #pragma unroll
-    for (int j = 0; j < 4; j++) r[j] = ld(rrow + (size_t)p[j] * C + c);
+    for (int j = 0; j < 4; j++) rv[j] = load8(rrow + (size_t)p[j] * C + c0);
 #pragma unroll
-    for (int k = 0; k < 3; k++) {
-      int j0 = 1 + offs[k];  // index of floor position in p[]
-      float a = r[j0], b = r[j0 + 1];
-      s[k] += fabsf(l - (a + (b - a) * wgt[k]));
+    for (int c = 0; c < 8; c++) {
+      const float l = __half2float(lv.h[c]);
+      float r[4];
+#pragma unroll
+      for (int j = 0; j < 4; j++) r[j] = __half2float(rv[j].h[c]);
+#pragma unroll
+      for (int k = 0; k < 3; k++) {
+        int j0 = 1 + offs[k];  // index of floor position in p[]
+        float a = r[j0], b = r[j0 + 1];
+        s[k] += fabsf(l - (a + (b - a) * wgt[k]));
+      }
     }
   }
   long cs = (long)H * W;
@@ -161,14 +179,6 @@ extern "C" __global__ void init_cost_smem_f16(const __half* __restrict__ lt, con
   }
   out_d[i] = (float)bd;
   out_c[i] = best;
-}
-extern "C" __global__ void tile_sad_f16(const float* hyp, long long hn, long long hc, const __half* fl, const __half* fr, int N, int h, int w, int C,
-                             float* out, long long on) {
-  tile_sad_impl<__half>(hyp, hn, hc, fl, fr, N, h, w, C, out, on);
-}
-extern "C" __global__ void ref_sad_f16(const float* d, long long hn, const __half* fl, const __half* fr, int N, int H, int W, int C, float scale,
-                            float* out) {
-  ref_sad_impl<__half>(d, hn, fl, fr, N, H, W, C, scale, out);
 }
 
 // ---- Full-resolution feature head (fastforks): the image preparation, the first convolution and the finest
