@@ -168,7 +168,7 @@ class SizeTable:
     _last: tuple[tuple, int, Any] | None = None
 
     def get(self, key: tuple, like: torch.Tensor, make: Callable[[], _T]) -> _T:
-        """`make()`, or its tensors of the last call with this `key`, on the device and in the dtype of `like`."""
+        """`make()`, or its tensors of the last call with this `key`, device, dtype and matmul precision."""
         if (
             not like.is_cuda
             or torch.compiler.is_compiling()
@@ -180,7 +180,8 @@ class SizeTable:
         with torch.cuda.device(like.device):
             capturing = torch.cuda.is_current_stream_capturing()
         stream = torch.cuda.current_stream(like.device).cuda_stream
-        key, last = (*key, like.device, like.dtype), self._last
+        # asked here: a precision is a string, which `torch.compile` cannot trace
+        key, last = (*key, like.device, like.dtype, torch.get_float32_matmul_precision()), self._last
         # Only the stream that made them may read them at once. A capture starts after a wait for the GPU, and its
         # graph keeps the tensors that it reads.
         if last is not None and last[0] == key and (capture_uploads_active() if capturing else last[1] == stream):
@@ -198,8 +199,7 @@ class PositionTable(SizeTable):
     def __call__(self, x: torch.Tensor) -> torch.Tensor:
         """Return the AIFI embedding in the feature dtype, independent of batch size."""
         _, d, h, w = x.shape
-        key = (h, w, d, torch.get_float32_matmul_precision())
-        return self.get(key, x, lambda: (sincos_position(h, w, d, x.device).to(x.dtype),))[0]
+        return self.get((h, w, d), x, lambda: (sincos_position(h, w, d, x.device).to(x.dtype),))[0]
 
 
 class AnchorTable(SizeTable):
