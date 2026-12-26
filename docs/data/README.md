@@ -55,6 +55,11 @@ Datasets and metrics (all pixels, card default options, uint8 CUDA inputs unless
   person boxes (non-crowd, at least one labelled keypoint), no flip test; whole-body models scored on their 17 body
   keypoints. Dataset key `coco-val2017-every1-keypoints-gtbox`. Ground-truth boxes score higher than the detector
   boxes of the papers' headline numbers, flip test (which the papers use) scores higher than this.
+  The whole-body models (DWPose, RTMW) also have `body_ap`, `foot_ap`, `face_ap`, `lefthand_ap`, `righthand_ap`,
+  `hands_ap` (mean of the two hands) and `whole_ap` (all 133 points) on the same boxes, dataset key
+  `coco-wholebody-val-every1-gtbox`: the COCO-WholeBody v1.0 annotations and sigmas, OKS over the person's area, one
+  score per person (mean of the keypoint scores above 0.2), as mmpose's `CocoWholeBodyMetric`; measured with
+  `tools/eval_coco.py --task wholebody`.
 - Promptable segmentation: SAM / SAM 2 `miou_best` (the candidate with the best predicted IoU of three) and
   `miou_single`, one interior point per non-crowd instance of the same 500 COCO images. SAM 3 (concept prompts):
   `box_map` / `mask_map`, one text prompt per COCO category present in the image, threshold 0.5; dataset key
@@ -184,7 +189,7 @@ authors' autocast), same protocol, `net_input` = the network resolution where re
 
 ## Resolution experiments: `experiments_resolution.jsonl`
 
-Two one-off measurements, not shown in the docs tables (`ref` and `dataset` as in `<task>_eval.jsonl`, same datasets,
+One-off measurements, not shown in the docs tables (`ref` and `dataset` as in `<task>_eval.jsonl`, same datasets,
 same protocol and timing as `tools/eval_stereo_depth.py`, which the scripts import; kernels mode, float16). One row per
 model, dataset and `setting`:
 
@@ -199,6 +204,8 @@ model, dataset and `setting`:
   are means over images (`bad_thr` 1 px on ETH3D, 2 px on Middlebury trainingH = half resolution), `epe_small` /
   `bad_small` and `epe_large` / `bad_large` are pooled over the pixels with GT disparity below / at least 64 px at the
   original scale (`n_px_*`; ETH3D has none above 64). `ms_per_img` includes the resizes.
+- The iterative stereo networks MonSter, MonSter++ and DEFOM-Stereo with `setting.iters` = 8, 12, 16, 24 and 32 (default)
+  at `scale` 1. `ms_per_img` is the mean of the second call of each pair, so the one-time cost of a new size is left out.
 
 `peak_*_mb` is the largest allocated / reserved memory of one call (cache emptied before each call). The scripts are
 `tools/exp_da3_longside.py` and `tools/exp_crestereo_scale.py` (`python tools/<script> <out dir>` writes `rows.jsonl`);

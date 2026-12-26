@@ -217,9 +217,12 @@ GOLIATH_K = 308  # Goliath keypoints
 GOLIATH_COCO = [0, 1, 2, 3, 4, 5, 6, 7, 8, 62, 41, 9, 10, 11, 12, 13, 14]
 
 
-def person_scores(ks: np.ndarray) -> np.ndarray:
-    """Person score of mmpose: the mean of the keypoint scores above `KEYPOINT_THR` (`ks` [people, points])."""
-    ok = ks > KEYPOINT_THR
+def person_scores(ks: np.ndarray, scale: float = 1.0) -> np.ndarray:
+    """Person score of mmpose: the mean of the keypoint scores above `KEYPOINT_THR` (`ks` [people, points]).
+
+    `scale`: the card's `score_scale`; mmpose compares the scores before it.
+    """
+    ok = ks > KEYPOINT_THR * scale
     return (ks * ok).sum(1) / ok.sum(1).clip(1)
 
 
@@ -266,7 +269,7 @@ def _pose(
         kp = np.asarray(r.keypoints.float().cpu())[:, sel]
         ks = np.asarray(r.keypoint_scores.float().cpu())[:, sel]
         if whole:
-            scores = person_scores(ks)
+            scores = person_scores(ks, model.variant.params.get("score_scale", 1.0))
         else:
             scores = ks.mean(axis=1) if rec["pose_gt_boxes"] else np.asarray(r.scores.float().cpu())
         for i in range(len(kp)):

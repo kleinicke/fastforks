@@ -127,6 +127,9 @@ _DATASETS = {
         "coco-val2017-every1-keypoints-gtbox": "COCO val2017, ground-truth person boxes, keypoint AP",
         "coco-val2017-every1-keypoints": "COCO val2017, predicted people, keypoint AP",
         "coco-val2017-every10-keypoints": "COCO val2017, every 10th image, predicted people, keypoint AP",
+        "coco-wholebody-val-every1-gtbox": (
+            "COCO-WholeBody val, ground-truth person boxes, keypoint AP of all 133 points / body / feet / face / hands"
+        ),
         "coco-wholebody-val-hands-gtbox": "COCO-WholeBody validation (1,568 images), hand PCK@0.2 % / EPE in px",
         "lapa-test-landmarks-gtbox": "LaPa test (2,000 images), annotated face boxes, normalized mean error (%)",
         "ap10k-val1-paired-oks-gtbox": "AP-10K validation split 1, annotated animal boxes, paired OKS (%)",
@@ -339,6 +342,11 @@ _METRICS: dict[str | tuple[str, str], tuple[tuple[_Metric, ...], str, str]] = {
         for dataset in ("bsds500-test-no-thinning", "bsds500-test-first75-no-thinning")
     },
     "ocr": ((("word_accuracy", "{:.2f}", ""), ("ned", "{:.2f}", "")), "n", "words"),
+    ("pose", "coco-wholebody-val-every1-gtbox"): (
+        tuple((f"{k}_ap", "{:.1f}", "") for k in ("whole", "body", "foot", "face", "hands")),
+        "n",
+        "images",
+    ),
     ("pose", "coco-wholebody-val-hands-gtbox"): ((("pck20", "{:.2f}", ""), ("epe", "{:.2f}", "")), "n", "hands"),
     ("pose", "lapa-test-landmarks-gtbox"): ((("nme_pct", "{:.4f}", ""),), "n", "faces"),
     ("pose", "ap10k-val1-paired-oks-gtbox"): ((("paired_oks", "{:.3f}", ""),), "n", "animals"),
@@ -479,6 +487,9 @@ _PROTOCOL = {
     "this benchmark runs only its recognition network on the supplied word crop. ",
     ("segmentation", "coco-val2017-persons-every10"): "Any body part counts as person; ground truth = the COCO person "
     "masks. ",
+    ("pose", "coco-wholebody-val-every1-gtbox"): "Each part is scored over the people with a labelled point in it, "
+    "with the COCO-WholeBody sigmas; hands = mean of left and right. The papers use detector boxes and the flip test, "
+    "so their numbers differ. ",
     ("pose", "coco-wholebody-val-hands-gtbox"): "One prediction per annotated hand box. PCK is the mean across "
     "landmarks of the fraction within 20% of the longer box side. EPE is the mean pixel distance across annotated "
     "landmarks. Flip testing is disabled. ",
