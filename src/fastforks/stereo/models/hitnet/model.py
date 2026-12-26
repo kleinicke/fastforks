@@ -107,6 +107,9 @@ class Kernels(_HitnetRunner):
     the eager pass is launch-bound there. The padding runs inside the feature-head kernel.
     """
 
+    batch = None
+    batch_pixels = 350_000  # RTX 5060 Ti, 8 pairs 256 x 320: 1.26 -> 0.87 ms per pair; from 480 x 640 on no gain
+
     def __init__(self, ctx: Context) -> None:
         """Build the network and load the kernels."""
         super().__init__(ctx)
