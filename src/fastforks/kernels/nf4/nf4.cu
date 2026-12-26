@@ -194,3 +194,122 @@ extern "C" __global__ void nf4_lora_rms_rope128(const uint2* __restrict__ base, 
         out[t0 * heads * 32 + index] = make_uint2(result[0], result[1]);
     }
 }
+
+// --- fp16 path --------------------------------------------------------------------------------------------------------
+// GeForce tensor cores run fp16 products with fp16 sums at twice the bf16 rate. The network's activations pass 65504,
+// so its fp16 tensors hold `s` times the value (a power of two); `inv` = 1 / s. Sums and functions stay in fp32.
+#include <cuda_fp16.h>
+
+__device__ __forceinline__ void unpackh8(uint4 v, float* f) {
+    const __half2* h = reinterpret_cast<const __half2*>(&v);
+#pragma unroll
+    for (int k = 0; k < 4; ++k) {
+        const float2 p = __half22float2(h[k]);
+        f[2 * k] = p.x;
+        f[2 * k + 1] = p.y;
+    }
+}
+
+__device__ __forceinline__ unsigned packh2(float a, float b) {
+    const __half2 h = __floats2half2_rn(a, b);
+    return *reinterpret_cast<const unsigned*>(&h);
+}
+
+__device__ __forceinline__ uint4 packh8(const float* f) {
+    return make_uint4(packh2(f[0], f[1]), packh2(f[2], f[3]), packh2(f[4], f[5]), packh2(f[6], f[7]));
+}
+
+// nf4_dequant to fp16
+extern "C" __global__ void nf4_dequant_half(const unsigned* __restrict__ q, const unsigned short* __restrict__ absmax,
+                                            const float* __restrict__ code, uint4* __restrict__ out, long long n8) {
+    float c[16];
+#pragma unroll
+    for (int j = 0; j < 16; ++j) c[j] = code[j];
+    GRID_LOOP(i, n8) {  // 4 bytes, high nibble first
+        const float am = __uint_as_float(((unsigned)absmax[i >> 3]) << 16);
+        const unsigned w = q[i];
+        float f[8];
+#pragma unroll
+        for (int b = 0; b < 4; ++b) {
+            f[2 * b] = c[(w >> (8 * b + 4)) & 15u] * am;
+            f[2 * b + 1] = c[(w >> (8 * b)) & 15u] * am;
+        }
+        out[i] = packh8(f);
+    }
+}
+
+// nf4_mod_bf16 to s times the value
+extern "C" __global__ void nf4_mod_half(const float4* __restrict__ x, const uint4* __restrict__ scale,
+                                        const uint4* __restrict__ shift, uint4* __restrict__ out, float s, long long n8,
+                                        long long N8) {
+    GRID_LOOP(i, n8) {
+        float m[8], b[8];
+        unpack8(scale[i % N8], m);
+        unpack8(shift[i % N8], b);
+        const float4 x0 = x[2 * i], x1 = x[2 * i + 1];
+        const float v[8] = {x0.x, x0.y, x0.z, x0.w, x1.x, x1.y, x1.z, x1.w};
+#pragma unroll
+        for (int k = 0; k < 8; ++k) m[k] = (v[k] * m[k] + b[k]) * s;
+        out[i] = packh8(m);
+    }
+}
+
+// y = s * gelu_tanh(y / s) in place
+extern "C" __global__ void nf4_gelu_half(uint4* __restrict__ y, float s, float inv, long long n8) {
+    const float kBeta = (float)(M_SQRT2 * M_2_SQRTPI * 0.5), kKappa = 0.044715f;
+    GRID_LOOP(i, n8) {
+        float f[8];
+        unpackh8(y[i], f);
+#pragma unroll
+        for (int k = 0; k < 8; ++k) {
+            const float x = f[k] * inv, x3 = x * x * x;
+            f[k] = 0.5f * f[k] * (1.0f + tanhf(kBeta * (x + kKappa * x3)));
+        }
+        y[i] = packh8(f);
+    }
+}
+
+// res (fp32, in place) += (y / s) * gate[col]
+extern "C" __global__ void nf4_gate_res_half(const uint4* __restrict__ y, const uint4* __restrict__ gate,
+                                             float4* __restrict__ res, float inv, long long n8, long long N8) {
+    GRID_LOOP(i, n8) {
+        float f[8], g[8];
+        unpackh8(y[i], f);
+        unpack8(gate[i % N8], g);
+        const float4 r0 = res[2 * i], r1 = res[2 * i + 1];
+        const float r[8] = {r0.x, r0.y, r0.z, r0.w, r1.x, r1.y, r1.z, r1.w};
+#pragma unroll
+        for (int k = 0; k < 8; ++k) f[k] = f[k] * inv * g[k] + r[k];
+        res[2 * i] = make_float4(f[0], f[1], f[2], f[3]);
+        res[2 * i + 1] = make_float4(f[4], f[5], f[6], f[7]);
+    }
+}
+
+// nf4_lora_rms_rope128 of y / s, without a LoRA term
+extern "C" __global__ void nf4_rms_rope128_half(const uint2* __restrict__ y, const float2* __restrict__ weight,
+                                                const float2* __restrict__ freq, uint2* __restrict__ out, float inv,
+                                                long long rows, int heads, long long t0) {
+    const int lane = threadIdx.x & 31;
+    const long long first = (static_cast<long long>(blockIdx.x) * blockDim.x + threadIdx.x) >> 5;
+    const long long step = static_cast<long long>(gridDim.x) * (blockDim.x >> 5);
+    for (long long row = first; row < rows; row += step) {
+        const long long index = row * 32 + lane;
+        const uint2 v = y[index];
+        const __half2* h = reinterpret_cast<const __half2*>(&v);
+        const float2 x[2] = {__half22float2(h[0]), __half22float2(h[1])};
+        float sum = (x[0].x * x[0].x + x[0].y * x[0].y + x[1].x * x[1].x + x[1].y * x[1].y) * inv * inv;
+#pragma unroll
+        for (int offset = 16; offset > 0; offset >>= 1) sum += __shfl_xor_sync(0xffffffffu, sum, offset);
+        const float norm = rsqrtf(sum * (1.f / 128.f) + 1e-6f) * inv;
+        const long long token = row / heads + t0;
+        unsigned result[2];
+#pragma unroll
+        for (int k = 0; k < 2; ++k) {
+            const int pair = 2 * lane + k;
+            const float2 w = weight[pair], f = freq[token * 64 + pair];
+            const float a = x[k].x * norm * w.x, b = x[k].y * norm * w.y;
+            result[k] = packh2(a * f.x - b * f.y, b * f.x + a * f.y);
+        }
+        out[t0 * heads * 32 + index] = make_uint2(result[0], result[1]);
+    }
+}
