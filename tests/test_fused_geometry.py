@@ -61,6 +61,7 @@ def test_reflection_needs_a_larger_map() -> None:
         ((2, 2), (30000, 64, 64, 1), False),
         ((3, 0), (2049, 192, 768, 1), False),  # 128-wide tiles compute a quarter of zeros
         ((4, 4), (915712, 32, 64, 1), False),
+        ((14, 4), (307200, 16, 32, 9), False),  # up to 16 output channels
         ((3, 3), (400, 256, 256, 9), False),
         ((5, 5), (50, 768, 768, 1), False),  # too few larger tiles for the SMs
         ((6, 6), (256, 64, 256, 9), False),
