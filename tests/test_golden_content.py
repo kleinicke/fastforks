@@ -191,6 +191,7 @@ LIMITS = {
 OWN_LIMITS = {
     "anysplat@1": {"points": 2e-3},
     "mapanything-apache@1": {"points": 0.02},
+    "pi3@1": {"points": 0.0035},
     "pi3x@1": {"points": 0.013},
     "vggt-1b@1": {"points z": 0.026, "points": 0.045},
 }

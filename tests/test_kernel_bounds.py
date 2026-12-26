@@ -223,7 +223,7 @@ def test_missing_kernel_reports_build_and_symbol():
     module._funcs = {"existing": None}
     assert module.symbols == {"existing"}
     with pytest.raises(kernels.KernelUnavailableError, match="sample@abc:sm_120 does not export 'new'"):
-        module.prepare("new")
+        kernels.PreparedLaunch(module, "new")
 
 
 def test_raft_stereo_flow_head_launch_geometry() -> None:

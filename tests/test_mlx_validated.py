@@ -19,6 +19,27 @@ UNVALIDATED: dict[str, tuple[str, ...]] = {
     **{  # added 2026-12-24 on the CUDA box: the network of `dfine-*-coco`, other weights, not run on the Mac yet
         f"dfine-{size}-obj2coco@1": ("portable float16", "portable float32") for size in "smlx"
     },
+    **{  # added for 0.5.1 on the CUDA box: other weights or sizes of ported networks, not run on the Mac yet
+        f"{ref}@1": ("portable float16", "portable float32")
+        for ref in (
+            "birefnet-hr-matting",
+            "birefnet-matting",
+            "birefnet-portrait",
+            "da3-base",
+            "da3-small",
+            "depthsplat-small-dl3dv",
+            "eva02_base_patch14_448.mim_in22k_ft_in22k_in1k",
+            "florence-2-base-ft",
+            "florence-2-large",
+            "florence-2-large-ft",
+            "freepik-nsfw-eva02-base",
+            "marigold-normals-v1-1",
+        )
+    },
+    **{
+        f"{ref}@1": ("kernels float16", "kernels float32", "portable float16", "portable float32")
+        for ref in ("realesr-animevideov3", "realesr-general-wdn-x4v3")
+    },
     "docling-figure-classifier-v2.5@1": (
         "kernels float16",
         "kernels float32",

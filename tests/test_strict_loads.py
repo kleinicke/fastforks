@@ -35,7 +35,7 @@ def _perturb(sd: dict[str, torch.Tensor], change: str) -> dict[str, torch.Tensor
 def _ctx(sd: dict[str, torch.Tensor], **params: Any) -> SimpleNamespace:
     return SimpleNamespace(
         params=SimpleNamespace(**params),
-        variant=SimpleNamespace(ref="tiny@1"),
+        variant=SimpleNamespace(ref="tiny@1", output_info={}),
         state_dict=lambda *_a, **_k: sd,
         user_weights=None,
     )

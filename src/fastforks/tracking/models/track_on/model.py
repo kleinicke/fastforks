@@ -238,6 +238,7 @@ class Portable(Runner):
             state=self._state,
         )
 
+    @host
     def track_frames(
         self, frames: Callable[[int], torch.Tensor], n: int, size: tuple[int, int], queries: torch.Tensor
     ) -> Iterator[dict[str, torch.Tensor]]:

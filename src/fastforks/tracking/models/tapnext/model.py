@@ -35,6 +35,7 @@ from fastforks._core.deferred_init import skipped_init
 from fastforks._core.errors import WeightsError
 from fastforks._core.model import eager_in_compile
 from fastforks._core.patch import override
+from fastforks._core.runner import host
 from fastforks._core.upload import device_tensor
 from fastforks.kernels import tapnext_state
 from fastforks.shared import mlx_wrap
@@ -261,6 +262,7 @@ class Portable(Runner):
         # A public video can hold numpy or PIL frames: keep conversion outside Dynamo while compiling the network.
         return track(self.net, frames, n, size, queries, self.amp, eager_frames=torch.compiler.is_compiling())
 
+    @host
     def track_frames(
         self, frames: Callable[[int], torch.Tensor], n: int, size: tuple[int, int], queries: torch.Tensor
     ) -> Iterator[dict[str, torch.Tensor]]:
@@ -503,6 +505,7 @@ class Kernels(Portable):
             step = partial(self._step, capture_first_frame=sys.platform == "linux" and n > 1)
             return track(self.net, frames, n, size, queries, self.amp, step=step)
 
+    @host
     def track_frames(
         self, frames: Callable[[int], torch.Tensor], n: int, size: tuple[int, int], queries: torch.Tensor
     ) -> Iterator[dict[str, torch.Tensor]]:
