@@ -11,7 +11,7 @@ from fastforks import calibration
 from fastforks._core import registry
 from fastforks._core.patch import override
 from fastforks.calibration.models.geocalib import host
-from fastforks.calibration.models.geocalib.model import _last_system, preprocess
+from fastforks.calibration.models.geocalib.model import _last_system, _resized, _tapped, preprocess
 from fastforks.calibration.models.geocalib.net.camera import Pinhole
 from fastforks.calibration.models.geocalib.net.gravity import Gravity
 from fastforks.calibration.models.geocalib.net.lm_optimizer import LMOptimizer, optimizer_step
@@ -72,6 +72,14 @@ def test_householder_exports_small_sigma_guard() -> None:
         actual = exported(x)
         for a, b in zip(actual, expected, strict=True):
             torch.testing.assert_close(a, b, rtol=0, atol=0)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("size", [(64, 97), (320, 499), (700, 1093), (1, 5)])
+def test_kernel_resize(size: tuple[int, int]) -> None:
+    """The kernel over the taps alone against the matrix products, for smaller and larger outputs and a batch."""
+    image = torch.rand(2, 3, 480, 749, device="cuda")
+    torch.testing.assert_close(_tapped(image, *size), _resized(image, *size), rtol=0, atol=2e-6)
 
 
 def test_preprocess_shapes() -> None:

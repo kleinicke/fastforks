@@ -42,6 +42,23 @@ def test_matches_sdpa(d: int, nq: int, nk: int, scores: str) -> None:
     assert (o.float() - ref.float()).abs().max().item() < 5e-3
 
 
+@pytest.mark.gpu
+@pytest.mark.parametrize("d", [16, 48, 64])
+def test_attention_into_views(d: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Tokens `[S, B, H, d]` attended over S, written in the same layout, in blocks of the largest launch."""
+    if not torch.cuda.is_available():
+        pytest.skip("no CUDA")
+    monkeypatch.setattr(flash_hacc, "_MAX_GRID", 7)
+    q, k, v = (torch.randn(s, 17, 3, d, device="cuda").half().permute(1, 2, 0, 3) for s in (70, 9, 9))
+    out = torch.full((70, 17, 3, d + 8), 5.0, dtype=torch.float16, device="cuda")
+    flash_hacc.attention_into(out[..., :d].permute(1, 2, 0, 3), q, k, v, 0.2)
+    want = F.scaled_dot_product_attention(q, k, v, scale=0.2)
+    assert (out[..., :d].permute(1, 2, 0, 3).float() - want.float()).abs().max().item() < 5e-3
+    assert (out[..., d:] == 5).all()
+    with pytest.raises(ValueError, match="Expected fp16"):
+        flash_hacc.attention_into(out[..., : d - 4].permute(1, 2, 0, 3), q, k, v, 0.2)
+
+
 def _launched(
     monkeypatch: pytest.MonkeyPatch, *args: Any, every: bool = False, **kwargs: Any
 ) -> tuple[list[str], torch.Tensor]:

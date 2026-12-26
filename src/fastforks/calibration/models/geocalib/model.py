@@ -20,6 +20,7 @@ replay from one CUDA graph per input shape.
 
 from __future__ import annotations
 
+import functools
 import sys
 from typing import TYPE_CHECKING, Any
 
@@ -32,7 +33,7 @@ from fastforks._core.patch import override
 from fastforks._core.runner import host
 from fastforks._core.upload import device_tensor
 from fastforks.calibration._runner import Forward, Runner
-from fastforks.kernels import cudnn_hacc, pinhole_fit
+from fastforks.kernels import cudnn_hacc, cv_resample, pinhole_fit
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
 
@@ -43,12 +44,32 @@ from .net.gravity import Gravity
 from .params import Params
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from fastforks.calibration._runner import Context
 
     from .net.camera import BaseCamera
     from .net.lm_optimizer import LMOptimizer
     from .net.modules import Hamburger
     from .net.perspective_fields import ImageGrid
+
+
+def _resized(image: torch.Tensor, h: int, w: int) -> torch.Tensor:
+    """Blur and resize in one product per axis: only the output's lines are computed, not a blurred full-size photo."""
+    (ih, iw), device = image.shape[-2:], image.device
+    return _axis(ih, h, device) @ (image.float() @ _axis(iw, w, device).T)  # width first: no copy of the photo
+
+
+@functools.lru_cache(maxsize=16)
+def _taps(n: int, target: int, device: torch.device) -> tuple[torch.Tensor, torch.Tensor]:
+    columns, weights = resize_taps(n, target)
+    return device_tensor(columns, device=device), device_tensor(weights, device=device)
+
+
+def _tapped(image: torch.Tensor, h: int, w: int) -> torch.Tensor:
+    """`_resized` by a kernel that reads only the taps."""
+    (ih, iw), device = image.shape[-2:], image.device
+    return cv_resample.tapped(image, _taps(ih, h, device), _taps(iw, w, device))
 
 
 def _axis(n: int, target: int, device: torch.device) -> torch.Tensor:
@@ -58,7 +79,9 @@ def _axis(n: int, target: int, device: torch.device) -> torch.Tensor:
     return m.scatter_(1, device_tensor(columns, device=device), device_tensor(weights, device=device))
 
 
-def preprocess(image: torch.Tensor, side: int, edge: int) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+def preprocess(
+    image: torch.Tensor, side: int, edge: int, resize: Callable[[torch.Tensor, int, int], torch.Tensor] = _resized
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     """Upstream `ImagePreprocessor({"resize": side, "edge_divisible_by": edge})` on `[B, 3, H, W]`.
 
     Returns:
@@ -67,8 +90,7 @@ def preprocess(image: torch.Tensor, side: int, edge: int) -> tuple[torch.Tensor,
     h, w = image.shape[-2:]
     aspect = w / h
     nh, nw = (side, int(side * aspect)) if aspect >= 1 else (int(side / aspect), side)
-    # blur and resize in one product per axis: only the output's lines are computed, not a blurred full-size photo
-    x = _axis(h, nh, image.device) @ (image.float() @ _axis(w, nw, image.device).T)  # width first: no copy of the photo
+    x = resize(image, nh, nw)
     pw, ph = (nw // edge) * edge - nw, (nh // edge) * edge - nh  # fit_to_multiple(crop=True): pads <= 0
     left, top = pw // 2, ph // 2
     x = x[..., -top : nh + ph - top, -left : nw + pw - left]
@@ -117,6 +139,7 @@ class _GeoCalib(Runner):
     Params = Params
     batch = None
     net: GeoCalib
+    _resize = staticmethod(_resized)
 
     def _fields(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
         """Up / latitude fields and confidences of the network input `x`."""
@@ -126,7 +149,7 @@ class _GeoCalib(Runner):
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """Camera and gravity of `[B, 3, H, W]` RGB in `[0, 1]`."""
         p = self.ctx.params
-        return self._calibrate(*preprocess(image, p.resize, p.edge))
+        return self._calibrate(*preprocess(image, p.resize, p.edge, self._resize))
 
     def _calibrate(self, x: torch.Tensor, scales: torch.Tensor, crop: torch.Tensor) -> dict[str, torch.Tensor]:
         """Camera of the input image and gravity from the output of `preprocess`."""
@@ -188,12 +211,14 @@ class Kernels(Portable):
     """float16 network with fused convolutions, the LM fit in kernels; a CUDA graph per input shape."""
 
     module = Runner.module  # the fused GEMMs are not exportable
+    _resize = staticmethod(_tapped)
 
     def __init__(self, ctx: Context) -> None:
         """Build the fp16 network on our kernels, set up the graph cache."""
         super().__init__(ctx)  # the card's kernels dtype is float16
         cudnn_hacc.load(ctx.device)
         pinhole_fit.load(ctx.device)
+        cv_resample.load(ctx.device)
         fused_net.fuse(self.net, ctx.device)
         after = cudnn_hacc.capture_after()
         self.graphs = (

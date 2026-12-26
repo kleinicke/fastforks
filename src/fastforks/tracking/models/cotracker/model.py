@@ -141,32 +141,37 @@ class Core:
         self.k_pad = (-fc1.in_features) % 8 if half else 0  # 2401 -> 2408 (aligned fp16 rows)
         self.c1w = F.pad(fc1.weight.detach(), (0, self.k_pad)).to(self.dt)
         self.c1b, self.c2w, self.c2b = (t.detach().to(self.dt) for t in (fc1.bias, fc2.weight, fc2.bias))
-        self.in_pad = 0  # zero features appended to the update transformer's input (kernels: 1110 -> 1112)
         self.updateformer: Callable[[torch.Tensor], torch.Tensor] = net.updateformer
         self.temb: dict[int, torch.Tensor] = {}
 
-    def mlp(self, x: torch.Tensor) -> torch.Tensor:
-        """The correlation MLP (kernels: replaced per instance)."""
+    def mlp(self, x: torch.Tensor, out: torch.Tensor | None = None) -> torch.Tensor:
+        """The correlation MLP (kernels: replaced per instance, and written into `out`)."""
+        del out
         return F.linear(F.gelu(F.linear(x, self.c1w, self.c1b)), self.c2w, self.c2b)
 
     def time_embed(self, s: int) -> torch.Tensor:
-        """Upstream `interpolate_time_embed` for `s` frames, `[s, 1110 + in_pad]` in the compute dtype (cached)."""
+        """Upstream `interpolate_time_embed` for `s` frames, `[s, 1110]` in the compute dtype (cached)."""
         found = self.temb.get(s)
         if found is None:
             te = cast("torch.Tensor", self.net.time_emb).float()
             if te.shape[1] != s:
                 te = F.interpolate(te.permute(0, 2, 1), size=s, mode="linear").permute(0, 2, 1)
-            found = F.pad(te[0], (0, self.in_pad)).to(self.dt)
+            found = te[0].to(self.dt)
             if type(found) is torch.Tensor:  # not a traced one (an MLX export's fake tensor)
                 self.temb[s] = found
         return found
 
+    def _scaled(self, video: torch.Tensor) -> torch.Tensor:
+        """`2 * video - 1`, the feature CNN's input."""
+        x = (video * 2 - 1).to(self.dt)
+        return x.contiguous(memory_format=torch.channels_last) if self.dt == torch.float16 else x
+
     def encode(self, video: torch.Tensor) -> list[torch.Tensor]:
         """Feature pyramid of `video` `[t, 3, 384, 512]` in `[0, 1]`: per level `[t, h, w, 128]` (compute dtype)."""
-        x = (video * 2 - 1).to(self.dt)
-        if self.dt == torch.float16:
-            x = x.contiguous(memory_format=torch.channels_last)
-        fm = self.net.fnet(x)
+        return self._pyramid(self.net.fnet(self._scaled(video)))
+
+    def _pyramid(self, fm: torch.Tensor) -> list[torch.Tensor]:
+        """The normalized features `fm` `[t, 128, h, w]` and their halvings, `[t, h, w, 128]` (compute dtype)."""
         fm = fm / torch.linalg.vector_norm(fm, dim=1, keepdim=True, dtype=torch.float32).clamp_min(1e-6)  # float32
         levels = [fm]
         for _ in range(self.net.corr_levels - 1):
@@ -230,6 +235,23 @@ class Core:
         cw = torch.matmul(g.view(n, s * 64, -1), sup).view(n, s, 8, 8, rr)
         self._lerp(cw, fr, out=buf[:, : rr * rr].view(n, s, 7, 7, rr))
 
+    def _time_term(self, s: int, n: int) -> torch.Tensor:  # noqa: ARG002 - the kernels' is per point
+        """What `_update` adds for `s` frames of `n` points."""
+        return self.time_embed(s)
+
+    def _update(
+        self,
+        levels: list[torch.Tensor],
+        sup: list[torch.Tensor],
+        cn: torch.Tensor,
+        state: tuple[torch.Tensor, ...],
+        temb: torch.Tensor,
+    ) -> torch.Tensor:
+        """The transformer's update `[N, S, 4]` of the points `cn`; `state`: visibility, confidence, encoded motion."""
+        vis, conf, pe = (t.to(self.dt) for t in state)
+        x = torch.cat([vis, conf, self._correlation(levels, sup, cn), pe], -1) + temb
+        return self.updateformer(x[None])[0]
+
     def refine(  # noqa: PLR0913 - the window state (levels, support, coords, vis, conf)
         self,
         levels: list[torch.Tensor],
@@ -244,18 +266,13 @@ class Core:
         s = coords.shape[0]
         net = self.net
         scale = _pair(net.model_resolution[1], net.model_resolution[0], coords.device) / net.stride
-        temb = self.time_embed(s)
+        temb = self._time_term(s, coords.shape[1])
         for _ in range(iters):
             cn = coords.transpose(0, 1)  # [N, S, 2]
-            embs = self._correlation(levels, sup, cn)
             rel_f = F.pad(cn[:, :-1] - cn[:, 1:], (0, 0, 0, 1))
             rel_b = F.pad(cn[:, 1:] - cn[:, :-1], (0, 0, 1, 0))
             pe = posenc(torch.cat([rel_f, rel_b], -1) / scale.repeat(2), min_deg=0, max_deg=10)
-            parts = [vis.T[..., None].to(self.dt), conf.T[..., None].to(self.dt), embs, pe.to(self.dt)]
-            if self.in_pad:
-                parts.append(embs.new_zeros(*embs.shape[:2], self.in_pad))
-            x = torch.cat(parts, -1) + temb
-            delta = self.updateformer(x[None])[0].float()  # [N, S, 4]
+            delta = self._update(levels, sup, cn, (vis.T[..., None], conf.T[..., None], pe), temb).float()  # [N, S, 4]
             coords = coords + delta[..., :2].transpose(0, 1)
             vis = vis + delta[..., 2].T
             conf = conf + delta[..., 3].T
@@ -368,6 +385,57 @@ class _KernelCore(Core):
     """Gather only source windows and write interpolation results in the consuming layout."""
 
     correlation_rows = 8192  # bound the gathered windows and correlation MLP buffers on long clips
+    transformer: _Transformer
+
+    def _scaled(self, video: torch.Tensor) -> torch.Tensor:
+        """`2 * video - 1` in one pass; planar, as the first conv packs an image in one."""
+        return torch.add(video.new_full((1, 1, 1, 1), -1.0), video, alpha=2).half()
+
+    def _pyramid(self, fm: torch.Tensor) -> list[torch.Tensor]:
+        """`Core._pyramid` in fp16 (float32 norms and means): no float32 maps."""
+        levels = [fm / torch.linalg.vector_norm(fm, dim=1, keepdim=True, dtype=torch.float32).clamp_min(1e-6).half()]
+        for _ in range(self.net.corr_levels - 1):
+            levels.append(F.avg_pool2d(levels[-1], 2, stride=2))
+        return [f.permute(0, 2, 3, 1).contiguous() for f in levels]
+
+    def _time_term(self, s: int, n: int) -> torch.Tensor:
+        """The time embedding after the transformer's input projection, for every token."""
+        return self.transformer.project(self.time_embed(s)).expand(n, -1, -1).contiguous()
+
+    def _update(
+        self,
+        levels: list[torch.Tensor],
+        sup: list[torch.Tensor],
+        cn: torch.Tensor,
+        state: tuple[torch.Tensor, ...],
+        temb: torch.Tensor,
+    ) -> torch.Tensor:
+        """`Core._update` with every part written where the transformer reads it: `[correlations, state, zeros]`."""
+        n, s, _ = cn.shape
+        x = torch.empty(n, s, self.transformer.inputs, device=cn.device, dtype=self.dt)
+        at = self._correlations_into(x, levels, sup, cn)
+        for t in state:
+            x[..., at : at + t.shape[-1]] = t
+            at += t.shape[-1]
+        x[..., at:] = 0
+        return self.transformer(x, temb)
+
+    def _correlations_into(
+        self, x: torch.Tensor, levels: list[torch.Tensor], sup: list[torch.Tensor], cn: torch.Tensor
+    ) -> int:
+        """Write the levels' `_correlation` embeddings into the first columns of `x`; their number."""
+        n, s, _ = cn.shape
+        rr, c = (2 * self.r + 1) ** 4, self.c2w.shape[0]
+        frame = torch.arange(s, device=cn.device).expand(n, s)
+        step = max(1, self.correlation_rows // s)
+        for a in range(0, n, step):
+            b = min(n, a + step)
+            buf = torch.empty((b - a) * s, rr + self.k_pad, device=cn.device, dtype=self.dt)
+            buf[:, rr:] = 0
+            for i, f in enumerate(levels):
+                self._correlate(f, frame[a:b], cn[a:b] / 2**i, sup[i][a:b], buf)
+                self.mlp(buf, x[a:b, :, i * c : (i + 1) * c].view(len(buf), c))
+        return len(levels) * c
 
     def _window(self, feat: torch.Tensor, frame: torch.Tensor, c: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         fast = cotracker_window.window(feat, frame, c) if FAST_WINDOW else None
@@ -430,79 +498,91 @@ def _b(*layers: nn.Linear) -> torch.Tensor:
     return torch.cat([cast("torch.Tensor", m.bias).detach() for m in layers]).half()
 
 
-def _updateformer(uf: EfficientUpdateFormer, in_pad: int) -> Callable[[torch.Tensor], torch.Tensor]:  # noqa: PLR0915 - one closure per block type
+class _Transformer:
     """`EfficientUpdateFormer.forward` (inference: space attention on, no mask) on fused GEMMs in fp16.
 
-    One q/k/v GEMM per self-attention block, the residual adds and the GELU (tanh) in the GEMM epilogues, SDPA.
+    One q/k/v GEMM per self-attention block, the residual adds and the GELU (tanh) in the GEMM epilogues. The tokens
+    stay `[N, T, C]`, point tracks before virtual ones: the attentions over the frames and over the tracks read and
+    write them through views (`flash_hacc.attention_into`), and each branch ends in its part of the tokens.
     """
-    from fastforks._optimize.conv_ops import GELU_TANH, lin  # noqa: PLC0415 - loads the fvm_conv kernels (kernels mode only)
 
-    def mlp(m: nn.Module) -> tuple[torch.Tensor, ...]:
-        fc1, fc2 = cast("nn.Linear", m.fc1), cast("nn.Linear", m.fc2)
-        return _w4(fc1.weight), _b(fc1), _w4(fc2.weight), _b(fc2)
+    def __init__(self, uf: EfficientUpdateFormer, correlations: int) -> None:
+        """Repacked weights of `uf`, whose input has `correlations` columns after the visibility and confidence."""
+        from fastforks._optimize.conv_ops import GELU_TANH, lin  # noqa: PLC0415 - loads the fvm_conv kernels (kernels mode only)
 
-    def self_block(blk: AttnBlock) -> Callable[[torch.Tensor], torch.Tensor]:
-        a = cast("Attention", blk.attn)
-        wqkv, bqkv = _w4(torch.cat([a.to_q.weight, a.to_kv.weight])), _b(a.to_q, a.to_kv)
+        self.lin, self.gelu = lin, GELU_TANH
+        w, at = uf.input_transform.weight.detach(), 2 + correlations
+        w = torch.cat([w[:, 2:at], w[:, :2], w[:, at:]], 1)  # as `_KernelCore._update` writes them
+        self.order = correlations
+        self.wi, self.bi = _w4(w, -w.shape[1] % 8), _b(uf.input_transform)
+        self.inputs = self.wi.shape[1]
+        self.time = [self._block(cast("AttnBlock", b)) for b in uf.time_blocks]
+        self.v2p = [self._block(cast("CrossAttnBlock", b)) for b in uf.space_virtual2point_blocks]
+        self.virt = [self._block(cast("AttnBlock", b)) for b in uf.space_virtual_blocks]
+        self.p2v = [self._block(cast("CrossAttnBlock", b)) for b in uf.space_point2virtual_blocks]
+        self.virtual = uf.virual_tracks.detach().half()[0]  # [64, 1, C]
+        self.wh = torch.cat([uf.flow_head.weight, uf.vis_conf_head.weight]).detach().half()
+        self.bh = _b(uf.flow_head, uf.vis_conf_head)
+
+    def _block(self, blk: AttnBlock | CrossAttnBlock) -> Callable[..., torch.Tensor]:
+        """`fwd(x, ctx, out, space=)`: the block on tokens `x` `[N, T, C]`, over the tracks if `space`, else the frames.
+
+        `ctx`: the tokens a cross-attention reads; `out`: where the result goes.
+        """
+        from fastforks.kernels.flash_hacc import attention_into  # noqa: PLC0415 - kernels mode only
+        from fastforks.kernels.torch_ln import norm_rows  # noqa: PLC0415 - kernels mode only
+
+        lin, gelu, cross = self.lin, self.gelu, hasattr(blk, "cross_attn")
+        a = cast("Attention", blk.cross_attn if cross else blk.attn)
+        if cross:
+            qkv = [(_w4(a.to_q.weight), _b(a.to_q)), (_w4(a.to_kv.weight), _b(a.to_kv))]
+        else:
+            qkv = [(_w4(torch.cat([a.to_q.weight, a.to_kv.weight])), _b(a.to_q, a.to_kv))]
         wo, bo = _w4(a.to_out.weight), _b(a.to_out)
-        w1, b1, w2, b2 = mlp(blk.mlp)
-        heads, sc = int(a.heads), float(a.scale)
+        fc1, fc2 = cast("nn.Linear", blk.mlp.fc1), cast("nn.Linear", blk.mlp.fc2)
+        w1, b1, w2, b2 = _w4(fc1.weight), _b(fc1), _w4(fc2.weight), _b(fc2)
+        heads, scale = int(a.heads), float(a.scale)
+        norms = [(m.weight, m.bias, m.eps) for m in (blk.norm1, getattr(blk, "norm_context", None)) if m is not None]
+        eps = blk.norm2.eps
 
-        def fwd(x: torch.Tensor) -> torch.Tensor:
-            b, n, c = x.shape
-            q, k, v = lin(blk.norm1(x), wqkv, bqkv).view(b, n, 3, heads, c // heads).permute(2, 0, 3, 1, 4)
-            y = F.scaled_dot_product_attention(q, k, v, scale=sc).transpose(1, 2).reshape(b, n, c)
+        def fwd(
+            x: torch.Tensor, ctx: torch.Tensor | None = None, out: torch.Tensor | None = None, *, space: bool = False
+        ) -> torch.Tensor:
+            order = (1, 2, 0, 3) if space else (0, 2, 1, 3)
+            views = []
+            for t, norm, (w, b) in zip((x,) if ctx is None else (x, ctx), norms, qkv, strict=True):
+                y = lin(norm_rows(t, *norm), w, b)
+                views += [v.permute(order) for v in y.view(*t.shape[:2], -1, heads, a_dim).unbind(2)]
+            y = torch.empty_like(x)
+            attention_into(y.view(*x.shape[:2], heads, a_dim).permute(order), *views, scale)
+            del views
             x = lin(y, wo, bo, res=x)
-            return lin(lin(blk.norm2(x), w1, b1, act=GELU_TANH), w2, b2, res=x)
+            y = lin(norm_rows(x, None, None, eps), w1, b1, act=gelu)
+            return lin(y, w2, b2, res=x, out=None if out is None else out.flatten(0, 1)).view(x.shape)
 
+        a_dim = a.to_q.out_features // heads
         return fwd
 
-    def cross_block(blk: CrossAttnBlock) -> Callable[[torch.Tensor, torch.Tensor], torch.Tensor]:
-        a = blk.cross_attn
-        wq, bq, wkv, bkv = _w4(a.to_q.weight), _b(a.to_q), _w4(a.to_kv.weight), _b(a.to_kv)
-        wo, bo = _w4(a.to_out.weight), _b(a.to_out)
-        w1, b1, w2, b2 = mlp(blk.mlp)
-        heads, sc = int(a.heads), float(a.scale)
+    def project(self, temb: torch.Tensor) -> torch.Tensor:
+        """The input projection (no bias) of time embeddings `[T, C]` in upstream's column order."""
+        at = 2 + self.order
+        x = torch.cat([temb[:, 2:at], temb[:, :2], temb[:, at:]], 1).float()
+        return (x @ self.wi.view(self.wi.shape[:2])[:, : x.shape[1]].float().T).half()
 
-        def fwd(x: torch.Tensor, ctx: torch.Tensor) -> torch.Tensor:
-            b, n, c = x.shape
-            q = lin(blk.norm1(x), wq, bq).view(b, n, heads, c // heads).transpose(1, 2)
-            kv = lin(blk.norm_context(ctx), wkv, bkv).view(b, ctx.shape[1], 2, heads, c // heads)
-            k, v = kv.permute(2, 0, 3, 1, 4)
-            y = F.scaled_dot_product_attention(q, k, v, scale=sc).transpose(1, 2).reshape(b, n, c)
-            x = lin(y, wo, bo, res=x)
-            return lin(lin(blk.norm2(x), w1, b1, act=GELU_TANH), w2, b2, res=x)
-
-        return fwd
-
-    wi, bi = _w4(uf.input_transform.weight, in_pad), _b(uf.input_transform)
-    time = [self_block(cast("AttnBlock", b)) for b in uf.time_blocks]
-    v2p = [cross_block(cast("CrossAttnBlock", b)) for b in uf.space_virtual2point_blocks]
-    virt = [self_block(cast("AttnBlock", b)) for b in uf.space_virtual_blocks]
-    p2v = [cross_block(cast("CrossAttnBlock", b)) for b in uf.space_point2virtual_blocks]
-    every = len(time) // len(virt)
-    vt0, nv = uf.virual_tracks.detach().half(), uf.num_virtual_tracks
-    wh = torch.cat([uf.flow_head.weight, uf.vis_conf_head.weight]).detach().half()
-    bh = _b(uf.flow_head, uf.vis_conf_head)
-
-    def forward(x: torch.Tensor) -> torch.Tensor:
-        b, _, t, _ = x.shape
-        tokens = lin(x, wi, bi)
-        tokens = torch.cat([tokens, vt0.expand(b, -1, t, -1)], dim=1)
-        n = tokens.shape[1]
-        j = 0
-        for i, blk in enumerate(time):
-            tokens = blk(tokens.reshape(b * n, t, -1)).view(b, n, t, -1)
+    def __call__(self, x: torch.Tensor, temb: torch.Tensor) -> torch.Tensor:
+        """The update `[N, T, 4]` of the points with input `x` `[N, T, inputs]`; `temb`: their projected time terms."""
+        n, t, _ = x.shape
+        tokens = torch.empty(n + len(self.virtual), t, self.wi.shape[0], device=x.device, dtype=x.dtype)
+        self.lin(x, self.wi, self.bi, res=temb, out=tokens[:n].flatten(0, 1))
+        tokens[n:] = self.virtual
+        every = len(self.time) // len(self.virt)
+        for i, blk in enumerate(self.time):
+            tokens = blk(tokens)
             if i % every == 0:
-                st = tokens.permute(0, 2, 1, 3).reshape(b * t, n, -1)
-                pt, vt = st[:, : n - nv], st[:, n - nv :]
-                vt = virt[j](v2p[j](vt, pt))
-                pt = p2v[j](pt, vt)
-                tokens = torch.cat([pt, vt], dim=1).view(b, t, n, -1).permute(0, 2, 1, 3)
-                j += 1
-        return F.linear(tokens[:, : n - nv], wh, bh)
-
-    return forward
+                pt, vt, j = tokens[:n], tokens[n:], i // every
+                self.virt[j](self.v2p[j](vt, pt, space=True), out=vt, space=True)
+                self.p2v[j](pt, vt, pt, space=True)
+        return F.linear(tokens[:n], self.wh, self.bh)
 
 
 class Kernels(Portable):
@@ -519,16 +599,15 @@ class Kernels(Portable):
         core = self.core
         route_convs(core.net.fnet.modules(), exact=True)  # the features are matched
         core.net.fnet.forward = _resnet.stages(core.net.fnet, core.net.fnet.stride)  # ty: ignore[invalid-assignment]  # per-instance override
-        core.in_pad = (-core.net.input_dim) % 8  # 1110 -> 1112
-        core.temb.clear()
-        core.updateformer = _updateformer(core.net.updateformer, core.in_pad)
+        core = cast("_KernelCore", core)
+        core.transformer = _Transformer(core.net.updateformer, core.net.corr_levels * core.c2w.shape[0])
         for p in core.net.updateformer.parameters():  # the closures hold the fp16 filters: no 2nd copy
             if p.ndim > 1:  # the LayerNorms (1-D) are still read from the module at call time
                 p.data = p.data.new_empty(0)
         w1, w2, b1, b2 = _w4(core.c1w), _w4(core.c2w), core.c1b, core.c2b
 
-        def mlp(x: torch.Tensor) -> torch.Tensor:
-            return lin(lin(x, w1, b1, act=GELU), w2, b2)
+        def mlp(x: torch.Tensor, out: torch.Tensor | None = None) -> torch.Tensor:
+            return lin(lin(x, w1, b1, act=GELU), w2, b2, out=out)
 
         core.mlp = mlp  # ty: ignore[invalid-assignment]  # per-instance override
 
