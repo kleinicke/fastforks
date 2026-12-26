@@ -119,6 +119,7 @@
   216 -> 184 ms and base 849 -> 716 ms, each with 6 to 14 % less memory; the depths of DepthSplat and MVSplat are closer to the float32 network.
 - RealPLKSR is 20 % faster in `kernels` mode, HITNet and RIFE 7 % (RIFE with 50 MB less at 1080p), BiRefNet 4 %, BEN2, Grounding
   DINO and CREStereo 2 to 3 %, InSPyReNet and WAFT 2 %.
+- Docs: accuracy of the face, hand and foot points of DWPose and RTMW on COCO-WholeBody; what fewer `iters` cost MonSter, MonSter++ and DEFOM-Stereo.
 - Fixed: cameras and other inputs given as an expanded CPU tensor (`K.expand(8, 3, 3)`) raised a RuntimeError on CUDA.
 - LoopMap in `kernels` mode samples its global attention in scenes of more than about 80 views, as its authors' newer
   code does: 185 views of 336x512 with four passes take 26 instead of 78 s on an RTX 5060 Ti, with equally accurate poses.
