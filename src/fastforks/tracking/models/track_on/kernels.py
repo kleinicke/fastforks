@@ -10,7 +10,6 @@ deformable attention samples and weights in one pass (`msda.sample`). The full-r
 from __future__ import annotations
 
 import functools
-import itertools
 from typing import TYPE_CHECKING, cast
 
 import torch
@@ -21,17 +20,20 @@ from fastforks._core import kernels
 from fastforks._core.errors import BackendUnavailableError, InputError
 from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
-from fastforks._optimize.conv_ops import RELU, linear
-from fastforks.kernels import cudnn_hacc, dpt_fused, msda, vit_gemm
+from fastforks._optimize.conv_ops import RELU, Deconv, FusedConv, conv_fused, linear
+from fastforks.kernels import cudnn_hacc, dpt_fused, frame_attn, msda, sam3_fpn, vit_gemm
 from fastforks.kernels.fastbb import load as load_kernels
 from fastforks.kernels.flash_hacc import Flash64
+from fastforks.shared.bn_fold import bn_scale_shift
 from fastforks.shared.depth_anything_v2.fast_vit import HEAD_DIM, _flash
 
 from .net.dinov3 import rope_table
-from .net.track_on import MSDA, D, DMSMHABlock, Extractor, Frame, Injector, MHABlock, SimpleFPN
+from .net.track_on import MSDA, TOPK, D, DMSMHABlock, Extractor, Frame, Injector, MHABlock, SimpleFPN
 
 if TYPE_CHECKING:
-    from .net.track_on import Shapes, TrackOn2
+    from collections.abc import Iterator
+
+    from .net.track_on import Backbone, Shapes, TrackOn2
 
 _INT32 = 2**31 - 1  # fixed: `rope_qk_h` indexes in int32
 
@@ -90,48 +92,101 @@ def install(net: TrackOn2) -> None:
     enc.vit_block = vit_block  # per-instance override
     enc.vit_rope = vit_rope  # ty: ignore[invalid-assignment]  # per-instance override
     _install_decoder(net)
+    _install_tail(net)
 
 
 def install_convs(net: TrackOn2) -> None:
-    """After `half_weights`: the convs on `cudnn_hacc`, the GroupNorms in fp16, their ReLUs in place.
-
-    PyTorch's fp16 GroupNorm keeps float32 statistics and affine and rounds its output once, where autocast ran it in
-    float32 and the next conv rounded its input; gamma / beta are stored in fp16 like the conv weights. The FPN's
-    float32 input sum goes straight to fp16 (`_fpn_forward`).
-    """
+    """After `half_weights`: the convs on `cudnn_hacc`, the FPN in fp16 (its GroupNorms' statistics in float32)."""
     cudnn_hacc.load(next(net.parameters()).device)
     if cudnn_hacc.route_convs(net.modules()) == 0:
         msg = "Track-On kernels: no conv routed through cudnn_hacc"
         raise RuntimeError(msg)
-    for mod in net.modules():
-        if isinstance(mod, nn.GroupNorm):
-            mod.half()
-            override(mod, _group_norm)
-        elif isinstance(mod, nn.Sequential):
-            for a, b in itertools.pairwise(mod):
-                if isinstance(a, nn.GroupNorm) and isinstance(b, nn.ReLU):
-                    b.inplace = True  # on the GroupNorm's own output
+    net.fpn.half()
     override(net.fpn, _fpn_forward)
 
 
 def _fpn_forward(
     self: SimpleFPN, f4: torch.Tensor, f8: torch.Tensor, f16: torch.Tensor, f32: torch.Tensor
 ) -> torch.Tensor:
-    """`SimpleFPN.forward` with the float32 `f4 + up(lat)` written straight into the fp16 map its conv reads.
+    """`SimpleFPN.forward` on fp16 channels-last maps, each upsampled map added in one pass."""
+    lat = _conv_norm(self.lateral32, f32)
+    lat = sam3_fpn.nearest_add(lat, _conv_norm(self.lateral16, f16))
+    lat = sam3_fpn.nearest_add(lat, _conv_norm(self.lateral8, f8))
+    lat = sam3_fpn.nearest_add(lat, f4)
+    return self.output[3](_conv_norm(self.output, lat))
 
-    Same bits as the conv's cast of the float32 sum, without the `[8, 256, 96, 128]` float32 intermediate (96 MB).
-    """
-    lat = self.lateral32(f32)
-    lat = self.lateral16(f16) + F.interpolate(lat, size=f16.shape[-2:], mode="nearest")
-    lat = self.lateral8(f8) + F.interpolate(lat, size=f8.shape[-2:], mode="nearest")
-    x = torch.empty(f4.shape, dtype=torch.float16, device=f4.device, memory_format=torch.channels_last)
-    torch.add(f4, F.interpolate(lat, size=f4.shape[-2:], mode="nearest"), out=x)
-    return self.output(x)
+
+def _conv_norm(layers: nn.Sequential, x: torch.Tensor) -> torch.Tensor:
+    """The conv, GroupNorm and ReLU `layers` begin with: the last two on the conv's own channels-last map."""
+    norm = cast("nn.GroupNorm", layers[1])
+    y = layers[0](x)
+    scale, shift = frame_attn.group_norm_affine(
+        y.permute(0, 2, 3, 1), norm.num_groups, norm.weight, norm.bias, norm.eps
+    )
+    return sam3_fpn.affine_relu_(y, scale.half(), shift.half())
+
+
+def _install_tail(net: TrackOn2) -> None:
+    """The adapter's last maps -> the levels: its BatchNorms in the projections, the 1/4 map's sum in the deconv."""
+    backbone, enc = net.backbone, net.backbone.vit_encoder
+    heads, pos = [], backbone.pos_embedding.detach().float()
+    for i, (norm, proj) in enumerate(
+        zip((enc.norm1, enc.norm2, enc.norm3, enc.norm4), backbone.projections, strict=True)
+    ):
+        layer = cast("nn.Linear", cast("nn.Sequential", proj)[0])
+        scale, shift = bn_scale_shift(
+            norm.weight,
+            norm.bias,
+            cast("torch.Tensor", norm.running_mean),
+            cast("torch.Tensor", norm.running_var),
+            norm.eps,
+        )
+        weight, bias = layer.weight.float(), layer.bias.float()
+        at = pos if i == 0 else F.interpolate(pos, scale_factor=0.5**i, mode="bilinear", align_corners=False)
+        heads.append(
+            ((weight * scale).half(), (bias + weight @ shift).half(), at.half().permute(0, 2, 3, 1).contiguous())
+        )
+    up = Deconv(enc.up.weight.detach().half(), (0, 0), (2, 2))
+    bias = cast("torch.Tensor", enc.up.bias) + cast("torch.Tensor", enc.spm.fc1.bias)
+    backbone.__dict__["_tail"] = up, FusedConv(enc.spm.fc1).w, bias.detach().half(), heads
+    enc.spm.fc1 = enc.up = nn.Identity()  # ty: ignore[invalid-assignment]  # the stem's map stays as it is
+    override(backbone, _backbone_forward)
 
 
 @torch.autocast("cuda", enabled=False)
-def _group_norm(self: nn.GroupNorm, x: torch.Tensor) -> torch.Tensor:
-    return F.group_norm(x.half(), self.num_groups, self.weight, self.bias, self.eps)
+def _backbone_forward(self: Backbone, video: torch.Tensor) -> list[torch.Tensor]:
+    """`Backbone.forward`: fp16 channels-last maps."""
+    up, skip, bias, heads = self.__dict__["_tail"]
+    with torch.autocast("cuda", torch.float16):
+        c, stem = self.vit_encoder.trunk((video - cast("torch.Tensor", self.mean)) / cast("torch.Tensor", self.std))
+    (n, _, dim), h, w = c.shape, video.shape[-2] // 8, video.shape[-1] // 8
+    sizes = [(h >> i, w >> i) for i in range(3)]
+    maps = [
+        t.contiguous().view(n, *size, dim) for t, size in zip(c.split([a * b for a, b in sizes], 1), sizes, strict=True)
+    ]
+    del c
+    fine = conv_fused(stem.half(), skip, None, None, (0, 0), (1, 1), 0)
+    fine = up(maps[0].permute(0, 3, 1, 2), bias, fine)
+    del stem
+    out = []
+    for weight, shift, pos in heads:
+        x = fine.permute(0, 2, 3, 1) if not out else maps[len(out) - 1]
+        out.append(linear(x, weight, shift).add_(pos).permute(0, 3, 1, 2))
+    return out
+
+
+def iter_features(net: TrackOn2, video: torch.Tensor) -> Iterator[Frame]:
+    """`TrackOn2.iter_features` in fp16, without the normalised levels (`_correlation`)."""
+    if tuple(video.shape[-2:]) != net.size:
+        video = F.interpolate(video, net.size, mode="bilinear", align_corners=False)
+    maps = net.backbone(video)
+    fused = net.fpn(*maps).flatten(2).transpose(1, 2)
+    levels = [m.flatten(2).transpose(1, 2) for m in maps]
+    del maps
+    for b in range(len(fused)):
+        value = torch.cat([level[b : b + 1] for level in levels], 1)
+        yield Frame(list(value.split([level.shape[1] for level in levels], 1)), value, [], fused[b : b + 1])
+        del value
 
 
 def _install_decoder(net: TrackOn2) -> None:
@@ -144,6 +199,9 @@ def _install_decoder(net: TrackOn2) -> None:
         if isinstance(mod, MHABlock):
             override(mod.half(), _mha_forward)
         elif isinstance(mod, DMSMHABlock):
+            # norm1(2 q + attention) = norm1(q + attention / 2), whose variance is a quarter
+            proj, mod.norm1.eps = mod.mha.output_proj, mod.norm1.eps / 4
+            proj.weight.data, proj.bias.data = proj.weight.float() / 2, proj.bias.float() / 2
             override(mod.half(), _dmsmha_forward)
         elif isinstance(mod, Injector):  # gamma in the projection
             proj, gamma = mod.attn.output_proj, mod.gamma.float()
@@ -151,7 +209,11 @@ def _install_decoder(net: TrackOn2) -> None:
             override(mod.half(), _injector_forward)
         elif isinstance(mod, Extractor):
             override(mod.half(), _extractor_forward)
+    layer = net.reranking_head.fusion_layer
+    layer.__dict__["_parts"] = [w.contiguous() for w in layer.weight.detach().half().chunk(2, 1)]
+    layer.half()
     override(net, _correlation, "correlation")
+    override(net, _rerank, "rerank")
     last = net.memory_attention[-1]
     override(last, _newest_row_forward)
 
@@ -166,14 +228,28 @@ def _correlation(self: TrackOn2, q: torch.Tensor, frame: Frame) -> torch.Tensor:
     mixed = frame.correlation_map
     if mixed is None:
         weight = self.ms_corr_proj.weight.float().view(-1)
-        for i, (u, (h, w)) in enumerate(zip(frame.unit, self.shapes, strict=True)):
-            m = u.half().view(1, h, w, D)
-            if (h, w) != (self.hf, self.wf):
+        for i, (u, (h, w)) in enumerate(zip(frame.levels, self.shapes, strict=True)):
+            norm = torch.linalg.vector_norm(u, dim=-1, keepdim=True, dtype=torch.float32).clamp_min_(1e-12)
+            m = torch.mul(u, weight[i] / norm, out=torch.empty_like(u)).view(1, h, w, D)
+            if i:
                 m = dpt_fused.load(u.device).bilinear(m, (self.hf, self.wf), align_corners=False)
-            mixed = m * weight[i] if mixed is None else mixed.addcmul_(m, weight[i])
+            mixed = m if mixed is None else mixed.add_(m)
         # Both query projections in the current step use these same frame features.
         mixed = frame.correlation_map = cast("torch.Tensor", mixed).view(-1, D)
     return linear(F.normalize(q.float(), dim=-1).half(), mixed)
+
+
+def _rerank(self: TrackOn2, q: torch.Tensor, frame: Frame, c1: torch.Tensor) -> torch.Tensor:
+    """`TrackOn2.rerank` with the fusion layer's two halves apart: a query's own part once, not for each candidate."""
+    n, rh = len(q), self.reranking_head
+    ref = self._norm(self.coords(c1.topk(TOPK, -1).indices)).view(1, n * TOPK, 1, 2)
+    qk = q[:, None].expand(n, TOPK, D).reshape(1, n * TOPK, D)
+    for blk in rh.local_decoder:
+        qk = blk(qk, frame.value, ref, self.shapes)
+    candidate, own = rh.fusion_layer.__dict__["_parts"]
+    qk = linear(qk, candidate).view(n, TOPK, D).add_(linear(q, own, rh.fusion_layer.bias)[:, None])
+    fused = rh.fusion(q[:, None], qk, qk)
+    return rh.final_projection_layer(torch.cat([fused, q[:, None]], -1)).view(n, D)
 
 
 def _add(layer: nn.Linear, x: torch.Tensor, res: torch.Tensor) -> torch.Tensor:
@@ -213,34 +289,32 @@ def _sample(self: MSDA, query: torch.Tensor, value: torch.Tensor, ref: torch.Ten
     """`MSDA.forward` before `output_proj` on the `msda.sample` kernel: bilinear samples and their sum in one pass.
 
     Same operations as `net.track_on.msda_sample` in fp16 (each sample rounded to fp16, times the fp16 weight, summed
-    over the points in float32, the levels added in fp16); the locations go in as fp16 `[0, 1]` coordinates where
+    over the points in float32, the levels added in fp16); the reference points and offsets go in as fp16 where
     upstream rounds `2 loc - 1`. No `[B h, dh, Q, P]` sample tensors.
     """
     b, q, _ = query.shape
     h, nl, p = self.heads, self.levels, self.points
     v = self.value_proj(value).view(b, value.shape[1], h, -1)
-    off = self.sampling_offsets(query).view(b, q, h, nl, p, 2).float()
-    w = self.attention_weights(query).view(b, q, h, nl * p).float().softmax(-1).view(b, q, h, nl, p)
-    levels, starts, norm = _levels(tuple(shapes), off.device)
-    loc = ref.float()[:, :, None, :, None, :] + off / norm[:, None, :]
-    return msda.sample(v, levels, shapes, starts, loc.half(), w.half(), None)
+    off = self.sampling_offsets(query).view(b, q, h, nl, p, 2)
+    w = self.attention_weights(query).view(b, q, h, nl * p).softmax(-1).view(b, q, h, nl, p)
+    levels, starts = _levels(tuple(shapes), off.device)
+    return msda.sample(v, levels, shapes, starts, off, w, None, ref.half().expand(b, q, nl, 2))
 
 
 @functools.lru_cache(maxsize=16)
 def _levels(shapes: tuple[tuple[int, int], ...], device: torch.device) -> tuple[torch.Tensor, ...]:
-    """`msda.sample`'s int64 `[L, 2]` shapes and `[L]` level starts, and the float32 `(w, h)` location scale."""
+    """`msda.sample`'s int64 `[L, 2]` shapes and `[L]` level starts."""
     starts = [sum(hl * wl for hl, wl in shapes[:i]) for i in range(len(shapes))]
     return (
         device_tensor(shapes, dtype=torch.int64, device=device),
         device_tensor(starts, dtype=torch.int64, device=device),
-        device_tensor([(wl, hl) for hl, wl in shapes], dtype=torch.float32, device=device),
     )
 
 
 def _memory_block(
     block: MHABlock, x: torch.Tensor, values: torch.Tensor, valid: torch.Tensor, *, newest: bool
 ) -> torch.Tensor:
-    """Project only live slots. Keep key positions fixed in SDPA to preserve its reduction order."""
+    """`MHABlock.forward(x, x, values)`, with `newest` for the last row only."""
     mha = block.mha
     w, b = mha.in_proj_weight, mha.in_proj_bias
     if newest:
@@ -251,10 +325,7 @@ def _memory_block(
         residual = x
         query, key = linear(x, w[: 2 * D], b[: 2 * D]).chunk(2, -1)
     value = linear(values, w[2 * D :], b[2 * D :])
-    padding = (0, 0, valid.shape[-1] - x.shape[1], 0)
-    q, k, v = (
-        t.unflatten(-1, (mha.heads, -1)).transpose(1, 2) for t in (query, F.pad(key, padding), F.pad(value, padding))
-    )
+    q, k, v = (t.unflatten(-1, (mha.heads, -1)).transpose(1, 2) for t in (query, key, value))
     out = F.scaled_dot_product_attention(q, k, v, attn_mask=valid)
     return _mlp(block, block.norm1(_add(mha.out_proj, out.transpose(1, 2).flatten(2), residual)))
 
@@ -263,24 +334,20 @@ def compact_step(
     net: TrackOn2, q_init: torch.Tensor, mask: torch.Tensor, memory: torch.Tensor, frame: Frame
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     """TrackOn2.step while the history fills. Late queries keep their individual missing-slot masks."""
-    live = memory.shape[1]
-    pad = net.t_embedding.shape[1] - live - 1
-    valid = F.pad(~mask, (pad, 1), value=False)
-    valid[:, -1] = True
+    time = net.t_embedding[:, -memory.shape[1] - 1 :]
+    valid = F.pad(~mask, (0, 1), value=True)[:, None, None]
     q = q_init[None]
-    history = memory
+    rows = None
     for fa, qa, ma in zip(net.feature_attention, net.query_attention, net.memory_attention, strict=True):
         q = fa(q, frame.fused, frame.fused)
         q = qa(q, q, q)
-        values = torch.cat((history[:, :live], q.transpose(0, 1)), 1)
-        history = _memory_block(
-            cast("MHABlock", ma),
-            values + net.t_embedding[:, pad:],
-            values,
-            valid[:, None, None],
-            newest=ma is net.memory_attention[-1],
-        )
-        q = history[:, -1][None]
+        if rows is None:
+            rows = torch.cat((memory, q.transpose(0, 1)), 1)
+        else:  # the last layer's own output
+            rows[:, -1] = q[0]
+        newest = ma is net.memory_attention[-1]
+        rows = _memory_block(cast("MHABlock", ma), rows + time, rows, valid, newest=newest)
+        q = rows[:, -1][None]
     q = net.projection1(q[0])
     q = net.projection2(net.rerank(q, frame, net.correlation(q, frame)))
     patch = net.coords(net.correlation(q, frame).argmax(-1))
@@ -302,4 +369,4 @@ def _newest_row_forward(
 def _dmsmha_forward(
     self: DMSMHABlock, q: torch.Tensor, value: torch.Tensor, ref: torch.Tensor, shapes: Shapes
 ) -> torch.Tensor:
-    return _mlp(self, self.norm1(_add(self.mha.output_proj, _sample(self.mha, q, value, ref, shapes), q + q)))
+    return _mlp(self, self.norm1(_add(self.mha.output_proj, _sample(self.mha, q, value, ref, shapes), q)))

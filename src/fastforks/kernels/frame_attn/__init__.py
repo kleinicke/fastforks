@@ -122,8 +122,10 @@ def geglu(u: torch.Tensor) -> torch.Tensor:
     return out
 
 
-def group_norm(x: torch.Tensor, groups: int, weight: torch.Tensor, bias: torch.Tensor, eps: float) -> torch.Tensor:
-    """GroupNorm of the contiguous NHWC fp16 `x` `[N, ..., C]` (each of the N images normalised over its positions)."""
+def group_norm_affine(
+    x: torch.Tensor, groups: int, weight: torch.Tensor, bias: torch.Tensor, eps: float
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """The float32 `[N, C]` scale and shift that `group_norm` applies to each image's channels."""
     n, c = x.shape[0], x.shape[-1]
     p = x.numel() // (n * c)
     if c % 8 or c % groups or c > 2048 or not x.is_contiguous() or not _rows(x, c):  # noqa: PLR2004
@@ -145,6 +147,14 @@ def group_norm(x: torch.Tensor, groups: int, weight: torch.Tensor, bias: torch.T
             "fa_gn_final", (n, 1, 1), (max(32, -(-groups // 32) * 32), 1, 1),
             part, s, groups, c, cnt, eps, mean, weight, bias, a, b, stage,
         )  # fmt: skip
+    return a, b
+
+
+def group_norm(x: torch.Tensor, groups: int, weight: torch.Tensor, bias: torch.Tensor, eps: float) -> torch.Tensor:
+    """GroupNorm of the contiguous NHWC fp16 `x` `[N, ..., C]` (each of the N images normalised over its positions)."""
+    a, b = group_norm_affine(x, groups, weight, bias, eps)
+    c = x.shape[-1]
+    p, k = x.numel() // (x.shape[0] * c), load(x.device)
     y = torch.empty_like(x)
     total = x.numel() // 8
     k.launch("fa_gn_apply", (-(-total // 256), 1, 1), (256, 1, 1), x, y, a, b, p, c, total)

@@ -325,9 +325,9 @@ class ViTAdapter(nn.Module):
         """The padded RoPE tables of an `h x w` patch grid (float32: applied in place to the q / k)."""
         return self.dinov3.rope(h, w, torch.float32, x.device)
 
-    def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-        """Normalised `[B, 3, H, W]` (H, W multiples of 32) -> BatchNormed maps at 1/4, 1/8, 1/16, 1/32."""
-        b, _, hh, ww = x.shape
+    def trunk(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """Normalised `[B, 3, H, W]` (H, W multiples of 32) -> the adapter tokens at 1/8, 1/16, 1/32, the 1/4 map."""
+        _, _, hh, ww = x.shape
         hv, wv = int(hh * self.vit_scale) // PATCH * PATCH, int(ww * self.vit_scale) // PATCH * PATCH
         x_vit = F.interpolate(x, (hv, wv), mode="bilinear", align_corners=False)
         gh, gw = hv // PATCH, wv // PATCH
@@ -351,6 +351,12 @@ class ViTAdapter(nn.Module):
             c = it.extractor(c, ref2, xp, [(gh, gw)], ha, wa)
             for e in it.extra_extractors or ():
                 c = e(c, ref2, xp, [(gh, gw)], ha, wa)
+        return c, c1
+
+    def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Normalised `[B, 3, H, W]` (H, W multiples of 32) -> BatchNormed maps at 1/4, 1/8, 1/16, 1/32."""
+        b, ha, wa = x.shape[0], x.shape[-2] // 16, x.shape[-1] // 16
+        c, c1 = self.trunk(x)
         n2, n3 = 4 * ha * wa, ha * wa
         ch = c.shape[-1]
         m2 = c[:, :n2].transpose(1, 2).reshape(b, ch, 2 * ha, 2 * wa)
@@ -477,8 +483,8 @@ class TrackOn2(nn.Module):
         """Per-frame features of `[B, 3, H, W]` in `[0, 1]` (resized to the network size, bilinear)."""
         return list(self.iter_features(video))
 
-    def iter_features(self, video: torch.Tensor, value_dtype: torch.dtype | None = None) -> Iterator[Frame]:
-        """Yield each frame's decoder inputs after one batched backbone pass (`value` cast to `value_dtype`)."""
+    def iter_features(self, video: torch.Tensor) -> Iterator[Frame]:
+        """Yield each frame's decoder inputs after one batched backbone pass."""
         if tuple(video.shape[-2:]) != self.size:
             video = F.interpolate(video, self.size, mode="bilinear", align_corners=False)
         maps = self.backbone(video)
@@ -488,11 +494,7 @@ class TrackOn2(nn.Module):
         for b in range(video.shape[0]):
             lv = [lvl[b : b + 1] for lvl in levels]
             unit = [F.normalize(lvl[0].float(), dim=-1) for lvl in lv]
-            if value_dtype is None:
-                value = torch.cat(lv, 1)
-            else:  # fastforks: the cast each deformable block's projection made, once, in the cat
-                value = lv[0].new_empty((1, sum(level_sizes), lv[0].shape[-1]), dtype=value_dtype)
-                torch.cat(lv, 1, out=value)
+            value = torch.cat(lv, 1)
             yield Frame(list(value.split(level_sizes, dim=1)), value, unit, fused[b : b + 1])
             del lv, unit, value
 
