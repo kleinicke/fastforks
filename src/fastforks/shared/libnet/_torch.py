@@ -136,26 +136,14 @@ def torchvision() -> ModuleType:
 
 
 def _mapped_timm_implementation(ctx: Context, index: int = 0) -> str | None:
-    """Select the mapped loader for a verified resident timm checkpoint on CUDA."""
-    mode = getattr(ctx, "mode", None)
-    if mode != "kernels" and not (
-        mode == "portable"
-        and sys.platform == "linux"
-        and ctx.dtype == "float16"
-        and getattr(getattr(ctx, "card", None), "family", None) == "siglip2"
-        and ctx.variant.ref in {"siglip2-g16-256@1", "siglip2-g16-384@1"}
-    ):
-        return None
+    """The timm module of a large resident checkpoint whose tensors the network takes as they are (CUDA)."""
     if (
-        ctx.device.type != "cuda"
-        or (implementation := _MAPPED_TIMM.get(ctx.card.family)) is None
-        or ctx.user_weights is not None
-        or ctx.user_state is not None
+        not ctx.assigns
         or (ctx.variant.weights[index].size or 0) < _MAPPED_WEIGHT_BYTES
         or getattr(ctx.params, "stream", False)
     ):
         return None
-    return implementation
+    return _MAPPED_TIMM.get(ctx.card.family)
 
 
 def _mapped_timm(
@@ -236,7 +224,7 @@ def _build_eager(ctx: Context, index: int, **kwargs: Any) -> torch.nn.Module:  #
     p = ctx.params
     if p.library == "timm":
         implementation = _mapped_timm_implementation(ctx, index) if "num_classes" not in kwargs else None
-        if implementation is not None and ctx.mode == "portable" and ctx.variant.ref == "siglip2-g16-256@1":
+        if implementation is not None and ctx.mode == "portable":
             state = load_mapped_safetensors(ctx.weights()[index], prefetch_if_cold=True)
         else:
             state = ctx.state_dict(index, strip="")
@@ -309,17 +297,12 @@ class _LibRunner(Runner):
             family=self.family,
             fuse_convs=self.fuse_convs,
             cast_cpu_weights=ctx.mode == "kernels",
-            probe_batchnorm=self._probe_batchnorm(net),
             retain_original=False,
         )
         del net  # drop the pre-trace module before collecting cycles and releasing the CUDA cache
         if ctx.device.type == "cuda":  # the fp32 weights and the BatchNorm-fold probe stay cached otherwise
             gc.collect()  # fold / probe copies are reference cycles: free them before the cache is released
             torch.cuda.empty_cache()
-
-    def _probe_batchnorm(self, _net: torch.nn.Module, /) -> bool:
-        """Try hook-based BatchNorm folding before the FX passes."""
-        return True
 
     def network(self, ctx: Context) -> torch.nn.Module:
         """The upstream network with its weights (CPU, eval); families override this to wrap or adapt it."""

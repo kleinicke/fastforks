@@ -39,8 +39,6 @@ from .params import CONTEXT, MEAN, QUICK_GELU, STD, TEXT_CACHE, Params
 if TYPE_CHECKING:
     from fastforks.detection._runner import Context
 
-_DIRECT_CHECKPOINTS = frozenset(("owlv2-b16@1", "owlv2-l14@1"))
-
 
 def gaussian_resize(x: torch.Tensor, size: int) -> torch.Tensor:
     """`[B, 3, S, S]` float32 -> `[B, 3, size, size]`: the processor's anti-aliasing blur, then bilinear (no antialias).
@@ -91,13 +89,7 @@ class Portable(Runner):
         self.dt = ctx.torch_dtype
         vc = net.config.vision_config
         self.size, self.patch = vc.image_size, vc.patch_size
-        direct = (
-            ctx.device.type == "cuda"
-            and self.dt == torch.float16
-            and ctx.variant.ref in _DIRECT_CHECKPOINTS
-            and ctx.user_weights is None
-            and ctx.user_state is None
-        )
+        direct = self.dt == torch.float16 and ctx.assigns
         _place(net, ctx.device, self.dt, direct=direct)
         vis = net.owlv2.vision_model
         self.net = net

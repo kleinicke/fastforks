@@ -88,13 +88,7 @@ def _init(runner: Runner, vit: Any) -> None:  # noqa: ANN401 - DINOv2 module
 
 def _giant_weight_device(ctx: Context) -> torch.device | None:
     """The official resident CUDA ViT-g checkpoints can cast and transfer one tensor at a time."""
-    if (
-        ctx.device.type == "cuda"
-        and ctx.params.arch == "vitg"
-        and not ctx.params.stream
-        and ctx.user_weights is None
-        and ctx.user_state is None
-    ):
+    if ctx.assigns and ctx.params.arch == "vitg" and not ctx.params.stream:
         return ctx.device
     return None
 

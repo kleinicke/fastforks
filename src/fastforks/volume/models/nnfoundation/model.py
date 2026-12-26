@@ -284,13 +284,7 @@ class Portable(EncoderRunner):
         super().__init__(ctx)
         arch = ctx.params.arch
         # The published ViT weights use the encoder's native dtype and layout.
-        assign = (
-            arch == "vit"
-            and self.fused
-            and ctx.device.type == "cuda"
-            and ctx.user_weights is None
-            and ctx.user_state is None
-        )
+        assign = arch == "vit" and self.fused and ctx.assigns
         if ctx.params.stream and ctx.device.type != "cuda":
             msg = "stream=True requires CUDA for nnFoundation layer transfers"
             raise OptionsError(msg)

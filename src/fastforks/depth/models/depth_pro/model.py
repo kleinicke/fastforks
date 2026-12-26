@@ -18,7 +18,6 @@ The graph is reorganised where exact (same maths, different rounding):
 
 from __future__ import annotations
 
-import sys
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -39,14 +38,7 @@ _MIN_INV, _MAX_INV = 1e-4, 1e4  # fixed: upstream infer's inverse-depth clamp
 
 def _net(ctx: Context) -> DepthProNet:
     """The network on the CPU in the checkpoint's float16."""
-    if (
-        sys.platform == "linux"
-        and ctx.device.type == "cuda"
-        and ctx.mode in ("kernels", "portable")  # no float32 CPU copy (the Orin Nano's 8 GB ran out at load)
-        and ctx.variant.ref == "depth-pro@1"
-        and ctx.user_weights is None
-        and ctx.user_state is None
-    ):
+    if ctx.assigns:  # no float32 CPU copy (the Orin Nano's 8 GB ran out at load)
         with torch.device("meta"):
             net = DepthProNet()
         # The official checkpoint lacks only the three unused, zero-initialized DINOv2 mask tokens.

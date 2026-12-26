@@ -416,7 +416,6 @@ def optimize(  # noqa: C901, PLR0913 - the one entry point: argument checks, the
     family: str | None = None,
     fuse_convs: bool = True,
     cast_cpu_weights: bool = False,
-    probe_batchnorm: bool = True,
     retain_original: bool = True,
     user: bool = False,
 ) -> FastModel:
@@ -429,7 +428,6 @@ def optimize(  # noqa: C901, PLR0913 - the one entry point: argument checks, the
     `cast_cpu_weights`: upload trusted registry transformer weights directly in fp16 on CUDA.
     `retain_original`: keep the source module for user attribute lookups. Registry classifiers only need the
     rewritten network and can drop weights left behind by tracing or fusion.
-    `probe_batchnorm`: try hook-based folding before FX; the checked CoAtNet-0 path only needs FX folding.
     `user`: a network of the user's, not the registry's: on CUDA its float16 outputs are checked against float32, and it
     runs as a `load` model does (`calls.serve`).
     """
@@ -495,7 +493,6 @@ def optimize(  # noqa: C901, PLR0913 - the one entry point: argument checks, the
             half=fp16 and dev.type in {"cuda", "mps"},
             auto=auto,
             fuse_convs=fuse_convs,
-            probe_batchnorm=probe_batchnorm,
             retain_original=retain_original,
         )
 
@@ -511,7 +508,6 @@ def _optimize(  # noqa: C901, PLR0912, PLR0913, PLR0915, PLR0917 - one pass pipe
     half: bool,
     fuse_convs: bool = True,
     auto: bool = False,
-    probe_batchnorm: bool = True,
     retain_original: bool = True,
 ) -> FastModel:
     from . import blocks, fold, transformer  # noqa: PLC0415
@@ -528,7 +524,7 @@ def _optimize(  # noqa: C901, PLR0912, PLR0913, PLR0915, PLR0917 - one pass pipe
     }:  # before the FX trace: the bias becomes a constant instead of an MLP + gather per call
         report["relpos_cached"] = blocks.cache_relpos_bias(model)
     if conv_like:
-        net, rep = fold.fold_bn(model, probe=probe_batchnorm)
+        net, rep = fold.fold_bn(model)
         net.to(dev)  # timm's re-parameterization (TinyViT `ConvNorm.fuse`) builds its fused convs on the CPU
         report.update(rep)
         if report.get("relpos_cached") and net is not model:

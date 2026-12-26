@@ -130,6 +130,7 @@ def test_c_radio_matches_upstream(
     ctx = SimpleNamespace(
         params=params,
         mode="portable",
+        assigns=False,
         device=torch.device("cpu"),
         dtype="float32",
         variant=SimpleNamespace(ref="c-radio-tiny@1", io=SimpleNamespace(mean=mean, std=std)),
@@ -197,8 +198,7 @@ def test_streamed_vit_reuses_two_buffers_and_matches_resident(
         return runner(
             SimpleNamespace(
                 card=features.model_card("pe-core-b16-224"),
-                user_weights=None,
-                user_state=None,
+                assigns=False,
                 dtype="float16",
                 device=torch.device("cuda"),
                 torch_dtype=torch.float16,

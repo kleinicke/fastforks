@@ -82,7 +82,7 @@ def direct_capture(ctx: Context) -> bool:
     if sys.platform != "linux" or (platform.machine() != "x86_64" and ctx.variant.ref != "hrnet-w48-384@1"):
         return False
 
-    return ctx.user_weights is None and ctx.user_state is None and not getattr(ctx.params, "flip_test", False)
+    return ctx.official and not getattr(ctx.params, "flip_test", False)
 
 
 def in_buckets(forward: Callable[[torch.Tensor], torch.Tensor], crops: torch.Tensor) -> torch.Tensor:

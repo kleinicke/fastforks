@@ -3,14 +3,11 @@
 from __future__ import annotations
 
 import math
-import sys
-from contextlib import nullcontext
 from typing import TYPE_CHECKING
 
 import torch
 import torch.nn.functional as F
 
-from fastforks._core.checkpoint import load_strict
 from fastforks.kernels import cudnn_hacc
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
@@ -25,20 +22,6 @@ if TYPE_CHECKING:
 
 
 _UNUSED = ("feature_flow_attn.q_proj.", "feature_flow_attn.k_proj.", "upsample_mask_4x.", "disp_init.layer_norm1.")
-# M through XL saved at least 104 MiB of process VRAM during loading in the native CUDA measurements.
-_DIRECT_CHECKPOINTS = frozenset(("s2m2-m@1", "s2m2-l@1", "s2m2-xl@1"))
-
-
-def _direct_half_load(ctx: Context) -> bool:
-    return (
-        sys.platform == "linux"
-        and ctx.mode == "kernels"
-        and ctx.device.type == "cuda"
-        and ctx.dtype == "float16"
-        and ctx.variant.ref in _DIRECT_CHECKPOINTS
-        and ctx.user_weights is None
-        and ctx.user_state is None
-    )
 
 
 def _skeleton(ctx: Context) -> S2M2:
@@ -54,13 +37,12 @@ def _skeleton(ctx: Context) -> S2M2:
 
 
 def _net(ctx: Context) -> S2M2:
-    direct = _direct_half_load(ctx)
-    with torch.device("meta") if direct else nullcontext():
-        net = _skeleton(ctx)
     # Strict, unlike upstream's `my_load_state_dict` (which keeps the random init of a tensor whose shape differs and
     # ignores unknown keys), except for the tensors every released checkpoint carries but the network does not use.
-    load_strict(net, ctx.state_dict(key="state_dict"), f"{ctx.variant.ref} checkpoint", unused=_UNUSED, assign=direct)
-    if direct:
+    with ctx.checkpoint_build(unused=_UNUSED) as apply_state:
+        net = _skeleton(ctx)
+        apply_state(net, ctx.state_dict(key="state_dict"))
+    if ctx.mode == "kernels" and ctx.assigns:
         # Preparation derives the fp32 epilogue biases from these already-rounded fp16 tensors.
         return net.eval().to(  # ty: ignore[no-matching-overload] - PyTorch combines device, dtype and layout at runtime.
             device=ctx.device, dtype=torch.float16, memory_format=torch.channels_last
@@ -137,7 +119,7 @@ class Kernels(_S2M2Runner):
         from .kernels.inference import prepare_kernels  # noqa: PLC0415 - needs the kernel libraries
 
         self.net = _net(ctx)
-        prepare_kernels(self.net, share_qkv_weights=ctx.variant.ref == "s2m2-xl@1" and _direct_half_load(ctx))
+        prepare_kernels(self.net)
         self._graphs = SmallShapeGraphs(
             self._run,
             pixels=_GRAPH_PIXELS,

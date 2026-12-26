@@ -23,7 +23,6 @@ estimates the quantiles from a random sample of 100k pixels on larger maps, so i
 from __future__ import annotations
 
 import math
-import sys
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -110,16 +109,8 @@ class _Net(nn.Module):
 
 
 def _split_weights(ctx: Context) -> bool:
-    """Use independent file mappings for the verified resident CUDA kernels."""
-    return (
-        sys.platform == "linux"
-        and getattr(ctx, "mode", None) == "kernels"
-        and ctx.device.type == "cuda"
-        and ctx.variant.ref in {"da3-giant-1.1@1", "da3nested-giant-large-1.1@1"}
-        and not ctx.params.stream
-        and ctx.user_weights is None
-        and ctx.user_state is None
-    )
+    """Use independent file mappings for the resident CUDA kernels."""
+    return ctx.mode == "kernels" and ctx.assigns and not ctx.params.stream
 
 
 def _net(ctx: Context, device: torch.device | str | None = None) -> _Net:

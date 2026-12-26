@@ -12,14 +12,13 @@ depth to [1e-6, 1e3]) and resampled to the input size (bilinear, align_corners).
 from __future__ import annotations
 
 import sys
-from contextlib import nullcontext
 from typing import TYPE_CHECKING, cast
 
 import numpy as np
 import torch
 import torch.nn.functional as F
 
-from fastforks._core.checkpoint import latin1_encode, load_strict, numeric_scalar
+from fastforks._core.checkpoint import latin1_encode, numeric_scalar
 from fastforks._core.half import pure_half
 from fastforks._core.mlx_cast import keep_float32
 from fastforks._optimize.conv_ops import half_linears
@@ -31,7 +30,7 @@ from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.depth_anything_v2 import fold_layer_scale, sdpa_attention
 from fastforks.shared.depth_anything_v2.fused import FusedHead, FusedViT
 
-from .net import GRIDS, Any2FullNet, PromptBranch, _pool_matrix
+from .net import Any2FullNet, PromptBranch
 from .params import PATCH, Params, network_size
 
 if TYPE_CHECKING:
@@ -51,23 +50,9 @@ EXTRA: dict[tuple[str, str], object] = {  # the released files also pickle the e
 
 
 def _net(ctx: Context) -> Any2FullNet:
-    assign = (
-        ctx.device.type == "cuda"
-        and ctx.variant.ref == "any2full-l@1"
-        and ctx.user_weights is None
-        and ctx.user_state is None
-    )
-    with torch.device("meta") if assign else nullcontext():
+    with ctx.checkpoint_build() as apply_state:
         net = Any2FullNet(ctx.params.arch)
-    state = net.checkpoint_keys(ctx.state_dict(key="state_dict", extra=EXTRA))
-    if assign:
-        # The sparse-depth pooling matrices are deterministic, nonpersistent buffers.
-        with torch.device("cpu"):
-            for grid in GRIDS[1:]:
-                setattr(net.embed, f"pool{grid}", _pool_matrix(grid))
-        load_strict(net, state, f"{ctx.variant.ref} checkpoint", assign=True)
-    else:
-        net.load_state_dict(state)
+        apply_state(net, net.checkpoint_keys(ctx.state_dict(key="state_dict", extra=EXTRA)))
     return net.eval()
 
 

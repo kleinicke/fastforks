@@ -28,7 +28,6 @@ in float32 and its memory modules in the compute dtype.
 from __future__ import annotations
 
 import bisect
-import sys
 import threading
 from functools import partial
 from itertools import islice
@@ -119,15 +118,8 @@ def build() -> Sam3:
 
 
 def _mapped_detector(ctx: Context) -> bool:
-    """Consider independent checkpoint mappings only for the verified Linux CUDA detector."""
-    return (
-        sys.platform == "linux"
-        and ctx.device.type == "cuda"
-        and ctx.variant.ref == "sam3@1"
-        and not ctx.params.stream
-        and ctx.user_weights is None
-        and ctx.user_state is None
-    )
+    """Read the detector through independent file mappings (safetensors only: SAM 3.1 is a pickle)."""
+    return ctx.assigns and not ctx.params.stream and ctx.variant.weights[0].name.endswith(".safetensors")
 
 
 def _detector_state(path: Path, expected: set[str]) -> dict[str, torch.Tensor]:

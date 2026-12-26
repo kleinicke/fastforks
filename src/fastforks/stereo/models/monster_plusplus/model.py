@@ -3,13 +3,10 @@
 from __future__ import annotations
 
 import types
-from contextlib import nullcontext
 from typing import TYPE_CHECKING, cast
 
 import torch
 
-from fastforks._core.checkpoint import load_strict
-from fastforks._core.preprocess import IMAGENET_MEAN, IMAGENET_STD
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import TunablePairStage
 from fastforks.stereo._runner import Forward, IgevMetal, Runner
@@ -42,33 +39,19 @@ def _skeleton(ctx: Context) -> Monster:
 
 
 def _net(ctx: Context) -> Monster:
-    assign = (
-        ctx.device.type == "cuda"
-        and ctx.variant.ref == "monster-plusplus-mix-all@1"
-        and ctx.user_weights is None
-        and ctx.user_state is None
-    )
-    with torch.device("meta") if assign else nullcontext():
+    with ctx.checkpoint_build() as apply_state:
         net = Monster(_args(ctx))
-    state = ctx.state_dict(key="state_dict")
-    if assign:
-        # The vendored constructor keeps these tensors outside the checkpoint.
-        net.mean = torch.tensor(IMAGENET_MEAN, device="cpu")
-        net.std = torch.tensor(IMAGENET_STD, device="cpu")
-        load_strict(net, state, f"{ctx.variant.ref} checkpoint", assign=True)
-        if ctx.dtype == "float16":
-            # FastViT prepares its interpolation cache from the unrounded checkpoint table.
-            encoder = net.mono_encoder
-            position = encoder.pos_embed
-            encoder.register_parameter("pos_embed", None)
-            encoder.to(device=ctx.device, dtype=torch.float16)
-            encoder.register_parameter(
-                "pos_embed",
-                torch.nn.Parameter(position.to(ctx.device), requires_grad=position.requires_grad),
-            )
-    else:
-        net.load_state_dict(state)
-    del state
+        apply_state(net, ctx.state_dict(key="state_dict"))
+    if ctx.assigns and ctx.dtype == "float16":
+        # FastViT prepares its interpolation cache from the unrounded checkpoint table.
+        encoder = net.mono_encoder
+        position = encoder.pos_embed
+        encoder.register_parameter("pos_embed", None)
+        encoder.to(device=ctx.device, dtype=torch.float16)
+        encoder.register_parameter(
+            "pos_embed",
+            torch.nn.Parameter(position.to(ctx.device), requires_grad=position.requires_grad),
+        )
     return net.eval().to(ctx.device)
 
 

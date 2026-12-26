@@ -570,7 +570,7 @@ class Kernels(_Base):
 
         super().__init__(ctx)
         self.kern = load_kernels(ctx.device)
-        assign = ctx.user_weights is None and ctx.user_state is None
+        assign = ctx.official
         net = _net(ctx, assign=assign)
         l1, l2, l3 = linears(net.mlp)
         w1 = l1.weight.float()

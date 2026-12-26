@@ -12,6 +12,7 @@ import logging
 import sys
 import threading
 import warnings
+import weakref
 from collections import Counter
 from typing import TYPE_CHECKING, cast
 
@@ -281,16 +282,16 @@ def fold_bn_hooks(model: nn.Module, size: int = 64) -> int:  # noqa: C901, PLR09
     """
     if not any(isinstance(m, nn.BatchNorm2d) for m in model.modules()):
         return 0  # nothing to fold: no probe forward (a load-time cost, e.g. a network whose BN the card folded)
-    convs: dict[int, tuple[nn.Module, torch.Tensor]] = {}
+    convs: dict[int, tuple[nn.Module, weakref.ref[torch.Tensor]]] = {}  # weak: the outputs of all convs are large
     pairs: list[tuple[nn.Conv2d, nn.BatchNorm2d]] = []
     hooks = []
 
     def conv_hook(m: nn.Module, _inp: object, out: torch.Tensor) -> None:
-        convs[id(out)] = (m, out)
+        convs[id(out)] = (m, weakref.ref(out))
 
     def bn_hook(m: nn.Module, inp: tuple[torch.Tensor, ...], _out: object) -> None:
         c = convs.get(id(inp[0]))
-        if c is not None and c[1] is inp[0]:
+        if c is not None and c[1]() is inp[0]:
             pairs.append((c[0], m))  # ty: ignore[invalid-argument-type] - registered on Conv2d / BatchNorm2d only
 
     for m in model.modules():

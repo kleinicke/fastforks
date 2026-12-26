@@ -101,8 +101,8 @@ def _fuse_layers(model: BridgeDepth) -> None:
 
 
 @torch.no_grad()
-def prepare_kernels(model: BridgeDepth, device: torch.device, *, stage_on_cpu: bool = False) -> BridgeDepth:
-    """The portable float16 preparation plus the fused window attention and the fp16 DINOv2.
+def prepare_kernels(model: BridgeDepth, device: torch.device) -> BridgeDepth:
+    """On the host: the portable float16 preparation plus the fused window attention and the fp16 DINOv2.
 
     Raises:
         KernelUnavailableError: The `fastbb` kernels cannot be loaded for `device`.
@@ -123,8 +123,6 @@ def prepare_kernels(model: BridgeDepth, device: torch.device, *, stage_on_cpu: b
     if not _swap(model, make):
         msg = "BridgeDepth kernels: no WindowAttention found"
         raise RuntimeError(msg)
-    if not stage_on_cpu:
-        model.to(device)
     fast = use_fast_vit(model.mono.pretrained, fused=dpt_fused.load(device))
     # fp16 weights: autocast cast every conv / linear weight and `LN16` every LayerNorm weight to fp16 on each call
     # (about 1100 copies); the casts are the same values, so the disparity is bit-identical. `get_v` stays fp32:
@@ -137,10 +135,8 @@ def prepare_kernels(model: BridgeDepth, device: torch.device, *, stage_on_cpu: b
             m.half()
     fuse_nmrf_encoder(model.stereo_encoder)
     _fuse_layers(model)
-    if stage_on_cpu:
-        model.to(device)
-        # The helper is not a registered submodule. Move its preserved float32 table explicitly.
-        fast.pos_fp32 = fast.pos_fp32.to(device)
+    model.to(device)
+    fast.pos_fp32 = fast.pos_fp32.to(device)  # not a registered submodule
     cudnn_hacc.load(device)
     cudnn_hacc.route_convs(model.modules())
     for conv in keep.values():

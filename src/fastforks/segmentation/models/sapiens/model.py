@@ -17,7 +17,6 @@ Apple MLX runs the network written in MLX operations (`mlx_net.py`).
 from __future__ import annotations
 
 import dataclasses
-import sys
 from typing import TYPE_CHECKING
 
 import torch
@@ -55,14 +54,7 @@ def _load(ctx: Context) -> Sapiens:
     p: Params = ctx.params
     with torch.device("meta"):
         net = Sapiens(p)
-    if (
-        sys.platform == "linux"
-        and ctx.device.type == "cuda"
-        and ctx.variant.ref == "sapiens-seg-1b-goliath@1"
-        and not p.stream
-        and ctx.user_weights is None
-        and ctx.user_state is None
-    ):
+    if ctx.assigns and not p.stream:
         sd = torchscript_state_dict(ctx.weights()[0], split_large_storages=True)
     else:
         sd = ctx.state_dict(strip="")

@@ -106,8 +106,7 @@ def _export_rope3d(
 
 
 def _net(ctx: Context) -> Net:
-    official = ctx.user_weights is None and ctx.user_state is None
-    if ctx.device.type == "cuda" and ctx.dtype == "float16" and (not ctx.params.stream or official):
+    if ctx.device.type == "cuda" and ctx.dtype == "float16" and (not ctx.params.stream or ctx.official):
         with torch.device("meta"):
             net = Net()
         # Streamed blocks are staged (and their Q/K weights permuted) on the host; resident ones go straight to the

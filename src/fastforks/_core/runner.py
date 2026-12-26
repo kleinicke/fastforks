@@ -79,6 +79,16 @@ class Context:
     user_weights: tuple[Path, ...] | None = None
     user_state: Mapping[str, torch.Tensor] | None = None
 
+    @property
+    def official(self) -> bool:
+        """The variant's own files are loaded, not the user's: every tensor is there, in the released dtype."""
+        return self.user_weights is None and self.user_state is None
+
+    @property
+    def assigns(self) -> bool:
+        """The network takes the tensors of the memory-mapped file: no random init and no second copy on the host."""
+        return self.device.type == "cuda" and self.official
+
     @contextlib.contextmanager
     def checkpoint_build(
         self, *, unused: tuple[str, ...] = (), checked: bool = False
@@ -94,7 +104,7 @@ class Context:
         from fastforks._core.checkpoint import load_strict  # noqa: PLC0415 - torch runners only
         from fastforks._core.deferred_init import skipped_init  # noqa: PLC0415 - torch runners only
 
-        assign = self.device.type == "cuda" and self.user_weights is None and self.user_state is None
+        assign = self.assigns
 
         def load(module: torch.nn.Module, state: Mapping[str, torch.Tensor]) -> None:
             if assign or checked or unused:

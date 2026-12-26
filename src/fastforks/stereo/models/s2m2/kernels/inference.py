@@ -17,7 +17,6 @@ prepare_kernels(model) then model.forward_fast(img0, img1) (images [1,3,H,W], va
 
 import math
 from collections.abc import Callable, Sequence
-from contextlib import nullcontext
 from typing import Any, cast
 
 import torch
@@ -1216,21 +1215,19 @@ def _bind(m: nn.Module, fn: Callable[..., torch.Tensor]) -> None:
     override(m, fn)
 
 
-def prepare_kernels(model: nn.Module, *, share_qkv_weights: bool = False) -> None:
+def prepare_kernels(model: nn.Module) -> None:
     """In place: fp16 + channels_last weights, fused projections, fast forwards."""
     model.half().to(memory_format=CL)
     for m in model.modules():
         if isinstance(m, nn.Linear):
             cast("Any", m)._b32 = None if m.bias is None else m.bias.float().contiguous()
         if isinstance(m, (SelfAttn, CrossAttn)):
-            with torch.no_grad() if share_qkv_weights else nullcontext():
+            with torch.no_grad():
                 m._wqkv = torch.cat([m.q.weight, m.k.weight, m.v.weight], 0).contiguous()
                 # attn @ (v + b_v) = attn @ v + b_v -> proj(o + b_v) = proj(o) + W_proj b_v
                 m._pbias = (m.proj.weight.float() @ m.v.bias.float()).contiguous()
-            if share_qkv_weights:
-                # The original projections and packed kernel weights can share the same storage.
-                for projection, weight in zip((m.q, m.k, m.v), m._wqkv.chunk(3, dim=0), strict=True):
-                    projection.weight.data = weight
+            for projection, weight in zip((m.q, m.k, m.v), m._wqkv.chunk(3, dim=0), strict=True):
+                projection.weight.data = weight  # one copy of the weights
         elif isinstance(m, ConvGRU):
             for s in ("1", "2"):
                 cz, cr = getattr(m, "convz" + s), getattr(m, "convr" + s)

@@ -173,9 +173,7 @@ class _TimmFeatures(Runner):
 
             self.fast = streamed_vit(net, ctx)
         else:
-            direct_half = mode == "kernels" or (
-                ctx.mode == mode == "portable" and _mapped_timm_implementation(ctx) is not None
-            )
+            direct_half = mode == "kernels" or (mode == "portable" and _mapped_timm_implementation(ctx) is not None)
             self.fast = optimize(
                 net, mode=mode, device=ctx.device, fp16=ctx.dtype == "float16", cast_cpu_weights=direct_half
             )

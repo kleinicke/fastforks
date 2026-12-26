@@ -72,8 +72,7 @@ class Net(nn.Module):
 
 def _net(ctx: Context) -> Net:
     sd = {k: v for k, v in ctx.state_dict().items() if not k.startswith("track_head.")}
-    official = ctx.user_weights is None and ctx.user_state is None
-    if ctx.device.type == "cuda" and (not ctx.params.stream or official):
+    if ctx.device.type == "cuda" and (not ctx.params.stream or ctx.official):
         with torch.device("meta"):
             net = Net()
         half = ("aggregator.", "depth_head.", "point_head.") if ctx.dtype != "float32" else ()

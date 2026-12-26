@@ -43,7 +43,6 @@ if TYPE_CHECKING:
     from fastforks.pose._runner import Context
 
 UPSAMPLE_OUT = 4  # fixed: architecture (heatmaps at 1/4 of the network input)
-_MAPPED_CHECKPOINTS = frozenset(("vitpose-plus-large@1", "vitpose-plus-huge@1"))
 
 
 def crop_boxes(boxes: torch.Tensor, height: int, width: int) -> tuple[torch.Tensor, torch.Tensor]:
@@ -132,13 +131,7 @@ class Portable(TunableTopDown):
             msg = "ViTPose stream=True requires CUDA for weight transfers"
             raise OptionsError(msg)
         super().__init__(ctx)
-        assign = (
-            ctx.device.type == "cuda"
-            and not a.stream
-            and ctx.variant.ref in _MAPPED_CHECKPOINTS
-            and ctx.user_weights is None
-            and ctx.user_state is None
-        )
+        assign = ctx.assigns and not a.stream
         with torch.device("meta") if assign else nullcontext():
             net = ViTPose(a)
         # Resident (assign): each tensor goes to the device in the inference dtype before packing (no host copy).

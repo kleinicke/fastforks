@@ -9,14 +9,11 @@ it (upstream recomputes it per call).
 
 from __future__ import annotations
 
-import sys
-from contextlib import nullcontext
 from functools import cached_property, partial
 from typing import TYPE_CHECKING
 
 import torch
 
-from fastforks._core.checkpoint import load_strict
 from fastforks._core.patch import override
 from fastforks.kernels import cudnn_hacc
 from fastforks.kernels.dpt_fused import load as load_dpt_fused
@@ -81,26 +78,13 @@ class Sam(torch.nn.Module):
         )
 
 
-def _mapped_checkpoint(ctx: Context) -> bool:
-    """Use strict assignment from the verified Linux CUDA checkpoint."""
-    return (
-        sys.platform == "linux"
-        and ctx.device.type == "cuda"
-        and ctx.variant.ref == "sam-hq-vit-h@1"
-        and ctx.user_weights is None
-        and ctx.user_state is None
-    )
-
-
 def _sam(ctx: Context) -> Sam:
-    assign = _mapped_checkpoint(ctx)
-    with torch.device("meta") if assign else nullcontext():
+    state, key = ctx.state_dict(), "image_encoder.pos_embed"
+    if key in state:
+        state[key] = state[key].contiguous()  # stored channel-major
+    with ctx.checkpoint_build(checked=True) as apply_state:
         sam = Sam(ctx.params)
-    state = ctx.state_dict()
-    if assign and "image_encoder.pos_embed" in state:
-        # The checkpoint's channel-major table becomes NHWC-contiguous in the original copy.
-        state["image_encoder.pos_embed"] = state["image_encoder.pos_embed"].contiguous()
-    load_strict(sam, state, f"{ctx.variant.ref} checkpoint", assign=assign)
+        apply_state(sam, state)
     return sam.eval()
 
 
@@ -158,7 +142,7 @@ class Portable(_Sam):
         super().__init__(ctx)
         self.sam = _sam(ctx)
         enc = self.sam.image_encoder
-        if ctx.torch_dtype == torch.float16 and _mapped_checkpoint(ctx):
+        if ctx.torch_dtype == torch.float16 and ctx.assigns:
             # Upload the encoder directly in FP16; the prompts and HQ decoder run in FP32.
             enc.to(device=ctx.device, dtype=ctx.torch_dtype)
             self.sam.to(ctx.device)

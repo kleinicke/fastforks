@@ -159,10 +159,8 @@ def test_tapnext_state_step_matches_the_module(rows: int, start: str) -> None:
 def test_bootstapnext_hash_named_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     path = tmp_path / "cached"
     ctx = SimpleNamespace(
-        variant=SimpleNamespace(ref="tapnext@1", weights=[SimpleNamespace(name="bootstapnext_ckpt.npz")]),
-        device=torch.device("cuda"),
-        user_weights=None,
-        user_state=None,
+        variant=SimpleNamespace(weights=[SimpleNamespace(name="bootstapnext_ckpt.npz")]),
+        assigns=True,
         weights=lambda: [path],
         state_dict=lambda **kw: load_state_dict(path, **kw),
     )

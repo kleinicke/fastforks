@@ -98,12 +98,7 @@ def _map_bootstapnext(path: Path) -> dict[str, torch.Tensor]:
 def load_weights(ctx: Context, *, query_table: torch.Tensor | None = None) -> dict[str, torch.Tensor]:
     """Read BootsTAPNext from the JAX archive or converted tensors, or TAPNext++ from Lightning."""
     if ctx.variant.weights[0].name.endswith(".npz"):
-        if (
-            ctx.variant.ref == "tapnext@1"
-            and ctx.device.type == "cuda"
-            and ctx.user_weights is None
-            and ctx.user_state is None
-        ):
+        if ctx.assigns:
             # Hash-named cache files have no extension. Only the original JAX checkpoint is a ZIP.
             path = ctx.weights()[0]
             if zipfile.is_zipfile(path):
