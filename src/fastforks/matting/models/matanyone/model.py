@@ -216,26 +216,71 @@ def fused_readout(  # noqa: PLR0913, PLR0917 - the memory's tensors
     return torch.cat(reads).t()[None]
 
 
-def fuse(  # noqa: PLR0913, PLR0917 - the readout's tensors
+def mix(  # noqa: PLR0913, PLR0917 - the readout's tensors
     network: MatAnyone,
     last_pix_feat: torch.Tensor,
     pix_feat: torch.Tensor,
     last_pred_mask: torch.Tensor,
     visual_readout: torch.Tensor,
     last_msk_value: torch.Tensor,
+) -> torch.Tensor:
+    """`MemoryManager.read` after the affinity readout: the last frame's values where nothing changed."""
+    uncert_output = network.pred_uncertainty(
+        last_pix_feat, pix_feat, last_pred_mask, visual_readout[:, 0] - last_msk_value[:, 0]
+    )
+    if uncert_output is None:
+        return visual_readout
+    uncert_prob = uncert_output["prob"].unsqueeze(1)
+    return visual_readout * uncert_prob + last_msk_value * (1 - uncert_prob)
+
+
+def fuse(  # noqa: PLR0913, PLR0917 - the readout's tensors
+    network: MatAnyone,
+    pix_feat: torch.Tensor,
+    visual_readout: torch.Tensor,
     sensory: torch.Tensor,
     last_mask: torch.Tensor,
     obj_memory: torch.Tensor,
 ) -> torch.Tensor:
-    """`MemoryManager.read` after the affinity readout: uncertainty mix, pixel fusion and object transformer."""
-    uncert_output = network.pred_uncertainty(
-        last_pix_feat, pix_feat, last_pred_mask, visual_readout[:, 0] - last_msk_value[:, 0]
-    )
-    if uncert_output is not None:
-        uncert_prob = uncert_output["prob"].unsqueeze(1)
-        visual_readout = visual_readout * uncert_prob + last_msk_value * (1 - uncert_prob)
+    """The end of `MemoryManager.read` and `read_first_frame`: pixel fusion and object transformer."""
     pixel_readout = network.pixel_fusion(pix_feat, visual_readout, sensory, last_mask)
     return network.readout_query(pixel_readout, obj_memory)[0]
+
+
+def _fuse_objects(
+    mem: MemoryManager,
+    network: MatAnyone,
+    bucket: list[int],
+    pix_feat: torch.Tensor,
+    visual_readout: torch.Tensor,
+    last_mask: torch.Tensor,
+) -> dict[int, torch.Tensor]:
+    """`fuse` of the objects of a bucket: the readout of each."""
+    step = mem.__dict__.get("fuse") or functools.partial(fuse, network)  # the runner's (a CUDA graph on `Kernels`)
+    readout = step(
+        pix_feat,
+        visual_readout,
+        mem._get_sensory_by_ids(bucket),  # noqa: SLF001 - upstream's helpers
+        mem._get_mask_by_ids(last_mask, bucket),  # noqa: SLF001
+        mem._get_object_mem_by_ids(bucket).unsqueeze(2),  # noqa: SLF001
+    )
+    return {obj: readout[:, i] for i, obj in enumerate(bucket)}
+
+
+def _read_first_frame(  # noqa: PLR0913, PLR0917 - upstream's signature
+    mem: MemoryManager,
+    last_msk_value: torch.Tensor,
+    pix_feat: torch.Tensor,
+    last_mask: torch.Tensor,
+    network: MatAnyone,
+    uncert_output: Any = None,  # noqa: ANN401, ARG001 - unused upstream
+) -> dict[int, torch.Tensor]:
+    """`MemoryManager.read_first_frame` without object chunks, through the runner's `fuse`."""
+    assert mem.chunk_size < 1  # noqa: S101 - no object chunks
+    out = {}
+    for bucket in mem.work_mem.buckets.values():
+        out |= _fuse_objects(mem, network, bucket, pix_feat, last_msk_value, last_mask)
+    return out
 
 
 def _read(  # noqa: PLR0913, PLR0917 - upstream's signature
@@ -264,7 +309,7 @@ def _read(  # noqa: PLR0913, PLR0917 - upstream's signature
     h, w = pix_feat.shape[-2:]
     bs = pix_feat.shape[0]
     readout = mem.__dict__.get("affinity_readout", affinity_readout)  # the runner's (an MLX graph on MLX)
-    fuse_steps = mem.__dict__.get("fuse") or functools.partial(fuse, network)  # the runner's (CUDA graphs on `Kernels`)
+    mix_step = mem.__dict__.get("mix") or functools.partial(mix, network)  # likewise
     out = {}
     for bucket_id, bucket in mem.work_mem.buckets.items():
         mk, ms = mem.work_mem.key[bucket_id], mem.work_mem.shrinkage[bucket_id]
@@ -273,18 +318,8 @@ def _read(  # noqa: PLR0913, PLR0917 - upstream's signature
         v = mem.work_mem.value[bucket[0]] if one else mem._get_visual_values_by_ids(bucket).flatten(1, 2)  # noqa: SLF001
         visual_readout = readout(query_key, selection, mk, ms, v, mem.top_k)
         visual_readout = visual_readout.reshape(bs, len(bucket), v.shape[1] // len(bucket), h, w)
-        readout_memory = fuse_steps(
-            last_pix_feat,
-            pix_feat,
-            last_pred_mask,
-            visual_readout,
-            last_msk_value,
-            mem._get_sensory_by_ids(bucket),  # noqa: SLF001
-            mem._get_mask_by_ids(last_mask, bucket),  # noqa: SLF001
-            mem._get_object_mem_by_ids(bucket).unsqueeze(2),  # noqa: SLF001
-        )
-        for i, obj in enumerate(bucket):
-            out[obj] = readout_memory[:, i]
+        visual_readout = mix_step(last_pix_feat, pix_feat, last_pred_mask, visual_readout, last_msk_value)
+        out |= _fuse_objects(mem, network, bucket, pix_feat, visual_readout, last_mask)
     return out
 
 
@@ -292,8 +327,10 @@ class _Memory(MemoryManager):
     """`MemoryManager` with the chunked readout."""
 
     read = _read  # ty: ignore[invalid-method-override] - keyword-only where upstream is untyped
+    read_first_frame = _read_first_frame
     affinity_readout: Callable[..., torch.Tensor]  # set per instance by the runner, read by `_read`
-    fuse: Callable[..., torch.Tensor]  # likewise (CUDA graphs on `Kernels`)
+    mix: Callable[..., torch.Tensor]  # likewise (CUDA graphs on `Kernels`)
+    fuse: Callable[..., torch.Tensor]
 
 
 _FrameFeatures = tuple[list[torch.Tensor], torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]
@@ -376,6 +413,9 @@ class Portable(Runner):
     ) -> torch.Tensor:
         return affinity_readout(query_key, selection, mk, ms, v, top_k)
 
+    def _mix(self, *tensors: torch.Tensor) -> torch.Tensor:
+        return mix(self.net, *tensors)
+
     def _fuse(self, *tensors: torch.Tensor) -> torch.Tensor:
         return fuse(self.net, *tensors)
 
@@ -395,7 +435,7 @@ class Portable(Runner):
         core.memory.__class__ = _Memory  # the chunked readout (a bound method stored on it would be a reference cycle)
         memory = cast("_Memory", core.memory)
         memory.affinity_readout = self._affinity_readout  # the runner holds no reference to the memory
-        memory.fuse = self._fuse
+        memory.mix, memory.fuse = self._mix, self._fuse
         first = frames(0)[0]
         # First-frame predictions reset the feature-store index to zero throughout warm-up.
         with self._autocast():
@@ -815,8 +855,14 @@ class Kernels(Portable):
             return fused_readout(query_key, selection, mk, ms, v)
         return super()._affinity_readout(query_key, selection, mk, ms, v, top_k)
 
-    def _fuse(self, *tensors: torch.Tensor) -> torch.Tensor:
-        return self._staged("fuse", lambda *t: fuse(self.net, *t), *tensors)
+    def _mix(self, *tensors: torch.Tensor) -> torch.Tensor:
+        return self._staged("mix", lambda *t: mix(self.net, *t), *tensors)
+
+    def _fuse(self, pix_feat: torch.Tensor, readout: torch.Tensor, *tensors: torch.Tensor) -> torch.Tensor:
+        # the first frames' values come in another layout: one, so that all frames share a graph
+        rows = _canonical(readout.flatten(0, 1).contiguous(memory_format=torch.channels_last))
+        inputs = pix_feat, rows.view(readout.shape), *tensors
+        return self._staged("fuse", lambda *t: fuse(self.net, *t), *inputs)
 
     def _matte(self, image: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
         try:
