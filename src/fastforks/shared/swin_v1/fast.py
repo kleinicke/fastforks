@@ -15,7 +15,8 @@ With `norm` (the `torch_ln` kernels, fp16 CUDA): a block normalises straight int
 rolled) windows and adds the window-ordered attention output to the residual inside its second LayerNorm (no gathers).
 
 With `attn` (the `swin_attn` kernel; fp16 CUDA, 12 x 12 windows, head dim 32): the window attention reads the bias table
-and computes the shift mask itself, so no `bias + mask` sum is materialised (fp32 accumulation, as SDPA's).
+and computes the shift mask itself, so no `bias + mask` sum is materialised (fp32 accumulation, as SDPA's). With all
+three it also finds the windows itself: every other step stays in image order, without the padding tokens.
 
 The values are upstream's up to the order of the floating-point sums (the same SDPA call on the same windows).
 """
@@ -38,6 +39,7 @@ if TYPE_CHECKING:
     from types import ModuleType
 
     from fastforks.kernels import vit_gemm
+    from fastforks.kernels.torch_ln import Norm
 
 __all__ = ["fast"]
 
@@ -160,12 +162,15 @@ def _block_forward(self: Any, x: torch.Tensor, mask_matrix: object = None) -> to
     if torch.is_grad_enabled():
         raise RuntimeError(_INFERENCE_ONLY)
     b, _, c = x.shape
-    g = _geometry(self.H, self.W, self.window_size, self.shift_size, x.device, x.dtype)
     attn, heads, n, ws = self.attn, self.attn.num_heads, self.window_size**2, self.window_size
     gemm = self._fast_gemm if x.dtype == torch.float16 else None
     wn, x4 = self._fast_norm, x.view(b, self.H, self.W, c)
     norm1, norm2 = ((m.weight, m.bias, m.eps) for m in (self.norm1, self.norm2))
     fused = wn is not None and wn.fits_windows(x4, norm1) and wn.fits_windows(x4, norm2)
+    fa = self._fast_attn
+    if fused and gemm is not None and fa is not None and (ws, c // heads) == (fa.WINDOW, fa.HEAD_DIM):
+        return _mlp(self.mlp, gemm, *_map_attention(self, x4, norm1, norm2))
+    g = _geometry(self.H, self.W, ws, self.shift_size, x.device, x.dtype)
     if fused:  # LayerNorm straight into the zero-padded (rolled) windows
         t = wn.layer_norm_windows(x4, norm1, ws, shift=self.shift_size).view(b, -1, c)
     else:
@@ -178,7 +183,6 @@ def _block_forward(self: Any, x: torch.Tensor, mask_matrix: object = None) -> to
     bias = _bias(attn, q.dtype)
     # A replay still reads these addresses if other image sizes evict this geometry.
     retain_for_cuda_graph(*g.capture_inputs, bias)
-    fa = self._fast_attn
     if fa is not None and fa.supported(q, k, v):
         o = fa.attention(q, k, v, bias, g.grid_w, self.shift_size)
     else:
@@ -194,7 +198,22 @@ def _block_forward(self: Any, x: torch.Tensor, mask_matrix: object = None) -> to
         x = x + o.index_select(1, g.to_image)
         y = self.norm2(x)
     del o
-    mlp = self.mlp
+    return _mlp(self.mlp, gemm, x, y)
+
+
+def _map_attention(self: Any, x: torch.Tensor, norm1: Norm, norm2: Norm) -> tuple[torch.Tensor, torch.Tensor]:  # noqa: ANN401
+    """`x + attention` and norm2 of it, `[B, H * W, C]`. No padding (27 % more tokens at 64 x 64) is projected."""
+    attn, gemm, wn, size = self.attn, self._fast_gemm, self._fast_norm, (self.H, self.W)
+    bias = _bias(attn, x.dtype)
+    retain_for_cuda_graph(bias)
+    y = gemm.gemm(wn.norm_rows(x.flatten(1, 2), *norm1), attn.qkv.weight, attn.qkv.bias)
+    y = self._fast_attn.attention_map(y, size, bias, attn.qkv.bias, self.shift_size)
+    y = gemm.gemm(y, attn.proj.weight, attn.proj.bias)
+    x, y = wn.add_layer_norm(x, y.view(x.shape), norm2)
+    return x.flatten(1, 2), y.flatten(1, 2)
+
+
+def _mlp(mlp: Any, gemm: vit_gemm.VitGemm | None, x: torch.Tensor, y: torch.Tensor) -> torch.Tensor:  # noqa: ANN401
     if gemm is None:
         return x + mlp(y)
     h = gemm.gemm(y, mlp.fc1.weight, mlp.fc1.bias, gelu=True)

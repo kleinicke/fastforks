@@ -144,7 +144,7 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `cv_resample` | anyline, depth_anything_3, depth_anything_3_multiview, hed, lineart, lineart_anime, mlsd, pidinet, prompt_depth_anything, teed |
 | `dat_interaction` | dat, drct, hat, sapiens2_normal, swin2sr, swinir |
 | `deform_conv` | aanet, birefnet, lightglue |
-| `depthsplat_corr` | depthsplat, resplat |
+| `depthsplat_corr` | depthsplat, mvsplat, resplat |
 | `detr_ops` | detr, dfine, lwdetr, rcnn, rfdetr, rfdetr_keypoint, rtdetrv2 |
 | `dpt_fused` | any2full, anycalib, anysplat, boq, bridgedepth, c_foundationstereo, cellpose_sam, dedode, defom_stereo, depth_anything_3, depth_anything_3_multiview, depth_anything_v2, depth_pro, depthsplat, dinov2, dinov2_linear, dinov3, eomt, flowseek, foundationstereo, gemx, gfpgan, gnm_head, gnm_landmarks, insid3, lingbot_depth, lingbot_map, loma, loopmap, mapanything, megaflow, megaloc, memfof, metric3d, midas, moge, monster, monster_plusplus, mvsanywhere, nafnet, omni_dc, pi3, pi3x, pointdit, prompt_depth_anything, recover, resplat, romav1, romav2, rt_monster_plusplus, sam, sam2, sam3, sam3dbody, sam_hq, sapiens, tipsv2, track_on, triposr, unidepth_v2, unik3d, vggt, vggt_omega, video_depth_anything, vitmatte, vjepa2, waft, waft_stereo, zoedepth |
 | `dpt_resize` | depth_anything_3, depth_anything_3_multiview |
@@ -192,7 +192,6 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `monster_gwc` | rt_monster_plusplus |
 | `msda` | grounding_dino, track_on |
 | `mvsanywhere` | mvsanywhere |
-| `mvsplat_corr` | mvsplat |
 | `nafnet_gate` | nafnet |
 | `nf4` | marigold_v2, seedvr2 |
 | `norm_act` | codeformer, lightglue, waft_stereo |

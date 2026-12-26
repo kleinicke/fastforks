@@ -509,7 +509,7 @@ Commercial use: yes.
 - Training data: RealEstate10K (camera trajectories of YouTube real-estate videos) (RealEstate10K (YouTube videos, camera poses from ORB-SLAM; research use per its release), the backbone initialised from UniMatch (GMDepth, ScanNet).)
 - Licence note: Only the RealEstate10K checkpoint is shipped (MIT code and weights); the ACID checkpoint has the same architecture.
 - Options: `long_side` = 256 (>= 16)
-- Kernel libraries: `cudnn_hacc`, `fvm_conv`, `fastbb`, `mvsplat_corr`, `group_silu`, `torch_ln`, `flash_hacc`, `torch_resize`
+- Kernel libraries: `cudnn_hacc`, `fvm_conv`, `fastbb`, `depthsplat_corr`, `group_silu`, `torch_ln`, `flash_hacc`, `torch_resize`
 - Variants: `mvsplat-re10k`
 - Outputs: depth, confidence, gaussians; kind: `metric`
 - Input size: any H x W >= 1, resized or padded inside the model

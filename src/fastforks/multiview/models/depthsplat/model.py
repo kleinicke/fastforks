@@ -29,18 +29,18 @@ stays on the host.
 from __future__ import annotations
 
 import sys
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 import torch
 import torch.nn.functional as F
 from torch import nn
 
+from fastforks._core.half import half_forward
 from fastforks._core.patch import override
 from fastforks._core.tracing import in_onnx_export
 from fastforks._core.upload import device_tensor, to_device
-from fastforks.kernels import depthsplat_corr
-from fastforks.multiview._plane_sweep import sample_costs, use_cost_maps
+from fastforks.multiview._plane_sweep import fused_costs, sample_costs, use_cost_maps
 from fastforks.multiview._runner import (
     Forward,
     Runner,
@@ -50,7 +50,13 @@ from fastforks.multiview._runner import (
     project_harmonics,
     quaternion_product,
 )
-from fastforks.multiview._swin import CrossAttention, reuse_projections, swin_transformer, window_attention
+from fastforks.multiview._swin import (
+    CrossAttention,
+    cross_view_attention,
+    reuse_projections,
+    swin_transformer,
+    window_attention,
+)
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.depth_anything_v2 import use_fast_vit
@@ -59,6 +65,7 @@ from fastforks.shared.instance_norm import fuse_unimatch_encoder
 
 from .harmonics import degree2
 from .net.dpt_head import DPTHead
+from .net.ldm_unet.unet import QKVAttentionLegacy
 from .net.matching import projected_grid, projected_rays, reference_cost_volume
 from .net.mv_transformer import MultiViewFeatureTransformer, TransformerLayer, generate_shift_window_attn_mask
 from .net.mv_unimatch import MultiViewUniMatch
@@ -66,6 +73,7 @@ from .params import C0, NEIGHBOURS, RAW_DIM, SH, SH_DEGREE, Params, network_size
 
 if TYPE_CHECKING:
     import contextlib
+    from collections.abc import Callable, Sequence
 
     from fastforks.multiview._runner import Context
 
@@ -75,7 +83,8 @@ _PORTABLE_WARP_BYTES = 128 * 1024**2  # upper target for one warped-feature tens
 class Net(nn.Module):
     """`EncoderDepthSplat`'s modules at inference (same attribute names: the checkpoint keys after `encoder.`)."""
 
-    half_gaussian_inputs: bool = False
+    aligned: bool = False  # kernels: the wide maps first in the inputs of the Gaussian convs (`_align_head`)
+    cat: Callable[..., torch.Tensor] = staticmethod(torch.cat)  # kernels: `cudnn_hacc.cat`
 
     def __init__(self, lowest: int) -> None:  # noqa: D107
         super().__init__()
@@ -130,11 +139,12 @@ class Net(nn.Module):
         match_prob = F.interpolate(match_prob, size=depth.shape[-2:], mode="nearest")
         img = images[0].to(features.dtype)
         # Both convolutions consume half. Cast before packing and replicate padding, which only copy values.
-        head_prob = match_prob.to(features.dtype) if self.half_gaussian_inputs else match_prob
-        out = self.gaussian_regressor(torch.cat((img, depth[:, None].to(features.dtype), head_prob, features), 1))
-        head_inputs = torch.cat((out, img, features, head_prob), 1)
-        del out, img, features, head_prob
-        raw = self.gaussian_head(head_inputs)
+        head_prob = match_prob.to(features.dtype) if self.aligned else match_prob
+        small = depth[:, None].to(features.dtype), head_prob
+        out = self.gaussian_regressor(self.cat((features, img, *small) if self.aligned else (img, *small, features), 1))
+        head_inputs = self.cat((out, *((features, img) if self.aligned else (img, features)), head_prob), 1)
+        del out, img, features, head_prob, small
+        raw = self.gaussian_head(head_inputs)[:, :RAW_DIM]
         return depth, match_prob, raw
 
 
@@ -212,9 +222,11 @@ def gaussians(  # noqa: PLR0913, PLR0917 - network outputs, cameras and one limi
     scales, rot, sh = raw[..., 3:].split((3, 4, 3 * SH), -1)
     rot = rot / (rot.norm(dim=-1, keepdim=True) + 1e-8)  # x y z w, camera frame
     mask = torch.tensor([1.0] + [0.1 * 0.25**deg for deg in range(1, SH_DEGREE + 1) for _ in range(2 * deg + 1)])
-    sh = sh.reshape(v, h * w, 3, SH) * to_device(mask, dev)
     rgb = images.float().permute(0, 2, 3, 1).reshape(v, h * w, 3)
-    sh = torch.cat((sh[..., :1] + ((rgb - 0.5) / C0)[..., None], sh[..., 1:]), -1)
+    dc = torch.tensor([1.0] + [0.0] * (SH - 1))  # the colour goes to degree 0
+    sh = torch.addcmul(
+        sh.reshape(v, h * w, 3, SH) * to_device(mask, dev), ((rgb - 0.5) / C0)[..., None], to_device(dc, dev)
+    )
     c2w = c2w.float()
     # the per-pixel 3 x 3 (9 x 9) products as one GEMM per view (a bmm over pixels runs gemv-like cuBLAS kernels)
     rays = torch.cat((xy, torch.ones_like(xy[..., :1])), -1).expand(v, -1, -1) @ invert(k_norm.float()).mT
@@ -309,23 +321,6 @@ class _Base(_Common):
             return self.net(x[None], k[None], c2w[None], near, far)
 
 
-def _sample_neighbors(  # noqa: PLR0913 - features, camera geometry and tiling
-    ref: torch.Tensor,
-    targets: torch.Tensor,
-    k: torch.Tensor,
-    poses: torch.Tensor,
-    candidates: torch.Tensor,
-    *,
-    fast_tiles: bool,
-) -> torch.Tensor:
-    _, neighbors, channels, h, w = targets.shape
-    scores = []
-    for i in range(neighbors):
-        grid = projected_grid(k, poses[:, i], candidates, h, w)
-        scores.append(sample_costs(ref, targets[:, i], grid, fast_tiles=fast_tiles) / channels**0.5)
-    return torch.stack(scores, 1).mean(1)
-
-
 def _chunked_cost_volume(  # noqa: PLR0913, PLR0917 - MultiViewUniMatch hook
     _net: MultiViewUniMatch,
     ref: torch.Tensor,
@@ -349,7 +344,11 @@ def _chunked_cost_volume(  # noqa: PLR0913, PLR0917 - MultiViewUniMatch hook
             queries = ref.unsqueeze(1).expand_as(targets).flatten(0, 1)
             costs = sample_costs(queries, targets.flatten(0, 1), grid) / channels**0.5
             return costs.unflatten(0, (b, neighbors)).mean(1)
-        return _sample_neighbors(ref, targets, k, poses, candidates, fast_tiles=False)
+        scores = []
+        for i in range(neighbors):
+            grid = projected_grid(k, poses[:, i], candidates, h, w)
+            scores.append(sample_costs(ref, targets[:, i], grid) / channels**0.5)
+        return torch.stack(scores, 1).mean(1)
     # grid_sample and the subsequent multiply each produce this many bytes per depth plane.
     bytes_per_plane = targets.numel() * targets.element_size()
     chunk = max(1, _PORTABLE_WARP_BYTES // bytes_per_plane)
@@ -399,21 +398,8 @@ def _fused_cost_volume(
     candidates: torch.Tensor,
     _grid_sample_disable_cudnn: bool,  # noqa: FBT001
 ) -> torch.Tensor:
-    """Sample each selected neighbour at its physical depth candidates without a warped [B, V, C, D, H, W] tensor."""
-    b, neighbors, _, h, w = targets.shape
-    if (
-        ref.dtype == targets.dtype == torch.float32
-        and torch.get_float32_matmul_precision() == "highest"
-        and use_cost_maps(ref, candidates.shape[1], fused=True)
-    ):
-        return _sample_neighbors(ref, targets, k, poses, candidates, fast_tiles=True)
-    ref = ref.contiguous(memory_format=torch.channels_last)
-    out = ref.new_empty((b, candidates.shape[1], h, w), dtype=torch.float32)
-    for i in range(neighbors):
-        grid = projected_grid(k, poses[:, i], candidates, h, w)
-        target = targets[:, i].contiguous(memory_format=torch.channels_last)
-        depthsplat_corr.accumulate(ref, target, grid, out, i, neighbors)
-    return out
+    """`fused_costs` of the selected neighbours, without a warped [B, V, C, D, H, W] tensor."""
+    return fused_costs(ref, targets.unbind(1), k, poses, candidates.flatten(2))
 
 
 def _portable_transformer(
@@ -457,7 +443,14 @@ def _transformer_forward(
 
 def fuse_network(net: Any, device: torch.device) -> None:  # noqa: ANN401 - DepthSplat's or ReSplat's encoder
     """Our kernels in the network that ReSplat shares: cost volume, ViT, multi-view transformer, norms."""
-    from fastforks.kernels import cudnn_hacc, dpt_fused, flash_hacc, group_silu, torch_ln  # noqa: PLC0415 - kernels only
+    from fastforks.kernels import (  # noqa: PLC0415 - kernels only
+        cudnn_hacc,
+        depthsplat_corr,
+        dpt_fused,
+        flash_hacc,
+        group_silu,
+        torch_ln,
+    )
 
     for lib in (cudnn_hacc, depthsplat_corr, flash_hacc, group_silu):
         lib.load(device)
@@ -471,6 +464,31 @@ def fuse_network(net: Any, device: torch.device) -> None:  # noqa: ANN401 - Dept
         if isinstance(layer, TransformerLayer):
             override(layer, window_attention, "window_attention")
     override(predictor.transformer, _transformer_forward)
+    predictor.cat = cudnn_hacc.cat
+    for m in net.modules():
+        if isinstance(m, QKVAttentionLegacy):
+            override(m, cross_view_attention)
+        elif isinstance(m, DPTHead):
+            m.cat = cudnn_hacc.cat
+            override(m, half_forward)  # autocast would upsample in fp32
+
+
+def _padded_cat(maps: Sequence[torch.Tensor], dim: int = 1) -> torch.Tensor:
+    from fastforks.kernels import cudnn_hacc  # noqa: PLC0415 - kernels only
+
+    return cudnn_hacc.pad8(cudnn_hacc.cat(maps, dim))
+
+
+def _align_head(net: Net) -> None:
+    """The Gaussian convs with whole vectors of channels, their inputs as `Net.aligned` orders them."""
+    from fastforks.kernels import cudnn_hacc  # noqa: PLC0415 - kernels only
+
+    regressor, head = cast("nn.Conv2d", net.gaussian_regressor[0]), cast("nn.Conv2d", net.gaussian_head[0])
+    cudnn_hacc.reorder_inputs(regressor, (3, 1, 1, 64), (3, 0, 1, 2))
+    cudnn_hacc.reorder_inputs(head, (64, 3, 64, 1), (0, 2, 1, 3))
+    for conv in (regressor, head, cast("nn.Conv2d", net.gaussian_head[2])):
+        cudnn_hacc.pad_weight(conv)
+    net.aligned, net.cat = True, _padded_cat
 
 
 class Kernels(_Base):
@@ -481,10 +499,10 @@ class Kernels(_Base):
         from fastforks.kernels import cudnn_hacc  # noqa: PLC0415 - kernels only
 
         fuse_network(self.net, ctx.device)
+        _align_head(self.net)
         if cudnn_hacc.route_convs(self.net.modules()) == 0:
             msg = "DepthSplat kernels: no conv routed through cudnn_hacc"
             raise RuntimeError(msg)
-        self.net.half_gaussian_inputs = True
         # about 2000 launches per call: WDDM's per-launch cost made Windows host-bound (wall 102 vs GPU 88 ms)
         after = cudnn_hacc.capture_after()
         self.graphs = SmallShapeGraphs(

@@ -1,64 +1,100 @@
 #include <cuda_fp16.h>
 #include <stdint.h>
 
-// grid_sample and the elementwise product preserve the feature dtype under autocast.
-// The subsequent torch.sum promotes its accumulator and result to fp32.
-__device__ float product(half ref, float sampled) {
-    return __half2float(__hmul_rn(ref, __float2half_rn(sampled)));
-}
-__device__ float product(float ref, float sampled) {
-    return ref * sampled;
+// Where pixel (px, py) of the reference view, at a depth, lies in a neighbour's feature map. m: K_j [R | t] K_i^-1,
+// 3 x 4, in pixels of the feature maps. False: no pixel of the map is near it.
+__device__ __forceinline__ bool project(const float* m, float px, float py, float depth, int width, int height,
+        float& x, float& y) {
+    const float z = fmaxf((m[8] * px + m[9] * py + m[10]) * depth + m[11], 1e-3f);
+    x = ((m[0] * px + m[1] * py + m[2]) * depth + m[3]) / z;
+    y = ((m[4] * px + m[5] * py + m[6]) * depth + m[7]) / z;
+    return x > -1.f && x < width && y > -1.f && y < height;
 }
 
-// A warp samples one projected pixel. Neighbour views are selected by the
-// model before this operation (the order can differ between reference views).
-template <typename T>
-__device__ void correlate(const T* ref, const T* target, const half2* grid,
-        float* volume, int channels, int height, int width, int depths, int neighbor, int neighbors, int64_t count) {
-    const int lane = threadIdx.x % 32;
-    const int64_t pixels = int64_t(height) * width;
-    for (int64_t i = (int64_t(blockIdx.x) * blockDim.x + threadIdx.x) / 32;
-         i < count; i += int64_t(gridDim.x) * (blockDim.x / 32)) {
-        const int64_t batch = i / (depths * pixels);
-        const float2 uv = __half22float2(grid[i]);
-        const float x = ((uv.x + 1.f) * .5f) * (width - 1);
-        const float y = ((uv.y + 1.f) * .5f) * (height - 1);
-        float dot = 0;
-        if (x > -1.f && x < width && y > -1.f && y < height) {
-            const int x0 = __float2int_rd(x), y0 = __float2int_rd(y);
-            const T* left = ref + (batch * pixels + i % pixels) * channels;
-            const T* right = target + batch * pixels * channels;
-            for (int c = lane; c < channels; c += 32) {
-                float sample = 0;
-                #pragma unroll
-                for (int dy = 0; dy < 2; ++dy) {
+// Four consecutive channels
+__device__ __forceinline__ float4 load4(const half* p) {
+    const uint2 raw = *reinterpret_cast<const uint2*>(p);
+    const float2 a = __half22float2(*reinterpret_cast<const half2*>(&raw.x));
+    const float2 b = __half22float2(*reinterpret_cast<const half2*>(&raw.y));
+    return make_float4(a.x, a.y, b.x, b.y);
+}
+
+// Bilinear taps with zeros outside the map
+struct Taps {
+    int at[4];
+    float weight[4];
+    __device__ __forceinline__ Taps(float x, float y, int width, int height) {
+        const int x0 = __float2int_rd(x), y0 = __float2int_rd(y);
+        #pragma unroll
+        for (int k = 0; k < 4; ++k) {
+            const int dx = k & 1, dy = k >> 1, xx = x0 + dx, yy = y0 + dy;
+            const bool inside = unsigned(xx) < unsigned(width) && unsigned(yy) < unsigned(height);
+            at[k] = inside ? yy * width + xx : 0;
+            weight[k] = inside ? (dx ? x - x0 : x0 + 1 - x) * (dy ? y - y0 : y0 + 1 - y) : 0.f;
+        }
+    }
+};
+
+// volume[i] += scale * value (first: =), i = ((view * pixels + pixel) * depths + depth): channels-last.
+// depth: [views, depths, 1 or pixels]. A warp computes one entry, its lanes read consecutive channels.
+extern "C" __global__ void plane_sweep(const half* ref, const half* target, const float* cameras, const float* depth,
+        float* volume, int channels, int height, int width, int depths, int per_pixel, int first, float scale,
+        int64_t count) {
+    const int lane = threadIdx.x & 31, pixels = height * width;
+    for (int64_t i = (int64_t(blockIdx.x) * blockDim.x + threadIdx.x) / 32; i < count;
+         i += int64_t(gridDim.x) * (blockDim.x / 32)) {
+        const int d = i % depths, view = i / depths / pixels, p = i / depths % pixels;
+        const float z = depth[per_pixel ? (int64_t(view) * depths + d) * pixels + p : view * depths + d];
+        float x, y, dot = 0;
+        if (project(cameras + view * 12, p % width, p / width, z, width, height, x, y)) {
+            const Taps taps(x, y, width, height);
+            const half* left = ref + (int64_t(view) * pixels + p) * channels;
+            const half* right = target + int64_t(view) * pixels * channels;
+            if (channels % 4 == 0) {
+                for (int c = lane * 4; c < channels; c += 128) {
+                    float4 sample = make_float4(0.f, 0.f, 0.f, 0.f);
                     #pragma unroll
-                    for (int dx = 0; dx < 2; ++dx) {
-                        int xx = x0 + dx, yy = y0 + dy;
-                        if (unsigned(xx) < unsigned(width) && unsigned(yy) < unsigned(height)) {
-                            float wx = dx ? x - x0 : x0 + 1 - x;
-                            float wy = dy ? y - y0 : y0 + 1 - y;
-                            sample = fmaf(wx * wy, float(right[(int64_t(yy) * width + xx) * channels + c]), sample);
-                        }
+                    for (int k = 0; k < 4; ++k) {
+                        const float4 f = load4(right + int64_t(taps.at[k]) * channels + c);
+                        sample.x = fmaf(taps.weight[k], f.x, sample.x);
+                        sample.y = fmaf(taps.weight[k], f.y, sample.y);
+                        sample.z = fmaf(taps.weight[k], f.z, sample.z);
+                        sample.w = fmaf(taps.weight[k], f.w, sample.w);
                     }
+                    const float4 l = load4(left + c);
+                    dot = fmaf(l.x, sample.x, fmaf(l.y, sample.y, fmaf(l.z, sample.z, fmaf(l.w, sample.w, dot))));
                 }
-                dot += product(left[c], sample);
+            } else {
+                for (int c = lane; c < channels; c += 32) {
+                    float sample = 0;
+                    #pragma unroll
+                    for (int k = 0; k < 4; ++k)
+                        sample = fmaf(taps.weight[k], __half2float(right[int64_t(taps.at[k]) * channels + c]), sample);
+                    dot = fmaf(__half2float(left[c]), sample, dot);
+                }
             }
         }
         for (int s = 16; s; s /= 2) dot += __shfl_down_sync(0xffffffffu, dot, s);
-        if (!lane) {
-            float cost = dot / sqrtf(float(channels));
-            if (neighbor) cost += volume[i];
-            volume[i] = neighbor + 1 == neighbors ? cost / neighbors : cost;
-        }
+        if (!lane) volume[i] = dot * scale + (first ? 0.f : volume[i]);
     }
 }
 
-extern "C" __global__ void plane_float(const float* ref, const float* target, const half2* grid, float* volume,
-        int c, int h, int w, int d, int neighbor, int neighbors, int64_t count) {
-    correlate(ref, target, grid, volume, c, h, w, d, neighbor, neighbors, count);
-}
-extern "C" __global__ void plane_half(const half* ref, const half* target, const half2* grid, float* volume,
-        int c, int h, int w, int d, int neighbor, int neighbors, int64_t count) {
-    correlate(ref, target, grid, volume, c, h, w, d, neighbor, neighbors, count);
+// plane_sweep from score maps: maps [views, rows, height * width] holds the dot products of the reference pixels
+// start .. start + rows with every pixel of the neighbour. A thread interpolates one entry.
+extern "C" __global__ void sweep_maps(const float* maps, const float* cameras, const float* depth, float* volume,
+        int start, int rows, int height, int width, int depths, int per_pixel, int first, float scale, int64_t count) {
+    const int pixels = height * width;
+    for (int64_t i = int64_t(blockIdx.x) * blockDim.x + threadIdx.x; i < count; i += int64_t(gridDim.x) * blockDim.x) {
+        const int d = i % depths, view = i / depths / rows, row = i / depths % rows, p = start + row;
+        const float z = depth[per_pixel ? (int64_t(view) * depths + d) * pixels + p : view * depths + d];
+        float x, y, sum = 0;
+        if (project(cameras + view * 12, p % width, p / width, z, width, height, x, y)) {
+            const Taps taps(x, y, width, height);
+            const float* map = maps + (int64_t(view) * rows + row) * pixels;
+            #pragma unroll
+            for (int k = 0; k < 4; ++k) sum = fmaf(taps.weight[k], map[taps.at[k]], sum);
+        }
+        float& out = volume[(int64_t(view) * pixels + p) * depths + d];
+        out = sum * scale + (first ? 0.f : out);
+    }
 }

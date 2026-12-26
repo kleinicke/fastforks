@@ -219,6 +219,8 @@ def _make_fusion_block(features, use_bn, size=None):
 
 
 class DPTHead(nn.Module):
+    cat = staticmethod(torch.cat)  # fastforks: the kernels runner sets `cudnn_hacc.cat`
+
     def __init__(
         self,
         in_channels,
@@ -466,15 +468,15 @@ class DPTHead(nn.Module):
                 assert depth is not None
 
             if self.downsample_factor == 4 and self.num_scales == 1:
-                concat1 = torch.cat((cnn_features[0], cnn_features[1], layer_1), dim=1)
+                concat1 = self.cat((cnn_features[0], cnn_features[1], layer_1), dim=1)
             elif self.downsample_factor == 2 and self.num_scales == 2:
                 if self.return_feature:
-                    concat1 = torch.cat(
+                    concat1 = self.cat(
                         (cnn_features[0], cnn_features[1], mv_features[0], layer_1),
                         dim=1,
                     )
                 else:
-                    concat1 = torch.cat(
+                    concat1 = self.cat(
                         (
                             cnn_features[0],
                             cnn_features[1],
@@ -485,35 +487,35 @@ class DPTHead(nn.Module):
                         dim=1,
                     )
             else:
-                concat1 = torch.cat((cnn_features[0], layer_1), dim=1)
+                concat1 = self.cat((cnn_features[0], layer_1), dim=1)
             layer_1 = self.concat_projects[0](concat1)  # 1/2
 
             if self.downsample_factor == 4 and self.num_scales == 2:
                 assert isinstance(mv_features, list)
                 if self.return_feature:
-                    concat2 = torch.cat(
+                    concat2 = self.cat(
                         (cnn_features[1], layer_2, mv_features[0]), dim=1
                     )
                 else:
-                    concat2 = torch.cat(
+                    concat2 = self.cat(
                         (cnn_features[1], layer_2, mv_features[0], depth), dim=1
                     )
                 layer_2 = self.concat_projects[1](concat2)  # 1/4
 
-                concat3 = torch.cat((cnn_features[2], layer_3, mv_features[1]), dim=1)
+                concat3 = self.cat((cnn_features[2], layer_3, mv_features[1]), dim=1)
                 layer_3 = self.concat_projects[2](concat3)  # 1/8
             elif self.downsample_factor == 2 and self.num_scales == 2:
                 assert isinstance(mv_features, list)
-                concat2 = torch.cat((cnn_features[2], layer_2, mv_features[1]), dim=1)
+                concat2 = self.cat((cnn_features[2], layer_2, mv_features[1]), dim=1)
                 layer_2 = self.concat_projects[1](concat2)  # 1/4
 
                 concat3 = layer_3
                 layer_3 = self.concat_projects[2](concat3)  # 1/8
             elif self.downsample_factor == 4 and self.num_scales == 1:
                 if self.return_feature:
-                    concat2 = torch.cat((cnn_features[2], layer_2, mv_features), dim=1)
+                    concat2 = self.cat((cnn_features[2], layer_2, mv_features), dim=1)
                 else:
-                    concat2 = torch.cat(
+                    concat2 = self.cat(
                         (cnn_features[2], layer_2, mv_features, depth), dim=1
                     )
                 layer_2 = self.concat_projects[1](concat2)  # 1/4
@@ -521,13 +523,13 @@ class DPTHead(nn.Module):
                 concat3 = layer_3
                 layer_3 = self.concat_projects[2](concat3)  # 1/8
             else:
-                concat2 = torch.cat((cnn_features[1], layer_2), dim=1)
+                concat2 = self.cat((cnn_features[1], layer_2), dim=1)
                 layer_2 = self.concat_projects[1](concat2)  # 1/4
 
                 if self.return_feature:
-                    concat3 = torch.cat((cnn_features[2], layer_3, mv_features), dim=1)
+                    concat3 = self.cat((cnn_features[2], layer_3, mv_features), dim=1)
                 else:
-                    concat3 = torch.cat(
+                    concat3 = self.cat(
                         (cnn_features[2], layer_3, mv_features, depth), dim=1
                     )
                 layer_3 = self.concat_projects[2](concat3)  # 1/8

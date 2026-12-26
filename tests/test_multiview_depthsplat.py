@@ -176,6 +176,9 @@ def test_plane_sweep_matches_grid_sample(dtype: torch.dtype, neighbors: int, *, 
     depth = torch.linspace(1, 8, d, device="cuda").view(1, d, 1, 1).expand(b, -1, -1, -1)
     if per_pixel:
         depth = depth + torch.rand(b, d, h, w, device="cuda") * 0.01
+    # the fused sweep: float16 features, all else in float32
+    rounded = ref.half().float(), targets.half().float()
+    exact = reference_cost_volume(*rounded, k, poses, depth, grid_sample_disable_cudnn=True)
     with torch.autocast("cuda", dtype=torch.float16):
         want = reference_cost_volume(ref, targets, k, poses, depth, grid_sample_disable_cudnn=True)
         got = model._fused_cost_volume(None, ref, targets, k, poses, depth, _grid_sample_disable_cudnn=True)  # ty: ignore[invalid-argument-type]
@@ -190,7 +193,7 @@ def test_plane_sweep_matches_grid_sample(dtype: torch.dtype, neighbors: int, *, 
                 grid_sample_disable_cudnn=True,  # ty: ignore[invalid-argument-type]
             )
     torch.testing.assert_close(portable, want, atol=3e-5, rtol=3e-5)
-    torch.testing.assert_close(got, want, atol=3e-5, rtol=3e-5)
+    torch.testing.assert_close(got, exact, atol=3e-5, rtol=3e-5)
 
 
 @pytest.mark.gpu
@@ -327,3 +330,13 @@ def test_kernels_graphs_match_eager() -> None:
     assert len(graphs.graphs) == 2, f"want one graph per input size (failed: {list(graphs._failed)})"
     graphed.release_graphs()
     assert not graphs.graphs
+
+
+def test_cross_view_attention_matches_upstream() -> None:
+    """The UNet's attention over the pixels of all views as one SDPA call."""
+    from fastforks.multiview._swin import cross_view_attention  # noqa: PLC0415
+    from fastforks.multiview.models.depthsplat.net.ldm_unet.unet import QKVAttentionLegacy  # noqa: PLC0415
+
+    attn = QKVAttentionLegacy(4, n_frames=3, use_cross_view_self_attn=True)
+    qkv = torch.randn(3, 4 * 3 * 8, 20, generator=torch.Generator().manual_seed(1))
+    torch.testing.assert_close(cross_view_attention(attn, qkv), attn(qkv), rtol=1e-5, atol=1e-5)
