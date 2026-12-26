@@ -83,6 +83,21 @@ def resize(x: torch.Tensor, h: int, w: int, kind: Kind, *, levels: bool = True) 
     return out
 
 
+def tapped(
+    x: torch.Tensor, rows: tuple[torch.Tensor, torch.Tensor], columns: tuple[torch.Tensor, torch.Tensor]
+) -> torch.Tensor:
+    """Output row `i` is the sum of `weights[i] * x[rows[i]]`, the columns alike, in float32.
+
+    `rows`, `columns`: `(int64 indices, float32 weights)`, both `[size, taps]`, packed. `x`: `[B, C, H, W]`.
+    """
+    (iy, wy), (ix, wx), (b, c, height, width) = rows, columns, x.shape
+    (h, ny), (w, nx) = iy.shape, ix.shape
+    out = x.new_empty((b, c, h, w), dtype=torch.float32)
+    sizes = height, width, h, w, nx, ny, 0, out.numel()
+    load(x.device).launch("cv_area", *linear(out.numel()), x.float().contiguous(), ix, wx, iy, wy, out, *sizes)
+    return out
+
+
 def image_levels(image: torch.Tensor) -> torch.Tensor:
     """Round normalized image samples to the input detector's eight-bit levels."""
     x = image.float().contiguous()
