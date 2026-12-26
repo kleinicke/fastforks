@@ -52,7 +52,7 @@ GUARDED = {  # (file under src/fastforks, function) -> the guarded helper that m
 
 
 # Modules with top-level optional imports that are imported only from a function, after `load` checked `requires`.
-LAZY = ("vision_language/models/florence2/decoder.py",)
+LAZY = ("vision_language/models/florence2/cache.py",)
 # Libraries a family needs that its code never imports: transformers picks Florence-2's torchvision CLIP image
 # processor (the measured one) when torchvision is installed, else a PIL one.
 INDIRECT = {("vision_language", "florence2"): {"torchvision"}}

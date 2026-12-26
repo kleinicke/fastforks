@@ -105,8 +105,8 @@ def fusion(  # noqa: PLR0913, PLR0917 - the image tokens, the text side's factor
     The logits `x @ keys^T + key_bias` are one GEMM per head (text padded to a multiple of 8). Image queries softmax
     their rows over the text tokens, text queries their columns over the image tokens (both in float).
 
-    Returns the image tokens' values summed over the heads plus `value_bias`, `[B, image tokens, D]`, and per head and
-    text token the attended mean of `x`, `[B, heads, text tokens, D]`.
+    Returns `x` plus the image tokens' values summed over the heads and `value_bias`, `[B, image tokens, D]`, and per
+    head and text token the attended mean of `x`, `[B, heads, text tokens, D]`.
     """
     b, nv, width = x.shape
     heads, nt = keys.shape[1:3]
@@ -150,7 +150,7 @@ def fusion(  # noqa: PLR0913, PLR0917 - the image tokens, the text side's factor
     rows = heads * nv
     lib.launch("fusion_probs", ((rows + 7) // 8, 1, 1), (256, 1, 1), s, pt, lse, tmask, vmask, nv, ntp, heads, rows)
     values = values.mT.contiguous()
-    image = lin(s[0], values[0], value_bias)
+    image = lin(s[0], values[0], value_bias, res=x)
     for p, w in zip(s[1:], values[1:], strict=True):
         image = lin(p, w, res=image)
     text = torch.stack([torch.mm(p.mT, x) for p in pt])[:, :nt]  # cuBLAS: a sum over every image token in float32

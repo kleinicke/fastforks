@@ -32,11 +32,11 @@ from fastforks._core.mlx_cast import to_float32
 from fastforks._core.patch import base_type, override
 from fastforks._core.preprocess import resize_levels
 from fastforks._core.runner import host
-from fastforks._core.upload import device_tensor
-from fastforks._optimize.conv_ops import linear
+from fastforks._core.upload import device_tensor, retain_for_cuda_graph
+from fastforks._optimize.conv_ops import conv_fused, linear
 from fastforks.detection._attention import deformable_sample
 from fastforks.detection._runner import Forward, Runner
-from fastforks.kernels import msda
+from fastforks.kernels import frame_attn, msda
 from fastforks.shared import maskformer, mlx_wrap
 from fastforks.shared.activations import linear_relu as _linear_relu
 from fastforks.shared.bert_tokenizer import BertTokenizer
@@ -201,7 +201,7 @@ def _bi_attention_kernels(  # noqa: PLR0913 - transformers' signature and the sc
 ) -> tuple[tuple[torch.Tensor, None], tuple[torch.Tensor, None]]:
     """`_bi_attention_forward` from one float16 logits GEMM and `msda.fusion`'s two softmaxes, as upstream.
 
-    The image's output is multiplied by `vision_scale`.
+    The image's output is multiplied by `vision_scale` and added to `vision_features`.
 
     The heads are as wide as the model, so the image tokens' projections (query, value, output) are multiplied into the
     few text tokens instead, in float32. For the text's output that needs attention rows that sum to 1.
@@ -214,7 +214,7 @@ def _bi_attention_kernels(  # noqa: PLR0913 - transformers' signature and the sc
         (ov, _), text = _bi_attention_forward(
             self, vision_features, text_features, vision_attention_mask, text_attention_mask
         )
-        return (ov * vision_scale, None), text
+        return (vision_features + ov * vision_scale, None), text
     h, d = self.num_heads, self.head_dim
 
     def text_side(proj: torch.nn.Linear) -> torch.Tensor:  # [B, heads, text tokens, d]
@@ -244,12 +244,12 @@ def _fusion_layer_kernels(
     attention_mask_vision: torch.Tensor | None = None,
     attention_mask_text: torch.Tensor | None = None,
 ) -> tuple[tuple[torch.Tensor, None], tuple[torch.Tensor, None]]:
-    """Upstream `FusionLayer.forward`, the image's layer scale in the weights of `_bi_attention_kernels`."""
+    """Upstream `FusionLayer.forward`, the image's layer scale and sum in `_bi_attention_kernels`."""
     vision, text = self.layer_norm_vision(vision_features), self.layer_norm_text(text_features)
-    (dv, _), (dt, _) = _bi_attention_kernels(
+    (vision, _), (dt, _) = _bi_attention_kernels(
         self.attn, vision, text, attention_mask_vision, attention_mask_text, vision_scale=self.vision_param
     )
-    return (vision + dv, None), (text + self.text_param * dt, None)
+    return (vision, None), (text + self.text_param * dt, None)
 
 
 def _deformable_layer_kernels(
@@ -416,6 +416,10 @@ class Portable(Runner):
         ratios = torch.ones((b, len(shapes), 2), dtype=src.dtype, device=x.device)
         return src, mflat, lpos, shapes, sh, start, ratios
 
+    def _best_token(self, obj: torch.Tensor, text: torch.Tensor, valid: torch.Tensor) -> torch.Tensor:
+        """The score `[B, image tokens]` of the best text token for each image token."""
+        return self.net.model.encoder_output_class_embed(obj, text, valid).max(-1)[0]
+
     def _condition(
         self, vision: _Vision, feat: torch.Tensor, att: torch.Tensor, pos: torch.Tensor
     ) -> tuple[torch.Tensor, torch.Tensor]:
@@ -442,11 +446,10 @@ class Portable(Runner):
         vis_h, txt_h = enc.last_hidden_state_vision, enc.last_hidden_state_text
         del enc, src, lpos, feat, att, pos
         obj, proposals = m.generate_encoder_output_proposals(vis_h, ~mflat, shapes)
-        enc_cls = m.encoder_output_class_embed(obj, txt_h, tmask)
+        score = self._best_token(obj, txt_h, tmask)
         coords = m.encoder_output_bbox_embed(obj) + proposals
         del obj, proposals
-        top = torch.topk(enc_cls.max(-1)[0], m.config.num_queries, dim=1)[1]
-        del enc_cls
+        top = torch.topk(score, m.config.num_queries, dim=1)[1]
         ref = torch.gather(coords, 1, top.unsqueeze(-1).expand(-1, -1, 4)).sigmoid()
         del coords, top
         target = m.query_position_embeddings.weight.unsqueeze(0).expand(b, -1, -1)
@@ -562,6 +565,13 @@ def _float_copy(mod: torch.nn.Module) -> torch.nn.Module:
     return copy.deepcopy(mod).float()
 
 
+def _project(layers: Any, x: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - a conv and its GroupNorm
+    """An input projection of an fp16 map as channels-last rows `[B, H, W, C]`."""
+    conv, norm = layers
+    y = conv_fused(x, conv.weight, conv.bias, None, conv.padding, conv.stride, 0).permute(0, 2, 3, 1)
+    return frame_attn.group_norm(y, norm.num_groups, norm.weight, norm.bias, norm.eps)
+
+
 class Kernels(Portable):
     """Fused multi-scale sampling and fusion softmax kernels, Swin gathers; FFN ReLUs in the GEMM epilogue.
 
@@ -590,6 +600,43 @@ class Kernels(Portable):
                 mod.activation_fn = torch.nn.Identity()
                 if type(mod).__name__.endswith("DeformableLayer"):
                     override(mod, _deformable_layer_kernels)
+        frame_attn.load(ctx.device)
+        self.net.model.input_proj_vision.to(memory_format=torch.channels_last)
+        self._encodings: tuple[tuple[tuple[int, int], ...], torch.Tensor] | None = None
+
+    def _visual_features(self, x: torch.Tensor) -> _Vision:
+        m, b = self.net.model, x.shape[0]
+        maps = m.backbone.conv_encoder.model(x.to(self.dt), return_dict=True).feature_maps
+        rows = [_project(layers, s) for layers, s in zip(m.input_proj_vision, maps, strict=False)]
+        for layers in m.input_proj_vision[len(maps) :]:
+            rows.append(_project(layers, maps[-1] if len(rows) == len(maps) else rows[-1].permute(0, 3, 1, 2)))
+        del maps
+        shapes = [(r.shape[1], r.shape[2]) for r in rows]
+        src = torch.cat([r.flatten(1, 2) for r in rows], 1)
+        del rows
+        sh = device_tensor(shapes, dtype=torch.long, device=x.device)
+        start = torch.cat((sh.new_zeros((1,)), sh.prod(1).cumsum(0)[:-1]))
+        ratios = torch.ones((b, len(shapes), 2), dtype=src.dtype, device=x.device)
+        valid = torch.ones(src.shape[:2], dtype=torch.bool, device=x.device)
+        return src, valid, self._positions(tuple(shapes), x).expand(b, -1, -1), shapes, sh, start, ratios
+
+    def _positions(self, shapes: tuple[tuple[int, int], ...], x: torch.Tensor) -> torch.Tensor:
+        """The position encodings of the levels' tokens, kept for the last sizes."""
+        if self._encodings is None or self._encodings[0] != shapes:
+            m, parts = self.net.model, []
+            for i, shape in enumerate(shapes):
+                valid = torch.ones((1, *shape), dtype=torch.bool, device=x.device)
+                p = m.backbone.position_embedding(valid[:, None], valid).to(self.dt)
+                parts.append(p.flatten(2).transpose(1, 2) + m.level_embed[i])
+            pos = torch.cat(parts, 1)
+            if x.is_cuda and torch.cuda.is_current_stream_capturing():
+                return pos  # the graph's own
+            self._encodings = shapes, pos
+        retain_for_cuda_graph(self._encodings[1])
+        return self._encodings[1]
+
+    def _best_token(self, obj: torch.Tensor, text: torch.Tensor, valid: torch.Tensor) -> torch.Tensor:  # noqa: ARG002
+        return torch.bmm(obj, text.mT).amax(-1)  # every token is valid, and the learned bias changes no order
 
 
 RUNNERS = {

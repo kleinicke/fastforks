@@ -37,7 +37,7 @@ OPTIONAL = {
     },
     "transformers": {  # optional libraries imported only when constructing their networks
         "vision_language/models/florence2/model.py",
-        "vision_language/models/florence2/decoder.py",
+        "vision_language/models/florence2/cache.py",
         "shared/seginfer/__init__.py",
     },
     # a dependency of transformers: the SigLIP 2 tokenizer.json
