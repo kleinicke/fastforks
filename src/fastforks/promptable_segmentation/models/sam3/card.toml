@@ -9,6 +9,7 @@ licence_notes = [
 ]
 
 limitations = [
+  "`concept_video` with sam3.1 on 10 DAVIS clips (17 text prompts, 19 objects): J&F 75.6 with kernels, 75.7 portable, 75.9 with the authors' predictor. Rare words can find nothing: 'kite' and 'paraglider' did not, in any of the three.",
   "Eager CUDA portable skips the mask decoder when no query passes the score threshold. The synthetic 1024 × 1024 speed input has zero detections. For a COCO person prompt with a surviving detection and a cached image embedding, paired latency was about 30 ms before and after the change.",
   "On a 1920 × 1080 COCO image with a person prompt and `score_threshold=0`, portable returned 200 masks and used 2,215 MiB peak allocation, down from 3,765 MiB on the RTX 5060 Ti. Masks, boxes and scores matched bit for bit. Paired latency was 204.3 ms before and 206.0 ms after.",
   "On the RTX 5060 Ti in kernels mode, stream=True reduces the peak allocated memory for one image from 2,011 to 630 MiB at the same speed. Only the first call with a new text takes about 35 ms longer. The masks agree to a few pixels.",

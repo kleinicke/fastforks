@@ -127,7 +127,7 @@ Speed and memory not measured for: `da3-small-multiview`, `da3-base-multiview`, 
 - Variants: `da3-small-multiview`, `da3-base-multiview`, `da3-large-1.1-multiview`, `da3-giant-1.1-multiview`
 - Outputs: depth, confidence, intrinsics, cam_to_world; kind: `scale_invariant`
 - Input size: any H x W >= 1, resized or padded inside the model
-- Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `da3-small-multiview` not measured yet; `da3-base-multiview` not measured yet; `da3-large-1.1-multiview` not measured yet; `da3-giant-1.1-multiview` not measured yet
+- Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `da3-small-multiview` 3000x4000 (3.6 GiB peak allocated, 5.7 reserved); `da3-base-multiview` 3000x4000 (3.7 GiB peak allocated, 5.9 reserved); `da3-large-1.1-multiview` 3000x4000 (4.2 GiB peak allocated, 6.4 reserved); `da3-giant-1.1-multiview` 3000x4000 (5.8 GiB peak allocated, 8.1 reserved)
 
 ### Measured
 

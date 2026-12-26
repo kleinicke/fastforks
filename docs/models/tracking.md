@@ -12,23 +12,23 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 
 Best at their speed, fastest first:
 
-- TAP-Vid DAVIS average Jaccard (%): [`locotrack-b`](#locotrack) (67.0 ms, 67.3), [`tapnext`](#tapnext) (324.4 ms, 71.0).
+- TAP-Vid DAVIS average Jaccard (%): [`locotrack-b`](#locotrack) (67.0 ms, 67.2), [`tapnext`](#tapnext) (324.4 ms, 71.0).
   - Better at their speed, not for commercial use: [`cotracker3-online`](#cotracker) (150.2 ms, 70.2).
 
 | model | commercial | TAP-Vid DAVIS average Jaccard (%) ↑ | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|---|
-| [`alltracker`](#alltracker) | yes | 67.4 | 191, 2.5x | 936, 0.4x |
-| [`alltracker-tiny`](#alltracker) | yes | 65.3 | 186, 2.3x | 996, 0.45x |
+| [`alltracker`](#alltracker) | yes | 67.5 | 191, 2.5x | 936, 0.4x |
+| [`alltracker-tiny`](#alltracker) | yes | 65.4 | 186, 2.3x | 996, 0.45x |
 | [`bootstapir`](#tapir) | yes | 65.5 | 118, 2.1x | 676, 0.87x |
-| [`cotracker3-offline`](#cotracker) | no | 67.9 | 132, 1.9x | 1124, 0.45x |
+| [`cotracker3-offline`](#cotracker) | no | 67.8 | 132, 1.9x | 1124, 0.45x |
 | [`cotracker3-online`](#cotracker) | no | 70.2 | 150, 2.2x | 968, 0.51x |
-| [`locotrack-b`](#locotrack) | yes | 67.3 | 67.0, 3.0x | 628, 0.8x |
-| [`locotrack-s`](#locotrack) | yes | 64.8 | 49.8, 3.9x | 604, 0.74x |
-| [`tapir`](#tapir) | yes | 62.7 | 87.7, 2.1x | 578, 1.0x |
+| [`locotrack-b`](#locotrack) | yes | 67.2 | 67.0, 3.0x | 628, 0.8x |
+| [`locotrack-s`](#locotrack) | yes | 64.7 | 49.8, 3.9x | 604, 0.74x |
+| [`tapir`](#tapir) | yes | 62.6 | 87.7, 2.1x | 578, 1.0x |
 | [`tapnext`](#tapnext) | yes | 71.0 | 324, 2.8x | 858, 0.45x |
 | [`tapnext-pp`](#tapnext) | yes | 71.5 | 382, 3.9x | 1074, 0.63x |
-| [`track-on-r`](#track_on) | yes | 71.1 | 618, 3.3x | 1170, 0.61x |
-| [`track-on2`](#track_on) | yes | 69.7 | 633, 3.1x | 1174, 0.75x |
+| [`track-on-r`](#track_on) | yes | 71.2 | 618, 3.3x | 1170, 0.61x |
+| [`track-on2`](#track_on) | yes | 69.6 | 633, 3.1x | 1174, 0.75x |
 
 <a id="alltracker"></a>
 
@@ -72,15 +72,15 @@ Query-first TAP-Vid protocol: frames resized to 256 x 256 (PIL Lanczos) before t
 
 | variant | dataset | original fp32 | original fp16 | portable | portable fp32 | kernels | TensorRT | note |
 |---|---|---|---|---|---|---|---|---|
-| `alltracker` | TAP-Vid DAVIS (query first), every 3rd video, AJ / delta_avg / OA % | 67.45 / 78.66 / 90.82 | 67.41 / 78.65 / 90.69 | 67.42 / 78.71 / 90.70 | 67.42 / 78.66 / 90.79 | 67.38 / 78.63 / 90.65 |  |  |
+| `alltracker` | TAP-Vid DAVIS (query first), every 3rd video, AJ / delta_avg / OA % | 67.45 / 78.66 / 90.82 | 67.41 / 78.65 / 90.69 | 67.42 / 78.71 / 90.70 | 67.42 / 78.66 / 90.79 | 67.46 / 78.63 / 90.85 |  |  |
 | `alltracker` | TAP-Vid DAVIS (query first), AJ / delta_avg / OA % | 64.17 / 77.00 / 89.49 |  | 64.14 / 77.04 / 89.44 | 64.15 / 77.02 / 89.46 | 64.15 / 77.04 / 89.44 |  |  |
 | `alltracker` | TAP-Vid DAVIS (10 clips), first 16 frames and up to 20 queries, AJ / delta_avg / OA % |  |  |  | 80.68 / 88.98 / 95.85 |  | 80.70 / 89.00 / 95.85 |  |
 | `alltracker` | TAP-Vid DAVIS, 24 frames at 480 x 854 and 256 queries, AJ / delta_avg / OA % |  |  | 78.26 / 87.41 / 93.98 |  |  | 78.26 / 87.40 / 93.96 |  |
-| `alltracker-tiny` | TAP-Vid DAVIS (query first), every 3rd video, AJ / delta_avg / OA % | 65.33 / 76.69 / 88.14 |  | 65.36 / 76.66 / 88.14 | 65.38 / 76.69 / 88.17 | 65.34 / 76.66 / 88.10 |  |  |
+| `alltracker-tiny` | TAP-Vid DAVIS (query first), every 3rd video, AJ / delta_avg / OA % | 65.33 / 76.69 / 88.14 |  | 65.36 / 76.66 / 88.14 | 65.38 / 76.69 / 88.17 | 65.39 / 76.67 / 88.21 |  |  |
 | `alltracker-tiny` | TAP-Vid DAVIS (10 clips), first 16 frames and up to 20 queries, AJ / delta_avg / OA % |  |  |  | 79.18 / 87.46 / 95.98 |  | 79.19 / 87.46 / 95.95 |  |
 | `alltracker-tiny` | TAP-Vid DAVIS, 24 frames at 480 x 854 and 256 queries, AJ / delta_avg / OA % |  |  | 77.31 / 86.35 / 93.36 |  |  | 77.31 / 86.35 / 93.36 |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 13e85ac2e / 8d5bccf, 2026-11-13 to 2026-12-18; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 3f5e2a34 / bb4e8b64, 2026-11-17 to 2026-11-18; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 8d5bccf, 2026-11-13; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 13e85ac2e / 3f5e2a34, 2026-11-18 to 2026-12-18.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 13e85ac2e / 8d5bccf, 2026-11-13 to 2026-12-18; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 3f5e2a34 / bb4e8b64, 2026-11-17 to 2026-11-18; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 8d5bccf / b4232dfd3, 2026-11-13 to 2026-12-26; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 13e85ac2e / 3f5e2a34, 2026-11-18 to 2026-12-18.
 
 ### Parity
 
@@ -143,13 +143,13 @@ Query-first TAP-Vid protocol: frames resized to 256 x 256 (PIL Lanczos) before t
 
 | variant | dataset | original fp32 | original fp16 | portable | portable fp32 | kernels | TensorRT | note |
 |---|---|---|---|---|---|---|---|---|
-| `bootstapir` | TAP-Vid DAVIS (query first), every 3rd video, AJ / delta_avg / OA % | 65.49 / 76.75 / 92.56 | 65.53 / 76.72 / 92.55 | 65.56 / 76.78 / 92.44 | 65.49 / 76.76 / 92.58 | 65.51 / 76.72 / 92.51 |  |  |
+| `bootstapir` | TAP-Vid DAVIS (query first), every 3rd video, AJ / delta_avg / OA % | 65.49 / 76.75 / 92.56 | 65.53 / 76.72 / 92.55 | 65.56 / 76.78 / 92.44 | 65.49 / 76.76 / 92.58 | 65.54 / 76.74 / 92.58 |  |  |
 | `bootstapir` | TAP-Vid DAVIS (query first), AJ / delta_avg / OA % | 62.27 / 74.62 / 89.67 |  | 62.29 / 74.61 / 89.66 | 62.26 / 74.59 / 89.68 | 62.27 / 74.61 / 89.64 |  |  |
 | `bootstapir` | TAP-Vid DAVIS, 24 frames at 480 x 854 and 256 queries, AJ / delta_avg / OA % |  |  | 76.48 / 85.66 / 94.21 |  |  | 76.47 / 85.65 / 94.16 |  |
-| `tapir` | TAP-Vid DAVIS (query first), every 3rd video, AJ / delta_avg / OA % | 62.63 / 74.54 / 90.14 | 62.62 / 74.60 / 90.18 | 62.74 / 74.59 / 90.11 | 62.62 / 74.51 / 90.14 | 62.73 / 74.55 / 90.21 |  |  |
+| `tapir` | TAP-Vid DAVIS (query first), every 3rd video, AJ / delta_avg / OA % | 62.63 / 74.54 / 90.14 | 62.62 / 74.60 / 90.18 | 62.74 / 74.59 / 90.11 | 62.62 / 74.51 / 90.14 | 62.60 / 74.54 / 90.12 |  |  |
 | `tapir` | TAP-Vid DAVIS, 24 frames at 480 x 854 and 256 queries, AJ / delta_avg / OA % |  |  | 73.08 / 82.50 / 93.33 |  |  | 73.08 / 82.47 / 93.34 |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 2ab50677c / 8d5bccf, 2026-11-12 to 2026-12-17; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks bb4e8b64, 2026-11-17; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 8d5bccf, 2026-11-12 to 2026-11-13; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 2ab50677c, 2026-12-17.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 2ab50677c / 8d5bccf, 2026-11-12 to 2026-12-17; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks bb4e8b64, 2026-11-17; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 8d5bccf / b4232dfd3, 2026-11-13 to 2026-12-26; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 2ab50677c, 2026-12-17.
 
 ### Parity
 
@@ -210,14 +210,14 @@ Query-first TAP-Vid protocol: frames resized to 256 x 256 (PIL Lanczos) before t
 
 | variant | dataset | original fp32 | original fp16 | portable | portable fp32 | kernels | TensorRT | note |
 |---|---|---|---|---|---|---|---|---|
-| `cotracker3-offline` | TAP-Vid DAVIS (query first), every 3rd video, AJ / delta_avg / OA % | 67.81 / 78.75 / 93.49 | 67.86 / 78.78 / 93.51 | 67.79 / 78.74 / 93.48 | 67.82 / 78.75 / 93.49 | 67.86 / 78.78 / 93.49 |  |  |
+| `cotracker3-offline` | TAP-Vid DAVIS (query first), every 3rd video, AJ / delta_avg / OA % | 67.81 / 78.75 / 93.49 | 67.86 / 78.78 / 93.51 | 67.79 / 78.74 / 93.48 | 67.82 / 78.75 / 93.49 | 67.81 / 78.72 / 93.48 |  |  |
 | `cotracker3-offline` | TAP-Vid DAVIS, 24 frames at 480 x 854 and 256 queries, AJ / delta_avg / OA % |  |  | 77.70 / 87.77 / 93.23 |  |  | 77.71 / 87.77 / 93.22 |  |
-| `cotracker3-online` | TAP-Vid DAVIS (query first), every 3rd video, AJ / delta_avg / OA % | 70.34 / 80.63 / 94.28 | 70.28 / 80.62 / 94.26 | 70.32 / 80.62 / 94.26 | 70.34 / 80.64 / 94.30 | 70.25 / 80.63 / 94.22 |  |  |
+| `cotracker3-online` | TAP-Vid DAVIS (query first), every 3rd video, AJ / delta_avg / OA % | 70.34 / 80.63 / 94.28 | 70.28 / 80.62 / 94.26 | 70.32 / 80.62 / 94.26 | 70.34 / 80.64 / 94.30 | 70.25 / 80.62 / 94.25 |  |  |
 | `cotracker3-online` | TAP-Vid DAVIS, 24 frames at 480 x 854 and 256 queries, AJ / delta_avg / OA % |  |  | 77.21 / 86.65 / 93.10 |  |  | 77.21 / 86.63 / 93.11 |  |
 | `cotracker3-online` | TAP-Vid DAVIS, 8 frames at 256 x 256 and 16 queries, AJ / delta_avg / OA % |  |  |  | 90.61 / 95.75 / 97.67 |  | 90.61 / 95.75 / 97.67 |  |
 | `cotracker3-online` | TAP-Vid DAVIS, 24 frames at 256 x 256 and 16 queries, AJ / delta_avg / OA % |  |  |  | 79.68 / 90.27 / 92.76 |  | 79.68 / 90.27 / 92.76 |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 2ab50677c / 733548896+dirty / f104019b, 2026-11-14 to 2026-12-25; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 733548896+dirty / bb4e8b64 / d0b6aec5, 2026-11-17 to 2026-12-25; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 733548896+dirty / f104019b, 2026-11-14 to 2026-12-25; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 2ab50677c / d0b6aec5, 2026-11-18 to 2026-12-17.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 2ab50677c / 733548896+dirty / f104019b, 2026-11-14 to 2026-12-25; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 733548896+dirty / bb4e8b64 / d0b6aec5, 2026-11-17 to 2026-12-25; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks b4232dfd3, 2026-12-26; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 2ab50677c / d0b6aec5, 2026-11-18 to 2026-12-17.
 
 ### Parity
 
@@ -288,12 +288,12 @@ Query-first TAP-Vid protocol: frames resized to 256 x 256 (PIL Lanczos) before t
 
 | variant | dataset | original fp32 | original fp16 | portable | portable fp32 | kernels | TensorRT | note |
 |---|---|---|---|---|---|---|---|---|
-| `locotrack-b` | TAP-Vid DAVIS (query first), every 3rd video, AJ / delta_avg / OA % | 67.19 / 78.05 / 89.58 | 67.31 / 78.11 / 89.85 | 67.31 / 78.07 / 89.89 | 67.23 / 78.11 / 89.76 | 67.29 / 78.10 / 89.83 |  |  |
+| `locotrack-b` | TAP-Vid DAVIS (query first), every 3rd video, AJ / delta_avg / OA % | 67.19 / 78.05 / 89.58 | 67.31 / 78.11 / 89.85 | 67.31 / 78.07 / 89.89 | 67.23 / 78.11 / 89.76 | 67.22 / 78.08 / 89.75 |  |  |
 | `locotrack-b` | TAP-Vid DAVIS, 8 frames and 16 queries per clip, AJ / delta_avg / OA % |  |  | 89.53 / 94.82 / 97.35 |  |  | 89.53 / 94.81 / 97.35 |  |
-| `locotrack-s` | TAP-Vid DAVIS (query first), every 3rd video, AJ / delta_avg / OA % | 64.81 / 76.91 / 86.51 |  |  | 64.75 / 76.86 / 86.42 |  |  |  |
+| `locotrack-s` | TAP-Vid DAVIS (query first), every 3rd video, AJ / delta_avg / OA % | 64.81 / 76.91 / 86.51 |  |  | 64.75 / 76.86 / 86.42 | 64.74 / 76.80 / 86.41 |  |  |
 | `locotrack-s` | TAP-Vid DAVIS, 8 frames and 16 queries per clip, AJ / delta_avg / OA % |  |  | 89.00 / 94.41 / 97.48 |  | 89.00 / 94.41 / 97.48 | 89.07 / 94.41 / 97.48 |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks b3358de3 / db9e79d5, 2026-11-13 to 2026-11-17; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 2da1b4d2 / bb4e8b64, 2026-11-17 to 2026-11-18; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 78a59767f / db9e79d5, 2026-11-13 to 2026-11-20; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks b3358de3, 2026-11-17.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks b3358de3 / db9e79d5, 2026-11-13 to 2026-11-17; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 2da1b4d2 / bb4e8b64, 2026-11-17 to 2026-11-18; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 78a59767f / b4232dfd3, 2026-11-20 to 2026-12-26; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks b3358de3, 2026-11-17.
 
 ### Parity
 
@@ -353,13 +353,13 @@ Query-first TAP-Vid protocol: frames resized to 256 x 256 (PIL Lanczos) before t
 
 | variant | dataset | original fp32 | original fp16 | portable | portable fp32 | kernels | TensorRT | note |
 |---|---|---|---|---|---|---|---|---|
-| `tapnext` | TAP-Vid DAVIS (query first), every 3rd video, AJ / delta_avg / OA % | 71.01 / 82.01 / 95.18 | 71.02 / 82.02 / 95.19 | 71.02 / 82.02 / 95.19 | 71.01 / 82.01 / 95.18 | 71.02 / 82.03 / 95.23 |  |  |
+| `tapnext` | TAP-Vid DAVIS (query first), every 3rd video, AJ / delta_avg / OA % | 71.01 / 82.01 / 95.18 | 71.02 / 82.02 / 95.19 | 71.02 / 82.02 / 95.19 | 71.01 / 82.01 / 95.18 | 71.05 / 82.03 / 95.19 |  |  |
 | `tapnext` | TAP-Vid DAVIS (query first), AJ / delta_avg / OA % | 66.55 / 79.48 / 92.16 | 66.55 / 79.49 / 92.17 | 66.55 / 79.49 / 92.17 | 66.55 / 79.48 / 92.16 | 66.56 / 79.50 / 92.18 |  |  |
 | `tapnext` | TAP-Vid DAVIS, 24 frames at 480 x 854 and 256 queries, AJ / delta_avg / OA % |  |  | 79.62 / 88.63 / 94.69 |  |  | 79.63 / 88.64 / 94.71 |  |
-| `tapnext-pp` | TAP-Vid DAVIS (query first), every 3rd video, AJ / delta_avg / OA % | 71.48 / 82.43 / 94.96 | 71.50 / 82.43 / 94.96 | 71.50 / 82.43 / 94.96 | 71.48 / 82.43 / 94.96 | 71.47 / 82.41 / 94.98 |  |  |
+| `tapnext-pp` | TAP-Vid DAVIS (query first), every 3rd video, AJ / delta_avg / OA % | 71.48 / 82.43 / 94.96 | 71.50 / 82.43 / 94.96 | 71.50 / 82.43 / 94.96 | 71.48 / 82.43 / 94.96 | 71.51 / 82.43 / 94.97 |  |  |
 | `tapnext-pp` | TAP-Vid DAVIS, 24 frames at 480 x 854 and 256 queries, AJ / delta_avg / OA % |  |  | 80.01 / 88.86 / 95.10 |  |  | 80.03 / 88.85 / 95.11 |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks  / 2ab50677c, 2026-11-12 to 2026-12-18; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks bb4e8b64, 2026-11-17 to 2026-11-18; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, 2026-11-12; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 2ab50677c, 2026-12-17 to 2026-12-18.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks  / 2ab50677c, 2026-11-12 to 2026-12-18; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks bb4e8b64, 2026-11-17 to 2026-11-18; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks  / b4232dfd3, 2026-11-12 to 2026-12-26; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 2ab50677c, 2026-12-17 to 2026-12-18.
 
 ### Parity
 
@@ -424,14 +424,14 @@ Query-first TAP-Vid protocol: frames resized to 256 x 256 (PIL Lanczos) before t
 
 | variant | dataset | original fp32 | original fp16 | portable | portable fp32 | kernels | portable + torch.compile | TensorRT | note |
 |---|---|---|---|---|---|---|---|---|---|
-| `track-on2` | TAP-Vid DAVIS (query first), every 3rd video, AJ / delta_avg / OA % | 69.60 / 81.26 / 92.96 | 69.64 / 81.30 / 92.94 | 69.69 / 81.33 / 92.94 | 69.59 / 81.26 / 92.95 | 69.65 / 81.32 / 92.93 |  |  |  |
+| `track-on2` | TAP-Vid DAVIS (query first), every 3rd video, AJ / delta_avg / OA % | 69.60 / 81.26 / 92.96 | 69.64 / 81.30 / 92.94 | 69.69 / 81.33 / 92.94 | 69.59 / 81.26 / 92.95 | 69.56 / 81.25 / 92.84 |  |  |  |
 | `track-on2` | TAP-Vid DAVIS (10 clips), first 16 frames and up to 20 queries, AJ / delta_avg / OA % |  |  | 80.74 / 90.52 / 95.19 | 80.74 / 90.54 / 95.19 |  | 80.79 / 90.55 / 95.19 | 80.75 / 90.55 / 95.19 |  |
 | `track-on2` | TAP-Vid DAVIS, 24 frames at 480 x 854 and 256 queries, AJ / delta_avg / OA % |  |  | 77.42 / 87.79 / 93.71 |  |  |  | 77.43 / 87.80 / 93.71 |  |
-| `track-on-r` | TAP-Vid DAVIS (query first), every 3rd video, AJ / delta_avg / OA % | 71.09 / 82.19 / 94.20 |  |  | 71.09 / 82.19 / 94.20 |  |  |  |  |
+| `track-on-r` | TAP-Vid DAVIS (query first), every 3rd video, AJ / delta_avg / OA % | 71.09 / 82.19 / 94.20 |  |  | 71.09 / 82.19 / 94.20 | 71.17 / 82.24 / 94.20 |  |  |  |
 | `track-on-r` | TAP-Vid DAVIS (10 clips), first 16 frames and up to 20 queries, AJ / delta_avg / OA % |  |  | 82.08 / 91.10 / 95.90 | 82.05 / 91.08 / 95.90 | 82.02 / 91.08 / 95.87 | 82.06 / 91.08 / 95.90 | 82.05 / 91.08 / 95.90 |  |
 | `track-on-r` | TAP-Vid DAVIS, 24 frames at 480 x 854 and 256 queries, AJ / delta_avg / OA % |  |  | 79.95 / 89.16 / 94.92 |  |  |  | 79.95 / 89.16 / 94.93 |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 6327e81d / c264950b0 / db9e79d5, 2026-11-13 to 2026-12-18; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 2da1b4d2 / bb4e8b64 / c12bf7a9 / c8dd032d, 2026-11-17 to 2026-11-18; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 78a59767f / db9e79d5, 2026-11-13 to 2026-11-20; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 6327e81d, 2026-11-18; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks c12bf7a9 / c264950b0 / c8dd032d, 2026-11-18 to 2026-12-18.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 6327e81d / c264950b0 / db9e79d5, 2026-11-13 to 2026-12-18; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 2da1b4d2 / bb4e8b64 / c12bf7a9 / c8dd032d, 2026-11-17 to 2026-11-18; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 78a59767f / b4232dfd3, 2026-11-20 to 2026-12-26; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 6327e81d, 2026-11-18; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks c12bf7a9 / c264950b0 / c8dd032d, 2026-11-18 to 2026-12-18.
 
 ### Parity
 

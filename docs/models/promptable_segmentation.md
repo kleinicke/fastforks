@@ -12,17 +12,17 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 
 Best at their speed, fastest first:
 
-- COCO mIoU, one point per object (%): [`efficientvit-sam-l2`](#efficientvit_sam) (6.0 ms, 56.3), [`efficientvit-sam-xl0`](#efficientvit_sam) (9.7 ms, 58.9), [`efficientvit-sam-xl1`](#efficientvit_sam) (15.3 ms, 59.4), [`sam2.1-hiera-large`](#sam2) (38.0 ms, 64.9).
+- COCO mIoU, one point per object (%): [`efficientvit-sam-l2`](#efficientvit_sam) (6.0 ms, 56.5), [`efficientvit-sam-xl0`](#efficientvit_sam) (9.7 ms, 58.9), [`efficientvit-sam-xl1`](#efficientvit_sam) (15.3 ms, 59.4), [`sam2.1-hiera-large`](#sam2) (38.0 ms, 64.9).
 - Text prompts, COCO mask AP: [`sam3.1`](#sam3) (93.7 ms, 45.0).
 - Objects in videos, DAVIS 2017 J&F (%): [`edgetam`](#edgetam) (7.2 ms, 83.9), [`sam2.1-hiera-large`](#sam2) (38.0 ms, 85.9).
 
 | model | commercial | COCO mIoU, one point per object (%) ↑ | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|---|
 | [`clipseg`](#clipseg) | yes | – | 2.82, 5.4x ‡ | 412, 1.0x |
-| [`edgetam`](#edgetam) | yes | 50.3 | 7.22, 3.0x ‡ | 150, 0.32x |
+| [`edgetam`](#edgetam) | yes | 50.4 | 7.22, 3.0x ‡ | 150, 0.32x |
 | [`efficientvit-sam-l0`](#efficientvit_sam) | yes | 54.6 | 4.48, 5.9x | 272, 1.2x |
 | [`efficientvit-sam-l1`](#efficientvit_sam) | yes | 55.4 | 5.18, 5.8x | 254, 0.91x |
-| [`efficientvit-sam-l2`](#efficientvit_sam) | yes | 56.3 | 6.03, 5.7x | 326, 0.95x |
+| [`efficientvit-sam-l2`](#efficientvit_sam) | yes | 56.5 | 6.03, 5.7x | 326, 0.95x |
 | [`efficientvit-sam-xl0`](#efficientvit_sam) | yes | 58.9 | 9.75, 2.9x | 492, 0.73x |
 | [`efficientvit-sam-xl1`](#efficientvit_sam) | yes | 59.4 | 15.3, 2.7x | 686, 0.67x |
 | [`insid3-vitl16`](#insid3) | yes | – | 141, 5.1x | 1778, 1.0x |
@@ -136,10 +136,10 @@ One point per ground-truth instance (the interior point farthest from the border
 
 | variant | dataset | original fp16 | portable | portable fp32 | kernels | note |
 |---|---|---|---|---|---|---|
-| `edgetam` | COCO val2017, every 10th image, point prompts, mIoU best of 3 / single mask % |  | 50.37 / 50.21 | 50.38 / 50.24 | 50.28 / 50.22 |  |
+| `edgetam` | COCO val2017, every 10th image, point prompts, mIoU best of 3 / single mask % |  | 50.37 / 50.21 | 50.38 / 50.24 | 50.35 / 50.17 |  |
 | `edgetam` | DAVIS 2017 val, every 3rd sequence, video tracking, J&F / J / F % | 83.91 / 79.83 / 87.98 | 83.84 / 79.75 / 87.93 |  | 83.92 / 79.83 / 88.00 |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks c0606f892 / ff85d58ef, 2026-11-30 to 2026-12-26; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks c0606f892, 2026-11-30; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks c0606f892 / ff85d58ef, 2026-11-30 to 2026-12-26.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks c0606f892 / ff85d58ef, 2026-11-30 to 2026-12-26; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks c0606f892, 2026-11-30; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks b4232dfd3 / ff85d58ef, 2026-12-26.
 
 ### Parity
 
@@ -212,13 +212,13 @@ One point per ground-truth instance (the interior point farthest from the border
 
 | variant | dataset | original fp32 | original fp16 | portable | portable fp32 | kernels | note |
 |---|---|---|---|---|---|---|---|
-| `efficientvit-sam-l0` | COCO val2017, every 10th image, point prompts, mIoU best of 3 / single mask % | 54.45 / 50.57 | 54.60 / 50.50 | 54.58 / 50.54 | 54.62 / 50.57 | 54.59 / 50.52 |  |
+| `efficientvit-sam-l0` | COCO val2017, every 10th image, point prompts, mIoU best of 3 / single mask % | 54.45 / 50.57 | 54.60 / 50.50 | 54.58 / 50.54 | 54.62 / 50.57 | 54.64 / 50.52 |  |
 | `efficientvit-sam-l1` | COCO val2017, every 10th image, point prompts, mIoU best of 3 / single mask % | 55.48 / 51.26 | 55.38 / 51.06 | 55.37 / 51.01 | 55.44 / 51.22 | 55.42 / 51.08 |  |
-| `efficientvit-sam-l2` | COCO val2017, every 10th image, point prompts, mIoU best of 3 / single mask % | 56.50 / 52.23 | 56.58 / 52.29 | 56.44 / 52.25 | 56.33 / 52.20 | 56.34 / 52.22 |  |
+| `efficientvit-sam-l2` | COCO val2017, every 10th image, point prompts, mIoU best of 3 / single mask % | 56.50 / 52.23 | 56.58 / 52.29 | 56.44 / 52.25 | 56.33 / 52.20 | 56.50 / 52.22 |  |
 | `efficientvit-sam-xl0` | COCO val2017, every 10th image, point prompts, mIoU best of 3 / single mask % | 59.00 / 54.47 | 58.90 / 54.48 | 58.99 / 54.51 | 59.01 / 54.48 | 58.90 / 54.51 |  |
 | `efficientvit-sam-xl1` | COCO val2017, every 10th image, point prompts, mIoU best of 3 / single mask % | 59.38 / 54.84 | 59.33 / 54.84 | 59.40 / 54.85 | 59.45 / 54.84 | 59.43 / 54.85 |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, 2026-11-10; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 44640884, 2026-11-17; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, 2026-11-10.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, 2026-11-10; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 44640884, 2026-11-17; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks  / b4232dfd3, 2026-11-10 to 2026-12-26.
 
 ### Parity
 
@@ -327,10 +327,10 @@ One point per ground-truth instance (the interior point farthest from the border
 
 | variant | dataset | original fp32 | original fp16 | portable | portable fp32 | kernels | portable + torch.compile | note |
 |---|---|---|---|---|---|---|---|---|
-| `mobile-sam` | COCO val2017, every 10th image, point prompts, mIoU best of 3 / single mask % | 51.53 / 49.90 | 51.48 / 49.91 | 51.53 / 49.91 | 51.51 / 49.90 | 51.53 / 49.91 |  |  |
+| `mobile-sam` | COCO val2017, every 10th image, point prompts, mIoU best of 3 / single mask % | 51.53 / 49.90 | 51.48 / 49.91 | 51.53 / 49.91 | 51.51 / 49.90 | 51.52 / 49.91 |  |  |
 | `mobile-sam` | COCO val2017, single point, best-of-3 / single-mask mIoU % |  |  |  | 59.13 / 51.47 |  | 59.13 / 51.47 |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 5eafe838+dirty, 2026-11-10; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 44640884, 2026-11-17; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 5eafe838+dirty, 2026-11-10; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 23765f70, 2026-11-19.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 5eafe838+dirty, 2026-11-10; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 44640884, 2026-11-17; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks b4232dfd3, 2026-12-26; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 23765f70, 2026-11-19.
 
 ### Parity
 
@@ -531,7 +531,7 @@ One point per ground-truth instance (the interior point farthest from the border
 
 | variant | dataset | original fp32 | original fp16 | portable | portable fp32 | kernels | note |
 |---|---|---|---|---|---|---|---|
-| `sam2.1-hiera-tiny` | COCO val2017, every 10th image, point prompts, mIoU best of 3 / single mask % | 57.63 / 57.69 | 57.56 / 57.64 | 57.62 / 57.72 |  | 57.61 / 57.77 |  |
+| `sam2.1-hiera-tiny` | COCO val2017, every 10th image, point prompts, mIoU best of 3 / single mask % | 57.63 / 57.69 | 57.56 / 57.64 | 57.62 / 57.72 |  | 57.61 / 57.75 |  |
 | `sam2.1-hiera-tiny` | DAVIS 2017 val, every 3rd sequence, video tracking, J&F / J / F % | 83.80 / 79.70 / 87.90 | 83.86 / 79.50 / 88.22 | 83.76 / 79.68 / 87.84 |  | 83.77 / 79.68 / 87.85 |  |
 | `sam2.1-hiera-tiny` | DAVIS 2017 val, video tracking, J&F / J / F % | 87.54 / 84.83 / 90.26 | 87.65 / 84.86 / 90.45 | 87.53 / 84.84 / 90.23 | 87.52 / 84.81 / 90.22 | 87.54 / 84.84 / 90.24 |  |
 | `sam2.1-hiera-small` | COCO val2017, every 10th image, point prompts, mIoU best of 3 / single mask % | 59.39 / 58.46 | 59.34 / 58.42 | 59.38 / 58.49 | 59.38 / 58.47 | 59.38 / 58.47 |  |
@@ -541,7 +541,7 @@ One point per ground-truth instance (the interior point farthest from the border
 | `sam2.1-hiera-large` | COCO val2017, every 10th image, point prompts, mIoU best of 3 / single mask % | 64.88 / 64.71 | 64.77 / 64.73 | 64.86 / 64.68 | 64.88 / 64.70 | 64.87 / 64.70 |  |
 | `sam2.1-hiera-large` | DAVIS 2017 val, every 3rd sequence, video tracking, J&F / J / F % | 85.91 / 82.21 / 89.62 | 85.98 / 82.25 / 89.71 | 85.92 / 82.22 / 89.63 | 85.92 / 82.22 / 89.62 | 85.92 / 82.22 / 89.63 |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 84ba91d4 / 939adfe8, 2026-11-06 to 2026-11-12; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 30c7a8e9 / 44640884, 2026-11-18; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 84ba91d4 / 939adfe8, 2026-11-06 to 2026-11-12.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 84ba91d4 / 939adfe8, 2026-11-06 to 2026-11-12; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 30c7a8e9 / 44640884, 2026-11-18; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 84ba91d4 / 939adfe8 / b4232dfd3, 2026-11-06 to 2026-12-26.
 
 ### Parity
 
@@ -628,6 +628,7 @@ CPU, float32: max |diff| <= 0.0005 vs the original. GPU, float16 (the default), 
 
 ### Limitations
 
+- `concept_video` with sam3.1 on 10 DAVIS clips (17 text prompts, 19 objects): J&F 75.6 with kernels, 75.7 portable, 75.9 with the authors' predictor. Rare words can find nothing: 'kite' and 'paraglider' did not, in any of the three.
 - Eager CUDA portable skips the mask decoder when no query passes the score threshold. The synthetic 1024 × 1024 speed input has zero detections. For a COCO person prompt with a surviving detection and a cached image embedding, paired latency was about 30 ms before and after the change.
 - On a 1920 × 1080 COCO image with a person prompt and `score_threshold=0`, portable returned 200 masks and used 2,215 MiB peak allocation, down from 3,765 MiB on the RTX 5060 Ti. Masks, boxes and scores matched bit for bit. Paired latency was 204.3 ms before and 206.0 ms after.
 - On the RTX 5060 Ti in kernels mode, stream=True reduces the peak allocated memory for one image from 2,011 to 630 MiB at the same speed. Only the first call with a new text takes about 35 ms longer. The masks agree to a few pixels.

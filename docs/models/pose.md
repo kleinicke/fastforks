@@ -433,7 +433,7 @@ Speed and memory not measured for: `gnm-head`.
 - Variants: `gnm-head`
 - Outputs: keypoints, keypoint_scores, boxes, scores, keypoints_3d, translation, focal, vertices, shape_params, expression_params, joint_coords, local_rotations; label_set: `gnm-729`
 - Input size: any H x W >= 32, padded to a multiple of 32
-- Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `gnm-head` not measured yet
+- Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `gnm-head` 3000x4000 (1.4 GiB peak allocated, 1.4 reserved)
 
 ### Parity
 
@@ -473,7 +473,7 @@ Speed and memory not measured for: `gnm-landmarks-s`, `gnm-landmarks-l`.
 - Variants: `gnm-landmarks-s`, `gnm-landmarks-l`
 - Outputs: keypoints, keypoint_scores, boxes, scores; label_set: `gnm-729`
 - Input size: any H x W >= 32, padded to a multiple of 32
-- Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `gnm-landmarks-s` not measured yet; `gnm-landmarks-l` not measured yet
+- Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `gnm-landmarks-s` 3000x4000 (1.6 GiB peak allocated, 1.9 reserved); `gnm-landmarks-l` 3000x4000 (1.7 GiB peak allocated, 2.2 reserved)
 
 ### Parity
 

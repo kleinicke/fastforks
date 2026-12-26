@@ -502,12 +502,12 @@ Commercial use: unclear (treat as no) (weights: other).
 
 Any body part counts as person; ground truth = the COCO person masks. Original = the original code named under Details, same checkpoint and protocol.
 
-| variant | dataset | portable | portable fp32 | note |
-|---|---|---|---|---|
-| `sapiens2-seg-0.4b` | COCO val2017 persons, every 10th image, person IoU % | 60.75 | 60.73 |  |
-| `sapiens2-seg-1b` | COCO val2017 persons, every 10th image, person IoU % | 64.87 | 64.88 |  |
+| variant | dataset | portable | portable fp32 | kernels | note |
+|---|---|---|---|---|---|
+| `sapiens2-seg-0.4b` | COCO val2017 persons, every 10th image, person IoU % | 60.75 | 60.73 | 60.75 |  |
+| `sapiens2-seg-1b` | COCO val2017 persons, every 10th image, person IoU % | 64.87 | 64.88 | 64.87 |  |
 
-Measured on NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks c0606f892, 2026-11-30.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks c0606f892, 2026-11-30; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks c0606f892, 2026-11-30; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks b4232dfd3, 2026-12-26.
 
 ### Parity
 

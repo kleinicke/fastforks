@@ -395,7 +395,7 @@ BSDS500 measures outlines as people draw them. `lineart*` and `anyline` make lin
 
 Best at their speed, fastest first:
 
-- COCO mIoU, one point per object (%): [`efficientvit-sam-l2`](models/promptable_segmentation.md#efficientvit-sam) (6.0 ms, 56.3), [`efficientvit-sam-xl0`](models/promptable_segmentation.md#efficientvit-sam) (9.7 ms, 58.9), [`efficientvit-sam-xl1`](models/promptable_segmentation.md#efficientvit-sam) (15.3 ms, 59.4), [`sam2.1-hiera-large`](models/promptable_segmentation.md#segment-anything-21-sam-21) (38.0 ms, 64.9).
+- COCO mIoU, one point per object (%): [`efficientvit-sam-l2`](models/promptable_segmentation.md#efficientvit-sam) (6.0 ms, 56.5), [`efficientvit-sam-xl0`](models/promptable_segmentation.md#efficientvit-sam) (9.7 ms, 58.9), [`efficientvit-sam-xl1`](models/promptable_segmentation.md#efficientvit-sam) (15.3 ms, 59.4), [`sam2.1-hiera-large`](models/promptable_segmentation.md#segment-anything-21-sam-21) (38.0 ms, 64.9).
 - Text prompts, COCO mask AP: [`sam3.1`](models/promptable_segmentation.md#segment-anything-3-sam-3-image--video-tracker) (93.7 ms, 45.0).
 - Objects in videos, DAVIS 2017 J&F (%): [`edgetam`](models/promptable_segmentation.md#edgetam) (7.2 ms, 83.9), [`sam2.1-hiera-large`](models/promptable_segmentation.md#segment-anything-21-sam-21) (38.0 ms, 85.9).
 
@@ -404,9 +404,9 @@ Best at their speed, fastest first:
 | [`clipseg`](models/promptable_segmentation.md#clipseg-text-prompted-segmentation-clip-b16) | yes | – | 15.3 (1024x1024) | 4.6 | 2.8 | 5.4x vs original (1024x1024) | 341 |
 | [`efficientvit-sam-l0`](models/promptable_segmentation.md#efficientvit-sam) | yes | 54.6 | 26.3 (1024x1024) | 11.1 | 4.5 | 5.9x vs original (1024x1024) | 168 |
 | [`efficientvit-sam-l1`](models/promptable_segmentation.md#efficientvit-sam) | yes | 55.4 | 29.9 (1024x1024) | 14.4 | 5.2 | 5.8x vs original (1024x1024) | 202 |
-| [`efficientvit-sam-l2`](models/promptable_segmentation.md#efficientvit-sam) | yes | 56.3 | 34.4 (1024x1024) | 17.8 | 6.0 | 5.7x vs original (1024x1024) | 226 |
+| [`efficientvit-sam-l2`](models/promptable_segmentation.md#efficientvit-sam) | yes | 56.5 | 34.4 (1024x1024) | 17.8 | 6.0 | 5.7x vs original (1024x1024) | 226 |
 | [`mobile-sam`](models/promptable_segmentation.md#mobilesam) | yes | 51.5 | 23.5 (1024x1024) | 10.5 | 7.1 | 3.3x vs original (1024x1024) | 203 |
-| [`edgetam`](models/promptable_segmentation.md#edgetam) | yes | 50.3 | 22.0 (1024x1024) | 9.4 | 7.2 | 3.0x vs original (1024x1024) | 123 |
+| [`edgetam`](models/promptable_segmentation.md#edgetam) | yes | 50.4 | 22.0 (1024x1024) | 9.4 | 7.2 | 3.0x vs original (1024x1024) | 123 |
 | [`sam2.1-hiera-tiny`](models/promptable_segmentation.md#segment-anything-21-sam-21) | yes | 57.6 | 38.0 (1024x1024) | 15.8 | 9.7 | 3.9x vs original (1024x1024) | 263 |
 | [`efficientvit-sam-xl0`](models/promptable_segmentation.md#efficientvit-sam) | yes | 58.9 | 28.2 (1024x1024) | 19.0 | 9.7 | 2.9x vs original (1024x1024) | 401 |
 | [`sam2.1-hiera-small`](models/promptable_segmentation.md#segment-anything-21-sam-21) | yes | 59.4 | 41.8 (1024x1024) | 17.9 | 11.0 | 3.8x vs original (1024x1024) | 277 |
@@ -625,7 +625,7 @@ The ConvNeXts learned ImageNet-22k's labels, which helps them here; for dense ta
 | [`pe-spatial-t16-512`](models/features.md#perception-encoder) | yes | 5.5 | 6.6 (224x224) | 4.5 | 0.8 | 8.5x vs original (224x224) | 46 |
 | [`pe-core-t16-384`](models/features.md#perception-encoder) | yes | 33.2 | 6.7 (224x224) | 4.7 | 0.8 | 8.6x vs original (224x224) | 47 |
 | [`dinov3-vits16`](models/features.md#dinov3-vit) | yes | 55.4 | 6.5 (224x224) | 5.2 | 0.9 | 7.5x vs original (224x224) | 45 |
-| [`dinov2-vits14`](models/features.md#dinov2) | yes | 59.2 | 3.3 (224x224) | 3.0 | 0.9 | 3.5x vs original (224x224) | 81 |
+| [`dinov2-vits14`](models/features.md#dinov2) | yes | 59.3 | 3.3 (224x224) | 3.0 | 0.9 | 3.5x vs original (224x224) | 81 |
 | [`dinov2-vits14-reg`](models/features.md#dinov2) | yes | 60.0 | 4.1 (224x224) | 3.0 | 0.9 | 4.4x vs original (224x224) | 81 |
 | [`pe-spatial-s16-512`](models/features.md#perception-encoder) | yes | 8.0 | 6.7 (224x224) | 4.5 | 1.0 | 6.6x vs original (224x224) | 79 |
 | [`pe-core-s16-384`](models/features.md#perception-encoder) | yes | 45.4 | 7.0 (224x224) | 4.8 | 1.1 | 6.7x vs original (224x224) | 83 |
@@ -636,8 +636,8 @@ The ConvNeXts learned ImageNet-22k's labels, which helps them here; for dense ta
 | [`clip-b16-openai`](models/features.md#clip) | yes | 52.0 | 5.7 (224x224) | 3.4 | 1.4 | 4.2x vs original (224x224) | 203 |
 | [`c-radio-v3-b`](models/features.md#c-radiov3--v4) | yes | 57.7 | 5.8 (224x224) | 3.0 | 1.4 | 4.2x vs original (224x224) | 214 |
 | [`pe-spatial-b16-512`](models/features.md#perception-encoder) | yes | 13.6 | 7.0 (224x224) | 4.7 | 1.4 | 5.0x vs original (224x224) | 204 |
-| [`bioclip`](models/features.md#bioclip) | yes | – | 5.2 (224x224) | 3.2 | 1.4 | 3.7x vs original (224x224) | 210 |
-| [`siglip2-b16-256`](models/features.md#siglip-2) | yes | 53.9 | 6.1 (224x224) | 3.3 | 1.4 | 4.3x vs original (224x224) | 216 |
+| [`bioclip`](models/features.md#bioclip) | yes | 33.3 | 5.2 (224x224) | 3.2 | 1.4 | 3.7x vs original (224x224) | 210 |
+| [`siglip2-b16-256`](models/features.md#siglip-2) | yes | 53.8 | 6.1 (224x224) | 3.3 | 1.4 | 4.3x vs original (224x224) | 216 |
 | [`siglip2-b16-512`](models/features.md#siglip-2) | yes | 26.5 | 6.0 (224x224) | 3.3 | 1.4 | 4.2x vs original (224x224) | 217 |
 | [`pe-core-b16-224`](models/features.md#perception-encoder) | yes | 58.5 | 7.1 (224x224) | 5.0 | 1.5 | 4.9x vs original (224x224) | 218 |
 | [`tipsv2-b14`](models/features.md#tipsv2) | yes | 59.2 | 7.0 (224x224) | 2.9 | 1.6 | 4.5x vs original (224x224) | 212 |
@@ -669,7 +669,7 @@ The ConvNeXts learned ImageNet-22k's labels, which helps them here; for dense ta
 | [`pe-core-l14-336`](models/features.md#perception-encoder) | yes | 66.3 | 17.7 (224x224) | 9.1 | 5.0 | 3.6x vs original (224x224) | 648 |
 | [`vjepa2-vitl-fpc64-256`](models/features.md#v-jepa-2) | yes | 33.3 | 64.6 (224x224) | 9.6 | 5.3 | 12.2x vs original (224x224) | 618 |
 | [`tipsv2-l14`](models/features.md#tipsv2) | yes | 63.4 | 14.2 (224x224) | 6.2 | 5.3 | 2.7x vs original (224x224) | 625 |
-| [`bioclip-2`](models/features.md#bioclip) | yes | – | 10.2 (224x224) | 6.0 | 6.1 | 1.7x vs original (224x224) | 623 |
+| [`bioclip-2`](models/features.md#bioclip) | yes | 56.6 | 10.2 (224x224) | 6.0 | 6.1 | 1.7x vs original (224x224) | 623 |
 | [`c-radio-v4-h`](models/features.md#c-radiov3--v4) | yes | 71.4 | 17.1 (224x224) | 8.9 | 7.4 | 2.3x vs original (224x224) | 1286 |
 | [`c-radio-v3-h`](models/features.md#c-radiov3--v4) | yes | 69.6 | 17.0 (224x224) | 8.9 | 7.4 | 2.3x vs original (224x224) | 1286 |
 | [`dinov3-vith16plus`](models/features.md#dinov3-vit) | yes | 79.5 | 16.0 (224x224) | 14.1 | 7.8 | 2.0x vs original (224x224) | 1643 |
@@ -854,23 +854,23 @@ Best at their speed, fastest first:
 
 Best at their speed, fastest first:
 
-- TAP-Vid DAVIS average Jaccard (%): [`locotrack-b`](models/tracking.md#locotrack) (67.0 ms, 67.3), [`tapnext`](models/tracking.md#tapnext) (324.4 ms, 71.0).
+- TAP-Vid DAVIS average Jaccard (%): [`locotrack-b`](models/tracking.md#locotrack) (67.0 ms, 67.2), [`tapnext`](models/tracking.md#tapnext) (324.4 ms, 71.0).
   - Better at their speed, not for commercial use: [`cotracker3-online`](models/tracking.md#cotracker3) (150.2 ms, 70.2).
 
 | model | commercial use | TAP-Vid DAVIS average Jaccard (%) ↑ | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
 |---|---|---|---|---|---|---|---|
-| [`locotrack-s`](models/tracking.md#locotrack) | yes | 64.8 | 192.8 (480x854) | 141.9 | 49.8 | 3.9x vs original (480x854) | 393 |
-| [`locotrack-b`](models/tracking.md#locotrack) | yes | 67.3 | 203.3 (480x854) | 167.1 | 67.0 | 3.0x vs original (480x854) | 412 |
-| [`tapir`](models/tracking.md#tapir) | yes | 62.7 | 186.9 (480x854) | 174.5 | 87.7 | 2.1x vs original (480x854) | 457 |
+| [`locotrack-s`](models/tracking.md#locotrack) | yes | 64.7 | 192.8 (480x854) | 141.9 | 49.8 | 3.9x vs original (480x854) | 393 |
+| [`locotrack-b`](models/tracking.md#locotrack) | yes | 67.2 | 203.3 (480x854) | 167.1 | 67.0 | 3.0x vs original (480x854) | 412 |
+| [`tapir`](models/tracking.md#tapir) | yes | 62.6 | 186.9 (480x854) | 174.5 | 87.7 | 2.1x vs original (480x854) | 457 |
 | [`bootstapir`](models/tracking.md#tapir) | yes | 65.5 | 242.5 (480x854) | 226.1 | 118.0 | 2.1x vs original (480x854) | 508 |
-| [`cotracker3-offline`](models/tracking.md#cotracker3) | no | 67.9 | 243.5 (480x854) | 159.0 | 131.5 | 1.9x vs original (480x854) | 666 |
+| [`cotracker3-offline`](models/tracking.md#cotracker3) | no | 67.8 | 243.5 (480x854) | 159.0 | 131.5 | 1.9x vs original (480x854) | 666 |
 | [`cotracker3-online`](models/tracking.md#cotracker3) | no | 70.2 | 327.7 (480x854) | 179.9 | 150.2 | 2.2x vs original (480x854) | 666 |
-| [`alltracker-tiny`](models/tracking.md#alltracker) | yes | 65.3 | 424.2 (480x854) | 329.9 | 186.4 | 2.3x vs original (480x854) | 841 |
-| [`alltracker`](models/tracking.md#alltracker) | yes | 67.4 | 485.3 (480x854) | 384.9 | 190.6 | 2.5x vs original (480x854) | 842 |
+| [`alltracker-tiny`](models/tracking.md#alltracker) | yes | 65.4 | 424.2 (480x854) | 329.9 | 186.4 | 2.3x vs original (480x854) | 841 |
+| [`alltracker`](models/tracking.md#alltracker) | yes | 67.5 | 485.3 (480x854) | 384.9 | 190.6 | 2.5x vs original (480x854) | 842 |
 | [`tapnext`](models/tracking.md#tapnext) | yes | 71.0 | 908.8 (480x854) | 528.4 | 324.4 | 2.8x vs original (480x854) | 804 |
 | [`tapnext-pp`](models/tracking.md#tapnext) | yes | 71.5 | 1492.8 (480x854) | 529.3 | 381.6 | 3.9x vs original (480x854) | 1013 |
-| [`track-on-r`](models/tracking.md#track-on2) | yes | 71.1 | 2021.8 (480x854) | 1149.5 | 618.4 | 3.3x vs original (480x854) | 872 |
-| [`track-on2`](models/tracking.md#track-on2) | yes | 69.7 | 1952.8 (480x854) | 1158.6 | 633.3 | 3.1x vs original (480x854) | 872 |
+| [`track-on-r`](models/tracking.md#track-on2) | yes | 71.2 | 2021.8 (480x854) | 1149.5 | 618.4 | 3.3x vs original (480x854) | 872 |
+| [`track-on2`](models/tracking.md#track-on2) | yes | 69.6 | 1952.8 (480x854) | 1158.6 | 633.3 | 3.1x vs original (480x854) | 872 |
 
 ## Interpolation
 

@@ -18,8 +18,8 @@ The ConvNeXts learned ImageNet-22k's labels, which helps them here; for dense ta
 
 | model | commercial | ImageNet 20-nearest-neighbour top-1 (%) ↑ | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|---|
-| [`bioclip`](#bioclip) | yes | – | 1.41, 3.7x | 242, 0.58x |
-| [`bioclip-2`](#bioclip) | yes | – | 6.11, 1.7x | 660, 0.54x |
+| [`bioclip`](#bioclip) | yes | 33.3 | 1.41, 3.7x | 242, 0.58x |
+| [`bioclip-2`](#bioclip) | yes | 56.6 | 6.11, 1.7x | 660, 0.54x |
 | [`c-radio-v3-b`](#c_radio) | yes | 57.7 | 1.36, 4.2x | 248, 0.53x |
 | [`c-radio-v3-g`](#c_radio) | yes | 71.0 | 10.7, 2.8x | 2310, 0.51x |
 | [`c-radio-v3-h`](#c_radio) | yes | 69.6 | 7.43, 2.3x | 1308, 0.49x |
@@ -46,7 +46,7 @@ The ConvNeXts learned ImageNet-22k's labels, which helps them here; for dense ta
 | [`dinov2-vitg14-reg`](#dinov2) | yes | 72.6 | 12.6, 2.7x | 2402, 0.55x |
 | [`dinov2-vitl14`](#dinov2) | yes | 72.1 | 4.71, 2.1x | 680, 0.56x |
 | [`dinov2-vitl14-reg`](#dinov2) | yes | 73.1 | 4.70, 2.3x | 680, 0.55x |
-| [`dinov2-vits14`](#dinov2) | yes | 59.2 | 0.933, 3.5x | 94, 0.71x |
+| [`dinov2-vits14`](#dinov2) | yes | 59.3 | 0.933, 3.5x | 94, 0.71x |
 | [`dinov2-vits14-reg`](#dinov2) | yes | 60.0 | 0.937, 4.4x | 94, 0.71x |
 | [`dinov3-convnext-base`](#dinov3_convnext) | yes | 69.9 | 2.19, 3.0x | 214, 0.92x |
 | [`dinov3-convnext-large`](#dinov3_convnext) | yes | 73.3 | 3.61, 1.9x | 452, 1.1x |
@@ -66,7 +66,7 @@ The ConvNeXts learned ImageNet-22k's labels, which helps them here; for dense ta
 | [`pe-spatial-l14-448`](#perception_encoder) | yes | 17.1 | 4.87, 3.5x | 672, 0.55x |
 | [`pe-spatial-s16-512`](#perception_encoder) | yes | 8.0 | 1.02, 6.6x | 96, 0.67x |
 | [`pe-spatial-t16-512`](#perception_encoder) | yes | 5.5 | 0.771, 8.5x | 50, 0.74x |
-| [`siglip2-b16-256`](#siglip2) | yes | 53.9 | 1.43, 4.3x | 248, 0.57x |
+| [`siglip2-b16-256`](#siglip2) | yes | 53.8 | 1.43, 4.3x | 248, 0.57x |
 | [`siglip2-b16-512`](#siglip2) | yes | 26.5 | 1.44, 4.2x | 268, 0.61x |
 | [`siglip2-g16-256`](#siglip2) | yes | 68.0 | 10.7, 2.9x | 2312, 0.51x |
 | [`siglip2-g16-384`](#siglip2) | yes | 69.1 | 10.7, 2.9x | 2312, 0.51x |
@@ -115,6 +115,17 @@ Commercial use: yes.
 - `bioclip` load / first call: original 1.21 s / 0.061 s, portable 1.35 s / 0.047 s, kernels 1.53 s / 0.086 s
 - `bioclip-2` load / first call: original 3.29 s / 0.068 s, portable 1.81 s / 0.05 s, kernels 1.87 s / 0.047 s
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
+
+### Measured
+
+Two disjoint seeded subsets of the val folders; each image shorter side 256 (bicubic), centre crop 224, the CLS / pooled feature; cosine kNN, vote weighted by similarity. Original = the original code named under Details, same checkpoint and protocol.
+
+| variant | dataset | portable | portable fp32 | kernels | note |
+|---|---|---|---|---|---|
+| `bioclip` | ImageNet-1k val, kNN top-1 % (k = 20, 10000 labelled / 5000 test images) | 33.28 | 33.30 | 33.30 |  |
+| `bioclip-2` | ImageNet-1k val, kNN top-1 % (k = 20, 10000 labelled / 5000 test images) | 56.62 | 56.52 | 56.62 |  |
+
+Measured on NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks b4232dfd3, 2026-12-26.
 
 ### Parity
 
@@ -500,7 +511,7 @@ Two disjoint seeded subsets of the val folders; each image shorter side 256 (bic
 
 | variant | dataset | original fp32 | original fp16 | portable | portable fp32 | kernels | note |
 |---|---|---|---|---|---|---|---|
-| `dinov2-vits14` | ImageNet-1k val, kNN top-1 % (k = 20, 10000 labelled / 5000 test images) | 59.20 | 59.22 | 59.26 | 59.22 | 59.16 |  |
+| `dinov2-vits14` | ImageNet-1k val, kNN top-1 % (k = 20, 10000 labelled / 5000 test images) | 59.20 | 59.22 | 59.26 | 59.20 | 59.30 |  |
 | `dinov2-vits14-reg` | ImageNet-1k val, kNN top-1 % (k = 20, 10000 labelled / 5000 test images) | 59.98 | 60.00 | 59.96 | 59.98 | 59.96 |  |
 | `dinov2-vitb14` | ImageNet-1k val, kNN top-1 % (k = 20, 10000 labelled / 5000 test images) | 67.80 | 67.76 | 67.74 | 67.80 | 67.78 |  |
 | `dinov2-vitb14-reg` | ImageNet-1k val, kNN top-1 % (k = 20, 10000 labelled / 5000 test images) | 69.14 | 69.18 | 69.14 | 69.14 | 69.18 |  |
@@ -509,7 +520,7 @@ Two disjoint seeded subsets of the val folders; each image shorter side 256 (bic
 | `dinov2-vitg14` | ImageNet-1k val, kNN top-1 % (k = 20, 10000 labelled / 5000 test images) | 70.64 | 70.66 | 70.64 | 70.64 | 70.68 |  |
 | `dinov2-vitg14-reg` | ImageNet-1k val, kNN top-1 % (k = 20, 10000 labelled / 5000 test images) | 72.60 | 72.58 | 72.60 | 72.60 | 72.64 |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 939adfe8, 2026-11-06; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 7c91993, 2026-10-31; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 939adfe8, 2026-11-06.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 939adfe8 / b4232dfd3, 2026-11-06 to 2026-12-26; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 7c91993 / b4232dfd3, 2026-10-31 to 2026-12-26; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 939adfe8 / b4232dfd3, 2026-11-06 to 2026-12-26.
 
 ### Parity
 
@@ -890,7 +901,7 @@ Two disjoint seeded subsets of the val folders; each image shorter side 256 (bic
 
 | variant | dataset | original fp32 | original fp16 | portable | portable fp32 | kernels | note |
 |---|---|---|---|---|---|---|---|
-| `siglip2-b16-256` | ImageNet-1k val, kNN top-1 % (k = 20, 10000 labelled / 5000 test images) | 53.84 | 53.78 | 53.80 | 53.88 | 53.86 |  |
+| `siglip2-b16-256` | ImageNet-1k val, kNN top-1 % (k = 20, 10000 labelled / 5000 test images) | 53.84 | 53.78 | 53.80 | 53.84 | 53.82 |  |
 | `siglip2-b16-512` | ImageNet-1k val, kNN top-1 % (k = 20, 10000 labelled / 5000 test images) | 26.24 | 26.06 | 26.28 | 26.20 | 26.52 |  |
 | `siglip2-l16-256` | ImageNet-1k val, kNN top-1 % (k = 20, 10000 labelled / 5000 test images) | 64.74 | 64.84 | 64.68 | 64.68 | 64.62 |  |
 | `siglip2-l16-512` | ImageNet-1k val, kNN top-1 % (k = 20, 10000 labelled / 5000 test images) | 65.18 | 65.12 | 65.14 | 65.10 | 65.10 |  |
@@ -901,7 +912,7 @@ Two disjoint seeded subsets of the val folders; each image shorter side 256 (bic
 | `siglip2-g16-256` | ImageNet-1k val, kNN top-1 % (k = 20, 10000 labelled / 5000 test images) | 67.92 | 67.84 | 67.80 | 67.80 | 68.00 |  |
 | `siglip2-g16-384` | ImageNet-1k val, kNN top-1 % (k = 20, 10000 labelled / 5000 test images) | 69.02 | 69.06 | 69.12 | 69.04 | 69.10 |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 8bce3316, 2026-11-11 to 2026-11-12; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 44640884 / 446408848, 2026-11-18 to 2026-11-19; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 8bce3316, 2026-11-11 to 2026-11-12.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 8bce3316 / b4232dfd3, 2026-11-11 to 2026-12-26; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 44640884 / 446408848 / b4232dfd3, 2026-11-18 to 2026-12-26; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 8bce3316 / b4232dfd3, 2026-11-11 to 2026-12-26.
 
 ### Parity
 
@@ -1041,12 +1052,12 @@ Commercial use: yes.
 
 Two disjoint seeded subsets of the val folders; each image shorter side 256 (bicubic), centre crop 224, the CLS / pooled feature; cosine kNN, vote weighted by similarity. Original = the original code named under Details, same checkpoint and protocol.
 
-| variant | dataset | original fp32 | portable | portable fp32 | note |
-|---|---|---|---|---|---|
-| `vjepa2-vitl-fpc64-256` | ImageNet-1k val, kNN top-1 % (k = 20, 10000 labelled / 5000 test images) | 33.28 | 33.34 | 33.24 |  |
-| `vjepa2-vitg-fpc64-256` | ImageNet-1k val, kNN top-1 % (k = 20, 10000 labelled / 5000 test images) | 45.38 | 45.40 | 45.28 |  |
+| variant | dataset | original fp32 | portable | portable fp32 | kernels | note |
+|---|---|---|---|---|---|---|
+| `vjepa2-vitl-fpc64-256` | ImageNet-1k val, kNN top-1 % (k = 20, 10000 labelled / 5000 test images) | 33.28 | 33.34 | 33.24 | 33.30 |  |
+| `vjepa2-vitg-fpc64-256` | ImageNet-1k val, kNN top-1 % (k = 20, 10000 labelled / 5000 test images) | 45.38 | 45.40 | 45.28 |  |  |
 
-Measured on NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks c0606f892, 2026-11-30.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks b4232dfd3 / c0606f892, 2026-11-30 to 2026-12-26; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks b4232dfd3 / c0606f892, 2026-11-30 to 2026-12-26; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks b4232dfd3, 2026-12-26.
 
 ### Parity
 
