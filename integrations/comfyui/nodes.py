@@ -1866,9 +1866,12 @@ class Stereo(_Node):
         "Disparity of rectified left / right pairs, scaled to 0-1 per image from its 1st to 99th percentile (near ="
         " white, as Depth; the outer 1 % saturate, so a few outlier pixels do not darken the map)."
     )
-    RETURN_TYPES = ("IMAGE",)
-    RETURN_NAMES = ("image",)
-    OUTPUT_TOOLTIPS = (_PREVIEW_TIP,)
+    RETURN_TYPES = ("IMAGE", "IMAGE")
+    RETURN_NAMES = ("image", "raw")
+    OUTPUT_TOOLTIPS = (
+        _PREVIEW_TIP,
+        _RAW_TIP + " Here the disparity in pixels, or the depth in the calibration's unit (0 = unknown).",
+    )
     TAKES = frozenset({"left", "right"})
     TASK = "stereo"
     DEFAULT = "raft-stereo-middlebury"
@@ -1915,7 +1918,7 @@ class Stereo(_Node):
         batch_size: int = 1,
         calibration: str = "",
         output: str = "disparity",
-    ) -> tuple[torch.Tensor]:
+    ) -> tuple[torch.Tensor, torch.Tensor]:
         """Match every left / right pair, `batch_size` pairs per model call."""
         if left.shape[0] != right.shape[0]:
             msg = f"left has {left.shape[0]} images but right has {right.shape[0]}: a stereo pair needs one of each"
@@ -1935,7 +1938,7 @@ class Stereo(_Node):
         m = load(model, backend, dtype)
         n, step = left.shape[0], 1 if rig else max(1, batch_size)
         starts = range(0, n, step)
-        maps = convert.Batch(n, _out_device())
+        maps, raw = convert.Batch(n, _out_device()), convert.Batch(n, _out_device(), clamp=False)
 
         def chunk(j: int) -> None:
             a, b = starts[j], min(n, starts[j] + step)
@@ -1946,15 +1949,18 @@ class Stereo(_Node):
                 if output == "depth":  # metric depth, shown as inverse depth (near = white); NaN = unknown = far
                     z = torch.as_tensor(r.depth()).float()
                     inverse = [torch.nan_to_num(1.0 / z, nan=0.0, posinf=0.0)]
+                    raw.add(torch.nan_to_num(z, nan=0.0, posinf=0.0))
                 else:
                     inverse = [r.disparity]  # disparity is an inverse depth
             else:
                 inverse = m(convert.frames(left, a, b, m.device), convert.frames(right, a, b, m.device)).disparity
             for d in inverse:
                 maps.add(convert.depth_image(None, d, clip=_STEREO_CLIP))
+                if output != "depth":
+                    raw.add(torch.as_tensor(d))
 
         each(len(starts), chunk)
-        return (maps.result(),)
+        return maps.result(), convert.gray_image(raw.result())
 
 
 class Flow(_Node):

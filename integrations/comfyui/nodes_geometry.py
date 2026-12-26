@@ -15,6 +15,7 @@ from fastforks.stereo import geometry
 from . import convert
 from .nodes import (
     _PREVIEW_TIP,
+    _RAW_TIP,
     BATCH,
     _inputs,
     _mm,
@@ -180,9 +181,14 @@ class Multiview(_Node):
         " and a file in ComfyUI's output folder: a PLY point cloud, or a COLMAP / nerfstudio scene folder for Gaussian"
         " splatting training."
     )
-    RETURN_TYPES = ("IMAGE", "STRING", "STRING")
-    RETURN_NAMES = ("depth", "cameras", "path")
-    OUTPUT_TOOLTIPS = ("A 0-1 gray preview (near = white), one scale for all views: not metric values.", "", "")
+    RETURN_TYPES = ("IMAGE", "STRING", "STRING", "IMAGE")
+    RETURN_NAMES = ("depth", "cameras", "path", "raw")
+    OUTPUT_TOOLTIPS = (
+        "A 0-1 gray preview (near = white), one scale for all views: not metric values.",
+        "",
+        "",
+        _RAW_TIP,
+    )
     TASK = "multiview"
     DEFAULT = "vggt-1b"
     COMMERCIAL_DEFAULT = "mapanything-apache"
@@ -258,7 +264,8 @@ class Multiview(_Node):
             else:
                 r.save_scene(base, export.removesuffix("_scene"))
             path = str(base)
-        return convert.to_image(maps, _out_device()), convert.to_json(cameras), path
+        raw = convert.gray_image(torch.as_tensor(r.depth).float().to(_out_device()))
+        return convert.to_image(maps, _out_device()), convert.to_json(cameras), path, raw
 
 
 class DepthCompletion(_Node):
@@ -269,9 +276,9 @@ class DepthCompletion(_Node):
         " resolution. Prompt Depth Anything needs a hole-free (low-resolution) map. The depth file is a .npy / .npz, .tif or 16-bit .png in ComfyUI's input folder. Output: the dense"  # noqa: E501
         " depth as a gray map (near = white)."
     )
-    RETURN_TYPES = ("IMAGE",)
-    RETURN_NAMES = ("depth",)
-    OUTPUT_TOOLTIPS = (_PREVIEW_TIP,)
+    RETURN_TYPES = ("IMAGE", "IMAGE")
+    RETURN_NAMES = ("depth", "raw")
+    OUTPUT_TOOLTIPS = (_PREVIEW_TIP, _RAW_TIP)
     TASK = "depth"
     DEFAULT = "any2full-s"
     TAKES = frozenset({"image", "prompt_depth"})
@@ -305,19 +312,19 @@ class DepthCompletion(_Node):
         backend: str,
         dtype: str,
         batch_size: int = 1,
-    ) -> tuple[torch.Tensor]:
+    ) -> tuple[torch.Tensor, torch.Tensor]:
         """Complete the depth for every image."""
         prompt = convert.read_depth(convert.resolve_path(depth_file, "depth_file"), unit)
         m = load(model, backend, dtype)
-        maps = convert.Batch(image.shape[0], _out_device())
-        each_result(
-            image,
-            m,
-            batch_size,
-            lambda r, k: maps.add(convert.depth_image(at(r.depth, k), at(r.inverse_depth, k))),
-            call=lambda x: m(x, prompt_depth=prompt),
-        )
-        return (maps.result(),)
+        maps, raw = (convert.Batch(image.shape[0], _out_device(), clamp=c) for c in (True, False))
+
+        def add(r: Any, k: int | None) -> None:  # noqa: ANN401 - a depth result
+            depth, inverse = at(r.depth, k), at(r.inverse_depth, k)
+            maps.add(convert.depth_image(depth, inverse))
+            raw.add(torch.as_tensor(inverse if depth is None else depth))
+
+        each_result(image, m, batch_size, add, call=lambda x: m(x, prompt_depth=prompt))
+        return maps.result(), convert.gray_image(raw.result())
 
 
 class RegisterClouds(_Node):

@@ -299,8 +299,9 @@ def test_geometry_nodes_run(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path
     monkeypatch.setattr(geo, "load", lambda *_a, **_k: Multi())
     two = torch.rand(2, 16, 16, 3)
     kw = {"images": two, "reference_view": 1, "filename_prefix": "fastforks/scene", **base}
-    depth, cams, path = geo.Multiview().run(export="ply", **kw)
-    assert depth.shape == (2, 16, 16, 3)
+    depth, cams, path, raw = geo.Multiview().run(export="ply", **kw)
+    assert depth.shape == raw.shape == (2, 16, 16, 3)
+    assert raw[0].max() < raw[1].min()  # the depths themselves
     assert depth[0].min() == 1.0  # one scale for all views: the near one white, the far one black
     assert depth[1].max() == 0.0
     assert json.loads(cams)["kind"] == "metric"
@@ -320,11 +321,12 @@ def test_geometry_nodes_run(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path
 
         def __call__(self, _x: torch.Tensor, *, prompt_depth: torch.Tensor) -> Any:
             assert torch.allclose(prompt_depth, torch.full((4, 4), 1.5))
-            return SimpleNamespace(depth=torch.rand(16, 16), inverse_depth=None)
+            return SimpleNamespace(depth=5 + torch.rand(16, 16), inverse_depth=None)
 
     monkeypatch.setattr(geo, "load", lambda *_a, **_k: Complete())
-    (dense,) = geo.DepthCompletion().run(image=b, depth_file="sparse.npy", unit="mm", **base)
-    assert dense.shape == (1, 16, 16, 3)  # the stub's depth size
+    dense, raw = geo.DepthCompletion().run(image=b, depth_file="sparse.npy", unit="mm", **base)
+    assert dense.shape == raw.shape == (1, 16, 16, 3)  # the stub's depth size
+    assert raw.min() >= 5  # metres, not scaled or clamped
 
 
 def test_register_clouds_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:  # noqa: F811
@@ -568,7 +570,8 @@ def test_stereo_calibration(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path
     kw = {"left": img, "right": img, "model": "m", "backend": "auto", "dtype": "auto"}
     with pytest.raises(ValueError, match="needs a calibration"):
         nodes.Stereo().run(**kw, output="depth")
-    (out,) = nodes.Stereo().run(**kw, batch_size=4, calibration="rig.yaml", output="depth")
+    out, raw = nodes.Stereo().run(**kw, batch_size=4, calibration="rig.yaml", output="depth")
+    assert (raw[1, 0, 0, 0], raw[1, 2, 3, 0]) == (0, 4)  # unknown, and the depth itself
     assert seen == [{"rig": str(inp / "rig.yaml")}] * 2
     assert out.shape[0] == 2
     assert out[0, 1, 1, 0] > out[0, 2, 3, 0]  # nearer = whiter
@@ -761,7 +764,7 @@ def test_two_photo_depth_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_pa
     assert node.VALIDATE_INPUTS(matcher="no-such-model") is not True
     kw = {"model": model, "matcher": matcher, "backend": "auto", "dtype": "auto", "max_size": 1280}
     a, b = torch.rand(1, 6, 8, 3), torch.rand(1, 10, 12, 3)
-    depth, cameras, path, model_3d = node().run(
+    depth, cameras, path, model_3d, raw = node().run(
         first=a, second=b, focal_px=7.0, baseline=0.1, save_ply=True, filename_prefix="fastforks/pair", **kw
     )
     assert seen["k1"].tolist() == [[7.0, 0.0, 3.5], [0.0, 7.0, 2.5], [0.0, 0.0, 1.0]]
@@ -769,7 +772,8 @@ def test_two_photo_depth_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_pa
     assert (seen["baseline"], seen["model"].label, seen["matcher"].label) == (0.1, model, matcher)
     assert depth.shape == (1, 3, 4, 3)
     assert depth[0, 0, 1, 0] > depth[0, 2, 3, 0]  # nearer = whiter
-    assert depth[0, 0, 0, 0] == 0  # unknown = black
+    assert depth[0, 0, 0, 0] == raw[0, 0, 0, 0] == 0  # unknown = black
+    assert raw.max() > 1  # the depth itself
     info = json.loads(cameras)
     assert info["translation"] == pytest.approx([0.1, 0.0, 0.0])
     assert (info["calibrated"], info["matches"], info["inliers"], info["size"]) == (True, 40, 30, [4, 3])
@@ -777,7 +781,7 @@ def test_two_photo_depth_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_pa
     assert Path(path).read_text() == "ply"
     assert model_3d == path  # FILE_3D outside ComfyUI: the path
     seen.clear()
-    depth, cameras, path, model_3d = node().run(
+    depth, cameras, path, model_3d, raw = node().run(
         first=a, second=b, focal_px=0.0, baseline=1.0, save_ply=False, filename_prefix="x", **kw
     )
     assert "k1" not in seen

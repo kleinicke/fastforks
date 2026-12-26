@@ -268,8 +268,9 @@ def test_stereo_scale_ignores_outliers(pack: Any, monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(nodes, "load", lambda *_a, **_k: Pair())
     monkeypatch.setattr(nodes, "each", lambda n, fn: [fn(i) for i in range(n)])  # no comfy.utils progress bar
     img = torch.rand(1, 20, 50, 3)
-    (out,) = nodes.Stereo().run(left=img, right=img, model="m", backend="auto", dtype="auto")
+    out, raw = nodes.Stereo().run(left=img, right=img, model="m", backend="auto", dtype="auto")
     assert torch.equal(out[0, ..., 0], robust[0])
+    assert torch.equal(raw[0, ..., 2], disp.float())  # pixels, not scaled or clamped
 
 
 def test_normals_node_turns_on_moges_normal_head(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -565,7 +566,7 @@ def test_stereo_batch_size(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(nodes, "each", lambda n, fn: [fn(i) for i in range(n)])
     left, right = torch.rand(3, 4, 6, 3), torch.rand(3, 4, 6, 3)
     kw = {"left": left, "right": right, "model": "m", "backend": "auto", "dtype": "auto"}
-    (one,), (two,) = (nodes.Stereo().run(**kw, batch_size=b) for b in (1, 2))
+    one, two = (torch.stack(nodes.Stereo().run(**kw, batch_size=b)) for b in (1, 2))
     assert calls == [(3, 4, 6)] * 3 + [(2, 3, 4, 6), (1, 3, 4, 6)]
     torch.testing.assert_close(two, one)
 
@@ -1023,12 +1024,12 @@ def test_a_model_without_its_library_says_how_to_install_it(pack: Any, monkeypat
     old = "transformers>=5.19,<6, found 4.57.1"
     monkeypatch.setattr(registry, "_problem", lambda lib: old if lib == "transformers" else None)
     command = '`python_embeded\\python.exe -m pip install -U "fastforks-core[transformers]"`'
-    why = str(nodes.Detect.VALIDATE_INPUTS("rf-detr-s-coco"))
-    assert why.startswith(f"rf-detr-s-coco needs {old}: ")
+    why = str(nodes.Detect.VALIDATE_INPUTS("lw-detr-small-coco"))
+    assert why.startswith(f"lw-detr-small-coco needs {old}: ")
     assert command in why
     assert nodes.Detect.VALIDATE_INPUTS(nodes.Detect.DEFAULT) is True
     tip = nodes._model_input.__wrapped__(nodes.Detect)[1]["tooltip"]
-    assert "rf-detr-s-coco" in tip.split("Not runnable yet: ")[1]
+    assert "lw-detr-small-coco" in tip.split("Not runnable yet: ")[1]
     assert command in tip
     assert "Not runnable yet" not in nodes._model_input.__wrapped__(nodes.Depth)[1]["tooltip"]
 

@@ -287,8 +287,8 @@
 - ComfyUI: the new node Head / body mesh draws these meshes over the image and writes them as `.glb`, `.ply`, `.obj` or
   `.stl`. Pose has a style `overlay` that draws the skeleton over the image.
 - On a Mac without the `mlx` package, one warning gives the pip command; most models are faster through MLX.
-- ComfyUI: Depth and Video depth have a second output `raw` with the model's own values as 32-bit floats (metres for
-  metric models), to save as EXR.
+- ComfyUI: the depth nodes (Depth, Video depth, Stereo, Depth completion, Multiview, Two-photo depth) have an output `raw`
+  with the model's own values as 32-bit floats (metres for metric models, pixels for disparity), to save as EXR.
 - ComfyUI: Interpolate repeats the last frame at a scene cut instead of mixing the two scenes.
 - ComfyUI: a node asks for as much memory as its model needs. For large models it was up to 11 GB too much, which threw
   the loaded diffusion model out, and a cached model asked for nothing. Video depth takes clips three times as long.
