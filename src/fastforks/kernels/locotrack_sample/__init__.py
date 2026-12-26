@@ -227,37 +227,36 @@ def add_layer_norm(h: torch.Tensor, y: torch.Tensor | None, ln: torch.nn.LayerNo
 
     C a multiple of 128 and at most 1024; `ln` with float32 affine parameters.
     """
+    if ln.bias is None or ln.normalized_shape != h.shape[-1:]:
+        msg = f"Expected a LayerNorm of {h.shape[-1]} channels with a bias, got {ln}"
+        raise ValueError(msg)
+    return _add_norm(h, y, ln.weight, ln.bias, ln.eps)
+
+
+def add_rms_norm(h: torch.Tensor, y: torch.Tensor | None, weight: torch.Tensor, eps: float) -> torch.Tensor:
+    """`add_layer_norm` with an RMSNorm of the float32 `weight` `[C]`."""
+    return _add_norm(h, y, weight, None, eps)
+
+
+def _add_norm(
+    h: torch.Tensor, y: torch.Tensor | None, weight: torch.Tensor, bias: torch.Tensor | None, eps: float
+) -> torch.Tensor:
     c = h.shape[-1]
-    weight, bias = ln.weight, ln.bias
     if (
         h.dtype != torch.float32
         or not h.is_contiguous()
         or c % 128
         or c > 1024  # noqa: PLR2004 - 32 values a lane
         or (y is not None and (y.dtype != torch.float16 or y.shape != h.shape or not y.is_contiguous()))
-        or weight is None
-        or bias is None
-        or weight.dtype != torch.float32
-        or ln.normalized_shape != (c,)
+        or any(p is not None and (p.dtype != torch.float32 or p.shape != (c,)) for p in (weight, bias))
     ):
-        msg = "Expected float32 h [..., C] (C % 128 == 0, C <= 1024), fp16 y like h, a float32 affine LayerNorm"
+        msg = "Expected float32 h [..., C] (C % 128 == 0, C <= 1024), fp16 y like h, float32 affine parameters [C]"
         raise ValueError(msg)
     out = torch.empty(h.shape, dtype=torch.float16, device=h.device)
     rows = h.numel() // c
     if rows:
-        load(h.device).launch(
-            "add_layer_norm_half",
-            ((rows + 7) // 8, 1, 1),
-            (256, 1, 1),
-            h,
-            y,
-            weight.detach(),
-            bias.detach(),
-            out,
-            rows,
-            c,
-            ln.eps,
-        )
+        args = h, y, weight.detach(), None if bias is None else bias.detach(), out, rows, c, eps
+        load(h.device).launch("add_layer_norm_half", ((rows + 7) // 8, 1, 1), (256, 1, 1), *args)
     return out
 
 

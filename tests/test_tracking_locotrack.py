@@ -246,3 +246,28 @@ def test_add_layer_norm_matches_torch(c: int, *, add: bool) -> None:
     got = add_layer_norm(h, y, ln)
     assert torch.equal(h, want_h)  # the residual add is the same float32 add
     torch.testing.assert_close(got, want, rtol=0, atol=4e-3)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("rms", [True, False])
+def test_add_norm_has_the_bits_of_separate_passes(*, rms: bool) -> None:
+    """TAPNext's rows: the float32 add, `torch_ln`'s norm and the cast in one pass."""
+    from fastforks.kernels import torch_ln  # noqa: PLC0415
+    from fastforks.kernels.locotrack_sample import add_layer_norm, add_rms_norm  # noqa: PLC0415
+
+    torch.manual_seed(7)
+    ln = torch.nn.LayerNorm(768, eps=1e-6, device="cuda")
+    h = torch.randn(1, 1281, 768, device="cuda") * 4 + 2
+    y = (torch.randn_like(h) * 3).half()
+    want_h = h + y
+    with torch.inference_mode():
+        ln.weight.normal_()
+        ln.bias.normal_()
+        if rms:
+            want = torch_ln.rms_norm(want_h, (768,), ln.weight, 1e-6, every=True)
+            got = add_rms_norm(h, y, ln.weight, 1e-6)
+        else:
+            want = torch_ln.layer_norm(want_h, (768,), ln.weight, ln.bias, 1e-6, every=True)
+            got = add_layer_norm(h, y, ln)
+    assert torch.equal(h, want_h)
+    assert torch.equal(got, want.half())
