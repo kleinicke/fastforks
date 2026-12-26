@@ -521,7 +521,22 @@ def _head_kernel_fits(x: torch.Tensor, last_mask: torch.Tensor | None, shape: tu
     )  # fmt: skip
 
 
-def _upsample_block(m: MaskUpsampleBlock, in_g: torch.Tensor, skip_f: torch.Tensor) -> torch.Tensor:
+def _up_add(x: torch.Tensor, skip: torch.Tensor, *, relu: bool) -> torch.Tensor:
+    """`relu?(up2(x) + skip)` of channels-last fp16 maps, `[B K, C, h, w]` and `[B, C, 2 h, 2 w]`, both sums rounded."""
+    low, base = x.permute(0, 2, 3, 1), skip.permute(0, 2, 3, 1)
+    size, k = (base.shape[1], base.shape[2]), len(low) // len(base)
+    out = base.new_empty((len(low), *base.shape[1:]))
+    if k == 1:
+        seg_up.up_add(low, base, out, size, relu=relu)
+    else:
+        for i in range(len(low)):
+            seg_up.up_add(low[i : i + 1], base[i // k : i // k + 1], out[i : i + 1], size, relu=relu)
+    return out.permute(0, 3, 1, 2)
+
+
+def _upsample_block(
+    m: MaskUpsampleBlock, in_g: torch.Tensor, skip: torch.Tensor | tuple[torch.Tensor, torch.Tensor | None]
+) -> torch.Tensor:
     """Upstream `MaskUpsampleBlock.forward` with the upsampling in the input's dtype and fewer full-size passes.
 
     Under autocast, upstream's bilinear upsampling runs in float32 (autocast's policy for it), so the skip sum and the
@@ -530,7 +545,12 @@ def _upsample_block(m: MaskUpsampleBlock, in_g: torch.Tensor, skip_f: torch.Tens
     gets canonical channels-last strides (a flattened 5D map's batch stride is not), else the upsampling writes NCHW
     and every later pass is strided. On the golden's clip the alpha's mean |diff| to float32 is 4.97e-5 (portable
     float16: 4.94e-5), p99 0.
+
+    `skip`: the skip map, or that and its product with the weight of the block's 1x1 shortcut (`_feature_transforms`).
+    The shortcut and the bilinear step are linear: `down(up(x) + skip) = up(down(x)) + down.weight @ skip`. With the
+    product the shortcut runs on the small map and the sum goes through the ReLU in its own pass.
     """
+    skip_f, short = skip if isinstance(skip, tuple) else (skip, None)
     b, k = in_g.shape[:2]
     x = _canonical(in_g.flatten(0, 1).contiguous(memory_format=torch.channels_last))
     low, base = x.permute(0, 2, 3, 1), skip_f.permute(0, 2, 3, 1)
@@ -544,22 +564,14 @@ def _upsample_block(m: MaskUpsampleBlock, in_g: torch.Tensor, skip_f: torch.Tens
         and (height, width) == (2 * x.shape[2], 2 * x.shape[3])
         and x.shape[1] % 2 == 0
     ):
-        # Keep the addition's FP16 rounding, without materializing the upsampled group before adding.
-        out = torch.empty((b * k, height, width, x.shape[1]), device=x.device, dtype=x.dtype)
-        if k == 1:
-            seg_up.up_add(low, base, out, (height, width), relu=False)
-        else:
-            for batch_idx in range(b):
-                for obj in range(batch_idx * k, (batch_idx + 1) * k):
-                    seg_up.up_add(
-                        low[obj : obj + 1],
-                        base[batch_idx : batch_idx + 1],
-                        out[obj : obj + 1],
-                        (height, width),
-                        relu=False,
-                    )
-        g = out.permute(0, 3, 1, 2)
-        return m.out_conv(g.view(b, k, *g.shape[1:]), consume_input=True)
+        block = m.out_conv
+        if short is None:
+            g = _up_add(x, skip_f, relu=False)
+            return block(g.view(b, k, *g.shape[1:]), consume_input=True)
+        y = module_conv(block.conv1, _up_add(x, skip_f, relu=True), act=conv_ops.RELU)
+        shortcut = _up_add(module_conv(cast("GConv2d", block.downsample), x), short, relu=False)
+        y = module_conv(block.conv2, y, res=shortcut)
+        return y.view(b, k, *y.shape[1:])
     with torch.autocast(x.device.type, enabled=False):
         g = F.interpolate(x, scale_factor=m.scale_factor, mode="bilinear", align_corners=False)
     in_place = k == 1 and skip_f.dtype == g.dtype
@@ -594,8 +606,22 @@ def _pixel_ffn(m: PixelFFN, pixel: torch.Tensor, rows: torch.Tensor) -> torch.Te
     return m.conv(rows.unflatten(1, pixel.shape[-2:]).permute(0, 3, 1, 2)).view(pixel.shape)
 
 
-def _feature_transforms(m: DecoderFeatureProcessor, features: Sequence[torch.Tensor]) -> list[torch.Tensor]:
+def _shortcut(block: MaskUpsampleBlock, proj: torch.nn.Module) -> torch.nn.Conv2d:
+    """The 1x1 shortcut of `block` (without its bias) after the 1x1 `proj` of its skip as one 1x1 convolution."""
+    down, proj = cast("GConv2d", block.out_conv.downsample), cast("torch.nn.Conv2d", proj)
+    weight = down.weight.detach().flatten(1)
+    conv = torch.nn.Conv2d(proj.in_channels, len(weight), 1, device=weight.device, dtype=weight.dtype)
+    conv.weight.data = (weight @ proj.weight.detach().flatten(1))[..., None, None]
+    cast("torch.Tensor", conv.bias).data = weight @ cast("torch.Tensor", proj.bias).detach()
+    return conv
+
+
+def _feature_transforms(
+    m: DecoderFeatureProcessor, features: Sequence[torch.Tensor]
+) -> list[tuple[torch.Tensor, torch.Tensor | None]]:
     """`DecoderFeatureProcessor.forward`, reused while the encoder features are the same tensors.
+
+    With each map of the two large blocks, what the block's shortcut makes of it (`_shortcut`, `_upsample_block`).
 
     An image is a one-frame video stepped 11 times over one set of encoder features: the 1 x 1 transforms ran on the
     same maps at every step (Orin Nano 480 x 640: 64 channels at full size among them). The cache lives for one call
@@ -605,7 +631,10 @@ def _feature_transforms(m: DecoderFeatureProcessor, features: Sequence[torch.Ten
     cached = m.__dict__.get("_ff_cache")
     if cached is not None and all(r() is f for r, f in zip(cached[0], features, strict=True)):
         return cached[1]
-    outs = [c(x) for x, c in zip(features, m.transforms, strict=True)]
+    outs = [
+        (c(x), None if isinstance(s, torch.nn.Identity) else s(x))
+        for x, c, s in zip(features, m.transforms, cast("torch.nn.ModuleList", m.shortcuts), strict=True)
+    ]
     m.__dict__["_ff_cache"] = ([weakref.ref(f) for f in features], outs)
     return outs
 
@@ -661,8 +690,13 @@ class Kernels(Portable):
                     fold_bn(getattr(m, conv), getattr(m, bn))
                     setattr(m, bn, torch.nn.Identity())
         if ctx.dtype == "float16":
+            decoder = self.net.mask_decoder
+            maps = decoder.decoder_feat_proc
+            # `up_8_4` has no 1x1 shortcut, the maps of `up_16_8` are too small to gain from it
+            shortcuts = _shortcut(decoder.up_4_2, maps.transforms[2]), _shortcut(decoder.up_2_1, maps.transforms[3])
+            maps.shortcuts = torch.nn.ModuleList([torch.nn.Identity(), torch.nn.Identity(), *shortcuts])
             _half_autocast_weights(self.net)
-            override(self.net.mask_decoder, _decode_one)
+            override(decoder, _decode_one)
             cudnn_hacc.load(ctx.device)
             head_conv.load(ctx.device)
             cudnn_hacc.join_act(self.net.pixel_encoder)
@@ -672,7 +706,7 @@ class Kernels(Portable):
                 forward = _ROUTED.get(base_type(block))
                 if forward is not None:
                     override(block, forward)
-            override(self.net.mask_decoder.decoder_feat_proc, _feature_transforms)
+            override(maps, _feature_transforms)
         self._steps: dict[Hashable, GraphCache] | None = None  # a video's stage graphs (`track`)
         self._graphs = SmallShapeGraphs(
             self._matte,
@@ -697,7 +731,12 @@ class Kernels(Portable):
             out = cache.run(tuple((t.dtype, t.shape, t.stride()) for t in inputs), *inputs)
         return forward(*inputs) if out is None else out
 
+    def _drop_maps(self) -> None:
+        """Free the maps `_feature_transforms` keeps."""
+        self.net.mask_decoder.decoder_feat_proc.__dict__.pop("_ff_cache", None)
+
     def _frame_features(self, image: torch.Tensor, last_feats: Any) -> _FrameFeatures:  # noqa: ANN401 - upstream
+        self._drop_maps()  # the last frame's
         return self._staged("features", functools.partial(super()._frame_features, last_feats=last_feats), image)
 
     def _encode_mask(
@@ -725,7 +764,7 @@ class Kernels(Portable):
     ) -> tuple[torch.Tensor, ...]:
         def forward(memory_readout: torch.Tensor, sensory: torch.Tensor, *ms: torch.Tensor) -> Any:  # noqa: ANN401
             # a capture must not read `_feature_transforms`' maps of an eager call (its warm-up's are the same inputs)
-            self.net.mask_decoder.decoder_feat_proc.__dict__.pop("_ff_cache", None)
+            self._drop_maps()
             return self.net.segment(list(ms), memory_readout, sensory, **kwargs)
 
         if self._steps is None:
@@ -739,7 +778,7 @@ class Kernels(Portable):
         try:
             return super().__call__(image, mask)["alpha"]
         finally:
-            self.net.mask_decoder.decoder_feat_proc.__dict__.pop("_ff_cache", None)
+            self._drop_maps()
 
     @host
     def __call__(self, image: torch.Tensor, trimap: torch.Tensor | None) -> dict[str, torch.Tensor]:
@@ -763,7 +802,7 @@ class Kernels(Portable):
             steps, self._steps = self._steps, None
             for cache in (steps or {}).values():
                 cache.release()
-            self.net.mask_decoder.decoder_feat_proc.__dict__.pop("_ff_cache", None)
+            self._drop_maps()
 
     def release_graphs(self) -> None:
         """Free the CUDA graph and its memory pool."""

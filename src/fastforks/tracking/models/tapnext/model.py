@@ -34,10 +34,10 @@ from fastforks._core.checkpoint import check_fits, load_strict
 from fastforks._core.deferred_init import skipped_init
 from fastforks._core.errors import WeightsError
 from fastforks._core.model import eager_in_compile
-from fastforks._core.patch import override
 from fastforks._core.runner import host
 from fastforks._core.upload import device_tensor
-from fastforks.kernels import tapnext_state
+from fastforks.kernels import locotrack_sample, tapnext_state
+from fastforks.kernels.locotrack_sample import add_layer_norm, add_rms_norm
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
 from fastforks.shared.frame_prefetch import prefetch_tensors
@@ -50,11 +50,10 @@ from .net.tapnext import (
     SIZE,
     WIDTH,
     BlockDiagonalLinear,
-    EncoderBlock,
     MLPBlock,
     RecurrentBlock,
-    RMSNorm,
     TAPNext,
+    TRecViTBlock,
     from_jax,
     posemb_sincos_2d,
 )
@@ -314,10 +313,6 @@ def _initial_graph_state(video: torch.Tensor, queries: int) -> tuple[torch.Tenso
     return (hidden, history) * DEPTH
 
 
-def _rms_norm(m: RMSNorm, x: torch.Tensor) -> torch.Tensor:
-    return F.rms_norm(x, x.shape[-1:], _t(m.weight), 1e-6)
-
-
 def _recurrent(m: RecurrentBlock) -> Callable[..., Any]:
     """`RecurrentBlock.forward` with fused GEMMs (GELU-tanh epilogue on the gate branch)."""
     from fastforks._optimize.conv_ops import GELU_TANH, lin  # noqa: PLC0415 - loads the fvm_conv kernels (kernels mode only)
@@ -372,21 +367,33 @@ def _mlp(m: MLPBlock) -> Callable[[torch.Tensor], torch.Tensor]:
     return forward
 
 
-def _encoder(m: EncoderBlock) -> Callable[[torch.Tensor], torch.Tensor]:
-    """`EncoderBlock.forward` with fused GEMMs (exact GELU epilogue on the MLP's first layer) and SDPA."""
+def _block(m: TRecViTBlock, *, last: bool) -> Callable[..., Any]:
+    """`TRecViTBlock.forward` with fused GEMMs, SDPA and each residual add in the pass of the norm that follows it.
+
+    A block takes and returns the float32 stream, which it changes in place, with the update still to be added to it.
+    The first block gets the stream alone (the network's own buffer), the `last` one adds its update.
+    """
     from fastforks._optimize.conv_ops import GELU, lin  # noqa: PLC0415 - loads the fvm_conv kernels (kernels mode only)
 
-    a = m.self_attention
-    fc1, fc2 = cast("nn.Linear", m.mlp[0]), cast("nn.Linear", m.mlp[3])
+    ssm = m.ssm_block
+    recurrent, mlp = ssm.recurrent_block, ssm.mlp_block
+    rms1, rms2 = (_t(n.scale).detach().float() + 1 for n in (ssm.temporal_pre_norm, ssm.channel_pre_norm))
+    ln1, ln2, a = m.vit_block.ln_1, m.vit_block.ln_2, m.vit_block.self_attention
+    fc1, fc2 = cast("nn.Linear", m.vit_block.mlp[0]), cast("nn.Linear", m.vit_block.mlp[3])
     wqkv, wo, w1, w2 = _w4(a.in_proj_weight), _w4(a.out_proj.weight), _w4(fc1.weight), _w4(fc2.weight)
     bqkv, bo, b1, b2 = _t(a.in_proj_bias), _t(a.out_proj.bias), _t(fc1.bias), _t(fc2.bias)
 
-    def forward(x: torch.Tensor) -> torch.Tensor:
+    def forward(
+        x: torch.Tensor | tuple[torch.Tensor, torch.Tensor], cache: object, first: torch.Tensor | None = None
+    ) -> tuple[torch.Tensor | tuple[torch.Tensor, torch.Tensor], object]:
+        x, y = x if isinstance(x, tuple) else (x, None)
         t, n, c = x.shape
-        q, k, v = lin(m.ln_1(x).half(), wqkv, bqkv).view(t, n, 3, a.heads, -1).permute(2, 0, 3, 1, 4)
-        o = F.scaled_dot_product_attention(q, k, v).transpose(1, 2).reshape(t, n, c)
-        x = x + lin(o, wo, bo)
-        return x + lin(lin(m.ln_2(x).half(), w1, b1, act=GELU), w2, b2)
+        y, cache = recurrent(add_rms_norm(x, y, rms1, 1e-6), cache, first)
+        y = mlp(add_rms_norm(x, y, rms2, 1e-6))
+        q, k, v = lin(add_layer_norm(x, y, ln1), wqkv, bqkv).view(t, n, 3, a.heads, -1).permute(2, 0, 3, 1, 4)
+        y = lin(F.scaled_dot_product_attention(q, k, v).transpose(1, 2).reshape(t, n, c), wo, bo)
+        y = lin(lin(add_layer_norm(x, y, ln2), w1, b1, act=GELU), w2, b2)
+        return (x.add_(y) if last else (x, y)), cache
 
     return forward
 
@@ -398,16 +405,14 @@ class Kernels(Portable):
         """The portable fp16 network with the fused-GEMM forwards (fp16 filters captured in closures)."""
         super().__init__(ctx)
         tapnext_state.load(ctx.device)
+        locotrack_sample.load(ctx.device)
         for m in self.net.modules():
-            if isinstance(m, RMSNorm):
-                m.weight = m.scale.detach().float() + 1
-                override(m, _rms_norm)
-            elif isinstance(m, RecurrentBlock):
+            if isinstance(m, RecurrentBlock):
                 m.forward = _recurrent(weakref.proxy(m))  # ty: ignore[invalid-assignment, invalid-argument-type]  # per-instance override
             elif isinstance(m, MLPBlock):
                 m.forward = _mlp(m)  # ty: ignore[invalid-assignment]  # per-instance override
-            elif isinstance(m, EncoderBlock):
-                m.forward = _encoder(weakref.proxy(m))  # ty: ignore[invalid-assignment, invalid-argument-type]  # per-instance override
+        for i, m in enumerate(self.net.blocks):
+            m.forward = _block(cast("TRecViTBlock", m), last=i == DEPTH - 1)
         # One graph per query count updates the state in place. When it exists, the first frame resets those same
         # buffers, skipping the eager first frame's separate state allocation. `_lock` isolates each clip.
         self.steps = (
