@@ -1,15 +1,16 @@
 """Florence-2's text decoder with beam search, a token of all beams per step, replayed from a CUDA graph.
 
 A step does all that Transformers' `generate` does between two tokens (its BART layers, `_beam_search`, the forced first
-and last token, no repeated three tokens), on the device: the host only reads whether the search has ended. Greedy
-search is the search with one beam. The beams of a request attend as the queries of one batch: to the image and prompt
-they share, whose keys and values are computed once per request, and to one history of all beams' tokens, where a mask
-names the tokens each beam descends from. The history grows in levels, as attention costs what fits, not what is in it.
+and last token, no repeated three tokens), on the device: the host only reads whether the search has ended, a step
+behind. Greedy search is the search with one beam. The beams of a request attend as the queries of one batch: to the
+image and prompt they share, whose keys and values are computed once per request, and to one history of all beams'
+tokens, where a mask names the tokens each beam descends from. The history grows in levels, as attention costs what
+fits, not what is in it.
 """
 
 from __future__ import annotations
 
-from typing import Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 import torch
 import torch.nn.functional as F
@@ -18,6 +19,9 @@ from fastforks._optimize.conv_ops import linear
 from fastforks.shared.cuda_graphs import GraphCache
 
 from .fused import dense, feed_forward, packed
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 _PROMPT_STEP = 32  # fixed: the encoder's length is padded to a multiple of it; 577 are the image, few tasks take > 30
 _LEVELS = 128, 512  # tokens of a history; the next is all that the model allows
@@ -42,6 +46,20 @@ class _State(NamedTuple):
     @property
     def size(self) -> int:
         return self.ids.shape[2] - 1
+
+
+def _reader(flag: torch.Tensor) -> Callable[[], bool]:
+    """Reads `flag` as it is now, once the device gets there."""
+    if not flag.is_cuda:
+        return lambda: bool(flag)
+    host, copied = flag.to("cpu", non_blocking=True), torch.cuda.Event()
+    copied.record()
+
+    def read() -> bool:
+        copied.synchronize()
+        return bool(host)
+
+    return read
 
 
 class Decoder:
@@ -211,14 +229,17 @@ class Decoder:
             eager = done is None
             if eager:
                 restart()
-            for step in range(0 if old is None else old.size, min(size, limit)):
+            last, before = min(size, limit), None
+            for step in range(0 if old is None else old.size, last):
                 if done is None:
                     done = self._step(s.step) if eager else self._advance(s)
                 if done is None:
                     msg = "Florence-2's decoder graph was lost during a text"
                     raise RuntimeError(msg)
-                if step + 1 == limit or done.item():
+                ended, done = _reader(done), None
+                wait = eager or step + 1 == last
+                if step + 1 == limit or (before is not None and before()) or (wait and ended()):
                     return s.ids[1, 0, : int(s.lengths[0])].clone()
-                done = None
+                before = None if wait else ended  # a replay follows at once: a step too many does not change the text
             old = s
         raise AssertionError  # `limit` is at most the last size
