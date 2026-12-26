@@ -22,13 +22,21 @@ from fastforks._core.patch import override
 from fastforks._core.runner import host
 from fastforks._core.upload import device_tensor
 from fastforks._optimize.conv_ops import LEAKY_001, RELU, conv_fused, lin, linear
-from fastforks.kernels import dual_softmax, fvm_conv
+from fastforks.kernels import dual_softmax, frame_attn, fvm_conv
 from fastforks.matching._pairs import with_features
 from fastforks.matching._runner import Forward, Runner
 from fastforks.shared import cnn_kernels, mlx_wrap
 from fastforks.shared.cnn_kernels import conv_ep
 
-from .net.loftr import BasicBlock, FinePreprocess, LoFTR, LoFTREncoderLayer, ResNetFPN_8_2
+from .net.loftr import (
+    BasicBlock,
+    FinePreprocess,
+    LoFTR,
+    LoFTREncoderLayer,
+    ResNetFPN_8_2,
+    linear_attention,
+    sine_encoding,
+)
 from .params import DIVISOR, GRAY, Params, resized_size
 
 if TYPE_CHECKING:
@@ -231,13 +239,17 @@ def _fine_preprocess(  # noqa: PLR0913, PLR0917 - FinePreprocess.forward's signa
     cf = self.d_model_f
     c = linear(self.down_proj(torch.cat([feat_c0[0, i_ids], feat_c1[0, j_ids]], 0)), self.merge_feat.weight[:, cf:])
     c = c.add_(self.merge_feat.bias)
+    pad = self.__dict__["_pad"]  # without it no window leaves the map
+    first = 0 if pad else -r
     out = []
     for feat, ids, coarse in ((feat_f0, i_ids, c[:n]), (feat_f1, j_ids, c[n:])):
         wc = (feat.shape[-1] + 2 * r - w) // stride + 1
-        x = F.pad(feat[0].permute(1, 2, 0), (0, 0, r, r, r, r))  # [H + 2r, W + 2r, C]
+        x = feat[0].permute(1, 2, 0)
+        if pad:
+            x = F.pad(x, (0, 0, r, r, r, r))  # [H + 2r, W + 2r, C]
         d = torch.arange(w, device=feat.device)
-        rows = ((ids // wc) * stride)[:, None, None] + d[:, None]  # [n, W, 1]
-        cols = ((ids % wc) * stride)[:, None, None] + d  # [n, 1, W]
+        rows = ((ids // wc) * stride)[:, None, None] + first + d[:, None]  # [n, W, 1]
+        cols = ((ids % wc) * stride)[:, None, None] + first + d  # [n, 1, W]
         win = x.reshape(-1, cf)[(rows * x.shape[1] + cols).reshape(-1)]  # [n * W * W, C]
         out.append(linear(win, self.merge_feat.weight[:, :cf]).view(n, w * w, cf).add_(coarse[:, None]))
     return out[0], out[1]
@@ -251,10 +263,54 @@ def _fine_layer(layer: LoFTREncoderLayer, x: torch.Tensor, source: torch.Tensor)
     msg = layer.norm1(linear(msg, layer.merge.weight))
     wx, wm = layer.__dict__["_mlp0"]
     hid = lin(msg, wm, res=lin(x, wx), act=RELU)
-    return layer.norm2(linear(hid, cast("nn.Linear", layer.mlp[2]).weight)).add_(x)
+    return _norm_add(layer.norm2, linear(hid, cast("nn.Linear", layer.mlp[2]).weight), x)
 
 
-def _prepare_fine(net: LoFTR) -> None:
+def _norm_add(norm: nn.LayerNorm, x: torch.Tensor, res: torch.Tensor) -> torch.Tensor:
+    """`res + norm(x)` in one pass."""
+    c = x.shape[-1]
+    if not x.numel():
+        return res
+    y = frame_attn.layer_norm(x.view(-1, c), norm.weight, norm.bias, norm.eps, pe=res.contiguous().view(-1, c))
+    return y.view(x.shape)
+
+
+def _coarse_layer(layer: LoFTREncoderLayer, x: torch.Tensor, source: torch.Tensor) -> torch.Tensor:
+    """`LoFTREncoderLayer.forward` with the projections of self-attention, the ReLU and the sum fused."""
+    if x is source:
+        q, k, v = linear(x, layer.__dict__["_qkv"]).chunk(3, -1)
+    else:
+        q = linear(x, layer.q_proj.weight)
+        k, v = linear(source, layer.__dict__["_qkv"][len(layer.q_proj.weight) :]).chunk(2, -1)
+    msg = layer.norm1(linear(linear_attention(q, k, v, layer.nhead), layer.merge.weight))
+    hid = linear(torch.cat([x, msg], -1), cast("nn.Linear", layer.mlp[0]).weight, act=RELU)
+    return _norm_add(layer.norm2, linear(hid, cast("nn.Linear", layer.mlp[2]).weight), x)
+
+
+def _encoding(self: LoFTR, f: torch.Tensor) -> torch.Tensor:
+    """`LoFTR.encoding`, kept for the last map sizes."""
+    kept = self.__dict__.setdefault("_encodings", {})
+    size = tuple(f.shape[-2:])
+    if size not in kept:
+        if len(kept) >= 4:  # noqa: PLR2004 - two pairs' sizes
+            kept.clear()
+        pe = sine_encoding(f.shape[1], *size, temp_bug_fix=self.temp_bug_fix, device=f.device)
+        kept[size] = pe.to(f.dtype, memory_format=torch.channels_last)
+    return kept[size]
+
+
+def _prepare_transformers(net: LoFTR) -> None:
+    for layer in net.loftr_coarse.layers:
+        layer = cast("LoFTREncoderLayer", layer)
+        projections = layer.q_proj, layer.k_proj, layer.v_proj
+        layer.__dict__["_qkv"] = packed = torch.cat([p.weight.detach() for p in projections])
+        for p, w in zip(projections, packed.chunk(3), strict=True):
+            p.weight.data = w
+        override(layer, _coarse_layer)
+    override(net, _encoding, "encoding")
+    # The matches `border_rm` cells off the border keep their fine windows on the map.
+    stride = 4
+    net.fine_preprocess.__dict__["_pad"] = net.border_rm * stride < net.fine_preprocess.W // 2
     for layer in net.loftr_fine.layers:
         w = cast("nn.Linear", cast("LoFTREncoderLayer", layer).mlp[0]).weight.detach()
         layer.__dict__["_mlp0"] = [t.contiguous() for t in w.chunk(2, 1)]
@@ -293,7 +349,7 @@ class Kernels(Portable):
             _fvm_prepare(seq[3])
         override(bb, _fpn_forward)
         override(bb, _pyramid_fvm, "_pyramid")
-        _prepare_fine(self.net.loftr)
+        _prepare_transformers(self.net.loftr)
         override(self.net.loftr, _coarse_matches, "coarse_matches")
 
 

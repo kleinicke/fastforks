@@ -42,7 +42,7 @@ mlx_dtypes = ["float32", "float16"]  # the whole matcher written in MLX operatio
 
 [modes.kernels]
 dtype = "float16"  # the backbone's convs as fp16 channels-last kernels with the BatchNorm folded and the ReLU, residual and the FPN's upsampled map in the epilogue (fvm_conv; the one-channel stem on cuDNN); the transformers' LayerNorms on `torch_ln`; the fine transformer position-major (per-head GEMMs on strided views, the normalizer from the same GEMM); the coarse similarity as a float16 GEMM with float32 accumulation and output
-kernels = ["dual_softmax", "igev", "cudnn_hacc", "fvm_conv", "torch_ln", "torch_resize"]
+kernels = ["dual_softmax", "igev", "cudnn_hacc", "fvm_conv", "torch_ln", "torch_resize", "frame_attn"]
 
 [[papers]]
 title = "LoFTR: Detector-Free Local Feature Matching with Transformers"

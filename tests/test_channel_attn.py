@@ -27,6 +27,18 @@ def test_matches_torch(heads: int, d: int, b: int, n: int) -> None:
 
 
 @pytest.mark.gpu
+@pytest.mark.parametrize(
+    ("heads", "d", "b", "n"), [(4, 32, 16, 144), (8, 32, 1, 36864), (3, 10, 2, 5000), (2, 70, 1, 1)]
+)
+def test_scaled_products(heads: int, d: int, b: int, n: int) -> None:
+    t = torch.randn(b, n, 3 * heads * d, device="cuda", generator=torch.Generator("cuda").manual_seed(n)).half() * 3 + 1
+    q, k, _ = t.double().reshape(b, n, 3, heads, d).permute(2, 0, 3, 4, 1).unbind()
+    want = q @ k.mT * n**-0.5
+    got = channel_attn.scores(t, heads, scale=n**-0.5)
+    assert (got - want).abs().max() < 1e-5 * want.abs().max()
+
+
+@pytest.mark.gpu
 def test_a_zero_channel_scores_zero() -> None:
     t = torch.randn(1, 500, 3 * 32, device="cuda").half()
     t[..., 3] = 0

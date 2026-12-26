@@ -34,9 +34,12 @@ def _filter(x: torch.Tensor, *, cubic: bool) -> torch.Tensor:
 
 @functools.lru_cache(maxsize=64)
 def _cached_pil_taps(
-    n_in: int, n_out: int, device: torch.device, *, cubic: bool = False
+    n_in: int, n_out: int, device: torch.device, *, cubic: bool = False, short: bool = False
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    """Pillow `precompute_coeffs` + `normalize_coeffs_8bpc`: source indices, int weights `[n_out, K]`."""
+    """Pillow `precompute_coeffs` + `normalize_coeffs_8bpc`: source indices, int weights `[n_out, K]`.
+
+    `short`: PyTorch's weights for uint8 tensors, rounded to the bits that an int16 holds.
+    """
     scale = n_in / n_out
     fs = max(scale, 1.0)  # the filter widens when downscaling (antialiasing)
     support = (2.0 if cubic else 1.0) * fs
@@ -47,8 +50,14 @@ def _cached_pil_taps(
     t = t[: int(n.max())]  # Pillow's trailing taps are zero for every output: skip them
     w = _filter((t + lo[:, None] - center[:, None] + 0.5) * (1 / fs), cubic=cubic)
     w = torch.where(t < n[:, None], w, 0.0)
-    w = w / w.sum(1, keepdim=True) * (1 << PIL_BITS)
-    k = (w + torch.where(w < 0, -0.5, 0.5)).trunc().to(torch.int32)  # (int)(k * 2^22 +- 0.5)
+    w = w / w.sum(1, keepdim=True)
+    bits = PIL_BITS
+    if short:
+        bits = next(
+            p for p in range(PIL_BITS + 1) if p == PIL_BITS or int(0.5 + float(w.max()) * 2 ** (p + 1)) >= 1 << 15
+        )
+    w = w * (1 << bits)
+    k = (w + torch.where(w < 0, -0.5, 0.5)).trunc().to(torch.int32) << (PIL_BITS - bits)  # (int)(k * 2^22 +- 0.5)
     return (lo[:, None] + t).clamp(max=n_in - 1).to(device, torch.int64), k.to(device)
 
 
@@ -167,3 +176,16 @@ def pil_bicubic_cuda(x: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
     for vertical, indices, weights in pil_passes(x.shape, size, x.device, cubic=True):
         x = pil_resample.axis(x, indices, weights, vertical=vertical)
     return x.float()
+
+
+def torch_bicubic_cuda(x: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
+    """The antialiased bicubic `resize` of torchvision for uint8 `[B, C, H, W]` CPU tensors, bit-exact on CUDA.
+
+    PyTorch filters uint8 images on the CPU as Pillow does, with int16 weights, the rows first; on CUDA in float32.
+    """
+    for vertical, n_in, n_out in ((False, x.shape[-1], size[1]), (True, x.shape[-2], size[0])):
+        if n_in != n_out:
+            taps = _cached_pil_taps(n_in, n_out, x.device, cubic=True, short=True)
+            retain_for_cuda_graph(*taps)
+            x = pil_resample.axis(x, *taps, vertical=vertical)
+    return x

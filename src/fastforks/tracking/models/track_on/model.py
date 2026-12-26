@@ -297,8 +297,9 @@ class Kernels(Portable):
         install_convs(self.net)
 
     def _features(self, video: torch.Tensor) -> Iterable[Frame]:
-        # The deformable-attention value in fp16 once per frame: the six blocks' `value_proj` each cast it (same bits).
-        return self.net.iter_features(video, torch.float16)
+        from .kernels import iter_features  # noqa: PLC0415 - only the CUDA runner needs the kernel module
+
+        return iter_features(self.net, video)
 
     @torch.autocast("cuda", enabled=False)  # the decoder is fp16; what needs fp32 says so
     def _frame_step(

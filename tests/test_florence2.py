@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+from typing import Any
+
 import pytest
 import torch
 
@@ -16,17 +19,58 @@ def test_card():
     assert set(card.contract().outputs) == {"token_ids", "text", "parsed"}
 
 
-def test_trigram():
-    from fastforks.vision_language.models.florence2.model import _NoRepeatTrigram  # noqa: PLC0415 - torch model
+def _bart(seed: int, **options: Any) -> Any:
+    from transformers import BartConfig, BartForConditionalGeneration  # noqa: PLC0415 - optional
 
-    processor = _NoRepeatTrigram()
-    ids = torch.tensor([[3, 4, 0, 3, 4, 5, 3, 4], [3, 4, 5, 2, 0, 1, 1, 1]])
-    scores = torch.randn(2, 8)
-    expected = scores.clone()
-    expected[0, [0, 5]] = -torch.inf
-    expected[1, 1] = -torch.inf
-    assert torch.equal(processor(ids, scores), expected)
-    assert torch.equal(processor(ids[:, :2], scores), scores)
+    torch.manual_seed(seed)
+    sizes = {f"{side}_{k}": v for side in ("encoder", "decoder") for k, v in (("layers", 2), ("ffn_dim", 32))}
+    heads = {"encoder_attention_heads": 2, "decoder_attention_heads": 2}
+    config = BartConfig(vocab_size=24, d_model=16, max_position_embeddings=40, init_std=0.5, **sizes, **heads)
+    net = BartForConditionalGeneration(config).eval()
+    settings = {"early_stopping": True, "no_repeat_ngram_size": 3, "forced_bos_token_id": 0, "forced_eos_token_id": 2}
+    for name, value in (settings | options).items():
+        setattr(net.generation_config, name, value)
+    return net
+
+
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
+@pytest.mark.parametrize("beams", [1, 3])
+def test_beam_search_is_transformers(beams: int, device: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The same texts as `generate`, whatever ends them, across the levels of the history; from graphs on CUDA."""
+    pytest.importorskip("transformers")
+    from transformers.modeling_outputs import BaseModelOutput  # noqa: PLC0415 - optional
+
+    from fastforks.vision_language.models.florence2 import decoder  # noqa: PLC0415 - torch model
+    from fastforks.vision_language.models.florence2.fused import Encoder  # noqa: PLC0415 - torch model
+
+    monkeypatch.setattr(decoder, "_LEVELS", (8, 16))
+    lengths = set()
+    for seed in range(5):
+        net = _bart(seed).to(device)
+        words = torch.randint(3, 24, (1, 7)).to(device)
+        with torch.inference_mode():
+            want = net.model.encoder(words).last_hidden_state
+            encoded = Encoder(net.model.encoder)(net.model.encoder.embed_tokens(words))
+            torch.testing.assert_close(encoded, want)
+            model = SimpleNamespace(language_model=net.model)
+            config = SimpleNamespace(text_config=net.config)
+            ours = decoder.Decoder(
+                SimpleNamespace(
+                    model=model, lm_head=net.lm_head, generation_config=net.generation_config, config=config
+                ),
+                graphs=device == "cuda",
+            )
+            for limit in (39, 1, 2, 12, 39):  # the graphs are captured after a full history
+                options = {"num_beams": beams, "max_new_tokens": limit, "do_sample": False}
+                if beams == 1:
+                    options["early_stopping"] = False
+                theirs = net.generate(encoder_outputs=BaseModelOutput(last_hidden_state=want), **options)[0]
+                got = ours(encoded, beams, limit)
+                assert got.tolist() == theirs.tolist(), (seed, limit)
+                lengths.add(len(got))
+    assert min(lengths) == 2
+    assert len(lengths) > 3  # some end by themselves
+    assert max(lengths) > 17
 
 
 def test_beam_reorder_keeps_the_image():
@@ -34,7 +78,7 @@ def test_beam_reorder_keeps_the_image():
     pytest.importorskip("transformers")
     from transformers import BartConfig  # noqa: PLC0415 - optional
 
-    from fastforks.vision_language.models.florence2.decoder import BeamCache  # noqa: PLC0415 - torch model
+    from fastforks.vision_language.models.florence2.cache import BeamCache  # noqa: PLC0415 - torch model
 
     cache = BeamCache(BartConfig(decoder_layers=1))
     own, shared = torch.randn(3, 2, 5, 4), torch.randn(1, 2, 7, 4).expand(3, -1, -1, -1)

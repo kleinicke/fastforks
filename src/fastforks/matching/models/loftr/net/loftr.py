@@ -235,12 +235,15 @@ class LoFTR(nn.Module):
         (c0, f0), (c1, f1) = self.backbone(image0), self.backbone(image1)
         return c0, c1, f0, f1
 
+    def encoding(self, f: torch.Tensor) -> torch.Tensor:
+        """The position encoding of the map `f`."""
+        return sine_encoding(f.shape[1], *f.shape[-2:], temp_bug_fix=self.temp_bug_fix, device=f.device).to(f.dtype)
+
     def coarse(self, feat_c0: torch.Tensor, feat_c1: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         """Position encoding + coarse transformer: `[1, L, C]`, `[1, S, C]`."""
         seqs = []
         for f in (feat_c0, feat_c1):
-            pe = sine_encoding(f.shape[1], *f.shape[-2:], temp_bug_fix=self.temp_bug_fix, device=f.device)
-            seqs.append((f + pe.to(f.dtype)).flatten(2).transpose(1, 2))
+            seqs.append((f + self.encoding(f)).flatten(2).transpose(1, 2))
         return self.loftr_coarse(*seqs)
 
     def coarse_matches(

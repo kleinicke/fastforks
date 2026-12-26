@@ -14,6 +14,7 @@ from fastforks.detection.models.grounding_dino.model import (
     MEAN,
     SEPARATORS,
     STD,
+    Kernels,
     Portable,
     Text,
     _attention_forward,
@@ -175,3 +176,22 @@ def test_bert_tokenizer_matches_transformers() -> None:
     texts = ["dining table . teddy bear .", "a photo of a  Hot-Dog!", "ein Ölgemälde 猫", "x" * 120, "naïve café's"]
     for text in texts:
         assert ours(text) == theirs(text)["input_ids"], text
+
+
+def test_kernels_positions_are_upstreams() -> None:
+    """The encodings from one row and one column equal those of the whole maps, bit for bit."""
+    pytest.importorskip("transformers")
+    from transformers import GroundingDinoConfig  # noqa: PLC0415 - optional
+    from transformers.models.grounding_dino.modeling_grounding_dino import (  # noqa: PLC0415 - optional
+        GroundingDinoSinePositionEmbedding,
+    )
+
+    config = GroundingDinoConfig(d_model=32)
+    encode, levels, shapes = GroundingDinoSinePositionEmbedding(config), torch.randn(2, 32), [(5, 7), (2, 3)]
+    model = SimpleNamespace(backbone=SimpleNamespace(position_embedding=encode), level_embed=levels)
+    runner = SimpleNamespace(net=SimpleNamespace(model=model, config=config), dt=torch.float32)
+    want = [
+        encode(torch.zeros(1), torch.ones((1, *shape), dtype=torch.bool))[0].flatten(1).T + level
+        for shape, level in zip(shapes, levels, strict=True)
+    ]
+    assert torch.equal(Kernels._positions(runner, shapes, torch.zeros(1)), torch.cat(want))
