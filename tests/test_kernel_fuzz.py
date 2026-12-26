@@ -892,6 +892,17 @@ def test_swin_attn(dev, seed, record_property):
         got = swin_attn.attention(q, k, v, bias, gw, shift)
         _cmp(record_property, "swin_attn", got.flatten(0, 1), ref.transpose(1, 2), 1e-2, mag=mag, shape=[b, gh, gw, h])
 
+        # the same between maps in image order, whose windows are partly padding
+        height, width = gh * 12 - rng.randint(0, 11), gw * 12 - rng.randint(0, 11)
+        order = _Geometry(height, width, 12, shift, dev, torch.float16)
+        pad = _randn(g, 3 * h * d, mag=mag).to(dev).half()
+        qkv = _randn(g, b, height * width, 3 * h * d, mag=mag).to(dev).half()
+        windows = qkv[:, order.to_windows].index_fill_(1, order.padding, 0)
+        windows[:, order.padding] += pad
+        ref = swin_attn.attention(*windows.view(b, nw, n, 3, h, d).permute(3, 0, 1, 4, 2, 5).unbind(0), bias, gw, shift)
+        got = swin_attn.attention_map(qkv, (height, width), bias, pad, shift)
+        torch.testing.assert_close(got, ref.reshape(b, nw * n, h * d)[:, order.to_image], atol=0, rtol=0)
+
 
 @pytest.mark.slow  # transformers import: ~3 s on the first seed
 @pytest.mark.parametrize("seed", SEEDS)
