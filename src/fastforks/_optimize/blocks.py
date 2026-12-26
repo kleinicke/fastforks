@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, cast
 import torch
 from torch import fx, nn
 
+from fastforks._core.layout import sdpa_mask
 from fastforks._core.patch import override
 from fastforks.shared.bn_fold import fold_conv_bn
 
@@ -341,17 +342,17 @@ def uncache_relpos_bias(model: nn.Module) -> None:
             m.__class__ = m.__class__.__mro__[1]
 
 
-def relpos_mask_layout(net: nn.Module) -> None:
-    """Make the cached attention masks of a traced net contiguous again after `.to(memory_format=channels_last)`.
+def constant_masks(net: nn.Module) -> None:
+    """Lay the constant attention masks of a net out for SDPA, after `.to(memory_format=channels_last)`.
 
-    The trace freezes the cached `[1, heads, N, N]` bias as a 4-D constant that `channels_last` permutes; fused SDPA
-    needs a mask with last-dim stride 1.
+    That call permutes a traced net's 4-D constants (the cached `[1, heads, N, N]` bias); fused SDPA needs a mask with
+    last-dim stride 1, and copies one whose rows do not end at a multiple of 16 (`sdpa_mask`).
     """
     if not isinstance(net, fx.GraphModule):
         for b in net.modules():
             t = getattr(b, "rel_bias_cached", None)
             if t is not None:
-                b.rel_bias_cached = t.contiguous()
+                b.rel_bias_cached = sdpa_mask(t.contiguous())
         return
     for node in net.graph.nodes:
         mask = node.kwargs.get("attn_mask") if node.op == "call_function" else None
@@ -361,7 +362,6 @@ def relpos_mask_layout(net: nn.Module) -> None:
             for part in path:
                 obj = getattr(obj, part)
             t = getattr(obj, last)
-            # [1, heads, N, N]; a parameter (never a mask in practice) would win the lookup anyway, so it is left alone
-            mask4 = isinstance(t, torch.Tensor) and t.dim() == 4  # noqa: PLR2004
-            if mask4 and not isinstance(t, nn.Parameter) and not t.is_contiguous():
-                setattr(obj, last, t.contiguous())  # a buffer stays a buffer
+            # a parameter (never a mask in practice) would win the lookup anyway, so it is left alone
+            if isinstance(t, torch.Tensor) and not isinstance(t, nn.Parameter):
+                setattr(obj, last, sdpa_mask(t.contiguous()))  # a buffer stays a buffer

@@ -220,9 +220,13 @@ def _rows(mask: torch.Tensor, keys: int) -> torch.Tensor:
         mask = mask.half().log_()  # 0 where it attends, else -inf
     mask = mask.half()
     s = mask.stride()
-    if keys % 8 or mask.shape[3] != keys or s[3] != 1 or (s[0] | s[1] | s[2]) % 2 or mask.data_ptr() % 4:
-        mask = F.pad(mask.expand(-1, -1, -1, keys).contiguous(), (0, -keys % 8))
-    return mask
+    if mask.shape[3] == keys and s[3] == 1 and not ((s[0] | s[1] | s[2]) % 2 or mask.data_ptr() % 4):
+        # The kernel ignores what it reads after the last key: the rest of a longer row or the next row, but nothing
+        # after the end of the memory.
+        last = sum((n - 1) * step for n, step in zip(mask.shape[:3], s[:3], strict=True)) + keys + -keys % 8
+        if mask.untyped_storage().nbytes() >= (mask.storage_offset() + last) * mask.itemsize:
+            return mask
+    return F.pad(mask.expand(-1, -1, -1, keys).contiguous(), (0, -keys % 8))
 
 
 def _worth(q: torch.Tensor, keys: int, *, masked: bool, every: bool) -> bool:

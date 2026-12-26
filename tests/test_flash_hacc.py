@@ -310,3 +310,18 @@ def test_window_attention_rounds_like_pytorch(keys: int, d: int) -> None:
     ours = flash_hacc.attention(q, k, v, bias=flash_hacc._rows(bias, keys))
     theirs = F.scaled_dot_product_attention(q, k, v, attn_mask=bias)
     assert (ours - exact).norm() < 1.05 * (theirs - exact).norm()
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("keys", [49, 196])
+def test_a_bias_with_room_after_its_rows_is_not_copied(keys: int) -> None:
+    """Rows longer than the keys are read in place, whatever is there; a table that ends with its last key is not."""
+    torch.manual_seed(keys)
+    q, k, v = (torch.randn(6, 4, keys, 32, device="cuda").half() for _ in range(3))
+    table = torch.randn(1, 4, keys, keys, device="cuda").half()
+    wide = torch.full((1, 4, keys, -(-keys // 16) * 16), float("nan"), device="cuda", dtype=torch.float16)
+    wide[..., :keys] = table
+    assert flash_hacc._rows(wide[..., :keys], keys).data_ptr() == wide.data_ptr()
+    assert flash_hacc._rows(table, keys).data_ptr() != table.data_ptr()
+    same = [flash_hacc.attention(q, k, v, bias=flash_hacc._rows(b, keys)) for b in (wide[..., :keys], table)]
+    assert torch.equal(*same)

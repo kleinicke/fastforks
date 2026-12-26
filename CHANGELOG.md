@@ -226,6 +226,8 @@
 - New models: Google GNM. `gnm-landmarks-s` and `gnm-landmarks-l` find 729 face points with an uncertainty per point,
   `gnm-head` gives a 3D head mesh with identity, expression, pose and position in metres. The landmark models find one
   face without a box.
+- Kernels with window attention are 3 to 8 % faster (Swin-B 1.68 instead of 1.81 ms, TinyViT, CoAtNet): the constant position
+  bias is no longer copied at each call.
 - `result.render(image)` draws the meshes of GNM Head, SAM 3D Body and GEM-X over the photo.
 - ComfyUI: the new node Head / body mesh draws these meshes over the image and writes them as `.glb`, `.ply`, `.obj` or
   `.stl`. Pose has a style `overlay` that draws the skeleton over the image.

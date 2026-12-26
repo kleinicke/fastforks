@@ -546,8 +546,7 @@ def _optimize(  # noqa: C901, PLR0912, PLR0913, PLR0915, PLR0917 - one pass pipe
     cpu_cl = dev.type == "cpu" and conv_like and platform.machine().lower() in {"x86_64", "amd64"}
     if cuda or cpu_cl:
         net = net.to(memory_format=torch.channels_last)
-        if report.get("relpos_cached"):
-            blocks.relpos_mask_layout(net)
+        blocks.constant_masks(net)
     report["fp16"] = half
     report["channels_last"] = cuda or cpu_cl
     report["fp16_accumulate"] = half and cuda and not is_kernels
