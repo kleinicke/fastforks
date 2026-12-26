@@ -227,7 +227,7 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `sr_ops` | compact, ema_vfi, gimm_vfi, realesrgan, span |
 | `stereo_ops` | c_foundationstereo, foundationstereo, great_igev, igev_plusplus, igev_stereo, las2, mocha_stereo, monster, monster_plusplus, rt_monster_plusplus, selective_igev |
 | `stereo_regress` | cas_gwcnet, gwcnet, psmnet |
-| `stereo_warp` | monster, monster_plusplus, waft_stereo |
+| `stereo_warp` | monster, monster_plusplus, waft, waft_stereo |
 | `style_weights` | gfpgan |
 | `swin_attn` | ben2, birefnet, grounding_dino, inspyrenet, mask2former, oneformer |
 | `swin_mlp` | drct, hat, swin2sr, swinir |
