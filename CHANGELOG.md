@@ -75,7 +75,9 @@
 - RTMW-l / RTMW-x 384: keypoint scores are now on the scale of the other pose models (divided by 10), so the usual threshold of 0.3 works.
 - SAM 3D Body: groups of people run up to 1.4x faster and a single distant person 2x: the hand network skips hands that are too small to be used. GEM-X: 15 % faster with less memory (an own kernel fits the body rotations).
 - The portable 3D body models (GEM-X, NLF, SAM 3D Body) run in float16 by default on NVIDIA GPUs: 1.2x to 3.6x faster with about half the memory. `dtype="float32"` gives the old behaviour. NLF takes `intrinsics=`.
+- `sam-3d-body-dinov3-h`, `gem-x-body` and `nlf-l` run the people of several images or video frames in one network call. 8 images with one person each on an RTX 5060 Ti: 822 -> 660 ms (0.4 GB more memory), 162 -> 65 ms and 48 -> 24 ms.
 - MediaPipe face and hand landmarks: 3x faster on pictures with six or more faces, a little faster otherwise.
+- MediaPipe face landmarks come with their depth (`keypoint_depths`), and `load("mediapipe-face-landmarker", blendshapes=True)` adds 52 expression scores per face (`result.blendshapes`, names in `result.blendshape_names`) for 1 ms more. Both equal MediaPipe's own.
 - New: `iter_video` and `iter_concept_video` give the masks of a video frame by frame. `iter_video` also takes a camera or any iterator of images, and its memory does not grow with the length.
 - Promptable segmentation: 200 boxes on one image need 1.0 to 1.7 GB instead of 3.7 to 6.9 GB, and SAM-HQ no longer runs out of 16 GB. SAM, SAM 2.1 and EfficientViT-SAM XL decode them 1.5 to 3 times as fast in kernels mode; masks can differ slightly from the previous version.
 - One image: EdgeTAM 7.1 -> 3.5 ms (it reserves 60 MB more), EfficientViT-SAM L1 7.0 -> 3.3 ms, Grounding DINO 8 % faster with less memory.
@@ -91,6 +93,7 @@
 - Tests: the GPU goldens bound every stored output; a new fast test checks the goldens themselves.
 - nnU-Net and TotalSegmentator need up to 45 % less GPU memory on large CTs and run up to 15 % faster, because the network's features are summed over the windows instead of one score per class; your own nnU-Net folders with several folds now also handle whole-body CTs on 16 GB. nnInteractive sessions can start from an existing mask: `session(volume, mask=...)`.
 - Cellpose-SAM returns `label_map`, one `[H, W]` int32 map; `masks` is built from it on first use. An image with 1500 cells needs 1.5 GB instead of 7 GB, and 3000x4000 images with thousands of cells fit into 16 GB.
+- Cellpose-SAM in `kernels` mode checks the flows with a kernel: finding the masks of an image with 2000 cells takes 94 instead of 484 ms, the whole 2048x2048 image 1.3 instead of 1.7 s. The masks are the same.
 - Cellpose-SAM's flow check follows upstream v4.3: cells that touch another cell are no longer dropped by mistake.
 - RF-DETR Seg computes and resizes only the masks it returns: 4K photos with a dozen objects take 32-45 % less time.
 - RF-DETR, LW-DETR, D-FINE and RT-DETR run fewer GPU launches per image; 4K photos stay uint8 until the resize (rf-detr-n 248 -> 153 MB).
@@ -99,6 +102,7 @@
 - `detect_tiled` uses tiles of the network's input size with 20 % overlap and counts objects on tile borders once: AP on 4K mosaics dfine-n 27.7 -> 38.8, yolox-s 25.4 -> 38.7, but AP of small objects falls for 3 of 4 models (faster-rcnn 27.1 -> 19.9; `tile_size=400` brings the old tiles back). DeepForest keeps its settings.
 - Grounding DINO accepts any number of class names: long lists run as several captions.
 - YOLOX, RTMDet and R-CNN no longer import torchvision on CUDA: the first call of a new process is about a second faster.
+- TripoSR decodes its 256^3 density grid 17 % faster on GeForce cards (a call 78 -> 74 ms on an RTX 5060 Ti) at the same distance from the float32 mesh.
 - LoopMap and Pi3X have a `kernels` mode: 2.1 and 2.4 times as fast as `portable` at 8 views of 512x640, with 26 and 36 % less memory; it is the default on CUDA cards with the kernels.
 - PatchmatchNet is 19 to 22 % faster in `kernels` mode, with 13 % less memory at 2 views.
 - Multi-view models keep 8-bit photos as uint8 on the GPU: about 100 MB less per 12-megapixel photo.

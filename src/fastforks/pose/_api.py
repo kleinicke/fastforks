@@ -22,7 +22,7 @@ from fastforks._core.model import Backend
 from fastforks._core.tasks import spec
 from fastforks._core.upload import to_device
 from fastforks.pose._gnm import LINKS
-from fastforks.pose._runner import PEOPLE, MeshRunner, TopDown
+from fastforks.pose._runner import MeshRunner, TopDown
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -182,6 +182,38 @@ class HandPoseResult(PoseResult):
         for row, points, right in zip(rows, self.keypoints_3d.tolist(), self.right_hand.tolist(), strict=True):
             row["keypoints_3d"] = {n: tuple(xyz) for n, xyz in zip(self.keypoint_names, points, strict=True)}
             row["right_hand"] = right
+        return rows
+
+
+@dataclass(frozen=True, kw_only=True)
+class FaceMeshResult(PoseResult):
+    """`PoseResult` of a face mesh model that also gives the landmarks' depth and the expression (MediaPipe).
+
+    Attributes:
+        keypoint_depths: `[P, K]` relative depth of each landmark in pixels of the input image (the scale of x), around
+            the face's own centre: smaller is closer to the camera.
+        blendshapes: `[P, 52]` expression scores in 0..1 (`blendshape_names`), or `None` without the load option
+            `blendshapes=True`.
+    """
+
+    keypoint_depths: torch.Tensor
+    blendshapes: torch.Tensor | None = None
+
+    _per_instance: ClassVar[tuple[str, ...]] = (*PoseResult._per_instance, "keypoint_depths", "blendshapes")  # noqa: SLF001
+
+    @property
+    def blendshape_names(self) -> tuple[str, ...]:
+        """Name of every column of `blendshapes` (`jawOpen`, `eyeBlinkLeft`, ...; left and right are the person's)."""
+        return label_set("face-blendshapes-52")
+
+    def to_list(self) -> list[dict[str, Any]]:
+        """`PoseResult.to_list` with `keypoint_depths` (`{name: z}`) and any `blendshapes` (`{name: score}`)."""
+        rows = super().to_list()
+        for row, depths in zip(rows, self.keypoint_depths.tolist(), strict=True):
+            row["keypoint_depths"] = dict(zip(self.keypoint_names, depths, strict=True))
+        if self.blendshapes is not None:
+            for row, scores in zip(rows, self.blendshapes.tolist(), strict=True):
+                row["blendshapes"] = dict(zip(self.blendshape_names, scores, strict=True))
         return rows
 
 
@@ -398,6 +430,7 @@ class GNMPoseResult(PoseMeshResult):
 # the result class of a model with outputs besides the 2D keypoints, by the label set of its keypoints
 _RESULTS: dict[str, type[PoseResult]] = {
     "coco-wholebody-hand-21": HandPoseResult,
+    "face-478": FaceMeshResult,
     "mhr-70": MHRPoseResult,
     "gnm-729": GNMPoseResult,
     "smpl-24": UncertainPose3DResult,
@@ -409,8 +442,8 @@ class PoseModel(core.Model):
     """A loaded pose estimator. Call it with an image (or a batch) and, for top-down models, the person boxes.
 
     3D models return `Pose3DResult`s: mesh recovery ones `PoseMeshResult`s (`MHRPoseResult`, `SOMAPoseResult`, for
-    heads `GNMPoseResult`),
-    NLF `UncertainPose3DResult`s; the MediaPipe hand model returns `HandPoseResult`s.
+    heads `GNMPoseResult`), NLF `UncertainPose3DResult`s; the MediaPipe models return `HandPoseResult`s and
+    `FaceMeshResult`s.
 
     `module()` (portable) is the network on person crops: RGB `[B, 3, h, w]` in `[0, 1]` at the network size (e.g.
     256x192) -> heatmaps `[B, K, h / 4, w / 4]`; the cropping and the keypoint decoding are not part of it. Mesh
@@ -481,7 +514,7 @@ class PoseModel(core.Model):
         batch = is_batch(image)
         per_image = self._boxes(boxes, x, batch=batch)
         cams = self._intrinsics(intrinsics, x.shape[0])
-        if self._runner.batch == 1 or x.shape[0] == 1 or cams is not None:
+        if self._runner.batch == 1 or x.shape[0] == 1:
             outs = [
                 self._raw(x[i : i + 1], b, intrinsics=None if cams is None else cams[i])
                 for i, b in enumerate(per_image)
@@ -489,7 +522,7 @@ class PoseModel(core.Model):
         elif not self.needs_boxes:
             outs = self._raw_images(x)
         else:
-            outs = self._raw_batch(x, per_image)
+            outs = self._raw_batch(x, per_image, cams)
         results = [self._result(out, b) for out, b in zip(outs, per_image, strict=True)]
         return results if batch else results[0]
 
@@ -571,17 +604,19 @@ class PoseModel(core.Model):
         with self._session():
             return [out for part in self._steps(run, x.shape, self._runner.batch) for out in part]
 
-    def _raw_batch(self, x: torch.Tensor, boxes: list[torch.Tensor | None]) -> list[dict[str, torch.Tensor]]:
-        """A `TopDown` runner on a batch: the images with people in groups of up to `PEOPLE` boxes, one call each."""
+    def _raw_batch(
+        self, x: torch.Tensor, boxes: list[torch.Tensor | None], cams: torch.Tensor | None = None
+    ) -> list[dict[str, torch.Tensor]]:
+        """A top-down runner on a batch: the images with people in groups of up to its `group` boxes, one call each."""
         outs: list[dict[str, torch.Tensor]] = [{} for _ in boxes]
         groups: list[list[int]] = []
-        total = PEOPLE
+        total = limit = self._runner.group
         for i, b in enumerate(boxes):
             assert b is not None  # noqa: S101 - top-down: `_boxes` gave one tensor per image
             if not b.shape[0]:
                 outs[i] = self._empty(x)
                 continue
-            if total + b.shape[0] > PEOPLE:
+            if total + b.shape[0] > limit:
                 groups.append([])
                 total = 0
             groups[-1].append(i)
@@ -589,13 +624,14 @@ class PoseModel(core.Model):
         for g in groups:
             with self._session():
                 selected = [cast("torch.Tensor", boxes[i]) for i in g]
+                camera = {} if cams is None else {"intrinsics": cams[g]}  # `takes_intrinsics` runners only
                 if g[-1] - g[0] + 1 == len(g):
-                    got = self._runner.estimate_batch(x[g[0] : g[-1] + 1], selected)
+                    got = self._runner.estimate_batch(x[g[0] : g[-1] + 1], selected, **camera)
                 elif isinstance(self._runner, TopDown) and not self._arrays and not hasattr(self._runner, "_ff_eager"):
                     # Crop original frames directly. A compiled runner would specialize on each index list.
                     got = self._runner.estimate_batch(x, selected, indices=g)
                 else:
-                    got = self._runner.estimate_batch(x[g], selected)
+                    got = self._runner.estimate_batch(x[g], selected, **camera)
             for i, out in zip(g, got, strict=True):
                 outs[i] = out
         return outs

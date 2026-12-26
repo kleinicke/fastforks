@@ -33,7 +33,8 @@ def test_world_landmarks_turn_back_with_the_crop():
     """A crop turned by 90 degrees: its x axis is the image's y axis; the handedness keeps its hand."""
     world = np.zeros((2, 63), np.float32)
     world[:, 3:6] = 0.1, 0.02, -0.03  # landmark 1
-    out = HandGraph.extras((np.array([[0.9], [0.2]], np.float32), world), np.array([0, np.pi / 2], np.float32))
+    rot = np.array([0, np.pi / 2], np.float32)
+    out = HandGraph.extras((world, np.array([[0.9], [0.2]], np.float32), world), np.ones(2), rot)
     np.testing.assert_allclose(out["keypoints_3d"][:, 1], [[0.1, 0.02, -0.03], [-0.02, 0.1, -0.03]], atol=1e-7)
     np.testing.assert_allclose(out["right_hand"], [0.9, 0.2])
     assert {k: v.shape[1:] for k, v in out.items()} == HandGraph.extra_shapes

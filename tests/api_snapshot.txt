@@ -84,6 +84,7 @@ class fastforks.ocr._scan.Code(builtins.object)
 class fastforks.ocr._scan.ScannedPage(builtins.object)
 class fastforks.ocr._tables.Table(builtins.object)
 class fastforks.ocr._tables.TableCell(builtins.object)
+class fastforks.pose._api.FaceMeshResult(fastforks.pose._api.PoseResult)
 class fastforks.pose._api.GNMPoseResult(fastforks.pose._api.PoseMeshResult)
 class fastforks.pose._api.HandPoseResult(fastforks.pose._api.PoseResult)
 class fastforks.pose._api.MHRPoseResult(fastforks.pose._api.PoseMeshResult)
@@ -433,6 +434,7 @@ def fastforks.ocr.model_card(model: 'str') -> 'ModelCard'
 def fastforks.ocr.scan(image: 'ImageLike', *, page: 'str | MattingModel | None' = 'birefnet-lite', dewarp: 'str | RestorationModel | None' = None, orientation: 'str | ClassificationModel | None' = 'pplcnet-doc-ori', clean: 'Clean | RestorationModel' = 'none', ocr: 'str | OCRModel | None' = 'ppocrv6-small', codes: 'bool' = False, mode: 'Mode' = 'auto', device: 'str | torch.device | None' = None) -> 'ScannedPage'
 def fastforks.ocr.scan_codes(image: 'ImageLike', formats: 'str | list[str]' = 'common', effort: 'str' = 'medium') -> 'list[Code]'
 def fastforks.patch(model: 'nn.Module', *, mode: 'str' = 'auto', device: 'torch.device | str | None' = None, dtype: 'str | torch.dtype | None' = None) -> 'FastModel'
+def fastforks.pose._api.FaceMeshResult.to_list(self) -> 'list[dict[str, Any]]'
 def fastforks.pose._api.HandPoseResult.to_list(self) -> 'list[dict[str, Any]]'
 def fastforks.pose._api.Pose3DResult.to_list(self) -> 'list[dict[str, Any]]'
 def fastforks.pose._api.PoseMeshResult.mesh(self, person: 'int' = 0) -> 'Mesh'
@@ -973,6 +975,8 @@ field fastforks.ocr._tables.TableCell.header: bool
 field fastforks.ocr._tables.TableCell.row: int
 field fastforks.ocr._tables.TableCell.rowspan: int
 field fastforks.ocr._tables.TableCell.text: str
+field fastforks.pose._api.FaceMeshResult.blendshapes: torch.Tensor | None
+field fastforks.pose._api.FaceMeshResult.keypoint_depths: torch.Tensor
 field fastforks.pose._api.GNMPoseResult.expression_params: torch.Tensor
 field fastforks.pose._api.GNMPoseResult.joint_coords: torch.Tensor
 field fastforks.pose._api.GNMPoseResult.local_rotations: torch.Tensor
@@ -1387,6 +1391,7 @@ name fastforks.ocr.ScannedPage = class fastforks.ocr._scan.ScannedPage
 name fastforks.ocr.Table = class fastforks.ocr._tables.Table
 name fastforks.ocr.TableCell = class fastforks.ocr._tables.TableCell
 name fastforks.pose.Anonymized = class fastforks.pose.anonymize.Anonymized
+name fastforks.pose.FaceMeshResult = class fastforks.pose._api.FaceMeshResult
 name fastforks.pose.GNMPoseResult = class fastforks.pose._api.GNMPoseResult
 name fastforks.pose.HandPoseResult = class fastforks.pose._api.HandPoseResult
 name fastforks.pose.MHRPoseResult = class fastforks.pose._api.MHRPoseResult
@@ -1675,6 +1680,7 @@ option ocr.ppocrv6.box_threshold aliases text_det_box_thresh
 option ocr.ppocrv6.unclip_ratio aliases text_det_unclip_ratio
 option pose.hrnet.cuda_graphs
 option pose.hrnet.flip_test
+option pose.mediapipe_face.blendshapes
 option pose.mediapipe_face.presence_threshold
 option pose.mediapipe_face.score_threshold
 option pose.mediapipe_hand.presence_threshold
@@ -1793,6 +1799,7 @@ property fastforks.multiview._api.MultiViewResult.extrinsics -> torch.Tensor | N
 property fastforks.multiview._gaussians.Gaussians.sh_degree -> int
 property fastforks.multiview._mvs.MVSView.cameras -> dict[str, Any]
 property fastforks.ocr._tables.Table.rows -> list[list[str]]
+property fastforks.pose._api.FaceMeshResult.blendshape_names -> tuple[str, ...]
 property fastforks.restoration._api.RestorationModel.scale -> int
 property fastforks.retrieval._api.RetrievalModel.dim -> int
 property fastforks.stereo.calibrated.PairViews.confidence -> Map | None

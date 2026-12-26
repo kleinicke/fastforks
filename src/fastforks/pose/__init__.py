@@ -24,16 +24,18 @@ optionally whole people), tracked through a video with `video=True`; `align_face
 aligned faces for face recognition (`retrieval`, LVFace).
 
 `mediapipe-hand-landmarker` finds the hands itself and also returns each hand's 3D shape in metres and whether it is a
-right hand (`HandPoseResult`).
+right hand (`HandPoseResult`). `mediapipe-face-landmarker` finds the faces and returns 478 landmarks with their relative
+depth and, loaded with `blendshapes=True`, 52 expression scores (`FaceMeshResult`).
 
 The 3D body models (experimental) take person boxes too. `sam-3d-body-dinov3-h` and `gem-x-body` return a body mesh,
 joints and the body model's parameters; `nlf-l` returns the 24 SMPL joints in 2D and in metres with the expected error
-of each (non-commercial weights: set `FASTFORKS_NONCOMMERCIAL=1`). For faces,
-`gnm-landmarks-s` and `-l` return 729 points per face box, `gnm-head` a 3D head mesh with identity and expression
-(`GNMPoseResult`).
+of each (non-commercial weights: set `FASTFORKS_NONCOMMERCIAL=1`). They run the people of a batch of images or video
+frames together. For faces, `gnm-landmarks-s` and `-l` return 729 points per face box, `gnm-head` a 3D head mesh with
+identity and expression (`GNMPoseResult`).
 """
 
 from fastforks.pose._api import (
+    FaceMeshResult,
     GNMPoseResult,
     HandPoseResult,
     MHRPoseResult,
@@ -53,6 +55,7 @@ from fastforks.pose.video import PoseVideo, openpose_people, track_poses
 
 __all__ = [
     "Anonymized",
+    "FaceMeshResult",
     "GNMPoseResult",
     "HandPoseResult",
     "MHRPoseResult",

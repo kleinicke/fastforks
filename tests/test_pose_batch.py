@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import contextlib
+import os
+from pathlib import Path
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 import torch
 
-from fastforks._core.errors import InputError
+from fastforks import pose
+from fastforks._core.errors import InputError, WeightsError
 from fastforks.pose import _api
 from fastforks.pose._runner import PEOPLE, TopDown
 
@@ -73,6 +77,21 @@ def test_the_core_groups_images_up_to_people_boxes_and_skips_the_empty_ones() ->
             assert torch.equal(o["keypoints"], runner(images[i : i + 1], b)["keypoints"])
 
 
+def test_a_runner_with_a_camera_per_image_gets_its_group_and_cameras() -> None:
+    seen = []
+
+    def record(chunk: torch.Tensor, boxes: list[torch.Tensor], intrinsics: torch.Tensor) -> list[dict]:
+        seen.append((chunk.shape[0], [len(b) for b in boxes], intrinsics[:, 0, 0].tolist()))
+        return [{} for _ in boxes]
+
+    runner = SimpleNamespace(estimate_batch=record, group=2)
+    model = SimpleNamespace(_runner=runner, _arrays=False, _session=contextlib.nullcontext, _empty=lambda _x: {})
+    cams = torch.arange(6.0)[:, None, None].expand(6, 3, 3)
+    boxes = [_boxes(n, i) for i, n in enumerate([1, 0, 1, 1, 1, 3])]
+    _api.PoseModel._raw_batch(model, torch.rand(6, 3, 8, 8), boxes, cams)  # ty: ignore[invalid-argument-type]
+    assert seen == [(2, [1, 1], [0, 2]), (2, [1, 1], [3, 4]), (1, [3], [5])]
+
+
 def test_consecutive_groups_are_views_and_sparse_groups_skip_gaps() -> None:
     runner = _Fake()
     images = torch.rand(4, 3, 8, 8)
@@ -84,7 +103,7 @@ def test_consecutive_groups_are_views_and_sparse_groups_skip_gaps() -> None:
         seen.append(chunk)
         return estimate(chunk, boxes)
 
-    model._runner = SimpleNamespace(estimate_batch=record)
+    model._runner = SimpleNamespace(estimate_batch=record, group=PEOPLE)
     for counts in ([0, 1, 1, 0], [1, 0, 1, 0]):
         boxes = [_boxes(n, i) for i, n in enumerate(counts)]
         _api.PoseModel._raw_batch(model, images, boxes)  # ty: ignore[invalid-argument-type]
@@ -166,3 +185,33 @@ def test_cuda_single_image_keeps_the_checked_boxes_on_device(monkeypatch: pytest
         boxes.detach()[1, 0] = value
         with pytest.raises(InputError, match=error):
             _api._boxes_tensor(boxes, boxes.device)
+
+
+@pytest.mark.slow
+@pytest.mark.model
+@pytest.mark.gpu
+@pytest.mark.parametrize(("ref", "limit"), [("sam-3d-body-dinov3-h@1", 0.23), ("gem-x-body@1", 0.08), ("nlf-l@1", 0.2)])
+def test_body_models_give_people_of_several_images_their_own_result(ref: str, limit: float) -> None:
+    """The golden's person, mirrored, and an image with both of them, each with its camera: the goldens' mean limits."""
+    path = Path(os.environ.get("FASTFORKS_GOLDEN_PATH", ".")) / f"{ref}.npz"
+    if not torch.cuda.is_available() or not path.is_file():
+        pytest.skip("needs CUDA and the golden's photo")
+    with np.load(path) as z:
+        photo, box = z["input"].round().astype(np.uint8), z["boxes"][0]
+    h, w = photo.shape[:2]
+    turned, other = photo[:, ::-1], np.array([w - box[2], box[1], w - box[0], box[3]], np.float32)
+    small = np.concatenate([photo[::2, ::2], turned[::2, ::2]], 1)
+    both = np.zeros_like(photo)
+    both[: small.shape[0], :w] = small[:, :w]
+    images = np.stack([photo, turned, both])
+    boxes = [box[None], other[None], np.stack([box / 2, other / 2 + np.array([w / 2, 0, w / 2, 0], np.float32)])]
+    k = np.array([[[f, 0, w / 2], [0, f, h / 2], [0, 0, 1]] for f in (500, 600, 700)], np.float32)
+    try:
+        model = pose.load(ref, mode="kernels", device="cuda")
+    except WeightsError as e:
+        pytest.skip(f"{ref} weights not available: {e}")
+    for got, image, b, camera in zip(model(images, boxes=boxes, intrinsics=k), images, boxes, k, strict=True):
+        want = model(image, boxes=b, intrinsics=camera)
+        assert (got.keypoints - want.keypoints).abs().mean() < limit
+        assert (got.keypoints_3d - want.keypoints_3d).abs().mean() < 0.001
+        torch.testing.assert_close(got.focal, want.focal)

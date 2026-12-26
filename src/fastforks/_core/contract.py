@@ -433,6 +433,13 @@ _FIXED_TABLES: dict[str, dict[str, tuple[str, str, str, str]]] = {  # output tab
             "probability",
             "a right hand, else a left one (as seen in an unmirrored image)",
         ),
+        "keypoint_depths": (
+            "[P, K]",
+            "float32",
+            "pixels of the input image",
+            "relative depth around the face's centre, smaller is closer",
+        ),
+        "blendshapes": ("[P, 52]", "float32", "0..1", "expression scores (option `blendshapes`)"),
         "keypoint_uncertainties": ("[P, K]", "float32", "metres", "expected error of each keypoint, lower is better"),
     },
 }

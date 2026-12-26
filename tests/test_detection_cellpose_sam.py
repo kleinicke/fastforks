@@ -16,7 +16,7 @@ import torch
 from fastforks import Backend
 from fastforks._core import arrays
 from fastforks.detection import DetectionResult
-from fastforks.detection.models.cellpose_sam import host
+from fastforks.detection.models.cellpose_sam import host, model
 from fastforks.detection.models.cellpose_sam.model import (
     TILE,
     Params,
@@ -28,6 +28,7 @@ from fastforks.detection.models.cellpose_sam.model import (
     renumber,
     starts,
 )
+from fastforks.kernels import cellpose_ops
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -174,6 +175,38 @@ def test_flow_check_ignores_touching_cells() -> None:
     dp = sum(_flow_alone(m == k, niter) for k in range(1, 18)) * 5
     assert np.array_equal(flow_qc(torch.from_numpy(m), torch.from_numpy(dp), 1e-9).numpy(), m)
     assert np.array_equal(host.flow_qc(m, dp, 1e-9), m)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("float64_max", [0, 1 << 30], ids=["float32", "float64"])
+def test_the_flow_check_kernel_equals_torch(float64_max: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Touching blobs of random labels: the same heat, bit for bit, and the same masks for a threshold between them."""
+    g = torch.Generator().manual_seed(0)
+    seeds = torch.randint(0, 200, (60, 2), generator=g)
+    yx = torch.stack(torch.meshgrid(torch.arange(200), torch.arange(200), indexing="ij"), -1).reshape(-1, 2)
+    distance, nearest = torch.cdist(yx.double(), seeds.double()).min(1)
+    m = renumber(torch.where(distance < 14, nearest + 1, 0).view(200, 200)).cuda()
+    dp = torch.randn(2, 200, 200, generator=g).cuda()
+    monkeypatch.setattr(model, "QC_FLOAT64_MAX", float64_max)
+    ops, heats = cellpose_ops.load(m.device), []
+    real = cellpose_ops.diffuse
+
+    def record(lib, centre, near, heat, width, steps):  # noqa: PLR0913, PLR0917 - as the real one
+        by = torch.tensor([0, -width, width, -1, 1, -width - 1, -width + 1, width - 1, width + 1], device="cuda")
+        same = torch.stack([torch.ones_like(near)] + [near >> i & 1 for i in range(8)]).to(heat.dtype)
+        want, source = heat.clone(), centre[near > 255]
+        for _ in range(steps):
+            want[source] += 1
+            want[centre] = (want[centre + by[:, None]] * same).sum(0) / 9
+        heats.append((real(lib, centre, near, heat, width, steps), want))
+        return heats[-1][0]
+
+    monkeypatch.setattr(cellpose_ops, "diffuse", record)
+    got, want = flow_qc(m, dp, 1.08, ops), flow_qc(m, dp, 1.08)
+    assert torch.equal(got, want)
+    assert 0 < int(got.max()) < int(m.max())
+    assert torch.equal(*heats[0])
+    assert heats[0][0].dtype == (torch.float64 if float64_max else torch.float32)
 
 
 def test_instances() -> None:

@@ -143,14 +143,14 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `cellpose-sam` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `cellpose_ops@37df24bbfde0:sm_120`, `dpt_fused@50046bb38a2b:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `torch_ln@64851dd6b84f:sm_120` |
+| `cellpose-sam` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `cellpose_ops@f43025ae6e84:sm_120`, `dpt_fused@50046bb38a2b:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `torch_ln@64851dd6b84f:sm_120` |
 
 ### Limitations
 
 - Training data includes non-commercial (CC-BY-NC) datasets; the weights themselves are BSD-3-Clause.
 - 2D only, no diameter rescale and no test-time augmentation (upstream `eval` defaults: diameter None, niter 200). Very small or very large cells (outside roughly 7 to 100 px diameter) segment worse; rescale the image first.
 - `result.label_map` holds all cells in one `[H, W]` int32 map (`i + 1` in cell `i`). `result.masks` is built from it when it is first read and takes N x H x W bytes: about 1 GB for 250 cells in a 2048 x 2048 image.
-- `kernels` (CUDA) speeds up only the tile network (attention without a dense bias mask, fused GEMM epilogues: 8 tiles 216 -> 164 ms on an RTX 5060 Ti); flow following and masks run as in `portable`.
+- `kernels` (CUDA) speeds up the tile network (attention without a dense bias mask, fused GEMM epilogues: 8 tiles 216 -> 164 ms on an RTX 5060 Ti) and the flow check of the masks (all mask steps for 2000 cells in 2048x2048: 484 -> 94 ms); flow following and the other mask steps run as in `portable`.
 - On Apple MLX the tile network runs hand-written in float16 or float32; the tiling, flow following and masks run in PyTorch on the CPU.
 
 </details>

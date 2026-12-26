@@ -5,11 +5,12 @@
 
 [tolerance]
 cpu_atol = 0.05
+cpu_extra = [["keypoint_depths", 0.15], ["blendshapes", 0.005]]
 gpu_mean = 0.05
 gpu_p99 = 0.15
-gpu_extra = [["boxes", 0.1, 0.2], ["keypoint_scores", 0.01, 0.02], ["scores", 0.01, 0.02]]
+gpu_extra = [["boxes", 0.1, 0.2], ["keypoint_scores", 0.01, 0.02], ["scores", 0.01, 0.02], ["keypoint_depths", 0.02, 0.05], ["blendshapes", 0.05, 0.3]]
 
 [refs."mediapipe-face-landmarker@1"]
-sha256 = "a75232739e12d3cf2946d30bf564c9fc602acf8ef3c2e02289d7803884f526aa"
+sha256 = "6f92667af626d1ed2a55f8049b2f01862372825c89dd3a7a06fe3c95d497a358"
 upstream = "https://github.com/google-ai-edge/mediapipe@cad7f3ab99ebf175947e40c5252c642612aae927"
 settings = "CPU, mediapipe 1.2.3 Tasks vision.FaceLandmarker (float16 face_landmarker.task, num_faces 10, detection / presence confidence 0.5), skimage astronaut.png, x / y in pixels, scores from the port (the Tasks API has none), torch 2.14.1+cu130"

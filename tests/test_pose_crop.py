@@ -199,7 +199,7 @@ def test_cuda_topdown_crop_matches_portable(height: int, width: int) -> None:
 
 
 def test_direct_capture_requires_prepared_plans_and_default_weights(monkeypatch):
-    ctx = Mock(user_weights=None, user_state=None)
+    ctx = Mock(official=True)
     ctx.params.flip_test = False
     ctx.variant.ref = "rtmpose-t@1"
     monkeypatch.setattr(sys, "platform", "linux")
@@ -208,10 +208,9 @@ def test_direct_capture_requires_prepared_plans_and_default_weights(monkeypatch)
     ctx.params.flip_test = True
     assert not direct_capture(ctx)
     ctx.params.flip_test = False
-    for attr in ("user_state", "user_weights"):
-        setattr(ctx, attr, {})
-        assert not direct_capture(ctx)
-        setattr(ctx, attr, None)
+    ctx.official = False  # the caller's own weights
+    assert not direct_capture(ctx)
+    ctx.official = True
     ctx.params = SimpleNamespace()  # ViTPose has no flip_test option.
     assert direct_capture(ctx)
     monkeypatch.setattr(platform, "machine", lambda: "aarch64")

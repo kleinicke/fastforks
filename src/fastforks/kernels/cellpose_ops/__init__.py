@@ -1,16 +1,17 @@
-"""Cellpose-SAM fp16 kernels: the relative-position attention operands of a 32 x 32 token grid in one pass.
+"""Cellpose-SAM kernels: the attention operands of a 32 x 32 token grid in one pass, and the flow check's diffusion.
 
 `aug_prep` builds the `augmented` SDPA operands of `shared.sam_attention` (head dim 64 + 32 + 32 = 128) straight from
 the packed qkv projection: the bias becomes part of the dot product, so cuDNN attention runs without a dense mask.
+`diffuse` spreads the heat of the masks' centres (upstream's `remove_bad_flow_masks`).
 """
 
 from pathlib import Path
 
 import torch
 
-from fastforks._core.kernels import CubinModule, cubin_library
+from fastforks._core.kernels import CubinModule, cubin_library, linear
 
-SIGNATURES = {"aug_prep": "ppppppi"}
+SIGNATURES = {"aug_prep": "ppppppi", "diffuse64": "ppppiii", "diffuse32": "ppppiii"}
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 
 SIDE = 32  # token grid side the kernel is built for
@@ -41,3 +42,21 @@ def aug_prep(
     v = qkv.new_empty(b, heads, n, HEAD_DIM)
     lib.launch("aug_prep", (b * n, 1, 1), (32 * min(heads, 16), 1, 1), qkv, rht, rwt, qa, ka, v, heads)
     return qa, ka, v
+
+
+def diffuse(  # noqa: PLR0913, PLR0917 - the kernel's arguments
+    lib: CubinModule, centre: torch.Tensor, near: torch.Tensor, heat: torch.Tensor, width: int, steps: int
+) -> torch.Tensor:
+    """The heat map after `steps` steps, bit-identical to torch's; `heat` (float32 or 64, 0) is overwritten.
+
+    `centre` `[P]`: the mask pixels' places in the map, `width` pixels a row, no pixel on its border. `near` `[P]`
+    int32: bit i for a neighbour of the same mask (up, down, left, right, up left, up right, down left, down right)
+    and bit 8 for the pixel that gains 1 before every step.
+    """
+    name = "diffuse32" if heat.dtype == torch.float32 else "diffuse64"
+    heat[centre] = (near >> 8).to(heat.dtype)
+    other, n, c = torch.zeros_like(heat), len(centre), centre.int()
+    for i in range(steps):
+        lib.launch(name, *linear(n), c, near, heat, other, n, width, int(i == steps - 1))
+        heat, other = other, heat
+    return heat

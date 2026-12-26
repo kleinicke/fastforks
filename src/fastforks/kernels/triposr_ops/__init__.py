@@ -1,7 +1,8 @@
 """TripoSR fp16 kernels: the NeRF decoder MLP on the regular marching-cubes grid, fused into one kernel.
 
 `grid_mlp` takes the per-plane first-layer maps of `density_grid` and runs the SiLU, the 64 x 64 hidden layers and the
-density row of every grid point in registers (tensor-core mma), with the roundings of the portable fp16 path.
+density row of every grid point in registers (tensor-core mma), with the roundings of the portable fp16 path. On GeForce
+cards `grid_mlp16` sums every two tensor-core steps in fp16.
 """
 
 from pathlib import Path
@@ -9,9 +10,9 @@ from pathlib import Path
 import torch
 from torch import nn
 
-from fastforks._core.kernels import CubinModule, cubin_library, shared_memory
+from fastforks._core.kernels import CubinModule, cubin_library, half_rate_fp32_acc, shared_memory
 
-SIGNATURES = {"grid_mlp": "ppppppppiil"}
+SIGNATURES = dict.fromkeys(("grid_mlp", "grid_mlp16"), "ppppppppiil")
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 
 WIDTH = 64
@@ -70,7 +71,7 @@ def grid_mlp(  # noqa: PLR0913, PLR0917 - the kernel's arguments
     sms = torch.cuda.get_device_properties(xy.device).multi_processor_count
     blocks = min(-(-warps // (_THREADS // 32)), sms * 4)
     lib.launch(
-        "grid_mlp",
+        "grid_mlp16" if half_rate_fp32_acc(xy.device) else "grid_mlp",
         (blocks, 1, 1),
         (_THREADS, 1, 1),
         xy,

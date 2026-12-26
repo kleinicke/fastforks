@@ -78,6 +78,7 @@ class Portable(Pose3DRunner):
     """Plain PyTorch. float16: the network; the crops are float16 in both modes (as upstream), the decode float32."""
 
     dtypes = ("float32", "float16")
+    batch = None
     takes_intrinsics = True
     compiled_methods = ("_decoded",)  # the network and the field read-out; the box geometry around it is NumPy
 
@@ -127,24 +128,39 @@ class Portable(Pose3DRunner):
         return torch.cat((got.pixels, got.points, got.uncertainty[..., None]), -1)
 
     @host_code
-    @torch.inference_mode()
     def __call__(
         self, image: torch.Tensor, boxes: torch.Tensor | None, intrinsics: torch.Tensor | None = None
     ) -> dict[str, torch.Tensor]:
         """2D and 3D joints of the people in `boxes` `[P, 4]` `(x0, y0, x1, y1)`."""
         assert boxes is not None  # noqa: S101 - the task API checks top-down calls
-        height, width = image.shape[-2:]
-        camera = host.default_intrinsics(width, height) if intrinsics is None else intrinsics.cpu().numpy()
-        cameras = host.crop_cameras(boxes.float().cpu().numpy(), camera, width, height)
-        crops = sample(pyramid(image.to(self.ctx.device)), cameras).to(self.ctx.torch_dtype, memory_format=self.layout)
+        return self.estimate_batch(image, [boxes], None if intrinsics is None else intrinsics[None])[0]
+
+    @host_code
+    @torch.inference_mode()
+    def estimate_batch(
+        self, images: torch.Tensor, boxes: list[torch.Tensor], intrinsics: torch.Tensor | None = None
+    ) -> list[dict[str, torch.Tensor]]:
+        """`__call__` on every image `[B, 3, H, W]` with its boxes: the crops of all of them in one network call."""
+        height, width = images.shape[-2:]
+        default = [host.default_intrinsics(width, height)] * len(boxes)
+        given = default if intrinsics is None else intrinsics.cpu().numpy()
+        cameras = [
+            host.crop_cameras(b.float().cpu().numpy(), k, width, height) for b, k in zip(boxes, given, strict=True)
+        ]
+        parts = [sample(pyramid(images[i : i + 1].to(self.ctx.device)), c) for i, c in enumerate(cameras)]
+        crops = torch.cat(parts) if len(parts) > 1 else parts[0]
+        crops = crops.to(self.ctx.torch_dtype, memory_format=self.layout)
         # eager: the crops as they come; compiled (`compile()` replaces `_decoded`, `_ff_eager` marks its runner
         # class): padded to a person bucket, one graph each. Not by method identity: kernels runners' entry points
         # are wrapped at load as well (padding 5 crops to 8 cost 6 ms).
         run = in_buckets if hasattr(self, "_ff_eager") else (lambda f, c: f(c))
         chunks = crops.split(CHUNKS[self.ctx.torch_dtype])
         got = torch.cat([run(self._decoded, chunk) for chunk in chunks]).cpu().numpy()
-        seen = host.people(got[..., :2], got[..., 2:5], got[..., 5], cameras, camera)
-        return {name: torch.from_numpy(np.ascontiguousarray(a)).to(self.ctx.device) for name, a in seen.items()}
+        out = []
+        for people, c, k in zip(np.split(got, np.cumsum([len(b) for b in boxes])[:-1]), cameras, given, strict=True):
+            seen = host.people(people[..., :2], people[..., 2:5], people[..., 5], c, k)
+            out.append({n: torch.from_numpy(np.ascontiguousarray(a)).to(self.ctx.device) for n, a in seen.items()})
+        return out
 
 
 class Kernels(Portable):

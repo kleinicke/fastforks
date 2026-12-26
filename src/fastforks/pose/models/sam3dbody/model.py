@@ -27,7 +27,7 @@ from fastforks.shared.cuda_graphs import GraphCache
 
 from . import net
 from .mhr import MHR
-from .params import KEYPOINTS, mesh_shapes
+from .params import CHUNK, KEYPOINTS, mesh_shapes
 from .pipeline import Estimator
 from .rig_kernels import FastMHR
 
@@ -64,6 +64,8 @@ def _backbone(
 class Portable(MeshRunner):
     """Plain PyTorch. float16: the backbone's weights and activations; the decoders and the body model stay float32."""
 
+    batch = None
+    group = CHUNK
     takes_intrinsics = True
 
     dtypes = ("float32", "float16")
@@ -122,11 +124,20 @@ class Portable(MeshRunner):
     ) -> dict[str, torch.Tensor]:
         """Meshes and keypoints of the people in `boxes`; every score is 1 (the network predicts no confidence)."""
         assert boxes is not None  # noqa: S101 - the task API checks top-down calls
-        out = self.estimator(image, boxes.float(), intrinsics)
-        people = boxes.shape[0]
-        out["keypoint_scores"] = boxes.new_ones(people, KEYPOINTS, dtype=torch.float32)
-        out["scores"] = boxes.new_ones(people, dtype=torch.float32)
-        return out
+        return self.estimate_batch(image, [boxes], intrinsics)[0]
+
+    @host
+    def estimate_batch(
+        self, images: torch.Tensor, boxes: list[torch.Tensor], intrinsics: torch.Tensor | None = None
+    ) -> list[dict[str, torch.Tensor]]:
+        """`__call__` on every image `[B, 3, H, W]` with its boxes: the people of all of them in one network call."""
+        counts = [len(b) for b in boxes]
+        every = torch.cat(boxes).float()
+        out = self.estimator(images, every, intrinsics, counts)
+        out["keypoint_scores"] = every.new_ones(len(every), KEYPOINTS)
+        out["scores"] = every.new_ones(len(every))
+        split = {name: v.split(counts) for name, v in out.items()}
+        return [{name: v[i] for name, v in split.items()} for i in range(len(boxes))]
 
 
 class _FastBackbone(DinoKernels):
