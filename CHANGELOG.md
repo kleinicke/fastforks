@@ -65,8 +65,8 @@
 - The portable 3D body models (GEM-X, NLF, SAM 3D Body) run in float16 by default on NVIDIA GPUs: 1.2x to 3.6x faster with about half the memory. `dtype="float32"` gives the old behaviour. NLF takes `intrinsics=`.
 - `sam-3d-body-dinov3-h`, `gem-x-body` and `nlf-l` run the people of several images or video frames in one network call. 8 images with one person each on an RTX 5060 Ti: 822 -> 660 ms (0.4 GB more memory), 162 -> 65 ms and 48 -> 24 ms.
 - MediaPipe face and hand landmarks: 3x faster on pictures with six or more faces, a little faster otherwise.
-- New: `iter_video` and `iter_concept_video` give the masks of a video frame by frame. `iter_video` also takes a camera or any iterator of images, and its memory does not grow with the length.
 - MediaPipe face landmarks come with their depth (`keypoint_depths`), and `load("mediapipe-face-landmarker", blendshapes=True)` adds 52 expression scores per face (`result.blendshapes`, names in `result.blendshape_names`) for 1 ms more. Both equal MediaPipe's own.
+- New: `iter_video` and `iter_concept_video` give the masks of a video frame by frame. `iter_video` also takes a camera or any iterator of images, and its memory does not grow with the length.
 - Promptable segmentation: 200 boxes on one image need 1.0 to 1.7 GB instead of 3.7 to 6.9 GB, and SAM-HQ no longer runs out of 16 GB. SAM, SAM 2.1 and EfficientViT-SAM XL decode them 1.5 to 3 times as fast in kernels mode; masks can differ slightly from the previous version.
 - One image: EdgeTAM 7.1 -> 3.5 ms (it reserves 60 MB more), EfficientViT-SAM L1 7.0 -> 3.3 ms, Grounding DINO 8 % faster with less memory.
 - SAM 2.1 video (tiny): 12 % faster with one object and 21 % with eight, with 13 and 28 % less GPU memory. `segment_instances` reads every frame once and takes 25 % less time.
@@ -90,6 +90,7 @@
 - `detect_tiled` uses tiles of the network's input size with 20 % overlap and counts objects on tile borders once: AP on 4K mosaics dfine-n 27.7 -> 38.8, yolox-s 25.4 -> 38.7, but AP of small objects falls for 3 of 4 models (faster-rcnn 27.1 -> 19.9; `tile_size=400` brings the old tiles back). DeepForest keeps its settings.
 - Grounding DINO accepts any number of class names: long lists run as several captions.
 - YOLOX, RTMDet and R-CNN no longer import torchvision on CUDA: the first call of a new process is about a second faster.
+- TripoSR decodes its 256^3 density grid 17 % faster on GeForce cards (a call 78 -> 74 ms on an RTX 5060 Ti) at the same distance from the float32 mesh.
 - LoopMap and Pi3X have a `kernels` mode: 2.1 and 2.4 times as fast as `portable` at 8 views of 512x640, with 26 and 36 % less memory; it is the default on CUDA cards with the kernels.
 - PatchmatchNet is 19 to 22 % faster in `kernels` mode, with 13 % less memory at 2 views.
 - Multi-view models keep 8-bit photos as uint8 on the GPU: about 100 MB less per 12-megapixel photo.
