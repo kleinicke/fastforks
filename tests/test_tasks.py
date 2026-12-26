@@ -662,9 +662,21 @@ def test_concept_segmentation(fake):
     assert none.masks.shape == (0, 8, 12)
     assert none.masks.dtype == torch.bool
     assert none.boxes.shape == (0, 4)
+    several = m(img, text=["giraffe", "coin", "coin"])  # one result over all, best first
+    assert several.class_names == ("giraffe", "coin", "coin")
+    assert several.labels is not None
+    assert several.labels.tolist() == [1, 2, 1, 2]
+    torch.testing.assert_close(several[several.labels == 1].masks, r.masks)
+    nothing = m(img, text=["giraffe"])
+    assert nothing.labels is not None
+    assert nothing.labels.shape == (0,)
+    assert nothing.labels.dtype == torch.int64
     bad: list[tuple[dict[str, Any], str]] = [
         ({"text": ""}, "non-empty"),
         ({"text": "coin", "input_boxes": [0, 0, 1, 1]}, "takes no boxes"),
+        ({"text": []}, "empty list"),
+        ({"text": ["coin", " "]}, "non-empty"),
+        ({"text": ["coin"], "input_boxes": [0, 0, 1, 1]}, "belong to one concept"),
         ({"input_boxes": [0, 0, 1, 1]}, "takes no boxes"),
         ({"text": "coin", "input_points": [[1.0, 2.0]], "input_labels": [1]}, "takes text and / or"),
         ({"text": "coin", "input_boxes_labels": [1]}, "needs input_boxes"),

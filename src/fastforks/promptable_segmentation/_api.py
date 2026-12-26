@@ -245,9 +245,10 @@ class VideoSegmentationResult(NumpyOutputs):
 class ConceptSegmentationResult(Instances):
     """Every instance of a concept prompt in one image (SAM 3), sorted by descending score, on the model's device.
 
-    The fields are those of `fastforks._core.instances.Instances` (`labels` is `None`, `class_names` empty); the names
-    are the keys of the Hugging Face transformers SAM 3 `post_process_instance_segmentation` dicts. `masks` are
-    `[N, H, W]` bool at the input size.
+    The fields are those of `fastforks._core.instances.Instances`; the names are the keys of the Hugging Face
+    transformers SAM 3 `post_process_instance_segmentation` dicts. `labels` is `None` and `class_names` empty, except
+    for a list of texts: these are then the `class_names`, and `labels` index them. `masks` are `[N, H, W]` bool at
+    the input size.
 
     Attributes:
         pred_masks: `[N, h, w]` float32 mask logits at the network's size (`masks`: resized to the input size, `> 0`).
@@ -371,7 +372,7 @@ class PromptableSegmentationModel(core.Model):
         self,
         image: ImageLike | ImageEmbeddings,
         *,
-        text: str,
+        text: str | Sequence[str],
         input_boxes: PromptLike | None = None,
         input_boxes_labels: PromptLike | None = None,
         score_threshold: float | None = None,
@@ -396,7 +397,7 @@ class PromptableSegmentationModel(core.Model):
         input_boxes: PromptLike | None = None,
         input_masks: PromptLike | None = None,
         multimask_output: bool = True,
-        text: str | None = None,
+        text: str | Sequence[str] | None = None,
         input_boxes_labels: PromptLike | None = None,
         score_threshold: float | None = None,
     ) -> PromptableSegmentationResult | ConceptSegmentationResult:
@@ -416,7 +417,9 @@ class PromptableSegmentationModel(core.Model):
                 finds every object like the one in the box, never only the object in it.
             input_masks: `[P, 1, h, w]` (or `[1, h, w]`) low-resolution mask logits, e.g. a previous `pred_masks`.
             multimask_output: Three candidate masks per prompt (best for a single ambiguous point) instead of one.
-            text: Concept prompt (SAM 3, the original `set_text_prompt`), e.g. `"yellow school bus"`.
+            text: Concept prompt (SAM 3, the original `set_text_prompt`), e.g. `"yellow school bus"`. Several, e.g.
+                `["car", "person"]`: one result with `labels` and `class_names`; the image is encoded once, and each
+                concept is found by itself, so two of them may claim the same object.
             input_boxes_labels: Concept models: `[N]` (or a scalar) exemplar labels, 1 positive, 0 negative
                 (default: all positive).
             score_threshold: Concept models: keep instances scoring above this, in [0, 1] (default 0.5, as the
@@ -771,11 +774,13 @@ class PromptableSegmentationModel(core.Model):
     def _concept(
         self,
         image: ImageLike | ImageEmbeddings,
-        text: str | None,
+        text: str | Sequence[str] | None,
         given: dict[str, PromptLike],
         labels: PromptLike | None,
         score_threshold: float | None,
     ) -> ConceptSegmentationResult:
+        if text is not None and not isinstance(text, str):
+            return self._concepts(image, text, given, labels, score_threshold)
         boxes = self._concept_prompt(text, given, labels)
         threshold = CONCEPT_THRESHOLD if score_threshold is None else _threshold(score_threshold)
         options = core.ReadOnlyDict(self.options, score_threshold=threshold)  # the one used, also the default
@@ -816,6 +821,37 @@ class PromptableSegmentationModel(core.Model):
         return ConceptSegmentationResult(
             boxes, out["scores"], None, masks, (), self.variant.ref, self.backend, options, pred_masks=out["pred_masks"]
         )
+
+    def _concepts(
+        self,
+        image: ImageLike | ImageEmbeddings,
+        texts: Sequence[str],
+        given: dict[str, PromptLike],
+        labels: PromptLike | None,
+        score_threshold: float | None,
+    ) -> ConceptSegmentationResult:
+        """Every text on one embedding, as one result."""
+        texts = tuple(texts)
+        if not texts:
+            msg = "text is an empty list: pass at least one concept"
+            raise InputError(msg)
+        if "input_boxes" in given:
+            msg = "exemplar input_boxes belong to one concept: pass them with one text, not with a list"
+            raise InputError(msg)
+        for text in texts:  # before the (expensive) image encoder
+            self._concept_prompt(text, given, labels)
+        emb = self._embedding(image)
+        found = [self._concept(emb, text, given, labels, score_threshold) for text in texts]
+        counts = np.repeat(np.arange(len(texts)), [len(r) for r in found])
+        host = self._device is arrays.HOST
+        whole = replace(
+            found[0],
+            labels=counts if host else device_tensor(counts, device=self._device),
+            class_names=texts,
+            **{k: arrays.cat([getattr(r, k) for r in found]) for k in ("boxes", "scores", "masks", "pred_masks")},
+        )
+        order = np.argsort(-whole.scores, kind="stable") if host else whole.scores.argsort(descending=True, stable=True)
+        return whole[cast("Any", order)]
 
     def _concept_prompt(
         self, text: str | None, given: dict[str, PromptLike], labels: PromptLike | None
@@ -1077,7 +1113,7 @@ class ConceptSegmentationModel(PromptableSegmentationModel):
         self,
         image: ImageLike | ImageEmbeddings,
         *,
-        text: str,
+        text: str | Sequence[str],
         input_boxes: PromptLike | None = None,
         input_boxes_labels: PromptLike | None = None,
         score_threshold: float | None = None,
@@ -1102,7 +1138,7 @@ class ConceptSegmentationModel(PromptableSegmentationModel):
         input_boxes: PromptLike | None = None,
         input_masks: PromptLike | None = None,
         multimask_output: bool = True,
-        text: str | None = None,
+        text: str | Sequence[str] | None = None,
         input_boxes_labels: PromptLike | None = None,
         score_threshold: float | None = None,
     ) -> ConceptSegmentationResult | PromptableSegmentationResult:
