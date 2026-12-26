@@ -298,8 +298,9 @@ def test_patch_auto_cuda():
     if not torch.cuda.is_available():
         pytest.skip("needs CUDA")
     tv = pytest.importorskip("torchvision")
-    fast = patch(_tiny(), device="cuda")  # not covered: portable, no raise
-    assert fast.backend.mode == "portable"
+    fast = patch(_tiny(), device="cuda")  # not covered: kernels after a comparison with float32
+    assert fast.backend.mode == "kernels"
+    assert "passed" in fast.report["kernels_check"]
     assert fast.backend.dtype == "float16"
     m = tv.models.resnet18(weights=None, num_classes=10).eval()
     ref = copy.deepcopy(m).cuda()
