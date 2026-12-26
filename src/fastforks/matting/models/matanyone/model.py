@@ -34,7 +34,7 @@ from fastforks._core.patch import base_type, override
 from fastforks._core.runner import host
 from fastforks._core.upload import to_device
 from fastforks._optimize import conv_ops
-from fastforks.kernels import cudnn_hacc, head_conv, image_normalize, seg_up
+from fastforks.kernels import cudnn_hacc, head_conv, image_normalize, seg_up, topk_readout
 from fastforks.kernels.cudnn_hacc import module_conv
 from fastforks.matting._runner import Runner
 from fastforks.shared import mlx_wrap
@@ -188,6 +188,34 @@ def affinity_readout(  # noqa: PLR0913, PLR0917 - the memory's tensors
     return torch.cat(reads, 1).transpose(1, 2)
 
 
+def fused_readout(  # noqa: PLR0913, PLR0917 - the memory's tensors
+    query_key: torch.Tensor,
+    selection: torch.Tensor,
+    mk: torch.Tensor,
+    ms: torch.Tensor,
+    v: torch.Tensor,
+) -> torch.Tensor:
+    """`affinity_readout` of one image in float16: one product for the similarity, one kernel for the rest.
+
+    `(2 (qk qe) . mk - qe . mk^2 - qe . qk^2) ms / sqrt(CK)` is one product of the query's factors with the memory's,
+    so only the similarity itself is rounded to float16. Upstream rounds the first two terms, which are far larger.
+    It is a weighted distance: without the memory keys' mean the factors are smaller, and so are their rounding errors.
+    """
+    qk, qe = (t.flatten(2)[0].t().float() for t in (query_key, selection))
+    key, scale = mk[0].t().float(), ms[0].t().float() / math.sqrt(mk.shape[1])
+    mean = key.mean(0)
+    qk, key = qk - mean, key - mean
+    query = [2 * qk * qe, -qe, -(qe * qk.square()).sum(1, keepdim=True)]
+    memory = [key * scale, key.square() * scale, scale]
+    rows, columns = (torch.cat([t.half() for t in ts], 1) for ts in (query, memory))
+    pad = -rows.shape[1] % 8
+    rows, columns = F.pad(rows, (0, pad)), F.pad(columns, (0, pad, 0, -len(columns) % 8))
+    values = v[0].t().contiguous()
+    chunks = rows.split(READ_TOKENS)
+    reads = [topk_readout.readout(conv_ops.lin(x, columns, exact=True), values) for x in chunks]
+    return torch.cat(reads).t()[None]
+
+
 def fuse(  # noqa: PLR0913, PLR0917 - the readout's tensors
     network: MatAnyone,
     last_pix_feat: torch.Tensor,
@@ -240,7 +268,9 @@ def _read(  # noqa: PLR0913, PLR0917 - upstream's signature
     out = {}
     for bucket_id, bucket in mem.work_mem.buckets.items():
         mk, ms = mem.work_mem.key[bucket_id], mem.work_mem.shrinkage[bucket_id]
-        v = mem._get_visual_values_by_ids(bucket).flatten(1, 2)  # noqa: SLF001 - upstream's helpers  # bs x (objects C) x N
+        # bs x (objects C) x N, without the helper's copy for one object
+        one = len(bucket) == 1
+        v = mem.work_mem.value[bucket[0]] if one else mem._get_visual_values_by_ids(bucket).flatten(1, 2)  # noqa: SLF001
         visual_readout = readout(query_key, selection, mk, ms, v, mem.top_k)
         visual_readout = visual_readout.reshape(bs, len(bucket), v.shape[1] // len(bucket), h, w)
         readout_memory = fuse_steps(
@@ -699,6 +729,7 @@ class Kernels(Portable):
             override(decoder, _decode_one)
             cudnn_hacc.load(ctx.device)
             head_conv.load(ctx.device)
+            topk_readout.load(ctx.device)
             cudnn_hacc.join_act(self.net.pixel_encoder)
             cudnn_hacc.join_act(self.net.mask_encoder)
             cudnn_hacc.route_convs(self.net.modules(), exact=True)
@@ -770,6 +801,19 @@ class Kernels(Portable):
         if self._steps is None:
             return super()._segment(ms_image_feat, memory_readout, sensory, **kwargs)
         return self._staged(("segment", *sorted(kwargs.items())), forward, memory_readout, sensory, *ms_image_feat)
+
+    def _affinity_readout(  # noqa: PLR0913, PLR0917 - the memory's tensors
+        self,
+        query_key: torch.Tensor,
+        selection: torch.Tensor,
+        mk: torch.Tensor,
+        ms: torch.Tensor,
+        v: torch.Tensor,
+        top_k: int,
+    ) -> torch.Tensor:
+        if v.dtype == torch.float16 and len(v) == 1 and top_k == topk_readout.K <= v.shape[2]:
+            return fused_readout(query_key, selection, mk, ms, v)
+        return super()._affinity_readout(query_key, selection, mk, ms, v, top_k)
 
     def _fuse(self, *tensors: torch.Tensor) -> torch.Tensor:
         return self._staged("fuse", lambda *t: fuse(self.net, *t), *tensors)
