@@ -1,4 +1,4 @@
-"""RF-DETR: square bilinear RGB resize, ImageNet normalization, the pinned upstream network and PostProcess.
+"""RF-DETR: square bilinear RGB resize, ImageNet normalization, the network and upstream's PostProcess.
 
 PostProcess takes the top `num_select` (query, class) pairs of the sigmoid scores; the COCO category ids are mapped to
 `coco-80` and the unused ids dropped. Seg variants upsample the selected mask logits to the input size (> 0).
@@ -14,7 +14,6 @@ from typing import TYPE_CHECKING, Any, cast
 import torch
 import torch.nn.functional as F
 
-from fastforks._core.checkpoint import Inert
 from fastforks._core.instances import bounded_binary_masks
 from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
@@ -22,7 +21,8 @@ from fastforks.detection._runner import Forward, Runner, joined, list_graphs, si
 from fastforks.kernels import rfdetr_input, sam3_fpn
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
-from fastforks.shared.rfdetr.build import channels_last_projector, export_path, network
+from fastforks.shared.rfdetr.build import loaded
+from fastforks.shared.rfdetr.net import channels_last_projector, corner_boxes, select_top
 
 from .params import MEAN, STD, Params
 from .params import class_map as class_ids
@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 
     from fastforks.detection._runner import Context
 
-RAW = ("pred_boxes", "pred_logits", "pred_masks")  # forward_export's output order
+RAW = ("pred_boxes", "pred_logits", "pred_masks")  # the network's output order
 
 
 _WIDE_SEG_M_FC2 = ContextVar("rfdetr_portable_wide_seg_m_fc2", default=False)
@@ -49,9 +49,9 @@ def _seg_m_fc2_scope(*, enabled: bool) -> Generator[None]:
 
 def _portable_seg_m_fc2(self: torch.nn.Linear, input: torch.Tensor) -> torch.Tensor:  # noqa: A002 - Linear keyword
     if not torch.compiler.is_compiling() and not torch.jit.is_tracing() and _WIDE_SEG_M_FC2.get():
-        from fastforks.shared.rfdetr.kernels import _wide_fc2  # noqa: PLC0415 - CUDA FP16 path only
+        from fastforks.shared.rfdetr.kernels import wide_fc2  # noqa: PLC0415 - CUDA FP16 path only
 
-        return _wide_fc2(self, input)
+        return wide_fc2(self, input)
     return torch.nn.Linear.forward(self, input)
 
 
@@ -68,7 +68,7 @@ def _resize_masks(masks: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
 
 
 class Portable(Runner):
-    """The pinned upstream network; float16 on CUDA, PostProcess in float32."""
+    """The network; float16 on CUDA, PostProcess in float32."""
 
     dtypes = ("float32", "float16")
     batch = None  # `detect_batch`: a batch of images in one network call (Seg pastes the masks per image)
@@ -78,22 +78,9 @@ class Portable(Runner):
     _wide_seg_m_fc2 = False
 
     def __init__(self, ctx: Context) -> None:
-        """Build lazily with optional libraries, load checked weights and prepare normalization."""
+        """Load the checked weights and prepare the normalization."""
         super().__init__(ctx)
-        self.net = network(ctx.params)
-        state = dict(ctx.state_dict(key="model", strip="", extra={("argparse", "Namespace"): Inert}))
-        # Upstream models/weights.py: the empty keypoint-schema buffer is deterministic and absent from these
-        # detection checkpoints; every other key is checked strictly.
-        state.setdefault("_kp_active_mask", self.net.get_buffer("_kp_active_mask"))
-        # Upstream models/weights.py: a checkpoint trained with more queries (Seg L: 300) keeps the first
-        # `num_queries` of each of the `group_detr` query groups.
-        p = ctx.params
-        for k in ("refpoint_embed.weight", "query_feat.weight"):
-            w = state[k]
-            if w.shape[0] != p.num_queries * p.group_detr and w.shape[0] % p.group_detr == 0:
-                state[k] = w.view(p.group_detr, -1, w.shape[-1])[:, : p.num_queries].reshape(-1, w.shape[-1])
-        self.net.load_state_dict(state)
-        self.net = self.net.eval().to(ctx.device, ctx.torch_dtype)
+        self.net = loaded(ctx).to(ctx.device, ctx.torch_dtype)
         if ctx.device.type == "cuda":
             channels_last_projector(self.net)
         self._wide_seg_m_fc2 = (
@@ -104,15 +91,8 @@ class Portable(Runner):
         )
         if self._wide_seg_m_fc2:
             # Only the final six DINO-S projections need the wider bias sum.
-            layers = cast("Any", self.net).backbone[0].encoder.encoder.encoder.layer
-            for block in layers[-6:]:
+            for block in cast("Any", self.net).backbone[0].encoder.encoder.encoder.layer[-6:]:
                 override(block.mlp.fc2, _portable_seg_m_fc2)
-        export_path(self.net)  # the authors' inference path (their float16 benchmark row uses it)
-        from fastforks.shared.rfdetr.net.models.postprocess import (  # noqa: PLC0415 - lazy: heavy vendored import
-            PostProcess,
-        )
-
-        self.postprocess = PostProcess(num_select=ctx.params.num_select)
         self.ids = class_map(ctx.params.num_classes + 1).to(ctx.device)
         self.mean = torch.tensor(MEAN, device=ctx.device).view(1, 3, 1, 1)
         self.std = torch.tensor(STD, device=ctx.device).view(1, 3, 1, 1)
@@ -145,11 +125,10 @@ class Portable(Runner):
         score_threshold: float,
     ) -> list[dict[str, torch.Tensor]]:
         """Per image: the COCO mapping and detection cap before gathering and resizing any mask planes."""
-        post = self.postprocess
-        scores, labels, queries = post._select_topk(raw["pred_logits"].float())  # noqa: SLF001 - upstream stable ties
+        scores, labels, queries = select_top(raw["pred_logits"].float(), self.ctx.params.num_select)
         labels = self.ids[labels]
         target = device_tensor(size, device=scores.device)
-        boxes = post._gather_and_scale_boxes(raw["pred_boxes"].float(), queries, target)  # noqa: SLF001
+        boxes = corner_boxes(raw["pred_boxes"].float(), queries, target)
         keep = (labels >= 0) & (scores > score_threshold)
         # Multiple classes can select the same query. Keep their order, including ties.
         outs = split_kept(
@@ -179,14 +158,9 @@ class Portable(Runner):
         return self._post(self._raw(images), size)
 
     def _post(self, raw: dict[str, torch.Tensor], size: torch.Tensor) -> tuple[torch.Tensor, ...]:
-        """PostProcess of the network outputs `raw`: scores, boxes, labels of `num_select` rows per image.
-
-        Box models only: their PostProcess ignores the score threshold, so this is one fixed-shape computation.
-        """
-        raw = {k: v.float() for k, v in raw.items()}
-        rs = self.postprocess(raw, target_sizes=size)  # num_select rows per image
-        scores, boxes = torch.stack([r["scores"] for r in rs]), torch.stack([r["boxes"] for r in rs])
-        return scores, boxes, self.ids[torch.stack([r["labels"] for r in rs])]
+        """Box models: scores, boxes and labels of the `num_select` best pairs per image."""
+        scores, labels, queries = select_top(raw["pred_logits"].float(), self.ctx.params.num_select)
+        return scores, corner_boxes(raw["pred_boxes"].float(), queries, size), self.ids[labels]
 
     def module(self) -> torch.nn.Module:
         """The network with its input handling: RGB `[B, 3, H, W]` in [0, 1] -> raw outputs.
@@ -196,7 +170,7 @@ class Portable(Runner):
         """
         names = ("boxes", "logits", "masks")[: 2 + self.ctx.params.segmentation_head]
 
-        def fn(_net: Any, image: torch.Tensor) -> tuple[torch.Tensor, ...]:  # noqa: ANN401 - vendored network
+        def fn(_net: Any, image: torch.Tensor) -> tuple[torch.Tensor, ...]:  # noqa: ANN401 - the network
             if self._wide_seg_m_fc2 and not torch.compiler.is_compiling() and _WIDE_SEG_M_FC2.get():
                 # A raw module call can be nested in a hook on the public model.
                 with _seg_m_fc2_scope(enabled=False):
@@ -209,26 +183,17 @@ class Portable(Runner):
 
 
 class Kernels(Portable):
-    """Half-precision upstream network: flash attention, fvm_conv depthwise, fused GEMMs, CUDA graph."""
+    """The network in float16: flash attention, fvm_conv depthwise, fused GEMMs, CUDA graph."""
 
     uint8_input = True
     module = Runner.module  # custom attention is not an exportable PyTorch operator
 
     def __init__(self, ctx: Context) -> None:
-        """Load the same weights, then replace the DINOv2 attention with the declared kernel backend."""
+        """Load the same weights, then put the network on the kernels."""
         super().__init__(ctx)
-        from fastforks.shared.rfdetr.kernels import (  # noqa: PLC0415 - CUDA backend only
-            prepare_graph,
-            use_fast_attention,
-            use_fast_blocks,
-            use_fast_layers,
-        )
+        from fastforks.shared.rfdetr.kernels import use_kernels  # noqa: PLC0415 - CUDA backend only
 
-        use_fast_attention(self.net)
-        use_fast_blocks(self.net)
-        use_fast_layers(self.net)
-        # The authors offer this fixed-shape inference path and spatial-tensor cache for graph capture.
-        prepare_graph(self.net)
+        use_kernels(self.net)
         # Seg: the network; box models: network and PostProcess (`_top`), which take the size as a graph input
         self.graphs = list_graphs(GraphCache)(self.net if ctx.params.segmentation_head else self._top)
         self._borrow_seg_masks = (

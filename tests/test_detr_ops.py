@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+from typing import Any
 
 import pytest
 import torch
@@ -48,25 +49,33 @@ def test_deformable_attention_matches_pytorch(points: list[int]) -> None:
 @pytest.mark.parametrize("sizes", [[(24, 32)], [(40, 56), (10, 14)]])
 @torch.inference_mode()
 def test_rfdetr_sampling_matches_pytorch(sizes: list[tuple[int, int]]) -> None:
-    """RF-DETR's and LW-DETR's attention with one launch: closer to float32 than the float16 PyTorch path."""
-    from fastforks.shared.deform_attn import use_fast_sampling  # noqa: PLC0415
-    from fastforks.shared.rfdetr.kernels import _ms_deform_attn  # noqa: PLC0415 - optional transformers
-    from fastforks.shared.rfdetr.net.models.ops.modules.ms_deform_attn import MSDeformAttn  # noqa: PLC0415
+    """RF-DETR's and (two levels) LW-DETR's attention with one launch: closer to float32 than PyTorch's float16."""
+    from fastforks.shared.deform_attn import sampled, use_fast_sampling  # noqa: PLC0415
+    from fastforks.shared.rfdetr.net import DeformableAttention as OneLevel  # noqa: PLC0415
 
+    attn: Any = OneLevel()
+    if len(sizes) > 1:
+        lw = pytest.importorskip("transformers.models.lw_detr.modeling_lw_detr")
+        config = lw.LwDetrConfig(d_model=256, num_feature_levels=len(sizes))
+        attn = lw.LwDetrMultiscaleDeformableAttention(config, 16, 2)
+    attn = attn.cuda().half()
     gen = torch.Generator("cuda").manual_seed(3)
-    attn = MSDeformAttn(256, len(sizes), 16, 2).cuda().half()
-    attn.export()
     for p in attn.parameters():
         p.data.normal_(0, 0.05, generator=gen)
     query = torch.randn(2, 37, 256, device="cuda", dtype=torch.float16, generator=gen)
     memory = torch.randn(2, sum(h * w for h, w in sizes), 256, device="cuda", dtype=torch.float16, generator=gen)
     ref = torch.rand(2, 37, 1, 4, device="cuda", generator=gen).half()
-    shapes = torch.tensor(sizes, device="cuda")
-    args = (shapes, None, None, sizes)
-    exact = copy.deepcopy(attn).float()(query.float(), ref.float(), memory.float(), *args)
-    half = attn(query, ref, memory, *args)
-    use_fast_sampling(attn, _ms_deform_attn)
-    got = attn(query, ref, memory, *args)
+
+    def run(m: Any, q: torch.Tensor, r: torch.Tensor, mem: torch.Tensor) -> torch.Tensor:
+        if len(sizes) == 1:
+            return m(q, r, mem, sizes)
+        shapes = torch.tensor(sizes, device="cuda")
+        return m(q, encoder_hidden_states=mem, reference_points=r, spatial_shapes=shapes, spatial_shapes_list=sizes)[0]
+
+    exact = run(copy.deepcopy(attn).float(), query.float(), ref.float(), memory.float())
+    half = run(attn, query, ref, memory)
+    use_fast_sampling(attn, sampled)
+    got = attn(query, ref, memory, sizes)
     assert got.shape == half.shape
     fused, torch_half = ((t.float() - exact).abs().max().item() for t in (got, half))
     assert fused < torch_half / 2, f"max |diff| to float32: fused {fused:.2e}, PyTorch fp16 {torch_half:.2e}"

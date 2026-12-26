@@ -106,28 +106,18 @@ def test_ema_vfi_exports_share_no_fake_tensor():
 
 
 def test_position_encodings_cache_no_fake_tensor():
-    """SAM 2's and RF-DETR's sine position caches (keyed by the feature map's shape)."""
-    from fastforks.shared.rfdetr.net.models.position_encoding import PositionEmbeddingSine  # noqa: PLC0415
-    from fastforks.shared.rfdetr.net.utilities.tensors import NestedTensor  # noqa: PLC0415
+    """SAM 2's sine position cache (keyed by the feature map's shape)."""
     from fastforks.shared.sam2.net.position_encoding import (  # noqa: PLC0415
         PositionEmbeddingSine as Sam2Sine,
     )
 
-    sam2, rfdetr = Sam2Sine(32, warmup_cache=False).eval(), PositionEmbeddingSine(16, normalize=True).eval()
+    sam2 = Sam2Sine(32, warmup_cache=False).eval()
     x = torch.randn(1, 8, H, W)
-
-    def run(t: torch.Tensor) -> None:
-        sam2(t)
-        rfdetr(NestedTensor(t, torch.zeros(1, H, W, dtype=torch.bool), no_padding=True))
-
     with FakeTensorMode(allow_non_fake_inputs=True) as fake:
-        run(fake.from_tensor(x))
+        sam2(fake.from_tensor(x))
     assert not sam2.cache
-    assert not rfdetr._pos_cache
-    run(x)  # eager: cached
+    sam2(x)  # eager: cached
     assert _plain(sam2.cache)
-    assert rfdetr._pos_cache
-    assert _plain(rfdetr._pos_cache)
 
 
 class Beit(torch.nn.Module):

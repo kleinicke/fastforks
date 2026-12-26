@@ -839,11 +839,9 @@ CPU, float32: max |diff| <= 0.0001 vs the original. GPU, float16 (the default), 
 
 ### Limitations
 
-- Requires the optional transformers and torchvision libraries.
 - This is the Apache-2.0 Keypoint Preview checkpoint; restricted RF-DETR Plus detection variants are not included.
 - module() exports raw boxes, class logits and keypoint predictions; confidence fusion and thresholding remain outside the exported graph.
 - Float16 and float32 may retain different people near the score threshold; raw query ordering can differ across export engines.
-- torch.compile uses upstream positional-interpolation graph breaks; fullgraph=True is unsupported. Fixed-shape torch.export and ONNX remain supported.
 
 </details>
 

@@ -874,9 +874,7 @@ CPU, float32: max |diff| <= 0.0001 vs the original. GPU, float16 (the default), 
 
 ### Limitations
 
-- Requires the optional transformers and torchvision libraries.
 - Only the Apache-2.0 checkpoints are included; the PML-1.0 detection variants (A / F / P / XL / 2XL) are not.
-- torch.compile uses upstream positional-interpolation graph breaks; fullgraph=True is unsupported.
 - Kernels keep CUDA graphs: their private pool and static outputs stay reserved, so peak reserved is ~130 MiB above portable (peak allocated is not); `cuda_graphs=false` or `release_graphs()` frees it.
 
 </details>

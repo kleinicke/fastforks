@@ -15,7 +15,7 @@ import numpy as np
 
 from fastforks.pose._runner import Runner
 
-from .params import MEAN, PERSON, STD, Params
+from .params import MEAN, PERSON, STD, TRACE_ALPHA, Params
 
 if TYPE_CHECKING:
     from fastforks.pose._runner import Context
@@ -37,7 +37,7 @@ def _logsumexp(x: np.ndarray) -> np.ndarray:
 
 
 def log_mean_trace(points: np.ndarray) -> np.ndarray:
-    """`PostProcess._keypoint_log_mean_trace`: float32 `[..., K, D]` -> the log findability-weighted mean trace."""
+    """`net.log_mean_trace`: float32 `[..., K, D]` -> the log findability-weighted mean trace."""
     log_t1 = -2.0 * points[..., 4]
     log_t2 = -2.0 * points[..., 6]
     log_t3 = 2.0 * np.log(np.maximum(np.abs(points[..., 5]), 1e-12)) + log_t1 + log_t2
@@ -61,34 +61,16 @@ class MlxPortable(Runner):
         from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
         from fastforks.shared.mlx_dtype import run_dtype  # noqa: PLC0415 - imports mlx
         from fastforks.shared.rfdetr import mlx_net  # noqa: PLC0415
+        from fastforks.shared.rfdetr.build import loaded, network  # noqa: PLC0415 - imports no torch
 
         self.mlx = mlx_port.recorded(
             ctx,
             _LAYOUT,
             lambda net: mlx_net.MlxRFDETR(net, run_dtype(ctx), MEAN, STD),
-            real=lambda: self.real(ctx),
-            skeleton=lambda: self.skeleton(ctx),
+            real=lambda: loaded(ctx),
+            skeleton=lambda: network(ctx.params),
             sources=(Path(mlx_net.__file__), Path(__file__)),
         )
-
-    def real(self, ctx: Context) -> object:
-        """The PyTorch network with the checkpoint loaded: float32, CPU (as `model.Portable`)."""
-        from fastforks._core.checkpoint import Inert  # noqa: PLC0415 - torch
-        from fastforks.shared.rfdetr.build import network  # noqa: PLC0415
-
-        net = network(ctx.params)
-        state = dict(ctx.state_dict(key="model", strip="", extra={("argparse", "Namespace"): Inert}))
-        for layer in (0, 2):  # the obsolete, unused keypoint projection upstream ignores
-            for suffix in ("weight", "bias"):
-                state.pop(f"keypoint_head.keypoint_proj.{layer}.{suffix}", None)
-        net.load_state_dict(state)
-        return net.eval()
-
-    def skeleton(self, ctx: Context) -> object:
-        """The same modules without weights."""
-        from fastforks.shared.rfdetr.build import network  # noqa: PLC0415 - torch
-
-        return network(ctx.params).eval()
 
     def raw(self, image: np.ndarray) -> dict[str, np.ndarray]:
         """float32 boxes (cxcywh, normalised), logits and keypoints of RGB `[1, 3, H, W]` in [0, 1]."""
@@ -110,11 +92,10 @@ class MlxPortable(Runner):
         xyxy = np.concatenate([cxcywh[:, :2] - cxcywh[:, 2:] / 2, cxcywh[:, :2] + cxcywh[:, 2:] / 2], 1)
         scale = np.array([width, height, width, height], np.float32)
         xyxy = np.clip(xyxy * scale, 0.0, scale)
-        joints = a.num_keypoints_per_class[PERSON]
+        joints = a.num_keypoints
         points = raw["pred_keypoints"][0][:, joints:][query]
-        if a.trace_alpha > 0 and points.shape[-1] >= 7:  # noqa: PLR2004 - upstream Cholesky layout
-            fused = np.log(scores) - np.float32(a.trace_alpha) * log_mean_trace(points)
-            scores = np.minimum(_sigmoid(fused), _MAX_SCORE)
+        fused = np.log(scores) - np.float32(TRACE_ALPHA) * log_mean_trace(points)
+        scores = np.minimum(_sigmoid(fused), _MAX_SCORE)
         keep = np.nonzero((labels == PERSON) & (scores > a.score_threshold))[0]
         kept = points[keep]
         return {
