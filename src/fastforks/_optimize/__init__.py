@@ -553,7 +553,8 @@ def _optimize(  # noqa: C901, PLR0912, PLR0913, PLR0915, PLR0917 - one pass pipe
     if cuda or cpu_cl:
         net = net.to(memory_format=torch.channels_last)
         blocks.constant_masks(net)
-    if cuda and half and not is_kernels and isinstance(net, fx.GraphModule):
+    # not SHViT: as exact on photos, but its golden is at the limit (0.00605 for 0.006), which stays as it is
+    if cuda and half and not is_kernels and isinstance(net, fx.GraphModule) and "SHSA" not in names:
         from . import cnn  # noqa: PLC0415
 
         report["conv_relu"] = cnn.join_relu(net)
