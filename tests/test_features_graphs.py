@@ -113,6 +113,7 @@ def test_shape_changes_and_eviction(model, monkeypatch):
     cache = _max(model)._cache
     monkeypatch.setattr(cache, "_max", 2)
     monkeypatch.setattr(cache, "_stale", 8)
+    monkeypatch.setattr(cache, "_takes_more", lambda: False)  # a small model keeps more than `_max`
     sizes = (112, 128, 144)
     want = {s: _eager(model, _img(s), s, monkeypatch) for s in sizes}
     graphs = _max(model)._cache.graphs
@@ -327,6 +328,7 @@ def test_timm_shape_changes_and_eviction(timm_model, monkeypatch):
     monkeypatch.setattr(cache, "_stale", 8)
     # Exercise the LRU policy independently of the large-input pool-release policy below.
     monkeypatch.setattr(cache, "_much_larger", lambda _x: False)
+    monkeypatch.setattr(cache, "_takes_more", lambda: False)  # a small model keeps more than `_max`
     sizes = (112, 224, 336)  # multiples of both patch sizes
     want = {s: _timm_eager(model, _t(s, s, s), monkeypatch) for s in sizes}
     graphs = cache.graphs
