@@ -113,6 +113,7 @@
 - TripoSR decodes its 256^3 density grid 17 % faster on GeForce cards (a call 78 -> 74 ms on an RTX 5060 Ti) at the same distance from the float32 mesh.
 - LoopMap and Pi3X have a `kernels` mode: 2.1 and 2.4 times as fast as `portable` at 8 views of 512x640, with 26 and 36 % less memory; it is the default on CUDA cards with the kernels.
 - HITNet in `kernels` mode runs small image pairs in batches: 8 pairs of 256x320 take a third less time.
+- Docs: how well the twelve multi-view models that estimate cameras do so, on the nine Mip-NeRF 360 scenes with 8 and 24 photos (`tools/eval_cameras.py`).
 - LoopMap in `kernels` mode samples its global attention in scenes of more than about 80 views, as its authors' newer
   code does: 185 views of 336x512 with four passes take 26 instead of 78 s on an RTX 5060 Ti, with equally accurate poses.
 - RF-DETR (detection, segmentation, keypoints) no longer needs transformers or torchvision, and loads in 0.3 to 0.6 s

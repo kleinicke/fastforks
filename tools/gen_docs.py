@@ -102,6 +102,8 @@ _DATASETS = {
         "dtu-five-scan-view24-480x640": "DTU (five scans), view 24 + 7 sources at 480 x 640, AbsRel / delta1 %",
         "dtu-five-scan-view24-448x672": "DTU, view 24 + 7 sources at 448 x 672, AbsRel / delta1 % / MAE mm",
         "dtu-five-scan-view24-448x672-fp16": "DTU FP16, view 24 + 7 sources at 448 x 672, AbsRel / delta1 % / MAE mm",
+        "mipnerf360-cameras-8v": "Mip-NeRF 360, cameras from 8 photos, AUC@5 / 15 / 30 deg (%)",
+        "mipnerf360-cameras-24v": "Mip-NeRF 360, cameras from 24 photos, AUC@5 / 15 / 30 deg (%)",
         "realestate10k-examples-2v": "RealEstate10K example scenes, 2 context views, RGB PSNR / SSIM",
         "realestate10k-examples-8v": "RealEstate10K example scenes, 8 context views, RGB PSNR / SSIM",
     },
@@ -297,6 +299,14 @@ _METRICS: dict[str | tuple[str, str], tuple[tuple[_Metric, ...], str, str]] = {
     **{
         ("multiview", dataset): ((("psnr", "{:.2f}", ""), ("ssim", "{:.4f}", "")), "n", "views")
         for dataset in ("realestate10k-examples-2v", "realestate10k-examples-8v")
+    },
+    **{
+        ("multiview", f"mipnerf360-cameras-{n}v"): (
+            (("auc5", "{:.1f}", ""), ("auc15", "{:.1f}", ""), ("auc30", "{:.1f}", "")),
+            "n",
+            "photo sets",
+        )
+        for n in (8, 24)
     },
     "classification": ((("top1", "{:.2f}", ""), ("top5", "{:.2f}", "")), "n", "images"),
     ("classification", "coco-val2017-first500-tags"): (
@@ -533,6 +543,12 @@ _PROTOCOL = {
         ("multiview", dataset): "The two scenes from the ReSplat example archive, with fixed context and "
         "held-out target views from the authors' evaluation index. Mean RGB PSNR and SSIM over the target views. "
         for dataset in ("realestate10k-examples-2v", "realestate10k-examples-8v")
+    },
+    **{
+        ("multiview", f"mipnerf360-cameras-{n}v"): f"{n} photos spread evenly over each of the nine scenes ({draws}). "
+        "The error of a pair of photos is the larger angle between its estimated and COLMAP's relative rotation "
+        "or direction of translation; AUC@t is the area under the share of pairs below an error, up to t degrees. "
+        for n, draws in ((8, "three draws"), (24, "one draw"))
     },
     "flow": "Frames _10 -> _11 at full size against the flow_occ ground truth; EPE = mean of the per-pair mean "
     "end-point error, Fl-all = share of all valid pixels with an error > 3 px and > 5 % of the GT magnitude. ",
@@ -2142,6 +2158,7 @@ _SCORES = {
     ),
     "calibration": (_Score("LaMAR field of view AUC@5 deg (%)", "lamar2k", "vfov_auc5"),),
     "multiview": (
+        _Score("Cameras from 8 photos, Mip-NeRF 360 AUC@5 deg (%)", "mipnerf360-cameras-8v", "auc5", gain=1.0),
         _Score("DTU depth AbsRel", "dtu-scans1-9-24-33-75-view24", "absrel", "{:.4f}", higher=False, gain=0.0005),
     ),
     "flow": (_Score("KITTI 2015 train EPE (px)", "kitti2015-train", "epe", "{:.3f}", higher=False, gain=0.05),),
@@ -2179,8 +2196,8 @@ _PICK_NOTES = {
     "features": "The ConvNeXts learned ImageNet-22k's labels, which helps them here; for dense tasks (matching, depth, "
     "segmentation) take `dinov3-*` or `dinov2-*`. Animals and plants: `bioclip*`.",
     "retrieval": "Faces: `lvface-*`. Animals and plants: `bioclip*`.",
-    "multiview": "`patchmatchnet` and `mvsanywhere` need the camera poses; `vggt-*`, `pi3*`, `mapanything-apache` and "
-    "`lingbot-map` find them. The `*splat*` models make Gaussians for new views, `triposr` a mesh from one photo.",
+    "multiview": "`patchmatchnet` and `mvsanywhere` need the camera poses; `loopmap`, `vggt-*`, `pi3*`, "
+    "`da3-*`, `lingbot-map` and `mapanything-apache` find them. The `*splat*` models make Gaussians for new views, `triposr` a mesh from one photo.",
     "restoration": "Upscaling real photos and video frames: `realesrgan-*` and `realesr-general-x4v3` (fast), "
     "`swinir-l-x4-real` and `real-hat-gan-x4` (slower). Clean images that were only made smaller: `span-*` (fast), "
     "`dat-light-x4`, `swinir-m-*`, `hat-x4` (slow); on photos with noise or JPEG blocks these look soft. "
