@@ -474,7 +474,7 @@ def inputs(case: dict[str, Any]) -> dict[str, Any]:  # noqa: C901, PLR0911, PLR0
         kw["image"] = _image(_garden(1)[0] if node == "Calibrate" else coffee)
     elif node in {"Classify", "NsfwCheck"}:
         kw["image"] = _image(_sk("chelsea"))
-    elif node in {"Detect", "Pose", "Tag", "Parse", "SemanticSegment", "FaceRestore"}:
+    elif node in {"Detect", "Pose", "PoseMesh", "Tag", "Parse", "SemanticSegment", "FaceRestore", "VisionLanguage"}:
         kw["image"] = _image(astro)
         if node == "Detect" and "text" in need:
             kw["classes"] = OPEN_VOCAB
