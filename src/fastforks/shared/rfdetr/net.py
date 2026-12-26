@@ -29,6 +29,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.sampling import grid_sample
+from fastforks.shared.activations import linear_relu
 
 from .build import CA_HEADS, DEPTH, DIM, GLOBAL_BLOCKS, OUT_BLOCKS, POINTS, SA_HEADS, VIT_DIM, VIT_HEADS
 
@@ -83,17 +84,6 @@ class Mlp(nn.Module):
         for layer in self.layers[:-1]:
             x = F.relu(layer(x))
         return self.layers[-1](x)
-
-
-class LinearReLU(nn.Linear):
-    """A linear layer and its ReLU, on CUDA in one call."""
-
-    def forward(self, input: torch.Tensor) -> torch.Tensor:  # noqa: A002 - Linear keyword
-        """`relu(linear(input))`."""
-        if _eager_cuda(input) and not torch.is_autocast_enabled():
-            rows = input.reshape(-1, input.shape[-1])
-            return torch._addmm_activation(self.bias, rows, self.weight.t()).view(*input.shape[:-1], -1)  # noqa: SLF001
-        return F.relu(F.linear(input, self.weight, self.bias))
 
 
 class LayerScale(nn.Module):
@@ -309,7 +299,7 @@ class DecoderLayer(nn.Module):
         super().__init__()
         self.self_attn = nn.MultiheadAttention(DIM, SA_HEADS, batch_first=True)
         self.cross_attn = DeformableAttention()
-        self.linear1, self.linear2 = LinearReLU(DIM, FFN), nn.Linear(FFN, DIM)
+        self.linear1, self.linear2 = nn.Linear(DIM, FFN), nn.Linear(FFN, DIM)
         self.norm1, self.norm2, self.norm3 = (nn.LayerNorm(DIM) for _ in range(3))
 
     def forward(
@@ -319,7 +309,7 @@ class DecoderLayer(nn.Module):
         q = x + pos
         x = self.norm1(x + self.self_attn(q, q, x, need_weights=False)[0])
         x = self.norm2(x + self.cross_attn(x + pos, ref, memory, [shape]))
-        return self.norm3(x + self.linear2(self.linear1(x)))
+        return self.norm3(x + self.linear2(linear_relu(self.linear1, x)))
 
 
 class KeypointLayer(DecoderLayer):
