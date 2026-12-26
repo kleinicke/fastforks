@@ -3228,6 +3228,23 @@ where that differs. The kernels speed-up is against the faster of original fp16 
 pages. A dash means not measured or no runnable original. Where kernels was not timed at the original's size, the
 overview shows the speed-up against portable instead.
 
+## Many photos of one scene
+
+Time of a warm call and peak reserved GPU memory of `kernels`, weights included, for 8 to 96 photos of 480x640 (RTX 5060 Ti
+16 GB, 2026-12-26). The time grows faster than the number of photos, since every photo attends to all others.
+`loopmap` repeats its refinement until it settles, at most 32 rounds, which the 96 photos reach; `max_steps` lowers the limit.
+`lingbot-map` keeps a cache of the last `window` = 64 photos.
+
+| model | 8 photos | 24 | 48 | 96 |
+|---|---|---|---|---|
+| `vggt-1b` | 0.4 s / 4.0 GB | 1.8 s / 4.3 GB | 5.2 s / 5.3 GB | 16.7 s / 6.1 GB |
+| `vggt-omega-1b-512` | 0.4 s / 2.7 GB | 1.5 s / 3.7 GB | 4.3 s / 5.0 GB | 13.9 s / 7.6 GB |
+| `pi3` | 0.4 s / 2.3 GB | 1.9 s / 3.0 GB | 5.6 s / 4.2 GB | 18.6 s / 6.4 GB |
+| `loopmap` | 0.8 s / 2.7 GB | 8.5 s / 3.4 GB | 20.5 s / 4.6 GB | 91.4 s / 6.9 GB |
+| `lingbot-map` | 0.4 s / 4.7 GB | 1.4 s / 6.4 GB | 3.9 s / 8.7 GB | 11.1 s / 11.1 GB |
+| `da3-large-1.1-multiview` | 0.1 s / 1.5 GB | 0.6 s / 2.2 GB | 1.6 s / 3.3 GB | 5.1 s / 6.0 GB |
+| `mapanything-apache` | 0.4 s / 4.0 GB | 1.4 s / 4.8 GB | 3.7 s / 5.5 GB | 10.5 s / 8.5 GB |
+
 ## Fixed-size speed and peak memory, all models
 
 Every model, `portable` and `kernels`, on a synthetic input of the size in the column header, median of 10 warm runs
@@ -3235,7 +3252,7 @@ Every model, `portable` and `kernels`, on a synthetic input of the size in the c
 on the 16 GB GPU. Fixed-input models (classification, DINO features) run only at their native size: see their speed table above. The 12 MP column probes the largest size
 that fits. Depth-anything-v2, midas-dpt-beit-large-512 and zoedepth-nk resize to their working resolution: time depends on the aspect ratio, not the input pixels (12 MP is 4:3, so it is faster than 1080p at 16:9). Measured 2026-10/11 on main at the time; the fixed-input table and the GREAT-IGEV and IGEV++ rows are from 2026-11-03, and the other columns have not been re-measured since.
 
-Rows at the end of the table (added 2026-12-04, RTX 5060 Ti) were measured only at 480x640 and 1080x1920 (`-` = not run). The rows of the models `mode="auto"` had kept on `portable` were re-measured 2026-12-09 (default torch threads and allocator, `--fresh mode`; segformer-b0-ade20k at all four sizes, the others at 480x640 and 1080x1920); their other cells are older.
+Rows at the end of the table (added 2026-12-04, RTX 5060 Ti) were measured only at 480x640 and 1080x1920 (`-` = not run). The rows of the models `mode="auto"` had kept on `portable` were re-measured 2026-12-09 (default torch threads and allocator, `--fresh mode`; segformer-b0-ade20k at all four sizes, the others at 480x640 and 1080x1920); their other cells are older. The segmentation rows at 1080x1920 and 12 MP are from 2026-12-26.
 
 <!-- sizes:begin (tools/bench_sizes.py docs) -->
 Cells: median ms / peak allocated MiB / peak reserved MiB (incl. weights). OOM = out of memory; SKIPPED =
@@ -3392,38 +3409,38 @@ size is outside the model's range).
 | unik3d-vitl | kernels | 57.9 ms / 1076 / 1202 | 62.6 ms / 1101 / 1272 | 63.2 ms / 1115 / 1240 | 65.9 ms / 1226 / 1512 |
 | zoedepth-nk | portable | 107.5 ms / 1857 / 1966 | 147.2 ms / 2046 / 2184 | 147.6 ms / 2107 / 2220 | 113.0 ms / 2451 / 2658 |
 | zoedepth-nk | kernels | 74.9 ms / 1548 / 1802 | 105.6 ms / 1847 / 2138 | 106.2 ms / 1907 / 2230 | 80.3 ms / 2142 / 2486 |
-| deeplabv3-r101-d8-ade20k | portable | 33.5 ms / 550 / 784 | 45.5 ms / 978 / 1282 | 52.4 ms / 1650 / 1966 | 103.8 ms / 7442 / 7698 |
-| deeplabv3-r101-d8-ade20k | kernels | 20.0 ms / 583 / 718 | 28.5 ms / 1012 / 1196 | 35.5 ms / 1684 / 1880 | 90.5 ms / 7476 / 7708 |
-| deeplabv3plus-r101-d8-ade20k | portable | 35.4 ms / 513 / 766 | 48.8 ms / 944 / 1272 | 55.8 ms / 1616 / 1944 | 105.7 ms / 7396 / 7644 |
-| deeplabv3plus-r101-d8-ade20k | kernels | 23.8 ms / 546 / 716 | 34.0 ms / 977 / 1222 | 41.0 ms / 1649 / 1902 | 94.4 ms / 7429 / 7668 |
-| fcn-r101-d8-ade20k | portable | 28.6 ms / 515 / 720 | 38.9 ms / 943 / 1230 | 46.0 ms / 1614 / 1894 | 99.2 ms / 7407 / 7662 |
-| fcn-r101-d8-ade20k | kernels | 17.6 ms / 549 / 692 | 25.5 ms / 977 / 1154 | 32.5 ms / 1649 / 1854 | 88.2 ms / 7441 / 7682 |
-| hrnet-w48-fcn-ade20k | portable | 31.0 ms / 523 / 696 | 36.1 ms / 954 / 1194 | 42.8 ms / 1626 / 1836 | 101.5 ms / 7406 / 7632 |
-| hrnet-w48-fcn-ade20k | kernels | 23.0 ms / 523 / 652 | 27.7 ms / 955 / 1114 | 35.1 ms / 1627 / 1824 | 93.3 ms / 7406 / 7694 |
-| pspnet-r101-d8-ade20k | portable | 31.8 ms / 513 / 810 | 46.8 ms / 941 / 1296 | 53.8 ms / 1613 / 1976 | 102.4 ms / 7406 / 7632 |
-| pspnet-r101-d8-ade20k | kernels | 20.5 ms / 548 / 722 | 32.6 ms / 975 / 1178 | 39.5 ms / 1647 / 1838 | 91.2 ms / 7439 / 7668 |
-| dinov2-b-linear-ade20k | portable | 22.5 ms / 922 / 1040 | 35.5 ms / 1217 / 1398 | 40.0 ms / 1230 / 1416 | 151.7 ms / 1289 / 1960 |
-| dinov2-b-linear-ade20k | kernels | 18.3 ms / 929 / 1080 | 28.4 ms / 1224 / 1438 | 34.1 ms / 1237 / 1456 | 147.9 ms / 1296 / 2000 |
-| dinov2-l-linear-ade20k | portable | 56.5 ms / 1330 / 1524 | 86.3 ms / 1624 / 1876 | 91.1 ms / 1638 / 1890 | 184.9 ms / 1697 / 2266 |
-| dinov2-l-linear-ade20k | kernels | 39.6 ms / 1338 / 1526 | 62.8 ms / 1632 / 1884 | 67.7 ms / 1645 / 1894 | 168.5 ms / 1704 / 2264 |
-| dinov2-s-linear-ade20k | portable | 12.6 ms / 792 / 834 | 20.1 ms / 1088 / 1154 | 25.1 ms / 1101 / 1168 | 141.7 ms / 1160 / 1522 |
-| dinov2-s-linear-ade20k | kernels | 11.5 ms / 796 / 854 | 18.5 ms / 1092 / 1168 | 23.5 ms / 1105 / 1174 | 140.4 ms / 1163 / 1774 |
-| eomt-l-dinov2-ade20k | portable | 50.3 ms / 1917 / 2484 | 55.4 ms / 2412 / 3506 | 63.2 ms / 3417 / 4834 | 129.2 ms / 14890 / 15016 |
-| eomt-l-dinov2-ade20k | kernels | 38.5 ms / 1917 / 2484 | 43.8 ms / 2412 / 3506 | 51.5 ms / 3417 / 4834 | 117.4 ms / 14890 / 15016 |
-| eomt-l-dinov3-ade20k | portable | 54.2 ms / 1916 / 2486 | 59.2 ms / 2411 / 3502 | 67.0 ms / 3415 / 4836 | 133.1 ms / 14889 / 15016 |
-| eomt-l-dinov3-ade20k | kernels | 42.5 ms / 1916 / 2486 | 47.7 ms / 2411 / 3502 | 55.3 ms / 3415 / 4836 | 121.2 ms / 14889 / 15016 |
-| mask2former-swinl-ade20k | portable | 71.9 ms / 1194 / 1912 | 96.1 ms / 1698 / 3182 | 104.1 ms / 2985 / 4500 | 152.8 ms / 14457 / 15480 |
-| mask2former-swinl-ade20k | kernels | 45.3 ms / 1194 / 1816 | 60.5 ms / 1699 / 3056 | 68.5 ms / 2986 / 4374 | 126.0 ms / 14457 / 15344 |
-| oneformer-swinl-ade20k | portable | 86.2 ms / 1295 / 1940 | 120.8 ms / 2220 / 3960 | 138.9 ms / 3772 / 6702 | OOM |
-| oneformer-swinl-ade20k | kernels | 59.0 ms / 1295 / 1858 | 85.4 ms / 2222 / 3854 | 103.3 ms / 3772 / 6642 | OOM |
-| sapiens-seg-0.3b-goliath | portable | 131.3 ms / 1621 / 1960 | 132.2 ms / 1627 / 1964 | 133.7 ms / 1641 / 1950 | 146.0 ms / 2254 / 3302 |
-| sapiens-seg-0.3b-goliath | kernels | 92.6 ms / 1621 / 1960 | 93.5 ms / 1627 / 1964 | 95.2 ms / 1641 / 1950 | 107.5 ms / 2254 / 3302 |
-| sapiens-seg-1b-goliath | portable | 274.9 ms / 3238 / 3718 | 275.7 ms / 3245 / 3734 | 277.0 ms / 3259 / 3730 | 289.7 ms / 3869 / 5076 |
-| sapiens-seg-1b-goliath | kernels | 185.7 ms / 3238 / 3718 | 186.6 ms / 3245 / 3734 | 187.6 ms / 3259 / 3730 | 199.5 ms / 3869 / 5076 |
-| segformer-b0-ade20k | portable | 5.6 ms / 238 / 288 | 7.9 ms / 260 / 320 | 11.2 ms / 242 / 284 | 61.8 ms / 1997 / 2232 |
-| segformer-b0-ade20k | kernels | 4.9 ms / 69 / 88 | 5.0 ms / 82 / 104 | 5.1 ms / 112 / 120 | 8.3 ms / 454 / 462 |
-| segformer-b5-ade20k | portable | 28.3 ms / 469 / 668 | 36.7 ms / 707 / 958 | 43.4 ms / 1050 / 1304 | 96.1 ms / 4063 / 4380 |
-| segformer-b5-ade20k | kernels | 26.6 ms / 470 / 668 | 33.7 ms / 708 / 958 | 40.4 ms / 1051 / 1304 | 94.4 ms / 4064 / 4380 |
+| deeplabv3-r101-d8-ade20k | portable | 33.5 ms / 550 / 784 | 45.5 ms / 978 / 1282 | 43.8 ms / 388 / 628 | 86.9 ms / 2115 / 2330 |
+| deeplabv3-r101-d8-ade20k | kernels | 20.0 ms / 583 / 718 | 28.5 ms / 1012 / 1196 | 17.8 ms / 340 / 460 | 13.6 ms / 580 / 706 |
+| deeplabv3plus-r101-d8-ade20k | portable | 35.4 ms / 513 / 766 | 48.8 ms / 944 / 1272 | 43.1 ms / 371 / 608 | 85.9 ms / 2074 / 2346 |
+| deeplabv3plus-r101-d8-ade20k | kernels | 23.8 ms / 546 / 716 | 34.0 ms / 977 / 1222 | 15.3 ms / 336 / 414 | 11.9 ms / 534 / 598 |
+| fcn-r101-d8-ade20k | portable | 28.6 ms / 515 / 720 | 38.9 ms / 943 / 1230 | 37.3 ms / 323 / 556 | 82.0 ms / 2079 / 2294 |
+| fcn-r101-d8-ade20k | kernels | 17.6 ms / 549 / 692 | 25.5 ms / 977 / 1154 | 14.7 ms / 278 / 402 | 11.4 ms / 545 / 648 |
+| hrnet-w48-fcn-ade20k | portable | 31.0 ms / 523 / 696 | 36.1 ms / 954 / 1194 | 27.2 ms / 327 / 500 | 77.3 ms / 2082 / 2334 |
+| hrnet-w48-fcn-ade20k | kernels | 23.0 ms / 523 / 652 | 27.7 ms / 955 / 1114 | 8.7 ms / 255 / 372 | 7.0 ms / 552 / 748 |
+| pspnet-r101-d8-ade20k | portable | 31.8 ms / 513 / 810 | 46.8 ms / 941 / 1296 | 44.1 ms / 331 / 564 | 84.8 ms / 2079 / 2332 |
+| pspnet-r101-d8-ade20k | kernels | 20.5 ms / 548 / 722 | 32.6 ms / 975 / 1178 | 14.2 ms / 319 / 426 | 11.0 ms / 543 / 600 |
+| dinov2-b-linear-ade20k | portable | 22.5 ms / 922 / 1040 | 35.5 ms / 1217 / 1398 | 32.9 ms / 596 / 820 | 76.4 ms / 2257 / 2488 |
+| dinov2-b-linear-ade20k | kernels | 18.3 ms / 929 / 1080 | 28.4 ms / 1224 / 1438 | 18.6 ms / 603 / 834 | 17.4 ms / 628 / 940 |
+| dinov2-l-linear-ade20k | portable | 56.5 ms / 1330 / 1524 | 86.3 ms / 1624 / 1876 | 84.7 ms / 1004 / 1264 | 110.0 ms / 2665 / 2964 |
+| dinov2-l-linear-ade20k | kernels | 39.6 ms / 1338 / 1526 | 62.8 ms / 1632 / 1884 | 49.8 ms / 1011 / 1230 | 37.4 ms / 1036 / 1284 |
+| dinov2-s-linear-ade20k | portable | 12.6 ms / 792 / 834 | 20.1 ms / 1088 / 1154 | 17.8 ms / 467 / 562 | 66.8 ms / 2128 / 2374 |
+| dinov2-s-linear-ade20k | kernels | 11.5 ms / 796 / 854 | 18.5 ms / 1092 / 1168 | 9.9 ms / 476 / 582 | 11.5 ms / 494 / 714 |
+| eomt-l-dinov2-ade20k | portable | 50.3 ms / 1917 / 2484 | 55.4 ms / 2412 / 3506 | 49.9 ms / 1340 / 1656 | 103.5 ms / 3071 / 3280 |
+| eomt-l-dinov2-ade20k | kernels | 38.5 ms / 1917 / 2484 | 43.8 ms / 2412 / 3506 | 29.5 ms / 948 / 1182 | 33.5 ms / 1052 / 1212 |
+| eomt-l-dinov3-ade20k | portable | 54.2 ms / 1916 / 2486 | 59.2 ms / 2411 / 3502 | 54.0 ms / 1338 / 1658 | 107.4 ms / 3069 / 3280 |
+| eomt-l-dinov3-ade20k | kernels | 42.5 ms / 1916 / 2486 | 47.7 ms / 2411 / 3502 | 28.4 ms / 946 / 1182 | 33.6 ms / 1050 / 1212 |
+| mask2former-swinl-ade20k | portable | 71.9 ms / 1194 / 1912 | 96.1 ms / 1698 / 3182 | 90.5 ms / 1022 / 1542 | 128.1 ms / 2702 / 2940 |
+| mask2former-swinl-ade20k | kernels | 45.3 ms / 1194 / 1816 | 60.5 ms / 1699 / 3056 | 29.7 ms / 759 / 982 | 28.4 ms / 905 / 1114 |
+| oneformer-swinl-ade20k | portable | 86.2 ms / 1295 / 1940 | 120.8 ms / 2220 / 3960 | 124.0 ms / 1762 / 2266 | 219.7 ms / 6675 / 7048 |
+| oneformer-swinl-ade20k | kernels | 59.0 ms / 1295 / 1858 | 85.4 ms / 2222 / 3854 | 36.8 ms / 805 / 928 | 142.3 ms / 6622 / 6940 |
+| sapiens-seg-0.3b-goliath | portable | 131.3 ms / 1621 / 1960 | 132.2 ms / 1627 / 1964 | 132.8 ms / 1290 / 1608 | 144.7 ms / 1404 / 1710 |
+| sapiens-seg-0.3b-goliath | kernels | 92.6 ms / 1621 / 1960 | 93.5 ms / 1627 / 1964 | 76.0 ms / 1292 / 1590 | 76.6 ms / 1406 / 1716 |
+| sapiens-seg-1b-goliath | portable | 274.9 ms / 3238 / 3718 | 275.7 ms / 3245 / 3734 | 277.9 ms / 2892 / 3390 | 289.8 ms / 3006 / 3358 |
+| sapiens-seg-1b-goliath | kernels | 185.7 ms / 3238 / 3718 | 186.6 ms / 3245 / 3734 | 162.2 ms / 2896 / 3330 | 162.8 ms / 3010 / 3392 |
+| segformer-b0-ade20k | portable | 5.6 ms / 238 / 288 | 7.9 ms / 260 / 320 | 11.3 ms / 242 / 284 | 61.9 ms / 1997 / 2232 |
+| segformer-b0-ade20k | kernels | 4.9 ms / 69 / 88 | 5.0 ms / 82 / 104 | 1.6 ms / 134 / 168 | 2.2 ms / 468 / 534 |
+| segformer-b5-ade20k | portable | 28.3 ms / 469 / 668 | 36.7 ms / 707 / 958 | 35.7 ms / 437 / 620 | 84.7 ms / 2175 / 2432 |
+| segformer-b5-ade20k | kernels | 26.6 ms / 470 / 668 | 33.7 ms / 708 / 958 | 15.0 ms / 356 / 466 | 12.2 ms / 630 / 838 |
 | sam-vit-b | portable | 48.6 ms / 367 / 482 | 48.6 ms / 374 / 482 | 49.0 ms / 387 / 484 | - |
 | sam-vit-b | kernels | 37.3 ms / 364 / 424 | 37.4 ms / 370 / 404 | 38.1 ms / 384 / 432 | - |
 | sam-vit-h | portable | 216.1 ms / 1490 / 1882 | 215.4 ms / 1496 / 1902 | 215.7 ms / 1510 / 1916 | - |
@@ -3971,6 +3988,24 @@ size is outside the model's range).
 | tapnext | kernels | 325.7 ms / 776 / 830 | - | 329.1 ms / 1261 / 1312 | - |
 | track-on-r | portable | 1093.8 ms / 996 / 1234 | - | 1103.9 ms / 1642 / 1920 | - |
 | track-on-r | kernels | 800.0 ms / 878 / 1122 | - | 813.5 ms / 1364 / 1630 | - |
+| bisenet-face-parsing | portable | - | - | 3.2 ms / 151 / 200 | 12.0 ms / 552 / 604 |
+| bisenet-face-parsing | kernels | - | - | 1.7 ms / 164 / 210 | 9.9 ms / 564 / 626 |
+| sapiens2-seg-0.4b | portable | - | - | 121.1 ms / 1061 / 1338 | 136.5 ms / 1461 / 1558 |
+| sapiens2-seg-0.4b | kernels | - | - | 60.6 ms / 1037 / 1360 | 73.4 ms / 1464 / 1640 |
+| sapiens2-seg-1b | portable | - | - | 334.7 ms / 3090 / 3534 | 350.4 ms / 3491 / 3660 |
+| sapiens2-seg-1b | kernels | - | - | 171.7 ms / 3068 / 3624 | 184.5 ms / 3496 / 3866 |
+| segformer-b2-clothes | portable | - | - | 8.8 ms / 205 / 268 | 16.4 ms / 611 / 698 |
+| segformer-b2-clothes | kernels | - | - | 2.4 ms / 160 / 218 | 3.1 ms / 474 / 578 |
+| segformer-b5-face-parsing | portable | - | - | 22.5 ms / 331 / 396 | 30.2 ms / 733 / 776 |
+| segformer-b5-face-parsing | kernels | - | - | 5.7 ms / 298 / 356 | 7.0 ms / 612 / 714 |
+| segnext-mscan-b-ade20k | portable | - | - | 26.6 ms / 282 / 348 | 72.9 ms / 2038 / 2286 |
+| segnext-mscan-b-ade20k | kernels | - | - | 6.3 ms / 185 / 262 | 5.6 ms / 504 / 642 |
+| segnext-mscan-l-ade20k | portable | - | - | 40.0 ms / 322 / 430 | 83.4 ms / 2080 / 2340 |
+| segnext-mscan-l-ade20k | kernels | - | - | 10.5 ms / 269 / 320 | 8.9 ms / 546 / 702 |
+| segnext-mscan-s-ade20k | portable | - | - | 17.6 ms / 256 / 326 | 66.4 ms / 2012 / 2264 |
+| segnext-mscan-s-ade20k | kernels | - | - | 3.7 ms / 159 / 222 | 3.5 ms / 480 / 596 |
+| segnext-mscan-t-ade20k | portable | - | - | 15.9 ms / 239 / 286 | 66.9 ms / 1992 / 2236 |
+| segnext-mscan-t-ade20k | kernels | - | - | 2.8 ms / 112 / 158 | 2.9 ms / 459 / 540 |
 <!-- sizes:end -->
 
 Volume models (added 2026-12-04, RTX 5060 Ti), cube side 128 and 256 voxels, median ms / peak allocated MiB / peak reserved MiB:

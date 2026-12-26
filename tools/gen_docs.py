@@ -2209,7 +2209,8 @@ _PICK_NOTES = {
     "retrieval": "Faces: `lvface-*`. Animals and plants: `bioclip*`.",
     "multiview": "`patchmatchnet` and `mvsanywhere` need the camera poses; `loopmap`, `vggt-*`, `pi3*`, `da3-*`, "
     "`lingbot-map` and `mapanything-apache` find them. The `*splat*` models make Gaussians for new views, `triposr` "
-    "a mesh from one photo.",
+    "a mesh from one photo. Time and memory for 8 to 96 photos: "
+    "[many photos](../benchmarks.md#many-photos-of-one-scene).",
     "restoration": "Upscaling real photos and video frames: `realesrgan-*` and `realesr-general-x4v3` (fast), "
     "`swinir-l-x4-real` and `real-hat-gan-x4` (slower). Clean images that were only made smaller: `span-*` (fast), "
     "`dat-light-x4`, `swinir-m-*`, `hat-x4` (slow); on photos with noise or JPEG blocks these look soft. "

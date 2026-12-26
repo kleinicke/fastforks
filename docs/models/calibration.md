@@ -70,7 +70,7 @@ CPU, float32: max |diff| <= 0.00019 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `anycalib-pinhole` | 0.08836 / 0.44037 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@50046bb38a2b:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@33b2bf34afce:sm_120`, `pinhole_fit@1053cacfd8eb:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `anycalib-pinhole` | 0.09171 / 0.45855 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@e667d023642e:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@67f70d08d131:sm_120`, `pinhole_fit@1053cacfd8eb:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
 
 ### Limitations
 
@@ -131,7 +131,7 @@ CPU, float32: max |diff| <= 0.0032 vs the original. GPU, float16 (the default), 
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `geocalib-pinhole` | 0.00467 / 0.021 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@0c79de5c9f84:sm_120`, `fvm_conv@33b2bf34afce:sm_120`, `pinhole_fit@1053cacfd8eb:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `geocalib-pinhole` | 0.00467 / 0.021 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cv_resample@ea9bcde9f39e:sm_120`, `dw_conv@0c79de5c9f84:sm_120`, `fvm_conv@67f70d08d131:sm_120`, `pinhole_fit@1053cacfd8eb:sm_120`, `torch_resize@fb9321baa96e:sm_120` |
 
 ### Limitations
 

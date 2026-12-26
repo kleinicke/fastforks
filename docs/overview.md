@@ -736,7 +736,7 @@ Best at their speed, fastest first:
 - DTU depth AbsRel: [`patchmatchnet`](models/multiview.md#patchmatchnet) (9.5 ms, 0.0087).
   - Better at their speed, not for commercial use: [`mvsanywhere`](models/multiview.md#mvsanywhere) (41.6 ms, 0.0077), [`vggt-1b`](models/multiview.md#vggt) (541.2 ms, 0.0026).
 
-`patchmatchnet` and `mvsanywhere` need the camera poses; `loopmap`, `vggt-*`, `pi3*`, `da3-*`, `lingbot-map` and `mapanything-apache` find them. The `*splat*` models make Gaussians for new views, `triposr` a mesh from one photo.
+`patchmatchnet` and `mvsanywhere` need the camera poses; `loopmap`, `vggt-*`, `pi3*`, `da3-*`, `lingbot-map` and `mapanything-apache` find them. The `*splat*` models make Gaussians for new views, `triposr` a mesh from one photo. Time and memory for 8 to 96 photos: [many photos](../benchmarks.md#many-photos-of-one-scene).
 
 | model | commercial use | Cameras from 8 photos, Mip-NeRF 360 AUC@5 deg (%) ↑ | DTU depth AbsRel ↓ | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
 |---|---|---|---|---|---|---|---|---|
