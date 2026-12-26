@@ -68,10 +68,13 @@ def _plan(  # noqa: PLR0913, PLR0917 - a convolution's geometry
     dw: int,
     device: torch.device,
     more: bool,  # noqa: FBT001 - a keyword costs a cached call 0.06 us
+    bottom: int | None = None,
+    right: int | None = None,
 ) -> _Plan:
     """For a map and a weight of these shapes."""
     (n, c, h, w), (r, s, _) = x, weight
-    p, q = (h + 2 * ph - dh * (r - 1) - 1) // sh + 1, (w + 2 * pw - dw * (s - 1) - 1) // sw + 1
+    bottom, right = ph if bottom is None else bottom, pw if right is None else right
+    p, q = (h + ph + bottom - dh * (r - 1) - 1) // sh + 1, (w + pw + right - dw * (s - 1) - 1) // sw + 1
     if c % 4 or weight[2] != c or min(p, q) < 1:
         msg = f"dwconv needs C % 4 == 0 and a weight [R, S, C] that fits the map: {tuple(x)}, weight {tuple(weight)}"
         raise ValueError(msg)
@@ -119,7 +122,8 @@ def dwconv(  # noqa: PLR0913, PLR0917 - a convolution's arguments
 
     `x`: fp16 `[N, C, H, W]`, C a multiple of 4, best channels-last or a channel slice of such a map; `weight`
     `[R, S, C]` and `bias` `[C]`: fp16; `scale`, `shift`: fp32 `[C]`; `act`: a code of `_optimize/conv_ops.py`; `out`: a
-    channels-last map or a channel slice of one to write to; `res`: a map like the output.
+    channels-last map or a channel slice of one to write to; `res`: a map like the output; `padding`: rows and columns,
+    or (top, left, bottom, right).
 
     Raises:
         ValueError: The layout, dtype, sizes or activation are not supported.
@@ -132,8 +136,9 @@ def dwconv(  # noqa: PLR0913, PLR0917 - a convolution's arguments
         shapes = f"x {tuple(x.shape)} {x.dtype}, weight {tuple(weight.shape)} {weight.dtype}"
         msg = f"dwconv needs fp16 maps, packed fp16 weights [R, S, C], bias [C] and fp32 scale, shift [C]: {shapes}"
         raise ValueError(msg)
+    more = res is not None or act == _LEAKY
     launch, shape, sizes, threads = _plan(
-        x.shape, weight.shape, *stride, *padding, *dilation, x.device, res is not None or act == _LEAKY
+        x.shape, weight.shape, *stride, *padding[:2], *dilation, x.device, more, *padding[2:]
     )
     ldx = c if x.is_contiguous(memory_format=torch.channels_last) else pixel_stride(x)
     if not ldx or ldx % 4 or x.data_ptr() % 8:

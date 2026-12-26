@@ -7,6 +7,7 @@ attention, grouped convs, depthwise with channel multiplier, half2 depthwise, Re
 
 from __future__ import annotations
 
+import inspect
 import operator
 from typing import TYPE_CHECKING, Any, cast
 
@@ -58,6 +59,22 @@ def _take_act(node: fx.Node, mods: dict[str, nn.Module]) -> tuple[fx.Node, int]:
         if a is not None:
             return us[0], a
     return node, 0
+
+
+def _padded(mods: dict[str, nn.Module], node: fx.Node, conv: nn.Conv2d) -> tuple[Any, list[int]]:
+    """(input, (top, left, bottom, right)) of a conv, the zeros a `F.pad` or `ZeroPad2d` adds before it included."""
+    x, (ph, pw) = cast("fx.Node", node.args[0]), cast("tuple[int, int]", conv.padding)
+    source, ends, pad = None, None, _module(mods, x)
+    if x.op == "call_function" and x.target is F.pad:
+        at = inspect.signature(F.pad).bind(*x.args, **x.kwargs).arguments
+        source, ends = at["input"], at["pad"] if at.get("mode", "constant") == "constant" else None
+        ends = None if at.get("value") else ends
+    elif is_base(pad, nn.ZeroPad2d):
+        source, ends = x.args[0], pad.padding
+    if not isinstance(ends, (tuple, list)) or len(ends) != 4 or not all(isinstance(i, int) and i >= 0 for i in ends):  # noqa: PLR2004
+        return x, [ph, pw, ph, pw]
+    left, right, top, bottom = ends
+    return source, [ph + top, pw + left, ph + bottom, pw + right]
 
 
 def _tail(
@@ -134,6 +151,8 @@ def direct_stem(gm: fx.GraphModule) -> bool:
     if len(ph) != 1 or len(ph[0].users) != 1:
         return False
     u = next(iter(ph[0].users))
+    if not is_base(_module(mods, u), nn.Conv2d) and len(u.users) == 1:  # a pad before it?
+        u = next(iter(u.users))
     c = _module(mods, u)
     if not (
         isinstance(c, nn.Conv2d)
@@ -148,14 +167,19 @@ def direct_stem(gm: fx.GraphModule) -> bool:
         and c.weight.dtype == torch.half
     ):
         return False
+    x, (top, left, bottom, right) = _padded(mods, u, c)
+    more = max(right - left, 0), max(left - right, 0), max(bottom - top, 0), max(top - bottom, 0)
+    weight = F.pad(c.weight.data, more)  # taps of 0 for the kernel, which pads both ends alike
+    if x is not ph[0] or weight[0, 0].numel() > 25:  # noqa: PLR2004
+        return False
     _flag(gm, "stem_in_chans", c.in_channels)  # the kernel reads any C: FastModel checks the input against it
-    c.register_buffer("w_t", c.weight.data.permute(2, 3, 1, 0).contiguous())
+    c.register_buffer("w_t", weight.permute(2, 3, 1, 0).contiguous())
     last, act = _take_act(u, mods)
     g = gm.graph
     with g.inserting_before(last.next):
         w = g.get_attr(f"{u.target}.w_t")
         b = g.get_attr(f"{u.target}.bias") if c.bias is not None else None
-        args = (ph[0], w, b, list(c.stride), list(c.padding), act)
+        args = (x, w, b, list(c.stride), [max(top, bottom), max(left, right)], act)
         new = g.call_function(ops.stem_direct, args)
     last.replace_all_uses_with(new)
     new.args = args
@@ -423,14 +447,14 @@ def fuse_dw(gm: fx.GraphModule) -> int:
         if not isinstance(conv, nn.Conv2d) or not _ok_dw(conv):
             continue
         conv.register_buffer("w_rsc", conv_ops.rsc(conv.weight))
-        same = conv.stride == (1, 1) and all(
-            2 * p == d * (k - 1) for p, d, k in zip(conv.padding, conv.dilation, conv.kernel_size, strict=True)
-        )
+        x, pad = _padded(mods, node, conv)
+        ends = zip(pad[:2], pad[2:], conv.dilation, conv.kernel_size, strict=True)
+        same = conv.stride == (1, 1) and all(p + e == d * (k - 1) for p, e, d, k in ends)
         last, res, act, more = _tail(gm, node, mods, add=same)
         with g.inserting_before(last.next):
             w = g.get_attr(f"{node.target}.w_rsc")
             b = g.get_attr(f"{node.target}.bias") if conv.bias is not None else None
-            args = (node.args[0], w, b, list(conv.stride), list(conv.padding), act, list(conv.dilation))
+            args = (x, w, b, list(conv.stride), pad if pad[:2] != pad[2:] else pad[:2], act, list(conv.dilation))
             args += () if res is None else (res,)
             new = g.call_function(ops.dwconv if res is None else dw_add, args, more)
         last.replace_all_uses_with(new)
@@ -526,7 +550,8 @@ def cat_buffer(
 ) -> torch.Tensor:
     """Channels-last fp16 buffer `[N, channels, P, Q]` for the outputs of convs of `x`; `taps`: the span of a filter."""
     n, _, *size = x.shape
-    out = [(i + 2 * p - t) // s + 1 for i, t, p, s in zip(size, taps, pad, stride, strict=True)]
+    ends = zip(size, taps, pad[:2], pad[-2:], stride, strict=True)
+    out = [(i + p + e - t) // s + 1 for i, t, p, e, s in ends]
     return torch.empty((n, channels, *out), device=x.device, dtype=x.dtype, memory_format=torch.channels_last)
 
 

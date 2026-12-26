@@ -204,14 +204,17 @@ def test_dw_conv(dev, seed, taps, stride, dilation):
         n, c, act = r.choice((1, 2)), 4 * r.randint(1, 40), r.choice((0, 1, 2, conv_ops.SLOPE))
         pad = [r.choice((0, t // 2)) for t in reach]
         h, w = (max(1, t - 2 * p) + size + r.randint(0, 9) for t, p in zip(reach, pad, strict=True))
+        if r.random() < 0.5:
+            pad += [p + r.randint(0, 2) for p in pad]  # more at the bottom and on the right
+        top, left, bottom, right = (*pad, *pad)[:4]
         wide, weight = _half_cl(_ints(g, 8, n, c + 8, h, w), dev), _ints(g, 3, *taps, c).to(dev)
         bias, scale, shift = (_ints(g, 8, c).to(dev) if r.random() < 0.7 else None for _ in range(3))
         scale, shift = (None if t is None else t.float() / 4 for t in (scale, shift))
         a, b = affine = (0.5, 0.0) if act == conv_ops.SLOPE else r.choice(((1.0, 0.0), (0.5, 3.0)))
         for x in (wide[:, :c].contiguous(memory_format=CL), wide[:, 4 : 4 + c], wide[:, 8:].contiguous()):
             ref = F.conv2d(
-                x.float(), weight.float().permute(2, 0, 1)[:, None], None if bias is None else bias.float(), stride,
-                pad, dilation, c,
+                F.pad(x.float(), (left, right, top, bottom)), weight.float().permute(2, 0, 1)[:, None],
+                None if bias is None else bias.float(), stride, 0, dilation, c,
             )  # fmt: skip
             ref = ref if scale is None else ref * scale.view(-1, 1, 1)
             ref = ref if shift is None else ref + shift.view(-1, 1, 1)

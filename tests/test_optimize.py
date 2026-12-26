@@ -548,6 +548,38 @@ def test_affine_blocks_and_concats_go_into_the_convs():
     torch.testing.assert_close(got.float(), want, rtol=2e-3, atol=4e-3)
 
 
+class _PadBlock(nn.Module):
+    """TensorFlow's SAME padding of convs with stride 2: a pad at the bottom and on the right before them."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.stem = nn.Conv2d(3, 32, 3, 2)
+        self.a, self.b = (nn.Conv2d(32, 32, 3, 2, groups=32) for _ in range(2))
+        self.pad = nn.ZeroPad2d((2, 0, 1, 1))
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        x = F.relu(self.stem(F.pad(x, (0, 1, 0, 1))))
+        a = F.relu(self.a(F.pad(x, (0, 1, 0, 1), "constant", 0)))
+        return torch.cat([a, self.b(self.pad(x))[..., : a.shape[-2], : a.shape[-1]]], 1) + F.pad(x, (1, 1)).mean()
+
+
+@pytest.mark.gpu
+def test_padding_goes_into_the_stem_and_the_depthwise_convs():
+    torch.manual_seed(5)
+    net, x = _PadBlock().cuda().eval(), torch.randn(2, 3, 26, 35, device="cuda")
+    with torch.inference_mode():
+        want = net(x)
+        gm = fx.symbolic_trace(net.half().to(memory_format=torch.channels_last))
+        for p in (cnn.fuse_graph, cnn.fuse_dw, cnn.cat_into):
+            p(gm)
+        graph.finish(gm)
+        got = gm(x)
+    convs = [n for n in gm.graph.nodes if n.target in {ops.stem_direct, ops.dwconv}]
+    assert len(convs) == 3
+    assert all(n.args[0].target is not F.pad for n in convs)
+    torch.testing.assert_close(got.float(), want, rtol=2e-3, atol=4e-3)
+
+
 class _TailBlock(nn.Module):
     """Shortcuts of depthwise convs, products of convs, a gate, leaky relus and a pooling mixer."""
 
