@@ -14,7 +14,7 @@ import torch
 import torch.nn.functional as F
 from torch import fx, nn
 
-from fastforks._core.patch import is_base, on_load
+from fastforks._core.patch import is_base, on_load, override
 from fastforks.shared.bn_fold import bn_scale_shift
 
 from . import conv_ops, ops
@@ -241,6 +241,41 @@ def fold_layer_scale(gm: fx.GraphModule) -> int:
     # Dropout removal and dead-code elimination can change the graph even when
     # no LayerScale was folded; Dynamo needs code and line metadata in sync.
     recompile(gm)
+    return n
+
+
+def _conv_relu(m: nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
+    """`relu(m(x))`, in one cuDNN call outside of training and tracing."""
+    if (
+        x.is_cuda
+        and x.dtype is m.weight.dtype
+        and not (torch.is_grad_enabled() and (x.requires_grad or m.weight.requires_grad))
+        and not (torch.compiler.is_compiling() or torch.jit.is_tracing())
+    ):
+        return torch.cudnn_convolution_relu(x, m.weight, m.bias, pair(m.stride), (0, 0), (1, 1), 1)
+    return F.relu(m._conv_forward(x, m.weight, m.bias))  # noqa: SLF001 - `nn.Conv2d.forward` before this override
+
+
+def join_relu(gm: fx.GraphModule) -> int:
+    """1x1 Conv2d -> relu  ==>  one cuDNN call, which also adds the bias (portable fp16: 2 to 20 % of a network).
+
+    Not for 3x3 convs, which cuDNN then runs 2 to 3 times slower. A conv changed here stays right in the model it was
+    traced from: a second relu changes nothing.
+    """
+    mods, uses, n = _mods(gm), module_uses(gm.graph), 0
+    for node in list(gm.graph.nodes):
+        m: Any = _module(mods, node)
+        if type(m) is not nn.Conv2d or m.kernel_size != (1, 1) or m.groups != 1:  # exact type: no other override
+            continue
+        last, act = _take_act(node, mods)
+        if act != conv_ops.RELU or uses[str(node.target)] != 1 or m.padding_mode != "zeros" or m.padding != (0, 0):
+            continue
+        override(m, _conv_relu)
+        last.replace_all_uses_with(node)
+        gm.graph.erase_node(last)
+        n += 1
+    if n:
+        recompile(gm)
     return n
 
 

@@ -57,6 +57,8 @@
     your own) use the CUDA kernels too, up to 2.3 times as fast as before. Their outputs are compared with float32 on
     test images first; a network that fails runs portable with a warning. Kernels have no backward: `mode="portable"`
     keeps gradients.
+- Portable mode runs 1x1 convolutions with a ReLU as one operation: ResNet-50 4 to 6 % faster, RegNetY-16GF 6 %,
+  ShuffleNet V2 15 %, SqueezeNet 13 %, with outputs as exact as before.
 - Loading in portable mode needs about half the GPU memory for SAM ViT-B, SAM-HQ ViT-B and ViT-L, CLIP ViT-L, SigLIP 2
   so400m and PE-Core L (CLIP ViT-L 1197 -> 614 MB).
 - `classification.load(name, weights=...)` takes fine-tuned weights with any number of classes (timm and torchvision

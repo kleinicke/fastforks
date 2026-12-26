@@ -975,3 +975,40 @@ def test_widen_groups(channels: int, groups: int, left: int) -> None:
     assert cnn.widen_groups(gm) == (left != groups)
     assert gm.get_submodule("0").groups == left
     torch.testing.assert_close(gm.double()(x), want)
+
+
+def test_join_relu_joins_only_its_own_pairs() -> None:
+    """1x1 convs whose only reader is a relu; the traced-from model and the training path keep their results."""
+
+    class Net(nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.a, self.b, self.c = (nn.Conv2d(8, 8, k, padding=k // 2) for k in (1, 3, 1))
+            self.d = nn.Conv2d(8, 8, 1)
+
+        def forward(self, x: torch.Tensor) -> torch.Tensor:
+            x = F.relu(self.b(torch.relu(self.a(x))))
+            y = self.c(x)  # read twice
+            return F.relu(y) + y + self.d(x).relu()
+
+    net, x = Net().eval(), torch.randn(2, 8, 9, 7)
+    want = net(x)
+    gm = fx.symbolic_trace(net)
+    assert cnn.join_relu(gm) == 2
+    assert torch.equal(gm(x), want)
+    assert torch.equal(net(x), want)
+    gm(x.requires_grad_()).sum().backward()
+    assert x.grad is not None
+
+
+@pytest.mark.gpu
+def test_join_relu_on_cuda_matches_two_calls() -> None:
+    conv = nn.Conv2d(40, 24, 1, stride=2).cuda().half().to(memory_format=torch.channels_last)
+    x = torch.randn(3, 40, 21, 18, device="cuda", dtype=torch.float16).to(memory_format=torch.channels_last)
+    gm = fx.symbolic_trace(nn.Sequential(conv, nn.ReLU()))
+    with torch.inference_mode():
+        want = F.relu(conv(x))
+        assert cnn.join_relu(gm) == 1
+        got = gm(x)
+    assert got.is_contiguous(memory_format=torch.channels_last)
+    torch.testing.assert_close(got, want, rtol=0, atol=0.01)
