@@ -179,7 +179,17 @@ def _shuffle_into(dest: torch.Tensor, y: torch.Tensor) -> None:
     """`dest` `[N, 2H, 2W, C]` (a channel slice) = `pixel_shuffle` of the phase-major `y` `[N, 4C, H, W]`, one copy."""
     _, c4, h, w = y.shape
     src = y.permute(0, 2, 3, 1).unflatten(3, (2, 2, c4 // 4)).permute(0, 1, 3, 2, 4, 5)  # [N, H, i, W, j, C]
-    dest.unflatten(1, (h, 2)).unflatten(3, (w, 2)).copy_(src)
+    dest = dest.unflatten(1, (h, 2)).unflatten(3, (w, 2))
+    if dest.dtype == torch.float16 and dest.is_cuda and c4 % 16 == 0 and dest.storage_offset() % 4 == 0:
+        dest, src = dest.view(torch.int64), src.view(torch.int64)  # four channels at a time: half the time
+    dest.copy_(src)
+
+
+def _upsample(up: torch.nn.Conv2d, net: torch.Tensor) -> torch.Tensor:
+    """`up(F.pad(net, (0, 1, 0, 1)))`; kernels: no padded copy, but padding on all sides and a row and column less."""
+    if type(up).forward is not cudnn_hacc.module_conv:
+        return up(F.pad(net, (0, 1, 0, 1)))
+    return cudnn_hacc.conv_half_acc(net, up.weight, up.bias, (1, 1), (1, 1))[..., 1:, 1:]
 
 
 class _Fusion(torch.nn.Module):
@@ -277,7 +287,7 @@ class _Fusion(torch.nn.Module):
             # Keeping the pyramids for another time would overlap them with the full 208-channel
             # input to the final merge.
             if shared and level < 2 and height * width >= _BAND_PIXELS:  # noqa: PLR2004 - the two finest levels
-                upsampled = up(F.pad(net, (0, 1, 0, 1)))
+                upsampled = _upsample(up, net)
                 del net
                 net = self._bands(index, (image, feat), (lflow, rflow), upsampled, pad, final=level == 0)
                 del upsampled, image, feat, flow, lflow, rflow
@@ -287,7 +297,7 @@ class _Fusion(torch.nn.Module):
             fixed = 2 * channels + up.out_channels // 4
             out = _level_input((image, feat), (lflow, rflow), fixed, pad, 0, height)
             del image, feat, flow, lflow, rflow
-            upsampled = up(F.pad(net, (0, 1, 0, 1)))
+            upsampled = _upsample(up, net)
             _shuffle_into(out[:, 2 * channels : fixed].permute(0, 2, 3, 1), upsampled)
             del upsampled
             net = _leaky(self.merge[index], out)
@@ -429,27 +439,30 @@ _WARP_TILE_BYTES = 128 << 20  # fixed: target bytes for one pair of warped featu
 
 
 def _predict_rows(head: _Head, f: torch.Tensor, flow: torch.Tensor) -> torch.Tensor:
-    """Predict from bounded row bands, including the convolutions' receptive fields at the seams."""
+    """Predict from bounded row bands, including the convolutions' receptive fields at the seams.
+
+    One image at a time: a band of one is packed, so the first conv reads it in place.
+    """
     batch2, channels, height, width = f.shape
-    batch = batch2 // 2
-    rows = max(1, _WARP_TILE_BYTES // (batch2 * width * channels * f.element_size()))
-    if rows >= height:
+    rows = max(1, _WARP_TILE_BYTES // (width * channels * f.element_size()))
+    if rows >= batch2 * height:
         return _predict(head, f, f, _warper(flow, f.dtype, other=True, fused=True))
     halo = head.own.kernel_size[0] // 2 + sum(
         part.kernel_size[0] // 2 for part in head.rest.modules() if isinstance(part, torch.nn.Conv2d)
     )
     result = f.new_empty((batch2, 2, height, width), dtype=torch.float32)
-    for start in range(0, height, rows):
-        end = min(height, start + rows)
-        lo, hi = max(0, start - halo), min(height, end + halo)
-        warped = torch.empty(
-            (batch2, channels, hi - lo, width), device=f.device, dtype=f.dtype, memory_format=torch.channels_last
-        )
-        ema_warp.write_rows(f[batch:], flow[:batch], warped[:batch], lo)
-        ema_warp.write_rows(f[:batch], flow[batch:], warped[batch:], lo)
-        val = _predict(head, f[..., lo:hi, :], warped, None)
-        result[..., start:end, :].copy_(val[..., start - lo : end - lo, :])
-        del val, warped
+    for n in range(batch2):
+        own, other = f[n : n + 1], (n + batch2 // 2) % batch2
+        for start in range(0, height, rows):
+            end = min(height, start + rows)
+            lo, hi = max(0, start - halo), min(height, end + halo)
+            warped = torch.empty(
+                (1, channels, hi - lo, width), device=f.device, dtype=f.dtype, memory_format=torch.channels_last
+            )
+            ema_warp.write_rows(f[other : other + 1], flow[n : n + 1], warped, lo)
+            val = _predict(head, own[..., lo:hi, :], warped, None)
+            result[n, :, start:end].copy_(val[0, :, start - lo : end - lo])
+            del val, warped
     return result
 
 
