@@ -84,6 +84,26 @@ def test_fused_group_upsample_preserves_frame_skips(objects: int) -> None:
     assert torch.equal(actual, expected)
 
 
+@pytest.mark.gpu
+@pytest.mark.parametrize("objects", [1, 3])
+@torch.inference_mode()
+def test_shortcut_on_the_small_map_matches_the_block(objects: int) -> None:
+    """`down(up(x) + proj(f)) = up(down(x)) + (down proj)(f)`: the block with the composed shortcut, against float32."""
+    if not torch.cuda.is_available():
+        pytest.skip("no CUDA device")
+    torch.manual_seed(9)
+    b, c, h, w = 2, 64, 24, 40
+    block, proj = MaskUpsampleBlock(c, 16).eval().cuda(), torch.nn.Conv2d(3, c, 1).cuda()
+    short = mat._shortcut(block, proj)
+    low = torch.randn(b, objects, c, h, w, device="cuda")
+    features = torch.randn(b, 3, 2 * h, 2 * w, device="cuda")
+    want = block(low, proj(features))
+    skip = tuple(m.half()(features.half()).contiguous(memory_format=torch.channels_last) for m in (proj, short))
+    got = _upsample_block(block.half(), low.half(), skip)
+    assert got.shape == want.shape
+    torch.testing.assert_close(got.float(), want, rtol=0, atol=2e-2)
+
+
 DECODE_CASES = (
     {},
     {"seg_pass": True},
