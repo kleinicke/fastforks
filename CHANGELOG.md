@@ -280,6 +280,7 @@
   bias is no longer copied at each call.
 - Video tracking with SAM 2, SAM 3 and EdgeTAM in kernels mode is faster: sam2.1-hiera-tiny 16.0 instead of 21.1 ms a frame (8 objects
   69 instead of 114), EdgeTAM 8.9 instead of 13.9 (reserves 80 to 160 MB more), SAM 3 with 4 objects 125 instead of 151.
+- AllTracker (5 to 7 %), CoTracker3 (8 to 9 %) and GeoCalib (9 %) are faster in kernels mode; AllTracker needs 48 MB less.
 - Marigold V2 in kernels mode computes its products in float16 instead of bfloat16: 2.68 instead of 3.70 s for a 994x1482 image at the
   same memory, and nearer to float32.
 - `result.render(image)` draws the meshes of GNM Head, SAM 3D Body and GEM-X over the photo.

@@ -100,7 +100,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/cvg/GeoCalib/blob/1dedb29f94fc11b896c5f572005978aeebccd67f/LICENSE ; https://github.com/cvg/GeoCalib/blob/1dedb29f94fc11b896c5f572005978aeebccd67f/README.md
 - Training data: OpenPano (perspective crops of public 360-degree panoramas: PolyHaven, HDRMaps, AmbientCG, BlenderKit) (Trained on OpenPano (README, paper Sec. 4): perspective crops of ~2.8k public 360-degree panoramas (PolyHaven, HDRMaps, AmbientCG, BlenderKit). Only the weights licence (CC-BY-4.0) counts for the commercial flag.)
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `cudnn_hacc`, `fvm_conv`, `dw_conv`, `pinhole_fit`, `torch_resize`
+- Kernel libraries: `cudnn_hacc`, `cv_resample`, `fvm_conv`, `dw_conv`, `pinhole_fit`, `torch_resize`
 - Variants: `geocalib-pinhole`
 - Public ONNX / TensorRT export is unavailable for `geocalib-pinhole` (dynamic optimizer convergence and unsupported ONNX Cholesky decomposition).
 - Outputs: intrinsics, gravity, roll, pitch, vfov, roll_uncertainty (in `extras`), pitch_uncertainty (in `extras`), vfov_uncertainty (in `extras`)
