@@ -302,7 +302,10 @@ def _encoding(self: LoFTR, f: torch.Tensor) -> torch.Tensor:
 def _prepare_transformers(net: LoFTR) -> None:
     for layer in net.loftr_coarse.layers:
         layer = cast("LoFTREncoderLayer", layer)
-        layer.__dict__["_qkv"] = torch.cat([p.weight.detach() for p in (layer.q_proj, layer.k_proj, layer.v_proj)])
+        projections = layer.q_proj, layer.k_proj, layer.v_proj
+        layer.__dict__["_qkv"] = packed = torch.cat([p.weight.detach() for p in projections])
+        for p, w in zip(projections, packed.chunk(3), strict=True):
+            p.weight.data = w
         override(layer, _coarse_layer)
     override(net, _encoding, "encoding")
     # The matches `border_rm` cells off the border keep their fine windows on the map.

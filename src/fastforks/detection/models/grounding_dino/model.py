@@ -32,7 +32,7 @@ from fastforks._core.mlx_cast import to_float32
 from fastforks._core.patch import base_type, override
 from fastforks._core.preprocess import resize_levels
 from fastforks._core.runner import host
-from fastforks._core.upload import device_tensor, retain_for_cuda_graph
+from fastforks._core.upload import device_tensor
 from fastforks._optimize.conv_ops import conv_fused, linear
 from fastforks.detection._attention import deformable_sample
 from fastforks.detection._runner import Forward, Runner
@@ -602,7 +602,6 @@ class Kernels(Portable):
                     override(mod, _deformable_layer_kernels)
         frame_attn.load(ctx.device)
         self.net.model.input_proj_vision.to(memory_format=torch.channels_last)
-        self._encodings: tuple[tuple[tuple[int, int], ...], torch.Tensor] | None = None
 
     def _visual_features(self, x: torch.Tensor) -> _Vision:
         m, b = self.net.model, x.shape[0]
@@ -618,22 +617,18 @@ class Kernels(Portable):
         start = torch.cat((sh.new_zeros((1,)), sh.prod(1).cumsum(0)[:-1]))
         ratios = torch.ones((b, len(shapes), 2), dtype=src.dtype, device=x.device)
         valid = torch.ones(src.shape[:2], dtype=torch.bool, device=x.device)
-        return src, valid, self._positions(tuple(shapes), x).expand(b, -1, -1), shapes, sh, start, ratios
+        return src, valid, self._positions(shapes, x).expand(b, -1, -1), shapes, sh, start, ratios
 
-    def _positions(self, shapes: tuple[tuple[int, int], ...], x: torch.Tensor) -> torch.Tensor:
-        """The position encodings of the levels' tokens, kept for the last sizes."""
-        if self._encodings is None or self._encodings[0] != shapes:
-            m, parts = self.net.model, []
-            for i, shape in enumerate(shapes):
-                valid = torch.ones((1, *shape), dtype=torch.bool, device=x.device)
-                p = m.backbone.position_embedding(valid[:, None], valid).to(self.dt)
-                parts.append(p.flatten(2).transpose(1, 2) + m.level_embed[i])
-            pos = torch.cat(parts, 1)
-            if x.is_cuda and torch.cuda.is_current_stream_capturing():
-                return pos  # the graph's own
-            self._encodings = shapes, pos
-        retain_for_cuda_graph(self._encodings[1])
-        return self._encodings[1]
+    def _positions(self, shapes: list[tuple[int, int]], x: torch.Tensor) -> torch.Tensor:
+        """The sine encodings of the levels' tokens, from one column and one row of each: half the channels each."""
+        m, d = self.net.model, self.net.config.d_model // 2
+        out = x.new_empty((sum(h * w for h, w in shapes), 2 * d), dtype=self.dt)
+        for part, (h, w), level in zip(out.split([h * w for h, w in shapes]), shapes, m.level_embed, strict=True):
+            valid = torch.ones((1, h, w), dtype=torch.bool, device=x.device)
+            column, row = (m.backbone.position_embedding(x, v)[0].to(self.dt) for v in (valid[:, :, :1], valid[:, :1]))
+            part[:, :d].view(h, w, d).copy_(column[:d].permute(1, 2, 0) + level[:d])
+            part[:, d:].view(h, w, d).copy_(row[d:].permute(1, 2, 0) + level[d:])
+        return out
 
     def _best_token(self, obj: torch.Tensor, text: torch.Tensor, valid: torch.Tensor) -> torch.Tensor:  # noqa: ARG002
         return torch.bmm(obj, text.mT).amax(-1)  # every token is valid, and the learned bias changes no order

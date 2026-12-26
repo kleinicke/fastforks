@@ -149,9 +149,10 @@ def fusion(  # noqa: PLR0913, PLR0917 - the image tokens, the text side's factor
     pt = torch.empty_like(s)
     rows = heads * nv
     lib.launch("fusion_probs", ((rows + 7) // 8, 1, 1), (256, 1, 1), s, pt, lse, tmask, vmask, nv, ntp, heads, rows)
+    text = torch.stack([torch.mm(p.mT, x) for p in pt])[:, :nt]  # cuBLAS: a sum over every image token in float32
+    del pt
     values = values.mT.contiguous()
     image = lin(s[0], values[0], value_bias, res=x)
     for p, w in zip(s[1:], values[1:], strict=True):
         image = lin(p, w, res=image)
-    text = torch.stack([torch.mm(p.mT, x) for p in pt])[:, :nt]  # cuBLAS: a sum over every image token in float32
     return image[None], text[None]
