@@ -52,14 +52,16 @@ def _axes(  # noqa: PLR0913 - the axes of some crops
         rows.append((start * shrink, side * shrink / size, 1 / shrink, count, low, high, *_ends(windows[-1])))
     first, step, cell, count, low, high, begin, end = torch.tensor(rows, device=device).T[..., None, None]
     x = torch.arange(size, device=device)[:, None] * step + first
-    pixels = torch.arange(max(w.stop - w.start for w in windows), device=device) + begin
+    taps = torch.arange(math.ceil(max(row[2] for row in rows)) + 1, device=device)  # source pixels under one shrunk one
     x0 = x.floor()
-    out = x.new_zeros(len(rows), size, pixels.shape[-1])
+    out = x.new_zeros(len(rows), size, max(w.stop - w.start for w in windows))
     for at, weight in ((x0, 1 - (x - x0)), (x0 + 1, x - x0)):
         left = at.clamp(low, high) * cell
+        pixels = left.floor() + taps
         width = (torch.minimum(pixels + 1, left + cell) - torch.maximum(pixels, left)).clamp_(min=0) * (pixels < end)
         width /= width.sum(-1, keepdim=True)
-        out += width * (weight if replicate else weight * ((at >= 0) & (at < count)))
+        width *= weight if replicate else weight * ((at >= 0) & (at < count))
+        out.scatter_add_(-1, (pixels - begin).long().clamp_(0, out.shape[-1] - 1), width)
     return windows, out
 
 
