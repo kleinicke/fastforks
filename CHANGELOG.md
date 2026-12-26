@@ -112,6 +112,7 @@
 - YOLOX, RTMDet and R-CNN no longer import torchvision on CUDA: the first call of a new process is about a second faster.
 - TripoSR decodes its 256^3 density grid 17 % faster on GeForce cards (a call 78 -> 74 ms on an RTX 5060 Ti) at the same distance from the float32 mesh.
 - LoopMap and Pi3X have a `kernels` mode: 2.1 and 2.4 times as fast as `portable` at 8 views of 512x640, with 26 and 36 % less memory; it is the default on CUDA cards with the kernels.
+- SwinIR, HAT, DRCT and Swin2SR in `kernels` mode no longer keep the weights of each block's first MLP layer twice (12 MB less for `swinir-l-x4-real`).
 - LoopMap in `kernels` mode samples its global attention in scenes of more than about 80 views, as its authors' newer
   code does: 185 views of 336x512 with four passes take 26 instead of 78 s on an RTX 5060 Ti, with equally accurate poses.
 - RF-DETR (detection, segmentation, keypoints) no longer needs transformers or torchvision, and loads in 0.3 to 0.6 s

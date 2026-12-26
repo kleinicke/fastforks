@@ -5,8 +5,9 @@
 
 [tolerance]
 cpu_atol = 0.002
-gpu_mean = 0.02
-gpu_p99 = 0.25
+# gpu_mean, gpu_p99: twice the largest error of portable and kernels on an RTX 5060 Ti (2026-12-26)
+gpu_mean = 0.0061
+gpu_p99 = 0.02
 
 [refs."docling-figure-classifier-v2.5@1"]
 sha256 = "31c4cd4a955ed4fa13dfad86268ec5a8cdd087d0993b2826d1657b9b55eee85d"

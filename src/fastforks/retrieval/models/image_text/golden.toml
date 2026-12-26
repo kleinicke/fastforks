@@ -5,8 +5,9 @@
 
 [tolerance]
 cpu_atol = 0.002
-gpu_mean = 0.02
-gpu_p99 = 0.25
+# gpu_mean, gpu_p99: twice the largest error of portable and kernels on an RTX 5060 Ti (2026-12-26)
+gpu_mean = 0.0019
+gpu_p99 = 0.0079
 gpu_extra = [["text", 0.02, 0.25]]
 
 [refs."bioclip-2-text@1"]

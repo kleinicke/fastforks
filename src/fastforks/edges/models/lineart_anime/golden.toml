@@ -5,8 +5,9 @@
 
 [tolerance]
 cpu_atol = 0.002
-gpu_mean = 0.02
-gpu_p99 = 0.25
+# gpu_mean, gpu_p99: twice the largest error of portable and kernels on an RTX 5060 Ti (2026-12-26)
+gpu_mean = 0.00016
+gpu_p99 = 0.0013
 
 [refs."lineart-anime@1"]
 sha256 = "3411a927d8b27285d350da1ef6697f553abcc62a142f4d122ac8cdf54e221ead"

@@ -6,8 +6,9 @@
 [tolerance]
 cpu_atol = 0.002
 cpu_outliers = 0.0001  # float noise at the uint8 truncation / speck-size thresholds flips a few line-art pixels (5 of 240 000)
-gpu_mean = 0.02
-gpu_p99 = 0.25
+# gpu_mean, gpu_p99: twice the largest error of portable and kernels on an RTX 5060 Ti (2026-12-26)
+gpu_mean = 0.00017
+gpu_p99 = 0.001
 
 [refs."anyline@1"]
 sha256 = "f9bd400c7a3c23ff203cc80f91fdf84dcd10c63610aed499e55a72e04ca34787"
