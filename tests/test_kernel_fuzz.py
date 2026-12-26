@@ -918,7 +918,7 @@ def test_maskformer_swin_layer(dev, seed, record_property):
         wrap.half()
         with torch.inference_mode():
             plain = layer(x.half(), (h, w))[0]
-            maskformer.MaskFormer.use_kernel_libs(types.SimpleNamespace(model=wrap), libs, dev)
+            maskformer.MaskFormer.use_kernel_libs(types.SimpleNamespace(model=wrap, _run=None), libs, dev)
             got = layer(x.half(), (h, w))[0]
         info = {"window": ws, "shift": shift, "shape": [h, w, heads], "libs": libs}
         _cmp(record_property, "maskformer_swin_plain", plain, ref, 1e-2, **info)
