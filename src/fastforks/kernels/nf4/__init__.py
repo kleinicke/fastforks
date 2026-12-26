@@ -4,7 +4,8 @@
 instead of the portable unpack / gather / multiply / cast chain, so a 20B-parameter NF4 transformer streams its
 weights at memory speed. The LoRA epilogues (`lora_*`) sum the bf16 GEMM output and the bf16 LoRA term in fp32 and
 consume the sum in the same pass (fp32 out, bf16 out, tanh-GELU to bf16, gate + residual in place); `mod_bf16` is the
-block's modulation (`x * scale + shift` to bf16). All are bit-equal to the PyTorch chains they replace. Used by
+block's modulation (`x * scale + shift` to bf16). All are bit-equal to the PyTorch chains they replace. The `*_half`
+kernels are the same steps on fp16 tensors that hold a multiple of the value. Used by
 `fastforks.depth.models.marigold_v2` (kernels mode).
 """
 
@@ -27,18 +28,27 @@ SIGNATURES = {
     "nf4_mod_bf16": "ppppll",
     "nf4_rms_rope_bf16": "pppppliil",
     "nf4_lora_rms_rope128": "ppppplil",
+    "nf4_dequant_half": "ppppl",
+    "nf4_mod_half": "ppppfll",
+    "nf4_gelu_half": "pffl",
+    "nf4_gate_res_half": "pppfll",
+    "nf4_rms_rope128_half": "ppppflil",
 }
 _WORD = 8  # bytes per 64-bit word (16 codes)
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 
 
 def dequant(q: torch.Tensor, absmax: torch.Tensor, code: torch.Tensor, out: torch.Tensor) -> torch.Tensor:
-    """Fill `out` (bf16, `2 * q.numel()` elements) from `q` (uint8 packed codes), `absmax` (bf16, per 64), `code`.
+    """Fill `out` (bf16 or fp16, `2 * q.numel()`) from `q` (uint8 packed codes), `absmax` (bf16, per 64), `code`.
 
     All on one CUDA device; `q` contiguous with a size divisible by 8, `code` fp32 `[16]`.
     """
-    n = q.numel() // _WORD
     lib = load(q.device)
+    if out.dtype == torch.float16:
+        n = q.numel() // 4
+        lib.launch("nf4_dequant_half", *kernels.linear(n), q, absmax, code, out, n)
+        return out
+    n = q.numel() // _WORD
     lib.launch("nf4_dequant", *kernels.linear(n), q, absmax, code, out, n)
     return out
 
@@ -56,6 +66,63 @@ def _vec(v: torch.Tensor, x: torch.Tensor) -> torch.Tensor:
         msg = "per-column vectors must be contiguous bf16 as long as the last dim"
         raise ValueError(msg)
     return v
+
+
+def mod_half(x: torch.Tensor, scale: torch.Tensor, shift: torch.Tensor, s: float) -> torch.Tensor:
+    """`((x * scale + shift) * s).half()` (`x` fp32, `scale` / `shift` bf16 over the last dim)."""
+    n8 = _n8(x)
+    out = torch.empty_like(x, dtype=torch.float16)
+    _run("nf4_mod_half", n8, x, _vec(scale, x), _vec(shift, x), out, s, n8, x.shape[-1] // 8)
+    return out
+
+
+def gelu_half_(y: torch.Tensor, s: float) -> torch.Tensor:
+    """`y = s * F.gelu(y / s, approximate="tanh")` in place (fp16)."""
+    n8 = _n8(y)
+    _run("nf4_gelu_half", n8, y, s, 1 / s, n8)
+    return y
+
+
+def gate_res_half(y: torch.Tensor, gate: torch.Tensor, res: torch.Tensor, s: float) -> torch.Tensor:
+    """`res += y / s * gate` in place (`y` fp16, `res` fp32, `gate` bf16 over the last dim)."""
+    n8 = _n8(y, res)
+    _run("nf4_gate_res_half", n8, y, _vec(gate, y), res, 1 / s, n8, y.shape[-1] // 8)
+    return res
+
+
+def rms_rope128_half(  # noqa: PLR0913 - one stream's projection, weights, frequencies and position
+    y: torch.Tensor, weight: torch.Tensor, frequencies: torch.Tensor, out: torch.Tensor, s: float, *, offset: int
+) -> torch.Tensor:
+    """`lora_rms_rope128` of `y / s` (fp16 `[1, T, H * 128]`) without a LoRA term, to fp16 `out`."""
+    tokens, heads = y.shape[1], out.shape[2]
+    if (
+        y.shape != (1, tokens, heads * 128)
+        or out.shape != (1, frequencies.shape[0], heads, 128)
+        or not y.dtype == out.dtype == torch.float16
+        or weight.shape != (128,)
+        or weight.dtype != torch.float32
+        or frequencies.shape[1:] != (1, 64)
+        or frequencies.dtype != torch.complex64
+        or not 0 <= offset <= out.shape[1] - tokens
+        or any(t.device != y.device or not t.is_contiguous() for t in (y, weight, frequencies, out))
+    ):
+        msg = "Expected contiguous fp16 projections, FP32 weights and complex64 frequencies on one CUDA device"
+        raise ValueError(msg)
+    rows = tokens * heads
+    if rows:
+        _run(
+            "nf4_rms_rope128_half",
+            rows * 32,
+            y,
+            weight,
+            torch.view_as_real(frequencies),
+            out,
+            1 / s,
+            rows,
+            heads,
+            offset,
+        )
+    return out
 
 
 def _run(name: str, n8: int, x: torch.Tensor, *args: torch.Tensor | float | None) -> None:

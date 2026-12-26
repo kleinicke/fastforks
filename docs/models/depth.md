@@ -846,7 +846,7 @@ Warm inference time and peak reserved GPU memory for the same input with both se
 - Training data: Qwen-Image-Edit-2509 (Alibaba, Apache-2.0) fine-tuned (LoRA + VAE decoder) on synthetic depth data per the Marigold V2 paper (arXiv 2609.08084); the training data terms are not checked
 - Licence note: The converted weight file (NF4 transformer, LoRA, folded constants, 2-D VAE) is hosted by fastforks under the originals' Apache-2.0 licence; NOTICE keeps both attributions and lists the changes.
 - Options: `seed` = 2026, `long_side` = 0 (>= 0; 0 = the input size), `exact_mask` = False, `stream` = True
-- Kernel libraries: `nf4`
+- Kernel libraries: `nf4`, `vit_gemm`, `flash_hacc`
 - Variants: `marigold-v2-depth`
 - Public ONNX / TensorRT export is unavailable for `marigold-v2-depth` (the NF4 transformer expands its weights per call; no ONNX path yet).
 - Outputs: depth; kind: `affine_invariant_log`

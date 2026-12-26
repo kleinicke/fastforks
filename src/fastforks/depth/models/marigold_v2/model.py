@@ -15,6 +15,7 @@ on, off with `stream=False`.
 
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING, cast
 
 import torch
@@ -23,7 +24,7 @@ import torch.nn.functional as F
 from fastforks._core.model import eager_in_compile
 from fastforks._core.runner import host
 from fastforks.depth._runner import Forward, Runner
-from fastforks.kernels import nf4
+from fastforks.kernels import nf4, vit_gemm
 from fastforks.shared.host_blocks import image_groups, interleave
 
 from .net import BF, PATCH, Block, Net
@@ -83,6 +84,9 @@ def infer(
     return finish(predict(x, z), image.shape[-2:])
 
 
+_log = logging.getLogger(__name__)
+
+
 def _announce(ctx: Context) -> None:
     if ctx.params.stream and ctx.device.type == "cuda":
         print(f"{ctx.variant.ref}: stream=True, transformer blocks are uploaded per block from pinned host memory")  # noqa: T201
@@ -135,7 +139,7 @@ class _Expanded(NF4Linear):
         torch.nn.Module.__init__(self)
         self.fused = layer.fused
         self.bias, self.lora_a, self.lora_b = layer.bias, layer.lora_a, layer.lora_b
-        self.matrix = layer.weight()
+        self.fp16, self.matrix = layer.fp16, layer.weight()
 
     def weight(self) -> torch.Tensor:
         """All images use the same expansion before advancing to the next layer."""
@@ -154,7 +158,7 @@ def _group_block(block: Block, states: list[_State], freq: torch.Tensor) -> None
     xt = [block._mod(x, tm[0]) for x in txt]  # noqa: SLF001
 
     def qk(tp: NF4Linear, ip: NF4Linear, tw: torch.Tensor, iw: torch.Tensor) -> list[torch.Tensor]:
-        dest = [torch.empty(1, total, HEADS, HEAD_DIM, dtype=BF, device=x.device) for x in xi]
+        dest = [torch.empty(1, total, HEADS, HEAD_DIM, dtype=x.dtype, device=x.device) for x in xi]
         for inputs, layer, norm, offset in ((xt, tp, tw, 0), (xi, ip, iw, n_txt)):
             proj = _Expanded(layer)
             for x, out in zip(inputs, dest, strict=True):
@@ -231,7 +235,7 @@ def _independent(net: Net, images: torch.Tensor, params: Params, noise: Noise) -
         blocks = cast("Iterable[Block]", dit.blocks)
     else:
         blocks = (
-            Block(t, i, last=i == dit.n - 1, fused=dit.fused, exact_mask=dit.exact_mask)
+            Block(t, i, last=i == dit.n - 1, fused=dit.fused, exact_mask=dit.exact_mask, fp16=dit.fp16)
             for i, t in enumerate(dit.host.run(images.device))
         )
     return torch.cat(
@@ -247,7 +251,7 @@ def _independent(net: Net, images: torch.Tensor, params: Params, noise: Noise) -
 
 
 class Kernels(Runner):
-    """Portable with the NF4 expansion as one fused kernel (`nf4`): one read of the packed bytes, one bf16 write."""
+    """Portable with fused kernels (`nf4`) for the NF4 expansion and the epilogues, products in fp16 (`NF4Linear`)."""
 
     replays = False  # no CUDA graphs
     batch = None
@@ -258,15 +262,23 @@ class Kernels(Runner):
         super().__init__(ctx)
         _announce(ctx)
         nf4.load(ctx.device)
-        NF4Linear.dequant, NF4Linear.epi = _dequant, nf4
+        NF4Linear.dequant, NF4Linear.epi, NF4Linear.gemm = _dequant, nf4, vit_gemm.load(ctx.device).gemm
         self.net = build_net(ctx, stream=ctx.params.stream, fused=True, exact_mask=ctx.params.exact_mask)
         self.noise = Noise(ctx.params.seed)
 
     def __call__(self, image: torch.Tensor, intrinsics: torch.Tensor | None) -> dict[str, torch.Tensor]:  # noqa: ARG002 - unused
         """Affine-invariant log depth of independent images."""
+        depth, dit = self._depth(image), self.net.dit
+        if dit.fp16 and not torch.isfinite(depth).all():
+            _log.warning("%s: a value above the float16 range; bfloat16 from here on", self.ctx.variant.ref)
+            dit.use_fp16(fp16=False)
+            depth = self._depth(image)
+        return {"depth": depth}
+
+    def _depth(self, image: torch.Tensor) -> torch.Tensor:
         params = self.ctx.params
         if image.shape[0] == 1:
-            return {"depth": infer(self.net, image, params, self.noise)}
+            return infer(self.net, image, params, self.noise)
         # Bound token states by the actual VAE input, including long_side upscaling or downscaling.
         h, w = network_size(*image.shape[-2:], params.long_side)
         groups = image_groups(image, pixels=h * w)
@@ -274,16 +286,18 @@ class Kernels(Runner):
             _independent(self.net, x, params, self.noise) if x.shape[0] > 1 else infer(self.net, x, params, self.noise)
             for x in groups
         ]
-        return {"depth": outputs[0] if len(outputs) == 1 else torch.cat(outputs)}
+        return outputs[0] if len(outputs) == 1 else torch.cat(outputs)
 
 
 def _dequant(lin: NF4Linear) -> torch.Tensor:
     q, absmax, bias = (cast("torch.Tensor", t) for t in (lin.q, lin.absmax, lin.bias))  # registered buffers
     # A linear consumes the expansion on the current stream. PyTorch's allocator
     # reuses the storage after the GEMM and isolates concurrent inference streams.
-    out = torch.empty(q.numel() * 2, dtype=torch.bfloat16, device=q.device)
-    nf4.dequant(q, absmax, cast("torch.Tensor", NF4Linear.code), out)
-    return out.view(bias.numel(), -1)
+    out = torch.empty(q.numel() * 2, dtype=torch.half if lin.fp16 else BF, device=q.device)
+    out = nf4.dequant(q, absmax, cast("torch.Tensor", NF4Linear.code), out).view(bias.numel(), -1)
+    if lin.fp16 and lin.lora_a is not None:
+        out.addmm_(cast("torch.Tensor", lin.lora_b).half(), cast("torch.Tensor", lin.lora_a).half())
+    return out
 
 
 RUNNERS = {"portable": Portable, "kernels": Kernels}

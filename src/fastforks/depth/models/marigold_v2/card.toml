@@ -52,8 +52,8 @@ cuda_dtype = "bfloat16"  # as upstream under autocast: bf16 GEMMs and attention,
 mlx_dtypes = ["bfloat16"]  # MLX port (net/mlx_net.py): NF4 kept packed, blocks streamed from the file by default
 
 [modes.kernels]
-dtype = "bfloat16"
-kernels = ["nf4"]
+dtype = "bfloat16"  # as upstream; the products and the attention of the transformer blocks in scaled float16 (`net/nf4.py`), unless `exact_mask`
+kernels = ["nf4", "vit_gemm", "flash_hacc"]
 
 [[papers]]
 title = "Marigold V2: Revisiting Diffusion Transformers for Monocular Depth Estimation"

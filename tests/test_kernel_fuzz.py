@@ -1331,6 +1331,40 @@ def test_nf4_fused_projection_rope(dev, tokens, with_lora):
     torch.testing.assert_close(actual, expected, atol=0, rtol=0)
 
 
+@pytest.mark.parametrize("tokens", [1, 77, 6000])
+def test_nf4_half(dev, tokens):
+    """The fp16 forms (tensors times 2^-12) against fp32, with values far above the fp16 range."""
+    from fastforks.kernels import nf4  # noqa: PLC0415 - CUDA kernel only
+
+    g, s, bf, half = torch.Generator(device=dev).manual_seed(tokens), 2.0**-12, torch.bfloat16, torch.float16
+    n, shape = 24 * 128, (1, tokens, 24 * 128)
+    x = torch.randn(shape, device=dev, generator=g)
+    scale, shift, gate = (torch.randn(n, device=dev, generator=g).to(bf) for _ in range(3))
+    want = (x * scale + shift) * s
+    torch.testing.assert_close(nf4.mod_half(x, scale, shift, s).float(), want, rtol=1e-3, atol=1e-7)
+    for mag in (1.0, 3e6):
+        y = (x * mag * s).half()
+        true = y.float() / s
+        want = F.gelu(true, approximate="tanh") * s
+        torch.testing.assert_close(nf4.gelu_half_(y.clone(), s).float(), want, rtol=1e-3, atol=1e-7)
+        res = nf4.gate_res_half(y, gate, x.clone(), s)
+        torch.testing.assert_close(res, x + true * gate, rtol=1e-5, atol=1e-5 * mag)
+        w = torch.rand(128, device=dev, generator=g).add_(0.5)
+        angle = torch.rand(tokens + 5, 1, 64, device=dev, generator=g).mul_(10)
+        f, out = torch.polar(torch.ones_like(angle), angle), torch.zeros(1, tokens + 5, 24, 128, dtype=half, device=dev)
+        nf4.rms_rope128_half(y, w, f, out, s, offset=5)
+        v = true.view(1, tokens, 24, 128)
+        v = v * torch.rsqrt(v.pow(2).mean(-1, keepdim=True) + 1e-6) * w
+        ref = torch.view_as_real(torch.view_as_complex(v.reshape(1, tokens, 24, 64, 2)) * f[5:]).flatten(3)
+        torch.testing.assert_close(out[:, 5:].float(), ref, rtol=1e-3, atol=1e-5)
+        assert not out[:, :5].any()
+    q = torch.randint(0, 256, (tokens * 32,), dtype=torch.uint8, device=dev, generator=g)
+    absmax, code = torch.rand(tokens, device=dev, generator=g).to(bf), torch.randn(16, device=dev, generator=g)
+    index = torch.stack([q >> 4, q & 15], 1).view(tokens, 64).long()
+    got = nf4.dequant(q, absmax, code, torch.empty(tokens * 64, dtype=half, device=dev))
+    assert torch.equal(got.view(tokens, 64), (code[index] * absmax.float()[:, None]).half())
+
+
 # --- cuDNN fp16-accumulate convs (cudnn_hacc) ------------------------------------------------------------------------
 
 
