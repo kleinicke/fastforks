@@ -543,6 +543,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, portable bfloat16 and ke
 
 ### Limitations
 
+- Fewer `iters` cost accuracy: 24 saves 10 % of the time and raises the bad pixels on ETH3D from 2.4 to 3.1 %, 16 saves 20 % and gives 4.7 %.
 - Only the ViT-L SceneFlow checkpoint is included (ViT-S / ViT-B and the Middlebury / ETH3D / KITTI fine-tunes are not).
 - Portable is faster than the original code but allocates more memory (about 1.25x at 994x1482); kernels is several times faster and needs a fraction of the memory.
 
@@ -1362,6 +1363,8 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 ### Limitations
 
+- `monster-plusplus-mix-all` is as fast and more accurate: 3.8 instead of 7.9 % bad pixels on Middlebury-H.
+- Fewer `iters` cost accuracy: 16 takes 391 instead of 482 ms on Middlebury-H and raises the bad pixels of `monster-mix-all` from 7.9 to 8.2 %; 8 takes 344 ms and gives 9.8 %.
 - ONNX Runtime differs from PyTorch at a few pixels: monster-mix-all differs at 7 of 12288 pixels by up to 0.3 px on the test pair.
 
 </details>
@@ -1413,6 +1416,10 @@ CPU, float32: max |diff| <= 0.2 vs the original. GPU, float16 (the default), por
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
 | `monster-plusplus-mix-all` | 0.0227 / 0.09043 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@50046bb38a2b:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@33b2bf34afce:sm_120`, `gru_conv@f541343d0ec0:sm_120`, `igev@bbdce20417ff:sm_120`, `igevpp@97ff21a6630a:sm_120`, `stereo_ops@8be097134df4:sm_120`, `stereo_warp@3be50d6750b0:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+
+### Limitations
+
+- Fewer `iters` cost accuracy: 16 takes 397 instead of 489 ms on Middlebury-H and raises the bad pixels from 3.8 to 4.2 %; 8 takes 350 ms and gives 5.6 %.
 
 </details>
 

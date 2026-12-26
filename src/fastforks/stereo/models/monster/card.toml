@@ -5,6 +5,8 @@ tier = "stable"
 outputs = ["disparity"]
 uses = ["bn_fold", "cnn_kernels", "cuda_graphs", "depth_anything_v2", "mlx_monster", "mlx_port", "mlx_wrap", "monster_fit"]  # fastforks.shared modules this family imports
 limitations = [
+  "`monster-plusplus-mix-all` is as fast and more accurate: 3.8 instead of 7.9 % bad pixels on Middlebury-H.",
+  "Fewer `iters` cost accuracy: 16 takes 391 instead of 482 ms on Middlebury-H and raises the bad pixels of `monster-mix-all` from 7.9 to 8.2 %; 8 takes 344 ms and gives 9.8 %.",
   "ONNX Runtime differs from PyTorch at a few pixels: monster-mix-all differs at 7 of 12288 pixels by up to 0.3 px on the test pair.",
 ]
 

@@ -271,7 +271,7 @@ Commercial use: yes.
 
 ### Measured
 
-Top-down on the same every-tenth-image subset for all modes, ground-truth person boxes, no flip test; people ranked by the mean of their first 17 keypoint scores; pycocotools OKS AP on COCO body joints. Top-down on the ground-truth person boxes (non-crowd, at least one labelled keypoint), no flip test; people ranked by the mean of their 17 keypoint scores (not mmpose's rescoring and OKS-NMS), so not the papers' AP; pycocotools OKS AP; whole-body models scored on their 17 body keypoints. One prediction per annotated hand box. PCK is the mean across landmarks of the fraction within 20% of the longer box side. EPE is the mean pixel distance across annotated landmarks. Flip testing is disabled. One prediction per annotated face box with flip testing disabled. Mean visible-landmark error is divided by the distance between annotated eye landmarks 66 and 79. One prediction per annotated animal box with flip testing disabled. Average the keypoint similarities of the matched predictions with the AP-10K keypoint scales. Original = the original code named under Details, same checkpoint and protocol.
+Top-down on the same every-tenth-image subset for all modes, ground-truth person boxes, no flip test; people ranked by the mean of their first 17 keypoint scores; pycocotools OKS AP on COCO body joints. Top-down on the ground-truth person boxes (non-crowd, at least one labelled keypoint), no flip test; people ranked by the mean of their 17 keypoint scores (not mmpose's rescoring and OKS-NMS), so not the papers' AP; pycocotools OKS AP; whole-body models scored on their 17 body keypoints. Each part is scored over the people with a labelled point in it, with the COCO-WholeBody sigmas; hands = mean of left and right. The papers use detector boxes and the flip test, so their numbers differ. One prediction per annotated hand box. PCK is the mean across landmarks of the fraction within 20% of the longer box side. EPE is the mean pixel distance across annotated landmarks. Flip testing is disabled. One prediction per annotated face box with flip testing disabled. Mean visible-landmark error is divided by the distance between annotated eye landmarks 66 and 79. One prediction per annotated animal box with flip testing disabled. Average the keypoint similarities of the matched predictions with the AP-10K keypoint scales. Original = the original code named under Details, same checkpoint and protocol.
 
 | variant | dataset | original fp32 | original fp16 | portable | portable fp32 | kernels | portable + torch.compile | TensorRT | note |
 |---|---|---|---|---|---|---|---|---|---|
@@ -282,17 +282,27 @@ Top-down on the same every-tenth-image subset for all modes, ground-truth person
 | `rtmpose-m-384` | COCO val2017, ground-truth person boxes, keypoint AP | 78.0 | 77.9 | 77.9 | 78.0 | 78.0 |  |  |  |
 | `rtmpose-l-384` | COCO val2017, ground-truth person boxes, keypoint AP | 80.0 | 80.0 | 80.0 | 80.0 | 79.9 |  |  |  |
 | `dwpose-t` | COCO val2017, ground-truth person boxes, keypoint AP | 60.2 | 60.2 | 60.1 | 60.1 | 60.1 |  |  |  |
+| `dwpose-t` | COCO-WholeBody val, ground-truth person boxes, keypoint AP of all 133 points / body / feet / face / hands |  |  | 47.5 / 58.1 / 47.7 / 73.1 / 33.2 |  | 47.5 / 58.2 / 47.7 / 73.1 / 33.2 |  |  |  |
 | `dwpose-s` | COCO val2017, ground-truth person boxes, keypoint AP | 65.6 | 65.6 | 65.6 | 65.5 | 65.5 |  |  |  |
+| `dwpose-s` | COCO-WholeBody val, ground-truth person boxes, keypoint AP of all 133 points / body / feet / face / hands |  |  | 53.6 / 63.9 / 53.9 / 77.7 / 40.9 |  | 53.6 / 63.9 / 53.9 / 77.7 / 40.8 |  |  |  |
 | `dwpose-m` | COCO val2017, ground-truth person boxes, keypoint AP | 71.7 | 71.8 | 71.8 | 71.8 | 71.8 |  |  |  |
+| `dwpose-m` | COCO-WholeBody val, ground-truth person boxes, keypoint AP of all 133 points / body / feet / face / hands |  |  | 61.4 / 70.3 / 66.8 / 83.5 / 51.1 | 61.5 / 70.3 / 66.9 / 83.5 / 51.2 | 61.4 / 70.3 / 66.8 / 83.7 / 51.0 |  |  |  |
 | `dwpose-l` | COCO val2017, ground-truth person boxes, keypoint AP | 73.9 | 73.9 | 74.0 | 74.0 | 74.0 |  |  |  |
+| `dwpose-l` | COCO-WholeBody val, ground-truth person boxes, keypoint AP of all 133 points / body / feet / face / hands |  |  | 64.7 / 72.5 / 69.2 / 86.1 / 55.3 |  | 64.7 / 72.5 / 69.3 / 86.1 / 55.3 |  |  |  |
 | `dwpose-l-384` | COCO val2017, ground-truth person boxes, keypoint AP | 75.6 | 75.6 | 75.7 | 75.7 | 75.6 |  |  |  |
+| `dwpose-l-384` | COCO-WholeBody val, ground-truth person boxes, keypoint AP of all 133 points / body / feet / face / hands |  |  | 68.2 / 74.2 / 73.9 / 89.9 / 61.3 |  | 68.2 / 74.3 / 73.9 / 89.9 / 61.3 |  |  |  |
 | `rtmw-m` | COCO val2017, ground-truth person boxes, keypoint AP | 74.5 | 74.5 | 74.5 | 74.5 | 74.6 |  |  |  |
+| `rtmw-m` | COCO-WholeBody val, ground-truth person boxes, keypoint AP of all 133 points / body / feet / face / hands |  |  | 64.9 / 73.5 / 76.5 / 83.3 / 55.4 | 64.7 / 73.5 / 76.6 / 83.2 / 55.4 | 64.9 / 73.5 / 76.5 / 83.2 / 55.4 |  |  |  |
 | `rtmw-l` | COCO val2017, ground-truth person boxes, keypoint AP | 76.9 | 76.9 | 77.0 | 76.9 | 76.9 |  |  |  |
+| `rtmw-l` | COCO-WholeBody val, ground-truth person boxes, keypoint AP of all 133 points / body / feet / face / hands |  |  | 67.6 / 76.2 / 79.7 / 84.9 / 59.1 |  | 67.6 / 76.2 / 79.6 / 85.0 / 59.1 |  |  |  |
 | `rtmw-x` | COCO val2017, ground-truth person boxes, keypoint AP | 77.3 | 77.4 | 77.3 | 77.3 | 77.4 |  |  |  |
+| `rtmw-x` | COCO-WholeBody val, ground-truth person boxes, keypoint AP of all 133 points / body / feet / face / hands |  |  | 68.8 / 76.5 / 80.7 / 86.4 / 60.0 |  | 68.9 / 76.5 / 80.8 / 86.4 / 60.0 |  |  |  |
 | `rtmw-l-384` | COCO val2017, every 10th image, GT person boxes, keypoint AP | 80.2 | 80.3 | 80.2 | 80.1 | 80.1 |  |  |  |
 | `rtmw-l-384` | COCO val2017, ground-truth person boxes, keypoint AP | 79.4 | 79.4 | 79.5 |  | 79.5 |  |  |  |
+| `rtmw-l-384` | COCO-WholeBody val, ground-truth person boxes, keypoint AP of all 133 points / body / feet / face / hands |  |  | 72.2 / 78.3 / 83.5 / 90.2 / 65.7 |  | 72.3 / 78.3 / 83.6 / 90.2 / 65.6 |  |  |  |
 | `rtmw-x-384` | COCO val2017, every 10th image, GT person boxes, keypoint AP | 80.3 | 80.2 | 80.1 | 80.3 | 80.4 |  |  |  |
 | `rtmw-x-384` | COCO val2017, ground-truth person boxes, keypoint AP | 79.6 | 79.6 | 79.6 |  | 79.6 |  |  |  |
+| `rtmw-x-384` | COCO-WholeBody val, ground-truth person boxes, keypoint AP of all 133 points / body / feet / face / hands |  |  | 72.4 / 78.8 / 84.0 / 89.7 / 65.7 |  | 72.4 / 78.8 / 84.0 / 89.8 / 65.7 |  |  |  |
 | `rtmpose-t-halpe26` | COCO val2017, ground-truth person boxes, keypoint AP | 65.3 | 65.5 | 65.3 | 65.3 | 65.3 |  |  |  |
 | `rtmpose-s-halpe26` | COCO val2017, every 10th image, GT person boxes, keypoint AP | 71.4 | 71.3 | 71.4 | 71.5 | 71.2 |  |  |  |
 | `rtmpose-s-halpe26` | COCO val2017, ground-truth person boxes, keypoint AP | 70.0 | 70.0 | 69.9 |  | 70.0 |  |  |  |
@@ -307,7 +317,7 @@ Top-down on the same every-tenth-image subset for all modes, ground-truth person
 | `rtmpose-m-face6` | LaPa test (2,000 images), annotated face boxes, normalized mean error (%) | 1.5244 |  | 1.5299 | 1.5225 | 1.5303 |  |  |  |
 | `rtmpose-m-ap10k` | AP-10K validation split 1, annotated animal boxes, paired OKS (%) | 83.835 |  | 83.829 | 83.825 | 83.833 |  |  |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 2241b095+uncommitted / 535aedbb / 5f4a908a0 / be54b8b0, 2026-11-09 to 2026-11-19; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 3bf0bac7 / 44640884, 2026-11-18; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 2241b095+uncommitted / 67dbea00 / be54b8b0, 2026-11-09 to 2026-11-20; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 535aedbb, 2026-11-19; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 01174ad3, 2026-11-19.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 2241b095+uncommitted / 535aedbb / 5f4a908a0 / be54b8b0 / e20a45603, 2026-11-09 to 2026-12-26; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 3bf0bac7 / 44640884 / e20a45603, 2026-11-18 to 2026-12-26; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 2241b095+uncommitted / 67dbea00 / be54b8b0 / e20a45603, 2026-11-09 to 2026-12-26; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 535aedbb, 2026-11-19; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 01174ad3, 2026-11-19.
 
 ### Parity
 
