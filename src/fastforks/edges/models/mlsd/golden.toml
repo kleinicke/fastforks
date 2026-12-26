@@ -6,8 +6,9 @@
 [tolerance]
 cpu_atol = 0.002
 cpu_outliers = 0.001  # a segment whose score or length sits at a threshold, or a truncation at an integer, flips its pixels
-gpu_mean = 0.02
-gpu_p99 = 0.25
+# gpu_mean, gpu_p99: twice the largest error of portable and kernels on an RTX 5060 Ti (2026-12-26)
+gpu_mean = 0.0001
+gpu_p99 = 0.001
 
 [refs."mlsd@1"]
 sha256 = "c9401ec36bec7bdc33485951502abd8ce34624e47cb8d80e7352db503ccbf989"

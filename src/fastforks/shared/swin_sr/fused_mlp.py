@@ -36,7 +36,9 @@ def attach(block: nn.Module, *, post: bool = False) -> bool:
     ):
         return False
     swin_mlp.load(fc1.weight.device)
-    setattr(block, _ATTR, swin_mlp.prepare(fc1, fc2, norm, post=post))
+    p = swin_mlp.prepare(fc1, fc2, norm, post=post)
+    fc1.weight.data = p.w1[: fc1.out_features, : fc1.in_features]  # one copy for the kernel and the module call
+    setattr(block, _ATTR, p)
     return True
 
 

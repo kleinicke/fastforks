@@ -25,6 +25,7 @@ import json
 import os
 import re
 import sys
+import tomllib
 import warnings
 from pathlib import Path
 from types import MappingProxyType
@@ -753,8 +754,8 @@ def _check(  # noqa: PLR0913, PLR0917 - internal
     for k, (mean, p99, bound_mean, bound_p99) in q["rows"].items():
         assert np.isfinite(bound_mean), f"{what}{k}: no `gpu_extra` row in golden.toml (mean {mean:.2g}, p99 {p99:.2g})"
         proof = [1.1 * x for x in proved.get(k, (0.0, 0.0))]
-        assert mean < max(bound_mean, proof[0]), f"{what}{k}: mean |diff| {mean:.4f}"
-        assert p99 < max(bound_p99, proof[1]), f"{what}{k}: p99 |diff| {p99:.4f}"
+        assert mean < max(bound_mean, proof[0]), f"{what}{k}: mean |diff| {mean:.3g}, p99 {p99:.3g}"
+        assert p99 < max(bound_p99, proof[1]), f"{what}{k}: p99 |diff| {p99:.3g}, mean {mean:.3g}"
     return q["err"]
 
 
@@ -1042,8 +1043,8 @@ def test_gpu_module(ref):
     tol = tolerance(ref)
     for name, ref_logits in (("golden", want), ("call", m(img).logits.cpu().numpy())):
         err = np.abs(got - ref_logits)
-        assert err.mean() < tol["gpu_mean"], f"module vs {name}: mean |diff| {err.mean():.4f}"
-        assert np.percentile(err, 99) < tol["gpu_p99"], f"module vs {name}: p99 |diff| {np.percentile(err, 99):.4f}"
+        assert err.mean() < tol["gpu_mean"], f"module vs {name}: mean |diff| {err.mean():.3g}"
+        assert np.percentile(err, 99) < tol["gpu_p99"], f"module vs {name}: p99 |diff| {np.percentile(err, 99):.3g}"
 
 
 def _built(tag: str) -> str:
@@ -1309,6 +1310,18 @@ def test_a_record_validates_its_build_or_unchanged_functions():
     assert _unvalidated("r", "lib", "lib@new", cur, rec) is None  # same function hashes
     assert "changed" in _unvalidated("r", "lib", "lib@new", {"lib": {"k": "99"}}, rec)
     assert "not validated" in _unvalidated("r", "lib", "lib@new", cur, {"kernels": ["lib@abc:sm_120"]})
+
+
+def test_gpu_limits_are_measured():
+    """`--record` starts a family with limits for disparity in pixels; other outputs need ones near their own error."""
+    keys, in_pixels_or_tokens = ("gpu_mean", "gpu_p99"), {"cellpose_sam", "florence2"}
+    default = [goldens.DEFAULT_TOLERANCE[k] for k in keys]
+    left = []
+    for path in goldens.SRC.glob("*/models/*/golden.toml"):
+        limits = tomllib.loads(path.read_text(encoding="utf-8")).get("tolerance", {})
+        if path.parts[-4] != "stereo" and [limits.get(k) for k in keys] == default:
+            left.append(path.parent.name)
+    assert set(left) <= in_pixels_or_tokens
 
 
 def test_dump_keeps_notes(tmp_path, monkeypatch):

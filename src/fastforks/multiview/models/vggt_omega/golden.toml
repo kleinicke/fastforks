@@ -5,8 +5,9 @@
 
 [tolerance]
 cpu_atol = 0.002
-gpu_mean = 0.02
-gpu_p99 = 0.25
+# gpu_mean, gpu_p99: twice the largest error of portable and kernels on an RTX 5060 Ti (2026-12-26)
+gpu_mean = 0.00037
+gpu_p99 = 0.0011
 # the other outputs: 5 x the largest error of the variants, both modes (RTX 5060 Ti, 2026-12-25)
 gpu_extra = [["cam_to_world", 0.0033, 0.029], ["confidence", 0.0065, 0.02], ["intrinsics", 0.0023, 0.013]]
 
