@@ -265,5 +265,4 @@ def tracker_attention(  # noqa: PLR0913, PLR0917 - the upstream attention signat
     """Rotate the fresh fp16 projections in place, omitting each object's trailing pointer keys."""
     q = sam3_tracker.rotate_(self.q_proj(q), rope, q.shape[1])
     k = sam3_tracker.rotate_(self.k_proj(k), rope, k.shape[1] - num_k_exclude_rope)
-    v = self.v_proj(v)
-    return self.o_proj(F.scaled_dot_product_attention(q[:, None], k[:, None], v[:, None])[:, 0])
+    return self.o_proj(sam3_tracker.attend(q, k, self.v_proj(v)))

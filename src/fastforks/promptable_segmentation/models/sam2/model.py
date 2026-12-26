@@ -32,6 +32,7 @@ from fastforks.shared.sam2.net.mask_decoder import MaskDecoder
 from fastforks.shared.sam2.net.position_encoding import PositionEmbeddingSine
 from fastforks.shared.sam2.net.prompt_encoder import PromptEncoder
 from fastforks.shared.sam2.net.transformer import Attention, RoPEAttention, TwoWayTransformer
+from fastforks.shared.spatial_rope import fold_values
 
 from .fast import Neck, neck, pos_embed, prepare, trunk
 from .fused import FusedEncoder, rotated_attention, rotation
@@ -479,6 +480,7 @@ class Kernels(GraphedDecode):
         rope = rotation(phase)
         for layer in layers:
             vars(layer)["rope"] = rope  # read by `rotated_attention`
+            fold_values(layer, "out_proj")
             override(layer, rotated_attention)
 
     def embed(self, image: torch.Tensor) -> dict[str, torch.Tensor]:

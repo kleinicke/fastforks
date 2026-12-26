@@ -163,8 +163,7 @@ def rotated_attention(
     v: torch.Tensor,
     num_k_exclude_rope: int = 0,
 ) -> torch.Tensor:
-    """`video.memory_attention` (one head) with the fresh fp16 projections rotated in place by our kernel."""
+    """`video.memory_attention` (one head) on our kernels, the fresh fp16 projections rotated in place."""
     q = sam3_tracker.rotate_(layer.q_proj(q), layer.rope, q.shape[1])
     k = sam3_tracker.rotate_(layer.k_proj(k), layer.rope, k.shape[1] - num_k_exclude_rope)
-    v = layer.v_proj(v)
-    return layer.out_proj(F.scaled_dot_product_attention(q[:, None], k[:, None], v[:, None])[:, 0])
+    return layer.out_proj(sam3_tracker.attend(q, k, layer.v_proj(v)))

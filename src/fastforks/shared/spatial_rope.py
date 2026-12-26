@@ -20,6 +20,26 @@ def rotate_projection_(projection: torch.Tensor, phase: torch.Tensor, spatial: i
         rows.copy_(torch.view_as_real(values))
 
 
+def fold_values(layer: torch.nn.Module, out: str) -> None:
+    """Fold a narrow memory's value projection `layer.v_proj` into the output projection `out`.
+
+    The attention weights of a query sum to 1, so `out(P v_proj(m)) = out(v_proj(P m))`: a memory 64 wide needs no
+    projection to the 256 columns of the keys. Self-attention, whose values are not narrower, stays as it is.
+    """
+    value, proj = layer.get_submodule("v_proj"), layer.get_submodule(out)
+    assert isinstance(value, torch.nn.Linear)  # noqa: S101
+    assert isinstance(proj, torch.nn.Linear)  # noqa: S101
+    if value.in_features >= value.out_features:
+        return
+    w = proj.weight.float()
+    fold = torch.nn.Linear(value.in_features, proj.out_features, device=w.device, dtype=proj.weight.dtype)
+    with torch.no_grad():
+        fold.weight.copy_(w @ value.weight.float())
+        fold.bias.copy_(w @ value.bias.float() + proj.bias.float())
+    setattr(layer, out, fold)
+    layer.v_proj = torch.nn.Identity()
+
+
 def spatial_attention(
     q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, phase: torch.Tensor, pointers: int = 0
 ) -> torch.Tensor:

@@ -16,7 +16,6 @@ from .sam2_utils import get_activation_fn, get_clones
 
 
 class MemoryAttentionLayer(nn.Module):
-
     def __init__(
         self,
         activation: str,
@@ -133,9 +132,8 @@ class MemoryAttention(nn.Module):
                 curr_pos[0],
             )
 
-        assert (
-            curr.shape[1] == memory.shape[1]
-        ), "Batch size must be the same for curr and memory"
+        # fastforks: or one image for all objects of the memory; the first cross-attention brings in their dimension
+        assert curr.shape[1] in (1, memory.shape[1]), "Batch size must be the same for curr and memory"
 
         output = curr
         if self.pos_enc_at_input and curr_pos is not None:

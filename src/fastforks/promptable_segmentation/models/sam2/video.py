@@ -348,6 +348,10 @@ class Tracker:
         ptrs = ptrs.reshape(len(ptr_frames), -1, split, MEM_DIM).permute(0, 2, 1, 3).flatten(0, 1)
         return ptrs, pos.repeat_interleave(split, dim=0)
 
+    def shared_image(self, raw: torch.Tensor) -> torch.Tensor:
+        """The features for the memory attention: on CUDA once, for all objects have the same until they read memory."""
+        return (raw[:1] if raw.is_cuda and self.dtype == torch.float16 else raw).to(self.dtype)
+
     def condition(  # noqa: PLR0913, PLR0917 - the memory frames and the objects that use them
         self,
         raw: torch.Tensor,
@@ -385,8 +389,8 @@ class Tracker:
         mem_input[bank_tokens:].copy_(ptrs)
         poss.append(pos[:, None].to(dt))
         out = self.m.memory_attention(
-            curr=raw.to(dt).flatten(2).permute(2, 0, 1),
-            curr_pos=self.pos.expand(-1, p, -1),
+            curr=self.shared_image(raw).flatten(2).permute(2, 0, 1),
+            curr_pos=self.pos,
             memory=mem_input,
             memory_pos=torch.cat(poss).expand(-1, p, -1),
             num_obj_ptr_tokens=ptrs.shape[0],

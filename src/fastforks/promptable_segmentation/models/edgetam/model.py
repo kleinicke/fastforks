@@ -31,6 +31,7 @@ from fastforks.shared.sam2.net.mask_decoder import MaskDecoder
 from fastforks.shared.sam2.net.position_encoding import PositionEmbeddingSine
 from fastforks.shared.sam2.net.prompt_encoder import PromptEncoder
 from fastforks.shared.sam2.net.transformer import TwoWayTransformer
+from fastforks.shared.spatial_rope import fold_values
 
 from .params import Params
 from .video import VIDEO_KEYS, EdgeTracker, GridAttention, VideoModules
@@ -208,7 +209,9 @@ class Kernels(GraphedDecode, _EdgeTam):
         super()._rotations(layer)
         if self.ctx.torch_dtype == torch.float16:
             q, k = layer.tables
-            layer.tables, layer.rotate = (rotation(q), rotation(k)), sam3_tracker.rotate_
+            layer.tables = rotation(q), rotation(k)
+            layer.rotate, layer.attend = sam3_tracker.rotate_, sam3_tracker.attend
+            fold_values(layer, "out_proj")
 
     def _enc(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
         """`_EdgeTam._enc` from a CUDA graph (the encoder input has one fixed size: one graph serves every image)."""

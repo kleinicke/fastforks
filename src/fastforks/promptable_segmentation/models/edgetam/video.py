@@ -39,6 +39,12 @@ VIDEO_KEYS = (
 )
 
 
+def _attend(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
+    if q.shape[0] != k.shape[0]:  # one image for all objects
+        q = q.expand(k.shape[0], -1, -1).contiguous()
+    return F.scaled_dot_product_attention(q[:, None], k[:, None], v[:, None])[:, 0]
+
+
 class GridAttention(RoPEAttention):
     """Upstream `RoPEAttention` / `RoPEAttentionv2` (one head) with separate rotation tables of queries and keys.
 
@@ -50,13 +56,14 @@ class GridAttention(RoPEAttention):
         super().__init__(feat_sizes=(side, side), embedding_dim=DIM, num_heads=1, downsample_rate=1, dropout=0.1, **kw)
         self.tables: tuple[Any, Any] = (self.freqs_cis, compute_axial_cis(DIM, key_side, key_side))
         self.rotate: Callable[[torch.Tensor, Any, int], object] = rotate_projection_
+        self.attend: Callable[..., torch.Tensor] = _attend
 
     def forward(self, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, num_k_exclude_rope: int = 0) -> torch.Tensor:
         """Attention `[B, Q, 256]` over `[B, K, kv_in_dim]`."""
         q, k, v = self.q_proj(q), self.k_proj(k), self.v_proj(v)
         self.rotate(q, self.tables[0], q.shape[1])
         self.rotate(k, self.tables[1], k.shape[1] - num_k_exclude_rope)
-        return self.out_proj(F.scaled_dot_product_attention(q[:, None], k[:, None], v[:, None])[:, 0])
+        return self.out_proj(self.attend(q, k, v))
 
 
 class VideoModules(torch.nn.Module):
@@ -154,8 +161,8 @@ class EdgeTracker(Tracker):
         others = tpos.expand(-1, LATENTS, -1, -1).reshape(-1, 1, MEM_DIM)
         pos = torch.cat([spatial, others, others.new_zeros(ptrs.shape[1], 1, MEM_DIM)])
         out = self.m.memory_attention(
-            curr=raw.to(dt).flatten(2).permute(2, 0, 1),
-            curr_pos=self.pos.expand(-1, p, -1),
+            curr=self.shared_image(raw).flatten(2).permute(2, 0, 1),
+            curr_pos=self.pos,
             memory=torch.cat([frames[:, :, 1].flatten(1, 2), frames[:, :, 0].flatten(1, 2), ptrs], 1).transpose(0, 1),
             memory_pos=pos.expand(-1, p, -1),
             num_obj_ptr_tokens=others.shape[0] + ptrs.shape[1],
