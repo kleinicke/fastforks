@@ -1,6 +1,7 @@
 // Scores of channel ("transposed") attention (FastForks): per head q^T k / (|q| |k|), sums over all tokens, from the
 // packed fp16 tokens [q | k | v]. `gram{D}` reads q and k once and writes the d x d products and the squared norms of a
-// share of the tokens (tensor cores and sums in fp32), `scores` adds the shares and normalises.
+// share of the tokens (tensor cores and sums in fp32), `scores` adds the shares and normalises, `products` (DaViT)
+// multiplies them by a constant instead.
 #include <cuda_fp16.h>
 #include <stdint.h>
 #include "tensor_core.h"
@@ -153,4 +154,15 @@ extern "C" __global__ void scores(const float* __restrict__ part, float* __restr
         b += p[j * size + d * d + d + e - y * d];
     }
     out[i] = s / (fmaxf(sqrtf(a), 1e-12f) * fmaxf(sqrtf(b), 1e-12f));
+}
+
+extern "C" __global__ void products(const float* __restrict__ part, float* __restrict__ out, int maps, int d,
+                                    int shares, float scale) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x, map = i / (d * d), e = i - map * d * d, size = d * d + 2 * d;
+    if (map >= maps) return;
+    const float* p = part + int64_t(map) * shares * size + e;
+    float s = 0.f;
+#pragma unroll 8
+    for (int j = 0; j < shares; ++j) s += p[j * size];
+    out[i] = s * scale;
 }
