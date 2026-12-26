@@ -11,9 +11,9 @@ import pytest
 import torch
 
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
+from loaded_checks import held_modules
 from synth import clip, image, pair, sparse_prompt, track_queries
 from test_golden import API, GOLDEN, TASK
-from test_kernels_structure import held_modules
 
 MIB = 2**20
 

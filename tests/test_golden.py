@@ -17,6 +17,7 @@ boolean option named like a stored output (MoGe `normals`) is on. The GPU test a
 from __future__ import annotations
 
 import ast
+import collections
 import datetime as dt
 import gc
 import hashlib
@@ -816,10 +817,13 @@ def test_gpu(ref, mode, request, monkeypatch):
     base = loaded_checks.before_load()
     problems: list[str] = []
     weights: list[Any] = []
+    operations: collections.Counter[str] = collections.Counter()
 
     def called(model: Any) -> None:
         problems.extend(loaded_checks.problems(model))
         weights.extend(loaded_checks.weights(model))
+        if mode == "kernels":
+            operations.update(loaded_checks.gpu_operations(lambda: calls_of(model, ref, want), model, monkeypatch))
 
     calls, backend = run_or_skip(
         ref,
@@ -837,33 +841,54 @@ def test_gpu(ref, mode, request, monkeypatch):
     card = API[TASK[ref]].model_card(ref)
     declared = set(card.kernel_libs_on(torch.device("cuda")))
     _declared_launches(ref, declared, used_libraries)
+    if mode == "kernels" and not record:
+        _no_more_operations(ref, operations)
     if record:
-        # A run without a target-specific library provides no evidence for that library's symbols.
-        symbols = {k: v for k, v in _used_symbols(ref).items() if k in declared}
-        for lib in {x.split(":")[0] for x in launched if x.split(":")[1] not in symbols.get(x.split(":")[0], {})}:
-            # launched through a library wrapper or an f-string the scan cannot see: count the whole library; a launched
-            # function without a manifest hash (e.g. a macro-generated export) drops the library's hashes, so its exact
-            # build stays required (test_kernels_validated)
-            m = _manifest(lib)
-            hashed = m is not None and all(x[len(lib) + 1 :] in m.symbols for x in launched if x.startswith(f"{lib}:"))
-            if m is not None and hashed:
-                symbols[lib] = dict(m.symbols)
-            else:
-                symbols.pop(lib, None)
-        store = goldens.load(FAMILY[ref], TASK[ref])
-        rec = {
-            "kernels": sorted(backend.kernels),
-            "symbols": symbols,
-            "gpu": torch.cuda.get_device_name(),
-            "torch": torch.__version__,
-            "date": dt.datetime.now(dt.timezone.utc).date().isoformat(),
-            "mean_px": round(float(err.mean()), 5),
-            "p99_px": round(float(np.percentile(err, 99)), 5),
-        }
-        old = store["validated"].get(ref, {})
-        subset = torch.cuda.get_device_capability() if declared != set(card.kernel_libs) else None
-        store["validated"][ref] = goldens.record_validation(old, rec, subset=subset)
-        goldens.dump(FAMILY[ref], store, TASK[ref])
+        _record(ref, card, backend, launched, err, operations)
+
+
+def _record(  # noqa: PLR0913, PLR0917 - one kernels run
+    ref: str, card: Any, backend: Any, launched: set[str], err: np.ndarray, operations: collections.Counter[str]
+) -> None:
+    """Write this run's validation record of `ref`."""
+    declared = set(card.kernel_libs_on(torch.device("cuda")))
+    # A run without a target-specific library provides no evidence for that library's symbols.
+    symbols = {k: v for k, v in _used_symbols(ref).items() if k in declared}
+    for lib in {x.split(":")[0] for x in launched if x.split(":")[1] not in symbols.get(x.split(":")[0], {})}:
+        # launched through a library wrapper or an f-string the scan cannot see: count the whole library; a launched
+        # function without a manifest hash (e.g. a macro-generated export) drops the library's hashes, so its exact
+        # build stays required (test_kernels_validated)
+        m = _manifest(lib)
+        hashed = m is not None and all(x[len(lib) + 1 :] in m.symbols for x in launched if x.startswith(f"{lib}:"))
+        if m is not None and hashed:
+            symbols[lib] = dict(m.symbols)
+        else:
+            symbols.pop(lib, None)
+    store = goldens.load(FAMILY[ref], TASK[ref])
+    rec = {
+        "kernels": sorted(backend.kernels),
+        "symbols": symbols,
+        "gpu": torch.cuda.get_device_name(),
+        "torch": torch.__version__,
+        "date": dt.datetime.now(dt.timezone.utc).date().isoformat(),
+        "mean_px": round(float(err.mean()), 5),
+        "p99_px": round(float(np.percentile(err, 99)), 5),
+        "operations": operations.total(),
+    }
+    old = store["validated"].get(ref, {})
+    subset = torch.cuda.get_device_capability() if declared != set(card.kernel_libs) else None
+    store["validated"][ref] = goldens.record_validation(old, rec, subset=subset)
+    goldens.dump(FAMILY[ref], store, TASK[ref])
+
+
+def _no_more_operations(ref: str, operations: collections.Counter[str]) -> None:
+    """A call gives this GPU no more operations than when it was recorded: slower code with the same output."""
+    gpu, now = torch.cuda.get_device_name(), operations.total()
+    for rec in goldens.validated_records(FAMILIES[FAMILY[ref]]["validated"].get(ref, {})):
+        if rec["gpu"] == gpu and now > rec.get("operations", now):
+            pytest.fail(
+                f"{ref}: {now} GPU operations per call, {rec['operations']} recorded: {operations.most_common()}"
+            )
 
 
 def _declared_launches(ref: str, declared: set[str], observed: set[str]) -> None:

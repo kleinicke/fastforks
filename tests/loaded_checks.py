@@ -2,19 +2,25 @@
 
 from __future__ import annotations
 
+import collections
+import ctypes
 import dataclasses
 import gc
 import warnings
 import weakref
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import torch
 from torch import nn
+from torch.utils._python_dispatch import TorchDispatchMode
 
 import family_smoke
 from fastforks._core.bench import bench_inputs
 from fastforks._core.errors import InputError
 from fastforks.shared.cuda_graphs import graph_request
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 MIB = 2**20
 # kernels models that hold more memory than the portable model right after the load, with the reason
@@ -83,6 +89,58 @@ def leaked(refs: list[tuple[weakref.ref[torch.Tensor], int]]) -> list[str]:
     if held <= MIB:
         return []
     return [f"{held / MIB:.0f} MiB of weights outlive the model: find the reference cycle (`_core/patch.py`)"]
+
+
+class _Operations(TorchDispatchMode):
+    """Counts the PyTorch operations that compute something on CUDA (views and allocations do not)."""
+
+    names: collections.Counter[str]
+
+    def __torch_dispatch__(self, func: Any, types: Any, args: Any = (), kwargs: Any = None) -> Any:
+        out = func(*args, **(kwargs or {}))
+        first = out[0] if isinstance(out, (tuple, list)) and out else out
+        if isinstance(first, torch.Tensor) and first.is_cuda and not func.is_view and "empty" not in func.name():
+            self.names[func.name().removeprefix("aten::")] += 1
+        return out
+
+
+def gpu_operations(call: Callable[[], object], model: Any, monkeypatch: Any) -> collections.Counter[str]:
+    """How many operations one call gives the GPU, without a clock: a lost fusion or a new copy makes it grow.
+
+    Counted in Python, in a call without a finished CUDA graph: PyTorch's operations, the launches of our kernels
+    (one per function of a shared library) and cuDNN's. Call the model before: some kernels time their variants first.
+    """
+    from fastforks._core import kernels  # noqa: PLC0415 - CUDA only
+    from fastforks.kernels.cudnn_hacc import _backend  # noqa: PLC0415 - CUDA only
+
+    names: collections.Counter[str] = collections.Counter()
+
+    def counted(name: str, fn: Any) -> Any:
+        def run(*a: Any, **k: Any) -> Any:
+            names[name] += 1
+            return fn(*a, **k)
+
+        return run
+
+    launch = kernels.CubinModule.launch
+
+    def spy(self: Any, kernel: str, *a: Any, **k: Any) -> Any:
+        names[kernel] += 1
+        return launch(self, kernel, *a, **k)
+
+    getattr(model, "release_graphs", lambda: None)()
+    with monkeypatch.context() as m, _Operations() as torch_ops:
+        torch_ops.names = names
+        m.setattr(kernels.CubinModule, "launch", spy)
+        m.setattr(_backend, "execute", counted("cudnn", _backend.execute))
+        for owner in gc.get_objects():
+            if str(type(owner).__module__).startswith("fastforks.kernels."):
+                for held in (owner, getattr(owner, "lib", None)):
+                    for name, fn in list(getattr(held, "__dict__", {}).items()):
+                        if isinstance(fn, ctypes._CFuncPtr):
+                            m.setattr(held, name, counted(name, fn))
+        call()
+    return names
 
 
 def problems(model: Any) -> list[str]:

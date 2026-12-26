@@ -22,7 +22,7 @@ parallel_ok_files = ["tests/test_kernels.py", "tests/test_size_stream.py"]
 correctness_cap_gb = 4.0
 correctness_files = [
   "tests/test_golden.py",
-  "tests/test_kernels_structure.py", "tests/test_fp16_identity.py", "tests/test_portable_determinism.py",
+  "tests/test_fp16_identity.py", "tests/test_portable_determinism.py",
   "tests/test_sam3_fpn.py", "tests/test_sam3_preprocess.py", "tests/test_flow_sea_raft.py", "tests/test_matching_romav1.py",
   "tests/test_matching_romav2.py", "tests/test_matting_matanyone.py", "tests/test_matting_u2net.py", "tests/test_mobile_sam.py",
   "tests/test_igevpp_kernels.py", "tests/test_pose_intrinsics.py", "tests/test_restoration_nafnet.py",
