@@ -26,11 +26,11 @@ import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.checkpoint import check_fits, load_strict
-from fastforks._core.patch import override
+from fastforks._core.patch import override, weak_method
 from fastforks._core.sampling import grid_sample
 from fastforks._core.upload import device_tensor
 from fastforks.flow._raft import convnext_mlp, coords_grid, fuse_convnext, kernel_flow_lookup
-from fastforks.flow._runner import Forward, Runner, encoded_pairs
+from fastforks.flow._runner import Forward, Runner
 from fastforks.kernels import gmflow_match
 from fastforks.shared import mlx_wrap
 from fastforks.shared.bn_fold import fold_batchnorms
@@ -56,7 +56,7 @@ RADIUS = 4  # fixed: trained with a local correlation window 9 x 9
 UP = 4  # fixed: trained with refinement at 1/4 resolution, convex 4x upsampling
 CHUNK = 8192  # fixed: memory bound; pixels per local-correlation chunk of the portable fp16 path
 
-_Frames = tuple[torch.Tensor, torch.Tensor, list[torch.Tensor]]  # resized frames, patch tokens, CNN features
+_Frames = list[torch.Tensor]  # of the frames: resized images, patch tokens, CNN features at each scale
 
 
 def _net(ctx: Context) -> MegaFlow:
@@ -195,7 +195,7 @@ class _Fast(TunablePairGraph, RotaryViT, Runner):
         for m in (net.flow_head, net.backbone, net.refine_proj, net.refine):
             m.to(memory_format=torch.channels_last)
         override(net.flow_head, _pos_embed, "_apply_pos_embed")
-        self.adjacent = self._adjacent
+        self.adjacent = weak_method(self._adjacent)
 
     # ------------------------------------------------------------------------------------------------ aggregator
     def aggregate(self, pt: torch.Tensor, b: int, rows: int) -> list[torch.Tensor | None]:
@@ -241,31 +241,29 @@ class _Fast(TunablePairGraph, RotaryViT, Runner):
         xr = F.interpolate(x, (rh, WIDTH), mode="bilinear", align_corners=True)
         # Run the full-size CNN before retaining the transformer's intermediate tokens.
         cnn = net.backbone(x.half().contiguous(memory_format=torch.channels_last))
-        return xr, self.patch_tokens(xr.half()), cnn
+        return [xr, self.patch_tokens(xr.half()), *cnn]
 
     def _adjacent(self, frames: Iterable[torch.Tensor]) -> Iterator[torch.Tensor]:
         """The flow between consecutive frames `[1, 3, H, W]`; each is encoded once."""
-
-        def encode(a: torch.Tensor, b: torch.Tensor) -> tuple[_Frames, _Frames]:
-            nonlocal size
-            size = tuple(a.shape[-2:])
-            xr, tokens, cnn = self.encode(torch.cat([a, b]))
-            first, second = ((xr[i], tokens[i], [c[i] for c in cnn]) for i in (slice(1), slice(1, 2)))
-            return first, second
-
-        def retain(x: _Frames) -> _Frames:
-            return x[0].clone(), x[1].clone(), [c.clone() for c in x[2]]
-
-        size: tuple[int, ...] = ()
-        for a, b in encoded_pairs(frames, encode, retain):
-            cnn = [torch.cat(c) for c in zip(a[2], b[2], strict=True)]
-            yield self.match((torch.cat([a[0], b[0]]), torch.cat([a[1], b[1]]), cnn), size, self.ctx.params.iters)[0]
-            del a, b, cnn
+        frames, iters = iter(frames), self.ctx.params.iters
+        last: _Frames | None = None
+        for a in frames:
+            b = next(frames, None)
+            pair = self.encode(torch.cat([a, a if b is None else b]))  # two at once, as a pair of its own
+            size = a.shape[-2:]
+            if last is not None:
+                last = [torch.cat([x, y[:1]]) for x, y in zip(last, pair, strict=True)]
+                yield self.match(last, size, iters)[0]
+                last = None
+            if b is not None:
+                yield self.match(pair, size, iters)[0]
+                last = [x[1:].clone() for x in pair]
+            del a, b, pair
 
     def match(self, frames: _Frames, size: tuple[int, ...], iters: int) -> torch.Tensor:
         """The flow `[B, 2, H, W]` (fp32) of encoded pairs of `size` images, the two frames of a pair adjacent."""
         net: Any = self.net
-        xr, tokens, cnn = frames
+        xr, tokens, *cnn = frames
         h, w = size
         b, rh = len(xr) // 2, xr.shape[-2]
         toks = self.aggregate(tokens, b, rh // PATCH)
