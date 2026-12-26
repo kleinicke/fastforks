@@ -178,7 +178,7 @@ class RestorationModel(core.Model):
     def video(
         self, frames: VideoLike, *, window: int = 21, overlap: int = 5, tile: int | None = None
     ) -> Iterator[RestorationResult]:
-        """Restore a video with a model that was trained on videos (SeedVR2): one result per frame, without flicker.
+        """Restore the frames of a video together (SeedVR2): one result per frame, with less flicker than single calls.
 
         ```python
         for i, result in enumerate(model.video("clip/frames")):
@@ -259,7 +259,7 @@ class RestorationModel(core.Model):
             t, _, h, w = x.shape
             msg = (
                 f"out of GPU memory for a window of {t} frames of {w}x{h} px: pass smaller frames, a smaller tile= "
-                f"(e.g. tile={max(256, min(512, max(h, w) // 2))}) or a smaller window=; {e}"
+                f"(e.g. tile={max(256, min(384, max(h, w) // 2))}) or a smaller window=; {e}"
             )
             raise torch.OutOfMemoryError(msg) from e
 

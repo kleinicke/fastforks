@@ -911,6 +911,27 @@ for i, new in enumerate(model.video("clip/frames")):  # a folder of frames, a li
 
 `timesteps=(0.25, 0.5, 0.75)` makes three new frames per pair, for four times the frame rate.
 
+For 2K and 4K frames, `interpolation.load(..., flow_scale=0.5)` (or 0.25) estimates the motion on smaller frames and
+makes the new frame at full size. RIFE, EMA-VFI and GIMM-VFI have the option. GIMM-VFI gets much faster and needs less
+memory: on an RTX 5060 Ti a 2560 x 1440 pair takes 354 ms instead of 1371 ms (120 ms at 0.25), and 3840 x 2160 fits on
+16 GB only with it. EMA-VFI makes better frames with 0.25 at both sizes and RIFE with 0.5 at 4K, but they are not faster.
+
+## Restoring videos
+
+```python
+from fastforks import restoration
+
+model = restoration.load("seedvr2-3b")
+for i, result in enumerate(model.video("clip/frames")):  # a folder of frames, a list of images or a [T, 3, H, W] batch
+    result.save(f"restored/{i:05d}.png")  # twice the size of the input
+```
+
+SeedVR2 restores windows of consecutive frames together, so the detail it adds changes less from frame to frame than when
+it is called with single images. It also matches the colours to the input.
+
+Results come one at a time, and only one window is on the GPU. On an RTX 5060 Ti a 1280 x 720 output takes about 0.6 s
+per frame and 12 GB of GPU memory. Pass `tile=384` for a 1920 x 1080 output on 16 GB.
+
 ## Video stabilisation
 
 For the optical flow of a video, `flow.load("sea-raft-m").video(frames)` gives one result per pair of consecutive frames,

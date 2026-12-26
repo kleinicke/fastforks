@@ -24,7 +24,7 @@ pad = { multiple = 128, mode = "bottom_right", fill = "zero" }  # inference_vide
 
 [options]
 cuda_graphs = { default = true, effect = "speed" }  # kernels: replay the network from a CUDA graph (false: eager, no graph pool)
-flow_scale = { default = 1.0, choices = [1.0, 0.5, 0.25] }  # size at which the flow is estimated, the frame is made at full size (upstream's `--scale`): 0.5 for 2K, 0.25 for 4K, where motions are otherwise larger than the network searches; PyTorch only
+flow_scale = { default = 1.0, choices = [1.0, 0.5, 0.25] }  # size at which the flow is estimated, the frame is made at full size (upstream's `--scale`): 0.5 for 4K, where motions are otherwise larger than the network searches (not faster on CUDA kernels); PyTorch only
 
 [params]
 scales = [16, 8, 4, 2, 1]  # RIFE_HDv3.inference scale_list at scale 1.0

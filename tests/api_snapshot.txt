@@ -469,6 +469,7 @@ def fastforks.read_images(sources: 'Iterable[str | os.PathLike[str] | bytes | by
 def fastforks.restoration._api.RestorationModel.__call__(self, image: 'ImageLike', *, mask: 'ImageLike | None' = None, tile: 'int | None' = None) -> 'RestorationResult'
 def fastforks.restoration._api.RestorationModel.example_inputs(self, height: 'int | None' = None, width: 'int | None' = None, *, batch: 'int' = 1) -> 'tuple[torch.Tensor, ...]'
 def fastforks.restoration._api.RestorationModel.module(self) -> 'torch.nn.Module'
+def fastforks.restoration._api.RestorationModel.video(self, frames: 'VideoLike', *, window: 'int' = 21, overlap: 'int' = 5, tile: 'int | None' = None) -> 'Iterator[RestorationResult]'
 def fastforks.restoration._api.RestorationResult.save(self, path: 'str | os.PathLike[str]') -> 'None'
 def fastforks.restoration.clean_plate(images: 'Sequence[ImageLike] | np.ndarray | torch.Tensor | str | Path', *, align: "Literal['homography', 'none']" = 'homography', reference: 'int | None' = None, exclude: 'torch.Tensor | np.ndarray | None' = None, matcher: 'str | MatchingModel' = 'aliked-lightglue', max_size: 'int | None' = 1600, mode: "Literal['auto', 'portable', 'kernels']" = 'auto', device: 'str | torch.device | None' = None) -> 'CleanPlate'
 def fastforks.restoration.exposure.MergedExposures.save_hdr(self, path: 'str | Path') -> 'Path'
@@ -1583,10 +1584,13 @@ option flow.sea_raft.iters
 option flow.waft.cuda_graphs
 option flow.waft.iters
 option interpolation.ema_vfi.cuda_graphs
+option interpolation.ema_vfi.flow_scale
 option interpolation.ema_vfi.tta
 option interpolation.film.cuda_graphs
 option interpolation.gimm_vfi.cuda_graphs
+option interpolation.gimm_vfi.flow_scale
 option interpolation.rife.cuda_graphs
+option interpolation.rife.flow_scale
 option matching.dedode.max_keypoints
 option matching.dedode.size
 option matching.flexglue.cuda_graphs

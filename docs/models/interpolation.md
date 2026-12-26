@@ -49,7 +49,7 @@ Commercial use: yes.
 - Weights licence: Apache-2.0
 - Licence evidence: https://github.com/MCG-NJU/EMA-VFI/blob/75b6f6a889e695df875e103374040d47a4cfac7c/LICENSE ; https://github.com/MCG-NJU/EMA-VFI/blob/75b6f6a889e695df875e103374040d47a4cfac7c/README.md (checkpoints: https://drive.google.com/drive/folders/16jUa3HkQ85Z5lb5gce1yoaWkP-rdCd0o)
 - Training data: Vimeo-90K (septuplets / triplets for frame interpolation) (README: the fixed-time models train on Vimeo-90K triplets (train.py); the arbitrary-time `_t` models are evaluated on 4x / 8x benchmarks, their training data is not stated (the paper: Vimeo-90K septuplets).)
-- Options: `cuda_graphs` = True (speed only), `tta` = False
+- Options: `cuda_graphs` = True (speed only), `flow_scale` = 1.0 (one of 1.0, 0.5, 0.25), `tta` = False
 - Kernel libraries: `cudnn_hacc`, `ema_warp`, `sr_ops`, `fvm_conv`, `fvm_extra`, `fvm_mb`, `fvm_r3`, `torch_ln`, `dw_conv`, `torch_resize`
 - Variants: `ema-vfi`, `ema-vfi-small`, `ema-vfi-t`, `ema-vfi-small-t`
 - Outputs: frame
@@ -172,7 +172,7 @@ Commercial use: **no** (code: LicenseRef-noncommercial (noncommercial); weights:
 - Weights licence: LicenseRef-noncommercial
 - Licence evidence: https://github.com/GSeanCDAT/GIMM-VFI/blob/dbc56449994a3c2e045d46fd46bed570239913f8/LICENSE ; https://github.com/GSeanCDAT/GIMM-VFI/blob/dbc56449994a3c2e045d46fd46bed570239913f8/README.md (weights: https://huggingface.co/GSean/GIMM-VFI)
 - Training data: Vimeo-90K (septuplets / triplets for frame interpolation) (configs/gimmvfi/gimmvfi_r_arb.yaml: Vimeo-90K septuplets with arbitrary-time targets; the RAFT flow estimator starts from the raft-things checkpoint (FlyingChairs + FlyingThings3D).)
-- Options: `cuda_graphs` = True (speed only)
+- Options: `cuda_graphs` = True (speed only), `flow_scale` = 1.0 (one of 1.0, 0.5, 0.25)
 - Kernel libraries: `raft_flow`, `cudnn_hacc`, `fvm_conv`, `ema_warp`, `gimm_splat`, `sr_conv`, `sr_ops`, `gru_conv`, `torch_resize`
 - Variants: `gimm-vfi-r`, `gimm-vfi-r-p`
 - Public TensorRT export is unavailable for `gimm-vfi-r` (the full FP32 engine diverges on pixels; the fixed RAFT encoder stage also loses 0.094 dB PSNR on one of 172 DAVIS triplets. TensorRT 11.4 parses the scatter-add splat and builds at 512 x 960, but at 1080 x 1920 the Myelin autotuner asks for a 21.3 GB buffer (Error 9, User allocator error allocating 21309161472-byte buffer) and no implementation is found for the ForeignNode; optimization levels 1 and 3, workspaces of 1 to 4 GiB and no aux streams did not change it).
@@ -238,7 +238,7 @@ Commercial use: yes.
 - Weights licence: MIT
 - Licence evidence: https://github.com/hzwer/Practical-RIFE/blob/bbfd2ea90910789a860ea3e2b32a240cd577b75e/README.md ; https://github.com/hzwer/Practical-RIFE/blob/bbfd2ea90910789a860ea3e2b32a240cd577b75e/LICENSE
 - Training data: Vimeo-90K (septuplets / triplets for frame interpolation) (The README does not list the training data of the 4.x releases; the RIFE paper (arXiv:2011.06294) trains on Vimeo-90K, the 4.x releases add unnamed data (anime scenes per the 4.25 release note).)
-- Options: `cuda_graphs` = True (speed only)
+- Options: `cuda_graphs` = True (speed only), `flow_scale` = 1.0 (one of 1.0, 0.5, 0.25)
 - Kernel libraries: `cudnn_hacc`, `fvm_conv`, `ema_warp`
 - Variants: `rife-4.25`, `rife-4.26`, `rife-4.25-lite`
 - Outputs: frame

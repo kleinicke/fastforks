@@ -54,7 +54,7 @@ def upsample_weights(w: torch.Tensor, b: torch.Tensor, conv: torch.Tensor) -> tu
     copy is dropped, and the first stands for all before it.
     """
     c = conv.shape[1]
-    w = torch.cat((w[:, :, 0, 0, 0], (b / _ONES)[:, None].expand(-1, _ONES)), 1)
+    w = torch.cat((w.flatten(1), (b / _ONES)[:, None].expand(-1, _ONES)), 1)
     w = w.view(2, 2, -1, c, w.shape[1]).permute(4, 3, 2, 0, 1)
     rest = F.conv3d(w, conv, padding=2)
     second = F.conv3d(w[:, :, :1].expand_as(w), conv, padding=2)

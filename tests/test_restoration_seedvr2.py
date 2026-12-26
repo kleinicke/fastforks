@@ -260,13 +260,18 @@ def test_fused_vae_of_a_clip_matches_the_plain_one() -> None:
     fused = ClipVAE(plain)
     x = torch.rand(1, 3, 9, 80, 112, device="cuda") * 2 - 1
     eps = torch.randn(1, 16, 3, 10, 14, device="cuda")
+
+    def relative_rms(got: torch.Tensor, want: torch.Tensor) -> float:
+        """Every frame's error (bf16 against float16) relative to the result's spread; the largest."""
+        dims = [d for d in range(want.ndim) if d != (2 if want.ndim == 5 else 0)]
+        return float(((got.float() - want.float()).square().mean(dims).sqrt() / want.float().std()).max())
+
     with torch.inference_mode():
         z = plain.encode(x, eps)
-        torch.testing.assert_close(fused.encode(x, eps).float(), z, atol=0.03 * float(z.std()), rtol=0.03)
+        assert relative_rms(fused.encode(x, eps), z) < 0.01
         want = plain.decode(z)
         for _ in range(2):  # a clip leaves nothing behind for the next one
-            got = fused.decode(z).float()
-            torch.testing.assert_close(got, want, atol=0.03 * float(want.std()), rtol=0.03)
+            assert relative_rms(fused.decode(z), want) < 0.01
 
 
 def test_windows_share_the_noise_of_their_common_latents() -> None:

@@ -112,7 +112,7 @@ def infer(net: Net, image: torch.Tensor, scale: int, noise: Noise) -> torch.Tens
     return _output(net(x, eps, z))
 
 
-_COLOUR_CELL = 32  # output pixels per cell of the low-frequency colour match
+_COLOUR_CELL = 32  # fixed: our colour match, not the network; output pixels per cell of the low-frequency colour match
 
 
 def _match_colours(frame: torch.Tensor, source: torch.Tensor) -> None:

@@ -772,9 +772,12 @@ CPU, float32: max |diff| <= 0.02 vs the original. GPU, bfloat16 (the default), p
 ### Limitations
 
 - Generative restoration: the output depends on `seed` (one CPU generator draws the VAE posterior noise and the diffusion noise, upstream's default 666); other seeds give other plausible details.
-- CUDA kernels group up to eight images or tiles within 786,432 padded input pixels. Each group shares streamed weights and expands NF4 projections once per attention or MLP stage. Each frame has independent noise and attention. This image API omits temporal attention.
+- CUDA kernels group up to eight images or tiles within 786,432 padded input pixels. Each group shares streamed weights and expands NF4 projections once per attention or MLP stage. Each image has independent noise and attention.
+- Restore the frames of a clip with `video`: called one by one they flicker more.
+- `video` with the 3 B model on an RTX 5060 Ti (kernels, windows of 21 frames): 1280 x 720 output takes 615 ms per frame and 11.6 GiB. 1920 x 1080 output does not fit on 16 GB in one piece; with `tile=384` it takes 1.55 s per frame and 8.7 GiB.
 - The input is padded on the bottom and right (replicate) so that `scale x` its size is a multiple of 16, and the output cropped back; the original centre-crops the resized frame to a multiple of 16 instead.
-- No colour fix: the authors' scripts optionally match the output colours to the input with StableSR's wavelet reconstruction (non-commercial code), which is not included.
+- No colour fix of single images: the authors' scripts optionally match the output colours to the input with StableSR's wavelet reconstruction (non-commercial code), which is not included.
+- `video` matches the low frequencies of each frame's colours to the input.
 - The 3 B model needs ~7 GB for its weights plus the VAE's activations (~14 GB peak at 960 x 1696 output); `stream=False` keeps them resident; by default (`stream=True`, CUDA) they stay in ~6.6 GB of page-locked host RAM (~9 GB peak at that size, ~3.5 GB in `kernels` mode).
 - The 3 B TensorRT measurement uses `stream=False` and fixed 64 x 64 input. Export with `export_onnx`, then build the engine in a fresh process. On 25 DIV2K crops the largest per-crop PSNR change was 0.109 dB. The largest single-pixel RGB channel difference was 0.627 on the [0, 1] scale.
 - The 7 B model's weights are 16.5 GB in bf16: it runs with the default `stream=True` (blocks in ~16.5 GB of page-locked host RAM; load fails with an error when less is free) or `quant="nf4"` (~4.6 GB resident); with `stream=false` and no quant it runs out of GPU memory.
