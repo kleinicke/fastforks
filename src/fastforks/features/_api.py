@@ -20,7 +20,7 @@ from fastforks._core.lazy import lazy
 from fastforks._core.model import Backend
 from fastforks._core.netsize import check_network_size
 from fastforks._core.outputs import NumpyOutputs
-from fastforks._core.preprocess import resize_crop_scale_kernel, resize_library, scale, scale_host
+from fastforks._core.preprocess import resize_crop_scale_kernel, resize_library, scale, scale_host, unit_float
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -231,7 +231,7 @@ class FeaturesModel(core.Model):
     def _prepare(self, x: torch.Tensor, hw: tuple[int, int]) -> torch.Tensor:
         io = self.variant.io
         y = resize_crop_scale_kernel(x, io, self._resize, target=hw)
-        return prepare(x, hw, io) if y is None else y
+        return prepare(unit_float(x), hw, io) if y is None else y
 
     def __call__(self, image: ImageLike, *, size: Size = None, layers: Layers = ()) -> FeaturesResult:
         """Extract features of an image.
@@ -256,7 +256,7 @@ class FeaturesModel(core.Model):
         Raises:
             InputError: Unsupported or too small image, bad `size`, `layers` out of range or not supported.
         """
-        x = to_rgb_batch(image, self._device)
+        x = to_rgb_batch(image, self._device, keep_uint8=self._resize is not None)
         self._check_size(x)
         hw = self._network_size(*x.shape[-2:], size)
         idx = self._layers(layers)

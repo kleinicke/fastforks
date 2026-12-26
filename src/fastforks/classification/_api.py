@@ -27,6 +27,7 @@ from fastforks._core.preprocess import (
     resize_library,
     scale,
     scale_host,
+    unit_float,
 )
 from fastforks.shared.ranking import top_k_stable
 
@@ -183,7 +184,7 @@ class ClassificationModel(core.Model):
         Raises:
             InputError: Unsupported or too small image.
         """
-        x = to_rgb_batch(image, self._device)
+        x = to_rgb_batch(image, self._device, keep_uint8=self._resize is not None)
         self._check_size(x)
         out = self._batched(self._run, x)
         logits = self._check_outputs(out, {"logits": (x.shape[0], len(self.class_names))})["logits"]
@@ -201,7 +202,7 @@ class ClassificationModel(core.Model):
         if self._device is arrays.HOST:  # an array runner: NumPy
             return self._runner(scale_host(resize_crop_host(cast("Any", x), io), io))  # ty: ignore[invalid-argument-type]
         y = resize_crop_scale_kernel(x, io, self._resize)
-        return self._runner(scale(resize_crop(x, io), io) if y is None else y)
+        return self._runner(scale(resize_crop(unit_float(x), io), io) if y is None else y)
 
 
 def bench_inputs(model: ClassificationModel, size: BenchSize) -> BenchInputs:

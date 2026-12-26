@@ -419,7 +419,7 @@ def test_torch_resize(dev, seed):
     for _ in range(6):
         n, c = r.choice((1, 2)), r.randint(1, 3)
         ih, iw = r.randint(1, 600), r.randint(1, 600)
-        oh, ow = r.choice((ih, r.randint(max(1, ih // 29), 600))), r.randint(max(1, iw // 29), 600)  # aa: < 31x
+        oh, ow = r.choice((ih, r.randint(max(1, ih // 29), 600))), r.randint(max(1, iw // 60), 600)  # aa: < 63x
         for dt in (torch.float32, torch.float16):
             x = _randn(g, n, c, ih, iw, mag=mag, offset=-0.5 * mag).to(dev, dt)
             ref = F.interpolate(x, (oh, ow), mode="bilinear", align_corners=False)
@@ -458,6 +458,9 @@ def test_torch_resize(dev, seed):
         x = (_randn(g, r.choice((1, 2)), 3, r.randint(60, 1400), r.randint(60, 1400)) * 0.3 + 0.5).to(dev)
         got = resize_crop_scale_kernel(x, io, torch_resize)
         assert got is None or _same(got, scale(resize_crop(x, io), io).contiguous()), (io, x.shape)
+        photo = (x.clamp(0, 1) * 255).byte()  # read as it is, without a float32 copy
+        got = resize_crop_scale_kernel(photo, io, torch_resize)
+        assert got is None or _same(got, scale(resize_crop(photo / 255, io), io).contiguous()), (io, x.shape)
         # Patch-aligned features use the entire non-square destination, even with a classifier crop on the card.
         target = (224, 336)
         got = resize_crop_scale_kernel(x, io, torch_resize, target=target)
@@ -466,6 +469,17 @@ def test_torch_resize(dev, seed):
             ref = ref.clamp(0, 1)
         assert got is None or _same(got, scale(ref, io)), (io, x.shape)
         assert resize_crop_scale_kernel(x, io, torch_resize, target=tuple(x.shape[-2:])) is None
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_torch_resize_large_photo(dev, seed):
+    """A 12-megapixel-wide uint8 photo squashed to a network's square input equals the antialiased bicubic of floats."""
+    g = _gen(seed)
+    photo = torch.randint(0, 256, (1, 3, 1500, 4000 + seed), generator=g, dtype=torch.uint8).to(dev)  # 73 taps a row
+    ref = F.interpolate(photo / 255, (224, 224), mode="bicubic", antialias=True).clamp(0, 1)
+    got = resize_crop_scale_kernel(photo, Io(input="0-1", interpolation="bicubic"), torch_resize, target=(224, 224))
+    assert got is not None
+    assert _same(got, ref)
 
 
 @pytest.mark.parametrize("seed", SEEDS)

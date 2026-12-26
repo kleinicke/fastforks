@@ -41,8 +41,10 @@ SIGNATURES = {
     "aa_table": "ppiifiii",
     "aa_f": _AA,
     "aa_h": _AA,
+    "aa_u": _AA,
     "aa_rows_f": _ROWS,
     "aa_rows_h": _ROWS,
+    "aa_rows_u": _ROWS,
     "norm_cl": "pppiif" + "f" * 6,
     "blmm_h": "pp" + "i" * 4 + "ff",
     "blmm_f": "pp" + "i" * 4 + "ff",
@@ -78,7 +80,7 @@ _PLANES = 64  # fixed: but bilinear resizes of more NCHW planes (0.35 us each, o
 _IMAGE = 128  # output pixels per row above which PyTorch's bicubic is as fast for a few planes
 _SEPARATE, _TAPS = 64, 20e6  # antialiased taps per pixel, bicubic taps above which the output's rows share the x pass
 _FEW, _VALUE, _QUICK = 200, 40, 75e6  # antialiased: up to `_FEW` taps per value, `_QUICK` with `_VALUE` more for each
-_MAX_TAPS = 64  # antialias span per output index (downscale <= 31.5); larger: F.interpolate
+_MAX_TAPS = 256  # antialias span per output index (downscale <= 127, bicubic 63); larger: F.interpolate
 _BX, _BY = 32, 8
 _PER_SM = 8  # blocks of a launch per SM
 _THREADS = 256  # of a block, at most
@@ -544,10 +546,11 @@ def _antialiased(  # noqa: PLR0913 - the resize, the window and the value map
     values: tuple[float, ...] = (1.0,) * 7,
 ) -> torch.Tensor:
     """The `box` (top, left, h, w) window of ATen's antialiased resize; `flags`, `values`: `aa_impl`'s value map."""
-    dtype, device, t = x.dtype, x.device, None
+    device, t = x.device, None
+    dtype = torch.float32 if x.dtype == torch.uint8 else x.dtype
     (shape, grid, block, args), first = _aa_plan(x.shape, size, box, cubic=cubic)
     wy, sy, wx, sx = _tables((args[0], args[1]), size, dtype, device, cubic=cubic)
-    lib, kind = load(device), _SUFFIX[dtype]
+    lib, kind = load(device), "u" if x.dtype == torch.uint8 else _SUFFIX[dtype]
     y = torch.empty(shape, dtype=dtype, device=device)
     if first:
         t = torch.empty(first[0], dtype=dtype, device=device)
@@ -599,9 +602,11 @@ def resize_crop(  # noqa: PLR0913 - the resize, the window and the value map
     """A window of an antialiased resize, mapped: the classification input (same bits as torch).
 
     The `box` (top, left, h, w) window of `F.interpolate(x, size, mode, antialias=True)` (bicubic: `.clamp(0, 1)`),
-    then `* mul` or `(v - mean) / std` (`norm`); float32 RGB NCHW in and out. None: not taken.
+    then `* mul` or `(v - mean) / std` (`norm`); RGB NCHW, float32 or uint8 (as `x / 255`), float32 out. None: not
+    taken.
     """
-    if x.dtype != torch.float32 or x.shape[1] != 3 or not antialias_supported(x, size, cubic=cubic):  # noqa: PLR2004 - RGB
+    taken = x.is_cuda and x.ndim == 4 and x.dtype in {torch.float32, torch.uint8} and x.is_contiguous()  # noqa: PLR2004
+    if not taken or x.shape[1] != 3 or not x.numel() or not _fits(x.shape, size, cubic=cubic):  # noqa: PLR2004 - RGB
         return None
     mean, std = norm or ((0.0,) * 3, (1.0,) * 3)
     flags = int(cubic) | (2 if mul is not None else 0) | (4 if norm is not None else 0)
