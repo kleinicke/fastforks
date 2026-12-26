@@ -37,7 +37,7 @@ from torch import nn
 from fastforks._core.deferred_init import skipped_init
 from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
-from fastforks._optimize.conv_ops import linear
+from fastforks._optimize.conv_ops import GELU, linear
 from fastforks.kernels import cudnn_hacc, knn_attention, vit_gemm
 from fastforks.multiview._render import ANTIALIASED, quaternion_matrix, render, sh_basis
 from fastforks.multiview._runner import Forward, Runner, f64, invert, matrix_quaternion, quaternion_product
@@ -56,7 +56,6 @@ from .net.mv_unimatch import MultiViewUniMatch
 from .net.point_transformer import (
     CHUNK,
     MLP,
-    KNNAttention,
     MultViewLowresAttn,
     PlainPointTransformer,
     PointLinearWrapper,
@@ -217,9 +216,9 @@ class Net(nn.Module):
             cnn = [F.interpolate(c, size, mode="bilinear", align_corners=True) for c in cnn]
             if mv.shape[-2:] != size:
                 mv = F.interpolate(mv, size, mode="bilinear", align_corners=True)
-        features = torch.cat((mono, *cnn, mv), 1)
+        features = (mono, *cnn, mv)
+        x = images.to(mv.dtype)
         del mono, cnn, mv
-        x = images.to(features.dtype)
         if p.fixed_latent:
             if p.latent == 8:
                 x = F.interpolate(x, scale_factor=0.5, mode="area")
@@ -230,9 +229,9 @@ class Net(nn.Module):
         hl, wl = latent_depth.shape[-2:]
         lprob = F.interpolate(prob, (hl, wl), mode="nearest") if prob.shape[-2:] != (hl, wl) else prob
         out = self.gaussian_regressor(
-            torch.cat((x, latent_depth[0, :, None].to(x.dtype), lprob.to(x.dtype), features), 1)
+            torch.cat((x, latent_depth[0, :, None].to(x.dtype), lprob.to(x.dtype), *features), 1)
         )
-        out = torch.cat((out, x, features, lprob.to(x.dtype)), 1)
+        out = torch.cat((out, x, *features, lprob.to(x.dtype)), 1)
         tokens = self.proj(out.permute(0, 2, 3, 1).reshape(v * hl * wl, -1))
         del out, features, x, lprob
         origins, dirs = _rays(_pixels(hl, wl, dev)[None], k, c2w)
@@ -299,7 +298,7 @@ class Net(nn.Module):
         state = self.update_proj(g.pop("condition"))
         if p.same_points and m in (4, 16):
             state = F.interpolate(state, scale_factor=round(m**0.5), mode="bilinear", align_corners=True)
-        state = state.permute(0, 2, 3, 1).reshape(-1, STATE_CHANNELS)
+        state = state.to(dt).permute(0, 2, 3, 1).reshape(-1, STATE_CHANNELS)  # autocast interpolates in float32
         hl, wl = h // p.latent, w // p.latent
         fh, fw = (hl * round(m**0.5), wl * round(m**0.5)) if p.same_points and m in (4, 16) else (hl, wl)
         cur = {name: g.pop(name) for name in ("means", "scales", "rotations", "opacities", "harmonics")}
@@ -544,35 +543,45 @@ class Portable(_Base):
         return Forward(self.net, lambda _net, *inputs: self.forward(*inputs))
 
 
-def _indexed_attention(m: KNNAttention, pxo: tuple, knn_idx: torch.Tensor) -> torch.Tensor:
-    """Attend at the exact indices chosen by the point block's shared kNN query."""
-    _, x, _ = pxo
-    return m.proj(knn_attention.attention(m.qkv(x), knn_idx))
-
-
 def _point_block(m: TransformerBlock, pxo: tuple, knn_idx: torch.Tensor) -> torch.Tensor:
     """Bound LayerNorm's FP32 working set before projecting all neighbours' QKV."""
-    p, x, o = pxo
+    _, x, _ = pxo
     if x.shape[0] > CHUNK and x.dtype == torch.float16:
         projection = m.attn.qkv
         qkv = x.new_empty((x.shape[0], projection.out_features))
         for part, out in zip(x.split(CHUNK), qkv.split(CHUNK), strict=True):
             linear(m.norm1(part).half(), projection.weight, out=out)
-        neighbours = knn_attention.attention(qkv, knn_idx)
-        del qkv
-        x = x + m.attn.proj(neighbours)
-        del neighbours
     else:
-        x = x + m.attn((p, m.norm1(x), o), knn_idx=knn_idx)
-    # Tile the normalization and both projections together so the expanded features
-    # are consumed while hot. The separate residual preserves the fc2 output rounding.
+        qkv = m.attn.qkv(m.norm1(x))
+    neighbours = knn_attention.attention(qkv, knn_idx)
+    del qkv
+    proj, fc1, fc2 = m.attn.proj, m.mlp.fc1, m.mlp.fc2
     gemm = vit_gemm.load(x.device)
-    fc1, fc2 = m.mlp.fc1, m.mlp.fc2
+    x = gemm.gemm(neighbours, proj.weight, proj.bias, res=x)
+    del neighbours
+    # Tile the normalization and both projections together so the expanded features
+    # are consumed while hot.
     for part in x.split(_POINT_TILE):
         hidden = gemm.gemm(m.norm2(part).half(), fc1.weight, fc1.bias, gelu=True)
-        part.add_(gemm.gemm(hidden, fc2.weight, fc2.bias))
+        gemm.gemm(hidden, fc2.weight, fc2.bias, res=part, out=part)
         del hidden
     return x
+
+
+def _tiled_head(m: nn.Sequential, x: torch.Tensor) -> torch.Tensor:
+    """`m(x)` of Linears with a GELU between each two, in tiles of rows."""
+    *hidden, last = (layer for layer in m if isinstance(layer, nn.Linear))
+    y = x.new_empty(len(x), last.out_features)
+    for part, out in zip(x.split(_POINT_TILE), y.split(_POINT_TILE), strict=True):
+        t = part
+        for layer in hidden:
+            t = linear(t, layer.weight, layer.bias, act=GELU)
+        linear(t, last.weight, last.bias, out=out)
+    return y
+
+
+def _add_conv(m: MultViewLowresAttn, x: torch.Tensor, residual: torch.Tensor) -> torch.Tensor:
+    return cudnn_hacc.module_conv(m.conv, x, res=residual)
 
 
 class Kernels(_Base):
@@ -585,12 +594,14 @@ class Kernels(_Base):
         mod = gsraster.load(ctx.device)
         self.net.render = functools.partial(gsraster.render, mod)
         for m in self.net.modules():
-            if isinstance(m, KNNAttention):
-                override(m, _indexed_attention)
+            if isinstance(m, MultViewLowresAttn):
+                override(m, _add_conv, "add_conv")
             if isinstance(m, TransformerBlock):
                 override(m, _point_block)
             if isinstance(m, PlainPointTransformer):
                 m.knn = functools.partial(gsraster.knn, mod)  # ty: ignore[invalid-assignment]
+        override(self.net.gaussian_head, _tiled_head)
+        override(self.net.update_head, _tiled_head)
         vit_gemm.load(ctx.device)
         knn_attention.load(ctx.device)
         fuse_network(self.net, ctx.device)
