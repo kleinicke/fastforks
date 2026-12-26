@@ -4,7 +4,7 @@
 //   out = sum_p w_p * grid_sample(map_level(p), 2 * loc - 1)   (bilinear, zeros padding, align_corners=False)
 // The maps are read in place through strides: element (b, head, c, y, x) of level l is
 //   ptr_l[b * sb_l + head * sh_l + c * sc_l + y * sy_l + x * sx_l].
-// One thread per (row = b * Q + q, head, channel); out is [rows, heads * dh].
+// One thread per (row = b * Q + q, head, 8 channels); out is [rows, heads * dh], dh a multiple of 8.
 #include <cuda_fp16.h>
 #include <stdint.h>
 
@@ -14,8 +14,29 @@ struct Level {
     long long sb, sh, sc, sy, sx;
 };
 
-__device__ __forceinline__ float tap(const Level& L, long long base, int x, int y) {
-    return (x >= 0 && x < L.w && y >= 0 && y < L.h) ? __half2float(L.p[base + y * L.sy + x * L.sx]) : 0.f;
+struct Taps {
+    float v[8];
+};
+
+// Eight channels of one map element (zeros outside); `packed`: they are neighbours in memory, 16-byte aligned.
+__device__ __forceinline__ Taps tap8(const Level& L, bool packed, long long base, int x, int y) {
+    Taps r = {{0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f}};
+    if (x < 0 || x >= L.w || y < 0 || y >= L.h) return r;
+    const __half* p = L.p + base + y * L.sy + x * L.sx;
+    if (packed) {
+        const uint4 u = *(const uint4*)p;
+        const __half2* h = (const __half2*)&u;
+#pragma unroll
+        for (int i = 0; i < 4; ++i) {
+            const float2 f = __half22float2(h[i]);
+            r.v[2 * i] = f.x;
+            r.v[2 * i + 1] = f.y;
+        }
+    } else {
+#pragma unroll
+        for (int i = 0; i < 8; ++i) r.v[i] = __half2float(p[i * L.sc]);
+    }
+    return r;
 }
 
 struct Levels {  // by value: read from the parameters, an array filled from arguments would sit on the stack
@@ -25,7 +46,7 @@ struct Levels {  // by value: read from the parameters, an array filled from arg
 extern "C" __global__ void __launch_bounds__(256) detr_deform(
     const __half* off, const __half* logits, const __half* ref, const __half* scale, __half* out, int off_row,
     int logit_row, int queries, int heads, int dh, int levels, long long total, float offset_scale, Levels lv) {
-    const long long t = (long long)blockIdx.x * blockDim.x + threadIdx.x;
+    const long long t = ((long long)blockIdx.x * blockDim.x + threadIdx.x) * 8;
     if (t >= total) return;
     const int c = (int)(t % dh);
     const long long rh = t / dh;
@@ -43,11 +64,12 @@ extern "C" __global__ void __launch_bounds__(256) detr_deform(
     const float inv = 1.f / s;
     const float rx = __half2float(ref[row * 4]), ry = __half2float(ref[row * 4 + 1]);
     const float rw = __half2float(ref[row * 4 + 2]) * offset_scale, rhh = __half2float(ref[row * 4 + 3]) * offset_scale;
-    float acc = 0.f;
+    float acc[8] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
     int j = 0;
     for (int l = 0; l < levels; ++l) {
         const Level& L = lv.v[l];
         const long long base = b * L.sb + head * L.sh + c * L.sc;
+        const bool packed = L.sc == 1 && (((unsigned long long)(L.p + base) | (L.sy * 2) | (L.sx * 2)) & 15) == 0;
         for (int k = 0; k < L.n; ++k, ++j) {
             const float sc = __half2float(scale[j]);
             const float lx = rx + __half2float(o[2 * j]) * sc * rw;
@@ -56,12 +78,16 @@ extern "C" __global__ void __launch_bounds__(256) detr_deform(
             const float xf = floorf(x), yf = floorf(y);
             const int x0 = (int)xf, y0 = (int)yf;
             const float ax = x - xf, ay = y - yf;
-            const float v = (1.f - ay) * ((1.f - ax) * tap(L, base, x0, y0) + ax * tap(L, base, x0 + 1, y0)) +
-                            ay * ((1.f - ax) * tap(L, base, x0, y0 + 1) + ax * tap(L, base, x0 + 1, y0 + 1));
-            acc += __expf(__half2float(lg[j]) - m) * inv * v;
+            const float w = __expf(__half2float(lg[j]) - m) * inv;
+            const Taps a = tap8(L, packed, base, x0, y0), b1 = tap8(L, packed, base, x0 + 1, y0);
+            const Taps c0 = tap8(L, packed, base, x0, y0 + 1), d = tap8(L, packed, base, x0 + 1, y0 + 1);
+#pragma unroll
+            for (int i = 0; i < 8; ++i)
+                acc[i] += w * ((1.f - ay) * ((1.f - ax) * a.v[i] + ax * b1.v[i]) + ay * ((1.f - ax) * c0.v[i] + ax * d.v[i]));
         }
     }
-    out[t] = __float2half(acc);
+#pragma unroll
+    for (int i = 0; i < 8; ++i) out[t + i] = __float2half(acc[i]);
 }
 
 // The RT-DETR / D-FINE input step in two launches, bit-exact to `prepare` + `.half()` + channels-last:

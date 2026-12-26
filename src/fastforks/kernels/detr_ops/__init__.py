@@ -74,6 +74,7 @@ def sample(  # noqa: PLR0913, PLR0917 - the attention's operands
         and all(t.dtype == torch.float16 and t.device == off.device for t in tensors)
         and 0 < len(levels) <= MAX_LEVELS
         and 0 < n <= MAX_POINTS
+        and dh % 8 == 0
         and off_row is not None
         and logit_row is not None
         and off.shape[-1] == heads * n * 2
@@ -91,7 +92,7 @@ def sample(  # noqa: PLR0913, PLR0917 - the attention's operands
     args = _packed(levels)
     load(off.device).launch(
         "detr_deform",
-        ((total + 255) // 256, 1, 1),
+        ((total + 2047) // 2048, 1, 1),  # 8 channels per thread
         (256, 1, 1),
         off,
         logits,

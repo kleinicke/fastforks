@@ -5,19 +5,20 @@
 #include <cuda_fp16.h>
 #include <stdint.h>
 
-// value: fp16 [B, S, NH, D] (D even); off: fp16 [B, S, NH, L, P, 2] raw offsets (pixels of the target level);
+// value: fp16 [B, S, NH, D] (D a multiple of 8, 16-byte aligned);
+// off: fp16 [B, S, NH, L, P, 2] raw offsets (pixels of the target level);
 // logit: fp16 [B, S, NH, L*P] pre-softmax weights; shapes: int32 [L, 2] (h, w); start: int32 [L] level start index.
 // out: fp16 [B, S, NH, D]. Softmax, locations and bilinear weights in fp32; grid_sample semantics (align_corners=False,
-// zero padding): x = loc_x * w - 0.5. One thread per (b, s, h, d/2).
+// zero padding): x = loc_x * w - 0.5. One thread per (b, s, h, d/8).
 extern "C" __global__ void msda_self_h(const __half* __restrict__ value, const __half* __restrict__ off,
                                        const __half* __restrict__ logit, const int* __restrict__ shapes,
                                        const int* __restrict__ start, __half* __restrict__ out,
                                        int B, int S, int NH, int D, int L, int P) {
-    int D2 = D / 2;
-    long long n = (long long)B * S * NH * D2;
+    int D8 = D / 8;
+    long long n = (long long)B * S * NH * D8;
     for (long long i = blockIdx.x * (long long)blockDim.x + threadIdx.x; i < n; i += (long long)gridDim.x * blockDim.x) {
-        int d2 = (int)(i % D2);
-        long long t = i / D2;
+        int d8 = (int)(i % D8);
+        long long t = i / D8;
         int h = (int)(t % NH);
         t /= NH;
         int s = (int)(t % S);
@@ -35,12 +36,12 @@ extern "C" __global__ void msda_self_h(const __half* __restrict__ value, const _
         float den = 0.f;
         for (int k = 0; k < L * P; ++k) den += __expf(__half2float(lg[k]) - mx);
         float inv = 1.f / den;
-        float2 acc = make_float2(0.f, 0.f);
+        float acc[8] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
         for (int l = 0; l < L; ++l) {
             int hl = shapes[2 * l], wl = shapes[2 * l + 1];
-            const __half2* vb = (const __half2*)(value + (((long long)b * S + start[l]) * NH + h) * D) + d2;
-            long long rowp = (long long)wl * NH * D2;   // half2 stride of one row of this level
-            long long colp = (long long)NH * D2;
+            const uint4* vb = (const uint4*)(value + (((long long)b * S + start[l]) * NH + h) * D) + d8;
+            long long rowp = (long long)wl * NH * D8;   // uint4 stride of one row of this level
+            long long colp = (long long)NH * D8;
             for (int p = 0; p < P; ++p) {
                 int k = l * P + p;
                 float a = __expf(__half2float(lg[k]) - mx) * inv;
@@ -53,13 +54,21 @@ extern "C" __global__ void msda_self_h(const __half* __restrict__ value, const _
                     int xx = x0 + (c & 1), yy = y0 + (c >> 1);
                     if (xx < 0 || yy < 0 || xx >= wl || yy >= hl) continue;
                     float wgt = a * ((c & 1) ? lx : 1.f - lx) * ((c >> 1) ? ly : 1.f - ly);
-                    float2 v = __half22float2(vb[yy * rowp + xx * colp]);
-                    acc.x += wgt * v.x;
-                    acc.y += wgt * v.y;
+                    const uint4 u = vb[yy * rowp + xx * colp];
+                    const __half2* v2 = (const __half2*)&u;
+                    #pragma unroll
+                    for (int j = 0; j < 4; ++j) {
+                        float2 v = __half22float2(v2[j]);
+                        acc[2 * j] += wgt * v.x;
+                        acc[2 * j + 1] += wgt * v.y;
+                    }
                 }
             }
         }
-        ((__half2*)(out + qbase * D))[d2] = __floats2half2_rn(acc.x, acc.y);
+        uint4 o;
+        #pragma unroll
+        for (int j = 0; j < 4; ++j) ((__half2*)&o)[j] = __floats2half2_rn(acc[2 * j], acc[2 * j + 1]);
+        ((uint4*)(out + qbase * D))[d8] = o;
     }
 }
 
