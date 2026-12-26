@@ -120,7 +120,7 @@ def prepare_kernels(model: nn.Module, device: torch.device) -> None:
             and (
                 m.weight.dim() == 4
                 or cudnn_hacc.fits_fused(m.weight.shape, m.dilation, m.padding, m.stride)
-                or cudnn_hacc.pads_to_fused(m.weight.shape, more=True)
+                or cudnn_hacc.pads_to_fused(m.weight.shape, m.padding, more=True)
             )
             and m.padding_mode == "zeros"
             and not isinstance(m.padding, str)

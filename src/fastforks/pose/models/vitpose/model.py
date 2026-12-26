@@ -257,8 +257,6 @@ class Kernels(Portable):
         super().__init__(ctx)
         self.blocks = [] if ctx.params.stream else [b for b in self.net.blocks if isinstance(b, Block)]
         self.w4 = [tuple(_w4(getattr(b, n).weight) for n in ("qkv", "proj", "fc1", "fc2")) for b in self.blocks]
-        pw = self.net.patch.weight.detach()
-        self.patch_w = F.pad(pw, (0, 0, 0, 0, 0, 1)).contiguous(memory_format=torch.channels_last)  # C 3 -> 4
         self.net.head.to(memory_format=torch.channels_last)
         head = self.net.head
         if isinstance(head[0], torch.nn.ConvTranspose2d) and not ctx.params.stream:
@@ -284,29 +282,16 @@ class Kernels(Portable):
             capture_warmup=not direct_capture(ctx),
         )
 
-    def _tokens(self, crops: torch.Tensor) -> torch.Tensor:
-        """`ViTPose.tokens` of the normalized crops: the patch conv on a zero 4th channel, channels-last.
-
-        cuDNN runs the C = 3 conv at half that speed (16 crops: 358 / 275 us NCHW / NHWC vs 183 us, fp32 accumulate).
-        """
-        p, _, h, w = crops.shape
-        x = crops.new_empty((p, h, w, 4), dtype=torch.half).permute(0, 3, 1, 2)
-        x[:, 3].zero_()
-        x[:, :3] = (crops - self.mean) / self.std
-        net = self.net
-        return F.conv2d(x, self.patch_w, net.patch.bias, PATCH, PATCH_PAD).flatten(2).transpose(1, 2) + net.pos
-
     def _head(self, f: torch.Tensor) -> torch.Tensor:
         return self.net.head(f) if self.simple is None else _simple_head(f, *self.simple)
 
     def _decoded(self, crops: torch.Tensor) -> torch.Tensor:
         """`[P, K, 3]` float32 (x, y in heatmap pixels after DARK, score) of crops in [0, 1] at the network size."""
+        t = self.net.tokens(((crops - self.mean) / self.std).half())
         if self.ctx.params.stream:
-            t = self.net.tokens(((crops - self.mean) / self.std).half())
             for block in self.net.blocks:
                 t = block(t)
         else:
-            t = self._tokens(crops)
             for b, w in zip(self.blocks, self.w4, strict=True):
                 t = _block(b, w, t)
         hm = self._head(self.net.feature_map(t).contiguous(memory_format=torch.channels_last)).float()

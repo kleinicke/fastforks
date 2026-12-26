@@ -126,6 +126,9 @@ def test_small_products_and_patches_of_models_with_graphs(monkeypatch: pytest.Mo
             "b": nn.Linear(128, 8),
             "patches": nn.Conv2d(3, 96, 8, 8),
             "unbiased": nn.Conv2d(3, 96, 8, 8, bias=False),
+            "large": nn.Conv2d(3, 96, 32, 32),
+            "valid": nn.Conv2d(3, 96, 8, 8, padding="valid"),
+            "padded": nn.Conv2d(3, 96, 8, 8, padding=2),
             "stem": nn.Conv2d(3, 8, 3),
         }
     )
@@ -134,9 +137,9 @@ def test_small_products_and_patches_of_models_with_graphs(monkeypatch: pytest.Mo
     cudnn_hacc.route_patches(net)
     x, image = (torch.randn(s, device="cuda", dtype=torch.float16) for s in ((200, 128), (2, 3, 40, 56)))
     with torch.inference_mode():
-        for name, v in (("a", x), ("b", x), ("patches", image), ("unbiased", image), ("stem", image)):
-            m = net[name]
-            plain = F.linear if isinstance(m, nn.Linear) else functools.partial(F.conv2d, stride=m.stride)
+        for m in net.values():
+            v = x if isinstance(m, nn.Linear) else image
+            plain = F.linear if v is x else functools.partial(F.conv2d, stride=m.stride, padding=m.padding)
             ref = plain(v.float(), m.weight.float(), None if m.bias is None else m.bias.float())
             torch.testing.assert_close(m(v).float(), ref, rtol=0, atol=2e-2)
-    assert calls == ["lin", "conv_fused", "conv_fused"]
+    assert calls == ["lin"] + ["conv_fused"] * 5

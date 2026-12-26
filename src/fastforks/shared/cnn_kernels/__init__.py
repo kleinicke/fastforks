@@ -410,7 +410,7 @@ def _mark(m: Patched) -> None:
     if kind in {nn.Conv2d, nn.Conv3d} and zeros and m.groups == 1:
         pad = -w.shape[0] % 8
         padded = torch.cat([w, w.new_zeros(pad, *w.shape[1:])], 0)
-        if padded.shape[1] % 8 and cudnn_hacc.pads_to_fused(padded.shape, more=True):
+        if padded.shape[1] % 8 and cudnn_hacc.pads_to_fused(padded.shape, m.padding, more=True):
             padded = cudnn_hacc.pad8(padded)
         m._fused = cudnn_hacc.fits_fused(padded.shape, m.dilation, m.padding, m.stride)  # noqa: SLF001
         if m._fused or all(d == 1 for d in m.dilation):  # noqa: SLF001 - cuDNN's first plan of a dilated one can be slow
