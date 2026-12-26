@@ -18,7 +18,8 @@ It needs all of the following:
   older than a library's toolkit; one that rejects a library puts the model on `portable` (`auto`) or raises (`kernels`),
   and `fastforks doctor` lists such models. PTX needs a driver as new as the toolkit (12.8 or 13.0). The CUDA version of
   the installed PyTorch wheel is a separate requirement.
-- Version 0.5.1 has no kernel builds for Jetson and other Arm boards: models run in `portable` there. Version 0.5.0 has
+- Version 0.5.1 has no kernel builds for Jetson and other Arm boards, so `pip` installs 0.5.0 there; 0.5.1 from source
+  runs in `portable`. Version 0.5.0 has
   builds for JetPack 6 (CUDA 12.6, cuDNN 9.3). To build them yourself, run
   `python tools/build_kernels.py --cuda-home /usr/local/cuda` on the board (not tested for 0.5.1). Older Jetsons
   (Xavier, Nano, TX2) ship Python and PyTorch versions too old for FastForks.

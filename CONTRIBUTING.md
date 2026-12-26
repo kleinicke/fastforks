@@ -240,5 +240,6 @@ entry in `docs/data/speed_allowlist.json` with its measured reason; remove the e
 The core wheel `fastforks-core` ships every model family with permissive code; `dists.toml` cuts the others into
 separate distributions by code-licence class, so `pip install fastforks-core` never pulls non-commercial or GPL code and
 `[nc]` adds it. The `fastforks` metapackage has no code: it is `fastforks-core[nc,libs]`. `tools/build_dists.py` builds
-all wheels. Non-commercial weights download only with `FASTFORKS_NONCOMMERCIAL=1` (the test suite sets it). A model's
+all wheels, one per platform we support (Arm Linux stays on 0.5.0, see its docstring); publish no source
+distribution. Non-commercial weights download only with `FASTFORKS_NONCOMMERCIAL=1` (the test suite sets it). A model's
 class is set by its card; a new non-permissive class needs an entry in `dists.toml`.

@@ -143,7 +143,8 @@
 - SAM 3 and SAM 3.1 take clicks (`input_points`, `input_labels`) and `input_masks` on images and return the clicked object as SAM 2 does. `input_boxes` still finds every object like the one in the box. An embedded image takes 11 MB more memory.
 - SAM 3 with `stream=True` also keeps its text layers in host memory: one image needs 630 instead of 1155 MB. Without
   it, a known text on an image embedding takes 13.4 instead of 15.4 ms, and a new text 21.5 instead of 15.3 ms.
-- Jetson and other Arm boards: 0.5.1 has no kernel builds, models run in `portable`. Stay on 0.5.0 for its kernels.
+- Jetson and other Arm Linux machines: `pip install fastforks` stays on 0.5.0, whose kernels are built for them. 0.5.1 has
+  none; installed from source it runs in `portable` there.
 - Removed the 0.1.1 names that warned until 2026-12-15:
   - `load(model, options={...})`: pass options as keywords, `load(model, iters=16)`; `load(..., labels=)` is
     `class_names=`.
