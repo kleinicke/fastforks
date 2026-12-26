@@ -919,7 +919,7 @@ def test_pack_metadata() -> None:
     deps = meta["comfyui"]["project"]["dependencies"]
     assert [deps[0], deps[-1]] == [f"fastforks-core[nc,timm,torchvision]>={core}", mlx]
     # the SfM node (pycolmap: wheels for Windows / Linux x86_64 and macOS arm64 only), the Volume node (nibabel) and
-    # Scan codes (tapirscan: no Windows arm64 wheel)
+    # Scan codes (tapirscan)
     extra = deps[1:-1]
     assert [e.split(">=")[0] for e in extra] == ["pycolmap", "nibabel", "tapirscan"]
     assert all(sys_platform in extra[0] for sys_platform in ("win32", "linux", "darwin")), extra[0]

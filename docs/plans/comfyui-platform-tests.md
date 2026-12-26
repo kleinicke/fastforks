@@ -74,8 +74,7 @@ stubs for ComfyUI and the models. On Linux they also ran in a real ComfyUI (see 
 - Linux: w25 in a real ComfyUI with a phone photo of a page (LoadImage applies EXIF, so a sideways photo is upright),
   with `codes` on and off; uninstall tapirscan and check the Scan codes message names `pip install tapirscan`.
 - Windows x64: the tapirscan wheel installs from the pack's requirements; Scan document on CUDA gives the same text and
-  page size as Linux. Windows ARM: no tapirscan wheel (the requirement is skipped); Scan document without `codes` works,
-  Scan codes fails with the install message, not a crash.
+  page size as Linux. Windows ARM: tapirscan 2 has a wheel; Scan codes reads a QR code.
 - macOS: tapirscan wheel on arm64; Scan document on MPS (no `mlx` entry) gives the same page and text as Linux; time
   of the first call (UVDoc, PP-LCNet, BiRefNet lite all compile or load).
 

@@ -18,8 +18,8 @@ from .nodes_pipelines import _Pipeline
 # the scanner's helper models (MIT / MIT / Apache-2.0 / MIT: in both packs), as the library's defaults
 FINDER, FLATTENER, TURNER, DENOISER = "birefnet-lite", "uvdoc", "pplcnet-doc-ori", "nafnet-sidd"
 CLEAN = ["none", "binarize", "denoise"]
-FORMATS = ["common", "all", "1D", "2D", "retail", "common1D"]
-EFFORT = ["low", "medium", "high", "very-high"]
+FORMATS = ["common", "extended", "all", "1D", "2D", "retail", "postal"]
+EFFORT = ["low", "medium", "high"]
 _CODES_TIP = "Also decode barcodes and QR / Data Matrix codes on the page (needs pip install tapirscan)."
 
 
@@ -201,8 +201,9 @@ class ScanCodes(_Node):
                     FORMATS,
                     {
                         "default": "common",
-                        "tooltip": "Formats to look for: common (QR, Data Matrix, EAN / UPC, Code 128 / 39, ITF), all,"
-                        " only 1D or 2D, retail (EAN / UPC) or common1D. Fewer formats: faster.",
+                        "tooltip": "Formats to look for: common (QR, Data Matrix, EAN / UPC, Code 128 / 39, ITF),"
+                        " extended (also tickets, ID cards, parcels), its 1D or 2D half, retail (EAN / UPC), postal or"
+                        " all 40, some without a check digit. Fewer formats: faster.",
                     },
                 ),
                 "effort": (

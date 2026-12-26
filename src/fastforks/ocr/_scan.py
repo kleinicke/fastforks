@@ -252,9 +252,9 @@ def scan_codes(image: ImageLike, formats: str | list[str] = "common", effort: st
 
     Args:
         image: The image (path, PIL, numpy HWC, torch CHW; one image).
-        formats: Tapirscan's format group (`"retail"`, `"common1D"`, `"common"`: 1D retail / Code 128 / Code 39 /
-            ITF plus QR and Data Matrix, `"1D"`, `"2D"`, `"all"`) or a list of format identifiers.
-        effort: `"low"`, `"medium"`, `"high"` or `"very-high"`: more effort reads smaller, blurrier codes, slower.
+        formats: Tapirscan's format group (`"retail"`, `"common"`: retail / Code 128 / Code 39 / ITF plus QR and Data
+            Matrix, `"extended"`, its halves `"1D"` and `"2D"`, `"postal"`, `"all"`) or a list of groups and formats.
+        effort: `"low"`, `"medium"` or `"high"`: more effort reads smaller, blurrier codes, slower.
 
     Returns:
         The decoded codes (empty if none).
