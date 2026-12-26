@@ -491,10 +491,10 @@ Commercial use: yes.
 - Weights licence: Apache-2.0
 - Licence evidence: <https://github.com/google-ai-edge/mediapipe/blob/cad7f3ab99ebf175947e40c5252c642612aae927/LICENSE>
 - Training data: Google's own training images (BlazeFace: about 66k geographically diverse photos; face mesh: about 30k mobile-camera photos plus synthetic renders; model cards); not a public dataset
-- Options: `score_threshold` = 0.5 (0.0 to 1.0), `presence_threshold` = 0.5 (0.0 to 1.0)
+- Options: `score_threshold` = 0.5 (0.0 to 1.0), `presence_threshold` = 0.5 (0.0 to 1.0), `blendshapes` = False
 - Kernel libraries: none (Not needed: two small depthwise-separable graphs (128 px detector, 256 px mesh) run as CUDA graphs in the portable path. RTX 5060 Ti, 512 px image with one face: 2.4 ms per call, of which the detector net is 0.3 ms and the mesh net 1.0 ms; the rest is host-side pre- and post-processing. To be 10 % faster, a kernel build would need to cut the network time by almost 20 %, and its convolutions already take 1 to 3 us each.)
 - Variants: `mediapipe-face-landmarker`
-- Outputs: keypoints, keypoint_scores, boxes, scores; label_set: `face-478`
+- Outputs: keypoints, keypoint_scores, boxes, scores, keypoint_depths, blendshapes; label_set: `face-478`
 - Input size: any H x W >= 32, padded to a multiple of 32
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `mediapipe-face-landmarker` 3000x4000 (0.4 GiB peak allocated, 0.4 reserved)
 - no kernels: Not needed: two small depthwise-separable graphs (128 px detector, 256 px mesh) run as CUDA graphs in the portable path. RTX 5060 Ti, 512 px image with one face: 2.4 ms per call, of which the detector net is 0.3 ms and the mesh net 1.0 ms; the rest is host-side pre- and post-processing. To be 10 % faster, a kernel build would need to cut the network time by almost 20 %, and its convolutions already take 1 to 3 us each.
@@ -525,7 +525,7 @@ CPU, float32: max |diff| <= 0.05 vs the original. GPU, portable float16: mean |d
 ### Limitations
 
 - module() is the landmark network on crops (landmarks in crop pixels and the presence probability); detection, crops and projection stay outside the exported graph.
-- x, y only: the relative z, the 52 blendshape scores and the facial transformation matrix of the Tasks API are not returned.
+- The facial transformation matrix of the Tasks API is not returned.
 - Short-range detector: faces smaller than about 1/10 of the image side are missed, and the input is one image per call (batch 1).
 
 </details>
@@ -1147,7 +1147,7 @@ Commercial status per variant: `yes` if the code and the weights licence both al
 | [`hrnet-w32-384`](#hrnet) | portable, kernels | Apache-2.0 | Apache-2.0 | coco, imagenet-1k | yes | keypoints, keypoint_scores, boxes, scores |
 | [`hrnet-w48`](#hrnet) | portable, kernels | Apache-2.0 | Apache-2.0 | coco, imagenet-1k | yes | keypoints, keypoint_scores, boxes, scores |
 | [`hrnet-w48-384`](#hrnet) | portable, kernels | Apache-2.0 | Apache-2.0 | coco, imagenet-1k | yes | keypoints, keypoint_scores, boxes, scores |
-| [`mediapipe-face-landmarker`](#mediapipe_face) | portable | Apache-2.0 | Apache-2.0 | unstated | yes | keypoints, keypoint_scores, boxes, scores |
+| [`mediapipe-face-landmarker`](#mediapipe_face) | portable | Apache-2.0 | Apache-2.0 | unstated | yes | keypoints, keypoint_scores, boxes, scores, keypoint_depths, blendshapes |
 | [`mediapipe-hand-landmarker`](#mediapipe_hand) | portable | Apache-2.0 | Apache-2.0 | unstated | yes | keypoints, keypoint_scores, boxes, scores, keypoints_3d, right_hand |
 | [`nlf-l`](#nlf) | portable, kernels | MIT AND BSD-3-Clause | LicenseRef-noncommercial | unstated | **no** (weights: LicenseRef-noncommercial) | keypoints, keypoint_scores, boxes, scores, keypoints_3d, translation, focal, keypoint_uncertainties |
 | [`retinaface-mobilenet0.25`](#retinaface) | portable, kernels | MIT | MIT | wider-face | yes | keypoints, keypoint_scores, boxes, scores |

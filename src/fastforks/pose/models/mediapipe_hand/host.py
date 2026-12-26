@@ -27,9 +27,9 @@ class HandGraph:
     extra_shapes: ClassVar[Mapping[str, tuple[int, ...]]] = {"keypoints_3d": (21, 3), "right_hand": ()}
 
     @staticmethod
-    def extras(raw: tuple[np.ndarray, ...], rot: np.ndarray) -> dict[str, np.ndarray]:
+    def extras(raw: tuple[np.ndarray, ...], side: np.ndarray, rot: np.ndarray) -> dict[str, np.ndarray]:  # noqa: ARG004
         """`extra_shapes` of the network's handedness `[N, 1]` and world landmarks `[N, 63]` (metres, crop axes)."""
-        right, world = raw
+        _, right, world = raw
         x, y, z = np.moveaxis(world.reshape(len(rot), 21, 3), -1, 0)
         c, s = np.cos(rot)[:, None], np.sin(rot)[:, None]
         points = np.stack([c * x - s * y, s * x + c * y, z], -1)

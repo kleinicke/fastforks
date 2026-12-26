@@ -65,6 +65,7 @@
 - The portable 3D body models (GEM-X, NLF, SAM 3D Body) run in float16 by default on NVIDIA GPUs: 1.2x to 3.6x faster with about half the memory. `dtype="float32"` gives the old behaviour. NLF takes `intrinsics=`.
 - MediaPipe face and hand landmarks: 3x faster on pictures with six or more faces, a little faster otherwise.
 - New: `iter_video` and `iter_concept_video` give the masks of a video frame by frame. `iter_video` also takes a camera or any iterator of images, and its memory does not grow with the length.
+- MediaPipe face landmarks come with their depth (`keypoint_depths`), and `load("mediapipe-face-landmarker", blendshapes=True)` adds 52 expression scores per face (`result.blendshapes`, names in `result.blendshape_names`) for 1 ms more. Both equal MediaPipe's own.
 - Promptable segmentation: 200 boxes on one image need 1.0 to 1.7 GB instead of 3.7 to 6.9 GB, and SAM-HQ no longer runs out of 16 GB. SAM, SAM 2.1 and EfficientViT-SAM XL decode them 1.5 to 3 times as fast in kernels mode; masks can differ slightly from the previous version.
 - One image: EdgeTAM 7.1 -> 3.5 ms (it reserves 60 MB more), EfficientViT-SAM L1 7.0 -> 3.3 ms, Grounding DINO 8 % faster with less memory.
 - SAM 2.1 video (tiny): 12 % faster with one object and 21 % with eight, with 13 and 28 % less GPU memory. `segment_instances` reads every frame once and takes 25 % less time.

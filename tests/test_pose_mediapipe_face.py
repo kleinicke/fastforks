@@ -9,10 +9,11 @@ import numpy as np
 import pytest
 import torch
 
+from fastforks import pose
 from fastforks._core import registry
 from fastforks._core.labels import label_set
 from fastforks.pose._api import SKELETONS
-from fastforks.pose.models.mediapipe_face import blaze, host
+from fastforks.pose.models.mediapipe_face import blaze, face, host
 from fastforks.shared import tflite
 
 
@@ -111,6 +112,60 @@ def test_crops_are_read_in_batches():
     assert seen == [8, 3]
     assert presence.tolist() == list(range(11))
     assert lm[:, 0, 0].tolist() == list(range(11))
+
+
+def test_the_depth_is_scaled_like_x():
+    """A crop 512 pixels wide at the network's 256: relative depths double; one value per landmark and face."""
+    lm = np.zeros((2, 478, 3), np.float32)
+    lm[..., 2] = 3.0
+    out = face.FaceGraph.extras((lm,), np.array([512.0, 128.0], np.float32), np.zeros(2))
+    assert out["keypoint_depths"].shape == (2, *face.FaceGraph.extra_shapes["keypoint_depths"])
+    np.testing.assert_allclose(out["keypoint_depths"][:, 0], [6.0, 1.5])
+
+
+def test_blendshapes_ignore_position_and_size_of_the_face():
+    g = np.random.default_rng(0)
+    net = face.Blendshapes.__new__(face.Blendshapes)  # the graph's layout with random weights
+    widths = [
+        (146, 96),
+        (2, 64),
+        *[w for _ in range(4) for w in ((97, 384), (384, 97), (64, 256), (256, 64))],
+        (64, 52),
+    ]
+    net.dense = [(g.normal(0, 0.05, w).astype(np.float32), g.normal(0, 0.05, w[1]).astype(np.float32)) for w in widths]
+    net.scale, net.gains = np.float32(0.5), [np.float32(1)] * 8
+    net.token = g.normal(0, 1, (1, 1, 64)).astype(np.float32)
+    points = g.uniform(0, 200, (3, 478, 2)).astype(np.float32)
+    got = net(points)
+    assert got.shape == (3, 52)
+    assert ((got > 0) & (got < 1)).all()
+    np.testing.assert_allclose(net(points * 2 + 30), got, atol=1e-5)
+    np.testing.assert_allclose(net(points[1:2]), got[1:2], atol=1e-6)  # every face for itself
+
+
+def test_result_names_the_blendshapes():
+    names = label_set("face-blendshapes-52")
+    assert (len(names), names[0], names[25]) == (52, "_neutral", "jawOpen")
+    keypoints = tuple(label_set("face-478"))
+    fields = {
+        "keypoints": torch.zeros(2, 478, 2),
+        "keypoint_scores": torch.ones(2, 478),
+        "boxes": torch.zeros(2, 4),
+        "scores": torch.ones(2),
+        "keypoint_names": keypoints,
+        "skeleton": (),
+        "model": "mediapipe-face-landmarker@1",
+        "backend": "portable",
+        "keypoint_depths": torch.arange(2.0)[:, None].expand(2, 478),
+    }
+    plain = pose.FaceMeshResult(**fields)
+    assert plain.blendshapes is None
+    assert "blendshapes" not in plain.to_list()[0]
+    assert plain.to_list()[1]["keypoint_depths"][keypoints[0]] == 1
+    shapes = torch.rand(2, 52)
+    out = pose.FaceMeshResult(**fields, blendshapes=shapes)
+    assert out.blendshape_names == names
+    assert out.to_list()[1]["blendshapes"]["jawOpen"] == pytest.approx(float(shapes[1, 25]))
 
 
 def test_tflite_reader_rejects_garbage():

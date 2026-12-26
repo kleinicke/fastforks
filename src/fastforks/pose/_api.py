@@ -182,6 +182,38 @@ class HandPoseResult(PoseResult):
 
 
 @dataclass(frozen=True, kw_only=True)
+class FaceMeshResult(PoseResult):
+    """`PoseResult` of a face mesh model that also gives the landmarks' depth and the expression (MediaPipe).
+
+    Attributes:
+        keypoint_depths: `[P, K]` relative depth of each landmark in pixels of the input image (the scale of x), around
+            the face's own centre: smaller is closer to the camera.
+        blendshapes: `[P, 52]` expression scores in 0..1 (`blendshape_names`), or `None` without the load option
+            `blendshapes=True`.
+    """
+
+    keypoint_depths: torch.Tensor
+    blendshapes: torch.Tensor | None = None
+
+    _per_instance: ClassVar[tuple[str, ...]] = (*PoseResult._per_instance, "keypoint_depths", "blendshapes")  # noqa: SLF001
+
+    @property
+    def blendshape_names(self) -> tuple[str, ...]:
+        """Name of every column of `blendshapes` (`jawOpen`, `eyeBlinkLeft`, ...; left and right are the person's)."""
+        return label_set("face-blendshapes-52")
+
+    def to_list(self) -> list[dict[str, Any]]:
+        """`PoseResult.to_list` with `keypoint_depths` (`{name: z}`) and any `blendshapes` (`{name: score}`)."""
+        rows = super().to_list()
+        for row, depths in zip(rows, self.keypoint_depths.tolist(), strict=True):
+            row["keypoint_depths"] = dict(zip(self.keypoint_names, depths, strict=True))
+        if self.blendshapes is not None:
+            for row, scores in zip(rows, self.blendshapes.tolist(), strict=True):
+                row["blendshapes"] = dict(zip(self.blendshape_names, scores, strict=True))
+        return rows
+
+
+@dataclass(frozen=True, kw_only=True)
 class Pose3DResult(PoseResult):
     """`PoseResult` with a 3D position per keypoint.
 
@@ -341,6 +373,7 @@ class SOMAPoseResult(PoseMeshResult):
 # the result class of a model with outputs besides the 2D keypoints, by the label set of its keypoints
 _RESULTS: dict[str, type[PoseResult]] = {
     "coco-wholebody-hand-21": HandPoseResult,
+    "face-478": FaceMeshResult,
     "mhr-70": MHRPoseResult,
     "smpl-24": UncertainPose3DResult,
     "soma-77": SOMAPoseResult,
@@ -351,7 +384,8 @@ class PoseModel(core.Model):
     """A loaded pose estimator. Call it with an image (or a batch) and, for top-down models, the person boxes.
 
     3D models return `Pose3DResult`s: body mesh recovery ones `PoseMeshResult`s (`MHRPoseResult`, `SOMAPoseResult`),
-    NLF `UncertainPose3DResult`s; the MediaPipe hand model returns `HandPoseResult`s.
+    NLF `UncertainPose3DResult`s; the MediaPipe models return `HandPoseResult`s and
+    `FaceMeshResult`s.
 
     `module()` (portable) is the network on person crops: RGB `[B, 3, h, w]` in `[0, 1]` at the network size (e.g.
     256x192) -> heatmaps `[B, K, h / 4, w / 4]`; the cropping and the keypoint decoding are not part of it. Mesh

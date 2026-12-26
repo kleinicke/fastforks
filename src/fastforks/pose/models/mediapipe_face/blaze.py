@@ -131,6 +131,7 @@ class Landmarker(Runner):
         self.net = TfliteNet(parse(files[self.landmarker])).eval().to(ctx.device, dt)
         self.dtype = dt
         self.anchors = host.anchor_centres(self.detector_size)
+        self.prepare(files)
 
     def release_graphs(self) -> None:
         """Free the CUDA graphs of both networks and their memory pools on the device."""
@@ -154,9 +155,15 @@ class Landmarker(Runner):
         raise NotImplementedError
 
     @staticmethod
-    def extras(raw: tuple[np.ndarray, ...], rot: np.ndarray) -> dict[str, np.ndarray]:  # noqa: ARG004 - none here
-        """The `extra_shapes` outputs from `landmarks`' further ones and the crops' rotations."""
-        return {}
+    def extras(raw: tuple[np.ndarray, ...], side: np.ndarray, rot: np.ndarray) -> dict[str, np.ndarray]:
+        """`extra_shapes` outputs per crop, from the raw landmarks and `landmarks`' further outputs."""
+        raise NotImplementedError
+
+    def prepare(self, files: dict[str, bytes]) -> None:
+        """Read what else the runner needs from the bundle."""
+
+    def refine(self, found: dict[str, np.ndarray]) -> None:
+        """Add the `extra_shapes` outputs that come from the finished landmarks of `host.people`, in place."""
 
     def __call__(self, image: torch.Tensor, boxes: torch.Tensor | None) -> dict[str, torch.Tensor]:
         """The faces / hands in the image with their landmarks."""
@@ -175,13 +182,14 @@ class Landmarker(Runner):
             score,
             lm,
             presence,
-            self.extras(tuple(more), rot),
+            self.extras((lm, *more), side, rot),
             centre=centre,
             side=side,
             rot=rot,
             size=self.landmark_size,
             threshold=p.presence_threshold,
         )
+        self.refine(outs)
         flat = to_device(torch.from_numpy(np.concatenate([v.ravel() for v in outs.values()])), image.device)
         parts = flat.split([v.size for v in outs.values()])
         return {k: t.view(v.shape) for (k, v), t in zip(outs.items(), parts, strict=True)}
