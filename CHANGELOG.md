@@ -41,6 +41,12 @@
     warning instead of returning wrong numbers.
   - Patched models run inside `torch.autocast` and on a GPU that is not the current one, and can be copied with
     `copy.deepcopy`. Networks with their own class called `Block` are no longer taken for a ViT.
+  - Networks of any other architecture (torchvision's ViT, Swin, ConvNeXt and DeepLabV3, Hugging Face's DINOv2 and CLIP,
+    your own) use the CUDA kernels too, up to 2.3 times as fast as before. Their outputs are compared with float32 on
+    test images first; a network that fails runs portable with a warning. Kernels have no backward: `mode="portable"`
+    keeps gradients.
+- Loading in portable mode needs about half the GPU memory for SAM ViT-B, SAM-HQ ViT-B and ViT-L, CLIP ViT-L, SigLIP 2
+  so400m and PE-Core L (CLIP ViT-L 1197 -> 614 MB).
 - `classification.load(name, weights=...)` takes fine-tuned weights with any number of classes (timm and torchvision
   families).
 - `zero_shot` with more than 1024 labels encodes them once, not for every image.

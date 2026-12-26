@@ -12,8 +12,9 @@ Modes (`mode="auto"`, the default: kernels where it applies, else portable; the 
         are skipped and `FastModel.report` lists what was applied. On CPU the model stays fp32.
     kernels: everything in portable plus the prebuilt fvm_* CUDA kernels (fused conv + bias + residual + activation,
         depthwise / grouped / stem / pooling kernels, fused GEMMs for the linear layers) and fp16-accumulate cuDNN
-        convs for large inputs. Only for the covered architectures (`COVERED`); anything else raises
-        BackendUnavailableError.
+        convs for large inputs. The covered architectures (`COVERED`) have passes of their own. `patch` gives any other
+        network what does not depend on its class: fused convs in its torch.fx graph, or conv by conv where it cannot
+        be traced, fused linear layers, and our attention, norms, pooling and resizes in place of PyTorch's.
 
 Covered architectures (kernels; validated on the fast-vision-models zoo checkpoints):
     torchvision: AlexNet, VGG, Inception3, ResNet, DenseNet, SqueezeNet, MobileNetV2 / V3, ShuffleNetV2, EfficientNet
@@ -59,6 +60,7 @@ _CNN = frozenset({
     # timm (ResNet / EfficientNet / MobileNetV3 shared above)
     "FastVit", "EfficientVit", "MobileNetV4", "RepVit",
 })  # fmt: skip
+UNKNOWN = "generic"  # the family of a user's network whose classes no pass knows
 # timm, for users' models: the runners of the registry's own pass `family="cnn"` where it applies
 _CNN_PATCHED = _CNN | {
     "DaVit", "EfficientFormer", "EfficientFormerV2", "FocalNet", "HighPerfGpuNet", "MaxxVit", "SHViT", "StarNet",
@@ -264,8 +266,10 @@ class FastModel(nn.Module):
 
     def _run(self, key: str | None, x: torch.Tensor, inputs: tuple[tuple, dict]) -> Any:  # noqa: ANN401
         """The network's own output for the image batch `x`, its argument `key` (None: the first)."""
-        args, kwargs = inputs
         xi = self._input(self.net, x)
+        if any(inputs) and self.report["family"] == UNKNOWN:  # more images, e.g. the second one of a pair
+            inputs = mapped(inputs, lambda t: self._input(self.net, t) if t.dtype == x.dtype and t.dim() == 4 else t)  # noqa: PLR2004
+        args, kwargs = inputs
         if not self._acc:  # see `traceable()`
             return self.net(*args, **{key: xi}, **kwargs) if key else self.net(xi, *args, **kwargs)
         with fp16_accumulate():
@@ -315,7 +319,7 @@ def patch(
     device: torch.device | str | None = None,
     dtype: str | torch.dtype | None = None,
 ) -> FastModel:
-    """Patch a timm / torchvision / HF transformers classifier for fast inference, in place (the `load` vocabulary).
+    """Patch an image network (timm, torchvision, HF transformers, your own) for fast inference, in place.
 
     On CUDA the model then runs as a `load` model does: on its own device, without the caller's autocast, one call at
     a time, and from a CUDA graph where a repeated input shape gains from one (portable: without autograd only).
@@ -324,7 +328,9 @@ def patch(
         model: The model (weights loaded). It is modified in place: eval mode, BatchNorm folded, cast to fp16 on CUDA,
             block forwards replaced. Keep a copy if you need the original.
         mode: `"auto"` (kernels where it applies, else portable; logged at INFO), `"portable"` (plain PyTorch, any
-            model) or `"kernels"` (custom kernels, covered architectures only; raises where it cannot run).
+            model) or `"kernels"` (custom kernels; raises where it cannot run). A network of an architecture outside
+            `COVERED` runs on kernels only if its outputs on test images are as close to float32 as float16 allows
+            (`"auto"`: else portable, with a WARNING).
         device: Device to run on; default: where the model's parameters are.
         dtype: `None` (fp16 on CUDA, float32 on the CPU and Apple MPS) or `"float32"` (portable only; `"auto"` mode
             then runs portable). fp16 outputs are compared with float32 on test images: a network that leaves the
@@ -337,11 +343,11 @@ def patch(
         OptionsError: Unknown mode or dtype, `dtype="float32"` with `mode="kernels"`, an invalid or unavailable
             `device`, or a `FastModel` with other settings (a `FastModel` whose mode, device and dtype match is
             returned as it is).
-        BackendUnavailableError: `mode="kernels"` on CPU, on an architecture outside `COVERED`, on a model with
-            module hooks (portable keeps them: modules with hooks are not rewritten), where no fast path applies, or
-            on a network that leaves the range of fp16;
+        BackendUnavailableError: `mode="kernels"` on CPU, on a model with module hooks (portable keeps them: modules
+            with hooks are not rewritten), where no fast path applies, on a network that leaves the range of fp16, or
+            on one outside `COVERED` that fails the comparison or that no test image fits;
             KernelUnavailableError (a subclass) when the kernel libraries cannot load. Never for `"auto"`.
-            The CPU, architecture and hook checks run before the model is touched; when no fast path applies or the
+            The CPU and hook checks run before the model is touched; when no fast path applies or the
             `cudnn_hacc` library fails to load, the model is already modified (eval, moved, BatchNorm folded, cast).
     """
     want = dtype_name(dtype)
@@ -364,28 +370,31 @@ def patch(
         return _repatch(model, mode, device, want)
     fp16 = want is None and _device(model, device).type != "mps"  # MPS: float32 by default, as for `load`
     name = type(model).__name__
-    family = _family(model, _CNN_PATCHED)
+    family = _family(model, _CNN_PATCHED) or UNKNOWN
+    portable = functools.partial(optimize, mode="portable", user=True, family=UNKNOWN if family == UNKNOWN else None)
     if mode == "kernels":
         return _replaced(optimize(model, mode=mode, device=device, family=family, user=True), name)
     if mode == "portable" or not fp16:
         if mode == "auto":
             log.info("%s: dtype='float32'; using portable", name)
-        return _replaced(optimize(model, mode="portable", device=device, fp16=fp16, user=True), name)
+        return _replaced(portable(model, device=device, fp16=fp16), name)
     try:  # the kernels checks run before the model is touched; a covered model without a kernels pass returns portable
         fast = optimize(model, mode="kernels", device=device, auto=True, family=family, user=True)
     except BackendUnavailableError as e:
         # as `load`: a kernel library failing on the GPU is a WARNING; by design (architecture, CPU, hooks) INFO
         level = logging.WARNING if isinstance(e, KernelUnavailableError) else logging.INFO
         log.log(level, "%s: %s; using portable", name, e)
-        return _replaced(optimize(model, mode="portable", device=device, user=True), name)
+        return _replaced(portable(model, device=device), name)
     log.info("%s: using %s", name, fast.mode)
     return _replaced(fast, name)
 
 
 def _replaced(fast: FastModel, name: str) -> FastModel:
     """Say once when no block of `fast` was rewritten: an architecture outside `COVERED` only gets cast (TG-5)."""
+    if "kernels_check" in fast.report:  # an unknown network: on kernels, or its WARNING says why not
+        return fast
     passes = [v for v in fast.report.values() if type(v) is int]  # exact type: not a module
-    if fast.report["family"] == "generic" or not any(passes):
+    if fast.report["family"] == UNKNOWN or not any(passes):
         log.warning(
             "%s: no covered block found, so no forward was replaced: only BatchNorm folding, the dtype cast and "
             "channels-last apply (`.report` lists the passes; covered classes: docs/usage.md, 'Patching your own')",
@@ -425,6 +434,7 @@ def optimize(  # noqa: C901, PLR0913 - the one entry point: argument checks, the
     `kernels` is always fp16. `auto`: a covered model on which no kernels pass applies comes back portable instead of
     raising (`patch(mode="auto")`). `family` (a `COVERED` key): the architecture family of a registry network that its
     class names do not reveal (e.g. `"cnn"`: a plain conv / SiLU / concat / pool net of our own).
+    `UNKNOWN`: none of them; kernels then need the comparison of `user`.
     `cast_cpu_weights`: upload trusted registry transformer weights directly in fp16 on CUDA.
     `retain_original`: keep the source module for user attribute lookups. Registry classifiers only need the
     rewritten network and can drop weights left behind by tracing or fusion.
@@ -439,7 +449,7 @@ def optimize(  # noqa: C901, PLR0913 - the one entry point: argument checks, the
         raise OptionsError(msg)
     dev = _device(model, device)
     names = {type(m).__name__ for m in model.modules()}
-    if family is not None and family not in COVERED:
+    if family not in {None, UNKNOWN, *COVERED}:
         msg = f"optimize: family must be one of {sorted(COVERED)}, got {family!r}"
         raise OptionsError(msg)
     family = family or _family(model)
@@ -471,9 +481,10 @@ def optimize(  # noqa: C901, PLR0913 - the one entry point: argument checks, the
     if user and dev.type == "cuda":
         from .calls import serve  # noqa: PLC0415 - users' models only
 
-        build = functools.partial(optimize, mode=mode, device=dev, auto=auto, family=family)
-        return serve(model, build, fp16=fp16, strict=mode == "kernels" and not auto)
-    report: dict[str, Any] = {"mode": mode, "family": family or "generic", "device": str(dev)}
+        build = functools.partial(optimize, device=dev, auto=auto, family=family)
+        strict = mode == "kernels" and not auto
+        return serve(model, build, mode, fp16=fp16, strict=strict, unknown=family == UNKNOWN)
+    report: dict[str, Any] = {"mode": mode, "family": family or UNKNOWN, "device": str(dev)}
     if libs:
         report["kernels"] = libs
     with torch.no_grad(), torch_defaults():  # tensors made by the passes: float32 whatever the caller's default
@@ -514,7 +525,8 @@ def _optimize(  # noqa: C901, PLR0912, PLR0913, PLR0915, PLR0917 - one pass pipe
 
     is_kernels = mode == "kernels"
     cuda = dev.type == "cuda"
-    conv_like = family == "cnn" or (family is None and "BatchNorm2d" in names)
+    unknown = family == UNKNOWN
+    conv_like = family == "cnn" or (family in {None, UNKNOWN} and "BatchNorm2d" in names) or (unknown and is_kernels)
     if is_kernels and "_DenseBlock" in names:
         report["densenet_blocks"] = blocks.patch_densenet(model)
     net: nn.Module = model
@@ -524,7 +536,7 @@ def _optimize(  # noqa: C901, PLR0912, PLR0913, PLR0915, PLR0917 - one pass pipe
     }:  # before the FX trace: the bias becomes a constant instead of an MLP + gather per call
         report["relpos_cached"] = blocks.cache_relpos_bias(model)
     if conv_like:
-        net, rep = fold.fold_bn(model)
+        net, rep = fold.fold_bn(model, unknown=unknown)
         net.to(dev)  # timm's re-parameterization (TinyViT `ConvNorm.fuse`) builds its fused convs on the CPU
         report.update(rep)
         if report.get("relpos_cached") and net is not model:
@@ -543,7 +555,7 @@ def _optimize(  # noqa: C901, PLR0912, PLR0913, PLR0915, PLR0917 - one pass pipe
         blocks.constant_masks(net)
     report["fp16"] = half
     report["channels_last"] = cuda or cpu_cl
-    report["fp16_accumulate"] = half and cuda and not is_kernels
+    report["fp16_accumulate"] = half and cuda and (unknown or not is_kernels)
     nmax = 0
     if family == "convnext":
         n = transformer.patch_convnext(net, mode)
@@ -572,6 +584,10 @@ def _optimize(  # noqa: C901, PLR0912, PLR0913, PLR0915, PLR0917 - one pass pipe
         n = transformer.patch_vit_blocks(net, mode)
         report["vit_blocks"] = n
         nmax += n if is_kernels else 0
+    if is_kernels and unknown:
+        report["fused_convs"] = _fuse_cnn(net, names, report) if isinstance(net, fx.GraphModule) else 0
+        report["routed_convs"] = _route_rest(net, dev)
+        nmax += 1  # our attention, norms and resizes in any case
     if is_kernels and family == "cnn":
         nfused = 0
         if isinstance(net, fx.GraphModule):
@@ -614,6 +630,27 @@ def _optimize(  # noqa: C901, PLR0912, PLR0913, PLR0915, PLR0917 - one pass pipe
         fuse_linears(net)
     log.info("optimize(%s): %s", mode, report)
     return FastModel(net, model if retain_original else net, mode, report)
+
+
+def _route_rest(net: nn.Module, dev: torch.device) -> int:
+    """The convs that `net` still calls as modules on our kernels, one by one; returns how many."""
+    from fastforks.kernels import cudnn_hacc  # noqa: PLC0415
+
+    try:
+        cudnn_hacc.load(dev)
+    except BackendUnavailableError as e:
+        log.info("cudnn_hacc: %s", e)
+        return 0
+    cudnn_hacc.route_patches(net)
+    called = {n.target for n in net.graph.nodes if n.op == "call_module"} if isinstance(net, fx.GraphModule) else None
+    return cudnn_hacc.route_convs(
+        m
+        for name, m in net.named_modules()
+        if (called is None or name in called)
+        and "_exact" not in vars(m)  # routed as a patch embedding
+        # its weight would become several tensors, which a load of weights does not follow
+        and not (isinstance(m, nn.ConvTranspose2d) and any(k % s for k, s in zip(m.kernel_size, m.stride, strict=True)))
+    )
 
 
 def _fuse_cnn(gm: fx.GraphModule, names: set[str], report: dict[str, Any]) -> int:

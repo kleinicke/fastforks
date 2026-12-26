@@ -1455,17 +1455,24 @@ what works per model and how TensorRT compares with `kernels`.
 
 ## Patching your own timm / torchvision / transformers model
 
-`fastforks.patch(model, mode="auto")` speeds up a classifier you built yourself (weights loaded) in place and returns a
-`FastModel` (fp32 NCHW in and out; `.backend`, `.report`, `.original`). `base_type(module)` returns the class a patched
+`fastforks.patch(model, mode="auto")` speeds up an image network you built yourself (weights loaded) in place and returns
+a `FastModel` (fp32 NCHW in and out; `.backend`, `.report`, `.original`). `base_type(module)` returns the class a patched
 module had before the override. Both are for models outside the fastforks registry; the registry models use `load`.
 Your own weights for a network the registry has (any number of classes) also load with
 `classification.load(name, weights=..., class_names=...)`, which adds the image preprocessing.
 
 Rewritten: timm / torchvision CNNs (ResNet, RegNet, EfficientNet, MobileNetV2-V4, DenseNet, VGG, ShuffleNetV2, HGNetV2,
 ...), hybrids (CoAtNet, MaxViT, TinyViT, EfficientFormer, DaViT, FocalNet, ...), ConvNeXt, Swin, timm ViT `Block` (packed
-qkv), `EvaBlock` and HF `SiglipEncoderLayer` (the full list: `fastforks._optimize.COVERED`). Anything else (e.g. HF
-`ViTModel`, `Dinov2Model`) only gets BatchNorm folding, the dtype cast and channels-last: `patch` logs a WARNING saying
-so, and `mode="kernels"` raises.
+qkv), `EvaBlock` and HF `SiglipEncoderLayer` (the full list: `fastforks._optimize.COVERED`).
+
+Any other image network (e.g. HF `Dinov2Model`, torchvision's ViT, your own U-Net) gets on CUDA what does not depend on
+its classes: fused convolutions (in its torch.fx graph where it can be traced, else conv by conv), fused linear layers,
+and our attention, norms, pooling and resizes in place of PyTorch's. It keeps them only if its outputs on up to five
+test images, a batch of two and a wide image among them, are about as close to float32 as `torch.autocast` is
+(`.report["kernels_check"]`). Otherwise, also if a pass fails or no test image fits the network, `patch` logs a WARNING
+and the network runs portable; `mode="kernels"` raises. The test images cannot show what another input or a further
+argument does: compare the outputs on your own data. Kernels have no backward: for gradients use `mode="portable"`,
+which gives such a network BatchNorm folding, the dtype cast and channels-last.
 
 On CUDA a patched model runs as a `load` model does:
 

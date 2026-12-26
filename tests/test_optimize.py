@@ -298,8 +298,9 @@ def test_patch_auto_cuda():
     if not torch.cuda.is_available():
         pytest.skip("needs CUDA")
     tv = pytest.importorskip("torchvision")
-    fast = patch(_tiny(), device="cuda")  # not covered: portable, no raise
-    assert fast.backend.mode == "portable"
+    fast = patch(_tiny(), device="cuda")  # not covered: kernels after a comparison with float32
+    assert fast.backend.mode == "kernels"
+    assert "passed" in fast.report["kernels_check"]
     assert fast.backend.dtype == "float16"
     m = tv.models.resnet18(weights=None, num_classes=10).eval()
     ref = copy.deepcopy(m).cuda()
@@ -798,7 +799,7 @@ def test_float32_block_survives_both_fx_passes_and_half_conversion():
     wide = fold.Float32Block(nn.Sequential(up, bn, down))
     net = nn.Sequential(nn.Conv2d(1, 1, 1), wide).eval()
     expected = {k: v.half().float() if v.is_floating_point() else v.clone() for k, v in wide.state_dict().items()}
-    gm, _ = fold.fold_bn(net, probe=False)
+    gm, _ = fold.fold_bn(net)
     assert isinstance(gm, fx.GraphModule)
     fold.widen_blocks(gm.half())
     assert gm.get_submodule("0").weight.dtype == torch.float16
