@@ -2,6 +2,7 @@
 
 import math
 from collections.abc import Callable
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -31,6 +32,7 @@ from .net.memory_efficient_inference import (
     run_register_block,
 )
 from .params import Params as LoadOptions
+from .sampled import DENSE_TOKENS, Sampler
 
 
 @dataclass(frozen=True)
@@ -341,6 +343,9 @@ def _offloaded_step(
     return outputs, net.patch_token_start, tokens.cpu()
 
 
+_sampler: ContextVar[Sampler | None] = ContextVar("loopmap_sampler", default=None)
+
+
 class _Blocks(vggt_omega.Kernels):
     """VGGT-Omega's fp16 blocks, kernels and heads with LoopMap's weights: the two networks have the same layers."""
 
@@ -354,6 +359,13 @@ class _Blocks(vggt_omega.Kernels):
         agg.register_buffer("_resnet_mean", encoder._image_mean, persistent=False)  # noqa: SLF001 - upstream buffer
         agg.register_buffer("_resnet_std", encoder._image_std, persistent=False)  # noqa: SLF001 - upstream buffer
         return net.eval().requires_grad_(requires_grad=False)
+
+    def attention(self, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, scale: float) -> torch.Tensor:
+        """The sampled attention between many views (its scale is in `q`), else VGGT-Omega's."""
+        sampler = _sampler.get()
+        if sampler is None or q.shape[1] != sampler.count * sampler.views.tokens:
+            return super().attention(q, k, v, scale)
+        return sampler(q[0], k[0], v[0])
 
 
 class Kernels(_Loop):
@@ -377,8 +389,20 @@ class Kernels(_Loop):
     def _endpoint(
         self, images: torch.Tensor, replay: LatentReplayInputs | None = None
     ) -> tuple[torch.Tensor, torch.Tensor]:
-        """`LoopMap.forward` for one scene: refine until the rule fires, then decode that pass."""
+        """`LoopMap.forward` for one scene; above `DENSE_TOKENS` tokens its global attention is sampled."""
         assert replay is not None  # noqa: S101 - `_predict` always encodes
+        views, tokens = replay.original_tokens.shape[1:3]
+        if views * tokens <= DENSE_TOKENS:
+            return self._refine(images, replay)
+        kinds = list(self.net.aggregator.inter_frame_attention_types)
+        used = _sampler.set(Sampler(views, tokens, self.net.patch_token_start, kinds.count("global")))
+        try:
+            return self._refine(images, replay)
+        finally:
+            _sampler.reset(used)
+
+    def _refine(self, images: torch.Tensor, replay: LatentReplayInputs) -> tuple[torch.Tensor, torch.Tensor]:
+        """Refine until the rule fires, then decode that pass."""
         original, blocks, cfg = replay.original_tokens, self.blocks, self.stopping
         (h, w), patch = images.shape[-2:], self.net.patch_size
         rule = AdaptiveStopping(cfg, 1, images.device)
