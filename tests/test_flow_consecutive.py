@@ -60,7 +60,11 @@ def test_encoded_pairs(length: int) -> None:
 @pytest.mark.gpu
 @pytest.mark.model
 @pytest.mark.parametrize(
-    "ref", ["raft-small", "sea-raft-m-spring", "gmflow-scale1-things", "gmflow-scale2-regrefine6-kitti", "waft-a1"]
+    "ref",
+    [
+        *("raft-small", "sea-raft-m-spring", "gmflow-scale1-things", "gmflow-scale2-regrefine6-kitti", "waft-a1"),
+        "megaflow",
+    ],
 )
 def test_consecutive_flow(ref: str, monkeypatch: pytest.MonkeyPatch) -> None:
     """Compare with independent pair batches, including padding, an odd tail and an overwritten buffer."""

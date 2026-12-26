@@ -30,7 +30,7 @@ from fastforks._core.patch import override
 from fastforks._core.sampling import grid_sample
 from fastforks._core.upload import device_tensor
 from fastforks.flow._raft import convnext_mlp, coords_grid, fuse_convnext, kernel_flow_lookup
-from fastforks.flow._runner import Forward, Runner
+from fastforks.flow._runner import Forward, Runner, encoded_pairs
 from fastforks.kernels import gmflow_match
 from fastforks.shared import mlx_wrap
 from fastforks.shared.bn_fold import fold_batchnorms
@@ -44,7 +44,7 @@ from .net.model_utils import create_uv_grid, position_grid_to_embed, upsample_fl
 from .params import Params
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterable, Iterator
 
     from fastforks.flow._runner import Context
     from fastforks.kernels.dpt_fused import DptFused
@@ -55,6 +55,8 @@ LAYERS = (4, 11, 17, 23)  # fixed: the aggregator layers the flow head reads
 RADIUS = 4  # fixed: trained with a local correlation window 9 x 9
 UP = 4  # fixed: trained with refinement at 1/4 resolution, convex 4x upsampling
 CHUNK = 8192  # fixed: memory bound; pixels per local-correlation chunk of the portable fp16 path
+
+_Frames = tuple[torch.Tensor, torch.Tensor, list[torch.Tensor]]  # resized frames, patch tokens, CNN features
 
 
 def _net(ctx: Context) -> MegaFlow:
@@ -193,17 +195,16 @@ class _Fast(TunablePairGraph, RotaryViT, Runner):
         for m in (net.flow_head, net.backbone, net.refine_proj, net.refine):
             m.to(memory_format=torch.channels_last)
         override(net.flow_head, _pos_embed, "_apply_pos_embed")
+        self.adjacent = self._adjacent
 
     # ------------------------------------------------------------------------------------------------ aggregator
-    def aggregate(self, x: torch.Tensor, b: int) -> list[torch.Tensor | None]:
-        """Upstream `extract_feature` in fp16 on `[B*2, 3, h, w]`: the token lists of `LAYERS` (others `None`)."""
+    def aggregate(self, pt: torch.Tensor, b: int, rows: int) -> list[torch.Tensor | None]:
+        """Upstream `extract_feature` in fp16 on patch tokens `[B*2, N, C]`: the tokens of `LAYERS` (others `None`)."""
         net: Any = self.net
-        s = x.shape[0] // b
-        pt = self.patch_tokens(x)
-        c = pt.shape[-1]
+        s, c = pt.shape[0] // b, pt.shape[-1]
         tokens = torch.cat([slice_expand_and_flatten(net.register_token, b, s), pt], 1)
         p = tokens.shape[1]
-        pos = token_positions(net, b * s, x.shape[-2] // PATCH, x.shape[-1] // PATCH, x.device)
+        pos = token_positions(net, b * s, rows, WIDTH // PATCH, pt.device)
         tf, tg = self.rope_tables(net.rope, pos, b)
         out: list[torch.Tensor | None] = [None] * len(net.frame_blocks)
         for i in range(max(LAYERS) + 1):
@@ -232,21 +233,46 @@ class _Fast(TunablePairGraph, RotaryViT, Runner):
             h = self.temporal(ta, blk(torch.cat([h, inp, mf], 1)))
         return h, u.flow_head(h), 0.25 * u.mask(h) if last else None
 
-    def fast(self, image1: torch.Tensor, image2: torch.Tensor, iters: int) -> torch.Tensor:
-        """The float16 forward pass -> flow `[B, 2, H, W]` (fp32)."""
+    def encode(self, x: torch.Tensor) -> _Frames:
+        """What the frames `[N, 3, H, W]` need of themselves alone."""
         net: Any = self.net
-        b, _, h, w = image1.shape
-        x = torch.stack([image1, image2], 1).flatten(0, 1)  # [B*2, 3, H, W]: frames of a batch item adjacent
+        h, w = x.shape[-2:]
         rh = round(h * WIDTH / w / PATCH) * PATCH  # upstream fix_width
         xr = F.interpolate(x, (rh, WIDTH), mode="bilinear", align_corners=True)
         # Run the full-size CNN before retaining the transformer's intermediate tokens.
         cnn = net.backbone(x.half().contiguous(memory_format=torch.channels_last))
-        del x
-        toks = self.aggregate(xr.half(), b)
+        return xr, self.patch_tokens(xr.half()), cnn
+
+    def _adjacent(self, frames: Iterable[torch.Tensor]) -> Iterator[torch.Tensor]:
+        """The flow between consecutive frames `[1, 3, H, W]`; each is encoded once."""
+
+        def encode(a: torch.Tensor, b: torch.Tensor) -> tuple[_Frames, _Frames]:
+            nonlocal size
+            size = tuple(a.shape[-2:])
+            xr, tokens, cnn = self.encode(torch.cat([a, b]))
+            first, second = ((xr[i], tokens[i], [c[i] for c in cnn]) for i in (slice(1), slice(1, 2)))
+            return first, second
+
+        def retain(x: _Frames) -> _Frames:
+            return x[0].clone(), x[1].clone(), [c.clone() for c in x[2]]
+
+        size: tuple[int, ...] = ()
+        for a, b in encoded_pairs(frames, encode, retain):
+            cnn = [torch.cat(c) for c in zip(a[2], b[2], strict=True)]
+            yield self.match((torch.cat([a[0], b[0]]), torch.cat([a[1], b[1]]), cnn), size, self.ctx.params.iters)[0]
+            del a, b, cnn
+
+    def match(self, frames: _Frames, size: tuple[int, ...], iters: int) -> torch.Tensor:
+        """The flow `[B, 2, H, W]` (fp32) of encoded pairs of `size` images, the two frames of a pair adjacent."""
+        net: Any = self.net
+        xr, tokens, cnn = frames
+        h, w = size
+        b, rh = len(xr) // 2, xr.shape[-2]
+        toks = self.aggregate(tokens, b, rh // PATCH)
         feats = net.flow_head(
             toks, images=xr.view(b, 2, 3, rh, WIDTH), patch_start_idx=net.patch_start_idx, cnn_features=cnn
         )
-        del xr, toks
+        del xr, tokens, toks, frames
         f0 = feats[:, 0]
         hf, wf = f0.shape[-2:]
         flow = global_flow(f0, feats[:, 1], self.attend)
@@ -273,7 +299,8 @@ class _Fast(TunablePairGraph, RotaryViT, Runner):
         iters = self.ctx.params.iters
         if self.fp16:
             with torch.autocast(image1.device.type, enabled=False):
-                return self.fast(image1, image2, iters)
+                x = torch.stack([image1, image2], 1).flatten(0, 1)
+                return self.match(self.encode(x), x.shape[-2:], iters)
         return self.net(torch.stack([image1, image2], 1), num_reg_refine=iters)["flow_preds"][-1][:, 0]
 
     def _pair_pixels(self, image1: torch.Tensor, _image2: torch.Tensor) -> int:
