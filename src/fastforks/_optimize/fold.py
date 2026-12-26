@@ -7,6 +7,7 @@ import contextlib
 import copy
 import dis
 import functools
+import inspect
 import itertools
 import logging
 import sys
@@ -21,7 +22,7 @@ from torch import fx, nn
 from fastforks._core.patch import base_type, is_base
 from fastforks.shared.bn_fold import fold_conv_bn, fuse_conv_bn
 
-from .graph import graph_module
+from .graph import graph_module, separate_writes
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterator
@@ -457,10 +458,37 @@ def _no_tf32() -> Generator[None]:
         torch.backends.cudnn.allow_tf32, torch.backends.cuda.matmul.allow_tf32 = old
 
 
-def fold_bn(model: nn.Module, *, probe: bool = True) -> tuple[nn.Module, dict[str, int]]:
-    """Fold BatchNorms, optionally skipping the hook probe; still re-parameterize, flatten and fuse via FX."""
+def fold_bn(model: nn.Module, *, probe: bool = True, unknown: bool = False) -> tuple[nn.Module, dict[str, int]]:
+    """Fold BatchNorms, optionally skipping the hook probe; still re-parameterize, flatten and fuse via FX.
+
+    `unknown`: a network that nobody has compared with its graph, which is made only where it `repeats`.
+    """
     with _FOLD_LOCK:
-        return _fold_bn(model, probe=probe)
+        return _fold_bn(model, probe=probe, unknown=unknown)
+
+
+def repeats(model: nn.Module) -> bool:
+    """Whether a graph of `model` computes what its forward does, as far as one can tell without an input.
+
+    A trace runs the Python code once. It takes the branch of a given argument for an optional one, and keeps random
+    numbers, counters and caches as constants.
+    """
+    parameters = inspect.signature(model.forward).parameters.values()
+    if any(p.default is not p.empty or p.kind not in {p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD} for p in parameters):
+        return False
+    from .calls import _shared_copy, _State  # noqa: PLC0415 - it imports this module
+
+    def random_states() -> list[torch.Tensor]:
+        return [torch.get_rng_state(), *(torch.cuda.get_rng_state_all() if torch.cuda.is_initialized() else ())]
+
+    try:
+        copied = _shared_copy(model)  # a forward may leave proxies in its modules
+        state, before = _State(copied), random_states()
+        trace(_Tracer(), copied)
+        return state.same(values=True) and all(map(torch.equal, before, random_states()))
+    except Exception as e:  # noqa: BLE001 - any failure keeps the eager module
+        log.debug("no graph of %s (%s: %s)", type(model).__name__, type(e).__name__, str(e)[:80])
+        return False
 
 
 def module_uses(graph: fx.Graph) -> Counter[str]:
@@ -528,10 +556,12 @@ def _fuse(model: fx.GraphModule) -> fx.GraphModule:
     return graph_module(gm, graph)
 
 
-def _fold_bn(model: nn.Module, *, probe: bool) -> tuple[nn.Module, dict[str, int]]:
+def _fold_bn(model: nn.Module, *, probe: bool, unknown: bool) -> tuple[nn.Module, dict[str, int]]:
     with _no_tf32():
         rep = {"reparam": int(reparam(model)), "bn_folded": fold_bn_hooks(model) if probe else 0}
-    gm = flatten(model)
+    gm = flatten(model) if not unknown or repeats(model) else None
+    if unknown and gm is not None and not separate_writes(gm):
+        gm = None
     rep["fx"] = int(gm is not None)
     if gm is None:
         return model, rep

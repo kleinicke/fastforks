@@ -15,6 +15,7 @@ Whatever fails one of these runs eagerly; a network without graphs says why in `
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import dataclasses
 import gc
@@ -25,7 +26,7 @@ import logging
 import math
 import operator
 import threading
-from collections import deque
+from collections import OrderedDict, deque
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -54,6 +55,8 @@ if TYPE_CHECKING:
 log = logging.getLogger("fastforks")
 
 FAR = 0.1  # outputs further apart than this share of the largest value are not rounding: overflow, or a wrong graph
+_ROUNDING, _MARGIN = 0.01, 4  # an unknown network on kernels: as far off as this, or as this many times autocast
+_NO_IMAGE = "no test image gives outputs to compare"
 _STAND_INS = "cudnn_hacc", "torch_ln", "flash_hacc", "torch_resize"  # as in the cards; `optimize` loads the others
 _GRAPH_NUMEL = 16 * 3 * 224 * 224  # fixed: largest image batch with a graph where no timing decides (Windows)
 _SHAPES = 256  # fixed: input shapes remembered
@@ -375,40 +378,101 @@ def _copied(y: object) -> object:
     return mapped(y, _fresh)
 
 
-def serve(model: nn.Module, build: Callable[..., FastModel], *, fp16: bool, strict: bool) -> FastModel:
-    """`build(model)`, called as a `load` model is, and in float32 if its float16 outputs are wrong (`strict`: raises).
+def serve(  # noqa: PLR0913 - what `optimize` was asked for
+    model: nn.Module, build: Callable[..., FastModel], mode: str, *, fp16: bool, strict: bool, unknown: bool
+) -> FastModel:
+    """`build(model, mode)`, called as a `load` model is, and in float32 if its float16 outputs are wrong.
 
-    A network's activations can exceed the range of float16, which ends in wrong numbers without an error.
+    A network's activations can exceed the range of float16, which ends in wrong numbers without an error. `strict`:
+    raises then. `unknown`: no pass was written for the network, see `_serve_unknown`.
     """
-    spare, why = None, "no test image gives outputs to compare"
+    if unknown and mode == "kernels":
+        return _serve_unknown(model, build, strict=strict)
+    spare, why = None, _NO_IMAGE
     if fp16:
         try:
             spare = _shared_copy(model)
         except Exception as e:  # noqa: BLE001 - whatever a user's module does not let itself be copied for
             why = f"the model cannot be copied ({type(e).__name__})"
-    fast = _with_calls(build(model, fp16=fp16))
+    fast = _with_calls(build(model, mode=mode, fp16=fp16))
     if not fp16:
         return fast
     error = None if spare is None else _fp16_error(fast, spare)
     if spare is not None and error is not None and error > FAR:
-        far = "not finite" if math.isinf(error) else f"{error:.0%} off float32"
-        msg = f"{type(model).__name__}: float16 outputs on test images are {far}"
-        vars(model).clear()
-        vars(model).update(vars(spare))  # as it came: the passes gave it other weights and forwards
-        model.__class__ = type(spare)
+        msg = f"{type(model).__name__}: float16 outputs on test images are {_far(error)}"
+        _restore(model, spare)
         del fast, spare
         if strict:
             msg += "; use mode='portable', dtype='float32'"
             raise BackendUnavailableError(msg)
         log.warning("%s; using portable float32", msg)
         fast = _with_calls(build(model, mode="portable", fp16=False))
-        fast.report["fp16_check"] = f"failed ({far}): runs in float32"
+        fast.report["fp16_check"] = f"failed ({_far(error)}): runs in float32"
     else:
         fast.report["fp16_check"] = f"not run: {why}" if error is None else f"{error:.1e} off float32 on test images"
         del spare
+    return _settled(fast)
+
+
+def _serve_unknown(model: nn.Module, build: Callable[..., FastModel], *, strict: bool) -> FastModel:
+    """`serve` on kernels if that gives the outputs of the float32 network, else portable (`strict`: raises).
+
+    The passes match patterns and can take code that nobody has seen for something else. So the outputs must be as close
+    as float16 allows, for which `torch.autocast` is the measure.
+    """
+    fast = None
+    try:
+        spare = _shared_copy(model)
+    except Exception as e:  # noqa: BLE001 - whatever a user's module does not let itself be copied for
+        refused = f"the model cannot be copied for a comparison with float32 ({type(e).__name__})"
+    else:
+        try:
+            fast = _with_calls(build(model, mode="kernels", fp16=True))
+            error, usual = _errors(fast, spare)
+            refused = _refused(error, usual)
+            fast.report["fp16_check"] = f"{error or 0:.1e} off float32 on test images"
+            fast.report["kernels_check"] = f"passed (torch.autocast: {usual:.1e} off float32)"
+        except Exception as e:  # noqa: BLE001 - as good as a wrong output
+            refused = f"the kernels failed ({type(e).__name__}: {str(e)[:200]})"
+        if not refused and fast is not None:
+            del spare
+            return _settled(fast)
+        _restore(model, spare)
+        del fast, spare
+    if strict:
+        msg = f"{type(model).__name__}: {refused}; use mode='portable'"
+        raise BackendUnavailableError(msg)
+    fast = serve(model, build, "portable", fp16=True, strict=False, unknown=True)
+    fast.report["kernels_check"] = f"failed: {refused}"
+    if fast.backend.dtype == "float16":  # else its own WARNING
+        log.warning("%s: %s; using portable", type(model).__name__, refused)
+    return fast
+
+
+def _refused(error: float | None, usual: float) -> str:
+    """Why the outputs of an unknown network on kernels are not trusted ("": they are)."""
+    if error is None:
+        return f"kernels need a comparison with float32, and {_NO_IMAGE}"
+    if error <= min(FAR, max(_ROUNDING, _MARGIN * usual)):
+        return ""
+    return f"outputs of the kernels on test images are {_far(error)}"
+
+
+def _settled(fast: FastModel) -> FastModel:
     gc.collect()  # the fold's copies are reference cycles
     torch.cuda.empty_cache()  # the float32 weights
     return fast
+
+
+def _far(error: float) -> str:
+    return "not finite" if math.isinf(error) else f"{error:.0%} off float32"
+
+
+def _restore(model: nn.Module, spare: nn.Module) -> None:
+    """Make `model` what it was: the passes gave it other weights and forwards."""
+    vars(model).clear()
+    vars(model).update(vars(spare))
+    model.__class__ = type(spare)
 
 
 def _with_calls(fast: FastModel) -> FastModel:
@@ -439,36 +503,85 @@ def _shared_copy(model: nn.Module) -> nn.Module:
     return copy.deepcopy(model, memo)
 
 
-def _fp16_error(fast: FastModel, original: nn.Module) -> float | None:
-    """`difference` of `fast` from the float32 network `original` on test images; None if no image fits it.
+def _kinds(y: object) -> object:
+    """The types of an output tree; a traced graph returns a plain dict for an `OrderedDict`."""
+    if isinstance(y, dict):
+        kind = dict if type(y) is OrderedDict else type(y)  # exact type: not a module
+        return kind, {k: _kinds(v) for k, v in y.items()}
+    return (type(y), [_kinds(v) for v in y]) if isinstance(y, (tuple, list)) else type(y)
 
-    Noise and checkerboards: fine patterns of full contrast reach the widest ranges of a CNN.
+
+def _test_images(n: int, channels: int, h: int, w: int, device: torch.device) -> list[torch.Tensor]:
+    """Noise and checkerboards: fine patterns of full contrast reach the widest ranges of a CNN."""
+    noise = torch.randn(n, channels, h, w, device=device, generator=torch.Generator(device).manual_seed(0))
+    cells = torch.arange(h, device=device)[:, None], torch.arange(w, device=device)[None]
+    return [noise, *(((cells[0] // k + cells[1] // k) % 2 * 4.0 - 2).expand_as(noise) for k in (1, 4))]
+
+
+def _test_calls(original: nn.Module, device: torch.device, *, shapes: bool) -> list[tuple[tuple, dict, Any]]:
+    """Arguments and keywords of test calls with the outputs of `original`, at the first size that fits it.
+
+    A network of several images gets different ones of one size. `shapes`: also a batch of two and a wide image, where
+    `original` takes them.
     """
-    modules, device = list(original.modules()), torch.device(fast.backend.device)
+    modules = list(original.modules())
     own = next((s for m in modules for n in ("img_size", "image_size") if (s := getattr(m, n, None))), None)
     cfg = getattr(original, "pretrained_cfg", None) or {}
     sides = [own if isinstance(own, (tuple, list)) else (own, own)] if own else []
     sides += [tuple(cfg["input_size"][1:])] if isinstance(cfg, dict) and "input_size" in cfg else []
     channels = next((m.in_channels for m in modules if isinstance(m, nn.Conv2d)), 3)
-    keyword = "pixel_values" in inspect.signature(original.forward).parameters
+    parameters = inspect.signature(original.forward).parameters
+    needed = [p for p in parameters.values() if p.default is p.empty and p.kind is p.POSITIONAL_OR_KEYWORD]
+
+    def call(x: torch.Tensor) -> list[tuple[tuple, dict, Any]]:
+        more = (x.roll(i, -1) * (1 - 0.1 * i) for i in range(1, len(needed)))
+        args, kwargs = ((), {"pixel_values": x}) if "pixel_values" in parameters else ((x, *more), {})
+        try:
+            want = original(*args, **kwargs)
+            mapped(want, to_float, _plain)  # `difference` sees every output
+        except Exception:  # noqa: BLE001 - another size may fit
+            return []
+        return [(args, kwargs, want)]
+
     for h, w in [*sides, *((s, s) for s in _SIDES)]:
-        noise = torch.randn(1, channels, h, w, device=device, generator=torch.Generator(device).manual_seed(0))
-        cells = torch.arange(h, device=device)[:, None], torch.arange(w, device=device)[None]
-        boards = (((cells[0] // n + cells[1] // n) % 2 * 4.0 - 2).expand_as(noise) for n in (1, 4))
-        worst = 0.0
-        with torch.no_grad(), torch.cuda.device(device), _no_autocast(device), graph_request(allow_replay=False):
-            for x in (noise, *boards):
-                inputs: tuple[tuple, dict] = ((), {"pixel_values": x}) if keyword else ((x,), {})
-                try:
-                    want = original(*inputs[0], **inputs[1])
-                    mapped(want, to_float, _plain)  # `difference` sees every output
-                except Exception:  # noqa: BLE001 - another size may fit
-                    break
-                try:
-                    worst = max(worst, difference(fast(*inputs[0], **inputs[1]), want))
-                except Exception as e:  # noqa: BLE001 - as good as a wrong output
-                    log.warning("the patched model fails on a test image: %s: %s", type(e).__name__, e)
-                    return math.inf
-            else:
-                return worst
-    return None
+        first, *others = _test_images(1, channels, h, w, device)
+        if calls := call(first):
+            if shapes:
+                others += [_test_images(n, channels, h, side, device)[0] for n, side in ((2, w), (1, 2 * w))]
+            return calls + [c for x in others for c in call(x)]
+    return []
+
+
+def _fp16_error(fast: FastModel, original: nn.Module) -> float | None:
+    """`difference` of `fast` from the float32 network `original` on test images; None if no image fits it."""
+    device = torch.device(fast.backend.device)
+    with torch.no_grad(), torch.cuda.device(device), _no_autocast(device), graph_request(allow_replay=False):
+        calls = _test_calls(original, device, shapes=False)
+        try:
+            return max((difference(fast(*args, **kwargs), want) for args, kwargs, want in calls), default=None)
+        except Exception as e:  # noqa: BLE001 - as good as a wrong output
+            log.warning("the patched model fails on a test image: %s: %s", type(e).__name__, e)
+            return math.inf
+
+
+def _errors(fast: FastModel, original: nn.Module) -> tuple[float | None, float]:
+    """`_fp16_error` on more shapes and with the types of the outputs; that of `original` under `torch.autocast`."""
+    device, error, usual = torch.device(fast.backend.device), None, 0.0
+    with torch.no_grad(), torch.cuda.device(device), _no_autocast(device), graph_request(allow_replay=False):
+        calls = _test_calls(original, device, shapes=True)
+        if len(calls) > 1 and difference(calls[0][-1], calls[1][-1]) == 0:  # e.g. a head of zeros: it hides any error
+            return None, usual
+        for args, kwargs, want in calls:
+            got = fast(*args, **kwargs)
+            error = max(error or 0.0, difference(got, want) if _kinds(got) == _kinds(want) else math.inf)
+            with contextlib.suppress(Exception), torch.autocast("cuda", torch.float16):
+                usual = max(usual, difference(original(*args, **kwargs), want))
+    return error, usual
+
+
+def _kinds(y: object) -> object:
+    """The types of an output tree; a traced graph returns a plain dict for an `OrderedDict`."""
+    if isinstance(y, dict):
+        kind = dict if type(y) is OrderedDict else type(y)  # exact type: not a module
+        return kind, {k: _kinds(v) for k, v in y.items()}
+    return (type(y), [_kinds(v) for v in y]) if isinstance(y, (tuple, list)) else type(y)

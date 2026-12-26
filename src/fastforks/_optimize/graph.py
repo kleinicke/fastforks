@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import inspect
 import itertools
 import operator
 import sys
@@ -106,6 +107,89 @@ def attr(gm: fx.GraphModule, node: object) -> torch.Tensor | None:
         return None
     t = getattr(gm.get_submodule(mod) if mod else gm, name)
     return t if isinstance(t, torch.Tensor) else None
+
+
+_VIEWS = {  # what may return its argument's memory; in eval mode dropout returns the argument itself
+    *("chunk", "contiguous", "detach", "diagonal", "dropout", "expand", "expand_as", "flatten", "float", "getattr"),
+    *("getitem", "half", "movedim", "narrow", "permute", "reshape", "select", "split", "squeeze", "swapaxes", "t"),
+    *("tensor_split", "to", "transpose", "type", "type_as", "unbind", "unflatten", "unfold", "unsqueeze", "view"),
+    *("view_as", "Dropout", "Dropout1d", "Dropout2d", "Dropout3d", "Flatten", "Identity", "Unflatten"),
+}
+
+
+def _name(node: fx.Node, mods: dict[str, nn.Module]) -> str:
+    if node.op == "call_module":
+        return base_type(mods[str(node.target)]).__name__
+    return node.target if isinstance(node.target, str) else getattr(node.target, "__name__", "")
+
+
+def _out_of_place(  # noqa: PLR0911 - the ways to write one
+    node: fx.Node, mods: dict[str, nn.Module]
+) -> tuple[Any, ...] | None:
+    """The target, arguments and keywords of `node` without its write into its first argument; None: it writes none."""
+    name, args, kwargs = _name(node, mods), node.args, node.kwargs
+    if node.op == "call_module":
+        return (node.target, args, kwargs) if getattr(mods[str(node.target)], "inplace", False) else None
+    if node.op == "call_method":
+        return (name[:-1], args, kwargs) if name.endswith("_") and not name.endswith("__") else None
+    if node.op != "call_function":
+        return None
+    if getattr(operator, name, None) is node.target and name[0] == "i" and hasattr(operator, name[1:]):
+        return getattr(operator, name[1:]), args, kwargs  # `iadd`: `add`
+    if kwargs.get("inplace"):
+        return node.target, args, {**kwargs, "inplace": False}
+    if name.endswith("_") and not name.endswith("__"):
+        return getattr(torch, name[:-1], None) or getattr(F, name[:-1]), args, kwargs
+    if getattr(node.target, "__module__", "") == F.__name__ and True in args[1:]:  # `F.relu(x, True)`
+        at = args.index(True, 1)
+        if list(inspect.signature(node.target).parameters)[at : at + 1] == ["inplace"]:  # ty: ignore[invalid-argument-type]
+            return node.target, (*args[:at], False, *args[at + 1 :]), kwargs
+    return None
+
+
+def separate_writes(gm: fx.GraphModule) -> bool:  # noqa: C901 - one search over the graph
+    """Take the in-place operations out of the graph whose memory another node reads; False: one that has to stay.
+
+    The passes move a conv to the sum or activation behind it: over a write in between, it would read other values.
+    """
+    mods, g = dict(gm.named_modules()), gm.graph
+    order, changed = {n: i for i, n in enumerate(g.nodes)}, {}
+
+    def size(node: fx.Node) -> bool:
+        return node.target in {"size", "dim"} or (
+            node.target is getattr and node.args[1] in {"shape", "dtype", "device"}
+        )
+
+    def same_memory(node: fx.Node) -> bool:
+        return node.op.startswith("call") and (_name(node, mods) in _VIEWS or _out_of_place(node, mods) is not None)
+
+    for node in g.nodes:
+        if node.kwargs.get("out") is not None or _name(node, mods) in {"setitem", "setattr"}:
+            return False
+        new = _out_of_place(node, mods)
+        if new is None:
+            continue
+        root = node.args[0] if node.args else None
+        while isinstance(root, fx.Node) and same_memory(root) and root.args:
+            root = root.args[0]
+        if not isinstance(root, fx.Node) or root.op == "get_attr":  # a state that the next call reads
+            return False
+        shared, todo = {root}, [root]
+        while todo:
+            users = {u for u in todo.pop().users if same_memory(u) and not size(u)} - shared - {node}
+            shared |= users
+            todo += users
+        readers = {u for n in shared for u in n.users if not size(u)} - {node}
+        if any(order[u] > order[node] for u in readers):  # they see what was written
+            return False
+        if readers - shared or root.op == "placeholder":
+            changed[node] = new
+    for node, (target, args, kwargs) in changed.items():
+        if node.op == "call_module":
+            mods[target].inplace = False
+        node.target, node.args, node.kwargs = target, args, kwargs
+    recompile(gm)
+    return True
 
 
 def share_module_lookups(gm: fx.GraphModule) -> None:
