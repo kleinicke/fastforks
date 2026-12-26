@@ -73,17 +73,19 @@ _TILES = {
     8: (128, 256, 1),
     12: (192, 48, 1),
     13: (192, 96, 1),
+    14: (64, 16, 1),
 }
 """Tile: its rows and columns, the groups of warps that split the channels."""
-_DENSE = {2, 3, 4, 12, 13}  # the tiles that `fused_conv.h` also has with `Dense` stages
-_HALF_RATE = {0: 775, 1: 423, 2: 452, 3: 233, 4: 294, 5: 341, 6: 417, 12: 509, 13: 988}
+_DENSE = {2, 3, 4, 12, 13, 14}  # the tiles that `fused_conv.h` also has with `Dense` stages
+_HALF_RATE = {0: 775, 1: 423, 2: 452, 3: 233, 4: 294, 5: 341, 6: 417, 12: 509, 13: 988, 14: 146}
 _FULL_RATE = {0: 775, 1: 500, 2: 496, 3: 275, 4: 367, 5: 341, 6: 518, 7: 852, 8: 1481, 12: 592, 13: 939}
 """The tiles for cards with fp32 sums at half and at full rate, and their costs per stage of 32 weights.
 
 Measured on GEMMs and convs of our models; the choice against the best tile of each, geometric mean. GeForce: 868
 on an RTX 5060 Ti, 0.5 % slower; tile 8 is never better. Full rate: 409 on an L4, 0.4 %, which computes at its power
 limit, where larger tiles need less power and run at a higher clock; 307 on an A100, which rarely reaches its limit,
-1 % without tile 8.
+1 % without tile 8. Tile 14, for up to 16 output channels: 284 on an RTX 5060 Ti; not measured at full rate, so not
+offered there.
 """
 _TALL = 192
 """Rows of a tile whose block costs half a stage more: setting it up and storing its output."""
