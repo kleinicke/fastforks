@@ -20,6 +20,7 @@ import json
 import logging
 import math
 import os
+import platform
 import re
 import sys
 import threading
@@ -47,6 +48,7 @@ from fastforks._core.errors import (
     OptionsError,
     UnknownOptionError,
     WeightsError,
+    install_hint,
 )
 from fastforks._core.files import stamped
 from fastforks._core.image import late_ranges, to_rgb_batch
@@ -1187,7 +1189,28 @@ def _mlx_float16_default(entry: Mapping[str, Any]) -> tuple[Mode, Dtype] | None:
     return (best[0], best[1]) if best and best[1] == "float16" else None
 
 
+@functools.cache
+def _warn_no_mlx() -> None:
+    """Say once per process that a faster path is not installed."""
+    logging.getLogger("fastforks").warning(
+        "Models run through PyTorch on this Mac; most are faster through MLX, which is not installed: %s",
+        install_hint("mlx"),
+    )
+
+
 def _mlx_for_mps(
+    card: ModelCard, variant: Variant, mode: ModeArg, dtype: Dtype | None, *, cpu_default: bool = False
+) -> tuple[Mode, Dtype] | None:
+    """`_mlx_route` if the `mlx` package is installed; a warning if it is not and could be."""
+    route = _mlx_route(card, variant, mode, dtype, cpu_default=cpu_default)
+    if route is None or importlib.util.find_spec("mlx") is not None:
+        return route
+    if platform.machine() == "arm64":  # no MLX for Intel Macs
+        _warn_no_mlx()
+    return None
+
+
+def _mlx_route(
     card: ModelCard, variant: Variant, mode: ModeArg, dtype: Dtype | None, *, cpu_default: bool = False
 ) -> tuple[Mode, Dtype] | None:
     """The MLX port's `(mode, dtype)` that `mode="auto"` takes for a load on Apple MPS, or None to stay on PyTorch MPS.
@@ -1195,12 +1218,7 @@ def _mlx_for_mps(
     Only `auto` crosses engines, by the measured routes of apple_mlx.json: an explicit `portable` or `kernels` on
     `device="mps"` is PyTorch MPS (`device="mlx"` is the explicit MLX choice). FASTFORKS_MLX=0 disables the routing.
     """
-    if (
-        mode != "auto"
-        or not card.portable_mlx_dtypes
-        or os.environ.get("FASTFORKS_MLX", "1") == "0"
-        or importlib.util.find_spec("mlx") is None
-    ):
+    if mode != "auto" or not card.portable_mlx_dtypes or os.environ.get("FASTFORKS_MLX", "1") == "0":
         return None
     entry = _apple_mlx().get(variant.ref, {})
     if dtype is None:
@@ -1446,7 +1464,8 @@ def _mps_via_mlx(  # noqa: PLR0913 - the resolved arguments of `load_model`
     `backend` stays what the port runs: device `"mlx"`, its own mode (`portable`, or `kernels` with their names).
     """
     if (route := _mlx_for_mps(card, variant, mode, dtype, cpu_default=cpu_default)) is None:
-        if mode == "auto" and card.portable_mlx_dtypes and os.environ.get("FASTFORKS_MLX", "1") != "0":
+        has_mlx = card.portable_mlx_dtypes and importlib.util.find_spec("mlx") is not None
+        if mode == "auto" and has_mlx and os.environ.get("FASTFORKS_MLX", "1") != "0":
             log.info('%s: an MLX port exists; load(..., device="mlx") runs it (slower first call)', variant.ref)
         return None
     try:

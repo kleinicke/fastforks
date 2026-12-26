@@ -265,6 +265,19 @@ class TestMpsRouting:
         # MLX kernels fp16 96 ms vs MPS portable fp16 132 ms
         assert self.route("realesr-general-x4v3", task="restoration") == ("kernels", "float16")
 
+    def test_a_mac_without_the_package_is_told_once(self, monkeypatch, caplog):
+        """PyTorch then, and one warning per process with the pip line; none on an Intel Mac, which has no MLX."""
+        monkeypatch.setattr(core_model.importlib.util, "find_spec", lambda _name: None)
+        monkeypatch.setattr(core_model.platform, "machine", lambda: "x86_64")
+        core_model._warn_no_mlx.cache_clear()
+        assert self.route("crestereo-eth3d") is None
+        assert not caplog.records
+        monkeypatch.setattr(core_model.platform, "machine", lambda: "arm64")
+        assert self.route("crestereo-eth3d") is None
+        assert self.route("depth-pro", task="depth") is None
+        assert [("pip install" in r.getMessage(), r.levelname) for r in caplog.records] == [(True, "WARNING")]
+        core_model._warn_no_mlx.cache_clear()
+
     def test_auto_with_a_dtype_takes_mlx_only_where_it_measured_faster(self):
         assert self.route("dinov2-vits14", dtype="float32", task="features") == ("portable", "float32")
         assert self.route("dinov3-vith16plus", dtype="float32", task="features") == (
