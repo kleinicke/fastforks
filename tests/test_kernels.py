@@ -898,6 +898,8 @@ def test_pil_cuda_integer_resampling(size):
     resize = importlib.import_module("fastforks.shared.pil_resize")
     image = torch.randint(256, (2, 3, 17, 23), dtype=torch.uint8, device="cuda")
     torch.testing.assert_close(resize.pil_bicubic_cuda(image, size), resize.pil_bicubic(image, size), atol=0, rtol=0)
+    want = torch.nn.functional.interpolate(image.cpu(), size, mode="bicubic", antialias=True)
+    assert torch.equal(resize.torch_bicubic_cuda(image, size).cpu(), want)
 
 
 @pytest.mark.gpu

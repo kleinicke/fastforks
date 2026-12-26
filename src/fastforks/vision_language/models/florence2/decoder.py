@@ -201,12 +201,13 @@ class Decoder:
         return ~s.hope | full.all() | ends.all()
 
     def _advance(self, s: _State, restart: Any = None) -> torch.Tensor | None:  # noqa: ANN401 - a callable
-        """A step from its graph, or None; `restart` refills the buffers, which a capture has changed."""
+        """A step from its graph, or None; `restart` refills the buffers before a capture, whose steps change them."""
         if self.graph is None:
             return None
-        return self.graph.run(
-            (self.key, s.size), s.step, before_replay=None if restart is None else lambda _: restart()
-        )
+        key = self.key, s.size
+        if restart is not None and key not in self.graph.graphs:
+            restart()
+        return self.graph.run(key, s.step, before_replay=None if restart is None else lambda _: restart())
 
     def __call__(self, encoded: torch.Tensor, beams: int, limit: int) -> torch.Tensor:
         """The token ids of the best text of at most `limit` new tokens, its start token included."""

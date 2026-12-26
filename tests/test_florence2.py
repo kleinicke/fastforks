@@ -33,9 +33,10 @@ def _bart(seed: int, **options: Any) -> Any:
     return net
 
 
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
 @pytest.mark.parametrize("beams", [1, 3])
-def test_beam_search_is_transformers(beams: int, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The same texts as `generate`, whatever ends them, across the levels of the history."""
+def test_beam_search_is_transformers(beams: int, device: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The same texts as `generate`, whatever ends them, across the levels of the history; from graphs on CUDA."""
     pytest.importorskip("transformers")
     from transformers.modeling_outputs import BaseModelOutput  # noqa: PLC0415 - optional
 
@@ -45,8 +46,8 @@ def test_beam_search_is_transformers(beams: int, monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(decoder, "_LEVELS", (8, 16))
     lengths = set()
     for seed in range(5):
-        net = _bart(seed)
-        words = torch.randint(3, 24, (1, 7))
+        net = _bart(seed).to(device)
+        words = torch.randint(3, 24, (1, 7)).to(device)
         with torch.inference_mode():
             want = net.model.encoder(words).last_hidden_state
             encoded = Encoder(net.model.encoder)(net.model.encoder.embed_tokens(words))
@@ -57,9 +58,9 @@ def test_beam_search_is_transformers(beams: int, monkeypatch: pytest.MonkeyPatch
                 SimpleNamespace(
                     model=model, lm_head=net.lm_head, generation_config=net.generation_config, config=config
                 ),
-                graphs=False,
+                graphs=device == "cuda",
             )
-            for limit in (1, 2, 12, 39):
+            for limit in (39, 1, 2, 12, 39):  # the graphs are captured after a full history
                 options = {"num_beams": beams, "max_new_tokens": limit, "do_sample": False}
                 if beams == 1:
                     options["early_stopping"] = False
