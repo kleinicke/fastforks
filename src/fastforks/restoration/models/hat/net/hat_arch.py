@@ -4,7 +4,6 @@
 import math
 import torch
 import torch.nn as nn
-import torch.utils.checkpoint as checkpoint
 
 from fastforks.shared.swin_sr import to_2tuple, trunc_normal_  # fastforks: BasicSR-free
 
@@ -938,14 +937,6 @@ class HAT(nn.Module):
         attn_mask = attn_mask.masked_fill(attn_mask != 0, float(-100.0)).masked_fill(attn_mask == 0, float(0.0))
 
         return attn_mask
-
-    @torch.jit.ignore
-    def no_weight_decay(self):
-        return {'absolute_pos_embed'}
-
-    @torch.jit.ignore
-    def no_weight_decay_keywords(self):
-        return {'relative_position_bias_table'}
 
     def forward_features(self, x):
         x_size = (x.shape[2], x.shape[3])

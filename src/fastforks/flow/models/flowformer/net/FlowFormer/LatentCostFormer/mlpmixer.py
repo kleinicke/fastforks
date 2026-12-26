@@ -1,7 +1,5 @@
 from torch import nn
-from ...ffops import Rearrange  # modified: torch-only inference helper; Reduce was unused
 from functools import partial
-import numpy as np
 
 class PreNormResidual(nn.Module):
     def __init__(self, dim, fn):
@@ -34,13 +32,6 @@ class MLPMixerLayer(nn.Module):
             PreNormResidual(dim, FeedForward(K, expansion_factor, dropout, chan_first)),
             PreNormResidual(dim, FeedForward(dim, expansion_factor, dropout, chan_last)),
         )
-
-    def compute_params(self):
-        num = 0
-        for param in self.mlpmixer.parameters():
-            num +=  np.prod(param.size())
-
-        return num
 
     def forward(self, x):
         """

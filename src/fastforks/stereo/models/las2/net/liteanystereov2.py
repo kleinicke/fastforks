@@ -176,19 +176,4 @@ class LiteAnyStereoV2(nn.Module):
         return [disp_up, disp_linear * 4.0]
 
 
-class LiteAnyStereoS(LiteAnyStereoV2):
-    def __init__(self, fnet_pretrained=False):
-        super().__init__(model_size="s", fnet_pretrained=fnet_pretrained)
-
-
-class LiteAnyStereoM(LiteAnyStereoV2):
-    def __init__(self, fnet_pretrained=False):
-        super().__init__(model_size="m", fnet_pretrained=fnet_pretrained)
-
-
-class LiteAnyStereoL(LiteAnyStereoV2):
-    def __init__(self, fnet_pretrained=False):
-        super().__init__(model_size="l", fnet_pretrained=fnet_pretrained)
-
-
 LiteAnyStereo = LiteAnyStereoV2

@@ -12,4 +12,6 @@ Changes:
 - `geometry.py`: the two `torch.meshgrid` calls say `indexing="ij"`, what they did silently upstream.
 
 The DINOv2 / VGGT layers (`layers/`) carry Meta's Apache-2.0 headers.
+
+Definitions of upstream that nothing here uses are left out.
 """

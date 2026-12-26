@@ -1,5 +1,4 @@
 import torch
-import torch.nn.functional as F
 from .position import PositionEmbeddingSine
 
 
@@ -161,20 +160,3 @@ def feature_add_position(feature0, feature1, attn_splits, feature_channels):
         feature1 = feature1 + position
 
     return feature0, feature1
-
-
-def mv_feature_add_position(features, attn_splits, feature_channels):
-    pos_enc = PositionEmbeddingSine(num_pos_feats=feature_channels // 2)
-
-    assert features.dim() == 4  # [B*V, C, H, W]
-
-    if attn_splits > 1:  # add position in splited window
-        features_splits = split_feature(features, num_splits=attn_splits)
-        position = pos_enc(features_splits)
-        features_splits = features_splits + position
-        features = merge_splits(features_splits, num_splits=attn_splits)
-    else:
-        position = pos_enc(features)
-        features = features + position
-
-    return features

@@ -2,7 +2,6 @@ from __future__ import print_function
 import torch
 import torch.nn as nn
 import torch.utils.data
-from torch.autograd import Variable
 import torch.nn.functional as F
 from .submodule import *
 import math
@@ -222,11 +221,3 @@ class GwcNet(nn.Module):
             pred3 = F.softmax(cost3, dim=1)
             pred3 = disparity_regression(pred3, self.maxdisp)
             return [pred3]
-
-
-def GwcNet_G(d):
-    return GwcNet(d, use_concat_volume=False)
-
-
-def GwcNet_GC(d):
-    return GwcNet(d, use_concat_volume=True)

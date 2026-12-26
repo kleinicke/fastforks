@@ -60,24 +60,6 @@ class MemoryManager:
         self.config_stale = True
         self.engaged = False
 
-    def update_config(self, cfg: DictConfig) -> None:
-        self.config_stale = True
-        self.top_k = cfg['top_k']
-
-        assert self.use_long_term == cfg.use_long_term, 'cannot update this'
-        assert self.count_long_term_usage == cfg.long_term.count_usage, 'cannot update this'
-
-        self.use_long_term = cfg.use_long_term
-        self.count_long_term_usage = cfg.long_term.count_usage
-        if self.use_long_term:
-            self.max_mem_frames = cfg.long_term.max_mem_frames - 1
-            self.min_mem_frames = cfg.long_term.min_mem_frames - 1
-            self.num_prototypes = cfg.long_term.num_prototypes
-            self.max_long_tokens = cfg.long_term.max_num_tokens
-            self.buffer_tokens = cfg.long_term.buffer_tokens
-        else:
-            self.max_mem_frames = cfg.max_mem_frames - 1
-
     def _readout(self, affinity, v, uncert_mask=None) -> torch.Tensor:
         # affinity: bs*N*HW
         # v: bs*C*N or bs*num_objects*C*N
@@ -364,17 +346,6 @@ class MemoryManager:
                 # FIFO
                 self.work_mem.remove_old_memory(bucket_id, self.max_work_tokens)
 
-    def purge_except(self, obj_keep_idx: List[int]) -> None:
-        # purge certain objects from the memory except the one listed
-        self.work_mem.purge_except(obj_keep_idx)
-        if self.use_long_term and self.long_mem.engaged():
-            self.long_mem.purge_except(obj_keep_idx)
-        self.sensory = {k: v for k, v in self.sensory.items() if k in obj_keep_idx}
-
-        if not self.work_mem.engaged():
-            # everything is removed!
-            self.engaged = False
-
     def compress_features(self, bucket_id: int) -> None:
 
         # perform memory consolidation
@@ -441,14 +412,6 @@ class MemoryManager:
     def get_sensory(self, ids: List[int]):
         # returns (1/2)*num_objects*C*H*W
         return self._get_sensory_by_ids(ids)
-    
-    def clear_non_permanent_memory(self):
-        self.work_mem.clear_non_permanent_memory()
-        if self.use_long_term:
-            self.long_mem.clear_non_permanent_memory()
-
-    def clear_sensory_memory(self):
-        self.sensory = {}
     
     def clear_work_mem(self):
         self.work_mem = KeyValueMemoryStore(save_selection=self.use_long_term,

@@ -50,44 +50,6 @@ class Unit3:
         return tangent_bases
 
     @staticmethod
-    def expmap(unit_vecs: Tensor, tangent_coords: Tensor) -> Tensor:
-        """Exponential map on the unit sphere [1, Example 10.21].
-
-        Exponential map of S^2 at (x, v) in T_xS^2, i.e., at the tangent plane of the
-        sphere at point x:
-            exp_x(v) = cos(ǁvǁ) * x + sin(ǁvǁ)/ǁvǁ * v,
-            with   v = Basis_x * tangent_coords,
-        where:
-            - x is the point on the sphere,
-            - v is the tangent vector at x, defined in the same coordinate system as x.
-            - Basis_x is the tangent-space basis at x, computed in `get_tangent_basis`.
-
-        [1] An introduction to optimization on smooth manifolds, N. Boumal, 2023.
-
-        Args:
-            unit_vecs: (..., 3) Unit vectors in S^2.
-            tangent_coords: (..., 2) Coordinates of the tangent vectors, expressed in
-                the tangent space spanned by the bases defined with the function
-                `get_tangent_basis`.
-
-        Returns:
-            (..., 3) Exponential map of v at `unit_vecs`.
-        """
-        assert unit_vecs.shape[-1] == 3 and tangent_coords.shape[-1] == 2
-        # express tangent coords in the same coordinate system as the unit vectors
-        basis = Unit3.get_tangent_basis(unit_vecs)  # (..., 3, 2)
-        v = (basis * tangent_coords[..., None, :]).sum(-1)  # (..., 3)
-        # geodesic (angular) distance between the unit vectors
-        # NOTE: this angle is also equal to the norm of v
-        theta = torch.linalg.norm(tangent_coords, dim=-1, keepdim=True)  # (..., 1)
-        small = theta <= torch.finfo(theta.dtype).eps  # (..., 1)
-        theta_guard = torch.where(small, 1, theta)  # guard for 0 div in θ/sin(θ)
-        exp = torch.cos(theta) * unit_vecs + torch.where(
-            small, v, torch.sin(theta_guard) * v / theta_guard
-        )
-        return exp
-
-    @staticmethod
     def expmap_at_z1(tangent_coords: Tensor) -> Tensor:
         """Particularization of the exponential map using the tangent plane at (0, 0, 1).
 

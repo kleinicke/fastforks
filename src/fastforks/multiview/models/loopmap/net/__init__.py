@@ -5,7 +5,10 @@
 # LICENSE file in the root directory of this source tree.
 
 """LoopMap models: ``LoopMap`` (``loopmap.py``) and its parts, the image
-encoder, aggregator and heads."""
+encoder, aggregator and heads.
+
+Definitions of upstream that nothing here uses are left out.
+"""
 
 from .loopmap import LoopMap
 

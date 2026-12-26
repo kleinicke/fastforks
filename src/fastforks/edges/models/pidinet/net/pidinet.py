@@ -542,20 +542,6 @@ class PiDiNet(nn.Module):
 
         # print('initialization done')
 
-    def get_weights(self):
-        conv_weights = []
-        bn_weights = []
-        relu_weights = []
-        for pname, p in self.named_parameters():
-            if 'bn' in pname:
-                bn_weights.append(p)
-            elif 'relu' in pname:
-                relu_weights.append(p)
-            else:
-                conv_weights.append(p)
-
-        return conv_weights, bn_weights, relu_weights
-
     def forward(self, x):
         H, W = x.size()[2:]
 
@@ -634,4 +620,3 @@ def pidinet():
     pdcs = config_model('carv4')
     dil = 24 #if args.dil else None
     return PiDiNet(60, pdcs, dil=dil, sa=True)
-

@@ -10,21 +10,6 @@ import torch
 # mypy: ignore-errors
 
 
-def skew_symmetric(v: torch.Tensor) -> torch.Tensor:
-    """Create a skew-symmetric matrix from a (batched) vector of size (..., 3).
-
-    Args:
-        (torch.Tensor): Vector of size (..., 3).
-
-    Returns:
-        (torch.Tensor): Skew-symmetric matrix of size (..., 3, 3).
-    """
-    z = torch.zeros_like(v[..., 0])
-    return torch.stack(
-        [z, -v[..., 2], v[..., 1], v[..., 2], z, -v[..., 0], -v[..., 1], v[..., 0], z], dim=-1
-    ).reshape(v.shape[:-1] + (3, 3))
-
-
 def rad2rotmat(
     roll: torch.Tensor, pitch: torch.Tensor, yaw: Optional[torch.Tensor] = None
 ) -> torch.Tensor:
@@ -75,16 +60,6 @@ def focal2fov(focal: torch.Tensor, size: torch.Tensor) -> torch.Tensor:
     return 2 * torch.arctan(size / (2 * focal))
 
 
-def pitch2rho(pitch: torch.Tensor, f: torch.Tensor, h: torch.Tensor) -> torch.Tensor:
-    """Compute the distance from principal point to the horizon."""
-    return torch.tan(pitch) * f / h
-
-
-def rho2pitch(rho: torch.Tensor, f: torch.Tensor, h: torch.Tensor) -> torch.Tensor:
-    """Compute the pitch angle from the distance to the horizon."""
-    return torch.atan(rho * h / f)
-
-
 def rad2deg(rad: torch.Tensor) -> torch.Tensor:
     """Convert radians to degrees."""
     return rad / torch.pi * 180
@@ -93,4 +68,3 @@ def rad2deg(rad: torch.Tensor) -> torch.Tensor:
 def deg2rad(deg: torch.Tensor) -> torch.Tensor:
     """Convert degrees to radians."""
     return deg / 180 * torch.pi
-

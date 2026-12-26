@@ -25,13 +25,6 @@ class ImageFeatureStore:
         key, shrinkage, selection = self.network.transform_key(ms_features[0])
         self._store[index] = (ms_features, pix_feat, key, shrinkage, selection)
    
-    def get_all_features(self, images: torch.Tensor) -> (Iterable[torch.Tensor], torch.Tensor):
-        seq_length = images.shape[0]
-        ms_features, pix_feat = self.network.encode_image(images, seq_length)
-        key, shrinkage, selection = self.network.transform_key(ms_features[0])
-        for index in range(seq_length):
-            self._store[index] = ([f[index].unsqueeze(0) for f in ms_features], pix_feat[index].unsqueeze(0), key[index].unsqueeze(0), shrinkage[index].unsqueeze(0), selection[index].unsqueeze(0))
-
     def get_features(self, index: int,
                      image: torch.Tensor, last_feats=None) -> (Iterable[torch.Tensor], torch.Tensor):
         if index not in self._store:

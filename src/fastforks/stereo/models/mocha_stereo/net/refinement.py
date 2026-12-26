@@ -2,7 +2,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from .feature import BasicBlock, BasicConv, Conv2x  # fastforks: relative imports (were nets.*)
+from .feature import BasicConv, Conv2x  # fastforks: relative imports (were nets.*)
 from .warp import disp_warp
 
 def conv2d(in_channels, out_channels, kernel_size=3, stride=1, dilation=1, groups=1):
@@ -25,74 +25,6 @@ class FeatureAtt(nn.Module):
         feat_att = feat_att.float()
         feat = torch.sigmoid(feat_att)*feat
         return feat
-
-class Attention_HourglassModel(nn.Module):
-    def __init__(self, in_channels):
-        super(Attention_HourglassModel, self).__init__()
-        self.conv1a = BasicConv(in_channels, 48, kernel_size=3, stride=2, padding=1)
-        self.conv2a = BasicConv(48, 64, kernel_size=3, stride=2, padding=1)
-        self.conv3a = BasicConv(64, 96, kernel_size=3, stride=2, dilation=2, padding=2)
-        self.conv4a = BasicConv(96, 128, kernel_size=3, stride=2, dilation=2, padding=2)
-
-        self.deconv4a = Conv2x(128, 96, deconv=True)
-        self.deconv3a = Conv2x(96, 64, deconv=True)
-        self.deconv2a = Conv2x(64, 48, deconv=True)
-        self.deconv1a = Conv2x(48, 32, deconv=True)
-
-        self.conv1b = Conv2x(32, 48)
-        self.conv2b = Conv2x(48, 64)
-        self.conv3b = Conv2x(64, 96, mdconv=True)
-        self.conv4b = Conv2x(96, 128, mdconv=True)
-
-        self.deconv4b = Conv2x(128, 96, deconv=True)
-        self.deconv3b = Conv2x(96, 64, deconv=True)
-        self.deconv2b = Conv2x(64, 48, deconv=True)
-        self.deconv1b = Conv2x(48, in_channels, deconv=True)
-        #Attention
-        self.feature_att_2 = FeatureAtt(48)
-        self.feature_att_4 = FeatureAtt(64)
-        self.feature_att_8 = FeatureAtt(96)
-        self.feature_att_16 = FeatureAtt(128)
-
-    def forward(self, x):
-        rem0 = x
-        x = self.conv1a(x)
-        x = self.feature_att_2(x)
-        rem1 = x
-        x = self.conv2a(x)
-        x = self.feature_att_4(x)
-        rem2 = x
-        x = self.conv3a(x)
-        x = self.feature_att_8(x)
-        rem3 = x
-        x = self.conv4a(x)
-        x = self.feature_att_16(x)
-        rem4 = x
-
-        x = self.deconv4a(x, rem3)
-        rem3 = x
-
-        x = self.deconv3a(x, rem2)
-        rem2 = x
-        x = self.deconv2a(x, rem1)
-        rem1 = x
-        x = self.deconv1a(x, rem0)
-        rem0 = x
-
-        x = self.conv1b(x, rem1)
-        rem1 = x
-        x = self.conv2b(x, rem2)
-        rem2 = x
-        x = self.conv3b(x, rem3)
-        rem3 = x
-        x = self.conv4b(x, rem4)
-
-        x = self.deconv4b(x, rem3)
-        x = self.deconv3b(x, rem2)
-        x = self.deconv2b(x, rem1)
-        x = self.deconv1b(x, rem0)  # [B, 32, H, W]
-
-        return x
 
 class Simple_UNet(nn.Module):
     def __init__(self, in_channels):

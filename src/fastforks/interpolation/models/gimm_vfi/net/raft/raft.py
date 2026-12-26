@@ -1,7 +1,6 @@
 # Ported from GSeanCDAT/GIMM-VFI src/models/generalizable_INR/raft/raft.py (S-Lab License 1.0, see ../../LICENSE).
 # fastforks patches: dropout / alternate_corr read with getattr (args is a Namespace); autocast is torch.amp's
 # (torch.cuda.amp.autocast is deprecated).
-import numpy as np
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -9,7 +8,7 @@ import torch.nn.functional as F
 from .update import BasicUpdateBlock, SmallUpdateBlock
 from .extractor import BasicEncoder, SmallEncoder
 from .corr import CorrBlock, AlternateCorrBlock
-from .utils.utils import bilinear_sampler, coords_grid, upflow8
+from .utils.utils import coords_grid, upflow8
 
 try:
     autocast = lambda enabled: torch.amp.autocast("cuda", enabled=enabled)  # fastforks: was torch.cuda.amp.autocast
@@ -71,11 +70,6 @@ class RAFT(nn.Module):
                 output_dim=hdim + cdim, norm_fn="batch", dropout=args.dropout
             )
             self.update_block = BasicUpdateBlock(self.args, hidden_dim=hdim)
-
-    def freeze_bn(self):
-        for m in self.modules():
-            if isinstance(m, nn.BatchNorm2d):
-                m.eval()
 
     def initialize_flow(self, img):
         """Flow is represented as difference between two coordinate grids flow = coords1 - coords0"""

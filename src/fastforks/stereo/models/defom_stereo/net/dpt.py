@@ -311,14 +311,3 @@ class DepthAnythingV2(nn.Module):
         return d_features, left_feat, right_feat, idepth
                
     
-    @torch.no_grad()
-    def forward_test(self, x, out_h, out_w):
-        patch_h, patch_w = x.shape[-2] // 14, x.shape[-1] // 14
-
-        features = self.pretrained.get_intermediate_layers(x, self.intermediate_layer_idx[self.encoder],
-                                                           return_class_token=True)
-
-        d_features, left_feat, right_feat = self.depth_feat(features, patch_h, patch_w, out_h, out_w)
-        idepth = self.depth_head(features, patch_h, patch_w, out_h, out_w)
-
-        return d_features, left_feat, right_feat, idepth

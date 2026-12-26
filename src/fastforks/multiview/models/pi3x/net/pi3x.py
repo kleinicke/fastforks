@@ -10,7 +10,7 @@ from fastforks.shared.pi3.net.dinov2.layers import Mlp, PatchEmbed
 from .layers.attention import FlashAttentionRope
 from .layers.block import BlockRope, PoseInjectBlock
 from fastforks.shared.pi3.net.rope import RotaryPositionEmbedding2D, PositionGetter
-from fastforks.shared.pi3.net.dinov2.hub.backbones import dinov2_vitl14, dinov2_vitl14_reg
+from fastforks.shared.pi3.net.dinov2.hub.backbones import dinov2_vitl14_reg
 from .geometry import se3_inverse, get_pixel, homogenize_points
 from .layers.transformer_head import TransformerDecoder, ContextOnlyTransformerDecoder
 
@@ -187,20 +187,6 @@ class Pi3X(nn.Module):
 
         self.register_buffer("image_mean", image_mean)
         self.register_buffer("image_std", image_std)
-
-
-    def disable_multimodal(self, free_cuda_cache: bool = True):
-        """
-        Disables multimodal branches and releases their modules/parameters.
-        Use this when no multimodal conditions are provided.
-        """
-        self.use_multimodal = False
-        for attr in ("depth_encoder", "depth_emb", "ray_embed", "pose_inject_blk"):
-            if hasattr(self, attr):
-                delattr(self, attr)
-
-        if free_cuda_cache and torch.cuda.is_available():
-            torch.cuda.empty_cache()
 
 
     def forward(

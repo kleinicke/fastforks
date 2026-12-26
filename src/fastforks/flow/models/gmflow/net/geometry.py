@@ -1,5 +1,4 @@
 import torch
-import torch.nn.functional as F
 from fastforks._core.sampling import grid_sample
 from fastforks._core.upload import to_device  # fastforks
 
@@ -77,30 +76,6 @@ def flow_warp(feature, flow, mask=False, padding_mode='zeros'):
 
     return bilinear_sample(feature, grid, padding_mode=padding_mode,
                            return_mask=mask)
-
-
-def forward_backward_consistency_check(fwd_flow, bwd_flow,
-                                       alpha=0.01,
-                                       beta=0.5
-                                       ):
-    # fwd_flow, bwd_flow: [B, 2, H, W]
-    # alpha and beta values are following UnFlow (https://arxiv.org/abs/1711.07837)
-    assert fwd_flow.dim() == 4 and bwd_flow.dim() == 4
-    assert fwd_flow.size(1) == 2 and bwd_flow.size(1) == 2
-    flow_mag = torch.norm(fwd_flow, dim=1) + torch.norm(bwd_flow, dim=1)  # [B, H, W]
-
-    warped_bwd_flow = flow_warp(bwd_flow, fwd_flow)  # [B, 2, H, W]
-    warped_fwd_flow = flow_warp(fwd_flow, bwd_flow)  # [B, 2, H, W]
-
-    diff_fwd = torch.norm(fwd_flow + warped_bwd_flow, dim=1)  # [B, H, W]
-    diff_bwd = torch.norm(bwd_flow + warped_fwd_flow, dim=1)
-
-    threshold = alpha * flow_mag + beta
-
-    fwd_occ = (diff_fwd > threshold).float()  # [B, H, W]
-    bwd_occ = (diff_bwd > threshold).float()
-
-    return fwd_occ, bwd_occ
 
 
 def back_project(depth, intrinsics):

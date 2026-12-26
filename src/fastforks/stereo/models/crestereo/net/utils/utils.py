@@ -1,7 +1,6 @@
 # Modified by fastforks: translated from MegEngine to PyTorch (see net/__init__.py).
 # Original: https://github.com/megvii-research/CREStereo/blob/ad3a1613bdedd88b93247e5f002cb7c80799762d/nets/utils/utils.py
 import torch
-import torch.nn.functional as F
 import numpy as np
 from fastforks._core.sampling import grid_sample
 
@@ -36,15 +35,3 @@ def coords_grid(batch, ht, wd):
     coords = torch.stack([x_grid, y_grid], dim=0)
     coords = torch.repeat_interleave(torch.unsqueeze(coords, dim=0), batch, dim=0)
     return coords
-
-
-def manual_pad(x, pady, padx):
-    if pady > 0:
-        u = torch.repeat_interleave(x[:, :, 0:1, :], pady, dim=2)
-        d = torch.repeat_interleave(x[:, :, -1:, :], pady, dim=2)
-        x = torch.cat([u, x, d], dim=2)
-    if padx > 0:
-        l = torch.repeat_interleave(x[:, :, :, 0:1], padx, dim=3)
-        r = torch.repeat_interleave(x[:, :, :, -1:], padx, dim=3)
-        x = torch.cat([l, x, r], dim=3)
-    return x

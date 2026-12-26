@@ -61,35 +61,6 @@ class RaftConvGRU(nn.Module):
         h = (1-z) * h + z * q
         return h
 
-class RaftSepConvGRU(nn.Module):
-    def __init__(self, hidden_dim=128, input_dim=256, kernel_size=5):
-        super(RaftSepConvGRU, self).__init__()
-        self.convz1 = nn.Conv2d(hidden_dim+input_dim, hidden_dim, (1, kernel_size), padding=(0, kernel_size // 2))
-        self.convr1 = nn.Conv2d(hidden_dim+input_dim, hidden_dim, (1, kernel_size), padding=(0, kernel_size // 2))
-        self.convq1 = nn.Conv2d(hidden_dim+input_dim, hidden_dim, (1, kernel_size), padding=(0, kernel_size // 2))
-
-        self.convz2 = nn.Conv2d(hidden_dim+input_dim, hidden_dim, (kernel_size, 1), padding=(kernel_size // 2, 0))
-        self.convr2 = nn.Conv2d(hidden_dim+input_dim, hidden_dim, (kernel_size, 1), padding=(kernel_size // 2, 0))
-        self.convq2 = nn.Conv2d(hidden_dim+input_dim, hidden_dim, (kernel_size, 1), padding=(kernel_size // 2, 0))
-
-
-    def forward(self, h, x):
-        # horizontal
-        hx = torch.cat([h, x], dim=1)
-        z = torch.sigmoid(self.convz1(hx))
-        r = torch.sigmoid(self.convr1(hx))
-        q = torch.tanh(self.convq1(torch.cat([r*h, x], dim=1)))        
-        h = (1-z) * h + z * q
-
-        # vertical
-        hx = torch.cat([h, x], dim=1)
-        z = torch.sigmoid(self.convz2(hx))
-        r = torch.sigmoid(self.convr2(hx))
-        q = torch.tanh(self.convq2(torch.cat([r*h, x], dim=1)))       
-        h = (1-z) * h + z * q
-
-        return h
-
 class ConvGRU(nn.Module):
     def __init__(self, hidden_dim, input_dim, kernel_size=3):
         super(ConvGRU, self).__init__()
@@ -172,9 +143,6 @@ class BasicMotionEncoder(nn.Module):
 
 def pool2x(x):
     return F.avg_pool2d(x, 3, stride=2, padding=1)
-
-def pool4x(x):
-    return F.avg_pool2d(x, 5, stride=4, padding=1)
 
 def interp(x, dest):
     interp_args = {'mode': 'bilinear', 'align_corners': True}

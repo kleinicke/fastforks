@@ -81,25 +81,6 @@ def _postprocess(tensor, shapes, paddings, interpolation_mode="bilinear"):
     return tensor
 
 
-def _postprocess_intrinsics(K, resize_factors, paddings):
-    batch_size = K.shape[0]
-    K_new = K.clone()
-
-    for i in range(batch_size):
-        scale = resize_factors[i]
-        pad_l, _, pad_t, _ = paddings[i]
-
-        K_new[i, 0, 0] /= scale  # fx
-        K_new[i, 1, 1] /= scale  # fy
-        K_new[i, 0, 2] /= scale  # cx
-        K_new[i, 1, 2] /= scale  # cy
-
-        K_new[i, 0, 2] -= pad_l  # cx
-        K_new[i, 1, 2] -= pad_t  # cy
-
-    return K_new
-
-
 class UniDepthV2(nn.Module):  # fastforks: no PyTorchModelHubMixin
     def __init__(
         self,

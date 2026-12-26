@@ -19,9 +19,8 @@ from __future__ import annotations
 
 import math
 import operator
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any
 
 import torch
 from torch import Tensor
@@ -95,32 +94,6 @@ class AdaptiveStoppingConfig:
         )
         object.__setattr__(
             self, "patience", positive_int(self.patience, "patience")
-        )
-
-    @classmethod
-    def from_mapping(cls, values: Mapping[str, Any]) -> AdaptiveStoppingConfig:
-        unknown = set(values) - {
-            "criterion",
-            "cutoff",
-            "max_steps",
-            "patience",
-            "comparison",
-        }
-        if unknown:
-            raise ValueError(
-                f"Unknown adaptive stopping options: {sorted(unknown)}"
-            )
-        if values.get("comparison", "<") != "<":
-            raise ValueError(
-                "The latent-token RMSE rule fires below its cutoff "
-                "(comparison '<')."
-            )
-        return cls(
-            **{
-                key: value
-                for key, value in values.items()
-                if key != "comparison"
-            }
         )
 
     def as_dict(self) -> dict[str, int | float | str]:

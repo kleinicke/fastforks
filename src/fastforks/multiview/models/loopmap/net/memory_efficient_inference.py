@@ -39,9 +39,9 @@ still scale with the total token count on the inference device.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Mapping
-from dataclasses import dataclass, fields
-from typing import Any, Literal
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+from typing import Literal
 
 import torch
 import torch.nn.functional as F
@@ -98,19 +98,6 @@ class MemoryEfficientInference:
                 "memory_efficient.host_offload_above_patches must be a "
                 f"non-negative integer or null, got {offload!r}."
             )
-
-    @classmethod
-    def from_mapping(
-        cls, values: Mapping[str, Any]
-    ) -> MemoryEfficientInference:
-        known = {field.name for field in fields(cls)}
-        unknown = set(values) - known
-        if unknown:
-            raise ValueError(
-                f"Unknown memory_efficient options {sorted(unknown)}; "
-                f"expected {sorted(known)}."
-            )
-        return cls(**dict(values))
 
     def offloads(self, num_patches: int) -> bool:
         return (

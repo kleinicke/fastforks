@@ -139,22 +139,6 @@ class PixelFFN(nn.Module):
         return x
 
 
-class OutputFFN(nn.Module):
-    def __init__(self, dim_in: int, dim_out: int, activation=F.relu):
-        super().__init__()
-        self.linear1 = nn.Linear(dim_in, dim_out)
-        self.linear2 = nn.Linear(dim_out, dim_out)
-
-        if isinstance(activation, str):
-            self.activation = _get_activation_fn(activation)
-        else:
-            self.activation = activation
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        x = self.linear2(self.activation(self.linear1(x)))
-        return x
-
-
 def _get_activation_fn(activation: str) -> Callable[[Tensor], Tensor]:
     if activation == "relu":
         return F.relu

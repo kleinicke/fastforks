@@ -45,16 +45,6 @@ class ImagePyramid:
         x = x[:, :, ::2, ::2]
         return x
 
-    def deconstruct(self, x):
-        reduced_x = self.reduce(x)
-        expanded_reduced_x = self.expand(reduced_x)
-
-        if x.shape != expanded_reduced_x.shape:
-            expanded_reduced_x = F.interpolate(expanded_reduced_x, x.shape[-2:])
-
-        laplacian_x = x - expanded_reduced_x
-        return reduced_x, laplacian_x
-
     def reconstruct(self, x, laplacian_x):
         expanded_x = self.expand(x)
         if laplacian_x.shape != expanded_x:

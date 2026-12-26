@@ -1,26 +1,22 @@
 # modified: import identical helpers through timm's current public layers module.
 import torch
-import math
 import torch.nn as nn
 import torch.nn.functional as F
 from torch import einsum
 from fastforks._core.tracing import fixed_onnx_shape  # fastforks
-import numpy as np
 
-from ...ffops import Rearrange  # modified: torch-only inference helper
 from ...ffops import rearrange  # modified: torch-only inference helper
 
-from ...utils import coords_grid, bilinear_sampler, upflow8
+from ...utils import coords_grid
 from .attention import BroadMultiHeadAttention, MultiHeadAttention, LinearPositionEmbeddingSine, ExpPositionEmbeddingSine
 from ..encoders import twins_svt_large
-from typing import Optional, Tuple
-from .twins import Size_, PosConv
-from .cnn import TwinsSelfAttentionLayer, TwinsCrossAttentionLayer, BasicEncoder
+from typing import Tuple
+from .twins import Size_
+from .cnn import BasicEncoder
 from .mlpmixer import MLPMixerLayer
 from .convnext import ConvNextLayer
-import time
 
-from ...compat import Mlp, DropPath, to_2tuple, trunc_normal_
+from ...compat import DropPath
 
 # fastforks: bounded map groups for static TensorRT builds at 1080p.
 _EXPORT_MAPS = 1536
@@ -121,32 +117,7 @@ class PatchEmbed(nn.Module):
 
         return x, out_size
 
-from .twins import Block, CrossBlock
-
-class GroupVerticalSelfAttentionLayer(nn.Module):
-    def __init__(self, dim, cfg, num_heads=8, attn_drop=0., proj_drop=0., drop_path=0., dropout=0.):
-        super(GroupVerticalSelfAttentionLayer, self).__init__()
-        self.cfg = cfg
-        self.dim = dim
-        self.num_heads = num_heads
-        head_dim = dim // num_heads
-        self.scale = head_dim ** -0.5
-
-        embed_dim = dim
-        mlp_ratio = 4
-        ws = 7
-        sr_ratio = 4
-        dpr = 0.
-        drop_rate = dropout
-        attn_drop_rate=0.
-
-        self.block = Block(dim=embed_dim, num_heads=num_heads, mlp_ratio=mlp_ratio, drop=drop_rate,
-                attn_drop=attn_drop_rate, drop_path=dpr, sr_ratio=sr_ratio, ws=ws, with_rpe=True, vert_c_dim=cfg.vert_c_dim, groupattention=True, cfg=self.cfg)
-
-    def forward(self, x, size, context=None):
-        x = self.block(x, size, context)
-
-        return x
+from .twins import Block
 
 class VerticalSelfAttentionLayer(nn.Module):
     def __init__(self, dim, cfg, num_heads=8, attn_drop=0., proj_drop=0., drop_path=0., dropout=0.):
@@ -175,13 +146,6 @@ class VerticalSelfAttentionLayer(nn.Module):
         x = self.global_block(x, size, context)
 
         return x
-
-    def compute_params(self):
-        num = 0
-        for param in self.parameters():
-            num +=  np.prod(param.size())
-
-        return num
 
 class SelfAttentionLayer(nn.Module):
     def __init__(self, dim, cfg, num_heads=8, attn_drop=0., proj_drop=0., drop_path=0., dropout=0.):
@@ -227,14 +191,6 @@ class SelfAttentionLayer(nn.Module):
         x = x + self.drop_path(self.ffn(self.norm2(x)))
 
         return x
-
-    def compute_params(self):
-        num = 0
-        for param in self.parameters():
-            num +=  np.prod(param.size())
-
-        return num
-
 
 class CrossAttentionLayer(nn.Module):
     def __init__(self, qk_dim, v_dim, query_token_dim, tgt_token_dim, num_heads=8, attn_drop=0., proj_drop=0., drop_path=0., dropout=0.):
