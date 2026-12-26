@@ -114,6 +114,12 @@ the run-to-run range (garden 97.7 vs 97.7, facade 59.0 vs 59.8) at 2x the front-
 
 Every single run and the noise measurements are kept in the maintainers' measurement log (2026-11-13, 2026-11-14).
 
+## From the model to a surface
+
+`multiview.mvs_views("scene/out", "scene/images")` picks the best source views and a depth range for every photo of the
+model, ready for MVSAnywhere or PatchmatchNet, and `multiview.fuse` makes one mesh of the depth maps:
+[Photos to a dense surface](api/multiview.md#photos-to-a-dense-surface).
+
 ## Panoramas
 
 `matching.stitch` joins photos taken from one standpoint into one panorama, the way OpenCV's `Stitcher` and Hugin do:

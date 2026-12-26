@@ -280,6 +280,7 @@ the `auto` and `mlx` backends use. A few models (RF-DETR, Grounding DINO, CLIPSe
   - XFeat: `xfeat`, `xfeat-lighterglue`
 - **Multi-view scene (VGGT / Pi3)**:
   - AnySplat: `anysplat [non-commercial]`
+  - Depth Anything 3 (multi-view): `da3-base-multiview`, `da3-giant-1.1-multiview [non-commercial]`, `da3-large-1.1-multiview [non-commercial]`, `da3-small-multiview`
   - LingBot-Map: `lingbot-map`
   - LoopMap: `loopmap [non-commercial]`
   - MapAnything: `mapanything-apache`
@@ -394,6 +395,7 @@ the `auto` and `mlx` backends use. A few models (RF-DETR, Grounding DINO, CLIPSe
   - XFeat: `xfeat`, `xfeat-lighterglue`
 - **Multi-view mesh**:
   - AnySplat: `anysplat [non-commercial]`
+  - Depth Anything 3 (multi-view): `da3-base-multiview`, `da3-giant-1.1-multiview [non-commercial]`, `da3-large-1.1-multiview [non-commercial]`, `da3-small-multiview`
   - LingBot-Map: `lingbot-map`
   - LoopMap: `loopmap [non-commercial]`
   - MapAnything: `mapanything-apache`
@@ -411,6 +413,7 @@ the `auto` and `mlx` backends use. A few models (RF-DETR, Grounding DINO, CLIPSe
   - SAM 3D Body: `sam-3d-body-dinov3-h`
 - **Video to 3D scene**:
   - AnySplat: `anysplat [non-commercial]`
+  - Depth Anything 3 (multi-view): `da3-base-multiview`, `da3-giant-1.1-multiview [non-commercial]`, `da3-large-1.1-multiview [non-commercial]`, `da3-small-multiview`
   - LingBot-Map: `lingbot-map`
   - LoopMap: `loopmap [non-commercial]`
   - MapAnything: `mapanything-apache`

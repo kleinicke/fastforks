@@ -5,7 +5,7 @@ model uses. Two kinds of model share one result type:
 
 | kind | families | inputs | predicts |
 |---|---|---|---|
-| feed-forward | VGGT-1B, VGGT-Omega, MapAnything | images only | every view (`V = N`), cameras estimated in the frame of view `reference` |
+| feed-forward | VGGT-1B, VGGT-Omega, MapAnything, Depth Anything 3 (`da3-*-multiview`) | images only | every view (`V = N`), cameras estimated in the frame of view `reference` |
 | calibrated MVS | MVSAnywhere, PatchmatchNet | images, `intrinsics`, `cam_to_world`, `depth_range` (PatchmatchNet: required; MVSAnywhere: optional, else its heuristic) | the reference view(s) (`V = len(reference)`) |
 
 A model that does not use an input rejects it (`InputError`), as it rejects a missing required one.
@@ -48,6 +48,38 @@ bulge by up to `truncation` voxels (3 by default), as in every projective TSDF.
 DTU scan 24, 10 views at 640x512, RTX 5060 Ti: `fuse` takes 0.18 s on the GPU (3.7 s on the CPU) for a 256^3 grid.
 The VGGT-1B mesh lies within 3.6 mm (median) of the structured-light scan after a similarity fit of the cameras, the
 mesh fused from the scan's own depth within 0.5 mm.
+
+## Photos to a dense surface
+
+Calibrated MVS (MVSAnywhere, PatchmatchNet) needs cameras, a few well-chosen source views per photo and a depth range.
+`multiview.mvs_views(model, images)` reads all of that from a COLMAP model: the one `fastforks sfm` writes, one from
+COLMAP itself, or a dataset's `sparse/0`. It removes the lens distortion, scales the photos to `long_side` (default
+1024) and returns one `MVSView` per photo:
+
+```python
+import numpy as np
+import torch
+
+from fastforks import multiview
+from fastforks.matching import sfm
+
+sfm.reconstruct("scene/images", "scene/out")  # needs pycolmap: pip install 'fastforks-core[sfm]'
+views = multiview.mvs_views("scene/out", "scene/images")  # 8 source views each
+
+mvs = multiview.load("patchmatchnet")  # or "mvsanywhere" (non-commercial weights: FASTFORKS_NONCOMMERCIAL=1)
+results = [mvs(v.images, **v.cameras) for v in views]  # cameras: intrinsics, cam_to_world, depth_range
+mesh = multiview.fuse(
+    torch.stack([r.depth[0] for r in results]),
+    np.stack([v.intrinsics[0] for v in views]),
+    np.stack([v.cam_to_world[0] for v in views]),
+    images=np.stack([v.images[0] for v in views]),
+    mask=np.stack([v.mask for v in views]),
+)
+mesh.save("scene.ply")
+```
+
+`v.names` and `v.shared` tell which photos were chosen and how many 3D points they share with the reference. The unit
+is that of the COLMAP model: arbitrary, unless you scaled the model.
 
 ## Video to posed scene
 

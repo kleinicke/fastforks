@@ -250,6 +250,10 @@ class _Sam2(Runner):
             )
         return self._video
 
+    def _motion_weight(self) -> float | None:
+        """The weight of SAMURAI's motion filter; `None`: SAM 2's own memory."""
+        return self.ctx.params.kf_score_weight if self.ctx.params.samurai else None
+
     def _half_attention(self, layers: list[RoPEAttention], phase: torch.Tensor) -> None:
         """Set the forward of the float16 memory attention `layers`; all have the grid's one table `phase`."""
         for layer in layers:
@@ -313,9 +317,10 @@ class _Sam2(Runner):
                 msg = "SAM 2 video: no point / box prompt"
                 raise ValueError(msg)
             coords, labs = pts[0], pts[1].int()
-        kf = self.ctx.params.kf_score_weight if self.ctx.params.samurai else None
         feats = self._video_features(frames, n_frames)
-        for low, obj in tracker.run(feats, n_frames, coords=coords, labels=labs, mask=mask, kf_weight=kf):
+        for low, obj in tracker.run(
+            feats, n_frames, coords=coords, labels=labs, mask=mask, kf_weight=self._motion_weight()
+        ):
             yield {
                 "masks": self.binary_masks(low, size)[:, 0],
                 "pred_masks": low[:, 0],

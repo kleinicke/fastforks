@@ -1,4 +1,4 @@
-summary = "SAM 2 image encoder, prompts, mask decoder and memory modules used by SAM 2.1, EdgeTAM and SAM 3.1."
+summary = "SAM 2 image encoder, prompts, mask decoder and memory modules used by SAM 2.1, EdgeTAM and SAM 3.1, and EdgeTAM's perceiver."
 licence = "Apache-2.0"
 files = ["LICENSE"]
-derived_from = "https://github.com/facebookresearch/sam2 (2b90b9f, sam2/modeling, Apache-2.0)."
+derived_from = "https://github.com/facebookresearch/sam2 (2b90b9f, sam2/modeling, Apache-2.0); net/perceiver.py: https://github.com/facebookresearch/EdgeTAM (7711e01, sam2/modeling/perceiver.py, Apache-2.0)."

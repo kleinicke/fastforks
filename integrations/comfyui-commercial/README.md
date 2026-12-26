@@ -255,6 +255,7 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - RoMa v2: `romav2`
   - XFeat: `xfeat`, `xfeat-lighterglue`
 - **Multi-view scene (VGGT / Pi3)**:
+  - Depth Anything 3 (multi-view): `da3-base-multiview`, `da3-small-multiview`
   - LingBot-Map: `lingbot-map`
   - MapAnything: `mapanything-apache`
 - **Depth completion**:
@@ -346,6 +347,7 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - RoMa v2: `romav2`
   - XFeat: `xfeat`, `xfeat-lighterglue`
 - **Multi-view mesh**:
+  - Depth Anything 3 (multi-view): `da3-base-multiview`, `da3-small-multiview`
   - LingBot-Map: `lingbot-map`
   - MapAnything: `mapanything-apache`
 - **Image to 3D mesh (TripoSR)**:
@@ -355,6 +357,7 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - GNM Head: `gnm-head`
   - SAM 3D Body: `sam-3d-body-dinov3-h`
 - **Video to 3D scene**:
+  - Depth Anything 3 (multi-view): `da3-base-multiview`, `da3-small-multiview`
   - LingBot-Map: `lingbot-map`
   - MapAnything: `mapanything-apache`
 - **Track objects**:

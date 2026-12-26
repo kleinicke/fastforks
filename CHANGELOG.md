@@ -29,6 +29,12 @@
   at 1080 x 1920 SEA-RAFT is 19 to 23 % faster, RAFT 13 to 14 %, GMFlow 9 %, for about 140 MiB. MEMFOF also uses the
   frame before each pair there, as it was trained (10 % faster, 1954 instead of 1291 MiB): its mean error at the tracked
   points of DAVIS falls from 1.96 to 1.71 px, and from 6.90 to 3.38 px for every second frame.
+- `multiview.mvs_views` chooses source views and depth ranges from a COLMAP model or our SfM result, so MVSAnywhere and
+  PatchmatchNet run on your own photos; `fuse` turns the depth maps into a mesh.
+- Depth Anything 3 with several views: `multiview.load("da3-base-multiview")` returns depth, confidence, intrinsics and
+  poses of all views (small, base, large and giant).
+- EdgeTAM tracks objects in videos (`video`, `iter_video`): 16 ms per frame on DAVIS at the J&F of SAM 2.1 tiny
+  (35 ms).
 - FlowSeek is as accurate in float16 as in float32 (flowseek-t on KITTI 2015: EPE 1.36 -> 1.26, Fl-all 4.4 -> 3.9 %).
 - Optical flow at 1080 x 1920 on an RTX 5060 Ti: GMFlow (scale 1) 26 % faster, NeuFlow v2 21 % with a quarter less
   memory, FlowSeek 12 %, MegaFlow 6 %, FlowFormer 2 %.

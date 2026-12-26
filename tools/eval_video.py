@@ -14,7 +14,8 @@ over the frames between the first and the last, then over all objects; J&F = the
 Tiers: fastforks `portable`, `kernels` (card default dtype). The authors' `SAM2VideoPredictor` (in the 007 venv,
 `bench_upstream` adapter tree): `upstream` (fp32) and `upstream16` (their bfloat16 autocast, as `vos_inference.py`);
 `init_state` loads the JPEG folder with their own resize. Its CUDA connected-components extension is not built
-there, so hole filling uses scipy (8-connectivity, as the extension) on the 256 x 256 masks.
+there, so hole filling uses scipy (8-connectivity, as the extension) on the 256 x 256 masks. EdgeTAM's predictor
+(checkout in `$EDGETAM_REPO`) fails on several objects at once: they are tracked one after the other.
 
 Timing: one sequence per call (fastforks: `video` on the decoded frames; original: `init_state` + `add_new_mask` +
 `propagate_in_video`), synchronised, per frame; after one untimed warm-up sequence. Each sequence appends one record
@@ -25,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import statistics
 import subprocess
 import sys
@@ -147,9 +149,13 @@ class Original:
         import _original  # noqa: PLC0415
         import _original_coco  # noqa: PLC0415
 
+        self.apart = ref == "edgetam"
         bu = _original.bench()
         a = bu.FAM["sam2"]
-        a.setup()
+        if self.apart:
+            sys.path.insert(0, os.environ["EDGETAM_REPO"])  # its own `sam2` package
+        else:
+            a.setup()
         from sam2.build_sam import build_sam2_video_predictor  # noqa: PLC0415  # ty: ignore[unresolved-import]
         from sam2.utils import misc  # noqa: PLC0415  # ty: ignore[unresolved-import]
 
@@ -163,9 +169,12 @@ class Original:
             return tuple(torch.from_numpy(x)[:, None].to(mask.device) for x in (labels, areas))
 
         misc.get_connected_components = components
-        size = ref.removeprefix("sam2.1-hiera-")
-        cfg = f"configs/sam2.1/sam2.1_hiera_{a.CFG[size]}.yaml"
-        ckpt = str(bu.wfile(f"sam2.1_hiera_{size.replace('-', '_')}.pt"))
+        if self.apart:
+            cfg, ckpt = "configs/edgetam.yaml", os.environ["EDGETAM_REPO"] + "/checkpoints/edgetam.pt"
+        else:
+            size = ref.removeprefix("sam2.1-hiera-")
+            cfg = f"configs/sam2.1/sam2.1_hiera_{a.CFG[size]}.yaml"
+            ckpt = str(bu.wfile(f"sam2.1_hiera_{size.replace('-', '_')}.pt"))
         self.pred = build_sam2_video_predictor(cfg, ckpt, device="cuda")
         self.t = _original_coco._Tier(tier, "sam2", [self.pred], "bfloat16")  # noqa: SLF001
         self.backend = self.t.backend
@@ -175,11 +184,13 @@ class Original:
         out = np.zeros((len(frames), len(ids), *first.shape), bool)
         with self.t.ctx(), torch.inference_mode():
             state = self.pred.init_state(video_path=str(jpgs[0].parent))
-            for i in ids:
-                self.pred.add_new_mask(state, 0, i, first == i)
-            for t, obj_ids, masks in self.pred.propagate_in_video(state):
-                for k, i in enumerate(obj_ids):
-                    out[t, ids.index(i)] = (masks[k, 0] > 0).cpu().numpy()
+            for group in [[i] for i in ids] if self.apart else [ids]:
+                self.pred.reset_state(state)
+                for i in group:
+                    self.pred.add_new_mask(state, 0, i, first == i)
+                for t, obj_ids, masks in self.pred.propagate_in_video(state):
+                    for k, i in enumerate(obj_ids):
+                        out[t, ids.index(i)] = (masks[k, 0] > 0).cpu().numpy()
         return out
 
 

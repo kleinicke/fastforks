@@ -397,7 +397,7 @@ Best at their speed, fastest first:
 
 - COCO mIoU, one point per object (%): [`efficientvit-sam-l2`](models/promptable_segmentation.md#efficientvit-sam) (6.0 ms, 56.3), [`efficientvit-sam-xl0`](models/promptable_segmentation.md#efficientvit-sam) (9.7 ms, 58.9), [`efficientvit-sam-xl1`](models/promptable_segmentation.md#efficientvit-sam) (15.3 ms, 59.4), [`sam2.1-hiera-large`](models/promptable_segmentation.md#segment-anything-21-sam-21) (38.0 ms, 64.9).
 - Text prompts, COCO mask AP: [`sam3.1`](models/promptable_segmentation.md#segment-anything-3-sam-3-image--video-tracker) (93.7 ms, 45.0).
-- Objects in videos, DAVIS 2017 J&F (%): [`sam2.1-hiera-tiny`](models/promptable_segmentation.md#segment-anything-21-sam-21) (9.7 ms, 83.8), [`sam2.1-hiera-large`](models/promptable_segmentation.md#segment-anything-21-sam-21) (38.0 ms, 85.9).
+- Objects in videos, DAVIS 2017 J&F (%): [`edgetam`](models/promptable_segmentation.md#edgetam) (7.2 ms, 83.9), [`sam2.1-hiera-large`](models/promptable_segmentation.md#segment-anything-21-sam-21) (38.0 ms, 85.9).
 
 | model | commercial use | COCO mIoU, one point per object (%) ↑ | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
 |---|---|---|---|---|---|---|---|
@@ -727,7 +727,7 @@ Best at their speed, fastest first:
 
 ## Multiview
 
-16 models. Depth uses eight 512 x 640 images per scene. TripoSR uses one 512 x 512 image.
+20 models. Depth uses eight 512 x 640 images per scene. TripoSR uses one 512 x 512 image.
 
 Best at their speed, fastest first:
 
@@ -753,6 +753,10 @@ Best at their speed, fastest first:
 | [`pi3x`](models/multiview.md#pi3x) | no | 0.0113 | 1389.3 (8x512x640) | 1334.1 | 545.7 | 2.5x vs original (8x512x640) | 3183 |
 | [`resplat-base-re10k`](models/multiview.md#resplat) | no | 0.0254 | 2834.0 (8x512x640) | 2418.7 | 1074.4 | 2.6x vs original (8x512x640) | 4369 |
 | [`loopmap`](models/multiview.md#loopmap) | no | 0.0052 | 2878.0 (8x512x640) | 2560.5 | 1205.2 | 2.4x vs original (8x512x640) | 2585 |
+| [`da3-base-multiview`](models/multiview.md#depth-anything-3-multi-view) | yes | 0.0146 | – | – | – | – | – |
+| [`da3-giant-1.1-multiview`](models/multiview.md#depth-anything-3-multi-view) | no | 0.0071 | – | – | – | – | – |
+| [`da3-large-1.1-multiview`](models/multiview.md#depth-anything-3-multi-view) | no | 0.0114 | – | – | – | – | – |
+| [`da3-small-multiview`](models/multiview.md#depth-anything-3-multi-view) | yes | 0.0186 | – | – | – | – | – |
 | [`depthsplat-small-dl3dv`](models/multiview.md#depthsplat) | yes | 0.0304 | – | – | – | – | – |
 
 ## Flow

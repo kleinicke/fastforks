@@ -80,6 +80,7 @@ CAPABILITIES: dict[str, tuple[str, Any]] = {
     # multiview
     "multiview.fuse": ("node", ("MultiviewMesh",)),
     "multiview.keyframes": ("node", ("VideoScene",)),
+    "multiview.mvs_views": ("internal", "COLMAP model + photo folder to model inputs, one set per photo; Python only"),
     "multiview.unproject": (
         "internal",
         "depth + cameras to points; Multiview / MultiviewMesh / TwoPhotoDepth write them",

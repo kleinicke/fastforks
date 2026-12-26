@@ -198,7 +198,7 @@ def test_track_device_memory_is_bounded(mode: str) -> None:
 @pytest.mark.slow
 @pytest.mark.model
 @pytest.mark.gpu
-@pytest.mark.parametrize("ref", ["sam2.1-hiera-tiny", "sam3", "sam3.1"])
+@pytest.mark.parametrize("ref", ["sam2.1-hiera-tiny", "edgetam", "sam3", "sam3.1"])
 def test_iter_video_matches_video(ref: str) -> None:
     """Frame by frame, from a list or a generator, with another call in between: the masks of `video`."""
     if not torch.cuda.is_available():
@@ -278,6 +278,48 @@ def test_sam3_track_gpu_matches_reference(mode: str) -> None:
         d = (r.pred_masks.float() - torch.from_numpy(want[prefix + "pred_masks"]).view(r.pred_masks.shape)).abs()
         assert d.mean().item() <= mean, (prefix, d.mean().item())
         assert d.flatten().quantile(0.99).item() <= p99, (prefix, d.flatten().quantile(0.99).item())
+
+
+# EdgeTAM: `tools/golden/edgetam_video.py` (upstream, CPU float32). Bounds: 1.5 x the worst measured |diff|.
+EDGETAM_VIDEO_SHA256 = "dd4bdc113a07bb420a1436675ac3cdbe30c1b3c4d82d05ff243566c533c66209"
+EDGETAM_CPU_ATOL = {"pred_masks": 0.009, "object_score_logits": 2e-4}
+EDGETAM_GPU = (0.08, 0.28)  # pred_masks |diff| (mean, p99)
+EDGETAM_GPU_KERNELS_POINT = (0.17, 0.56)  # the point prompt with the kernels
+
+
+@pytest.mark.slow
+@pytest.mark.model
+@pytest.mark.parametrize(
+    ("device", "mode"),
+    [
+        ("cpu", "portable"),
+        pytest.param("cuda", "portable", marks=pytest.mark.gpu),
+        pytest.param("cuda", "kernels", marks=pytest.mark.gpu),
+    ],
+)
+def test_edgetam_track_matches_reference(device: str, mode: str) -> None:
+    if device == "cuda" and not torch.cuda.is_available():
+        pytest.skip("needs a CUDA GPU")
+    m, want = _reference_video("edgetam", EDGETAM_VIDEO_SHA256, mode, device)
+    prompts = clip_prompts()
+    for prefix, p in {**prompts, "long_box_": prompts["video_box_"]}.items():
+        r = m.video(clip(20) if prefix == "long_box_" else clip(), **p)
+        for k, atol in EDGETAM_CPU_ATOL.items():
+            got = getattr(r, k).float()
+            ref = torch.from_numpy(want[prefix + k]).view(got.shape)
+            if device == "cpu":
+                torch.testing.assert_close(
+                    got, ref, rtol=0, atol=atol, msg=lambda text, k=k, pre=prefix: f"{pre}{k} {text}"
+                )
+            elif k == "pred_masks":
+                for a, b in zip(got > 0, ref > 0, strict=True):
+                    assert (a & b).sum() >= 0.98 * (a | b).sum(), prefix
+                # point prompt, frame 1: two of the three masks tie (predicted IoU 0.98313 and 0.98312), either is right
+                keep = [t for t in range(len(got)) if (prefix, t) != ("video_", 1)]
+                d = (got[keep] - ref[keep]).abs().flatten()
+                mean, p99 = EDGETAM_GPU_KERNELS_POINT if (mode, prefix) == ("kernels", "video_") else EDGETAM_GPU
+                assert d.mean().item() <= mean, (prefix, d.mean().item())
+                assert d.quantile(0.99).item() <= p99, (prefix, d.quantile(0.99).item())
 
 
 # Upstream fp32, TF32 disabled. See tools/golden/sam31_video.py.
@@ -381,6 +423,8 @@ def test_supplied_masks_remove_overlap_across_batches(monkeypatch, size: tuple[i
         ("sam2.1-hiera-tiny", "portable", "cpu"),
         pytest.param("sam2.1-hiera-small", "portable", "cuda", marks=pytest.mark.gpu),
         pytest.param("sam2.1-hiera-tiny", "kernels", "cuda", marks=pytest.mark.gpu),
+        ("edgetam", "portable", "cpu"),
+        pytest.param("edgetam", "kernels", "cuda", marks=pytest.mark.gpu),
         pytest.param("sam3", "portable", "cuda", marks=pytest.mark.gpu),
         pytest.param("sam3", "kernels", "cuda", marks=pytest.mark.gpu),
     ],
