@@ -14,7 +14,7 @@ import torch
 import torch.nn.functional as F
 from torch import fx, nn
 
-from fastforks._core.patch import is_base, on_load, override
+from fastforks._core.patch import base_type, is_base, on_load, override
 from fastforks.shared.bn_fold import bn_scale_shift
 
 from . import conv_ops, ops
@@ -265,7 +265,8 @@ def join_relu(gm: fx.GraphModule) -> int:
     mods, uses, n = _mods(gm), module_uses(gm.graph), 0
     for node in list(gm.graph.nodes):
         m: Any = _module(mods, node)
-        if type(m) is not nn.Conv2d or m.kernel_size != (1, 1) or m.groups != 1:  # exact type: no other override
+        overridden = type(m) != base_type(m)  # noqa: E721 - an override of its own class
+        if not is_base(m, nn.Conv2d) or overridden or m.kernel_size != (1, 1) or m.groups != 1:
             continue
         last, act = _take_act(node, mods)
         if act != conv_ops.RELU or uses[str(node.target)] != 1 or m.padding_mode != "zeros" or m.padding != (0, 0):
