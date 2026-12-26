@@ -82,6 +82,9 @@ class MatAnyone(nn.Module):  # fastforks: without the PyTorchModelHubMixin base 
         ms_image_feat = self.pixel_encoder(image, seq_length) # f16, f8, f4, f2, f1
         return ms_image_feat, self.pix_feat_proj(ms_image_feat[0])
 
+    def normalize_image(self, image: torch.Tensor) -> torch.Tensor:  # fastforks: one place to fuse it
+        return (image - self.pixel_mean) / self.pixel_std
+
     def encode_mask(
             self,
             image: torch.Tensor,
@@ -92,7 +95,7 @@ class MatAnyone(nn.Module):  # fastforks: without the PyTorchModelHubMixin base 
             deep_update: bool = True,
             chunk_size: int = -1,
             need_weights: bool = False) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-        image = (image - self.pixel_mean) / self.pixel_std
+        image = self.normalize_image(image)
         others = self._get_others(masks)
         mask_value, new_sensory = self.mask_encoder(image,
                                                     ms_features,

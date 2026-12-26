@@ -2,7 +2,8 @@
 
 `aug_prep` builds the `augmented` SDPA operands of `shared.sam_attention` (head dim 64 + 32 + 32 = 128) straight from
 the packed qkv projection: the bias becomes part of the dot product, so cuDNN attention runs without a dense mask.
-`diffuse` spreads the heat of the masks' centres (upstream's `remove_bad_flow_masks`), `follow` moves the pixels along the flows (`steps_interp`).
+`diffuse` spreads the heat of the masks' centres (upstream's `remove_bad_flow_masks`),
+`follow` moves the pixels along the flows (`steps_interp`).
 """
 
 from pathlib import Path

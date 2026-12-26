@@ -138,7 +138,7 @@ def _encode_image(
     last_feats: Any = None,  # noqa: ANN401, ARG001 - unused upstream
 ) -> tuple[list[torch.Tensor], torch.Tensor]:
     """`MatAnyone.encode_image` with the normalisation buffers where they are (upstream: moved per call)."""
-    image = (image - m.pixel_mean) / m.pixel_std
+    image = m.normalize_image(image)
     ms_image_feat = m.pixel_encoder(image, seq_length)
     return ms_image_feat, m.pix_feat_proj(ms_image_feat[0])
 
@@ -188,7 +188,7 @@ def affinity_readout(  # noqa: PLR0913, PLR0917 - the memory's tensors
     return torch.cat(reads, 1).transpose(1, 2)
 
 
-def fused_readout(  # noqa: PLR0913, PLR0917 - the memory's tensors
+def fused_readout(
     query_key: torch.Tensor,
     selection: torch.Tensor,
     mk: torch.Tensor,
@@ -485,15 +485,8 @@ class Portable(Runner):
         return {"alpha": out}
 
 
-def _cuda_encode(
-    m: MatAnyone,
-    image: torch.Tensor,
-    seq_length: int | None = None,
-    last_feats: Any = None,  # noqa: ANN401, ARG001 - upstream signature
-) -> tuple[list[torch.Tensor], torch.Tensor]:
-    x = image_normalize.normalize(image, m.pixel_mean, m.pixel_std)
-    features = m.pixel_encoder(x, seq_length)
-    return features, m.pix_feat_proj(features[0])
+def _normalize_image(m: MatAnyone, image: torch.Tensor) -> torch.Tensor:
+    return image_normalize.normalize(image, m.pixel_mean, m.pixel_std)
 
 
 def _canonical(x: torch.Tensor) -> torch.Tensor:
@@ -518,6 +511,13 @@ def _area(g: torch.Tensor, factor: int) -> torch.Tensor:
     return x.view(b, k, *x.shape[1:])
 
 
+def _joined(*maps: torch.Tensor) -> torch.Tensor:
+    """The channels of all maps in one, float16 and channels-last, with the zero channels behind that its conv needs."""
+    rows, k = [t.half().permute(0, 2, 3, 1) for t in maps], sum(t.shape[1] for t in maps)
+    rows.append(rows[0].new_zeros(*rows[0].shape[:3], -k % 8))
+    return cudnn_hacc.first_channels(torch.cat(rows, 3).permute(0, 3, 1, 2), k)
+
+
 def _sensory_update(
     m: SensoryUpdater_fullscale, g: list[torch.Tensor], h: torch.Tensor, logits: torch.Tensor | None = None
 ) -> torch.Tensor:
@@ -535,7 +535,7 @@ def _sensory_update(
         + m.g1_conv(fine)
     )
     with torch.autocast(h.device.type, enabled=False):
-        values = m.transform(torch.cat([g, h.to(g.dtype)], dim=2))
+        values = m.transform(_joined(g.flatten(0, 1), h.flatten(0, 1)).unflatten(0, h.shape[:2]))
         return _recurrent_update(h.float(), values.float())
 
 
@@ -649,6 +649,14 @@ def _upsample_block(
     return m.out_conv(g.view(b, k, *g.shape[-3:]), consume_input=True)
 
 
+def _uncertainty(m: UncertPred, **maps: torch.Tensor) -> torch.Tensor:
+    """`UncertPred.forward` without its norms, its input in float16 and with the zero channels its conv needs."""
+    maps["last_mask"] = F.interpolate(maps["last_mask"], size=maps["cur_frame_feat"].shape[-2:], mode="area")
+    x = _joined(*(maps[k] for k in ("last_frame_feat", "cur_frame_feat", "last_mask", "mem_val_diff")))
+    x = module_conv(m.conv1x1_v2, x, act=conv_ops.RELU)
+    return m.conv3x3_out(module_conv(m.conv3x3, x, act=conv_ops.RELU))
+
+
 def _group_conv(m: GConv2d, g: torch.Tensor) -> torch.Tensor:
     y = module_conv(m, g.flatten(0, 1))
     return y.view(*g.shape[:2], *y.shape[1:])
@@ -701,9 +709,11 @@ def _feature_transforms(
     cached = m.__dict__.get("_ff_cache")
     if cached is not None and all(r() is f for r, f in zip(cached[0], features, strict=True)):
         return cached[1]
+    # the image in the convs' layout once for both of its own
+    maps = [*features[:-1], cudnn_hacc.first_channels(cudnn_hacc.pad8(features[-1].half()), features[-1].shape[1])]
     outs = [
         (c(x), None if isinstance(s, torch.nn.Identity) else s(x))
-        for x, c, s in zip(features, m.transforms, cast("torch.nn.ModuleList", m.shortcuts), strict=True)
+        for x, c, s in zip(maps, m.transforms, cast("torch.nn.ModuleList", m.shortcuts), strict=True)
     ]
     m.__dict__["_ff_cache"] = ([weakref.ref(f) for f in features], outs)
     return outs
@@ -736,7 +746,7 @@ _ROUTED = {
 
 
 class Kernels(Portable):
-    """Fused image normalisation before the frame encoder; the decoder's upsampling in float16 (`_upsample_block`).
+    """Fused image normalisation; the decoder's upsampling in float16 (`_upsample_block`).
 
     1080 x 1920 (an image: 11 steps with the warm-up): 1008 -> 741 ms, peak 1671 -> 1479 MiB.
     """
@@ -744,11 +754,14 @@ class Kernels(Portable):
     compiled_methods = ("__call__",)  # keep the kernel checks around the full call
     module = Runner.module
     _GRAPH_PIXELS = 512 * 768  # fixed: cap the one-image inference graph at launch-bound sizes
+    _VIDEO_GRAPH_PIXELS = (
+        544 * 960
+    )  # fixed: a video's (31 steps of 544 x 960: 472 -> 346 ms, 720 x 1280: 424 -> 463 ms)
 
     def __init__(self, ctx: Context) -> None:
         """Prepare the accelerated inference path on the model device."""
         super().__init__(ctx)
-        override(self.net, _cuda_encode, "encode_image")
+        override(self.net, _normalize_image, "normalize_image")
         for block in self.net.mask_decoder.modules():
             if isinstance(block, MaskUpsampleBlock):
                 override(block, _upsample_block)
@@ -756,6 +769,8 @@ class Kernels(Portable):
         fold_batchnorms(self.net)
         for m in self.net.modules():
             if isinstance(m, UncertPred):
+                if ctx.dtype == "float16":
+                    override(m, _uncertainty)
                 for conv, bn in (("conv1x1_v2", "bn1"), ("conv3x3", "bn2")):
                     fold_bn(getattr(m, conv), getattr(m, bn))
                     setattr(m, bn, torch.nn.Identity())
@@ -858,10 +873,11 @@ class Kernels(Portable):
     def _mix(self, *tensors: torch.Tensor) -> torch.Tensor:
         return self._staged("mix", lambda *t: mix(self.net, *t), *tensors)
 
-    def _fuse(self, pix_feat: torch.Tensor, readout: torch.Tensor, *tensors: torch.Tensor) -> torch.Tensor:
+    def _fuse(self, *tensors: torch.Tensor) -> torch.Tensor:
+        pix_feat, readout, *others = tensors
         # the first frames' values come in another layout: one, so that all frames share a graph
         rows = _canonical(readout.flatten(0, 1).contiguous(memory_format=torch.channels_last))
-        inputs = pix_feat, rows.view(readout.shape), *tensors
+        inputs = pix_feat, rows.view(readout.shape), *others
         return self._staged("fuse", lambda *t: fuse(self.net, *t), *inputs)
 
     def _matte(self, image: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
@@ -883,7 +899,7 @@ class Kernels(Portable):
         """Compute the video alpha through the stateful inference loop."""
         # A video can replace positional tables read by the one-image graph.
         self.release_graphs()
-        small = size[0] * size[1] <= self._GRAPH_PIXELS  # launch-bound; larger frames are GPU-bound (no pools)
+        small = size[0] * size[1] <= self._VIDEO_GRAPH_PIXELS  # launch-bound; larger frames are GPU-bound (no pools)
         if self.ctx.params.cuda_graphs and self.ctx.device.type == "cuda" and small:
             self._steps = {}
         try:

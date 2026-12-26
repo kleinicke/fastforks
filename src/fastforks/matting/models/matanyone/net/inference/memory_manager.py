@@ -7,7 +7,7 @@ import torch
 
 from fastforks._core.upload import device_tensor  # fastforks
 
-from fastforks.matting.models.matanyone.net.inference.object_manager import ObjectManager
+from fastforks.matting.models.matanyone.net.inference.object_manager import ObjectManager, stack_objects
 from fastforks.matting.models.matanyone.net.inference.kv_memory_store import KeyValueMemoryStore
 from fastforks.matting.models.matanyone.net.model.matanyone import MatAnyone
 from fastforks.matting.models.matanyone.net.model.utils.memory_utils import get_similarity, do_softmax
@@ -85,10 +85,10 @@ class MemoryManager:
         return mask[:, device_tensor([self.object_manager.find_tmp_by_id(obj) - 1 for obj in obj_ids], device=mask.device)]
 
     def _get_sensory_by_ids(self, obj_ids: List[int]) -> torch.Tensor:
-        return torch.stack([self.sensory[obj] for obj in obj_ids], dim=1)
+        return stack_objects([self.sensory[obj] for obj in obj_ids])
 
     def _get_object_mem_by_ids(self, obj_ids: List[int]) -> torch.Tensor:
-        return torch.stack([self.obj_v[obj] for obj in obj_ids], dim=1)
+        return stack_objects([self.obj_v[obj] for obj in obj_ids])
 
     def _get_visual_values_by_ids(self, obj_ids: List[int]) -> torch.Tensor:
         # All the values that the object ids refer to should have the same shape
@@ -402,7 +402,7 @@ class MemoryManager:
                 # also initializes the sensory memory
                 bs, _, h, w = sample_key.shape
                 self.sensory[obj] = torch.zeros((bs, self.sensory_dim, h, w),
-                                                device=sample_key.device)
+                                                device=sample_key.device).to(memory_format=torch.channels_last)  # fastforks: the updated maps' layout
 
     def update_sensory(self, sensory: torch.Tensor, ids: List[int]):
         # sensory: 1*num_objects*C*H*W

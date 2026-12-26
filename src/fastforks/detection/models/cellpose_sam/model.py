@@ -423,7 +423,8 @@ class Kernels(Portable):
     it the operands are built in one kernel from the packed qkv (`kernels.cellpose_ops.aug_prep`: the bias folded
     into a head dim of 128, the `augmented` form) and attended by cuDNN. q | k | v + bias, projection + bias +
     residual, fc1 + bias + erf GELU and fc2 + bias + residual are `dpt_fused` GEMMs with their epilogues fused.
-    Normalisation, tiling and the mask post-processing are portable's, but for two loops (`cellpose_ops.follow`, `diffuse`).
+    Normalisation, tiling and the mask post-processing are portable's, but for two loops (`cellpose_ops.follow`,
+    `diffuse`).
     """
 
     replays = False  # no CUDA graphs
