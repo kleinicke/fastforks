@@ -361,7 +361,11 @@ VGGT-Omega can also reuse image features across groups and overlapping video win
 point head when stitching video windows because alignment needs only depth and cameras. Ordinary scene
 calls and `reconstruct_groups` still compute the full outputs.
 
-For larger LoopMap scenes, try `chunk_tokens=16384` to split the encoder, frame blocks and attention queries
+In `kernels` mode, LoopMap samples its global attention once a scene has more than 53,248 tokens (about 80 views of
+512x336), as its authors' code does: each query reads about 1 % of the image tokens. That is about three times as fast
+at 185 views. Poses and depth stay as accurate, but repeated runs can differ slightly.
+
+For larger LoopMap scenes in `portable` mode, try `chunk_tokens=16384` to split the encoder, frame blocks and attention queries
 into smaller batches on the GPU. If you still need more space, add `offload=True` to keep image tokens, the
 latent state and cached dense features in system RAM. Transfers cost time. The weights, active features and
 global attention keys and values still use GPU memory.
