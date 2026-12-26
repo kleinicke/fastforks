@@ -97,7 +97,9 @@ def to_device(t: torch.Tensor, device: torch.device | str) -> torch.Tensor:
     device = torch.device(device)
     if device.type != "cuda" or t.device.type != "cpu" or torch.compiler.is_compiling() or torch.jit.is_tracing():
         return t.to(device)
-    return _staged(t.pin_memory()).to(device, non_blocking=True)
+    if not t.is_pinned():
+        t = torch.empty_like(t, pin_memory=True).copy_(t)  # `pin_memory()` refuses expanded and overlapping views
+    return _staged(t).to(device, non_blocking=True)
 
 
 def own_copy(t: torch.Tensor, device: torch.device | str) -> torch.Tensor:

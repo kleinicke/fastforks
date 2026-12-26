@@ -115,6 +115,7 @@
 - HITNet in `kernels` mode runs small image pairs in batches: 8 pairs of 256x320 take a third less time.
 - SwinIR, HAT, DRCT and Swin2SR in `kernels` mode no longer keep the weights of each block's first MLP layer twice (12 MB less for `swinir-l-x4-real`).
 - Docs: how well the twelve multi-view models that estimate cameras do so, on the nine Mip-NeRF 360 scenes with 8 and 24 photos (`tools/eval_cameras.py`).
+- Fixed: cameras and other inputs given as an expanded CPU tensor (`K.expand(8, 3, 3)`) raised a RuntimeError on CUDA.
 - LoopMap in `kernels` mode samples its global attention in scenes of more than about 80 views, as its authors' newer
   code does: 185 views of 336x512 with four passes take 26 instead of 78 s on an RTX 5060 Ti, with equally accurate poses.
 - RF-DETR (detection, segmentation, keypoints) no longer needs transformers or torchvision, and loads in 0.3 to 0.6 s
