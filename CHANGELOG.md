@@ -112,6 +112,9 @@
 - YOLOX, RTMDet and R-CNN no longer import torchvision on CUDA: the first call of a new process is about a second faster.
 - TripoSR decodes its 256^3 density grid 17 % faster on GeForce cards (a call 78 -> 74 ms on an RTX 5060 Ti) at the same distance from the float32 mesh.
 - LoopMap and Pi3X have a `kernels` mode: 2.1 and 2.4 times as fast as `portable` at 8 views of 512x640, with 26 and 36 % less memory; it is the default on CUDA cards with the kernels.
+- RF-DETR (detection, segmentation, keypoints) no longer needs transformers or torchvision, and loads in 0.3 to 0.6 s
+  instead of 2.5 s. `portable` mode is 11 to 15 % faster on the GPU with 4 to 15 % less memory, and
+  `torch.compile(fullgraph=True)` works on its `module()`. The outputs are unchanged.
 - PatchmatchNet is 19 to 22 % faster in `kernels` mode, with 13 % less memory at 2 views.
 - HITNet is 6 % faster in `kernels` mode at 994 x 1482 (40.3 -> 37.9 ms) and 3 % at 480 x 640, with the same output;
   LiteAnyStereo V2 is 2 to 3 % faster with 3 to 13 MB less memory.
