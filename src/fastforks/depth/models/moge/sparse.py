@@ -59,13 +59,13 @@ class Level:
     `(spatial tap, dz or None for "no neighbour", output indices, input indices)`.
     """
 
-    coords: torch.Tensor
+    coords: torch.Tensor | None  # None: the finest level's, one voxel per pixel of `zbins`
     extent: tuple[int, int, int]  # H, W, Z of this level
     nbr: torch.Tensor | None = None
     grid: tuple[int, int, int] | None = None
     fixes: list[tuple[int, int | None, torch.Tensor, torch.Tensor]] | None = None
     perm: torch.Tensor | None = None  # SparseKernels: the rows sorted by neighbour mask (int32)
-    zbins: torch.Tensor | None = None  # SparseKernels, finest level: z [B, H, W] (int64) instead of nbr
+    zbins: torch.Tensor | None = None  # finest level: z [B, H, W] (int64)
 
     @functools.cached_property
     def pairs(self) -> list[tuple[torch.Tensor, torch.Tensor] | None]:
@@ -92,6 +92,13 @@ def _key(c: torch.Tensor, extent: tuple[int, int, int]) -> torch.Tensor:
     return ((c[:, 0] * h + c[:, 1]) * w + c[:, 2]) * z + c[:, 3]
 
 
+def _grid_key(z: torch.Tensor, extent: tuple[int, int, int]) -> torch.Tensor:
+    """`_key` of the parents of one voxel per pixel, whose z bins `z [B, H, W]` (overwritten) are."""
+    (b, rows, cols), (h, w, bins), dev = z.shape, extent, z.device
+    i = torch.arange(b, device=dev)[:, None] * h + torch.arange(rows, device=dev) // 2
+    return z.add_((i * (w * bins))[..., None]).add_(torch.arange(cols, device=dev) // 2 * bins).view(-1)
+
+
 def _sorted_counts(x: torch.Tensor, n: int) -> torch.Tensor:
     """`torch.bincount(x, minlength=n)` for sorted `x` in `[0, n)` (bincount takes ~0.6 s per 1M values on MPS)."""
     return torch.searchsorted(x.contiguous(), torch.arange(n + 1, device=x.device)).diff()
@@ -110,20 +117,10 @@ def _pairs(nbr: torch.Tensor) -> list[tuple[torch.Tensor, torch.Tensor] | None]:
     return pairs
 
 
-def _grid_coords(z: torch.Tensor) -> torch.Tensor:
-    b, h, w = z.shape
-    dev = z.device
-    ii, jj = torch.meshgrid(torch.arange(h, device=dev), torch.arange(w, device=dev), indexing="ij")
-    return torch.stack(
-        [torch.arange(b, device=dev).view(b, 1, 1).expand(b, h, w), ii.expand(b, h, w), jj.expand(b, h, w), z], -1
-    ).reshape(-1, 4)
-
-
 def grid_level(z: torch.Tensor) -> Level:
     """The finest level: one voxel per pixel of `z [B, H, W]` (int64 z bins), voxel index = `(b H + i) W + j`."""
     b, h, w = z.shape
     dev = z.device
-    coords = _grid_coords(z)
     zp = F.pad(z[:, None].float(), (1, 1, 1, 1), value=float("nan"))[:, 0]  # out of the image: zero padding
     idx = torch.arange(b * h * w, device=dev).view(b, h, w)
     spatial = [(di, dj) for di, dj in itertools.product((-1, 0, 1), repeat=2) if (di, dj) != (0, 0)]
@@ -144,7 +141,7 @@ def grid_level(z: torch.Tensor) -> Level:
             di, dj = spatial[t]
             fixes.append(((di + 1) * 3 + (dj + 1), k, out[start : start + n], inp[start : start + n]))
         start += n
-    return Level(coords, (h, w, int(z.max()) + 1), grid=(b, h, w), fixes=fixes)
+    return Level(None, (h, w, int(z.max()) + 1), grid=(b, h, w), fixes=fixes, zbins=z)
 
 
 def sparse_level(coords: torch.Tensor, extent: tuple[int, int, int]) -> Level:
@@ -174,10 +171,15 @@ def pool_level(child: Level, make: Callable[[torch.Tensor, tuple[int, int, int]]
     """The parent level of `child` (`coord // 2`, sorted by key, built by `make`) and the child -> parent map."""
     h, w, z = child.extent
     ext = ((h + 1) // 2, (w + 1) // 2, (z + 1) // 2)
-    c = child.coords
-    # Shift the three spatial coordinates, leaving the batch index unchanged.
-    pc = c >> device_tensor([0, 1, 1, 1], device=c.device) if c.is_cuda else torch.cat([c[:, :1], c[:, 1:] // 2], 1)
-    keys, order = torch.sort(_key(pc, ext), stable=True)
+    c, zb, pc = child.coords, child.zbins, None
+    if zb is not None:
+        key = _grid_key(zb // 2, ext)
+    else:
+        assert c is not None  # noqa: S101 - not the finest level
+        # Halve the three spatial coordinates, leaving the batch index unchanged.
+        pc = c >> device_tensor([0, 1, 1, 1], device=c.device) if c.is_cuda else torch.cat([c[:, :1], c[:, 1:] // 2], 1)
+        key = _key(pc, ext)
+    keys, order = torch.sort(key, stable=True)
     first = torch.ones_like(keys, dtype=torch.bool)
     first[1:] = keys[1:] != keys[:-1]
     seg = torch.cumsum(first, 0) - 1
@@ -187,7 +189,13 @@ def pool_level(child: Level, make: Callable[[torch.Tensor, tuple[int, int, int]]
     # Reuse the boundaries instead of synchronizing to read seg[-1] and searching for every parent.
     starts = first.nonzero().flatten()
     offsets = torch.cat([starts, starts.new_full((1,), keys.numel())])
-    coords = pc.index_select(0, order.index_select(0, starts))
+    at = order.index_select(0, starts)
+    if zb is not None:
+        i, j = at // w, at % w // 2
+        coords = torch.stack((i // h, i % h // 2, j, zb.flatten().index_select(0, at) // 2), 1)
+    else:
+        assert pc is not None  # noqa: S101 - see above
+        coords = pc.index_select(0, at)
     return Pool(make(coords, ext), parent, order, offsets)
 
 
@@ -280,7 +288,7 @@ class SparseKernels:
                 m.register_parameter("weight", None)
 
     def _level(
-        self, coords: torch.Tensor, extent: tuple[int, int, int], nbr: torch.Tensor | None, mask: torch.Tensor
+        self, coords: torch.Tensor | None, extent: tuple[int, int, int], nbr: torch.Tensor | None, mask: torch.Tensor
     ) -> Level:
         perm = torch.argsort(mask, stable=True).int() if self.sort else None
         return Level(coords, extent, nbr=nbr, perm=perm)
@@ -292,7 +300,7 @@ class SparseKernels:
         z = z.contiguous()
         mask = torch.empty(n, dtype=torch.int32, device=z.device)
         self.lib.launch("grid_nbr", *linear(n), z, None, mask, b, h, w)
-        lv = self._level(_grid_coords(z), (h, w, int(z.max()) + 1), None, mask)
+        lv = self._level(None, (h, w, int(z.max()) + 1), None, mask)
         lv.zbins = z
         return lv
 
@@ -441,6 +449,7 @@ class SparseUNet(nn.Module):
                 del p  # upsampling needs only the parent index, not the permutation or offsets
                 x = self.downsample_blocks[i].get_submodule("linear")(x)
         c = levels[-1].coords
+        assert c is not None  # noqa: S101 - a pooled level
         x = self.fuse_proj(torch.cat([x, self.encoder_fuse(enc[c[:, 0], :, c[:, 1], c[:, 2]].to(x.dtype))], -1))
         for blk in self.bottleneck_stage.children():
             x = block(blk, x, levels[-1])

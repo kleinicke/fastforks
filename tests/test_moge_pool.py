@@ -31,10 +31,12 @@ def test_voxel_groups(device: str, dtype: torch.dtype) -> None:
     level = Level(coords, (3, 5, 7))
     for _ in range(2):
         groups: dict[tuple[int, ...], list[int]] = {}
+        assert level.coords is not None
         for i, (batch, row, col, depth) in enumerate(level.coords.tolist()):
             groups.setdefault((batch, row // 2, col // 2, depth // 2), []).append(i)
         keys = sorted(groups)
         pool = pool_level(level, Level)
+        assert pool.level.coords is not None
         assert pool.level.coords.tolist() == [list(key) for key in keys]
         assert pool.offsets.diff().tolist() == [len(groups[key]) for key in keys]
         assert pool.order.tolist() == [i for key in keys for i in groups[key]]
@@ -47,6 +49,21 @@ def test_voxel_groups(device: str, dtype: torch.dtype) -> None:
             assert pool.parent[indices].tolist() == [group] * len(indices)
             torch.testing.assert_close(out[group], x[indices].mean(0))
         level, x = pool.level, out
+
+
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
+def test_finest_level(device: str) -> None:
+    """The pixels' voxels, given by their z bins alone, pool like the same voxels given by their coordinates."""
+    gen = torch.Generator().manual_seed(0)
+    z = torch.randint(0, 5, (2, 5, 7), generator=gen)
+    coords = torch.cat([torch.ones_like(z).nonzero(), z.view(-1, 1)], 1).to(device)
+    got = pool_level(Level(None, (5, 7, 5), zbins=z.to(device)), Level)
+    expected = pool_level(Level(coords, (5, 7, 5)), Level)
+    for name in ("parent", "order", "offsets"):
+        assert torch.equal(getattr(got, name), getattr(expected, name))
+    assert got.level.coords is not None
+    assert expected.level.coords is not None
+    assert torch.equal(got.level.coords, expected.level.coords)
 
 
 @pytest.mark.gpu
