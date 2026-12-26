@@ -5,9 +5,10 @@ import copy
 import pytest
 import torch
 
+from fastforks._core.patch import override
 from fastforks.kernels import sam3_tracker
-from fastforks.promptable_segmentation.models.sam2.fused import rotated_attention, rotation
-from fastforks.promptable_segmentation.models.sam2.video import memory_attention
+from fastforks.promptable_segmentation.models.sam2.fused import memory_attention_layers, rotated_attention, rotation
+from fastforks.promptable_segmentation.models.sam2.video import VideoModules, memory_attention
 from fastforks.promptable_segmentation.models.sam3.fast import tracker_attention
 from fastforks.promptable_segmentation.models.sam3.net.tracker import MEM_DIM, RoPEAttention, rotate_pairwise
 from fastforks.shared.sam2.net.transformer import RoPEAttention as Sam2Attention
@@ -98,3 +99,22 @@ def test_sam2_attention_matches_portable(frames) -> None:
         folded = rotated_attention(m, q, k, v, tail)
     for y in (got, folded):
         torch.testing.assert_close(y, want, rtol=0, atol=2e-3 * float(want.abs().max()))
+
+
+@pytest.mark.parametrize("objects", [1, 3])
+def test_memory_layers_match_the_modules(objects) -> None:
+    """`memory_attention_layers` (sums and ReLU in the GEMMs) against upstream's `MemoryAttention.forward`."""
+    torch.manual_seed(32)
+    tokens, tail = 32 * 32, 8
+    m = VideoModules(tokens=32).memory_attention.cuda().half().eval()
+    for layer in m.modules():
+        if isinstance(layer, Sam2Attention):
+            vars(layer)["rope"] = rotation(layer.freqs_cis.cuda())
+            override(layer, rotated_attention)
+    curr, pos = torch.randn(2, tokens, 1, 256, device="cuda").half().unbind()
+    memory, memory_pos = torch.randn(2, 2 * tokens + tail, objects, MEM_DIM, device="cuda").half().unbind()
+    with torch.inference_mode():
+        want = m(curr, memory, pos, memory_pos, tail)
+        got = memory_attention_layers(m, curr, memory, pos, memory_pos, tail)
+    assert got.shape == (tokens, objects, 256)
+    torch.testing.assert_close(got, want, rtol=0, atol=2e-3 * float(want.abs().max()))

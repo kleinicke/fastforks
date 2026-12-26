@@ -20,7 +20,7 @@ from fastforks.shared.sam2.net.perceiver import PerceiverResampler
 from fastforks.shared.sam2.net.position_encoding import PositionEmbeddingSine, compute_axial_cis
 from fastforks.shared.sam2.net.sam2_utils import MLP
 from fastforks.shared.sam2.net.transformer import RoPEAttention
-from fastforks.shared.spatial_rope import rotate_projection_
+from fastforks.shared.spatial_rope import add_linear, rotate_projection_
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -58,12 +58,20 @@ class GridAttention(RoPEAttention):
         self.rotate: Callable[[torch.Tensor, Any, int], object] = rotate_projection_
         self.attend: Callable[..., torch.Tensor] = _attend
 
-    def forward(self, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, num_k_exclude_rope: int = 0) -> torch.Tensor:
-        """Attention `[B, Q, 256]` over `[B, K, kv_in_dim]`."""
+    def forward(
+        self,
+        q: torch.Tensor,
+        k: torch.Tensor,
+        v: torch.Tensor,
+        num_k_exclude_rope: int = 0,
+        residual: torch.Tensor | None = None,
+    ) -> torch.Tensor:
+        """Attention `[B, Q, 256]` over `[B, K, kv_in_dim]`; `residual` is added (kernels)."""
         q, k, v = self.q_proj(q), self.k_proj(k), self.v_proj(v)
         self.rotate(q, self.tables[0], q.shape[1])
         self.rotate(k, self.tables[1], k.shape[1] - num_k_exclude_rope)
-        return self.out_proj(self.attend(q, k, v))
+        y = self.attend(q, k, v)
+        return self.out_proj(y) if residual is None else add_linear(self.out_proj, y, residual)
 
 
 class VideoModules(torch.nn.Module):

@@ -976,13 +976,14 @@ class Kernels(_Sam3):
         first_call = self._video is None
         tracker, neck = super()._tracker()
         if first_call:
-            from .fast import tracker_attention  # noqa: PLC0415 - kernels backend only
+            from .fast import memory_attention, tracker_attention  # noqa: PLC0415 - kernels backend only
             from .net.tracker import RoPEAttention  # noqa: PLC0415
 
             for mod in tracker.m.memory_attention.modules():
                 if isinstance(mod, RoPEAttention):
                     override(mod, tracker_attention)
                     fold_values(mod, "o_proj")
+            override(tracker.m.memory_attention, memory_attention)
         return tracker, neck
 
     def _track_neck(self, neck: Neck) -> object:

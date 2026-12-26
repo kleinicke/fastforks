@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import copy
 from dataclasses import replace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import torch
 import torch.nn.functional as F
@@ -35,7 +35,7 @@ from fastforks.shared.sam2.net.transformer import Attention, RoPEAttention, TwoW
 from fastforks.shared.spatial_rope import fold_values
 
 from .fast import Neck, neck, pos_embed, prepare, trunk
-from .fused import FusedEncoder, rotated_attention, rotation
+from .fused import FusedEncoder, memory_attention_layers, rotated_attention, rotation
 from .params import LOGIT_CLAMP, PATCH_STRIDE, PROMPT_DIM, STABILITY, STRIDE, Params
 from .video import VIDEO_KEYS, Tracker, VideoModules, memory_attention, resize_frame, samurai_attention
 
@@ -406,6 +406,13 @@ class GraphedDecode(_Sam2):
     """
 
     decode_graphs: GraphCache | None = None
+
+    def _tracker(self) -> Any:  # noqa: ANN401 - `Tracker`, or EdgeTAM's
+        first = self._video is None
+        tracker = super()._tracker()
+        if first and self.ctx.torch_dtype == torch.float16:
+            override(tracker.m.memory_attention, memory_attention_layers)
+        return tracker
 
     def _decode(
         self,
