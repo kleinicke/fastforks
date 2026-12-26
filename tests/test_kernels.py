@@ -933,6 +933,13 @@ def test_multiscale_deformable_sampling(channels):
     got = module.sample(value, shapes, levels, starts, locations, weights, 0)
     torch.testing.assert_close(got, want, atol=0, rtol=0)
 
+    reference = torch.rand(2, 19, len(levels), 2, **args)
+    offsets = torch.randn_like(locations) * 2
+    locations = reference[:, :, None, :, None] + offsets / shapes.flip(1)[:, None]
+    want = module.sample(value, shapes, levels, starts, locations, weights, 0)
+    got = module.sample(value, shapes, levels, starts, offsets, weights, 0, reference)
+    torch.testing.assert_close(got, want, atol=0, rtol=0)
+
 
 @pytest.mark.gpu
 def test_grounding_dino_fusion(monkeypatch):
@@ -959,11 +966,12 @@ def test_grounding_dino_fusion(monkeypatch):
 
     net = Fusion().cuda().half().requires_grad_(requires_grad=False)
     x, y = (torch.randn(b, n, d).cuda().half() for n in (nv, nt))
+    scale = torch.linspace(0.01, 1, d, device="cuda").half()
     text_pad = torch.zeros(b, nt, dtype=torch.bool, device="cuda")
     text_pad[0, 10:] = True
     image_pad = torch.zeros(b, nv, dtype=torch.bool, device="cuda")
     image_pad[1, 600:] = True
-    (image, _), (text, _) = model._bi_attention_kernels(net, x, y, image_pad, text_pad)
+    (image, _), (text, _) = model._bi_attention_kernels(net, x, y, image_pad, text_pad, vision_scale=scale)
 
     def split(t):
         return t.view(b, t.shape[1], heads, d).transpose(1, 2)
@@ -973,5 +981,5 @@ def test_grounding_dino_fusion(monkeypatch):
     s = split(net.vision_proj(x)) @ split(net.text_proj(y)).mT * net.scale
     ov = s.masked_fill(text_pad[:, None, None], float("-inf")).softmax(-1) @ split(net.values_text_proj(y))
     ot = s.masked_fill(image_pad[:, None, :, None], float("-inf")).softmax(-2).mT @ split(net.values_vision_proj(x))
-    for got, want, out in ((image, ov, net.out_vision_proj), (text, ot, net.out_text_proj)):
-        torch.testing.assert_close(got.double(), out(want.transpose(1, 2).flatten(2)), atol=1e-2, rtol=1e-2)
+    for got, want, out, k in ((image, ov, net.out_vision_proj, scale.double()), (text, ot, net.out_text_proj, 1)):
+        torch.testing.assert_close(got.double(), out(want.transpose(1, 2).flatten(2)) * k, atol=1e-2, rtol=1e-2)

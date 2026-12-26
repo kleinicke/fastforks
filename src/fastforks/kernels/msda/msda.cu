@@ -43,8 +43,11 @@ extern "C" __global__ void deform_sample(const half* value, const int64_t* shape
 // deform_sample with 8 channels per lane (one 16-byte load per corner, 32-bit indices): the same operations per channel,
 // bit-identical. 2.2-3.3x faster on the Orin Nano (Grounding DINO's encoder layer 26.4 -> 7.9 ms). Needs channels % 8
 // == 0, 16-byte aligned value / out, at most 8 levels and indices below 2^30 (`sample` checks).
-extern "C" __global__ void deform_sample8(const half* value, const int64_t* shapes, const int64_t* start,
-    const half* locations, const half* weights, half* out, int length, int queries, int heads,
+// With `reference` [batch, queries, levels, 2], `locations` are offsets from it in pixels of their level: the position
+// reference + offset / size is rounded to half after both operations, as in two float16 passes.
+template <bool OFFSETS>
+__device__ __forceinline__ void deform_sample8_impl(const half* value, const int64_t* shapes, const int64_t* start,
+    const half* locations, const half* reference, const half* weights, half* out, int length, int queries, int heads,
     int channels, int levels, int points, int64_t count) {
     constexpr int V = 8, V2 = V / 2;
     struct alignas(16) Vec { half2 h[V2]; };
@@ -58,6 +61,7 @@ extern "C" __global__ void deform_sample8(const half* value, const int64_t* shap
         for (int c = 0; c < V; ++c) total[c] = __float2half(0.f);
         for (int l = 0; l < levels; ++l) {
             int h = shapes[2*l], w = shapes[2*l+1];
+            half2 ref = OFFSETS ? reinterpret_cast<const half2*>(reference)[(row/heads)*levels+l] : half2{};
             int64_t token0 = batch*(int64_t)length + start[l];
             float accum[V];
             #pragma unroll
@@ -65,6 +69,7 @@ extern "C" __global__ void deform_sample8(const half* value, const int64_t* shap
             for (int p = 0; p < points; ++p) {
                 int k = (row*levels+l)*points+p;
                 half2 uv = reinterpret_cast<const half2*>(locations)[k];
+                if (OFFSETS) uv = __hadd2(ref, __floats2half2_rn(__low2float(uv)/w, __high2float(uv)/h));
                 half2 grid = __hsub2(__hmul2(uv, __float2half2_rn(2.f)), __float2half2_rn(1.f));
                 float x = ((__low2float(grid)+1.f)*w-1.f)*0.5f, y = ((__high2float(grid)+1.f)*h-1.f)*0.5f;
                 if (!(x>-1.f && x<w && y>-1.f && y<h)) continue;
@@ -101,6 +106,20 @@ extern "C" __global__ void deform_sample8(const half* value, const int64_t* shap
         for (int c = 0; c < V2; ++c) o.h[c] = __halves2half2(total[2*c], total[2*c+1]);
         reinterpret_cast<Vec*>(out)[i] = o;
     }
+}
+
+extern "C" __global__ void deform_sample8(const half* value, const int64_t* shapes, const int64_t* start,
+    const half* locations, const half* weights, half* out, int length, int queries, int heads,
+    int channels, int levels, int points, int64_t count) {
+    deform_sample8_impl<false>(value, shapes, start, locations, nullptr, weights, out, length, queries, heads,
+        channels, levels, points, count);
+}
+
+extern "C" __global__ void deform_sample8_offsets(const half* value, const int64_t* shapes, const int64_t* start,
+    const half* offsets, const half* reference, const half* weights, half* out, int length, int queries, int heads,
+    int channels, int levels, int points, int64_t count) {
+    deform_sample8_impl<true>(value, shapes, start, offsets, reference, weights, out, length, queries, heads,
+        channels, levels, points, count);
 }
 
 // Grounding DINO fusion layer (image <-> text attention) from one fp16 logits matrix s [bh, rows (image tokens),

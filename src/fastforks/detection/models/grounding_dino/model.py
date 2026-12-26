@@ -33,6 +33,7 @@ from fastforks._core.patch import base_type, override
 from fastforks._core.preprocess import resize_levels
 from fastforks._core.runner import host
 from fastforks._core.upload import device_tensor
+from fastforks._optimize.conv_ops import linear
 from fastforks.detection._attention import deformable_sample
 from fastforks.detection._runner import Forward, Runner
 from fastforks.kernels import msda
@@ -90,13 +91,15 @@ def _attention_forward(  # noqa: PLR0913, PLR0917 - transformers' signature
     spatial_shapes_list: list[tuple[int, int]] | None = None,
     level_start_index: torch.Tensor | None = None,
     output_attentions: bool = False,  # noqa: FBT001, FBT002 - upstream signature
+    *,
+    residual: torch.Tensor | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Upstream's attention without its redundant spatial-length assertion.
 
     The runner constructs both the flattened features and spatial shapes from the same maps, so the check cannot fail;
     it read the shapes back from the device in each of the 12 layers (a host sync each), and ONNX tracing cannot
     trace it. Nor does it mask the values: every pixel is valid (`Portable.image`). Only calls asking for the attention
-    maps run upstream's forward.
+    maps run upstream's forward. `residual` (kernels) is added to the output; `msda.sample` finds the positions itself.
     """
     if output_attentions:
         return base_type(self).forward(
@@ -125,6 +128,14 @@ def _attention_forward(  # noqa: PLR0913, PLR0917 - transformers' signature
     weights = self.attention_weights(hidden_states).view(batch, queries, self.n_heads, self.n_levels * self.n_points)
     weights = F.softmax(weights, -1).view(batch, queries, self.n_heads, self.n_levels, self.n_points)
     if reference_points.shape[-1] == 2:  # noqa: PLR2004 - point coordinates
+        if self.attn.forward is msda.sample:
+            step = self.im2col_step
+            result = msda.sample(
+                value, spatial_shapes, spatial_shapes_list, level_start_index, offsets, weights, step, reference_points
+            )
+            if residual is None:
+                return self.output_proj(result), weights
+            return linear(result, self.output_proj.weight, self.output_proj.bias, residual, exact=True), weights
         normalizer = torch.stack([spatial_shapes[..., 1], spatial_shapes[..., 0]], -1)
         locations = reference_points[:, :, None, :, None, :] + offsets / normalizer[None, None, None, :, None, :]
     elif reference_points.shape[-1] == 4:  # noqa: PLR2004 - box coordinates
@@ -179,14 +190,18 @@ _Vision = tuple[
 _FUSION_MIN = 1 << 16  # image x (padded) text tokens from which the fused fusion softmax beats SDPA (Orin Nano)
 
 
-def _bi_attention_kernels(
+def _bi_attention_kernels(  # noqa: PLR0913 - transformers' signature and the scale
     self: Any,  # noqa: ANN401 - upstream attention module
     vision_features: torch.Tensor,
     text_features: torch.Tensor,
     vision_attention_mask: torch.Tensor | None = None,
     text_attention_mask: torch.Tensor | None = None,
+    *,
+    vision_scale: torch.Tensor,
 ) -> tuple[tuple[torch.Tensor, None], tuple[torch.Tensor, None]]:
     """`_bi_attention_forward` from one float16 logits GEMM and `msda.fusion`'s two softmaxes, as upstream.
+
+    The image's output is multiplied by `vision_scale`.
 
     The heads are as wide as the model, so the image tokens' projections (query, value, output) are multiplied into the
     few text tokens instead, in float32. For the text's output that needs attention rows that sum to 1.
@@ -196,7 +211,10 @@ def _bi_attention_kernels(
     """
     nv, (b, nt, _) = vision_features.shape[1], text_features.shape
     if vision_features.dtype != torch.float16 or nv * (-(-nt // 8) * 8) < _FUSION_MIN:
-        return _bi_attention_forward(self, vision_features, text_features, vision_attention_mask, text_attention_mask)
+        (ov, _), text = _bi_attention_forward(
+            self, vision_features, text_features, vision_attention_mask, text_attention_mask
+        )
+        return (ov * vision_scale, None), text
     h, d = self.num_heads, self.head_dim
 
     def text_side(proj: torch.nn.Linear) -> torch.Tensor:  # [B, heads, text tokens, d]
@@ -209,14 +227,46 @@ def _bi_attention_kernels(
         vision_features,
         (keys @ query.weight.float().view(h, d, -1)).half(),
         (keys @ query.bias.float().view(h, d, 1)).squeeze(-1).half(),
-        (values @ out.weight.float().view(-1, h, d).permute(1, 2, 0)).half(),
-        out.bias,
+        (values @ out.weight.float().view(-1, h, d).permute(1, 2, 0) * vision_scale.float()).half(),
+        out.bias * vision_scale,
         text_attention_mask,
         vision_attention_mask,
     )
     ot = means.float() @ vision.weight.float().view(h, d, -1).mT + vision.bias.float().view(h, 1, d)
     ot = self.out_text_proj(ot.transpose(1, 2).reshape(b, nt, h * d).half())
     return (ov, None), (ot, None)
+
+
+def _fusion_layer_kernels(
+    self: Any,  # noqa: ANN401 - upstream layer
+    vision_features: torch.Tensor,
+    text_features: torch.Tensor,
+    attention_mask_vision: torch.Tensor | None = None,
+    attention_mask_text: torch.Tensor | None = None,
+) -> tuple[tuple[torch.Tensor, None], tuple[torch.Tensor, None]]:
+    """Upstream `FusionLayer.forward`, the image's layer scale in the weights of `_bi_attention_kernels`."""
+    vision, text = self.layer_norm_vision(vision_features), self.layer_norm_text(text_features)
+    (dv, _), (dt, _) = _bi_attention_kernels(
+        self.attn, vision, text, attention_mask_vision, attention_mask_text, vision_scale=self.vision_param
+    )
+    return (vision + dv, None), (text + self.text_param * dt, None)
+
+
+def _deformable_layer_kernels(
+    self: Any,  # noqa: ANN401 - upstream layer
+    hidden_states: torch.Tensor,
+    attention_mask: torch.Tensor,
+    **attention: Any,  # noqa: ANN401 - upstream's keywords, for `_attention_forward`
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Upstream `DeformableLayer.forward` with both residual sums in the GEMMs, rounded once."""
+    x, weights = _attention_forward(
+        self.self_attn, hidden_states, attention_mask, hidden_states, residual=hidden_states, **attention
+    )
+    x = self.self_attn_layer_norm(x)
+    y = self.activation_fn(self.fc1(x))
+    x = linear(y, self.fc2.weight, self.fc2.bias, x, exact=True)
+    del y  # 8 times as wide as x
+    return self.final_layer_norm(x), weights
 
 
 class Portable(Runner):
@@ -534,8 +584,8 @@ class Kernels(Portable):
         for mod in self.net.modules():
             if type(mod).__name__ == "MultiScaleDeformableAttention":
                 mod.forward = msda.sample
-            elif type(mod).__name__ in {"GroundingDinoBiMultiHeadAttention", "MMGroundingDinoBiMultiHeadAttention"}:
-                override(mod, _bi_attention_kernels)
+            elif type(mod).__name__ in {"GroundingDinoFusionLayer", "MMGroundingDinoFusionLayer"}:
+                override(mod, _fusion_layer_kernels)
             elif type(mod).__name__ in {"GroundingDinoMultiheadAttention", "MMGroundingDinoMultiheadAttention"}:
                 override(mod, _multihead_kernels)
             elif type(mod).__name__.endswith(("DeformableLayer", "DecoderLayer")) and isinstance(
@@ -543,6 +593,8 @@ class Kernels(Portable):
             ):
                 override(mod.fc1, _linear_relu)
                 mod.activation_fn = torch.nn.Identity()
+                if type(mod).__name__.endswith("DeformableLayer"):
+                    override(mod, _deformable_layer_kernels)
 
 
 RUNNERS = {
