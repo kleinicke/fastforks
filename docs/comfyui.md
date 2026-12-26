@@ -90,7 +90,7 @@ so a ComfyUI folder below ~140 characters needs no long-path setting.
 | Stereo disparity | left IMAGE, right IMAGE (rectified; with the optional `calibration` file of the rig also unrectified), `output` disparity or depth (depth needs the calibration) | IMAGE: disparity (or metric depth shown as inverse depth) scaled to 0-1 per image (near = white) |
 | Optical flow | IMAGE batch (frames) | IMAGE (colour wheel, one per pair), FASTFORKS_FLOW (pixels, for Warp) |
 | Warp by flow | IMAGE, FASTFORKS_FLOW | IMAGE: image i sampled along flow i (`frames[1:]` -> `frames[:-1]`) |
-| Video segment (SAM 2 / SAMURAI) | IMAGE batch, points / box on frame 0, samurai | MASK batch |
+| Video segment (SAM 2 / SAM 3 / EdgeTAM) | IMAGE batch, points / box on frame 0, samurai | MASK batch |
 | Video matte (MatAnyone) | not in fastforks-commercial; IMAGE batch (frames), MASK of the object on frame 0 | IMAGE batch (RGBA), MASK batch (alpha) |
 | Track points | IMAGE batch, grid size or points on frame 0 | IMAGE (tracks drawn on the frames), STRING (JSON tracks) |
 | Upscale / restore | IMAGE, tile (input px, 32 px overlap; 0 = one pass; keep it on for HAT / DAT) | IMAGE |

@@ -6,7 +6,7 @@ BiRefNet 3.6x vs ComfyUI-RMBG, Real-ESRGAN 3.6x vs ComfyUI's own upscale node). 
 dropdown, weights download automatically, and it runs on Windows, Linux and macOS.
 
 Tasks: depth and video depth, surface normals, background removal / matting, segmentation (SAM, SAM 2.1, SAM 3,
-CLIPSeg), video segmentation (SAM 2 / SAMURAI), object detection (open-vocabulary too), pose (body, wholebody, hands,
+CLIPSeg), video segmentation (SAM 2, SAM 3, EdgeTAM), object detection (open-vocabulary too), pose (body, wholebody, hands,
 faces), frame interpolation, classification, tagging (WD tagger), NSFW check, semantic segmentation, stereo disparity,
 optical flow and warping, point tracking, upscaling / restoration, face restoration, camera calibration, OCR, feature
 maps, image matching, multi-view scenes, depth completion, structure from motion (COLMAP) and medical volume
@@ -194,8 +194,10 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - SEA-RAFT: `sea-raft-m`, `sea-raft-m-kitti`, `sea-raft-m-spring`, `sea-raft-m-things`, `sea-raft-s`, `sea-raft-s-kitti`, `sea-raft-s-spring`
   - WAFT: `waft-a1`, `waft-a1-kitti`, `waft-a1-sintel`
 - **Warp by flow**: no model (it applies a flow field)
-- **Video segment (SAM 2 / SAMURAI)**:
+- **Video segment (SAM 2 / SAM 3 / EdgeTAM)**:
+  - EdgeTAM: `edgetam`
   - Segment Anything 2.1 (SAM 2.1): `sam2.1-hiera-base-plus`, `sam2.1-hiera-large`, `sam2.1-hiera-small`, `sam2.1-hiera-tiny`
+  - Segment Anything 3 (SAM 3), image + video tracker: `sam3`, `sam3.1`
 - **Track points**:
   - AllTracker: `alltracker`, `alltracker-tiny`
   - TAPIR: `bootstapir`, `tapir`

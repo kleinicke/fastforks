@@ -250,10 +250,7 @@ def plan_models(tsv: Path) -> list[dict[str, Any]]:
 
 
 def _size(nodes: Any, mid: str) -> int:  # noqa: ANN401
-    try:
-        return nodes._weights_bytes(mid)  # noqa: SLF001
-    except Exception:  # noqa: BLE001 - not installed / unknown: sorted last
-        return 1 << 62
+    return nodes._weights_bytes(mid, "auto")  # noqa: SLF001
 
 
 def _case(nodes: Any, node: str, mid: str, label: str, variant: str = "") -> dict[str, Any]:  # noqa: ANN401

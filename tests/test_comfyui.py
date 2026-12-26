@@ -1891,6 +1891,23 @@ def test_video_segment_reads_frames_one_at_a_time(pack: Any, monkeypatch: pytest
     assert len(seen) == 2
 
 
+def test_video_segment_lists_the_models_that_track(pack: Any) -> None:
+    """The node's list is every installed model whose runner has `video`; SAMURAI is SAM 2's alone."""
+    nodes = pack.nodes
+    import fastforks  # noqa: PLC0415 - after the pack
+    from fastforks._core import registry  # noqa: PLC0415
+
+    tracks = {
+        c.family
+        for c in map(fastforks.model_card, fastforks.list_models(task="promptable_segmentation"))
+        if registry.import_model(c).RUNNERS["portable"].video
+    }
+    assert tracks == nodes._VIDEO_SEGMENT
+    run = {"frames": torch.rand(2, 4, 6, 3), "backend": "auto", "dtype": "auto", "negative_points": "", "box": ""}
+    with pytest.raises(ValueError, match="samurai works with the SAM 2 models"):
+        nodes.VideoSegment().run(model="edgetam", positive_points="1,1", samurai=True, **run)
+
+
 def test_segment_keeps_the_best_scored_candidate(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     """One ambiguous point: the candidate mask with the highest predicted IoU, per image."""
     nodes = pack.nodes

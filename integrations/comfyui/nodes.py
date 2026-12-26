@@ -2096,8 +2096,11 @@ class VideoMatte(_Node):
             return convert.cut_out(frames, alpha, torch.device(m.device)), alpha
 
 
+_VIDEO_SEGMENT = frozenset({"edgetam", "sam2", "sam3"})  # the families whose models have `video`
+
+
 class VideoSegment(_Node):
-    """Video object segmentation (SAM 2 video / SAMURAI): one object prompted on the first frame, tracked."""
+    """Video object segmentation (SAM 2, SAM 3, EdgeTAM, SAMURAI): one object prompted on the first frame, tracked."""
 
     DESCRIPTION = "Mask of one object over a frame batch, prompted by points / box on the first frame."
     RETURN_TYPES = ("MASK",)
@@ -2108,13 +2111,13 @@ class VideoSegment(_Node):
 
     @classmethod
     def lists(cls, mid: str) -> bool:
-        """The SAM 2 video models (they take the samurai option)."""
-        return "samurai" in fastforks.model_card(mid).options
+        """The models that track through a video."""
+        return fastforks.model_card(mid).family in _VIDEO_SEGMENT
 
     @classmethod
     def INPUT_TYPES(cls) -> dict[str, Any]:  # noqa: N802 - ComfyUI's name
         """ComfyUI inputs."""
-        tip = "SAMURAI: motion-aware memory (Kalman filter), steadier on fast motion and occlusions; best with a box."
+        tip = "SAMURAI (SAM 2 models): motion-aware memory, steadier on fast motion and occlusions; best with a box."
         return {
             "required": {
                 "frames": ("IMAGE",),
@@ -2148,8 +2151,10 @@ class VideoSegment(_Node):
         if not kwargs:
             msg = "give positive_points, negative_points or box (on the first frame)"
             raise ValueError(msg)
+        if samurai and "samurai" not in fastforks.model_card(model_id(model)).options:
+            msg = f"samurai works with the SAM 2 models, not {model_id(model)}: switch it off"
+            raise ValueError(msg)
         m = load(model, backend, dtype, {"samurai": True} if samurai else None)
-        check_prompts(m, model, points=bool(pos or neg), box=bx is not None)
         with node_errors():
             masks = m.video(_Frames(frames), **kwargs).masks  # ty: ignore[unresolved-attribute]
         return (convert.to_mask(list(masks), _out_device()),)
@@ -2405,7 +2410,7 @@ _BASE_NODES: tuple[tuple[str, type[_Node], str], ...] = (
     ("Stereo", Stereo, "Stereo disparity ({pack})"),
     ("Flow", Flow, "Optical flow ({pack})"),
     ("Warp", Warp, "Warp by flow ({pack})"),
-    ("VideoSegment", VideoSegment, "Video segment (SAM 2 / SAMURAI, {pack})"),
+    ("VideoSegment", VideoSegment, "Video segment (SAM 2 / SAM 3 / EdgeTAM, {pack})"),
     ("VideoMatte", VideoMatte, "Video matte (MatAnyone, {pack})"),
     ("PointTrack", PointTrack, "Track points ({pack})"),
     ("Upscale", Upscale, "Upscale / restore ({pack})"),
