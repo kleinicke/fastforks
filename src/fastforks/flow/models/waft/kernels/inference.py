@@ -9,7 +9,8 @@ Same recipe as WAFT-Stereo's: `prepare_kernels(net, device)`, then `forward_kern
   - pure fp16 weights and NHWC activations; every conv through `cnn_kernels.conv_ep`
   - the two DPT heads' bilinear resizes through `dpt_fused`'s NHWC kernel (bit-identical, 4x PyTorch's NHWC one)
   - the pre-activation `resconv` blocks as GELU + (conv + bias + GELU) + (conv + bias + residual)
-  - flow state, warp coordinates, grid sampling and the softmax upsampling in fp32; only the last iteration is
+  - the warp and the new hidden state are written straight into the update's input (`stereo_warp`)
+  - flow state, warp coordinates, sampling weights and the softmax upsampling in fp32; only the last iteration is
     upsampled (the earlier ones are training outputs)
 """
 
@@ -23,9 +24,8 @@ import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.patch import override
-from fastforks._core.sampling import grid_sample
 from fastforks.flow._runner import encoded_pairs
-from fastforks.kernels import dpt_fused
+from fastforks.kernels import dpt_fused, stereo_warp
 from fastforks.shared import cnn_kernels
 from fastforks.shared.cnn_kernels import ACT, CL, conv_ep, fold_bn
 from fastforks.shared.depth_anything_v2 import fused_bilinear, use_fast_vit, use_fused_bilinear
@@ -33,7 +33,7 @@ from fastforks.shared.depth_anything_v2.net.util.blocks import ResidualConvUnit
 from fastforks.shared.timm_blocks import BasicBlock
 from fastforks.shared.timm_blocks.flash import use_flash_attention
 
-from ..net.utils import Padder, coords_grid
+from ..net.utils import Padder
 from ..net.waft_a1 import resconv
 from ..params import PAD_MULTIPLE
 
@@ -92,6 +92,7 @@ def prepare_kernels(net: ViTWarpV8, device: torch.device) -> None:
     """
     net.eval()
     fused = dpt_fused.load(device)
+    stereo_warp.load(device)
     use_fast_vit(net.da_feature.depth_anything.pretrained, fused=fused)
     use_fused_bilinear(net, fused)  # both DPT heads' channels-last resizes (PyTorch's NHWC bilinear is 4x slower)
     for m in net.modules():
@@ -128,16 +129,6 @@ def _upsample(net: ViTWarpV8, flow: torch.Tensor, mask: torch.Tensor) -> torch.T
     up = F.unfold(2 * flow, [3, 3], padding=1).view(n, 2, 9, 1, 1, h, w)
     up = torch.sum(mask * up, dim=2).permute(0, 1, 4, 2, 5, 3)
     return up.reshape(n, 2, 2 * h, 2 * w)
-
-
-def _warp(features: torch.Tensor, coords: torch.Tensor, flow: torch.Tensor) -> torch.Tensor:
-    """Normalize the temporary grid in place, using WAFT's original float32 arithmetic."""
-    h, w = features.shape[-2:]
-    grid = (coords + flow).permute(0, 2, 3, 1).mul_(2)
-    x, y = grid.unbind(dim=-1)
-    x.div_(w - 1)
-    y.div_(h - 1)
-    return grid_sample(features, grid.sub_(1), align_corners=True)
 
 
 @torch.no_grad()
@@ -195,9 +186,7 @@ def _decode(net: ViTWarpV8, fmap1: torch.Tensor, fmap2: torch.Tensor, padder: Pa
     h, w = 2 * hh, 2 * ww
     device = fmap1.device
     hidden = net.hidden_conv(torch.cat([fmap1, fmap2], dim=1).contiguous(memory_format=CL))
-    fmap2_f32 = fmap2.float()
     flow = torch.zeros(n, 2, h // 2, w // 2, device=device)
-    coords0 = coords_grid(n, h // 2, w // 2, device=device).contiguous(memory_format=CL)
     # The two 1 x 1 convs' channels-last inputs are written part by part (upstream: two cats, each copied again to
     # channels last). warp_in keeps fmap1 across iterations; refine_in is rebuilt each time so it is not held during
     # refine_net (kept, the peak grew 135 MiB at 1080p; as is, 31 MiB).
@@ -205,11 +194,12 @@ def _decode(net: ViTWarpV8, fmap1: torch.Tensor, fmap2: torch.Tensor, padder: Pa
     shape = (n, net.warp_linear.in_channels, h // 2, w // 2)
     warp_in = torch.empty(shape, dtype=fmap1.dtype, device=fmap1.device, memory_format=CL)
     warp_in[:, :c] = fmap1
-    del fmap1, fmap2
+    del fmap1
+    warp_in[:, 2 * c : 3 * c] = hidden
+    hidden = warp_in[:, 2 * c : 3 * c]
     warp_in[:, 3 * c + 2 :] = 0  # `prepare_kernels`' zero-weight channels
     for _ in range(iters):
-        warp_in[:, c : 2 * c] = _warp(fmap2_f32, coords0, flow)
-        warp_in[:, 2 * c : 3 * c] = hidden
+        stereo_warp.sample_into(fmap2, flow, warp_in[:, c : 2 * c])
         warp_in[:, 3 * c : 3 * c + 2] = flow
         out = net.refine_net(net.warp_linear(warp_in))["out"]
         refine_in = torch.empty(
@@ -218,9 +208,9 @@ def _decode(net: ViTWarpV8, fmap1: torch.Tensor, fmap2: torch.Tensor, padder: Pa
         refine_in[:, : out.shape[1]] = out
         refine_in[:, out.shape[1] :] = hidden
         del out
-        hidden = net.refine_transform(refine_in)
+        conv_ep(net.refine_transform, refine_in, out=hidden)
         del refine_in
         flow = flow + net.flow_head(hidden)[:, :2].float()
-    del warp_in, fmap2_f32, coords0
+    del fmap2
     mask = 0.25 * net.upsample_weight(hidden).float()
     return padder.unpad(_upsample(net, flow, mask))
