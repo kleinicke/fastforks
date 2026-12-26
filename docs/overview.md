@@ -397,7 +397,7 @@ Best at their speed, fastest first:
 
 - COCO mIoU, one point per object (%): [`efficientvit-sam-l2`](models/promptable_segmentation.md#efficientvit-sam) (6.0 ms, 56.3), [`efficientvit-sam-xl0`](models/promptable_segmentation.md#efficientvit-sam) (9.7 ms, 58.9), [`efficientvit-sam-xl1`](models/promptable_segmentation.md#efficientvit-sam) (15.3 ms, 59.4), [`sam2.1-hiera-large`](models/promptable_segmentation.md#segment-anything-21-sam-21) (38.0 ms, 64.9).
 - Text prompts, COCO mask AP: [`sam3.1`](models/promptable_segmentation.md#segment-anything-3-sam-3-image--video-tracker) (93.7 ms, 45.0).
-- Objects in videos, DAVIS 2017 J&F (%): [`sam2.1-hiera-tiny`](models/promptable_segmentation.md#segment-anything-21-sam-21) (9.7 ms, 83.8), [`sam2.1-hiera-large`](models/promptable_segmentation.md#segment-anything-21-sam-21) (38.0 ms, 85.9).
+- Objects in videos, DAVIS 2017 J&F (%): [`edgetam`](models/promptable_segmentation.md#edgetam) (7.2 ms, 83.9), [`sam2.1-hiera-large`](models/promptable_segmentation.md#segment-anything-21-sam-21) (38.0 ms, 85.9).
 
 | model | commercial use | COCO mIoU, one point per object (%) ↑ | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
 |---|---|---|---|---|---|---|---|

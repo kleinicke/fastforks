@@ -14,7 +14,7 @@ Best at their speed, fastest first:
 
 - COCO mIoU, one point per object (%): [`efficientvit-sam-l2`](#efficientvit_sam) (6.0 ms, 56.3), [`efficientvit-sam-xl0`](#efficientvit_sam) (9.7 ms, 58.9), [`efficientvit-sam-xl1`](#efficientvit_sam) (15.3 ms, 59.4), [`sam2.1-hiera-large`](#sam2) (38.0 ms, 64.9).
 - Text prompts, COCO mask AP: [`sam3.1`](#sam3) (93.7 ms, 45.0).
-- Objects in videos, DAVIS 2017 J&F (%): [`sam2.1-hiera-tiny`](#sam2) (9.7 ms, 83.8), [`sam2.1-hiera-large`](#sam2) (38.0 ms, 85.9).
+- Objects in videos, DAVIS 2017 J&F (%): [`edgetam`](#edgetam) (7.2 ms, 83.9), [`sam2.1-hiera-large`](#sam2) (38.0 ms, 85.9).
 
 | model | commercial | COCO mIoU, one point per object (%) ↑ | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|---|
@@ -132,13 +132,14 @@ Commercial use: yes.
 
 ### Measured
 
-One point per ground-truth instance (the interior point farthest from the border); IoU of the best-scored of 3 masks / of the single mask. Original = the original code named under Details, same checkpoint and protocol.
+One point per ground-truth instance (the interior point farthest from the border); IoU of the best-scored of 3 masks / of the single mask. Semi-supervised: every object's first-frame mask as `input_masks`, `video` forward at 480p; the lower object id wins where masks overlap; J (IoU) and F (boundary) as davis2017-evaluation, mean over objects. Original = the original code named under Details, same checkpoint and protocol.
 
-| variant | dataset | portable | portable fp32 | kernels | note |
-|---|---|---|---|---|---|
-| `edgetam` | COCO val2017, every 10th image, point prompts, mIoU best of 3 / single mask % | 50.37 / 50.21 | 50.38 / 50.24 | 50.28 / 50.22 |  |
+| variant | dataset | original fp16 | portable | portable fp32 | kernels | note |
+|---|---|---|---|---|---|---|
+| `edgetam` | COCO val2017, every 10th image, point prompts, mIoU best of 3 / single mask % |  | 50.37 / 50.21 | 50.38 / 50.24 | 50.28 / 50.22 |  |
+| `edgetam` | DAVIS 2017 val, every 3rd sequence, video tracking, J&F / J / F % | 83.91 / 79.83 / 87.98 | 83.84 / 79.75 / 87.93 |  | 83.92 / 79.83 / 88.00 |  |
 
-Measured on NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks c0606f892, 2026-11-30.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks c0606f892 / ff85d58ef, 2026-11-30 to 2026-12-26; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks c0606f892, 2026-11-30; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks c0606f892 / ff85d58ef, 2026-11-30 to 2026-12-26.
 
 ### Parity
 
@@ -146,7 +147,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `edgetam` | 0.00926 / 0.03204 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@0c79de5c9f84:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@33b2bf34afce:sm_120`, `fvm_extra@724dd24ab805:sm_120`, `fvm_mb@c3e3ed914d95:sm_120`, `fvm_r3@dc3398626890:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `edgetam` | 0.00926 / 0.03204 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dw_conv@0c79de5c9f84:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `fvm_conv@33b2bf34afce:sm_120`, `fvm_extra@724dd24ab805:sm_120`, `fvm_mb@c3e3ed914d95:sm_120`, `fvm_r3@dc3398626890:sm_120`, `sam3_tracker@bac7e6c07270:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
 
 ### Limitations
 

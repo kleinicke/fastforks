@@ -127,14 +127,14 @@ Speed and memory not measured for: `da3-small-multiview`, `da3-base-multiview`, 
 
 ### Parity
 
-CPU, float32: max |diff| <= 0.005 vs the original. GPU, float16 (the default), portable and kernels: mean |diff| <= 0.5 % and p99 <= 2 % of the reference's median |value| (absolute error of the output `depth`).
+CPU, float32: max |diff| <= 0.005 vs the original. GPU, float16 (the default), portable and kernels: mean |diff| <= 0.06 % and p99 <= 0.15 % of the reference's median |value| (absolute error of the output `depth`).
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `da3-small-multiview` | not measured | - | - |
-| `da3-base-multiview` | not measured | - | - |
-| `da3-large-1.1-multiview` | not measured | - | - |
-| `da3-giant-1.1-multiview` | not measured | - | - |
+| `da3-small-multiview` | 8e-05 / 0.00021 | RTX 5060 Ti, torch 2.14.1+cu130 | `cv_resample@ea9bcde9f39e:sm_120`, `dpt_fused@50046bb38a2b:sm_120`, `dpt_resize@869908de8530:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `rope_affine@365035e646f7:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `da3-base-multiview` | 7e-05 / 0.0002 | RTX 5060 Ti, torch 2.14.1+cu130 | `cv_resample@ea9bcde9f39e:sm_120`, `dpt_fused@50046bb38a2b:sm_120`, `dpt_resize@869908de8530:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `rope_affine@365035e646f7:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `da3-large-1.1-multiview` | 9e-05 / 0.00027 | RTX 5060 Ti, torch 2.14.1+cu130 | `cv_resample@ea9bcde9f39e:sm_120`, `dpt_fused@50046bb38a2b:sm_120`, `dpt_resize@869908de8530:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `rope_affine@365035e646f7:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@58e93fd5952e:sm_120` |
+| `da3-giant-1.1-multiview` | 9e-05 / 0.00029 | RTX 5060 Ti, torch 2.14.1+cu130 | `cv_resample@ea9bcde9f39e:sm_120`, `dpt_fused@50046bb38a2b:sm_120`, `dpt_resize@869908de8530:sm_120`, `flash_hacc@2807c3a5f93a:sm_120`, `rope_affine@365035e646f7:sm_120`, `torch_ln@64851dd6b84f:sm_120`, `torch_resize@58e93fd5952e:sm_120`, `vit_gemm@d0e8137c0108:sm_120` |
 
 ### Limitations
 
