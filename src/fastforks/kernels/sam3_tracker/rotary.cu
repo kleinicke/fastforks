@@ -1,5 +1,6 @@
 #include <cuda_fp16.h>
 #include <stdint.h>
+#include "attention.h"
 
 // Each row is one spatial token, 128 adjacent even/odd channel pairs.
 // The phase repeats for each memory frame; object-pointer rows stay untouched.

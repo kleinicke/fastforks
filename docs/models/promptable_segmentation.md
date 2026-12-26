@@ -505,7 +505,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/facebookresearch/sam2/blob/main/README.md (License section: model checkpoints and code under Apache 2.0)
 - Training data: SA-1B and the SA-V video dataset (plus internal data) per the paper; SA-V itself is under CC BY 4.0, SA-1B under its research licence
 - Options: `samurai` = False, `cuda_graphs` = True (speed only), `cuda_graphs_encoder` = False (speed only)
-- Kernel libraries: `dpt_fused`, `flash_hacc`, `torch_ln`, `torch_resize`, `cudnn_hacc`, `fvm_conv`, `sam3_tracker`
+- Kernel libraries: `dpt_fused`, `flash_hacc`, `torch_ln`, `torch_resize`, `cudnn_hacc`, `fvm_conv`, `sam3_tracker`, `dw_conv`
 - Variants: `sam2.1-hiera-tiny`, `sam2.1-hiera-small`, `sam2.1-hiera-base-plus`, `sam2.1-hiera-large`
 - Outputs: pred_masks, iou_scores
 - Input size: any H x W >= 1, resized inside to the fixed encoder input 1024x1024 (the default export size)

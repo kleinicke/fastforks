@@ -58,7 +58,7 @@ from fastforks.shared.frame_prefetch import prefetch_tensors, stepped
 from fastforks.shared.host_blocks import StreamedModuleList
 from fastforks.shared.host_copies import store_frames
 from fastforks.shared.pil_resize import pil_bilinear
-from fastforks.shared.spatial_rope import spatial_attention
+from fastforks.shared.spatial_rope import fold_values, spatial_attention
 from fastforks.shared.text_cache import TextCache
 
 from .decoder import prepare_decoder
@@ -976,12 +976,14 @@ class Kernels(_Sam3):
         first_call = self._video is None
         tracker, neck = super()._tracker()
         if first_call:
-            from .fast import tracker_attention  # noqa: PLC0415 - kernels backend only
+            from .fast import memory_attention, tracker_attention  # noqa: PLC0415 - kernels backend only
             from .net.tracker import RoPEAttention  # noqa: PLC0415
 
             for mod in tracker.m.memory_attention.modules():
                 if isinstance(mod, RoPEAttention):
                     override(mod, tracker_attention)
+                    fold_values(mod, "o_proj")
+            override(tracker.m.memory_attention, memory_attention)
         return tracker, neck
 
     def _track_neck(self, neck: Neck) -> object:

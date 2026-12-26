@@ -26,6 +26,7 @@ from fastforks.kernels import cudnn_hacc, flash_hacc, sam3_fpn, sam3_tracker, vi
 from fastforks.kernels.dpt_fused import DptFused, shuffle_weights
 from fastforks.shared.host_blocks import HostBlocks
 from fastforks.shared.patches import patch_rows
+from fastforks.shared.spatial_rope import add_linear, memory_layers
 
 from .net.sam3 import GRID, HEAD, rope_tables
 
@@ -33,7 +34,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from .net.sam3 import FpnLayer, PixelDecoder, VisionEncoder, ViTLayer
-    from .net.tracker import RoPEAttention
+    from .net.tracker import MemoryAttention, RoPEAttention
 
 
 def _rope_table(side: int, scale: float, device: torch.device) -> torch.Tensor:
@@ -261,9 +262,28 @@ def tracker_attention(  # noqa: PLR0913, PLR0917 - the upstream attention signat
     v: torch.Tensor,
     rope: tuple[torch.Tensor, torch.Tensor],
     num_k_exclude_rope: int = 0,
+    residual: torch.Tensor | None = None,
 ) -> torch.Tensor:
     """Rotate the fresh fp16 projections in place, omitting each object's trailing pointer keys."""
     q = sam3_tracker.rotate_(self.q_proj(q), rope, q.shape[1])
     k = sam3_tracker.rotate_(self.k_proj(k), rope, k.shape[1] - num_k_exclude_rope)
-    v = self.v_proj(v)
-    return self.o_proj(F.scaled_dot_product_attention(q[:, None], k[:, None], v[:, None])[:, 0])
+    return add_linear(self.o_proj, sam3_tracker.attend(q, k, self.v_proj(v)), residual)
+
+
+def memory_attention(  # noqa: PLR0913, PLR0917 - the upstream arguments
+    self: MemoryAttention,
+    curr: torch.Tensor,
+    curr_pos: torch.Tensor,
+    memory: torch.Tensor,
+    memory_pos: torch.Tensor,
+    rope: tuple[torch.Tensor, torch.Tensor],
+    num_obj_ptr_tokens: int,
+) -> torch.Tensor:
+    """`MemoryAttention.forward` on `memory_layers`."""
+    layers: Any = self.layers
+    parts = (
+        (m.layer_norm1, m.self_attn, m.layer_norm2, m.cross_attn_image, m.layer_norm3, m.linear1, m.linear2)
+        for m in layers
+    )
+    x = curr + 0.1 * curr_pos
+    return self.layer_norm(memory_layers(x, memory, memory_pos, parts, rope, pointers=num_obj_ptr_tokens))

@@ -1,12 +1,15 @@
-"""In-place spatial rotary embeddings on SAM 3 video memory attention projections."""
+"""Memory attention of the SAM 2 and SAM 3 video trackers: in-place spatial rotary embeddings and the attention."""
 
 from pathlib import Path
 
 import torch
+import torch.nn.functional as F
 
 from fastforks._core.kernels import cubin_library, linear
+from fastforks.kernels import flash_hacc
+from fastforks.kernels._gemm import newer_tensor_cores, torch_attention
 
-SIGNATURES = {"rotate_pairs": "pppiiiil"}
+SIGNATURES = {"rotate_pairs": "pppiiiil", "attend64": "pppplllii", "attend256": "pppplllii"}
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 
 
@@ -40,3 +43,38 @@ def rotate_(x: torch.Tensor, rope: tuple[torch.Tensor, torch.Tensor], spatial: i
     n = b * spatial * pairs
     load(x.device).launch("rotate_pairs", *linear(n), x, cos, sin, spatial, tokens, cos.shape[1], pairs, n)
     return x
+
+
+def attend(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
+    """`softmax(q k^T / 16) v` of fp16 `q` `[B or 1, Nq, 256]`, `k` `[B, Nk, 256]`, `v` `[B, Nk, 64 or 256]`.
+
+    `q` and `k` contiguous, any batch and row strides of `v`. Scores accumulate in fp16 by 64 columns: for these
+    networks' |q.k| < 500. PyTorch's kernel runs where it is faster (`flash_hacc`).
+    """
+    b, nk, d = k.shape
+    nq, dv = q.shape[1], v.shape[2]
+    if (
+        not q.dtype == k.dtype == v.dtype == torch.float16
+        or q.shape != (q.shape[0], nq, 256)
+        or q.shape[0] not in {1, b}
+        or d != 256  # noqa: PLR2004 - the compiled width
+        or v.shape != (b, nk, dv)
+        or dv not in {64, 256}
+        or not (q.is_contiguous() and k.is_contiguous())
+        or v.stride(2) != 1
+        or (q.data_ptr() | k.data_ptr() | v.data_ptr()) % 16
+        or (v.stride(0) | v.stride(1)) % 8
+        or not nq * nk * b
+    ):
+        msg = "Expected fp16 q, k [B, N, 256] (contiguous) and v [B, Nk, 64 or 256], 16-byte aligned rows"
+        raise ValueError(msg)
+    whole = q.expand(b, -1, -1)[:, None]
+    if newer_tensor_cores(q.get_device()) or not flash_hacc._worth(whole, nk, masked=False, every=True):  # noqa: SLF001
+        # its kernels take values as wide as the keys only
+        out = torch_attention(whole.contiguous(), k[:, None], F.pad(v, (0, d - dv))[:, None])
+        return out[:, 0, :, :dv]
+    out = q.new_empty((b, nq, dv))
+    grid = (-(-nq // 64), b, 1)
+    qb = q.stride(0) if q.shape[0] > 1 else 0
+    load(q.device).launch(f"attend{dv}", grid, (128, 1, 1), q, k, v, out, qb, v.stride(0), v.stride(1), nq, nk)
+    return out

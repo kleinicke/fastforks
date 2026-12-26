@@ -278,6 +278,8 @@
   face without a box. In 16 bit the points move by 0.07 to 0.18 pixels of the 448-pixel face crop (median of 300 faces).
 - Kernels with window attention are 3 to 8 % faster (Swin-B 1.68 instead of 1.81 ms, TinyViT, CoAtNet): the constant position
   bias is no longer copied at each call.
+- Video tracking with SAM 2, SAM 3 and EdgeTAM in kernels mode is faster: sam2.1-hiera-tiny 16.0 instead of 21.1 ms a frame (8 objects
+  69 instead of 114), EdgeTAM 8.9 instead of 13.9 (reserves 80 to 160 MB more), SAM 3 with 4 objects 125 instead of 151.
 - Marigold V2 in kernels mode computes its products in float16 instead of bfloat16: 2.68 instead of 3.70 s for a 994x1482 image at the
   same memory, and nearer to float32.
 - `result.render(image)` draws the meshes of GNM Head, SAM 3D Body and GEM-X over the photo.

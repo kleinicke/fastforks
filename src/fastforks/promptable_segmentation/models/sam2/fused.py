@@ -23,11 +23,13 @@ import torch.nn.functional as F
 from fastforks._core.errors import BackendUnavailableError
 from fastforks.kernels import sam3_tracker, torch_ln
 from fastforks.shared.sam2.net.backbone_utils import window_partition, window_unpartition
+from fastforks.shared.spatial_rope import add_linear, memory_layers
 
 from .fast import Neck, neck, pos_embed
 
 if TYPE_CHECKING:
     from fastforks.kernels.dpt_fused import DptFused
+    from fastforks.shared.sam2.net.memory_attention import MemoryAttention
 
 _Ln = tuple[torch.Tensor, torch.Tensor, float]
 _Lin = tuple[torch.Tensor, torch.Tensor]
@@ -156,15 +158,31 @@ def rotation(phase: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     return cos, sin
 
 
-def rotated_attention(
+def rotated_attention(  # noqa: PLR0913, PLR0917 - the upstream arguments and the residual
     layer: Any,  # noqa: ANN401 - a `RoPEAttention` with its `rotation` as `rope`
     q: torch.Tensor,
     k: torch.Tensor,
     v: torch.Tensor,
     num_k_exclude_rope: int = 0,
+    residual: torch.Tensor | None = None,
 ) -> torch.Tensor:
-    """`video.memory_attention` (one head) with the fresh fp16 projections rotated in place by our kernel."""
+    """`video.memory_attention` (one head, plus `residual`) on our kernels, the fresh projections rotated in place."""
     q = sam3_tracker.rotate_(layer.q_proj(q), layer.rope, q.shape[1])
     k = sam3_tracker.rotate_(layer.k_proj(k), layer.rope, k.shape[1] - num_k_exclude_rope)
-    v = layer.v_proj(v)
-    return layer.out_proj(F.scaled_dot_product_attention(q[:, None], k[:, None], v[:, None])[:, 0])
+    return add_linear(layer.out_proj, sam3_tracker.attend(q, k, layer.v_proj(v)), residual)
+
+
+def memory_attention_layers(  # noqa: PLR0913, PLR0917 - the upstream arguments
+    net: MemoryAttention,
+    curr: torch.Tensor,
+    memory: torch.Tensor,
+    curr_pos: torch.Tensor,
+    memory_pos: torch.Tensor,
+    num_obj_ptr_tokens: int = 0,
+) -> torch.Tensor:
+    """`MemoryAttention.forward` of the released configurations: `memory_layers`, sequence first in and out."""
+    layers: Any = net.layers
+    parts = ((m.norm1, m.self_attn, m.norm2, m.cross_attn_image, m.norm3, m.linear1, m.linear2) for m in layers)
+    x = (curr + 0.1 * curr_pos).transpose(0, 1).contiguous()
+    x = memory_layers(x, memory.transpose(0, 1), memory_pos.transpose(0, 1), parts, pointers=num_obj_ptr_tokens)
+    return net.norm(x).transpose(0, 1)

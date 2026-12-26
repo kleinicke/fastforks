@@ -159,8 +159,8 @@ class Tracker:
         mems.append(ptrs.to(dt))
         poss.append(pos.repeat_interleave(split, dim=0)[None].expand(p, -1, -1).to(dt))
         out = self.m.memory_attention(
-            raw.to(dt).flatten(2).transpose(1, 2),
-            self.pos.expand(p, -1, -1),
+            (raw[:1] if raw.is_cuda else raw).to(dt).flatten(2).transpose(1, 2),  # the same for all objects
+            self.pos,
             torch.cat(mems, 1),
             torch.cat(poss, 1),
             self.rope,

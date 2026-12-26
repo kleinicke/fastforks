@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import copy
 from dataclasses import replace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import torch
 import torch.nn.functional as F
@@ -20,6 +20,7 @@ import torch.nn.functional as F
 from fastforks._core.patch import override
 from fastforks._core.preprocess import scale
 from fastforks._core.runner import host
+from fastforks._optimize import optimize
 from fastforks.kernels.dpt_fused import load as load_dpt_fused
 from fastforks.promptable_segmentation._runner import Forward, Runner, StoredVideoFrames
 from fastforks.shared import mlx_wrap, sam_decoder
@@ -32,9 +33,10 @@ from fastforks.shared.sam2.net.mask_decoder import MaskDecoder
 from fastforks.shared.sam2.net.position_encoding import PositionEmbeddingSine
 from fastforks.shared.sam2.net.prompt_encoder import PromptEncoder
 from fastforks.shared.sam2.net.transformer import Attention, RoPEAttention, TwoWayTransformer
+from fastforks.shared.spatial_rope import fold_values
 
 from .fast import Neck, neck, pos_embed, prepare, trunk
-from .fused import FusedEncoder, rotated_attention, rotation
+from .fused import FusedEncoder, memory_attention_layers, rotated_attention, rotation
 from .params import LOGIT_CLAMP, PATCH_STRIDE, PROMPT_DIM, STABILITY, STRIDE, Params
 from .video import VIDEO_KEYS, Tracker, VideoModules, memory_attention, resize_frame, samurai_attention
 
@@ -406,6 +408,14 @@ class GraphedDecode(_Sam2):
 
     decode_graphs: GraphCache | None = None
 
+    def _tracker(self) -> Any:  # noqa: ANN401 - `Tracker`, or EdgeTAM's
+        first = self._video is None
+        tracker = super()._tracker()
+        if first and self.ctx.torch_dtype == torch.float16:
+            override(tracker.m.memory_attention, memory_attention_layers)
+            tracker.map = optimize(tracker.map, mode="kernels", device=self.ctx.device, family="cnn")
+        return tracker
+
     def _decode(
         self,
         features: dict[str, torch.Tensor],
@@ -479,6 +489,7 @@ class Kernels(GraphedDecode):
         rope = rotation(phase)
         for layer in layers:
             vars(layer)["rope"] = rope  # read by `rotated_attention`
+            fold_values(layer, "out_proj")
             override(layer, rotated_attention)
 
     def embed(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
