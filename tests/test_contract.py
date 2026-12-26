@@ -13,14 +13,15 @@ import pytest
 import torch
 
 from fastforks import InputError, ModelNotFoundError, OptionsError, base_type, classification, depth
+from fastforks._core import deferred_init, mps, registry
 from fastforks._core import model as core
-from fastforks._core import mps, registry
 from fastforks._core.model import check_options, model_card
 from fastforks._core.runner import Runner
 from fastforks.classification._runner import Runner as ClassificationRunner
 from fastforks.detection._api import DetectionModel
 from fastforks.shared import libnet
 from fastforks.shared.cuda_graphs import GraphCache, SmallShapeGraphs
+from fastforks.shared.libnet._torch import own_classes
 
 
 def test_every_contract_resolves_without_weights():
@@ -201,6 +202,26 @@ def test_class_names_rename_the_classes(monkeypatch):
     r = m(torch.rand(3, 64, 64))
     assert r.class_names[7] == "c7"
     assert r.top(1)[0][0] == "c7"
+
+
+_TORCHVISION = sorted(
+    {
+        p["arch"]
+        for card, v in registry.cards("classification").values()
+        if (p := {**card.params, **v.params}).get("library") == "torchvision"
+    }
+)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("arch", _TORCHVISION)
+def test_the_class_count_of_own_torchvision_weights(arch):
+    """The classifier is found in the file for every torchvision network, the auxiliary heads are not taken for it."""
+    kw = {"init_weights": False} if arch.startswith("inception") else {}
+    with deferred_init.skipped_init():
+        state = libnet.torchvision().models.get_model(arch, num_classes=10, **kw).state_dict()
+    params = types.SimpleNamespace(library="torchvision", arch=arch)
+    assert own_classes(types.SimpleNamespace(user_weights=True, params=params, state_dict=lambda **_: state)) == 10
 
 
 @pytest.mark.slow  # ~2 s: builds and folds a network twice

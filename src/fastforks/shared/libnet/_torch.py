@@ -59,6 +59,7 @@ _MAPPED_TIMM = {
     "clip": "vision_transformer",
 }
 _MAPPED_WEIGHT_BYTES = 1 << 30
+_TORCHVISION_HEAD = re.compile(r"(fc|classifier(?:\.\d)?)\.weight$")
 _DENSENET_KEY = re.compile(
     r"^(.*denselayer\d+\.(?:norm|relu|conv))\.((?:[12])\.(?:weight|bias|running_mean|running_var))$"
 )
@@ -186,18 +187,18 @@ def own_classes(ctx: Context) -> int | None:
         return n if cfg and cfg.num_classes not in {0, n} else None  # 0: the family adds the head itself
     if ctx.user_weights is None or library not in {"timm", "torchvision"}:
         return None
+    head = None
     if library == "timm":
         cfg = timm().get_pretrained_cfg(ctx.params.arch)
         head = cfg.classifier if cfg else None
         head = head[0] if isinstance(head, (tuple, list)) else head  # distilled: two heads
-    else:
-        with torch.device("meta"):
-            net = torchvision().models.get_model(ctx.params.arch, weights=None)
-        head = [n for n, m in net.named_modules() if isinstance(m, (torch.nn.Linear, torch.nn.Conv2d))][-1]
     try:
-        weight = ctx.state_dict(strip="").get(f"{head}.weight")
+        state = ctx.state_dict(strip="")
     except WeightsError:  # another format, which the family reads itself, or a broken file (`build` says so)
         return None
+    if library == "torchvision":  # `fc`, `classifier` or the last layer of a sequential `classifier`
+        head = max((m[1] for k in state if (m := _TORCHVISION_HEAD.match(k))), default=None)
+    weight = state.get(f"{head}.weight")
     return None if weight is None else weight.shape[0]
 
 
