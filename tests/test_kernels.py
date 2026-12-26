@@ -983,5 +983,7 @@ def test_grounding_dino_fusion(monkeypatch):
     s = split(net.vision_proj(x)) @ split(net.text_proj(y)).mT * net.scale
     ov = s.masked_fill(text_pad[:, None, None], float("-inf")).softmax(-1) @ split(net.values_text_proj(y))
     ot = s.masked_fill(image_pad[:, None, :, None], float("-inf")).softmax(-2).mT @ split(net.values_vision_proj(x))
-    for got, want, out, k in ((image, ov, net.out_vision_proj, scale.double()), (text, ot, net.out_text_proj, 1)):
-        torch.testing.assert_close(got.double(), out(want.transpose(1, 2).flatten(2)) * k, atol=1e-2, rtol=1e-2)
+    want = x + net.out_vision_proj(ov.transpose(1, 2).flatten(2)) * scale.double()  # the image's sum included
+    torch.testing.assert_close(image.double(), want, atol=1e-2, rtol=1e-2)
+    want = net.out_text_proj(ot.transpose(1, 2).flatten(2))
+    torch.testing.assert_close(text.double(), want, atol=1e-2, rtol=1e-2)
