@@ -8,7 +8,8 @@ import pytest
 import torch
 import torch.nn.functional as F
 
-from fastforks.kernels import stereo_warp
+from fastforks._core.kernels import linear
+from fastforks.kernels import crestereo, stereo_warp
 from fastforks.stereo.models.las2 import kernels as las2_kernels
 from fastforks.stereo.models.las2.net.aggregation_fasternet import AttentionModule
 from fastforks.stereo.models.las2.net.submodule import build_correlation_volume
@@ -38,6 +39,48 @@ def test_waft_stereo_direct_warp_preserves_rounding(dev: torch.device) -> None:
     torch.testing.assert_close(dest, expected, rtol=0, atol=0)
     assert (out[:, :4] == 6).all()
     assert (out[:, -4:] == 6).all()
+
+
+@pytest.mark.parametrize("layout", [torch.contiguous_format, CL])
+def test_direct_warp_by_a_flow_is_grid_sample(dev: torch.device, layout: torch.memory_format) -> None:
+    """WAFT's float32 grid and PyTorch's own sampler, bit for bit, with a flow of either layout."""
+    gen = torch.Generator(dev).manual_seed(5)
+    n, h, w = 2, 19, 67
+    image = torch.randn(n, 48, h, w, device=dev, dtype=torch.float16, generator=gen).contiguous(memory_format=CL)
+    flow = torch.randn(n, 2, h, w, device=dev, generator=gen).mul_(15).contiguous(memory_format=layout)
+    out = torch.full((n, 56, h, w), 6, device=dev, dtype=torch.float16).contiguous(memory_format=CL)
+    stereo_warp.sample_into(image, flow, out[:, 4:-4])
+    size = torch.tensor([w - 1, h - 1], device=dev)
+    y, x = torch.meshgrid(torch.arange(h, device=dev), torch.arange(w, device=dev), indexing="ij")
+    grid = (torch.stack([x, y]) + flow).permute(0, 2, 3, 1) * 2 * (1 / size) - 1
+    with torch.backends.cudnn.flags(enabled=False):
+        expected = F.grid_sample(image.float(), grid, align_corners=True).half()
+    torch.testing.assert_close(out[:, 4:-4], expected, rtol=0, atol=0)
+    assert (torch.cat([out[:, :4], out[:, -4:]], 1) == 6).all()
+
+
+@pytest.mark.parametrize("small", [0, 1])
+@pytest.mark.parametrize(("h", "w"), [(9, 37), (2, 3)])
+def test_crestereo_correlation_by_blocks_is_the_one_by_pixels(dev: torch.device, h: int, w: int, small: int) -> None:
+    """The kernel that warps each pixel once, against the one with an offset per neighbour (quarter pixels: exact)."""
+    gen = torch.Generator(dev).manual_seed(7)
+    left, right = (
+        torch.randn(1, 256, h, w, device=dev, generator=gen).half().contiguous(memory_format=CL) for _ in "lr"
+    )
+    flow = torch.randint(-30, 30, (1, 2, h, w), device=dev, generator=gen) / 4
+    y, x = torch.meshgrid(torch.arange(h, device=dev), torch.arange(w, device=dev), indexing="ij")
+    own, extra = torch.stack([x, y]) + flow[0], []
+    for o in range(9):
+        dx, dy = (o % 3 - 1, o // 3 - 1) if small else (o - 4, 0)
+        qx, qy = (x + dx).clamp(0, w - 1), (y + dy).clamp(0, h - 1)
+        at = torch.stack([qx, qy]) + flow[0][:, qy, qx]
+        extra.append(at - own - torch.tensor([dx, dy], device=dev).view(2, 1, 1))
+    want, got = (torch.full((1, h, w, 40), 7, device=dev, dtype=torch.float16) for _ in "wg")
+    k, size = crestereo.load(dev), (h, w, 40, small)
+    offsets = torch.cat(extra)[None].contiguous()
+    k.launch("agcl_corr_offset", *linear(h * w * 32), left, right, flow, offsets, want, 1, *size)
+    k.launch("agcl_corr_iter", (-(-w // 8), h, 1), (256, 1, 1), left, right, flow, got, *size)
+    assert torch.equal(got, want)
 
 
 @pytest.mark.parametrize(("c", "h", "w", "d"), [(40, 5, 77, 48), (8, 3, 31, 5), (70, 2, 40, 64)])
