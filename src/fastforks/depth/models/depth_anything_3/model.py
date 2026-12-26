@@ -109,8 +109,8 @@ class _Net(nn.Module):
 
 
 def _split_weights(ctx: Context) -> bool:
-    """Use independent file mappings for the resident CUDA kernels."""
-    return ctx.mode == "kernels" and ctx.assigns and not ctx.params.stream
+    """Use independent file mappings for the resident CUDA kernels (the multi-view family has no `stream`)."""
+    return ctx.mode == "kernels" and ctx.assigns and not getattr(ctx.params, "stream", False)
 
 
 def _net(ctx: Context, device: torch.device | str | None = None) -> _Net:
