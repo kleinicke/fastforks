@@ -28,6 +28,7 @@ pad = { multiple = 32, mode = "centre", fill = "replicate" }  # benchmark/utils/
 
 [options]
 cuda_graphs = { default = true, effect = "speed" }  # kernels: replay the network from a CUDA graph (false: eager, no graph pool)
+flow_scale = { default = 1.0, choices = [1.0, 0.5, 0.25] }  # size at which the flow is estimated, the frame is made at full size (upstream's `hr_inference(down_scale)`): 0.25 for 2K and 4K, where motions are otherwise larger than the network searches (little faster: the features stay at full size); PyTorch only
 tta = { default = false }  # true: average with the pair flipped upside down and left to right (upstream's benchmarks for `ema-vfi` / `ema-vfi-t`; two passes)
 
 [params]

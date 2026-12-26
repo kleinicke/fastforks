@@ -200,6 +200,11 @@ def _blend(src: torch.Tensor, flow: torch.Tensor, mask: torch.Tensor, scale: int
     return torch.lerp(second, first, torch.sigmoid(mask))
 
 
+def _scales(p: Params) -> tuple[int, ...]:
+    """The blocks' downscale factors: upstream's `scale_list` divided by its `scale`."""
+    return tuple(round(s / p.flow_scale) for s in p.scales)
+
+
 def _net(ctx: Context) -> IFNet:
     """Upstream's network with the variant's checkpoint (float32, CPU)."""
     net = IFNet(c4=ctx.params.c4)
@@ -266,7 +271,7 @@ class Portable(Runner):
             self.net,
             x,
             timestep,
-            list(self.ctx.params.scales),
+            list(_scales(self.ctx.params)),
             channels_last=self.channels_last,
             cache=self._grid_cache(x),
             sources=sources,
@@ -285,7 +290,7 @@ class Portable(Runner):
 
     def module(self) -> torch.nn.Module:
         """The network; returns the middle frame (time 0.5)."""
-        scales, dtype = list(self.ctx.params.scales), getattr(torch, self.ctx.dtype)
+        scales, dtype = list(_scales(self.ctx.params)), getattr(torch, self.ctx.dtype)
         return Forward(
             self.net,
             lambda net, image1, image2: _interpolate(net, torch.cat((image1, image2), 1).to(dtype), 0.5, scales),
@@ -360,7 +365,17 @@ def _interpolate_fused(net: IFNet, src: torch.Tensor, timestep: torch.Tensor, sc
         z = block.lastconv(block.convblock(block.conv0(ema_warp.flow_input(src, timestep, predictions, s))))
         predictions.append((ema_warp.flow_prediction(z), s))
     x = ema_warp.flow_input(src, timestep, predictions, scales[-1])
-    return ema_warp.flow_blend(src, net.block4.lastconv(net.block4.convblock(net.block4.conv0(x))), predictions)
+    z = net.block4.lastconv(net.block4.convblock(net.block4.conv0(x)))
+    if scales[-1] == 1:
+        return ema_warp.flow_blend(src, z, predictions)
+    predictions.append((ema_warp.flow_prediction(z), scales[-1]))  # `flow_scale`: no block at full size
+    (h, w), flow = src.shape[-2:], None
+    for y, s in predictions:
+        up = F.interpolate(y[:, :4].float(), scale_factor=s, mode="bilinear", align_corners=False)
+        flow = up.mul_(s) if flow is None else flow.add_(up, alpha=s)
+    assert flow is not None  # noqa: S101 - five blocks
+    full = _grids(h, w, 1, src.device, None)
+    return _blend(src[:, :3].float(), flow, predictions[-1][0][:, 4:5].float(), scales[-1], full)
 
 
 def _fold_res_convs(net: torch.nn.Module) -> None:
@@ -411,7 +426,7 @@ class Kernels(Portable):
         self.graphs = plan_graphs(self._eager, cudnn_hacc.capture_after(), enabled=ctx.params.cuda_graphs)
 
     def _eager(self, x: torch.Tensor, timestep: torch.Tensor) -> torch.Tensor:
-        return _interpolate_fused(self.net, _frames(self.net, x), timestep, self.ctx.params.scales)
+        return _interpolate_fused(self.net, _frames(self.net, x), timestep, _scales(self.ctx.params))
 
     @staticmethod
     def _pair(image1: torch.Tensor, image2: torch.Tensor) -> torch.Tensor:
@@ -429,7 +444,7 @@ class Kernels(Portable):
         """Keep the half-precision stem and time inputs identical to the single-frame path."""
         x = self._pair(image1, image2)
         src = _frames(self.net, x)
-        return [_interpolate_fused(self.net, src, self._time(x, t), self.ctx.params.scales) for t in timesteps]
+        return [_interpolate_fused(self.net, src, self._time(x, t), _scales(self.ctx.params)) for t in timesteps]
 
     def __call__(self, image1: torch.Tensor, image2: torch.Tensor, timestep: float) -> dict[str, torch.Tensor]:
         """The frame at `timestep` of a padded batch. One graph handles every timestep of the same shape."""

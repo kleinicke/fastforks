@@ -116,7 +116,7 @@ def shift_mask(  # noqa: PLR0913 - window geometry
     return fn(h, w, window, shift, device, dtype=dtype)
 
 
-@functools.lru_cache(maxsize=16)
+@functools.lru_cache(maxsize=4)  # 34 MB each at 512 x 512 (window 8), 265 MB at 1440 x 1440
 def _shift_mask(  # noqa: PLR0913 - the map size, window, shift and where / how the mask is cached
     h: int, w: int, window: int, shift: int, device: torch.device, *, dtype: torch.dtype = torch.float32
 ) -> torch.Tensor:

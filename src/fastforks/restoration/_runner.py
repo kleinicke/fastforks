@@ -66,12 +66,15 @@ class Runner(core.Runner):
     Class attributes (besides those of `fastforks._core.runner.Runner`):
         mask: `"unused"`: the network takes the image only (passing a mask is an error). `"required"` (inpainting):
             it needs a mask; `__call__` gets it as a 4th input channel.
+        clip_step: Frames per step in time of a network that restores the frames of a video together: `clip` takes
+            windows of `clip_step * n + 1` frames. 0: single images only.
     """
 
     # Opt in to packing neighboring tiles in the image batch. The API also
     # applies the runner's pixel budget and preserves the order of blending.
     tile_batch: int = 1
     mask: ClassVar[Literal["unused", "required"]] = "unused"
+    clip_step: ClassVar[int] = 0
 
     @classmethod
     def input_use(cls, params: Any) -> dict[str, Any]:  # noqa: ANN401, ARG003 - the family's `Params`
@@ -98,6 +101,19 @@ class Runner(core.Runner):
         Returns:
             `{"image": [B, 3, scale * H, scale * W]}` (any float dtype) in the input's value range.
         """
+
+    def clip(self, frames: torch.Tensor, start: int, window: int) -> torch.Tensor:
+        """Restore consecutive frames of a video together (runners with a `clip_step`).
+
+        Args:
+            frames: At most `window` frames `[T, 3, H, W]`, scaled and padded as for `__call__`.
+            start: The index of the first one in the video, a multiple of `clip_step`.
+            window: Frames per window; the last window of a video can be shorter.
+
+        Returns:
+            `[T, 3, scale * H, scale * W]`.
+        """
+        raise NotImplementedError
 
     def run_tiles(self, tiles: list[torch.Tensor]) -> list[torch.Tensor]:
         """Run independent padded tiles in order. Only runners opting into tile_batch receive groups."""

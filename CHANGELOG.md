@@ -29,6 +29,11 @@
   at 1080 x 1920 SEA-RAFT is 19 to 23 % faster, RAFT 13 to 14 %, GMFlow 9 %, for about 140 MiB. MEMFOF also uses the
   frame before each pair there, as it was trained (10 % faster, 1954 instead of 1291 MiB): its mean error at the tracked
   points of DAVIS falls from 1.96 to 1.71 px, and from 6.90 to 3.38 px for every second frame.
+- SeedVR2 restores videos: `model.video(frames)` runs windows of frames together, blends them and matches the colours
+  to the input. 1280 x 720 output fits on 16 GB; use `tile=384` for 1920 x 1080.
+- RIFE, EMA-VFI and GIMM-VFI: load option `flow_scale` (1.0, 0.5, 0.25) for 2K and 4K frames. GIMM-VFI is 4 to 11
+  times as fast at 2560 x 1440 and can do 3840 x 2160 on 16 GB.
+- SwinIR, Swin2SR, HAT and DRCT keep the attention masks of 4 input sizes, not 16.
 - `multiview.mvs_views` chooses source views and depth ranges from a COLMAP model or our SfM result, so MVSAnywhere and
   PatchmatchNet run on your own photos; `fuse` turns the depth maps into a mesh.
 - Depth Anything 3 with several views: `multiview.load("da3-base-multiview")` returns depth, confidence, intrinsics and
