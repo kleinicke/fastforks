@@ -10,7 +10,7 @@
 // without writing it.
 // antialias (`upsample_gen2d_aa_out_frame`): per output index the filter span and its normalised weights (`aa_table`,
 // as `_compute_weights`), then per pixel the rows of the span reduced along x (stored as the element type, as ATen's
-// shared buffer), then along y; in one launch (`aa_*`) or the rows in one before (`aa_rows_*`).
+// shared buffer), then along y; in one launch (`aa_*`) or the rows in one before (`aa_rows_*`). `aa_u`: from uint8.
 // `avg_*`, `sum_*`: PyTorch's average pools with float32 sums.
 #include <cuda_fp16.h>
 #include <stdint.h>
@@ -21,6 +21,8 @@ template <>
 __device__ __forceinline__ float ld<float>(const float* p) { return __ldg(p); }
 template <>
 __device__ __forceinline__ float ld<__half>(const __half* p) { return __half2float(__ldg(p)); }
+template <>  // a uint8 image in [0, 1]: PyTorch's `x / 255` multiplies by the rounded 1 / 255
+__device__ __forceinline__ float ld<uint8_t>(const uint8_t* p) { return __fmul_rn((float)__ldg(p), 1.f / 255.f); }
 
 template <typename T>
 __device__ __forceinline__ T cvt(float v);
@@ -552,9 +554,10 @@ extern "C" __global__ void __launch_bounds__(256) norm_cl(const float* __restric
 // the [top, top + oh) x [left, left + ow) window of the antialiased resize (tables of the full resize) of every plane
 // of x (over z), then its value map: clamped to [0, 1] (flags & 1, torch.clamp: NaN kept), times `mul` (flags & 2),
 // (v - mean[c]) / std[c] (flags & 4, RGB). With `t` (`aa_rows_*`: the x pass of input rows [r0, r0 + R) at the
-// window's columns), only the y pass is left. `part`: each block's maximum, [plane][block]
-template <typename T>
-__device__ __forceinline__ void aa_impl(const T* __restrict__ x, const T* __restrict__ t, T* __restrict__ y,
+// window's columns), only the y pass is left. `part`: each block's maximum, [plane][block]. S: float, half or uint8
+// (0..255 for [0, 1])
+template <typename S, typename T>
+__device__ __forceinline__ void aa_impl(const S* __restrict__ x, const T* __restrict__ t, T* __restrict__ y,
                                         const float* __restrict__ wx, const int2* __restrict__ sx,
                                         const float* __restrict__ wy, const int2* __restrict__ sy,
                                         float* __restrict__ part, int ih, int iw, int oh, int ow, int top, int left,
@@ -576,7 +579,7 @@ __device__ __forceinline__ void aa_impl(const T* __restrict__ x, const T* __rest
         } else {
             const int2 xs = sx[ox + left];
             const float* wxp = wx + (long long)(ox + left) * nx;
-            const T* q = x + (p * ih + ys.x) * iw + xs.x;
+            const S* q = x + (p * ih + ys.x) * iw + xs.x;
             for (int r = 0; r < ys.y; ++r, q += iw) {
                 float h = __fmul_rn(ld(q), wxp[0]);
                 for (int j = 1; j < xs.y; ++j) h = __fmaf_rn(ld(q + j), wxp[j], h);
@@ -603,8 +606,8 @@ __device__ __forceinline__ void aa_impl(const T* __restrict__ x, const T* __rest
 
 // the x pass of `aa_impl`: t[p, r, ox] = the span sum of input row r0 + r at output column left + ox (as ATen's row
 // sums: first product, then fmas in tap order)
-template <typename T>
-__device__ __forceinline__ void aa_rows_impl(const T* __restrict__ x, T* __restrict__ t, const float* __restrict__ wx,
+template <typename S, typename T>
+__device__ __forceinline__ void aa_rows_impl(const S* __restrict__ x, T* __restrict__ t, const float* __restrict__ wx,
                                              const int2* __restrict__ sx, int ih, int iw, int ow, int left, int nx,
                                              int r0, int R) {
     const int ox = blockIdx.x * blockDim.x + threadIdx.x, r = blockIdx.y * blockDim.y + threadIdx.y;
@@ -612,27 +615,28 @@ __device__ __forceinline__ void aa_rows_impl(const T* __restrict__ x, T* __restr
     const long long p = blockIdx.z;
     const int2 xs = sx[ox + left];
     const float* wxp = wx + (long long)(ox + left) * nx;
-    const T* q = x + (p * ih + r0 + r) * iw + xs.x;
+    const S* q = x + (p * ih + r0 + r) * iw + xs.x;
     float h = __fmul_rn(ld(q), wxp[0]);
     for (int j = 1; j < xs.y; ++j) h = __fmaf_rn(ld(q + j), wxp[j], h);
     t[(p * R + r) * ow + ox] = cvt<T>(h);
 }
 
-#define AA_KERNELS(s, T)                                                                                              \
+#define AA_KERNELS(s, S, T)                                                                                           \
     extern "C" __global__ void __launch_bounds__(256) aa_##s(                                                         \
-        const T* x, const T* t, T* y, const float* wx, const int2* sx, const float* wy, const int2* sy, float* part,  \
+        const S* x, const T* t, T* y, const float* wx, const int2* sx, const float* wy, const int2* sy, float* part,  \
         int ih, int iw, int oh, int ow, int top, int left, int nx, int ny, int r0, int R, int flags, float mul,       \
         float m0, float m1, float m2, float s0, float s1, float s2) {                                                 \
         aa_impl(x, t, y, wx, sx, wy, sy, part, ih, iw, oh, ow, top, left, nx, ny, r0, R, flags, mul, m0, m1, m2, s0,  \
                 s1, s2);                                                                                              \
     }                                                                                                                 \
-    extern "C" __global__ void __launch_bounds__(256) aa_rows_##s(const T* x, T* t, const float* wx, const int2* sx,  \
+    extern "C" __global__ void __launch_bounds__(256) aa_rows_##s(const S* x, T* t, const float* wx, const int2* sx,  \
                                                                   int ih, int iw, int ow, int left, int nx, int r0,   \
                                                                   int R) {                                            \
         aa_rows_impl(x, t, wx, sx, ih, iw, ow, left, nx, r0, R);                                                      \
     }
-AA_KERNELS(f, float)
-AA_KERNELS(h, __half)
+AA_KERNELS(f, float, float)
+AA_KERNELS(h, __half, __half)
+AA_KERNELS(u, uint8_t, float)
 
 // Pillow's two fixed-point passes (bilinear / bicubic taps of `pil_resize.pil_passes`) in one launch from uint8 RGB
 // levels: the RT-DETR family input. src: uint8 [B, 3, H, W]. Pass one along y if v1 (taps i1 / w1 per output row), else
