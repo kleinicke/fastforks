@@ -227,8 +227,8 @@ def _swin_mlp(self: _Hf, y: torch.Tensor, hs: torch.Tensor, *, fused: bool) -> t
     mlp = self.mlp
     if not (fused and self.ff_gelu):
         return mlp(y) + hs
-    hid = lin(y, mlp.fc1.weight, mlp.fc1.bias, act=GELU)
-    return lin(hid, mlp.fc2.weight, mlp.fc2.bias, hs, out=hs)
+    hid = lin(y, mlp.fc1.weight, mlp.fc1.bias, act=GELU, exact=True)
+    return lin(hid, mlp.fc2.weight, mlp.fc2.bias, hs, out=hs, exact=True)
 
 
 @functools.lru_cache(maxsize=16)
