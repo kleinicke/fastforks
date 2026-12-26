@@ -179,7 +179,7 @@ class Kernels(Portable):
     module = Runner.module
 
     def __init__(self, ctx: Context) -> None:
-        """Build the network: Swin on `vit_gemm` / gated `swin_attn`, `group_silu` GroupNorms."""
+        """Build the network: `group_silu` GroupNorms, the convs on `cudnn_hacc`."""
         super().__init__(ctx)
         self.net.use_kernel_libs(ctx.card.kernel_libs_on(ctx.device), ctx.device)
 

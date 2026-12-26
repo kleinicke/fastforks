@@ -530,7 +530,7 @@ class Kernels(Portable):
         """Prepare the portable network and replace its multi-scale sampler."""
         super().__init__(ctx)
         msda.load(ctx.device)
-        maskformer.patch_swin(self.net, kernels=True)  # gathers for pad / roll / partition, LayerNorms in fvm_seg
+        maskformer.patch_swin(self.net, kernels=True)  # gathers for pad / roll / partition, fused MLPs
         for mod in self.net.modules():
             if type(mod).__name__ == "MultiScaleDeformableAttention":
                 mod.forward = msda.sample

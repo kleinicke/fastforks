@@ -879,26 +879,16 @@ def test_swin_attn(dev, seed, record_property):
         _cmp(record_property, "swin_attn", got.flatten(0, 1), ref.transpose(1, 2), 1e-2, mag=mag, shape=[b, gh, gw, h])
 
 
-@pytest.mark.slow  # transformers import + vit_gemm load: ~3 s on the first seed
+@pytest.mark.slow  # transformers import: ~3 s on the first seed
 @pytest.mark.parametrize("seed", SEEDS)
 def test_maskformer_swin_layer(dev, seed, record_property):
-    """maskformer's kernels Swin layer (fvm_seg gathers, vit_gemm MLP epilogues, swin_attn on 12 x 12 windows when
-    built) against transformers' float32 `SwinLayer`: windows 12 / 7, shift 0 / half, maps off the window grid."""
-    import types  # noqa: PLC0415
-
+    """maskformer's kernels Swin layer (fvm_seg gathers, MLP epilogues, swin_attn on 12 x 12 windows) against
+    transformers' float32 `SwinLayer`: windows 12 / 7, shift 0 / half, maps off the window grid."""
     from transformers import SwinConfig  # noqa: PLC0415
     from transformers.models.swin.modeling_swin import SwinLayer  # noqa: PLC0415
 
-    from fastforks._core.errors import KernelUnavailableError  # noqa: PLC0415
     from fastforks.shared import maskformer  # noqa: PLC0415
 
-    libs = ["vit_gemm", "swin_attn"]
-    try:
-        from fastforks.kernels import swin_attn  # noqa: PLC0415
-
-        swin_attn.load(dev)
-    except KernelUnavailableError:
-        libs.pop()
     rng, g = _rng(seed, "maskformer_swin"), _gen(seed)
     for ws in (12, 7):
         heads, shift = rng.randint(1, 4), rng.choice((0, ws // 2))
@@ -917,11 +907,8 @@ def test_maskformer_swin_layer(dev, seed, record_property):
         maskformer._patch_backbone_and_decoder(wrap, kernels=True)
         wrap.half()
         with torch.inference_mode():
-            plain = layer(x.half(), (h, w))[0]
-            maskformer.MaskFormer.use_kernel_libs(types.SimpleNamespace(model=wrap, _run=None), libs, dev)
             got = layer(x.half(), (h, w))[0]
-        info = {"window": ws, "shift": shift, "shape": [h, w, heads], "libs": libs}
-        _cmp(record_property, "maskformer_swin_plain", plain, ref, 1e-2, **info)
+        info = {"window": ws, "shift": shift, "shape": [h, w, heads]}
         _cmp(record_property, "maskformer_swin_kernels", got, ref, 1e-2, **info)
 
 
